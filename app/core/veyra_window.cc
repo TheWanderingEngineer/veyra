@@ -133,23 +133,17 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
   ui_view_ = CefBrowserView::CreateBrowserView(this, kUiStartUrl, settings,
                                                nullptr, nullptr,
                                                ui_view_delegate_);
-  if (chrome_tabs_ && CefCommandLine::GetGlobalCommandLine()->HasSwitch(
-                          "veyra-spike-no-sidebar")) {
-    // Spike variant (ADR-002): Chrome-style tab only, added directly to the
-    // window like CEF's cefsimple sample — no sidebar, no intermediate panel.
-    content_panel_ = window_;
-    window_->SetToFillLayout();
-  } else {
-    content_panel_ = CefPanel::CreatePanel(nullptr);
-    content_panel_->SetToFillLayout();
-    CefBoxLayoutSettings box;
-    box.horizontal = true;
-    CefRefPtr<CefBoxLayout> layout = window_->SetToBoxLayout(box);
-    window_->AddChildView(ui_view_);
-    window_->AddChildView(content_panel_);
-    layout->SetFlexForView(ui_view_, 0);
-    layout->SetFlexForView(content_panel_, 1);
-  }
+  content_panel_ = CefPanel::CreatePanel(nullptr);
+  content_panel_->SetToFillLayout();
+  CefBoxLayoutSettings box;
+  box.horizontal = true;
+  CefRefPtr<CefBoxLayout> layout = window_->SetToBoxLayout(box);
+  // In a Chrome-style window the Chrome-style tab view must be the FIRST
+  // BrowserView ever added, so the Alloy sidebar is inserted after it
+  // (ADR-0002 Phase 1 repro). Alloy mode keeps the natural order.
+  if (!chrome_tabs_) window_->AddChildView(ui_view_);
+  window_->AddChildView(content_panel_);
+  layout->SetFlexForView(content_panel_, 1);
 
   // Tests and scripts can open a page directly (no typing needed).
   std::string start_url = kNewTabUrl;
@@ -160,6 +154,8 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
     if (!resolved.empty() && !IsUiUrl(resolved)) start_url = resolved;
   }
   NewTab(start_url, /*activate=*/true);
+  if (chrome_tabs_) window_->AddChildViewAt(ui_view_, 0);
+  layout->SetFlexForView(ui_view_, 0);
   window_->Show();
   FocusAddressField();
 }

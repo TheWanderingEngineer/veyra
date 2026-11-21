@@ -62,6 +62,9 @@ if(OS_WINDOWS)
     "${CMAKE_SOURCE_DIR}/branding/png/icon-fold-flat-256.png")
   add_custom_command(TARGET ${CEF_TARGET} POST_BUILD
     COMMAND $<TARGET_FILE:veyra_set_icon> "${CEF_TARGET_OUT_DIR}/veyra.exe" ${VEYRA_ICON_PNGS}
+    # Sandboxed (LPAC) utility processes must be able to read the executable
+    # even if it does not inherit the folder ACL (seen on a D:\ build).
+    COMMAND icacls "${CEF_TARGET_OUT_DIR}/veyra.exe" /grant "*S-1-15-2-2:(RX)"
     COMMENT "Applying Veyra icon to veyra.exe"
     VERBATIM)
   COPY_FILES("${CEF_TARGET}" "${CEF_BINARY_FILES}" "${CEF_BINARY_DIR}" "${CEF_TARGET_OUT_DIR}")

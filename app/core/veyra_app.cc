@@ -30,8 +30,15 @@ void VeyraApp::OnBeforeCommandLineProcessing(
   // external-extension JSON/pref directories. Component extensions such as the
   // built-in PDF viewer are not external providers and still load.
   command_line->AppendSwitch("disable-default-apps");
+  // MERGE with features CEF already disabled (e.g. GlicActorUi, LensOverlay,
+  // AutofillActorMode, KillOnInvalidNavigationHeaders): appending a second
+  // --disable-features replaces CEF's list, and re-enabling GlicActorUi
+  // crashes Chrome-style browser views (Phase 1 repro, ADR-0002).
+  std::string disabled = command_line->GetSwitchValue("disable-features");
+  if (!disabled.empty()) disabled += ",";
   command_line->AppendSwitchWithValue(
       "disable-features",
+      disabled +
       "PrivacySandboxSettings4,"
       "BrowsingTopics,"
       "InterestFeedContentSuggestions,"
