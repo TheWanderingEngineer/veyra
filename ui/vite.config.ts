@@ -1,3 +1,5 @@
+import { readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 
@@ -15,8 +17,21 @@ export const CSP = [
   // "frame-ancestors 'none'", as an HTTP response header (app/core/ui_scheme.cc).
 ].join('; ');
 
-/** Size budgets for production output (uncompressed, minified). */
+/** Size budgets per page (uncompressed, minified): what one page loads, shared chunks included. */
 const BUDGET = { js: 60 * 1024, css: 20 * 1024 };
+// The sidebar is always loaded and grows with Phase 2 (suggestions, bookmarks): its own, larger JS budget.
+const budgetFor = (page: string) => (page === 'index' ? { ...BUDGET, js: 80 * 1024 } : BUDGET);
+
+/**
+ * Every top-level *.html is one page: index.html is the sidebar (veyra://ui/), <host>.html an internal tab page
+ * served at veyra://<host>/ (app/core/internal_pages.h lists the hosts). New pages need no config change.
+ */
+const ROOT = fileURLToPath(new URL('.', import.meta.url));
+const PAGES = Object.fromEntries(
+  readdirSync(ROOT)
+    .filter((f) => f.endsWith('.html'))
+    .map((f) => [f.slice(0, -5), `${ROOT}${f}`]),
+);
 
 function cspMeta(): Plugin {
   return {
@@ -46,20 +61,13 @@ function guard(): Plugin {
     apply: 'build',
     enforce: 'post',
     generateBundle(_options, bundle) {
-      // JS budget counts what CEF actually loads: everything except lazily imported chunks (the dev mock).
-      let js = 0;
-      let lazyJs = 0;
-      let css = 0;
+      const sizes = new Map<string, number>();
       const rows: string[] = [];
       for (const file of Object.values(bundle)) {
         const size = file.type === 'chunk' ? bytes(file.code) : bytes(file.source);
+        sizes.set(file.fileName, size);
         const lazy = file.type === 'chunk' && file.isDynamicEntry && !file.isEntry;
-        if (file.fileName.endsWith('.js')) {
-          if (lazy) lazyJs += size;
-          else js += size;
-        }
-        if (file.fileName.endsWith('.css')) css += size;
-        rows.push(`  ${file.fileName.padEnd(36)} ${(size / 1024).toFixed(2).padStart(7)} KB${lazy ? '  (lazy, dev mock only)' : ''}`);
+        rows.push(`  ${file.fileName.padEnd(40)} ${(size / 1024).toFixed(2).padStart(7)} KB${lazy ? '  (lazy, dev mock only)' : ''}`);
         if (file.fileName.endsWith('.html') && file.type === 'asset') {
           const html = String(file.source);
           if (/<script(?![^>]*\bsrc=)[^>]*>/i.test(html)) this.error(`${file.fileName}: inline <script> would violate the CSP`);
@@ -68,12 +76,31 @@ function guard(): Plugin {
         }
       }
       console.log(`\n[veyra] output sizes (uncompressed):\n${rows.join('\n')}`);
-      console.log(
-        `[veyra] production JS ${(js / 1024).toFixed(2)} KB / ${BUDGET.js / 1024} KB (+${(lazyJs / 1024).toFixed(2)} KB lazy mock), ` +
-          `CSS ${(css / 1024).toFixed(2)} KB / ${BUDGET.css / 1024} KB\n`,
-      );
-      if (js > BUDGET.js) this.error(`JS budget exceeded: ${js} > ${BUDGET.js} bytes`);
-      if (css > BUDGET.css) this.error(`CSS budget exceeded: ${css} > ${BUDGET.css} bytes`);
+      // Per page: the entry chunk plus everything it imports statically, and the CSS those chunks pull in.
+      for (const entry of Object.values(bundle)) {
+        if (entry.type !== 'chunk' || !entry.isEntry) continue;
+        const seen = new Set<string>();
+        const css = new Set<string>();
+        const walk = (name: string) => {
+          if (seen.has(name)) return;
+          seen.add(name);
+          const chunk = bundle[name];
+          if (chunk?.type !== 'chunk') return;
+          chunk.viteMetadata?.importedCss.forEach((c) => css.add(c));
+          chunk.imports.forEach(walk);
+        };
+        walk(entry.fileName);
+        const budget = budgetFor(entry.name);
+        const js = [...seen].reduce((n, f) => n + (sizes.get(f) ?? 0), 0);
+        const cssBytes = [...css].reduce((n, f) => n + (sizes.get(f) ?? 0), 0);
+        console.log(
+          `[veyra] page ${entry.name.padEnd(10)} JS ${(js / 1024).toFixed(2)} KB / ${budget.js / 1024} KB, ` +
+            `CSS ${(cssBytes / 1024).toFixed(2)} KB / ${budget.css / 1024} KB`,
+        );
+        if (js > budget.js) this.error(`${entry.name}: JS budget exceeded: ${js} > ${budget.js} bytes`);
+        if (cssBytes > budget.css) this.error(`${entry.name}: CSS budget exceeded: ${cssBytes} > ${budget.css} bytes`);
+      }
+      console.log('');
     },
   };
 }
@@ -86,8 +113,9 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
     target: 'chrome120',
-    // One stylesheet, linked from index.html; nothing is injected at runtime.
-    cssCodeSplit: false,
+    // One stylesheet per page, linked from its HTML; nothing is injected at runtime.
+    cssCodeSplit: true,
+    rollupOptions: { input: PAGES },
     // No preload helper/polyfill: the page is local and the only lazy chunk is the dev mock.
     modulePreload: false,
     // Never turn assets into data: URIs or inline them.

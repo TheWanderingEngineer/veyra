@@ -34,6 +34,25 @@ export function send<K extends CommandName>(cmd: K, args: CommandArgs[K]): Promi
   );
 }
 
+/**
+ * Calls a feature command that returns data (see docs/bridge/*.md). Rejects on failure (unlike `send`), so the
+ * caller can show an error or fall back. The reply is untrusted input: validate its shape.
+ */
+export function call(cmd: string, args: Record<string, unknown> = {}): Promise<unknown> {
+  if (!bridge) return Promise.reject(new Error('bridge not connected'));
+  return bridge.call(cmd, args);
+}
+
+const featureListeners = new Map<string, Set<(data: Record<string, unknown>) => void>>();
+
+/** Listens for one feature event ("history.changed", ...). Returns the unsubscribe function. */
+export function onFeatureEvent(name: string, listener: (data: Record<string, unknown>) => void): () => void {
+  let set = featureListeners.get(name);
+  if (!set) featureListeners.set(name, (set = new Set()));
+  set.add(listener);
+  return () => set.delete(listener);
+}
+
 export function onFocusAddress(listener: () => void): () => void {
   focusAddressListeners.add(listener);
   return () => focusAddressListeners.delete(listener);
@@ -57,6 +76,8 @@ export async function start(): Promise<void> {
     } else if (e.event === 'focusAddress') {
       for (const listener of focusAddressListeners) listener();
     }
+  }, (name, data) => {
+    for (const listener of featureListeners.get(name) ?? []) listener(data);
   });
   send('ui.ready', {});
   // The router handles one frame's queries in order, so this arrives after ui.ready.

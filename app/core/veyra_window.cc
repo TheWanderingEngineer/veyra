@@ -2,11 +2,13 @@
 
 #include <algorithm>
 #include <chrono>
+#include <filesystem>
 #include <fstream>
 #include <initializer_list>
 #include <iterator>
 
 #include "app/core/extension_popup.h"
+#include "app/core/internal_pages.h"
 #include "app/core/ui_scheme.h"
 #include "app/core/url_input.h"
 #include "include/base/cef_logging.h"
@@ -27,7 +29,7 @@ namespace {
 
 constexpr int kSidebarWidth = 264;
 constexpr size_t kMaxQueryBytes = 64 * 1024;
-constexpr char kNewTabUrl[] = "about:blank";
+constexpr const char* kNewTabUrl = kNewTabPageUrl;
 
 #if defined(OS_MAC)
 constexpr uint32_t kPrimaryModifier = EVENTFLAG_COMMAND_DOWN;
@@ -44,6 +46,12 @@ constexpr int kVkF6 = 0x75;
 constexpr int kVkF12 = 0x7B;
 
 int g_window_count = 0;
+int g_next_window_id = 1;
+// Every live VeyraWindow, in creation order (features see this order).
+std::vector<VeyraWindow*>& AllWindows() {
+  static std::vector<VeyraWindow*> windows;
+  return windows;
+}
 // Most recently active window (target for adopted browsers).
 VeyraWindow* g_active_window = nullptr;
 std::vector<CefRefPtr<CefWindow>>& OpenWindows() {
@@ -113,9 +121,9 @@ bool IsSecureUrl(const std::string& url) {
 }  // namespace
 
 // static
-void VeyraWindow::Create() {
+void VeyraWindow::Create(std::vector<std::string> urls, int active_index) {
   CEF_REQUIRE_UI_THREAD();
-  CefWindow::CreateTopLevelWindow(new VeyraWindow());
+  CefWindow::CreateTopLevelWindow(new VeyraWindow(std::move(urls), active_index));
 }
 
 // static
@@ -129,7 +137,7 @@ void VeyraWindow::CloseAll() {
 bool VeyraWindow::OpenUrlInActiveWindow(const std::string& url) {
   CEF_REQUIRE_UI_THREAD();
   VeyraWindow* win = g_active_window;
-  if (!win || !win->window_ || win->closing_ || url.empty() || IsUiUrl(url)) {
+  if (!win || !win->window_ || win->closing_ || url.empty() || IsVeyraUrl(url)) {
     return false;
   }
   win->NewTab(url, /*activate=*/true);
@@ -147,7 +155,10 @@ void VeyraWindow::OnWindowActivationChanged(CefRefPtr<CefWindow> window,
   }
 }
 
-VeyraWindow::VeyraWindow() {
+VeyraWindow::VeyraWindow(std::vector<std::string> urls, int active_index)
+    : window_id_(g_next_window_id++),
+      initial_urls_(std::move(urls)),
+      initial_active_index_(active_index) {
   router_ = CefMessageRouterBrowserSide::Create(UiBridgeConfig());
   router_->AddHandler(this, /*first=*/true);
   alloy_tabs_ =
@@ -161,6 +172,7 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
   window_ = window;
   g_active_window = this;
   ++g_window_count;
+  AllWindows().push_back(this);
   OpenWindows().push_back(window);
   window_->SetTitle("Veyra");
   // Fold mark for the title bar (16 px) and taskbar / Alt+Tab (32+ px).
@@ -199,17 +211,30 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
   }
   OnTabAreaLayoutChanged();
 
+  CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
+  if (!initial_urls_.empty()) {
+    // Restored or feature-opened window: the URLs come from Veyra itself.
+    const int active = std::clamp(initial_active_index_, 0,
+                                  static_cast<int>(initial_urls_.size()) - 1);
+    for (size_t i = 0; i < initial_urls_.size(); ++i) {
+      const std::string& url = initial_urls_[i];
+      NewTab(url.empty() || IsUiUrl(url) ? std::string(kNewTabUrl) : url,
+             static_cast<int>(i) == active);
+    }
+    initial_urls_.clear();
+  }
   // Tests and scripts can open a page directly (no typing needed).
   std::string start_url = kNewTabUrl;
-  CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
-  if (cl->HasSwitch("veyra-start-url")) {
+  if (!tabs_.empty()) {
+    // Already populated above.
+  } else if (cl->HasSwitch("veyra-start-url")) {
     const std::string resolved =
         ResolveNavigationInput(cl->GetSwitchValue("veyra-start-url").ToString());
     if (!resolved.empty() && !IsUiUrl(resolved)) start_url = resolved;
   }
-  NewTab(start_url, /*activate=*/true);
+  if (tabs_.empty()) NewTab(start_url, /*activate=*/true);
   // Extra background tabs for tests: --veyra-start-urls=url1|url2|...
-  if (cl->HasSwitch("veyra-start-urls")) {
+  if (g_window_count == 1 && cl->HasSwitch("veyra-start-urls")) {
     const std::string list = cl->GetSwitchValue("veyra-start-urls").ToString();
     size_t pos = 0;
     while (pos <= list.size()) {
@@ -330,7 +355,16 @@ void VeyraWindow::OnWindowDestroyed(CefRefPtr<CefWindow> window) {
   ui_view_delegate_ = nullptr;
   tab_area_ = nullptr;
   window_ = nullptr;
-  if (--g_window_count == 0) CefQuitMessageLoop();
+  page_subscriptions_.clear();
+  auto& all = AllWindows();
+  all.erase(std::remove(all.begin(), all.end(), this), all.end());
+  const bool last = --g_window_count == 0;
+  NotifyFeatures([&](Feature& f) { f.OnWindowClosed(window_id_, last); });
+  if (last) {
+    // Features finish their writes before CEF shuts down.
+    FeatureRegistry::Get().ShutdownAll();
+    CefQuitMessageLoop();
+  }
 }
 
 bool VeyraWindow::CanClose(CefRefPtr<CefWindow> window) {
@@ -407,6 +441,10 @@ void VeyraWindow::NewTab(const std::string& url, bool activate) {
   tabs_.push_back(std::move(tab));
   pending_tab_ids_.push_back(id);
   if (activate || active_tab_id_ == 0) active_tab_id_ = id;
+  if (const Tab* created = FindTabById(id)) {
+    const TabInfo info = MakeTabInfo(*created);
+    NotifyFeatures([&](Feature& f) { f.OnTabCreated(info); });
+  }
   StartNextTabCreation();
   ActivateTab(active_tab_id_);
 }
@@ -438,9 +476,15 @@ void VeyraWindow::StartNextTabCreation() {
 void VeyraWindow::ActivateTab(int id) {
   Tab* target = FindTabById(id);
   if (!target || target->closing) return;
+  const bool changed = active_tab_id_ != id || !target->activated_once;
+  target->activated_once = true;
   active_tab_id_ = id;
   ApplyTabVisibility();
   FocusActiveTab();
+  if (changed) {
+    const TabInfo info = MakeTabInfo(*target);
+    NotifyFeatures([&](Feature& f) { f.OnTabActivated(info); });
+  }
   if (window_) {
     window_->SetTitle(target->title.empty() ? "Veyra"
                                             : target->title + " - Veyra");
@@ -490,6 +534,12 @@ void VeyraWindow::CloseTab(int id) {
 }
 
 void VeyraWindow::EraseTab(int id) {
+  if (const Tab* tab = FindTabById(id)) {
+    const TabInfo info = MakeTabInfo(*tab);
+    const bool window_closing = closing_;
+    NotifyFeatures([&](Feature& f) { f.OnTabClosed(info, window_closing); });
+  }
+  page_subscriptions_.erase(id);
   tabs_.erase(std::remove_if(tabs_.begin(), tabs_.end(),
                              [id](const auto& t) { return t->id == id; }),
               tabs_.end());
@@ -587,6 +637,8 @@ void VeyraWindow::OnTitleChange(CefRefPtr<CefBrowser> browser,
       window_->SetTitle(tab->title + " - Veyra");
     }
     PushState();
+    const TabInfo info = MakeTabInfo(*tab);
+    NotifyFeatures([&](Feature& f) { f.OnTabTitleChanged(info); });
   }
 }
 
@@ -607,7 +659,7 @@ bool VeyraWindow::OnBeforePopup(CefRefPtr<CefBrowser> browser,
   // relationship yet — known limitation for OAuth-style popups).
   if (IsUiBrowser(browser)) return true;
   const std::string url = target_url.ToString();
-  if (!url.empty() && !IsUiUrl(url)) {
+  if (!url.empty() && !IsVeyraUrl(url)) {
     const bool background =
         target_disposition == CEF_WOD_NEW_BACKGROUND_TAB;
     NewTab(url, !background);
@@ -689,6 +741,39 @@ void VeyraWindow::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
   }
 }
 
+void VeyraWindow::OnLoadStart(CefRefPtr<CefBrowser> browser,
+                              CefRefPtr<CefFrame> frame,
+                              TransitionType transition_type) {
+  if (!frame->IsMain()) return;
+  Tab* tab = FindTabByBrowser(browser);
+  if (!tab || tab->closing) return;
+  tab->url = frame->GetURL().ToString();
+  const unsigned tt = static_cast<unsigned>(transition_type);
+  NavigationKind kind = NavigationKind::kOther;
+  if (tt & TT_FORWARD_BACK_FLAG) {
+    kind = NavigationKind::kBackForward;
+  } else {
+    switch (tt & TT_SOURCE_MASK) {
+      case TT_EXPLICIT:
+      case TT_AUTO_BOOKMARK:
+      case TT_KEYWORD:
+        kind = NavigationKind::kTyped;
+        break;
+      case TT_LINK:
+      case TT_FORM_SUBMIT:
+        kind = NavigationKind::kLink;
+        break;
+      case TT_RELOAD:
+        kind = NavigationKind::kReload;
+        break;
+      default:
+        break;
+    }
+  }
+  const TabInfo info = MakeTabInfo(*tab);
+  NotifyFeatures([&](Feature& f) { f.OnTabNavigated(info, kind); });
+}
+
 void VeyraWindow::OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
                                        bool is_loading,
                                        bool can_go_back,
@@ -763,6 +848,16 @@ bool VeyraWindow::OnPreKeyEvent(CefRefPtr<CefBrowser> browser,
     return true;
   }
   if (key == kVkF12) { ToggleDevTools(); return true; }
+  if (primary || alt) {
+    TabInfo info;
+    info.window_id = window_id_;
+    if (const Tab* tab = ActiveTab()) info = MakeTabInfo(*tab);
+    bool handled = false;
+    NotifyFeatures([&](Feature& f) {
+      if (!handled) handled = f.OnShortcut(info, key, primary, shift, alt);
+    });
+    if (handled) return true;
+  }
   return false;
 }
 
@@ -777,9 +872,16 @@ bool VeyraWindow::OnBeforeBrowse(CefRefPtr<CefBrowser> browser,
     // The sidebar may only ever show the internal UI.
     return !IsUiUrl(url);
   }
-  // Web content may never load internal UI pages (SEC-006).
-  if (url.rfind("veyra:", 0) == 0) {
-    LOG(WARNING) << "Blocked navigation to internal page from web content";
+  // Web content may never load internal pages (SEC-006): only Veyra-initiated
+  // main-frame loads, reloads and back/forward reach veyra://<page>/.
+  if (IsVeyraUrl(url)) {
+    const unsigned tt = static_cast<unsigned>(request->GetTransitionType());
+    if (frame->IsMain() && !is_redirect && !InternalPageHost(url).empty() &&
+        IsTrustedInternalNavigation(tt)) {
+      return false;
+    }
+    LOG(WARNING) << "Blocked navigation to " << url << " (transition 0x"
+                 << std::hex << tt << ")";
     return true;
   }
   return false;
@@ -854,9 +956,19 @@ bool VeyraWindow::OnQuery(CefRefPtr<CefBrowser> browser,
                           const CefString& request,
                           bool persistent,
                           CefRefPtr<Callback> callback) {
-  // Only the sidebar's own main frame on the UI origin may use the bridge.
-  if (!IsUiBrowser(browser) || !frame->IsMain() ||
-      !IsUiUrl(frame->GetURL().ToString())) {
+  // Who is calling: the sidebar's main frame on veyra://ui/ (full access) or
+  // the main frame of a tab showing an internal page (restricted).
+  std::string page_host;
+  Tab* calling_tab = nullptr;
+  const std::string frame_url = frame->GetURL().ToString();
+  if (IsUiBrowser(browser)) {
+    if (frame->IsMain() && IsUiUrl(frame_url)) page_host = kUiHost;
+  } else if (Tab* tab = FindTabByBrowser(browser);
+             tab && !tab->closing && frame->IsMain()) {
+    page_host = InternalPageHost(frame_url);
+    calling_tab = tab;
+  }
+  if (page_host.empty()) {
     callback->Failure(403, "forbidden");
     return true;
   }
@@ -880,6 +992,44 @@ bool VeyraWindow::OnQuery(CefRefPtr<CefBrowser> browser,
   CefRefPtr<CefDictionaryValue> args =
       msg->GetType("args") == VTYPE_DICTIONARY ? msg->GetDictionary("args")
                                                : CefDictionaryValue::Create();
+
+  if (HandleCoreCommand(cmd, args, page_host, calling_tab, query_id, persistent,
+                        callback)) {
+    return true;
+  }
+
+  // Feature commands ("history.search", ...).
+  Feature* feature = FeatureRegistry::Get().FindForCommand(cmd);
+  if (!feature) {
+    callback->Failure(404, "unknown command");
+    return true;
+  }
+  if (page_host != kUiHost && !feature->AllowCommandFromPage(page_host, cmd)) {
+    LOG(WARNING) << "Page veyra://" << page_host << "/ may not call " << cmd;
+    callback->Failure(403, "forbidden");
+    return true;
+  }
+  if (persistent) {
+    callback->Failure(400, "only events.subscribe may be persistent");
+    return true;
+  }
+  BridgeRequest req;
+  req.cmd = cmd;
+  req.args = args;
+  req.page_host = page_host;
+  req.window_id = window_id_;
+  req.tab_id = calling_tab ? calling_tab->id : 0;
+  feature->HandleCommand(req, callback);
+  return true;
+}
+
+bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
+                                    CefRefPtr<CefDictionaryValue> args,
+                                    const std::string& page_host,
+                                    Tab* calling_tab,
+                                    int64_t query_id,
+                                    bool persistent,
+                                    CefRefPtr<Callback> callback) {
   auto int_arg = [&](const char* key, int fallback) {
     return args->GetType(key) == VTYPE_INT ? args->GetInt(key) : fallback;
   };
@@ -893,6 +1043,10 @@ bool VeyraWindow::OnQuery(CefRefPtr<CefBrowser> browser,
       callback->Failure(400, "events.subscribe must be persistent");
       return true;
     }
+    if (calling_tab) {
+      page_subscriptions_[calling_tab->id] = {callback, query_id};
+      return true;  // Kept open; feature events only.
+    }
     events_callback_ = callback;
     events_query_id_ = query_id;
     PushState();
@@ -901,6 +1055,36 @@ bool VeyraWindow::OnQuery(CefRefPtr<CefBrowser> browser,
     return true;  // Kept open; Success() is called once per event.
   }
 
+  // Internal pages: only these core commands, acting on their own tab.
+  if (calling_tab) {
+    if (cmd == "nav.go") {
+      // Navigates the calling tab (e.g. the new tab page's search box).
+      const std::string text = string_arg("text");
+      const std::string url = text.size() <= 8192 ? ResolveNavigationInput(text)
+                                                  : std::string();
+      if (url.empty() || IsVeyraUrl(url) || !calling_tab->browser) {
+        callback->Failure(400, "invalid url");
+        return true;
+      }
+      calling_tab->url = url;
+      calling_tab->browser->GetMainFrame()->LoadURL(url);
+      PushState();
+    } else if (cmd == "tabs.new") {
+      const std::string url = ResolveNavigationInput(string_arg("url"));
+      if (url.empty() || IsUiUrl(url)) {
+        callback->Failure(400, "invalid url");
+        return true;
+      }
+      NewTab(url, /*activate=*/args->GetType("background") != VTYPE_BOOL ||
+                      !args->GetBool("background"));
+    } else {
+      return false;  // Maybe a feature command.
+    }
+    callback->Success("{\"ok\":true}");
+    return true;
+  }
+
+  // Sidebar (full access).
   Tab* active = ActiveTab();
   if (cmd == "ui.ready") {
     PushState();
@@ -922,7 +1106,7 @@ bool VeyraWindow::OnQuery(CefRefPtr<CefBrowser> browser,
   } else if (cmd == "tabs.new") {
     const std::string url = string_arg("url");
     const std::string resolved = url.empty() ? kNewTabUrl : ResolveNavigationInput(url);
-    NewTab(resolved.empty() ? kNewTabUrl : resolved, true);
+    NewTab(resolved.empty() || IsUiUrl(resolved) ? kNewTabUrl : resolved, true);
     if (url.empty()) FocusAddressField();
   } else if (cmd == "tabs.activate") {
     ActivateTab(int_arg("id", 0));
@@ -946,8 +1130,7 @@ bool VeyraWindow::OnQuery(CefRefPtr<CefBrowser> browser,
   } else if (cmd == "extensions.refresh") {
     RefreshExtensions(/*force=*/true);
   } else {
-    callback->Failure(404, "unknown command");
-    return true;
+    return false;  // Maybe a feature command.
   }
   callback->Success("{\"ok\":true}");
   return true;
@@ -960,6 +1143,121 @@ void VeyraWindow::OnQueryCanceled(CefRefPtr<CefBrowser> browser,
     events_callback_ = nullptr;
     events_query_id_ = 0;
   }
+  for (auto it = page_subscriptions_.begin(); it != page_subscriptions_.end();) {
+    it = it->second.query_id == query_id ? page_subscriptions_.erase(it)
+                                         : std::next(it);
+  }
+}
+
+void VeyraWindow::BroadcastEvent(const std::string& name,
+                                 CefRefPtr<CefDictionaryValue> data) {
+  CefRefPtr<CefDictionaryValue> event = CefDictionaryValue::Create();
+  event->SetString("event", name);
+  event->SetDictionary("data", data ? data : CefDictionaryValue::Create());
+  CefRefPtr<CefValue> value = CefValue::Create();
+  value->SetDictionary(event);
+  const std::string json = CefWriteJSON(value, JSON_WRITER_DEFAULT);
+  if (events_callback_) events_callback_->Success(json);
+  for (const auto& [tab_id, sub] : page_subscriptions_) {
+    if (sub.callback) sub.callback->Success(json);
+  }
+}
+
+TabInfo VeyraWindow::MakeTabInfo(const Tab& tab) const {
+  TabInfo info;
+  info.window_id = window_id_;
+  info.tab_id = tab.id;
+  info.url = tab.url;
+  info.title = tab.title;
+  info.active = tab.id == active_tab_id_;
+  int index = 0;
+  for (const auto& t : tabs_) {
+    if (t.get() == &tab) break;
+    if (!t->closing) ++index;
+  }
+  info.index = index;
+  return info;
+}
+
+// ---------------------------------------------------------------------------
+// FeatureHost (app/features/feature.h)
+
+class WindowFeatureHost : public FeatureHost {
+ public:
+  std::string DataDir() const override {
+    std::string dir;
+    if (CefRefPtr<CefRequestContext> context =
+            CefRequestContext::GetGlobalContext()) {
+      dir = context->GetCachePath().ToString();
+    }
+    if (dir.empty()) return {};
+    dir += "/Veyra";
+    std::error_code ec;
+    std::filesystem::create_directories(std::filesystem::u8path(dir), ec);
+    if (ec) LOG(ERROR) << "Cannot create " << dir << ": " << ec.message();
+    return dir;
+  }
+
+  void Broadcast(const std::string& event,
+                 CefRefPtr<CefDictionaryValue> data) override {
+    CEF_REQUIRE_UI_THREAD();
+    for (VeyraWindow* win : AllWindows()) win->BroadcastEvent(event, data);
+  }
+
+  void OpenUrl(const std::string& url, OpenDisposition disposition,
+               int tab_id) override {
+    CEF_REQUIRE_UI_THREAD();
+    if (url.empty() || IsUiUrl(url)) return;
+    if (disposition == OpenDisposition::kNewWindow || !g_active_window ||
+        !g_active_window->window_) {
+      VeyraWindow::Create({url}, 0);
+      return;
+    }
+    VeyraWindow* win = g_active_window;
+    if (disposition == OpenDisposition::kCurrentTab) {
+      for (VeyraWindow* w : AllWindows()) {
+        if (VeyraWindow::Tab* tab = tab_id ? w->FindTabById(tab_id) : nullptr) {
+          win = w;
+          if (tab->browser && !tab->closing) {
+            tab->url = url;
+            tab->browser->GetMainFrame()->LoadURL(url);
+            win->PushState();
+            return;
+          }
+        }
+      }
+      if (VeyraWindow::Tab* active = win->ActiveTab();
+          active && active->browser && tab_id == 0) {
+        active->url = url;
+        active->browser->GetMainFrame()->LoadURL(url);
+        win->PushState();
+        return;
+      }
+    }
+    win->NewTab(url, disposition != OpenDisposition::kBackgroundTab);
+  }
+
+  void OpenWindow(const std::vector<std::string>& urls,
+                  int active_index) override {
+    CEF_REQUIRE_UI_THREAD();
+    VeyraWindow::Create(urls, active_index);
+  }
+
+  std::vector<TabInfo> AllTabs() const override {
+    std::vector<TabInfo> out;
+    for (VeyraWindow* win : AllWindows()) {
+      for (const auto& tab : win->tabs_) {
+        if (!tab->closing) out.push_back(win->MakeTabInfo(*tab));
+      }
+    }
+    return out;
+  }
+};
+
+// static
+FeatureHost& VeyraWindow::GetFeatureHost() {
+  static WindowFeatureHost host;
+  return host;
 }
 
 void VeyraWindow::PushEvent(const std::string& name,

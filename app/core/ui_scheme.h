@@ -20,11 +20,17 @@ std::string AppResourceDir();
 // Registers the scheme as standard + secure. Must run in every process.
 void RegisterUiScheme(CefRawPtr<CefSchemeRegistrar> registrar);
 
-// Installs the resource handler for veyra://ui/ (browser process, UI thread).
+// Installs the resource handlers for veyra://ui/ and the internal tab pages
+// (browser process, UI thread).
 void RegisterUiSchemeHandler();
 
-// True if |url| belongs to the internal UI origin.
+// True if |url| belongs to the internal UI origin (the sidebar).
 bool IsUiUrl(const std::string& url);
+
+// True if a frame at |url| gets the bridge (window.cefQuery): the sidebar or
+// an internal tab page (see internal_pages.h). The browser side still checks
+// which commands each page may use.
+bool IsBridgeUrl(const std::string& url);
 
 // Shared bridge configuration (renderer and browser side must match).
 CefMessageRouterConfig UiBridgeConfig();

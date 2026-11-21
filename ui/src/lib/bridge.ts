@@ -18,8 +18,35 @@ export class BridgeError extends Error {
 export interface Bridge {
   readonly mock: boolean;
   send<K extends CommandName>(cmd: K, args: CommandArgs[K]): Promise<void>;
-  /** Opens the persistent event subscription. Call once, before `ui.ready`. */
-  subscribe(onEvent: (event: BridgeEvent) => void): void;
+  /**
+   * Feature commands that return data ("history.suggest", ...; see docs/bridge/*.md). Resolves with the parsed
+   * JSON reply; callers validate its shape.
+   */
+  call(cmd: string, args?: Record<string, unknown>): Promise<unknown>;
+  /**
+   * Opens the persistent event subscription. Call once, before `ui.ready`. Core events go to `onEvent`; feature
+   * events ("<feature>.<what>", e.g. "history.changed") go to `onFeatureEvent` with their raw data object.
+   */
+  subscribe(
+    onEvent: (event: BridgeEvent) => void,
+    onFeatureEvent?: (name: string, data: Record<string, unknown>) => void,
+  ): void;
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** A feature event: `{"event":"<feature>.<what>","data":{...}}`. */
+function parseFeatureEvent(raw: string): { name: string; data: Record<string, unknown> } | null {
+  let msg: unknown;
+  try {
+    msg = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!isObj(msg) || typeof msg.event !== 'string' || !/^[a-z]+\.[A-Za-z.]+$/.test(msg.event) || !isObj(msg.data)) {
+    return null;
+  }
+  return { name: msg.event, data: msg.data };
 }
 
 const encode = (cmd: Envelope['cmd'], args: object): string =>
@@ -47,13 +74,34 @@ function createBridge(query: CefQueryFn, mock: boolean): Bridge {
         });
       });
     },
-    subscribe(onEvent) {
+    call(cmd, args = {}) {
+      return new Promise<unknown>((resolve, reject) => {
+        query({
+          request: encode(cmd, args),
+          persistent: false,
+          onSuccess: (response) => {
+            try {
+              resolve(JSON.parse(response) as unknown);
+            } catch {
+              reject(new BridgeError(cmd, -1, 'reply is not JSON'));
+            }
+          },
+          onFailure: (code, message) => reject(new BridgeError(cmd, code, message)),
+        });
+      });
+    },
+    subscribe(onEvent, onFeatureEvent) {
       query({
         request: encode('events.subscribe', {}),
         persistent: true,
         onSuccess: (response) => {
           const event = parseEvent(response);
-          if (event) onEvent(event);
+          if (event) {
+            onEvent(event);
+            return;
+          }
+          const feature = parseFeatureEvent(response);
+          if (feature) onFeatureEvent?.(feature.name, feature.data);
           else console.warn('[veyra] dropped malformed event', response.slice(0, 200));
         },
         onFailure: (code, message) => console.error(`[veyra] event subscription ended (${code}): ${message}`),

@@ -5,6 +5,8 @@ set(VEYRA_CORE_SRCS
   core/extension_popup.h
   core/extension_registry.cc
   core/extension_registry.h
+  core/internal_pages.cc
+  core/internal_pages.h
   core/settings.cc
   core/settings.h
   core/ui_scheme.cc
@@ -18,6 +20,14 @@ set(VEYRA_CORE_SRCS
   platform/paths.h
   platform/tab_host.h
   )
+# Features and services are picked up automatically (app/features/feature.h
+# describes the layout), so parallel feature work never edits this file.
+file(GLOB_RECURSE VEYRA_FEATURE_SRCS CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/features/*.cc"
+  "${CMAKE_CURRENT_SOURCE_DIR}/features/*.h"
+  "${CMAKE_CURRENT_SOURCE_DIR}/services/*.cc"
+  "${CMAKE_CURRENT_SOURCE_DIR}/services/*.h")
+list(APPEND VEYRA_CORE_SRCS ${VEYRA_FEATURE_SRCS})
 set(VEYRA_PLATFORM_SRCS_WINDOWS
   main_win.cc
   platform/win/paths_win.cc
@@ -54,7 +64,7 @@ if(OS_WINDOWS)
   SET_LIBRARY_TARGET_PROPERTIES(${CEF_TARGET})
   target_include_directories(${CEF_TARGET} PRIVATE "${CMAKE_SOURCE_DIR}" "${CEF_ROOT}")
   add_dependencies(${CEF_TARGET} libcef_dll_wrapper)
-  target_link_libraries(${CEF_TARGET} libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS} shell32 ole32)
+  target_link_libraries(${CEF_TARGET} libcef_lib libcef_dll_wrapper veyra_sqlite ${CEF_STANDARD_LIBS} shell32 ole32)
 
   COPY_SINGLE_FILE(${CEF_TARGET} "${CEF_BINARY_DIR}/bootstrap.exe" "${CEF_TARGET_OUT_DIR}/veyra.exe")
 
@@ -113,7 +123,7 @@ if(OS_MAC)
   SET_EXECUTABLE_TARGET_PROPERTIES(${CEF_TARGET})
   target_include_directories(${CEF_TARGET} PRIVATE "${CMAKE_SOURCE_DIR}" "${CEF_ROOT}")
   add_dependencies(${CEF_TARGET} libcef_dll_wrapper)
-  target_link_libraries(${CEF_TARGET} libcef_dll_wrapper ${CEF_STANDARD_LIBS} "-framework Cocoa")
+  target_link_libraries(${CEF_TARGET} libcef_dll_wrapper veyra_sqlite ${CEF_STANDARD_LIBS} "-framework Cocoa")
   set_target_properties(${CEF_TARGET} PROPERTIES
     OUTPUT_NAME "Veyra"
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/mac/Info.plist.in")
@@ -141,7 +151,7 @@ if(OS_MAC)
     SET_EXECUTABLE_TARGET_PROPERTIES(${_helper_target})
     target_include_directories(${_helper_target} PRIVATE "${CMAKE_SOURCE_DIR}" "${CEF_ROOT}")
     add_dependencies(${_helper_target} libcef_dll_wrapper)
-    target_link_libraries(${_helper_target} libcef_dll_wrapper ${CEF_STANDARD_LIBS})
+    target_link_libraries(${_helper_target} libcef_dll_wrapper veyra_sqlite ${CEF_STANDARD_LIBS})
     set_target_properties(${_helper_target} PROPERTIES
       MACOSX_BUNDLE_INFO_PLIST ${_helper_info_plist}
       OUTPUT_NAME ${_helper_output_name})

@@ -13,11 +13,13 @@
 #pragma once
 
 #include <deque>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "app/core/extension_registry.h"
+#include "app/features/feature.h"
 #include "app/platform/tab_host.h"
 #include "include/cef_client.h"
 #include "include/views/cef_browser_view.h"
@@ -38,8 +40,11 @@ class VeyraWindow : public CefWindowDelegate,
                     public CefDownloadHandler,
                     public CefMessageRouterBrowserSide::Handler {
  public:
-  // Creates and shows a new top-level window with one new tab.
-  static void Create();
+  // Creates and shows a new top-level window. With no |urls| it opens one new
+  // tab page (or the --veyra-start-url(s) test pages).
+  static void Create(std::vector<std::string> urls = {}, int active_index = 0);
+  // The browser side offered to features (app/features/feature.h).
+  static FeatureHost& GetFeatureHost();
   // Asks every open window to close (app quit on macOS).
   static void CloseAll();
   // Opens |url| as a new foreground tab in the most recently active window.
@@ -97,6 +102,9 @@ class VeyraWindow : public CefWindowDelegate,
   void OnBeforeClose(CefRefPtr<CefBrowser> browser) override;
 
   // CefLoadHandler
+  void OnLoadStart(CefRefPtr<CefBrowser> browser,
+                   CefRefPtr<CefFrame> frame,
+                   TransitionType transition_type) override;
   void OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
                             bool is_loading,
                             bool can_go_back,
@@ -178,9 +186,12 @@ class VeyraWindow : public CefWindowDelegate,
     bool can_go_back = false;
     bool can_go_forward = false;
     bool closing = false;           // Close requested by Veyra.
+    bool activated_once = false;    // OnTabActivated sent at least once.
   };
 
-  VeyraWindow();
+  friend class WindowFeatureHost;
+
+  VeyraWindow(std::vector<std::string> urls, int active_index);
 
   void NewTab(const std::string& url, bool activate);
   void StartNextTabCreation();
@@ -208,6 +219,26 @@ class VeyraWindow : public CefWindowDelegate,
   // Sends the full UI state snapshot to the sidebar (see ui/BRIDGE.md).
   void PushState();
   void PushEvent(const std::string& name, CefRefPtr<CefDictionaryValue> data);
+  // Sends a feature event to the sidebar and every subscribed internal page.
+  void BroadcastEvent(const std::string& name, CefRefPtr<CefDictionaryValue> data);
+
+  // Feature notifications (app/features/feature.h).
+  TabInfo MakeTabInfo(const Tab& tab) const;
+  template <typename Fn>
+  void NotifyFeatures(Fn&& fn) {
+    FeatureRegistry::Get().ForEach(fn);
+  }
+  // Handles a bridge command from the sidebar ("ui") or an internal page.
+  bool HandleCoreCommand(const std::string& cmd,
+                         CefRefPtr<CefDictionaryValue> args,
+                         const std::string& page_host, Tab* calling_tab,
+                         int64_t query_id, bool persistent,
+                         CefRefPtr<Callback> callback);
+
+  const int window_id_;
+  // Tabs to open when the window is created (empty: one new tab page).
+  std::vector<std::string> initial_urls_;
+  int initial_active_index_ = 0;
 
   CefRefPtr<CefWindow> window_;
   CefRefPtr<CefBrowserViewDelegate> ui_view_delegate_;
@@ -238,6 +269,12 @@ class VeyraWindow : public CefWindowDelegate,
   // Persistent "events.subscribe" query from the sidebar.
   CefRefPtr<Callback> events_callback_;
   int64_t events_query_id_ = 0;
+  // Persistent "events.subscribe" queries from internal pages, by tab id.
+  struct PageSubscription {
+    CefRefPtr<Callback> callback;
+    int64_t query_id = 0;
+  };
+  std::map<int, PageSubscription> page_subscriptions_;
 
   IMPLEMENT_REFCOUNTING(VeyraWindow);
 };

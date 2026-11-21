@@ -1,0 +1,58 @@
+// Internal pages that open in normal tabs: veyra://newtab/, veyra://history/,
+// veyra://bookmarks/, veyra://settings/. Each is one page of the ui/ bundle
+// (ui/<host>.html) served from bundled files only, with the same strict CSP
+// as the sidebar (veyra://ui/).
+//
+// Trust model (ARC-005, SEC-006):
+//  - Web content can never navigate to a veyra:// URL (link clicks, form
+//    posts, script redirects, popups and subframes are blocked). Only Veyra
+//    itself (address bar, new tab, restore) and back/forward/reload reach
+//    them, see IsTrustedInternalNavigation().
+//  - A page may only use the bridge commands allowed for its host (see
+//    Feature::AllowCommandFromPage); the sidebar (veyra://ui/) has full access.
+//
+// Pure string helpers (no CEF): unit tested in tests/unit/internal_pages_test.cc.
+
+#pragma once
+
+#include <string>
+#include <string_view>
+
+namespace veyra {
+
+inline constexpr char kNewTabPageUrl[] = "veyra://newtab/";
+
+// Hosts of the internal tab pages. Adding one: add ui/<host>.html too.
+inline constexpr std::string_view kInternalPageHosts[] = {
+    "newtab", "history", "bookmarks", "settings"};
+
+// "newtab" for "veyra://newtab/" or "veyra://newtab/x?y#z"; "" if |url| is
+// not an internal tab page (the sidebar host "ui" is not a tab page).
+std::string InternalPageHost(std::string_view url);
+
+// True for any veyra:// URL (sidebar or tab page, known host or not).
+bool IsVeyraUrl(std::string_view url);
+
+// File (relative to the ui bundle) served for |path| on page |host|, or ""
+// if it must not be served. Pages get their own <host>.html at "" or
+// "<host>.html" plus the shared "assets/..." files, nothing else.
+std::string InternalPageFile(std::string_view host, std::string_view path);
+
+// Chromium transition type bits (cef_transition_type_t values, duplicated
+// here so this file stays CEF-free).
+inline constexpr unsigned kTransitionSourceMask = 0xFF;
+inline constexpr unsigned kTransitionLink = 0;
+inline constexpr unsigned kTransitionExplicit = 1;
+inline constexpr unsigned kTransitionAutoSubframe = 3;
+inline constexpr unsigned kTransitionManualSubframe = 4;
+inline constexpr unsigned kTransitionFormSubmit = 7;
+inline constexpr unsigned kTransitionReload = 8;
+inline constexpr unsigned kTransitionForwardBackFlag = 0x01000000;
+inline constexpr unsigned kTransitionClientRedirectFlag = 0x40000000;
+
+// May a main-frame navigation with this transition load an internal page?
+// Yes for Veyra-initiated loads (explicit/typed), reloads and back/forward;
+// no for link clicks, form posts, script/meta redirects and subframes.
+bool IsTrustedInternalNavigation(unsigned transition_type);
+
+}  // namespace veyra

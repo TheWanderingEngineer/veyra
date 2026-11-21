@@ -1,0 +1,60 @@
+#include "app/core/internal_pages.h"
+
+#include <algorithm>
+
+namespace veyra {
+namespace {
+
+constexpr std::string_view kVeyraPrefix = "veyra://";
+
+}  // namespace
+
+bool IsVeyraUrl(std::string_view url) {
+  if (url.size() < kVeyraPrefix.size()) return false;
+  // Scheme comparison is case-insensitive.
+  for (size_t i = 0; i < kVeyraPrefix.size(); ++i) {
+    char c = url[i];
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    if (c != kVeyraPrefix[i]) return false;
+  }
+  return true;
+}
+
+std::string InternalPageHost(std::string_view url) {
+  if (!IsVeyraUrl(url)) return {};
+  std::string_view rest = url.substr(kVeyraPrefix.size());
+  const size_t end = rest.find_first_of("/?#");
+  const std::string_view host = rest.substr(0, end);
+  // Exact, case-sensitive match (Chromium lowercases hosts of standard
+  // schemes before we ever see them).
+  for (std::string_view known : kInternalPageHosts) {
+    if (host == known) return std::string(host);
+  }
+  return {};
+}
+
+std::string InternalPageFile(std::string_view host, std::string_view path) {
+  const bool known = std::find(std::begin(kInternalPageHosts),
+                               std::end(kInternalPageHosts),
+                               host) != std::end(kInternalPageHosts);
+  if (!known) return {};
+  if (!path.empty() && path.front() == '/') path.remove_prefix(1);
+  const std::string page = std::string(host) + ".html";
+  if (path.empty() || path == page) return page;
+  if (path.rfind("assets/", 0) == 0) return std::string(path);
+  return {};
+}
+
+bool IsTrustedInternalNavigation(unsigned transition_type) {
+  if (transition_type & kTransitionClientRedirectFlag) return false;
+  if (transition_type & kTransitionForwardBackFlag) return true;
+  switch (transition_type & kTransitionSourceMask) {
+    case kTransitionExplicit:
+    case kTransitionReload:
+      return true;
+    default:
+      return false;  // Links, forms, subframes, everything else.
+  }
+}
+
+}  // namespace veyra

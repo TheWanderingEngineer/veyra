@@ -1,5 +1,7 @@
 #include "app/core/ui_scheme.h"
 
+#include "app/core/internal_pages.h"
+
 #include <algorithm>
 #include <string_view>
 
@@ -55,9 +57,23 @@ CefRefPtr<CefResourceHandler> NotFound() {
                                      sizeof(kBody) - 1));
 }
 
+// The CEF-free transition constants in internal_pages.h must match CEF.
+static_assert(kTransitionLink == TT_LINK && kTransitionExplicit == TT_EXPLICIT &&
+              kTransitionAutoSubframe == TT_AUTO_SUBFRAME &&
+              kTransitionManualSubframe == TT_MANUAL_SUBFRAME &&
+              kTransitionFormSubmit == TT_FORM_SUBMIT &&
+              kTransitionReload == TT_RELOAD &&
+              kTransitionSourceMask == TT_SOURCE_MASK &&
+              kTransitionForwardBackFlag == TT_FORWARD_BACK_FLAG &&
+              kTransitionClientRedirectFlag == TT_CLIENT_REDIRECT_FLAG);
+
+// Serves one veyra://<host>/ origin from the ui bundle. The sidebar host
+// ("ui") may load any safe relative path; a tab page host only its own
+// <host>.html and the shared assets (InternalPageFile).
 class UiSchemeHandlerFactory : public CefSchemeHandlerFactory {
  public:
-  explicit UiSchemeHandlerFactory(std::string root) : root_(std::move(root)) {}
+  UiSchemeHandlerFactory(std::string root, std::string host)
+      : root_(std::move(root)), host_(std::move(host)) {}
 
   CefRefPtr<CefResourceHandler> Create(CefRefPtr<CefBrowser> browser,
                                        CefRefPtr<CefFrame> frame,
@@ -69,7 +85,11 @@ class UiSchemeHandlerFactory : public CefSchemeHandlerFactory {
 
     std::string path = CefString(&parts.path).ToString();
     if (!path.empty() && path.front() == '/') path.erase(0, 1);
-    if (path.empty()) path = "index.html";
+    if (host_ == kUiHost) {
+      if (path.empty()) path = "index.html";
+    } else {
+      path = InternalPageFile(host_, path);
+    }
     if (!IsSafeRelativePath(path) || root_.empty()) return NotFound();
 
     const std::string file = root_ + "/" + path;
@@ -92,6 +112,7 @@ class UiSchemeHandlerFactory : public CefSchemeHandlerFactory {
 
  private:
   const std::string root_;
+  const std::string host_;
   IMPLEMENT_REFCOUNTING(UiSchemeHandlerFactory);
 };
 
@@ -117,8 +138,18 @@ void RegisterUiScheme(CefRawPtr<CefSchemeRegistrar> registrar) {
 
 void RegisterUiSchemeHandler() {
   CEF_REQUIRE_UI_THREAD();
+  const std::string root = UiResourceRoot();
   CefRegisterSchemeHandlerFactory(kUiScheme, kUiHost,
-                                  new UiSchemeHandlerFactory(UiResourceRoot()));
+                                  new UiSchemeHandlerFactory(root, kUiHost));
+  for (std::string_view host : kInternalPageHosts) {
+    CefRegisterSchemeHandlerFactory(
+        kUiScheme, std::string(host),
+        new UiSchemeHandlerFactory(root, std::string(host)));
+  }
+}
+
+bool IsBridgeUrl(const std::string& url) {
+  return IsUiUrl(url) || !InternalPageHost(url).empty();
 }
 
 bool IsUiUrl(const std::string& url) {

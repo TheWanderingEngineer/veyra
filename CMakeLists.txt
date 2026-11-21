@@ -22,6 +22,10 @@ add_subdirectory(${CEF_LIBCEF_DLL_WRAPPER_PATH} libcef_dll_wrapper)
 
 PRINT_CEF_CONFIG()
 
+# --- SQLite ----------------------------------------------------------------
+# Pinned amalgamation, SHA3-256 verified (BLD-005); static target veyra_sqlite.
+include(cmake/FetchSQLite.cmake)
+
 # --- Veyra -----------------------------------------------------------------
 add_subdirectory(app)
 

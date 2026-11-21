@@ -64,7 +64,8 @@ export type CommandName = keyof CommandArgs;
 /** Shape of a request envelope: `{"v":1,"cmd":"...","args":{...}}`. */
 export interface Envelope {
   v: 1;
-  cmd: CommandName | 'events.subscribe';
+  /** Core commands (typed above) or a feature command "<feature>.<command>" (docs/bridge/*.md). */
+  cmd: CommandName | 'events.subscribe' | (string & {});
   args: object;
 }
 

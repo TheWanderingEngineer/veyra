@@ -1,5 +1,7 @@
 #include "app/core/veyra_app.h"
 
+#include "app/features/feature.h"
+
 #include "app/core/ui_scheme.h"
 #include "app/core/veyra_window.h"
 #include "include/base/cef_logging.h"
@@ -195,7 +197,16 @@ void VeyraApp::OnRegisterCustomSchemes(
 void VeyraApp::OnContextInitialized() {
   CEF_REQUIRE_UI_THREAD();
   RegisterUiSchemeHandler();
-  VeyraWindow::Create();
+  FeatureHost& host = VeyraWindow::GetFeatureHost();
+  FeatureRegistry::Get().StartAll(host);
+  // Test runs that name their start pages skip session restore.
+  CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
+  const bool explicit_start = cl->HasSwitch("veyra-start-url") ||
+                              cl->HasSwitch("veyra-start-urls") ||
+                              cl->HasSwitch("veyra-self-test");
+  if (explicit_start || !FeatureRegistry::Get().OpenStartupWindows(host)) {
+    VeyraWindow::Create();
+  }
 }
 
 CefRefPtr<CefClient> VeyraApp::GetDefaultClient() {
@@ -235,7 +246,8 @@ void VeyraApp::OnContextCreated(CefRefPtr<CefBrowser> browser,
   }
   // Only the internal UI origin gets the bridge function. The browser process
   // re-checks the origin of every query (SEC-006, SEC-009).
-  if (renderer_router_ && IsUiUrl(frame->GetURL().ToString())) {
+  if (renderer_router_ && frame->IsMain() &&
+      IsBridgeUrl(frame->GetURL().ToString())) {
     renderer_router_->OnContextCreated(browser, frame, context);
   }
 }
