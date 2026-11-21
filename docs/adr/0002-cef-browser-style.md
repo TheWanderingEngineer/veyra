@@ -36,7 +36,16 @@ Open questions:
 
 ## Decision
 
-**Not yet decided.** Recommendation: **Option A** for web content; Option C for the `veyra://ui` view only if measurement shows a clear benefit and CEF supports mixing styles in one window with the pinned version.
+**Accepted for Windows (2026-11-21); macOS to be verified.** Web content tabs are **Chrome-style browsers hosted as native child windows** (`CefBrowserHost::CreateBrowser` + `CefWindowInfo::SetAsChild(container_hwnd, rect)` + `runtime_style = CEF_RUNTIME_STYLE_CHROME`) inside Veyra's CEF Views window. The `veyra://ui` sidebar stays an **Alloy-style BrowserView** in the Views layout; an empty `CefPanel` placeholder reserves the tab area and a Win32 container HWND follows its bounds. Only the active tab's HWND is visible.
+
+Why: CEF allows only one Chrome-style *BrowserView* per window for its whole lifetime (swap model crashes), but no such limit exists for Chrome-style browsers created as child windows. Spike results (`D:\VeyraCacheepro`, repro.cc native mode): 3 Chrome-style tabs + Alloy sidebar in one window; switching keeps page + history; resize works; closing one tab leaves the others; Chrome PDF viewer, `chrome://extensions`, Chrome permission bubbles and print preview all appear; memory within noise of Alloy BrowserViews.
+
+Implementation rules learned from the spike:
+- Re-assert tab visibility after creation (CEF re-shows a just-created hidden child once).
+- Window close with asynchronous tab closes (e.g. PDF tab): call `window->Close()` again from `OnBeforeClose` while quitting, or the window never closes.
+- Ignore `ERR_ABORTED` load errors from the internal PDF extension frame.
+- Merge, never replace, `--disable-features`/`--enable-features` (root cause of the earlier crash).
+- Still to verify: real keyboard focus/traversal between sidebar and tab, DPI scaling ≠ 100 %, extension installation and toolbar popups, Views-drawn overlays over the tab area, macOS equivalent (`SetAsChild` with an `NSView`).
 
 ## Phase 1 findings (2026-11-21, Windows, CEF 158.0.3)
 
@@ -60,7 +69,8 @@ Open questions:
    - Remaining suspects: one object acting as window delegate + browser-view delegate + client; the never-attached sidebar BrowserView created in the same window; handlers Veyra implements that cefsimple does not (request/keyboard handlers, message router).
 
    Conclusion for Phase 1: **Chrome-style browser views do not yet work in Veyra's window**; the cause is in Veyra's code path, not CEF in general. Next steps before deciding ADR-002: (1) symbolized crash stack (CEF 158.0.3 release symbols + cdb), or bisect by porting cefsimple's structure step by step (separate window delegate / view delegate / client); (2) re-test the one-attached-view swap once a single Chrome-style tab works; (3) check what Alloy style still supports (PDF, print preview, permission prompts, extensions — CEF removed most Alloy extension support in recent versions, so EXT-001 is at risk). Until then the shell stays on **Alloy** (works, sandboxed, site-isolated).
-   **Root causes found (minimal repro in `D:\VeyraCacheepro`, 2026-11-21):**
+   **Root causes found (minimal repro in `D:\VeyraCache
+epro`, 2026-11-21):**
    - **Crash = Veyra bug, now fixed.** CEF puts its own `--disable-features=GlicActorUi,AutofillActorMode,LensOverlay,KillOnInvalidNavigationHeaders` on the command line before `OnBeforeCommandLineProcessing`; Veyra appended a second `--disable-features`, which *replaced* CEF's list. Re-enabling `GlicActorUi` crashes Chrome-style browser creation inside `AddChildView` (libcef+0x16480b4). It also silently re-enabled the other three features in Alloy builds. Fix: merge with the existing value (`app/core/veyra_app.cc`). The same rule applies to `--enable-features` if Veyra ever sets it.
    - **"Cannot add multiple Chrome style BrowserViews" = ordering rule.** In a Chrome-style window the Chrome-style BrowserView must be the first BrowserView ever added; the Alloy sidebar is now inserted after it (`AddChildViewAt(ui_view_, 0)`). Verified in Veyra: Chrome-style tab (PDF viewer) + Alloy sidebar render together and the window closes cleanly.
    - **A1 swap model rejected.** After the Chrome-style view is detached, the window refuses any *new* Chrome-style view for its lifetime; re-attaching the same view works but logs `NOTREACHED … Observers can only be added once!`; calling `GoBack()` on a detached view crashes the browser process; closing the window while a view is detached aborts. → One Chrome-style BrowserView per window, period.

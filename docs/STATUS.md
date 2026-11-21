@@ -407,7 +407,7 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| EXT-001 | P1 | Chrome MV3 extension support | Blocked | Win, Mac | — | Phase 1: Chrome-style views refused/crashed in CEF 158 spike; needs cefclient reference + crash stack (ADR-002) |
+| EXT-001 | P1 | Chrome MV3 extension support | Planned | Win, Mac | — | Unblocked: ADR-002 decided — Chrome-style child-window tabs; chrome://extensions loads in spike; install not yet tested |
 | EXT-002 | P1 | veyra://extensions management page | Planned | Win, Mac | — |  |
 | EXT-003 | P1 | Extension actions in Veyra toolbar | Planned | Win, Mac | — | Phase 1: investigate toolbar actions (ADR-002) |
 | EXT-004 | P1 | Extension permission warnings | Planned | Win, Mac | — |  |
