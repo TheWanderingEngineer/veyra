@@ -70,16 +70,16 @@ Record per platform with the pinned CEF version.
 | # | Verification | Method | Pass criterion | Result (Win) | Result (Mac) | Notes |
 |---|---|---|---|---|---|---|
 | 1 | Chrome-style browser view embedded in a Veyra CEF Views window with Chrome toolbar hidden | prototype | renders, navigates | **Blocked as designed:** max one Chrome-style view per window (see findings). Alloy-style tabs work. | | |
-| 2 | PDF viewer opens a local and remote PDF; search, zoom, print, download | manual | all work | | | MED-001 |
+| 2 | PDF viewer opens a local and remote PDF; search, zoom, print, download | manual | all work | **Alloy: Pass (2026-11-21)** — remote PDF opens in the PDFium viewer with thumbnails, zoom, rotate, annotate, download and print buttons. Search/print not exercised. | | MED-001 |
 | 3 | Print preview opens, Save as PDF works | manual | works | | | PG-004 |
 | 4 | DevTools opens (F12, docked + undocked) | manual | works | | | PG-005 |
 | 5 | Install one MV3 extension from Chrome Web Store (Bitwarden) | manual | installs, runs | | | EXT-001 |
 | 6 | Install unpacked MV3 extension (developer mode) | manual | loads | | | EXT-001 |
 | 7 | Extension action/popup can be triggered and positioned from Veyra UI (API available?) | prototype | popup opens anchored to Veyra button | | | EXT-003; document fallback if not |
 | 8 | Extension in-page popups (Bitwarden autofill menu, Translate selection bubble) render correctly beside the sidebar | manual | correct position | | | EXT-009 |
-| 9 | Permission prompts (camera, mic, location, notifications) appear, show origin, are dismissible; where do they anchor? | local test page | prompt shown, origin visible | | | PERM-001/002 |
+| 9 | Permission prompts (camera, mic, location, notifications) appear, show origin, are dismissible; where do they anchor? | local test page | prompt shown, origin visible | **Alloy: no prompt UI.** Without a handler, geolocation/notification/mic requests hang (page stuck loading). Veyra now denies all requests immediately (`CefPermissionHandler`) until its own prompts exist (PERM-001/002). | | PERM-001/002 |
 | 10 | Chromium History/Bookmarks services active? Files created in profile dir (`History`, `Bookmarks`)? | profile dir inspection after browsing | documented; disable/avoid if duplicate | | | ARC-021 |
-| 11 | Downloads get Mark-of-the-Web (Win) / quarantine xattr (Mac) | download test file, inspect | present | | | DL-003 |
+| 11 | Downloads get Mark-of-the-Web (Win) / quarantine xattr (Mac) | download test file, inspect | present | **Alloy, Windows: Pass** — internet download gets `Zone.Identifier` (ZoneId=3 + HostUrl). A `localhost` download gets none (Windows zone rules). | | DL-003 |
 | 12 | Sandbox active for renderer/GPU/utility; site-per-process on | automated check | enabled | **Pass (Alloy, 2026-11-21):** renderers + storage service run at Untrusted integrity, GPU at Low; no `--no-sandbox`; `chrome://process-internals` reports "Site Per Process". Network service runs at Medium — compare with Chrome 158 on the same machine. | | SEC-001/002 |
 | 13 | Outbound Google traffic at idle with Chrome style (variations, component updater, UMA, safe browsing, GCM) | mitmproxy capture 10 min | list every host; record switches/prefs that disable each | | | PRIV-003/004; feeds NETWORK_ENDPOINTS.md |
 | 14 | Memory: Chrome-style vs Alloy-style browser view, blank page | PERF_REFERENCE | record delta | | | informs Option C |

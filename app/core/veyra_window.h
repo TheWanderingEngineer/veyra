@@ -25,6 +25,8 @@ class VeyraWindow : public CefWindowDelegate,
                     public CefLoadHandler,
                     public CefKeyboardHandler,
                     public CefRequestHandler,
+                    public CefPermissionHandler,
+                    public CefDownloadHandler,
                     public CefMessageRouterBrowserSide::Handler {
  public:
   // Creates and shows a new top-level window with one new tab.
@@ -51,6 +53,10 @@ class VeyraWindow : public CefWindowDelegate,
   CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
   CefRefPtr<CefKeyboardHandler> GetKeyboardHandler() override { return this; }
   CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
+  CefRefPtr<CefPermissionHandler> GetPermissionHandler() override {
+    return this;
+  }
+  CefRefPtr<CefDownloadHandler> GetDownloadHandler() override { return this; }
   bool OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
                                 CefRefPtr<CefFrame> frame,
                                 CefProcessId source_process,
@@ -101,6 +107,29 @@ class VeyraWindow : public CefWindowDelegate,
                                  TerminationStatus status,
                                  int error_code,
                                  const CefString& error_string) override;
+
+  // CefPermissionHandler — Phase 1: deny everything immediately so pages never
+  // hang waiting for a prompt that Alloy style does not show. Veyra's own
+  // prompts replace this in PERM-001/002.
+  bool OnRequestMediaAccessPermission(
+      CefRefPtr<CefBrowser> browser,
+      CefRefPtr<CefFrame> frame,
+      const CefString& requesting_origin,
+      uint32_t requested_permissions,
+      CefRefPtr<CefMediaAccessCallback> callback) override;
+  bool OnShowPermissionPrompt(
+      CefRefPtr<CefBrowser> browser,
+      uint64_t prompt_id,
+      const CefString& requesting_origin,
+      uint32_t requested_permissions,
+      CefRefPtr<CefPermissionPromptCallback> callback) override;
+
+  // CefDownloadHandler — Phase 1: save to the default Downloads folder (or
+  // --veyra-download-dir for tests) without a dialog. Download UI: DL-001.
+  bool OnBeforeDownload(CefRefPtr<CefBrowser> browser,
+                        CefRefPtr<CefDownloadItem> download_item,
+                        const CefString& suggested_name,
+                        CefRefPtr<CefBeforeDownloadCallback> callback) override;
 
   // CefLifeSpanHandler (continued)
   bool DoClose(CefRefPtr<CefBrowser> browser) override;

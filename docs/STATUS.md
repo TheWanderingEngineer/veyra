@@ -313,9 +313,9 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| DL-001 | P0 | Download manager | Planned | Win, Mac | — |  |
+| DL-001 | P0 | Download manager | In Progress | Win, Mac | — | Phase 1: downloads save to Downloads without UI (OnBeforeDownload); manager UI not built |
 | DL-002 | P0 | Download settings | Planned | Win, Mac | — |  |
-| DL-003 | P0 | Mark-of-the-Web / quarantine on downloads | Planned | Win, Mac | — |  |
+| DL-003 | P0 | Mark-of-the-Web / quarantine on downloads | In Progress | Win, Mac | — | Phase 1 (Win): MOTW ZoneId=3 + HostUrl verified on an internet download; macOS quarantine pending |
 | DL-004 | P0 | Dangerous download warnings | Planned | Win, Mac | — |  |
 | DL-005 | P1 | Download bubble and panel | Planned | Win, Mac | — |  |
 | DL-006 | P1 | Taskbar/Dock download progress | Planned | Win, Mac | — |  |
@@ -375,7 +375,7 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| MED-001 | P0 | Built-in PDF viewer | Planned | Win, Mac | — | Phase 1: verify PDF viewer (ADR-002) |
+| MED-001 | P0 | Built-in PDF viewer | In Progress | Win, Mac | — | Phase 1 (Win, Alloy): PDF viewer opens remote PDFs with full toolbar (manual check) |
 | MED-002 | P0 | Open codecs, hardware decode | Planned | Win, Mac | — |  |
 | MED-003 | P1 | Proprietary codecs via custom CEF build | Planned | Win, Mac | — | Phase 6 (ADR-006); see KNOWN_GAPS |
 | MED-004 | P2 | Widevine DRM (likely Blocked) | Planned | Win, Mac | — | Expected Blocked (VMP); see KNOWN_GAPS |
@@ -449,7 +449,7 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| PERM-001 | P0 | Permission prompts for all capabilities | Planned | Win, Mac | — | Phase 1: verify permission prompts (ADR-002) |
+| PERM-001 | P0 | Permission prompts for all capabilities | In Progress | Win, Mac | — | Phase 1: all permission requests denied immediately (no UI yet) so pages never hang |
 | PERM-002 | P0 | Omnibox-anchored, origin-showing prompts | Planned | Win, Mac | — | Phase 1: verify prompt anchoring (ADR-002) |
 | PERM-003 | P0 | Per-site settings page | Planned | Win, Mac | — |  |
 | PERM-004 | P1 | Quiet notification prompts | Planned | Win, Mac | — |  |

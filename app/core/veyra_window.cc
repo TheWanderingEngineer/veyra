@@ -575,6 +575,47 @@ void VeyraWindow::OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser,
   }
 }
 
+bool VeyraWindow::OnBeforeDownload(
+    CefRefPtr<CefBrowser> browser,
+    CefRefPtr<CefDownloadItem> download_item,
+    const CefString& suggested_name,
+    CefRefPtr<CefBeforeDownloadCallback> callback) {
+  std::string path;  // Empty = Chromium's default Downloads folder.
+  CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
+  if (cl->HasSwitch("veyra-download-dir")) {
+    constexpr char kSep = '/';  // Accepted by Chromium on Windows too.
+    path = cl->GetSwitchValue("veyra-download-dir").ToString() + kSep +
+           suggested_name.ToString();
+  }
+  callback->Continue(path, /*show_dialog=*/false);
+  return true;
+}
+
+bool VeyraWindow::OnRequestMediaAccessPermission(
+    CefRefPtr<CefBrowser> browser,
+    CefRefPtr<CefFrame> frame,
+    const CefString& requesting_origin,
+    uint32_t requested_permissions,
+    CefRefPtr<CefMediaAccessCallback> callback) {
+  LOG(WARNING) << "Denied media access for " << requesting_origin.ToString()
+               << " (no permission UI yet)";
+  callback->Cancel();
+  return true;
+}
+
+bool VeyraWindow::OnShowPermissionPrompt(
+    CefRefPtr<CefBrowser> browser,
+    uint64_t prompt_id,
+    const CefString& requesting_origin,
+    uint32_t requested_permissions,
+    CefRefPtr<CefPermissionPromptCallback> callback) {
+  LOG(WARNING) << "Denied permission request 0x" << std::hex
+               << requested_permissions << " for "
+               << requesting_origin.ToString() << " (no permission UI yet)";
+  callback->Continue(CEF_PERMISSION_RESULT_DENY);
+  return true;
+}
+
 // ---------------------------------------------------------------------------
 // UI bridge (see ui/BRIDGE.md)
 
