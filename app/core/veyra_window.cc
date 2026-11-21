@@ -151,7 +151,15 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
     layout->SetFlexForView(content_panel_, 1);
   }
 
-  NewTab(kNewTabUrl, /*activate=*/true);
+  // Tests and scripts can open a page directly (no typing needed).
+  std::string start_url = kNewTabUrl;
+  CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
+  if (cl->HasSwitch("veyra-start-url")) {
+    const std::string resolved =
+        ResolveNavigationInput(cl->GetSwitchValue("veyra-start-url").ToString());
+    if (!resolved.empty() && !IsUiUrl(resolved)) start_url = resolved;
+  }
+  NewTab(start_url, /*activate=*/true);
   window_->Show();
   FocusAddressField();
 }
