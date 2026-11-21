@@ -87,14 +87,26 @@ if(OS_WINDOWS)
   COPY_FILES("${CEF_TARGET}" "${CEF_BINARY_FILES}" "${CEF_BINARY_DIR}" "${CEF_TARGET_OUT_DIR}")
   COPY_FILES("${CEF_TARGET}" "${CEF_RESOURCE_FILES}" "${CEF_RESOURCE_DIR}" "${CEF_TARGET_OUT_DIR}")
 
-  add_custom_command(TARGET ${CEF_TARGET} POST_BUILD
+  # The UI bundle is copied by its own target, so a UI-only change reaches the
+  # output without relinking veyra.dll.
+  file(GLOB_RECURSE VEYRA_UI_FILES CONFIGURE_DEPENDS "${VEYRA_UI_DIST}/*")
+  set(_ui_stamp "${CMAKE_CURRENT_BINARY_DIR}/ui-copy.stamp")
+  add_custom_command(OUTPUT "${_ui_stamp}"
     COMMAND ${CMAKE_COMMAND} -E rm -rf "${CEF_TARGET_OUT_DIR}/resources/ui"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${VEYRA_UI_DIST}" "${CEF_TARGET_OUT_DIR}/resources/ui"
+    COMMAND ${CMAKE_COMMAND} -E touch "${_ui_stamp}"
+    DEPENDS ${VEYRA_UI_FILES}
+    COMMENT "Copying internal UI bundle"
+    VERBATIM)
+  add_custom_target(veyra_ui_copy ALL DEPENDS "${_ui_stamp}")
+  add_dependencies(veyra_ui_copy ${CEF_TARGET})
+
+  add_custom_command(TARGET ${CEF_TARGET} POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory "${CEF_TARGET_OUT_DIR}/resources/icons"
     COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/branding/png/icon-fold-small-16.png" "${CEF_TARGET_OUT_DIR}/resources/icons/icon-16.png"
     COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/branding/png/icon-fold-small-32.png" "${CEF_TARGET_OUT_DIR}/resources/icons/icon-32.png"
     COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/branding/png/icon-fold-flat-256.png" "${CEF_TARGET_OUT_DIR}/resources/icons/icon-256.png"
-    COMMENT "Copying internal UI bundle and icons"
+    COMMENT "Copying icons"
     VERBATIM)
 
   # LPAC ACLs required by the Windows sandbox.

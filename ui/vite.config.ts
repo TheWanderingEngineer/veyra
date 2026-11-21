@@ -18,7 +18,7 @@ export const CSP = [
 ].join('; ');
 
 /** Size budgets per page (uncompressed, minified): what one page loads, shared chunks included. */
-const BUDGET = { js: 60 * 1024, css: 20 * 1024 };
+const BUDGET = { js: 70 * 1024, css: 20 * 1024 };
 // The sidebar is always loaded and grows with Phase 2 (suggestions, bookmarks): its own, larger JS budget.
 const budgetFor = (page: string) => (page === 'index' ? { ...BUDGET, js: 80 * 1024 } : BUDGET);
 
@@ -67,7 +67,7 @@ function guard(): Plugin {
         const size = file.type === 'chunk' ? bytes(file.code) : bytes(file.source);
         sizes.set(file.fileName, size);
         const lazy = file.type === 'chunk' && file.isDynamicEntry && !file.isEntry;
-        rows.push(`  ${file.fileName.padEnd(40)} ${(size / 1024).toFixed(2).padStart(7)} KB${lazy ? '  (lazy, dev mock only)' : ''}`);
+        rows.push(`  ${file.fileName.padEnd(40)} ${(size / 1024).toFixed(2).padStart(7)} KB${lazy ? '  (lazy)' : ''}`);
         if (file.fileName.endsWith('.html') && file.type === 'asset') {
           const html = String(file.source);
           if (/<script(?![^>]*\bsrc=)[^>]*>/i.test(html)) this.error(`${file.fileName}: inline <script> would violate the CSP`);

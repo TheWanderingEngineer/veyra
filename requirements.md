@@ -111,7 +111,7 @@ A feature MUST NOT be described as working (in docs, UI, or conversation) beyond
 | Requirements | **This document — Draft v0.3, all open questions answered (Section 1.5)** |
 | Branding | **Approved:** Fold icon, lowercase `veyra` wordmark, Indigo palette, slogan "The web, quietly." (`branding/BRAND.md`) |
 | Repository | Git repository initialized; remote `github.com/TheWanderingEngineer/veyra` (private). |
-| Code | Phase 1 (Windows) complete: Chrome-style child-window tabs + WebUI sidebar, extension buttons/popups, privacy hardening (zero idle Google contacts), self-test, CI workflow (not yet run). macOS code written, not compiled. See `docs/STATUS.md` and the Phase 1 summary in `docs/PHASE1_SUMMARY.md`. |
+| Code | Phase 2 started (Windows): SQLite + feature plug-ins + internal pages in place (ADR-0010); history, bookmarks, sessions and new tab page in progress. Phase 1 (Windows) complete: Chrome-style child-window tabs + WebUI sidebar, extension buttons/popups, privacy hardening (zero idle Google contacts), self-test, CI workflow (not yet run). macOS code written, not compiled. See `docs/STATUS.md` and the Phase 1 summary in `docs/PHASE1_SUMMARY.md`. |
 | CEF builds | CEF 158.0.3 (Chromium 158.0.8127.18) pinned for windows64 and macosarm64 |
 | Sync server | Not started. Hardware available: developer's mini PC (Docker host). |
 | CI | None |
@@ -173,6 +173,7 @@ The goal of Phase 1 is to **de-risk** the hardest technical unknowns before buil
 | 2026-11-21 | Extension popup limitation accepted | Extension popups work from the sidebar, but cannot fully act on the active tab (background-service queries, no activeTab grant) because CEF exposes Chrome's action plumbing only for single-BrowserView windows. Accepted for now; revisit via CEF upstream or a CEF patch later. | EXT-003, EXT-009, docs/EXTENSIONS_COMPAT.md |
 | 2026-11-21 | ADR-001 decided (Windows) | WebUI sidebar kept: ≈ 19 MB UI renderer vs 80 MB budget; M2 confirmation pending. | ADR-001, PERF-013 |
 | 2026-11-21 | Safe Browsing IDs renamed | SB-001..003 → **SAFE-001..003** to avoid clashing with sidebar IDs SB-010..012 (IDs were days old and unreferenced in code). | Section 16.4 |
+| 2026-11-21 | Phase 2 architecture (ADR-0010) | Features are **plug-ins** (`app/features/<name>/`, registered statically, picked up by CMake/Vite globs) with **one SQLite database per feature** in `<profile>/Veyra/` on its own thread. Internal pages (`veyra://newtab`, `history`, `bookmarks`, `settings`) are pages of the UI bundle in normal tabs; web content can never navigate to `veyra://`, and each page may call only the commands its feature allows. The new tab page is now `veyra://newtab/`. | ARC-005, ARC-020, SEC-006, NTP-001 |
 | 2026-11-21 | Phase 0 sign-off | Developer approved the requirements and asked to start Phase 1. | Section 1 |
 | 2026-11-21 | More personalization | **NTP style selectable in settings** (Search + shortcuts — default, Minimal, Clock + background); **Compact density** default; **Shields Standard** default with Aggressive in settings, per-site one-click toggle, custom allowlists/blocklists, automatic list updates; **Arabic** is the default translation target and default AI answer language (English UI remains). | NTP-003, UI-008, SHLD-005, SHLD-011, TRN-003, AI-018, AI-048 |
 
