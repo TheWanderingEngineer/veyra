@@ -1,0 +1,49 @@
+// "bookmarks" feature: bookmark storage (<DataDir>/bookmarks.db on its own
+// DbWorker thread), Ctrl+D / Ctrl+Shift+O and the bridge commands used by the
+// sidebar (star, panel), the manager page (veyra://bookmarks/) and the new
+// tab page (read-only, bookmarks bar). Commands: docs/bridge/bookmarks.md.
+// Covers: BMK-001, BMK-002, BMK-003, BMK-005, BMK-007 (bridge side)
+
+#pragma once
+
+#include <memory>
+#include <string>
+#include <string_view>
+
+#include "app/features/bookmarks/core/bookmark_store.h"
+#include "app/features/feature.h"
+#include "app/services/db/db_worker.h"
+
+namespace veyra {
+
+class BookmarksFeature : public Feature {
+ public:
+  BookmarksFeature();
+  ~BookmarksFeature() override;
+
+  std::string_view name() const override { return "bookmarks"; }
+  void Start(FeatureHost& host) override;
+  void Shutdown() override;
+  bool OnShortcut(const TabInfo& active, int key, bool primary, bool shift,
+                  bool alt) override;
+  bool AllowCommandFromPage(std::string_view page_host,
+                            std::string_view cmd) const override;
+  void HandleCommand(const BridgeRequest& request,
+                     BridgeCallback callback) override;
+
+ private:
+  using StoreTask = std::function<void(bookmarks::BookmarkStore&)>;
+  // Runs |task| on the DB thread. False if storage is unavailable.
+  bool PostStore(StoreTask task);
+  // Runs |task| on the UI thread if the feature is still alive.
+  void PostUi(std::function<void(BookmarksFeature&)> task);
+  void NotifyChanged();
+  void ToggleBookmark(const TabInfo& tab);
+
+  FeatureHost* host_ = nullptr;
+  std::unique_ptr<db::DbWorker> worker_;
+  // Shared with UI tasks posted from the DB thread; false after Shutdown().
+  std::shared_ptr<bool> alive_;
+};
+
+}  // namespace veyra
