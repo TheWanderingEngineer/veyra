@@ -1,0 +1,88 @@
+<script lang="ts">
+  // Confirmation dialogs of the Privacy section: clear browsing history (time range) and clear cookies/cache.
+  // Loaded on first use; styles live in Settings.svelte (.st-dialog) so no stylesheet is injected at runtime.
+  import { onMount } from 'svelte';
+  import { api } from './api';
+
+  interface Props {
+    kind: 'history' | 'data';
+    /** Called once when the dialog closes; |message| is set if something ran. */
+    onclose: (message: string | null, error: boolean) => void;
+  }
+  let { kind, onclose }: Props = $props();
+
+  const RANGES: { id: string; label: string; ms: number | null }[] = [
+    { id: 'hour', label: 'Last hour', ms: 3_600_000 },
+    { id: 'day', label: 'Last 24 hours', ms: 86_400_000 },
+    { id: 'week', label: 'Last 7 days', ms: 7 * 86_400_000 },
+    { id: 'month', label: 'Last 4 weeks', ms: 28 * 86_400_000 },
+    { id: 'all', label: 'All time', ms: null },
+  ];
+
+  let dialog: HTMLDialogElement;
+  let range = $state('hour');
+  let cookies = $state(true);
+  let cache = $state(true);
+  let result: { message: string; error: boolean } | null = null;
+
+  onMount(() => {
+    dialog.returnValue = '';
+    dialog.showModal();
+  });
+
+  async function run(): Promise<void> {
+    try {
+      if (kind === 'history') {
+        const ms = RANGES.find((r) => r.id === range)?.ms;
+        const now = Date.now();
+        if (ms === null) await api.clearHistory();
+        else if (ms !== undefined) await api.deleteHistoryRange(Math.max(0, now - ms), now);
+        result = { message: 'Browsing history deleted', error: false };
+      } else {
+        await api.clearBrowsingData({ cookies, cache });
+        result = { message: cookies && cache ? 'Cookies and cache cleared' : cookies ? 'Cookies cleared' : 'Cache cleared', error: false };
+      }
+    } catch (e) {
+      result = { message: `Failed: ${e instanceof Error ? e.message : String(e)}`, error: true };
+    }
+  }
+
+  // The submit event is synchronous (the close event can lag in a background tab), so the action starts here.
+  let running: Promise<void> | null = null;
+  function onSubmit(e: SubmitEvent): void {
+    if ((e.submitter as HTMLButtonElement | null)?.value === 'ok') running = run();
+  }
+
+  function onClose(): void {
+    void (running ?? Promise.resolve()).then(() => onclose(result?.message ?? null, result?.error ?? false));
+  }
+</script>
+
+<!-- Native modal: traps focus, Escape cancels; the submit button's value becomes returnValue. -->
+<dialog class="st-dialog" bind:this={dialog} aria-labelledby="dialog-title" onclose={onClose}>
+  <form method="dialog" onsubmit={onSubmit}>
+    <!-- Initial focus on the heading: an Enter that opened the dialog must not also press a button in it. -->
+    <!-- svelte-ignore a11y_autofocus -->
+    <h2 id="dialog-title" tabindex="-1" autofocus>{kind === 'history' ? 'Clear browsing history' : 'Clear cookies and cache'}</h2>
+    {#if kind === 'history'}
+      <fieldset>
+        <legend>Time range</legend>
+        {#each RANGES as r (r.id)}
+          <label class="radio"><input type="radio" name="range" checked={range === r.id} onchange={() => (range = r.id)} /> {r.label}</label>
+        {/each}
+      </fieldset>
+      <p class="hint">Only the history list is deleted; cookies and cache stay.</p>
+    {:else}
+      <fieldset>
+        <legend>Clear, for all time</legend>
+        <label class="radio"><input type="checkbox" checked={cookies} onchange={(e) => (cookies = e.currentTarget.checked)} /> Cookies</label>
+        <label class="radio"><input type="checkbox" checked={cache} onchange={(e) => (cache = e.currentTarget.checked)} /> Cached images and files</label>
+      </fieldset>
+      <p class="hint">Private windows are not affected.</p>
+    {/if}
+    <div class="actions">
+      <button class="button" value="">Cancel</button>
+      <button class="button danger" value="ok" disabled={kind === 'data' && !cookies && !cache}>Clear</button>
+    </div>
+  </form>
+</dialog>
