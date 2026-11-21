@@ -1,0 +1,164 @@
+// Dev mock for `npm run dev` (http://localhost:5173/newtab.html): an in-memory stand-in for every command the
+// new tab page calls. Loaded lazily and only when window.cefQuery is missing, so it never ships in the page
+// budget. Query switches: ?mock=crashed (crash restore card), ?mock=fail (history/session commands answer
+// 404, as before those features exist), ?mock=empty (no shortcuts, no history, no session).
+import { PageBridgeError } from '../../lib/page-bridge';
+
+type Args = Record<string, unknown>;
+const mode = new URLSearchParams(location.search).get('mock') ?? '';
+
+const config: Args = {
+  style: 'search',
+  clock24h: true,
+  greetingName: '',
+  recentlyClosed: true,
+  search: { rows: 2, density: 'comfortable', shortcuts: true, topSites: true, background: 'none' },
+  minimal: { background: 'none' },
+  clock: {
+    rows: 1,
+    density: 'comfortable',
+    shortcuts: true,
+    topSites: true,
+    background: 'dusk',
+    seconds: false,
+    greeting: true,
+  },
+};
+
+let nextId = 1;
+const shortcuts: { id: number; title: string; url: string }[] =
+  mode === 'empty'
+    ? []
+    : [
+        { id: nextId++, title: 'GitHub', url: 'https://github.com/' },
+        { id: nextId++, title: 'MDN', url: 'https://developer.mozilla.org/' },
+        { id: nextId++, title: 'Dev server', url: 'http://localhost:5173/' },
+      ];
+
+const topSites = [
+  ['https://news.ycombinator.com/', 'Hacker News', 120],
+  ['https://github.com/', 'GitHub', 98],
+  ['https://www.wikipedia.org/', 'Wikipedia', 64],
+  ['https://docs.rs/', 'Docs.rs', 41],
+  ['https://stackoverflow.com/', 'Stack Overflow', 37],
+  ['https://www.youtube.com/', 'YouTube', 33],
+  ['https://mail.proton.me/', 'Proton Mail', 30],
+  ['https://calendar.example.com/', '', 22],
+  ['https://svelte.dev/docs', 'Svelte docs', 18],
+  ['https://bitbucket.example.org/', 'Bitbucket', 11],
+].map(([url, title, visitCount]) => ({ url, title, visitCount }));
+
+const now = Date.now();
+const closed = [
+  { id: 41, kind: 'tab', url: 'https://svelte.dev/docs/svelte/$state', title: '$state • Svelte docs', tabs: 1, closedAt: now - 90_000 },
+  { id: 40, kind: 'window', url: 'https://github.com/', title: 'GitHub', tabs: 4, closedAt: now - 30 * 60_000 },
+  { id: 39, kind: 'tab', url: 'https://en.wikipedia.org/wiki/Fold', title: 'Fold - Wikipedia', tabs: 1, closedAt: now - 5 * 3600_000 },
+];
+
+let session = {
+  available: mode !== 'empty',
+  windows: 2,
+  tabs: 14,
+  savedAt: now - 3600_000,
+  crashed: mode === 'crashed',
+};
+
+const fail = (cmd: string, code: number, message: string): never => {
+  throw new PageBridgeError(cmd, code, message);
+};
+
+function setConfig(cmd: string, patch: Args) {
+  for (const [key, value] of Object.entries(patch)) {
+    if (!(key in config)) fail(cmd, 400, `${key}: unknown key`);
+    if (typeof value === 'object' && value !== null) {
+      Object.assign(config[key] as Args, value);
+    } else {
+      config[key] = value;
+    }
+  }
+  return structuredClone(config);
+}
+
+function normalize(cmd: string, raw: unknown): string {
+  const text = typeof raw === 'string' ? raw.trim() : '';
+  try {
+    const local = /^(localhost|127\.0\.0\.1|\[::1\]|[^/]*\.localhost)([:/]|$)/i.test(text);
+    const u = new URL(text.includes('://') ? text : `${local ? 'http' : 'https'}://${text}`);
+    if ((u.protocol === 'https:' || u.protocol === 'http:') && u.hostname && !u.username) return u.href;
+  } catch {
+    /* fall through */
+  }
+  return fail(cmd, 400, 'invalid url');
+}
+
+const list = () => ({ items: shortcuts.map((s, position) => ({ ...s, position })), max: 24 });
+
+export async function devMock(cmd: string, args: Args): Promise<unknown> {
+  console.info('[dev mock]', cmd, args);
+  if (mode === 'fail' && (cmd.startsWith('history.') || cmd.startsWith('session.'))) {
+    fail(cmd, 404, 'unknown command');
+  }
+  switch (cmd) {
+    case 'about.version':
+      return { veyra: '0.1.0-dev', cef: 'mock', chromium: 'mock' };
+    case 'nav.go':
+    case 'tabs.new':
+      return { ok: true };
+    case 'newtab.getConfig':
+      return structuredClone(config);
+    case 'newtab.setConfig':
+      return setConfig(cmd, args);
+    case 'newtab.listShortcuts':
+      return list();
+    case 'newtab.addShortcut': {
+      const url = normalize(cmd, args.url);
+      if (shortcuts.length >= 24) fail(cmd, 409, 'shortcut limit reached');
+      if (shortcuts.some((s) => s.url === url)) fail(cmd, 409, 'already a shortcut');
+      const item = { id: nextId++, title: String(args.title ?? '').trim().slice(0, 80), url };
+      const index = typeof args.index === 'number' ? Math.max(0, Math.min(args.index, shortcuts.length)) : shortcuts.length;
+      shortcuts.splice(index, 0, item);
+      return { ...item, position: index };
+    }
+    case 'newtab.updateShortcut': {
+      const item = shortcuts.find((s) => s.id === args.id) ?? fail(cmd, 404, 'unknown shortcut');
+      if (args.url !== undefined) {
+        const url = normalize(cmd, args.url);
+        if (shortcuts.some((s) => s.url === url && s.id !== item.id)) fail(cmd, 409, 'already a shortcut');
+        item.url = url;
+      }
+      if (typeof args.title === 'string') item.title = args.title.trim().slice(0, 80);
+      return { ...item, position: shortcuts.indexOf(item) };
+    }
+    case 'newtab.removeShortcut': {
+      const i = shortcuts.findIndex((s) => s.id === args.id);
+      if (i < 0) fail(cmd, 404, 'unknown shortcut');
+      shortcuts.splice(i, 1);
+      return { ok: true };
+    }
+    case 'newtab.moveShortcut': {
+      const i = shortcuts.findIndex((s) => s.id === args.id);
+      if (i < 0) fail(cmd, 404, 'unknown shortcut');
+      const [item] = shortcuts.splice(i, 1);
+      const to = Math.max(0, Math.min(Number(args.index), shortcuts.length));
+      shortcuts.splice(to, 0, item!);
+      return list();
+    }
+    case 'history.topSites':
+      return { items: mode === 'empty' ? [] : topSites.slice(0, Number(args.limit) || 12) };
+    case 'session.lastSession':
+      return session;
+    case 'session.restoreLast':
+      session = { ...session, available: false };
+      return { ok: true };
+    case 'session.recentlyClosed':
+      return { items: mode === 'empty' ? [] : closed.slice(0, Number(args.limit) || 10) };
+    case 'session.reopen': {
+      const i = closed.findIndex((c) => c.id === args.id);
+      if (i < 0) fail(cmd, 404, 'unknown entry');
+      closed.splice(i, 1);
+      return { ok: true };
+    }
+    default:
+      return fail(cmd, 404, 'unknown command');
+  }
+}
