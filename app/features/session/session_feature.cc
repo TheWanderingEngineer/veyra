@@ -1,0 +1,555 @@
+// "session" feature (see session_feature.h).
+//
+// Bridge (docs/bridge/session.md):
+//   session.lastSession {}              -> {available, windows, tabs, savedAt, crashed}
+//   session.restoreLast {}              -> {ok}      callers: sidebar, veyra://newtab
+//   session.recentlyClosed {limit?}     -> {items}
+//   session.reopen {id}                 -> {ok}
+//   session.getStartup {}               -> {mode, pages}   callers: sidebar, veyra://settings
+//   session.setStartup {mode, pages?}   -> {ok}
+//   event session.changed {}
+
+#include "app/features/session/session_feature.h"
+
+#include <chrono>
+#include <cmath>
+#include <functional>
+#include <limits>
+#include <utility>
+
+#include "app/features/session/core/session_types.h"
+#include "include/base/cef_callback.h"
+#include "include/base/cef_logging.h"
+#include "include/cef_task.h"
+#include "include/wrapper/cef_closure_task.h"
+
+namespace veyra {
+namespace {
+
+using session::ClosedItem;
+using session::ClosedKind;
+using session::SessionData;
+using session::StartupMode;
+
+int64_t WallNowMs() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(
+             std::chrono::system_clock::now().time_since_epoch())
+      .count();
+}
+
+int64_t MonotonicNowMs() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+
+void PostDelayedToUi(std::function<void()> task, int64_t delay_ms) {
+  CefPostDelayedTask(TID_UI,
+                     base::BindOnce([](std::function<void()> t) { t(); },
+                                    std::move(task)),
+                     delay_ms);
+}
+
+session::TabState ToState(const TabInfo& info) {
+  session::TabState s;
+  s.window_id = info.window_id;
+  s.tab_id = info.tab_id;
+  s.index = info.index;
+  s.url = info.url;
+  s.title = info.title;
+  s.active = info.active;
+  return s;
+}
+
+// Integer argument (JSON numbers may arrive as int or integral double).
+std::optional<int64_t> GetInteger(const CefRefPtr<CefDictionaryValue>& args,
+                                  const char* key) {
+  switch (args->GetType(key)) {
+    case VTYPE_INT:
+      return args->GetInt(key);
+    case VTYPE_DOUBLE: {
+      const double d = args->GetDouble(key);
+      if (std::isfinite(d) && std::floor(d) == d && std::fabs(d) < 9.0e15) {
+        return static_cast<int64_t>(d);
+      }
+      return std::nullopt;
+    }
+    default:
+      return std::nullopt;
+  }
+}
+
+// Tab URLs of |window| that may be reopened, with the active index remapped.
+std::vector<std::string> RestorableUrls(const session::SavedWindow& window,
+                                        int* active_index) {
+  std::vector<std::string> urls;
+  *active_index = 0;
+  for (size_t i = 0; i < window.tabs.size(); ++i) {
+    const std::string& url = window.tabs[i].url;
+    if (session::IsSidebarUrl(url) || !session::IsRestorableUrl(url)) continue;
+    if (static_cast<int>(i) == window.active_index) {
+      *active_index = static_cast<int>(urls.size());
+    }
+    urls.push_back(url);
+  }
+  return urls;
+}
+
+}  // namespace
+
+SessionFeature::SessionFeature()
+    : self_(std::make_shared<SessionFeature*>(this)) {}
+
+SessionFeature::~SessionFeature() {
+  self_.reset();
+  if (worker_) worker_->Shutdown();
+}
+
+// ---------------------------------------------------------------------------
+// Lifecycle
+
+void SessionFeature::Start(FeatureHost& host) {
+  host_ = &host;
+  const std::string dir = host.DataDir();
+  if (dir.empty()) {
+    LOG(ERROR) << "session: no data folder; the session is not saved";
+    return;
+  }
+  worker_ = std::make_unique<db::DbWorker>(
+      dir + "/session.db", session::SessionStore::Migrations(),
+      [](const std::string& error) { LOG(ERROR) << "session.db: " << error; });
+  auto boot = std::make_shared<BootData>();
+  const int64_t now = WallNowMs();
+  worker_->Post([boot, now](db::Database& db) {
+    // Writes are rare (at most every 5 s): pay for fsync on every commit so
+    // a power loss keeps the last written session (SES-002/003).
+    db.Execute("PRAGMA synchronous = FULL;");
+    session::SessionStore store(db);
+    boot->run_id = store.BeginRun(now, &boot->previous);
+    boot->last = store.LoadLatestSnapshot(boot->run_id);
+    boot->closed = store.LoadClosed();
+    boot->startup = store.LoadStartup();
+  });
+  // One short wait at startup, before any window exists: restore needs the
+  // previous session, and the first tab events need the run id.
+  worker_->Flush();
+  if (!worker_->healthy()) {
+    LOG(ERROR) << "session: database unavailable; the session is not saved";
+  }
+  ApplyBoot(*boot);
+}
+
+void SessionFeature::ApplyBoot(const BootData& boot) {
+  run_id_ = boot.run_id;
+  previous_crashed_ = boot.previous.run_id != 0 && boot.previous.crashed;
+  last_session_ = boot.last;
+  last_is_previous_run_ =
+      last_session_ && last_session_->run_id == boot.previous.run_id;
+  startup_ = boot.startup;
+  model_.AppendLoadedClosed(boot.closed);
+  broadcast_closed_version_ = model_.closed_version();
+  if (previous_crashed_) {
+    LOG(WARNING) << "session: the previous run did not exit cleanly";
+  }
+  VLOG(1) << "session: run " << run_id_ << ", startup mode "
+          << session::StartupModeName(startup_.mode) << ", previous session "
+          << (last_session_ ? last_session_->data.windows.size() : 0)
+          << " windows / "
+          << (last_session_ ? last_session_->data.TabCount() : 0) << " tabs"
+          << (last_session_ && !last_is_previous_run_ ? " (older run)" : "")
+          << ", "
+          << model_.closed().size() << " recently closed";
+}
+
+bool SessionFeature::OpenStartupWindows(FeatureHost& host) {
+  host_ = &host;
+  switch (startup_.mode) {
+    case StartupMode::kRestore:
+      // Also covers SES-003: after a crash, restore silently in this mode.
+      if (last_session_ && last_is_previous_run_ && !last_session_used_ &&
+          OpenSession(last_session_->data) > 0) {
+        last_session_used_ = true;
+        VLOG(1) << "session: restored the previous session at startup";
+        return true;
+      }
+      return false;
+    case StartupMode::kPages:
+      if (startup_.pages.empty()) return false;
+      host.OpenWindow(startup_.pages, 0);
+      VLOG(1) << "session: opened " << startup_.pages.size()
+              << " startup pages";
+      return true;
+    case StartupMode::kNewTab:
+      break;
+  }
+  return false;  // Veyra opens the new tab page, which offers the restore.
+}
+
+void SessionFeature::Shutdown() {
+  if (shut_down_) return;
+  shut_down_ = true;
+  if (!worker_) return;
+  model_.SetQuitting();
+  WriteNow();  // Final write: the windows open at quit.
+  debouncer_.MarkSaved(MonotonicNowMs());
+  const int64_t run = run_id_;
+  const int64_t now = WallNowMs();
+  worker_->Post([run, now](db::Database& db) {
+    if (run > 0 && !session::SessionStore(db).MarkCleanExit(run, now)) {
+      LOG(ERROR) << "session: cannot record the clean exit";
+    }
+  });
+  worker_->Shutdown();  // Runs the queued writes, then closes the database.
+  VLOG(1) << "session: shut down cleanly";
+}
+
+// ---------------------------------------------------------------------------
+// Events
+
+void SessionFeature::OnTabCreated(const TabInfo& info) {
+  AfterChange(model_.TabCreated(ToState(info)));
+}
+
+void SessionFeature::OnTabClosed(const TabInfo& info, bool window_closing) {
+  AfterChange(model_.TabClosed(ToState(info), window_closing, WallNowMs()));
+}
+
+void SessionFeature::OnTabActivated(const TabInfo& info) {
+  AfterChange(model_.TabActivated(ToState(info)));
+}
+
+void SessionFeature::OnTabNavigated(const TabInfo& info, NavigationKind) {
+  AfterChange(model_.TabUpdated(ToState(info)));
+}
+
+void SessionFeature::OnTabTitleChanged(const TabInfo& info) {
+  AfterChange(model_.TabUpdated(ToState(info)));
+}
+
+void SessionFeature::OnWindowClosed(int window_id, bool last_window) {
+  AfterChange(model_.WindowClosed(window_id, last_window, WallNowMs()));
+  // On the last window, Shutdown() follows and writes the final snapshot.
+}
+
+void SessionFeature::AfterChange(bool session_changed) {
+  if (shut_down_) return;
+  const bool closed_changed =
+      model_.closed_version() != broadcast_closed_version_;
+  if (closed_changed) {
+    broadcast_closed_version_ = model_.closed_version();
+    BroadcastChanged();
+  }
+  if (!session_changed && !closed_changed) return;
+  const int64_t delay = debouncer_.OnChange(MonotonicNowMs());
+  if (delay < 0) return;  // A write is already scheduled.
+  std::weak_ptr<SessionFeature*> weak = self_;
+  PostDelayedToUi(
+      [weak]() {
+        if (auto self = weak.lock()) (*self)->OnSaveTimer();
+      },
+      delay);
+}
+
+void SessionFeature::OnSaveTimer() {
+  if (shut_down_) return;
+  if (debouncer_.OnTimer(MonotonicNowMs())) WriteNow();
+}
+
+void SessionFeature::WriteNow() {
+  if (!worker_ || run_id_ <= 0) return;
+  SessionData data = model_.Snapshot();
+  VLOG(1) << "session: saving " << data.windows.size() << " windows / "
+          << data.TabCount() << " tabs, " << model_.closed().size()
+          << " recently closed";
+  worker_->Post([run = run_id_, data = std::move(data),
+                 closed = model_.ClosedList(),
+                 now = WallNowMs()](db::Database& db) {
+    if (!session::SessionStore(db).Save(run, data, closed, now)) {
+      LOG(ERROR) << "session: saving the session failed: " << db.LastError();
+    }
+  });
+}
+
+void SessionFeature::BroadcastChanged() {
+  if (!host_) return;
+  // The window code adds |data| to one event per window. A dictionary from
+  // Create() is detached (invalidated) by the first window, which crashes the
+  // browser at the second one; a dictionary owned by |holder| is copied each
+  // time instead. Keep this until VeyraWindow::BroadcastEvent copies |data|.
+  CefRefPtr<CefDictionaryValue> holder = CefDictionaryValue::Create();
+  holder->SetDictionary("data", CefDictionaryValue::Create());
+  host_->Broadcast("session.changed", holder->GetDictionary("data"));
+}
+
+// ---------------------------------------------------------------------------
+// Restore / reopen
+
+int SessionFeature::OpenSession(const SessionData& data) {
+  if (!host_) return 0;
+  int opened = 0;
+  for (const session::SavedWindow& window : data.windows) {
+    int active = 0;
+    std::vector<std::string> urls = RestorableUrls(window, &active);
+    if (urls.empty()) continue;
+    host_->OpenWindow(urls, active);
+    ++opened;
+  }
+  return opened;
+}
+
+void SessionFeature::Reopen(const ClosedItem& item) {
+  if (!host_) return;
+  if (item.kind == ClosedKind::kTab) {
+    const std::string& url = item.primary().url;
+    if (!session::IsSidebarUrl(url) && session::IsRestorableUrl(url)) {
+      // Into the most recently active window (FeatureHost cannot target the
+      // original window/position yet).
+      host_->OpenUrl(url, OpenDisposition::kForegroundTab);
+    }
+  } else {
+    int active = 0;
+    std::vector<std::string> urls = RestorableUrls(item.window, &active);
+    if (!urls.empty()) host_->OpenWindow(urls, active);
+  }
+}
+
+void SessionFeature::ReopenLater(ClosedItem item) {
+  // In a fresh task, after the bridge reply / key handling.
+  std::weak_ptr<SessionFeature*> weak = self_;
+  PostToUi([weak, item = std::move(item)]() {
+    if (auto self = weak.lock(); self && !(*self)->shut_down_) {
+      (*self)->Reopen(item);
+    }
+  });
+}
+
+bool SessionFeature::LastSessionAvailable() const {
+  return last_session_.has_value() && !last_session_used_;
+}
+
+bool SessionFeature::OnShortcut(const TabInfo& active, int key, bool primary,
+                                bool shift, bool alt) {
+  if (!(primary && shift && !alt && key == 'T')) return false;
+  // Ctrl+Shift+T: reopen the most recently closed tab or window.
+  if (std::optional<ClosedItem> item = model_.TakeLatestClosed()) {
+    AfterChange(false);  // The recently-closed list changed.
+    ReopenLater(std::move(*item));
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Bridge
+
+bool SessionFeature::AllowCommandFromPage(std::string_view page_host,
+                                          std::string_view cmd) const {
+  if (page_host == "newtab") {
+    return cmd == "session.lastSession" || cmd == "session.restoreLast" ||
+           cmd == "session.recentlyClosed" || cmd == "session.reopen";
+  }
+  if (page_host == "settings") {
+    return cmd == "session.getStartup" || cmd == "session.setStartup";
+  }
+  return false;
+}
+
+void SessionFeature::HandleCommand(const BridgeRequest& request,
+                                   BridgeCallback callback) {
+  const std::string& cmd = request.cmd;
+  if (cmd == "session.lastSession") {
+    HandleLastSession(callback);
+  } else if (cmd == "session.restoreLast") {
+    HandleRestoreLast(request, callback);
+  } else if (cmd == "session.recentlyClosed") {
+    HandleRecentlyClosed(request, callback);
+  } else if (cmd == "session.reopen") {
+    HandleReopen(request, callback);
+  } else if (cmd == "session.getStartup") {
+    HandleGetStartup(callback);
+  } else if (cmd == "session.setStartup") {
+    HandleSetStartup(request, callback);
+  } else {
+    ReplyError(callback, 404, "unknown command");
+  }
+}
+
+void SessionFeature::HandleLastSession(BridgeCallback callback) {
+  CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
+  const bool available = LastSessionAvailable();
+  out->SetBool("available", available);
+  out->SetInt("windows",
+              available ? static_cast<int>(last_session_->data.windows.size()) : 0);
+  out->SetInt("tabs", available ? last_session_->data.TabCount() : 0);
+  out->SetDouble("savedAt", available
+                                ? static_cast<double>(last_session_->saved_at_ms)
+                                : 0.0);
+  out->SetBool("crashed", previous_crashed_);
+  ReplyDictionary(callback, out);
+}
+
+void SessionFeature::HandleRestoreLast(const BridgeRequest& request,
+                                       BridgeCallback callback) {
+  if (!LastSessionAvailable() || !host_) {
+    ReplyError(callback, 409, "no previous session to restore");
+    return;
+  }
+  // Decide before opening windows: is the caller a lone new tab page whose
+  // window would be left empty-looking? (Tab ids are only unique within a
+  // window, so match the window too.)
+  const int caller_window = request.window_id;
+  const int caller_tab = request.tab_id;
+  bool close_caller = false;
+  if (caller_tab != 0) {
+    int in_window = 0;
+    bool caller_is_ntp = false;
+    for (const TabInfo& t : host_->AllTabs()) {
+      if (t.window_id != caller_window) continue;
+      ++in_window;
+      if (t.tab_id == caller_tab) caller_is_ntp = session::IsNewTabPageUrl(t.url);
+    }
+    close_caller = caller_is_ntp && in_window == 1;
+  }
+  last_session_used_ = true;
+  BroadcastChanged();
+  ReplyOk(callback);
+  // Open the windows in a fresh task, after the reply went out.
+  std::weak_ptr<SessionFeature*> weak = self_;
+  PostToUi([weak, data = last_session_->data, close_caller, caller_window,
+            caller_tab]() {
+    auto self = weak.lock();
+    if (!self || (*self)->shut_down_) return;
+    const int opened = (*self)->OpenSession(data);
+    VLOG(1) << "session: restored " << opened << " windows on request";
+    if (!close_caller || opened == 0) return;
+    // After the new windows exist, so closing it never quits the app.
+    PostToUi([weak, caller_window, caller_tab]() {
+      auto s = weak.lock();
+      if (!s || !(*s)->host_ || (*s)->shut_down_) return;
+      FeatureHost& host = *(*s)->host_;
+      // FeatureHost::CloseTab(id) closes the first tab with that id in window
+      // order; only call it if that is the caller's tab.
+      for (const TabInfo& t : host.AllTabs()) {
+        if (t.tab_id != caller_tab) continue;
+        if (t.window_id == caller_window && session::IsNewTabPageUrl(t.url)) {
+          host.CloseTab(caller_tab);
+        }
+        break;
+      }
+    });
+  });
+}
+
+void SessionFeature::HandleRecentlyClosed(const BridgeRequest& request,
+                                          BridgeCallback callback) {
+  int64_t limit = static_cast<int64_t>(session::kMaxClosedItems);
+  if (request.args->HasKey("limit")) {
+    const std::optional<int64_t> v = GetInteger(request.args, "limit");
+    if (!v || *v < 1 || *v > static_cast<int64_t>(session::kMaxClosedItems)) {
+      ReplyError(callback, 400, "limit must be an integer 1..25");
+      return;
+    }
+    limit = *v;
+  }
+  CefRefPtr<CefListValue> items = CefListValue::Create();
+  size_t i = 0;
+  for (const ClosedItem& c : model_.closed()) {
+    if (static_cast<int64_t>(i) >= limit) break;
+    CefRefPtr<CefDictionaryValue> item = CefDictionaryValue::Create();
+    item->SetInt("id", static_cast<int>(c.id));
+    item->SetString("kind", c.kind == ClosedKind::kTab ? "tab" : "window");
+    item->SetString("url", c.primary().url);
+    item->SetString("title", c.primary().title);
+    item->SetInt("tabs", static_cast<int>(c.window.tabs.size()));
+    item->SetDouble("closedAt", static_cast<double>(c.closed_at_ms));
+    items->SetDictionary(i++, item);
+  }
+  CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
+  out->SetList("items", items);
+  ReplyDictionary(callback, out);
+}
+
+void SessionFeature::HandleReopen(const BridgeRequest& request,
+                                  BridgeCallback callback) {
+  const std::optional<int64_t> id = GetInteger(request.args, "id");
+  if (!id || *id < 1 || *id > std::numeric_limits<int>::max()) {
+    ReplyError(callback, 400, "id must be a positive integer");
+    return;
+  }
+  std::optional<ClosedItem> item = model_.TakeClosed(*id);
+  if (!item) {
+    ReplyError(callback, 404, "no such recently closed item");
+    return;
+  }
+  AfterChange(false);  // The recently-closed list changed.
+  ReplyOk(callback);
+  ReopenLater(std::move(*item));
+}
+
+void SessionFeature::HandleGetStartup(BridgeCallback callback) {
+  CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
+  out->SetString("mode", std::string(session::StartupModeName(startup_.mode)));
+  CefRefPtr<CefListValue> pages = CefListValue::Create();
+  for (size_t i = 0; i < startup_.pages.size(); ++i) {
+    pages->SetString(i, startup_.pages[i]);
+  }
+  out->SetList("pages", pages);
+  ReplyDictionary(callback, out);
+}
+
+void SessionFeature::HandleSetStartup(const BridgeRequest& request,
+                                      BridgeCallback callback) {
+  if (request.args->GetType("mode") != VTYPE_STRING) {
+    ReplyError(callback, 400, "mode must be \"newtab\", \"restore\" or \"pages\"");
+    return;
+  }
+  const std::optional<StartupMode> mode =
+      session::ParseStartupMode(request.args->GetString("mode").ToString());
+  if (!mode) {
+    ReplyError(callback, 400, "mode must be \"newtab\", \"restore\" or \"pages\"");
+    return;
+  }
+  session::StartupSettings next = startup_;
+  next.mode = *mode;
+  if (request.args->HasKey("pages")) {
+    if (request.args->GetType("pages") != VTYPE_LIST) {
+      ReplyError(callback, 400, "pages must be a list of URLs");
+      return;
+    }
+    CefRefPtr<CefListValue> list = request.args->GetList("pages");
+    if (list->GetSize() > session::kMaxStartupPages) {
+      ReplyError(callback, 400, "at most 20 pages");
+      return;
+    }
+    next.pages.clear();
+    for (size_t i = 0; i < list->GetSize(); ++i) {
+      if (list->GetType(i) != VTYPE_STRING) {
+        ReplyError(callback, 400, "pages must be a list of URLs");
+        return;
+      }
+      std::string url = list->GetString(i).ToString();
+      if (!session::IsValidStartupPage(url)) {
+        ReplyError(callback, 400,
+                   "each page must be an http(s) URL or an internal page, "
+                   "at most 2048 characters");
+        return;
+      }
+      next.pages.push_back(std::move(url));
+    }
+  }
+  if (!worker_) {
+    ReplyError(callback, 500, "storage unavailable");
+    return;
+  }
+  startup_ = next;
+  worker_->Post([next, callback](db::Database& db) {
+    const bool ok = session::SessionStore(db).SaveStartup(next);
+    if (!ok) LOG(ERROR) << "session: saving the startup setting failed";
+    PostToUi([ok, callback]() {
+      ok ? ReplyOk(callback) : ReplyError(callback, 500, "storage error");
+    });
+  });
+}
+
+VEYRA_REGISTER_FEATURE(SessionFeature);
+
+}  // namespace veyra

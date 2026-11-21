@@ -1,0 +1,199 @@
+#include "app/features/session/core/session_model.h"
+
+#include <algorithm>
+
+namespace veyra::session {
+
+SessionModel::Window* SessionModel::FindWindow(int window_id) {
+  for (auto& w : windows_) {
+    if (w.window_id == window_id) return &w;
+  }
+  return nullptr;
+}
+
+SessionModel::Window& SessionModel::GetOrAddWindow(int window_id) {
+  if (Window* w = FindWindow(window_id)) return *w;
+  windows_.push_back(Window{window_id, {}, 0, false});
+  return windows_.back();
+}
+
+bool SessionModel::TabCreated(const TabState& tab) {
+  Window& w = GetOrAddWindow(tab.window_id);
+  auto it = std::find_if(w.tabs.begin(), w.tabs.end(),
+                         [&](const Tab& t) { return t.tab_id == tab.tab_id; });
+  if (it != w.tabs.end()) {
+    it->url = tab.url;
+    it->title = tab.title;
+  } else {
+    const int index =
+        std::clamp(tab.index, 0, static_cast<int>(w.tabs.size()));
+    w.tabs.insert(w.tabs.begin() + index, Tab{tab.tab_id, tab.url, tab.title});
+  }
+  if (tab.active || w.active_tab_id == 0) w.active_tab_id = tab.tab_id;
+  return true;
+}
+
+bool SessionModel::TabClosed(const TabState& tab, bool window_closing,
+                             int64_t now_ms) {
+  Window* w = FindWindow(tab.window_id);
+  if (!w) return false;
+  if (window_closing || w->closing) {
+    // The window decides in WindowClosed() (quit keeps it, close moves it to
+    // recently closed); keep its tabs as they were.
+    w->closing = true;
+    return false;
+  }
+  auto it = std::find_if(w->tabs.begin(), w->tabs.end(),
+                         [&](const Tab& t) { return t.tab_id == tab.tab_id; });
+  if (it == w->tabs.end()) return false;
+  const int index = static_cast<int>(it - w->tabs.begin());
+  Tab closed = *it;
+  if (!tab.url.empty()) {  // The event carries the latest state.
+    closed.url = tab.url;
+    closed.title = tab.title;
+  }
+  w->tabs.erase(it);
+  if (w->active_tab_id == closed.tab_id) {
+    w->active_tab_id = w->tabs.empty() ? 0 : w->tabs.front().tab_id;
+  }
+  if (IsMeaningfulUrl(closed.url)) {
+    ClosedItem item;
+    item.kind = ClosedKind::kTab;
+    item.closed_at_ms = now_ms;
+    item.window_id = tab.window_id;
+    item.index = index;
+    item.window.tabs.push_back(SavedTab{closed.url, TruncateTitle(closed.title)});
+    PushClosed(std::move(item));
+  }
+  return true;
+}
+
+bool SessionModel::TabActivated(const TabState& tab) {
+  Window* w = FindWindow(tab.window_id);
+  if (!w || w->active_tab_id == tab.tab_id) return false;
+  const bool known =
+      std::any_of(w->tabs.begin(), w->tabs.end(),
+                  [&](const Tab& t) { return t.tab_id == tab.tab_id; });
+  if (!known) return false;
+  w->active_tab_id = tab.tab_id;
+  return true;
+}
+
+bool SessionModel::TabUpdated(const TabState& tab) {
+  Window* w = FindWindow(tab.window_id);
+  if (!w) return false;
+  for (Tab& t : w->tabs) {
+    if (t.tab_id != tab.tab_id) continue;
+    if (t.url == tab.url && t.title == tab.title) return false;
+    t.url = tab.url;
+    t.title = tab.title;
+    return true;
+  }
+  return false;
+}
+
+bool SessionModel::WindowClosed(int window_id, bool last_window,
+                                int64_t now_ms) {
+  if (last_window) quitting_ = true;
+  auto it = std::find_if(windows_.begin(), windows_.end(), [&](const Window& w) {
+    return w.window_id == window_id;
+  });
+  if (it == windows_.end()) return false;
+  if (quitting_) {
+    it->closing = false;  // Kept as it was: restored on the next start.
+    return false;
+  }
+  SavedWindow saved = ToSaved(*it);
+  windows_.erase(it);
+  if (HasMeaningfulTab(saved)) {
+    ClosedItem item;
+    item.kind = ClosedKind::kWindow;
+    item.closed_at_ms = now_ms;
+    item.window_id = window_id;
+    item.window = std::move(saved);
+    PushClosed(std::move(item));
+  }
+  return true;
+}
+
+// static
+SavedWindow SessionModel::ToSaved(const Window& window) {
+  SavedWindow out;
+  for (const Tab& t : window.tabs) {
+    if (!IsRestorableUrl(t.url)) continue;
+    if (t.tab_id == window.active_tab_id) {
+      out.active_index = static_cast<int>(out.tabs.size());
+    }
+    out.tabs.push_back(SavedTab{t.url, TruncateTitle(t.title)});
+  }
+  return out;
+}
+
+SessionData SessionModel::Snapshot() const {
+  SessionData data;
+  for (const Window& w : windows_) {
+    SavedWindow saved = ToSaved(w);
+    if (!saved.tabs.empty()) data.windows.push_back(std::move(saved));
+  }
+  return data;
+}
+
+void SessionModel::PushClosed(ClosedItem item) {
+  item.id = next_closed_id_++;
+  closed_.push_front(std::move(item));
+  while (closed_.size() > kMaxClosedItems) closed_.pop_back();
+  ++closed_version_;
+}
+
+void SessionModel::AppendLoadedClosed(const std::vector<ClosedItem>& items) {
+  bool changed = false;
+  for (const ClosedItem& loaded : items) {
+    if (closed_.size() >= kMaxClosedItems) break;
+    ClosedItem item = loaded;
+    item.id = next_closed_id_++;
+    closed_.push_back(std::move(item));
+    changed = true;
+  }
+  if (changed) ++closed_version_;
+}
+
+std::optional<ClosedItem> SessionModel::TakeClosed(int64_t id) {
+  auto it = std::find_if(closed_.begin(), closed_.end(),
+                         [&](const ClosedItem& c) { return c.id == id; });
+  if (it == closed_.end()) return std::nullopt;
+  ClosedItem item = std::move(*it);
+  closed_.erase(it);
+  ++closed_version_;
+  return item;
+}
+
+std::optional<ClosedItem> SessionModel::TakeLatestClosed() {
+  if (closed_.empty()) return std::nullopt;
+  return TakeClosed(closed_.front().id);
+}
+
+// ---------------------------------------------------------------------------
+
+int64_t SaveDebouncer::OnChange(int64_t now_ms) {
+  dirty_ = true;
+  if (pending_) return -1;
+  pending_ = true;
+  int64_t due = now_ms + quiet_ms_;
+  if (saved_once_) due = std::max(due, last_save_ms_ + min_interval_ms_);
+  return due - now_ms;
+}
+
+bool SaveDebouncer::OnTimer(int64_t now_ms) {
+  pending_ = false;
+  if (!dirty_) return false;
+  MarkSaved(now_ms);
+  return true;
+}
+
+void SaveDebouncer::MarkSaved(int64_t now_ms) {
+  dirty_ = false;
+  saved_once_ = true;
+  last_save_ms_ = now_ms;
+}
+
+}  // namespace veyra::session

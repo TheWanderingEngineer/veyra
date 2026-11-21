@@ -1,0 +1,107 @@
+// "session" feature: session saving and restore, crash recovery, recently
+// closed tabs/windows and the startup mode (SES-001..003, STR-001, STR-002).
+//
+// Storage: <DataDir>/session.db on its own db::DbWorker (see
+// core/session_store.h). The model (core/session_model.h) is rebuilt from tab
+// and window events on the UI thread; snapshots are written debounced (at
+// most every 5 s while changing) and once more in Shutdown().
+//
+// Bridge: docs/bridge/session.md. Ctrl+Shift+T reopens the last closed tab
+// or window.
+
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+
+#include "app/features/feature.h"
+#include "app/features/session/core/session_model.h"
+#include "app/features/session/core/session_store.h"
+#include "app/services/db/db_worker.h"
+
+namespace veyra {
+
+class SessionFeature : public Feature {
+ public:
+  SessionFeature();
+  ~SessionFeature() override;
+
+  std::string_view name() const override { return "session"; }
+
+  void Start(FeatureHost& host) override;
+  bool OpenStartupWindows(FeatureHost& host) override;
+  void Shutdown() override;
+
+  void OnTabCreated(const TabInfo& info) override;
+  void OnTabClosed(const TabInfo& info, bool window_closing) override;
+  void OnTabActivated(const TabInfo& info) override;
+  void OnTabNavigated(const TabInfo& info, NavigationKind kind) override;
+  void OnTabTitleChanged(const TabInfo& info) override;
+  void OnWindowClosed(int window_id, bool last_window) override;
+
+  bool OnShortcut(const TabInfo& active, int key, bool primary, bool shift,
+                  bool alt) override;
+
+  bool AllowCommandFromPage(std::string_view page_host,
+                            std::string_view cmd) const override;
+  void HandleCommand(const BridgeRequest& request,
+                     BridgeCallback callback) override;
+
+ private:
+  // Data read once at startup on the DB thread.
+  struct BootData {
+    int64_t run_id = 0;
+    session::PreviousRun previous;
+    std::optional<session::StoredSession> last;
+    std::vector<session::ClosedItem> closed;
+    session::StartupSettings startup;
+  };
+
+  void ApplyBoot(const BootData& boot);
+  // After any model change: schedules a debounced write and broadcasts
+  // "session.changed" if the recently-closed list changed.
+  void AfterChange(bool session_changed);
+  void OnSaveTimer();
+  void WriteNow();
+  void BroadcastChanged();
+
+  // Opens the windows of |session| (skipping sidebar URLs). Returns the
+  // number of windows opened.
+  int OpenSession(const session::SessionData& session);
+  void Reopen(const session::ClosedItem& item);
+  // Reopen() in a posted task.
+  void ReopenLater(session::ClosedItem item);
+  bool LastSessionAvailable() const;
+
+  void HandleLastSession(BridgeCallback callback);
+  void HandleRestoreLast(const BridgeRequest& request, BridgeCallback callback);
+  void HandleRecentlyClosed(const BridgeRequest& request, BridgeCallback callback);
+  void HandleReopen(const BridgeRequest& request, BridgeCallback callback);
+  void HandleGetStartup(BridgeCallback callback);
+  void HandleSetStartup(const BridgeRequest& request, BridgeCallback callback);
+
+  FeatureHost* host_ = nullptr;
+  std::unique_ptr<db::DbWorker> worker_;
+  // Weak handle for delayed tasks that may outlive the feature.
+  std::shared_ptr<SessionFeature*> self_;
+
+  session::SessionModel model_;
+  session::SaveDebouncer debouncer_;
+  uint64_t broadcast_closed_version_ = 0;
+
+  int64_t run_id_ = 0;
+  bool previous_crashed_ = false;
+  // The previous run's session ("Restore previous session").
+  std::optional<session::StoredSession> last_session_;
+  // last_session_ is the session of the run right before this one (not an
+  // older one): only then does "restore" mode reopen it automatically.
+  bool last_is_previous_run_ = false;
+  bool last_session_used_ = false;
+  session::StartupSettings startup_;
+  bool shut_down_ = false;
+};
+
+}  // namespace veyra
