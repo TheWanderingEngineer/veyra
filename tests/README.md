@@ -1,0 +1,114 @@
+# Veyra tests
+
+| Directory | What | Runs in |
+|---|---|---|
+| `unit/` | GoogleTest unit tests (CMake target, run by `ctest`) | `tools/build.ps1`, CI |
+| `security/` | Sandbox / dangerous-switch checks (SEC-001..003) | static scan: CI; runtime check: CI (non-blocking for now) + local |
+| `privacy/` | Idle outbound traffic via NetLog (PRIV-003, partial) | local / self-hosted runner |
+| `perf/` | Phase 1 performance baseline (PERF-002/010/012/013/014, preliminary) | local / self-hosted runner |
+
+All scripts are Windows PowerShell 5.1 compatible (they also run under PowerShell 7). Scripts that launch Veyra:
+
+* take `-ExePath` (default `out\win-x64-release\app\Release\veyra.exe` relative to the repo root, which is what `tools/build.ps1 -Config Release` produces);
+* always launch with a fresh profile, `--veyra-user-data-dir=<new temp dir>`, and abort (killing the launched tree) if the build does not create `<dir>\Default` (a build that ignores the switch would otherwise run on your real profile);
+* only inspect and kill processes in the tree of the browser PID they started (parent PID plus creation time), so a Veyra you are using at the same time is left alone;
+* close Veyra gracefully (`CloseMainWindow`), force-kill their own tree only as a fallback, and delete the temp profile afterwards;
+* reject unknown parameters (`[CmdletBinding()]`), so a typo does not silently fall back to the default exe.
+
+Shared helpers live in `security/VeyraTestCommon.psm1`.
+
+## Security (SEC-001, SEC-002, SEC-003; TST-006)
+
+### `security/scan_forbidden_switches.ps1`: static scan
+
+```powershell
+./tests/security/scan_forbidden_switches.ps1            # exit 0 = clean, 1 = hits
+```
+
+Scans `app/` sources (C/C++/ObjC, headers, plists, `.in`, CMake) and every `CMakeLists.txt`, `*.cmake` and CMake preset file outside `out/`, `build/`, `third_party/`, `node_modules/`, `.git/` for `--no-sandbox`, `--disable-web-security`, `--ignore-certificate-errors`, `--allow-running-insecure-content`, `--disable-site-isolation-trials`, `--remote-debugging-port`, `--single-process` and `--disable-gpu-sandbox` (with or without the leading `--`, since `AppendSwitch` takes bare names), plus `no_sandbox = true|1` and `USE_SANDBOX ... OFF`.
+
+To allow a hit (test-only code, e.g. the future TST-003 remote-debugging test build), put this on the same line:
+`// veyra-allow-forbidden-switch: <reason>`. The reason must not be empty. Allowed hits are still printed.
+
+### `security/check_sandbox.ps1`: runtime check
+
+```powershell
+./tests/security/check_sandbox.ps1 -ExePath D:\VeyraCache\test-build\veyra.exe
+```
+
+Launches Veyra, waits for the window plus `-SettleSec` (5), enumerates the launched process tree and prints PID / kind / integrity level / AppContainer / restricted token / verdict. Exit 1 if:
+
+* any command line contains a forbidden switch (list above) or `--disable-features=` with `SitePerProcess` / `IsolateOrigins`;
+* a renderer is not **Untrusted** (or **Low inside an AppContainer**);
+* the GPU process is **Medium** or above;
+* a utility process other than the network service is **Medium** or above;
+* a renderer/GPU/utility token cannot be read, or no renderer / GPU process exists.
+
+The network service at Medium is a **WARN**. CEF 158 runs it unsandboxed on this machine; compare with Chrome 158 before deciding.
+
+Baseline (2026-11-21, i5-8600K, test build): browser Medium; 4 renderers + storage service Untrusted (restricted); GPU Low (restricted); network service Medium (WARN). Result: PASS with 1 warning.
+
+## Privacy (PRIV-003 partial, PRIV-001/002/004 evidence; TST-007)
+
+### `privacy/netlog_idle.ps1`
+
+```powershell
+./tests/privacy/netlog_idle.ps1 -ExePath D:\VeyraCache\test-build\veyra.exe -IdleSec 120 -ReportOnly
+./tests/privacy/netlog_idle.ps1 -AnalyzeNetLog C:\path\netlog.json   # re-analyse a saved log
+```
+
+Launches with `--log-net-log=<temp>\netlog.json --net-log-capture-mode=Default`, idles `-IdleSec` (default 120) seconds and closes gracefully so the JSON is finalized. If the browser had to be killed, the file is repaired best-effort. It then parses the NetLog, using the file's own `constants.logEventTypes`, and reports:
+
+* **contacted hosts/addresses**, taken from host-like params (`url`, `host`, `group_name`, `address`, ...) of request, DNS, stream, socket and connect events;
+* the URL list from `URL_REQUEST_START_JOB`, with query strings elided;
+* **mentioned only** hosts, which are not contacts and are not flagged: DNS aliases, server-advertised QUIC ORIGIN frames, cached server properties, cookie keys, and our own local addresses.
+
+Excluded: `veyra://` and other internal schemes, localhost and loopback. IP addresses are classified as `dns-server (OS config)`, `resolved (see host names)`, `udp-connect-no-data (IPv6 reachability probe)` (Chromium's UDP connect to `2001:4860:4860::8888` that sends no packets) or `UNEXPECTED`.
+
+Hostnames are compared against `privacy/allowed_hosts.txt`, which must stay **empty** until a Veyra-owned endpoint is implemented and listed in `docs/NETWORK_ENDPOINTS.md`. Exit 1 on unexpected hosts unless `-ReportOnly`. `-KeepNetLogAs <path>` keeps the raw log.
+
+`-StartUrl` defaults to `about:blank`. Veyra currently ignores URLs on the command line, so other values only print a warning.
+
+**Current status: fails.** It is not in CI yet. The first run (2026-11-21, test build, fresh profile, 120 s idle) contacted these hosts:
+
+* `update.googleapis.com`: 7 component-updater POSTs to `/service/update2/json`
+* `edgedl.me.gvt1.com`: component download
+* `clients2.google.com`: `/time/1/current`, network time
+* `www.google.com`: `/async/folae`
+
+All of this happens despite `--disable-background-networking`. These must be disabled (PRIV-001/004) rather than allow-listed.
+
+## Performance (PERF-002, PERF-010, PERF-012/013, PERF-014; PERF-043)
+
+### `perf/measure_baseline.ps1`
+
+```powershell
+./tests/perf/measure_baseline.ps1 -ExePath D:\VeyraCache\test-build\veyra.exe [-Runs 5] [-IdleMemSec 30] [-CpuSec 60]
+```
+
+1. Launch → visible main window over `-Runs` runs. Each run uses a fresh profile and closes Veyra in between. The file cache is warm, so this is warm start (PERF-002), not PERF-001 cold start.
+2. On the last run, after `-IdleMemSec`: private bytes and working set per process kind and in total. This is the median of 5 samples, from `Win32_Process` `PrivatePageCount` / `WorkingSetSize`.
+3. Then idle CPU of the whole tree over `-CpuSec`, from kernel+user time deltas. It is reported as % of the whole machine (PERF-014's definition) and as % of one core.
+
+Writes a table plus JSON (default `tests/perf/results/<date>-win/baseline-<time>.json`, the raw-data location from `docs/PERF_REFERENCE.md`). Follow `docs/PERF_REFERENCE.md` §2 (quiet machine, release build) for numbers that go into the reference table.
+
+## CI (`.github/workflows/windows.yml`)
+
+Push/PR to `main` and manual dispatch on `windows-2025`:
+
+1. Node 20 with npm cache.
+2. CEF distribution cache in `$RUNNER_TEMP\veyra-cef` (key: runner OS + hash of `cmake/cef_version.cmake`; the archive is removed before saving).
+3. `tools/build.ps1 -Config Release` (UI build, `win-x64-release` configure/build, ctest).
+4. `scan_forbidden_switches.ps1` (blocking).
+5. `check_sandbox.ps1` (`continue-on-error` until GUI launch on hosted runners is proven).
+
+Build output is uploaded only on manual runs with `upload_build` checked. Actions are on major tags. Pin them to commit SHAs before relying on CI (supply chain, SEC-041 / NETWORK_ENDPOINTS B9).
+
+## Known limitations
+
+* **NetLog is not a packet capture.** It sees only Chromium-network-stack traffic. OS DNS from other components, WinHTTP, crashpad uploads and anything outside the network service are invisible. PRIV-003 also requires 10 min idle, opening the NTP and settings, and a capture (mitmproxy/pktmon). That is still to do.
+* The sandbox check reads token integrity, not the full sandbox policy (job objects, mitigations, desktop). `chrome://sandbox` / `process-internals` remain the manual cross-check. Site isolation is only checked as "not disabled by switch". There is no positive check of site-per-process yet.
+* Launch time is "process start → top-level window visible". It is not NTP painted / omnibox interactive, because the startup markers in PERF_REFERENCE §3 do not exist yet. Runs are warm.
+* Idle CPU ignores processes that exit during the sample (the count is reported). Wakeups/s (PERF-014) needs WPR and is not measured.
+* Nothing is compared against Chrome or `cefclient` automatically yet (PERF-010/012 are ratios).
+* All checks are Windows-only. macOS equivalents (sandbox via `sandbox-exec`/codesign entitlements, `footprint`) are still to write.

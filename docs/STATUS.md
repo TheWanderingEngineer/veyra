@@ -422,9 +422,9 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| SEC-001 | P0 | Sandbox always enabled | In Progress | Win, Mac | — | Phase 1 (Win): renderers Untrusted IL, GPU Low (manual token check); CI check to add |
+| SEC-001 | P0 | Sandbox always enabled | In Progress | Win, Mac | tests/security/check_sandbox.ps1 | Phase 1 (Win): automated token check passes (renderers Untrusted, GPU Low); network service Medium = WARN; CI step non-blocking |
 | SEC-002 | P0 | Site isolation always enabled | In Progress | Win, Mac | — | Phase 1 (Win): chrome://process-internals shows Site Per Process (manual); CI check to add |
-| SEC-003 | P0 | No dangerous switches in release | Planned | Win, Mac | — | Phase 1: automated switch scan |
+| SEC-003 | P0 | No dangerous switches in release | In Progress | Win, Mac | tests/security/scan_forbidden_switches.ps1 + check_sandbox.ps1 | Phase 1: static scan + runtime command-line check pass; scan runs in CI |
 | SEC-004 | P0 | Chromium certificate verification only | Planned | Win, Mac | — |  |
 | SEC-005 | P0 | Chromium-style certificate interstitials | Planned | Win, Mac | — |  |
 | SEC-006 | P0 | Web/extensions cannot reach Veyra internals | Planned | Win, Mac | — |  |
@@ -474,8 +474,8 @@
 |---|---|---|---|---|---|---|
 | PRIV-001 | P0 | No analytics or telemetry | Planned | Win, Mac | — |  |
 | PRIV-002 | P0 | Outbound endpoint register maintained | Planned | Win, Mac | — |  |
-| PRIV-003 | P0 | Automated idle-traffic privacy test | Planned | Win, Mac | — |  |
-| PRIV-004 | P0 | Disable/replace Google background services | Planned | Win, Mac | — |  |
+| PRIV-003 | P0 | Automated idle-traffic privacy test | In Progress | Win, Mac | tests/privacy/netlog_idle.ps1 | Phase 1 (Win): NetLog idle capture works; would FAIL today (www.google.com/async/folae); not in CI yet |
+| PRIV-004 | P0 | Disable/replace Google background services | In Progress | Win, Mac | tests/privacy/netlog_idle.ps1 | Phase 1 (Win): component updater, component downloads, network time disabled (3 of 4 idle Google contacts gone); AI-Mode eligibility request remains |
 
 ## 16.2 Anti-Tracking
 
@@ -915,12 +915,12 @@
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
 | TST-001 | P0 | Automated test per requirement | Planned | Win, Mac | — |  |
-| TST-002 | P0 | CI on Windows and macOS | Planned | Win, Mac | — | Phase 1: CI setup |
+| TST-002 | P0 | CI on Windows and macOS | In Progress | Win, Mac | — | Phase 1: .github/workflows/windows.yml written, never run (not pushed); macOS deferred |
 | TST-003 | P0 | Test-only loopback debugging port | Planned | Win, Mac | — |  |
 | TST-004 | P0 | Local test fixtures only | Planned | Win, Mac | — |  |
 | TST-005 | P0 | Mock AI/translation providers | Planned | Win, Mac | — |  |
-| TST-006 | P0 | Security invariant tests every build | Planned | Win, Mac | — |  |
-| TST-007 | P0 | Privacy tests on relevant PRs | Planned | Win, Mac | — |  |
+| TST-006 | P0 | Security invariant tests every build | In Progress | Win, Mac | tests/security/* | Phase 1: static scan in CI; runtime sandbox check non-blocking in CI |
+| TST-007 | P0 | Privacy tests on relevant PRs | In Progress | Win, Mac | tests/privacy/netlog_idle.ps1 | Phase 1: local/self-hosted only |
 | TST-008 | P1 | Flaky test quarantine policy | Planned | Win, Mac | — |  |
 | TST-009 | P1 | Coverage for core services | Planned | Win, Mac | — |  |
 | TST-010 | P1 | Manual release checklist | Planned | Win, Mac | — |  |

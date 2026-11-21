@@ -1,0 +1,106 @@
+# Windows CI: build (UI + browser), unit tests, security invariant checks.
+# Covers: TST-002 (Windows half), TST-006 (SEC-001..003 subset), BLD-004 (pinned CEF).
+#
+# SUPPLY CHAIN (SEC-041, NETWORK_ENDPOINTS.md B9): actions below use major-version tags
+# for now. Pin every `uses:` to a full commit SHA (with the tag in a trailing comment)
+# before relying on this workflow, and let Dependabot keep the pins current.
+#
+# Minutes: Windows hosted runners bill at a multiplier on private repos (TST-002). The
+# CEF distribution and npm downloads are cached, nothing is uploaded unless requested via
+# workflow_dispatch, and older runs of the same ref are cancelled. Heavy jobs (perf,
+# privacy netlog, E2E) are intended for the self-hosted runner, not this workflow.
+
+name: windows
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      upload_build:
+        description: "Upload the Release build output as an artifact (3-day retention)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-check:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      VEYRA_EXE: out\win-x64-release\app\Release\veyra.exe
+    defaults:
+      run:
+        shell: powershell   # Windows PowerShell 5.1, same as the developer machine
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4   # TODO: pin to commit SHA
+        with:
+          persist-credentials: false
+
+      # FetchCEF.cmake / tools/build.ps1 read VEYRA_CEF_CACHE_DIR; keeps the large distribution
+      # out of the workspace. (The runner context is not available in job-level env.)
+      - name: Set CEF cache directory
+        run: Add-Content -Path $env:GITHUB_ENV -Value "VEYRA_CEF_CACHE_DIR=$env:RUNNER_TEMP\veyra-cef"
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4   # TODO: pin to commit SHA
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Restore CEF distribution cache
+        id: cef-cache
+        uses: actions/cache/restore@v4   # TODO: pin to commit SHA
+        with:
+          path: ${{ env.VEYRA_CEF_CACHE_DIR }}
+          key: cef-${{ runner.os }}-${{ hashFiles('cmake/cef_version.cmake') }}
+
+      - name: Build (UI, configure win-x64-release, build, ctest)
+        run: ./tools/build.ps1 -Config Release
+
+      # Save even if a later step fails, so the CEF download is not repeated. The verified
+      # archive is deleted first: FetchCEF only needs the extracted tree + its hash marker.
+      - name: Trim CEF cache
+        if: always() && steps.cef-cache.outputs.cache-hit != 'true'
+        run: |
+          if (Test-Path $env:VEYRA_CEF_CACHE_DIR) {
+            Get-ChildItem $env:VEYRA_CEF_CACHE_DIR -Filter '*.tar.bz2*' | Remove-Item -Force
+          }
+
+      - name: Save CEF distribution cache
+        if: always() && steps.cef-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4   # TODO: pin to commit SHA
+        with:
+          path: ${{ env.VEYRA_CEF_CACHE_DIR }}
+          key: cef-${{ runner.os }}-${{ hashFiles('cmake/cef_version.cmake') }}
+
+      - name: "Security: static scan for forbidden switches (SEC-001/002/003)"
+        run: ./tests/security/scan_forbidden_switches.ps1
+
+      # continue-on-error: launching a GUI browser on a hosted runner (no GPU, service
+      # session) is unproven. Make this blocking once it has passed reliably here or move
+      # it to the self-hosted runner (TST-002, TST-006).
+      - name: "Security: runtime sandbox check (SEC-001/002/003)"
+        continue-on-error: true
+        timeout-minutes: 5
+        run: ./tests/security/check_sandbox.ps1 -ExePath $env:VEYRA_EXE
+
+      - name: Upload build (manual runs only)
+        if: github.event_name == 'workflow_dispatch' && inputs.upload_build
+        uses: actions/upload-artifact@v4   # TODO: pin to commit SHA
+        with:
+          name: veyra-win-x64-release-${{ github.sha }}
+          path: out/win-x64-release/app/Release/
+          retention-days: 3
+          if-no-files-found: error

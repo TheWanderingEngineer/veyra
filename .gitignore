@@ -24,3 +24,6 @@ Thumbs.db
 # Logs / crash dumps
 *.log
 *.dmp
+
+# Local perf run outputs (numbers are recorded in docs/PERF_REFERENCE.md)
+/tests/perf/results/

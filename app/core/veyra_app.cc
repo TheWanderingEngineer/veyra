@@ -2,6 +2,7 @@
 
 #include "app/core/ui_scheme.h"
 #include "app/core/veyra_window.h"
+#include "include/base/cef_logging.h"
 #include "include/cef_command_line.h"
 #include "include/wrapper/cef_helpers.h"
 
@@ -14,15 +15,29 @@ void VeyraApp::OnBeforeCommandLineProcessing(
 
   // Privacy defaults that are safe to set in Phase 1 (PRIV-001, PRIV-004).
   // Each one is a switch understood by Chromium; none weakens security.
+  // Each entry below was confirmed by the idle NetLog capture
+  // (tests/privacy/netlog_idle.ps1) or by name in libcef.dll for CEF 158.
   command_line->AppendSwitch("disable-background-networking");
   command_line->AppendSwitch("no-default-browser-check");
   command_line->AppendSwitch("no-first-run");
-  command_line->AppendSwitchWithValue("disable-features",
-                                      "PrivacySandboxSettings4,"
-                                      "BrowsingTopics,"
-                                      "InterestFeedContentSuggestions,"
-                                      "OptimizationHints,"
-                                      "MediaRouter");
+  // update.googleapis.com + edgedl.me.gvt1.com component downloads. Re-enable
+  // selectively later for CRLSet/Widevine via our own mirror (PRIV-004).
+  command_line->AppendSwitch("disable-component-update");
+  command_line->AppendSwitch("disable-domain-reliability");
+  command_line->AppendSwitch("disable-sync");
+  command_line->AppendSwitchWithValue(
+      "disable-features",
+      "PrivacySandboxSettings4,"
+      "BrowsingTopics,"
+      "InterestFeedContentSuggestions,"
+      "OptimizationHints,"
+      "OptimizationHintsFetchingSRP,"
+      "MediaRouter,"
+      // www.google.com/async/folae (Google "AI Mode" eligibility check).
+      "AimEligibilityService,"
+      // clients2.google.com/time/1/current (secure network time queries).
+      "NetworkTimeServiceQuerying,"
+      "SegmentationPlatform");
 }
 
 void VeyraApp::OnRegisterCustomSchemes(

@@ -50,6 +50,20 @@ To be confirmed by the Phase 1 traffic capture (ADR-0002 check #13) and then con
 
 Exact hostnames are filled in from the Phase 1 capture rather than guessed.
 
+### Phase 1 idle capture results (Windows, CEF 158.0.3, 120 s idle, fresh profile)
+
+Measured with `tests/privacy/netlog_idle.ps1` (NetLog). "Before" = Phase 1 shell with only `--disable-background-networking`; "after" = with the switches/features now set in `app/core/veyra_app.cc`.
+
+| Host | What | Before | After | How it was disabled |
+|---|---|---|---|---|
+| `update.googleapis.com` | Component updater (`/service/update2/json`, 7 POSTs) | contacted | **gone** | `--disable-component-update` |
+| `edgedl.me.gvt1.com` | Component download (diffgen-puffin) | contacted | **gone** | `--disable-component-update` |
+| `clients2.google.com` | Network time (`/time/1/current`) | contacted | **gone** | feature `NetworkTimeServiceQuerying` disabled |
+| `www.google.com` | `/async/folae?…udm=50…` — Google "AI Mode" eligibility check | contacted | **still contacted** | Disabling feature `AimEligibilityService` did not stop it; setting pref `default_search_provider.enabled=false` made it worse and the browser exited during the run (reverted). Open item. |
+| `2001:4860:4860::8888` | IPv6 reachability probe (UDP connect, no data sent) | yes | yes | Not a contact; keep. |
+
+Also seen: the profile still gets `Variations`, `BrowserMetrics-spare.pma` and `segmentation_platform/ukm_db` files written locally (no upload observed). Feature `SegmentationPlatform` is now disabled; re-check.
+
 ## 2. Build-time downloads (developer machines and CI)
 
 Not shipped to users, but recorded for supply-chain review (Section 15.4, SEC-041). Every download is pinned and hash-verified (BLD-004, BLD-005).

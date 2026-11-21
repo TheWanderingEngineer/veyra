@@ -109,16 +109,18 @@ Fill in during Phase 1 (requirements 1.4 step 7). Units: MB (Win private bytes /
 | Metric | Budget | Veyra | cefclient | Chrome 158 | Pass? | Date / commit |
 |---|---|---|---|---|---|---|
 | PERF-001 cold start (s) | ≤ 1.0 | not measured yet (needs a fresh boot) | | | | |
-| PERF-002 warm start (s) | ≤ 0.5 | 0.30 / 0.35 / 0.37 (launch → window with title visible) | | | Pass (preliminary) | 2026-11-21, pre-first-commit |
+| PERF-002 warm start (s) | ≤ 0.5 | 0.30 / 0.35 / 0.37 (manual); scripted 5 runs: median 0.48, max 0.89 | | | Borderline (median passes, max fails) | 2026-11-21 |
 | PERF-010 total memory, 1 window + NTP (MB) | ≤ Chrome +10% | 198.7 private (7 processes, `about:blank` tab) | | | pending Chrome | 2026-11-21 |
 | PERF-012 browser-process memory (MB) | ≤ cefclient +30 | 33–37 private | | — | pending cefclient | 2026-11-21 |
 | PERF-013 UI overhead, 1st window (MB) | ≤ 80 | ≈ 13–25 private (one renderer; exact attribution to the UI renderer still to do) | — | — | likely Pass | 2026-11-21 |
 | PERF-013 UI overhead, per extra window (MB) | ≤ 15 | not measured (multi-window not built yet) | — | — | | |
-| PERF-014 idle CPU (%) / wakeups/s | ≤ 0.5 / ≤ 1 | not measured | | | | |
+| PERF-014 idle CPU (%) / wakeups/s | ≤ 0.5 / ≤ 1 | 0.17 % of machine (≈1.0 % of one core) over 60 s, before the Google background traffic was disabled; wakeups not measured | | | Pass (preliminary) | 2026-11-21, tests/perf/measure_baseline.ps1 |
 | Process count at idle (1 window + NTP) | record | 7 (browser, GPU, network, storage, 3 renderers) | | | — | 2026-11-21 |
 | Two sites open (example.com + wikipedia.org) | record | 253.8 MB private, 8 processes | | | — | 2026-11-21 |
 | SHLD-009 interception overhead (ms per page / %) | record | | — | — | — | |
 | PERF-032 install size (MB) | record | ≈ 420 unpacked incl. all locales (libcef.dll 289) | — | | — | 2026-11-21 |
+
+Scripted run (tests/perf/measure_baseline.ps1, 30 s idle, median of 5 samples): 7 processes, 206.0 MB private / 361.5 MB working set — GPU 96.2, 3 renderers 54.5, browser 35.5, network 12.9, storage 6.9 MB private.
 
 All Phase 1 numbers: Release build, Alloy-style sidebar + tabs, warm file cache, single run unless noted.
 

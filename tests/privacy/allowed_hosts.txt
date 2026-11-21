@@ -1,0 +1,13 @@
+# Allow-list for tests/privacy/netlog_idle.ps1 (PRIV-002, PRIV-003).
+#
+# One hostname per line, exact match (no wildcards; see docs/NETWORK_ENDPOINTS.md
+# "Change procedure" rule 3). Lines starting with # are comments.
+#
+# This list MUST stay EMPTY until a Veyra-owned runtime endpoint is implemented.
+# An idle fresh profile currently has no reason to contact any host (SC-4). Each
+# entry added here must, in the same PR, have a row in docs/NETWORK_ENDPOINTS.md
+# (section 1, status "Implemented") with purpose, frequency, data sent and the
+# setting that disables it, plus the SEC-042 checklist in the PR description.
+#
+# Do NOT add Google/Chromium service hosts here to make the test pass: those
+# services must be disabled instead (PRIV-001, PRIV-004).
