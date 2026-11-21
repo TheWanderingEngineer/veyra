@@ -7,6 +7,8 @@ set(VEYRA_CORE_SRCS
   core/extension_registry.h
   core/internal_pages.cc
   core/internal_pages.h
+  core/private_browsing.cc
+  core/private_browsing.h
   core/settings.cc
   core/settings.h
   core/ui_scheme.cc

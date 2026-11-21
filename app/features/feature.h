@@ -58,6 +58,10 @@ struct BridgeRequest {
   std::string page_host;
   int window_id = 0;
   int tab_id = 0;  // Calling tab for internal pages; 0 for the sidebar.
+  // The caller (sidebar or page) belongs to a private window (INC-001).
+  // Features must not reveal or change the normal profile's browsing data
+  // (session restore, recently closed, ...) for such callers.
+  bool is_private = false;
 };
 
 using BridgeCallback = CefRefPtr<CefMessageRouterBrowserSide::Callback>;
@@ -85,14 +89,19 @@ class FeatureHost {
   // page that subscribed. Event names are "<feature>.<what>".
   virtual void Broadcast(const std::string& event,
                          CefRefPtr<CefDictionaryValue> data) = 0;
-  // Opens |url| (already a URL, not address-bar text) relative to the most
-  // recently active window. kCurrentTab uses |tab_id| if non-zero.
+  // Opens |url| (already a URL, not address-bar text). With a non-zero
+  // |tab_id| it acts relative to that tab's window: kCurrentTab loads it in
+  // that tab, the tab dispositions add a tab to that window, kNewWindow opens
+  // a window of the same kind, so a URL opened for a private tab stays
+  // private (INC-001). Without |tab_id|: relative to the most recently active
+  // window (which may be a private window).
   virtual void OpenUrl(const std::string& url, OpenDisposition disposition,
                        int tab_id = 0) = 0;
   // Opens a new window with these tabs (session restore). |active_index| is
-  // clamped. An empty list opens one new tab page.
+  // clamped. An empty list opens one new tab page. |is_private| opens a
+  // private window (in-memory profile, INC-001); session restore never does.
   virtual void OpenWindow(const std::vector<std::string>& urls,
-                          int active_index) = 0;
+                          int active_index, bool is_private = false) = 0;
   // Every open tab of every window, in window then tab order.
   virtual std::vector<TabInfo> AllTabs() const = 0;
   // Closes one tab (runs unload handlers). Closing a window's last tab
@@ -141,7 +150,8 @@ class Feature {
   // window (sidebar or tab focused). |active| is that window's active tab
   // (tab_id 0 if none). |key| is the Windows virtual-key code ('H', 'D', ...)
   // on every platform. Return true to consume the key. Core shortcuts (KEY-001:
-  // Ctrl+T/W/L/R/Tab, Alt+D, Alt+Left/Right, F5/F6/F12, Ctrl+Shift+I) win.
+  // Ctrl+T/W/L/R/N/Tab, Ctrl+Shift+N, Alt+D, Alt+Left/Right, F5/F6/F12,
+  // Ctrl+Shift+I) win. |active|.is_private tells a private window.
   virtual bool OnShortcut(const TabInfo& active, int key, bool primary,
                           bool shift, bool alt) {
     return false;

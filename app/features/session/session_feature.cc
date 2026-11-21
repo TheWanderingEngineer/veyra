@@ -206,26 +206,36 @@ void SessionFeature::Shutdown() {
 // ---------------------------------------------------------------------------
 // Events
 
+// Private windows (INC-001): their tabs never enter the model, so they are
+// neither saved nor listed as recently closed, and restore never sees them.
+
 void SessionFeature::OnTabCreated(const TabInfo& info) {
+  if (info.is_private) return;
   AfterChange(model_.TabCreated(ToState(info)));
 }
 
 void SessionFeature::OnTabClosed(const TabInfo& info, bool window_closing) {
+  if (info.is_private) return;
   AfterChange(model_.TabClosed(ToState(info), window_closing, WallNowMs()));
 }
 
 void SessionFeature::OnTabActivated(const TabInfo& info) {
+  if (info.is_private) return;
   AfterChange(model_.TabActivated(ToState(info)));
 }
 
 void SessionFeature::OnTabNavigated(const TabInfo& info, NavigationKind) {
+  if (info.is_private) return;
   AfterChange(model_.TabUpdated(ToState(info)));
 }
 
 void SessionFeature::OnTabTitleChanged(const TabInfo& info) {
+  if (info.is_private) return;
   AfterChange(model_.TabUpdated(ToState(info)));
 }
 
+// A private window is unknown to the model (no tabs), so closing it changes
+// nothing beyond |last_window| (the app quits).
 void SessionFeature::OnWindowClosed(int window_id, bool last_window) {
   AfterChange(model_.WindowClosed(window_id, last_window, WallNowMs()));
   // On the last window, Shutdown() follows and writes the final snapshot.
@@ -330,6 +340,9 @@ bool SessionFeature::LastSessionAvailable() const {
 bool SessionFeature::OnShortcut(const TabInfo& active, int key, bool primary,
                                 bool shift, bool alt) {
   if (!(primary && shift && !alt && key == 'T')) return false;
+  // Private window: nothing of its own was recorded, and the normal
+  // profile's closed tabs must not reopen into it (INC-001).
+  if (active.is_private) return true;
   // Ctrl+Shift+T: reopen the most recently closed tab or window.
   if (std::optional<ClosedItem> item = model_.TakeLatestClosed()) {
     AfterChange(false);  // The recently-closed list changed.
@@ -356,6 +369,26 @@ bool SessionFeature::AllowCommandFromPage(std::string_view page_host,
 void SessionFeature::HandleCommand(const BridgeRequest& request,
                                    BridgeCallback callback) {
   const std::string& cmd = request.cmd;
+  // Private windows (INC-001): no session restore and no recently closed
+  // list there (the normal profile's are neither shown nor reopened).
+  if (request.is_private && cmd != "session.getStartup" &&
+      cmd != "session.setStartup") {
+    CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
+    if (cmd == "session.lastSession") {
+      out->SetBool("available", false);
+      out->SetInt("windows", 0);
+      out->SetInt("tabs", 0);
+      out->SetDouble("savedAt", 0.0);
+      out->SetBool("crashed", false);
+    } else if (cmd == "session.recentlyClosed") {
+      out->SetList("items", CefListValue::Create());
+    } else {
+      ReplyError(callback, 403, "not available in private windows");
+      return;
+    }
+    ReplyDictionary(callback, out);
+    return;
+  }
   if (cmd == "session.lastSession") {
     HandleLastSession(callback);
   } else if (cmd == "session.restoreLast") {

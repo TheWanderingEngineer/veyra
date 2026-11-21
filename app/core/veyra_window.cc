@@ -2,22 +2,28 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
 #include <iterator>
+#include <random>
 
 #include "app/core/extension_popup.h"
 #include "app/core/internal_pages.h"
+#include "app/core/private_browsing.h"
 #include "app/core/ui_scheme.h"
 #include "app/core/url_input.h"
 #include "app/services/prefs/prefs.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_app.h"
 #include "include/cef_command_line.h"
+#include "include/cef_cookie.h"
+#include "include/cef_id_mappers.h"
 #include "include/cef_image.h"
 #include "include/cef_parser.h"
 #include "include/cef_request_context.h"
+#include "include/cef_request_context_handler.h"
 #include "include/views/cef_box_layout.h"
 #include "include/views/cef_display.h"
 #include "include/views/cef_fill_layout.h"
@@ -63,6 +69,84 @@ std::vector<CefRefPtr<CefWindow>>& OpenWindows() {
 }
 
 constexpr char kAlloyTabsSwitch[] = "veyra-alloy-tabs";
+constexpr char kPrivateTestSwitch[] = "veyra-private-test";
+
+// Window activation order (VeyraWindow::last_active_seq_).
+int64_t g_activation_seq = 0;
+
+// ---------------------------------------------------------------------------
+// Private browsing (INC-001, INC-002, INC-007)
+//
+// Every private window's tabs share ONE in-memory request context: Chrome
+// style turns a context with an empty cache_path into an off-the-record
+// profile of the main profile (cookies, cache, localStorage, IndexedDB,
+// service workers, permissions and form data live in memory only). The
+// context lives while at least one private window is open; when the last one
+// closes, Veyra drops its reference, CEF destroys the off-the-record profile
+// with all its data (INC-002), and the next private window gets a new one.
+
+CefRefPtr<CefRequestContext> g_private_context;
+int g_private_window_count = 0;
+
+// Chromium's "profile.cookie_controls_mode": 0 allow all, 1 block third-party
+// cookies, 2 block third-party cookies in incognito only (Chromium's default,
+// which covers this off-the-record profile).
+constexpr char kCookieControlsModePref[] = "profile.cookie_controls_mode";
+
+int CookieControlsMode(CefRefPtr<CefRequestContext> context) {
+  CefRefPtr<CefValue> value =
+      context ? context->GetPreference(kCookieControlsModePref) : nullptr;
+  return value && value->GetType() == VTYPE_INT ? value->GetInt() : -1;
+}
+
+class PrivateContextHandler : public CefRequestContextHandler {
+ public:
+  void OnRequestContextInitialized(
+      CefRefPtr<CefRequestContext> context) override {
+    // INC-007: third-party cookies are always blocked in private windows.
+    // Chromium's default (2) already does that for off-the-record profiles;
+    // only an explicit "allow all" is overridden, on this context only.
+    const int mode = CookieControlsMode(context);
+    if (mode == 1 || mode == 2) return;
+    CefRefPtr<CefValue> block = CefValue::Create();
+    block->SetInt(1);
+    CefString error;
+    if (!context->CanSetPreference(kCookieControlsModePref) ||
+        !context->SetPreference(kCookieControlsModePref, block, error)) {
+      LOG(ERROR) << "private: cannot block third-party cookies (mode " << mode
+                 << "): " << error.ToString();
+    }
+  }
+
+ private:
+  IMPLEMENT_REFCOUNTING(PrivateContextHandler);
+};
+
+CefRefPtr<CefRequestContext> AcquirePrivateContext() {
+  CEF_REQUIRE_UI_THREAD();
+  if (!g_private_context) {
+    CefRequestContextSettings settings;  // Empty cache_path: in memory only.
+    settings.persist_session_cookies = false;
+    g_private_context =
+        CefRequestContext::CreateContext(settings, new PrivateContextHandler());
+    // Scheme handlers are per context: without this the new tab page (and
+    // every veyra:// page) would not load in private windows. Registered
+    // right away so it is queued before the first browser of the context.
+    if (g_private_context) RegisterUiSchemeHandler(g_private_context);
+  }
+  ++g_private_window_count;
+  return g_private_context;
+}
+
+void ReleasePrivateContext() {
+  CEF_REQUIRE_UI_THREAD();
+  if (g_private_window_count == 0 || --g_private_window_count > 0) return;
+  // Last private window gone (its tab browsers closed before the window was
+  // destroyed): drop the context so CEF discards the private profile.
+  if (g_private_context) g_private_context->ClearSchemeHandlerFactories();
+  g_private_context = nullptr;
+  VLOG(1) << "private: last private window closed, context released";
+}
 
 // Delegate for the sidebar view only: Alloy style (lighter), fixed width.
 class UiViewDelegate : public CefBrowserViewDelegate {
@@ -124,9 +208,16 @@ bool IsSecureUrl(const std::string& url) {
 }  // namespace
 
 // static
-void VeyraWindow::Create(std::vector<std::string> urls, int active_index) {
+void VeyraWindow::Create(std::vector<std::string> urls, int active_index,
+                         bool is_private) {
   CEF_REQUIRE_UI_THREAD();
-  CefWindow::CreateTopLevelWindow(new VeyraWindow(std::move(urls), active_index));
+  CefWindow::CreateTopLevelWindow(
+      new VeyraWindow(std::move(urls), active_index, is_private));
+}
+
+// static
+bool VeyraWindow::IsPrivateContext(CefRefPtr<CefRequestContext> context) {
+  return context && !context->IsGlobal() && context->GetCachePath().empty();
 }
 
 // static
@@ -140,12 +231,18 @@ void VeyraWindow::CloseAll() {
 }
 
 // static
-bool VeyraWindow::OpenUrlInActiveWindow(const std::string& url) {
+bool VeyraWindow::OpenUrlInActiveWindow(const std::string& url,
+                                        bool is_private) {
   CEF_REQUIRE_UI_THREAD();
-  VeyraWindow* win = g_active_window;
-  if (!win || !win->window_ || win->closing_ || url.empty() || IsVeyraUrl(url)) {
-    return false;
+  if (url.empty() || IsVeyraUrl(url)) return false;
+  // Most recently active window of the same kind: a private page must never
+  // open in a normal window (it would be recorded) and vice versa.
+  VeyraWindow* win = nullptr;
+  for (VeyraWindow* w : AllWindows()) {
+    if (w->is_private_ != is_private || !w->window_ || w->closing_) continue;
+    if (!win || w->last_active_seq_ > win->last_active_seq_) win = w;
   }
+  if (!win) return false;
   win->NewTab(url, /*activate=*/true);
   win->window_->Activate();
   // Extensions open pages like this right after being installed.
@@ -157,15 +254,19 @@ void VeyraWindow::OnWindowActivationChanged(CefRefPtr<CefWindow> window,
                                             bool active) {
   if (active) {
     g_active_window = this;
+    last_active_seq_ = ++g_activation_seq;
     RefreshExtensions(/*force=*/false);
   }
 }
 
-VeyraWindow::VeyraWindow(std::vector<std::string> urls, int active_index)
+VeyraWindow::VeyraWindow(std::vector<std::string> urls, int active_index,
+                         bool is_private)
     : window_id_(g_next_window_id++),
       initial_urls_(std::move(urls)),
-      initial_active_index_(active_index) {
-  router_ = CefMessageRouterBrowserSide::Create(UiBridgeConfig());
+      initial_active_index_(active_index),
+      is_private_(is_private) {
+  // Taken before any tab exists; released in OnWindowDestroyed.
+  if (is_private_) request_context_ = AcquirePrivateContext();  router_ = CefMessageRouterBrowserSide::Create(UiBridgeConfig());
   router_->AddHandler(this, /*first=*/true);
   alloy_tabs_ =
       CefCommandLine::GetGlobalCommandLine()->HasSwitch(kAlloyTabsSwitch);
@@ -185,10 +286,11 @@ CefRefPtr<CefDownloadHandler> VeyraWindow::GetDownloadHandler() {
 void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
   window_ = window;
   g_active_window = this;
+  last_active_seq_ = ++g_activation_seq;
   ++g_window_count;
   AllWindows().push_back(this);
   OpenWindows().push_back(window);
-  window_->SetTitle("Veyra");
+  window_->SetTitle(WindowTitle("", is_private_));
   // Fold mark for the title bar (16 px) and taskbar / Alt+Tab (32+ px).
   if (auto icon = LoadIcon({{1.0f, "icon-16.png"}, {2.0f, "icon-32.png"}})) {
     window_->SetWindowIcon(icon);
@@ -266,6 +368,15 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
                                       CefRefPtr<VeyraWindow>(this), 0),
                        4000);
   }
+  if (cl->HasSwitch(kPrivateTestSwitch) && !is_private_ && g_window_count == 1) {
+    LOG(WARNING) << "PRIVATETEST start";
+    // Let the normal window and the features finish their startup writes
+    // (session saves are debounced by up to 5 s) before the first snapshot.
+    CefPostDelayedTask(TID_UI,
+                       base::BindOnce(&VeyraWindow::RunPrivateTestStep,
+                                      CefRefPtr<VeyraWindow>(this), 0),
+                       10000);
+  }
 }
 
 bool VeyraWindow::CheckTabsForSelfTest(const char* label,
@@ -341,6 +452,20 @@ void VeyraWindow::RunSelfTestStep(int step) {
       LOG(WARNING) << "SELFTEST devtools " << (open ? "PASS" : "FAIL")
                    << " open=" << open;
       if (open) active->browser->GetHost()->CloseDevTools();
+      // Main menu zoom (UI-050): in, then reset, on the active tab.
+      if (active && active->browser) {
+        CefRefPtr<CefBrowserHost> host = active->browser->GetHost();
+        ZoomActiveTab(+1);
+        const double zoomed = host->GetZoomLevel();
+        ZoomActiveTab(0);
+        const double reset = host->GetZoomLevel();
+        const bool ok = zoomed > 0.0 && reset == 0.0;
+        LOG(WARNING) << "SELFTEST zoom " << (ok ? "PASS" : "FAIL")
+                     << " zoomed=" << zoomed << " reset=" << reset;
+        const int find_id = cef_id_for_command_id_name("IDC_FIND");
+        LOG(WARNING) << "SELFTEST find info can_execute="
+                     << (find_id > 0 && host->CanExecuteChromeCommand(find_id));
+      }
       break;
     }
     case 6:
@@ -354,6 +479,313 @@ void VeyraWindow::RunSelfTestStep(int step) {
                      base::BindOnce(&VeyraWindow::RunSelfTestStep,
                                     CefRefPtr<VeyraWindow>(this), step + 1),
                      next_delay_ms);
+}
+
+// ---------------------------------------------------------------------------
+// --veyra-private-test (INC-001, INC-002, INC-003, INC-007)
+//
+// From the first normal window: snapshot the user data directory, open a
+// private window on a page that writes a cookie, localStorage,
+// sessionStorage, IndexedDB and Cache Storage under a unique token, check the
+// data exists in memory and that the new tab page works in the private
+// window, close it, then check that the private context is gone, that no
+// file was added/changed/removed and that no file contains the token
+// (history.db and session.db included). A second private window must start
+// with a fresh, empty context. Result: "PRIVATETEST RESULT PASS|FAIL" in the
+// debug log; tests/privacy/private_disk_diff.ps1 runs it and also scans the
+// profile for the token after the app has quit.
+
+namespace {
+
+struct PrivateTestState {
+  std::string token;
+  std::filesystem::path root;  // User data root (profile dir + Local State).
+  DirSnapshot before;
+  FlatJson local_state_before;
+  bool ok = true;
+  int polls = 0;
+  bool cookie_found = false;  // Written by the cookie visitor.
+  bool ntp_marked = false;    // Written by the source visitor.
+};
+
+PrivateTestState& PrivateTest() {
+  static PrivateTestState state;
+  return state;
+}
+
+// The debug log names the token's URL, so it is never scanned or diffed.
+const std::vector<std::string>& PrivateTestExcludes() {
+  static const std::vector<std::string> kExclude = {"veyra_debug.log"};
+  return kExclude;
+}
+
+void PrivateTestCheck(const char* what, bool ok, const std::string& detail = {}) {
+  LOG(WARNING) << "PRIVATETEST " << what << (ok ? " PASS" : " FAIL")
+               << (detail.empty() ? "" : " ") << detail;
+  if (!ok) PrivateTest().ok = false;
+}
+
+void FlattenJson(CefRefPtr<CefValue> value, const std::string& prefix,
+                 FlatJson& out) {
+  if (value->GetType() == VTYPE_DICTIONARY) {
+    CefRefPtr<CefDictionaryValue> dict = value->GetDictionary();
+    CefDictionaryValue::KeyList keys;
+    dict->GetKeys(keys);
+    for (const CefString& key : keys) {
+      FlattenJson(dict->GetValue(key),
+                  prefix.empty() ? key.ToString() : prefix + "." + key.ToString(),
+                  out);
+    }
+    return;
+  }
+  out[prefix] = CefWriteJSON(value, JSON_WRITER_DEFAULT).ToString();
+}
+
+FlatJson ReadFlatJson(const std::filesystem::path& file) {
+  FlatJson out;
+  std::ifstream in(file, std::ios::binary);
+  const std::string text((std::istreambuf_iterator<char>(in)),
+                         std::istreambuf_iterator<char>());
+  if (CefRefPtr<CefValue> value = CefParseJSON(text, JSON_PARSER_RFC)) {
+    FlattenJson(value, std::string(), out);
+  }
+  return out;
+}
+
+class TokenCookieVisitor : public CefCookieVisitor {
+ public:
+  bool Visit(const CefCookie& cookie, int, int, bool&) override {
+    if (CefString(&cookie.name).ToString().find(PrivateTest().token) !=
+        std::string::npos) {
+      PrivateTest().cookie_found = true;
+    }
+    return true;
+  }
+
+ private:
+  IMPLEMENT_REFCOUNTING(TokenCookieVisitor);
+};
+
+class PrivateMarkerVisitor : public CefStringVisitor {
+ public:
+  void Visit(const CefString& source) override {
+    const std::string html = source.ToString();
+    PrivateTest().ntp_marked = html.find("data-private") != std::string::npos &&
+                               html.find("id=\"app\"") != std::string::npos;
+  }
+
+ private:
+  IMPLEMENT_REFCOUNTING(PrivateMarkerVisitor);
+};
+
+}  // namespace
+
+void VeyraWindow::RunPrivateTestStep(int step) {
+  if (!window_ || closing_) return;
+  PrivateTestState& t = PrivateTest();
+  auto next = [this](int s, int delay_ms) {
+    CefPostDelayedTask(TID_UI,
+                       base::BindOnce(&VeyraWindow::RunPrivateTestStep,
+                                      CefRefPtr<VeyraWindow>(this), s),
+                       delay_ms);
+  };
+  auto private_window = []() -> VeyraWindow* {
+    for (VeyraWindow* w : AllWindows()) {
+      if (w->is_private_ && w->window_ && !w->closing_) return w;
+    }
+    return nullptr;
+  };
+  auto test_url = [&t]() {
+    return "https://example.com/?veyra_private_test=" + t.token;
+  };
+
+  switch (step) {
+    case 0: {  // Snapshot, then open the private window.
+      std::string token = CefCommandLine::GetGlobalCommandLine()
+                              ->GetSwitchValue(kPrivateTestSwitch)
+                              .ToString();
+      const bool valid =
+          token.size() >= 8 && token.size() <= 64 &&
+          std::all_of(token.begin(), token.end(), [](char c) {
+            return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+          });
+      if (!valid) {
+        std::mt19937_64 rng(std::random_device{}());
+        char buf[24];
+        snprintf(buf, sizeof(buf), "vpt%016llx",
+                 static_cast<unsigned long long>(rng()));
+        token = buf;
+      }
+      t.token = token;
+      if (profile_dir_.empty()) {
+        PrivateTestCheck("setup", false, "no profile directory");
+        next(9, 0);
+        return;
+      }
+      t.root = std::filesystem::u8path(profile_dir_).parent_path();
+      t.before = SnapshotDirectory(t.root, PrivateTestExcludes());
+      t.local_state_before = ReadFlatJson(t.root / "Local State");
+      LOG(WARNING) << "PRIVATETEST snapshot before: " << t.before.size()
+                   << " files";
+      PrivateTestCheck("no-context-before", !g_private_context);
+      VeyraWindow::Create({test_url()}, 0, /*is_private=*/true);
+      next(1, 1500);
+      return;
+    }
+    case 1: {  // Wait for the page, then write site data.
+      VeyraWindow* pw = private_window();
+      Tab* tab = pw ? pw->ActiveTab() : nullptr;
+      const bool loaded = tab && tab->browser && !tab->loading &&
+                          tab->url.rfind("https://example.com/", 0) == 0;
+      if (!loaded) {
+        if (++t.polls > 60) {
+          PrivateTestCheck("private-page-load", false,
+                           "example.com did not load (network?)");
+          next(3, 0);
+        } else {
+          next(1, 500);
+        }
+        return;
+      }
+      PrivateTestCheck("private-page-load", true);
+      const TabInfo info = pw->MakeTabInfo(*tab);
+      PrivateTestCheck("tab-info-private", info.is_private);
+      PrivateTestCheck("private-context",
+                       pw->request_context_ && IsPrivateContext(pw->request_context_) &&
+                           pw->request_context_->IsSame(g_private_context) &&
+                           tab->browser->GetHost()->GetRequestContext()->IsSharingWith(
+                               g_private_context));
+      const int mode = CookieControlsMode(g_private_context);
+      PrivateTestCheck("third-party-cookies-blocked", mode == 1 || mode == 2,
+                       "cookie_controls_mode=" + std::to_string(mode));
+      const std::string& k = t.token;
+      const std::string js =
+          "document.cookie='vpt_" + k + "=1; max-age=86400; path=/';"
+          "try{localStorage.setItem('vpt_" + k + "','" + k + "');}catch(e){}"
+          "try{sessionStorage.setItem('vpt_" + k + "','" + k + "');}catch(e){}"
+          "try{const r=indexedDB.open('vpt_" + k + "',1);"
+          "r.onupgradeneeded=()=>r.result.createObjectStore('s');"
+          "r.onsuccess=()=>{const x=r.result.transaction('s','readwrite');"
+          "x.objectStore('s').put('" + k + "','k');};}catch(e){}"
+          "try{caches.open('vpt_" + k + "').then(c=>c.put('/vpt_" + k +
+          "',new Response('" + k + "')));}catch(e){}"
+          "document.title='vpt-done';";
+      tab->browser->GetMainFrame()->ExecuteJavaScript(js, tab->url, 0);
+      // The new tab page in the same private window (scheme handlers on the
+      // private context, private marker on its HTML).
+      pw->NewTab(kNewTabUrl, /*activate=*/true);
+      next(2, 3000);
+      return;
+    }
+    case 2: {  // Ask for the in-memory data.
+      VeyraWindow* pw = private_window();
+      if (!pw || !g_private_context) {
+        PrivateTestCheck("private-window-open", false);
+        next(4, 0);
+        return;
+      }
+      g_private_context->GetCookieManager(nullptr)->VisitAllCookies(
+          new TokenCookieVisitor());
+      bool title_ok = false;
+      for (const auto& tab : pw->tabs_) {
+        if (tab->url.rfind("https://example.com/", 0) == 0) {
+          title_ok = tab->title == "vpt-done";
+        } else if (tab->url == kNewTabUrl && tab->browser) {
+          tab->browser->GetMainFrame()->GetSource(new PrivateMarkerVisitor());
+        }
+      }
+      PrivateTestCheck("script-ran", title_ok);
+      next(3, 1500);
+      return;
+    }
+    case 3: {  // Verify, then close the private window.
+      PrivateTestCheck("cookie-in-memory", t.cookie_found);
+      PrivateTestCheck("newtab-in-private", t.ntp_marked);
+      if (VeyraWindow* pw = private_window()) {
+        LOG(WARNING) << "PRIVATETEST closing private window";
+        pw->window_->Close();
+      }
+      next(4, 8000);
+      return;
+    }
+    case 4: {  // INC-002 + INC-001 disk checks.
+      PrivateTestCheck("context-destroyed",
+                       !g_private_context && g_private_window_count == 0);
+      const DirSnapshot after = SnapshotDirectory(t.root, PrivateTestExcludes());
+      const SnapshotDiff diff = DiffSnapshots(t.before, after);
+      // Every change must be explained: a write the idle normal profile makes
+      // on its own (IsKnownIdleWrite), or Local State counters. Anything
+      // else fails the test.
+      int unexplained = 0;
+      auto report = [&](const char* kind, const std::string& path) {
+        std::string why;
+        const bool tmp = path.size() > 4 && path.substr(path.size() - 4) == ".tmp";
+        if (IsKnownIdleWrite(path)) {
+          why = "(normal profile idle write, allowed)";
+        } else if (tmp && std::string(kind) == "removed") {
+          // An atomic write that was in flight at the first snapshot; the
+          // file it replaced is diffed on its own.
+          why = "(atomic-write temp file, allowed)";
+        } else if (path == "Local State" && std::string(kind) == "modified") {
+          bool allowed = true;
+          for (const std::string& key :
+               ChangedKeys(t.local_state_before, ReadFlatJson(t.root / path))) {
+            allowed = allowed && IsAllowedLocalStateChange(key);
+            why += " " + key + (IsAllowedLocalStateChange(key) ? "" : "(!)");
+          }
+          why = (allowed ? "(counters only, allowed):" : "(UNEXPECTED keys):") + why;
+          if (!allowed) ++unexplained;
+        } else {
+          why = "(UNEXPECTED)";
+          ++unexplained;
+        }
+        LOG(WARNING) << "PRIVATETEST " << kind << " " << path << " " << why;
+      };
+      for (const auto& p : diff.added) report("added", p);
+      for (const auto& p : diff.modified) report("modified", p);
+      for (const auto& p : diff.removed) report("removed", p);
+      PrivateTestCheck("disk-diff", unexplained == 0,
+                       "added=" + std::to_string(diff.added.size()) +
+                           " modified=" + std::to_string(diff.modified.size()) +
+                           " removed=" + std::to_string(diff.removed.size()) +
+                           " unexplained=" + std::to_string(unexplained));
+      const std::vector<std::string> hits =
+          FindToken(t.root, t.token, PrivateTestExcludes());
+      for (const auto& p : hits) LOG(WARNING) << "PRIVATETEST token found in " << p;
+      PrivateTestCheck("token-not-on-disk", hits.empty());
+      // The feature databases explicitly (also covered by the scan above).
+      for (const char* db : {"Default/Veyra/history.db", "Default/Veyra/session.db"}) {
+        const std::filesystem::path p = t.root / db;
+        std::error_code ec;
+        const bool exists = std::filesystem::exists(p, ec);
+        PrivateTestCheck(db, exists && !FileContainsToken(p, t.token) &&
+                                 !FileContainsToken(p.string() + "-wal", t.token),
+                         exists ? "" : "missing");
+      }
+      // A new private window must start from an empty, fresh context.
+      t.cookie_found = false;
+      VeyraWindow::Create({"https://example.com/"}, 0, /*is_private=*/true);
+      next(5, 5000);
+      return;
+    }
+    case 5:
+      if (g_private_context) {
+        g_private_context->GetCookieManager(nullptr)->VisitAllCookies(
+            new TokenCookieVisitor());
+      }
+      next(6, 1500);
+      return;
+    case 6:
+      PrivateTestCheck("fresh-context", g_private_context && !t.cookie_found);
+      if (VeyraWindow* pw = private_window()) pw->window_->Close();
+      next(9, 4000);
+      return;
+    case 9:
+    default:
+      LOG(WARNING) << "PRIVATETEST RESULT " << (t.ok ? "PASS" : "FAIL");
+      window_->Close();
+      return;
+  }
 }
 
 void VeyraWindow::OnWindowDestroyed(CefRefPtr<CefWindow> window) {
@@ -372,6 +804,19 @@ void VeyraWindow::OnWindowDestroyed(CefRefPtr<CefWindow> window) {
   page_subscriptions_.clear();
   auto& all = AllWindows();
   all.erase(std::remove(all.begin(), all.end(), this), all.end());
+  if (!g_active_window) {
+    // Until another window is activated, features target the most recently
+    // active remaining window.
+    for (VeyraWindow* w : all) {
+      if (!g_active_window || w->last_active_seq_ > g_active_window->last_active_seq_) {
+        g_active_window = w;
+      }
+    }
+  }
+  if (is_private_) {
+    request_context_ = nullptr;
+    ReleasePrivateContext();  // INC-002 when this was the last private window.
+  }
   const bool last = --g_window_count == 0;
   NotifyFeatures([&](Feature& f) { f.OnWindowClosed(window_id_, last); });
   if (last) {
@@ -479,8 +924,11 @@ void VeyraWindow::StartNextTabCreation() {
     tab->created_url = tab->url;
     creating_tab_id_ = id;
     VLOG(1) << "CreateBrowser tab " << id << " url=" << tab->url;
+    // Private windows: every tab in the shared in-memory context (INC-001).
+    // Popups and links opened from a tab become tabs of this same window
+    // (OnBeforePopup), so they get the same context.
     if (CefBrowserHost::CreateBrowser(info, this, tab->url, CefBrowserSettings(),
-                                      nullptr, nullptr)) {
+                                      nullptr, request_context_)) {
       return;  // Continues in OnAfterCreated.
     }
     LOG(ERROR) << "CreateBrowser failed for tab " << id;
@@ -500,11 +948,51 @@ void VeyraWindow::ActivateTab(int id) {
     const TabInfo info = MakeTabInfo(*target);
     NotifyFeatures([&](Feature& f) { f.OnTabActivated(info); });
   }
-  if (window_) {
-    window_->SetTitle(target->title.empty() ? "Veyra"
-                                            : target->title + " - Veyra");
-  }
+  UpdateWindowTitle();
   PushState();
+}
+
+void VeyraWindow::UpdateWindowTitle() {
+  if (!window_) return;
+  const Tab* tab = ActiveTab();
+  window_->SetTitle(WindowTitle(tab ? tab->title : std::string(), is_private_));
+}
+
+void VeyraWindow::ZoomActiveTab(int delta) {
+  Tab* tab = ActiveTab();
+  if (!tab || !tab->browser) return;
+  CefRefPtr<CefBrowserHost> host = tab->browser->GetHost();
+  // Chrome's zoom steps (25 % ... 500 %), like Ctrl+= / Ctrl+- / Ctrl+0.
+  const cef_zoom_command_t command = delta < 0   ? CEF_ZOOM_COMMAND_OUT
+                                     : delta > 0 ? CEF_ZOOM_COMMAND_IN
+                                                 : CEF_ZOOM_COMMAND_RESET;
+  if (host->CanZoom(command)) {
+    host->Zoom(command);
+  } else if (delta == 0) {
+    host->SetZoomLevel(0.0);
+  }
+}
+
+bool VeyraWindow::PrintActiveTab() {
+  Tab* tab = ActiveTab();
+  if (!tab || !tab->browser) return false;
+  tab->browser->GetHost()->Print();  // Chrome print preview (PG-004).
+  return true;
+}
+
+bool VeyraWindow::FindInActiveTab() {
+  // Chrome-style tabs have Chrome's own find bar (also on Ctrl+F); Alloy
+  // fallback tabs have no find UI.
+  Tab* tab = ActiveTab();
+  if (!tab || !tab->browser || alloy_tabs_) return false;
+  static const int kFindCommand = cef_id_for_command_id_name("IDC_FIND");
+  CefRefPtr<CefBrowserHost> host = tab->browser->GetHost();
+  if (kFindCommand <= 0 || !host->CanExecuteChromeCommand(kFindCommand)) {
+    return false;
+  }
+  host->SetFocus(true);
+  host->ExecuteChromeCommand(kFindCommand, CEF_WOD_CURRENT_TAB);
+  return true;
 }
 
 void VeyraWindow::FocusActiveTab() {
@@ -648,9 +1136,7 @@ void VeyraWindow::OnTitleChange(CefRefPtr<CefBrowser> browser,
   if (Tab* tab = FindTabByBrowser(browser)) {
     tab->title = title.ToString();
     if (tab->url == kNewTabUrl || tab->title == kNewTabUrl) tab->title = "New Tab";
-    if (tab->id == active_tab_id_ && window_) {
-      window_->SetTitle(tab->title + " - Veyra");
-    }
+    if (tab->id == active_tab_id_) UpdateWindowTitle();
     PushState();
     const TabInfo info = MakeTabInfo(*tab);
     NotifyFeatures([&](Feature& f) { f.OnTabTitleChanged(info); });
@@ -671,7 +1157,8 @@ bool VeyraWindow::OnBeforePopup(CefRefPtr<CefBrowser> browser,
                                 CefRefPtr<CefDictionaryValue>& extra_info,
                                 bool* no_javascript_access) {
   // The UI never opens popups. Web popups open as tabs in Phase 1 (no opener
-  // relationship yet — known limitation for OAuth-style popups).
+  // relationship yet — known limitation for OAuth-style popups). They open in
+  // this window, so a private tab's popups and middle-clicks stay private.
   if (IsUiBrowser(browser)) return true;
   const std::string url = target_url.ToString();
   if (!url.empty() && !IsVeyraUrl(url)) {
@@ -828,6 +1315,16 @@ bool VeyraWindow::OnPreKeyEvent(CefRefPtr<CefBrowser> browser,
         if (shift) break;  // Ctrl+Shift+T: reopen closed tab (session feature).
         NewTab(kNewTabUrl, true);
         FocusAddressField();
+        return true;
+      case 'N':
+        // Ctrl+N new window, Ctrl+Shift+N new private window (WIN-001,
+        // INC-001). Consumed here, before Chrome-style tabs would open a
+        // Chrome window of their own.
+        CefPostTask(TID_UI, base::BindOnce(
+                                [](bool is_private) {
+                                  VeyraWindow::Create({}, 0, is_private);
+                                },
+                                shift));
         return true;
       case 'W': CloseTab(active_tab_id_); return true;
       case 'L': FocusAddressField(); return true;
@@ -1038,6 +1535,7 @@ bool VeyraWindow::OnQuery(CefRefPtr<CefBrowser> browser,
   req.page_host = page_host;
   req.window_id = window_id_;
   req.tab_id = calling_tab ? calling_tab->id : 0;
+  req.is_private = is_private_;
   feature->HandleCommand(req, callback);
   return true;
 }
@@ -1131,8 +1629,43 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
     ActivateTab(int_arg("id", 0));
   } else if (cmd == "tabs.close") {
     CloseTab(int_arg("id", 0));
+  } else if (cmd == "window.new" || cmd == "window.newPrivate") {
+    // In a fresh task: the reply goes out first (WIN-001, INC-001).
+    const bool is_private = cmd == "window.newPrivate";
+    CefPostTask(TID_UI, base::BindOnce(
+                            [](bool p) { VeyraWindow::Create({}, 0, p); },
+                            is_private));
+  } else if (cmd == "tabs.zoom") {
+    // {"delta": -1|1} zooms out/in one Chrome step, {"reset": true} resets.
+    const bool reset = args->GetType("reset") == VTYPE_BOOL && args->GetBool("reset");
+    const int delta = int_arg("delta", 0);
+    if (!reset && delta != 1 && delta != -1) {
+      callback->Failure(400, "expected {delta: -1|1} or {reset: true}");
+      return true;
+    }
+    ZoomActiveTab(reset ? 0 : delta);
+  } else if (cmd == "tabs.print") {
+    if (!PrintActiveTab()) {
+      callback->Failure(409, "no active tab");
+      return true;
+    }
+  } else if (cmd == "tabs.find") {
+    if (!FindInActiveTab()) {
+      callback->Failure(409, "find is not available for this tab");
+      return true;
+    }
+  } else if (cmd == "app.quit") {
+    // Closes every window through the normal close path (unload handlers,
+    // session save); the app exits after the last one.
+    CefPostTask(TID_UI, base::BindOnce(&VeyraWindow::CloseAll));
   } else if (cmd == "extensions.open") {
     const std::string id = string_arg("id");
+    if (is_private_) {
+      // INC-004: extensions do not run in private windows (Chromium keeps
+      // them off in off-the-record profiles unless allowed).
+      callback->Failure(409, "extensions are off in private windows");
+      return true;
+    }
     auto it = std::find_if(extensions_.begin(), extensions_.end(),
                            [&](const ExtensionInfo& e) { return e.id == id; });
     if (it == extensions_.end() || !it->enabled) {
@@ -1230,23 +1763,35 @@ class WindowFeatureHost : public FeatureHost {
                int tab_id) override {
     CEF_REQUIRE_UI_THREAD();
     if (url.empty() || IsUiUrl(url)) return;
-    if (disposition == OpenDisposition::kNewWindow || !g_active_window ||
-        !g_active_window->window_) {
+    // A URL opened for a tab acts in that tab's window: links from a private
+    // tab stay in its private window (INC-001).
+    VeyraWindow* tab_window = nullptr;
+    VeyraWindow::Tab* tab = nullptr;
+    for (VeyraWindow* w : AllWindows()) {
+      if (VeyraWindow::Tab* t = tab_id ? w->FindTabById(tab_id) : nullptr) {
+        tab_window = w;
+        tab = t;
+        break;
+      }
+    }
+    if (tab_window && (!tab_window->window_ || tab_window->closing_)) {
+      tab_window = nullptr;
+    }
+    if (disposition == OpenDisposition::kNewWindow) {
+      VeyraWindow::Create({url}, 0, tab_window && tab_window->is_private_);
+      return;
+    }
+    VeyraWindow* win = tab_window ? tab_window : g_active_window;
+    if (!win || !win->window_) {
       VeyraWindow::Create({url}, 0);
       return;
     }
-    VeyraWindow* win = g_active_window;
     if (disposition == OpenDisposition::kCurrentTab) {
-      for (VeyraWindow* w : AllWindows()) {
-        if (VeyraWindow::Tab* tab = tab_id ? w->FindTabById(tab_id) : nullptr) {
-          win = w;
-          if (tab->browser && !tab->closing) {
-            tab->url = url;
-            tab->browser->GetMainFrame()->LoadURL(url);
-            win->PushState();
-            return;
-          }
-        }
+      if (tab_window && tab->browser && !tab->closing) {
+        tab->url = url;
+        tab->browser->GetMainFrame()->LoadURL(url);
+        win->PushState();
+        return;
       }
       if (VeyraWindow::Tab* active = win->ActiveTab();
           active && active->browser && tab_id == 0) {
@@ -1259,10 +1804,10 @@ class WindowFeatureHost : public FeatureHost {
     win->NewTab(url, disposition != OpenDisposition::kBackgroundTab);
   }
 
-  void OpenWindow(const std::vector<std::string>& urls,
-                  int active_index) override {
+  void OpenWindow(const std::vector<std::string>& urls, int active_index,
+                  bool is_private) override {
     CEF_REQUIRE_UI_THREAD();
-    VeyraWindow::Create(urls, active_index);
+    VeyraWindow::Create(urls, active_index, is_private);
   }
 
   void CloseTab(int tab_id) override {
@@ -1358,6 +1903,8 @@ void VeyraWindow::PushState() {
     data->SetNull("activeId");
   }
   data->SetDictionary("nav", nav);
+  // Private windows (INC-003): the sidebar shows the private tint and label.
+  data->SetBool("private", is_private_);
   PushEvent("state", data);
 }
 
