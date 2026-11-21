@@ -24,6 +24,9 @@ TEST(UrlInput, ExplicitUrlsUnchanged) {
   EXPECT_EQ(ResolveNavigationInput("veyra://ui/index.html"),
             "veyra://ui/index.html");
   EXPECT_EQ(ResolveNavigationInput("about:blank"), "about:blank");
+  EXPECT_EQ(ResolveNavigationInput(
+                "chrome-extension://nngceckbapebfimnlniiiahkandclblb/popup/index.html"),
+            "chrome-extension://nngceckbapebfimnlniiiahkandclblb/popup/index.html");
 }
 
 TEST(UrlInput, UnknownSchemesAreSearched) {

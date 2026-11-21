@@ -4,9 +4,55 @@
 #include "app/core/veyra_window.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_command_line.h"
+#include "include/base/cef_callback.h"
+#include "include/wrapper/cef_closure_task.h"
 #include "include/wrapper/cef_helpers.h"
 
 namespace veyra {
+namespace {
+
+// Client for browsers Chromium creates without Veyra asking — e.g. a tab
+// opened by an extension (chrome.tabs.create) shows up in a plain Chromium
+// window. Their first navigation is cancelled and re-opened as a Veyra tab,
+// then the stray browser (and its window) is closed. DevTools is left alone.
+class AdoptingClient : public CefClient, public CefRequestHandler {
+ public:
+  CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
+
+  bool OnBeforeBrowse(CefRefPtr<CefBrowser> browser,
+                      CefRefPtr<CefFrame> frame,
+                      CefRefPtr<CefRequest> request,
+                      bool user_gesture,
+                      bool is_redirect) override {
+    if (!frame->IsMain()) return false;
+    const std::string url = request->GetURL().ToString();
+    if (url.rfind("devtools:", 0) == 0) return false;
+    // Chromium's own New Tab page (Google NTP) comes with a stray window:
+    // never adopt it, just close it.
+    const bool chrome_ntp = url.rfind("chrome://new-tab-page", 0) == 0 ||
+                            url.rfind("chrome://newtab", 0) == 0 ||
+                            url.rfind("chrome-search://", 0) == 0;
+    LOG(WARNING) << "Adopting stray browser " << browser->GetIdentifier()
+                 << (chrome_ntp ? " (closing Chromium NTP)" : " -> Veyra tab")
+                 << ": " << url.substr(0, 120);
+    // Never act synchronously inside the stray browser's first navigation
+    // (closing it here crashed libcef): cancel now, adopt on a posted task.
+    CefPostTask(TID_UI,
+                base::BindOnce(
+                    [](CefRefPtr<CefBrowser> stray, std::string target,
+                       bool open) {
+                      if (open) VeyraWindow::OpenUrlInActiveWindow(target);
+                      stray->GetHost()->CloseBrowser(true);
+                    },
+                    browser, url, !chrome_ntp));
+    return true;
+  }
+
+ private:
+  IMPLEMENT_REFCOUNTING(AdoptingClient);
+};
+
+}  // namespace
 
 void VeyraApp::OnBeforeCommandLineProcessing(
     const CefString& process_type,
@@ -75,9 +121,10 @@ void VeyraApp::OnContextInitialized() {
 }
 
 CefRefPtr<CefClient> VeyraApp::GetDefaultClient() {
-  // Used for browsers Chromium creates on its own (e.g. DevTools in some
-  // configurations). Veyra windows always supply their own client.
-  return nullptr;
+  // Browsers Chromium creates on its own (not via a Veyra window) get the
+  // adopting client so they become normal Veyra tabs.
+  static CefRefPtr<CefClient> client = new AdoptingClient();
+  return client;
 }
 
 void VeyraApp::OnWebKitInitialized() {

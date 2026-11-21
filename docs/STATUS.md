@@ -407,11 +407,11 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| EXT-001 | P1 | Chrome MV3 extension support | Planned | Win, Mac | — | Unblocked: tabs are Chrome-style; chrome://extensions loads inside a Veyra tab (2026-11-21); install not yet tested |
+| EXT-001 | P1 | Chrome MV3 extension support | In Progress | Win, Mac | manual (UI Automation) | Win: Bitwarden installed from the Chrome Web Store and persists; see docs/EXTENSIONS_COMPAT.md |
 | EXT-002 | P1 | veyra://extensions management page | Planned | Win, Mac | — |  |
-| EXT-003 | P1 | Extension actions in Veyra toolbar | Planned | Win, Mac | — | Phase 1: investigate toolbar actions (ADR-002) |
-| EXT-004 | P1 | Extension permission warnings | Planned | Win, Mac | — |  |
-| EXT-005 | P1 | Compat list; must-have set tested | Planned | Win, Mac | — |  |
+| EXT-003 | P1 | Extension actions in Veyra toolbar | Planned | Win, Mac | — | Needed next: no toolbar → extension buttons/popups not reachable (Bitwarden popup works when opened as a page) |
+| EXT-004 | P1 | Extension permission warnings | In Progress | Win, Mac | — | Win: Chrome install prompt lists permissions (shown as its own dialog window) |
+| EXT-005 | P1 | Compat list; must-have set tested | In Progress | Win, Mac | — | docs/EXTENSIONS_COMPAT.md started (Bitwarden: install works, partial runtime) |
 | EXT-009 | P1 | Extension pop-ups positioned correctly | Planned | Win, Mac | — |  |
 | EXT-010 | P0 | Never load other browsers' external extensions | In Progress | Win, Mac | manual | Phase 1 (Win): `--disable-default-apps` skips the external providers (registry + external JSON). The `external_registry_loader_win.cc` "Missing value path" log line is gone and the PDF viewer still works. Mac not checked; no automated test yet |
 | EXT-006 | P1 | Extension auto-updates | Planned | Win, Mac | — |  |

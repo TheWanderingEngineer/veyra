@@ -37,8 +37,9 @@ bool StartsWith(std::string_view s, std::string_view prefix) {
 
 // Schemes that may be typed directly. Anything else is treated as text.
 bool IsAllowedTypedScheme(std::string_view scheme) {
-  static constexpr std::array<std::string_view, 6> kSchemes = {
-      "http", "https", "veyra", "file", "chrome", "devtools"};
+  static constexpr std::array<std::string_view, 7> kSchemes = {
+      "http",   "https",    "veyra",           "file",
+      "chrome", "devtools", "chrome-extension"};
   return std::find(kSchemes.begin(), kSchemes.end(), scheme) != kSchemes.end();
 }
 

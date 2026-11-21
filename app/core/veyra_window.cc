@@ -41,6 +41,8 @@ constexpr int kVkF6 = 0x75;
 constexpr int kVkF12 = 0x7B;
 
 int g_window_count = 0;
+// Most recently active window (target for adopted browsers).
+VeyraWindow* g_active_window = nullptr;
 std::vector<CefRefPtr<CefWindow>>& OpenWindows() {
   static std::vector<CefRefPtr<CefWindow>> windows;
   return windows;
@@ -120,6 +122,23 @@ void VeyraWindow::CloseAll() {
   for (const auto& window : windows) window->Close();
 }
 
+// static
+bool VeyraWindow::OpenUrlInActiveWindow(const std::string& url) {
+  CEF_REQUIRE_UI_THREAD();
+  VeyraWindow* win = g_active_window;
+  if (!win || !win->window_ || win->closing_ || url.empty() || IsUiUrl(url)) {
+    return false;
+  }
+  win->NewTab(url, /*activate=*/true);
+  win->window_->Activate();
+  return true;
+}
+
+void VeyraWindow::OnWindowActivationChanged(CefRefPtr<CefWindow> window,
+                                            bool active) {
+  if (active) g_active_window = this;
+}
+
 VeyraWindow::VeyraWindow() {
   router_ = CefMessageRouterBrowserSide::Create(UiBridgeConfig());
   router_->AddHandler(this, /*first=*/true);
@@ -132,6 +151,7 @@ VeyraWindow::VeyraWindow() {
 
 void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
   window_ = window;
+  g_active_window = this;
   ++g_window_count;
   OpenWindows().push_back(window);
   window_->SetTitle("Veyra");
@@ -269,6 +289,7 @@ void VeyraWindow::RunSelfTestStep(int step) {
 
 void VeyraWindow::OnWindowDestroyed(CefRefPtr<CefWindow> window) {
   router_->RemoveHandler(this);
+  if (g_active_window == this) g_active_window = nullptr;
   auto& open = OpenWindows();
   open.erase(std::remove_if(open.begin(), open.end(),
                             [&](const auto& w) { return w->IsSame(window); }),

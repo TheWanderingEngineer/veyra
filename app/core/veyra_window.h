@@ -41,11 +41,17 @@ class VeyraWindow : public CefWindowDelegate,
   static void Create();
   // Asks every open window to close (app quit on macOS).
   static void CloseAll();
+  // Opens |url| as a new foreground tab in the most recently active window.
+  // Used to adopt browsers Chromium creates on its own (e.g. an extension's
+  // chrome.tabs.create). Returns false if no window can take it.
+  static bool OpenUrlInActiveWindow(const std::string& url);
 
   // CefWindowDelegate
   void OnWindowCreated(CefRefPtr<CefWindow> window) override;
   void OnWindowDestroyed(CefRefPtr<CefWindow> window) override;
   bool CanClose(CefRefPtr<CefWindow> window) override;
+  void OnWindowActivationChanged(CefRefPtr<CefWindow> window,
+                                 bool active) override;
   CefRect GetInitialBounds(CefRefPtr<CefWindow> window) override;
   cef_runtime_style_t GetWindowRuntimeStyle() override;
 
