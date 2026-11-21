@@ -31,6 +31,16 @@ void ConfigureCefSettings(CefSettings& settings,
     std::error_code ec;
     std::filesystem::remove_all(
         std::filesystem::u8path(root + kSep + "Default" + kSep + "Sessions"), ec);
+    // Veyra keeps history in its own database (HIS-001); Chromium's copies
+    // would ignore Veyra's deletes and "never record" sites (ARC-021). Saving
+    // is switched off at startup (veyra_app.cc); old files are removed here.
+    for (const char* name :
+         {"History", "History-journal", "Top Sites", "Top Sites-journal",
+          "Shortcuts", "Shortcuts-journal", "Network Action Predictor",
+          "Network Action Predictor-journal"}) {
+      std::filesystem::remove(
+          std::filesystem::u8path(root + kSep + "Default" + kSep + name), ec);
+    }
     CefString(&settings.log_file) = root + kSep + "veyra_debug.log";
   }
   settings.log_severity = LOGSEVERITY_WARNING;

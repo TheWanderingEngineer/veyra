@@ -7,6 +7,7 @@
 #include "include/base/cef_logging.h"
 #include "include/cef_command_line.h"
 #include "include/cef_parser.h"
+#include "include/cef_request_context.h"
 #include "include/base/cef_callback.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "include/wrapper/cef_helpers.h"
@@ -194,9 +195,37 @@ void VeyraApp::OnRegisterCustomSchemes(
   RegisterUiScheme(registrar);
 }
 
+namespace {
+
+// ARC-021: Chrome-style CEF runs Chromium's own history service. Veyra's
+// history feature is the only history store, so Chromium's is switched off
+// (same as the SavingBrowserHistoryDisabled policy), and the network action
+// predictor, which records typed URLs, too.
+void DisableChromiumHistory() {
+  CefRefPtr<CefRequestContext> context = CefRequestContext::GetGlobalContext();
+  if (!context) return;
+  auto set = [&](const char* name, CefRefPtr<CefValue> value) {
+    CefString error;
+    if (!context->CanSetPreference(name) ||
+        !context->SetPreference(name, value, error)) {
+      LOG(ERROR) << "Cannot set preference " << name << ": "
+                 << error.ToString();
+    }
+  };
+  CefRefPtr<CefValue> yes = CefValue::Create();
+  yes->SetBool(true);
+  set("history.saving_disabled", yes);
+  CefRefPtr<CefValue> never = CefValue::Create();
+  never->SetInt(2);  // NETWORK_PREDICTION_NEVER
+  set("net.network_prediction_options", never);
+}
+
+}  // namespace
+
 void VeyraApp::OnContextInitialized() {
   CEF_REQUIRE_UI_THREAD();
   RegisterUiSchemeHandler();
+  DisableChromiumHistory();
   FeatureHost& host = VeyraWindow::GetFeatureHost();
   FeatureRegistry::Get().StartAll(host);
   // Test runs that name their start pages skip session restore.
