@@ -1,0 +1,8 @@
+import { mount } from 'svelte';
+import '../../styles/page.css';
+import Downloads from './Downloads.svelte';
+
+const target = document.getElementById('app');
+if (!target) throw new Error('#app missing');
+
+export default mount(Downloads, { target });
