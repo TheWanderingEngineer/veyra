@@ -15,6 +15,8 @@ class UiState {
   nav: NavState = $state.raw({ canGoBack: false, canGoForward: false, loading: false, url: '', secure: false });
   /** Installed extensions from the latest `extensions` event (replaced wholesale). */
   extensions: Extension[] = $state.raw([]);
+  /** Private window (INC-003). Mirrored to `<html data-private>` for styles/private.css. */
+  private = $state(false);
 }
 
 export const ui = new UiState();
@@ -66,6 +68,10 @@ export async function start(): Promise<void> {
       ui.tabs = e.data.tabs;
       ui.activeId = e.data.activeId;
       ui.nav = e.data.nav;
+      if (ui.private !== e.data.private) {
+        ui.private = e.data.private;
+        document.documentElement.toggleAttribute('data-private', ui.private);
+      }
       if (!ui.connected) {
         ui.connected = true;
         // Skip enter animations for the initial snapshot.

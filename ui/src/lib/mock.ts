@@ -83,6 +83,8 @@ export function createMockCefQuery(): CefQueryFn {
   const subscribers = new Set<CefQueryRequest>();
 
   const urlOf = (t: MockTab) => t.history[t.index] ?? NEW_TAB_URL;
+  // `npm run dev` with ?private previews a private window (INC-003).
+  const isPrivate = new URLSearchParams(location.search).has('private');
 
   function snapshot(): StateSnapshot {
     const active = tabs.find((t) => t.id === activeId);
@@ -106,6 +108,7 @@ export function createMockCefQuery(): CefQueryFn {
         url: url === NEW_TAB_URL ? '' : url,
         secure: url.startsWith('https:'),
       },
+      private: isPrivate,
     };
   }
 
@@ -206,7 +209,25 @@ export function createMockCefQuery(): CefQueryFn {
         if (activeId === t.id) activeId = (tabs[i] ?? tabs[i - 1])?.id ?? null;
         break;
       }
+      case 'window.new':
+      case 'window.newPrivate':
+        console.info(`[mock] ${cmd}: a new ${cmd === 'window.new' ? '' : 'private '}window would open`);
+        return null;
+      case 'tabs.zoom':
+        if (args.reset !== true && args.delta !== 1 && args.delta !== -1) return 'expected {delta: -1|1} or {reset: true}';
+        if (!active) return 'no active tab';
+        console.info(`[mock] tabs.zoom ${args.reset === true ? 'reset' : String(args.delta)}`);
+        return null;
+      case 'tabs.print':
+      case 'tabs.find':
+        if (!active) return 'no active tab';
+        console.info(`[mock] ${cmd}: the ${cmd === 'tabs.print' ? 'print preview' : 'find bar'} would open`);
+        return null;
+      case 'app.quit':
+        console.info('[mock] app.quit: every window would close');
+        return null;
       case 'extensions.refresh':
+        if (isPrivate) return null; // Extensions are off in private windows (INC-004).
         emitExtensions();
         return null;
       case 'extensions.open': {

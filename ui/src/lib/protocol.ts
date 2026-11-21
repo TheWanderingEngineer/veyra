@@ -44,7 +44,8 @@ function parseState(v: unknown): StateSnapshot | null {
   if (activeId !== null && !isId(activeId)) return null;
   const nav = parseNav(v.nav);
   if (!nav) return null;
-  return { tabs, activeId: activeId !== null && seen.has(activeId) ? activeId : null, nav };
+  // Optional (added with private windows): anything but `true` is a normal window.
+  return { tabs, activeId: activeId !== null && seen.has(activeId) ? activeId : null, nav, private: v.private === true };
 }
 
 const EXT_ID = /^[a-p]{32}$/;

@@ -22,6 +22,8 @@ export interface StateSnapshot {
   tabs: Tab[];
   activeId: number | null;
   nav: NavState;
+  /** This window is a private window (INC-003): show the private tint and label. Absent means false. */
+  private: boolean;
 }
 
 /** An installed extension as listed by the `extensions` event (EXT-003). */
@@ -54,6 +56,15 @@ export interface CommandArgs {
   'tabs.new': { url?: string };
   'tabs.activate': { id: number };
   'tabs.close': { id: number };
+  /** Active tab: one Chrome zoom step in (1) or out (-1), or back to 100 %. */
+  'tabs.zoom': { delta: 1 | -1 } | { reset: true };
+  'tabs.print': NoArgs;
+  /** Opens the active tab's find bar. Fails (409) where there is none. */
+  'tabs.find': NoArgs;
+  'window.new': NoArgs;
+  'window.newPrivate': NoArgs;
+  /** Closes every window (unload handlers run, the session is saved), then the app exits. */
+  'app.quit': NoArgs;
   'extensions.open': { id: string };
   'extensions.manage': NoArgs;
   'extensions.refresh': NoArgs;
