@@ -1,0 +1,910 @@
+#include "app/features/downloads/downloads_feature.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <filesystem>
+#include <iterator>
+#include <mutex>
+#include <utility>
+
+#include "app/features/downloads/core/danger.h"
+#include "app/features/downloads/core/download_store.h"
+#include "app/features/downloads/core/file_names.h"
+#include "app/features/downloads/download_platform.h"
+#include "app/services/prefs/prefs.h"
+#include "include/base/cef_callback.h"
+#include "include/base/cef_logging.h"
+#include "include/cef_command_line.h"
+#include "include/cef_request_context.h"
+#include "include/cef_task.h"
+#include "include/wrapper/cef_closure_task.h"
+#include "include/wrapper/cef_helpers.h"
+
+namespace veyra {
+
+using downloads::Danger;
+using downloads::DownloadRecord;
+using downloads::DownloadStore;
+using downloads::State;
+namespace platform = downloads::platform;
+
+namespace {
+
+constexpr char kPageUrl[] = "veyra://downloads/";
+constexpr char kChangedEvent[] = "downloads.changed";
+constexpr char kDirectoryPref[] = "downloads.directory";
+constexpr char kAskWherePref[] = "downloads.askWhere";
+// Tests: save here, never ask (keeps automated runs hermetic).
+constexpr char kDownloadDirSwitch[] = "veyra-download-dir";
+constexpr int64_t kMaxTimeMs = 1'000'000'000'000'000;
+constexpr int64_t kMaxListItems = static_cast<int64_t>(downloads::kMaxStoredDownloads);
+
+int64_t NowMs() {
+  using namespace std::chrono;
+  return duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
+}
+
+void PostDelayedToUi(std::function<void()> task, int64_t delay_ms) {
+  CefPostDelayedTask(TID_UI, base::BindOnce([](std::function<void()> t) { t(); }, std::move(task)),
+                     delay_ms);
+}
+
+// Blocking file work (folder checks, existence, MOTW) stays off the UI thread.
+void PostToFileThread(std::function<void()> task) {
+  CefPostTask(TID_FILE_USER_VISIBLE,
+              base::BindOnce([](std::function<void()> t) { t(); }, std::move(task)));
+}
+
+std::filesystem::path ToPath(const std::string& utf8) { return std::filesystem::u8path(utf8); }
+
+std::string ParentDir(const std::string& path) {
+  const std::u8string s = ToPath(path).parent_path().u8string();
+  return std::string(s.begin(), s.end());
+}
+
+bool Exists(const std::string& path) {
+  std::error_code ec;
+  return !path.empty() && std::filesystem::exists(ToPath(path), ec);
+}
+
+// Key for reserved target paths: Windows file names are case-insensitive.
+std::string Fold(const std::string& path) {
+  std::string out = path;
+  for (char& c : out) {
+    if (c == '\\') c = '/';
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+  }
+  return out;
+}
+
+State StateOf(CefRefPtr<CefDownloadItem> item) {
+  if (item->IsComplete()) return State::kComplete;
+  if (item->IsCanceled()) return State::kCancelled;
+  if (item->IsInterrupted()) return State::kInterrupted;
+  if (item->IsPaused()) return State::kPaused;
+  return State::kInProgress;
+}
+
+// Coarse reason for the UI (cef_download_interrupt_reason_t ranges).
+const char* ErrorCategory(int reason) {
+  if (reason >= 1 && reason < 20) return "file";
+  if (reason >= 20 && reason < 30) return "network";
+  if (reason >= 30 && reason < 40) return "server";
+  if (reason == 41) return "shutdown";
+  if (reason == 50) return "crash";
+  return "";
+}
+
+bool IsWebUrl(const std::string& url) {
+  return url.rfind("https://", 0) == 0 || url.rfind("http://", 0) == 0;
+}
+
+CefRefPtr<CefDictionaryValue> ItemJson(const DownloadRecord& r, bool controllable,
+                                       const bool* file_exists = nullptr) {
+  CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
+  d->SetDouble("id", static_cast<double>(r.id));
+  d->SetString("url", r.url);
+  d->SetString("fileName", r.file_name);
+  d->SetString("path", r.path);
+  d->SetString("mime", r.mime);
+  d->SetDouble("totalBytes", static_cast<double>(r.total_bytes));
+  d->SetDouble("receivedBytes", static_cast<double>(r.received_bytes));
+  d->SetDouble("speed", static_cast<double>(r.speed));
+  d->SetString("state", std::string(downloads::StateName(r.state)));
+  d->SetString("danger", std::string(downloads::DangerName(r.danger)));
+  d->SetDouble("startTime", static_cast<double>(r.start_time));
+  d->SetDouble("endTime", static_cast<double>(r.end_time));
+  d->SetBool("private", r.is_private);
+  d->SetBool("live", controllable);
+  d->SetString("error", r.state == State::kInterrupted ? ErrorCategory(r.interrupt_reason) : "");
+  if (file_exists) d->SetBool("fileExists", *file_exists);
+  return d;
+}
+
+// Bridge arguments are untrusted: each reader checks type and range and keeps
+// the first problem (HTTP-like 400).
+class Args {
+ public:
+  explicit Args(CefRefPtr<CefDictionaryValue> args) : args_(std::move(args)) {}
+
+  bool Int(const char* key, int64_t min, int64_t max, int64_t* out,
+           const int64_t* fallback = nullptr) {
+    if (!args_->HasKey(key) || args_->GetType(key) == VTYPE_NULL) {
+      if (fallback) {
+        *out = *fallback;
+        return true;
+      }
+      return Fail(std::string(key) + " is required");
+    }
+    CefRefPtr<CefValue> v = args_->GetValue(key);
+    int64_t value = 0;
+    if (v->GetType() == VTYPE_INT) {
+      value = v->GetInt();
+    } else if (v->GetType() == VTYPE_DOUBLE) {
+      const double d = v->GetDouble();
+      if (!std::isfinite(d) || d != std::floor(d) || std::fabs(d) > 9.0e15) {
+        return Fail(std::string(key) + " must be an integer");
+      }
+      value = static_cast<int64_t>(d);
+    } else {
+      return Fail(std::string(key) + " must be an integer");
+    }
+    if (value < min || value > max) return Fail(std::string(key) + " is out of range");
+    *out = value;
+    return true;
+  }
+
+  bool Bool(const char* key, bool* out, bool fallback) {
+    if (!args_->HasKey(key) || args_->GetType(key) == VTYPE_NULL) {
+      *out = fallback;
+      return true;
+    }
+    if (args_->GetType(key) != VTYPE_BOOL) return Fail(std::string(key) + " must be a boolean");
+    *out = args_->GetBool(key);
+    return true;
+  }
+
+  const std::string& error() const { return error_; }
+
+ private:
+  bool Fail(std::string message) {
+    if (error_.empty()) error_ = std::move(message);
+    return false;
+  }
+
+  CefRefPtr<CefDictionaryValue> args_;
+  std::string error_;
+};
+
+}  // namespace
+
+// UI-thread state that posted tasks may touch after the feature is gone. The
+// reservation set is also used on the file thread (hence the mutex).
+struct DownloadsFeature::Shared {
+  FeatureHost* host = nullptr;            // Static singleton (window code).
+  DownloadsFeature* feature = nullptr;    // Valid while |alive|.
+  bool alive = false;
+  std::mutex reserve_mutex;
+  std::set<std::string> reserved;         // Folded target paths in use.
+};
+
+namespace {
+
+// Every window's CefDownloadHandler (Feature::GetDownloadHandler). Windows
+// keep it after the feature shut down, so it only forwards while alive.
+class DownloadHandler : public CefDownloadHandler {
+ public:
+  explicit DownloadHandler(std::shared_ptr<DownloadsFeature::Shared> shared)
+      : shared_(std::move(shared)) {}
+
+  bool OnBeforeDownload(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDownloadItem> item,
+                        const CefString& suggested_name,
+                        CefRefPtr<CefBeforeDownloadCallback> callback) override {
+    CEF_REQUIRE_UI_THREAD();
+    if (!shared_->alive || !shared_->feature) return false;
+    return shared_->feature->BeforeDownload(browser, item, suggested_name.ToString(), callback);
+  }
+
+  void OnDownloadUpdated(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDownloadItem> item,
+                         CefRefPtr<CefDownloadItemCallback> callback) override {
+    CEF_REQUIRE_UI_THREAD();
+    if (shared_->alive && shared_->feature) shared_->feature->DownloadUpdated(browser, item, callback);
+  }
+
+ private:
+  std::shared_ptr<DownloadsFeature::Shared> shared_;
+  IMPLEMENT_REFCOUNTING(DownloadHandler);
+};
+
+}  // namespace
+
+DownloadsFeature::DownloadsFeature() : shared_(std::make_shared<Shared>()) {}
+
+DownloadsFeature::~DownloadsFeature() { Shutdown(); }
+
+void DownloadsFeature::Start(FeatureHost& host) {
+  shared_->host = &host;
+  shared_->feature = this;
+  shared_->alive = true;
+
+  // DL-002. "" = the OS Downloads folder. Edited by veyra://settings/.
+  prefs::Prefs& prefs = prefs::Prefs::Get();
+  prefs.Register(kDirectoryPref, std::string());
+  prefs.Register(kAskWherePref, false);
+
+  handler_ = new DownloadHandler(shared_);
+
+  const std::string dir = host.DataDir();
+  const std::string path = dir.empty() ? ":memory:" : dir + "/downloads.db";
+  worker_ = std::make_unique<db::DbWorker>(path, DownloadStore::Migrations(), [](const std::string& error) {
+    LOG(ERROR) << "Downloads database unavailable: " << error;
+  });
+  // The table is small (<= 1000 rows): load it before the first window opens
+  // so the list and the id counter are complete from the start.
+  auto rows = std::make_shared<std::vector<DownloadRecord>>();
+  const int64_t now = NowMs();
+  Post([rows, now](DownloadStore& store) { *rows = store.LoadForStartup(now); });
+  worker_->Flush();
+  for (DownloadRecord& r : *rows) {
+    next_id_ = std::max(next_id_, r.id + 1);
+    Entry e;
+    e.rec = std::move(r);
+    const int64_t id = e.rec.id;
+    entries_.emplace(id, std::move(e));
+  }
+}
+
+void DownloadsFeature::Shutdown() {
+  if (!worker_) return;
+  // Downloads still running become "interrupted" (retry offers them again).
+  const int64_t now = NowMs();
+  for (auto& [id, e] : entries_) {
+    if (e.live && downloads::IsActive(e.rec.state)) {
+      e.rec.state = State::kInterrupted;
+      e.rec.end_time = now;
+      e.rec.speed = 0;
+      Persist(e.rec);
+    }
+    e.control = nullptr;
+  }
+  for (void* window : taskbar_windows_) {
+    platform::SetTaskbarProgress(window, platform::TaskbarState::kNone, 0, 0);
+  }
+  taskbar_windows_.clear();
+  platform::ShutdownTaskbar();
+  browsers_.clear();
+  shared_->alive = false;
+  shared_->feature = nullptr;
+  worker_->Shutdown();  // Runs every queued write first.
+  worker_.reset();
+  store_.reset();
+}
+
+CefRefPtr<CefDownloadHandler> DownloadsFeature::GetDownloadHandler() { return handler_; }
+
+void DownloadsFeature::Post(std::function<void(DownloadStore&)> task) {
+  if (!worker_) return;
+  worker_->Post([this, task = std::move(task)](db::Database& db) {
+    // The worker is joined before |this| goes away, so |this| is valid here.
+    if (!store_) store_ = std::make_unique<DownloadStore>(db);
+    task(*store_);
+  });
+}
+
+void DownloadsFeature::Persist(const DownloadRecord& rec) {
+  if (rec.is_private) return;  // INC-006: memory only.
+  Post([rec](DownloadStore& store) {
+    if (!store.Put(rec)) LOG(ERROR) << "Cannot store download " << rec.id;
+  });
+}
+
+// ------------------------------------------------------------ CEF handler
+
+DownloadsFeature::Entry* DownloadsFeature::EnsureEntry(CefRefPtr<CefBrowser> browser,
+                                                       CefRefPtr<CefDownloadItem> item) {
+  if (!item || !item->IsValid()) return nullptr;
+  const uint32_t cef_id = item->GetId();
+  if (ignored_cef_.count(cef_id)) return nullptr;
+  if (auto it = by_cef_.find(cef_id); it != by_cef_.end()) {
+    auto entry = entries_.find(it->second);
+    if (entry != entries_.end()) return &entry->second;
+    by_cef_.erase(it);
+  }
+
+  Entry e;
+  e.live = true;
+  e.cef_id = cef_id;
+  DownloadRecord& r = e.rec;
+  r.id = next_id_++;
+  r.url = item->GetURL().ToString();
+  r.mime = item->GetMimeType().ToString();
+  const std::string full = item->GetFullPath().ToString();
+  r.path = full;
+  r.file_name = downloads::SanitizeFileName(
+      full.empty() ? item->GetSuggestedFileName().ToString() : downloads::BaseName(full));
+  r.danger = downloads::ClassifyDanger(r.file_name, r.mime);
+  r.start_time = NowMs();
+
+  if (browser) {
+    // Private: a tab of a private window (INC-006), or for other browsers
+    // (popups) an in-memory request context.
+    bool is_private = false;
+    TabInfo tab;
+    if (shared_->host && shared_->host->FindTabByBrowserId(browser->GetIdentifier(), &tab)) {
+      is_private = tab.is_private;
+      e.referrer = tab.url;
+    } else if (CefRefPtr<CefRequestContext> context = browser->GetHost()->GetRequestContext()) {
+      is_private = !context->IsGlobal() && context->GetCachePath().empty();
+    }
+    r.is_private = is_private;
+    e.browser_id = browser->GetIdentifier();
+    browsers_[e.browser_id] = {browser, is_private};
+  }
+
+  const int64_t id = r.id;
+  by_cef_[cef_id] = id;
+  Persist(r);
+  Entry& stored = entries_.emplace(id, std::move(e)).first->second;
+  EnforceCap();
+  return &stored;
+}
+
+bool DownloadsFeature::BeforeDownload(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDownloadItem> item,
+                                      const std::string& suggested_name,
+                                      CefRefPtr<CefBeforeDownloadCallback> callback) {
+  CEF_REQUIRE_UI_THREAD();
+  Entry* e = EnsureEntry(browser, item);
+  if (!e) return true;  // Removed from the list meanwhile: not executing cancels it.
+  const std::string name =
+      downloads::SanitizeFileName(suggested_name.empty() ? e->rec.file_name : suggested_name);
+  e->rec.file_name = name;
+  e->rec.danger = downloads::ClassifyDanger(name, e->rec.mime);
+
+  std::string dir;
+  bool ask = false;
+  CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
+  if (cl->HasSwitch(kDownloadDirSwitch)) {
+    dir = cl->GetSwitchValue(kDownloadDirSwitch).ToString();
+  } else {
+    dir = prefs::Prefs::Get().GetString(kDirectoryPref);
+    ask = prefs::Prefs::Get().GetBool(kAskWherePref);
+  }
+
+  const int64_t id = e->rec.id;
+  std::shared_ptr<Shared> shared = shared_;
+  PostToFileThread([shared, id, dir, name, ask, callback] {
+    // The configured folder if usable, else the OS Downloads folder.
+    std::string target_dir;
+    for (const std::string& candidate : {dir, std::string()}) {
+      const std::string d = candidate.empty() ? platform::DefaultDownloadsDir() : candidate;
+      if (d.empty() || !ToPath(d).is_absolute()) continue;  // Relative: no defined base.
+      std::error_code ec;
+      std::filesystem::create_directories(ToPath(d), ec);
+      if (std::filesystem::is_directory(ToPath(d), ec)) {
+        target_dir = d;
+        break;
+      }
+      LOG(WARNING) << "Download folder not usable: " << d;
+    }
+    std::string path;
+    if (!target_dir.empty()) {
+      std::lock_guard<std::mutex> lock(shared->reserve_mutex);
+      path = downloads::UniquePath(target_dir, name, [&](const std::string& p) {
+        return shared->reserved.count(Fold(p)) > 0 || Exists(p);
+      });
+#if defined(_WIN32)
+      std::replace(path.begin(), path.end(), '/', '\\');
+#endif
+      shared->reserved.insert(Fold(path));
+    }
+    PostToUi([shared, id, path, ask, callback] {
+      if (shared->alive && shared->feature) {
+        shared->feature->OnTargetChosen(id, path);
+      } else if (!path.empty()) {
+        std::lock_guard<std::mutex> lock(shared->reserve_mutex);
+        shared->reserved.erase(Fold(path));
+      }
+      // Empty path: Chromium's default folder. |ask| shows the save dialog
+      // with |path| proposed (DL-002).
+      callback->Continue(path, ask);
+    });
+  });
+  return true;
+}
+
+void DownloadsFeature::OnTargetChosen(int64_t id, const std::string& path) {
+  auto it = entries_.find(id);
+  if (it == entries_.end()) {
+    std::lock_guard<std::mutex> lock(shared_->reserve_mutex);
+    shared_->reserved.erase(Fold(path));
+    return;
+  }
+  if (path.empty()) return;
+  Entry& e = it->second;
+  e.reserved = Fold(path);
+  if (!downloads::IsActive(e.rec.state)) {
+    ReleaseReservation(e);  // Finished before the folder was even chosen.
+    return;
+  }
+  if (e.rec.path.empty()) {
+    e.rec.path = path;
+    e.rec.file_name = downloads::BaseName(path);
+    e.rec.danger = downloads::ClassifyDanger(e.rec.file_name, e.rec.mime);
+    Persist(e.rec);
+    Emit(id, true);
+  }
+}
+
+void DownloadsFeature::ReleaseReservation(Entry& e) {
+  if (e.reserved.empty()) return;
+  std::lock_guard<std::mutex> lock(shared_->reserve_mutex);
+  shared_->reserved.erase(e.reserved);
+  e.reserved.clear();
+}
+
+void DownloadsFeature::DownloadUpdated(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDownloadItem> item,
+                                       CefRefPtr<CefDownloadItemCallback> callback) {
+  CEF_REQUIRE_UI_THREAD();
+  const bool known = item && item->IsValid() && by_cef_.count(item->GetId());
+  Entry* e = EnsureEntry(browser, item);
+  if (!e) return;
+  DownloadRecord& r = e->rec;
+  const DownloadRecord before = r;
+
+  const std::string full = item->GetFullPath().ToString();
+  if (!full.empty() && full != r.path) {
+    r.path = full;
+    r.file_name = downloads::BaseName(full);
+  }
+  const std::string url = item->GetURL().ToString();
+  if (!url.empty()) r.url = url;
+  const std::string mime = item->GetMimeType().ToString();
+  if (!mime.empty()) r.mime = mime;
+  r.danger = downloads::ClassifyDanger(r.file_name, r.mime);
+  r.received_bytes = item->GetReceivedBytes();
+  const int64_t total = item->GetTotalBytes();
+  r.total_bytes = total > 0 ? total : -1;
+  r.speed = std::max<int64_t>(0, item->GetCurrentSpeed());
+
+  const State state = StateOf(item);
+  const bool state_changed = state != r.state;
+  r.state = state;
+  if (downloads::IsActive(state)) {
+    e->control = callback;
+    r.end_time = 0;
+  } else {
+    r.speed = 0;
+    if (state_changed || r.end_time == 0) r.end_time = NowMs();
+  }
+  r.interrupt_reason = state == State::kInterrupted ? item->GetInterruptReason() : 0;
+  if (state == State::kInterrupted) e->control = callback;  // Resume may still work.
+
+  if (state_changed) {
+    if (state == State::kComplete) {
+      if (r.received_bytes > 0) r.total_bytes = r.received_bytes;
+      // DL-003: Chromium writes Mark-of-the-Web itself (verified on CEF 158:
+      // ZoneId=3 + HostUrl). Repair it if missing; strip URLs for private
+      // downloads.
+      if (!r.path.empty()) {
+        const std::string path = r.path;
+        const std::string contents = downloads::BuildZoneIdentifier(r.url, e->referrer, r.is_private);
+        const bool strip = r.is_private;
+        PostToFileThread([path, contents, strip] {
+          switch (platform::EnsureZoneIdentifier(path, contents, strip)) {
+            case platform::ZoneResult::kAlreadyPresent:
+              VLOG(1) << "Mark-of-the-Web present";
+              break;
+            case platform::ZoneResult::kWritten:
+              LOG(INFO) << "Mark-of-the-Web written by Veyra";
+              break;
+            case platform::ZoneResult::kFailed:
+              LOG(WARNING) << "Cannot write Mark-of-the-Web for a download";
+              break;
+            case platform::ZoneResult::kUnsupported:
+              break;
+          }
+        });
+      }
+    }
+    if (!downloads::IsActive(state)) {
+      ReleaseReservation(*e);
+      if (state != State::kInterrupted) e->control = nullptr;
+    }
+  }
+
+  const bool path_changed = r.path != before.path;
+  if (state_changed || path_changed || !known) Persist(r);
+  const bool progress_changed = r.received_bytes != before.received_bytes ||
+                                r.total_bytes != before.total_bytes || r.speed != before.speed;
+  if (state_changed || path_changed || !known) {
+    Emit(r.id, true);
+  } else if (progress_changed) {
+    Emit(r.id, false);
+  }
+}
+
+// ---------------------------------------------------------------- events
+
+void DownloadsFeature::Emit(int64_t id, bool force) {
+  const int64_t now = NowMs();
+  if (throttle_.ShouldEmit(id, now, force)) {
+    BroadcastItems({id});
+    UpdateTaskbar();
+    return;
+  }
+  // Throttled: make sure the latest progress still goes out (trailing edge).
+  if (!trailing_.insert(id).second) return;
+  std::shared_ptr<Shared> shared = shared_;
+  PostDelayedToUi(
+      [shared, id] {
+        if (!shared->alive || !shared->feature) return;
+        shared->feature->trailing_.erase(id);
+        if (shared->feature->entries_.count(id)) shared->feature->Emit(id, false);
+      },
+      std::max<int64_t>(1, throttle_.NextAllowed(id) - now));
+}
+
+void DownloadsFeature::BroadcastItems(const std::vector<int64_t>& ids) {
+  if (!shared_->host) return;
+  CefRefPtr<CefListValue> items = CefListValue::Create();
+  bool private_changed = false;
+  for (int64_t id : ids) {
+    auto it = entries_.find(id);
+    if (it == entries_.end()) continue;
+    // Private downloads are never sent to every window: private windows ask
+    // again with downloads.list (which shows them only to private windows).
+    if (it->second.rec.is_private) {
+      private_changed = true;
+      continue;
+    }
+    items->SetDictionary(items->GetSize(),
+                         ItemJson(it->second.rec, it->second.live && it->second.control));
+  }
+  if (items->GetSize() == 0 && !private_changed) return;
+  CefRefPtr<CefDictionaryValue> data = CefDictionaryValue::Create();
+  data->SetList("items", items);
+  if (private_changed) data->SetBool("privateChanged", true);
+  shared_->host->Broadcast(kChangedEvent, data);
+}
+
+void DownloadsFeature::RemoveEntries(const std::vector<int64_t>& ids) {
+  std::vector<int64_t> stored;
+  CefRefPtr<CefListValue> removed = CefListValue::Create();
+  for (int64_t id : ids) {
+    auto it = entries_.find(id);
+    if (it == entries_.end()) continue;
+    Entry& e = it->second;
+    if (e.live) {
+      ignored_cef_.insert(e.cef_id);
+      by_cef_.erase(e.cef_id);
+    }
+    ReleaseReservation(e);
+    throttle_.Forget(id);
+    if (!e.rec.is_private) stored.push_back(id);
+    removed->SetDouble(removed->GetSize(), static_cast<double>(id));
+    entries_.erase(it);
+  }
+  if (removed->GetSize() == 0) return;
+  if (!stored.empty()) {
+    Post([stored](DownloadStore& store) {
+      if (!store.Remove(stored)) LOG(ERROR) << "Cannot remove downloads from the list";
+    });
+  }
+  if (shared_->host) {
+    CefRefPtr<CefDictionaryValue> data = CefDictionaryValue::Create();
+    data->SetList("items", CefListValue::Create());
+    data->SetList("removed", removed);
+    shared_->host->Broadcast(kChangedEvent, data);
+  }
+  UpdateTaskbar();
+}
+
+void DownloadsFeature::EnforceCap() {
+  if (entries_.size() <= downloads::kMaxStoredDownloads) return;
+  size_t excess = entries_.size() - downloads::kMaxStoredDownloads;
+  std::vector<int64_t> oldest;
+  for (const auto& [id, e] : entries_) {  // Oldest first.
+    if (excess == 0) break;
+    if (downloads::IsActive(e.rec.state)) continue;
+    oldest.push_back(id);
+    --excess;
+  }
+  RemoveEntries(oldest);
+}
+
+// DL-006: one progress bar per top-level window that has active downloads.
+void DownloadsFeature::UpdateTaskbar() {
+  struct Progress {
+    int64_t done = 0;
+    int64_t total = 0;
+    bool unknown = false;
+    bool all_paused = true;
+  };
+  std::map<void*, Progress> windows;
+  for (const auto& [id, e] : entries_) {
+    if (!e.live || !downloads::IsActive(e.rec.state)) continue;
+    auto b = browsers_.find(e.browser_id);
+    if (b == browsers_.end() || !b->second.browser || !b->second.browser->IsValid()) continue;
+    void* root = platform::RootWindowOf(
+        reinterpret_cast<void*>(b->second.browser->GetHost()->GetWindowHandle()));
+    if (!root) continue;
+    Progress& p = windows[root];
+    if (e.rec.total_bytes > 0) {
+      p.done += e.rec.received_bytes;
+      p.total += e.rec.total_bytes;
+    } else {
+      p.unknown = true;
+    }
+    if (e.rec.state != State::kPaused) p.all_paused = false;
+  }
+  for (void* window : taskbar_windows_) {
+    if (!windows.count(window)) platform::SetTaskbarProgress(window, platform::TaskbarState::kNone, 0, 0);
+  }
+  taskbar_windows_.clear();
+  for (const auto& [window, p] : windows) {
+    platform::TaskbarState state = platform::TaskbarState::kNormal;
+    if (p.all_paused) {
+      state = platform::TaskbarState::kPaused;
+    } else if (p.unknown || p.total <= 0) {
+      state = platform::TaskbarState::kIndeterminate;
+    }
+    platform::SetTaskbarProgress(window, state, p.done, p.total);
+    taskbar_windows_.insert(window);
+  }
+}
+
+// ------------------------------------------------------------ window events
+
+bool DownloadsFeature::WindowIsPrivate(int window_id) const {
+  if (!shared_->host) return false;
+  for (const TabInfo& tab : shared_->host->AllTabs()) {
+    if (tab.window_id == window_id && tab.is_private) return true;
+  }
+  return false;
+}
+
+// INC-006: when the last private window closes, its downloads leave the list
+// (the files stay on disk; running ones end with the private session).
+void DownloadsFeature::OnWindowClosed(int window_id, bool last_window) {
+  if (!shared_->host) return;
+  for (const TabInfo& tab : shared_->host->AllTabs()) {
+    if (tab.is_private && tab.window_id != window_id) return;  // Session goes on.
+  }
+  std::vector<int64_t> ids;
+  for (auto& [id, e] : entries_) {
+    if (!e.rec.is_private) continue;
+    if (e.live && e.control && e.rec.state != State::kComplete) e.control->Cancel();
+    ids.push_back(id);
+  }
+  RemoveEntries(ids);
+  for (auto it = browsers_.begin(); it != browsers_.end();) {
+    it = it->second.is_private ? browsers_.erase(it) : std::next(it);
+  }
+}
+
+bool DownloadsFeature::OnShortcut(const TabInfo& active, int key, bool primary, bool shift, bool alt) {
+  // Downloads page in a new foreground tab: Ctrl+J, or Cmd+Option+L on macOS
+  // (like Chrome).
+#if defined(__APPLE__)
+  const bool match = key == 'L' && primary && alt && !shift;
+#else
+  const bool match = key == 'J' && primary && !alt && !shift;
+#endif
+  if (match && shared_->host) {
+    shared_->host->OpenUrl(kPageUrl, OpenDisposition::kForegroundTab);
+    return true;
+  }
+  return false;
+}
+
+// ----------------------------------------------------------------- bridge
+
+bool DownloadsFeature::AllowCommandFromPage(std::string_view page_host, std::string_view cmd) const {
+  if (page_host == "downloads") return cmd.rfind("downloads.", 0) == 0;
+  if (page_host == "settings") {
+    return cmd == "downloads.list" || cmd == "downloads.clearFinished" || cmd == "downloads.clearRange";
+  }
+  return false;
+}
+
+CefRefPtr<CefBrowser> DownloadsFeature::BrowserForRetry(const Entry& e) {
+  for (auto it = browsers_.begin(); it != browsers_.end();) {
+    if (!it->second.browser || !it->second.browser->IsValid()) {
+      it = browsers_.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  if (auto it = browsers_.find(e.browser_id); it != browsers_.end()) return it->second.browser;
+  for (const auto& [id, ref] : browsers_) {
+    if (ref.is_private == e.rec.is_private) return ref.browser;
+  }
+  return nullptr;
+}
+
+void DownloadsFeature::HandleCommand(const BridgeRequest& request, BridgeCallback callback) {
+  CEF_REQUIRE_UI_THREAD();
+  const std::string& cmd = request.cmd;
+  Args args(request.args);
+  auto bad_args = [&] { ReplyError(callback, 400, args.error()); };
+  const bool caller_private = WindowIsPrivate(request.window_id);
+
+  // The download named by args.id, if the caller may see it.
+  auto target = [&]() -> Entry* {
+    int64_t id = 0;
+    if (!args.Int("id", 1, kMaxTimeMs, &id)) {
+      bad_args();
+      return nullptr;
+    }
+    auto it = entries_.find(id);
+    if (it == entries_.end() || !Visible(it->second, caller_private)) {
+      ReplyError(callback, 404, "unknown download");
+      return nullptr;
+    }
+    return &it->second;
+  };
+
+  if (cmd == "downloads.list") {
+    int64_t limit = 0;
+    const int64_t default_limit = kMaxListItems;
+    if (!args.Int("limit", 1, kMaxListItems, &limit, &default_limit)) return bad_args();
+    struct Row {
+      DownloadRecord rec;
+      bool live;
+    };
+    auto rows = std::make_shared<std::vector<Row>>();
+    for (auto it = entries_.rbegin(); it != entries_.rend() && static_cast<int64_t>(rows->size()) < limit;
+         ++it) {
+      if (Visible(it->second, caller_private)) {
+        rows->push_back({it->second.rec, it->second.live && it->second.control});
+      }
+    }
+    // Finished files may have been moved or deleted since: check on disk.
+    PostToFileThread([rows, callback] {
+      auto exists = std::make_shared<std::vector<bool>>();
+      for (const Row& row : *rows) exists->push_back(row.rec.state == State::kComplete && Exists(row.rec.path));
+      PostToUi([rows, exists, callback] {
+        CefRefPtr<CefListValue> items = CefListValue::Create();
+        for (size_t i = 0; i < rows->size(); ++i) {
+          const bool file_exists = (*exists)[i];
+          const bool complete = (*rows)[i].rec.state == State::kComplete;
+          items->SetDictionary(i, ItemJson((*rows)[i].rec, (*rows)[i].live, complete ? &file_exists : nullptr));
+        }
+        CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
+        out->SetList("items", items);
+        ReplyDictionary(callback, out);
+      });
+    });
+    return;
+  }
+
+  if (cmd == "downloads.pause" || cmd == "downloads.resume" || cmd == "downloads.cancel") {
+    Entry* e = target();
+    if (!e) return;
+    if (!e->live || !e->control) {
+      ReplyError(callback, 409, "download is not running in this session");
+      return;
+    }
+    const State s = e->rec.state;
+    if (cmd == "downloads.pause" && s == State::kInProgress) {
+      e->control->Pause();
+    } else if (cmd == "downloads.resume" && (s == State::kPaused || s == State::kInterrupted)) {
+      e->control->Resume();
+    } else if (cmd == "downloads.cancel" && (downloads::IsActive(s) || s == State::kInterrupted)) {
+      e->control->Cancel();
+    } else {
+      ReplyError(callback, 409, "not possible in state " + std::string(downloads::StateName(s)));
+      return;
+    }
+    ReplyOk(callback);
+    return;
+  }
+
+  if (cmd == "downloads.retry") {
+    Entry* e = target();
+    if (!e) return;
+    if (downloads::IsActive(e->rec.state)) {
+      ReplyError(callback, 409, "download is still running");
+      return;
+    }
+    const std::string url = e->rec.url;
+    const int64_t id = e->rec.id;
+    if (CefRefPtr<CefBrowser> browser = BrowserForRetry(*e)) {
+      browser->GetHost()->StartDownload(url);
+    } else if (!e->rec.is_private && IsWebUrl(url) && shared_->host) {
+      // No browser seen yet this session: load the URL in a background tab,
+      // which starts the download again.
+      shared_->host->OpenUrl(url, OpenDisposition::kBackgroundTab);
+    } else {
+      ReplyError(callback, 409, "cannot download this again: its window is closed");
+      return;
+    }
+    RemoveEntries({id});  // The new download gets its own entry.
+    ReplyOk(callback);
+    return;
+  }
+
+  if (cmd == "downloads.open") {
+    bool confirmed = false;
+    if (!args.Bool("confirmDangerous", &confirmed, false)) return bad_args();
+    Entry* e = target();
+    if (!e) return;
+    if (e->rec.state != State::kComplete) {
+      ReplyError(callback, 409, "download is not complete");
+      return;
+    }
+    // DL-004: the UI must have asked the user first.
+    if (e->rec.danger != Danger::kSafe && !confirmed) {
+      ReplyError(callback, 428, "confirmation required");
+      return;
+    }
+    const std::string path = e->rec.path;
+    PostToFileThread([path, callback] {
+      if (!Exists(path)) {
+        PostToUi([callback] { ReplyError(callback, 410, "file is missing"); });
+        return;
+      }
+      const bool ok = platform::OpenFile(path);
+      PostToUi([callback, ok] { ok ? ReplyOk(callback) : ReplyError(callback, 500, "cannot open file"); });
+    });
+    return;
+  }
+
+  if (cmd == "downloads.showInFolder") {
+    Entry* e = target();
+    if (!e) return;
+    const std::string path = e->rec.path;
+    PostToFileThread([path, callback] {
+      std::string show = path;
+      if (!Exists(show)) {
+        // Gone (or not written yet): open the folder it was saved to.
+        const std::string parent = ParentDir(path);
+        show = Exists(parent) ? parent : std::string();
+      }
+      if (show.empty()) {
+        PostToUi([callback] { ReplyError(callback, 410, "file is missing"); });
+        return;
+      }
+      const bool ok = platform::ShowInFolder(show);
+      PostToUi([callback, ok] { ok ? ReplyOk(callback) : ReplyError(callback, 500, "cannot show folder"); });
+    });
+    return;
+  }
+
+  if (cmd == "downloads.remove") {
+    Entry* e = target();
+    if (!e) return;
+    if (e->live && e->control && downloads::IsActive(e->rec.state)) e->control->Cancel();
+    RemoveEntries({e->rec.id});
+    ReplyOk(callback);
+    return;
+  }
+
+  if (cmd == "downloads.clearFinished" || cmd == "downloads.clearRange") {
+    int64_t from = 0, to = kMaxTimeMs;
+    if (cmd == "downloads.clearRange") {
+      if (!args.Int("from", 0, kMaxTimeMs, &from) || !args.Int("to", 0, kMaxTimeMs, &to)) return bad_args();
+      if (from > to) {
+        ReplyError(callback, 400, "from must not be after to");
+        return;
+      }
+    }
+    std::vector<int64_t> ids;
+    for (const auto& [id, e] : entries_) {
+      if (Visible(e, caller_private) && !downloads::IsActive(e.rec.state) && e.rec.start_time >= from &&
+          e.rec.start_time <= to) {
+        ids.push_back(id);
+      }
+    }
+    RemoveEntries(ids);
+    ReplyOk(callback);
+    return;
+  }
+
+  ReplyError(callback, 404, "unknown command");
+}
+
+VEYRA_REGISTER_FEATURE(DownloadsFeature);
+
+}  // namespace veyra

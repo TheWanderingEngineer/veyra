@@ -1,0 +1,111 @@
+// "downloads" feature: the CefDownloadHandler of every window. Chooses the
+// target path (downloads.directory / downloads.askWhere prefs, or
+// --veyra-download-dir for tests), tracks every download with its control
+// callback, keeps the list in <DataDir>/downloads.db (DownloadStore on its own
+// DbWorker thread; private-window downloads stay in memory), checks
+// Mark-of-the-Web after completion, shows taskbar progress, serves the
+// downloads bridge commands (docs/bridge/downloads.md) to the sidebar and
+// veyra://downloads/, and opens that page on Ctrl+J.
+//
+// Covers: DL-001, DL-002 (folder, ask where), DL-003, DL-004 (open confirm),
+//         DL-005 (events for the sidebar indicator), DL-006 (Windows taskbar),
+//         INC-006, KEY (Ctrl+J)
+
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "app/features/downloads/core/download_model.h"
+#include "app/features/feature.h"
+#include "app/services/db/db_worker.h"
+#include "include/cef_browser.h"
+
+namespace veyra {
+
+namespace downloads {
+class DownloadStore;
+}
+
+class DownloadsFeature : public Feature {
+ public:
+  DownloadsFeature();
+  ~DownloadsFeature() override;
+
+  std::string_view name() const override { return "downloads"; }
+  void Start(FeatureHost& host) override;
+  void Shutdown() override;
+
+  void OnWindowClosed(int window_id, bool last_window) override;
+  bool OnShortcut(const TabInfo& active, int key, bool primary, bool shift, bool alt) override;
+
+  bool AllowCommandFromPage(std::string_view page_host, std::string_view cmd) const override;
+  void HandleCommand(const BridgeRequest& request, BridgeCallback callback) override;
+
+  CefRefPtr<CefDownloadHandler> GetDownloadHandler() override;
+
+  // CefDownloadHandler calls, forwarded by the handler (UI thread).
+  bool BeforeDownload(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDownloadItem> item,
+                      const std::string& suggested_name,
+                      CefRefPtr<CefBeforeDownloadCallback> callback);
+  void DownloadUpdated(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDownloadItem> item,
+                       CefRefPtr<CefDownloadItemCallback> callback);
+
+  // UI-thread state shared with posted tasks, which may outlive the feature.
+  struct Shared;
+
+ private:
+  struct Entry {
+    downloads::DownloadRecord rec;
+    bool live = false;  // Started in this session: Chromium still knows it.
+    uint32_t cef_id = 0;
+    CefRefPtr<CefDownloadItemCallback> control;
+    int browser_id = 0;
+    std::string referrer;  // Tab URL when it started (memory only, for MOTW).
+    std::string reserved;  // Reserved target path (folded), released at the end.
+  };
+  struct BrowserRef {
+    CefRefPtr<CefBrowser> browser;
+    bool is_private = false;
+  };
+
+  Entry* EnsureEntry(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDownloadItem> item);
+  void OnTargetChosen(int64_t id, const std::string& path);
+  void ReleaseReservation(Entry& e);
+  void Persist(const downloads::DownloadRecord& rec);
+  void RemoveEntries(const std::vector<int64_t>& ids);
+  void EnforceCap();
+  void Emit(int64_t id, bool force);
+  void BroadcastItems(const std::vector<int64_t>& ids);
+  void UpdateTaskbar();
+  bool WindowIsPrivate(int window_id) const;
+  bool Visible(const Entry& e, bool caller_private) const {
+    return !e.rec.is_private || caller_private;
+  }
+  CefRefPtr<CefBrowser> BrowserForRetry(const Entry& e);
+  void Post(std::function<void(downloads::DownloadStore&)> task);
+
+  std::shared_ptr<Shared> shared_;
+  CefRefPtr<CefDownloadHandler> handler_;
+  std::map<int64_t, Entry> entries_;  // By id; ids grow with time.
+  std::map<uint32_t, int64_t> by_cef_;
+  std::set<uint32_t> ignored_cef_;    // Removed from the list while running.
+  std::map<int, BrowserRef> browsers_;
+  downloads::ProgressThrottle throttle_{250};
+  std::set<int64_t> trailing_;        // Delayed progress event scheduled.
+  std::set<void*> taskbar_windows_;
+  int64_t next_id_ = 1;
+
+  // Database thread only.
+  std::unique_ptr<downloads::DownloadStore> store_;
+  // Declared last so it is destroyed (joined) first.
+  std::unique_ptr<db::DbWorker> worker_;
+};
+
+}  // namespace veyra
