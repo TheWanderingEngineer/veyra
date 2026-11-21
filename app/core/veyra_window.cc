@@ -255,6 +255,11 @@ bool VeyraWindow::CheckTabsForSelfTest(const char* label,
     }
   }
   if (open != expected_tabs || visible != 1) ok = false;
+  // A minimized window has no real layout (tab area 0 px): report, don't judge.
+  if (window_ && window_->IsMinimized()) {
+    LOG(WARNING) << "SELFTEST " << label << " SKIP window minimized";
+    return true;
+  }
   LOG(WARNING) << "SELFTEST " << label << (ok ? " PASS" : " FAIL")
                << " open=" << open << " visible=" << visible
                << " expected_open=" << expected_tabs;
@@ -287,6 +292,19 @@ void VeyraWindow::RunSelfTestStep(int step) {
     }
     case 4:
       CheckTabsForSelfTest("after-resize", 2);
+      ToggleDevTools();  // F12 path (PG-005).
+      next_delay_ms = 3000;
+      break;
+    case 5: {
+      Tab* active = ActiveTab();
+      const bool open = active && active->browser &&
+                        active->browser->GetHost()->HasDevTools();
+      LOG(WARNING) << "SELFTEST devtools " << (open ? "PASS" : "FAIL")
+                   << " open=" << open;
+      if (open) active->browser->GetHost()->CloseDevTools();
+      break;
+    }
+    case 6:
       LOG(WARNING) << "SELFTEST closing window";
       window_->Close();
       return;

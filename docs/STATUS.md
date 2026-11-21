@@ -226,7 +226,7 @@
 | PG-002 | P0 | Find in page | Planned | Win, Mac | — |  |
 | PG-003 | P0 | Per-site zoom | Planned | Win, Mac | — |  |
 | PG-004 | P0 | Print preview and Save as PDF | In Progress | Win, Mac | — | Win: Chrome print preview appears in a Chrome-style tab (spike); not yet exercised in Veyra itself |
-| PG-005 | P0 | Save page, view source, DevTools | Planned | Win, Mac | — | Phase 1: verify DevTools (ADR-002) |
+| PG-005 | P0 | Save page, view source, DevTools | In Progress | Win, Mac | veyra --veyra-self-test | Win: DevTools opens for the active tab (F12 / Ctrl+Shift+I; self-test PASS). Save page / view source not built |
 | PG-006 | P1 | Reader mode | Planned | Win, Mac | — |  |
 | PG-007 | P1 | Screenshot tool | Planned | Win, Mac | — |  |
 | PG-008 | P1 | Picture-in-Picture button | Planned | Win, Mac | — |  |

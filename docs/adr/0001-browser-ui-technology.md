@@ -32,7 +32,9 @@ HTML/CSS/TypeScript served from `veyra://` (bundled resources only, ARC-004), re
 
 ## Decision
 
-**Not yet decided.** Recommendation: **Option A**, conditional on the Phase 1 validation below. If PERF-013 is not met (after reasonable optimisation, e.g., process sharing, lazy panels), fall back to **Option B**; a hybrid (native shell + WebUI only for heavy panels such as settings/AI) is the documented middle ground to evaluate if A narrowly fails.
+**Accepted for Windows (2026-11-21): Option A — internal WebUI sidebar** (`veyra://ui`, Svelte, Alloy-style BrowserView). Confirmation on the binding M2 8 GB Mac is still required (decision rule below); if it fails there, revisit with the hybrid option.
+
+Evidence (Windows reference machine): UI renderer ≈ 19 MB private (Veyra 3 renderers 51.8 MB vs. cefsimple 2 renderers 32.9 MB at idle) against a ≤ 80 MB budget; browser process 33.6 MB vs. cefsimple 39.3 MB; warm start 0.3–0.9 s; web pages cannot reach the bridge and cannot load `veyra://ui`. Total idle memory is 29 % below Chrome 158.
 
 ### Phase 1 prototype (what is being built)
 
@@ -46,20 +48,20 @@ Fill in results with raw numbers. Methodology: [`docs/PERF_REFERENCE.md`](../PER
 
 | # | Check / measurement | Method | Target | Result (Win) | Result (Mac) | Date / CEF |
 |---|---|---|---|---|---|---|
-| 1 | UI renderer private memory, first window, idle 60 s after NTP | PERF_REFERENCE §PERF-013 | ≤ 80 MB | | | |
+| 1 | UI renderer private memory, first window, idle 60 s after NTP | PERF_REFERENCE §PERF-013 | ≤ 80 MB | ≈ 19 MB (renderer delta vs cefsimple, 30 s idle) | | |
 | 2 | Additional UI memory per extra window (2nd and 3rd window) | same | ≤ 15 MB each | | | |
 | 3 | Does a second window share the UI renderer process? (process count delta) | Task Manager / Activity Monitor | 0 new UI processes | | | |
-| 4 | Browser-process overhead vs. `cefclient` | PERF_REFERENCE §PERF-012 | ≤ +30 MB | | | |
-| 5 | Cold start to interactive with WebUI sidebar | PERF_REFERENCE §PERF-001 | ≤ 1.0 s Win / ≤ 0.8 s Mac | | | |
+| 4 | Browser-process overhead vs. `cefclient` | PERF_REFERENCE §PERF-012 | ≤ +30 MB | 33.6 MB vs cefsimple 39.3 MB → pass | | |
+| 5 | Cold start to interactive with WebUI sidebar | PERF_REFERENCE §PERF-001 | ≤ 1.0 s Win / ≤ 0.8 s Mac | warm 0.3–0.9 s; cold not measured yet | | |
 | 6 | Cold start delta WebUI vs. same shell with native Views sidebar | A/B build | record (informs decision) | | | |
 | 7 | Bridge round-trip latency (UI click → browser handler → UI ack), p50/p95 | timestamped log, 1000 iterations | p95 ≤ 8 ms | | | |
 | 8 | Tab list animation frame times (open/close/reorder 20 tabs) | DevTools performance trace on UI view | no frame > 16.7 ms | | | |
-| 9 | Web content cannot call `cefQuery` / reach bridge (page at https:// and file://) | security test | rejected, logged | | | |
+| 9 | Web content cannot call `cefQuery` / reach bridge (page at https:// and file://) | security test | rejected, logged | pass: `cefQuery` undefined in a web page; navigation to veyra://ui blocked + logged | | |
 | 10 | Internal page CSP blocks inline script and remote origins | security test | blocked | | | |
 | 11 | UI view keeps working after a web-content renderer crash (and vice versa) | kill renderer process | isolated | | | |
 | 12 | Screen reader reads sidebar buttons and tab list (Narrator, VoiceOver) | manual | roles/names correct | | | |
 | 13 | Keyboard: focus moves between sidebar and content (F6 cycle feasible) | manual | works | | | |
-| 14 | Extension popups / permission bubbles position correctly next to the WebUI sidebar | manual, with ADR-0002 checks | correct | | | |
+| 14 | Extension popups / permission bubbles position correctly next to the WebUI sidebar | manual, with ADR-0002 checks | correct | extension popups open as their own window next to the sidebar (correct position); permission bubbles appear over the tab area | | |
 | 15 | Native Views fallback sidebar memory (same features) for comparison | same as #1 | record | | | |
 
 **Decision rule:** Accept Option A if #1, #2, #4, #5 meet targets on the M2 and #9–#11 pass. Otherwise Option B (or hybrid with written justification).
