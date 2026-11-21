@@ -27,3 +27,6 @@ Thumbs.db
 
 # Local perf run outputs (numbers are recorded in docs/PERF_REFERENCE.md)
 /tests/perf/results/
+
+# Claude Code helper worktrees
+.claude/worktrees/
