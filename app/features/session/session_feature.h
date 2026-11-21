@@ -44,6 +44,7 @@ class SessionFeature : public Feature {
 
   bool OnShortcut(const TabInfo& active, int key, bool primary, bool shift,
                   bool alt) override;
+  void OnQuitRequested() override { model_.SetQuitting(); }
 
   bool AllowCommandFromPage(std::string_view page_host,
                             std::string_view cmd) const override;
