@@ -110,8 +110,8 @@ Fill in during Phase 1 (requirements 1.4 step 7). Units: MB (Win private bytes /
 |---|---|---|---|---|---|---|
 | PERF-001 cold start (s) | ≤ 1.0 | not measured yet (needs a fresh boot) | | | | |
 | PERF-002 warm start (s) | ≤ 0.5 | 0.30 / 0.35 / 0.37 (manual); scripted 5 runs: median 0.48, max 0.89 | | | Borderline (median passes, max fails) | 2026-11-21 |
-| PERF-010 total memory, 1 window + NTP (MB) | ≤ Chrome +10% | 198.7 private (7 processes, `about:blank` tab) | | | pending Chrome | 2026-11-21 |
-| PERF-012 browser-process memory (MB) | ≤ cefclient +30 | 33–37 private | | — | pending cefclient | 2026-11-21 |
+| PERF-010 total memory, 1 window + NTP (MB) | ≤ Chrome +10% | 202.1 private (7 processes, `about:blank` tab) | — | 285.5 | **Pass (−29 %)** | 2026-11-21 |
+| PERF-012 browser-process memory (MB) | ≤ cefclient +30 | 33.6 private | 39.3 (cefsimple) | — | **Pass** | 2026-11-21 |
 | PERF-013 UI overhead, 1st window (MB) | ≤ 80 | ≈ 13–25 private (one renderer; exact attribution to the UI renderer still to do) | — | — | likely Pass | 2026-11-21 |
 | PERF-013 UI overhead, per extra window (MB) | ≤ 15 | not measured (multi-window not built yet) | — | — | | |
 | PERF-014 idle CPU (%) / wakeups/s | ≤ 0.5 / ≤ 1 | 0.17 % of machine (≈1.0 % of one core) over 60 s, before the Google background traffic was disabled; wakeups not measured | | | Pass (preliminary) | 2026-11-21, tests/perf/measure_baseline.ps1 |
@@ -121,6 +121,22 @@ Fill in during Phase 1 (requirements 1.4 step 7). Units: MB (Win private bytes /
 | PERF-032 install size (MB) | record | ≈ 420 unpacked incl. all locales (libcef.dll 289) | — | | — | 2026-11-21 |
 
 Scripted run (tests/perf/measure_baseline.ps1, 30 s idle, median of 5 samples): 7 processes, 206.0 MB private / 361.5 MB working set — GPU 96.2, 3 renderers 54.5, browser 35.5, network 12.9, storage 6.9 MB private.
+
+**Comparison run (2026-11-21, `tests/perf/compare_browsers.ps1`, 3 runs each, fresh profiles, browsers interleaved; Veyra build before the `--disable-features` merge fix):**
+
+| Metric (median [min–max]) | Veyra | cefsimple (CEF 158 sample, Chrome style) | Chrome 158.0.8127.36 | Verdict |
+|---|---|---|---|---|
+| Launch → window visible (s), warm | 0.79 [0.28–0.90] | 0.38 [0.35–2.67] | 0.56 [0.40–0.88] | Too noisy for a PERF-002 verdict; needs many more runs |
+| Total private, 1 window + about:blank, 30 s (MB) | **202.1** [201.3–204.0] | 169.2 | **285.5** [232.3–290.1] | **PERF-010 Pass** (limit = Chrome +10% = 314; −29 % vs Chrome) |
+| Total working set, same (MB) | 355.1 | 311.5 | 504.2 | — |
+| Processes at 30 s | 7 | 6 | 9 [8–13] | — |
+| Browser-process private (MB) | **33.6** | **39.3** | 60.8 | **PERF-012 Pass** (limit cefsimple +30 = 69.3) |
+| GPU private (MB) | 99.5 | 76.9 | 108.1 | — |
+| Renderers private (MB) | 51.8 (3) | 32.9 (2) | 86.8 (4) | Veyra's extra renderer = the sidebar UI (≈ 19 MB) |
+| One site (Wikipedia), 60 s, total private (MB) | 258.0 | 228.7 | 294.3 | — |
+| Idle CPU, about:blank, 60 s (% of machine) | **0.073** | 0.285 | 0.121 | **PERF-014 Pass** |
+
+Caveats: warm cache; Chrome's extension renderers (~105 MB at 5 s) had exited by the 30 s sample; Chrome updater/elevation services run outside the measured tree; Chrome 8127.36 vs CEF 8127.18; one Veyra blank run needed a force-close after 15 s (graceful-shutdown reliability to watch).
 
 All Phase 1 numbers: Release build, Alloy-style sidebar + tabs, warm file cache, single run unless noted.
 
