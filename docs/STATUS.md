@@ -407,7 +407,7 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| EXT-001 | P1 | Chrome MV3 extension support | Planned | Win, Mac | — | Phase 1: verify one MV3 CWS install (ADR-002) |
+| EXT-001 | P1 | Chrome MV3 extension support | Blocked | Win, Mac | — | Phase 1: Chrome-style views refused/crashed in CEF 158 spike; needs cefclient reference + crash stack (ADR-002) |
 | EXT-002 | P1 | veyra://extensions management page | Planned | Win, Mac | — |  |
 | EXT-003 | P1 | Extension actions in Veyra toolbar | Planned | Win, Mac | — | Phase 1: investigate toolbar actions (ADR-002) |
 | EXT-004 | P1 | Extension permission warnings | Planned | Win, Mac | — |  |
@@ -703,7 +703,7 @@
 |---|---|---|---|---|---|---|
 | THM-001 | P0 | Light/Dark/System themes, System default | Planned | Win, Mac | — |  |
 | THM-011 | P0 | Indigo/Iris default accent | Planned | Win, Mac | — |  |
-| THM-012 | P0 | App icons generated from branding SVGs | Planned | Win, Mac | — | Phase 1: check icon in taskbar/Dock |
+| THM-012 | P0 | App icons generated from branding SVGs | In Progress | Win | — | Phase 1 (Win): Fold icon embedded in veyra.exe (tools/win/set_exe_icon.cc) + window/taskbar icon at runtime; from PNG exports, not yet generated from SVG in the build; macOS .icns pending |
 | THM-002 | P1 | Custom theme palette editor | Planned | Win, Mac | — |  |
 | THM-003 | P1 | Palette from single accent (OKLCH) | Planned | Win, Mac | — |  |
 | THM-004 | P1 | Follow OS accent color | Planned | Win, Mac | — |  |

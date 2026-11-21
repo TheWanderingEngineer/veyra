@@ -45,6 +45,21 @@ Open questions:
    - **A2** — Alloy-style tabs (what the Phase 1 shell uses now; works). Must verify what Alloy loses in practice: Chrome Web Store extensions (likely), PDF viewer, print preview, permission UI.
    - **A3** — Chrome-style default windows with Chrome's own tab strip. Rejected: no custom UI.
 2. The Phase 1 shell runs the `veyra://ui` sidebar and all tabs as **Alloy-style** BrowserViews in an Alloy-style window. Navigation, multiple tabs, popups-as-tabs, DevTools key bindings and the UI bridge work.
+   **A1 spike results (switch `--veyra-chrome-style-tabs`, Chrome-style window, tabs as Chrome-style BrowserViews, only the active one attached):**
+
+   | Variant | Result |
+   |---|---|
+   | Alloy sidebar view added first, then one Chrome-style tab view | CEF refuses the tab: `browser_view_impl.cc:322 Cannot add multiple Chrome style BrowserViews` (even for the first tab); tabs never load |
+   | Chrome-style tab added before the Alloy sidebar | `libcef.dll` access violation (0xC0000005) at startup, reproducible |
+   | No sidebar, tab inside a `CefPanel` | `libcef.dll` access violation |
+   | No sidebar, tab added directly to the window (cefsimple-style) | `libcef.dll` access violation |
+
+   **Isolation tests (same day):**
+   - CEF's own `cefsimple` (built from the same distribution, Views + default Chrome style) **runs fine**, also with all of Veyra's command-line switches added → Chrome style itself works on this machine; the crash is triggered by something in Veyra's integration.
+   - Ruled out: Veyra's command-line switches; the custom `cache_path` (`<root>\Default`); focusing the view before the window is shown.
+   - Remaining suspects: one object acting as window delegate + browser-view delegate + client; the never-attached sidebar BrowserView created in the same window; handlers Veyra implements that cefsimple does not (request/keyboard handlers, message router).
+
+   Conclusion for Phase 1: **Chrome-style browser views do not yet work in Veyra's window**; the cause is in Veyra's code path, not CEF in general. Next steps before deciding ADR-002: (1) symbolized crash stack (CEF 158.0.3 release symbols + cdb), or bisect by porting cefsimple's structure step by step (separate window delegate / view delegate / client); (2) re-test the one-attached-view swap once a single Chrome-style tab works; (3) check what Alloy style still supports (PDF, print preview, permission prompts, extensions — CEF removed most Alloy extension support in recent versions, so EXT-001 is at risk). Until then the shell stays on **Alloy** (works, sandboxed, site-isolated).
 3. The Chrome bootstrap reads extensions that are registered for **Google Chrome** in the Windows registry (`Software\Google\Chrome\Extensions\…`, seen in the debug log). Veyra must not inherit another browser's external extensions → new requirement **EXT-010**.
 4. Chrome sign-in machinery is present ("Desktop Identity Consistency cannot be enabled as no OAuth client ID…" warning). Harmless, but part of the PRIV-004 inventory.
 

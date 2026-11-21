@@ -19,8 +19,11 @@ int RunMain(HINSTANCE instance, void* sandbox_info) {
   const int exit_code = CefExecuteProcess(main_args, app, sandbox_info);
   if (exit_code >= 0) return exit_code;
 
+  CefRefPtr<CefCommandLine> command_line = CefCommandLine::CreateCommandLine();
+  command_line->InitFromString(::GetCommandLineW());
+
   CefSettings settings;
-  veyra::ConfigureCefSettings(settings);
+  veyra::ConfigureCefSettings(settings, command_line);
   // The bootstrap always provides sandbox info; never disable it (SEC-001).
   if (!sandbox_info) return 1;
 

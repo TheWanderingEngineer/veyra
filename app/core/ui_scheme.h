@@ -14,6 +14,9 @@ inline constexpr char kUiScheme[] = "veyra";
 inline constexpr char kUiHost[] = "ui";
 inline constexpr char kUiStartUrl[] = "veyra://ui/index.html";
 
+// Folder with bundled app resources (ui/, icons/). Browser process only.
+std::string AppResourceDir();
+
 // Registers the scheme as standard + secure. Must run in every process.
 void RegisterUiScheme(CefRawPtr<CefSchemeRegistrar> registrar);
 

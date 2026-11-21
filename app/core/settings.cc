@@ -6,8 +6,14 @@
 
 namespace veyra {
 
-void ConfigureCefSettings(CefSettings& settings) {
-  const std::string root = platform::UserDataRoot();
+void ConfigureCefSettings(CefSettings& settings,
+                          CefRefPtr<CefCommandLine> command_line) {
+  std::string root;
+  if (command_line && command_line->HasSwitch(kUserDataDirSwitch)) {
+    root = command_line->GetSwitchValue(kUserDataDirSwitch).ToString();
+  }
+  if (root.empty()) root = platform::UserDataRoot();
+
   if (!root.empty()) {
 #if defined(OS_WIN)
     constexpr char kSep = '\\';

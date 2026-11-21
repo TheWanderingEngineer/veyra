@@ -117,8 +117,12 @@ class VeyraWindow : public CefWindowDelegate,
                        CefRefPtr<CefFrame> frame,
                        int64_t query_id) override;
 
+  // Called by the sidebar's view delegate once its browser exists.
+  void SetUiBrowser(CefRefPtr<CefBrowser> browser) { ui_browser_ = browser; }
+
  private:
   struct Tab {
+    bool closing = false;  // Close requested by Veyra (vs. unexpected).
     int id = 0;
     CefRefPtr<CefBrowserView> view;
     CefRefPtr<CefBrowser> browser;  // Set once created.
@@ -147,7 +151,15 @@ class VeyraWindow : public CefWindowDelegate,
   void PushState();
   void PushEvent(const std::string& name, CefRefPtr<CefDictionaryValue> data);
 
+  bool IsAttached(const Tab& tab) const;
+
+  // Phase 1 spike (ADR-002): --veyra-chrome-style-tabs makes tabs Chrome-style
+  // BrowserViews. A Chrome-style window hosts at most one of them, so only the
+  // active tab's view is attached; the others are detached.
+  bool chrome_tabs_ = false;
+
   CefRefPtr<CefWindow> window_;
+  CefRefPtr<CefBrowserViewDelegate> ui_view_delegate_;
   CefRefPtr<CefBrowserView> ui_view_;
   CefRefPtr<CefBrowser> ui_browser_;
   CefRefPtr<CefPanel> content_panel_;

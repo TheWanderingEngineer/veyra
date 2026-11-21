@@ -8,6 +8,8 @@
 #>
 param(
   [ValidateSet('Debug', 'Release')] [string] $Config = 'Release',
+  # Preset override, e.g. win-x64-dev (separate output folder for development).
+  [string] $Preset = "",
   [string] $CefCacheDir = $env:VEYRA_CEF_CACHE_DIR,
   [switch] $SkipUi,
   [switch] $SkipTests
@@ -16,7 +18,7 @@ param(
 # Native tools write warnings to stderr; failures are detected via $LASTEXITCODE.
 $ErrorActionPreference = 'Continue'
 $root = Split-Path -Parent $PSScriptRoot
-$preset = "win-x64-$($Config.ToLower())"
+$preset = if ($Preset) { $Preset } else { "win-x64-$($Config.ToLower())" }
 
 function Import-VsDevEnvironment {
   if (Get-Command cl.exe -ErrorAction SilentlyContinue) { return }

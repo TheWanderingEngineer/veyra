@@ -80,8 +80,11 @@ int main(int argc, char* argv[]) {
     [VeyraApplication sharedApplication];
     CHECK([NSApp isKindOfClass:[VeyraApplication class]]);
 
+    CefRefPtr<CefCommandLine> command_line = CefCommandLine::CreateCommandLine();
+    command_line->InitFromArgv(argc, argv);
+
     CefSettings settings;
-    veyra::ConfigureCefSettings(settings);
+    veyra::ConfigureCefSettings(settings, command_line);
 #if !defined(CEF_USE_SANDBOX)
 #error "Veyra requires the Chromium sandbox (USE_SANDBOX=ON), SEC-001."
 #endif

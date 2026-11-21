@@ -50,13 +50,31 @@ if(OS_WINDOWS)
   target_link_libraries(${CEF_TARGET} libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS} shell32 ole32)
 
   COPY_SINGLE_FILE(${CEF_TARGET} "${CEF_BINARY_DIR}/bootstrap.exe" "${CEF_TARGET_OUT_DIR}/veyra.exe")
+
+  # Brand veyra.exe with the Fold icon (THM-012). The small variant is drawn
+  # for 16-32 px; the flat glyph covers larger sizes.
+  add_executable(veyra_set_icon "${CMAKE_SOURCE_DIR}/tools/win/set_exe_icon.cc")
+  set_target_properties(veyra_set_icon PROPERTIES WIN32_EXECUTABLE FALSE)
+  add_dependencies(${CEF_TARGET} veyra_set_icon)
+  set(VEYRA_ICON_PNGS
+    "${CMAKE_SOURCE_DIR}/branding/png/icon-fold-small-16.png"
+    "${CMAKE_SOURCE_DIR}/branding/png/icon-fold-small-32.png"
+    "${CMAKE_SOURCE_DIR}/branding/png/icon-fold-flat-256.png")
+  add_custom_command(TARGET ${CEF_TARGET} POST_BUILD
+    COMMAND $<TARGET_FILE:veyra_set_icon> "${CEF_TARGET_OUT_DIR}/veyra.exe" ${VEYRA_ICON_PNGS}
+    COMMENT "Applying Veyra icon to veyra.exe"
+    VERBATIM)
   COPY_FILES("${CEF_TARGET}" "${CEF_BINARY_FILES}" "${CEF_BINARY_DIR}" "${CEF_TARGET_OUT_DIR}")
   COPY_FILES("${CEF_TARGET}" "${CEF_RESOURCE_FILES}" "${CEF_RESOURCE_DIR}" "${CEF_TARGET_OUT_DIR}")
 
   add_custom_command(TARGET ${CEF_TARGET} POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E rm -rf "${CEF_TARGET_OUT_DIR}/resources/ui"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${VEYRA_UI_DIST}" "${CEF_TARGET_OUT_DIR}/resources/ui"
-    COMMENT "Copying internal UI bundle"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CEF_TARGET_OUT_DIR}/resources/icons"
+    COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/branding/png/icon-fold-small-16.png" "${CEF_TARGET_OUT_DIR}/resources/icons/icon-16.png"
+    COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/branding/png/icon-fold-small-32.png" "${CEF_TARGET_OUT_DIR}/resources/icons/icon-32.png"
+    COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/branding/png/icon-fold-flat-256.png" "${CEF_TARGET_OUT_DIR}/resources/icons/icon-256.png"
+    COMMENT "Copying internal UI bundle and icons"
     VERBATIM)
 
   # LPAC ACLs required by the Windows sandbox.

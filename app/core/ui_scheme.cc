@@ -18,16 +18,8 @@ constexpr char kContentSecurityPolicy[] =
     "base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
 
 std::string UiResourceRoot() {
-  CefString dir;
-#if defined(OS_MAC)
-  // <App>.app/Contents/MacOS -> <App>.app/Contents/Resources/ui
-  if (!CefGetPath(PK_DIR_EXE, dir)) return {};
-  return dir.ToString() + "/../Resources/ui";
-#else
-  // veyra.dll lives next to veyra.exe (bootstrap) and the resources folder.
-  if (!CefGetPath(PK_DIR_MODULE, dir)) return {};
-  return dir.ToString() + "/resources/ui";
-#endif
+  const std::string dir = AppResourceDir();
+  return dir.empty() ? std::string() : dir + "/ui";
 }
 
 // Only plain relative asset paths are served: no traversal, no encoding,
@@ -104,6 +96,19 @@ class UiSchemeHandlerFactory : public CefSchemeHandlerFactory {
 };
 
 }  // namespace
+
+std::string AppResourceDir() {
+  CefString dir;
+#if defined(OS_MAC)
+  // <App>.app/Contents/MacOS -> <App>.app/Contents/Resources
+  if (!CefGetPath(PK_DIR_EXE, dir)) return {};
+  return dir.ToString() + "/../Resources";
+#else
+  // veyra.dll lives next to veyra.exe (bootstrap) and the resources folder.
+  if (!CefGetPath(PK_DIR_MODULE, dir)) return {};
+  return dir.ToString() + "/resources";
+#endif
+}
 
 void RegisterUiScheme(CefRawPtr<CefSchemeRegistrar> registrar) {
   registrar->AddCustomScheme(
