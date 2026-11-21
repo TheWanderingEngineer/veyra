@@ -1,0 +1,80 @@
+// Session storage on one SQLite database (<DataDir>/session.db). CEF-free
+// (unit tested in tests/unit/session_store_test.cc). Use on the database
+// thread only: construct a SessionStore around the db::Database a DbWorker
+// task receives; it holds no other state.
+//
+// Model:
+//  - runs: one row per browser start. clean_exit is set by MarkCleanExit()
+//    in the feature's Shutdown(); a run left at 0 crashed or was killed
+//    (SES-003).
+//  - snapshots: the session of a run (windows -> tabs). Every save replaces
+//    that run's snapshot in one transaction (a crash mid-write keeps the
+//    previous one, SES-002). Only snapshots with something worth restoring
+//    are kept, and only the newest kMaxSnapshots overall (SES-002: last 3).
+//  - closed_items/closed_tabs: the recently-closed list (replaced per save).
+//  - settings/startup_pages: startup mode (STR-001).
+// Covers: SES-001, SES-002, SES-003, STR-001
+
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <vector>
+
+#include "app/features/session/core/session_types.h"
+#include "app/services/db/database.h"
+
+namespace veyra::session {
+
+inline constexpr int kMaxSnapshots = 3;
+inline constexpr int kMaxRunsKept = 10;
+
+struct PreviousRun {
+  int64_t run_id = 0;     // 0: this is the first run.
+  bool crashed = false;   // Did not reach MarkCleanExit().
+  int64_t started_at_ms = 0;
+};
+
+struct StoredSession {
+  int64_t run_id = 0;
+  int64_t saved_at_ms = 0;
+  SessionData data;
+};
+
+class SessionStore {
+ public:
+  static const std::vector<db::Migration>& Migrations();
+
+  explicit SessionStore(db::Database& db) : db_(db) {}
+
+  // Records the start of a new run (marked unclean until MarkCleanExit) and
+  // reports the run before it. Returns the new run id, or 0 on error.
+  int64_t BeginRun(int64_t now_ms, PreviousRun* previous);
+  bool MarkCleanExit(int64_t run_id, int64_t now_ms);
+
+  // Atomically replaces |run_id|'s snapshot with |session| (removes it if
+  // nothing in |session| is worth restoring), prunes old snapshots/runs and
+  // replaces the recently-closed list with |closed| (newest first).
+  bool Save(int64_t run_id, const SessionData& session,
+            const std::vector<ClosedItem>& closed, int64_t now_ms);
+
+  // Newest snapshot of any run other than |exclude_run_id|.
+  std::optional<StoredSession> LoadLatestSnapshot(int64_t exclude_run_id);
+  int SnapshotCount();
+
+  // Recently closed, newest first (ids are 0: the model assigns them).
+  std::vector<ClosedItem> LoadClosed();
+
+  StartupSettings LoadStartup();
+  bool SaveStartup(const StartupSettings& settings);
+
+ private:
+  bool InsertSnapshot(int64_t run_id, const SessionData& session,
+                      int64_t now_ms);
+  bool ReplaceClosed(const std::vector<ClosedItem>& closed);
+  bool Exec(std::string_view sql);
+
+  db::Database& db_;
+};
+
+}  // namespace veyra::session

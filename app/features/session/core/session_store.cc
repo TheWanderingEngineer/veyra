@@ -1,0 +1,317 @@
+#include "app/features/session/core/session_store.h"
+
+#include <algorithm>
+#include <map>
+
+namespace veyra::session {
+namespace {
+
+constexpr char kStartupModeKey[] = "startup_mode";
+
+}  // namespace
+
+// static
+const std::vector<db::Migration>& SessionStore::Migrations() {
+  static const std::vector<db::Migration> kMigrations = {
+      {1,
+       "CREATE TABLE runs ("
+       "  id INTEGER PRIMARY KEY,"
+       "  started_at INTEGER NOT NULL,"
+       "  ended_at INTEGER,"
+       "  clean_exit INTEGER NOT NULL DEFAULT 0);"
+       "CREATE TABLE snapshots ("
+       "  id INTEGER PRIMARY KEY,"
+       "  run_id INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,"
+       "  saved_at INTEGER NOT NULL);"
+       "CREATE INDEX snapshots_by_run ON snapshots(run_id);"
+       "CREATE TABLE snapshot_windows ("
+       "  snapshot_id INTEGER NOT NULL REFERENCES snapshots(id) ON DELETE CASCADE,"
+       "  position INTEGER NOT NULL,"
+       "  active_index INTEGER NOT NULL,"
+       "  PRIMARY KEY (snapshot_id, position));"
+       "CREATE TABLE snapshot_tabs ("
+       "  snapshot_id INTEGER NOT NULL REFERENCES snapshots(id) ON DELETE CASCADE,"
+       "  window_position INTEGER NOT NULL,"
+       "  position INTEGER NOT NULL,"
+       "  url TEXT NOT NULL,"
+       "  title TEXT NOT NULL,"
+       "  PRIMARY KEY (snapshot_id, window_position, position));"
+       "CREATE TABLE closed_items ("
+       "  position INTEGER PRIMARY KEY,"  // 0 = newest
+       "  kind INTEGER NOT NULL,"         // 0 tab, 1 window
+       "  closed_at INTEGER NOT NULL,"
+       "  window_id INTEGER NOT NULL,"
+       "  tab_index INTEGER NOT NULL,"
+       "  active_index INTEGER NOT NULL);"
+       "CREATE TABLE closed_tabs ("
+       "  item_position INTEGER NOT NULL"
+       "    REFERENCES closed_items(position) ON DELETE CASCADE,"
+       "  position INTEGER NOT NULL,"
+       "  url TEXT NOT NULL,"
+       "  title TEXT NOT NULL,"
+       "  PRIMARY KEY (item_position, position));"
+       "CREATE TABLE settings ("
+       "  key TEXT PRIMARY KEY,"
+       "  value TEXT NOT NULL);"
+       "CREATE TABLE startup_pages ("
+       "  position INTEGER PRIMARY KEY,"
+       "  url TEXT NOT NULL);"},
+  };
+  return kMigrations;
+}
+
+bool SessionStore::Exec(std::string_view sql) {
+  auto stmt = db_.Prepare(sql);
+  return stmt && stmt->Run();
+}
+
+int64_t SessionStore::BeginRun(int64_t now_ms, PreviousRun* previous) {
+  if (previous) *previous = PreviousRun{};
+  if (previous) {
+    auto last = db_.Prepare(
+        "SELECT id, clean_exit, started_at FROM runs ORDER BY id DESC LIMIT 1;");
+    if (last && last->Step()) {
+      previous->run_id = last->ColumnInt64(0);
+      previous->crashed = last->ColumnInt(1) == 0;
+      previous->started_at_ms = last->ColumnInt64(2);
+    }
+  }
+  auto insert =
+      db_.Prepare("INSERT INTO runs(started_at, clean_exit) VALUES (?, 0);");
+  if (!insert || !insert->Bind(1, now_ms).Run()) return 0;
+  return db_.LastInsertRowId();
+}
+
+bool SessionStore::MarkCleanExit(int64_t run_id, int64_t now_ms) {
+  auto stmt =
+      db_.Prepare("UPDATE runs SET clean_exit = 1, ended_at = ? WHERE id = ?;");
+  return stmt && stmt->Bind(1, now_ms).Bind(2, run_id).Run() &&
+         db_.Changes() == 1;
+}
+
+bool SessionStore::InsertSnapshot(int64_t run_id, const SessionData& session,
+                                  int64_t now_ms) {
+  auto snap = db_.Prepare("INSERT INTO snapshots(run_id, saved_at) VALUES (?, ?);");
+  if (!snap || !snap->Bind(1, run_id).Bind(2, now_ms).Run()) return false;
+  const int64_t snapshot_id = db_.LastInsertRowId();
+  auto win = db_.Prepare(
+      "INSERT INTO snapshot_windows(snapshot_id, position, active_index) "
+      "VALUES (?, ?, ?);");
+  auto tab = db_.Prepare(
+      "INSERT INTO snapshot_tabs(snapshot_id, window_position, position, url, "
+      "title) VALUES (?, ?, ?, ?, ?);");
+  if (!win || !tab) return false;
+  for (size_t w = 0; w < session.windows.size(); ++w) {
+    const SavedWindow& window = session.windows[w];
+    win->Reset();
+    if (!win->Bind(1, snapshot_id)
+             .Bind(2, static_cast<int>(w))
+             .Bind(3, window.active_index)
+             .Run()) {
+      return false;
+    }
+    for (size_t t = 0; t < window.tabs.size(); ++t) {
+      tab->Reset();
+      if (!tab->Bind(1, snapshot_id)
+               .Bind(2, static_cast<int>(w))
+               .Bind(3, static_cast<int>(t))
+               .Bind(4, window.tabs[t].url)
+               .Bind(5, window.tabs[t].title)
+               .Run()) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+bool SessionStore::ReplaceClosed(const std::vector<ClosedItem>& closed) {
+  if (!Exec("DELETE FROM closed_items;")) return false;
+  auto item = db_.Prepare(
+      "INSERT INTO closed_items(position, kind, closed_at, window_id, "
+      "tab_index, active_index) VALUES (?, ?, ?, ?, ?, ?);");
+  auto tab = db_.Prepare(
+      "INSERT INTO closed_tabs(item_position, position, url, title) "
+      "VALUES (?, ?, ?, ?);");
+  if (!item || !tab) return false;
+  const size_t count = std::min(closed.size(), kMaxClosedItems);
+  for (size_t i = 0; i < count; ++i) {
+    const ClosedItem& c = closed[i];
+    item->Reset();
+    if (!item->Bind(1, static_cast<int>(i))
+             .Bind(2, static_cast<int>(c.kind))
+             .Bind(3, c.closed_at_ms)
+             .Bind(4, c.window_id)
+             .Bind(5, c.index)
+             .Bind(6, c.window.active_index)
+             .Run()) {
+      return false;
+    }
+    for (size_t t = 0; t < c.window.tabs.size(); ++t) {
+      tab->Reset();
+      if (!tab->Bind(1, static_cast<int>(i))
+               .Bind(2, static_cast<int>(t))
+               .Bind(3, c.window.tabs[t].url)
+               .Bind(4, c.window.tabs[t].title)
+               .Run()) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+bool SessionStore::Save(int64_t run_id, const SessionData& session,
+                        const std::vector<ClosedItem>& closed, int64_t now_ms) {
+  if (run_id <= 0) return false;
+  db::Transaction tx(db_);
+  if (!tx.active()) return false;
+  auto drop = db_.Prepare("DELETE FROM snapshots WHERE run_id = ?;");
+  if (!drop || !drop->Bind(1, run_id).Run()) return false;
+  if (HasMeaningfulTab(session) && !InsertSnapshot(run_id, session, now_ms)) {
+    return false;
+  }
+  auto prune = db_.Prepare(
+      "DELETE FROM snapshots WHERE id NOT IN ("
+      "  SELECT id FROM snapshots ORDER BY id DESC LIMIT ?);");
+  if (!prune || !prune->Bind(1, kMaxSnapshots).Run()) return false;
+  auto prune_runs = db_.Prepare(
+      "DELETE FROM runs WHERE id NOT IN (SELECT run_id FROM snapshots) "
+      "AND id NOT IN (SELECT id FROM runs ORDER BY id DESC LIMIT ?);");
+  if (!prune_runs || !prune_runs->Bind(1, kMaxRunsKept).Run()) return false;
+  if (!ReplaceClosed(closed)) return false;
+  return tx.Commit();
+}
+
+std::optional<StoredSession> SessionStore::LoadLatestSnapshot(
+    int64_t exclude_run_id) {
+  auto snap = db_.Prepare(
+      "SELECT id, run_id, saved_at FROM snapshots WHERE run_id <> ? "
+      "ORDER BY id DESC LIMIT 1;");
+  if (!snap || !snap->Bind(1, exclude_run_id).Step()) return std::nullopt;
+  const int64_t snapshot_id = snap->ColumnInt64(0);
+  StoredSession out;
+  out.run_id = snap->ColumnInt64(1);
+  out.saved_at_ms = snap->ColumnInt64(2);
+
+  auto wins = db_.Prepare(
+      "SELECT position, active_index FROM snapshot_windows "
+      "WHERE snapshot_id = ? ORDER BY position;");
+  if (!wins) return std::nullopt;
+  wins->Bind(1, snapshot_id);
+  std::map<int, size_t> by_position;
+  while (wins->Step()) {
+    by_position[wins->ColumnInt(0)] = out.data.windows.size();
+    SavedWindow w;
+    w.active_index = wins->ColumnInt(1);
+    out.data.windows.push_back(std::move(w));
+  }
+  auto tabs = db_.Prepare(
+      "SELECT window_position, url, title FROM snapshot_tabs "
+      "WHERE snapshot_id = ? ORDER BY window_position, position;");
+  if (!tabs) return std::nullopt;
+  tabs->Bind(1, snapshot_id);
+  while (tabs->Step()) {
+    auto it = by_position.find(tabs->ColumnInt(0));
+    if (it == by_position.end()) continue;
+    out.data.windows[it->second].tabs.push_back(
+        SavedTab{tabs->ColumnText(1), tabs->ColumnText(2)});
+  }
+  // Drop empty windows and clamp active indices (defensive against edits).
+  std::erase_if(out.data.windows,
+                [](const SavedWindow& w) { return w.tabs.empty(); });
+  for (SavedWindow& w : out.data.windows) {
+    w.active_index =
+        std::clamp(w.active_index, 0, static_cast<int>(w.tabs.size()) - 1);
+  }
+  if (out.data.windows.empty()) return std::nullopt;
+  return out;
+}
+
+int SessionStore::SnapshotCount() {
+  auto stmt = db_.Prepare("SELECT COUNT(*) FROM snapshots;");
+  return stmt && stmt->Step() ? stmt->ColumnInt(0) : -1;
+}
+
+std::vector<ClosedItem> SessionStore::LoadClosed() {
+  std::vector<ClosedItem> out;
+  auto items = db_.Prepare(
+      "SELECT position, kind, closed_at, window_id, tab_index, active_index "
+      "FROM closed_items ORDER BY position LIMIT ?;");
+  if (!items) return out;
+  items->Bind(1, static_cast<int>(kMaxClosedItems));
+  std::map<int, size_t> by_position;
+  while (items->Step()) {
+    const int kind = items->ColumnInt(1);
+    if (kind != 0 && kind != 1) continue;
+    ClosedItem c;
+    c.kind = static_cast<ClosedKind>(kind);
+    c.closed_at_ms = items->ColumnInt64(2);
+    c.window_id = items->ColumnInt(3);
+    c.index = items->ColumnInt(4);
+    c.window.active_index = items->ColumnInt(5);
+    by_position[items->ColumnInt(0)] = out.size();
+    out.push_back(std::move(c));
+  }
+  auto tabs = db_.Prepare(
+      "SELECT item_position, url, title FROM closed_tabs "
+      "ORDER BY item_position, position;");
+  if (!tabs) return {};
+  while (tabs->Step()) {
+    auto it = by_position.find(tabs->ColumnInt(0));
+    if (it == by_position.end()) continue;
+    out[it->second].window.tabs.push_back(
+        SavedTab{tabs->ColumnText(1), tabs->ColumnText(2)});
+  }
+  std::erase_if(out, [](const ClosedItem& c) {
+    return c.window.tabs.empty() ||
+           (c.kind == ClosedKind::kTab && c.window.tabs.size() != 1);
+  });
+  for (ClosedItem& c : out) {
+    c.window.active_index = std::clamp(
+        c.window.active_index, 0, static_cast<int>(c.window.tabs.size()) - 1);
+  }
+  return out;
+}
+
+StartupSettings SessionStore::LoadStartup() {
+  StartupSettings out;
+  auto mode = db_.Prepare("SELECT value FROM settings WHERE key = ?;");
+  if (mode && mode->Bind(1, kStartupModeKey).Step()) {
+    out.mode = ParseStartupMode(mode->ColumnText(0)).value_or(StartupMode::kNewTab);
+  }
+  auto pages = db_.Prepare("SELECT url FROM startup_pages ORDER BY position;");
+  while (pages && pages->Step()) {
+    std::string url = pages->ColumnText(0);
+    if (IsValidStartupPage(url) && out.pages.size() < kMaxStartupPages) {
+      out.pages.push_back(std::move(url));
+    }
+  }
+  return out;
+}
+
+bool SessionStore::SaveStartup(const StartupSettings& settings) {
+  db::Transaction tx(db_);
+  if (!tx.active()) return false;
+  auto mode = db_.Prepare(
+      "INSERT INTO settings(key, value) VALUES (?, ?) "
+      "ON CONFLICT(key) DO UPDATE SET value = excluded.value;");
+  if (!mode ||
+      !mode->Bind(1, kStartupModeKey).Bind(2, StartupModeName(settings.mode)).Run()) {
+    return false;
+  }
+  if (!Exec("DELETE FROM startup_pages;")) return false;
+  auto page = db_.Prepare("INSERT INTO startup_pages(position, url) VALUES (?, ?);");
+  if (!page) return false;
+  int position = 0;
+  for (const std::string& url : settings.pages) {
+    if (!IsValidStartupPage(url) || position >= static_cast<int>(kMaxStartupPages)) {
+      continue;
+    }
+    page->Reset();
+    if (!page->Bind(1, position++).Bind(2, url).Run()) return false;
+  }
+  return tx.Commit();
+}
+
+}  // namespace veyra::session

@@ -1,0 +1,51 @@
+# session bridge
+
+Session saving/restore, crash recovery, recently closed tabs and windows, and the startup setting
+(SES-001..003, STR-001, STR-002). Code: `app/features/session/`.
+
+| Command | Args | Reply | Callers |
+|---|---|---|---|
+| `session.lastSession` | `{}` | `LastSession` | sidebar, `veyra://newtab` |
+| `session.restoreLast` | `{}` | `{ok: true}` | sidebar, `veyra://newtab` |
+| `session.recentlyClosed` | `{limit?: integer 1..25}` (default 25) | `{items: ClosedEntry[]}` (newest first) | sidebar, `veyra://newtab` |
+| `session.reopen` | `{id: integer ≥ 1}` (a `ClosedEntry.id`) | `{ok: true}` | sidebar, `veyra://newtab` |
+| `session.getStartup` | `{}` | `{mode: StartupMode, pages: string[]}` | sidebar, `veyra://settings` |
+| `session.setStartup` | `{mode: StartupMode, pages?: string[] (≤ 20)}` | `{ok: true}` (after the write) | sidebar, `veyra://settings` |
+
+| Event | Data | When |
+|---|---|---|
+| `session.changed` | `{}` | the recently-closed list changed (tab/window closed, reopened), or `lastSession.available` changed (after `restoreLast`) |
+
+Types:
+
+- `LastSession = {available: boolean, windows: number, tabs: number, savedAt: number (ms since epoch), crashed: boolean}`
+  - The previous session, read at startup before this run starts writing its own. `available` is false when
+    there is none, after it was restored once in this run (`restoreLast`, or `restore` startup mode), or when
+    the storage is unavailable; then `windows`, `tabs` and `savedAt` are 0.
+  - Sessions with nothing worth restoring (only new tab pages / `about:blank`) are not saved, so after such a
+    run this is the most recent earlier session that had real tabs (at most the last 3 are kept).
+  - `crashed`: the previous run did not exit cleanly (crash, kill, power loss). Independent of `available`.
+    The new tab page should show the restore offer prominently when `crashed && available`.
+- `ClosedEntry = {id: number, kind: "tab" | "window", url: string, title: string, tabs: number, closedAt: number (ms since epoch)}`
+  - For a window, `url`/`title` are those of its active tab and `tabs` is its tab count; for a tab, `tabs` is 1.
+  - `id` is valid for the current run only (entries kept from the previous run get new ids at startup).
+  - New tab pages are never listed; a window is listed only if it had at least one other page.
+- `StartupMode = "newtab" | "restore" | "pages"`
+  - `newtab` (default, STR-001): one window with the new tab page, which offers "Restore previous session".
+  - `restore`: reopen the previous run's windows automatically (also after a crash, SES-003). If the previous
+    run left nothing worth restoring, behaves like `newtab`.
+  - `pages`: open `pages` in one window. With an empty list, behaves like `newtab`.
+- Startup page URL: `http://` or `https://` URL, or an internal tab page (`veyra://newtab/`, `veyra://history/`,
+  ...), 1..2048 characters, no spaces or control characters. The sidebar URL `veyra://ui/` is rejected.
+
+Behavior:
+
+- `restoreLast` opens each window of the previous session as a new window (tabs in order, same active tab).
+  If the calling tab (`veyra://newtab`) is the only tab of its window, that tab is closed afterwards so no empty
+  window is left. Works once per run; then `available` becomes false and `session.changed` is sent.
+- `reopen` opens a closed tab as a new foreground tab in the most recently active window, or a closed window as
+  a new window, and removes it from the list. Ctrl+Shift+T does the same for the newest entry.
+- `setStartup` without `pages` keeps the stored page list (switching modes does not lose it).
+
+Errors: 400 bad arguments (wrong type, out of range, invalid URL), 403 not allowed for this page,
+404 unknown command or unknown `reopen` id, 409 `restoreLast` with nothing to restore, 500 storage error.

@@ -1,0 +1,295 @@
+// Covers: SES-001 (model + debounce), STR-001 (recently closed)
+
+#include "app/features/session/core/session_model.h"
+
+#include "tests/gtest/include/gtest/gtest.h"
+
+using veyra::session::ClosedKind;
+using veyra::session::SaveDebouncer;
+using veyra::session::SavedTab;
+using veyra::session::SessionData;
+using veyra::session::SessionModel;
+using veyra::session::TabState;
+
+namespace {
+
+TabState Tab(int window, int id, int index, const std::string& url,
+             bool active = false, const std::string& title = "t") {
+  TabState t;
+  t.window_id = window;
+  t.tab_id = id;
+  t.index = index;
+  t.url = url;
+  t.title = title;
+  t.active = active;
+  return t;
+}
+
+std::vector<std::string> Urls(const SessionData& data, size_t window) {
+  std::vector<std::string> out;
+  for (const SavedTab& t : data.windows.at(window).tabs) out.push_back(t.url);
+  return out;
+}
+
+// Window 1: a, b (active), c. Window 2: d.
+void OpenTwoWindows(SessionModel& m) {
+  m.TabCreated(Tab(1, 1, 0, "https://a.test/", true));
+  m.TabCreated(Tab(1, 2, 1, "https://b.test/", true));
+  m.TabActivated(Tab(1, 2, 1, "https://b.test/", true));
+  m.TabCreated(Tab(1, 3, 2, "https://c.test/"));
+  m.TabCreated(Tab(2, 4, 0, "https://d.test/", true));
+}
+
+}  // namespace
+
+TEST(SessionModel, BuildsWindowsAndTabsFromEvents) {
+  SessionModel m;
+  OpenTwoWindows(m);
+  const SessionData s = m.Snapshot();
+  ASSERT_EQ(s.windows.size(), 2u);
+  EXPECT_EQ(Urls(s, 0), (std::vector<std::string>{"https://a.test/",
+                                                  "https://b.test/",
+                                                  "https://c.test/"}));
+  EXPECT_EQ(s.windows[0].active_index, 1);
+  EXPECT_EQ(Urls(s, 1), (std::vector<std::string>{"https://d.test/"}));
+  EXPECT_EQ(s.TabCount(), 4);
+}
+
+TEST(SessionModel, InsertsAtIndexAndTracksNavigationAndTitles) {
+  SessionModel m;
+  m.TabCreated(Tab(1, 1, 0, "https://a.test/", true));
+  m.TabCreated(Tab(1, 2, 0, "https://first.test/"));
+  EXPECT_TRUE(m.TabUpdated(Tab(1, 1, 1, "https://a.test/next", false, "Next")));
+  EXPECT_FALSE(m.TabUpdated(Tab(1, 1, 1, "https://a.test/next", false, "Next")));
+  EXPECT_FALSE(m.TabUpdated(Tab(9, 1, 0, "https://x.test/")));  // Unknown window.
+  const SessionData s = m.Snapshot();
+  EXPECT_EQ(Urls(s, 0), (std::vector<std::string>{"https://first.test/",
+                                                  "https://a.test/next"}));
+  EXPECT_EQ(s.windows[0].tabs[1].title, "Next");
+  EXPECT_EQ(s.windows[0].active_index, 1);
+  EXPECT_TRUE(m.TabActivated(Tab(1, 2, 0, "https://first.test/", true)));
+  EXPECT_FALSE(m.TabActivated(Tab(1, 2, 0, "https://first.test/", true)));
+  EXPECT_EQ(m.Snapshot().windows[0].active_index, 0);
+}
+
+TEST(SessionModel, SkipsSidebarAndUnrestorableUrls) {
+  SessionModel m;
+  m.TabCreated(Tab(1, 1, 0, "veyra://ui/"));
+  m.TabCreated(Tab(1, 2, 1, "javascript:alert(1)"));
+  m.TabCreated(Tab(1, 3, 2, "veyra://newtab/", true));
+  m.TabCreated(Tab(1, 4, 3, "https://a.test/"));
+  const SessionData s = m.Snapshot();
+  EXPECT_EQ(Urls(s, 0), (std::vector<std::string>{"veyra://newtab/",
+                                                  "https://a.test/"}));
+  EXPECT_EQ(s.windows[0].active_index, 0);
+}
+
+TEST(SessionModel, ClosingATabRemovesItAndRecordsIt) {
+  SessionModel m;
+  OpenTwoWindows(m);
+  // b closes: the window activated c first.
+  m.TabActivated(Tab(1, 3, 2, "https://c.test/", true));
+  EXPECT_TRUE(m.TabClosed(Tab(1, 2, 1, "https://b.test/", false, "B"),
+                          /*window_closing=*/false, 1000));
+  const SessionData s = m.Snapshot();
+  EXPECT_EQ(Urls(s, 0), (std::vector<std::string>{"https://a.test/",
+                                                  "https://c.test/"}));
+  EXPECT_EQ(s.windows[0].active_index, 1);
+  ASSERT_EQ(m.closed().size(), 1u);
+  const auto& item = m.closed().front();
+  EXPECT_EQ(item.kind, ClosedKind::kTab);
+  EXPECT_EQ(item.window_id, 1);
+  EXPECT_EQ(item.index, 1);
+  EXPECT_EQ(item.closed_at_ms, 1000);
+  EXPECT_EQ(item.primary().url, "https://b.test/");
+  EXPECT_EQ(item.primary().title, "B");
+}
+
+TEST(SessionModel, NewTabPagesAreNotRecordedAsClosed) {
+  SessionModel m;
+  m.TabCreated(Tab(1, 1, 0, "https://a.test/", true));
+  m.TabCreated(Tab(1, 2, 1, "veyra://newtab/"));
+  const uint64_t version = m.closed_version();
+  EXPECT_TRUE(m.TabClosed(Tab(1, 2, 1, "veyra://newtab/"), false, 1));
+  EXPECT_TRUE(m.closed().empty());
+  EXPECT_EQ(m.closed_version(), version);
+}
+
+TEST(SessionModel, QuittingKeepsTheLastWindow) {
+  SessionModel m;
+  m.TabCreated(Tab(1, 1, 0, "https://a.test/", true));
+  m.TabCreated(Tab(1, 2, 1, "https://b.test/"));
+  const SessionData before = m.Snapshot();
+  // The window closes: its tabs report window_closing=true, then the window.
+  EXPECT_FALSE(m.TabClosed(Tab(1, 2, 1, "https://b.test/"), true, 5));
+  EXPECT_FALSE(m.TabClosed(Tab(1, 1, 0, "https://a.test/", true), true, 5));
+  EXPECT_FALSE(m.WindowClosed(1, /*last_window=*/true, 5));
+  EXPECT_EQ(m.Snapshot(), before);
+  EXPECT_TRUE(m.closed().empty());
+  EXPECT_TRUE(m.quitting());
+}
+
+TEST(SessionModel, ClosingOneOfSeveralWindowsMovesItToRecentlyClosed) {
+  SessionModel m;
+  OpenTwoWindows(m);
+  m.TabClosed(Tab(1, 1, 0, "https://a.test/"), true, 7);
+  m.TabClosed(Tab(1, 3, 1, "https://c.test/"), true, 7);
+  // Still in the session until the window is gone.
+  EXPECT_EQ(m.Snapshot().windows.size(), 2u);
+  m.TabClosed(Tab(1, 2, 0, "https://b.test/", true), true, 7);
+  EXPECT_TRUE(m.WindowClosed(1, /*last_window=*/false, 7));
+  const SessionData s = m.Snapshot();
+  ASSERT_EQ(s.windows.size(), 1u);
+  EXPECT_EQ(Urls(s, 0), (std::vector<std::string>{"https://d.test/"}));
+  ASSERT_EQ(m.closed().size(), 1u);
+  const auto& item = m.closed().front();
+  EXPECT_EQ(item.kind, ClosedKind::kWindow);
+  EXPECT_EQ(item.closed_at_ms, 7);
+  ASSERT_EQ(item.window.tabs.size(), 3u);
+  EXPECT_EQ(item.window.tabs[0].url, "https://a.test/");
+  EXPECT_EQ(item.window.active_index, 1);
+  EXPECT_EQ(item.primary().url, "https://b.test/");
+  // Then the last window closes: it stays (the app quits).
+  EXPECT_FALSE(m.WindowClosed(2, true, 8));
+  EXPECT_EQ(m.Snapshot().windows.size(), 1u);
+}
+
+TEST(SessionModel, AWindowOfNewTabPagesIsNotRecordedAsClosed) {
+  SessionModel m;
+  m.TabCreated(Tab(1, 1, 0, "https://a.test/", true));
+  m.TabCreated(Tab(2, 2, 0, "veyra://newtab/", true));
+  m.TabClosed(Tab(2, 2, 0, "veyra://newtab/"), true, 1);
+  EXPECT_TRUE(m.WindowClosed(2, false, 1));
+  EXPECT_TRUE(m.closed().empty());
+  EXPECT_EQ(m.Snapshot().windows.size(), 1u);
+}
+
+TEST(SessionModel, SetQuittingKeepsEveryWindowThatCloses) {
+  SessionModel m;
+  OpenTwoWindows(m);
+  m.SetQuitting();
+  m.TabClosed(Tab(1, 1, 0, "https://a.test/"), true, 1);
+  EXPECT_FALSE(m.WindowClosed(1, false, 1));
+  EXPECT_FALSE(m.WindowClosed(2, true, 1));
+  EXPECT_EQ(m.Snapshot().windows.size(), 2u);
+  EXPECT_EQ(m.Snapshot().TabCount(), 4);
+  EXPECT_TRUE(m.closed().empty());
+}
+
+TEST(SessionModel, RecentlyClosedIsCappedNewestFirstAndTakeable) {
+  SessionModel m;
+  m.TabCreated(Tab(1, 1000, 0, "https://keep.test/", true));
+  for (int i = 1; i <= 30; ++i) {
+    m.TabCreated(Tab(1, i, 1, "https://t" + std::to_string(i) + ".test/"));
+    m.TabClosed(Tab(1, i, 1, ""), false, i);
+  }
+  ASSERT_EQ(m.closed().size(), veyra::session::kMaxClosedItems);
+  EXPECT_EQ(m.closed().front().primary().url, "https://t30.test/");
+  EXPECT_EQ(m.closed().back().primary().url, "https://t6.test/");
+
+  const int64_t id = m.closed()[2].id;  // t28
+  auto taken = m.TakeClosed(id);
+  ASSERT_TRUE(taken);
+  EXPECT_EQ(taken->primary().url, "https://t28.test/");
+  EXPECT_FALSE(m.TakeClosed(id));
+  auto latest = m.TakeLatestClosed();
+  ASSERT_TRUE(latest);
+  EXPECT_EQ(latest->primary().url, "https://t30.test/");
+  EXPECT_EQ(m.closed().size(), veyra::session::kMaxClosedItems - 2);
+}
+
+TEST(SessionModel, LoadedClosedItemsGoAfterNewOnesWithFreshIds) {
+  SessionModel m;
+  m.TabCreated(Tab(1, 1, 0, "https://a.test/", true));
+  m.TabCreated(Tab(1, 2, 1, "https://new.test/"));
+  m.TabClosed(Tab(1, 2, 1, ""), false, 50);
+  veyra::session::ClosedItem old;
+  old.id = 1;  // Ignored.
+  old.kind = ClosedKind::kTab;
+  old.window.tabs.push_back({"https://old.test/", "Old"});
+  m.AppendLoadedClosed({old});
+  ASSERT_EQ(m.closed().size(), 2u);
+  EXPECT_EQ(m.closed()[0].primary().url, "https://new.test/");
+  EXPECT_EQ(m.closed()[1].primary().url, "https://old.test/");
+  EXPECT_NE(m.closed()[0].id, m.closed()[1].id);
+}
+
+TEST(SaveDebouncer, WritesSoonAfterAQuietChange) {
+  SaveDebouncer d(5000, 1000);
+  EXPECT_EQ(d.OnChange(10'000), 1000);
+  EXPECT_EQ(d.OnChange(10'200), -1);  // Timer already pending.
+  EXPECT_TRUE(d.OnTimer(11'000));
+  EXPECT_FALSE(d.dirty());
+}
+
+TEST(SaveDebouncer, WritesAtMostEveryFiveSecondsWhileChanging) {
+  SaveDebouncer d(5000, 1000);
+  int64_t now = 0;
+  std::vector<int64_t> writes;
+  int64_t timer_at = -1;
+  // A change every 300 ms for 30 s.
+  for (now = 0; now <= 30'000; now += 100) {
+    if (timer_at >= 0 && now >= timer_at) {
+      timer_at = -1;
+      if (d.OnTimer(now)) writes.push_back(now);
+    }
+    if (now % 300 == 0) {
+      const int64_t delay = d.OnChange(now);
+      if (delay >= 0) timer_at = now + delay;
+    }
+  }
+  ASSERT_GE(writes.size(), 5u);
+  EXPECT_EQ(writes.front(), 1000);
+  for (size_t i = 1; i < writes.size(); ++i) {
+    EXPECT_GE(writes[i] - writes[i - 1], 5000);
+    EXPECT_LE(writes[i] - writes[i - 1], 5100);  // ≤ 5 s of loss.
+  }
+}
+
+TEST(SaveDebouncer, TimerWithoutChangesDoesNotWrite) {
+  SaveDebouncer d(5000, 1000);
+  EXPECT_EQ(d.OnChange(0), 1000);
+  d.MarkSaved(500);  // e.g. a flush on shutdown.
+  EXPECT_FALSE(d.OnTimer(1000));
+  // Next change respects the interval from the flush.
+  EXPECT_EQ(d.OnChange(2000), 3500);
+}
+
+TEST(SessionTypes, UrlRules) {
+  using namespace veyra::session;
+  EXPECT_TRUE(IsSidebarUrl("veyra://ui/"));
+  EXPECT_TRUE(IsSidebarUrl("VEYRA://ui/index.html"));
+  EXPECT_FALSE(IsSidebarUrl("veyra://newtab/"));
+  EXPECT_TRUE(IsNewTabPageUrl("veyra://newtab/"));
+  EXPECT_TRUE(IsRestorableUrl("veyra://history/"));
+  EXPECT_FALSE(IsRestorableUrl("veyra://ui/"));
+  EXPECT_FALSE(IsRestorableUrl("veyra://unknown/"));
+  EXPECT_FALSE(IsRestorableUrl("JavaScript:void(0)"));
+  EXPECT_FALSE(IsRestorableUrl(""));
+  EXPECT_FALSE(IsRestorableUrl("data:," + std::string(kMaxSavedUrlLength, 'a')));
+  EXPECT_TRUE(IsRestorableUrl("https://example.com/"));
+  EXPECT_FALSE(IsMeaningfulUrl("veyra://newtab/"));
+  EXPECT_FALSE(IsMeaningfulUrl("about:blank"));
+  EXPECT_TRUE(IsMeaningfulUrl("veyra://history/"));
+
+  EXPECT_TRUE(IsValidStartupPage("https://example.com/"));
+  EXPECT_TRUE(IsValidStartupPage("HTTP://example.com"));
+  EXPECT_TRUE(IsValidStartupPage("veyra://newtab/"));
+  EXPECT_FALSE(IsValidStartupPage("veyra://ui/"));
+  EXPECT_FALSE(IsValidStartupPage("https://"));
+  EXPECT_FALSE(IsValidStartupPage("file:///C:/x"));
+  EXPECT_FALSE(IsValidStartupPage("javascript:alert(1)"));
+  EXPECT_FALSE(IsValidStartupPage("https://a b.test/"));
+  EXPECT_FALSE(IsValidStartupPage("https://a.test/\n"));
+  EXPECT_FALSE(IsValidStartupPage("https://" + std::string(kMaxStartupPageLength, 'a')));
+
+  EXPECT_EQ(ParseStartupMode("restore"), StartupMode::kRestore);
+  EXPECT_EQ(ParseStartupMode("Restore"), std::nullopt);
+  EXPECT_EQ(StartupModeName(StartupMode::kPages), "pages");
+
+  // UTF-8 safe truncation: 'é' is 2 bytes.
+  std::string title(kMaxSavedTitleLength - 1, 'a');
+  title += "\xC3\xA9xyz";
+  const std::string cut = TruncateTitle(title);
+  EXPECT_EQ(cut.size(), kMaxSavedTitleLength - 1);
+}

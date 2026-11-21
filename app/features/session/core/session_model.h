@@ -1,0 +1,115 @@
+// In-memory model of the running session (windows -> ordered tabs) built from
+// tab/window events, plus the recently-closed list. CEF-free (unit tested in
+// tests/unit/session_model_test.cc). UI thread only in the app.
+//
+// Window close semantics (see veyra::Feature::OnTabClosed/OnWindowClosed):
+//  - A single tab close removes the tab and, if it was worth keeping, adds it
+//    to the recently-closed list.
+//  - Tabs closing because their window closes (window_closing=true) stay in
+//    the model until the window is gone. Then:
+//      * not the last window: the window leaves the session and is added to
+//        the recently-closed list;
+//      * the last window (the app quits) or any window after SetQuitting():
+//        the window stays in the session, so the next start can restore it.
+// Covers: SES-001, STR-001 (recently closed, restore source)
+
+#pragma once
+
+#include <cstdint>
+#include <deque>
+#include <optional>
+#include <vector>
+
+#include "app/features/session/core/session_types.h"
+
+namespace veyra::session {
+
+class SessionModel {
+ public:
+  // Each event returns true if the saved session (windows/tabs/active tab)
+  // changed. Recently-closed changes are reported by closed_version().
+  bool TabCreated(const TabState& tab);
+  bool TabClosed(const TabState& tab, bool window_closing, int64_t now_ms);
+  bool TabActivated(const TabState& tab);
+  // URL or title changed.
+  bool TabUpdated(const TabState& tab);
+  bool WindowClosed(int window_id, bool last_window, int64_t now_ms);
+  // The whole app is quitting (e.g. Quit menu closing every window in turn):
+  // windows closing from now on stay in the session.
+  void SetQuitting() { quitting_ = true; }
+  bool quitting() const { return quitting_; }
+
+  // The session to save/restore: windows in opening order (empty windows
+  // skipped), tabs whose URL is not restorable dropped, titles capped.
+  SessionData Snapshot() const;
+  int window_count() const { return static_cast<int>(windows_.size()); }
+
+  // Recently closed, newest first, at most kMaxClosedItems.
+  const std::deque<ClosedItem>& closed() const { return closed_; }
+  std::vector<ClosedItem> ClosedList() const {
+    return {closed_.begin(), closed_.end()};
+  }
+  // Appends items loaded from storage (newest first) after the current ones,
+  // assigning fresh ids. Respects the cap.
+  void AppendLoadedClosed(const std::vector<ClosedItem>& items);
+  // Removes and returns one entry (nullopt if unknown).
+  std::optional<ClosedItem> TakeClosed(int64_t id);
+  std::optional<ClosedItem> TakeLatestClosed();
+  // Bumped on every change of the recently-closed list.
+  uint64_t closed_version() const { return closed_version_; }
+
+ private:
+  struct Tab {
+    int tab_id = 0;
+    std::string url;
+    std::string title;
+  };
+  struct Window {
+    int window_id = 0;
+    std::vector<Tab> tabs;
+    int active_tab_id = 0;
+    bool closing = false;
+  };
+
+  Window* FindWindow(int window_id);
+  Window& GetOrAddWindow(int window_id);
+  static SavedWindow ToSaved(const Window& window);
+  void PushClosed(ClosedItem item);
+
+  std::vector<Window> windows_;  // Opening order.
+  std::deque<ClosedItem> closed_;
+  int64_t next_closed_id_ = 1;
+  uint64_t closed_version_ = 0;
+  bool quitting_ = false;
+};
+
+// Decides when to write the session: soon after a change (|quiet_ms|, to
+// coalesce bursts), but never more often than every |min_interval_ms| while
+// changes keep coming (SES-001: at most every 5 s; at most 5 s of loss).
+// Times are monotonic milliseconds supplied by the caller (testable).
+class SaveDebouncer {
+ public:
+  explicit SaveDebouncer(int64_t min_interval_ms = 5000, int64_t quiet_ms = 1000)
+      : min_interval_ms_(min_interval_ms), quiet_ms_(quiet_ms) {}
+
+  // Records a change. Returns the delay in ms after which OnTimer() must be
+  // called, or -1 if a timer is already pending.
+  int64_t OnChange(int64_t now_ms);
+  // The scheduled timer fired. True: write now (marks the state saved).
+  bool OnTimer(int64_t now_ms);
+  // A write happened outside the timer (e.g. final flush).
+  void MarkSaved(int64_t now_ms);
+
+  bool dirty() const { return dirty_; }
+  bool timer_pending() const { return pending_; }
+
+ private:
+  const int64_t min_interval_ms_;
+  const int64_t quiet_ms_;
+  bool dirty_ = false;
+  bool pending_ = false;
+  bool saved_once_ = false;
+  int64_t last_save_ms_ = 0;
+};
+
+}  // namespace veyra::session
