@@ -19,8 +19,9 @@ export const CSP = [
 
 /** Size budgets per page (uncompressed, minified): what one page loads, shared chunks included. */
 const BUDGET = { js: 70 * 1024, css: 20 * 1024 };
-// The sidebar is always loaded and grows with Phase 2 (suggestions, bookmarks): its own, larger JS budget.
-const budgetFor = (page: string) => (page === 'index' ? { ...BUDGET, js: 80 * 1024 } : BUDGET);
+// The sidebar is always loaded and grows with Phase 2 (suggestions, bookmarks, downloads, theme, main menu): its
+// own, larger JS budget. Heavy, rarely used parts (popovers, menus) stay lazily loaded chunks outside it.
+const budgetFor = (page: string) => (page === 'index' ? { ...BUDGET, js: 96 * 1024 } : BUDGET);
 
 /**
  * Every top-level *.html is one page: index.html is the sidebar (veyra://ui/), <host>.html an internal tab page
