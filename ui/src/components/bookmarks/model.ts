@@ -98,11 +98,11 @@ export function flattenFolders(roots: TreeNode[], skip?: Set<number>): { node: T
   return out;
 }
 
-/** Host for display (any scheme with a host), else the URL. */
+/** "host/path" for http(s) URLs, else the whole URL (file:, veyra:, ...). */
 export function shortUrl(url: string): string {
   try {
     const u = new URL(url);
-    return u.host ? u.host.replace(/^www\./, '') + (u.pathname === '/' ? '' : u.pathname) : url;
+    return u.protocol.startsWith('http') ? u.host.replace(/^www\./, '') + (u.pathname === '/' ? '' : u.pathname) : url;
   } catch {
     return url;
   }
