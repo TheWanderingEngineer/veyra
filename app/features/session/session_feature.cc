@@ -156,7 +156,8 @@ void SessionFeature::ApplyBoot(const BootData& boot) {
           << (last_session_ ? last_session_->data.windows.size() : 0)
           << " windows / "
           << (last_session_ ? last_session_->data.TabCount() : 0) << " tabs"
-          << (last_is_previous_run_ ? "" : " (older run)") << ", "
+          << (last_session_ && !last_is_previous_run_ ? " (older run)" : "")
+          << ", "
           << model_.closed().size() << " recently closed";
 }
 
@@ -270,7 +271,14 @@ void SessionFeature::WriteNow() {
 }
 
 void SessionFeature::BroadcastChanged() {
-  if (host_) host_->Broadcast("session.changed", CefDictionaryValue::Create());
+  if (!host_) return;
+  // The window code adds |data| to one event per window. A dictionary from
+  // Create() is detached (invalidated) by the first window, which crashes the
+  // browser at the second one; a dictionary owned by |holder| is copied each
+  // time instead. Keep this until VeyraWindow::BroadcastEvent copies |data|.
+  CefRefPtr<CefDictionaryValue> holder = CefDictionaryValue::Create();
+  holder->SetDictionary("data", CefDictionaryValue::Create());
+  host_->Broadcast("session.changed", holder->GetDictionary("data"));
 }
 
 // ---------------------------------------------------------------------------
@@ -303,7 +311,16 @@ void SessionFeature::Reopen(const ClosedItem& item) {
     std::vector<std::string> urls = RestorableUrls(item.window, &active);
     if (!urls.empty()) host_->OpenWindow(urls, active);
   }
-  AfterChange(false);  // The recently-closed list changed.
+}
+
+void SessionFeature::ReopenLater(ClosedItem item) {
+  // In a fresh task, after the bridge reply / key handling.
+  std::weak_ptr<SessionFeature*> weak = self_;
+  PostToUi([weak, item = std::move(item)]() {
+    if (auto self = weak.lock(); self && !(*self)->shut_down_) {
+      (*self)->Reopen(item);
+    }
+  });
 }
 
 bool SessionFeature::LastSessionAvailable() const {
@@ -315,7 +332,8 @@ bool SessionFeature::OnShortcut(const TabInfo& active, int key, bool primary,
   if (!(primary && shift && !alt && key == 'T')) return false;
   // Ctrl+Shift+T: reopen the most recently closed tab or window.
   if (std::optional<ClosedItem> item = model_.TakeLatestClosed()) {
-    Reopen(*item);
+    AfterChange(false);  // The recently-closed list changed.
+    ReopenLater(std::move(*item));
   }
   return true;
 }
@@ -376,37 +394,49 @@ void SessionFeature::HandleRestoreLast(const BridgeRequest& request,
     return;
   }
   // Decide before opening windows: is the caller a lone new tab page whose
-  // window would be left empty-looking?
+  // window would be left empty-looking? (Tab ids are only unique within a
+  // window, so match the window too.)
+  const int caller_window = request.window_id;
+  const int caller_tab = request.tab_id;
   bool close_caller = false;
-  if (request.tab_id != 0) {
-    int caller_window = 0;
-    bool caller_is_ntp = false;
-    const std::vector<TabInfo> tabs = host_->AllTabs();
-    for (const TabInfo& t : tabs) {
-      if (t.tab_id == request.tab_id) {
-        caller_window = t.window_id;
-        caller_is_ntp = session::IsNewTabPageUrl(t.url);
-      }
-    }
+  if (caller_tab != 0) {
     int in_window = 0;
-    for (const TabInfo& t : tabs) in_window += t.window_id == caller_window;
-    close_caller = caller_window != 0 && caller_is_ntp && in_window == 1;
+    bool caller_is_ntp = false;
+    for (const TabInfo& t : host_->AllTabs()) {
+      if (t.window_id != caller_window) continue;
+      ++in_window;
+      if (t.tab_id == caller_tab) caller_is_ntp = session::IsNewTabPageUrl(t.url);
+    }
+    close_caller = caller_is_ntp && in_window == 1;
   }
   last_session_used_ = true;
-  const int opened = OpenSession(last_session_->data);
-  VLOG(1) << "session: restored " << opened << " windows on request";
   BroadcastChanged();
   ReplyOk(callback);
-  if (close_caller && opened > 0) {
+  // Open the windows in a fresh task, after the reply went out.
+  std::weak_ptr<SessionFeature*> weak = self_;
+  PostToUi([weak, data = last_session_->data, close_caller, caller_window,
+            caller_tab]() {
+    auto self = weak.lock();
+    if (!self || (*self)->shut_down_) return;
+    const int opened = (*self)->OpenSession(data);
+    VLOG(1) << "session: restored " << opened << " windows on request";
+    if (!close_caller || opened == 0) return;
     // After the new windows exist, so closing it never quits the app.
-    std::weak_ptr<SessionFeature*> weak = self_;
-    const int tab_id = request.tab_id;
-    PostToUi([weak, tab_id]() {
-      if (auto self = weak.lock(); self && (*self)->host_ && !(*self)->shut_down_) {
-        (*self)->host_->CloseTab(tab_id);
+    PostToUi([weak, caller_window, caller_tab]() {
+      auto s = weak.lock();
+      if (!s || !(*s)->host_ || (*s)->shut_down_) return;
+      FeatureHost& host = *(*s)->host_;
+      // FeatureHost::CloseTab(id) closes the first tab with that id in window
+      // order; only call it if that is the caller's tab.
+      for (const TabInfo& t : host.AllTabs()) {
+        if (t.tab_id != caller_tab) continue;
+        if (t.window_id == caller_window && session::IsNewTabPageUrl(t.url)) {
+          host.CloseTab(caller_tab);
+        }
+        break;
       }
     });
-  }
+  });
 }
 
 void SessionFeature::HandleRecentlyClosed(const BridgeRequest& request,
@@ -450,8 +480,9 @@ void SessionFeature::HandleReopen(const BridgeRequest& request,
     ReplyError(callback, 404, "no such recently closed item");
     return;
   }
-  Reopen(*item);
+  AfterChange(false);  // The recently-closed list changed.
   ReplyOk(callback);
+  ReopenLater(std::move(*item));
 }
 
 void SessionFeature::HandleGetStartup(BridgeCallback callback) {

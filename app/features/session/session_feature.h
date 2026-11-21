@@ -72,6 +72,8 @@ class SessionFeature : public Feature {
   // number of windows opened.
   int OpenSession(const session::SessionData& session);
   void Reopen(const session::ClosedItem& item);
+  // Reopen() in a posted task.
+  void ReopenLater(session::ClosedItem item);
   bool LastSessionAvailable() const;
 
   void HandleLastSession(BridgeCallback callback);
