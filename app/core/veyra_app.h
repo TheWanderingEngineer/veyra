@@ -6,7 +6,13 @@
 #include "include/cef_app.h"
 #include "include/wrapper/cef_message_router.h"
 
+#include <map>
+#include <string>
+
 namespace veyra {
+
+// extra_info key carrying the URL of the tab an extension popup was opened for.
+inline constexpr char kPopupForTabKey[] = "veyra_popup_for_tab";
 
 class VeyraApp : public CefApp,
                  public CefBrowserProcessHandler,
@@ -35,6 +41,9 @@ class VeyraApp : public CefApp,
 
   // CefRenderProcessHandler
   void OnWebKitInitialized() override;
+  void OnBrowserCreated(CefRefPtr<CefBrowser> browser,
+                        CefRefPtr<CefDictionaryValue> extra_info) override;
+  void OnBrowserDestroyed(CefRefPtr<CefBrowser> browser) override;
   void OnContextCreated(CefRefPtr<CefBrowser> browser,
                         CefRefPtr<CefFrame> frame,
                         CefRefPtr<CefV8Context> context) override;
@@ -49,6 +58,8 @@ class VeyraApp : public CefApp,
  private:
   // Renderer side of the UI bridge. Only created in renderer processes.
   CefRefPtr<CefMessageRouterRendererSide> renderer_router_;
+  // Renderer only: extension popup browser id -> owner tab URL.
+  std::map<int, std::string> popup_tabs_;
 
   IMPLEMENT_REFCOUNTING(VeyraApp);
 };

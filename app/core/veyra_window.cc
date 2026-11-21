@@ -1069,7 +1069,12 @@ void VeyraWindow::OpenExtensionPopup(const std::string& id) {
   // Anchor: the extension row under the address field (top of the sidebar).
   const CefRect sidebar = ui_view_->GetBoundsInScreen();
   const CefRect anchor(sidebar.x, sidebar.y + 84, sidebar.width, 36);
-  ExtensionPopup::Show(it->popup_url, anchor);
+  Tab* active = ActiveTab();
+  std::string owner_url;
+  if (active && active->browser) {
+    owner_url = active->browser->GetMainFrame()->GetURL().ToString();
+  }
+  ExtensionPopup::Show(it->popup_url, anchor, owner_url);
 }
 
 }  // namespace veyra

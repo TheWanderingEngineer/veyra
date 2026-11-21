@@ -1,6 +1,8 @@
 #include "app/core/settings.h"
 
+#include <filesystem>
 #include <string>
+#include <system_error>
 
 #include "app/platform/paths.h"
 
@@ -23,6 +25,12 @@ void ConfigureCefSettings(CefSettings& settings,
     CefString(&settings.root_cache_path) = root;
     // Phase 1: a single "Default" profile (multiple profiles: PRF-001).
     CefString(&settings.cache_path) = root + kSep + "Default";
+    // Chromium's own session restore re-creates every tab browser of the last
+    // run as a stray window (they pile up as duplicate tabs). Veyra restores
+    // sessions itself (SES-001), so Chromium's session files are discarded.
+    std::error_code ec;
+    std::filesystem::remove_all(
+        std::filesystem::u8path(root + kSep + "Default" + kSep + "Sessions"), ec);
     CefString(&settings.log_file) = root + kSep + "veyra_debug.log";
   }
   settings.log_severity = LOGSEVERITY_WARNING;

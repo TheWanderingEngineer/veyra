@@ -4,12 +4,90 @@
 #include "app/core/veyra_window.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_command_line.h"
+#include "include/cef_parser.h"
 #include "include/base/cef_callback.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "include/wrapper/cef_helpers.h"
 
 namespace veyra {
 namespace {
+
+// Injected into an extension popup page before its own scripts run. Redirects
+// chrome.tabs.query({active, currentWindow|lastFocusedWindow}) and
+// chrome.windows.getCurrent/getLastFocused (called from the popup page) to the
+// tab the popup was opened for. Needed because every Veyra tab and the popup
+// are separate Chromium windows. Background scripts are not affected.
+constexpr char kPopupTabShim[] = R"JS((() => {
+  // Owner tab as Veyra knows it (CEF browser ids are not extension tab ids,
+  // so the tab is matched by its URL; most recently created match wins).
+  const OWNER_URL = __VEYRA_OWNER_URL__;
+  const install = () => {
+    const c = globalThis.chrome;
+    if (!c || !c.tabs || !c.tabs.query) return false;
+    if (c.tabs.__veyraShim) return true;
+    const query = c.tabs.query.bind(c.tabs);
+    const self = location.origin;
+    const findOwner = () => new Promise((resolve) => {
+      query({}, (tabs) => {
+        void (c.runtime && c.runtime.lastError);
+        const matches = (tabs || []).filter((t) => t.url === OWNER_URL && !(t.url || '').startsWith(self));
+        matches.sort((a, b) => b.id - a.id);
+        resolve(matches[0]);
+      });
+    });
+    const wantsOwnerTab = (q) => !!q && q.active === true &&
+        (q.currentWindow === true || q.lastFocusedWindow === true) &&
+        q.windowId === undefined && q.url === undefined;
+    c.tabs.query = function (q, cb) {
+      if (!OWNER_URL || !wantsOwnerTab(q)) return cb === undefined ? query(q) : query(q, cb);
+      const p = findOwner().then((t) => {
+        console.debug('VEYRA_SHIM tabs.query ' + (t ? 'redirected' : 'no match'));
+        return t ? [t] : new Promise((r) => query(q, r));
+      });
+      if (typeof cb === 'function') { p.then(cb); return undefined; }
+      return p;
+    };
+    if (c.windows) {
+      for (const name of ['getCurrent', 'getLastFocused']) {
+        const orig = c.windows[name];
+        if (typeof orig !== 'function') continue;
+        const bound = orig.bind(c.windows);
+        c.windows[name] = function (a, b) {
+          const opts = typeof a === 'object' && a !== null ? a : {};
+          const cb = typeof a === 'function' ? a : b;
+          const p = findOwner().then((t) => t
+              ? new Promise((r) => c.windows.get(t.windowId, opts, (w) => { void (c.runtime && c.runtime.lastError); r(w); }))
+              : new Promise((r) => bound(opts, r)));
+          if (typeof cb === 'function') { p.then(cb); return undefined; }
+          return p;
+        };
+      }
+    }
+    Object.defineProperty(c.tabs, '__veyraShim', { value: true });
+    return true;
+  };
+  if (!install()) {
+    Promise.resolve().then(install);
+    document.addEventListener('readystatechange', install);
+  }
+})();)JS";
+
+void InstallPopupTabShim(CefRefPtr<CefV8Context> context,
+                         const std::string& owner_url) {
+  std::string code = kPopupTabShim;
+  const std::string marker = "__VEYRA_OWNER_URL__";
+  // Embed the URL as a JSON string literal (safe quoting).
+  CefRefPtr<CefValue> v = CefValue::Create();
+  v->SetString(owner_url);
+  code.replace(code.find(marker), marker.size(),
+               CefWriteJSON(v, JSON_WRITER_DEFAULT).ToString());
+  CefRefPtr<CefV8Value> result;
+  CefRefPtr<CefV8Exception> exception;
+  if (!context->Eval(code, "veyra://popup-tab-shim", 1, result, exception)) {
+    LOG(ERROR) << "Popup tab shim failed: "
+               << (exception ? exception->GetMessage().ToString() : "?");
+  }
+}
 
 // Client for browsers Chromium creates without Veyra asking — e.g. a tab
 // opened by an extension (chrome.tabs.create) shows up in a plain Chromium
@@ -131,9 +209,30 @@ void VeyraApp::OnWebKitInitialized() {
   renderer_router_ = CefMessageRouterRendererSide::Create(UiBridgeConfig());
 }
 
+void VeyraApp::OnBrowserCreated(CefRefPtr<CefBrowser> browser,
+                                CefRefPtr<CefDictionaryValue> extra_info) {
+  if (extra_info && extra_info->GetType(kPopupForTabKey) == VTYPE_STRING) {
+    popup_tabs_[browser->GetIdentifier()] =
+        extra_info->GetString(kPopupForTabKey).ToString();
+  }
+}
+
+void VeyraApp::OnBrowserDestroyed(CefRefPtr<CefBrowser> browser) {
+  popup_tabs_.erase(browser->GetIdentifier());
+}
+
 void VeyraApp::OnContextCreated(CefRefPtr<CefBrowser> browser,
                                 CefRefPtr<CefFrame> frame,
                                 CefRefPtr<CefV8Context> context) {
+  // Extension action popups (EXT-003): make "the active tab of the current
+  // window" mean the tab the popup was opened for, not the popup itself.
+  if (frame->IsMain()) {
+    auto it = popup_tabs_.find(browser->GetIdentifier());
+    if (it != popup_tabs_.end() && !it->second.empty() &&
+        frame->GetURL().ToString().rfind("chrome-extension://", 0) == 0) {
+      InstallPopupTabShim(context, it->second);
+    }
+  }
   // Only the internal UI origin gets the bridge function. The browser process
   // re-checks the origin of every query (SEC-006, SEC-009).
   if (renderer_router_ && IsUiUrl(frame->GetURL().ToString())) {

@@ -22,7 +22,10 @@ class ExtensionPopup : public CefWindowDelegate,
  public:
   // Opens |url|; |anchor| is the screen rect (DIP) the popup is placed next
   // to: to its right, top-aligned. Closes any popup already open.
-  static void Show(const std::string& url, const CefRect& anchor);
+  // |owner_url| is the URL of the tab the popup was opened for (used so the
+  // extension sees that tab as "current", see VeyraApp).
+  static void Show(const std::string& url, const CefRect& anchor,
+                   const std::string& owner_url);
   static void CloseCurrent();
 
   // CefWindowDelegate
@@ -69,6 +72,11 @@ class ExtensionPopup : public CefWindowDelegate,
   void OnBeforeClose(CefRefPtr<CefBrowser> browser) override;
 
   // CefDisplayHandler
+  bool OnConsoleMessage(CefRefPtr<CefBrowser> browser,
+                        cef_log_severity_t level,
+                        const CefString& message,
+                        const CefString& source,
+                        int line) override;
   bool OnAutoResize(CefRefPtr<CefBrowser> browser,
                     const CefSize& new_size) override;
 
@@ -79,16 +87,18 @@ class ExtensionPopup : public CefWindowDelegate,
                      bool* is_keyboard_shortcut) override;
 
  private:
-  ExtensionPopup(std::string url, const CefRect& anchor);
+  ExtensionPopup(std::string url, const CefRect& anchor, std::string owner_url);
   CefRect BoundsForSize(const CefSize& size) const;
 
   const std::string url_;
   const CefRect anchor_;
+  const std::string owner_url_;
   CefRefPtr<CefWindow> window_;
   CefRefPtr<CefBrowserView> view_;
   CefRefPtr<CefBrowser> browser_;
   bool closing_ = false;
   bool was_active_ = false;
+
 
   IMPLEMENT_REFCOUNTING(ExtensionPopup);
 };

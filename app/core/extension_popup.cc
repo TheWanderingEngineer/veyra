@@ -2,8 +2,10 @@
 
 #include <algorithm>
 
+#include "app/core/veyra_app.h"
 #include "app/core/veyra_window.h"
 #include "include/base/cef_logging.h"
+#include "include/cef_command_line.h"
 #include "include/views/cef_display.h"
 #include "include/views/cef_fill_layout.h"
 #include "include/wrapper/cef_helpers.h"
@@ -28,10 +30,12 @@ CefRefPtr<ExtensionPopup> g_current;
 }  // namespace
 
 // static
-void ExtensionPopup::Show(const std::string& url, const CefRect& anchor) {
+void ExtensionPopup::Show(const std::string& url,
+                          const CefRect& anchor,
+                          const std::string& owner_url) {
   CEF_REQUIRE_UI_THREAD();
   CloseCurrent();
-  g_current = new ExtensionPopup(url, anchor);
+  g_current = new ExtensionPopup(url, anchor, owner_url);
   CefWindow::CreateTopLevelWindow(g_current);
 }
 
@@ -43,8 +47,10 @@ void ExtensionPopup::CloseCurrent() {
   }
 }
 
-ExtensionPopup::ExtensionPopup(std::string url, const CefRect& anchor)
-    : url_(std::move(url)), anchor_(anchor) {}
+ExtensionPopup::ExtensionPopup(std::string url,
+                               const CefRect& anchor,
+                               std::string owner_url)
+    : url_(std::move(url)), anchor_(anchor), owner_url_(std::move(owner_url)) {}
 
 CefRect ExtensionPopup::BoundsForSize(const CefSize& size) const {
   const int w = std::clamp(size.width, kMinWidth, kMaxWidth);
@@ -65,8 +71,12 @@ void ExtensionPopup::OnWindowCreated(CefRefPtr<CefWindow> window) {
   VLOG(1) << "ExtensionPopup: window created for " << url_;
   window_->SetToFillLayout();
   // The only BrowserView in this window, so it may be Chrome style.
+  // Tell the popup's renderer which tab it belongs to (see VeyraApp: the
+  // popup is its own Chromium window, so "current tab" would be itself).
+  CefRefPtr<CefDictionaryValue> extra = CefDictionaryValue::Create();
+  extra->SetString(kPopupForTabKey, owner_url_);
   view_ = CefBrowserView::CreateBrowserView(this, url_, CefBrowserSettings(),
-                                            nullptr, nullptr, this);
+                                            extra, nullptr, this);
   window_->AddChildView(view_);
   window_->Show();
   view_->RequestFocus();
@@ -83,9 +93,12 @@ void ExtensionPopup::OnWindowActivationChanged(CefRefPtr<CefWindow> window,
   VLOG(1) << "ExtensionPopup: activation " << active;
   // Like Chrome: clicking anywhere else dismisses the popup — but only after
   // it has actually had focus (Windows may refuse to activate it at all).
+  // Tests: --veyra-test-keep-popups disables dismiss-on-focus-loss.
+  static const bool keep_open = CefCommandLine::GetGlobalCommandLine()->HasSwitch(
+      "veyra-test-keep-popups");
   if (active) {
     was_active_ = true;
-  } else if (was_active_) {
+  } else if (was_active_ && !keep_open) {
     CloseCurrent();
   }
 }
@@ -132,6 +145,17 @@ void ExtensionPopup::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
   VLOG(1) << "ExtensionPopup: browser closed";
   browser_ = nullptr;
   if (window_) window_->Close();
+}
+
+bool ExtensionPopup::OnConsoleMessage(CefRefPtr<CefBrowser> browser,
+                                      cef_log_severity_t level,
+                                      const CefString& message,
+                                      const CefString& source,
+                                      int line) {
+  // Diagnostics from the popup tab shim (verbose log only).
+  const std::string text = message.ToString();
+  if (text.rfind("VEYRA_SHIM", 0) == 0) VLOG(1) << text;
+  return false;
 }
 
 bool ExtensionPopup::OnAutoResize(CefRefPtr<CefBrowser> browser,
