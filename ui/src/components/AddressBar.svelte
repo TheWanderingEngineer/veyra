@@ -1,5 +1,7 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
+  import Suggestions from './omnibox/Suggestions.svelte';
+  import { deleteHistoryUrl, fetchSuggestions, matchTabs, type Inline, type Row } from './omnibox/suggest';
   import { onFocusAddress, send, ui } from '../lib/store.svelte';
   import { isHttp, splitUrl } from '../lib/url';
   import type { IconName } from '../lib/icons';
@@ -8,13 +10,25 @@
   let focused = $state(false);
   /** True while the field holds user edits that differ from the page URL. */
   let dirty = $state(false);
+  /** What the field shows while dirty (typed text, plus an inline completion or a selected row's URL). */
   let draft = $state('');
+
+  // Omnibox (OMN-002/003/009). |typed| is what the user typed; the field may show more (inline completion).
+  let typed = '';
+  let inline: Inline | null = null;
+  let rows: Row[] = $state.raw([]);
+  /** Index into rows, or -1: Enter uses the field text (or the inline completion). */
+  let selected = $state(-1);
+  let showList = $state(false);
+  let requestSeq = 0;
+  const LIST_ID = 'omnibox-suggestions';
 
   const url = $derived(ui.nav.url);
   const value = $derived(dirty ? draft : url);
   const parts = $derived(splitUrl(url));
   /** Unfocused and unedited: show the formatted URL (host emphasized) over a transparent input. */
   const formatted = $derived(!focused && !dirty && url !== '');
+  const open = $derived(focused && showList && rows.length > 0);
 
   const security: { icon: IconName; label: string; tone: string } = $derived.by(() => {
     if (url === '') return { icon: 'search', label: '', tone: 'neutral' };
@@ -29,6 +43,7 @@
     if (ui.activeId !== lastActiveId) {
       lastActiveId = ui.activeId;
       dirty = false;
+      closeList();
     }
   });
 
@@ -48,25 +63,182 @@
     }
   }
 
+  /** Shows |text| in the field; with |selectFrom|, selects from there to the end (the inline completion). */
+  function setField(text: string, selectFrom?: number): void {
+    draft = text;
+    dirty = true;
+    input.value = text;
+    if (selectFrom !== undefined) input.setSelectionRange(selectFrom, text.length);
+    else input.setSelectionRange(text.length, text.length);
+  }
+
+  function closeList(): void {
+    showList = false;
+    selected = -1;
+    rows = [];
+    inline = null;
+    requestSeq++;
+  }
+
+  /** Inline completion only extends input typed at the end of the field (not edits in the middle). */
+  function caretAtEnd(): boolean {
+    return input.selectionStart === input.value.length && input.selectionEnd === input.value.length;
+  }
+
+  async function suggest(text: string, allowInline: boolean): Promise<void> {
+    const seq = ++requestSeq;
+    const tabs = matchTabs(text);
+    if (text.trim() === '') {
+      closeList();
+      return;
+    }
+    let history: Row[] = [];
+    let next: Inline | null = null;
+    try {
+      const result = await fetchSuggestions(text);
+      history = result.history;
+      next = result.inline;
+    } catch (err) {
+      console.warn('[veyra] history.suggest failed', err);
+    }
+    // Drop stale replies: the user kept typing, picked a row or left the field.
+    if (seq !== requestSeq || typed !== text || !focused) return;
+    const tabUrls = new Set(tabs.map((t) => t.tab.url));
+    const merged: Row[] = [...tabs, ...history.filter((h) => h.kind === 'history' && !tabUrls.has(h.url))];
+    if (next && merged[0]?.kind === 'tab' && history[0]?.kind === 'history') {
+      // The row Enter opens (the inline completion's match) stays on top.
+      const top = merged.indexOf(history[0]);
+      if (top > 0) merged.unshift(...merged.splice(top, 1));
+    }
+    rows = merged.slice(0, 10);
+    selected = -1;
+    showList = true;
+    if (allowInline && next && input.value === text && caretAtEnd()) {
+      inline = next;
+      setField(text + next.completion, text.length);
+    } else {
+      inline = null;
+    }
+  }
+
+  function onInput(e: Event): void {
+    const ev = e as InputEvent;
+    const text = input.value;
+    // Backspace/Delete remove the completion and must not bring it back (OMN-002); so do edits mid-text.
+    const deleting = ev.inputType?.startsWith('delete') ?? false;
+    const allowInline = !deleting && !ev.isComposing && caretAtEnd();
+    // Typing the next character of the shown completion keeps it without waiting for the reply.
+    if (allowInline && inline && text.length === typed.length + 1 && text.startsWith(typed)) {
+      const c = text.slice(-1);
+      if (inline.completion.slice(0, 1).toLowerCase() === c.toLowerCase() && inline.completion.length > 1) {
+        inline = { completion: inline.completion.slice(1), url: inline.url };
+        typed = text;
+        setField(text + inline.completion, text.length);
+        selected = -1;
+        void suggest(text, true);
+        return;
+      }
+    }
+    inline = null;
+    typed = text;
+    draft = text;
+    dirty = true;
+    selected = -1;
+    void suggest(text, allowInline);
+  }
+
+  function pick(index: number, newTab = false): void {
+    const row = rows[index];
+    if (!row) return;
+    if (row.kind === 'tab') send('tabs.activate', { id: row.tab.id });
+    else if (newTab) send('tabs.new', { url: row.url });
+    else send('nav.go', { text: row.url });
+    finish();
+  }
+
+  function finish(): void {
+    closeList();
+    dirty = false;
+    input.blur();
+  }
+
+  /** Arrow keys: the field shows the selected row's URL; back at -1 it shows what was typed (plus inline). */
+  function moveSelection(delta: number): void {
+    if (!open) {
+      if (rows.length > 0) showList = true;
+      return;
+    }
+    const n = rows.length;
+    let i = selected + delta;
+    if (i < -1) i = n - 1;
+    if (i >= n) i = -1;
+    selected = i;
+    const row = rows[i];
+    if (row) setField(row.kind === 'tab' ? row.tab.url : row.url);
+    else if (inline) setField(typed + inline.completion, typed.length);
+    else setField(typed);
+  }
+
+  async function removeSelected(): Promise<void> {
+    const row = rows[selected];
+    if (row?.kind !== 'history') return;
+    const removed = row.url;
+    rows = rows.filter((r) => r !== row);
+    selected = Math.min(selected, rows.length - 1);
+    const now = rows[selected];
+    setField(now ? (now.kind === 'tab' ? now.tab.url : now.url) : typed);
+    try {
+      await deleteHistoryUrl(removed);
+    } catch (err) {
+      console.warn('[veyra] history.delete failed', err);
+    }
+    if (selected === -1) void suggest(typed, false);
+  }
+
   function onKeydown(e: KeyboardEvent): void {
     if (e.isComposing) return;
-    if (e.key === 'Enter') {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
+      moveSelection(e.key === 'ArrowDown' ? 1 : -1);
+    } else if (e.key === 'Delete' && e.shiftKey && open && selected >= 0) {
+      // OMN-009: remove the selected history suggestion.
+      e.preventDefault();
+      void removeSelected();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (open && selected >= 0) {
+        pick(selected, e.altKey);
+        return;
+      }
       const text = input.value;
       if (text.trim() === '') return;
-      // Raw text: the browser process decides between URL and search (OMN-001/OMN-015).
-      send('nav.go', { text });
-      dirty = false;
-      input.blur();
+      // With the inline completion shown, Enter opens the URL it stands for; otherwise the raw text goes to the
+      // browser process, which decides between URL and search (OMN-001/OMN-015).
+      const target = inline && text === typed + inline.completion ? inline.url : text;
+      if (e.altKey) send('tabs.new', { url: target });
+      else send('nav.go', { text: target });
+      finish();
     } else if (e.key === 'Escape') {
       e.preventDefault();
-      if (dirty || input.value !== url) {
+      if (open || inline) {
+        // First Escape: back to what was typed, list closed.
+        const text = typed;
+        closeList();
+        setField(text);
+      } else if (dirty || input.value !== url) {
         dirty = false;
         input.value = url;
         input.select();
       } else {
         input.blur();
       }
+    } else if (e.key === 'Tab' && open && inline && !e.shiftKey) {
+      // Tab accepts the inline completion (caret to the end) instead of leaving the field.
+      e.preventDefault();
+      typed = input.value;
+      inline = null;
+      input.setSelectionRange(typed.length, typed.length);
+      void suggest(typed, false);
     }
   }
 
@@ -81,49 +253,65 @@
 
 <svelte:window onkeydown={onGlobalKeydown} />
 
-<div class="field" class:focused>
-  <span class="security {security.tone}" role={security.label ? 'img' : undefined} aria-label={security.label || undefined} title={security.label || undefined}>
-    <Icon name={security.icon} size={14} />
-  </span>
-  <div class="text">
-    <input
-      bind:this={input}
-      class:masked={formatted}
-      type="text"
-      {value}
-      placeholder="Search or enter address"
-      aria-label="Address and search bar"
-      autocomplete="off"
-      autocapitalize="off"
-      spellcheck="false"
-      enterkeyhint="go"
-      onfocus={() => {
-        focused = true;
-        input.select();
-      }}
-      onblur={() => (focused = false)}
-      onmousedown={onMousedown}
-      oninput={() => {
-        draft = input.value;
-        dirty = true;
-      }}
-      onkeydown={onKeydown}
-    />
-    {#if formatted}
-      <div class="display" aria-hidden="true">
-        {#if parts.host}<span class="host">{parts.host}</span><span class="rest">{parts.rest}</span>{:else}<span class="host">{parts.rest}</span>{/if}
-      </div>
-    {/if}
+<div class="omnibox">
+  <div class="field" class:focused class:open>
+    <span class="security {security.tone}" role={security.label ? 'img' : undefined} aria-label={security.label || undefined} title={security.label || undefined}>
+      <Icon name={security.icon} size={14} />
+    </span>
+    <div class="text">
+      <input
+        bind:this={input}
+        class:masked={formatted}
+        type="text"
+        {value}
+        placeholder="Search or enter address"
+        aria-label="Address and search bar"
+        role="combobox"
+        aria-autocomplete="both"
+        aria-expanded={open}
+        aria-controls={LIST_ID}
+        aria-activedescendant={open && selected >= 0 ? `${LIST_ID}-${selected}` : undefined}
+        autocomplete="off"
+        autocapitalize="off"
+        spellcheck="false"
+        enterkeyhint="go"
+        onfocus={() => {
+          focused = true;
+          input.select();
+        }}
+        onblur={() => {
+          focused = false;
+          closeList();
+        }}
+        onmousedown={onMousedown}
+        oninput={onInput}
+        onkeydown={onKeydown}
+      />
+      {#if formatted}
+        <div class="display" aria-hidden="true">
+          {#if parts.host}<span class="host">{parts.host}</span><span class="rest">{parts.rest}</span>{:else}<span class="host">{parts.rest}</span>{/if}
+        </div>
+      {/if}
+    </div>
   </div>
+  {#if open}
+    <div class="dropdown">
+      <Suggestions {rows} {selected} id={LIST_ID} onpick={pick} onhover={(i) => (selected = i)} />
+    </div>
+  {/if}
 </div>
 
 <style>
+  .omnibox {
+    position: relative;
+    z-index: 5;
+    margin: 0 var(--space-2) var(--space-2);
+  }
   .field {
     display: flex;
     align-items: center;
     gap: var(--space-2);
     height: var(--control-h);
-    margin: 0 var(--space-2) var(--space-2);
     padding: 0 var(--space-2) 0 10px;
     border-radius: var(--radius-lg);
     background: var(--surface-hover);
@@ -140,6 +328,20 @@
     box-shadow:
       inset 0 0 0 var(--border-w) var(--border-strong),
       0 0 0 var(--focus-w) var(--focus-ring);
+  }
+
+  .dropdown {
+    position: absolute;
+    top: calc(100% + var(--space-1));
+    right: 0;
+    left: 0;
+    max-height: min(480px, calc(100vh - 120px));
+    overflow-y: auto;
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    box-shadow:
+      inset 0 0 0 var(--border-w) var(--border-strong),
+      0 8px 24px rgb(0 0 0 / 0.18);
   }
 
   .security {
