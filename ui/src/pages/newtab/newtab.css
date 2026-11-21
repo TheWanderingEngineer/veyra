@@ -1,0 +1,45 @@
+/* New tab page globals (component styles are scoped in each .svelte file). */
+
+/* Muted placeholder tints for letter tiles (decorative; the letter carries the information). */
+.mono-0 { background: var(--mono-0-bg); color: var(--mono-0-fg); }
+.mono-1 { background: var(--mono-1-bg); color: var(--mono-1-fg); }
+.mono-2 { background: var(--mono-2-bg); color: var(--mono-2-fg); }
+.mono-3 { background: var(--mono-3-bg); color: var(--mono-3-fg); }
+.mono-4 { background: var(--mono-4-bg); color: var(--mono-4-fg); }
+.mono-5 { background: var(--mono-5-bg); color: var(--mono-5-fg); }
+
+/* Background presets (local CSS only, no images). Deep enough for white text in both themes (>= 4.5:1 at every
+   stop); a soft highlight at the top keeps them from looking flat. Used by the page and the swatches. */
+.bg-dusk,
+.bg-ocean,
+.bg-forest,
+.bg-ember,
+.bg-graphite {
+  --glow: radial-gradient(120% 70% at 18% 0%, rgb(255 255 255 / 0.1), transparent 60%);
+  --shade: linear-gradient(transparent, transparent);
+  background-attachment: fixed;
+}
+.bg-dusk { background-image: var(--shade), var(--glow), linear-gradient(160deg, #241f5c 0%, #4b3fd1 58%, #7a5ad6 100%); }
+.bg-ocean { background-image: var(--shade), var(--glow), linear-gradient(160deg, #0b2740 0%, #135a72 58%, #1f7a8c 100%); }
+.bg-forest { background-image: var(--shade), var(--glow), linear-gradient(160deg, #0f231d 0%, #1d4a3b 58%, #2d6a50 100%); }
+.bg-ember { background-image: var(--shade), var(--glow), linear-gradient(160deg, #26111f 0%, #742c3a 58%, #ad513a 100%); }
+.bg-graphite { background-image: var(--shade), var(--glow), linear-gradient(160deg, #121118 0%, #262531 58%, #3a3946 100%); }
+
+@media (prefers-color-scheme: dark) {
+  .bg-dusk,
+  .bg-ocean,
+  .bg-forest,
+  .bg-ember,
+  .bg-graphite {
+    --shade: linear-gradient(rgb(0 0 0 / 0.28), rgb(0 0 0 / 0.28));
+  }
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
