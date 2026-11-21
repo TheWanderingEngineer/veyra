@@ -126,6 +126,9 @@ class Feature {
   virtual void OnTabTitleChanged(const TabInfo& info) {}
   // |last_window|: the app is quitting (the window was the last one).
   virtual void OnWindowClosed(int window_id, bool last_window) {}
+  // The whole app is about to quit (e.g. macOS Quit closes every window at
+  // once): windows closing after this are part of the session, not "closed".
+  virtual void OnQuitRequested() {}
 
   // A Ctrl/Cmd or Alt key combination that no core shortcut handled, in any
   // window (sidebar or tab focused). |active| is that window's active tab

@@ -250,7 +250,6 @@ class VeyraWindow : public CefWindowDelegate,
 
   std::vector<std::unique_ptr<Tab>> tabs_;
   int active_tab_id_ = 0;
-  int next_tab_id_ = 1;
   bool closing_ = false;
   // --veyra-alloy-tabs: fallback to Alloy-style tab browsers.
   bool alloy_tabs_ = false;

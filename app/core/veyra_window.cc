@@ -47,6 +47,8 @@ constexpr int kVkF12 = 0x7B;
 
 int g_window_count = 0;
 int g_next_window_id = 1;
+// Tab ids are unique across all windows (features rely on it).
+int g_next_tab_id = 1;
 // Every live VeyraWindow, in creation order (features see this order).
 std::vector<VeyraWindow*>& AllWindows() {
   static std::vector<VeyraWindow*> windows;
@@ -129,6 +131,9 @@ void VeyraWindow::Create(std::vector<std::string> urls, int active_index) {
 // static
 void VeyraWindow::CloseAll() {
   CEF_REQUIRE_UI_THREAD();
+  // Every window closes now: features keep the whole session, not just the
+  // last window to close.
+  FeatureRegistry::Get().ForEach([](Feature& f) { f.OnQuitRequested(); });
   const auto windows = OpenWindows();  // Copy: Close() mutates the list.
   for (const auto& window : windows) window->Close();
 }
@@ -434,7 +439,7 @@ void VeyraWindow::ApplyTabVisibility() {
 void VeyraWindow::NewTab(const std::string& url, bool activate) {
   if (closing_) return;
   auto tab = std::make_unique<Tab>();
-  tab->id = next_tab_id_++;
+  tab->id = g_next_tab_id++;
   tab->url = url;
   tab->title = "New Tab";
   const int id = tab->id;
@@ -809,7 +814,11 @@ bool VeyraWindow::OnPreKeyEvent(CefRefPtr<CefBrowser> browser,
   // KEY-001 subset for the spike.
   if (primary && !alt) {
     switch (key) {
-      case 'T': NewTab(kNewTabUrl, true); FocusAddressField(); return true;
+      case 'T':
+        if (shift) break;  // Ctrl+Shift+T: reopen closed tab (session feature).
+        NewTab(kNewTabUrl, true);
+        FocusAddressField();
+        return true;
       case 'W': CloseTab(active_tab_id_); return true;
       case 'L': FocusAddressField(); return true;
       case 'R':
@@ -1153,7 +1162,9 @@ void VeyraWindow::BroadcastEvent(const std::string& name,
                                  CefRefPtr<CefDictionaryValue> data) {
   CefRefPtr<CefDictionaryValue> event = CefDictionaryValue::Create();
   event->SetString("event", name);
-  event->SetDictionary("data", data ? data : CefDictionaryValue::Create());
+  // Copy: SetDictionary takes ownership of an unowned value and invalidates
+  // it, and the same |data| goes to every window.
+  event->SetDictionary("data", data ? data->Copy(false) : CefDictionaryValue::Create());
   CefRefPtr<CefValue> value = CefValue::Create();
   value->SetDictionary(event);
   const std::string json = CefWriteJSON(value, JSON_WRITER_DEFAULT);
