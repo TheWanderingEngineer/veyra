@@ -19,10 +19,18 @@ inline constexpr std::string_view kDefaultSearchTemplate =
 //  - localhost, IP addresses and .local/.test/.internal/.localhost hosts are
 //    treated as navigations over http:// (OMN-015).
 //  - Other host-like input gets https:// (SEC-020).
-//  - Everything else becomes a search using |search_template|.
-std::string ResolveNavigationInput(
-    std::string_view text,
-    std::string_view search_template = kDefaultSearchTemplate);
+//  - Everything else becomes a search using |search_template|
+//    (CurrentSearchTemplate() when omitted).
+std::string ResolveNavigationInput(std::string_view text);
+std::string ResolveNavigationInput(std::string_view text,
+                                   std::string_view search_template);
+
+// The process-wide search template used by the one-argument
+// ResolveNavigationInput() (address bar, nav.go, tabs.new, start URLs). The
+// settings feature sets it from the "search.engine" pref (OMN-005); an empty
+// template restores kDefaultSearchTemplate. Thread-safe.
+void SetSearchTemplate(std::string_view search_template);
+std::string CurrentSearchTemplate();
 
 // application/x-www-form-urlencoded style encoding of a query component.
 std::string EncodeQueryComponent(std::string_view text);
