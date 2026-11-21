@@ -606,7 +606,9 @@ void BookmarksFeature::HandleCommand(const BridgeRequest& request,
       return bad("'current' opens exactly one bookmark");
     }
     const int tab_id = request.tab_id;
-    if (!PostStore([this, callback, ids, disposition, tab_id](BookmarkStore& store) {
+    // "Open in new window" from a private window stays private (INC-001).
+    const bool is_private = request.is_private;
+    if (!PostStore([this, callback, ids, disposition, tab_id, is_private](BookmarkStore& store) {
           auto urls = std::make_shared<std::vector<std::string>>();
           for (int64_t id : ids) {
             std::optional<Node> node = store.Get(id);
@@ -615,10 +617,10 @@ void BookmarksFeature::HandleCommand(const BridgeRequest& request,
               urls->push_back(node->url);
             }
           }
-          PostUi([callback, urls, disposition, tab_id](BookmarksFeature& self) {
+          PostUi([callback, urls, disposition, tab_id, is_private](BookmarksFeature& self) {
             if (urls->empty() || !self.host_) return ReplyError(callback, 404, "not found");
             if (disposition == OpenDisposition::kNewWindow) {
-              self.host_->OpenWindow(*urls, 0);
+              self.host_->OpenWindow(*urls, 0, is_private);
             } else {
               for (size_t i = 0; i < urls->size(); ++i) {
                 // Several bookmarks: the first in front, the rest behind it.

@@ -37,6 +37,8 @@ type Call = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
 
 /** Internal pages: call once from the page's main.ts, before mounting. */
 export function initPageTheme(): void {
+  // Private window (INC-003): the browser serves the page with <html data-private>; the tint is a lazy chunk.
+  if (document.documentElement.hasAttribute('data-private')) void import('../styles/private.css');
   if (typeof window.cefQuery !== 'function') return; // `npm run dev`: follow the OS.
   const bridge = connectPage();
   const refresh = () =>
