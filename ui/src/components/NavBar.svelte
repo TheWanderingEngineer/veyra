@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
+  import BookmarkStar from './bookmarks/BookmarkStar.svelte';
   import { send, ui } from '../lib/store.svelte';
 
   const hasTab = $derived(ui.activeId !== null);
@@ -37,6 +38,9 @@
   >
     <Icon name={ui.nav.loading ? 'stop' : 'reload'} />
   </button>
+  <!-- Bookmark the current page (BMK-001, Ctrl+D); right end of the row. -->
+  <span class="spacer"></span>
+  <BookmarkStar />
 </div>
 
 <style>
@@ -46,5 +50,11 @@
     gap: var(--space-1);
     height: 36px;
     padding: 0 var(--space-2);
+    /* Above the tab list so the bookmark editor can drop down over it. */
+    position: relative;
+    z-index: 6;
+  }
+  .spacer {
+    flex: 1;
   }
 </style>
