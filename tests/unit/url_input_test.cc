@@ -73,3 +73,17 @@ TEST(UrlInput, EncodesUtf8) {
             "%D9%85%D8%B1%D8%AD%D8%A8%D8%A7");
   EXPECT_EQ(EncodeQueryComponent("a&b=c"), "a%26b%3Dc");
 }
+
+TEST(UrlInput, ProcessWideSearchTemplate) {
+  EXPECT_EQ(veyra::CurrentSearchTemplate(), veyra::kDefaultSearchTemplate);
+  veyra::SetSearchTemplate("https://www.startpage.com/sp/search?query={q}");
+  EXPECT_EQ(ResolveNavigationInput("two words"),
+            "https://www.startpage.com/sp/search?query=two+words");
+  // URLs are unaffected; an explicit template still wins.
+  EXPECT_EQ(ResolveNavigationInput("example.com"), "https://example.com");
+  EXPECT_EQ(ResolveNavigationInput("x", "https://e.test/?q={q}"),
+            "https://e.test/?q=x");
+  // Empty restores the default.
+  veyra::SetSearchTemplate("");
+  EXPECT_EQ(ResolveNavigationInput("cats"), std::string(kSearch) + "cats");
+}

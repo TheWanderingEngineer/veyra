@@ -1,0 +1,47 @@
+// "settings" feature: the bridge behind veyra://settings/ (UI-020) on top of
+// the typed prefs store (app/services/prefs/prefs.h), plus the two settings
+// it owns and applies live:
+//   appearance.theme  "system" | "light" | "dark"   (THM-001)
+//   search.engine     built-in engine id            (OMN-005)
+//
+// Bridge (docs/bridge/settings.md):
+//   settings.getAll / set / reset   sidebar, veyra://settings
+//   settings.getTheme               sidebar, every internal page
+//   event settings.changed {key, value}  after every change of any pref
+//
+// Validation and the engine list live in core/settings_schema.h (CEF-free).
+
+#pragma once
+
+#include <string_view>
+
+#include "app/features/feature.h"
+
+namespace veyra {
+
+class SettingsFeature : public Feature {
+ public:
+  SettingsFeature();
+  ~SettingsFeature() override;
+
+  std::string_view name() const override { return "settings"; }
+  void Start(FeatureHost& host) override;
+  void Shutdown() override;
+  bool AllowCommandFromPage(std::string_view page_host,
+                            std::string_view cmd) const override;
+  void HandleCommand(const BridgeRequest& request,
+                     BridgeCallback callback) override;
+
+ private:
+  void GetAll(BridgeCallback callback);
+  void Set(const BridgeRequest& request, BridgeCallback callback);
+  void Reset(const BridgeRequest& request, BridgeCallback callback);
+  void ClearBrowsingData(const BridgeRequest& request, BridgeCallback callback);
+  // Prefs observer: applies the owned settings and broadcasts the change.
+  void OnPrefChanged(const std::string& key);
+
+  FeatureHost* host_ = nullptr;
+  int observer_id_ = 0;
+};
+
+}  // namespace veyra

@@ -1,0 +1,175 @@
+// Data layer of veyra://settings/: typed wrappers around the page bridge. Every reply is untrusted input and is
+// validated here. Contracts: docs/bridge/settings.md, history.md, session.md, newtab.md, about.md. Commands of
+// features that are not built yet fail (404); the page then hides or disables that part.
+import { connectPage, type PageEvent } from '../../lib/page-bridge';
+
+export type PrefValue = boolean | number | string;
+
+export interface Pref {
+  key: string;
+  value: PrefValue;
+  default: PrefValue;
+  type: 'bool' | 'int' | 'string';
+  editable: boolean;
+  choices: string[] | null;
+}
+
+export interface Engine {
+  id: string;
+  name: string;
+  template: string;
+}
+
+export interface AllSettings {
+  prefs: Map<string, Pref>;
+  engines: Engine[];
+}
+
+export type StartupMode = 'newtab' | 'restore' | 'pages';
+
+export interface Startup {
+  mode: StartupMode;
+  pages: string[];
+}
+
+export interface HistorySettings {
+  retentionDays: number;
+  excludedHosts: string[];
+}
+
+export type NtpStyle = 'search' | 'minimal' | 'clock';
+
+/** The new tab page options this page edits (newtab.getConfig has more). */
+export interface NtpConfig {
+  style: NtpStyle;
+  clock24h: boolean;
+  greetingName: string;
+  recentlyClosed: boolean;
+  /** shortcuts/topSites of the "search" and "clock" styles. */
+  tiles: Record<'search' | 'clock', { shortcuts: boolean; topSites: boolean }>;
+}
+
+export interface Version {
+  veyra: string;
+  chromium: string;
+  cef: string;
+}
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isPrefValue = (v: unknown): v is PrefValue =>
+  typeof v === 'boolean' || typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v));
+const str = (v: unknown, max: number): string => (typeof v === 'string' ? v.slice(0, max) : '');
+const bool = (v: unknown, fallback: boolean): boolean => (typeof v === 'boolean' ? v : fallback);
+
+function parsePref(v: unknown): Pref | null {
+  if (!isObj(v) || typeof v.key !== 'string' || v.key.length === 0 || v.key.length > 128) return null;
+  if (!isPrefValue(v.value)) return null;
+  const type = v.type === 'bool' || v.type === 'int' || v.type === 'string' ? v.type : null;
+  if (!type) return null;
+  const choices = Array.isArray(v.choices)
+    ? v.choices.filter((c): c is string => typeof c === 'string' && c.length <= 64)
+    : null;
+  return {
+    key: v.key,
+    value: v.value,
+    default: isPrefValue(v.default) ? v.default : v.value,
+    type,
+    editable: v.editable === true,
+    choices,
+  };
+}
+
+export function parseAll(reply: unknown): AllSettings {
+  if (!isObj(reply) || !Array.isArray(reply.items)) throw new Error('malformed settings.getAll reply');
+  const prefs = new Map<string, Pref>();
+  for (const raw of reply.items) {
+    const p = parsePref(raw);
+    if (p) prefs.set(p.key, p);
+  }
+  const engines: Engine[] = [];
+  for (const e of Array.isArray(reply.searchEngines) ? reply.searchEngines : []) {
+    if (isObj(e) && typeof e.id === 'string' && typeof e.name === 'string' && typeof e.template === 'string') {
+      engines.push({ id: e.id.slice(0, 64), name: e.name.slice(0, 64), template: e.template.slice(0, 2048) });
+    }
+  }
+  return { prefs, engines };
+}
+
+function parseKeyValue(reply: unknown): { key: string; value: PrefValue } {
+  if (!isObj(reply) || typeof reply.key !== 'string' || !isPrefValue(reply.value)) {
+    throw new Error('malformed settings reply');
+  }
+  return { key: reply.key, value: reply.value };
+}
+
+function parseStartup(reply: unknown): Startup {
+  if (!isObj(reply)) throw new Error('malformed session.getStartup reply');
+  const mode = reply.mode === 'restore' || reply.mode === 'pages' ? reply.mode : 'newtab';
+  const pages = Array.isArray(reply.pages)
+    ? reply.pages.filter((p): p is string => typeof p === 'string' && p.length > 0 && p.length <= 2048).slice(0, 20)
+    : [];
+  return { mode, pages };
+}
+
+function parseHistorySettings(reply: unknown): HistorySettings {
+  if (!isObj(reply) || typeof reply.retentionDays !== 'number' || !Array.isArray(reply.excludedHosts)) {
+    throw new Error('malformed history.getSettings reply');
+  }
+  return {
+    retentionDays: reply.retentionDays,
+    excludedHosts: reply.excludedHosts.filter((h): h is string => typeof h === 'string' && h.length <= 253),
+  };
+}
+
+function parseNtp(reply: unknown): NtpConfig {
+  if (!isObj(reply)) throw new Error('malformed newtab.getConfig reply');
+  const tiles = (raw: unknown, fallback: boolean) => {
+    const o = isObj(raw) ? raw : {};
+    return { shortcuts: bool(o.shortcuts, fallback), topSites: bool(o.topSites, fallback) };
+  };
+  return {
+    style: reply.style === 'minimal' || reply.style === 'clock' ? reply.style : 'search',
+    clock24h: bool(reply.clock24h, true),
+    greetingName: str(reply.greetingName, 40),
+    recentlyClosed: bool(reply.recentlyClosed, false),
+    tiles: { search: tiles(reply.search, true), clock: tiles(reply.clock, true) },
+  };
+}
+
+function parseVersion(reply: unknown): Version {
+  if (!isObj(reply)) throw new Error('malformed about.version reply');
+  return { veyra: str(reply.veyra, 64), chromium: str(reply.chromium, 64), cef: str(reply.cef, 128) };
+}
+
+// The dev mock is a separate chunk, only fetched outside CEF (`npm run dev`).
+const bridge = connectPage(async (cmd, args) => (await import('./devMock')).devMock(cmd, args));
+
+export const isMock = bridge.mock;
+
+export const api = {
+  all: async () => parseAll(await bridge.call('settings.getAll')),
+  set: async (key: string, value: PrefValue) => parseKeyValue(await bridge.call('settings.set', { key, value })),
+  reset: async (key: string) => parseKeyValue(await bridge.call('settings.reset', { key })),
+  clearBrowsingData: (what: { cookies: boolean; cache: boolean }) => bridge.call('settings.clearBrowsingData', what),
+
+  startup: async () => parseStartup(await bridge.call('session.getStartup')),
+  setStartup: (mode: StartupMode, pages?: string[]) =>
+    bridge.call('session.setStartup', pages ? { mode, pages } : { mode }),
+
+  history: async () => parseHistorySettings(await bridge.call('history.getSettings')),
+  setRetention: (days: number) => bridge.call('history.setRetention', { days }),
+  excludeHost: (host: string) => bridge.call('history.addExcludedHost', { host }),
+  includeHost: (host: string) => bridge.call('history.removeExcludedHost', { host }),
+  clearHistory: () => bridge.call('history.clearAll'),
+  deleteHistoryRange: (from: number, to: number) => bridge.call('history.deleteRange', { from, to }),
+
+  newtab: async () => parseNtp(await bridge.call('newtab.getConfig')),
+  setNewtab: async (partial: Record<string, unknown>) => parseNtp(await bridge.call('newtab.setConfig', partial)),
+
+  version: async () => parseVersion(await bridge.call('about.version')),
+
+  onEvent(listener: (e: PageEvent) => void): void {
+    bridge.subscribe(listener);
+  },
+};
