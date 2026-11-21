@@ -1,4 +1,4 @@
-# Veyra sidebar UI (`ui/`)
+﻿# Veyra sidebar UI (`ui/`)
 
 The browser-chrome sidebar for Phase 1: navigation buttons, address field, vertical tab list and footer.
 CEF renders it from `veyra://ui/index.html` in a CEF Views browser view (about 260 px wide, full window height).
@@ -55,7 +55,7 @@ should send the same policy as a response header (see `BRIDGE.md`).
 
 ## Budgets (PERF-013)
 
-Production JS ≤ 60 KB and CSS ≤ 20 KB, minified and uncompressed, enforced by `npm run build`. Build at the time of
+Production JS â‰¤ 60 KB and CSS â‰¤ 20 KB, minified and uncompressed, enforced by `npm run build`. Build at the time of
 writing: JS **57.8 KB** (entry chunk, mostly the Svelte 5 runtime), CSS **10.3 KB**,
 HTML 1 KB, plus the 4.8 KB mock chunk that CEF never loads.
 
@@ -76,7 +76,7 @@ ui/
       AddressBar.svelte   address field: formatted URL, security icon, Enter/Esc, Ctrl/Cmd+L
       TabList.svelte      vertical tab list (ARIA tablist, roving tabindex, keyboard), New tab row
       Favicon.svelte      data: favicon, letter placeholder, loading spinner
-      ExtensionBar.svelte extension action buttons above the footer + "Extensions" (manage) button (EXT-003)
+      ExtensionBar.svelte extension action buttons under the address field + "Extensions" (manage) button (EXT-003)
       Footer.svelte       Fold lockup, ambient sounds + settings placeholders (disabled)
       Icon.svelte         renders icons from lib/icons.ts
     lib/
@@ -95,7 +95,7 @@ ui/
 - Tokens follow `branding/BRAND.md`: Indigo `#4B3FD1` accent on Paper `#F7F7FA` (light), Iris `#A49BFF` on Ink `#13121A`
   (dark), Slate/Fog secondary text, the accent ramp for the active-tab tint (100) and focus ring (500 light / 400 dark).
   Theme follows `prefers-color-scheme` (THM-001 "System").
-- Compact density (UI-008): 32 px rows and fields, 28 px icon buttons, 24 px close buttons. Every target is at least 24×24 (A11Y-005).
+- Compact density (UI-008): 32 px rows and fields, 28 px icon buttons, 24 px close buttons. Every target is at least 24Ã—24 (A11Y-005).
 - System font stack (Segoe UI Variable, SF Pro through `system-ui`/`-apple-system`).
 - Motion: 100/180/250 ms tokens. Tab add fades in and moves up slightly, tab remove fades out and slides left, the rows below
   slide up (FLIP, transform/opacity only). With `prefers-reduced-motion` these become short fades. The first

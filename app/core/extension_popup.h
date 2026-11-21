@@ -21,7 +21,7 @@ class ExtensionPopup : public CefWindowDelegate,
                        public CefKeyboardHandler {
  public:
   // Opens |url|; |anchor| is the screen rect (DIP) the popup is placed next
-  // to: to its right, bottom-aligned. Closes any popup already open.
+  // to: to its right, top-aligned. Closes any popup already open.
   static void Show(const std::string& url, const CefRect& anchor);
   static void CloseCurrent();
 

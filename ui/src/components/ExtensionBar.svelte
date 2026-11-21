@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Extension action buttons (EXT-003), above the footer. Popups are positioned by the native side.
+  // Extension action buttons (EXT-003), under the address field. Popups are positioned by the native side.
   import Favicon from './Favicon.svelte';
   import Icon from './Icon.svelte';
   import { send, ui } from '../lib/store.svelte';
@@ -31,8 +31,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-1);
-    padding: var(--space-1) var(--space-2);
-    border-top: var(--border-w) solid var(--border);
+    padding: 0 var(--space-2) var(--space-1);
   }
   /* De-emphasized: extension without a popup. Shape and tooltip carry the state too (A11Y-005). */
   [aria-disabled='true'] :global(.favicon) {

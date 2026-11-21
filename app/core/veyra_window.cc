@@ -1049,10 +1049,9 @@ void VeyraWindow::OpenExtensionPopup(const std::string& id) {
   auto it = std::find_if(extensions_.begin(), extensions_.end(),
                          [&](const ExtensionInfo& e) { return e.id == id; });
   if (it == extensions_.end() || it->popup_url.empty() || !ui_view_) return;
-  // Anchor: the lower part of the sidebar, where the extension row sits.
+  // Anchor: the extension row under the address field (top of the sidebar).
   const CefRect sidebar = ui_view_->GetBoundsInScreen();
-  const CefRect anchor(sidebar.x, sidebar.y + sidebar.height - 120,
-                       sidebar.width, 80);
+  const CefRect anchor(sidebar.x, sidebar.y + 84, sidebar.width, 36);
   ExtensionPopup::Show(it->popup_url, anchor);
 }
 

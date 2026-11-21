@@ -22,9 +22,10 @@
 <aside class="sidebar" aria-label="Browser sidebar">
   <NavBar />
   <AddressBar />
+  <!-- Extensions sit with the other browser controls, right under the address field. -->
+  <ExtensionBar />
   <TabList />
   {#if ui.mock}<p class="mock-badge" title="window.cefQuery is not available; using the development mock">Mock bridge</p>{/if}
-  <ExtensionBar />
   <Footer />
 </aside>
 

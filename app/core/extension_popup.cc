@@ -50,7 +50,7 @@ CefRect ExtensionPopup::BoundsForSize(const CefSize& size) const {
   const int w = std::clamp(size.width, kMinWidth, kMaxWidth);
   const int h = std::clamp(size.height, kMinHeight, kMaxHeight);
   int x = anchor_.x + anchor_.width + kGap;
-  int y = anchor_.y + anchor_.height - h;  // Bottom-aligned to the anchor.
+  int y = anchor_.y;  // Top-aligned with the extension row.
   if (CefRefPtr<CefDisplay> display =
           CefDisplay::GetDisplayMatchingBounds(anchor_, false)) {
     const CefRect area = display->GetWorkArea();
