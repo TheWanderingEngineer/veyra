@@ -1,0 +1,58 @@
+// Single reactive store for the sidebar. The browser process is the source of truth: every `state`
+// event replaces the whole snapshot; the UI never mutates tabs locally.
+import { tick } from 'svelte';
+import { connect, type Bridge } from './bridge';
+import { enableMotion } from './motion';
+import type { CommandArgs, CommandName, NavState, Tab } from './types';
+
+class UiState {
+  /** True once the first snapshot has arrived. */
+  connected = $state(false);
+  mock = $state(false);
+  /** Replaced wholesale by every snapshot, so no deep reactivity is needed ($state.raw). */
+  tabs: Tab[] = $state.raw([]);
+  activeId: number | null = $state(null);
+  nav: NavState = $state.raw({ canGoBack: false, canGoForward: false, loading: false, url: '', secure: false });
+}
+
+export const ui = new UiState();
+
+let bridge: Bridge | null = null;
+const focusAddressListeners = new Set<() => void>();
+
+/** Sends a command. Never rejects: resolves false (and logs) on failure; the next snapshot shows the real state. */
+export function send<K extends CommandName>(cmd: K, args: CommandArgs[K]): Promise<boolean> {
+  if (!bridge) return Promise.resolve(false);
+  return bridge.send(cmd, args).then(
+    () => true,
+    (err: unknown) => {
+      console.warn('[veyra]', err);
+      return false;
+    },
+  );
+}
+
+export function onFocusAddress(listener: () => void): () => void {
+  focusAddressListeners.add(listener);
+  return () => focusAddressListeners.delete(listener);
+}
+
+export async function start(): Promise<void> {
+  bridge = await connect();
+  ui.mock = bridge.mock;
+  bridge.subscribe((e) => {
+    if (e.event === 'state') {
+      ui.tabs = e.data.tabs;
+      ui.activeId = e.data.activeId;
+      ui.nav = e.data.nav;
+      if (!ui.connected) {
+        ui.connected = true;
+        // Skip enter animations for the initial snapshot.
+        void tick().then(enableMotion);
+      }
+    } else if (e.event === 'focusAddress') {
+      for (const listener of focusAddressListeners) listener();
+    }
+  });
+  send('ui.ready', {});
+}

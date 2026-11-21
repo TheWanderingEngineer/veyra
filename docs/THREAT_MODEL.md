@@ -1,0 +1,167 @@
+# Veyra Threat Model
+
+Expands requirements Section 15.4. Security invariants (Section 15.1, SEC-001..SEC-009) are non-negotiable (requirements 0.6 rule 1). This is a living document: update it with every change touching a trust boundary (SEC-042) and at each phase exit.
+
+Last updated: 2026-11-21 (Phase 1 start; nothing implemented — all mitigations are **planned** unless noted).
+
+## 1. Scope and assumptions
+
+- **In scope:** the Veyra browser (C++ browser process, CEF/Chromium child processes, internal `veyra://` UI), its local data, the self-hosted sync server, the update feed, and the build/release pipeline.
+- **Out of scope:** vulnerabilities inside Chromium itself (mitigated by staying current, SEC-043), OS kernel compromise, a fully compromised developer machine, physical attacks on an unlocked running machine.
+- **Assumptions:** single user; devices reach the mini PC over Tailscale (SRV-003); builds are unsigned (Windows) / ad-hoc signed (macOS) for now, so update integrity rests entirely on Ed25519 (UPD-002, UPD-010); the developer enables OS disk encryption (BitLocker / FileVault) — recommended, not enforced.
+
+## 2. Assets
+
+| ID | Asset | Where | Sensitivity |
+|---|---|---|---|
+| A1 | Browsing data: history, bookmarks, open tabs, reading list, sessions | Profile SQLite DBs (5.4) | High (privacy) |
+| A2 | Web credentials & cookies, site storage | Chromium-managed profile storage; password-manager extensions | Critical |
+| A3 | Sync keys: Account Root Key (ARK), per-collection keys, device Ed25519 key, recovery passphrase | OS keystore (DPAPI/Credential Manager, Keychain); wrapped ARK on server | Critical |
+| A4 | AI provider API keys; Safe Browsing API key | OS keystore | High (financial) |
+| A5 | AI chat history and page context sent to providers | Profile (encrypted at rest, AI-017); in transit to providers | High |
+| A6 | Integrity of browser UI (what the user sees as "Veyra" vs. web content) | Rendering | High (anti-phishing) |
+| A7 | Integrity of Veyra binaries and updates | Install dir; update feed | Critical (code execution) |
+| A8 | Ed25519 update-signing private key | Developer-controlled storage | Critical |
+| A9 | Sync server data (ciphertext, metadata, wrapped ARK, device list) | Docker volume on mini PC + backups | Medium (ciphertext) / metadata privacy |
+| A10 | Private-window data | Memory only | High |
+| A11 | Logs, crash dumps | `…/Veyra/Logs`, `…/Veyra/Crashpad` | Medium (may leak data if misconfigured) |
+
+## 3. Trust boundaries
+
+```
+ [Web content renderer]  [Extension processes]   (sandboxed, site-isolated, untrusted)
+          │  Mojo IPC (Chromium)    │
+          ▼                         ▼
+ ┌──────────────────── Browser process (trusted) ───────────────────────┐
+ │  CEF client handlers ◀──B2── veyra:// UI renderer (semi-trusted)      │
+ │  (cefQuery JSON bridge, validated)                                    │
+ │  Services: Sync, AI, Shields, Updater, Storage ──B5── OS keystore     │
+ └───────┬───────────────┬──────────────┬───────────────┬────────────────┘
+      B6 │ TLS           │ TLS          │ TLS           │ local FS (B7)
+         ▼               ▼              ▼               ▼
+  Sync server      Update feed     AI providers /   Profile dir, logs,
+  (mini PC, tailnet) (mini PC)     filter lists      downloads
+```
+
+| ID | Boundary | Trusted side | Untrusted side |
+|---|---|---|---|
+| B1 | Renderer ↔ browser process (Chromium Mojo IPC, CEF callbacks) | Browser process | Web-content renderers (any site) |
+| B2 | `veyra://` UI renderer ↔ browser process (CEF message router `window.cefQuery`, JSON) | Browser process | UI renderer (trusted code, but treated as untrusted input — it renders some web-derived data such as titles/URLs/favicons) |
+| B3 | Extensions ↔ browser/web content | Browser process | Extension processes and their content scripts |
+| B4 | Web content ↔ browser UI surface (visual) | Veyra chrome | Page pixels, popups, full-screen, dialogs |
+| B5 | Browser process ↔ OS keystore / OS integration | OS | — (protects secrets at rest) |
+| B6 | Client ↔ network services (sync server, update feed, AI providers, filter-list hosts, search suggestions) | Client | Network and remote servers |
+| B7 | Client ↔ local filesystem (profile, downloads, imports, themes) | Browser process | Files written by other software or downloaded |
+| B8 | Page content ↔ AI model prompt | User intent | Page text (prompt injection) |
+| B9 | Build/release pipeline ↔ third-party sources | Pinned, hashed inputs | CDNs, registries, CI actions |
+
+## 4. Threats and mitigations per boundary
+
+STRIDE category in brackets (S spoofing, T tampering, R repudiation, I information disclosure, D denial of service, E elevation of privilege).
+
+### B1 — Renderer ↔ browser process
+| Threat | Mitigations | Req IDs |
+|---|---|---|
+| Renderer exploit escapes to OS [E] | Chromium sandbox on for renderer/GPU/utility, asserted in CI; no `--no-sandbox` | SEC-001, TST-006 |
+| Compromised renderer reads other sites' data [I] | Site-per-process isolation never relaxed for memory | SEC-002, ARC-002 |
+| Malformed IPC to Veyra handlers (CefClient callbacks, custom process messages) [E/T] | Treat all messages as untrusted; validate type/size/range/origin; fail closed; fuzzing | SEC-009, SEC-040 |
+| Dangerous switches weaken model [E] | Switch scan in CI; remote debugging only in test builds on 127.0.0.1 | SEC-003, TST-003 |
+| Renderer hang/crash DoS [D] | Crash page, hung-page dialog, other tabs unaffected | SES-004, SES-006 |
+
+### B2 — `veyra://` UI bridge
+| Threat | Mitigations | Req IDs |
+|---|---|---|
+| Web page or extension calls the bridge (`cefQuery`) [E] | Browser process checks frame origin is the expected `veyra://` page, main-frame, correct browser/view identity; non-`veyra://` origins rejected and logged | ARC-005, SEC-006, EXT-007 |
+| XSS in UI via page-derived strings (tab titles, URLs, favicons, AI output) [E] | Strict CSP (no inline/eval/remote), text-only rendering of page-derived data, sanitized Markdown | SEC-007, AI-045 |
+| Over-privileged page (e.g., history page reading secrets) [I] | Per-page capability scoping; secrets never exposed to any UI page in plaintext except explicit, OS-re-auth flows | ARC-005, ARC-022, PWD-003 |
+| Bridge message parser bugs [E/D] | Versioned typed schema, size limits, fuzz target | ARC-005, SEC-009, SEC-040 |
+| `veyra://` content loaded from network or tampered resources [T] | Scheme registered standard/secure/isolated; resources bundled in app only | ARC-004, SEC-008 |
+| Navigation of web content to `veyra://` URLs / framing internal pages [E/S] | Block web→`veyra://` navigation and framing; `frame-ancestors` CSP | SEC-006, SEC-007 |
+| UI renderer shares process with web content [E] | Internal UI in its own process; verified in Phase 1 (ADR-0001 check #11) | ARC-003 |
+
+### B3 — Extensions
+| Threat | Mitigations | Req IDs |
+|---|---|---|
+| Malicious/compromised extension steals data [I] | MV3 permission model, site access controls, install/permission-increase warnings | EXT-002, EXT-004 |
+| Extension reaches Veyra internals (bridge, `veyra://`, sync/AI keys) [E] | No extra privileges; internal pages not scriptable by extensions | EXT-007, SEC-006 |
+| Extension in private windows [I] | Disabled unless individually allowed | INC-004 |
+| Extension update hijack [T] | Updates from original source via Chromium mechanisms | EXT-006 |
+
+### B4 — Visual UI integrity (spoofing)
+| Threat | Mitigations | Req IDs |
+|---|---|---|
+| Content draws over / impersonates browser UI [S] | Chrome UI is a separate surface; content can't draw outside its view | ARC-003 |
+| URL spoofing, IDN homographs [S] | Registrable domain emphasized, IDN spoof checker, elision rules | OMN-008, SEC-026 |
+| Full-screen / popup spoofing [S] | "Press Esc" notice, popups show read-only origin | WIN-005, WIN-008, SEC-026 |
+| Fake permission or JS dialogs [S] | Omnibox-anchored prompts showing origin; tab-modal dialogs with origin | PERM-002, UI-032 |
+| Private window disguised as normal [S] | Non-overridable private tint | INC-003, THM-010 |
+
+### B5 — Secrets at rest / OS integration
+| Threat | Mitigations | Req IDs |
+|---|---|---|
+| Secrets read from disk by malware or on stolen device [I] | OS keystore only; never in plaintext files/SQLite/logs/dumps | ARC-022, AI-006 |
+| Stolen device reveals passwords [I] | OS re-auth to view/export (post-1.0 manager); disk encryption recommended; remote device revocation | PWD-003, SYNC-027 |
+| Downloaded files lose origin marking [E] | MOTW / quarantine, dangerous-file warnings | DL-003, DL-004, SEC-025 |
+
+### B6 — Network services
+| Threat | Mitigations | Req IDs |
+|---|---|---|
+| MITM / downgrade on web traffic [T/I] | Chromium verifier, CT, HSTS preload, no auto-accept of cert errors, HTTPS-First | SEC-004, SEC-005, SEC-020, SEC-021 |
+| DNS spoofing [T] | Optional DoH | SEC-022 |
+| Separate TLS stack with weaker validation [T] | All Veyra HTTP through Chromium network stack | ARC-007, AI-047 |
+| **Compromised sync server** reads data [I] | E2EE XChaCha20-Poly1305; keyed-hash IDs; padding; server stores ciphertext only | SYNC-020, SYNC-024, SYNC-013, SRV-010 |
+| Compromised server tampers/swaps/replays records [T] | AEAD with bound (collection, record ID, version); idempotent ops | SYNC-023, SYNC-007 |
+| Server rollback / withholding [T/D] | Highest-sequence tracking, warning | SYNC-028 |
+| Rogue device enrollment [S] | Pairing with X25519 + short authentication string; setup tokens; Ed25519 device auth, short-lived tokens | SYNC-025, SYNC-026, SRV-007 |
+| Server reachable from internet, brute force [E/D] | Tailscale only, no exposed ports; rate limits, lockout | SRV-003, SRV-013 |
+| **Malicious update** [E] | Ed25519-signed manifests and packages independent of TLS (code signing deferred), rollback | UPD-002, UPD-004, UPD-010 |
+| Update feed unavailable / freeze attack (old manifest replayed) [D/T] | Quiet retry; manifest should carry version + timestamp, reject downgrade (to specify in ADR-0004) | UPD-001, UPD-005 |
+| Data leakage to AI providers [I] | Nothing sent without user submit; context chips; sensitive-site exclusions; no form/password fields; local-only mode | AI-040, AI-012, AI-042, AI-043, AI-046 |
+| Telemetry / unexpected outbound traffic [I] | No telemetry; endpoint register; idle-traffic privacy test | PRIV-001..PRIV-004 |
+| Filter-list poisoning [T] | Lists are data parsed by hardened engine; last-good fallback; no code execution | SEC-008, SHLD-003 |
+
+### B7 — Local filesystem
+| Threat | Mitigations | Req IDs |
+|---|---|---|
+| Malicious import files (bookmark HTML, themes JSON, CSV) [E/T] | Hardened parsers, fuzz targets, schema validation | SEC-040, THM-006 |
+| Private browsing leaves traces [I] | In-memory request context; profile-diff test | INC-001, INC-002 |
+| Logs/dumps leak URLs or secrets [I] | No URLs/content/secrets at default log level; redacted export | REL-007, ARC-022 |
+| Data corruption / loss [T/D] | WAL, atomic writes, integrity checks, backups | ARC-020, SES-002, REL-001..REL-003 |
+
+### B8 — Prompt injection (page content → AI)
+| Threat | Mitigations | Req IDs |
+|---|---|---|
+| Page instructs the model to exfiltrate other tabs' data or mislead [I/T] | Content labelled untrusted; assistant cannot act (no clicks/typing/navigation); links show real destinations; no auto-loading of remote images in answers (prevents exfil via image URLs) | AI-044, AI-045 |
+| Private or sensitive tabs pulled into context [I] | Private tabs excluded; sensitive-site list; explicit chips | AI-041, AI-042, AI-012 |
+
+### B9 — Supply chain
+| Threat | Mitigations | Req IDs |
+|---|---|---|
+| Tampered CEF download [T] | Pinned version + SHA-256 | BLD-004 |
+| Compromised dependency [T/E] | Pinned versions with hashes, minimal deps, license check, SBOM, vuln monitoring | BLD-005, SEC-041, SEC-044 |
+| Remote code in UI bundle [E] | No runtime CDN; bundled resources only | BLD-011, ARC-004 |
+| Compromised CI action [T] | Actions pinned by commit SHA (see NETWORK_ENDPOINTS B9) | TST-002 |
+| Lagging Chromium security fixes [E] | 7-day / 72-hour update SLA | SEC-043 |
+
+## 5. Open risks (accepted or unresolved)
+
+| # | Risk | Status | Notes |
+|---|---|---|---|
+| R1 | **No code signing** (unsigned Windows, ad-hoc macOS): users can't distinguish genuine first install from a tampered one via OS signature; SmartScreen/Gatekeeper warnings normalise click-through | Accepted (Q-05) until before Phase 7 | First install must come from the developer's own build; updates protected by Ed25519 |
+| R2 | Ed25519 update key compromise = arbitrary code on all devices | Open | Key storage/rotation procedure to be defined in ADR-0004 / release pipeline |
+| R3 | WebUI chrome enlarges attack surface (B2) vs native Views | Open — depends on ADR-0001 | Bridge fuzzing and capability scoping mandatory if WebUI |
+| R4 | Chrome-style CEF brings Chrome background services that may contact Google | Open — Phase 1 capture (ADR-0002 #13) | PRIV-003 test closes this continuously |
+| R5 | Security-update SLA (SEC-043) vs. custom codec source builds (ADR-0006) and off-tailnet devices | Open | Fallback to prebuilt CEF security build to be decided |
+| R6 | Password-manager extensions hold the most sensitive credentials (v1.0 strategy) | Accepted | Rely on Chromium extension isolation; EXT-007 |
+| R7 | macOS ad-hoc signing may limit Keychain access-group behaviour and entitlements (passkeys) | Open — verify Phase 1/2 | KNOWN_GAPS #8 |
+| R8 | Tailscale certificate trust and MagicDNS validated through Chromium's verifier | Open — Phase 3 | ADR-0003 consequences |
+| R9 | Sync metadata (record counts, sizes, timing) visible to server | Accepted (mitigated by padding SYNC-013) | |
+| R10 | Requirements reference "Section 20.5" for AI untrusted-content handling; the actual section is 20.4 | Doc issue | Reported, not fixed here |
+
+## 6. Review checklist (for SEC-042 PRs)
+
+- Which boundary does the change touch? Which threats above apply?
+- Are new messages validated (type, size, range, origin, profile) and fuzzed?
+- Any new outbound request → `docs/NETWORK_ENDPOINTS.md` + privacy-test allow-list.
+- Any new secret → OS keystore only; not in logs/dumps.
+- Any new switch/flag → not in the SEC-003 denylist.

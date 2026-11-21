@@ -1,0 +1,146 @@
+# Sidebar bridge contract (protocol v1)
+
+The contract between the sidebar page (`veyra://ui/index.html`) and the browser process. The page side
+is implemented in `src/lib/bridge.ts`, `src/lib/protocol.ts` and `src/lib/types.ts`; the development
+mock in `src/lib/mock.ts` behaves the way the native side is expected to.
+
+Requirements this serves: ARC-003 (UI separated from web content), ARC-004 (`veyra://` scheme),
+ARC-005 (typed, versioned, validated bridge), ARC-006 (commands map onto the command registry).
+
+## 1. Transport
+
+CEF message router (`CefMessageRouterBrowserSide` / `CefMessageRouterRendererSide`) with the
+**default config**: JS functions `window.cefQuery` and `window.cefQueryCancel`.
+
+```ts
+window.cefQuery({
+  request: string,                         // JSON envelope, see 2
+  persistent?: boolean,                    // true only for events.subscribe
+  onSuccess(response: string): void,
+  onFailure(errorCode: number, errorMessage: string): void,
+}): number                                 // query id
+```
+
+- Install the renderer-side router **only for frames whose origin is `veyra://ui`**, so web content never gets `cefQuery`.
+  The browser-side handler must also check `frame->GetURL()` / origin on every query and reject anything else (ARC-005).
+- The page checks for `window.cefQuery` once, at startup. If it is missing, the page loads the mock from a separate
+  chunk (`assets/mock-*.js`). Inside CEF that chunk is never requested.
+
+## 2. Request envelope
+
+```json
+{"v":1,"cmd":"<name>","args":{}}
+```
+
+- `v` is the protocol version. Reject any other value with `onFailure`.
+- `args` is always an object (may be `{}`).
+- Success: call `onSuccess('{"ok":true}')`. The page treats any other success payload as a failure.
+- Failure: call `onFailure(code, message)`. The page logs it and waits for the next state snapshot. It does not retry.
+  Suggested codes: `400` malformed or invalid args, `403` wrong origin, `404` unknown tab id, `409` not possible now
+  (for example back with no history), `500` internal.
+
+## 3. Commands (page to browser)
+
+| `cmd` | `args` | Effect | Validation the native side must do |
+|---|---|---|---|
+| `ui.ready` | `{}` | Page is mounted and subscribed. Push a full `state` snapshot now. | none |
+| `nav.go` | `{"text": string}` | Navigate the active tab. `text` is the **raw** address-field text. The native side decides URL vs. search (OMN-001, OMN-005, OMN-015) and applies the URL policy (blocked schemes such as `javascript:`, `file:` rules). | string, not blank, length cap (suggest 32 KiB; Chromium's URL limit is 2 MiB) |
+| `nav.back` | `{}` | Back in the active tab. | `canGoBack` |
+| `nav.forward` | `{}` | Forward in the active tab. | `canGoForward` |
+| `nav.reload` | `{}` | Reload the active tab. | active tab exists |
+| `nav.stop` | `{}` | Stop loading the active tab. | active tab exists |
+| `tabs.new` | `{"url"?: string}` | Open a new tab at the end (TAB-010 later) and activate it. Without `url`: new tab page, then send `focusAddress`. | `url` is a string if present; same URL policy as `nav.go` |
+| `tabs.activate` | `{"id": number}` | Activate the tab. | id belongs to **this window** |
+| `tabs.close` | `{"id": number}` | Close the tab. If it was active, activate the right neighbour, else the left one. | id belongs to this window |
+
+Every command should go through the single command registry (ARC-006), so the keyboard shortcut,
+the menu and the sidebar run the same code.
+
+Reject unknown `cmd` values and wrongly typed args. Ignoring extra unknown fields inside `args` is allowed.
+
+## 4. Events (browser to page)
+
+The page sends this once, right after load and **before** `ui.ready`:
+
+```js
+cefQuery({ request: '{"v":1,"cmd":"events.subscribe","args":{}}', persistent: true, onSuccess, onFailure })
+```
+
+Keep the callback and call `onSuccess(json)` once per event. Never call `onSuccess('{"ok":true}')` on this query.
+If the subscription must end, call `onFailure`. The page then logs an error and receives no more updates; it does not
+resubscribe in v1, so reload the page if the subscription is ever lost.
+`CefMessageRouterBrowserSide::Handler::OnQueryCanceled` fires when the page unloads or reloads; drop the callback then.
+
+### 4.1 `state`: full snapshot, sent on every change
+
+```json
+{
+  "event": "state",
+  "data": {
+    "tabs": [
+      {"id": 3, "title": "Content-Security-Policy - HTTP | MDN", "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy", "loading": false, "favicon": null}
+    ],
+    "activeId": 3,
+    "nav": {"canGoBack": true, "canGoForward": false, "loading": false, "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy", "secure": true}
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `tabs` | Tabs of **this window**, in display order. |
+| `tabs[].id` | Stable for the tab's lifetime, unique in the window, a safe integer. Never reuse an id within a session. The UI uses it as the list key, so a reused id would reuse a row. |
+| `tabs[].title` | Page title. While a new page loads, send what Chromium shows (usually the URL or host). Empty string makes the UI fall back to the host, then `New Tab`. |
+| `tabs[].url` | The tab's visible URL, used for the letter placeholder and tooltip. |
+| `tabs[].loading` | Shows the spinner in place of the favicon. |
+| `tabs[].favicon` | `data:image/...` URL (PNG, ICO, SVG, WebP, ...), or `null`. Anything else is ignored. CSP allows `img-src 'self' data:` only, so the favicon bytes must be inlined. Keep them small (16 or 32 px). Send `null` until it is available. |
+| `activeId` | Active tab id, or `null`. An id not present in `tabs` is treated as `null`. |
+| `nav.url` | Text for the address field: the active tab's **visible** URL, including a pending navigation (Chromium `GetVisibleURL`). Send `""` for the new tab page so the placeholder shows. Display formatting such as IDN spoof checks (OMN-008) should happen here on the native side; the UI shows the string as given, emphasizing the host for http(s). |
+| `nav.secure` | `true` when the connection is secure (valid certificate, no mixed content). Shows the lock. For `http:` URLs the UI shows a "Not secure" info icon; for other schemes a neutral info icon. |
+| `nav.canGoBack` / `canGoForward` / `loading` | Button states. `loading` swaps reload for stop. |
+
+Rules:
+- Send a full snapshot. The UI replaces its state wholesale and never merges.
+- Snapshots are validated strictly. A snapshot with a missing or wrongly typed field, or a duplicate tab id, is
+  **dropped as a whole** (a warning is logged in the page console). Extra fields are ignored, so fields can be added
+  in a backward-compatible way.
+- Coalesce bursts: at most one snapshot per frame (about 16 ms) is plenty. Title and loading changes during page
+  load can be noisy.
+
+### 4.2 `focusAddress`
+
+```json
+{"event":"focusAddress","data":{}}
+```
+
+Focus the sidebar view and send this, and the page focuses the address field and selects its text. Send it for
+Ctrl/Cmd+L, Alt+D and F6 when the web content has focus, and after `tabs.new` without a URL.
+**Also give the sidebar's CEF browser view keyboard focus**: the page can only focus elements inside its own view.
+
+## 5. Startup sequence
+
+1. The native side creates the sidebar view and loads `veyra://ui/index.html`.
+2. Page: `events.subscribe` (persistent), then `ui.ready`.
+3. Native: replies `{"ok":true}` to `ui.ready` and pushes a `state` snapshot.
+   Until the first snapshot arrives the page shows placeholder rows.
+
+The message router processes queries from one frame in order, so the subscription is registered before `ui.ready` arrives.
+
+## 6. What the native side must also do
+
+- **Serve `veyra://ui/`** from bundled resources (ARC-004). Register the scheme as standard + secure
+  (+ CORS-enabled; the built `<script type="module" crossorigin>` is fetched in CORS mode from the same origin).
+  Serve correct MIME types: `text/html`, `text/javascript` (module scripts refuse other types), `text/css`,
+  `image/svg+xml`. Map `veyra://ui/` to `index.html`.
+- **Send the CSP as a response header too.** The page carries the CSP in a `<meta>` tag, but browsers ignore
+  `frame-ancestors` there and log a console error about it. The header (same value, see `vite.config.ts`) makes
+  `frame-ancestors 'none'` effective.
+- **Keyboard shortcuts belong to the native side** (`CefKeyboardHandler::OnPreKeyEvent`, through the command
+  registry). The page itself only handles Ctrl/Cmd+L and Alt+D while it has focus, and the in-list keys
+  (Up/Down/Home/End/Enter/Space/Delete). Intercept reload keys (F5, Ctrl+R) for the sidebar view, or they reload the
+  sidebar instead of the page.
+- The page suppresses the context menu except in the address field. You can also strip the sidebar's menu with
+  `CefContextMenuHandler`.
+- Block navigation away from `veyra://ui/` in the sidebar view (`OnBeforeBrowse`), block popups from it, and
+  disable drag-and-drop of files onto it.
+- The page runs no timers when idle (PERF-014); the CSS spinner animates only while a tab is loading.

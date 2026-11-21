@@ -1,0 +1,218 @@
+// Development-only stand-in for the browser process. It implements the same `cefQuery` function the
+// CEF message router injects, so the real bridge code path is exercised. Lives in its own lazily
+// imported chunk; it is only loaded when `window.cefQuery` is undefined (never inside CEF).
+// Note: the URL-vs-search decision below only imitates the native side for demo purposes.
+import type { CefQueryFn, CefQueryRequest, StateSnapshot, Tab } from './types';
+
+interface MockTab {
+  id: number;
+  history: string[];
+  index: number;
+  loading: boolean;
+  timer: number | undefined;
+}
+
+const NEW_TAB_URL = 'veyra://newtab';
+const FOLD_FAVICON =
+  'data:image/svg+xml,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#4B3FD1"/>' +
+      '<path fill="#C9C3FF" d="M10.3 3.6L13.4 3.6L9.55 12.6L6.45 12.6Z"/><path fill="#FFF" d="M2.6 3.6L5.7 3.6L9.55 12.6L6.45 12.6Z"/></svg>',
+  );
+
+const TITLES: Record<string, string> = {
+  'en.wikipedia.org': 'Chromium (web browser) - Wikipedia',
+  'developer.mozilla.org': 'Content-Security-Policy - HTTP | MDN',
+  'github.com': 'chromiumembedded/cef: Chromium Embedded Framework',
+  'example.com': 'Example Domain',
+  'neverssl.com': 'NeverSSL - helping you get online',
+};
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return '';
+  }
+}
+
+function titleFor(url: string): string {
+  if (url === NEW_TAB_URL) return 'New Tab';
+  try {
+    const u = new URL(url);
+    if (u.hostname === 'search.brave.com') return `${u.searchParams.get('q') ?? ''} - Brave Search`;
+    return TITLES[u.hostname] ?? u.hostname;
+  } catch {
+    return url;
+  }
+}
+
+/** Crude imitation of the native omnibox decision (mock only). */
+function resolve(text: string): string {
+  const t = text.trim();
+  if (/^[a-z][a-z0-9+.-]*:/i.test(t) && !/^localhost:\d/i.test(t)) return t;
+  if (/^(localhost|[\w-]+(\.[\w-]+)+)(:\d+)?(\/\S*)?$/i.test(t)) return `https://${t}`;
+  return `https://search.brave.com/search?q=${encodeURIComponent(t)}`;
+}
+
+export function createMockCefQuery(): CefQueryFn {
+  let nextId = 1;
+  let activeId: number | null = null;
+  const tabs: MockTab[] = [];
+  const subscribers = new Set<CefQueryRequest>();
+
+  const urlOf = (t: MockTab) => t.history[t.index] ?? NEW_TAB_URL;
+
+  function snapshot(): StateSnapshot {
+    const active = tabs.find((t) => t.id === activeId);
+    const url = active ? urlOf(active) : '';
+    return {
+      tabs: tabs.map(
+        (t): Tab => ({
+          id: t.id,
+          // While loading a new page the title is the host, as in Chromium.
+          title: t.loading ? hostOf(urlOf(t)) || titleFor(urlOf(t)) : titleFor(urlOf(t)),
+          url: urlOf(t),
+          loading: t.loading,
+          favicon: urlOf(t).startsWith('veyra:') ? FOLD_FAVICON : null,
+        }),
+      ),
+      activeId,
+      nav: {
+        canGoBack: !!active && active.index > 0,
+        canGoForward: !!active && active.index < active.history.length - 1,
+        loading: !!active?.loading,
+        url: url === NEW_TAB_URL ? '' : url,
+        secure: url.startsWith('https:'),
+      },
+    };
+  }
+
+  function emit(event: object) {
+    const payload = JSON.stringify(event);
+    for (const s of subscribers) setTimeout(() => s.onSuccess(payload), 0);
+  }
+  const emitState = () => emit({ event: 'state', data: snapshot() });
+
+  function load(t: MockTab, ms = 600 + Math.random() * 900) {
+    clearTimeout(t.timer);
+    t.loading = urlOf(t) !== NEW_TAB_URL;
+    if (!t.loading) return;
+    t.timer = window.setTimeout(() => {
+      t.loading = false;
+      emitState();
+    }, ms);
+  }
+
+  function navigate(t: MockTab, url: string) {
+    t.history = t.history.slice(0, t.index + 1);
+    t.history.push(url);
+    t.index = t.history.length - 1;
+    load(t);
+  }
+
+  function newTab(url?: string): MockTab {
+    const t: MockTab = { id: nextId++, history: [url || NEW_TAB_URL], index: 0, loading: false, timer: undefined };
+    tabs.push(t);
+    if (url) load(t);
+    return t;
+  }
+
+  // Seed a realistic window (already loaded).
+  newTab().history = ['https://en.wikipedia.org/wiki/Chromium_(web_browser)'];
+  newTab().history = ['https://github.com/chromiumembedded/cef'];
+  const mdn = newTab();
+  mdn.history = ['https://developer.mozilla.org/en-US/', 'https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy'];
+  mdn.index = 1;
+  newTab().history = ['http://neverssl.com/'];
+  newTab();
+  activeId = mdn.id;
+
+  function handle(cmd: string, args: Record<string, unknown>): string | null {
+    const active = tabs.find((t) => t.id === activeId);
+    const byId = (id: unknown) => tabs.find((t) => t.id === id);
+    switch (cmd) {
+      case 'ui.ready':
+        // The native side pushes a full snapshot in response to ui.ready.
+        emitState();
+        return null;
+      case 'nav.go':
+        if (typeof args.text !== 'string' || !args.text.trim()) return 'text must be a non-empty string';
+        if (!active) return 'no active tab';
+        navigate(active, resolve(args.text));
+        break;
+      case 'nav.back':
+        if (!active || active.index === 0) return 'cannot go back';
+        active.index--;
+        load(active, 300);
+        break;
+      case 'nav.forward':
+        if (!active || active.index >= active.history.length - 1) return 'cannot go forward';
+        active.index++;
+        load(active, 300);
+        break;
+      case 'nav.reload':
+        if (!active) return 'no active tab';
+        load(active);
+        break;
+      case 'nav.stop':
+        if (!active) return 'no active tab';
+        clearTimeout(active.timer);
+        active.loading = false;
+        break;
+      case 'tabs.new': {
+        if (args.url !== undefined && typeof args.url !== 'string') return 'url must be a string';
+        const t = newTab(args.url as string | undefined);
+        activeId = t.id;
+        emitState();
+        // Like Ctrl+T in Chromium: the new tab page opens with the address field focused.
+        if (!args.url) emit({ event: 'focusAddress', data: {} });
+        return null;
+      }
+      case 'tabs.activate': {
+        const t = byId(args.id);
+        if (!t) return 'unknown tab';
+        activeId = t.id;
+        break;
+      }
+      case 'tabs.close': {
+        const t = byId(args.id);
+        if (!t) return 'unknown tab';
+        clearTimeout(t.timer);
+        const i = tabs.indexOf(t);
+        tabs.splice(i, 1);
+        if (activeId === t.id) activeId = (tabs[i] ?? tabs[i - 1])?.id ?? null;
+        break;
+      }
+      default:
+        return `unknown command ${cmd}`;
+    }
+    emitState();
+    return null;
+  }
+
+  return (req) => {
+    setTimeout(() => {
+      let msg: { v?: unknown; cmd?: unknown; args?: unknown };
+      try {
+        msg = JSON.parse(req.request);
+      } catch {
+        req.onFailure(400, 'invalid JSON');
+        return;
+      }
+      if (msg.v !== 1 || typeof msg.cmd !== 'string' || typeof msg.args !== 'object' || msg.args === null) {
+        req.onFailure(400, 'invalid envelope');
+        return;
+      }
+      if (msg.cmd === 'events.subscribe') {
+        if (req.persistent) subscribers.add(req);
+        else req.onFailure(400, 'events.subscribe must be persistent');
+        return;
+      }
+      const error = handle(msg.cmd, msg.args as Record<string, unknown>);
+      if (error) req.onFailure(400, error);
+      else req.onSuccess('{"ok":true}');
+    }, 0);
+    return 0;
+  };
+}

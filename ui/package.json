@@ -1,0 +1,23 @@
+{
+  "name": "veyra-ui",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Veyra browser-chrome UI (left sidebar with vertical tabs), served from veyra://ui/",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "5.1.1",
+    "svelte": "5.57.3",
+    "svelte-check": "4.7.8",
+    "typescript": "5.9.3",
+    "vite": "6.4.5"
+  }
+}

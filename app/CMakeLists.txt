@@ -1,0 +1,136 @@
+# Veyra browser application.
+
+set(VEYRA_CORE_SRCS
+  core/settings.cc
+  core/settings.h
+  core/ui_scheme.cc
+  core/ui_scheme.h
+  core/url_input.cc
+  core/url_input.h
+  core/veyra_app.cc
+  core/veyra_app.h
+  core/veyra_window.cc
+  core/veyra_window.h
+  platform/paths.h
+  )
+set(VEYRA_PLATFORM_SRCS_WINDOWS
+  main_win.cc
+  platform/win/paths_win.cc
+  )
+set(VEYRA_PLATFORM_SRCS_MAC
+  main_mac.mm
+  platform/mac/paths_mac.mm
+  )
+APPEND_PLATFORM_SOURCES(VEYRA_PLATFORM_SRCS)
+
+set(VEYRA_SRCS ${VEYRA_CORE_SRCS} ${VEYRA_PLATFORM_SRCS})
+
+set(CEF_TARGET "veyra")
+SET_CEF_TARGET_OUT_DIR()
+
+# Built internal UI bundle (ui/dist) is copied next to the binaries.
+set(VEYRA_UI_DIST "${CMAKE_SOURCE_DIR}/ui/dist")
+if(NOT EXISTS "${VEYRA_UI_DIST}/index.html")
+  message(WARNING "ui/dist not found - run 'npm ci && npm run build' in ui/ (tools/build.ps1 does this). Using a placeholder page.")
+  set(VEYRA_UI_DIST "${CMAKE_CURRENT_BINARY_DIR}/ui-placeholder")
+  file(WRITE "${VEYRA_UI_DIST}/index.html"
+    "<!doctype html><meta charset=utf-8><title>Veyra</title><p>UI bundle missing. Build ui/ first.</p>")
+endif()
+
+# ---------------------------------------------------------------- Windows ---
+if(OS_WINDOWS)
+  ADD_LOGICAL_TARGET("libcef_lib" "${CEF_LIB_DEBUG}" "${CEF_LIB_RELEASE}")
+
+  # veyra.dll holds all logic; veyra.exe is CEF's bootstrap.exe, which loads it
+  # and provides Chromium sandbox support (SEC-001).
+  add_library(${CEF_TARGET} SHARED ${VEYRA_SRCS})
+  SET_LIBRARY_TARGET_PROPERTIES(${CEF_TARGET})
+  target_include_directories(${CEF_TARGET} PRIVATE "${CMAKE_SOURCE_DIR}" "${CEF_ROOT}")
+  add_dependencies(${CEF_TARGET} libcef_dll_wrapper)
+  target_link_libraries(${CEF_TARGET} libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS} shell32 ole32)
+
+  COPY_SINGLE_FILE(${CEF_TARGET} "${CEF_BINARY_DIR}/bootstrap.exe" "${CEF_TARGET_OUT_DIR}/veyra.exe")
+  COPY_FILES("${CEF_TARGET}" "${CEF_BINARY_FILES}" "${CEF_BINARY_DIR}" "${CEF_TARGET_OUT_DIR}")
+  COPY_FILES("${CEF_TARGET}" "${CEF_RESOURCE_FILES}" "${CEF_RESOURCE_DIR}" "${CEF_TARGET_OUT_DIR}")
+
+  add_custom_command(TARGET ${CEF_TARGET} POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E rm -rf "${CEF_TARGET_OUT_DIR}/resources/ui"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${VEYRA_UI_DIST}" "${CEF_TARGET_OUT_DIR}/resources/ui"
+    COMMENT "Copying internal UI bundle"
+    VERBATIM)
+
+  # LPAC ACLs required by the Windows sandbox.
+  SET_LPAC_ACLS("${CEF_TARGET}")
+endif()
+
+# ------------------------------------------------------------------ macOS ---
+# Phase 1 status: written from CEF's cefsimple layout, not yet built on a Mac.
+if(OS_MAC)
+  set(CEF_HELPER_TARGET "veyra_Helper")
+  set(CEF_HELPER_OUTPUT_NAME "Veyra Helper")
+  set(CEF_APP "${CEF_TARGET_OUT_DIR}/Veyra.app")
+
+  list(APPEND CEF_COMPILER_FLAGS -fobjc-arc)
+
+  set(EXECUTABLE_NAME "Veyra")
+  set(PRODUCT_NAME "Veyra")
+  set(VEYRA_MAC_RESOURCES
+    mac/Info.plist.in
+    mac/veyra.icns
+    mac/English.lproj/InfoPlist.strings
+    mac/English.lproj/MainMenu.xib
+    )
+
+  add_executable(${CEF_TARGET} MACOSX_BUNDLE ${VEYRA_MAC_RESOURCES} ${VEYRA_SRCS})
+  SET_EXECUTABLE_TARGET_PROPERTIES(${CEF_TARGET})
+  target_include_directories(${CEF_TARGET} PRIVATE "${CMAKE_SOURCE_DIR}" "${CEF_ROOT}")
+  add_dependencies(${CEF_TARGET} libcef_dll_wrapper)
+  target_link_libraries(${CEF_TARGET} libcef_dll_wrapper ${CEF_STANDARD_LIBS} "-framework Cocoa")
+  set_target_properties(${CEF_TARGET} PROPERTIES
+    OUTPUT_NAME "Veyra"
+    MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/mac/Info.plist.in")
+
+  COPY_MAC_FRAMEWORK("${CEF_TARGET}" "${CEF_BINARY_DIR}" "${CEF_APP}")
+
+  foreach(_suffix_list ${CEF_HELPER_APP_SUFFIXES})
+    string(REPLACE ":" ";" _suffix_list ${_suffix_list})
+    list(GET _suffix_list 0 _name_suffix)
+    list(GET _suffix_list 1 _target_suffix)
+    list(GET _suffix_list 2 _plist_suffix)
+
+    set(_helper_target "${CEF_HELPER_TARGET}${_target_suffix}")
+    set(_helper_output_name "${CEF_HELPER_OUTPUT_NAME}${_name_suffix}")
+
+    set(_helper_info_plist "${CMAKE_CURRENT_BINARY_DIR}/helper-Info${_target_suffix}.plist")
+    file(READ "${CMAKE_CURRENT_SOURCE_DIR}/mac/helper-Info.plist.in" _plist_contents)
+    string(REPLACE "\${EXECUTABLE_NAME}" "${_helper_output_name}" _plist_contents ${_plist_contents})
+    string(REPLACE "\${PRODUCT_NAME}" "${_helper_output_name}" _plist_contents ${_plist_contents})
+    string(REPLACE "\${BUNDLE_ID_SUFFIX}" "${_plist_suffix}" _plist_contents ${_plist_contents})
+    file(WRITE ${_helper_info_plist} ${_plist_contents})
+
+    # Helpers link the core so renderers get the UI bridge (VeyraApp).
+    add_executable(${_helper_target} MACOSX_BUNDLE process_helper_mac.cc ${VEYRA_CORE_SRCS} platform/mac/paths_mac.mm)
+    SET_EXECUTABLE_TARGET_PROPERTIES(${_helper_target})
+    target_include_directories(${_helper_target} PRIVATE "${CMAKE_SOURCE_DIR}" "${CEF_ROOT}")
+    add_dependencies(${_helper_target} libcef_dll_wrapper)
+    target_link_libraries(${_helper_target} libcef_dll_wrapper ${CEF_STANDARD_LIBS})
+    set_target_properties(${_helper_target} PROPERTIES
+      MACOSX_BUNDLE_INFO_PLIST ${_helper_info_plist}
+      OUTPUT_NAME ${_helper_output_name})
+
+    add_dependencies(${CEF_TARGET} "${_helper_target}")
+    add_custom_command(TARGET ${CEF_TARGET} POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_directory
+              "${CEF_TARGET_OUT_DIR}/${_helper_output_name}.app"
+              "${CEF_APP}/Contents/Frameworks/${_helper_output_name}.app"
+      VERBATIM)
+  endforeach()
+
+  COPY_MAC_RESOURCES("${VEYRA_MAC_RESOURCES}" "mac/" "${CEF_TARGET}" "${CMAKE_CURRENT_SOURCE_DIR}" "${CEF_APP}")
+
+  add_custom_command(TARGET ${CEF_TARGET} POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E rm -rf "${CEF_APP}/Contents/Resources/ui"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${VEYRA_UI_DIST}" "${CEF_APP}/Contents/Resources/ui"
+    COMMENT "Copying internal UI bundle"
+    VERBATIM)
+endif()

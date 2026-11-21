@@ -1,0 +1,29 @@
+#include "app/core/settings.h"
+
+#include <string>
+
+#include "app/platform/paths.h"
+
+namespace veyra {
+
+void ConfigureCefSettings(CefSettings& settings) {
+  const std::string root = platform::UserDataRoot();
+  if (!root.empty()) {
+#if defined(OS_WIN)
+    constexpr char kSep = '\\';
+#else
+    constexpr char kSep = '/';
+#endif
+    CefString(&settings.root_cache_path) = root;
+    // Phase 1: a single "Default" profile (multiple profiles: PRF-001).
+    CefString(&settings.cache_path) = root + kSep + "Default";
+    CefString(&settings.log_file) = root + kSep + "veyra_debug.log";
+  }
+  settings.log_severity = LOGSEVERITY_WARNING;
+  settings.persist_session_cookies = true;
+  CefString(&settings.locale) = "en-US";
+  // Ink (#13121A) avoids a white flash behind the dark sidebar before paint.
+  settings.background_color = CefColorSetARGB(255, 0x13, 0x12, 0x1A);
+}
+
+}  // namespace veyra

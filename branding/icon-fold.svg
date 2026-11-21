@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="Veyra app icon, Fold">
+<title>Veyra app icon, Fold</title>
+<defs><linearGradient id="fold-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5D51E3"/><stop offset="1" stop-color="#3A2FB0"/></linearGradient><filter id="fold-sh" x="-10%" y="-10%" width="120%" height="126%"><feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#0B0A1A" flood-opacity=".26"/></filter></defs>
+<rect x="100" y="100" width="824" height="824" rx="185" fill="url(#fold-bg)" filter="url(#fold-sh)"/>
+<path fill="#C9C3FF" d="M613.2 321.6L749.6 321.6L592.12 697.91L523.92 534.93Z"/><path fill="#FFFFFF" d="M274.4 321.6L410.8 321.6L580.2 726.4L443.8 726.4Z"/>
+</svg>

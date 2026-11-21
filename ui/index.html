@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- The strict Content-Security-Policy <meta> is injected here at build time
+         (see vite.config.ts, plugin "veyra-csp"). It is not applied to `npm run dev`
+         because Vite's dev server needs inline styles and a WebSocket for HMR. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Veyra</title>
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <div id="app"></div>
+  </body>
+</html>

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="Veyra app icon, Crest">
+<title>Veyra app icon, Crest</title>
+<defs><linearGradient id="crest-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#201E30"/><stop offset="1" stop-color="#13121A"/></linearGradient><filter id="crest-sh" x="-10%" y="-10%" width="120%" height="126%"><feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#0B0A1A" flood-opacity=".26"/></filter></defs>
+<rect x="100" y="100" width="824" height="824" rx="185" fill="url(#crest-bg)" stroke="#3A3850" stroke-width="2" filter="url(#crest-sh)"/>
+<path fill="#ECEAFF" d="M308.9 385.5Q292 356 326 356L698 356Q732 356 715.1 385.5L693.08 423.93Q689.6 430 682.6 430L341.4 430Q334.4 430 330.92 423.93Z"/><path fill="#A49BFF" d="M352.77 462.07Q349.29 456 356.29 456L667.71 456Q674.71 456 671.23 462.07L531.88 705.29Q512 740 492.12 705.29Z"/>
+</svg>

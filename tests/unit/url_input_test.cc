@@ -1,0 +1,72 @@
+// Covers: OMN-001, OMN-005, OMN-015, SEC-020
+
+#include "app/core/url_input.h"
+
+#include "tests/gtest/include/gtest/gtest.h"
+
+using veyra::EncodeQueryComponent;
+using veyra::ResolveNavigationInput;
+
+namespace {
+constexpr char kSearch[] = "https://search.brave.com/search?q=";
+}
+
+TEST(UrlInput, EmptyAndWhitespace) {
+  EXPECT_EQ(ResolveNavigationInput(""), "");
+  EXPECT_EQ(ResolveNavigationInput("   \t "), "");
+}
+
+TEST(UrlInput, ExplicitUrlsUnchanged) {
+  EXPECT_EQ(ResolveNavigationInput("https://example.com/a?b=c"),
+            "https://example.com/a?b=c");
+  EXPECT_EQ(ResolveNavigationInput("  http://example.com  "),
+            "http://example.com");
+  EXPECT_EQ(ResolveNavigationInput("veyra://ui/index.html"),
+            "veyra://ui/index.html");
+  EXPECT_EQ(ResolveNavigationInput("about:blank"), "about:blank");
+}
+
+TEST(UrlInput, UnknownSchemesAreSearched) {
+  EXPECT_EQ(ResolveNavigationInput("javascript://alert(1)"),
+            std::string(kSearch) + "javascript%3A%2F%2Falert%281%29");
+}
+
+TEST(UrlInput, PublicHostsGetHttps) {
+  EXPECT_EQ(ResolveNavigationInput("example.com"), "https://example.com");
+  EXPECT_EQ(ResolveNavigationInput("github.com/TheWanderingEngineer"),
+            "https://github.com/TheWanderingEngineer");
+  EXPECT_EQ(ResolveNavigationInput("sub.example.co.uk:8443/x"),
+            "https://sub.example.co.uk:8443/x");
+}
+
+TEST(UrlInput, LocalHostsAreNavigationsOverHttp) {
+  EXPECT_EQ(ResolveNavigationInput("localhost:5173"), "http://localhost:5173");
+  EXPECT_EQ(ResolveNavigationInput("localhost"), "http://localhost");
+  EXPECT_EQ(ResolveNavigationInput("192.168.1.10:8080/admin"),
+            "http://192.168.1.10:8080/admin");
+  EXPECT_EQ(ResolveNavigationInput("minipc.local"), "http://minipc.local");
+  EXPECT_EQ(ResolveNavigationInput("app.test/login"), "http://app.test/login");
+  EXPECT_EQ(ResolveNavigationInput("[::1]:3000"), "http://[::1]:3000");
+}
+
+TEST(UrlInput, QueriesAreSearched) {
+  EXPECT_EQ(ResolveNavigationInput("rust borrow checker"),
+            std::string(kSearch) + "rust+borrow+checker");
+  EXPECT_EQ(ResolveNavigationInput("cats"), std::string(kSearch) + "cats");
+  EXPECT_EQ(ResolveNavigationInput("999.1.1.1"),
+            std::string(kSearch) + "999.1.1.1");
+  EXPECT_EQ(ResolveNavigationInput("v1.2"), std::string(kSearch) + "v1.2");
+}
+
+TEST(UrlInput, CustomSearchTemplate) {
+  EXPECT_EQ(ResolveNavigationInput("hello world",
+                                   "https://duckduckgo.com/?q={q}&ia=web"),
+            "https://duckduckgo.com/?q=hello+world&ia=web");
+}
+
+TEST(UrlInput, EncodesUtf8) {
+  // "مرحبا" in UTF-8
+  EXPECT_EQ(EncodeQueryComponent("\xD9\x85\xD8\xB1\xD8\xAD\xD8\xA8\xD8\xA7"),
+            "%D9%85%D8%B1%D8%AD%D8%A8%D8%A7");
+  EXPECT_EQ(EncodeQueryComponent("a&b=c"), "a%26b%3Dc");
+}

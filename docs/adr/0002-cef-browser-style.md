@@ -1,0 +1,78 @@
+# ADR-0002: CEF browser style & feature availability
+
+- **Status:** Proposed (decide by end of Phase 1 with verification data)
+- **Date:** 2026-11-21 (created)
+- **Deciders:** developer (owner)
+- **Related requirements:** ARC-001, ARC-002, ARC-021, EXT-001, EXT-003, EXT-007, EXT-009, MED-001, PG-004, PG-005, PERM-001, PERM-002, PWD-001, PWD-008, DL-003, PRIV-004, SEC-001, SEC-002
+- **Related ADRs:** ADR-0001 (UI technology), ADR-0005 (interception path)
+
+## Context
+
+Current CEF uses the Chrome bootstrap and offers two browser styles:
+
+- **Chrome style** — Chrome's own browser UI components and features (extensions, PDF viewer, print preview, permission bubbles, autofill, downloads UI) running inside CEF. A Chrome toolbar may be shown or hidden.
+- **Alloy style** — the classic minimal CEF browser; most Chrome features absent; the embedder implements them.
+
+Veyra needs MV3 extensions (EXT-001; must-haves Bitwarden, Dark Reader, Google Translate — EXT-005), the PDF viewer (MED-001), print preview (PG-004), DevTools (PG-005) and Chromium permission prompts (PERM-001/002), while supplying its own browser chrome (ADR-0001). Pinned CEF: `158.0.3+g8c29be2+chromium-158.0.8127.18`. Feature availability per style changes between CEF versions and must be **verified, not assumed** (requirements 0.6 rule 2).
+
+Open questions:
+- How are extension toolbar actions and popups surfaced when the Chrome toolbar is hidden (EXT-003)?
+- Does Chrome style also run Chromium's own History / Bookmarks services, duplicating Veyra's SQLite stores (ARC-021)?
+- Which Google-contacting Chrome services come along with Chrome style and how are they disabled (PRIV-004)?
+- Where do permission bubbles anchor when there is no Chrome omnibox (PERM-002)?
+
+## Options
+
+### Option A — Chrome style for web content, Chrome toolbar hidden, Veyra UI (recommended)
+- **Pros:** extensions, PDF, print preview, permission UI, autofill as upstream; least custom code (requirements 0.6 rule 3).
+- **Cons:** more Chrome internals present (background services to disable, possible duplicate storage); some UI (bubbles, extension popups) anchors to Chrome's assumed toolbar.
+
+### Option B — Alloy style
+- **Pros:** minimal, full control, smaller surface.
+- **Cons:** no Chrome Web Store extensions, no Chrome PDF/print preview UI, permission UI to be built — unacceptable for EXT-001/MED-001/PG-004.
+
+### Option C — Mixed: Chrome style for web content, Alloy style for internal UI views
+- Candidate if the WebUI sidebar (ADR-0001) benefits from Alloy's lighter footprint. To be measured.
+
+## Decision
+
+**Not yet decided.** Recommendation: **Option A** for web content; Option C for the `veyra://ui` view only if measurement shows a clear benefit and CEF supports mixing styles in one window with the pinned version.
+
+## Phase 1 findings (2026-11-21, Windows, CEF 158.0.3)
+
+1. **Hard limit found in the CEF headers** (`include/internal/cef_types_runtime.h`): *"Alloy style Windows with the Views framework can host only Alloy style BrowserViews but Chrome style Windows can host both style BrowserViews. Additionally, a Chrome style Window can host at most one Chrome style BrowserView but potentially multiple Alloy style BrowserViews."* Option A as originally written (one Chrome-style BrowserView per tab inside one window) is therefore **not possible**. Remaining candidates:
+   - **A1** — one Chrome-style BrowserView per window and swap the active tab's browser in and out. Unverified whether a Chrome-style browser survives being detached from the window. Next spike.
+   - **A2** — Alloy-style tabs (what the Phase 1 shell uses now; works). Must verify what Alloy loses in practice: Chrome Web Store extensions (likely), PDF viewer, print preview, permission UI.
+   - **A3** — Chrome-style default windows with Chrome's own tab strip. Rejected: no custom UI.
+2. The Phase 1 shell runs the `veyra://ui` sidebar and all tabs as **Alloy-style** BrowserViews in an Alloy-style window. Navigation, multiple tabs, popups-as-tabs, DevTools key bindings and the UI bridge work.
+3. The Chrome bootstrap reads extensions that are registered for **Google Chrome** in the Windows registry (`Software\Google\Chrome\Extensions\…`, seen in the debug log). Veyra must not inherit another browser's external extensions → new requirement **EXT-010**.
+4. Chrome sign-in machinery is present ("Desktop Identity Consistency cannot be enabled as no OAuth client ID…" warning). Harmless, but part of the PRIV-004 inventory.
+
+## Phase 1 validation checklist
+
+Record per platform with the pinned CEF version.
+
+| # | Verification | Method | Pass criterion | Result (Win) | Result (Mac) | Notes |
+|---|---|---|---|---|---|---|
+| 1 | Chrome-style browser view embedded in a Veyra CEF Views window with Chrome toolbar hidden | prototype | renders, navigates | **Blocked as designed:** max one Chrome-style view per window (see findings). Alloy-style tabs work. | | |
+| 2 | PDF viewer opens a local and remote PDF; search, zoom, print, download | manual | all work | | | MED-001 |
+| 3 | Print preview opens, Save as PDF works | manual | works | | | PG-004 |
+| 4 | DevTools opens (F12, docked + undocked) | manual | works | | | PG-005 |
+| 5 | Install one MV3 extension from Chrome Web Store (Bitwarden) | manual | installs, runs | | | EXT-001 |
+| 6 | Install unpacked MV3 extension (developer mode) | manual | loads | | | EXT-001 |
+| 7 | Extension action/popup can be triggered and positioned from Veyra UI (API available?) | prototype | popup opens anchored to Veyra button | | | EXT-003; document fallback if not |
+| 8 | Extension in-page popups (Bitwarden autofill menu, Translate selection bubble) render correctly beside the sidebar | manual | correct position | | | EXT-009 |
+| 9 | Permission prompts (camera, mic, location, notifications) appear, show origin, are dismissible; where do they anchor? | local test page | prompt shown, origin visible | | | PERM-001/002 |
+| 10 | Chromium History/Bookmarks services active? Files created in profile dir (`History`, `Bookmarks`)? | profile dir inspection after browsing | documented; disable/avoid if duplicate | | | ARC-021 |
+| 11 | Downloads get Mark-of-the-Web (Win) / quarantine xattr (Mac) | download test file, inspect | present | | | DL-003 |
+| 12 | Sandbox active for renderer/GPU/utility; site-per-process on | automated check | enabled | **Pass (Alloy, 2026-11-21):** renderers + storage service run at Untrusted integrity, GPU at Low; no `--no-sandbox`; `chrome://process-internals` reports "Site Per Process". Network service runs at Medium — compare with Chrome 158 on the same machine. | | SEC-001/002 |
+| 13 | Outbound Google traffic at idle with Chrome style (variations, component updater, UMA, safe browsing, GCM) | mitmproxy capture 10 min | list every host; record switches/prefs that disable each | | | PRIV-003/004; feeds NETWORK_ENDPOINTS.md |
+| 14 | Memory: Chrome-style vs Alloy-style browser view, blank page | PERF_REFERENCE | record delta | | | informs Option C |
+| 15 | Request interception hook available for Shields in Chrome style (`CefResourceRequestHandler`) and overhead | prototype | works; overhead recorded | | | ADR-0005, SHLD-009 |
+
+## Consequences
+
+- Chrome style brings Chrome background services; each must be disabled or listed in `docs/NETWORK_ENDPOINTS.md` (PRIV-002/004).
+- If ARC-021 shows duplicate history/bookmark storage that cannot be disabled, Veyra may need to treat Chromium's store as write-only noise and exclude it from sync and "Clear browsing data" semantics must cover both — record the outcome here.
+- If EXT-003 cannot be satisfied with a hidden Chrome toolbar, the documented fallback (e.g., a minimal extensions menu using whatever CEF exposes) is recorded here and in `docs/KNOWN_GAPS.md`.
+- Re-verify the checklist on every CEF major upgrade (UPD-011).

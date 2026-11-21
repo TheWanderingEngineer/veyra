@@ -1,0 +1,32 @@
+cmake_minimum_required(VERSION 3.21)
+
+project(veyra VERSION 0.1.0 LANGUAGES C CXX)
+
+set_property(GLOBAL PROPERTY OS_FOLDERS ON)
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE "Release" CACHE STRING "Build type" FORCE)
+endif()
+
+option(VEYRA_BUILD_TESTS "Build Veyra unit tests" ON)
+
+# --- CEF -------------------------------------------------------------------
+# Downloads + SHA-256 verifies the pinned distribution (BLD-004), sets CEF_ROOT.
+include(cmake/FetchCEF.cmake)
+
+set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CEF_ROOT}/cmake")
+# The Windows sandbox (bootstrap.exe loading veyra.dll) MUST stay enabled (SEC-001).
+set(USE_SANDBOX ON CACHE BOOL "Chromium sandbox (must stay ON, SEC-001)" FORCE)
+find_package(CEF REQUIRED)
+add_subdirectory(${CEF_LIBCEF_DLL_WRAPPER_PATH} libcef_dll_wrapper)
+
+PRINT_CEF_CONFIG()
+
+# --- Veyra -----------------------------------------------------------------
+add_subdirectory(app)
+
+if(VEYRA_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory("${CEF_ROOT}/tests/gtest" cef_gtest)
+  add_subdirectory(tests/unit)
+endif()

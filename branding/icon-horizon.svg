@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="Veyra app icon, Horizon">
+<title>Veyra app icon, Horizon</title>
+<defs><linearGradient id="horizon-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#ECEBF3"/></linearGradient><filter id="horizon-sh" x="-10%" y="-10%" width="120%" height="126%"><feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#0B0A1A" flood-opacity=".26"/></filter></defs>
+<rect x="100" y="100" width="824" height="824" rx="185" fill="url(#horizon-bg)" filter="url(#horizon-sh)"/>
+<path d="M282 450L392 450L512 626L632 450L742 450" fill="none" stroke="#4B3FD1" stroke-width="64" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

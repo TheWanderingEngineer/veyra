@@ -1,0 +1,140 @@
+# Performance Reference & Methodology
+
+Defines **how** the budgets in requirements Section 24 are measured, on which machines, against what baseline. Budgets themselves live in requirements 24.2; if a number here ever disagrees, requirements.md wins.
+
+Last updated: 2026-11-21 (Phase 1 start). No measurements taken yet.
+
+## 1. Reference machines (requirements 24.1)
+
+| Machine | Specs | Role |
+|---|---|---|
+| **Windows reference** | Intel Core i5-8600K (6C/6T), 32 GB RAM, NVIDIA GTX 1080 Ti, Samsung 970 NVMe, Windows 11 Pro build 26200, desktop (no battery) | Startup / CPU / GPU budgets on an older CPU without SMT |
+| **macOS reference** | Apple M2, **8 GB RAM** (macOS version: record at first measurement) | **Binding constraint for memory budgets**; energy tests (PERF-031) |
+
+Record for every measurement run: date, Veyra commit, build preset (always `*-release` for budgets), CEF version (`158.0.3+g8c29be2+chromium-158.0.8127.18` in Phase 1), Chrome version, OS build, display scale and refresh rate, power mode (Windows: Balanced; Mac: plugged in, Low Power Mode off unless testing it).
+
+## 2. General rules
+
+1. **Release builds only**, no debugger attached, no `asan` variants, DevTools closed.
+2. **Clean state:** fresh profile directory per run unless the test says otherwise (`--user-data-dir`/Veyra equivalent pointing at a temp dir). Same for Chrome (`--user-data-dir=<temp>` + `--no-first-run`).
+3. **Quiet machine:** close other apps; disable Windows Search indexing/OneDrive sync during runs; on macOS wait until Spotlight indexing is idle. Note anything that could not be disabled.
+4. **Network:** local fixtures for everything except the comparative corpus (TST-004). For corpus runs, use the same network, same time window, Shields state recorded.
+5. **Repetitions:** at least **5 runs**, report **median** and **max** (and p95 where many samples exist). Discard the first run only for "warm" tests.
+6. **"Total memory"** = sum over **all** processes of the product (browser, renderers incl. UI renderer, GPU, network/utility, extensions, crashpad handler).
+7. **Chrome comparison:** Chrome **Stable with the same Chromium major version** (158 in Phase 1). If Stable has already moved on, use the matching version from Chrome for Testing and record it. Same corpus, same window size, same clean-profile settings. Disable Chrome sign-in and sync; leave Chrome's defaults otherwise (that is the baseline Veyra competes with). Run Chrome and Veyra alternately (A/B/A/B) to cancel drift.
+8. Also compare with **`cefclient`** from the same CEF distribution for PERF-012 (Chrome style, `--use-views`, same URL).
+
+## 3. Tools
+
+| Platform | Tool | Use |
+|---|---|---|
+| Windows | **Task Manager** (Details tab → add *Commit size* and *Memory (private working set)*) | Quick check; screenshots for records |
+| Windows | **PowerShell** `Get-Process` → `PrivateMemorySize64` (private bytes / commit) and `WorkingSet64`, summed over the process tree | Scripted totals (primary memory metric on Windows: **private bytes**) |
+| Windows | **Windows Performance Recorder / Analyzer** (`wpr -start GeneralProfile -start CPU` … `wpr -stop trace.etl`) | Startup timelines, CPU, wakeups, UI-thread stalls |
+| Windows | Sysinternals **RAMMap** (Empty Standby List) | Cold-start preparation without reboot (or reboot) |
+| Windows | `typeperf` / Performance Monitor (`\Process(*)\% Processor Time`) | Idle CPU over 60 s |
+| macOS | **Activity Monitor** (Memory column = memory footprint; Energy tab) | Quick check, memory pressure graph |
+| macOS | **`footprint`** (`footprint -p <pid>` or by process name; sum `phys_footprint`) | Primary memory metric on macOS: **physical footprint** |
+| macOS | **`vmmap --summary <pid>`** | Breakdown when investigating overhead |
+| macOS | `sudo purge` | Cold-start preparation (or reboot) |
+| macOS | `powermetrics` (`--samplers tasks,cpu_power`), Instruments (Time Profiler, Energy Log) | Idle CPU/wakeups, energy (PERF-014, PERF-031) |
+| macOS | `memory_pressure`, `sysctl vm.swapusage` | PERF-015 |
+| Both | Veyra **`--enable-logging --v=1`** (log to file) + timestamped startup markers | Startup milestones (process start → window shown → NTP first paint → omnibox focus) |
+| Both | Chromium tracing (DevTools Performance panel, `chrome://tracing`-format traces via CEF) | Frame times (PERF-006), tab switch, UI latency |
+| Both | Benchmarks: Speedometer 3, JetStream 2, MotionMark (official hosted or locally served copies) | PERF-030 |
+
+Startup markers (to be added in Phase 1 code): `veyra.startup.main_entered`, `.cef_initialized`, `.window_shown`, `.ui_first_paint`, `.ntp_first_paint`, `.omnibox_focusable`. Process start time comes from the OS (process creation time), not from our own code.
+
+## 4. Methodology per budget
+
+| ID | Budget | Procedure | Metric reported |
+|---|---|---|---|
+| PERF-001 | Cold start ≤ 1.0 s Win / ≤ 0.8 s Mac | Reboot or flush file cache (RAMMap / `purge`), wait 2 min idle, launch from Explorer/Finder-equivalent command line with clean profile set to open NTP. Interval: OS process creation → `omnibox_focusable` marker (NTP painted and accepting input). Cross-check with WPR / screen recording at 240 fps on one run | median, max of 5 |
+| PERF-002 | Warm start ≤ 0.5 s | Quit Veyra cleanly, relaunch within 30 s, same interval | median, max of 5 (after 1 discarded) |
+| PERF-003 | 100 restored tabs ≤ 2.0 s | Profile with saved session of 100 tabs (local fixture pages) across 3 windows, "continue where you left off" on. Interval to `omnibox_focusable` in the active window; confirm only active tabs loaded (MEM-006) | median, max |
+| PERF-004 | New tab → omnibox focused ≤ 80 ms / NTP painted ≤ 150 ms | Inject Ctrl/⌘+T via OS input automation; timestamps from input event → focus marker / NTP first-paint trace event. 20 repetitions | p50, p95 |
+| PERF-005 | Tab switch ≤ 50 ms | 10 loaded fixture tabs; switch via shortcut; input event → first composited frame of target tab (tracing). 50 switches | p50, p95 |
+| PERF-006 | UI animations 60 fps (no frame > 16.7 ms) | Scripted open/close/reorder of 20 tabs, sidebar open/close, omnibox dropdown; trace UI renderer/compositor frames | dropped frames, worst frame |
+| PERF-010 | 1 window + NTP ≤ Chrome +10% | Clean profile, launch, open NTP, idle **60 s**, sample total memory 10× over 10 s; same for Chrome (NTP = Chrome's default NTP, record which) | median total (MB); Veyra/Chrome ratio |
+| PERF-011 | 20-tab corpus ≤ Chrome −15% | Open corpus (§5) in one window in order, wait 10 min idle (Veyra with default Shields and tab sleeping; Chrome default), sample total memory 10× over 60 s | median total; ratio |
+| PERF-012 | Veyra browser-process overhead ≤ +30 MB vs `cefclient` | Same URL (local blank page) in Veyra and `cefclient` (same CEF build), idle 60 s; compare **browser process only** private bytes / footprint | delta MB |
+| PERF-013 | Browser UI overhead ≤ 80 MB first window, ≤ 15 MB per extra | Measure UI renderer process(es) (`veyra://ui`) after idle 60 s with 1 window; then open 2nd and 3rd windows, idle 60 s each; delta of UI processes + browser process delta attributable to UI (compare with a Views-only build if needed). **M2 8 GB result decides ADR-0001** | MB first window; MB per added window |
+| PERF-014 | Idle CPU ≤ 0.5% avg over 60 s; ≤ 1 wakeup/s from Veyra code | 5 idle fixture tabs, no media, after 2 min settle. Windows: typeperf all Veyra processes, normalised to total CPU; WPR for wakeups by thread. macOS: `powermetrics --samplers tasks` for CPU% and wakeups | avg CPU %, wakeups/s (Veyra threads) |
+| PERF-015 | 8 GB Mac, 20-tab corpus + AI panel, 30 min: no sustained red pressure; swap growth ≤ 1 GB; PERF-005/006 still met | M2 only. Record `sysctl vm.swapusage` at start, corpus + AI panel open (mock provider), 30 min with scripted tab switching every 30 s; sample `memory_pressure` every 10 s; at end run PERF-005 and PERF-006 procedures | pressure timeline, swap delta, latency |
+| PERF-020 | Omnibox local suggestions ≤ 30 ms | Profile seeded with 200k history + 10k bookmarks; type scripted strings; keystroke → suggestions rendered (trace markers) | p50, p95 |
+| PERF-021 | History search 200k ≤ 50 ms | Same seed; query set of 50 terms through history service API (unit-level) and through `veyra://history` (E2E) | p50, p95 |
+| PERF-022 | Ad-block decision p99 ≤ 0.5 ms | Recorded request log (≥ 50k requests from corpus) replayed through engine in-process; also IO-thread timing in live browsing | p50, p99 |
+| PERF-023 | Sync outbox write ≤ 50 ms | Service-level benchmark: local change → outbox commit (SQLite WAL, fsync per platform defaults) | p50, p95 |
+| PERF-030 | Speedometer 3 / JetStream 2 / MotionMark within ±3% of Chrome | Fresh profile, Shields off for benchmark origin, single tab, window same size, 3 runs each, alternating Veyra/Chrome | score median; delta % |
+| PERF-031 | Energy (1-hour loop on M2) ≤ Chrome | Scripted loop (corpus navigation + scrolling + a video segment), battery-powered, brightness fixed; Activity Monitor Energy Impact / `powermetrics` energy; battery % as sanity check | mWh or avg power; ratio |
+| PERF-032 | Install size tracked | Size of installed app dir (Win) / `.app` bundle (Mac) and installer/dmg | MB per build |
+
+Efficiency requirements PERF-040..PERF-045 are verified by code review and by the CPU/wakeup measurements above (PERF-014) plus CI regression tracking (PERF-043, >5% fails the build).
+
+## 5. Standard 20-tab corpus (proposal — needs developer approval)
+
+Mix of real-world categories from PERF-011 (news, video, docs, web apps). Uses public sites, so it is **only** for comparative runs (not CI gating, TST-004). Logged-in pages use a dedicated test account where needed; record which tabs were logged in.
+
+| # | Category | Site (proposal) | Notes |
+|---|---|---|---|
+| 1 | News | bbc.com/news | ad-heavy |
+| 2 | News | theguardian.com | |
+| 3 | News | cnn.com | heavy ads/trackers |
+| 4 | News (Arabic) | aljazeera.net | RTL content |
+| 5 | Video | youtube.com (a VP9/AV1 video page, paused after 10 s) | avoid H.264-only content until ADR-0006 |
+| 6 | Video | vimeo.com (public video page, paused) | |
+| 7 | Docs | developer.mozilla.org (long reference page) | |
+| 8 | Docs | en.wikipedia.org (long article) | |
+| 9 | Docs | docs.github.com | |
+| 10 | Docs | learn.microsoft.com (C++ reference page) | |
+| 11 | Dev | github.com (large repo file view) | |
+| 12 | Dev | stackoverflow.com (question page) | |
+| 13 | Web app | Gmail (test account) | logged in |
+| 14 | Web app | Google Docs (test document) | logged in |
+| 15 | Web app | Google Maps (city view) | WebGL |
+| 16 | Web app | Figma or Excalidraw (excalidraw.com) | canvas-heavy |
+| 17 | Social | reddit.com (subreddit) | infinite scroll, ads |
+| 18 | Shopping | amazon.com (product page) | trackers |
+| 19 | Search | search.brave.com results page | default engine |
+| 20 | Local dev | `http://localhost:5173` fixture app (Vite dev server) | US-10 scenario |
+
+Rules: open in this order, 2 s apart, all in one window; tab 20 active at the end. Freeze the list per release cycle; changes are recorded with date. A **local, recorded variant** (e.g., saved with a web-page-replay tool) is the long-term goal for CI (PERF-043).
+
+## 6. Phase 1 baseline results
+
+Fill in during Phase 1 (requirements 1.4 step 7). Units: MB (Win private bytes / Mac physical footprint), seconds, %. Leave blank until measured.
+
+### Windows reference (i5-8600K / 32 GB)
+
+| Metric | Budget | Veyra | cefclient | Chrome 158 | Pass? | Date / commit |
+|---|---|---|---|---|---|---|
+| PERF-001 cold start (s) | ≤ 1.0 | not measured yet (needs a fresh boot) | | | | |
+| PERF-002 warm start (s) | ≤ 0.5 | 0.30 / 0.35 / 0.37 (launch → window with title visible) | | | Pass (preliminary) | 2026-11-21, pre-first-commit |
+| PERF-010 total memory, 1 window + NTP (MB) | ≤ Chrome +10% | 198.7 private (7 processes, `about:blank` tab) | | | pending Chrome | 2026-11-21 |
+| PERF-012 browser-process memory (MB) | ≤ cefclient +30 | 33–37 private | | — | pending cefclient | 2026-11-21 |
+| PERF-013 UI overhead, 1st window (MB) | ≤ 80 | ≈ 13–25 private (one renderer; exact attribution to the UI renderer still to do) | — | — | likely Pass | 2026-11-21 |
+| PERF-013 UI overhead, per extra window (MB) | ≤ 15 | not measured (multi-window not built yet) | — | — | | |
+| PERF-014 idle CPU (%) / wakeups/s | ≤ 0.5 / ≤ 1 | not measured | | | | |
+| Process count at idle (1 window + NTP) | record | 7 (browser, GPU, network, storage, 3 renderers) | | | — | 2026-11-21 |
+| Two sites open (example.com + wikipedia.org) | record | 253.8 MB private, 8 processes | | | — | 2026-11-21 |
+| SHLD-009 interception overhead (ms per page / %) | record | | — | — | — | |
+| PERF-032 install size (MB) | record | ≈ 420 unpacked incl. all locales (libcef.dll 289) | — | | — | 2026-11-21 |
+
+All Phase 1 numbers: Release build, Alloy-style sidebar + tabs, warm file cache, single run unless noted.
+
+### macOS reference (M2 / 8 GB)
+
+| Metric | Budget | Veyra | cefclient | Chrome 158 | Pass? | Date / commit |
+|---|---|---|---|---|---|---|
+| PERF-001 cold start (s) | ≤ 0.8 | | | | | |
+| PERF-002 warm start (s) | ≤ 0.5 | | | | | |
+| PERF-010 total memory, 1 window + NTP (MB) | ≤ Chrome +10% | | | | | |
+| PERF-012 browser-process memory (MB) | ≤ cefclient +30 | | | — | | |
+| PERF-013 UI overhead, 1st window (MB) | ≤ 80 | | — | — | | |
+| PERF-013 UI overhead, per extra window (MB) | ≤ 15 | | — | — | | |
+| PERF-014 idle CPU (%) / wakeups/s | ≤ 0.5 / ≤ 1 | | | | | |
+| Process count at idle (1 window + NTP) | record | | | | — | |
+| SHLD-009 interception overhead (ms per page / %) | record | | — | — | — | |
+| PERF-032 app bundle size (MB) | record | | — | | — | |
+
+Raw data (scripts output, traces, screenshots) goes under `tests/perf/results/<date>-<platform>/` and is linked from the row.

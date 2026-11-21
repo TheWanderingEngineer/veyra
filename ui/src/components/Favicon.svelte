@@ -1,0 +1,77 @@
+<script lang="ts">
+  import { hostOf, hueBucket, isImageDataUrl, monogram } from '../lib/url';
+  import type { Tab } from '../lib/types';
+
+  let { tab }: { tab: Tab } = $props();
+
+  let brokenSrc: string | null = $state(null);
+  const src = $derived(isImageDataUrl(tab.favicon) && tab.favicon !== brokenSrc ? tab.favicon : null);
+  const letter = $derived(monogram(tab.url, tab.title));
+  const hue = $derived(hueBucket(hostOf(tab.url) || tab.title));
+</script>
+
+<span class="favicon" aria-hidden="true">
+  {#if tab.loading}
+    <span class="spinner"></span>
+  {:else if src}
+    <img {src} alt="" width="16" height="16" draggable="false" onerror={() => (brokenSrc = src)} />
+  {:else}
+    <span class="letter mono-{hue}">{letter}</span>
+  {/if}
+</span>
+
+<style>
+  .favicon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: var(--icon-size);
+    height: var(--icon-size);
+  }
+  img {
+    width: 16px;
+    height: 16px;
+    border-radius: 3px;
+  }
+  .letter {
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    border-radius: var(--radius-sm);
+    font-size: 10px;
+    font-weight: var(--weight-semibold);
+    line-height: 1;
+  }
+  .mono-0 { background: var(--mono-0-bg); color: var(--mono-0-fg); }
+  .mono-1 { background: var(--mono-1-bg); color: var(--mono-1-fg); }
+  .mono-2 { background: var(--mono-2-bg); color: var(--mono-2-fg); }
+  .mono-3 { background: var(--mono-3-bg); color: var(--mono-3-fg); }
+  .mono-4 { background: var(--mono-4-bg); color: var(--mono-4-fg); }
+  .mono-5 { background: var(--mono-5-bg); color: var(--mono-5-fg); }
+
+  .spinner {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 2px solid color-mix(in oklab, var(--accent) 22%, transparent);
+    border-top-color: var(--accent);
+    animation: spin 700ms linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .spinner {
+      animation: pulse 1.6s ease-in-out infinite;
+      border-color: var(--accent);
+    }
+    @keyframes pulse {
+      50% {
+        opacity: 0.35;
+      }
+    }
+  }
+</style>
