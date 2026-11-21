@@ -52,6 +52,9 @@ window.cefQuery({
 | `tabs.new` | `{"url"?: string}` | Open a new tab at the end (TAB-010 later) and activate it. Without `url`: new tab page, then send `focusAddress`. | `url` is a string if present; same URL policy as `nav.go` |
 | `tabs.activate` | `{"id": number}` | Activate the tab. | id belongs to **this window** |
 | `tabs.close` | `{"id": number}` | Close the tab. If it was active, activate the right neighbour, else the left one. | id belongs to this window |
+| `extensions.open` | `{"id": string}` | Open the extension's action popup, anchored next to the sidebar (EXT-003, EXT-009). The page only sends it for items with `hasPopup: true`. | id is 32 chars `a-p`, installed, enabled, has a popup; else `404`/`409` |
+| `extensions.manage` | `{}` | Open `chrome://extensions` in a new tab and activate it (then push `state`). | none |
+| `extensions.refresh` | `{}` | Rescan installed extensions and push an `extensions` event (4.3). The page sends it once, right after `ui.ready`. | none |
 
 Every command should go through the single command registry (ARC-006), so the keyboard shortcut,
 the menu and the sidebar run the same code.
@@ -117,12 +120,43 @@ Focus the sidebar view and send this, and the page focuses the address field and
 Ctrl/Cmd+L, Alt+D and F6 when the web content has focus, and after `tabs.new` without a URL.
 **Also give the sidebar's CEF browser view keyboard focus**: the page can only focus elements inside its own view.
 
+### 4.3 `extensions`: installed extensions, sent on every change
+
+```json
+{
+  "event": "extensions",
+  "data": {
+    "items": [
+      {"id": "nngceckbapebfimnlniiiahkandclblb", "name": "Bitwarden", "icon": "data:image/png;base64,iVBORw0...", "hasPopup": true, "enabled": true}
+    ]
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `items` | All installed extensions, in the order the buttons should appear. The page shows one button per item with `enabled: true`, then a fixed "Extensions" button that sends `extensions.manage`. Empty list: only that button. |
+| `items[].id` | Chromium extension id: exactly 32 characters `a`-`p`. Unique within the list. |
+| `items[].name` | Display name, used for the tooltip and the ARIA label ("Bitwarden extension"). |
+| `items[].icon` | The action icon as a `data:image/png;base64,...` URL (CSP allows `data:` images only), or `null` for a letter placeholder. Send 32 px (shown at 16 px). |
+| `items[].hasPopup` | `false`: the button is still shown, de-emphasized, tooltip "<name> (no popup)", and clicking does nothing (no command is sent). |
+| `items[].enabled` | Disabled extensions are not shown. |
+
+Rules:
+- Send it after `events.subscribe` (at the latest in reply to `extensions.refresh`) and whenever the list changes
+  (install, uninstall, enable/disable, icon or popup change). Always the full list; the page replaces it wholesale.
+- Validated strictly like `state`: any item with a missing or wrongly typed field, a malformed id or a duplicate id
+  drops the **whole** event (the previous list stays). Every field is required (`icon` must be present, `null` if none).
+  Extra unknown fields are ignored.
+
 ## 5. Startup sequence
 
 1. The native side creates the sidebar view and loads `veyra://ui/index.html`.
 2. Page: `events.subscribe` (persistent), then `ui.ready`.
 3. Native: replies `{"ok":true}` to `ui.ready` and pushes a `state` snapshot.
    Until the first snapshot arrives the page shows placeholder rows.
+4. Page: `extensions.refresh`. Native: replies `{"ok":true}` and pushes an `extensions` event.
+   Until then only the "Extensions" (manage) button is shown.
 
 The message router processes queries from one frame in order, so the subscription is registered before `ui.ready` arrives.
 

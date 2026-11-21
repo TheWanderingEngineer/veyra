@@ -3,7 +3,7 @@
 import { tick } from 'svelte';
 import { connect, type Bridge } from './bridge';
 import { enableMotion } from './motion';
-import type { CommandArgs, CommandName, NavState, Tab } from './types';
+import type { CommandArgs, CommandName, Extension, NavState, Tab } from './types';
 
 class UiState {
   /** True once the first snapshot has arrived. */
@@ -13,6 +13,8 @@ class UiState {
   tabs: Tab[] = $state.raw([]);
   activeId: number | null = $state(null);
   nav: NavState = $state.raw({ canGoBack: false, canGoForward: false, loading: false, url: '', secure: false });
+  /** Installed extensions from the latest `extensions` event (replaced wholesale). */
+  extensions: Extension[] = $state.raw([]);
 }
 
 export const ui = new UiState();
@@ -50,9 +52,13 @@ export async function start(): Promise<void> {
         // Skip enter animations for the initial snapshot.
         void tick().then(enableMotion);
       }
+    } else if (e.event === 'extensions') {
+      ui.extensions = e.data.items;
     } else if (e.event === 'focusAddress') {
       for (const listener of focusAddressListeners) listener();
     }
   });
   send('ui.ready', {});
+  // The router handles one frame's queries in order, so this arrives after ui.ready.
+  send('extensions.refresh', {});
 }

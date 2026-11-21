@@ -1,6 +1,6 @@
 // Defensive parsing of events coming from the browser process. Malformed events are dropped, unknown
 // extra fields are ignored (forward compatible), unknown event names are ignored.
-import type { BridgeEvent, NavState, StateSnapshot, Tab } from './types';
+import type { BridgeEvent, Extension, NavState, StateSnapshot, Tab } from './types';
 
 export const PROTOCOL_VERSION = 1;
 
@@ -47,6 +47,24 @@ function parseState(v: unknown): StateSnapshot | null {
   return { tabs, activeId: activeId !== null && seen.has(activeId) ? activeId : null, nav };
 }
 
+const EXT_ID = /^[a-p]{32}$/;
+
+/** `extensions` event: every field is required; a malformed item or a duplicate id drops the whole event. */
+function parseExtensions(v: unknown): Extension[] | null {
+  if (!isObj(v) || !Array.isArray(v.items)) return null;
+  const seen = new Set<string>();
+  const items: Extension[] = [];
+  for (const x of v.items) {
+    if (!isObj(x)) return null;
+    const { id, name, icon, hasPopup, enabled } = x;
+    if (typeof id !== 'string' || !EXT_ID.test(id) || seen.has(id) || typeof name !== 'string') return null;
+    if ((icon !== null && typeof icon !== 'string') || typeof hasPopup !== 'boolean' || typeof enabled !== 'boolean') return null;
+    seen.add(id);
+    items.push({ id, name, icon, hasPopup, enabled });
+  }
+  return items;
+}
+
 export function parseEvent(raw: string): BridgeEvent | null {
   let msg: unknown;
   try {
@@ -59,6 +77,10 @@ export function parseEvent(raw: string): BridgeEvent | null {
     case 'state': {
       const data = parseState(msg.data);
       return data ? { event: 'state', data } : null;
+    }
+    case 'extensions': {
+      const items = parseExtensions(msg.data);
+      return items ? { event: 'extensions', data: { items } } : null;
     }
     case 'focusAddress':
       return { event: 'focusAddress', data: {} };

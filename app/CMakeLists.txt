@@ -1,6 +1,10 @@
 # Veyra browser application.
 
 set(VEYRA_CORE_SRCS
+  core/extension_popup.cc
+  core/extension_popup.h
+  core/extension_registry.cc
+  core/extension_registry.h
   core/settings.cc
   core/settings.h
   core/ui_scheme.cc

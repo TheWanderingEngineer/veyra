@@ -1,10 +1,12 @@
 #include "app/core/veyra_window.h"
 
 #include <algorithm>
+#include <chrono>
 #include <fstream>
 #include <initializer_list>
 #include <iterator>
 
+#include "app/core/extension_popup.h"
 #include "app/core/ui_scheme.h"
 #include "app/core/url_input.h"
 #include "include/base/cef_logging.h"
@@ -12,6 +14,7 @@
 #include "include/cef_command_line.h"
 #include "include/cef_image.h"
 #include "include/cef_parser.h"
+#include "include/cef_request_context.h"
 #include "include/views/cef_box_layout.h"
 #include "include/views/cef_display.h"
 #include "include/views/cef_fill_layout.h"
@@ -136,7 +139,10 @@ bool VeyraWindow::OpenUrlInActiveWindow(const std::string& url) {
 
 void VeyraWindow::OnWindowActivationChanged(CefRefPtr<CefWindow> window,
                                             bool active) {
-  if (active) g_active_window = this;
+  if (active) {
+    g_active_window = this;
+    RefreshExtensions(/*force=*/false);
+  }
 }
 
 VeyraWindow::VeyraWindow() {
@@ -169,6 +175,10 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
                                                nullptr, nullptr,
                                                ui_view_delegate_);
   tab_area_ = CefPanel::CreatePanel(new TabAreaDelegate(this));
+  if (CefRefPtr<CefRequestContext> context =
+          CefRequestContext::GetGlobalContext()) {
+    profile_dir_ = context->GetCachePath().ToString();
+  }
 
   CefBoxLayoutSettings box;
   box.horizontal = true;
@@ -307,6 +317,7 @@ bool VeyraWindow::CanClose(CefRefPtr<CefWindow> window) {
   // Standard CEF close flow: ask every browser to close (running unload
   // handlers); the window closes once all of them are gone.
   closing_ = true;
+  ExtensionPopup::CloseCurrent();
   pending_tab_ids_.clear();
   bool all_closed = creating_tab_id_ == 0;  // Wait for an in-flight creation.
   for (const auto& tab : tabs_) {
@@ -668,6 +679,7 @@ void VeyraWindow::OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
     tab->can_go_forward = can_go_forward;
     ApplyTabVisibility();
     PushState();
+    if (!is_loading) RefreshExtensions(/*force=*/false);
   }
 }
 
@@ -856,6 +868,8 @@ bool VeyraWindow::OnQuery(CefRefPtr<CefBrowser> browser,
     events_callback_ = callback;
     events_query_id_ = query_id;
     PushState();
+    PushExtensions();
+    RefreshExtensions(/*force=*/true);
     return true;  // Kept open; Success() is called once per event.
   }
 
@@ -886,6 +900,23 @@ bool VeyraWindow::OnQuery(CefRefPtr<CefBrowser> browser,
     ActivateTab(int_arg("id", 0));
   } else if (cmd == "tabs.close") {
     CloseTab(int_arg("id", 0));
+  } else if (cmd == "extensions.open") {
+    const std::string id = string_arg("id");
+    auto it = std::find_if(extensions_.begin(), extensions_.end(),
+                           [&](const ExtensionInfo& e) { return e.id == id; });
+    if (it == extensions_.end() || !it->enabled) {
+      callback->Failure(404, "unknown extension");
+      return true;
+    }
+    if (it->popup_url.empty()) {
+      callback->Failure(409, "extension has no popup");
+      return true;
+    }
+    OpenExtensionPopup(id);
+  } else if (cmd == "extensions.manage") {
+    NewTab("chrome://extensions/", /*activate=*/true);
+  } else if (cmd == "extensions.refresh") {
+    RefreshExtensions(/*force=*/true);
   } else {
     callback->Failure(404, "unknown command");
     return true;
@@ -946,6 +977,83 @@ void VeyraWindow::PushState() {
   }
   data->SetDictionary("nav", nav);
   PushEvent("state", data);
+}
+
+// ---------------------------------------------------------------------------
+// Extensions (EXT-003)
+
+void VeyraWindow::RefreshExtensions(bool force) {
+  if (profile_dir_.empty() || extension_scan_running_ || closing_) return;
+  const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                          std::chrono::steady_clock::now().time_since_epoch())
+                          .count();
+  if (!force && now - last_extension_scan_ms_ < 3000) return;
+  last_extension_scan_ms_ = now;
+  extension_scan_running_ = true;
+  // Disk reads happen on a file thread; the result comes back on the UI thread.
+  CefPostTask(TID_FILE_USER_VISIBLE,
+              base::BindOnce(
+                  [](CefRefPtr<VeyraWindow> self, std::string dir) {
+                    std::vector<ExtensionInfo> list = ScanInstalledExtensions(dir);
+                    CefPostTask(TID_UI,
+                                base::BindOnce(&VeyraWindow::OnExtensionsScanned,
+                                               self, std::move(list)));
+                  },
+                  CefRefPtr<VeyraWindow>(this), profile_dir_));
+}
+
+void VeyraWindow::OnExtensionsScanned(std::vector<ExtensionInfo> extensions) {
+  extension_scan_running_ = false;
+  if (extensions == extensions_) return;
+  extensions_ = std::move(extensions);
+  PushExtensions();
+  // Tests: --veyra-open-extension=<id> opens that popup once it is known.
+  static bool test_popup_opened = false;
+  CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
+  if (!test_popup_opened && cl->HasSwitch("veyra-open-extension")) {
+    test_popup_opened = true;
+    LOG(WARNING) << "Extensions found: " << extensions_.size();
+    // Wait until startup focus changes are over, like a real click would.
+    CefPostDelayedTask(
+        TID_UI,
+        base::BindOnce(&VeyraWindow::OpenExtensionPopup,
+                       CefRefPtr<VeyraWindow>(this),
+                       cl->GetSwitchValue("veyra-open-extension").ToString()),
+        4000);
+  }
+}
+
+void VeyraWindow::PushExtensions() {
+  if (!events_callback_) return;
+  CefRefPtr<CefListValue> items = CefListValue::Create();
+  size_t i = 0;
+  for (const auto& ext : extensions_) {
+    CefRefPtr<CefDictionaryValue> item = CefDictionaryValue::Create();
+    item->SetString("id", ext.id);
+    item->SetString("name", ext.name);
+    if (ext.icon_data_url.empty()) {
+      item->SetNull("icon");
+    } else {
+      item->SetString("icon", ext.icon_data_url);
+    }
+    item->SetBool("hasPopup", !ext.popup_url.empty());
+    item->SetBool("enabled", ext.enabled);
+    items->SetDictionary(i++, item);
+  }
+  CefRefPtr<CefDictionaryValue> data = CefDictionaryValue::Create();
+  data->SetList("items", items);
+  PushEvent("extensions", data);
+}
+
+void VeyraWindow::OpenExtensionPopup(const std::string& id) {
+  auto it = std::find_if(extensions_.begin(), extensions_.end(),
+                         [&](const ExtensionInfo& e) { return e.id == id; });
+  if (it == extensions_.end() || it->popup_url.empty() || !ui_view_) return;
+  // Anchor: the lower part of the sidebar, where the extension row sits.
+  const CefRect sidebar = ui_view_->GetBoundsInScreen();
+  const CefRect anchor(sidebar.x, sidebar.y + sidebar.height - 120,
+                       sidebar.width, 80);
+  ExtensionPopup::Show(it->popup_url, anchor);
 }
 
 }  // namespace veyra

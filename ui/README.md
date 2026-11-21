@@ -56,8 +56,8 @@ should send the same policy as a response header (see `BRIDGE.md`).
 ## Budgets (PERF-013)
 
 Production JS ≤ 60 KB and CSS ≤ 20 KB, minified and uncompressed, enforced by `npm run build`. Build at the time of
-writing: JS **56.2 KB** (entry chunk, mostly the Svelte 5 runtime), CSS **10.1 KB**,
-HTML 1 KB, plus the 3.7 KB mock chunk that CEF never loads.
+writing: JS **57.8 KB** (entry chunk, mostly the Svelte 5 runtime), CSS **10.3 KB**,
+HTML 1 KB, plus the 4.8 KB mock chunk that CEF never loads.
 
 ## Layout
 
@@ -76,6 +76,7 @@ ui/
       AddressBar.svelte   address field: formatted URL, security icon, Enter/Esc, Ctrl/Cmd+L
       TabList.svelte      vertical tab list (ARIA tablist, roving tabindex, keyboard), New tab row
       Favicon.svelte      data: favicon, letter placeholder, loading spinner
+      ExtensionBar.svelte extension action buttons above the footer + "Extensions" (manage) button (EXT-003)
       Footer.svelte       Fold lockup, ambient sounds + settings placeholders (disabled)
       Icon.svelte         renders icons from lib/icons.ts
     lib/

@@ -17,6 +17,7 @@
 #include <string>
 #include <vector>
 
+#include "app/core/extension_registry.h"
 #include "app/platform/tab_host.h"
 #include "include/cef_client.h"
 #include "include/views/cef_browser_view.h"
@@ -160,6 +161,8 @@ class VeyraWindow : public CefWindowDelegate,
   // Re-applies which tab window is visible (CEF can re-show a hidden tab
   // right after creating it).
   void ApplyTabVisibility();
+  // Receives a finished extension scan (posted back from a file thread).
+  void OnExtensionsScanned(std::vector<ExtensionInfo> extensions);
   // --veyra-self-test: scripted tab open/switch/close/resize/quit sequence
   // with log assertions ("SELFTEST" lines in the debug log). TST-001.
   void RunSelfTestStep(int step);
@@ -188,6 +191,10 @@ class VeyraWindow : public CefWindowDelegate,
   void FocusActiveTab();
   void ToggleDevTools();
   void RetryWindowClose();
+  // Rescans installed extensions off the UI thread (throttled unless |force|).
+  void RefreshExtensions(bool force);
+  void PushExtensions();
+  void OpenExtensionPopup(const std::string& id);
   bool CheckTabsForSelfTest(const char* label, size_t expected_tabs);
 
   Tab* ActiveTab();
@@ -219,6 +226,12 @@ class VeyraWindow : public CefWindowDelegate,
   // to the tab that requested it.
   std::deque<int> pending_tab_ids_;
   int creating_tab_id_ = 0;
+
+  // Installed extensions (EXT-003), from the profile's own data.
+  std::string profile_dir_;
+  std::vector<ExtensionInfo> extensions_;
+  int64_t last_extension_scan_ms_ = 0;
+  bool extension_scan_running_ = false;
 
   // Persistent "events.subscribe" query from the sidebar.
   CefRefPtr<Callback> events_callback_;

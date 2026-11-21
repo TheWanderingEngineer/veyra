@@ -2,7 +2,7 @@
 // CEF message router injects, so the real bridge code path is exercised. Lives in its own lazily
 // imported chunk; it is only loaded when `window.cefQuery` is undefined (never inside CEF).
 // Note: the URL-vs-search decision below only imitates the native side for demo purposes.
-import type { CefQueryFn, CefQueryRequest, StateSnapshot, Tab } from './types';
+import type { CefQueryFn, CefQueryRequest, Extension, StateSnapshot, Tab } from './types';
 
 interface MockTab {
   id: number;
@@ -19,6 +19,27 @@ const FOLD_FAVICON =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#4B3FD1"/>' +
       '<path fill="#C9C3FF" d="M10.3 3.6L13.4 3.6L9.55 12.6L6.45 12.6Z"/><path fill="#FFF" d="M2.6 3.6L5.7 3.6L9.55 12.6L6.45 12.6Z"/></svg>',
   );
+
+// Fake installed extensions: one with a PNG icon, one with icon null (letter placeholder), one without a
+// popup, and one disabled (not shown). Ids are 32 characters a-p like real Chromium ids.
+const EXTENSIONS: Extension[] = [
+  {
+    id: 'nngceckbapebfimnlniiiahkandclblb',
+    name: 'Bitwarden',
+    icon: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAMElEQVR4nGNgYGBgEI+9858czECJZrghVDeAEKCfAcSKD2cDBi4WBj4l0t8ASrMzAJIillNtOdpCAAAAAElFTkSuQmCC',
+    hasPopup: true,
+    enabled: true,
+  },
+  { id: 'aapbdbdomjkkjkaonfhkkikfgjllcleb', name: 'Google Translate', icon: null, hasPopup: true, enabled: true },
+  {
+    id: 'mcpagecdefghijklmnopabcdefghijkl',
+    name: 'Page Counter',
+    icon: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAL0lEQVR4nGNgYGBguFah8Z8czECJZrghw9gAdECSAbjASDKA4kAcHOmAfgZQmp0BOXmcKwKvR+0AAAAASUVORK5CYII=',
+    hasPopup: false,
+    enabled: true,
+  },
+  { id: 'cjpalhdlnbpafiamejdnhcphjbkeiagm', name: 'uBlock Origin', icon: null, hasPopup: true, enabled: false },
+];
 
 const TITLES: Record<string, string> = {
   'en.wikipedia.org': 'Chromium (web browser) - Wikipedia',
@@ -93,6 +114,7 @@ export function createMockCefQuery(): CefQueryFn {
     for (const s of subscribers) setTimeout(() => s.onSuccess(payload), 0);
   }
   const emitState = () => emit({ event: 'state', data: snapshot() });
+  const emitExtensions = () => emit({ event: 'extensions', data: { items: EXTENSIONS } });
 
   function load(t: MockTab, ms = 600 + Math.random() * 900) {
     clearTimeout(t.timer);
@@ -182,6 +204,21 @@ export function createMockCefQuery(): CefQueryFn {
         const i = tabs.indexOf(t);
         tabs.splice(i, 1);
         if (activeId === t.id) activeId = (tabs[i] ?? tabs[i - 1])?.id ?? null;
+        break;
+      }
+      case 'extensions.refresh':
+        emitExtensions();
+        return null;
+      case 'extensions.open': {
+        const x = EXTENSIONS.find((e) => e.id === args.id);
+        if (!x || !x.enabled) return 'unknown extension';
+        if (!x.hasPopup) return 'extension has no popup';
+        console.info(`[mock] extensions.open: popup of "${x.name}" (${x.id}) would open next to the sidebar`);
+        return null;
+      }
+      case 'extensions.manage': {
+        console.info('[mock] extensions.manage: opening chrome://extensions in a new tab');
+        activeId = newTab('chrome://extensions').id;
         break;
       }
       default:

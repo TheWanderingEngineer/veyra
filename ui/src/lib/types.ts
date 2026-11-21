@@ -24,8 +24,21 @@ export interface StateSnapshot {
   nav: NavState;
 }
 
+/** An installed extension as listed by the `extensions` event (EXT-003). */
+export interface Extension {
+  /** Chromium extension id: 32 characters a-p. */
+  id: string;
+  name: string;
+  /** A `data:image/png;base64,...` URL, or null (letter placeholder). */
+  icon: string | null;
+  /** false: the button is shown de-emphasized and does not send `extensions.open`. */
+  hasPopup: boolean;
+  enabled: boolean;
+}
+
 export type BridgeEvent =
   | { event: 'state'; data: StateSnapshot }
+  | { event: 'extensions'; data: { items: Extension[] } }
   | { event: 'focusAddress'; data: Record<string, never> };
 
 type NoArgs = Record<string, never>;
@@ -41,6 +54,9 @@ export interface CommandArgs {
   'tabs.new': { url?: string };
   'tabs.activate': { id: number };
   'tabs.close': { id: number };
+  'extensions.open': { id: string };
+  'extensions.manage': NoArgs;
+  'extensions.refresh': NoArgs;
 }
 
 export type CommandName = keyof CommandArgs;

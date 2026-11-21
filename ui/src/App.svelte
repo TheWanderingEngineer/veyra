@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import AddressBar from './components/AddressBar.svelte';
+  import ExtensionBar from './components/ExtensionBar.svelte';
   import Footer from './components/Footer.svelte';
   import NavBar from './components/NavBar.svelte';
   import TabList from './components/TabList.svelte';
@@ -23,6 +24,7 @@
   <AddressBar />
   <TabList />
   {#if ui.mock}<p class="mock-badge" title="window.cefQuery is not available; using the development mock">Mock bridge</p>{/if}
+  <ExtensionBar />
   <Footer />
 </aside>
 

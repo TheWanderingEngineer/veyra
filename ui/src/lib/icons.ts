@@ -12,6 +12,7 @@ export const ICONS = {
   info: ['M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z', 'M12 11v5', 'M12 7.75h.01'],
   search: ['M11 5a6 6 0 1 0 0 12a6 6 0 1 0 0-12z', 'M15.5 15.5L20 20'],
   ambient: ['M4 10v4', 'M8 7v10', 'M12 4v16', 'M16 8v8', 'M20 11v2'],
+  puzzle: ['M5.5 8.5H9a2 2 0 0 1 4 0h3.5V12a2 2 0 0 1 0 4v3.5h-11z'],
   settings: ['M4 7h9', 'M17 7h3', 'M4 17h3', 'M11 17h9', 'M15 4.5v5', 'M9 14.5v5'],
 } as const satisfies Record<string, readonly string[]>;
 

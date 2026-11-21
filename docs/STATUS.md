@@ -408,8 +408,8 @@
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
 | EXT-001 | P1 | Chrome MV3 extension support | In Progress | Win, Mac | manual (UI Automation) | Win: Bitwarden installed from the Chrome Web Store and persists; see docs/EXTENSIONS_COMPAT.md |
-| EXT-002 | P1 | veyra://extensions management page | Planned | Win, Mac | — |  |
-| EXT-003 | P1 | Extension actions in Veyra toolbar | Planned | Win, Mac | — | Needed next: no toolbar → extension buttons/popups not reachable (Bitwarden popup works when opened as a page) |
+| EXT-002 | P1 | veyra://extensions management page | In Progress | Win, Mac | — | Win: installed list read from the profile (Secure Preferences + manifests); management = chrome://extensions via the puzzle button |
+| EXT-003 | P1 | Extension actions in Veyra toolbar | In Progress | Win, Mac | manual (UI Automation) | Win: sidebar extension row (icons from the profile) + puzzle button; click opens the action popup in a 380x600 window next to the sidebar (Chrome-style, closes on Esc/focus loss); fixed size, no auto-resize; extensions without a popup (action.onClicked) not supported yet; no pin/hide |
 | EXT-004 | P1 | Extension permission warnings | In Progress | Win, Mac | — | Win: Chrome install prompt lists permissions (shown as its own dialog window) |
 | EXT-005 | P1 | Compat list; must-have set tested | In Progress | Win, Mac | — | docs/EXTENSIONS_COMPAT.md started (Bitwarden: install works, partial runtime) |
 | EXT-009 | P1 | Extension pop-ups positioned correctly | Planned | Win, Mac | — |  |
