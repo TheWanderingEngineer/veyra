@@ -16,6 +16,10 @@ Session saving/restore, crash recovery, recently closed tabs and windows, and th
 |---|---|---|
 | `session.changed` | `{}` | the recently-closed list changed (tab/window closed, reopened), or `lastSession.available` changed (after `restoreLast`) |
 
+Private windows (INC-001): their tabs are never saved and never listed as recently closed. Called from a private
+window (`BridgeRequest::is_private`), `lastSession` answers `available: false`, `recentlyClosed` an empty list, and
+`restoreLast` / `reopen` fail with 403; Ctrl+Shift+T does nothing there.
+
 Types:
 
 - `LastSession = {available: boolean, windows: number, tabs: number, savedAt: number (ms since epoch), crashed: boolean}`

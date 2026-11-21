@@ -2,7 +2,8 @@
   // The main menu itself (UI-050), loaded on first open (lazy chunk). WAI-ARIA menu pattern: Up/Down (and
   // Left/Right in the zoom row) move between items, Home/End jump, Enter/Space activate, Esc closes and returns
   // focus to the menu button, Tab or a click elsewhere closes. Every action goes through a core bridge command
-  // (ui/BRIDGE.md), the same code as the keyboard shortcut shown next to it.
+  // (ui/BRIDGE.md), the same code as the keyboard shortcut shown next to it. Shortcuts are announced through
+  // aria-keyshortcuts; the visible hint is hidden from assistive technology so item names stay plain.
   import { onMount } from 'svelte';
   import { send } from '../../lib/store.svelte';
 
@@ -15,8 +16,48 @@
   let menu: HTMLDivElement | undefined = $state();
 
   const mac = /mac/i.test(navigator.platform);
-  /** Shortcut hint in the platform's style: "Ctrl+Shift+N" or "⇧⌘N". */
-  const hint = (key: string, shift = false) => (mac ? `${shift ? '⇧' : ''}⌘${key}` : `Ctrl+${shift ? 'Shift+' : ''}${key}`);
+
+  interface Keys {
+    text: string; // "Ctrl+Shift+N" / "⇧⌘N"
+    aria: string; // "Control+Shift+N" / "Meta+Shift+N"
+  }
+  /** A Ctrl/Cmd shortcut in the platform's style. */
+  const keys = (key: string, shift = false, alt = false): Keys => ({
+    text: mac ? `${alt ? '⌥' : ''}${shift ? '⇧' : ''}⌘${key}` : `Ctrl+${shift ? 'Shift+' : ''}${alt ? 'Alt+' : ''}${key}`,
+    aria: `${mac ? 'Meta' : 'Control'}+${shift ? 'Shift+' : ''}${alt ? 'Alt+' : ''}${key}`,
+  });
+
+  interface Entry {
+    label: string;
+    keys?: Keys;
+    run: () => unknown;
+  }
+  const page = (url: string) => () => send('tabs.new', { url });
+
+  const windows: Entry[] = [
+    { label: 'New tab', keys: keys('T'), run: () => send('tabs.new', {}) },
+    { label: 'New window', keys: keys('N'), run: () => send('window.new', {}) },
+    { label: 'New private window', keys: keys('N', true), run: () => send('window.newPrivate', {}) },
+  ];
+  const pages: Entry[] = [
+    { label: 'History', keys: mac ? keys('Y') : keys('H'), run: page('veyra://history/') },
+    { label: 'Downloads', keys: keys('J', mac), run: page('veyra://downloads/') },
+    { label: 'Bookmarks', keys: mac ? keys('B', false, true) : keys('O', true), run: page('veyra://bookmarks/') },
+  ];
+  const tools: Entry[] = [
+    { label: 'Print…', keys: keys('P'), run: () => send('tabs.print', {}) },
+    { label: 'Find…', keys: keys('F'), run: () => send('tabs.find', {}) },
+  ];
+  const app: Entry[] = [
+    { label: 'Settings', keys: mac ? keys(',') : undefined, run: page('veyra://settings/') },
+    { label: 'About Veyra', run: page('veyra://settings/#about') },
+    { label: mac ? 'Quit Veyra' : 'Exit', keys: mac ? keys('Q') : undefined, run: () => send('app.quit', {}) },
+  ];
+  const zoom = [
+    { label: 'Zoom out', text: '−', keys: keys('-'), args: { delta: -1 } as const },
+    { label: 'Reset zoom', text: 'Reset', keys: keys('0'), args: { reset: true } as const },
+    { label: 'Zoom in', text: '+', keys: keys('='), args: { delta: 1 } as const },
+  ];
 
   const items = () => [...(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
 
@@ -25,11 +66,10 @@
     (focus === 'last' ? all[all.length - 1] : all[0])?.focus();
   });
 
-  function run(action: () => unknown, keepOpen = false) {
-    void action();
-    if (!keepOpen) onClose(false);
+  function choose(entry: Entry) {
+    void entry.run();
+    onClose(false);
   }
-  const openPage = (url: string) => run(() => send('tabs.new', { url }));
 
   function onKeydown(e: KeyboardEvent) {
     const all = items();
@@ -72,70 +112,38 @@
 
 <svelte:window onpointerdown={onPointerDown} onblur={() => onClose(false)} />
 
+{#snippet group(entries: Entry[])}
+  {#each entries as entry (entry.label)}
+    <button type="button" role="menuitem" tabindex="-1" aria-keyshortcuts={entry.keys?.aria} onclick={() => choose(entry)}>
+      <span>{entry.label}</span>
+      {#if entry.keys}<kbd aria-hidden="true">{entry.keys.text}</kbd>{/if}
+    </button>
+  {/each}
+{/snippet}
+
 <div bind:this={menu} id="main-menu" class="menu" role="menu" aria-label="Main menu" tabindex="-1" onkeydown={onKeydown}>
-  <button type="button" role="menuitem" tabindex="-1" onclick={() => run(() => send('tabs.new', {}))}>
-    <span>New tab</span><kbd>{hint('T')}</kbd>
-  </button>
-  <button type="button" role="menuitem" tabindex="-1" onclick={() => run(() => send('window.new', {}))}>
-    <span>New window</span><kbd>{hint('N')}</kbd>
-  </button>
-  <button type="button" role="menuitem" tabindex="-1" onclick={() => run(() => send('window.newPrivate', {}))}>
-    <span>New private window</span><kbd>{hint('N', true)}</kbd>
-  </button>
+  {@render group(windows)}
   <hr />
-  <button type="button" role="menuitem" tabindex="-1" onclick={() => openPage('veyra://history/')}>
-    <span>History</span><kbd>{mac ? '⌘Y' : hint('H')}</kbd>
-  </button>
-  <button type="button" role="menuitem" tabindex="-1" onclick={() => openPage('veyra://downloads/')}>
-    <span>Downloads</span><kbd>{hint('J', mac)}</kbd>
-  </button>
-  <button type="button" role="menuitem" tabindex="-1" onclick={() => openPage('veyra://bookmarks/')}>
-    <span>Bookmarks</span><kbd>{mac ? '⌥⌘B' : hint('O', true)}</kbd>
-  </button>
+  {@render group(pages)}
   <hr />
+  <!-- Zoom keeps the menu open, like Chrome's, so several steps can be taken. -->
   <div class="zoom" role="group" aria-label="Zoom">
-    <span class="zoom-label" aria-hidden="true">Zoom</span>
-    <button
-      type="button"
-      role="menuitem"
-      tabindex="-1"
-      aria-label="Zoom out"
-      title="Zoom out ({hint('-')})"
-      onclick={() => run(() => send('tabs.zoom', { delta: -1 }), true)}>−</button
-    >
-    <button
-      type="button"
-      role="menuitem"
-      tabindex="-1"
-      aria-label="Reset zoom"
-      title="Reset zoom ({hint('0')})"
-      onclick={() => run(() => send('tabs.zoom', { reset: true }), true)}>Reset</button
-    >
-    <button
-      type="button"
-      role="menuitem"
-      tabindex="-1"
-      aria-label="Zoom in"
-      title="Zoom in ({hint('=')})"
-      onclick={() => run(() => send('tabs.zoom', { delta: 1 }), true)}>+</button
-    >
+    <span aria-hidden="true">Zoom</span>
+    {#each zoom as z (z.label)}
+      <button
+        type="button"
+        role="menuitem"
+        tabindex="-1"
+        aria-label={z.label}
+        aria-keyshortcuts={z.keys.aria}
+        title="{z.label} ({z.keys.text})"
+        onclick={() => send('tabs.zoom', z.args)}>{z.text}</button
+      >
+    {/each}
   </div>
-  <button type="button" role="menuitem" tabindex="-1" onclick={() => run(() => send('tabs.print', {}))}>
-    <span>Print…</span><kbd>{hint('P')}</kbd>
-  </button>
-  <button type="button" role="menuitem" tabindex="-1" onclick={() => run(() => send('tabs.find', {}))}>
-    <span>Find…</span><kbd>{hint('F')}</kbd>
-  </button>
+  {@render group(tools)}
   <hr />
-  <button type="button" role="menuitem" tabindex="-1" onclick={() => openPage('veyra://settings/')}>
-    <span>Settings</span>{#if mac}<kbd>⌘,</kbd>{/if}
-  </button>
-  <button type="button" role="menuitem" tabindex="-1" onclick={() => openPage('veyra://settings/#about')}>
-    <span>About Veyra</span>
-  </button>
-  <button type="button" role="menuitem" tabindex="-1" onclick={() => run(() => send('app.quit', {}))}>
-    <span>{mac ? 'Quit Veyra' : 'Exit'}</span>{#if mac}<kbd>⌘Q</kbd>{/if}
-  </button>
+  {@render group(app)}
 </div>
 
 <style>
@@ -187,9 +195,6 @@
     align-items: center;
     gap: var(--space-1);
     padding-left: var(--space-3);
-  }
-  .zoom-label {
-    color: var(--text-primary);
   }
   .zoom button {
     flex: none;

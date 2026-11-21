@@ -99,10 +99,25 @@ int CookieControlsMode(CefRefPtr<CefRequestContext> context) {
   return value && value->GetType() == VTYPE_INT ? value->GetInt() : -1;
 }
 
+// The settings feature applies the theme to the global context only. Private
+// windows follow its light/dark mode (not its accent color: Chrome's own UI
+// in private tabs keeps the default color, the sidebar shows the private
+// tint). Synced when the context is initialized, when a private window opens
+// and whenever one is activated, so theme changes reach open private windows.
+void SyncPrivateColorScheme() {
+  CefRefPtr<CefRequestContext> global = CefRequestContext::GetGlobalContext();
+  if (!g_private_context || !global) return;
+  const cef_color_variant_t mode = global->GetChromeColorSchemeMode();
+  if (g_private_context->GetChromeColorSchemeMode() != mode) {
+    g_private_context->SetChromeColorScheme(mode, 0);
+  }
+}
+
 class PrivateContextHandler : public CefRequestContextHandler {
  public:
   void OnRequestContextInitialized(
       CefRefPtr<CefRequestContext> context) override {
+    if (context->IsSame(g_private_context)) SyncPrivateColorScheme();
     // INC-007: third-party cookies are always blocked in private windows.
     // Chromium's default (2) already does that for off-the-record profiles;
     // only an explicit "allow all" is overridden, on this context only.
@@ -134,6 +149,7 @@ CefRefPtr<CefRequestContext> AcquirePrivateContext() {
     // right away so it is queued before the first browser of the context.
     if (g_private_context) RegisterUiSchemeHandler(g_private_context);
   }
+  SyncPrivateColorScheme();
   ++g_private_window_count;
   return g_private_context;
 }
@@ -255,6 +271,7 @@ void VeyraWindow::OnWindowActivationChanged(CefRefPtr<CefWindow> window,
   if (active) {
     g_active_window = this;
     last_active_seq_ = ++g_activation_seq;
+    if (is_private_) SyncPrivateColorScheme();
     RefreshExtensions(/*force=*/false);
   }
 }
@@ -655,6 +672,9 @@ void VeyraWindow::RunPrivateTestStep(int step) {
                            pw->request_context_->IsSame(g_private_context) &&
                            tab->browser->GetHost()->GetRequestContext()->IsSharingWith(
                                g_private_context));
+      PrivateTestCheck("color-scheme-follows-global",
+                       g_private_context->GetChromeColorSchemeMode() ==
+                           CefRequestContext::GetGlobalContext()->GetChromeColorSchemeMode());
       const int mode = CookieControlsMode(g_private_context);
       PrivateTestCheck("third-party-cookies-blocked", mode == 1 || mode == 2,
                        "cookie_controls_mode=" + std::to_string(mode));
