@@ -23,6 +23,7 @@
 #include <string_view>
 #include <vector>
 
+#include "include/cef_download_handler.h"
 #include "include/cef_values.h"
 #include "include/wrapper/cef_message_router.h"
 
@@ -36,6 +37,9 @@ struct TabInfo {
   std::string title;
   bool active = false;  // Active tab of its window.
   bool pinned = false;  // Reserved (TAB-00x pinned tabs).
+  // The tab belongs to a private window (INC-001): features must not store
+  // anything about it on disk (history, session, downloads list, ...).
+  bool is_private = false;
 };
 
 enum class NavigationKind {
@@ -97,6 +101,9 @@ class FeatureHost {
   // Brings a tab to the front: activates it in its window and focuses that
   // window. Unknown ids are ignored.
   virtual void ActivateTab(int tab_id) = 0;
+  // The tab whose browser has this CefBrowser::GetIdentifier(). False if the
+  // browser is not a Veyra tab (the sidebar, a popup, an extension page).
+  virtual bool FindTabByBrowserId(int browser_id, TabInfo* out) const = 0;
 };
 
 class Feature {
@@ -153,6 +160,11 @@ class Feature {
                              BridgeCallback callback) {
     ReplyError(callback, 404, "unknown command");
   }
+
+  // The feature that returns a handler here receives every tab's downloads
+  // (DL-001). Asked once per window when it is created; the first non-null
+  // answer wins. Without one, downloads go to the default folder silently.
+  virtual CefRefPtr<CefDownloadHandler> GetDownloadHandler() { return nullptr; }
 };
 
 // Registry of all features (UI thread only).

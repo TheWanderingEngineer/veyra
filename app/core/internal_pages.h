@@ -1,5 +1,5 @@
 // Internal pages that open in normal tabs: veyra://newtab/, veyra://history/,
-// veyra://bookmarks/, veyra://settings/. Each is one page of the ui/ bundle
+// veyra://bookmarks/, veyra://settings/, veyra://downloads/. Each is one page of the ui/ bundle
 // (ui/<host>.html) served from bundled files only, with the same strict CSP
 // as the sidebar (veyra://ui/).
 //
@@ -24,7 +24,7 @@ inline constexpr char kNewTabPageUrl[] = "veyra://newtab/";
 
 // Hosts of the internal tab pages. Adding one: add ui/<host>.html too.
 inline constexpr std::string_view kInternalPageHosts[] = {
-    "newtab", "history", "bookmarks", "settings"};
+    "newtab", "history", "bookmarks", "settings", "downloads"};
 
 // "newtab" for "veyra://newtab/" or "veyra://newtab/x?y#z"; "" if |url| is
 // not an internal tab page (the sidebar host "ui" is not a tab page).

@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
+  import { send } from '../lib/store.svelte';
 </script>
 
 <footer class="footer">
@@ -24,7 +25,7 @@
     <button class="icon-button" type="button" aria-disabled="true" aria-label="Ambient sounds, coming soon" title="Ambient sounds — coming soon">
       <Icon name="ambient" />
     </button>
-    <button class="icon-button" type="button" aria-disabled="true" aria-label="Settings, coming soon" title="Settings — coming soon">
+    <button class="icon-button" type="button" aria-label="Settings" title="Settings" onclick={() => send('tabs.new', { url: 'veyra://settings/' })}>
       <Icon name="settings" />
     </button>
   </div>

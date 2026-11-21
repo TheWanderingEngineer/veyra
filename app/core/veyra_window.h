@@ -67,7 +67,8 @@ class VeyraWindow : public CefWindowDelegate,
   CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
   CefRefPtr<CefKeyboardHandler> GetKeyboardHandler() override { return this; }
   CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
-  CefRefPtr<CefDownloadHandler> GetDownloadHandler() override { return this; }
+  // A feature's handler (Feature::GetDownloadHandler) or the fallback below.
+  CefRefPtr<CefDownloadHandler> GetDownloadHandler() override;
   CefRefPtr<CefPermissionHandler> GetPermissionHandler() override {
     return this;
   }
@@ -253,6 +254,10 @@ class VeyraWindow : public CefWindowDelegate,
   bool closing_ = false;
   // --veyra-alloy-tabs: fallback to Alloy-style tab browsers.
   bool alloy_tabs_ = false;
+  // Private window (INC-001): in-memory request context, nothing on disk.
+  bool is_private_ = false;
+  // Download handler provided by a feature (null: this window's fallback).
+  CefRefPtr<CefDownloadHandler> download_handler_;
 
   // Tab browsers are created one at a time so OnAfterCreated can be matched
   // to the tab that requested it.

@@ -11,6 +11,7 @@
 #include "app/core/internal_pages.h"
 #include "app/core/ui_scheme.h"
 #include "app/core/url_input.h"
+#include "app/services/prefs/prefs.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_app.h"
 #include "include/cef_command_line.h"
@@ -168,6 +169,14 @@ VeyraWindow::VeyraWindow(std::vector<std::string> urls, int active_index)
   router_->AddHandler(this, /*first=*/true);
   alloy_tabs_ =
       CefCommandLine::GetGlobalCommandLine()->HasSwitch(kAlloyTabsSwitch);
+  FeatureRegistry::Get().ForEach([this](Feature& f) {
+    if (!download_handler_) download_handler_ = f.GetDownloadHandler();
+  });
+}
+
+CefRefPtr<CefDownloadHandler> VeyraWindow::GetDownloadHandler() {
+  if (download_handler_) return download_handler_;
+  return this;
 }
 
 // ---------------------------------------------------------------------------
@@ -368,6 +377,7 @@ void VeyraWindow::OnWindowDestroyed(CefRefPtr<CefWindow> window) {
   if (last) {
     // Features finish their writes before CEF shuts down.
     FeatureRegistry::Get().ShutdownAll();
+    prefs::Prefs::Get().Shutdown();
     CefQuitMessageLoop();
   }
 }
@@ -1181,6 +1191,7 @@ TabInfo VeyraWindow::MakeTabInfo(const Tab& tab) const {
   info.url = tab.url;
   info.title = tab.title;
   info.active = tab.id == active_tab_id_;
+  info.is_private = is_private_;
   int index = 0;
   for (const auto& t : tabs_) {
     if (t.get() == &tab) break;
@@ -1273,6 +1284,19 @@ class WindowFeatureHost : public FeatureHost {
         return;
       }
     }
+  }
+
+  bool FindTabByBrowserId(int browser_id, TabInfo* out) const override {
+    CEF_REQUIRE_UI_THREAD();
+    for (VeyraWindow* win : AllWindows()) {
+      for (const auto& tab : win->tabs_) {
+        if (tab->browser && tab->browser->GetIdentifier() == browser_id) {
+          if (out) *out = win->MakeTabInfo(*tab);
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   std::vector<TabInfo> AllTabs() const override {

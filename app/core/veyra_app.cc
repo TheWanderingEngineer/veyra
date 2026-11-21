@@ -4,6 +4,7 @@
 
 #include "app/core/ui_scheme.h"
 #include "app/core/veyra_window.h"
+#include "app/services/prefs/prefs.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_command_line.h"
 #include "include/cef_parser.h"
@@ -227,6 +228,10 @@ void VeyraApp::OnContextInitialized() {
   RegisterUiSchemeHandler();
   DisableChromiumHistory();
   FeatureHost& host = VeyraWindow::GetFeatureHost();
+  // Settings first: features register and read their keys in Start().
+  if (const std::string dir = host.DataDir(); !dir.empty()) {
+    prefs::Prefs::Get().Load(dir + "/prefs.db");
+  }
   FeatureRegistry::Get().StartAll(host);
   // Test runs that name their start pages skip session restore.
   CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
