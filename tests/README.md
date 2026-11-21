@@ -78,6 +78,8 @@ Hostnames are compared against `privacy/allowed_hosts.txt`, which must stay **em
 
 All of this happens despite `--disable-background-networking`. These must be disabled (PRIV-001/004) rather than allow-listed.
 
+Update (2026-11-21): with the switches and features in `app/core/veyra_app.cc`, the idle run **passes** at 120 s and at 600 s. The only remaining contact is the IPv6 probe, which sends no data. See `docs/NETWORK_ENDPOINTS.md`, "Phase 1 idle capture results", for which setting removed which host. The full PRIV-003 run, which also opens the NTP and settings, is still to do.
+
 ## Performance (PERF-002, PERF-010, PERF-012/013, PERF-014; PERF-043)
 
 ### `perf/measure_baseline.ps1`

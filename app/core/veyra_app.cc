@@ -25,6 +25,11 @@ void VeyraApp::OnBeforeCommandLineProcessing(
   command_line->AppendSwitch("disable-component-update");
   command_line->AppendSwitch("disable-domain-reliability");
   command_line->AppendSwitch("disable-sync");
+  // EXT-010: skips Chromium's default external extension providers, i.e. the
+  // Windows registry (Software\Google\Chrome\Extensions, HKLM + HKCU) and the
+  // external-extension JSON/pref directories. Component extensions such as the
+  // built-in PDF viewer are not external providers and still load.
+  command_line->AppendSwitch("disable-default-apps");
   command_line->AppendSwitchWithValue(
       "disable-features",
       "PrivacySandboxSettings4,"
@@ -34,7 +39,17 @@ void VeyraApp::OnBeforeCommandLineProcessing(
       "OptimizationHintsFetchingSRP,"
       "MediaRouter,"
       // www.google.com/async/folae (Google "AI Mode" eligibility check).
-      "AimEligibilityService,"
+      // "AimEligibilityService" is only the KeyedService name, not a feature.
+      // The startup request is the one seen at idle; the identity-change
+      // (cookie jar / account) and AIM-URL-navigation triggers are disabled
+      // too so the request does not come back after visiting Google.
+      "AimServerRequestOnStartupEnabled,"
+      "AimServerRequestOnIdentityChangeEnabled,"
+      "AimUrlNavigationFetchEnabled,"
+      // Startup + periodic preconnect (DNS + TLS, no request) to the default
+      // search engine, which is still Google until OMN-003 sets our own.
+      "PreconnectToSearch,"
+      "SearchEnginePreconnect2,"
       // clients2.google.com/time/1/current (secure network time queries).
       "NetworkTimeServiceQuerying,"
       "SegmentationPlatform");

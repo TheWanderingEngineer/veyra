@@ -413,7 +413,7 @@
 | EXT-004 | P1 | Extension permission warnings | Planned | Win, Mac | — |  |
 | EXT-005 | P1 | Compat list; must-have set tested | Planned | Win, Mac | — |  |
 | EXT-009 | P1 | Extension pop-ups positioned correctly | Planned | Win, Mac | — |  |
-| EXT-010 | P0 | Never load other browsers' external extensions | Planned | Win, Mac | — | Found in Phase 1: Chrome registry keys are read |
+| EXT-010 | P0 | Never load other browsers' external extensions | In Progress | Win, Mac | manual | Phase 1 (Win): `--disable-default-apps` skips the external providers (registry + external JSON). The `external_registry_loader_win.cc` "Missing value path" log line is gone and the PDF viewer still works. Mac not checked; no automated test yet |
 | EXT-006 | P1 | Extension auto-updates | Planned | Win, Mac | — |  |
 | EXT-007 | P1 | No extra extension privileges | Planned | Win, Mac | — |  |
 | EXT-008 | — | Note: MV2 unavailable upstream | Planned | Win, Mac | — | Informational note, not a deliverable |
@@ -474,8 +474,8 @@
 |---|---|---|---|---|---|---|
 | PRIV-001 | P0 | No analytics or telemetry | Planned | Win, Mac | — |  |
 | PRIV-002 | P0 | Outbound endpoint register maintained | Planned | Win, Mac | — |  |
-| PRIV-003 | P0 | Automated idle-traffic privacy test | In Progress | Win, Mac | tests/privacy/netlog_idle.ps1 | Phase 1 (Win): NetLog idle capture works; would FAIL today (www.google.com/async/folae); not in CI yet |
-| PRIV-004 | P0 | Disable/replace Google background services | In Progress | Win, Mac | tests/privacy/netlog_idle.ps1 | Phase 1 (Win): component updater, component downloads, network time disabled (3 of 4 idle Google contacts gone); AI-Mode eligibility request remains |
+| PRIV-003 | P0 | Automated idle-traffic privacy test | In Progress | Win, Mac | tests/privacy/netlog_idle.ps1 | Phase 1 (Win): NetLog idle capture works. Idle phase PASSES at 120 s and 600 s. NTP/settings steps not done; not in CI yet |
+| PRIV-004 | P0 | Disable/replace Google background services | In Progress | Win, Mac | tests/privacy/netlog_idle.ps1 | Phase 1 (Win): component updater, component downloads, network time, AI-Mode eligibility (folae) and search-engine preconnect disabled; no idle Google contacts left. Autofill server query (content-autofill.googleapis.com) still sent on page loads |
 
 ## 16.2 Anti-Tracking
 

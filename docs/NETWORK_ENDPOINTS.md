@@ -52,15 +52,18 @@ Exact hostnames are filled in from the Phase 1 capture rather than guessed.
 
 ### Phase 1 idle capture results (Windows, CEF 158.0.3, 120 s idle, fresh profile)
 
-Measured with `tests/privacy/netlog_idle.ps1` (NetLog). "Before" = Phase 1 shell with only `--disable-background-networking`; "after" = with the switches/features now set in `app/core/veyra_app.cc`.
+Measured with `tests/privacy/netlog_idle.ps1` (NetLog). "Before" = Phase 1 shell with only `--disable-background-networking`; "after" = with the switches/features now set in `app/core/veyra_app.cc`. Latest "after" run (2026-11-21): **PASS** with no unexpected hosts over 120 s and over 600 s idle, and a graceful shutdown in both.
 
 | Host | What | Before | After | How it was disabled |
 |---|---|---|---|---|
 | `update.googleapis.com` | Component updater (`/service/update2/json`, 7 POSTs) | contacted | **gone** | `--disable-component-update` |
 | `edgedl.me.gvt1.com` | Component download (diffgen-puffin) | contacted | **gone** | `--disable-component-update` |
 | `clients2.google.com` | Network time (`/time/1/current`) | contacted | **gone** | feature `NetworkTimeServiceQuerying` disabled |
-| `www.google.com` | `/async/folae?…udm=50…` — Google "AI Mode" eligibility check | contacted | **still contacted** | Disabling feature `AimEligibilityService` did not stop it; setting pref `default_search_provider.enabled=false` made it worse and the browser exited during the run (reverted). Open item. |
+| `www.google.com` | `/async/folae?…udm=50…` — Google "AI Mode" (AIM) eligibility check, sent at startup | contacted | **gone** | Feature `AimServerRequestOnStartupEnabled` disabled; in an isolated run this one alone removed the request. `AimServerRequestOnIdentityChangeEnabled` and `AimUrlNavigationFetchEnabled` are disabled too: they re-send the check on cookie/account changes and on AIM URL navigations. What did not work: `AimEligibilityService` is the KeyedService name, not a feature, so disabling it did nothing. Disabling `AimServerEligibilityEnabled` alone did not stop the request. Setting pref `default_search_provider.enabled=false` made it worse and the browser exited during the run (reverted). |
+| `www.google.com` | Preconnect to the default search engine: DNS + TCP/TLS (`is_preconnect`), no HTTP request, twice at startup | contacted (seen once the folae request was gone) | **gone** | Features `PreconnectToSearch` (SearchEnginePreconnector) and `SearchEnginePreconnect2` disabled. Revisit when Veyra has its own default search engine (OMN-003, R4). |
 | `2001:4860:4860::8888` | IPv6 reachability probe (UDP connect, no data sent) | yes | yes | Not a contact; keep. |
+
+Not idle, but seen while loading `https://www.google.com/` (`-StartUrl --veyra-start-url=…`, 60 s): a browser-initiated `GET https://content-autofill.googleapis.com/v1/pages/…` (Autofill server predictions, which PRIV-004 says must be disabled). Open item. No `/async/folae` request was seen in that run.
 
 Also seen: the profile still gets `Variations`, `BrowserMetrics-spare.pma` and `segmentation_platform/ukm_db` files written locally (no upload observed). Feature `SegmentationPlatform` is now disabled; re-check.
 
