@@ -31,7 +31,8 @@ Types:
 - `Inline = {completion: string, url: string}`: inline autocomplete (OMN-002). `completion` is the text to append
   to what the user typed (`"hub.com"` for `"git"`); `url` is what Enter opens (the site root
   `https://github.com/` when the input has no `/`, else the full URL). `null` when there is nothing to complete,
-  when the input contains a space, or ends with whitespace. When present, the matching row is `items[0]`.
+  when the input contains a space, or ends with whitespace. When present, `items[0]` is the row the completion
+  came from (with a host-only completion its URL may be a deeper page of that site than `inline.url`).
 - `Visit = {id: number, url: string, title: string, time: number}`, newest first. `id` identifies the visit for
   `history.deleteVisits`.
 - `Cursor = {before: number, beforeId: number}`: pass both back to get the next page. `before` alone means
