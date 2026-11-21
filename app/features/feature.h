@@ -91,6 +91,12 @@ class FeatureHost {
                           int active_index) = 0;
   // Every open tab of every window, in window then tab order.
   virtual std::vector<TabInfo> AllTabs() const = 0;
+  // Closes one tab (runs unload handlers). Closing a window's last tab
+  // closes the window. Unknown ids are ignored.
+  virtual void CloseTab(int tab_id) = 0;
+  // Brings a tab to the front: activates it in its window and focuses that
+  // window. Unknown ids are ignored.
+  virtual void ActivateTab(int tab_id) = 0;
 };
 
 class Feature {

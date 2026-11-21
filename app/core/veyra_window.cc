@@ -1243,6 +1243,27 @@ class WindowFeatureHost : public FeatureHost {
     VeyraWindow::Create(urls, active_index);
   }
 
+  void CloseTab(int tab_id) override {
+    CEF_REQUIRE_UI_THREAD();
+    for (VeyraWindow* win : AllWindows()) {
+      if (win->FindTabById(tab_id)) {
+        win->CloseTab(tab_id);
+        return;
+      }
+    }
+  }
+
+  void ActivateTab(int tab_id) override {
+    CEF_REQUIRE_UI_THREAD();
+    for (VeyraWindow* win : AllWindows()) {
+      if (win->FindTabById(tab_id)) {
+        win->ActivateTab(tab_id);
+        if (win->window_) win->window_->Activate();
+        return;
+      }
+    }
+  }
+
   std::vector<TabInfo> AllTabs() const override {
     std::vector<TabInfo> out;
     for (VeyraWindow* win : AllWindows()) {
