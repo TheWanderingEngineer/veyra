@@ -1,0 +1,111 @@
+#include "app/platform/tab_host.h"
+
+#include <windows.h>
+
+#include "include/views/cef_display.h"
+
+namespace veyra::platform {
+namespace {
+
+constexpr wchar_t kContainerClass[] = L"VeyraTabContainer";
+
+LRESULT CALLBACK ContainerProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+  if (msg == WM_ERASEBKGND) return 1;  // Tabs cover the whole area.
+  return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+bool RegisterContainerClass() {
+  static const bool registered = [] {
+    WNDCLASSEXW wc = {sizeof(wc)};
+    wc.lpfnWndProc = ContainerProc;
+    wc.hInstance = GetModuleHandleW(nullptr);
+    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    // Ink (#13121A): visible only before the first tab paints.
+    wc.hbrBackground = CreateSolidBrush(RGB(0x13, 0x12, 0x1A));
+    wc.lpszClassName = kContainerClass;
+    return RegisterClassExW(&wc) != 0;
+  }();
+  return registered;
+}
+
+class TabContainerWin : public TabContainer {
+ public:
+  TabContainerWin(HWND top_level, HWND hwnd) : top_level_(top_level), hwnd_(hwnd) {}
+  ~TabContainerWin() override {
+    if (IsWindow(hwnd_)) DestroyWindow(hwnd_);
+  }
+
+  CefWindowHandle handle() const override { return hwnd_; }
+
+  void SetBounds(const CefRect& screen_bounds_dip) override {
+    const CefRect px = CefDisplay::ConvertScreenRectToPixels(screen_bounds_dip);
+    POINT origin = {px.x, px.y};
+    ScreenToClient(top_level_, &origin);
+    SetWindowPos(hwnd_, nullptr, origin.x, origin.y, px.width, px.height,
+                 SWP_NOZORDER | SWP_NOACTIVATE);
+  }
+
+  CefSize size() const override {
+    RECT rc = {};
+    GetClientRect(hwnd_, &rc);
+    return CefSize(rc.right - rc.left, rc.bottom - rc.top);
+  }
+
+  bool Contains(CefWindowHandle browser_window) const override {
+    // CEF may insert its own intermediate window, so check any ancestor.
+    return browser_window && IsChild(hwnd_, browser_window);
+  }
+
+ private:
+  HWND top_level_;
+  HWND hwnd_;
+};
+
+}  // namespace
+
+// static
+std::unique_ptr<TabContainer> TabContainer::Create(CefWindowHandle top_level) {
+  if (!top_level || !RegisterContainerClass()) return nullptr;
+  HWND hwnd = CreateWindowExW(
+      0, kContainerClass, L"", WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
+      0, 0, 0, 0, top_level, nullptr, GetModuleHandleW(nullptr), nullptr);
+  if (!hwnd) return nullptr;
+  return std::make_unique<TabContainerWin>(top_level, hwnd);
+}
+
+void ConfigureTabWindow(CefWindowInfo& info,
+                        const TabContainer& container,
+                        bool visible) {
+  const CefSize size = container.size();
+  info.SetAsChild(container.handle(), CefRect(0, 0, size.width, size.height));
+  // SetAsChild adds WS_VISIBLE; background tabs are created hidden.
+  if (!visible) info.style &= ~WS_VISIBLE;
+}
+
+void SetTabWindowVisible(CefWindowHandle browser_window,
+                         bool visible,
+                         const CefSize& size) {
+  if (!browser_window || !IsWindow(browser_window)) return;
+  if (visible) {
+    SetWindowPos(browser_window, HWND_TOP, 0, 0, size.width, size.height,
+                 SWP_NOACTIVATE | SWP_SHOWWINDOW);
+  } else if (IsWindowVisible(browser_window)) {
+    ShowWindow(browser_window, SW_HIDE);
+  }
+}
+
+bool IsTabWindowVisible(CefWindowHandle browser_window) {
+  return browser_window && IsWindowVisible(browser_window);
+}
+
+CefSize TabWindowSize(CefWindowHandle browser_window) {
+  RECT rc = {};
+  if (browser_window) GetClientRect(browser_window, &rc);
+  return CefSize(rc.right - rc.left, rc.bottom - rc.top);
+}
+
+void DestroyTabWindow(CefWindowHandle browser_window) {
+  if (browser_window && IsWindow(browser_window)) DestroyWindow(browser_window);
+}
+
+}  // namespace veyra::platform

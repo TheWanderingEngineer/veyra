@@ -1,14 +1,23 @@
-// One Veyra browser window: the internal UI sidebar on the left and web
-// content tabs on the right, built with the CEF Views framework.
-// Covers (Phase 1 spike): WIN-001, TAB-001, VT-001, OMN-001, ARC-003, ARC-005,
-// SEC-006, SEC-009
+// One Veyra browser window: the internal UI sidebar (an Alloy-style CEF
+// BrowserView) on the left and web content tabs on the right.
+//
+// Tabs (ADR-0002): every tab is a Chrome-style CEF browser created as a native
+// child window inside a platform TabContainer that follows the bounds of an
+// empty placeholder panel in the Views layout. Only the active tab's window
+// is visible. Chrome style brings extensions, the Chrome PDF viewer,
+// permission bubbles and print preview; CEF allows only one Chrome-style
+// *BrowserView* per window, which is why tabs are not BrowserViews.
+//
+// Covers: WIN-001, TAB-001, VT-001, OMN-001, ARC-003, ARC-005, SEC-006, SEC-009
 
 #pragma once
 
+#include <deque>
 #include <memory>
 #include <string>
 #include <vector>
 
+#include "app/platform/tab_host.h"
 #include "include/cef_client.h"
 #include "include/views/cef_browser_view.h"
 #include "include/views/cef_panel.h"
@@ -18,7 +27,6 @@
 namespace veyra {
 
 class VeyraWindow : public CefWindowDelegate,
-                    public CefBrowserViewDelegate,
                     public CefClient,
                     public CefDisplayHandler,
                     public CefLifeSpanHandler,
@@ -41,22 +49,16 @@ class VeyraWindow : public CefWindowDelegate,
   CefRect GetInitialBounds(CefRefPtr<CefWindow> window) override;
   cef_runtime_style_t GetWindowRuntimeStyle() override;
 
-  // CefBrowserViewDelegate
-  void OnBrowserCreated(CefRefPtr<CefBrowserView> browser_view,
-                        CefRefPtr<CefBrowser> browser) override;
-  cef_runtime_style_t GetBrowserRuntimeStyle() override;
-  CefSize GetPreferredSize(CefRefPtr<CefView> view) override;
-
   // CefClient
   CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return this; }
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
   CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
   CefRefPtr<CefKeyboardHandler> GetKeyboardHandler() override { return this; }
   CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
+  CefRefPtr<CefDownloadHandler> GetDownloadHandler() override { return this; }
   CefRefPtr<CefPermissionHandler> GetPermissionHandler() override {
     return this;
   }
-  CefRefPtr<CefDownloadHandler> GetDownloadHandler() override { return this; }
   bool OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
                                 CefRefPtr<CefFrame> frame,
                                 CefProcessId source_process,
@@ -83,6 +85,8 @@ class VeyraWindow : public CefWindowDelegate,
                      CefBrowserSettings& settings,
                      CefRefPtr<CefDictionaryValue>& extra_info,
                      bool* no_javascript_access) override;
+  void OnAfterCreated(CefRefPtr<CefBrowser> browser) override;
+  bool DoClose(CefRefPtr<CefBrowser> browser) override;
   void OnBeforeClose(CefRefPtr<CefBrowser> browser) override;
 
   // CefLoadHandler
@@ -108,9 +112,9 @@ class VeyraWindow : public CefWindowDelegate,
                                  int error_code,
                                  const CefString& error_string) override;
 
-  // CefPermissionHandler — Phase 1: deny everything immediately so pages never
-  // hang waiting for a prompt that Alloy style does not show. Veyra's own
-  // prompts replace this in PERM-001/002.
+  // CefPermissionHandler — Chrome-style tabs: Chrome shows its own permission
+  // bubbles (return false = default handling). Alloy fallback tabs have no
+  // prompt UI, so requests are denied immediately instead of hanging.
   bool OnRequestMediaAccessPermission(
       CefRefPtr<CefBrowser> browser,
       CefRefPtr<CefFrame> frame,
@@ -131,9 +135,6 @@ class VeyraWindow : public CefWindowDelegate,
                         const CefString& suggested_name,
                         CefRefPtr<CefBeforeDownloadCallback> callback) override;
 
-  // CefLifeSpanHandler (continued)
-  bool DoClose(CefRefPtr<CefBrowser> browser) override;
-
   // CefMessageRouterBrowserSide::Handler
   using CefMessageRouterBrowserSide::Handler::OnQuery;
   bool OnQuery(CefRefPtr<CefBrowser> browser,
@@ -148,56 +149,70 @@ class VeyraWindow : public CefWindowDelegate,
 
   // Called by the sidebar's view delegate once its browser exists.
   void SetUiBrowser(CefRefPtr<CefBrowser> browser) { ui_browser_ = browser; }
+  // Called by the tab-area placeholder when its bounds change.
+  void OnTabAreaLayoutChanged();
+  // Re-applies which tab window is visible (CEF can re-show a hidden tab
+  // right after creating it).
+  void ApplyTabVisibility();
+  // --veyra-self-test: scripted tab open/switch/close/resize/quit sequence
+  // with log assertions ("SELFTEST" lines in the debug log). TST-001.
+  void RunSelfTestStep(int step);
 
  private:
   struct Tab {
-    bool closing = false;  // Close requested by Veyra (vs. unexpected).
     int id = 0;
-    CefRefPtr<CefBrowserView> view;
-    CefRefPtr<CefBrowser> browser;  // Set once created.
-    std::string url;
+    CefRefPtr<CefBrowser> browser;  // Set in OnAfterCreated.
+    std::string url;                // Current (or requested) URL.
+    std::string created_url;        // URL the browser was created with.
     std::string title;
     bool loading = false;
     bool can_go_back = false;
     bool can_go_forward = false;
+    bool closing = false;           // Close requested by Veyra.
   };
 
   VeyraWindow();
 
   void NewTab(const std::string& url, bool activate);
+  void StartNextTabCreation();
   void ActivateTab(int id);
   void CloseTab(int id);
   void Navigate(const std::string& text);
   void FocusAddressField();
+  void FocusActiveTab();
   void ToggleDevTools();
+  void RetryWindowClose();
+  bool CheckTabsForSelfTest(const char* label, size_t expected_tabs);
 
   Tab* ActiveTab();
   Tab* FindTabByBrowser(CefRefPtr<CefBrowser> browser);
   Tab* FindTabById(int id);
   bool IsUiBrowser(CefRefPtr<CefBrowser> browser) const;
+  void EraseTab(int id);
 
   // Sends the full UI state snapshot to the sidebar (see ui/BRIDGE.md).
   void PushState();
   void PushEvent(const std::string& name, CefRefPtr<CefDictionaryValue> data);
 
-  bool IsAttached(const Tab& tab) const;
-
-  // Phase 1 spike (ADR-002): --veyra-chrome-style-tabs makes tabs Chrome-style
-  // BrowserViews. A Chrome-style window hosts at most one of them, so only the
-  // active tab's view is attached; the others are detached.
-  bool chrome_tabs_ = false;
-
   CefRefPtr<CefWindow> window_;
   CefRefPtr<CefBrowserViewDelegate> ui_view_delegate_;
   CefRefPtr<CefBrowserView> ui_view_;
   CefRefPtr<CefBrowser> ui_browser_;
-  CefRefPtr<CefPanel> content_panel_;
+  CefRefPtr<CefPanel> tab_area_;  // Empty placeholder that sizes the tabs.
+  std::unique_ptr<platform::TabContainer> tab_container_;
   CefRefPtr<CefMessageRouterBrowserSide> router_;
 
   std::vector<std::unique_ptr<Tab>> tabs_;
   int active_tab_id_ = 0;
   int next_tab_id_ = 1;
   bool closing_ = false;
+  // --veyra-alloy-tabs: fallback to Alloy-style tab browsers.
+  bool alloy_tabs_ = false;
+
+  // Tab browsers are created one at a time so OnAfterCreated can be matched
+  // to the tab that requested it.
+  std::deque<int> pending_tab_ids_;
+  int creating_tab_id_ = 0;
 
   // Persistent "events.subscribe" query from the sidebar.
   CefRefPtr<Callback> events_callback_;

@@ -16,23 +16,28 @@ Veyra is a C++20 application embedding Chromium via **CEF** (pinned `158.0.3+g8c
 
 On macOS the helper processes are the standard CEF helper app bundles inside `Veyra.app`. Veyra's own HTTP (sync, updates, AI, filter lists) runs in the browser process but goes through Chromium's network service (ARC-007).
 
-## Phase 1 window layout (foundation spike)
+## Window layout (ADR-0002, Windows implemented)
 
 ```
-┌───────────────────────────── Veyra window (CEF Views) ─────────────────────────────┐
-│ ┌── sidebar: CEF Views browser view ──┐ ┌── content: CEF Views browser view(s) ──┐ │
-│ │ veyra://ui/index.html               │ │ Chrome-style browser, one per tab;     │ │
-│ │  [←] [→] [⟳]                        │ │ only the active tab's view is visible  │ │
-│ │  [ address field              ]     │ │                                        │ │
-│ │  ▸ Tab 1 (active)                   │ │          web content                   │ │
-│ │  ▸ Tab 2                            │ │                                        │ │
-│ │  [+ new tab]                        │ │                                        │ │
-│ └─────────────────────────────────────┘ └────────────────────────────────────────┘ │
-└─────────────────────────────────────────────────────────────────────────────────────┘
-        ▲  window.cefQuery(JSON)                ▲ CefClient handlers
-        └──────── CefMessageRouter ─────────────┴──► browser process (TabModel, commands)
+┌──────────────────────────────── Veyra window (CEF Views, Alloy) ─────────────────────────────┐
+│ ┌── sidebar: Alloy BrowserView ───────┐ ┌── tab area: empty CefPanel (placeholder) ─────────┐ │
+│ │ veyra://ui/index.html               │ │ ┌── native TabContainer (Win32 child HWND) ─────┐ │ │
+│ │  [←] [→] [⟳]                        │ │ │ Chrome-style browser per tab, each a native   │ │ │
+│ │  [ address field              ]     │ │ │ child window (CreateBrowser + SetAsChild);    │ │ │
+│ │  ▸ Tab 1 (active)                   │ │ │ only the active tab's window is shown         │ │ │
+│ │  ▸ Tab 2                            │ │ └────────────────────────────────────────────────┘ │ │
+│ │  [+ new tab]                        │ │  container follows the panel's bounds (DIP→px)     │ │
+│ └─────────────────────────────────────┘ └────────────────────────────────────────────────────┘ │
+└───────────────────────────────────────────────────────────────────────────────────────────────┘
+        ▲  window.cefQuery(JSON)                ▲ CefClient handlers (VeyraWindow)
+        └──────── CefMessageRouter ─────────────┴──► browser process
 ```
 
+- Why native child windows: CEF allows only one Chrome-style *BrowserView* per window, but Chrome style is what brings extensions, the Chrome PDF viewer, permission bubbles and print preview (ADR-0002).
+- Code: `app/core/veyra_window.cc` (tab model, lifecycle, bridge), `app/platform/tab_host.h` + `app/platform/win/tab_host_win.cc` (container, show/hide, resize, destroy). macOS: `tab_host_mac.mm` is a stub — not implemented yet.
+- Tab browsers are created one at a time (OnAfterCreated is matched to the requesting tab); closing one tab destroys its own native window (returning false from DoClose would close the whole window); a window close re-requests itself from OnBeforeClose because asynchronously closing tabs (e.g. PDF) don't re-trigger CanClose.
+- `--veyra-alloy-tabs` switches tabs to Alloy style (fallback; permission requests are then auto-denied).
+- `--veyra-self-test` runs a scripted open/switch/close/resize/quit sequence and logs `SELFTEST … PASS|FAIL` lines.
 - Vertical tabs on the **left** (VT-001); right-side tool panels (SB-010) come later.
 - **Bridge:** CEF message router (`window.cefQuery` ↔ `CefMessageRouterBrowserSide`) carrying versioned JSON messages, e.g. `{"v":1,"type":"tab.activate","id":…}`. The browser process validates origin (`veyra://ui` main frame), type, size and profile before acting (ARC-005, SEC-009); results/events flow back to the UI.
 - Web content can never reach the bridge or draw over the sidebar (ARC-003, SEC-006).

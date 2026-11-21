@@ -12,14 +12,17 @@ set(VEYRA_CORE_SRCS
   core/veyra_window.cc
   core/veyra_window.h
   platform/paths.h
+  platform/tab_host.h
   )
 set(VEYRA_PLATFORM_SRCS_WINDOWS
   main_win.cc
   platform/win/paths_win.cc
+  platform/win/tab_host_win.cc
   )
 set(VEYRA_PLATFORM_SRCS_MAC
   main_mac.mm
   platform/mac/paths_mac.mm
+  platform/mac/tab_host_mac.mm
   )
 APPEND_PLATFORM_SOURCES(VEYRA_PLATFORM_SRCS)
 
@@ -130,7 +133,7 @@ if(OS_MAC)
     file(WRITE ${_helper_info_plist} ${_plist_contents})
 
     # Helpers link the core so renderers get the UI bridge (VeyraApp).
-    add_executable(${_helper_target} MACOSX_BUNDLE process_helper_mac.cc ${VEYRA_CORE_SRCS} platform/mac/paths_mac.mm)
+    add_executable(${_helper_target} MACOSX_BUNDLE process_helper_mac.cc ${VEYRA_CORE_SRCS} platform/mac/paths_mac.mm platform/mac/tab_host_mac.mm)
     SET_EXECUTABLE_TARGET_PROPERTIES(${_helper_target})
     target_include_directories(${_helper_target} PRIVATE "${CMAKE_SOURCE_DIR}" "${CEF_ROOT}")
     add_dependencies(${_helper_target} libcef_dll_wrapper)

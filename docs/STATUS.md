@@ -155,7 +155,7 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| TAB-001 | P0 | Basic tab operations | In Progress | Win, Mac | — | Phase 1 (Win): open/close/activate/switch tabs via sidebar + Ctrl+T/W/Tab |
+| TAB-001 | P0 | Basic tab operations | In Progress | Win, Mac | veyra --veyra-self-test | Win: Chrome-style child-window tabs; open/close/activate/switch via sidebar + Ctrl+T/W/Tab; self-test PASS (open 3, switch, close active, resize) |
 | TAB-002 | P0 | Drag tabs between windows | Planned | Win, Mac | — |  |
 | TAB-003 | P0 | Reopen closed tabs and windows | Planned | Win, Mac | — |  |
 | TAB-004 | P0 | Tab state indicators | Planned | Win, Mac | — |  |
@@ -225,7 +225,7 @@
 | PG-001 | P0 | Back/forward/reload/stop/home | Planned | Win, Mac | — | Phase 1: back/forward/reload in prototype |
 | PG-002 | P0 | Find in page | Planned | Win, Mac | — |  |
 | PG-003 | P0 | Per-site zoom | Planned | Win, Mac | — |  |
-| PG-004 | P0 | Print preview and Save as PDF | Planned | Win, Mac | — | Phase 1: verify print preview (ADR-002) |
+| PG-004 | P0 | Print preview and Save as PDF | In Progress | Win, Mac | — | Win: Chrome print preview appears in a Chrome-style tab (spike); not yet exercised in Veyra itself |
 | PG-005 | P0 | Save page, view source, DevTools | Planned | Win, Mac | — | Phase 1: verify DevTools (ADR-002) |
 | PG-006 | P1 | Reader mode | Planned | Win, Mac | — |  |
 | PG-007 | P1 | Screenshot tool | Planned | Win, Mac | — |  |
@@ -407,7 +407,7 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| EXT-001 | P1 | Chrome MV3 extension support | Planned | Win, Mac | — | Unblocked: ADR-002 decided — Chrome-style child-window tabs; chrome://extensions loads in spike; install not yet tested |
+| EXT-001 | P1 | Chrome MV3 extension support | Planned | Win, Mac | — | Unblocked: tabs are Chrome-style; chrome://extensions loads inside a Veyra tab (2026-11-21); install not yet tested |
 | EXT-002 | P1 | veyra://extensions management page | Planned | Win, Mac | — |  |
 | EXT-003 | P1 | Extension actions in Veyra toolbar | Planned | Win, Mac | — | Phase 1: investigate toolbar actions (ADR-002) |
 | EXT-004 | P1 | Extension permission warnings | Planned | Win, Mac | — |  |
@@ -449,8 +449,8 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| PERM-001 | P0 | Permission prompts for all capabilities | In Progress | Win, Mac | — | Phase 1: all permission requests denied immediately (no UI yet) so pages never hang |
-| PERM-002 | P0 | Omnibox-anchored, origin-showing prompts | Planned | Win, Mac | — | Phase 1: verify prompt anchoring (ADR-002) |
+| PERM-001 | P0 | Permission prompts for all capabilities | In Progress | Win, Mac | — | Win: Chrome-style tabs show Chrome permission bubbles (separate top-level popup window); Alloy fallback auto-denies |
+| PERM-002 | P0 | Omnibox-anchored, origin-showing prompts | In Progress | Win, Mac | — | Win: Chrome bubble shows origin; anchored at tab area top-left, not at Veyra address field yet |
 | PERM-003 | P0 | Per-site settings page | Planned | Win, Mac | — |  |
 | PERM-004 | P1 | Quiet notification prompts | Planned | Win, Mac | — |  |
 | PERM-005 | P1 | Auto-revoke unused permissions | Planned | Win, Mac | — |  |
@@ -914,7 +914,7 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| TST-001 | P0 | Automated test per requirement | Planned | Win, Mac | — |  |
+| TST-001 | P0 | Automated test per requirement | In Progress | Win, Mac | veyra --veyra-self-test | First integration self-test (tabs); not yet run by ctest/CI |
 | TST-002 | P0 | CI on Windows and macOS | In Progress | Win, Mac | — | Phase 1: .github/workflows/windows.yml written, never run (not pushed); macOS deferred |
 | TST-003 | P0 | Test-only loopback debugging port | Planned | Win, Mac | — |  |
 | TST-004 | P0 | Local test fixtures only | Planned | Win, Mac | — |  |

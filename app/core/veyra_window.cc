@@ -15,6 +15,8 @@
 #include "include/views/cef_box_layout.h"
 #include "include/views/cef_display.h"
 #include "include/views/cef_fill_layout.h"
+#include "include/base/cef_callback.h"
+#include "include/wrapper/cef_closure_task.h"
 #include "include/wrapper/cef_helpers.h"
 
 namespace veyra {
@@ -44,10 +46,9 @@ std::vector<CefRefPtr<CefWindow>>& OpenWindows() {
   return windows;
 }
 
-constexpr char kChromeStyleTabsSwitch[] = "veyra-chrome-style-tabs";
+constexpr char kAlloyTabsSwitch[] = "veyra-alloy-tabs";
 
-// Delegate for the sidebar view only: always Alloy style (lighter, and a
-// Chrome-style window may host just one Chrome-style view), fixed width.
+// Delegate for the sidebar view only: Alloy style (lighter), fixed width.
 class UiViewDelegate : public CefBrowserViewDelegate {
  public:
   explicit UiViewDelegate(VeyraWindow* window) : window_(window) {}
@@ -68,6 +69,21 @@ class UiViewDelegate : public CefBrowserViewDelegate {
  private:
   VeyraWindow* window_;  // Owns this delegate via ui_view_delegate_.
   IMPLEMENT_REFCOUNTING(UiViewDelegate);
+};
+
+// Empty panel that reserves the tab area in the Views layout; the native tab
+// container follows its bounds.
+class TabAreaDelegate : public CefPanelDelegate {
+ public:
+  explicit TabAreaDelegate(VeyraWindow* window) : window_(window) {}
+  void OnLayoutChanged(CefRefPtr<CefView> view,
+                       const CefRect& new_bounds) override {
+    if (window_) window_->OnTabAreaLayoutChanged();
+  }
+
+ private:
+  VeyraWindow* window_;  // The window owns the panel and outlives it.
+  IMPLEMENT_REFCOUNTING(TabAreaDelegate);
 };
 
 // Loads branding PNGs from resources/icons into a multi-resolution image.
@@ -107,9 +123,8 @@ void VeyraWindow::CloseAll() {
 VeyraWindow::VeyraWindow() {
   router_ = CefMessageRouterBrowserSide::Create(UiBridgeConfig());
   router_->AddHandler(this, /*first=*/true);
-  chrome_tabs_ =
-      CefCommandLine::GetGlobalCommandLine()->HasSwitch(kChromeStyleTabsSwitch);
-  if (chrome_tabs_) LOG(WARNING) << "Spike: Chrome-style tabs enabled";
+  alloy_tabs_ =
+      CefCommandLine::GetGlobalCommandLine()->HasSwitch(kAlloyTabsSwitch);
 }
 
 // ---------------------------------------------------------------------------
@@ -133,17 +148,24 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
   ui_view_ = CefBrowserView::CreateBrowserView(this, kUiStartUrl, settings,
                                                nullptr, nullptr,
                                                ui_view_delegate_);
-  content_panel_ = CefPanel::CreatePanel(nullptr);
-  content_panel_->SetToFillLayout();
+  tab_area_ = CefPanel::CreatePanel(new TabAreaDelegate(this));
+
   CefBoxLayoutSettings box;
   box.horizontal = true;
   CefRefPtr<CefBoxLayout> layout = window_->SetToBoxLayout(box);
-  // In a Chrome-style window the Chrome-style tab view must be the FIRST
-  // BrowserView ever added, so the Alloy sidebar is inserted after it
-  // (ADR-0002 Phase 1 repro). Alloy mode keeps the natural order.
-  if (!chrome_tabs_) window_->AddChildView(ui_view_);
-  window_->AddChildView(content_panel_);
-  layout->SetFlexForView(content_panel_, 1);
+  window_->AddChildView(ui_view_);
+  window_->AddChildView(tab_area_);
+  layout->SetFlexForView(ui_view_, 0);
+  layout->SetFlexForView(tab_area_, 1);
+
+  window_->Show();
+  window_->Layout();
+  // The native container needs the top-level window handle (valid once shown).
+  tab_container_ = platform::TabContainer::Create(window_->GetWindowHandle());
+  if (!tab_container_) {
+    LOG(ERROR) << "Native tab hosting is not available on this platform yet";
+  }
+  OnTabAreaLayoutChanged();
 
   // Tests and scripts can open a page directly (no typing needed).
   std::string start_url = kNewTabUrl;
@@ -154,10 +176,95 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
     if (!resolved.empty() && !IsUiUrl(resolved)) start_url = resolved;
   }
   NewTab(start_url, /*activate=*/true);
-  if (chrome_tabs_) window_->AddChildViewAt(ui_view_, 0);
-  layout->SetFlexForView(ui_view_, 0);
-  window_->Show();
+  // Extra background tabs for tests: --veyra-start-urls=url1|url2|...
+  if (cl->HasSwitch("veyra-start-urls")) {
+    const std::string list = cl->GetSwitchValue("veyra-start-urls").ToString();
+    size_t pos = 0;
+    while (pos <= list.size()) {
+      const size_t end = std::min(list.find('|', pos), list.size());
+      const std::string url = ResolveNavigationInput(list.substr(pos, end - pos));
+      if (!url.empty() && !IsUiUrl(url)) NewTab(url, /*activate=*/false);
+      pos = end + 1;
+    }
+  }
   FocusAddressField();
+  if (cl->HasSwitch("veyra-self-test")) {
+    LOG(WARNING) << "SELFTEST start";
+    CefPostDelayedTask(TID_UI,
+                       base::BindOnce(&VeyraWindow::RunSelfTestStep,
+                                      CefRefPtr<VeyraWindow>(this), 0),
+                       4000);
+  }
+}
+
+bool VeyraWindow::CheckTabsForSelfTest(const char* label,
+                                       size_t expected_tabs) {
+  size_t open = 0, visible = 0;
+  bool ok = true;
+  const CefSize area = tab_container_ ? tab_container_->size() : CefSize();
+  for (const auto& tab : tabs_) {
+    if (tab->closing) continue;
+    ++open;
+    const CefWindowHandle h =
+        tab->browser ? tab->browser->GetHost()->GetWindowHandle() : nullptr;
+    const bool shown = platform::IsTabWindowVisible(h);
+    const CefSize size = platform::TabWindowSize(h);
+    visible += shown ? 1 : 0;
+    LOG(WARNING) << "SELFTEST " << label << " tab " << tab->id
+                 << (tab->id == active_tab_id_ ? " [active]" : "")
+                 << " created=" << (tab->browser ? 1 : 0)
+                 << " visible=" << shown << " size=" << size.width << "x"
+                 << size.height << " area=" << area.width << "x"
+                 << area.height << " title=" << tab->title;
+    if (!tab->browser) ok = false;
+    if (shown != (tab->id == active_tab_id_)) ok = false;
+    if (shown && (size.width != area.width || size.height != area.height)) {
+      ok = false;
+    }
+  }
+  if (open != expected_tabs || visible != 1) ok = false;
+  LOG(WARNING) << "SELFTEST " << label << (ok ? " PASS" : " FAIL")
+               << " open=" << open << " visible=" << visible
+               << " expected_open=" << expected_tabs;
+  return ok;
+}
+
+void VeyraWindow::RunSelfTestStep(int step) {
+  if (!window_) return;
+  int next_delay_ms = 2500;
+  switch (step) {
+    case 0:  // One foreground and one background tab.
+      NewTab("https://example.com", /*activate=*/true);
+      NewTab("data:text/html,<title>Third</title><h1>Third tab</h1>",
+             /*activate=*/false);
+      next_delay_ms = 4000;
+      break;
+    case 1:
+      CheckTabsForSelfTest("after-open", 3);
+      if (!tabs_.empty()) ActivateTab(tabs_.front()->id);
+      break;
+    case 2:
+      CheckTabsForSelfTest("after-activate-first", 3);
+      CloseTab(active_tab_id_);
+      break;
+    case 3: {
+      CheckTabsForSelfTest("after-close-active", 2);
+      const CefRect b = window_->GetBounds();
+      window_->SetBounds(CefRect(b.x, b.y, b.width - 200, b.height - 100));
+      break;
+    }
+    case 4:
+      CheckTabsForSelfTest("after-resize", 2);
+      LOG(WARNING) << "SELFTEST closing window";
+      window_->Close();
+      return;
+    default:
+      return;
+  }
+  CefPostDelayedTask(TID_UI,
+                     base::BindOnce(&VeyraWindow::RunSelfTestStep,
+                                    CefRefPtr<VeyraWindow>(this), step + 1),
+                     next_delay_ms);
 }
 
 void VeyraWindow::OnWindowDestroyed(CefRefPtr<CefWindow> window) {
@@ -167,9 +274,10 @@ void VeyraWindow::OnWindowDestroyed(CefRefPtr<CefWindow> window) {
                             [&](const auto& w) { return w->IsSame(window); }),
              open.end());
   events_callback_ = nullptr;
+  tab_container_.reset();
   ui_view_ = nullptr;
   ui_view_delegate_ = nullptr;
-  content_panel_ = nullptr;
+  tab_area_ = nullptr;
   window_ = nullptr;
   if (--g_window_count == 0) CefQuitMessageLoop();
 }
@@ -178,7 +286,8 @@ bool VeyraWindow::CanClose(CefRefPtr<CefWindow> window) {
   // Standard CEF close flow: ask every browser to close (running unload
   // handlers); the window closes once all of them are gone.
   closing_ = true;
-  bool all_closed = true;
+  pending_tab_ids_.clear();
+  bool all_closed = creating_tab_id_ == 0;  // Wait for an in-flight creation.
   for (const auto& tab : tabs_) {
     if (tab->browser && !tab->browser->GetHost()->TryCloseBrowser()) {
       all_closed = false;
@@ -188,6 +297,12 @@ bool VeyraWindow::CanClose(CefRefPtr<CefWindow> window) {
     all_closed = false;
   }
   return all_closed;
+}
+
+void VeyraWindow::RetryWindowClose() {
+  // Child-window tabs that close asynchronously (e.g. a PDF tab) do not make
+  // CEF ask CanClose again, so the window re-requests its own close.
+  if (closing_ && window_) window_->Close();
 }
 
 CefRect VeyraWindow::GetInitialBounds(CefRefPtr<CefWindow> window) {
@@ -200,124 +315,132 @@ CefRect VeyraWindow::GetInitialBounds(CefRefPtr<CefWindow> window) {
 }
 
 cef_runtime_style_t VeyraWindow::GetWindowRuntimeStyle() {
-  // A Chrome-style window may host only ONE Chrome-style BrowserView, so the
-  // default is Alloy; the spike switch tests the one-attached-view model.
-  return chrome_tabs_ ? CEF_RUNTIME_STYLE_CHROME : CEF_RUNTIME_STYLE_ALLOY;
+  // The window hosts only the Alloy sidebar BrowserView; Chrome-style tabs
+  // are native child windows, so the window itself can stay Alloy.
+  return CEF_RUNTIME_STYLE_ALLOY;
 }
 
 // ---------------------------------------------------------------------------
-// Browser views
+// Tab area / native tab windows
 
-void VeyraWindow::OnBrowserCreated(CefRefPtr<CefBrowserView> browser_view,
-                                   CefRefPtr<CefBrowser> browser) {
-  if (ui_view_ && browser_view->IsSame(ui_view_)) {
-    ui_browser_ = browser;
-    return;
-  }
-  for (auto& tab : tabs_) {
-    if (tab->view && tab->view->IsSame(browser_view)) {
-      tab->browser = browser;
-      break;
-    }
+void VeyraWindow::OnTabAreaLayoutChanged() {
+  if (!tab_container_ || !tab_area_) return;
+  tab_container_->SetBounds(tab_area_->GetBoundsInScreen());
+  if (Tab* active = ActiveTab(); active && active->browser && !active->closing) {
+    platform::SetTabWindowVisible(active->browser->GetHost()->GetWindowHandle(),
+                                  true, tab_container_->size());
   }
 }
 
-cef_runtime_style_t VeyraWindow::GetBrowserRuntimeStyle() {
-  // Used by tab views only (the sidebar has UiViewDelegate).
-  return chrome_tabs_ ? CEF_RUNTIME_STYLE_CHROME : CEF_RUNTIME_STYLE_ALLOY;
-}
-
-CefSize VeyraWindow::GetPreferredSize(CefRefPtr<CefView> view) {
-  return CefSize();
-}
-
-bool VeyraWindow::IsAttached(const Tab& tab) const {
-  if (!tab.view || !content_panel_) return false;
-  CefRefPtr<CefView> parent = tab.view->GetParentView();
-  return parent && parent->IsSame(content_panel_);
+void VeyraWindow::ApplyTabVisibility() {
+  if (!tab_container_) return;
+  const CefSize size = tab_container_->size();
+  for (const auto& tab : tabs_) {
+    if (!tab->browser || tab->closing) continue;
+    platform::SetTabWindowVisible(tab->browser->GetHost()->GetWindowHandle(),
+                                  tab->id == active_tab_id_, size);
+  }
 }
 
 // ---------------------------------------------------------------------------
 // Tabs
 
 void VeyraWindow::NewTab(const std::string& url, bool activate) {
-  if (!content_panel_) return;
+  if (closing_) return;
   auto tab = std::make_unique<Tab>();
   tab->id = next_tab_id_++;
   tab->url = url;
   tab->title = "New Tab";
-  CefBrowserSettings settings;
-  tab->view = CefBrowserView::CreateBrowserView(this, url, settings, nullptr,
-                                                nullptr, this);
-  CefRefPtr<CefBrowserView> view = tab->view;
   const int id = tab->id;
-  // Register the tab first: OnBrowserCreated can fire synchronously while the
-  // view is being added to the window.
   tabs_.push_back(std::move(tab));
-  if (chrome_tabs_) {
-    // One attached Chrome-style view per window: ActivateTab attaches it.
-    ActivateTab(id);
-    return;
-  }
-  view->SetVisible(false);
-  content_panel_->AddChildView(view);
-  if (activate || active_tab_id_ == 0) {
-    ActivateTab(id);
-  } else {
-    PushState();
+  pending_tab_ids_.push_back(id);
+  if (activate || active_tab_id_ == 0) active_tab_id_ = id;
+  StartNextTabCreation();
+  ActivateTab(active_tab_id_);
+}
+
+void VeyraWindow::StartNextTabCreation() {
+  if (creating_tab_id_ != 0 || !tab_container_) return;
+  while (!pending_tab_ids_.empty()) {
+    const int id = pending_tab_ids_.front();
+    pending_tab_ids_.pop_front();
+    Tab* tab = FindTabById(id);
+    if (!tab || tab->closing) continue;  // Closed before it was created.
+
+    CefWindowInfo info;
+    platform::ConfigureTabWindow(info, *tab_container_, id == active_tab_id_);
+    info.runtime_style =
+        alloy_tabs_ ? CEF_RUNTIME_STYLE_ALLOY : CEF_RUNTIME_STYLE_CHROME;
+    tab->created_url = tab->url;
+    creating_tab_id_ = id;
+    VLOG(1) << "CreateBrowser tab " << id << " url=" << tab->url;
+    if (CefBrowserHost::CreateBrowser(info, this, tab->url, CefBrowserSettings(),
+                                      nullptr, nullptr)) {
+      return;  // Continues in OnAfterCreated.
+    }
+    LOG(ERROR) << "CreateBrowser failed for tab " << id;
+    creating_tab_id_ = 0;
   }
 }
 
 void VeyraWindow::ActivateTab(int id) {
   Tab* target = FindTabById(id);
-  if (!target) return;
-  if (chrome_tabs_) {
-    for (auto& tab : tabs_) {
-      if (tab->id != id && IsAttached(*tab)) {
-        content_panel_->RemoveChildView(tab->view);
-      }
-    }
-    if (!IsAttached(*target)) content_panel_->AddChildView(target->view);
-    target->view->SetVisible(true);
-  } else {
-    for (auto& tab : tabs_) {
-      if (tab->view) tab->view->SetVisible(tab->id == id);
-    }
-  }
+  if (!target || target->closing) return;
   active_tab_id_ = id;
-  content_panel_->Layout();
-  // Focusing a view before its window is shown crashes Chrome-style views.
-  if (window_->IsVisible()) target->view->RequestFocus();
-  window_->SetTitle(target->title.empty() ? "Veyra" : target->title + " - Veyra");
+  ApplyTabVisibility();
+  FocusActiveTab();
+  if (window_) {
+    window_->SetTitle(target->title.empty() ? "Veyra"
+                                            : target->title + " - Veyra");
+  }
   PushState();
+}
+
+void VeyraWindow::FocusActiveTab() {
+  Tab* tab = ActiveTab();
+  if (tab && tab->browser && window_ && window_->IsVisible()) {
+    tab->browser->GetHost()->SetFocus(true);
+  }
 }
 
 void VeyraWindow::CloseTab(int id) {
   Tab* tab = FindTabById(id);
-  if (!tab) return;
-  if (tabs_.size() == 1) {
+  if (!tab || tab->closing) return;
+  int open_tabs = 0;
+  for (const auto& t : tabs_) open_tabs += t->closing ? 0 : 1;
+  if (open_tabs <= 1) {
     // Closing the last tab closes the window.
-    window_->Close();
+    if (window_) window_->Close();
     return;
   }
   if (id == active_tab_id_) {
-    // Activate the neighbour (next, else previous).
+    // Activate the neighbour (next, else previous) that is not closing.
     auto it = std::find_if(tabs_.begin(), tabs_.end(),
                            [id](const auto& t) { return t->id == id; });
-    const auto next = (it + 1 != tabs_.end()) ? it + 1 : it - 1;
-    ActivateTab((*next)->id);
+    int next_id = 0;
+    for (auto n = it + 1; n != tabs_.end() && !next_id; ++n) {
+      if (!(*n)->closing) next_id = (*n)->id;
+    }
+    for (auto p = it; p != tabs_.begin() && !next_id;) {
+      --p;
+      if (!(*p)->closing) next_id = (*p)->id;
+    }
+    if (next_id) ActivateTab(next_id);
   }
   tab->closing = true;
   if (tab->browser) {
+    // Runs unload handlers; DoClose/OnBeforeClose finish the job.
     tab->browser->GetHost()->CloseBrowser(/*force_close=*/false);
-  } else {
-    // Not created yet: just drop the view.
-    if (IsAttached(*tab)) content_panel_->RemoveChildView(tab->view);
-    tabs_.erase(std::remove_if(tabs_.begin(), tabs_.end(),
-                               [id](const auto& t) { return t->id == id; }),
-                tabs_.end());
-    PushState();
+  } else if (tab->id != creating_tab_id_) {
+    EraseTab(id);  // Never created.
   }
+  PushState();
+}
+
+void VeyraWindow::EraseTab(int id) {
+  tabs_.erase(std::remove_if(tabs_.begin(), tabs_.end(),
+                             [id](const auto& t) { return t->id == id; }),
+              tabs_.end());
 }
 
 void VeyraWindow::Navigate(const std::string& text) {
@@ -331,13 +454,18 @@ void VeyraWindow::Navigate(const std::string& text) {
   tab->url = url;
   if (tab->browser) {
     tab->browser->GetMainFrame()->LoadURL(url);
-    tab->view->RequestFocus();
-  }
+    FocusActiveTab();
+  }  // Otherwise OnAfterCreated loads tab->url.
   PushState();
 }
 
 void VeyraWindow::FocusAddressField() {
-  if (ui_view_ && ui_view_->GetParentView()) ui_view_->RequestFocus();
+  // Take keyboard focus away from the native tab window first.
+  if (Tab* tab = ActiveTab(); tab && tab->browser) {
+    tab->browser->GetHost()->SetFocus(false);
+  }
+  if (ui_view_) ui_view_->RequestFocus();
+  if (ui_browser_) ui_browser_->GetHost()->SetFocus(true);
   PushEvent("focusAddress", CefDictionaryValue::Create());
 }
 
@@ -435,12 +563,56 @@ bool VeyraWindow::OnBeforePopup(CefRefPtr<CefBrowser> browser,
   return true;  // Cancel the native popup.
 }
 
+void VeyraWindow::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
+  CEF_REQUIRE_UI_THREAD();
+  VLOG(1) << "OnAfterCreated id=" << browser->GetIdentifier()
+          << " has_view=" << browser->GetHost()->HasView()
+          << " creating_tab=" << creating_tab_id_;
+  // The sidebar (note: Chrome-style child browsers also report HasView()).
+  if (IsUiBrowser(browser) ||
+      (ui_view_ && ui_view_->GetBrowser() && ui_view_->GetBrowser()->IsSame(browser))) {
+    return;
+  }
+  if (!tab_container_ ||
+      !tab_container_->Contains(browser->GetHost()->GetWindowHandle())) {
+    VLOG(1) << "OnAfterCreated: not in tab container (hwnd "
+            << browser->GetHost()->GetWindowHandle() << ")";
+    return;  // Not a tab (e.g. a DevTools window).
+  }
+  Tab* tab = FindTabById(creating_tab_id_);
+  creating_tab_id_ = 0;
+  if (!tab) {
+    browser->GetHost()->CloseBrowser(true);
+  } else {
+    tab->browser = browser;
+    if (tab->closing || closing_) {
+      browser->GetHost()->CloseBrowser(true);
+    } else if (tab->url != tab->created_url) {
+      browser->GetMainFrame()->LoadURL(tab->url);  // Navigated while pending.
+    }
+    ApplyTabVisibility();
+    if (tab->id == active_tab_id_) FocusActiveTab();
+    // CEF can re-show a just-created hidden child window once; re-assert.
+    CefPostDelayedTask(TID_UI,
+                       base::BindOnce(&VeyraWindow::ApplyTabVisibility,
+                                      CefRefPtr<VeyraWindow>(this)),
+                       500);
+  }
+  if (closing_) {
+    RetryWindowClose();
+    return;
+  }
+  StartNextTabCreation();
+}
+
 bool VeyraWindow::DoClose(CefRefPtr<CefBrowser> browser) {
   if (closing_) return false;  // Window close in progress: standard flow.
-  // Single-tab close: detach its view; the browser is destroyed with it.
-  if (Tab* tab = FindTabByBrowser(browser)) {
-    if (IsAttached(*tab)) content_panel_->RemoveChildView(tab->view);
-    tab->view = nullptr;
+  if (FindTabByBrowser(browser)) {
+    // Single-tab close. Returning false would send a close request to the
+    // top-level window (closing every tab), so destroy the tab's own native
+    // window instead; CEF then calls OnBeforeClose.
+    CefPostTask(TID_UI, base::BindOnce(&platform::DestroyTabWindow,
+                                       browser->GetHost()->GetWindowHandle()));
     return true;
   }
   return false;
@@ -451,21 +623,18 @@ void VeyraWindow::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
   if (IsUiBrowser(browser)) {
     ui_browser_ = nullptr;
     events_callback_ = nullptr;
-    return;
+  } else if (Tab* tab = FindTabByBrowser(browser)) {
+    if (!tab->closing && !closing_) {
+      LOG(ERROR) << "Unexpected close of tab " << tab->id << " (" << tab->url
+                 << ")";
+    }
+    EraseTab(tab->id);
+    PushState();
   }
-  if (Tab* tab = FindTabByBrowser(browser); tab && !tab->closing && !closing_) {
-    // Spike instrumentation: a tab browser closed without Veyra asking for it
-    // (e.g. because its view was detached in Chrome-style mode).
-    LOG(ERROR) << "Unexpected close of tab " << tab->id << " (" << tab->url
-               << ")";
+  if (closing_) {
+    CefPostTask(TID_UI, base::BindOnce(&VeyraWindow::RetryWindowClose,
+                                       CefRefPtr<VeyraWindow>(this)));
   }
-  const int before = static_cast<int>(tabs_.size());
-  tabs_.erase(std::remove_if(tabs_.begin(), tabs_.end(),
-                             [&](const auto& t) {
-                               return t->browser && t->browser->IsSame(browser);
-                             }),
-              tabs_.end());
-  if (static_cast<int>(tabs_.size()) != before) PushState();
 }
 
 void VeyraWindow::OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
@@ -476,6 +645,7 @@ void VeyraWindow::OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
     tab->loading = is_loading;
     tab->can_go_back = can_go_back;
     tab->can_go_forward = can_go_forward;
+    ApplyTabVisibility();
     PushState();
   }
 }
@@ -593,6 +763,7 @@ bool VeyraWindow::OnRequestMediaAccessPermission(
     const CefString& requesting_origin,
     uint32_t requested_permissions,
     CefRefPtr<CefMediaAccessCallback> callback) {
+  if (!alloy_tabs_) return false;  // Chrome-style tabs: Chrome's own UI.
   LOG(WARNING) << "Denied media access for " << requesting_origin.ToString()
                << " (no permission UI yet)";
   callback->Cancel();
@@ -605,6 +776,7 @@ bool VeyraWindow::OnShowPermissionPrompt(
     const CefString& requesting_origin,
     uint32_t requested_permissions,
     CefRefPtr<CefPermissionPromptCallback> callback) {
+  if (!alloy_tabs_) return false;  // Chrome-style tabs: Chrome's bubble.
   LOG(WARNING) << "Denied permission request 0x" << std::hex
                << requested_permissions << " for "
                << requesting_origin.ToString() << " (no permission UI yet)";
@@ -726,7 +898,7 @@ void VeyraWindow::PushState() {
   CefRefPtr<CefListValue> list = CefListValue::Create();
   size_t i = 0;
   for (const auto& tab : tabs_) {
-    if (!tab->view && tab->browser) continue;  // Closing.
+    if (tab->closing) continue;
     CefRefPtr<CefDictionaryValue> t = CefDictionaryValue::Create();
     t->SetInt("id", tab->id);
     t->SetString("title", tab->title);
