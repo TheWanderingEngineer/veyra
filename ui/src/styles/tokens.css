@@ -1,5 +1,11 @@
 /* Veyra design tokens (UI-002), shared by the sidebar and every internal page. Values from branding/BRAND.md
-   section 6. Color roles follow THM-002 names. Light is the default; dark via prefers-color-scheme (THM-001). */
+   section 6. Color roles follow THM-002 names.
+
+   Themes (THM-001): every color role is light-dark(<light>, <dark>), resolved by the element's color-scheme.
+   <html data-theme="light|dark|system"> (set by src/lib/theme.ts from the appearance.theme setting) picks it;
+   without the attribute, or with "system", the OS preference decides. The browser also sets Chromium's color
+   mode from the same setting, so prefers-color-scheme already matches before theme.ts runs (no flash).
+   Overrides such as a private-window tint (THM-010, INC-003) can sit on top: [data-private] { --bg: ...; }. */
 :root {
   color-scheme: light dark;
 
@@ -43,76 +49,46 @@
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
 
-  /* Color roles, light. */
-  --bg: #f7f7fa; /* Paper */
-  --surface: #ffffff;
-  --surface-hover: rgb(19 18 26 / 0.055);
-  --surface-pressed: rgb(19 18 26 / 0.09);
-  --border: rgb(19 18 26 / 0.1);
-  --border-strong: rgb(19 18 26 / 0.16);
-  --text-primary: #13121a; /* Ink */
-  --text-secondary: #5f5e6e; /* Slate */
-  --text-disabled: rgb(19 18 26 / 0.34);
-  --accent: #4b3fd1; /* Indigo */
-  --accent-text: #ffffff;
-  --tab-active: #e8ecff; /* accent ramp 100 */
-  --tab-active-hover: #dfe4ff;
-  --focus-ring: #6461f4; /* accent ramp 500 */
-  --warning: #9a5b00;
-  --skeleton: rgb(19 18 26 / 0.06);
-  --fold-front: #4b3fd1;
-  --fold-back: #8478f0;
-  --wordmark: #13121a;
+  /* Color roles: light-dark(light, dark). Light: Paper/Ink/Slate/Indigo; dark: Ink/Ink-2/Paper/Fog/Iris. */
+  --bg: light-dark(#f7f7fa, #13121a);
+  --surface: light-dark(#ffffff, #1d1c27);
+  --surface-hover: light-dark(rgb(19 18 26 / 0.055), rgb(247 247 250 / 0.06));
+  --surface-pressed: light-dark(rgb(19 18 26 / 0.09), rgb(247 247 250 / 0.1));
+  --border: light-dark(rgb(19 18 26 / 0.1), rgb(247 247 250 / 0.09));
+  --border-strong: light-dark(rgb(19 18 26 / 0.16), rgb(247 247 250 / 0.15));
+  --text-primary: light-dark(#13121a, #f7f7fa);
+  --text-secondary: light-dark(#5f5e6e, #a09fb0);
+  --text-disabled: light-dark(rgb(19 18 26 / 0.34), rgb(247 247 250 / 0.3));
+  --accent: light-dark(#4b3fd1, #a49bff); /* Indigo / Iris (THM-011) */
+  --accent-text: light-dark(#ffffff, #13121a);
+  --tab-active: light-dark(#e8ecff, color-mix(in oklab, #a49bff 14%, #13121a)); /* accent ramp 100 */
+  --tab-active-hover: light-dark(#dfe4ff, color-mix(in oklab, #a49bff 19%, #13121a));
+  --focus-ring: light-dark(#6461f4, #838afc); /* accent ramp 500 / 400 */
+  --warning: light-dark(#9a5b00, #e8b45c);
+  --skeleton: light-dark(rgb(19 18 26 / 0.06), rgb(247 247 250 / 0.06));
+  --fold-front: light-dark(#4b3fd1, #a49bff);
+  --fold-back: light-dark(#8478f0, #6e62ec);
+  --wordmark: light-dark(#13121a, #f7f7fa);
 
   /* Muted placeholder tints for letter favicons (decorative; the letter carries the information). */
-  --mono-0-bg: #e6e4f7;
-  --mono-0-fg: #3e3696;
-  --mono-1-bg: #dfeaf6;
-  --mono-1-fg: #24527a;
-  --mono-2-bg: #e1efe8;
-  --mono-2-fg: #2d5e45;
-  --mono-3-bg: #f5ebdc;
-  --mono-3-fg: #6e4a15;
-  --mono-4-bg: #f4e3e6;
-  --mono-4-fg: #7a2f3c;
-  --mono-5-bg: #e8e8ee;
-  --mono-5-fg: #45444f;
+  --mono-0-bg: light-dark(#e6e4f7, #2c2948);
+  --mono-0-fg: light-dark(#3e3696, #c9c3ff);
+  --mono-1-bg: light-dark(#dfeaf6, #1f3044);
+  --mono-1-fg: light-dark(#24527a, #a9cdef);
+  --mono-2-bg: light-dark(#e1efe8, #1f3a2f);
+  --mono-2-fg: light-dark(#2d5e45, #a6dcc0);
+  --mono-3-bg: light-dark(#f5ebdc, #3d3021);
+  --mono-3-fg: light-dark(#6e4a15, #ecd0a4);
+  --mono-4-bg: light-dark(#f4e3e6, #40242b);
+  --mono-4-fg: light-dark(#7a2f3c, #f0bcc6);
+  --mono-5-bg: light-dark(#e8e8ee, #2a2a33);
+  --mono-5-fg: light-dark(#45444f, #cfcfd8);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #13121a; /* Ink */
-    --surface: #1d1c27; /* Ink-2 */
-    --surface-hover: rgb(247 247 250 / 0.06);
-    --surface-pressed: rgb(247 247 250 / 0.1);
-    --border: rgb(247 247 250 / 0.09);
-    --border-strong: rgb(247 247 250 / 0.15);
-    --text-primary: #f7f7fa; /* Paper */
-    --text-secondary: #a09fb0; /* Fog */
-    --text-disabled: rgb(247 247 250 / 0.3);
-    --accent: #a49bff; /* Iris */
-    --accent-text: #13121a;
-    --tab-active: color-mix(in oklab, #a49bff 14%, #13121a);
-    --tab-active-hover: color-mix(in oklab, #a49bff 19%, #13121a);
-    --focus-ring: #838afc; /* accent ramp 400 */
-    --warning: #e8b45c;
-    --skeleton: rgb(247 247 250 / 0.06);
-    --fold-front: #a49bff;
-    --fold-back: #6e62ec;
-    --wordmark: #f7f7fa;
-
-    --mono-0-bg: #2c2948;
-    --mono-0-fg: #c9c3ff;
-    --mono-1-bg: #1f3044;
-    --mono-1-fg: #a9cdef;
-    --mono-2-bg: #1f3a2f;
-    --mono-2-fg: #a6dcc0;
-    --mono-3-bg: #3d3021;
-    --mono-3-fg: #ecd0a4;
-    --mono-4-bg: #40242b;
-    --mono-4-fg: #f0bcc6;
-    --mono-5-bg: #2a2a33;
-    --mono-5-fg: #cfcfd8;
-  }
+/* An explicit choice wins over the OS preference. */
+:root[data-theme='light'] {
+  color-scheme: light;
 }
-
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
