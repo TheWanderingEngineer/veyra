@@ -411,7 +411,7 @@
 | EXT-002 | P1 | veyra://extensions management page | In Progress | Win, Mac | — | Win: installed list read from the profile (Secure Preferences + manifests); management = chrome://extensions via the puzzle button |
 | EXT-003 | P1 | Extension actions in Veyra toolbar | In Progress | Win, Mac | manual (UI Automation) | Win: sidebar extension row (icons from the profile) + puzzle button; click opens the action popup in a 380x600 window next to the sidebar (Chrome-style, closes on Esc/focus loss); fixed size, no auto-resize; extensions without a popup (action.onClicked) not supported yet; no pin/hide |
 | EXT-004 | P1 | Extension permission warnings | In Progress | Win, Mac | — | Win: Chrome install prompt lists permissions (shown as its own dialog window) |
-| EXT-005 | P1 | Compat list; must-have set tested | In Progress | Win, Mac | — | docs/EXTENSIONS_COMPAT.md started (Bitwarden: install works, partial runtime) |
+| EXT-005 | P1 | Compat list; must-have set tested | In Progress | Win, Mac | manual (UI Automation) | Bitwarden, Dark Reader, Google Translate install and open their popups; popups can't see the active tab (open issue) — docs/EXTENSIONS_COMPAT.md |
 | EXT-009 | P1 | Extension pop-ups positioned correctly | Planned | Win, Mac | — |  |
 | EXT-010 | P0 | Never load other browsers' external extensions | In Progress | Win, Mac | manual | Phase 1 (Win): `--disable-default-apps` skips the external providers (registry + external JSON). The `external_registry_loader_win.cc` "Missing value path" log line is gone and the PDF viewer still works. Mac not checked; no automated test yet |
 | EXT-006 | P1 | Extension auto-updates | Planned | Win, Mac | — |  |

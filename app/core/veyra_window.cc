@@ -134,6 +134,8 @@ bool VeyraWindow::OpenUrlInActiveWindow(const std::string& url) {
   }
   win->NewTab(url, /*activate=*/true);
   win->window_->Activate();
+  // Extensions open pages like this right after being installed.
+  win->ScheduleExtensionRescan();
   return true;
 }
 
@@ -679,7 +681,15 @@ void VeyraWindow::OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
     tab->can_go_forward = can_go_forward;
     ApplyTabVisibility();
     PushState();
-    if (!is_loading) RefreshExtensions(/*force=*/false);
+    if (!is_loading) {
+      RefreshExtensions(/*force=*/false);
+      // Chromium writes extension changes to disk in batches (~10 s), so look
+      // again after pages where installs/removals happen.
+      if (tab->url.rfind("https://chromewebstore.google.com/", 0) == 0 ||
+          tab->url.rfind("chrome://extensions", 0) == 0) {
+        ScheduleExtensionRescan();
+      }
+    }
   }
 }
 
@@ -1000,6 +1010,13 @@ void VeyraWindow::RefreshExtensions(bool force) {
                                                self, std::move(list)));
                   },
                   CefRefPtr<VeyraWindow>(this), profile_dir_));
+}
+
+void VeyraWindow::ScheduleExtensionRescan() {
+  CefPostDelayedTask(TID_UI,
+                     base::BindOnce(&VeyraWindow::RefreshExtensions,
+                                    CefRefPtr<VeyraWindow>(this), true),
+                     12000);
 }
 
 void VeyraWindow::OnExtensionsScanned(std::vector<ExtensionInfo> extensions) {

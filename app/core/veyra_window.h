@@ -193,6 +193,8 @@ class VeyraWindow : public CefWindowDelegate,
   void RetryWindowClose();
   // Rescans installed extensions off the UI thread (throttled unless |force|).
   void RefreshExtensions(bool force);
+  // One forced rescan ~12 s later (after Chromium flushed its prefs).
+  void ScheduleExtensionRescan();
   void PushExtensions();
   void OpenExtensionPopup(const std::string& id);
   bool CheckTabsForSelfTest(const char* label, size_t expected_tabs);
