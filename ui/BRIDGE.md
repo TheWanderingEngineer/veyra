@@ -52,7 +52,13 @@ window.cefQuery({
 | `tabs.new` | `{"url"?: string}` | Open a new tab at the end (TAB-010 later) and activate it. Without `url`: new tab page, then send `focusAddress`. | `url` is a string if present; same URL policy as `nav.go` |
 | `tabs.activate` | `{"id": number}` | Activate the tab. | id belongs to **this window** |
 | `tabs.close` | `{"id": number}` | Close the tab. If it was active, activate the right neighbour, else the left one. | id belongs to this window |
-| `extensions.open` | `{"id": string}` | Open the extension's action popup, anchored next to the sidebar (EXT-003, EXT-009). The page only sends it for items with `hasPopup: true`. | id is 32 chars `a-p`, installed, enabled, has a popup; else `404`/`409` |
+| `tabs.zoom` | `{"delta": 1 \| -1}` or `{"reset": true}` | Main menu zoom (UI-050): one Chrome zoom step in/out on the active tab (`CefBrowserHost::Zoom`, 25 % ... 500 %), or back to the default level. Ctrl+= / Ctrl+- / Ctrl+0 are handled by the Chrome-style tab itself. | `delta` is exactly 1 or -1, or `reset` is `true`; else `400` |
+| `tabs.print` | `{}` | Print the active tab (Chrome print preview, `CefBrowserHost::Print`). | active tab exists, else `409` |
+| `tabs.find` | `{}` | Open Chrome's find bar in the active tab (`ExecuteChromeCommand(IDC_FIND)`; Ctrl+F does the same inside the tab). | Chrome-style tab that can execute `IDC_FIND`, else `409` (Alloy fallback tabs have no find bar) |
+| `window.new` | `{}` | Open a new normal window with a new tab page (WIN-001). Same as Ctrl/Cmd+N. | none |
+| `window.newPrivate` | `{}` | Open a new private window (INC-001). Same as Ctrl/Cmd+Shift+N. | none |
+| `app.quit` | `{}` | Close every window through the normal close path (unload handlers, session save); the app exits after the last one. Main menu "Exit". | none |
+| `extensions.open` | `{"id": string}` | Open the extension's action popup, anchored next to the sidebar (EXT-003, EXT-009). The page only sends it for items with `hasPopup: true`. | id is 32 chars `a-p`, installed, enabled, has a popup; else `404`/`409`. Always `409` in a private window (extensions are off there, INC-004). |
 | `extensions.manage` | `{}` | Open `chrome://extensions` in a new tab and activate it (then push `state`). | none |
 | `extensions.refresh` | `{}` | Rescan installed extensions and push an `extensions` event (4.3). The page sends it once, right after `ui.ready`. | none |
 
@@ -84,7 +90,8 @@ resubscribe in v1, so reload the page if the subscription is ever lost.
       {"id": 3, "title": "Content-Security-Policy - HTTP | MDN", "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy", "loading": false, "favicon": null}
     ],
     "activeId": 3,
-    "nav": {"canGoBack": true, "canGoForward": false, "loading": false, "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy", "secure": true}
+    "nav": {"canGoBack": true, "canGoForward": false, "loading": false, "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy", "secure": true},
+    "private": false
   }
 }
 ```
@@ -101,6 +108,7 @@ resubscribe in v1, so reload the page if the subscription is ever lost.
 | `nav.url` | Text for the address field: the active tab's **visible** URL, including a pending navigation (Chromium `GetVisibleURL`). Send `""` for the new tab page so the placeholder shows. Display formatting such as IDN spoof checks (OMN-008) should happen here on the native side; the UI shows the string as given, emphasizing the host for http(s). |
 | `nav.secure` | `true` when the connection is secure (valid certificate, no mixed content). Shows the lock. For `http:` URLs the UI shows a "Not secure" info icon; for other schemes a neutral info icon. |
 | `nav.canGoBack` / `canGoForward` / `loading` | Button states. `loading` swaps reload for stop. |
+| `private` | Optional, default `false`. `true` for a private window (INC-001, INC-003): the page sets `<html data-private>`, which applies the private tint from `src/styles/private.css` over any theme (THM-010), shows a "Private window" label and hides the extension buttons (INC-004). Constant for a window's lifetime. |
 
 Rules:
 - Send a full snapshot. The UI replaces its state wholesale and never merges.
@@ -178,3 +186,15 @@ The message router processes queries from one frame in order, so the subscriptio
 - Block navigation away from `veyra://ui/` in the sidebar view (`OnBeforeBrowse`), block popups from it, and
   disable drag-and-drop of files onto it.
 - The page runs no timers when idle (PERF-014); the CSS spinner animates only while a tab is loading.
+
+## 7. Private windows (INC-001..INC-003)
+
+- The sidebar learns that its window is private from `state.private` (4.1). The sidebar itself always runs in the
+  normal profile; only the window's tabs use the private in-memory profile.
+- **Internal pages** (`veyra://newtab/`, ...) opened in a private window are served by scheme handlers registered on
+  the private request context. Those handlers add a `data-private` attribute to the page's `<html>` tag, so a page
+  knows it is private before any script runs: `document.documentElement.hasAttribute('data-private')`. To get the
+  tint, a page imports `src/styles/private.css` (the new tab page loads it lazily, with its private explainer).
+  Web content cannot reach internal pages, so a site cannot forge the attribute.
+- Feature commands called from a private window carry `BridgeRequest::is_private` (`app/features/feature.h`); for
+  example `session.lastSession` answers `available: false` and `session.recentlyClosed` an empty list there.

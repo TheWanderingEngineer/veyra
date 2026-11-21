@@ -42,15 +42,26 @@ class VeyraWindow : public CefWindowDelegate,
  public:
   // Creates and shows a new top-level window. With no |urls| it opens one new
   // tab page (or the --veyra-start-url(s) test pages).
-  static void Create(std::vector<std::string> urls = {}, int active_index = 0);
+  //
+  // |is_private| (INC-001..003): every tab of the window uses the shared
+  // in-memory private request context (see PrivateContext below), features
+  // see TabInfo::is_private, and the sidebar is told to show the private
+  // tint. Session restore never creates private windows.
+  static void Create(std::vector<std::string> urls = {}, int active_index = 0,
+                     bool is_private = false);
   // The browser side offered to features (app/features/feature.h).
   static FeatureHost& GetFeatureHost();
-  // Asks every open window to close (app quit on macOS).
+  // Asks every open window to close (app quit on macOS, main menu Exit).
   static void CloseAll();
-  // Opens |url| as a new foreground tab in the most recently active window.
-  // Used to adopt browsers Chromium creates on its own (e.g. an extension's
-  // chrome.tabs.create). Returns false if no window can take it.
-  static bool OpenUrlInActiveWindow(const std::string& url);
+  // Opens |url| as a new foreground tab in the most recently active window of
+  // the same kind (private or not). Used to adopt browsers Chromium creates
+  // on its own (e.g. an extension's chrome.tabs.create). Returns false if no
+  // window can take it; a private URL never lands in a normal window.
+  static bool OpenUrlInActiveWindow(const std::string& url,
+                                    bool is_private = false);
+  // True for the in-memory context of private windows (or any off-the-record
+  // context): non-global with an empty cache path.
+  static bool IsPrivateContext(CefRefPtr<CefRequestContext> context);
 
   // CefWindowDelegate
   void OnWindowCreated(CefRefPtr<CefWindow> window) override;
@@ -175,6 +186,9 @@ class VeyraWindow : public CefWindowDelegate,
   // --veyra-self-test: scripted tab open/switch/close/resize/quit sequence
   // with log assertions ("SELFTEST" lines in the debug log). TST-001.
   void RunSelfTestStep(int step);
+  // --veyra-private-test[=<token>]: INC-001/INC-002 disk check driven from
+  // the first (normal) window ("PRIVATETEST" lines in the debug log).
+  void RunPrivateTestStep(int step);
 
  private:
   struct Tab {
@@ -192,9 +206,14 @@ class VeyraWindow : public CefWindowDelegate,
 
   friend class WindowFeatureHost;
 
-  VeyraWindow(std::vector<std::string> urls, int active_index);
+  VeyraWindow(std::vector<std::string> urls, int active_index, bool is_private);
 
   void NewTab(const std::string& url, bool activate);
+  // Main menu / shortcut actions on the active tab (UI-050).
+  void ZoomActiveTab(int delta);  // <0 out, >0 in, 0 reset.
+  bool PrintActiveTab();
+  bool FindInActiveTab();
+  void UpdateWindowTitle();
   void StartNextTabCreation();
   void ActivateTab(int id);
   void CloseTab(int id);
@@ -256,6 +275,11 @@ class VeyraWindow : public CefWindowDelegate,
   bool alloy_tabs_ = false;
   // Private window (INC-001): in-memory request context, nothing on disk.
   bool is_private_ = false;
+  // The shared private request context while this private window lives
+  // (null for normal windows: tabs use the global context).
+  CefRefPtr<CefRequestContext> request_context_;
+  // Activation order across windows (most recent = highest).
+  int64_t last_active_seq_ = 0;
   // Download handler provided by a feature (null: this window's fallback).
   CefRefPtr<CefDownloadHandler> download_handler_;
 

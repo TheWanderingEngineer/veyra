@@ -6,6 +6,8 @@
   import NavBar from './components/NavBar.svelte';
   import TabList from './components/TabList.svelte';
   import { start, ui } from './lib/store.svelte';
+  // Private window tint (INC-003, THM-010): applies while <html data-private> is set (see store.svelte.ts).
+  import './styles/private.css';
 
   onMount(() => {
     start().catch((err: unknown) => console.error('[veyra] bridge failed to start', err));
@@ -19,11 +21,24 @@
 
 <svelte:document oncontextmenu={onContextMenu} />
 
-<aside class="sidebar" aria-label="Browser sidebar">
+<aside class="sidebar" aria-label={ui.private ? 'Browser sidebar, private window' : 'Browser sidebar'}>
+  {#if ui.private}
+    <!-- INC-003: always-visible private label (the tint alone is not enough). -->
+    <p class="private-label" title="Private window: history, cookies and site data are not saved">
+      <svg class="icon" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M3 10h18M6.5 10l1.6-5h7.8l1.6 5" />
+        <circle cx="7.5" cy="16" r="3" />
+        <circle cx="16.5" cy="16" r="3" />
+        <path d="M10.5 16h3" />
+      </svg>
+      Private window
+    </p>
+  {/if}
   <NavBar />
   <AddressBar />
-  <!-- Extensions sit with the other browser controls, right under the address field. -->
-  <ExtensionBar />
+  <!-- Extensions sit with the other browser controls, right under the address field.
+       Private windows: extensions are off (INC-004), so no extension buttons. -->
+  {#if !ui.private}<ExtensionBar />{/if}
   <TabList />
   {#if ui.mock}<p class="mock-badge" title="window.cefQuery is not available; using the development mock">Mock bridge</p>{/if}
   <Footer />
@@ -42,5 +57,22 @@
     margin: 0 var(--space-3) var(--space-2);
     color: var(--text-secondary);
     font-size: var(--text-xs);
+  }
+  .private-label {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0 var(--space-2) var(--space-1);
+    padding: 3px var(--space-2);
+    border-radius: var(--radius-md);
+    background: var(--private-bg);
+    color: var(--private-fg);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+  }
+  @media (forced-colors: active) {
+    .private-label {
+      border: 1px solid CanvasText;
+    }
   }
 </style>

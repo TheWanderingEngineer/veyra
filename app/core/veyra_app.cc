@@ -114,19 +114,26 @@ class AdoptingClient : public CefClient, public CefRequestHandler {
     const bool chrome_ntp = url.rfind("chrome://new-tab-page", 0) == 0 ||
                             url.rfind("chrome://newtab", 0) == 0 ||
                             url.rfind("chrome-search://", 0) == 0;
-    LOG(WARNING) << "Adopting stray browser " << browser->GetIdentifier()
+    // A stray browser of the private profile is adopted only by a private
+    // window (never recorded by a normal one, INC-001).
+    const bool is_private =
+        VeyraWindow::IsPrivateContext(browser->GetHost()->GetRequestContext());
+    LOG(WARNING) << "Adopting stray " << (is_private ? "private " : "")
+                 << "browser " << browser->GetIdentifier()
                  << (chrome_ntp ? " (closing Chromium NTP)" : " -> Veyra tab")
-                 << ": " << url.substr(0, 120);
+                 << ": " << (is_private ? std::string("<private>") : url.substr(0, 120));
     // Never act synchronously inside the stray browser's first navigation
     // (closing it here crashed libcef): cancel now, adopt on a posted task.
     CefPostTask(TID_UI,
                 base::BindOnce(
                     [](CefRefPtr<CefBrowser> stray, std::string target,
-                       bool open) {
-                      if (open) VeyraWindow::OpenUrlInActiveWindow(target);
+                       bool open, bool is_private) {
+                      if (open) {
+                        VeyraWindow::OpenUrlInActiveWindow(target, is_private);
+                      }
                       stray->GetHost()->CloseBrowser(true);
                     },
-                    browser, url, !chrome_ntp));
+                    browser, url, !chrome_ntp, is_private));
     return true;
   }
 
@@ -235,11 +242,16 @@ void VeyraApp::OnContextInitialized() {
   FeatureRegistry::Get().StartAll(host);
   // Test runs that name their start pages skip session restore.
   CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
+  // --veyra-private-window opens the first window as a private window (tests,
+  // screenshots); restore never opens private windows.
+  const bool private_start = cl->HasSwitch("veyra-private-window");
   const bool explicit_start = cl->HasSwitch("veyra-start-url") ||
                               cl->HasSwitch("veyra-start-urls") ||
-                              cl->HasSwitch("veyra-self-test");
+                              cl->HasSwitch("veyra-self-test") ||
+                              cl->HasSwitch("veyra-private-test") ||
+                              private_start;
   if (explicit_start || !FeatureRegistry::Get().OpenStartupWindows(host)) {
-    VeyraWindow::Create();
+    VeyraWindow::Create({}, 0, private_start);
   }
 }
 

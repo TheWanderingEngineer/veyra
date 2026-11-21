@@ -1,0 +1,25 @@
+/* Private window tint (INC-003, THM-010), for the sidebar and the internal pages of private windows.
+   Keyed on :root[data-private]: the sidebar sets it from the `state` event (`private: true`); pages served to a
+   private window get it in their HTML (app/core/ui_scheme.cc). The doubled :root selector and !important win over
+   any theme's color roles, so no theme can make a private window look like a normal one. light-dark() follows
+   the used color-scheme, i.e. both the system setting and a theme that forces light or dark. */
+:root[data-private]:root {
+  --bg: light-dark(#f3ecfa, #1a1020) !important;
+  --surface: light-dark(#fcf9ff, #251731) !important;
+  --surface-hover: light-dark(rgb(58 22 92 / 0.07), rgb(243 232 255 / 0.07)) !important;
+  --surface-pressed: light-dark(rgb(58 22 92 / 0.11), rgb(243 232 255 / 0.11)) !important;
+  --border: light-dark(rgb(58 22 92 / 0.13), rgb(243 232 255 / 0.11)) !important;
+  --border-strong: light-dark(rgb(58 22 92 / 0.2), rgb(243 232 255 / 0.18)) !important;
+  --text-primary: light-dark(#1f1029, #f6efff) !important;
+  --text-secondary: light-dark(#5e4a6e, #b9a6c9) !important;
+  --accent: light-dark(#7b2cbf, #d0a2ff) !important;
+  --accent-text: light-dark(#ffffff, #1a1020) !important;
+  --tab-active: light-dark(#e6d5f7, #3a2350) !important;
+  --tab-active-hover: light-dark(#dcc6f2, #432a5c) !important;
+  --focus-ring: light-dark(#9d4edd, #c084fc) !important;
+  --fold-front: light-dark(#7b2cbf, #d0a2ff) !important;
+  --fold-back: light-dark(#b07ce0, #8f5bd0) !important;
+  /* Private label / badge. */
+  --private-bg: light-dark(#7b2cbf, #d0a2ff);
+  --private-fg: light-dark(#ffffff, #1a1020);
+}

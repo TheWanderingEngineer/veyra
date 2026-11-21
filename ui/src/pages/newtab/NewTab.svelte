@@ -49,6 +49,13 @@
   let toast = $state<{ text: string; undo?: () => void } | null>(null);
   let pendingSaves = 0;
 
+  // Private window (INC-001, INC-003): the browser serves this page with <html data-private>. The page then shows
+  // the private explainer with the private tint (both in a lazy chunk), and no session restore offer or recently
+  // closed list (the session feature also answers empty for private callers).
+  const isPrivate = document.documentElement.hasAttribute('data-private');
+  let PrivateIntro = $state.raw<typeof import('./PrivateIntro.svelte').default | null>(null);
+  if (isPrivate) import('./PrivateIntro.svelte').then((m) => (PrivateIntro = m.default));
+
   // ------------------------------------------------------------------------------------------------------
   // Loading
 
@@ -95,13 +102,13 @@
   loadConfig();
   loadShortcuts();
   loadSites();
-  loadSession();
+  if (!isPrivate) loadSession();
   // Never leave the page blank if the browser is slow to answer: show the defaults.
   setTimeout(() => (ready = true), 250);
 
   let closedChunk: Promise<unknown> | null = null;
   $effect(() => {
-    if (!config.recentlyClosed) return;
+    if (!config.recentlyClosed || isPrivate) return;
     loadClosed();
     closedChunk ??= import('./RecentlyClosed.svelte').then((m) => (ClosedWidget = m.default));
   });
@@ -123,7 +130,7 @@
     } else if (e.event === 'history.changed') {
       clearTimeout(sitesTimer);
       sitesTimer = window.setTimeout(loadSites, 1000);
-    } else if (e.event === 'session.changed') {
+    } else if (e.event === 'session.changed' && !isPrivate) {
       loadSession();
       if (config.recentlyClosed) loadClosed();
     }
@@ -134,7 +141,8 @@
 
   const style = $derived(config.style);
   const tweaks = $derived(style === 'clock' ? config.clock : config.search);
-  const background = $derived(config[style].background);
+  // Private: no background gradient over the private tint.
+  const background = $derived(isPrivate ? 'none' : config[style].background);
   const perRow = $derived(tweaks.density === 'compact' ? 8 : 6);
   const showTiles = $derived(style !== 'minimal' && tweaks.shortcuts);
 
@@ -236,7 +244,8 @@
   }
 </script>
 
-<main class="page bg-{background}" class:on-bg={background !== 'none'} class:ready>
+<!-- A private page stays hidden until its tint (in the PrivateIntro chunk) has loaded. -->
+<main class="page bg-{background}" class:on-bg={background !== 'none'} class:ready={ready && (!isPrivate || !!PrivateIntro)}>
   <div class="stage style-{style}">
     {#if style === 'minimal'}
       <div class="mark"><FoldMark size={72} /></div>
@@ -245,6 +254,10 @@
     {:else}
       <h1 class="sr-only">New Tab</h1>
       <SearchBox />
+    {/if}
+
+    {#if PrivateIntro}
+      <PrivateIntro />
     {/if}
 
     {#if showSession && session && RestoreAction}

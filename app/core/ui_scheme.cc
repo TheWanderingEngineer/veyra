@@ -1,8 +1,11 @@
 #include "app/core/ui_scheme.h"
 
 #include "app/core/internal_pages.h"
+#include "app/core/private_browsing.h"
 
 #include <algorithm>
+#include <fstream>
+#include <iterator>
 #include <string_view>
 
 #include "include/cef_parser.h"
@@ -57,6 +60,41 @@ CefRefPtr<CefResourceHandler> NotFound() {
                                      sizeof(kBody) - 1));
 }
 
+// Serves an in-memory string (HTML rewritten for private windows).
+class StringReadHandler : public CefReadHandler {
+ public:
+  explicit StringReadHandler(std::string data) : data_(std::move(data)) {}
+  size_t Read(void* ptr, size_t size, size_t n) override {
+    if (size == 0) return 0;
+    const size_t count = std::min(n, (data_.size() - offset_) / size);
+    std::copy_n(data_.data() + offset_, count * size, static_cast<char*>(ptr));
+    offset_ += count * size;
+    return count;
+  }
+  int Seek(int64_t offset, int whence) override {
+    int64_t base = 0;
+    if (whence == SEEK_CUR) {
+      base = static_cast<int64_t>(offset_);
+    } else if (whence == SEEK_END) {
+      base = static_cast<int64_t>(data_.size());
+    } else if (whence != SEEK_SET) {
+      return -1;
+    }
+    const int64_t target = base + offset;
+    if (target < 0 || target > static_cast<int64_t>(data_.size())) return -1;
+    offset_ = static_cast<size_t>(target);
+    return 0;
+  }
+  int64_t Tell() override { return static_cast<int64_t>(offset_); }
+  int Eof() override { return offset_ >= data_.size() ? 1 : 0; }
+  bool MayBlock() override { return false; }
+
+ private:
+  const std::string data_;
+  size_t offset_ = 0;
+  IMPLEMENT_REFCOUNTING(StringReadHandler);
+};
+
 // The CEF-free transition constants in internal_pages.h must match CEF.
 static_assert(kTransitionLink == TT_LINK && kTransitionExplicit == TT_EXPLICIT &&
               kTransitionAutoSubframe == TT_AUTO_SUBFRAME &&
@@ -72,8 +110,10 @@ static_assert(kTransitionLink == TT_LINK && kTransitionExplicit == TT_EXPLICIT &
 // <host>.html and the shared assets (InternalPageFile).
 class UiSchemeHandlerFactory : public CefSchemeHandlerFactory {
  public:
-  UiSchemeHandlerFactory(std::string root, std::string host)
-      : root_(std::move(root)), host_(std::move(host)) {}
+  UiSchemeHandlerFactory(std::string root, std::string host, bool mark_private)
+      : root_(std::move(root)),
+        host_(std::move(host)),
+        mark_private_(mark_private) {}
 
   CefRefPtr<CefResourceHandler> Create(CefRefPtr<CefBrowser> browser,
                                        CefRefPtr<CefFrame> frame,
@@ -93,12 +133,23 @@ class UiSchemeHandlerFactory : public CefSchemeHandlerFactory {
     if (!IsSafeRelativePath(path) || root_.empty()) return NotFound();
 
     const std::string file = root_ + "/" + path;
-    CefRefPtr<CefStreamReader> stream = CefStreamReader::CreateForFile(file);
-    if (!stream) return NotFound();
-
     const size_t dot = path.rfind('.');
     const std::string ext =
         dot == std::string::npos ? std::string() : path.substr(dot + 1);
+    CefRefPtr<CefStreamReader> stream;
+    if (mark_private_ && ext == "html") {
+      // Private window: the page learns that it is private from its markup.
+      std::ifstream in(file, std::ios::binary);
+      if (!in) return NotFound();
+      std::string html((std::istreambuf_iterator<char>(in)),
+                       std::istreambuf_iterator<char>());
+      stream = CefStreamReader::CreateForHandler(
+          new StringReadHandler(MarkHtmlPrivate(std::move(html))));
+    } else {
+      stream = CefStreamReader::CreateForFile(file);
+    }
+    if (!stream) return NotFound();
+
     // Exact types for module scripts and styles (served with nosniff).
     std::string mime;
     if (ext == "js" || ext == "mjs") mime = "text/javascript";
@@ -113,6 +164,7 @@ class UiSchemeHandlerFactory : public CefSchemeHandlerFactory {
  private:
   const std::string root_;
   const std::string host_;
+  const bool mark_private_;
   IMPLEMENT_REFCOUNTING(UiSchemeHandlerFactory);
 };
 
@@ -136,15 +188,21 @@ void RegisterUiScheme(CefRawPtr<CefSchemeRegistrar> registrar) {
       kUiScheme, CEF_SCHEME_OPTION_STANDARD | CEF_SCHEME_OPTION_SECURE);
 }
 
-void RegisterUiSchemeHandler() {
+void RegisterUiSchemeHandler(CefRefPtr<CefRequestContext> context) {
   CEF_REQUIRE_UI_THREAD();
   const std::string root = UiResourceRoot();
-  CefRegisterSchemeHandlerFactory(kUiScheme, kUiHost,
-                                  new UiSchemeHandlerFactory(root, kUiHost));
+  // Registrations are per request context: the global context's factories
+  // do not serve a private window's in-memory context.
+  const bool mark_private = context && !context->IsGlobal();
+  if (!context) context = CefRequestContext::GetGlobalContext();
+  if (!context) return;
+  context->RegisterSchemeHandlerFactory(
+      kUiScheme, kUiHost,
+      new UiSchemeHandlerFactory(root, kUiHost, mark_private));
   for (std::string_view host : kInternalPageHosts) {
-    CefRegisterSchemeHandlerFactory(
+    context->RegisterSchemeHandlerFactory(
         kUiScheme, std::string(host),
-        new UiSchemeHandlerFactory(root, std::string(host)));
+        new UiSchemeHandlerFactory(root, std::string(host), mark_private));
   }
 }
 
