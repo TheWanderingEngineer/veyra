@@ -88,12 +88,12 @@ type NoArgs = Record<string, never>;
 /** Every command the sidebar may send, with its argument shape. */
 export interface CommandArgs {
   'ui.ready': NoArgs;
-  'nav.go': { text: string };
+  'nav.go': { text: string; search?: boolean };
   'nav.back': NoArgs;
   'nav.forward': NoArgs;
   'nav.reload': NoArgs;
   'nav.stop': NoArgs;
-  'tabs.new': { url?: string };
+  'tabs.new': { url?: string; search?: boolean };
   'tabs.activate': { id: number };
   'tabs.close': { id: number };
   /** Active tab: one Chrome zoom step in (1) or out (-1), or back to 100 %. */

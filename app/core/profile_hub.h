@@ -70,8 +70,12 @@ class BrowserProfile {
   FeatureRegistry& features() { return *features_; }
   FeatureHost& host() { return *host_; }
 
-  const std::string& search_template() const { return search_template_; }
-  void set_search_template(std::string t) { search_template_ = std::move(t); }
+  // Address-bar search: default template and keywords (OMN-005, OMN-006).
+  const SearchSettings& search() const { return search_; }
+  const std::string& search_template() const { return search_.default_template; }
+  void set_search_template(std::string t) { search_.default_template = std::move(t); }
+  // One source's keywords ("engines" first, then the others by name).
+  void set_search_keywords(const std::string& source, std::vector<SearchKeyword> keywords);
 
   // Windows of this profile (created or being created), private included.
   int window_count() const { return window_count_; }
@@ -90,7 +94,8 @@ class BrowserProfile {
   std::unique_ptr<prefs::Prefs> prefs_ = std::make_unique<prefs::Prefs>();
   std::unique_ptr<FeatureRegistry> features_ = std::make_unique<FeatureRegistry>();
   std::unique_ptr<FeatureHost> host_;
-  std::string search_template_;
+  SearchSettings search_;
+  std::map<std::string, std::vector<SearchKeyword>> keyword_sources_;
   int window_count_ = 0;
   int normal_window_count_ = 0;
 };

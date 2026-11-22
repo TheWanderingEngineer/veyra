@@ -1,8 +1,8 @@
 // "settings" feature: the bridge behind veyra://settings/ (UI-020) on top of
-// the typed prefs store (app/services/prefs/prefs.h), plus the two settings
-// it owns and applies live:
+// the typed prefs store (app/services/prefs/prefs.h), plus the setting it
+// owns and applies live:
 //   appearance.theme  "system" | "light" | "dark"   (THM-001)
-//   search.engine     built-in engine id            (OMN-005)
+// (search.* belongs to the search feature, docs/bridge/search.md.)
 //
 // Bridge (docs/bridge/settings.md):
 //   settings.getAll / set / reset   sidebar, veyra://settings

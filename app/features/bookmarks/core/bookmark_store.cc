@@ -9,6 +9,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "app/core/url_input.h"
 #include "app/features/bookmarks/core/bookmark_url.h"
 
 namespace veyra::bookmarks {
@@ -98,6 +99,13 @@ const std::vector<db::Migration> kMigrations = {
      "CREATE INDEX nodes_trash ON nodes(deleted) WHERE trash_root = 1;"
      "CREATE TABLE tombstones (guid TEXT PRIMARY KEY, deleted INTEGER NOT NULL) "
      "WITHOUT ROWID;"},
+    {2,
+     // Version 2: address-bar keywords of bookmarks (OMN-006). A separate
+     // table: most bookmarks have none, and purging a node drops its row.
+     "CREATE TABLE IF NOT EXISTS keywords ("
+     "  node_id INTEGER PRIMARY KEY REFERENCES nodes(id) ON DELETE CASCADE,"
+     "  keyword TEXT NOT NULL UNIQUE"
+     ");"},
 };
 
 std::string RootsInsertSql() {
@@ -131,7 +139,7 @@ const char* StatusName(Status status) {
 const std::vector<db::Migration>& BookmarkStore::Migrations() {
   static const std::vector<db::Migration> migrations = [] {
     static const std::string v1 = std::string(kMigrations[0].sql) + RootsInsertSql();
-    return std::vector<db::Migration>{{1, v1.c_str()}};
+    return std::vector<db::Migration>{{1, v1.c_str()}, kMigrations[1]};
   }();
   return migrations;
 }
@@ -326,6 +334,49 @@ std::vector<std::string> BookmarkStore::Tombstones() {
   std::vector<std::string> out;
   auto s = db_.Prepare("SELECT guid FROM tombstones ORDER BY deleted, guid;");
   while (s && s->Step()) out.push_back(s->ColumnText(0));
+  return out;
+}
+
+// --------------------------------------------------------------- Keywords
+
+Status BookmarkStore::SetKeyword(int64_t id, std::string_view keyword) {
+  std::optional<Node> node = Get(id);
+  if (!node || node->deleted) return Status::kNotFound;
+  if (node->is_folder() || node->is_root()) return Status::kInvalidArgument;
+  if (keyword.empty()) {
+    auto s = db_.Prepare("DELETE FROM keywords WHERE node_id = ?;");
+    return s && s->Bind(1, id).Run() ? Status::kOk : Status::kStorageError;
+  }
+  if (!IsValidKeyword(keyword)) return Status::kInvalidArgument;
+  // One bookmark per keyword, deleted bookmarks included (they may come back).
+  auto taken = db_.Prepare("SELECT node_id FROM keywords WHERE keyword = ? AND node_id <> ?;");
+  if (!taken) return Status::kStorageError;
+  if (taken->Bind(1, keyword).Bind(2, id).Step()) return Status::kNotAllowed;
+  auto s = db_.Prepare(
+      "INSERT INTO keywords(node_id, keyword) VALUES (?, ?) "
+      "ON CONFLICT(node_id) DO UPDATE SET keyword = excluded.keyword;");
+  if (!s) return Status::kStorageError;
+  if (!s->Bind(1, id).Bind(2, keyword).Run()) return Status::kStorageError;
+  auto touch = db_.Prepare("UPDATE nodes SET modified = ? WHERE id = ?;");
+  return touch && touch->Bind(1, clock_()).Bind(2, id).Run() ? Status::kOk
+                                                             : Status::kStorageError;
+}
+
+std::string BookmarkStore::KeywordOf(int64_t id) {
+  auto s = db_.Prepare("SELECT keyword FROM keywords WHERE node_id = ?;");
+  if (!s || !s->Bind(1, id).Step()) return {};
+  return s->ColumnText(0);
+}
+
+std::vector<KeywordEntry> BookmarkStore::Keywords() {
+  std::vector<KeywordEntry> out;
+  auto s = db_.Prepare(
+      "SELECT k.node_id, k.keyword, n.title, IFNULL(n.url, '') FROM keywords k "
+      "JOIN nodes n ON n.id = k.node_id "
+      "WHERE n.deleted IS NULL AND n.type = 1 ORDER BY k.keyword;");
+  while (s && s->Step()) {
+    out.push_back({s->ColumnInt64(0), s->ColumnText(1), s->ColumnText(2), s->ColumnText(3)});
+  }
   return out;
 }
 

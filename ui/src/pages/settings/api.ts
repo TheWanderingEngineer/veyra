@@ -14,15 +14,8 @@ export interface Pref {
   choices: string[] | null;
 }
 
-export interface Engine {
-  id: string;
-  name: string;
-  template: string;
-}
-
 export interface AllSettings {
   prefs: Map<string, Pref>;
-  engines: Engine[];
 }
 
 export type StartupMode = 'newtab' | 'restore' | 'pages';
@@ -87,13 +80,7 @@ export function parseAll(reply: unknown): AllSettings {
     const p = parsePref(raw);
     if (p) prefs.set(p.key, p);
   }
-  const engines: Engine[] = [];
-  for (const e of Array.isArray(reply.searchEngines) ? reply.searchEngines : []) {
-    if (isObj(e) && typeof e.id === 'string' && typeof e.name === 'string' && typeof e.template === 'string') {
-      engines.push({ id: e.id.slice(0, 64), name: e.name.slice(0, 64), template: e.template.slice(0, 2048) });
-    }
-  }
-  return { prefs, engines };
+  return { prefs };
 }
 
 function parseKeyValue(reply: unknown): { key: string; value: PrefValue } {

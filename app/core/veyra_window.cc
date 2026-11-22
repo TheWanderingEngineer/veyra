@@ -391,9 +391,11 @@ CefRefPtr<CefDownloadHandler> VeyraWindow::GetDownloadHandler() {
 
 FeatureRegistry& VeyraWindow::Features() { return profile_->features(); }
 
-std::string VeyraWindow::Resolve(std::string_view text) const {
-  // Typed text searches with this window's profile's engine (OMN-005).
-  return ResolveNavigationInput(text, profile_->search_template());
+std::string VeyraWindow::Resolve(std::string_view text, bool force_search) const {
+  // Typed text searches with this window's profile's engine (OMN-005);
+  // keywords ("yt cats") first (OMN-006).
+  return force_search ? ResolveSearchInput(text, profile_->search())
+                      : ResolveNavigationInput(text, profile_->search());
 }
 
 // ---------------------------------------------------------------------------
@@ -514,6 +516,8 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
                                       palette_test ? 0 : (is_private_ ? 101 : 100)),
                        3000);
   }
+  // Omnibox keywords and suggestions (app/core/omnibox_selftest.cc).
+  StartOmniboxTestIfRequested();
 }
 
 bool VeyraWindow::CheckTabsForSelfTest(const char* label,
@@ -1166,8 +1170,8 @@ void VeyraWindow::EraseTab(int id) {
               tabs_.end());
 }
 
-void VeyraWindow::Navigate(const std::string& text) {
-  const std::string url = Resolve(text);
+void VeyraWindow::Navigate(const std::string& text, bool force_search) {
+  const std::string url = Resolve(text, force_search);
   if (url.empty()) return;
   Tab* tab = ActiveTab();
   if (!tab) {
@@ -1771,7 +1775,8 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
       callback->Failure(400, "text too long");
       return true;
     }
-    Navigate(text);
+    // "search": true (a search suggestion row): always a default-engine search.
+    Navigate(text, args->GetType("search") == VTYPE_BOOL && args->GetBool("search"));
   } else if (cmd == "nav.back") {
     if (active && active->browser) active->browser->GoBack();
   } else if (cmd == "nav.forward") {
@@ -1782,7 +1787,8 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
     if (active && active->browser) active->browser->StopLoad();
   } else if (cmd == "tabs.new") {
     const std::string url = string_arg("url");
-    const std::string resolved = url.empty() ? kNewTabUrl : Resolve(url);
+    const bool search = args->GetType("search") == VTYPE_BOOL && args->GetBool("search");
+    const std::string resolved = url.empty() ? kNewTabUrl : Resolve(url, search);
     NewTab(resolved.empty() || IsUiUrl(resolved) ? kNewTabUrl : resolved, true);
     if (url.empty()) FocusAddressField();
   } else if (cmd == "tabs.activate") {
@@ -1930,6 +1936,19 @@ class WindowFeatureHost : public FeatureHost {
 
   void SetSearchTemplate(const std::string& search_template) override {
     profile_->set_search_template(search_template);
+  }
+
+  void SetSearchKeywords(const std::string& source,
+                         std::vector<SearchKeyword> keywords) override {
+    profile_->set_search_keywords(source, std::move(keywords));
+  }
+
+  std::vector<SearchKeyword> SearchKeywords() const override {
+    return profile_->search().keywords;
+  }
+
+  CefRefPtr<CefRequestContext> PrivateRequestContext() const override {
+    return g_private_context;
   }
 
   std::string DataDir() const override {

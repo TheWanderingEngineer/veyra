@@ -2,7 +2,7 @@
   // veyra://settings/ (section 22.8): searchable settings that apply immediately (UI-020), with deep links to
   // every section and setting (veyra://settings/#appearance, UI-022). Data and contracts: ./api.ts.
   import { onMount, tick } from 'svelte';
-  import { api, isMock, type Engine, type NtpConfig, type Pref, type PrefValue, type Startup, type StartupMode, type Version } from './api';
+  import { api, isMock, type NtpConfig, type Pref, type PrefValue, type Startup, type StartupMode, type Version } from './api';
   import { applyTheme, themeFromChange, THEMES, type ThemeName } from '../../lib/theme';
 
   // ------------------------------------------------------------------ search index
@@ -25,7 +25,8 @@
   const ENTRIES: { id: string; section: SectionId; text: string }[] = [
     { id: 'profile-list', section: 'profiles', text: 'Profiles people add delete rename color avatar emoji picker startup' },
     { id: 'theme', section: 'appearance', text: 'Theme light dark system mode color scheme' },
-    { id: 'search-engine', section: 'search', text: 'Search engine address bar default Brave DuckDuckGo Startpage Ecosia Google Bing' },
+    // Lazily loaded (SearchSection.svelte): one entry for the section.
+    { id: 'search-engine', section: 'search', text: 'Search engine address bar default Brave DuckDuckGo Startpage Ecosia Kagi Google Bing suggestions private keyword shortcut site YouTube Wikipedia GitHub custom add' },
     { id: 'startup-mode', section: 'startup', text: 'Startup open new tab page continue where you left off restore session specific pages' },
     { id: 'ntp-style', section: 'newtab', text: 'Layout style search minimal clock' },
     { id: 'ntp-tiles', section: 'newtab', text: 'Shortcuts most visited sites tiles' },
@@ -70,7 +71,6 @@
   // ------------------------------------------------------------------ state
 
   let prefs: Map<string, Pref> = $state.raw(new Map());
-  let engines: Engine[] = $state.raw([]);
   let startup: Startup | null = $state(null);
   let ntp: NtpConfig | null = $state(null);
   let version: Version | null = $state(null);
@@ -80,7 +80,6 @@
 
   const pref = (key: string) => prefs.get(key);
   const theme = $derived((pref('appearance.theme')?.value as ThemeName | undefined) ?? 'system');
-  const engine = $derived(String(pref('search.engine')?.value ?? ''));
   const downloadsDir = $derived(pref('downloads.directory'));
   const downloadsAsk = $derived(pref('downloads.askWhere'));
 
@@ -126,7 +125,6 @@
     try {
       const all = await api.all();
       prefs = all.prefs;
-      engines = all.engines;
       const t = all.prefs.get('appearance.theme');
       if (t) applyTheme(t.value);
     } catch (e) {
@@ -237,6 +235,9 @@
   void import('./ShieldsSection.svelte').then((m) => (Shields = m.default));
   let Updates = $state.raw<typeof import('./UpdatesSection.svelte').default | null>(null);
   void import('./UpdatesSection.svelte').then((m) => (Updates = m.default));
+  // Search engines, keywords and suggestions (OMN-005/006/007): SearchSection.svelte.
+  let Search = $state.raw<typeof import('./SearchSection.svelte').default | null>(null);
+  void import('./SearchSection.svelte').then((m) => (Search = m.default));
 
   // ------------------------------------------------------------------ keyboard
 
@@ -328,19 +329,7 @@
     {#if show('search')}
       <section id="search" aria-labelledby="search-title">
         <h2 id="search-title">Search</h2>
-        <div class="card">
-          {#if show('search-engine')}
-            <div class="row" id="search-engine">
-              <div class="text">
-                <label class="label" for="engine-select">Search engine</label>
-                <span class="hint">Used for searches from the address bar and the new tab page.</span>
-              </div>
-              <select id="engine-select" disabled={!pref('search.engine') || engines.length === 0} onchange={(e) => setPref('search.engine', e.currentTarget.value)}>
-                {#each engines as en (en.id)}<option value={en.id} selected={en.id === engine}>{en.name}</option>{/each}
-              </select>
-            </div>
-          {/if}
-        </div>
+        {#if Search}<Search {say} />{/if}
       </section>
     {/if}
 

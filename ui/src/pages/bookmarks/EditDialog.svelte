@@ -3,7 +3,7 @@
 
   export type DialogState =
     | { mode: 'add'; type: 'url' | 'folder'; parentId: number }
-    | { mode: 'edit'; node: BookmarkNode }
+    | { mode: 'edit'; node: BookmarkNode; keyword: string }
     | { mode: 'move'; ids: number[] }
     | { mode: 'purge'; ids: number[] };
 
@@ -11,6 +11,8 @@
     title: string;
     url: string;
     folderId: number;
+    /** Address-bar keyword (OMN-006), lowercase; "" for none. */
+    keyword: string;
   }
 </script>
 
@@ -40,6 +42,8 @@
 
   let title = edit?.title ?? '';
   let url = edit?.url ?? '';
+  const initialKeyword = s.mode === 'edit' ? s.keyword : '';
+  let keyword = initialKeyword;
   let folderId = s.mode === 'add' ? s.parentId : (folders[0]?.node.id ?? 0);
   let error = $state('');
   let busy = false;
@@ -54,7 +58,7 @@
     e.preventDefault();
     if (busy) return;
     busy = true;
-    error = (await onsubmit({ title, url, folderId })) ?? '';
+    error = (await onsubmit({ title, url, folderId, keyword: keyword.trim().toLowerCase() })) ?? '';
     busy = false;
     if (!error) dialog.close();
   }
@@ -73,6 +77,11 @@
         <label>
           URL
           <input value={edit?.url ?? ''} oninput={(e) => (url = e.currentTarget.value)} maxlength="8192" required spellcheck="false" placeholder="https://" />
+        </label>
+        <label>
+          Keyword
+          <input value={initialKeyword} oninput={(e) => (keyword = e.currentTarget.value)} maxlength="32" spellcheck="false" autocomplete="off" placeholder="Optional, e.g. news" />
+          <span class="hint">Type it in the address bar to open this bookmark. With %s in the URL, type the keyword and search words.</span>
         </label>
       {/if}
     {:else if s.mode === 'move'}
@@ -139,6 +148,9 @@
   .error {
     color: var(--warning);
     font-size: var(--text-sm);
+  }
+  .hint {
+    font-size: var(--text-xs);
   }
   .buttons {
     display: flex;

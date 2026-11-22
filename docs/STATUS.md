@@ -270,19 +270,19 @@
 |---|---|---|---|---|---|---|
 | OMN-001 | P0 | Unified address/search field | In Progress | Win, Mac | tests/unit/url_input_test.cc | Win: address field navigates or searches, with history suggestions (OMN-003). Mac: not compiled |
 | OMN-002 | P0 | Inline URL autocomplete | In Progress | Win, Mac | tests/unit/history_store_test.cc; tests/unit/history_url_test.cc | Win: inline completion from history (not bookmarks). Mac: not compiled |
-| OMN-003 | P0 | Grouped suggestion dropdown | In Progress | Win, Mac | tests/unit/history_store_test.cc | Win: history and switch-to-tab rows; no bookmark, remote-search or command rows |
-| OMN-004 | P0 | Local suggestions within 30 ms | In Progress | Win, Mac | tests/unit/history_store_test.cc (50k-URL timing) | Win: frecency suggestions from SQLite; 30 ms keystroke-to-render not measured; no remote suggestions |
-| OMN-005 | P0 | Search engines; Brave default | In Progress | Win, Mac | tests/unit/url_input_test.cc; tests/unit/settings_schema_test.cc | Win: Brave default; DuckDuckGo, Startpage, Ecosia, Google, Bing in settings (per profile); no custom engines |
-| OMN-006 | P0 | Keyword search shortcuts | Planned | Win, Mac | — |  |
-| OMN-007 | P0 | Disable suggestions; off in private | Planned | Win, Mac | — | No remote search suggestions exist yet (NETWORK_ENDPOINTS R4 Planned) |
+| OMN-003 | P0 | Grouped suggestion dropdown | In Progress | Win, Mac | tests/unit/history_store_test.cc; tests/unit/search_suggest_test.cc; tests/omnibox/omnibox_e2e.ps1 | Win: switch-to-tab, history, remote search suggestion (appended, never reordering), keyword ("Search YouTube", Tab) and quick-answer rows; no bookmark or command rows |
+| OMN-004 | P0 | Local suggestions within 30 ms | In Progress | Win, Mac | tests/unit/history_store_test.cc (50k-URL timing); tests/omnibox/omnibox_e2e.ps1 (latency) | Win: keystroke to rows in the DOM median 2.0 ms / p95 3.7 ms on a small profile (docs/PERF_REFERENCE.md); 200k-history run not done. Remote rows are appended after the local ones |
+| OMN-005 | P0 | Search engines; Brave default | In Progress | Win, Mac | tests/unit/search_engines_test.cc; tests/unit/url_input_test.cc | Win: Brave default; DuckDuckGo, Startpage, Ecosia, Kagi, Google, Bing, plus site search (YouTube, Wikipedia, GitHub) and custom engines (%s URL, optional suggestion URL) in settings, per profile (app/features/search) |
+| OMN-006 | P0 | Keyword search shortcuts | In Progress | Win, Mac | tests/unit/omnibox_keywords_test.cc; tests/unit/search_engines_test.cc; tests/unit/bookmarks_store_test.cc; ui/tests/omnibox.test.mjs; tests/omnibox/omnibox_e2e.ps1 | Win: editable keyword per engine (defaults b, d, g, yt, w, gh, ...), custom engines, bookmark keywords (plain and %s); "yt cats" + Enter; Tab or Space enters the keyword chip, Backspace leaves it. Mac: not compiled |
+| OMN-007 | P0 | Disable suggestions; off in private | In Progress | Win, Mac | tests/unit/search_suggest_test.cc; tests/omnibox/omnibox_e2e.ps1 | Win: remote suggestions from the engine via the browser process (NETWORK_ENDPOINTS R4), switches for normal (default on) and private windows (default off); no request when off, for URL-like text or "=" calculations. Real endpoints not exercised by tests |
 | OMN-008 | P0 | URL security display, IDN protection | In Progress | Win, Mac | — | Win: lock icon for https URLs, host emphasized when unfocused; lock is URL-based (also on the cert interstitial); IDN not checked |
-| OMN-009 | P0 | Delete history suggestions | In Progress | Win, Mac | tests/unit/history_store_test.cc | Win: Shift+Delete removes a history suggestion. Mac: not compiled |
-| OMN-010 | P1 | Local quick answers | Planned | Win, Mac | — |  |
+| OMN-009 | P0 | Delete history suggestions | In Progress | Win, Mac | tests/unit/history_store_test.cc; tests/omnibox/omnibox_e2e.ps1 | Win: Shift+Delete removes a history suggestion (end-to-end checked). Mac: not compiled |
+| OMN-010 | P1 | Local quick answers | In Progress | Win, Mac | ui/tests/omnibox.test.mjs | Win: calculator ("=2^10", "12*7") and unit conversions (length, mass, volume, temperature) as a dropdown row, computed in the sidebar; no timezones or currencies |
 | OMN-011 | P1 | Commands from the omnibox | Planned | Win, Mac | — |  |
 | OMN-012 | P1 | Explicit Ask AI entry | Planned | Win, Mac | — |  |
 | OMN-013 | P1 | Omnibox status chips | Planned | Win, Mac | — |  |
 | OMN-014 | P2 | Intranet/localhost typo correction | Planned | Win, Mac | — |  |
-| OMN-015 | P0 | Local hosts always navigate | In Progress | Win, Mac | tests/unit/url_input_test.cc | app/core/url_input.cc, unit tests pass on Windows. Mac: not compiled |
+| OMN-015 | P0 | Local hosts always navigate | In Progress | Win, Mac | tests/unit/url_input_test.cc; tests/unit/omnibox_keywords_test.cc | app/core/url_input.cc; keywords can never shadow localhost/IP/.local/.test/.internal or a typed URL with a scheme. Mac: not compiled |
 
 ## 9. New Tab Page & Startup
 
@@ -363,7 +363,7 @@
 | INC-002 | P0 | Destroy private data on last close | In Progress | Win, Mac | tests/privacy/private_disk_diff.ps1 | Win: context released with the last private window, next one starts fresh (checked). Mac: not compiled |
 | INC-003 | P0 | Distinct, non-overridable private styling | In Progress | Win, Mac | tests/privacy/private_disk_diff.ps1; tests/unit/private_browsing_test.cc | Win: private tint on the sidebar and every internal page, "(Private)" title; no distinct icon |
 | INC-004 | P0 | Extensions off in private by default | In Progress | Win, Mac | — | Win: extension buttons hidden and extensions.open refused in private; per-extension allow not built |
-| INC-005 | P0 | Private: no suggestions, AI, sync | Planned | Win, Mac | — | Nothing to gate yet: no remote suggestions, AI or sync |
+| INC-005 | P0 | Private: no suggestions, AI, sync | In Progress | Win, Mac | tests/unit/search_suggest_test.cc; tests/omnibox/omnibox_e2e.ps1 | Win: no remote suggestions in private windows unless "Search suggestions in private windows" is on (requests then use the private in-memory context); history is read, never written; AI and sync do not exist yet |
 | INC-006 | P1 | Private downloads removed from list | In Progress | Win, Mac | tests/unit/downloads_store_test.cc | Win: private downloads kept in memory only, dropped when the last private window closes |
 | INC-007 | P1 | Third-party cookies blocked in private | In Progress | Win, Mac | tests/privacy/private_disk_diff.ps1; tests/unit/shields_site_policy_test.cc; tests/privacy/privacy_e2e.ps1 -Private | Win: third-party cookies blocked in the private context (tested with a cross-site fixture); Shields at least Standard; a user's per-site "allow third-party cookies" rule also applies there (Chromium inherits cookie exceptions) |
 | INC-008 | P2 | OS-auth lock for private windows | Planned | Win, Mac | — |  |

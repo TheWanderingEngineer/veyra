@@ -7,7 +7,6 @@
 #include <string>
 
 #include "app/core/internal_pages.h"
-#include "app/core/url_input.h"
 #include "app/features/settings/core/settings_schema.h"
 #include "app/services/prefs/prefs.h"
 #include "include/base/cef_logging.h"
@@ -108,10 +107,6 @@ void ApplyTheme(CefRefPtr<CefRequestContext> context, const std::string& name) {
   context->SetChromeColorScheme(variant, 0);
 }
 
-void ApplySearchEngine(FeatureHost& host, const std::string& id) {
-  host.SetSearchTemplate(std::string(settings::SearchTemplateFor(id)));
-}
-
 // Calls |done| once after |count| Done() calls (UI thread).
 class Barrier {
  public:
@@ -160,12 +155,9 @@ void SettingsFeature::Start(FeatureHost& host) {
   host_ = &host;
   Prefs& prefs = host_->Prefs();
   prefs.Register(settings::kThemeKey, std::string(settings::kDefaultTheme));
-  prefs.Register(settings::kSearchEngineKey,
-                 std::string(settings::kDefaultSearchEngine));
-  // Applied before the first window opens: pages paint in the right theme
-  // and the first address-bar search uses the chosen engine.
+  // Applied before the first window opens: pages paint in the right theme.
+  // (The search engine is the search feature's, app/features/search.)
   ApplyTheme(host.RequestContext(), prefs.GetString(settings::kThemeKey));
-  ApplySearchEngine(host, prefs.GetString(settings::kSearchEngineKey));
   observer_id_ = prefs.AddObserver(
       [this](const std::string& key) { OnPrefChanged(key); });
 }
@@ -180,8 +172,6 @@ void SettingsFeature::OnPrefChanged(const std::string& key) {
   if (!host_) return;
   if (key == settings::kThemeKey) {
     ApplyTheme(host_->RequestContext(), host_->Prefs().GetString(key));
-  } else if (key == settings::kSearchEngineKey) {
-    ApplySearchEngine(*host_, host_->Prefs().GetString(key));
   }
   host_->Broadcast("settings.changed", KeyValue(host_->Prefs(), key));
 }
@@ -288,17 +278,8 @@ void SettingsFeature::GetAll(BridgeCallback callback) {
     }
     items->SetDictionary(items->GetSize(), item);
   }
-  CefRefPtr<CefListValue> engines = CefListValue::Create();
-  for (const settings::SearchEngine& e : settings::SearchEngines()) {
-    CefRefPtr<CefDictionaryValue> engine = CefDictionaryValue::Create();
-    engine->SetString("id", std::string(e.id));
-    engine->SetString("name", std::string(e.name));
-    engine->SetString("template", std::string(e.url_template));
-    engines->SetDictionary(engines->GetSize(), engine);
-  }
   CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
   out->SetList("items", items);
-  out->SetList("searchEngines", engines);
   ReplyDictionary(callback, out);
 }
 

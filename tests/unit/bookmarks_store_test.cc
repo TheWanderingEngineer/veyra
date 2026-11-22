@@ -55,7 +55,7 @@ class BookmarksStoreTest : public ::testing::Test {
 }  // namespace
 
 TEST_F(BookmarksStoreTest, MigrationCreatesFixedRoots) {
-  EXPECT_EQ(db_->SchemaVersion(), 1);
+  EXPECT_EQ(db_->SchemaVersion(), 2);  // v2: keywords (OMN-006).
   std::vector<TreeNode> tree = store_->Tree();
   ASSERT_EQ(tree.size(), 3u);
   EXPECT_EQ(tree[0].node.id, kBookmarksBarId);
@@ -431,4 +431,46 @@ TEST_F(BookmarksStoreTest, PersistsAcrossReopen) {
   std::remove(path.c_str());
   std::remove((path + "-wal").c_str());
   std::remove((path + "-shm").c_str());
+}
+
+// Covers: OMN-006 (bookmark keywords)
+TEST_F(BookmarksStoreTest, Keywords) {
+  int64_t search = 0;
+  ASSERT_EQ(store_->AddBookmark(kOtherBookmarksId, -1, "MDN",
+                                "https://developer.mozilla.org/search?q=%s", &search),
+            Status::kOk);
+  const int64_t plain = AddUrl(kOtherBookmarksId, "news");
+  const int64_t folder = AddDir(kOtherBookmarksId, "dir");
+  EXPECT_EQ(store_->SetKeyword(search, "mdn"), Status::kOk);
+  EXPECT_EQ(store_->SetKeyword(plain, "news"), Status::kOk);
+  EXPECT_EQ(store_->KeywordOf(search), "mdn");
+  // Unique, valid, bookmarks only.
+  EXPECT_EQ(store_->SetKeyword(plain, "mdn"), Status::kNotAllowed);
+  EXPECT_EQ(store_->SetKeyword(plain, "Bad Word"), Status::kInvalidArgument);
+  EXPECT_EQ(store_->SetKeyword(plain, "localhost"), Status::kInvalidArgument);
+  EXPECT_EQ(store_->SetKeyword(folder, "dir"), Status::kInvalidArgument);
+  EXPECT_EQ(store_->SetKeyword(kOtherBookmarksId, "o"), Status::kInvalidArgument);
+  EXPECT_EQ(store_->SetKeyword(999, "x"), Status::kNotFound);
+  // Changing a keyword replaces it.
+  EXPECT_EQ(store_->SetKeyword(plain, "n"), Status::kOk);
+  std::vector<KeywordEntry> all = store_->Keywords();
+  ASSERT_EQ(all.size(), 2u);
+  EXPECT_EQ(all[0].keyword, "mdn");
+  EXPECT_EQ(all[0].url, "https://developer.mozilla.org/search?q=%s");
+  EXPECT_EQ(all[1].keyword, "n");
+  EXPECT_EQ(all[1].id, plain);
+  // Deleted bookmarks' keywords are inactive until restored; still reserved.
+  ASSERT_EQ(store_->Remove({plain}), Status::kOk);
+  EXPECT_EQ(store_->Keywords().size(), 1u);
+  EXPECT_EQ(store_->SetKeyword(search, "n"), Status::kNotAllowed);
+  ASSERT_EQ(store_->Restore({plain}), Status::kOk);
+  EXPECT_EQ(store_->Keywords().size(), 2u);
+  // Removing a keyword, and purging drops it.
+  EXPECT_EQ(store_->SetKeyword(search, ""), Status::kOk);
+  EXPECT_EQ(store_->KeywordOf(search), "");
+  ASSERT_EQ(store_->Remove({plain}), Status::kOk);
+  ASSERT_EQ(store_->Purge({plain}), Status::kOk);
+  EXPECT_TRUE(store_->Keywords().empty());
+  EXPECT_EQ(store_->SetKeyword(search, "n"), Status::kOk);
+  EXPECT_TRUE(db_->CheckIntegrity());
 }

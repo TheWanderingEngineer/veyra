@@ -38,6 +38,9 @@ class BookmarksFeature : public Feature {
   // Runs |task| on the UI thread if the feature is still alive.
   void PostUi(std::function<void(BookmarksFeature&)> task);
   void NotifyChanged();
+  // Reads the bookmark keywords and hands them to the address bar
+  // (FeatureHost::SetSearchKeywords("bookmarks"), OMN-006).
+  void RefreshKeywords();
   void ToggleBookmark(const TabInfo& tab);
 
   FeatureHost* host_ = nullptr;

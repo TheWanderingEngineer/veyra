@@ -196,6 +196,7 @@ void BookmarksFeature::Start(FeatureHost& host) {
     const int purged = store.PurgeExpired();
     if (purged > 0) VLOG(1) << "bookmarks: purged " << purged << " expired entries";
   });
+  RefreshKeywords();
 }
 
 void BookmarksFeature::Shutdown() {
@@ -227,6 +228,23 @@ void BookmarksFeature::PostUi(std::function<void(BookmarksFeature&)> task) {
 
 void BookmarksFeature::NotifyChanged() {
   if (host_) host_->Broadcast("bookmarks.changed", CefDictionaryValue::Create());
+  // URL edits, deletes and restores change what the keywords open.
+  RefreshKeywords();
+}
+
+void BookmarksFeature::RefreshKeywords() {
+  PostStore([this](BookmarkStore& store) {
+    auto entries = std::make_shared<std::vector<bookmarks::KeywordEntry>>(store.Keywords());
+    PostUi([entries](BookmarksFeature& self) {
+      if (!self.host_) return;
+      std::vector<SearchKeyword> keywords;
+      for (const bookmarks::KeywordEntry& e : *entries) {
+        keywords.push_back({e.keyword, e.title.empty() ? e.keyword : e.title, e.url,
+                            "bookmark:" + std::to_string(e.id)});
+      }
+      self.host_->SetSearchKeywords("bookmarks", std::move(keywords));
+    });
+  });
 }
 
 // ------------------------------------------------------------ Shortcuts
@@ -499,6 +517,51 @@ void BookmarksFeature::HandleCommand(const BridgeRequest& request,
     }
     if (!PostStore([id, title, url, reply_write](BookmarkStore& store) {
           reply_write(store.Update(id, title, url));
+        })) {
+      unavailable();
+    }
+    return;
+  }
+
+  // OMN-006: {id, keyword: "" | keyword}. 409 if another bookmark has it.
+  if (cmd == "bookmarks.setKeyword") {
+    int64_t id = 0;
+    std::optional<std::string> raw;
+    if (!ReadId(args, "id", &id) || !ReadOptionalString(args, "keyword", 64, &raw) || !raw) {
+      return bad("expected {id, keyword: string}");
+    }
+    std::string keyword;
+    if (!raw->empty()) {
+      keyword = NormalizeKeyword(*raw);
+      if (keyword.empty()) {
+        return bad("keyword: 1-32 letters, digits, '.', '-' or '_'; not a local host name");
+      }
+    }
+    if (!PostStore([id, keyword, reply_write](BookmarkStore& store) {
+          reply_write(store.SetKeyword(id, keyword));
+        })) {
+      unavailable();
+    }
+    return;
+  }
+
+  // OMN-006: every live bookmark keyword, {items: [{id, keyword}]}.
+  if (cmd == "bookmarks.keywords") {
+    if (!PostStore([this, callback](BookmarkStore& store) {
+          auto entries =
+              std::make_shared<std::vector<bookmarks::KeywordEntry>>(store.Keywords());
+          PostUi([callback, entries](BookmarksFeature&) {
+            CefRefPtr<CefListValue> list = CefListValue::Create();
+            for (const bookmarks::KeywordEntry& e : *entries) {
+              CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
+              d->SetInt("id", static_cast<int>(e.id));
+              d->SetString("keyword", e.keyword);
+              list->SetDictionary(list->GetSize(), d);
+            }
+            CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
+            out->SetList("items", list);
+            ReplyDictionary(callback, out);
+          });
         })) {
       unavailable();
     }

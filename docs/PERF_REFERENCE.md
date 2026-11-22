@@ -118,6 +118,7 @@ Fill in during Phase 1 (requirements 1.4 step 7). Units: MB (Win private bytes /
 | Process count at idle (1 window + NTP) | record | 7 (browser, GPU, network, storage, 3 renderers) | | | — | 2026-11-21 |
 | Two sites open (example.com + wikipedia.org) | record | 253.8 MB private, 8 processes | | | — | 2026-11-21 |
 | SHLD-009 interception overhead (ms per page / %) | record | | — | — | — | |
+| PERF-020 / OMN-004 omnibox local suggestions (ms) | ≤ 30 | **median 2.0, p95 3.7, max 3.7** (n = 19 keystrokes): synthetic `input` event in the sidebar's field → first suggestion row in the DOM (MutationObserver), i.e. `history.suggest` bridge round trip + SQLite query + Svelte render; paint not included. Small profile (a handful of history entries), not the 200k-history seed the procedure asks for | — | — | Pass on a small profile; **200k-history run still to do** | 2026-11-22, `--veyra-omnibox-test` step 6 (`tests/omnibox/omnibox_e2e.ps1`), win-x64-dev preset (Release config), machine busy with parallel builds |
 | PERF-032 install size (MB) | record | ≈ 420 unpacked incl. all locales (libcef.dll 289) | — | | — | 2026-11-21 |
 
 Scripted run (tests/perf/measure_baseline.ps1, 30 s idle, median of 5 samples): 7 processes, 206.0 MB private / 361.5 MB working set — GPU 96.2, 3 renderers 54.5, browser 35.5, network 12.9, storage 6.9 MB private.

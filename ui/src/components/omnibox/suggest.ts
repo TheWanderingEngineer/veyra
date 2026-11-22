@@ -1,5 +1,6 @@
 // Omnibox suggestion sources (OMN-002/003/009): local history via `history.suggest` (docs/bridge/history.md) and
-// open tabs of this window ("Switch to tab"). No remote search suggestions yet. Replies are untrusted: validated
+// open tabs of this window ("Switch to tab"). Remote search suggestions, keywords and quick answers come from the
+// dropdown's lazy chunk (Suggestions.svelte, local.ts; docs/bridge/search.md). Replies are untrusted: validated
 // here, malformed rows dropped.
 import { call, ui } from '../../lib/store.svelte';
 import type { Tab } from '../../lib/types';
@@ -15,7 +16,26 @@ export interface TabRow {
   tab: Tab;
 }
 
-export type Row = HistoryRow | TabRow;
+/** A search suggestion from the engine (OMN-003/007): picking it searches for |text|. */
+export interface SearchRow {
+  kind: 'search';
+  text: string;
+}
+
+/** "Search YouTube" (OMN-006): picking it (or Tab) enters keyword mode. */
+export interface KeywordRow {
+  kind: 'keyword';
+  keyword: string;
+  name: string;
+}
+
+/** A quick answer computed locally (OMN-010): "= 1024". */
+export interface AnswerRow {
+  kind: 'answer';
+  answer: string;
+}
+
+export type Row = HistoryRow | TabRow | SearchRow | KeywordRow | AnswerRow;
 
 export interface Inline {
   /** Text appended to what was typed ("hub.com" for "git"). */

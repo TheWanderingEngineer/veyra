@@ -7,6 +7,7 @@
 | `privacy/` | Idle outbound traffic via NetLog (PRIV-003, partial); private-window disk diff `private_disk_diff.ps1` (INC-001/002, drives `--veyra-private-test`); privacy and security defaults `privacy_e2e.ps1` (PRIV-010/014/015, SEC-021..025, PERM-003/006/007; drives `--veyra-privacy-test`, local node fixture) | local / self-hosted runner |
 | `perf/` | Phase 1 performance baseline (PERF-002/010/012/013/014, preliminary) | local / self-hosted runner |
 | `shields/` | Shields end-to-end check in a real tab, offline (SHLD-001/004/005/011, PRIV-012/013) | local |
+| `omnibox/` | Address field keywords, keyword chip, remote suggestions and their privacy rules against a local node fixture engine (OMN-003/004/006/007/009/010, INC-005); drives `--veyra-omnibox-test`. Needs node.js | local |
 | built-in switches | `veyra.exe --veyra-self-test` (tabs, navigation, error pages, crashed tab), `--veyra-profile-test` (PRF-001 isolation) and `--veyra-palette-test` (KEY-001/003, TAB-009), each with `--veyra-user-data-dir=<new temp dir>`; exit code 0 = pass, `SELFTEST` / `PROFILETEST` / `PALETTETEST` lines in `<dir>\veyra_debug.log`. They still load example.com (not yet local fixtures, TST-004). | local |
 | `update/` | Auto-update end-to-end against a local feed on 127.0.0.1: install, no-feed privacy, rejected manifests/packages, crash-loop rollback, update, uninstall (UPD-001/002/004/005/009, PLT-006, OSW-009). Needs a dev/debug build (update test hooks) and node.js; uses its own temp install root, user data, shortcut folder and a test-named HKCU key. See `docs/RELEASE.md` | local |
 
@@ -179,6 +180,21 @@ serves itself, so nothing touches the network. The page reports custom-blocklist
 first-party (Standard level), cosmetic, Sec-GPC (same- and cross-origin), `navigator.globalPrivacyControl` and
 parameter-stripping results in its title; the feature also checks the tab's blocked counter. The unit tests cover the
 C++ core and the Rust FFI (`tests/unit/shields_*_test.cc`).
+
+## Omnibox (OMN-003, OMN-004, OMN-006, OMN-007, OMN-009, OMN-010, INC-005)
+
+```powershell
+./tests/omnibox/omnibox_e2e.ps1 -ExePath out/win-x64-dev/app/Release/veyra.exe -WorkDir D:\VeyraCache\omni   # exit 0 = PASS
+```
+
+Starts `tests/omnibox/fixture_server.mjs` (node, 127.0.0.1, ephemeral port), then `veyra.exe
+--veyra-omnibox-test=http://127.0.0.1:<port>`: the profile's default engine and a keyword engine (`fx2`) point at the
+fixture before anything is typed, so no real search engine is contacted. Synthetic DOM events in the sidebar check
+keyword search, the keyword chip (Tab, Space, Backspace), suggestions on/off, a private window, the quick-answer row,
+Shift+Delete and local suggestion latency (`OMNIBOXTEST` lines). The driver then checks the fixture's request log:
+suggestions requested only when allowed, never for "betaoff" (off), "gammapriv" (private), a typed address or an
+`=` calculation, and never with a Cookie header. `--veyra-omnibox-demo=chip|settings[,dark|light]` leaves a window in
+keyword mode or on the Search settings for screenshots (suggestions are turned off first).
 
 ## CI (`.github/workflows/windows.yml`)
 
