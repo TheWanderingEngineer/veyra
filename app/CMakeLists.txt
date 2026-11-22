@@ -1,6 +1,8 @@
 # Veyra browser application.
 
 set(VEYRA_CORE_SRCS
+  core/error_pages.cc
+  core/error_pages.h
   core/extension_popup.cc
   core/extension_popup.h
   core/extension_registry.cc
@@ -24,6 +26,8 @@ set(VEYRA_CORE_SRCS
   core/veyra_app.h
   core/veyra_window.cc
   core/veyra_window.h
+  core/veyra_window_errors.cc
+  platform/network_status.h
   platform/paths.h
   platform/tab_host.h
   )
@@ -37,11 +41,13 @@ file(GLOB_RECURSE VEYRA_FEATURE_SRCS CONFIGURE_DEPENDS
 list(APPEND VEYRA_CORE_SRCS ${VEYRA_FEATURE_SRCS})
 set(VEYRA_PLATFORM_SRCS_WINDOWS
   main_win.cc
+  platform/win/network_status_win.cc
   platform/win/paths_win.cc
   platform/win/tab_host_win.cc
   )
 set(VEYRA_PLATFORM_SRCS_MAC
   main_mac.mm
+  platform/mac/network_status_mac.mm
   platform/mac/paths_mac.mm
   platform/mac/tab_host_mac.mm
   )
@@ -71,7 +77,8 @@ if(OS_WINDOWS)
   SET_LIBRARY_TARGET_PROPERTIES(${CEF_TARGET})
   target_include_directories(${CEF_TARGET} PRIVATE "${CMAKE_SOURCE_DIR}" "${CEF_ROOT}")
   add_dependencies(${CEF_TARGET} libcef_dll_wrapper)
-  target_link_libraries(${CEF_TARGET} libcef_lib libcef_dll_wrapper veyra_sqlite ${CEF_STANDARD_LIBS} shell32 ole32)
+  target_link_libraries(${CEF_TARGET} libcef_lib libcef_dll_wrapper veyra_sqlite veyra_shields_rust ${CEF_STANDARD_LIBS} shell32 ole32)
+  add_dependencies(${CEF_TARGET} veyra_shields_rust_build)
 
   COPY_SINGLE_FILE(${CEF_TARGET} "${CEF_BINARY_DIR}/bootstrap.exe" "${CEF_TARGET_OUT_DIR}/veyra.exe")
 
@@ -108,6 +115,21 @@ if(OS_WINDOWS)
   add_custom_target(veyra_ui_copy ALL DEPENDS "${_ui_stamp}")
   add_dependencies(veyra_ui_copy ${CEF_TARGET})
 
+  # Shields: bundled filter-list snapshot (SHLD-003, LIC-005 attribution in
+  # THIRD_PARTY_NOTICES.md), copied by its own target like the UI bundle.
+  set(VEYRA_SHIELDS_RESOURCES "${CMAKE_SOURCE_DIR}/resources/shields")
+  file(GLOB_RECURSE VEYRA_SHIELDS_FILES CONFIGURE_DEPENDS "${VEYRA_SHIELDS_RESOURCES}/*")
+  set(_shields_stamp "${CMAKE_CURRENT_BINARY_DIR}/shields-copy.stamp")
+  add_custom_command(OUTPUT "${_shields_stamp}"
+    COMMAND ${CMAKE_COMMAND} -E rm -rf "${CEF_TARGET_OUT_DIR}/resources/shields"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${VEYRA_SHIELDS_RESOURCES}" "${CEF_TARGET_OUT_DIR}/resources/shields"
+    COMMAND ${CMAKE_COMMAND} -E touch "${_shields_stamp}"
+    DEPENDS ${VEYRA_SHIELDS_FILES}
+    COMMENT "Copying Shields filter lists"
+    VERBATIM)
+  add_custom_target(veyra_shields_copy ALL DEPENDS "${_shields_stamp}")
+  add_dependencies(veyra_shields_copy ${CEF_TARGET})
+
   add_custom_command(TARGET ${CEF_TARGET} POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory "${CEF_TARGET_OUT_DIR}/resources/icons"
     COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/branding/png/icon-fold-small-16.png" "${CEF_TARGET_OUT_DIR}/resources/icons/icon-16.png"
@@ -142,7 +164,8 @@ if(OS_MAC)
   SET_EXECUTABLE_TARGET_PROPERTIES(${CEF_TARGET})
   target_include_directories(${CEF_TARGET} PRIVATE "${CMAKE_SOURCE_DIR}" "${CEF_ROOT}")
   add_dependencies(${CEF_TARGET} libcef_dll_wrapper)
-  target_link_libraries(${CEF_TARGET} libcef_dll_wrapper veyra_sqlite ${CEF_STANDARD_LIBS} "-framework Cocoa")
+  target_link_libraries(${CEF_TARGET} libcef_dll_wrapper veyra_sqlite veyra_shields_rust ${CEF_STANDARD_LIBS} "-framework Cocoa")
+  add_dependencies(${CEF_TARGET} veyra_shields_rust_build)
   set_target_properties(${CEF_TARGET} PROPERTIES
     OUTPUT_NAME "Veyra"
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/mac/Info.plist.in")
@@ -166,11 +189,12 @@ if(OS_MAC)
     file(WRITE ${_helper_info_plist} ${_plist_contents})
 
     # Helpers link the core so renderers get the UI bridge (VeyraApp).
-    add_executable(${_helper_target} MACOSX_BUNDLE process_helper_mac.cc ${VEYRA_CORE_SRCS} platform/mac/paths_mac.mm platform/mac/tab_host_mac.mm)
+    add_executable(${_helper_target} MACOSX_BUNDLE process_helper_mac.cc ${VEYRA_CORE_SRCS} platform/mac/network_status_mac.mm platform/mac/paths_mac.mm platform/mac/tab_host_mac.mm)
     SET_EXECUTABLE_TARGET_PROPERTIES(${_helper_target})
     target_include_directories(${_helper_target} PRIVATE "${CMAKE_SOURCE_DIR}" "${CEF_ROOT}")
     add_dependencies(${_helper_target} libcef_dll_wrapper)
-    target_link_libraries(${_helper_target} libcef_dll_wrapper veyra_sqlite ${CEF_STANDARD_LIBS})
+    target_link_libraries(${_helper_target} libcef_dll_wrapper veyra_sqlite veyra_shields_rust ${CEF_STANDARD_LIBS})
+    add_dependencies(${_helper_target} veyra_shields_rust_build)
     set_target_properties(${_helper_target} PROPERTIES
       MACOSX_BUNDLE_INFO_PLIST ${_helper_info_plist}
       OUTPUT_NAME ${_helper_output_name})
@@ -189,5 +213,11 @@ if(OS_MAC)
     COMMAND ${CMAKE_COMMAND} -E rm -rf "${CEF_APP}/Contents/Resources/ui"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${VEYRA_UI_DIST}" "${CEF_APP}/Contents/Resources/ui"
     COMMENT "Copying internal UI bundle"
+    VERBATIM)
+  # Shields filter-list snapshot (AppResourceDir() = Contents/Resources).
+  add_custom_command(TARGET ${CEF_TARGET} POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E rm -rf "${CEF_APP}/Contents/Resources/shields"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/resources/shields" "${CEF_APP}/Contents/Resources/shields"
+    COMMENT "Copying Shields filter lists"
     VERBATIM)
 endif()

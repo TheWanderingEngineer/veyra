@@ -1,0 +1,24 @@
+[package]
+name = "veyra_shields"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "C ABI over Brave's adblock-rust engine for Veyra Shields (ADR-0005)"
+
+[lib]
+crate-type = ["staticlib"]
+path = "src/lib.rs"
+
+[dependencies]
+# Brave's content-blocking engine (MPL-2.0). Without the default
+# "single-thread" feature the Engine is Send + Sync (IO-thread matching).
+adblock = { version = "=0.13.6", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
+base64 = "0.23"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+# Panics are caught at every FFI entry point (catch_unwind), never abort.
+panic = "unwind"
+debug = false

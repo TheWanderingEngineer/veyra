@@ -65,6 +65,26 @@ jobs:
           path: ${{ env.VEYRA_CEF_CACHE_DIR }}
           key: cef-${{ runner.os }}-${{ hashFiles('cmake/cef_version.cmake') }}
 
+      # Shields engine (adblock-rust, ADR-0005): the toolchain pinned in
+      # app/services/shields/rust/rust-toolchain.toml. rustup is preinstalled on
+      # GitHub's Windows images; cmake/Rust.cmake checks the version.
+      - name: Set up Rust (pinned toolchain)
+        run: |
+          $line = Select-String -Path app/services/shields/rust/rust-toolchain.toml -Pattern '^channel\s*=\s*"([^"]+)"'
+          $version = $line.Matches[0].Groups[1].Value
+          rustup toolchain install $version --profile minimal --no-self-update
+          if ($LASTEXITCODE) { throw "rustup failed" }
+          Add-Content -Path $env:GITHUB_PATH -Value "$env:USERPROFILE\.cargo\bin"
+          rustup run $version rustc --version
+
+      - name: Cache cargo registry
+        uses: actions/cache@v4   # TODO: pin to commit SHA
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: cargo-${{ runner.os }}-${{ hashFiles('app/services/shields/rust/Cargo.lock') }}
+
       - name: Build (UI, configure win-x64-release, build, ctest)
         run: ./tools/build.ps1 -Config Release
 

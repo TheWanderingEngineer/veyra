@@ -3,7 +3,7 @@
   // (the page's JS budget). Rename, color, avatar (initials or one emoji), reorder, open, delete with a confirmation,
   // add, and the startup picker switch. Changes apply immediately (UI-020). Contract: docs/bridge/profiles.md.
   import { onMount, tick } from 'svelte';
-  import { api } from './api';
+  import { api, onPageEvent } from './api';
   import Avatar, { avatarText } from '../../components/profiles/Avatar.svelte';
   import {
     avatarError,
@@ -36,13 +36,17 @@
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   onMount(() => {
-    api.onEvent((e) => {
+    const off = onPageEvent((e) => {
       if (e.event === 'profiles.changed') {
         clearTimeout(timer);
         timer = setTimeout(() => void load(), 100);
       }
     });
     void load();
+    return () => {
+      off();
+      clearTimeout(timer);
+    };
   });
 
   /** Runs a profiles.* command, reports a failure, then reloads the list. Resolves true on success. */

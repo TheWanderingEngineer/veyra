@@ -39,7 +39,7 @@ On macOS the helper processes are the standard CEF helper app bundles inside `Ve
 - **Extensions (EXT-003):** `app/core/extension_registry.cc` reads installed extensions from the profile (`Secure Preferences` + manifests, on a file thread); the sidebar shows them under the address field; `app/core/extension_popup.cc` shows an action popup in its own frameless Chrome-style window (one Chrome-style BrowserView per window is allowed). Browsers Chromium opens by itself (e.g. `chrome.tabs.create`) are adopted as Veyra tabs (`AdoptingClient` in `veyra_app.cc`).
 - **Profiles (PRF-001..003, ADR-0011):** `app/core/profile_hub.{h,cc}` keeps one `BrowserProfile` per profile of the process-wide list (`app/services/profiles/`, `<root>/Veyra/profiles.db`). A profile is loaded when its first window opens: its own `CefRequestContext` (the global one for Default, `<root>/Profile-<slug>` for the others), its own prefs store and its own `FeatureRegistry` (one instance of every feature) with a `FeatureHost` scoped to its windows; it is unloaded (features shut down, context released) when its last window closes. Every `VeyraWindow` belongs to one profile; tabs, extension popups and adopted stray browsers use that profile's context. Private windows stay off-the-record of the global context and use the opening profile's features. `profiles.*` bridge commands are handled by the core (`docs/bridge/profiles.md`); the optional startup picker (`app/core/profile_picker.cc`) shows `veyra://profiles/`. `--veyra-profile=<name or dir>` opens a given profile; `--veyra-profile-test` checks isolation end to end.
 - `--veyra-alloy-tabs` switches tabs to Alloy style (fallback; permission requests are then auto-denied).
-- `--veyra-self-test` runs a scripted open/switch/close/resize/quit sequence and logs `SELFTEST â€¦ PASS|FAIL` lines.
+- `--veyra-self-test` runs a scripted open/switch/close/resize, DevTools/zoom, error page (UI-040) and crashed-tab, then quit sequence and logs `SELFTEST â€¦ PASS|FAIL` lines.
 - Vertical tabs on the **left** (VT-001); right-side tool panels (SB-010) come later.
 - **Bridge:** CEF message router (`window.cefQuery` â†” `CefMessageRouterBrowserSide`) carrying versioned JSON messages, e.g. `{"v":1,"type":"tab.activate","id":â€¦}`. The browser process validates origin (`veyra://ui` main frame), type, size and profile before acting (ARC-005, SEC-009); results/events flow back to the UI.
 - Web content can never reach the bridge or draw over the sidebar (ARC-003, SEC-006).
@@ -51,6 +51,8 @@ On macOS the helper processes are the standard CEF helper app bundles inside `Ve
 |---|---|
 | `app/core/` | AppController, WindowManager, TabModel, ProfileManager, CommandRegistry (ARC-006), SessionService, SettingsService |
 | `app/services/` | bookmarks, history, downloads, reading_list, shields, sync_client, ai, translate, updater, passwords, themes, permissions â€” behind interfaces, testable without CEF (ARC-011) |
+| `app/services/shields/` (+ `rust/`), `app/features/shields/` | Shields (ADR-0005, as built): CEF-free engine service over Brave's adblock-rust (Rust crate with a C ABI, built by `cmake/Rust.cmake`), list catalog / preprocessor / update policy; the `shields` feature (request handler, cosmetic injection, list updater, per-site settings, bridge `docs/bridge/shields.md`) |
+| `resources/shields/` | Bundled filter-list snapshot (`lists/*.txt`, `snapshot.json`), copied next to the binaries (`<exe dir>/resources/shields`, macOS `Contents/Resources/shields`) |
 | `app/ui_host/` | CEF Views windows, browser views, UI bridge (message router handlers) |
 | `app/platform/win/`, `app/platform/mac/` | OS-specific code behind interfaces with stubs (PLT-008); Objective-C++ only in `mac/` (BLD-001). `platform/linux/` later (PLT-010) |
 | `app/resources/` | Icons (generated from `branding/`, THM-012), packed UI bundle, default filter-list snapshot |
@@ -73,6 +75,7 @@ Build: CMake â‰¥ 3.28 + Ninja with presets `win-x64-{debug,release}`, `mac-a
 | Secrets (sync keys, AI API keys, vault key) | OS keystore (ARC-022) | DPAPI / Credential Manager | Keychain |
 | Logs, crash dumps | Rotated local files (REL-007, SES-010) | `%LOCALAPPDATA%\Veyra\Logs`, `â€¦\Veyra\Crashpad` | under `~/Library/â€¦/Veyra/Logs`, `â€¦/Veyra/Crashpad` (exact base dir TBD in Phase 1) |
 | Private windows | In-memory request context, nothing on disk (ARC-008, INC-001) | â€” | â€” |
+| Shields engine cache and downloaded filter lists | Process-wide, shared by every profile (SHLD-008) | `<User Data>\Shields\` (`engine-*.dat`, `lists\`, `state.tsv`) | `<base dir>/Shields/` |
 | App install | Per-user, no admin (PLT-006) | `%LOCALAPPDATA%\â€¦\Veyra` (exact path per ADR-0004) | `/Applications/Veyra.app` or `~/Applications` |
 
 Each profile has its own `CefRequestContext` (ARC-008): the Default profile is the global context in `<root>/Default`, other profiles live in `<root>/Profile-<slug>`, and the profile list is `<root>/Veyra/profiles.db` (ADR-0011). Sync server data lives on a named Docker volume on the mini PC (SRV-002), reachable only over Tailscale (SRV-003); the signed update feed is served from the same box (UPD-005).

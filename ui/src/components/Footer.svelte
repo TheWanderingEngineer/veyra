@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
+  import OfflineBadge from './OfflineBadge.svelte';
   import ProfileButton from './profiles/ProfileButton.svelte';
   import { send } from '../lib/store.svelte';
 </script>
@@ -20,6 +21,8 @@
       <path d="M480 20H496V120H480Z" />
     </g>
   </svg>
+
+  <OfflineBadge />
 
   <div class="actions">
     <!-- The window's profile and the profile switcher (PRF-002, PRF-003); the menu opens upwards over the tabs. -->

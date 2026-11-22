@@ -9,6 +9,7 @@
 #include <iterator>
 #include <random>
 
+#include "app/core/error_pages.h"
 #include "app/core/extension_popup.h"
 #include "app/core/internal_pages.h"
 #include "app/core/private_browsing.h"
@@ -589,7 +590,10 @@ void VeyraWindow::RunSelfTestStep(int step) {
       }
       break;
     }
-    case 6:
+    case 6:  // Error pages (UI-040); continues with step 7.
+      RunErrorPageSelfTestStep(0, 7);
+      return;
+    case 7:
       LOG(WARNING) << "SELFTEST closing window";
       window_->Close();
       return;
@@ -1259,7 +1263,8 @@ void VeyraWindow::OnAddressChange(CefRefPtr<CefBrowser> browser,
                                   const CefString& url) {
   if (!frame->IsMain()) return;
   if (Tab* tab = FindTabByBrowser(browser)) {
-    tab->url = url.ToString();
+    // An error page reports the URL that failed (UI-040).
+    tab->url = ErrorPageDisplayUrl(url.ToString());
     PushState();
   }
 }
@@ -1271,6 +1276,8 @@ void VeyraWindow::OnTitleChange(CefRefPtr<CefBrowser> browser,
     if (tab->url == kNewTabUrl || tab->title == kNewTabUrl) tab->title = "New Tab";
     if (tab->id == active_tab_id_) UpdateWindowTitle();
     PushState();
+    // The error page's title is not the failed page's title (history).
+    if (ShowsErrorPage(browser)) return;
     const TabInfo info = MakeTabInfo(*tab);
     NotifyFeatures([&](Feature& f) { f.OnTabTitleChanged(info); });
   }
@@ -1380,10 +1387,19 @@ void VeyraWindow::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
 void VeyraWindow::OnLoadStart(CefRefPtr<CefBrowser> browser,
                               CefRefPtr<CefFrame> frame,
                               TransitionType transition_type) {
-  if (!frame->IsMain()) return;
   Tab* tab = FindTabByBrowser(browser);
   if (!tab || tab->closing) return;
-  tab->url = frame->GetURL().ToString();
+  if (!frame->IsMain()) {
+    const TabInfo info = MakeTabInfo(*tab);
+    NotifyFeatures([&](Feature& f) { f.OnFrameLoadStart(info, frame); });
+    return;
+  }
+  tab->main_frame_loaded = false;
+  const std::string frame_url = frame->GetURL().ToString();
+  tab->url = ErrorPageDisplayUrl(frame_url);
+  // Features already saw the failed navigation; the error page that replaces
+  // it is not a new visit (UI-040).
+  if (IsErrorPageUrl(frame_url)) return;
   const unsigned tt = static_cast<unsigned>(transition_type);
   NavigationKind kind = NavigationKind::kOther;
   if (tt & TT_FORWARD_BACK_FLAG) {
@@ -1408,6 +1424,7 @@ void VeyraWindow::OnLoadStart(CefRefPtr<CefBrowser> browser,
   }
   const TabInfo info = MakeTabInfo(*tab);
   NotifyFeatures([&](Feature& f) { f.OnTabNavigated(info, kind); });
+  NotifyFeatures([&](Feature& f) { f.OnFrameLoadStart(info, frame); });
 }
 
 void VeyraWindow::OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
@@ -1522,12 +1539,24 @@ bool VeyraWindow::OnBeforeBrowse(CefRefPtr<CefBrowser> browser,
     // The sidebar may only ever show the internal UI.
     return !IsUiUrl(url);
   }
+  // Error pages (UI-040): only the exact veyra://error URL Veyra created for
+  // this tab, back/forward to it, and Reload (= Retry the failed URL).
+  if (frame->IsMain()) {
+    if (Tab* tab = FindTabByBrowser(browser)) {
+      bool cancel = false;
+      if (HandleErrorPageNavigation(
+              tab, url, static_cast<unsigned>(request->GetTransitionType()),
+              is_redirect, &cancel)) {
+        return cancel;
+      }
+    }
+  }
   // Web content may never load internal pages (SEC-006): only Veyra-initiated
   // main-frame loads, reloads and back/forward reach veyra://<page>/.
   if (IsVeyraUrl(url)) {
     const unsigned tt = static_cast<unsigned>(request->GetTransitionType());
     if (frame->IsMain() && !is_redirect && !InternalPageHost(url).empty() &&
-        IsTrustedInternalNavigation(tt)) {
+        !IsErrorPageUrl(url) && IsTrustedInternalNavigation(tt)) {
       return false;
     }
     LOG(WARNING) << "Blocked navigation to " << url << " (transition 0x"
@@ -1567,6 +1596,7 @@ void VeyraWindow::OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser,
     tab->title = "Page crashed - reload to try again";
     tab->loading = false;
     PushState();
+    ShowCrashedPage(tab, status, error_code);  // UI-040 (same title).
   }
 }
 
@@ -1754,6 +1784,9 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
       }
       NewTab(url, /*activate=*/args->GetType("background") != VTYPE_BOOL ||
                       !args->GetBool("background"));
+    } else if (cmd == "nav.reload" && page_host == kErrorPageHost) {
+      // The error page's Retry button (docs/bridge/error.md).
+      RetryErrorPage(calling_tab->id);
     } else {
       return false;  // Maybe a feature command.
     }
@@ -2084,7 +2117,9 @@ void VeyraWindow::PushState() {
   nav->SetBool("loading", active && active->loading);
   const std::string url = active ? active->url : std::string();
   nav->SetString("url", url == kNewTabUrl ? std::string() : url);
-  nav->SetBool("secure", IsSecureUrl(url));
+  // No lock while an error page stands in for the URL (UI-040).
+  const bool error_page = active && ShowsErrorPage(active->browser);
+  nav->SetBool("secure", IsSecureUrl(url) && !error_page);
 
   CefRefPtr<CefDictionaryValue> data = CefDictionaryValue::Create();
   data->SetList("tabs", list);

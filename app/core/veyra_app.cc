@@ -4,6 +4,7 @@
 #include <system_error>
 
 #include "app/features/feature.h"
+#include "app/features/shields/shields_renderer.h"
 
 #include "app/core/profile_hub.h"
 #include "app/core/profile_picker.h"
@@ -306,6 +307,11 @@ CefRefPtr<CefClient> VeyraApp::GetDefaultClient() {
   return client;
 }
 
+void VeyraApp::OnBeforeChildProcessLaunch(
+    CefRefPtr<CefCommandLine> command_line) {
+  AppendShieldsChildSwitches(command_line);  // PRIV-013 (renderers)
+}
+
 void VeyraApp::OnWebKitInitialized() {
   renderer_router_ = CefMessageRouterRendererSide::Create(UiBridgeConfig());
 }
@@ -334,6 +340,7 @@ void VeyraApp::OnContextCreated(CefRefPtr<CefBrowser> browser,
       InstallPopupTabShim(context, it->second);
     }
   }
+  InstallShieldsRendererHooks(frame, context);  // PRIV-013, web frames only
   // Only the internal UI origin gets the bridge function. The browser process
   // re-checks the origin of every query (SEC-006, SEC-009).
   if (renderer_router_ && frame->IsMain() &&

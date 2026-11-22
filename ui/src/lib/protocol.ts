@@ -2,7 +2,7 @@
 // extra fields are ignored (forward compatible), unknown event names are ignored.
 import type { BridgeEvent, Extension, NavState, ProfileInfo, StateSnapshot, Tab } from './types';
 
-export const PROTOCOL_VERSION = 1;
+export { PROTOCOL_VERSION } from './protocol-version';
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -30,7 +30,7 @@ function parseNav(v: unknown): NavState | null {
   return { canGoBack, canGoForward, loading, url, secure };
 }
 
-// Kept small: this module is in the chunk every page loads (page-bridge.ts imports PROTOCOL_VERSION).
+// Sidebar only (bridge.ts); internal pages take PROTOCOL_VERSION from protocol-version.ts.
 /** `state.profile`: wrong types drop the snapshot. An unknown color id is kept; styles/profiles.css shows indigo. */
 function parseProfile(v: unknown): ProfileInfo | null {
   if (!isObj(v)) return null;

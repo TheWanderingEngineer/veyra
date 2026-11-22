@@ -1,6 +1,7 @@
 // Development stand-in for the commands veyra://settings/ uses (`npm run dev` only; lazily imported, never
 // loaded inside CEF). Imitates docs/bridge/settings.md and the other features' docs closely enough to exercise
 // the page, including validation errors.
+import { shieldsMock } from '../../lib/shieldsMock';
 import { applyTheme } from '../../lib/theme';
 
 type Value = boolean | number | string;
@@ -54,6 +55,8 @@ function setPref(key: unknown, value: unknown): { key: string; value: Value } {
 
 export async function devMock(cmd: string, args: Record<string, unknown>): Promise<unknown> {
   await delay();
+  // No events in the page dev mock: the Shields section polls while a list update runs.
+  if (cmd.startsWith('shields.')) return shieldsMock(cmd, args, null);
   switch (cmd) {
     case 'settings.getAll':
       return {

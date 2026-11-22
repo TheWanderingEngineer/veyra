@@ -7,3 +7,6 @@
 *.png binary
 *.icns binary
 *.ico binary
+
+# Filter-list snapshots stay byte-exact (SHA-256 in resources/shields/snapshot.json).
+resources/shields/lists/*.txt -text

@@ -43,6 +43,8 @@ class VeyraApp : public CefApp,
   // CefBrowserProcessHandler
   void OnContextInitialized() override;
   CefRefPtr<CefClient> GetDefaultClient() override;
+  void OnBeforeChildProcessLaunch(
+      CefRefPtr<CefCommandLine> command_line) override;
 
   // CefRenderProcessHandler
   void OnWebKitInitialized() override;

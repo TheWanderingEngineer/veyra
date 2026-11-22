@@ -147,8 +147,6 @@ const bridge = connectPage(async (cmd, args) => (await import('./devMock')).devM
 
 export const isMock = bridge.mock;
 
-const listeners = new Set<(e: PageEvent) => void>();
-
 export const api = {
   all: async () => parseAll(await bridge.call('settings.getAll')),
   set: async (key: string, value: PrefValue) => parseKeyValue(await bridge.call('settings.set', { key, value })),
@@ -171,12 +169,21 @@ export const api = {
 
   version: async () => parseVersion(await bridge.call('about.version')),
 
-  /** Untyped access for lazily loaded sections (Profiles.svelte validates its replies itself). */
+  /** Raw command for lazily loaded sections with their own data layer (./shieldsApi.ts). */
   call: (cmd: string, args?: Record<string, unknown>) => bridge.call(cmd, args),
 
-  /** Adds an event listener; the page keeps a single subscription. */
+  /** Opens the page's single event subscription (call once); sections add listeners with `onPageEvent`. */
   onEvent(listener: (e: PageEvent) => void): void {
-    if (!listeners.size) bridge.subscribe((e) => listeners.forEach((l) => l(e)));
-    listeners.add(listener);
+    bridge.subscribe((e) => {
+      listener(e);
+      for (const l of extra) l(e);
+    });
   },
 };
+
+const extra = new Set<(e: PageEvent) => void>();
+/** Listens for page events in a lazily loaded section. Returns the unsubscribe function. */
+export function onPageEvent(listener: (e: PageEvent) => void): () => void {
+  extra.add(listener);
+  return () => extra.delete(listener);
+}

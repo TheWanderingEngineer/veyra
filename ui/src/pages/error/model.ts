@@ -1,0 +1,119 @@
+// veyra://error/?kind=..&code=..&name=..&url=..&n=.. (UI-040): parses and validates what the browser put in the
+// page's URL (app/core/error_pages.h builds it). Everything here ends up as plain text in the page; nothing is
+// ever inserted as HTML or used as a link.
+
+export type ErrorKind = 'offline' | 'dns' | 'connection' | 'timeout' | 'ssl' | 'generic' | 'crashed';
+
+const KINDS: readonly ErrorKind[] = ['offline', 'dns', 'connection', 'timeout', 'ssl', 'generic', 'crashed'];
+
+export interface ErrorInfo {
+  kind: ErrorKind;
+  /** net::Error code (negative) or the renderer's exit code for crashed pages. */
+  code: number;
+  /** e.g. "ERR_CONNECTION_REFUSED"; "" if unknown. */
+  name: string;
+  /** The failed URL as text (may be ""). */
+  url: string;
+  /** Host to name in the explanation ("" if the URL has none, e.g. data: or file:). */
+  host: string;
+}
+
+export interface ErrorCopy {
+  /** Short document title (shown in the tab list). */
+  title: string;
+  heading: string;
+  /** Explanation; "{host}" is replaced by the host (as text), or the fallback wording when there is none. */
+  explanation: string;
+  hint: string;
+  action: string;
+}
+
+const MAX_URL = 8192;
+
+function hostOf(url: string): string {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'http:' || u.protocol === 'https:' ? u.host : '';
+  } catch {
+    return '';
+  }
+}
+
+/** Parses |search| (location.search). Invalid or missing values fall back to a generic error. */
+export function parseErrorInfo(search: string): ErrorInfo {
+  const params = new URLSearchParams(search);
+  const kindParam = params.get('kind') ?? '';
+  const kind: ErrorKind = (KINDS as readonly string[]).includes(kindParam) ? (kindParam as ErrorKind) : 'generic';
+  const codeParam = params.get('code') ?? '';
+  const code = /^-?\d{1,10}$/.test(codeParam) ? Number(codeParam) : 0;
+  const nameParam = params.get('name') ?? '';
+  const name = /^[A-Z0-9_]{1,64}$/.test(nameParam) ? nameParam : '';
+  let url = params.get('url') ?? '';
+  if (url.length > MAX_URL || /[\u0000-\u001f\u007f]/.test(url)) url = '';
+  return { kind, code, name, url, host: hostOf(url) };
+}
+
+const COPY: Record<ErrorKind, Omit<ErrorCopy, 'title'>> = {
+  offline: {
+    heading: "You're offline",
+    explanation: "Veyra can't reach {host} because this device isn't connected to the internet.",
+    hint: 'Check your Wi-Fi or network cable, then try again.',
+    action: 'Retry',
+  },
+  dns: {
+    heading: "This site can't be found",
+    explanation: "Veyra couldn't find the server for {host}. The address may be misspelled, or the site may no longer exist.",
+    hint: "Check the address for typos. If it's right, your network's DNS may be having trouble; try again in a moment.",
+    action: 'Retry',
+  },
+  connection: {
+    heading: "Can't connect to this site",
+    explanation: '{host} refused or dropped the connection.',
+    hint: 'The site may be down or blocking connections. Try again in a moment.',
+    action: 'Retry',
+  },
+  timeout: {
+    heading: 'This site is taking too long',
+    explanation: '{host} took too long to respond.',
+    hint: 'The site may be busy or your connection slow. Try again later.',
+    action: 'Retry',
+  },
+  ssl: {
+    heading: "Can't connect securely",
+    explanation: "Veyra couldn't set up a secure connection to {host}.",
+    hint: 'The site may use outdated or unsupported security settings. Nothing was sent to it.',
+    action: 'Retry',
+  },
+  generic: {
+    heading: "This page couldn't be loaded",
+    explanation: 'Something went wrong while loading {host}.',
+    hint: 'Try again. If it keeps happening, the page may be unavailable or blocked.',
+    action: 'Retry',
+  },
+  crashed: {
+    heading: 'This page crashed',
+    explanation: 'Something went wrong while displaying {host}.',
+    hint: 'Reload to try again. If it keeps crashing, the page may be using too much memory.',
+    action: 'Reload',
+  },
+};
+
+export function copyFor(info: ErrorInfo): ErrorCopy {
+  const copy = COPY[info.kind];
+  // The sidebar keeps the crashed tab's familiar title.
+  const title = info.kind === 'crashed' ? 'Page crashed - reload to try again' : info.host || copy.heading;
+  return { ...copy, title };
+}
+
+/** The explanation split around "{host}" so the page can render the host as its own (text) element. */
+export function explanationParts(copy: ErrorCopy, info: ErrorInfo): { before: string; host: string; after: string } {
+  const at = copy.explanation.indexOf('{host}');
+  if (at < 0) return { before: copy.explanation, host: '', after: '' };
+  const before = copy.explanation.slice(0, at);
+  const after = copy.explanation.slice(at + '{host}'.length);
+  if (info.host) return { before, host: info.host, after };
+  // No host (file:, data:): plain wording, capitalised at the start of the sentence.
+  const fallback = info.kind === 'crashed' ? 'this page' : 'the page';
+  const word = before ? fallback : fallback.charAt(0).toUpperCase() + fallback.slice(1);
+  return { before: before + word + after, host: '', after: '' };
+}

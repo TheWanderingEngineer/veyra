@@ -23,8 +23,10 @@ namespace veyra {
 inline constexpr char kNewTabPageUrl[] = "veyra://newtab/";
 
 // Hosts of the internal tab pages. Adding one: add ui/<host>.html too.
+// "error" is the themed network error / crashed tab page (UI-040,
+// app/core/error_pages.h): only Veyra itself ever navigates to it.
 inline constexpr std::string_view kInternalPageHosts[] = {
-    "newtab", "history", "bookmarks", "settings", "downloads", "profiles"};
+    "newtab", "history", "bookmarks", "settings", "downloads", "error", "profiles"};
 
 // "newtab" for "veyra://newtab/" or "veyra://newtab/x?y#z"; "" if |url| is
 // not an internal tab page (the sidebar host "ui" is not a tab page).

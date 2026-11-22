@@ -1,0 +1,71 @@
+# Third-party notices
+
+Veyra includes or downloads the third-party components below (LIC-001, LIC-005). This file grows with every new
+dependency (requirements 0.6 rule 4). Chromium/CEF, SQLite and the internal UI's npm packages are to be added here
+by their owners; this first version covers what Shields (ADR-0005) brought in.
+
+## Shields engine: adblock-rust and its Rust dependencies
+
+Linked statically into `veyra.dll` (Windows) / the app and helper executables (macOS) from
+`app/services/shields/rust/` (crate `veyra_shields`, a C ABI wrapper). Versions are pinned by
+`app/services/shields/rust/Cargo.lock`; sources are on crates.io (`https://crates.io/crates/<name>/<version>`).
+
+| Crate | Version | License | Notes |
+|---|---|---|---|
+| adblock (Brave's adblock-rust, https://github.com/brave/adblock-rust) | 0.13.6 | MPL-2.0 | Unmodified. MPL-2.0 source availability: the exact source is the crates.io package of this version. |
+| addr | 0.15.6 | MIT OR Apache-2.0 | |
+| aho-corasick | 1.1.5 | Unlicense OR MIT | |
+| arrayvec | 0.7.8 | MIT OR Apache-2.0 | |
+| base64 | 0.23.1 | MIT OR Apache-2.0 | |
+| bitflags | 2.13.2 | MIT OR Apache-2.0 | |
+| either | 1.19.0 | MIT OR Apache-2.0 | |
+| flatbuffers | 25.12.19 | Apache-2.0 | |
+| icu_collections, icu_locale_core, icu_normalizer, icu_normalizer_data, icu_properties, icu_properties_data, icu_provider | 2.4.0 | Unicode-3.0 | ICU4X (Unicode data) |
+| idna | 1.1.0 | MIT OR Apache-2.0 | |
+| idna_adapter | 1.2.2 | Apache-2.0 OR MIT | |
+| itertools | 0.14.0 | MIT OR Apache-2.0 | |
+| itoa | 1.0.19 | MIT OR Apache-2.0 | |
+| litemap | 0.8.3 | Unicode-3.0 | |
+| memchr | 2.8.3 | Unlicense OR MIT | |
+| percent-encoding | 2.3.2 | MIT OR Apache-2.0 | |
+| potential_utf | 0.1.6 | Unicode-3.0 | |
+| psl, psl-types | 2.1.260, 2.0.11 | MIT OR Apache-2.0 | Embeds the Public Suffix List (MPL-2.0, https://publicsuffix.org/) |
+| regex, regex-automata, regex-syntax | 1.13.2, 0.4.19, 0.8.12 | MIT OR Apache-2.0 | |
+| rustc-hash | 2.1.3 | Apache-2.0 OR MIT | |
+| seahash | 4.1.0 | MIT | |
+| serde, serde_core, serde_json | 1.0.229, 1.0.229, 1.0.154 | MIT OR Apache-2.0 | |
+| smallvec | 1.16.6 | MIT OR Apache-2.0 | |
+| stable_deref_trait | 1.2.1 | MIT OR Apache-2.0 | |
+| thiserror | 1.0.69 | MIT OR Apache-2.0 | |
+| tinystr, writeable, yoke, zerofrom, zerotrie, zerovec | 0.8.5, 0.6.4, 0.8.4, 0.1.8, 0.2.5, 0.11.9 | Unicode-3.0 | |
+| utf_types, utf8_iter | 1.0.0, 1.1.0 | Apache-2.0 OR MIT | |
+| zmij | 1.0.23 | MIT | |
+| Rust standard library (rustc 1.100.0) | 1.100.0 | MIT OR Apache-2.0 | |
+
+Build-time only (procedural macros, not shipped): displaydoc, proc-macro2, quote, serde_derive, syn 2 and 3,
+synstructure, thiserror-impl, unicode-ident ((MIT OR Apache-2.0) AND Unicode-3.0), yoke-derive, zerofrom-derive,
+zerovec-derive, rustc_version, semver (all MIT and/or Apache-2.0 unless noted).
+
+## Shields filter lists (LIC-005)
+
+A snapshot of each list ships in `resources/shields/lists/` (date and SHA-256 in `resources/shields/snapshot.json`)
+so the first launch works offline (SHLD-003); afterwards Veyra downloads updates from the sources below
+(`docs/NETWORK_ENDPOINTS.md` R3). The lists are data, never code (SEC-008). Each list keeps its original header with
+its own license and attribution; the files are unmodified copies.
+
+| List | Authors | License | Source |
+|---|---|---|---|
+| EasyList | The EasyList authors (https://easylist.to/) | GPL-3.0-or-later, or CC BY-SA 3.0 (https://easylist.to/pages/licence.html) | https://easylist.to/easylist/easylist.txt |
+| EasyPrivacy | The EasyList authors | GPL-3.0-or-later, or CC BY-SA 3.0 | https://easylist.to/easylist/easyprivacy.txt |
+| EasyList Cookie List | The EasyList authors (Fanboy) | CC BY 3.0 (list header) | https://secure.fanboy.co.nz/fanboy-cookiemonster.txt |
+| Fanboy's Annoyance List (Aggressive level only) | Fanboy / The EasyList authors | CC BY 3.0 (list header) | https://secure.fanboy.co.nz/fanboy-annoyance.txt |
+| uBlock Origin filters, Privacy, Unbreak, Quick fixes | Raymond Hill and the uBlock Origin contributors (https://github.com/uBlockOrigin/uAssets) | GPL-3.0 | https://ublockorigin.github.io/uAssets/filters/{filters,privacy,unbreak,quick-fixes}.min.txt |
+| Peter Lowe's Ad and tracking server list | Peter Lowe (https://pgl.yoyo.org/adservers/) | Free for non-commercial use; see https://pgl.yoyo.org/adservers/policy.php | https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=1&mimetype=plaintext |
+
+GPL-3.0 and CC BY-SA lists are distributed as separate data files alongside the program (not linked into it);
+their full license texts are at https://www.gnu.org/licenses/gpl-3.0.html and
+https://creativecommons.org/licenses/by-sa/3.0/. Peter Lowe's list is used for personal, non-commercial use only;
+review its policy before any commercial distribution.
+
+The small redirect resources (empty script, empty text/CSS/JSON/HTML, transparent 1x1 GIF and small PNGs) are
+Veyra's own trivial data (`app/services/shields/rust/src/lib.rs`), named after uBlock Origin's resource names.

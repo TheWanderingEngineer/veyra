@@ -103,7 +103,13 @@ open at the same time, without migrating existing user data.
 ## Consequences
 
 - Features must never keep process-wide state; a second profile runs a second instance in the same process.
-  Each profile adds one set of DB threads while loaded.
+  Each profile adds one set of DB threads while loaded. Deliberate process-wide exceptions: the Shields engine
+  (`app/services/shields/ShieldsService`, lists cached in `<root>/Shields/`, shared by every profile; each
+  profile's Shields feature keeps its own settings in its prefs and `shields.db` and hands its own request
+  handler to its windows) and the OS connectivity monitor (the `network` feature's instances share one
+  monitor and its last state; every instance broadcasts changes to its own profile's windows). Known gap:
+  the GPC flag passed to new renderer processes (`ShieldsService::renderer_gpc`) is process-wide, so the
+  profile that changed it last wins for renderers launched afterwards.
 - Profiles that are not open cost nothing (not loaded).
 - Private windows share one off-the-record context derived from Default whatever profile opened them; a
   per-profile off-the-record context would need a CEF change.

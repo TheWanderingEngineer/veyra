@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "include/cef_download_handler.h"
+#include "include/cef_frame.h"
 #include "include/cef_request_context.h"
 #include "include/cef_resource_request_handler.h"
 #include "include/cef_values.h"
@@ -179,6 +180,11 @@ class Feature {
   // A main-frame navigation committed; info.url is the new URL.
   virtual void OnTabNavigated(const TabInfo& info, NavigationKind kind) {}
   virtual void OnTabTitleChanged(const TabInfo& info) {}
+  // A frame of a tab (main frame or subframe) committed a navigation and is
+  // about to load its document (CefLoadHandler::OnLoadStart). For the main
+  // frame this follows OnTabNavigated. Used for document-start work such as
+  // Shields' cosmetic filtering (frame->ExecuteJavaScript).
+  virtual void OnFrameLoadStart(const TabInfo& info, CefRefPtr<CefFrame> frame) {}
   // |last_window|: it was the profile's last window (the app quits, or the
   // profile is closed while others stay open): Shutdown() follows, and the
   // window belongs to the profile's saved session, not to "closed" windows.

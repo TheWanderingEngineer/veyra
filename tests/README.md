@@ -6,6 +6,7 @@
 | `security/` | Sandbox / dangerous-switch checks (SEC-001..003) | static scan: CI; runtime check: CI (non-blocking for now) + local |
 | `privacy/` | Idle outbound traffic via NetLog (PRIV-003, partial) | local / self-hosted runner |
 | `perf/` | Phase 1 performance baseline (PERF-002/010/012/013/014, preliminary) | local / self-hosted runner |
+| `shields/` | Shields end-to-end check in a real tab, offline (SHLD-001/004/005/011, PRIV-012/013) | local |
 
 All scripts are Windows PowerShell 5.1 compatible (they also run under PowerShell 7). Scripts that launch Veyra:
 
@@ -110,6 +111,21 @@ Related switches: `--veyra-profile=<name or dir>` opens the startup window in th
 3. Then idle CPU of the whole tree over `-CpuSec`, from kernel+user time deltas. It is reported as % of the whole machine (PERF-014's definition) and as % of one core.
 
 Writes a table plus JSON (default `tests/perf/results/<date>-win/baseline-<time>.json`, the raw-data location from `docs/PERF_REFERENCE.md`). Follow `docs/PERF_REFERENCE.md` §2 (quiet machine, release build) for numbers that go into the reference table.
+
+## Shields (SHLD-001, SHLD-004, SHLD-005, SHLD-008, SHLD-011, PRIV-012, PRIV-013)
+
+```powershell
+./tests/shields/shields_e2e.ps1 -ExePath out/win-x64-dev/app/Release/veyra.exe            # exit 0 = PASS
+./tests/shields/shields_e2e.ps1 -ExePath out/win-x64-dev/app/Release/veyra.exe -Private   # same, in a private window
+./out/win-x64-dev/tests/unit/veyra_shields_bench.exe                                     # SHLD-008 numbers (ADR-0005)
+```
+
+`shields_e2e.ps1` runs `veyra.exe --veyra-shields-test` with a fresh profile: the bundled lists plus four test rules, a
+test host on the custom blocklist, and a test site (`http://site.shields.test/`) whose documents the request handler
+serves itself, so nothing touches the network. The page reports custom-blocklist, engine-rule, redirect-resource,
+first-party (Standard level), cosmetic, Sec-GPC (same- and cross-origin), `navigator.globalPrivacyControl` and
+parameter-stripping results in its title; the feature also checks the tab's blocked counter. The unit tests cover the
+C++ core and the Rust FFI (`tests/unit/shields_*_test.cc`).
 
 ## CI (`.github/workflows/windows.yml`)
 

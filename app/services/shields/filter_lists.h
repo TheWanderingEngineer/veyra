@@ -1,0 +1,69 @@
+// Shields levels, the built-in filter-list catalog (SHLD-002) and the list
+// text helpers (preprocessor, sanity check). No CEF dependency (unit tested:
+// tests/unit/shields_filter_lists_test.cc).
+//
+// Levels (SHLD-005), what each one enables:
+//   kOff        nothing (no network blocking, no cosmetic filtering, no
+//               tracking-parameter stripping).
+//   kStandard   the lists marked kStandard below (ads: EasyList, uBO filters;
+//               trackers: EasyPrivacy, uBO privacy, Peter Lowe; cookie
+//               banners: EasyList Cookie; fixes: uBO unbreak + quick fixes).
+//               Network rules block THIRD-PARTY requests only (first-party
+//               requests only for $important rules and the custom
+//               blocklist), which avoids the breakage-prone generic rules on
+//               a site's own resources. Cosmetic filtering on.
+//   kAggressive kStandard plus the kAggressive lists (Fanboy's Annoyance
+//               List: social widgets, newsletters/pop-ups, notifications) and
+//               blocking of FIRST-PARTY requests too.
+
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace veyra::shields {
+
+enum class Level { kOff = 0, kStandard = 1, kAggressive = 2 };
+
+// "off" | "standard" | "aggressive"; nullopt for anything else.
+std::optional<Level> ParseLevel(std::string_view name);
+std::string_view LevelName(Level level);
+
+struct ListSpec {
+  std::string_view id;        // File name stem and stable key, e.g. "easylist".
+  std::string_view name;      // Shown in settings.
+  std::string_view url;       // Update source (docs/NETWORK_ENDPOINTS.md R3).
+  std::string_view homepage;
+  std::string_view license;   // For THIRD_PARTY_NOTICES.md / settings.
+  Level level;                // Lowest level that uses the list.
+  bool default_enabled;
+};
+
+// Every built-in list, in display order.
+const std::vector<ListSpec>& BuiltinLists();
+const ListSpec* FindList(std::string_view id);
+
+// Applies uBlock Origin's preprocessor directives for a Chromium browser:
+// "!#if <expr>" / "!#else" / "!#endif" blocks (expressions with !, &&, ||,
+// parentheses over env_chromium, ext_ublock, cap_user_stylesheet = true and
+// every other token = false), and drops "!#include" lines (the bundled and
+// downloaded lists are already assembled). Unbalanced directives are
+// tolerated (a stray !#endif is ignored, an unclosed !#if ends at EOF).
+std::string PreprocessFilterList(std::string_view text);
+// Evaluates one "!#if" expression (exposed for tests).
+bool EvaluatePreprocessorExpression(std::string_view expr);
+
+// Sanity check for a downloaded list (SHLD-003: a bad download never replaces
+// the last good copy): not HTML, not binary, at least |min_rules| rule lines.
+bool LooksLikeFilterList(std::string_view text, size_t min_rules = 20);
+
+// Number of non-empty, non-comment lines.
+size_t CountRules(std::string_view text);
+
+// Maximum accepted size of one downloaded list.
+inline constexpr size_t kMaxListBytes = 16 * 1024 * 1024;
+
+}  // namespace veyra::shields
