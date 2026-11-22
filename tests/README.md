@@ -7,6 +7,7 @@
 | `privacy/` | Idle outbound traffic via NetLog (PRIV-003, partial) | local / self-hosted runner |
 | `perf/` | Phase 1 performance baseline (PERF-002/010/012/013/014, preliminary) | local / self-hosted runner |
 | `shields/` | Shields end-to-end check in a real tab, offline (SHLD-001/004/005/011, PRIV-012/013) | local |
+| `update/` | Auto-update end-to-end against a local feed on 127.0.0.1: install, no-feed privacy, rejected manifests/packages, crash-loop rollback, update, uninstall (UPD-001/002/004/005/009, PLT-006, OSW-009). Needs a dev/debug build (update test hooks) and node.js; uses its own temp install root, user data, shortcut folder and a test-named HKCU key. See `docs/RELEASE.md` | local |
 
 All scripts are Windows PowerShell 5.1 compatible (they also run under PowerShell 7). Scripts that launch Veyra:
 

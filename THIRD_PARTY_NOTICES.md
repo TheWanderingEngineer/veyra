@@ -69,3 +69,19 @@ review its policy before any commercial distribution.
 
 The small redirect resources (empty script, empty text/CSS/JSON/HTML, transparent 1x1 GIF and small PNGs) are
 Veyra's own trivial data (`app/services/shields/rust/src/lib.rs`), named after uBlock Origin's resource names.
+
+## Auto-update: Monocypher and miniz
+
+Linked statically into `veyra.dll`, the launcher/installer (`veyra.exe` in the install root, `veyra-setup-*.exe`) and
+`veyra_release_tool` (ADR-0004, `cmake/UpdateDeps.cmake`). Each is downloaded once into the dependency cache from its
+official release and verified by SHA-256 at configure time (`docs/NETWORK_ENDPOINTS.md` B12, B13). Unmodified.
+
+| Component | Version | License | Source | SHA-256 of the release archive |
+|---|---|---|---|---|
+| Monocypher (Ed25519 signatures with SHA-512, RFC 8032; `src/monocypher.c` + `src/optional/monocypher-ed25519.c`) | 4.0.2 | BSD-2-Clause OR CC0-1.0 (Veyra uses it under BSD-2-Clause: Copyright (c) 2017-2023 Loup Vaillant, 2017-2019 Michael Savage, 2017-2023 Fabio Scotoni) | https://monocypher.org/download/monocypher-4.0.2.tar.gz (SHA-512 published at the same address + `.sha512`, checked) | `38d07179738c0c90677dba3ceb7a7b8496bcfea758ba1a53e803fed30ae0879c` |
+| miniz (zip/deflate for update packages) | 3.0.2 | MIT (Copyright 2013-2014 RAD Game Tools and Valve Software, 2010-2014 Rich Geldreich and Tenacious Software LLC) | https://github.com/richgel999/miniz/releases/download/3.0.2/miniz-3.0.2.zip | `ada38db0b703a56d3dd6d57bf84a9c5d664921d870d8fea4db153979fb5332c5` |
+
+The BSD-2-Clause and MIT texts require the copyright notice and license text in binary distributions: the
+installer and the about page do not show them yet; the release pipeline must ship this file (docs/RELEASE.md).
+SHA-256 for package hashes is Veyra's own code (`app/services/update/sha256.cc`, checked against the FIPS 180-4
+test vectors).

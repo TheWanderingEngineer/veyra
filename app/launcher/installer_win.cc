@@ -207,26 +207,27 @@ int RunInstaller(const std::string& self_path, const update::SetupTrailer& t,
   const std::string root = OrDefault(args, "veyra-install-root", DefaultInstallRoot());
   if (root.empty()) return Fail("", quiet, "Cannot find the folder to install Veyra into.", 10);
   const fs::path rootp = fs::u8path(root);
-  std::error_code ec;
-  fs::create_directories(rootp / update::kAppDir, ec);
-  if (ec) return Fail("", quiet, "Cannot create " + root + ": " + ec.message(), 11);
-  Log(root, "installing " + t.version + " from " + self_path);
 
-  // 1. The payload must be exactly what was signed (UPD-002).
+  // 1. The payload must be exactly what was signed (UPD-002), checked before
+  //    anything is written.
   const std::vector<update::PublicKey> keys = TrustedKeys(args);
   if (keys.empty()) {
-    return Fail(root, quiet, "This installer has no update signing key and cannot verify Veyra's files.", 12);
+    return Fail("", quiet, "This installer has no update signing key and cannot verify Veyra's files.", 12);
   }
   std::string sha;
   if (!HashRange(self_path, t.payload_offset, t.payload_size, &sha) || sha != t.sha256 ||
       t.platform != update::kPlatformWindowsX64 ||
       !update::VerifyPackageSignature(keys, t.platform, t.version,
                                       static_cast<int64_t>(t.payload_size), t.sha256, t.signature)) {
-    return Fail(root, quiet, "The installer is damaged or was modified (signature check failed).", 13);
+    return Fail("", quiet, "The installer is damaged or was modified (signature check failed).", 13);
   }
   if (platform::IsNamedMutexHeld(update::InstanceMutexName(root))) {
-    return Fail(root, quiet, "Veyra is running. Close it and run the installer again.", 14);
+    return Fail("", quiet, "Veyra is running. Close it and run the installer again.", 14);
   }
+  std::error_code ec;
+  fs::create_directories(rootp / update::kAppDir, ec);
+  if (ec) return Fail("", quiet, "Cannot create " + root + ": " + ec.message(), 11);
+  Log(root, "installing " + t.version + " from " + self_path);
 
   // 2. Unpack the version folder (skipped if this version is already there).
   platform::GrantSandboxReadAccess(update::Utf8Path(rootp / update::kAppDir));

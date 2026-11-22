@@ -162,6 +162,8 @@ int RunLauncher(const std::string& root, const std::vector<std::string>& args) {
     const int n = std::atoi(pid.c_str());
     if (n > 0 && !WaitForProcessExit(n, 120 * 1000)) {
       Log(root, "browser " + pid + " did not exit within 120 s");
+    } else {
+      Log(root, "relaunch after browser " + pid + " exited");
     }
     // Its mutex goes away with the process; allow a moment for the OS.
     for (int i = 0; i < 50 && platform::IsNamedMutexHeld(mutex); ++i) Sleep(100);

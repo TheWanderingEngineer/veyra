@@ -3,7 +3,7 @@
 // the browser and the launcher (app/services/update/), so what it signs is
 // what they verify.
 //
-//   veyra_release_tool version
+//   veyra_release_tool version | build-info
 //   veyra_release_tool keygen --secret <file> --public <file> [--force]
 //   veyra_release_tool package --dir <version folder> --out <zip>
 //   veyra_release_tool manifest --secret <file> --package <zip> --version X.Y.Z
@@ -279,6 +279,14 @@ int Run(const std::vector<std::string>& all) {
   const std::vector<std::string> args(all.begin() + 1, all.end());
   if (cmd == "version") {
     std::printf("%s\n", VEYRA_VERSION);
+    return 0;
+  }
+  if (cmd == "build-info") {
+    // For scripts: version, whether this build has update test hooks (never
+    // in a release build), and whether a real signing key is embedded.
+    static const char* const kEmbedded[] = VEYRA_UPDATE_PUBLIC_KEYS;
+    std::printf("version=%s\ntest_hooks=%d\nembedded_keys=%zu\n", VEYRA_VERSION,
+                VEYRA_UPDATE_TEST_HOOKS, ParseTrustedKeys(kEmbedded).size());
     return 0;
   }
   if (cmd == "keygen") return Keygen(args);
