@@ -5,7 +5,8 @@
   // (ui/BRIDGE.md), the same code as the keyboard shortcut shown next to it. Shortcuts are announced through
   // aria-keyshortcuts; the visible hint is hidden from assistive technology so item names stay plain.
   import { onMount } from 'svelte';
-  import { send } from '../../lib/store.svelte';
+  import { call, send } from '../../lib/store.svelte';
+  import { update } from '../../lib/update.svelte';
 
   let {
     button,
@@ -54,6 +55,11 @@
     { label: 'About Veyra', run: page('veyra://settings/#about') },
     { label: mac ? 'Quit Veyra' : 'Exit', keys: mac ? keys('Q') : undefined, run: () => send('app.quit', {}) },
   ];
+  // Shown first while a staged update waits for a restart (UPD-001, UPD-006; docs/bridge/update.md).
+  const restart: Entry = {
+    label: 'Restart to update',
+    run: () => call('update.restart').catch((e: unknown) => console.warn('[veyra]', e)),
+  };
   const zoom = [
     { label: 'Zoom out', text: '−', keys: keys('-'), args: { delta: -1 } as const },
     { label: 'Reset zoom', text: 'Reset', keys: keys('0'), args: { reset: true } as const },
@@ -123,6 +129,12 @@
 {/snippet}
 
 <div bind:this={menu} id="main-menu" class="menu" role="menu" aria-label="Main menu" tabindex="-1" onkeydown={onKeydown}>
+  {#if update.ready}
+    <button type="button" role="menuitem" tabindex="-1" class="update" class:critical={update.critical} onclick={() => choose(restart)}>
+      <span>{update.critical ? 'Restart to install security update' : restart.label}</span>
+    </button>
+    <hr />
+  {/if}
   {@render group(windows)}
   <hr />
   {@render group(pages)}
@@ -180,6 +192,14 @@
   }
   span {
     flex: 1;
+  }
+  .update {
+    color: var(--accent);
+    font-weight: var(--weight-medium);
+  }
+  .update.critical {
+    color: var(--warning);
+    font-weight: var(--weight-semibold);
   }
   kbd {
     color: var(--text-secondary);

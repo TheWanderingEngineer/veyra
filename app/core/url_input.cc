@@ -174,6 +174,12 @@ std::string ResolveNavigationInput(std::string_view raw,
         });
     if (scheme_chars_ok && IsAllowedTypedScheme(scheme) &&
         text.find_first_of(" \t") == std::string_view::npos) {
+      // veyra://about (UPD-008) is the settings page's About section, which
+      // shows the Veyra, Chromium and CEF versions and the update status.
+      const std::string rest = ToLower(text.substr(sep + 3));
+      if (scheme == "veyra" && (rest == "about" || rest == "about/")) {
+        return "veyra://settings/#about";
+      }
       return std::string(text);
     }
     return Search(text, search_template);

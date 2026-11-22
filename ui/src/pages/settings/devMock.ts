@@ -57,6 +57,8 @@ export async function devMock(cmd: string, args: Record<string, unknown>): Promi
   await delay();
   // No events in the page dev mock: the Shields section polls while a list update runs.
   if (cmd.startsWith('shields.')) return shieldsMock(cmd, args, null);
+  // Same for updates: the Updates section polls while a check or download runs.
+  if (cmd.startsWith('update.')) return (await import('../../lib/updateMock')).updateMock(cmd, args);
   switch (cmd) {
     case 'settings.getAll':
       return {

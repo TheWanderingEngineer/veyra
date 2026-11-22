@@ -16,6 +16,7 @@
     { id: 'privacy', title: 'Privacy' },
     { id: 'shields', title: 'Shields' },
     { id: 'downloads', title: 'Downloads' },
+    { id: 'updates', title: 'Updates' },
     { id: 'about', title: 'About Veyra' },
   ] as const;
   type SectionId = (typeof SECTIONS)[number]['id'];
@@ -39,6 +40,8 @@
     { id: 'shields-level', section: 'shields', text: 'Ads trackers blocker blocking level cookie banners filter lists tracking parameters Global Privacy Control GPC allowlist blocklist import export' },
     { id: 'download-folder', section: 'downloads', text: 'Download location folder directory save' },
     { id: 'download-ask', section: 'downloads', text: 'Ask where to save each file' },
+    // Lazily loaded like Shields (UpdatesSection.svelte, UPD-001/UPD-006/UPD-008): one entry for the section.
+    { id: 'updates-status', section: 'updates', text: 'Update updates automatic automatically check now channel stable dev restart server feed version release notes security' },
     { id: 'version', section: 'about', text: 'Version Veyra Chromium CEF' },
   ];
 
@@ -289,6 +292,8 @@
   // The whole section is a lazily loaded chunk (page JS budget): ShieldsSection.svelte.
   let Shields = $state.raw<typeof import('./ShieldsSection.svelte').default | null>(null);
   void import('./ShieldsSection.svelte').then((m) => (Shields = m.default));
+  let Updates = $state.raw<typeof import('./UpdatesSection.svelte').default | null>(null);
+  void import('./UpdatesSection.svelte').then((m) => (Updates = m.default));
 
   // ------------------------------------------------------------------ keyboard
 
@@ -595,6 +600,14 @@
             </div>
           {/if}
         </div>
+      </section>
+    {/if}
+
+    <!-- ============================================================ Updates (lazily loaded) -->
+    {#if show('updates')}
+      <section id="updates" aria-labelledby="updates-title">
+        <h2 id="updates-title">Updates</h2>
+        {#if Updates}<Updates {say} />{/if}
       </section>
     {/if}
 

@@ -207,6 +207,10 @@ bool WriteCompleteMarker(const std::string& dir, std::string_view version) {
   return WriteFileAtomically(Utf8Path((U8(dir) / kCompleteMarker)), version);
 }
 
+std::FILE* OpenFileUtf8(const std::string& path, const char* mode) {
+  return OpenFile(U8(path), mode);
+}
+
 std::string Utf8Path(const std::filesystem::path& path) {
   const std::u8string s = path.u8string();
   return std::string(s.begin(), s.end());

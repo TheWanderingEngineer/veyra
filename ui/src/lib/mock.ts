@@ -4,6 +4,7 @@
 // Note: the URL-vs-search decision below only imitates the native side for demo purposes.
 import { mockProfiles, onMockProfilesChanged, profilesMock } from './profiles-mock';
 import { shieldsMock, shieldsSettings } from './shieldsMock';
+import { updateMock } from './updateMock';
 import type { CefQueryFn, CefQueryRequest, Extension, StateSnapshot, Tab } from './types';
 
 interface MockTab {
@@ -309,6 +310,17 @@ export function createMockCefQuery(): CefQueryFn {
           );
         } catch (e) {
           req.onFailure((e as { code?: number }).code ?? 500, String(e));
+        }
+        return;
+      }
+      if (msg.cmd.startsWith('update.')) {
+        // Feature command with a JSON reply (docs/bridge/update.md): a normal update is ready (?update=critical etc.
+        // previews other states, see ./updateMock.ts); changes are broadcast as update.changed.
+        try {
+          const onChange = () => emit({ event: 'update.changed', data: updateMock('update.status', {}) });
+          req.onSuccess(JSON.stringify(updateMock(msg.cmd, msg.args as Record<string, unknown>, onChange)));
+        } catch (e) {
+          req.onFailure((e as { code?: number }).code ?? 500, (e as Error).message);
         }
         return;
       }

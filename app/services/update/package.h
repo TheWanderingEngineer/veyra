@@ -11,6 +11,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -67,6 +68,9 @@ bool WriteCompleteMarker(const std::string& dir, std::string_view version);
 // UTF-8 string of a path (C++20's u8string() returns std::u8string).
 std::string Utf8Path(const std::filesystem::path& path);
 std::string Utf8GenericPath(const std::filesystem::path& path);  // '/' separators
+
+// fopen with a UTF-8 path (_wfopen on Windows).
+std::FILE* OpenFileUtf8(const std::string& path, const char* mode);
 
 // Small file helpers (UTF-8 paths).
 bool ReadSmallFile(const std::string& path, std::string* out, size_t max_bytes = 1 << 20);

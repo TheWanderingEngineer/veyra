@@ -11,6 +11,13 @@ namespace {
 constexpr char kSearch[] = "https://search.brave.com/search?q=";
 }
 
+// Covers: UPD-008 (veyra://about shows the version information)
+TEST(UrlInput, VeyraAboutIsTheSettingsAboutSection) {
+  EXPECT_EQ(ResolveNavigationInput("veyra://about"), "veyra://settings/#about");
+  EXPECT_EQ(ResolveNavigationInput("VEYRA://About/"), "veyra://settings/#about");
+  EXPECT_EQ(ResolveNavigationInput("veyra://aboutx"), "veyra://aboutx");
+}
+
 TEST(UrlInput, EmptyAndWhitespace) {
   EXPECT_EQ(ResolveNavigationInput(""), "");
   EXPECT_EQ(ResolveNavigationInput("   \t "), "");
