@@ -12,6 +12,8 @@
 
 #include "app/platform/window_frame.h"
 
+#import <AppKit/AppKit.h>
+
 namespace veyra::platform {
 
 // static
@@ -28,6 +30,16 @@ bool DrawsOwnCaptionButtons() { return false; }
 int SystemButtonsInset() { return 72; }
 
 bool SystemPrefersDark() { return false; }  // Chromium follows NSApp itself.
+
+uint32_t CurrentEventModifiers() {
+  const NSEventModifierFlags m = [NSEvent modifierFlags];
+  uint32_t flags = 0;
+  if (m & NSEventModifierFlagControl) flags |= EVENTFLAG_CONTROL_DOWN;
+  if (m & NSEventModifierFlagShift) flags |= EVENTFLAG_SHIFT_DOWN;
+  if (m & NSEventModifierFlagOption) flags |= EVENTFLAG_ALT_DOWN;
+  if (m & NSEventModifierFlagCommand) flags |= EVENTFLAG_COMMAND_DOWN;
+  return flags;
+}  // Chromium follows NSApp itself.
 
 std::string DescribeDpiAwareness(CefWindowHandle) { return "retina"; }
 

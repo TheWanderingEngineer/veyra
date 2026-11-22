@@ -2,7 +2,8 @@
 // DbWorker thread), Ctrl+D / Ctrl+Shift+O and the bridge commands used by the
 // sidebar (star, panel), the manager page (veyra://bookmarks/) and the new
 // tab page (read-only, bookmarks bar). Commands: docs/bridge/bookmarks.md.
-// Covers: BMK-001, BMK-002, BMK-003, BMK-005, BMK-007 (bridge side)
+// Covers: BMK-001, BMK-002, BMK-003, BMK-005, BMK-007 (bridge side), TB-004 (bar contents,
+// default folder)
 
 #pragma once
 
@@ -41,6 +42,12 @@ class BookmarksFeature : public Feature {
   // Reads the bookmark keywords and hands them to the address bar
   // (FeatureHost::SetSearchKeywords("bookmarks"), OMN-006).
   void RefreshKeywords();
+  // Hands the "Bookmarks bar" folder's contents to the windows
+  // (FeatureHost::SetBookmarksBar, TB-004).
+  void RefreshBar();
+  // Where new bookmarks go without an explicit folder: the bar while it is
+  // shown, else "Other bookmarks".
+  int64_t DefaultParentId() const;
   void ToggleBookmark(const TabInfo& tab);
 
   FeatureHost* host_ = nullptr;

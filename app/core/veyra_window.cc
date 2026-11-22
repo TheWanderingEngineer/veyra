@@ -538,6 +538,15 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
                                       palette_test ? 0 : (is_private_ ? 101 : 100)),
                        3000);
   }
+  // Bookmarks bar (app/core/bookmarks_bar_selftest.cc).
+  if (cl->HasSwitch("veyra-bookmarksbar-test") && !is_private_ && g_window_count == 1) {
+    bookmarks_bar_test_phase_ = cl->GetSwitchValue("veyra-bookmarksbar-test").ToString();
+    LOG(WARNING) << "BARTEST start " << bookmarks_bar_test_phase_;
+    CefPostDelayedTask(TID_UI,
+                       base::BindOnce(&VeyraWindow::RunBookmarksBarTestStep,
+                                      CefRefPtr<VeyraWindow>(this), 0),
+                       3000);
+  }
   // Omnibox keywords and suggestions (app/core/omnibox_selftest.cc).
   StartOmniboxTestIfRequested();
 }
@@ -1035,6 +1044,7 @@ void VeyraWindow::OnWindowDestroyed(CefRefPtr<CefWindow> window) {
   tab_container_.reset();
   frame_.reset();
   strip_title_ = minimize_button_ = maximize_button_ = close_button_ = nullptr;
+  bookmarks_bar_.reset();
   title_strip_ = content_ = nullptr;
   ui_view_ = nullptr;
   ui_view_delegate_ = nullptr;
@@ -2074,7 +2084,21 @@ TabInfo VeyraWindow::MakeTabInfo(const Tab& tab) const {
 // (private windows opened from it included).
 class WindowFeatureHost : public FeatureHost {
  public:
-  explicit WindowFeatureHost(BrowserProfile* profile) : profile_(profile) {}
+  explicit WindowFeatureHost(BrowserProfile* profile) : profile_(profile) {
+    // TB-004: the bookmarks bar pref (Ctrl+Shift+B, the settings page) shows
+    // or hides the bar in every window of the profile.
+    prefs_observer_ = profile_->prefs().AddObserver([this](const std::string& key) {
+      if (key != bookmarks_bar::kShowBarPref) return;
+      for (VeyraWindow* w : Windows()) w->ApplyBookmarksBarVisibility();
+    });
+  }
+  ~WindowFeatureHost() override { profile_->prefs().RemoveObserver(prefs_observer_); }
+
+  void SetBookmarksBar(std::vector<bookmarks_bar::Item> items) override {
+    CEF_REQUIRE_UI_THREAD();
+    profile_->set_bookmarks_bar(std::move(items));
+    for (VeyraWindow* w : Windows()) w->OnBookmarksBarChanged();
+  }
 
   prefs::Prefs& Prefs() override { return profile_->prefs(); }
 
@@ -2258,6 +2282,7 @@ class WindowFeatureHost : public FeatureHost {
   }
 
   BrowserProfile* const profile_;
+  int prefs_observer_ = 0;
 };
 
 // static

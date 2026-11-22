@@ -26,6 +26,7 @@
   const ENTRIES: { id: string; section: SectionId; text: string }[] = [
     { id: 'profile-list', section: 'profiles', text: 'Profiles people add delete rename color avatar emoji picker startup' },
     { id: 'theme', section: 'appearance', text: 'Theme light dark system mode color scheme' },
+    { id: 'bookmarks-bar', section: 'appearance', text: 'Show bookmarks bar toolbar favorites Ctrl+Shift+B' },
     // Lazily loaded (SearchSection.svelte): one entry for the section.
     { id: 'search-engine', section: 'search', text: 'Search engine address bar default Brave DuckDuckGo Startpage Ecosia Kagi Google Bing suggestions private keyword shortcut site YouTube Wikipedia GitHub custom add' },
     { id: 'startup-mode', section: 'startup', text: 'Startup open new tab page continue where you left off restore session specific pages' },
@@ -85,6 +86,7 @@
   const theme = $derived((pref('appearance.theme')?.value as ThemeName | undefined) ?? 'system');
   const downloadsDir = $derived(pref('downloads.directory'));
   const downloadsAsk = $derived(pref('downloads.askWhere'));
+  const bookmarksBar = $derived(pref('bookmarks.showBar'));
 
   let statusTimer: ReturnType<typeof setTimeout> | undefined;
   function say(message: string, error = false): void {
@@ -325,6 +327,16 @@
                   </label>
                 {/each}
               </div>
+            </div>
+          {/if}
+          <!-- TB-004: the bookmarks bar above the page (also Ctrl+Shift+B), per profile. -->
+          {#if bookmarksBar && show('bookmarks-bar')}
+            <div class="row" id="bookmarks-bar">
+              <div class="text">
+                <label class="label" for="bm-bar">Show bookmarks bar</label>
+                <span class="hint">The Bookmarks bar folder above the page. Ctrl+Shift+B shows or hides it.</span>
+              </div>
+              <input id="bm-bar" class="switch" type="checkbox" role="switch" checked={bookmarksBar.value === true} disabled={!bookmarksBar.editable} onchange={(e) => setPref('bookmarks.showBar', e.currentTarget.checked)} />
             </div>
           {/if}
         </div>

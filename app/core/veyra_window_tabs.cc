@@ -832,6 +832,7 @@ void VeyraWindow::OnFaviconDownloaded(int tab_id, int seq,
   tab->favicon = std::move(data_url);
   if (tab->favicon.empty()) tab->favicon_url.clear();
   NotifyStripChanged();  // The session keeps it for lazy restore.
+  NoteFaviconForBookmarksBar(tab->url, tab->favicon);  // TB-004.
 }
 
 void VeyraWindow::OnTabBrowserCreated(Tab* tab) {

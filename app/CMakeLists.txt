@@ -1,6 +1,11 @@
 # Veyra browser application.
 
 set(VEYRA_CORE_SRCS
+  core/bookmarks_bar.cc
+  core/bookmarks_bar.h
+  core/bookmarks_bar_selftest.cc
+  core/bookmarks_bar_view.cc
+  core/bookmarks_bar_view.h
   core/error_pages.cc
   core/error_pages.h
   core/extension_popup.cc
@@ -36,6 +41,7 @@ set(VEYRA_CORE_SRCS
   core/veyra_app.h
   core/veyra_window.cc
   core/veyra_window.h
+  core/veyra_window_bookmarks_bar.cc
   core/veyra_window_commands.cc
   core/veyra_window_errors.cc
   core/veyra_window_frame.cc

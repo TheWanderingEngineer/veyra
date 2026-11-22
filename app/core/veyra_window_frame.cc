@@ -9,6 +9,7 @@
 //     ├─ ui_view_   sidebar BrowserView (width: SidebarLayoutWidth())
 //     └─ content_   BoxLayout vertical
 //          ├─ title_strip_  page title + caption buttons (kStripHeight)
+//          ├─ bookmarks bar (TB-004, veyra_window_bookmarks_bar.cc; while on)
 //          └─ tab_area_     placeholder the native tab container follows
 // The platform layer (app/platform/window_frame.h) removes the OS caption
 // and asks FrameHitTest() what each point is: the strip and the sidebar's
@@ -20,6 +21,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "app/core/bookmarks_bar_view.h"
 #include "app/core/profile_hub.h"
 #include "app/core/veyra_window.h"
 #include "app/services/prefs/prefs.h"
@@ -207,8 +209,10 @@ void VeyraWindow::BuildChromeLayout() {
     close_button_ = make("Close");
   }
   content_->AddChildView(title_strip_);
+  BuildBookmarksBar();  // TB-004: between the strip and the page.
   content_->AddChildView(tab_area_);
   content_layout->SetFlexForView(title_strip_, 0);
+  if (bookmarks_bar_) content_layout->SetFlexForView(bookmarks_bar_->panel(), 0);
   content_layout->SetFlexForView(tab_area_, 1);
 
   CefBoxLayoutSettings box;
@@ -290,6 +294,7 @@ void VeyraWindow::ApplySidebarLayout() {
 
 void VeyraWindow::ApplyStripVisibility() {
   if (!title_strip_ || !window_) return;
+  ApplyBookmarksBarVisibility();  // Hidden in full screen too.
   const bool visible = !fullscreen_ && !window_->IsFullscreen();
   if (title_strip_->IsVisible() == visible) return;
   title_strip_->SetVisible(visible);
@@ -313,6 +318,7 @@ void VeyraWindow::RepaintChrome() {
 void VeyraWindow::UpdateChromeColors() {
   if (!title_strip_) return;
   title_strip_->SetBackgroundColor(chrome_bg_);
+  if (bookmarks_bar_) bookmarks_bar_->SetColors(chrome_bg_, chrome_text_);
   // Inactive windows dim their caption like Windows does.
   const bool active = !window_ || window_->IsActive();
   const uint32_t glyph = active ? chrome_text_ : window::WithAlpha(chrome_text_, 0x73);
