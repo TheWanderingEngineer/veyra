@@ -549,7 +549,7 @@
     width: 180px;
     flex: none;
     margin: 0;
-    font-size: 20px;
+    font-size: var(--text-3xl);
     font-weight: var(--weight-semibold);
   }
   .search {
@@ -943,7 +943,7 @@
   }
   :global(.st-dialog h2) {
     margin: 0 0 var(--space-3);
-    font-size: 16px;
+    font-size: var(--text-xl);
     font-weight: var(--weight-semibold);
     outline: none;
   }

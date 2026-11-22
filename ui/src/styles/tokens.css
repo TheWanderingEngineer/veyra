@@ -12,9 +12,19 @@
   /* Typography (UI-003): system fonts only, no web fonts. */
   --font-ui: 'Segoe UI Variable Text', 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont,
     'SF Pro Text', 'Helvetica Neue', sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Mono', Consolas, 'SF Mono', Menlo, monospace;
+  /* One type scale for the sidebar and every page: chrome text is 11-13 px (compact density, UI-008), page body
+     14 px, titles 16-24 px. Use these, not raw px (UI-003/UI-005). */
+  --text-2xs: 10px; /* letter favicons, tiny badges */
   --text-xs: 11px;
   --text-sm: 12px;
-  --text-md: 13px;
+  --text-md: 13px; /* sidebar body */
+  --text-base: 14px; /* page body */
+  --text-lg: 15px; /* large fields (new tab search, palette) */
+  --text-xl: 16px; /* dialog titles */
+  --text-2xl: 18px; /* sub-page titles */
+  --text-3xl: 20px; /* page titles */
+  --text-4xl: 24px; /* error page title */
   --weight-regular: 400;
   --weight-medium: 500;
   --weight-semibold: 600;
@@ -99,6 +109,14 @@
   --group-cyan: light-dark(#00727a, #78d9ec);
   --group-orange: light-dark(#ad4c08, #fcad70);
   --group-on: light-dark(#ffffff, #13121a);
+}
+
+/* A11Y-002 / A11Y-003: keyboard focus stays visible in forced colors (High Contrast drops the box-shadow rings
+   some fields use instead of an outline). */
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid Highlight !important;
+  }
 }
 
 /* An explicit choice wins over the OS preference. */

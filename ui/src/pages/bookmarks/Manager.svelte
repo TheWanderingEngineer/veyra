@@ -111,6 +111,9 @@
     refocus = -1;
   }
 
+  /** False until the first refresh answered (UI-009: a loading state instead of an "empty" flash). */
+  let loaded = $state(false);
+
   async function refresh() {
     try {
       const [t] = await Promise.all([call('tree', { foldersOnly: true }), loadView()]);
@@ -118,6 +121,8 @@
       error = '';
     } catch (e) {
       error = message(e);
+    } finally {
+      loaded = true;
     }
   }
 
@@ -543,6 +548,10 @@
           </li>
         {/each}
       </ul>
+    {:else if !loaded}
+      <p class="empty">Loading…</p>
+    {:else if error}
+      <p class="empty">Bookmarks could not be loaded. <button class="retry" type="button" onclick={() => void refresh()}>Try again</button></p>
     {:else}
       <p class="empty">
         {view.kind === 'deleted' ? 'Nothing was deleted in the last 30 days.' : view.kind === 'search' ? 'No bookmarks match.' : 'This folder is empty.'}
@@ -582,7 +591,7 @@
     gap: var(--space-2);
     width: 236px;
     margin: 0;
-    font-size: 18px;
+    font-size: var(--text-2xl);
     font-weight: var(--weight-semibold);
   }
   .search {
@@ -693,7 +702,7 @@
   }
   h2 {
     margin: 0;
-    font-size: 20px;
+    font-size: var(--text-3xl);
     font-weight: var(--weight-semibold);
   }
   .toolbar {
@@ -704,6 +713,7 @@
     margin: var(--space-3) 0;
   }
   .toolbar button,
+  .retry,
   .sort {
     display: inline-flex;
     align-items: center;
@@ -715,7 +725,8 @@
     background: var(--surface);
     font-size: var(--text-md);
   }
-  .toolbar button:hover:not(:disabled) {
+  .toolbar button:hover:not(:disabled),
+  .retry:hover {
     background: var(--surface-hover);
   }
   .toolbar button:disabled {
@@ -759,7 +770,7 @@
   }
   .letter {
     border-radius: var(--radius-sm);
-    font-size: 11px;
+    font-size: var(--text-xs);
     font-weight: var(--weight-semibold);
   }
   .mono-0 { background: var(--mono-0-bg); color: var(--mono-0-fg); }

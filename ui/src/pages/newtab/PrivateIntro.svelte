@@ -42,7 +42,7 @@
     gap: var(--space-2);
     margin: 0 0 var(--space-2);
     color: var(--accent);
-    font-size: 15px;
+    font-size: var(--text-lg);
     font-weight: var(--weight-semibold);
   }
   svg {

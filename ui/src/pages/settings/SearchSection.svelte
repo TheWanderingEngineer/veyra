@@ -297,7 +297,7 @@
   .keyword {
     flex: none;
     width: 110px;
-    font-family: var(--font-mono, monospace);
+    font-family: var(--font-mono);
   }
   select {
     min-width: 180px;
@@ -329,7 +329,7 @@
     padding: 0 4px;
     border-radius: var(--radius-sm);
     box-shadow: inset 0 0 0 var(--border-w) var(--border-strong);
-    font-family: var(--font-mono, monospace);
+    font-family: var(--font-mono);
     font-size: var(--text-xs);
   }
   .switch {

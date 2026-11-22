@@ -294,7 +294,7 @@
     height: 100%;
     border: 0;
     background: transparent;
-    font-size: 15px;
+    font-size: var(--text-lg);
   }
   input::placeholder {
     color: var(--text-secondary);

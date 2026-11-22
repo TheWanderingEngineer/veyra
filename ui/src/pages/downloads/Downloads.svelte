@@ -181,6 +181,8 @@
 
   {#if loading}
     <p class="empty">Loading…</p>
+  {:else if visible.length === 0 && error}
+    <p class="empty">Downloads could not be loaded. <button class="button" type="button" onclick={() => load()}>Try again</button></p>
   {:else if visible.length === 0}
     <p class="empty">{query.trim() ? `No downloads match “${query.trim()}”.` : 'Files you download appear here.'}</p>
   {:else}
@@ -294,7 +296,7 @@
   }
   h1 {
     margin: 0;
-    font-size: 20px;
+    font-size: var(--text-3xl);
     font-weight: var(--weight-semibold);
   }
   .search {
@@ -423,7 +425,7 @@
     border-radius: var(--radius-md);
     background: var(--mono-1-bg);
     color: var(--mono-1-fg);
-    font-size: 10px;
+    font-size: var(--text-2xs);
     font-weight: var(--weight-semibold);
     letter-spacing: 0.02em;
   }
@@ -550,7 +552,7 @@
   dialog h2 {
     padding: 0;
     margin-bottom: var(--space-3);
-    font-size: 16px;
+    font-size: var(--text-xl);
   }
   .dialog-actions {
     display: flex;

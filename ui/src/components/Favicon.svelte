@@ -40,7 +40,7 @@
     width: 16px;
     height: 16px;
     border-radius: var(--radius-sm);
-    font-size: 10px;
+    font-size: var(--text-2xs);
     font-weight: var(--weight-semibold);
     line-height: 1;
   }

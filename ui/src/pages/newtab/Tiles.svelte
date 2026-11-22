@@ -349,7 +349,9 @@
   .menu button:hover:not(:disabled),
   .menu button:focus-visible {
     background: var(--surface-hover);
-    outline: none;
+  }
+  .menu button:focus-visible {
+    outline-offset: -2px;
   }
   .menu button:disabled {
     color: var(--text-disabled);

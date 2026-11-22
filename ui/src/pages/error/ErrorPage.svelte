@@ -104,7 +104,7 @@
   }
   h1 {
     margin: 0 0 var(--space-3);
-    font-size: 24px;
+    font-size: var(--text-4xl);
     font-weight: var(--weight-semibold);
     line-height: 1.25;
   }
@@ -112,7 +112,7 @@
     margin: 0 0 var(--space-3);
   }
   .explanation {
-    font-size: 15px;
+    font-size: var(--text-lg);
     overflow-wrap: anywhere;
   }
   .host {
@@ -172,8 +172,8 @@
     color: var(--text-primary);
   }
   .mono {
-    font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
-    font-size: 12px;
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
   }
   .url {
     overflow-wrap: anywhere;

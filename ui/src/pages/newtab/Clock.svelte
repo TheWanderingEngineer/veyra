@@ -86,11 +86,11 @@
   }
   .date {
     margin-top: var(--space-3);
-    font-size: 18px;
+    font-size: var(--text-2xl);
     color: var(--ink-2, var(--text-secondary));
   }
   .hello {
-    font-size: 18px;
+    font-size: var(--text-2xl);
     font-weight: var(--weight-medium);
   }
 </style>
