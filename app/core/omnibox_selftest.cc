@@ -33,6 +33,7 @@
 #include <string>
 #include <vector>
 
+#include "app/core/perf_markers.h"
 #include "app/core/profile_hub.h"
 #include "app/core/veyra_app.h"
 #include "app/core/veyra_window.h"
@@ -120,6 +121,8 @@ std::string Join(const std::vector<double>& v) {
 bool VeyraWindow::OnConsoleMessage(CefRefPtr<CefBrowser> browser, cef_log_severity_t level,
                                    const CefString& message, const CefString& source,
                                    int line) {
+  // Perf runs: "VEYRAPERF" lines from Veyra's pages (app/core/perf_markers.h).
+  if (perf::OnConsoleMessage(message.ToString())) return false;
   // Only the omnibox test listens, and only to sidebars (never web pages);
   // everything else keeps Chromium's default.
   if (!State().running || !ui_browser_ || !browser || !browser->IsSame(ui_browser_)) {

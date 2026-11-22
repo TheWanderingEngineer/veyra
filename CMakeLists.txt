@@ -10,6 +10,17 @@ endif()
 
 option(VEYRA_BUILD_TESTS "Build Veyra unit tests" ON)
 
+# Static MSVC runtime everywhere, matching CEF (/MT, /MTd). Without this CMake
+# adds /MD next to CEF's /MT and every compile prints warning D9025.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+# Warnings as errors + release hardening for Veyra's own targets (BLD-006,
+# BLD-007): veyra_target_options() / veyra_harden_third_party().
+include(cmake/VeyraHardening.cmake)
+
+# compile_commands.json for clang-tidy (tools/format_check.ps1 -Tidy, BLD-006).
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
 # --- CEF -------------------------------------------------------------------
 # Downloads + SHA-256 verifies the pinned distribution (BLD-004), sets CEF_ROOT.
 include(cmake/FetchCEF.cmake)
@@ -19,6 +30,7 @@ set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CEF_ROOT}/cmake")
 set(USE_SANDBOX ON CACHE BOOL "Chromium sandbox (must stay ON, SEC-001)" FORCE)
 find_package(CEF REQUIRED)
 add_subdirectory(${CEF_LIBCEF_DLL_WRAPPER_PATH} libcef_dll_wrapper)
+veyra_harden_third_party(libcef_dll_wrapper)
 
 PRINT_CEF_CONFIG()
 

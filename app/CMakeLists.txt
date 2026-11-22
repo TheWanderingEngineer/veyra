@@ -14,6 +14,9 @@ set(VEYRA_CORE_SRCS
   core/palette_selftest.cc
   core/palette_window.cc
   core/palette_window.h
+  core/perf_markers.cc
+  core/perf_markers.h
+  core/perf_selftest.cc
   core/private_browsing.cc
   core/private_browsing.h
   core/profile_hub.cc
@@ -28,6 +31,10 @@ set(VEYRA_CORE_SRCS
   core/tabs/tab_sleep.cc
   core/tabs/tab_sleep.h
   core/tabs_selftest.cc
+  core/test_fixtures.cc
+  core/test_fixtures.h
+  core/test_hooks.cc
+  core/test_hooks.h
   core/ui_scheme.cc
   core/ui_scheme.h
   core/url_input.cc
@@ -101,6 +108,7 @@ if(OS_WINDOWS)
   # and provides Chromium sandbox support (SEC-001).
   add_library(${CEF_TARGET} SHARED ${VEYRA_SRCS})
   SET_LIBRARY_TARGET_PROPERTIES(${CEF_TARGET})
+  veyra_target_options(${CEF_TARGET})
   target_include_directories(${CEF_TARGET} PRIVATE "${CMAKE_SOURCE_DIR}" "${CEF_ROOT}" "${VEYRA_GENERATED_DIR}")
   add_dependencies(${CEF_TARGET} libcef_dll_wrapper)
   target_link_libraries(${CEF_TARGET} libcef_lib libcef_dll_wrapper veyra_sqlite veyra_update_deps veyra_shields_rust ${CEF_STANDARD_LIBS} shell32 ole32)
@@ -112,6 +120,7 @@ if(OS_WINDOWS)
   # for 16-32 px; the flat glyph covers larger sizes.
   add_executable(veyra_set_icon "${CMAKE_SOURCE_DIR}/tools/win/set_exe_icon.cc")
   set_target_properties(veyra_set_icon PROPERTIES WIN32_EXECUTABLE FALSE)
+  veyra_target_options(veyra_set_icon)
   add_dependencies(${CEF_TARGET} veyra_set_icon)
   set(VEYRA_ICON_PNGS
     "${CMAKE_SOURCE_DIR}/branding/png/icon-fold-small-16.png"
@@ -188,6 +197,7 @@ if(OS_MAC)
 
   add_executable(${CEF_TARGET} MACOSX_BUNDLE ${VEYRA_MAC_RESOURCES} ${VEYRA_SRCS})
   SET_EXECUTABLE_TARGET_PROPERTIES(${CEF_TARGET})
+  veyra_target_options(${CEF_TARGET})
   target_include_directories(${CEF_TARGET} PRIVATE "${CMAKE_SOURCE_DIR}" "${CEF_ROOT}" "${VEYRA_GENERATED_DIR}")
   add_dependencies(${CEF_TARGET} libcef_dll_wrapper)
   target_link_libraries(${CEF_TARGET} libcef_dll_wrapper veyra_sqlite veyra_update_deps veyra_shields_rust ${CEF_STANDARD_LIBS} "-framework Cocoa")
@@ -217,6 +227,7 @@ if(OS_MAC)
     # Helpers link the core so renderers get the UI bridge (VeyraApp).
     add_executable(${_helper_target} MACOSX_BUNDLE process_helper_mac.cc ${VEYRA_CORE_SRCS} platform/mac/network_status_mac.mm platform/mac/paths_mac.mm platform/mac/tab_host_mac.mm platform/mac/update_platform_mac.mm)
     SET_EXECUTABLE_TARGET_PROPERTIES(${_helper_target})
+    veyra_target_options(${_helper_target})
     target_include_directories(${_helper_target} PRIVATE "${CMAKE_SOURCE_DIR}" "${CEF_ROOT}" "${VEYRA_GENERATED_DIR}")
     add_dependencies(${_helper_target} libcef_dll_wrapper)
     target_link_libraries(${_helper_target} libcef_dll_wrapper veyra_sqlite veyra_update_deps veyra_shields_rust ${CEF_STANDARD_LIBS})

@@ -57,3 +57,4 @@ set_property(TARGET veyra_sqlite PROPERTY
 if(MSVC)
   target_compile_options(veyra_sqlite PRIVATE /W0)  # Third-party code.
 endif()
+veyra_harden_third_party(veyra_sqlite)

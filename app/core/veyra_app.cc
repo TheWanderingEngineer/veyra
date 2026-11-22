@@ -7,7 +7,10 @@
 #include "app/features/shields/shields_renderer.h"
 
 #include "app/core/profile_hub.h"
+#include "app/core/perf_markers.h"
 #include "app/core/profile_picker.h"
+#include "app/core/test_fixtures.h"
+#include "app/core/test_hooks.h"
 #include "app/core/ui_scheme.h"
 #include "app/core/veyra_window.h"
 
@@ -164,6 +167,9 @@ void VeyraApp::OnBeforeCommandLineProcessing(
     CefRefPtr<CefCommandLine> command_line) {
   if (!process_type.empty()) return;  // Browser process only.
 
+  // SEC-003 / TST-003: remote debugging only in test builds, on request.
+  ApplyTestHookSwitches(command_line);
+
   // Privacy defaults that are safe to set in Phase 1 (PRIV-001, PRIV-004).
   // Each one is a switch understood by Chromium; none weakens security.
   // Each entry below was confirmed by the idle NetLog capture
@@ -216,6 +222,11 @@ void VeyraApp::OnBeforeCommandLineProcessing(
       "SearchEnginePreconnect2,"
       // clients2.google.com/time/1/current (secure network time queries).
       "NetworkTimeServiceQuerying,"
+      // www.gstatic.com translate ranker model (fetched when a page loads in
+      // a new profile; found by tests/privacy/selftest_offline.ps1). Built-in
+      // Google Translate is off anyway (translate.enabled, profile_hub.cc).
+      "TranslateRankerQuery,"
+      "TranslateRankerEnforcement,"
       "SegmentationPlatform");
 }
 
@@ -227,6 +238,8 @@ void VeyraApp::OnRegisterCustomSchemes(
 
 void VeyraApp::OnContextInitialized() {
   CEF_REQUIRE_UI_THREAD();
+  perf::Mark("cef_initialized");  // Perf runs only (--veyra-perf-markers).
+  perf::LoggingReady();
   RegisterUiSchemeHandler();
   CefRefPtr<CefRequestContext> global = CefRequestContext::GetGlobalContext();
   DisableChromiumHistory(global);
@@ -243,6 +256,8 @@ void VeyraApp::OnContextInitialized() {
 
   // Test runs that name their start pages skip session restore.
   CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
+  // Loopback fixture pages for the built-in tests (TST-004); no-op otherwise.
+  test_fixtures::StartIfRequested(cl);
   // --veyra-private-window opens the first window as a private window (tests,
   // screenshots); restore never opens private windows.
   const bool private_start = cl->HasSwitch("veyra-private-window");
@@ -251,6 +266,7 @@ void VeyraApp::OnContextInitialized() {
                               cl->HasSwitch("veyra-self-test") ||
                               cl->HasSwitch("veyra-private-test") ||
                               cl->HasSwitch("veyra-profile-test") ||
+                              cl->HasSwitch("veyra-perf-test") ||
                               private_start;
   // Which profiles open (PRF-002): --veyra-profile=<name or dir> (tests,
   // taskbar shortcuts), else the picker if enabled, else the profiles that

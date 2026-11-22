@@ -142,8 +142,8 @@
 | BLD-003 | P0 | Compilers: MSVC/clang-cl, Apple Clang | In Progress | Win, Mac | — | Phase 1: Windows verified with MSVC 14.51 (VS Build Tools 2026) |
 | BLD-004 | P0 | Pinned CEF with SHA-256 verification | In Progress | Win, Mac | — | cmake/cef_version.cmake + FetchCEF.cmake (SHA-256); Windows verified, macOS never fetched/built |
 | BLD-005 | P0 | Pinned C++ dependency management | In Progress | Win, Mac | — | CEF SHA-256, SQLite amalgamation SHA3-256 (cmake/FetchSQLite.cmake), Rust Cargo.lock + rust-toolchain.toml; ADR-0009 still Proposed |
-| BLD-006 | P0 | Warnings as errors; clang-format/tidy | Planned | Win, Mac | — | No .clang-format / .clang-tidy committed yet |
-| BLD-007 | P0 | Release hardening (ASLR, CFG, Hardened Runtime) | Planned | Win, Mac | — |  |
+| BLD-006 | P0 | Warnings as errors; clang-format/tidy | In Progress | Win, Mac | cmake/VeyraHardening.cmake; tools/format_check.ps1 | Win: /W4 /WX + linker /WX on all Veyra targets, 0 warnings; .clang-format/.clang-tidy committed, changed-lines check in CI (not run yet; no LLVM on the dev PC). Mac: -Werror not compiled |
+| BLD-007 | P0 | Release hardening (ASLR, CFG, Hardened Runtime) | In Progress | Win, Mac | tests/security/check_hardening.ps1 | Win: ASLR/HEVA/DEP/CFG/GS/CET verified on veyra.exe/.dll, launcher, release tool. Mac: Hardened Runtime documented in docs/RELEASE.md only |
 | BLD-008 | P1 | ASan/UBSan test runs nightly | Planned | Win, Mac | — |  |
 | BLD-009 | P1 | Incremental debug build under 60 s | Planned | Win, Mac | — |  |
 | BLD-010 | P2 | Scripted CEF/Chromium source build | Planned | Win, Mac | — |  |
@@ -436,7 +436,7 @@
 |---|---|---|---|---|---|---|
 | SEC-001 | P0 | Sandbox always enabled | In Progress | Win, Mac | tests/security/check_sandbox.ps1 | Phase 1 (Win): automated token check passes (renderers Untrusted, GPU Low); network service Medium = WARN; CI step non-blocking |
 | SEC-002 | P0 | Site isolation always enabled | In Progress | Win, Mac | tests/security/check_sandbox.ps1; tests/security/scan_forbidden_switches.ps1 | Win: Site Per Process verified manually; scans reject site-isolation-disabling switches/features. Mac: not compiled |
-| SEC-003 | P0 | No dangerous switches in release | In Progress | Win, Mac | tests/security/scan_forbidden_switches.ps1 + check_sandbox.ps1 | Phase 1: static scan + runtime command-line check pass; scan runs in CI |
+| SEC-003 | P0 | No dangerous switches in release | In Progress | Win, Mac | tests/security/scan_forbidden_switches.ps1 + check_sandbox.ps1 + check_remote_debugging.ps1 | Win: static scan + runtime checks pass; --remote-debugging-* stripped from the command line in every build; scan runs in CI |
 | SEC-004 | P0 | Chromium certificate verification only | In Progress | Win, Mac | tests/unit/error_pages_test.cc | Win: OnCertificateError not overridden; Chromium verifier and interstitial used. Mac: not compiled |
 | SEC-005 | P0 | Chromium-style certificate interstitials | In Progress | Win, Mac | tests/unit/error_pages_test.cc; manual | Win: OnCertificateError is not overridden; Veyra's error pages skip every certificate/pinning error, so Chromium's interstitial stays (verified with self-signed.badssl.com). HSTS no-bypass not yet verified |
 | SEC-006 | P0 | Web/extensions cannot reach Veyra internals | In Progress | Win, Mac | tests/unit/internal_pages_test.cc; tests/unit/error_pages_test.cc | Win: web content cannot navigate to veyra:// (links, redirects, popups, subframes); bridge only for UI/internal pages |
@@ -928,8 +928,8 @@
 |---|---|---|---|---|---|---|
 | TST-001 | P0 | Automated test per requirement | In Progress | Win, Mac | tests/unit/ (ctest); --veyra-self-test; --veyra-private-test; --veyra-profile-test; --veyra-shields-test | Covers: tags in tests and headers; many IDs still untested; nothing has run in CI |
 | TST-002 | P0 | CI on Windows and macOS | In Progress | Win, Mac | — | Phase 1: .github/workflows/windows.yml written, never run (not pushed); macOS deferred |
-| TST-003 | P0 | Test-only loopback debugging port | Planned | Win, Mac | — |  |
-| TST-004 | P0 | Local test fixtures only | In Progress | Win, Mac | tests/shields/shields_e2e.ps1 | Shields e2e and error-page self-test steps are offline; self/private/profile tests still load example.com |
+| TST-003 | P0 | Test-only loopback debugging port | In Progress | Win, Mac | tests/security/check_remote_debugging.ps1 | Win: --veyra-test-remote-debugging-port in VEYRA_TEST_HOOKS builds only, 127.0.0.1-bound, verified; no Playwright suite yet; Mac not compiled |
+| TST-004 | P0 | Local test fixtures only | In Progress | Win, Mac | tests/privacy/selftest_offline.ps1 | Win: all self-tests and e2e suites use loopback fixtures; NetLog check of the self-tests passes (no external host). No local HTTPS/test-CA fixture yet; Mac not compiled |
 | TST-005 | P0 | Mock AI/translation providers | Planned | Win, Mac | — |  |
 | TST-006 | P0 | Security invariant tests every build | In Progress | Win, Mac | tests/security/* | Phase 1: static scan in CI; runtime sandbox check non-blocking in CI |
 | TST-007 | P0 | Privacy tests on relevant PRs | In Progress | Win, Mac | tests/privacy/netlog_idle.ps1; tests/privacy/private_disk_diff.ps1 | Local only, not in CI |

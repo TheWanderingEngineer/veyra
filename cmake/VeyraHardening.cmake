@@ -1,0 +1,77 @@
+# Warnings-as-errors and binary hardening for Veyra's own targets.
+# Covers: BLD-006 (warnings are errors), BLD-007 (release hardening)
+#
+# veyra_target_options(<target> [NO_LINK])
+#   Call after the target is created (and after CEF's SET_*_TARGET_PROPERTIES,
+#   which already adds /W4 /WX with CEF's justified exceptions on MSVC and
+#   -Wall -Wextra -Werror on Clang). This function makes the warning policy
+#   explicit for every Veyra target, including the few that do not use CEF's
+#   macros, and adds the hardening flags CEF's defaults leave out:
+#
+#   MSVC (Windows):
+#     compile  /W4 /WX            warning level 4, warnings are errors (/W4 only
+#                                 if CEF did not set it, so CEF's /wd exceptions
+#                                 keep working)
+#              /GS                stack buffer security checks (MSVC default, explicit)
+#              /guard:cf          Control Flow Guard instrumentation
+#     link     /WX                linker warnings are errors (except LNK4199, see below)
+#              /DYNAMICBASE       ASLR
+#              /HIGHENTROPYVA     64-bit (high-entropy) ASLR
+#              /NXCOMPAT          DEP
+#              /guard:cf          Control Flow Guard tables
+#              /CETCOMPAT         CET shadow stack compatible (x64 only)
+#   Clang (macOS):
+#     compile  -Werror (CEF already adds -Wall -Wextra and its -Wno- exceptions;
+#              -Wall -Wextra only for targets without CEF's flags),
+#              -fstack-protector-strong
+#     Hardened Runtime is a code-signing option (codesign --options runtime),
+#     applied when the app is signed for release; see docs/RELEASE.md.
+#
+#   NO_LINK: static libraries (no linker step of their own).
+#
+# Third-party code (SQLite, Monocypher, miniz, CEF's wrapper, gtest) keeps its
+# own warning level; it only gets the code-generation hardening flags through
+# veyra_harden_third_party(), never /WX.
+#
+# tests/security/check_hardening.ps1 verifies the result in the PE headers.
+
+function(veyra_target_options target)
+  cmake_parse_arguments(VTO "NO_LINK" "" "" ${ARGN})
+  get_target_property(_opts ${target} COMPILE_OPTIONS)
+  if(NOT _opts)
+    set(_opts "")
+  endif()
+  if(MSVC)
+    if(NOT _opts MATCHES "/W4")
+      target_compile_options(${target} PRIVATE /W4)
+    endif()
+    target_compile_options(${target} PRIVATE /WX /GS /guard:cf)
+    if(NOT VTO_NO_LINK)
+      # /IGNORE:4199 (justified exception): CEF's shared /DELAYLOAD list
+      # names DLLs a given target may not import ("no imports found").
+      target_link_options(${target} PRIVATE
+        /WX /IGNORE:4199 /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /guard:cf)
+      if(CMAKE_SIZEOF_VOID_P EQUAL 8 AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "ARM64|arm64")
+        target_link_options(${target} PRIVATE /CETCOMPAT)
+      endif()
+    endif()
+  elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+    if(NOT _opts MATCHES "-Wextra")
+      target_compile_options(${target} PRIVATE -Wall -Wextra)
+    endif()
+    target_compile_options(${target} PRIVATE -Werror -fstack-protector-strong)
+  endif()
+endfunction()
+
+# Code-generation hardening for third-party static libraries linked into
+# Veyra's binaries (no warning flags: their warnings are not ours to fix).
+function(veyra_harden_third_party target)
+  if(NOT TARGET ${target})
+    return()
+  endif()
+  if(MSVC)
+    target_compile_options(${target} PRIVATE /GS /guard:cf)
+  elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+    target_compile_options(${target} PRIVATE -fstack-protector-strong)
+  endif()
+endfunction()

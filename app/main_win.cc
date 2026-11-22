@@ -3,6 +3,7 @@
 
 #include <windows.h>
 
+#include "app/core/perf_markers.h"
 #include "app/core/settings.h"
 #include "app/core/veyra_app.h"
 #include "include/cef_command_line.h"
@@ -21,6 +22,9 @@ int RunMain(HINSTANCE instance, void* sandbox_info) {
 
   CefRefPtr<CefCommandLine> command_line = CefCommandLine::CreateCommandLine();
   command_line->InitFromString(::GetCommandLineW());
+  // Startup milestones for PERF-001/002 (only with --veyra-perf-markers).
+  veyra::perf::Init(command_line);
+  veyra::perf::Mark("main_entered");
 
   CefSettings settings;
   veyra::ConfigureCefSettings(settings, command_line);

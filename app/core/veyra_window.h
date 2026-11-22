@@ -413,6 +413,9 @@ class VeyraWindow : public CefWindowDelegate,
   // --veyra-palette-test: palette, tab search and shortcut routing check
   // ("PALETTETEST" lines; exit code 0 only on pass).
   void RunPaletteTestStep(int step);
+  // --veyra-perf-test=newtab|switch|restore-setup (app/core/perf_selftest.cc):
+  // PERF-003/004/005 latency measurements ("PERFTEST" lines).
+  void RunPerfTestStep(int step);
   // --veyra-omnibox-test / --veyra-omnibox-demo (app/core/omnibox_selftest.cc):
   // keywords, keyword mode, remote suggestions and their privacy rules
   // ("OMNIBOXTEST" lines; exit code 0 only on pass).

@@ -43,7 +43,7 @@ Record for every measurement run: date, Veyra commit, build preset (always `*-re
 | Both | Chromium tracing (DevTools Performance panel, `chrome://tracing`-format traces via CEF) | Frame times (PERF-006), tab switch, UI latency |
 | Both | Benchmarks: Speedometer 3, JetStream 2, MotionMark (official hosted or locally served copies) | PERF-030 |
 
-Startup markers (to be added in Phase 1 code): `veyra.startup.main_entered`, `.cef_initialized`, `.window_shown`, `.ui_first_paint`, `.ntp_first_paint`, `.omnibox_focusable`. Process start time comes from the OS (process creation time), not from our own code.
+Startup markers (implemented, `app/core/perf_markers.h`, only with `--veyra-perf-markers` or `--veyra-perf-test`): `PERFMARK <name> <unix epoch ms>` lines in `veyra_debug.log` for `main_entered`, `cef_initialized`, `window_shown`, `ui_ready`, `ui_first_paint` (sidebar first contentful paint), `ntp_first_paint` (new tab page first contentful paint) and `omnibox_focusable` (first animation frame on which the address field is the focused element). Paint and focus times are taken inside the pages (`performance.timeOrigin` + paint timing / `requestAnimationFrame`, wall clock). Process start time comes from the OS (process creation time), not from our own code; `tests/perf/measure_startup.ps1` subtracts it. New tab and tab switch latency: `--veyra-perf-test=newtab|switch` (`tests/perf/measure_latency.ps1`).
 
 ## 4. Methodology per budget
 

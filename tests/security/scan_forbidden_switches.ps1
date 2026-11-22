@@ -16,6 +16,12 @@
   A hit is allowed only if the same line carries the marker
       veyra-allow-forbidden-switch: <reason>
   with a non-empty reason (e.g. in a test-only file). Allowed hits are listed but do not fail.
+
+  Remote debugging (TST-003, SEC-003) is stricter: --remote-debugging-port may appear only in
+  app/core/test_hooks.cc (with the marker), and a line that appends it must sit inside an
+  "#if VEYRA_TEST_HOOKS" block. The CefSettings field remote_debugging_port is never allowed.
+  CMakePresets.json: a configure preset whose name contains "release" must not turn
+  VEYRA_TEST_HOOKS or VEYRA_UPDATE_TEST_HOOKS on.
   Exit code: 0 = clean, 1 = hits found.
 
 .EXAMPLE
@@ -43,6 +49,9 @@ foreach ($s in $switchNames) {
 }
 $patterns += [pscustomobject]@{ Name = 'no_sandbox = true'; Regex = '\bno_sandbox\s*=\s*(?:true|1)\b' }
 $patterns += [pscustomobject]@{ Name = 'USE_SANDBOX OFF'; Regex = '\bUSE_SANDBOX\b[^\r\n]*\bOFF\b' }
+$patterns += [pscustomobject]@{ Name = 'remote_debugging_port (CefSettings)'; Regex = '\bremote_debugging_port\b' }
+# The only file allowed to name the remote-debugging switch (TST-003).
+$remoteDebugFile = 'app\core\test_hooks.cc'
 
 $allowMarker = 'veyra-allow-forbidden-switch:\s*\S'
 $excludeDirs = @('out', 'build', 'third_party', 'node_modules', '.git', 'dist')
@@ -71,17 +80,52 @@ $files = @($files | Sort-Object -Unique)
 $hits = New-Object System.Collections.ArrayList
 foreach ($f in $files) {
   $lineNo = 0
+  $rel = $f.Substring($Root.Length).TrimStart('\')
+  # Preprocessor stack: $true for a branch guarded by VEYRA_TEST_HOOKS (not its #else).
+  $ppStack = New-Object System.Collections.ArrayList
   foreach ($line in [System.IO.File]::ReadAllLines($f)) {
     $lineNo++
+    $trim = $line.Trim()
+    if ($trim -match '^#\s*if(n?def)?\b') {
+      [void]$ppStack.Add([bool]($trim -match '^#\s*if\s+VEYRA_TEST_HOOKS\b|^#\s*ifdef\s+VEYRA_TEST_HOOKS\b'))
+    } elseif ($trim -match '^#\s*(else|elif)\b' -and $ppStack.Count -gt 0) {
+      $ppStack[$ppStack.Count - 1] = $false
+    } elseif ($trim -match '^#\s*endif\b' -and $ppStack.Count -gt 0) {
+      $ppStack.RemoveAt($ppStack.Count - 1)
+    }
+    $inTestHooks = $ppStack -contains $true
     foreach ($p in $patterns) {
       if ($line -match $p.Regex) {
+        $allowed = [bool]($line -match $allowMarker)
+        $why = ''
+        if ($p.Name -eq '--remote-debugging-port') {
+          if ($rel -ne $remoteDebugFile) { $allowed = $false; $why = " (only allowed in $remoteDebugFile)" }
+          elseif ($line -match 'Append' -and -not $inTestHooks) { $allowed = $false; $why = ' (must be inside #if VEYRA_TEST_HOOKS)' }
+        }
+        if ($p.Name -like 'remote_debugging_port*') { $allowed = $false }
         [void]$hits.Add([pscustomobject]@{
-          File    = $f.Substring($Root.Length).TrimStart('\')
+          File    = $rel
           Line    = $lineNo
-          Match   = $p.Name
-          Allowed = [bool]($line -match $allowMarker)
+          Match   = $p.Name + $why
+          Allowed = $allowed
           Text    = $line.Trim()
         })
+      }
+    }
+  }
+}
+
+# Release presets must not enable test hooks (TST-003; update test hooks).
+foreach ($presetFile in @('CMakePresets.json', 'CMakeUserPresets.json')) {
+  $pf = Join-Path $Root $presetFile
+  if (-not (Test-Path -LiteralPath $pf)) { continue }
+  $json = Get-Content -LiteralPath $pf -Raw | ConvertFrom-Json
+  foreach ($cp in @($json.configurePresets)) {
+    if (-not $cp -or $cp.name -notmatch 'release' -or -not $cp.cacheVariables) { continue }
+    foreach ($var in @('VEYRA_TEST_HOOKS', 'VEYRA_UPDATE_TEST_HOOKS')) {
+      $v = $cp.cacheVariables.$var
+      if ($v -and "$v" -match '^(ON|TRUE|1|YES)$') {
+        [void]$hits.Add([pscustomobject]@{ File = $presetFile; Line = 0; Match = "$var ON in release preset"; Allowed = $false; Text = $cp.name })
       }
     }
   }

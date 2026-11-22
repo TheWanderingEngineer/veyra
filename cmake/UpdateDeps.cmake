@@ -87,6 +87,7 @@ set_property(TARGET veyra_update_deps PROPERTY
 if(MSVC)
   target_compile_options(veyra_update_deps PRIVATE /W0)  # Third-party code.
 endif()
+veyra_harden_third_party(veyra_update_deps)
 
 # --- Build configuration header -------------------------------------------------
 option(VEYRA_UPDATE_TEST_HOOKS
@@ -126,6 +127,18 @@ if(_keys STREQUAL "")
   message(STATUS "Update signing key: placeholder (updates fail closed in this build)")
 endif()
 
+# General test hooks of the browser (TST-003: loopback remote-debugging port on
+# an explicit test switch, app/core/test_hooks.cc). Same rule: never ON for a
+# release; tests/security/scan_forbidden_switches.ps1 checks the presets.
+option(VEYRA_TEST_HOOKS
+  "Test-only browser hooks (loopback remote debugging for CDP tests). Never ON for releases." OFF)
+if(VEYRA_TEST_HOOKS)
+  set(VEYRA_TEST_HOOKS_VALUE 1)
+  message(STATUS "Browser test hooks: ON (development build; never ship this)")
+else()
+  set(VEYRA_TEST_HOOKS_VALUE 0)
+endif()
+
 if(VEYRA_UPDATE_TEST_HOOKS)
   set(VEYRA_UPDATE_TEST_HOOKS_VALUE 1)
   message(STATUS "Update test hooks: ON (development build; never ship this)")
@@ -142,6 +155,7 @@ file(CONFIGURE OUTPUT "${VEYRA_GENERATED_DIR}/veyra_build_config.h" CONTENT
 #define VEYRA_VERSION_MINOR ${PROJECT_VERSION_MINOR}
 #define VEYRA_VERSION_PATCH ${PROJECT_VERSION_PATCH}
 #define VEYRA_UPDATE_TEST_HOOKS ${VEYRA_UPDATE_TEST_HOOKS_VALUE}
+#define VEYRA_TEST_HOOKS ${VEYRA_TEST_HOOKS_VALUE}
 #define VEYRA_UPDATE_DEFAULT_FEED \"${VEYRA_UPDATE_DEFAULT_FEED}\"
 // Hex Ed25519 public keys trusted for updates (empty: placeholder key file).
 #define VEYRA_UPDATE_PUBLIC_KEYS { ${_keys}nullptr }
@@ -155,5 +169,6 @@ file(GLOB VEYRA_UPDATE_CORE_SRCS CONFIGURE_DEPENDS
   "${CMAKE_SOURCE_DIR}/app/services/update/*.h")
 add_library(veyra_update_core STATIC ${VEYRA_UPDATE_CORE_SRCS})
 SET_LIBRARY_TARGET_PROPERTIES(veyra_update_core)
+veyra_target_options(veyra_update_core NO_LINK)
 target_include_directories(veyra_update_core PUBLIC "${CMAKE_SOURCE_DIR}")
 target_link_libraries(veyra_update_core PUBLIC veyra_update_deps)

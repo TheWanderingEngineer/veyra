@@ -60,6 +60,19 @@ out\win-x64-release\app\Release\veyra_release_tool.exe keygen `
   (`--veyra-update-test-key`), the version override and the fast test schedule; `win-x64-release` and
   `mac-arm64-release` compile that code out. `package.ps1` warns when packaging a test-hook build: never publish one.
 
+## Binary hardening (BLD-007)
+
+Every Veyra binary is built with ASLR (`/DYNAMICBASE`, `/HIGHENTROPYVA`), DEP (`/NXCOMPAT`), Control Flow Guard
+(`/guard:cf`, compile and link; the Shields crate with `-C control-flow-guard`), `/GS` and `/CETCOMPAT`
+(`cmake/VeyraHardening.cmake`). `veyra.exe` is CEF's prebuilt bootstrap and carries the same flags. Before
+publishing, run `tests/security/check_hardening.ps1 -BinDir out\win-x64-release\app\Release` (CI runs it too).
+
+**macOS (documented, not built yet):** the release `.app` and its helper apps must be signed with the Hardened
+Runtime (`codesign --options runtime --timestamp`, entitlements limited to what CEF needs:
+`com.apple.security.cs.allow-jit` for V8 in the helpers, no `disable-library-validation` unless a plug-in needs it)
+and notarized; Clang builds already use `-fstack-protector-strong` and PIE. Verify with
+`codesign -dv --verbose=4 Veyra.app` (flags must include `runtime`).
+
 ## Building and packaging (Windows)
 
 ```powershell

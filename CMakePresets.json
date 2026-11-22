@@ -53,7 +53,8 @@
       "inherits": "win-base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "VEYRA_UPDATE_TEST_HOOKS": "ON"
+        "VEYRA_UPDATE_TEST_HOOKS": "ON",
+        "VEYRA_TEST_HOOKS": "ON"
       }
     },
     {
@@ -69,7 +70,8 @@
       "inherits": "win-base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
-        "VEYRA_UPDATE_TEST_HOOKS": "ON"
+        "VEYRA_UPDATE_TEST_HOOKS": "ON",
+        "VEYRA_TEST_HOOKS": "ON"
       }
     },
     {
@@ -77,7 +79,8 @@
       "inherits": "mac-base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "VEYRA_UPDATE_TEST_HOOKS": "ON"
+        "VEYRA_UPDATE_TEST_HOOKS": "ON",
+        "VEYRA_TEST_HOOKS": "ON"
       }
     },
     {

@@ -1,0 +1,26 @@
+# clang-tidy for Veyra's own code (BLD-006). A small set of checks that find real
+# bugs or obvious waste, not style churn. Run on changed files by
+# tools/format_check.ps1 -Tidy (needs out/<preset>/compile_commands.json, which
+# CMake writes for every preset). Third-party code (CEF, SQLite, Monocypher,
+# miniz, Rust crates) is never checked.
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-narrowing-conversions,
+  -bugprone-implicit-widening-of-multiplication-result,
+  -bugprone-branch-clone,
+  -bugprone-switch-missing-default-case,
+  performance-*,
+  -performance-enum-size,
+  modernize-use-nullptr,
+  modernize-use-override,
+  modernize-redundant-void-arg,
+  misc-unused-using-decls,
+  misc-redundant-expression,
+  readability-misleading-indentation,
+  readability-redundant-string-cstr
+# Findings fail tools/format_check.ps1 -Tidy.
+WarningsAsErrors: '*'
+HeaderFilterRegex: '.*[\\/]app[\\/].*'
+FormatStyle: file
