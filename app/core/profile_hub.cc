@@ -53,6 +53,7 @@ class ProfileContextHandler : public CefRequestContextHandler {
  public:
   void OnRequestContextInitialized(CefRefPtr<CefRequestContext> context) override {
     DisableChromiumHistory(context);
+    VeyraWindow::ApplyPageDefaults(context);  // CTX-002
   }
 
  private:

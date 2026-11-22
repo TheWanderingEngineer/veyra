@@ -132,6 +132,30 @@ optionally `-Urls` for real pages); results in `docs/PERF_REFERENCE.md`.
 ./tests/memory/measure_sleep.ps1 -ExePath out\win-x64-dev\app\Release\veyra.exe -Tabs 10 [-WorkDir <dir>]
 ```
 
+### `basics/basics_e2e.ps1` — `veyra.exe --veyra-basics-test=<base url>` (CTX-001, CTX-002, PRF-005, DND-001, DND-002, UI-032, UI-030, TAB-007)
+
+In-app end-to-end check of the page basics (`app/core/basics_selftest.cc`), offline: `basics/basics_server.js`
+serves the fixture pages on 127.0.0.1 (node.js needed); a second profile is created and the profile's search engine
+points at the fixture. No OS input: right-clicks are DevTools `Input.dispatchMouseEvent` calls into the tab's
+renderer (Chromium's real context-menu path), the menu item is picked through the CEF callback instead of being
+shown, drops call the OLE drop target Chromium registered for its own window (`app/platform/page_test.h`), file
+dialogs and permission prompts are answered by the test handlers (deny: no notification is ever shown). Checks:
+menu contents for a link, image, selection, text field (incl. a misspelled word: OS suggestion picked, word
+corrected) and page; routing of "open link in new tab / new window / private window / profile", image in new tab,
+engine search, view source, no stray Chromium window; Save as asks for a file; Inspect opens DevTools; spell-check
+prefs; tab-modal JavaScript dialog (no window of its own, other tab and sidebar usable), "Block dialogs from this
+page" (suppressed, survives reload, ends on another site), beforeunload; Notification API + permission prompt;
+file drop on a page (opens a tab), upload drop zone (DND-002), link / text / file dropped on the sidebar; 100 tabs
+(list scrolls, active tab in view on activation and Ctrl+Tab, scroll frame times logged). The script then checks the
+NetLog for spell-check requests (none allowed) and lists other hosts as info. Runs with
+`--disable-features=CalculateNativeWinOcclusion`: a test window behind other windows counts as hidden otherwise (no
+context menus, no animation frames). `--veyra-basics-demo=<menu-link|menu-image|menu-selection|menu-editable|
+menu-page|dialog>[,dark|light]` shows one native menu or dialog for screenshots.
+
+```powershell
+./tests/basics/basics_e2e.ps1 -ExePath out\win-x64-dev\app\Release\veyra.exe [-WorkDir <dir>]
+```
+
 ### `veyra.exe --veyra-profile-test` (PRF-001, PRF-007)
 
 In-app end-to-end check of profile isolation (ADR-0011), always with a fresh `--veyra-user-data-dir`. From the

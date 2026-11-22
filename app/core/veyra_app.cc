@@ -6,6 +6,7 @@
 #include "app/features/feature.h"
 #include "app/features/shields/shields_renderer.h"
 
+#include "app/core/basics_selftest.h"
 #include "app/core/profile_hub.h"
 #include "app/core/profile_picker.h"
 #include "app/core/ui_scheme.h"
@@ -133,6 +134,7 @@ class AdoptingClient : public CefClient, public CefRequestHandler {
     // profile only by a window of that profile (PRF-001).
     const bool is_private =
         VeyraWindow::IsPrivateContext(browser->GetHost()->GetRequestContext());
+    if (!chrome_ntp) ++BasicsTest().stray_adoptions;  // Tests (basics_selftest.h).
     LOG(WARNING) << "Adopting stray " << (is_private ? "private " : "")
                  << "browser " << browser->GetIdentifier()
                  << (chrome_ntp ? " (closing Chromium NTP)" : " -> Veyra tab")
@@ -230,6 +232,7 @@ void VeyraApp::OnContextInitialized() {
   RegisterUiSchemeHandler();
   CefRefPtr<CefRequestContext> global = CefRequestContext::GetGlobalContext();
   DisableChromiumHistory(global);
+  VeyraWindow::ApplyPageDefaults(global);  // CTX-002
   // The profile list lives next to the profiles: <root>/Veyra/profiles.db,
   // where <root> is CEF's root_cache_path (the Default profile's parent).
   std::string root = global ? global->GetCachePath().ToString() : std::string();
@@ -251,6 +254,7 @@ void VeyraApp::OnContextInitialized() {
                               cl->HasSwitch("veyra-self-test") ||
                               cl->HasSwitch("veyra-private-test") ||
                               cl->HasSwitch("veyra-profile-test") ||
+                              cl->HasSwitch("veyra-basics-test") ||
                               private_start;
   // Which profiles open (PRF-002): --veyra-profile=<name or dir> (tests,
   // taskbar shortcuts), else the picker if enabled, else the profiles that

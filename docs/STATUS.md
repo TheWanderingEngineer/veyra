@@ -8,11 +8,11 @@
 
 | Status | Rows |
 |---|---|
-| Planned | 322 |
-| In Progress | 207 |
+| Planned | 313 |
+| In Progress | 214 |
 | Implemented | 1 (PLT-001, Windows-only) |
 | Tested | 0 |
-| Experimental · Blocked · Won't Do | 0 |
+| Experimental · Blocked · Won't Do | 2 (Blocked: UI-030, OSW-006) |
 | **Total active** | **530** |
 
 **Rules**
@@ -173,7 +173,7 @@
 | TAB-004 | P0 | Tab state indicators | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/tabs/tabs_e2e.ps1 | Win: real favicons (DownloadImage, ≤5 KB PNG), title, loading, muted, sleeping (dimmed), crashed page. Audio-playing indicator not available for Chrome-style tabs in CEF 158; capture indicators not built |
 | TAB-005 | P0 | Mute/unmute tab | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/tabs/tabs_e2e.ps1 | Win: mute from the tab row/tile or menu (SetAudioMuted); not persisted. Mac: not compiled |
 | TAB-006 | P0 | Tab context menu | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/tabs/tabs_e2e.ps1 | Win: themed, keyboard-navigable tab menu with every listed item; bookmark/copy link not checked end to end. Mac: not compiled |
-| TAB-007 | P0 | Tab overflow behavior | Planned | Win, Mac | — |  |
+| TAB-007 | P0 | Tab overflow behavior | In Progress | Win, Mac | — | Win: the vertical list scrolls (100 tabs: ~8 ms per frame), the active tab is scrolled into view on activation and Ctrl+Tab (`ui/src/lib/sidebarBasics.ts`, lazy chunk); tab search only through Ctrl+Shift+A / the palette, no always-visible button yet (`--veyra-basics-test`) |
 | TAB-008 | P1 | Tab hover cards | Planned | Win, Mac | — |  |
 | TAB-009 | P0 | Tab search across windows | In Progress | Win, Mac | tests/unit/commands_*_test.cc; --veyra-palette-test | Win: Ctrl+Shift+A opens the palette in @ mode: tabs of all windows of the profile (same private-ness) + recently closed. Mac: not compiled |
 | TAB-010 | P1 | New tab position setting | Planned | Win, Mac | — |  |
@@ -251,17 +251,17 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| CTX-001 | P0 | Standard context menus | Planned | Win, Mac | — |  |
-| CTX-002 | P0 | OS-native spell-check suggestions | Planned | Win, Mac | — |  |
+| CTX-001 | P0 | Standard context menus | In Progress | Win, Mac | — | Win: Chromium's native menu; Veyra routes open link in new tab / new window / private window / another profile, searches the selection with the profile's engine, opens view-source as a Veyra tab, removes Google / Chrome-UI items (`app/core/page_basics.h`, `tests/basics/basics_e2e.ps1`) |
+| CTX-002 | P0 | OS-native spell-check suggestions | In Progress | Win, Mac | — | Win: Windows Spell Checking API suggestions and Add to dictionary in the menu; Google's spelling service forced off, no dictionary download (NetLog check in `tests/basics/basics_e2e.ps1`) |
 | CTX-003 | P1 | AI and translate selection actions | Planned | Win, Mac | — |  |
-| CTX-004 | P1 | Themed, keyboard-navigable context menus | Planned | Win, Mac | — |  |
+| CTX-004 | P1 | Themed, keyboard-navigable context menus | In Progress | Win, Mac | — | Win: Chromium's native menu follows the light/dark theme and is keyboard navigable; not checked by hand with a keyboard |
 
 ## 7.10 Drag & Drop
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| DND-001 | P0 | Drag links, files and images | Planned | Win, Mac | — |  |
-| DND-002 | P0 | File drop uploads into pages | Planned | Win, Mac | — |  |
+| DND-001 | P0 | Drag links, files and images | In Progress | Win, Mac | — | Win: links, files and text dropped on the sidebar open tabs, files dropped on a page open in a tab (OLE drop target test); dragging out of pages is Chromium's, not verified by hand |
+| DND-002 | P0 | File drop uploads into pages | In Progress | Win, Mac | — | Win: Chromium default, verified with an OLE drop onto a fixture drop zone (`--veyra-basics-test`) |
 | DND-003 | P1 | Drag URLs to bookmark | Planned | Win, Mac | — |  |
 
 ## 8. Address Bar (Omnibox) & Search
@@ -791,9 +791,9 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| UI-030 | P0 | OS notification center delivery | Planned | Win, Mac | — |  |
+| UI-030 | P0 | OS notification center delivery | Blocked | Win, Mac | — | Notification API and Chromium's permission prompt work; stock CEF's toast bridge carries Chromium's identity (chrome_elf), see `docs/KNOWN_GAPS.md` #10 |
 | UI-031 | P0 | Consistent non-blocking toasts | Planned | Win, Mac | — |  |
-| UI-032 | P0 | Tab-modal JavaScript dialogs | Planned | Win, Mac | — |  |
+| UI-032 | P0 | Tab-modal JavaScript dialogs | In Progress | Win, Mac | — | Win: Chromium's tab-modal dialogs ("<origin> says", drawn inside the tab, sidebar and other tabs usable); "Block dialogs from this page" in the page menu and command `page.toggleDialogs` instead of a checkbox in the dialog |
 | UI-033 | P1 | Do not disturb for notifications | Planned | Win, Mac | — |  |
 
 ## 22.10 Error & Interstitial Pages
@@ -836,7 +836,7 @@
 | OSW-003 | P1 | Jump List | Planned | Win | — |  |
 | OSW-004 | P1 | Taskbar progress and identity | In Progress | Win | — | Win: taskbar download progress (DL-006), per-profile AppUserModelID (PRF-004); no thumbnails |
 | OSW-005 | P1 | SMTC integration | Planned | Win | — |  |
-| OSW-006 | P0 | Toast notifications with app identity | Planned | Win | — |  |
+| OSW-006 | P0 | Toast notifications with app identity | Blocked | Win | — | Needs a CEF build with Veyra's install constants and notification_helper; installer contract in `docs/KNOWN_GAPS.md` #10 |
 | OSW-007 | P1 | Windows Hello re-authentication | Planned | Win | — |  |
 | OSW-008 | P1 | Respect focus assist, energy, metered | Planned | Win | — |  |
 | OSW-009 | P0 | Installer capabilities, clean uninstall | In Progress | Win | tests/unit/update_*_test.cc; tests/update/update_e2e.ps1 | Win: Start-menu shortcut, HKCU uninstall entry, uninstall keeps user data unless asked. No URL associations / Default Apps yet |

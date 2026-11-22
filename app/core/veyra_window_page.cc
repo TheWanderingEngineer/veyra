@@ -1,0 +1,512 @@
+// Page basics of a VeyraWindow (kept out of veyra_window.cc): context menus
+// in web pages, links opened in a special way, drops onto the sidebar,
+// JavaScript dialogs and (tests only) file dialogs.
+//
+// What Chromium already does in Veyra's setup (Chrome-style tabs as native
+// child windows, CEF 158; checked by --veyra-basics-test,
+// app/core/basics_selftest.cc):
+//  - its native context menu (keyboard navigable, CTX-004), with working
+//    copy/cut/paste/select all, save link / image / page as, copy image /
+//    image address / link address, print, inspect (DevTools window),
+//    back/forward/reload, QR code, emoji, writing direction and the OS spell
+//    checker's suggestions (Windows Spell Checking API, CTX-002);
+//  - tab-modal JavaScript dialogs drawn inside the tab, titled with the
+//    origin ("<origin> says"), the sidebar and other tabs stay usable;
+//    beforeunload dialogs; file choosers;
+//  - files dropped onto a page: uploads into drop zones (DND-002), else the
+//    file opens; links and images drag out of pages.
+// What Veyra adds here: page_basics::AdjustContextMenu (app/core/
+// page_basics.h) and the routing below, so every "open link in ..." lands
+// in a Veyra window of the right kind, never in a Chrome window, plus the
+// "Block dialogs from this page" switch (UI-032) and sidebar drops.
+//
+// Covers: CTX-001, CTX-002, CTX-004, PRF-005, INC-001, DND-001, DND-002,
+// UI-032
+
+#include <chrono>
+#include <string>
+#include <vector>
+
+#include "app/core/basics_selftest.h"
+#include "app/core/internal_pages.h"
+#include "app/core/page_basics.h"
+#include "app/core/profile_hub.h"
+#include "app/core/url_input.h"
+#include "app/core/veyra_window.h"
+#include "include/base/cef_callback.h"
+#include "include/base/cef_logging.h"
+#include "include/cef_command_ids.h"
+#include "include/cef_request_context.h"
+#include "include/wrapper/cef_closure_task.h"
+#include "include/wrapper/cef_helpers.h"
+
+namespace veyra {
+
+BasicsTestHooks& BasicsTest() {
+  static BasicsTestHooks hooks;
+  return hooks;
+}
+
+namespace {
+
+using page_basics::MenuModel;
+
+// page_basics::MenuModel over a CefMenuModel.
+class CefMenu : public MenuModel {
+ public:
+  explicit CefMenu(CefRefPtr<CefMenuModel> model) : model_(model) {}
+  size_t Count() const override { return model_->GetCount(); }
+  int IdAt(size_t i) const override { return model_->GetCommandIdAt(i); }
+  Kind KindAt(size_t i) const override {
+    switch (model_->GetTypeAt(i)) {
+      case MENUITEMTYPE_SEPARATOR: return Kind::kSeparator;
+      case MENUITEMTYPE_SUBMENU: return Kind::kSubMenu;
+      case MENUITEMTYPE_CHECK: return Kind::kCheck;
+      case MENUITEMTYPE_RADIO: return Kind::kRadio;
+      default: return Kind::kCommand;
+    }
+  }
+  std::unique_ptr<MenuModel> SubMenuAt(size_t i) override {
+    CefRefPtr<CefMenuModel> sub = model_->GetSubMenuAt(i);
+    return sub ? std::make_unique<CefMenu>(sub) : nullptr;
+  }
+  void RemoveAt(size_t i) override { model_->RemoveAt(i); }
+  // CEF's Insert*At refuse index == count: append there.
+  void InsertItemAt(size_t i, int id, const std::string& label) override {
+    if (i >= Count()) {
+      model_->AddItem(id, label);
+    } else {
+      model_->InsertItemAt(i, id, label);
+    }
+  }
+  void InsertSeparatorAt(size_t i) override {
+    if (i >= Count()) {
+      model_->AddSeparator();
+    } else {
+      model_->InsertSeparatorAt(i);
+    }
+  }
+  std::unique_ptr<MenuModel> InsertSubMenuAt(size_t i, int id, const std::string& label) override {
+    CefRefPtr<CefMenuModel> sub =
+        i >= Count() ? model_->AddSubMenu(id, label) : model_->InsertSubMenuAt(i, id, label);
+    return sub ? std::make_unique<CefMenu>(sub) : nullptr;
+  }
+  std::string LabelAt(size_t i) const override { return model_->GetLabelAt(i).ToString(); }
+  void SetLabelAt(size_t i, const std::string& label) override { model_->SetLabelAt(i, label); }
+
+ private:
+  CefRefPtr<CefMenuModel> model_;
+};
+
+// "id|label|flags" lines of |model| (submenus indented), for the test.
+void DescribeMenu(CefRefPtr<CefMenuModel> model, int depth, std::string* out) {
+  for (size_t i = 0; i < model->GetCount(); ++i) {
+    out->append(std::string(depth * 2, ' '));
+    if (model->GetTypeAt(i) == MENUITEMTYPE_SEPARATOR) {
+      out->append("-\n");
+      continue;
+    }
+    out->append(std::to_string(model->GetCommandIdAt(i)) + "|" +
+                model->GetLabelAt(i).ToString() + "|" +
+                (model->IsEnabledAt(i) ? "" : "disabled") + "\n");
+    if (model->GetTypeAt(i) == MENUITEMTYPE_SUBMENU) {
+      if (CefRefPtr<CefMenuModel> sub = model->GetSubMenuAt(i)) DescribeMenu(sub, depth + 1, out);
+    }
+  }
+}
+
+const char* TargetName(page_basics::LinkTarget target) {
+  using page_basics::LinkTarget;
+  switch (target) {
+    case LinkTarget::kForegroundTab: return "foreground-tab";
+    case LinkTarget::kBackgroundTab: return "background-tab";
+    case LinkTarget::kNewWindow: return "new-window";
+    case LinkTarget::kPrivateWindow: return "private-window";
+    default: return "default";
+  }
+}
+
+// How long after a drag entered the sidebar a navigation of the sidebar
+// counts as that drop (Chromium navigates on drop; the drag itself can
+// take a while).
+constexpr int64_t kSidebarDropWindowMs = 120 * 1000;
+
+int64_t NowMs() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+
+}  // namespace
+
+// static
+void VeyraWindow::ApplyPageDefaults(CefRefPtr<CefRequestContext> context) {
+  if (!context) return;
+  // CTX-002: spelling is checked by the OS (Windows Spell Checking API,
+  // Chromium's default on Windows; Hunspell elsewhere), never by Google's
+  // "enhanced spell check", which sends typed text to Google. The menu item
+  // that turns it on is removed (page_basics::IsRemovedChromeCommand); this
+  // also switches it off in a profile where it was on.
+  CefRefPtr<CefValue> no = CefValue::Create();
+  no->SetBool(false);
+  CefString error;
+  if (!context->CanSetPreference("spellcheck.use_spelling_service") ||
+      !context->SetPreference("spellcheck.use_spelling_service", no, error)) {
+    LOG(ERROR) << "Cannot set spellcheck.use_spelling_service: " << error.ToString();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Context menus
+
+void VeyraWindow::OnBeforeContextMenu(CefRefPtr<CefBrowser> browser,
+                                      CefRefPtr<CefFrame> frame,
+                                      CefRefPtr<CefContextMenuParams> params,
+                                      CefRefPtr<CefMenuModel> model) {
+  CEF_REQUIRE_UI_THREAD();
+  if (VeyraWindow* owner = MovedTabOwner(browser)) {
+    return owner->OnBeforeContextMenu(browser, frame, params, model);
+  }
+  // The sidebar keeps CEF's menu for its text fields (App.svelte suppresses
+  // it elsewhere).
+  if (IsUiBrowser(browser)) return;
+  Tab* tab = FindTabByBrowser(browser);
+
+  page_basics::ContextMenuInput input;
+  const int flags = params->GetTypeFlags();
+  const std::string link = params->GetLinkUrl().ToString();
+  input.has_link = (flags & CM_TYPEFLAG_LINK) && !link.empty();
+  input.link_openable = page_basics::IsOpenableLinkUrl(link);
+  input.selection = params->GetSelectionText().ToString();
+  input.engine_name = page_basics::EngineNameFromTemplate(
+      profile_->search_template().empty() ? std::string(kDefaultSearchTemplate)
+                                          : profile_->search_template());
+  input.in_frame = (flags & CM_TYPEFLAG_FRAME) != 0;
+  input.is_private = is_private_;
+  // PRF-005: the other profiles (every profile from a private window: its
+  // links open in a normal window of that profile).
+  menu_profiles_.clear();
+  for (const profiles::Profile& p : ProfileHub::Get().store().profiles()) {
+    if (!is_private_ && p.id == profile_->id()) continue;
+    menu_profiles_.push_back({p.id, p.name});
+  }
+  input.profiles = menu_profiles_;
+  if (tab) {
+    auto it = dialog_guards_.find(tab->id);
+    if (it != dialog_guards_.end()) {
+      input.page_had_dialog = it->second.page_had_dialog();
+      input.dialogs_blocked = it->second.blocked();
+    }
+  }
+  BasicsTestHooks& test = BasicsTest();
+  if (test.active) {
+    test.raw_menu.clear();
+    DescribeMenu(model, 0, &test.raw_menu);
+  }
+  CefMenu menu(model);
+  page_basics::AdjustContextMenu(menu, input);
+
+  if (test.active) {
+    ++test.menus_seen;
+    test.last_menu.clear();
+    DescribeMenu(model, 0, &test.last_menu);
+    test.last_menu_flags = flags;
+    test.last_misspelled = params->GetMisspelledWord().ToString();
+    std::vector<CefString> suggestions;
+    params->GetDictionarySuggestions(suggestions);
+    test.last_suggestions.clear();
+    for (const CefString& s : suggestions) test.last_suggestions.push_back(s.ToString());
+    test.last_spellcheck_enabled = params->IsSpellCheckEnabled();
+  }
+}
+
+bool VeyraWindow::RunContextMenu(CefRefPtr<CefBrowser> browser,
+                                 CefRefPtr<CefFrame> frame,
+                                 CefRefPtr<CefContextMenuParams> params,
+                                 CefRefPtr<CefMenuModel> model,
+                                 CefRefPtr<CefRunContextMenuCallback> callback) {
+  // Chromium shows its native menu (themed by the OS, keyboard navigable:
+  // CTX-004). Only the test picks an item programmatically instead.
+  BasicsTestHooks& test = BasicsTest();
+  if (!test.active || test.menu_command == 0 || IsUiBrowser(browser)) return false;
+  if (test.menu_command > 0 && test.menu_delay_ms > 0) {
+    // Items Chromium fills in later (the OS spell checker's suggestions
+    // arrive asynchronously).
+    CefPostDelayedTask(TID_UI, base::BindOnce([](CefRefPtr<CefRunContextMenuCallback> cb, int id) {
+                         cb->Continue(id, EVENTFLAG_NONE);
+                       }, callback, test.menu_command),
+                       test.menu_delay_ms);
+  } else if (test.menu_command > 0) {
+    callback->Continue(test.menu_command, EVENTFLAG_NONE);
+  } else {
+    callback->Cancel();
+  }
+  return true;
+}
+
+bool VeyraWindow::OnContextMenuCommand(CefRefPtr<CefBrowser> browser,
+                                       CefRefPtr<CefFrame> frame,
+                                       CefRefPtr<CefContextMenuParams> params,
+                                       int command_id,
+                                       EventFlags event_flags) {
+  CEF_REQUIRE_UI_THREAD();
+  if (VeyraWindow* owner = MovedTabOwner(browser)) {
+    return owner->OnContextMenuCommand(browser, frame, params, command_id, event_flags);
+  }
+  if (IsUiBrowser(browser)) return false;
+  Tab* tab = FindTabByBrowser(browser);
+  bool handled = true;
+  switch (command_id) {
+    case page_basics::kCmdSearchSelection: {
+      // The profile's default engine (OMN-005), like a search typed into
+      // the address field.
+      const std::string url = Resolve(params->GetSelectionText().ToString(), /*force_search=*/true);
+      if (!url.empty()) NewTab(url, /*activate=*/true);
+      break;
+    }
+    case page_basics::kCmdViewSource:
+    case page_basics::kCmdViewFrameSource: {
+      const std::string url = (command_id == page_basics::kCmdViewSource ? params->GetPageUrl()
+                                                                         : params->GetFrameUrl())
+                                  .ToString();
+      // Never for internal pages (their source is Veyra's, and tabs may not
+      // load veyra:// from web content anyway).
+      if (!url.empty() && !IsVeyraUrl(url)) NewTab("view-source:" + url, /*activate=*/true);
+      break;
+    }
+    case page_basics::kCmdBlockDialogs:
+    case page_basics::kCmdAllowDialogs:
+      if (tab) {
+        page_basics::DialogGuard& guard = dialog_guards_[tab->id];
+        if (command_id == page_basics::kCmdBlockDialogs) {
+          guard.Block();
+        } else {
+          guard.Allow();
+        }
+      }
+      break;
+    default:
+      if (const int64_t profile_id =
+              page_basics::ProfileForCommand(command_id, menu_profiles_)) {
+        OpenUrlInProfile(params->GetLinkUrl().ToString(), profile_id);
+      } else {
+        handled = false;  // Chromium's own item.
+      }
+      break;
+  }
+  if (handled) ++BasicsTest().veyra_commands_run;
+  return handled;
+}
+
+void VeyraWindow::OpenUrlInProfile(const std::string& url, int64_t profile_id) {
+  if (!page_basics::IsOpenableLinkUrl(url)) return;
+  // A new tab in the profile's most recent normal window, else a new window
+  // of that profile (PRF-002, PRF-005). Posted: the menu is still closing.
+  CefPostTask(TID_UI, base::BindOnce(
+                          [](std::string target, int64_t id) {
+                            BrowserProfile* profile = ProfileHub::Get().Find(id);
+                            if (!profile) return;
+                            if (VeyraWindow* w = NormalWindowOf(profile)) {
+                              w->NewTab(target, /*activate=*/true);
+                              if (w->window_) w->window_->Activate();
+                            } else {
+                              Create({target}, 0, /*is_private=*/false, id);
+                            }
+                          },
+                          url, profile_id));
+  BasicsTest().routed.push_back("profile:" + std::to_string(profile_id) + "|" + url);
+}
+
+void VeyraWindow::OpenUrlInPrivateWindow(const std::string& url) {
+  // The most recently active private window of this profile, else a new one
+  // (INC-001: the page never touches a normal window).
+  CefPostTask(TID_UI, base::BindOnce(
+                          [](std::string target, int64_t profile_id) {
+                            VeyraWindow* best = nullptr;
+                            for (VeyraWindow* w : LiveWindows()) {
+                              if (!w->is_private_ || !w->window_ || w->closing_ ||
+                                  w->profile_->id() != profile_id) {
+                                continue;
+                              }
+                              if (!best || w->last_active_seq_ > best->last_active_seq_) best = w;
+                            }
+                            if (best) {
+                              best->NewTab(target, /*activate=*/true);
+                              best->window_->Activate();
+                            } else {
+                              Create({target}, 0, /*is_private=*/true, profile_id);
+                            }
+                          },
+                          url, profile_->id()));
+}
+
+bool VeyraWindow::OnOpenURLFromTab(CefRefPtr<CefBrowser> browser,
+                                   CefRefPtr<CefFrame> frame,
+                                   const CefString& target_url,
+                                   CefRequestHandler::WindowOpenDisposition target_disposition,
+                                   bool user_gesture) {
+  CEF_REQUIRE_UI_THREAD();
+  if (VeyraWindow* owner = MovedTabOwner(browser)) {
+    return owner->OnOpenURLFromTab(browser, frame, target_url, target_disposition, user_gesture);
+  }
+  const std::string url = target_url.ToString();
+  if (IsUiBrowser(browser)) {
+    // DND-001: a link or file dropped onto the sidebar (Chromium navigates
+    // the drop target to it). The sidebar never navigates to web pages on
+    // its own, so only right after a drag entered it.
+    const bool dropped = sidebar_drag_entered_ms_ != 0 &&
+                         NowMs() - sidebar_drag_entered_ms_ < kSidebarDropWindowMs;
+    if (dropped && page_basics::IsOpenableLinkUrl(url)) {
+      sidebar_drag_entered_ms_ = 0;
+      NewTab(url, /*activate=*/true);
+      BasicsTest().routed.push_back("sidebar-drop|" + url);
+    }
+    return true;  // The sidebar itself only ever shows veyra://ui.
+  }
+  const page_basics::LinkTarget target = page_basics::RouteDisposition(
+      static_cast<page_basics::Disposition>(target_disposition));
+  if (target == page_basics::LinkTarget::kDefault || url.empty()) return false;
+  // Web content never opens internal pages (SEC-006); OnBeforeBrowse would
+  // block them in the new tab anyway.
+  if (IsVeyraUrl(url)) return true;
+  BasicsTest().routed.push_back(std::string(TargetName(target)) + "|" + url);
+  using page_basics::LinkTarget;
+  switch (target) {
+    case LinkTarget::kForegroundTab:
+    case LinkTarget::kBackgroundTab:
+      // Without this Chromium opens a Chrome window of its own (adopted as
+      // a tab afterwards by veyra_app.cc's AdoptingClient, with a flash).
+      NewTab(url, target == LinkTarget::kForegroundTab);
+      break;
+    case LinkTarget::kNewWindow:
+      CefPostTask(TID_UI, base::BindOnce(
+                              [](std::string u, bool priv, int64_t id) {
+                                Create({u}, 0, priv, id);
+                              },
+                              url, is_private_, profile_->id()));
+      break;
+    case LinkTarget::kPrivateWindow:
+      OpenUrlInPrivateWindow(url);
+      break;
+    default:
+      return false;
+  }
+  return true;
+}
+
+bool VeyraWindow::OnDragEnter(CefRefPtr<CefBrowser> browser,
+                              CefRefPtr<CefDragData> drag_data,
+                              CefDragHandler::DragOperationsMask mask) {
+  if (IsUiBrowser(browser)) {
+    sidebar_drag_entered_ms_ = NowMs();
+    ++BasicsTest().sidebar_drag_enters;
+  }
+  return false;  // Chromium's handling (pages get their drop events).
+}
+
+// ---------------------------------------------------------------------------
+// JavaScript dialogs (UI-032)
+
+bool VeyraWindow::OnJSDialog(CefRefPtr<CefBrowser> browser,
+                             const CefString& origin_url,
+                             JSDialogType dialog_type,
+                             const CefString& message_text,
+                             const CefString& default_prompt_text,
+                             CefRefPtr<CefJSDialogCallback> callback,
+                             bool& suppress_message) {
+  if (VeyraWindow* owner = MovedTabOwner(browser)) {
+    return owner->OnJSDialog(browser, origin_url, dialog_type, message_text,
+                             default_prompt_text, callback, suppress_message);
+  }
+  BasicsTestHooks& test = BasicsTest();
+  ++test.js_dialogs;
+  test.last_dialog_origin = origin_url.ToString();
+  if (Tab* tab = FindTabByBrowser(browser)) {
+    if (dialog_guards_[tab->id].ShouldSuppress()) {
+      // CEF's way to drop it: the page sees alert() return at once,
+      // confirm() false, prompt() null (and Chromium's abuse heuristics see
+      // a suppressed dialog).
+      suppress_message = true;
+      ++test.js_dialogs_suppressed;
+      return false;
+    }
+  }
+  if (test.active && test.auto_answer_dialogs) {
+    callback->Continue(true, CefString());  // The test's "OK".
+    return true;
+  }
+  // Chromium's tab-modal dialog: drawn inside the tab (never over the
+  // sidebar or the title strip, so it cannot pass for browser UI), titled
+  // "<origin> says"; other tabs and the sidebar stay usable.
+  return false;
+}
+
+bool VeyraWindow::OnBeforeUnloadDialog(CefRefPtr<CefBrowser> browser,
+                                       const CefString& message_text,
+                                       bool is_reload,
+                                       CefRefPtr<CefJSDialogCallback> callback) {
+  ++BasicsTest().before_unload_dialogs;
+  if (BasicsTest().active && BasicsTest().auto_leave_unload) {
+    callback->Continue(true, CefString());  // The test's "Leave".
+    return true;
+  }
+  return false;  // Chromium's own "Leave site?" dialog.
+}
+
+void VeyraWindow::OnDialogClosed(CefRefPtr<CefBrowser> browser) {
+  ++BasicsTest().dialogs_closed;
+}
+
+void VeyraWindow::NotePageOrigin(int tab_id, const std::string& url) {
+  // UI-032: a block lasts while the tab stays on the origin.
+  auto it = dialog_guards_.find(tab_id);
+  const std::string origin = page_basics::OriginOf(url);
+  if (it != dialog_guards_.end()) {
+    it->second.OnNavigated(origin);
+  } else if (!origin.empty()) {
+    dialog_guards_[tab_id].OnNavigated(origin);
+  }
+}
+
+bool VeyraWindow::ToggleDialogBlockForActiveTab() {
+  Tab* tab = ActiveTab();
+  if (!tab || !tab->browser) return false;
+  page_basics::DialogGuard& guard = dialog_guards_[tab->id];
+  if (guard.blocked()) {
+    guard.Allow();
+  } else {
+    guard.Block();
+  }
+  return true;
+}
+
+bool VeyraWindow::AreDialogsBlocked(int tab_id) const {
+  auto it = dialog_guards_.find(tab_id);
+  return it != dialog_guards_.end() && it->second.blocked();
+}
+
+// ---------------------------------------------------------------------------
+// File dialogs: tests only
+
+CefRefPtr<CefDialogHandler> VeyraWindow::GetDialogHandler() {
+  // Chromium's native file dialogs in normal use; the test records and
+  // cancels them so no dialog waits for a click.
+  return BasicsTest().active ? this : nullptr;
+}
+
+bool VeyraWindow::OnFileDialog(CefRefPtr<CefBrowser> browser,
+                               FileDialogMode mode,
+                               const CefString& title,
+                               const CefString& default_file_path,
+                               const std::vector<CefString>& accept_filters,
+                               const std::vector<CefString>& accept_extensions,
+                               const std::vector<CefString>& accept_descriptions,
+                               CefRefPtr<CefFileDialogCallback> callback) {
+  if (!BasicsTest().active) return false;
+  BasicsTest().file_dialogs.push_back(std::to_string(mode) + "|" +
+                                      default_file_path.ToString());
+  callback->Cancel();
+  return true;
+}
+
+}  // namespace veyra

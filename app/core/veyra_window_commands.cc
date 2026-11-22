@@ -301,6 +301,12 @@ const std::vector<VeyraWindow::WindowCommand>& VeyraWindow::WindowCommands() {
         .keywords = "devtools inspect console debug", .keys = {"Cmd+Alt+I"},
         .win_keys = {"F12", "Ctrl+Shift+I"}},
        [](W& w) { w.ToggleDevTools(); return true; }},
+      // UI-032: stops (or allows again) the active page's JavaScript
+      // dialogs while the tab stays on its site. Usable while a dialog is
+      // open: the dialog is tab-modal, the palette is not.
+      {{.id = "page.toggleDialogs", .title = "Block or allow dialogs from this page",
+        .category = "Page", .keywords = "alert confirm prompt popup spam javascript"},
+       [](W& w) { return w.ToggleDialogBlockForActiveTab(); }},
 
       // Full screen (WIN-005, basic): the window covers the screen and the
       // sidebar is hidden; F11 (Ctrl+Cmd+F) or Esc leaves.

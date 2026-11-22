@@ -1,6 +1,8 @@
 # Veyra browser application.
 
 set(VEYRA_CORE_SRCS
+  core/basics_selftest.cc
+  core/basics_selftest.h
   core/error_pages.cc
   core/error_pages.h
   core/extension_popup.cc
@@ -11,6 +13,8 @@ set(VEYRA_CORE_SRCS
   core/internal_pages.h
   core/omnibox_selftest.cc
   core/memory_selftest.cc
+  core/page_basics.cc
+  core/page_basics.h
   core/palette_selftest.cc
   core/palette_window.cc
   core/palette_window.h
@@ -40,12 +44,14 @@ set(VEYRA_CORE_SRCS
   core/veyra_window_errors.cc
   core/veyra_window_frame.cc
   core/veyra_window_memory.cc
+  core/veyra_window_page.cc
   core/veyra_window_tabs.cc
   core/window_layout.cc
   core/window_layout.h
   core/window_selftest.cc
   platform/memory_pressure.h
   platform/network_status.h
+  platform/page_test.h
   platform/paths.h
   platform/tab_host.h
   platform/update_platform.h
@@ -63,6 +69,7 @@ set(VEYRA_PLATFORM_SRCS_WINDOWS
   main_win.cc
   platform/win/memory_pressure_win.cc
   platform/win/network_status_win.cc
+  platform/win/page_test_win.cc
   platform/win/paths_win.cc
   platform/win/tab_host_win.cc
   platform/win/update_platform_win.cc
@@ -72,6 +79,7 @@ set(VEYRA_PLATFORM_SRCS_MAC
   main_mac.mm
   platform/mac/memory_pressure_mac.mm
   platform/mac/network_status_mac.mm
+  platform/mac/page_test_mac.mm
   platform/mac/paths_mac.mm
   platform/mac/tab_host_mac.mm
   platform/mac/update_platform_mac.mm

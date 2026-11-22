@@ -67,6 +67,13 @@ window.cefQuery({
 Every command should go through the single command registry (ARC-006), so the keyboard shortcut,
 the menu and the sidebar run the same code.
 
+**Drops onto the sidebar (DND-001).** Plain text dropped onto the sidebar (outside its text fields) is sent as
+`tabs.new {"url": <text>}` (`src/lib/sidebarBasics.ts`, part of the lazy PanelChrome chunk): the native side treats
+it like address-field text (a URL opens, anything else searches with the profile's engine). Links and files need no
+command: the page leaves their drops alone, Chromium navigates the drop target to them, and the native side opens
+that URL in a new tab instead (`OnOpenURLFromTab` of the sidebar browser, accepted only within two minutes after a
+drag entered the sidebar, `CefDragHandler::OnDragEnter`; http(s), ftp and file URLs only).
+
 ### 3.2 Tab panel and title area (VT-002, WIN-002, OSW-001)
 
 | `cmd` | `args` | Effect | Validation |
