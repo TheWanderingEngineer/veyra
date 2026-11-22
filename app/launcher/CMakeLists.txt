@@ -18,7 +18,12 @@ add_executable(veyra_launcher WIN32
   launcher.h
   installer_win.cc
   "${CMAKE_SOURCE_DIR}/app/platform/update_platform.h"
-  "${CMAKE_SOURCE_DIR}/app/platform/win/update_platform_win.cc")
+  "${CMAKE_SOURCE_DIR}/app/platform/win/update_platform_win.cc"
+  # Default Apps registration, AppUserModelID (OSW-009, ONB-003, OSW-006).
+  "${CMAKE_SOURCE_DIR}/app/platform/shell_integration.h"
+  "${CMAKE_SOURCE_DIR}/app/platform/win/shell_integration_win.cc"
+  "${CMAKE_SOURCE_DIR}/app/services/shell/shell_registration.h"
+  "${CMAKE_SOURCE_DIR}/app/services/shell/shell_registration.cc")
 SET_EXECUTABLE_TARGET_PROPERTIES(veyra_launcher)
 target_include_directories(veyra_launcher PRIVATE "${CMAKE_SOURCE_DIR}" "${VEYRA_GENERATED_DIR}")
 # delayimp: CEF's executable link flags delay-load system DLLs.

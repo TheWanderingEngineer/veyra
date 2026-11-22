@@ -5,6 +5,9 @@
 
 #include "app/core/settings.h"
 #include "app/core/veyra_app.h"
+#include "app/features/defaultbrowser/defaultbrowser.h"
+#include "app/platform/shell_integration.h"
+#include "app/services/shell/shell_registration.h"
 #include "include/cef_command_line.h"
 #include "include/cef_sandbox_win.h"
 #include "include/cef_version_info.h"
@@ -24,6 +27,17 @@ int RunMain(HINSTANCE instance, void* sandbox_info) {
 
   CefSettings settings;
   veyra::ConfigureCefSettings(settings, command_line);
+  // Taskbar / Start identity of an installed copy, before any window exists
+  // (OSW-004, OSW-006): the installer's Start-menu shortcut carries the same
+  // AppUserModelID. Test user data gets its own id (shell_registration.h).
+  // Build folders keep Windows' default (derived from the executable path),
+  // so a pinned build-folder veyra.exe still groups with its windows.
+  if (!veyra::defaultbrowser::InstalledLauncherPath().empty()) {
+    veyra::platform::SetProcessAppUserModelId(veyra::shell::AppUserModelIdFor(
+        command_line->HasSwitch(veyra::kUserDataDirSwitch)
+            ? CefString(&settings.root_cache_path).ToString()
+            : std::string()));
+  }
   // The bootstrap always provides sandbox info; never disable it (SEC-001).
   if (!sandbox_info) return 1;
 

@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <optional>
 #include <set>
+#include <string_view>
 #include <system_error>
 
 #include "app/platform/update_platform.h"
@@ -72,6 +73,29 @@ void CleanUp(const std::string& root, const std::vector<std::string>& keep) {
   // Leftover download of a browser that is gone (no resume across runs).
   std::error_code rm;
   fs::remove_all(fs::u8path(root) / update::kStagingDir, rm);
+}
+
+// Starts the browser like platform::LaunchDetached, plus " --single-argument
+// <raw>" at the end when the launcher itself got one: Chromium takes the rest
+// of its command line verbatim as one URL or path, so it must not be quoted.
+bool LaunchBrowser(const std::string& exe, const std::vector<std::string>& args,
+                   const std::wstring& single_argument, const std::string& working_dir) {
+  if (single_argument.empty()) return platform::LaunchDetached(exe, args, working_dir);
+  std::wstring cmd = Wide(update::BuildWindowsCommandLine(exe, args)) + L" --single-argument " +
+                     single_argument;
+  const std::wstring wexe = Wide(exe);
+  const std::wstring wdir = Wide(working_dir);
+  STARTUPINFOW si = {};
+  si.cb = sizeof(si);
+  PROCESS_INFORMATION pi = {};
+  if (!CreateProcessW(wexe.c_str(), cmd.data(), nullptr, nullptr, FALSE,
+                      CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP, nullptr,
+                      wdir.empty() ? nullptr : wdir.c_str(), &si, &pi)) {
+    return false;
+  }
+  CloseHandle(pi.hThread);
+  CloseHandle(pi.hProcess);
+  return true;
 }
 
 }  // namespace
@@ -150,7 +174,8 @@ std::vector<update::PublicKey> TrustedKeys(const std::vector<std::string>& args)
   return keys;
 }
 
-int RunLauncher(const std::string& root, const std::vector<std::string>& args) {
+int RunLauncher(const std::string& root, const std::vector<std::string>& args,
+                const std::wstring& single_argument) {
   const bool quiet = update::HasSwitch(args, "veyra-launcher-quiet");
   const fs::path rootp = fs::u8path(root);
   std::error_code ec;
@@ -210,9 +235,17 @@ int RunLauncher(const std::string& root, const std::vector<std::string>& args) {
   if (!in.browser_running) CleanUp(root, d.keep);
 
   const fs::path dir = rootp / update::kAppDir / d.launch;
-  const std::vector<std::string> forward =
+  std::vector<std::string> forward =
       update::WithoutSwitches(args, {"veyra-relaunch-after", "veyra-launcher-quiet"});
-  if (!platform::LaunchDetached(update::Utf8Path(dir / "veyra.exe"), forward, update::Utf8Path(dir))) {
+  // The browser starts in its version folder: a file named relative to the
+  // folder the launcher was started in gets its absolute path (ONB-003).
+  for (std::string& a : forward) {
+    if (a.empty() || a[0] == '-') continue;
+    const fs::path p = fs::u8path(a);
+    if (p.is_relative() && fs::exists(p, ec)) a = update::Utf8Path(fs::absolute(p, ec));
+  }
+  if (!LaunchBrowser(update::Utf8Path(dir / "veyra.exe"), forward, single_argument,
+                     update::Utf8Path(dir))) {
     Log(root, "cannot start app\\" + d.launch + "\\veyra.exe (error " +
                   std::to_string(GetLastError()) + ")");
     ShowMessage(quiet, "Veyra could not be started.", true);
@@ -229,9 +262,21 @@ int RunLauncher(const std::string& root, const std::vector<std::string>& args) {
 
 namespace {
 
-std::vector<std::string> Arguments() {
+// The arguments, and what follows "--single-argument" (Default Apps open
+// command, shell::OpenCommand): like Chromium, that rest of the command line
+// is one argument taken verbatim, never parsed for switches, so a link can
+// never turn into --uninstall or a browser switch.
+std::vector<std::string> Arguments(std::wstring* single_argument) {
+  std::wstring line = GetCommandLineW();
+  constexpr std::wstring_view kSingle = L" --single-argument";
+  const size_t pos = line.find(kSingle);
+  if (pos != std::wstring::npos &&
+      (pos + kSingle.size() == line.size() || line[pos + kSingle.size()] == L' ')) {
+    if (pos + kSingle.size() + 1 < line.size()) *single_argument = line.substr(pos + kSingle.size() + 1);
+    line.resize(pos);
+  }
   int argc = 0;
-  LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+  LPWSTR* argv = CommandLineToArgvW(line.c_str(), &argc);
   std::vector<std::string> out;
   for (int i = 1; argv && i < argc; ++i) out.push_back(veyra::launcher::Utf8(argv[i]));
   if (argv) LocalFree(argv);
@@ -258,7 +303,8 @@ std::optional<veyra::update::SetupTrailer> ReadTrailer(const std::string& self) 
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
   using namespace veyra;
-  const std::vector<std::string> args = Arguments();
+  std::wstring single_argument;
+  const std::vector<std::string> args = Arguments(&single_argument);
   const std::string self = platform::ExecutablePath();
   if (update::HasSwitch(args, "veyra-uninstall-stage2")) {
     return launcher::RunUninstallStage2(self, args);
@@ -266,5 +312,5 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
   if (update::HasSwitch(args, "uninstall")) return launcher::RunUninstall(self, args);
   if (const auto trailer = ReadTrailer(self)) return launcher::RunInstaller(self, *trailer, args);
   const std::string root = update::Utf8Path(std::filesystem::u8path(self).parent_path());
-  return launcher::RunLauncher(root, args);
+  return launcher::RunLauncher(root, args, single_argument);
 }

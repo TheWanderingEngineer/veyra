@@ -19,7 +19,9 @@
 #include <system_error>
 #include <vector>
 
+#include "app/platform/shell_integration.h"
 #include "app/platform/update_platform.h"
+#include "app/services/shell/shell_registration.h"
 #include "app/services/update/install_state.h"
 #include "app/services/update/manifest.h"
 #include "app/services/update/package.h"
@@ -111,6 +113,27 @@ bool CreateShortcut(const std::string& lnk, const std::string& target, const std
     link->SetWorkingDirectory(Wide(dir).c_str());
     link->SetDescription(L"Veyra - The web, quietly.");
     link->SetIconLocation(Wide(target).c_str(), 0);
+    // OSW-004 / OSW-006: the browser process uses the same AppUserModelID,
+    // so its windows group under this shortcut (and a pinned copy of it),
+    // and toasts can name Veyra as their sender.
+    IPropertyStore* store = nullptr;
+    if (SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&store)))) {
+      // PKEY_AppUserModel_ID (propkey.h), spelled out to avoid propsys.lib.
+      static const PROPERTYKEY kAppUserModelId = {
+          {0x9F4C2855, 0x9F79, 0x4B39, {0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3}}, 5};
+      const std::wstring id = Wide(shell::kAppUserModelId);
+      PROPVARIANT value;
+      PropVariantInit(&value);
+      value.pwszVal = static_cast<wchar_t*>(CoTaskMemAlloc((id.size() + 1) * sizeof(wchar_t)));
+      if (value.pwszVal) {
+        value.vt = VT_LPWSTR;
+        memcpy(value.pwszVal, id.c_str(), (id.size() + 1) * sizeof(wchar_t));
+        store->SetValue(kAppUserModelId, value);
+        store->Commit();
+      }
+      PropVariantClear(&value);
+      store->Release();
+    }
     IPersistFile* file = nullptr;
     if (SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&file)))) {
       ok = SUCCEEDED(file->Save(Wide(lnk).c_str(), TRUE));
@@ -172,10 +195,22 @@ bool WriteUninstallEntry(const std::string& subkey, const std::string& root,
   return ok;
 }
 
+// Where the Default Apps registration goes (OSW-009, ONB-003): the real
+// HKCU\Software for a normal install; --veyra-shell-root=<Software\...> if
+// given (tests use a Software\VeyraTest\... key); nothing for an install into
+// another root without it (--veyra-install-root, e.g. the update e2e test),
+// so a test install never shows up as the user's browser.
+std::string ShellRootForInstall(const std::vector<std::string>& args) {
+  const std::string root = update::SwitchValue(args, "veyra-shell-root");
+  if (!root.empty()) return shell::IsValidSoftwareRoot(root) ? root : std::string();
+  if (!update::SwitchValue(args, "veyra-install-root").empty()) return {};
+  return shell::kRealSoftwareRoot;
+}
+
 // The overrides an installed copy's uninstaller must reuse (tests).
 std::string OverrideArgs(const std::vector<std::string>& args) {
   std::string out;
-  for (const char* name : {"veyra-shortcut-dir", "veyra-uninstall-key"}) {
+  for (const char* name : {"veyra-shortcut-dir", "veyra-uninstall-key", "veyra-shell-root"}) {
     const std::string v = update::SwitchValue(args, name);
     if (!v.empty()) out += " " + update::QuoteWindowsArg("--" + std::string(name) + "=" + v);
   }
@@ -286,6 +321,19 @@ int RunInstaller(const std::string& self_path, const update::SetupTrailer& t,
   if (!WriteUninstallEntry(key, root, t.version, OverrideArgs(args))) {
     Log(root, "warning: cannot write the uninstall entry");
   }
+  // 6. Default Apps: browser capabilities, the VeyraHTML ProgID, "Open with"
+  //    (OSW-009, ONB-003). Windows 11 lets only the user pick the default.
+  const std::string shell_root = ShellRootForInstall(args);
+  if (shell_root.empty()) {
+    Log(root, update::SwitchValue(args, "veyra-shell-root").empty()
+                  ? "install into another root: Default Apps registration skipped"
+                  : "warning: invalid --veyra-shell-root: Default Apps registration skipped");
+  } else if (!platform::WriteRegistration(shell::BuildRegistration(root + "\\veyra.exe", shell_root))) {
+    Log(root, "warning: cannot write the Default Apps registration under HKCU\\" + shell_root);
+  } else {
+    if (shell_root == shell::kRealSoftwareRoot) platform::NotifyAssociationsChanged();
+    Log(root, "registered with Default Apps under HKCU\\" + shell_root);
+  }
   Log(root, "installed " + t.version + " into " + root);
 
   if (!update::HasSwitch(args, "veyra-no-launch")) {
@@ -331,7 +379,8 @@ int RunUninstall(const std::string& self_path, const std::vector<std::string>& a
                                   "--veyra-parent-pid=" + std::to_string(GetCurrentProcessId())};
   if (delete_data) stage2.push_back("--delete-user-data");
   if (quiet) stage2.push_back("--quiet");
-  for (const char* name : {"veyra-shortcut-dir", "veyra-uninstall-key", "veyra-user-data-dir"}) {
+  for (const char* name : {"veyra-shortcut-dir", "veyra-uninstall-key", "veyra-user-data-dir",
+                           "veyra-shell-root"}) {
     const std::string v = update::SwitchValue(args, name);
     if (!v.empty()) stage2.push_back("--" + std::string(name) + "=" + v);
   }
@@ -359,6 +408,17 @@ int RunUninstallStage2(const std::string& self_path, const std::vector<std::stri
     const std::string key = OrDefault(args, "veyra-uninstall-key", kDefaultUninstallKey);
     RegDeleteTreeW(HKEY_CURRENT_USER, Wide(key).c_str());
     RegDeleteKeyW(HKEY_CURRENT_USER, Wide(key).c_str());
+    // Default Apps registration (OSW-009), only if it belongs to this
+    // install: another copy (or a test install) never removes the entries
+    // of the real one.
+    const std::string shell_root = OrDefault(args, "veyra-shell-root", shell::kRealSoftwareRoot);
+    const std::string exe = update::Utf8Path(root / "veyra.exe");
+    if (shell::IsValidSoftwareRoot(shell_root) &&
+        shell::CommandTargets(
+            platform::ReadUserRegistryString(shell::ProgIdCommandKey(shell_root), ""), exe)) {
+      platform::RemoveRegistration(shell::BuildRegistration(exe, shell_root));
+      if (shell_root == shell::kRealSoftwareRoot) platform::NotifyAssociationsChanged();
+    }
     std::error_code ec;
     const std::string shortcut_dir = OrDefault(args, "veyra-shortcut-dir", DefaultShortcutDir());
     fs::remove(fs::u8path(shortcut_dir + "\\" + kShortcutName), ec);

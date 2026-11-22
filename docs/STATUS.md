@@ -8,8 +8,8 @@
 
 | Status | Rows |
 |---|---|
-| Planned | 322 |
-| In Progress | 207 |
+| Planned | 319 |
+| In Progress | 210 |
 | Implemented | 1 (PLT-001, Windows-only) |
 | Tested | 0 |
 | Experimental · Blocked · Won't Do | 0 |
@@ -293,7 +293,7 @@
 | NTP-003 | P1 | Three selectable NTP styles | In Progress | Win, Mac | tests/unit/newtab_config_test.cc; tests/unit/newtab_store_test.cc; tests/unit/newtab_shortcut_url_test.cc | Win: search + tiles (default), minimal, clock styles with tweaks; settings + customize panel. Mac: not compiled |
 | NTP-004 | P1 | Optional local NTP widgets | In Progress | Win, Mac | tests/unit/newtab_config_test.cc | Win: recently closed widget only; other widgets need sync / reading list / Shields stats |
 | NTP-005 | P2 | Custom URL as NTP | Planned | Win, Mac | — |  |
-| STR-001 | P0 | Startup options; clean NTP default | In Progress | Win, Mac | tests/unit/session_model_test.cc; tests/unit/session_store_test.cc | Win: clean NTP (default) / continue / specific pages; NTP "Restore previous session" (prominent after a crash). No pinned tabs yet |
+| STR-001 | P0 | Startup options; clean NTP default | In Progress | Win, Mac | tests/unit/session_model_test.cc; tests/unit/session_store_test.cc; tests/defaultbrowser/defaultbrowser_e2e.ps1 | Win: clean NTP (default) / continue / specific pages; NTP "Restore previous session" (prominent after a crash). Command-line URLs replace the NTP / startup pages, or join a restored session. No pinned tabs yet |
 | STR-002 | P0 | Continue where you left off | In Progress | Win, Mac | tests/unit/session_store_test.cc | Win: restores windows, tabs, active tab per window, every profile open at exit; no groups/pinned/bounds yet |
 
 ## 10.1 Bookmarks
@@ -816,8 +816,8 @@
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
 | ONB-001 | P1 | First-run onboarding flow | Planned | Win, Mac | — |  |
-| ONB-002 | P0 | Set as default browser flow | Planned | Win, Mac | — |  |
-| ONB-003 | P0 | Register URL and file handlers | Planned | Win, Mac | — |  |
+| ONB-002 | P0 | Set as default browser flow | In Progress | Win, Mac | tests/unit/shell_registration_test.cc; tests/defaultbrowser/defaultbrowser_e2e.ps1 | Win: Settings → Default browser shows the state (UserChoice http/https) and "Make default" opens ms-settings:defaultapps?registeredAppUser=Veyra; build folders explain the installer is needed; no startup prompt (first-run step waits for ONB-001). Picking Veyra in Windows Settings verified by hand only. macOS not built |
+| ONB-003 | P0 | Register URL and file handlers | In Progress | Win, Mac | tests/unit/shell_registration_test.cc; tests/unit/defaultbrowser_launch_args_test.cc; tests/defaultbrowser/defaultbrowser_e2e.ps1 | Win: installer registers http/https + .htm/.html/.pdf/.shtml/.svg/.webp/.xht/.xhtml (VeyraHTML, "Open with"); links/files open as tabs, validated (no veyra://, javascript:, ...); single instance per user data. No mailto: (not wanted). macOS not built |
 
 ## 22.13 Import
 
@@ -833,13 +833,13 @@
 |---|---|---|---|---|---|---|
 | OSW-001 | P0 | Live title-bar theme detection | In Progress | Win | tests/unit/window_layout_test.cc; tests/window/window_e2e.ps1 (--veyra-window-test) | Win: caption strip follows theme, private and profile tints live (frame.colors); DWM dark mode switched to match |
 | OSW-002 | P0 | Snap Layouts / Snap Groups | In Progress | Win | tests/unit/window_layout_test.cc; tests/window/window_e2e.ps1 (--veyra-window-test) | Win: HTMAXBUTTON hit-test enables Snap Layouts/Groups; not checked visually with a real mouse |
-| OSW-003 | P1 | Jump List | Planned | Win | — |  |
-| OSW-004 | P1 | Taskbar progress and identity | In Progress | Win | — | Win: taskbar download progress (DL-006), per-profile AppUserModelID (PRF-004); no thumbnails |
+| OSW-003 | P1 | Jump List | In Progress | Win | tests/unit/shell_registration_test.cc | Win: installed copies set "New window" / "New private window" tasks (launcher); none for build folders. No recently closed / frequently visited, not per profile. The jump list itself is checked by hand only |
+| OSW-004 | P1 | Taskbar progress and identity | In Progress | Win | tests/unit/shell_registration_test.cc; tests/defaultbrowser/defaultbrowser_e2e.ps1 | Win: taskbar download progress (DL-006); AppUserModelID Veyra.Browser on the Start-menu shortcut and the installed browser process; per-profile AppUserModelID (PRF-004); no thumbnails |
 | OSW-005 | P1 | SMTC integration | Planned | Win | — |  |
 | OSW-006 | P0 | Toast notifications with app identity | Planned | Win | — |  |
 | OSW-007 | P1 | Windows Hello re-authentication | Planned | Win | — |  |
 | OSW-008 | P1 | Respect focus assist, energy, metered | Planned | Win | — |  |
-| OSW-009 | P0 | Installer capabilities, clean uninstall | In Progress | Win | tests/unit/update_*_test.cc; tests/update/update_e2e.ps1 | Win: Start-menu shortcut, HKCU uninstall entry, uninstall keeps user data unless asked. No URL associations / Default Apps yet |
+| OSW-009 | P0 | Installer capabilities, clean uninstall | In Progress | Win | tests/unit/update_*_test.cc; tests/unit/shell_registration_test.cc; tests/update/update_e2e.ps1; tests/defaultbrowser/defaultbrowser_e2e.ps1 | Win: Start-menu shortcut, HKCU uninstall entry, Default Apps capabilities (StartMenuInternet, RegisteredApplications, VeyraHTML), uninstall removes them and keeps user data unless asked. e2e uses a test-named HKCU root; real install not tried yet |
 | OSW-010 | P2 | Windows Share UI | Planned | Win | — |  |
 
 ## 23.2 macOS

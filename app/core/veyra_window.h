@@ -107,6 +107,16 @@ class VeyraWindow : public CefWindowDelegate,
   // URL never lands in a normal window.
   static bool OpenUrlInActiveWindow(const std::string& url,
                                     CefRefPtr<CefRequestContext> context = nullptr);
+  // Opens URLs that came from outside Veyra (its command line, a link from
+  // another app, a second launch; app/features/defaultbrowser/
+  // launch_handler.cc) for |profile_id|: as tabs of the profile's most
+  // recently active normal window (a private window of it if |is_private|),
+  // the first one active and the window brought to the front; in a new
+  // window if it has none, if |new_window| or if |urls| is empty. The URLs
+  // must be validated already (launch::ParseLaunch).
+  static void OpenExternalUrls(const std::vector<std::string>& urls,
+                               int64_t profile_id, bool is_private,
+                               bool new_window);
   // True for the in-memory context of private windows (or any off-the-record
   // context): non-global with an empty cache path.
   static bool IsPrivateContext(CefRefPtr<CefRequestContext> context);

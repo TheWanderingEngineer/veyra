@@ -48,7 +48,7 @@ Facts that shaped the design:
 |---|---|---|
 | Inno Setup (per-user mode) | Mature, scriptable | Separate toolchain on the build machine; its own uninstaller and state; would duplicate what the launcher already does |
 | WiX / MSI per-user | Windows-native | Heavy, MSI per-user quirks; no benefit without signing |
-| **Self-extracting launcher (chosen)** | One binary: the launcher with the signed update package appended. Installs exactly the layout the updater maintains, verifies the payload with the same Ed25519 code, no new toolchain | URL associations / toast identity (OSW-006, OSW-009 capabilities) still to add |
+| **Self-extracting launcher (chosen)** | One binary: the launcher with the signed update package appended. Installs exactly the layout the updater maintains, verifies the payload with the same Ed25519 code, no new toolchain | URL associations and the shortcut's AppUserModelID written by the installer itself (added 2026-11-22, decision 8) |
 
 ### Ed25519 implementation
 
@@ -144,8 +144,13 @@ Facts that shaped the design:
    "Apps & features" entry (`Software\Microsoft\Windows\CurrentVersion\Uninstall\Veyra`). No admin rights (manifest
    `asInvoker`, so Windows' installer detection never elevates it). `veyra.exe --uninstall` removes the install root,
    the shortcut and the entry, and **keeps the user data unless asked** (`--delete-user-data` or the second
-   question in the dialog). URL associations / Default Apps registration (OSW-009) and the toast identity (OSW-006)
-   are not done yet.
+   question in the dialog). Since 2026-11-22 the installer also registers Veyra with Default Apps per user
+   (`Clients\StartMenuInternet\Veyra` with capabilities for http/https and .htm/.html/.pdf/.shtml/.svg/.webp/.xht/
+   .xhtml, `RegisteredApplications`, the `VeyraHTML` ProgID with `"<exe>" --single-argument %1`, "Open with"
+   values) and gives the shortcut the AppUserModelID `Veyra.Browser` (OSW-004, OSW-006 identity); the uninstaller
+   removes exactly those entries, and only when they point at the install being removed. A test install
+   (`--veyra-install-root`) registers nothing unless `--veyra-shell-root=<Software\...>` names a test key. Exact
+   keys: `docs/bridge/defaultbrowser.md`.
 9. **Version**: `project(veyra VERSION x.y.z)` in `CMakeLists.txt` is the single source (generated
    `veyra_build_config.h`); the about page, the update client, packages and the installer use it (UPD-008).
 10. **macOS plan (not built):** Sparkle 2 with an EdDSA-signed appcast served from the same feed host
