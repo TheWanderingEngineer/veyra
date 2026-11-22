@@ -1,13 +1,13 @@
 # ADR-0004: Updates, installer & signing
 
-- **Status:** **Accepted (Windows parts proposed for confirmation, 2026-11-22).**
+- **Status:** **Accepted** (all decisions confirmed by the developer on 2026-11-22; macOS part planned).
   - **Accepted (2026-11-21):** update feed and packages hosted **on the mini PC over Tailscale** (UPD-005);
     **unsigned (Windows) / ad-hoc signed (macOS)** builds for now with **mandatory Ed25519** update signatures
     (Q-05, UPD-010, OSM-009).
-  - **Implemented, awaiting the developer's confirmation (2026-11-22):** custom per-user updater on Windows
+  - **Accepted (2026-11-22), implemented:** custom per-user updater on Windows
     (launcher + versioned folders + pointer, crash-loop rollback), self-extracting per-user installer built from
     the launcher, Monocypher for Ed25519, zip/miniz packages, Stable/Dev channels, key handling (decisions 3-9 below).
-  - **Planned:** macOS with Sparkle 2 (decision 10), not built in Phase 2.
+  - **Accepted (2026-11-22), planned:** macOS with Sparkle 2 and the same key pair (decision 10), not built in Phase 2.
 - **Date:** 2026-11-21 (created), 2026-11-22 (Windows decisions, implementation)
 - **Deciders:** developer (owner)
 - **Related requirements:** UPD-001..UPD-011, PLT-006, OSW-006, OSW-009, OSM-009, SEC-008, SEC-043, ARC-007,
@@ -74,12 +74,12 @@ Facts that shaped the design:
 2. **Accepted:** builds are **unsigned on Windows** and **ad-hoc signed on macOS**; **Ed25519 signatures on
    manifests and packages are mandatory** and are the trust anchor. Revisit Authenticode and Apple Developer ID
    before Phase 7.
-3. **Windows updater: custom, per user** (needs confirmation). Components:
+3. **Windows updater: custom, per user** (accepted 2026-11-22). Components:
    - `veyra.exe` in the install root is the **launcher** (`app/launcher/`, no CEF): it applies a staged update,
      handles rollback and starts `app\<version>\veyra.exe` with the original arguments.
    - The browser's **update client** (`app/features/update/`, core in `app/services/update/`) checks, downloads,
      verifies, unpacks into a new version folder and marks it pending. It never touches the running version.
-4. **Install layout** (PLT-006, needs confirmation):
+4. **Install layout** (PLT-006, accepted 2026-11-22):
    ```
    %LOCALAPPDATA%\Programs\Veyra\       install root (FOLDERID_UserProgramFiles\Veyra, like other per-user apps)
      veyra.exe                          launcher / uninstaller (Start-menu target)
@@ -96,7 +96,7 @@ Facts that shaped the design:
    launch while it exists. The browser detects an installed copy only from this layout (its folder is named after
    its version, inside `app\`, next to `install.state`), so **build folders such as `out\win-x64-dev` never update
    and make no update requests**.
-5. **Atomic apply and rollback** (UPD-004, needs confirmation of N = 30 s and K = 3):
+5. **Atomic apply and rollback** (UPD-004, accepted 2026-11-22: N = 30 s, K = 3):
    - Staging: the package is unpacked into `app\<v>.partial\`, the completion marker is written, the folder is
      renamed to `app\<v>\` and only then `pending` is written (atomic rename). An interrupted staging leaves nothing
      the launcher would use.
@@ -129,7 +129,7 @@ Facts that shaped the design:
    - Channels: **Stable** and **Dev** (Dev gets builds first). Switching Dev → Stable does not downgrade: the copy
      stays on its version until Stable passes it.
    - Critical updates (`critical: true`) get a warning-coloured prompt in the sidebar besides the menu item.
-7. **Ed25519 keys** (needs confirmation): one signing key pair for all channels, generated offline with
+7. **Ed25519 keys** (accepted 2026-11-22): one signing key pair for all channels, generated offline with
    `veyra_release_tool keygen`. The **private key never enters the repository or the build machine's checkout**
    (keep it on an encrypted removable drive or a password manager attachment, plus one offline backup). The public
    key is committed in `resources/update/update_public_key.txt` and embedded at build time (up to two keys during a
@@ -137,7 +137,7 @@ Facts that shaped the design:
    update (fail closed); the UI says so. The test key used by `tests/update/update_e2e.ps1` is generated at test
    time and accepted only by builds with `VEYRA_UPDATE_TEST_HOOKS=ON` (dev/debug presets), never by
    `win-x64-release`.
-8. **Installer** (OSW-009, PLT-006, needs confirmation): `veyra-setup-<version>.exe` = launcher + package +
+8. **Installer** (OSW-009, PLT-006, accepted 2026-11-22): `veyra-setup-<version>.exe` = launcher + package +
    256-byte trailer; it verifies SHA-256 and the package signature before writing anything, unpacks the version
    folder, installs itself as the launcher, writes `install.state`, a per-user Start-menu shortcut and an HKCU
    "Apps & features" entry (`Software\Microsoft\Windows\CurrentVersion\Uninstall\Veyra`). No admin rights (manifest
