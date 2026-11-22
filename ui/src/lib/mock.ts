@@ -2,6 +2,7 @@
 // CEF message router injects, so the real bridge code path is exercised. Lives in its own lazily
 // imported chunk; it is only loaded when `window.cefQuery` is undefined (never inside CEF).
 // Note: the URL-vs-search decision below only imitates the native side for demo purposes.
+import { shieldsMock, shieldsSettings } from './shieldsMock';
 import type { CefQueryFn, CefQueryRequest, Extension, StateSnapshot, Tab } from './types';
 
 interface MockTab {
@@ -265,6 +266,27 @@ export function createMockCefQuery(): CefQueryFn {
       if (msg.cmd === 'events.subscribe') {
         if (req.persistent) subscribers.add(req);
         else req.onFailure(400, 'events.subscribe must be persistent');
+        return;
+      }
+      if (msg.cmd.startsWith('shields.')) {
+        // Feature command with a JSON reply (docs/bridge/shields.md); changes are broadcast like the real feature.
+        const active = tabs.find((t) => t.id === activeId);
+        const info = active ? { tabId: active.id, url: urlOf(active), private: isPrivate } : null;
+        try {
+          req.onSuccess(
+            JSON.stringify(
+              shieldsMock(msg.cmd, msg.args as Record<string, unknown>, info, () => {
+                emit({ event: 'shields.settingsChanged', data: shieldsSettings() });
+                if (info) {
+                  const t = shieldsMock('shields.get', {}, info) as Record<string, unknown>;
+                  emit({ event: 'shields.changed', data: { tabId: t.tabId, blocked: t.blocked, host: t.host, siteEnabled: t.siteEnabled, level: t.level } });
+                }
+              }),
+            ),
+          );
+        } catch (e) {
+          req.onFailure((e as { code?: number }).code ?? 500, String(e));
+        }
         return;
       }
       const error = handle(msg.cmd, msg.args as Record<string, unknown>);

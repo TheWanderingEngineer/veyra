@@ -26,6 +26,10 @@ PRINT_CEF_CONFIG()
 # Pinned amalgamation, SHA3-256 verified (BLD-005); static target veyra_sqlite.
 include(cmake/FetchSQLite.cmake)
 
+# --- Rust: Shields engine (adblock-rust, ADR-0005) ---------------------------
+# Pinned toolchain + Cargo.lock; static target veyra_shields_rust.
+include(cmake/Rust.cmake)
+
 # --- Veyra -----------------------------------------------------------------
 add_subdirectory(app)
 

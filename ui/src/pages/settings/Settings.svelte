@@ -13,6 +13,7 @@
     { id: 'startup', title: 'On startup' },
     { id: 'newtab', title: 'New tab page' },
     { id: 'privacy', title: 'Privacy' },
+    { id: 'shields', title: 'Shields' },
     { id: 'downloads', title: 'Downloads' },
     { id: 'about', title: 'About Veyra' },
   ] as const;
@@ -32,6 +33,8 @@
     { id: 'clear-history', section: 'privacy', text: 'Clear browsing history delete time range' },
     { id: 'clear-data', section: 'privacy', text: 'Clear cookies cache cached images files site data' },
     { id: 'excluded-sites', section: 'privacy', text: 'Sites never recorded excluded history exceptions' },
+    // The Shields section is one lazily loaded block (ShieldsSection.svelte): one entry finds all of it.
+    { id: 'shields-level', section: 'shields', text: 'Ads trackers blocker blocking level cookie banners filter lists tracking parameters Global Privacy Control GPC allowlist blocklist import export' },
     { id: 'download-folder', section: 'downloads', text: 'Download location folder directory save' },
     { id: 'download-ask', section: 'downloads', text: 'Ask where to save each file' },
     { id: 'version', section: 'about', text: 'Version Veyra Chromium CEF' },
@@ -275,6 +278,12 @@
     pending = null;
     if (result) say(result, error);
   }
+
+  // ------------------------------------------------------------------ shields
+
+  // The whole section is a lazily loaded chunk (page JS budget): ShieldsSection.svelte.
+  let Shields = $state.raw<typeof import('./ShieldsSection.svelte').default | null>(null);
+  void import('./ShieldsSection.svelte').then((m) => (Shields = m.default));
 
   // ------------------------------------------------------------------ keyboard
 
@@ -541,6 +550,14 @@
             </div>
           {/if}
         </div>
+      </section>
+    {/if}
+
+    <!-- ============================================================ Shields (lazily loaded) -->
+    {#if show('shields')}
+      <section id="shields" aria-labelledby="shields-title">
+        <h2 id="shields-title">Shields</h2>
+        {#if Shields}<Shields />{/if}
       </section>
     {/if}
 

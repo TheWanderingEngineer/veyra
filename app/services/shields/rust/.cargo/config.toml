@@ -1,0 +1,7 @@
+# CEF and Veyra link the static MSVC runtime (/MT): the Rust static library
+# must use it too, or the final link mixes CRTs.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

@@ -50,6 +50,8 @@ On macOS the helper processes are the standard CEF helper app bundles inside `Ve
 |---|---|
 | `app/core/` | AppController, WindowManager, TabModel, ProfileManager, CommandRegistry (ARC-006), SessionService, SettingsService |
 | `app/services/` | bookmarks, history, downloads, reading_list, shields, sync_client, ai, translate, updater, passwords, themes, permissions â€” behind interfaces, testable without CEF (ARC-011) |
+| `app/services/shields/` (+ `rust/`), `app/features/shields/` | Shields (ADR-0005, as built): CEF-free engine service over Brave's adblock-rust (Rust crate with a C ABI, built by `cmake/Rust.cmake`), list catalog / preprocessor / update policy; the `shields` feature (request handler, cosmetic injection, list updater, per-site settings, bridge `docs/bridge/shields.md`) |
+| `resources/shields/` | Bundled filter-list snapshot (`lists/*.txt`, `snapshot.json`), copied next to the binaries (`<exe dir>/resources/shields`, macOS `Contents/Resources/shields`) |
 | `app/ui_host/` | CEF Views windows, browser views, UI bridge (message router handlers) |
 | `app/platform/win/`, `app/platform/mac/` | OS-specific code behind interfaces with stubs (PLT-008); Objective-C++ only in `mac/` (BLD-001). `platform/linux/` later (PLT-010) |
 | `app/resources/` | Icons (generated from `branding/`, THM-012), packed UI bundle, default filter-list snapshot |
@@ -72,6 +74,7 @@ Build: CMake â‰¥ 3.28 + Ninja with presets `win-x64-{debug,release}`, `mac-a
 | Secrets (sync keys, AI API keys, vault key) | OS keystore (ARC-022) | DPAPI / Credential Manager | Keychain |
 | Logs, crash dumps | Rotated local files (REL-007, SES-010) | `%LOCALAPPDATA%\Veyra\Logs`, `â€¦\Veyra\Crashpad` | under `~/Library/â€¦/Veyra/Logs`, `â€¦/Veyra/Crashpad` (exact base dir TBD in Phase 1) |
 | Private windows | In-memory request context, nothing on disk (ARC-008, INC-001) | â€” | â€” |
+| Shields engine cache and downloaded filter lists | Process-wide, shared by every profile (SHLD-008) | `<User Data>\Shields\` (`engine-*.dat`, `lists\`, `state.tsv`) | `<base dir>/Shields/` |
 | App install | Per-user, no admin (PLT-006) | `%LOCALAPPDATA%\â€¦\Veyra` (exact path per ADR-0004) | `/Applications/Veyra.app` or `~/Applications` |
 
 Each profile has its own `CefRequestContext` (ARC-008). Sync server data lives on a named Docker volume on the mini PC (SRV-002), reachable only over Tailscale (SRV-003); the signed update feed is served from the same box (UPD-005).

@@ -1270,9 +1270,13 @@ void VeyraWindow::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
 void VeyraWindow::OnLoadStart(CefRefPtr<CefBrowser> browser,
                               CefRefPtr<CefFrame> frame,
                               TransitionType transition_type) {
-  if (!frame->IsMain()) return;
   Tab* tab = FindTabByBrowser(browser);
   if (!tab || tab->closing) return;
+  if (!frame->IsMain()) {
+    const TabInfo info = MakeTabInfo(*tab);
+    NotifyFeatures([&](Feature& f) { f.OnFrameLoadStart(info, frame); });
+    return;
+  }
   tab->url = frame->GetURL().ToString();
   const unsigned tt = static_cast<unsigned>(transition_type);
   NavigationKind kind = NavigationKind::kOther;
@@ -1298,6 +1302,7 @@ void VeyraWindow::OnLoadStart(CefRefPtr<CefBrowser> browser,
   }
   const TabInfo info = MakeTabInfo(*tab);
   NotifyFeatures([&](Feature& f) { f.OnTabNavigated(info, kind); });
+  NotifyFeatures([&](Feature& f) { f.OnFrameLoadStart(info, frame); });
 }
 
 void VeyraWindow::OnLoadingStateChange(CefRefPtr<CefBrowser> browser,

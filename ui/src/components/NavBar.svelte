@@ -3,6 +3,7 @@
   import BookmarkStar from './bookmarks/BookmarkStar.svelte';
   import DownloadsButton from './downloads/DownloadsButton.svelte';
   import MainMenu from './menu/MainMenu.svelte';
+  import ShieldsButton from './shields/ShieldsButton.svelte';
   import { send, ui } from '../lib/store.svelte';
 
   const hasTab = $derived(ui.activeId !== null);
@@ -43,6 +44,7 @@
   <!-- Right end of the row: downloads (DL-005, only while there are recent
        downloads), bookmark star (BMK-001, Ctrl+D), main menu (UI-050). -->
   <span class="spacer"></span>
+  <ShieldsButton />
   <DownloadsButton />
   <BookmarkStar />
   <MainMenu />

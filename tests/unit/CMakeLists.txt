@@ -16,10 +16,28 @@ set(VEYRA_UNIT_TEST_SRCS
 add_executable(veyra_unit_tests ${VEYRA_UNIT_TEST_SRCS})
 SET_EXECUTABLE_TARGET_PROPERTIES(veyra_unit_tests)
 target_include_directories(veyra_unit_tests PRIVATE "${CMAKE_SOURCE_DIR}" "${CEF_ROOT}")
-target_link_libraries(veyra_unit_tests cef_gtest veyra_sqlite)
+target_link_libraries(veyra_unit_tests cef_gtest veyra_sqlite veyra_shields_rust)
+add_dependencies(veyra_unit_tests veyra_shields_rust_build)
+# Shields tests load the bundled filter lists from the source tree.
+target_compile_definitions(veyra_unit_tests PRIVATE
+  "VEYRA_SHIELDS_RESOURCES=\"${CMAKE_SOURCE_DIR}/resources/shields\"")
 if(OS_WINDOWS)
   # Console test runner (CEF's defaults target the GUI subsystem).
   set_target_properties(veyra_unit_tests PROPERTIES WIN32_EXECUTABLE FALSE)
 endif()
 
 add_test(NAME veyra_unit_tests COMMAND veyra_unit_tests)
+
+# Shields engine benchmark (SHLD-008; results in docs/adr/0005). Not a test:
+# run out/<preset>/tests/unit/veyra_shields_bench.exe by hand.
+file(GLOB VEYRA_SHIELDS_SERVICE_SRCS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/app/services/shields/*.cc")
+add_executable(veyra_shields_bench "${CMAKE_SOURCE_DIR}/tests/perf/shields_bench.cc" ${VEYRA_SHIELDS_SERVICE_SRCS})
+SET_EXECUTABLE_TARGET_PROPERTIES(veyra_shields_bench)
+target_include_directories(veyra_shields_bench PRIVATE "${CMAKE_SOURCE_DIR}")
+target_link_libraries(veyra_shields_bench veyra_shields_rust psapi)
+add_dependencies(veyra_shields_bench veyra_shields_rust_build)
+target_compile_definitions(veyra_shields_bench PRIVATE
+  "VEYRA_SHIELDS_RESOURCES=\"${CMAKE_SOURCE_DIR}/resources/shields\"")
+if(OS_WINDOWS)
+  set_target_properties(veyra_shields_bench PROPERTIES WIN32_EXECUTABLE FALSE)
+endif()
