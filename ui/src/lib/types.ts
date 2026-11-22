@@ -112,6 +112,10 @@ export interface CommandArgs {
   'tabs.closeBelow': { id: number };
   'tabs.closeDuplicates': { id: number };
   'tabs.moveToNewWindow': { ids: number[] };
+  /** MEM-004: puts the tab to sleep (an active tab hands over to its neighbour first). 409 if it cannot sleep. */
+  'tabs.sleep': { id: number };
+  /** MEM-004: every other tab of the window except pinned tabs and never-sleep sites. */
+  'tabs.sleepOthers': { id: number };
   'groups.create': { ids: number[]; title?: string; color?: GroupColor };
   'groups.update': { id: number; title?: string; color?: GroupColor; collapsed?: boolean };
   'groups.addTabs': { id: number; ids: number[] };

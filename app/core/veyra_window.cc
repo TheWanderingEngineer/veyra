@@ -492,6 +492,14 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
                                       CefRefPtr<VeyraWindow>(this), 0),
                        3000);
   }
+  // Sleeping tabs (app/core/memory_selftest.cc).
+  if (cl->HasSwitch("veyra-memory-test") && !is_private_ && g_window_count == 1) {
+    LOG(WARNING) << "MEMTEST start";
+    CefPostDelayedTask(TID_UI,
+                       base::BindOnce(&VeyraWindow::RunMemoryTestStep,
+                                      CefRefPtr<VeyraWindow>(this), 0),
+                       3000);
+  }
   if (cl->HasSwitch(kProfileTestSwitch) && !is_private_ && g_window_count == 1) {
     LOG(WARNING) << "PROFILETEST start";
     CefPostDelayedTask(TID_UI,
@@ -985,6 +993,8 @@ bool VeyraWindow::CanClose(CefRefPtr<CefWindow> window) {
   PaletteWindow::CloseForOpener(window_id_);
   pending_tab_ids_.clear();
   bool all_closed = creating_tab_id_ == 0;  // Wait for an in-flight creation.
+  // Browsers of tabs put to sleep that are still closing (MEM-001).
+  if (!sleeping_browsers_.empty()) all_closed = false;
   for (const auto& tab : tabs_) {
     if (tab->browser && !tab->browser->GetHost()->TryCloseBrowser()) {
       all_closed = false;
@@ -1353,10 +1363,11 @@ void VeyraWindow::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
 bool VeyraWindow::DoClose(CefRefPtr<CefBrowser> browser) {
   if (VeyraWindow* owner = MovedTabOwner(browser)) return owner->DoClose(browser);
   if (closing_) return false;  // Window close in progress: standard flow.
-  if (FindTabByBrowser(browser)) {
-    // Single-tab close. Returning false would send a close request to the
-    // top-level window (closing every tab), so destroy the tab's own native
-    // window instead; CEF then calls OnBeforeClose.
+  if (FindTabByBrowser(browser) || IsSleepingBrowser(browser)) {
+    // Single-tab close (or a tab put to sleep, MEM-001). Returning false
+    // would send a close request to the top-level window (closing every
+    // tab), so destroy the tab's own native window instead; CEF then calls
+    // OnBeforeClose.
     CefPostTask(TID_UI, base::BindOnce(&platform::DestroyTabWindow,
                                        browser->GetHost()->GetWindowHandle()));
     return true;
@@ -1371,7 +1382,10 @@ void VeyraWindow::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
     owner->OnBeforeClose(browser);
     return;
   }
-  if (IsUiBrowser(browser)) {
+  if (IsSleepingBrowser(browser)) {
+    // A tab put to sleep (MEM-001): it is a placeholder already.
+    sleeping_browsers_.erase(browser->GetIdentifier());
+  } else if (IsUiBrowser(browser)) {
     ui_browser_ = nullptr;
     ui_browser_id_ = 0;
     events_callback_ = nullptr;
@@ -1403,6 +1417,7 @@ void VeyraWindow::OnLoadStart(CefRefPtr<CefBrowser> browser,
     return;
   }
   tab->main_frame_loaded = false;
+  tab->typed = false;  // A new document (MEM-002).
   NoteMainFrameLoadStart(tab);  // Favicon of the new page (TAB-004).
   const std::string frame_url = frame->GetURL().ToString();
   tab->url = ErrorPageDisplayUrl(frame_url);
@@ -1471,6 +1486,7 @@ bool VeyraWindow::OnPreKeyEvent(CefRefPtr<CefBrowser> browser,
   if (VeyraWindow* owner = MovedTabOwner(browser)) {
     return owner->OnPreKeyEvent(browser, event, os_event, is_keyboard_shortcut);
   }
+  NoteKeyInput(browser, event);  // Sleeping tabs (MEM-002).
   // Every shortcut goes through the command registry (ARC-006, KEY-001):
   // app/core/veyra_window_commands.cc.
   return HandleShortcut(event, /*pre=*/true, is_keyboard_shortcut);
@@ -1902,6 +1918,8 @@ TabInfo VeyraWindow::MakeTabInfo(const Tab& tab) const {
   info.favicon = tab.favicon;
   info.is_private = is_private_;
   info.browser_id = tab.browser ? tab.browser->GetIdentifier() : 0;
+  info.sleeping = tab.lazy && !tab.browser;
+  info.capturing = tab.capturing;
   int index = 0;
   for (const auto& t : tabs_) {
     if (t.get() == &tab) break;
@@ -2055,6 +2073,17 @@ class WindowFeatureHost : public FeatureHost {
       }
     }
     return false;
+  }
+
+  void SleepTab(int tab_id, std::function<void(tabs::SleepOutcome)> done) override {
+    CEF_REQUIRE_UI_THREAD();
+    for (VeyraWindow* win : Windows()) {
+      if (win->FindTabById(tab_id)) {
+        win->SleepTab(tab_id, /*manual_single=*/false, std::move(done));
+        return;
+      }
+    }
+    if (done) done(tabs::SleepOutcome::kUnknownTab);
   }
 
   std::vector<TabInfo> AllTabs() const override {

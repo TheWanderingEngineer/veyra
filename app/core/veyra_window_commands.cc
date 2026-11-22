@@ -8,7 +8,7 @@
 // (KEY-003, app/core/palette_window.h) and the sidebar's main menu
 // (commands.run) all run commands by id through RunCommand().
 //
-// Covers: ARC-006, KEY-001, KEY-003, KEY-004, KEY-007, TAB-009, WIN-005
+// Covers: ARC-006, KEY-001, KEY-003, KEY-004, KEY-007, TAB-009, WIN-005, MEM-004
 
 #include <algorithm>
 #include <string>
@@ -182,6 +182,13 @@ const std::vector<VeyraWindow::WindowCommand>& VeyraWindow::WindowCommands() {
       {{.id = "tab.removeFromGroup", .title = "Remove tab from group", .category = "Tabs",
         .keywords = "ungroup"},
        [](W& w) { return w.RemoveTabsFromGroup({w.active_tab_id_}); }},
+      // Sleeping tabs (MEM-004, app/core/veyra_window_memory.cc).
+      {{.id = "tab.sleep", .title = "Sleep tab", .category = "Tabs",
+        .keywords = "memory discard suspend unload free ram"},
+       [](W& w) { return w.SleepTabCommand(w.active_tab_id_); }},
+      {{.id = "tab.sleepOthers", .title = "Sleep other tabs", .category = "Tabs",
+        .keywords = "memory discard suspend unload free ram"},
+       [](W& w) { return w.SleepOtherTabs(w.active_tab_id_) > 0; }},
 
       // Address bar, palette, sidebar.
       {{.id = "location.focus", .title = "Focus address bar", .category = "Navigation",

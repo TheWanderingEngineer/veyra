@@ -10,15 +10,17 @@
 //
 // Tab order, pinned tabs and groups live in a tabs::TabStripModel; the
 // operations on them, favicons, mute, lazy restore and moving tabs to a new
-// window are in app/core/veyra_window_tabs.cc.
+// window are in app/core/veyra_window_tabs.cc; sleeping tabs (MEM-001..004)
+// in app/core/veyra_window_memory.cc.
 //
 // Covers: WIN-001, TAB-001, VT-001, OMN-001, ARC-003, ARC-005, SEC-006, SEC-009
 
 #pragma once
 
 #include <atomic>
-#include <deque>
 #include <cstdint>
+#include <deque>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -28,6 +30,7 @@
 #include <vector>
 
 #include "app/core/extension_registry.h"
+#include "app/core/tabs/tab_sleep.h"
 #include "app/core/tabs/tab_strip_model.h"
 #include "app/features/feature.h"
 #include "app/platform/tab_host.h"
@@ -308,6 +311,32 @@ class VeyraWindow : public CefWindowDelegate,
   int NewTabInGroup(int group_id);
   bool MoveGroupToNewWindow(int group_id);
 
+  // ---- Sleeping tabs (MEM-001..MEM-004, app/core/veyra_window_memory.cc).
+  //
+  // Puts background tab |id| to sleep: after a page check (audible media,
+  // edited form fields, beforeunload handlers, scroll position) its browser
+  // closes and the tab stays as a dimmed placeholder with its title, favicon
+  // and URL, which loads again when activated (the MEM-006 mechanism); http(s)
+  // pages get their scroll position back. |manual_single|: the user asked
+  // for exactly this tab (media playback does not stop it). |done| (may be
+  // null) gets the outcome, possibly later (the page check is asynchronous).
+  using SleepDone = std::function<void(tabs::SleepOutcome)>;
+  void SleepTab(int id, bool manual_single, SleepDone done = nullptr);
+  // "Sleep tab" (tab menu, tab.sleep): an active tab hands the focus to its
+  // neighbour first. False if there is nothing to put to sleep.
+  bool SleepTabCommand(int id);
+  // "Sleep other tabs": every other tab of this window except pinned tabs
+  // and never-sleep sites (activates |id| first). Number of tabs asked.
+  int SleepOtherTabs(int id);
+  bool IsTabSleeping(int id) const;
+  // --veyra-memory-test[=<base url>]: sleeping tabs end to end
+  // ("MEMTEST" lines; exit code 0 only on pass; app/core/memory_selftest.cc).
+  void RunMemoryTestStep(int step);
+  // CefDisplayHandler: camera / microphone / screen capture keep a tab awake.
+  void OnMediaAccessChange(CefRefPtr<CefBrowser> browser,
+                           bool has_video_access,
+                           bool has_audio_access) override;
+
   // ---- Commands, shortcuts and the command palette (ARC-006, KEY-001,
   // KEY-003, TAB-009, WIN-005; app/core/veyra_window_commands.cc).
   //
@@ -411,8 +440,23 @@ class VeyraWindow : public CefWindowDelegate,
     bool favicon_seen = false;        // Icon URLs reported for this page.
     bool muted = false;               // TAB-005 (applied once created).
     // MEM-006: restored placeholder, no browser until first activated.
+    // Also a tab put to sleep (MEM-001): the same placeholder.
     bool lazy = false;
     int load_starts = 0;              // Tests: main-frame loads started.
+    // Sleeping tabs (MEM-001/MEM-002, app/core/veyra_window_memory.cc).
+    bool capturing = false;           // Camera / microphone / screen capture.
+    bool probing = false;             // A page check before sleeping runs.
+    // The user typed into the page since its last main-frame load (key
+    // events seen in OnPreKeyEvent): a beforeunload listener then means
+    // unsaved changes (MEM-002).
+    bool typed = false;
+    int sleep_count = 0;              // Times put to sleep (tests).
+    // Scroll position to restore once the woken page has loaded, if it
+    // loads |sleep_url| again (http(s) only).
+    bool restore_scroll = false;
+    double scroll_x = 0;
+    double scroll_y = 0;
+    std::string sleep_url;
   };
 
   friend class WindowFeatureHost;
@@ -476,6 +520,27 @@ class VeyraWindow : public CefWindowDelegate,
   VeyraWindow* MovedTabOwner(CefRefPtr<CefBrowser> browser);
   // Browsers created by this window and moved to another one.
   std::set<int> moved_out_browsers_;
+  // Sleeping tabs (app/core/veyra_window_memory.cc): browsers of tabs put to
+  // sleep that are still closing, by browser id. The tab itself is already
+  // a placeholder; their remaining callbacks are ignored.
+  std::map<int, CefRefPtr<CefBrowser>> sleeping_browsers_;
+  bool IsSleepingBrowser(CefRefPtr<CefBrowser> browser) const;
+  // A tab's browser or one of its sleeping browsers belongs to this window.
+  bool HasTabBrowser(CefRefPtr<CefBrowser> browser);
+  // After the page check of SleepTab.
+  void FinishSleep(int id, CefRefPtr<CefBrowser> browser, bool manual_single,
+                   const tabs::PageProbe& probe, SleepDone done);
+  // Closes the tab's browser and leaves the placeholder (MEM-001).
+  void DiscardTab(Tab* tab, const tabs::PageProbe& probe);
+  // A woken http(s) page finished loading: scroll back (OnLoadEnd).
+  void RestoreScrollAfterWake(Tab* tab, CefRefPtr<CefFrame> frame);
+  // --veyra-memory-test: the page check without sleeping (scroll position
+  // after a wake-up), and Chromium's page freezing for the measurements
+  // (Page.setWebLifecycleState frozen/active).
+  void ProbeTabForTest(int id, std::function<void(const tabs::PageProbe&)> done);
+  void SetTabFrozenForTest(int id, bool frozen);
+  // OnPreKeyEvent: notes text input into a tab (Tab::typed).
+  void NoteKeyInput(CefRefPtr<CefBrowser> browser, const CefKeyEvent& event);
   // Set on a window created by MoveTabsToNewWindow (tabs already in tabs_).
   bool adopting_ = false;
   int adopted_active_id_ = 0;

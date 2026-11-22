@@ -86,6 +86,7 @@ void VeyraWindow::OnLoadEnd(CefRefPtr<CefBrowser> browser,
   Tab* tab = FindTabByBrowser(browser);
   if (!tab) return;
   tab->main_frame_loaded = true;
+  if (tab->restore_scroll) RestoreScrollAfterWake(tab, frame);  // MEM-001.
   if (!tab->error_page_allowed.empty() && tab->error_frame) {
     ReplaceWithErrorPage(tab->id, tab->error_seq);
   }

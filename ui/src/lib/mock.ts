@@ -16,6 +16,8 @@ interface MockTab {
   pinned?: boolean;
   group?: number | null;
   muted?: boolean;
+  /** MEM-001: put to sleep (tabs.sleep); woken by tabs.activate. */
+  sleeping?: boolean;
 }
 
 const NEW_TAB_URL = 'veyra://newtab';
@@ -115,7 +117,7 @@ export function createMockCefQuery(): CefQueryFn {
           group: t.group ?? null,
           audible: false,
           muted: !!t.muted,
-          sleeping: false,
+          sleeping: t.sleeping === true,
         }),
       ),
       groups: groups.filter((g) => tabs.some((t) => t.group === g.id)),
@@ -231,6 +233,7 @@ export function createMockCefQuery(): CefQueryFn {
         const t = byId(args.id);
         if (!t) return 'unknown tab';
         activeId = t.id;
+        t.sleeping = false;
         break;
       }
       case 'tabs.close': {
@@ -249,6 +252,8 @@ export function createMockCefQuery(): CefQueryFn {
       case 'tabs.reload':
       case 'tabs.closeOthers':
       case 'tabs.closeBelow':
+      case 'tabs.sleep':
+      case 'tabs.sleepOthers':
       case 'tabs.closeDuplicates':
       case 'tabs.move':
       case 'tabs.moveToNewWindow': {
@@ -277,6 +282,13 @@ export function createMockCefQuery(): CefQueryFn {
         } else if (cmd === 'tabs.closeOthers' || cmd === 'tabs.closeBelow') {
           tabs = tabs.filter((x, k) => x === t || x.pinned || (cmd === 'tabs.closeBelow' && k < i));
           activeId = tabs.some((x) => x.id === activeId) ? activeId : t.id;
+        } else if (cmd === 'tabs.sleep' || cmd === 'tabs.sleepOthers') {
+          for (const x of tabs) {
+            if (cmd === 'tabs.sleep' ? x === t : x !== t && !x.pinned) x.sleeping = true;
+          }
+          if (cmd === 'tabs.sleepOthers') activeId = t.id;
+          else if (activeId === t.id) activeId = (tabs[i + 1] ?? tabs[i - 1])?.id ?? t.id;
+          if (activeId !== null) byId(activeId)!.sleeping = false;
         } else if (cmd === 'tabs.closeDuplicates') {
           tabs = tabs.filter((x, k) => x === t || x.pinned || tabs.findIndex((y) => urlOf(y) === urlOf(x)) === k);
         } else {

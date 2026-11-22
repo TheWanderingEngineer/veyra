@@ -8,6 +8,7 @@
 | `perf/` | Phase 1 performance baseline (PERF-002/010/012/013/014, preliminary) | local / self-hosted runner |
 | `shields/` | Shields end-to-end check in a real tab, offline (SHLD-001/004/005/011, PRIV-012/013) | local |
 | built-in switches | `veyra.exe --veyra-self-test` (tabs, navigation, error pages, crashed tab), `--veyra-profile-test` (PRF-001 isolation) and `--veyra-palette-test` (KEY-001/003, TAB-009), each with `--veyra-user-data-dir=<new temp dir>`; exit code 0 = pass, `SELFTEST` / `PROFILETEST` / `PALETTETEST` lines in `<dir>\veyra_debug.log`. They still load example.com (not yet local fixtures, TST-004). | local |
+| `memory/` | Sleeping tabs end to end, offline (MEM-001..004, INC-001; drives `--veyra-memory-test`), and the sleep/freeze memory measurement. Needs node.js | local |
 | `update/` | Auto-update end-to-end against a local feed on 127.0.0.1: install, no-feed privacy, rejected manifests/packages, crash-loop rollback, update, uninstall (UPD-001/002/004/005/009, PLT-006, OSW-009). Needs a dev/debug build (update test hooks) and node.js; uses its own temp install root, user data, shortcut folder and a test-named HKCU key. See `docs/RELEASE.md` | local |
 
 All scripts are Windows PowerShell 5.1 compatible (they also run under PowerShell 7). Scripts that launch Veyra:
@@ -105,6 +106,29 @@ three phases on one fresh profile, then a fourth on another:
 
 ```powershell
 ./tests/tabs/tabs_e2e.ps1 -ExePath out\win-x64-dev\app\Release\veyra.exe [-WorkDir <dir>]
+```
+
+### `memory/memory_e2e.ps1` — `veyra.exe --veyra-memory-test=<base url>` (MEM-001..004, MEM-006, INC-001)
+
+In-app end-to-end check of sleeping tabs (`app/core/memory_selftest.cc`), offline: `memory/memory_server.js` serves
+generated test pages on 127.0.0.1 and ::1 only (node.js needed). The memory feature runs in test mode ("auto" = 4 s).
+Checks: timeout sleep (plain page, a scrolled tall page, an internal page) keeping title and favicon; the active
+tab, a pinned tab, a never-sleep site (`localhost`), a page playing (silent) audible media, an edited form field, a
+beforeunload page the test typed into (`SendKeyEvent`, through `OnPreKeyEvent`) and a fake-camera page stay awake,
+a beforeunload page without typing sleeps; wake on activation with the scroll position back; simulated memory
+pressure (`platform::SimulateMemoryPressure`) sleeps the two least recently used eligible tabs; "Sleep tab" (also on
+the media tab), "Sleep other tabs" and `tab.sleep` on the active tab; a private window's tab sleeps and wakes, and
+afterwards the script scans every profile file (the debug log excepted) for that page's token. Chromium test
+switches: `--autoplay-policy=no-user-gesture-required`, `--use-fake-ui-for-media-stream`,
+`--use-fake-device-for-media-stream`. `MEMTEST ... PASS|FAIL|SKIP|INFO` lines; exit code 0 only on pass.
+`--veyra-memory-hold` pauses 25 s after the manual commands (screenshots).
+
+`memory/measure_sleep.ps1` measures renderer memory with N loaded, frozen and sleeping tabs (`--veyra-memory-measure=<n>`,
+optionally `-Urls` for real pages); results in `docs/PERF_REFERENCE.md`.
+
+```powershell
+./tests/memory/memory_e2e.ps1 -ExePath out\win-x64-dev\app\Release\veyra.exe [-WorkDir <dir>]
+./tests/memory/measure_sleep.ps1 -ExePath out\win-x64-dev\app\Release\veyra.exe -Tabs 10 [-WorkDir <dir>]
 ```
 
 ### `veyra.exe --veyra-profile-test` (PRF-001, PRF-007)

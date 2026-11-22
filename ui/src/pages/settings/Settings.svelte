@@ -16,6 +16,7 @@
     { id: 'privacy', title: 'Privacy' },
     { id: 'shields', title: 'Shields' },
     { id: 'downloads', title: 'Downloads' },
+    { id: 'memory', title: 'Memory' },
     { id: 'updates', title: 'Updates' },
     { id: 'about', title: 'About Veyra' },
   ] as const;
@@ -40,6 +41,8 @@
     { id: 'shields-level', section: 'shields', text: 'Ads trackers blocker blocking level cookie banners filter lists tracking parameters Global Privacy Control GPC allowlist blocklist import export' },
     { id: 'download-folder', section: 'downloads', text: 'Download location folder directory save' },
     { id: 'download-ask', section: 'downloads', text: 'Ask where to save each file' },
+    // MemorySection.svelte (lazy, MEM-001/MEM-002); the title adds "Memory".
+    { id: 'memory', section: 'memory', text: 'Sleeping tabs RAM' },
     // Lazily loaded like Shields (UpdatesSection.svelte, UPD-001/UPD-006/UPD-008): one entry for the section.
     { id: 'updates-status', section: 'updates', text: 'Update updates automatic automatically check now channel stable dev restart server feed version release notes security' },
     { id: 'version', section: 'about', text: 'Version Veyra Chromium CEF' },
@@ -165,7 +168,7 @@
         void loadNtp();
       }
     });
-    void Promise.allSettled([loadPrefs(), loadStartup(), loadHistory(), loadNtp(), loadVersion(), loadProfiles()]).then(scrollToHash);
+    void Promise.allSettled([loadPrefs(), loadStartup(), loadHistory(), loadNtp(), loadVersion(), loadProfiles(), loadMemory()]).then(scrollToHash);
   });
 
   // ------------------------------------------------------------------ startup
@@ -294,6 +297,9 @@
   void import('./ShieldsSection.svelte').then((m) => (Shields = m.default));
   let Updates = $state.raw<typeof import('./UpdatesSection.svelte').default | null>(null);
   void import('./UpdatesSection.svelte').then((m) => (Updates = m.default));
+  // Memory (MemorySection.svelte) is a lazy chunk like Profiles, loaded with the data for deep links.
+  let Memory = $state.raw<typeof import('./MemorySection.svelte').default | null>(null);
+  const loadMemory = () => import('./MemorySection.svelte').then((m) => (Memory = m.default));
 
   // ------------------------------------------------------------------ keyboard
 
@@ -602,6 +608,9 @@
         </div>
       </section>
     {/if}
+
+    <!-- ============================================================ Memory: the whole section is MemorySection.svelte -->
+    {#if Memory && show('memory')}<Memory {say} />{/if}
 
     <!-- ============================================================ Updates (lazily loaded) -->
     {#if show('updates')}

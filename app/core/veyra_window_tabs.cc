@@ -636,7 +636,7 @@ VeyraWindow* VeyraWindow::MovedTabOwner(CefRefPtr<CefBrowser> browser) {
     return nullptr;
   }
   for (VeyraWindow* w : LiveWindows()) {
-    if (w != this && w->FindTabByBrowser(browser)) return w;
+    if (w != this && w->HasTabBrowser(browser)) return w;
   }
   return nullptr;
 }
@@ -958,6 +958,16 @@ bool VeyraWindow::HandleTabStripCommand(const std::string& cmd,
       CloseDuplicateTabs(id);
     }
     return ok();
+  }
+  if (cmd == "tabs.sleep" || cmd == "tabs.sleepOthers") {
+    // MEM-004 (app/core/veyra_window_memory.cc).
+    if (!tab_arg("id", &id)) return fail(404, "unknown tab");
+    if (cmd == "tabs.sleep") {
+      if (!SleepTabCommand(id)) return fail(409, "this tab cannot sleep");
+      return ok();
+    }
+    callback->Success("{\"ok\":true,\"count\":" + std::to_string(SleepOtherTabs(id)) + "}");
+    return true;
   }
   if (cmd == "tabs.move") {
     // {id, index, group?: id | 0 | null, pinned?: boolean}
