@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "app/core/extension_registry.h"
+#include "app/core/page_basics.h"
 #include "app/core/tabs/tab_sleep.h"
 #include "app/core/tabs/tab_strip_model.h"
 #include "app/core/window_layout.h"
@@ -42,7 +43,10 @@
 #include "app/platform/window_frame.h"
 #include "app/services/commands/command_registry.h"
 #include "include/cef_client.h"
+#include "include/cef_context_menu_handler.h"
+#include "include/cef_dialog_handler.h"
 #include "include/cef_drag_handler.h"
+#include "include/cef_jsdialog_handler.h"
 #include "include/views/cef_browser_view.h"
 #include "include/views/cef_label_button.h"
 #include "include/views/cef_panel.h"
@@ -64,6 +68,9 @@ class VeyraWindow : public CefWindowDelegate,
                     public CefPermissionHandler,
                     public CefDownloadHandler,
                     public CefDragHandler,
+                    public CefContextMenuHandler,
+                    public CefJSDialogHandler,
+                    public CefDialogHandler,
                     public CefMessageRouterBrowserSide::Handler,
                     public platform::WindowFrameDelegate {
  public:
@@ -267,6 +274,82 @@ class VeyraWindow : public CefWindowDelegate,
       CefRefPtr<CefBrowser> browser,
       CefRefPtr<CefFrame> frame,
       const std::vector<CefDraggableRegion>& regions) override;
+
+  // ---- Page basics (CTX-001, CTX-002, DND-001, DND-002, UI-032, UI-030;
+  // app/core/veyra_window_page.cc, CEF-free rules in app/core/page_basics.h).
+  //
+  // Context menus: Chromium's own menu (Chrome style) with the items that
+  // would misroute or reach Google replaced by Veyra's (open link in a new
+  // window / private window / another profile, search the selection with
+  // the profile's engine).
+  CefRefPtr<CefContextMenuHandler> GetContextMenuHandler() override {
+    return this;
+  }
+  void OnBeforeContextMenu(CefRefPtr<CefBrowser> browser,
+                           CefRefPtr<CefFrame> frame,
+                           CefRefPtr<CefContextMenuParams> params,
+                           CefRefPtr<CefMenuModel> model) override;
+  bool RunContextMenu(CefRefPtr<CefBrowser> browser,
+                      CefRefPtr<CefFrame> frame,
+                      CefRefPtr<CefContextMenuParams> params,
+                      CefRefPtr<CefMenuModel> model,
+                      CefRefPtr<CefRunContextMenuCallback> callback) override;
+  bool OnContextMenuCommand(CefRefPtr<CefBrowser> browser,
+                            CefRefPtr<CefFrame> frame,
+                            CefRefPtr<CefContextMenuParams> params,
+                            int command_id,
+                            EventFlags event_flags) override;
+  // CefRequestHandler: links opened in a special way (middle click, Shift+
+  // click, Chromium's "Open link in ..." items) go to the right kind of
+  // Veyra window instead of a Chrome window.
+  bool OnOpenURLFromTab(CefRefPtr<CefBrowser> browser,
+                        CefRefPtr<CefFrame> frame,
+                        const CefString& target_url,
+                        CefRequestHandler::WindowOpenDisposition target_disposition,
+                        bool user_gesture) override;
+  // JavaScript dialogs: Chromium's tab-modal dialogs, plus "block dialogs
+  // from this page" (UI-032).
+  CefRefPtr<CefJSDialogHandler> GetJSDialogHandler() override { return this; }
+  bool OnJSDialog(CefRefPtr<CefBrowser> browser,
+                  const CefString& origin_url,
+                  JSDialogType dialog_type,
+                  const CefString& message_text,
+                  const CefString& default_prompt_text,
+                  CefRefPtr<CefJSDialogCallback> callback,
+                  bool& suppress_message) override;
+  bool OnBeforeUnloadDialog(CefRefPtr<CefBrowser> browser,
+                            const CefString& message_text,
+                            bool is_reload,
+                            CefRefPtr<CefJSDialogCallback> callback) override;
+  void OnDialogClosed(CefRefPtr<CefBrowser> browser) override;
+  // File chooser dialogs: Chromium's own, except in --veyra-basics-test,
+  // which records and cancels them (no native dialog during tests).
+  CefRefPtr<CefDialogHandler> GetDialogHandler() override;
+  bool OnFileDialog(CefRefPtr<CefBrowser> browser,
+                    FileDialogMode mode,
+                    const CefString& title,
+                    const CefString& default_file_path,
+                    const std::vector<CefString>& accept_filters,
+                    const std::vector<CefString>& accept_extensions,
+                    const std::vector<CefString>& accept_descriptions,
+                    CefRefPtr<CefFileDialogCallback> callback) override;
+  // CefDragHandler: a drag entering the sidebar (DND-001, sidebar drops).
+  bool OnDragEnter(CefRefPtr<CefBrowser> browser,
+                   CefRefPtr<CefDragData> drag_data,
+                   CefDragHandler::DragOperationsMask mask) override;
+  // CTX-002: Veyra's Chromium prefs for page features of a profile's
+  // request context (Google's spelling service stays off). Called for
+  // every profile context once it is initialized.
+  static void ApplyPageDefaults(CefRefPtr<CefRequestContext> context);
+  // UI-032: "Block dialogs from this page" for the active tab, or allow
+  // them again (command page.toggleDialogs). False without a page.
+  bool ToggleDialogBlockForActiveTab();
+  bool AreDialogsBlocked(int tab_id) const;
+  // --veyra-basics-test=<fixture base url>: context menus, link routing,
+  // spell check, dialogs, notifications, file drop and tab overflow end to
+  // end ("BASICSTEST" lines; exit code 0 only on pass;
+  // app/core/basics_selftest.cc).
+  void RunBasicsTestStep(int step);
 
   // platform::WindowFrameDelegate (WIN-002, WIN-003)
   window::FrameHit FrameHitTest(const CefPoint& client_px) override;
@@ -837,6 +920,20 @@ class VeyraWindow : public CefWindowDelegate,
     int64_t query_id = 0;
   };
   std::map<int, PageSubscription> page_subscriptions_;
+
+  // Page basics (app/core/veyra_window_page.cc).
+  // PRF-005: opens |url| in profile |profile_id| (its most recent normal
+  // window, else a new one) / in this profile's private window.
+  void OpenUrlInProfile(const std::string& url, int64_t profile_id);
+  void OpenUrlInPrivateWindow(const std::string& url);
+  // A tab's main frame is on |url| now (UI-032 dialog blocks end when the
+  // tab leaves the origin).
+  void NotePageOrigin(int tab_id, const std::string& url);
+  std::map<int, page_basics::DialogGuard> dialog_guards_;  // By tab id.
+  // The profiles listed by the last context menu (command id order).
+  std::vector<page_basics::ProfileChoice> menu_profiles_;
+  // When a drag last entered the sidebar (steady clock ms; 0: none).
+  int64_t sidebar_drag_entered_ms_ = 0;
 
   IMPLEMENT_REFCOUNTING(VeyraWindow);
 };

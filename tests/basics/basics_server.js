@@ -1,0 +1,107 @@
+// Test pages for tests/basics/basics_e2e.ps1 (page basics: context menus CTX-001/CTX-002, drag and drop
+// DND-001/DND-002, JavaScript dialogs UI-032, web notifications UI-030). Listens on 127.0.0.1 only (nothing is
+// reachable from the network, no firewall prompt). Writes the port to <portfile>; stops on SIGTERM/SIGINT or when
+// <portfile>.stop exists. GET only; every page is generated here (no files are served).
+//
+// usage: node basics_server.js <portfile>
+'use strict';
+const fs = require('fs');
+const http = require('http');
+
+const portFile = process.argv[2];
+if (!portFile) {
+  console.error('usage: node basics_server.js <portfile>');
+  process.exit(2);
+}
+
+// 64x64 opaque PNG (solid indigo), so "copy image" / "open image in new tab" have real pixels.
+const IMAGE = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAR0lEQVR42u3PMQ0AAAgDIJfc6BrDzwMKkLrqKwkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJiQ8Lh7oBnaZ1XyQAAAAASUVORK5CYII=',
+  'base64');
+
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const page = (title, body, script = '', style = '') =>
+  `<!doctype html><meta charset=utf-8><title>${esc(title)}</title>` +
+  `<style>html,body{margin:0;height:100%;font:16px system-ui}${style}</style>${body}` +
+  (script ? `<script>${script}</script>` : '');
+
+// Every element of the menu page sits at a fixed CSS position, so the test can right-click it by coordinates:
+// link (20,10)-(220,50), image (20,80)-(84,144), text (20,170)-(420,200), textarea (20,230)-(420,290),
+// plain page area around (700,500).
+const MENU_STYLE =
+  '#link{position:absolute;left:20px;top:10px;width:200px;height:40px;line-height:40px;display:block}' +
+  '#img{position:absolute;left:20px;top:80px;width:64px;height:64px}' +
+  '#text{position:absolute;left:20px;top:170px;width:400px;height:30px;margin:0}' +
+  '#area{position:absolute;left:20px;top:230px;width:400px;height:60px;font:16px system-ui}';
+
+function route(path, query) {
+  let m;
+  if (path === '/favicon.ico') return { type: 'image/png', body: IMAGE };
+  if (path === '/image.png') return { type: 'image/png', body: IMAGE };
+  if (path === '/menu') {
+    return {
+      body: page('BasicsMenu',
+        '<a id="link" href="/target/linked">Linked page</a>' +
+        '<img id="img" src="/image.png" alt="square">' +
+        '<p id="text">veyraselection words</p>' +
+        '<textarea id="area" spellcheck="true">This is a mispeled wrod</textarea>',
+        '', MENU_STYLE),
+    };
+  }
+  if (path === '/drop') {
+    // DND-002: an upload drop zone covering the page. The dropped file's name and first bytes end up in
+    // window.__dropped (read by the test through DevTools), like an upload form would see them.
+    return {
+      body: page('BasicsDrop', '<div id="zone">Drop a file here</div>', `
+        const zone = document.getElementById('zone');
+        zone.addEventListener('dragover', (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+        zone.addEventListener('drop', async (e) => {
+          e.preventDefault();
+          const f = e.dataTransfer.files[0];
+          window.__dropped = f ? f.name + ' ' + f.size + ' ' + (await f.text()).slice(0, 200) : 'no file';
+          zone.textContent = 'Dropped: ' + window.__dropped;
+        });`, '#zone{position:fixed;inset:0;display:grid;place-items:center;border:4px dashed #888}'),
+    };
+  }
+  if (path === '/unload') {
+    // UI-032: a page that asks before it is left (once the user typed into it).
+    return {
+      body: page('BasicsUnload', '<input id="field">',
+        "addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = ''; });"),
+    };
+  }
+  if ((m = /^\/target\/([a-z0-9-]{1,40})$/.exec(path))) {
+    return { body: page(`Target ${m[1]}`, `<h1>${esc(m[1])}</h1>`) };
+  }
+  if (path === '/search') {
+    return { body: page(`Search ${query.get('q') || ''}`, `<h1>search: ${esc(query.get('q') || '')}</h1>`) };
+  }
+  return null;
+}
+
+function handler(req, res) {
+  let r = null;
+  try {
+    const u = new URL(req.url, 'http://127.0.0.1');
+    r = req.method === 'GET' ? route(u.pathname, u.searchParams) : null;
+  } catch {
+    r = null;
+  }
+  if (!r) {
+    res.writeHead(404, { 'Content-Type': 'text/plain' });
+    res.end('404');
+    return;
+  }
+  res.writeHead(200, { 'Content-Type': r.type || 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(r.body);
+}
+
+const server = http.createServer(handler);
+server.listen(0, '127.0.0.1', () => {
+  fs.writeFileSync(portFile, String(server.address().port));
+  setInterval(() => {
+    if (fs.existsSync(portFile + '.stop')) process.exit(0);
+  }, 500);
+});
+process.on('SIGTERM', () => process.exit(0));
+process.on('SIGINT', () => process.exit(0));

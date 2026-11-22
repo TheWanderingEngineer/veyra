@@ -9,6 +9,7 @@
 #include <iterator>
 #include <random>
 
+#include "app/core/basics_selftest.h"
 #include "app/core/error_pages.h"
 #include "app/core/extension_popup.h"
 #include "app/core/internal_pages.h"
@@ -580,6 +581,14 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
   }
   // Omnibox keywords and suggestions (app/core/omnibox_selftest.cc).
   StartOmniboxTestIfRequested();
+  // Page basics (app/core/basics_selftest.cc).
+  if (cl->HasSwitch("veyra-basics-test") && !is_private_ && g_window_count == 1) {
+    LOG(WARNING) << "BASICSTEST start";
+    CefPostDelayedTask(TID_UI,
+                       base::BindOnce(&VeyraWindow::RunBasicsTestStep,
+                                      CefRefPtr<VeyraWindow>(this), 0),
+                       3000);
+  }
 }
 
 bool VeyraWindow::CheckTabsForSelfTest(const char* label,
@@ -1305,6 +1314,7 @@ void VeyraWindow::EraseTab(int id) {
     NotifyFeatures([&](Feature& f) { f.OnTabClosed(info, window_closing); });
   }
   page_subscriptions_.erase(id);
+  dialog_guards_.erase(id);
   strip_.Remove(id);
   tabs_.erase(std::remove_if(tabs_.begin(), tabs_.end(),
                              [id](const auto& t) { return t->id == id; }),
@@ -1416,6 +1426,7 @@ void VeyraWindow::OnAddressChange(CefRefPtr<CefBrowser> browser,
   if (Tab* tab = FindTabByBrowser(browser)) {
     // An error page reports the URL that failed (UI-040).
     tab->url = ErrorPageDisplayUrl(url.ToString());
+    NotePageOrigin(tab->id, tab->url);  // UI-032 dialog blocks.
     PushState();
   }
 }
@@ -1777,6 +1788,14 @@ bool VeyraWindow::OnShowPermissionPrompt(
     const CefString& requesting_origin,
     uint32_t requested_permissions,
     CefRefPtr<CefPermissionPromptCallback> callback) {
+  // --veyra-basics-test answers prompts itself (no bubble waits for a
+  // click; app/core/basics_selftest.h).
+  if (BasicsTest().active) {
+    BasicsTest().permission_prompts.push_back(requesting_origin.ToString() + "|" +
+                                              std::to_string(requested_permissions));
+    callback->Continue(CEF_PERMISSION_RESULT_DENY);  // Nothing is ever shown.
+    return true;
+  }
   if (!alloy_tabs_) return false;  // Chrome-style tabs: Chrome's bubble.
   LOG(WARNING) << "Denied permission request 0x" << std::hex
                << requested_permissions << " for "

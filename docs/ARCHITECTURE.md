@@ -82,6 +82,15 @@ On macOS the helper processes are the standard CEF helper app bundles inside `Ve
   expands it (`tabPanel.toggle`). All geometry for native windows is client-relative pixels at the window's own
   scale (PLT-007). CEF-free math: `app/core/window_layout.{h,cc}`; the rest: `app/core/veyra_window_frame.cc`;
   `--veyra-window-test` + `tests/window/window_e2e.ps1` check it end to end.
+- **Page basics (CTX-001/002, DND-001/002, UI-032):** tabs show Chromium's own native context menu, JavaScript
+  dialogs (tab-modal, inside the tab), file choosers, spell checking (Windows Spell Checking API) and drop handling.
+  Because tabs are CEF browsers in native child windows rather than tabs of a Chrome window, Veyra edits the menu
+  (`app/core/page_basics.{h,cc}`, CEF-free: Google / Chrome-UI items out, engine search, view source, "Open link in
+  profile") and routes every link Chromium would open elsewhere (`OnOpenURLFromTab`: new tab, new window, private
+  window) to a Veyra window of the right kind — without it Chromium opened stray Chrome windows. Links and files dropped
+  onto the sidebar open tabs natively, plain text through `ui/src/lib/sidebarBasics.ts` (lazy). "Block dialogs from
+  this page" (page menu, `page.toggleDialogs`) suppresses a page's dialogs while the tab stays on its origin. Glue:
+  `app/core/veyra_window_page.cc`; `--veyra-basics-test` + `tests/basics/basics_e2e.ps1` check it end to end.
 - `--veyra-alloy-tabs` switches tabs to Alloy style (fallback; permission requests are then auto-denied).
 - `--veyra-self-test` runs a scripted open/switch/close/resize, DevTools/zoom, error page (UI-040) and crashed-tab, then quit sequence and logs `SELFTEST â€¦ PASS|FAIL` lines.
 - Vertical tabs on the **left** (VT-001); right-side tool panels (SB-010) come later.

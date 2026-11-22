@@ -3,10 +3,12 @@
   // mounts right after the bridge connects: reports the theme colors for the native title strip, and renders the
   // tab panel's resize handle (expanded) or the icon rail's own buttons (collapsed, with styles/rail.css). It also
   // opens a collapsed panel over the page on hover / closes it when the pointer or the focus leaves (lib/panel.ts).
+  // It also starts lib/sidebarBasics.ts (sidebar text drops, active tab kept in view).
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import { focusOut, grip, gripKey, hover, startFrameColors } from '../lib/panel';
   import { send, ui } from '../lib/store.svelte';
+  import { startSidebarBasics } from '../lib/sidebarBasics';
 
   let anchor: HTMLElement | undefined = $state();
 
@@ -20,7 +22,10 @@
     aside.addEventListener('pointerenter', enter);
     aside.addEventListener('pointerleave', leave);
     aside.addEventListener('focusout', out);
+    // Text drops onto the sidebar (DND-001) and the active tab kept in view (TAB-007).
+    const stopBasics = startSidebarBasics(aside);
     return () => {
+      stopBasics();
       aside.removeEventListener('pointerenter', enter);
       aside.removeEventListener('pointerleave', leave);
       aside.removeEventListener('focusout', out);
