@@ -8,6 +8,10 @@
 // permission bubbles and print preview; CEF allows only one Chrome-style
 // *BrowserView* per window, which is why tabs are not BrowserViews.
 //
+// Tab order, pinned tabs and groups live in a tabs::TabStripModel; the
+// operations on them, favicons, mute, lazy restore and moving tabs to a new
+// window are in app/core/veyra_window_tabs.cc.
+//
 // Covers: WIN-001, TAB-001, VT-001, OMN-001, ARC-003, ARC-005, SEC-006, SEC-009
 
 #pragma once
@@ -17,11 +21,14 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "app/core/extension_registry.h"
+#include "app/core/tabs/tab_strip_model.h"
 #include "app/features/feature.h"
 #include "app/platform/tab_host.h"
 #include "include/cef_client.h"
@@ -59,6 +66,11 @@ class VeyraWindow : public CefWindowDelegate,
   // use the profile's features (bookmarks, settings, search engine).
   static void Create(std::vector<std::string> urls = {}, int active_index = 0,
                      bool is_private = false, int64_t profile_id = 0);
+  // A window with these tabs, pinned state and groups (session restore,
+  // reopened closed windows). Only the active tab's browser is created; the
+  // others are placeholders that load when first activated (MEM-006).
+  static void CreateRestored(const RestoredWindow& window, bool is_private,
+                             int64_t profile_id);
   // The FeatureHost of one profile (app/features/feature.h), scoped to that
   // profile's windows. Called by ProfileHub when the profile loads.
   static std::unique_ptr<FeatureHost> CreateFeatureHost(BrowserProfile* profile);
@@ -116,6 +128,9 @@ class VeyraWindow : public CefWindowDelegate,
                        const CefString& url) override;
   void OnTitleChange(CefRefPtr<CefBrowser> browser,
                      const CefString& title) override;
+  // TAB-004: downloads the page's favicon (app/core/veyra_window_tabs.cc).
+  void OnFaviconURLChange(CefRefPtr<CefBrowser> browser,
+                          const std::vector<CefString>& icon_urls) override;
 
   // CefLifeSpanHandler
   bool OnBeforePopup(CefRefPtr<CefBrowser> browser,
@@ -236,8 +251,78 @@ class VeyraWindow : public CefWindowDelegate,
   // --veyra-profile-test: PRF-001 isolation check driven from the first
   // window ("PROFILETEST" lines; exit code 0 only on pass).
   void RunProfileTestStep(int step);
+  // --veyra-tabs-test=setup|restore|pinned|demo: pinned tabs, groups,
+  // reorder, close others, move to new window, restore and lazy restore
+  // across restarts ("TABSTEST" lines; exit code 0 only on pass).
+  // tests/tabs/tabs_e2e.ps1 runs the phases (app/core/tabs_selftest.cc).
+  void RunTabsTestStep(int step);
+
+  // -------------------------------------------------------------------------
+  // Tab strip operations (TAB-001, TAB-005, TAB-006, PIN-001, GRP-001..005,
+  // TAB-002), for the sidebar bridge and for keyboard shortcuts / the command
+  // palette. |id| is a tab id and |group_id| a group id of this window;
+  // unknown ids do nothing (false / 0). Each one updates the sidebar and the
+  // features (Feature::OnTabStripChanged). app/core/veyra_window_tabs.cc.
+  int active_tab_id() const { return active_tab_id_; }
+  // This window's open tabs in order (pinned first), hidden ones included.
+  std::vector<int> TabIdsInOrder() const;
+  bool IsTabPinned(int id) const;
+  bool IsTabMuted(int id) const;
+  bool PinTab(int id, bool pinned);
+  bool MuteTab(int id, bool muted);
+  bool ReloadTab(int id);
+  // The new tab's id, or 0.
+  int DuplicateTab(int id);
+  int NewTabBelow(int id);
+  // To final position |index| (pinned tabs included) as a member of
+  // |group_id| (0: none); |pinned| pins/unpins first. Pinned tabs stay
+  // among pinned tabs, others after them; groups are never split.
+  bool MoveTab(int id, int index, int group_id,
+               std::optional<bool> pinned = std::nullopt);
+  // One step up (-1) or down (+1), entering/leaving groups at their edges.
+  bool MoveTabBy(int id, int delta);
+  // Number of tabs closed. Pinned tabs are never closed by these (PIN-001).
+  int CloseOtherTabs(int id);
+  int CloseTabsBelow(int id);
+  int CloseDuplicateTabs(int id);
+  // Moves the tabs (in strip order, with their groups) into a new window of
+  // the same kind, keeping page state (no reload) where the platform can
+  // reparent tab windows (Windows); elsewhere they are reopened by URL.
+  // At least one tab must stay in this window.
+  bool MoveTabsToNewWindow(const std::vector<int>& ids);
+  // A new group from |ids| (empty title allowed; empty/unknown color: the
+  // next unused palette color). Returns the group id, or 0.
+  int CreateGroup(const std::vector<int>& ids, const std::string& title = {},
+                  const std::string& color = {});
+  bool AddTabsToGroup(int group_id, const std::vector<int>& ids);
+  bool RemoveTabsFromGroup(const std::vector<int>& ids);
+  // Collapsing a group that holds the active tab activates the nearest tab
+  // outside it first (a new tab page if there is none, like Chrome).
+  // Activating a hidden tab (tab search, Ctrl+Tab) expands its group.
+  bool UpdateGroup(int group_id, std::optional<std::string> title,
+                   std::optional<std::string> color, std::optional<bool> collapsed);
+  bool UngroupTabs(int group_id);
+  bool CloseGroup(int group_id);
+  bool MoveGroup(int group_id, int index);
+  int NewTabInGroup(int group_id);
+  bool MoveGroupToNewWindow(int group_id);
 
  private:
+  friend class FaviconDownload;
+  struct NewTabOptions {
+    bool activate = true;
+    int index = -1;        // Strip position (-1: at the end).
+    int group = 0;
+    bool pinned = false;
+    // MEM-006: a placeholder without a browser until first activated.
+    bool lazy = false;
+    std::string title;     // Placeholder title ("New Tab" if empty).
+    std::string favicon;   // Placeholder favicon (PNG data URL).
+    // Part of a batch (initial tabs): no activation, no browser creation;
+    // the caller finishes with StartNextTabCreation() / ActivateTab().
+    bool batch = false;
+  };
+
   struct Tab {
     int id = 0;
     CefRefPtr<CefBrowser> browser;  // Set in OnAfterCreated.
@@ -257,9 +342,24 @@ class VeyraWindow : public CefWindowDelegate,
     bool main_frame_loaded = false;   // OnLoadEnd since the last OnLoadStart.
     int error_pages_shown = 0;        // Tests: error pages reached.
     std::string last_failed_url;      // Tests: URL of the last failure.
+    // Mirrors of the strip model (kept by SyncTabOrder; a closing tab keeps
+    // its last values for the features' OnTabClosed).
+    bool pinned = false;
+    int group = 0;
+    // TAB-004: PNG data URL (or empty) and where it came from.
+    std::string favicon;
+    std::string favicon_url;
+    int favicon_seq = 0;              // Invalidates pending downloads.
+    bool favicon_seen = false;        // Icon URLs reported for this page.
+    bool muted = false;               // TAB-005 (applied once created).
+    // MEM-006: restored placeholder, no browser until first activated.
+    bool lazy = false;
+    int load_starts = 0;              // Tests: main-frame loads started.
   };
 
   friend class WindowFeatureHost;
+
+  ~VeyraWindow() override;
 
   VeyraWindow(std::vector<std::string> urls, int active_index, bool is_private,
               int64_t profile_id);
@@ -271,6 +371,63 @@ class VeyraWindow : public CefWindowDelegate,
   std::string Resolve(std::string_view text) const;
 
   void NewTab(const std::string& url, bool activate);
+  // Tab ids are unique across windows (veyra_window.cc owns the counter).
+  static int AllocateTabId();
+  // Every VeyraWindow object alive, window shown or not (moved tabs).
+  static std::vector<VeyraWindow*>& LiveWindows();
+
+  // Tab strip (app/core/veyra_window_tabs.cc).
+  // Adds a tab where |options| say; returns its id (0 while closing).
+  int InsertNewTab(const std::string& url, const NewTabOptions& options);
+  // Opens the initial tabs (restored, feature-opened or adopted).
+  void OpenInitialTabs();
+  // Keeps tabs_ in strip order and the Tab mirrors up to date.
+  void SyncTabOrder();
+  // After a strip change: features (OnTabStripChanged) and the sidebar.
+  void NotifyStripChanged();
+  // An active tab inside a collapsed group expands that group.
+  void EnsureActiveTabVisible();
+  // Lazy tab: create its browser now.
+  void EnsureTabCreated(Tab* tab);
+  // Before ActivateTab shows |tab|: expand its group, create its browser.
+  void PrepareActivation(Tab* tab);
+  // Tab to activate when |id| (the active tab) goes away: the next visible
+  // tab, else the previous one, else any other; 0 if none.
+  int NeighbourOf(int id, const std::set<int>& leaving) const;
+  void CloseTabs(const std::vector<int>& ids);
+  std::vector<TabGroupInfo> GroupInfos() const;
+  // A new tab with |tab|'s URL in |group| (same name/color) or pinned.
+  void RestoreTabHere(const RestoredTab& tab, const TabGroupInfo* group);
+  // Per-tab fields of the sidebar "state" event.
+  void FillTabState(CefRefPtr<CefDictionaryValue> out, const Tab& tab) const;
+  CefRefPtr<CefListValue> GroupsState() const;
+  // tabs.* / groups.* sidebar commands of the strip (ui/BRIDGE.md). True if
+  // |cmd| is one of them (then it has replied).
+  bool HandleTabStripCommand(const std::string& cmd,
+                             CefRefPtr<CefDictionaryValue> args,
+                             CefRefPtr<Callback> callback);
+  // Favicons (TAB-004).
+  void NoteMainFrameLoadStart(Tab* tab);
+  void NoteLoadFinished(Tab* tab);
+  void RequestFavicon(Tab* tab, const std::string& url);
+  void OnFaviconDownloaded(int tab_id, int seq, CefRefPtr<CefImage> image);
+  // The browser of |tab| exists now (mute state, ...).
+  void OnTabBrowserCreated(Tab* tab);
+  // Events for a browser this window created but that was moved to another
+  // window (TAB-002) go to that window: its CefClient stays this one.
+  VeyraWindow* MovedTabOwner(CefRefPtr<CefBrowser> browser);
+  // Browsers created by this window and moved to another one.
+  std::set<int> moved_out_browsers_;
+  // Set on a window created by MoveTabsToNewWindow (tabs already in tabs_).
+  bool adopting_ = false;
+  int adopted_active_id_ = 0;
+  tabs::TabStripModel strip_;
+  // Restored windows (CreateRestored): initial tabs with pinned state and
+  // groups; non-active tabs are lazy.
+  std::vector<RestoredTab> initial_tabs_;
+  std::vector<TabGroupInfo> initial_groups_;
+  bool lazy_restore_ = false;
+  int tabs_test_phase_ = 0;
   // Main menu / shortcut actions on the active tab (UI-050).
   void ZoomActiveTab(int delta);  // <0 out, >0 in, 0 reset.
   bool PrintActiveTab();

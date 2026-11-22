@@ -79,6 +79,9 @@ bool VeyraWindow::ShowsErrorPage(CefRefPtr<CefBrowser> browser) {
 void VeyraWindow::OnLoadEnd(CefRefPtr<CefBrowser> browser,
                             CefRefPtr<CefFrame> frame,
                             int httpStatusCode) {
+  if (VeyraWindow* owner = MovedTabOwner(browser)) {
+    return owner->OnLoadEnd(browser, frame, httpStatusCode);
+  }
   if (!frame->IsMain()) return;
   Tab* tab = FindTabByBrowser(browser);
   if (!tab) return;
@@ -93,6 +96,9 @@ void VeyraWindow::OnLoadError(CefRefPtr<CefBrowser> browser,
                               ErrorCode errorCode,
                               const CefString& errorText,
                               const CefString& failedUrl) {
+  if (VeyraWindow* owner = MovedTabOwner(browser)) {
+    return owner->OnLoadError(browser, frame, errorCode, errorText, failedUrl);
+  }
   if (!frame->IsMain() || closing_) return;
   Tab* tab = FindTabByBrowser(browser);
   if (!tab || tab->closing) return;

@@ -112,6 +112,20 @@ CefSize TabWindowSize(CefWindowHandle browser_window) {
   return CefSize(rc.right - rc.left, rc.bottom - rc.top);
 }
 
+bool CanReparentTabWindows() { return true; }
+
+bool ReparentTabWindow(CefWindowHandle browser_window,
+                       const TabContainer& container) {
+  if (!browser_window || !IsWindow(browser_window) || !container.handle()) {
+    return false;
+  }
+  // Hidden while it moves; the new window shows and sizes it when it is
+  // activated there. The child keeps WS_CHILD, so only the parent changes.
+  ShowWindow(browser_window, SW_HIDE);
+  if (!SetParent(browser_window, container.handle())) return false;
+  return GetParent(browser_window) == container.handle();
+}
+
 void DestroyTabWindow(CefWindowHandle browser_window) {
   if (browser_window && IsWindow(browser_window)) DestroyWindow(browser_window);
 }

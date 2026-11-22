@@ -74,6 +74,7 @@ std::vector<CefRefPtr<CefWindow>>& OpenWindows() {
 constexpr char kAlloyTabsSwitch[] = "veyra-alloy-tabs";
 constexpr char kPrivateTestSwitch[] = "veyra-private-test";
 constexpr char kProfileTestSwitch[] = "veyra-profile-test";
+constexpr char kTabsTestSwitch[] = "veyra-tabs-test";
 
 // Window activation order (VeyraWindow::last_active_seq_).
 int64_t g_activation_seq = 0;
@@ -370,6 +371,7 @@ VeyraWindow::VeyraWindow(std::vector<std::string> urls, int active_index,
   }
   router_ = CefMessageRouterBrowserSide::Create(UiBridgeConfig());
   router_->AddHandler(this, /*first=*/true);
+  LiveWindows().push_back(this);
   alloy_tabs_ =
       CefCommandLine::GetGlobalCommandLine()->HasSwitch(kAlloyTabsSwitch);
   Features().ForEach([this](Feature& f) {
@@ -378,6 +380,11 @@ VeyraWindow::VeyraWindow(std::vector<std::string> urls, int active_index,
       resource_request_handler_ = f.GetResourceRequestHandler();
     }
   });
+}
+
+VeyraWindow::~VeyraWindow() {
+  auto& live = LiveWindows();
+  live.erase(std::remove(live.begin(), live.end(), this), live.end());
 }
 
 CefRefPtr<CefDownloadHandler> VeyraWindow::GetDownloadHandler() {
@@ -443,17 +450,8 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
   OnTabAreaLayoutChanged();
 
   CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
-  if (!initial_urls_.empty()) {
-    // Restored or feature-opened window: the URLs come from Veyra itself.
-    const int active = std::clamp(initial_active_index_, 0,
-                                  static_cast<int>(initial_urls_.size()) - 1);
-    for (size_t i = 0; i < initial_urls_.size(); ++i) {
-      const std::string& url = initial_urls_[i];
-      NewTab(url.empty() || IsUiUrl(url) ? std::string(kNewTabUrl) : url,
-             static_cast<int>(i) == active);
-    }
-    initial_urls_.clear();
-  }
+  // Restored, feature-opened or moved tabs: the URLs come from Veyra itself.
+  OpenInitialTabs();
   // Tests and scripts can open a page directly (no typing needed).
   std::string start_url = kNewTabUrl;
   if (!tabs_.empty()) {
@@ -491,6 +489,13 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
                        base::BindOnce(&VeyraWindow::RunPrivateTestStep,
                                       CefRefPtr<VeyraWindow>(this), 0),
                        10000);
+  }
+  if (cl->HasSwitch(kTabsTestSwitch) && !is_private_ && g_window_count == 1) {
+    LOG(WARNING) << "TABSTEST start";
+    CefPostDelayedTask(TID_UI,
+                       base::BindOnce(&VeyraWindow::RunTabsTestStep,
+                                      CefRefPtr<VeyraWindow>(this), 0),
+                       3000);
   }
   if (cl->HasSwitch(kProfileTestSwitch) && !is_private_ && g_window_count == 1) {
     LOG(WARNING) << "PROFILETEST start";
@@ -917,7 +922,13 @@ void VeyraWindow::RunPrivateTestStep(int step) {
 }
 
 void VeyraWindow::OnWindowDestroyed(CefRefPtr<CefWindow> window) {
-  router_->RemoveHandler(this);
+  // Browsers moved to another window still talk to this window's router
+  // (their CefClient); it forwards to their new window (TAB-002).
+  if (moved_out_browsers_.empty()) router_->RemoveHandler(this);
+  // Tabs that never got a browser (lazy, MEM-006) close with the window.
+  while (!tabs_.empty()) EraseTab(tabs_.front()->id);
+  auto& live = LiveWindows();
+  live.erase(std::remove(live.begin(), live.end(), this), live.end());
   if (g_active_window == this) g_active_window = nullptr;
   auto& open = OpenWindows();
   open.erase(std::remove_if(open.begin(), open.end(),
@@ -1023,22 +1034,13 @@ void VeyraWindow::ApplyTabVisibility() {
 // Tabs
 
 void VeyraWindow::NewTab(const std::string& url, bool activate) {
-  if (closing_) return;
-  auto tab = std::make_unique<Tab>();
-  tab->id = g_next_tab_id++;
-  tab->url = url;
-  tab->title = "New Tab";
-  const int id = tab->id;
-  tabs_.push_back(std::move(tab));
-  pending_tab_ids_.push_back(id);
-  if (activate || active_tab_id_ == 0) active_tab_id_ = id;
-  if (const Tab* created = FindTabById(id)) {
-    const TabInfo info = MakeTabInfo(*created);
-    NotifyFeatures([&](Feature& f) { f.OnTabCreated(info); });
-  }
-  StartNextTabCreation();
-  ActivateTab(active_tab_id_);
+  NewTabOptions options;  // At the end (TAB-010 later).
+  options.activate = activate;
+  InsertNewTab(url, options);
 }
+
+// static
+int VeyraWindow::AllocateTabId() { return g_next_tab_id++; }
 
 void VeyraWindow::StartNextTabCreation() {
   if (creating_tab_id_ != 0 || !tab_container_) return;
@@ -1070,6 +1072,7 @@ void VeyraWindow::StartNextTabCreation() {
 void VeyraWindow::ActivateTab(int id) {
   Tab* target = FindTabById(id);
   if (!target || target->closing) return;
+  PrepareActivation(target);  // Expand its group, create a lazy browser.
   const bool changed = active_tab_id_ != id || !target->activated_once;
   target->activated_once = true;
   active_tab_id_ = id;
@@ -1139,40 +1142,6 @@ void VeyraWindow::FocusActiveTab() {
   }
 }
 
-void VeyraWindow::CloseTab(int id) {
-  Tab* tab = FindTabById(id);
-  if (!tab || tab->closing) return;
-  int open_tabs = 0;
-  for (const auto& t : tabs_) open_tabs += t->closing ? 0 : 1;
-  if (open_tabs <= 1) {
-    // Closing the last tab closes the window.
-    if (window_) window_->Close();
-    return;
-  }
-  if (id == active_tab_id_) {
-    // Activate the neighbour (next, else previous) that is not closing.
-    auto it = std::find_if(tabs_.begin(), tabs_.end(),
-                           [id](const auto& t) { return t->id == id; });
-    int next_id = 0;
-    for (auto n = it + 1; n != tabs_.end() && !next_id; ++n) {
-      if (!(*n)->closing) next_id = (*n)->id;
-    }
-    for (auto p = it; p != tabs_.begin() && !next_id;) {
-      --p;
-      if (!(*p)->closing) next_id = (*p)->id;
-    }
-    if (next_id) ActivateTab(next_id);
-  }
-  tab->closing = true;
-  if (tab->browser) {
-    // Runs unload handlers; DoClose/OnBeforeClose finish the job.
-    tab->browser->GetHost()->CloseBrowser(/*force_close=*/false);
-  } else if (tab->id != creating_tab_id_) {
-    EraseTab(id);  // Never created.
-  }
-  PushState();
-}
-
 void VeyraWindow::EraseTab(int id) {
   if (const Tab* tab = FindTabById(id)) {
     const TabInfo info = MakeTabInfo(*tab);
@@ -1180,6 +1149,7 @@ void VeyraWindow::EraseTab(int id) {
     NotifyFeatures([&](Feature& f) { f.OnTabClosed(info, window_closing); });
   }
   page_subscriptions_.erase(id);
+  strip_.Remove(id);
   tabs_.erase(std::remove_if(tabs_.begin(), tabs_.end(),
                              [id](const auto& t) { return t->id == id; }),
               tabs_.end());
@@ -1261,6 +1231,9 @@ bool VeyraWindow::OnProcessMessageReceived(
 void VeyraWindow::OnAddressChange(CefRefPtr<CefBrowser> browser,
                                   CefRefPtr<CefFrame> frame,
                                   const CefString& url) {
+  if (VeyraWindow* owner = MovedTabOwner(browser)) {
+    return owner->OnAddressChange(browser, frame, url);
+  }
   if (!frame->IsMain()) return;
   if (Tab* tab = FindTabByBrowser(browser)) {
     // An error page reports the URL that failed (UI-040).
@@ -1271,6 +1244,9 @@ void VeyraWindow::OnAddressChange(CefRefPtr<CefBrowser> browser,
 
 void VeyraWindow::OnTitleChange(CefRefPtr<CefBrowser> browser,
                                 const CefString& title) {
+  if (VeyraWindow* owner = MovedTabOwner(browser)) {
+    return owner->OnTitleChange(browser, title);
+  }
   if (Tab* tab = FindTabByBrowser(browser)) {
     tab->title = title.ToString();
     if (tab->url == kNewTabUrl || tab->title == kNewTabUrl) tab->title = "New Tab";
@@ -1300,6 +1276,13 @@ bool VeyraWindow::OnBeforePopup(CefRefPtr<CefBrowser> browser,
   // relationship yet — known limitation for OAuth-style popups). They open in
   // this window, so a private tab's popups and middle-clicks stay private.
   if (IsUiBrowser(browser)) return true;
+  if (VeyraWindow* owner = MovedTabOwner(browser)) {
+    return owner->OnBeforePopup(browser, frame, popup_id, target_url,
+                                target_frame_name, target_disposition,
+                                user_gesture, popup_features, window_info,
+                                client, settings, extra_info,
+                                no_javascript_access);
+  }
   const std::string url = target_url.ToString();
   if (!url.empty() && !IsVeyraUrl(url)) {
     const bool background =
@@ -1331,6 +1314,7 @@ void VeyraWindow::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
     browser->GetHost()->CloseBrowser(true);
   } else {
     tab->browser = browser;
+    OnTabBrowserCreated(tab);
     if (tab->closing || closing_) {
       browser->GetHost()->CloseBrowser(true);
     } else if (tab->url != tab->created_url) {
@@ -1352,6 +1336,7 @@ void VeyraWindow::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
 }
 
 bool VeyraWindow::DoClose(CefRefPtr<CefBrowser> browser) {
+  if (VeyraWindow* owner = MovedTabOwner(browser)) return owner->DoClose(browser);
   if (closing_) return false;  // Window close in progress: standard flow.
   if (FindTabByBrowser(browser)) {
     // Single-tab close. Returning false would send a close request to the
@@ -1366,6 +1351,11 @@ bool VeyraWindow::DoClose(CefRefPtr<CefBrowser> browser) {
 
 void VeyraWindow::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
   router_->OnBeforeClose(browser);
+  if (VeyraWindow* owner = MovedTabOwner(browser)) {
+    moved_out_browsers_.erase(browser->GetIdentifier());
+    owner->OnBeforeClose(browser);
+    return;
+  }
   if (IsUiBrowser(browser)) {
     ui_browser_ = nullptr;
     ui_browser_id_ = 0;
@@ -1387,6 +1377,9 @@ void VeyraWindow::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
 void VeyraWindow::OnLoadStart(CefRefPtr<CefBrowser> browser,
                               CefRefPtr<CefFrame> frame,
                               TransitionType transition_type) {
+  if (VeyraWindow* owner = MovedTabOwner(browser)) {
+    return owner->OnLoadStart(browser, frame, transition_type);
+  }
   Tab* tab = FindTabByBrowser(browser);
   if (!tab || tab->closing) return;
   if (!frame->IsMain()) {
@@ -1395,6 +1388,7 @@ void VeyraWindow::OnLoadStart(CefRefPtr<CefBrowser> browser,
     return;
   }
   tab->main_frame_loaded = false;
+  NoteMainFrameLoadStart(tab);  // Favicon of the new page (TAB-004).
   const std::string frame_url = frame->GetURL().ToString();
   tab->url = ErrorPageDisplayUrl(frame_url);
   // Features already saw the failed navigation; the error page that replaces
@@ -1431,8 +1425,13 @@ void VeyraWindow::OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
                                        bool is_loading,
                                        bool can_go_back,
                                        bool can_go_forward) {
+  if (VeyraWindow* owner = MovedTabOwner(browser)) {
+    return owner->OnLoadingStateChange(browser, is_loading, can_go_back,
+                                       can_go_forward);
+  }
   if (Tab* tab = FindTabByBrowser(browser)) {
     tab->loading = is_loading;
+    if (!is_loading) NoteLoadFinished(tab);
     tab->can_go_back = can_go_back;
     tab->can_go_forward = can_go_forward;
     ApplyTabVisibility();
@@ -1453,6 +1452,10 @@ bool VeyraWindow::OnPreKeyEvent(CefRefPtr<CefBrowser> browser,
                                 const CefKeyEvent& event,
                                 CefEventHandle os_event,
                                 bool* is_keyboard_shortcut) {
+  // A tab moved to another window (TAB-002): its shortcuts act there.
+  if (VeyraWindow* owner = MovedTabOwner(browser)) {
+    return owner->OnPreKeyEvent(browser, event, os_event, is_keyboard_shortcut);
+  }
   if (event.type != KEYEVENT_RAWKEYDOWN) return false;
   const bool primary = (event.modifiers & kPrimaryModifier) != 0;
   const bool shift = (event.modifiers & EVENTFLAG_SHIFT_DOWN) != 0;
@@ -1534,6 +1537,10 @@ bool VeyraWindow::OnBeforeBrowse(CefRefPtr<CefBrowser> browser,
                                  bool user_gesture,
                                  bool is_redirect) {
   router_->OnBeforeBrowse(browser, frame);
+  if (VeyraWindow* owner = MovedTabOwner(browser)) {
+    return owner->OnBeforeBrowse(browser, frame, request, user_gesture,
+                                 is_redirect);
+  }
   const std::string url = request->GetURL().ToString();
   if (IsUiBrowser(browser)) {
     // The sidebar may only ever show the internal UI.
@@ -1587,6 +1594,10 @@ void VeyraWindow::OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser,
                                             int error_code,
                                             const CefString& error_string) {
   router_->OnRenderProcessTerminated(browser);
+  if (VeyraWindow* owner = MovedTabOwner(browser)) {
+    return owner->OnRenderProcessTerminated(browser, status, error_code,
+                                            error_string);
+  }
   if (IsUiBrowser(browser)) {
     LOG(ERROR) << "UI renderer terminated; reloading sidebar";
     browser->Reload();
@@ -1652,6 +1663,11 @@ bool VeyraWindow::OnQuery(CefRefPtr<CefBrowser> browser,
                           const CefString& request,
                           bool persistent,
                           CefRefPtr<Callback> callback) {
+  // A page in a tab moved to another window: that window answers.
+  if (VeyraWindow* owner = MovedTabOwner(browser)) {
+    return owner->OnQuery(browser, frame, query_id, request, persistent,
+                          callback);
+  }
   // Who is calling: the sidebar's main frame on veyra://ui/ (full access) or
   // the main frame of a tab showing an internal page (restricted).
   std::string page_host;
@@ -1876,6 +1892,10 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
     NewTab("chrome://extensions/", /*activate=*/true);
   } else if (cmd == "extensions.refresh") {
     RefreshExtensions(/*force=*/true);
+  } else if (cmd.rfind("tabs.", 0) == 0 || cmd.rfind("groups.", 0) == 0) {
+    // Tab strip commands (app/core/veyra_window_tabs.cc); they reply.
+    if (HandleTabStripCommand(cmd, args, callback)) return true;
+    return false;
   } else {
     return false;  // Maybe a feature command.
   }
@@ -1886,13 +1906,20 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
 void VeyraWindow::OnQueryCanceled(CefRefPtr<CefBrowser> browser,
                                   CefRefPtr<CefFrame> frame,
                                   int64_t query_id) {
-  if (query_id == events_query_id_) {
+  if (VeyraWindow* owner = MovedTabOwner(browser)) {
+    return owner->OnQueryCanceled(browser, frame, query_id);
+  }
+  // Query ids are unique per router only, and a moved tab's queries come
+  // from another window's router: match the browser too.
+  if (IsUiBrowser(browser) && query_id == events_query_id_) {
     events_callback_ = nullptr;
     events_query_id_ = 0;
   }
-  for (auto it = page_subscriptions_.begin(); it != page_subscriptions_.end();) {
-    it = it->second.query_id == query_id ? page_subscriptions_.erase(it)
-                                         : std::next(it);
+  if (const Tab* tab = FindTabByBrowser(browser)) {
+    auto it = page_subscriptions_.find(tab->id);
+    if (it != page_subscriptions_.end() && it->second.query_id == query_id) {
+      page_subscriptions_.erase(it);
+    }
   }
 }
 
@@ -1919,6 +1946,9 @@ TabInfo VeyraWindow::MakeTabInfo(const Tab& tab) const {
   info.url = tab.url;
   info.title = tab.title;
   info.active = tab.id == active_tab_id_;
+  info.pinned = tab.pinned;
+  info.group_id = tab.group;
+  info.favicon = tab.favicon;
   info.is_private = is_private_;
   info.browser_id = tab.browser ? tab.browser->GetIdentifier() : 0;
   int index = 0;
@@ -2023,6 +2053,25 @@ class WindowFeatureHost : public FeatureHost {
     VeyraWindow::Create(urls, active_index, is_private, profile_->id());
   }
 
+  void RestoreWindow(const RestoredWindow& window) override {
+    CEF_REQUIRE_UI_THREAD();
+    VeyraWindow::CreateRestored(window, /*is_private=*/false, profile_->id());
+  }
+
+  void RestoreTab(const RestoredTab& tab, const TabGroupInfo* group) override {
+    CEF_REQUIRE_UI_THREAD();
+    VeyraWindow* win = VeyraWindow::NormalWindowOf(profile_);
+    if (!win) {
+      RestoredWindow window;
+      window.tabs.push_back(tab);
+      window.tabs.back().group_id = group ? group->id : 0;
+      if (group) window.groups.push_back(*group);
+      VeyraWindow::CreateRestored(window, false, profile_->id());
+      return;
+    }
+    win->RestoreTabHere(tab, group);
+  }
+
   void CloseTab(int tab_id) override {
     CEF_REQUIRE_UI_THREAD();
     for (VeyraWindow* win : Windows()) {
@@ -2107,7 +2156,7 @@ void VeyraWindow::PushState() {
     t->SetString("title", tab->title);
     t->SetString("url", tab->url);
     t->SetBool("loading", tab->loading);
-    t->SetNull("favicon");
+    FillTabState(t, *tab);  // favicon, pinned, group, audio, sleeping.
     list->SetDictionary(i++, t);
   }
   CefRefPtr<CefDictionaryValue> nav = CefDictionaryValue::Create();
@@ -2123,6 +2172,7 @@ void VeyraWindow::PushState() {
 
   CefRefPtr<CefDictionaryValue> data = CefDictionaryValue::Create();
   data->SetList("tabs", list);
+  data->SetList("groups", GroupsState());  // GRP-001, in strip order.
   if (active) {
     data->SetInt("activeId", active->id);
   } else {

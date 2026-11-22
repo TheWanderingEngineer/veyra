@@ -18,6 +18,9 @@ set(VEYRA_CORE_SRCS
   core/profile_selftest.cc
   core/settings.cc
   core/settings.h
+  core/tabs/tab_strip_model.cc
+  core/tabs/tab_strip_model.h
+  core/tabs_selftest.cc
   core/ui_scheme.cc
   core/ui_scheme.h
   core/url_input.cc
@@ -27,6 +30,7 @@ set(VEYRA_CORE_SRCS
   core/veyra_window.cc
   core/veyra_window.h
   core/veyra_window_errors.cc
+  core/veyra_window_tabs.cc
   platform/network_status.h
   platform/paths.h
   platform/tab_host.h

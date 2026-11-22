@@ -8,6 +8,30 @@ namespace {
 
 constexpr char kStartupModeKey[] = "startup_mode";
 
+// Columns from |first|: url, title, pinned, group_id[, favicon].
+SavedTab ReadTab(const db::Statement& row, int first, bool with_favicon) {
+  SavedTab tab;
+  tab.url = row.ColumnText(first);
+  tab.title = row.ColumnText(first + 1);
+  tab.pinned = row.ColumnInt(first + 2) != 0;
+  tab.group = std::max(0, row.ColumnInt(first + 3));
+  if (with_favicon) {
+    std::string favicon = row.ColumnText(first + 4);
+    if (IsSavableFavicon(favicon)) tab.favicon = std::move(favicon);
+  }
+  return tab;
+}
+
+// Columns from |first|: group_id, title, color, collapsed.
+SavedGroup ReadGroup(const db::Statement& row, int first) {
+  SavedGroup group;
+  group.id = row.ColumnInt(first);
+  group.title = row.ColumnText(first + 1);
+  group.color = row.ColumnText(first + 2);
+  group.collapsed = row.ColumnInt(first + 3) != 0;
+  return group;
+}
+
 }  // namespace
 
 // static
@@ -56,6 +80,30 @@ const std::vector<db::Migration>& SessionStore::Migrations() {
        "CREATE TABLE startup_pages ("
        "  position INTEGER PRIMARY KEY,"
        "  url TEXT NOT NULL);"},
+      // Pinned tabs (PIN-002), tab groups (GRP-001) and placeholder favicons
+      // for lazy restore (MEM-006). Existing rows: unpinned, no group.
+      {2,
+       "ALTER TABLE snapshot_tabs ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;"
+       "ALTER TABLE snapshot_tabs ADD COLUMN group_id INTEGER NOT NULL DEFAULT 0;"
+       "ALTER TABLE snapshot_tabs ADD COLUMN favicon TEXT NOT NULL DEFAULT '';"
+       "CREATE TABLE snapshot_groups ("
+       "  snapshot_id INTEGER NOT NULL REFERENCES snapshots(id) ON DELETE CASCADE,"
+       "  window_position INTEGER NOT NULL,"
+       "  group_id INTEGER NOT NULL,"
+       "  title TEXT NOT NULL,"
+       "  color TEXT NOT NULL,"
+       "  collapsed INTEGER NOT NULL,"
+       "  PRIMARY KEY (snapshot_id, window_position, group_id));"
+       "ALTER TABLE closed_tabs ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;"
+       "ALTER TABLE closed_tabs ADD COLUMN group_id INTEGER NOT NULL DEFAULT 0;"
+       "CREATE TABLE closed_groups ("
+       "  item_position INTEGER NOT NULL"
+       "    REFERENCES closed_items(position) ON DELETE CASCADE,"
+       "  group_id INTEGER NOT NULL,"
+       "  title TEXT NOT NULL,"
+       "  color TEXT NOT NULL,"
+       "  collapsed INTEGER NOT NULL,"
+       "  PRIMARY KEY (item_position, group_id));"},
   };
   return kMigrations;
 }
@@ -99,8 +147,11 @@ bool SessionStore::InsertSnapshot(int64_t run_id, const SessionData& session,
       "VALUES (?, ?, ?);");
   auto tab = db_.Prepare(
       "INSERT INTO snapshot_tabs(snapshot_id, window_position, position, url, "
-      "title) VALUES (?, ?, ?, ?, ?);");
-  if (!win || !tab) return false;
+      "title, pinned, group_id, favicon) VALUES (?, ?, ?, ?, ?, ?, ?, ?);");
+  auto group = db_.Prepare(
+      "INSERT INTO snapshot_groups(snapshot_id, window_position, group_id, "
+      "title, color, collapsed) VALUES (?, ?, ?, ?, ?, ?);");
+  if (!win || !tab || !group) return false;
   for (size_t w = 0; w < session.windows.size(); ++w) {
     const SavedWindow& window = session.windows[w];
     win->Reset();
@@ -117,6 +168,21 @@ bool SessionStore::InsertSnapshot(int64_t run_id, const SessionData& session,
                .Bind(3, static_cast<int>(t))
                .Bind(4, window.tabs[t].url)
                .Bind(5, window.tabs[t].title)
+               .Bind(6, window.tabs[t].pinned ? 1 : 0)
+               .Bind(7, window.tabs[t].group)
+               .Bind(8, window.tabs[t].favicon)
+               .Run()) {
+        return false;
+      }
+    }
+    for (const SavedGroup& g : window.groups) {
+      group->Reset();
+      if (!group->Bind(1, snapshot_id)
+               .Bind(2, static_cast<int>(w))
+               .Bind(3, g.id)
+               .Bind(4, g.title)
+               .Bind(5, g.color)
+               .Bind(6, g.collapsed ? 1 : 0)
                .Run()) {
         return false;
       }
@@ -131,9 +197,12 @@ bool SessionStore::ReplaceClosed(const std::vector<ClosedItem>& closed) {
       "INSERT INTO closed_items(position, kind, closed_at, window_id, "
       "tab_index, active_index) VALUES (?, ?, ?, ?, ?, ?);");
   auto tab = db_.Prepare(
-      "INSERT INTO closed_tabs(item_position, position, url, title) "
-      "VALUES (?, ?, ?, ?);");
-  if (!item || !tab) return false;
+      "INSERT INTO closed_tabs(item_position, position, url, title, pinned, "
+      "group_id) VALUES (?, ?, ?, ?, ?, ?);");
+  auto group = db_.Prepare(
+      "INSERT INTO closed_groups(item_position, group_id, title, color, "
+      "collapsed) VALUES (?, ?, ?, ?, ?);");
+  if (!item || !tab || !group) return false;
   const size_t count = std::min(closed.size(), kMaxClosedItems);
   for (size_t i = 0; i < count; ++i) {
     const ClosedItem& c = closed[i];
@@ -153,6 +222,19 @@ bool SessionStore::ReplaceClosed(const std::vector<ClosedItem>& closed) {
                .Bind(2, static_cast<int>(t))
                .Bind(3, c.window.tabs[t].url)
                .Bind(4, c.window.tabs[t].title)
+               .Bind(5, c.window.tabs[t].pinned ? 1 : 0)
+               .Bind(6, c.window.tabs[t].group)
+               .Run()) {
+        return false;
+      }
+    }
+    for (const SavedGroup& g : c.window.groups) {
+      group->Reset();
+      if (!group->Bind(1, static_cast<int>(i))
+               .Bind(2, g.id)
+               .Bind(3, g.title)
+               .Bind(4, g.color)
+               .Bind(5, g.collapsed ? 1 : 0)
                .Run()) {
         return false;
       }
@@ -207,22 +289,35 @@ std::optional<StoredSession> SessionStore::LoadLatestSnapshot(
     out.data.windows.push_back(std::move(w));
   }
   auto tabs = db_.Prepare(
-      "SELECT window_position, url, title FROM snapshot_tabs "
-      "WHERE snapshot_id = ? ORDER BY window_position, position;");
+      "SELECT window_position, url, title, pinned, group_id, favicon "
+      "FROM snapshot_tabs WHERE snapshot_id = ? "
+      "ORDER BY window_position, position;");
   if (!tabs) return std::nullopt;
   tabs->Bind(1, snapshot_id);
   while (tabs->Step()) {
     auto it = by_position.find(tabs->ColumnInt(0));
     if (it == by_position.end()) continue;
-    out.data.windows[it->second].tabs.push_back(
-        SavedTab{tabs->ColumnText(1), tabs->ColumnText(2)});
+    out.data.windows[it->second].tabs.push_back(ReadTab(*tabs, 1, true));
   }
-  // Drop empty windows and clamp active indices (defensive against edits).
+  auto groups = db_.Prepare(
+      "SELECT window_position, group_id, title, color, collapsed "
+      "FROM snapshot_groups WHERE snapshot_id = ? "
+      "ORDER BY window_position, group_id;");
+  if (!groups) return std::nullopt;
+  groups->Bind(1, snapshot_id);
+  while (groups->Step()) {
+    auto it = by_position.find(groups->ColumnInt(0));
+    if (it == by_position.end()) continue;
+    out.data.windows[it->second].groups.push_back(ReadGroup(*groups, 1));
+  }
+  // Drop empty windows, clamp active indices and drop dangling group
+  // references (defensive against edits).
   std::erase_if(out.data.windows,
                 [](const SavedWindow& w) { return w.tabs.empty(); });
   for (SavedWindow& w : out.data.windows) {
     w.active_index =
         std::clamp(w.active_index, 0, static_cast<int>(w.tabs.size()) - 1);
+    NormalizeGroups(w);
   }
   if (out.data.windows.empty()) return std::nullopt;
   return out;
@@ -254,14 +349,22 @@ std::vector<ClosedItem> SessionStore::LoadClosed() {
     out.push_back(std::move(c));
   }
   auto tabs = db_.Prepare(
-      "SELECT item_position, url, title FROM closed_tabs "
+      "SELECT item_position, url, title, pinned, group_id FROM closed_tabs "
       "ORDER BY item_position, position;");
   if (!tabs) return {};
   while (tabs->Step()) {
     auto it = by_position.find(tabs->ColumnInt(0));
     if (it == by_position.end()) continue;
-    out[it->second].window.tabs.push_back(
-        SavedTab{tabs->ColumnText(1), tabs->ColumnText(2)});
+    out[it->second].window.tabs.push_back(ReadTab(*tabs, 1, false));
+  }
+  auto groups = db_.Prepare(
+      "SELECT item_position, group_id, title, color, collapsed "
+      "FROM closed_groups ORDER BY item_position, group_id;");
+  if (!groups) return {};
+  while (groups->Step()) {
+    auto it = by_position.find(groups->ColumnInt(0));
+    if (it == by_position.end()) continue;
+    out[it->second].window.groups.push_back(ReadGroup(*groups, 1));
   }
   std::erase_if(out, [](const ClosedItem& c) {
     return c.window.tabs.empty() ||
@@ -270,6 +373,7 @@ std::vector<ClosedItem> SessionStore::LoadClosed() {
   for (ClosedItem& c : out) {
     c.window.active_index = std::clamp(
         c.window.active_index, 0, static_cast<int>(c.window.tabs.size()) - 1);
+    NormalizeGroups(c.window);
   }
   return out;
 }
