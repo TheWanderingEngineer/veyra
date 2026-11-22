@@ -95,12 +95,17 @@ try {
   } else {
     Write-Warning 'NetLog missing'
   }
+  # PRIV-004: pages with forms must not send autofill predictions to Google, and translate stays off.
+  $googleHits = @()
+  if ($urls) { $googleHits = @($urls | Where-Object { $_ -match 'content-autofill\.googleapis\.com|/translate/|translate\.googleapis\.com|translate-pa\.googleapis\.com' }) }
+  foreach ($h in $googleHits) { Write-Host "Autofill/translate request: $h" }
+  Write-Host ("Autofill/translate network requests: {0}" -f $googleHits.Count)
   foreach ($h in $spellingHits) { Write-Host "Spell-check request: $h" }
   Write-Host ("Spell-check network requests: {0}" -f $spellingHits.Count)
   # Informational: other hosts Chromium contacted during the run (not this test's subject).
   if ($hosts.Count -gt 0) { Write-Host ("Other hosts in the NetLog (info): {0}" -f ($hosts -join ', ')) }
 
-  $ok = $inApp -and $spellingHits.Count -eq 0 -and (Test-Path -LiteralPath $netLog)
+  $ok = $inApp -and $spellingHits.Count -eq 0 -and $googleHits.Count -eq 0 -and (Test-Path -LiteralPath $netLog)
   Write-Host ("Page basics end-to-end check: {0} (exit code {1})" -f $(if ($ok) { 'PASS' } else { 'FAIL' }), $exitCode)
 } finally {
   New-Item -ItemType File -Path "$portFile.stop" -Force | Out-Null

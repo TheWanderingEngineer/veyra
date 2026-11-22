@@ -222,6 +222,14 @@ void VeyraApp::OnBeforeCommandLineProcessing(
       "SearchEnginePreconnect2,"
       // clients2.google.com/time/1/current (secure network time queries).
       "NetworkTimeServiceQuerying,"
+      // content-autofill.googleapis.com/v1/pages/... (form field type
+      // predictions sent for every page with a form; seen in the basics e2e
+      // NetLog). Local autofill keeps working.
+      "AutofillServerCommunication,"
+      // www.gstatic.com/.../translate ranker model download; translate is
+      // also switched off per profile (VeyraWindow::ApplyPageDefaults).
+      "TranslateRankerQuery,"
+      "TranslateRankerEnforcement,"
       "SegmentationPlatform");
 }
 
