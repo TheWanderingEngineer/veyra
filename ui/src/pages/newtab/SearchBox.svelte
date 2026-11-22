@@ -58,7 +58,7 @@
     border-radius: var(--radius-full);
     background: var(--field-bg, var(--surface));
     color: inherit;
-    font-size: 15px;
+    font-size: var(--text-lg);
     box-shadow: 0 1px 2px rgb(19 18 26 / 0.04), 0 4px 16px rgb(19 18 26 / 0.04);
     transition:
       border-color var(--motion-micro) var(--ease-standard),
@@ -73,7 +73,7 @@
   input:focus-visible {
     outline: none;
     border-color: var(--field-focus, var(--accent));
-    box-shadow: 0 0 0 3px color-mix(in oklab, var(--focus-ring) 28%, transparent);
+    box-shadow: 0 0 0 var(--focus-w) var(--focus-ring);
   }
   input::-webkit-search-cancel-button {
     cursor: pointer;

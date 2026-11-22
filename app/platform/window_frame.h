@@ -41,6 +41,11 @@ class WindowFrameDelegate {
                                        window::FrameHit pressed) = 0;
   // A caption button was clicked (pressed and released over it).
   virtual void OnCaptionButtonClicked(window::FrameHit button) = 0;
+  // The middle (1) or right (2) mouse button went up over the window's own
+  // client area (client-relative pixels): Views buttons only report left
+  // clicks, so the bookmarks bar (TB-004) takes these here. Return true to
+  // consume the message.
+  virtual bool OnClientMouseUp(int button, const CefPoint& client_px) { return false; }
 };
 
 class WindowFrame {
@@ -63,6 +68,9 @@ class WindowFrame {
   // the double-click sequence anywhere (caption: maximize/restore).
   virtual int HitTestForTest(const CefPoint& screen_px) = 0;
   virtual void ClickForTest(const CefPoint& screen_px, bool double_click) = 0;
+  // A synthetic middle (1) or right (2) button release at a client point
+  // (pixels), sent to this window only (--veyra-bookmarksbar-test).
+  virtual void ClientMouseUpForTest(const CefPoint& client_px, int button) {}
   // The window rectangle and client origin in screen pixels.
   virtual CefRect WindowRectPx() = 0;
   virtual CefPoint ClientOriginPx() = 0;
@@ -82,6 +90,10 @@ bool DrawsOwnCaptionButtons();
 int SystemButtonsInset();
 // The user's OS-level light/dark app theme (Windows: AppsUseLightTheme).
 bool SystemPrefersDark();
+// Modifier keys held while the current input event is handled, as CEF
+// EVENTFLAG_* bits (Ctrl, Shift, Alt, Command): a bookmarks bar click with
+// Ctrl opens a background tab (TB-004).
+uint32_t CurrentEventModifiers();
 // PLT-007: how the process is DPI aware ("per-monitor-v2", ...), for tests.
 std::string DescribeDpiAwareness(CefWindowHandle window);
 

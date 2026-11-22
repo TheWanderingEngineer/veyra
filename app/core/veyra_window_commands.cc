@@ -9,7 +9,7 @@
 // (commands.run) all run commands by id through RunCommand().
 //
 // Covers: ARC-006, KEY-001, KEY-003, KEY-004, KEY-007, TAB-009, WIN-002, WIN-005,
-// VT-002, MEM-004
+// VT-002, MEM-004, TB-004
 
 #include <algorithm>
 #include <string>
@@ -253,6 +253,12 @@ const std::vector<VeyraWindow::WindowCommand>& VeyraWindow::WindowCommands() {
          w.SetSidebarWidth(window::kSidebarDefaultWidth, /*persist=*/true);
          return true;
        }},
+      // TB-004: the bookmarks bar above the page (per profile; also in the
+      // settings page). app/core/veyra_window_bookmarks_bar.cc.
+      {{.id = "bookmarksBar.toggle", .title = "Show or hide bookmarks bar",
+        .category = "Bookmarks", .keywords = "bookmarks bar toolbar favorites show hide",
+        .keys = {"Mod+Shift+B"}},
+       [](W& w) { return w.ToggleBookmarksBar(); }},
 
       // Page.
       {{.id = "nav.back", .title = "Back", .category = "Navigation", .keywords = "previous page",

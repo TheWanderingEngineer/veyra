@@ -19,7 +19,7 @@ this page, 404 unknown/deleted node, 409 not allowed (roots, a folder into its o
 | `bookmarks.lookup` | `{url: string ≤ 8192}` | `{bookmarked: bool, bookmarkable: bool, url?: string, items: Node[]}` | sidebar, `veyra://bookmarks` |
 | `bookmarks.search` | `{query: string ≤ 512, limit?: 1..500 (100)}` | `{items: Node[]}` | sidebar, `veyra://bookmarks` |
 | `bookmarks.deleted` | `{}` | `{items: Node[], retentionDays: 30}` | sidebar, `veyra://bookmarks` |
-| `bookmarks.add` | `{type?: "url" \| "folder", parentId?: id (2), index?: -1..1e6, title?: string ≤ 4096, url?: string ≤ 8192}` | `{id: number}` | sidebar, `veyra://bookmarks` |
+| `bookmarks.add` | `{type?: "url" \| "folder", parentId?: id (default folder\*), index?: -1..1e6, title?: string ≤ 4096, url?: string ≤ 8192}` | `{id: number}` | sidebar, `veyra://bookmarks` |
 | `bookmarks.update` | `{id: id, title?: string ≤ 4096, url?: string ≤ 8192}` (at least one) | `{ok: true}` | sidebar, `veyra://bookmarks` |
 | `bookmarks.move` | `{ids: id[1..1000], parentId: id, index?: -1..1e6}` | `{ok: true}` | sidebar, `veyra://bookmarks` |
 | `bookmarks.remove` | `{ids: id[1..1000]}` | `{removed: number[]}` | sidebar, `veyra://bookmarks` |
@@ -70,18 +70,32 @@ Details:
   the first in a foreground tab, the rest in background tabs; `current`: exactly one id, in the calling tab (the
   sidebar: the active tab); `window`: all in one new window. Internal pages (`veyra://history/`) open too.
 
+\* Default folder (`bookmarks.add` without `parentId`, Ctrl/Cmd+D): the Bookmarks bar (1) while the bookmarks bar
+is shown (pref `bookmarks.showBar`, TB-004), else Other bookmarks (2).
+
+## Bookmarks bar (TB-004)
+
+The windows show the Bookmarks bar folder (id 1) in a native bar above the page while the per-profile pref
+`bookmarks.showBar` is on (default off). It is toggled by Ctrl/Cmd+Shift+B, the command palette's "Show or hide
+bookmarks bar" (window command `bookmarksBar.toggle`) and the settings page (`settings.set` with
+`{key: "bookmarks.showBar", value: bool}`). The feature hands the folder's live contents to the windows after start
+and after every write (`FeatureHost::SetBookmarksBar`; at most 8 folder levels, 500 entries per folder, 5000 in
+all); no bridge command or event is involved. The bar's Delete runs `bookmarks.remove` on behalf of the window
+(sidebar rights); Edit opens `veyra://bookmarks/#<folder id>`.
+
 ## Events
 
 | Event | Data | When |
 |---|---|---|
 | `bookmarks.changed` | `{}` | after any successful write (also after Ctrl+D added a bookmark and after expired entries were purged) |
-| `bookmarks.editRequested` | `{id: number, created: bool}` | Ctrl+D: the active page was bookmarked in Other bookmarks (`created`), or was already bookmarked (nothing changed); the sidebar shows the bookmark editor for `id` |
+| `bookmarks.editRequested` | `{id: number, created: bool}` | Ctrl+D: the active page was bookmarked in the default folder\* (`created`), or was already bookmarked (nothing changed); the sidebar shows the bookmark editor for `id` |
 
 ## Shortcuts
 
-- Ctrl/Cmd+D: bookmark the active tab in Other bookmarks; if its URL is already bookmarked, nothing is written.
+- Ctrl/Cmd+D: bookmark the active tab in the default folder\*; if its URL is already bookmarked, nothing is written.
   Either way `bookmarks.editRequested` is broadcast. Pages that can never be bookmarked are ignored.
 - Ctrl/Cmd+Shift+O: opens `veyra://bookmarks/` in a new foreground tab.
+- Ctrl/Cmd+Shift+B: shows or hides the bookmarks bar (window command `bookmarksBar.toggle`).
 
 ## Types
 

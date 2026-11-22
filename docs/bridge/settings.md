@@ -28,6 +28,7 @@ Types:
 | Key | Type | Values | Default | Registered by |
 |---|---|---|---|---|
 | `appearance.theme` | string | `system`, `light`, `dark` | `system` (THM-001) | settings |
+| `bookmarks.showBar` | boolean | | `false` (TB-004: the bookmarks bar above the page; also Ctrl/Cmd+Shift+B) | bookmarks |
 | `downloads.directory` | string | `""` (OS default) or an absolute folder path ≤ 1024 bytes: `C:\…`, `\\server\share\…` or `/…`; no control characters, no `..` component; trailing separators removed | `""` | downloads |
 | `downloads.askWhere` | boolean | | (downloads) | downloads |
 

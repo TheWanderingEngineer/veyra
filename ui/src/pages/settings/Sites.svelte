@@ -320,7 +320,7 @@
   }
   h1 {
     margin: 0;
-    font-size: 20px;
+    font-size: var(--text-3xl);
     font-weight: var(--weight-semibold);
   }
   h2 {

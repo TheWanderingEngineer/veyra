@@ -120,12 +120,15 @@ std::string Join(const std::vector<double>& v) {
 bool VeyraWindow::OnConsoleMessage(CefRefPtr<CefBrowser> browser, cef_log_severity_t level,
                                    const CefString& message, const CefString& source,
                                    int line) {
-  // Only the omnibox test listens, and only to sidebars (never web pages);
-  // everything else keeps Chromium's default.
-  if (!State().running || !ui_browser_ || !browser || !browser->IsSame(ui_browser_)) {
+  // Only the omnibox and bookmarks bar tests listen, and only to sidebars
+  // (never web pages); everything else keeps Chromium's default.
+  if (!ui_browser_ || !browser || !browser->IsSame(ui_browser_)) return false;
+  const std::string text = message.ToString();
+  if (!bookmarks_bar_test_phase_.empty() && text.rfind("BARTEST ", 0) == 0) {
+    LOG(WARNING) << text;  // app/core/bookmarks_bar_selftest.cc
     return false;
   }
-  const std::string text = message.ToString();
+  if (!State().running) return false;
   if (text.rfind(kPrefix, 0) == 0) {
     State().output += text + "\n";
     LOG(WARNING) << text;

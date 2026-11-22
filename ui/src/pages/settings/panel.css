@@ -44,7 +44,7 @@
   font-weight: var(--weight-medium);
 }
 .pv .mono {
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }

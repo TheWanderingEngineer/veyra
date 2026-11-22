@@ -76,6 +76,9 @@ class BrowserProfile {
   void set_search_template(std::string t) { search_.default_template = std::move(t); }
   // One source's keywords ("engines" first, then the others by name).
   void set_search_keywords(const std::string& source, std::vector<SearchKeyword> keywords);
+  // The bookmarks bar's items (FeatureHost::SetBookmarksBar, TB-004).
+  const std::vector<bookmarks_bar::Item>& bookmarks_bar() const { return bookmarks_bar_; }
+  void set_bookmarks_bar(std::vector<bookmarks_bar::Item> items) { bookmarks_bar_ = std::move(items); }
 
   // Windows of this profile (created or being created), private included.
   int window_count() const { return window_count_; }
@@ -96,6 +99,7 @@ class BrowserProfile {
   std::unique_ptr<FeatureHost> host_;
   SearchSettings search_;
   std::map<std::string, std::vector<SearchKeyword>> keyword_sources_;
+  std::vector<bookmarks_bar::Item> bookmarks_bar_;
   int window_count_ = 0;
   int normal_window_count_ = 0;
 };

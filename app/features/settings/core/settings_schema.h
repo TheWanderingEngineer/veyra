@@ -6,7 +6,7 @@
 // which values are acceptable. A registered key that is not listed here is
 // shown read-only; a listed key nobody registered is unknown.
 //
-// Covers: THM-001 (appearance.theme), UI-020. Search engines and their prefs
+// Covers: THM-001 (appearance.theme), UI-020, TB-004 (bookmarks.showBar). Search engines and their prefs
 // (search.*) belong to the search feature (app/features/search/core/
 // search_engines.h): custom engines make the engine list dynamic, so it is
 // edited through search.* commands, not settings.set.
@@ -29,6 +29,9 @@ inline constexpr char kThemeKey[] = "appearance.theme";
 // Registered by the downloads feature; editable here once it exists.
 inline constexpr char kDownloadsDirectoryKey[] = "downloads.directory";
 inline constexpr char kDownloadsAskWhereKey[] = "downloads.askWhere";
+// Registered by the bookmarks feature (TB-004, app/core/bookmarks_bar.h
+// kShowBarPref): the bookmarks bar above the page.
+inline constexpr char kBookmarksBarKey[] = "bookmarks.showBar";
 
 // ---------------------------------------------------------------- theme
 

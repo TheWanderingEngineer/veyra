@@ -444,7 +444,7 @@
   }
   textarea {
     padding: var(--space-2) var(--space-3);
-    font-family: ui-monospace, monospace;
+    font-family: var(--font-mono);
     font-size: var(--text-sm);
     resize: vertical;
   }

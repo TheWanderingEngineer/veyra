@@ -277,6 +277,8 @@
 
   {#if loading}
     <p class="empty">Loading…</p>
+  {:else if items.length === 0 && error}
+    <p class="empty">History could not be loaded. <button class="button" type="button" onclick={() => load()}>Try again</button></p>
   {:else if items.length === 0}
     <p class="empty">{query.trim() ? `No history matches “${query.trim()}”.` : 'Your history is empty.'}</p>
   {:else}
@@ -421,7 +423,7 @@
   }
   h1 {
     margin: 0;
-    font-size: 20px;
+    font-size: var(--text-3xl);
     font-weight: var(--weight-semibold);
   }
   .search {
@@ -577,7 +579,7 @@
     width: 16px;
     height: 16px;
     border-radius: var(--radius-sm);
-    font-size: 10px;
+    font-size: var(--text-2xs);
     font-weight: var(--weight-semibold);
   }
   .mono-0 { background: var(--mono-0-bg); color: var(--mono-0-fg); }
@@ -648,7 +650,7 @@
     background: var(--surface);
     box-shadow:
       inset 0 0 0 var(--border-w) var(--border-strong),
-      0 8px 24px rgb(0 0 0 / 0.18);
+      var(--shadow-popover);
   }
   .menu button {
     padding: var(--space-2) var(--space-3);
@@ -660,7 +662,9 @@
   .menu button:hover,
   .menu button:focus-visible {
     background: var(--surface-hover);
-    outline: none;
+  }
+  .menu button:focus-visible {
+    outline-offset: -2px;
   }
 
   dialog {
@@ -679,7 +683,7 @@
   }
   dialog h2 {
     margin-bottom: var(--space-3);
-    font-size: 16px;
+    font-size: var(--text-xl);
   }
   fieldset {
     margin: 0;

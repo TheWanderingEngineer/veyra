@@ -9,6 +9,12 @@
   let t = $state<TabShields | null>(null);
   let open = $state(false);
   let root: HTMLElement | undefined = $state();
+  // The popover chunk, loaded on the first open (a component in state rather than {#await}: no await block runtime).
+  let Popover = $state.raw<typeof import('./ShieldsPopover.svelte').default | null>(null);
+  async function toggle(): Promise<void> {
+    Popover ??= (await import('./ShieldsPopover.svelte')).default;
+    open = !open;
+  }
 
   async function load(): Promise<void> {
     const id = ui.activeId;
@@ -62,7 +68,7 @@
 {#if t?.applicable}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="sh" bind:this={root} onfocusout={onFocusOut} onkeydown={(e) => e.key === 'Escape' && open && close()}>
-    <button class="icon-button" class:off type="button" aria-label={label} title={label} aria-expanded={open} aria-haspopup="dialog" onclick={() => (open = !open)}>
+    <button class="icon-button" class:off type="button" aria-label={label} title={label} aria-expanded={open} aria-haspopup="dialog" onclick={toggle}>
       <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
         <path d="M10 2.8l6 2.4v4.3c0 3.7-2.6 6.5-6 7.7c-3.4-1.2-6-4-6-7.7V5.2z" />
         <path class="x" d="M4 16L16 4" />
@@ -70,10 +76,8 @@
       <!-- Empty (hidden by CSS) at 0 and while off. -->
       <span class="badge" aria-hidden="true">{off || !t.blocked ? '' : t.blocked > 99 ? '99+' : t.blocked}</span>
     </button>
-    {#if open}
-      {#await import('./ShieldsPopover.svelte') then m}
-        <m.default data={t} onchange={(n: TabShields) => (t = n)} onclose={close} />
-      {/await}
+    {#if open && Popover}
+      <Popover data={t} onchange={(n: TabShields) => (t = n)} onclose={close} />
     {/if}
   </div>
 {/if}

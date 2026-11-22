@@ -435,7 +435,7 @@
   }
   .pick {
     background: var(--surface-hover);
-    font-size: 16px;
+    font-size: var(--text-xl);
   }
   .pick:hover {
     background: var(--surface-pressed);

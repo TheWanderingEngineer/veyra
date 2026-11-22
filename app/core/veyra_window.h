@@ -51,6 +51,7 @@
 
 namespace veyra {
 
+class BookmarksBarView;
 class BrowserProfile;
 
 class VeyraWindow : public CefWindowDelegate,
@@ -272,6 +273,7 @@ class VeyraWindow : public CefWindowDelegate,
   void OnCaptionButtonsChanged(window::FrameHit hovered,
                                window::FrameHit pressed) override;
   void OnCaptionButtonClicked(window::FrameHit button) override;
+  bool OnClientMouseUp(int button, const CefPoint& client_px) override;
 
   // CefMessageRouterBrowserSide::Handler
   using CefMessageRouterBrowserSide::Handler::OnQuery;
@@ -423,6 +425,9 @@ class VeyraWindow : public CefWindowDelegate,
   // --veyra-palette-test: palette, tab search and shortcut routing check
   // ("PALETTETEST" lines; exit code 0 only on pass).
   void RunPaletteTestStep(int step);
+  // --veyra-bookmarksbar-test=<phase>: the bookmarks bar (app/core/
+  // bookmarks_bar_selftest.cc).
+  void RunBookmarksBarTestStep(int step);
   // --veyra-omnibox-test / --veyra-omnibox-demo (app/core/omnibox_selftest.cc):
   // keywords, keyword mode, remote suggestions and their privacy rules
   // ("OMNIBOXTEST" lines; exit code 0 only on pass).
@@ -513,6 +518,25 @@ class VeyraWindow : public CefWindowDelegate,
   window::ShowState initial_show_state_ = window::ShowState::kNormal;
   WindowPlacement reported_placement_;
   std::string window_test_phase_;
+
+  // Bookmarks bar (TB-004, app/core/veyra_window_bookmarks_bar.cc): a native
+  // row between the title strip and the tab area while the profile's
+  // "bookmarks.showBar" pref is on (not in full screen).
+  void BuildBookmarksBar();  // Called by BuildChromeLayout.
+  void ApplyBookmarksBarVisibility();
+  void OnBookmarksBarChanged();  // The profile's items changed.
+  void RefreshBookmarksBarIcons();
+  bool ToggleBookmarksBar();
+  bool BookmarksBarShown() const;
+  // A favicon a tab of this (normal) window got: the bar shows it for
+  // bookmarks on the same host.
+  void NoteFaviconForBookmarksBar(const std::string& url, const std::string& favicon);
+  // Runs a feature bridge command on behalf of the window (the bar's Delete;
+  // the self-test). |done| (may be null) gets the reply: ok, JSON or error.
+  void RunFeatureCommand(const std::string& cmd, CefRefPtr<CefDictionaryValue> args,
+                         std::function<void(bool ok, const std::string& reply)> done = nullptr);
+  std::shared_ptr<BookmarksBarView> bookmarks_bar_;
+  std::string bookmarks_bar_test_phase_;
 
   std::unique_ptr<commands::Registry> command_registry_;
   bool sidebar_hidden_ = false;  // Ctrl+Shift+E (user choice).

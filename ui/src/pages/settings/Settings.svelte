@@ -27,6 +27,7 @@
   const ENTRIES: { id: string; section: SectionId; text: string }[] = [
     { id: 'profile-list', section: 'profiles', text: 'Profiles people add delete rename color avatar emoji picker startup' },
     { id: 'theme', section: 'appearance', text: 'Theme light dark system mode color scheme' },
+    { id: 'bookmarks-bar', section: 'appearance', text: 'Show bookmarks bar toolbar favorites Ctrl+Shift+B' },
     // Lazily loaded (SearchSection.svelte): one entry for the section.
     { id: 'search-engine', section: 'search', text: 'Search engine address bar default Brave DuckDuckGo Startpage Ecosia Kagi Google Bing suggestions private keyword shortcut site YouTube Wikipedia GitHub custom add' },
     // DefaultSection.svelte (lazy, ONB-002): the title adds "Default browser".
@@ -88,6 +89,7 @@
   const theme = $derived((pref('appearance.theme')?.value as ThemeName | undefined) ?? 'system');
   const downloadsDir = $derived(pref('downloads.directory'));
   const downloadsAsk = $derived(pref('downloads.askWhere'));
+  const bookmarksBar = $derived(pref('bookmarks.showBar'));
 
   let statusTimer: ReturnType<typeof setTimeout> | undefined;
   function say(message: string, error = false): void {
@@ -333,6 +335,16 @@
               </div>
             </div>
           {/if}
+          <!-- TB-004: the bookmarks bar above the page (also Ctrl+Shift+B), per profile. -->
+          {#if bookmarksBar && show('bookmarks-bar')}
+            <div class="row" id="bookmarks-bar">
+              <div class="text">
+                <label class="label" for="bm-bar">Show bookmarks bar</label>
+                <span class="hint">The Bookmarks bar folder above the page. Ctrl+Shift+B shows or hides it.</span>
+              </div>
+              <input id="bm-bar" class="switch" type="checkbox" role="switch" checked={bookmarksBar.value === true} disabled={!bookmarksBar.editable} onchange={(e) => setPref('bookmarks.showBar', e.currentTarget.checked)} />
+            </div>
+          {/if}
         </div>
       </section>
     {/if}
@@ -547,7 +559,7 @@
     width: 180px;
     flex: none;
     margin: 0;
-    font-size: 20px;
+    font-size: var(--text-3xl);
     font-weight: var(--weight-semibold);
   }
   .search {
@@ -949,7 +961,7 @@
   }
   :global(.st-dialog h2) {
     margin: 0 0 var(--space-3);
-    font-size: 16px;
+    font-size: var(--text-xl);
     font-weight: var(--weight-semibold);
     outline: none;
   }

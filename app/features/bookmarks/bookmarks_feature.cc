@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "app/features/bookmarks/core/bookmark_url.h"
+#include "app/services/prefs/prefs.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_parser.h"
 #include "include/wrapper/cef_helpers.h"
@@ -166,6 +167,26 @@ CefRefPtr<CefListValue> IdsToList(const std::vector<int64_t>& ids) {
   return list;
 }
 
+// The bar's contents for the windows (TB-004): live nodes below |nodes|,
+// cut off at the bookmarks_bar limits (depth, children per folder, total).
+void ToBarItems(const std::vector<TreeNode>& nodes, int depth, size_t* budget,
+                std::vector<bookmarks_bar::Item>* out) {
+  for (const TreeNode& t : nodes) {
+    if (*budget == 0 || out->size() >= bookmarks_bar::kMaxChildren) return;
+    --*budget;
+    bookmarks_bar::Item item;
+    item.id = t.node.id;
+    item.parent_id = t.node.parent_id;
+    item.title = t.node.title;
+    item.folder = t.node.is_folder();
+    if (!item.folder) item.url = t.node.url;
+    if (item.folder && depth + 1 < bookmarks_bar::kMaxDepth) {
+      ToBarItems(t.children, depth + 1, budget, &item.children);
+    }
+    out->push_back(std::move(item));
+  }
+}
+
 // Is |id| the bookmarks bar or inside it? (new tab page access)
 bool InBookmarksBar(BookmarkStore& store, int64_t id) {
   if (id == bookmarks::kBookmarksBarId) return true;
@@ -183,6 +204,11 @@ BookmarksFeature::~BookmarksFeature() { Shutdown(); }
 
 void BookmarksFeature::Start(FeatureHost& host) {
   host_ = &host;
+  // TB-004: the bookmarks bar is off until the user turns it on (per
+  // profile; the windows show it, the settings page edits it).
+  if (!host.Prefs().IsRegistered(bookmarks_bar::kShowBarPref)) {
+    host.Prefs().Register(bookmarks_bar::kShowBarPref, false);
+  }
   const std::string dir = host.DataDir();
   if (dir.empty()) {
     LOG(ERROR) << "bookmarks: no data folder; bookmarks are unavailable";
@@ -197,6 +223,7 @@ void BookmarksFeature::Start(FeatureHost& host) {
     if (purged > 0) VLOG(1) << "bookmarks: purged " << purged << " expired entries";
   });
   RefreshKeywords();
+  RefreshBar();
 }
 
 void BookmarksFeature::Shutdown() {
@@ -230,6 +257,26 @@ void BookmarksFeature::NotifyChanged() {
   if (host_) host_->Broadcast("bookmarks.changed", CefDictionaryValue::Create());
   // URL edits, deletes and restores change what the keywords open.
   RefreshKeywords();
+  RefreshBar();
+}
+
+int64_t BookmarksFeature::DefaultParentId() const {
+  // BMK-001 / TB-004: while the bookmarks bar is shown, new bookmarks land on
+  // it (where the user can see them); otherwise in "Other bookmarks".
+  return host_ && host_->Prefs().GetBool(bookmarks_bar::kShowBarPref) ? bookmarks::kBookmarksBarId
+                                                                      : bookmarks::kOtherBookmarksId;
+}
+
+void BookmarksFeature::RefreshBar() {
+  PostStore([this](BookmarkStore& store) {
+    const std::vector<TreeNode> tree = store.Tree(bookmarks::kBookmarksBarId);
+    auto items = std::make_shared<std::vector<bookmarks_bar::Item>>();
+    size_t budget = bookmarks_bar::kMaxNodes;
+    if (!tree.empty()) ToBarItems(tree.front().children, 0, &budget, items.get());
+    PostUi([items](BookmarksFeature& self) {
+      if (self.host_) self.host_->SetBookmarksBar(std::move(*items));
+    });
+  });
 }
 
 void BookmarksFeature::RefreshKeywords() {
@@ -279,19 +326,19 @@ bool BookmarksFeature::RunCommand(std::string_view id, const TabInfo& active) {
   return false;
 }
 
-// Ctrl+D: bookmarks the page in "Other bookmarks" unless it already is
-// bookmarked; either way asks the UI to show the editor for it (BMK-001).
+// Ctrl+D: bookmarks the page (on the bookmarks bar while it is shown, else
+// in "Other bookmarks", DefaultParentId) unless it already is bookmarked; either way asks the UI to show the editor for it (BMK-001).
 void BookmarksFeature::ToggleBookmark(const TabInfo& tab) {
   const std::string url = CanonicalUrl(tab.url, /*fixup=*/false);
   if (url.empty()) return;  // about:blank, chrome://, data:, ...
   const std::string title = tab.title.empty() ? url : tab.title;
-  const bool posted = PostStore([this, url, title](BookmarkStore& store) {
+  const int64_t parent = DefaultParentId();
+  const bool posted = PostStore([this, url, title, parent](BookmarkStore& store) {
     std::vector<Node> existing = store.FindByUrl(url);
     int64_t id = existing.empty() ? 0 : existing.front().id;
     bool created = false;
     if (id == 0) {
-      created = store.AddBookmark(bookmarks::kOtherBookmarksId, -1, title, url, &id) ==
-                Status::kOk;
+      created = store.AddBookmark(parent, -1, title, url, &id) == Status::kOk;
       if (!created) return;
     }
     PostUi([id, created](BookmarksFeature& self) {
@@ -465,7 +512,7 @@ void BookmarksFeature::HandleCommand(const BridgeRequest& request,
     int64_t parent = 0;
     int index = -1;
     std::optional<std::string> type, title, raw_url;
-    if (!ReadOptionalId(args, "parentId", bookmarks::kOtherBookmarksId, &parent) ||
+    if (!ReadOptionalId(args, "parentId", DefaultParentId(), &parent) ||
         !ReadOptionalInt(args, "index", -1, kMaxIndex, -1, &index) ||
         !ReadOptionalString(args, "type", 8, &type) ||
         !ReadOptionalString(args, "title", bookmarks::kMaxTitleBytes, &title) ||

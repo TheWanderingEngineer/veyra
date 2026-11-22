@@ -66,6 +66,20 @@ Fill in results with raw numbers. Methodology: [`docs/PERF_REFERENCE.md`](../PER
 
 **Decision rule:** Accept Option A if #1, #2, #4, #5 meet targets on the M2 and #9–#11 pass. Otherwise Option B (or hybrid with written justification).
 
+## Bookmarks bar (2026-11-22)
+
+The bookmarks bar (TB-004) sits between the title strip and the page. Tabs are native child windows, so the
+sidebar's HTML cannot draw there; the options were a second, small Alloy browser view per window with its own
+internal page, or native CEF Views. A browser view brings a renderer process per window (13-30 MB private each in
+measurements of the same build, against PERF-013's 15 MB per extra window); Views label/menu buttons cost no
+process and about 1.5 MB of browser-process private memory in a quick one-run comparison (bar with 17 items:
+52.6 MB vs 51.0 MB without, within run-to-run noise; 8 processes either way). **Decision: native Views**
+(`app/core/bookmarks_bar_view.h`): label buttons with favicons or drawn glyphs, folders and the overflow as
+`CefMenuModel` menus, colors and font from the window chrome (same as the title strip). Views buttons only report
+left clicks, so middle/right clicks come through the window frame's window procedure
+(`WindowFrameDelegate::OnClientMouseUp`). Trade-offs: no drag-to-reorder and no icons inside the dropdown menus
+(`CefMenuModel` has none).
+
 ## Consequences
 
 - **If WebUI:** ADR-0007 must pick the framework; BLD-011 applies (TypeScript + Vite, packed into resources); the `veyra://` bridge becomes the main attack surface for the chrome and needs fuzzing (SEC-040) and capability scoping per page (ARC-005). Playwright E2E can drive the UI (Section 27.1) — but only through the test-only debugging port (TST-003).

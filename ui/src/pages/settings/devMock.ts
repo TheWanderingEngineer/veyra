@@ -76,6 +76,7 @@ function searchMock(cmd: string, args: Record<string, unknown>): unknown {
 const prefs: Record<string, MockPref> = {
   'appearance.theme': { value: 'system', default: 'system', choices: ['system', 'light', 'dark'], editable: true },
   'downloads.askWhere': { value: false, default: false, editable: true },
+  'bookmarks.showBar': { value: false, default: false, editable: true },
   'downloads.directory': { value: '', default: '', editable: true },
 };
 

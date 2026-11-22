@@ -32,7 +32,7 @@
   }
   h2 {
     margin: 0;
-    font-size: 15px;
+    font-size: var(--text-lg);
     font-weight: var(--weight-semibold);
   }
   .icon {
@@ -277,7 +277,7 @@
   }
   h2 {
     margin: 0;
-    font-size: 16px;
+    font-size: var(--text-xl);
     font-weight: var(--weight-semibold);
   }
   label {
@@ -298,7 +298,7 @@
   input:focus-visible {
     outline: none;
     border-color: var(--accent);
-    box-shadow: 0 0 0 3px color-mix(in oklab, var(--focus-ring) 28%, transparent);
+    box-shadow: 0 0 0 var(--focus-w) var(--focus-ring);
   }
   .error {
     margin: 0;
@@ -378,7 +378,7 @@
     width: 16px;
     height: 16px;
     border-radius: var(--radius-sm);
-    font-size: 10px;
+    font-size: var(--text-2xs);
     font-weight: var(--weight-semibold);
   }
   .chip.win {

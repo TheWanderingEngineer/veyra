@@ -75,6 +75,7 @@ const std::vector<KeySpec>& EditableKeys() {
     out.push_back({kThemeKey, Kind::kEnum, {"system", "light", "dark"}});
     out.push_back({kDownloadsDirectoryKey, Kind::kPath, {}, 0, 0, 1024});
     out.push_back({kDownloadsAskWhereKey, Kind::kBool});
+    out.push_back({kBookmarksBarKey, Kind::kBool});
     std::sort(out.begin(), out.end(),
               [](const KeySpec& a, const KeySpec& b) { return a.key < b.key; });
     return out;

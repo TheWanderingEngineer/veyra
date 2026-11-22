@@ -123,7 +123,7 @@
   }
   h2 {
     margin: 0 0 var(--space-1);
-    font-size: 16px;
+    font-size: var(--text-xl);
     font-weight: var(--weight-semibold);
   }
   label {

@@ -33,6 +33,7 @@
 #include <string_view>
 #include <vector>
 
+#include "app/core/bookmarks_bar.h"
 #include "app/core/url_input.h"
 #include "app/core/tabs/tab_sleep.h"
 #include "app/services/commands/command_registry.h"
@@ -184,6 +185,11 @@ class FeatureHost {
                                  std::vector<SearchKeyword> keywords) {}
   // Every keyword of the profile, in matching order (engines first).
   virtual std::vector<SearchKeyword> SearchKeywords() const { return {}; }
+  // The contents of the "Bookmarks bar" folder (bookmarks feature; TB-004):
+  // every window of the profile (private ones included) shows them in its
+  // bookmarks bar while the "bookmarks.showBar" pref is on. Replaces the
+  // previous list.
+  virtual void SetBookmarksBar(std::vector<bookmarks_bar::Item> items) {}
   // The in-memory request context of private windows, if one is open (null
   // otherwise). For requests made on behalf of a private window (remote
   // search suggestions, INC-005) so nothing reaches the profile's disk.

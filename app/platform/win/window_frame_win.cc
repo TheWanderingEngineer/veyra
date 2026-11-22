@@ -163,6 +163,11 @@ class WindowFrameWin : public WindowFrame {
     if (IsWindow(hwnd_)) SendMessageW(hwnd_, WM_NCLBUTTONUP, code, lp);
   }
 
+  void ClientMouseUpForTest(const CefPoint& client_px, int button) override {
+    const LPARAM lp = MAKELPARAM(static_cast<SHORT>(client_px.x), static_cast<SHORT>(client_px.y));
+    SendMessageW(hwnd_, button == 1 ? WM_MBUTTONUP : WM_RBUTTONUP, 0, lp);
+  }
+
  private:
   static LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     auto* self = static_cast<WindowFrameWin*>(GetPropW(hwnd, kFrameProp));
@@ -352,6 +357,15 @@ class WindowFrameWin : public WindowFrame {
           return 0;
         }
         break;
+      // Middle / right clicks in the client area (bookmarks bar items): the
+      // press went to Chromium, which ignores it on a Views button.
+      case WM_MBUTTONUP:
+      case WM_RBUTTONUP:
+        if (delegate_->OnClientMouseUp(msg == WM_MBUTTONUP ? 1 : 2,
+                                       CefPoint(GET_X_LPARAM(lp), GET_Y_LPARAM(lp)))) {
+          return 0;
+        }
+        break;
       case WM_NCDESTROY: {
         // The window goes away before the window code drops this object.
         WNDPROC original = original_;
@@ -406,6 +420,15 @@ bool UseFramelessCefWindow() { return false; }
 bool DrawsOwnCaptionButtons() { return true; }
 
 int SystemButtonsInset() { return 0; }
+
+uint32_t CurrentEventModifiers() {
+  // GetKeyState reflects the keyboard as of the message being handled.
+  uint32_t flags = 0;
+  if (GetKeyState(VK_CONTROL) < 0) flags |= EVENTFLAG_CONTROL_DOWN;
+  if (GetKeyState(VK_SHIFT) < 0) flags |= EVENTFLAG_SHIFT_DOWN;
+  if (GetKeyState(VK_MENU) < 0) flags |= EVENTFLAG_ALT_DOWN;
+  return flags;
+}
 
 bool SystemPrefersDark() {
   DWORD light = 1;
