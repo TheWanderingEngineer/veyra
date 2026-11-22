@@ -20,19 +20,29 @@ export const CSP = [
 /** Size budgets per page (uncompressed, minified): what one page loads, shared chunks included. */
 const BUDGET = { js: 70 * 1024, css: 20 * 1024 };
 // The sidebar is always loaded and grows with Phase 2 (suggestions, bookmarks, downloads, theme, main menu): its
-// own, larger JS budget. Heavy, rarely used parts (popovers, menus) stay lazily loaded chunks outside it.
-const budgetFor = (page: string) => (page === 'index' ? { ...BUDGET, js: 96 * 1024 } : BUDGET);
+// own, larger JS budget, and a tighter CSS one. Heavy, rarely used parts (popovers, menus, editors) stay lazily
+// loaded chunks outside it. `node scripts/bundle-report.mjs` lists what the eager bundle is made of.
+const budgetFor = (page: string) => (page === 'index' ? { js: 88 * 1024, css: 18 * 1024 } : BUDGET);
 
 /**
  * Every top-level *.html is one page: index.html is the sidebar (veyra://ui/), <host>.html an internal tab page
  * served at veyra://<host>/ (app/core/internal_pages.h lists the hosts). New pages need no config change.
+ *
+ * The sidebar is built on its own (`vite build --mode sidebar`, the second half of `npm run build`): in a shared
+ * build Rollup puts the Svelte runtime into one chunk for every page, so the sidebar would load runtime code
+ * (and page helpers such as page-bridge.ts) that only the internal pages use. Built alone, it is tree-shaken to
+ * what it needs (about 5 KB less JS). The pages are never loaded together, so they lose no shared caching.
  */
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
-const PAGES = Object.fromEntries(
+const ALL_PAGES = Object.fromEntries(
   readdirSync(ROOT)
     .filter((f) => f.endsWith('.html'))
     .map((f) => [f.slice(0, -5), `${ROOT}${f}`]),
 );
+const pagesFor = (mode: string) =>
+  mode === 'sidebar'
+    ? { index: ALL_PAGES.index! }
+    : Object.fromEntries(Object.entries(ALL_PAGES).filter(([name]) => name !== 'index'));
 
 function cspMeta(): Plugin {
   return {
@@ -106,17 +116,18 @@ function guard(): Plugin {
   };
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   // Relative asset URLs so the bundle can be served from veyra://ui/ (or any directory).
   base: './',
   plugins: [svelte(), cspMeta(), guard()],
   build: {
     outDir: 'dist',
-    emptyOutDir: true,
+    // The sidebar build runs second and adds to dist/.
+    emptyOutDir: mode !== 'sidebar',
     target: 'chrome120',
     // One stylesheet per page, linked from its HTML; nothing is injected at runtime.
     cssCodeSplit: true,
-    rollupOptions: { input: PAGES },
+    rollupOptions: { input: pagesFor(mode) },
     // No preload helper/polyfill: the page is local and the only lazy chunk is the dev mock.
     modulePreload: false,
     // Never turn assets into data: URIs or inline them.
@@ -126,4 +137,4 @@ export default defineConfig({
   },
   server: { port: 5173 },
   preview: { port: 4173 },
-});
+}));

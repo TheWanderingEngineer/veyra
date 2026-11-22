@@ -42,6 +42,9 @@
   --border-w: 1px;
   --focus-w: 2px;
 
+  /* Elevation: popovers, menus and dropdowns over the sidebar or a page. */
+  --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.18);
+
   /* Motion (ANI-002). Keep in sync with src/lib/motion.ts. */
   --motion-micro: 100ms;
   --motion-standard: 180ms;

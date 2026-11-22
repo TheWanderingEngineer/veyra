@@ -20,6 +20,12 @@
   let open = $state(false);
   let now = $state(Date.now());
   let root: HTMLElement | undefined = $state();
+  // The popover chunk, loaded on the first open (a component in state rather than {#await}: no await block runtime).
+  let Popover = $state.raw<typeof import('./DownloadsPopover.svelte').default | null>(null);
+  async function toggle(): Promise<void> {
+    Popover ??= (await import('./DownloadsPopover.svelte')).default;
+    open = !open;
+  }
 
   const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
   function lite(v: unknown): Lite | null {
@@ -106,7 +112,7 @@
 {#if shown}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="dl" bind:this={root} onfocusout={onFocusOut} onkeydown={(e) => e.key === 'Escape' && open && close()}>
-    <button class="icon-button" type="button" aria-label={label} title={label} aria-expanded={open} aria-haspopup="dialog" onclick={() => (open = !open)}>
+    <button class="icon-button" type="button" aria-label={label} title={label} aria-expanded={open} aria-haspopup="dialog" onclick={toggle}>
       <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
         {#if active.length}
           <circle class="track" cx="10" cy="10" r="8" />
@@ -115,10 +121,8 @@
         <path d={active.length ? 'M10 6.5v6M7.5 10.5L10 13l2.5-2.5' : 'M10 3.5v9M6.5 9L10 12.5L13.5 9M4.5 16h11'} />
       </svg>
     </button>
-    {#if open}
-      {#await import('./DownloadsPopover.svelte') then m}
-        <m.default onclose={close} />
-      {/await}
+    {#if open && Popover}
+      <Popover onclose={close} />
     {/if}
   </div>
 {/if}
