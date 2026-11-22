@@ -10,7 +10,7 @@
 //  - Fetches remote suggestions for the sidebar (search.suggest) from the
 //    browser process (suggest_fetcher.h): only when enabled for the window
 //    kind, only for engines with a suggestion URL, never for URL-like text.
-//  - Palette command "Manage search engines" (settings, #search-engines).
+//  - Palette command "Manage search engines" (veyra://settings/#search).
 //
 // Bridge: docs/bridge/search.md.
 

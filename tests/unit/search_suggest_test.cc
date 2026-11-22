@@ -58,6 +58,8 @@ TEST(SearchSuggest, GateText) {
                           "file:///C:/x"}) {
     EXPECT_EQ(CheckSuggest(nav, c), SuggestGate::kNavigation) << nav;
   }
+  EXPECT_EQ(CheckSuggest("=2^10", c), SuggestGate::kLocal);  // OMN-010, answered locally.
+  EXPECT_EQ(CheckSuggest(" = 1+1", c), SuggestGate::kLocal);
   EXPECT_EQ(CheckSuggest("c++: tutorial", c), SuggestGate::kAllowed);
   EXPECT_EQ(CheckSuggest("what is 2:30", c), SuggestGate::kAllowed);
   // No endpoint, or an invalid one.

@@ -44,12 +44,12 @@ window.cefQuery({
 | `cmd` | `args` | Effect | Validation the native side must do |
 |---|---|---|---|
 | `ui.ready` | `{}` | Page is mounted and subscribed. Push a full `state` snapshot now. | none |
-| `nav.go` | `{"text": string}` | Navigate the active tab. `text` is the **raw** address-field text. The native side decides URL vs. search (OMN-001, OMN-005, OMN-015) and applies the URL policy (blocked schemes such as `javascript:`, `file:` rules). | string, not blank, length cap (suggest 32 KiB; Chromium's URL limit is 2 MiB) |
+| `nav.go` | `{"text": string, "search"?: boolean}` | Navigate the active tab. `text` is the **raw** address-field text. The native side decides URL vs. search (OMN-001, OMN-005, OMN-015), applies keywords first (`yt cats`, OMN-006, docs/bridge/search.md) and the URL policy (blocked schemes such as `javascript:`, `file:` rules). `search: true` (a picked search suggestion): always a default-engine search, even for URL-like text. | string, not blank, length cap (suggest 32 KiB; Chromium's URL limit is 2 MiB) |
 | `nav.back` | `{}` | Back in the active tab. | `canGoBack` |
 | `nav.forward` | `{}` | Forward in the active tab. | `canGoForward` |
 | `nav.reload` | `{}` | Reload the active tab. | active tab exists |
 | `nav.stop` | `{}` | Stop loading the active tab. | active tab exists |
-| `tabs.new` | `{"url"?: string}` | Open a new tab at the end (TAB-010 later) and activate it. Without `url`: new tab page, then send `focusAddress`. | `url` is a string if present; same URL policy as `nav.go` |
+| `tabs.new` | `{"url"?: string, "search"?: boolean}` | Open a new tab at the end (TAB-010 later) and activate it. Without `url`: new tab page, then send `focusAddress`. | `url` is a string if present; same URL policy as `nav.go` |
 | `tabs.activate` | `{"id": number}` | Activate the tab. | id belongs to **this window** |
 | `tabs.close` | `{"id": number}` | Close the tab. If it was active, activate the right neighbour, else the left one. | id belongs to this window |
 | `tabs.zoom` | `{"delta": 1 \| -1}` or `{"reset": true}` | Main menu zoom (UI-050): one Chrome zoom step in/out on the active tab (`CefBrowserHost::Zoom`, 25 % ... 500 %), or back to the default level. Ctrl+= / Ctrl+- / Ctrl+0 are handled by the Chrome-style tab itself. | `delta` is exactly 1 or -1, or `reset` is `true`; else `400` |

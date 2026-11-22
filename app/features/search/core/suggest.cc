@@ -221,6 +221,7 @@ const char* SuggestGateName(SuggestGate gate) {
     case SuggestGate::kEmpty: return "empty";
     case SuggestGate::kTooLong: return "too-long";
     case SuggestGate::kNavigation: return "navigation";
+    case SuggestGate::kLocal: return "local";
   }
   return "unknown";
 }
@@ -238,6 +239,7 @@ SuggestGate CheckSuggest(std::string_view raw, const SuggestContext& context) {
   if (query.empty()) return SuggestGate::kEmpty;
   if (query.size() > kMaxSuggestQueryBytes) return SuggestGate::kTooLong;
   if (IsNavigationInput(query) || LooksLikeSchemeInput(query)) return SuggestGate::kNavigation;
+  if (query.front() == '=') return SuggestGate::kLocal;
   return SuggestGate::kAllowed;
 }
 

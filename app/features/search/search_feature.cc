@@ -119,7 +119,7 @@ std::vector<commands::CommandSpec> SearchFeature::Commands() const {
 
 bool SearchFeature::RunCommand(std::string_view id, const TabInfo& active) {
   if (!host_ || id != "search.manage") return false;
-  host_->OpenUrl("veyra://settings/#search-engines", OpenDisposition::kForegroundTab,
+  host_->OpenUrl("veyra://settings/#search", OpenDisposition::kForegroundTab,
                  active.tab_id);
   return true;
 }

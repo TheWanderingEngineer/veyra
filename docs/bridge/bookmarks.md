@@ -27,6 +27,16 @@ this page, 404 unknown/deleted node, 409 not allowed (roots, a folder into its o
 | `bookmarks.purge` | `{ids: id[1..1000]}` | `{purged: number}` | sidebar, `veyra://bookmarks` |
 | `bookmarks.sort` | `{id: id, by?: "title" \| "url" \| "newest" \| "oldest"}` | `{ok: true}` | sidebar, `veyra://bookmarks` |
 | `bookmarks.open` | `{ids: id[1..100], where?: "tab" \| "background" \| "current" \| "window"}` | `{ok: true}` | sidebar, `veyra://bookmarks` |
+| `bookmarks.keywords` | `{}` | `{items: {id: number, keyword: string}[]}` (live bookmarks, by keyword) | sidebar, `veyra://bookmarks` |
+| `bookmarks.setKeyword` | `{id: id (a bookmark), keyword: string ≤ 64}` (`""` removes it) | `{ok: true}`; 400 invalid keyword or a folder, 409 another bookmark has it | sidebar, `veyra://bookmarks` |
+
+Keywords (OMN-006, schema v2 table `keywords`): typed in the address bar, a bookmark keyword opens the bookmark
+(`news`), or searches when the bookmark's URL contains `%s` (`mdn flexbox` with
+`https://developer.mozilla.org/search?q=%s`). Same rules as engine keywords ([search.md](search.md)): normalized to
+lowercase, `a-z 0-9 . - _`, 1..32, never a local host name or a number. One bookmark per keyword (deleted bookmarks
+keep theirs until purged, so Restore brings it back). Engine keywords win over bookmark keywords on the same word.
+The feature hands the keywords of live bookmarks to the address bar (`FeatureHost::SetSearchKeywords("bookmarks")`)
+at start and after every change. The manager edits the keyword in the bookmark's edit dialog.
 
 Details:
 

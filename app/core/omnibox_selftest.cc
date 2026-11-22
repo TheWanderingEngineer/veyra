@@ -53,6 +53,9 @@ struct OmniboxTestState {
   bool ok = true;
   std::string base;    // Fixture base URL, no trailing slash.
   std::string output;  // Console lines from the sidebar(s) with kPrefix.
+  int polls = 0;       // Waits for the current step's end marker.
+  int url_polls = 0;   // Waits for the keyword search navigation.
+  bool running = false;  // Console capture on (test or demo started).
 };
 
 OmniboxTestState& State() {
@@ -80,7 +83,9 @@ std::string Field(const std::string& output, const std::string& name) {
 // Helpers defined in the sidebar page for every script: the field, typing,
 // keys, waiting, rows of a kind, logging.
 std::string Lib() {
-  return "const I=document.querySelector('.omnibox input');"
+  return "for(let i=0;i<100&&!document.querySelector('.omnibox input');i++)"
+         "await new Promise(r=>setTimeout(r,100));"
+         "const I=document.querySelector('.omnibox input');"
          "const S=ms=>new Promise(r=>setTimeout(r,ms));"
          "const L=m=>console.log('" + std::string(kPrefix) + " '+m);"
          "const T=v=>{I.value=v;I.dispatchEvent(new Event('input',{bubbles:true}))};"
@@ -93,11 +98,14 @@ std::string Lib() {
          "const F=async()=>{I.focus();I.dispatchEvent(new FocusEvent('focus'));await S(700)};";
 }
 
-void RunJs(CefRefPtr<CefBrowser> browser, const std::string& body) {
+// Runs |body| in the sidebar; its last line is "<kPrefix> end=<end>" (the
+// next step waits for it instead of guessing how long the script takes).
+void RunJs(CefRefPtr<CefBrowser> browser, const std::string& body, const std::string& end) {
   if (!browser) return;
   browser->GetMainFrame()->ExecuteJavaScript(
       "(async()=>{" + Lib() + "try{" + body + "}catch(e){console.log('" + kPrefix +
-          " error='+String(e).replace(/\\s+/g,'_'))}})();",
+          " error='+String(e).replace(/\\s+/g,'_'))}finally{console.log('" + kPrefix +
+          " end=" + end + "')}})();",
       "veyra://ui/", 0);
 }
 
@@ -112,7 +120,11 @@ std::string Join(const std::vector<double>& v) {
 bool VeyraWindow::OnConsoleMessage(CefRefPtr<CefBrowser> browser, cef_log_severity_t level,
                                    const CefString& message, const CefString& source,
                                    int line) {
-  // Only the omnibox test listens; everything else keeps Chromium's default.
+  // Only the omnibox test listens, and only to sidebars (never web pages);
+  // everything else keeps Chromium's default.
+  if (!State().running || !ui_browser_ || !browser || !browser->IsSame(ui_browser_)) {
+    return false;
+  }
   const std::string text = message.ToString();
   if (text.rfind(kPrefix, 0) == 0) {
     State().output += text + "\n";
@@ -125,6 +137,7 @@ void VeyraWindow::StartOmniboxTestIfRequested() {
   CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
   if (cl->HasSwitch(kTestSwitch) && !is_private_ && LiveWindows().size() == 1) {
     LOG(WARNING) << "OMNIBOXTEST start";
+    State().running = true;
     CefPostDelayedTask(TID_UI,
                        base::BindOnce(&VeyraWindow::RunOmniboxTestStep,
                                       CefRefPtr<VeyraWindow>(this), 0),
@@ -156,6 +169,19 @@ void VeyraWindow::RunOmniboxTestStep(int step) {
     std::string out;
     out.swap(t.output);
     return out;
+  };
+  // True once the script that ends with |end| is done; otherwise polls this
+  // step again (up to 40 s: the machine may be busy).
+  auto ready = [&](const std::string& end) {
+    const bool done = t.output.find(" end=" + end + "\n") != std::string::npos;
+    if (done || t.polls >= 160) {
+      if (!done) Check(("script-" + end + "-finished").c_str(), false);
+      t.polls = 0;
+      return true;
+    }
+    ++t.polls;
+    next(step, 250);
+    return false;
   };
 
   switch (step) {
@@ -190,11 +216,16 @@ void VeyraWindow::RunOmniboxTestStep(int step) {
     }
     case 1:  // Keyword search typed in full, then Enter.
       take();
-      RunJs(ui_browser_, "await F();T('fx2 omnicats');await S(300);K('Enter');L('step1 done=1');");
-      next(2, 2500);
+      RunJs(ui_browser_, "await F();T('fx2 omnicats');await S(400);K('Enter');", "1");
+      next(2, 500);
       return;
     case 2: {
+      if (!ready("1")) return;
       const std::string url = active_url();
+      if (url != t.base + "/two?q=omnicats" && ++t.url_polls < 40) {
+        next(2, 250);  // The navigation is still on its way.
+        return;
+      }
       Check("keyword-enter-navigates", url == t.base + "/two?q=omnicats", url);
       take();
       // Keyword mode: Tab after an exact keyword; then a query in the chip.
@@ -206,15 +237,17 @@ void VeyraWindow::RunOmniboxTestStep(int step) {
             "T('kittens');await S(1500);"
             "L('chipsuggest rows='+R('search').join('|'));"
             "T('');K('Backspace');await S(300);"
-            "L('chipleft chip='+(document.querySelector('.omnibox .chip')?'1':'0')+' left=['+I.value+']');"
+            "L('chipleft leftchip='+(document.querySelector('.omnibox .chip')?'1':'0')+' left=['+I.value+']');"
             // Space after an exact keyword enters keyword mode too.
             "T('');await S(100);T('fx2');await S(250);K(' ');await S(150);"
             "L('spacechip chip='+(document.querySelector('.omnibox .chip')?'1':'0'));"
-            "K('Escape');K('Escape');I.blur();");
-      next(3, 4500);
+            "K('Escape');K('Escape');I.blur();",
+            "2");
+      next(3, 1000);
       return;
     }
     case 3: {
+      if (!ready("2")) return;
       const std::string out = take();
       Check("tab-enters-keyword-mode",
             Field(out, "name") == "Fixture_Two" && Field(out, "value") == "[]" &&
@@ -224,7 +257,7 @@ void VeyraWindow::RunOmniboxTestStep(int step) {
       Check("keyword-mode-suggestions-from-its-engine",
             chip_rows.find("kittens_two-a") != std::string::npos, chip_rows);
       Check("backspace-leaves-keyword-mode",
-            Field(out, "chip") == "0" && Field(out, "left") == "[fx2]", out);
+            Field(out, "leftchip") == "0" && Field(out, "left") == "[fx2]", out);
       Check("space-enters-keyword-mode", out.find("spacechip chip=1") != std::string::npos, out);
       // Remote suggestions from the default engine (enabled).
       RunJs(ui_browser_,
@@ -233,11 +266,13 @@ void VeyraWindow::RunOmniboxTestStep(int step) {
             "T('secret-host.example');await S(800);L('addr rows='+R('search').join('|'));"
             // OMN-010 quick answer row.
             "T('=2^10');await S(400);L('answer rows='+R('answer').join('|'));"
-            "K('Escape');K('Escape');I.blur();");
-      next(4, 4000);
+            "K('Escape');K('Escape');I.blur();",
+            "3");
+      next(4, 1000);
       return;
     }
     case 4: {
+      if (!ready("3")) return;
       const std::string out = take();
       const size_t on = out.find("on rows=");
       const std::string on_rows = on == std::string::npos ? "" : out.substr(on, out.find('\n', on) - on);
@@ -251,11 +286,13 @@ void VeyraWindow::RunOmniboxTestStep(int step) {
       prefs.Set("search.suggest", false);
       RunJs(ui_browser_,
             "await F();T('betaoff');await S(1500);L('off rows=['+R('search').join('|')+']');"
-            "K('Escape');K('Escape');I.blur();");
-      next(5, 2800);
+            "K('Escape');K('Escape');I.blur();",
+            "4");
+      next(5, 1000);
       return;
     }
     case 5: {
+      if (!ready("4")) return;
       const std::string out = take();
       Check("no-suggestions-when-disabled", out.find("off rows=[]") != std::string::npos, out);
       prefs.Set("search.suggest", true);  // Normal windows on; private stays off.
@@ -273,12 +310,16 @@ void VeyraWindow::RunOmniboxTestStep(int step) {
       if (priv) {
         RunJs(priv->ui_browser_,
               "await F();T('gammapriv');await S(1500);L('priv rows=['+R('search').join('|')+']"
-              " history='+R('history').length);K('Escape');K('Escape');I.blur();");
+              " history='+R('history').length);K('Escape');K('Escape');I.blur();",
+              "6");
+      } else {
+        t.output += std::string(kPrefix) + " end=6\n";
       }
-      next(7, 2800);
+      next(7, 1000);
       return;
     }
     case 7: {
+      if (!ready("6")) return;
       const std::string out = take();
       Check("no-suggestions-in-private-window", out.find("priv rows=[]") != std::string::npos, out);
       for (VeyraWindow* w : LiveWindows()) {
@@ -301,11 +342,13 @@ void VeyraWindow::RunOmniboxTestStep(int step) {
             "ob.observe(document.body,{childList:true,subtree:true});"
             "setTimeout(()=>{ob.disconnect();res(-1)},2000)});"
             "T(q);out.push((await done).toFixed(1));await S(60);}"
-            "L('latency ms='+out.join(','));K('Escape');K('Escape');I.blur();");
-      next(8, 6000);
+            "L('latency ms='+out.join(','));K('Escape');K('Escape');I.blur();",
+            "7");
+      next(8, 1000);
       return;
     }
     case 8: {
+      if (!ready("7")) return;
       const std::string out = take();
       std::vector<double> ms;
       std::string list = Field(out, "ms");
@@ -334,11 +377,13 @@ void VeyraWindow::RunOmniboxTestStep(int step) {
             "const kind=sel?sel.dataset.kind:'';"
             "K('Delete',{shiftKey:true});await S(900);T('');await S(80);T('" + q + "');await S(700);"
             "L('shiftdel kind='+kind+' before='+before.length+' after='+R('history').length);"
-            "K('Escape');K('Escape');I.blur();");
-      next(9, 3500);
+            "K('Escape');K('Escape');I.blur();",
+            "8");
+      next(9, 1000);
       return;
     }
     case 9: {
+      if (!ready("8")) return;
       const std::string out = take();
       Check("shift-delete-removes-history-suggestion",
             Field(out, "kind") == "history" && Field(out, "before") != "0" &&
@@ -368,11 +413,11 @@ void VeyraWindow::RunOmniboxTestStep(int step) {
       }
       if (value.rfind("settings", 0) == 0) {
         if (Tab* tab = ActiveTab(); tab && tab->browser) {
-          tab->browser->GetMainFrame()->LoadURL("veyra://settings/#search-engines");
+          tab->browser->GetMainFrame()->LoadURL("veyra://settings/#search");
         }
         return;
       }
-      RunJs(ui_browser_, "await F();T('yt');await S(300);K('Tab');await S(100);T('cats');");
+      RunJs(ui_browser_, "await F();T('yt');await S(300);K('Tab');await S(100);T('cats');", "demo");
       return;
     }
   }

@@ -8,7 +8,8 @@
 //    (search.suggest for normal windows, search.suggestPrivate for private
 //    windows: off by default, INC-005) and the engine has a suggestion URL.
 //  - Text that is a navigation (a URL, a host, localhost, an IP, ...) is never
-//    sent: typed addresses, intranet names included, stay on the device.
+//    sent: typed addresses, intranet names included, stay on the device. Nor
+//    is a calculation starting with "=" (answered locally, OMN-010).
 //  - Requests carry no cookies or stored credentials and skip the HTTP cache
 //    (the fetcher's request flags).
 
@@ -38,6 +39,7 @@ enum class SuggestGate {
   kEmpty,        // Blank text.
   kTooLong,      // More than kMaxSuggestQueryBytes.
   kNavigation,   // Looks like a URL or host: never sent.
+  kLocal,        // "=2^10": a quick answer computed on the device (OMN-010).
 };
 
 // "allowed", "disabled", "private", ... (bridge replies, logs).

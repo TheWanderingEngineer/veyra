@@ -263,6 +263,10 @@
     try {
       if (d?.mode === 'add' || d?.mode === 'edit') {
         const isUrl = d.mode === 'add' ? d.type === 'url' : d.node.type === 'url';
+        // Checked before anything is written, so a bad keyword never leaves a half-saved bookmark.
+        if (isUrl && r.keyword && !/^[a-z0-9._-]{1,32}$/.test(r.keyword)) {
+          return 'Keyword: letters, digits, ".", "-" or "_" (up to 32).';
+        }
         const args: Record<string, unknown> = d.mode === 'add' ? { type: d.type, parentId: d.parentId } : { id: d.node.id };
         args.title = r.title;
         if (isUrl) args.url = r.url;

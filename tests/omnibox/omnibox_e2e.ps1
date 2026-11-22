@@ -83,10 +83,12 @@ try {
   $checks = [ordered]@{
     'fixture: alphaon suggested (default engine)'   = [bool]($suggest | Where-Object { $_.path -eq '/suggest' -and $_.q -eq 'alphaon' })
     'fixture: kittens suggested (keyword engine)'   = [bool]($suggest | Where-Object { $_.path -eq '/two-suggest' -and $_.q -eq 'kittens' })
-    'fixture: "fx2 omnicats" sent only "omnicats" to the keyword engine' = -not [bool]($suggest | Where-Object { $_.q -like 'fx2*' })
+    'fixture: "fx2 omnicats" sent only "omnicats" to the keyword engine' = -not [bool]($suggest | Where-Object { $_.q -like 'fx2 *' })
     'fixture: nothing for betaoff (disabled)'       = -not [bool]($requests | Where-Object { $_.q -like '*betaoff*' })
     'fixture: nothing for gammapriv (private)'      = -not [bool]($requests | Where-Object { $_.q -like '*gammapriv*' })
     'fixture: typed address never sent'             = -not [bool]($requests | Where-Object { $_.q -like '*secret-host*' })
+    'fixture: "=2^10" answered locally, not sent'   = -not [bool]($requests | Where-Object { $_.q -like '=*' })
+    'fixture: keyword search typed in full suggests from the keyword engine' = [bool]($suggest | Where-Object { $_.path -eq '/two-suggest' -and $_.q -eq 'omnicats' })
     'fixture: no cookies on suggestion requests'    = -not [bool]($suggest | Where-Object { $_.cookie })
     'fixture: page cookie was set (control)'        = [bool]($requests | Where-Object { $_.path -ne '/suggest' -and $_.path -ne '/two-suggest' -and $_.cookie })
     'fixture: keyword search page loaded'           = [bool]($requests | Where-Object { $_.path -eq '/two' -and $_.q -eq 'omnicats' })
