@@ -137,8 +137,8 @@ int main(int argc, char** argv) {
 
   // Replace the group in every language it may exist in: write neutral and
   // US-English variants (bootstrap.exe uses the latter).
-  for (WORD lang : {MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL),
-                    MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US)}) {
+  for (WORD lang : {static_cast<WORD>(MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL)),
+                    static_cast<WORD>(MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US))}) {
     if (!UpdateResourceW(update, RT_GROUP_ICON, group_id, lang, group.data(),
                          static_cast<DWORD>(group.size()))) {
       std::fprintf(stderr, "UpdateResource(RT_GROUP_ICON) failed: %lu\n",

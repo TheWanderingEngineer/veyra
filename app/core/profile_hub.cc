@@ -125,6 +125,13 @@ void DisableChromiumHistory(CefRefPtr<CefRequestContext> context) {
   CefRefPtr<CefValue> never = CefValue::Create();
   never->SetInt(2);  // NETWORK_PREDICTION_NEVER
   set("net.network_prediction_options", never);
+  // Chromium's built-in Google Translate stays off (docs/NETWORK_ENDPOINTS.md,
+  // "Explicitly not contacted"): with it on, the first page load in a new
+  // profile fetched the translate ranker model from www.gstatic.com (found by
+  // tests/privacy/selftest_offline.ps1 on the profile test).
+  CefRefPtr<CefValue> no = CefValue::Create();
+  no->SetBool(false);
+  set("translate.enabled", no);
 }
 
 // ---------------------------------------------------------------------------

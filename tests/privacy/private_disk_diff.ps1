@@ -7,8 +7,10 @@
   Runs veyra.exe --veyra-private-test=<token> with a fresh isolated profile. Inside the browser
   (VeyraWindow::RunPrivateTestStep) the first, normal window:
     1. snapshots every file of the user data directory (paths, sizes, modification times);
-    2. opens a private window on https://example.com/?veyra_private_test=<token> and writes a cookie,
-       localStorage, sessionStorage, IndexedDB and Cache Storage entry named after the token;
+    2. opens a private window on a page of the built-in loopback fixture server
+       (http://127.0.0.1:<port>/page?...&veyra_private_test=<token>, app/core/test_fixtures.cc; its response
+       sets a cookie and is cacheable) and writes a cookie, localStorage, sessionStorage, IndexedDB and Cache
+       Storage entry named after the token;
     3. checks the cookie exists in the private (in-memory) cookie store, that the private tab uses the
        private context, that third-party cookies are blocked and that veyra://newtab/ loads in the private
        window with its private marker;
@@ -19,7 +21,7 @@
   After the app has exited this script scans the profile for the token once more (catches anything written
   at shutdown) and fails unless the log says "PRIVATETEST RESULT PASS".
 
-  Needs network access to example.com (the self-test needs it too).
+  Offline: no external website is contacted (TST-004; tests/privacy/selftest_offline.ps1 checks that).
 
 .EXAMPLE
   ./tests/privacy/private_disk_diff.ps1 -ExePath out\win-x64-dev\app\Release\veyra.exe

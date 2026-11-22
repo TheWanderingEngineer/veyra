@@ -54,7 +54,8 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "VEYRA_UPDATE_TEST_HOOKS": "ON",
-        "VEYRA_CRASH_REPORTS": "OFF"
+        "VEYRA_CRASH_REPORTS": "OFF",
+        "VEYRA_TEST_HOOKS": "ON"
       }
     },
     {
@@ -71,7 +72,8 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
         "VEYRA_UPDATE_TEST_HOOKS": "ON",
-        "VEYRA_CRASH_REPORTS": "OFF"
+        "VEYRA_CRASH_REPORTS": "OFF",
+        "VEYRA_TEST_HOOKS": "ON"
       }
     },
     {
@@ -80,7 +82,8 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "VEYRA_UPDATE_TEST_HOOKS": "ON",
-        "VEYRA_CRASH_REPORTS": "OFF"
+        "VEYRA_CRASH_REPORTS": "OFF",
+        "VEYRA_TEST_HOOKS": "ON"
       }
     },
     {

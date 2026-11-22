@@ -4,6 +4,7 @@
 
 add_executable(veyra_release_tool release_tool.cc)
 SET_EXECUTABLE_TARGET_PROPERTIES(veyra_release_tool)
+veyra_target_options(veyra_release_tool)
 target_include_directories(veyra_release_tool PRIVATE "${CMAKE_SOURCE_DIR}" "${VEYRA_GENERATED_DIR}")
 target_link_libraries(veyra_release_tool veyra_update_core)
 if(OS_WINDOWS)

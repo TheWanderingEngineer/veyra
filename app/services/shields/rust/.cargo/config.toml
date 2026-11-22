@@ -1,7 +1,9 @@
 # CEF and Veyra link the static MSVC runtime (/MT): the Rust static library
 # must use it too, or the final link mixes CRTs.
+# control-flow-guard: CFG checks in the crate's own code, like the C++ side
+# (BLD-007; Rust's prebuilt std is not instrumented).
 [target.x86_64-pc-windows-msvc]
-rustflags = ["-C", "target-feature=+crt-static"]
+rustflags = ["-C", "target-feature=+crt-static", "-C", "control-flow-guard"]
 
 [target.aarch64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]

@@ -8,8 +8,8 @@
 
 | Status | Rows |
 |---|---|
-| Planned | 310 |
-| In Progress | 217 |
+| Planned | 302 |
+| In Progress | 225 |
 | Implemented | 1 (PLT-001, Windows-only) |
 | Tested | 0 |
 | Experimental · Blocked · Won't Do | 2 (Blocked: UI-030, OSW-006) |
@@ -142,8 +142,8 @@
 | BLD-003 | P0 | Compilers: MSVC/clang-cl, Apple Clang | In Progress | Win, Mac | — | Phase 1: Windows verified with MSVC 14.51 (VS Build Tools 2026) |
 | BLD-004 | P0 | Pinned CEF with SHA-256 verification | In Progress | Win, Mac | — | cmake/cef_version.cmake + FetchCEF.cmake (SHA-256); Windows verified, macOS never fetched/built |
 | BLD-005 | P0 | Pinned C++ dependency management | In Progress | Win, Mac | — | CEF SHA-256, SQLite amalgamation SHA3-256 (cmake/FetchSQLite.cmake), Rust Cargo.lock + rust-toolchain.toml; ADR-0009 still Proposed |
-| BLD-006 | P0 | Warnings as errors; clang-format/tidy | Planned | Win, Mac | — | No .clang-format / .clang-tidy committed yet |
-| BLD-007 | P0 | Release hardening (ASLR, CFG, Hardened Runtime) | Planned | Win, Mac | — |  |
+| BLD-006 | P0 | Warnings as errors; clang-format/tidy | In Progress | Win, Mac | cmake/VeyraHardening.cmake; tools/format_check.ps1 | Win: /W4 /WX + linker /WX on all Veyra targets, 0 warnings; .clang-format/.clang-tidy committed, changed-lines check in CI (not run yet; no LLVM on the dev PC). Mac: -Werror not compiled |
+| BLD-007 | P0 | Release hardening (ASLR, CFG, Hardened Runtime) | In Progress | Win, Mac | tests/security/check_hardening.ps1 | Win: ASLR/HEVA/DEP/CFG/GS/CET verified on veyra.exe/.dll, launcher, release tool. Mac: Hardened Runtime documented in docs/RELEASE.md only |
 | BLD-008 | P1 | ASan/UBSan test runs nightly | Planned | Win, Mac | — |  |
 | BLD-009 | P1 | Incremental debug build under 60 s | Planned | Win, Mac | — |  |
 | BLD-010 | P2 | Scripted CEF/Chromium source build | Planned | Win, Mac | — |  |
@@ -436,7 +436,7 @@
 |---|---|---|---|---|---|---|
 | SEC-001 | P0 | Sandbox always enabled | In Progress | Win, Mac | tests/security/check_sandbox.ps1 | Phase 1 (Win): automated token check passes (renderers Untrusted, GPU Low); network service Medium = WARN; CI step non-blocking |
 | SEC-002 | P0 | Site isolation always enabled | In Progress | Win, Mac | tests/security/check_sandbox.ps1; tests/security/scan_forbidden_switches.ps1 | Win: Site Per Process verified manually; scans reject site-isolation-disabling switches/features. Mac: not compiled |
-| SEC-003 | P0 | No dangerous switches in release | In Progress | Win, Mac | tests/security/scan_forbidden_switches.ps1 + check_sandbox.ps1 | Phase 1: static scan + runtime command-line check pass; scan runs in CI |
+| SEC-003 | P0 | No dangerous switches in release | In Progress | Win, Mac | tests/security/scan_forbidden_switches.ps1 + check_sandbox.ps1 + check_remote_debugging.ps1 | Win: static scan + runtime checks pass; --remote-debugging-* stripped from the command line in every build; scan runs in CI |
 | SEC-004 | P0 | Chromium certificate verification only | In Progress | Win, Mac | tests/unit/error_pages_test.cc | Win: OnCertificateError not overridden; Chromium verifier and interstitial used. Mac: not compiled |
 | SEC-005 | P0 | Chromium-style certificate interstitials | In Progress | Win, Mac | tests/unit/error_pages_test.cc; manual | Win: OnCertificateError is not overridden; Veyra's error pages skip every certificate/pinning error, so Chromium's interstitial stays (verified with self-signed.badssl.com). HSTS no-bypass not yet verified |
 | SEC-006 | P0 | Web/extensions cannot reach Veyra internals | In Progress | Win, Mac | tests/unit/internal_pages_test.cc; tests/unit/error_pages_test.cc | Win: web content cannot navigate to veyra:// (links, redirects, popups, subframes); bridge only for UI/internal pages |
@@ -861,17 +861,17 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| PERF-001 | P0 | Cold start budget | Planned | Win, Mac | — | Not measured yet (needs a fresh boot) |
-| PERF-002 | P0 | Warm start budget | In Progress | Win, Mac | tests/perf/measure_baseline.ps1 | Win (Phase 1 build): median 0.48 s, max 0.89 s, borderline. Mac not measured |
-| PERF-003 | P0 | Startup with 100 restored tabs | Planned | Win, Mac | — |  |
-| PERF-004 | P0 | New tab latency | Planned | Win, Mac | — |  |
-| PERF-005 | P0 | Tab switch latency | Planned | Win, Mac | — |  |
+| PERF-001 | P0 | Cold start budget | In Progress | Win, Mac | tests/perf/measure_startup.ps1 | Win: startup markers exist; first launch of a fresh profile 2.18 s warm cache (fail; ~1.6 s profile creation before the window); cold-cache run needs a reboot. Mac not measured |
+| PERF-002 | P0 | Warm start budget | In Progress | Win, Mac | tests/perf/measure_startup.ps1 | Win (2026-11-22, to omnibox focusable): median 0.58 s, max 0.67 s, fail (budget 0.5 s); busy machine. Mac not measured |
+| PERF-003 | P0 | Startup with 100 restored tabs | In Progress | Win, Mac | tests/perf/measure_startup.ps1 -Scenario Restore100 | Win: median 0.96 s, max 1.45 s (3 windows, local fixtures), pass; only active tabs load. Mac not measured |
+| PERF-004 | P0 | New tab latency | In Progress | Win, Mac | tests/perf/measure_latency.ps1 | Win: field focused p95 71 ms (pass); NTP first paint p50 148 / p95 227 ms (fail at p95); OS input not included. Mac not measured |
+| PERF-005 | P0 | Tab switch latency | In Progress | Win, Mac | tests/perf/measure_latency.ps1 | Win: p95 6.7 ms to the target page's first frame (pass; DWM present not included). Mac not measured |
 | PERF-006 | P0 | UI animation frame times | Planned | Win, Mac | — |  |
-| PERF-010 | P0 | Memory: 1 window + NTP vs Chrome | In Progress | Win, Mac | tests/perf/compare_browsers.ps1 | Win (Phase 1 build): 202 MB vs Chrome 286 MB, pass. Not re-measured after Phase 2; Mac not measured |
-| PERF-011 | P0 | Memory: 20-tab corpus vs Chrome | Planned | Win, Mac | — |  |
-| PERF-012 | P0 | Browser-process overhead vs cefclient | In Progress | Win, Mac | tests/perf/compare_browsers.ps1 | Win (Phase 1 build): 33.6 MB vs cefsimple 39.3 MB, pass. Mac not measured |
+| PERF-010 | P0 | Memory: 1 window + NTP vs Chrome | In Progress | Win, Mac | tests/perf/compare_browsers.ps1 | Win (2026-11-22): 240 MB vs Chrome 283 MB (−15 %), pass (Phase 1: 202 MB). Mac not measured |
+| PERF-011 | P0 | Memory: 20-tab corpus vs Chrome | In Progress | Win, Mac | tests/perf/compare_browsers.ps1 -Scenarios corpus | Win, local corpus, 10 min: 898 vs Chrome 865 MB (+3.8 %), fail (budget −15 %); browser process 146 vs 123 MB. Public corpus and Mac not run |
+| PERF-012 | P0 | Browser-process overhead vs cefclient | In Progress | Win, Mac | tests/perf/compare_browsers.ps1 | Win (2026-11-22): 50.5 MB vs cefsimple 39.7 MB (+10.8), pass (Phase 1: 33.6 MB). Mac not measured |
 | PERF-013 | P0 | Browser UI memory overhead | In Progress | Win, Mac | tests/perf/measure_baseline.ps1 | Win (Phase 1 build): about 19 MB UI renderer, 1st window (ADR-0001); per extra window and M2 not measured |
-| PERF-014 | P0 | Idle CPU and wakeups | In Progress | Win, Mac | tests/perf/compare_browsers.ps1 | Win (Phase 1 build): 0.07 % idle CPU, pass; wakeups and Mac not measured |
+| PERF-014 | P0 | Idle CPU and wakeups | In Progress | Win, Mac | tests/perf/compare_browsers.ps1 | Win (2026-11-22): 0.052 % idle CPU (Chrome 0.117 %), pass; wakeups and Mac not measured |
 | PERF-015 | P0 | 8 GB Mac memory-pressure test | Planned | Mac | — |  |
 | PERF-020 | P0 | Omnibox local suggestion latency | In Progress | Win, Mac | tests/unit/history_store_test.cc (50k-URL timing) | Store-level timing only; 200k seed and keystroke-to-render not measured |
 | PERF-021 | P1 | History search on 200k entries | Planned | Win, Mac | — |  |
@@ -928,8 +928,8 @@
 |---|---|---|---|---|---|---|
 | TST-001 | P0 | Automated test per requirement | In Progress | Win, Mac | tests/unit/ (ctest); --veyra-self-test; --veyra-private-test; --veyra-profile-test; --veyra-shields-test | Covers: tags in tests and headers; many IDs still untested; nothing has run in CI |
 | TST-002 | P0 | CI on Windows and macOS | In Progress | Win, Mac | — | Phase 1: .github/workflows/windows.yml written, never run (not pushed); macOS deferred |
-| TST-003 | P0 | Test-only loopback debugging port | Planned | Win, Mac | — |  |
-| TST-004 | P0 | Local test fixtures only | In Progress | Win, Mac | tests/shields/shields_e2e.ps1 | Shields e2e and error-page self-test steps are offline; self/private/profile tests still load example.com |
+| TST-003 | P0 | Test-only loopback debugging port | In Progress | Win, Mac | tests/security/check_remote_debugging.ps1 | Win: --veyra-test-remote-debugging-port in VEYRA_TEST_HOOKS builds only, 127.0.0.1-bound, verified; no Playwright suite yet; Mac not compiled |
+| TST-004 | P0 | Local test fixtures only | In Progress | Win, Mac | tests/privacy/selftest_offline.ps1 | Win: all self-tests and e2e suites use loopback fixtures; NetLog check of the self-tests passes (no external host). No local HTTPS/test-CA fixture yet; Mac not compiled |
 | TST-005 | P0 | Mock AI/translation providers | Planned | Win, Mac | — |  |
 | TST-006 | P0 | Security invariant tests every build | In Progress | Win, Mac | tests/security/* | Phase 1: static scan in CI; runtime sandbox check non-blocking in CI |
 | TST-007 | P0 | Privacy tests on relevant PRs | In Progress | Win, Mac | tests/privacy/netlog_idle.ps1; tests/privacy/private_disk_diff.ps1 | Local only, not in CI |

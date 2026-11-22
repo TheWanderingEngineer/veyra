@@ -1,5 +1,8 @@
-# Windows CI: build (UI + browser), unit tests, security invariant checks.
-# Covers: TST-002 (Windows half), TST-006 (SEC-001..003 subset), BLD-004 (pinned CEF).
+# Windows CI: build (UI + browser), unit tests, security invariant checks, release hardening,
+# offline self-tests; GUI end-to-end suites on the self-hosted runner only.
+# Covers: TST-002 (Windows half), TST-003/TST-004 (remote debugging rules, offline fixtures),
+# TST-006 (SEC-001..003 subset), BLD-004 (pinned CEF), BLD-006 (warnings as errors: the build
+# itself; clang-format on changed lines), BLD-007 (PE hardening flags).
 #
 # SUPPLY CHAIN (SEC-041, NETWORK_ENDPOINTS.md B9): actions below use major-version tags
 # for now. Pin every `uses:` to a full commit SHA (with the tag in a trailing comment)
@@ -45,6 +48,7 @@ jobs:
         uses: actions/checkout@v4   # TODO: pin to commit SHA
         with:
           persist-credentials: false
+          fetch-depth: 0   # tools/format_check.ps1 diffs against the PR base
 
       # FetchCEF.cmake / tools/build.ps1 read VEYRA_CEF_CACHE_DIR; keeps the large distribution
       # out of the workspace. (The runner context is not available in job-level env.)
@@ -85,6 +89,8 @@ jobs:
             ~/.cargo/registry/cache
           key: cargo-${{ runner.os }}-${{ hashFiles('app/services/shields/rust/Cargo.lock') }}
 
+      # /W4 /WX (compiler) and /WX (linker) are part of the build (cmake/VeyraHardening.cmake,
+      # BLD-006): a warning in Veyra's own code fails this step.
       - name: Build (UI, configure win-x64-release, build, ctest)
         run: ./tools/build.ps1 -Config Release
 
@@ -105,8 +111,30 @@ jobs:
           path: ${{ env.VEYRA_CEF_CACHE_DIR }}
           key: cef-${{ runner.os }}-${{ hashFiles('cmake/cef_version.cmake') }}
 
-      - name: "Security: static scan for forbidden switches (SEC-001/002/003)"
+      - name: "Security: static scan for forbidden switches (SEC-001/002/003, TST-003)"
         run: ./tests/security/scan_forbidden_switches.ps1
+
+      - name: "Build: release hardening flags in the PE headers (BLD-007)"
+        run: ./tests/security/check_hardening.ps1 -BinDir out\win-x64-release\app\Release
+
+      # LLVM (clang-format) is preinstalled on GitHub's Windows images. Only changed lines are
+      # checked; pushes to main compare with the previous commit.
+      - name: "Style: clang-format on changed lines (BLD-006)"
+        run: |
+          $base = if ($env:GITHUB_BASE_REF) { "origin/$env:GITHUB_BASE_REF" } else { 'HEAD~1' }
+          ./tools/format_check.ps1 -Base $base
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # The in-app tests below launch the real browser (no GPU on hosted runners: Chromium falls
+      # back to software rendering on its own). Each uses a fresh temp profile and only the
+      # built-in loopback fixture server / data: URLs; the NetLog must show no external host.
+      - name: "Tests: built-in self-tests offline, NetLog checked (TST-004)"
+        timeout-minutes: 15
+        run: ./tests/privacy/selftest_offline.ps1 -ExePath $env:VEYRA_EXE -WorkDir $env:RUNNER_TEMP
+
+      - name: "Security: remote debugging stripped / test-only (SEC-003, TST-003)"
+        timeout-minutes: 5
+        run: ./tests/security/check_remote_debugging.ps1 -ExePath $env:VEYRA_EXE -WorkDir $env:RUNNER_TEMP
 
       # continue-on-error: launching a GUI browser on a hosted runner (no GPU, service
       # session) is unproven. Make this blocking once it has passed reliably here or move
@@ -124,3 +152,58 @@ jobs:
           path: out/win-x64-release/app/Release/
           retention-days: 3
           if-no-files-found: error
+
+  # GUI end-to-end suites and perf numbers: self-hosted Windows runner only (the developer's PC,
+  # label "veyra-gui"), never on hosted minutes (TST-002). Runs on manual dispatch, or on every
+  # push/PR once the repository variable VEYRA_SELF_HOSTED is "true".
+  e2e-self-hosted:
+    if: github.event_name == 'workflow_dispatch' || vars.VEYRA_SELF_HOSTED == 'true'
+    runs-on: [self-hosted, windows, veyra-gui]
+    timeout-minutes: 120
+    env:
+      VEYRA_EXE: out\win-x64-dev\app\Release\veyra.exe
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4   # TODO: pin to commit SHA
+        with:
+          persist-credentials: false
+
+      # Dev preset: Release config + test hooks (update test feed, loopback CDP port).
+      - name: Build (win-x64-dev)
+        run: ./tools/build.ps1 -Preset win-x64-dev
+
+      - name: Tabs
+        run: ./tests/tabs/tabs_e2e.ps1 -ExePath $env:VEYRA_EXE -WorkDir $env:RUNNER_TEMP
+      - name: Window
+        run: ./tests/window/window_e2e.ps1 -ExePath $env:VEYRA_EXE -WorkDir $env:RUNNER_TEMP
+      - name: Sleeping tabs
+        run: ./tests/memory/memory_e2e.ps1 -ExePath $env:VEYRA_EXE -WorkDir $env:RUNNER_TEMP
+      - name: Omnibox
+        run: ./tests/omnibox/omnibox_e2e.ps1 -ExePath $env:VEYRA_EXE -WorkDir $env:RUNNER_TEMP
+      - name: Privacy defaults (normal + private window)
+        run: |
+          ./tests/privacy/privacy_e2e.ps1 -ExePath $env:VEYRA_EXE -WorkDir $env:RUNNER_TEMP
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./tests/privacy/privacy_e2e.ps1 -ExePath $env:VEYRA_EXE -WorkDir $env:RUNNER_TEMP -Private
+      - name: Shields (normal + private window)
+        run: |
+          ./tests/shields/shields_e2e.ps1 -ExePath $env:VEYRA_EXE -WorkDir $env:RUNNER_TEMP
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./tests/shields/shields_e2e.ps1 -ExePath $env:VEYRA_EXE -WorkDir $env:RUNNER_TEMP -Private
+      - name: Private window disk diff
+        run: ./tests/privacy/private_disk_diff.ps1 -ExePath $env:VEYRA_EXE -WorkDir $env:RUNNER_TEMP
+      - name: Auto-update
+        run: ./tests/update/update_e2e.ps1 -ExePath $env:VEYRA_EXE -WorkDir $env:RUNNER_TEMP
+      - name: Remote debugging (test build: loopback CDP must work)
+        run: ./tests/security/check_remote_debugging.ps1 -ExePath $env:VEYRA_EXE -WorkDir $env:RUNNER_TEMP
+      - name: Sandbox (runtime)
+        run: ./tests/security/check_sandbox.ps1 -ExePath $env:VEYRA_EXE
+      # Numbers only (not gating yet, PERF-043): latency and startup.
+      - name: Perf (latency, startup; informational)
+        continue-on-error: true
+        run: |
+          ./tests/perf/measure_latency.ps1 -ExePath $env:VEYRA_EXE -WorkDir $env:RUNNER_TEMP -Runs 3
+          ./tests/perf/measure_startup.ps1 -ExePath $env:VEYRA_EXE -WorkDir $env:RUNNER_TEMP -Runs 6

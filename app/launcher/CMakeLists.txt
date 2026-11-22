@@ -25,6 +25,7 @@ add_executable(veyra_launcher WIN32
   "${CMAKE_SOURCE_DIR}/app/services/shell/shell_registration.h"
   "${CMAKE_SOURCE_DIR}/app/services/shell/shell_registration.cc")
 SET_EXECUTABLE_TARGET_PROPERTIES(veyra_launcher)
+veyra_target_options(veyra_launcher)
 target_include_directories(veyra_launcher PRIVATE "${CMAKE_SOURCE_DIR}" "${VEYRA_GENERATED_DIR}")
 # delayimp: CEF's executable link flags delay-load system DLLs.
 target_link_libraries(veyra_launcher veyra_update_core advapi32 shell32 ole32 user32 delayimp)

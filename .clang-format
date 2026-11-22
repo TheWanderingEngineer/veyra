@@ -1,0 +1,24 @@
+# Veyra C++ / Objective-C++ style (BLD-006). Matches the existing code: Chromium
+# style (2-space indent, 1-space access modifiers, "Type* p", short functions on
+# one line), 100 columns. Enforced on changed lines only by tools/format_check.ps1
+# (the codebase is not mass-reformatted; do not run clang-format on whole files
+# you did not otherwise change).
+BasedOnStyle: Chromium
+Standard: c++20
+ColumnLimit: 100
+DerivePointerAlignment: false
+PointerAlignment: Left
+# Include order is hand-kept (std, then app/, then CEF include/); do not reorder.
+SortIncludes: Never
+IncludeBlocks: Preserve
+AllowShortFunctionsOnASingleLine: All
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: true
+AllowShortBlocksOnASingleLine: Empty
+# Raw string literals with embedded JS/CSS stay as written.
+ReflowComments: false
+---
+Language: ObjC
+BasedOnStyle: Chromium
+ColumnLimit: 100
+SortIncludes: Never

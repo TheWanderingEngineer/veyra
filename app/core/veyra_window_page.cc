@@ -147,16 +147,12 @@ void VeyraWindow::ApplyPageDefaults(CefRefPtr<CefRequestContext> context) {
   // "enhanced spell check", which sends typed text to Google. The menu item
   // that turns it on is removed (page_basics::IsRemovedChromeCommand); this
   // also switches it off in a profile where it was on.
-  // PRIV-004: Chromium's translate sends page text to Google's translate
-  // servers and downloads its ranker model from gstatic.com; the menu items
-  // are removed too (page_basics), so switch the feature off per profile.
   CefRefPtr<CefValue> no = CefValue::Create();
   no->SetBool(false);
-  for (const char* pref : {"spellcheck.use_spelling_service", "translate.enabled"}) {
-    CefString error;
-    if (!context->CanSetPreference(pref) || !context->SetPreference(pref, no, error)) {
-      LOG(ERROR) << "Cannot set " << pref << ": " << error.ToString();
-    }
+  CefString error;
+  if (!context->CanSetPreference("spellcheck.use_spelling_service") ||
+      !context->SetPreference("spellcheck.use_spelling_service", no, error)) {
+    LOG(ERROR) << "Cannot set spellcheck.use_spelling_service: " << error.ToString();
   }
 }
 

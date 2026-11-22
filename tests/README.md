@@ -3,12 +3,12 @@
 | Directory | What | Runs in |
 |---|---|---|
 | `unit/` | GoogleTest unit tests (CMake target, run by `ctest`) | `tools/build.ps1`, CI |
-| `security/` | Sandbox / dangerous-switch checks (SEC-001..003) | static scan: CI; runtime check: CI (non-blocking for now) + local |
-| `privacy/` | Idle outbound traffic via NetLog (PRIV-003, partial); private-window disk diff `private_disk_diff.ps1` (INC-001/002, drives `--veyra-private-test`); privacy and security defaults `privacy_e2e.ps1` (PRIV-010/014/015, SEC-021..025, PERM-003/006/007; drives `--veyra-privacy-test`, local node fixture) | local / self-hosted runner |
-| `perf/` | Phase 1 performance baseline (PERF-002/010/012/013/014, preliminary) | local / self-hosted runner |
+| `security/` | Sandbox / dangerous-switch checks (SEC-001..003), remote-debugging rules (SEC-003, TST-003), release hardening flags (BLD-007) | static scan + hardening: CI; runtime checks: CI + local |
+| `privacy/` | Offline self-tests with NetLog check `selftest_offline.ps1` (TST-004); idle outbound traffic via NetLog (PRIV-003, partial); private-window disk diff `private_disk_diff.ps1` (INC-001/002, drives `--veyra-private-test`); privacy and security defaults `privacy_e2e.ps1` (PRIV-010/014/015, SEC-021..025, PERM-003/006/007; drives `--veyra-privacy-test`, local node fixture) | local / self-hosted runner |
+| `perf/` | Startup milestones (PERF-001/002/003), new tab / tab switch latency (PERF-004/005), memory and CPU vs Chrome and cefsimple incl. the local 20-tab corpus (PERF-010..014) | local / self-hosted runner |
 | `shields/` | Shields end-to-end check in a real tab, offline (SHLD-001/004/005/011, PRIV-012/013) | local |
 | `omnibox/` | Address field keywords, keyword chip, remote suggestions and their privacy rules against a local node fixture engine (OMN-003/004/006/007/009/010, INC-005); drives `--veyra-omnibox-test`. Needs node.js | local |
-| built-in switches | `veyra.exe --veyra-self-test` (tabs, navigation, error pages, crashed tab), `--veyra-profile-test` (PRF-001 isolation) and `--veyra-palette-test` (KEY-001/003, TAB-009), each with `--veyra-user-data-dir=<new temp dir>`; exit code 0 = pass, `SELFTEST` / `PROFILETEST` / `PALETTETEST` lines in `<dir>\veyra_debug.log`. They still load example.com (not yet local fixtures, TST-004). | local |
+| built-in switches | `veyra.exe --veyra-self-test` (tabs, navigation, error pages, crashed tab), `--veyra-profile-test` (PRF-001 isolation) and `--veyra-palette-test` (KEY-001/003, TAB-009), each with `--veyra-user-data-dir=<new temp dir>`; exit code 0 = pass (the self-test always exits 0: check its log for ` FAIL`), `SELFTEST` / `PROFILETEST` / `PALETTETEST` lines in `<dir>\veyra_debug.log`. Offline: pages come from the built-in loopback fixture server or data: URLs (TST-004, see below). | local, CI (`privacy/selftest_offline.ps1`) |
 | `memory/` | Sleeping tabs end to end, offline (MEM-001..004, INC-001; drives `--veyra-memory-test`), and the sleep/freeze memory measurement. Needs node.js | local |
 | `defaultbrowser/` | Single instance per user data (hand-over to the running browser, separate browser for other data), command-line URLs/files at startup, refused veyra:// / javascript: / smuggled switches, Default Apps registration + uninstall under a test-named HKCU root, default-browser state from a fake UserChoice, shortcut AppUserModelID (ONB-002/003, OSW-004/009, STR-001); drives `--veyra-instance-test`. Part 2 needs a dev/debug build (update test hooks); `-SkipInstall` runs part 1 only | local |
 | `update/` | Auto-update end-to-end against a local feed on 127.0.0.1: install, no-feed privacy, rejected manifests/packages, crash-loop rollback, update, uninstall (UPD-001/002/004/005/009, PLT-006, OSW-009). Needs a dev/debug build (update test hooks) and node.js; uses its own temp install root, user data, shortcut folder and a test-named HKCU key. See `docs/RELEASE.md` | local |
@@ -23,6 +23,35 @@ All scripts are Windows PowerShell 5.1 compatible (they also run under PowerShel
 
 Shared helpers live in `security/VeyraTestCommon.psm1`.
 
+## Local fixtures (TST-004)
+
+No test depends on an external website. The script-driven suites start their own node fixture servers
+(`omnibox/fixture_server.mjs`, `privacy/privacy_server.js`, `memory/memory_server.js`, `update/feed_server.js`,
+`perf/corpus_server.js`, all 127.0.0.1 only) or serve pages from a request handler (`shields`). The built-in switches
+`--veyra-self-test`, `--veyra-profile-test`, `--veyra-private-test` and `--veyra-perf-test` use the **built-in
+loopback fixture server** (`app/core/test_fixtures.cc`): a `CefServer` on `127.0.0.1:<random port>`, started only
+when one of those switches (or `--veyra-test-fixtures[=<port>]`) is given, serving generated pages only
+(`/page?title=..&cookie=..` with a `Set-Cookie` header and a cacheable response, `/perf/tab`, `/corpus/<n>`). It is
+real HTTP through Chromium's network stack, and `127.0.0.1` is a potentially trustworthy origin, so cookies,
+localStorage, IndexedDB and Cache Storage behave as on an HTTPS site. The tabs / window / palette tests use data:
+URLs. Not converted (screenshot helpers, not tests): `--veyra-tabs-test=demo` and `--veyra-window-test=demo*` still
+open public sites for realistic favicons.
+
+### `privacy/selftest_offline.ps1`
+
+```powershell
+./tests/privacy/selftest_offline.ps1 -ExePath out\win-x64-dev\app\Release\veyra.exe -WorkDir D:\VeyraCache\t   # exit 0 = PASS
+```
+
+Runs `--veyra-self-test`, `--veyra-profile-test`, `--veyra-private-test` and `--veyra-palette-test` (`-Tests` picks),
+each with a fresh profile and `--log-net-log=<profile dir>.netlog.json` (outside the profile, because the private test
+scans the profile for its token). Passes only if every test reports success in its log **and** the NetLog, analysed
+by `privacy/netlog_idle.ps1 -AnalyzeNetLog` with the idle check's rules (loopback, localhost and internal schemes are
+not external; `allowed_hosts.txt` stays empty), shows no external host. The only remaining non-loopback item is
+Chromium's IPv6 reachability probe (a UDP connect to `2001:4860:4860::8888` that sends no data), classified as before.
+The first run found a real leak: a new profile fetched the Translate ranker model from `www.gstatic.com`; it is now
+disabled (`TranslateRankerQuery`/`TranslateRankerEnforcement` features, `translate.enabled` pref).
+
 ## Security (SEC-001, SEC-002, SEC-003; TST-006)
 
 ### `security/scan_forbidden_switches.ps1`: static scan
@@ -33,8 +62,45 @@ Shared helpers live in `security/VeyraTestCommon.psm1`.
 
 Scans `app/` sources (C/C++/ObjC, headers, plists, `.in`, CMake) and every `CMakeLists.txt`, `*.cmake` and CMake preset file outside `out/`, `build/`, `third_party/`, `node_modules/`, `.git/` for `--no-sandbox`, `--disable-web-security`, `--ignore-certificate-errors`, `--allow-running-insecure-content`, `--disable-site-isolation-trials`, `--remote-debugging-port`, `--single-process` and `--disable-gpu-sandbox` (with or without the leading `--`, since `AppendSwitch` takes bare names), plus `no_sandbox = true|1` and `USE_SANDBOX ... OFF`.
 
-To allow a hit (test-only code, e.g. the future TST-003 remote-debugging test build), put this on the same line:
+To allow a hit (test-only code), put this on the same line:
 `// veyra-allow-forbidden-switch: <reason>`. The reason must not be empty. Allowed hits are still printed.
+
+Remote debugging is stricter (TST-003): `--remote-debugging-port` may appear only in `app/core/test_hooks.cc`, and a
+line that appends it must be inside `#if VEYRA_TEST_HOOKS`; the CefSettings field `remote_debugging_port` is never
+allowed; a configure preset whose name contains `release` must not set `VEYRA_TEST_HOOKS` or
+`VEYRA_UPDATE_TEST_HOOKS` to ON.
+
+### `security/check_remote_debugging.ps1`: SEC-003 / TST-003 at runtime
+
+```powershell
+./tests/security/check_remote_debugging.ps1 -ExePath out\win-x64-dev\app\Release\veyra.exe       # test build
+./tests/security/check_remote_debugging.ps1 -ExePath out\win-x64-release\app\Release\veyra.exe   # release build
+```
+
+1. `--remote-debugging-port=<p>` (Chromium's own switch) must open nothing, in every build: `app/core/test_hooks.cc`
+   strips `remote-debugging-port`, `-pipe`, `-address`, `-io-pipes` and `remote-allow-origins` from the browser's
+   command line before Chromium reads it.
+2. `--veyra-test-remote-debugging-port=<p>`: in a build configured with `-DVEYRA_TEST_HOOKS=ON` (the `win-x64-dev` and
+   `*-debug` presets) `http://127.0.0.1:<p>/json/version` must answer with a `ws://127.0.0.1:<p>/...` debugger URL and
+   the port must be bound to 127.0.0.1 only; in a release build nothing may listen. The build type comes from
+   `out/<preset>/CMakeCache.txt` (`-TestHooks On|Off` overrides).
+
+Playwright / CDP clients attach with `chromium.connectOverCDP('http://127.0.0.1:<p>')` to a test build started as
+`veyra.exe --veyra-user-data-dir=<temp> --veyra-test-remote-debugging-port=<p>`.
+
+### `security/check_hardening.ps1`: BLD-007
+
+```powershell
+./tests/security/check_hardening.ps1 -BinDir out\win-x64-release\app\Release [-IncludeCef] [-CrossCheck]
+```
+
+Reads the PE headers itself (no Visual Studio tools needed) of `veyra.exe`, `veyra.dll`, `veyra_launcher.exe` and
+`veyra_release_tool.exe` and fails unless each has ASLR (`DYNAMIC_BASE`), high-entropy ASLR, DEP (`NX_COMPAT`),
+Control Flow Guard (`GUARD_CF` + instrumented load config), a `/GS` security cookie and CET shadow-stack
+compatibility (`/CETCOMPAT`). `-IncludeCef` lists CEF's binaries too (informational), `-CrossCheck` prints
+`dumpbin`'s view. The flags come from `cmake/VeyraHardening.cmake`. Before this change veyra.dll, the launcher and the
+release tool had no CFG and no CET flag (veyra.exe is CEF's prebuilt bootstrap and already had both).
+
 
 ### `security/check_sandbox.ps1`: runtime check
 
@@ -178,12 +244,13 @@ and the settings System section; `-Phases hung` / `-Phases gpu` run one check al
 ### `veyra.exe --veyra-profile-test` (PRF-001, PRF-007)
 
 In-app end-to-end check of profile isolation (ADR-0011), always with a fresh `--veyra-user-data-dir`. From the
-first (Default) window it creates profile B, opens a window in it on `https://example.com/?veyra_profile_test=<token>`,
+first (Default) window it creates profile B, opens a window in it on a loopback fixture page
+(`http://127.0.0.1:<port>/page?...&veyra_profile_test=<token>`, whose response also sets a cookie),
 sets a cookie and a pref there, and checks: B has its own request context and directory, the Default profile's cookie
 store, history and prefs do not see B's data, typed-text search uses each window's own engine, B's Veyra databases
 are in B's directory and the Default ones do not contain the token, closing B's window unloads B (history flushed to
 B's `history.db`), and deleting B removes its directory. `PROFILETEST ... PASS|FAIL` lines in `veyra_debug.log`; the
-process exits with code 0 only if every check passed. Needs network access to example.com.
+process exits with code 0 only if every check passed. Offline (built-in loopback fixture server).
 
 ```powershell
 out\win-x64-dev\app\Release\veyra.exe --veyra-profile-test --veyra-user-data-dir=<new temp dir>
@@ -219,7 +286,45 @@ Chromium's "Open <app>?" dialog and Veyra's mailto confirmation (test mode never
 ./tests/privacy/privacy_e2e.ps1 -ExePath out\win-x64-dev\app\Release\veyra.exe -WorkDir D:\VeyraCache\t [-Private]
 ```
 
-## Performance (PERF-002, PERF-010, PERF-012/013, PERF-014; PERF-043)
+## Performance (PERF-001..005, PERF-010..014; PERF-043)
+
+Results and methodology: `docs/PERF_REFERENCE.md`. Use a release build (`win-x64-release`; the dev preset is the same
+Release config plus test hooks) and a quiet machine.
+
+### `perf/measure_startup.ps1` (PERF-001, PERF-002, PERF-003)
+
+```powershell
+./tests/perf/measure_startup.ps1 -ExePath out\win-x64-release\app\Release\veyra.exe -Runs 8
+./tests/perf/measure_startup.ps1 -ExePath out\win-x64-release\app\Release\veyra.exe -Scenario Restore100 -Runs 5
+```
+
+`--veyra-perf-markers` makes Veyra log `PERFMARK <name> <epoch ms>` once per milestone (`app/core/perf_markers.h`:
+`main_entered`, `cef_initialized`, `window_shown`, `ui_ready`, `ui_first_paint`, `ntp_first_paint`,
+`omnibox_focusable`); paint and focus times come from the pages (paint timing, first animation frame with the address
+field focused). The script subtracts the OS creation time of the browser process. `Startup`: run 1 = first launch of a
+fresh profile, runs 2.. = relaunch of the same profile (PERF-002; run 2 discarded). It cannot flush the file cache, so
+a real PERF-001 number needs a reboot first (`-Runs 1`). `Restore100`: `--veyra-perf-test=restore-setup` creates 100
+fixture tabs in 3 windows with startup mode "restore" (fixed fixture port via `--veyra-test-fixtures=<port>`), then the
+measured launches restore them; the renderer count afterwards shows that only the active tabs loaded.
+
+### `perf/measure_latency.ps1` (PERF-004, PERF-005)
+
+```powershell
+./tests/perf/measure_latency.ps1 -ExePath out\win-x64-release\app\Release\veyra.exe -Runs 3
+```
+
+Runs `--veyra-perf-test=newtab` (20 x the `tab.new` command: command -> first frame with the address field focused,
+command -> NTP first contentful paint) and `--veyra-perf-test=switch` (10 loaded fixture tabs, 50 x `tab.next`:
+command -> first animation frame of the target page after `visibilitychange`). OS input dispatch and the final
+DWM present are not included (no keystrokes are ever sent to the desktop). Both perf scripts pass
+`--disable-backgrounding-occluded-windows` by default so a window covered by another app keeps rendering (otherwise
+Chromium stops producing frames and the timings become "until the user uncovered it"); `-AllowOcclusion` turns that off.
+
+### `perf/compare_browsers.ps1 -Scenarios corpus` (PERF-011)
+
+Opens the 20 local corpus pages (`perf/corpus_server.js`: news, video, docs, web apps, search, local dev; generated,
+deterministic, 127.0.0.1) in Veyra and in Chrome (temp profile, `--no-first-run`), waits `-CorpusSec` (600 = the
+procedure's 10 min) and compares total private bytes. `-Scenarios blank` re-measures PERF-002/010/012/014.
 
 ### `perf/measure_baseline.ps1`
 
@@ -263,15 +368,30 @@ suggestions requested only when allowed, never for "betaoff" (off), "gammapriv" 
 `=` calculation, and never with a Cookie header. `--veyra-omnibox-demo=chip|settings[,dark|light]` leaves a window in
 keyword mode or on the Search settings for screenshots (suggestions are turned off first).
 
+## Build hygiene (BLD-006)
+
+Veyra's own targets compile with `/W4 /WX` (CEF's justified `/wd` exceptions kept) and link with `/WX`
+(`/IGNORE:4199`: CEF's shared delay-load list) through `veyra_target_options()` in `cmake/VeyraHardening.cmake`;
+third-party code (SQLite, Monocypher, miniz, CEF's wrapper, gtest) keeps its own level. `.clang-format` and
+`.clang-tidy` are committed; `tools/format_check.ps1` checks only the lines you changed (`-Fix` rewrites them, `-Tidy`
+adds clang-tidy on changed files using `out/<preset>/compile_commands.json`). It needs LLVM (exit 2 if clang-format is
+missing; GitHub's Windows images have it).
+
 ## CI (`.github/workflows/windows.yml`)
 
-Push/PR to `main` and manual dispatch on `windows-2025`:
+Push/PR to `main` and manual dispatch. Job `build-and-check` on `windows-2025` (hosted):
 
 1. Node 20 with npm cache.
 2. CEF distribution cache in `$RUNNER_TEMP\veyra-cef` (key: runner OS + hash of `cmake/cef_version.cmake`; the archive is removed before saving).
-3. `tools/build.ps1 -Config Release` (UI build, `win-x64-release` configure/build, ctest).
-4. `scan_forbidden_switches.ps1` (blocking).
-5. `check_sandbox.ps1` (`continue-on-error` until GUI launch on hosted runners is proven).
+3. `tools/build.ps1 -Config Release` (UI build, `win-x64-release` configure/build with warnings as errors, ctest).
+4. `scan_forbidden_switches.ps1`, `check_hardening.ps1`, `tools/format_check.ps1` against the PR base (blocking).
+5. `privacy/selftest_offline.ps1` and `check_remote_debugging.ps1` on the release build (blocking; they launch the browser, no GPU needed).
+6. `check_sandbox.ps1` (`continue-on-error` until GUI launch on hosted runners is proven).
+
+Job `e2e-self-hosted` (`runs-on: [self-hosted, windows, veyra-gui]`, manual dispatch or repository variable
+`VEYRA_SELF_HOSTED == 'true'`): builds `win-x64-dev` and runs the GUI end-to-end suites (tabs, window, memory, omnibox,
+privacy, shields, private disk diff, update), the test-build remote-debugging check, the sandbox check and the perf
+scripts (informational).
 
 Build output is uploaded only on manual runs with `upload_build` checked. Actions are on major tags. Pin them to commit SHAs before relying on CI (supply chain, SEC-041 / NETWORK_ENDPOINTS B9).
 
@@ -279,7 +399,7 @@ Build output is uploaded only on manual runs with `upload_build` checked. Action
 
 * **NetLog is not a packet capture.** It sees only Chromium-network-stack traffic. OS DNS from other components, WinHTTP, crashpad uploads and anything outside the network service are invisible. PRIV-003 also requires 10 min idle, opening the NTP and settings, and a capture (mitmproxy/pktmon). That is still to do.
 * The sandbox check reads token integrity, not the full sandbox policy (job objects, mitigations, desktop). `chrome://sandbox` / `process-internals` remain the manual cross-check. Site isolation is only checked as "not disabled by switch". There is no positive check of site-per-process yet.
-* Launch time is "process start → top-level window visible". It is not NTP painted / omnibox interactive, because the startup markers in PERF_REFERENCE §3 do not exist yet. Runs are warm.
+* `measure_baseline.ps1` / `compare_browsers.ps1` launch time is "process start → top-level window visible"; `measure_startup.ps1` measures to the `omnibox_focusable` marker (PERF_REFERENCE §3). All startup runs are warm unless taken right after a reboot (the scripts cannot flush the file cache).
 * Idle CPU ignores processes that exit during the sample (the count is reported). Wakeups/s (PERF-014) needs WPR and is not measured.
-* Nothing is compared against Chrome or `cefclient` automatically yet (PERF-010/012 are ratios).
+* `compare_browsers.ps1` compares with Chrome and cefsimple, but no budget is gated in CI yet (PERF-043).
 * All checks are Windows-only. macOS equivalents (sandbox via `sandbox-exec`/codesign entitlements, `footprint`) are still to write.

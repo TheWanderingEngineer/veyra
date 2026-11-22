@@ -15,9 +15,11 @@
 #include "app/core/extension_popup.h"
 #include "app/core/internal_pages.h"
 #include "app/core/palette_window.h"
+#include "app/core/perf_markers.h"
 #include "app/core/private_browsing.h"
 #include "app/core/profile_hub.h"
 #include "app/core/profile_picker.h"
+#include "app/core/test_fixtures.h"
 #include "app/core/ui_scheme.h"
 #include "app/core/url_input.h"
 #include "app/services/prefs/prefs.h"
@@ -289,6 +291,7 @@ void VeyraWindow::QuitIfIdle() {
   if (hub.TotalWindowCount() > 0 || ProfilePicker::IsOpen()) return;
   // Every profile's features finish their writes before CEF shuts down.
   hub.Shutdown();
+  test_fixtures::Stop();  // The test-only loopback server, if any (TST-004).
   CefQuitMessageLoop();
 }
 
@@ -466,6 +469,7 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
   InstallFrame();
 
   window_->Show();
+  perf::Mark("window_shown");  // PERF-001 milestone (only with --veyra-perf-markers).
   InstallFrame();
   window_->Layout();
   // PRF-004: windows of other profiles get their own taskbar group.
@@ -598,6 +602,14 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
                                       CefRefPtr<VeyraWindow>(this), 0),
                        3000);
   }
+  // Latency measurements (app/core/perf_selftest.cc).
+  if (cl->HasSwitch("veyra-perf-test") && !is_private_ && g_window_count == 1) {
+    LOG(WARNING) << "PERFTEST start";
+    CefPostDelayedTask(TID_UI,
+                       base::BindOnce(&VeyraWindow::RunPerfTestStep,
+                                      CefRefPtr<VeyraWindow>(this), 0),
+                       3000);
+  }
 }
 
 bool VeyraWindow::CheckTabsForSelfTest(const char* label,
@@ -641,12 +653,27 @@ void VeyraWindow::RunSelfTestStep(int step) {
   if (!window_) return;
   int next_delay_ms = 2500;
   switch (step) {
-    case 0:  // One foreground and one background tab.
-      NewTab("https://example.com", /*activate=*/true);
+    case 0: {  // One foreground and one background tab.
+      // A real HTTP page from the loopback fixture server (TST-004: no
+      // external site); wait for it to listen (it starts with the app).
+      static int fixture_polls = 0;
+      const std::string fixture = test_fixtures::BaseUrl();
+      if (fixture.empty() && ++fixture_polls < 40) {
+        CefPostDelayedTask(TID_UI,
+                           base::BindOnce(&VeyraWindow::RunSelfTestStep,
+                                          CefRefPtr<VeyraWindow>(this), 0),
+                           250);
+        return;
+      }
+      LOG(WARNING) << "SELFTEST fixture-server " << (fixture.empty() ? "FAIL" : "PASS") << " "
+                   << fixture;
+      NewTab(fixture.empty() ? std::string("about:blank") : fixture + "/page?title=SelfTest",
+             /*activate=*/true);
       NewTab("data:text/html,<title>Third</title><h1>Third tab</h1>",
              /*activate=*/false);
       next_delay_ms = 4000;
       break;
+    }
     case 1:
       CheckTabsForSelfTest("after-open", 3);
       if (!tabs_.empty()) ActivateTab(tabs_.front()->id);
@@ -880,12 +907,27 @@ void VeyraWindow::RunPrivateTestStep(int step) {
     }
     return nullptr;
   };
+  // Loopback fixture page (TST-004): real HTTP through the network stack,
+  // with a Set-Cookie header and a cacheable response, so the network
+  // cookie path and the HTTP cache are exercised too (INC-001).
   auto test_url = [&t]() {
-    return "https://example.com/?veyra_private_test=" + t.token;
+    return test_fixtures::BaseUrl() + "/page?title=PrivateTest&veyra_private_test=" + t.token +
+           "&cookie=vptnet_" + t.token;
+  };
+  auto is_fixture = [](const std::string& url) {
+    const std::string base = test_fixtures::BaseUrl();
+    return !base.empty() && url.rfind(base + "/", 0) == 0;
   };
 
   switch (step) {
     case 0: {  // Snapshot, then open the private window.
+      if (test_fixtures::BaseUrl().empty() && ++t.polls < 40) {
+        next(0, 250);  // The fixture server starts with the app.
+        return;
+      }
+      PrivateTestCheck("fixture-server", !test_fixtures::BaseUrl().empty(),
+                       test_fixtures::BaseUrl());
+      t.polls = 0;
       std::string token = CefCommandLine::GetGlobalCommandLine()
                               ->GetSwitchValue(kPrivateTestSwitch)
                               .ToString();
@@ -920,12 +962,11 @@ void VeyraWindow::RunPrivateTestStep(int step) {
     case 1: {  // Wait for the page, then write site data.
       VeyraWindow* pw = private_window();
       Tab* tab = pw ? pw->ActiveTab() : nullptr;
-      const bool loaded = tab && tab->browser && !tab->loading &&
-                          tab->url.rfind("https://example.com/", 0) == 0;
+      const bool loaded = tab && tab->browser && !tab->loading && is_fixture(tab->url);
       if (!loaded) {
         if (++t.polls > 60) {
           PrivateTestCheck("private-page-load", false,
-                           "example.com did not load (network?)");
+                           "the fixture page did not load");
           next(3, 0);
         } else {
           next(1, 500);
@@ -976,7 +1017,7 @@ void VeyraWindow::RunPrivateTestStep(int step) {
           new TokenCookieVisitor());
       bool title_ok = false;
       for (const auto& tab : pw->tabs_) {
-        if (tab->url.rfind("https://example.com/", 0) == 0) {
+        if (is_fixture(tab->url)) {
           title_ok = tab->title == "vpt-done";
         } else if (tab->url == kNewTabUrl && tab->browser) {
           tab->browser->GetMainFrame()->GetSource(new PrivateMarkerVisitor());
@@ -1052,7 +1093,8 @@ void VeyraWindow::RunPrivateTestStep(int step) {
       }
       // A new private window must start from an empty, fresh context.
       t.cookie_found = false;
-      VeyraWindow::Create({"https://example.com/"}, 0, /*is_private=*/true);
+      VeyraWindow::Create({test_fixtures::BaseUrl() + "/page?title=Fresh"}, 0,
+                          /*is_private=*/true);
       next(5, 5000);
       return;
     }
@@ -1648,6 +1690,7 @@ void VeyraWindow::OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
   if (Tab* tab = FindTabByBrowser(browser)) {
     tab->loading = is_loading;
     if (!is_loading) NoteLoadFinished(tab);
+    if (!is_loading) perf::OnTabLoaded(browser, tab->url);  // Perf runs only.
     if (!is_loading && focus_address_for_tab_ == tab->id && tab->id == active_tab_id_) {
       FocusAddressField();          // The first load committed: take the keys back,
       focus_address_for_tab_ = tab->id;
@@ -1984,6 +2027,7 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
   Tab* active = ActiveTab();
   if (cmd == "ui.ready") {
     PushState();
+    perf::OnSidebarReady(ui_browser_);  // PERF-001 milestones (perf runs only).
   } else if (cmd == "ui.focus") {
     // The user clicked the sidebar or focused one of its fields: make sure the
     // keys really go there (a tab's child window may still hold the OS focus,

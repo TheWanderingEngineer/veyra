@@ -2,7 +2,7 @@
 
 Defines **how** the budgets in requirements Section 24 are measured, on which machines, against what baseline. Budgets themselves live in requirements 24.2; if a number here ever disagrees, requirements.md wins.
 
-Last updated: 2026-11-21 (Phase 1 start). No measurements taken yet.
+Last updated: 2026-11-22 (Phase 2 measurements in section 6: startup milestones, new tab / tab switch latency, 100 restored tabs, local 20-tab corpus vs Chrome).
 
 ## 1. Reference machines (requirements 24.1)
 
@@ -43,7 +43,7 @@ Record for every measurement run: date, Veyra commit, build preset (always `*-re
 | Both | Chromium tracing (DevTools Performance panel, `chrome://tracing`-format traces via CEF) | Frame times (PERF-006), tab switch, UI latency |
 | Both | Benchmarks: Speedometer 3, JetStream 2, MotionMark (official hosted or locally served copies) | PERF-030 |
 
-Startup markers (to be added in Phase 1 code): `veyra.startup.main_entered`, `.cef_initialized`, `.window_shown`, `.ui_first_paint`, `.ntp_first_paint`, `.omnibox_focusable`. Process start time comes from the OS (process creation time), not from our own code.
+Startup markers (implemented, `app/core/perf_markers.h`, only with `--veyra-perf-markers` or `--veyra-perf-test`): `PERFMARK <name> <unix epoch ms>` lines in `veyra_debug.log` for `main_entered`, `cef_initialized`, `window_shown`, `ui_ready`, `ui_first_paint` (sidebar first contentful paint), `ntp_first_paint` (new tab page first contentful paint) and `omnibox_focusable` (first animation frame on which the address field is the focused element). Paint and focus times are taken inside the pages (`performance.timeOrigin` + paint timing / `requestAnimationFrame`, wall clock). Process start time comes from the OS (process creation time), not from our own code; `tests/perf/measure_startup.ps1` subtracts it. New tab and tab switch latency: `--veyra-perf-test=newtab|switch` (`tests/perf/measure_latency.ps1`).
 
 ## 4. Methodology per budget
 
@@ -170,6 +170,56 @@ saves 91–94 % of the renderer memory and lets the processes exit. A two-stage 
 later) would add a DevTools session per background tab for little gain; the history gap is listed in
 `docs/KNOWN_GAPS.md` (#9) with options. Not measured yet: PERF-011 itself (20-tab corpus after 10 min vs. Chrome),
 PERF-015 on the 8 GB Mac.
+
+#### Phase 2 measurements (2026-11-22, after round 5)
+
+Windows reference machine, `win-x64-release` build of branch commit `5da41cd` (base `23e4fc3`), CEF
+158.0.3+chromium-158.0.8127.18, Chrome 158.0.8127.36, Windows 11 Pro 26200. **Not a quiet machine:** the user's own
+apps (a game, Discord, NZXT CAM, another browser) and four parallel development agents ran during the session (CPU load
+8–65 % before the runs; 8–32 % during the final runs). Warm file cache throughout (no reboot possible). The first latency
+and startup attempts while another full-screen window covered the desktop produced garbage (Chromium stops producing
+frames for occluded windows: "focus" after 1–12 s, unmatched tab switches); the numbers below are from reruns with
+`--disable-backgrounding-occluded-windows` (now the default of `measure_latency.ps1` / `measure_startup.ps1`,
+`-AllowOcclusion` turns it off), which only keeps an occluded window rendering and does not change the measured path.
+
+| Metric | Budget | Veyra | Chrome 158 | cefsimple | Verdict | Script |
+|---|---|---|---|---|---|---|
+| PERF-001 first launch, fresh profile → omnibox focusable (ms) | ≤ 1000 (cold) | **2184** (window shown 1828) | — | — | **Fail** even warm; not a cold-cache number | `measure_startup.ps1 -Runs 8`, run 1 |
+| PERF-002 warm relaunch, same profile → omnibox focusable (ms) | ≤ 500 | median **579**, max 672 (runs 3–8); window shown ≈ 270–390 | — | — | **Fail** (≈ +80 ms) | same, runs 3–8 |
+| PERF-003 100 restored tabs, 3 windows → omnibox focusable (ms) | ≤ 2000 | median **963**, max 1448 (5 runs); 3–7 renderer processes afterwards (100 tabs) | — | — | **Pass**; only active tabs load (MEM-006) | `measure_startup.ps1 -Scenario Restore100 -Runs 5` |
+| PERF-004 `tab.new` → address field focused (ms) | ≤ 80 | p50 **59**, p95 **71**, max 85 (n = 60) | — | — | **Pass** (without OS input dispatch) | `measure_latency.ps1 -Runs 3` |
+| PERF-004 `tab.new` → NTP first contentful paint (ms) | ≤ 150 | p50 **148**, p95 **227**, max 261 (n = 60) | — | — | **Fail** at p95 (p50 at the limit) | same |
+| PERF-005 `tab.next` → target page's first frame after becoming visible (ms) | ≤ 50 | p50 **5.8**, p95 **6.7**, max 7.5 (n = 135) | — | — | **Pass** (renderer frame; DWM present not included) | same |
+| PERF-010 total private, 1 window + about:blank, 30 s (MB) | ≤ Chrome +10 % | **239.6** [217–240], 7 processes | 283.3 [279–287], 13 processes | 178.7 | **Pass** (−15 % vs Chrome) | `compare_browsers.ps1 -Scenarios blank -Runs 3` |
+| PERF-011 total private, local 20-tab corpus, 10 min (MB) | ≤ Chrome −15 % | **897.6** [896–899], 26 processes | **865.0** [864.5–865.5], 27 processes | — | **Fail (+3.8 %)** | `compare_browsers.ps1 -Scenarios corpus -Runs 2 -CorpusSec 600` |
+| PERF-012 browser-process private, about:blank (MB) | ≤ cefsimple +30 | **50.5** | 73.5 (5 processes in Chrome's browser group) | **39.7** | **Pass** (+10.8; Phase 1: 33.6) | blank scenario |
+| PERF-013 UI renderer, first window (MB) | ≤ 80 | ≈ 15–22 (one of 3 renderers, 55 MB together) | — | — | Pass (attribution approximate); extra windows not measured | blank scenario |
+| PERF-014 idle CPU, about:blank, 60 s (% of machine) | ≤ 0.5 | median **0.052** [0.017–0.095] | 0.117 | 0.151 | **Pass**; wakeups/s not measured | blank scenario |
+
+Details and findings:
+
+* **Startup (PERF-001/002):** milestones of a typical warm run (ms after process creation): `main_entered` 33,
+  `cef_initialized` 162, `window_shown` 280, `ui_ready` 430, `ui_first_paint` 680, `ntp_first_paint` 700,
+  `omnibox_focusable` 530–670. The sidebar's own first paint (~250 ms after the window is shown) and the time from
+  `ui_ready` to the field being focused dominate; that is where PERF-002 has to be won. On a **fresh profile**
+  `cef_initialized → window_shown` takes **≈ 1.6 s** (vs ≈ 0.12 s on an existing profile): profile/database creation
+  on the UI thread before the first window is worth investigating. A true cold start still needs a reboot
+  (`measure_startup.ps1 -Runs 1` right after boot).
+* **New tab (PERF-004):** the address field is focused within ~60 ms, but the NTP needs a new renderer process for every
+  tab (one browser per tab, no spare renderer like Chrome's), which puts its first paint at ~150 ms median and over
+  the budget at p95. Candidates: a warm spare renderer / pre-created NTP browser.
+* **Tab switch (PERF-005):** native window show + the page's next frame is ~6 ms; far inside the budget even if the DWM
+  present (not measured) adds a frame.
+* **20-tab corpus (PERF-011):** the corpus is local and generated (`tests/perf/corpus_server.js`: 6 news, 2 video,
+  6 docs, 4 web apps, search, local dev; all one site, so no ads or trackers to block, and on 32 GB "automatic"
+  sleeping does not start within 10 min). Both browsers end with 22 renderers; renderers are equal (604.5 vs
+  601.7 MB), the difference is the **browser process (146 vs 123 MB)** and GPU (127 vs 116 MB). So the budget's
+  −15 % can only come from Shields (real sites) and tab sleeping, neither of which this corpus exercises; with the
+  CEF per-tab browser model Veyra is at Chrome +4 % here. The public corpus (§5) and an 8 GB machine are still to run.
+* **Phase 1 → Phase 2:** browser-process private bytes at idle grew from 33.6 to 50.5 MB and total idle memory from
+  202 to 240 MB (more features loaded at startup); still within PERF-010/012.
+
+Raw JSON: written by the scripts with `-OutFile` (not committed).
 
 ### macOS reference (M2 / 8 GB)
 

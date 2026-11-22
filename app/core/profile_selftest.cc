@@ -9,6 +9,7 @@
 
 #include "app/core/private_browsing.h"
 #include "app/core/profile_hub.h"
+#include "app/core/test_fixtures.h"
 #include "app/core/ui_scheme.h"
 #include "app/core/veyra_app.h"
 #include "app/core/veyra_window.h"
@@ -122,13 +123,23 @@ void VeyraWindow::RunProfileTestStep(int step) {
   auto b_window = [&t, &hub]() -> VeyraWindow* {
     return t.b_id ? NormalWindowOf(hub.Find(t.b_id)) : nullptr;
   };
+  // Loopback fixture page (TST-004); the response also sets a cookie through
+  // the network stack (Set-Cookie) in B's cookie store.
   auto test_url = [&t]() {
-    return "https://example.com/?veyra_profile_test=" + t.token;
+    return test_fixtures::BaseUrl() + "/page?title=ProfileTest&veyra_profile_test=" + t.token +
+           "&cookie=vpfnet_" + t.token;
   };
   BrowserProfile* b = t.b_id ? hub.Find(t.b_id) : nullptr;
 
   switch (step) {
     case 0: {  // Create profile B and open a window in it.
+      if (test_fixtures::BaseUrl().empty() && ++t.polls < 40) {
+        next(0, 250);  // The fixture server starts with the app.
+        return;
+      }
+      ProfileTestCheck("fixture-server", !test_fixtures::BaseUrl().empty(),
+                       test_fixtures::BaseUrl());
+      t.polls = 0;
       std::mt19937_64 rng(std::random_device{}());
       char buf[24];
       snprintf(buf, sizeof(buf), "vpf%016llx", static_cast<unsigned long long>(rng()));
@@ -161,11 +172,12 @@ void VeyraWindow::RunProfileTestStep(int step) {
     case 1: {  // Wait for B's page, then write a cookie and a pref in B.
       VeyraWindow* bw = b_window();
       Tab* tab = bw ? bw->ActiveTab() : nullptr;
-      const bool loaded = tab && tab->browser && !tab->loading &&
-                          tab->url.rfind("https://example.com/", 0) == 0;
+      const std::string fixture = test_fixtures::BaseUrl();
+      const bool loaded = tab && tab->browser && !tab->loading && !fixture.empty() &&
+                          tab->url.rfind(fixture + "/", 0) == 0;
       if (!loaded) {
         if (++t.polls > 60) {
-          ProfileTestCheck("b-page-load", false, "example.com did not load (network?)");
+          ProfileTestCheck("b-page-load", false, "the fixture page did not load");
           next(3, 0);
         } else {
           next(1, 500);

@@ -17,6 +17,11 @@
   Scenario "site" (one tab, -SiteUrl): memory after -SiteSec (60) s from window visible.
   Scenario "chrome3" (Chrome only; it accepts several URLs on the command line): three tabs
         in one window (-ThreeUrls), memory after -SiteSec s.
+  Scenario "corpus" (PERF-011; Veyra and Chrome): the local 20-tab corpus served by
+        tests/perf/corpus_server.js on 127.0.0.1 (started by this script unless -CorpusBaseUrl
+        is given), all 20 tabs in one window (first tab active), memory after -CorpusSec
+        (default 600 s = the procedure's 10 min) from window visible. Veyra opens them with
+        --veyra-start-url + --veyra-start-urls, Chrome with URL arguments.
 
   Isolation / safety:
     * Veyra: --veyra-user-data-dir=<fresh temp dir>; cefsimple: --user-data-dir=<fresh temp
@@ -44,6 +49,8 @@ param(
   [int] $IdleMemSec = 30,
   [int] $CpuSec = 60,
   [int] $SiteSec = 60,
+  [int] $CorpusSec = 600,
+  [string] $CorpusBaseUrl = '',
   [string] $SiteUrl = 'https://en.wikipedia.org/wiki/Chromium_(web_browser)',
   [string[]] $ThreeUrls = @('https://en.wikipedia.org/wiki/Chromium_(web_browser)', 'https://example.com/', 'https://developer.mozilla.org/en-US/'),
   [string] $OutFile = '',
@@ -84,7 +91,7 @@ function Get-Group($p) {
 
 function Get-BrowserConfig([string] $name) {
   switch ($name) {
-    'veyra'     { return [pscustomobject]@{ Name = 'veyra';     Exe = $VeyraExe;     ProfileArg = '--veyra-user-data-dir='; UrlArgs = { param($u) @($u | ForEach-Object { "--veyra-start-url=$_" } | Select-Object -First 1) }; Fixed = @() } }
+    'veyra'     { return [pscustomobject]@{ Name = 'veyra';     Exe = $VeyraExe;     ProfileArg = '--veyra-user-data-dir='; UrlArgs = { param($u) $a = @("--veyra-start-url=$(@($u)[0])"); if (@($u).Count -gt 1) { $a += '--veyra-start-urls=' + ((@($u) | Select-Object -Skip 1) -join '|') }; $a }; Fixed = @() } }
     'cefsimple' { return [pscustomobject]@{ Name = 'cefsimple'; Exe = $CefSimpleExe; ProfileArg = '--user-data-dir=';       UrlArgs = { param($u) @($u | ForEach-Object { "--url=$_" } | Select-Object -First 1) }; Fixed = @() } }
     'chrome'    { return [pscustomobject]@{ Name = 'chrome';    Exe = $ChromeExe;    ProfileArg = '--user-data-dir=';       UrlArgs = { param($u) @($u) }; Fixed = @('--no-first-run', '--no-default-browser-check') } }
     default     { throw "unknown browser $name" }
@@ -184,7 +191,7 @@ function Measure-Cpu($launch, [int] $seconds) {
 
 function Invoke-Run([string] $browser, [string] $scenario, [int] $run) {
   $cfg = Get-BrowserConfig $browser
-  $urls = switch ($scenario) { 'blank' { @('about:blank') } 'site' { @($SiteUrl) } 'chrome3' { $ThreeUrls } }
+  $urls = switch ($scenario) { 'blank' { @('about:blank') } 'site' { @($SiteUrl) } 'chrome3' { $ThreeUrls } 'corpus' { @(1..20 | ForEach-Object { "$CorpusBaseUrl/c/$_" }) } }
   $profileRoot = New-VeyraTempDir "cmp-$browser-$scenario$run"
   $launch = $null
   $rec = [ordered]@{ browser = $browser; scenario = $scenario; run = $run; started = (Get-Date).ToString('s') }
@@ -200,7 +207,7 @@ function Invoke-Run([string] $browser, [string] $scenario, [int] $run) {
     $rec.childrenWithProfilePath = @($tree | Where-Object { $_.Kind -ne 'browser' -and $_.CommandLine -and $_.CommandLine.Contains($profileRoot) }).Count
     $rec.children = @($tree | Where-Object { $_.Kind -ne 'browser' }).Count
 
-    $memAt = if ($scenario -eq 'blank') { $IdleMemSec } else { $SiteSec }
+    $memAt = if ($scenario -eq 'blank') { $IdleMemSec } elseif ($scenario -eq 'corpus') { $CorpusSec } else { $SiteSec }
     $wait = $memAt - ($launch.Stopwatch.Elapsed.TotalSeconds - $t)
     if ($wait -gt 0) { Start-Sleep -Milliseconds ([int]($wait * 1000)) }
     $rec.memory = Measure-Memory $launch
@@ -221,15 +228,32 @@ function Invoke-Run([string] $browser, [string] $scenario, [int] $run) {
 foreach ($b in $Browsers) { $c = Get-BrowserConfig $b; if (-not (Test-Path -LiteralPath $c.Exe)) { throw "$b not found: $($c.Exe)" } }
 if (-not $OutFile) { $OutFile = Join-Path ([System.IO.Path]::GetTempPath()) ("veyra-compare-{0}.json" -f (Get-Date -Format 'yyyyMMdd-HHmmss')) }
 
+$corpusServer = $null
+if ($Scenarios -contains 'corpus' -and -not $CorpusBaseUrl) {
+  $portFile = Join-Path ([System.IO.Path]::GetTempPath()) ('veyra-corpus-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.port')
+  $corpusServer = Start-Process -FilePath 'node' -ArgumentList @("`"$(Join-Path $PSScriptRoot 'corpus_server.js')`"", "`"$portFile`"") -PassThru -WindowStyle Hidden
+  for ($i = 0; $i -lt 50 -and -not (Test-Path $portFile); $i++) { Start-Sleep -Milliseconds 100 }
+  if (-not (Test-Path $portFile)) { throw 'corpus server did not start (node.js needed)' }
+  $CorpusBaseUrl = "http://127.0.0.1:$((Get-Content $portFile).Trim())"
+  Write-Host "Corpus: $CorpusBaseUrl/c/1..20"
+}
+
 $results = New-Object System.Collections.ArrayList
 foreach ($scenario in $Scenarios) {
   for ($r = 1; $r -le $Runs; $r++) {
     foreach ($b in $Browsers) {
       if ($scenario -eq 'chrome3' -and $b -ne 'chrome') { continue }
+      if ($scenario -eq 'corpus' -and $b -eq 'cefsimple') { continue }
       [void]$results.Add((Invoke-Run $b $scenario $r))
       Start-Sleep -Seconds 3
     }
   }
+}
+
+if ($corpusServer) {
+  New-Item -ItemType File -Path "$portFile.stop" -Force | Out-Null
+  if (-not $corpusServer.WaitForExit(3000)) { Stop-Process -Id $corpusServer.Id -Force -ErrorAction SilentlyContinue }
+  Remove-Item -LiteralPath $portFile, "$portFile.stop" -Force -ErrorAction SilentlyContinue
 }
 
 # Summary: median/min/max across runs.
@@ -277,7 +301,7 @@ $out = [ordered]@{
   date = (Get-Date).ToString('s')
   machine = [ordered]@{ cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name.Trim(); logicalCores = [Environment]::ProcessorCount; os = (Get-CimInstance Win32_OperatingSystem).Caption }
   versions = [ordered]@{ chrome = (Get-Item -LiteralPath $ChromeExe).VersionInfo.ProductVersion; libcefVeyra = (Get-Item -LiteralPath (Join-Path (Split-Path $VeyraExe) 'libcef.dll')).VersionInfo.ProductVersion; libcefCefsimple = (Get-Item -LiteralPath (Join-Path (Split-Path $CefSimpleExe) 'libcef.dll')).VersionInfo.ProductVersion }
-  settings = [ordered]@{ runs = $Runs; idleMemSec = $IdleMemSec; cpuSec = $CpuSec; siteSec = $SiteSec; siteUrl = $SiteUrl; threeUrls = $ThreeUrls }
+  settings = [ordered]@{ runs = $Runs; idleMemSec = $IdleMemSec; cpuSec = $CpuSec; siteSec = $SiteSec; siteUrl = $SiteUrl; threeUrls = $ThreeUrls; corpusSec = $CorpusSec; corpusBaseUrl = $CorpusBaseUrl }
   summary = $summary
   runs = $results
 }
