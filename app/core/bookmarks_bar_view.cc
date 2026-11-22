@@ -168,6 +168,7 @@ void BookmarksBarView::Build() {
   chevron_->SetTooltipText("More bookmarks");
   chevron_->SetMinimumSize(CefSize(bookmarks_bar::kItemHeight, bookmarks_bar::kItemHeight));
   chevron_->SetHorizontalAlignment(CEF_HORIZONTAL_ALIGNMENT_CENTER);
+  chevron_->SetFocusable(true);
   Rebuild();
 }
 
@@ -188,6 +189,7 @@ void BookmarksBarView::Rebuild() {
         CefMenuButton::CreateMenuButton(button_delegate_, bookmarks_bar::Label(item));
     b->SetID(kItemIdBase + static_cast<int>(i));
     b->SetHorizontalAlignment(CEF_HORIZONTAL_ALIGNMENT_LEFT);
+    b->SetFocusable(true);  // A11Y-002: reachable by keyboard, with the Views focus ring.
     b->SetMinimumSize(CefSize(0, bookmarks_bar::kItemHeight));
     b->SetMaximumSize(CefSize(bookmarks_bar::kItemMaxWidth, bookmarks_bar::kItemHeight));
     b->SetAccessibleName(bookmarks_bar::Label(item) + (item.folder ? ", folder" : ""));
@@ -508,6 +510,10 @@ CefRefPtr<CefMenuModel> BookmarksBarView::MenuForTest(size_t index, bool context
 
 void BookmarksBarView::ExecuteForTest(int command_id, uint32_t event_flags) {
   OnMenuCommand(command_id, event_flags);
+}
+
+void BookmarksBarView::FocusItemForTest(size_t index) {
+  if (CefRefPtr<CefMenuButton> b = ButtonAt(index)) b->RequestFocus();
 }
 
 }  // namespace veyra

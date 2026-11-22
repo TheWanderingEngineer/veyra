@@ -20,9 +20,11 @@
 //           folder lands on the bar; quit.
 //   verify  after a restart the bar is still shown with the same items
 //           (the pref persisted per profile); hides it; quit.
-//   demo-<light|dark>  poses for screenshots: bookmarks with folders and
-//           overflow, the bar shown; the window stays open (the script
-//           kills it).
+//   demo-<light|dark>[-focus|-focusbar]  poses for screenshots: bookmarks
+//           with folders and overflow, the bar shown; "-focus" puts the
+//           keyboard focus on the sidebar's active tab row, "-focusbar" on
+//           the bar's first item (A11Y-002 focus rings); the window stays
+//           open (the script kills it).
 //
 // "BARTEST ... PASS|FAIL" lines and "BARTEST RESULT PASS|FAIL" in the debug
 // log; exit code 0 only on pass. Pages are local files in the test's user
@@ -211,6 +213,21 @@ void VeyraWindow::RunBookmarksBarTestStep(int step) {
     } else if (step == 1) {
       profile_->prefs().Set(bookmarks_bar::kShowBarPref, true);
       Check("demo-shown", BookmarksBarShown(), "labels=" + Join(labels()));
+      next(2, 1500);
+    } else if (step == 2) {
+      if (phase.find("-focusbar") != std::string::npos) {
+        bookmarks_bar_->FocusItemForTest(0);
+      } else if (phase.find("-focus") != std::string::npos && ui_browser_) {
+        // A window launched by a script may not get the OS foreground; focus
+        // emulation lets the sidebar paint its focus ring anyway. Programmatic
+        // focus without any pointer input matches :focus-visible.
+        const std::string emulate =
+            R"({"id":1,"method":"Emulation.setFocusEmulationEnabled","params":{"enabled":true}})";
+        ui_browser_->GetHost()->SendDevToolsMessage(emulate.data(), emulate.size());
+        ui_browser_->GetHost()->SetFocus(true);
+        ui_browser_->GetMainFrame()->ExecuteJavaScript(
+            "document.querySelector('[role=tab][aria-selected=true]')?.focus()", "", 0);
+      }
     }
     return;  // Stays open for screenshots.
   }

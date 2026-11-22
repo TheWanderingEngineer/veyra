@@ -80,6 +80,8 @@ class BookmarksBarView : public std::enable_shared_from_this<BookmarksBarView> {
   // entries with ExecuteForTest.
   CefRefPtr<CefMenuModel> MenuForTest(size_t index, bool context);
   void ExecuteForTest(int command_id, uint32_t event_flags);
+  // Gives item |index| the keyboard focus (screenshots of the focus ring).
+  void FocusItemForTest(size_t index);
 
  private:
   class RowDelegate;
