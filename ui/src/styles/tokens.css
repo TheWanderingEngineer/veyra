@@ -83,6 +83,19 @@
   --mono-4-fg: light-dark(#7a2f3c, #f0bcc6);
   --mono-5-bg: light-dark(#e8e8ee, #2a2a33);
   --mono-5-fg: light-dark(#45444f, #cfcfd8);
+
+  /* Tab group colors (GRP-001), ids = veyra::tabs::kGroupColors. Used as a fill under --group-on text (white on
+     the light-theme fill, Ink on the dark-theme fill: at least 4.5:1) and as the group's side bar. */
+  --group-grey: light-dark(#5f6368, #bdc1c6);
+  --group-blue: light-dark(#1a66d6, #8ab4f8);
+  --group-red: light-dark(#cc2b20, #f28b82);
+  --group-yellow: light-dark(#8f5600, #fdd663);
+  --group-green: light-dark(#18763a, #81c995);
+  --group-pink: light-dark(#c0187a, #ff8bcb);
+  --group-purple: light-dark(#8430d4, #c58af9);
+  --group-cyan: light-dark(#00727a, #78d9ec);
+  --group-orange: light-dark(#ad4c08, #fcad70);
+  --group-on: light-dark(#ffffff, #13121a);
 }
 
 /* An explicit choice wins over the OS preference. */

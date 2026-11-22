@@ -7,6 +7,30 @@ export interface Tab {
   loading: boolean;
   /** A `data:image/...` URL, or null. Anything else is ignored and the letter placeholder is shown. */
   favicon: string | null;
+  /** PIN-001: shown as an icon tile at the top (pinned tabs come first in `tabs`). */
+  pinned: boolean;
+  /** Its group's id (TabGroup.id), or null. */
+  group: number | null;
+  /** Playing sound (TAB-004). Always false until CEF reports it. */
+  audible: boolean;
+  /** Muted (TAB-005). */
+  muted: boolean;
+  /** Restored placeholder that loads on activation (MEM-006); shown dimmed. */
+  sleeping: boolean;
+}
+
+/** Group colors (GRP-001): --group-<id> tokens in styles/tokens.css. */
+export const GROUP_COLORS = ['grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange'] as const;
+export type GroupColor = (typeof GROUP_COLORS)[number];
+
+/** A tab group of this window (GRP-001). */
+export interface TabGroup {
+  id: number;
+  /** May be empty (the group shows its color only). */
+  title: string;
+  /** A GroupColor; unknown ids show as grey. */
+  color: string;
+  collapsed: boolean;
 }
 
 export interface NavState {
@@ -30,6 +54,8 @@ export interface ProfileInfo {
 
 export interface StateSnapshot {
   tabs: Tab[];
+  /** Groups of this window in strip order. Absent means none. */
+  groups: TabGroup[];
   activeId: number | null;
   nav: NavState;
   /** This window is a private window (INC-003): show the private tint and label. Absent means false. */
@@ -75,6 +101,26 @@ export interface CommandArgs {
   'tabs.print': NoArgs;
   /** Opens the active tab's find bar. Fails (409) where there is none. */
   'tabs.find': NoArgs;
+  // Tab strip (ui/BRIDGE.md 3.1). Indices count every tab of the window, pinned ones included.
+  'tabs.pin': { id: number; pinned: boolean };
+  'tabs.mute': { id: number; muted: boolean };
+  'tabs.reload': { id: number };
+  'tabs.duplicate': { id: number };
+  'tabs.newBelow': { id: number };
+  'tabs.move': { id: number; index: number; group?: number | null; pinned?: boolean };
+  'tabs.closeOthers': { id: number };
+  'tabs.closeBelow': { id: number };
+  'tabs.closeDuplicates': { id: number };
+  'tabs.moveToNewWindow': { ids: number[] };
+  'groups.create': { ids: number[]; title?: string; color?: GroupColor };
+  'groups.update': { id: number; title?: string; color?: GroupColor; collapsed?: boolean };
+  'groups.addTabs': { id: number; ids: number[] };
+  'groups.removeTabs': { ids: number[] };
+  'groups.move': { id: number; index: number };
+  'groups.ungroup': { id: number };
+  'groups.close': { id: number };
+  'groups.newTab': { id: number };
+  'groups.moveToNewWindow': { id: number };
   'window.new': NoArgs;
   'window.newPrivate': NoArgs;
   /** Closes every window (unload handlers run, the session is saved), then the app exits. */

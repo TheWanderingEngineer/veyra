@@ -74,7 +74,9 @@ ui/
     components/
       NavBar.svelte       back / forward / reload-stop
       AddressBar.svelte   address field: formatted URL, security icon, Enter/Esc, Ctrl/Cmd+L
-      TabList.svelte      vertical tab list (ARIA tablist, roving tabindex, keyboard), New tab row
+      TabList.svelte      vertical tab list: pinned icon grid, groups (colored chip headers), ARIA tablist, roving
+                          tabindex, keyboard, New tab row
+      TabMenu.svelte      tab context menu and group menu/editor (lazy, via lib/tabExtras.ts)
       Favicon.svelte      data: favicon, letter placeholder, loading spinner
       ExtensionBar.svelte extension action buttons under the address field + "Extensions" (manage) button (EXT-003)
       Footer.svelte       Fold lockup, ambient sounds + settings placeholders (disabled)
@@ -86,6 +88,8 @@ ui/
       mock.ts             development mock implementing cefQuery (separate chunk)
       store.svelte.ts     reactive state from snapshots, send(), focusAddress listeners
       motion.ts           motion tokens and tab transitions (reduced-motion aware)
+      tabDrag.ts          tab list drag and drop (lazy, via lib/tabExtras.ts)
+      groupColor.ts       group color tokens on [data-gc] elements
       url.ts              display helpers (host/path split, monogram); no URL-vs-search logic
       icons.ts            minimal original stroke icons (placeholder until the icon-set ADR, UI-004)
 ```

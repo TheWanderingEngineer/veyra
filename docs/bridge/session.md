@@ -1,7 +1,8 @@
 # session bridge
 
 Session saving/restore, crash recovery, recently closed tabs and windows, and the startup setting
-(SES-001..003, STR-001, STR-002). Code: `app/features/session/`.
+(SES-001..003, STR-001, STR-002), pinned tabs (PIN-002), tab groups (GRP-001) and lazy restore (MEM-006). Code:
+`app/features/session/`.
 
 | Command | Args | Reply | Callers |
 |---|---|---|---|
@@ -50,6 +51,19 @@ Behavior:
 - `reopen` opens a closed tab as a new foreground tab in the most recently active window, or a closed window as
   a new window, and removes it from the list. Ctrl+Shift+T does the same for the newest entry.
 - `setStartup` without `pages` keeps the stored page list (switching modes does not lose it).
+- Saved per tab (schema v2): URL, title, pinned state (PIN-002), group, and the favicon as a small PNG data URL (for
+  the placeholder); per window: its groups with name, color and collapsed state (GRP-001). The window code reports
+  order, pinned state, groups and favicons through `Feature::OnTabStripChanged`; a tab moved to another window keeps
+  its entry (it is not closed and reopened).
+- Restored windows (`restore` mode, `restoreLast`, reopened closed windows) create only the active tab's browser;
+  the other tabs are placeholders (saved title and favicon, `state.tabs[].sleeping`) that load when first activated
+  (MEM-006).
+- Pinned tabs come back at every start (PIN-002): in `newtab` and `pages` mode the previous run's pinned tabs (of
+  every window, in order) open first in the startup window, before the new tab page / startup pages, which is
+  active. Then `lastSession` and `restoreLast` leave those pinned tabs out (they are open already); a previous
+  session with nothing else is not offered. Only the run right before this one counts (not an older snapshot).
+- Recently closed tabs keep their pinned state and group: `reopen` / Ctrl+Shift+T reopens a pinned tab pinned, and
+  a grouped tab into a group of the same name and color in the target window (a new one if there is none).
 
 Errors: 400 bad arguments (wrong type, out of range, invalid URL), 403 not allowed for this page,
 404 unknown command or unknown `reopen` id, 409 `restoreLast` with nothing to restore, 500 storage error.

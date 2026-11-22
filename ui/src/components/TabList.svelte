@@ -1,39 +1,71 @@
 <script lang="ts">
+  // Vertical tab list (VT-001, VT-003): pinned tabs as an icon grid at the top (PIN-001), then the other tabs, with
+  // groups as collapsible sections (GRP-001/002: a header chip in the group color; a click toggles it). Drag and
+  // drop (TAB-001, GRP-003) is lib/tabDrag.ts and the tab/group menu (TAB-006, GRP-005) TabMenu.svelte, one lazy
+  // chunk (lib/tabExtras.ts) loaded on first use. Keyboard: one roving tabindex over tiles, rows and group headers (Up/Down/Home/End,
+  // Enter/Space, Delete closes, the context-menu key or Shift+F10 opens the menu).
+  import { tick } from 'svelte';
   import Favicon from './Favicon.svelte';
   import Icon from './Icon.svelte';
   import { send, ui } from '../lib/store.svelte';
   import { slideUpFrom, tabFlip, tabIn, tabOut } from '../lib/motion';
+  import { paintGroupColors } from '../lib/groupColor';
   import { hostOf } from '../lib/url';
-  import type { Tab } from '../lib/types';
+  import type { Row } from '../lib/tabDrag';
+  import type { Tab, TabGroup } from '../lib/types';
 
   const isMac = /Mac/i.test(navigator.platform);
 
+  let scroller: HTMLDivElement | undefined = $state();
   let list: HTMLDivElement | undefined = $state();
   let newTabButton: HTMLButtonElement | undefined = $state();
-  /** Tab that owns the roving tabindex (last focused), falling back to the active tab. */
-  let focusedId: number | null = $state(null);
-  /** Set when a focused tab is closed from the keyboard; focus moves to its neighbour once it is gone. */
-  let pendingFocus: { closedId: number; index: number } | null = null;
+  /** Element that owns the roving tabindex (last focused), falling back to the active tab. */
+  let focusedKey: string | null = $state(null);
+  let pendingFocus: { key: string; index: number } | null = null;
 
-  const rovingId = $derived(
-    focusedId !== null && ui.tabs.some((t) => t.id === focusedId) ? focusedId : (ui.activeId ?? ui.tabs[0]?.id ?? null),
-  );
+  /** While dragging (and until the next snapshot): the tabs as they will be after the drop. */
+  let preview: Tab[] | null = $state.raw(null);
+  let dragging = false;
+  const tabs = $derived(preview ?? ui.tabs);
+
+  function buildRows(from: Tab[]): Row[] {
+    const out: Row[] = [];
+    let last = 0;
+    for (const t of from) {
+      if (t.pinned) continue;
+      const g = ui.groups.find((x) => x.id === t.group);
+      if (g && g.id !== last) out.push({ key: `g${g.id}`, head: g, count: from.filter((x) => x.group === g.id).length });
+      last = g?.id ?? 0;
+      if (!g?.collapsed) out.push({ key: `t${t.id}`, tab: t, group: g ?? null });
+    }
+    return out;
+  }
+
+  const pinned = $derived(tabs.filter((t) => t.pinned));
+  const rows = $derived(buildRows(tabs));
+  /** Pinned tiles first, then the rows. */
+  const items: (Row & { tab?: Tab; group?: TabGroup | null })[] = $derived([
+    ...pinned.map((t) => ({ key: `t${t.id}`, tab: t, group: null })),
+    ...rows,
+  ]);
+  const keys = $derived(items.map((r) => r.key));
+  const rovingKey = $derived(focusedKey && keys.includes(focusedKey) ? focusedKey : keys.includes(`t${ui.activeId}`) ? `t${ui.activeId}` : keys[0]);
 
   const label = (t: Tab) => t.title.trim() || hostOf(t.url) || t.url || 'New Tab';
+  const groupName = (g: TabGroup) => g.title || `${g.color} group`;
   const tooltip = (t: Tab) => {
     const host = hostOf(t.url);
     return host && host !== label(t) ? `${label(t)}\n${host}` : label(t);
   };
 
-  function focusIndex(index: number): void {
-    const tab = ui.tabs[index];
-    if (!tab) return;
-    focusedId = tab.id;
-    list?.querySelector<HTMLElement>(`[data-tab-id="${tab.id}"]`)?.focus();
+  function focusKey(key: string | undefined): void {
+    if (!key) return;
+    focusedKey = key;
+    scroller?.querySelector<HTMLElement>(`[data-key="${key}"]`)?.focus();
   }
 
   function activate(id: number): void {
-    focusedId = id;
+    focusedKey = `t${id}`;
     if (id !== ui.activeId) send('tabs.activate', { id });
   }
 
@@ -43,136 +75,237 @@
   function close(id: number): void {
     if (closing.has(id)) return;
     closing.add(id);
-    if (list?.contains(document.activeElement)) {
-      pendingFocus = { closedId: id, index: ui.tabs.findIndex((t) => t.id === id) };
-    }
+    if (scroller?.contains(document.activeElement)) pendingFocus = { key: `t${id}`, index: keys.indexOf(`t${id}`) };
     void send('tabs.close', { id }).then(() => closing.delete(id));
   }
 
   $effect(() => {
-    const tabs = ui.tabs;
-    if (!pendingFocus || tabs.some((t) => t.id === pendingFocus!.closedId)) return;
-    const index = Math.min(pendingFocus.index, tabs.length - 1);
+    const k = keys;
+    if (!pendingFocus || k.includes(pendingFocus.key)) return;
+    const index = Math.min(pendingFocus.index, k.length - 1);
     pendingFocus = null;
-    if (index >= 0) focusIndex(index);
+    if (index >= 0) focusKey(k[index]);
     else newTabButton?.focus();
   });
 
-  // When a row is removed the rows below slide up (animate:tabFlip); move the "New tab" row with them.
+  // When rows are removed the rows below slide up (animate:tabFlip); move the "New tab" row with them.
   let newTabTop: number | null = null;
   $effect.pre(() => {
-    void ui.tabs;
+    void rows;
     newTabTop = newTabButton?.getBoundingClientRect().top ?? null;
   });
   $effect(() => {
-    void ui.tabs;
+    void rows;
     if (!newTabButton || newTabTop === null) return;
     slideUpFrom(newTabButton, newTabTop - newTabButton.getBoundingClientRect().top);
     newTabTop = null;
   });
 
-  function onTabKeydown(e: KeyboardEvent, index: number, id: number): void {
-    const last = ui.tabs.length - 1;
-    switch (e.key) {
-      case 'ArrowDown':
-        if (index < last) focusIndex(index + 1);
-        else newTabButton?.focus();
-        break;
-      case 'ArrowUp':
-        focusIndex(Math.max(0, index - 1));
-        break;
-      case 'Home':
-        focusIndex(0);
-        break;
-      case 'End':
-        focusIndex(last);
-        break;
-      case 'Enter':
-      case ' ':
-        activate(id);
-        break;
-      case 'Delete':
-        close(id);
-        break;
-      case 'Backspace':
-        if (!isMac) return;
-        close(id);
-        break;
-      default:
-        return;
-    }
-    e.preventDefault();
+  // A new snapshot replaces the preview of a finished drop.
+  let lastSnapshot = ui.tabs;
+  $effect(() => {
+    if (ui.tabs === lastSnapshot) return;
+    lastSnapshot = ui.tabs;
+    if (!dragging) preview = null;
+  });
+
+  $effect(() => {
+    void rows;
+    paintGroupColors(list);
+  });
+
+  function press(e: PointerEvent, kind: 'tab' | 'group', id: number): void {
+    if (!scroller) return;
+    const host = {
+      scroller,
+      list,
+      buildRows,
+      setPreview: (t: Tab[] | null, d: boolean) => {
+        preview = t;
+        dragging = d;
+      },
+    };
+    void import('../lib/tabExtras').then((m) => m.startDrag(host, e, kind, id));
   }
 
+  // Context menus (lazy chunk).
+  let Menu = $state.raw<typeof import('../lib/tabExtras').TabMenu | null>(null);
+  let menu: { kind: 'tab' | 'group'; id: number; x: number; y: number } | null = $state(null);
+
+  async function openMenu(kind: 'tab' | 'group', id: number, x: number, y: number) {
+    Menu ??= (await import('../lib/tabExtras')).TabMenu;
+    menu = { kind, id, x, y }; // An open menu switches to the new target.
+  }
+  function closeMenu(returnFocus: boolean) {
+    const key = menu && `${menu.kind[0]}${menu.id}`;
+    menu = null;
+    if (returnFocus && key) void tick().then(() => focusKey(key));
+  }
+
+  // Events of tiles, rows, group headers and their buttons, delegated to the scroller (one set of listeners
+  // instead of seven per row). A row is found by its data-key ("t<tab id>" / "g<group id>"), a button by data-act.
+  $effect(() => {
+    const el = scroller;
+    if (!el) return;
+    const find = (e: Event) => {
+      const t = e.target as Element;
+      const row = t.closest<HTMLElement>('[data-key]');
+      const key = row?.dataset.key;
+      if (!row || !key || !el.contains(row)) return null;
+      const id = Number(key.slice(1));
+      const tab = key[0] === 't' ? (ui.tabs.find((x) => x.id === id) ?? null) : null;
+      const group = key[0] === 'g' ? ui.groups.find((x) => x.id === id) : undefined;
+      return { row, key, id, tab, group, act: t.closest<HTMLElement>('[data-act]')?.dataset.act };
+    };
+    const handlers: Record<string, (e: Event, h: NonNullable<ReturnType<typeof find>>) => void> = {
+      click: (_, h) => {
+        if (h.act === 'close' && h.tab) close(h.id);
+        else if (h.act === 'mute' && h.tab) send('tabs.mute', { id: h.id, muted: !h.tab.muted });
+        else if (h.tab) activate(h.id);
+        else if (h.group) send('groups.update', { id: h.id, collapsed: !h.group.collapsed });
+      },
+      pointerdown: (e, h) => {
+        if ((e as PointerEvent).button === 0 && !h.act) press(e as PointerEvent, h.tab ? 'tab' : 'group', h.id);
+      },
+      // No autoscroll on middle click; the buttons do not take focus.
+      mousedown: (e, h) => ((e as MouseEvent).button === 1 || h.act) && e.preventDefault(),
+      auxclick: (e, h) => (e as MouseEvent).button === 1 && h.tab && close(h.id),
+      contextmenu: (e, h) => {
+        e.preventDefault();
+        void openMenu(h.tab ? 'tab' : 'group', h.id, (e as MouseEvent).clientX, (e as MouseEvent).clientY);
+      },
+      // Up/Down/Home/End move the focus, Enter/Space act like a click, Delete (and Backspace on macOS) closes,
+      // the context-menu key or Shift+F10 opens the menu.
+      keydown: (ev, h) => {
+        const e = ev as KeyboardEvent;
+        const k = e.key;
+        const i = keys.indexOf(h.key);
+        const to = k === 'ArrowDown' ? i + 1 : k === 'ArrowUp' ? i - 1 : k === 'Home' ? 0 : k === 'End' ? keys.length - 1 : -1;
+        if (to >= 0) {
+          if (to < keys.length) focusKey(keys[to]);
+          else newTabButton?.focus();
+        } else if (k === 'Enter' || k === ' ') {
+          h.row.click();
+        } else if (k === 'Delete' || (k === 'Backspace' && isMac)) {
+          if (h.tab) close(h.id);
+        } else if (k === 'ContextMenu' || (k === 'F10' && e.shiftKey)) {
+          const r = h.row.getBoundingClientRect();
+          void openMenu(h.tab ? 'tab' : 'group', h.id, r.left + 24, r.bottom);
+        } else {
+          return;
+        }
+        e.preventDefault();
+      },
+      focusin: (_, h) => (focusedKey = h.key),
+    };
+    const listeners = Object.entries(handlers).map(([type, fn]) => {
+      const l = (e: Event) => {
+        const h = find(e);
+        if (h) fn(e, h);
+      };
+      el.addEventListener(type, l);
+      return () => el.removeEventListener(type, l);
+    });
+    return () => listeners.forEach((off) => off());
+  });
+
   function onNewTabKeydown(e: KeyboardEvent): void {
-    if (e.key === 'ArrowUp' && ui.tabs.length > 0) {
+    if (e.key === 'ArrowUp' && keys.length > 0) {
       e.preventDefault();
-      focusIndex(ui.tabs.length - 1);
+      focusKey(keys[keys.length - 1]);
     }
   }
 </script>
 
-<div class="scroller">
+<div class="scroller" bind:this={scroller}>
   {#if !ui.connected}
     <div class="skeleton" aria-hidden="true">
       <span></span><span></span><span></span>
     </div>
   {:else}
     <div class="tabs" role="tablist" aria-orientation="vertical" aria-label="Open tabs" bind:this={list}>
-      {#each ui.tabs as tab, index (tab.id)}
-        {@const active = tab.id === ui.activeId}
+      {#each items as row (row.key)}
+        {@const g = 'head' in row ? row.head : row.group}
+        <!-- One animated wrapper per tile, row or group header; dragging moves the wrapper. Pinned tiles are
+             grid cells, the other rows span the whole width. -->
         <div
-          class="tab"
-          class:active
-          role="tab"
-          data-tab-id={tab.id}
-          aria-selected={active}
-          aria-busy={tab.loading}
-          aria-keyshortcuts="Delete"
-          tabindex={tab.id === rovingId ? 0 : -1}
-          title={tooltip(tab)}
+          class="row"
+          class:cell={row.tab?.pinned}
+          data-drag={row.key}
+          data-gc={g?.color}
           animate:tabFlip
           in:tabIn
           out:tabOut
-          onclick={() => activate(tab.id)}
-          onmousedown={(e) => {
-            if (e.button === 1) e.preventDefault(); // no autoscroll on middle click
-          }}
-          onauxclick={(e) => {
-            if (e.button === 1) close(tab.id);
-          }}
-          onkeydown={(e) => onTabKeydown(e, index, tab.id)}
-          onfocus={() => (focusedId = tab.id)}
         >
-          <Favicon {tab} />
-          <span class="title">{label(tab)}</span>
-          {#if tab.loading}<span class="sr-only">, loading</span>{/if}
-          <button
-            class="close"
-            type="button"
-            tabindex="-1"
-            aria-label="Close {label(tab)}"
-            title="Close tab"
-            onmousedown={(e) => e.preventDefault()}
-            onclick={(e) => {
-              e.stopPropagation();
-              close(tab.id);
-            }}
-          >
-            <Icon name="close" size={14} />
-          </button>
+          {#if 'head' in row}
+            <div
+              class="tab head"
+              class:collapsed={row.head.collapsed}
+              role="button"
+              data-key={row.key}
+              aria-expanded={!row.head.collapsed}
+              aria-label="{groupName(row.head)}, {row.count} tabs"
+              tabindex={rovingKey === row.key ? 0 : -1}
+            >
+              <Icon name="chevron" size={12} />
+              <span class="chip">{row.head.title || ' '}</span>
+              {#if row.head.collapsed}{row.count}{/if}
+            </div>
+          {:else}
+            {@const tab = row.tab}
+            <div
+              class="tab"
+              class:tile={tab.pinned}
+              class:grouped={g}
+              class:active={tab.id === ui.activeId}
+              class:sleeping={tab.sleeping}
+              role="tab"
+              data-key={row.key}
+              aria-selected={tab.id === ui.activeId}
+              aria-busy={tab.loading}
+              aria-keyshortcuts="Delete"
+              tabindex={rovingKey === row.key ? 0 : -1}
+              title={tooltip(tab)}
+            >
+              <Favicon {tab} />
+              <!-- A tile shows its icon only; its title is for assistive technology. -->
+              <span class="title" class:sr-only={tab.pinned}>{label(tab)}{tab.pinned ? ', pinned' : ''}</span>
+              {#if tab.loading}<span class="sr-only">, loading</span>{/if}
+              {#if g}<span class="sr-only">, group {groupName(g)}</span>{/if}
+              {#if tab.muted || tab.audible}
+                <button
+                  class="btn on"
+                  type="button"
+                  tabindex="-1"
+                  data-act="mute"
+                  aria-label="{tab.muted ? 'Unmute' : 'Mute'} {label(tab)}"
+                >
+                  <Icon name={tab.muted ? 'muted' : 'volume'} size={14} />
+                </button>
+              {/if}
+              {#if !tab.pinned}
+                <button class="btn" type="button" tabindex="-1" data-act="close" aria-label="Close {label(tab)}" title="Close tab">
+                  <Icon name="close" size={14} />
+                </button>
+              {/if}
+            </div>
+          {/if}
         </div>
       {/each}
     </div>
     {#if ui.tabs.length === 0}
       <p class="empty">No open tabs</p>
     {/if}
-    <button class="new-tab" type="button" bind:this={newTabButton} onclick={() => send('tabs.new', {})} onkeydown={onNewTabKeydown}>
+    <button class="tab new-tab" type="button" bind:this={newTabButton} onclick={() => send('tabs.new', {})} onkeydown={onNewTabKeydown}>
       <span class="plus"><Icon name="plus" size={14} /></span>
       <span>New tab</span>
     </button>
   {/if}
 </div>
+
+{#if menu && Menu}
+  <Menu kind={menu.kind} id={menu.id} x={menu.x} y={menu.y} onClose={closeMenu} />
+{/if}
 
 <style>
   .scroller {
@@ -185,15 +318,35 @@
     scrollbar-color: var(--border-strong) transparent;
   }
 
+  /* Pinned tabs (VT-003) are icon tiles of at least 44 px; every other row spans the width. The wrappers are the
+     containing blocks for rows animating out, and the list their offset parent while dragging. */
   .tabs {
-    position: relative; /* containing block for rows animating out */
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+    gap: 2px 4px;
+  }
+  .row {
+    position: relative;
+    grid-column: 1 / -1;
+    border-radius: var(--radius-md);
+  }
+  .cell {
+    grid-column: auto;
+  }
+  /* A line between the pinned tiles and the other tabs. */
+  .cell + .row:not(.cell) {
+    margin-top: var(--space-2);
+  }
+  .cell + .row:not(.cell)::before {
+    content: '';
+    position: absolute;
+    inset: -6px 0 auto;
+    border-top: var(--border-w) solid var(--border);
   }
 
-  .tab,
-  .new-tab {
+  /* Rows, tiles, group headers and the "New tab" row. */
+  .tab {
     position: relative;
     display: flex;
     align-items: center;
@@ -205,34 +358,86 @@
     color: var(--text-primary);
     transition: background-color var(--motion-micro) var(--ease-standard);
   }
-  .tab:hover,
-  .new-tab:hover {
+  .tab:hover {
     background: var(--surface-hover);
   }
-  .tab:active:not(:has(.close:active)) {
+  .tab:active:not(:has(button:active)) {
     background: var(--surface-pressed);
   }
-  .tab:focus-visible,
-  .new-tab:focus-visible {
+  .tab:focus-visible {
     outline-offset: -2px;
   }
-
+  .tile {
+    justify-content: center;
+    padding: 0;
+    background: var(--surface-hover);
+  }
   .tab.active {
     background: var(--tab-active);
   }
   .tab.active:hover {
     background: var(--tab-active-hover);
   }
-  /* Accent marker: shape, not only color, distinguishes the active row. */
-  .tab.active::before {
+  /* Accent marker: shape, not only color, distinguishes the active tab (a bottom bar on a tile). */
+  .active::before {
     content: '';
     position: absolute;
-    left: 0;
-    top: 8px;
-    bottom: 8px;
+    inset: 8px auto 8px 0;
     width: 3px;
     border-radius: var(--radius-full);
     background: var(--accent);
+  }
+  .tile.active::before {
+    inset: auto 14px 2px;
+    width: auto;
+    height: 3px;
+  }
+  .sleeping > :global(.favicon),
+  .sleeping > .title {
+    opacity: 0.6;
+  }
+  /* The audio button of a tile sits in its corner. */
+  .tile > .btn {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 18px;
+    height: 18px;
+  }
+
+  /* Groups (GRP-001): --g is the group color (lib/groupColor.ts). */
+  .head {
+    gap: var(--space-1);
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+  }
+  .head > :global(svg) {
+    transform: rotate(90deg);
+  }
+  .collapsed > :global(svg) {
+    transform: none;
+  }
+  .chip {
+    min-width: 14px;
+    max-width: 160px;
+    overflow: hidden;
+    padding: 1px var(--space-2);
+    border-radius: var(--radius-full);
+    background: var(--g);
+    color: var(--group-on);
+    font-weight: var(--weight-semibold);
+    white-space: pre;
+    text-overflow: ellipsis;
+  }
+  .grouped {
+    padding-left: 18px;
+  }
+  .grouped::after {
+    content: '';
+    position: absolute;
+    inset: -2px auto 0 8px;
+    width: 3px;
+    background: var(--g);
   }
 
   .title {
@@ -242,11 +447,11 @@
     white-space: nowrap;
     text-overflow: ellipsis;
   }
-  .tab.active .title {
+  .active .title {
     font-weight: var(--weight-medium);
   }
 
-  .close {
+  .btn {
     display: grid;
     place-items: center;
     flex: none;
@@ -255,15 +460,14 @@
     border-radius: var(--radius-sm);
     color: var(--text-secondary);
     opacity: 0;
-    transition:
-      opacity var(--motion-micro) var(--ease-standard),
-      background-color var(--motion-micro) var(--ease-standard);
+    transition: opacity var(--motion-micro) var(--ease-standard);
   }
-  .tab:hover .close,
-  .tab:focus-visible .close {
+  .tab:hover .btn,
+  .tab:focus-visible .btn,
+  .btn.on {
     opacity: 1;
   }
-  .close:hover {
+  .btn:hover {
     background: var(--surface-pressed);
     color: var(--text-primary);
   }
@@ -311,8 +515,12 @@
       outline: 2px solid Highlight;
       outline-offset: -2px;
     }
-    .tab.active::before {
+    .active::before,
+    .grouped::after {
       background: Highlight;
+    }
+    .chip {
+      border: 1px solid CanvasText;
     }
   }
 </style>

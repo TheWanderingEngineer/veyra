@@ -41,7 +41,9 @@ export function tabOut(node: Element): TransitionConfig {
 }
 
 export function tabFlip(node: Element, fromTo: { from: DOMRect; to: DOMRect }): AnimationConfig {
-  return flip(node, fromTo, { duration: enabled && !reduced() ? MOTION.standard : 0, easing: cubicOut });
+  // The row being dragged follows the pointer instead (TabList sets its transform).
+  const still = !enabled || reduced() || node.classList.contains('dragging');
+  return flip(node, fromTo, { duration: still ? 0 : MOTION.standard, easing: cubicOut });
 }
 
 /** FLIP for elements outside the keyed list (the "New tab" row): slide up from `dy` px below. */

@@ -2,7 +2,8 @@
   import { hostOf, hueBucket, isImageDataUrl, monogram } from '../lib/url';
   import type { Tab } from '../lib/types';
 
-  let { tab }: { tab: Tab } = $props();
+  // Only what an icon needs, so the extension buttons can use it too.
+  let { tab }: { tab: Pick<Tab, 'id' | 'title' | 'url' | 'loading' | 'favicon'> } = $props();
 
   let brokenSrc: string | null = $state(null);
   const src = $derived(isImageDataUrl(tab.favicon) && tab.favicon !== brokenSrc ? tab.favicon : null);

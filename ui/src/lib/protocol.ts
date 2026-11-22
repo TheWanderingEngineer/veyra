@@ -1,6 +1,6 @@
 // Defensive parsing of events coming from the browser process. Malformed events are dropped, unknown
 // extra fields are ignored (forward compatible), unknown event names are ignored.
-import type { BridgeEvent, Extension, NavState, ProfileInfo, StateSnapshot, Tab } from './types';
+import type { BridgeEvent, Extension, NavState, ProfileInfo, StateSnapshot, Tab, TabGroup } from './types';
 
 export { PROTOCOL_VERSION } from './protocol-version';
 
@@ -10,10 +10,32 @@ const isId = (v: unknown): v is number => typeof v === 'number' && Number.isSafe
 
 function parseTab(v: unknown): Tab | null {
   if (!isObj(v)) return null;
-  const { id, title, url, loading, favicon } = v;
+  const { id, title, url, loading, favicon, group } = v;
   if (!isId(id) || typeof title !== 'string' || typeof url !== 'string' || typeof loading !== 'boolean') return null;
   if (favicon !== null && favicon !== undefined && typeof favicon !== 'string') return null;
-  return { id, title, url, loading, favicon: favicon ?? null };
+  return {
+    id,
+    title,
+    url,
+    loading,
+    favicon: favicon ?? null,
+    // Added with the tab strip, optional like `private`: anything but `true` / a positive id is "no".
+    pinned: v.pinned === true,
+    group: isId(group) && group > 0 ? group : null,
+    audible: v.audible === true,
+    muted: v.muted === true,
+    sleeping: v.sleeping === true,
+  };
+}
+
+/** `state.groups` (optional): a malformed group is left out; its tabs then show ungrouped. */
+function parseGroups(v: unknown): TabGroup[] {
+  const out: TabGroup[] = [];
+  for (const g of Array.isArray(v) ? v : []) {
+    if (!isObj(g) || !isId(g.id) || g.id <= 0 || typeof g.title !== 'string' || typeof g.color !== 'string') continue;
+    out.push({ id: g.id, title: g.title, color: g.color, collapsed: g.collapsed === true });
+  }
+  return out;
 }
 
 function parseNav(v: unknown): NavState | null {
@@ -49,6 +71,10 @@ function parseState(v: unknown): StateSnapshot | null {
     seen.add(tab.id);
     tabs.push(tab);
   }
+  const groups = parseGroups(v.groups);
+  // A tab of an unknown group is shown ungrouped.
+  const groupIds = new Set(groups.map((g) => g.id));
+  for (const t of tabs) if (t.group !== null && !groupIds.has(t.group)) t.group = null;
   const activeId = v.activeId;
   if (activeId !== null && !isId(activeId)) return null;
   const nav = parseNav(v.nav);
@@ -60,6 +86,7 @@ function parseState(v: unknown): StateSnapshot | null {
   if (!isId(profileCount) || profileCount < 0) return null;
   return {
     tabs,
+    groups,
     activeId: activeId !== null && seen.has(activeId) ? activeId : null,
     nav,
     // Optional (added with private windows): anything but `true` is a normal window.

@@ -65,6 +65,48 @@ window.cefQuery({
 Every command should go through the single command registry (ARC-006), so the keyboard shortcut,
 the menu and the sidebar run the same code.
 
+### 3.1 Tab strip commands (TAB-001, TAB-002, TAB-005, TAB-006, PIN-001, GRP-001..005)
+
+Sidebar only (an internal page gets `404`). Each one is a `VeyraWindow` operation (`app/core/veyra_window_tabs.cc`,
+the same methods keyboard shortcuts and the command palette call) on the CEF-free strip model
+(`app/core/tabs/tab_strip_model.h`), then pushes a new `state`. Ids: a tab `id` / group `id` of **this window**
+(an integer, else `400`; unknown in this window: `404`, except where `400` is listed). `ids`: 1..500 tab ids, all of
+this window. `index`: an integer ≥ 0, the tab's (or the group's first tab's) **final position among all tabs of the
+window, pinned ones included**, counted in the list without the moved tabs; it is clamped: pinned tabs stay among
+the pinned tabs, other tabs after them, and a group is never split (a position inside another group moves to the
+end of that group, or for `groups.move` to its nearer edge). `GroupColor` = `"grey" | "blue" | "red" | "yellow" |
+"green" | "pink" | "purple" | "cyan" | "orange"` (design tokens `--group-<color>` in `src/styles/tokens.css`).
+
+| `cmd` | `args` | Effect |
+|---|---|---|
+| `tabs.pin` | `{id, pinned: boolean}` | Pin: leaves its group, goes to the end of the pinned tiles. Unpin: first position after them. |
+| `tabs.mute` | `{id, muted: boolean}` | `CefBrowserHost::SetAudioMuted`. A placeholder tab is muted once it loads. `409` if the state did not change. |
+| `tabs.reload` | `{id}` | Reloads it; a placeholder (`sleeping`) loads in the background. |
+| `tabs.duplicate` | `{id}` | Opens the same URL right below it (same group; pinned for a pinned tab) and activates it. Back/forward history is not copied (CEF cannot clone it). `409` if not possible. |
+| `tabs.newBelow` | `{id}` | New tab page right below it, in its group, activated, then `focusAddress`. |
+| `tabs.move` | `{id, index, group?: id \| 0 \| null, pinned?: boolean}` | Drag and drop: `pinned` first pins/unpins, then the tab moves to `index` as a member of `group` (absent/0/null: none; an unknown group: `404`; ignored for pinned tabs). |
+| `tabs.closeOthers` | `{id}` | Closes every other tab except pinned ones (PIN-001). |
+| `tabs.closeBelow` | `{id}` | Closes the tabs after it, except pinned ones. |
+| `tabs.closeDuplicates` | `{id}` | For every URL (without `#fragment`) open more than once, closes all but one: this tab if it has that URL, else the active tab, else a pinned one, else the first. Pinned tabs are never closed. |
+| `tabs.moveToNewWindow` | `{ids}` | Moves the tabs (strip order, with their groups; a whole group keeps its id, part of a group becomes a copy) into a new window of the same kind (private stays private). On Windows the page keeps running: no reload, same history and form state. `409` if they are all of this window's tabs (or one is being created right now); unknown ids: `400`. |
+| `groups.create` | `{ids, title?: string ≤ 1024 bytes, color?: GroupColor}` | New group from the tabs (unpinned first), contiguous where the first of them was. Title: control characters removed, trimmed, cut at 128 bytes; may be empty. No color: the first one no group of this window uses. Replies `{"ok": true, "id": number}` (use `call()`). |
+| `groups.update` | `{id, title?, color?, collapsed?: boolean}` | Rename, recolor, collapse/expand. Collapsing the group of the active tab activates the nearest tab outside it (a new tab page after the group if there is none); activating a hidden tab (tab search, Ctrl+Tab) expands its group. |
+| `groups.addTabs` | `{id, ids}` | Appends the tabs (unpinned first) to the group. |
+| `groups.removeTabs` | `{ids}` | Each tab leaves its group and goes right after it, keeping their order. |
+| `groups.move` | `{id, index}` | Moves the whole group. |
+| `groups.ungroup` | `{id}` | Deletes the group; its tabs stay where they are. |
+| `groups.close` | `{id}` | Closes its tabs (all tabs of the window: the window closes). |
+| `groups.newTab` | `{id}` | New tab page at the end of the group (expanded), activated, then `focusAddress`. |
+| `groups.moveToNewWindow` | `{id}` | `tabs.moveToNewWindow` with the group's tabs; `409` if it holds every tab. |
+
+UI side (`src/components/TabList.svelte`): pinned tabs are an icon grid at the top, groups are sections with a
+colored chip header (click: collapse/expand) and a side bar in the group color. Drag and drop (`src/lib/tabDrag.ts`)
+and the tab / group menu (`src/components/TabMenu.svelte`) are one lazy chunk (`src/lib/tabExtras.ts`). Drop rules:
+dropping on the pinned grid pins, dropping a tile in the list unpins; between two tabs of a group, or right under an
+expanded group's header, a tab joins that group; right after a group's last tab it stays in the group only if it
+was in it. "Bookmark" in the tab menu calls `bookmarks.add {url, title}` ([`docs/bridge/bookmarks.md`](../docs/bridge/bookmarks.md));
+"Copy link" uses the async clipboard API (falls back to `execCommand('copy')`).
+
 Reject unknown `cmd` values and wrongly typed args. Ignoring extra unknown fields inside `args` is allowed.
 
 ## 4. Events (browser to page)
@@ -87,8 +129,9 @@ resubscribe in v1, so reload the page if the subscription is ever lost.
   "event": "state",
   "data": {
     "tabs": [
-      {"id": 3, "title": "Content-Security-Policy - HTTP | MDN", "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy", "loading": false, "favicon": null}
+      {"id": 3, "title": "Content-Security-Policy - HTTP | MDN", "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy", "loading": false, "favicon": "data:image/png;base64,iVBORw0...", "pinned": false, "group": 12, "audible": false, "muted": false, "sleeping": false}
     ],
+    "groups": [{"id": 12, "title": "Docs", "color": "blue", "collapsed": false}],
     "activeId": 3,
     "nav": {"canGoBack": true, "canGoForward": false, "loading": false, "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy", "secure": true},
     "private": false,
@@ -106,7 +149,14 @@ resubscribe in v1, so reload the page if the subscription is ever lost.
 | `tabs[].url` | The tab's visible URL, used for the letter placeholder and tooltip. |
 | `tabs[].loading` | Shows the spinner in place of the favicon. |
 | `tabs[].favicon` | `data:image/...` URL (PNG, ICO, SVG, WebP, ...), or `null`. Anything else is ignored. CSP allows `img-src 'self' data:` only, so the favicon bytes must be inlined. Keep them small (16 or 32 px). Send `null` until it is available. |
-| `activeId` | Active tab id, or `null`. An id not present in `tabs` is treated as `null`. |
+| `tabs[].pinned` | Optional, default `false` (anything but `true`). Pinned tabs (PIN-001) come first in `tabs` and show as icon tiles at the top of the list (VT-003). |
+| `tabs[].group` | Optional: the tab's `groups[].id`, or `null`. A tab of a group that is not in `groups` shows ungrouped. The tabs of a group are contiguous. |
+| `tabs[].audible` | Optional, default `false`: the tab plays sound (shows a speaker button that mutes it). CEF 158 reports no audible state for Chrome-style tabs, so the native side always sends `false` for now. |
+| `tabs[].muted` | Optional, default `false` (TAB-005): shows a muted speaker button that unmutes (`tabs.mute`). |
+| `tabs[].sleeping` | Optional, default `false`: a restored placeholder without a browser yet (MEM-006); title and favicon come from the saved session; shown dimmed; it loads when activated. |
+| `tabs[].favicon` (where it comes from) | The native side downloads the page's icon (`CefDisplayHandler::OnFaviconURLChange` → `CefBrowserHost::DownloadImage`, favicon mode: no cookies, at most 16 DIP, http(s)/data: icon URLs only; `/favicon.ico` for http(s) pages without one) and sends it re-encoded as a PNG data URL of at most 5 KB (32 px when available). |
+| `groups` | Optional, default `[]` (GRP-001): this window's groups in strip order, `{"id": number > 0, "title": string, "color": GroupColor (3.1; an unknown id shows grey), "collapsed": boolean}`. A malformed entry is left out (its tabs show ungrouped). A collapsed group shows its header with the tab count; its tabs are hidden. |
+| `activeId` | Active tab id, or `null`. An id not present in `tabs` is treated as `null`. The active tab is never inside a collapsed group. |
 | `nav.url` | Text for the address field: the active tab's **visible** URL, including a pending navigation (Chromium `GetVisibleURL`). Send `""` for the new tab page so the placeholder shows. Display formatting such as IDN spoof checks (OMN-008) should happen here on the native side; the UI shows the string as given, emphasizing the host for http(s). |
 | `nav.secure` | `true` when the connection is secure (valid certificate, no mixed content). Shows the lock. For `http:` URLs the UI shows a "Not secure" info icon; for other schemes a neutral info icon. |
 | `nav.canGoBack` / `canGoForward` / `loading` | Button states. `loading` swaps reload for stop. |

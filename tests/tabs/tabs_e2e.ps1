@@ -16,7 +16,8 @@
     pinned   checks that only the pinned tabs of both windows came back, in the first window, before an active
              new tab page.
   Each phase writes "TABSTEST ... PASS|FAIL" lines and "TABSTEST RESULT PASS|FAIL" to the debug log and exits
-  with code 0 only on pass. Test pages are data: URLs (no network).
+  with code 0 only on pass. Then, on a second fresh profile, the "ui" phase drives the real sidebar with
+  synthetic DOM events (tab menu, group menu, drag and drop, Delete key). Test pages are data: URLs (no network).
 
 .EXAMPLE
   ./tests/tabs/tabs_e2e.ps1 -ExePath out\win-x64-dev\app\Release\veyra.exe
@@ -44,8 +45,8 @@ Write-Host "Profile: $profileRoot"
 $log = Join-Path $profileRoot 'veyra_debug.log'
 $allOk = $true
 foreach ($phase in @('setup', 'restore', 'pinned')) {
-  # Each run appends to the same debug log: remember where this phase starts.
-  $skip = if (Test-Path -LiteralPath $log) { @(Get-Content -LiteralPath $log).Count } else { 0 }
+  # Each phase reads only its own run's log.
+  Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
   $launch = Start-VeyraIsolated -ExePath $exe -ProfileRoot $profileRoot -ExtraArgs @("--veyra-tabs-test=$phase")
   if ($phase -eq 'setup') { Assert-VeyraProfileIsolated -Launch $launch -ProfileRoot $profileRoot }
   $timedOut = -not $launch.Process.WaitForExit($TimeoutSec * 1000)
@@ -56,7 +57,7 @@ foreach ($phase in @('setup', 'restore', 'pinned')) {
   $exitCode = if ($timedOut) { -1 } else { $launch.Process.ExitCode }
   $lines = @()
   if (Test-Path -LiteralPath $log) {
-    $lines = @(Get-Content -LiteralPath $log | Select-Object -Skip $skip | Where-Object { $_ -match 'TABSTEST ' } |
+    $lines = @(Get-Content -LiteralPath $log | Where-Object { $_ -match 'TABSTEST ' } |
         ForEach-Object { $_.Substring($_.IndexOf('TABSTEST ')) })
   }
   $lines | ForEach-Object { Write-Host "  $_" }
@@ -68,6 +69,28 @@ foreach ($phase in @('setup', 'restore', 'pinned')) {
   }
 }
 
-Write-Host ("Tabs end-to-end check: " + $(if ($allOk) { 'PASS' } else { 'FAIL' }))
 if (-not $KeepProfile) { [void](Remove-VeyraTempDir $profileRoot) }
+
+# The sidebar UI itself (own fresh profile): synthetic DOM events on the tab menu, the group menu, drag and drop
+# and the Delete key; the native tab strip must follow.
+if ($allOk) {
+  $uiRoot = if ($WorkDir) { Join-Path $WorkDir ('tabs-ui-' + [guid]::NewGuid().ToString('N').Substring(0, 8)) } else { New-VeyraTempDir -Prefix 'tabsui' }
+  New-Item -ItemType Directory -Path $uiRoot -Force | Out-Null
+  $launch = Start-VeyraIsolated -ExePath $exe -ProfileRoot $uiRoot -ExtraArgs @('--veyra-tabs-test=ui')
+  $timedOut = -not $launch.Process.WaitForExit($TimeoutSec * 1000)
+  if ($timedOut) { [void](Stop-VeyraIsolated -Launch $launch) }
+  $uiLog = Join-Path $uiRoot 'veyra_debug.log'
+  $lines = @()
+  if (Test-Path -LiteralPath $uiLog) {
+    $lines = @(Get-Content -LiteralPath $uiLog | Where-Object { $_ -match 'TABSTEST ' } |
+        ForEach-Object { $_.Substring($_.IndexOf('TABSTEST ')) })
+  }
+  $lines | ForEach-Object { Write-Host "  $_" }
+  $ok = (-not $timedOut) -and $launch.Process.ExitCode -eq 0 -and [bool]($lines | Where-Object { $_ -eq 'TABSTEST RESULT PASS' })
+  Write-Host ("Phase ui: {0}" -f $(if ($ok) { 'PASS' } else { 'FAIL' }))
+  if (-not $ok) { $allOk = $false }
+  if (-not $KeepProfile) { [void](Remove-VeyraTempDir $uiRoot) }
+}
+
+Write-Host ("Tabs end-to-end check: " + $(if ($allOk) { 'PASS' } else { 'FAIL' }))
 exit $(if ($allOk) { 0 } else { 1 })

@@ -3,7 +3,7 @@
 import { tick } from 'svelte';
 import { connect, type Bridge } from './bridge';
 import { enableMotion } from './motion';
-import type { CommandArgs, CommandName, Extension, NavState, ProfileInfo, Tab } from './types';
+import type { CommandArgs, CommandName, Extension, NavState, ProfileInfo, Tab, TabGroup } from './types';
 
 class UiState {
   /** True once the first snapshot has arrived. */
@@ -11,6 +11,8 @@ class UiState {
   mock = $state(false);
   /** Replaced wholesale by every snapshot, so no deep reactivity is needed ($state.raw). */
   tabs: Tab[] = $state.raw([]);
+  /** Tab groups of this window, strip order (GRP-001). */
+  groups: TabGroup[] = $state.raw([]);
   activeId: number | null = $state(null);
   nav: NavState = $state.raw({ canGoBack: false, canGoForward: false, loading: false, url: '', secure: false });
   /** Installed extensions from the latest `extensions` event (replaced wholesale). */
@@ -69,6 +71,7 @@ export async function start(): Promise<void> {
   bridge.subscribe((e) => {
     if (e.event === 'state') {
       ui.tabs = e.data.tabs;
+      ui.groups = e.data.groups;
       ui.activeId = e.data.activeId;
       ui.nav = e.data.nav;
       if (ui.private !== e.data.private) {

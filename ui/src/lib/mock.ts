@@ -4,7 +4,7 @@
 // Note: the URL-vs-search decision below only imitates the native side for demo purposes.
 import { mockProfiles, onMockProfilesChanged, profilesMock } from './profiles-mock';
 import { shieldsMock, shieldsSettings } from './shieldsMock';
-import type { CefQueryFn, CefQueryRequest, Extension, StateSnapshot, Tab } from './types';
+import type { CefQueryFn, CefQueryRequest, Extension, StateSnapshot, Tab, TabGroup } from './types';
 
 interface MockTab {
   id: number;
@@ -12,6 +12,9 @@ interface MockTab {
   index: number;
   loading: boolean;
   timer: number | undefined;
+  pinned?: boolean;
+  group?: number | null;
+  muted?: boolean;
 }
 
 const NEW_TAB_URL = 'veyra://newtab';
@@ -81,7 +84,12 @@ function resolve(text: string): string {
 export function createMockCefQuery(): CefQueryFn {
   let nextId = 1;
   let activeId: number | null = null;
-  const tabs: MockTab[] = [];
+  let tabs: MockTab[] = [];
+  // Tab groups (GRP-001). The mock keeps pinned tabs first and groups contiguous only as far as the UI asks.
+  let groups: TabGroup[] = [];
+  let nextGroup = 1;
+  let reply = '{"ok":true}';
+  const pruneGroups = () => (groups = groups.filter((g) => tabs.some((t) => t.group === g.id)));
   const subscribers = new Set<CefQueryRequest>();
 
   const urlOf = (t: MockTab) => t.history[t.index] ?? NEW_TAB_URL;
@@ -102,8 +110,14 @@ export function createMockCefQuery(): CefQueryFn {
           url: urlOf(t),
           loading: t.loading,
           favicon: urlOf(t).startsWith('veyra:') ? FOLD_FAVICON : null,
+          pinned: !!t.pinned,
+          group: t.group ?? null,
+          audible: false,
+          muted: !!t.muted,
+          sleeping: false,
         }),
       ),
+      groups: groups.filter((g) => tabs.some((t) => t.group === g.id)),
       activeId,
       nav: {
         canGoBack: !!active && active.index > 0,
@@ -167,6 +181,9 @@ export function createMockCefQuery(): CefQueryFn {
   newTab().history = ['http://neverssl.com/'];
   newTab();
   activeId = mdn.id;
+  tabs[0]!.pinned = true;
+  groups = [{ id: nextGroup, title: 'Docs', color: 'blue', collapsed: false }];
+  tabs[1]!.group = tabs[2]!.group = nextGroup++;
 
   function handle(cmd: string, args: Record<string, unknown>): string | null {
     const active = tabs.find((t) => t.id === activeId);
@@ -222,6 +239,104 @@ export function createMockCefQuery(): CefQueryFn {
         const i = tabs.indexOf(t);
         tabs.splice(i, 1);
         if (activeId === t.id) activeId = (tabs[i] ?? tabs[i - 1])?.id ?? null;
+        break;
+      }
+      case 'tabs.pin':
+      case 'tabs.mute':
+      case 'tabs.duplicate':
+      case 'tabs.newBelow':
+      case 'tabs.reload':
+      case 'tabs.closeOthers':
+      case 'tabs.closeBelow':
+      case 'tabs.closeDuplicates':
+      case 'tabs.move':
+      case 'tabs.moveToNewWindow': {
+        const t = byId(args.id ?? (args.ids as number[] | undefined)?.[0]);
+        if (!t) return 'unknown tab';
+        const i = tabs.indexOf(t);
+        if (cmd === 'tabs.pin') {
+          tabs.splice(i, 1);
+          t.pinned = args.pinned === true;
+          t.group = null;
+          tabs.splice(tabs.filter((x) => x.pinned).length, 0, t);
+        } else if (cmd === 'tabs.mute') {
+          t.muted = args.muted === true;
+        } else if (cmd === 'tabs.duplicate' || cmd === 'tabs.newBelow') {
+          const n = newTab(cmd === 'tabs.duplicate' ? urlOf(t) : undefined);
+          tabs.pop();
+          n.group = t.pinned ? null : t.group;
+          n.pinned = cmd === 'tabs.duplicate' && t.pinned;
+          tabs.splice(i + 1, 0, n);
+          activeId = n.id;
+        } else if (cmd === 'tabs.move') {
+          tabs.splice(i, 1);
+          if (typeof args.pinned === 'boolean') t.pinned = args.pinned;
+          t.group = t.pinned ? null : ((args.group as number | null | undefined) ?? null);
+          tabs.splice(Number(args.index), 0, t);
+        } else if (cmd === 'tabs.closeOthers' || cmd === 'tabs.closeBelow') {
+          tabs = tabs.filter((x, k) => x === t || x.pinned || (cmd === 'tabs.closeBelow' && k < i));
+          activeId = tabs.some((x) => x.id === activeId) ? activeId : t.id;
+        } else if (cmd === 'tabs.closeDuplicates') {
+          tabs = tabs.filter((x, k) => x === t || x.pinned || tabs.findIndex((y) => urlOf(y) === urlOf(x)) === k);
+        } else {
+          console.info(`[mock] ${cmd}: the tab would move to a new window`);
+          return null;
+        }
+        pruneGroups();
+        break;
+      }
+      case 'groups.create': {
+        const ids = (args.ids as number[]) ?? [];
+        const g: TabGroup = { id: nextGroup++, title: String(args.title ?? ''), color: String(args.color ?? 'green'), collapsed: false };
+        const moving = tabs.filter((t) => ids.includes(t.id));
+        if (!moving.length) return 'unknown tab';
+        const at = tabs.indexOf(moving[0]!);
+        tabs = tabs.filter((t) => !moving.includes(t));
+        for (const t of moving) Object.assign(t, { pinned: false, group: g.id });
+        tabs.splice(Math.min(at, tabs.length), 0, ...moving);
+        groups.push(g);
+        pruneGroups();
+        reply = JSON.stringify({ ok: true, id: g.id });
+        break;
+      }
+      case 'groups.update':
+      case 'groups.ungroup':
+      case 'groups.close':
+      case 'groups.newTab':
+      case 'groups.move':
+      case 'groups.addTabs':
+      case 'groups.removeTabs':
+      case 'groups.moveToNewWindow': {
+        const g = groups.find((x) => x.id === args.id);
+        if (cmd === 'groups.removeTabs') {
+          for (const t of tabs) if ((args.ids as number[]).includes(t.id)) t.group = null;
+        } else if (!g) {
+          return 'unknown group';
+        } else if (cmd === 'groups.update') {
+          if (typeof args.title === 'string') g.title = args.title;
+          if (typeof args.color === 'string') g.color = args.color;
+          if (typeof args.collapsed === 'boolean') g.collapsed = args.collapsed;
+        } else if (cmd === 'groups.ungroup') {
+          for (const t of tabs) if (t.group === g.id) t.group = null;
+        } else if (cmd === 'groups.close') {
+          tabs = tabs.filter((t) => t.group !== g.id);
+          if (!tabs.some((t) => t.id === activeId)) activeId = tabs[0]?.id ?? null;
+        } else if (cmd === 'groups.newTab' || cmd === 'groups.addTabs') {
+          const members = tabs.filter((t) => t.group === g.id);
+          const add = cmd === 'groups.newTab' ? [newTab()] : tabs.filter((t) => (args.ids as number[]).includes(t.id));
+          tabs = tabs.filter((t) => !add.includes(t));
+          for (const t of add) Object.assign(t, { pinned: false, group: g.id });
+          tabs.splice(tabs.indexOf(members[members.length - 1]!) + 1, 0, ...add);
+          if (cmd === 'groups.newTab') activeId = add[0]!.id;
+        } else if (cmd === 'groups.move') {
+          const block = tabs.filter((t) => t.group === g.id);
+          tabs = tabs.filter((t) => t.group !== g.id);
+          tabs.splice(Number(args.index), 0, ...block);
+        } else {
+          console.info('[mock] groups.moveToNewWindow: the group would move to a new window');
+          return null;
+        }
+        pruneGroups();
         break;
       }
       case 'window.new':
@@ -312,9 +427,10 @@ export function createMockCefQuery(): CefQueryFn {
         }
         return;
       }
+      reply = '{"ok":true}';
       const error = handle(msg.cmd, msg.args as Record<string, unknown>);
       if (error) req.onFailure(400, error);
-      else req.onSuccess('{"ok":true}');
+      else req.onSuccess(reply);
     }, 0);
     return 0;
   };

@@ -13,6 +13,9 @@
 //   pinned   startup mode "newtab": the pinned tabs of both windows are back
 //            in the first window (PIN-002), before an active new tab page,
 //            and nothing else is.
+//   ui       (own fresh profile) the sidebar driven by synthetic DOM events:
+//            tab menu "Pin", group menu rename + collapse, drag a row, Delete,
+//            drag a row into the pinned tiles, "Add to new group" + name.
 //   demo[-dark]  a sidebar with pinned tabs and colored groups for
 //            screenshots; quits after 25 s.
 //
@@ -33,6 +36,7 @@
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_command_line.h"
+#include "include/cef_string_visitor.h"
 #include "include/wrapper/cef_closure_task.h"
 
 namespace veyra {
@@ -92,6 +96,20 @@ class TabsTestCallback : public CefMessageRouterBrowserSide::Callback {
 
  private:
   IMPLEMENT_REFCOUNTING(TabsTestCallback);
+};
+
+// Logs a script error the ui phase left on the sidebar's <html data-test-err>.
+class TabsTestErrorVisitor : public CefStringVisitor {
+ public:
+  void Visit(const CefString& source) override {
+    const std::string html = source.ToString();
+    const size_t at = html.find("data-test-err=");
+    Check("ui-script-errors", at == std::string::npos,
+          at == std::string::npos ? "" : html.substr(at, 200));
+  }
+
+ private:
+  IMPLEMENT_REFCOUNTING(TabsTestErrorVisitor);
 };
 
 void SetStartupMode(FeatureRegistry& features, const std::string& mode) {
@@ -371,6 +389,117 @@ void VeyraWindow::RunTabsTestStep(int step) {
     return;
   }
 
+  // ------------------------------------------------------------------- ui
+  // The sidebar itself, driven by synthetic DOM events (no OS input): the tab
+  // context menu, the group menu, drag and drop and the Delete key send their
+  // bridge commands, and the native strip reflects them.
+  if (t.phase == "ui") {
+    // Each script in its own block; errors land on <html data-test-err> (logged at the end).
+    auto run = [this](const std::string& js) {
+      if (!ui_browser_) return Check("ui-browser", false);
+      ui_browser_->GetMainFrame()->ExecuteJavaScript(
+          "window.onerror=m=>{document.documentElement.dataset.testErr=m};{try{" + js +
+              "}catch(e){document.documentElement.dataset.testErr=String(e)}}",
+          "veyra://ui/", 0);
+    };
+    // Helpers in the sidebar page: the row element of a key, events on it.
+    const std::string lib =
+        "const R=k=>document.querySelector('[data-key=\"'+k+'\"]');"
+        "const B=e=>e.getBoundingClientRect();"
+        "const M=(t,k,o)=>R(k).dispatchEvent(new MouseEvent(t,Object.assign({bubbles:true,"
+        "cancelable:true,clientX:B(R(k)).left+20,clientY:B(R(k)).top+16},o)));"
+        "const P=(t,el,y)=>el.dispatchEvent(new PointerEvent(t,{bubbles:true,cancelable:true,"
+        "pointerId:7,button:0,buttons:t==='pointerup'?0:1,clientX:B(el).left+40,clientY:y}));"
+        "const I=l=>[...document.querySelectorAll('[role=menuitem]')].find(e=>e.textContent.trim()===l);"
+        // W(label, fn): fn(item) once the menu (a lazy chunk) shows that item.
+        "const W=(l,f,n=0)=>I(l)?f(I(l)):n<50&&setTimeout(()=>W(l,f,n+1),100);";
+    switch (step) {
+      case 0:
+        NewTab(Page("UI A"), false);
+        NewTab(Page("UI B"), false);
+        NewTab(Page("UI C"), false);
+        NewTab(Page("UI D"), false);
+        {
+          const std::vector<int> ids = TabIdsInOrder();
+          if (ids.size() == 5) {
+            t.ntp = ids[0], t.a = ids[1], t.b = ids[2], t.c = ids[3], t.d = ids[4];
+          }
+          t.group = CreateGroup({t.c, t.d}, "G", "blue");
+        }
+        next(1, 4000);
+        return;
+      case 1:  // Right click A, then "Pin" in the tab menu.
+        run(lib + "M('contextmenu','t" + std::to_string(t.a) + "',{button:2});"
+            "W('Pin',e=>e.click());");
+        next(2, 3500);
+        return;
+      case 2:
+        Check("ui-menu-pin", IsTabPinned(t.a), describe(this));
+        // Group menu: rename through the name field, then collapse.
+        run(lib + "M('contextmenu','g" + std::to_string(t.group) + "',{button:2});"
+            "W('Collapse group',c=>{const f=document.querySelector('input[aria-label=\"Group name\"]');"
+            "f.value='Renamed';f.dispatchEvent(new Event('change',{bubbles:true}));c.click();});");
+        next(3, 3500);
+        return;
+      case 3: {
+        const tabs::TabGroup* g = strip_.FindGroup(t.group);
+        Check("ui-group-menu", g && g->title == "Renamed" && g->collapsed,
+              g ? g->title : "no group");
+        // Drag the new tab page row one slot down (below B, above the
+        // collapsed group): pointer events on the row, moves in steps.
+        run(lib + "const el=R('t" + std::to_string(t.ntp) + "'),y=B(el).top+16;"
+            "P('pointerdown',el,y);"
+            "setTimeout(()=>{P('pointermove',el,y+10);P('pointermove',el,y+25);},1000);"
+            "setTimeout(()=>P('pointerup',el,y+25),1500);");
+        next(4, 3500);
+        return;
+      }
+      case 4:
+        Check("ui-drag-reorder",
+              TabIdsInOrder() == std::vector<int>{t.a, t.b, t.ntp, t.c, t.d},
+              describe(this));
+        // Keyboard: Delete on a focused row closes that tab.
+        run(lib + "R('t" + std::to_string(t.b) + "').focus();"
+            "R('t" + std::to_string(t.b) + "').dispatchEvent(new KeyboardEvent('keydown',"
+            "{key:'Delete',bubbles:true,cancelable:true}));");
+        next(5, 2000);
+        return;
+      case 5:
+        Check("ui-delete-key", !strip_.Contains(t.b), describe(this));
+        // Drag the new tab page row up into the pinned tiles, right of A: pins it.
+        run(lib + "const el=R('t" + std::to_string(t.ntp) + "'),a=B(R('t" + std::to_string(t.a) +
+            "')),y=B(el).top+16,mv=(t,yy,x)=>el.dispatchEvent(new PointerEvent(t,{bubbles:true,"
+            "cancelable:true,pointerId:8,button:0,buttons:t==='pointerup'?0:1,clientX:x,clientY:yy}));"
+            "mv('pointerdown',y,40);setTimeout(()=>{mv('pointermove',y-10,60);"
+            "mv('pointermove',a.top+16,a.right+10);},1000);"
+            "setTimeout(()=>mv('pointerup',a.top+16,a.right+10),1500);");
+        next(6, 3500);
+        return;
+      case 6:
+        Check("ui-drag-into-pinned", IsTabPinned(t.ntp) && TabIdsInOrder()[1] == t.ntp,
+              describe(this));
+        // "Add to new group" on the pinned tile: the group editor opens; a name and Enter.
+        run(lib + "M('contextmenu','t" + std::to_string(t.ntp) + "',{button:2});"
+            "W('Add to new group',e=>{e.click();(function f(n){const i=document.querySelector("
+            "'input[aria-label=\"Group name\"]');if(!i)return n<50&&setTimeout(()=>f(n+1),100);"
+            "i.value='Fresh';i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));})(0);});");
+        next(7, 3500);
+        return;
+      case 7: {
+        const tabs::TabEntry* e = strip_.Find(t.ntp);
+        const tabs::TabGroup* g = e ? strip_.FindGroup(e->group) : nullptr;
+        Check("ui-add-to-new-group", e && !e->pinned && g && g->title == "Fresh",
+              describe(this) + (g ? " group=" + g->title : ""));
+        if (ui_browser_) ui_browser_->GetMainFrame()->GetSource(new TabsTestErrorVisitor());
+        next(8, 500);
+        return;
+      }
+      default:
+        finish();
+        return;
+    }
+  }
+
   // ----------------------------------------------------------------- demo
   if (t.phase == "demo" || t.phase == "demo-dark") {
     if (step == 0) {
@@ -388,10 +517,12 @@ void VeyraWindow::RunTabsTestStep(int step) {
       CreateGroup({all[all.size() - 2], all[all.size() - 1]}, "Research", "green");
       NewTab("https://example.com/", false);
       NewTab("https://www.rust-lang.org/", false);
+      NewTab("https://docs.python.org/3/", false);
       const std::vector<int> more = TabIdsInOrder();
-      CreateGroup({more[more.size() - 1]}, "Later", "orange");
+      const int later = CreateGroup({more[more.size() - 2], more[more.size() - 1]}, "Later", "orange");
       NewTab("https://news.ycombinator.com/", true);
       MuteTab(TabIdsInOrder().back(), true);
+      UpdateGroup(later, std::nullopt, std::nullopt, true);
       (void)ntp;
       next(1, 25000);
       return;
