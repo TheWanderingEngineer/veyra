@@ -63,7 +63,7 @@ Facts that shaped the design:
 
 | Option | Notes |
 |---|---|
-| **zip with deflate via miniz 3.0.2 (chosen)** | One small MIT library creates (release tool), unpacks (browser) and installs (installer) packages; ~200 MB package for a ~520 MB folder; names validated against path escapes; unit tested |
+| **zip with deflate via miniz 3.0.2 (chosen)** | One small MIT library creates (release tool), unpacks (browser) and installs (installer) packages; ~200 MB package for a ~435 MB folder; names validated against path escapes; unit tested |
 | Windows `tar.exe` | Present on Windows 10+, but running an external tool from the browser and installer, and no control over validation |
 | Custom uncompressed format | No dependency, but 2.5x larger downloads |
 
@@ -180,5 +180,5 @@ Facts that shaped the design:
 | 3 | Packages: zip slip, garbage, reproducible packages, installer trailer, package signature binding | `tests/unit/update_package_test.cc` | pass |
 | 4 | Launch state machine: apply, never while running, crash loop -> rollback + skip, repair | `tests/unit/update_install_state_test.cc` | pass |
 | 5 | Schedule: first check delay, 6 h, backoff, clock skew, off reasons, offers | `tests/unit/update_policy_test.cc` | pass |
-| 6 | Install -> no feed (no requests) -> rejected manifests/package -> crash loop rollback -> update -> uninstall | `tests/update/update_e2e.ps1` (Windows 11, CEF 158, local feed) | see `docs/RELEASE.md` |
+| 6 | Install -> no feed (no requests) -> rejected manifests/package -> crash loop rollback -> update -> uninstall | `tests/update/update_e2e.ps1` (Windows 11, CEF 158, local feed) | pass, 57 checks (2026-11-22) |
 | 7 | Feed on the mini PC over Tailscale | manual, once the box is set up | not done |
