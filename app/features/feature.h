@@ -24,10 +24,15 @@
 #include <vector>
 
 #include "include/cef_download_handler.h"
+#include "include/cef_resource_request_handler.h"
 #include "include/cef_values.h"
 #include "include/wrapper/cef_message_router.h"
 
 namespace veyra {
+
+namespace prefs {
+class Prefs;
+}
 
 struct TabInfo {
   int window_id = 0;  // Unique per window for the process lifetime.
@@ -40,6 +45,9 @@ struct TabInfo {
   // The tab belongs to a private window (INC-001): features must not store
   // anything about it on disk (history, session, downloads list, ...).
   bool is_private = false;
+  // CefBrowser::GetIdentifier() of the tab's browser (0 before it exists).
+  // Lets IO-thread code (resource request handlers) map requests to tabs.
+  int browser_id = 0;
 };
 
 enum class NavigationKind {
@@ -85,6 +93,10 @@ class FeatureHost {
   // Folder for Veyra's own data files: <profile>/Veyra (created). Chromium
   // owns everything else in the profile; never write outside this folder.
   virtual std::string DataDir() const = 0;
+  // The typed settings store of this host's profile (app/services/prefs).
+  // Features must use this, never prefs::Prefs::Get(): with profiles each
+  // profile has its own store.
+  virtual prefs::Prefs& Prefs() = 0;
   // Sends {event, data} to the sidebar of every window and to every internal
   // page that subscribed. Event names are "<feature>.<what>".
   virtual void Broadcast(const std::string& event,
@@ -175,6 +187,17 @@ class Feature {
   // (DL-001). Asked once per window when it is created; the first non-null
   // answer wins. Without one, downloads go to the default folder silently.
   virtual CefRefPtr<CefDownloadHandler> GetDownloadHandler() { return nullptr; }
+
+  // The feature that returns a handler here sees every resource request of
+  // every tab (Shields, SHLD-001): main frame, subframes and subresources.
+  // Asked once per window when it is created; the first non-null answer
+  // wins. The handler's methods run on the IO thread, NOT the UI thread:
+  // it must be thread-safe and must not call back into features directly
+  // (use PostToUi). Requests of the sidebar never reach it. Map a request to
+  // its tab with TabInfo::browser_id (kept from the tab events).
+  virtual CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler() {
+    return nullptr;
+  }
 };
 
 // Registry of all features (UI thread only).

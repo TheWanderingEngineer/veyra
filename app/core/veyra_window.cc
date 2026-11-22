@@ -289,6 +289,9 @@ VeyraWindow::VeyraWindow(std::vector<std::string> urls, int active_index,
       CefCommandLine::GetGlobalCommandLine()->HasSwitch(kAlloyTabsSwitch);
   FeatureRegistry::Get().ForEach([this](Feature& f) {
     if (!download_handler_) download_handler_ = f.GetDownloadHandler();
+    if (!resource_request_handler_) {
+      resource_request_handler_ = f.GetResourceRequestHandler();
+    }
   });
 }
 
@@ -1248,6 +1251,7 @@ void VeyraWindow::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
   router_->OnBeforeClose(browser);
   if (IsUiBrowser(browser)) {
     ui_browser_ = nullptr;
+    ui_browser_id_ = 0;
     events_callback_ = nullptr;
   } else if (Tab* tab = FindTabByBrowser(browser)) {
     if (!tab->closing && !closing_) {
@@ -1421,6 +1425,22 @@ bool VeyraWindow::OnBeforeBrowse(CefRefPtr<CefBrowser> browser,
     return true;
   }
   return false;
+}
+
+CefRefPtr<CefResourceRequestHandler> VeyraWindow::GetResourceRequestHandler(
+    CefRefPtr<CefBrowser> browser,
+    CefRefPtr<CefFrame> frame,
+    CefRefPtr<CefRequest> request,
+    bool is_navigation,
+    bool is_download,
+    const CefString& request_initiator,
+    bool& disable_default_handling) {
+  // IO thread. The sidebar's own requests are never filtered.
+  if (!resource_request_handler_ || !browser ||
+      browser->GetIdentifier() == ui_browser_id_.load()) {
+    return nullptr;
+  }
+  return resource_request_handler_;
 }
 
 void VeyraWindow::OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser,
@@ -1745,6 +1765,7 @@ TabInfo VeyraWindow::MakeTabInfo(const Tab& tab) const {
   info.title = tab.title;
   info.active = tab.id == active_tab_id_;
   info.is_private = is_private_;
+  info.browser_id = tab.browser ? tab.browser->GetIdentifier() : 0;
   int index = 0;
   for (const auto& t : tabs_) {
     if (t.get() == &tab) break;
@@ -1759,6 +1780,8 @@ TabInfo VeyraWindow::MakeTabInfo(const Tab& tab) const {
 
 class WindowFeatureHost : public FeatureHost {
  public:
+  prefs::Prefs& Prefs() override { return prefs::Prefs::Get(); }
+
   std::string DataDir() const override {
     std::string dir;
     if (CefRefPtr<CefRequestContext> context =

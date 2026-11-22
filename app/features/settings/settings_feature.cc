@@ -69,10 +69,10 @@ bool FromCefValue(CefRefPtr<CefValue> value, prefs::Value* out) {
 }
 
 // {key, value} for replies and the settings.changed event.
-CefRefPtr<CefDictionaryValue> KeyValue(const std::string& key) {
+CefRefPtr<CefDictionaryValue> KeyValue(Prefs& prefs, const std::string& key) {
   CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
   out->SetString("key", key);
-  if (const prefs::Value* v = Prefs::Get().Find(key)) {
+  if (const prefs::Value* v = prefs.Find(key)) {
     out->SetValue("value", ToCefValue(*v));
   } else {
     out->SetNull("value");
@@ -158,7 +158,7 @@ SettingsFeature::~SettingsFeature() = default;
 void SettingsFeature::Start(FeatureHost& host) {
   CEF_REQUIRE_UI_THREAD();
   host_ = &host;
-  Prefs& prefs = Prefs::Get();
+  Prefs& prefs = host_->Prefs();
   prefs.Register(settings::kThemeKey, std::string(settings::kDefaultTheme));
   prefs.Register(settings::kSearchEngineKey,
                  std::string(settings::kDefaultSearchEngine));
@@ -171,18 +171,20 @@ void SettingsFeature::Start(FeatureHost& host) {
 }
 
 void SettingsFeature::Shutdown() {
-  if (observer_id_) Prefs::Get().RemoveObserver(observer_id_);
+  if (observer_id_ && host_) host_->Prefs().RemoveObserver(observer_id_);
   observer_id_ = 0;
   host_ = nullptr;
 }
 
 void SettingsFeature::OnPrefChanged(const std::string& key) {
   if (key == settings::kThemeKey) {
-    ApplyTheme(Prefs::Get().GetString(key));
+    ApplyTheme(host_->Prefs().GetString(key));
   } else if (key == settings::kSearchEngineKey) {
-    ApplySearchEngine(Prefs::Get().GetString(key));
+    ApplySearchEngine(host_->Prefs().GetString(key));
   }
-  if (host_) host_->Broadcast("settings.changed", KeyValue(key));
+  if (host_) {
+    host_->Broadcast("settings.changed", KeyValue(host_->Prefs(), key));
+  }
 }
 
 bool SettingsFeature::AllowCommandFromPage(std::string_view page_host,
@@ -212,7 +214,7 @@ void SettingsFeature::HandleCommand(const BridgeRequest& request,
   } else if (cmd == "settings.getTheme") {
     CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
     out->SetString("theme", std::string(settings::ThemeName(settings::ParseTheme(
-                                Prefs::Get().GetString(settings::kThemeKey)))));
+                                host_->Prefs().GetString(settings::kThemeKey)))));
     ReplyDictionary(callback, out);
   } else if (cmd == "settings.clearBrowsingData") {
     ClearBrowsingData(request, callback);
@@ -222,7 +224,7 @@ void SettingsFeature::HandleCommand(const BridgeRequest& request,
 }
 
 void SettingsFeature::GetAll(BridgeCallback callback) {
-  Prefs& prefs = Prefs::Get();
+  Prefs& prefs = host_->Prefs();
   CefRefPtr<CefListValue> items = CefListValue::Create();
   for (const auto& [key, value] : prefs.All()) {
     CefRefPtr<CefDictionaryValue> item = CefDictionaryValue::Create();
@@ -268,7 +270,7 @@ void SettingsFeature::Set(const BridgeRequest& request,
     ReplyError(callback, 400, "key: expected a setting name");
     return;
   }
-  Prefs& prefs = Prefs::Get();
+  Prefs& prefs = host_->Prefs();
   if (!settings::FindKeySpec(key) || !prefs.IsRegistered(key)) {
     ReplyError(callback, 400, "unknown setting");
     return;
@@ -288,7 +290,8 @@ void SettingsFeature::Set(const BridgeRequest& request,
     ReplyError(callback, 400, key + ": wrong type");
     return;
   }
-  ReplyDictionary(callback, KeyValue(key));  // Broadcast by OnPrefChanged.
+  // Broadcast by OnPrefChanged.
+  ReplyDictionary(callback, KeyValue(host_->Prefs(), key));
 }
 
 void SettingsFeature::Reset(const BridgeRequest& request,
@@ -298,13 +301,13 @@ void SettingsFeature::Reset(const BridgeRequest& request,
     ReplyError(callback, 400, "key: expected a setting name");
     return;
   }
-  Prefs& prefs = Prefs::Get();
+  Prefs& prefs = host_->Prefs();
   if (!settings::FindKeySpec(key) || !prefs.IsRegistered(key)) {
     ReplyError(callback, 400, "unknown setting");
     return;
   }
   prefs.Reset(key);
-  ReplyDictionary(callback, KeyValue(key));
+  ReplyDictionary(callback, KeyValue(host_->Prefs(), key));
 }
 
 // HIS-003 (partial): cookies and the HTTP cache of the global (normal)

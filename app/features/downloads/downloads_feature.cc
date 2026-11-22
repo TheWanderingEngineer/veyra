@@ -229,7 +229,7 @@ void DownloadsFeature::Start(FeatureHost& host) {
   shared_->alive = true;
 
   // DL-002. "" = the OS Downloads folder. Edited by veyra://settings/.
-  prefs::Prefs& prefs = prefs::Prefs::Get();
+  prefs::Prefs& prefs = host.Prefs();
   prefs.Register(kDirectoryPref, std::string());
   prefs.Register(kAskWherePref, false);
 
@@ -366,9 +366,9 @@ bool DownloadsFeature::BeforeDownload(CefRefPtr<CefBrowser> browser, CefRefPtr<C
   CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
   if (cl->HasSwitch(kDownloadDirSwitch)) {
     dir = cl->GetSwitchValue(kDownloadDirSwitch).ToString();
-  } else {
-    dir = prefs::Prefs::Get().GetString(kDirectoryPref);
-    ask = prefs::Prefs::Get().GetBool(kAskWherePref);
+  } else if (shared_->host) {
+    dir = shared_->host->Prefs().GetString(kDirectoryPref);
+    ask = shared_->host->Prefs().GetBool(kAskWherePref);
   }
 
   const int64_t id = e->rec.id;

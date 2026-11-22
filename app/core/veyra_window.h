@@ -12,6 +12,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <deque>
 #include <map>
 #include <memory>
@@ -138,6 +139,15 @@ class VeyraWindow : public CefWindowDelegate,
                                  TerminationStatus status,
                                  int error_code,
                                  const CefString& error_string) override;
+  // IO thread: hands tab requests to the feature's handler (Shields).
+  CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler(
+      CefRefPtr<CefBrowser> browser,
+      CefRefPtr<CefFrame> frame,
+      CefRefPtr<CefRequest> request,
+      bool is_navigation,
+      bool is_download,
+      const CefString& request_initiator,
+      bool& disable_default_handling) override;
 
   // CefPermissionHandler — Chrome-style tabs: Chrome shows its own permission
   // bubbles (return false = default handling). Alloy fallback tabs have no
@@ -175,7 +185,10 @@ class VeyraWindow : public CefWindowDelegate,
                        int64_t query_id) override;
 
   // Called by the sidebar's view delegate once its browser exists.
-  void SetUiBrowser(CefRefPtr<CefBrowser> browser) { ui_browser_ = browser; }
+  void SetUiBrowser(CefRefPtr<CefBrowser> browser) {
+    ui_browser_ = browser;
+    ui_browser_id_ = browser ? browser->GetIdentifier() : 0;
+  }
   // Called by the tab-area placeholder when its bounds change.
   void OnTabAreaLayoutChanged();
   // Re-applies which tab window is visible (CEF can re-show a hidden tab
@@ -264,6 +277,8 @@ class VeyraWindow : public CefWindowDelegate,
   CefRefPtr<CefBrowserViewDelegate> ui_view_delegate_;
   CefRefPtr<CefBrowserView> ui_view_;
   CefRefPtr<CefBrowser> ui_browser_;
+  // ui_browser_'s identifier, readable on the IO thread.
+  std::atomic<int> ui_browser_id_{0};
   CefRefPtr<CefPanel> tab_area_;  // Empty placeholder that sizes the tabs.
   std::unique_ptr<platform::TabContainer> tab_container_;
   CefRefPtr<CefMessageRouterBrowserSide> router_;
@@ -282,6 +297,7 @@ class VeyraWindow : public CefWindowDelegate,
   int64_t last_active_seq_ = 0;
   // Download handler provided by a feature (null: this window's fallback).
   CefRefPtr<CefDownloadHandler> download_handler_;
+  CefRefPtr<CefResourceRequestHandler> resource_request_handler_;
 
   // Tab browsers are created one at a time so OnAfterCreated can be matched
   // to the tab that requested it.
