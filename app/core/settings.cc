@@ -1,5 +1,6 @@
 #include "app/core/settings.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <string>
 #include <system_error>
@@ -42,6 +43,14 @@ void ConfigureCefSettings(CefSettings& settings,
 #else
     constexpr char kSep = '/';
 #endif
+    // One separator style, no trailing separator: CEF checks that every
+    // profile's cache_path is a child of root_cache_path by comparing paths,
+    // and "C:/x" vs "C:\x\Profile-a" fails that check, silently turning the
+    // profile into in-memory storage.
+#if defined(OS_WIN)
+    std::replace(root.begin(), root.end(), '/', '\\');
+#endif
+    while (root.size() > 3 && root.back() == kSep) root.pop_back();
     CefString(&settings.root_cache_path) = root;
     // The Default profile is the global request context (PRF-001). Other
     // profiles live in sibling directories under the same root, each with
