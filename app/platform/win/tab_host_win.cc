@@ -151,4 +151,11 @@ void SetWindowAppUserModelId(CefWindowHandle window, const std::string& id) {
   store->Release();
 }
 
+bool KeyboardFocusIsWithin(CefWindowHandle window) {
+  if (!window || !IsWindow(window)) return false;
+  GUITHREADINFO info = {sizeof(info)};
+  if (!GetGUIThreadInfo(GetWindowThreadProcessId(window, nullptr), &info)) return false;
+  return info.hwndFocus && (info.hwndFocus == window || IsChild(window, info.hwndFocus));
+}
+
 }  // namespace veyra::platform

@@ -754,6 +754,15 @@ class VeyraWindow : public CefWindowDelegate,
 
   std::vector<std::unique_ptr<Tab>> tabs_;
   int active_tab_id_ = 0;
+  // The address field asked for keyboard focus while this tab's browser was
+  // still being created or loading (Ctrl+T, "New tab"). Chromium focuses a
+  // new tab's page when it is created and when its first load commits, which
+  // would steal the keys from the address field; OnAfterCreated and the
+  // first load end give the focus back. Cleared by any other focus change.
+  int focus_address_for_tab_ = 0;
+  // Re-asserts the address-field focus once more shortly after |tab_id|'s
+  // load finished (Chromium can focus the page right after load end).
+  void RefocusAddressLater(int tab_id);
   bool closing_ = false;
   // --veyra-alloy-tabs: fallback to Alloy-style tab browsers.
   bool alloy_tabs_ = false;

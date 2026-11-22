@@ -429,13 +429,16 @@
     white-space: pre;
     text-overflow: ellipsis;
   }
+  /* The group line sits in the indent, outside the row's box, so the row's hover/active background and its
+     focus outline never cover or cross it. */
   .grouped {
-    padding-left: 18px;
+    width: calc(100% - 14px);
+    margin-left: 14px;
   }
   .grouped::after {
     content: '';
     position: absolute;
-    inset: -2px auto 0 8px;
+    inset: -2px auto 0 -8px;
     width: 3px;
     background: var(--g);
   }

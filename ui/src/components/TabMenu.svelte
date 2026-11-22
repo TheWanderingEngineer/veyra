@@ -356,17 +356,22 @@
     gap: 2px;
     margin-top: var(--space-2);
   }
+  /* Each of the 9 cells is ~21 px wide: a 16 px dot plus a 2 px ring (20 px) fits without touching its neighbours.
+     The selected ring is drawn half inside the dot (inset gap) so it never spills into the next cell. */
   .swatch {
     justify-self: center;
-    width: 20px;
-    height: 20px;
+    width: 16px;
+    height: 16px;
     border-radius: 50%;
     background: var(--g);
   }
   .swatch[aria-checked='true'] {
     box-shadow:
-      0 0 0 2px var(--surface),
-      0 0 0 4px var(--g);
+      inset 0 0 0 2px var(--surface),
+      0 0 0 2px var(--g);
+  }
+  .swatch:focus-visible {
+    outline-offset: 0;
   }
   .wait {
     margin: var(--space-2) var(--space-3);

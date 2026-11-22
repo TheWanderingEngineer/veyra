@@ -69,4 +69,9 @@ void DestroyTabWindow(CefWindowHandle browser_window);
 // elsewhere and for an empty |id|.
 void SetWindowAppUserModelId(CefWindowHandle window, const std::string& id);
 
+// Tests: true if the window with keyboard focus (on the thread that owns
+// |window|) is |window| or one of its descendants. False on platforms
+// without the check.
+bool KeyboardFocusIsWithin(CefWindowHandle window);
+
 }  // namespace veyra::platform

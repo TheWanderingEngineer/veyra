@@ -231,7 +231,7 @@
   }
   .tiles.compact {
     --tile-w: 76px;
-    --chip: 40px;
+    --chip: 36px;
     --per-row: 8;
     gap: var(--space-1);
     width: min(100%, calc(var(--per-row) * (var(--tile-w) + var(--space-1))));
@@ -292,14 +292,15 @@
   .compact .name {
     font-size: var(--text-xs);
   }
+  /* 20 px in the tile's corner: it clears the centred icon (96 px tile, 48 px icon; compact 76 / 36). */
   .more {
     position: absolute;
     top: 2px;
     right: 2px;
     display: grid;
     place-items: center;
-    width: var(--hit-min);
-    height: var(--hit-min);
+    width: 20px;
+    height: 20px;
     padding: 0;
     border: 0;
     border-radius: var(--radius-md);

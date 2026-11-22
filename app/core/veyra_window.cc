@@ -634,7 +634,30 @@ void VeyraWindow::RunSelfTestStep(int step) {
     case 6:  // Error pages (UI-040); continues with step 7.
       RunErrorPageSelfTestStep(0, 7);
       return;
-    case 7:
+    case 7:  // Ctrl+T: the address field must keep the keys (NTP-002).
+      RunCommand("tab.new");
+      next_delay_ms = 3000;  // Created, loaded, and past the late refocus.
+      break;
+    case 8: {
+#if defined(OS_WIN)
+      const Tab* active = ActiveTab();
+      const bool loaded = active && active->browser && !active->loading;
+      const bool in_sidebar =
+          ui_browser_ && platform::KeyboardFocusIsWithin(ui_browser_->GetHost()->GetWindowHandle());
+      const bool in_tab =
+          active && active->browser &&
+          platform::KeyboardFocusIsWithin(active->browser->GetHost()->GetWindowHandle());
+      // Only meaningful while this window is the foreground window (a test run
+      // in the background has no keyboard focus at all): report it as info then.
+      const bool foreground = in_sidebar || in_tab;
+      LOG(WARNING) << "SELFTEST new-tab-address-focus "
+                   << (!foreground ? "INFO (window not focused)"
+                                   : (loaded && in_sidebar && !in_tab ? "PASS" : "FAIL"))
+                   << " loaded=" << loaded << " sidebar=" << in_sidebar << " tab=" << in_tab;
+#endif
+      break;
+    }
+    case 9:
       LOG(WARNING) << "SELFTEST closing window";
       window_->Close();
       return;
@@ -1173,7 +1196,23 @@ bool VeyraWindow::FindInActiveTab() {
   return true;
 }
 
+void VeyraWindow::RefocusAddressLater(int tab_id) {
+  CefPostDelayedTask(TID_UI,
+                     base::BindOnce(
+                         [](CefRefPtr<VeyraWindow> self, int id) {
+                           if (self->focus_address_for_tab_ != id ||
+                               self->active_tab_id_ != id) {
+                             return;
+                           }
+                           self->focus_address_for_tab_ = 0;
+                           self->FocusAddressField();
+                         },
+                         CefRefPtr<VeyraWindow>(this), tab_id),
+                     300);
+}
+
 void VeyraWindow::FocusActiveTab() {
+  focus_address_for_tab_ = 0;  // The page gets the keys now.
   Tab* tab = ActiveTab();
   if (tab && tab->browser && window_ && window_->IsVisible()) {
     tab->browser->GetHost()->SetFocus(true);
@@ -1196,6 +1235,7 @@ void VeyraWindow::EraseTab(int id) {
 void VeyraWindow::Navigate(const std::string& text, bool force_search) {
   const std::string url = Resolve(text, force_search);
   if (url.empty()) return;
+  focus_address_for_tab_ = 0;  // The page gets the keys once it loads.
   Tab* tab = ActiveTab();
   if (!tab) {
     NewTab(url, true);
@@ -1211,9 +1251,16 @@ void VeyraWindow::Navigate(const std::string& text, bool force_search) {
 
 void VeyraWindow::FocusAddressField() {
   // Take keyboard focus away from the native tab window first.
-  if (Tab* tab = ActiveTab(); tab && tab->browser) {
-    tab->browser->GetHost()->SetFocus(false);
+  Tab* active = ActiveTab();
+  if (active && active->browser) {
+    active->browser->GetHost()->SetFocus(false);
   }
+  // A tab still being created or loading takes the focus back on its own;
+  // remember to undo that (see focus_address_for_tab_).
+  focus_address_for_tab_ =
+      active && (!active->browser || active->loading || !active->main_frame_loaded)
+          ? active->id
+          : 0;
   // The address field lives in the sidebar: show it if Ctrl+Shift+E or full
   // screen hid it (it stays until full screen ends or the user hides it).
   if (sidebar_hidden_ || fullscreen_) {
@@ -1365,7 +1412,14 @@ void VeyraWindow::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
       browser->GetMainFrame()->LoadURL(tab->url);  // Navigated while pending.
     }
     ApplyTabVisibility();
-    if (tab->id == active_tab_id_) FocusActiveTab();
+    if (tab->id == active_tab_id_) {
+      // Ctrl+T / "New tab": the address field keeps the keys.
+      if (focus_address_for_tab_ == tab->id) {
+        FocusAddressField();
+      } else {
+        FocusActiveTab();
+      }
+    }
     // CEF can re-show a just-created hidden child window once; re-assert.
     CefPostDelayedTask(TID_UI,
                        base::BindOnce(&VeyraWindow::ApplyTabVisibility,
@@ -1481,6 +1535,11 @@ void VeyraWindow::OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
   if (Tab* tab = FindTabByBrowser(browser)) {
     tab->loading = is_loading;
     if (!is_loading) NoteLoadFinished(tab);
+    if (!is_loading && focus_address_for_tab_ == tab->id && tab->id == active_tab_id_) {
+      FocusAddressField();          // The first load committed: take the keys back,
+      focus_address_for_tab_ = tab->id;
+      RefocusAddressLater(tab->id);  // and once more right after.
+    }
     tab->can_go_back = can_go_back;
     tab->can_go_forward = can_go_forward;
     ApplyTabVisibility();
@@ -1506,6 +1565,9 @@ bool VeyraWindow::OnPreKeyEvent(CefRefPtr<CefBrowser> browser,
     return owner->OnPreKeyEvent(browser, event, os_event, is_keyboard_shortcut);
   }
   NoteKeyInput(browser, event);  // Sleeping tabs (MEM-002).
+  // Typing into the page itself: the user chose the page, so a late load end
+  // must not move the keys back to the address field.
+  if (focus_address_for_tab_ != 0 && !IsUiBrowser(browser)) focus_address_for_tab_ = 0;
   // Every shortcut goes through the command registry (ARC-006, KEY-001):
   // app/core/veyra_window_commands.cc.
   return HandleShortcut(event, /*pre=*/true, is_keyboard_shortcut);
