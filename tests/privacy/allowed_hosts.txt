@@ -3,11 +3,20 @@
 # One hostname per line, exact match (no wildcards; see docs/NETWORK_ENDPOINTS.md
 # "Change procedure" rule 3). Lines starting with # are comments.
 #
-# This list MUST stay EMPTY until a Veyra-owned runtime endpoint is implemented.
-# An idle fresh profile currently has no reason to contact any host (SC-4). Each
+# Only Veyra-owned runtime endpoints that are implemented belong here.
+# An idle fresh profile may contact only the hosts listed below (SC-4). Each
 # entry added here must, in the same PR, have a row in docs/NETWORK_ENDPOINTS.md
 # (section 1, status "Implemented") with purpose, frequency, data sent and the
 # setting that disables it, plus the SEC-042 checklist in the PR description.
 #
 # Do NOT add Google/Chromium service hosts here to make the test pass: those
 # services must be disabled instead (PRIV-001, PRIV-004).
+
+# R3 (Implemented 2026-11-22): Shields filter-list updates, every 24 h, first
+# check >= 5 min after startup (so a 120 s idle capture sees none of these; a
+# 600 s capture may). Disable: Settings -> Shields -> automatic updates, or
+# --veyra-shields-no-update.
+easylist.to
+secure.fanboy.co.nz
+ublockorigin.github.io
+pgl.yoyo.org

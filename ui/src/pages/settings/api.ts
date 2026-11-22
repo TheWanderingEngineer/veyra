@@ -169,7 +169,21 @@ export const api = {
 
   version: async () => parseVersion(await bridge.call('about.version')),
 
+  /** Raw command for lazily loaded sections with their own data layer (./shieldsApi.ts). */
+  call: (cmd: string, args?: Record<string, unknown>) => bridge.call(cmd, args),
+
+  /** Opens the page's single event subscription (call once); sections add listeners with `onPageEvent`. */
   onEvent(listener: (e: PageEvent) => void): void {
-    bridge.subscribe(listener);
+    bridge.subscribe((e) => {
+      listener(e);
+      for (const l of extra) l(e);
+    });
   },
 };
+
+const extra = new Set<(e: PageEvent) => void>();
+/** Listens for page events in a lazily loaded section. Returns the unsubscribe function. */
+export function onPageEvent(listener: (e: PageEvent) => void): () => void {
+  extra.add(listener);
+  return () => extra.delete(listener);
+}

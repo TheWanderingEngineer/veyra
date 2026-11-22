@@ -1,0 +1,17 @@
+{
+  "format": "veyra-shields-snapshot",
+  "version": 1,
+  "date": 1795319400000,
+  "dateText": "2026-11-22T03:50:00Z",
+  "lists": {
+    "easylist": {"bytes": 2083212, "sha256": "f8cd5e950cebb125cee3671cb773ba5fd2ee7e21a05a028b662a496e719e8141"},
+    "easyprivacy": {"bytes": 1520596, "sha256": "d780ee820a2f77273c1aa1146eeece30377585f741dfb70de07bd784ad68e0b2"},
+    "easylist-cookie": {"bytes": 907601, "sha256": "94a4266fda04756dcddf0b462d1c9a08b4f5d03faade8c129944de6cbe9d57db"},
+    "fanboy-annoyance": {"bytes": 2187517, "sha256": "28b25a0f67dda177e5833ae38ee61c6075bdfb059eb27e6f3b9470a0c849fa7b"},
+    "peter-lowe": {"bytes": 70316, "sha256": "af690ab1e2b1f12849fbe8a363081447bd2193ba935df62158aa6b69b14b7514"},
+    "ubo-filters": {"bytes": 1952056, "sha256": "0e98fff913370123c17fa72c3837d3257f8badf8fe22a91cb025af943ce649df"},
+    "ubo-privacy": {"bytes": 140817, "sha256": "f5cfd434150939124828a4e50fd89f0e8a03388d4b1de3feb9d8f60daec74a1d"},
+    "ubo-unbreak": {"bytes": 178828, "sha256": "807d80ceb515a76cd47741a8f87d8dfa40e46ead10f93c622de65f5fcd36bbf3"},
+    "ubo-quick-fixes": {"bytes": 81950, "sha256": "7b0bb71004575419acae254418de0023879e67ea7118ba49ca8100f772b5c322"}
+  }
+}
