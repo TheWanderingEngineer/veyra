@@ -84,12 +84,29 @@ struct RestoredTab {
   int group_id = 0;     // A RestoredWindow::groups id, 0: none.
 };
 
+// Where a window is on screen (WIN-004): its normal (restored) bounds in
+// screen DIP and whether it is maximized or full screen. A minimized window
+// reports the state it will restore to. width/height 0: unknown.
+struct WindowPlacement {
+  int x = 0;
+  int y = 0;
+  int width = 0;
+  int height = 0;
+  int state = 0;  // 0 normal, 1 maximized, 2 full screen.
+
+  bool valid() const { return width > 0 && height > 0; }
+  bool operator==(const WindowPlacement&) const = default;
+};
+
 struct RestoredWindow {
   std::vector<RestoredTab> tabs;  // In order; pinned tabs first.
   // Groups referenced by |tabs| (ids local to this window; the window code
   // gives them new process-wide ids).
   std::vector<TabGroupInfo> groups;
   int active_index = 0;
+  // Where to put the window (invalid: cascade like a new window). Bounds
+  // off every current monitor are moved onto one.
+  WindowPlacement placement;
 };
 
 enum class NavigationKind {
@@ -241,6 +258,11 @@ class Feature {
   // profile is closed while others stay open): Shutdown() follows, and the
   // window belongs to the profile's saved session, not to "closed" windows.
   virtual void OnWindowClosed(int window_id, bool last_window) {}
+  // A normal (not private) window was created, moved, resized, maximized,
+  // restored or entered/left full screen (WIN-004). Sent once when the
+  // window opens and then on every change (a drag sends many).
+  virtual void OnWindowPlacementChanged(int window_id,
+                                        const WindowPlacement& placement) {}
   // The whole app is about to quit (e.g. macOS Quit closes every window at
   // once): windows closing after this are part of the session, not "closed".
   virtual void OnQuitRequested() {}

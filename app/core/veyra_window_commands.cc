@@ -8,7 +8,8 @@
 // (KEY-003, app/core/palette_window.h) and the sidebar's main menu
 // (commands.run) all run commands by id through RunCommand().
 //
-// Covers: ARC-006, KEY-001, KEY-003, KEY-004, KEY-007, TAB-009, WIN-005
+// Covers: ARC-006, KEY-001, KEY-003, KEY-004, KEY-007, TAB-009, WIN-002, WIN-005,
+// VT-002
 
 #include <algorithm>
 #include <string>
@@ -126,6 +127,21 @@ const std::vector<VeyraWindow::WindowCommand>& VeyraWindow::WindowCommands() {
       {{.id = "window.close", .title = "Close window", .category = "Window",
         .keys = {"Mod+Shift+W"}},
        [](W& w) { if (w.window_) w.window_->Close(); return true; }},
+      // Caption buttons (WIN-002) run these; Windows' own Win+Up/Down stay.
+      {{.id = "window.minimize", .title = "Minimize window", .category = "Window",
+        .keywords = "hide taskbar"},
+       [](W& w) { if (w.window_) w.window_->Minimize(); return w.window_ != nullptr; }},
+      {{.id = "window.maximize", .title = "Maximize or restore window", .category = "Window",
+        .keywords = "zoom restore size"},
+       [](W& w) {
+         if (!w.window_ || w.fullscreen_) return false;
+         if (w.window_->IsMaximized()) {
+           w.window_->Restore();
+         } else {
+           w.window_->Maximize();
+         }
+         return true;
+       }},
       {{.id = "tab.next", .title = "Next tab", .category = "Tabs", .keywords = "switch",
         .win_keys = {"Ctrl+Tab", "Ctrl+PageDown"},
         .mac_keys = {"Ctrl+Tab", "Cmd+Alt+Right", "Cmd+Shift+]"}},
@@ -187,7 +203,13 @@ const std::vector<VeyraWindow::WindowCommand>& VeyraWindow::WindowCommands() {
       {{.id = "location.focus", .title = "Focus address bar", .category = "Navigation",
         .keywords = "omnibox url search location", .keys = {"Mod+L"},
         .win_keys = {"Ctrl+L", "Alt+D", "F6"}},
-       [](W& w) { w.FocusAddressField(); return true; }},
+       [](W& w) {
+         // VT-002: a collapsed tab panel opens over the page while the address
+         // field has the focus (the sidebar closes it again on blur).
+         if (w.sidebar_collapsed_) w.SetSidebarPeek(true);
+         w.FocusAddressField();
+         return true;
+       }},
       {{.id = "palette.open", .title = "Command palette", .category = "Window",
         .keywords = "commands actions", .keys = {"Mod+Shift+P"}},
        [](W& w) { w.OpenPalette(static_cast<int>(PaletteWindow::Mode::kAll)); return true; }},
@@ -203,6 +225,25 @@ const std::vector<VeyraWindow::WindowCommand>& VeyraWindow::WindowCommands() {
          const bool visible = w.ui_view_ && w.ui_view_->IsVisible();
          w.sidebar_hidden_ = visible;
          w.SetSidebarVisible(!visible);
+         return true;
+       }},
+      // VT-002: Ctrl+Shift+E hides the whole sidebar (zen); this collapses
+      // it to the icon rail (pinned tiles and favicons stay visible) or
+      // expands it again. Ctrl+L still reaches the address field either way.
+      {{.id = "tabPanel.toggle", .title = "Toggle tab panel", .category = "Window",
+        .keywords = "collapse expand rail icons vertical tabs sidebar compact",
+        .keys = {"Mod+Shift+,"}},
+       [](W& w) {
+         w.SetSidebarCollapsed(w.sidebar_hidden_ ? w.sidebar_collapsed_ : !w.sidebar_collapsed_);
+         return true;
+       }},
+      {{.id = "tabPanel.toggleExpandOnHover", .title = "Expand collapsed tab panel on hover",
+        .category = "Window", .keywords = "rail peek hover sidebar"},
+       [](W& w) { w.SetExpandOnHover(!w.expand_on_hover_); return true; }},
+      {{.id = "tabPanel.resetWidth", .title = "Reset tab panel width", .category = "Window",
+        .keywords = "sidebar size default"},
+       [](W& w) {
+         w.SetSidebarWidth(window::kSidebarDefaultWidth, /*persist=*/true);
          return true;
        }},
 
@@ -426,6 +467,7 @@ void VeyraWindow::ToggleFullscreen() {
   fullscreen_ = !fullscreen_;
   window_->SetFullscreen(fullscreen_);
   SetSidebarVisible(!fullscreen_ && !sidebar_hidden_);
+  ApplyStripVisibility();
 }
 
 void VeyraWindow::OnWindowFullscreenTransition(CefRefPtr<CefWindow> window,
@@ -436,6 +478,7 @@ void VeyraWindow::OnWindowFullscreenTransition(CefRefPtr<CefWindow> window,
     fullscreen_ = false;
     SetSidebarVisible(!sidebar_hidden_);
   }
+  ApplyStripVisibility();
   OnTabAreaLayoutChanged();
 }
 

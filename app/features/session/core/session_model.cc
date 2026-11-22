@@ -180,6 +180,16 @@ bool SessionModel::WindowClosed(int window_id, bool last_window,
   return true;
 }
 
+bool SessionModel::PlacementChanged(int window_id,
+                                    const SavedPlacement& placement) {
+  Window& w = GetOrAddWindow(window_id);
+  if (w.closing) return false;  // Kept as it was until WindowClosed().
+  const SavedPlacement sane = SanitizePlacement(placement);
+  if (w.placement == sane) return false;
+  w.placement = sane;
+  return true;
+}
+
 // static
 SavedTab SessionModel::ToSavedTab(const Tab& t) {
   SavedTab out;
@@ -205,6 +215,7 @@ SavedWindow SessionModel::ToSaved(const Window& window) {
     out.groups.push_back(SavedGroup{g.id, g.title, g.color, g.collapsed});
   }
   NormalizeGroups(out);
+  out.placement = window.placement;
   return out;
 }
 

@@ -13,7 +13,7 @@ std::unique_ptr<TabContainer> TabContainer::Create(CefWindowHandle) {
 
 void ConfigureTabWindow(CefWindowInfo&, const TabContainer&, bool) {}
 
-void SetTabWindowVisible(CefWindowHandle, bool, const CefSize&) {}
+void SetTabWindowVisible(CefWindowHandle, bool, const CefSize&, int) {}
 
 bool IsTabWindowVisible(CefWindowHandle) { return false; }
 

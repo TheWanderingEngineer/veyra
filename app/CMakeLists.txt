@@ -34,11 +34,16 @@ set(VEYRA_CORE_SRCS
   core/veyra_window.h
   core/veyra_window_commands.cc
   core/veyra_window_errors.cc
+  core/veyra_window_frame.cc
   core/veyra_window_tabs.cc
+  core/window_layout.cc
+  core/window_layout.h
+  core/window_selftest.cc
   platform/network_status.h
   platform/paths.h
   platform/tab_host.h
   platform/update_platform.h
+  platform/window_frame.h
   )
 # Features and services are picked up automatically (app/features/feature.h
 # describes the layout), so parallel feature work never edits this file.
@@ -54,6 +59,7 @@ set(VEYRA_PLATFORM_SRCS_WINDOWS
   platform/win/paths_win.cc
   platform/win/tab_host_win.cc
   platform/win/update_platform_win.cc
+  platform/win/window_frame_win.cc
   )
 set(VEYRA_PLATFORM_SRCS_MAC
   main_mac.mm
@@ -61,6 +67,7 @@ set(VEYRA_PLATFORM_SRCS_MAC
   platform/mac/paths_mac.mm
   platform/mac/tab_host_mac.mm
   platform/mac/update_platform_mac.mm
+  platform/mac/window_frame_mac.mm
   )
 APPEND_PLATFORM_SOURCES(VEYRA_PLATFORM_SRCS)
 

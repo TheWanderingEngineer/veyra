@@ -38,7 +38,6 @@
 namespace veyra {
 namespace {
 
-constexpr int kSidebarWidth = 264;
 constexpr size_t kMaxQueryBytes = 64 * 1024;
 constexpr const char* kNewTabUrl = kNewTabPageUrl;
 
@@ -166,7 +165,8 @@ void ReleasePrivateContext() {
   VLOG(1) << "private: last private window closed, context released";
 }
 
-// Delegate for the sidebar view only: Alloy style (lighter), fixed width.
+// Delegate for the sidebar view only: Alloy style (lighter); its width is
+// the tab panel width (VT-002, app/core/veyra_window_frame.cc).
 class UiViewDelegate : public CefBrowserViewDelegate {
  public:
   explicit UiViewDelegate(VeyraWindow* window) : window_(window) {}
@@ -181,7 +181,9 @@ class UiViewDelegate : public CefBrowserViewDelegate {
   CefSize GetPreferredSize(CefRefPtr<CefView> view) override {
     // Height must be non-zero: CEF ignores "empty" sizes. The box layout
     // stretches the sidebar to the window height anyway.
-    return CefSize(kSidebarWidth, 600);
+    return CefSize(window_ ? window_->SidebarLayoutWidth()
+                           : window::kSidebarDefaultWidth,
+                   600);
   }
 
  private:
@@ -342,6 +344,7 @@ void VeyraWindow::OnWindowActivationChanged(CefRefPtr<CefWindow> window,
     if (is_private_) SyncPrivateColorScheme(profile_->context());
     RefreshExtensions(/*force=*/false);
   }
+  UpdateChromeColors();  // Inactive windows dim their caption.
 }
 
 VeyraWindow::VeyraWindow(std::vector<std::string> urls, int active_index,
@@ -419,16 +422,14 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
                                                nullptr, nullptr,
                                                ui_view_delegate_);
   tab_area_ = CefPanel::CreatePanel(new TabAreaDelegate(this));
-
-  CefBoxLayoutSettings box;
-  box.horizontal = true;
-  CefRefPtr<CefBoxLayout> layout = window_->SetToBoxLayout(box);
-  window_->AddChildView(ui_view_);
-  window_->AddChildView(tab_area_);
-  layout->SetFlexForView(ui_view_, 0);
-  layout->SetFlexForView(tab_area_, 1);
+  // Sidebar | (title strip / tab area), WIN-002 / VT-002.
+  BuildChromeLayout();
+  // Veyra's own title area before the first paint where the handle exists
+  // already (else right after showing).
+  InstallFrame();
 
   window_->Show();
+  InstallFrame();
   window_->Layout();
   // PRF-004: windows of other profiles get their own taskbar group.
   if (!profile_->is_default()) {
@@ -443,6 +444,10 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
     LOG(ERROR) << "Native tab hosting is not available on this platform yet";
   }
   OnTabAreaLayoutChanged();
+  // WIN-004: a window saved in full screen comes back in full screen.
+  if (initial_show_state_ == window::ShowState::kFullscreen && !fullscreen_) {
+    ToggleFullscreen();
+  }
 
   CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
   // Restored, feature-opened or moved tabs: the URLs come from Veyra itself.
@@ -489,6 +494,15 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
     LOG(WARNING) << "TABSTEST start";
     CefPostDelayedTask(TID_UI,
                        base::BindOnce(&VeyraWindow::RunTabsTestStep,
+                                      CefRefPtr<VeyraWindow>(this), 0),
+                       3000);
+  }
+  ReportPlacement();
+  if (cl->HasSwitch("veyra-window-test") && !is_private_ && g_window_count == 1) {
+    window_test_phase_ = cl->GetSwitchValue("veyra-window-test").ToString();
+    LOG(WARNING) << "WINDOWTEST start " << window_test_phase_;
+    CefPostDelayedTask(TID_UI,
+                       base::BindOnce(&VeyraWindow::RunWindowTestStep,
                                       CefRefPtr<VeyraWindow>(this), 0),
                        3000);
   }
@@ -944,6 +958,9 @@ void VeyraWindow::OnWindowDestroyed(CefRefPtr<CefWindow> window) {
              open.end());
   events_callback_ = nullptr;
   tab_container_.reset();
+  frame_.reset();
+  strip_title_ = minimize_button_ = maximize_button_ = close_button_ = nullptr;
+  title_strip_ = content_ = nullptr;
   ui_view_ = nullptr;
   ui_view_delegate_ = nullptr;
   tab_area_ = nullptr;
@@ -978,6 +995,8 @@ void VeyraWindow::OnWindowDestroyed(CefRefPtr<CefWindow> window) {
 }
 
 bool VeyraWindow::CanClose(CefRefPtr<CefWindow> window) {
+  // WIN-004: the next new window of the profile opens where this one was.
+  if (!closing_) SaveLastPlacement();
   // Standard CEF close flow: ask every browser to close (running unload
   // handlers); the window closes once all of them are gone.
   closing_ = true;
@@ -1002,15 +1021,6 @@ void VeyraWindow::RetryWindowClose() {
   if (closing_ && window_) window_->Close();
 }
 
-CefRect VeyraWindow::GetInitialBounds(CefRefPtr<CefWindow> window) {
-  CefRefPtr<CefDisplay> display = CefDisplay::GetPrimaryDisplay();
-  const CefRect area = display ? display->GetWorkArea() : CefRect(0, 0, 1366, 768);
-  const int width = std::min(1320, area.width - 40);
-  const int height = std::min(860, area.height - 40);
-  return CefRect(area.x + (area.width - width) / 2,
-                 area.y + (area.height - height) / 2, width, height);
-}
-
 cef_runtime_style_t VeyraWindow::GetWindowRuntimeStyle() {
   // The window hosts only the Alloy sidebar BrowserView; Chrome-style tabs
   // are native child windows, so the window itself can stay Alloy.
@@ -1022,20 +1032,21 @@ cef_runtime_style_t VeyraWindow::GetWindowRuntimeStyle() {
 
 void VeyraWindow::OnTabAreaLayoutChanged() {
   if (!tab_container_ || !tab_area_) return;
-  tab_container_->SetBounds(tab_area_->GetBoundsInScreen());
+  tab_container_->SetBounds(ClientRectPx(tab_area_));
   if (Tab* active = ActiveTab(); active && active->browser && !active->closing) {
     platform::SetTabWindowVisible(active->browser->GetHost()->GetWindowHandle(),
-                                  true, tab_container_->size());
+                                  true, TabWindowSize(), -TabOverlayPx());
   }
 }
 
 void VeyraWindow::ApplyTabVisibility() {
   if (!tab_container_) return;
-  const CefSize size = tab_container_->size();
+  const CefSize size = TabWindowSize();
+  const int offset = -TabOverlayPx();
   for (const auto& tab : tabs_) {
     if (!tab->browser || tab->closing) continue;
     platform::SetTabWindowVisible(tab->browser->GetHost()->GetWindowHandle(),
-                                  tab->id == active_tab_id_, size);
+                                  tab->id == active_tab_id_, size, offset);
   }
 }
 
@@ -1105,6 +1116,8 @@ void VeyraWindow::UpdateWindowTitle() {
     title += " - " + entry->name;
   }
   window_->SetTitle(title);
+  // The strip shows the page title only (the taskbar has the full title).
+  SetStripTitle(tab ? tab->title : std::string());
 }
 
 void VeyraWindow::ZoomActiveTab(int delta) {
@@ -1723,6 +1736,7 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
     events_callback_ = callback;
     events_query_id_ = query_id;
     PushState();
+    PushLayout();
     PushExtensions();
     RefreshExtensions(/*force=*/true);
     return true;  // Kept open; Success() is called once per event.
@@ -1843,6 +1857,9 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
     RefreshExtensions(/*force=*/true);
   } else if (cmd == "commands.run" || cmd == "palette.open") {
     return HandleCommandBridge(cmd, args, callback);
+  } else if (cmd.rfind("sidebar.", 0) == 0 || cmd == "frame.colors") {
+    // Tab panel and title area (app/core/veyra_window_frame.cc); they reply.
+    return HandleFrameCommand(cmd, args, callback);
   } else if (cmd.rfind("tabs.", 0) == 0 || cmd.rfind("groups.", 0) == 0) {
     // Tab strip commands (app/core/veyra_window_tabs.cc); they reply.
     if (HandleTabStripCommand(cmd, args, callback)) return true;

@@ -1,6 +1,7 @@
 // Plain data types and URL rules shared by the session model, the session
 // store and the session feature. CEF-free (unit tested).
-// Covers: SES-001, SES-002, SES-003, STR-001, STR-002, PIN-002, GRP-001, MEM-006
+// Covers: SES-001, SES-002, SES-003, STR-001, STR-002, PIN-002, GRP-001, MEM-006,
+// WIN-004
 
 #pragma once
 
@@ -55,10 +56,25 @@ struct SavedTab {
   bool operator==(const SavedTab&) const = default;
 };
 
+// Where a window was (WIN-004, schema v3): normal bounds in screen DIP and
+// its show state (0 normal, 1 maximized, 2 full screen). width/height 0:
+// unknown (older snapshots); the window then opens like a new one.
+struct SavedPlacement {
+  int x = 0;
+  int y = 0;
+  int width = 0;
+  int height = 0;
+  int state = 0;
+
+  bool valid() const;
+  bool operator==(const SavedPlacement&) const = default;
+};
+
 struct SavedWindow {
   std::vector<SavedTab> tabs;  // In tab order.
   int active_index = 0;        // Index into |tabs|.
   std::vector<SavedGroup> groups;  // Groups used by |tabs|, in tab order.
+  SavedPlacement placement;
 
   bool operator==(const SavedWindow&) const = default;
 };
@@ -109,6 +125,8 @@ inline constexpr size_t kMaxSavedTitleLength = 1024;
 // Favicons are kept only as small PNG data URLs (16/32 px).
 inline constexpr size_t kMaxSavedFaviconLength = 8 * 1024;
 inline constexpr size_t kMaxSavedGroupTitleLength = 128;
+// Window bounds beyond this are corrupt data (placement is then dropped).
+inline constexpr int kMaxPlacementExtent = 100000;
 
 std::string_view StartupModeName(StartupMode mode);
 std::optional<StartupMode> ParseStartupMode(std::string_view name);
@@ -140,5 +158,8 @@ bool IsKnownGroupColor(std::string_view color);
 // tab order and drops references to unknown groups. Pinned tabs never keep
 // a group.
 void NormalizeGroups(SavedWindow& window);
+// Keeps a placement only if it is plausible (positive size, coordinates and
+// size within kMaxPlacementExtent, known state); else resets it to unknown.
+SavedPlacement SanitizePlacement(const SavedPlacement& placement);
 
 }  // namespace veyra::session

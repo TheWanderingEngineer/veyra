@@ -51,6 +51,9 @@ Behavior:
 - `reopen` opens a closed tab as a new foreground tab in the most recently active window, or a closed window as
   a new window, and removes it from the list. Ctrl+Shift+T does the same for the newest entry.
 - `setStartup` without `pages` keeps the stored page list (switching modes does not lose it).
+- Saved per window (schema v3, WIN-004): its normal bounds in screen DIP and whether it was maximized or full screen
+  (`Feature::OnWindowPlacementChanged`). Restored windows and reopened closed windows open there; bounds off every
+  current monitor are moved onto one; sessions saved before v3 (no placement) open like new windows (cascade).
 - Saved per tab (schema v2): URL, title, pinned state (PIN-002), group, and the favicon as a small PNG data URL (for
   the placeholder); per window: its groups with name, color and collapsed state (GRP-001). The window code reports
   order, pinned state, groups and favicons through `Feature::OnTabStripChanged`; a tab moved to another window keeps

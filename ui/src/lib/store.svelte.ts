@@ -3,7 +3,7 @@
 import { tick } from 'svelte';
 import { connect, type Bridge } from './bridge';
 import { enableMotion } from './motion';
-import type { CommandArgs, CommandName, Extension, NavState, ProfileInfo, Tab, TabGroup } from './types';
+import type { CommandArgs, CommandName, Extension, NavState, PanelLayout, ProfileInfo, Tab, TabGroup } from './types';
 
 class UiState {
   /** True once the first snapshot has arrived. */
@@ -22,6 +22,10 @@ class UiState {
   /** The window's profile (PRF-003); null until a snapshot carries it. */
   profile: ProfileInfo | null = $state.raw(null);
   profileCount = $state(1);
+  /** Tab panel layout (VT-002) from the `layout` event. */
+  layout: PanelLayout = $state.raw({ collapsed: false, peek: false, expandOnHover: false, width: 264, inset: 0 });
+  /** Icon-only rail: collapsed and not peeking. Mirrored to `<html data-rail>` for styles/rail.css. */
+  rail = $derived(this.layout.collapsed && !this.layout.peek);
 }
 
 export const ui = new UiState();
@@ -96,6 +100,11 @@ export async function start(): Promise<void> {
       ui.extensions = e.data.items;
     } else if (e.event === 'focusAddress') {
       for (const listener of focusAddressListeners) listener();
+    } else if (e.event === 'layout') {
+      ui.layout = e.data;
+      document.documentElement.toggleAttribute('data-rail', ui.rail);
+      // The rail styles are a lazy chunk: most people never collapse the panel.
+      if (ui.rail) void import('../styles/rail.css');
     }
   }, (name, data) => {
     for (const listener of featureListeners.get(name) ?? []) listener(data);

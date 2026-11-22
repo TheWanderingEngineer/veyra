@@ -13,7 +13,8 @@
 //    are kept, and only the newest kMaxSnapshots overall (SES-002: last 3).
 //  - closed_items/closed_tabs: the recently-closed list (replaced per save).
 //  - settings/startup_pages: startup mode (STR-001).
-// Covers: SES-001, SES-002, SES-003, STR-001, PIN-002, GRP-001, MEM-006
+// Covers: SES-001, SES-002, SES-003, STR-001, PIN-002, GRP-001, MEM-006,
+// WIN-004 (window placement, schema v3)
 
 #pragma once
 

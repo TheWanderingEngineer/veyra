@@ -154,4 +154,18 @@ void NormalizeGroups(SavedWindow& window) {
   window.groups = std::move(groups);
 }
 
+bool SavedPlacement::valid() const { return width > 0 && height > 0; }
+
+SavedPlacement SanitizePlacement(const SavedPlacement& p) {
+  const auto in_range = [](int v) {
+    return v > -kMaxPlacementExtent && v < kMaxPlacementExtent;
+  };
+  if (p.width <= 0 || p.height <= 0 || p.width > kMaxPlacementExtent ||
+      p.height > kMaxPlacementExtent || !in_range(p.x) || !in_range(p.y) ||
+      p.state < 0 || p.state > 2) {
+    return SavedPlacement{};
+  }
+  return p;
+}
+
 }  // namespace veyra::session

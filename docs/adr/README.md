@@ -16,6 +16,7 @@ Major technical decisions for Veyra are recorded here (requirements 0.6 rule 8).
 | [0008](0008-safe-browsing-mode.md) | Safe Browsing mode | Proposed | Phase 6 |
 | [0009](0009-cpp-dependency-management.md) | C++ dependency management | Proposed | Phase 1 |
 | [0011](0011-profiles.md) | Multiple profiles | **Accepted** | (decided 2026-11-22) |
+| [0012](0012-custom-window-frame.md) | Custom window frame (title area, caption buttons, Snap Layouts) | Proposed (implemented for Windows) | Phase 2 |
 
 ADR numbers match the `ADR-NNN` IDs in requirements Section 30.1 (ADR-001 = `0001-…`).
 
