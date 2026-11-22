@@ -122,6 +122,16 @@ class VeyraWindow : public CefWindowDelegate,
                             bool is_loading,
                             bool can_go_back,
                             bool can_go_forward) override;
+  // UI-040: main-frame load failures show veyra://error/ in place of
+  // Chromium's error page (app/core/veyra_window_errors.cc).
+  void OnLoadEnd(CefRefPtr<CefBrowser> browser,
+                 CefRefPtr<CefFrame> frame,
+                 int httpStatusCode) override;
+  void OnLoadError(CefRefPtr<CefBrowser> browser,
+                   CefRefPtr<CefFrame> frame,
+                   ErrorCode errorCode,
+                   const CefString& errorText,
+                   const CefString& failedUrl) override;
 
   // CefKeyboardHandler
   bool OnPreKeyEvent(CefRefPtr<CefBrowser> browser,
@@ -215,6 +225,14 @@ class VeyraWindow : public CefWindowDelegate,
     bool can_go_forward = false;
     bool closing = false;           // Close requested by Veyra.
     bool activated_once = false;    // OnTabActivated sent at least once.
+    // Themed error pages (UI-040, app/core/veyra_window_errors.cc).
+    std::string error_page_allowed;   // The one veyra://error URL Veyra may
+                                      // load next in this tab (one-shot).
+    CefRefPtr<CefFrame> error_frame;  // Chromium's error page to replace.
+    int error_seq = 0;                // Invalidates pending fallbacks.
+    bool main_frame_loaded = false;   // OnLoadEnd since the last OnLoadStart.
+    int error_pages_shown = 0;        // Tests: error pages reached.
+    std::string last_failed_url;      // Tests: URL of the last failure.
   };
 
   friend class WindowFeatureHost;
@@ -242,6 +260,29 @@ class VeyraWindow : public CefWindowDelegate,
   void PushExtensions();
   void OpenExtensionPopup(const std::string& id);
   bool CheckTabsForSelfTest(const char* label, size_t expected_tabs);
+
+  // Error pages (UI-040, app/core/veyra_window_errors.cc).
+  // OnBeforeBrowse for a tab's main frame: true if the error page logic
+  // decided (|*cancel| says whether to cancel the navigation).
+  bool HandleErrorPageNavigation(Tab* tab, const std::string& url,
+                                 unsigned transition_type, bool is_redirect,
+                                 bool* cancel);
+  // Turns Chromium's committed error page into veyra://error (replacing the
+  // history entry); falls back to a plain load if that did not happen.
+  void ReplaceWithErrorPage(int tab_id, int seq);
+  void ErrorPageFallback(int tab_id, int seq);
+  // Reload/Retry while a tab shows veyra://error: loads the failed URL again
+  // (crashed pages: goes back to the crashed entry).
+  void RetryErrorPage(int tab_id);
+  // True if |browser|'s main frame shows veyra://error.
+  static bool ShowsErrorPage(CefRefPtr<CefBrowser> browser);
+  // The tab's renderer died: shows the "This page crashed" page.
+  void ShowCrashedPage(Tab* tab, TerminationStatus status, int error_code);
+  // --veyra-self-test: error page checks, then continues with |next_step|.
+  void RunErrorPageSelfTestStep(int step, int next_step);
+  int self_test_error_tab_id_ = 0;
+  int self_test_crash_tab_id_ = 0;
+  int self_test_error_count_ = 0;
 
   Tab* ActiveTab();
   Tab* FindTabByBrowser(CefRefPtr<CefBrowser> browser);

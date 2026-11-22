@@ -426,7 +426,7 @@
 | SEC-002 | P0 | Site isolation always enabled | In Progress | Win, Mac | — | Phase 1 (Win): chrome://process-internals shows Site Per Process (manual); CI check to add |
 | SEC-003 | P0 | No dangerous switches in release | In Progress | Win, Mac | tests/security/scan_forbidden_switches.ps1 + check_sandbox.ps1 | Phase 1: static scan + runtime command-line check pass; scan runs in CI |
 | SEC-004 | P0 | Chromium certificate verification only | Planned | Win, Mac | — |  |
-| SEC-005 | P0 | Chromium-style certificate interstitials | Planned | Win, Mac | — |  |
+| SEC-005 | P0 | Chromium-style certificate interstitials | In Progress | Win, Mac | tests/unit/error_pages_test.cc; manual | Win: OnCertificateError is not overridden; Veyra's error pages skip every certificate/pinning error, so Chromium's interstitial stays (verified with self-signed.badssl.com). HSTS no-bypass not yet verified |
 | SEC-006 | P0 | Web/extensions cannot reach Veyra internals | Planned | Win, Mac | — |  |
 | SEC-007 | P0 | Strict CSP on internal pages | Planned | Win, Mac | — |  |
 | SEC-008 | P0 | No remote code execution paths | Planned | Win, Mac | — |  |
@@ -788,9 +788,9 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| UI-040 | P0 | Themed network error pages | Planned | Win, Mac | — |  |
-| UI-041 | P0 | Distinct security interstitials | Planned | Win, Mac | — |  |
-| UI-042 | P1 | Offline indicator | Planned | Win, Mac | — |  |
+| UI-040 | P0 | Themed network error pages | In Progress | Win, Mac | tests/unit/error_pages_test.cc; veyra --veyra-self-test (error-page, error-retry, error-history-*, crashed-page, crashed-retry) | Win: veyra://error replaces Chromium's error page in place (location.replace, so Back/Forward skip the failure); address bar and features keep the failed URL; Retry/Reload/F5 reload it; kinds offline, dns, connection, timeout, ssl, generic + crashed tab page. ERR_ABORTED, cert errors, blocked-by-client/admin, cache-miss keep Chromium behavior. No "diagnostics" action yet. Mac not built |
+| UI-041 | P0 | Distinct security interstitials | In Progress | Win, Mac | tests/unit/error_pages_test.cc (cert errors never replaced); manual | Win: Chromium's own certificate interstitial (red, "Back to safety" default, "Advanced" to proceed) is shown unchanged; verified manually 2026-11-22 with https://self-signed.badssl.com/ (expired.badssl.com was reset by the network here). Gap: the sidebar shows a lock for any https URL, also on the interstitial (IsSecureUrl is URL-based) |
+| UI-042 | P1 | Offline indicator | In Progress | Win | manual | Win: "Offline" badge in the sidebar footer from NotifyNetworkConnectivityHintChange (network feature, docs/bridge/network.md); online state verified, offline state not yet verified on a disconnected machine. Mac: stub. Cache labelling not built |
 
 ## 22.11 Main Menu
 
