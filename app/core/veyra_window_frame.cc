@@ -1,0 +1,653 @@
+// Window chrome of a VeyraWindow (kept out of veyra_window.cc): Veyra's own
+// title area with caption buttons (WIN-002, WIN-003, OSW-002), its colors
+// following the theme (OSW-001), window placement saved and restored
+// (WIN-004) and the resizable / collapsible vertical tab panel (VT-002).
+// Decision record: docs/adr/0012-custom-window-frame.md.
+//
+// Layout (Views):
+//   window ── BoxLayout horizontal
+//     ├─ ui_view_   sidebar BrowserView (width: SidebarLayoutWidth())
+//     └─ content_   BoxLayout vertical
+//          ├─ title_strip_  page title + caption buttons (kStripHeight)
+//          └─ tab_area_     placeholder the native tab container follows
+// The platform layer (app/platform/window_frame.h) removes the OS caption
+// and asks FrameHitTest() what each point is: the strip and the sidebar's
+// -webkit-app-region: drag areas move the window, the buttons are
+// HTMINBUTTON / HTMAXBUTTON (Snap Layouts) / HTCLOSE.
+//
+// Covers: WIN-002, WIN-003, WIN-004, VT-002, VT-004, OSW-001, OSW-002, PLT-007
+
+#include <algorithm>
+#include <cmath>
+
+#include "app/core/profile_hub.h"
+#include "app/core/veyra_window.h"
+#include "app/services/prefs/prefs.h"
+#include "include/base/cef_callback.h"
+#include "include/base/cef_logging.h"
+#include "include/cef_image.h"
+#include "include/views/cef_box_layout.h"
+#include "include/views/cef_display.h"
+#include "include/wrapper/cef_closure_task.h"
+#include "include/wrapper/cef_helpers.h"
+
+namespace veyra {
+namespace {
+
+using window::FrameHit;
+
+// Per-profile prefs (UI state, not settings: no settings page entry).
+constexpr char kSidebarWidthPref[] = "window.sidebarWidth";
+constexpr char kSidebarCollapsedPref[] = "window.sidebarCollapsed";
+constexpr char kExpandOnHoverPref[] = "window.sidebarExpandOnHover";
+constexpr char kLastPlacementPref[] = "window.lastPlacement";
+
+// Scale factors the caption glyph bitmaps are drawn for (Views picks the
+// closest representation).
+constexpr float kGlyphScales[] = {1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.5f, 3.0f};
+constexpr char kTitleFont[] = "Segoe UI Variable Text, Segoe UI, system-ui, 12px";
+
+// Windows 11 close button red (hover; pressed is the same at 90 %).
+constexpr uint32_t kCloseRed = 0xFFC42B1C;
+constexpr uint32_t kWhite = 0xFFFFFFFF;
+
+// Before the sidebar reports its computed colors: the token values of
+// ui/src/styles/tokens.css (--bg, --text-primary) and private.css.
+constexpr uint32_t kLightBg = 0xFFF7F7FA, kLightText = 0xFF13121A;
+constexpr uint32_t kDarkBg = 0xFF13121A, kDarkText = 0xFFF7F7FA;
+constexpr uint32_t kPrivateLightBg = 0xFFF3ECFA, kPrivateLightText = 0xFF1F1029;
+constexpr uint32_t kPrivateDarkBg = 0xFF1A1020, kPrivateDarkText = 0xFFF6EFFF;
+
+bool IsDarkColor(uint32_t argb) {
+  // Relative luminance, sRGB approximated (good enough to pick a mode).
+  const double r = ((argb >> 16) & 0xFF) / 255.0;
+  const double g = ((argb >> 8) & 0xFF) / 255.0;
+  const double b = (argb & 0xFF) / 255.0;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.45;
+}
+
+prefs::Prefs& WindowPrefs(BrowserProfile* profile) {
+  prefs::Prefs& prefs = profile->prefs();
+  if (!prefs.IsRegistered(kSidebarWidthPref)) {
+    prefs.Register(kSidebarWidthPref, int64_t{window::kSidebarDefaultWidth});
+    prefs.Register(kSidebarCollapsedPref, false);
+    prefs.Register(kExpandOnHoverPref, false);
+    prefs.Register(kLastPlacementPref, std::string());
+  }
+  return prefs;
+}
+
+window::Rect ToRect(const CefRect& r) { return {r.x, r.y, r.width, r.height}; }
+CefRect ToCefRect(const window::Rect& r) { return CefRect(r.x, r.y, r.width, r.height); }
+
+// A caption glyph in |argb| for every scale (window_layout.h draws them; the
+// last few are cached since hover changes ask again and again).
+CefRefPtr<CefImage> GlyphImage(window::CaptionGlyph glyph, uint32_t argb) {
+  struct Entry {
+    window::CaptionGlyph glyph;
+    uint32_t argb;
+    CefRefPtr<CefImage> image;
+  };
+  // Never destroyed: CEF objects must not be released after CefShutdown.
+  static auto* const cache = new std::vector<Entry>();
+  for (const Entry& e : *cache) {
+    if (e.glyph == glyph && e.argb == argb) return e.image;
+  }
+  CefRefPtr<CefImage> image = CefImage::CreateImage();
+  for (float scale : kGlyphScales) {
+    const int size = window::CaptionGlyphPixels(scale);
+    const std::vector<uint32_t> pixels =
+        window::DrawCaptionGlyph(glyph, size, window::CaptionGlyphStroke(scale), argb);
+    image->AddBitmap(scale, size, size, CEF_COLOR_TYPE_BGRA_8888,
+                     CEF_ALPHA_TYPE_PREMULTIPLIED, pixels.data(), pixels.size() * 4);
+  }
+  if (cache->size() >= 16) cache->erase(cache->begin());
+  cache->push_back({glyph, argb, image});
+  return image;
+}
+
+// Work areas of every display in screen DIP, the primary display first.
+std::vector<window::Rect> WorkAreas() {
+  std::vector<window::Rect> out;
+  if (CefRefPtr<CefDisplay> primary = CefDisplay::GetPrimaryDisplay()) {
+    out.push_back(ToRect(primary->GetWorkArea()));
+  }
+  std::vector<CefRefPtr<CefDisplay>> displays;
+  CefDisplay::GetAllDisplays(displays);
+  for (const auto& d : displays) {
+    const window::Rect wa = ToRect(d->GetWorkArea());
+    if (std::find(out.begin(), out.end(), wa) == out.end()) out.push_back(wa);
+  }
+  if (out.empty()) out.push_back({0, 0, 1366, 728});
+  return out;
+}
+
+// Views reset a view's colors when the theme changes
+// (CefViewDelegate::OnThemeChanged): the window paints its strip again once
+// the change has gone through the whole hierarchy.
+void RepaintChromeLater(int window_id) {
+  CefPostTask(TID_UI, base::BindOnce(
+                          [](int id) {
+                            if (VeyraWindow* w = VeyraWindow::FromId(id)) w->RepaintChrome();
+                          },
+                          window_id));
+}
+
+class StripDelegate : public CefPanelDelegate {
+ public:
+  explicit StripDelegate(int window_id) : window_id_(window_id) {}
+  void OnThemeChanged(CefRefPtr<CefView> view) override { RepaintChromeLater(window_id_); }
+
+ private:
+  const int window_id_;
+  IMPLEMENT_REFCOUNTING(StripDelegate);
+};
+
+// Caption buttons and the title are not focusable and get no client mouse
+// events (the frame answers HT* codes over them); presses arrive through
+// OnCaptionButtonClicked instead.
+class CaptionButtonDelegate : public CefButtonDelegate {
+ public:
+  explicit CaptionButtonDelegate(int window_id) : window_id_(window_id) {}
+  void OnButtonPressed(CefRefPtr<CefButton> button) override {}
+  void OnThemeChanged(CefRefPtr<CefView> view) override { RepaintChromeLater(window_id_); }
+
+ private:
+  const int window_id_;
+  IMPLEMENT_REFCOUNTING(CaptionButtonDelegate);
+};
+
+}  // namespace
+
+// ---------------------------------------------------------------------------
+// Layout
+
+void VeyraWindow::BuildChromeLayout() {
+  prefs::Prefs& prefs = WindowPrefs(profile_);
+  sidebar_width_ = window::ClampSidebarWidth(prefs.GetInt(kSidebarWidthPref));
+  sidebar_collapsed_ = prefs.GetBool(kSidebarCollapsedPref);
+  expand_on_hover_ = prefs.GetBool(kExpandOnHoverPref);
+
+  content_ = CefPanel::CreatePanel(nullptr);
+  CefBoxLayoutSettings vertical;
+  vertical.horizontal = false;
+  CefRefPtr<CefBoxLayout> content_layout = content_->SetToBoxLayout(vertical);
+
+  title_strip_ = CefPanel::CreatePanel(new StripDelegate(window_id_));
+  CefBoxLayoutSettings row;
+  row.horizontal = true;
+  row.cross_axis_alignment = CEF_AXIS_ALIGNMENT_STRETCH;
+  CefRefPtr<CefBoxLayout> strip_layout = title_strip_->SetToBoxLayout(row);
+  CefRefPtr<CefButtonDelegate> delegate = new CaptionButtonDelegate(window_id_);
+  strip_title_ = CefLabelButton::CreateLabelButton(delegate, CefString());
+  strip_title_->SetFontList(kTitleFont);
+  strip_title_->SetHorizontalAlignment(CEF_HORIZONTAL_ALIGNMENT_LEFT);
+  strip_title_->SetEnabled(false);  // Text only; never takes events.
+  strip_title_->SetFocusable(false);
+  strip_title_->SetInkDropEnabled(false);
+  strip_title_->SetMinimumSize(CefSize(0, window::kStripHeight));
+  title_strip_->AddChildView(strip_title_);
+  strip_layout->SetFlexForView(strip_title_, 1);
+  if (platform::DrawsOwnCaptionButtons()) {
+    auto make = [&](const char* name) {
+      // Image only (UpdateChromeColors draws the glyph in the theme color).
+      CefRefPtr<CefLabelButton> b = CefLabelButton::CreateLabelButton(delegate, CefString());
+      b->SetHorizontalAlignment(CEF_HORIZONTAL_ALIGNMENT_CENTER);
+      b->SetFocusable(false);
+      b->SetInkDropEnabled(false);
+      b->SetAccessibleName(name);
+      const CefSize size(window::kCaptionButtonWidth, window::kStripHeight);
+      b->SetMinimumSize(size);
+      b->SetMaximumSize(size);
+      title_strip_->AddChildView(b);
+      return b;
+    };
+    minimize_button_ = make("Minimize");
+    maximize_button_ = make("Maximize");
+    close_button_ = make("Close");
+  }
+  content_->AddChildView(title_strip_);
+  content_->AddChildView(tab_area_);
+  content_layout->SetFlexForView(title_strip_, 0);
+  content_layout->SetFlexForView(tab_area_, 1);
+
+  CefBoxLayoutSettings box;
+  box.horizontal = true;
+  CefRefPtr<CefBoxLayout> layout = window_->SetToBoxLayout(box);
+  window_->AddChildView(ui_view_);
+  window_->AddChildView(content_);
+  layout->SetFlexForView(ui_view_, 0);
+  layout->SetFlexForView(content_, 1);
+
+  // Colors until the sidebar reports its own (frame.colors): the theme
+  // setting, else the OS preference.
+  const std::string theme = profile_->prefs().GetString("appearance.theme");
+  const bool dark = theme == "dark" || (theme != "light" && platform::SystemPrefersDark());
+  if (is_private_) {
+    chrome_bg_ = dark ? kPrivateDarkBg : kPrivateLightBg;
+    chrome_text_ = dark ? kPrivateDarkText : kPrivateLightText;
+  } else {
+    chrome_bg_ = dark ? kDarkBg : kLightBg;
+    chrome_text_ = dark ? kDarkText : kLightText;
+  }
+  UpdateChromeColors();
+}
+
+void VeyraWindow::InstallFrame() {
+  if (!window_ || frame_) return;
+  frame_ = platform::WindowFrame::Install(window_->GetWindowHandle(), this);
+  if (frame_) frame_->SetDarkMode(IsDarkColor(chrome_bg_));
+  LOG(INFO) << "window " << window_id_ << " DPI awareness: "
+            << platform::DescribeDpiAwareness(window_->GetWindowHandle());
+}
+
+bool VeyraWindow::IsFrameless(CefRefPtr<CefWindow> window) {
+  return platform::UseFramelessCefWindow();
+}
+
+bool VeyraWindow::WithStandardWindowButtons(CefRefPtr<CefWindow> window) {
+  return true;  // macOS traffic lights (ignored elsewhere).
+}
+
+bool VeyraWindow::GetTitlebarHeight(CefRefPtr<CefWindow> window,
+                                    float* titlebar_height) {
+  if (!platform::UseFramelessCefWindow()) return false;
+  // macOS: traffic lights centered in the sidebar's top row (36 DIP).
+  *titlebar_height = 36.0f;
+  return true;
+}
+
+int VeyraWindow::SidebarLayoutWidth() const {
+  if (sidebar_collapsed_ && !sidebar_peek_) return window::kRailWidth;
+  return sidebar_width_;
+}
+
+int VeyraWindow::TabOverlayPx() const {
+  if (!sidebar_collapsed_ || !sidebar_peek_ || !window_ || !ui_view_ ||
+      !ui_view_->IsVisible()) {
+    return 0;
+  }
+  // Exactly how far the tab area moved right (same rounding as ClientRectPx).
+  const float s = DeviceScale();
+  return static_cast<int>(std::lround(sidebar_width_ * s) - std::lround(window::kRailWidth * s));
+}
+
+CefSize VeyraWindow::TabWindowSize() const {
+  if (!tab_container_) return CefSize();
+  CefSize size = tab_container_->size();
+  size.width += TabOverlayPx();
+  return size;
+}
+
+void VeyraWindow::ApplySidebarLayout() {
+  if (!window_ || !ui_view_) return;
+  // The sidebar's preferred width changed: let the box layout ask again.
+  ui_view_->InvalidateLayout();
+  window_->Layout();
+  OnTabAreaLayoutChanged();
+  PushLayout();
+}
+
+void VeyraWindow::ApplyStripVisibility() {
+  if (!title_strip_ || !window_) return;
+  const bool visible = !fullscreen_ && !window_->IsFullscreen();
+  if (title_strip_->IsVisible() == visible) return;
+  title_strip_->SetVisible(visible);
+  content_->Layout();
+  OnTabAreaLayoutChanged();
+}
+
+void VeyraWindow::SetStripTitle(const std::string& title) {
+  if (strip_title_) strip_title_->SetText(title);
+}
+
+// ---------------------------------------------------------------------------
+// Colors (OSW-001)
+
+void VeyraWindow::RepaintChrome() {
+  // A theme change resets fonts and colors of every view.
+  if (strip_title_) strip_title_->SetFontList(kTitleFont);
+  UpdateChromeColors();
+}
+
+void VeyraWindow::UpdateChromeColors() {
+  if (!title_strip_) return;
+  title_strip_->SetBackgroundColor(chrome_bg_);
+  // Inactive windows dim their caption like Windows does.
+  const bool active = !window_ || window_->IsActive();
+  const uint32_t glyph = active ? chrome_text_ : window::WithAlpha(chrome_text_, 0x73);
+  strip_title_->SetTextColor(CEF_BUTTON_STATE_DISABLED,
+                             window::WithAlpha(chrome_text_, active ? 0xB3 : 0x73));
+  strip_title_->SetBackgroundColor(window::WithAlpha(chrome_bg_, 0));
+  if (frame_) frame_->SetDarkMode(IsDarkColor(chrome_bg_));
+  if (!close_button_) return;
+  const bool maximized = window_ && window_->IsMaximized();
+  const struct {
+    CefRefPtr<CefLabelButton> button;
+    FrameHit hit;
+    window::CaptionGlyph glyph;
+  } buttons[] = {
+      {minimize_button_, FrameHit::kMinimize, window::CaptionGlyph::kMinimize},
+      {maximize_button_, FrameHit::kMaximize,
+       maximized ? window::CaptionGlyph::kRestore : window::CaptionGlyph::kMaximize},
+      {close_button_, FrameHit::kClose, window::CaptionGlyph::kClose}};
+  for (const auto& [button, hit, kind] : buttons) {
+    const bool hovered = hovered_button_ == hit;
+    const bool pressed = pressed_button_ == hit;
+    uint32_t bg = window::WithAlpha(chrome_bg_, 0);
+    uint32_t fg = glyph;
+    if (hit == FrameHit::kClose && (hovered || pressed)) {
+      bg = pressed ? window::WithAlpha(kCloseRed, 0xE6) : kCloseRed;
+      fg = pressed ? window::WithAlpha(kWhite, 0xCC) : kWhite;
+    } else if (pressed) {
+      bg = window::WithAlpha(chrome_text_, 0x0F);
+    } else if (hovered) {
+      bg = window::WithAlpha(chrome_text_, 0x17);
+    }
+    button->SetBackgroundColor(bg);
+    button->SetImage(CEF_BUTTON_STATE_NORMAL, GlyphImage(kind, fg));
+  }
+  maximize_button_->SetAccessibleName(maximized ? "Restore" : "Maximize");
+  restore_glyph_shown_ = maximized;
+}
+
+// ---------------------------------------------------------------------------
+// platform::WindowFrameDelegate
+
+float VeyraWindow::DeviceScale() const {
+  CefRefPtr<CefDisplay> display = window_ ? window_->GetDisplay() : nullptr;
+  const float scale = display ? display->GetDeviceScaleFactor() : 1.0f;
+  return scale > 0.0f ? scale : 1.0f;
+}
+
+CefRect VeyraWindow::ClientRectPx(CefRefPtr<CefView> view) const {
+  if (!window_ || !view) return CefRect();
+  // Relative to the window's own client area and scaled by its own display:
+  // Chromium's screen-wide DIP space can place displays with other scale
+  // factors so that a DIP rectangle is converted with the wrong monitor
+  // (seen with --force-device-scale-factor and two monitors, PLT-007).
+  const CefRect client = window_->GetClientAreaBoundsInScreen();
+  const CefRect r = view->GetBoundsInScreen();
+  const float s = DeviceScale();
+  const int x = static_cast<int>(std::lround((r.x - client.x) * s));
+  const int y = static_cast<int>(std::lround((r.y - client.y) * s));
+  const int right = static_cast<int>(std::lround((r.x + r.width - client.x) * s));
+  const int bottom = static_cast<int>(std::lround((r.y + r.height - client.y) * s));
+  return CefRect(x, y, right - x, bottom - y);
+}
+
+window::FrameGeometry VeyraWindow::FrameGeometryDip() {
+  window::FrameGeometry g;
+  if (!window_) return g;
+  // Client-relative DIP (the client area at 0,0).
+  const CefRect client = window_->GetClientAreaBoundsInScreen();
+  g.client = {0, 0, client.width, client.height};
+  auto bounds = [&client](const CefRefPtr<CefView>& v) {
+    if (!v || !v->IsDrawn()) return window::Rect{};
+    const CefRect r = v->GetBoundsInScreen();
+    return window::Rect{r.x - client.x, r.y - client.y, r.width, r.height};
+  };
+  g.strip = bounds(title_strip_);
+  g.minimize = bounds(minimize_button_);
+  g.maximize = bounds(maximize_button_);
+  g.close = bounds(close_button_);
+  g.sidebar = bounds(ui_view_);
+  g.sidebar_regions = ui_drag_regions_;
+  return g;
+}
+
+FrameHit VeyraWindow::FrameHitTest(const CefPoint& client_px) {
+  const float s = DeviceScale();
+  const int x = static_cast<int>(std::floor(client_px.x / s));
+  const int y = static_cast<int>(std::floor(client_px.y / s));
+  const FrameHit hit = window::HitTestFrame(FrameGeometryDip(), x, y);
+  // kNowhere can only be a rounding edge case inside the client area.
+  return hit == FrameHit::kNowhere ? FrameHit::kClient : hit;
+}
+
+void VeyraWindow::OnCaptionButtonsChanged(FrameHit hovered, FrameHit pressed) {
+  hovered_button_ = hovered;
+  pressed_button_ = pressed;
+  UpdateChromeColors();
+}
+
+void VeyraWindow::OnCaptionButtonClicked(FrameHit button) {
+  if (!window_) return;
+  hovered_button_ = pressed_button_ = FrameHit::kClient;
+  UpdateChromeColors();
+  switch (button) {
+    case FrameHit::kMinimize:
+      RunCommand("window.minimize");
+      break;
+    case FrameHit::kMaximize:
+      RunCommand("window.maximize");
+      break;
+    case FrameHit::kClose:
+      RunCommand("window.close");
+      break;
+    default:
+      break;
+  }
+}
+
+void VeyraWindow::OnDraggableRegionsChanged(
+    CefRefPtr<CefBrowser> browser,
+    CefRefPtr<CefFrame> frame,
+    const std::vector<CefDraggableRegion>& regions) {
+  // Only the sidebar's own document may define drag areas; a web page in a
+  // tab never moves the window.
+  if (!IsUiBrowser(browser) || (frame && !frame->IsMain())) return;
+  ui_drag_regions_.clear();
+  for (const CefDraggableRegion& r : regions) {
+    ui_drag_regions_.push_back(
+        {{r.bounds.x, r.bounds.y, r.bounds.width, r.bounds.height}, r.draggable != 0});
+  }
+  VLOG(1) << "window " << window_id_ << ": " << ui_drag_regions_.size()
+          << " sidebar drag regions";
+}
+
+// ---------------------------------------------------------------------------
+// Tab panel (VT-002)
+
+void VeyraWindow::SetSidebarWidth(int width, bool persist) {
+  sidebar_width_ = window::ClampSidebarWidth(width);
+  if (persist && !is_private_) {
+    WindowPrefs(profile_).Set(kSidebarWidthPref, int64_t{sidebar_width_});
+  }
+  ApplySidebarLayout();
+}
+
+void VeyraWindow::SetSidebarCollapsed(bool collapsed) {
+  // Showing the panel again after Ctrl+Shift+E hid it.
+  if (sidebar_hidden_ && !fullscreen_) {
+    sidebar_hidden_ = false;
+    SetSidebarVisible(true);
+  }
+  sidebar_collapsed_ = collapsed;
+  sidebar_peek_ = false;
+  if (!is_private_) WindowPrefs(profile_).Set(kSidebarCollapsedPref, collapsed);
+  ApplySidebarLayout();
+}
+
+void VeyraWindow::SetSidebarPeek(bool peek) {
+  if (!sidebar_collapsed_) peek = false;
+  if (sidebar_peek_ == peek) return;
+  sidebar_peek_ = peek;
+  ApplySidebarLayout();
+}
+
+void VeyraWindow::SetExpandOnHover(bool enabled) {
+  expand_on_hover_ = enabled;
+  if (!is_private_) WindowPrefs(profile_).Set(kExpandOnHoverPref, enabled);
+  PushLayout();
+}
+
+void VeyraWindow::PushLayout() {
+  CefRefPtr<CefDictionaryValue> data = CefDictionaryValue::Create();
+  data->SetBool("collapsed", sidebar_collapsed_);
+  data->SetBool("peek", sidebar_peek_);
+  data->SetBool("expandOnHover", expand_on_hover_);
+  data->SetInt("width", sidebar_width_);
+  data->SetInt("inset", platform::SystemButtonsInset());
+  PushEvent("layout", data);
+}
+
+bool VeyraWindow::HandleFrameCommand(const std::string& cmd,
+                                     CefRefPtr<CefDictionaryValue> args,
+                                     CefRefPtr<Callback> callback) {
+  auto bool_arg = [&](const char* key, bool* out) {
+    if (args->GetType(key) != VTYPE_BOOL) return false;
+    *out = args->GetBool(key);
+    return true;
+  };
+  if (cmd == "sidebar.setWidth") {
+    // Integers only (JSON numbers without a fraction arrive as INT).
+    if (args->GetType("width") != VTYPE_INT ||
+        !window::IsValidSidebarWidth(args->GetInt("width"))) {
+      callback->Failure(400, "width must be an integer 200..480");
+      return true;
+    }
+    bool commit = false;
+    if (args->HasKey("commit") && !bool_arg("commit", &commit)) {
+      callback->Failure(400, "commit must be a boolean");
+      return true;
+    }
+    SetSidebarWidth(args->GetInt("width"), commit);
+  } else if (cmd == "sidebar.setCollapsed") {
+    bool collapsed = false;
+    if (!bool_arg("collapsed", &collapsed)) {
+      callback->Failure(400, "collapsed must be a boolean");
+      return true;
+    }
+    SetSidebarCollapsed(collapsed);
+  } else if (cmd == "sidebar.peek") {
+    bool open = false, focus = false;
+    if (!bool_arg("open", &open) || (args->HasKey("focus") && !bool_arg("focus", &focus))) {
+      callback->Failure(400, "open (and focus) must be booleans");
+      return true;
+    }
+    if (open && !sidebar_collapsed_) {
+      callback->Failure(409, "the tab panel is not collapsed");
+      return true;
+    }
+    SetSidebarPeek(open);
+    if (open && focus) FocusAddressField();
+  } else if (cmd == "frame.colors") {
+    const std::string bg = args->GetType("background") == VTYPE_STRING
+                               ? args->GetString("background").ToString()
+                               : std::string();
+    const std::string text = args->GetType("text") == VTYPE_STRING
+                                 ? args->GetString("text").ToString()
+                                 : std::string();
+    const auto bg_color = window::ParseHexColor(bg);
+    const auto text_color = window::ParseHexColor(text);
+    if (!bg_color || !text_color) {
+      callback->Failure(400, "background and text must be #rrggbb");
+      return true;
+    }
+    chrome_bg_ = *bg_color;
+    chrome_text_ = *text_color;
+    chrome_colors_reported_ = true;
+    UpdateChromeColors();
+  } else {
+    return false;
+  }
+  callback->Success("{\"ok\":true}");
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Placement (WIN-004)
+
+void VeyraWindow::EnsureInitialPlacement() {
+  if (placement_chosen_) return;
+  placement_chosen_ = true;
+  const std::vector<window::Rect> areas = WorkAreas();
+  window::Placement p;
+  if (initial_placement_.valid()) {
+    // Session restore / reopened window: where it was.
+    p = initial_placement_;
+  } else {
+    // A new window cascades from the most recently active window...
+    VeyraWindow* anchor = nullptr;
+    for (VeyraWindow* w : LiveWindows()) {
+      if (w == this || !w->window_ || w->closing_ || !w->placement_chosen_) continue;
+      if (!anchor || w->last_active_seq_ > anchor->last_active_seq_) anchor = w;
+    }
+    if (anchor) {
+      window::Rect area = areas.front();
+      if (CefRefPtr<CefDisplay> d =
+              CefDisplay::GetDisplayMatchingBounds(ToCefRect(anchor->normal_bounds_), false)) {
+        area = ToRect(d->GetWorkArea());
+      }
+      p.bounds = window::CascadeBounds(anchor->normal_bounds_, area);
+      p.state = anchor->placement_state_ == window::ShowState::kMaximized
+                    ? window::ShowState::kMaximized
+                    : window::ShowState::kNormal;
+    } else if (auto last = window::ParsePlacement(
+                   WindowPrefs(profile_).GetString(kLastPlacementPref))) {
+      // ...else opens where the profile's last window was.
+      p = *last;
+    } else {
+      p.bounds = window::DefaultBounds(areas.front());
+    }
+    // A new window never starts in full screen.
+    if (p.state == window::ShowState::kFullscreen) p.state = window::ShowState::kMaximized;
+  }
+  p.bounds = window::FitOnScreen(p.bounds, areas);
+  normal_bounds_ = p.bounds;
+  placement_state_ = p.state;
+  initial_show_state_ = p.state;
+}
+
+CefRect VeyraWindow::GetInitialBounds(CefRefPtr<CefWindow> window) {
+  EnsureInitialPlacement();
+  return ToCefRect(normal_bounds_);
+}
+
+cef_show_state_t VeyraWindow::GetInitialShowState(CefRefPtr<CefWindow> window) {
+  EnsureInitialPlacement();
+  // Full screen is entered after the window shows (ToggleFullscreen keeps
+  // the sidebar and strip in sync), from a maximized start.
+  return initial_show_state_ == window::ShowState::kNormal ? CEF_SHOW_STATE_NORMAL
+                                                           : CEF_SHOW_STATE_MAXIMIZED;
+}
+
+void VeyraWindow::OnWindowBoundsChanged(CefRefPtr<CefWindow> window,
+                                        const CefRect& new_bounds) {
+  if (!window_ || closing_) return;
+  // Maximize / restore glyph.
+  if (restore_glyph_shown_ != window_->IsMaximized()) UpdateChromeColors();
+  if (window_->IsMinimized()) return;  // Restores to what it was.
+  placement_state_ = window_->IsFullscreen()  ? window::ShowState::kFullscreen
+                     : window_->IsMaximized() ? window::ShowState::kMaximized
+                                              : window::ShowState::kNormal;
+  if (placement_state_ == window::ShowState::kNormal && new_bounds.width > 0 &&
+      new_bounds.height > 0) {
+    normal_bounds_ = ToRect(new_bounds);
+  }
+  ReportPlacement();
+}
+
+window::Placement VeyraWindow::CurrentPlacement() const {
+  return window::Placement{normal_bounds_, placement_state_};
+}
+
+void VeyraWindow::ReportPlacement() {
+  if (is_private_ || closing_ || !placement_chosen_) return;
+  const window::Placement p = CurrentPlacement();
+  if (!p.valid()) return;
+  const WindowPlacement info{p.bounds.x, p.bounds.y, p.bounds.width, p.bounds.height,
+                             static_cast<int>(p.state)};
+  if (info == reported_placement_) return;
+  reported_placement_ = info;
+  NotifyFeatures([&](Feature& f) { f.OnWindowPlacementChanged(window_id_, info); });
+}
+
+void VeyraWindow::SaveLastPlacement() {
+  if (is_private_ || !placement_chosen_) return;
+  const window::Placement p = CurrentPlacement();
+  if (p.valid()) WindowPrefs(profile_).Set(kLastPlacementPref, window::SerializePlacement(p));
+}
+
+}  // namespace veyra

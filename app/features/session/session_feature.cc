@@ -123,6 +123,9 @@ RestoredWindow ToRestored(const session::SavedWindow& window) {
                                   [&](const RestoredTab& t) { return t.group_id == g.id; });
     if (used) out.groups.push_back(ToGroupInfo(g));
   }
+  // WIN-004: the window code moves it onto a monitor if needed.
+  const session::SavedPlacement& p = window.placement;
+  out.placement = WindowPlacement{p.x, p.y, p.width, p.height, p.state};
   return out;
 }
 
@@ -332,6 +335,12 @@ void SessionFeature::OnTabStripChanged(int window_id,
 void SessionFeature::OnWindowClosed(int window_id, bool last_window) {
   AfterChange(model_.WindowClosed(window_id, last_window, WallNowMs()));
   // On the last window, Shutdown() follows and writes the final snapshot.
+}
+
+void SessionFeature::OnWindowPlacementChanged(int window_id,
+                                              const WindowPlacement& p) {
+  AfterChange(model_.PlacementChanged(
+      window_id, session::SavedPlacement{p.x, p.y, p.width, p.height, p.state}));
 }
 
 void SessionFeature::AfterChange(bool session_changed) {

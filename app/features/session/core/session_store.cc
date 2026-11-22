@@ -22,6 +22,17 @@ SavedTab ReadTab(const db::Statement& row, int first, bool with_favicon) {
   return tab;
 }
 
+// Columns from |first|: x, y, width, height, show_state (schema v3).
+SavedPlacement ReadPlacement(const db::Statement& row, int first) {
+  SavedPlacement p;
+  p.x = row.ColumnInt(first);
+  p.y = row.ColumnInt(first + 1);
+  p.width = row.ColumnInt(first + 2);
+  p.height = row.ColumnInt(first + 3);
+  p.state = row.ColumnInt(first + 4);
+  return SanitizePlacement(p);
+}
+
 // Columns from |first|: group_id, title, color, collapsed.
 SavedGroup ReadGroup(const db::Statement& row, int first) {
   SavedGroup group;
@@ -104,6 +115,20 @@ const std::vector<db::Migration>& SessionStore::Migrations() {
        "  color TEXT NOT NULL,"
        "  collapsed INTEGER NOT NULL,"
        "  PRIMARY KEY (item_position, group_id));"},
+      // Window placement (WIN-004): normal bounds in screen DIP and show
+      // state (0 normal, 1 maximized, 2 full screen). Existing rows: 0 x 0,
+      // i.e. unknown (such windows open like new ones).
+      {3,
+       "ALTER TABLE snapshot_windows ADD COLUMN x INTEGER NOT NULL DEFAULT 0;"
+       "ALTER TABLE snapshot_windows ADD COLUMN y INTEGER NOT NULL DEFAULT 0;"
+       "ALTER TABLE snapshot_windows ADD COLUMN width INTEGER NOT NULL DEFAULT 0;"
+       "ALTER TABLE snapshot_windows ADD COLUMN height INTEGER NOT NULL DEFAULT 0;"
+       "ALTER TABLE snapshot_windows ADD COLUMN show_state INTEGER NOT NULL DEFAULT 0;"
+       "ALTER TABLE closed_items ADD COLUMN x INTEGER NOT NULL DEFAULT 0;"
+       "ALTER TABLE closed_items ADD COLUMN y INTEGER NOT NULL DEFAULT 0;"
+       "ALTER TABLE closed_items ADD COLUMN width INTEGER NOT NULL DEFAULT 0;"
+       "ALTER TABLE closed_items ADD COLUMN height INTEGER NOT NULL DEFAULT 0;"
+       "ALTER TABLE closed_items ADD COLUMN show_state INTEGER NOT NULL DEFAULT 0;"},
   };
   return kMigrations;
 }
@@ -143,8 +168,8 @@ bool SessionStore::InsertSnapshot(int64_t run_id, const SessionData& session,
   if (!snap || !snap->Bind(1, run_id).Bind(2, now_ms).Run()) return false;
   const int64_t snapshot_id = db_.LastInsertRowId();
   auto win = db_.Prepare(
-      "INSERT INTO snapshot_windows(snapshot_id, position, active_index) "
-      "VALUES (?, ?, ?);");
+      "INSERT INTO snapshot_windows(snapshot_id, position, active_index, x, y, "
+      "width, height, show_state) VALUES (?, ?, ?, ?, ?, ?, ?, ?);");
   auto tab = db_.Prepare(
       "INSERT INTO snapshot_tabs(snapshot_id, window_position, position, url, "
       "title, pinned, group_id, favicon) VALUES (?, ?, ?, ?, ?, ?, ?, ?);");
@@ -154,10 +179,16 @@ bool SessionStore::InsertSnapshot(int64_t run_id, const SessionData& session,
   if (!win || !tab || !group) return false;
   for (size_t w = 0; w < session.windows.size(); ++w) {
     const SavedWindow& window = session.windows[w];
+    const SavedPlacement p = SanitizePlacement(window.placement);
     win->Reset();
     if (!win->Bind(1, snapshot_id)
              .Bind(2, static_cast<int>(w))
              .Bind(3, window.active_index)
+             .Bind(4, p.x)
+             .Bind(5, p.y)
+             .Bind(6, p.width)
+             .Bind(7, p.height)
+             .Bind(8, p.state)
              .Run()) {
       return false;
     }
@@ -195,7 +226,8 @@ bool SessionStore::ReplaceClosed(const std::vector<ClosedItem>& closed) {
   if (!Exec("DELETE FROM closed_items;")) return false;
   auto item = db_.Prepare(
       "INSERT INTO closed_items(position, kind, closed_at, window_id, "
-      "tab_index, active_index) VALUES (?, ?, ?, ?, ?, ?);");
+      "tab_index, active_index, x, y, width, height, show_state) "
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);");
   auto tab = db_.Prepare(
       "INSERT INTO closed_tabs(item_position, position, url, title, pinned, "
       "group_id) VALUES (?, ?, ?, ?, ?, ?);");
@@ -206,6 +238,7 @@ bool SessionStore::ReplaceClosed(const std::vector<ClosedItem>& closed) {
   const size_t count = std::min(closed.size(), kMaxClosedItems);
   for (size_t i = 0; i < count; ++i) {
     const ClosedItem& c = closed[i];
+    const SavedPlacement p = SanitizePlacement(c.window.placement);
     item->Reset();
     if (!item->Bind(1, static_cast<int>(i))
              .Bind(2, static_cast<int>(c.kind))
@@ -213,6 +246,11 @@ bool SessionStore::ReplaceClosed(const std::vector<ClosedItem>& closed) {
              .Bind(4, c.window_id)
              .Bind(5, c.index)
              .Bind(6, c.window.active_index)
+             .Bind(7, p.x)
+             .Bind(8, p.y)
+             .Bind(9, p.width)
+             .Bind(10, p.height)
+             .Bind(11, p.state)
              .Run()) {
       return false;
     }
@@ -277,8 +315,8 @@ std::optional<StoredSession> SessionStore::LoadLatestSnapshot(
   out.saved_at_ms = snap->ColumnInt64(2);
 
   auto wins = db_.Prepare(
-      "SELECT position, active_index FROM snapshot_windows "
-      "WHERE snapshot_id = ? ORDER BY position;");
+      "SELECT position, active_index, x, y, width, height, show_state "
+      "FROM snapshot_windows WHERE snapshot_id = ? ORDER BY position;");
   if (!wins) return std::nullopt;
   wins->Bind(1, snapshot_id);
   std::map<int, size_t> by_position;
@@ -286,6 +324,7 @@ std::optional<StoredSession> SessionStore::LoadLatestSnapshot(
     by_position[wins->ColumnInt(0)] = out.data.windows.size();
     SavedWindow w;
     w.active_index = wins->ColumnInt(1);
+    w.placement = ReadPlacement(*wins, 2);
     out.data.windows.push_back(std::move(w));
   }
   auto tabs = db_.Prepare(
@@ -331,7 +370,8 @@ int SessionStore::SnapshotCount() {
 std::vector<ClosedItem> SessionStore::LoadClosed() {
   std::vector<ClosedItem> out;
   auto items = db_.Prepare(
-      "SELECT position, kind, closed_at, window_id, tab_index, active_index "
+      "SELECT position, kind, closed_at, window_id, tab_index, active_index, "
+      "x, y, width, height, show_state "
       "FROM closed_items ORDER BY position LIMIT ?;");
   if (!items) return out;
   items->Bind(1, static_cast<int>(kMaxClosedItems));
@@ -345,6 +385,7 @@ std::vector<ClosedItem> SessionStore::LoadClosed() {
     c.window_id = items->ColumnInt(3);
     c.index = items->ColumnInt(4);
     c.window.active_index = items->ColumnInt(5);
+    c.window.placement = ReadPlacement(*items, 6);
     by_position[items->ColumnInt(0)] = out.size();
     out.push_back(std::move(c));
   }

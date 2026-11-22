@@ -21,9 +21,10 @@ class TabContainer {
 
   virtual CefWindowHandle handle() const = 0;
 
-  // Moves/resizes the container to |screen_bounds_dip| (as returned by
-  // CefView::GetBoundsInScreen()).
-  virtual void SetBounds(const CefRect& screen_bounds_dip) = 0;
+  // Moves/resizes the container to |client_px|: pixels relative to the
+  // top-level window's client area (PLT-007: the window code scales the tab
+  // area by its own window's device scale factor).
+  virtual void SetBounds(const CefRect& client_px) = 0;
 
   // Current client size in pixels (the size tab browsers should have).
   virtual CefSize size() const = 0;
@@ -37,10 +38,14 @@ void ConfigureTabWindow(CefWindowInfo& info,
                         const TabContainer& container,
                         bool visible);
 
-// Shows (sized to the container) or hides a tab browser's window.
+// Shows (at |size|, usually the container's) or hides a tab browser's
+// window. |x_offset| (pixels, <= 0) shifts it left inside the container
+// while the collapsed tab panel peeks over the page (VT-002): the page keeps
+// its size and its left part is covered instead of reflowing.
 void SetTabWindowVisible(CefWindowHandle browser_window,
                          bool visible,
-                         const CefSize& size);
+                         const CefSize& size,
+                         int x_offset = 0);
 
 // True if the tab browser's window is currently shown (tests/diagnostics).
 bool IsTabWindowVisible(CefWindowHandle browser_window);

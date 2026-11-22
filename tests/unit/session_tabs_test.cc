@@ -249,7 +249,8 @@ TEST(SessionTabs, StoreMigratesFromSchemaVersion1) {
       &error))
       << error;
   ASSERT_TRUE(db->Migrate(SessionStore::Migrations(), &error)) << error;
-  EXPECT_EQ(db->SchemaVersion(), 2);
+  // The latest schema (v3 added window placement, WIN-004).
+  EXPECT_EQ(db->SchemaVersion(), SessionStore::Migrations().back().version);
   SessionStore store(*db);
   const int64_t run = store.BeginRun(200, nullptr);
   auto loaded = store.LoadLatestSnapshot(run);

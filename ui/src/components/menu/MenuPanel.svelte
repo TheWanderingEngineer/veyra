@@ -5,7 +5,7 @@
   // (ui/BRIDGE.md), the same code as the keyboard shortcut shown next to it. Shortcuts are announced through
   // aria-keyshortcuts; the visible hint is hidden from assistive technology so item names stay plain.
   import { onMount } from 'svelte';
-  import { call, send } from '../../lib/store.svelte';
+  import { call, send, ui } from '../../lib/store.svelte';
   import { update } from '../../lib/update.svelte';
 
   let {
@@ -47,6 +47,12 @@
   ];
   const tools: Entry[] = [
     { label: 'Command palette…', keys: keys('P', true), run: () => send('palette.open', {}) },
+    // VT-002: the same command as the shortcut (and the rail's expand button).
+    {
+      label: ui.layout.collapsed ? 'Expand tab panel' : 'Collapse tab panel',
+      keys: keys(',', true),
+      run: () => send('commands.run', { id: 'tabPanel.toggle' }),
+    },
     { label: 'Print…', keys: keys('P'), run: () => send('tabs.print', {}) },
     { label: 'Find…', keys: keys('F'), run: () => send('tabs.find', {}) },
   ];

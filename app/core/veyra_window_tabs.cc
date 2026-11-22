@@ -143,6 +143,13 @@ void VeyraWindow::CreateRestored(const RestoredWindow& window, bool is_private,
   w->initial_tabs_ = window.tabs;
   w->initial_groups_ = window.groups;
   w->lazy_restore_ = true;
+  // WIN-004: where it was (moved onto a monitor if that one is gone).
+  const WindowPlacement& p = window.placement;
+  if (p.valid()) {
+    w->initial_placement_ = window::Placement{
+        {p.x, p.y, p.width, p.height},
+        window::ShowStateFromInt(p.state).value_or(window::ShowState::kNormal)};
+  }
   CefWindow::CreateTopLevelWindow(w);
 }
 

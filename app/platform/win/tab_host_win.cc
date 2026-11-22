@@ -45,12 +45,9 @@ class TabContainerWin : public TabContainer {
 
   CefWindowHandle handle() const override { return hwnd_; }
 
-  void SetBounds(const CefRect& screen_bounds_dip) override {
-    const CefRect px = CefDisplay::ConvertScreenRectToPixels(screen_bounds_dip);
-    POINT origin = {px.x, px.y};
-    ScreenToClient(top_level_, &origin);
-    SetWindowPos(hwnd_, nullptr, origin.x, origin.y, px.width, px.height,
-                 SWP_NOZORDER | SWP_NOACTIVATE);
+  void SetBounds(const CefRect& client_px) override {
+    SetWindowPos(hwnd_, nullptr, client_px.x, client_px.y, client_px.width,
+                 client_px.height, SWP_NOZORDER | SWP_NOACTIVATE);
   }
 
   CefSize size() const override {
@@ -92,10 +89,11 @@ void ConfigureTabWindow(CefWindowInfo& info,
 
 void SetTabWindowVisible(CefWindowHandle browser_window,
                          bool visible,
-                         const CefSize& size) {
+                         const CefSize& size,
+                         int x_offset) {
   if (!browser_window || !IsWindow(browser_window)) return;
   if (visible) {
-    SetWindowPos(browser_window, HWND_TOP, 0, 0, size.width, size.height,
+    SetWindowPos(browser_window, HWND_TOP, x_offset, 0, size.width, size.height,
                  SWP_NOACTIVATE | SWP_SHOWWINDOW);
   } else if (IsWindowVisible(browser_window)) {
     ShowWindow(browser_window, SW_HIDE);

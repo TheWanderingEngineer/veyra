@@ -385,6 +385,11 @@ export function createMockCefQuery(): CefQueryFn {
         activeId = newTab('chrome://extensions').id;
         break;
       }
+      case 'sidebar.setWidth':
+      case 'sidebar.setCollapsed':
+      case 'sidebar.peek':
+      case 'frame.colors':
+        return null; // Native layout only; nothing to mock.
       default:
         return `unknown command ${cmd}`;
     }

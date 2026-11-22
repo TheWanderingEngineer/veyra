@@ -13,7 +13,11 @@
 // window are in app/core/veyra_window_tabs.cc; sleeping tabs (MEM-001..004)
 // in app/core/veyra_window_memory.cc.
 //
-// Covers: WIN-001, TAB-001, VT-001, OMN-001, ARC-003, ARC-005, SEC-006, SEC-009
+// Window chrome (Veyra's own title strip and caption buttons, placement,
+// the resizable/collapsible tab panel) is in app/core/veyra_window_frame.cc.
+//
+// Covers: WIN-001, WIN-002, WIN-004, TAB-001, VT-001, VT-002, OMN-001, ARC-003,
+// ARC-005, SEC-006, SEC-009
 
 #pragma once
 
@@ -32,11 +36,15 @@
 #include "app/core/extension_registry.h"
 #include "app/core/tabs/tab_sleep.h"
 #include "app/core/tabs/tab_strip_model.h"
+#include "app/core/window_layout.h"
 #include "app/features/feature.h"
 #include "app/platform/tab_host.h"
+#include "app/platform/window_frame.h"
 #include "app/services/commands/command_registry.h"
 #include "include/cef_client.h"
+#include "include/cef_drag_handler.h"
 #include "include/views/cef_browser_view.h"
+#include "include/views/cef_label_button.h"
 #include "include/views/cef_panel.h"
 #include "include/views/cef_window.h"
 #include "include/wrapper/cef_message_router.h"
@@ -54,7 +62,9 @@ class VeyraWindow : public CefWindowDelegate,
                     public CefRequestHandler,
                     public CefPermissionHandler,
                     public CefDownloadHandler,
-                    public CefMessageRouterBrowserSide::Handler {
+                    public CefDragHandler,
+                    public CefMessageRouterBrowserSide::Handler,
+                    public platform::WindowFrameDelegate {
  public:
   // Creates and shows a new top-level window. With no |urls| it opens one new
   // tab page (or the --veyra-start-url(s) test pages).
@@ -109,6 +119,16 @@ class VeyraWindow : public CefWindowDelegate,
                                  bool active) override;
   CefRect GetInitialBounds(CefRefPtr<CefWindow> window) override;
   cef_runtime_style_t GetWindowRuntimeStyle() override;
+  // Window chrome (app/core/veyra_window_frame.cc): the title area (WIN-002;
+  // frameless with traffic lights on macOS only), the initial placement and
+  // its tracking (WIN-004).
+  bool IsFrameless(CefRefPtr<CefWindow> window) override;
+  bool WithStandardWindowButtons(CefRefPtr<CefWindow> window) override;
+  bool GetTitlebarHeight(CefRefPtr<CefWindow> window,
+                         float* titlebar_height) override;
+  cef_show_state_t GetInitialShowState(CefRefPtr<CefWindow> window) override;
+  void OnWindowBoundsChanged(CefRefPtr<CefWindow> window,
+                             const CefRect& new_bounds) override;
 
   // CefClient
   CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return this; }
@@ -121,6 +141,8 @@ class VeyraWindow : public CefWindowDelegate,
   CefRefPtr<CefPermissionHandler> GetPermissionHandler() override {
     return this;
   }
+  // The sidebar's -webkit-app-region: drag areas (WIN-002).
+  CefRefPtr<CefDragHandler> GetDragHandler() override { return this; }
   bool OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
                                 CefRefPtr<CefFrame> frame,
                                 CefProcessId source_process,
@@ -229,6 +251,18 @@ class VeyraWindow : public CefWindowDelegate,
                         const CefString& suggested_name,
                         CefRefPtr<CefBeforeDownloadCallback> callback) override;
 
+  // CefDragHandler: drag areas of the sidebar document only.
+  void OnDraggableRegionsChanged(
+      CefRefPtr<CefBrowser> browser,
+      CefRefPtr<CefFrame> frame,
+      const std::vector<CefDraggableRegion>& regions) override;
+
+  // platform::WindowFrameDelegate (WIN-002, WIN-003)
+  window::FrameHit FrameHitTest(const CefPoint& client_px) override;
+  void OnCaptionButtonsChanged(window::FrameHit hovered,
+                               window::FrameHit pressed) override;
+  void OnCaptionButtonClicked(window::FrameHit button) override;
+
   // CefMessageRouterBrowserSide::Handler
   using CefMessageRouterBrowserSide::Handler::OnQuery;
   bool OnQuery(CefRefPtr<CefBrowser> browser,
@@ -248,6 +282,16 @@ class VeyraWindow : public CefWindowDelegate,
   }
   // Called by the tab-area placeholder when its bounds change.
   void OnTabAreaLayoutChanged();
+  // VT-002: the sidebar view's width in DIP (the rail while collapsed and
+  // not peeking).
+  int SidebarLayoutWidth() const;
+  // Paints the title strip and caption buttons again (after a theme change
+  // reset their colors).
+  void RepaintChrome();
+  // --veyra-window-test=<phase>: title area hit testing, caption buttons,
+  // placement across restarts, tab panel resize/collapse ("WINDOWTEST"
+  // lines; exit code 0 only on pass). app/core/window_selftest.cc.
+  void RunWindowTestStep(int step);
   // Re-applies which tab window is visible (CEF can re-show a hidden tab
   // right after creating it).
   void ApplyTabVisibility();
@@ -400,6 +444,66 @@ class VeyraWindow : public CefWindowDelegate,
   bool SelectAdjacentTab(int delta);
   void SetSidebarVisible(bool visible);
   void ToggleFullscreen();
+  // ---- Window chrome (WIN-002/003/004, VT-002, OSW-001;
+  // app/core/veyra_window_frame.cc).
+  void BuildChromeLayout();  // Sidebar | (title strip / tab area).
+  void InstallFrame();       // Platform title area (needs the HWND).
+  // After a width / collapse / peek change: relayout, tabs, sidebar event.
+  void ApplySidebarLayout();
+  // The strip hides in full screen (with the sidebar).
+  void ApplyStripVisibility();
+  void SetStripTitle(const std::string& title);
+  void UpdateChromeColors();  // Strip, caption buttons, DWM dark mode.
+  // Client-relative geometry: DIP for hit testing, pixels for native
+  // child windows (PLT-007: never through screen-wide DIP conversions).
+  window::FrameGeometry FrameGeometryDip();
+  float DeviceScale() const;
+  CefRect ClientRectPx(CefRefPtr<CefView> view) const;
+  void SetSidebarWidth(int width, bool persist);
+  void SetSidebarCollapsed(bool collapsed);
+  void SetSidebarPeek(bool peek);
+  void SetExpandOnHover(bool enabled);
+  void PushLayout();  // "layout" event (ui/BRIDGE.md 4.4).
+  // sidebar.* / frame.colors (ui/BRIDGE.md 3.2). True if |cmd| is one.
+  bool HandleFrameCommand(const std::string& cmd,
+                          CefRefPtr<CefDictionaryValue> args,
+                          CefRefPtr<Callback> callback);
+  // While the collapsed panel peeks over the page: how far (px) the tab
+  // window is shifted under it, and the tab window size that keeps.
+  int TabOverlayPx() const;
+  CefSize TabWindowSize() const;
+  void EnsureInitialPlacement();
+  window::Placement CurrentPlacement() const;
+  void ReportPlacement();    // Feature::OnWindowPlacementChanged.
+  void SaveLastPlacement();  // Profile pref for the next new window.
+  CefRefPtr<CefPanel> content_;  // Strip above the tab area.
+  CefRefPtr<CefPanel> title_strip_;
+  CefRefPtr<CefLabelButton> strip_title_;
+  CefRefPtr<CefLabelButton> minimize_button_;
+  CefRefPtr<CefLabelButton> maximize_button_;
+  CefRefPtr<CefLabelButton> close_button_;
+  std::unique_ptr<platform::WindowFrame> frame_;
+  window::FrameHit hovered_button_ = window::FrameHit::kClient;
+  window::FrameHit pressed_button_ = window::FrameHit::kClient;
+  bool restore_glyph_shown_ = false;  // Tests: maximize button shows restore.
+  bool chrome_colors_reported_ = false;  // frame.colors arrived (tests).
+  std::vector<window::DragRegion> ui_drag_regions_;  // Sidebar DIP.
+  uint32_t chrome_bg_ = 0xFFF7F7FA;    // ARGB, from the sidebar's theme.
+  uint32_t chrome_text_ = 0xFF13121A;
+  int sidebar_width_ = window::kSidebarDefaultWidth;
+  bool sidebar_collapsed_ = false;  // Icon rail (per profile pref).
+  bool sidebar_peek_ = false;       // Collapsed panel shown full width.
+  bool expand_on_hover_ = false;
+  // Placement: restored windows set |initial_placement_| (else cascade);
+  // |normal_bounds_| follows the restored bounds while the window lives.
+  window::Placement initial_placement_;
+  bool placement_chosen_ = false;
+  window::Rect normal_bounds_;
+  window::ShowState placement_state_ = window::ShowState::kNormal;
+  window::ShowState initial_show_state_ = window::ShowState::kNormal;
+  WindowPlacement reported_placement_;
+  std::string window_test_phase_;
+
   std::unique_ptr<commands::Registry> command_registry_;
   bool sidebar_hidden_ = false;  // Ctrl+Shift+E (user choice).
   bool fullscreen_ = false;      // F11 (WIN-005): sidebar hidden too.

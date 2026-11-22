@@ -10,8 +10,15 @@
   // Private window tint (INC-003, THM-010): applies while <html data-private> is set (see store.svelte.ts).
   import './styles/private.css';
 
+  // Window chrome (WIN-002, OSW-001, VT-002): title strip colors, the tab panel's resize handle / icon rail and peek
+  // are one lazy chunk (sidebar JS budget), mounted right after the bridge connects.
+  let Chrome = $state.raw<typeof import('./components/PanelChrome.svelte').default | null>(null);
+
   onMount(() => {
-    start().catch((err: unknown) => console.error('[veyra] bridge failed to start', err));
+    start().then(
+      () => import('./components/PanelChrome.svelte').then((m) => (Chrome = m.default)),
+      (err: unknown) => console.error('[veyra] bridge failed to start', err),
+    );
   });
 
   // No page context menu on browser chrome (text fields keep theirs).
@@ -22,7 +29,11 @@
 
 <svelte:document oncontextmenu={onContextMenu} />
 
-<aside class="sidebar" aria-label={ui.private ? 'Browser sidebar, private window' : 'Browser sidebar'}>
+<aside
+  class="sidebar"
+  aria-label={ui.private ? 'Browser sidebar, private window' : 'Browser sidebar'}
+  style:--inset="{ui.layout.inset}px"
+>
   {#if ui.private}
     <!-- INC-003: always-visible private label (the tint alone is not enough). -->
     <p class="private-label" title="Private window: history, cookies and site data are not saved">
@@ -36,6 +47,7 @@
     </p>
   {/if}
   <NavBar />
+  {#if Chrome}<Chrome />{/if}
   <UpdatePrompt />
   <AddressBar />
   <!-- Extensions sit with the other browser controls, right under the address field.
@@ -48,6 +60,7 @@
 
 <style>
   .sidebar {
+    position: relative;
     display: flex;
     flex-direction: column;
     height: 100%;

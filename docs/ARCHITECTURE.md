@@ -63,6 +63,25 @@ On macOS the helper processes are the standard CEF helper app bundles inside `Ve
   becomes the same placeholder as a lazily restored tab (MEM-006), which reloads on activation and scrolls back.
   Discarding was chosen over Chromium's freezing by measurement (`docs/PERF_REFERENCE.md`); history is lost
   (`docs/KNOWN_GAPS.md` #9). Bridge: `docs/bridge/memory.md`; tests: `tests/memory/`.
+- **Window chrome (WIN-002/003/004, VT-002, OSW-001; ADR-0012):** no OS title bar. The window layout is
+  `sidebar | (title strip / tab area)`: a 32 DIP title strip above the page (page title, drag area, minimize /
+  maximize / close as Views label buttons with drawn glyphs) is Veyra's caption; on Windows the native frame stays
+  (Windows 11 corners, shadow, resize borders, Aero Snap) and `app/platform/win/window_frame_win.cc` subclasses the
+  HWND: `WM_NCCALCSIZE` removes the caption, `WM_NCHITTEST` answers `HTCAPTION` for the strip and the sidebar's
+  `-webkit-app-region: drag` regions, `HTMINBUTTON` / `HTMAXBUTTON` (Snap Layouts) / `HTCLOSE` for the buttons and
+  `HTTOP*` for the top band; non-client button clicks run `window.minimize` / `window.maximize` / `window.close`.
+  macOS: frameless with traffic lights (stub). The strip's colors come from the sidebar (`frame.colors`, live with
+  the theme, private and profile tints). Placement: every normal window reports its normal bounds and
+  maximized/full-screen state (`Feature::OnWindowPlacementChanged`); the session saves it (schema v3) and restored
+  windows reopen there; new windows cascade from the last active window, else open where the profile's last window
+  closed (`window.lastPlacement` pref); bounds off every monitor are moved onto one (`window::FitOnScreen`). The
+  tab panel (sidebar) is resizable (200–480 DIP, right-edge handle), collapsible to a 52 DIP icon rail and can peek
+  over the page while collapsed (hover if enabled, or the address field focused) without resizing the page: the tab
+  window is shifted under the sidebar instead (`SetTabWindowVisible` x offset). Width, collapsed and expand-on-hover
+  are per-profile prefs (`window.sidebar*`). Ctrl+Shift+E still hides the whole sidebar; Ctrl+Shift+, collapses /
+  expands it (`tabPanel.toggle`). All geometry for native windows is client-relative pixels at the window's own
+  scale (PLT-007). CEF-free math: `app/core/window_layout.{h,cc}`; the rest: `app/core/veyra_window_frame.cc`;
+  `--veyra-window-test` + `tests/window/window_e2e.ps1` check it end to end.
 - `--veyra-alloy-tabs` switches tabs to Alloy style (fallback; permission requests are then auto-denied).
 - `--veyra-self-test` runs a scripted open/switch/close/resize, DevTools/zoom, error page (UI-040) and crashed-tab, then quit sequence and logs `SELFTEST â€¦ PASS|FAIL` lines.
 - Vertical tabs on the **left** (VT-001); right-side tool panels (SB-010) come later.

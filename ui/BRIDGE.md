@@ -67,6 +67,15 @@ window.cefQuery({
 Every command should go through the single command registry (ARC-006), so the keyboard shortcut,
 the menu and the sidebar run the same code.
 
+### 3.2 Tab panel and title area (VT-002, WIN-002, OSW-001)
+
+| `cmd` | `args` | Effect | Validation |
+|---|---|---|---|
+| `sidebar.setWidth` | `{"width": integer, "commit"?: boolean}` | Expanded tab panel width in DIP while dragging its right edge (sent at most once per frame); `commit: true` on release also stores it for the profile (`window.sidebarWidth`; never from a private window). A collapsed panel keeps its rail width until expanded. Then `layout`. | `width` an integer 200..480, `commit` a boolean if present; else `400` |
+| `sidebar.setCollapsed` | `{"collapsed": boolean}` | Collapse to the 52 DIP icon rail / expand (`window.sidebarCollapsed`, per profile). Also shows a sidebar hidden with Ctrl+Shift+E. Same as `commands.run {id: "tabPanel.toggle"}`. Then `layout`. | boolean, else `400` |
+| `sidebar.peek` | `{"open": boolean, "focus"?: boolean}` | Collapsed panel only: show it at full width over the page (the page keeps its size; its left part is covered) or back to the rail. `focus: true` also focuses the address field (`focusAddress`). The page opens it on hover when `expandOnHover` is set, and closes it when the pointer leaves or the focus moves to the page. Ctrl+L opens it too. Then `layout`. | booleans, else `400`; `open: true` while not collapsed: `409` |
+| `frame.colors` | `{"background": "#rrggbb", "text": "#rrggbb"}` | The sidebar's computed body background and text colors (after theme, private tint and profile tint). The native title strip and caption buttons above the page use them; the page sends them once after connecting and on every change of `<html>` attributes or the OS color scheme. | both `#rrggbb`, else `400` |
+
 ### 3.1 Tab strip commands (TAB-001, TAB-002, TAB-005, TAB-006, PIN-001, GRP-001..005)
 
 Sidebar only (an internal page gets `404`). Each one is a `VeyraWindow` operation (`app/core/veyra_window_tabs.cc`,
@@ -175,6 +184,22 @@ Rules:
   in a backward-compatible way.
 - Coalesce bursts: at most one snapshot per frame (about 16 ms) is plenty. Title and loading changes during page
   load can be noisy.
+
+### 4.4 `layout`: tab panel layout, sent after subscribing and on every change
+
+```json
+{"event": "layout", "data": {"collapsed": false, "peek": false, "expandOnHover": false, "width": 264, "inset": 0}}
+```
+
+| Field | Meaning |
+|---|---|
+| `collapsed` | The panel is collapsed to the icon rail (VT-002). |
+| `peek` | Collapsed, but shown at full width over the page right now. The page shows its rail layout (`<html data-rail>`, `src/styles/rail.css`) while `collapsed && !peek`. |
+| `expandOnHover` | Hovering the rail opens it (command `tabPanel.toggleExpandOnHover`, per-profile pref). |
+| `width` | Expanded width in DIP (200..480), for the resize handle. |
+| `inset` | DIP the OS window buttons need at the sidebar's top-left (macOS traffic lights; 0 on Windows). |
+
+Every field is required with the right type, else the event is dropped.
 
 ### 4.2 `focusAddress`
 

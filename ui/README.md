@@ -82,6 +82,8 @@ ui/
       ExtensionBar.svelte extension action buttons under the address field + "Extensions" (manage) button (EXT-003)
       Footer.svelte       Fold lockup, ambient sounds + settings placeholders (disabled)
       Icon.svelte         renders icons from lib/icons.ts
+      PanelChrome.svelte  window chrome (lazy, mounted after connecting): tab panel resize handle, the icon rail's
+                          buttons, hover peek, title strip colors (WIN-002, VT-002, OSW-001)
     lib/
       types.ts            protocol types, window.cefQuery typing
       protocol.ts         strict event validation
@@ -91,6 +93,7 @@ ui/
       motion.ts           motion tokens and tab transitions (reduced-motion aware)
       tabDrag.ts          tab list drag and drop (lazy, via lib/tabExtras.ts)
       groupColor.ts       group color tokens on [data-gc] elements
+      panel.ts            resize/peek/color-report logic of PanelChrome (same lazy chunk)
       url.ts              display helpers (host/path split, monogram); no URL-vs-search logic
       icons.ts            minimal original stroke icons (placeholder until the icon-set ADR, UI-004)
 ```

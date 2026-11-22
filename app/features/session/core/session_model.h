@@ -13,7 +13,8 @@
 //        the window stays in the session, so the next start can restore it.
 // Tab order, pinned state and groups (PIN-002, GRP-001) come from
 // StripChanged(), which also moves a tab between windows (TAB-002).
-// Covers: SES-001, STR-001 (recently closed, restore source), PIN-002, GRP-001
+// Covers: SES-001, STR-001 (recently closed, restore source), PIN-002, GRP-001,
+// WIN-004 (window placement)
 
 #pragma once
 
@@ -43,6 +44,9 @@ class SessionModel {
   bool StripChanged(int window_id, const std::vector<TabState>& tabs,
                     const std::vector<GroupState>& groups);
   bool WindowClosed(int window_id, bool last_window, int64_t now_ms);
+  // WIN-004: where the window is (saved with it, also for a closed window).
+  // Implausible values are stored as unknown.
+  bool PlacementChanged(int window_id, const SavedPlacement& placement);
   // The whole app is quitting (e.g. Quit menu closing every window in turn):
   // windows closing from now on stay in the session.
   void SetQuitting() { quitting_ = true; }
@@ -84,6 +88,7 @@ class SessionModel {
     int active_tab_id = 0;
     bool closing = false;
     std::vector<GroupState> groups;
+    SavedPlacement placement;
   };
 
   Window* FindWindow(int window_id);

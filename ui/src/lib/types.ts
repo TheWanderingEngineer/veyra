@@ -78,10 +78,25 @@ export interface Extension {
   enabled: boolean;
 }
 
+/** The tab panel's layout (VT-002, ui/BRIDGE.md 4.4). */
+export interface PanelLayout {
+  /** Collapsed to the icon rail. */
+  collapsed: boolean;
+  /** Collapsed but shown at full width over the page (hover, address field focused). */
+  peek: boolean;
+  /** Hovering the rail opens it (peek). */
+  expandOnHover: boolean;
+  /** Width when expanded, DIP (200..480). */
+  width: number;
+  /** Space the OS window buttons need at the top-left (macOS traffic lights), DIP. */
+  inset: number;
+}
+
 export type BridgeEvent =
   | { event: 'state'; data: StateSnapshot }
   | { event: 'extensions'; data: { items: Extension[] } }
-  | { event: 'focusAddress'; data: Record<string, never> };
+  | { event: 'focusAddress'; data: Record<string, never> }
+  | { event: 'layout'; data: PanelLayout };
 
 type NoArgs = Record<string, never>;
 
@@ -136,6 +151,14 @@ export interface CommandArgs {
   'palette.open': { mode?: 'all' | 'tabs' | 'keys' };
   /** Runs a registered command by id (ARC-006, docs/bridge/palette.md). */
   'commands.run': { id: string };
+  // Tab panel and title area (VT-002, OSW-001; ui/BRIDGE.md 3.2).
+  /** Expanded width while dragging the edge (200..480); `commit` on release stores it for the profile. */
+  'sidebar.setWidth': { width: number; commit?: boolean };
+  'sidebar.setCollapsed': { collapsed: boolean };
+  /** Collapsed panel only: show it over the page (or back to the rail); `focus` also focuses the address field. */
+  'sidebar.peek': { open: boolean; focus?: boolean };
+  /** The sidebar's computed background and text colors, for the native title strip. */
+  'frame.colors': { background: string; text: string };
 }
 
 export type CommandName = keyof CommandArgs;

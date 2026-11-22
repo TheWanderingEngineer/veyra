@@ -56,12 +56,17 @@
     align-items: center;
     gap: var(--space-1);
     height: 36px;
-    padding: 0 var(--space-2);
+    /* --inset: room for the macOS traffic lights (layout event), 0 on Windows. */
+    padding: 0 var(--space-2) 0 calc(var(--space-2) + var(--inset, 0px));
     /* Above the tab list so the bookmark editor can drop down over it. */
     position: relative;
     z-index: 6;
   }
+  /* The empty part of the row moves the window (WIN-002): the browser process reads -webkit-app-region regions
+     of this document only. Buttons stay clickable around it. */
   .spacer {
     flex: 1;
+    align-self: stretch;
+    -webkit-app-region: drag;
   }
 </style>

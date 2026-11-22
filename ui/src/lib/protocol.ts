@@ -1,6 +1,6 @@
 // Defensive parsing of events coming from the browser process. Malformed events are dropped, unknown
 // extra fields are ignored (forward compatible), unknown event names are ignored.
-import type { BridgeEvent, Extension, NavState, ProfileInfo, StateSnapshot, Tab, TabGroup } from './types';
+import type { BridgeEvent, Extension, NavState, PanelLayout, ProfileInfo, StateSnapshot, Tab, TabGroup } from './types';
 
 export { PROTOCOL_VERSION } from './protocol-version';
 
@@ -114,6 +114,15 @@ function parseExtensions(v: unknown): Extension[] | null {
   return items;
 }
 
+/** `layout` event: every field required. */
+function parseLayout(v: unknown): PanelLayout | null {
+  if (!isObj(v)) return null;
+  const { collapsed, peek, expandOnHover, width, inset } = v;
+  if (typeof collapsed !== 'boolean' || typeof peek !== 'boolean' || typeof expandOnHover !== 'boolean') return null;
+  if (!isId(width) || !isId(inset)) return null;
+  return { collapsed, peek, expandOnHover, width, inset };
+}
+
 export function parseEvent(raw: string): BridgeEvent | null {
   let msg: unknown;
   try {
@@ -133,6 +142,10 @@ export function parseEvent(raw: string): BridgeEvent | null {
     }
     case 'focusAddress':
       return { event: 'focusAddress', data: {} };
+    case 'layout': {
+      const data = parseLayout(msg.data);
+      return data ? { event: 'layout', data } : null;
+    }
     default:
       return null;
   }
