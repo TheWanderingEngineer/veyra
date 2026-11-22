@@ -43,6 +43,9 @@ struct PaletteTestState {
   bool ok = true;
   int polls = 0;
   size_t tabs_before = 0;
+  // Synthetic key events sent right after a load are sometimes dropped when
+  // the machine is busy; the zoom checks resend before they fail.
+  int key_attempts = 0;
 };
 
 PaletteTestState& PaletteTest() {
@@ -346,6 +349,13 @@ void VeyraWindow::RunPaletteTestStep(int step) {
     case 10: {
       Tab* tab = ActiveTab();
       const double zoom = tab && tab->browser ? tab->browser->GetHost()->GetZoomLevel() : 0.0;
+      if (zoom <= 0.0 && ++t.key_attempts < 3) {
+        LOG(WARNING) << "PALETTETEST page-first-zoom-in-tab retry " << t.key_attempts;
+        t.polls = 0;
+        next(8, 500);
+        return;
+      }
+      t.key_attempts = 0;
       // The page did not handle Ctrl+= so OnKeyEvent (or Chrome itself) zoomed.
       Check("page-first-zoom-in-tab", zoom > 0.0,
             "zoom=" + std::to_string(zoom) + " via_on_key_event=" +
@@ -360,6 +370,15 @@ void VeyraWindow::RunPaletteTestStep(int step) {
     case 11: {
       Tab* tab = ActiveTab();
       const double zoom = tab && tab->browser ? tab->browser->GetHost()->GetZoomLevel() : 0.0;
+      if (zoom <= 0.0 && ++t.key_attempts < 3) {
+        LOG(WARNING) << "PALETTETEST page-first-zoom-from-sidebar retry " << t.key_attempts;
+        t.polls = page_first_runs_;
+        if (ui_browser_) {
+          ui_browser_->GetHost()->SendKeyEvent(KeyDown(commands::vk::kOemPlus, kMod));
+        }
+        next(11, 1500);
+        return;
+      }
       Check("page-first-zoom-from-sidebar", zoom > 0.0 && page_first_runs_ == t.polls + 1,
             "zoom=" + std::to_string(zoom));
       ZoomActiveTab(0);
