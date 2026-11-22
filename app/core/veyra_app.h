@@ -45,6 +45,11 @@ class VeyraApp : public CefApp,
   CefRefPtr<CefClient> GetDefaultClient() override;
   void OnBeforeChildProcessLaunch(
       CefRefPtr<CefCommandLine> command_line) override;
+  // A second veyra.exe with the same user data root handed over its command
+  // line (single instance; app/features/defaultbrowser/defaultbrowser.h).
+  bool OnAlreadyRunningAppRelaunch(
+      CefRefPtr<CefCommandLine> command_line,
+      const CefString& current_directory) override;
 
   // CefRenderProcessHandler
   void OnWebKitInitialized() override;

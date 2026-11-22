@@ -150,7 +150,10 @@ Ed25519 signatures are the trust anchor); HTTPS with Tailscale certificates work
 ## Installing, updating, uninstalling (what users see)
 
 - Install: run `veyra-setup-<v>.exe` (no admin; SmartScreen warns while builds are unsigned). Installs into
-  `%LOCALAPPDATA%\Programs\Veyra`, adds Start menu → Veyra and an "Apps & features" entry, starts Veyra.
+  `%LOCALAPPDATA%\Programs\Veyra`, adds Start menu → Veyra (AppUserModelID `Veyra.Browser`), an "Apps & features"
+  entry and the per-user Default Apps registration (http/https, .htm/.html/.pdf/.svg/.webp/..., keys in
+  `docs/bridge/defaultbrowser.md`), starts Veyra. Windows 11 lets only the user choose the default browser:
+  Settings → Default browser → "Make default" opens Windows Settings → Default apps → Veyra → "Set default".
 - Update: automatic once an update server is set. When a version is ready, the main menu shows "Restart to update"
   (dot on the menu button); Settings → Updates shows status, channel, release notes, "Check now".
 - Rollback: if a new version fails to start 3 times in a row (no 30 s of uptime and no clean exit), the launcher
@@ -170,3 +173,6 @@ powershell -File tests/update/update_e2e.ps1 -ExePath <abs path>\out\win-x64-dev
 
 The e2e test never touches the real install location, profile or uninstall entries: it uses a temp install root,
 temp user data, a temp shortcut folder and the HKCU key `Software\VeyraTest\Uninstall\VeyraE2E` (removed at the end).
+Its install passes `--veyra-install-root` without `--veyra-shell-root`, so it registers nothing with Default Apps.
+`tests/defaultbrowser/defaultbrowser_e2e.ps1` checks the Default Apps registration and uninstall under the test key
+`Software\VeyraTest\Shell\VeyraDB` and compares the real entries before and after.

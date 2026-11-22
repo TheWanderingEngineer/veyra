@@ -116,6 +116,11 @@ export async function devMock(cmd: string, args: Record<string, unknown>): Promi
   if (cmd.startsWith('search.')) return searchMock(cmd, args);
   if (cmd.startsWith('memory.')) return memoryMock(cmd, args);
   switch (cmd) {
+    // docs/bridge/defaultbrowser.md: an installed copy that is not the default yet.
+    case 'defaultbrowser.getState':
+      return { supported: true, installed: true, registered: true, state: 'other', isDefault: false };
+    case 'defaultbrowser.openSettings':
+      return { ok: true };
     case 'settings.getAll':
       return {
         items: Object.entries(prefs).map(([key, p]) => ({

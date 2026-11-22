@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <system_error>
 
+#include "app/features/defaultbrowser/defaultbrowser.h"
 #include "app/features/feature.h"
 #include "app/features/shields/shields_renderer.h"
 
@@ -163,6 +164,9 @@ void VeyraApp::OnBeforeCommandLineProcessing(
     const CefString& process_type,
     CefRefPtr<CefCommandLine> command_line) {
   if (!process_type.empty()) return;  // Browser process only.
+  // A link or file from another app: before Chromium may forward this command
+  // line to a running Veyra (single instance, defaultbrowser.h).
+  defaultbrowser::MarkShellOpenLaunch(command_line);
 
   // Privacy defaults that are safe to set in Phase 1 (PRIV-001, PRIV-004).
   // Each one is a switch understood by Chromium; none weakens security.
@@ -271,6 +275,13 @@ void VeyraApp::OnContextInitialized() {
       }
     }
   }
+  // URLs and files on the command line (a link clicked in another app, a
+  // file opened from Explorer, a script) open as tabs of the first startup
+  // profile, added to what the startup setting opens (defaultbrowser.h).
+  std::error_code cwd_error;
+  const std::u8string cwd = std::filesystem::current_path(cwd_error).u8string();
+  const launch::LaunchRequest launch = defaultbrowser::RequestFromCommandLine(
+      cl, std::string(cwd.begin(), cwd.end()));
   std::vector<int64_t> start_profiles;
   bool picker = false;
   if (cl->HasSwitch("veyra-profile")) {
@@ -281,7 +292,8 @@ void VeyraApp::OnContextInitialized() {
       LOG(WARNING) << "profiles: no profile named \"" << name
                    << "\"; opening the Default profile";
     }
-  } else if (!explicit_start && hub.store().picker_at_startup() &&
+  } else if (!explicit_start && launch.urls.empty() &&
+             hub.store().picker_at_startup() &&
              hub.store().profiles().size() > 1) {
     picker = true;
   } else if (!explicit_start) {
@@ -292,12 +304,14 @@ void VeyraApp::OnContextInitialized() {
   hub.store().SetOpenProfiles({});
   if (picker) {
     ProfilePicker::Show();
-    return;
+  } else {
+    for (size_t i = 0; i < start_profiles.size(); ++i) {
+      defaultbrowser::OpenStartupWindowsWithUrls(
+          start_profiles[i], explicit_start, private_start && i == 0,
+          i == 0 ? launch.urls : std::vector<std::string>());
+    }
   }
-  for (size_t i = 0; i < start_profiles.size(); ++i) {
-    hub.OpenStartupWindows(start_profiles[i], explicit_start,
-                           private_start && i == 0);
-  }
+  defaultbrowser::OnStartupDone();  // Jump list (OSW-003), test logging.
 }
 
 CefRefPtr<CefClient> VeyraApp::GetDefaultClient() {
@@ -310,6 +324,15 @@ CefRefPtr<CefClient> VeyraApp::GetDefaultClient() {
 void VeyraApp::OnBeforeChildProcessLaunch(
     CefRefPtr<CefCommandLine> command_line) {
   AppendShieldsChildSwitches(command_line);  // PRIV-013 (renderers)
+}
+
+bool VeyraApp::OnAlreadyRunningAppRelaunch(
+    CefRefPtr<CefCommandLine> command_line,
+    const CefString& current_directory) {
+  // Handled in every case: Chromium's default would open a plain Chrome
+  // window with the arguments unchecked.
+  return defaultbrowser::HandleRelaunch(command_line,
+                                        current_directory.ToString());
 }
 
 void VeyraApp::OnWebKitInitialized() {

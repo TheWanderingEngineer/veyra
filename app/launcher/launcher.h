@@ -17,6 +17,11 @@
 //   --veyra-shortcut-dir=<dir>        Start-menu shortcut folder
 //   --veyra-uninstall-key=<subkey>    HKCU uninstall key (tests use
 //                                     Software\VeyraTest\...)
+//   --veyra-shell-root=<subkey>       HKCU root of the Default Apps
+//                                     registration instead of Software
+//                                     (tests: Software\VeyraTest\...). An
+//                                     install with --veyra-install-root and
+//                                     without this switch registers nothing.
 //   --veyra-no-launch                 install without starting Veyra
 //   --veyra-launcher-quiet / --quiet  never show a message box
 //   --veyra-user-data-dir=<dir>       forwarded to the browser; with
@@ -52,7 +57,11 @@ inline constexpr char kDefaultUninstallKey[] =
 // test hooks).
 std::vector<update::PublicKey> TrustedKeys(const std::vector<std::string>& args);
 
-int RunLauncher(const std::string& root, const std::vector<std::string>& args);
+// |single_argument|: what followed "--single-argument" on the command line
+// (a link or file from Explorer, shell::OpenCommand), forwarded verbatim the
+// same way; empty if none.
+int RunLauncher(const std::string& root, const std::vector<std::string>& args,
+                const std::wstring& single_argument = {});
 int RunInstaller(const std::string& self_path, const update::SetupTrailer& trailer,
                  const std::vector<std::string>& args);
 int RunUninstall(const std::string& self_path, const std::vector<std::string>& args);

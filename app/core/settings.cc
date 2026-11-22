@@ -6,6 +6,7 @@
 #include <system_error>
 
 #include "app/platform/paths.h"
+#include "app/platform/shell_integration.h"
 
 namespace veyra {
 
@@ -43,6 +44,18 @@ void ConfigureCefSettings(CefSettings& settings,
 #else
     constexpr char kSep = '/';
 #endif
+    // Absolute and normalized: CEF requires an absolute path, and Chromium's
+    // process singleton (one browser per root, defaultbrowser.h) must see the
+    // same folder however --veyra-user-data-dir was spelled.
+    {
+      std::error_code ec;
+      const std::filesystem::path abs =
+          std::filesystem::absolute(std::filesystem::u8path(root), ec);
+      if (!ec) {
+        const std::u8string s = abs.lexically_normal().u8string();
+        root.assign(s.begin(), s.end());
+      }
+    }
     // One separator style, no trailing separator: CEF checks that every
     // profile's cache_path is a child of root_cache_path by comparing paths,
     // and "C:/x" vs "C:\x\Profile-a" fails that check, silently turning the
@@ -56,7 +69,12 @@ void ConfigureCefSettings(CefSettings& settings,
     // profiles live in sibling directories under the same root, each with
     // its own request context (app/core/profile_hub.h, ADR-0011).
     CefString(&settings.cache_path) = root + kSep + "Default";
-    CleanChromiumProfileFiles(root + kSep + "Default");
+    // Not while another Veyra runs on this root: this process only hands its
+    // arguments over and exits (single instance), and must not delete files
+    // under the running browser.
+    if (!platform::IsUserDataRootInUse(root)) {
+      CleanChromiumProfileFiles(root + kSep + "Default");
+    }
     CefString(&settings.log_file) = root + kSep + "veyra_debug.log";
   }
   settings.log_severity = LOGSEVERITY_WARNING;

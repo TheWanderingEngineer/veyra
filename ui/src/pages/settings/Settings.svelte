@@ -11,6 +11,7 @@
     { id: 'profiles', title: 'Profiles' },
     { id: 'appearance', title: 'Appearance' },
     { id: 'search', title: 'Search' },
+    { id: 'default', title: 'Default browser' },
     { id: 'startup', title: 'On startup' },
     { id: 'newtab', title: 'New tab page' },
     { id: 'privacy', title: 'Privacy and security' },
@@ -28,6 +29,8 @@
     { id: 'theme', section: 'appearance', text: 'Theme light dark system mode color scheme' },
     // Lazily loaded (SearchSection.svelte): one entry for the section.
     { id: 'search-engine', section: 'search', text: 'Search engine address bar default Brave DuckDuckGo Startpage Ecosia Kagi Google Bing suggestions private keyword shortcut site YouTube Wikipedia GitHub custom add' },
+    // DefaultSection.svelte (lazy, ONB-002): the title adds "Default browser".
+    { id: 'default', section: 'default', text: '' },
     { id: 'startup-mode', section: 'startup', text: 'Startup open new tab page continue where you left off restore session specific pages' },
     { id: 'ntp-style', section: 'newtab', text: 'Layout style search minimal clock' },
     { id: 'ntp-tiles', section: 'newtab', text: 'Shortcuts most visited sites tiles' },
@@ -244,6 +247,9 @@
   // Memory (MemorySection.svelte) is a lazy chunk like Profiles, loaded with the data for deep links.
   let Memory = $state.raw<typeof import('./MemorySection.svelte').default | null>(null);
   const loadMemory = () => import('./MemorySection.svelte').then((m) => (Memory = m.default));
+  // Default browser (ONB-002): DefaultSection.svelte renders its own section (styles: #default below).
+  let Default = $state.raw<typeof import('./DefaultSection.svelte').default | null>(null);
+  void import('./DefaultSection.svelte').then((m) => (Default = m.default));
 
   // ------------------------------------------------------------------ keyboard
 
@@ -338,6 +344,10 @@
         {#if Search}<Search {say} />{/if}
       </section>
     {/if}
+
+    <!-- ============================================================ Default browser: DefaultSection.svelte -->
+    <!-- Nothing until the chunk is loaded (a null component renders nothing). -->
+    <Default {show} />
 
     <!-- ============================================================ Startup -->
     {#if show('startup')}
@@ -614,22 +624,27 @@
     padding-bottom: 40vh;
   }
 
-  section {
+  /* :global(#default ...): DefaultSection.svelte, a lazy chunk without styles of its own (page JS budget). */
+  section,
+  :global(#default) {
     margin: var(--space-5) 0;
     scroll-margin-top: 76px;
   }
-  h2 {
+  h2,
+  :global(#default h2) {
     margin: 0 0 var(--space-2);
     font-size: var(--text-md);
     font-weight: var(--weight-semibold);
   }
-  .card {
+  .card,
+  :global(#default .card) {
     border-radius: var(--radius-lg);
     background: var(--surface);
     box-shadow: inset 0 0 0 var(--border-w) var(--border);
     overflow: hidden;
   }
-  .row {
+  .row,
+  :global(#default .row) {
     display: flex;
     align-items: center;
     gap: var(--space-4);
@@ -645,14 +660,16 @@
     align-items: stretch;
     gap: var(--space-3);
   }
-  .text {
+  .text,
+  :global(#default .text) {
     display: flex;
     flex: 1;
     flex-direction: column;
     gap: 2px;
     min-width: 0;
   }
-  .label {
+  .label,
+  :global(#default .label) {
     font-weight: var(--weight-medium);
   }
   .note,
@@ -667,7 +684,8 @@
   .note {
     margin-top: var(--space-4);
   }
-  .note.warning {
+  .note.warning,
+  :global(#default .error) {
     color: var(--warning);
   }
   .empty {

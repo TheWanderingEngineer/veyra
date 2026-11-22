@@ -336,6 +336,37 @@ bool VeyraWindow::OpenUrlInActiveWindow(const std::string& url,
   return true;
 }
 
+// static
+void VeyraWindow::OpenExternalUrls(const std::vector<std::string>& urls,
+                                   int64_t profile_id, bool is_private,
+                                   bool new_window) {
+  CEF_REQUIRE_UI_THREAD();
+  ProfileHub& hub = ProfileHub::Get();
+  BrowserProfile* profile =
+      hub.Find(profile_id > 0 ? profile_id : profiles::kDefaultProfileId);
+  if (!profile || !profile->entry() || profile->pending_delete()) {
+    profile = hub.Default();
+  }
+  if (!profile) return;
+  VeyraWindow* win = nullptr;
+  if (!new_window && !urls.empty()) {
+    for (VeyraWindow* w : AllWindows()) {
+      if (w->profile_ != profile || w->is_private_ != is_private ||
+          !w->window_ || w->closing_) {
+        continue;
+      }
+      if (!win || w->last_active_seq_ > win->last_active_seq_) win = w;
+    }
+  }
+  if (!win) {
+    Create(urls, 0, is_private, profile->id());
+    return;
+  }
+  for (size_t i = 0; i < urls.size(); ++i) win->NewTab(urls[i], i == 0);
+  if (win->window_->IsMinimized()) win->window_->Restore();
+  win->window_->Activate();
+}
+
 void VeyraWindow::OnWindowActivationChanged(CefRefPtr<CefWindow> window,
                                             bool active) {
   if (active) {

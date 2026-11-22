@@ -47,6 +47,7 @@ set(VEYRA_CORE_SRCS
   platform/memory_pressure.h
   platform/network_status.h
   platform/paths.h
+  platform/shell_integration.h
   platform/tab_host.h
   platform/update_platform.h
   platform/window_frame.h
@@ -64,6 +65,7 @@ set(VEYRA_PLATFORM_SRCS_WINDOWS
   platform/win/memory_pressure_win.cc
   platform/win/network_status_win.cc
   platform/win/paths_win.cc
+  platform/win/shell_integration_win.cc
   platform/win/tab_host_win.cc
   platform/win/update_platform_win.cc
   platform/win/window_frame_win.cc
@@ -73,6 +75,7 @@ set(VEYRA_PLATFORM_SRCS_MAC
   platform/mac/memory_pressure_mac.mm
   platform/mac/network_status_mac.mm
   platform/mac/paths_mac.mm
+  platform/mac/shell_integration_mac.mm
   platform/mac/tab_host_mac.mm
   platform/mac/update_platform_mac.mm
   platform/mac/window_frame_mac.mm
@@ -215,7 +218,7 @@ if(OS_MAC)
     file(WRITE ${_helper_info_plist} ${_plist_contents})
 
     # Helpers link the core so renderers get the UI bridge (VeyraApp).
-    add_executable(${_helper_target} MACOSX_BUNDLE process_helper_mac.cc ${VEYRA_CORE_SRCS} platform/mac/network_status_mac.mm platform/mac/paths_mac.mm platform/mac/tab_host_mac.mm platform/mac/update_platform_mac.mm)
+    add_executable(${_helper_target} MACOSX_BUNDLE process_helper_mac.cc ${VEYRA_CORE_SRCS} platform/mac/network_status_mac.mm platform/mac/paths_mac.mm platform/mac/shell_integration_mac.mm platform/mac/tab_host_mac.mm platform/mac/update_platform_mac.mm)
     SET_EXECUTABLE_TARGET_PROPERTIES(${_helper_target})
     target_include_directories(${_helper_target} PRIVATE "${CMAKE_SOURCE_DIR}" "${CEF_ROOT}" "${VEYRA_GENERATED_DIR}")
     add_dependencies(${_helper_target} libcef_dll_wrapper)
