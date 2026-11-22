@@ -172,15 +172,23 @@ export const api = {
   /** Raw command for lazily loaded sections with their own data layer (./shieldsApi.ts). */
   call: (cmd: string, args?: Record<string, unknown>) => bridge.call(cmd, args),
 
-  /** Opens the page's single event subscription (call once); sections add listeners with `onPageEvent`. */
+  /**
+   * Sets the route's main listener; the page's single event subscription opens on the first call (the settings
+   * and site settings routes each set theirs, main.ts). Sections add listeners with `onPageEvent`.
+   */
   onEvent(listener: (e: PageEvent) => void): void {
+    primary = listener;
+    if (subscribed) return;
+    subscribed = true;
     bridge.subscribe((e) => {
-      listener(e);
+      primary(e);
       for (const l of extra) l(e);
     });
   },
 };
 
+let subscribed = false;
+let primary: (e: PageEvent) => void = () => {};
 const extra = new Set<(e: PageEvent) => void>();
 /** Listens for page events in a lazily loaded section. Returns the unsubscribe function. */
 export function onPageEvent(listener: (e: PageEvent) => void): () => void {

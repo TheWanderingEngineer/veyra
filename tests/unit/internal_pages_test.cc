@@ -66,3 +66,20 @@ TEST(InternalPages, PaletteIsAnOverlayOnlyPage) {
     EXPECT_FALSE(IsOverlayOnlyPage(host)) << host;
   }
 }
+
+// Covers: PERM-003 (veyra://settings/site/<origin> is the settings page; its relative assets resolve)
+TEST(InternalPages, SiteSettingsPaths) {
+  EXPECT_EQ(InternalPageFile("settings", "/site"), "settings.html");
+  EXPECT_EQ(InternalPageFile("settings", "/site/"), "settings.html");
+  EXPECT_EQ(InternalPageFile("settings", "/site/example.com"), "settings.html");
+  EXPECT_EQ(InternalPageFile("settings", "/site/https://example.com"), "settings.html");
+  EXPECT_EQ(InternalPageFile("settings", "/site/http://127.0.0.1:8080"), "settings.html");
+  EXPECT_EQ(InternalPageFile("settings", "/site/assets/settings-abc.js"), "assets/settings-abc.js");
+  EXPECT_EQ(InternalPageFile("settings", "/site/https://assets/Sites-x.js"), "assets/Sites-x.js");
+  // Nothing below assets/, and no other host gets the site routes.
+  EXPECT_EQ(InternalPageFile("settings", "/site/assets/"), "");
+  EXPECT_EQ(InternalPageFile("settings", "/site/assets/a/b.js"), "");
+  EXPECT_EQ(InternalPageFile("history", "/site/example.com"), "");
+  EXPECT_EQ(InternalPageFile("settings", "/sites"), "");
+  EXPECT_EQ(InternalPageFile("settings", "/other/x"), "");
+}

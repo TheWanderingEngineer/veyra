@@ -2,7 +2,7 @@
   // veyra://settings/ (section 22.8): searchable settings that apply immediately (UI-020), with deep links to
   // every section and setting (veyra://settings/#appearance, UI-022). Data and contracts: ./api.ts.
   import { onMount, tick } from 'svelte';
-  import { api, isMock, type Engine, type HistorySettings, type NtpConfig, type Pref, type PrefValue, type Startup, type StartupMode, type Version } from './api';
+  import { api, isMock, type Engine, type NtpConfig, type Pref, type PrefValue, type Startup, type StartupMode, type Version } from './api';
   import { applyTheme, themeFromChange, THEMES, type ThemeName } from '../../lib/theme';
 
   // ------------------------------------------------------------------ search index
@@ -13,7 +13,7 @@
     { id: 'search', title: 'Search' },
     { id: 'startup', title: 'On startup' },
     { id: 'newtab', title: 'New tab page' },
-    { id: 'privacy', title: 'Privacy' },
+    { id: 'privacy', title: 'Privacy and security' },
     { id: 'shields', title: 'Shields' },
     { id: 'downloads', title: 'Downloads' },
     { id: 'updates', title: 'Updates' },
@@ -36,6 +36,12 @@
     { id: 'clear-history', section: 'privacy', text: 'Clear browsing history delete time range' },
     { id: 'clear-data', section: 'privacy', text: 'Clear cookies cache cached images files site data' },
     { id: 'excluded-sites', section: 'privacy', text: 'Sites never recorded excluded history exceptions' },
+    // The rows of the section live in the lazily loaded PrivacySection.svelte.
+    { id: 'third-party-cookies', section: 'privacy', text: 'Block third-party cookies tracking exceptions allowed sites' },
+    { id: 'site-settings', section: 'privacy', text: 'Site settings permissions camera microphone location notifications pop-ups popups JavaScript cookies site data storage' },
+    { id: 'referrer', section: 'privacy', text: 'Referrer referer header other sites' },
+    { id: 'webrtc', section: 'privacy', text: 'WebRTC IP address local network leak' },
+    { id: 'secure-dns', section: 'privacy', text: 'Secure DNS over HTTPS DoH Cloudflare Quad9 Mullvad NextDNS' },
     // The Shields section is one lazily loaded block (ShieldsSection.svelte): one entry finds all of it.
     { id: 'shields-level', section: 'shields', text: 'Ads trackers blocker blocking level cookie banners filter lists tracking parameters Global Privacy Control GPC allowlist blocklist import export' },
     { id: 'download-folder', section: 'downloads', text: 'Download location folder directory save' },
@@ -66,7 +72,6 @@
   let prefs: Map<string, Pref> = $state.raw(new Map());
   let engines: Engine[] = $state.raw([]);
   let startup: Startup | null = $state(null);
-  let history: HistorySettings | null = $state(null);
   let ntp: NtpConfig | null = $state(null);
   let version: Version | null = $state(null);
   let loadError = $state('');
@@ -129,14 +134,15 @@
     }
   }
   const loadStartup = () => api.startup().then((s) => (startup = s), () => (startup = null));
-  const loadHistory = () => api.history().then((h) => (history = h), () => (history = null));
   const loadNtp = () => api.newtab().then((c) => (ntp = c), () => (ntp = null));
   const loadVersion = () => api.version().then((v) => (version = v), () => (version = null));
 
-  let historyTimer: ReturnType<typeof setTimeout> | undefined;
   // The Profiles section is a lazy chunk (page JS budget), loaded with the data so deep links land right.
   let Profiles = $state.raw<typeof import('./Profiles.svelte').default | null>(null);
   const loadProfiles = async () => (Profiles = (await import('./Profiles.svelte')).default);
+  // Same for the rows of the Privacy and security section (PrivacySection.svelte).
+  let Privacy = $state.raw<typeof import('./PrivacySection.svelte').default | null>(null);
+  const loadPrivacy = async () => (Privacy = (await import('./PrivacySection.svelte')).default);
 
   async function scrollToHash(): Promise<void> {
     const id = decodeURIComponent(location.hash.slice(1));
@@ -158,14 +164,11 @@
         if (typeof e.data.key === 'string' && e.data.value !== undefined && e.data.value !== null) {
           updatePref(e.data.key, e.data.value as PrefValue);
         }
-      } else if (e.event === 'history.changed') {
-        clearTimeout(historyTimer);
-        historyTimer = setTimeout(() => void loadHistory(), 200);
       } else if (e.event === 'newtab.changed' && e.data.what === 'config') {
         void loadNtp();
       }
     });
-    void Promise.allSettled([loadPrefs(), loadStartup(), loadHistory(), loadNtp(), loadVersion(), loadProfiles()]).then(scrollToHash);
+    void Promise.allSettled([loadPrefs(), loadStartup(), loadNtp(), loadVersion(), loadProfiles(), loadPrivacy()]).then(scrollToHash);
   });
 
   // ------------------------------------------------------------------ startup
@@ -225,66 +228,6 @@
   function onGreetingInput(value: string): void {
     clearTimeout(greetingTimer);
     greetingTimer = setTimeout(() => void setNtp({ greetingName: value }), 400);
-  }
-
-  // ------------------------------------------------------------------ privacy
-
-  const RETENTION = [
-    { days: 30, label: '30 days' },
-    { days: 90, label: '90 days' },
-    { days: 365, label: '1 year' },
-    { days: 0, label: 'Forever' },
-  ];
-
-  async function setRetention(days: number): Promise<void> {
-    try {
-      await api.setRetention(days);
-      if (history) history.retentionDays = days;
-    } catch (e) {
-      say(`Could not change history retention: ${message(e)}`, true);
-    }
-  }
-
-  let newHost = $state('');
-  async function addExcluded(e: SubmitEvent): Promise<void> {
-    e.preventDefault();
-    const host = newHost.trim();
-    if (!host) return;
-    try {
-      await api.excludeHost(host);
-      newHost = '';
-      say(`${host} will not be recorded`);
-      await loadHistory();
-    } catch (err) {
-      say(`Could not add the site: ${message(err)}`, true);
-    }
-  }
-  async function removeExcluded(host: string): Promise<void> {
-    try {
-      await api.includeHost(host);
-      say(`${host} will be recorded again`);
-      await loadHistory();
-    } catch (e) {
-      say(`Could not remove the site: ${message(e)}`, true);
-    }
-  }
-
-  // The confirmation dialog loads on first use (keeps the page's JS budget).
-  let ClearDialog = $state.raw<typeof import('./ClearDialog.svelte').default | null>(null);
-  let pending: 'history' | 'data' | null = $state(null);
-
-  async function ask(kind: 'history' | 'data'): Promise<void> {
-    try {
-      ClearDialog ??= (await import('./ClearDialog.svelte')).default;
-      pending = kind;
-    } catch (e) {
-      say(`Failed: ${message(e)}`, true);
-    }
-  }
-
-  function onDialogClose(result: string | null, error: boolean): void {
-    pending = null;
-    if (result) say(result, error);
   }
 
   // ------------------------------------------------------------------ shields
@@ -499,70 +442,11 @@
       </section>
     {/if}
 
-    <!-- ============================================================ Privacy -->
+    <!-- ============================================================ Privacy and security: rows in PrivacySection.svelte -->
     {#if show('privacy')}
       <section id="privacy" aria-labelledby="privacy-title">
-        <h2 id="privacy-title">Privacy</h2>
-        <div class="card">
-          {#if show('history-retention')}
-            <div class="row" id="history-retention">
-              <div class="text">
-                <label class="label" for="retention">Keep browsing history for</label>
-                <span class="hint">Older visits are deleted automatically.</span>
-              </div>
-              <select id="retention" disabled={!history} onchange={(e) => setRetention(Number(e.currentTarget.value))}>
-                {#each RETENTION as r (r.days)}<option value={r.days} selected={(history?.retentionDays ?? 365) === r.days}>{r.label}</option>{/each}
-                {#if history && !RETENTION.some((r) => r.days === history?.retentionDays)}
-                  <option value={history.retentionDays} selected>{history.retentionDays} days</option>
-                {/if}
-              </select>
-            </div>
-          {/if}
-          {#if show('clear-history')}
-            <div class="row" id="clear-history">
-              <div class="text">
-                <span class="label">Clear browsing history</span>
-                <span class="hint">Choose a time range. Cookies and cache stay.</span>
-              </div>
-              <button class="button" type="button" onclick={() => ask('history')}>Clear history…</button>
-            </div>
-          {/if}
-          {#if show('clear-data')}
-            <div class="row" id="clear-data">
-              <div class="text">
-                <span class="label">Clear cookies and cache</span>
-                <span class="hint">Signs you out of most websites.</span>
-              </div>
-              <button class="button" type="button" onclick={() => ask('data')}>Clear data…</button>
-            </div>
-          {/if}
-          {#if show('excluded-sites')}
-            <div class="row column" id="excluded-sites">
-              <div class="text">
-                <span class="label">Sites never recorded in history</span>
-                <span class="hint">Includes their subdomains.</span>
-              </div>
-              {#if history}
-                {#if history.excludedHosts.length > 0}
-                  <ul class="list">
-                    {#each history.excludedHosts as host (host)}
-                      <li>
-                        <span>{host}</span>
-                        <button class="link-button" type="button" aria-label="Record {host} again" onclick={() => removeExcluded(host)}>Remove</button>
-                      </li>
-                    {/each}
-                  </ul>
-                {/if}
-                <form class="add" onsubmit={addExcluded}>
-                  <input type="text" value={newHost} oninput={(e) => (newHost = e.currentTarget.value)} placeholder="example.com" aria-label="Site to never record" spellcheck="false" autocomplete="off" />
-                  <button class="button" type="submit" disabled={!newHost.trim()}>Add site</button>
-                </form>
-              {:else}
-                <p class="hint">History settings are not available.</p>
-              {/if}
-            </div>
-          {/if}
-        </div>
+        <h2 id="privacy-title">Privacy and security</h2>
+        {#if Privacy}<Privacy {say} {show} />{/if}
       </section>
     {/if}
 
@@ -627,10 +511,6 @@
     {/if}
   </main>
 </div>
-
-{#if ClearDialog && pending}
-  <ClearDialog kind={pending} onclose={onDialogClose} />
-{/if}
 
 {#if status}
   <p class="toast" class:error={statusIsError}>{status}</p>

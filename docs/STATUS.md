@@ -8,8 +8,8 @@
 
 | Status | Rows |
 |---|---|
-| Planned | 350 |
-| In Progress | 179 |
+| Planned | 339 |
+| In Progress | 190 |
 | Implemented | 1 (PLT-001, Windows-only) |
 | Tested | 0 |
 | Experimental · Blocked · Won't Do | 0 |
@@ -365,7 +365,7 @@
 | INC-004 | P0 | Extensions off in private by default | In Progress | Win, Mac | — | Win: extension buttons hidden and extensions.open refused in private; per-extension allow not built |
 | INC-005 | P0 | Private: no suggestions, AI, sync | Planned | Win, Mac | — | Nothing to gate yet: no remote suggestions, AI or sync |
 | INC-006 | P1 | Private downloads removed from list | In Progress | Win, Mac | tests/unit/downloads_store_test.cc | Win: private downloads kept in memory only, dropped when the last private window closes |
-| INC-007 | P1 | Third-party cookies blocked in private | In Progress | Win, Mac | tests/privacy/private_disk_diff.ps1; tests/unit/shields_site_policy_test.cc | Win: third-party cookies blocked in the private context; Shields at least Standard in private |
+| INC-007 | P1 | Third-party cookies blocked in private | In Progress | Win, Mac | tests/privacy/private_disk_diff.ps1; tests/unit/shields_site_policy_test.cc; tests/privacy/privacy_e2e.ps1 -Private | Win: third-party cookies blocked in the private context (tested with a cross-site fixture); Shields at least Standard; a user's per-site "allow third-party cookies" rule also applies there (Chromium inherits cookie exceptions) |
 | INC-008 | P2 | OS-auth lock for private windows | Planned | Win, Mac | — |  |
 
 ## 12. Session Restoration & Crash Recovery
@@ -449,11 +449,11 @@
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
 | SEC-020 | P0 | HTTPS-First, optional HTTPS-Only | In Progress | Win, Mac | unit (url_input_test) | Phase 1: typed public hosts default to https:// (unit tested); HTTPS-First fallback not built |
-| SEC-021 | P0 | Mixed content blocking | Planned | Win, Mac | — |  |
-| SEC-022 | P0 | Configurable DNS-over-HTTPS | Planned | Win, Mac | — |  |
-| SEC-023 | P0 | Pop-up blocking with exceptions | Planned | Win, Mac | — |  |
-| SEC-024 | P0 | External protocol handler prompts | Planned | Win, Mac | — |  |
-| SEC-025 | P0 | file:// access restrictions | Planned | Win, Mac | — |  |
+| SEC-021 | P0 | Mixed content blocking | In Progress | Win, Mac | tests/privacy/privacy_e2e.ps1 (default read back) | Win: Chromium default (active mixed content blocked) read back in the e2e test; behaviour not tested (needs an HTTPS fixture) |
+| SEC-022 | P0 | Configurable DNS-over-HTTPS | In Progress | Win, Mac | tests/privacy/privacy_e2e.ps1; tests/unit/privacy_secure_dns_test.cc | Win: Settings → Privacy and security → Secure DNS (off / automatic default / secure: Cloudflare, Quad9, Mullvad, NextDNS, custom); Chromium DoH prefs, read back |
+| SEC-023 | P0 | Pop-up blocking with exceptions | In Progress | Win, Mac | tests/privacy/privacy_e2e.ps1 | Win: Chromium blocks pop-ups without a gesture (tested); per-site exceptions and default on veyra://settings/site; no blocked-pop-up indicator yet |
+| SEC-024 | P0 | External protocol handler prompts | In Progress | Win, Mac | tests/privacy/privacy_e2e.ps1; tests/unit/privacy_policy_test.cc | Win: abused/internal schemes blocked, others via Chromium's dialog, mailto/news via Veyra confirmation; decisions tested, dialogs not (test never launches) |
+| SEC-025 | P0 | file:// access restrictions | In Progress | Win, Mac | tests/privacy/privacy_e2e.ps1 | Win: Chromium defaults verified: web pages cannot fetch/frame file://, a file:// page cannot read its neighbour |
 | SEC-026 | P1 | Address bar anti-spoofing | Planned | Win, Mac | — |  |
 | SEC-027 | P1 | Private Network Access protections | Planned | Win, Mac | — |  |
 
@@ -463,11 +463,11 @@
 |---|---|---|---|---|---|---|
 | PERM-001 | P0 | Permission prompts for all capabilities | In Progress | Win, Mac | — | Win: Chrome-style tabs show Chrome permission bubbles (separate top-level popup window); Alloy fallback auto-denies |
 | PERM-002 | P0 | Omnibox-anchored, origin-showing prompts | In Progress | Win, Mac | — | Win: Chrome bubble shows origin; anchored at tab area top-left, not at Veyra address field yet |
-| PERM-003 | P0 | Per-site settings page | Planned | Win, Mac | — |  |
+| PERM-003 | P0 | Per-site settings page | In Progress | Win, Mac | tests/privacy/privacy_e2e.ps1; tests/unit/privacy_site_keys_test.cc; tests/unit/internal_pages_test.cc | Win: veyra://settings/site/<origin> (permissions, cookie rule, data, reset) and /site/ (all sites, defaults); persists across restart (tested) |
 | PERM-004 | P1 | Quiet notification prompts | Planned | Win, Mac | — |  |
 | PERM-005 | P1 | Auto-revoke unused permissions | Planned | Win, Mac | — |  |
-| PERM-006 | P0 | Third-party cookie blocking and controls | Planned | Win, Mac | — |  |
-| PERM-007 | P0 | Cookie and site data viewer | Planned | Win, Mac | — |  |
+| PERM-006 | P0 | Third-party cookie blocking and controls | In Progress | Win, Mac | tests/privacy/privacy_e2e.ps1; tests/unit/privacy_site_keys_test.cc | Win: third-party cookies blocked by default, per-site allow / clear on exit / block (allow tested; clear-on-exit not tested); no global "clear on close" option yet |
+| PERM-007 | P0 | Cookie and site data viewer | In Progress | Win, Mac | tests/privacy/privacy_e2e.ps1 | Win: cookies per site (metadata only), storage usage, delete per site / all (tested); storage-only sites not listed; no localStorage/IndexedDB breakdown |
 | PERM-008 | P1 | OS privacy permission guidance (TCC) | Planned | Win, Mac | — |  |
 
 ## 15.5 Secure Development
@@ -493,12 +493,12 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| PRIV-010 | P0 | Block third-party cookies; partitioning | Planned | Win, Mac | — |  |
+| PRIV-010 | P0 | Block third-party cookies; partitioning | In Progress | Win, Mac | tests/privacy/privacy_e2e.ps1; tests/unit/privacy_policy_test.cc | Win: cookie_controls_mode=1 per profile, tested with a cross-site fixture; storage partitioning and CHIPS as Chromium ships them (not separately tested) |
 | PRIV-011 | P0 | Network-level tracker blocking | In Progress | Win, Mac | tests/shields/shields_e2e.ps1; tests/unit/shields_engine_test.cc | Win: EasyPrivacy, uBO privacy and Peter Lowe lists in Shields. Mac: not built |
 | PRIV-012 | P0 | Strip tracking URL parameters | In Progress | Win, Mac | tests/unit/shields_tracking_params_test.cc; tests/shields/shields_e2e.ps1 | Win: tracking parameters stripped on navigation (setting). Mac: not built |
 | PRIV-013 | P0 | Send Global Privacy Control | In Progress | Win, Mac | tests/shields/shields_e2e.ps1 | Win: Sec-GPC + navigator.globalPrivacyControl, on by default, setting. Mac: not built |
-| PRIV-014 | P0 | Strict referrer policy default | Planned | Win, Mac | — |  |
-| PRIV-015 | P0 | WebRTC local IP protection | Planned | Win, Mac | — |  |
+| PRIV-014 | P0 | Strict referrer policy default | In Progress | Win, Mac | tests/privacy/privacy_e2e.ps1; tests/unit/privacy_policy_test.cc | Win: cross-origin referrer capped to the origin even when the page asks for unsafe-url (default "trim"; "strict", "chromium" settings) |
+| PRIV-015 | P0 | WebRTC local IP protection | In Progress | Win, Mac | tests/privacy/privacy_e2e.ps1; tests/unit/privacy_policy_test.cc | Win: webrtc.ip_handling_policy=default_public_interface_only by default (setting); no address in ICE candidates (tested) |
 | PRIV-016 | P1 | Bounce-tracking mitigation | Planned | Win, Mac | — |  |
 | PRIV-017 | P1 | Cookie-banner auto-reject/hide | In Progress | Win, Mac | — | Win: EasyList Cookie list in Standard hides consent banners; no auto-reject |
 | PRIV-018 | P2 | Non-breaking fingerprinting mitigations | Planned | Win, Mac | — |  |

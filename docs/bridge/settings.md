@@ -65,7 +65,14 @@ on `settings.changed`, `history.changed` and `newtab.changed`.
 
 Deep links (UI-022): `veyra://settings/#<id>` scrolls to a section (`appearance`, `search`, `startup`, `newtab`,
 `privacy`, `downloads`, `about`) or a setting (`theme`, `search-engine`, `startup-mode`, `history-retention`,
-`clear-history`, `clear-data`, `excluded-sites`, `download-folder`, `download-ask`, ...) and highlights it.
+`clear-history`, `clear-data`, `excluded-sites`, `third-party-cookies`, `site-settings`, `referrer`, `webrtc`,
+`secure-dns`, `download-folder`, `download-ask`, ...) and highlights it.
+
+The "Privacy and security" section's rows are a lazy chunk (`PrivacySection.svelte`: history, clear data, and the
+privacy feature's settings, `docs/bridge/privacy.md`). `veyra://settings/site/` and `veyra://settings/site/<origin>`
+(PERM-003) are a second route of the same document (`main.ts` switches between `Settings.svelte` and the lazy
+`Sites.svelte` on the path, with `history.pushState`; the scheme handler serves `settings.html` and its assets for
+those paths). The page keeps one event subscription; each route sets its listener with `api.onEvent`.
 
 Errors: 400 bad arguments / unknown setting / invalid value, 403 not allowed for this page, 404 unknown command,
 503 cookie store not available.

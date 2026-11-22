@@ -369,12 +369,14 @@ VeyraWindow::VeyraWindow(std::vector<std::string> urls, int active_index,
   LiveWindows().push_back(this);
   alloy_tabs_ =
       CefCommandLine::GetGlobalCommandLine()->HasSwitch(kAlloyTabsSwitch);
-  Features().ForEach([this](Feature& f) {
+  // Every feature's request handler (Shields, privacy, ...) sees every tab
+  // request, chained in feature-name order.
+  std::vector<CefRefPtr<CefResourceRequestHandler>> request_handlers;
+  Features().ForEach([this, &request_handlers](Feature& f) {
     if (!download_handler_) download_handler_ = f.GetDownloadHandler();
-    if (!resource_request_handler_) {
-      resource_request_handler_ = f.GetResourceRequestHandler();
-    }
+    request_handlers.push_back(f.GetResourceRequestHandler());
   });
+  resource_request_handler_ = CombineResourceRequestHandlers(std::move(request_handlers));
 }
 
 VeyraWindow::~VeyraWindow() {
