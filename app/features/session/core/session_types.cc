@@ -1,8 +1,10 @@
 #include "app/features/session/core/session_types.h"
 
 #include <algorithm>
+#include <map>
 
 #include "app/core/internal_pages.h"
+#include "app/core/tabs/tab_strip_model.h"
 
 namespace veyra::session {
 namespace {
@@ -105,6 +107,51 @@ std::string TruncateTitle(std::string_view title) {
     --end;
   }
   return std::string(title.substr(0, end));
+}
+
+bool IsSavableFavicon(std::string_view favicon) {
+  constexpr std::string_view kPrefix = "data:image/png;base64,";
+  if (favicon.size() <= kPrefix.size() || favicon.size() > kMaxSavedFaviconLength ||
+      favicon.substr(0, kPrefix.size()) != kPrefix) {
+    return false;
+  }
+  for (char c : favicon.substr(kPrefix.size())) {
+    const bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                    (c >= '0' && c <= '9') || c == '+' || c == '/' || c == '=';
+    if (!ok) return false;
+  }
+  return true;
+}
+
+bool IsKnownGroupColor(std::string_view color) {
+  return tabs::IsValidGroupColor(color);
+}
+
+void NormalizeGroups(SavedWindow& window) {
+  std::map<int, int> renumber;  // old id -> new id
+  std::vector<SavedGroup> groups;
+  for (SavedTab& tab : window.tabs) {
+    if (tab.pinned) tab.group = 0;
+    if (tab.group == 0) continue;
+    auto it = renumber.find(tab.group);
+    if (it == renumber.end()) {
+      auto g = std::find_if(window.groups.begin(), window.groups.end(),
+                            [&](const SavedGroup& sg) { return sg.id == tab.group; });
+      if (g == window.groups.end()) {
+        tab.group = 0;
+        continue;
+      }
+      SavedGroup copy = *g;
+      copy.id = static_cast<int>(groups.size()) + 1;
+      if (copy.title.size() > kMaxSavedGroupTitleLength) {
+        copy.title = tabs::SanitizeGroupTitle(copy.title);
+      }
+      groups.push_back(std::move(copy));
+      it = renumber.emplace(tab.group, groups.back().id).first;
+    }
+    tab.group = it->second;
+  }
+  window.groups = std::move(groups);
 }
 
 }  // namespace veyra::session

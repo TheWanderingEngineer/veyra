@@ -14,6 +14,10 @@ export const ICONS = {
   ambient: ['M4 10v4', 'M8 7v10', 'M12 4v16', 'M16 8v8', 'M20 11v2'],
   puzzle: ['M5.5 8.5H9a2 2 0 0 1 4 0h3.5V12a2 2 0 0 1 0 4v3.5h-11z'],
   settings: ['M4 7h9', 'M17 7h3', 'M4 17h3', 'M11 17h9', 'M15 4.5v5', 'M9 14.5v5'],
+  // Tab audio (TAB-004/005): speaker, and speaker with a cross when muted.
+  volume: ['M4 9.5h3.5L12 6v12l-4.5-3.5H4z', 'M15.5 9.5a3.5 3.5 0 0 1 0 5', 'M18 7a7 7 0 0 1 0 10'],
+  muted: ['M4 9.5h3.5L12 6v12l-4.5-3.5H4z', 'M16 10l4 4', 'M20 10l-4 4'],
+  chevron: ['M9 6l6 6-6 6'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type IconName = keyof typeof ICONS;

@@ -11,6 +11,7 @@
 
 #include "app/features/session/session_feature.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <functional>
@@ -58,6 +59,9 @@ session::TabState ToState(const TabInfo& info) {
   s.url = info.url;
   s.title = info.title;
   s.active = info.active;
+  s.pinned = info.pinned;
+  s.group_id = info.group_id;
+  s.favicon = info.favicon;
   return s;
 }
 
@@ -79,20 +83,68 @@ std::optional<int64_t> GetInteger(const CefRefPtr<CefDictionaryValue>& args,
   }
 }
 
-// Tab URLs of |window| that may be reopened, with the active index remapped.
-std::vector<std::string> RestorableUrls(const session::SavedWindow& window,
-                                        int* active_index) {
-  std::vector<std::string> urls;
-  *active_index = 0;
+bool CanReopen(const session::SavedTab& tab) {
+  return !session::IsSidebarUrl(tab.url) && session::IsRestorableUrl(tab.url);
+}
+
+TabGroupInfo ToGroupInfo(const session::SavedGroup& g) {
+  TabGroupInfo info;
+  info.id = g.id;
+  info.title = g.title;
+  info.color = g.color;
+  info.collapsed = g.collapsed;
+  return info;
+}
+
+RestoredTab ToRestoredTab(const session::SavedTab& t) {
+  RestoredTab out;
+  out.url = t.url;
+  out.title = t.title;
+  out.favicon = t.favicon;
+  out.pinned = t.pinned;
+  out.group_id = t.pinned ? 0 : t.group;
+  return out;
+}
+
+// The tabs of |window| that may be reopened, with the active index remapped
+// and the groups they use.
+RestoredWindow ToRestored(const session::SavedWindow& window) {
+  RestoredWindow out;
   for (size_t i = 0; i < window.tabs.size(); ++i) {
-    const std::string& url = window.tabs[i].url;
-    if (session::IsSidebarUrl(url) || !session::IsRestorableUrl(url)) continue;
+    const session::SavedTab& tab = window.tabs[i];
+    if (!CanReopen(tab)) continue;
     if (static_cast<int>(i) == window.active_index) {
-      *active_index = static_cast<int>(urls.size());
+      out.active_index = static_cast<int>(out.tabs.size());
     }
-    urls.push_back(url);
+    out.tabs.push_back(ToRestoredTab(tab));
   }
-  return urls;
+  for (const session::SavedGroup& g : window.groups) {
+    const bool used = std::any_of(out.tabs.begin(), out.tabs.end(),
+                                  [&](const RestoredTab& t) { return t.group_id == g.id; });
+    if (used) out.groups.push_back(ToGroupInfo(g));
+  }
+  return out;
+}
+
+// |session| without its pinned tabs (they were already reopened at startup,
+// PIN-002); windows left without tabs are dropped.
+SessionData WithoutPinned(SessionData session) {
+  for (session::SavedWindow& w : session.windows) {
+    session::SavedWindow kept;
+    kept.groups = w.groups;
+    for (size_t i = 0; i < w.tabs.size(); ++i) {
+      if (w.tabs[i].pinned) continue;
+      if (static_cast<int>(i) == w.active_index) {
+        kept.active_index = static_cast<int>(kept.tabs.size());
+      }
+      kept.tabs.push_back(w.tabs[i]);
+    }
+    session::NormalizeGroups(kept);
+    w = std::move(kept);
+  }
+  std::erase_if(session.windows,
+                [](const session::SavedWindow& w) { return w.tabs.empty(); });
+  return session;
 }
 
 }  // namespace
@@ -174,15 +226,42 @@ bool SessionFeature::OpenStartupWindows(FeatureHost& host) {
       }
       return false;
     case StartupMode::kPages:
-      if (startup_.pages.empty()) return false;
-      host.OpenWindow(startup_.pages, 0);
-      VLOG(1) << "session: opened " << startup_.pages.size()
-              << " startup pages";
-      return true;
     case StartupMode::kNewTab:
       break;
   }
-  return false;  // Veyra opens the new tab page, which offers the restore.
+  // PIN-002: pinned tabs come back even without "restore": in the first
+  // window, before the startup pages or the new tab page (which offers to
+  // restore the rest).
+  RestoredWindow window;
+  if (last_session_ && last_is_previous_run_ && !last_session_used_) {
+    for (const session::SavedWindow& w : last_session_->data.windows) {
+      for (const session::SavedTab& t : w.tabs) {
+        if (t.pinned && CanReopen(t)) window.tabs.push_back(ToRestoredTab(t));
+      }
+    }
+  }
+  const bool pages = startup_.mode == StartupMode::kPages && !startup_.pages.empty();
+  if (window.tabs.empty() && !pages) {
+    return false;  // Veyra opens the new tab page, which offers the restore.
+  }
+  pinned_reopened_ = !window.tabs.empty();
+  const size_t pinned = window.tabs.size();
+  window.active_index = static_cast<int>(pinned);
+  if (pages) {
+    for (const std::string& url : startup_.pages) {
+      RestoredTab tab;
+      tab.url = url;
+      window.tabs.push_back(std::move(tab));
+    }
+  } else {
+    RestoredTab ntp;
+    ntp.url = "veyra://newtab/";
+    window.tabs.push_back(std::move(ntp));
+  }
+  host.RestoreWindow(window);
+  VLOG(1) << "session: opened " << pinned << " pinned tabs"
+          << (pages ? " and the startup pages" : "");
+  return true;
 }
 
 void SessionFeature::Shutdown() {
@@ -232,6 +311,20 @@ void SessionFeature::OnTabNavigated(const TabInfo& info, NavigationKind) {
 void SessionFeature::OnTabTitleChanged(const TabInfo& info) {
   if (info.is_private) return;
   AfterChange(model_.TabUpdated(ToState(info)));
+}
+
+void SessionFeature::OnTabStripChanged(int window_id,
+                                       const std::vector<TabInfo>& tabs,
+                                       const std::vector<TabGroupInfo>& groups) {
+  if (tabs.empty() || tabs.front().is_private) return;
+  std::vector<session::TabState> states;
+  states.reserve(tabs.size());
+  for (const TabInfo& t : tabs) states.push_back(ToState(t));
+  std::vector<session::GroupState> group_states;
+  for (const TabGroupInfo& g : groups) {
+    group_states.push_back(session::GroupState{g.id, g.title, g.color, g.collapsed});
+  }
+  AfterChange(model_.StripChanged(window_id, states, group_states));
 }
 
 // A private window is unknown to the model (no tabs), so closing it changes
@@ -298,28 +391,37 @@ int SessionFeature::OpenSession(const SessionData& data) {
   if (!host_) return 0;
   int opened = 0;
   for (const session::SavedWindow& window : data.windows) {
-    int active = 0;
-    std::vector<std::string> urls = RestorableUrls(window, &active);
-    if (urls.empty()) continue;
-    host_->OpenWindow(urls, active);
+    RestoredWindow restored = ToRestored(window);
+    if (restored.tabs.empty()) continue;
+    host_->RestoreWindow(restored);
     ++opened;
   }
   return opened;
 }
 
+SessionData SessionFeature::SessionToRestore() const {
+  if (!last_session_) return {};
+  // Pinned tabs reopened at startup are open already (PIN-002).
+  return pinned_reopened_ ? WithoutPinned(last_session_->data) : last_session_->data;
+}
+
 void SessionFeature::Reopen(const ClosedItem& item) {
   if (!host_) return;
   if (item.kind == ClosedKind::kTab) {
-    const std::string& url = item.primary().url;
-    if (!session::IsSidebarUrl(url) && session::IsRestorableUrl(url)) {
+    const session::SavedTab& tab = item.primary();
+    if (CanReopen(tab)) {
       // Into the most recently active window (FeatureHost cannot target the
-      // original window/position yet).
-      host_->OpenUrl(url, OpenDisposition::kForegroundTab);
+      // original window/position yet), pinned / in its group as before.
+      const RestoredTab restored = ToRestoredTab(tab);
+      std::optional<TabGroupInfo> group;
+      for (const session::SavedGroup& g : item.window.groups) {
+        if (g.id == restored.group_id) group = ToGroupInfo(g);
+      }
+      host_->RestoreTab(restored, group ? &*group : nullptr);
     }
   } else {
-    int active = 0;
-    std::vector<std::string> urls = RestorableUrls(item.window, &active);
-    if (!urls.empty()) host_->OpenWindow(urls, active);
+    RestoredWindow restored = ToRestored(item.window);
+    if (!restored.tabs.empty()) host_->RestoreWindow(restored);
   }
 }
 
@@ -334,7 +436,8 @@ void SessionFeature::ReopenLater(ClosedItem item) {
 }
 
 bool SessionFeature::LastSessionAvailable() const {
-  return last_session_.has_value() && !last_session_used_;
+  return last_session_.has_value() && !last_session_used_ &&
+         session::HasMeaningfulTab(SessionToRestore());
 }
 
 std::vector<commands::CommandSpec> SessionFeature::Commands() const {
@@ -421,9 +524,9 @@ void SessionFeature::HandleLastSession(BridgeCallback callback) {
   CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
   const bool available = LastSessionAvailable();
   out->SetBool("available", available);
-  out->SetInt("windows",
-              available ? static_cast<int>(last_session_->data.windows.size()) : 0);
-  out->SetInt("tabs", available ? last_session_->data.TabCount() : 0);
+  const SessionData restorable = available ? SessionToRestore() : SessionData();
+  out->SetInt("windows", static_cast<int>(restorable.windows.size()));
+  out->SetInt("tabs", restorable.TabCount());
   out->SetDouble("savedAt", available
                                 ? static_cast<double>(last_session_->saved_at_ms)
                                 : 0.0);
@@ -458,7 +561,7 @@ void SessionFeature::HandleRestoreLast(const BridgeRequest& request,
   ReplyOk(callback);
   // Open the windows in a fresh task, after the reply went out.
   std::weak_ptr<SessionFeature*> weak = self_;
-  PostToUi([weak, data = last_session_->data, close_caller, caller_window,
+  PostToUi([weak, data = SessionToRestore(), close_caller, caller_window,
             caller_tab]() {
     auto self = weak.lock();
     if (!self || (*self)->shut_down_) return;

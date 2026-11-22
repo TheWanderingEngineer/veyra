@@ -13,7 +13,7 @@ SessionModel::Window* SessionModel::FindWindow(int window_id) {
 
 SessionModel::Window& SessionModel::GetOrAddWindow(int window_id) {
   if (Window* w = FindWindow(window_id)) return *w;
-  windows_.push_back(Window{window_id, {}, 0, false});
+  windows_.push_back(Window{window_id, {}, 0, false, {}});
   return windows_.back();
 }
 
@@ -27,7 +27,9 @@ bool SessionModel::TabCreated(const TabState& tab) {
   } else {
     const int index =
         std::clamp(tab.index, 0, static_cast<int>(w.tabs.size()));
-    w.tabs.insert(w.tabs.begin() + index, Tab{tab.tab_id, tab.url, tab.title});
+    w.tabs.insert(w.tabs.begin() + index,
+                  Tab{tab.tab_id, tab.url, tab.title, tab.pinned, tab.group_id,
+                      tab.favicon});
   }
   if (tab.active || w.active_tab_id == 0) w.active_tab_id = tab.tab_id;
   return true;
@@ -62,7 +64,14 @@ bool SessionModel::TabClosed(const TabState& tab, bool window_closing,
     item.closed_at_ms = now_ms;
     item.window_id = tab.window_id;
     item.index = index;
-    item.window.tabs.push_back(SavedTab{closed.url, TruncateTitle(closed.title)});
+    // Pinned state and group come along (reopened as they were, if cheap).
+    item.window.tabs.push_back(ToSavedTab(closed));
+    for (const GroupState& g : w->groups) {
+      if (g.id == closed.group_id) {
+        item.window.groups.push_back(SavedGroup{g.id, g.title, g.color, g.collapsed});
+      }
+    }
+    NormalizeGroups(item.window);
     PushClosed(std::move(item));
   }
   return true;
@@ -92,6 +101,61 @@ bool SessionModel::TabUpdated(const TabState& tab) {
   return false;
 }
 
+bool SessionModel::StripChanged(int window_id, const std::vector<TabState>& tabs,
+                                const std::vector<GroupState>& groups) {
+  Window& w = GetOrAddWindow(window_id);
+  if (w.closing) return false;  // Kept as it was until WindowClosed().
+  std::vector<Tab> next;
+  next.reserve(tabs.size());
+  int active = w.active_tab_id;
+  for (const TabState& s : tabs) {
+    Tab t;
+    auto it = std::find_if(w.tabs.begin(), w.tabs.end(),
+                           [&](const Tab& x) { return x.tab_id == s.tab_id; });
+    if (it != w.tabs.end()) {
+      t = *it;
+    } else {
+      t.tab_id = s.tab_id;
+      // Moved from another window: it leaves that one (no recently-closed
+      // entry, it is still open).
+      for (Window& other : windows_) {
+        if (&other == &w) continue;
+        auto o = std::find_if(other.tabs.begin(), other.tabs.end(),
+                              [&](const Tab& x) { return x.tab_id == s.tab_id; });
+        if (o == other.tabs.end()) continue;
+        t = *o;
+        other.tabs.erase(o);
+        if (other.active_tab_id == t.tab_id) {
+          other.active_tab_id = other.tabs.empty() ? 0 : other.tabs.front().tab_id;
+        }
+        break;
+      }
+    }
+    if (!s.url.empty()) {
+      t.url = s.url;
+      t.title = s.title;
+    }
+    t.pinned = s.pinned;
+    t.group_id = s.pinned ? 0 : s.group_id;
+    t.favicon = s.favicon;
+    if (s.active) active = s.tab_id;
+    next.push_back(std::move(t));
+  }
+  // Tabs that are closing right now keep their old positions.
+  for (size_t i = 0; i < w.tabs.size(); ++i) {
+    const Tab& old = w.tabs[i];
+    const bool listed = std::any_of(tabs.begin(), tabs.end(), [&](const TabState& s) {
+      return s.tab_id == old.tab_id;
+    });
+    if (!listed) next.insert(next.begin() + std::min(i, next.size()), old);
+  }
+  const bool changed = next != w.tabs || groups != w.groups || active != w.active_tab_id;
+  w.tabs = std::move(next);
+  w.groups = groups;
+  w.active_tab_id = active;
+  return changed;
+}
+
 bool SessionModel::WindowClosed(int window_id, bool last_window,
                                 int64_t now_ms) {
   if (last_window) quitting_ = true;
@@ -117,6 +181,17 @@ bool SessionModel::WindowClosed(int window_id, bool last_window,
 }
 
 // static
+SavedTab SessionModel::ToSavedTab(const Tab& t) {
+  SavedTab out;
+  out.url = t.url;
+  out.title = TruncateTitle(t.title);
+  out.pinned = t.pinned;
+  out.group = t.pinned ? 0 : t.group_id;
+  if (IsSavableFavicon(t.favicon)) out.favicon = t.favicon;
+  return out;
+}
+
+// static
 SavedWindow SessionModel::ToSaved(const Window& window) {
   SavedWindow out;
   for (const Tab& t : window.tabs) {
@@ -124,8 +199,12 @@ SavedWindow SessionModel::ToSaved(const Window& window) {
     if (t.tab_id == window.active_tab_id) {
       out.active_index = static_cast<int>(out.tabs.size());
     }
-    out.tabs.push_back(SavedTab{t.url, TruncateTitle(t.title)});
+    out.tabs.push_back(ToSavedTab(t));
   }
+  for (const GroupState& g : window.groups) {
+    out.groups.push_back(SavedGroup{g.id, g.title, g.color, g.collapsed});
+  }
+  NormalizeGroups(out);
   return out;
 }
 

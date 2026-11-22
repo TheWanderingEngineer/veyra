@@ -1,0 +1,538 @@
+// --veyra-tabs-test=<phase>: the end-to-end tab strip check (a VeyraWindow
+// member, kept out of veyra_window.cc). tests/tabs/tabs_e2e.ps1 runs the
+// phases in order on one user data directory:
+//
+//   setup    pin two tabs, create a group, reorder, favicon, mute, duplicate
+//            + close duplicates, move a tab to a new window (same browser,
+//            no reload), close others there (pinned tab stays), collapse
+//            the group, startup mode "restore", quit.
+//   restore  the session comes back: pinned tabs, the group (name, color,
+//            collapsed), both windows; only each window's active tab has a
+//            browser (MEM-006) until another tab is activated; startup mode
+//            "newtab", quit.
+//   pinned   startup mode "newtab": the pinned tabs of both windows are back
+//            in the first window (PIN-002), before an active new tab page,
+//            and nothing else is.
+//   ui       (own fresh profile) the sidebar driven by synthetic DOM events:
+//            tab menu "Pin", group menu rename + collapse, drag a row, Delete,
+//            drag a row into the pinned tiles, "Add to new group" + name.
+//   demo[-dark]  a sidebar with pinned tabs and colored groups for
+//            screenshots; quits after 25 s.
+//
+// "TABSTEST <check> PASS|FAIL" lines and "TABSTEST RESULT PASS|FAIL" in the
+// debug log; the process exits with 0 only on pass.
+//
+// Covers: TAB-001, TAB-002, TAB-004, TAB-005, TAB-006, PIN-001, PIN-002,
+// GRP-001, GRP-002, GRP-003, MEM-006, TST-001
+
+#include <string>
+
+#include "app/core/internal_pages.h"
+#include "app/core/profile_hub.h"
+#include "app/core/ui_scheme.h"
+#include "app/core/veyra_app.h"
+#include "app/core/veyra_window.h"
+#include "app/services/prefs/prefs.h"
+#include "include/base/cef_callback.h"
+#include "include/base/cef_logging.h"
+#include "include/cef_command_line.h"
+#include "include/cef_string_visitor.h"
+#include "include/wrapper/cef_closure_task.h"
+
+namespace veyra {
+namespace {
+
+// A 16 px PNG, for a page with a data: favicon (no network needed).
+constexpr char kIconPng[] =
+    "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAMElEQVR4nGNgYGBgEI+9858czECJZrghVDeAEKCfAc"
+    "SKD2cDBi4WBj4l0t8ASrMzAJIillNtOdpCAAAAAElFTkSuQmCC";
+
+std::string Page(const std::string& title, bool icon = false) {
+  std::string html = "data:text/html,<title>" + title + "</title>";
+  if (icon) {
+    html += "<link rel=icon href='data:image/png;base64," + std::string(kIconPng) + "'>";
+  }
+  return html + "<h1>" + title + "</h1>";
+}
+
+struct TabsTestState {
+  std::string phase;
+  bool ok = true;
+  int a = 0, b = 0, c = 0, d = 0, e = 0, ntp = 0;  // Tab ids (setup).
+  int group = 0;
+  int e_browser = 0;
+  int e_loads = 0;
+  int p = 0, q = 0;  // Tabs in the second window.
+};
+
+TabsTestState& TabsTest() {
+  static TabsTestState state;
+  return state;
+}
+
+void Check(const char* what, bool ok, const std::string& detail = {}) {
+  LOG(WARNING) << "TABSTEST " << what << (ok ? " PASS" : " FAIL")
+               << (detail.empty() ? "" : " ") << detail;
+  if (!ok) TabsTest().ok = false;
+}
+
+std::string Join(const std::vector<int>& ids) {
+  std::string out;
+  for (int id : ids) out += (out.empty() ? "" : ",") + std::to_string(id);
+  return out;
+}
+
+// Captures a feature's bridge reply.
+class TabsTestCallback : public CefMessageRouterBrowserSide::Callback {
+ public:
+  void Success(const CefString& response) override {
+    LOG(WARNING) << "TABSTEST reply " << response.ToString();
+  }
+  void Success(const void*, size_t) override {}
+  void Failure(int error_code, const CefString& error_message) override {
+    Check("feature-command", false,
+          std::to_string(error_code) + " " + error_message.ToString());
+  }
+
+ private:
+  IMPLEMENT_REFCOUNTING(TabsTestCallback);
+};
+
+// Logs a script error the ui phase left on the sidebar's <html data-test-err>.
+class TabsTestErrorVisitor : public CefStringVisitor {
+ public:
+  void Visit(const CefString& source) override {
+    const std::string html = source.ToString();
+    const size_t at = html.find("data-test-err=");
+    Check("ui-script-errors", at == std::string::npos,
+          at == std::string::npos ? "" : html.substr(at, 200));
+  }
+
+ private:
+  IMPLEMENT_REFCOUNTING(TabsTestErrorVisitor);
+};
+
+void SetStartupMode(FeatureRegistry& features, const std::string& mode) {
+  Feature* session = features.FindForCommand("session.setStartup");
+  if (!session) {
+    Check("session-feature", false);
+    return;
+  }
+  BridgeRequest req;
+  req.cmd = "session.setStartup";
+  req.args = CefDictionaryValue::Create();
+  req.args->SetString("mode", mode);
+  req.page_host = kUiHost;
+  session->HandleCommand(req, new TabsTestCallback());
+}
+
+}  // namespace
+
+void VeyraWindow::RunTabsTestStep(int step) {
+  if (!window_ || closing_) return;
+  TabsTestState& t = TabsTest();
+  auto next = [this](int s, int delay_ms) {
+    CefPostDelayedTask(TID_UI,
+                       base::BindOnce(&VeyraWindow::RunTabsTestStep,
+                                      CefRefPtr<VeyraWindow>(this), s),
+                       delay_ms);
+  };
+  auto finish = [this, &t]() {
+    LOG(WARNING) << "TABSTEST RESULT " << (t.ok ? "PASS" : "FAIL");
+    SetBrowserExitCode(t.ok ? 0 : 1);
+    CefPostTask(TID_UI, base::BindOnce(&VeyraWindow::CloseAll));
+  };
+  // The other open window of this profile (the one the tab moved to).
+  auto other_window = [this]() -> VeyraWindow* {
+    for (VeyraWindow* w : LiveWindows()) {
+      if (w != this && w->window_ && !w->closing_ && w->profile_ == profile_) return w;
+    }
+    return nullptr;
+  };
+  auto title_of = [](VeyraWindow* w, int id) {
+    const Tab* tab = w ? w->FindTabById(id) : nullptr;
+    return tab ? tab->title : std::string("<none>");
+  };
+  // Titles in strip order, "*" marks pinned, "[group]" grouped, "~" lazy.
+  auto describe = [](VeyraWindow* w) {
+    std::string out;
+    for (int id : w->TabIdsInOrder()) {
+      const Tab* tab = w->FindTabById(id);
+      if (!out.empty()) out += " | ";
+      out += (tab->pinned ? "*" : "") + std::string(tab->lazy && !tab->browser ? "~" : "") +
+             tab->title + (tab->group ? "[g]" : "");
+    }
+    return out;
+  };
+  // Only the active tab has a browser (MEM-006).
+  auto only_active_created = [](VeyraWindow* w) {
+    int created = 0;
+    bool active_created = false;
+    for (const auto& tab : w->tabs_) {
+      if (tab->closing) continue;
+      if (tab->browser) ++created;
+      if (tab->id == w->active_tab_id_) active_created = tab->browser != nullptr;
+    }
+    return created == 1 && active_created;
+  };
+  if (step == 0) {
+    t.phase = CefCommandLine::GetGlobalCommandLine()
+                  ->GetSwitchValue("veyra-tabs-test")
+                  .ToString();
+    LOG(WARNING) << "TABSTEST phase " << t.phase;
+  }
+
+  // ---------------------------------------------------------------- setup
+  if (t.phase == "setup") {
+    switch (step) {
+      case 0:
+        Check("starts-with-one-tab", tabs_.size() == 1);
+        t.ntp = tabs_.empty() ? 0 : tabs_.front()->id;
+        NewTab(Page("Pin A"), false);
+        NewTab(Page("Pin B"), false);
+        NewTab(Page("Group C", /*icon=*/true), false);
+        NewTab(Page("Group D"), false);
+        NewTab(Page("Move E"), true);
+        {
+          const std::vector<int> ids = TabIdsInOrder();
+          if (ids.size() == 6) {
+            t.a = ids[1], t.b = ids[2], t.c = ids[3], t.d = ids[4], t.e = ids[5];
+          }
+        }
+        next(1, 4000);
+        return;
+      case 1: {
+        PinTab(t.a, true);
+        PinTab(t.b, true);
+        Check("pinned-first", TabIdsInOrder() ==
+                                  std::vector<int>{t.a, t.b, t.ntp, t.c, t.d, t.e} &&
+                                  IsTabPinned(t.a) && IsTabPinned(t.b) && strip_.pinned_count() == 2,
+              describe(this));
+        t.group = CreateGroup({t.c, t.d}, "Work", "blue");
+        const tabs::TabGroup* g = strip_.FindGroup(t.group);
+        Check("group-created", g && g->title == "Work" && g->color == "blue" &&
+                                   strip_.GroupTabs(t.group) == std::vector<int>{t.c, t.d},
+              describe(this));
+        // Reorder: E to the first position after the pinned tabs.
+        MoveTab(t.e, 2, 0);
+        Check("reorder", TabIdsInOrder() ==
+                             std::vector<int>{t.a, t.b, t.e, t.ntp, t.c, t.d},
+              Join(TabIdsInOrder()));
+        // Into the group and out again (drag and drop does this).
+        MoveTab(t.ntp, 4, t.group);
+        Check("drag-into-group", strip_.Find(t.ntp)->group == t.group &&
+                                     strip_.GroupTabs(t.group).size() == 3);
+        MoveTab(t.ntp, 3, 0);
+        Check("drag-out-of-group", strip_.Find(t.ntp)->group == 0 &&
+                                       TabIdsInOrder() ==
+                                           std::vector<int>{t.a, t.b, t.e, t.ntp, t.c, t.d},
+              Join(TabIdsInOrder()));
+        // Mute (TAB-005).
+        Tab* e = FindTabById(t.e);
+        MuteTab(t.e, true);
+        Check("mute", e && e->browser && e->browser->GetHost()->IsAudioMuted() && IsTabMuted(t.e));
+        MuteTab(t.e, false);
+        Check("unmute", e && e->browser && !e->browser->GetHost()->IsAudioMuted());
+        // Duplicate, then close duplicates (the duplicate goes away).
+        const int dup = DuplicateTab(t.e);
+        Check("duplicate", dup && TabIdsInOrder().size() == 7 &&
+                               TabIdsInOrder()[3] == dup && FindTabById(dup)->url == e->url,
+              Join(TabIdsInOrder()));
+        // State the move must keep: a title set by script, no reload.
+        if (e && e->browser) {
+          e->browser->GetMainFrame()->ExecuteJavaScript("document.title='Moved E';",
+                                                        e->url, 0);
+        }
+        next(2, 2500);
+        return;
+      }
+      case 2: {
+        const Tab* c = FindTabById(t.c);
+        Check("favicon", c && c->favicon.rfind("data:image/png;base64,", 0) == 0,
+              c ? std::to_string(c->favicon.size()) + " bytes" : "");
+        const int closed = CloseDuplicateTabs(t.e);
+        Check("close-duplicates-selects-one", closed == 1, std::to_string(closed));
+        Tab* e = FindTabById(t.e);
+        Check("script-title", e && e->title == "Moved E", e ? e->title : "");
+        t.e_browser = e && e->browser ? e->browser->GetIdentifier() : 0;
+        t.e_loads = e ? e->load_starts : -1;
+        Check("move-to-new-window", MoveTabsToNewWindow({t.e}));
+        Check("moved-out", !FindTabById(t.e) && TabIdsInOrder().size() == 5,
+              Join(TabIdsInOrder()));
+        next(3, 3000);
+        return;
+      }
+      case 3: {
+        VeyraWindow* w = other_window();
+        Tab* e = w ? w->FindTabById(t.e) : nullptr;
+        const bool same_browser = e && e->browser && e->browser->GetIdentifier() == t.e_browser;
+        Check("moved-same-browser", same_browser);
+        Check("moved-no-reload", e && e->load_starts == t.e_loads && e->title == "Moved E",
+              e ? std::to_string(e->load_starts) + " loads, " + e->title : "");
+        const CefWindowHandle hwnd =
+            same_browser ? e->browser->GetHost()->GetWindowHandle() : nullptr;
+        Check("moved-native-window",
+              hwnd && w->tab_container_ && w->tab_container_->Contains(hwnd) &&
+                  platform::IsTabWindowVisible(hwnd) && w->active_tab_id_ == t.e);
+        if (w) {
+          w->NewTab(Page("Pin P"), false);
+          w->NewTab(Page("Close Q"), false);
+          const std::vector<int> ids = w->TabIdsInOrder();
+          if (ids.size() == 3) t.p = ids[1], t.q = ids[2];
+          w->PinTab(t.p, true);
+        }
+        next(4, 2500);
+        return;
+      }
+      case 4: {
+        VeyraWindow* w = other_window();
+        if (w) {
+          // A page in the moved tab still reaches the bridge and gets events
+          // through its new window (forwarded from this window's router).
+          const int closed = w->CloseOtherTabs(t.e);
+          Check("close-others-keeps-pinned", closed == 1 && w->IsTabPinned(t.p),
+                std::to_string(closed));
+        }
+        // Collapse the group (restored collapsed).
+        UpdateGroup(t.group, std::nullopt, std::nullopt, true);
+        const tabs::TabGroup* g = strip_.FindGroup(t.group);
+        Check("collapse", g && g->collapsed && !strip_.IsHidden(active_tab_id_));
+        SetStartupMode(Features(), "restore");
+        next(5, 2000);
+        return;
+      }
+      case 5: {
+        VeyraWindow* w = other_window();
+        Check("close-others-result",
+              w && w->TabIdsInOrder() == std::vector<int>{t.p, t.e} && !w->FindTabById(t.q),
+              w ? describe(w) : "no window");
+        LOG(WARNING) << "TABSTEST window A: " << describe(this);
+        if (w) LOG(WARNING) << "TABSTEST window B: " << describe(w);
+        next(6, 6500);  // The session is written at most every 5 s.
+        return;
+      }
+      default:
+        finish();
+        return;
+    }
+  }
+
+  // -------------------------------------------------------------- restore
+  if (t.phase == "restore") {
+    switch (step) {
+      case 0: {
+        VeyraWindow* w = other_window();
+        LOG(WARNING) << "TABSTEST window A: " << describe(this);
+        if (w) LOG(WARNING) << "TABSTEST window B: " << describe(w);
+        const std::vector<int> ids = TabIdsInOrder();
+        Check("restored-pinned",
+              ids.size() == 5 && IsTabPinned(ids[0]) && IsTabPinned(ids[1]) &&
+                  title_of(this, ids[0]) == "Pin A" && title_of(this, ids[1]) == "Pin B" &&
+                  !IsTabPinned(ids[2]),
+              describe(this));
+        const std::vector<tabs::TabGroup> groups = strip_.OrderedGroups();
+        Check("restored-group",
+              groups.size() == 1 && groups[0].title == "Work" && groups[0].color == "blue" &&
+                  groups[0].collapsed && strip_.GroupTabs(groups[0].id).size() == 2 &&
+                  ids.size() == 5 && title_of(this, ids[3]) == "Group C" &&
+                  title_of(this, ids[4]) == "Group D");
+        const Tab* c = ids.size() == 5 ? FindTabById(ids[3]) : nullptr;
+        Check("restored-favicon-placeholder",
+              c && !c->browser && c->favicon.rfind("data:image/png;base64,", 0) == 0);
+        Check("restored-second-window",
+              w && w->TabIdsInOrder().size() == 2 && w->IsTabPinned(w->TabIdsInOrder()[0]) &&
+                  title_of(w, w->TabIdsInOrder()[0]) == "Pin P" &&
+                  // Reloaded on restore: the page's own title again.
+                  title_of(w, w->TabIdsInOrder()[1]) == "Move E",
+              w ? describe(w) : "no window");
+        Check("lazy-restore-window-a", only_active_created(this), describe(this));
+        Check("lazy-restore-window-b", w && only_active_created(w), w ? describe(w) : "");
+        // Activating a placeholder creates and loads it.
+        if (!ids.empty()) {
+          t.a = ids[0];
+          ActivateTab(t.a);
+        }
+        next(1, 3000);
+        return;
+      }
+      case 1: {
+        const Tab* a = FindTabById(t.a);
+        Check("lazy-tab-loads-on-activation",
+              a && a->browser && !a->lazy && a->title == "Pin A" && a->load_starts > 0,
+              a ? a->title : "");
+        SetStartupMode(Features(), "newtab");
+        next(2, 6500);
+        return;
+      }
+      default:
+        finish();
+        return;
+    }
+  }
+
+  // --------------------------------------------------------------- pinned
+  if (t.phase == "pinned") {
+    LOG(WARNING) << "TABSTEST window: " << describe(this);
+    const std::vector<int> ids = TabIdsInOrder();
+    Check("only-one-window", !other_window());
+    Check("pinned-reopened",
+          ids.size() == 4 && IsTabPinned(ids[0]) && IsTabPinned(ids[1]) && IsTabPinned(ids[2]) &&
+              title_of(this, ids[0]) == "Pin A" && title_of(this, ids[1]) == "Pin B" &&
+              title_of(this, ids[2]) == "Pin P",
+          describe(this));
+    const Tab* active = ActiveTab();
+    Check("new-tab-page-active",
+          active && !IsTabPinned(active->id) && active->url == kNewTabPageUrl);
+    Check("pinned-lazy", only_active_created(this));
+    Check("no-group-tabs", strip_.OrderedGroups().empty());
+    finish();
+    return;
+  }
+
+  // ------------------------------------------------------------------- ui
+  // The sidebar itself, driven by synthetic DOM events (no OS input): the tab
+  // context menu, the group menu, drag and drop and the Delete key send their
+  // bridge commands, and the native strip reflects them.
+  if (t.phase == "ui") {
+    // Each script in its own block; errors land on <html data-test-err> (logged at the end).
+    auto run = [this](const std::string& js) {
+      if (!ui_browser_) return Check("ui-browser", false);
+      ui_browser_->GetMainFrame()->ExecuteJavaScript(
+          "window.onerror=m=>{document.documentElement.dataset.testErr=m};{try{" + js +
+              "}catch(e){document.documentElement.dataset.testErr=String(e)}}",
+          "veyra://ui/", 0);
+    };
+    // Helpers in the sidebar page: the row element of a key, events on it.
+    const std::string lib =
+        "const R=k=>document.querySelector('[data-key=\"'+k+'\"]');"
+        "const B=e=>e.getBoundingClientRect();"
+        "const M=(t,k,o)=>R(k).dispatchEvent(new MouseEvent(t,Object.assign({bubbles:true,"
+        "cancelable:true,clientX:B(R(k)).left+20,clientY:B(R(k)).top+16},o)));"
+        "const P=(t,el,y)=>el.dispatchEvent(new PointerEvent(t,{bubbles:true,cancelable:true,"
+        "pointerId:7,button:0,buttons:t==='pointerup'?0:1,clientX:B(el).left+40,clientY:y}));"
+        "const I=l=>[...document.querySelectorAll('[role=menuitem]')].find(e=>e.textContent.trim()===l);"
+        // W(label, fn): fn(item) once the menu (a lazy chunk) shows that item.
+        "const W=(l,f,n=0)=>I(l)?f(I(l)):n<50&&setTimeout(()=>W(l,f,n+1),100);";
+    switch (step) {
+      case 0:
+        NewTab(Page("UI A"), false);
+        NewTab(Page("UI B"), false);
+        NewTab(Page("UI C"), false);
+        NewTab(Page("UI D"), false);
+        {
+          const std::vector<int> ids = TabIdsInOrder();
+          if (ids.size() == 5) {
+            t.ntp = ids[0], t.a = ids[1], t.b = ids[2], t.c = ids[3], t.d = ids[4];
+          }
+          t.group = CreateGroup({t.c, t.d}, "G", "blue");
+        }
+        next(1, 4000);
+        return;
+      case 1:  // Right click A, then "Pin" in the tab menu.
+        run(lib + "M('contextmenu','t" + std::to_string(t.a) + "',{button:2});"
+            "W('Pin',e=>e.click());");
+        next(2, 3500);
+        return;
+      case 2:
+        Check("ui-menu-pin", IsTabPinned(t.a), describe(this));
+        // Group menu: rename through the name field, then collapse.
+        run(lib + "M('contextmenu','g" + std::to_string(t.group) + "',{button:2});"
+            "W('Collapse group',c=>{const f=document.querySelector('input[aria-label=\"Group name\"]');"
+            "f.value='Renamed';f.dispatchEvent(new Event('change',{bubbles:true}));c.click();});");
+        next(3, 3500);
+        return;
+      case 3: {
+        const tabs::TabGroup* g = strip_.FindGroup(t.group);
+        Check("ui-group-menu", g && g->title == "Renamed" && g->collapsed,
+              g ? g->title : "no group");
+        // Drag the new tab page row one slot down (below B, above the
+        // collapsed group): pointer events on the row, moves in steps.
+        run(lib + "const el=R('t" + std::to_string(t.ntp) + "'),y=B(el).top+16;"
+            "P('pointerdown',el,y);"
+            "setTimeout(()=>{P('pointermove',el,y+10);P('pointermove',el,y+25);},1000);"
+            "setTimeout(()=>P('pointerup',el,y+25),1500);");
+        next(4, 3500);
+        return;
+      }
+      case 4:
+        Check("ui-drag-reorder",
+              TabIdsInOrder() == std::vector<int>{t.a, t.b, t.ntp, t.c, t.d},
+              describe(this));
+        // Keyboard: Delete on a focused row closes that tab.
+        run(lib + "R('t" + std::to_string(t.b) + "').focus();"
+            "R('t" + std::to_string(t.b) + "').dispatchEvent(new KeyboardEvent('keydown',"
+            "{key:'Delete',bubbles:true,cancelable:true}));");
+        next(5, 2000);
+        return;
+      case 5:
+        Check("ui-delete-key", !strip_.Contains(t.b), describe(this));
+        // Drag the new tab page row up into the pinned tiles, right of A: pins it.
+        run(lib + "const el=R('t" + std::to_string(t.ntp) + "'),a=B(R('t" + std::to_string(t.a) +
+            "')),y=B(el).top+16,mv=(t,yy,x)=>el.dispatchEvent(new PointerEvent(t,{bubbles:true,"
+            "cancelable:true,pointerId:8,button:0,buttons:t==='pointerup'?0:1,clientX:x,clientY:yy}));"
+            "mv('pointerdown',y,40);setTimeout(()=>{mv('pointermove',y-10,60);"
+            "mv('pointermove',a.top+16,a.right+10);},1000);"
+            "setTimeout(()=>mv('pointerup',a.top+16,a.right+10),1500);");
+        next(6, 3500);
+        return;
+      case 6:
+        Check("ui-drag-into-pinned", IsTabPinned(t.ntp) && TabIdsInOrder()[1] == t.ntp,
+              describe(this));
+        // "Add to new group" on the pinned tile: the group editor opens; a name and Enter.
+        run(lib + "M('contextmenu','t" + std::to_string(t.ntp) + "',{button:2});"
+            "W('Add to new group',e=>{e.click();(function f(n){const i=document.querySelector("
+            "'input[aria-label=\"Group name\"]');if(!i)return n<50&&setTimeout(()=>f(n+1),100);"
+            "i.value='Fresh';i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));})(0);});");
+        next(7, 3500);
+        return;
+      case 7: {
+        const tabs::TabEntry* e = strip_.Find(t.ntp);
+        const tabs::TabGroup* g = e ? strip_.FindGroup(e->group) : nullptr;
+        Check("ui-add-to-new-group", e && !e->pinned && g && g->title == "Fresh",
+              describe(this) + (g ? " group=" + g->title : ""));
+        if (ui_browser_) ui_browser_->GetMainFrame()->GetSource(new TabsTestErrorVisitor());
+        next(8, 500);
+        return;
+      }
+      default:
+        finish();
+        return;
+    }
+  }
+
+  // ----------------------------------------------------------------- demo
+  if (t.phase == "demo" || t.phase == "demo-dark") {
+    if (step == 0) {
+      if (t.phase == "demo-dark") profile_->prefs().Set("appearance.theme", std::string("dark"));
+      if (t.phase == "demo") profile_->prefs().Set("appearance.theme", std::string("light"));
+      const int ntp = tabs_.empty() ? 0 : tabs_.front()->id;
+      const char* pinned[] = {"https://www.wikipedia.org/", "https://github.com/",
+                              "https://developer.mozilla.org/"};
+      for (const char* url : pinned) NewTab(url, false);
+      std::vector<int> ids = TabIdsInOrder();
+      for (size_t i = 1; i < ids.size(); ++i) PinTab(ids[i], true);
+      NewTab("https://en.wikipedia.org/wiki/Chromium_(web_browser)", false);
+      NewTab("https://bitbucket.org/chromiumembedded/cef", false);
+      const std::vector<int> all = TabIdsInOrder();
+      CreateGroup({all[all.size() - 2], all[all.size() - 1]}, "Research", "green");
+      NewTab("https://example.com/", false);
+      NewTab("https://www.rust-lang.org/", false);
+      NewTab("https://docs.python.org/3/", false);
+      const std::vector<int> more = TabIdsInOrder();
+      const int later = CreateGroup({more[more.size() - 2], more[more.size() - 1]}, "Later", "orange");
+      NewTab("https://news.ycombinator.com/", true);
+      MuteTab(TabIdsInOrder().back(), true);
+      UpdateGroup(later, std::nullopt, std::nullopt, true);
+      (void)ntp;
+      next(1, 25000);
+      return;
+    }
+    finish();
+    return;
+  }
+
+  Check("phase", false, "unknown phase '" + t.phase + "'");
+  finish();
+}
+
+}  // namespace veyra

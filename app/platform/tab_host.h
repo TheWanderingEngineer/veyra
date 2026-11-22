@@ -48,6 +48,13 @@ bool IsTabWindowVisible(CefWindowHandle browser_window);
 // Size of a tab browser's window in pixels (tests/diagnostics).
 CefSize TabWindowSize(CefWindowHandle browser_window);
 
+// TAB-002: moves a live tab browser's window (hidden) into another window's
+// container, keeping the page as it is. CanReparentTabWindows() tells whether
+// the platform supports it; ReparentTabWindow() returns false on failure.
+bool CanReparentTabWindows();
+bool ReparentTabWindow(CefWindowHandle browser_window,
+                       const TabContainer& container);
+
 // Destroys a tab browser's window; CEF then closes the browser
 // (OnBeforeClose). Used for closing a single tab.
 void DestroyTabWindow(CefWindowHandle browser_window);

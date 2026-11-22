@@ -11,7 +11,9 @@
 //        the recently-closed list;
 //      * the last window (the app quits) or any window after SetQuitting():
 //        the window stays in the session, so the next start can restore it.
-// Covers: SES-001, STR-001 (recently closed, restore source)
+// Tab order, pinned state and groups (PIN-002, GRP-001) come from
+// StripChanged(), which also moves a tab between windows (TAB-002).
+// Covers: SES-001, STR-001 (recently closed, restore source), PIN-002, GRP-001
 
 #pragma once
 
@@ -33,6 +35,13 @@ class SessionModel {
   bool TabActivated(const TabState& tab);
   // URL or title changed.
   bool TabUpdated(const TabState& tab);
+  // The window's whole tab strip after a move, pin, group or favicon change:
+  // |tabs| in order (url/title/pinned/group/favicon/active) and its groups.
+  // A listed tab the model has in another window moves here (a tab moved to
+  // another window keeps its id). Tabs of this window that are not listed
+  // (closing right now) keep their positions until TabClosed().
+  bool StripChanged(int window_id, const std::vector<TabState>& tabs,
+                    const std::vector<GroupState>& groups);
   bool WindowClosed(int window_id, bool last_window, int64_t now_ms);
   // The whole app is quitting (e.g. Quit menu closing every window in turn):
   // windows closing from now on stay in the session.
@@ -63,17 +72,24 @@ class SessionModel {
     int tab_id = 0;
     std::string url;
     std::string title;
+    bool pinned = false;
+    int group_id = 0;
+    std::string favicon;
+
+    bool operator==(const Tab&) const = default;
   };
   struct Window {
     int window_id = 0;
     std::vector<Tab> tabs;
     int active_tab_id = 0;
     bool closing = false;
+    std::vector<GroupState> groups;
   };
 
   Window* FindWindow(int window_id);
   Window& GetOrAddWindow(int window_id);
   static SavedWindow ToSaved(const Window& window);
+  static SavedTab ToSavedTab(const Tab& tab);
   void PushClosed(ClosedItem item);
 
   std::vector<Window> windows_;  // Opening order.

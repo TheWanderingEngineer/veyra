@@ -19,6 +19,11 @@ bool IsTabWindowVisible(CefWindowHandle) { return false; }
 
 CefSize TabWindowSize(CefWindowHandle) { return CefSize(); }
 
+// Not implemented: moved tabs are reopened by URL (TAB-002 gap on macOS).
+bool CanReparentTabWindows() { return false; }
+
+bool ReparentTabWindow(CefWindowHandle, const TabContainer&) { return false; }
+
 void DestroyTabWindow(CefWindowHandle) {}
 
 void SetWindowAppUserModelId(CefWindowHandle, const std::string&) {}

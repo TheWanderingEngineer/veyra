@@ -1,0 +1,1051 @@
+// The tab strip of a VeyraWindow: order, pinned tabs, groups, the tab
+// context menu operations, favicons, mute, lazy restore and moving tabs to a
+// new window (a VeyraWindow part, kept out of veyra_window.cc).
+//
+// The order lives in strip_ (tabs::TabStripModel, CEF-free and unit tested);
+// tabs_ is kept in the same order by SyncTabOrder() so the existing code that
+// walks tabs_ (MakeTabInfo indices, the sidebar state, Ctrl+Tab) sees it.
+//
+// Collapsed groups (GRP-002): their tabs are hidden in the sidebar. The active
+// tab is never hidden: collapsing its group activates the nearest tab outside
+// it (a new tab page if there is none, like Chrome), and activating a hidden
+// tab (tab search, Ctrl+Tab, a feature) expands its group.
+//
+// Moving tabs to a new window (TAB-002): every tab is a native child window,
+// so on Windows its window is reparented into the new window's container and
+// the page keeps running (no reload, same history and state). CEF does not
+// let a browser change its CefClient, so the window that created the browser
+// keeps receiving its callbacks and forwards them (MovedTabOwner()). Where
+// reparenting is not available (macOS for now) the tabs are reopened by URL.
+//
+// Favicons (TAB-004): CefDisplayHandler::OnFaviconURLChange, then
+// CefBrowserHost::DownloadImage(is_favicon: no cookies sent or stored, max
+// 16 DIP) in the tab's own request context (private windows stay in memory);
+// the image is re-encoded as a PNG data URL, capped at kMaxFaviconPngBytes.
+// Pages without icon links get /favicon.ico (http/https only), as in Chrome.
+// Only http(s) and data:image icon URLs are fetched.
+//
+// Audio (TAB-005): mute uses CefBrowserHost::SetAudioMuted. CEF 158 reports
+// no "audible" state for Chrome-style browsers (CefAudioHandler is Alloy-only
+// and captures the audio instead of playing it), so state.tabs[].audible is
+// always false for now.
+//
+// Covers: TAB-001, TAB-002 (partial), TAB-004 (favicon, muted), TAB-005,
+// TAB-006, PIN-001, PIN-002, GRP-001, GRP-002, GRP-003, GRP-005, VT-003,
+// MEM-006
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+
+#include "app/core/internal_pages.h"
+#include "app/core/profile_hub.h"
+#include "app/core/ui_scheme.h"
+#include "app/core/veyra_window.h"
+#include "include/base/cef_callback.h"
+#include "include/base/cef_logging.h"
+#include "include/cef_image.h"
+#include "include/cef_parser.h"
+#include "include/views/cef_window.h"
+#include "include/wrapper/cef_closure_task.h"
+#include "include/wrapper/cef_helpers.h"
+
+namespace veyra {
+namespace {
+
+// Group ids are unique across windows for the process lifetime.
+int g_next_group_id = 1;
+
+constexpr size_t kMaxFaviconPngBytes = 5 * 1024;   // ~6.8 KB as a data URL.
+constexpr size_t kMaxFaviconUrlLength = 64 * 1024;  // data: icons included.
+constexpr int kMaxIdsPerCommand = 500;
+constexpr size_t kMaxGroupTitleArg = 1024;
+
+bool StartsWith(const std::string& s, const char* prefix) {
+  return s.rfind(prefix, 0) == 0;
+}
+
+bool IsFetchableFaviconUrl(const std::string& url) {
+  if (url.empty() || url.size() > kMaxFaviconUrlLength) return false;
+  return StartsWith(url, "https://") || StartsWith(url, "http://") ||
+         StartsWith(url, "data:image/");
+}
+
+// "https://host:port/favicon.ico" for an http(s) page, else "".
+std::string DefaultFaviconUrl(const std::string& page_url) {
+  if (!StartsWith(page_url, "https://") && !StartsWith(page_url, "http://")) {
+    return {};
+  }
+  const size_t host = page_url.find("://") + 3;
+  const size_t end = page_url.find_first_of("/?#", host);
+  if (end == host) return {};
+  return page_url.substr(0, end == std::string::npos ? page_url.size() : end) +
+         "/favicon.ico";
+}
+
+// Integer argument: JSON numbers may arrive as int or integral double.
+std::optional<int> IntArg(CefRefPtr<CefDictionaryValue> args, const char* key) {
+  switch (args->GetType(key)) {
+    case VTYPE_INT:
+      return args->GetInt(key);
+    case VTYPE_DOUBLE: {
+      const double d = args->GetDouble(key);
+      if (std::isfinite(d) && std::floor(d) == d && std::fabs(d) < 2.0e9) {
+        return static_cast<int>(d);
+      }
+      return std::nullopt;
+    }
+    default:
+      return std::nullopt;
+  }
+}
+
+std::optional<bool> BoolArg(CefRefPtr<CefDictionaryValue> args, const char* key) {
+  if (args->GetType(key) != VTYPE_BOOL) return std::nullopt;
+  return args->GetBool(key);
+}
+
+}  // namespace
+
+// Receives one favicon download (UI thread).
+class FaviconDownload : public CefDownloadImageCallback {
+ public:
+  FaviconDownload(CefRefPtr<VeyraWindow> window, int tab_id, int seq)
+      : window_(window), tab_id_(tab_id), seq_(seq) {}
+
+  void OnDownloadImageFinished(const CefString& image_url, int http_status_code,
+                               CefRefPtr<CefImage> image) override {
+    const bool ok = (http_status_code == 0 ||
+                     (http_status_code >= 200 && http_status_code < 300)) &&
+                    image && !image->IsEmpty();
+    window_->OnFaviconDownloaded(tab_id_, seq_, ok ? image : nullptr);
+  }
+
+ private:
+  CefRefPtr<VeyraWindow> window_;
+  const int tab_id_;
+  const int seq_;
+  IMPLEMENT_REFCOUNTING(FaviconDownload);
+};
+
+// static
+std::vector<VeyraWindow*>& VeyraWindow::LiveWindows() {
+  static std::vector<VeyraWindow*> windows;
+  return windows;
+}
+
+// static
+void VeyraWindow::CreateRestored(const RestoredWindow& window, bool is_private,
+                                 int64_t profile_id) {
+  CEF_REQUIRE_UI_THREAD();
+  CefRefPtr<VeyraWindow> w =
+      new VeyraWindow({}, window.active_index, is_private, profile_id);
+  w->initial_tabs_ = window.tabs;
+  w->initial_groups_ = window.groups;
+  w->lazy_restore_ = true;
+  CefWindow::CreateTopLevelWindow(w);
+}
+
+// ---------------------------------------------------------------------------
+// Strip bookkeeping
+
+int VeyraWindow::InsertNewTab(const std::string& url,
+                              const NewTabOptions& options) {
+  if (closing_) return 0;
+  auto tab = std::make_unique<Tab>();
+  tab->id = AllocateTabId();
+  tab->url = url;
+  tab->title = options.title.empty() ? "New Tab" : options.title;
+  if (StartsWith(options.favicon, "data:image/png;base64,") &&
+      options.favicon.size() <= 8 * 1024) {
+    tab->favicon = options.favicon;
+  }
+  tab->lazy = options.lazy;
+  const int id = tab->id;
+  tabs_.push_back(std::move(tab));
+  strip_.Insert(id, options.index, options.pinned, options.group);
+  SyncTabOrder();
+  if (!options.lazy) pending_tab_ids_.push_back(id);
+  if (options.activate || (!options.batch && active_tab_id_ == 0)) {
+    active_tab_id_ = id;
+  }
+  if (const Tab* created = FindTabById(id)) {
+    const TabInfo info = MakeTabInfo(*created);
+    NotifyFeatures([&](Feature& f) { f.OnTabCreated(info); });
+  }
+  if (options.batch) return id;
+  StartNextTabCreation();
+  ActivateTab(active_tab_id_);
+  // A tab inserted between others or into a group changes the strip.
+  if (options.pinned || options.group || options.index >= 0) NotifyStripChanged();
+  return id;
+}
+
+void VeyraWindow::OpenInitialTabs() {
+  if (adopting_) {
+    // Tabs moved from another window (MoveTabsToNewWindow): already in tabs_
+    // and strip_; their native windows join this window's container now.
+    adopting_ = false;
+    for (const auto& tab : tabs_) {
+      if (!tab->browser || !tab_container_) continue;
+      if (!platform::ReparentTabWindow(tab->browser->GetHost()->GetWindowHandle(),
+                                       *tab_container_)) {
+        LOG(ERROR) << "Moving tab " << tab->id << " to a new window failed";
+      }
+    }
+    const int active = adopted_active_id_ ? adopted_active_id_
+                                          : (tabs_.empty() ? 0 : tabs_.front()->id);
+    active_tab_id_ = 0;  // ActivateTab notifies the features (shields, ...).
+    NotifyStripChanged();
+    ActivateTab(active);
+    StartNextTabCreation();
+    return;
+  }
+  if (initial_tabs_.empty()) {
+    for (const std::string& url : initial_urls_) {
+      RestoredTab tab;
+      tab.url = url;
+      initial_tabs_.push_back(std::move(tab));
+    }
+  }
+  initial_urls_.clear();
+  if (initial_tabs_.empty()) return;
+  // Window-local group ids of the session -> new process-wide ids.
+  std::map<int, int> group_ids;
+  for (const TabGroupInfo& g : initial_groups_) {
+    tabs::TabGroup group;
+    group.id = g_next_group_id++;
+    group.title = g.title;
+    group.color = tabs::IsValidGroupColor(g.color) ? g.color
+                                                   : std::string(tabs::kDefaultGroupColor);
+    group.collapsed = g.collapsed;
+    if (strip_.AddGroup(group)) group_ids[g.id] = group.id;
+  }
+  const int active = std::clamp(initial_active_index_, 0,
+                                static_cast<int>(initial_tabs_.size()) - 1);
+  for (size_t i = 0; i < initial_tabs_.size(); ++i) {
+    const RestoredTab& t = initial_tabs_[i];
+    const bool is_active = static_cast<int>(i) == active;
+    NewTabOptions options;
+    options.batch = true;
+    options.activate = is_active;
+    options.pinned = t.pinned;
+    auto g = group_ids.find(t.group_id);
+    options.group = g == group_ids.end() ? 0 : g->second;
+    // MEM-006: only the active tab of a restored window loads now.
+    options.lazy = lazy_restore_ && !is_active;
+    options.title = t.title;
+    options.favicon = t.favicon;
+    const bool internal = t.url.empty() || IsUiUrl(t.url);
+    InsertNewTab(internal ? std::string(kNewTabPageUrl) : t.url, options);
+  }
+  initial_tabs_.clear();
+  initial_groups_.clear();
+  if (active_tab_id_ == 0 && !tabs_.empty()) active_tab_id_ = tabs_.front()->id;
+  EnsureActiveTabVisible();
+  NotifyStripChanged();
+  StartNextTabCreation();
+  ActivateTab(active_tab_id_);
+}
+
+void VeyraWindow::SyncTabOrder() {
+  std::vector<std::unique_ptr<Tab>> ordered;
+  ordered.reserve(tabs_.size());
+  for (const tabs::TabEntry& e : strip_.tabs()) {
+    auto it = std::find_if(tabs_.begin(), tabs_.end(),
+                           [&](const auto& t) { return t && t->id == e.id; });
+    if (it == tabs_.end()) continue;
+    (*it)->pinned = e.pinned;
+    (*it)->group = e.group;
+    ordered.push_back(std::move(*it));
+  }
+  // Tabs that left the strip (closing) stay at the end until erased.
+  for (auto& t : tabs_) {
+    if (t) ordered.push_back(std::move(t));
+  }
+  tabs_ = std::move(ordered);
+}
+
+void VeyraWindow::EnsureActiveTabVisible() {
+  if (strip_.IsHidden(active_tab_id_)) {
+    strip_.UpdateGroup(strip_.Find(active_tab_id_)->group, std::nullopt,
+                       std::nullopt, false);
+  }
+}
+
+void VeyraWindow::NotifyStripChanged() {
+  EnsureActiveTabVisible();
+  SyncTabOrder();
+  if (closing_) return;
+  std::vector<TabInfo> infos;
+  for (const auto& tab : tabs_) {
+    if (!tab->closing) infos.push_back(MakeTabInfo(*tab));
+  }
+  const std::vector<TabGroupInfo> groups = GroupInfos();
+  NotifyFeatures([&](Feature& f) { f.OnTabStripChanged(window_id_, infos, groups); });
+  PushState();
+}
+
+std::vector<TabGroupInfo> VeyraWindow::GroupInfos() const {
+  std::vector<TabGroupInfo> out;
+  for (const tabs::TabGroup& g : strip_.OrderedGroups()) {
+    TabGroupInfo info;
+    info.id = g.id;
+    info.title = g.title;
+    info.color = g.color;
+    info.collapsed = g.collapsed;
+    out.push_back(std::move(info));
+  }
+  return out;
+}
+
+void VeyraWindow::EnsureTabCreated(Tab* tab) {
+  if (!tab || tab->browser || !tab->lazy || tab->closing) return;
+  tab->lazy = false;
+  pending_tab_ids_.push_back(tab->id);
+  StartNextTabCreation();
+}
+
+void VeyraWindow::PrepareActivation(Tab* tab) {
+  if (strip_.IsHidden(tab->id)) {
+    strip_.UpdateGroup(strip_.Find(tab->id)->group, std::nullopt, std::nullopt,
+                       false);
+    // The sidebar learns it from the state pushed by ActivateTab; features
+    // (session) from the strip notification.
+    CefPostTask(TID_UI, base::BindOnce(&VeyraWindow::NotifyStripChanged,
+                                       CefRefPtr<VeyraWindow>(this)));
+  }
+  EnsureTabCreated(tab);
+}
+
+int VeyraWindow::NeighbourOf(int id, const std::set<int>& leaving) const {
+  const int i = strip_.IndexOf(id);
+  if (i < 0) return 0;
+  const auto& entries = strip_.tabs();
+  auto usable = [&](int k, bool visible_only) {
+    const int other = entries[static_cast<size_t>(k)].id;
+    return !leaving.count(other) && other != id &&
+           (!visible_only || !strip_.IsHidden(other));
+  };
+  for (bool visible_only : {true, false}) {
+    for (int k = i + 1; k < strip_.count(); ++k) {
+      if (usable(k, visible_only)) return entries[static_cast<size_t>(k)].id;
+    }
+    for (int k = i - 1; k >= 0; --k) {
+      if (usable(k, visible_only)) return entries[static_cast<size_t>(k)].id;
+    }
+  }
+  return 0;
+}
+
+void VeyraWindow::CloseTab(int id) {
+  Tab* tab = FindTabById(id);
+  if (!tab || tab->closing) return;
+  int open_tabs = 0;
+  for (const auto& t : tabs_) open_tabs += t->closing ? 0 : 1;
+  if (open_tabs <= 1) {
+    // Closing the last tab closes the window.
+    if (window_) window_->Close();
+    return;
+  }
+  if (id == active_tab_id_) {
+    // The next visible tab, else the previous one (not closing).
+    if (const int next_id = NeighbourOf(id, {})) ActivateTab(next_id);
+  }
+  tab->closing = true;
+  // Leaves the strip now (its group may go away); the features hear about
+  // it in EraseTab (OnTabClosed), not as a strip change.
+  strip_.Remove(id);
+  SyncTabOrder();
+  if (tab->browser) {
+    // Runs unload handlers; DoClose/OnBeforeClose finish the job.
+    tab->browser->GetHost()->CloseBrowser(/*force_close=*/false);
+  } else if (tab->id != creating_tab_id_) {
+    EraseTab(id);  // Never created (lazy or still queued).
+  }
+  PushState();
+}
+
+void VeyraWindow::CloseTabs(const std::vector<int>& ids) {
+  if (ids.empty()) return;
+  const std::set<int> leaving(ids.begin(), ids.end());
+  if (leaving.count(active_tab_id_)) {
+    if (const int next = NeighbourOf(active_tab_id_, leaving)) ActivateTab(next);
+  }
+  for (int id : ids) CloseTab(id);
+}
+
+// ---------------------------------------------------------------------------
+// Operations (public, see veyra_window.h)
+
+std::vector<int> VeyraWindow::TabIdsInOrder() const {
+  std::vector<int> out;
+  for (const tabs::TabEntry& e : strip_.tabs()) out.push_back(e.id);
+  return out;
+}
+
+bool VeyraWindow::IsTabPinned(int id) const {
+  const tabs::TabEntry* e = strip_.Find(id);
+  return e && e->pinned;
+}
+
+bool VeyraWindow::IsTabMuted(int id) const {
+  for (const auto& tab : tabs_) {
+    if (tab->id == id) return tab->muted;
+  }
+  return false;
+}
+
+bool VeyraWindow::PinTab(int id, bool pinned) {
+  if (!strip_.SetPinned(id, pinned)) return false;
+  NotifyStripChanged();
+  return true;
+}
+
+bool VeyraWindow::MuteTab(int id, bool muted) {
+  Tab* tab = FindTabById(id);
+  if (!tab || tab->closing) return false;
+  tab->muted = muted;
+  if (tab->browser) {
+    CefRefPtr<CefBrowserHost> host = tab->browser->GetHost();
+    host->SetAudioMuted(muted);
+    tab->muted = host->IsAudioMuted();
+  }
+  PushState();
+  return tab->muted == muted;
+}
+
+bool VeyraWindow::ReloadTab(int id) {
+  Tab* tab = FindTabById(id);
+  if (!tab || tab->closing) return false;
+  if (tab->browser) {
+    tab->browser->Reload();
+  } else {
+    EnsureTabCreated(tab);  // A placeholder loads in the background.
+  }
+  return true;
+}
+
+int VeyraWindow::DuplicateTab(int id) {
+  Tab* src = FindTabById(id);
+  if (!src || src->closing || !strip_.Contains(id)) return 0;
+  // CEF cannot copy a browser's back/forward history: the duplicate loads
+  // the same URL as a new page.
+  NewTabOptions options;
+  options.pinned = src->pinned;
+  options.index = src->pinned ? strip_.IndexOf(id) + 1
+                              : strip_.IndexBelow(id, &options.group);
+  options.title = src->title;
+  options.favicon = src->favicon;
+  const std::string url = src->url.empty() ? std::string(kNewTabPageUrl) : src->url;
+  const int new_id = InsertNewTab(url, options);
+  if (Tab* dup = FindTabById(new_id)) dup->muted = src->muted;
+  return new_id;
+}
+
+int VeyraWindow::NewTabBelow(int id) {
+  if (!strip_.Contains(id)) return 0;
+  NewTabOptions options;
+  options.index = strip_.IndexBelow(id, &options.group);
+  const int new_id = InsertNewTab(kNewTabPageUrl, options);
+  if (new_id) FocusAddressField();
+  return new_id;
+}
+
+bool VeyraWindow::MoveTab(int id, int index, int group_id,
+                          std::optional<bool> pinned) {
+  if (!strip_.Contains(id)) return false;
+  bool changed = false;
+  if (pinned) changed = strip_.SetPinned(id, *pinned);
+  const bool now_pinned = strip_.Find(id)->pinned;
+  changed = strip_.Move(id, index, now_pinned ? 0 : group_id) || changed;
+  if (changed) NotifyStripChanged();
+  return changed;
+}
+
+bool VeyraWindow::MoveTabBy(int id, int delta) {
+  if (!strip_.MoveBy(id, delta)) return false;
+  NotifyStripChanged();
+  return true;
+}
+
+int VeyraWindow::CloseOtherTabs(int id) {
+  const std::vector<int> ids = strip_.OthersOf(id);
+  if (ids.empty()) return 0;
+  ActivateTab(id);
+  CloseTabs(ids);
+  return static_cast<int>(ids.size());
+}
+
+int VeyraWindow::CloseTabsBelow(int id) {
+  const std::vector<int> ids = strip_.Below(id);
+  CloseTabs(ids);
+  return static_cast<int>(ids.size());
+}
+
+int VeyraWindow::CloseDuplicateTabs(int id) {
+  const std::vector<int> ids =
+      strip_.Duplicates(id, active_tab_id_, [this](int tab_id) {
+        const Tab* tab = FindTabById(tab_id);
+        return tab ? tab->url : std::string();
+      });
+  CloseTabs(ids);
+  return static_cast<int>(ids.size());
+}
+
+int VeyraWindow::CreateGroup(const std::vector<int>& ids,
+                             const std::string& title,
+                             const std::string& color) {
+  std::vector<int> known;
+  for (int id : ids) {
+    if (strip_.Contains(id)) known.push_back(id);
+  }
+  if (known.empty()) return 0;
+  tabs::TabGroup group;
+  group.id = g_next_group_id++;
+  group.title = title;
+  if (tabs::IsValidGroupColor(color)) {
+    group.color = color;
+  } else {
+    // The first palette color no group of this window uses yet.
+    std::set<std::string> used;
+    for (const tabs::TabGroup& g : strip_.OrderedGroups()) used.insert(g.color);
+    group.color = std::string(tabs::kGroupColors[1]);  // Blue.
+    for (size_t i = 0; i < tabs::kGroupColors.size(); ++i) {
+      const std::string c(tabs::kGroupColors[(i + 1) % tabs::kGroupColors.size()]);
+      if (!used.count(c)) {
+        group.color = c;
+        break;
+      }
+    }
+  }
+  if (!strip_.CreateGroup(group, known)) return 0;
+  NotifyStripChanged();
+  return group.id;
+}
+
+bool VeyraWindow::AddTabsToGroup(int group_id, const std::vector<int>& ids) {
+  if (!strip_.AddToGroup(group_id, ids)) return false;
+  NotifyStripChanged();
+  return true;
+}
+
+bool VeyraWindow::RemoveTabsFromGroup(const std::vector<int>& ids) {
+  if (!strip_.RemoveFromGroup(ids)) return false;
+  NotifyStripChanged();
+  return true;
+}
+
+bool VeyraWindow::UpdateGroup(int group_id, std::optional<std::string> title,
+                              std::optional<std::string> color,
+                              std::optional<bool> collapsed) {
+  const tabs::TabGroup* group = strip_.FindGroup(group_id);
+  if (!group || (color && !tabs::IsValidGroupColor(*color))) return false;
+  if (collapsed.value_or(false) && !group->collapsed) {
+    const tabs::TabEntry* active = strip_.Find(active_tab_id_);
+    if (active && active->group == group_id) {
+      // The active tab is never hidden: activate the nearest tab outside the
+      // group, or open a new tab page after it if there is none.
+      if (const int next = strip_.NearestOutsideGroup(group_id)) {
+        ActivateTab(next);
+      } else {
+        NewTabOptions options;
+        options.index = strip_.GroupRange(group_id)->second + 1;
+        InsertNewTab(kNewTabPageUrl, options);
+      }
+    }
+  }
+  if (!strip_.UpdateGroup(group_id, title, color, collapsed)) return false;
+  NotifyStripChanged();
+  return true;
+}
+
+bool VeyraWindow::UngroupTabs(int group_id) {
+  if (!strip_.Ungroup(group_id)) return false;
+  NotifyStripChanged();
+  return true;
+}
+
+bool VeyraWindow::CloseGroup(int group_id) {
+  const std::vector<int> ids = strip_.GroupTabs(group_id);
+  if (ids.empty()) return false;
+  if (static_cast<int>(ids.size()) >= strip_.count()) {
+    if (window_) window_->Close();  // Every tab: the window closes.
+    return true;
+  }
+  CloseTabs(ids);
+  return true;
+}
+
+bool VeyraWindow::MoveGroup(int group_id, int index) {
+  if (!strip_.MoveGroup(group_id, index)) return false;
+  NotifyStripChanged();
+  return true;
+}
+
+int VeyraWindow::NewTabInGroup(int group_id) {
+  const auto range = strip_.GroupRange(group_id);
+  if (!range) return 0;
+  strip_.UpdateGroup(group_id, std::nullopt, std::nullopt, false);
+  NewTabOptions options;
+  options.index = range->second + 1;
+  options.group = group_id;
+  const int id = InsertNewTab(kNewTabPageUrl, options);
+  if (id) FocusAddressField();
+  return id;
+}
+
+bool VeyraWindow::MoveGroupToNewWindow(int group_id) {
+  return MoveTabsToNewWindow(strip_.GroupTabs(group_id));
+}
+
+void VeyraWindow::RestoreTabHere(const RestoredTab& restored,
+                                 const TabGroupInfo* group) {
+  const std::string url = restored.url.empty() || IsUiUrl(restored.url)
+                              ? std::string(kNewTabPageUrl)
+                              : restored.url;
+  // Into an existing group with the same name and color, if there is one.
+  int group_id = 0;
+  if (group && !restored.pinned) {
+    for (const tabs::TabGroup& g : strip_.OrderedGroups()) {
+      if (g.title == tabs::SanitizeGroupTitle(group->title) && g.color == group->color) {
+        group_id = g.id;
+        break;
+      }
+    }
+  }
+  NewTabOptions options;
+  options.pinned = restored.pinned;
+  options.group = group_id;
+  options.title = restored.title;
+  options.favicon = restored.favicon;
+  if (group_id) options.index = strip_.GroupRange(group_id)->second + 1;
+  const int id = InsertNewTab(url, options);
+  if (id && group && !restored.pinned && !group_id) {
+    CreateGroup({id}, group->title, group->color);
+  }
+  if (window_) window_->Activate();
+}
+
+// ---------------------------------------------------------------------------
+// Moving tabs to a new window (TAB-002)
+
+VeyraWindow* VeyraWindow::MovedTabOwner(CefRefPtr<CefBrowser> browser) {
+  if (!browser || moved_out_browsers_.empty() ||
+      !moved_out_browsers_.count(browser->GetIdentifier())) {
+    return nullptr;
+  }
+  for (VeyraWindow* w : LiveWindows()) {
+    if (w != this && w->FindTabByBrowser(browser)) return w;
+  }
+  return nullptr;
+}
+
+bool VeyraWindow::MoveTabsToNewWindow(const std::vector<int>& ids) {
+  if (closing_ || !window_) return false;
+  const std::set<int> wanted(ids.begin(), ids.end());
+  std::vector<int> order;  // Strip order.
+  for (const tabs::TabEntry& e : strip_.tabs()) {
+    if (wanted.count(e.id)) order.push_back(e.id);
+  }
+  if (order.empty() || static_cast<int>(order.size()) >= strip_.count()) {
+    return false;  // Nothing to move, or nothing would stay here.
+  }
+  if (std::find(order.begin(), order.end(), creating_tab_id_) != order.end()) {
+    return false;  // Its browser is being created right now.
+  }
+  // Groups come along: a whole group keeps its id, part of a group becomes
+  // a copy (same name and color) with a new id.
+  std::map<int, int> group_map;
+  std::vector<tabs::TabGroup> groups;
+  for (int id : order) {
+    const int g = strip_.Find(id)->group;
+    if (g == 0 || group_map.count(g)) continue;
+    const std::vector<int> members = strip_.GroupTabs(g);
+    const bool whole = std::all_of(members.begin(), members.end(),
+                                   [&](int m) { return wanted.count(m) > 0; });
+    tabs::TabGroup copy = *strip_.FindGroup(g);
+    copy.id = whole ? g : g_next_group_id++;
+    group_map[g] = copy.id;
+    groups.push_back(copy);
+  }
+  const int moved_active =
+      wanted.count(active_tab_id_) ? active_tab_id_ : order.front();
+  if (wanted.count(active_tab_id_)) {
+    std::set<int> leaving(order.begin(), order.end());
+    if (const int next = NeighbourOf(active_tab_id_, leaving)) ActivateTab(next);
+  }
+
+  if (!platform::CanReparentTabWindows()) {
+    // Fallback: reopen the pages in a new window (reloads them).
+    RestoredWindow spec;
+    std::map<int, int> local;
+    for (const tabs::TabGroup& g : groups) {
+      local[g.id] = static_cast<int>(spec.groups.size()) + 1;
+      spec.groups.push_back(TabGroupInfo{local[g.id], g.title, g.color, g.collapsed});
+    }
+    for (int id : order) {
+      const Tab* tab = FindTabById(id);
+      const tabs::TabEntry* e = strip_.Find(id);
+      if (id == moved_active) spec.active_index = static_cast<int>(spec.tabs.size());
+      RestoredTab t;
+      t.url = tab->url;
+      t.title = tab->title;
+      t.favicon = tab->favicon;
+      t.pinned = e->pinned;
+      t.group_id = e->group ? local[group_map[e->group]] : 0;
+      spec.tabs.push_back(std::move(t));
+    }
+    CreateRestored(spec, is_private_, profile_->id());
+    CloseTabs(order);
+    return true;
+  }
+
+  CefRefPtr<VeyraWindow> target =
+      new VeyraWindow({}, 0, is_private_, profile_->id());
+  target->adopting_ = true;
+  target->adopted_active_id_ = moved_active;
+  for (const tabs::TabGroup& g : groups) target->strip_.AddGroup(g);
+  for (int id : order) {
+    auto it = std::find_if(tabs_.begin(), tabs_.end(),
+                           [id](const auto& t) { return t->id == id; });
+    std::unique_ptr<Tab> tab = std::move(*it);
+    tabs_.erase(it);
+    const tabs::TabEntry entry = *strip_.Find(id);
+    strip_.Remove(id);
+    pending_tab_ids_.erase(
+        std::remove(pending_tab_ids_.begin(), pending_tab_ids_.end(), id),
+        pending_tab_ids_.end());
+    if (tab->browser) {
+      // Hidden until the new window shows it; its callbacks keep coming
+      // here and are forwarded (MovedTabOwner).
+      platform::SetTabWindowVisible(tab->browser->GetHost()->GetWindowHandle(),
+                                    false, CefSize());
+      moved_out_browsers_.insert(tab->browser->GetIdentifier());
+    } else {
+      tab->lazy = true;  // Created in the new window when activated.
+    }
+    if (auto sub = page_subscriptions_.find(id); sub != page_subscriptions_.end()) {
+      target->page_subscriptions_[id] = sub->second;
+      page_subscriptions_.erase(sub);
+    }
+    target->tabs_.push_back(std::move(tab));
+    target->strip_.Insert(id, -1, entry.pinned,
+                          entry.group ? group_map[entry.group] : 0);
+  }
+  target->SyncTabOrder();
+  SyncTabOrder();
+  // The new window adopts the tabs in OnWindowCreated (OpenInitialTabs) and
+  // tells the features first, so the session moves them instead of seeing
+  // them leave this window.
+  CefWindow::CreateTopLevelWindow(target);
+  NotifyStripChanged();
+  UpdateWindowTitle();
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Favicons (TAB-004) and audio (TAB-005)
+
+void VeyraWindow::OnFaviconURLChange(CefRefPtr<CefBrowser> browser,
+                                     const std::vector<CefString>& icon_urls) {
+  if (VeyraWindow* owner = MovedTabOwner(browser)) {
+    return owner->OnFaviconURLChange(browser, icon_urls);
+  }
+  Tab* tab = FindTabByBrowser(browser);
+  if (!tab || tab->closing) return;
+  std::string url;
+  for (const CefString& candidate : icon_urls) {
+    std::string s = candidate.ToString();
+    if (IsFetchableFaviconUrl(s)) {
+      url = std::move(s);
+      break;
+    }
+  }
+  if (url.empty()) return;  // NoteLoadFinished falls back to /favicon.ico.
+  tab->favicon_seen = true;
+  if (url == tab->favicon_url && !tab->favicon.empty()) return;
+  RequestFavicon(tab, url);
+}
+
+void VeyraWindow::NoteMainFrameLoadStart(Tab* tab) {
+  ++tab->load_starts;
+  tab->favicon_seen = false;
+  ++tab->favicon_seq;  // A download for the previous page is stale now.
+}
+
+void VeyraWindow::NoteLoadFinished(Tab* tab) {
+  if (tab->favicon_seen || tab->closing) return;
+  tab->favicon_seen = true;
+  const std::string fallback = DefaultFaviconUrl(tab->url);
+  if (fallback.empty()) {
+    // Internal pages and other schemes: the sidebar's letter placeholder.
+    if (!tab->favicon.empty()) {
+      tab->favicon.clear();
+      tab->favicon_url.clear();
+      NotifyStripChanged();
+    }
+    return;
+  }
+  if (fallback == tab->favicon_url && !tab->favicon.empty()) return;
+  RequestFavicon(tab, fallback);
+}
+
+void VeyraWindow::RequestFavicon(Tab* tab, const std::string& url) {
+  if (!tab->browser) return;
+  tab->favicon_url = url;
+  const int seq = ++tab->favicon_seq;
+  tab->browser->GetHost()->DownloadImage(url, /*is_favicon=*/true,
+                                         /*max_image_size=*/16,
+                                         /*bypass_cache=*/false,
+                                         new FaviconDownload(this, tab->id, seq));
+}
+
+void VeyraWindow::OnFaviconDownloaded(int tab_id, int seq,
+                                      CefRefPtr<CefImage> image) {
+  Tab* tab = FindTabById(tab_id);
+  if (!tab || tab->closing || tab->favicon_seq != seq) return;
+  std::string data_url;
+  if (image) {
+    // 32 px for high-DPI sidebars when the icon has it, else 16 px.
+    for (float scale : {2.0f, 1.0f}) {
+      int w = 0, h = 0;
+      CefRefPtr<CefBinaryValue> png = image->GetAsPNG(scale, true, w, h);
+      if (!png || png->GetSize() == 0 || png->GetSize() > kMaxFaviconPngBytes) {
+        continue;
+      }
+      std::string bytes(png->GetSize(), '\0');
+      png->GetData(bytes.data(), bytes.size(), 0);
+      data_url = "data:image/png;base64," +
+                 CefBase64Encode(bytes.data(), bytes.size()).ToString();
+      break;
+    }
+  }
+  if (data_url == tab->favicon) return;
+  tab->favicon = std::move(data_url);
+  if (tab->favicon.empty()) tab->favicon_url.clear();
+  NotifyStripChanged();  // The session keeps it for lazy restore.
+}
+
+void VeyraWindow::OnTabBrowserCreated(Tab* tab) {
+  if (tab->muted) tab->browser->GetHost()->SetAudioMuted(true);
+}
+
+// ---------------------------------------------------------------------------
+// Sidebar state and commands (ui/BRIDGE.md)
+
+void VeyraWindow::FillTabState(CefRefPtr<CefDictionaryValue> out,
+                               const Tab& tab) const {
+  if (tab.favicon.empty()) {
+    out->SetNull("favicon");
+  } else {
+    out->SetString("favicon", tab.favicon);
+  }
+  out->SetBool("pinned", tab.pinned);
+  if (tab.group) {
+    out->SetInt("group", tab.group);
+  } else {
+    out->SetNull("group");
+  }
+  out->SetBool("audible", false);  // Not reported by CEF 158 (see top).
+  out->SetBool("muted", tab.muted);
+  out->SetBool("sleeping", tab.lazy && !tab.browser);
+}
+
+CefRefPtr<CefListValue> VeyraWindow::GroupsState() const {
+  CefRefPtr<CefListValue> list = CefListValue::Create();
+  size_t i = 0;
+  for (const tabs::TabGroup& g : strip_.OrderedGroups()) {
+    CefRefPtr<CefDictionaryValue> item = CefDictionaryValue::Create();
+    item->SetInt("id", g.id);
+    item->SetString("title", g.title);
+    item->SetString("color", g.color);
+    item->SetBool("collapsed", g.collapsed);
+    list->SetDictionary(i++, item);
+  }
+  return list;
+}
+
+bool VeyraWindow::HandleTabStripCommand(const std::string& cmd,
+                                        CefRefPtr<CefDictionaryValue> args,
+                                        CefRefPtr<Callback> callback) {
+  auto fail = [&](int code, const char* message) {
+    callback->Failure(code, message);
+    return true;
+  };
+  auto ok = [&]() {
+    callback->Success("{\"ok\":true}");
+    return true;
+  };
+  // A tab id of this window (open, not closing).
+  auto tab_arg = [&](const char* key, int* out) {
+    const std::optional<int> id = IntArg(args, key);
+    if (!id || *id <= 0 || !strip_.Contains(*id)) return false;
+    *out = *id;
+    return true;
+  };
+  auto group_arg = [&](const char* key, int* out) {
+    const std::optional<int> id = IntArg(args, key);
+    if (!id || *id <= 0 || !strip_.FindGroup(*id)) return false;
+    *out = *id;
+    return true;
+  };
+  // A non-empty list of tab ids of this window.
+  auto ids_arg = [&](std::vector<int>* out) {
+    if (args->GetType("ids") != VTYPE_LIST) return false;
+    CefRefPtr<CefListValue> list = args->GetList("ids");
+    const size_t n = list->GetSize();
+    if (n == 0 || n > static_cast<size_t>(kMaxIdsPerCommand)) return false;
+    for (size_t i = 0; i < n; ++i) {
+      int id = 0;
+      if (list->GetType(i) == VTYPE_INT) {
+        id = list->GetInt(i);
+      } else if (list->GetType(i) == VTYPE_DOUBLE &&
+                 std::floor(list->GetDouble(i)) == list->GetDouble(i) &&
+                 std::fabs(list->GetDouble(i)) < 2.0e9) {
+        id = static_cast<int>(list->GetDouble(i));
+      }
+      if (id <= 0 || !strip_.Contains(id)) return false;
+      out->push_back(id);
+    }
+    return true;
+  };
+  auto title_arg = [&](std::optional<std::string>* out) {
+    if (!args->HasKey("title")) return true;
+    if (args->GetType("title") != VTYPE_STRING) return false;
+    const std::string title = args->GetString("title").ToString();
+    if (title.size() > kMaxGroupTitleArg) return false;
+    *out = title;
+    return true;
+  };
+  auto color_arg = [&](std::optional<std::string>* out) {
+    if (!args->HasKey("color")) return true;
+    if (args->GetType("color") != VTYPE_STRING) return false;
+    const std::string color = args->GetString("color").ToString();
+    if (!tabs::IsValidGroupColor(color)) return false;
+    *out = color;
+    return true;
+  };
+
+  int id = 0;
+  if (cmd == "tabs.pin") {
+    const std::optional<bool> pinned = BoolArg(args, "pinned");
+    if (!tab_arg("id", &id) || !pinned) return fail(400, "expected {id, pinned: boolean}");
+    PinTab(id, *pinned);
+    return ok();
+  }
+  if (cmd == "tabs.mute") {
+    const std::optional<bool> muted = BoolArg(args, "muted");
+    if (!tab_arg("id", &id) || !muted) return fail(400, "expected {id, muted: boolean}");
+    if (!MuteTab(id, *muted)) return fail(409, "cannot change the tab's audio");
+    return ok();
+  }
+  if (cmd == "tabs.reload" || cmd == "tabs.duplicate" || cmd == "tabs.newBelow" ||
+      cmd == "tabs.closeOthers" || cmd == "tabs.closeBelow" ||
+      cmd == "tabs.closeDuplicates") {
+    if (!tab_arg("id", &id)) return fail(404, "unknown tab");
+    if (cmd == "tabs.reload") {
+      ReloadTab(id);
+    } else if (cmd == "tabs.duplicate") {
+      if (!DuplicateTab(id)) return fail(409, "cannot duplicate this tab");
+    } else if (cmd == "tabs.newBelow") {
+      if (!NewTabBelow(id)) return fail(409, "cannot open a tab");
+    } else if (cmd == "tabs.closeOthers") {
+      CloseOtherTabs(id);
+    } else if (cmd == "tabs.closeBelow") {
+      CloseTabsBelow(id);
+    } else {
+      CloseDuplicateTabs(id);
+    }
+    return ok();
+  }
+  if (cmd == "tabs.move") {
+    // {id, index, group?: id | 0 | null, pinned?: boolean}
+    const std::optional<int> index = IntArg(args, "index");
+    if (!tab_arg("id", &id) || !index || *index < 0) {
+      return fail(400, "expected {id, index >= 0, group?, pinned?}");
+    }
+    int group = 0;
+    if (args->HasKey("group") && args->GetType("group") != VTYPE_NULL) {
+      const std::optional<int> g = IntArg(args, "group");
+      if (!g || *g < 0) return fail(400, "group must be a group id, 0 or null");
+      if (*g != 0 && !strip_.FindGroup(*g)) return fail(404, "unknown group");
+      group = *g;
+    }
+    std::optional<bool> pinned;
+    if (args->HasKey("pinned")) {
+      pinned = BoolArg(args, "pinned");
+      if (!pinned) return fail(400, "pinned must be a boolean");
+    }
+    MoveTab(id, *index, group, pinned);
+    return ok();
+  }
+  if (cmd == "tabs.moveToNewWindow") {
+    std::vector<int> ids;
+    if (!ids_arg(&ids)) return fail(400, "expected {ids: tab id[1..500]}");
+    if (!MoveTabsToNewWindow(ids)) return fail(409, "cannot move these tabs");
+    return ok();
+  }
+  if (cmd == "groups.create") {
+    std::vector<int> ids;
+    std::optional<std::string> title, color;
+    if (!ids_arg(&ids) || !title_arg(&title) || !color_arg(&color)) {
+      return fail(400, "expected {ids: tab id[1..500], title?: string, color?: GroupColor}");
+    }
+    const int group = CreateGroup(ids, title.value_or(""), color.value_or(""));
+    if (!group) return fail(409, "cannot create the group");
+    callback->Success("{\"ok\":true,\"id\":" + std::to_string(group) + "}");
+    return true;
+  }
+  if (cmd == "groups.update") {
+    std::optional<std::string> title, color;
+    std::optional<bool> collapsed;
+    if (args->HasKey("collapsed")) {
+      collapsed = BoolArg(args, "collapsed");
+      if (!collapsed) return fail(400, "collapsed must be a boolean");
+    }
+    if (!group_arg("id", &id)) return fail(404, "unknown group");
+    if (!title_arg(&title) || !color_arg(&color)) {
+      return fail(400, "expected {id, title?: string, color?: GroupColor, collapsed?: boolean}");
+    }
+    UpdateGroup(id, title, color, collapsed);
+    return ok();
+  }
+  if (cmd == "groups.addTabs") {
+    std::vector<int> ids;
+    if (!group_arg("id", &id)) return fail(404, "unknown group");
+    if (!ids_arg(&ids)) return fail(400, "expected {id, ids: tab id[1..500]}");
+    AddTabsToGroup(id, ids);
+    return ok();
+  }
+  if (cmd == "groups.removeTabs") {
+    std::vector<int> ids;
+    if (!ids_arg(&ids)) return fail(400, "expected {ids: tab id[1..500]}");
+    RemoveTabsFromGroup(ids);
+    return ok();
+  }
+  if (cmd == "groups.move") {
+    const std::optional<int> index = IntArg(args, "index");
+    if (!group_arg("id", &id)) return fail(404, "unknown group");
+    if (!index || *index < 0) return fail(400, "expected {id, index >= 0}");
+    MoveGroup(id, *index);
+    return ok();
+  }
+  if (cmd == "groups.ungroup" || cmd == "groups.close" || cmd == "groups.newTab" ||
+      cmd == "groups.moveToNewWindow") {
+    if (!group_arg("id", &id)) return fail(404, "unknown group");
+    if (cmd == "groups.ungroup") {
+      UngroupTabs(id);
+    } else if (cmd == "groups.close") {
+      CloseGroup(id);
+    } else if (cmd == "groups.newTab") {
+      NewTabInGroup(id);
+    } else if (!MoveGroupToNewWindow(id)) {
+      return fail(409, "cannot move the group (it holds every tab)");
+    }
+    return ok();
+  }
+  return false;
+}
+
+}  // namespace veyra

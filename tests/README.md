@@ -83,6 +83,30 @@ All of this happens despite `--disable-background-networking`. These must be dis
 
 Update (2026-11-21): with the switches and features in `app/core/veyra_app.cc`, the idle run **passes** at 120 s and at 600 s. The only remaining contact is the IPv6 probe, which sends no data. See `docs/NETWORK_ENDPOINTS.md`, "Phase 1 idle capture results", for which setting removed which host. The full PRIV-003 run, which also opens the NTP and settings, is still to do.
 
+### `tabs/tabs_e2e.ps1` — `veyra.exe --veyra-tabs-test=<phase>` (TAB-001/002/004/005/006, PIN-001/002, GRP-001..003, MEM-006)
+
+In-app end-to-end check of the tab strip (`app/core/tabs_selftest.cc`), offline (data: test pages). The script runs
+three phases on one fresh profile, then a fourth on another:
+
+1. `setup`: pin two tabs, create a group, reorder, drag into and out of the group, favicon of a page with a data:
+   icon, mute/unmute, duplicate + close duplicates, move a tab to a new window (same browser identifier, no new
+   load, the script-set title kept, its native window inside the new window's container), close others there (the
+   pinned tab stays), collapse the group, startup mode "restore", quit.
+2. `restore`: both windows restored with pinned tabs, the collapsed group (name, color) and favicon placeholders;
+   only each window's active tab has a browser until another one is activated (MEM-006); startup mode "new tab page".
+3. `pinned`: only the pinned tabs of both windows are back, in one window, before an active new tab page (PIN-002).
+4. `ui`: the real sidebar driven by synthetic DOM events (no OS input): tab menu "Pin", group menu rename +
+   collapse, drag a row, Delete key, drag a row into the pinned grid, "Add to new group" with a name; the native
+   strip must follow.
+
+`TABSTEST ... PASS|FAIL` lines in `veyra_debug.log`; each run exits with code 0 only if every check passed.
+`--veyra-tabs-test=demo` (or `demo-dark`) opens a sidebar with pinned tabs and colored groups for screenshots
+(network needed for the favicons) and quits after 25 s.
+
+```powershell
+./tests/tabs/tabs_e2e.ps1 -ExePath out\win-x64-dev\app\Release\veyra.exe [-WorkDir <dir>]
+```
+
 ### `veyra.exe --veyra-profile-test` (PRF-001, PRF-007)
 
 In-app end-to-end check of profile isolation (ADR-0011), always with a fresh `--veyra-user-data-dir`. From the

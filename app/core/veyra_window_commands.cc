@@ -342,6 +342,10 @@ bool VeyraWindow::HandleShortcut(const CefKeyEvent& event, bool pre,
 
 bool VeyraWindow::OnKeyEvent(CefRefPtr<CefBrowser> browser, const CefKeyEvent& event,
                              CefEventHandle os_event) {
+  // A tab moved to another window (TAB-002): its shortcuts act there.
+  if (VeyraWindow* owner = MovedTabOwner(browser)) {
+    return owner->OnKeyEvent(browser, event, os_event);
+  }
   return HandleShortcut(event, /*pre=*/false, nullptr);
 }
 

@@ -1,6 +1,6 @@
 // Plain data types and URL rules shared by the session model, the session
 // store and the session feature. CEF-free (unit tested).
-// Covers: SES-001, SES-002, SES-003, STR-001, STR-002
+// Covers: SES-001, SES-002, SES-003, STR-001, STR-002, PIN-002, GRP-001, MEM-006
 
 #pragma once
 
@@ -21,11 +21,36 @@ struct TabState {
   std::string url;
   std::string title;
   bool active = false;
+  bool pinned = false;
+  int group_id = 0;     // Process-lifetime group id (0: none).
+  std::string favicon;  // data:image/png;base64,... or empty.
+};
+
+// A tab group as the window code reports it (mirror of veyra::TabGroupInfo).
+struct GroupState {
+  int id = 0;  // Process-lifetime id.
+  std::string title;
+  std::string color;
+  bool collapsed = false;
+
+  bool operator==(const GroupState&) const = default;
+};
+
+struct SavedGroup {
+  int id = 0;  // Window-local (1..n in a saved window); SavedTab::group.
+  std::string title;
+  std::string color;
+  bool collapsed = false;
+
+  bool operator==(const SavedGroup&) const = default;
 };
 
 struct SavedTab {
   std::string url;
   std::string title;
+  bool pinned = false;
+  int group = 0;        // SavedGroup::id in the same window, 0: none.
+  std::string favicon;  // Placeholder icon for lazy restore (MEM-006).
 
   bool operator==(const SavedTab&) const = default;
 };
@@ -33,6 +58,7 @@ struct SavedTab {
 struct SavedWindow {
   std::vector<SavedTab> tabs;  // In tab order.
   int active_index = 0;        // Index into |tabs|.
+  std::vector<SavedGroup> groups;  // Groups used by |tabs|, in tab order.
 
   bool operator==(const SavedWindow&) const = default;
 };
@@ -80,6 +106,9 @@ inline constexpr size_t kMaxStartupPageLength = 2048;
 // Longer tab URLs (huge data: URLs) are not saved.
 inline constexpr size_t kMaxSavedUrlLength = 64 * 1024;
 inline constexpr size_t kMaxSavedTitleLength = 1024;
+// Favicons are kept only as small PNG data URLs (16/32 px).
+inline constexpr size_t kMaxSavedFaviconLength = 8 * 1024;
+inline constexpr size_t kMaxSavedGroupTitleLength = 128;
 
 std::string_view StartupModeName(StartupMode mode);
 std::optional<StartupMode> ParseStartupMode(std::string_view name);
@@ -102,5 +131,14 @@ bool IsValidStartupPage(std::string_view url);
 
 // Caps a title for storage (UTF-8 safe).
 std::string TruncateTitle(std::string_view title);
+// A favicon worth saving: a PNG data URL of at most kMaxSavedFaviconLength.
+bool IsSavableFavicon(std::string_view favicon);
+// Group colors the sidebar knows (veyra::tabs::kGroupColors); others are
+// stored as given and replaced by the default when restored.
+bool IsKnownGroupColor(std::string_view color);
+// Keeps only groups referenced by |window|'s tabs, renumbers them 1..n in
+// tab order and drops references to unknown groups. Pinned tabs never keep
+// a group.
+void NormalizeGroups(SavedWindow& window);
 
 }  // namespace veyra::session

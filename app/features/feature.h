@@ -54,13 +54,42 @@ struct TabInfo {
   std::string url;
   std::string title;
   bool active = false;  // Active tab of its window.
-  bool pinned = false;  // Reserved (TAB-00x pinned tabs).
+  bool pinned = false;  // PIN-001.
+  int group_id = 0;     // Its tab group (TabGroupInfo::id), 0: none.
+  // The tab's favicon as a small PNG data URL, or empty (TAB-004).
+  std::string favicon;
   // The tab belongs to a private window (INC-001): features must not store
   // anything about it on disk (history, session, downloads list, ...).
   bool is_private = false;
   // CefBrowser::GetIdentifier() of the tab's browser (0 before it exists).
   // Lets IO-thread code (resource request handlers) map requests to tabs.
   int browser_id = 0;
+};
+
+// A tab group of one window (GRP-001). Ids are unique across windows for the
+// process lifetime; |color| is one of veyra::tabs::kGroupColors.
+struct TabGroupInfo {
+  int id = 0;
+  std::string title;
+  std::string color;
+  bool collapsed = false;
+};
+
+// One tab of a window to restore (session restore, reopen closed window).
+struct RestoredTab {
+  std::string url;
+  std::string title;    // Shown until the tab loads (MEM-006 placeholder).
+  std::string favicon;  // PNG data URL or empty.
+  bool pinned = false;
+  int group_id = 0;     // A RestoredWindow::groups id, 0: none.
+};
+
+struct RestoredWindow {
+  std::vector<RestoredTab> tabs;  // In order; pinned tabs first.
+  // Groups referenced by |tabs| (ids local to this window; the window code
+  // gives them new process-wide ids).
+  std::vector<TabGroupInfo> groups;
+  int active_index = 0;
 };
 
 enum class NavigationKind {
@@ -138,6 +167,21 @@ class FeatureHost {
   // session restore never does.
   virtual void OpenWindow(const std::vector<std::string>& urls,
                           int active_index, bool is_private = false) = 0;
+  // Opens a normal window of this profile with these tabs, pinned state and
+  // groups (session restore, PIN-002, GRP-001). Only the active tab loads
+  // now; the others are placeholders (title, favicon) that load when first
+  // activated (MEM-006).
+  virtual void RestoreWindow(const RestoredWindow& window) {
+    std::vector<std::string> urls;
+    for (const RestoredTab& t : window.tabs) urls.push_back(t.url);
+    OpenWindow(urls, window.active_index);
+  }
+  // Reopens one closed tab as a foreground tab of the most recently active
+  // normal window: pinned if it was, and in a group like |group| (same name
+  // and color; created if the window has none). |group| may be null.
+  virtual void RestoreTab(const RestoredTab& tab, const TabGroupInfo* group) {
+    OpenUrl(tab.url, OpenDisposition::kForegroundTab);
+  }
   // Every open tab of every window, in window then tab order.
   virtual std::vector<TabInfo> AllTabs() const = 0;
   // Closes one tab (runs unload handlers). Closing a window's last tab
@@ -181,6 +225,13 @@ class Feature {
   // A main-frame navigation committed; info.url is the new URL.
   virtual void OnTabNavigated(const TabInfo& info, NavigationKind kind) {}
   virtual void OnTabTitleChanged(const TabInfo& info) {}
+  // The window's tab strip changed: order, pinned state, groups (name, color,
+  // collapsed) or a favicon (TAB-001, PIN-001, GRP-001). |tabs| are all its
+  // tabs in order (closing ones excluded), |groups| its groups in order. A tab
+  // moved here from another window (TAB-002) appears in this window's list
+  // with the same tab_id and is not closed and created again.
+  virtual void OnTabStripChanged(int window_id, const std::vector<TabInfo>& tabs,
+                                 const std::vector<TabGroupInfo>& groups) {}
   // A frame of a tab (main frame or subframe) committed a navigation and is
   // about to load its document (CefLoadHandler::OnLoadStart). For the main
   // frame this follows OnTabNavigated. Used for document-start work such as

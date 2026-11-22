@@ -1,5 +1,8 @@
 // "session" feature: session saving and restore, crash recovery, recently
-// closed tabs/windows and the startup mode (SES-001..003, STR-001, STR-002).
+// closed tabs/windows and the startup mode (SES-001..003, STR-001, STR-002),
+// with pinned tabs (PIN-002: reopened at every start, also without
+// "restore"), tab groups (GRP-001) and lazy restore (MEM-006: the window
+// code creates only the active tab of each restored window).
 //
 // Storage: <DataDir>/session.db on its own db::DbWorker (see
 // core/session_store.h). The model (core/session_model.h) is rebuilt from tab
@@ -40,6 +43,8 @@ class SessionFeature : public Feature {
   void OnTabActivated(const TabInfo& info) override;
   void OnTabNavigated(const TabInfo& info, NavigationKind kind) override;
   void OnTabTitleChanged(const TabInfo& info) override;
+  void OnTabStripChanged(int window_id, const std::vector<TabInfo>& tabs,
+                         const std::vector<TabGroupInfo>& groups) override;
   void OnWindowClosed(int window_id, bool last_window) override;
 
   std::vector<commands::CommandSpec> Commands() const override;
@@ -76,6 +81,9 @@ class SessionFeature : public Feature {
   // Reopen() in a posted task.
   void ReopenLater(session::ClosedItem item);
   bool LastSessionAvailable() const;
+  // The previous session as "Restore previous session" reopens it: without
+  // the pinned tabs if they were reopened at startup.
+  session::SessionData SessionToRestore() const;
 
   void HandleLastSession(BridgeCallback callback);
   void HandleRestoreLast(const BridgeRequest& request, BridgeCallback callback);
@@ -102,6 +110,8 @@ class SessionFeature : public Feature {
   bool last_is_previous_run_ = false;
   bool last_session_used_ = false;
   session::StartupSettings startup_;
+  // The previous run's pinned tabs were reopened at startup (PIN-002).
+  bool pinned_reopened_ = false;
   bool shut_down_ = false;
 };
 
