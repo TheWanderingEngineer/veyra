@@ -1,12 +1,17 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
-  import Suggestions from './omnibox/Suggestions.svelte';
   import { deleteHistoryUrl, fetchSuggestions, matchTabs, type Inline, type Row } from './omnibox/suggest';
   import { onFocusAddress, send, ui } from '../lib/store.svelte';
   import { isHttp, splitUrl } from '../lib/url';
   import type { IconName } from '../lib/icons';
 
   let input: HTMLInputElement;
+  // The dropdown is a lazy chunk (sidebar CSS budget, PERF-013): loaded on the first focus, long before the first
+  // results arrive, so OMN-004's 30 ms target is not affected.
+  let Suggestions = $state.raw<typeof import('./omnibox/Suggestions.svelte').default | null>(null);
+  const loadSuggestions = () => {
+    if (!Suggestions) void import('./omnibox/Suggestions.svelte').then((m) => (Suggestions = m.default));
+  };
   let focused = $state(false);
   /** True while the field holds user edits that differ from the page URL. */
   let dirty = $state(false);
@@ -277,6 +282,7 @@
         enterkeyhint="go"
         onfocus={() => {
           focused = true;
+          loadSuggestions();
           input.select();
         }}
         onblur={() => {
@@ -294,7 +300,7 @@
       {/if}
     </div>
   </div>
-  {#if open}
+  {#if open && Suggestions}
     <div class="dropdown">
       <Suggestions {rows} {selected} id={LIST_ID} onpick={pick} onhover={(i) => (selected = i)} />
     </div>
