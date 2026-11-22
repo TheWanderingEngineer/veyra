@@ -33,6 +33,7 @@
 #include <string_view>
 #include <vector>
 
+#include "app/services/commands/command_registry.h"
 #include "include/cef_download_handler.h"
 #include "include/cef_frame.h"
 #include "include/cef_request_context.h"
@@ -193,12 +194,25 @@ class Feature {
   // once): windows closing after this are part of the session, not "closed".
   virtual void OnQuitRequested() {}
 
-  // A Ctrl/Cmd or Alt key combination that no core shortcut handled, in any
-  // window (sidebar or tab focused). |active| is that window's active tab
-  // (tab_id 0 if none). |key| is the Windows virtual-key code ('H', 'D', ...)
-  // on every platform. Return true to consume the key. Core shortcuts (KEY-001:
-  // Ctrl+T/W/L/R/N/Tab, Ctrl+Shift+N, Alt+D, Alt+Left/Right, F5/F6/F12,
-  // Ctrl+Shift+I) win. |active|.is_private tells a private window.
+  // Commands this feature adds to the command registry (ARC-006,
+  // app/services/commands/command_registry.h): each is listed in the command
+  // palette (KEY-003) and bound to its default shortcuts (KEY-001). Ids start
+  // with the feature's name ("history.open"). Asked once per window, when
+  // the window builds its registry; window commands win a shortcut conflict.
+  virtual std::vector<commands::CommandSpec> Commands() const { return {}; }
+  // Runs one of Commands() for the window whose active tab is |active|
+  // (tab_id 0 if the window has none; window_id is always set; is_private
+  // tells a private window). Called from a shortcut, the command palette or
+  // the main menu. Return false for an unknown id.
+  virtual bool RunCommand(std::string_view id, const TabInfo& active) {
+    return false;
+  }
+
+  // Legacy: a Ctrl/Cmd or Alt key combination that no registered command
+  // (window or feature, see Commands()) handled, in any window (sidebar or
+  // tab focused). |key| is the Windows virtual-key code on every platform.
+  // Return true to consume the key. Prefer Commands(): those show up in the
+  // palette with their shortcut.
   virtual bool OnShortcut(const TabInfo& active, int key, bool primary,
                           bool shift, bool alt) {
     return false;

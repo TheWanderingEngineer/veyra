@@ -61,6 +61,8 @@ window.cefQuery({
 | `extensions.open` | `{"id": string}` | Open the extension's action popup, anchored next to the sidebar (EXT-003, EXT-009). The page only sends it for items with `hasPopup: true`. | id is 32 chars `a-p`, installed, enabled, has a popup; else `404`/`409`. Always `409` in a private window (extensions are off there, INC-004). |
 | `extensions.manage` | `{}` | Open `chrome://extensions` in a new tab and activate it (then push `state`). | none |
 | `extensions.refresh` | `{}` | Rescan installed extensions and push an `extensions` event (4.3). The page sends it once, right after `ui.ready`. | none |
+| `commands.run` | `{"id": string}` | Run a command of the command registry (ARC-006) in this window, e.g. from the main menu: the same code as its keyboard shortcut and its palette entry. Replies `{"ok":true,"ran":bool}` (`ran: false` when it could not act). Ids: [`docs/bridge/palette.md`](../docs/bridge/palette.md). | id is a registered command, else `404` |
+| `palette.open` | `{"mode"?: "all" \| "tabs" \| "keys"}` | Open the command palette (KEY-003) over this window: `tabs` = tab search (TAB-009), `keys` = keyboard shortcut list (KEY-007). Same as Ctrl/Cmd+Shift+P (and Ctrl/Cmd+Shift+A for `tabs`); again with the same mode closes it. Main menu "Command palette". | `mode` one of the three if present, else `400` |
 
 Every command should go through the single command registry (ARC-006), so the keyboard shortcut,
 the menu and the sidebar run the same code.

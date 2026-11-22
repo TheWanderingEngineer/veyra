@@ -24,8 +24,6 @@ constexpr char kManagerUrl[] = "veyra://bookmarks/";
 constexpr size_t kMaxQueryBytes = 512;
 constexpr int kMaxIndex = 1'000'000;
 constexpr size_t kMaxOpen = 100;  // bookmarks.open: tabs per call.
-constexpr int kVkD = 'D';
-constexpr int kVkO = 'O';
 
 // ------------------------------------------------------------ Arguments
 
@@ -233,15 +231,31 @@ void BookmarksFeature::NotifyChanged() {
 
 // ------------------------------------------------------------ Shortcuts
 
-bool BookmarksFeature::OnShortcut(const TabInfo& active, int key, bool primary,
-                                  bool shift, bool alt) {
-  if (!primary || alt) return false;
-  if (key == kVkD && !shift) {
+// KEY-001: Ctrl/Cmd+D bookmarks the page; the manager is Ctrl+Shift+O, or
+// Cmd+Option+B on macOS (like Chrome).
+std::vector<commands::CommandSpec> BookmarksFeature::Commands() const {
+  return {
+      {.id = "bookmarks.add",
+       .title = "Bookmark this page",
+       .category = "Bookmarks",
+       .keywords = "star save favorite",
+       .keys = {"Mod+D"}},
+      {.id = "bookmarks.manager",
+       .title = "Bookmark manager",
+       .category = "Bookmarks",
+       .keywords = "bookmarks organize folders",
+       .win_keys = {"Ctrl+Shift+O"},
+       .mac_keys = {"Cmd+Alt+B"}},
+  };
+}
+
+bool BookmarksFeature::RunCommand(std::string_view id, const TabInfo& active) {
+  if (id == "bookmarks.add") {
     if (active.tab_id != 0) ToggleBookmark(active);
     return true;
   }
-  if (key == kVkO && shift) {
-    if (host_) host_->OpenUrl(kManagerUrl, OpenDisposition::kForegroundTab);
+  if (id == "bookmarks.manager") {
+    if (host_) host_->OpenUrl(kManagerUrl, OpenDisposition::kForegroundTab, active.tab_id);
     return true;
   }
   return false;
@@ -280,6 +294,8 @@ bool BookmarksFeature::AllowCommandFromPage(std::string_view page_host,
   if (page_host == "bookmarks") return cmd.substr(0, 10) == "bookmarks.";
   // New tab page: read-only, bookmarks bar only (checked in HandleCommand).
   if (page_host == "newtab") return cmd == "bookmarks.tree" || cmd == "bookmarks.children";
+  // Command palette (KEY-003/KEY-004 "*"): search only.
+  if (page_host == "palette") return cmd == "bookmarks.search";
   return false;
 }
 

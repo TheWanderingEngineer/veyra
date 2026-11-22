@@ -25,8 +25,16 @@ inline constexpr char kNewTabPageUrl[] = "veyra://newtab/";
 // Hosts of the internal tab pages. Adding one: add ui/<host>.html too.
 // "error" is the themed network error / crashed tab page (UI-040,
 // app/core/error_pages.h): only Veyra itself ever navigates to it.
+// "palette" is the command palette (KEY-003): it only ever runs in its own
+// overlay window (app/core/palette_window.h), never in a tab (see
+// IsOverlayOnlyPage).
 inline constexpr std::string_view kInternalPageHosts[] = {
-    "newtab", "history", "bookmarks", "settings", "downloads", "error", "profiles"};
+    "newtab", "history", "bookmarks", "settings", "downloads", "error", "profiles",
+    "palette"};
+
+// True for pages that Veyra shows only in their own window, never in a tab:
+// tabs refuse to load them and their bridge host is refused from tabs.
+bool IsOverlayOnlyPage(std::string_view host);
 
 // "newtab" for "veyra://newtab/" or "veyra://newtab/x?y#z"; "" if |url| is
 // not an internal tab page (the sidebar host "ui" is not a tab page).

@@ -53,3 +53,16 @@ TEST(InternalPages, NavigationPolicy) {
   EXPECT_FALSE(IsTrustedInternalNavigation(kTransitionLink | kTransitionForwardBackFlag |
                                            kTransitionClientRedirectFlag));
 }
+
+// Covers: KEY-003, SEC-006 (the command palette page exists only in its overlay)
+TEST(InternalPages, PaletteIsAnOverlayOnlyPage) {
+  EXPECT_EQ(InternalPageHost("veyra://palette/"), "palette");
+  EXPECT_EQ(InternalPageHost("veyra://palette/#mode=tabs"), "palette");
+  EXPECT_EQ(InternalPageFile("palette", ""), "palette.html");
+  EXPECT_EQ(InternalPageFile("palette", "/settings.html"), "");
+  EXPECT_TRUE(IsOverlayOnlyPage("palette"));
+  for (std::string_view host : {"newtab", "history", "bookmarks", "settings", "downloads",
+                                "error", "profiles", "ui", ""}) {
+    EXPECT_FALSE(IsOverlayOnlyPage(host)) << host;
+  }
+}

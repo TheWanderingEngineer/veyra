@@ -9,6 +9,9 @@ set(VEYRA_CORE_SRCS
   core/extension_registry.h
   core/internal_pages.cc
   core/internal_pages.h
+  core/palette_selftest.cc
+  core/palette_window.cc
+  core/palette_window.h
   core/private_browsing.cc
   core/private_browsing.h
   core/profile_hub.cc
@@ -26,6 +29,7 @@ set(VEYRA_CORE_SRCS
   core/veyra_app.h
   core/veyra_window.cc
   core/veyra_window.h
+  core/veyra_window_commands.cc
   core/veyra_window_errors.cc
   platform/network_status.h
   platform/paths.h

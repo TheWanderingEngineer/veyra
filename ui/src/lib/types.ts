@@ -82,6 +82,10 @@ export interface CommandArgs {
   'extensions.open': { id: string };
   'extensions.manage': NoArgs;
   'extensions.refresh': NoArgs;
+  /** Opens the command palette over this window (KEY-003): "tabs" = tab search (TAB-009), "keys" = shortcut list. */
+  'palette.open': { mode?: 'all' | 'tabs' | 'keys' };
+  /** Runs a registered command by id (ARC-006, docs/bridge/palette.md). */
+  'commands.run': { id: string };
 }
 
 export type CommandName = keyof CommandArgs;

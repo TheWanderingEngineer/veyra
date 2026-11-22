@@ -683,19 +683,23 @@ void DownloadsFeature::OnWindowClosed(int window_id, bool last_window) {
   }
 }
 
-bool DownloadsFeature::OnShortcut(const TabInfo& active, int key, bool primary, bool shift, bool alt) {
-  // Downloads page in a new foreground tab: Ctrl+J, or Cmd+Option+L on macOS
-  // (like Chrome).
-#if defined(__APPLE__)
-  const bool match = key == 'L' && primary && alt && !shift;
-#else
-  const bool match = key == 'J' && primary && !alt && !shift;
-#endif
-  if (match && shared_->host) {
-    shared_->host->OpenUrl(kPageUrl, OpenDisposition::kForegroundTab);
-    return true;
+// Downloads page in a new foreground tab: Ctrl+J; on macOS Cmd+Shift+J
+// (KEY-001 table) and Cmd+Option+L (Chrome's).
+std::vector<commands::CommandSpec> DownloadsFeature::Commands() const {
+  return {{.id = "downloads.open",
+           .title = "Downloads",
+           .category = "Pages",
+           .keywords = "files saved",
+           .win_keys = {"Ctrl+J"},
+           .mac_keys = {"Cmd+Shift+J", "Cmd+Alt+L"}}};
+}
+
+bool DownloadsFeature::RunCommand(std::string_view id, const TabInfo& active) {
+  if (id != "downloads.open") return false;
+  if (shared_->host) {
+    shared_->host->OpenUrl(kPageUrl, OpenDisposition::kForegroundTab, active.tab_id);
   }
-  return false;
+  return true;
 }
 
 // ----------------------------------------------------------------- bridge
