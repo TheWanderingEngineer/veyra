@@ -5,8 +5,8 @@ Covers UPD-001..UPD-011 (Windows; macOS planned), PLT-006, OSW-009. Design and d
 `docs/adr/0004-updates-installer-signing.md`. Client bridge: `docs/bridge/update.md`.
 
 Status (2026-11-22): everything below works on Windows 11 against a local feed (`tests/update/update_e2e.ps1`).
-**Not done yet:** the real signing key (the committed key is a placeholder, so release builds reject every update),
-the feed host on the mini PC, OS code signing (Q-05), macOS (Sparkle 2).
+**Signing key:** created 2026-11-22 (key id `3b9abefd4fc95b0c`); the private key is kept outside the repository by
+the developer. **Not done yet:** the feed host on the mini PC, OS code signing (Q-05), macOS (Sparkle 2).
 
 ## Overview
 
@@ -48,8 +48,8 @@ out\win-x64-release\app\Release\veyra_release_tool.exe keygen `
 - `resources/update/update_public_key.txt` (`ed25519:<hex>`, replacing the `PLACEHOLDER` line) is committed; the
   build embeds it (`cmake/UpdateDeps.cmake` -> `VEYRA_UPDATE_PUBLIC_KEYS`). Builds made before that commit cannot
   verify anything signed by the new key: the first build with the real key must be installed with its installer.
-- Placeholder behaviour (now): no trusted key, every manifest/package/installer payload is rejected, Settings →
-  Updates says "this build has no update signing key".
+- Placeholder behaviour (builds before 2026-11-22): no trusted key, every manifest/package/installer payload is
+  rejected, Settings → Updates says "this build has no update signing key". The real key replaced it on 2026-11-22.
 - Rotation: add the new key as a second `ed25519:` line, release a version signed with the **old** key, then sign
   with the new key and drop the old line in a later release.
 - If the private key is lost: publish nothing more under it; install a build with a new public key by hand on each

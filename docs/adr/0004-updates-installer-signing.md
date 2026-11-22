@@ -133,7 +133,8 @@ Facts that shaped the design:
    `veyra_release_tool keygen`. The **private key never enters the repository or the build machine's checkout**
    (keep it on an encrypted removable drive or a password manager attachment, plus one offline backup). The public
    key is committed in `resources/update/update_public_key.txt` and embedded at build time (up to two keys during a
-   rotation). Until the real key exists the file holds a `PLACEHOLDER`: such builds trust no key and reject every
+   rotation). The real key (id `3b9abefd4fc95b0c`) was created on 2026-11-22; before that the file held a
+   `PLACEHOLDER`, and such builds trust no key and reject every
    update (fail closed); the UI says so. The test key used by `tests/update/update_e2e.ps1` is generated at test
    time and accepted only by builds with `VEYRA_UPDATE_TEST_HOOKS=ON` (dev/debug presets), never by
    `win-x64-release`.

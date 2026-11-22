@@ -1,13 +1,2 @@
-# Veyra update signing public key(s) (Ed25519; UPD-002, ADR-0004, docs/RELEASE.md).
-#
-# Embedded into the browser, the launcher/installer and the release tool at
-# build time (cmake/UpdateDeps.cmake). Format: one line per trusted key,
-#   ed25519:<64 hex digits>
-# (at most two lines while rotating keys). The private key never enters this
-# repository: generate the pair with
-#   veyra_release_tool keygen --secret <offline path> --public resources/update/update_public_key.txt
-# and replace this file (see docs/RELEASE.md, "Signing key").
-#
-# PLACEHOLDER: no real key exists yet. A build made from this file trusts no
-# key at all, so every update manifest and package is rejected (fail closed).
-PLACEHOLDER
+# Veyra update signing public key (Ed25519, key id 3b9abefd4fc95b0c). See docs/RELEASE.md.
+ed25519:c3c4e920f93e0ea9be5c21bfad91127562262fb19b2fa0e021c868cb4abce03f
