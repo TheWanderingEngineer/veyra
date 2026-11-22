@@ -26,6 +26,8 @@ Status of every gap below: **expected** (nothing is implemented yet, CEF `158.0.
 | Safe Browsing | Optional, own API key, local-list mode only | Off when no key configured | SAFE-001..SAFE-003, ADR-0008 |
 | Component updater (non-security components) | Disabled except CRLSet (and Widevine if enabled) | Some components (e.g., on-device models Chrome downloads) absent | PRIV-004 |
 | Code signing | Unsigned (Win) / ad-hoc (Mac) for now | SmartScreen/Gatekeeper warnings on first launch; some OS features keyed to signed identity may be affected | UPD-010, OSM-009 |
+| Crash reporting to Google | Local Crashpad reports only, never uploaded (docs/DIAGNOSTICS.md) | Crashes are not reported upstream; the user can share a dump from the Crashpad folder by hand. No `veyra://crashes` page yet (count in Settings → System) | SES-010, PRIV-001 |
+| "Page unresponsive" dialog | Replaced by a tab-scoped notice bar (Wait / Close page) | Same choices, non-blocking; only for the tab that hangs | SES-006 |
 
 ## Privacy and security UI (vs. Chrome's own UI, which Veyra hides)
 

@@ -139,8 +139,56 @@
   font-weight: var(--weight-medium);
   vertical-align: 1px;
 }
-.pv .error {
+.pv .error,
+.pv .warn {
   color: var(--warning);
+}
+/* SystemSection.svelte renders its own section (like Memory) with a database list. */
+section.pv {
+  margin: var(--space-5) 0;
+  scroll-margin-top: 76px;
+}
+section.pv h2 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+}
+.pv .dbs,
+.pv .backups {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pv .dbs,
+.pv .dbs + .row {
+  border-top: var(--border-w) solid var(--border);
+}
+.pv .db {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: 40px;
+  padding: var(--space-2) var(--space-4);
+}
+.pv .db .name {
+  min-width: 9em;
+  font-weight: var(--weight-medium);
+}
+.pv .db .hint {
+  flex: 1;
+}
+.pv .backups {
+  padding: 0 var(--space-4) var(--space-2) calc(var(--space-4) * 2 + 9em);
+}
+.pv .backups li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 30px;
+  border-top: var(--border-w) solid var(--border);
+}
+.pv .backups li > span:first-child {
+  flex: 1;
 }
 @media (max-width: 760px) {
   .pv .row:not(.column) {

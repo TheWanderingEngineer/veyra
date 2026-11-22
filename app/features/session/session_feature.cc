@@ -192,6 +192,20 @@ void SessionFeature::Start(FeatureHost& host) {
     LOG(ERROR) << "session: database unavailable; the session is not saved";
   }
   ApplyBoot(*boot);
+  // SES-007: once this run has lived past startup, a later crash no longer
+  // counts as a startup crash. One one-shot timer per run.
+  if (run_id_ > 0) {
+    std::weak_ptr<SessionFeature*> weak = self_;
+    PostDelayedToUi(
+        [weak]() {
+          auto self = weak.lock();
+          if (!self || (*self)->shut_down_ || !(*self)->worker_) return;
+          (*self)->worker_->Post([run = (*self)->run_id_, now = WallNowMs()](db::Database& db) {
+            session::SessionStore(db).MarkSettled(run, now);
+          });
+        },
+        session::kSettleDelayMs);
+  }
 }
 
 void SessionFeature::ApplyBoot(const BootData& boot) {
@@ -206,6 +220,11 @@ void SessionFeature::ApplyBoot(const BootData& boot) {
   if (previous_crashed_) {
     LOG(WARNING) << "session: the previous run did not exit cleanly";
   }
+  crash_loop_ = boot.previous.startup_crashes >= session::kStartupCrashLimit;
+  if (crash_loop_) {
+    LOG(WARNING) << "session: " << boot.previous.startup_crashes
+                 << " startup crashes in a row; not restoring automatically (SES-007)";
+  }
   VLOG(1) << "session: run " << run_id_ << ", startup mode "
           << session::StartupModeName(startup_.mode) << ", previous session "
           << (last_session_ ? last_session_->data.windows.size() : 0)
@@ -218,6 +237,9 @@ void SessionFeature::ApplyBoot(const BootData& boot) {
 
 bool SessionFeature::OpenStartupWindows(FeatureHost& host) {
   host_ = &host;
+  // SES-007: a session that crashes Veyra at every start must not reopen by
+  // itself (pinned tabs included). The new tab page still offers to restore.
+  if (crash_loop_) return false;
   switch (startup_.mode) {
     case StartupMode::kRestore:
       // Also covers SES-003: after a crash, restore silently in this mode.
@@ -373,12 +395,20 @@ void SessionFeature::WriteNow() {
   VLOG(1) << "session: saving " << data.windows.size() << " windows / "
           << data.TabCount() << " tabs, " << model_.closed().size()
           << " recently closed";
-  worker_->Post([run = run_id_, data = std::move(data),
-                 closed = model_.ClosedList(),
-                 now = WallNowMs()](db::Database& db) {
-    if (!session::SessionStore(db).Save(run, data, closed, now)) {
-      LOG(ERROR) << "session: saving the session failed: " << db.LastError();
+  // REL-009: one pending snapshot; on a full disk it is retried (and
+  // replaced by any newer snapshot) until there is room again. The previous
+  // snapshot stays intact meanwhile (SES-002).
+  worker_->PostWrite("snapshot", [run = run_id_, data = std::move(data),
+                                  closed = model_.ClosedList(),
+                                  now = WallNowMs()](db::Database& db) {
+    if (session::SessionStore(db).Save(run, data, closed, now)) return true;
+    // A full disk is reported once (reliability feature) and retried
+    // quietly; anything else is logged every time.
+    if (!db.full()) {
+      LOG(ERROR) << "session: saving the session failed ("
+                 << db::ErrorClassName(db.LastErrorClass()) << ", " << db.LastErrorCode() << ")";
     }
+    return false;
   });
 }
 
@@ -696,12 +726,19 @@ void SessionFeature::HandleSetStartup(const BridgeRequest& request,
     ReplyError(callback, 500, "storage unavailable");
     return;
   }
-  startup_ = next;
-  worker_->Post([next, callback](db::Database& db) {
+  // The new mode applies once it is stored, so the settings page (which
+  // rolls back on an error) and the browser always agree (REL-004).
+  std::weak_ptr<SessionFeature*> weak = self_;
+  worker_->Post([next, callback, weak](db::Database& db) {
     const bool ok = session::SessionStore(db).SaveStartup(next);
     if (!ok) LOG(ERROR) << "session: saving the startup setting failed";
-    PostToUi([ok, callback]() {
-      ok ? ReplyOk(callback) : ReplyError(callback, 500, "storage error");
+    PostToUi([ok, callback, next, weak]() {
+      if (!ok) {
+        ReplyError(callback, 500, "storage error");
+        return;
+      }
+      if (auto self = weak.lock()) (*self)->startup_ = next;
+      ReplyOk(callback);
     });
   });
 }

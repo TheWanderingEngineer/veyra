@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "app/core/extension_registry.h"
+#include "app/core/notice_bar.h"
 #include "app/core/tabs/tab_sleep.h"
 #include "app/core/tabs/tab_strip_model.h"
 #include "app/core/window_layout.h"
@@ -218,6 +219,14 @@ class VeyraWindow : public CefWindowDelegate,
                                  TerminationStatus status,
                                  int error_code,
                                  const CefString& error_string) override;
+  // SES-006 (app/core/veyra_window_notices.cc): a tab's page stopped
+  // responding (Chromium's hang monitor, 15 s without handling input): the
+  // notice bar offers Wait / Close page for that tab instead of Chrome's
+  // modal dialog.
+  bool OnRenderProcessUnresponsive(
+      CefRefPtr<CefBrowser> browser,
+      CefRefPtr<CefUnresponsiveProcessCallback> callback) override;
+  void OnRenderProcessResponsive(CefRefPtr<CefBrowser> browser) override;
   // IO thread: hands tab requests to the feature's handler (Shields).
   CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler(
       CefRefPtr<CefBrowser> browser,
@@ -311,6 +320,11 @@ class VeyraWindow : public CefWindowDelegate,
   // across restarts ("TABSTEST" lines; exit code 0 only on pass).
   // tests/tabs/tabs_e2e.ps1 runs the phases (app/core/tabs_selftest.cc).
   void RunTabsTestStep(int step);
+  // --veyra-reliability-test: integrity check, backups and rotation, disk
+  // full, hung page (Wait / Close page), crashed page, GPU process crash,
+  // local crash dump ("RELTEST" lines; exit code 0 only on pass).
+  // app/core/reliability_selftest.cc, tests/reliability/reliability_e2e.ps1.
+  void RunReliabilityTestStep(int step);
 
   // -------------------------------------------------------------------------
   // Tab strip operations (TAB-001, TAB-005, TAB-006, PIN-001, GRP-001..005,
@@ -573,6 +587,10 @@ class VeyraWindow : public CefWindowDelegate,
     double scroll_x = 0;
     double scroll_y = 0;
     std::string sleep_url;
+    // SES-006: Chromium's callback while the page is unresponsive (null
+    // otherwise): Wait() resets the hang timer, Terminate() kills the
+    // renderer (the crashed page follows).
+    CefRefPtr<CefUnresponsiveProcessCallback> hang_callback;
   };
 
   friend class WindowFeatureHost;
@@ -708,6 +726,25 @@ class VeyraWindow : public CefWindowDelegate,
   void ShowCrashedPage(Tab* tab, TerminationStatus status, int error_code);
   // --veyra-self-test: error page checks, then continues with |next_step|.
   void RunErrorPageSelfTestStep(int step, int next_step);
+
+  // Notice bar (app/core/notice_bar.h, app/core/veyra_window_notices.cc).
+  // Window notices come from features (FeatureHost::ShowNotice); a notice
+  // with a tab id (the hung-page notice) shows only while that tab is
+  // active. The newest notice that applies is shown.
+  struct WindowNotice {
+    std::string id;
+    std::string text;
+    std::vector<NoticeAction> actions;
+    int tab_id = 0;
+  };
+  void ShowNotice(WindowNotice notice);
+  void HideNotice(const std::string& id);
+  void UpdateNoticeBar();
+  void OnNoticeClicked(const std::string& id, int action);
+  // The hung-page notice of |tab|: Wait (action 0) or Close page (1).
+  void ResolveHungTab(int tab_id, bool close_page);
+  CefRefPtr<NoticeBar> notice_bar_;
+  std::vector<WindowNotice> notices_;
   int self_test_error_tab_id_ = 0;
   int self_test_crash_tab_id_ = 0;
   int self_test_error_count_ = 0;

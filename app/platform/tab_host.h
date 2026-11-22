@@ -80,4 +80,9 @@ bool KeyboardFocusIsWithin(CefWindowHandle window);
 // without this the keys keep going to the tab's child window.
 void FocusNativeWindow(CefWindowHandle window);
 
+// Tests (--veyra-reliability-test, SES-006): posts a click and a key press
+// to the page's input window inside the tab browser's window (this
+// process's own window; never system-wide input). False if not supported.
+bool PostTestInputToTabWindow(CefWindowHandle browser_window);
+
 }  // namespace veyra::platform

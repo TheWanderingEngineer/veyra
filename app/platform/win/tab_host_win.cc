@@ -9,6 +9,7 @@
 #include <shobjidl.h>
 
 #include <cstring>
+#include <vector>
 
 #include "include/views/cef_display.h"
 
@@ -160,6 +161,35 @@ bool KeyboardFocusIsWithin(CefWindowHandle window) {
   GUITHREADINFO info = {sizeof(info)};
   if (!GetGUIThreadInfo(GetWindowThreadProcessId(window, nullptr), &info)) return false;
   return info.hwndFocus && (info.hwndFocus == window || IsChild(window, info.hwndFocus));
+}
+
+bool PostTestInputToTabWindow(CefWindowHandle browser_window) {
+  if (!browser_window || !IsWindow(browser_window)) return false;
+  // Chromium's Views/Aura windows of the page (the tab window itself and its
+  // Chrome_WidgetWin_* descendants) turn these into page input.
+  std::vector<HWND> targets{browser_window};
+  EnumChildWindows(
+      browser_window,
+      [](HWND hwnd, LPARAM out) -> BOOL {
+        wchar_t name[64] = {};
+        GetClassNameW(hwnd, name, 64);
+        if (wcsncmp(name, L"Chrome_WidgetWin", 16) == 0) {
+          reinterpret_cast<std::vector<HWND>*>(out)->push_back(hwnd);
+        }
+        return TRUE;
+      },
+      reinterpret_cast<LPARAM>(&targets));
+  // Messages to this process's own windows only (never system-wide input).
+  const LPARAM at = MAKELPARAM(40, 40);
+  for (HWND target : targets) {
+    PostMessageW(target, WM_MOUSEMOVE, 0, at);
+    PostMessageW(target, WM_LBUTTONDOWN, MK_LBUTTON, at);
+    PostMessageW(target, WM_LBUTTONUP, 0, at);
+    PostMessageW(target, WM_KEYDOWN, 'X', 0x002D0001);
+    PostMessageW(target, WM_CHAR, 'x', 0x002D0001);
+    PostMessageW(target, WM_KEYUP, 'X', 0xC02D0001);
+  }
+  return true;
 }
 
 }  // namespace veyra::platform

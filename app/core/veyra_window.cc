@@ -10,6 +10,7 @@
 #include <random>
 
 #include "app/core/error_pages.h"
+#include "app/services/diagnostics/log_files.h"
 #include "app/core/extension_popup.h"
 #include "app/core/internal_pages.h"
 #include "app/core/palette_window.h"
@@ -540,6 +541,14 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
   }
   // Omnibox keywords and suggestions (app/core/omnibox_selftest.cc).
   StartOmniboxTestIfRequested();
+  // Reliability and diagnostics (app/core/reliability_selftest.cc).
+  if (cl->HasSwitch("veyra-reliability-test") && !is_private_ && g_window_count == 1) {
+    LOG(WARNING) << "RELTEST start";
+    CefPostDelayedTask(TID_UI,
+                       base::BindOnce(&VeyraWindow::RunReliabilityTestStep,
+                                      CefRefPtr<VeyraWindow>(this), 0),
+                       3000);
+  }
 }
 
 bool VeyraWindow::CheckTabsForSelfTest(const char* label,
@@ -1125,6 +1134,7 @@ void VeyraWindow::ApplyTabVisibility() {
     platform::SetTabWindowVisible(tab->browser->GetHost()->GetWindowHandle(),
                                   tab->id == active_tab_id_, size, offset);
   }
+  UpdateNoticeBar();  // A tab's own notice follows the active tab (SES-006).
 }
 
 // ---------------------------------------------------------------------------
@@ -1268,6 +1278,11 @@ void VeyraWindow::EraseTab(int id) {
   tabs_.erase(std::remove_if(tabs_.begin(), tabs_.end(),
                              [id](const auto& t) { return t->id == id; }),
               tabs_.end());
+  const size_t notices = notices_.size();
+  notices_.erase(std::remove_if(notices_.begin(), notices_.end(),
+                                [id](const WindowNotice& n) { return n.tab_id == id; }),
+                 notices_.end());
+  if (notices_.size() != notices) UpdateNoticeBar();
 }
 
 void VeyraWindow::Navigate(const std::string& text, bool force_search) {
@@ -1510,7 +1525,7 @@ void VeyraWindow::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
     events_callback_ = nullptr;
   } else if (Tab* tab = FindTabByBrowser(browser)) {
     if (!tab->closing && !closing_) {
-      LOG(ERROR) << "Unexpected close of tab " << tab->id << " (" << tab->url
+      LOG(ERROR) << "Unexpected close of tab " << tab->id << " (" << diagnostics::RedactUrl(tab->url)
                  << ")";
     }
     EraseTab(tab->id);
@@ -1656,7 +1671,7 @@ bool VeyraWindow::OnBeforeBrowse(CefRefPtr<CefBrowser> browser,
         !IsErrorPageUrl(url) && IsTrustedInternalNavigation(tt)) {
       return false;
     }
-    LOG(WARNING) << "Blocked navigation to " << url << " (transition 0x"
+    LOG(WARNING) << "Blocked navigation to " << diagnostics::RedactUrl(url) << " (transition 0x"
                  << std::hex << tt << ")";
     return true;
   }
@@ -1694,6 +1709,8 @@ void VeyraWindow::OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser,
     return;
   }
   if (Tab* tab = FindTabByBrowser(browser)) {
+    tab->hang_callback = nullptr;  // SES-006: nothing left to wait for.
+    HideNotice("hung:" + std::to_string(tab->id));
     tab->title = "Page crashed - reload to try again";
     tab->loading = false;
     PushState();
@@ -1724,7 +1741,7 @@ bool VeyraWindow::OnRequestMediaAccessPermission(
     uint32_t requested_permissions,
     CefRefPtr<CefMediaAccessCallback> callback) {
   if (!alloy_tabs_) return false;  // Chrome-style tabs: Chrome's own UI.
-  LOG(WARNING) << "Denied media access for " << requesting_origin.ToString()
+  LOG(WARNING) << "Denied media access for " << diagnostics::RedactUrl(requesting_origin.ToString())
                << " (no permission UI yet)";
   callback->Cancel();
   return true;
@@ -1739,7 +1756,7 @@ bool VeyraWindow::OnShowPermissionPrompt(
   if (!alloy_tabs_) return false;  // Chrome-style tabs: Chrome's bubble.
   LOG(WARNING) << "Denied permission request 0x" << std::hex
                << requested_permissions << " for "
-               << requesting_origin.ToString() << " (no permission UI yet)";
+               << diagnostics::RedactUrl(requesting_origin.ToString()) << " (no permission UI yet)";
   callback->Continue(CEF_PERMISSION_RESULT_DENY);
   return true;
 }
@@ -2224,6 +2241,23 @@ class WindowFeatureHost : public FeatureHost {
       }
     }
     return false;
+  }
+
+  bool ShowNotice(const Notice& notice) override {
+    CEF_REQUIRE_UI_THREAD();
+    VeyraWindow* win = VeyraWindow::NormalWindowOf(profile_);
+    if (!win || !win->window_) return false;
+    // One window shows it: drop copies an earlier window may still show.
+    for (VeyraWindow* w : Windows()) {
+      if (w != win) w->HideNotice(notice.id);
+    }
+    win->ShowNotice({notice.id, notice.text, notice.actions, 0});
+    return true;
+  }
+
+  void HideNotice(const std::string& id) override {
+    CEF_REQUIRE_UI_THREAD();
+    for (VeyraWindow* win : Windows()) win->HideNotice(id);
   }
 
   void SleepTab(int tab_id, std::function<void(tabs::SleepOutcome)> done) override {

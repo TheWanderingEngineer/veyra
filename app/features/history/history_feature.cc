@@ -7,6 +7,7 @@
 
 #include "app/features/history/core/history_store.h"
 #include "app/features/history/core/history_url.h"
+#include "app/services/db/recovery.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_task.h"
@@ -157,6 +158,7 @@ void HistoryFeature::Start(FeatureHost& host) {
   const std::string dir = host.DataDir();
   // Without a profile folder (should not happen) history stays in memory.
   const std::string path = dir.empty() ? ":memory:" : dir + "/history.db";
+  db_path_ = path;
   worker_ = std::make_unique<db::DbWorker>(path, HistoryStore::Migrations(), [](const std::string& error) {
     LOG(ERROR) << "History database unavailable: " << error;
   });
@@ -184,6 +186,9 @@ void HistoryFeature::Post(std::function<void(HistoryStore&)> task) {
 // Retention pruning (HIS-004) and frecency refresh, at start and every 6 h.
 void HistoryFeature::PruneNow() {
   std::shared_ptr<Shared> shared = shared_;
+  // An unreadable database stays unreadable until a restart (REL-005): no
+  // more maintenance, and no error logged every 6 hours (PERF-040).
+  if (worker_ && worker_->failed()) return;
   Post([shared](HistoryStore& store) {
     const int64_t before = store.VisitCount();
     if (!store.PruneExpired()) LOG(ERROR) << "History retention pruning failed";
@@ -275,9 +280,12 @@ void HistoryFeature::HandleCommand(const BridgeRequest& request, BridgeCallback 
 
   // Runs a write on the database thread, replies {ok:true} (or 500) and
   // announces history.changed.
-  auto write = [&](std::function<bool(HistoryStore&)> op) {
-    Post([shared, callback, op = std::move(op)](HistoryStore& store) {
+  // |erases|: the user deleted history, so the local backups (REL-003) that
+  // still hold it are deleted too; the next daily backup starts fresh.
+  auto write = [&](std::function<bool(HistoryStore&)> op, bool erases = false) {
+    Post([shared, callback, op = std::move(op), erases, path = db_path_](HistoryStore& store) {
       const bool ok = op(store);
+      if (ok && erases && path != ":memory:") db::DeleteBackups(path);
       PostToUi([shared, callback, ok] {
         if (!ok) {
           ReplyError(callback, 500, "storage error");
@@ -291,6 +299,13 @@ void HistoryFeature::HandleCommand(const BridgeRequest& request, BridgeCallback 
 
   if (!worker_) {
     ReplyError(callback, 500, "history unavailable");
+    return;
+  }
+  // REL-004: a database that could not be opened answers "unavailable"
+  // instead of empty results that look like an empty history. Address-bar
+  // suggestions just come back empty (no error in the omnibox).
+  if (worker_->failed() && cmd != "history.suggest") {
+    ReplyError(callback, 503, "history is unavailable");
     return;
   }
 
@@ -400,14 +415,14 @@ void HistoryFeature::HandleCommand(const BridgeRequest& request, BridgeCallback 
       ReplyError(callback, 400, "url is empty");
       return;
     }
-    write([url](HistoryStore& store) { return store.DeleteUrl(url); });
+    write([url](HistoryStore& store) { return store.DeleteUrl(url); }, true);
     return;
   }
 
   if (cmd == "history.deleteVisits") {
     std::vector<int64_t> ids;
     if (!args.IntList("ids", kMaxDeleteIds, &ids)) return bad_args();
-    write([ids](HistoryStore& store) { return store.DeleteVisits(ids); });
+    write([ids](HistoryStore& store) { return store.DeleteVisits(ids); }, true);
     return;
   }
 
@@ -418,7 +433,7 @@ void HistoryFeature::HandleCommand(const BridgeRequest& request, BridgeCallback 
       ReplyError(callback, 400, "from must not be after to");
       return;
     }
-    write([from, to](HistoryStore& store) { return store.DeleteRange(from, to); });
+    write([from, to](HistoryStore& store) { return store.DeleteRange(from, to); }, true);
     return;
   }
 
@@ -431,7 +446,7 @@ void HistoryFeature::HandleCommand(const BridgeRequest& request, BridgeCallback 
       return;
     }
     if (cmd == "history.deleteHost") {
-      write([host](HistoryStore& store) { return store.DeleteHost(host); });
+      write([host](HistoryStore& store) { return store.DeleteHost(host); }, true);
     } else if (cmd == "history.addExcludedHost") {
       write([host](HistoryStore& store) { return store.AddExcludedHost(host); });
     } else {
@@ -441,7 +456,7 @@ void HistoryFeature::HandleCommand(const BridgeRequest& request, BridgeCallback 
   }
 
   if (cmd == "history.clearAll") {
-    write([](HistoryStore& store) { return store.ClearAll(); });
+    write([](HistoryStore& store) { return store.ClearAll(); }, true);
     return;
   }
 

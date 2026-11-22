@@ -97,6 +97,9 @@ void ListUpdater::Stop() {
 
 void ListUpdater::Tick(int generation) {
   if (!started_ || generation != generation_) return;
+  // PERF-040: with automatic updates off (--no-update style runs, tests)
+  // there is nothing to schedule; "Update now" calls UpdateNow() directly.
+  if (!allow_auto_) return;
   int64_t delay = kMaxTimerDelay;
   if (allow_auto_ && !running_) {
     const int64_t next = shields::NextCheckDelay(

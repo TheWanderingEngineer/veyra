@@ -103,6 +103,9 @@ class ProfileStore {
   void Shutdown();
   // True if Load() had to move a corrupted file aside.
   bool recovered_from_corruption() const { return recovered_; }
+  // The file exists but could not be used (newer schema, locked): this run
+  // keeps the list in memory only and leaves the file untouched.
+  bool unavailable() const { return unavailable_; }
 
   // In display order. Never empty (the Default profile).
   const std::vector<Profile>& profiles() const { return profiles_; }
@@ -153,6 +156,7 @@ class ProfileStore {
   std::vector<int64_t> open_profiles_;
   std::vector<std::string> pending_deletions_;
   bool recovered_ = false;
+  bool unavailable_ = false;
   std::unique_ptr<db::DbWorker> worker_;
 };
 

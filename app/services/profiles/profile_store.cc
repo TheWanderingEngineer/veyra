@@ -210,9 +210,24 @@ bool ProfileStore::Load(const std::string& db_path, int64_t now_ms) {
   pending_deletions_.clear();
   picker_at_startup_ = false;
   recovered_ = false;
+  unavailable_ = false;
   worker_ = std::make_unique<db::DbWorker>(db_path, Migrations());
   bool ok = ReadAll();
-  if (!ok && db_path != ":memory:") {
+  // A file written by a newer Veyra, or one that cannot be opened right now
+  // (locked, permissions), is not damaged: never move it aside (that would
+  // silently reset the profile list after a downgrade). This run keeps the
+  // list in memory instead (REL-004/REL-005).
+  const db::DbState state = worker_->state();
+  if (!ok && db_path != ":memory:" &&
+      (state == db::DbState::kNewer || state == db::DbState::kUnavailable)) {
+    worker_->Shutdown();
+    worker_ = std::make_unique<db::DbWorker>(":memory:", Migrations());
+    profiles_.clear();
+    open_profiles_.clear();
+    pending_deletions_.clear();
+    ok = ReadAll();
+    unavailable_ = true;
+  } else if (!ok && db_path != ":memory:") {
     // Corrupted (or unreadable) file: keep it for inspection, start fresh.
     worker_->Shutdown();
     worker_.reset();

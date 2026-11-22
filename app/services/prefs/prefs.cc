@@ -67,6 +67,9 @@ Prefs::~Prefs() { Shutdown(); }
 
 void Prefs::Load(const std::string& db_path) {
   Shutdown();
+  // No log callback (this service is CEF-free): open and write problems go
+  // to db::HealthRegistry, which the reliability feature logs and shows
+  // (REL-004).
   worker_ = std::make_unique<db::DbWorker>(db_path, Migrations());
   std::vector<std::tuple<std::string, int, std::string>> rows;
   worker_->Post([&rows](db::Database& db) {
@@ -185,22 +188,22 @@ std::vector<std::pair<std::string, Value>> Prefs::All() const {
 
 void Prefs::Persist(const std::string& key, const Value* value) {
   if (!worker_) return;  // Not loaded (tests): memory only.
+  // One pending write per key: on a full disk the latest value is retried
+  // until there is room again (REL-009).
   if (!value) {
-    worker_->Post([key](db::Database& db) {
-      if (auto stmt = db.Prepare("DELETE FROM prefs WHERE key = ?")) {
-        stmt->Bind(1, key).Run();
-      }
+    worker_->PostWrite(key, [key](db::Database& db) {
+      auto stmt = db.Prepare("DELETE FROM prefs WHERE key = ?");
+      return stmt && stmt->Bind(1, key).Run();
     });
     return;
   }
   const int type = static_cast<int>(value->index());
-  worker_->Post([key, type, text = ToText(*value)](db::Database& db) {
-    if (auto stmt = db.Prepare(
-            "INSERT INTO prefs (key, type, value) VALUES (?, ?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET type = excluded.type, "
-            "value = excluded.value")) {
-      stmt->Bind(1, key).Bind(2, type).Bind(3, text).Run();
-    }
+  worker_->PostWrite(key, [key, type, text = ToText(*value)](db::Database& db) {
+    auto stmt = db.Prepare(
+        "INSERT INTO prefs (key, type, value) VALUES (?, ?, ?) "
+        "ON CONFLICT(key) DO UPDATE SET type = excluded.type, "
+        "value = excluded.value");
+    return stmt && stmt->Bind(1, key).Bind(2, type).Bind(3, text).Run();
   });
 }
 

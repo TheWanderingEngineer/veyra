@@ -5,6 +5,7 @@
 
 #include "app/features/feature.h"
 #include "app/features/shields/shields_renderer.h"
+#include "app/services/diagnostics/log_files.h"
 
 #include "app/core/profile_hub.h"
 #include "app/core/profile_picker.h"
@@ -136,7 +137,7 @@ class AdoptingClient : public CefClient, public CefRequestHandler {
     LOG(WARNING) << "Adopting stray " << (is_private ? "private " : "")
                  << "browser " << browser->GetIdentifier()
                  << (chrome_ntp ? " (closing Chromium NTP)" : " -> Veyra tab")
-                 << ": " << (is_private ? std::string("<private>") : url.substr(0, 120));
+                 << ": " << (is_private ? std::string("<private>") : diagnostics::RedactUrl(url));
     // Never act synchronously inside the stray browser's first navigation
     // (closing it here crashed libcef): cancel now, adopt on a posted task.
     CefPostTask(TID_UI,
@@ -251,6 +252,7 @@ void VeyraApp::OnContextInitialized() {
                               cl->HasSwitch("veyra-self-test") ||
                               cl->HasSwitch("veyra-private-test") ||
                               cl->HasSwitch("veyra-profile-test") ||
+                              cl->HasSwitch("veyra-reliability-test") ||
                               private_start;
   // Which profiles open (PRF-002): --veyra-profile=<name or dir> (tests,
   // taskbar shortcuts), else the picker if enabled, else the profiles that

@@ -14,7 +14,7 @@
 //  - closed_items/closed_tabs: the recently-closed list (replaced per save).
 //  - settings/startup_pages: startup mode (STR-001).
 // Covers: SES-001, SES-002, SES-003, STR-001, PIN-002, GRP-001, MEM-006,
-// WIN-004 (window placement, schema v3)
+// WIN-004 (window placement, schema v3), SES-007 (crash loops, schema v4)
 
 #pragma once
 
@@ -29,11 +29,18 @@ namespace veyra::session {
 
 inline constexpr int kMaxSnapshots = 3;
 inline constexpr int kMaxRunsKept = 10;
+// SES-007: after this many startup crashes in a row the session is not
+// restored automatically (the new tab page offers it instead).
+inline constexpr int kStartupCrashLimit = 3;
+// A run that lived this long got past startup (MarkSettled).
+inline constexpr int64_t kSettleDelayMs = 60 * 1000;
 
 struct PreviousRun {
   int64_t run_id = 0;     // 0: this is the first run.
   bool crashed = false;   // Did not reach MarkCleanExit().
   int64_t started_at_ms = 0;
+  // Newest runs in a row that crashed before MarkSettled() (SES-007).
+  int startup_crashes = 0;
 };
 
 struct StoredSession {
@@ -52,6 +59,9 @@ class SessionStore {
   // reports the run before it. Returns the new run id, or 0 on error.
   int64_t BeginRun(int64_t now_ms, PreviousRun* previous);
   bool MarkCleanExit(int64_t run_id, int64_t now_ms);
+  // The run got past startup (kSettleDelayMs): a crash after this is not a
+  // startup crash.
+  bool MarkSettled(int64_t run_id, int64_t now_ms);
 
   // Atomically replaces |run_id|'s snapshot with |session| (removes it if
   // nothing in |session| is worth restoring), prunes old snapshots/runs and

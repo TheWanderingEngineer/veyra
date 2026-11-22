@@ -100,6 +100,53 @@ TEST(SessionStore, DetectsUncleanExit) {
   EXPECT_GT(run3, run2);
 }
 
+// Covers: SES-007 (crash-loop protection)
+TEST(SessionStore, CountsStartupCrashesInARow) {
+  auto db = OpenMigrated();
+  SessionStore store(*db);
+  PreviousRun prev;
+  const int64_t settled = store.BeginRun(1, &prev);
+  EXPECT_EQ(prev.startup_crashes, 0);
+  // A run that lived past startup and then crashed is not a startup crash.
+  ASSERT_TRUE(store.MarkSettled(settled, 2));
+  store.BeginRun(10, &prev);  // Crashes before settling...
+  EXPECT_EQ(prev.startup_crashes, 0);
+  EXPECT_TRUE(prev.crashed);
+  store.BeginRun(20, &prev);  // ... twice ...
+  EXPECT_EQ(prev.startup_crashes, 1);
+  store.BeginRun(30, &prev);
+  EXPECT_EQ(prev.startup_crashes, 2);
+  const int64_t fourth = store.BeginRun(40, &prev);
+  EXPECT_EQ(prev.startup_crashes, 3);
+  EXPECT_GE(prev.startup_crashes, veyra::session::kStartupCrashLimit);
+  // A clean exit (even an early one) ends the streak.
+  ASSERT_TRUE(store.MarkCleanExit(fourth, 41));
+  store.BeginRun(50, &prev);
+  EXPECT_EQ(prev.startup_crashes, 0);
+}
+
+// ARC-020: schema v4 (runs.settled_at) keeps existing runs.
+TEST(SessionStore, MigrationFromV3KeepsRuns) {
+  std::string error;
+  auto db = Database::Open(":memory:", &error);
+  ASSERT_TRUE(db) << error;
+  const auto& all = SessionStore::Migrations();
+  const std::vector<veyra::db::Migration> v3(all.begin(), all.begin() + 3);
+  ASSERT_EQ(v3.back().version, 3);
+  ASSERT_TRUE(db->Migrate(v3, &error)) << error;
+  ASSERT_TRUE(db->Execute(
+      "INSERT INTO runs(id, started_at, clean_exit) VALUES (1, 100, 1);"
+      "INSERT INTO runs(id, started_at, clean_exit) VALUES (2, 200, 0);"));
+  ASSERT_TRUE(db->Migrate(all, &error)) << error;
+  EXPECT_EQ(db->SchemaVersion(), 4);
+  SessionStore store(*db);
+  PreviousRun prev;
+  EXPECT_GT(store.BeginRun(300, &prev), 2);
+  EXPECT_EQ(prev.run_id, 2);
+  EXPECT_TRUE(prev.crashed);
+  EXPECT_EQ(prev.startup_crashes, 1);  // Unknown settle time: counted.
+}
+
 TEST(SessionStore, SavesAndLoadsTheLatestSnapshotOfAnotherRun) {
   auto db = OpenMigrated();
   SessionStore store(*db);
