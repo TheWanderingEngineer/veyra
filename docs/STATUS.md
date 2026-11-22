@@ -8,8 +8,8 @@
 
 | Status | Rows |
 |---|---|
-| Planned | 339 |
-| In Progress | 190 |
+| Planned | 330 |
+| In Progress | 199 |
 | Implemented | 1 (PLT-001, Windows-only) |
 | Tested | 0 |
 | Experimental · Blocked · Won't Do | 0 |
@@ -214,12 +214,12 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| MEM-001 | P0 | Tab discarding with RAM-adaptive timeout | Planned | Win, Mac | — |  |
-| MEM-002 | P0 | Never-discard exemptions | Planned | Win, Mac | — |  |
-| MEM-003 | P0 | Respond to OS memory pressure | Planned | Win, Mac | — |  |
-| MEM-004 | P1 | Sleeping tab visuals and commands | Planned | Win, Mac | — |  |
+| MEM-001 | P0 | Tab discarding with RAM-adaptive timeout | In Progress | Win, Mac | tests/unit/tab_sleep_test.cc; tests/memory/memory_e2e.ps1 (--veyra-memory-test) | Win: background tabs sleep after auto (15/30/60 min by RAM) or 5 min..2 h / off (per profile); browser closed, placeholder keeps title, favicon, URL; scroll restored for http(s). Back/forward history NOT kept (CEF 158 cannot restore entries; KNOWN_GAPS #9). Measured: 10 tabs -94 % renderer memory (PERF_REFERENCE). Mac: not compiled |
+| MEM-002 | P0 | Never-discard exemptions | In Progress | Win, Mac | tests/unit/tab_sleep_test.cc; tests/memory/memory_e2e.ps1 | Win: active, pinned (configurable), never-sleep sites, audible media/PiP, live MediaStream in a media element (camera/mic/screen/call), edited form fields, beforeunload after typing; isolated-world DevTools page check. Not seen: media in cross-origin frames, Web Audio, detached Audio(), capture without a preview element (KNOWN_GAPS #9). Mac: not compiled |
+| MEM-003 | P0 | Respond to OS memory pressure | In Progress | Win, Mac | tests/unit/tab_sleep_test.cc; tests/memory/memory_e2e.ps1 (simulated) | Win: low-memory resource notification (event-driven, re-armed after 30 s) sleeps the LRU eligible tabs (1..4 per signal); tested with a simulated signal only; Windows signals late (~64 MB free). Mac: dispatch source written, not compiled. PERF-015 not measured |
+| MEM-004 | P1 | Sleeping tab visuals and commands | In Progress | Win, Mac | tests/memory/memory_e2e.ps1 | Win: dimmed placeholders; Sleep tab / Sleep other tabs in the tab menu, palette (tab.sleep, tab.sleepOthers) and bridge (tabs.sleep, tabs.sleepOthers). No sleeping-tab count shown. Mac: not compiled |
 | MEM-005 | P1 | Background throttling and EcoQoS | Planned | Win, Mac | — |  |
-| MEM-006 | P0 | Lazy tab loading on session restore | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/tabs/tabs_e2e.ps1 | Win: restore creates only each window's active tab; others are dimmed placeholders that load on activation. Mac: not compiled |
+| MEM-006 | P0 | Lazy tab loading on session restore | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/tabs/tabs_e2e.ps1; tests/memory/memory_e2e.ps1 | Win: restore creates only each window's active tab; others are dimmed placeholders that load on activation. Mac: not compiled |
 | MEM-007 | P1 | veyra://task-manager | Planned | Win, Mac | — |  |
 
 ## 7.7 Workspaces & Split View
@@ -889,7 +889,7 @@
 | PERF-041 | P0 | Lazy service initialization | Planned | Win, Mac | — |  |
 | PERF-042 | P0 | Size-limited favicon/thumbnail caches | Planned | Win, Mac | — |  |
 | PERF-043 | P1 | Automated perf tests in CI | Planned | Win, Mac | — |  |
-| PERF-044 | P1 | Memory saver settings | Planned | Win, Mac | — |  |
+| PERF-044 | P1 | Memory saver settings | In Progress | Win, Mac | tests/unit/tab_sleep_test.cc | Win: veyra://settings/#memory: timeout (auto/off/5 min..2 h), pinned tabs, never-sleep list (docs/bridge/memory.md). No aggressiveness levels. Mac: not compiled |
 | PERF-045 | P1 | Hardware acceleration with blocklist | Planned | Win, Mac | — |  |
 
 ## 25. Reliability, Data Integrity & Diagnostics

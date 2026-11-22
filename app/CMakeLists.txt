@@ -10,6 +10,7 @@ set(VEYRA_CORE_SRCS
   core/internal_pages.cc
   core/internal_pages.h
   core/omnibox_selftest.cc
+  core/memory_selftest.cc
   core/palette_selftest.cc
   core/palette_window.cc
   core/palette_window.h
@@ -24,6 +25,8 @@ set(VEYRA_CORE_SRCS
   core/settings.h
   core/tabs/tab_strip_model.cc
   core/tabs/tab_strip_model.h
+  core/tabs/tab_sleep.cc
+  core/tabs/tab_sleep.h
   core/tabs_selftest.cc
   core/ui_scheme.cc
   core/ui_scheme.h
@@ -35,7 +38,9 @@ set(VEYRA_CORE_SRCS
   core/veyra_window.h
   core/veyra_window_commands.cc
   core/veyra_window_errors.cc
+  core/veyra_window_memory.cc
   core/veyra_window_tabs.cc
+  platform/memory_pressure.h
   platform/network_status.h
   platform/paths.h
   platform/tab_host.h
@@ -51,6 +56,7 @@ file(GLOB_RECURSE VEYRA_FEATURE_SRCS CONFIGURE_DEPENDS
 list(APPEND VEYRA_CORE_SRCS ${VEYRA_FEATURE_SRCS})
 set(VEYRA_PLATFORM_SRCS_WINDOWS
   main_win.cc
+  platform/win/memory_pressure_win.cc
   platform/win/network_status_win.cc
   platform/win/paths_win.cc
   platform/win/tab_host_win.cc
@@ -58,6 +64,7 @@ set(VEYRA_PLATFORM_SRCS_WINDOWS
   )
 set(VEYRA_PLATFORM_SRCS_MAC
   main_mac.mm
+  platform/mac/memory_pressure_mac.mm
   platform/mac/network_status_mac.mm
   platform/mac/paths_mac.mm
   platform/mac/tab_host_mac.mm

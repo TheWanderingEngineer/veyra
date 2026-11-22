@@ -98,6 +98,10 @@
       ...(t.group !== null ? [{ label: 'Remove from group', run: () => send('groups.removeTabs', { ids: [id] }) }] : []),
       { label: 'Move to new window', run: () => send('tabs.moveToNewWindow', { ids: [id] }), disabled: ui.tabs.length < 2 },
       null,
+      // MEM-004: frees the tab's memory; it reloads when selected again.
+      { label: 'Sleep tab', run: () => send('tabs.sleep', { id }), disabled: t.sleeping || ui.tabs.length < 2 },
+      { label: 'Sleep other tabs', run: () => send('tabs.sleepOthers', { id }), disabled: ui.tabs.length < 2 },
+      null,
       {
         label: 'Bookmark',
         run: () => call('bookmarks.add', { url: t.url, title: label(t) }).catch((e: unknown) => console.warn('[veyra]', e)),

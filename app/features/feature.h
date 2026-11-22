@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "app/core/url_input.h"
+#include "app/core/tabs/tab_sleep.h"
 #include "app/services/commands/command_registry.h"
 #include "include/cef_download_handler.h"
 #include "include/cef_frame.h"
@@ -65,6 +66,13 @@ struct TabInfo {
   // CefBrowser::GetIdentifier() of the tab's browser (0 before it exists).
   // Lets IO-thread code (resource request handlers) map requests to tabs.
   int browser_id = 0;
+  // MEM-001: a placeholder without a browser (put to sleep, or restored and
+  // not activated yet, MEM-006).
+  bool sleeping = false;
+  // MEM-002: CEF reported camera / microphone / screen capture
+  // (OnMediaAccessChange; silent for Chrome-style tabs in CEF 158, where
+  // SleepTab's page check looks for live MediaStreams instead).
+  bool capturing = false;
 };
 
 // A tab group of one window (GRP-001). Ids are unique across windows for the
@@ -210,6 +218,14 @@ class FeatureHost {
   // The tab whose browser has this CefBrowser::GetIdentifier(). False if the
   // browser is not a Veyra tab (the sidebar, a popup, an extension page).
   virtual bool FindTabByBrowserId(int browser_id, TabInfo* out) const = 0;
+  // MEM-001/MEM-002: puts a background tab to sleep (closes its browser and
+  // keeps a placeholder that reloads when activated) after checking that it
+  // plays no audible media and has no unsaved input; never the active tab of
+  // a window, never a tab using the camera/microphone. |done| (may be null)
+  // receives the outcome, possibly later. Unknown ids: kUnknownTab.
+  virtual void SleepTab(int tab_id, std::function<void(tabs::SleepOutcome)> done) {
+    if (done) done(tabs::SleepOutcome::kUnknownTab);
+  }
 };
 
 class Feature {

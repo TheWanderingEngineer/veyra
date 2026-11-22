@@ -81,6 +81,9 @@ const prefs: Record<string, MockPref> = {
 
 let startup = { mode: 'newtab', pages: ['https://example.com/'] };
 let history = { retentionDays: 365, excludedHosts: ['bank.example'] };
+// docs/bridge/memory.md (MEM-001, MEM-002): a 16 GB machine.
+const memory = { sleepAfter: 'auto', autoMinutes: 30, ramGb: 16, sleepPinned: false, neverSleepSites: ['mail.example'] };
+const SLEEP_AFTER = ['auto', 'off', '5', '15', '30', '60', '120'];
 const ntp = {
   style: 'search',
   clock24h: true,
@@ -111,6 +114,7 @@ export async function devMock(cmd: string, args: Record<string, unknown>): Promi
   // Same for updates: the Updates section polls while a check or download runs.
   if (cmd.startsWith('update.')) return (await import('../../lib/updateMock')).updateMock(cmd, args);
   if (cmd.startsWith('search.')) return searchMock(cmd, args);
+  if (cmd.startsWith('memory.')) return memoryMock(cmd, args);
   switch (cmd) {
     case 'settings.getAll':
       return {
@@ -172,4 +176,22 @@ export async function devMock(cmd: string, args: Record<string, unknown>): Promi
       if (cmd.startsWith('profiles.')) return (await import('../../lib/profiles-mock')).profilesMock(cmd, args);
       throw fail(404, `dev mock: unknown command ${cmd}`);
   }
+}
+
+function memoryMock(cmd: string, args: Record<string, unknown>): unknown {
+  if (cmd === 'memory.setSettings') {
+    if (args.sleepAfter !== undefined) {
+      if (!SLEEP_AFTER.includes(String(args.sleepAfter))) throw fail(400, 'sleepAfter: one of auto, off, 5, 15, 30, 60, 120');
+      memory.sleepAfter = String(args.sleepAfter);
+    }
+    if (typeof args.sleepPinned === 'boolean') memory.sleepPinned = args.sleepPinned;
+  } else if (cmd === 'memory.addSite' || cmd === 'memory.removeSite') {
+    const site = String(args.site ?? '').trim().toLowerCase().replace(/^\w+:\/\//, '').split(/[/:?#]/)[0] ?? '';
+    if (!/^[a-z0-9.-]+$/.test(site)) throw fail(400, 'not a valid site (e.g. example.com)');
+    const rest = memory.neverSleepSites.filter((s) => s !== site);
+    memory.neverSleepSites = cmd === 'memory.addSite' ? [...rest, site] : rest;
+  } else if (cmd !== 'memory.getSettings') {
+    throw fail(404, 'unknown command');
+  }
+  return { ...memory, neverSleepSites: [...memory.neverSleepSites] };
 }

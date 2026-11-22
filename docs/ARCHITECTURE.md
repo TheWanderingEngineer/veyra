@@ -54,6 +54,15 @@ On macOS the helper processes are the standard CEF helper app bundles inside `Ve
   in the page (`ui/src/lib/fuzzy.ts`, tested by `npm test`); recently run commands are kept per profile in the prefs
   (`palette.recentCommands`, never written from private windows). `--veyra-palette-test` checks registry conflicts on
   both platforms, key routing, the palette and tab search end to end.
+- **Sleeping tabs (MEM-001..004):** the memory feature (`app/features/memory/`, per profile) decides when a background
+  tab sleeps: after a timeout chosen by installed RAM or the user, earlier under OS memory pressure
+  (`app/platform/memory_pressure.h`: Windows low-memory notification / macOS dispatch source, event-driven), never
+  for exempt tabs; the rules are CEF-free in `app/core/tabs/tab_sleep.h`. The window does the work
+  (`FeatureHost::SleepTab`, `app/core/veyra_window_memory.cc`): a page check over the DevTools protocol in an
+  isolated world (media, live streams, edited forms, beforeunload, scroll), then the browser closes and the tab
+  becomes the same placeholder as a lazily restored tab (MEM-006), which reloads on activation and scrolls back.
+  Discarding was chosen over Chromium's freezing by measurement (`docs/PERF_REFERENCE.md`); history is lost
+  (`docs/KNOWN_GAPS.md` #9). Bridge: `docs/bridge/memory.md`; tests: `tests/memory/`.
 - `--veyra-alloy-tabs` switches tabs to Alloy style (fallback; permission requests are then auto-denied).
 - `--veyra-self-test` runs a scripted open/switch/close/resize, DevTools/zoom, error page (UI-040) and crashed-tab, then quit sequence and logs `SELFTEST â€¦ PASS|FAIL` lines.
 - Vertical tabs on the **left** (VT-001); right-side tool panels (SB-010) come later.

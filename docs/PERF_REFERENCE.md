@@ -141,6 +141,36 @@ Caveats: warm cache; Chrome's extension renderers (~105 MB at 5 s) had exited by
 
 All Phase 1 numbers: Release build, Alloy-style sidebar + tabs, warm file cache, single run unless noted.
 
+#### Sleeping tabs: discard vs. freeze (MEM-001, input for PERF-011)
+
+`tests/memory/measure_sleep.ps1` (2026-11-22, win-x64-dev build = Release config, Windows reference machine, fresh
+profile, one window, the new tab page active, N background tabs). The app holds each state ~15 s; the script samples
+the launched process tree 3 times per state and reports medians. *Renderer PWS* = private working set of all
+renderer processes (`Win32_PerfFormattedData_PerfProc_Process.WorkingSetPrivate`, sidebar renderer included);
+*total private* = private bytes (commit) of every Veyra process. *Frozen* = Chromium's page freezing through the
+DevTools protocol (`Page.setWebLifecycleState` "frozen", the tabs keep their browser and history); *slept* = Veyra's
+sleeping (browser closed, placeholder kept).
+
+| Pages | State | Renderers | Renderer PWS (MB) | Renderer private (MB) | Total private (MB) | Processes |
+|---|---|---|---|---|---|---|
+| 10 local heavy pages (`/heavy/<i>`: ~24 MB JS data, 4000 DOM nodes, canvas) | loaded | 13 | 612.2 | 723.3 | 1018.9 | 17 |
+| | frozen | 13 | 606.1 (−1 %) | 716.3 | 999.9 | 17 |
+| | slept (10 of 10) | 3 | **39.5 (−94 %)** | 63.2 | **297.8 (−721 MB)** | 7 |
+| 8 public pages (Wikipedia, MDN, BBC News, The Guardian, Stack Overflow, Microsoft Learn, GitHub Docs, a GitHub repo; Shields default) | loaded | 11 | 520.7 | 627.2 | 876.1 | 15 |
+| | frozen | 11 | 455.5 (−13 %) | 554.3 | 826.4 | 15 |
+| | slept (8 of 8) | 3 | **44.7 (−91 %)** | 70.7 | **316.0 (−560 MB)** | 7 |
+
+Earlier runs of the public set: frozen −6 % / −9 % / −13 % renderer PWS (noisy: live sites), slept −70 % while two
+pages (Microsoft Learn, GitHub) were refused because a beforeunload listener alone counted as unsaved input; since
+then a listener counts only after the user typed into the page, and all 8 sleep. Roughly **55–60 MB renderer private
+working set per sleeping tab** on these pages (one renderer process each: site isolation).
+
+**Decision: discard (sleep), no freeze stage.** Freezing keeps back/forward history but saves 1–13 %; discarding
+saves 91–94 % of the renderer memory and lets the processes exit. A two-stage approach (freeze first, discard
+later) would add a DevTools session per background tab for little gain; the history gap is listed in
+`docs/KNOWN_GAPS.md` (#9) with options. Not measured yet: PERF-011 itself (20-tab corpus after 10 min vs. Chrome),
+PERF-015 on the 8 GB Mac.
+
 ### macOS reference (M2 / 8 GB)
 
 | Metric | Budget | Veyra | cefclient | Chrome 158 | Pass? | Date / commit |
