@@ -2,15 +2,27 @@
 
 > Source of truth for requirements: [`requirements.md`](../requirements.md). This file tracks **implementation status only**.
 > Status values follow requirements Section 0.4: Planned · In Progress · Implemented · Tested · Experimental · Blocked · Won't Do.
-> Last updated: 2026-11-21 (Phase 1 start). Requirement IDs tracked: **530** active, 2 withdrawn/deferred.
+> Last updated: 2026-11-22 (after Phase 2 round 3, main `a575bbf`). Requirement IDs tracked: **530** active, 2 withdrawn/deferred.
+
+**Where things stand:** Phase 1 and Phase 2 rounds 1–3 are merged and run on **Windows 11 x64**. The **macOS code has never been compiled** and **CI has never run** (`.github/workflows/windows.yml` is written but has not run). So no cross-platform row can be *Implemented* and no row can be *Tested* yet. Rows marked "In Progress" that work on Windows say so in Notes ("Win: …"). Evidence: `Covers:` tags in `tests/` and `app/`, the integration switches `--veyra-self-test`, `--veyra-private-test` (run by `tests/privacy/private_disk_diff.ps1`), `--veyra-profile-test` and `--veyra-shields-test` (run by `tests/shields/shields_e2e.ps1`), `docs/PHASE1_SUMMARY.md`, ADR-0005/0010/0011 and `docs/bridge/`.
+
+| Status | Rows |
+|---|---|
+| Planned | 381 |
+| In Progress | 148 |
+| Implemented | 1 (PLT-001, Windows-only) |
+| Tested | 0 |
+| Experimental · Blocked · Won't Do | 0 |
+| **Total active** | **530** |
 
 **Rules**
 
 - Never mark a row beyond its real status (requirements 0.4, 0.6 #9). *Implemented* means verified manually on Windows 11 x64 **and** macOS arm64 unless the Platforms column says otherwise; *Tested* means automated tests pass in CI on all listed platforms.
 - **Tests** column: path or name of the test(s) carrying `// Covers: <ID>`; `manual` with a reason if manual-only (TST-001).
-- **Phase 1 items** (Notes start with "Phase 1") are to be updated by the implementer as the foundation spike progresses. Everything else is Planned until its phase starts.
+- Update a row in the same change that adds or changes the feature. Notes name the platform state (`Win: …`, `Mac: not compiled`) and what is still missing; keep them to one line. Notes starting with "Phase 1" are from the foundation spike and still accurate.
+- Keep the summary table above in sync with the rows (count with a script, not by hand).
 - Platforms: `Win` = Windows 11 x64, `Mac` = macOS Apple Silicon, `Server` = Go sync server (Docker on mini PC), `Linux` = post-1.0.
-- When requirements.md adds an ID, add a row here in the same section. Regenerate-check: every `**AREA-NNN**` in requirements.md must appear exactly once in this file.
+- When requirements.md adds an ID, add a row here in the same section. Regenerate-check: every `**AREA-NNN**` in requirements.md must appear exactly once in this file (bold `**ADR-NNN**` references are decisions, not requirement IDs; struck IDs go under Withdrawn / Deferred).
 
 ## Contents
 
@@ -87,12 +99,12 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| PLT-001 | P0 | Run on Windows 11 x64 | In Progress | Win | — | Phase 1: shell builds and runs on Windows 11 (2026-11-21) |
-| PLT-002 | P0 | Run on macOS Apple Silicon | In Progress | Mac | — | Phase 1: macOS code + CMake written from CEF sample; not yet compiled on a Mac |
-| PLT-004 | P0 | Minimum macOS version policy | Planned | Mac | — |  |
+| PLT-001 | P0 | Run on Windows 11 x64 | Implemented | Win | tests/security/check_sandbox.ps1; --veyra-self-test | Win-only row: builds (tools/build.ps1) and runs on Windows 11 x64 build 26200; Phase 1 + Phase 2 rounds 1-3 merged. CI never run |
+| PLT-002 | P0 | Run on macOS Apple Silicon | In Progress | Mac | — | macOS code + CMake (incl. Rust/Shields, SQLite) written; never compiled on a Mac |
+| PLT-004 | P0 | Minimum macOS version policy | In Progress | Mac | — | app/mac/Info.plist.in sets LSMinimumSystemVersion 13.0; never built |
 | PLT-006 | P0 | Per-user Windows install, no admin | Planned | Win | — |  |
-| PLT-007 | P0 | Full HiDPI / per-monitor DPI support | Planned | Win, Mac | — |  |
-| PLT-008 | P0 | Platform layer behind interfaces, stubs | In Progress | Win, Mac | — | Phase 1: app/platform/{win,mac} for paths; more interfaces as features land |
+| PLT-007 | P0 | Full HiDPI / per-monitor DPI support | Planned | Win, Mac | — | Chromium/CEF DPI handling only; scaling > 100 % not verified (PHASE1_SUMMARY open item 6) |
+| PLT-008 | P0 | Platform layer behind interfaces, stubs | In Progress | Win, Mac | — | Win: app/platform/{win,mac} for paths, tab_host, network_status; mac side never compiled |
 | PLT-010 | P3 | Linux x64 post-1.0 target | Planned | Linux | — | Post-1.0; CI compile check after Phase 2 |
 | PLT-009 | P0 | Sync server Docker images amd64/arm64 | Planned | Server | — |  |
 
@@ -100,51 +112,51 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| ARC-001 | P0 | Embed Chromium via CEF stable branch | In Progress | Win, Mac | — | Phase 1: CEF 158.0.3 (Chromium 158.0.8127.18) pinned; runs on Windows |
-| ARC-002 | P0 | Preserve Chromium multi-process model | In Progress | Win, Mac | — | Phase 1 (Win): 7 processes at idle — browser, GPU, network, storage, renderers |
-| ARC-003 | P0 | Browser UI separated from web content | In Progress | Win, Mac | — | Phase 1 (Win): sidebar in its own BrowserView, tabs in separate views |
-| ARC-004 | P0 | veyra:// scheme, bundled resources only | In Progress | Win, Mac | — | Phase 1 (Win): veyra://ui served from resources/ui, path allow-list, CSP header |
-| ARC-005 | P0 | Typed, validated UI message bridge | In Progress | Win, Mac | — | Phase 1 (Win): cefQuery JSON bridge; browser side checks UI browser + origin + size |
+| ARC-001 | P0 | Embed Chromium via CEF stable branch | In Progress | Win, Mac | — | Win: CEF 158.0.3 (Chromium 158.0.8127.18) pinned, runs. Mac: not compiled |
+| ARC-002 | P0 | Preserve Chromium multi-process model | In Progress | Win, Mac | — | Win: 7 processes at idle (browser, GPU, network, storage, renderers). Mac: not compiled |
+| ARC-003 | P0 | Browser UI separated from web content | In Progress | Win, Mac | — | Win: sidebar in an Alloy BrowserView, tabs are Chrome-style child windows (ADR-0002). Mac: tab_host stub, not compiled |
+| ARC-004 | P0 | veyra:// scheme, bundled resources only | In Progress | Win, Mac | tests/unit/internal_pages_test.cc | Win: veyra://ui and internal pages served from bundled resources (path allow-list, CSP header). Mac: not compiled |
+| ARC-005 | P0 | Typed, validated UI message bridge | In Progress | Win, Mac | tests/unit/internal_pages_test.cc | Win: cefQuery JSON bridge, sender/origin/size checks, per-page command allow-lists (ADR-0010, docs/bridge/). Mac: not compiled |
 | ARC-006 | P0 | Single command registry for all actions | Planned | Win, Mac | — |  |
-| ARC-007 | P0 | Veyra HTTP via Chromium network stack | Planned | Win, Mac | — |  |
-| ARC-008 | P0 | Per-profile request context; in-memory private | Planned | Win, Mac | — |  |
-| ARC-009 | P0 | No blocking work on UI thread | Planned | Win, Mac | — |  |
+| ARC-007 | P0 | Veyra HTTP via Chromium network stack | In Progress | Win, Mac | — | Win: Shields list updates use CefURLRequest on the global context; no other Veyra-originated traffic yet |
+| ARC-008 | P0 | Per-profile request context; in-memory private | In Progress | Win, Mac | --veyra-profile-test; --veyra-private-test | Win: own CefRequestContext per profile (ADR-0011); private windows share one in-memory context. Mac: not compiled |
+| ARC-009 | P0 | No blocking work on UI thread | In Progress | Win, Mac | tests/unit/db_worker_test.cc | Win: SQLite on one DbWorker thread per database, Shields compile on a worker; 8 ms task target not measured |
 | ARC-010 | P1 | Feature flags in veyra://experiments | Planned | Win, Mac | — |  |
-| ARC-011 | P0 | Services behind interfaces, testable without CEF | Planned | Win, Mac | — |  |
-| ARC-012 | P0 | Injectable monotonic and wall clocks | Planned | Win, Mac | — |  |
+| ARC-011 | P0 | Services behind interfaces, testable without CEF | In Progress | Win, Mac | tests/unit/*_test.cc | CEF-free cores (app/features/*/core, app/services/*) unit-tested; no network fakes yet |
+| ARC-012 | P0 | Injectable monotonic and wall clocks | In Progress | Win, Mac | tests/unit/history_store_test.cc; tests/unit/bookmarks_store_test.cc | Injectable wall clock in history and bookmark stores only; no shared monotonic clock abstraction |
 
 ## 5.4 Data Storage Layout
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| ARC-020 | P0 | SQLite WAL, schema versions, migrations | Planned | Win, Mac | — |  |
-| ARC-021 | P0 | Avoid duplicate Chromium history/bookmark storage | Planned | Win, Mac | — | Phase 1: evaluate in ADR-002 |
-| ARC-022 | P0 | Secrets never stored in plaintext | Planned | Win, Mac | — |  |
+| ARC-020 | P0 | SQLite WAL, schema versions, migrations | In Progress | Win, Mac | tests/unit/database_test.cc; tests/unit/db_worker_test.cc; tests/unit/*_store_test.cc | Win: db::Database (WAL, foreign keys, forward-only migrations), one DB per feature (ADR-0010). Mac: not compiled |
+| ARC-021 | P0 | Avoid duplicate Chromium history/bookmark storage | In Progress | Win, Mac | manual | Win: Chromium history, top sites, shortcuts and network predictor off, leftover files removed (verified after a visit). Mac: not compiled |
+| ARC-022 | P0 | Secrets never stored in plaintext | Planned | Win, Mac | — | No secrets stored yet |
 
 ## 6.1 Toolchain
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| BLD-001 | P0 | C++20; Objective-C++ only in mac | In Progress | Win, Mac | — | Phase 1: C++20 via CEF toolchain flags |
-| BLD-002 | P0 | CMake + Ninja with presets | In Progress | Win, Mac | — | Phase 1: CMakePresets.json (win-x64-*, mac-arm64-*), tools/build.ps1 |
+| BLD-001 | P0 | C++20; Objective-C++ only in mac | In Progress | Win, Mac | — | C++20 via CEF toolchain flags (Win verified); Objective-C++ only in app/mac and app/platform/mac (never compiled) |
+| BLD-002 | P0 | CMake + Ninja with presets | In Progress | Win, Mac | — | CMakePresets.json (win-x64-*, mac-arm64-*), tools/build.ps1; only Windows presets used |
 | BLD-003 | P0 | Compilers: MSVC/clang-cl, Apple Clang | In Progress | Win, Mac | — | Phase 1: Windows verified with MSVC 14.51 (VS Build Tools 2026) |
-| BLD-004 | P0 | Pinned CEF with SHA-256 verification | In Progress | Win, Mac | — | Phase 1: cmake/cef_version.cmake + FetchCEF.cmake (SHA-256), Windows verified |
-| BLD-005 | P0 | Pinned C++ dependency management | Planned | Win, Mac | — | Phase 1: decide in ADR-009 |
-| BLD-006 | P0 | Warnings as errors; clang-format/tidy | Planned | Win, Mac | — | Phase 1: configs committed |
+| BLD-004 | P0 | Pinned CEF with SHA-256 verification | In Progress | Win, Mac | — | cmake/cef_version.cmake + FetchCEF.cmake (SHA-256); Windows verified, macOS never fetched/built |
+| BLD-005 | P0 | Pinned C++ dependency management | In Progress | Win, Mac | — | CEF SHA-256, SQLite amalgamation SHA3-256 (cmake/FetchSQLite.cmake), Rust Cargo.lock + rust-toolchain.toml; ADR-0009 still Proposed |
+| BLD-006 | P0 | Warnings as errors; clang-format/tidy | Planned | Win, Mac | — | No .clang-format / .clang-tidy committed yet |
 | BLD-007 | P0 | Release hardening (ASLR, CFG, Hardened Runtime) | Planned | Win, Mac | — |  |
 | BLD-008 | P1 | ASan/UBSan test runs nightly | Planned | Win, Mac | — |  |
 | BLD-009 | P1 | Incremental debug build under 60 s | Planned | Win, Mac | — |  |
 | BLD-010 | P2 | Scripted CEF/Chromium source build | Planned | Win, Mac | — |  |
-| BLD-011 | P0 | WebUI: TypeScript + Vite, bundled | Planned | Win, Mac | — | Phase 1: only if WebUI prototype proceeds (ADR-001/007) |
+| BLD-011 | P0 | WebUI: TypeScript + Vite, bundled | In Progress | Win, Mac | — | Win: Svelte 5 + TypeScript + Vite multi-page build bundled into resources, per-page JS budgets; ADR-0007 not updated |
 
 ## 7.1 Windows
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| WIN-001 | P0 | Multiple windows per profile | In Progress | Win, Mac | — | Phase 1 (Win): one window; multi-window not built |
+| WIN-001 | P0 | Multiple windows per profile | In Progress | Win, Mac | --veyra-profile-test; --veyra-private-test | Win: Ctrl+N and the main menu open more windows, each with its own tab list. Mac: not compiled |
 | WIN-002 | P0 | Custom title bar, native caption controls | Planned | Win, Mac | — |  |
 | WIN-003 | P0 | Snap Layouts and Aero Snap | Planned | Win | — |  |
-| WIN-004 | P0 | Remember and restore window placement | Planned | Win, Mac | — |  |
+| WIN-004 | P0 | Remember and restore window placement | Planned | Win, Mac | — | Session saves windows and tabs, not window bounds |
 | WIN-005 | P0 | Full-screen mode with auto-hide toolbar | Planned | Win, Mac | — |  |
 | WIN-006 | P1 | Native full screen per OS | Planned | Win, Mac | — |  |
 | WIN-007 | P1 | Focus/Zen mode | Planned | Win, Mac | — |  |
@@ -157,8 +169,8 @@
 |---|---|---|---|---|---|---|
 | TAB-001 | P0 | Basic tab operations | In Progress | Win, Mac | veyra --veyra-self-test | Win: Chrome-style child-window tabs; open/close/activate/switch via sidebar + Ctrl+T/W/Tab; self-test PASS (open 3, switch, close active, resize) |
 | TAB-002 | P0 | Drag tabs between windows | Planned | Win, Mac | — |  |
-| TAB-003 | P0 | Reopen closed tabs and windows | Planned | Win, Mac | — |  |
-| TAB-004 | P0 | Tab state indicators | Planned | Win, Mac | — |  |
+| TAB-003 | P0 | Reopen closed tabs and windows | In Progress | Win, Mac | tests/unit/session_model_test.cc | Win: Ctrl+Shift+T and the NTP list reopen closed tabs and whole windows (25 entries); URL only, no back/forward history. Mac: not compiled |
+| TAB-004 | P0 | Tab state indicators | In Progress | Win, Mac | — | Win: favicon, title and loading state in the sidebar tab list; crashed-tab page (UI-040). Audio/muted/capture indicators not built |
 | TAB-005 | P0 | Mute/unmute tab | Planned | Win, Mac | — |  |
 | TAB-006 | P0 | Tab context menu | Planned | Win, Mac | — |  |
 | TAB-007 | P0 | Tab overflow behavior | Planned | Win, Mac | — |  |
@@ -192,7 +204,7 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| VT-001 | P0 | Vertical tabs on left by default | In Progress | Win, Mac | — | Phase 1 (Win): vertical tab list in left sidebar works |
+| VT-001 | P0 | Vertical tabs on left by default | In Progress | Win, Mac | --veyra-self-test | Win: vertical tab list in the left sidebar. Mac: not compiled |
 | VT-002 | P0 | Resizable, collapsible vertical tab panel | Planned | Win, Mac | — |  |
 | VT-003 | P0 | Pinned grid and group sections | Planned | Win, Mac | — |  |
 | VT-004 | P1 | Reclaim title bar with vertical tabs | Planned | Win, Mac | — |  |
@@ -222,10 +234,10 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| PG-001 | P0 | Back/forward/reload/stop/home | Planned | Win, Mac | — | Phase 1: back/forward/reload in prototype |
-| PG-002 | P0 | Find in page | Planned | Win, Mac | — |  |
-| PG-003 | P0 | Per-site zoom | Planned | Win, Mac | — |  |
-| PG-004 | P0 | Print preview and Save as PDF | In Progress | Win, Mac | — | Win: Chrome print preview appears in a Chrome-style tab (spike); not yet exercised in Veyra itself |
+| PG-001 | P0 | Back/forward/reload/stop/home | In Progress | Win, Mac | — | Win: back/forward/reload/stop in the sidebar, Alt+Left/Right, Ctrl+R / Ctrl+Shift+R; no history list on long-press, no home button |
+| PG-002 | P0 | Find in page | In Progress | Win, Mac | --veyra-self-test (logs IDC_FIND availability only) | Win: main menu Find opens Chromium's find bar (IDC_FIND); acceptance criteria not verified. Mac: not compiled |
+| PG-003 | P0 | Per-site zoom | In Progress | Win, Mac | --veyra-self-test (zoom) | Win: main menu zoom in/out/reset on the active tab; no omnibox zoom indicator or default-zoom setting |
+| PG-004 | P0 | Print preview and Save as PDF | In Progress | Win, Mac | manual | Win: main menu Print opens Chromium print preview in the Chrome-style tab. Mac: not compiled |
 | PG-005 | P0 | Save page, view source, DevTools | In Progress | Win, Mac | veyra --veyra-self-test | Win: DevTools opens for the active tab (F12 / Ctrl+Shift+I; self-test PASS). Save page / view source not built |
 | PG-006 | P1 | Reader mode | Planned | Win, Mac | — |  |
 | PG-007 | P1 | Screenshot tool | Planned | Win, Mac | — |  |
@@ -256,69 +268,69 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| OMN-001 | P0 | Unified address/search field | In Progress | Win, Mac | — | Phase 1 (Win): address field navigates or searches; no suggestions yet |
-| OMN-002 | P0 | Inline URL autocomplete | Planned | Win, Mac | — |  |
-| OMN-003 | P0 | Grouped suggestion dropdown | Planned | Win, Mac | — |  |
-| OMN-004 | P0 | Local suggestions within 30 ms | Planned | Win, Mac | — |  |
-| OMN-005 | P0 | Search engines; Brave default | In Progress | Win, Mac | unit (url_input_test) | Phase 1: Brave Search default template; engine list not built |
+| OMN-001 | P0 | Unified address/search field | In Progress | Win, Mac | tests/unit/url_input_test.cc | Win: address field navigates or searches, with history suggestions (OMN-003). Mac: not compiled |
+| OMN-002 | P0 | Inline URL autocomplete | In Progress | Win, Mac | tests/unit/history_store_test.cc; tests/unit/history_url_test.cc | Win: inline completion from history (not bookmarks). Mac: not compiled |
+| OMN-003 | P0 | Grouped suggestion dropdown | In Progress | Win, Mac | tests/unit/history_store_test.cc | Win: history and switch-to-tab rows; no bookmark, remote-search or command rows |
+| OMN-004 | P0 | Local suggestions within 30 ms | In Progress | Win, Mac | tests/unit/history_store_test.cc (50k-URL timing) | Win: frecency suggestions from SQLite; 30 ms keystroke-to-render not measured; no remote suggestions |
+| OMN-005 | P0 | Search engines; Brave default | In Progress | Win, Mac | tests/unit/url_input_test.cc; tests/unit/settings_schema_test.cc | Win: Brave default; DuckDuckGo, Startpage, Ecosia, Google, Bing in settings (per profile); no custom engines |
 | OMN-006 | P0 | Keyword search shortcuts | Planned | Win, Mac | — |  |
-| OMN-007 | P0 | Disable suggestions; off in private | Planned | Win, Mac | — |  |
-| OMN-008 | P0 | URL security display, IDN protection | Planned | Win, Mac | — |  |
-| OMN-009 | P0 | Delete history suggestions | Planned | Win, Mac | — |  |
+| OMN-007 | P0 | Disable suggestions; off in private | Planned | Win, Mac | — | No remote search suggestions exist yet (NETWORK_ENDPOINTS R4 Planned) |
+| OMN-008 | P0 | URL security display, IDN protection | In Progress | Win, Mac | — | Win: lock icon for https URLs, host emphasized when unfocused; lock is URL-based (also on the cert interstitial); IDN not checked |
+| OMN-009 | P0 | Delete history suggestions | In Progress | Win, Mac | tests/unit/history_store_test.cc | Win: Shift+Delete removes a history suggestion. Mac: not compiled |
 | OMN-010 | P1 | Local quick answers | Planned | Win, Mac | — |  |
 | OMN-011 | P1 | Commands from the omnibox | Planned | Win, Mac | — |  |
 | OMN-012 | P1 | Explicit Ask AI entry | Planned | Win, Mac | — |  |
 | OMN-013 | P1 | Omnibox status chips | Planned | Win, Mac | — |  |
 | OMN-014 | P2 | Intranet/localhost typo correction | Planned | Win, Mac | — |  |
-| OMN-015 | P0 | Local hosts always navigate | In Progress | Win, Mac | unit (url_input_test) | Phase 1: app/core/url_input.cc, unit tests pass on Windows |
+| OMN-015 | P0 | Local hosts always navigate | In Progress | Win, Mac | tests/unit/url_input_test.cc | app/core/url_input.cc, unit tests pass on Windows. Mac: not compiled |
 
 ## 9. New Tab Page & Startup
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| NTP-001 | P0 | Fast local New Tab Page | Planned | Win, Mac | — |  |
-| NTP-002 | P0 | Omnibox focused on new tab | Planned | Win, Mac | — |  |
-| NTP-003 | P1 | Three selectable NTP styles | Planned | Win, Mac | — |  |
-| NTP-004 | P1 | Optional local NTP widgets | Planned | Win, Mac | — |  |
+| NTP-001 | P0 | Fast local New Tab Page | In Progress | Win, Mac | tests/unit/newtab_config_test.cc; tests/unit/newtab_store_test.cc | Win: local veyra://newtab/, no remote content; 150 ms render not measured. Mac: not compiled |
+| NTP-002 | P0 | Omnibox focused on new tab | In Progress | Win, Mac | — | Win: Ctrl+T / new tab focuses the sidebar address field; the page never autofocuses. Mac: not compiled |
+| NTP-003 | P1 | Three selectable NTP styles | In Progress | Win, Mac | tests/unit/newtab_config_test.cc; tests/unit/newtab_store_test.cc; tests/unit/newtab_shortcut_url_test.cc | Win: search + tiles (default), minimal, clock styles with tweaks; settings + customize panel. Mac: not compiled |
+| NTP-004 | P1 | Optional local NTP widgets | In Progress | Win, Mac | tests/unit/newtab_config_test.cc | Win: recently closed widget only; other widgets need sync / reading list / Shields stats |
 | NTP-005 | P2 | Custom URL as NTP | Planned | Win, Mac | — |  |
-| STR-001 | P0 | Startup options; clean NTP default | Planned | Win, Mac | — |  |
-| STR-002 | P0 | Continue where you left off | Planned | Win, Mac | — |  |
+| STR-001 | P0 | Startup options; clean NTP default | In Progress | Win, Mac | tests/unit/session_model_test.cc; tests/unit/session_store_test.cc | Win: clean NTP (default) / continue / specific pages; NTP "Restore previous session" (prominent after a crash). No pinned tabs yet |
+| STR-002 | P0 | Continue where you left off | In Progress | Win, Mac | tests/unit/session_store_test.cc | Win: restores windows, tabs, active tab per window, every profile open at exit; no groups/pinned/bounds yet |
 
 ## 10.1 Bookmarks
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| BMK-001 | P0 | Add/edit/remove bookmarks | Planned | Win, Mac | — |  |
-| BMK-002 | P0 | Folders and bookmarks bar | Planned | Win, Mac | — |  |
-| BMK-003 | P0 | Bookmark manager page | Planned | Win, Mac | — |  |
-| BMK-004 | P0 | Bookmark import/export | Planned | Win, Mac | — |  |
-| BMK-005 | P0 | Stable GUIDs; recently deleted area | Planned | Win, Mac | — |  |
+| BMK-001 | P0 | Add/edit/remove bookmarks | In Progress | Win, Mac | tests/unit/bookmarks_store_test.cc; tests/unit/bookmarks_url_test.cc | Win: sidebar star + editor (Ctrl+D), add/edit/remove in the manager. Mac: not compiled |
+| BMK-002 | P0 | Folders and bookmarks bar | In Progress | Win, Mac | tests/unit/bookmarks_store_test.cc | Win: nested folders, drag-and-drop in the manager, Bookmarks bar / Other roots; no visible bookmarks bar |
+| BMK-003 | P0 | Bookmark manager page | In Progress | Win, Mac | tests/unit/bookmarks_store_test.cc | Win: veyra://bookmarks/ (tree, search, multi-select, move, sort, undo, Recently deleted). Mac: not compiled |
+| BMK-004 | P0 | Bookmark import/export | In Progress | Win, Mac | tests/unit/bookmarks_netscape_test.cc | Netscape HTML import/export in core only; no UI, no browser importers |
+| BMK-005 | P0 | Stable GUIDs; recently deleted area | In Progress | Win, Mac | tests/unit/bookmarks_store_test.cc | Win: stable GUIDs, Recently deleted (30 days) with restore/purge, sync tombstones. Mac: not compiled |
 | BMK-006 | P1 | Bookmark all tabs / open folder | Planned | Win, Mac | — |  |
-| BMK-007 | P1 | Bookmarks sidebar panel | Planned | Win, Mac | — |  |
+| BMK-007 | P1 | Bookmarks sidebar panel | In Progress | Win, Mac | — | BookmarksPanel component written but not mounted in the sidebar |
 | BMK-008 | P2 | Tags, notes, dead-link finder | Planned | Win, Mac | — |  |
 
 ## 10.2 History
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| HIS-001 | P0 | Record visits in SQLite | Planned | Win, Mac | — |  |
-| HIS-002 | P0 | History page with search/delete | Planned | Win, Mac | — |  |
-| HIS-003 | P0 | Clear browsing data dialog | Planned | Win, Mac | — |  |
-| HIS-004 | P0 | History retention and pruning | Planned | Win, Mac | — |  |
-| HIS-005 | P1 | Instant FTS5 history search | Planned | Win, Mac | — |  |
+| HIS-001 | P0 | Record visits in SQLite | In Progress | Win, Mac | tests/unit/history_store_test.cc; tests/unit/history_url_test.cc | Win: visits recorded to history.db on a DbWorker. Mac: not compiled |
+| HIS-002 | P0 | History page with search/delete | In Progress | Win, Mac | tests/unit/history_store_test.cc | Win: veyra://history/ grouped by day, search, delete entry/day/range/site. Mac: not compiled |
+| HIS-003 | P0 | Clear browsing data dialog | In Progress | Win, Mac | — | Win: settings dialog clears history (time range), cookies, cache; no downloads/autofill/passwords/site-settings categories |
+| HIS-004 | P0 | History retention and pruning | In Progress | Win, Mac | tests/unit/history_store_test.cc | Win: retention setting, pruning every 6 h. Mac: not compiled |
+| HIS-005 | P1 | Instant FTS5 history search | In Progress | Win, Mac | tests/unit/history_store_test.cc | Win: FTS5 search; 200k entries < 50 ms (PERF-021) not measured |
 | HIS-006 | P2 | Opt-in local page-content index | Planned | Win, Mac | — |  |
-| HIS-007 | P0 | No history in private; exclusions | Planned | Win, Mac | — |  |
+| HIS-007 | P0 | No history in private; exclusions | In Progress | Win, Mac | tests/unit/history_store_test.cc; tests/unit/history_url_test.cc; --veyra-private-test | Win: private tabs never recorded; never-record sites. Mac: not compiled |
 
 ## 10.3 Downloads
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| DL-001 | P0 | Download manager | In Progress | Win, Mac | — | Phase 1: downloads save to Downloads without UI (OnBeforeDownload); manager UI not built |
-| DL-002 | P0 | Download settings | Planned | Win, Mac | — |  |
-| DL-003 | P0 | Mark-of-the-Web / quarantine on downloads | In Progress | Win, Mac | — | Phase 1 (Win): MOTW ZoneId=3 + HostUrl verified on an internet download; macOS quarantine pending |
-| DL-004 | P0 | Dangerous download warnings | Planned | Win, Mac | — |  |
-| DL-005 | P1 | Download bubble and panel | Planned | Win, Mac | — |  |
-| DL-006 | P1 | Taskbar/Dock download progress | Planned | Win, Mac | — |  |
+| DL-001 | P0 | Download manager | In Progress | Win, Mac | tests/unit/downloads_model_test.cc; tests/unit/downloads_store_test.cc; tests/unit/downloads_file_names_test.cc | Win: veyra://downloads/ with progress, speed, pause/resume/cancel/retry/open/show/remove. Mac: not compiled |
+| DL-002 | P0 | Download settings | In Progress | Win, Mac | tests/unit/settings_schema_test.cc | Win: default folder and ask-where prefs in settings; no per-type "always open" |
+| DL-003 | P0 | Mark-of-the-Web / quarantine on downloads | In Progress | Win, Mac | tests/unit/downloads_file_names_test.cc | Win: Zone.Identifier checked after each download, written if missing; macOS quarantine not checked |
+| DL-004 | P0 | Dangerous download warnings | In Progress | Win, Mac | tests/unit/downloads_danger_test.cc | Win: risky file types need confirmation before opening; HTTP-on-HTTPS downloads not verified |
+| DL-005 | P1 | Download bubble and panel | In Progress | Win, Mac | tests/unit/downloads_model_test.cc | Win: sidebar downloads button (progress ring, popover); no sidebar downloads panel |
+| DL-006 | P1 | Taskbar/Dock download progress | In Progress | Win, Mac | — | Win: taskbar progress per window; macOS Dock not built |
 | DL-007 | P1 | Optional Safe Browsing download checks | Planned | Win, Mac | — |  |
 
 ## 10.4 Reading List
@@ -333,13 +345,13 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| PRF-001 | P0 | Fully isolated multiple profiles | Planned | Win, Mac | — |  |
-| PRF-002 | P0 | Profile picker and switcher | Planned | Win, Mac | — |  |
-| PRF-003 | P0 | Profile name, avatar, accent | Planned | Win, Mac | — |  |
-| PRF-004 | P1 | Per-profile taskbar/Dock identity | Planned | Win, Mac | — |  |
+| PRF-001 | P0 | Fully isolated multiple profiles | In Progress | Win, Mac | tests/unit/profiles_store_test.cc; tests/unit/profiles_names_test.cc; --veyra-profile-test | Win: own context, prefs and feature DBs per profile (cookie/history isolation checked). Mac: not compiled |
+| PRF-002 | P0 | Profile picker and switcher | In Progress | Win, Mac | tests/unit/profiles_store_test.cc | Win: optional startup picker (veyra://profiles/), sidebar switcher, windows of several profiles at once. Mac: not compiled |
+| PRF-003 | P0 | Profile name, avatar, accent | In Progress | Win, Mac | tests/unit/profiles_names_test.cc; tests/unit/profiles_store_test.cc | Win: name, color, avatar; sidebar profile button and tint. Mac: not compiled |
+| PRF-004 | P1 | Per-profile taskbar/Dock identity | In Progress | Win, Mac | — | Win: own AppUserModelID per non-Default profile; no icon badge. macOS Dock not built |
 | PRF-005 | P1 | Open link in another profile | Planned | Win, Mac | — |  |
 | PRF-006 | P1 | Guest window | Planned | Win, Mac | — |  |
-| PRF-007 | P1 | Delete profile with full removal | Planned | Win, Mac | — |  |
+| PRF-007 | P1 | Delete profile with full removal | In Progress | Win, Mac | tests/unit/profiles_store_test.cc; --veyra-profile-test | Win: delete closes the windows and removes the directory (retried at next start); no keychain items yet |
 | PRF-008 | P2 | Per-site profile routing rules | Planned | Win, Mac | — |  |
 | PRF-009 | P3 | Container tabs | Planned | Win, Mac | — |  |
 
@@ -347,23 +359,23 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| INC-001 | P0 | Private windows: in-memory, no disk writes | Planned | Win, Mac | — |  |
-| INC-002 | P0 | Destroy private data on last close | Planned | Win, Mac | — |  |
-| INC-003 | P0 | Distinct, non-overridable private styling | Planned | Win, Mac | — |  |
-| INC-004 | P0 | Extensions off in private by default | Planned | Win, Mac | — |  |
-| INC-005 | P0 | Private: no suggestions, AI, sync | Planned | Win, Mac | — |  |
-| INC-006 | P1 | Private downloads removed from list | Planned | Win, Mac | — |  |
-| INC-007 | P1 | Third-party cookies blocked in private | Planned | Win, Mac | — |  |
+| INC-001 | P0 | Private windows: in-memory, no disk writes | In Progress | Win, Mac | tests/privacy/private_disk_diff.ps1 (--veyra-private-test); tests/unit/private_browsing_test.cc | Win: shared in-memory context; disk diff + token scan PASS. Mac: not compiled |
+| INC-002 | P0 | Destroy private data on last close | In Progress | Win, Mac | tests/privacy/private_disk_diff.ps1 | Win: context released with the last private window, next one starts fresh (checked). Mac: not compiled |
+| INC-003 | P0 | Distinct, non-overridable private styling | In Progress | Win, Mac | tests/privacy/private_disk_diff.ps1; tests/unit/private_browsing_test.cc | Win: private tint on the sidebar and every internal page, "(Private)" title; no distinct icon |
+| INC-004 | P0 | Extensions off in private by default | In Progress | Win, Mac | — | Win: extension buttons hidden and extensions.open refused in private; per-extension allow not built |
+| INC-005 | P0 | Private: no suggestions, AI, sync | Planned | Win, Mac | — | Nothing to gate yet: no remote suggestions, AI or sync |
+| INC-006 | P1 | Private downloads removed from list | In Progress | Win, Mac | tests/unit/downloads_store_test.cc | Win: private downloads kept in memory only, dropped when the last private window closes |
+| INC-007 | P1 | Third-party cookies blocked in private | In Progress | Win, Mac | tests/privacy/private_disk_diff.ps1; tests/unit/shields_site_policy_test.cc | Win: third-party cookies blocked in the private context; Shields at least Standard in private |
 | INC-008 | P2 | OS-auth lock for private windows | Planned | Win, Mac | — |  |
 
 ## 12. Session Restoration & Crash Recovery
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| SES-001 | P0 | Continuous debounced session saving | Planned | Win, Mac | — |  |
-| SES-002 | P0 | Atomic session writes, 3 snapshots | Planned | Win, Mac | — |  |
-| SES-003 | P0 | Restore after unclean exit | Planned | Win, Mac | — |  |
-| SES-004 | P0 | Renderer crash page | Planned | Win, Mac | — |  |
+| SES-001 | P0 | Continuous debounced session saving | In Progress | Win, Mac | tests/unit/session_model_test.cc; tests/unit/session_store_test.cc | Win: debounced saves of windows/tabs/active tab + final flush; no bounds, navigation history or scroll |
+| SES-002 | P0 | Atomic session writes, 3 snapshots | In Progress | Win, Mac | tests/unit/session_store_test.cc | Win: one SQLite transaction per save, last 3 snapshots kept. Mac: not compiled |
+| SES-003 | P0 | Restore after unclean exit | In Progress | Win, Mac | tests/unit/session_store_test.cc | Win: unclean-exit marker; NTP offers restore, or silent restore with "continue". Mac: not compiled |
+| SES-004 | P0 | Renderer crash page | In Progress | Win, Mac | --veyra-self-test (crashed-page, crashed-retry); tests/unit/error_pages_test.cc | Win: crashed-tab page with Reload, other tabs unaffected. Mac: not compiled |
 | SES-005 | P0 | GPU process crash handling | Planned | Win, Mac | — |  |
 | SES-006 | P0 | Hung page dialog | Planned | Win, Mac | — |  |
 | SES-007 | P1 | Crash-loop Safe Mode | Planned | Win, Mac | — |  |
@@ -375,7 +387,7 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| MED-001 | P0 | Built-in PDF viewer | In Progress | Win, Mac | — | Phase 1 (Win, Alloy): PDF viewer opens remote PDFs with full toolbar (manual check) |
+| MED-001 | P0 | Built-in PDF viewer | In Progress | Win, Mac | manual | Win: Chromium PDF viewer in Chrome-style tabs (toolbar, zoom, print, download). Mac: not compiled |
 | MED-002 | P0 | Open codecs, hardware decode | Planned | Win, Mac | — |  |
 | MED-003 | P1 | Proprietary codecs via custom CEF build | Planned | Win, Mac | — | Phase 6 (ADR-006); see KNOWN_GAPS |
 | MED-004 | P2 | Widevine DRM (likely Blocked) | Planned | Win, Mac | — | Expected Blocked (VMP); see KNOWN_GAPS |
@@ -412,7 +424,7 @@
 | EXT-003 | P1 | Extension actions in Veyra toolbar | In Progress | Win, Mac | manual (UI Automation) | Win: sidebar row under the address field opens action popups (380x600). Limitation: popups can't fully act on the active tab (background-service queries, no activeTab grant) — see docs/EXTENSIONS_COMPAT.md |
 | EXT-004 | P1 | Extension permission warnings | In Progress | Win, Mac | — | Win: Chrome install prompt lists permissions (shown as its own dialog window) |
 | EXT-005 | P1 | Compat list; must-have set tested | In Progress | Win, Mac | manual (UI Automation) | Bitwarden, Dark Reader, Google Translate install and open their popups; popups can't see the active tab (open issue) — docs/EXTENSIONS_COMPAT.md |
-| EXT-009 | P1 | Extension pop-ups positioned correctly | Planned | Win, Mac | — |  |
+| EXT-009 | P1 | Extension pop-ups positioned correctly | In Progress | Win, Mac | manual (UI Automation) | Win: action popups open top-aligned next to the sidebar; in-page pop-ups not checked |
 | EXT-010 | P0 | Never load other browsers' external extensions | In Progress | Win, Mac | manual | Phase 1 (Win): `--disable-default-apps` skips the external providers (registry + external JSON). The `external_registry_loader_win.cc` "Missing value path" log line is gone and the PDF viewer still works. Mac not checked; no automated test yet |
 | EXT-006 | P1 | Extension auto-updates | Planned | Win, Mac | — |  |
 | EXT-007 | P1 | No extra extension privileges | Planned | Win, Mac | — |  |
@@ -423,14 +435,14 @@
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
 | SEC-001 | P0 | Sandbox always enabled | In Progress | Win, Mac | tests/security/check_sandbox.ps1 | Phase 1 (Win): automated token check passes (renderers Untrusted, GPU Low); network service Medium = WARN; CI step non-blocking |
-| SEC-002 | P0 | Site isolation always enabled | In Progress | Win, Mac | — | Phase 1 (Win): chrome://process-internals shows Site Per Process (manual); CI check to add |
+| SEC-002 | P0 | Site isolation always enabled | In Progress | Win, Mac | tests/security/check_sandbox.ps1; tests/security/scan_forbidden_switches.ps1 | Win: Site Per Process verified manually; scans reject site-isolation-disabling switches/features. Mac: not compiled |
 | SEC-003 | P0 | No dangerous switches in release | In Progress | Win, Mac | tests/security/scan_forbidden_switches.ps1 + check_sandbox.ps1 | Phase 1: static scan + runtime command-line check pass; scan runs in CI |
-| SEC-004 | P0 | Chromium certificate verification only | Planned | Win, Mac | — |  |
+| SEC-004 | P0 | Chromium certificate verification only | In Progress | Win, Mac | tests/unit/error_pages_test.cc | Win: OnCertificateError not overridden; Chromium verifier and interstitial used. Mac: not compiled |
 | SEC-005 | P0 | Chromium-style certificate interstitials | In Progress | Win, Mac | tests/unit/error_pages_test.cc; manual | Win: OnCertificateError is not overridden; Veyra's error pages skip every certificate/pinning error, so Chromium's interstitial stays (verified with self-signed.badssl.com). HSTS no-bypass not yet verified |
-| SEC-006 | P0 | Web/extensions cannot reach Veyra internals | Planned | Win, Mac | — |  |
-| SEC-007 | P0 | Strict CSP on internal pages | Planned | Win, Mac | — |  |
-| SEC-008 | P0 | No remote code execution paths | Planned | Win, Mac | — |  |
-| SEC-009 | P0 | Untrusted handling of all IPC messages | Planned | Win, Mac | — |  |
+| SEC-006 | P0 | Web/extensions cannot reach Veyra internals | In Progress | Win, Mac | tests/unit/internal_pages_test.cc; tests/unit/error_pages_test.cc | Win: web content cannot navigate to veyra:// (links, redirects, popups, subframes); bridge only for UI/internal pages |
+| SEC-007 | P0 | Strict CSP on internal pages | In Progress | Win, Mac | — | Win: CSP header on veyra:// responses (app/core/ui_scheme.cc); no automated check |
+| SEC-008 | P0 | No remote code execution paths | In Progress | Win, Mac | tests/unit/shields_filter_lists_test.cc | Filter lists are data (adblock-rust, sanity checks); no update/code-download path exists yet |
+| SEC-009 | P0 | Untrusted handling of all IPC messages | In Progress | Win, Mac | tests/unit/internal_pages_test.cc | Win: bridge checks sender, origin, size and per-command argument types/ranges, fails closed; no fuzzing |
 
 ## 15.2 Secure Navigation & Web Security
 
@@ -472,8 +484,8 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| PRIV-001 | P0 | No analytics or telemetry | Planned | Win, Mac | — |  |
-| PRIV-002 | P0 | Outbound endpoint register maintained | Planned | Win, Mac | — |  |
+| PRIV-001 | P0 | No analytics or telemetry | In Progress | Win, Mac | tests/privacy/netlog_idle.ps1 | Win: no Veyra telemetry; Chromium sync, component updater, segmentation platform, domain reliability off; idle NetLog clean. Mac: not compiled |
+| PRIV-002 | P0 | Outbound endpoint register maintained | In Progress | Win, Mac | tests/privacy/netlog_idle.ps1 (allowed_hosts.txt) | docs/NETWORK_ENDPOINTS.md lists R3 (filter lists); idle allow-list check is local only |
 | PRIV-003 | P0 | Automated idle-traffic privacy test | In Progress | Win, Mac | tests/privacy/netlog_idle.ps1 | Phase 1 (Win): NetLog idle capture works. Idle phase PASSES at 120 s and 600 s. NTP/settings steps not done; not in CI yet |
 | PRIV-004 | P0 | Disable/replace Google background services | In Progress | Win, Mac | tests/privacy/netlog_idle.ps1 | Phase 1 (Win): component updater, component downloads, network time, AI-Mode eligibility (folae) and search-engine preconnect disabled; no idle Google contacts left. Autofill server query (content-autofill.googleapis.com) still sent on page loads |
 
@@ -482,13 +494,13 @@
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
 | PRIV-010 | P0 | Block third-party cookies; partitioning | Planned | Win, Mac | — |  |
-| PRIV-011 | P0 | Network-level tracker blocking | Planned | Win, Mac | — |  |
-| PRIV-012 | P0 | Strip tracking URL parameters | Planned | Win, Mac | — |  |
-| PRIV-013 | P0 | Send Global Privacy Control | Planned | Win, Mac | — |  |
+| PRIV-011 | P0 | Network-level tracker blocking | In Progress | Win, Mac | tests/shields/shields_e2e.ps1; tests/unit/shields_engine_test.cc | Win: EasyPrivacy, uBO privacy and Peter Lowe lists in Shields. Mac: not built |
+| PRIV-012 | P0 | Strip tracking URL parameters | In Progress | Win, Mac | tests/unit/shields_tracking_params_test.cc; tests/shields/shields_e2e.ps1 | Win: tracking parameters stripped on navigation (setting). Mac: not built |
+| PRIV-013 | P0 | Send Global Privacy Control | In Progress | Win, Mac | tests/shields/shields_e2e.ps1 | Win: Sec-GPC + navigator.globalPrivacyControl, on by default, setting. Mac: not built |
 | PRIV-014 | P0 | Strict referrer policy default | Planned | Win, Mac | — |  |
 | PRIV-015 | P0 | WebRTC local IP protection | Planned | Win, Mac | — |  |
 | PRIV-016 | P1 | Bounce-tracking mitigation | Planned | Win, Mac | — |  |
-| PRIV-017 | P1 | Cookie-banner auto-reject/hide | Planned | Win, Mac | — |  |
+| PRIV-017 | P1 | Cookie-banner auto-reject/hide | In Progress | Win, Mac | — | Win: EasyList Cookie list in Standard hides consent banners; no auto-reject |
 | PRIV-018 | P2 | Non-breaking fingerprinting mitigations | Planned | Win, Mac | — |  |
 | PRIV-019 | P1 | Local privacy report | Planned | Win, Mac | — |  |
 | PRIV-020 | P1 | Forget this site | Planned | Win, Mac | — |  |
@@ -497,16 +509,16 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| SHLD-001 | P0 | Built-in EasyList/uBO-syntax blocker | Planned | Win, Mac | — |  |
-| SHLD-002 | P0 | Default filter lists | Planned | Win, Mac | — |  |
-| SHLD-003 | P0 | Automatic list updates, bundled snapshot | Planned | Win, Mac | — |  |
-| SHLD-004 | P0 | Per-site Shields toggle | Planned | Win, Mac | — |  |
-| SHLD-005 | P0 | Blocking levels; Standard default | Planned | Win, Mac | — |  |
-| SHLD-011 | P0 | Custom allowlist and blocklist | Planned | Win, Mac | — |  |
-| SHLD-006 | P1 | Scriptlet injection | Planned | Win, Mac | — |  |
-| SHLD-007 | P1 | Custom rules editor, element picker | Planned | Win, Mac | — |  |
-| SHLD-008 | P0 | Shields latency and memory budget | Planned | Win, Mac | — |  |
-| SHLD-009 | P1 | Measure request interception overhead | Planned | Win, Mac | — | Phase 1: measure interception overhead (ADR-005) |
+| SHLD-001 | P0 | Built-in EasyList/uBO-syntax blocker | In Progress | Win, Mac | tests/unit/shields_engine_test.cc; tests/shields/shields_e2e.ps1 (--veyra-shields-test) | Win: adblock-rust 0.13.6 network, redirect and cosmetic rules (ADR-0005); v1 gaps in KNOWN_GAPS #5. Mac: not built |
+| SHLD-002 | P0 | Default filter lists | In Progress | Win, Mac | tests/unit/shields_filter_lists_test.cc; tests/unit/shields_engine_test.cc | Win: EasyList, EasyPrivacy, uBO subset, Peter Lowe, EasyList Cookie bundled; no user-added lists/URLs |
+| SHLD-003 | P0 | Automatic list updates, bundled snapshot | In Progress | Win, Mac | tests/unit/shields_list_update_test.cc; tests/unit/shields_filter_lists_test.cc | Win: 24 h updates with ETag/If-Modified-Since, last good copy kept, bundled snapshot. Mac: not built |
+| SHLD-004 | P0 | Per-site Shields toggle | In Progress | Win, Mac | tests/unit/shields_site_policy_test.cc; tests/shields/shields_e2e.ps1 | Win: per-site toggle and counters in a sidebar Shields popover (not in the omnibox). Mac: not built |
+| SHLD-005 | P0 | Blocking levels; Standard default | In Progress | Win, Mac | tests/unit/shields_site_policy_test.cc; tests/unit/shields_filter_lists_test.cc | Win: Off / Standard (default) / Aggressive, global and per site. Mac: not built |
+| SHLD-011 | P0 | Custom allowlist and blocklist | In Progress | Win, Mac | tests/unit/shields_site_policy_test.cc; tests/shields/shields_e2e.ps1 | Win: allowlist/blocklist in settings with import/export; sync not built |
+| SHLD-006 | P1 | Scriptlet injection | Planned | Win, Mac | — | Shields v1 gap (KNOWN_GAPS #5) |
+| SHLD-007 | P1 | Custom rules editor, element picker | Planned | Win, Mac | — | Shields v1 gap (KNOWN_GAPS #5) |
+| SHLD-008 | P0 | Shields latency and memory budget | In Progress | Win, Mac | tests/perf/shields_bench.cc; tests/unit/shields_engine_test.cc | Win: p99 16-26 µs, engine 9-10 MB, serialized cache, compile on a worker (ADR-0005). Mac: not measured |
+| SHLD-009 | P1 | Measure request interception overhead | In Progress | Win, Mac | — | Resource request handler path chosen (ADR-0005); page-load interception overhead not measured |
 | SHLD-010 | P1 | Shields exceptions and rules sync | Planned | Win, Mac | — |  |
 
 ## 16.4 Safe Browsing (malware/phishing protection)
@@ -688,9 +700,9 @@
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
 | UI-001 | P0 | Minimal chrome height | Planned | Win, Mac | — |  |
-| UI-002 | P0 | Design token system | Planned | Win, Mac | — |  |
+| UI-002 | P0 | Design token system | In Progress | Win, Mac | — | WebUI tokens in ui/src/styles/tokens.css (colour roles via light-dark(), type, spacing) + motion tokens; native surfaces not tokenized |
 | UI-003 | P0 | System UI fonts, shared type scale | Planned | Win, Mac | — |  |
-| UI-004 | P0 | Single consistent icon set | Planned | Win, Mac | — |  |
+| UI-004 | P0 | Single consistent icon set | In Progress | Win, Mac | — | Placeholder stroke icon set (ui/src/lib/icons.ts); icon-set ADR (Lucide/Phosphor) not done |
 | UI-005 | P0 | Clear visual hierarchy and states | Planned | Win, Mac | — |  |
 | UI-006 | P0 | Consistent Windows/macOS experience | Planned | Win, Mac | — |  |
 | UI-007 | P1 | Mica/Acrylic/vibrancy with fallback | Planned | Win, Mac | — |  |
@@ -701,8 +713,8 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| THM-001 | P0 | Light/Dark/System themes, System default | Planned | Win, Mac | — |  |
-| THM-011 | P0 | Indigo/Iris default accent | Planned | Win, Mac | — |  |
+| THM-001 | P0 | Light/Dark/System themes, System default | In Progress | Win, Mac | tests/unit/settings_schema_test.cc | Win: light/dark/system (default), live via SetChromeColorScheme + light-dark() tokens, per profile. Mac: not compiled |
+| THM-011 | P0 | Indigo/Iris default accent | In Progress | Win, Mac | — | Win: --accent Indigo #4b3fd1 / Iris #a49bff in tokens.css; full OKLCH scale and user accent not built |
 | THM-012 | P0 | App icons generated from branding SVGs | In Progress | Win | — | Phase 1 (Win): Fold icon embedded in veyra.exe (tools/win/set_exe_icon.cc) + window/taskbar icon at runtime; from PNG exports, not yet generated from SVG in the build; macOS .icns pending |
 | THM-002 | P1 | Custom theme palette editor | Planned | Win, Mac | — |  |
 | THM-003 | P1 | Palette from single accent (OKLCH) | Planned | Win, Mac | — |  |
@@ -712,13 +724,13 @@
 | THM-007 | P1 | Six built-in curated themes | Planned | Win, Mac | — |  |
 | THM-008 | P2 | Group/workspace accent influence | Planned | Win, Mac | — |  |
 | THM-009 | P2 | Force dark mode for web content | Planned | Win, Mac | — |  |
-| THM-010 | P0 | Private tint over any theme | Planned | Win, Mac | — |  |
+| THM-010 | P0 | Private tint over any theme | In Progress | Win, Mac | --veyra-private-test | Win: styles/private.css overrides colour roles with !important on the sidebar and every internal page. Mac: not compiled |
 
 ## 22.3 Layout, Toolbar & Sidebar
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| TB-001 | P0 | Default toolbar buttons | Planned | Win, Mac | — |  |
+| TB-001 | P0 | Default toolbar buttons | In Progress | Win, Mac | — | Win: sidebar navigation row: back/forward/reload, address field, Shields, extensions, downloads (when active), profile, main menu |
 | TB-002 | P1 | Customizable toolbar | Planned | Win, Mac | — |  |
 | TB-003 | P1 | Toolbar layouts | Planned | Win, Mac | — |  |
 | TB-004 | P0 | Bookmarks bar toggle | Planned | Win, Mac | — |  |
@@ -743,9 +755,9 @@
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
 | ANI-001 | P1 | Smooth purposeful animations | Planned | Win, Mac | — |  |
-| ANI-002 | P1 | Motion tokens, max 300 ms | Planned | Win, Mac | — |  |
+| ANI-002 | P1 | Motion tokens, max 300 ms | In Progress | Win, Mac | — | ui/src/lib/motion.ts: micro 100 / standard 180 / emphasis 250 ms |
 | ANI-003 | P0 | Compositor animations at 60 fps | Planned | Win, Mac | — |  |
-| ANI-004 | P0 | Respect reduce motion | Planned | Win, Mac | — |  |
+| ANI-004 | P0 | Respect reduce motion | In Progress | Win, Mac | — | WebUI transitions become fades under prefers-reduced-motion; no in-app toggle |
 
 ## 22.6 Accessibility
 
@@ -771,9 +783,9 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| UI-020 | P0 | Settings apply immediately | Planned | Win, Mac | — |  |
+| UI-020 | P0 | Settings apply immediately | In Progress | Win, Mac | tests/unit/prefs_test.cc; tests/unit/settings_schema_test.cc | Win: veyra://settings/ applies changes immediately (prefs.db, settings.changed). Mac: not compiled |
 | UI-021 | P1 | Settings import/export | Planned | Win, Mac | — |  |
-| UI-022 | P1 | Deep links for every setting | Planned | Win, Mac | — |  |
+| UI-022 | P1 | Deep links for every setting | In Progress | Win, Mac | — | Win: veyra://settings/#<section or setting> scrolls to and highlights it. Mac: not compiled |
 
 ## 22.9 Notifications, Prompts & Dialogs
 
@@ -796,7 +808,7 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| UI-050 | P0 | Main menu contents | Planned | Win, Mac | — |  |
+| UI-050 | P0 | Main menu contents | In Progress | Win, Mac | --veyra-self-test (zoom) | Win: ⋯ menu: new tab/window/private window, history, downloads, bookmarks, zoom, print, find, settings, about, exit; no translate/AI yet |
 | UI-051 | P0 | Full macOS menu bar | Planned | Mac | — |  |
 
 ## 22.12 Onboarding
@@ -822,7 +834,7 @@
 | OSW-001 | P0 | Live title-bar theme detection | Planned | Win | — |  |
 | OSW-002 | P0 | Snap Layouts / Snap Groups | Planned | Win | — |  |
 | OSW-003 | P1 | Jump List | Planned | Win | — |  |
-| OSW-004 | P1 | Taskbar progress and identity | Planned | Win | — |  |
+| OSW-004 | P1 | Taskbar progress and identity | In Progress | Win | — | Win: taskbar download progress (DL-006), per-profile AppUserModelID (PRF-004); no thumbnails |
 | OSW-005 | P1 | SMTC integration | Planned | Win | — |  |
 | OSW-006 | P0 | Toast notifications with app identity | Planned | Win | — |  |
 | OSW-007 | P1 | Windows Hello re-authentication | Planned | Win | — |  |
@@ -849,25 +861,25 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| PERF-001 | P0 | Cold start budget | Planned | Win, Mac | — | Phase 1: baseline (docs/PERF_REFERENCE.md) |
-| PERF-002 | P0 | Warm start budget | Planned | Win, Mac | — |  |
+| PERF-001 | P0 | Cold start budget | Planned | Win, Mac | — | Not measured yet (needs a fresh boot) |
+| PERF-002 | P0 | Warm start budget | In Progress | Win, Mac | tests/perf/measure_baseline.ps1 | Win (Phase 1 build): median 0.48 s, max 0.89 s, borderline. Mac not measured |
 | PERF-003 | P0 | Startup with 100 restored tabs | Planned | Win, Mac | — |  |
 | PERF-004 | P0 | New tab latency | Planned | Win, Mac | — |  |
 | PERF-005 | P0 | Tab switch latency | Planned | Win, Mac | — |  |
 | PERF-006 | P0 | UI animation frame times | Planned | Win, Mac | — |  |
-| PERF-010 | P0 | Memory: 1 window + NTP vs Chrome | Planned | Win, Mac | — | Phase 1: baseline |
+| PERF-010 | P0 | Memory: 1 window + NTP vs Chrome | In Progress | Win, Mac | tests/perf/compare_browsers.ps1 | Win (Phase 1 build): 202 MB vs Chrome 286 MB, pass. Not re-measured after Phase 2; Mac not measured |
 | PERF-011 | P0 | Memory: 20-tab corpus vs Chrome | Planned | Win, Mac | — |  |
-| PERF-012 | P0 | Browser-process overhead vs cefclient | Planned | Win, Mac | — | Phase 1: baseline vs cefclient |
-| PERF-013 | P0 | Browser UI memory overhead | Planned | Win, Mac | — | Phase 1: decides ADR-001 |
-| PERF-014 | P0 | Idle CPU and wakeups | Planned | Win, Mac | — |  |
+| PERF-012 | P0 | Browser-process overhead vs cefclient | In Progress | Win, Mac | tests/perf/compare_browsers.ps1 | Win (Phase 1 build): 33.6 MB vs cefsimple 39.3 MB, pass. Mac not measured |
+| PERF-013 | P0 | Browser UI memory overhead | In Progress | Win, Mac | tests/perf/measure_baseline.ps1 | Win (Phase 1 build): about 19 MB UI renderer, 1st window (ADR-0001); per extra window and M2 not measured |
+| PERF-014 | P0 | Idle CPU and wakeups | In Progress | Win, Mac | tests/perf/compare_browsers.ps1 | Win (Phase 1 build): 0.07 % idle CPU, pass; wakeups and Mac not measured |
 | PERF-015 | P0 | 8 GB Mac memory-pressure test | Planned | Mac | — |  |
-| PERF-020 | P0 | Omnibox local suggestion latency | Planned | Win, Mac | — |  |
+| PERF-020 | P0 | Omnibox local suggestion latency | In Progress | Win, Mac | tests/unit/history_store_test.cc (50k-URL timing) | Store-level timing only; 200k seed and keystroke-to-render not measured |
 | PERF-021 | P1 | History search on 200k entries | Planned | Win, Mac | — |  |
-| PERF-022 | P0 | Ad-block per-request decision p99 | Planned | Win, Mac | — |  |
+| PERF-022 | P0 | Ad-block per-request decision p99 | In Progress | Win, Mac | tests/perf/shields_bench.cc | Win: p99 16-26 µs on 100k synthetic requests (ADR-0005); live IO-thread timing not done |
 | PERF-023 | P0 | Sync outbox write latency | Planned | Win, Mac | — |  |
 | PERF-030 | P1 | Benchmarks within 3% of Chrome | Planned | Win, Mac | — |  |
 | PERF-031 | P1 | Energy on M2 Mac vs Chrome | Planned | Mac | — |  |
-| PERF-032 | P0 | Track app install size | Planned | Win, Mac | — |  |
+| PERF-032 | P0 | Track app install size | In Progress | Win, Mac | — | Win (Phase 1): about 420 MB unpacked incl. all locales; Shields adds 3.1 MiB code + 9.1 MB lists |
 
 ## 24.3 Efficiency Requirements
 
@@ -884,11 +896,11 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| REL-001 | P0 | No data loss; durable writes | Planned | Win, Mac | — |  |
+| REL-001 | P0 | No data loss; durable writes | In Progress | Win, Mac | tests/unit/database_test.cc | SQLite transactions (WAL) for every store; UI acknowledgement after commit not audited |
 | REL-002 | P0 | Periodic SQLite integrity check | Planned | Win, Mac | — |  |
 | REL-003 | P0 | Daily local DB backups | Planned | Win, Mac | — |  |
 | REL-004 | P0 | Graceful degradation of services | Planned | Win, Mac | — |  |
-| REL-005 | P0 | Startup survives unreadable databases | Planned | Win, Mac | — |  |
+| REL-005 | P0 | Startup survives unreadable databases | In Progress | Win, Mac | tests/unit/profiles_store_test.cc (corrupted file) | Win: features answer "unavailable" if their DB fails to open; profiles.db recovers from corruption; no recovery prompt |
 | REL-006 | P1 | Crash-free sessions at least 99.5% | Planned | Win, Mac | — |  |
 | REL-007 | P0 | Redacted, rotated local logging | Planned | Win, Mac | — |  |
 | REL-008 | P1 | UI-thread hang watchdog | Planned | Win, Mac | — |  |
@@ -914,13 +926,13 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| TST-001 | P0 | Automated test per requirement | In Progress | Win, Mac | veyra --veyra-self-test | First integration self-test (tabs); not yet run by ctest/CI |
+| TST-001 | P0 | Automated test per requirement | In Progress | Win, Mac | tests/unit/ (ctest); --veyra-self-test; --veyra-private-test; --veyra-profile-test; --veyra-shields-test | Covers: tags in tests and headers; many IDs still untested; nothing has run in CI |
 | TST-002 | P0 | CI on Windows and macOS | In Progress | Win, Mac | — | Phase 1: .github/workflows/windows.yml written, never run (not pushed); macOS deferred |
 | TST-003 | P0 | Test-only loopback debugging port | Planned | Win, Mac | — |  |
-| TST-004 | P0 | Local test fixtures only | Planned | Win, Mac | — |  |
+| TST-004 | P0 | Local test fixtures only | In Progress | Win, Mac | tests/shields/shields_e2e.ps1 | Shields e2e and error-page self-test steps are offline; self/private/profile tests still load example.com |
 | TST-005 | P0 | Mock AI/translation providers | Planned | Win, Mac | — |  |
 | TST-006 | P0 | Security invariant tests every build | In Progress | Win, Mac | tests/security/* | Phase 1: static scan in CI; runtime sandbox check non-blocking in CI |
-| TST-007 | P0 | Privacy tests on relevant PRs | In Progress | Win, Mac | tests/privacy/netlog_idle.ps1 | Phase 1: local/self-hosted only |
+| TST-007 | P0 | Privacy tests on relevant PRs | In Progress | Win, Mac | tests/privacy/netlog_idle.ps1; tests/privacy/private_disk_diff.ps1 | Local only, not in CI |
 | TST-008 | P1 | Flaky test quarantine policy | Planned | Win, Mac | — |  |
 | TST-009 | P1 | Coverage for core services | Planned | Win, Mac | — |  |
 | TST-010 | P1 | Manual release checklist | Planned | Win, Mac | — |  |
@@ -939,11 +951,11 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| LIC-001 | P0 | License compliance and credits page | Planned | Win, Mac | — |  |
+| LIC-001 | P0 | License compliance and credits page | In Progress | Win, Mac | — | THIRD_PARTY_NOTICES.md maintained (CEF, SQLite, adblock-rust, filter lists); no veyra://credits page |
 | LIC-002 | P0 | No Chrome trademarks | Planned | Win, Mac | — |  |
 | LIC-003 | P1 | Proprietary codec patent considerations | Planned | Win, Mac | — |  |
 | LIC-004 | P2 | Widevine licensing | Planned | Win, Mac | — |  |
-| LIC-005 | P0 | Filter list licensing and attribution | Planned | Win, Mac | — |  |
+| LIC-005 | P0 | Filter list licensing and attribution | In Progress | Win, Mac | — | Bundled snapshot attributed in THIRD_PARTY_NOTICES.md; lists downloaded from their sources at runtime |
 | LIC-006 | P1 | Verify model/icon/font licenses | Planned | Win, Mac | — |  |
 | LIC-007 | P1 | AI provider terms and privacy links | Planned | Win, Mac | — |  |
 | LIC-008 | P1 | CC0 ambient sounds, recorded sources | Planned | Win, Mac | — |  |
