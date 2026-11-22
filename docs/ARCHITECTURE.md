@@ -38,6 +38,22 @@ On macOS the helper processes are the standard CEF helper app bundles inside `Ve
 - Tab browsers are created one at a time (OnAfterCreated is matched to the requesting tab); closing one tab destroys its own native window (returning false from DoClose would close the whole window); a window close re-requests itself from OnBeforeClose because asynchronously closing tabs (e.g. PDF) don't re-trigger CanClose.
 - **Extensions (EXT-003):** `app/core/extension_registry.cc` reads installed extensions from the profile (`Secure Preferences` + manifests, on a file thread); the sidebar shows them under the address field; `app/core/extension_popup.cc` shows an action popup in its own frameless Chrome-style window (one Chrome-style BrowserView per window is allowed). Browsers Chromium opens by itself (e.g. `chrome.tabs.create`) are adopted as Veyra tabs (`AdoptingClient` in `veyra_app.cc`).
 - **Profiles (PRF-001..003, ADR-0011):** `app/core/profile_hub.{h,cc}` keeps one `BrowserProfile` per profile of the process-wide list (`app/services/profiles/`, `<root>/Veyra/profiles.db`). A profile is loaded when its first window opens: its own `CefRequestContext` (the global one for Default, `<root>/Profile-<slug>` for the others), its own prefs store and its own `FeatureRegistry` (one instance of every feature) with a `FeatureHost` scoped to its windows; it is unloaded (features shut down, context released) when its last window closes. Every `VeyraWindow` belongs to one profile; tabs, extension popups and adopted stray browsers use that profile's context. Private windows stay off-the-record of the global context and use the opening profile's features. `profiles.*` bridge commands are handled by the core (`docs/bridge/profiles.md`); the optional startup picker (`app/core/profile_picker.cc`) shows `veyra://profiles/`. `--veyra-profile=<name or dir>` opens a given profile; `--veyra-profile-test` checks isolation end to end.
+- **Commands, shortcuts and the command palette (ARC-006, KEY-001, KEY-003, TAB-009):** one registry per window
+  (`app/services/commands/`, CEF-free, unit tested) holds every user action: the window's own commands (the table in
+  `VeyraWindow::WindowCommands()`, `app/core/veyra_window_commands.cc`) plus every feature's `Feature::Commands()`
+  (ids prefixed with the feature's name; window commands win a shortcut conflict). Each command has an id, title,
+  category, palette keywords and default shortcuts per platform (`Mod` = Ctrl on Windows, Cmd on macOS).
+  `OnPreKeyEvent` matches the key against the registry and runs the command before the page sees it; commands marked
+  `page_first` (find, print, zoom, Esc to leave full screen) let the page handle the key first and run from
+  `OnKeyEvent` when it did not, like Chrome's non-reserved accelerators. The sidebar's main menu runs commands by id
+  (`commands.run`) and opens the palette (`palette.open`). The palette (`app/core/palette_window.cc`,
+  `veyra://palette/`, bridge `docs/bridge/palette.md`) is a frameless Alloy window owned by, and centred near the top
+  of, the browser window that opened it: tabs are native child windows, so an overlay inside the sidebar could not
+  cover the page. It closes on Esc, on focus loss and after running something, and everything it runs acts in its
+  opener. The page exists only in that window (tabs refuse `veyra://palette/`, `IsOverlayOnlyPage`). Ranking happens
+  in the page (`ui/src/lib/fuzzy.ts`, tested by `npm test`); recently run commands are kept per profile in the prefs
+  (`palette.recentCommands`, never written from private windows). `--veyra-palette-test` checks registry conflicts on
+  both platforms, key routing, the palette and tab search end to end.
 - `--veyra-alloy-tabs` switches tabs to Alloy style (fallback; permission requests are then auto-denied).
 - `--veyra-self-test` runs a scripted open/switch/close/resize, DevTools/zoom, error page (UI-040) and crashed-tab, then quit sequence and logs `SELFTEST â€¦ PASS|FAIL` lines.
 - Vertical tabs on the **left** (VT-001); right-side tool panels (SB-010) come later.

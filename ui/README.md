@@ -18,6 +18,7 @@ Requires Node.js 20 or newer (tested with 20.18). Run from `ui/`:
 | `npm run build` | Production build to `ui/dist/` (gitignored). Prints sizes and **fails** if the JS/CSS budget is exceeded, the CSP meta is missing, or the HTML contains inline script/style. |
 | `npm run preview` | Serves `ui/dist` at http://localhost:4173 under the real CSP, with the mock bridge. |
 | `npm run check` | `svelte-check` (TypeScript + Svelte diagnostics). Warnings count as failures. |
+| `npm test` | Unit tests for plain TypeScript modules (`tests/*.test.mjs`, Node's built-in runner; e.g. the command palette's fuzzy ranking in `src/lib/fuzzy.ts`). |
 
 Pinned versions (exact, no ranges; `.npmrc` sets `save-exact`): svelte 5.57.3, vite 6.4.5,
 @sveltejs/vite-plugin-svelte 5.1.1, svelte-check 4.7.8, typescript 5.9.3. The lockfile was resolved with
