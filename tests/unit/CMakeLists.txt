@@ -1,5 +1,5 @@
 # Unit tests: every tests/unit/*_test.cc, plus the CEF-free code they cover
-# (url_input, internal_pages, private_browsing, services/db and every app/features/*/core/).
+# (url_input, internal_pages, error_pages, private_browsing, services/db and every app/features/*/core/).
 file(GLOB VEYRA_UNIT_TESTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*_test.cc")
 file(GLOB_RECURSE VEYRA_UNIT_TESTED_SRCS CONFIGURE_DEPENDS
   "${CMAKE_SOURCE_DIR}/app/services/*.cc"
@@ -8,6 +8,7 @@ set(VEYRA_UNIT_TEST_SRCS
   main.cc
   ${VEYRA_UNIT_TESTS}
   ${VEYRA_UNIT_TESTED_SRCS}
+  ${CMAKE_SOURCE_DIR}/app/core/error_pages.cc
   ${CMAKE_SOURCE_DIR}/app/core/internal_pages.cc
   ${CMAKE_SOURCE_DIR}/app/core/private_browsing.cc
   ${CMAKE_SOURCE_DIR}/app/core/url_input.cc

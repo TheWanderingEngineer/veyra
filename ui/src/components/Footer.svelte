@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
+  import OfflineBadge from './OfflineBadge.svelte';
   import { send } from '../lib/store.svelte';
 </script>
 
@@ -19,6 +20,8 @@
       <path d="M480 20H496V120H480Z" />
     </g>
   </svg>
+
+  <OfflineBadge />
 
   <div class="actions">
     <!-- aria-disabled (not disabled) keeps these focusable so the "coming soon" tooltip is discoverable. -->
