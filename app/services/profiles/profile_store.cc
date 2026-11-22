@@ -1,0 +1,543 @@
+#include "app/services/profiles/profile_store.h"
+
+#include <algorithm>
+#include <charconv>
+#include <filesystem>
+#include <set>
+#include <system_error>
+
+#include "app/services/db/db_worker.h"
+
+namespace veyra::profiles {
+namespace {
+
+const std::vector<db::Migration>& Migrations() {
+  static const std::vector<db::Migration> migrations = {
+      {1,
+       "CREATE TABLE profiles ("
+       "  id INTEGER PRIMARY KEY,"
+       "  name TEXT NOT NULL,"
+       "  color TEXT NOT NULL,"
+       "  avatar TEXT NOT NULL DEFAULT '',"
+       "  dir TEXT NOT NULL UNIQUE,"
+       "  ord INTEGER NOT NULL DEFAULT 0,"
+       "  created_at INTEGER NOT NULL DEFAULT 0,"
+       "  last_used INTEGER NOT NULL DEFAULT 0);"
+       "CREATE TABLE meta ("
+       "  key TEXT PRIMARY KEY NOT NULL,"
+       "  value TEXT NOT NULL) WITHOUT ROWID;"
+       "CREATE TABLE pending_deletions ("
+       "  dir TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID;"},
+  };
+  return migrations;
+}
+
+// Decodes one UTF-8 code point at |s[*i]|; false on malformed input.
+bool NextCodePoint(std::string_view s, size_t* i, uint32_t* cp) {
+  const unsigned char c = static_cast<unsigned char>(s[*i]);
+  int len = 0;
+  uint32_t v = 0;
+  if (c < 0x80) {
+    len = 1;
+    v = c;
+  } else if ((c & 0xE0) == 0xC0) {
+    len = 2;
+    v = c & 0x1F;
+  } else if ((c & 0xF0) == 0xE0) {
+    len = 3;
+    v = c & 0x0F;
+  } else if ((c & 0xF8) == 0xF0) {
+    len = 4;
+    v = c & 0x07;
+  } else {
+    return false;
+  }
+  if (*i + len > s.size()) return false;
+  for (int k = 1; k < len; ++k) {
+    const unsigned char cc = static_cast<unsigned char>(s[*i + k]);
+    if ((cc & 0xC0) != 0x80) return false;
+    v = (v << 6) | (cc & 0x3F);
+  }
+  // Overlong forms, surrogates and out-of-range values.
+  static constexpr uint32_t kMin[] = {0, 0, 0x80, 0x800, 0x10000};
+  if (v < kMin[len] || v > 0x10FFFF || (v >= 0xD800 && v <= 0xDFFF)) {
+    return false;
+  }
+  *i += len;
+  *cp = v;
+  return true;
+}
+
+bool IsControl(uint32_t cp) {
+  return cp < 0x20 || cp == 0x7F || (cp >= 0x80 && cp <= 0x9F) ||
+         cp == 0x2028 || cp == 0x2029;
+}
+
+bool IsSpace(uint32_t cp) {
+  return cp == ' ' || cp == '\t' || cp == 0xA0 || cp == 0x3000 ||
+         (cp >= 0x2000 && cp <= 0x200A);
+}
+
+char Lower(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; }
+
+std::string LowerAscii(std::string_view s) {
+  std::string out(s);
+  for (char& c : out) c = Lower(c);
+  return out;
+}
+
+std::string JoinIds(const std::vector<int64_t>& ids) {
+  std::string out;
+  for (int64_t id : ids) {
+    if (!out.empty()) out += ',';
+    out += std::to_string(id);
+  }
+  return out;
+}
+
+std::vector<int64_t> SplitIds(std::string_view text) {
+  std::vector<int64_t> out;
+  size_t pos = 0;
+  while (pos < text.size()) {
+    size_t end = text.find(',', pos);
+    if (end == std::string_view::npos) end = text.size();
+    int64_t v = 0;
+    const char* b = text.data() + pos;
+    const char* e = text.data() + end;
+    auto [ptr, ec] = std::from_chars(b, e, v);
+    if (ec == std::errc() && ptr == e && v > 0) out.push_back(v);
+    pos = end + 1;
+  }
+  return out;
+}
+
+// A directory name produced by MakeDirectoryName (or "Default"): defends
+// against a tampered database pointing a profile outside the root.
+bool IsSafeDirName(std::string_view dir) {
+  if (dir == kDefaultDirName) return true;
+  if (dir.size() < 9 || dir.size() > 40 || dir.substr(0, 8) != "Profile-") return false;
+  return std::all_of(dir.begin() + 8, dir.end(), [](char c) {
+    return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-';
+  });
+}
+
+}  // namespace
+
+std::optional<std::string> NormalizeName(std::string_view name) {
+  // Trim ASCII whitespace.
+  while (!name.empty() && (name.front() == ' ' || name.front() == '\t')) name.remove_prefix(1);
+  while (!name.empty() && (name.back() == ' ' || name.back() == '\t')) name.remove_suffix(1);
+  if (name.empty() || name.size() > kMaxNameBytes) return std::nullopt;
+  size_t i = 0;
+  size_t count = 0;
+  while (i < name.size()) {
+    uint32_t cp = 0;
+    if (!NextCodePoint(name, &i, &cp) || IsControl(cp)) return std::nullopt;
+    ++count;
+  }
+  if (count > kMaxNameChars) return std::nullopt;
+  return std::string(name);
+}
+
+bool IsValidColor(std::string_view color) {
+  return std::find(std::begin(kColorIds), std::end(kColorIds), color) !=
+         std::end(kColorIds);
+}
+
+bool IsValidAvatar(std::string_view avatar) {
+  if (avatar.empty()) return true;
+  if (avatar.size() > kMaxAvatarBytes) return false;
+  size_t i = 0;
+  size_t count = 0;
+  bool keycap = false;
+  bool has_ascii = false;
+  bool has_symbol = false;
+  while (i < avatar.size()) {
+    uint32_t cp = 0;
+    if (!NextCodePoint(avatar, &i, &cp) || IsControl(cp) || IsSpace(cp)) return false;
+    ++count;
+    if (cp < 0x80) {
+      // Only the base of a keycap sequence (1️⃣, #️⃣, *️⃣).
+      if (!((cp >= '0' && cp <= '9') || cp == '#' || cp == '*')) return false;
+      has_ascii = true;
+    } else if (cp == 0x20E3) {
+      keycap = true;
+    } else if (cp == 0xA9 || cp == 0xAE || cp >= 0x2000) {
+      has_symbol = true;
+    } else {
+      return false;  // Latin letters and other text.
+    }
+  }
+  if (count > kMaxAvatarCodePoints) return false;
+  if (has_ascii) return keycap;
+  return has_symbol;
+}
+
+bool SameName(std::string_view a, std::string_view b) {
+  return a.size() == b.size() && LowerAscii(a) == LowerAscii(b);
+}
+
+std::string MakeDirectoryName(std::string_view name,
+                              const std::function<bool(const std::string&)>& taken) {
+  std::string slug;
+  for (char c : name) {
+    const char l = Lower(c);
+    if ((l >= 'a' && l <= 'z') || (l >= '0' && l <= '9')) {
+      slug += l;
+    } else if (!slug.empty() && slug.back() != '-') {
+      slug += '-';
+    }
+    if (slug.size() >= 24) break;
+  }
+  while (!slug.empty() && slug.back() == '-') slug.pop_back();
+  if (slug.empty()) slug = "profile";
+  const std::string base = "Profile-" + slug;
+  std::string candidate = base;
+  for (int n = 2; taken && taken(candidate); ++n) {
+    candidate = base + "-" + std::to_string(n);
+  }
+  return candidate;
+}
+
+ProfileStore::ProfileStore() = default;
+
+ProfileStore::~ProfileStore() { Shutdown(); }
+
+bool ProfileStore::Load(const std::string& db_path, int64_t now_ms) {
+  Shutdown();
+  profiles_.clear();
+  open_profiles_.clear();
+  pending_deletions_.clear();
+  picker_at_startup_ = false;
+  recovered_ = false;
+  worker_ = std::make_unique<db::DbWorker>(db_path, Migrations());
+  bool ok = ReadAll();
+  if (!ok && db_path != ":memory:") {
+    // Corrupted (or unreadable) file: keep it for inspection, start fresh.
+    worker_->Shutdown();
+    worker_.reset();
+    profiles_.clear();
+    open_profiles_.clear();
+    pending_deletions_.clear();
+    const std::string aside = db_path + ".corrupt-" + std::to_string(now_ms);
+    std::error_code ec;
+    for (const char* suffix : {"", "-wal", "-shm"}) {
+      const std::filesystem::path from = std::filesystem::u8path(db_path + suffix);
+      if (std::filesystem::exists(from, ec)) {
+        std::filesystem::rename(from, std::filesystem::u8path(aside + suffix), ec);
+        if (ec) std::filesystem::remove(from, ec);
+      }
+    }
+    recovered_ = true;
+    worker_ = std::make_unique<db::DbWorker>(db_path, Migrations());
+    ok = ReadAll();
+  }
+  const size_t before = profiles_.size();
+  EnsureDefault(now_ms);
+  Normalize();
+  if (profiles_.size() != before || recovered_) Persist();
+  return ok;
+}
+
+bool ProfileStore::ReadAll() {
+  struct Rows {
+    bool ok = false;
+    std::vector<Profile> profiles;
+    std::vector<std::pair<std::string, std::string>> meta;
+    std::vector<std::string> pending;
+  } rows;
+  worker_->Post([&rows](db::Database& db) {
+    auto p = db.Prepare(
+        "SELECT id, name, color, avatar, dir, ord, created_at, last_used "
+        "FROM profiles ORDER BY ord, id");
+    auto m = db.Prepare("SELECT key, value FROM meta");
+    auto d = db.Prepare("SELECT dir FROM pending_deletions");
+    if (!p || !m || !d) return;
+    while (p->Step()) {
+      Profile profile;
+      profile.id = p->ColumnInt64(0);
+      profile.name = p->ColumnText(1);
+      profile.color = p->ColumnText(2);
+      profile.avatar = p->ColumnText(3);
+      profile.dir = p->ColumnText(4);
+      profile.order = p->ColumnInt(5);
+      profile.created_at_ms = p->ColumnInt64(6);
+      profile.last_used_ms = p->ColumnInt64(7);
+      rows.profiles.push_back(std::move(profile));
+    }
+    while (m->Step()) rows.meta.emplace_back(m->ColumnText(0), m->ColumnText(1));
+    while (d->Step()) rows.pending.push_back(d->ColumnText(0));
+    rows.ok = p->ok() && m->ok() && d->ok();
+  });
+  worker_->Flush();
+  if (!worker_->healthy() || !rows.ok) return false;
+  std::set<int64_t> ids;
+  std::set<std::string> dirs;
+  for (Profile& p : rows.profiles) {
+    // Drop rows a tampered or buggy file could make dangerous or ambiguous.
+    if (p.id <= 0 || !IsSafeDirName(p.dir) || !ids.insert(p.id).second ||
+        !dirs.insert(LowerAscii(p.dir)).second) {
+      continue;
+    }
+    if ((p.dir == kDefaultDirName) != p.is_default()) continue;
+    if (auto name = NormalizeName(p.name)) {
+      p.name = *name;
+    } else {
+      p.name = p.is_default() ? "Default" : "Profile " + std::to_string(p.id);
+    }
+    if (!IsValidColor(p.color)) p.color = std::string(kColorIds[0]);
+    if (!IsValidAvatar(p.avatar)) p.avatar.clear();
+    next_id_ = std::max(next_id_, p.id + 1);
+    profiles_.push_back(std::move(p));
+  }
+  for (const auto& [key, value] : rows.meta) {
+    if (key == "picker_at_startup") {
+      picker_at_startup_ = value == "1";
+    } else if (key == "open_profiles") {
+      open_profiles_ = SplitIds(value);
+    } else if (key == "next_id") {
+      int64_t v = 0;
+      auto [ptr, ec] = std::from_chars(value.data(), value.data() + value.size(), v);
+      if (ec == std::errc() && v > next_id_) next_id_ = v;
+    }
+  }
+  for (std::string& dir : rows.pending) {
+    if (IsSafeDirName(dir) && dir != kDefaultDirName) {
+      pending_deletions_.push_back(std::move(dir));
+    }
+  }
+  return true;
+}
+
+void ProfileStore::Shutdown() {
+  if (!worker_) return;
+  worker_->Shutdown();
+  worker_.reset();
+}
+
+void ProfileStore::EnsureDefault(int64_t now_ms) {
+  if (Find(kDefaultProfileId)) return;
+  Profile def;
+  def.id = kDefaultProfileId;
+  def.name = "Default";
+  // Another profile may already use that name (renamed rows).
+  for (int n = 2; NameTaken(def.name, kDefaultProfileId); ++n) {
+    def.name = "Default " + std::to_string(n);
+  }
+  def.color = std::string(kColorIds[0]);
+  def.dir = kDefaultDirName;
+  def.order = -1;
+  def.created_at_ms = now_ms;
+  def.last_used_ms = now_ms;
+  profiles_.insert(profiles_.begin(), std::move(def));
+}
+
+void ProfileStore::Normalize() {
+  std::stable_sort(profiles_.begin(), profiles_.end(),
+                   [](const Profile& a, const Profile& b) { return a.order < b.order; });
+  for (size_t i = 0; i < profiles_.size(); ++i) profiles_[i].order = static_cast<int>(i);
+  // Open profiles that no longer exist are dropped.
+  std::erase_if(open_profiles_, [this](int64_t id) { return !Find(id); });
+}
+
+const Profile* ProfileStore::Find(int64_t id) const {
+  for (const Profile& p : profiles_) {
+    if (p.id == id) return &p;
+  }
+  return nullptr;
+}
+
+Profile* ProfileStore::FindMutable(int64_t id) {
+  return const_cast<Profile*>(Find(id));
+}
+
+const Profile* ProfileStore::FindByNameOrDir(std::string_view text) const {
+  for (const Profile& p : profiles_) {
+    if (SameName(p.name, text)) return &p;
+  }
+  for (const Profile& p : profiles_) {
+    if (SameName(p.dir, text)) return &p;
+  }
+  return nullptr;
+}
+
+bool ProfileStore::NameTaken(std::string_view name, int64_t except_id) const {
+  for (const Profile& p : profiles_) {
+    if (p.id != except_id && SameName(p.name, name)) return true;
+  }
+  return false;
+}
+
+Error ProfileStore::Create(std::string_view name, std::string_view color,
+                           std::string_view avatar, int64_t now_ms,
+                           const std::function<bool(const std::string&)>& dir_exists,
+                           Profile* out) {
+  Profile p;
+  p.id = next_id_;
+  if (name.empty()) {
+    for (int n = static_cast<int>(profiles_.size()) + 1;; ++n) {
+      p.name = "Profile " + std::to_string(n);
+      if (!NameTaken(p.name, 0)) break;
+    }
+  } else {
+    std::optional<std::string> normalized = NormalizeName(name);
+    if (!normalized) return Error::kInvalidName;
+    if (NameTaken(*normalized, 0)) return Error::kDuplicateName;
+    p.name = std::move(*normalized);
+  }
+  if (color.empty()) {
+    // First palette color nobody uses (cycling when all are used).
+    std::string pick;
+    for (size_t round = 0; pick.empty(); ++round) {
+      for (std::string_view c : kColorIds) {
+        const auto uses = std::count_if(profiles_.begin(), profiles_.end(),
+                                        [&](const Profile& q) { return q.color == c; });
+        if (static_cast<size_t>(uses) <= round) {
+          pick = std::string(c);
+          break;
+        }
+      }
+    }
+    p.color = pick;
+  } else if (!IsValidColor(color)) {
+    return Error::kInvalidColor;
+  } else {
+    p.color = std::string(color);
+  }
+  if (!IsValidAvatar(avatar)) return Error::kInvalidAvatar;
+  p.avatar = std::string(avatar);
+  p.dir = MakeDirectoryName(p.name, [&](const std::string& candidate) {
+    for (const Profile& q : profiles_) {
+      if (SameName(q.dir, candidate)) return true;
+    }
+    for (const std::string& d : pending_deletions_) {
+      if (SameName(d, candidate)) return true;
+    }
+    return dir_exists && dir_exists(candidate);
+  });
+  p.order = static_cast<int>(profiles_.size());
+  p.created_at_ms = now_ms;
+  p.last_used_ms = 0;
+  ++next_id_;
+  profiles_.push_back(p);
+  Persist();
+  if (out) *out = std::move(p);
+  return Error::kNone;
+}
+
+Error ProfileStore::Update(int64_t id, std::optional<std::string_view> name,
+                           std::optional<std::string_view> color,
+                           std::optional<std::string_view> avatar) {
+  Profile* p = FindMutable(id);
+  if (!p) return Error::kNotFound;
+  std::string new_name = p->name;
+  if (name) {
+    std::optional<std::string> normalized = NormalizeName(*name);
+    if (!normalized) return Error::kInvalidName;
+    if (NameTaken(*normalized, id)) return Error::kDuplicateName;
+    new_name = std::move(*normalized);
+  }
+  if (color && !IsValidColor(*color)) return Error::kInvalidColor;
+  if (avatar && !IsValidAvatar(*avatar)) return Error::kInvalidAvatar;
+  p->name = std::move(new_name);
+  if (color) p->color = std::string(*color);
+  if (avatar) p->avatar = std::string(*avatar);
+  Persist();
+  return Error::kNone;
+}
+
+Error ProfileStore::Remove(int64_t id) {
+  if (id == kDefaultProfileId) return Error::kIsDefault;
+  auto it = std::find_if(profiles_.begin(), profiles_.end(),
+                         [id](const Profile& p) { return p.id == id; });
+  if (it == profiles_.end()) return Error::kNotFound;
+  pending_deletions_.push_back(it->dir);
+  profiles_.erase(it);
+  Normalize();
+  Persist();
+  return Error::kNone;
+}
+
+Error ProfileStore::Reorder(const std::vector<int64_t>& ids) {
+  if (ids.size() != profiles_.size()) return Error::kInvalidOrder;
+  std::set<int64_t> seen;
+  for (int64_t id : ids) {
+    if (!Find(id) || !seen.insert(id).second) return Error::kInvalidOrder;
+  }
+  for (size_t i = 0; i < ids.size(); ++i) FindMutable(ids[i])->order = static_cast<int>(i);
+  Normalize();
+  Persist();
+  return Error::kNone;
+}
+
+void ProfileStore::Touch(int64_t id, int64_t now_ms) {
+  if (Profile* p = FindMutable(id)) {
+    p->last_used_ms = now_ms;
+    Persist();
+  }
+}
+
+void ProfileStore::SetPickerAtStartup(bool enabled) {
+  if (picker_at_startup_ == enabled) return;
+  picker_at_startup_ = enabled;
+  Persist();
+}
+
+void ProfileStore::SetOpenProfiles(std::vector<int64_t> ids) {
+  std::erase_if(ids, [this](int64_t id) { return !Find(id); });
+  if (ids == open_profiles_) return;
+  open_profiles_ = std::move(ids);
+  Persist();
+}
+
+void ProfileStore::ClearPendingDeletion(const std::string& dir) {
+  const size_t before = pending_deletions_.size();
+  std::erase(pending_deletions_, dir);
+  if (pending_deletions_.size() != before) Persist();
+}
+
+void ProfileStore::Persist() {
+  if (!worker_) return;
+  worker_->Post([profiles = profiles_, picker = picker_at_startup_,
+                 open = JoinIds(open_profiles_), next = next_id_,
+                 pending = pending_deletions_](db::Database& db) {
+    db::Transaction tx(db);
+    if (!tx.active()) return;
+    bool ok = db.Execute("DELETE FROM profiles; DELETE FROM meta; DELETE FROM pending_deletions;");
+    if (auto s = db.Prepare(
+            "INSERT INTO profiles (id, name, color, avatar, dir, ord, created_at, last_used) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)")) {
+      for (const Profile& p : profiles) {
+        s->Reset();
+        ok = s->Bind(1, p.id).Bind(2, p.name).Bind(3, p.color).Bind(4, p.avatar)
+                 .Bind(5, p.dir).Bind(6, p.order).Bind(7, p.created_at_ms)
+                 .Bind(8, p.last_used_ms).Run() && ok;
+      }
+    } else {
+      ok = false;
+    }
+    if (auto s = db.Prepare("INSERT INTO meta (key, value) VALUES (?, ?)")) {
+      const std::pair<const char*, std::string> meta[] = {
+          {"picker_at_startup", picker ? "1" : "0"},
+          {"open_profiles", open},
+          {"next_id", std::to_string(next)}};
+      for (const auto& [key, value] : meta) {
+        s->Reset();
+        ok = s->Bind(1, key).Bind(2, value).Run() && ok;
+      }
+    } else {
+      ok = false;
+    }
+    if (auto s = db.Prepare("INSERT INTO pending_deletions (dir) VALUES (?)")) {
+      for (const std::string& dir : pending) {
+        s->Reset();
+        ok = s->Bind(1, dir).Run() && ok;
+      }
+    } else {
+      ok = false;
+    }
+    if (ok) tx.Commit();
+  });
+}
+
+}  // namespace veyra::profiles

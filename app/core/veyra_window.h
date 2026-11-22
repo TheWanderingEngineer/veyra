@@ -14,9 +14,11 @@
 
 #include <atomic>
 #include <deque>
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "app/core/extension_registry.h"
@@ -29,6 +31,8 @@
 #include "include/wrapper/cef_message_router.h"
 
 namespace veyra {
+
+class BrowserProfile;
 
 class VeyraWindow : public CefWindowDelegate,
                     public CefClient,
@@ -48,18 +52,35 @@ class VeyraWindow : public CefWindowDelegate,
   // in-memory private request context (see PrivateContext below), features
   // see TabInfo::is_private, and the sidebar is told to show the private
   // tint. Session restore never creates private windows.
+  //
+  // |profile_id| (PRF-001): the profile the window belongs to (0 = Default);
+  // it is loaded first if needed. Normal windows use that profile's request
+  // context; private windows stay off-the-record of the Default context but
+  // use the profile's features (bookmarks, settings, search engine).
   static void Create(std::vector<std::string> urls = {}, int active_index = 0,
-                     bool is_private = false);
-  // The browser side offered to features (app/features/feature.h).
-  static FeatureHost& GetFeatureHost();
+                     bool is_private = false, int64_t profile_id = 0);
+  // The FeatureHost of one profile (app/features/feature.h), scoped to that
+  // profile's windows. Called by ProfileHub when the profile loads.
+  static std::unique_ptr<FeatureHost> CreateFeatureHost(BrowserProfile* profile);
   // Asks every open window to close (app quit on macOS, main menu Exit).
   static void CloseAll();
+  // Profiles (app/core/profile_hub.h): focus the profile's most recently
+  // active normal window (false if it has none); close all of its windows;
+  // refresh every window after the profile list changed.
+  static bool FocusProfileWindow(BrowserProfile* profile);
+  static void CloseProfileWindows(BrowserProfile* profile);
+  static void OnProfilesChanged();
+  // Quits the app (after unloading every profile) if no browser window and
+  // no profile picker is left.
+  static void QuitIfIdle();
   // Opens |url| as a new foreground tab in the most recently active window of
-  // the same kind (private or not). Used to adopt browsers Chromium creates
-  // on its own (e.g. an extension's chrome.tabs.create). Returns false if no
-  // window can take it; a private URL never lands in a normal window.
+  // the same kind as |context|: a private window for the private context,
+  // else a window of the profile that owns |context| (null = Default). Used
+  // to adopt browsers Chromium creates on its own (e.g. an extension's
+  // chrome.tabs.create). Returns false if no window can take it; a private
+  // URL never lands in a normal window.
   static bool OpenUrlInActiveWindow(const std::string& url,
-                                    bool is_private = false);
+                                    CefRefPtr<CefRequestContext> context = nullptr);
   // True for the in-memory context of private windows (or any off-the-record
   // context): non-global with an empty cache path.
   static bool IsPrivateContext(CefRefPtr<CefRequestContext> context);
@@ -202,6 +223,9 @@ class VeyraWindow : public CefWindowDelegate,
   // --veyra-private-test[=<token>]: INC-001/INC-002 disk check driven from
   // the first (normal) window ("PRIVATETEST" lines in the debug log).
   void RunPrivateTestStep(int step);
+  // --veyra-profile-test: PRF-001 isolation check driven from the first
+  // window ("PROFILETEST" lines; exit code 0 only on pass).
+  void RunProfileTestStep(int step);
 
  private:
   struct Tab {
@@ -219,7 +243,14 @@ class VeyraWindow : public CefWindowDelegate,
 
   friend class WindowFeatureHost;
 
-  VeyraWindow(std::vector<std::string> urls, int active_index, bool is_private);
+  VeyraWindow(std::vector<std::string> urls, int active_index, bool is_private,
+              int64_t profile_id);
+  // The most recently active normal (not private, not closing) window of
+  // |profile|, or null.
+  static VeyraWindow* NormalWindowOf(BrowserProfile* profile);
+  // The window's profile's features and search template.
+  FeatureRegistry& Features();
+  std::string Resolve(std::string_view text) const;
 
   void NewTab(const std::string& url, bool activate);
   // Main menu / shortcut actions on the active tab (UI-050).
@@ -259,7 +290,7 @@ class VeyraWindow : public CefWindowDelegate,
   TabInfo MakeTabInfo(const Tab& tab) const;
   template <typename Fn>
   void NotifyFeatures(Fn&& fn) {
-    FeatureRegistry::Get().ForEach(fn);
+    Features().ForEach(fn);
   }
   // Handles a bridge command from the sidebar ("ui") or an internal page.
   bool HandleCoreCommand(const std::string& cmd,
@@ -290,8 +321,11 @@ class VeyraWindow : public CefWindowDelegate,
   bool alloy_tabs_ = false;
   // Private window (INC-001): in-memory request context, nothing on disk.
   bool is_private_ = false;
-  // The shared private request context while this private window lives
-  // (null for normal windows: tabs use the global context).
+  // The window's profile (never null; objects live until exit).
+  BrowserProfile* profile_ = nullptr;
+  // The shared private request context while this private window lives;
+  // for normal windows the profile's context (null for the Default profile:
+  // tabs use the global context).
   CefRefPtr<CefRequestContext> request_context_;
   // Activation order across windows (most recent = highest).
   int64_t last_active_seq_ = 0;

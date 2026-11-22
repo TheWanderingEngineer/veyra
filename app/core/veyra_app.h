@@ -14,6 +14,11 @@ namespace veyra {
 // extra_info key carrying the URL of the tab an extension popup was opened for.
 inline constexpr char kPopupForTabKey[] = "veyra_popup_for_tab";
 
+// Exit code the entry point returns after CefShutdown (0 by default). Test
+// switches such as --veyra-profile-test report a failure through it.
+void SetBrowserExitCode(int code);
+int BrowserExitCode();
+
 class VeyraApp : public CefApp,
                  public CefBrowserProcessHandler,
                  public CefRenderProcessHandler {

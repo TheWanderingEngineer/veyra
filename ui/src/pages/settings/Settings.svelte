@@ -8,6 +8,7 @@
   // ------------------------------------------------------------------ search index
 
   const SECTIONS = [
+    { id: 'profiles', title: 'Profiles' },
     { id: 'appearance', title: 'Appearance' },
     { id: 'search', title: 'Search' },
     { id: 'startup', title: 'On startup' },
@@ -20,6 +21,7 @@
 
   /** Every setting row: its anchor id, section and the words the search field matches. */
   const ENTRIES: { id: string; section: SectionId; text: string }[] = [
+    { id: 'profile-list', section: 'profiles', text: 'Profiles people add delete rename color avatar emoji picker startup' },
     { id: 'theme', section: 'appearance', text: 'Theme light dark system mode color scheme' },
     { id: 'search-engine', section: 'search', text: 'Search engine address bar default Brave DuckDuckGo Startpage Ecosia Google Bing' },
     { id: 'startup-mode', section: 'startup', text: 'Startup open new tab page continue where you left off restore session specific pages' },
@@ -126,6 +128,9 @@
   const loadVersion = () => api.version().then((v) => (version = v), () => (version = null));
 
   let historyTimer: ReturnType<typeof setTimeout> | undefined;
+  // The Profiles section is a lazy chunk (page JS budget), loaded with the data so deep links land right.
+  let Profiles = $state.raw<typeof import('./Profiles.svelte').default | null>(null);
+  const loadProfiles = async () => (Profiles = (await import('./Profiles.svelte')).default);
 
   async function scrollToHash(): Promise<void> {
     const id = decodeURIComponent(location.hash.slice(1));
@@ -154,7 +159,7 @@
         void loadNtp();
       }
     });
-    void Promise.allSettled([loadPrefs(), loadStartup(), loadHistory(), loadNtp(), loadVersion()]).then(scrollToHash);
+    void Promise.allSettled([loadPrefs(), loadStartup(), loadHistory(), loadNtp(), loadVersion(), loadProfiles()]).then(scrollToHash);
   });
 
   // ------------------------------------------------------------------ startup
@@ -328,6 +333,9 @@
     {#if isMock}<p class="note">Development mock: changes are not saved.</p>{/if}
     {#if loadError}<p class="note warning" role="alert">Settings could not be loaded: {loadError}</p>{/if}
     {#if nothingFound}<p class="empty">No settings match “{query.trim()}”.</p>{/if}
+
+    <!-- ============================================================ Profiles: the whole section is Profiles.svelte -->
+    {#if Profiles && show('profiles')}<Profiles {say} />{/if}
 
     <!-- ============================================================ Appearance -->
     {#if show('appearance')}

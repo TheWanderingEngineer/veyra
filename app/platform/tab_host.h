@@ -5,6 +5,7 @@
 #pragma once
 
 #include <memory>
+#include <string>
 
 #include "include/cef_browser.h"
 
@@ -50,5 +51,10 @@ CefSize TabWindowSize(CefWindowHandle browser_window);
 // Destroys a tab browser's window; CEF then closes the browser
 // (OnBeforeClose). Used for closing a single tab.
 void DestroyTabWindow(CefWindowHandle browser_window);
+
+// PRF-004: gives a top-level window its own taskbar identity (Windows
+// AppUserModelID; windows with the same id are grouped together). No-op
+// elsewhere and for an empty |id|.
+void SetWindowAppUserModelId(CefWindowHandle window, const std::string& id);
 
 }  // namespace veyra::platform

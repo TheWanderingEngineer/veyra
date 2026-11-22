@@ -14,6 +14,16 @@
 //
 // Threading: every method below runs on the CEF UI thread. Storage work goes
 // to a db::DbWorker; results come back with PostToUi().
+//
+// Profiles (PRF-001, docs/adr/0011-profiles.md): every loaded profile owns
+// its own FeatureRegistry, i.e. its own instance of every feature, started
+// when the profile's first window opens and shut down when its last window
+// closes (or at quit). A feature instance only ever sees its own profile:
+// its FeatureHost's DataDir()/Prefs()/RequestContext() are the profile's,
+// tab events and bridge commands come from that profile's windows only, and
+// Broadcast/OpenUrl/OpenWindow/AllTabs act on those windows only. Never keep
+// process-wide state in a feature (statics, globals): a second profile runs
+// a second instance in the same process.
 
 #pragma once
 
@@ -24,6 +34,7 @@
 #include <vector>
 
 #include "include/cef_download_handler.h"
+#include "include/cef_request_context.h"
 #include "include/cef_resource_request_handler.h"
 #include "include/cef_values.h"
 #include "include/wrapper/cef_message_router.h"
@@ -86,17 +97,26 @@ void PostToUi(std::function<void()> task);
 
 enum class OpenDisposition { kForegroundTab, kBackgroundTab, kCurrentTab, kNewWindow };
 
-// What the browser offers to features. Implemented by the window code.
+// What the browser offers to features. Implemented by the window code; one
+// host per profile, and everything below is scoped to that profile ("every
+// window" means every window of this profile, private windows opened from
+// it included).
 class FeatureHost {
  public:
   virtual ~FeatureHost() = default;
   // Folder for Veyra's own data files: <profile>/Veyra (created). Chromium
   // owns everything else in the profile; never write outside this folder.
   virtual std::string DataDir() const = 0;
-  // The typed settings store of this host's profile (app/services/prefs).
-  // Features must use this, never prefs::Prefs::Get(): with profiles each
-  // profile has its own store.
+  // The typed settings store of this host's profile (app/services/prefs,
+  // <profile>/Veyra/prefs.db). Each profile has its own store.
   virtual prefs::Prefs& Prefs() = 0;
+  // The profile's request context (the global context for the Default
+  // profile): theme (SetChromeColorScheme), cookies, cache. Private windows
+  // use a separate in-memory context that is not this one.
+  virtual CefRefPtr<CefRequestContext> RequestContext() const = 0;
+  // The address-bar search template of this profile's windows ("{q}" is the
+  // query; empty = the built-in default). Set by the settings feature.
+  virtual void SetSearchTemplate(const std::string& search_template) = 0;
   // Sends {event, data} to the sidebar of every window and to every internal
   // page that subscribed. Event names are "<feature>.<what>".
   virtual void Broadcast(const std::string& event,
@@ -105,13 +125,15 @@ class FeatureHost {
   // |tab_id| it acts relative to that tab's window: kCurrentTab loads it in
   // that tab, the tab dispositions add a tab to that window, kNewWindow opens
   // a window of the same kind, so a URL opened for a private tab stays
-  // private (INC-001). Without |tab_id|: relative to the most recently active
-  // window (which may be a private window).
+  // private (INC-001). Without |tab_id|: relative to the profile's most
+  // recently active window (which may be a private window); a new window of
+  // the profile if it has none.
   virtual void OpenUrl(const std::string& url, OpenDisposition disposition,
                        int tab_id = 0) = 0;
-  // Opens a new window with these tabs (session restore). |active_index| is
-  // clamped. An empty list opens one new tab page. |is_private| opens a
-  // private window (in-memory profile, INC-001); session restore never does.
+  // Opens a new window of this profile with these tabs (session restore).
+  // |active_index| is clamped. An empty list opens one new tab page.
+  // |is_private| opens a private window (in-memory profile, INC-001);
+  // session restore never does.
   virtual void OpenWindow(const std::vector<std::string>& urls,
                           int active_index, bool is_private = false) = 0;
   // Every open tab of every window, in window then tab order.
@@ -135,13 +157,18 @@ class Feature {
   // bridge command. Lowercase, unique.
   virtual std::string_view name() const = 0;
 
-  // Called once after CEF is up, before the first window opens.
+  // Called once when the profile is loaded (CEF is up), before the
+  // profile's first window opens.
   virtual void Start(FeatureHost& host) {}
-  // The first feature that returns true opens the startup windows itself
-  // (session restore); otherwise Veyra opens one window with a new tab.
+  // The first feature that returns true opens the profile's startup windows
+  // itself (session restore); otherwise Veyra opens one window with a new
+  // tab. Asked at app startup for each profile restored, and when a profile
+  // without windows is opened (profile switcher).
   virtual bool OpenStartupWindows(FeatureHost& host) { return false; }
-  // Called once after the last window closed, before CEF shuts down. Must
-  // finish pending writes (e.g. DbWorker::Shutdown) before returning.
+  // Called once after the profile's last window closed (always before CEF
+  // shuts down). Must finish pending writes (e.g. DbWorker::Shutdown) before
+  // returning. The instance is destroyed afterwards; opening the profile
+  // again creates and starts new instances.
   virtual void Shutdown() {}
 
   // Tab events (all windows). |info| is the state after the change.
@@ -152,7 +179,9 @@ class Feature {
   // A main-frame navigation committed; info.url is the new URL.
   virtual void OnTabNavigated(const TabInfo& info, NavigationKind kind) {}
   virtual void OnTabTitleChanged(const TabInfo& info) {}
-  // |last_window|: the app is quitting (the window was the last one).
+  // |last_window|: it was the profile's last window (the app quits, or the
+  // profile is closed while others stay open): Shutdown() follows, and the
+  // window belongs to the profile's saved session, not to "closed" windows.
   virtual void OnWindowClosed(int window_id, bool last_window) {}
   // The whole app is about to quit (e.g. macOS Quit closes every window at
   // once): windows closing after this are part of the session, not "closed".
@@ -200,19 +229,26 @@ class Feature {
   }
 };
 
-// Registry of all features (UI thread only).
+// The feature instances of one profile (UI thread only). The factories are
+// process-wide (VEYRA_REGISTER_FEATURE); each loaded profile owns one
+// registry (app/core/profile_hub.h) holding its own instance of each.
 class FeatureRegistry {
  public:
   using Factory = std::unique_ptr<Feature> (*)();
 
-  static FeatureRegistry& Get();
   // Static registration hook (see VEYRA_REGISTER_FEATURE).
   static bool AddFactory(Factory factory);
+
+  FeatureRegistry() = default;
+  FeatureRegistry(const FeatureRegistry&) = delete;
+  FeatureRegistry& operator=(const FeatureRegistry&) = delete;
 
   // Instantiates every registered feature (sorted by name) and starts them.
   void StartAll(FeatureHost& host);
   bool OpenStartupWindows(FeatureHost& host);
+  // Shuts every feature down (reverse order) and destroys them.
   void ShutdownAll();
+  bool started() const { return started_; }
 
   // Feature whose name is the prefix of |cmd| ("history.search" -> history).
   Feature* FindForCommand(std::string_view cmd) const;

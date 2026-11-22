@@ -1,0 +1,88 @@
+/* Profile palette and avatar circles (PRF-003), for the sidebar, veyra://settings and veyra://profiles.
+   Ids: docs/bridge/profiles.md (ColorId). --pc-l / --pc-d are the light / dark fill of each color: white text
+   on the light fill and Ink text on the dark fill both keep a contrast of at least 5.3:1.
+
+   [data-color] colors one avatar. :root[data-profile-color] (set by the sidebar's store from the `state` event
+   while more than one profile exists) gives the sidebar a subtle tint of its window's profile color. Only --bg is
+   tinted, without !important, so the private-window tint (styles/private.css, !important) always wins. */
+[data-color='indigo'],
+:root[data-profile-color='indigo'] {
+  --pc-l: #4b3fd1;
+  --pc-d: #a49bff;
+}
+[data-color='blue'],
+:root[data-profile-color='blue'] {
+  --pc-l: #1f5fc4;
+  --pc-d: #8ab4f8;
+}
+[data-color='teal'],
+:root[data-profile-color='teal'] {
+  --pc-l: #0e7069;
+  --pc-d: #5fd4c4;
+}
+[data-color='green'],
+:root[data-profile-color='green'] {
+  --pc-l: #2b7a30;
+  --pc-d: #86cf98;
+}
+[data-color='amber'],
+:root[data-profile-color='amber'] {
+  --pc-l: #8a5c00;
+  --pc-d: #f0c35a;
+}
+[data-color='orange'],
+:root[data-profile-color='orange'] {
+  --pc-l: #c03f0c;
+  --pc-d: #f7a86e;
+}
+[data-color='red'],
+:root[data-profile-color='red'] {
+  --pc-l: #c42727;
+  --pc-d: #f28b82;
+}
+[data-color='pink'],
+:root[data-profile-color='pink'] {
+  --pc-l: #bb1a5c;
+  --pc-d: #f48fb6;
+}
+[data-color='slate'],
+:root[data-profile-color='slate'] {
+  --pc-l: #4a5568;
+  --pc-d: #a9b5c7;
+}
+
+/* Base values as in tokens.css (--bg), mixed with the profile color. */
+:root[data-profile-color] {
+  --bg: light-dark(
+    color-mix(in oklab, var(--pc-l, #4b3fd1) 7%, #f7f7fa),
+    color-mix(in oklab, var(--pc-d, #a49bff) 8%, #13121a)
+  );
+}
+
+/* Size: set --avatar-size on the avatar or an ancestor (default 20 px). */
+.avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--avatar-size, 20px);
+  height: var(--avatar-size, 20px);
+  overflow: hidden;
+  border-radius: 50%;
+  background: light-dark(var(--pc-l, #4b3fd1), var(--pc-d, #a49bff));
+  color: light-dark(#ffffff, #13121a);
+  font-size: calc(var(--avatar-size, 20px) * 0.42);
+  font-weight: var(--weight-semibold);
+  line-height: 1;
+  letter-spacing: 0.02em;
+  user-select: none;
+}
+.avatar.emoji {
+  font-size: calc(var(--avatar-size, 20px) * 0.62);
+  letter-spacing: 0;
+}
+
+@media (forced-colors: active) {
+  .avatar {
+    border: 1px solid CanvasText;
+  }
+}

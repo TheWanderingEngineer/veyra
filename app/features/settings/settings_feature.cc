@@ -89,9 +89,9 @@ bool KeyArg(CefRefPtr<CefDictionaryValue> args, std::string* key) {
 
 // THM-001: the color mode of Chromium's own UI and of web content
 // (prefers-color-scheme in every page, internal pages and the sidebar
-// included), for every browser of the global request context.
-void ApplyTheme(const std::string& name) {
-  CefRefPtr<CefRequestContext> context = CefRequestContext::GetGlobalContext();
+// included), for every browser of the profile's request context (PRF-001:
+// each profile has its own theme).
+void ApplyTheme(CefRefPtr<CefRequestContext> context, const std::string& name) {
   if (!context) return;
   cef_color_variant_t variant = CEF_COLOR_VARIANT_SYSTEM;
   switch (settings::ParseTheme(name)) {
@@ -108,8 +108,8 @@ void ApplyTheme(const std::string& name) {
   context->SetChromeColorScheme(variant, 0);
 }
 
-void ApplySearchEngine(const std::string& id) {
-  SetSearchTemplate(settings::SearchTemplateFor(id));
+void ApplySearchEngine(FeatureHost& host, const std::string& id) {
+  host.SetSearchTemplate(std::string(settings::SearchTemplateFor(id)));
 }
 
 // Calls |done| once after |count| Done() calls (UI thread).
@@ -164,8 +164,8 @@ void SettingsFeature::Start(FeatureHost& host) {
                  std::string(settings::kDefaultSearchEngine));
   // Applied before the first window opens: pages paint in the right theme
   // and the first address-bar search uses the chosen engine.
-  ApplyTheme(prefs.GetString(settings::kThemeKey));
-  ApplySearchEngine(prefs.GetString(settings::kSearchEngineKey));
+  ApplyTheme(host.RequestContext(), prefs.GetString(settings::kThemeKey));
+  ApplySearchEngine(host, prefs.GetString(settings::kSearchEngineKey));
   observer_id_ = prefs.AddObserver(
       [this](const std::string& key) { OnPrefChanged(key); });
 }
@@ -177,14 +177,13 @@ void SettingsFeature::Shutdown() {
 }
 
 void SettingsFeature::OnPrefChanged(const std::string& key) {
+  if (!host_) return;
   if (key == settings::kThemeKey) {
-    ApplyTheme(host_->Prefs().GetString(key));
+    ApplyTheme(host_->RequestContext(), host_->Prefs().GetString(key));
   } else if (key == settings::kSearchEngineKey) {
-    ApplySearchEngine(host_->Prefs().GetString(key));
+    ApplySearchEngine(*host_, host_->Prefs().GetString(key));
   }
-  if (host_) {
-    host_->Broadcast("settings.changed", KeyValue(host_->Prefs(), key));
-  }
+  host_->Broadcast("settings.changed", KeyValue(host_->Prefs(), key));
 }
 
 bool SettingsFeature::AllowCommandFromPage(std::string_view page_host,
@@ -310,8 +309,8 @@ void SettingsFeature::Reset(const BridgeRequest& request,
   ReplyDictionary(callback, KeyValue(host_->Prefs(), key));
 }
 
-// HIS-003 (partial): cookies and the HTTP cache of the global (normal)
-// profile. Private windows keep their own in-memory data.
+// HIS-003 (partial): cookies and the HTTP cache of this profile (its own
+// request context). Private windows keep their own in-memory data.
 void SettingsFeature::ClearBrowsingData(const BridgeRequest& request,
                                         BridgeCallback callback) {
   auto flag = [&](const char* name, bool* out) {
@@ -331,7 +330,7 @@ void SettingsFeature::ClearBrowsingData(const BridgeRequest& request,
     ReplyError(callback, 400, "nothing to clear");
     return;
   }
-  CefRefPtr<CefRequestContext> context = CefRequestContext::GetGlobalContext();
+  CefRefPtr<CefRequestContext> context = host_->RequestContext();
   CefRefPtr<CefCookieManager> manager =
       cookies && context ? context->GetCookieManager(nullptr) : nullptr;
   if (!context || (cookies && !manager)) {

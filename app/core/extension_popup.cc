@@ -32,10 +32,11 @@ CefRefPtr<ExtensionPopup> g_current;
 // static
 void ExtensionPopup::Show(const std::string& url,
                           const CefRect& anchor,
-                          const std::string& owner_url) {
+                          const std::string& owner_url,
+                          CefRefPtr<CefRequestContext> context) {
   CEF_REQUIRE_UI_THREAD();
   CloseCurrent();
-  g_current = new ExtensionPopup(url, anchor, owner_url);
+  g_current = new ExtensionPopup(url, anchor, owner_url, context);
   CefWindow::CreateTopLevelWindow(g_current);
 }
 
@@ -49,8 +50,12 @@ void ExtensionPopup::CloseCurrent() {
 
 ExtensionPopup::ExtensionPopup(std::string url,
                                const CefRect& anchor,
-                               std::string owner_url)
-    : url_(std::move(url)), anchor_(anchor), owner_url_(std::move(owner_url)) {}
+                               std::string owner_url,
+                               CefRefPtr<CefRequestContext> context)
+    : url_(std::move(url)),
+      anchor_(anchor),
+      owner_url_(std::move(owner_url)),
+      context_(context) {}
 
 CefRect ExtensionPopup::BoundsForSize(const CefSize& size) const {
   const int w = std::clamp(size.width, kMinWidth, kMaxWidth);
@@ -76,7 +81,7 @@ void ExtensionPopup::OnWindowCreated(CefRefPtr<CefWindow> window) {
   CefRefPtr<CefDictionaryValue> extra = CefDictionaryValue::Create();
   extra->SetString(kPopupForTabKey, owner_url_);
   view_ = CefBrowserView::CreateBrowserView(this, url_, CefBrowserSettings(),
-                                            extra, nullptr, this);
+                                            extra, context_, this);
   window_->AddChildView(view_);
   window_->Show();
   view_->RequestFocus();
@@ -137,7 +142,7 @@ bool ExtensionPopup::OnBeforePopup(
     CefRefPtr<CefDictionaryValue>& extra_info,
     bool* no_javascript_access) {
   // Links opened from the popup become normal Veyra tabs.
-  VeyraWindow::OpenUrlInActiveWindow(target_url.ToString());
+  VeyraWindow::OpenUrlInActiveWindow(target_url.ToString(), context_);
   return true;
 }
 

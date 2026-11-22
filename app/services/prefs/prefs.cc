@@ -61,12 +61,6 @@ bool FromText(int type, const std::string& text, Value* out) {
 
 }  // namespace
 
-// static
-Prefs& Prefs::Get() {
-  static Prefs* prefs = new Prefs();  // Leaked: lives until process exit.
-  return *prefs;
-}
-
 Prefs::Prefs() = default;
 
 Prefs::~Prefs() { Shutdown(); }

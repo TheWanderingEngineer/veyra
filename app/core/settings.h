@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include <string>
+
 #include "include/cef_app.h"
 #include "include/cef_command_line.h"
 
@@ -14,5 +16,11 @@ inline constexpr char kUserDataDirSwitch[] = "veyra-user-data-dir";
 // Fills |settings| with Veyra's defaults (profile location, logging, ...).
 void ConfigureCefSettings(CefSettings& settings,
                           CefRefPtr<CefCommandLine> command_line);
+
+// Removes the Chromium files Veyra replaces (its session restore files and
+// its history databases) from one profile directory. Called for the Default
+// profile at startup and for every other profile before its request context
+// is created.
+void CleanChromiumProfileFiles(const std::string& profile_dir);
 
 }  // namespace veyra

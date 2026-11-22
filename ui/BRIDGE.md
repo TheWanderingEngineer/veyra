@@ -91,7 +91,9 @@ resubscribe in v1, so reload the page if the subscription is ever lost.
     ],
     "activeId": 3,
     "nav": {"canGoBack": true, "canGoForward": false, "loading": false, "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy", "secure": true},
-    "private": false
+    "private": false,
+    "profile": {"id": 1, "name": "Personal", "color": "indigo", "avatar": ""},
+    "profileCount": 2
   }
 }
 ```
@@ -109,6 +111,8 @@ resubscribe in v1, so reload the page if the subscription is ever lost.
 | `nav.secure` | `true` when the connection is secure (valid certificate, no mixed content). Shows the lock. For `http:` URLs the UI shows a "Not secure" info icon; for other schemes a neutral info icon. |
 | `nav.canGoBack` / `canGoForward` / `loading` | Button states. `loading` swaps reload for stop. |
 | `private` | Optional, default `false`. `true` for a private window (INC-001, INC-003): the page sets `<html data-private>`, which applies the private tint from `src/styles/private.css` over any theme (THM-010), shows a "Private window" label and hides the extension buttons (INC-004). Constant for a window's lifetime. |
+| `profile` | Optional (PRF-003): the window's profile, `{"id": number, "name": string, "color": ColorId, "avatar": string}` (types in [`docs/bridge/profiles.md`](../docs/bridge/profiles.md)); `avatar` is `""` (initials) or one emoji. Shown as the avatar button in the footer, which opens the profile switcher. Absent: no profile button. If present, every field is required with the right type, else the snapshot is dropped; an unknown `color` id shows as indigo. Private windows send the profile they were opened from. Send a new snapshot when the profile is renamed, recolored or gets a new avatar. |
+| `profileCount` | Optional, default `1`: number of profiles (a non-negative integer, else the snapshot is dropped). While it is greater than 1 the page sets `<html data-profile-color="<id>">`, which gives the sidebar background a subtle tint of the profile color (`src/styles/profiles.css`); the private tint always wins over it. Send a new snapshot when a profile is added or deleted. |
 
 Rules:
 - Send a full snapshot. The UI replaces its state wholesale and never merges.
@@ -198,3 +202,15 @@ The message router processes queries from one frame in order, so the subscriptio
   Web content cannot reach internal pages, so a site cannot forge the attribute.
 - Feature commands called from a private window carry `BridgeRequest::is_private` (`app/features/feature.h`); for
   example `session.lastSession` answers `available: false` and `session.recentlyClosed` an empty list there.
+
+## 8. Profiles (PRF-001..003, PRF-007)
+
+- Contract: [`docs/bridge/profiles.md`](../docs/bridge/profiles.md) (`profiles.*` commands, `profiles.changed` event).
+  The sidebar calls them with `call()` / `onFeatureEvent()`; the window's own profile comes from `state.profile` and
+  `state.profileCount` (4.1).
+- Footer: the avatar button opens the profile switcher (lazy chunk): `profiles.list` on open and on every
+  `profiles.changed`; a click on another profile sends `profiles.open`; "Add profile" sends
+  `profiles.create {open: true}`; "Manage profiles" sends `tabs.new {url: "veyra://settings/#profiles"}`. The main
+  menu has the same "Manage profiles" entry.
+- `veyra://settings/#profiles` scrolls to the Profiles section (rename, color, avatar, reorder, open, delete, add,
+  startup picker switch). `veyra://profiles/` is the startup profile picker page (`ui/profiles.html`).

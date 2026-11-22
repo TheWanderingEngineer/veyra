@@ -2,6 +2,7 @@
 // CEF message router injects, so the real bridge code path is exercised. Lives in its own lazily
 // imported chunk; it is only loaded when `window.cefQuery` is undefined (never inside CEF).
 // Note: the URL-vs-search decision below only imitates the native side for demo purposes.
+import { mockProfiles, onMockProfilesChanged, profilesMock } from './profiles-mock';
 import type { CefQueryFn, CefQueryRequest, Extension, StateSnapshot, Tab } from './types';
 
 interface MockTab {
@@ -85,6 +86,8 @@ export function createMockCefQuery(): CefQueryFn {
   const urlOf = (t: MockTab) => t.history[t.index] ?? NEW_TAB_URL;
   // `npm run dev` with ?private previews a private window (INC-003).
   const isPrivate = new URLSearchParams(location.search).has('private');
+  // ?profile=2 previews a window of another mock profile (with several profiles: the profile tint, PRF-003).
+  const profileId = Number(new URLSearchParams(location.search).get('profile')) || 1;
 
   function snapshot(): StateSnapshot {
     const active = tabs.find((t) => t.id === activeId);
@@ -109,7 +112,14 @@ export function createMockCefQuery(): CefQueryFn {
         secure: url.startsWith('https:'),
       },
       private: isPrivate,
+      profile: profileOf(),
+      profileCount: mockProfiles().length,
     };
+  }
+
+  function profileOf(): StateSnapshot['profile'] {
+    const p = mockProfiles().find((x) => x.id === profileId) ?? mockProfiles()[0];
+    return p ? { id: p.id, name: p.name, color: p.color, avatar: p.avatar } : null;
   }
 
   function emit(event: object) {
@@ -118,6 +128,10 @@ export function createMockCefQuery(): CefQueryFn {
   }
   const emitState = () => emit({ event: 'state', data: snapshot() });
   const emitExtensions = () => emit({ event: 'extensions', data: { items: EXTENSIONS } });
+  onMockProfilesChanged(() => {
+    emit({ event: 'profiles.changed', data: {} });
+    emitState();
+  });
 
   function load(t: MockTab, ms = 600 + Math.random() * 900) {
     clearTimeout(t.timer);
@@ -265,6 +279,15 @@ export function createMockCefQuery(): CefQueryFn {
       if (msg.cmd === 'events.subscribe') {
         if (req.persistent) subscribers.add(req);
         else req.onFailure(400, 'events.subscribe must be persistent');
+        return;
+      }
+      if (msg.cmd.startsWith('profiles.')) {
+        // Data replies (docs/bridge/profiles.md); every change emits profiles.changed and a new state.
+        try {
+          req.onSuccess(JSON.stringify(profilesMock(msg.cmd, msg.args as Record<string, unknown>, profileId)));
+        } catch (e) {
+          req.onFailure((e as { code?: number }).code ?? 400, (e as Error).message);
+        }
         return;
       }
       const error = handle(msg.cmd, msg.args as Record<string, unknown>);

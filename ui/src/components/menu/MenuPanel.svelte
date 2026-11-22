@@ -49,6 +49,7 @@
     { label: 'Find…', keys: keys('F'), run: () => send('tabs.find', {}) },
   ];
   const app: Entry[] = [
+    { label: 'Manage profiles', run: page('veyra://settings/#profiles') },
     { label: 'Settings', keys: mac ? keys(',') : undefined, run: page('veyra://settings/') },
     { label: 'About Veyra', run: page('veyra://settings/#about') },
     { label: mac ? 'Quit Veyra' : 'Exit', keys: mac ? keys('Q') : undefined, run: () => send('app.quit', {}) },

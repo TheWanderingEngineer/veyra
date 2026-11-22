@@ -21,4 +21,6 @@ CefSize TabWindowSize(CefWindowHandle) { return CefSize(); }
 
 void DestroyTabWindow(CefWindowHandle) {}
 
+void SetWindowAppUserModelId(CefWindowHandle, const std::string&) {}
+
 }  // namespace veyra::platform

@@ -24,7 +24,7 @@ inline constexpr char kNewTabPageUrl[] = "veyra://newtab/";
 
 // Hosts of the internal tab pages. Adding one: add ui/<host>.html too.
 inline constexpr std::string_view kInternalPageHosts[] = {
-    "newtab", "history", "bookmarks", "settings", "downloads"};
+    "newtab", "history", "bookmarks", "settings", "downloads", "profiles"};
 
 // "newtab" for "veyra://newtab/" or "veyra://newtab/x?y#z"; "" if |url| is
 // not an internal tab page (the sidebar host "ui" is not a tab page).

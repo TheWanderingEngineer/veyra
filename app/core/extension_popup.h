@@ -8,6 +8,7 @@
 #include <string>
 
 #include "include/cef_client.h"
+#include "include/cef_request_context.h"
 #include "include/views/cef_browser_view.h"
 #include "include/views/cef_window.h"
 
@@ -24,8 +25,11 @@ class ExtensionPopup : public CefWindowDelegate,
   // to: to its right, top-aligned. Closes any popup already open.
   // |owner_url| is the URL of the tab the popup was opened for (used so the
   // extension sees that tab as "current", see VeyraApp).
+  // |context| is the profile's request context the extension lives in
+  // (null: the global context, i.e. the Default profile).
   static void Show(const std::string& url, const CefRect& anchor,
-                   const std::string& owner_url);
+                   const std::string& owner_url,
+                   CefRefPtr<CefRequestContext> context = nullptr);
   static void CloseCurrent();
 
   // CefWindowDelegate
@@ -87,12 +91,14 @@ class ExtensionPopup : public CefWindowDelegate,
                      bool* is_keyboard_shortcut) override;
 
  private:
-  ExtensionPopup(std::string url, const CefRect& anchor, std::string owner_url);
+  ExtensionPopup(std::string url, const CefRect& anchor, std::string owner_url,
+                 CefRefPtr<CefRequestContext> context);
   CefRect BoundsForSize(const CefSize& size) const;
 
   const std::string url_;
   const CefRect anchor_;
   const std::string owner_url_;
+  CefRefPtr<CefRequestContext> context_;
   CefRefPtr<CefWindow> window_;
   CefRefPtr<CefBrowserView> view_;
   CefRefPtr<CefBrowser> browser_;

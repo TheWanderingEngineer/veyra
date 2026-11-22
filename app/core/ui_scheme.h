@@ -23,11 +23,14 @@ void RegisterUiScheme(CefRawPtr<CefSchemeRegistrar> registrar);
 
 // Installs the resource handlers for veyra://ui/ and the internal tab pages
 // (browser process, UI thread). Without |context|: on the global request
-// context. With a private window's in-memory context (INC-001): on that
-// context, and the HTML of every page it serves is marked private (a
-// `data-private` attribute on <html>, see MarkHtmlPrivate) so internal pages
-// in private windows are tinted from the first paint (INC-003, THM-010).
-void RegisterUiSchemeHandler(CefRefPtr<CefRequestContext> context = nullptr);
+// context (the Default profile). Every other profile's context needs its own
+// registration (PRF-001). With |mark_private| (the private windows'
+// in-memory context, INC-001) the HTML of every page it serves is marked
+// private (a `data-private` attribute on <html>, see MarkHtmlPrivate) so
+// internal pages in private windows are tinted from the first paint
+// (INC-003, THM-010).
+void RegisterUiSchemeHandler(CefRefPtr<CefRequestContext> context = nullptr,
+                             bool mark_private = false);
 
 // True if |url| belongs to the internal UI origin (the sidebar).
 bool IsUiUrl(const std::string& url);

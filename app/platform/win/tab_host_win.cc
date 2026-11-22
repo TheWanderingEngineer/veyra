@@ -2,6 +2,14 @@
 
 #include <windows.h>
 
+#include <objbase.h>
+#include <propidl.h>
+#include <propsys.h>
+#include <shellapi.h>
+#include <shobjidl.h>
+
+#include <cstring>
+
 #include "include/views/cef_display.h"
 
 namespace veyra::platform {
@@ -106,6 +114,29 @@ CefSize TabWindowSize(CefWindowHandle browser_window) {
 
 void DestroyTabWindow(CefWindowHandle browser_window) {
   if (browser_window && IsWindow(browser_window)) DestroyWindow(browser_window);
+}
+
+void SetWindowAppUserModelId(CefWindowHandle window, const std::string& id) {
+  if (!window || id.empty() || id.size() > 127) return;
+  const int len = MultiByteToWideChar(CP_UTF8, 0, id.data(), static_cast<int>(id.size()), nullptr, 0);
+  if (len <= 0) return;
+  IPropertyStore* store = nullptr;
+  if (FAILED(SHGetPropertyStoreForWindow(window, IID_PPV_ARGS(&store))) || !store) return;
+  // PKEY_AppUserModel_ID (propkey.h), spelled out to avoid propsys.lib.
+  static const PROPERTYKEY kAppUserModelId = {
+      {0x9F4C2855, 0x9F79, 0x4B39, {0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3}}, 5};
+  PROPVARIANT value;
+  PropVariantInit(&value);
+  value.vt = VT_LPWSTR;
+  value.pwszVal = static_cast<wchar_t*>(CoTaskMemAlloc((len + 1) * sizeof(wchar_t)));
+  if (value.pwszVal) {
+    MultiByteToWideChar(CP_UTF8, 0, id.data(), static_cast<int>(id.size()), value.pwszVal, len);
+    value.pwszVal[len] = 0;
+    store->SetValue(kAppUserModelId, value);
+    store->Commit();
+  }
+  PropVariantClear(&value);
+  store->Release();
 }
 
 }  // namespace veyra::platform

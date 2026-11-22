@@ -12,6 +12,8 @@
 #include "app/core/extension_popup.h"
 #include "app/core/internal_pages.h"
 #include "app/core/private_browsing.h"
+#include "app/core/profile_hub.h"
+#include "app/core/profile_picker.h"
 #include "app/core/ui_scheme.h"
 #include "app/core/url_input.h"
 #include "app/services/prefs/prefs.h"
@@ -70,6 +72,7 @@ std::vector<CefRefPtr<CefWindow>>& OpenWindows() {
 
 constexpr char kAlloyTabsSwitch[] = "veyra-alloy-tabs";
 constexpr char kPrivateTestSwitch[] = "veyra-private-test";
+constexpr char kProfileTestSwitch[] = "veyra-profile-test";
 
 // Window activation order (VeyraWindow::last_active_seq_).
 int64_t g_activation_seq = 0;
@@ -99,15 +102,21 @@ int CookieControlsMode(CefRefPtr<CefRequestContext> context) {
   return value && value->GetType() == VTYPE_INT ? value->GetInt() : -1;
 }
 
-// The settings feature applies the theme to the global context only. Private
-// windows follow its light/dark mode (not its accent color: Chrome's own UI
+// The settings feature applies the theme to its profile's context only.
+// Private windows follow the light/dark mode of the profile they were opened
+// from (the global context by default; not its accent color: Chrome's own UI
 // in private tabs keeps the default color, the sidebar shows the private
 // tint). Synced when the context is initialized, when a private window opens
 // and whenever one is activated, so theme changes reach open private windows.
-void SyncPrivateColorScheme() {
-  CefRefPtr<CefRequestContext> global = CefRequestContext::GetGlobalContext();
-  if (!g_private_context || !global) return;
-  const cef_color_variant_t mode = global->GetChromeColorSchemeMode();
+CefRefPtr<CefRequestContext> g_private_theme_source;
+
+void SyncPrivateColorScheme(CefRefPtr<CefRequestContext> source = nullptr) {
+  if (source) g_private_theme_source = source;
+  CefRefPtr<CefRequestContext> from = g_private_theme_source
+                                          ? g_private_theme_source
+                                          : CefRequestContext::GetGlobalContext();
+  if (!g_private_context || !from) return;
+  const cef_color_variant_t mode = from->GetChromeColorSchemeMode();
   if (g_private_context->GetChromeColorSchemeMode() != mode) {
     g_private_context->SetChromeColorScheme(mode, 0);
   }
@@ -137,7 +146,8 @@ class PrivateContextHandler : public CefRequestContextHandler {
   IMPLEMENT_REFCOUNTING(PrivateContextHandler);
 };
 
-CefRefPtr<CefRequestContext> AcquirePrivateContext() {
+CefRefPtr<CefRequestContext> AcquirePrivateContext(
+    CefRefPtr<CefRequestContext> theme_source) {
   CEF_REQUIRE_UI_THREAD();
   if (!g_private_context) {
     CefRequestContextSettings settings;  // Empty cache_path: in memory only.
@@ -147,9 +157,11 @@ CefRefPtr<CefRequestContext> AcquirePrivateContext() {
     // Scheme handlers are per context: without this the new tab page (and
     // every veyra:// page) would not load in private windows. Registered
     // right away so it is queued before the first browser of the context.
-    if (g_private_context) RegisterUiSchemeHandler(g_private_context);
+    if (g_private_context) {
+      RegisterUiSchemeHandler(g_private_context, /*mark_private=*/true);
+    }
   }
-  SyncPrivateColorScheme();
+  SyncPrivateColorScheme(theme_source);
   ++g_private_window_count;
   return g_private_context;
 }
@@ -161,6 +173,7 @@ void ReleasePrivateContext() {
   // destroyed): drop the context so CEF discards the private profile.
   if (g_private_context) g_private_context->ClearSchemeHandlerFactories();
   g_private_context = nullptr;
+  g_private_theme_source = nullptr;
   VLOG(1) << "private: last private window closed, context released";
 }
 
@@ -225,10 +238,57 @@ bool IsSecureUrl(const std::string& url) {
 
 // static
 void VeyraWindow::Create(std::vector<std::string> urls, int active_index,
-                         bool is_private) {
+                         bool is_private, int64_t profile_id) {
   CEF_REQUIRE_UI_THREAD();
   CefWindow::CreateTopLevelWindow(
-      new VeyraWindow(std::move(urls), active_index, is_private));
+      new VeyraWindow(std::move(urls), active_index, is_private, profile_id));
+}
+
+// static
+VeyraWindow* VeyraWindow::NormalWindowOf(BrowserProfile* profile) {
+  VeyraWindow* best = nullptr;
+  for (VeyraWindow* w : AllWindows()) {
+    if (w->profile_ != profile || w->is_private_ || !w->window_ || w->closing_) {
+      continue;
+    }
+    if (!best || w->last_active_seq_ > best->last_active_seq_) best = w;
+  }
+  return best;
+}
+
+// static
+bool VeyraWindow::FocusProfileWindow(BrowserProfile* profile) {
+  VeyraWindow* best = NormalWindowOf(profile);
+  if (!best) return false;
+  if (best->window_->IsMinimized()) best->window_->Restore();
+  best->window_->Activate();
+  return true;
+}
+
+// static
+void VeyraWindow::CloseProfileWindows(BrowserProfile* profile) {
+  const auto windows = AllWindows();  // Copy: closing mutates the list.
+  for (VeyraWindow* w : windows) {
+    if (w->profile_ == profile && w->window_ && !w->closing_) w->window_->Close();
+  }
+}
+
+// static
+void VeyraWindow::OnProfilesChanged() {
+  for (VeyraWindow* w : AllWindows()) {
+    w->UpdateWindowTitle();
+    w->PushState();
+    w->BroadcastEvent("profiles.changed", CefDictionaryValue::Create());
+  }
+}
+
+// static
+void VeyraWindow::QuitIfIdle() {
+  ProfileHub& hub = ProfileHub::Get();
+  if (hub.TotalWindowCount() > 0 || ProfilePicker::IsOpen()) return;
+  // Every profile's features finish their writes before CEF shuts down.
+  hub.Shutdown();
+  CefQuitMessageLoop();
 }
 
 // static
@@ -240,22 +300,33 @@ bool VeyraWindow::IsPrivateContext(CefRefPtr<CefRequestContext> context) {
 void VeyraWindow::CloseAll() {
   CEF_REQUIRE_UI_THREAD();
   // Every window closes now: features keep the whole session, not just the
-  // last window to close.
-  FeatureRegistry::Get().ForEach([](Feature& f) { f.OnQuitRequested(); });
+  // last window to close, and every profile with windows is restored at the
+  // next start.
+  ProfileHub::Get().OnQuitRequested();
+  ProfilePicker::CloseCurrent();
   const auto windows = OpenWindows();  // Copy: Close() mutates the list.
   for (const auto& window : windows) window->Close();
 }
 
 // static
 bool VeyraWindow::OpenUrlInActiveWindow(const std::string& url,
-                                        bool is_private) {
+                                        CefRefPtr<CefRequestContext> context) {
   CEF_REQUIRE_UI_THREAD();
   if (url.empty() || IsVeyraUrl(url)) return false;
   // Most recently active window of the same kind: a private page must never
-  // open in a normal window (it would be recorded) and vice versa.
+  // open in a normal window (it would be recorded) and vice versa, and a
+  // profile's page stays in that profile (PRF-001).
+  const bool is_private = IsPrivateContext(context);
+  BrowserProfile* profile = nullptr;
+  if (!is_private) {
+    profile = context ? ProfileHub::Get().ForContext(context)
+                      : ProfileHub::Get().Default();
+    if (!profile) return false;
+  }
   VeyraWindow* win = nullptr;
   for (VeyraWindow* w : AllWindows()) {
     if (w->is_private_ != is_private || !w->window_ || w->closing_) continue;
+    if (!is_private && w->profile_ != profile) continue;
     if (!win || w->last_active_seq_ > win->last_active_seq_) win = w;
   }
   if (!win) return false;
@@ -271,23 +342,36 @@ void VeyraWindow::OnWindowActivationChanged(CefRefPtr<CefWindow> window,
   if (active) {
     g_active_window = this;
     last_active_seq_ = ++g_activation_seq;
-    if (is_private_) SyncPrivateColorScheme();
+    if (is_private_) SyncPrivateColorScheme(profile_->context());
     RefreshExtensions(/*force=*/false);
   }
 }
 
 VeyraWindow::VeyraWindow(std::vector<std::string> urls, int active_index,
-                         bool is_private)
+                         bool is_private, int64_t profile_id)
     : window_id_(g_next_window_id++),
       initial_urls_(std::move(urls)),
       initial_active_index_(active_index),
       is_private_(is_private) {
+  // The profile is loaded (features started) before its first window, and
+  // counted from now on so it cannot unload while this window is created.
+  ProfileHub& hub = ProfileHub::Get();
+  profile_ = hub.EnsureLoaded(profile_id > 0 ? profile_id
+                                             : profiles::kDefaultProfileId);
+  if (!profile_) profile_ = hub.EnsureLoaded(profiles::kDefaultProfileId);
+  hub.OnWindowOpened(profile_, is_private_);
+  profile_dir_ = profile_->cache_path();
   // Taken before any tab exists; released in OnWindowDestroyed.
-  if (is_private_) request_context_ = AcquirePrivateContext();  router_ = CefMessageRouterBrowserSide::Create(UiBridgeConfig());
+  if (is_private_) {
+    request_context_ = AcquirePrivateContext(profile_->context());
+  } else {
+    request_context_ = profile_->tab_context();
+  }
+  router_ = CefMessageRouterBrowserSide::Create(UiBridgeConfig());
   router_->AddHandler(this, /*first=*/true);
   alloy_tabs_ =
       CefCommandLine::GetGlobalCommandLine()->HasSwitch(kAlloyTabsSwitch);
-  FeatureRegistry::Get().ForEach([this](Feature& f) {
+  Features().ForEach([this](Feature& f) {
     if (!download_handler_) download_handler_ = f.GetDownloadHandler();
     if (!resource_request_handler_) {
       resource_request_handler_ = f.GetResourceRequestHandler();
@@ -300,6 +384,13 @@ CefRefPtr<CefDownloadHandler> VeyraWindow::GetDownloadHandler() {
   return this;
 }
 
+FeatureRegistry& VeyraWindow::Features() { return profile_->features(); }
+
+std::string VeyraWindow::Resolve(std::string_view text) const {
+  // Typed text searches with this window's profile's engine (OMN-005).
+  return ResolveNavigationInput(text, profile_->search_template());
+}
+
 // ---------------------------------------------------------------------------
 // Window
 
@@ -310,7 +401,7 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
   ++g_window_count;
   AllWindows().push_back(this);
   OpenWindows().push_back(window);
-  window_->SetTitle(WindowTitle("", is_private_));
+  UpdateWindowTitle();
   // Fold mark for the title bar (16 px) and taskbar / Alt+Tab (32+ px).
   if (auto icon = LoadIcon({{1.0f, "icon-16.png"}, {2.0f, "icon-32.png"}})) {
     window_->SetWindowIcon(icon);
@@ -325,10 +416,6 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
                                                nullptr, nullptr,
                                                ui_view_delegate_);
   tab_area_ = CefPanel::CreatePanel(new TabAreaDelegate(this));
-  if (CefRefPtr<CefRequestContext> context =
-          CefRequestContext::GetGlobalContext()) {
-    profile_dir_ = context->GetCachePath().ToString();
-  }
 
   CefBoxLayoutSettings box;
   box.horizontal = true;
@@ -340,6 +427,13 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
 
   window_->Show();
   window_->Layout();
+  // PRF-004: windows of other profiles get their own taskbar group.
+  if (!profile_->is_default()) {
+    if (const profiles::Profile* entry = profile_->entry()) {
+      platform::SetWindowAppUserModelId(window_->GetWindowHandle(),
+                                        "Veyra.Browser.Profile." + entry->dir);
+    }
+  }
   // The native container needs the top-level window handle (valid once shown).
   tab_container_ = platform::TabContainer::Create(window_->GetWindowHandle());
   if (!tab_container_) {
@@ -365,7 +459,7 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
     // Already populated above.
   } else if (cl->HasSwitch("veyra-start-url")) {
     const std::string resolved =
-        ResolveNavigationInput(cl->GetSwitchValue("veyra-start-url").ToString());
+        Resolve(cl->GetSwitchValue("veyra-start-url").ToString());
     if (!resolved.empty() && !IsUiUrl(resolved)) start_url = resolved;
   }
   if (tabs_.empty()) NewTab(start_url, /*activate=*/true);
@@ -375,7 +469,7 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
     size_t pos = 0;
     while (pos <= list.size()) {
       const size_t end = std::min(list.find('|', pos), list.size());
-      const std::string url = ResolveNavigationInput(list.substr(pos, end - pos));
+      const std::string url = Resolve(list.substr(pos, end - pos));
       if (!url.empty() && !IsUiUrl(url)) NewTab(url, /*activate=*/false);
       pos = end + 1;
     }
@@ -396,6 +490,13 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
                        base::BindOnce(&VeyraWindow::RunPrivateTestStep,
                                       CefRefPtr<VeyraWindow>(this), 0),
                        10000);
+  }
+  if (cl->HasSwitch(kProfileTestSwitch) && !is_private_ && g_window_count == 1) {
+    LOG(WARNING) << "PROFILETEST start";
+    CefPostDelayedTask(TID_UI,
+                       base::BindOnce(&VeyraWindow::RunProfileTestStep,
+                                      CefRefPtr<VeyraWindow>(this), 0),
+                       3000);
   }
 }
 
@@ -840,14 +941,17 @@ void VeyraWindow::OnWindowDestroyed(CefRefPtr<CefWindow> window) {
     request_context_ = nullptr;
     ReleasePrivateContext();  // INC-002 when this was the last private window.
   }
+  // A profile's context must not outlive its windows (the profile unloads).
+  request_context_ = nullptr;
+  download_handler_ = nullptr;
   const bool last = --g_window_count == 0;
-  NotifyFeatures([&](Feature& f) { f.OnWindowClosed(window_id_, last); });
-  if (last) {
-    // Features finish their writes before CEF shuts down.
-    FeatureRegistry::Get().ShutdownAll();
-    prefs::Prefs::Get().Shutdown();
-    CefQuitMessageLoop();
-  }
+  // The profile's last window: its features keep it in the profile's session
+  // and shut down (writes finished) before its context is released.
+  ProfileHub& hub = ProfileHub::Get();
+  const bool profile_last = hub.OnWindowClosed(profile_, is_private_, last);
+  NotifyFeatures([&](Feature& f) { f.OnWindowClosed(window_id_, profile_last); });
+  if (profile_last) hub.Unload(profile_);
+  if (last) QuitIfIdle();
 }
 
 bool VeyraWindow::CanClose(CefRefPtr<CefWindow> window) {
@@ -978,7 +1082,13 @@ void VeyraWindow::ActivateTab(int id) {
 void VeyraWindow::UpdateWindowTitle() {
   if (!window_) return;
   const Tab* tab = ActiveTab();
-  window_->SetTitle(WindowTitle(tab ? tab->title : std::string(), is_private_));
+  std::string title = WindowTitle(tab ? tab->title : std::string(), is_private_);
+  // PRF-003: which profile the window belongs to, once there are several.
+  const profiles::Profile* entry = profile_->entry();
+  if (entry && ProfileHub::Get().store().profiles().size() > 1) {
+    title += " - " + entry->name;
+  }
+  window_->SetTitle(title);
 }
 
 void VeyraWindow::ZoomActiveTab(int delta) {
@@ -1072,7 +1182,7 @@ void VeyraWindow::EraseTab(int id) {
 }
 
 void VeyraWindow::Navigate(const std::string& text) {
-  const std::string url = ResolveNavigationInput(text);
+  const std::string url = Resolve(text);
   if (url.empty()) return;
   Tab* tab = ActiveTab();
   if (!tab) {
@@ -1345,10 +1455,10 @@ bool VeyraWindow::OnPreKeyEvent(CefRefPtr<CefBrowser> browser,
         // INC-001). Consumed here, before Chrome-style tabs would open a
         // Chrome window of their own.
         CefPostTask(TID_UI, base::BindOnce(
-                                [](bool is_private) {
-                                  VeyraWindow::Create({}, 0, is_private);
+                                [](bool is_private, int64_t profile) {
+                                  VeyraWindow::Create({}, 0, is_private, profile);
                                 },
-                                shift));
+                                shift, profile_->id()));
         return true;
       case 'W': CloseTab(active_tab_id_); return true;
       case 'L': FocusAddressField(); return true;
@@ -1554,8 +1664,19 @@ bool VeyraWindow::OnQuery(CefRefPtr<CefBrowser> browser,
     return true;
   }
 
-  // Feature commands ("history.search", ...).
-  Feature* feature = FeatureRegistry::Get().FindForCommand(cmd);
+  // The process-wide profile list (docs/bridge/profiles.md).
+  if (cmd.rfind("profiles.", 0) == 0) {
+    if (persistent || (page_host != kUiHost &&
+                       !ProfileHub::AllowCommandFromPage(page_host, cmd))) {
+      callback->Failure(403, "forbidden");
+      return true;
+    }
+    ProfileHub::Get().HandleCommand(cmd, args, profile_, callback);
+    return true;
+  }
+
+  // Feature commands ("history.search", ...) go to this window's profile.
+  Feature* feature = Features().FindForCommand(cmd);
   if (!feature) {
     callback->Failure(404, "unknown command");
     return true;
@@ -1617,8 +1738,7 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
     if (cmd == "nav.go") {
       // Navigates the calling tab (e.g. the new tab page's search box).
       const std::string text = string_arg("text");
-      const std::string url = text.size() <= 8192 ? ResolveNavigationInput(text)
-                                                  : std::string();
+      const std::string url = text.size() <= 8192 ? Resolve(text) : std::string();
       if (url.empty() || IsVeyraUrl(url) || !calling_tab->browser) {
         callback->Failure(400, "invalid url");
         return true;
@@ -1627,7 +1747,7 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
       calling_tab->browser->GetMainFrame()->LoadURL(url);
       PushState();
     } else if (cmd == "tabs.new") {
-      const std::string url = ResolveNavigationInput(string_arg("url"));
+      const std::string url = Resolve(string_arg("url"));
       if (url.empty() || IsUiUrl(url)) {
         callback->Failure(400, "invalid url");
         return true;
@@ -1662,7 +1782,7 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
     if (active && active->browser) active->browser->StopLoad();
   } else if (cmd == "tabs.new") {
     const std::string url = string_arg("url");
-    const std::string resolved = url.empty() ? kNewTabUrl : ResolveNavigationInput(url);
+    const std::string resolved = url.empty() ? kNewTabUrl : Resolve(url);
     NewTab(resolved.empty() || IsUiUrl(resolved) ? kNewTabUrl : resolved, true);
     if (url.empty()) FocusAddressField();
   } else if (cmd == "tabs.activate") {
@@ -1673,8 +1793,10 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
     // In a fresh task: the reply goes out first (WIN-001, INC-001).
     const bool is_private = cmd == "window.newPrivate";
     CefPostTask(TID_UI, base::BindOnce(
-                            [](bool p) { VeyraWindow::Create({}, 0, p); },
-                            is_private));
+                            [](bool p, int64_t profile) {
+                              VeyraWindow::Create({}, 0, p, profile);
+                            },
+                            is_private, profile_->id()));
   } else if (cmd == "tabs.zoom") {
     // {"delta": -1|1} zooms out/in one Chrome step, {"reset": true} resets.
     const bool reset = args->GetType("reset") == VTYPE_BOOL && args->GetBool("reset");
@@ -1778,18 +1900,25 @@ TabInfo VeyraWindow::MakeTabInfo(const Tab& tab) const {
 // ---------------------------------------------------------------------------
 // FeatureHost (app/features/feature.h)
 
+// One per profile: everything is scoped to the windows of |profile_|
+// (private windows opened from it included).
 class WindowFeatureHost : public FeatureHost {
  public:
-  prefs::Prefs& Prefs() override { return prefs::Prefs::Get(); }
+  explicit WindowFeatureHost(BrowserProfile* profile) : profile_(profile) {}
+
+  prefs::Prefs& Prefs() override { return profile_->prefs(); }
+
+  CefRefPtr<CefRequestContext> RequestContext() const override {
+    return profile_->context();
+  }
+
+  void SetSearchTemplate(const std::string& search_template) override {
+    profile_->set_search_template(search_template);
+  }
 
   std::string DataDir() const override {
-    std::string dir;
-    if (CefRefPtr<CefRequestContext> context =
-            CefRequestContext::GetGlobalContext()) {
-      dir = context->GetCachePath().ToString();
-    }
+    const std::string dir = profile_->data_dir();
     if (dir.empty()) return {};
-    dir += "/Veyra";
     std::error_code ec;
     std::filesystem::create_directories(std::filesystem::u8path(dir), ec);
     if (ec) LOG(ERROR) << "Cannot create " << dir << ": " << ec.message();
@@ -1799,7 +1928,7 @@ class WindowFeatureHost : public FeatureHost {
   void Broadcast(const std::string& event,
                  CefRefPtr<CefDictionaryValue> data) override {
     CEF_REQUIRE_UI_THREAD();
-    for (VeyraWindow* win : AllWindows()) win->BroadcastEvent(event, data);
+    for (VeyraWindow* win : Windows()) win->BroadcastEvent(event, data);
   }
 
   void OpenUrl(const std::string& url, OpenDisposition disposition,
@@ -1810,7 +1939,7 @@ class WindowFeatureHost : public FeatureHost {
     // tab stay in its private window (INC-001).
     VeyraWindow* tab_window = nullptr;
     VeyraWindow::Tab* tab = nullptr;
-    for (VeyraWindow* w : AllWindows()) {
+    for (VeyraWindow* w : Windows()) {
       if (VeyraWindow::Tab* t = tab_id ? w->FindTabById(tab_id) : nullptr) {
         tab_window = w;
         tab = t;
@@ -1821,12 +1950,20 @@ class WindowFeatureHost : public FeatureHost {
       tab_window = nullptr;
     }
     if (disposition == OpenDisposition::kNewWindow) {
-      VeyraWindow::Create({url}, 0, tab_window && tab_window->is_private_);
+      VeyraWindow::Create({url}, 0, tab_window && tab_window->is_private_,
+                          profile_->id());
       return;
     }
-    VeyraWindow* win = tab_window ? tab_window : g_active_window;
+    // Otherwise the profile's most recently active window.
+    VeyraWindow* win = tab_window;
+    if (!win) {
+      for (VeyraWindow* w : Windows()) {
+        if (!w->window_ || w->closing_) continue;
+        if (!win || w->last_active_seq_ > win->last_active_seq_) win = w;
+      }
+    }
     if (!win || !win->window_) {
-      VeyraWindow::Create({url}, 0);
+      VeyraWindow::Create({url}, 0, false, profile_->id());
       return;
     }
     if (disposition == OpenDisposition::kCurrentTab) {
@@ -1850,12 +1987,12 @@ class WindowFeatureHost : public FeatureHost {
   void OpenWindow(const std::vector<std::string>& urls, int active_index,
                   bool is_private) override {
     CEF_REQUIRE_UI_THREAD();
-    VeyraWindow::Create(urls, active_index, is_private);
+    VeyraWindow::Create(urls, active_index, is_private, profile_->id());
   }
 
   void CloseTab(int tab_id) override {
     CEF_REQUIRE_UI_THREAD();
-    for (VeyraWindow* win : AllWindows()) {
+    for (VeyraWindow* win : Windows()) {
       if (win->FindTabById(tab_id)) {
         win->CloseTab(tab_id);
         return;
@@ -1865,7 +2002,7 @@ class WindowFeatureHost : public FeatureHost {
 
   void ActivateTab(int tab_id) override {
     CEF_REQUIRE_UI_THREAD();
-    for (VeyraWindow* win : AllWindows()) {
+    for (VeyraWindow* win : Windows()) {
       if (win->FindTabById(tab_id)) {
         win->ActivateTab(tab_id);
         if (win->window_) win->window_->Activate();
@@ -1876,7 +2013,7 @@ class WindowFeatureHost : public FeatureHost {
 
   bool FindTabByBrowserId(int browser_id, TabInfo* out) const override {
     CEF_REQUIRE_UI_THREAD();
-    for (VeyraWindow* win : AllWindows()) {
+    for (VeyraWindow* win : Windows()) {
       for (const auto& tab : win->tabs_) {
         if (tab->browser && tab->browser->GetIdentifier() == browser_id) {
           if (out) *out = win->MakeTabInfo(*tab);
@@ -1889,19 +2026,30 @@ class WindowFeatureHost : public FeatureHost {
 
   std::vector<TabInfo> AllTabs() const override {
     std::vector<TabInfo> out;
-    for (VeyraWindow* win : AllWindows()) {
+    for (VeyraWindow* win : Windows()) {
       for (const auto& tab : win->tabs_) {
         if (!tab->closing) out.push_back(win->MakeTabInfo(*tab));
       }
     }
     return out;
   }
+
+ private:
+  // This profile's windows, in creation order.
+  std::vector<VeyraWindow*> Windows() const {
+    std::vector<VeyraWindow*> out;
+    for (VeyraWindow* w : AllWindows()) {
+      if (w->profile_ == profile_) out.push_back(w);
+    }
+    return out;
+  }
+
+  BrowserProfile* const profile_;
 };
 
 // static
-FeatureHost& VeyraWindow::GetFeatureHost() {
-  static WindowFeatureHost host;
-  return host;
+std::unique_ptr<FeatureHost> VeyraWindow::CreateFeatureHost(BrowserProfile* profile) {
+  return std::make_unique<WindowFeatureHost>(profile);
 }
 
 void VeyraWindow::PushEvent(const std::string& name,
@@ -1948,6 +2096,12 @@ void VeyraWindow::PushState() {
   data->SetDictionary("nav", nav);
   // Private windows (INC-003): the sidebar shows the private tint and label.
   data->SetBool("private", is_private_);
+  // PRF-003: the window's profile (avatar button, tint) and how many exist.
+  ProfileHub& hub = ProfileHub::Get();
+  if (CefRefPtr<CefDictionaryValue> profile = hub.StateFor(profile_)) {
+    data->SetDictionary("profile", profile);
+  }
+  data->SetInt("profileCount", static_cast<int>(hub.store().profiles().size()));
   PushEvent("state", data);
 }
 
@@ -2036,7 +2190,8 @@ void VeyraWindow::OpenExtensionPopup(const std::string& id) {
   if (active && active->browser) {
     owner_url = active->browser->GetMainFrame()->GetURL().ToString();
   }
-  ExtensionPopup::Show(it->popup_url, anchor, owner_url);
+  // The extension lives in this window's profile (its own extension set).
+  ExtensionPopup::Show(it->popup_url, anchor, owner_url, request_context_);
 }
 
 }  // namespace veyra
