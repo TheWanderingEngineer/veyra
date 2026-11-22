@@ -1,0 +1,172 @@
+# Release pipeline and update signing
+
+How a Veyra release is built, signed, packaged and published, and how the update signing key is handled.
+Covers UPD-001..UPD-011 (Windows; macOS planned), PLT-006, OSW-009. Design and decisions:
+`docs/adr/0004-updates-installer-signing.md`. Client bridge: `docs/bridge/update.md`.
+
+Status (2026-11-22): everything below works on Windows 11 against a local feed (`tests/update/update_e2e.ps1`).
+**Not done yet:** the real signing key (the committed key is a placeholder, so release builds reject every update),
+the feed host on the mini PC, OS code signing (Q-05), macOS (Sparkle 2).
+
+## Overview
+
+```
+tools/release/release.ps1                 one command for a release (wraps the steps below)
+  1. tools/build.ps1 -Preset win-x64-release  build (UI bundle + browser + launcher + release tool) + unit tests
+  2. self-test                                 veyra.exe --veyra-self-test (fresh temp profile)
+  3. tools/release/package.ps1                 version folder -> package zip -> signed manifest -> installer
+  4. tools/release/publish.ps1                 copy dist/feed/ to the feed host (mini PC over Tailscale)
+```
+
+UPD-009 lists "OS-sign" and "notarize" between build and package: skipped while builds are unsigned (UPD-010).
+
+## Version
+
+`project(veyra VERSION MAJOR.MINOR.PATCH)` in the top-level `CMakeLists.txt` is the only place the version is
+written (UPD-008). CMake generates `out/<preset>/generated/veyra_build_config.h`; the about page (`veyra://about`
+= Settings → About), the update client, `veyra_release_tool version` and the package/installer names use it. Bump
+it in its own commit before a release. Versions only ever increase: clients never install an older or equal
+version, and a version that was rolled back on a machine is never installed there again, so a broken release is
+fixed by a new PATCH version, never by re-publishing the same number.
+
+## Signing key
+
+One Ed25519 key pair signs manifests and packages for every channel.
+
+Generate it once, on a trusted machine, **outside the repository**:
+
+```powershell
+# after a build (veyra_release_tool.exe is next to veyra.exe)
+out\win-x64-release\app\Release\veyra_release_tool.exe keygen `
+  --secret X:\veyra-keys\update-signing.key `
+  --public resources\update\update_public_key.txt
+```
+
+- `update-signing.key` is the private key (`ed25519-secret:<hex>`). Keep it on an encrypted removable drive (or as
+  a password-manager attachment) plus one offline backup. It never goes into the repository, the build folders,
+  cloud sync folders or CI. `.gitignore` is not a protection: do not create it inside the checkout at all.
+- `resources/update/update_public_key.txt` (`ed25519:<hex>`, replacing the `PLACEHOLDER` line) is committed; the
+  build embeds it (`cmake/UpdateDeps.cmake` -> `VEYRA_UPDATE_PUBLIC_KEYS`). Builds made before that commit cannot
+  verify anything signed by the new key: the first build with the real key must be installed with its installer.
+- Placeholder behaviour (now): no trusted key, every manifest/package/installer payload is rejected, Settings →
+  Updates says "this build has no update signing key".
+- Rotation: add the new key as a second `ed25519:` line, release a version signed with the **old** key, then sign
+  with the new key and drop the old line in a later release.
+- If the private key is lost: publish nothing more under it; install a build with a new public key by hand on each
+  machine (there is no other recovery, by design).
+- If it leaks: treat every install as compromised until a build with a new key is installed by hand.
+- Test keys: `tests/update/update_e2e.ps1` generates a throw-away key per run. Only builds configured with
+  `VEYRA_UPDATE_TEST_HOOKS=ON` (presets `win-x64-dev`, `win-x64-debug`, `mac-arm64-debug`) accept the extra key file
+  (`--veyra-update-test-key`), the version override and the fast test schedule; `win-x64-release` and
+  `mac-arm64-release` compile that code out. `package.ps1` warns when packaging a test-hook build: never publish one.
+
+## Building and packaging (Windows)
+
+```powershell
+powershell -File tools/release/release.ps1 -SecretKey X:\veyra-keys\update-signing.key -Channel stable `
+  -NotesFile release-notes.txt [-Critical]
+```
+
+or step by step:
+
+```powershell
+powershell -File tools/build.ps1 -Preset win-x64-release
+powershell -File tools/release/package.ps1 -SecretKey X:\veyra-keys\update-signing.key -Channel stable -NotesFile notes.txt
+```
+
+`package.ps1` output in `dist/`:
+
+| File | What |
+|---|---|
+| `dist/feed/windows-x64/veyra-<v>-windows-x64.zip` | update package: zip (deflate) of one `app\<v>\` folder (browser, CEF, resources, `THIRD_PARTY_NOTICES.md`); reproducible (sorted entries, fixed time stamps) |
+| `dist/feed/windows-x64/<channel>.json` | signed manifest for that channel |
+| `dist/veyra-setup-<v>.exe` | per-user installer: launcher + package + signed trailer |
+
+The version folder excludes build-only files (`*.pdb`, `*.lib`, `veyra_set_icon.exe`, the release tool); the
+launcher (`veyra_launcher.exe` in the build folder) becomes `veyra.exe` in the install root. `package.ps1` checks
+its own output with `veyra_release_tool verify` (with the embedded key, or `-PublicKey`).
+
+### Release notes (UPD-007)
+
+`-NotesFile` is plain text (≤ 8 KB including the header `package.ps1` adds: Veyra, CEF and Chromium versions).
+Use `tools/release/release-notes-template.txt`: changes, security fixes (with CVE IDs from the Chromium release),
+known gaps, status changes (Experimental → Implemented). The notes are inside the signed manifest and shown in
+Settings → Updates.
+
+### Critical releases (SEC-043)
+
+`-Critical` marks the manifest: clients show a warning-coloured "Restart to install security update" prompt in the
+sidebar besides the menu item. Use it for Chromium security releases fixing High/Critical issues (7-day SLA) and
+for in-the-wild exploits (72 hours). CEF upgrade procedure (UPD-011): new CEF branch -> pin in
+`cmake/cef_version.cmake` -> build -> full test suite (unit, self-test, profile test, Shields and privacy scripts,
+update e2e) -> Dev channel for at least 2 days (unless emergency) -> Stable.
+
+## Manifest and package format
+
+See ADR-0004 decision 6 and `app/services/update/manifest.h`. In short:
+
+```
+veyra-signed-manifest-v1 <key id> <base64 Ed25519 signature over "veyra-manifest-v1\n" + JSON>
+{ "format": 1, "product": "veyra", "platform": "windows-x64", "channel": "stable", "version": "0.2.0",
+  "cef": "...", "chromium": "...", "published": "2026-11-22T10:00:00Z", "critical": false, "notes": "...",
+  "package": { "file": "veyra-0.2.0-windows-x64.zip", "size": 200710282, "sha256": "...", "signature": "..." } }
+```
+
+`veyra_release_tool` (built with the browser) writes and verifies exactly what the client checks:
+
+```
+veyra_release_tool version | build-info
+veyra_release_tool keygen --secret <file> --public <file> [--force]
+veyra_release_tool package --dir <version folder> --out <zip>
+veyra_release_tool manifest --secret <file> --package <zip> --version X.Y.Z --channel stable|dev
+    --cef <v> --chromium <v> [--notes-file <txt>] [--published <ISO>] [--critical] --out <file>
+veyra_release_tool verify --manifest <file> [--package <zip>] [--public <file>] [--channel stable|dev]
+veyra_release_tool make-installer --launcher <exe> --package <zip> --secret <file> --version X.Y.Z --out <exe>
+veyra_release_tool hash --file <file>
+```
+
+## Publishing (UPD-005)
+
+The feed is static files on the mini PC, reachable only over Tailscale (no credentials, nothing exposed to the
+internet), e.g. a small static-file container in the sync server's Docker Compose stack serving `/srv/veyra-feed`:
+
+```
+/srv/veyra-feed/windows-x64/stable.json
+/srv/veyra-feed/windows-x64/dev.json
+/srv/veyra-feed/windows-x64/veyra-<v>-windows-x64.zip
+```
+
+```powershell
+powershell -File tools/release/publish.ps1 -FeedDir dist\feed -Target user@veyra-mini:/srv/veyra-feed
+```
+
+`publish.ps1` copies the package first and the manifest last (clients never see a manifest whose package is not
+there yet). Keep the previous package on the server until clients have moved on. Clients are pointed at the feed
+in Settings → Updates → Update server (e.g. `http://veyra-mini.<tailnet>.ts.net:8080/`), or by building with
+`-DVEYRA_UPDATE_DEFAULT_FEED=<url>`. Plain HTTP inside the tailnet is acceptable (WireGuard encrypts it and the
+Ed25519 signatures are the trust anchor); HTTPS with Tailscale certificates works as well.
+**Not tested yet:** the mini PC host and `publish.ps1` against it (the box is not set up).
+
+## Installing, updating, uninstalling (what users see)
+
+- Install: run `veyra-setup-<v>.exe` (no admin; SmartScreen warns while builds are unsigned). Installs into
+  `%LOCALAPPDATA%\Programs\Veyra`, adds Start menu → Veyra and an "Apps & features" entry, starts Veyra.
+- Update: automatic once an update server is set. When a version is ready, the main menu shows "Restart to update"
+  (dot on the menu button); Settings → Updates shows status, channel, release notes, "Check now".
+- Rollback: if a new version fails to start 3 times in a row (no 30 s of uptime and no clean exit), the launcher
+  goes back to the previous version and never installs the failed one again (`launcher.log` in the install root).
+- Uninstall: "Apps & features" → Veyra, or `%LOCALAPPDATA%\Programs\Veyra\veyra.exe --uninstall`. Browsing data
+  (`%LOCALAPPDATA%\Veyra\User Data`) is kept unless you answer yes to the second question
+  (`--uninstall --quiet --delete-user-data` for scripts).
+
+## Tests
+
+```powershell
+# unit tests (part of tools/build.ps1): update_* suites
+out\win-x64-dev\tests\unit\veyra_unit_tests.exe --gtest_filter=Update*
+# end-to-end, needs a dev/debug build (test hooks) and node.js; ~6 minutes, ~1.5 GB temporary disk
+powershell -File tests/update/update_e2e.ps1 -ExePath <abs path>\out\win-x64-dev\app\Release\veyra.exe -WorkDir $env:TEMP\veyra-update-e2e
+```
+
+The e2e test never touches the real install location, profile or uninstall entries: it uses a temp install root,
+temp user data, a temp shortcut folder and the HKCU key `Software\VeyraTest\Uninstall\VeyraE2E` (removed at the end).

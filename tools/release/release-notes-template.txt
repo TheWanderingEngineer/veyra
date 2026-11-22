@@ -1,0 +1,11 @@
+Changes
+- ...
+
+Security fixes
+- Chromium <version>: CVE-YYYY-NNNNN (High), ...   (none: write "None")
+
+Known gaps
+- ...
+
+Status changes
+- <feature>: Experimental -> Implemented

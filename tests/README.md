@@ -7,7 +7,8 @@
 | `privacy/` | Idle outbound traffic via NetLog (PRIV-003, partial); private-window disk diff `private_disk_diff.ps1` (INC-001/002, drives `--veyra-private-test`) | local / self-hosted runner |
 | `perf/` | Phase 1 performance baseline (PERF-002/010/012/013/014, preliminary) | local / self-hosted runner |
 | `shields/` | Shields end-to-end check in a real tab, offline (SHLD-001/004/005/011, PRIV-012/013) | local |
-| built-in switches | `veyra.exe --veyra-self-test` (tabs, navigation, error pages, crashed tab) and `--veyra-profile-test` (PRF-001 isolation), each with `--veyra-user-data-dir=<new temp dir>`; exit code 0 = pass, `SELFTEST` / `PROFILETEST` lines in `<dir>eyra_debug.log`. They still load example.com (not yet local fixtures, TST-004). | local |
+| built-in switches | `veyra.exe --veyra-self-test` (tabs, navigation, error pages, crashed tab), `--veyra-profile-test` (PRF-001 isolation) and `--veyra-palette-test` (KEY-001/003, TAB-009), each with `--veyra-user-data-dir=<new temp dir>`; exit code 0 = pass, `SELFTEST` / `PROFILETEST` / `PALETTETEST` lines in `<dir>\veyra_debug.log`. They still load example.com (not yet local fixtures, TST-004). | local |
+| `update/` | Auto-update end-to-end against a local feed on 127.0.0.1: install, no-feed privacy, rejected manifests/packages, crash-loop rollback, update, uninstall (UPD-001/002/004/005/009, PLT-006, OSW-009). Needs a dev/debug build (update test hooks) and node.js; uses its own temp install root, user data, shortcut folder and a test-named HKCU key. See `docs/RELEASE.md` | local |
 
 All scripts are Windows PowerShell 5.1 compatible (they also run under PowerShell 7). Scripts that launch Veyra:
 

@@ -5,14 +5,13 @@
 //   about.version {} -> {veyra, cef, chromium}   callers: sidebar, veyra://settings, veyra://newtab
 
 #include "app/features/feature.h"
+#include "app/platform/update_platform.h"
+#include "app/services/update/update_policy.h"
 #include "include/cef_version.h"
+#include "veyra_build_config.h"  // VEYRA_VERSION: project(VERSION) in CMakeLists.txt (UPD-008)
 
 namespace veyra {
 namespace {
-
-#ifndef VEYRA_VERSION
-#define VEYRA_VERSION "0.1.0"
-#endif
 
 class AboutFeature : public Feature {
  public:
@@ -31,7 +30,9 @@ class AboutFeature : public Feature {
       return;
     }
     CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
-    out->SetString("veyra", VEYRA_VERSION);
+    // The update test hook may override it (development builds only).
+    out->SetString("veyra", update::RunningVersion(VEYRA_VERSION, platform::ExecutablePath(),
+                                                   VEYRA_UPDATE_TEST_HOOKS != 0));
     out->SetString("cef", CEF_VERSION);
     out->SetString("chromium", std::to_string(CHROME_VERSION_MAJOR) + "." +
                                    std::to_string(CHROME_VERSION_MINOR) + "." +

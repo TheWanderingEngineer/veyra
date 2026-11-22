@@ -52,7 +52,8 @@
       "name": "win-x64-debug",
       "inherits": "win-base",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug"
+        "CMAKE_BUILD_TYPE": "Debug",
+        "VEYRA_UPDATE_TEST_HOOKS": "ON"
       }
     },
     {
@@ -67,14 +68,16 @@
       "displayName": "Release build in a separate folder (development/tests; keeps out/win-x64-release usable)",
       "inherits": "win-base",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release"
+        "CMAKE_BUILD_TYPE": "Release",
+        "VEYRA_UPDATE_TEST_HOOKS": "ON"
       }
     },
     {
       "name": "mac-arm64-debug",
       "inherits": "mac-base",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug"
+        "CMAKE_BUILD_TYPE": "Debug",
+        "VEYRA_UPDATE_TEST_HOOKS": "ON"
       }
     },
     {

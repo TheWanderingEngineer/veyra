@@ -5,6 +5,7 @@
   import Footer from './components/Footer.svelte';
   import NavBar from './components/NavBar.svelte';
   import TabList from './components/TabList.svelte';
+  import UpdatePrompt from './components/menu/UpdatePrompt.svelte';
   import { start, ui } from './lib/store.svelte';
   // Private window tint (INC-003, THM-010): applies while <html data-private> is set (see store.svelte.ts).
   import './styles/private.css';
@@ -35,6 +36,7 @@
     </p>
   {/if}
   <NavBar />
+  <UpdatePrompt />
   <AddressBar />
   <!-- Extensions sit with the other browser controls, right under the address field.
        Private windows: extensions are off (INC-004), so no extension buttons. -->
