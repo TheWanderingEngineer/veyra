@@ -104,14 +104,14 @@ A feature MUST NOT be described as working (in docs, UI, or conversation) beyond
 
 ## 1. Current Phase — What We Are Doing Now
 
-### 1.1 State of the Project (2026-11-21)
+### 1.1 State of the Project (2026-11-22)
 
 | Item | State |
 |---|---|
 | Requirements | **This document — Draft v0.3, all open questions answered (Section 1.5)** |
 | Branding | **Approved:** Fold icon, lowercase `veyra` wordmark, Indigo palette, slogan "The web, quietly." (`branding/BRAND.md`) |
 | Repository | Git repository initialized; remote `github.com/TheWanderingEngineer/veyra` (private). |
-| Code | Phase 2 in progress (Windows): SQLite + feature plug-ins + internal pages (ADR-0010); history, bookmarks, sessions/crash recovery, new tab page, settings page with live light/dark/system theme and search engine choice, downloads manager, new/private windows (in-memory, disk-diff tested) and main menu are merged. Next: profiles, Shields, error pages, auto-update. Phase 1 (Windows) complete: Chrome-style child-window tabs + WebUI sidebar, extension buttons/popups, privacy hardening (zero idle Google contacts), self-test, CI workflow (not yet run). macOS code written, not compiled. See `docs/STATUS.md` and the Phase 1 summary in `docs/PHASE1_SUMMARY.md`. |
+| Code | Phase 2 in progress (Windows): SQLite + feature plug-ins + internal pages (ADR-0010); history, bookmarks, sessions/crash recovery, new tab page, settings page with live light/dark/system theme and search engine choice, downloads manager, new/private windows (in-memory, disk-diff tested), main menu, multiple profiles (ADR-0011), Shields v1 (adblock-rust, ADR-0005 accepted) and themed error pages are merged. Next: auto-update (needs the update feed on the mini PC), pinned tabs and tab groups, tab search and command palette. Phase 1 (Windows) complete: Chrome-style child-window tabs + WebUI sidebar, extension buttons/popups, privacy hardening (zero idle Google contacts), self-test, CI workflow (not yet run). macOS code written, not compiled. See `docs/STATUS.md` and the Phase 1 summary in `docs/PHASE1_SUMMARY.md`. |
 | CEF builds | CEF 158.0.3 (Chromium 158.0.8127.18) pinned for windows64 and macosarm64 |
 | Sync server | Not started. Hardware available: developer's mini PC (Docker host). |
 | CI | None |
