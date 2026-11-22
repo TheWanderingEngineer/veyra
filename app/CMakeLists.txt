@@ -30,6 +30,7 @@ set(VEYRA_CORE_SRCS
   platform/network_status.h
   platform/paths.h
   platform/tab_host.h
+  platform/update_platform.h
   )
 # Features and services are picked up automatically (app/features/feature.h
 # describes the layout), so parallel feature work never edits this file.
@@ -44,12 +45,14 @@ set(VEYRA_PLATFORM_SRCS_WINDOWS
   platform/win/network_status_win.cc
   platform/win/paths_win.cc
   platform/win/tab_host_win.cc
+  platform/win/update_platform_win.cc
   )
 set(VEYRA_PLATFORM_SRCS_MAC
   main_mac.mm
   platform/mac/network_status_mac.mm
   platform/mac/paths_mac.mm
   platform/mac/tab_host_mac.mm
+  platform/mac/update_platform_mac.mm
   )
 APPEND_PLATFORM_SOURCES(VEYRA_PLATFORM_SRCS)
 
@@ -75,9 +78,9 @@ if(OS_WINDOWS)
   # and provides Chromium sandbox support (SEC-001).
   add_library(${CEF_TARGET} SHARED ${VEYRA_SRCS})
   SET_LIBRARY_TARGET_PROPERTIES(${CEF_TARGET})
-  target_include_directories(${CEF_TARGET} PRIVATE "${CMAKE_SOURCE_DIR}" "${CEF_ROOT}")
+  target_include_directories(${CEF_TARGET} PRIVATE "${CMAKE_SOURCE_DIR}" "${CEF_ROOT}" "${VEYRA_GENERATED_DIR}")
   add_dependencies(${CEF_TARGET} libcef_dll_wrapper)
-  target_link_libraries(${CEF_TARGET} libcef_lib libcef_dll_wrapper veyra_sqlite veyra_shields_rust ${CEF_STANDARD_LIBS} shell32 ole32)
+  target_link_libraries(${CEF_TARGET} libcef_lib libcef_dll_wrapper veyra_sqlite veyra_update_deps veyra_shields_rust ${CEF_STANDARD_LIBS} shell32 ole32)
   add_dependencies(${CEF_TARGET} veyra_shields_rust_build)
 
   COPY_SINGLE_FILE(${CEF_TARGET} "${CEF_BINARY_DIR}/bootstrap.exe" "${CEF_TARGET_OUT_DIR}/veyra.exe")
@@ -162,9 +165,9 @@ if(OS_MAC)
 
   add_executable(${CEF_TARGET} MACOSX_BUNDLE ${VEYRA_MAC_RESOURCES} ${VEYRA_SRCS})
   SET_EXECUTABLE_TARGET_PROPERTIES(${CEF_TARGET})
-  target_include_directories(${CEF_TARGET} PRIVATE "${CMAKE_SOURCE_DIR}" "${CEF_ROOT}")
+  target_include_directories(${CEF_TARGET} PRIVATE "${CMAKE_SOURCE_DIR}" "${CEF_ROOT}" "${VEYRA_GENERATED_DIR}")
   add_dependencies(${CEF_TARGET} libcef_dll_wrapper)
-  target_link_libraries(${CEF_TARGET} libcef_dll_wrapper veyra_sqlite veyra_shields_rust ${CEF_STANDARD_LIBS} "-framework Cocoa")
+  target_link_libraries(${CEF_TARGET} libcef_dll_wrapper veyra_sqlite veyra_update_deps veyra_shields_rust ${CEF_STANDARD_LIBS} "-framework Cocoa")
   add_dependencies(${CEF_TARGET} veyra_shields_rust_build)
   set_target_properties(${CEF_TARGET} PROPERTIES
     OUTPUT_NAME "Veyra"
@@ -189,11 +192,11 @@ if(OS_MAC)
     file(WRITE ${_helper_info_plist} ${_plist_contents})
 
     # Helpers link the core so renderers get the UI bridge (VeyraApp).
-    add_executable(${_helper_target} MACOSX_BUNDLE process_helper_mac.cc ${VEYRA_CORE_SRCS} platform/mac/network_status_mac.mm platform/mac/paths_mac.mm platform/mac/tab_host_mac.mm)
+    add_executable(${_helper_target} MACOSX_BUNDLE process_helper_mac.cc ${VEYRA_CORE_SRCS} platform/mac/network_status_mac.mm platform/mac/paths_mac.mm platform/mac/tab_host_mac.mm platform/mac/update_platform_mac.mm)
     SET_EXECUTABLE_TARGET_PROPERTIES(${_helper_target})
-    target_include_directories(${_helper_target} PRIVATE "${CMAKE_SOURCE_DIR}" "${CEF_ROOT}")
+    target_include_directories(${_helper_target} PRIVATE "${CMAKE_SOURCE_DIR}" "${CEF_ROOT}" "${VEYRA_GENERATED_DIR}")
     add_dependencies(${_helper_target} libcef_dll_wrapper)
-    target_link_libraries(${_helper_target} libcef_dll_wrapper veyra_sqlite veyra_shields_rust ${CEF_STANDARD_LIBS})
+    target_link_libraries(${_helper_target} libcef_dll_wrapper veyra_sqlite veyra_update_deps veyra_shields_rust ${CEF_STANDARD_LIBS})
     add_dependencies(${_helper_target} veyra_shields_rust_build)
     set_target_properties(${_helper_target} PROPERTIES
       MACOSX_BUNDLE_INFO_PLIST ${_helper_info_plist}

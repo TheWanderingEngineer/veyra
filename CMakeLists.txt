@@ -26,12 +26,20 @@ PRINT_CEF_CONFIG()
 # Pinned amalgamation, SHA3-256 verified (BLD-005); static target veyra_sqlite.
 include(cmake/FetchSQLite.cmake)
 
+# --- Auto-update: Monocypher (Ed25519) + miniz, build config header ----------
+# Pinned + SHA-256 verified; static target veyra_update_deps; the version
+# above is the single source of truth (UPD-008, ADR-0004).
+include(cmake/UpdateDeps.cmake)
+
 # --- Rust: Shields engine (adblock-rust, ADR-0005) ---------------------------
 # Pinned toolchain + Cargo.lock; static target veyra_shields_rust.
 include(cmake/Rust.cmake)
 
 # --- Veyra -----------------------------------------------------------------
 add_subdirectory(app)
+# Launcher/installer (Windows) and release tooling (UPD-001, UPD-004, UPD-009).
+add_subdirectory(app/launcher)
+add_subdirectory(tools/release)
 
 if(VEYRA_BUILD_TESTS)
   enable_testing()
