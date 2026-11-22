@@ -72,7 +72,7 @@ use, plus page-only helpers (`page-bridge.ts`, `initPageTheme`), and the sidebar
 tree-shaken to what the sidebar uses. `npm run report` (`scripts/bundle-report.mjs`) lists the eager JS and CSS of
 a page per source module (`npm run report -- newtab` for another page).
 
-### Sidebar, 2026-11-22: 95.48 → 86.25 KB JS, 19.45 → 17.63 KB CSS
+### Sidebar, 2026-11-22: 95.48 → 86.37 KB JS, 19.45 → 17.63 KB CSS
 
 Sizes per module are each module minified on its own (they add up to a bit more than the chunk sizes).
 
