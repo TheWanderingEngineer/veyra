@@ -1,6 +1,6 @@
 # ADR-0007: UI framework for WebUI
 
-- **Status:** Proposed (only applies if ADR-0001 selects WebUI; decide in Phase 1)
+- **Status:** Proposed, **in use in practice**: the UI is built with Svelte 5 + Vite (ui/package.json, lockfile committed) since Phase 1. The comparison measurements below were never recorded; accept or revisit with them.
 - **Date:** 2026-11-21 (created)
 - **Deciders:** developer (owner)
 - **Related requirements:** BLD-011, PERF-013, PERF-001, ANI-001..ANI-004, UI-002, A11Y-001, A11Y-002, SEC-007, I18N-001, AI-048

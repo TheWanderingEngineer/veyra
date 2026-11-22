@@ -1,6 +1,6 @@
 # ADR-0001: Browser-chrome UI technology
 
-- **Status:** Proposed (decision by Phase 1 measurement — requirements 1.5, Q-01)
+- **Status:** **Accepted for Windows (2026-11-21)**: internal WebUI sidebar (see Decision). macOS confirmation on the 8 GB M2 still pending.
 - **Date:** 2026-11-21 (created)
 - **Deciders:** developer (owner)
 - **Related requirements:** PERF-013, PERF-012, PERF-001, PERF-006, ARC-003, ARC-004, ARC-005, SEC-006, SEC-007, SEC-009, UI-002, UI-006, ANI-001, ANI-003, A11Y-001, KEY-005, BLD-011, VT-001, SB-010

@@ -1,6 +1,6 @@
 # ADR-0009: C++ dependency management
 
-- **Status:** Proposed (decide in Phase 1)
+- **Status:** Proposed, **not followed yet**: no vcpkg. Dependencies so far are pinned by hash without it: CEF (SHA-256, cmake/FetchCEF.cmake), SQLite (SHA3-256), the Shields Rust crate (Cargo.lock + rust-toolchain.toml). Decide before the dependency list grows.
 - **Date:** 2026-11-21 (created)
 - **Deciders:** developer (owner)
 - **Related requirements:** BLD-002, BLD-003, BLD-004, BLD-005, LIC-001, SEC-041, SEC-044, PLT-010, requirements 0.6 rule 4

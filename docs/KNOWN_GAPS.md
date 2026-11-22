@@ -22,7 +22,7 @@ Status of every gap below: **expected** (nothing is implemented yet, CEF `158.0.
 | Chrome Sync / Google account sign-in to the browser | Non-goal (Section 2.5) | Use Veyra Sync; signing into Google **websites** works normally | SYNC-*, Section 2.5 |
 | Spell-check dictionary download | Replaced by OS spell checker | Suggestions come from OS dictionaries | CTX-002, PRIV-004 |
 | Autofill server predictions, password leak check | Disabled | Less accurate field classification; no Google leak alerts (HIBP optional, P2) | PRIV-004, PWD-006 |
-| Safe Browsing | Optional, own API key, local-list mode only | Off when no key configured | SB-001..SB-003, ADR-0008 |
+| Safe Browsing | Optional, own API key, local-list mode only | Off when no key configured | SAFE-001..SAFE-003, ADR-0008 |
 | Component updater (non-security components) | Disabled except CRLSet (and Widevine if enabled) | Some components (e.g., on-device models Chrome downloads) absent | PRIV-004 |
 | Code signing | Unsigned (Win) / ad-hoc (Mac) for now | SmartScreen/Gatekeeper warnings on first launch; some OS features keyed to signed identity may be affected | UPD-010, OSM-009 |
 

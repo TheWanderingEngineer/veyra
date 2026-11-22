@@ -4,9 +4,10 @@
 |---|---|---|
 | `unit/` | GoogleTest unit tests (CMake target, run by `ctest`) | `tools/build.ps1`, CI |
 | `security/` | Sandbox / dangerous-switch checks (SEC-001..003) | static scan: CI; runtime check: CI (non-blocking for now) + local |
-| `privacy/` | Idle outbound traffic via NetLog (PRIV-003, partial) | local / self-hosted runner |
+| `privacy/` | Idle outbound traffic via NetLog (PRIV-003, partial); private-window disk diff `private_disk_diff.ps1` (INC-001/002, drives `--veyra-private-test`) | local / self-hosted runner |
 | `perf/` | Phase 1 performance baseline (PERF-002/010/012/013/014, preliminary) | local / self-hosted runner |
 | `shields/` | Shields end-to-end check in a real tab, offline (SHLD-001/004/005/011, PRIV-012/013) | local |
+| built-in switches | `veyra.exe --veyra-self-test` (tabs, navigation, error pages, crashed tab) and `--veyra-profile-test` (PRF-001 isolation), each with `--veyra-user-data-dir=<new temp dir>`; exit code 0 = pass, `SELFTEST` / `PROFILETEST` lines in `<dir>eyra_debug.log`. They still load example.com (not yet local fixtures, TST-004). | local |
 
 All scripts are Windows PowerShell 5.1 compatible (they also run under PowerShell 7). Scripts that launch Veyra:
 

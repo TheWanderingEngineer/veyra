@@ -1,6 +1,6 @@
 # ADR-0002: CEF browser style & feature availability
 
-- **Status:** Proposed (decide by end of Phase 1 with verification data)
+- **Status:** **Accepted for Windows (2026-11-21)**: Chrome-style tabs as native child windows (see Decision). macOS to be verified.
 - **Date:** 2026-11-21 (created)
 - **Deciders:** developer (owner)
 - **Related requirements:** ARC-001, ARC-002, ARC-021, EXT-001, EXT-003, EXT-007, EXT-009, MED-001, PG-004, PG-005, PERM-001, PERM-002, PWD-001, PWD-008, DL-003, PRIV-004, SEC-001, SEC-002
