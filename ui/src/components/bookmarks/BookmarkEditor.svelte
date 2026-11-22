@@ -13,8 +13,20 @@
   // svelte-ignore state_referenced_locally
   let name = $state(item.title);
   let nameInput: HTMLInputElement | undefined = $state();
-  /** Escape and Remove close without saving the name. */
+  /** Escape and Remove close without saving the name; a save happens once. */
   let discard = false;
+
+  function save(): void {
+    if (discard || name === item.title) return;
+    discard = true;
+    void call('bookmarks.update', { id: item.id, title: name }).catch(() => {});
+  }
+
+  /** Done and Enter save right away: a teardown may still see the name from before the current update batch. */
+  function done(): void {
+    save();
+    onclose();
+  }
 
   onMount(() => {
     call('bookmarks.tree', { foldersOnly: true }).then(
@@ -22,9 +34,8 @@
       () => (folders = []),
     );
     nameInput?.select();
-    return () => {
-      if (!discard && name !== item.title) void call('bookmarks.update', { id: item.id, title: name }).catch(() => {});
-    };
+    // Closed from outside (a click elsewhere, the star, navigating away): keep the edited name.
+    return save;
   });
 
   async function moveTo(parentId: number) {
@@ -45,7 +56,7 @@
       onclose();
     } else if (e.key === 'Enter' && e.target instanceof HTMLInputElement) {
       e.preventDefault();
-      onclose();
+      done();
     }
   }
 </script>
@@ -66,7 +77,7 @@
   </label>
   <div class="buttons">
     <button type="button" onclick={removeBookmark}>Remove</button>
-    <button type="button" class="primary" onclick={onclose}>Done</button>
+    <button type="button" class="primary" onclick={done}>Done</button>
   </div>
 </div>
 

@@ -320,21 +320,30 @@ void VeyraWindow::RunBookmarksBarTestStep(int step) {
       // loaded editor renames the bookmark, which the bar then shows.
       if (ui_browser_) {
         ui_browser_->GetMainFrame()->ExecuteJavaScript(
-            "(async()=>{const S=ms=>new Promise(r=>setTimeout(r,ms));"
+            "(async()=>{const S=ms=>new Promise(r=>setTimeout(r,ms));const L=m=>console.log('BARTEST star '+m);"
             "for(let i=0;i<50&&!document.querySelector('.bm-star button[aria-pressed=true]');i++)await S(100);"
-            "document.querySelector('.bm-star button')?.click();"
+            "const B=document.querySelector('.bm-star button');"
+            "L('button pressed='+B?.getAttribute('aria-pressed')+' disabled='+B?.disabled);B?.click();"
             "for(let i=0;i<50&&!document.querySelector('.bm-star [role=dialog] input');i++)await S(100);"
-            "const I=document.querySelector('.bm-star [role=dialog] input');if(!I)return;"
+            "const I=document.querySelector('.bm-star [role=dialog] input');L('editor='+!!I);if(!I)return;"
             "I.value='Bar A edited';I.dispatchEvent(new Event('input',{bubbles:true}));"
-            "I.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));})();",
+            "I.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));"
+            "await S(300);L('editor-after-enter='+!!document.querySelector('.bm-star [role=dialog]'));})();",
             "veyra://ui/", 0);
       }
-      next(31, 2500);
+      next(31, 5000);
       return;
     }
     case 31: {
       Check("star-editor-renames", !labels().empty() && labels().front() == "Bar A edited",
             "labels=" + Join(labels()));
+      {
+        CefRefPtr<CefDictionaryValue> args = CefDictionaryValue::Create();
+        args->SetString("url", t.urls[0]);
+        RunFeatureCommand("bookmarks.lookup", args, [](bool ok, const std::string& reply) {
+          LOG(WARNING) << "BARTEST lookup-after-star " << ok << " " << reply.substr(0, 300);
+        });
+      }
       // Ctrl+click: a background tab.
       bookmarks_bar_->ClickItemForTest(1, kMod);
       next(4, 800);
