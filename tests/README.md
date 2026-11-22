@@ -273,7 +273,9 @@ measured launches restore them; the renderer count afterwards shows that only th
 Runs `--veyra-perf-test=newtab` (20 x the `tab.new` command: command -> first frame with the address field focused,
 command -> NTP first contentful paint) and `--veyra-perf-test=switch` (10 loaded fixture tabs, 50 x `tab.next`:
 command -> first animation frame of the target page after `visibilitychange`). OS input dispatch and the final
-DWM present are not included (no keystrokes are ever sent to the desktop).
+DWM present are not included (no keystrokes are ever sent to the desktop). Both perf scripts pass
+`--disable-backgrounding-occluded-windows` by default so a window covered by another app keeps rendering (otherwise
+Chromium stops producing frames and the timings become "until the user uncovered it"); `-AllowOcclusion` turns that off.
 
 ### `perf/compare_browsers.ps1 -Scenarios corpus` (PERF-011)
 

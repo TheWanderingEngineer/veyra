@@ -25,12 +25,16 @@ param(
   [string[]] $Modes = @('newtab', 'switch'),
   [ValidateRange(1, 20)] [int] $Runs = 3,
   [int] $TimeoutSec = 180,
-  [string] $OutFile = ''
+  [string] $OutFile = '',
+  # Measure even if another app covers the window (Chromium stops producing frames for occluded windows, which
+  # turns rAF/paint timings into "until the user uncovered it"). Off: real occlusion behaviour.
+  [switch] $AllowOcclusion
 )
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path (Split-Path -Parent $PSScriptRoot) 'security\VeyraTestCommon.psm1') -Force
 $exe = Resolve-VeyraExe $ExePath
+$occlusionArgs = if ($AllowOcclusion) { @() } else { @('--disable-backgrounding-occluded-windows') }
 
 function Get-Pct([double[]] $values, [double] $p) {
   if (-not $values -or $values.Count -eq 0) { return $null }
@@ -49,7 +53,7 @@ foreach ($mode in $Modes) {
     } else {
       $root = New-VeyraTempDir -Prefix "perf-$mode"
     }
-    $launch = Start-VeyraIsolated -ExePath $exe -ProfileRoot $root -ExtraArgs @("--veyra-perf-test=$mode")
+    $launch = Start-VeyraIsolated -ExePath $exe -ProfileRoot $root -ExtraArgs (@("--veyra-perf-test=$mode") + $occlusionArgs)
     Assert-VeyraProfileIsolated -Launch $launch -ProfileRoot $root
     [void](Get-VeyraProcessTree -Launch $launch)
     if (-not $launch.Process.WaitForExit($TimeoutSec * 1000)) {

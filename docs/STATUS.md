@@ -8,8 +8,8 @@
 
 | Status | Rows |
 |---|---|
-| Planned | 322 |
-| In Progress | 207 |
+| Planned | 314 |
+| In Progress | 215 |
 | Implemented | 1 (PLT-001, Windows-only) |
 | Tested | 0 |
 | Experimental · Blocked · Won't Do | 0 |
@@ -861,17 +861,17 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| PERF-001 | P0 | Cold start budget | Planned | Win, Mac | — | Not measured yet (needs a fresh boot) |
-| PERF-002 | P0 | Warm start budget | In Progress | Win, Mac | tests/perf/measure_baseline.ps1 | Win (Phase 1 build): median 0.48 s, max 0.89 s, borderline. Mac not measured |
-| PERF-003 | P0 | Startup with 100 restored tabs | Planned | Win, Mac | — |  |
-| PERF-004 | P0 | New tab latency | Planned | Win, Mac | — |  |
-| PERF-005 | P0 | Tab switch latency | Planned | Win, Mac | — |  |
+| PERF-001 | P0 | Cold start budget | In Progress | Win, Mac | tests/perf/measure_startup.ps1 | Win: startup markers exist; first launch of a fresh profile 2.18 s warm cache (fail; ~1.6 s profile creation before the window); cold-cache run needs a reboot. Mac not measured |
+| PERF-002 | P0 | Warm start budget | In Progress | Win, Mac | tests/perf/measure_startup.ps1 | Win (2026-11-22, to omnibox focusable): median 0.58 s, max 0.67 s, fail (budget 0.5 s); busy machine. Mac not measured |
+| PERF-003 | P0 | Startup with 100 restored tabs | In Progress | Win, Mac | tests/perf/measure_startup.ps1 -Scenario Restore100 | Win: median 0.96 s, max 1.45 s (3 windows, local fixtures), pass; only active tabs load. Mac not measured |
+| PERF-004 | P0 | New tab latency | In Progress | Win, Mac | tests/perf/measure_latency.ps1 | Win: field focused p95 71 ms (pass); NTP first paint p50 148 / p95 227 ms (fail at p95); OS input not included. Mac not measured |
+| PERF-005 | P0 | Tab switch latency | In Progress | Win, Mac | tests/perf/measure_latency.ps1 | Win: p95 6.7 ms to the target page's first frame (pass; DWM present not included). Mac not measured |
 | PERF-006 | P0 | UI animation frame times | Planned | Win, Mac | — |  |
-| PERF-010 | P0 | Memory: 1 window + NTP vs Chrome | In Progress | Win, Mac | tests/perf/compare_browsers.ps1 | Win (Phase 1 build): 202 MB vs Chrome 286 MB, pass. Not re-measured after Phase 2; Mac not measured |
-| PERF-011 | P0 | Memory: 20-tab corpus vs Chrome | Planned | Win, Mac | — |  |
-| PERF-012 | P0 | Browser-process overhead vs cefclient | In Progress | Win, Mac | tests/perf/compare_browsers.ps1 | Win (Phase 1 build): 33.6 MB vs cefsimple 39.3 MB, pass. Mac not measured |
+| PERF-010 | P0 | Memory: 1 window + NTP vs Chrome | In Progress | Win, Mac | tests/perf/compare_browsers.ps1 | Win (2026-11-22): 240 MB vs Chrome 283 MB (−15 %), pass (Phase 1: 202 MB). Mac not measured |
+| PERF-011 | P0 | Memory: 20-tab corpus vs Chrome | In Progress | Win, Mac | tests/perf/compare_browsers.ps1 -Scenarios corpus | Win, local corpus, 10 min: 898 vs Chrome 865 MB (+3.8 %), fail (budget −15 %); browser process 146 vs 123 MB. Public corpus and Mac not run |
+| PERF-012 | P0 | Browser-process overhead vs cefclient | In Progress | Win, Mac | tests/perf/compare_browsers.ps1 | Win (2026-11-22): 50.5 MB vs cefsimple 39.7 MB (+10.8), pass (Phase 1: 33.6 MB). Mac not measured |
 | PERF-013 | P0 | Browser UI memory overhead | In Progress | Win, Mac | tests/perf/measure_baseline.ps1 | Win (Phase 1 build): about 19 MB UI renderer, 1st window (ADR-0001); per extra window and M2 not measured |
-| PERF-014 | P0 | Idle CPU and wakeups | In Progress | Win, Mac | tests/perf/compare_browsers.ps1 | Win (Phase 1 build): 0.07 % idle CPU, pass; wakeups and Mac not measured |
+| PERF-014 | P0 | Idle CPU and wakeups | In Progress | Win, Mac | tests/perf/compare_browsers.ps1 | Win (2026-11-22): 0.052 % idle CPU (Chrome 0.117 %), pass; wakeups and Mac not measured |
 | PERF-015 | P0 | 8 GB Mac memory-pressure test | Planned | Mac | — |  |
 | PERF-020 | P0 | Omnibox local suggestion latency | In Progress | Win, Mac | tests/unit/history_store_test.cc (50k-URL timing) | Store-level timing only; 200k seed and keystroke-to-render not measured |
 | PERF-021 | P1 | History search on 200k entries | Planned | Win, Mac | — |  |

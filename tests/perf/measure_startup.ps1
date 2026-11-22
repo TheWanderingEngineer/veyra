@@ -34,12 +34,16 @@ param(
   [ValidateSet('Startup', 'Restore100')] [string] $Scenario = 'Startup',
   [ValidateRange(1, 30)] [int] $Runs = 6,
   [int] $TimeoutSec = 60,
-  [string] $OutFile = ''
+  [string] $OutFile = '',
+  # Measure even if another app covers the window (Chromium stops producing frames for occluded windows, which
+  # turns rAF/paint timings into "until the user uncovered it"). Off: real occlusion behaviour.
+  [switch] $AllowOcclusion
 )
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path (Split-Path -Parent $PSScriptRoot) 'security\VeyraTestCommon.psm1') -Force
 $exe = Resolve-VeyraExe $ExePath
+$occlusionArgs = if ($AllowOcclusion) { @() } else { @('--disable-backgrounding-occluded-windows') }
 $markNames = @('main_entered', 'cef_initialized', 'window_shown', 'ui_ready', 'ui_first_paint', 'ntp_first_paint', 'omnibox_focusable')
 
 function Read-SharedText([string] $path) {
@@ -56,7 +60,7 @@ function Get-Median([double[]] $v) {
 }
 
 function Invoke-Launch([string] $root, [string[]] $extra, [bool] $countRenderers) {
-  $launch = Start-VeyraIsolated -ExePath $exe -ProfileRoot $root -ExtraArgs (@('--veyra-perf-markers') + $extra)
+  $launch = Start-VeyraIsolated -ExePath $exe -ProfileRoot $root -ExtraArgs (@('--veyra-perf-markers') + $extra + $occlusionArgs)
   $startMs = ([DateTimeOffset]$launch.Process.StartTime).ToUnixTimeMilliseconds()
   $log = Join-Path $root 'veyra_debug.log'
   $marks = @{}

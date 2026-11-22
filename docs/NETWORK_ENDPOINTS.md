@@ -38,7 +38,7 @@ To be confirmed by the Phase 1 traffic capture (ADR-0002 check #13) and then con
 | UMA / UKM metrics, crash upload to Google | Google metrics/crash hosts | Disabled | — |
 | Variations / field trials | Google variations host | Disabled | — |
 | Component updater (all except CRLSet / Widevine-if-enabled) | Google update hosts | Disabled | — |
-| Google Translate (built-in) | Google translate hosts | Disabled | — |
+| Google Translate (built-in) | Google translate hosts; `www.gstatic.com` (translate ranker model) | Disabled (`translate.enabled` false per profile; `TranslateRankerQuery`, `TranslateRankerEnforcement` off) | 2026-11-22: the ranker model fetch on the first page load in a new profile was found by `tests/privacy/selftest_offline.ps1` and is gone since |
 | Spell-check dictionary download | Google | Replaced by OS spell checker | — |
 | Push messaging / GCM / FCM | Google | Not available (KNOWN_GAPS #2) | — |
 | Web Speech recognition | Google | Not available (KNOWN_GAPS #3) | — |
