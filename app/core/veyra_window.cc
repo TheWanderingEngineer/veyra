@@ -657,7 +657,45 @@ void VeyraWindow::RunSelfTestStep(int step) {
 #endif
       break;
     }
-    case 9:
+    case 9:  // The user clicked into the page: the tab's window has the keys.
+      FocusActiveTab();
+      next_delay_ms = 800;
+      break;
+    case 10:
+    case 11: {
+#if defined(OS_WIN)
+      const Tab* active = ActiveTab();
+      const bool tab_keys =
+          active && active->browser &&
+          platform::KeyboardFocusIsWithin(active->browser->GetHost()->GetWindowHandle());
+      if (step == 10) {
+        // Before ui.focus existed, a sidebar click only did this (views focus).
+        LOG(WARNING) << "SELFTEST sidebar-click-focus info page_has_keys_before=" << tab_keys;
+        if (ui_view_) ui_view_->RequestFocus();
+        if (ui_browser_) ui_browser_->GetHost()->SetFocus(true);
+        CefPostDelayedTask(TID_UI,
+                           base::BindOnce(
+                               [](CefRefPtr<VeyraWindow> self) {
+                                 const Tab* t = self->ActiveTab();
+                                 const bool still =
+                                     t && t->browser &&
+                                     platform::KeyboardFocusIsWithin(
+                                         t->browser->GetHost()->GetWindowHandle());
+                                 LOG(WARNING) << "SELFTEST sidebar-click-focus info views_only_page_keeps_keys="
+                                              << still;
+                                 self->FocusSidebar();  // What ui.focus does now.
+                               },
+                               CefRefPtr<VeyraWindow>(this)),
+                           500);
+        next_delay_ms = 1200;
+        break;
+      }
+      LOG(WARNING) << "SELFTEST sidebar-click-focus " << (!tab_keys ? "PASS" : "FAIL")
+                   << " page_has_keys=" << tab_keys;
+#endif
+      break;
+    }
+    case 12:
       LOG(WARNING) << "SELFTEST closing window";
       window_->Close();
       return;
@@ -1267,9 +1305,17 @@ void VeyraWindow::FocusAddressField() {
     sidebar_hidden_ = false;
     SetSidebarVisible(true);
   }
+  FocusSidebar();
+  PushEvent("focusAddress", CefDictionaryValue::Create());
+}
+
+void VeyraWindow::FocusSidebar() {
+  // The OS keyboard focus may sit on a tab's native child window (the user
+  // clicked into the page). Moving focus between views does not change that,
+  // so the window itself takes the OS focus first; then the sidebar view.
+  if (window_) platform::FocusNativeWindow(window_->GetWindowHandle());
   if (ui_view_) ui_view_->RequestFocus();
   if (ui_browser_) ui_browser_->GetHost()->SetFocus(true);
-  PushEvent("focusAddress", CefDictionaryValue::Create());
 }
 
 void VeyraWindow::ToggleDevTools() {
@@ -1861,6 +1907,11 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
   Tab* active = ActiveTab();
   if (cmd == "ui.ready") {
     PushState();
+  } else if (cmd == "ui.focus") {
+    // The user clicked the sidebar or focused one of its fields: make sure the
+    // keys really go there (a tab's child window may still hold the OS focus,
+    // which a click on the sidebar's view does not take away).
+    FocusSidebar();
   } else if (cmd == "nav.go") {
     const std::string text = string_arg("text");
     if (text.size() > 8192) {

@@ -74,4 +74,10 @@ void SetWindowAppUserModelId(CefWindowHandle window, const std::string& id);
 // without the check.
 bool KeyboardFocusIsWithin(CefWindowHandle window);
 
+// Gives the OS keyboard focus to |window| itself (the browser window that
+// hosts the sidebar). Needed after a tab's native child window had the keys:
+// a click on the sidebar only moves focus inside the window's views, so
+// without this the keys keep going to the tab's child window.
+void FocusNativeWindow(CefWindowHandle window);
+
 }  // namespace veyra::platform

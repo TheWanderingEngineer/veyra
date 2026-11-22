@@ -760,6 +760,9 @@ class VeyraWindow : public CefWindowDelegate,
   // would steal the keys from the address field; OnAfterCreated and the
   // first load end give the focus back. Cleared by any other focus change.
   int focus_address_for_tab_ = 0;
+  // Gives the keyboard to the sidebar: OS focus to this window, then the
+  // sidebar view (a tab's child window may hold the OS focus otherwise).
+  void FocusSidebar();
   // Re-asserts the address-field focus once more shortly after |tab_id|'s
   // load finished (Chromium can focus the page right after load end).
   void RefocusAddressLater(int tab_id);

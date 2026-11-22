@@ -151,6 +151,10 @@ void SetWindowAppUserModelId(CefWindowHandle window, const std::string& id) {
   store->Release();
 }
 
+void FocusNativeWindow(CefWindowHandle window) {
+  if (window && IsWindow(window) && GetFocus() != window) SetFocus(window);
+}
+
 bool KeyboardFocusIsWithin(CefWindowHandle window) {
   if (!window || !IsWindow(window)) return false;
   GUITHREADINFO info = {sizeof(info)};
