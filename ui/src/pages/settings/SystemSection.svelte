@@ -1,0 +1,165 @@
+<script lang="ts">
+  // System section of veyra://settings/#system (REL-002, REL-003, REL-005, REL-007, REL-009, SES-010): the health of
+  // Veyra's databases, their daily local backups and restoring one (applied the next time Veyra starts), crash
+  // reports kept on this computer only, and the log folder. A lazy chunk loaded by Settings.svelte (page JS budget);
+  // it renders its own <section>. reliability.changed arrives through onPageEvent. Data layer: ./systemApi.ts.
+  import { onMount } from 'svelte';
+  import './panel.css';
+  import { onPageEvent } from './api';
+  import { size, system, when, type DbInfo, type SystemStatus } from './systemApi';
+
+  let { say }: { say: (message: string, error?: boolean) => void } = $props();
+
+  let s = $state.raw<SystemStatus | null>(null);
+  let failed = $state(false);
+  let busy = $state(false);
+  let open = $state(''); // File whose backups are listed.
+  const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+  const load = () =>
+    system.status().then(
+      (r) => ((s = r), (failed = false)),
+      () => (failed = s === null),
+    );
+
+  onMount(() => {
+    void load();
+    return onPageEvent((e) => {
+      if (e.event === 'reliability.changed') void load();
+    });
+  });
+
+  const STATE: Record<DbInfo['state'], string> = {
+    ok: 'OK',
+    closed: 'OK',
+    unavailable: 'Could not be opened',
+    damaged: 'Damaged',
+    newer: 'Saved by a newer Veyra',
+  };
+  const stateText = (d: DbInfo) =>
+    d.diskFull ? 'Disk full: changes wait for free space' : d.pendingRestore ? 'Restore pending: restart Veyra' : STATE[d.state];
+  const bad = (d: DbInfo) => d.diskFull || (d.state !== 'ok' && d.state !== 'closed');
+
+  async function runNow(): Promise<void> {
+    busy = true;
+    try {
+      s = await system.runNow();
+      say(s.lastCheckOk ? 'Checked and backed up' : 'Checked: a problem was found', !s.lastCheckOk);
+    } catch (e) {
+      say(`Could not run the check: ${message(e)}`, true);
+    } finally {
+      busy = false;
+    }
+  }
+
+  // Restoring needs a second click on the same backup (no modal dialog).
+  let confirming = $state('');
+  async function restore(d: DbInfo, backup: string): Promise<void> {
+    if (confirming !== backup) {
+      confirming = backup;
+      return;
+    }
+    confirming = '';
+    try {
+      await system.restore(d.file, backup);
+      say(`Close and reopen Veyra to finish restoring your ${d.label}`);
+      void load();
+    } catch (e) {
+      say(`Could not restore: ${message(e)}`, true);
+    }
+  }
+
+  async function cancel(d: DbInfo): Promise<void> {
+    try {
+      await system.cancelRestore(d.file);
+      void load();
+    } catch (e) {
+      say(`Could not cancel: ${message(e)}`, true);
+    }
+  }
+
+  const folder = (f: 'backups' | 'crashes' | 'logs') =>
+    system.openFolder(f).catch((e: unknown) => say(`Could not open the folder: ${message(e)}`, true));
+</script>
+
+<section class="pv" id="system" aria-labelledby="system-title">
+  <h2 id="system-title">System</h2>
+  {#if failed}
+    <p class="hint">System information is not available.</p>
+  {:else if s}
+    {@const st = s}
+    <div class="card">
+      <div class="row" id="system-backups">
+        <div class="text">
+          <span class="label">Data and backups</span>
+          <span class="hint">
+            Veyra checks its files and keeps a backup of each from the last {st.backupsKept} days, on this computer only.
+            Last check: {when(st.lastCheckMs)}{st.lastCheckMs ? (st.lastCheckOk ? ', no problems' : ', problems found') : ''}.
+          </span>
+          {#if st.backupProblem}<span class="hint warn">{st.backupProblem}</span>{/if}
+          {#if st.diskFull}<span class="hint warn" role="status">Your disk is full. Veyra can't save changes until you free up some space.</span>{/if}
+        </div>
+        <button class="button" type="button" disabled={busy} onclick={runNow}>{busy ? 'Checking…' : 'Check now'}</button>
+      </div>
+      <ul class="dbs">
+        {#each st.databases as d (d.file)}
+          <li>
+            <div class="db">
+              <span class="name">{d.label}</span>
+              <span class="hint" class:warn={bad(d)}>{stateText(d)}{d.detail && bad(d) ? ` (${d.detail})` : ''} · {size(d.sizeBytes)}</span>
+              {#if d.pendingRestore}
+                <button class="link-button" type="button" onclick={() => cancel(d)}>Cancel restore</button>
+              {:else if d.backups.length}
+                <button class="link-button" type="button" aria-expanded={open === d.file} onclick={() => (open = open === d.file ? '' : d.file)}>
+                  {d.backups.length} backup{d.backups.length === 1 ? '' : 's'}
+                </button>
+              {:else}
+                <span class="hint">No backup yet</span>
+              {/if}
+            </div>
+            {#if open === d.file && !d.pendingRestore}
+              <ul class="backups" aria-label="Backups of your {d.label}">
+                {#each d.backups as b (b.name)}
+                  <li>
+                    <span>{when(b.timeMs)} · {size(b.sizeBytes)}</span>
+                    {#if confirming === b.name}<span class="hint warn">Changes made after this backup are lost.</span>{/if}
+                    <button class="link-button" type="button" onclick={() => restore(d, b.name)}>
+                      {confirming === b.name ? 'Restore at next start' : 'Restore'}
+                    </button>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+      <div class="row">
+        <div class="text"><span class="hint">Backups folder</span></div>
+        <button class="link-button" type="button" onclick={() => folder('backups')}>Open</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="row" id="system-crashes">
+        <div class="text">
+          <span class="label">Crash reports</span>
+          <span class="hint">
+            {#if !st.crashes.enabled}
+              Crash reports are off in this build.
+            {:else}
+              {st.crashes.count ? `${st.crashes.count} report${st.crashes.count === 1 ? '' : 's'}, newest ${when(st.crashes.newestMs)} · ${size(st.crashes.sizeBytes)}` : 'No crash reports'}.
+              Kept on this computer and never sent anywhere.
+            {/if}
+          </span>
+        </div>
+        {#if st.crashes.enabled}<button class="link-button" type="button" onclick={() => folder('crashes')}>Open folder</button>{/if}
+      </div>
+      <div class="row" id="system-logs">
+        <div class="text">
+          <span class="label">Diagnostic log</span>
+          <span class="hint">Warnings and errors, without web addresses or page content · {size(st.logBytes)}</span>
+        </div>
+        <button class="link-button" type="button" onclick={() => folder('logs')}>Show file</button>
+      </div>
+    </div>
+  {/if}
+</section>

@@ -157,6 +157,24 @@ menu-page|dialog>[,dark|light]` shows one native menu or dialog for screenshots.
 ./tests/basics/basics_e2e.ps1 -ExePath out\win-x64-dev\app\Release\veyra.exe [-WorkDir <dir>]
 ```
 
+### `reliability/reliability_e2e.ps1` — `veyra.exe --veyra-reliability-test=main|restored|applied` (REL-002..005, REL-009, SES-004..006, SES-010)
+
+In-app end-to-end check of reliability and diagnostics (`app/core/reliability_selftest.cc`), offline, three runs on
+one profile: maintenance (`quick_check` + backups) and rotation to 7, disk full injected into `session.db` (notice
+once, file intact, snapshot written after the cap is lifted), a looping page (hung-page notice, Wait asks again,
+Close page shows the crashed page; input is posted to the browser's own window), `chrome://crash` (crashed page and
+a local crash report), `chrome://gpucrash` (pages still load); then the script damages `bookmarks.db` and the next
+run checks it was restored from the backup with its bookmark and the notice, and schedules a restore of `history.db`
+through the settings bridge, which the third run sees applied. The main run records a NetLog: no remote request
+allowed. `--disable-backgrounding-occluded-windows` keeps a covered test window "visible" for Chromium.
+`-CrashReports` places `resources/crash_reporter.cfg` next to the tested exe for the run (dev builds have none);
+`BREAKPAD_DUMP_LOCATION` always points into the test profile. `-ScreenshotScript <capture.ps1>` saves the notices
+and the settings System section; `-Phases hung` / `-Phases gpu` run one check alone. `RELTEST ... PASS|FAIL|SKIP`.
+
+```powershell
+./tests/reliability/reliability_e2e.ps1 -ExePath out\win-x64-dev\app\Release\veyra.exe [-WorkDir <dir>] [-CrashReports]
+```
+
 ### `veyra.exe --veyra-profile-test` (PRF-001, PRF-007)
 
 In-app end-to-end check of profile isolation (ADR-0011), always with a fresh `--veyra-user-data-dir`. From the

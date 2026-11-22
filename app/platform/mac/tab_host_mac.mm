@@ -30,5 +30,6 @@ void SetWindowAppUserModelId(CefWindowHandle, const std::string&) {}
 
 bool KeyboardFocusIsWithin(CefWindowHandle) { return false; }
 void FocusNativeWindow(CefWindowHandle) {}
+bool PostTestInputToTabWindow(CefWindowHandle) { return false; }
 
 }  // namespace veyra::platform

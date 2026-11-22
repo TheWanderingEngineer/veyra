@@ -19,6 +19,7 @@
     { id: 'downloads', title: 'Downloads' },
     { id: 'memory', title: 'Memory' },
     { id: 'updates', title: 'Updates' },
+    { id: 'system', title: 'System' },
     { id: 'about', title: 'About Veyra' },
   ] as const;
   type SectionId = (typeof SECTIONS)[number]['id'];
@@ -56,6 +57,8 @@
     { id: 'memory', section: 'memory', text: 'Sleeping tabs RAM' },
     // Lazily loaded like Shields (UpdatesSection.svelte, UPD-001/UPD-006/UPD-008): one entry for the section.
     { id: 'updates-status', section: 'updates', text: 'Update updates automatic automatically check now channel stable dev restart server feed version release notes security' },
+    // SystemSection.svelte (lazy, REL-002/003/005/007, SES-010).
+    { id: 'system', section: 'system', text: 'Backups crash logs' },
     { id: 'version', section: 'about', text: 'Version Veyra Chromium CEF' },
   ];
 
@@ -247,8 +250,10 @@
   let Search = $state.raw<typeof import('./SearchSection.svelte').default | null>(null);
   void import('./SearchSection.svelte').then((m) => (Search = m.default));
   // Memory (MemorySection.svelte) is a lazy chunk like Profiles, loaded with the data for deep links.
+  // System (SystemSection.svelte) comes in the same chunk (./lazySections.ts): one import, less page JS.
   let Memory = $state.raw<typeof import('./MemorySection.svelte').default | null>(null);
-  const loadMemory = () => import('./MemorySection.svelte').then((m) => (Memory = m.default));
+  let System = $state.raw<typeof import('./SystemSection.svelte').default | null>(null);
+  const loadMemory = () => import('./lazySections').then((m) => ((Memory = m.Memory), (System = m.System)));
   // Default browser (ONB-002): DefaultSection.svelte renders its own section (styles: #default below).
   let Default = $state.raw<typeof import('./DefaultSection.svelte').default | null>(null);
   void import('./DefaultSection.svelte').then((m) => (Default = m.default));
@@ -514,6 +519,8 @@
         {#if Updates}<Updates {say} />{/if}
       </section>
     {/if}
+
+    {#if show('system')}<System {say} />{/if}
 
     <!-- ============================================================ About -->
     {#if show('about')}

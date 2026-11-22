@@ -187,3 +187,35 @@ PERF-015 on the 8 GB Mac.
 | PERF-032 app bundle size (MB) | record | | — | | — | |
 
 Raw data (scripts output, traces, screenshots) goes under `tests/perf/results/<date>-<platform>/` and is linked from the row.
+
+## 7. Timers in Veyra code (PERF-040 audit, 2026-11-22)
+
+Rule: no timer repeats unless something is pending; scheduled work uses one delayed task per job, coalesced to the
+next due time. Test-only timers (`--veyra-*-test`, `--veyra-*-demo`, `--veyra-open-*`) are not listed.
+
+**Repeating while the browser runs (justified):**
+
+| Where | Period | Why it stays |
+|---|---|---|
+| `app/features/reliability/reliability_feature.cc` `ScheduleRun` | next due time, 1 h..24 h (one per profile) | Daily integrity check + backup (REL-002/003); one delayed task, re-armed after each run. |
+| `app/features/history/history_feature.cc` `PruneNow` | 6 h (one per profile) | Retention pruning (HIS-004). Stops when the database could not be opened. |
+| `app/features/update/update_client.cc` `Tick` | ≤ 10 min (one per process) | Re-evaluates the 6-hourly wall-clock schedule after sleep/clock changes. Open item: it also ticks when updates are off for good (development build, no signing key); could stop then. |
+| `app/features/shields/list_updater.cc` `Tick` | ≤ 10 min (one per process) | Same for the daily filter-list update. **Changed:** no longer ticks when automatic updates are off. |
+| `ui/src/components/downloads/DownloadsButton.svelte` | 60 s `setInterval` | Expires the "recent download" state of the toolbar button. Open item: could be a one-shot timer at the expiry time. |
+| `ui/src/pages/newtab/Clock.svelte` | 1 s / 60 s | The clock, only while the new tab page is visible. |
+
+**Only while something is pending:** session save debounce (1 s quiet, ≥ 5 s apart), session "settled" mark
+(one-shot 60 s after start, SES-007), `db::DbWorker` disk-full retry (30 s, only while a write waits for space,
+REL-009), memory feature's next tab-sleep (one timer at the next due time, ≥ 10 s steps), Shields counter flush
+(250 ms after a block), history `changed` coalescing (250 ms), suggest debounce/timeout, error-page fallback
+(2.5 s), DevTools page-check timeouts, profile-directory removal retries (≤ 8), caption-button hover timer (only
+while hovered), low-memory re-arm (after a notification), downloads progress throttle, settings/updates polling
+fallbacks while an operation runs, UI debounces and toast timers, launcher/installer bounded retries.
+
+## 8. Favicon storage (PERF-042)
+
+Favicons are kept per tab in memory (16 px, re-encoded, ≤ 5 KB PNG) and saved only in `session.db`
+(`snapshot_tabs.favicon`, ≤ 8 KB each, `data:image/png` only, validated on save and load). The total is bounded
+by the open tabs times `kMaxSnapshots = 3`; there is no separate cache to grow (history, bookmarks and the new tab
+page store no favicons; there are no thumbnails). Open item: no deduplication across tabs/snapshots and no LRU;
+worst case about 8 KB × tabs × 3 rewritten at most every 5 s.

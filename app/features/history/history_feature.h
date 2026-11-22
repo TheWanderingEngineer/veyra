@@ -10,6 +10,7 @@
 
 #include <functional>
 #include <memory>
+#include <string>
 #include <string_view>
 
 #include "app/features/feature.h"
@@ -47,6 +48,7 @@ class HistoryFeature : public Feature {
   void PruneNow();
 
   std::shared_ptr<Shared> shared_;
+  std::string db_path_;  // history.db (":memory:" without a data folder).
   // Database thread only.
   std::unique_ptr<history::HistoryStore> store_;
   // Declared last so it is destroyed (joined) first.

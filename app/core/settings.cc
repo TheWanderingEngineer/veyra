@@ -7,6 +7,7 @@
 
 #include "app/platform/paths.h"
 #include "app/platform/shell_integration.h"
+#include "app/services/diagnostics/log_files.h"
 
 namespace veyra {
 
@@ -75,8 +76,16 @@ void ConfigureCefSettings(CefSettings& settings,
     if (!platform::IsUserDataRootInUse(root)) {
       CleanChromiumProfileFiles(root + kSep + "Default");
     }
-    CefString(&settings.log_file) = root + kSep + "veyra_debug.log";
+    // REL-007: rotated at startup once it is large; a log another running
+    // Veyra still writes to cannot be renamed and stays as it is.
+    const std::string log = root + kSep + "veyra_debug.log";
+    diagnostics::RotateLogFile(log);
+    CefString(&settings.log_file) = log;
+    // SES-010: Crashpad (crash_reporter.cfg next to the executable, no upload
+    // URL) is already running by now; see platform::CrashReportsDir().
   }
+  // REL-007: URLs appear in the log only when a test or a developer asks.
+  diagnostics::SetLogUrls(command_line && command_line->HasSwitch("veyra-log-urls"));
   settings.log_severity = LOGSEVERITY_WARNING;
   settings.persist_session_cookies = true;
   CefString(&settings.locale) = "en-US";

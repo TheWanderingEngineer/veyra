@@ -105,6 +105,8 @@ class SessionFeature : public Feature {
 
   int64_t run_id_ = 0;
   bool previous_crashed_ = false;
+  // SES-007: too many startup crashes in a row; no automatic restore.
+  bool crash_loop_ = false;
   // The previous run's session ("Restore previous session").
   std::optional<session::StoredSession> last_session_;
   // last_session_ is the session of the run right before this one (not an

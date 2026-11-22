@@ -203,8 +203,11 @@ NewtabFeature::~NewtabFeature() = default;
 
 void NewtabFeature::Start(FeatureHost& host) {
   host_ = &host;
+  // No data folder: settings live in memory for this run instead of in a
+  // stray "/newtab.db" at the drive root (REL-004).
+  const std::string dir = host.DataDir();
   worker_ = std::make_unique<db::DbWorker>(
-      host.DataDir() + "/newtab.db", newtab::Migrations(),
+      dir.empty() ? std::string(":memory:") : dir + "/newtab.db", newtab::Migrations(),
       [](const std::string& error) { LOG(ERROR) << "newtab: " << error; });
 }
 
@@ -226,7 +229,9 @@ bool NewtabFeature::AllowCommandFromPage(std::string_view page_host,
 
 void NewtabFeature::HandleCommand(const BridgeRequest& request,
                                   BridgeCallback callback) {
-  if (!worker_) {
+  // REL-004: an unreadable database answers "unavailable", not defaults and
+  // an empty shortcut list that look like a reset.
+  if (!worker_ || worker_->failed()) {
     ReplyError(callback, 503, "not available");
     return;
   }

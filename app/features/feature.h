@@ -155,6 +155,19 @@ void PostToUi(std::function<void()> task);
 
 enum class OpenDisposition { kForegroundTab, kBackgroundTab, kCurrentTab, kNewWindow };
 
+// A message for the notice bar of a window (FeatureHost::ShowNotice): one
+// line of text, up to two actions and a close button. Running an action or
+// closing removes the notice.
+struct NoticeAction {
+  std::string label;
+  std::function<void()> run;  // UI thread.
+};
+struct Notice {
+  std::string id;
+  std::string text;
+  std::vector<NoticeAction> actions;  // At most 2 are shown.
+};
+
 // What the browser offers to features. Implemented by the window code; one
 // host per profile, and everything below is scoped to that profile ("every
 // window" means every window of this profile, private windows opened from
@@ -249,6 +262,13 @@ class FeatureHost {
   virtual void SleepTab(int tab_id, std::function<void(tabs::SleepOutcome)> done) {
     if (done) done(tabs::SleepOutcome::kUnknownTab);
   }
+  // REL-004/REL-009: shows |notice| in the notice bar of the profile's most
+  // recently active normal window (a calm bar above the page, never a modal
+  // dialog). A notice with the same id replaces the shown one. False if the
+  // profile has no normal window yet (show it again later).
+  virtual bool ShowNotice(const Notice& notice) { return false; }
+  // Removes the notice with |id| from every window of the profile.
+  virtual void HideNotice(const std::string& id) {}
 };
 
 class Feature {

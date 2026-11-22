@@ -178,6 +178,9 @@ void ProfileHub::Init(const std::string& root) {
     if (store_.recovered_from_corruption()) {
       LOG(ERROR) << "profiles: profiles.db was unreadable; started a new list "
                     "(the old file was kept as profiles.db.corrupt-*)";
+    } else if (store_.unavailable()) {
+      LOG(ERROR) << "profiles: profiles.db cannot be used (newer or locked); "
+                    "the profile list is in memory only this time";
     }
   }
   // Deleted profiles whose directory could not be removed last time.

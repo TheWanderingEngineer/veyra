@@ -18,6 +18,8 @@ set(VEYRA_CORE_SRCS
   core/internal_pages.h
   core/omnibox_selftest.cc
   core/memory_selftest.cc
+  core/notice_bar.cc
+  core/notice_bar.h
   core/page_basics.cc
   core/page_basics.h
   core/palette_selftest.cc
@@ -30,6 +32,7 @@ set(VEYRA_CORE_SRCS
   core/profile_picker.cc
   core/profile_picker.h
   core/profile_selftest.cc
+  core/reliability_selftest.cc
   core/settings.cc
   core/settings.h
   core/tabs/tab_strip_model.cc
@@ -51,6 +54,7 @@ set(VEYRA_CORE_SRCS
   core/veyra_window_frame.cc
   core/veyra_window_memory.cc
   core/veyra_window_page.cc
+  core/veyra_window_notices.cc
   core/veyra_window_tabs.cc
   core/window_layout.cc
   core/window_layout.h
@@ -180,6 +184,18 @@ if(OS_WINDOWS)
     COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/branding/png/icon-fold-flat-256.png" "${CEF_TARGET_OUT_DIR}/resources/icons/icon-256.png"
     COMMENT "Copying icons"
     VERBATIM)
+  # SES-010: local crash reports (Crashpad); no upload URL. Must sit next to
+  # the executable (docs/DIAGNOSTICS.md). Removed again when turned off.
+  if(VEYRA_CRASH_REPORTS)
+    add_custom_command(TARGET ${CEF_TARGET} POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/resources/crash_reporter.cfg" "${CEF_TARGET_OUT_DIR}/crash_reporter.cfg"
+      COMMENT "Copying crash_reporter.cfg"
+      VERBATIM)
+  else()
+    add_custom_command(TARGET ${CEF_TARGET} POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E rm -f "${CEF_TARGET_OUT_DIR}/crash_reporter.cfg"
+      VERBATIM)
+  endif()
 
   # LPAC ACLs required by the Windows sandbox.
   SET_LPAC_ACLS("${CEF_TARGET}")
@@ -263,4 +279,11 @@ if(OS_MAC)
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/resources/shields" "${CEF_APP}/Contents/Resources/shields"
     COMMENT "Copying Shields filter lists"
     VERBATIM)
+  # SES-010: Crashpad reads crash_reporter.cfg from Contents/Resources.
+  if(VEYRA_CRASH_REPORTS)
+    add_custom_command(TARGET ${CEF_TARGET} POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/resources/crash_reporter.cfg" "${CEF_APP}/Contents/Resources/crash_reporter.cfg"
+      COMMENT "Copying crash_reporter.cfg"
+      VERBATIM)
+  endif()
 endif()

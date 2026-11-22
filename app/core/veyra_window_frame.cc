@@ -210,9 +210,18 @@ void VeyraWindow::BuildChromeLayout() {
   }
   content_->AddChildView(title_strip_);
   BuildBookmarksBar();  // TB-004: between the strip and the page.
+  // Notice bar (SES-006, REL-004/009): below the bookmarks bar, hidden until
+  // a notice is shown. By window id, not a reference: the window owns the bar.
+  notice_bar_ = new NoticeBar([window_id = window_id_](const std::string& id, int action) {
+    for (VeyraWindow* w : LiveWindows()) {
+      if (w->window_id_ == window_id) return w->OnNoticeClicked(id, action);
+    }
+  });
+  content_->AddChildView(notice_bar_->panel());
   content_->AddChildView(tab_area_);
   content_layout->SetFlexForView(title_strip_, 0);
   if (bookmarks_bar_) content_layout->SetFlexForView(bookmarks_bar_->panel(), 0);
+  content_layout->SetFlexForView(notice_bar_->panel(), 0);
   content_layout->SetFlexForView(tab_area_, 1);
 
   CefBoxLayoutSettings box;
@@ -319,6 +328,7 @@ void VeyraWindow::UpdateChromeColors() {
   if (!title_strip_) return;
   title_strip_->SetBackgroundColor(chrome_bg_);
   if (bookmarks_bar_) bookmarks_bar_->SetColors(chrome_bg_, chrome_text_);
+  if (notice_bar_) notice_bar_->SetColors(chrome_bg_, chrome_text_);
   // Inactive windows dim their caption like Windows does.
   const bool active = !window_ || window_->IsActive();
   const uint32_t glyph = active ? chrome_text_ : window::WithAlpha(chrome_text_, 0x73);

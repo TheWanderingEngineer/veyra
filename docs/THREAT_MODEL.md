@@ -125,8 +125,10 @@ STRIDE category in brackets (S spoofing, T tampering, R repudiation, I informati
 |---|---|---|
 | Malicious import files (bookmark HTML, themes JSON, CSV) [E/T] | Hardened parsers, fuzz targets, schema validation | SEC-040, THM-006 |
 | Private browsing leaves traces [I] | In-memory request context; profile-diff test | INC-001, INC-002 |
-| Logs/dumps leak URLs or secrets [I] | No URLs/content/secrets at default log level; redacted export | REL-007, ARC-022 |
-| Data corruption / loss [T/D] | WAL, atomic writes, integrity checks, backups | ARC-020, SES-002, REL-001..REL-003 |
+| Logs/dumps leak URLs or secrets [I] | No URLs/content/secrets at default log level (`diagnostics::RedactUrl`, tab ids instead of titles; `--veyra-log-urls` for debugging only); crash dumps stay local in `<user data root>/Crashpad` (no upload URL); redacted export not built yet. See R14 | REL-007, ARC-022, SES-010 |
+| Data corruption / loss [T/D] | WAL, atomic writes, daily `quick_check` + verified local backups (keep 7), damaged files moved to `Backups/Damaged` and replaced by the newest good backup, disk-full writes rolled back and retried (docs/DIAGNOSTICS.md) | ARC-020, SES-002, REL-001..REL-005, REL-009 |
+| Backups keep deleted browsing data [I] | `Backups/` lives inside the profile (same protection as the databases); deleting history deletes every history backup and damaged copy; private windows write no databases, so nothing private is ever copied | REL-003, HIS-003, INC-001 |
+| Crash upload turned on from outside [I] | `crash_reporter.cfg` has no `ServerURL`; Veyra has no upload code. Residual: Crashpad reads `CEF_CRASH_REPORTER_SERVER_URL` from the environment before Veyra code runs (R14) | SES-010, PRIV-001 |
 
 ### B8 — Prompt injection (page content → AI)
 | Threat | Mitigations | Req IDs |
@@ -160,6 +162,7 @@ STRIDE category in brackets (S spoofing, T tampering, R repudiation, I informati
 | R11 | Web content asks the OS to launch an app through an external protocol (`search-ms:`, `ms-msdt:` style abuse, drive-by `zoommtg:` spam) [E/S] | Mitigated (2026-11-22, Win) | `app/features/privacy/` (SEC-024): abused / internal / file schemes never launched; other schemes only after Chromium's "Open <app>?" dialog (gesture and flood checks); `mailto:`/`news:`/`snews:` (silent in Chromium) behind Veyra's own confirmation with a strict URL character check. Chromium's dialog inside Veyra's tabs is not verified yet (the e2e test never launches) |
 | R12 | Cookie rules ("allow third-party cookies on <site>") are written straight into Chromium's `profile.content_settings.exceptions.cookies` pref: a Chromium change of that format would silently drop them [T] | Accepted, tested | The e2e test (`tests/privacy/privacy_e2e.ps1`) proves the rule takes effect and survives a restart; re-run on every CEF upgrade. Rules also apply in private windows (Chromium inherits cookie exceptions into incognito) |
 | R13 | Site settings / site data commands reach the normal profile's cookies and permissions [I] | Mitigated | `privacy.*` site commands refuse callers in private windows (403) and every page but `veyra://settings`; cookie values never leave the browser process (names and metadata only) |
+| R14 | Local crash dumps (minidumps) hold process memory: page content, possibly secrets in memory at crash time; an environment variable set by whoever starts Veyra (`CEF_CRASH_REPORTER_SERVER_URL`, `CHROME_CRASHPAD_SERVER_URL`) would make Crashpad upload them [I] | Accepted / open | Dumps never leave the machine on their own (no URL in `crash_reporter.cfg`, max 50 MB / 30 days). Setting a user's environment already implies local compromise; an installed copy's launcher could scrub the variables (not done). Chromium's own log lines are not filtered by Veyra |
 
 ## 6. Review checklist (for SEC-042 PRs)
 

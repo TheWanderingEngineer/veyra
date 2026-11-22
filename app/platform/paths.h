@@ -12,4 +12,17 @@ namespace veyra::platform {
 // Returns an empty string on failure.
 std::string UserDataRoot();
 
+// SES-010: the folder where Crashpad keeps local crash reports for this run
+// (enabled by crash_reporter.cfg next to the executable). Windows: fixed when
+// veyra.exe starts (chrome_elf.dll), before Veyra code runs: the
+// BREAKPAD_DUMP_LOCATION environment variable if the parent set it (tests),
+// else <UserDataRoot()>\Crashpad, even for a --veyra-user-data-dir run.
+// macOS: <root>/Crashpad (CefSettings.root_cache_path).
+std::string CrashReportsDir(const std::string& root);
+
+// Opens |folder| in the system file manager (Explorer / Finder), or shows
+// |file| selected in its folder. False if it could not be started.
+bool OpenFolder(const std::string& folder);
+bool RevealFile(const std::string& file);
+
 }  // namespace veyra::platform

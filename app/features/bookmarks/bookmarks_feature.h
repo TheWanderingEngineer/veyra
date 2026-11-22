@@ -34,8 +34,10 @@ class BookmarksFeature : public Feature {
 
  private:
   using StoreTask = std::function<void(bookmarks::BookmarkStore&)>;
-  // Runs |task| on the DB thread. False if storage is unavailable.
-  bool PostStore(StoreTask task);
+  // Runs |task| on the DB thread. False if storage is unavailable. If the
+  // database could not be opened (REL-004) the task is skipped and
+  // |on_unavailable|, if given, gets a 503 reply (never no reply at all).
+  bool PostStore(StoreTask task, BridgeCallback on_unavailable = nullptr);
   // Runs |task| on the UI thread if the feature is still alive.
   void PostUi(std::function<void(BookmarksFeature&)> task);
   void NotifyChanged();

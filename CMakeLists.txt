@@ -9,6 +9,12 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 option(VEYRA_BUILD_TESTS "Build Veyra unit tests" ON)
+# SES-010: crash_reporter.cfg next to the browser turns on local Crashpad
+# reports (never uploaded). Off in the development/test presets: Crashpad
+# starts before Veyra code runs and would write to the real
+# %LOCALAPPDATA%\Veyra\User Data\Crashpad even for --veyra-user-data-dir test
+# runs (docs/DIAGNOSTICS.md).
+option(VEYRA_CRASH_REPORTS "Local crash reports (crash_reporter.cfg)" ON)
 
 # --- CEF -------------------------------------------------------------------
 # Downloads + SHA-256 verifies the pinned distribution (BLD-004), sets CEF_ROOT.

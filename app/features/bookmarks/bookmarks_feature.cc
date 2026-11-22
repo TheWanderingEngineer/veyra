@@ -234,11 +234,18 @@ void BookmarksFeature::Shutdown() {
   if (alive_) *alive_ = false;
 }
 
-bool BookmarksFeature::PostStore(StoreTask task) {
+bool BookmarksFeature::PostStore(StoreTask task, BridgeCallback on_unavailable) {
   if (!worker_) return false;
   db::DbWorker* worker = worker_.get();
-  worker_->Post([worker, task = std::move(task)](db::Database& db) {
-    if (!worker->healthy()) return;  // Logged once by the worker.
+  worker_->Post([worker, task = std::move(task), on_unavailable](db::Database& db) {
+    if (!worker->healthy()) {  // Logged once by the worker.
+      if (on_unavailable) {
+        PostToUi([on_unavailable] {
+          ReplyError(on_unavailable, 503, "bookmarks are unavailable");
+        });
+      }
+      return;
+    }
     BookmarkStore store(db);
     task(store);
   });
@@ -372,6 +379,7 @@ void BookmarksFeature::HandleCommand(const BridgeRequest& request,
   const bool newtab = request.page_host == "newtab";
   auto bad = [&](const char* what) { ReplyError(callback, 400, what); };
   auto unavailable = [&] { ReplyError(callback, 500, "storage unavailable"); };
+  auto post = [&](StoreTask task) { return PostStore(std::move(task), callback); };
   // Replies |status| on the UI thread, then broadcasts bookmarks.changed if
   // something was written.
   auto reply_write = [this, callback](Status status) {
@@ -390,7 +398,7 @@ void BookmarksFeature::HandleCommand(const BridgeRequest& request,
         !ReadOptionalInt(args, "depth", 0, bookmarks::kMaxDepth, 0, &depth)) {
       return bad("expected {root?: id, foldersOnly?: bool, depth?: 0..64}");
     }
-    if (!PostStore([this, callback, root, folders_only, depth, newtab](BookmarkStore& store) {
+    if (!post([this, callback, root, folders_only, depth, newtab](BookmarkStore& store) {
           if (newtab && !InBookmarksBar(store, root)) {
             PostUi([callback](BookmarksFeature&) { ReplyError(callback, 403, "forbidden"); });
             return;
@@ -416,7 +424,7 @@ void BookmarksFeature::HandleCommand(const BridgeRequest& request,
   if (cmd == "bookmarks.children") {
     int64_t id = 0;
     if (!ReadId(args, "id", &id)) return bad("expected {id}");
-    if (!PostStore([this, callback, id, newtab](BookmarkStore& store) {
+    if (!post([this, callback, id, newtab](BookmarkStore& store) {
           if (newtab && !InBookmarksBar(store, id)) {
             PostUi([callback](BookmarksFeature&) { ReplyError(callback, 403, "forbidden"); });
             return;
@@ -455,7 +463,7 @@ void BookmarksFeature::HandleCommand(const BridgeRequest& request,
       out->SetList("items", CefListValue::Create());
       return ReplyDictionary(callback, out);
     }
-    if (!PostStore([this, callback, url](BookmarkStore& store) {
+    if (!post([this, callback, url](BookmarkStore& store) {
           auto items = std::make_shared<std::vector<Node>>(store.FindByUrl(url));
           PostUi([callback, items, url](BookmarksFeature&) {
             CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
@@ -478,7 +486,7 @@ void BookmarksFeature::HandleCommand(const BridgeRequest& request,
         !ReadOptionalInt(args, "limit", 1, 500, 100, &limit)) {
       return bad("expected {query: string <= 512, limit?: 1..500}");
     }
-    if (!PostStore([this, callback, q = *query, limit](BookmarkStore& store) {
+    if (!post([this, callback, q = *query, limit](BookmarkStore& store) {
           auto items = std::make_shared<std::vector<Node>>(store.Search(q, limit));
           PostUi([callback, items](BookmarksFeature&) {
             CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
@@ -492,7 +500,7 @@ void BookmarksFeature::HandleCommand(const BridgeRequest& request,
   }
 
   if (cmd == "bookmarks.deleted") {
-    if (!PostStore([this, callback](BookmarkStore& store) {
+    if (!post([this, callback](BookmarkStore& store) {
           const bool purged = store.PurgeExpired() > 0;
           auto items = std::make_shared<std::vector<Node>>(store.RecentlyDeleted());
           PostUi([callback, items, purged](BookmarksFeature& self) {
@@ -531,7 +539,7 @@ void BookmarksFeature::HandleCommand(const BridgeRequest& request,
     std::string name = title.value_or(std::string());
     if (folder && bookmarks::CleanTitle(name).empty()) name = "New folder";
     if (!folder && bookmarks::CleanTitle(name).empty()) name = url;
-    if (!PostStore([this, callback, parent, index, folder, name, url](BookmarkStore& store) {
+    if (!post([this, callback, parent, index, folder, name, url](BookmarkStore& store) {
           int64_t id = 0;
           const Status status = folder ? store.AddFolder(parent, index, name, &id)
                                        : store.AddBookmark(parent, index, name, url, &id);
@@ -562,7 +570,7 @@ void BookmarksFeature::HandleCommand(const BridgeRequest& request,
       url = CanonicalUrl(*raw_url, /*fixup=*/true);
       if (url->empty()) return bad("url not allowed");
     }
-    if (!PostStore([id, title, url, reply_write](BookmarkStore& store) {
+    if (!post([id, title, url, reply_write](BookmarkStore& store) {
           reply_write(store.Update(id, title, url));
         })) {
       unavailable();
@@ -584,7 +592,7 @@ void BookmarksFeature::HandleCommand(const BridgeRequest& request,
         return bad("keyword: 1-32 letters, digits, '.', '-' or '_'; not a local host name");
       }
     }
-    if (!PostStore([id, keyword, reply_write](BookmarkStore& store) {
+    if (!post([id, keyword, reply_write](BookmarkStore& store) {
           reply_write(store.SetKeyword(id, keyword));
         })) {
       unavailable();
@@ -594,7 +602,7 @@ void BookmarksFeature::HandleCommand(const BridgeRequest& request,
 
   // OMN-006: every live bookmark keyword, {items: [{id, keyword}]}.
   if (cmd == "bookmarks.keywords") {
-    if (!PostStore([this, callback](BookmarkStore& store) {
+    if (!post([this, callback](BookmarkStore& store) {
           auto entries =
               std::make_shared<std::vector<bookmarks::KeywordEntry>>(store.Keywords());
           PostUi([callback, entries](BookmarksFeature&) {
@@ -623,7 +631,7 @@ void BookmarksFeature::HandleCommand(const BridgeRequest& request,
         !ReadOptionalInt(args, "index", -1, kMaxIndex, -1, &index)) {
       return bad("expected {ids: id[1..1000], parentId: id, index?: int}");
     }
-    if (!PostStore([ids, parent, index, reply_write](BookmarkStore& store) {
+    if (!post([ids, parent, index, reply_write](BookmarkStore& store) {
           reply_write(store.Move(ids, parent, index));
         })) {
       unavailable();
@@ -634,7 +642,7 @@ void BookmarksFeature::HandleCommand(const BridgeRequest& request,
   if (cmd == "bookmarks.remove") {
     std::vector<int64_t> ids;
     if (!ReadIds(args, "ids", bookmarks::kMaxBatch, &ids)) return bad("expected {ids: id[1..1000]}");
-    if (!PostStore([this, callback, ids](BookmarkStore& store) {
+    if (!post([this, callback, ids](BookmarkStore& store) {
           auto removed = std::make_shared<std::vector<int64_t>>();
           const Status status = store.Remove(ids, removed.get());
           PostUi([callback, status, removed](BookmarksFeature& self) {
@@ -653,7 +661,7 @@ void BookmarksFeature::HandleCommand(const BridgeRequest& request,
   if (cmd == "bookmarks.restore") {
     std::vector<int64_t> ids;
     if (!ReadIds(args, "ids", bookmarks::kMaxBatch, &ids)) return bad("expected {ids: id[1..1000]}");
-    if (!PostStore([this, callback, ids](BookmarkStore& store) {
+    if (!post([this, callback, ids](BookmarkStore& store) {
           auto restored = std::make_shared<std::vector<bookmarks::RestoreResult>>();
           const Status status = store.Restore(ids, restored.get());
           PostUi([callback, status, restored](BookmarksFeature& self) {
@@ -680,7 +688,7 @@ void BookmarksFeature::HandleCommand(const BridgeRequest& request,
   if (cmd == "bookmarks.purge") {
     std::vector<int64_t> ids;
     if (!ReadIds(args, "ids", bookmarks::kMaxBatch, &ids)) return bad("expected {ids: id[1..1000]}");
-    if (!PostStore([this, callback, ids](BookmarkStore& store) {
+    if (!post([this, callback, ids](BookmarkStore& store) {
           int purged = 0;
           const Status status = store.Purge(ids, &purged);
           PostUi([callback, status, purged](BookmarksFeature& self) {
@@ -708,7 +716,7 @@ void BookmarksFeature::HandleCommand(const BridgeRequest& request,
     else if (key == "newest") order = bookmarks::SortOrder::kNewest;
     else if (key == "oldest") order = bookmarks::SortOrder::kOldest;
     else if (key != "title") return bad("by must be 'title', 'url', 'newest' or 'oldest'");
-    if (!PostStore([id, order, reply_write](BookmarkStore& store) {
+    if (!post([id, order, reply_write](BookmarkStore& store) {
           reply_write(store.SortFolder(id, order));
         })) {
       unavailable();
@@ -734,7 +742,7 @@ void BookmarksFeature::HandleCommand(const BridgeRequest& request,
     const int tab_id = request.tab_id;
     // "Open in new window" from a private window stays private (INC-001).
     const bool is_private = request.is_private;
-    if (!PostStore([this, callback, ids, disposition, tab_id, is_private](BookmarkStore& store) {
+    if (!post([this, callback, ids, disposition, tab_id, is_private](BookmarkStore& store) {
           auto urls = std::make_shared<std::vector<std::string>>();
           for (int64_t id : ids) {
             std::optional<Node> node = store.Get(id);

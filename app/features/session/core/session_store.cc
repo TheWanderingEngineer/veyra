@@ -129,6 +129,10 @@ const std::vector<db::Migration>& SessionStore::Migrations() {
        "ALTER TABLE closed_items ADD COLUMN width INTEGER NOT NULL DEFAULT 0;"
        "ALTER TABLE closed_items ADD COLUMN height INTEGER NOT NULL DEFAULT 0;"
        "ALTER TABLE closed_items ADD COLUMN show_state INTEGER NOT NULL DEFAULT 0;"},
+      // Crash-loop protection (SES-007): when a run got past startup.
+      // Existing rows: NULL (unknown; a crashed old run counts as a startup
+      // crash only if nothing newer settled).
+      {4, "ALTER TABLE runs ADD COLUMN settled_at INTEGER;"},
   };
   return kMigrations;
 }
@@ -148,11 +152,27 @@ int64_t SessionStore::BeginRun(int64_t now_ms, PreviousRun* previous) {
       previous->crashed = last->ColumnInt(1) == 0;
       previous->started_at_ms = last->ColumnInt64(2);
     }
+    // SES-007: the newest runs that ended without a clean exit before they
+    // settled, in a row.
+    auto runs = db_.Prepare(
+        "SELECT clean_exit, settled_at IS NOT NULL FROM runs ORDER BY id DESC LIMIT ?;");
+    if (runs && runs->Bind(1, kMaxRunsKept).ok()) {
+      while (runs->Step()) {
+        if (runs->ColumnInt(0) != 0 || runs->ColumnInt(1) != 0) break;
+        ++previous->startup_crashes;
+      }
+    }
   }
   auto insert =
       db_.Prepare("INSERT INTO runs(started_at, clean_exit) VALUES (?, 0);");
   if (!insert || !insert->Bind(1, now_ms).Run()) return 0;
   return db_.LastInsertRowId();
+}
+
+bool SessionStore::MarkSettled(int64_t run_id, int64_t now_ms) {
+  auto stmt = db_.Prepare(
+      "UPDATE runs SET settled_at = ? WHERE id = ? AND settled_at IS NULL;");
+  return stmt && stmt->Bind(1, now_ms).Bind(2, run_id).Run();
 }
 
 bool SessionStore::MarkCleanExit(int64_t run_id, int64_t now_ms) {
