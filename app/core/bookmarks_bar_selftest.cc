@@ -9,7 +9,8 @@
 //           items are rendered in order, the tab area (and the native tab
 //           container) shrinks by the bar's height, the strip above is still
 //           the caption and the bar is client area; a click opens a bookmark
-//           in the current tab, Ctrl+click in a background tab, a middle
+//           in the current tab (where the sidebar's star editor renames
+//           it), Ctrl+click in a background tab, a middle
 //           click (a synthetic WM_MBUTTONUP sent to this window only, through
 //           the window procedure hook) too; the folder's menu lists its page
 //           and opens it; the right-click menu has its entries and Delete
@@ -315,6 +316,25 @@ void VeyraWindow::RunBookmarksBarTestStep(int step) {
       Check("click-current-tab", open_tabs() == t.tabs_before && active_tab_id_ == t.active_before &&
                                      active_url() == t.urls[0],
             "url=" + active_url());
+      // The sidebar's star (BMK-001) on the bookmarked page: its lazily
+      // loaded editor renames the bookmark, which the bar then shows.
+      if (ui_browser_) {
+        ui_browser_->GetMainFrame()->ExecuteJavaScript(
+            "(async()=>{const S=ms=>new Promise(r=>setTimeout(r,ms));"
+            "for(let i=0;i<50&&!document.querySelector('.bm-star button[aria-pressed=true]');i++)await S(100);"
+            "document.querySelector('.bm-star button')?.click();"
+            "for(let i=0;i<50&&!document.querySelector('.bm-star [role=dialog] input');i++)await S(100);"
+            "const I=document.querySelector('.bm-star [role=dialog] input');if(!I)return;"
+            "I.value='Bar A edited';I.dispatchEvent(new Event('input',{bubbles:true}));"
+            "I.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));})();",
+            "veyra://ui/", 0);
+      }
+      next(31, 2500);
+      return;
+    }
+    case 31: {
+      Check("star-editor-renames", !labels().empty() && labels().front() == "Bar A edited",
+            "labels=" + Join(labels()));
       // Ctrl+click: a background tab.
       bookmarks_bar_->ClickItemForTest(1, kMod);
       next(4, 800);

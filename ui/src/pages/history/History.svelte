@@ -650,7 +650,7 @@
     background: var(--surface);
     box-shadow:
       inset 0 0 0 var(--border-w) var(--border-strong),
-      0 8px 24px rgb(0 0 0 / 0.18);
+      var(--shadow-popover);
   }
   .menu button {
     padding: var(--space-2) var(--space-3);

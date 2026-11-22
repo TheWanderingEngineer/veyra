@@ -4,13 +4,7 @@
   // star costs almost nothing until someone bookmarks a page. Data: bookmarks.lookup, .add (docs/bridge/
   // bookmarks.md); Ctrl+D arrives as bookmarks.editRequested. The editor positions itself below this element.
   import { call, onFeatureEvent, ui } from '../../lib/store.svelte';
-
-  /** What the star and the editor need of a bookmark (the editor validates the rest itself). */
-  interface Starred {
-    id: number;
-    parentId: number;
-    title: string;
-  }
+  import { parseLookup, type Starred } from './lookup';
 
   const url = $derived(ui.nav.url);
   let item: Starred | null = $state.raw(null);
@@ -19,17 +13,6 @@
   let open = $state(false);
   let Editor = $state.raw<typeof import('./BookmarkEditor.svelte').default | null>(null);
   let root: HTMLElement;
-
-  const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
-  /** The reply's live bookmarks (untrusted: entries without a positive id are dropped). */
-  function parseItems(v: unknown): Starred[] {
-    if (!Array.isArray(v)) return [];
-    return v.flatMap((n) =>
-      isObj(n) && Number.isInteger(n.id) && (n.id as number) > 0
-        ? [{ id: n.id as number, parentId: Number.isInteger(n.parentId) ? (n.parentId as number) : 0, title: typeof n.title === 'string' ? n.title : '' }]
-        : [],
-    );
-  }
 
   /** Looks up the current URL; resolves with the first bookmark for it (or null). */
   async function lookup(): Promise<Starred | null> {
@@ -41,8 +24,9 @@
     try {
       const reply = await call('bookmarks.lookup', { url: target });
       if (target !== url) return item; // Navigated meanwhile; a newer lookup is running.
-      bookmarkable = isObj(reply) && reply.bookmarkable === true;
-      const items = parseItems(isObj(reply) ? reply.items : null);
+      const parsed = parseLookup(reply);
+      bookmarkable = parsed.bookmarkable;
+      const items = parsed.items;
       allIds = items.map((n) => n.id);
       item = items[0] ?? null;
     } catch {

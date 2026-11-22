@@ -18,6 +18,7 @@ Requires Node.js 20 or newer (tested with 20.18). Run from `ui/`:
 | `npm run build` | Production build to `ui/dist/` (gitignored). Prints sizes and **fails** if the JS/CSS budget is exceeded, the CSP meta is missing, or the HTML contains inline script/style. |
 | `npm run preview` | Serves `ui/dist` at http://localhost:4173 under the real CSP, with the mock bridge. |
 | `npm run check` | `svelte-check` (TypeScript + Svelte diagnostics). Warnings count as failures. |
+| `npm run report` | Production build plus a per-module size report of the sidebar's eager bundle (`-- <page>` for another page). |
 | `npm test` | Unit tests for plain TypeScript modules (`tests/*.test.mjs`, Node's built-in runner; e.g. the command palette's fuzzy ranking in `src/lib/fuzzy.ts`). |
 
 Pinned versions (exact, no ranges; `.npmrc` sets `save-exact`): svelte 5.57.3, vite 6.4.5,
@@ -56,16 +57,49 @@ should send the same policy as a response header (see `BRIDGE.md`).
 
 ## Budgets (PERF-013)
 
-Production JS â‰¤ 60 KB and CSS â‰¤ 20 KB, minified and uncompressed, enforced by `npm run build`. Build at the time of
-writing: JS **57.8 KB** (entry chunk, mostly the Svelte 5 runtime), CSS **10.3 KB**,
-HTML 1 KB, plus the 4.8 KB mock chunk that CEF never loads.
+Minified, uncompressed, enforced by `npm run build` (`vite.config.ts`, plugin `veyra-guard`) for what one page
+loads: its entry chunk, the chunks it imports statically and their CSS. Lazy chunks (popovers, menus, editors, the
+dev mock) do not count.
+
+| Page | JS | CSS |
+|---|---|---|
+| Sidebar (`index`, always loaded) | **88 KB** | **18 KB** |
+| Each internal page | 70 KB | 20 KB |
+
+`npm run build` is two builds: the internal pages, then the sidebar alone (`vite build --mode sidebar`, adding to
+`dist/`). Built together, Rollup put one Svelte runtime chunk under every page holding the union of what all pages
+use, plus page-only helpers (`page-bridge.ts`, `initPageTheme`), and the sidebar loaded all of it. Built alone it is
+tree-shaken to what the sidebar uses. `npm run report` (`scripts/bundle-report.mjs`) lists the eager JS and CSS of
+a page per source module (`npm run report -- newtab` for another page).
+
+### Sidebar, 2026-11-22: 95.48 → 86.25 KB JS, 19.45 → 17.63 KB CSS
+
+Sizes per module are each module minified on its own (they add up to a bit more than the chunk sizes).
+
+| Module | Before | After | What changed |
+|---|---|---|---|
+| Svelte runtime (+ Vite's preload helper) | 52.2 KB, in 7 chunks shared with the pages | 49.9 KB, in the entry chunk | separate sidebar build; no `{#await}` blocks left (await block runtime gone) |
+| Cross-chunk imports/exports | about 2 KB | 0 | one entry chunk instead of eight shared chunks |
+| `lib/page-bridge.ts`, `initPageTheme` (`lib/theme.ts`) | 1.5 KB | 0 | pages only; tree-shaken |
+| `bookmarks/BookmarkStar.svelte` | 3.5 KB JS, 1.2 KB CSS | 2.4 KB JS, 0.15 KB CSS | editor (name/folder) moved to the lazy `BookmarkEditor.svelte`; star path inlined; reply parsing in `bookmarks/lookup.ts` |
+| `bookmarks/model.ts`, `bookmarks/BmIcon.svelte` | 2.6 KB JS, 0.2 KB CSS | 0 (lazy) | only the editor and the manager page need them |
+| `menu/UpdatePrompt.svelte` | 0.6 KB JS, 0.56 KB CSS | 0.6 KB JS, 0 CSS | the security-update button is the lazy `CriticalUpdate.svelte` |
+| `OfflineBadge.svelte` | 0.8 KB JS, 0.55 KB CSS | 0.7 KB JS, 0.07 KB CSS | the badge is the lazy `OfflineIndicator.svelte` |
+| `downloads/DownloadsButton.svelte`, `shields/ShieldsButton.svelte` | 5.7 KB | 5.8 KB | popover loaded into state instead of `{#await}` |
+| `styles/tokens.css` | — | +0.3 KB CSS | type scale tokens, forced-colors focus rule (A11Y-002), `--shadow-popover` |
+| `ExtensionBar.svelte` | 1.1 KB | 1.2 KB | labelled "Extensions" button when no extension is installed (UI-009) |
+
+Not moved (checked): the tab list, address bar, store and protocol validation are needed for the first paint; the
+tab motion helpers (`lib/motion.ts` and Svelte's transition/flip runtime, about 4.5 KB) run on every tab change; the
+main menu and profile buttons already load their menus lazily; `ui.mock` code paths only `import()` the dev mock.
 
 ## Layout
 
 ```
 ui/
   index.html              Vite entry; the CSP meta is added at build time
-  vite.config.ts          base './', CSP injection, size/CSP guard
+  vite.config.ts          base './', CSP injection, size/CSP guard, separate sidebar build (--mode sidebar)
+  scripts/bundle-report.mjs  eager JS/CSS of a page per source module (npm run report)
   svelte.config.js        runes mode, TS preprocess
   BRIDGE.md               page <-> browser process contract (protocol v1)
   src/

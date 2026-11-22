@@ -114,7 +114,7 @@
     border: var(--border-w) solid var(--border-strong);
     border-radius: var(--radius-lg);
     background: var(--surface);
-    box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+    box-shadow: var(--shadow-popover);
   }
   .pop:focus-visible {
     outline: none; /* The panel itself takes focus on open; its controls show the ring. */
