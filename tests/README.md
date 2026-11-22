@@ -4,7 +4,7 @@
 |---|---|---|
 | `unit/` | GoogleTest unit tests (CMake target, run by `ctest`) | `tools/build.ps1`, CI |
 | `security/` | Sandbox / dangerous-switch checks (SEC-001..003) | static scan: CI; runtime check: CI (non-blocking for now) + local |
-| `privacy/` | Idle outbound traffic via NetLog (PRIV-003, partial); private-window disk diff `private_disk_diff.ps1` (INC-001/002, drives `--veyra-private-test`) | local / self-hosted runner |
+| `privacy/` | Idle outbound traffic via NetLog (PRIV-003, partial); private-window disk diff `private_disk_diff.ps1` (INC-001/002, drives `--veyra-private-test`); privacy and security defaults `privacy_e2e.ps1` (PRIV-010/014/015, SEC-021..025, PERM-003/006/007; drives `--veyra-privacy-test`, local node fixture) | local / self-hosted runner |
 | `perf/` | Phase 1 performance baseline (PERF-002/010/012/013/014, preliminary) | local / self-hosted runner |
 | `shields/` | Shields end-to-end check in a real tab, offline (SHLD-001/004/005/011, PRIV-012/013) | local |
 | built-in switches | `veyra.exe --veyra-self-test` (tabs, navigation, error pages, crashed tab), `--veyra-profile-test` (PRF-001 isolation) and `--veyra-palette-test` (KEY-001/003, TAB-009), each with `--veyra-user-data-dir=<new temp dir>`; exit code 0 = pass, `SELFTEST` / `PROFILETEST` / `PALETTETEST` lines in `<dir>\veyra_debug.log`. They still load example.com (not yet local fixtures, TST-004). | local |
@@ -123,6 +123,33 @@ out\win-x64-dev\app\Release\veyra.exe --veyra-profile-test --veyra-user-data-dir
 
 Related switches: `--veyra-profile=<name or dir>` opens the startup window in that profile;
 `--veyra-create-profile=<name>` creates it first if missing.
+
+### `privacy/privacy_e2e.ps1` — `veyra.exe --veyra-privacy-test=<port>[:verify]` (PRIV-010/014/015, SEC-021..025, PERM-003/006/007, INC-007)
+
+In-app end-to-end check of the privacy and security defaults (`app/features/privacy/privacy_selftest.cc`) against a
+local fixture server (`privacy/privacy_server.js`, node, 127.0.0.1 and [::1] only; `http://127.0.0.1:<port>` is the
+first party and `http://localhost:<port>` a second site: both are potentially trustworthy, so `SameSite=None; Secure`
+cookies work over plain HTTP; no external host, no certificate). Checks: Chromium pref read-backs (third-party cookie
+mode, WebRTC policy, pop-up and mixed-script defaults), secure DNS set / read back / invalid template refused /
+restored through the bridge; in the fixture page: first-party cookie works, third-party cookies blocked
+(`document.cookie`, `Set-Cookie`, `Cookie` header), cross-origin `Referer` capped to the origin even with
+`referrerPolicy: 'unsafe-url'`, WebRTC candidates without an address, `window.open` without a gesture blocked and no
+tab opened, `file://` fetch and frame blocked, external protocols (custom, `search-ms:`, `mailto:`) reach Veyra's
+policy with the expected decisions (test mode never hands anything to the OS); then a cookie rule and a pop-up
+exception are set through the bridge and the page reloads: third-party cookies work and the pop-up opens as a tab;
+a `file://` page cannot read its neighbour; the cookie viewer lists both sites, deletes one, the site page reports
+permissions and storage usage. A second run (`:verify`) checks that the camera block, pop-up exception and cookie
+rule survived the restart. `-Private` runs the page checks in a private window (no viewer / persistence part).
+`PRIVACYTEST ... PASS|FAIL` lines in `veyra_debug.log`; `--veyra-privacy-test-keep` leaves the browser open.
+`--veyra-privacy-demo=light|dark` (fresh profile, with `--veyra-start-url=veyra://settings/site/`) fills sample
+exceptions and cookies for screenshots.
+
+Not covered: mixed content behaviour (needs an HTTPS fixture; only Chromium's default setting is read back),
+Chromium's "Open <app>?" dialog and Veyra's mailto confirmation (test mode never launches), DoH traffic itself.
+
+```powershell
+./tests/privacy/privacy_e2e.ps1 -ExePath out\win-x64-dev\app\Release\veyra.exe -WorkDir D:\VeyraCache\t [-Private]
+```
 
 ## Performance (PERF-002, PERF-010, PERF-012/013, PERF-014; PERF-043)
 

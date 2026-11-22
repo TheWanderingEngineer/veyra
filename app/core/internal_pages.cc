@@ -42,6 +42,19 @@ std::string InternalPageFile(std::string_view host, std::string_view path) {
   const std::string page = std::string(host) + ".html";
   if (path.empty() || path == page) return page;
   if (path.rfind("assets/", 0) == 0) return std::string(path);
+  // PERM-003: veyra://settings/site/ and veyra://settings/site/<origin> are
+  // the settings page (it routes on its path). The bundle's relative asset
+  // URLs resolve below the last "/" of such a path ("site/assets/x.js",
+  // "site/https://assets/x.js"): serve the shared assets for those.
+  if (host == "settings" && (path == "site" || path.rfind("site/", 0) == 0)) {
+    const size_t assets = path.rfind("/assets/");
+    if (assets != std::string_view::npos) {
+      const std::string_view file = path.substr(assets + 8);
+      if (file.empty() || file.find('/') != std::string_view::npos) return {};
+      return "assets/" + std::string(file);
+    }
+    return page;
+  }
   return {};
 }
 

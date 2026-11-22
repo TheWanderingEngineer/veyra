@@ -102,4 +102,105 @@ Feature* FeatureRegistry::FindForCommand(std::string_view cmd) const {
   return nullptr;
 }
 
+namespace {
+
+// Calls several features' handlers for every request, in feature-name order
+// (IO thread). Handlers in a chain answer synchronously: a handler that
+// returns RV_CONTINUE_ASYNC ends the chain for that request.
+class ChainedResourceRequestHandler : public CefResourceRequestHandler {
+ public:
+  explicit ChainedResourceRequestHandler(
+      std::vector<CefRefPtr<CefResourceRequestHandler>> handlers)
+      : handlers_(std::move(handlers)) {}
+
+  CefRefPtr<CefCookieAccessFilter> GetCookieAccessFilter(
+      CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
+      CefRefPtr<CefRequest> request) override {
+    for (const auto& h : handlers_) {
+      if (auto filter = h->GetCookieAccessFilter(browser, frame, request)) return filter;
+    }
+    return nullptr;
+  }
+
+  ReturnValue OnBeforeResourceLoad(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
+                                   CefRefPtr<CefRequest> request,
+                                   CefRefPtr<CefCallback> callback) override {
+    for (const auto& h : handlers_) {
+      const ReturnValue rv = h->OnBeforeResourceLoad(browser, frame, request, callback);
+      if (rv != RV_CONTINUE) return rv;  // Cancelled, or continued asynchronously.
+    }
+    return RV_CONTINUE;
+  }
+
+  CefRefPtr<CefResourceHandler> GetResourceHandler(CefRefPtr<CefBrowser> browser,
+                                                   CefRefPtr<CefFrame> frame,
+                                                   CefRefPtr<CefRequest> request) override {
+    for (const auto& h : handlers_) {
+      if (auto handler = h->GetResourceHandler(browser, frame, request)) return handler;
+    }
+    return nullptr;
+  }
+
+  void OnResourceRedirect(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
+                          CefRefPtr<CefRequest> request, CefRefPtr<CefResponse> response,
+                          CefString& new_url) override {
+    for (const auto& h : handlers_) {
+      h->OnResourceRedirect(browser, frame, request, response, new_url);
+    }
+  }
+
+  bool OnResourceResponse(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
+                          CefRefPtr<CefRequest> request,
+                          CefRefPtr<CefResponse> response) override {
+    for (const auto& h : handlers_) {
+      if (h->OnResourceResponse(browser, frame, request, response)) return true;
+    }
+    return false;
+  }
+
+  CefRefPtr<CefResponseFilter> GetResourceResponseFilter(
+      CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
+      CefRefPtr<CefRequest> request, CefRefPtr<CefResponse> response) override {
+    for (const auto& h : handlers_) {
+      if (auto filter = h->GetResourceResponseFilter(browser, frame, request, response)) {
+        return filter;
+      }
+    }
+    return nullptr;
+  }
+
+  void OnResourceLoadComplete(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
+                              CefRefPtr<CefRequest> request, CefRefPtr<CefResponse> response,
+                              URLRequestStatus status,
+                              int64_t received_content_length) override {
+    for (const auto& h : handlers_) {
+      h->OnResourceLoadComplete(browser, frame, request, response, status,
+                                received_content_length);
+    }
+  }
+
+  void OnProtocolExecution(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
+                           CefRefPtr<CefRequest> request, bool& allow_os_execution) override {
+    // Each handler sees the previous answer; one that does not implement the
+    // method leaves it unchanged (CEF's default is false: never launched).
+    for (const auto& h : handlers_) {
+      h->OnProtocolExecution(browser, frame, request, allow_os_execution);
+    }
+  }
+
+ private:
+  const std::vector<CefRefPtr<CefResourceRequestHandler>> handlers_;
+  IMPLEMENT_REFCOUNTING(ChainedResourceRequestHandler);
+};
+
+}  // namespace
+
+CefRefPtr<CefResourceRequestHandler> CombineResourceRequestHandlers(
+    std::vector<CefRefPtr<CefResourceRequestHandler>> handlers) {
+  handlers.erase(std::remove(handlers.begin(), handlers.end(), nullptr), handlers.end());
+  if (handlers.empty()) return nullptr;
+  if (handlers.size() == 1) return handlers.front();
+  return new ChainedResourceRequestHandler(std::move(handlers));
+}
+
 }  // namespace veyra

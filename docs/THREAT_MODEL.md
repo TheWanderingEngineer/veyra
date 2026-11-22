@@ -2,7 +2,7 @@
 
 Expands requirements Section 15.4. Security invariants (Section 15.1, SEC-001..SEC-009) are non-negotiable (requirements 0.6 rule 1). This is a living document: update it with every change touching a trust boundary (SEC-042) and at each phase exit.
 
-Last updated: 2026-11-21 (Phase 1 start; nothing implemented — all mitigations are **planned** unless noted).
+Last updated: 2026-11-22 (privacy and security defaults: R11..R13, DNS row; earlier rows: Phase 1 start, mitigations **planned** unless noted).
 
 ## 1. Scope and assumptions
 
@@ -107,7 +107,7 @@ STRIDE category in brackets (S spoofing, T tampering, R repudiation, I informati
 | Threat | Mitigations | Req IDs |
 |---|---|---|
 | MITM / downgrade on web traffic [T/I] | Chromium verifier, CT, HSTS preload, no auto-accept of cert errors, HTTPS-First | SEC-004, SEC-005, SEC-020, SEC-021 |
-| DNS spoofing [T] | Optional DoH | SEC-022 |
+| DNS spoofing / on-path DNS observation [T/I] | Secure DNS (Chromium DoH): automatic upgrade by default, "secure" with a chosen provider in Settings (implemented 2026-11-22, Win; `app/features/privacy/`) | SEC-022 |
 | Separate TLS stack with weaker validation [T] | All Veyra HTTP through Chromium network stack | ARC-007, AI-047 |
 | **Compromised sync server** reads data [I] | E2EE XChaCha20-Poly1305; keyed-hash IDs; padding; server stores ciphertext only | SYNC-020, SYNC-024, SYNC-013, SRV-010 |
 | Compromised server tampers/swaps/replays records [T] | AEAD with bound (collection, record ID, version); idempotent ops | SYNC-023, SYNC-007 |
@@ -157,6 +157,9 @@ STRIDE category in brackets (S spoofing, T tampering, R repudiation, I informati
 | R8 | Tailscale certificate trust and MagicDNS validated through Chromium's verifier | Open — Phase 3 | ADR-0003 consequences |
 | R9 | Sync metadata (record counts, sizes, timing) visible to server | Accepted (mitigated by padding SYNC-013) | |
 | R10 | Requirements reference "Section 20.5" for AI untrusted-content handling; the actual section is 20.4 | Doc issue | Reported, not fixed here |
+| R11 | Web content asks the OS to launch an app through an external protocol (`search-ms:`, `ms-msdt:` style abuse, drive-by `zoommtg:` spam) [E/S] | Mitigated (2026-11-22, Win) | `app/features/privacy/` (SEC-024): abused / internal / file schemes never launched; other schemes only after Chromium's "Open <app>?" dialog (gesture and flood checks); `mailto:`/`news:`/`snews:` (silent in Chromium) behind Veyra's own confirmation with a strict URL character check. Chromium's dialog inside Veyra's tabs is not verified yet (the e2e test never launches) |
+| R12 | Cookie rules ("allow third-party cookies on <site>") are written straight into Chromium's `profile.content_settings.exceptions.cookies` pref: a Chromium change of that format would silently drop them [T] | Accepted, tested | The e2e test (`tests/privacy/privacy_e2e.ps1`) proves the rule takes effect and survives a restart; re-run on every CEF upgrade. Rules also apply in private windows (Chromium inherits cookie exceptions into incognito) |
+| R13 | Site settings / site data commands reach the normal profile's cookies and permissions [I] | Mitigated | `privacy.*` site commands refuse callers in private windows (403) and every page but `veyra://settings`; cookie values never leave the browser process (names and metadata only) |
 
 ## 6. Review checklist (for SEC-042 PRs)
 

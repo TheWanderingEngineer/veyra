@@ -26,6 +26,19 @@ Status of every gap below: **expected** (nothing is implemented yet, CEF `158.0.
 | Component updater (non-security components) | Disabled except CRLSet (and Widevine if enabled) | Some components (e.g., on-device models Chrome downloads) absent | PRIV-004 |
 | Code signing | Unsigned (Win) / ad-hoc (Mac) for now | SmartScreen/Gatekeeper warnings on first launch; some OS features keyed to signed identity may be affected | UPD-010, OSM-009 |
 
+## Privacy and security UI (vs. Chrome's own UI, which Veyra hides)
+
+Chromium's protections run unchanged (verified by `tests/privacy/privacy_e2e.ps1`), but some of Chrome's UI around
+them lives in the hidden Chrome toolbar / omnibox:
+
+| Item | Status in Veyra | Impact | Related IDs |
+|---|---|---|---|
+| Blocked pop-up indicator (omnibox icon with "always allow") | Missing: Chromium blocks the pop-up silently | Allow a site in Settings → Privacy and security → All sites → site → "Pop-ups and redirects"; the indicator belongs in Veyra's address bar (bridge has no "pop-up blocked" event yet) | SEC-023 |
+| Allowed pop-ups keep their opener | Veyra opens allowed pop-ups as tabs without an opener (`OnBeforePopup`), so `window.open` returns `null` and OAuth-style pop-ups that talk to their opener do not work | Phase 1 limitation of the window code | SEC-023, WIN-* |
+| Cookie / site data viewer grouping | Grouped by cookie host (`a.example.com` and `example.com` are separate rows), no public-suffix list outside Chromium; sites that store only local storage / IndexedDB (no cookies, no exceptions) are not listed | Delete those from the site's own page (`veyra://settings/site/<origin>`) or with Clear data | PERM-007 |
+| Site data in private windows | Site settings and the viewer refuse private windows (normal profile data); there is no viewer for the private session's own cookies | Close the private windows to drop everything | PERM-007, INC-001 |
+| External app dialog | Chromium's own "Open <app>?" dialog is used for custom schemes; not yet seen in a Veyra tab (the automated test never launches anything); mailto/news use a plain native Yes/No box (Windows only; blocked on macOS until a native dialog exists) | Unverified UI | SEC-024 |
+
 ## Maintenance
 
 - Add a row when a new gap is found (including extension-specific gaps — those go in `docs/EXTENSIONS_COMPAT.md`, EXT-005).

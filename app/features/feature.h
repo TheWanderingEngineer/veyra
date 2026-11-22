@@ -288,10 +288,13 @@ class Feature {
   // answer wins. Without one, downloads go to the default folder silently.
   virtual CefRefPtr<CefDownloadHandler> GetDownloadHandler() { return nullptr; }
 
-  // The feature that returns a handler here sees every resource request of
-  // every tab (Shields, SHLD-001): main frame, subframes and subresources.
-  // Asked once per window when it is created; the first non-null answer
-  // wins. The handler's methods run on the IO thread, NOT the UI thread:
+  // A handler returned here sees every resource request of every tab
+  // (Shields, SHLD-001; privacy, PRIV-014/SEC-024): main frame, subframes and
+  // subresources. Asked once per window when it is created; every non-null
+  // answer is chained in feature-name order (CombineResourceRequestHandlers
+  // below), so a handler must answer OnBeforeResourceLoad synchronously and
+  // must not assume it is the only one. The handler's methods run on the IO
+  // thread, NOT the UI thread:
   // it must be thread-safe and must not call back into features directly
   // (use PostToUi). Requests of the sidebar never reach it. Map a request to
   // its tab with TabInfo::browser_id (kept from the tab events).
@@ -345,5 +348,14 @@ class FeatureRegistry {
           []() -> std::unique_ptr<::veyra::Feature> {                       \
             return std::make_unique<Class>();                               \
           })
+
+// One handler for a window from every feature's GetResourceRequestHandler()
+// (null entries ignored; null if none): each request goes through all of
+// them in the given order. OnBeforeResourceLoad stops at the first handler
+// that does not return RV_CONTINUE; GetResourceHandler, GetCookieAccessFilter
+// and GetResourceResponseFilter take the first non-null answer;
+// OnProtocolExecution passes the same flag through every handler.
+CefRefPtr<CefResourceRequestHandler> CombineResourceRequestHandlers(
+    std::vector<CefRefPtr<CefResourceRequestHandler>> handlers);
 
 }  // namespace veyra
