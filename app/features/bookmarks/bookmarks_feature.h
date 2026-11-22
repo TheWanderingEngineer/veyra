@@ -24,8 +24,8 @@ class BookmarksFeature : public Feature {
   std::string_view name() const override { return "bookmarks"; }
   void Start(FeatureHost& host) override;
   void Shutdown() override;
-  bool OnShortcut(const TabInfo& active, int key, bool primary, bool shift,
-                  bool alt) override;
+  std::vector<commands::CommandSpec> Commands() const override;
+  bool RunCommand(std::string_view id, const TabInfo& active) override;
   bool AllowCommandFromPage(std::string_view page_host,
                             std::string_view cmd) const override;
   void HandleCommand(const BridgeRequest& request,

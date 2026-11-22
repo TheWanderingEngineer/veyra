@@ -45,6 +45,8 @@ std::string InternalPageFile(std::string_view host, std::string_view path) {
   return {};
 }
 
+bool IsOverlayOnlyPage(std::string_view host) { return host == "palette"; }
+
 bool IsTrustedInternalNavigation(unsigned transition_type) {
   if (transition_type & kTransitionClientRedirectFlag) return false;
   if (transition_type & kTransitionForwardBackFlag) return true;

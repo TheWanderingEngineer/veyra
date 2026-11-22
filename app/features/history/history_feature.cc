@@ -227,25 +227,31 @@ void HistoryFeature::OnTabTitleChanged(const TabInfo& info) {
   });
 }
 
-bool HistoryFeature::OnShortcut(const TabInfo& active, int key, bool primary, bool shift, bool alt) {
-  // History page in a new foreground tab: Ctrl+H, or Cmd+Y on macOS (where
-  // Cmd+H hides the app), like Chrome.
-#if defined(__APPLE__)
-  constexpr int kHistoryKey = 'Y';
-#else
-  constexpr int kHistoryKey = 'H';
-#endif
-  if (key == kHistoryKey && primary && !shift && !alt && shared_->host) {
-    shared_->host->OpenUrl(kHistoryPageUrl, OpenDisposition::kForegroundTab);
-    return true;
+// History page in a new foreground tab: Ctrl+H, or Cmd+Y on macOS (where
+// Cmd+H hides the app), like Chrome (KEY-001).
+std::vector<commands::CommandSpec> HistoryFeature::Commands() const {
+  return {{.id = "history.open",
+           .title = "History",
+           .category = "Pages",
+           .keywords = "visited pages recent",
+           .win_keys = {"Ctrl+H"},
+           .mac_keys = {"Cmd+Y"}}};
+}
+
+bool HistoryFeature::RunCommand(std::string_view id, const TabInfo& active) {
+  if (id != "history.open") return false;
+  if (shared_->host) {
+    shared_->host->OpenUrl(kHistoryPageUrl, OpenDisposition::kForegroundTab, active.tab_id);
   }
-  return false;
+  return true;
 }
 
 // ----------------------------------------------------------------- bridge
 
 bool HistoryFeature::AllowCommandFromPage(std::string_view page_host, std::string_view cmd) const {
   if (page_host == "newtab") return cmd == "history.topSites";
+  // Command palette (KEY-003/KEY-004 "#"): search only.
+  if (page_host == "palette") return cmd == "history.search";
   if (page_host == "history") {
     return cmd == "history.search" || cmd == "history.delete" || cmd == "history.deleteVisits" ||
            cmd == "history.deleteRange" || cmd == "history.deleteHost" || cmd == "history.clearAll" ||

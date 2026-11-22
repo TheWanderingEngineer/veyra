@@ -337,9 +337,16 @@ bool SessionFeature::LastSessionAvailable() const {
   return last_session_.has_value() && !last_session_used_;
 }
 
-bool SessionFeature::OnShortcut(const TabInfo& active, int key, bool primary,
-                                bool shift, bool alt) {
-  if (!(primary && shift && !alt && key == 'T')) return false;
+std::vector<commands::CommandSpec> SessionFeature::Commands() const {
+  return {{.id = "session.reopenClosed",
+           .title = "Reopen closed tab",
+           .category = "Tabs",
+           .keywords = "undo restore recently closed window",
+           .keys = {"Mod+Shift+T"}}};
+}
+
+bool SessionFeature::RunCommand(std::string_view id, const TabInfo& active) {
+  if (id != "session.reopenClosed") return false;
   // Private window: nothing of its own was recorded, and the normal
   // profile's closed tabs must not reopen into it (INC-001).
   if (active.is_private) return true;
@@ -362,6 +369,10 @@ bool SessionFeature::AllowCommandFromPage(std::string_view page_host,
   }
   if (page_host == "settings") {
     return cmd == "session.getStartup" || cmd == "session.setStartup";
+  }
+  // Command palette (KEY-003, TAB-009): recently closed tabs and windows.
+  if (page_host == "palette") {
+    return cmd == "session.recentlyClosed" || cmd == "session.reopen";
   }
   return false;
 }

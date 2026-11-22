@@ -45,6 +45,7 @@
     { label: 'Bookmarks', keys: mac ? keys('B', false, true) : keys('O', true), run: page('veyra://bookmarks/') },
   ];
   const tools: Entry[] = [
+    { label: 'Command palette…', keys: keys('P', true), run: () => send('palette.open', {}) },
     { label: 'Print…', keys: keys('P'), run: () => send('tabs.print', {}) },
     { label: 'Find…', keys: keys('F'), run: () => send('tabs.find', {}) },
   ];

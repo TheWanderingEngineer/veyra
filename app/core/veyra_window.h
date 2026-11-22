@@ -24,6 +24,7 @@
 #include "app/core/extension_registry.h"
 #include "app/features/feature.h"
 #include "app/platform/tab_host.h"
+#include "app/services/commands/command_registry.h"
 #include "include/cef_client.h"
 #include "include/views/cef_browser_view.h"
 #include "include/views/cef_panel.h"
@@ -236,6 +237,63 @@ class VeyraWindow : public CefWindowDelegate,
   // --veyra-profile-test: PRF-001 isolation check driven from the first
   // window ("PROFILETEST" lines; exit code 0 only on pass).
   void RunProfileTestStep(int step);
+
+  // ---- Commands, shortcuts and the command palette (ARC-006, KEY-001,
+  // KEY-003, TAB-009, WIN-005; app/core/veyra_window_commands.cc).
+  //
+  // CefKeyboardHandler::OnKeyEvent: shortcuts the page may handle first
+  // (CommandSpec::page_first) arrive here when the page did not.
+  bool OnKeyEvent(CefRefPtr<CefBrowser> browser,
+                  const CefKeyEvent& event,
+                  CefEventHandle os_event) override;
+  // CefWindowDelegate: keeps the layout right after entering/leaving full
+  // screen by other means than F11.
+  void OnWindowFullscreenTransition(CefRefPtr<CefWindow> window,
+                                    bool is_completed) override;
+  // A bridge call from the command palette opened by window |window_id|
+  // (app/core/palette_window.h, docs/bridge/palette.md).
+  // The live window with this id (null if closed).
+  static VeyraWindow* FromId(int window_id);
+  static void HandlePaletteQuery(int window_id, const std::string& cmd,
+                                 CefRefPtr<CefDictionaryValue> args,
+                                 CefRefPtr<Callback> callback);
+  // Runs a registered command (window or feature) in this window. False if
+  // |id| is unknown or the command did nothing (e.g. no tab to act on).
+  bool RunCommand(std::string_view id);
+  // --veyra-palette-test: palette, tab search and shortcut routing check
+  // ("PALETTETEST" lines; exit code 0 only on pass).
+  void RunPaletteTestStep(int step);
+
+ private:
+  // A command the window itself runs. To add one, add one line to the table
+  // in VeyraWindow::WindowCommands() (veyra_window_commands.cc).
+  struct WindowCommand {
+    commands::CommandSpec spec;
+    bool (*run)(VeyraWindow& window);  // false: not handled (key goes on).
+  };
+  static const std::vector<WindowCommand>& WindowCommands();
+  // Window commands, then every feature's Commands(), for this platform.
+  const commands::Registry& CommandRegistry();
+  // OnPreKeyEvent (|pre|) and OnKeyEvent share this.
+  bool HandleShortcut(const CefKeyEvent& event, bool pre,
+                      bool* is_keyboard_shortcut);
+  // Core sidebar commands commands.run / palette.open (ui/BRIDGE.md).
+  bool HandleCommandBridge(const std::string& cmd,
+                           CefRefPtr<CefDictionaryValue> args,
+                           CefRefPtr<Callback> callback);
+  void HandlePaletteCommand(const std::string& cmd,
+                            CefRefPtr<CefDictionaryValue> args,
+                            CefRefPtr<Callback> callback);
+  void OpenPalette(int mode);  // PaletteWindow::Mode as int.
+  bool SelectTab(int index);   // 0-based among open tabs; -1 = last.
+  bool SelectAdjacentTab(int delta);
+  void SetSidebarVisible(bool visible);
+  void ToggleFullscreen();
+  std::unique_ptr<commands::Registry> command_registry_;
+  bool sidebar_hidden_ = false;  // Ctrl+Shift+E (user choice).
+  bool fullscreen_ = false;      // F11 (WIN-005): sidebar hidden too.
+  int palette_test_tab_id_ = 0;
+  int page_first_runs_ = 0;  // Tests: page-first commands run from OnKeyEvent.
 
  private:
   struct Tab {

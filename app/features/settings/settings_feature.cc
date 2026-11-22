@@ -200,6 +200,46 @@ bool SettingsFeature::AllowCommandFromPage(std::string_view page_host,
           cmd == "settings.reset" || cmd == "settings.clearBrowsingData");
 }
 
+std::vector<commands::CommandSpec> SettingsFeature::Commands() const {
+  return {
+      // KEY-001: palette / main menu only on Windows, Cmd+, on macOS.
+      {.id = "settings.open",
+       .title = "Settings",
+       .category = "Pages",
+       .keywords = "preferences options configure",
+       .mac_keys = {"Cmd+,"}},
+      // THM-001 from the palette (the same pref the settings page sets).
+      {.id = "settings.themeLight",
+       .title = "Theme: Light",
+       .category = "Appearance",
+       .keywords = "color scheme mode bright"},
+      {.id = "settings.themeDark",
+       .title = "Theme: Dark",
+       .category = "Appearance",
+       .keywords = "color scheme mode night"},
+      {.id = "settings.themeSystem",
+       .title = "Theme: System",
+       .category = "Appearance",
+       .keywords = "color scheme mode auto default"},
+  };
+}
+
+bool SettingsFeature::RunCommand(std::string_view id, const TabInfo& active) {
+  if (!host_) return false;
+  if (id == "settings.open") {
+    host_->OpenUrl("veyra://settings/", OpenDisposition::kForegroundTab, active.tab_id);
+    return true;
+  }
+  const char* theme = id == "settings.themeLight"    ? "light"
+                      : id == "settings.themeDark"   ? "dark"
+                      : id == "settings.themeSystem" ? "system"
+                                                       : nullptr;
+  if (!theme) return false;
+  // OnPrefChanged applies it to the profile's context and tells every page.
+  host_->Prefs().Set(settings::kThemeKey, std::string(theme));
+  return true;
+}
+
 void SettingsFeature::HandleCommand(const BridgeRequest& request,
                                     BridgeCallback callback) {
   CEF_REQUIRE_UI_THREAD();

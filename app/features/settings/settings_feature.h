@@ -31,6 +31,9 @@ class SettingsFeature : public Feature {
                             std::string_view cmd) const override;
   void HandleCommand(const BridgeRequest& request,
                      BridgeCallback callback) override;
+  // Palette commands (KEY-003): open settings, switch the theme.
+  std::vector<commands::CommandSpec> Commands() const override;
+  bool RunCommand(std::string_view id, const TabInfo& active) override;
 
  private:
   void GetAll(BridgeCallback callback);

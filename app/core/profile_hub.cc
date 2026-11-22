@@ -448,6 +448,10 @@ bool ProfileHub::AllowCommandFromPage(const std::string& page_host,
     return cmd == "profiles.list" || cmd == "profiles.create" ||
            cmd == "profiles.open" || cmd == "profiles.setPickerAtStartup";
   }
+  // Command palette (KEY-003): switch to a profile or add one.
+  if (page_host == "palette") {
+    return cmd == "profiles.list" || cmd == "profiles.create" || cmd == "profiles.open";
+  }
   return false;
 }
 

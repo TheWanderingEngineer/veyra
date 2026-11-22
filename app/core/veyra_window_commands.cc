@@ -1,0 +1,641 @@
+// Commands, keyboard shortcuts and the command palette of a VeyraWindow
+// (kept out of veyra_window.cc).
+//
+// ARC-006: every user action is a command in one registry
+// (app/services/commands/command_registry.h): the window's own commands
+// (the table in WindowCommands() below) plus every feature's
+// Feature::Commands(). Keyboard shortcuts (KEY-001), the command palette
+// (KEY-003, app/core/palette_window.h) and the sidebar's main menu
+// (commands.run) all run commands by id through RunCommand().
+//
+// Covers: ARC-006, KEY-001, KEY-003, KEY-004, KEY-007, TAB-009, WIN-005
+
+#include <algorithm>
+#include <string>
+
+#include "app/core/internal_pages.h"
+#include "app/core/palette_window.h"
+#include "app/core/profile_hub.h"
+#include "app/core/veyra_window.h"
+#include "app/services/commands/recent_commands.h"
+#include "app/services/prefs/prefs.h"
+#include "include/base/cef_callback.h"
+#include "include/base/cef_logging.h"
+#include "include/cef_parser.h"
+#include "include/wrapper/cef_closure_task.h"
+#include "include/wrapper/cef_helpers.h"
+
+namespace veyra {
+namespace {
+
+using commands::CommandSpec;
+
+// The palette page's bridge host (docs/bridge/palette.md).
+constexpr char kPaletteHost[] = "palette";
+
+std::string ToJson(CefRefPtr<CefDictionaryValue> dict) {
+  CefRefPtr<CefValue> value = CefValue::Create();
+  value->SetDictionary(dict);
+  return CefWriteJSON(value, JSON_WRITER_DEFAULT).ToString();
+}
+
+std::string StringArg(CefRefPtr<CefDictionaryValue> args, const char* key) {
+  return args->GetType(key) == VTYPE_STRING ? args->GetString(key).ToString() : std::string();
+}
+
+// URLs the palette may open from bookmarks and history: web pages and local
+// files only (no veyra://, javascript:, data:, chrome:// ...).
+bool IsPaletteOpenableUrl(const std::string& url) {
+  if (url.empty() || url.size() > 8192) return false;
+  for (const char* scheme : {"http://", "https://", "file://"}) {
+    const size_t n = std::char_traits<char>::length(scheme);
+    if (url.size() > n && std::equal(scheme, scheme + n, url.begin(), [](char a, char b) {
+          return a == (b >= 'A' && b <= 'Z' ? static_cast<char>(b - 'A' + 'a') : b);
+        })) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// A settings section anchor (veyra://settings/#<section>, UI-022).
+bool IsSettingsSection(const std::string& section) {
+  return section.size() <= 40 &&
+         std::all_of(section.begin(), section.end(), [](char c) {
+           return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-';
+         });
+}
+
+prefs::Prefs& RegisteredRecentPrefs(BrowserProfile* profile) {
+  prefs::Prefs& prefs = profile->prefs();
+  if (!prefs.IsRegistered(commands::kRecentCommandsPref)) {
+    prefs.Register(commands::kRecentCommandsPref, std::string());
+  }
+  return prefs;
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------------------
+// The window's commands (KEY-001 default table, requirements 22.4)
+//
+// To add a window command, add ONE line (entry) here:
+//   {{.id = "tab.duplicate", .title = "Duplicate tab", .category = "Tabs",
+//     .keywords = "copy clone", .keys = {"Mod+Shift+K"}},
+//    [](VeyraWindow& w) { return w.DuplicateActiveTab(); }},
+// "Mod" is Ctrl on Windows and Cmd on macOS; win_keys / mac_keys replace
+// keys on one platform. The command then has its shortcut, shows in the
+// palette with its hint and can be run by the main menu (commands.run).
+// Return false from the lambda to let the key continue (to the page or to
+// Chrome) when the command could not act.
+
+// static
+const std::vector<VeyraWindow::WindowCommand>& VeyraWindow::WindowCommands() {
+  using W = VeyraWindow;
+  // Tab 1..8 (Ctrl/Cmd+1..8, not listed in the palette).
+  auto select = [](int i) -> CommandSpec {
+    return {.id = "tab.select" + std::to_string(i + 1),
+            .title = "Go to tab " + std::to_string(i + 1),
+            .category = "Tabs",
+            .keys = {"Mod+" + std::to_string(i + 1)},
+            .in_palette = false};
+  };
+  static const std::vector<WindowCommand> kCommands = {
+      // Tabs and windows.
+      {{.id = "tab.new", .title = "New tab", .category = "Tabs", .keywords = "open add blank",
+        .keys = {"Mod+T"}},
+       [](W& w) { w.NewTab(kNewTabPageUrl, true); w.FocusAddressField(); return true; }},
+      {{.id = "window.new", .title = "New window", .category = "Window", .keys = {"Mod+N"}},
+       [](W& w) {
+         // In a fresh task (the key event or palette reply finishes first);
+         // consumed before a Chrome-style tab would open a Chrome window.
+         CefPostTask(TID_UI, base::BindOnce([](int64_t p) { W::Create({}, 0, false, p); },
+                                            w.profile_->id()));
+         return true;
+       }},
+      {{.id = "window.newPrivate", .title = "New private window", .category = "Window",
+        .keywords = "incognito", .keys = {"Mod+Shift+N"}},
+       [](W& w) {
+         CefPostTask(TID_UI, base::BindOnce([](int64_t p) { W::Create({}, 0, true, p); },
+                                            w.profile_->id()));
+         return true;
+       }},
+      {{.id = "tab.close", .title = "Close tab", .category = "Tabs",
+        .keys = {"Mod+W"}, .win_keys = {"Ctrl+W", "Ctrl+F4"}},
+       [](W& w) { w.CloseTab(w.active_tab_id_); return true; }},
+      {{.id = "window.close", .title = "Close window", .category = "Window",
+        .keys = {"Mod+Shift+W"}},
+       [](W& w) { if (w.window_) w.window_->Close(); return true; }},
+      {{.id = "tab.next", .title = "Next tab", .category = "Tabs", .keywords = "switch",
+        .win_keys = {"Ctrl+Tab", "Ctrl+PageDown"},
+        .mac_keys = {"Ctrl+Tab", "Cmd+Alt+Right", "Cmd+Shift+]"}},
+       [](W& w) { w.SelectAdjacentTab(+1); return true; }},
+      {{.id = "tab.previous", .title = "Previous tab", .category = "Tabs", .keywords = "switch",
+        .win_keys = {"Ctrl+Shift+Tab", "Ctrl+PageUp"},
+        .mac_keys = {"Ctrl+Shift+Tab", "Cmd+Alt+Left", "Cmd+Shift+["}},
+       [](W& w) { w.SelectAdjacentTab(-1); return true; }},
+      {select(0), [](W& w) { w.SelectTab(0); return true; }},
+      {select(1), [](W& w) { w.SelectTab(1); return true; }},
+      {select(2), [](W& w) { w.SelectTab(2); return true; }},
+      {select(3), [](W& w) { w.SelectTab(3); return true; }},
+      {select(4), [](W& w) { w.SelectTab(4); return true; }},
+      {select(5), [](W& w) { w.SelectTab(5); return true; }},
+      {select(6), [](W& w) { w.SelectTab(6); return true; }},
+      {select(7), [](W& w) { w.SelectTab(7); return true; }},
+      {{.id = "tab.selectLast", .title = "Go to last tab", .category = "Tabs",
+        .keys = {"Mod+9"}},
+       [](W& w) { w.SelectTab(-1); return true; }},
+      {{.id = "tab.search", .title = "Search tabs", .category = "Tabs",
+        .keywords = "find switch open tabs recently closed", .keys = {"Mod+Shift+A"}},
+       [](W& w) { w.OpenPalette(static_cast<int>(PaletteWindow::Mode::kTabs)); return true; }},
+
+      // Address bar, palette, sidebar.
+      {{.id = "location.focus", .title = "Focus address bar", .category = "Navigation",
+        .keywords = "omnibox url search location", .keys = {"Mod+L"},
+        .win_keys = {"Ctrl+L", "Alt+D", "F6"}},
+       [](W& w) { w.FocusAddressField(); return true; }},
+      {{.id = "palette.open", .title = "Command palette", .category = "Window",
+        .keywords = "commands actions", .keys = {"Mod+Shift+P"}},
+       [](W& w) { w.OpenPalette(static_cast<int>(PaletteWindow::Mode::kAll)); return true; }},
+      {{.id = "palette.shortcuts", .title = "Keyboard shortcuts", .category = "Help",
+        .keywords = "keys hotkeys cheat sheet bindings"},
+       [](W& w) {
+         w.OpenPalette(static_cast<int>(PaletteWindow::Mode::kShortcuts));
+         return true;
+       }},
+      {{.id = "sidebar.toggle", .title = "Toggle sidebar", .category = "Window",
+        .keywords = "hide show collapse panel tabs", .keys = {"Mod+Shift+E"}},
+       [](W& w) {
+         const bool visible = w.ui_view_ && w.ui_view_->IsVisible();
+         w.sidebar_hidden_ = visible;
+         w.SetSidebarVisible(!visible);
+         return true;
+       }},
+
+      // Page.
+      {{.id = "nav.back", .title = "Back", .category = "Navigation", .keywords = "previous page",
+        .win_keys = {"Alt+Left"}, .mac_keys = {"Cmd+["}},
+       [](W& w) {
+         if (Tab* t = w.ActiveTab(); t && t->browser) t->browser->GoBack();
+         return true;
+       }},
+      {{.id = "nav.forward", .title = "Forward", .category = "Navigation",
+        .keywords = "next page", .win_keys = {"Alt+Right"}, .mac_keys = {"Cmd+]"}},
+       [](W& w) {
+         if (Tab* t = w.ActiveTab(); t && t->browser) t->browser->GoForward();
+         return true;
+       }},
+      {{.id = "page.reload", .title = "Reload", .category = "Page", .keywords = "refresh",
+        .keys = {"Mod+R"}, .win_keys = {"F5", "Ctrl+R"}},
+       [](W& w) {
+         if (Tab* t = w.ActiveTab(); t && t->browser) t->browser->Reload();
+         return true;
+       }},
+      {{.id = "page.hardReload", .title = "Hard reload", .category = "Page",
+        .keywords = "refresh bypass cache", .keys = {"Mod+Shift+R"},
+        .win_keys = {"Ctrl+Shift+R", "Shift+F5", "Ctrl+F5"}},
+       [](W& w) {
+         if (Tab* t = w.ActiveTab(); t && t->browser) t->browser->ReloadIgnoreCache();
+         return true;
+       }},
+      // The page sees find/print/zoom keys first, like in Chrome (web apps
+      // such as editors use Ctrl+F); Chrome-style tabs also run Chrome's own.
+      {{.id = "page.find", .title = "Find in page", .category = "Page", .keywords = "search text",
+        .keys = {"Mod+F"}, .page_first = true},
+       [](W& w) { return w.FindInActiveTab(); }},
+      {{.id = "page.print", .title = "Print", .category = "Page", .keywords = "pdf paper",
+        .keys = {"Mod+P"}, .page_first = true},
+       [](W& w) { return w.PrintActiveTab(); }},
+      {{.id = "page.zoomIn", .title = "Zoom in", .category = "Page", .keywords = "larger bigger",
+        .keys = {"Mod+=", "Mod+Shift+=", "Mod+NumpadPlus"}, .page_first = true},
+       [](W& w) { w.ZoomActiveTab(+1); return true; }},
+      {{.id = "page.zoomOut", .title = "Zoom out", .category = "Page", .keywords = "smaller",
+        .keys = {"Mod+-", "Mod+NumpadMinus"}, .page_first = true},
+       [](W& w) { w.ZoomActiveTab(-1); return true; }},
+      {{.id = "page.zoomReset", .title = "Reset zoom", .category = "Page",
+        .keywords = "actual size 100", .keys = {"Mod+0", "Mod+Numpad0"}, .page_first = true},
+       [](W& w) { w.ZoomActiveTab(0); return true; }},
+      {{.id = "devtools.toggle", .title = "Developer tools", .category = "Tools",
+        .keywords = "devtools inspect console debug", .keys = {"Cmd+Alt+I"},
+        .win_keys = {"F12", "Ctrl+Shift+I"}},
+       [](W& w) { w.ToggleDevTools(); return true; }},
+
+      // Full screen (WIN-005, basic): the window covers the screen and the
+      // sidebar is hidden; F11 (Ctrl+Cmd+F) or Esc leaves.
+      {{.id = "window.fullscreen", .title = "Full screen", .category = "Window",
+        .keywords = "fullscreen maximize", .win_keys = {"F11"}, .mac_keys = {"Ctrl+Cmd+F"}},
+       [](W& w) { w.ToggleFullscreen(); return true; }},
+      {{.id = "window.exitFullscreen", .title = "Exit full screen", .category = "Window",
+        .keys = {"Esc"}, .page_first = true, .in_palette = false},
+       [](W& w) {
+         if (!w.fullscreen_) return false;  // Esc stays the page's (and Stop).
+         w.ToggleFullscreen();
+         return true;
+       }},
+
+      // App.
+      {{.id = "extensions.manage", .title = "Manage extensions", .category = "Tools",
+        .keywords = "add-ons plugins chrome web store"},
+       [](W& w) { w.NewTab("chrome://extensions/", true); return true; }},
+      {{.id = "app.quit", .title = "Exit Veyra", .category = "Window",
+        .keywords = "quit close all"},
+       [](W&) { CefPostTask(TID_UI, base::BindOnce(&W::CloseAll)); return true; }},
+  };
+  return kCommands;
+}
+
+const commands::Registry& VeyraWindow::CommandRegistry() {
+  if (command_registry_) return *command_registry_;
+  auto registry = std::make_unique<commands::Registry>();
+  for (const WindowCommand& c : WindowCommands()) registry->Add(c.spec, "window");
+  Features().ForEach([&](Feature& f) {
+    const std::string owner(f.name());
+    for (CommandSpec& spec : f.Commands()) {
+      // A feature's ids carry its name, so RunCommand finds the owner and
+      // features cannot shadow each other's commands.
+      if (spec.id.rfind(owner + ".", 0) != 0) {
+        LOG(ERROR) << "commands: " << owner << " may not register " << spec.id;
+        continue;
+      }
+      const std::string id = spec.id;
+      if (registry->Add(std::move(spec), owner) == commands::AddResult::kDuplicateId) {
+        LOG(ERROR) << "commands: duplicate id " << id;
+      }
+    }
+  });
+  for (const commands::Conflict& c : registry->conflicts()) {
+    LOG(ERROR) << "commands: " << commands::FormatChord(c.chord, registry->platform())
+               << " is bound to " << c.first << "; ignored for " << c.second;
+  }
+  for (const std::string& bad : registry->bad_shortcuts()) {
+    LOG(ERROR) << "commands: invalid shortcut " << bad;
+  }
+  command_registry_ = std::move(registry);
+  return *command_registry_;
+}
+
+bool VeyraWindow::RunCommand(std::string_view id) {
+  for (const WindowCommand& c : WindowCommands()) {
+    if (c.spec.id == id) return c.run(*this);
+  }
+  const commands::Command* command = CommandRegistry().Find(id);
+  if (!command) return false;
+  TabInfo info;
+  info.window_id = window_id_;
+  info.is_private = is_private_;
+  if (const Tab* tab = ActiveTab()) info = MakeTabInfo(*tab);
+  bool handled = false;
+  Features().ForEach([&](Feature& f) {
+    if (!handled && f.name() == command->owner) handled = f.RunCommand(id, info);
+  });
+  return handled;
+}
+
+// ---------------------------------------------------------------------------
+// Keyboard
+
+bool VeyraWindow::HandleShortcut(const CefKeyEvent& event, bool pre,
+                                 bool* is_keyboard_shortcut) {
+  if (event.type != KEYEVENT_RAWKEYDOWN) return false;
+  const uint32_t m = event.modifiers;
+  const bool ctrl = (m & EVENTFLAG_CONTROL_DOWN) != 0;
+  const bool shift = (m & EVENTFLAG_SHIFT_DOWN) != 0;
+  const bool alt = (m & EVENTFLAG_ALT_DOWN) != 0;
+  const bool meta = (m & EVENTFLAG_COMMAND_DOWN) != 0;
+  const int key = event.windows_key_code;
+  const commands::Chord chord = commands::ChordFromEvent(key, ctrl, shift, alt, meta);
+  const commands::Command* command = CommandRegistry().Match(chord);
+  // Esc is a command only while in full screen.
+  if (command && command->spec.id == "window.exitFullscreen" && !fullscreen_) command = nullptr;
+  if (command) {
+    if (pre && command->spec.page_first) {
+      // The page sees it first; OnKeyEvent runs it if the page did not
+      // handle it.
+      if (is_keyboard_shortcut) *is_keyboard_shortcut = true;
+      return false;
+    }
+    if (pre || command->spec.page_first) {
+      if (RunCommand(command->spec.id)) {
+        if (!pre) ++page_first_runs_;
+        return true;
+      }
+    }
+    if (!pre) return false;
+  }
+  if (!pre) return false;
+  // Legacy Feature::OnShortcut for Ctrl/Cmd or Alt combinations nobody
+  // registered as a command.
+  const bool primary = commands::CurrentPlatform() == commands::Platform::kMac ? meta : ctrl;
+  if (primary || alt) {
+    TabInfo info;
+    info.window_id = window_id_;
+    info.is_private = is_private_;
+    if (const Tab* tab = ActiveTab()) info = MakeTabInfo(*tab);
+    bool handled = false;
+    NotifyFeatures([&](Feature& f) {
+      if (!handled) handled = f.OnShortcut(info, key, primary, shift, alt);
+    });
+    if (handled) return true;
+  }
+  return false;
+}
+
+bool VeyraWindow::OnKeyEvent(CefRefPtr<CefBrowser> browser, const CefKeyEvent& event,
+                             CefEventHandle os_event) {
+  return HandleShortcut(event, /*pre=*/false, nullptr);
+}
+
+// ---------------------------------------------------------------------------
+// Tab selection, sidebar, full screen
+
+bool VeyraWindow::SelectTab(int index) {
+  std::vector<int> open;
+  for (const auto& tab : tabs_) {
+    if (!tab->closing) open.push_back(tab->id);
+  }
+  if (open.empty()) return false;
+  if (index < 0) index = static_cast<int>(open.size()) - 1;
+  if (index >= static_cast<int>(open.size())) return false;  // Like Chrome.
+  ActivateTab(open[static_cast<size_t>(index)]);
+  return true;
+}
+
+bool VeyraWindow::SelectAdjacentTab(int delta) {
+  std::vector<int> open;
+  for (const auto& tab : tabs_) {
+    if (!tab->closing) open.push_back(tab->id);
+  }
+  if (open.size() < 2) return false;
+  const auto it = std::find(open.begin(), open.end(), active_tab_id_);
+  const long n = static_cast<long>(open.size());
+  const long idx = it == open.end() ? 0 : it - open.begin();
+  const long next = ((idx + delta) % n + n) % n;
+  ActivateTab(open[static_cast<size_t>(next)]);
+  return true;
+}
+
+void VeyraWindow::SetSidebarVisible(bool visible) {
+  if (!ui_view_ || !window_) return;
+  if (ui_view_->IsVisible() == visible) return;
+  if (!visible) FocusActiveTab();  // The sidebar must not keep the focus.
+  ui_view_->SetVisible(visible);
+  window_->Layout();
+  OnTabAreaLayoutChanged();
+}
+
+void VeyraWindow::ToggleFullscreen() {
+  if (!window_) return;
+  fullscreen_ = !fullscreen_;
+  window_->SetFullscreen(fullscreen_);
+  SetSidebarVisible(!fullscreen_ && !sidebar_hidden_);
+}
+
+void VeyraWindow::OnWindowFullscreenTransition(CefRefPtr<CefWindow> window,
+                                               bool is_completed) {
+  if (!is_completed || !window_) return;
+  // Left full screen some other way (OS): bring the sidebar back.
+  if (fullscreen_ && !window_->IsFullscreen()) {
+    fullscreen_ = false;
+    SetSidebarVisible(!sidebar_hidden_);
+  }
+  OnTabAreaLayoutChanged();
+}
+
+// ---------------------------------------------------------------------------
+// Command palette (KEY-003)
+
+void VeyraWindow::OpenPalette(int mode) {
+  if (!window_ || closing_) return;
+  PaletteWindow::Options options;
+  options.opener_window_id = window_id_;
+  options.opener = window_;
+  options.mode = static_cast<PaletteWindow::Mode>(mode);
+  options.theme = profile_->prefs().GetString("appearance.theme");
+  options.is_private = is_private_;
+  PaletteWindow::Toggle(options);
+}
+
+bool VeyraWindow::HandleCommandBridge(const std::string& cmd,
+                                      CefRefPtr<CefDictionaryValue> args,
+                                      CefRefPtr<Callback> callback) {
+  if (cmd == "commands.run") {
+    const std::string id = StringArg(args, "id");
+    if (!commands::Registry::IsValidId(id) || !CommandRegistry().Find(id)) {
+      callback->Failure(404, "unknown command");
+      return true;
+    }
+    const bool ran = RunCommand(id);
+    callback->Success(ran ? "{\"ok\":true,\"ran\":true}" : "{\"ok\":true,\"ran\":false}");
+    return true;
+  }
+  // palette.open {mode?: "all" | "tabs" | "keys"}
+  const std::string mode = StringArg(args, "mode");
+  PaletteWindow::Mode m = PaletteWindow::Mode::kAll;
+  if (mode == "tabs") {
+    m = PaletteWindow::Mode::kTabs;
+  } else if (mode == "keys") {
+    m = PaletteWindow::Mode::kShortcuts;
+  } else if (!mode.empty() && mode != "all") {
+    callback->Failure(400, "mode must be all, tabs or keys");
+    return true;
+  }
+  OpenPalette(static_cast<int>(m));
+  callback->Success("{\"ok\":true}");
+  return true;
+}
+
+// static
+void VeyraWindow::HandlePaletteQuery(int window_id, const std::string& cmd,
+                                     CefRefPtr<CefDictionaryValue> args,
+                                     CefRefPtr<Callback> callback) {
+  CEF_REQUIRE_UI_THREAD();
+  VeyraWindow* window = FromId(window_id);
+  if (!window || window->closing_ || !window->window_) {
+    callback->Failure(410, "the window that opened the palette is gone");
+    PaletteWindow::CloseCurrent();
+    return;
+  }
+  window->HandlePaletteCommand(cmd, args, callback);
+}
+
+void VeyraWindow::HandlePaletteCommand(const std::string& cmd,
+                                       CefRefPtr<CefDictionaryValue> args,
+                                       CefRefPtr<Callback> callback) {
+  // Acts after the palette closed, in this (the opening) window: the
+  // palette's window gives the focus back first.
+  auto later = [this](base::OnceCallback<void(VeyraWindow*)> task) {
+    PaletteWindow::CloseCurrent();
+    CefPostTask(TID_UI, base::BindOnce(
+                            [](CefRefPtr<VeyraWindow> self,
+                               base::OnceCallback<void(VeyraWindow*)> task) {
+                              if (self->closing_ || !self->window_) return;
+                              self->window_->Activate();
+                              std::move(task).Run(self.get());
+                            },
+                            CefRefPtr<VeyraWindow>(this), std::move(task)));
+  };
+
+  if (cmd == "palette.list") {
+    const commands::Registry& registry = CommandRegistry();
+    CefRefPtr<CefListValue> list = CefListValue::Create();
+    for (const commands::Command& c : registry.commands()) {
+      CefRefPtr<CefDictionaryValue> item = CefDictionaryValue::Create();
+      item->SetString("id", c.spec.id);
+      item->SetString("title", c.spec.title);
+      item->SetString("category", c.spec.category);
+      item->SetString("keywords", c.spec.keywords);
+      CefRefPtr<CefListValue> keys = CefListValue::Create();
+      for (const commands::Chord& chord : c.chords) {
+        keys->SetString(keys->GetSize(), commands::FormatChord(chord, registry.platform()));
+      }
+      item->SetList("keys", keys);
+      item->SetBool("palette", c.spec.in_palette);
+      list->SetDictionary(list->GetSize(), item);
+    }
+    CefRefPtr<CefListValue> recent = CefListValue::Create();
+    const commands::RecentCommands recents = commands::RecentCommands::Parse(
+        RegisteredRecentPrefs(profile_).GetString(commands::kRecentCommandsPref));
+    for (const std::string& id : recents.ids()) {
+      if (registry.Find(id)) recent->SetString(recent->GetSize(), id);
+    }
+    // TAB-009: open tabs in every window of this profile with the same
+    // private-ness (a private window never lists normal tabs and back).
+    CefRefPtr<CefListValue> tabs = CefListValue::Create();
+    for (const TabInfo& t : profile_->host().AllTabs()) {
+      if (t.is_private != is_private_) continue;
+      CefRefPtr<CefDictionaryValue> tab = CefDictionaryValue::Create();
+      tab->SetInt("id", t.tab_id);
+      tab->SetInt("windowId", t.window_id);
+      tab->SetString("title", t.title);
+      tab->SetString("url", t.url);
+      tab->SetBool("active", t.active);
+      tab->SetBool("here", t.window_id == window_id_);
+      tabs->SetDictionary(tabs->GetSize(), tab);
+    }
+    CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
+    out->SetString("platform",
+                   registry.platform() == commands::Platform::kMac ? "mac" : "win");
+    out->SetBool("private", is_private_);
+    out->SetList("commands", list);
+    out->SetList("recent", recent);
+    out->SetList("tabs", tabs);
+    callback->Success(ToJson(out));
+    return;
+  }
+
+  if (cmd == "palette.run") {
+    const std::string id = StringArg(args, "id");
+    if (!commands::Registry::IsValidId(id) || !CommandRegistry().Find(id)) {
+      callback->Failure(404, "unknown command");
+      return;
+    }
+    // Recent commands are per profile; private windows leave no trace.
+    if (!is_private_) {
+      prefs::Prefs& prefs = RegisteredRecentPrefs(profile_);
+      commands::RecentCommands recents =
+          commands::RecentCommands::Parse(prefs.GetString(commands::kRecentCommandsPref));
+      recents.Push(id);
+      prefs.Set(commands::kRecentCommandsPref, recents.Serialize());
+    }
+    callback->Success("{\"ok\":true}");
+    LOG(INFO) << "palette: run " << id << " in window " << window_id_;
+    later(base::BindOnce([](std::string id, VeyraWindow* w) { w->RunCommand(id); }, id));
+    return;
+  }
+
+  if (cmd == "palette.activateTab") {
+    const int tab_id = args->GetType("tabId") == VTYPE_INT ? args->GetInt("tabId") : 0;
+    bool found = false;
+    for (const TabInfo& t : profile_->host().AllTabs()) {
+      found = found || (t.tab_id == tab_id && t.is_private == is_private_);
+    }
+    if (!found) {
+      callback->Failure(404, "unknown tab");
+      return;
+    }
+    callback->Success("{\"ok\":true}");
+    LOG(INFO) << "palette: activate tab " << tab_id;
+    PaletteWindow::CloseCurrent();
+    // FeatureHost::ActivateTab activates the tab and focuses its window.
+    CefPostTask(TID_UI, base::BindOnce(
+                            [](BrowserProfile* profile, int id) {
+                              if (profile->loaded()) profile->host().ActivateTab(id);
+                            },
+                            profile_, tab_id));
+    return;
+  }
+
+  if (cmd == "palette.openUrl") {
+    const std::string url = StringArg(args, "url");
+    const std::string where = StringArg(args, "where");
+    if (!IsPaletteOpenableUrl(url) || (!where.empty() && where != "tab" && where != "current")) {
+      callback->Failure(400, "expected {url: http(s)/file URL, where?: tab|current}");
+      return;
+    }
+    callback->Success("{\"ok\":true}");
+    later(base::BindOnce(
+        [](std::string url, bool current, VeyraWindow* w) {
+          Tab* tab = current ? w->ActiveTab() : nullptr;
+          if (tab && tab->browser && !tab->closing) {
+            tab->url = url;
+            tab->browser->GetMainFrame()->LoadURL(url);
+            w->FocusActiveTab();
+            w->PushState();
+          } else {
+            w->NewTab(url, /*activate=*/true);
+          }
+        },
+        url, where == "current"));
+    return;
+  }
+
+  if (cmd == "palette.openSettings") {
+    const std::string section = StringArg(args, "section");
+    if (!IsSettingsSection(section)) {
+      callback->Failure(400, "expected {section: [a-z0-9-]{0,40}}");
+      return;
+    }
+    callback->Success("{\"ok\":true}");
+    later(base::BindOnce(
+        [](std::string section, VeyraWindow* w) {
+          w->NewTab(section.empty() ? std::string("veyra://settings/")
+                                    : "veyra://settings/#" + section,
+                    /*activate=*/true);
+        },
+        section));
+    return;
+  }
+
+  // Profiles (switch / add, docs/bridge/profiles.md).
+  if (cmd.rfind("profiles.", 0) == 0) {
+    if (!ProfileHub::AllowCommandFromPage(kPaletteHost, cmd)) {
+      callback->Failure(403, "forbidden");
+      return;
+    }
+    ProfileHub::Get().HandleCommand(cmd, args, profile_, callback);
+    return;
+  }
+
+  // Read-only feature commands the palette may use (bookmarks/history
+  // search, recently closed), as this window's caller.
+  Feature* feature = Features().FindForCommand(cmd);
+  if (!feature) {
+    callback->Failure(404, "unknown command");
+    return;
+  }
+  if (!feature->AllowCommandFromPage(kPaletteHost, cmd)) {
+    LOG(WARNING) << "The command palette may not call " << cmd;
+    callback->Failure(403, "forbidden");
+    return;
+  }
+  BridgeRequest req;
+  req.cmd = cmd;
+  req.args = args;
+  req.page_host = kPaletteHost;
+  req.window_id = window_id_;
+  req.tab_id = 0;
+  req.is_private = is_private_;
+  feature->HandleCommand(req, callback);
+}
+
+}  // namespace veyra

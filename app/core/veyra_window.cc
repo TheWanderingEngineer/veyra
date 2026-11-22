@@ -12,6 +12,7 @@
 #include "app/core/error_pages.h"
 #include "app/core/extension_popup.h"
 #include "app/core/internal_pages.h"
+#include "app/core/palette_window.h"
 #include "app/core/private_browsing.h"
 #include "app/core/profile_hub.h"
 #include "app/core/profile_picker.h"
@@ -40,20 +41,6 @@ namespace {
 constexpr int kSidebarWidth = 264;
 constexpr size_t kMaxQueryBytes = 64 * 1024;
 constexpr const char* kNewTabUrl = kNewTabPageUrl;
-
-#if defined(OS_MAC)
-constexpr uint32_t kPrimaryModifier = EVENTFLAG_COMMAND_DOWN;
-#else
-constexpr uint32_t kPrimaryModifier = EVENTFLAG_CONTROL_DOWN;
-#endif
-
-// Windows virtual-key codes (CEF reports these on every platform).
-constexpr int kVkTab = 0x09;
-constexpr int kVkLeft = 0x25;
-constexpr int kVkRight = 0x27;
-constexpr int kVkF5 = 0x74;
-constexpr int kVkF6 = 0x75;
-constexpr int kVkF12 = 0x7B;
 
 int g_window_count = 0;
 int g_next_window_id = 1;
@@ -255,6 +242,14 @@ VeyraWindow* VeyraWindow::NormalWindowOf(BrowserProfile* profile) {
     if (!best || w->last_active_seq_ > best->last_active_seq_) best = w;
   }
   return best;
+}
+
+// static
+VeyraWindow* VeyraWindow::FromId(int window_id) {
+  for (VeyraWindow* w : AllWindows()) {
+    if (w->window_id_ == window_id) return w;
+  }
+  return nullptr;
 }
 
 // static
@@ -497,6 +492,19 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
     CefPostDelayedTask(TID_UI,
                        base::BindOnce(&VeyraWindow::RunProfileTestStep,
                                       CefRefPtr<VeyraWindow>(this), 0),
+                       3000);
+  }
+  // Command palette tests and screenshots (app/core/palette_selftest.cc).
+  const bool palette_test = cl->HasSwitch("veyra-palette-test") && !is_private_ &&
+                            g_window_count == 1;
+  const bool open_palette = cl->HasSwitch("veyra-open-palette") &&
+                            (is_private_ || g_window_count == 1);
+  if (palette_test || open_palette) {
+    if (palette_test) LOG(WARNING) << "PALETTETEST start";
+    CefPostDelayedTask(TID_UI,
+                       base::BindOnce(&VeyraWindow::RunPaletteTestStep,
+                                      CefRefPtr<VeyraWindow>(this),
+                                      palette_test ? 0 : (is_private_ ? 101 : 100)),
                        3000);
   }
 }
@@ -963,6 +971,7 @@ bool VeyraWindow::CanClose(CefRefPtr<CefWindow> window) {
   // handlers); the window closes once all of them are gone.
   closing_ = true;
   ExtensionPopup::CloseCurrent();
+  PaletteWindow::CloseForOpener(window_id_);
   pending_tab_ids_.clear();
   bool all_closed = creating_tab_id_ == 0;  // Wait for an in-flight creation.
   for (const auto& tab : tabs_) {
@@ -1205,6 +1214,12 @@ void VeyraWindow::FocusAddressField() {
   // Take keyboard focus away from the native tab window first.
   if (Tab* tab = ActiveTab(); tab && tab->browser) {
     tab->browser->GetHost()->SetFocus(false);
+  }
+  // The address field lives in the sidebar: show it if Ctrl+Shift+E or full
+  // screen hid it (it stays until full screen ends or the user hides it).
+  if (sidebar_hidden_ || fullscreen_) {
+    sidebar_hidden_ = false;
+    SetSidebarVisible(true);
   }
   if (ui_view_) ui_view_->RequestFocus();
   if (ui_browser_) ui_browser_->GetHost()->SetFocus(true);
@@ -1453,79 +1468,9 @@ bool VeyraWindow::OnPreKeyEvent(CefRefPtr<CefBrowser> browser,
                                 const CefKeyEvent& event,
                                 CefEventHandle os_event,
                                 bool* is_keyboard_shortcut) {
-  if (event.type != KEYEVENT_RAWKEYDOWN) return false;
-  const bool primary = (event.modifiers & kPrimaryModifier) != 0;
-  const bool shift = (event.modifiers & EVENTFLAG_SHIFT_DOWN) != 0;
-  const bool alt = (event.modifiers & EVENTFLAG_ALT_DOWN) != 0;
-  const int key = event.windows_key_code;
-
-  // KEY-001 subset for the spike.
-  if (primary && !alt) {
-    switch (key) {
-      case 'T':
-        if (shift) break;  // Ctrl+Shift+T: reopen closed tab (session feature).
-        NewTab(kNewTabUrl, true);
-        FocusAddressField();
-        return true;
-      case 'N':
-        // Ctrl+N new window, Ctrl+Shift+N new private window (WIN-001,
-        // INC-001). Consumed here, before Chrome-style tabs would open a
-        // Chrome window of their own.
-        CefPostTask(TID_UI, base::BindOnce(
-                                [](bool is_private, int64_t profile) {
-                                  VeyraWindow::Create({}, 0, is_private, profile);
-                                },
-                                shift, profile_->id()));
-        return true;
-      case 'W': CloseTab(active_tab_id_); return true;
-      case 'L': FocusAddressField(); return true;
-      case 'R':
-        if (Tab* tab = ActiveTab(); tab && tab->browser) {
-          shift ? tab->browser->ReloadIgnoreCache() : tab->browser->Reload();
-        }
-        return true;
-      case kVkTab: {
-        if (tabs_.size() < 2) return true;
-        auto it = std::find_if(tabs_.begin(), tabs_.end(), [&](const auto& t) {
-          return t->id == active_tab_id_;
-        });
-        const long idx = it - tabs_.begin();
-        const long n = static_cast<long>(tabs_.size());
-        const long next = (idx + (shift ? n - 1 : 1)) % n;
-        ActivateTab(tabs_[static_cast<size_t>(next)]->id);
-        return true;
-      }
-      default: break;
-    }
-    if (shift && key == 'I') { ToggleDevTools(); return true; }
-  }
-  // Alt+D / F6 also focus the address field (KEY-001, Windows convention).
-  if ((alt && !primary && key == 'D') || (!primary && !alt && key == kVkF6)) {
-    FocusAddressField();
-    return true;
-  }
-  if (alt && !primary && (key == kVkLeft || key == kVkRight)) {
-    if (Tab* tab = ActiveTab(); tab && tab->browser) {
-      key == kVkLeft ? tab->browser->GoBack() : tab->browser->GoForward();
-    }
-    return true;
-  }
-  if (!primary && !alt && key == kVkF5) {
-    if (Tab* tab = ActiveTab(); tab && tab->browser) tab->browser->Reload();
-    return true;
-  }
-  if (key == kVkF12) { ToggleDevTools(); return true; }
-  if (primary || alt) {
-    TabInfo info;
-    info.window_id = window_id_;
-    if (const Tab* tab = ActiveTab()) info = MakeTabInfo(*tab);
-    bool handled = false;
-    NotifyFeatures([&](Feature& f) {
-      if (!handled) handled = f.OnShortcut(info, key, primary, shift, alt);
-    });
-    if (handled) return true;
-  }
-  return false;
+  // Every shortcut goes through the command registry (ARC-006, KEY-001):
+  // app/core/veyra_window_commands.cc.
+  return HandleShortcut(event, /*pre=*/true, is_keyboard_shortcut);
 }
 
 bool VeyraWindow::OnBeforeBrowse(CefRefPtr<CefBrowser> browser,
@@ -1555,7 +1500,9 @@ bool VeyraWindow::OnBeforeBrowse(CefRefPtr<CefBrowser> browser,
   // main-frame loads, reloads and back/forward reach veyra://<page>/.
   if (IsVeyraUrl(url)) {
     const unsigned tt = static_cast<unsigned>(request->GetTransitionType());
-    if (frame->IsMain() && !is_redirect && !InternalPageHost(url).empty() &&
+    // The command palette page lives only in its overlay window (KEY-003).
+    const std::string host = InternalPageHost(url);
+    if (frame->IsMain() && !is_redirect && !host.empty() && !IsOverlayOnlyPage(host) &&
         !IsErrorPageUrl(url) && IsTrustedInternalNavigation(tt)) {
       return false;
     }
@@ -1663,6 +1610,8 @@ bool VeyraWindow::OnQuery(CefRefPtr<CefBrowser> browser,
              tab && !tab->closing && frame->IsMain()) {
     page_host = InternalPageHost(frame_url);
     calling_tab = tab;
+    // Overlay-only pages never get their bridge host in a tab.
+    if (IsOverlayOnlyPage(page_host)) page_host.clear();
   }
   if (page_host.empty()) {
     callback->Failure(403, "forbidden");
@@ -1876,6 +1825,8 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
     NewTab("chrome://extensions/", /*activate=*/true);
   } else if (cmd == "extensions.refresh") {
     RefreshExtensions(/*force=*/true);
+  } else if (cmd == "commands.run" || cmd == "palette.open") {
+    return HandleCommandBridge(cmd, args, callback);
   } else {
     return false;  // Maybe a feature command.
   }
