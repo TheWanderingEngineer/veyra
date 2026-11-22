@@ -3,20 +3,9 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
-#include <mutex>
 
 namespace veyra {
 namespace {
-
-std::mutex& TemplateMutex() {
-  static std::mutex* mutex = new std::mutex();  // Leaked: no exit-time dtor.
-  return *mutex;
-}
-
-std::string& TemplateStorage() {
-  static std::string* value = new std::string(kDefaultSearchTemplate);
-  return *value;
-}
 
 bool IsSpace(char c) {
   return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' ||
@@ -135,7 +124,8 @@ bool LooksLikePublicHost(std::string_view host) {
 }
 
 std::string Search(std::string_view query, std::string_view search_template) {
-  std::string out(search_template);
+  std::string out(search_template.empty() ? kDefaultSearchTemplate
+                                          : search_template);
   const std::string encoded = EncodeQueryComponent(query);
   size_t pos = out.find("{q}");
   if (pos == std::string::npos) return out + encoded;
@@ -164,20 +154,8 @@ std::string EncodeQueryComponent(std::string_view text) {
   return out;
 }
 
-void SetSearchTemplate(std::string_view search_template) {
-  std::lock_guard<std::mutex> lock(TemplateMutex());
-  TemplateStorage() = search_template.empty()
-                          ? std::string(kDefaultSearchTemplate)
-                          : std::string(search_template);
-}
-
-std::string CurrentSearchTemplate() {
-  std::lock_guard<std::mutex> lock(TemplateMutex());
-  return TemplateStorage();
-}
-
 std::string ResolveNavigationInput(std::string_view raw) {
-  return ResolveNavigationInput(raw, CurrentSearchTemplate());
+  return ResolveNavigationInput(raw, kDefaultSearchTemplate);
 }
 
 std::string ResolveNavigationInput(std::string_view raw,

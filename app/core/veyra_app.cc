@@ -1,11 +1,16 @@
 #include "app/core/veyra_app.h"
 
+#include <filesystem>
+#include <system_error>
+
 #include "app/features/feature.h"
 #include "app/features/shields/shields_renderer.h"
 
+#include "app/core/profile_hub.h"
+#include "app/core/profile_picker.h"
 #include "app/core/ui_scheme.h"
 #include "app/core/veyra_window.h"
-#include "app/services/prefs/prefs.h"
+
 #include "include/base/cef_logging.h"
 #include "include/cef_command_line.h"
 #include "include/cef_parser.h"
@@ -15,6 +20,14 @@
 #include "include/wrapper/cef_helpers.h"
 
 namespace veyra {
+
+namespace {
+int g_exit_code = 0;
+}  // namespace
+
+void SetBrowserExitCode(int code) { g_exit_code = code; }
+int BrowserExitCode() { return g_exit_code; }
+
 namespace {
 
 // Injected into an extension popup page before its own scripts run. Redirects
@@ -116,7 +129,8 @@ class AdoptingClient : public CefClient, public CefRequestHandler {
                             url.rfind("chrome://newtab", 0) == 0 ||
                             url.rfind("chrome-search://", 0) == 0;
     // A stray browser of the private profile is adopted only by a private
-    // window (never recorded by a normal one, INC-001).
+    // window (never recorded by a normal one, INC-001); one of another
+    // profile only by a window of that profile (PRF-001).
     const bool is_private =
         VeyraWindow::IsPrivateContext(browser->GetHost()->GetRequestContext());
     LOG(WARNING) << "Adopting stray " << (is_private ? "private " : "")
@@ -128,13 +142,14 @@ class AdoptingClient : public CefClient, public CefRequestHandler {
     CefPostTask(TID_UI,
                 base::BindOnce(
                     [](CefRefPtr<CefBrowser> stray, std::string target,
-                       bool open, bool is_private) {
+                       bool open) {
                       if (open) {
-                        VeyraWindow::OpenUrlInActiveWindow(target, is_private);
+                        VeyraWindow::OpenUrlInActiveWindow(
+                            target, stray->GetHost()->GetRequestContext());
                       }
                       stray->GetHost()->CloseBrowser(true);
                     },
-                    browser, url, !chrome_ntp, is_private));
+                    browser, url, !chrome_ntp));
     return true;
   }
 
@@ -166,6 +181,12 @@ void VeyraApp::OnBeforeCommandLineProcessing(
   // external-extension JSON/pref directories. Component extensions such as the
   // built-in PDF viewer are not external providers and still load.
   command_line->AppendSwitch("disable-default-apps");
+  // Profiles (ADR-0011): Chromium would otherwise load its "last used"
+  // profile at startup (Local State profile.last_used), i.e. another Veyra
+  // profile's directory, even when no window of it opens; that keeps its
+  // files open (and blocks deleting it). Veyra's startup profile is always
+  // the global context's directory; other profiles load on demand.
+  command_line->AppendSwitchWithValue("profile-directory", "Default");
   // MERGE with features CEF already disabled (e.g. GlicActorUi, LensOverlay,
   // AutofillActorMode, KillOnInvalidNavigationHeaders): appending a second
   // --disable-features replaces CEF's list, and re-enabling GlicActorUi
@@ -204,43 +225,22 @@ void VeyraApp::OnRegisterCustomSchemes(
   RegisterUiScheme(registrar);
 }
 
-namespace {
-
-// ARC-021: Chrome-style CEF runs Chromium's own history service. Veyra's
-// history feature is the only history store, so Chromium's is switched off
-// (same as the SavingBrowserHistoryDisabled policy), and the network action
-// predictor, which records typed URLs, too.
-void DisableChromiumHistory() {
-  CefRefPtr<CefRequestContext> context = CefRequestContext::GetGlobalContext();
-  if (!context) return;
-  auto set = [&](const char* name, CefRefPtr<CefValue> value) {
-    CefString error;
-    if (!context->CanSetPreference(name) ||
-        !context->SetPreference(name, value, error)) {
-      LOG(ERROR) << "Cannot set preference " << name << ": "
-                 << error.ToString();
-    }
-  };
-  CefRefPtr<CefValue> yes = CefValue::Create();
-  yes->SetBool(true);
-  set("history.saving_disabled", yes);
-  CefRefPtr<CefValue> never = CefValue::Create();
-  never->SetInt(2);  // NETWORK_PREDICTION_NEVER
-  set("net.network_prediction_options", never);
-}
-
-}  // namespace
-
 void VeyraApp::OnContextInitialized() {
   CEF_REQUIRE_UI_THREAD();
   RegisterUiSchemeHandler();
-  DisableChromiumHistory();
-  FeatureHost& host = VeyraWindow::GetFeatureHost();
-  // Settings first: features register and read their keys in Start().
-  if (const std::string dir = host.DataDir(); !dir.empty()) {
-    prefs::Prefs::Get().Load(dir + "/prefs.db");
+  CefRefPtr<CefRequestContext> global = CefRequestContext::GetGlobalContext();
+  DisableChromiumHistory(global);
+  // The profile list lives next to the profiles: <root>/Veyra/profiles.db,
+  // where <root> is CEF's root_cache_path (the Default profile's parent).
+  std::string root = global ? global->GetCachePath().ToString() : std::string();
+  if (const size_t sep = root.find_last_of("/\\"); sep != std::string::npos) {
+    root.resize(sep);
+  } else {
+    root.clear();
   }
-  FeatureRegistry::Get().StartAll(host);
+  ProfileHub& hub = ProfileHub::Get();
+  hub.Init(root);
+
   // Test runs that name their start pages skip session restore.
   CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
   // --veyra-private-window opens the first window as a private window (tests,
@@ -250,9 +250,53 @@ void VeyraApp::OnContextInitialized() {
                               cl->HasSwitch("veyra-start-urls") ||
                               cl->HasSwitch("veyra-self-test") ||
                               cl->HasSwitch("veyra-private-test") ||
+                              cl->HasSwitch("veyra-profile-test") ||
                               private_start;
-  if (explicit_start || !FeatureRegistry::Get().OpenStartupWindows(host)) {
-    VeyraWindow::Create({}, 0, private_start);
+  // Which profiles open (PRF-002): --veyra-profile=<name or dir> (tests,
+  // taskbar shortcuts), else the picker if enabled, else the profiles that
+  // had windows open when the app last stopped (or crashed), else Default.
+  // --veyra-create-profile=<name> (tests, scripted setup): creates that
+  // profile first unless one with this name exists.
+  if (cl->HasSwitch("veyra-create-profile")) {
+    const std::string name = cl->GetSwitchValue("veyra-create-profile").ToString();
+    if (!hub.store().FindByNameOrDir(name)) {
+      const profiles::Error error = hub.store().Create(
+          name, "", "", 0, [&root](const std::string& dir) {
+            std::error_code ec;
+            return std::filesystem::exists(std::filesystem::u8path(root + "/" + dir), ec);
+          },
+          nullptr);
+      if (error != profiles::Error::kNone) {
+        LOG(ERROR) << "profiles: cannot create profile \"" << name << "\"";
+      }
+    }
+  }
+  std::vector<int64_t> start_profiles;
+  bool picker = false;
+  if (cl->HasSwitch("veyra-profile")) {
+    const std::string name = cl->GetSwitchValue("veyra-profile").ToString();
+    if (const profiles::Profile* p = hub.store().FindByNameOrDir(name)) {
+      start_profiles.push_back(p->id);
+    } else {
+      LOG(WARNING) << "profiles: no profile named \"" << name
+                   << "\"; opening the Default profile";
+    }
+  } else if (!explicit_start && hub.store().picker_at_startup() &&
+             hub.store().profiles().size() > 1) {
+    picker = true;
+  } else if (!explicit_start) {
+    start_profiles = hub.store().open_profiles();
+  }
+  if (start_profiles.empty()) start_profiles.push_back(profiles::kDefaultProfileId);
+  // Recorded again as this run's windows open.
+  hub.store().SetOpenProfiles({});
+  if (picker) {
+    ProfilePicker::Show();
+    return;
+  }
+  for (size_t i = 0; i < start_profiles.size(); ++i) {
+    hub.OpenStartupWindows(start_profiles[i], explicit_start,
+                           private_start && i == 0);
   }
 }
 

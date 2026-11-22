@@ -58,12 +58,6 @@ bool FeatureRegistry::AddFactory(Factory factory) {
   return true;
 }
 
-// static
-FeatureRegistry& FeatureRegistry::Get() {
-  static FeatureRegistry registry;
-  return registry;
-}
-
 void FeatureRegistry::StartAll(FeatureHost& host) {
   CEF_REQUIRE_UI_THREAD();
   if (started_) return;
@@ -95,6 +89,7 @@ void FeatureRegistry::ShutdownAll() {
     (*it)->Shutdown();
   }
   features_.clear();
+  started_ = false;
 }
 
 Feature* FeatureRegistry::FindForCommand(std::string_view cmd) const {

@@ -8,6 +8,26 @@
 
 namespace veyra {
 
+void CleanChromiumProfileFiles(const std::string& profile_dir) {
+  if (profile_dir.empty()) return;
+  const std::filesystem::path dir = std::filesystem::u8path(profile_dir);
+  std::error_code ec;
+  // Chromium's own session restore re-creates every tab browser of the last
+  // run as a stray window (they pile up as duplicate tabs). Veyra restores
+  // sessions itself (SES-001), so Chromium's session files are discarded.
+  std::filesystem::remove_all(dir / "Sessions", ec);
+  // Veyra keeps history in its own database (HIS-001); Chromium's copies
+  // would ignore Veyra's deletes and "never record" sites (ARC-021). Saving
+  // is switched off for every profile (veyra_app.cc, profile_hub.cc); old
+  // files are removed here.
+  for (const char* name :
+       {"History", "History-journal", "Top Sites", "Top Sites-journal",
+        "Shortcuts", "Shortcuts-journal", "Network Action Predictor",
+        "Network Action Predictor-journal"}) {
+    std::filesystem::remove(dir / name, ec);
+  }
+}
+
 void ConfigureCefSettings(CefSettings& settings,
                           CefRefPtr<CefCommandLine> command_line) {
   std::string root;
@@ -23,24 +43,11 @@ void ConfigureCefSettings(CefSettings& settings,
     constexpr char kSep = '/';
 #endif
     CefString(&settings.root_cache_path) = root;
-    // Phase 1: a single "Default" profile (multiple profiles: PRF-001).
+    // The Default profile is the global request context (PRF-001). Other
+    // profiles live in sibling directories under the same root, each with
+    // its own request context (app/core/profile_hub.h, ADR-0011).
     CefString(&settings.cache_path) = root + kSep + "Default";
-    // Chromium's own session restore re-creates every tab browser of the last
-    // run as a stray window (they pile up as duplicate tabs). Veyra restores
-    // sessions itself (SES-001), so Chromium's session files are discarded.
-    std::error_code ec;
-    std::filesystem::remove_all(
-        std::filesystem::u8path(root + kSep + "Default" + kSep + "Sessions"), ec);
-    // Veyra keeps history in its own database (HIS-001); Chromium's copies
-    // would ignore Veyra's deletes and "never record" sites (ARC-021). Saving
-    // is switched off at startup (veyra_app.cc); old files are removed here.
-    for (const char* name :
-         {"History", "History-journal", "Top Sites", "Top Sites-journal",
-          "Shortcuts", "Shortcuts-journal", "Network Action Predictor",
-          "Network Action Predictor-journal"}) {
-      std::filesystem::remove(
-          std::filesystem::u8path(root + kSep + "Default" + kSep + name), ec);
-    }
+    CleanChromiumProfileFiles(root + kSep + "Default");
     CefString(&settings.log_file) = root + kSep + "veyra_debug.log";
   }
   settings.log_severity = LOGSEVERITY_WARNING;

@@ -4,7 +4,7 @@
 //
 // Outside CEF (`npm run dev`) a page passes its own `devMock` so it can be developed in a normal browser; the
 // mock is never used when window.cefQuery exists.
-import { PROTOCOL_VERSION } from './protocol';
+import { PROTOCOL_VERSION } from './protocol-version';
 import type { CefQueryFn } from './types';
 
 export class PageBridgeError extends Error {

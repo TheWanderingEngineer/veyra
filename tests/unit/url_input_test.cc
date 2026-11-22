@@ -74,16 +74,15 @@ TEST(UrlInput, EncodesUtf8) {
   EXPECT_EQ(EncodeQueryComponent("a&b=c"), "a%26b%3Dc");
 }
 
-TEST(UrlInput, ProcessWideSearchTemplate) {
-  EXPECT_EQ(veyra::CurrentSearchTemplate(), veyra::kDefaultSearchTemplate);
-  veyra::SetSearchTemplate("https://www.startpage.com/sp/search?query={q}");
-  EXPECT_EQ(ResolveNavigationInput("two words"),
+// Each window passes its profile's template (PRF-001): no process-wide state.
+TEST(UrlInput, PerCallSearchTemplate) {
+  EXPECT_EQ(ResolveNavigationInput("two words",
+                                   "https://www.startpage.com/sp/search?query={q}"),
             "https://www.startpage.com/sp/search?query=two+words");
-  // URLs are unaffected; an explicit template still wins.
-  EXPECT_EQ(ResolveNavigationInput("example.com"), "https://example.com");
-  EXPECT_EQ(ResolveNavigationInput("x", "https://e.test/?q={q}"),
-            "https://e.test/?q=x");
-  // Empty restores the default.
-  veyra::SetSearchTemplate("");
+  // URLs are unaffected by the template.
+  EXPECT_EQ(ResolveNavigationInput("example.com", "https://e.test/?q={q}"),
+            "https://example.com");
+  // The one-argument form and an empty template use the default.
   EXPECT_EQ(ResolveNavigationInput("cats"), std::string(kSearch) + "cats");
+  EXPECT_EQ(ResolveNavigationInput("cats", ""), std::string(kSearch) + "cats");
 }

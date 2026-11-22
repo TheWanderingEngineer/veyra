@@ -4,6 +4,15 @@
 // Bridge (docs/bridge/network.md):
 //   network.status {} -> {online: bool, known: bool}   callers: sidebar
 //   event network.changed {online: bool}                 on every change
+//
+// Profiles (ADR-0011): every loaded profile runs its own instance, but the
+// OS monitor is one per process (platform::StartConnectivityMonitor). So the
+// monitor and the last known state live in a small process-wide hub: started
+// with the first instance, stopped with the last, and every change is
+// broadcast by every instance to its own profile's windows.
+
+#include <algorithm>
+#include <vector>
 
 #include "app/features/feature.h"
 #include "app/platform/network_status.h"
@@ -12,26 +21,50 @@
 namespace veyra {
 namespace {
 
+class NetworkFeature;
+
+// UI thread only.
+struct ConnectivityHub {
+  std::vector<NetworkFeature*> instances;
+  bool known = false;
+  bool online = true;
+};
+
+ConnectivityHub& Hub() {
+  static ConnectivityHub* hub = new ConnectivityHub();  // Lives until exit.
+  return *hub;
+}
+
 class NetworkFeature : public Feature {
  public:
   std::string_view name() const override { return "network"; }
 
   void Start(FeatureHost& host) override {
     host_ = &host;
-    platform::StartConnectivityMonitor([this](bool online) {
-      if (known_ && online == online_) return;
-      known_ = true;
-      online_ = online;
+    ConnectivityHub& hub = Hub();
+    hub.instances.push_back(this);
+    if (hub.instances.size() > 1) return;  // The monitor already runs.
+    platform::StartConnectivityMonitor([](bool online) {
+      ConnectivityHub& h = Hub();
+      if (h.known && online == h.online) return;
+      h.known = true;
+      h.online = online;
       LOG(WARNING) << "Network connectivity: "
                    << (online ? "online" : "offline");
-      CefRefPtr<CefDictionaryValue> data = CefDictionaryValue::Create();
-      data->SetBool("online", online);
-      if (host_) host_->Broadcast("network.changed", data);
+      for (NetworkFeature* f : h.instances) f->BroadcastStatus();
     });
   }
 
   void Shutdown() override {
-    platform::StopConnectivityMonitor();
+    ConnectivityHub& hub = Hub();
+    hub.instances.erase(
+        std::remove(hub.instances.begin(), hub.instances.end(), this),
+        hub.instances.end());
+    if (hub.instances.empty()) {
+      platform::StopConnectivityMonitor();
+      hub.known = false;
+      hub.online = true;
+    }
     host_ = nullptr;
   }
 
@@ -41,16 +74,22 @@ class NetworkFeature : public Feature {
       ReplyError(callback, 404, "unknown command");
       return;
     }
+    const ConnectivityHub& hub = Hub();
     CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
-    out->SetBool("online", !known_ || online_);
-    out->SetBool("known", known_);
+    out->SetBool("online", !hub.known || hub.online);
+    out->SetBool("known", hub.known);
     ReplyDictionary(callback, out);
+  }
+
+  void BroadcastStatus() {
+    if (!host_) return;
+    CefRefPtr<CefDictionaryValue> data = CefDictionaryValue::Create();
+    data->SetBool("online", Hub().online);
+    host_->Broadcast("network.changed", data);
   }
 
  private:
   FeatureHost* host_ = nullptr;
-  bool known_ = false;
-  bool online_ = true;
 };
 
 }  // namespace

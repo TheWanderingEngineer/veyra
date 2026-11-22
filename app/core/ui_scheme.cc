@@ -188,12 +188,12 @@ void RegisterUiScheme(CefRawPtr<CefSchemeRegistrar> registrar) {
       kUiScheme, CEF_SCHEME_OPTION_STANDARD | CEF_SCHEME_OPTION_SECURE);
 }
 
-void RegisterUiSchemeHandler(CefRefPtr<CefRequestContext> context) {
+void RegisterUiSchemeHandler(CefRefPtr<CefRequestContext> context,
+                             bool mark_private) {
   CEF_REQUIRE_UI_THREAD();
   const std::string root = UiResourceRoot();
   // Registrations are per request context: the global context's factories
-  // do not serve a private window's in-memory context.
-  const bool mark_private = context && !context->IsGlobal();
+  // do not serve a private window's in-memory context or another profile's.
   if (!context) context = CefRequestContext::GetGlobalContext();
   if (!context) return;
   context->RegisterSchemeHandlerFactory(

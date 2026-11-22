@@ -11,6 +11,11 @@ set(VEYRA_CORE_SRCS
   core/internal_pages.h
   core/private_browsing.cc
   core/private_browsing.h
+  core/profile_hub.cc
+  core/profile_hub.h
+  core/profile_picker.cc
+  core/profile_picker.h
+  core/profile_selftest.cc
   core/settings.cc
   core/settings.h
   core/ui_scheme.cc

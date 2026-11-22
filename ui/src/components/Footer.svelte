@@ -1,6 +1,7 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
   import OfflineBadge from './OfflineBadge.svelte';
+  import ProfileButton from './profiles/ProfileButton.svelte';
   import { send } from '../lib/store.svelte';
 </script>
 
@@ -24,6 +25,8 @@
   <OfflineBadge />
 
   <div class="actions">
+    <!-- The window's profile and the profile switcher (PRF-002, PRF-003); the menu opens upwards over the tabs. -->
+    <ProfileButton />
     <!-- aria-disabled (not disabled) keeps these focusable so the "coming soon" tooltip is discoverable. -->
     <button class="icon-button" type="button" aria-disabled="true" aria-label="Ambient sounds, coming soon" title="Ambient sounds — coming soon">
       <Icon name="ambient" />
@@ -42,6 +45,8 @@
     height: 44px;
     padding: 0 var(--space-2) 0 var(--space-3);
     border-top: var(--border-w) solid var(--border);
+    /* Anchor of the profile switcher, which spans the sidebar width. */
+    position: relative;
   }
   .lockup {
     flex: none;

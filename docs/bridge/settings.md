@@ -39,7 +39,8 @@ JSON numbers must be integers.
 ## Behavior
 
 - **Theme.** Applied live and at startup (before the first window) with
-  `CefRequestContext::SetChromeColorScheme(SYSTEM | LIGHT | DARK)` on the global request context: Chromium's own UI
+  `CefRequestContext::SetChromeColorScheme(SYSTEM | LIGHT | DARK)` on the profile's request context (each profile
+  has its own theme, PRF-001; `settings.changed` reaches only that profile's windows): Chromium's own UI
   (window frame, menus, dialogs, scrollbars) and `prefers-color-scheme` in every page (web content, internal pages,
   the sidebar) follow it. The UI additionally sets `<html data-theme>` (`ui/src/lib/theme.ts`; tokens in
   `ui/src/styles/tokens.css` use `light-dark()`):
@@ -49,9 +50,9 @@ JSON numbers must be integers.
   - `veyra://settings`: also `settings.changed`.
   Private windows (separate request context) are not changed by this; they apply their own tint (THM-010).
 - **Search engine.** Address-bar searches, `nav.go` from internal pages (new tab page search box), `tabs.new` and
-  `--veyra-start-url` resolve text with the selected engine's template (`SetSearchTemplate` in
-  `app/core/url_input.h`), live.
-- **Clear browsing data.** `cookies` deletes every cookie of the normal profile (`CefCookieManager::DeleteCookies`),
+  `--veyra-start-url` resolve text with the selected engine's template of the window's profile
+  (`FeatureHost::SetSearchTemplate`), live.
+- **Clear browsing data.** `cookies` deletes every cookie of the calling window's profile (`CefCookieManager::DeleteCookies`),
   `cache` clears the HTTP cache (`CefRequestContext::ClearHttpCache`). Other site data (local storage, IndexedDB,
   service workers) is not covered yet. History is cleared with `history.clearAll` / `history.deleteRange`.
 

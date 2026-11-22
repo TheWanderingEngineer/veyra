@@ -1,8 +1,8 @@
 // Defensive parsing of events coming from the browser process. Malformed events are dropped, unknown
 // extra fields are ignored (forward compatible), unknown event names are ignored.
-import type { BridgeEvent, Extension, NavState, StateSnapshot, Tab } from './types';
+import type { BridgeEvent, Extension, NavState, ProfileInfo, StateSnapshot, Tab } from './types';
 
-export const PROTOCOL_VERSION = 1;
+export { PROTOCOL_VERSION } from './protocol-version';
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -30,6 +30,15 @@ function parseNav(v: unknown): NavState | null {
   return { canGoBack, canGoForward, loading, url, secure };
 }
 
+// Sidebar only (bridge.ts); internal pages take PROTOCOL_VERSION from protocol-version.ts.
+/** `state.profile`: wrong types drop the snapshot. An unknown color id is kept; styles/profiles.css shows indigo. */
+function parseProfile(v: unknown): ProfileInfo | null {
+  if (!isObj(v)) return null;
+  const { id, name, color, avatar } = v;
+  if (!isId(id) || id <= 0 || typeof name !== 'string' || typeof color !== 'string' || typeof avatar !== 'string') return null;
+  return { id, name, color, avatar };
+}
+
 function parseState(v: unknown): StateSnapshot | null {
   if (!isObj(v) || !Array.isArray(v.tabs)) return null;
   const tabs: Tab[] = [];
@@ -44,8 +53,20 @@ function parseState(v: unknown): StateSnapshot | null {
   if (activeId !== null && !isId(activeId)) return null;
   const nav = parseNav(v.nav);
   if (!nav) return null;
-  // Optional (added with private windows): anything but `true` is a normal window.
-  return { tabs, activeId: activeId !== null && seen.has(activeId) ? activeId : null, nav, private: v.private === true };
+  // Optional (added with profiles): absent is fine, present must be well-formed.
+  const profile = v.profile === undefined ? null : parseProfile(v.profile);
+  if (v.profile !== undefined && !profile) return null;
+  const profileCount = v.profileCount ?? 1;
+  if (!isId(profileCount) || profileCount < 0) return null;
+  return {
+    tabs,
+    activeId: activeId !== null && seen.has(activeId) ? activeId : null,
+    nav,
+    // Optional (added with private windows): anything but `true` is a normal window.
+    private: v.private === true,
+    profile,
+    profileCount,
+  };
 }
 
 const EXT_ID = /^[a-p]{32}$/;

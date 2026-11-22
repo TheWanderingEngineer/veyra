@@ -32,7 +32,7 @@ int RunMain(HINSTANCE instance, void* sandbox_info) {
   }
   CefRunMessageLoop();
   CefShutdown();
-  return 0;
+  return veyra::BrowserExitCode();
 }
 
 }  // namespace

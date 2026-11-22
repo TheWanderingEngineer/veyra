@@ -116,6 +116,7 @@ export async function devMock(cmd: string, args: Record<string, unknown>): Promi
     case 'about.version':
       return { veyra: '0.1.0', cef: '158.0.3+g8c29be2+chromium-158.0.8127.18', chromium: '158.0.8127.18' };
     default:
+      if (cmd.startsWith('profiles.')) return (await import('../../lib/profiles-mock')).profilesMock(cmd, args);
       throw fail(404, `dev mock: unknown command ${cmd}`);
   }
 }

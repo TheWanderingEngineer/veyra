@@ -81,6 +81,23 @@ All of this happens despite `--disable-background-networking`. These must be dis
 
 Update (2026-11-21): with the switches and features in `app/core/veyra_app.cc`, the idle run **passes** at 120 s and at 600 s. The only remaining contact is the IPv6 probe, which sends no data. See `docs/NETWORK_ENDPOINTS.md`, "Phase 1 idle capture results", for which setting removed which host. The full PRIV-003 run, which also opens the NTP and settings, is still to do.
 
+### `veyra.exe --veyra-profile-test` (PRF-001, PRF-007)
+
+In-app end-to-end check of profile isolation (ADR-0011), always with a fresh `--veyra-user-data-dir`. From the
+first (Default) window it creates profile B, opens a window in it on `https://example.com/?veyra_profile_test=<token>`,
+sets a cookie and a pref there, and checks: B has its own request context and directory, the Default profile's cookie
+store, history and prefs do not see B's data, typed-text search uses each window's own engine, B's Veyra databases
+are in B's directory and the Default ones do not contain the token, closing B's window unloads B (history flushed to
+B's `history.db`), and deleting B removes its directory. `PROFILETEST ... PASS|FAIL` lines in `veyra_debug.log`; the
+process exits with code 0 only if every check passed. Needs network access to example.com.
+
+```powershell
+out\win-x64-dev\app\Release\veyra.exe --veyra-profile-test --veyra-user-data-dir=<new temp dir>
+```
+
+Related switches: `--veyra-profile=<name or dir>` opens the startup window in that profile;
+`--veyra-create-profile=<name>` creates it first if missing.
+
 ## Performance (PERF-002, PERF-010, PERF-012/013, PERF-014; PERF-043)
 
 ### `perf/measure_baseline.ps1`

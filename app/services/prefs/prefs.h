@@ -1,7 +1,8 @@
 // Small typed key/value store for user settings (UI-020): theme, search
 // engine, download folder, ... Values live in memory (reads are free and
 // synchronous) and every change is written to <profile>/Veyra/prefs.db on a
-// background thread.
+// background thread. One instance per loaded profile (app/core/profile_hub.h):
+// features reach theirs through FeatureHost::Prefs().
 //
 // Ownership: the feature that *uses* a setting registers it (with its default)
 // in Feature::Start(); the settings feature only edits registered keys. Keys
@@ -31,9 +32,6 @@ using Value = std::variant<bool, int64_t, std::string>;
 
 class Prefs {
  public:
-  // The process-wide instance (the app loads it before features start).
-  static Prefs& Get();
-
   Prefs();
   ~Prefs();
   Prefs(const Prefs&) = delete;

@@ -18,12 +18,26 @@ export interface NavState {
   secure: boolean;
 }
 
+/** The window's profile (PRF-003, docs/bridge/profiles.md). */
+export interface ProfileInfo {
+  id: number;
+  name: string;
+  /** A palette id (ColorId in lib/profiles.ts). Unknown ids (a newer palette) show as indigo. */
+  color: string;
+  /** "" (initials of the name) or one emoji. */
+  avatar: string;
+}
+
 export interface StateSnapshot {
   tabs: Tab[];
   activeId: number | null;
   nav: NavState;
   /** This window is a private window (INC-003): show the private tint and label. Absent means false. */
   private: boolean;
+  /** The window's profile. Absent in snapshots from older builds (null): no profile button. */
+  profile: ProfileInfo | null;
+  /** Number of profiles. Absent means 1. More than one: the sidebar gets the profile tint. */
+  profileCount: number;
 }
 
 /** An installed extension as listed by the `extensions` event (EXT-003). */

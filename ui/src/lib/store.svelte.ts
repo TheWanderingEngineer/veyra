@@ -3,7 +3,7 @@
 import { tick } from 'svelte';
 import { connect, type Bridge } from './bridge';
 import { enableMotion } from './motion';
-import type { CommandArgs, CommandName, Extension, NavState, Tab } from './types';
+import type { CommandArgs, CommandName, Extension, NavState, ProfileInfo, Tab } from './types';
 
 class UiState {
   /** True once the first snapshot has arrived. */
@@ -17,6 +17,9 @@ class UiState {
   extensions: Extension[] = $state.raw([]);
   /** Private window (INC-003). Mirrored to `<html data-private>` for styles/private.css. */
   private = $state(false);
+  /** The window's profile (PRF-003); null until a snapshot carries it. */
+  profile: ProfileInfo | null = $state.raw(null);
+  profileCount = $state(1);
 }
 
 export const ui = new UiState();
@@ -71,6 +74,15 @@ export async function start(): Promise<void> {
       if (ui.private !== e.data.private) {
         ui.private = e.data.private;
         document.documentElement.toggleAttribute('data-private', ui.private);
+      }
+      ui.profile = e.data.profile;
+      ui.profileCount = e.data.profileCount;
+      // Profile tint (styles/profiles.css) only while several profiles exist; private.css still wins over it.
+      const tint = e.data.profileCount > 1 ? e.data.profile?.color : undefined;
+      const root = document.documentElement;
+      if (root.dataset.profileColor !== tint) {
+        if (tint) root.dataset.profileColor = tint;
+        else delete root.dataset.profileColor;
       }
       if (!ui.connected) {
         ui.connected = true;
