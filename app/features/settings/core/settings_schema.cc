@@ -67,42 +67,12 @@ std::string_view ThemeName(Theme theme) {
   }
 }
 
-// -------------------------------------------------------- search engines
-
-const std::vector<SearchEngine>& SearchEngines() {
-  static const std::vector<SearchEngine> engines = {
-      {"brave", "Brave Search", "https://search.brave.com/search?q={q}"},
-      {"duckduckgo", "DuckDuckGo", "https://duckduckgo.com/?q={q}"},
-      {"startpage", "Startpage", "https://www.startpage.com/sp/search?query={q}"},
-      {"ecosia", "Ecosia", "https://www.ecosia.org/search?q={q}"},
-      {"google", "Google", "https://www.google.com/search?q={q}"},
-      {"bing", "Bing", "https://www.bing.com/search?q={q}"},
-  };
-  return engines;
-}
-
-const SearchEngine* FindSearchEngine(std::string_view id) {
-  for (const SearchEngine& e : SearchEngines()) {
-    if (e.id == id) return &e;
-  }
-  return nullptr;
-}
-
-std::string_view SearchTemplateFor(std::string_view id) {
-  const SearchEngine* engine = FindSearchEngine(id);
-  if (!engine) engine = FindSearchEngine(kDefaultSearchEngine);
-  return engine->url_template;
-}
-
 // ----------------------------------------------------------- validation
 
 const std::vector<KeySpec>& EditableKeys() {
   static const std::vector<KeySpec> keys = [] {
     std::vector<KeySpec> out;
     out.push_back({kThemeKey, Kind::kEnum, {"system", "light", "dark"}});
-    std::vector<std::string_view> engines;
-    for (const SearchEngine& e : SearchEngines()) engines.push_back(e.id);
-    out.push_back({kSearchEngineKey, Kind::kEnum, std::move(engines)});
     out.push_back({kDownloadsDirectoryKey, Kind::kPath, {}, 0, 0, 1024});
     out.push_back({kDownloadsAskWhereKey, Kind::kBool});
     std::sort(out.begin(), out.end(),

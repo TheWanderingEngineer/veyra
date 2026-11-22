@@ -106,10 +106,22 @@ make(other.id, 'url', 'Wikipedia', 'https://en.wikipedia.org/wiki/Main_Page');
 make(other.id, 'url', 'Hacker News', 'https://news.ycombinator.com/');
 make(other.id, 'url', 'Local notes', 'file:///C:/notes/todo.txt');
 
+/** Address-bar keywords (OMN-006): bookmark id -> keyword. */
+const keywords = new Map<number, string>();
+
 export function handle(cmd: string, a: Record<string, unknown>): unknown {
   console.info('[dev mock]', cmd, a);
   const ids = Array.isArray(a.ids) ? (a.ids as number[]) : [];
   switch (cmd) {
+    case 'bookmarks.keywords':
+      return { items: [...keywords].map(([id, keyword]) => ({ id, keyword })) };
+    case 'bookmarks.setKeyword': {
+      const k = String(a.keyword ?? '');
+      if (k && [...keywords].some(([id, kw]) => kw === k && id !== a.id)) fail(409, 'not allowed');
+      if (k) keywords.set(Number(a.id), k);
+      else keywords.delete(Number(a.id));
+      return { ok: true };
+    }
     case 'bookmarks.tree': {
       const roots = a.root ? [get(a.root, true)] : live(0);
       return { roots: roots.map((r) => tree(r, a.foldersOnly === true)) };

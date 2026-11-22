@@ -9,6 +9,7 @@ set(VEYRA_CORE_SRCS
   core/extension_registry.h
   core/internal_pages.cc
   core/internal_pages.h
+  core/omnibox_selftest.cc
   core/palette_selftest.cc
   core/palette_window.cc
   core/palette_window.h

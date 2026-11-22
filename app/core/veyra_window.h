@@ -129,6 +129,13 @@ class VeyraWindow : public CefWindowDelegate,
                        const CefString& url) override;
   void OnTitleChange(CefRefPtr<CefBrowser> browser,
                      const CefString& title) override;
+  // Captures the omnibox test's console lines (app/core/omnibox_selftest.cc);
+  // everything else keeps Chromium's default handling.
+  bool OnConsoleMessage(CefRefPtr<CefBrowser> browser,
+                        cef_log_severity_t level,
+                        const CefString& message,
+                        const CefString& source,
+                        int line) override;
   // TAB-004: downloads the page's favicon (app/core/veyra_window_tabs.cc).
   void OnFaviconURLChange(CefRefPtr<CefBrowser> browser,
                           const std::vector<CefString>& icon_urls) override;
@@ -333,6 +340,11 @@ class VeyraWindow : public CefWindowDelegate,
   // --veyra-palette-test: palette, tab search and shortcut routing check
   // ("PALETTETEST" lines; exit code 0 only on pass).
   void RunPaletteTestStep(int step);
+  // --veyra-omnibox-test / --veyra-omnibox-demo (app/core/omnibox_selftest.cc):
+  // keywords, keyword mode, remote suggestions and their privacy rules
+  // ("OMNIBOXTEST" lines; exit code 0 only on pass).
+  void StartOmniboxTestIfRequested();
+  void RunOmniboxTestStep(int step);
 
  private:
   // A command the window itself runs. To add one, add one line to the table
@@ -424,9 +436,10 @@ class VeyraWindow : public CefWindowDelegate,
   // The most recently active normal (not private, not closing) window of
   // |profile|, or null.
   static VeyraWindow* NormalWindowOf(BrowserProfile* profile);
-  // The window's profile's features and search template.
+  // The window's profile's features and search settings. |force_search|:
+  // always a default-engine search (a search suggestion row, OMN-003).
   FeatureRegistry& Features();
-  std::string Resolve(std::string_view text) const;
+  std::string Resolve(std::string_view text, bool force_search = false) const;
 
   void NewTab(const std::string& url, bool activate);
   // Tab ids are unique across windows (veyra_window.cc owns the counter).
@@ -494,7 +507,7 @@ class VeyraWindow : public CefWindowDelegate,
   void StartNextTabCreation();
   void ActivateTab(int id);
   void CloseTab(int id);
-  void Navigate(const std::string& text);
+  void Navigate(const std::string& text, bool force_search = false);
   void FocusAddressField();
   void FocusActiveTab();
   void ToggleDevTools();

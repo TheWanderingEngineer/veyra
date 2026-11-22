@@ -89,6 +89,15 @@ enum class SortOrder {
   kOldest,
 };
 
+// A bookmark's address-bar keyword (OMN-006): "news" opens the bookmark; a
+// bookmark whose URL contains "%s" searches ("mdn flexbox").
+struct KeywordEntry {
+  int64_t id = 0;
+  std::string keyword;
+  std::string title;
+  std::string url;
+};
+
 // Where a restored entry went (its parent may have been deleted meanwhile).
 struct RestoreResult {
   int64_t id = 0;
@@ -162,6 +171,17 @@ class BookmarkStore {
 
   // GUIDs of permanently deleted nodes (for sync), oldest first.
   std::vector<std::string> Tombstones();
+
+  // --- Keywords (OMN-006) ---------------------------------------------------
+  // Sets (or with "" removes) the keyword of a live bookmark. |keyword| must
+  // be normalized and valid (app/core/url_input.h IsValidKeyword), else
+  // kInvalidArgument; folders too. kNotAllowed if another bookmark has it.
+  // A deleted bookmark keeps its keyword (Restore brings it back); purging
+  // drops it.
+  Status SetKeyword(int64_t id, std::string_view keyword);
+  std::string KeywordOf(int64_t id);  // "" if none.
+  // Keywords of live bookmarks, sorted by keyword.
+  std::vector<KeywordEntry> Keywords();
 
   // A new random RFC 4122 version 4 GUID (lowercase).
   static std::string NewGuid();

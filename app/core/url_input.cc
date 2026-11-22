@@ -124,13 +124,56 @@ bool LooksLikePublicHost(std::string_view host) {
 }
 
 std::string Search(std::string_view query, std::string_view search_template) {
-  std::string out(search_template.empty() ? kDefaultSearchTemplate
-                                          : search_template);
-  const std::string encoded = EncodeQueryComponent(query);
-  size_t pos = out.find("{q}");
-  if (pos == std::string::npos) return out + encoded;
-  out.replace(pos, 3, encoded);
-  return out;
+  return FillSearchTemplate(
+      search_template.empty() ? kDefaultSearchTemplate : search_template, query);
+}
+
+// ResolveNavigationInput's work; |*is_search| tells which branch produced it.
+std::string Resolve(std::string_view raw, std::string_view search_template,
+                    bool* is_search) {
+  *is_search = false;
+  const std::string_view text = Trim(raw);
+  if (text.empty()) return {};
+
+  // Explicit scheme://...
+  const size_t sep = text.find("://");
+  if (sep != std::string_view::npos && sep > 0) {
+    const std::string scheme = ToLower(text.substr(0, sep));
+    const bool scheme_chars_ok =
+        std::all_of(scheme.begin(), scheme.end(), [](char c) {
+          return std::isalnum(static_cast<unsigned char>(c)) || c == '+' ||
+                 c == '-' || c == '.';
+        });
+    if (scheme_chars_ok && IsAllowedTypedScheme(scheme) &&
+        text.find_first_of(" \t") == std::string_view::npos) {
+      // veyra://about (UPD-008) is the settings page's About section, which
+      // shows the Veyra, Chromium and CEF versions and the update status.
+      const std::string rest = ToLower(text.substr(sep + 3));
+      if (scheme == "veyra" && (rest == "about" || rest == "about/")) {
+        return "veyra://settings/#about";
+      }
+      return std::string(text);
+    }
+    *is_search = true;
+    return Search(text, search_template);
+  }
+
+  const std::string lower = ToLower(text);
+  if (lower == "about:blank") return "about:blank";
+
+  // Any whitespace means a search query.
+  if (std::any_of(text.begin(), text.end(), IsSpace)) {
+    *is_search = true;
+    return Search(text, search_template);
+  }
+
+  const std::string host = ExtractHost(text);
+  if (!host.empty()) {
+    if (IsLocalHost(host)) return "http://" + std::string(text);
+    if (LooksLikePublicHost(host)) return "https://" + std::string(text);
+  }
+  *is_search = true;
+  return Search(text, search_template);
 }
 
 }  // namespace
@@ -160,45 +203,112 @@ std::string ResolveNavigationInput(std::string_view raw) {
 
 std::string ResolveNavigationInput(std::string_view raw,
                                    std::string_view search_template) {
+  bool is_search = false;
+  return Resolve(raw, search_template, &is_search);
+}
+
+bool IsNavigationInput(std::string_view text) {
+  bool is_search = false;
+  const std::string url = Resolve(text, kDefaultSearchTemplate, &is_search);
+  return !url.empty() && !is_search;
+}
+
+// ------------------------------------------------------------- keywords
+
+bool SearchKeyword::is_search() const {
+  return HasQueryPlaceholder(url_template);
+}
+
+bool IsValidKeyword(std::string_view k) {
+  if (k.empty() || k.size() > kMaxKeywordLength) return false;
+  bool digits_and_dots_only = true;
+  for (char c : k) {
+    const bool lower = c >= 'a' && c <= 'z';
+    const bool digit = c >= '0' && c <= '9';
+    if (!lower && !digit && c != '.' && c != '-' && c != '_') return false;
+    if (!digit && c != '.') digits_and_dots_only = false;
+  }
+  // "1", "10.0.0.1": numbers and IPv4-like words stay what they are.
+  if (digits_and_dots_only) return false;
+  if (k.front() == '.' || k.back() == '.' || k.find("..") != std::string_view::npos) {
+    return false;
+  }
+  // Never a name OMN-015 always navigates to.
+  return !IsLocalHost(k);
+}
+
+std::string NormalizeKeyword(std::string_view keyword) {
+  std::string k = ToLower(Trim(keyword));
+  return IsValidKeyword(k) ? k : std::string();
+}
+
+bool HasQueryPlaceholder(std::string_view url_template) {
+  return url_template.find("{q}") != std::string_view::npos ||
+         url_template.find("%s") != std::string_view::npos;
+}
+
+std::string FillSearchTemplate(std::string_view url_template,
+                               std::string_view query) {
+  const std::string encoded = EncodeQueryComponent(query);
+  std::string out;
+  out.reserve(url_template.size() + encoded.size());
+  bool replaced = false;
+  for (size_t i = 0; i < url_template.size();) {
+    if (url_template.compare(i, 3, "{q}") == 0) {
+      out += encoded;
+      i += 3;
+      replaced = true;
+    } else if (url_template.compare(i, 2, "%s") == 0) {
+      out += encoded;
+      i += 2;
+      replaced = true;
+    } else {
+      out.push_back(url_template[i++]);
+    }
+  }
+  if (!replaced) out += encoded;
+  return out;
+}
+
+KeywordMatch MatchKeyword(std::string_view raw,
+                          const std::vector<SearchKeyword>& keywords) {
+  KeywordMatch match;
+  const std::string_view text = Trim(raw);
+  if (text.empty() || keywords.empty()) return match;
+  size_t end = 0;
+  while (end < text.size() && !IsSpace(text[end])) ++end;
+  const std::string word = ToLower(text.substr(0, end));
+  if (!IsValidKeyword(word)) return match;  // Also rules out "https://...".
+  const std::string_view query = Trim(text.substr(end));
+  for (const SearchKeyword& k : keywords) {
+    if (k.keyword != word) continue;
+    // A search needs a query; a plain bookmark must be typed alone.
+    if (k.is_search() != !query.empty()) continue;
+    match.keyword = &k;
+    match.query = std::string(query);
+    return match;
+  }
+  return match;
+}
+
+std::string ResolveNavigationInput(std::string_view text,
+                                   const SearchSettings& search) {
+  const KeywordMatch match = MatchKeyword(text, search.keywords);
+  if (match.keyword) {
+    if (match.keyword->is_search()) {
+      return FillSearchTemplate(match.keyword->url_template, match.query);
+    }
+    // A bookmark keyword typed alone, unless the word is a navigation.
+    if (!IsNavigationInput(text)) return match.keyword->url_template;
+  }
+  return ResolveNavigationInput(text, search.default_template);
+}
+
+std::string ResolveSearchInput(std::string_view raw,
+                               const SearchSettings& search) {
   const std::string_view text = Trim(raw);
   if (text.empty()) return {};
-
-  // Explicit scheme://...
-  const size_t sep = text.find("://");
-  if (sep != std::string_view::npos && sep > 0) {
-    const std::string scheme = ToLower(text.substr(0, sep));
-    const bool scheme_chars_ok =
-        std::all_of(scheme.begin(), scheme.end(), [](char c) {
-          return std::isalnum(static_cast<unsigned char>(c)) || c == '+' ||
-                 c == '-' || c == '.';
-        });
-    if (scheme_chars_ok && IsAllowedTypedScheme(scheme) &&
-        text.find_first_of(" \t") == std::string_view::npos) {
-      // veyra://about (UPD-008) is the settings page's About section, which
-      // shows the Veyra, Chromium and CEF versions and the update status.
-      const std::string rest = ToLower(text.substr(sep + 3));
-      if (scheme == "veyra" && (rest == "about" || rest == "about/")) {
-        return "veyra://settings/#about";
-      }
-      return std::string(text);
-    }
-    return Search(text, search_template);
-  }
-
-  const std::string lower = ToLower(text);
-  if (lower == "about:blank") return "about:blank";
-
-  // Any whitespace means a search query.
-  if (std::any_of(text.begin(), text.end(), IsSpace)) {
-    return Search(text, search_template);
-  }
-
-  const std::string host = ExtractHost(text);
-  if (!host.empty()) {
-    if (IsLocalHost(host)) return "http://" + std::string(text);
-    if (LooksLikePublicHost(host)) return "https://" + std::string(text);
-  }
-  return Search(text, search_template);
+  return Search(text, search.default_template);
 }
 
 }  // namespace veyra

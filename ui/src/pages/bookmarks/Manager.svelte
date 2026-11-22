@@ -240,8 +240,22 @@
     else open([n], e.shiftKey ? 'window' : e.ctrlKey || e.metaKey ? 'background' : 'tab');
   }
 
-  function edit() {
-    if (selection.length === 1 && view.kind !== 'deleted') dialog = { mode: 'edit', node: selection[0]! };
+  async function edit() {
+    const node = selection[0];
+    if (selection.length !== 1 || !node || view.kind === 'deleted') return;
+    // The address-bar keyword (OMN-006) is shown and edited in the same dialog.
+    let keyword = '';
+    if (node.type === 'url') {
+      try {
+        const reply = await call('keywords');
+        const items = reply && typeof reply === 'object' && Array.isArray((reply as { items?: unknown }).items) ? (reply as { items: unknown[] }).items : [];
+        const hit = items.find((k): k is { id: number; keyword: string } => typeof k === 'object' && k !== null && (k as { id?: unknown }).id === node.id);
+        keyword = typeof hit?.keyword === 'string' ? hit.keyword.slice(0, 32) : '';
+      } catch {
+        // Older backend or dev mock without keywords: the field starts empty.
+      }
+    }
+    dialog = { mode: 'edit', node, keyword };
   }
 
   async function submitDialog(r: DialogResult): Promise<string | null> {
@@ -255,6 +269,17 @@
         const reply = await call(d.mode === 'add' ? 'add' : 'update', args);
         const id = field(reply, 'id');
         if (Number.isInteger(id)) selected = [id as number];
+        const target = d.mode === 'edit' ? d.node.id : id;
+        if (isUrl && Number.isInteger(target) && r.keyword !== (d.mode === 'edit' ? d.keyword : '')) {
+          try {
+            await call('setKeyword', { id: target, keyword: r.keyword });
+          } catch (e) {
+            const text = message(e);
+            return text.includes('(409)')
+              ? 'Another bookmark already has this keyword.'
+              : 'Keyword: letters, digits, ".", "-" or "_" (up to 32), not a local host name.';
+          }
+        }
       } else if (d?.mode === 'move') {
         await call('move', { ids: d.ids, parentId: r.folderId, index: -1 });
         notify(`Moved ${plural(d.ids.length)}`);

@@ -7,11 +7,23 @@
 
   let input: HTMLInputElement;
   // The dropdown is a lazy chunk (sidebar CSS budget, PERF-013): loaded on the first focus, long before the first
-  // results arrive, so OMN-004's 30 ms target is not affected.
-  let Suggestions = $state.raw<typeof import('./omnibox/Suggestions.svelte').default | null>(null);
+  // results arrive, so OMN-004's 30 ms target is not affected. It also brings the keyword, remote-suggestion and
+  // quick-answer helpers (|om|); until it is there the field works as before (Enter still resolves keywords natively).
+  type Om = typeof import('./omnibox/Suggestions.svelte');
+  let Suggestions = $state.raw<Om['default'] | null>(null);
+  let om: Om | null = null;
   const loadSuggestions = () => {
-    if (!Suggestions) void import('./omnibox/Suggestions.svelte').then((m) => (Suggestions = m.default));
+    if (om) void om.loadKeywords();
+    else
+      void import('./omnibox/Suggestions.svelte').then((m) => {
+        om = m;
+        Suggestions = m.default;
+        void m.loadKeywords();
+      });
   };
+  /** Keyword mode (OMN-006): "Search YouTube" chip; the field then holds only the query. */
+  let chip = $state.raw<{ keyword: string; name: string } | null>(null);
+  const chipLabel = $derived(chip && `Search ${chip.name}`);
   let focused = $state(false);
   /** True while the field holds user edits that differ from the page URL. */
   let dirty = $state(false);
@@ -48,6 +60,7 @@
     if (ui.activeId !== lastActiveId) {
       lastActiveId = ui.activeId;
       dirty = false;
+      chip = null;
       closeList();
     }
   });
@@ -92,28 +105,38 @@
 
   async function suggest(text: string, allowInline: boolean): Promise<void> {
     const seq = ++requestSeq;
-    const tabs = matchTabs(text);
     if (text.trim() === '') {
       closeList();
       return;
     }
-    let history: Row[] = [];
-    let next: Inline | null = null;
-    try {
-      const result = await fetchSuggestions(text);
-      history = result.history;
-      next = result.inline;
-    } catch (err) {
-      console.warn('[veyra] history.suggest failed', err);
-    }
     // Drop stale replies: the user kept typing, picked a row or left the field.
-    if (seq !== requestSeq || typed !== text || !focused) return;
-    const tabUrls = new Set(tabs.map((t) => t.tab.url));
-    const merged: Row[] = [...tabs, ...history.filter((h) => h.kind === 'history' && !tabUrls.has(h.url))];
-    if (next && merged[0]?.kind === 'tab' && history[0]?.kind === 'history') {
-      // The row Enter opens (the inline completion's match) stays on top.
-      const top = merged.indexOf(history[0]);
-      if (top > 0) merged.unshift(...merged.splice(top, 1));
+    const stale = () => seq !== requestSeq || typed !== text || !focused;
+    // Remote suggestions run alongside and are appended when they arrive, so rows under the pointer or the
+    // selection never move (OMN-004). The browser process decides whether anything is sent at all (OMN-007).
+    const remote = om?.fetchRemote(text, chip?.keyword);
+    let merged: Row[] = [];
+    let next: Inline | null = null;
+    if (!chip) {
+      // Keyword mode searches one engine: no tabs, history or inline completion there.
+      const tabs = matchTabs(text);
+      let history: Row[] = [];
+      try {
+        const result = await fetchSuggestions(text);
+        history = result.history;
+        next = result.inline;
+      } catch (err) {
+        console.warn('[veyra] history.suggest failed', err);
+      }
+      if (stale()) return;
+      const tabUrls = new Set(tabs.map((t) => t.tab.url));
+      merged = [...tabs, ...history.filter((h) => h.kind === 'history' && !tabUrls.has(h.url))];
+      if (next && merged[0]?.kind === 'tab' && history[0]?.kind === 'history') {
+        // The row Enter opens (the inline completion's match) stays on top.
+        const top = merged.indexOf(history[0]);
+        if (top > 0) merged.unshift(...merged.splice(top, 1));
+      }
+      // "Search YouTube" (Tab) and a quick answer go first.
+      if (om) merged.unshift(...om.localRows(text));
     }
     rows = merged.slice(0, 10);
     selected = -1;
@@ -124,6 +147,8 @@
     } else {
       inline = null;
     }
+    const items = await remote;
+    if (om && items?.length && !stale()) rows = om.withRemote(rows, items);
   }
 
   function onInput(e: Event): void {
@@ -155,15 +180,40 @@
   function pick(index: number, newTab = false): void {
     const row = rows[index];
     if (!row) return;
+    if (row.kind === 'keyword') return enterChip(row);
+    if (row.kind === 'answer') {
+      // The answer goes into the field (to copy or keep editing).
+      closeList();
+      typed = row.answer;
+      return setField(row.answer);
+    }
     if (row.kind === 'tab') send('tabs.activate', { id: row.tab.id });
-    else if (newTab) send('tabs.new', { url: row.url });
-    else send('nav.go', { text: row.url });
+    else if (row.kind === 'history') go(row.url, newTab);
+    // A search suggestion is always a search (with the engine it came from), even if it looks like an address.
+    else if (om) {
+      const t = om.suggestionTarget(typed, row.text, chip?.keyword);
+      go(t.text, newTab, t.search);
+    }
     finish();
+  }
+
+  /** Enter: the browser process resolves |text| (keywords, URL or search; OMN-001/006/015). */
+  function go(text: string, newTab: boolean, search = false): void {
+    if (newTab) send('tabs.new', { url: text, search });
+    else send('nav.go', { text, search });
+  }
+
+  function enterChip(k: { keyword: string; name: string }): void {
+    chip = k;
+    typed = '';
+    closeList();
+    setField('');
   }
 
   function finish(): void {
     closeList();
     dirty = false;
+    chip = null;
     input.blur();
   }
 
@@ -179,10 +229,24 @@
     if (i >= n) i = -1;
     selected = i;
     const row = rows[i];
-    if (row) setField(row.kind === 'tab' ? row.tab.url : row.url);
+    if (row) setField(rowText(row));
     else if (inline) setField(typed + inline.completion, typed.length);
     else setField(typed);
   }
+
+  /** Keyword mode from what was typed ("yt", inline completion shown or not). False if |typed| is no keyword. */
+  function enterChipFromTyped(): boolean {
+    const k = om?.findKeyword(typed);
+    if (!k || input.value.slice(0, input.selectionStart ?? 0) !== typed || input.selectionEnd !== input.value.length) {
+      return false;
+    }
+    enterChip(k);
+    return true;
+  }
+
+  /** What the field shows while |row| is selected. */
+  const rowText = (row: Row): string =>
+    row.kind === 'tab' ? row.tab.url : row.kind === 'history' ? row.url : row.kind === 'search' ? row.text : typed;
 
   async function removeSelected(): Promise<void> {
     const row = rows[selected];
@@ -191,7 +255,7 @@
     rows = rows.filter((r) => r !== row);
     selected = Math.min(selected, rows.length - 1);
     const now = rows[selected];
-    setField(now ? (now.kind === 'tab' ? now.tab.url : now.url) : typed);
+    setField(now ? rowText(now) : typed);
     try {
       await deleteHistoryUrl(removed);
     } catch (err) {
@@ -218,11 +282,22 @@
       const text = input.value;
       if (text.trim() === '') return;
       // With the inline completion shown, Enter opens the URL it stands for; otherwise the raw text goes to the
-      // browser process, which decides between URL and search (OMN-001/OMN-015).
-      const target = inline && text === typed + inline.completion ? inline.url : text;
-      if (e.altKey) send('tabs.new', { url: target });
-      else send('nav.go', { text: target });
+      // browser process, which decides between URL and search (OMN-001/OMN-015). In keyword mode the keyword goes
+      // first: "yt cats" is a keyword search there too (OMN-006).
+      const target = chip ? `${chip.keyword} ${text.trim()}` : inline && text === typed + inline.completion ? inline.url : text;
+      go(target, e.altKey);
       finish();
+    } else if (chip && e.key === 'Backspace' && input.selectionStart === 0 && input.selectionEnd === 0) {
+      // Backspace at the start of keyword mode leaves it, the keyword back in the field (like Chrome).
+      e.preventDefault();
+      const text = `${chip.keyword} ${input.value}`.trimEnd();
+      chip = null;
+      typed = text;
+      setField(text);
+      void suggest(text, false);
+    } else if (!chip && (e.key === 'Tab' || e.key === ' ') && !e.shiftKey && enterChipFromTyped()) {
+      // "yt" then Tab (or Space, like Chrome) enters keyword mode (OMN-006).
+      e.preventDefault();
     } else if (e.key === 'Escape') {
       e.preventDefault();
       if (open || inline) {
@@ -230,8 +305,9 @@
         const text = typed;
         closeList();
         setField(text);
-      } else if (dirty || input.value !== url) {
+      } else if (dirty || chip || input.value !== url) {
         dirty = false;
+        chip = null;
         input.value = url;
         input.select();
       } else {
@@ -263,14 +339,15 @@
     <span class="security {security.tone}" role={security.label ? 'img' : undefined} aria-label={security.label || undefined} title={security.label || undefined}>
       <Icon name={security.icon} size={14} />
     </span>
+    {#if chip}<span class="chip">{chip.name}</span>{/if}
     <div class="text">
       <input
         bind:this={input}
         class:masked={formatted}
         type="text"
         {value}
-        placeholder="Search or enter address"
-        aria-label="Address and search bar"
+        placeholder={chipLabel || 'Search or enter address'}
+        aria-label={chipLabel || 'Address and search bar'}
         role="combobox"
         aria-autocomplete="both"
         aria-expanded={open}
@@ -358,6 +435,18 @@
   }
   .security.warning {
     color: var(--warning);
+  }
+  .chip {
+    flex: none;
+    max-width: 50%;
+    padding: 1px var(--space-2);
+    overflow: hidden;
+    border-radius: var(--radius-sm);
+    background: color-mix(in oklab, var(--accent) 16%, transparent);
+    color: var(--accent);
+    font-size: var(--text-sm);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .text {

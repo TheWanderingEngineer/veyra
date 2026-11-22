@@ -12,20 +12,71 @@ interface MockPref {
   editable: boolean;
 }
 
-const ENGINES = [
-  { id: 'brave', name: 'Brave Search', template: 'https://search.brave.com/search?q={q}' },
-  { id: 'duckduckgo', name: 'DuckDuckGo', template: 'https://duckduckgo.com/?q={q}' },
-  { id: 'startpage', name: 'Startpage', template: 'https://www.startpage.com/sp/search?query={q}' },
-  { id: 'ecosia', name: 'Ecosia', template: 'https://www.ecosia.org/search?q={q}' },
-  { id: 'google', name: 'Google', template: 'https://www.google.com/search?q={q}' },
-  { id: 'bing', name: 'Bing', template: 'https://www.bing.com/search?q={q}' },
-];
+// search.* (docs/bridge/search.md), roughly: built-in engines, custom engines, keywords, suggestion switches.
+const b = (id: string, name: string, keyword: string, url: string, suggestUrl = '', siteSearch = false) => ({
+  id, name, keyword, url, suggestUrl, builtin: true, siteSearch,
+});
+const searchState = {
+  defaultId: 'brave',
+  suggest: { enabled: true, private: false },
+  engines: [
+    b('brave', 'Brave Search', 'b', 'https://search.brave.com/search?q={q}', 'https://search.brave.com/api/suggest?q={q}'),
+    b('duckduckgo', 'DuckDuckGo', 'd', 'https://duckduckgo.com/?q={q}', 'https://duckduckgo.com/ac/?q={q}&type=list'),
+    b('google', 'Google', 'g', 'https://www.google.com/search?q={q}', 'https://www.google.com/complete/search?client=firefox&q={q}'),
+    b('youtube', 'YouTube', 'yt', 'https://www.youtube.com/results?search_query={q}', '', true),
+    b('wikipedia', 'Wikipedia', 'w', 'https://en.wikipedia.org/wiki/Special:Search?search={q}', '', true),
+    { id: 'custom-1', name: 'MDN', keyword: 'mdn', url: 'https://developer.mozilla.org/search?q=%s', suggestUrl: '', builtin: false, siteSearch: false },
+  ],
+};
+function searchMock(cmd: string, args: Record<string, unknown>): unknown {
+  const s = searchState;
+  const reply = () => ({ ...s, maxCustom: 50, engines: s.engines.map((e) => ({ ...e, isDefault: e.id === s.defaultId })) });
+  const find = (id: unknown) => s.engines.find((e) => e.id === id);
+  const keywordOk = (k: unknown, id: unknown) => {
+    if (typeof k !== 'string' || (k && !/^[a-z0-9._-]{1,32}$/.test(k))) throw fail(400, 'keyword: invalid');
+    if (k && s.engines.some((e) => e.keyword === k && e.id !== id)) throw fail(400, 'keyword: already used by another search engine');
+  };
+  switch (cmd) {
+    case 'search.getEngines':
+      return reply();
+    case 'search.setDefault':
+      if (!find(args.id)) throw fail(400, 'id: unknown engine');
+      s.defaultId = String(args.id);
+      return reply();
+    case 'search.setKeyword': {
+      const e = find(args.id);
+      if (!e) throw fail(400, 'id: unknown engine');
+      keywordOk(args.keyword, args.id);
+      e.keyword = String(args.keyword);
+      return reply();
+    }
+    case 'search.setSuggest':
+      if (typeof args.enabled === 'boolean') s.suggest.enabled = args.enabled;
+      if (typeof args.private === 'boolean') s.suggest.private = args.private;
+      return reply();
+    case 'search.addEngine':
+    case 'search.updateEngine': {
+      keywordOk(args.keyword ?? '', args.id);
+      if (!String(args.url).includes('%s')) throw fail(400, 'url: an http(s) address with %s where the search terms go');
+      const fields = { name: String(args.name), keyword: String(args.keyword ?? ''), url: String(args.url), suggestUrl: String(args.suggestUrl ?? '') };
+      const e = cmd === 'search.updateEngine' ? find(args.id) : undefined;
+      if (e) Object.assign(e, fields);
+      else s.engines.push({ id: `custom-${s.engines.length}`, builtin: false, siteSearch: false, ...fields });
+      return { engine: fields };
+    }
+    case 'search.removeEngine':
+      s.engines = s.engines.filter((e) => e.builtin || e.id !== args.id);
+      if (!find(s.defaultId)) s.defaultId = 'brave';
+      return reply();
+    default:
+      throw fail(404, `dev mock: unknown command ${cmd}`);
+  }
+}
 
 const prefs: Record<string, MockPref> = {
   'appearance.theme': { value: 'system', default: 'system', choices: ['system', 'light', 'dark'], editable: true },
   'downloads.askWhere': { value: false, default: false, editable: true },
   'downloads.directory': { value: '', default: '', editable: true },
-  'search.engine': { value: 'brave', default: 'brave', choices: ENGINES.map((e) => e.id), editable: true },
 };
 
 let startup = { mode: 'newtab', pages: ['https://example.com/'] };
@@ -59,6 +110,7 @@ export async function devMock(cmd: string, args: Record<string, unknown>): Promi
   if (cmd.startsWith('shields.')) return shieldsMock(cmd, args, null);
   // Same for updates: the Updates section polls while a check or download runs.
   if (cmd.startsWith('update.')) return (await import('../../lib/updateMock')).updateMock(cmd, args);
+  if (cmd.startsWith('search.')) return searchMock(cmd, args);
   switch (cmd) {
     case 'settings.getAll':
       return {
@@ -70,7 +122,6 @@ export async function devMock(cmd: string, args: Record<string, unknown>): Promi
           editable: p.editable,
           ...(p.choices ? { choices: p.choices } : {}),
         })),
-        searchEngines: ENGINES,
       };
     case 'settings.set':
       return setPref(args.key, args.value);

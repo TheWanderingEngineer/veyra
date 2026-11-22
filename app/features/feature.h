@@ -33,6 +33,7 @@
 #include <string_view>
 #include <vector>
 
+#include "app/core/url_input.h"
 #include "app/services/commands/command_registry.h"
 #include "include/cef_download_handler.h"
 #include "include/cef_frame.h"
@@ -145,9 +146,25 @@ class FeatureHost {
   // profile): theme (SetChromeColorScheme), cookies, cache. Private windows
   // use a separate in-memory context that is not this one.
   virtual CefRefPtr<CefRequestContext> RequestContext() const = 0;
-  // The address-bar search template of this profile's windows ("{q}" is the
-  // query; empty = the built-in default). Set by the settings feature.
+  // The address-bar search template of this profile's windows ("{q}" or
+  // "%s" is the query; empty = the built-in default). Set by the search
+  // feature from the default engine.
   virtual void SetSearchTemplate(const std::string& search_template) = 0;
+  // Address-bar keywords (OMN-006, app/core/url_input.h) of one |source|:
+  // "engines" (search feature) or "bookmarks" (bookmarks feature). Replaces
+  // that source's previous list. Engine keywords win over bookmark keywords
+  // when both use the same word. Applied to Enter in every window of the
+  // profile (private windows included).
+  virtual void SetSearchKeywords(const std::string& source,
+                                 std::vector<SearchKeyword> keywords) {}
+  // Every keyword of the profile, in matching order (engines first).
+  virtual std::vector<SearchKeyword> SearchKeywords() const { return {}; }
+  // The in-memory request context of private windows, if one is open (null
+  // otherwise). For requests made on behalf of a private window (remote
+  // search suggestions, INC-005) so nothing reaches the profile's disk.
+  virtual CefRefPtr<CefRequestContext> PrivateRequestContext() const {
+    return nullptr;
+  }
   // Sends {event, data} to the sidebar of every window and to every internal
   // page that subscribed. Event names are "<feature>.<what>".
   virtual void Broadcast(const std::string& event,

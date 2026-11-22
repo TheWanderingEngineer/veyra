@@ -137,6 +137,21 @@ std::string BrowserProfile::data_dir() const {
   return cache_path_.empty() ? std::string() : cache_path_ + "/Veyra";
 }
 
+void BrowserProfile::set_search_keywords(const std::string& source,
+                                         std::vector<SearchKeyword> keywords) {
+  keyword_sources_[source] = std::move(keywords);
+  // Engine keywords first (they win a shared word, OMN-006), then the other
+  // sources in name order.
+  search_.keywords.clear();
+  if (auto it = keyword_sources_.find("engines"); it != keyword_sources_.end()) {
+    search_.keywords = it->second;
+  }
+  for (const auto& [name, list] : keyword_sources_) {
+    if (name == "engines") continue;
+    search_.keywords.insert(search_.keywords.end(), list.begin(), list.end());
+  }
+}
+
 // ---------------------------------------------------------------------------
 // ProfileHub
 
@@ -219,7 +234,8 @@ BrowserProfile* ProfileHub::EnsureLoaded(int64_t id) {
     p->prefs_->Load(data + "/prefs.db");
   }
   if (!p->host_) p->host_ = VeyraWindow::CreateFeatureHost(p);
-  p->search_template_.clear();
+  p->search_ = {};
+  p->keyword_sources_.clear();
   p->features_ = std::make_unique<FeatureRegistry>();
   p->loaded_ = true;
   VLOG(1) << "profiles: loading profile " << id << " (" << entry->dir << ")";

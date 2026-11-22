@@ -6,7 +6,10 @@
 // which values are acceptable. A registered key that is not listed here is
 // shown read-only; a listed key nobody registered is unknown.
 //
-// Covers: THM-001 (appearance.theme), OMN-005 (search.engine), UI-020.
+// Covers: THM-001 (appearance.theme), UI-020. Search engines and their prefs
+// (search.*) belong to the search feature (app/features/search/core/
+// search_engines.h): custom engines make the engine list dynamic, so it is
+// edited through search.* commands, not settings.set.
 
 #pragma once
 
@@ -23,7 +26,6 @@ namespace veyra::settings {
 // ----------------------------------------------------------------- keys
 
 inline constexpr char kThemeKey[] = "appearance.theme";
-inline constexpr char kSearchEngineKey[] = "search.engine";
 // Registered by the downloads feature; editable here once it exists.
 inline constexpr char kDownloadsDirectoryKey[] = "downloads.directory";
 inline constexpr char kDownloadsAskWhereKey[] = "downloads.askWhere";
@@ -37,25 +39,6 @@ inline constexpr char kDefaultTheme[] = "system";
 // "system" | "light" | "dark"; anything else is kSystem.
 Theme ParseTheme(std::string_view name);
 std::string_view ThemeName(Theme theme);
-
-// -------------------------------------------------------- search engines
-
-struct SearchEngine {
-  std::string_view id;    // Stored in search.engine, e.g. "brave".
-  std::string_view name;  // Shown on the settings page.
-  // "{q}" is replaced by the URL-encoded query (see app/core/url_input.h).
-  std::string_view url_template;
-};
-
-// OMN-005 / decision Q-06: Brave Search is the default.
-inline constexpr char kDefaultSearchEngine[] = "brave";
-
-// Built-in engines, in the order the settings page lists them.
-const std::vector<SearchEngine>& SearchEngines();
-// The engine with |id|, or nullptr.
-const SearchEngine* FindSearchEngine(std::string_view id);
-// Template for |id|; the default engine's template for an unknown id.
-std::string_view SearchTemplateFor(std::string_view id);
 
 // ----------------------------------------------------------- validation
 

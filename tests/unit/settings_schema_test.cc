@@ -1,12 +1,10 @@
-// Covers: UI-020 (settings validation), THM-001 (theme values), OMN-005
-// (search engines)
+// Covers: UI-020 (settings validation), THM-001 (theme values). Search
+// engines (OMN-005): tests/unit/search_engines_test.cc.
 
 #include "app/features/settings/core/settings_schema.h"
 
-#include <set>
 #include <string>
 
-#include "app/core/url_input.h"
 #include "tests/gtest/include/gtest/gtest.h"
 
 namespace veyra::settings {
@@ -26,41 +24,14 @@ TEST(SettingsSchema, ThemeNamesRoundTrip) {
   EXPECT_EQ(ParseTheme(kDefaultTheme), Theme::kSystem);
 }
 
-TEST(SettingsSchema, SearchEnginesAreWellFormed) {
-  const auto& engines = SearchEngines();
-  ASSERT_EQ(engines.size(), 6u);
-  std::set<std::string_view> ids;
-  for (const SearchEngine& e : engines) {
-    EXPECT_TRUE(ids.insert(e.id).second) << e.id;
-    EXPECT_FALSE(e.name.empty());
-    EXPECT_EQ(e.url_template.rfind("https://", 0), 0u) << e.id;
-    EXPECT_NE(e.url_template.find("{q}"), std::string_view::npos) << e.id;
-  }
-  for (const char* id :
-       {"duckduckgo", "brave", "startpage", "google", "bing", "ecosia"}) {
-    EXPECT_NE(FindSearchEngine(id), nullptr) << id;
-  }
-  // Decision Q-06: Brave Search by default, same as url_input's default.
-  ASSERT_NE(FindSearchEngine(kDefaultSearchEngine), nullptr);
-  EXPECT_EQ(SearchTemplateFor(kDefaultSearchEngine), kDefaultSearchTemplate);
-  EXPECT_EQ(SearchTemplateFor("nope"), kDefaultSearchTemplate);
-  EXPECT_EQ(FindSearchEngine("Brave"), nullptr);
-}
-
-TEST(SettingsSchema, EngineTemplatesProduceSearches) {
-  EXPECT_EQ(ResolveNavigationInput("a b", SearchTemplateFor("duckduckgo")),
-            "https://duckduckgo.com/?q=a+b");
-  EXPECT_EQ(ResolveNavigationInput("a b", SearchTemplateFor("startpage")),
-            "https://www.startpage.com/sp/search?query=a+b");
-}
-
 TEST(SettingsSchema, AllowListIsSortedAndKnown) {
   const auto& keys = EditableKeys();
   for (size_t i = 1; i < keys.size(); ++i) {
     EXPECT_LT(keys[i - 1].key, keys[i].key);
   }
   EXPECT_NE(FindKeySpec(kThemeKey), nullptr);
-  EXPECT_NE(FindKeySpec(kSearchEngineKey), nullptr);
+  // The search feature owns search.* (search.setDefault etc., OMN-005/006).
+  EXPECT_EQ(FindKeySpec("search.engine"), nullptr);
   EXPECT_NE(FindKeySpec(kDownloadsDirectoryKey), nullptr);
   EXPECT_NE(FindKeySpec(kDownloadsAskWhereKey), nullptr);
   EXPECT_EQ(FindKeySpec("history.retentionDays"), nullptr);
@@ -85,15 +56,6 @@ TEST(SettingsSchema, ThemeValidation) {
   EXPECT_FALSE(ValidateSetting(kThemeKey, int64_t{1}).ok);
   EXPECT_EQ(ValidateSetting(kThemeKey, std::string("blue")).error,
             "appearance.theme: not one of the choices");
-}
-
-TEST(SettingsSchema, SearchEngineValidation) {
-  EXPECT_TRUE(ValidateSetting(kSearchEngineKey, std::string("ecosia")).ok);
-  EXPECT_FALSE(ValidateSetting(kSearchEngineKey, std::string("yahoo")).ok);
-  EXPECT_FALSE(
-      ValidateSetting(kSearchEngineKey,
-                      std::string("https://evil.example/?q={q}"))
-          .ok);
 }
 
 TEST(SettingsSchema, BoolValidation) {
