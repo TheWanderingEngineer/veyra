@@ -2,14 +2,14 @@
 
 > Source of truth for requirements: [`requirements.md`](../requirements.md). This file tracks **implementation status only**.
 > Status values follow requirements Section 0.4: Planned · In Progress · Implemented · Tested · Experimental · Blocked · Won't Do.
-> Last updated: 2026-11-22 (after Phase 2 round 3, main `a575bbf`). Requirement IDs tracked: **530** active, 2 withdrawn/deferred.
+> Last updated: 2026-11-22 (after Phase 2 round 4: tabs, palette, auto-update). Requirement IDs tracked: **530** active, 2 withdrawn/deferred.
 
 **Where things stand:** Phase 1 and Phase 2 rounds 1–3 are merged and run on **Windows 11 x64**. The **macOS code has never been compiled** and **CI has never run** (`.github/workflows/windows.yml` is written but has not run). So no cross-platform row can be *Implemented* and no row can be *Tested* yet. Rows marked "In Progress" that work on Windows say so in Notes ("Win: …"). Evidence: `Covers:` tags in `tests/` and `app/`, the integration switches `--veyra-self-test`, `--veyra-private-test` (run by `tests/privacy/private_disk_diff.ps1`), `--veyra-profile-test` and `--veyra-shields-test` (run by `tests/shields/shields_e2e.ps1`), `docs/PHASE1_SUMMARY.md`, ADR-0005/0010/0011 and `docs/bridge/`.
 
 | Status | Rows |
 |---|---|
-| Planned | 381 |
-| In Progress | 148 |
+| Planned | 350 |
+| In Progress | 179 |
 | Implemented | 1 (PLT-001, Windows-only) |
 | Tested | 0 |
 | Experimental · Blocked · Won't Do | 0 |
@@ -102,7 +102,7 @@
 | PLT-001 | P0 | Run on Windows 11 x64 | Implemented | Win | tests/security/check_sandbox.ps1; --veyra-self-test | Win-only row: builds (tools/build.ps1) and runs on Windows 11 x64 build 26200; Phase 1 + Phase 2 rounds 1-3 merged. CI never run |
 | PLT-002 | P0 | Run on macOS Apple Silicon | In Progress | Mac | — | macOS code + CMake (incl. Rust/Shields, SQLite) written; never compiled on a Mac |
 | PLT-004 | P0 | Minimum macOS version policy | In Progress | Mac | — | app/mac/Info.plist.in sets LSMinimumSystemVersion 13.0; never built |
-| PLT-006 | P0 | Per-user Windows install, no admin | Planned | Win | — |  |
+| PLT-006 | P0 | Per-user Windows install, no admin | In Progress | Win | tests/unit/update_*_test.cc; tests/update/update_e2e.ps1 | Win: per-user install to %LOCALAPPDATA%\Programs\Veyra, asInvoker, no admin (ADR-0004); e2e installs into a temp root. Real install not tried yet |
 | PLT-007 | P0 | Full HiDPI / per-monitor DPI support | Planned | Win, Mac | — | Chromium/CEF DPI handling only; scaling > 100 % not verified (PHASE1_SUMMARY open item 6) |
 | PLT-008 | P0 | Platform layer behind interfaces, stubs | In Progress | Win, Mac | — | Win: app/platform/{win,mac} for paths, tab_host, network_status; mac side never compiled |
 | PLT-010 | P3 | Linux x64 post-1.0 target | Planned | Linux | — | Post-1.0; CI compile check after Phase 2 |
@@ -117,7 +117,7 @@
 | ARC-003 | P0 | Browser UI separated from web content | In Progress | Win, Mac | — | Win: sidebar in an Alloy BrowserView, tabs are Chrome-style child windows (ADR-0002). Mac: tab_host stub, not compiled |
 | ARC-004 | P0 | veyra:// scheme, bundled resources only | In Progress | Win, Mac | tests/unit/internal_pages_test.cc | Win: veyra://ui and internal pages served from bundled resources (path allow-list, CSP header). Mac: not compiled |
 | ARC-005 | P0 | Typed, validated UI message bridge | In Progress | Win, Mac | tests/unit/internal_pages_test.cc | Win: cefQuery JSON bridge, sender/origin/size checks, per-page command allow-lists (ADR-0010, docs/bridge/). Mac: not compiled |
-| ARC-006 | P0 | Single command registry for all actions | Planned | Win, Mac | — |  |
+| ARC-006 | P0 | Single command registry for all actions | In Progress | Win, Mac | tests/unit/commands_*_test.cc; --veyra-palette-test | Win: app/services/commands registry; shortcuts, palette and commands.run use it. Main-menu items still call old core commands. Mac: not compiled |
 | ARC-007 | P0 | Veyra HTTP via Chromium network stack | In Progress | Win, Mac | — | Win: Shields list updates use CefURLRequest on the global context; no other Veyra-originated traffic yet |
 | ARC-008 | P0 | Per-profile request context; in-memory private | In Progress | Win, Mac | --veyra-profile-test; --veyra-private-test | Win: own CefRequestContext per profile (ADR-0011); private windows share one in-memory context. Mac: not compiled |
 | ARC-009 | P0 | No blocking work on UI thread | In Progress | Win, Mac | tests/unit/db_worker_test.cc | Win: SQLite on one DbWorker thread per database, Shields compile on a worker; 8 ms task target not measured |
@@ -157,7 +157,7 @@
 | WIN-002 | P0 | Custom title bar, native caption controls | Planned | Win, Mac | — |  |
 | WIN-003 | P0 | Snap Layouts and Aero Snap | Planned | Win | — |  |
 | WIN-004 | P0 | Remember and restore window placement | Planned | Win, Mac | — | Session saves windows and tabs, not window bounds |
-| WIN-005 | P0 | Full-screen mode with auto-hide toolbar | Planned | Win, Mac | — |  |
+| WIN-005 | P0 | Full-screen mode with auto-hide toolbar | In Progress | Win, Mac | --veyra-palette-test | Win: F11 full screen hides the sidebar, F11/Esc leave. No auto-hide toolbar on hover, no HTML5 "Press Esc" notice. Mac: not compiled |
 | WIN-006 | P1 | Native full screen per OS | Planned | Win, Mac | — |  |
 | WIN-007 | P1 | Focus/Zen mode | Planned | Win, Mac | — |  |
 | WIN-008 | P1 | Popup windows with read-only origin | Planned | Win, Mac | — |  |
@@ -167,15 +167,15 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| TAB-001 | P0 | Basic tab operations | In Progress | Win, Mac | veyra --veyra-self-test | Win: Chrome-style child-window tabs; open/close/activate/switch via sidebar + Ctrl+T/W/Tab; self-test PASS (open 3, switch, close active, resize) |
-| TAB-002 | P0 | Drag tabs between windows | Planned | Win, Mac | — |  |
+| TAB-001 | P0 | Basic tab operations | In Progress | Win, Mac | veyra --veyra-self-test; tests/unit/tab_strip_model_test.cc; tests/tabs/tabs_e2e.ps1 | Win: open/close/switch, drag to reorder (FLIP preview), duplicate (no back/forward history). Mac: not compiled |
+| TAB-002 | P0 | Drag tabs between windows | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/tabs/tabs_e2e.ps1 | Win: "Move to new window" reparents the tab (no reload). Drag out of the strip / into another window not built. Mac: reopens by URL |
 | TAB-003 | P0 | Reopen closed tabs and windows | In Progress | Win, Mac | tests/unit/session_model_test.cc | Win: Ctrl+Shift+T and the NTP list reopen closed tabs and whole windows (25 entries); URL only, no back/forward history. Mac: not compiled |
-| TAB-004 | P0 | Tab state indicators | In Progress | Win, Mac | — | Win: favicon, title and loading state in the sidebar tab list; crashed-tab page (UI-040). Audio/muted/capture indicators not built |
-| TAB-005 | P0 | Mute/unmute tab | Planned | Win, Mac | — |  |
-| TAB-006 | P0 | Tab context menu | Planned | Win, Mac | — |  |
+| TAB-004 | P0 | Tab state indicators | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/tabs/tabs_e2e.ps1 | Win: real favicons (DownloadImage, ≤5 KB PNG), title, loading, muted, sleeping (dimmed), crashed page. Audio-playing indicator not available for Chrome-style tabs in CEF 158; capture indicators not built |
+| TAB-005 | P0 | Mute/unmute tab | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/tabs/tabs_e2e.ps1 | Win: mute from the tab row/tile or menu (SetAudioMuted); not persisted. Mac: not compiled |
+| TAB-006 | P0 | Tab context menu | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/tabs/tabs_e2e.ps1 | Win: themed, keyboard-navigable tab menu with every listed item; bookmark/copy link not checked end to end. Mac: not compiled |
 | TAB-007 | P0 | Tab overflow behavior | Planned | Win, Mac | — |  |
 | TAB-008 | P1 | Tab hover cards | Planned | Win, Mac | — |  |
-| TAB-009 | P0 | Tab search across windows | Planned | Win, Mac | — |  |
+| TAB-009 | P0 | Tab search across windows | In Progress | Win, Mac | tests/unit/commands_*_test.cc; --veyra-palette-test | Win: Ctrl+Shift+A opens the palette in @ mode: tabs of all windows of the profile (same private-ness) + recently closed. Mac: not compiled |
 | TAB-010 | P1 | New tab position setting | Planned | Win, Mac | — |  |
 | TAB-011 | P1 | Multi-select tabs | Planned | Win, Mac | — |  |
 | TAB-012 | P1 | Duplicate tab detection | Planned | Win, Mac | — |  |
@@ -185,19 +185,19 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| PIN-001 | P0 | Pin/unpin tabs | Planned | Win, Mac | — |  |
-| PIN-002 | P0 | Pinned tabs persist and sync | Planned | Win, Mac | — |  |
+| PIN-001 | P0 | Pin/unpin tabs | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/tabs/tabs_e2e.ps1 | Win: pin/unpin, icon grid at the top, close others/below never close pinned. Mac: not compiled |
+| PIN-002 | P0 | Pinned tabs persist and sync | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/tabs/tabs_e2e.ps1; tests/unit/session_tabs_test.cc | Win: pinned tabs reopen on restart in every startup mode (lazily). Sync: Phase 3. Mac: not compiled |
 | PIN-003 | P1 | Pinned tabs keep their origin | Planned | Win, Mac | — |  |
 
 ## 7.4 Tab Groups
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| GRP-001 | P0 | Create named, colored tab groups | Planned | Win, Mac | — |  |
-| GRP-002 | P0 | Collapse/expand groups | Planned | Win, Mac | — |  |
-| GRP-003 | P0 | Drag tabs and groups | Planned | Win, Mac | — |  |
+| GRP-001 | P0 | Create named, colored tab groups | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/tabs/tabs_e2e.ps1 | Win: name + 9 token colors (light/dark); created from one tab in the UI (no multi-select). Mac: not compiled |
+| GRP-002 | P0 | Collapse/expand groups | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/tabs/tabs_e2e.ps1 | Win: collapse/expand, persisted; collapsed tabs are not discarded from memory. Mac: not compiled |
+| GRP-003 | P0 | Drag tabs and groups | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/tabs/tabs_e2e.ps1 | Win: drag tabs in/out of groups and whole groups within a window; not between windows. Mac: not compiled |
 | GRP-004 | P1 | Saved groups, synced | Planned | Win, Mac | — |  |
-| GRP-005 | P1 | Group context menu | Planned | Win, Mac | — |  |
+| GRP-005 | P1 | Group context menu | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/tabs/tabs_e2e.ps1 | Win: rename, recolor, new tab in group, collapse, ungroup, close, move group to new window; no "save group" (GRP-004). Mac: not compiled |
 | GRP-006 | P2 | Auto-grouping suggestions | Planned | Win, Mac | — |  |
 
 ## 7.5 Vertical Tabs
@@ -206,7 +206,7 @@
 |---|---|---|---|---|---|---|
 | VT-001 | P0 | Vertical tabs on left by default | In Progress | Win, Mac | --veyra-self-test | Win: vertical tab list in the left sidebar. Mac: not compiled |
 | VT-002 | P0 | Resizable, collapsible vertical tab panel | Planned | Win, Mac | — |  |
-| VT-003 | P0 | Pinned grid and group sections | Planned | Win, Mac | — |  |
+| VT-003 | P0 | Pinned grid and group sections | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/tabs/tabs_e2e.ps1 | Win: pinned icon grid at the top, groups as collapsible sections. Mac: not compiled |
 | VT-004 | P1 | Reclaim title bar with vertical tabs | Planned | Win, Mac | — |  |
 | VT-005 | P3 | Tree-style tabs | Planned | Win, Mac | — |  |
 
@@ -219,7 +219,7 @@
 | MEM-003 | P0 | Respond to OS memory pressure | Planned | Win, Mac | — |  |
 | MEM-004 | P1 | Sleeping tab visuals and commands | Planned | Win, Mac | — |  |
 | MEM-005 | P1 | Background throttling and EcoQoS | Planned | Win, Mac | — |  |
-| MEM-006 | P0 | Lazy tab loading on session restore | Planned | Win, Mac | — |  |
+| MEM-006 | P0 | Lazy tab loading on session restore | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/tabs/tabs_e2e.ps1 | Win: restore creates only each window's active tab; others are dimmed placeholders that load on activation. Mac: not compiled |
 | MEM-007 | P1 | veyra://task-manager | Planned | Win, Mac | — |  |
 
 ## 7.7 Workspaces & Split View
@@ -742,13 +742,13 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| KEY-001 | P0 | Chrome-compatible default shortcuts | Planned | Win, Mac | — |  |
+| KEY-001 | P0 | Chrome-compatible default shortcuts | In Progress | Win, Mac | tests/unit/commands_*_test.cc; --veyra-palette-test | Win: the whole default table for built features (incl. Ctrl+1..9, Ctrl+Shift+T/A/P/E, F11, zoom, print); no Ctrl+Shift+B (no bookmarks bar), AI, translate, reader, task manager. Mac bindings defined, not compiled |
 | KEY-002 | P1 | Shortcut customization UI | Planned | Win, Mac | — |  |
-| KEY-003 | P0 | Command palette | Planned | Win, Mac | — |  |
-| KEY-004 | P1 | Palette prefixes | Planned | Win, Mac | — |  |
+| KEY-003 | P0 | Command palette | In Progress | Win, Mac | tests/unit/commands_*_test.cc; --veyra-palette-test | Win: veyra://palette overlay: commands with shortcut hints, tabs, recently closed, bookmarks, history, settings sections, themes, profiles; recents first. No extension actions / AI prompts. Mac: not compiled |
+| KEY-004 | P1 | Palette prefixes | In Progress | Win, Mac | tests/unit/commands_*_test.cc; --veyra-palette-test | Win: > @ * # / prefixes and chips; ? shows "not available yet" (no AI). Mac: not compiled |
 | KEY-005 | P1 | Full keyboard operability | Planned | Win, Mac | — |  |
 | KEY-006 | P2 | Vim-style navigation mode | Planned | Win, Mac | — |  |
-| KEY-007 | P1 | Shortcuts cheat sheet | Planned | Win, Mac | — |  |
+| KEY-007 | P1 | Shortcuts cheat sheet | In Progress | Win, Mac | tests/unit/commands_*_test.cc; --veyra-palette-test | Win: "Keyboard shortcuts" view inside the palette; no veyra://shortcuts page. Mac: not compiled |
 
 ## 22.5 Animations & Motion
 
@@ -839,7 +839,7 @@
 | OSW-006 | P0 | Toast notifications with app identity | Planned | Win | — |  |
 | OSW-007 | P1 | Windows Hello re-authentication | Planned | Win | — |  |
 | OSW-008 | P1 | Respect focus assist, energy, metered | Planned | Win | — |  |
-| OSW-009 | P0 | Installer capabilities, clean uninstall | Planned | Win | — |  |
+| OSW-009 | P0 | Installer capabilities, clean uninstall | In Progress | Win | tests/unit/update_*_test.cc; tests/update/update_e2e.ps1 | Win: Start-menu shortcut, HKCU uninstall entry, uninstall keeps user data unless asked. No URL associations / Default Apps yet |
 | OSW-010 | P2 | Windows Share UI | Planned | Win | — |  |
 
 ## 23.2 macOS
@@ -910,17 +910,17 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| UPD-001 | P0 | Automatic background updates | Planned | Win, Mac | — |  |
-| UPD-002 | P0 | Ed25519-signed manifests and packages | Planned | Win, Mac | — |  |
-| UPD-003 | P0 | Sparkle 2 / Windows updater | Planned | Win, Mac | — |  |
-| UPD-004 | P0 | Atomic updates with rollback | Planned | Win, Mac | — |  |
-| UPD-005 | P0 | Update feed on mini PC via Tailscale | Planned | Win, Mac, Server | — | Decided (ADR-004) |
-| UPD-006 | P1 | Stable and Dev channels | Planned | Win, Mac | — |  |
-| UPD-007 | P0 | Release notes contents | Planned | Win, Mac | — |  |
-| UPD-008 | P0 | Versioning scheme | Planned | Win, Mac | — |  |
-| UPD-009 | P0 | Scripted reproducible release pipeline | Planned | Win, Mac | — |  |
-| UPD-010 | P1 | Unsigned / ad-hoc builds for now | Planned | Win, Mac | — | Decided (Q-05) |
-| UPD-011 | P1 | Documented CEF upgrade process | Planned | Win, Mac | — |  |
+| UPD-001 | P0 | Automatic background updates | In Progress | Win, Mac | tests/unit/update_*_test.cc; tests/update/update_e2e.ps1 | Win: check 3 min after start then every 6 h, background download, apply on restart, menu dot + "Restart to update", critical prompt. Feed (mini PC) not set up. Mac: not built |
+| UPD-002 | P0 | Ed25519-signed manifests and packages | In Progress | Win, Mac | tests/unit/update_*_test.cc; tests/update/update_e2e.ps1 | Win: Ed25519 (Monocypher 4.0.2) on manifest and package (size+SHA-256), checked before parsing; placeholder key fails closed. OS code signing deferred (Q-05) |
+| UPD-003 | P0 | Sparkle 2 / Windows updater | In Progress | Win, Mac | tests/unit/update_*_test.cc; tests/update/update_e2e.ps1 | Win: custom per-user updater (ADR-0004). Mac: Sparkle 2 planned, not built |
+| UPD-004 | P0 | Atomic updates with rollback | In Progress | Win, Mac | tests/unit/update_*_test.cc; tests/update/update_e2e.ps1 | Win: versioned dirs + install.state pointer, N-1 kept; 3 launches without the 30 s health mark → rollback + skip (e2e). A hang without crash is not detected |
+| UPD-005 | P0 | Update feed on mini PC via Tailscale | In Progress | Win, Mac, Server | tests/unit/update_*_test.cc; tests/update/update_e2e.ps1 | Win: feed URL from settings/--veyra-update-feed; no URL = no requests (e2e NetLog). Mini PC feed not set up yet |
+| UPD-006 | P1 | Stable and Dev channels | In Progress | Win, Mac | tests/unit/update_*_test.cc; tests/update/update_e2e.ps1 | Win: Stable/Dev setting; switching back to Stable never downgrades |
+| UPD-007 | P0 | Release notes contents | In Progress | Win, Mac | tests/unit/update_*_test.cc; tests/update/update_e2e.ps1 | Win: signed manifest carries release notes and CEF/Chromium versions; tools/release/release-notes-template.txt |
+| UPD-008 | P0 | Versioning scheme | In Progress | Win, Mac | tests/unit/update_manifest_test.cc | Win: one version source (CMake project VERSION); veyra://about → Settings > About shows Veyra, Chromium, CEF |
+| UPD-009 | P0 | Scripted reproducible release pipeline | In Progress | Win, Mac | tests/unit/update_*_test.cc; tests/update/update_e2e.ps1 | Win: veyra_release_tool + tools/release/package.ps1, release.ps1; release.ps1 needs the real key; publish.ps1 untested; no notarization (Mac) |
+| UPD-010 | P1 | Unsigned / ad-hoc builds for now | In Progress | Win, Mac | tests/unit/update_*_test.cc; tests/update/update_e2e.ps1 | Win: updater works with unsigned builds (e2e). Mac: ad-hoc + Sparkle not verified |
+| UPD-011 | P1 | Documented CEF upgrade process | In Progress | Win, Mac | manual (docs/RELEASE.md) | CEF upgrade process documented in docs/RELEASE.md; not exercised yet |
 
 ## 27.2 Test Requirements
 
