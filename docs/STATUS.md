@@ -2,14 +2,14 @@
 
 > Source of truth for requirements: [`requirements.md`](../requirements.md). This file tracks **implementation status only**.
 > Status values follow requirements Section 0.4: Planned · In Progress · Implemented · Tested · Experimental · Blocked · Won't Do.
-> Last updated: 2026-11-22 (after Phase 2 round 4: tabs, palette, auto-update). Requirement IDs tracked: **530** active, 2 withdrawn/deferred.
+> Last updated: 2026-11-22 (after Phase 2 round 5: window chrome, sleeping tabs, omnibox keywords, privacy defaults). Requirement IDs tracked: **530** active, 2 withdrawn/deferred.
 
 **Where things stand:** Phase 1 and Phase 2 rounds 1–3 are merged and run on **Windows 11 x64**. The **macOS code has never been compiled** and **CI has never run** (`.github/workflows/windows.yml` is written but has not run). So no cross-platform row can be *Implemented* and no row can be *Tested* yet. Rows marked "In Progress" that work on Windows say so in Notes ("Win: …"). Evidence: `Covers:` tags in `tests/` and `app/`, the integration switches `--veyra-self-test`, `--veyra-private-test` (run by `tests/privacy/private_disk_diff.ps1`), `--veyra-profile-test` and `--veyra-shields-test` (run by `tests/shields/shields_e2e.ps1`), `docs/PHASE1_SUMMARY.md`, ADR-0005/0010/0011 and `docs/bridge/`.
 
 | Status | Rows |
 |---|---|
-| Planned | 330 |
-| In Progress | 199 |
+| Planned | 322 |
+| In Progress | 207 |
 | Implemented | 1 (PLT-001, Windows-only) |
 | Tested | 0 |
 | Experimental · Blocked · Won't Do | 0 |
@@ -103,7 +103,7 @@
 | PLT-002 | P0 | Run on macOS Apple Silicon | In Progress | Mac | — | macOS code + CMake (incl. Rust/Shields, SQLite) written; never compiled on a Mac |
 | PLT-004 | P0 | Minimum macOS version policy | In Progress | Mac | — | app/mac/Info.plist.in sets LSMinimumSystemVersion 13.0; never built |
 | PLT-006 | P0 | Per-user Windows install, no admin | In Progress | Win | tests/unit/update_*_test.cc; tests/update/update_e2e.ps1 | Win: per-user install to %LOCALAPPDATA%\Programs\Veyra, asInvoker, no admin (ADR-0004); e2e installs into a temp root. Real install not tried yet |
-| PLT-007 | P0 | Full HiDPI / per-monitor DPI support | Planned | Win, Mac | — | Chromium/CEF DPI handling only; scaling > 100 % not verified (PHASE1_SUMMARY open item 6) |
+| PLT-007 | P0 | Full HiDPI / per-monitor DPI support | In Progress | Win, Mac | tests/unit/window_layout_test.cc; tests/window/window_e2e.ps1 (--veyra-window-test) | Win: per-monitor-v2 confirmed; window e2e passes at forced 100/125/150 %; fixed caption-button offset at 125/150 % with two monitors. Real display scaling not tried |
 | PLT-008 | P0 | Platform layer behind interfaces, stubs | In Progress | Win, Mac | — | Win: app/platform/{win,mac} for paths, tab_host, network_status; mac side never compiled |
 | PLT-010 | P3 | Linux x64 post-1.0 target | Planned | Linux | — | Post-1.0; CI compile check after Phase 2 |
 | PLT-009 | P0 | Sync server Docker images amd64/arm64 | Planned | Server | — |  |
@@ -154,9 +154,9 @@
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
 | WIN-001 | P0 | Multiple windows per profile | In Progress | Win, Mac | --veyra-profile-test; --veyra-private-test | Win: Ctrl+N and the main menu open more windows, each with its own tab list. Mac: not compiled |
-| WIN-002 | P0 | Custom title bar, native caption controls | Planned | Win, Mac | — |  |
-| WIN-003 | P0 | Snap Layouts and Aero Snap | Planned | Win | — |  |
-| WIN-004 | P0 | Remember and restore window placement | Planned | Win, Mac | — | Session saves windows and tabs, not window bounds |
+| WIN-002 | P0 | Custom title bar, native caption controls | In Progress | Win, Mac | tests/unit/window_layout_test.cc; tests/window/window_e2e.ps1 (--veyra-window-test) | Win: no OS title bar; 32 DIP Views caption strip (title, drag area, min/max/close), sidebar drag region, system menu, native frame kept (ADR-0012). Mac: frameless + traffic lights stub, not compiled |
+| WIN-003 | P0 | Snap Layouts and Aero Snap | In Progress | Win | tests/unit/window_layout_test.cc; tests/window/window_e2e.ps1 (--veyra-window-test) | Win: WM_NCHITTEST returns HTMAXBUTTON over maximize, resize borders kept. Flyout / Aero Snap not checked with a real mouse |
+| WIN-004 | P0 | Remember and restore window placement | In Progress | Win, Mac | tests/unit/window_layout_test.cc; tests/window/window_e2e.ps1 (--veyra-window-test); tests/unit/session_placement_test.cc | Win: bounds + maximized/full-screen saved with the session (schema v3) and restored; cascade; off-screen correction (FitOnScreen). Mac: not compiled |
 | WIN-005 | P0 | Full-screen mode with auto-hide toolbar | In Progress | Win, Mac | --veyra-palette-test | Win: F11 full screen hides the sidebar, F11/Esc leave. No auto-hide toolbar on hover, no HTML5 "Press Esc" notice. Mac: not compiled |
 | WIN-006 | P1 | Native full screen per OS | Planned | Win, Mac | — |  |
 | WIN-007 | P1 | Focus/Zen mode | Planned | Win, Mac | — |  |
@@ -205,9 +205,9 @@
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
 | VT-001 | P0 | Vertical tabs on left by default | In Progress | Win, Mac | --veyra-self-test | Win: vertical tab list in the left sidebar. Mac: not compiled |
-| VT-002 | P0 | Resizable, collapsible vertical tab panel | Planned | Win, Mac | — |  |
+| VT-002 | P0 | Resizable, collapsible vertical tab panel | In Progress | Win, Mac | tests/unit/window_layout_test.cc; tests/window/window_e2e.ps1 (--veyra-window-test) | Win: drag-resize 200-480 DIP, collapse to a 52 DIP icon rail, peek over the page (hover optional), per-profile prefs. Mac: not compiled |
 | VT-003 | P0 | Pinned grid and group sections | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/tabs/tabs_e2e.ps1 | Win: pinned icon grid at the top, groups as collapsible sections. Mac: not compiled |
-| VT-004 | P1 | Reclaim title bar with vertical tabs | Planned | Win, Mac | — |  |
+| VT-004 | P1 | Reclaim title bar with vertical tabs | In Progress | Win, Mac | tests/unit/window_layout_test.cc; tests/window/window_e2e.ps1 (--veyra-window-test) | Win: toolbar lives in the sidebar; the 32 DIP caption strip costs about what the OS caption did, so little height is gained |
 | VT-005 | P3 | Tree-style tabs | Planned | Win, Mac | — |  |
 
 ## 7.6 Tab Memory Management (critical for RAM goals)
@@ -831,8 +831,8 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| OSW-001 | P0 | Live title-bar theme detection | Planned | Win | — |  |
-| OSW-002 | P0 | Snap Layouts / Snap Groups | Planned | Win | — |  |
+| OSW-001 | P0 | Live title-bar theme detection | In Progress | Win | tests/unit/window_layout_test.cc; tests/window/window_e2e.ps1 (--veyra-window-test) | Win: caption strip follows theme, private and profile tints live (frame.colors); DWM dark mode switched to match |
+| OSW-002 | P0 | Snap Layouts / Snap Groups | In Progress | Win | tests/unit/window_layout_test.cc; tests/window/window_e2e.ps1 (--veyra-window-test) | Win: HTMAXBUTTON hit-test enables Snap Layouts/Groups; not checked visually with a real mouse |
 | OSW-003 | P1 | Jump List | Planned | Win | — |  |
 | OSW-004 | P1 | Taskbar progress and identity | In Progress | Win | — | Win: taskbar download progress (DL-006), per-profile AppUserModelID (PRF-004); no thumbnails |
 | OSW-005 | P1 | SMTC integration | Planned | Win | — |  |
