@@ -4,7 +4,8 @@
    src/lib/theme.ts adds it on a live switch. Every rule is keyed on <html data-finish="glossy">, so a switch back
    to Matte only removes the attribute.
 
-   1. Tokens: the finish tokens of tokens.css (--sheen, --edge-highlight, --glass, --glass-blur) and a richer
+   1. Tokens: the finish tokens documented in tokens.css (--sheen, --edge-highlight, --glass, --glass-blur; Matte
+      leaves them undefined and components use the Matte fallback) and a richer
       --shadow-popover. Colors stay the theme's (and the private / profile tints'): every value here is derived
       from them, so text contrast is the theme's own (WCAG AA) and focus rings are untouched.
    2. Surfaces of today's components, by their class names, until they use the tokens themselves. These rules
