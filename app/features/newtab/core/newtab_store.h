@@ -1,7 +1,8 @@
 // Storage of the new tab page: configuration and user shortcuts, in
 // <DataDir>/newtab.db. Every function runs on the feature's db::DbWorker
 // thread with that worker's Database. CEF-free, unit tested.
-// Covers: NTP-003 (styles, tweaks, pinned tiles), ARC-020 (migrations)
+// Covers: NTP-003 (styles, tweaks, pinned tiles, background image), ARC-020
+// (migrations)
 
 #pragma once
 
@@ -42,6 +43,17 @@ const std::vector<db::Migration>& Migrations();
 Config LoadConfig(db::Database& db);
 // |patch| must already be validated (ValidatePatch). Writes atomically.
 bool SaveConfig(db::Database& db, const ConfigPatch& patch);
+
+// The user's background image (at most one), as validated base64 text
+// (wallpaper.h). LoadWallpaper re-checks what it reads and returns nullopt for
+// none or anything that no longer validates.
+struct Wallpaper {
+  std::string mime;
+  std::string base64;
+};
+std::optional<Wallpaper> LoadWallpaper(db::Database& db);
+bool SaveWallpaper(db::Database& db, std::string_view mime, std::string_view base64);
+bool ClearWallpaper(db::Database& db);
 
 // Shortcuts, ordered by position.
 std::vector<Shortcut> ListShortcuts(db::Database& db);

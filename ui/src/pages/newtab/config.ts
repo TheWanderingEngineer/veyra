@@ -1,0 +1,253 @@
+// New tab page configuration: types, defaults, reply parsing and the background catalog. No imports and no side
+// effects, so tests can load it on its own (tests/newtab-config.test.mjs). The browser validates every value as
+// well (app/features/newtab/core/newtab_config.cc); this is the page's own guard against a malformed reply.
+// Contract: docs/bridge/newtab.md.
+
+export type Style = 'search' | 'minimal' | 'clock';
+export type Density = 'comfortable' | 'compact';
+export const STYLES: readonly Style[] = ['search', 'minimal', 'clock'];
+
+/** Static gradients and patterns (CSS in newtab.css, class bg-<id>). */
+export const STATIC_BACKGROUNDS = [
+  'dusk',
+  'ocean',
+  'forest',
+  'ember',
+  'graphite',
+  'plum',
+  'midnight',
+  'mist',
+  'dune',
+  'sage',
+  'linen',
+] as const;
+/** Animated scenes (WebGL, scenes/ chunk), each with a static poster (class bg-<id>) shown until it runs. */
+export const ANIMATED_BACKGROUNDS = [
+  'aurora',
+  'night',
+  'rain',
+  'snow',
+  'fireflies',
+  'embers',
+  'clouds',
+  'waves',
+  'lagoon',
+  'bokeh',
+  'lava',
+  'flow',
+] as const;
+export const BACKGROUNDS = ['none', ...STATIC_BACKGROUNDS, ...ANIMATED_BACKGROUNDS, 'image'] as const;
+export type Background = (typeof BACKGROUNDS)[number];
+export type StaticBackground = (typeof STATIC_BACKGROUNDS)[number];
+export type AnimatedBackground = (typeof ANIMATED_BACKGROUNDS)[number];
+
+export const isAnimated = (bg: Background): bg is AnimatedBackground =>
+  (ANIMATED_BACKGROUNDS as readonly string[]).includes(bg);
+
+/**
+ * How light a background is, for the text color in "auto" mode: 'dark' backgrounds get light text, 'light' ones
+ * dark text, 'adaptive' ones follow the theme (light in the light theme, deep in the dark theme). Every preset is
+ * dark except these.
+ */
+export type Tone = 'dark' | 'light' | 'adaptive';
+const ADAPTIVE: readonly Background[] = ['mist', 'dune', 'sage', 'linen', 'flow'];
+export const toneOf = (bg: Background): Tone => (ADAPTIVE.includes(bg) ? 'adaptive' : 'dark');
+
+export type Align = 'top' | 'center';
+export type SearchBoxStyle = 'solid' | 'glass' | 'outline';
+export type Motion = 'normal' | 'slow' | 'off';
+export type TextMode = 'auto' | 'light' | 'dark';
+export type TileShape = 'rounded' | 'square' | 'circle';
+export type ClockWeight = 'thin' | 'light' | 'regular' | 'bold';
+export type ClockSize = 'small' | 'medium' | 'large';
+
+export const ALIGNS: readonly Align[] = ['top', 'center'];
+export const SEARCH_BOXES: readonly SearchBoxStyle[] = ['solid', 'glass', 'outline'];
+export const MOTIONS: readonly Motion[] = ['normal', 'slow', 'off'];
+export const TEXT_MODES: readonly TextMode[] = ['auto', 'light', 'dark'];
+export const TILE_SHAPES: readonly TileShape[] = ['rounded', 'square', 'circle'];
+const DENSITIES: readonly Density[] = ['comfortable', 'compact'];
+const TONES = ['dark', 'light'] as const;
+export const CLOCK_WEIGHTS: readonly ClockWeight[] = ['thin', 'light', 'regular', 'bold'];
+export const CLOCK_SIZES: readonly ClockSize[] = ['small', 'medium', 'large'];
+
+/** Ranges of the backdrop adjustments (same as the browser's spec, newtab_config.cc). */
+export const DIM_MAX = 80;
+export const BLUR_MAX = 30;
+export const BRIGHTNESS_MIN = 50;
+export const BRIGHTNESS_MAX = 150;
+
+export interface TileTweaks {
+  rows: number;
+  density: Density;
+  shortcuts: boolean;
+  topSites: boolean;
+  background: Background;
+}
+
+export interface Config {
+  style: Style;
+  clock24h: boolean;
+  greetingName: string;
+  recentlyClosed: boolean;
+  search: TileTweaks;
+  minimal: { background: Background };
+  clock: TileTweaks & { seconds: boolean; greeting: boolean; weight: ClockWeight; size: ClockSize };
+  layout: { align: Align; searchBox: SearchBoxStyle };
+  backdrop: {
+    dim: number; // 0..DIM_MAX percent of black over the background
+    blur: number; // 0..BLUR_MAX px (images and animated scenes)
+    brightness: number; // BRIGHTNESS_MIN..BRIGHTNESS_MAX percent
+    motion: Motion;
+    text: TextMode;
+    imageTone: 'dark' | 'light'; // measured when the image was chosen
+  };
+  tiles: { shape: TileShape; labels: boolean };
+  widgets: { focus: boolean; quote: boolean };
+  focus: { text: string; done: boolean; day: number }; // day = yyyymmdd it was set (0 = never)
+}
+
+export function defaultConfig(): Config {
+  const tiles = (rows: number, background: Background): TileTweaks => ({
+    rows,
+    density: 'comfortable',
+    shortcuts: true,
+    topSites: true,
+    background,
+  });
+  return {
+    style: 'search',
+    clock24h: true,
+    greetingName: '',
+    recentlyClosed: false,
+    search: tiles(2, 'none'),
+    minimal: { background: 'none' },
+    clock: { ...tiles(1, 'dusk'), seconds: false, greeting: true, weight: 'light', size: 'large' },
+    layout: { align: 'top', searchBox: 'solid' },
+    backdrop: { dim: 0, blur: 0, brightness: 100, motion: 'normal', text: 'auto', imageTone: 'dark' },
+    tiles: { shape: 'rounded', labels: true },
+    widgets: { focus: false, quote: false },
+    focus: { text: '', done: false, day: 0 },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Validation helpers
+
+type Obj = Record<string, unknown>;
+export const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const str = (v: unknown, max: number): string | null => (typeof v === 'string' ? v.slice(0, max) : null);
+export const int = (v: unknown, min: number, max: number): number | null =>
+  typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? v : null;
+export const oneOf = <T extends string>(v: unknown, choices: readonly T[]): T | null =>
+  typeof v === 'string' && (choices as readonly string[]).includes(v) ? (v as T) : null;
+
+/**
+ * Rules of the keys that are not booleans ("group.key" for nested ones): allowed choices, an integer range, or the
+ * maximum length of a text. The shape and the defaults come from defaultConfig().
+ */
+const RULES: Record<string, readonly string[] | readonly [number, number] | number> = {
+  style: STYLES,
+  greetingName: 40,
+  'search.rows': [1, 4],
+  'search.density': DENSITIES,
+  'search.background': BACKGROUNDS,
+  'minimal.background': BACKGROUNDS,
+  'clock.rows': [1, 4],
+  'clock.density': DENSITIES,
+  'clock.background': BACKGROUNDS,
+  'clock.weight': CLOCK_WEIGHTS,
+  'clock.size': CLOCK_SIZES,
+  'layout.align': ALIGNS,
+  'layout.searchBox': SEARCH_BOXES,
+  'backdrop.dim': [0, DIM_MAX],
+  'backdrop.blur': [0, BLUR_MAX],
+  'backdrop.brightness': [BRIGHTNESS_MIN, BRIGHTNESS_MAX],
+  'backdrop.motion': MOTIONS,
+  'backdrop.text': TEXT_MODES,
+  'backdrop.imageTone': TONES,
+  'tiles.shape': TILE_SHAPES,
+  'focus.text': 80,
+  'focus.day': [0, 99_991_231],
+};
+
+/** |v| if valid for |key| (whose default is |def|), else |def|. */
+function valid(key: string, def: unknown, v: unknown): unknown {
+  if (typeof def === 'boolean') return typeof v === 'boolean' ? v : def;
+  const rule = RULES[key];
+  if (typeof def === 'number') return int(v, ...(rule as [number, number])) ?? def;
+  if (typeof rule === 'number') return str(v, rule) ?? def;
+  return oneOf(v, rule as readonly string[]) ?? def;
+}
+
+/** Merges every valid field of |raw| into the defaults; anything malformed or unknown keeps its default. */
+export function parseConfig(raw: unknown): Config {
+  const d = defaultConfig() as unknown as Obj;
+  if (!isObj(raw)) return d as unknown as Config;
+  const out: Obj = {};
+  for (const [key, def] of Object.entries(d)) {
+    if (isObj(def)) {
+      const src = isObj(raw[key]) ? (raw[key] as Obj) : {};
+      out[key] = Object.fromEntries(Object.entries(def).map(([k, dv]) => [k, valid(`${key}.${k}`, dv, src[k])]));
+    } else {
+      out[key] = valid(key, def, raw[key]);
+    }
+  }
+  return out as unknown as Config;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Patches (newtab.setConfig takes any subset of the Config shape)
+
+export type ConfigPatch = {
+  [K in keyof Config]?: Config[K] extends object ? Partial<Config[K]> : Config[K];
+};
+
+/** Local (optimistic) application of a patch. */
+export function applyPatch(config: Config, patch: ConfigPatch): Config {
+  const out = { ...config } as Record<string, unknown>;
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined) continue;
+    const current = out[key];
+    out[key] = isObj(value) && isObj(current) ? { ...current, ...value } : value;
+  }
+  return out as unknown as Config;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Derived looks
+
+/** yyyymmdd of |date| in local time (the focus note's day). */
+export const dayStamp = (date: Date): number => date.getFullYear() * 10_000 + (date.getMonth() + 1) * 100 + date.getDate();
+
+/**
+ * Text color over the background: 'light' (white text), 'dark' (near-black text) or 'adaptive' (follows the
+ * theme, for adaptive backgrounds). 'none' means the page's normal colors (no background).
+ */
+export function inkFor(
+  background: Background,
+  backdrop: Config['backdrop'],
+  hasImage: boolean,
+): 'none' | 'light' | 'dark' | 'adaptive' {
+  if (background === 'none' || (background === 'image' && !hasImage)) return 'none';
+  if (backdrop.text !== 'auto') return backdrop.text;
+  const tone: Tone = background === 'image' ? backdrop.imageTone : toneOf(background);
+  // Estimated luminance after the adjustments: light backgrounds count as 0.8, dark ones as 0.2.
+  const base = tone === 'light' ? 0.8 : tone === 'dark' ? 0.2 : null;
+  const factor = (backdrop.brightness / 100) * (1 - backdrop.dim / 100);
+  if (base === null) {
+    // Adaptive: deep in the dark theme already; in the light theme it turns dark once dimmed far enough.
+    return factor < 0.6 ? 'light' : 'adaptive';
+  }
+  // Mid tones get light text (with its shadow): it holds up better than dark text over a dimmed photo.
+  return base * factor >= 0.55 ? 'dark' : 'light';
+}
+
+/** Animation speed factor for a motion setting; 0 = a still frame. */
+export const motionSpeed = (motion: Motion): number => (motion === 'off' ? 0 : motion === 'slow' ? 0.5 : 1);
+
+/** A stored wallpaper as a data: URL, or null when |v| is anything else (never put unchecked text into CSS/DOM). */
+export function wallpaperUrl(v: unknown): string | null {
+  if (typeof v !== 'string' || v.length > 6 * 1024 * 1024) return null;
+  return /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(v) ? v : null;
+}

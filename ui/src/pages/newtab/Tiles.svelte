@@ -19,6 +19,8 @@
   let {
     tiles,
     density,
+    shape = 'rounded',
+    labels = true,
     shortcutCount,
     onOpen,
     onAdd,
@@ -29,6 +31,8 @@
   }: {
     tiles: TileItem[];
     density: 'comfortable' | 'compact';
+    shape?: 'rounded' | 'square' | 'circle';
+    labels?: boolean;
     shortcutCount: number;
     onOpen: (url: string, background: boolean) => void;
     onAdd: () => void;
@@ -140,7 +144,7 @@
 
 <svelte:window onpointerdown={(e) => menuKey && !menuEl?.contains(e.target as Node) && !(e.target as Element).closest?.('.more') && (menuKey = null)} />
 
-<ul class="tiles {density}" aria-label="Shortcuts">
+<ul class="tiles {density} shape-{shape}" class:no-labels={!labels} aria-label="Shortcuts">
   {#each tiles as t (t.key)}
     <li
       class="tile"
@@ -270,7 +274,7 @@
     place-items: center;
     width: var(--chip);
     height: var(--chip);
-    border-radius: 12px;
+    border-radius: var(--chip-radius, 12px);
     font-size: calc(var(--chip) * 0.42);
     font-weight: var(--weight-semibold);
     line-height: 1;
@@ -291,6 +295,26 @@
   }
   .compact .name {
     font-size: var(--text-xs);
+  }
+  .name {
+    text-shadow: var(--ink-shadow, none);
+  }
+  .shape-square {
+    --chip-radius: 4px;
+  }
+  .shape-circle {
+    --chip-radius: 50%;
+  }
+  /* Labels off: the name stays for screen readers (and in the tooltip), the tile shrinks to its icon. */
+  .no-labels .name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .no-labels .link {
+    padding-bottom: var(--space-3);
   }
   /* 20 px in the tile's corner: it clears the centred icon (96 px tile, 48 px icon; compact 76 / 36). */
   .more {

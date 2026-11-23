@@ -1,6 +1,7 @@
 <script lang="ts">
   // Add / edit a shortcut. A native modal <dialog>: focus moves into it, Tab stays inside, Escape closes, and
   // focus returns to the opener. The browser validates the URL (http/https only) and reports errors.
+  import './shortcut-dialog.css';
   import { call, errorCode, errorText, type Shortcut } from './api';
 
   let {

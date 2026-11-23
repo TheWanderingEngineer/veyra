@@ -8,7 +8,10 @@
     call,
     defaultConfig,
     errorText,
+    inkFor,
+    isAnimated,
     label,
+    loadWallpaper,
     MAX_SHORTCUTS,
     openUrl,
     parseClosed,
@@ -25,6 +28,7 @@
     type Shortcut,
     type Site,
   } from './api';
+  import Backdrop from './Backdrop.svelte';
   import Clock from './Clock.svelte';
   import FoldMark from './FoldMark.svelte';
   import Glyph from './Glyph.svelte';
@@ -47,6 +51,11 @@
   let ShortcutEditor = $state.raw<typeof import('./ShortcutDialog.svelte').default | null>(null);
   let RestoreAction = $state.raw<typeof import('./SessionRestore.svelte').default | null>(null);
   let ClosedWidget = $state.raw<typeof import('./RecentlyClosed.svelte').default | null>(null);
+  let FocusWidget = $state.raw<typeof import('./FocusNote.svelte').default | null>(null);
+  let QuoteWidget = $state.raw<typeof import('./Quote.svelte').default | null>(null);
+  // The user's own background image (newtab.getWallpaper), loaded only while a style uses it.
+  let wallpaper = $state<string | null>(null);
+  let wallpaperState: 'idle' | 'loading' | 'done' = 'idle';
   let pendingSaves = 0;
 
   // Private window (INC-001, INC-003): the browser serves this page with <html data-private>. The page then shows
@@ -62,11 +71,22 @@
   async function loadConfig() {
     try {
       config = parseConfig(await call('newtab.getConfig'));
+      // An image background shows with the first paint (or the 250 ms fallback below), not after it.
+      if (!isPrivate && config[config.style].background === 'image') await refreshWallpaper();
     } catch {
       /* Defaults stay. */
     } finally {
       ready = true;
     }
+  }
+  async function refreshWallpaper() {
+    wallpaperState = 'loading';
+    try {
+      wallpaper = await loadWallpaper();
+    } catch {
+      wallpaper = null;
+    }
+    wallpaperState = 'done';
   }
   async function loadShortcuts() {
     try {
@@ -113,6 +133,17 @@
     closedChunk ??= import('./RecentlyClosed.svelte').then((m) => (ClosedWidget = m.default));
   });
 
+  $effect(() => {
+    if (background === 'image' && wallpaperState === 'idle') refreshWallpaper();
+  });
+  let focusChunk: Promise<unknown> | null = null;
+  let quoteChunk: Promise<unknown> | null = null;
+  $effect(() => {
+    if (style === 'minimal') return;
+    if (config.widgets.focus) focusChunk ??= import('./FocusNote.svelte').then((m) => (FocusWidget = m.default));
+    if (config.widgets.quote) quoteChunk ??= import('./Quote.svelte').then((m) => (QuoteWidget = m.default));
+  });
+
   async function openCustomize() {
     CustomizePanel ??= (await import('./Customize.svelte')).default;
     customizing = true;
@@ -125,6 +156,10 @@
   let sitesTimer = 0;
   subscribe((e) => {
     if (e.event === 'newtab.changed') {
+      if (e.data.what === 'wallpaper') {
+        if (wallpaperState !== 'idle') refreshWallpaper();
+        return;
+      }
       if (e.data.what !== 'shortcuts' && pendingSaves === 0) loadConfig();
       if (e.data.what !== 'config') loadShortcuts();
     } else if (e.event === 'history.changed') {
@@ -143,8 +178,14 @@
   const tweaks = $derived(style === 'clock' ? config.clock : config.search);
   // Private: no background gradient over the private tint.
   const background = $derived(isPrivate ? 'none' : config[style].background);
+  // What is drawn: an image background without a stored image shows the page's normal colors.
+  const shown = $derived(background === 'image' && !wallpaper ? 'none' : background);
   const perRow = $derived(tweaks.density === 'compact' ? 8 : 6);
   const showTiles = $derived(style !== 'minimal' && tweaks.shortcuts);
+  // Text color over the background (auto from the background's tone, dim and brightness, or forced).
+  const ink = $derived(inkFor(shown, config.backdrop, !!wallpaper));
+  // Detailed backgrounds (an image or a scene) get a soft shadow under the text and a light scrim.
+  const busy = $derived(ink !== 'none' && (shown === 'image' || isAnimated(shown)));
 
   const tiles = $derived.by((): TileItem[] => {
     if (!showTiles) return [];
@@ -180,6 +221,11 @@
       fail(`${failure} (${errorText(e)})`);
       return false;
     }
+  }
+
+  /** Live preview while a slider moves; the final value is saved on release (save). */
+  function preview(patch: ConfigPatch) {
+    config = applyPatch(config, patch);
   }
 
   async function save(patch: ConfigPatch) {
@@ -246,15 +292,32 @@
 </script>
 
 <!-- A private page stays hidden until its tint (in the PrivateIntro chunk) has loaded. -->
-<main class="page bg-{background}" class:on-bg={background !== 'none'} class:ready={ready && (!isPrivate || !!PrivateIntro)}>
+<main
+  class="page ink-{ink} align-{config.layout.align}"
+  class:busy
+  class:ready={ready && (!isPrivate || !!PrivateIntro)}
+>
+  <Backdrop background={shown} backdrop={config.backdrop} image={wallpaper} />
+
   <div class="stage style-{style}">
     {#if style === 'minimal'}
       <div class="mark"><FoldMark size={72} /></div>
     {:else if style === 'clock'}
-      <Clock h24={config.clock24h} seconds={config.clock.seconds} greeting={config.clock.greeting} name={config.greetingName} />
+      <Clock
+        h24={config.clock24h}
+        seconds={config.clock.seconds}
+        greeting={config.clock.greeting}
+        name={config.greetingName}
+        weight={config.clock.weight}
+        size={config.clock.size}
+      />
     {:else}
       <h1 class="sr-only">New Tab</h1>
-      <SearchBox />
+      <SearchBox variant={config.layout.searchBox} />
+    {/if}
+
+    {#if FocusWidget && config.widgets.focus && style !== 'minimal'}
+      <FocusWidget focus={config.focus} onChange={(focus) => save({ focus })} />
     {/if}
 
     {#if PrivateIntro}
@@ -269,6 +332,8 @@
       <Tiles
         {tiles}
         density={tweaks.density}
+        shape={config.tiles.shape}
+        labels={config.tiles.labels}
         shortcutCount={shortcuts?.length ?? 0}
         onOpen={open}
         onAdd={() => openEditor(null)}
@@ -282,6 +347,10 @@
     {#if showClosed && closed && ClosedWidget}
       <ClosedWidget items={closed} onReopen={reopen} />
     {/if}
+
+    {#if QuoteWidget && config.widgets.quote && style !== 'minimal'}
+      <QuoteWidget />
+    {/if}
   </div>
 
   <button type="button" class="customize" onclick={openCustomize}>
@@ -290,7 +359,19 @@
 </main>
 
 {#if customizing && CustomizePanel}
-  <CustomizePanel {config} widgets={sessionFeature} onChange={save} onClose={() => (customizing = false)} />
+  <CustomizePanel
+    {config}
+    {wallpaper}
+    {isPrivate}
+    widgets={sessionFeature}
+    onChange={save}
+    onPreview={preview}
+    onWallpaper={(image) => {
+      wallpaper = image;
+      wallpaperState = 'done';
+    }}
+    onClose={() => (customizing = false)}
+  />
 {/if}
 {#if editor && ShortcutEditor}
   <ShortcutEditor target={editor.target} onDone={loadShortcuts} onClose={() => (editor = null)} />
@@ -306,10 +387,12 @@
   .page.ready {
     visibility: visible;
   }
-  /* Over a gradient: light text and translucent controls, in both themes. The variables are page-local, so
-     dialogs and menus (which use the normal tokens) are unaffected. */
-  .on-bg {
+  /* Text over a background: light ink on dark backgrounds, dark ink on light ones, theme-following ink on
+     adaptive ones (inkFor in config.ts). The variables are page-local, so dialogs and menus (which use the normal
+     tokens) are unaffected. */
+  .ink-light {
     --ink: #ffffff;
+    --ink-on: #17161f;
     --ink-2: rgb(255 255 255 / 0.78);
     --ink-warn: #ffd59a;
     --field-bg: rgb(255 255 255 / 0.14);
@@ -321,7 +404,34 @@
     --fold-back: rgb(255 255 255 / 0.62);
     color: var(--ink);
   }
+  .ink-dark,
+  .ink-adaptive {
+    --ink: light-dark(#17161f, #ffffff);
+    --ink-on: light-dark(#ffffff, #17161f);
+    --ink-2: light-dark(rgb(23 22 31 / 0.7), rgb(255 255 255 / 0.78));
+    --ink-warn: light-dark(#8a4b00, #ffd59a);
+    --field-bg: light-dark(rgb(255 255 255 / 0.6), rgb(255 255 255 / 0.14));
+    --field-border: light-dark(rgb(23 22 31 / 0.12), rgb(255 255 255 / 0.22));
+    --field-hover: light-dark(rgb(23 22 31 / 0.28), rgb(255 255 255 / 0.4));
+    --field-focus: light-dark(rgb(23 22 31 / 0.55), rgb(255 255 255 / 0.75));
+    --tile-hover: light-dark(rgb(23 22 31 / 0.07), rgb(255 255 255 / 0.12));
+    color: var(--ink);
+  }
+  /* Forced dark ink stays dark in the dark theme too. */
+  .ink-dark {
+    color-scheme: light;
+  }
+  /* Detailed backgrounds: a soft shadow under the text (the scrim behind the content is in Backdrop.svelte). */
+  .busy {
+    --ink-shadow: 0 1px 2px rgb(0 0 0 / 0.25), 0 2px 18px rgb(0 0 0 / 0.3);
+  }
+  .busy.ink-dark {
+    --ink-shadow: 0 0 18px rgb(255 255 255 / 0.5);
+  }
   .stage {
+    position: relative;
+    z-index: 1;
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -336,11 +446,24 @@
   .style-clock {
     padding-top: 16vh;
   }
+  /* Centered: two flexible spacers around the content (the quote, if shown, sits after the second one). */
+  .align-center .stage {
+    padding-top: var(--space-6);
+  }
+  .align-center .stage::before,
+  .align-center .stage::after {
+    content: '';
+    flex: 1 1 0;
+  }
   .mark {
     opacity: 0.9;
   }
+  .busy .mark {
+    filter: drop-shadow(0 2px 14px rgb(0 0 0 / 0.3));
+  }
   .customize {
     position: fixed;
+    z-index: 1;
     right: var(--space-4);
     bottom: var(--space-4);
     display: inline-flex;

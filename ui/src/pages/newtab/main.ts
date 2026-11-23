@@ -2,7 +2,6 @@ import { mount } from 'svelte';
 import '../../styles/page.css';
 import { initPageTheme } from '../../lib/theme';
 import './newtab.css';
-import './panels.css';
 import NewTab from './NewTab.svelte';
 
 initPageTheme();

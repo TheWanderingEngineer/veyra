@@ -6,8 +6,14 @@
 namespace veyra::newtab {
 namespace {
 
+// none, static gradients and patterns, animated scenes (drawn by the page), the user's own image.
 const std::vector<std::string_view> kBackgrounds = {
-    "none", "dusk", "ocean", "forest", "ember", "graphite"};
+    "none",
+    "dusk", "ocean", "forest", "ember", "graphite", "plum", "midnight", "mist",
+    "dune", "sage", "linen",
+    "aurora", "night", "rain", "snow", "fireflies", "embers", "clouds", "waves",
+    "lagoon", "bokeh", "lava", "flow",
+    "image"};
 const std::vector<std::string_view> kDensities = {"comfortable", "compact"};
 
 ConfigKeySpec Bool(std::string_view key, bool def) {
@@ -126,6 +132,23 @@ const std::vector<ConfigKeySpec>& ConfigSpec() {
       Choice("clock.background", "dusk", kBackgrounds),
       Bool("clock.seconds", false),
       Bool("clock.greeting", true),
+      Choice("clock.weight", "light", {"thin", "light", "regular", "bold"}),
+      Choice("clock.size", "large", {"small", "medium", "large"}),
+      Choice("layout.align", "top", {"top", "center"}),
+      Choice("layout.searchBox", "solid", {"solid", "glass", "outline"}),
+      Int("backdrop.dim", 0, 0, 80),
+      Int("backdrop.blur", 0, 0, 30),
+      Int("backdrop.brightness", 100, 50, 150),
+      Choice("backdrop.motion", "normal", {"normal", "slow", "off"}),
+      Choice("backdrop.text", "auto", {"auto", "light", "dark"}),
+      Choice("backdrop.imageTone", "dark", {"dark", "light"}),
+      Choice("tiles.shape", "rounded", {"rounded", "square", "circle"}),
+      Bool("tiles.labels", true),
+      Bool("widgets.focus", false),
+      Bool("widgets.quote", false),
+      Text("focus.text", 80),
+      Bool("focus.done", false),
+      Int("focus.day", 0, 0, 99991231),
   };
   return spec;
 }

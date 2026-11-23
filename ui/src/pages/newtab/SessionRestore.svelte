@@ -1,6 +1,7 @@
 <script lang="ts">
   // STR-001: with "open a clean new tab page" at startup, offer the last session. Quiet by default; a card with
   // a primary button when the previous run ended in a crash.
+  import './session-restore.css';
   import type { LastSession } from './api';
   import Glyph from './Glyph.svelte';
 

@@ -13,6 +13,8 @@
     remove: ['M5 7h14', 'M10 7V5h4v2', 'M7 7l1 12h8l1-12'],
     pin: ['M12 16v5', 'M8 4h8', 'M9 4v5l-3 4h12l-3-4V4'],
     window: ['M4 6h16v12H4z', 'M4 9.5h16'],
+    check: ['M5 12.5l4.5 4.5L19 7.5'],
+    image: ['M4 5h16v14H4z', 'M4 16l5-5 4 4 2.5-2.5L20 17', 'M15 9h.01'],
   } as const;
   export type GlyphName = keyof typeof PATHS;
 </script>

@@ -5,7 +5,8 @@
 // described by a static spec. The bridge exposes it as nested JSON
 // ({"style": "...", "search": {"rows": 2}}); the feature glue flattens and
 // nests, everything else (types, ranges, choices, defaults) lives here.
-// Covers: NTP-003 (styles and tweaks), NTP-004 (recently closed widget toggle)
+// Covers: NTP-003 (styles, tweaks, backgrounds and appearance), NTP-004 (widget
+// toggles: recently closed, today's focus, quote of the day)
 
 #pragma once
 

@@ -5,6 +5,7 @@
 #include <map>
 
 #include "app/features/newtab/core/shortcut_url.h"
+#include "app/features/newtab/core/wallpaper.h"
 
 namespace veyra::newtab {
 namespace {
@@ -71,6 +72,13 @@ const std::vector<db::Migration>& Migrations() {
        "  created_at INTEGER NOT NULL"
        ");"
        "CREATE INDEX shortcuts_position ON shortcuts(position);"},
+      {2,
+       "CREATE TABLE wallpaper ("
+       "  id INTEGER PRIMARY KEY CHECK (id = 1),"
+       "  mime TEXT NOT NULL,"
+       "  data TEXT NOT NULL,"
+       "  updated_at INTEGER NOT NULL"
+       ");"},
   };
   return migrations;
 }
@@ -101,6 +109,28 @@ bool SaveConfig(db::Database& db, const ConfigPatch& patch) {
     if (!stmt->Bind(1, key).Bind(2, EncodeConfigValue(value)).Run()) return false;
   }
   return tx.Commit();
+}
+
+std::optional<Wallpaper> LoadWallpaper(db::Database& db) {
+  auto stmt = db.Prepare("SELECT mime, data FROM wallpaper WHERE id = 1;");
+  if (!stmt || !stmt->Step()) return std::nullopt;
+  Wallpaper w{stmt->ColumnText(0), stmt->ColumnText(1)};
+  if (!IsValidWallpaper(w.mime, w.base64)) return std::nullopt;
+  return w;
+}
+
+bool SaveWallpaper(db::Database& db, std::string_view mime, std::string_view base64) {
+  if (!IsValidWallpaper(mime, base64)) return false;
+  auto stmt = db.Prepare(
+      "INSERT INTO wallpaper(id, mime, data, updated_at) VALUES (1, ?, ?, ?) "
+      "ON CONFLICT(id) DO UPDATE SET mime = excluded.mime, data = excluded.data, "
+      "updated_at = excluded.updated_at;");
+  return stmt && stmt->Bind(1, mime).Bind(2, base64).Bind(3, NowMs()).Run();
+}
+
+bool ClearWallpaper(db::Database& db) {
+  auto stmt = db.Prepare("DELETE FROM wallpaper;");
+  return stmt && stmt->Run();
 }
 
 std::vector<Shortcut> ListShortcuts(db::Database& db) {
