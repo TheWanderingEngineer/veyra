@@ -27,7 +27,8 @@
   {#each items as x (x.id)}
     <button
       class="icon-button"
-      class:open={openId === x.id}
+      style:background={openId === x.id ? 'var(--surface-pressed)' : undefined}
+      style:color={openId === x.id ? 'var(--text-primary)' : undefined}
       type="button"
       aria-haspopup={x.hasPopup ? 'dialog' : undefined}
       aria-expanded={x.hasPopup ? openId === x.id : undefined}
@@ -59,10 +60,6 @@
     flex-wrap: wrap;
     gap: var(--space-1);
     padding: 0 var(--space-2) var(--space-1);
-  }
-  .open {
-    background: var(--surface-pressed);
-    color: var(--text-primary);
   }
   .labelled {
     display: inline-flex;
