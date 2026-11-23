@@ -59,18 +59,32 @@ Every feature keeps its own SQLite database in `<profile>/Veyra/` (ADR-0010); th
 ## 4. Logs (REL-007)
 
 - **File:** `<user data root>/veyra_debug.log` (Chromium's logging, `CefSettings.log_file`), shared by all
-  processes. Rotated at startup once it reaches 16 MB: `veyra_debug.1.log`, `veyra_debug.2.log` (2 kept), so the
-  logs stay around 50 MB at most plus one session's growth (`app/services/diagnostics/log_files.h`). A log that a
-  running Veyra still writes to cannot be renamed and is left alone.
+  processes. Rotated at startup once it reaches 12 MB: `veyra_debug.1.log`, `veyra_debug.2.log` (2 kept), so the
+  finished logs take at most 36 MB and the running session has 14 MB left of the 50 MB budget
+  (`app/services/diagnostics/log_files.h`; a `static_assert` in `tests/unit/diagnostics_log_test.cc` keeps the
+  rotated total at or below 40 MB). A log that a running Veyra still writes to cannot be renamed and is left alone.
+- **Format:** Chromium's logging lines (`[pid:tid:date/time:LEVEL:file(line)] message`), one event per line; Veyra
+  messages start with their area (`profiles:`, `reliability:`, `update:`, `shields:` ...). Not JSON.
 - **Level:** WARNING and above by default; `--log-severity=verbose|info|warning|error|fatal|disable` (a CEF
   switch) changes it for one run.
 - **No URLs, titles or queries at the default level.** Veyra code logs `diagnostics::RedactUrl(url)` (the scheme
   only, `https://…`; internal pages without their query, `veyra://settings/`), tab ids instead of titles and
   database file names instead of paths of web data. Test-only lines (`SELFTEST`, `SHIELDSTEST`, …) appear only
   under their `--veyra-*-test` switch. `--veyra-log-urls` turns redaction off for one run (debugging only).
+- **No file paths with the Windows user name** (round 8 audit, `docs/audits/round8_branding_logging_secrets.md`):
+  database, download folder, update state and filter list messages name the file or "default"/"chosen" only;
+  `--veyra-profile` / `--veyra-create-profile` failures do not repeat the name. Profile directories are logged by
+  their folder name (`Profile-<slug>`, which is derived from the profile's name). VLOG lines (off by default,
+  `--v=1`) may still contain URLs and paths.
+- **No secrets.** Veyra stores none yet (ARC-022); nothing logs cookie values, tokens or keys. The launcher's own
+  `<install root>\launcher.log` names versions and the setup file's name, not its full path.
+- **Checked by a test:** `tests/privacy/selftest_offline.ps1` gives the self-test and the private-browsing test a
+  unique token (`--veyra-self-test=<token>` puts it in the fixture page URL and a cookie name; the private test in
+  URLs, cookies and site data) and fails if any `veyra_debug*.log` of the run contains it. This covers Chromium's
+  own messages for those pages too.
 - Gaps: Chromium's own messages are not filtered (none seen to contain URLs at WARNING in our test runs, but
-  that is not guaranteed); no "Export diagnostics" bundle yet; a single long session can grow the file beyond
-  16 MB until the next start.
+  that is not guaranteed); no "Export diagnostics" bundle yet (REL-007); a single session that writes more than
+  14 MB of warnings goes over the 50 MB budget until the next start.
 
 ## 5. Crash reports (SES-010)
 
@@ -88,8 +102,10 @@ Every feature keeps its own SQLite database in `<profile>/Veyra/` (ADR-0010); th
   `CEF_CRASH_REPORTER_SERVER_URL` / `CHROME_CRASHPAD_SERVER_URL` from the environment at process start, before
   Veyra can clear them; someone who can set the user's environment variables could turn uploads on
   (docs/THREAT_MODEL.md B7). The launcher of an installed copy could scrub them (not done yet).
-- Minidumps contain process memory and may contain page content or secrets in memory at crash time
-  (ARC-022 risk accepted: they stay local, and the user decides what to share).
+- Minidumps contain thread stacks and the memory they point to, so they may contain page content, cookies or
+  other secrets that were in memory at crash time. This does not meet ARC-022 ("never in crash dumps") as
+  written; accepted for now because dumps stay local and the user decides what to share (docs/KNOWN_GAPS.md,
+  "Secrets in crash dumps"). Options later: a smaller dump type, or dropping heap memory from renderer dumps.
 - `veyra://crashes` (SES-010) is not built; the System section lists count, newest time and size.
 
 ## 6. Crashes, hangs and the GPU process

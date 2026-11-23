@@ -667,7 +667,19 @@ void VeyraWindow::RunSelfTestStep(int step) {
       }
       LOG(WARNING) << "SELFTEST fixture-server " << (fixture.empty() ? "FAIL" : "PASS") << " "
                    << fixture;
-      NewTab(fixture.empty() ? std::string("about:blank") : fixture + "/page?title=SelfTest",
+      // REL-007: --veyra-self-test=<token> (a-z0-9, 8-64) puts the token in
+      // the page's URL and a cookie name; tests/privacy/selftest_offline.ps1
+      // then checks that the debug log never contains it.
+      std::string page = "/page?title=SelfTest";
+      const std::string token =
+          CefCommandLine::GetGlobalCommandLine()->GetSwitchValue("veyra-self-test").ToString();
+      if (token.size() >= 8 && token.size() <= 64 &&
+          std::all_of(token.begin(), token.end(), [](char c) {
+            return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+          })) {
+        page += "&veyra_log_token=" + token + "&cookie=vlc_" + token;
+      }
+      NewTab(fixture.empty() ? std::string("about:blank") : fixture + page,
              /*activate=*/true);
       NewTab("data:text/html,<title>Third</title><h1>Third tab</h1>",
              /*activate=*/false);
@@ -825,7 +837,9 @@ PrivateTestState& PrivateTest() {
   return state;
 }
 
-// The debug log names the token's URL, so it is never scanned or diffed.
+// The debug log changes during the run, so it is never diffed here;
+// tests/privacy/selftest_offline.ps1 checks it for the token after exit
+// (REL-007: URLs are redacted at the default level).
 const std::vector<std::string>& PrivateTestExcludes() {
   static const std::vector<std::string> kExclude = {"veyra_debug.log"};
   return kExclude;
@@ -1744,6 +1758,21 @@ bool VeyraWindow::OnBeforeBrowse(CefRefPtr<CefBrowser> browser,
     // The sidebar may only ever show the internal UI.
     return !IsUiUrl(url);
   }
+  // LIC-002: Chromium's settings, history, bookmarks, downloads and new tab
+  // pages (branded "Chromium") are replaced by Veyra's, however they are
+  // reached (links inside chrome://extensions, DevTools, restored tabs).
+  if (frame->IsMain()) {
+    const std::string page = VeyraPageForChromeUrl(url);
+    if (!page.empty()) {
+      CefRefPtr<CefBrowser> target = browser;
+      CefPostTask(TID_UI, base::BindOnce(
+                              [](CefRefPtr<CefBrowser> b, std::string u) {
+                                b->GetMainFrame()->LoadURL(u);
+                              },
+                              target, page));
+      return true;
+    }
+  }
   // Error pages (UI-040): only the exact veyra://error URL Veyra created for
   // this tab, back/forward to it, and Reload (= Retry the failed URL).
   if (frame->IsMain()) {
@@ -2243,7 +2272,8 @@ class WindowFeatureHost : public FeatureHost {
     if (dir.empty()) return {};
     std::error_code ec;
     std::filesystem::create_directories(std::filesystem::u8path(dir), ec);
-    if (ec) LOG(ERROR) << "Cannot create " << dir << ": " << ec.message();
+    // REL-007: no path (it names the Windows user).
+    if (ec) LOG(ERROR) << "Cannot create the profile data folder: " << ec.message();
     return dir;
   }
 

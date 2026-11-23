@@ -3,15 +3,22 @@
 // Used to brand veyra.exe (CEF's bootstrap.exe, which is unsigned) with the
 // Fold mark (THM-012).
 //
-// Usage: veyra_set_icon <exe> <png> [<png> ...]
+// With --version-info it also replaces the version resource (LIC-002):
+// bootstrap.exe says "CEF Bootstrap Application", which Task Manager,
+// Explorer's Details tab and Windows error dialogs show as the app's name.
+//
+// Usage: veyra_set_icon <exe> [--version-info <a.b.c> <description>
+//                              <original file name>] <png> [<png> ...]
 
 #ifndef UNICODE
 #define UNICODE  // RT_ICON / RT_GROUP_ICON as wide resource types.
 #endif
 #include <windows.h>
+#include <winver.h>  // VS_FIXEDFILEINFO
 
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -58,6 +65,133 @@ bool ReadPng(const char* path, Png& png) {
   return png.width > 0 && png.width <= 256 && png.height > 0 && png.height <= 256;
 }
 
+// ------------------------------------------------------------ version info
+
+struct VersionInfo {
+  WORD parts[4] = {0, 0, 0, 0};
+  std::wstring version;       // "0.1.0.0"
+  std::wstring description;   // FileDescription (Task Manager's name)
+  std::wstring original;      // OriginalFilename
+};
+
+std::wstring Widen(const char* s) {
+  const int n = MultiByteToWideChar(CP_UTF8, 0, s, -1, nullptr, 0);
+  std::wstring out(n > 0 ? n - 1 : 0, L'\0');
+  if (n > 1) MultiByteToWideChar(CP_UTF8, 0, s, -1, &out[0], n);
+  return out;
+}
+
+bool ParseVersion(const char* text, VersionInfo& info) {
+  int count = 0;
+  const char* p = text;
+  while (*p && count < 4) {
+    char* end = nullptr;
+    const unsigned long v = std::strtoul(p, &end, 10);
+    if (end == p || v > 0xFFFF) return false;
+    info.parts[count++] = static_cast<WORD>(v);
+    p = end;
+    if (*p == '.') ++p;
+    else if (*p) return false;
+  }
+  if (count == 0 || *p) return false;
+  info.version.clear();
+  for (int i = 0; i < 4; ++i) {
+    info.version += (i ? L"." : L"") + std::to_wstring(info.parts[i]);
+  }
+  return true;
+}
+
+void PutWord(std::vector<BYTE>& b, WORD w) {
+  b.push_back(static_cast<BYTE>(w & 0xFF));
+  b.push_back(static_cast<BYTE>(w >> 8));
+}
+
+void Align4(std::vector<BYTE>& b) {
+  while (b.size() % 4) b.push_back(0);
+}
+
+void SetLength(std::vector<BYTE>& b) {
+  b[0] = static_cast<BYTE>(b.size() & 0xFF);
+  b[1] = static_cast<BYTE>(b.size() >> 8);
+}
+
+// One block of a version resource: wLength, wValueLength, wType, the
+// NUL-terminated key, padding and the value; AddChild appends children.
+std::vector<BYTE> Block(const wchar_t* key, const BYTE* value, size_t value_bytes,
+                        WORD value_length, WORD type) {
+  std::vector<BYTE> b;
+  PutWord(b, 0);  // wLength, set by SetLength.
+  PutWord(b, value_length);
+  PutWord(b, type);
+  for (const wchar_t* c = key; *c; ++c) PutWord(b, static_cast<WORD>(*c));
+  PutWord(b, 0);
+  Align4(b);
+  for (size_t i = 0; i < value_bytes; ++i) b.push_back(value[i]);
+  SetLength(b);
+  return b;
+}
+
+// Each child starts 32-bit aligned; the parent's length includes it.
+void AddChild(std::vector<BYTE>& parent, const std::vector<BYTE>& child) {
+  Align4(parent);
+  for (BYTE c : child) parent.push_back(c);
+  SetLength(parent);
+}
+
+void AddString(std::vector<BYTE>& table, const wchar_t* key, const std::wstring& text) {
+  std::vector<BYTE> value;
+  for (wchar_t c : text) PutWord(value, static_cast<WORD>(c));
+  PutWord(value, 0);
+  AddChild(table, Block(key, value.data(), value.size(), static_cast<WORD>(text.size() + 1), 1));
+}
+
+std::vector<BYTE> BuildVersionResource(const VersionInfo& info) {
+  VS_FIXEDFILEINFO fixed = {};
+  fixed.dwSignature = VS_FFI_SIGNATURE;
+  fixed.dwStrucVersion = VS_FFI_STRUCVERSION;
+  fixed.dwFileVersionMS = MAKELONG(info.parts[1], info.parts[0]);
+  fixed.dwFileVersionLS = MAKELONG(info.parts[3], info.parts[2]);
+  fixed.dwProductVersionMS = fixed.dwFileVersionMS;
+  fixed.dwProductVersionLS = fixed.dwFileVersionLS;
+  fixed.dwFileFlagsMask = VS_FFI_FILEFLAGSMASK;
+  fixed.dwFileOS = VOS_NT_WINDOWS32;
+  fixed.dwFileType = VFT_APP;
+  std::wstring internal = info.original;
+  const size_t dot = internal.rfind(L'.');
+  if (dot != std::wstring::npos) internal.resize(dot);
+  // U.S. English, Unicode (code page 1200).
+  std::vector<BYTE> table = Block(L"040904B0", nullptr, 0, 0, 1);
+  AddString(table, L"CompanyName", L"Veyra");
+  AddString(table, L"FileDescription", info.description);
+  AddString(table, L"FileVersion", info.version);
+  AddString(table, L"InternalName", internal);
+  AddString(table, L"LegalCopyright",
+            L"Copyright (C) Veyra contributors. Includes Chromium and CEF "
+            L"(see THIRD_PARTY_NOTICES).");
+  AddString(table, L"OriginalFilename", info.original);
+  AddString(table, L"ProductName", L"Veyra");
+  AddString(table, L"ProductVersion", info.version);
+  std::vector<BYTE> string_file_info = Block(L"StringFileInfo", nullptr, 0, 0, 1);
+  AddChild(string_file_info, table);
+
+  std::vector<BYTE> translation;
+  PutWord(translation, 0x0409);
+  PutWord(translation, 1200);
+  std::vector<BYTE> var_file_info = Block(L"VarFileInfo", nullptr, 0, 0, 1);
+  AddChild(var_file_info, Block(L"Translation", translation.data(), translation.size(), 4, 0));
+
+  std::vector<BYTE> root = Block(L"VS_VERSION_INFO", reinterpret_cast<const BYTE*>(&fixed),
+                                 sizeof(fixed), static_cast<WORD>(sizeof(fixed)), 0);
+  AddChild(root, string_file_info);
+  AddChild(root, var_file_info);
+  return root;
+}
+
+BOOL CALLBACK CollectLanguage(HMODULE, LPCWSTR, LPCWSTR, WORD lang, LONG_PTR param) {
+  reinterpret_cast<std::vector<WORD>*>(param)->push_back(lang);
+  return TRUE;
+}
+
 BOOL CALLBACK FirstGroupName(HMODULE, LPCWSTR, LPWSTR name, LONG_PTR param) {
   auto* out = reinterpret_cast<std::wstring*>(param);
   if (IS_INTRESOURCE(name)) {
@@ -72,13 +206,29 @@ BOOL CALLBACK FirstGroupName(HMODULE, LPCWSTR, LPWSTR name, LONG_PTR param) {
 
 int main(int argc, char** argv) {
   if (argc < 3) {
-    std::fprintf(stderr, "usage: %s <exe> <png> [<png> ...]\n", argv[0]);
+    std::fprintf(stderr,
+                 "usage: %s <exe> [--version-info <a.b.c> <description> <original name>] "
+                 "<png> [<png> ...]\n",
+                 argv[0]);
     return 2;
   }
   const char* exe = argv[1];
+  int first_png = 2;
+  bool set_version = false;
+  VersionInfo version;
+  if (std::string(argv[2]) == "--version-info") {
+    if (argc < 7 || !ParseVersion(argv[3], version)) {
+      std::fprintf(stderr, "--version-info needs <a.b.c[.d]> <description> <original name>\n");
+      return 2;
+    }
+    version.description = Widen(argv[4]);
+    version.original = Widen(argv[5]);
+    set_version = true;
+    first_png = 6;
+  }
 
   std::vector<Png> pngs;
-  for (int i = 2; i < argc; ++i) {
+  for (int i = first_png; i < argc; ++i) {
     Png png;
     if (!ReadPng(argv[i], png)) {
       std::fprintf(stderr, "invalid PNG (max 256x256): %s\n", argv[i]);
@@ -89,9 +239,13 @@ int main(int argc, char** argv) {
 
   // Find the existing main icon group so Explorer and the taskbar pick ours.
   std::wstring group_name = L"#1";
+  // Languages of the existing version resource (VS_VERSION_INFO is id 1).
+  std::vector<WORD> version_langs;
   if (HMODULE mod = LoadLibraryExA(exe, nullptr, LOAD_LIBRARY_AS_DATAFILE)) {
     EnumResourceNamesW(mod, RT_GROUP_ICON, FirstGroupName,
                        reinterpret_cast<LONG_PTR>(&group_name));
+    EnumResourceLanguagesW(mod, RT_VERSION, MAKEINTRESOURCEW(1), CollectLanguage,
+                           reinterpret_cast<LONG_PTR>(&version_langs));
     FreeLibrary(mod);
   }
   LPCWSTR group_id =
@@ -143,6 +297,22 @@ int main(int argc, char** argv) {
                          static_cast<DWORD>(group.size()))) {
       std::fprintf(stderr, "UpdateResource(RT_GROUP_ICON) failed: %lu\n",
                    GetLastError());
+      EndUpdateResourceW(update, TRUE);
+      return 1;
+    }
+  }
+  if (set_version) {
+    constexpr WORD kEnglishUs = MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US);
+    // One version resource only: other languages' copies are removed.
+    for (WORD lang : version_langs) {
+      if (lang != kEnglishUs) {
+        UpdateResourceW(update, RT_VERSION, MAKEINTRESOURCEW(1), lang, nullptr, 0);
+      }
+    }
+    std::vector<BYTE> resource = BuildVersionResource(version);
+    if (!UpdateResourceW(update, RT_VERSION, MAKEINTRESOURCEW(1), kEnglishUs, resource.data(),
+                         static_cast<DWORD>(resource.size()))) {
+      std::fprintf(stderr, "UpdateResource(RT_VERSION) failed: %lu\n", GetLastError());
       EndUpdateResourceW(update, TRUE);
       return 1;
     }

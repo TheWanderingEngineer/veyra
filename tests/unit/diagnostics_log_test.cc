@@ -15,6 +15,11 @@ namespace {
 
 namespace fs = std::filesystem;
 
+// REL-007: at most 50 MB of logs in total. The rotated files and a full
+// current file stay well below it, leaving room for one session's growth.
+static_assert((kLogFilesKept + 1) * kLogRotateBytes <= 40ull * 1024 * 1024,
+              "rotated logs must leave room in the 50 MB budget");
+
 struct ScopedDir {
   fs::path path;
   ScopedDir() {

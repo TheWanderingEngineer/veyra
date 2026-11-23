@@ -646,7 +646,7 @@ void UpdateClient::SetAutoCheck(bool enabled) {
 void UpdateClient::Save() {
   if (state_path_.empty()) return;
   if (!update::WriteFileAtomically(state_path_, update::SerializeClientState(state_))) {
-    LOG(ERROR) << "update: cannot save " << state_path_;
+    LOG(ERROR) << "update: cannot save update.state";  // No path (REL-007).
   }
 }
 

@@ -18,6 +18,24 @@ TEST(UrlInput, VeyraAboutIsTheSettingsAboutSection) {
   EXPECT_EQ(ResolveNavigationInput("veyra://aboutx"), "veyra://aboutx");
 }
 
+// Covers: LIC-002 (Chromium's branded pages are replaced by Veyra's own)
+TEST(UrlInput, ChromePagesWithAVeyraEquivalentOpenVeyrasPage) {
+  EXPECT_EQ(ResolveNavigationInput("chrome://settings"), "veyra://settings/");
+  EXPECT_EQ(ResolveNavigationInput("chrome://settings/privacy"), "veyra://settings/");
+  EXPECT_EQ(ResolveNavigationInput("CHROME://Settings/"), "veyra://settings/");
+  EXPECT_EQ(ResolveNavigationInput("chrome://settings/help"), "veyra://settings/#about");
+  EXPECT_EQ(ResolveNavigationInput("chrome://help/"), "veyra://settings/#about");
+  EXPECT_EQ(ResolveNavigationInput("chrome://history/?q=x"), "veyra://history/");
+  EXPECT_EQ(ResolveNavigationInput("chrome://bookmarks"), "veyra://bookmarks/");
+  EXPECT_EQ(ResolveNavigationInput("chrome://downloads/"), "veyra://downloads/");
+  EXPECT_EQ(ResolveNavigationInput("chrome://newtab"), "veyra://newtab/");
+  EXPECT_EQ(ResolveNavigationInput("chrome://new-tab-page/"), "veyra://newtab/");
+  // No Veyra equivalent: Chromium's page.
+  EXPECT_EQ(ResolveNavigationInput("chrome://extensions/"), "chrome://extensions/");
+  EXPECT_EQ(ResolveNavigationInput("chrome://version"), "chrome://version");
+  EXPECT_EQ(ResolveNavigationInput("chrome://settingsx"), "chrome://settingsx");
+}
+
 TEST(UrlInput, EmptyAndWhitespace) {
   EXPECT_EQ(ResolveNavigationInput(""), "");
   EXPECT_EQ(ResolveNavigationInput("   \t "), "");

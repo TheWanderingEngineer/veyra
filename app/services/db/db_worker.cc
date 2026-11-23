@@ -186,7 +186,8 @@ void DbWorker::Run(std::string path, std::vector<Migration> migrations) {
                    : error.rfind("database is newer", 0) == 0 ? DbState::kNewer
                                                                : DbState::kUnavailable;
     health.detail = error.substr(0, 200);
-    log("cannot open " + path + ": " + error);
+    // REL-007: the file name only (the full path names the Windows user).
+    log("cannot open " + FileName(path) + ": " + error);
   }
   state_ = static_cast<int>(health.state);
   if (!in_memory) {

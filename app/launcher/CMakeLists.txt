@@ -35,11 +35,12 @@ set_target_properties(veyra_launcher PROPERTIES
 # Manifest: asInvoker (never elevate: Windows would otherwise treat
 # "veyra-setup-*.exe" as an installer and ask for admin rights, PLT-006),
 # per-monitor DPI awareness, Windows 10/11 compatibility. Then the same Fold
-# icon as veyra.exe (THM-012).
+# icon as veyra.exe (THM-012) and a Veyra version resource (LIC-002).
 add_custom_command(TARGET veyra_launcher POST_BUILD
   COMMAND mt.exe -nologo -manifest "${CMAKE_CURRENT_SOURCE_DIR}/veyra_launcher.manifest"
           "-outputresource:$<TARGET_FILE:veyra_launcher>;#1"
   COMMAND $<TARGET_FILE:veyra_set_icon> "$<TARGET_FILE:veyra_launcher>"
+          --version-info "${PROJECT_VERSION}" "Veyra" "veyra_launcher.exe"
           "${CMAKE_SOURCE_DIR}/branding/png/icon-fold-small-16.png"
           "${CMAKE_SOURCE_DIR}/branding/png/icon-fold-small-32.png"
           "${CMAKE_SOURCE_DIR}/branding/png/icon-fold-flat-256.png"

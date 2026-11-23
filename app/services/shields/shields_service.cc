@@ -561,7 +561,8 @@ void ShieldsService::LoadEngine(Kind kind, bool allow_cache) {
   for (const auto& [id, path] : inputs) {
     std::string text;
     if (!ReadFile(path, &text)) {
-      Log("shields: cannot read list " + id + " (" + path + ")");
+      // REL-007: no path (it names the Windows user).
+      Log("shields: cannot read list " + id);
       continue;
     }
     stats.list_bytes += text.size();

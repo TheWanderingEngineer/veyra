@@ -35,6 +35,15 @@ std::string ResolveNavigationInput(std::string_view text,
 // Used to keep typed URLs away from remote search suggestions (OMN-007).
 bool IsNavigationInput(std::string_view text);
 
+// LIC-002: the Veyra page that takes the place of a Chromium page with a
+// Veyra equivalent (chrome://settings[/...], chrome://help, chrome://history,
+// chrome://bookmarks, chrome://downloads, chrome://newtab): those say
+// "Chromium" and show Chrome's own settings. "" for every other URL,
+// including chrome:// pages without an equivalent (extensions, version, gpu).
+// Typed input (ResolveNavigationInput) and every tab navigation
+// (VeyraWindow::OnBeforeBrowse) use it.
+std::string VeyraPageForChromeUrl(std::string_view url);
+
 // application/x-www-form-urlencoded style encoding of a query component.
 std::string EncodeQueryComponent(std::string_view text);
 
