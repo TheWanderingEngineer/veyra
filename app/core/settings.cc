@@ -11,6 +11,15 @@
 
 namespace veyra {
 
+namespace {
+std::string& RootOfRun() {
+  static std::string root;
+  return root;
+}
+}  // namespace
+
+const std::string& RunUserDataRoot() { return RootOfRun(); }
+
 void CleanChromiumProfileFiles(const std::string& profile_dir) {
   if (profile_dir.empty()) return;
   const std::filesystem::path dir = std::filesystem::u8path(profile_dir);
@@ -66,6 +75,7 @@ void ConfigureCefSettings(CefSettings& settings,
 #endif
     while (root.size() > 3 && root.back() == kSep) root.pop_back();
     CefString(&settings.root_cache_path) = root;
+    RootOfRun() = root;
     // The Default profile is the global request context (PRF-001). Other
     // profiles live in sibling directories under the same root, each with
     // its own request context (app/core/profile_hub.h, ADR-0011).

@@ -1,7 +1,8 @@
 # reliability bridge
 
-Reliability and diagnostics of one profile (REL-002, REL-003, REL-004, REL-005, REL-007, REL-009, SES-010):
-database health, daily local backups and restoring one, crash reports and the log file
+Reliability and diagnostics of one profile (REL-002, REL-003, REL-004, REL-005, REL-007, REL-009, SES-005, SES-010):
+database health, daily local backups and restoring one, crash reports and the log file, plus the app-wide hardware
+acceleration switch (`app/core/gpu_crashes.h`)
 (`app/features/reliability/`, rules in `core/maintenance.h`; backups and restore in `app/services/db/recovery.h`,
 health in `app/services/db/health.h`). Shown in the System section of `veyra://settings/#system`
 (`ui/src/pages/settings/SystemSection.svelte`, data layer `systemApi.ts`). Details: `docs/DIAGNOSTICS.md`.
@@ -15,10 +16,11 @@ Every command is refused for private-window callers (403): private windows write
 | `reliability.restore` | `{db: DbFile, backup: BackupName}` | `{ok: true, restartRequired: true}` | sidebar, `veyra://settings` |
 | `reliability.cancelRestore` | `{db: DbFile}` | `{ok: true}` | sidebar, `veyra://settings` |
 | `reliability.openFolder` | `{folder: "backups" \| "crashes" \| "logs"}` | `{ok: true}` | sidebar, `veyra://settings` |
+| `reliability.setHardwareAcceleration` | `{enabled: boolean}` | `{ok: true, restartRequired}` (500 if the file cannot be written) | `veyra://settings` |
 
 | Event | Data | When |
 |---|---|---|
-| `reliability.changed` | `{}` | after maintenance, a scheduled or cancelled restore, and every health change of one of the profile's databases (opened, damaged, disk full, disk ok). Re-read the status. |
+| `reliability.changed` | `{}` | after maintenance, a scheduled or cancelled restore, a GPU process crash or a change of the hardware acceleration setting (in every profile), and every health change of one of the profile's databases (opened, damaged, disk full, disk ok). Re-read the status. |
 
 Types:
 
@@ -28,7 +30,10 @@ Types:
   name) or 409 (not found, or the copy does not pass `quick_check`).
 - `Status = {databases: Db[], lastRunMs, lastCheckMs, lastCheckOk, backupProblem: string, backupsKept: 7,
   diskFull: boolean, crashReports: {enabled, count, newestMs, sizeBytes, uploads: false},
-  logs: {sizeBytes, urlsRedacted}}`. Times are ms since the epoch (0: never).
+  logs: {sizeBytes, urlsRedacted}, hardwareAcceleration: {enabled, activeThisRun, restartRequired, crashesThisRun}}`.
+  Times are ms since the epoch (0: never). `hardwareAcceleration` is app-wide (SES-005): `enabled` is the saved
+  choice (`<user data root>/Veyra/gpu.txt`, applied at the next start as `--disable-gpu`), `activeThisRun` is false
+  when this run started with `--disable-gpu`, `crashesThisRun` counts GPU process restarts since start.
 - `Db = {file, label, sizeBytes, state: "ok" | "unavailable" | "damaged" | "newer" | "closed", detail, diskFull,
   restoredFromMs, autoRestored, pendingRestore, backups: {name, timeMs, sizeBytes}[]}` (backups newest first).
   `closed`: no feature has the file open right now. `damaged` also when the last `quick_check` failed.
@@ -45,4 +50,6 @@ Notes:
   `--veyra-reliability-test` it only resolves the folder.
 - The notice bar messages (database restored / could not be opened / damaged with "Restore backup", disk full)
   are not bridge events: the feature shows them through `FeatureHost::ShowNotice` in the profile's most recently
-  active normal window, once per run each.
+  active normal window, once per run each. The GPU notice ("Veyra's graphics process keeps crashing" with
+  **Turn off hardware acceleration**, after 3 GPU crashes, SES-005) is app-wide: `VeyraWindow::ShowAppNotice` puts it
+  in the most recently active window of any profile, once per run.

@@ -129,6 +129,12 @@ class VeyraWindow : public CefWindowDelegate,
   // True for the in-memory context of private windows (or any off-the-record
   // context): non-global with an empty cache path.
   static bool IsPrivateContext(CefRefPtr<CefRequestContext> context);
+  // App-wide notices (SES-005: the GPU process keeps crashing): shown in the
+  // notice bar of the most recently active window of any profile, private
+  // windows included (copies in other windows are dropped). False if no
+  // window can show it.
+  static bool ShowAppNotice(const Notice& notice);
+  static void HideAppNotice(const std::string& id);
 
   // CefWindowDelegate
   void OnWindowCreated(CefRefPtr<CefWindow> window) override;

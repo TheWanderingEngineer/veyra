@@ -8,8 +8,8 @@
 
 | Status | Rows |
 |---|---|
-| Planned | 302 |
-| In Progress | 225 |
+| Planned | 300 |
+| In Progress | 227 |
 | Implemented | 1 (PLT-001, Windows-only) |
 | Tested | 0 |
 | Experimental · Blocked · Won't Do | 2 (Blocked: UI-030, OSW-006) |
@@ -376,7 +376,7 @@
 | SES-002 | P0 | Atomic session writes, 3 snapshots | In Progress | Win, Mac | tests/unit/session_store_test.cc | Win: one SQLite transaction per save, last 3 snapshots kept. Mac: not compiled |
 | SES-003 | P0 | Restore after unclean exit | In Progress | Win, Mac | tests/unit/session_store_test.cc | Win: unclean-exit marker; NTP offers restore, or silent restore with "continue". Mac: not compiled |
 | SES-004 | P0 | Renderer crash page | In Progress | Win, Mac | --veyra-self-test (crashed-page, crashed-retry); tests/unit/error_pages_test.cc | Win: crashed-tab page with Reload, other tabs unaffected. Mac: not compiled |
-| SES-005 | P0 | GPU process crash handling | Planned | Win, Mac | — |  |
+| SES-005 | P0 | GPU process crash handling | In Progress | Win, Mac | tests/unit/gpu_crashes_test.cc; tests/reliability/reliability_e2e.ps1 (--veyra-reliability-test: gpu-crash-counted, gpu-offer-notice, gpu-off-after-restart) | Win: GPU restarts counted (OnBeforeChildProcessLaunch); 3rd crash offers Turn off hardware acceleration (--disable-gpu at next start, Settings > System switch); real crashes via chrome://gpucrash. Mac: not compiled |
 | SES-006 | P0 | Hung page dialog | Planned | Win, Mac | — |  |
 | SES-007 | P1 | Crash-loop Safe Mode | Planned | Win, Mac | — |  |
 | SES-008 | P1 | Form data restoration | Planned | Win, Mac | — |  |
@@ -899,7 +899,7 @@
 | REL-001 | P0 | No data loss; durable writes | In Progress | Win, Mac | tests/unit/database_test.cc | SQLite transactions (WAL) for every store; UI acknowledgement after commit not audited |
 | REL-002 | P0 | Periodic SQLite integrity check | Planned | Win, Mac | — |  |
 | REL-003 | P0 | Daily local DB backups | Planned | Win, Mac | — |  |
-| REL-004 | P0 | Graceful degradation of services | Planned | Win, Mac | — |  |
+| REL-004 | P0 | Graceful degradation of services | In Progress | Win, Mac | tests/reliability/reliability_e2e.ps1 (shields-update-failed, shields-no-notice, shields-browsing-works); tests/unit/shields_list_update_test.cc | Win: failed Shields list update keeps last good copy, error only in Shields settings, no notice, browsing unaffected; sync/AI/translation not built yet. Mac: not compiled |
 | REL-005 | P0 | Startup survives unreadable databases | In Progress | Win, Mac | tests/unit/profiles_store_test.cc (corrupted file) | Win: features answer "unavailable" if their DB fails to open; profiles.db recovers from corruption; no recovery prompt |
 | REL-006 | P1 | Crash-free sessions at least 99.5% | Planned | Win, Mac | — |  |
 | REL-007 | P0 | Redacted, rotated local logging | Planned | Win, Mac | — |  |

@@ -10,7 +10,11 @@
 // veyra_window_errors.cc) with Reload. The rest of the browser keeps
 // working meanwhile. The debug log names the tab id only, never its URL.
 //
-// Covers: SES-006, REL-004, REL-005, REL-009 (feature notices)
+// App-wide notices (ShowAppNotice, SES-005: the GPU process keeps crashing,
+// app/core/gpu_crashes.h) go to the most recently active window of any
+// profile.
+//
+// Covers: SES-005, SES-006, REL-004, REL-005, REL-009 (feature notices)
 
 #include <algorithm>
 
@@ -48,6 +52,28 @@ void VeyraWindow::ShowNotice(WindowNotice notice) {
                  notices_.end());
   notices_.push_back(std::move(notice));
   UpdateNoticeBar();
+}
+
+// static
+bool VeyraWindow::ShowAppNotice(const Notice& notice) {
+  CEF_REQUIRE_UI_THREAD();
+  VeyraWindow* best = nullptr;
+  for (VeyraWindow* w : LiveWindows()) {
+    if (!w->window_ || w->closing_) continue;
+    if (!best || w->last_active_seq_ > best->last_active_seq_) best = w;
+  }
+  if (!best) return false;
+  for (VeyraWindow* w : LiveWindows()) {
+    if (w != best) w->HideNotice(notice.id);
+  }
+  best->ShowNotice({notice.id, notice.text, notice.actions, 0});
+  return true;
+}
+
+// static
+void VeyraWindow::HideAppNotice(const std::string& id) {
+  CEF_REQUIRE_UI_THREAD();
+  for (VeyraWindow* w : LiveWindows()) w->HideNotice(id);
 }
 
 void VeyraWindow::HideNotice(const std::string& id) {

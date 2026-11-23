@@ -9,6 +9,7 @@
 #include "app/services/diagnostics/log_files.h"
 
 #include "app/core/basics_selftest.h"
+#include "app/core/gpu_crashes.h"
 #include "app/core/profile_hub.h"
 #include "app/core/perf_markers.h"
 #include "app/core/profile_picker.h"
@@ -176,6 +177,11 @@ void VeyraApp::OnBeforeCommandLineProcessing(
 
   // SEC-003 / TST-003: remote debugging only in test builds, on request.
   ApplyTestHookSwitches(command_line);
+
+  // SES-005: --disable-gpu when the user turned hardware acceleration off
+  // (Settings > System, or the notice after repeated GPU crashes). Software
+  // rendering; the GPU process stays sandboxed.
+  gpu::ApplyStartupSwitches(command_line);
 
   // Privacy defaults that are safe to set in Phase 1 (PRIV-001, PRIV-004).
   // Each one is a switch understood by Chromium; none weakens security.
@@ -360,6 +366,7 @@ CefRefPtr<CefClient> VeyraApp::GetDefaultClient() {
 void VeyraApp::OnBeforeChildProcessLaunch(
     CefRefPtr<CefCommandLine> command_line) {
   AppendShieldsChildSwitches(command_line);  // PRIV-013 (renderers)
+  gpu::OnChildProcessLaunch(command_line);   // SES-005 (GPU restarts)
 }
 
 bool VeyraApp::OnAlreadyRunningAppRelaunch(
