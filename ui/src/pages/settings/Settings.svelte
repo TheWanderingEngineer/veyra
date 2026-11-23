@@ -4,6 +4,7 @@
   import { onMount, tick } from 'svelte';
   import { api, isMock, type NtpConfig, type Pref, type PrefValue, type Startup, type StartupMode, type Version } from './api';
   import { applyTheme, themeFromChange, THEMES, type ThemeName } from '../../lib/theme';
+  import StatePanel from '../../components/feedback/StatePanel.svelte';
 
   // ------------------------------------------------------------------ search index
 
@@ -85,8 +86,8 @@
   let ntp: NtpConfig | null = $state(null);
   let version: Version | null = $state(null);
   let loadError = $state('');
-  let status = $state('');
-  let statusIsError = $state(false);
+  /** True once prefs, startup and new tab options answered (UI-009: "not available" only after that, not while loading). */
+  let settled = $state(false);
 
   const pref = (key: string) => prefs.get(key);
   const theme = $derived((pref('appearance.theme')?.value as ThemeName | undefined) ?? 'system');
@@ -94,12 +95,12 @@
   const downloadsAsk = $derived(pref('downloads.askWhere'));
   const bookmarksBar = $derived(pref('bookmarks.showBar'));
 
-  let statusTimer: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * Results and failures of changes, for this page and its sections: a toast (UI-031, lib/toast.ts). Imported on
+   * first use (page JS budget); the lazily loaded sections that import it already have it by then.
+   */
   function say(message: string, error = false): void {
-    status = message;
-    statusIsError = error;
-    clearTimeout(statusTimer);
-    statusTimer = setTimeout(() => (status = ''), error ? 8000 : 4000);
+    void import('../../lib/toast').then((t) => t.toast(message, error ? { kind: 'error' } : undefined));
   }
   const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -138,12 +139,14 @@
       prefs = all.prefs;
       const t = all.prefs.get('appearance.theme');
       if (t) applyTheme(t.value);
+      loadError = '';
     } catch (e) {
       loadError = message(e);
     }
   }
   const loadStartup = () => api.startup().then((s) => (startup = s), () => (startup = null));
   const loadNtp = () => api.newtab().then((c) => (ntp = c), () => (ntp = null));
+  const loadBase = () => Promise.allSettled([loadPrefs(), loadStartup(), loadNtp()]).then(() => (settled = true));
   const loadVersion = () => api.version().then((v) => (version = v), () => (version = null));
 
   // The Profiles section is a lazy chunk (page JS budget), loaded with the data so deep links land right.
@@ -177,7 +180,7 @@
         void loadNtp();
       }
     });
-    void Promise.allSettled([loadPrefs(), loadStartup(), loadNtp(), loadVersion(), loadProfiles(), loadPrivacy(), loadMemory()]).then(scrollToHash);
+    void Promise.allSettled([loadBase(), loadVersion(), loadProfiles(), loadPrivacy(), loadMemory()]).then(scrollToHash);
   });
 
   // ------------------------------------------------------------------ startup
@@ -308,8 +311,21 @@
 
   <main>
     {#if isMock}<p class="note">Development mock: changes are not saved.</p>{/if}
-    {#if loadError}<p class="note warning" role="alert">Settings could not be loaded: {loadError}</p>{/if}
-    {#if nothingFound}<p class="empty">No settings match “{query.trim()}”.</p>{/if}
+    {#if loadError}
+      <div class="card note">
+        <div class="row"><StatePanel compact kind="error" title="Settings could not be loaded: {loadError}" action={{ label: 'Try again', run: loadBase }} /></div>
+      </div>
+    {/if}
+    {#if nothingFound}<StatePanel glyph="M11 5a6 6 0 1 0 0 12a6 6 0 1 0 0-12zM15.5 15.5L20 20" title="No settings match “{query.trim()}”" text="Try another word, such as theme, cookies or downloads." />{/if}
+    <!-- UI-009: a lazily loaded section shows a (delayed) loading row, not an empty space under its heading. -->
+    {#snippet pending()}<div class="card"><div class="row"><StatePanel kind="loading" compact /></div></div>{/snippet}
+    {#snippet unavailable(title: string, retry?: () => unknown)}
+      {#if settled}
+        <StatePanel compact kind="error" {title} action={retry && { label: 'Try again', run: retry }} />
+      {:else}
+        <StatePanel compact kind="loading" />
+      {/if}
+    {/snippet}
 
     <!-- ============================================================ Profiles: the whole section is Profiles.svelte -->
     {#if Profiles && show('profiles')}<Profiles {say} />{/if}
@@ -358,7 +374,7 @@
     {#if show('search')}
       <section id="search" aria-labelledby="search-title">
         <h2 id="search-title">Search</h2>
-        {#if Search}<Search {say} />{/if}
+        {#if Search}<Search {say} />{:else}{@render pending()}{/if}
       </section>
     {/if}
 
@@ -398,7 +414,7 @@
                   </div>
                 {/if}
               {:else}
-                <p class="hint">Startup options are not available.</p>
+                {@render unavailable('Startup options are not available.', loadStartup)}
               {/if}
             </div>
           {/if}
@@ -412,7 +428,7 @@
         <h2 id="newtab-title">New tab page</h2>
         <div class="card">
           {#if !ntp}
-            <div class="row"><p class="hint">New tab page options are not available.</p></div>
+            <div class="row">{@render unavailable('New tab page options are not available.', loadNtp)}</div>
           {:else}
             {#if show('ntp-style')}
               <div class="row" id="ntp-style">
@@ -468,7 +484,7 @@
     {#if show('privacy')}
       <section id="privacy" aria-labelledby="privacy-title">
         <h2 id="privacy-title">Privacy and security</h2>
-        {#if Privacy}<Privacy {say} {show} />{/if}
+        {#if Privacy}<Privacy {say} {show} />{:else}{@render pending()}{/if}
       </section>
     {/if}
 
@@ -476,7 +492,7 @@
     {#if show('shields')}
       <section id="shields" aria-labelledby="shields-title">
         <h2 id="shields-title">Shields</h2>
-        {#if Shields}<Shields />{/if}
+        {#if Shields}<Shields />{:else}{@render pending()}{/if}
       </section>
     {/if}
 
@@ -486,7 +502,7 @@
         <h2 id="downloads-title">Downloads</h2>
         <div class="card">
           {#if !downloadsDir && !downloadsAsk}
-            <div class="row"><p class="hint">Download options are not available in this build.</p></div>
+            <div class="row">{@render unavailable('Download options are not available in this build.')}</div>
           {/if}
           {#if downloadsDir && show('download-folder')}
             <div class="row" id="download-folder">
@@ -516,7 +532,7 @@
     {#if show('updates')}
       <section id="updates" aria-labelledby="updates-title">
         <h2 id="updates-title">Updates</h2>
-        {#if Updates}<Updates {say} />{/if}
+        {#if Updates}<Updates {say} />{:else}{@render pending()}{/if}
       </section>
     {/if}
 
@@ -538,11 +554,6 @@
     {/if}
   </main>
 </div>
-
-{#if status}
-  <p class="toast" class:error={statusIsError}>{status}</p>
-{/if}
-<p class="sr-only" role="status" aria-live="polite">{status}</p>
 
 <style>
   header {
@@ -692,7 +703,6 @@
     font-weight: var(--weight-medium);
   }
   .note,
-  .empty,
   :global(.hint) {
     margin: 0;
     color: var(--text-secondary);
@@ -703,13 +713,8 @@
   .note {
     margin-top: var(--space-4);
   }
-  .note.warning,
   :global(#default .error) {
     color: var(--warning);
-  }
-  .empty {
-    padding: var(--space-6) 0;
-    text-align: center;
   }
   .mono {
     overflow-wrap: anywhere;
@@ -979,24 +984,6 @@
     margin-top: var(--space-4);
   }
 
-  .toast {
-    position: fixed;
-    bottom: var(--space-5);
-    left: 50%;
-    max-width: min(560px, calc(100vw - 32px));
-    margin: 0;
-    padding: var(--space-2) var(--space-4);
-    transform: translateX(-50%);
-    border-radius: var(--radius-md);
-    background: var(--text-primary);
-    color: var(--bg);
-    font-size: var(--text-md);
-    box-shadow: 0 8px 24px rgb(0 0 0 / 0.2);
-  }
-  .toast.error {
-    background: var(--warning);
-    color: var(--surface);
-  }
   .sr-only {
     position: absolute;
     width: 1px;

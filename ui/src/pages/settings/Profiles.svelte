@@ -5,6 +5,7 @@
   import { onMount, tick } from 'svelte';
   import { api, onPageEvent } from './api';
   import Avatar, { avatarText } from '../../components/profiles/Avatar.svelte';
+  import StatePanel from '../../components/feedback/StatePanel.svelte';
   import {
     avatarError,
     COLOR_NAMES,
@@ -139,7 +140,13 @@
   <h2 id="profiles-title">Profiles</h2>
   <div class="card">
     {#if !list}
-      <div class="row"><p class="hint">{unavailable ? 'Profiles are not available in this build.' : 'Loading profiles…'}</p></div>
+      <div class="row">
+        {#if unavailable}
+          <StatePanel compact kind="error" title="Profiles are not available in this build." />
+        {:else}
+          <StatePanel compact kind="loading" title="Loading profiles…" />
+        {/if}
+      </div>
     {:else}
       <ul class="profiles" id="profile-list" aria-label="Profiles">
         {#each list.profiles as p, i (p.id)}

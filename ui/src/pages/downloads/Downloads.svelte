@@ -14,12 +14,14 @@
     type Download,
   } from '../../components/downloads/model';
   import { hostOf } from '../../lib/url';
+  import { toast } from '../../lib/toast';
+  import StatePanel from '../../components/feedback/StatePanel.svelte';
+  import { GLYPH } from '../../components/feedback/glyphs';
 
   let query = $state('');
   let items: Download[] = $state.raw([]);
   let loading = $state(true);
   let error = $state('');
-  let status = $state('');
   let pendingOpen: Download | null = $state(null);
 
   let searchInput: HTMLInputElement;
@@ -97,16 +99,17 @@
 
   // ------------------------------------------------------------------ actions
 
-  async function run(action: () => Promise<unknown>, done: string): Promise<void> {
+  /** Results and failures are toasts (UI-031); `done` is left out where the result shows by itself (a file opens). */
+  async function run(action: () => Promise<unknown>, done?: string): Promise<void> {
     try {
       await action();
-      status = done;
+      if (done) toast(done);
     } catch (e) {
       if (e instanceof PageBridgeError && e.code === 410) {
-        status = 'The file was moved or deleted';
+        toast('The file was moved or deleted', { kind: 'error' });
         scheduleReload(0);
       } else {
-        status = `Failed: ${e instanceof Error ? e.message : String(e)}`;
+        toast(`Failed: ${e instanceof Error ? e.message : String(e)}`, { kind: 'error' });
       }
     }
   }
@@ -120,14 +123,14 @@
       });
       return;
     }
-    void run(() => api.open(d.id), `Opening ${d.fileName}`);
+    void run(() => api.open(d.id));
   }
 
   // The submit event is synchronous (the dialog's close event can lag in a background tab).
   function onDialogSubmit(e: SubmitEvent): void {
     const d = pendingOpen;
     if (d && (e.submitter as HTMLButtonElement | null)?.value === 'open') {
-      void run(() => api.open(d.id, true), `Opening ${d.fileName}`);
+      void run(() => api.open(d.id, true));
     }
   }
 
@@ -177,14 +180,17 @@
 
 <main>
   {#if isMock}<p class="note">Development mock: data is fake.</p>{/if}
-  {#if error}<p class="note warning" role="alert">{error}</p>{/if}
+  <!-- UI-009: a failed refresh over downloads already shown is a note; an empty list gets a designed state. -->
+  {#if error && visible.length}<p class="note warning" role="alert">{error}</p>{/if}
 
   {#if loading}
-    <p class="empty">Loading…</p>
+    <StatePanel kind="loading" title="Loading downloads…" />
   {:else if visible.length === 0 && error}
-    <p class="empty">Downloads could not be loaded. <button class="button" type="button" onclick={() => load()}>Try again</button></p>
+    <StatePanel kind="error" title="Downloads could not be loaded" text={error} action={{ label: 'Try again', run: () => load() }} />
+  {:else if visible.length === 0 && query.trim()}
+    <StatePanel glyph={GLYPH.search} title="No downloads match “{query.trim()}”" text="Search looks at file names and addresses." />
   {:else if visible.length === 0}
-    <p class="empty">{query.trim() ? `No downloads match “${query.trim()}”.` : 'Files you download appear here.'}</p>
+    <StatePanel glyph={GLYPH.download} title="No downloads yet" text="Files you download appear here." />
   {:else}
     {#each groups as g (g.start)}
       <section class="day" aria-labelledby="day-{g.start}">
@@ -239,7 +245,7 @@
                   <button class="button small" type="button" onclick={() => run(() => api.retry(d.id), 'Downloading again')}>Retry</button>
                 {/if}
                 {#if openable(d)}
-                  <button class="button small" type="button" onclick={() => run(() => api.showInFolder(d.id), 'Showing in folder')}>Show in folder</button>
+                  <button class="button small" type="button" onclick={() => run(() => api.showInFolder(d.id))}>Show in folder</button>
                 {/if}
                 {#if !isActive(d)}
                   <button class="icon-button" type="button" aria-label="Remove {d.fileName} from the list" title="Remove from list" onclick={() => remove(d)}>
@@ -270,8 +276,6 @@
     </form>
   {/if}
 </dialog>
-
-<p class="visually-hidden" role="status" aria-live="polite">{status}</p>
 
 <style>
   header {
@@ -375,16 +379,11 @@
   }
 
   .note,
-  .empty,
   .hint {
     color: var(--text-secondary);
   }
   .note.warning {
     color: var(--warning);
-  }
-  .empty {
-    padding: var(--space-6) 0;
-    text-align: center;
   }
 
   .day {
@@ -560,15 +559,6 @@
     gap: var(--space-2);
     margin-top: var(--space-4);
   }
-  .visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
   @media (max-width: 560px) {
     .bar {
       flex-wrap: wrap;

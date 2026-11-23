@@ -10,6 +10,7 @@
   let items: Download[] = $state.raw([]);
   let confirming: number | null = $state(null);
   let message = $state('');
+  let loaded = $state(false);
   let panel: HTMLElement;
 
   async function load(): Promise<void> {
@@ -18,6 +19,7 @@
     } catch (e) {
       message = `Could not load downloads (${String(e)})`;
     }
+    loaded = true;
   }
 
   $effect(() => {
@@ -83,6 +85,9 @@
           </span>
         {/if}
       </li>
+    {:else}
+      <!-- UI-009: the last recent download was removed meanwhile; the panel says so instead of being blank. -->
+      {#if loaded && !message}<li class="none">No recent downloads</li>{/if}
     {/each}
   </ul>
   {#if message}<p class="msg" role="alert">{message}</p>{/if}
@@ -113,6 +118,9 @@
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+  .none {
+    color: var(--text-secondary);
   }
   li {
     display: grid;

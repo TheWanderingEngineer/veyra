@@ -8,8 +8,8 @@
 
 | Status | Rows |
 |---|---|
-| Planned | 287 |
-| In Progress | 240 |
+| Planned | 285 |
+| In Progress | 242 |
 | Implemented | 1 (PLT-001, Windows-only) |
 | Tested | 0 |
 | Experimental · Blocked · Won't Do | 2 (Blocked: UI-030, OSW-006) |
@@ -707,7 +707,7 @@
 | UI-006 | P0 | Consistent Windows/macOS experience | Planned | Win, Mac | — |  |
 | UI-007 | P1 | Mica/Acrylic/vibrancy with fallback | Planned | Win, Mac | — |  |
 | UI-008 | P1 | Density options; Compact default | Planned | Win, Mac | — |  |
-| UI-009 | P0 | Designed empty/loading/error states | Planned | Win, Mac | — |  |
+| UI-009 | P0 | Designed empty/loading/error states | In Progress | Win, Mac | ui/tests/statepanel.test.mjs; manual CDP screenshots of a dev build (history, downloads, bookmarks, settings, site settings) | Win: one StatePanel (ui/src/components/feedback/StatePanel.svelte: glyph, title, one line, one action; compact row form) on history, downloads, bookmarks manager, settings (lazy sections, startup/new tab/downloads/profiles/search/shields/updates/memory/history rows, no search match), site settings; loading shows only after 150 ms (CSS); failed loads offer Try again; palette says when commands fail; native bookmarks bar hint. New tab page keeps hiding failed widgets. Mac: not compiled |
 
 ## 22.2 Themes
 
@@ -792,7 +792,7 @@
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
 | UI-030 | P0 | OS notification center delivery | Blocked | Win, Mac | — | Notification API and Chromium's permission prompt work; stock CEF's toast bridge carries Chromium's identity (chrome_elf), see `docs/KNOWN_GAPS.md` #10 |
-| UI-031 | P0 | Consistent non-blocking toasts | Planned | Win, Mac | — |  |
+| UI-031 | P0 | Consistent non-blocking toasts | In Progress | Win, Mac | ui/tests/toast.test.mjs; manual CDP check of a dev build (position, focus kept, Undo, expiry, live region, sidebar tab menu) | Win: one Toaster (ui/src/lib/toast.ts + ui/src/components/feedback/Toaster.svelte, lazy chunk) bottom right on internal pages and in the sidebar: auto-dismiss 4 s / 8 s (errors, Undo), pauses on hover/focus/hidden page, at most 3, one action button, polite live region, never takes focus, reduced motion; used by settings, site settings, new tab, bookmarks manager (Undo, Ctrl+Z), history, downloads, tab menu (Copy link, Bookmark with Undo). Native hung-page notice bar unchanged. Mac: not compiled |
 | UI-032 | P0 | Tab-modal JavaScript dialogs | In Progress | Win, Mac | — | Win: Chromium's tab-modal dialogs ("<origin> says", drawn inside the tab, sidebar and other tabs usable); "Block dialogs from this page" in the page menu and command `page.toggleDialogs` instead of a checkbox in the dialog |
 | UI-033 | P1 | Do not disturb for notifications | Planned | Win, Mac | — |  |
 

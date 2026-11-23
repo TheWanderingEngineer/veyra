@@ -2,10 +2,12 @@
   // Tab context menu (TAB-006) and group menu with its name/color editor (GRP-001, GRP-005), loaded on first use
   // (lazy chunk). WAI-ARIA menu pattern like the main menu: Up/Down/Home/End move, Enter/Space activate, Esc closes
   // (or leaves the "Add to group" list), Tab or a click elsewhere closes. Every action is a core bridge command
-  // (ui/BRIDGE.md 3.1); "Bookmark" uses bookmarks.add (docs/bridge/bookmarks.md).
+  // (ui/BRIDGE.md 3.1); "Bookmark" uses bookmarks.add (docs/bridge/bookmarks.md). "Copy link" and "Bookmark" confirm
+  // with a toast (UI-031; Bookmark with Undo).
   import { tick } from 'svelte';
   import { call, send, ui } from '../lib/store.svelte';
   import { paintGroupColors } from '../lib/groupColor';
+  import { toast as notify } from '../lib/toast';
   import { hostOf } from '../lib/url';
   import { GROUP_COLORS, type GroupColor, type Tab, type TabGroup } from '../lib/types';
 
@@ -78,6 +80,17 @@
       document.execCommand('copy');
       field.remove();
     }
+    notify('Link copied');
+  }
+
+  async function bookmark(t: Tab) {
+    try {
+      const bid = ((await call('bookmarks.add', { url: t.url, title: label(t) })) as { id?: unknown })?.id;
+      const undo = () => call('bookmarks.remove', { ids: [bid] }).catch(() => {});
+      notify('Bookmarked', { action: typeof bid === 'number' ? { label: 'Undo', run: undo } : undefined });
+    } catch (e) {
+      notify(`Could not bookmark the page (${e instanceof Error ? e.message : String(e)})`, { kind: 'error' });
+    }
   }
 
   function showGroups(): void {
@@ -104,7 +117,7 @@
       null,
       {
         label: 'Bookmark',
-        run: () => call('bookmarks.add', { url: t.url, title: label(t) }).catch((e: unknown) => console.warn('[veyra]', e)),
+        run: () => bookmark(t),
         disabled: !/^https?:/i.test(t.url),
       },
       { label: 'Copy link', run: () => copyLink(t.url) },

@@ -8,6 +8,9 @@
   import './panel.css';
   import { api, isMock } from './api';
   import { applyTheme, themeFromChange } from '../../lib/theme';
+  import { toast } from '../../lib/toast';
+  import StatePanel from '../../components/feedback/StatePanel.svelte';
+  import { GLYPH } from '../../components/feedback/glyphs';
   import {
     formatBytes,
     go,
@@ -36,15 +39,9 @@
     }
   })();
 
+  /** Why the list or the site could not be loaded. Results and failures of changes are toasts (UI-031). */
   let error = $state('');
-  let status = $state('');
-  let statusTimer: ReturnType<typeof setTimeout> | undefined;
-  function say(text: string, isError = false): void {
-    status = text;
-    if (isError) error = text;
-    clearTimeout(statusTimer);
-    statusTimer = setTimeout(() => (status = ''), isError ? 8000 : 4000);
-  }
+  const say = (text: string, isError = false) => void toast(text, isError ? { kind: 'error' } : undefined);
 
   // ------------------------------------------------------------------ list
 
@@ -188,7 +185,8 @@
 
 <main class="pv">
   {#if isMock}<p class="hint">Development mock: changes are not saved.</p>{/if}
-  {#if error}<p class="hint error" role="alert">{error}</p>{/if}
+  <!-- A failed refresh over data already shown; a first load that failed is the error state below (UI-009). -->
+  {#if error && (origin ? site : sites)}<p class="hint error" role="alert">{error}</p>{/if}
 
   {#if origin}
     {#if site}
@@ -255,8 +253,10 @@
           </div>
         {/if}
       </div>
-    {:else if !error}
-      <p class="hint">Loading…</p>
+    {:else if error}
+      <StatePanel kind="error" glyph={GLYPH.sites} title="The settings of {origin} could not be loaded" text={error} action={{ label: 'Try again', run: load }} />
+    {:else}
+      <StatePanel kind="loading" />
     {/if}
   {:else}
     <h3 id="sites">Sites with data or exceptions</h3>
@@ -265,8 +265,22 @@
         <input class="field" type="search" placeholder="Filter sites" aria-label="Filter sites" value={filter} oninput={(e) => (filter = e.currentTarget.value)} />
         <button class="button" type="button" disabled={!sites || totalCookies === 0} onclick={clearAll}>{confirmAll ? 'Click again to delete all' : 'Delete all data'}</button>
       </div>
-      {#if sites && shown.length === 0}
-        <div class="row"><p class="hint">{sites.length === 0 ? 'No site has stored cookies or has exceptions.' : 'No site matches.'}</p></div>
+      {#if !sites}
+        <div class="row">
+          {#if error}
+            <StatePanel compact kind="error" title="Sites could not be loaded: {error}" action={{ label: 'Try again', run: load }} />
+          {:else}
+            <StatePanel compact kind="loading" />
+          {/if}
+        </div>
+      {:else if shown.length === 0}
+        <div class="row">
+          {#if sites.length === 0}
+            <StatePanel compact glyph={GLYPH.sites} title="No site has stored cookies or has exceptions." />
+          {:else}
+            <StatePanel compact glyph={GLYPH.search} title="No site matches “{filter.trim()}”." />
+          {/if}
+        </div>
       {/if}
       {#each shown as s (s.site)}
         <div class="row">
@@ -297,14 +311,12 @@
             </select>
           </div>
         {/each}
-      {:else}
-        <div class="row"><p class="hint">Loading…</p></div>
+      {:else if !error}
+        <div class="row"><StatePanel compact kind="loading" /></div>
       {/if}
     </div>
   {/if}
 </main>
-
-{#if status}<p class="toast" class:error={status === error}>{status}</p>{/if}
 
 <style>
   header {
@@ -365,22 +377,5 @@
   }
   .note {
     margin-top: var(--space-3);
-  }
-  .toast {
-    position: fixed;
-    bottom: var(--space-5);
-    left: 50%;
-    max-width: min(560px, calc(100vw - 32px));
-    margin: 0;
-    padding: var(--space-2) var(--space-4);
-    transform: translateX(-50%);
-    border-radius: var(--radius-md);
-    background: var(--text-primary);
-    color: var(--bg);
-    box-shadow: 0 8px 24px rgb(0 0 0 / 0.2);
-  }
-  .toast.error {
-    background: var(--warning);
-    color: var(--surface);
   }
 </style>

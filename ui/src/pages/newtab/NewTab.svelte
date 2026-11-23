@@ -30,6 +30,7 @@
   import Glyph from './Glyph.svelte';
   import SearchBox from './SearchBox.svelte';
   import Tiles, { type TileItem } from './Tiles.svelte';
+  import { raiseToasts, toast } from '../../lib/toast';
 
   let config = $state<Config>(defaultConfig());
   let ready = $state(false);
@@ -46,7 +47,6 @@
   let ShortcutEditor = $state.raw<typeof import('./ShortcutDialog.svelte').default | null>(null);
   let RestoreAction = $state.raw<typeof import('./SessionRestore.svelte').default | null>(null);
   let ClosedWidget = $state.raw<typeof import('./RecentlyClosed.svelte').default | null>(null);
-  let toast = $state<{ text: string; undo?: () => void } | null>(null);
   let pendingSaves = 0;
 
   // Private window (INC-001, INC-003): the browser serves this page with <html data-private>. The page then shows
@@ -168,19 +168,16 @@
   // ------------------------------------------------------------------------------------------------------
   // Actions
 
-  let toastTimer = 0;
-  function notify(text: string, undo?: () => void) {
-    toast = { text, undo };
-    clearTimeout(toastTimer);
-    toastTimer = window.setTimeout(() => (toast = null), undo ? 8000 : 5000);
-  }
+  // Failures and Undo are toasts (UI-031, lib/toast.ts), above the Customize button in the bottom right corner.
+  raiseToasts();
+  const fail = (text: string) => toast(text, { kind: 'error' });
 
   async function run(action: Promise<unknown>, failure: string) {
     try {
       await action;
       return true;
     } catch (e) {
-      notify(`${failure} (${errorText(e)})`);
+      fail(`${failure} (${errorText(e)})`);
       return false;
     }
   }
@@ -192,7 +189,7 @@
       const saved = parseConfig(await call('newtab.setConfig', patch as Record<string, unknown>));
       if (pendingSaves === 1) config = saved;
     } catch (e) {
-      notify(`Could not save the setting (${errorText(e)})`);
+      fail(`Could not save the setting (${errorText(e)})`);
       pendingSaves--;
       await loadConfig();
       return;
@@ -210,10 +207,14 @@
     await loadShortcuts();
     // Keyboard focus moves to the tile that took the removed one's place.
     requestAnimationFrame(() => document.querySelectorAll<HTMLElement>('.tiles .link')[Math.max(index, 0)]?.focus());
-    notify(`Removed “${label(s.title, s.url)}”`, async () => {
-      toast = null;
-      await run(call('newtab.addShortcut', { title: s.title, url: s.url, index: Math.max(index, 0) }), 'Could not restore the shortcut');
-      await loadShortcuts();
+    toast(`Removed “${label(s.title, s.url)}”`, {
+      action: {
+        label: 'Undo',
+        run: async () => {
+          await run(call('newtab.addShortcut', { title: s.title, url: s.url, index: Math.max(index, 0) }), 'Could not restore the shortcut');
+          await loadShortcuts();
+        },
+      },
     });
   }
 
@@ -225,7 +226,7 @@
       // Keep keyboard focus on the moved tile's menu button.
       requestAnimationFrame(() => document.getElementById(`more-s${s.id}`)?.focus());
     } catch (e) {
-      notify(`Could not move the shortcut (${errorText(e)})`);
+      fail(`Could not move the shortcut (${errorText(e)})`);
     }
   }
 
@@ -286,13 +287,6 @@
   <button type="button" class="customize" onclick={openCustomize}>
     <Glyph name="sliders" size={16} /><span>Customize</span>
   </button>
-
-  {#if toast}
-    <div class="toast" role="status">
-      <span>{toast.text}</span>
-      {#if toast.undo}<button type="button" onclick={toast.undo}>Undo</button>{/if}
-    </div>
-  {/if}
 </main>
 
 {#if customizing && CustomizePanel}
@@ -367,37 +361,5 @@
     background: var(--tile-hover, var(--surface-hover));
     color: inherit;
     opacity: 1;
-  }
-  .toast {
-    position: fixed;
-    left: 50%;
-    bottom: var(--space-6);
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    max-width: calc(100vw - 32px);
-    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
-    border-radius: var(--radius-lg);
-    background: var(--text-primary);
-    color: var(--bg);
-    font-size: var(--text-md);
-    box-shadow: 0 8px 28px rgb(19 18 26 / 0.24);
-    transform: translateX(-50%);
-  }
-  .toast button {
-    height: 28px;
-    padding: 0 var(--space-3);
-    border: 0;
-    border-radius: var(--radius-md);
-    background: none;
-    color: inherit;
-    font-weight: var(--weight-semibold);
-    cursor: pointer;
-  }
-  .toast button:hover {
-    background: color-mix(in oklab, var(--bg) 16%, transparent);
-  }
-  .toast:not(:has(button)) {
-    padding-right: var(--space-4);
   }
 </style>
