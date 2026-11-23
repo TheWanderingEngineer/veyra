@@ -262,7 +262,9 @@ int RunInstaller(const std::string& self_path, const update::SetupTrailer& t,
   std::error_code ec;
   fs::create_directories(rootp / update::kAppDir, ec);
   if (ec) return Fail("", quiet, "Cannot create " + root + ": " + ec.message(), 11);
-  Log(root, "installing " + t.version + " from " + self_path);
+  // REL-007: file names only (full paths name the Windows user); the log
+  // itself sits in the install root.
+  Log(root, "installing " + t.version + " from " + update::Utf8Path(fs::u8path(self_path).filename()));
 
   // 2. Unpack the version folder (skipped if this version is already there).
   platform::GrantSandboxReadAccess(update::Utf8Path(rootp / update::kAppDir));
@@ -334,7 +336,7 @@ int RunInstaller(const std::string& self_path, const update::SetupTrailer& t,
     if (shell_root == shell::kRealSoftwareRoot) platform::NotifyAssociationsChanged();
     Log(root, "registered with Default Apps under HKCU\\" + shell_root);
   }
-  Log(root, "installed " + t.version + " into " + root);
+  Log(root, "installed " + t.version + " into this folder");
 
   if (!update::HasSwitch(args, "veyra-no-launch")) {
     std::vector<std::string> forward;

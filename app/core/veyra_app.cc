@@ -320,7 +320,7 @@ void VeyraApp::OnContextInitialized() {
           },
           nullptr);
       if (error != profiles::Error::kNone) {
-        LOG(ERROR) << "profiles: cannot create profile \"" << name << "\"";
+        LOG(ERROR) << "profiles: cannot create the requested profile";  // No name (REL-007).
       }
     }
   }
@@ -338,8 +338,7 @@ void VeyraApp::OnContextInitialized() {
     if (const profiles::Profile* p = hub.store().FindByNameOrDir(name)) {
       start_profiles.push_back(p->id);
     } else {
-      LOG(WARNING) << "profiles: no profile named \"" << name
-                   << "\"; opening the Default profile";
+      LOG(WARNING) << "profiles: no profile with the requested name; opening the Default profile";
     }
   } else if (!explicit_start && launch.urls.empty() &&
              hub.store().picker_at_startup() &&

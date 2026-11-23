@@ -8,8 +8,8 @@
 
 | Status | Rows |
 |---|---|
-| Planned | 289 |
-| In Progress | 238 |
+| Planned | 287 |
+| In Progress | 240 |
 | Implemented | 1 (PLT-001, Windows-only) |
 | Tested | 0 |
 | Experimental · Blocked · Won't Do | 2 (Blocked: UI-030, OSW-006) |
@@ -131,7 +131,7 @@
 |---|---|---|---|---|---|---|
 | ARC-020 | P0 | SQLite WAL, schema versions, migrations | In Progress | Win, Mac | tests/unit/database_test.cc; tests/unit/db_worker_test.cc; tests/unit/*_store_test.cc | Win: db::Database (WAL, foreign keys, forward-only migrations), one DB per feature (ADR-0010). Mac: not compiled |
 | ARC-021 | P0 | Avoid duplicate Chromium history/bookmark storage | In Progress | Win, Mac | manual | Win: Chromium history, top sites, shortcuts and network predictor off, leftover files removed (verified after a visit). Mac: not compiled |
-| ARC-022 | P0 | Secrets never stored in plaintext | Planned | Win, Mac | — | No secrets stored yet |
+| ARC-022 | P0 | Secrets never stored in plaintext | In Progress | Win, Mac | tests/security/scan_forbidden_switches.ps1 (no --password-store / --use-mock-keychain); manual (round 8 audit) | Win: Veyra stores no secrets; Chromium cookies encrypted with the DPAPI-wrapped os_crypt key (checked); crash dumps may hold secrets (KNOWN_GAPS 13); no keystore API yet. Mac: not compiled |
 
 ## 6.1 Toolchain
 
@@ -902,7 +902,7 @@
 | REL-004 | P0 | Graceful degradation of services | In Progress | Win, Mac | tests/reliability/reliability_e2e.ps1 (shields-update-failed, shields-no-notice, shields-browsing-works); tests/unit/shields_list_update_test.cc | Win: failed Shields list update keeps last good copy, error only in Shields settings, no notice, browsing unaffected; sync/AI/translation not built yet. Mac: not compiled |
 | REL-005 | P0 | Startup survives unreadable databases | In Progress | Win, Mac | tests/unit/profiles_store_test.cc (corrupted file) | Win: features answer "unavailable" if their DB fails to open; profiles.db recovers from corruption; no recovery prompt |
 | REL-006 | P1 | Crash-free sessions at least 99.5% | Planned | Win, Mac | — |  |
-| REL-007 | P0 | Redacted, rotated local logging | In Progress | Win, Mac | tests/unit (log redaction/rotation) | Win: URLs redacted at WARNING and above, size-based rotation at startup (docs/DIAGNOSTICS.md). 50 MB total cap, configurable levels and "Export diagnostics" not checked. Mac: not compiled |
+| REL-007 | P0 | Redacted, rotated local logging | In Progress | Win, Mac | tests/unit/diagnostics_log_test.cc; tests/privacy/selftest_offline.ps1 (URL token not in log) | Win: WARNING level default, 3x12 MB rotation, URLs/paths redacted (docs/DIAGNOSTICS.md); no "Export diagnostics" bundle; not JSON. Mac: not compiled |
 | REL-008 | P1 | UI-thread hang watchdog | Planned | Win, Mac | — |  |
 | REL-009 | P0 | Disk-full handling | In Progress | Win, Mac | tests/unit (database); tests/reliability/reliability_e2e.ps1 (--veyra-reliability-test) | Win: a real SQLITE_FULL in session.db: one notice, file intact, the pending write retried every 30 s while it waits for space. Mac: not compiled |
 
@@ -952,7 +952,7 @@
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
 | LIC-001 | P0 | License compliance and credits page | In Progress | Win, Mac | — | THIRD_PARTY_NOTICES.md maintained (CEF, SQLite, adblock-rust, filter lists); no veyra://credits page |
-| LIC-002 | P0 | No Chrome trademarks | Planned | Win, Mac | — |  |
+| LIC-002 | P0 | No Chrome trademarks | In Progress | Win, Mac | tests/unit/url_input_test.cc; manual (CDP probe, round 8 audit) | Win: windows, taskbar, installer, exe version info say Veyra; chrome://settings etc. open Veyra pages; Chromium strings left in CEF paks/chrome:// pages (KNOWN_GAPS 12). Mac: not compiled |
 | LIC-003 | P1 | Proprietary codec patent considerations | Planned | Win, Mac | — |  |
 | LIC-004 | P2 | Widevine licensing | Planned | Win, Mac | — |  |
 | LIC-005 | P0 | Filter list licensing and attribution | In Progress | Win, Mac | — | Bundled snapshot attributed in THIRD_PARTY_NOTICES.md; lists downloaded from their sources at runtime |

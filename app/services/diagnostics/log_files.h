@@ -8,8 +8,9 @@
 // debugging only) turns redaction off for this run. The file is rotated at
 // startup when it is large (RotateLogFile): veyra_debug.log ->
 // veyra_debug.1.log -> veyra_debug.2.log, so Veyra's logs never take more
-// than about kLogFilesKept + 1 times kLogRotateBytes plus one session's
-// growth. Documented in docs/DIAGNOSTICS.md.
+// than about kLogFilesKept + 1 times kLogRotateBytes (36 MB) plus one
+// session's growth, which leaves 14 MB of the 50 MB budget for the running
+// session. Documented in docs/DIAGNOSTICS.md.
 //
 // Covers: REL-007
 
@@ -21,7 +22,7 @@
 
 namespace veyra::diagnostics {
 
-inline constexpr uint64_t kLogRotateBytes = 16ull * 1024 * 1024;
+inline constexpr uint64_t kLogRotateBytes = 12ull * 1024 * 1024;
 inline constexpr int kLogFilesKept = 2;  // Rotated files besides the current one.
 
 // Process-wide switch (set once at startup from --veyra-log-urls).

@@ -1,7 +1,7 @@
 ﻿<#
 .SYNOPSIS
   Static scan of Veyra sources and CMake files for security-weakening Chromium switches.
-  Covers: SEC-001, SEC-002, SEC-003 (static half; runtime half is check_sandbox.ps1).
+  Covers: SEC-001, SEC-002, SEC-003 (static half; runtime half is check_sandbox.ps1), ARC-022 (os_crypt kept).
 
 .DESCRIPTION
   Scans app/ (C/C++/ObjC sources, headers, plists, CMake) plus every CMakeLists.txt,
@@ -9,7 +9,8 @@
   node_modules/, .git/) for:
     --no-sandbox, --disable-web-security, --ignore-certificate-errors,
     --allow-running-insecure-content, --disable-site-isolation-trials,
-    --remote-debugging-port, --single-process, --disable-gpu-sandbox
+    --remote-debugging-port, --single-process, --disable-gpu-sandbox,
+    --password-store, --use-mock-keychain (ARC-022: secrets would leave the OS keystore)
   (with or without the leading "--", since CEF's AppendSwitch takes bare names),
   "no_sandbox = true" / "no_sandbox = 1" (CefSettings), and USE_SANDBOX OFF in CMake.
 
@@ -40,7 +41,10 @@ $Root = (Resolve-Path -LiteralPath $Root).ProviderPath
 $switchNames = @(
   'no-sandbox', 'disable-web-security', 'ignore-certificate-errors',
   'allow-running-insecure-content', 'disable-site-isolation-trials',
-  'remote-debugging-port', 'single-process', 'disable-gpu-sandbox'
+  'remote-debugging-port', 'single-process', 'disable-gpu-sandbox',
+  # ARC-022: keep Chromium's OS-keystore encryption of cookies and passwords (os_crypt: DPAPI on
+  # Windows, Keychain on macOS). These store secrets with a fixed or no key.
+  'password-store', 'use-mock-keychain'
 )
 # Switch names must stand alone (not part of a longer identifier like --no-sandbox-foo).
 $patterns = @()

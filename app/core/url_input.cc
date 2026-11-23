@@ -152,6 +152,9 @@ std::string Resolve(std::string_view raw, std::string_view search_template,
       if (scheme == "veyra" && (rest == "about" || rest == "about/")) {
         return "veyra://settings/#about";
       }
+      // LIC-002: Chromium's own pages for things Veyra has (they say
+      // "Chromium" and show Chrome's settings) open Veyra's page instead.
+      if (const std::string page = VeyraPageForChromeUrl(text); !page.empty()) return page;
       return std::string(text);
     }
     *is_search = true;
@@ -177,6 +180,24 @@ std::string Resolve(std::string_view raw, std::string_view search_template,
 }
 
 }  // namespace
+
+std::string VeyraPageForChromeUrl(std::string_view url) {
+  constexpr std::string_view kChrome = "chrome://";
+  if (url.size() < kChrome.size() || ToLower(url.substr(0, kChrome.size())) != kChrome) return {};
+  const std::string rest = ToLower(Trim(url.substr(kChrome.size())));
+  const size_t end = rest.find_first_of("/?#");
+  const std::string host = rest.substr(0, end);
+  const std::string path = end == std::string::npos ? std::string() : rest.substr(end);
+  if (host == "help" || (host == "settings" && StartsWith(path, "/help"))) {
+    return "veyra://settings/#about";
+  }
+  if (host == "settings") return "veyra://settings/";
+  if (host == "history") return "veyra://history/";
+  if (host == "bookmarks") return "veyra://bookmarks/";
+  if (host == "downloads") return "veyra://downloads/";
+  if (host == "newtab" || host == "new-tab-page") return "veyra://newtab/";
+  return {};
+}
 
 std::string EncodeQueryComponent(std::string_view text) {
   static constexpr char kHex[] = "0123456789ABCDEF";

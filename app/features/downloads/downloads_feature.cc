@@ -385,7 +385,8 @@ bool DownloadsFeature::BeforeDownload(CefRefPtr<CefBrowser> browser, CefRefPtr<C
         target_dir = d;
         break;
       }
-      LOG(WARNING) << "Download folder not usable: " << d;
+      // REL-007: no path (it names the Windows user).
+      LOG(WARNING) << "Download folder not usable (" << (candidate.empty() ? "default" : "chosen") << ")";
     }
     std::string path;
     if (!target_dir.empty()) {

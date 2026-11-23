@@ -140,7 +140,9 @@ if(OS_WINDOWS)
   COPY_SINGLE_FILE(${CEF_TARGET} "${CEF_BINARY_DIR}/bootstrap.exe" "${CEF_TARGET_OUT_DIR}/veyra.exe")
 
   # Brand veyra.exe with the Fold icon (THM-012). The small variant is drawn
-  # for 16-32 px; the flat glyph covers larger sizes.
+  # for 16-32 px; the flat glyph covers larger sizes. --version-info replaces
+  # bootstrap.exe's "CEF Bootstrap Application" version resource, the name
+  # Task Manager and Explorer show (LIC-002).
   add_executable(veyra_set_icon "${CMAKE_SOURCE_DIR}/tools/win/set_exe_icon.cc")
   set_target_properties(veyra_set_icon PROPERTIES WIN32_EXECUTABLE FALSE)
   veyra_target_options(veyra_set_icon)
@@ -150,7 +152,8 @@ if(OS_WINDOWS)
     "${CMAKE_SOURCE_DIR}/branding/png/icon-fold-small-32.png"
     "${CMAKE_SOURCE_DIR}/branding/png/icon-fold-flat-256.png")
   add_custom_command(TARGET ${CEF_TARGET} POST_BUILD
-    COMMAND $<TARGET_FILE:veyra_set_icon> "${CEF_TARGET_OUT_DIR}/veyra.exe" ${VEYRA_ICON_PNGS}
+    COMMAND $<TARGET_FILE:veyra_set_icon> "${CEF_TARGET_OUT_DIR}/veyra.exe"
+            --version-info "${PROJECT_VERSION}" "Veyra" "veyra.exe" ${VEYRA_ICON_PNGS}
     # Sandboxed (LPAC) utility processes must be able to read the executable
     # even if it does not inherit the folder ACL (seen on a D:\ build).
     COMMAND icacls "${CEF_TARGET_OUT_DIR}/veyra.exe" /grant "*S-1-15-2-2:(RX)"
