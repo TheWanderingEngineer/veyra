@@ -12,6 +12,7 @@ set(VEYRA_CORE_SRCS
   core/error_pages.h
   core/extension_popup.cc
   core/extension_popup.h
+  core/extension_popup_selftest.cc
   core/extension_registry.cc
   core/extension_registry.h
   core/gpu_crashes.cc
@@ -76,6 +77,7 @@ set(VEYRA_CORE_SRCS
   platform/memory_pressure.h
   platform/network_status.h
   platform/page_test.h
+  platform/popup_window.h
   platform/paths.h
   platform/shell_integration.h
   platform/tab_host.h
@@ -95,6 +97,7 @@ set(VEYRA_PLATFORM_SRCS_WINDOWS
   platform/win/memory_pressure_win.cc
   platform/win/network_status_win.cc
   platform/win/page_test_win.cc
+  platform/win/popup_window_win.cc
   platform/win/paths_win.cc
   platform/win/shell_integration_win.cc
   platform/win/tab_host_win.cc
@@ -106,6 +109,7 @@ set(VEYRA_PLATFORM_SRCS_MAC
   platform/mac/memory_pressure_mac.mm
   platform/mac/network_status_mac.mm
   platform/mac/page_test_mac.mm
+  platform/mac/popup_window_mac.mm
   platform/mac/paths_mac.mm
   platform/mac/shell_integration_mac.mm
   platform/mac/tab_host_mac.mm

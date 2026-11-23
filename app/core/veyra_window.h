@@ -545,6 +545,9 @@ class VeyraWindow : public CefWindowDelegate,
   // --veyra-bookmarksbar-test=<phase>: the bookmarks bar (app/core/
   // bookmarks_bar_selftest.cc).
   void RunBookmarksBarTestStep(int step);
+  // --veyra-extpopup-test: extension popup size, place, look and dismissal
+  // (app/core/extension_popup_selftest.cc).
+  void RunExtPopupTestStep(int step);
   // --veyra-perf-test=newtab|switch|restore-setup (app/core/perf_selftest.cc):
   // PERF-003/004/005 latency measurements ("PERFTEST" lines).
   void RunPerfTestStep(int step);
@@ -856,7 +859,9 @@ class VeyraWindow : public CefWindowDelegate,
   // One forced rescan ~12 s later (after Chromium flushed its prefs).
   void ScheduleExtensionRescan();
   void PushExtensions();
-  void OpenExtensionPopup(const std::string& id);
+  // |button| is the extension button's rect in sidebar (CSS px = DIP)
+  // coordinates; none: the row's usual place (test hook).
+  void OpenExtensionPopup(const std::string& id, std::optional<CefRect> button = {});
   bool CheckTabsForSelfTest(const char* label, size_t expected_tabs);
 
   // Error pages (UI-040, app/core/veyra_window_errors.cc).

@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Veyra Popup Size Fixture",
+  "description": "Test fixture (EXT-003, EXT-009): an action popup whose content size changes after a button click.",
+  "version": "1.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1JJGo9xx3ad/AZ7X8tDs2mVLM5ukWboSzMVS95+9V7e8GFVe9PWaO800M3bualMd+uSeoy36D37EAN5rTYdtnBjTfAtRWIsY4fQRJ5MQ5trCbVEUR2Ct22qp2Yd4iou7iX1uhqVdLo7DJdw0ofAJRKA2bNs8B9zhvHGjnKixRCvrxSypkpwPAHas7bKHdyjVNMlPIRjoIt7OVeemjYdd6fHTHAzZROnu9AAynVRqtIHrO4Hn/FcUnKUT/i0inD9yci1rwIQZqZJ4/upTBRqsb6rQa4n+X8uhB3O0PsO1353sLdAPz+b8TiMRXrULCuqxRQuZhTSV2EmMDP2uSqrQEQIDAQAB",
+  "icons": { "32": "icon32.png" },
+  "action": {
+    "default_title": "Popup size fixture",
+    "default_popup": "popup.html",
+    "default_icon": { "32": "icon32.png" }
+  }
+}

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -604,6 +605,14 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
                                       CefRefPtr<VeyraWindow>(this), 0),
                        3000);
   }
+  // Extension popups (app/core/extension_popup_selftest.cc).
+  if (cl->HasSwitch("veyra-extpopup-test") && !is_private_ && g_window_count == 1) {
+    LOG(WARNING) << "EXTPOPUPTEST start";
+    CefPostDelayedTask(TID_UI,
+                       base::BindOnce(&VeyraWindow::RunExtPopupTestStep,
+                                      CefRefPtr<VeyraWindow>(this), 0),
+                       3000);
+  }
   // Latency measurements (app/core/perf_selftest.cc).
   if (cl->HasSwitch("veyra-perf-test") && !is_private_ && g_window_count == 1) {
     LOG(WARNING) << "PERFTEST start";
@@ -1192,7 +1201,7 @@ bool VeyraWindow::CanClose(CefRefPtr<CefWindow> window) {
   // Standard CEF close flow: ask every browser to close (running unload
   // handlers); the window closes once all of them are gone.
   closing_ = true;
-  ExtensionPopup::CloseCurrent();
+  ExtensionPopup::CloseForOpener(window_id_);
   PaletteWindow::CloseForOpener(window_id_);
   pending_tab_ids_.clear();
   bool all_closed = creating_tab_id_ == 0;  // Wait for an in-flight creation.
@@ -2153,7 +2162,22 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
       callback->Failure(409, "extension has no popup");
       return true;
     }
-    OpenExtensionPopup(id);
+    // Where the button is (EXT-009): the popup floats next to it.
+    std::optional<CefRect> button;
+    if (args->GetType("anchor") == VTYPE_DICTIONARY) {
+      CefRefPtr<CefDictionaryValue> a = args->GetDictionary("anchor");
+      auto num = [&](const char* key) {
+        if (a->GetType(key) == VTYPE_INT) return static_cast<double>(a->GetInt(key));
+        if (a->GetType(key) == VTYPE_DOUBLE) return a->GetDouble(key);
+        return -1.0;
+      };
+      const double x = num("x"), y = num("y"), w = num("width"), h = num("height");
+      if (x >= 0 && y >= 0 && w > 0 && h > 0 && w < 4096 && h < 4096 && x < 8192 && y < 8192) {
+        button = CefRect(static_cast<int>(std::lround(x)), static_cast<int>(std::lround(y)),
+                         static_cast<int>(std::lround(w)), static_cast<int>(std::lround(h)));
+      }
+    }
+    OpenExtensionPopup(id, button);
   } else if (cmd == "extensions.manage") {
     NewTab("chrome://extensions/", /*activate=*/true);
   } else if (cmd == "extensions.refresh") {
@@ -2568,7 +2592,8 @@ void VeyraWindow::OnExtensionsScanned(std::vector<ExtensionInfo> extensions) {
         TID_UI,
         base::BindOnce(&VeyraWindow::OpenExtensionPopup,
                        CefRefPtr<VeyraWindow>(this),
-                       cl->GetSwitchValue("veyra-open-extension").ToString()),
+                       cl->GetSwitchValue("veyra-open-extension").ToString(),
+                       std::optional<CefRect>()),
         4000);
   }
 }
@@ -2595,20 +2620,39 @@ void VeyraWindow::PushExtensions() {
   PushEvent("extensions", data);
 }
 
-void VeyraWindow::OpenExtensionPopup(const std::string& id) {
+void VeyraWindow::OpenExtensionPopup(const std::string& id, std::optional<CefRect> button) {
   auto it = std::find_if(extensions_.begin(), extensions_.end(),
                          [&](const ExtensionInfo& e) { return e.id == id; });
-  if (it == extensions_.end() || it->popup_url.empty() || !ui_view_) return;
-  // Anchor: the extension row under the address field (top of the sidebar).
+  if (it == extensions_.end() || it->popup_url.empty() || !ui_view_ || !window_) return;
+  ExtensionPopup::Params p;
+  p.extension_id = id;
+  p.name = it->name;
+  p.url = it->popup_url;
+  // Anchor (EXT-009): the button, in screen DIP; the popup floats to the
+  // right of the sidebar, top-aligned with it. Without a rect: the row's
+  // usual place under the address field.
   const CefRect sidebar = ui_view_->GetBoundsInScreen();
-  const CefRect anchor(sidebar.x, sidebar.y + 84, sidebar.width, 36);
+  const CefRect local = button.value_or(CefRect(8, 84, 32, 32));
+  p.anchor = CefRect(sidebar.x + local.x, sidebar.y + local.y, local.width, local.height);
+  p.sidebar_right = sidebar.x + sidebar.width;
   Tab* active = ActiveTab();
-  std::string owner_url;
   if (active && active->browser) {
-    owner_url = active->browser->GetMainFrame()->GetURL().ToString();
+    p.owner_url = active->browser->GetMainFrame()->GetURL().ToString();
   }
   // The extension lives in this window's profile (its own extension set).
-  ExtensionPopup::Show(it->popup_url, anchor, owner_url, request_context_);
+  p.context = request_context_;
+  p.opener = window_;
+  p.opener_window_id = window_id_;
+  // Theme: the sidebar's reported colors, so themes and tints follow.
+  p.SetThemeColors(chrome_bg_, chrome_text_);
+  // The sidebar shows the button pressed while its popup is open.
+  p.on_state = [self = CefRefPtr<VeyraWindow>(this), id](bool open) {
+    CefRefPtr<CefDictionaryValue> data = CefDictionaryValue::Create();
+    data->SetString("id", id);
+    data->SetBool("open", open);
+    self->PushEvent("extensions.popup", data);
+  };
+  ExtensionPopup::Toggle(p);
 }
 
 }  // namespace veyra
