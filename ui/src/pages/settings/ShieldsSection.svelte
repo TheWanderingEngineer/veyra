@@ -1,7 +1,7 @@
 <script lang="ts">
   // The Shields section of veyra://settings/ (SHLD-001..SHLD-005, PRIV-012, PRIV-013): global level, tracking
-  // parameters, GPC, filter lists, site lists and import/export. Lazily loaded by Settings.svelte, which owns the
-  // <section> and its heading; events arrive through onPageEvent. Data layer: ./shieldsApi.ts.
+  // parameters, GPC, filter lists, site lists and import/export. Lazily loaded (sections.ts); Settings.svelte draws
+  // the <section> and its heading; events arrive through onPageEvent. Data layer: ./shieldsApi.ts.
   import { onMount } from 'svelte';
   import { onPageEvent } from './api';
   import { parseSettings, shields, type Level, type ShieldsSettings, type Toggle } from './shieldsApi';
@@ -201,6 +201,10 @@
       </fieldset>
       <p class="hint">Private windows always use at least Standard.</p>
     </div>
+  </div>
+
+  <h3>Protections</h3>
+  <div class="card">
     {#each TOGGLES as t (t.key)}
       <div class="row">
         <div class="text">
@@ -342,152 +346,11 @@
 {/if}
 
 <style>
-  /* Mirrors the card/row/switch styles of Settings.svelte (scoped there). */
-  h3 {
-    margin: var(--space-4) 0 var(--space-2);
-    font-size: var(--text-sm);
-    font-weight: var(--weight-semibold);
-    color: var(--text-secondary);
-    scroll-margin-top: 76px;
-  }
-  .card {
-    border-radius: var(--radius-lg);
-    background: var(--surface);
-    box-shadow: inset 0 0 0 var(--border-w) var(--border);
-    overflow: hidden;
-  }
-  .row {
-    display: flex;
-    align-items: center;
-    gap: var(--space-4);
-    min-height: 52px;
-    margin: 0;
-    padding: var(--space-3) var(--space-4);
-    scroll-margin-top: 76px;
-  }
-  .row + .row {
-    border-top: var(--border-w) solid var(--border);
-  }
-  .row.column {
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--space-3);
-  }
-  .text {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-  }
-  .label {
-    font-weight: var(--weight-medium);
-  }
-  .hint.error {
-    color: var(--warning);
-  }
-  .choice {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--space-2);
-    padding: var(--space-1) 0;
-  }
-  .choice input {
-    margin-top: 3px;
-  }
-  .badge {
-    display: inline-block;
-    margin-left: var(--space-1);
-    padding: 0 6px;
-    border-radius: var(--radius-full);
-    background: var(--surface-hover);
-    color: var(--text-secondary);
-    font-size: var(--text-xs);
-    font-weight: var(--weight-medium);
-    vertical-align: 1px;
-  }
-  .mono {
-    overflow-wrap: anywhere;
-  }
-  .list {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .list li {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-    min-height: 32px;
-    border-bottom: var(--border-w) solid var(--border);
-  }
-  .add {
-    display: flex;
-    gap: var(--space-2);
-  }
-  .add input,
-  textarea {
-    flex: 1;
-    min-width: 0;
-    padding: 0 var(--space-3);
-    border: var(--border-w) solid var(--border-strong);
-    border-radius: var(--radius-md);
-    background: var(--surface);
-  }
-  .add input {
-    height: var(--control-h);
-  }
+  /* Cards, rows, lists, badges and controls: settings.css. */
   textarea {
     padding: var(--space-2) var(--space-3);
     font-family: var(--font-mono);
     font-size: var(--text-sm);
     resize: vertical;
-  }
-  .link-button {
-    padding: 2px var(--space-1);
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: none;
-    color: var(--accent);
-    font-size: var(--text-sm);
-    white-space: nowrap;
-  }
-  .link-button:hover {
-    text-decoration: underline;
-  }
-  .switch {
-    appearance: none;
-    position: relative;
-    flex: none;
-    width: 36px;
-    height: 20px;
-    margin: 0;
-    border-radius: var(--radius-full);
-    background: var(--border-strong);
-    transition: background-color var(--motion-micro) var(--ease-standard);
-  }
-  .switch::after {
-    content: '';
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    background: var(--surface);
-    box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
-    transition: transform var(--motion-standard) var(--ease-standard);
-  }
-  .switch:checked {
-    background: var(--accent);
-  }
-  .switch:checked::after {
-    transform: translateX(16px);
-  }
-  @media (max-width: 760px) {
-    .row:not(.column) {
-      flex-wrap: wrap;
-    }
   }
 </style>
