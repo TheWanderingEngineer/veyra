@@ -176,14 +176,19 @@ void SessionFeature::Start(FeatureHost& host) {
   auto boot = std::make_shared<BootData>();
   const int64_t now = WallNowMs();
   worker_->Post([boot, now](db::Database& db) {
-    // Writes are rare (at most every 5 s): pay for fsync on every commit so
-    // a power loss keeps the last written session (SES-002/003).
-    db.Execute("PRAGMA synchronous = FULL;");
     session::SessionStore store(db);
+    // The run row is written with the default synchronous = NORMAL: no fsync
+    // while the first window waits (PERF-002; it cost ~25 ms). A power loss
+    // in the next seconds may drop it, which only loses one startup-crash
+    // count (SES-007).
     boot->run_id = store.BeginRun(now, &boot->previous);
     boot->last = store.LoadLatestSnapshot(boot->run_id);
     boot->closed = store.LoadClosed();
     boot->startup = store.LoadStartup();
+    // Writes after startup are rare (at most every 5 s): pay for fsync on
+    // every commit so a power loss keeps the last written session
+    // (SES-002/003).
+    db.Execute("PRAGMA synchronous = FULL;");
   });
   // One short wait at startup, before any window exists: restore needs the
   // previous session, and the first tab events need the run id.

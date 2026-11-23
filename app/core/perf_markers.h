@@ -12,7 +12,10 @@
 // shown), ui_ready (sidebar app mounted, "ui.ready"), ui_first_paint (sidebar
 // first contentful paint), ntp_first_paint (first new tab page's first
 // contentful paint), omnibox_focusable (first animation frame with the address
-// field focused: "window visible and interactive").
+// field focused: "window visible and interactive"). Startup breakdown marks:
+// global_prefs_set, profiles_listed (profiles.db), prefs_loaded (first
+// profile's prefs.db), startup_windows_created; and one "PERFSTEP feature
+// <name> <ms>" line per feature Start() (app/features/feature.cc).
 //
 // The paint and focus times come from the pages themselves
 // (performance.timeOrigin + paint timing / requestAnimationFrame), reported

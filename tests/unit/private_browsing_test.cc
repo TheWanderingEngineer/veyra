@@ -109,6 +109,13 @@ TEST(PrivateBrowsing, KnownIdleWritesAreExactPaths) {
       "Default/Network/Network Persistent State72809efd-8090-4923-8c1f-99fd47fdad4e.tmp"));
   EXPECT_FALSE(IsKnownIdleWrite("Default/Network/Network Persistent State/x.tmp"));
   EXPECT_FALSE(IsKnownIdleWrite("Default/Network/Cookies123.tmp"));
+  // Installation-wide GPU shader cache files, but nothing below them and no
+  // per-profile caches.
+  EXPECT_TRUE(IsKnownIdleWrite("GrShaderCache/data_0"));
+  EXPECT_TRUE(IsKnownIdleWrite("GrShaderCache/index"));
+  EXPECT_FALSE(IsKnownIdleWrite("GrShaderCache/sub/data_0"));
+  EXPECT_FALSE(IsKnownIdleWrite("Default/GPUCache/data_0"));
+  EXPECT_FALSE(IsKnownIdleWrite("GrShaderCacheX/data_0"));
 }
 
 TEST(PrivateBrowsing, LocalStateKeys) {

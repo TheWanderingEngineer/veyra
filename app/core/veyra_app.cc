@@ -238,7 +238,14 @@ void VeyraApp::OnBeforeCommandLineProcessing(
       // Google Translate is off anyway (translate.enabled, profile_hub.cc).
       "TranslateRankerQuery,"
       "TranslateRankerEnforcement,"
-      "SegmentationPlatform");
+      "SegmentationPlatform,"
+      // PERF-001/002/004: Skia's Graphite backend (on Dawn) delayed the first
+      // presented frame of every window by 0.45-0.7 s at each start on
+      // Windows (sidebar and new tab page painted at ~1.35 s instead of
+      // ~0.6 s; GPU process start unchanged). Ganesh is Chromium's mature
+      // backend; no effect on the sandbox. Revisit when Chromium drops it
+      // (docs/PERF_REFERENCE.md, round 7).
+      "SkiaGraphite");
 }
 
 void VeyraApp::OnRegisterCustomSchemes(
@@ -255,6 +262,7 @@ void VeyraApp::OnContextInitialized() {
   CefRefPtr<CefRequestContext> global = CefRequestContext::GetGlobalContext();
   DisableChromiumHistory(global);
   VeyraWindow::ApplyPageDefaults(global);  // CTX-002
+  perf::Mark("global_prefs_set");
   // The profile list lives next to the profiles: <root>/Veyra/profiles.db,
   // where <root> is CEF's root_cache_path (the Default profile's parent).
   std::string root = global ? global->GetCachePath().ToString() : std::string();
@@ -265,6 +273,7 @@ void VeyraApp::OnContextInitialized() {
   }
   ProfileHub& hub = ProfileHub::Get();
   hub.Init(root);
+  perf::Mark("profiles_listed");
 
   // Test runs that name their start pages skip session restore.
   CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
@@ -337,6 +346,7 @@ void VeyraApp::OnContextInitialized() {
           i == 0 ? launch.urls : std::vector<std::string>());
     }
   }
+  perf::Mark("startup_windows_created");
   defaultbrowser::OnStartupDone();  // Jump list (OSW-003), test logging.
 }
 

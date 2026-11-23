@@ -18,6 +18,9 @@
     PERF-001 needs a cold file cache (reboot, or RAMMap "empty standby list", which needs admin). This script
     cannot flush the cache, so run 1 is only a "first launch, warm binaries" number unless you run it right
     after a reboot (-Runs 1) - say which in the record.
+    Leave -WorkDir empty (a folder under %TEMP%) or put it on the drive that holds the real profile
+    (%LOCALAPPDATA%): a fresh profile creates about ten SQLite files, and on a hard disk that alone took ~1.6 s
+    (2.2 s first launch on D:, a 5400 rpm HDD, vs 0.8 s on the NVMe system drive; round 7).
   -Scenario Restore100 (PERF-003): a setup run (--veyra-perf-test=restore-setup) creates 100 loopback fixture
     tabs in 3 windows and sets startup mode "restore" (the fixture server gets a fixed port, so the restored
     URLs stay valid); then N measured launches restore that session. Also reports the renderer process count

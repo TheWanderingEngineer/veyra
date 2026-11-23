@@ -221,6 +221,47 @@ Details and findings:
 
 Raw JSON: written by the scripts with `-OutFile` (not committed).
 
+#### Phase 2 round 7: startup work (2026-11-23)
+
+Same machine, `win-x64-dev` build (same compiler settings as release) of the round-7 changes against the round-6
+release build. **Busy machine again** (CPU 55–60 % before the runs: a game, NZXT CAM, Discord, another browser), so
+the before/after comparison alternated the two builds launch by launch (A/B, 8 pairs) and reports medians.
+
+| Metric (ms after process creation, warm relaunch) | Round 6 | Round 7 | Notes |
+|---|---|---|---|
+| `window_shown` | 344 | 320 | |
+| `omnibox_focusable` (PERF-002 end point) | 635 | 558 | still over the 500 ms budget on this busy machine |
+| `ntp_first_paint` | 1275 | 656 | Graphite → Ganesh, see below |
+| First launch, fresh profile on the NVMe drive → `omnibox_focusable` | 2184 (on the HDD) | ≈ 800 | PERF-001 warm-cache number now under 1000; still not a cold-cache run |
+
+A plain `measure_startup.ps1 -Runs 8` at the end of the round (CPU 57 %) gave a first launch of 1265 ms and a warm
+median of 803 ms (max 1198) to `omnibox_focusable`; single-build runs swing by ±300 ms under that load, which is why
+the A/B medians above are the record. PERF-004 after the round (`measure_latency.ps1`): address field focused p50
+≈ 58, p95 ≈ 65 ms (pass); NTP first paint p50 ≈ 144, p95 ≈ 155–163 ms (just over 150 at p95).
+
+What was found and changed (`--veyra-perf-markers` now also logs `global_prefs_set`, `profiles_listed`,
+`prefs_loaded`, `startup_windows_created` and one `PERFSTEP feature <name> <ms>` line per feature start):
+
+* **Skia Graphite delayed the first frame of every window by 0.45–0.7 s.** CEF 158 draws with Graphite on Dawn
+  by default; setting up Dawn's device and pipelines happened before the first presented frame of both the sidebar
+  and the NTP. `SkiaGraphite` is now in Veyra's `--disable-features` list (`app/core/veyra_app.cc`), so Chromium uses
+  Ganesh, its long-standing backend. NTP first paint halved; the GPU process also uses 3–5 MB less. Revisit when
+  Chromium removes Ganesh. Ganesh keeps an installation-wide `GrShaderCache` that can be written while a private
+  window is open; kept on purpose (shader programs only, Chrome's Incognito does the same; `docs/KNOWN_GAPS.md`).
+  With `--disable-gpu-shader-disk-cache` the NTP painted ≈ 0.1 s later.
+* **The "fresh profile takes 1.6 s" finding was the drive, not the code.** The earlier runs used a work folder on
+  D: (a 5400 rpm hard disk); creating about ten SQLite databases there costs ~1.6 s. On the NVMe drive that holds
+  the real profile, a fresh profile reaches the focused address field in ≈ 0.8 s. `measure_startup.ps1` now says to
+  keep `-WorkDir` on the profile's drive.
+* **Session start waited on fsyncs.** `session.db` ran its start-up writes (run counter, loads) with
+  `synchronous = FULL`; they now run with `NORMAL` and `FULL` is set right after, in the same database task. Session
+  start went from 26 to 8 ms. Cost: on a power cut during those first milliseconds one startup-crash count can be lost.
+* **The address field could miss its first focus request.** A `focusAddress` sent before the sidebar UI was listening
+  was dropped and the field was focused only on a later state push; `ui.ready` now replays it
+  (`app/core/veyra_window.cc`).
+* **Not changed:** the remaining PERF-004 NTP time is the per-tab renderer process start (one CEF browser per tab).
+  A warm spare renderer would close the gap but costs ~15–25 MB at all times; left for a later round.
+
 ### macOS reference (M2 / 8 GB)
 
 | Metric | Budget | Veyra | cefclient | Chrome 158 | Pass? | Date / commit |

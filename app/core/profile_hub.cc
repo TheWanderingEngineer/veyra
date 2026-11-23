@@ -7,6 +7,7 @@
 #include <optional>
 #include <system_error>
 
+#include "app/core/perf_markers.h"
 #include "app/core/profile_picker.h"
 #include "app/core/settings.h"
 #include "app/core/ui_scheme.h"
@@ -244,6 +245,7 @@ BrowserProfile* ProfileHub::EnsureLoaded(int64_t id) {
     std::filesystem::create_directories(std::filesystem::u8path(data), ec);
     p->prefs_->Load(data + "/prefs.db");
   }
+  perf::Mark("prefs_loaded");
   if (!p->host_) p->host_ = VeyraWindow::CreateFeatureHost(p);
   p->search_ = {};
   p->keyword_sources_.clear();

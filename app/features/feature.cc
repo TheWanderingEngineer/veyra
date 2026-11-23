@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "app/core/perf_markers.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_parser.h"
@@ -72,7 +73,12 @@ void FeatureRegistry::StartAll(FeatureHost& host) {
   }
   for (const auto& f : features_) {
     VLOG(1) << "Starting feature " << f->name();
+    const double t0 = perf::NowEpochMs();
     f->Start(host);
+    // Startup breakdown for perf runs (docs/PERF_REFERENCE.md).
+    if (perf::Enabled()) {
+      LOG(WARNING) << "PERFSTEP feature " << f->name() << " " << (perf::NowEpochMs() - t0);
+    }
   }
 }
 

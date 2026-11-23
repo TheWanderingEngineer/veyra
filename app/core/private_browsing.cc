@@ -145,6 +145,15 @@ bool IsKnownIdleWrite(std::string_view path) {
       // Installation-wide extension download cache metadata.
       "extensions_crx_cache/metadata.json",
   };
+  // Installation-wide cache of compiled GPU shaders (Skia Ganesh). It holds
+  // shader programs only, no URLs, page content or cookies, is shared by every
+  // window, and Chrome's Incognito writes it the same way. Keeping it lets
+  // windows draw sooner (round 7, docs/KNOWN_GAPS.md "GPU shader cache").
+  static constexpr std::string_view kShaderCacheDir = "GrShaderCache/";
+  if (path.substr(0, kShaderCacheDir.size()) == kShaderCacheDir &&
+      path.find('/', kShaderCacheDir.size()) == std::string_view::npos) {
+    return true;
+  }
   for (std::string_view p : kIdleWrites) {
     if (p == path) return true;
     // Chromium writes these files atomically through "<name><guid>.tmp",

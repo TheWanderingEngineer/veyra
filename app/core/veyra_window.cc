@@ -2027,6 +2027,10 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
   Tab* active = ActiveTab();
   if (cmd == "ui.ready") {
     PushState();
+    // A "focusAddress" sent before the sidebar was listening (a new window
+    // focuses its address field right away) was lost: send it again now
+    // instead of waiting for the tab to finish creating or loading (PERF-002).
+    if (active && focus_address_for_tab_ == active->id) FocusAddressField();
     perf::OnSidebarReady(ui_browser_);  // PERF-001 milestones (perf runs only).
   } else if (cmd == "ui.focus") {
     // The user clicked the sidebar or focused one of its fields: make sure the

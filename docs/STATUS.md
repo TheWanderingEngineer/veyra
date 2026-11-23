@@ -2,7 +2,7 @@
 
 > Source of truth for requirements: [`requirements.md`](../requirements.md). This file tracks **implementation status only**.
 > Status values follow requirements Section 0.4: Planned · In Progress · Implemented · Tested · Experimental · Blocked · Won't Do.
-> Last updated: 2026-11-22 (after Phase 2 round 6: page menus, drag & drop, dialogs, reliability, default browser, bookmarks bar, test and build quality). Requirement IDs tracked: **530** active, 2 withdrawn/deferred.
+> Last updated: 2026-11-23 (after Phase 2 round 7: faster startup). Requirement IDs tracked: **530** active, 2 withdrawn/deferred.
 
 **Where things stand:** Phase 1 and Phase 2 rounds 1–3 are merged and run on **Windows 11 x64**. The **macOS code has never been compiled** and **CI has never run** (`.github/workflows/windows.yml` is written but has not run). So no cross-platform row can be *Implemented* and no row can be *Tested* yet. Rows marked "In Progress" that work on Windows say so in Notes ("Win: …"). Evidence: `Covers:` tags in `tests/` and `app/`, the integration switches `--veyra-self-test`, `--veyra-private-test` (run by `tests/privacy/private_disk_diff.ps1`), `--veyra-profile-test` and `--veyra-shields-test` (run by `tests/shields/shields_e2e.ps1`), `docs/PHASE1_SUMMARY.md`, ADR-0005/0010/0011 and `docs/bridge/`.
 
@@ -359,7 +359,7 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| INC-001 | P0 | Private windows: in-memory, no disk writes | In Progress | Win, Mac | tests/privacy/private_disk_diff.ps1 (--veyra-private-test); tests/unit/private_browsing_test.cc | Win: shared in-memory context; disk diff + token scan PASS. Mac: not compiled |
+| INC-001 | P0 | Private windows: in-memory, no disk writes | In Progress | Win, Mac | tests/privacy/private_disk_diff.ps1 (--veyra-private-test); tests/unit/private_browsing_test.cc | Win: shared in-memory context; disk diff + token scan PASS. The installation-wide GPU shader cache (GrShaderCache) may be written while a private window draws; excused on purpose (docs/KNOWN_GAPS.md). Mac: not compiled |
 | INC-002 | P0 | Destroy private data on last close | In Progress | Win, Mac | tests/privacy/private_disk_diff.ps1 | Win: context released with the last private window, next one starts fresh (checked). Mac: not compiled |
 | INC-003 | P0 | Distinct, non-overridable private styling | In Progress | Win, Mac | tests/privacy/private_disk_diff.ps1; tests/unit/private_browsing_test.cc | Win: private tint on the sidebar and every internal page, "(Private)" title; no distinct icon |
 | INC-004 | P0 | Extensions off in private by default | In Progress | Win, Mac | — | Win: extension buttons hidden and extensions.open refused in private; per-extension allow not built |
@@ -861,10 +861,10 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| PERF-001 | P0 | Cold start budget | In Progress | Win, Mac | tests/perf/measure_startup.ps1 | Win: startup markers exist; first launch of a fresh profile 2.18 s warm cache (fail; ~1.6 s profile creation before the window); cold-cache run needs a reboot. Mac not measured |
-| PERF-002 | P0 | Warm start budget | In Progress | Win, Mac | tests/perf/measure_startup.ps1 | Win (2026-11-22, to omnibox focusable): median 0.58 s, max 0.67 s, fail (budget 0.5 s); busy machine. Mac not measured |
+| PERF-001 | P0 | Cold start budget | In Progress | Win, Mac | tests/perf/measure_startup.ps1 | Win (2026-11-23, round 7): first launch of a fresh profile on the NVMe drive ≈ 0.8 s warm cache (the earlier 2.18 s was a hard-disk work folder); cold-cache run needs a reboot. Mac not measured |
+| PERF-002 | P0 | Warm start budget | In Progress | Win, Mac | tests/perf/measure_startup.ps1 | Win (2026-11-23, round 7, to omnibox focusable): A/B median 0.56 s (was 0.64 s), NTP painted 0.66 s (was 1.28 s, Graphite off); still over 0.5 s on a busy machine. Mac not measured |
 | PERF-003 | P0 | Startup with 100 restored tabs | In Progress | Win, Mac | tests/perf/measure_startup.ps1 -Scenario Restore100 | Win: median 0.96 s, max 1.45 s (3 windows, local fixtures), pass; only active tabs load. Mac not measured |
-| PERF-004 | P0 | New tab latency | In Progress | Win, Mac | tests/perf/measure_latency.ps1 | Win: field focused p95 71 ms (pass); NTP first paint p50 148 / p95 227 ms (fail at p95); OS input not included. Mac not measured |
+| PERF-004 | P0 | New tab latency | In Progress | Win, Mac | tests/perf/measure_latency.ps1 | Win (round 7): field focused p95 ≈ 65 ms (pass); NTP first paint p50 ≈ 144 / p95 ≈ 155–163 ms (just over at p95; per-tab renderer start); OS input not included. Mac not measured |
 | PERF-005 | P0 | Tab switch latency | In Progress | Win, Mac | tests/perf/measure_latency.ps1 | Win: p95 6.7 ms to the target page's first frame (pass; DWM present not included). Mac not measured |
 | PERF-006 | P0 | UI animation frame times | Planned | Win, Mac | — |  |
 | PERF-010 | P0 | Memory: 1 window + NTP vs Chrome | In Progress | Win, Mac | tests/perf/compare_browsers.ps1 | Win (2026-11-22): 240 MB vs Chrome 283 MB (−15 %), pass (Phase 1: 202 MB). Mac not measured |
