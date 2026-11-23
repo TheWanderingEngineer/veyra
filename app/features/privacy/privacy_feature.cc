@@ -55,6 +55,8 @@ const std::vector<PermType>& PermTypes() {
       {"javascript", CEF_CONTENT_SETTING_TYPE_JAVASCRIPT, "javascript"},
       {"images", CEF_CONTENT_SETTING_TYPE_IMAGES, "images"},
       {"sound", CEF_CONTENT_SETTING_TYPE_SOUND, "sound"},
+      // MED-005: Veyra's store for per-site autoplay rules (privacy_policy.h).
+      {"autoplay", CEF_CONTENT_SETTING_TYPE_AUTOPLAY, "autoplay"},
   };
   return types;
 }
@@ -130,6 +132,28 @@ CefRefPtr<CefValue> IntValue(int v) {
   out->SetInt(v);
   return out;
 }
+
+CefRefPtr<CefValue> BoolValue(bool v) {
+  CefRefPtr<CefValue> out = CefValue::Create();
+  out->SetBool(v);
+  return out;
+}
+
+// Calls |on_change| (posted to the UI thread) when an AUTOPLAY content
+// setting of the observed context changes, whoever changed it.
+class AutoplaySettingObserver : public CefSettingObserver {
+ public:
+  explicit AutoplaySettingObserver(std::function<void()> on_change)
+      : on_change_(std::move(on_change)) {}
+  void OnSettingChanged(const CefString& requesting_url, const CefString& top_level_url,
+                        cef_content_setting_types_t content_type) override {
+    if (content_type == CEF_CONTENT_SETTING_TYPE_AUTOPLAY) PostToUi(on_change_);
+  }
+
+ private:
+  std::function<void()> on_change_;
+  IMPLEMENT_REFCOUNTING(AutoplaySettingObserver);
+};
 
 CefRefPtr<CefValue> StringValue(std::string_view v) {
   CefRefPtr<CefValue> out = CefValue::Create();
@@ -317,6 +341,7 @@ void PrivacyFeature::Start(FeatureHost& host) {
   prefs.Register(kBlockThirdPartyCookiesKey, kDefaultBlockThirdPartyCookies);
   prefs.Register(kReferrerPolicyKey, std::string(kDefaultReferrerPolicy));
   prefs.Register(kWebRtcPolicyKey, std::string(kDefaultWebRtcPolicy));
+  prefs.Register(kAutoplayDefaultKey, std::string(kDefaultAutoplay));
   io_state_ = std::make_shared<PrivacyIoState>();
   io_state_->referrer_mode =
       static_cast<int>(ParseReferrerMode(prefs.GetString(kReferrerPolicyKey)));
@@ -326,6 +351,8 @@ void PrivacyFeature::Start(FeatureHost& host) {
   if (CefCommandLine::GetGlobalCommandLine()->HasSwitch(kTestSwitch)) {
     io_state_->test_mode = true;
     TestStart();
+  } else if (CefCommandLine::GetGlobalCommandLine()->HasSwitch("veyra-autoplay-test")) {
+    AutoplayTestStart();
   } else if (CefCommandLine::GetGlobalCommandLine()->HasSwitch("veyra-privacy-demo")) {
     // After every feature started (the theme key belongs to "settings").
     PostDelayedToUi(
@@ -340,6 +367,7 @@ void PrivacyFeature::Shutdown() {
   if (alive_) *alive_ = false;
   if (host_ && prefs_observer_) host_->Prefs().RemoveObserver(prefs_observer_);
   prefs_observer_ = 0;
+  setting_registration_ = nullptr;
   browsers_.clear();
   host_ = nullptr;
 }
@@ -361,7 +389,18 @@ void PrivacyFeature::ApplyChromiumPrefs(int attempt) {
   const bool webrtc = SetChromiumPref(
       context, kWebRtcIpHandlingPref,
       StringValue(ChromiumWebRtcPolicy(prefs.GetString(kWebRtcPolicyKey))));
-  if (cookies && webrtc) return;
+  // MED-005: autoplay default and per-site allowlist.
+  const bool autoplay = ApplyAutoplay(context);
+  if (cookies && webrtc && autoplay) {
+    if (!setting_registration_) {
+      setting_registration_ = context->AddSettingObserver(new AutoplaySettingObserver(
+          [alive = alive_, this] {
+            if (!*alive || !host_) return;
+            if (CefRefPtr<CefRequestContext> c = host_->RequestContext()) SyncAutoplayAllowlist(c);
+          }));
+    }
+    return;
+  }
   // A new profile's context is still initializing: its prefs are not there yet.
   if (attempt >= 100) {
     LOG(ERROR) << "privacy: cannot apply the privacy defaults to the profile";
@@ -372,6 +411,48 @@ void PrivacyFeature::ApplyChromiumPrefs(int attempt) {
         if (*alive) ApplyChromiumPrefs(attempt + 1);
       },
       50);
+}
+
+std::string PrivacyFeature::AutoplayDefault() const {
+  return std::string(NormalizeAutoplayDefault(host_->Prefs().GetString(kAutoplayDefaultKey)));
+}
+
+bool PrivacyFeature::ApplyAutoplay(CefRefPtr<CefRequestContext> context) {
+  const bool allow = AutoplayDefault() == "allow";
+  // The AUTOPLAY content setting's default mirrors Veyra's (Chromium ships
+  // ALLOW) so the site page's generic "Default (...)" reads true. Chromium
+  // itself does not act on this content setting (MED-005 checks that muted
+  // autoplay still works with it set to BLOCK).
+  const cef_content_setting_values_t want =
+      allow ? CEF_CONTENT_SETTING_VALUE_ALLOW : CEF_CONTENT_SETTING_VALUE_BLOCK;
+  if (context->GetContentSetting("", "", CEF_CONTENT_SETTING_TYPE_AUTOPLAY) != want) {
+    context->SetContentSetting("", "", CEF_CONTENT_SETTING_TYPE_AUTOPLAY, want);
+  }
+  const bool global = SetChromiumPref(context, kAutoplayAllowedPref, BoolValue(allow));
+  return SyncAutoplayAllowlist(context) && global;
+}
+
+bool PrivacyFeature::SyncAutoplayAllowlist(CefRefPtr<CefRequestContext> context) {
+  std::vector<ContentException> exceptions;
+  CefRefPtr<CefValue> value = context->GetPreference(kAutoplayExceptionsPref);
+  if (value && value->GetType() == VTYPE_DICTIONARY) {
+    CefRefPtr<CefDictionaryValue> dict = value->GetDictionary();
+    CefDictionaryValue::KeyList keys;
+    dict->GetKeys(keys);
+    for (const CefString& k : keys) {
+      CefRefPtr<CefDictionaryValue> entry = dict->GetDictionary(k);
+      if (entry && entry->GetType("setting") == VTYPE_INT) {
+        exceptions.push_back({k.ToString(), entry->GetInt("setting")});
+      }
+    }
+  }
+  CefRefPtr<CefListValue> list = CefListValue::Create();
+  for (const std::string& pattern : AutoplayAllowlist(exceptions)) {
+    list->SetString(list->GetSize(), pattern);
+  }
+  CefRefPtr<CefValue> out = CefValue::Create();
+  out->SetList(list);
+  return SetChromiumPref(context, kAutoplayAllowlistPref, out);
 }
 
 void PrivacyFeature::OnPrefChanged(const std::string& key) {
@@ -407,10 +488,12 @@ void PrivacyFeature::OnFrameLoadStart(const TabInfo& info, CefRefPtr<CefFrame> f
   // run on a tab of the profile, never on a private one (other storage).
   if (frame && frame->IsMain() && !info.is_private) browsers_[info.tab_id] = frame->GetBrowser();
   if (test_) TestOnFrame(info, frame);
+  if (autoplay_test_) AutoplayTestOnFrame(info, frame);
 }
 
 void PrivacyFeature::OnTabTitleChanged(const TabInfo& info) {
   if (test_) TestOnTitle(info);
+  if (autoplay_test_) AutoplayTestOnTitle(info);
 }
 
 CefRefPtr<CefBrowser> PrivacyFeature::BrowserFor(int tab_id) const {
@@ -739,9 +822,18 @@ void PrivacyFeature::GetSite(const BridgeRequest& request, BridgeCallback callba
     if (!type) continue;
     CefRefPtr<CefDictionaryValue> p = CefDictionaryValue::Create();
     p->SetString("name", std::string(spec.name));
-    p->SetString("value", ValueName(ExplicitValue(context, *type, *origin)));
-    p->SetString("effective", ValueName(context->GetContentSetting(*origin, *origin, type->type)));
-    p->SetString("default", ValueName(context->GetContentSetting("", "", type->type)));
+    const char* explicit_value = ValueName(ExplicitValue(context, *type, *origin));
+    p->SetString("value", explicit_value);
+    if (type->type == CEF_CONTENT_SETTING_TYPE_AUTOPLAY) {
+      // What Chromium does, which a site's "block" cannot change while the
+      // default allows autoplay (MED-005).
+      p->SetString("effective", std::string(EffectiveAutoplay(AutoplayDefault(), explicit_value)));
+      p->SetString("default", AutoplayDefault());
+    } else {
+      p->SetString("effective",
+                   ValueName(context->GetContentSetting(*origin, *origin, type->type)));
+      p->SetString("default", ValueName(context->GetContentSetting("", "", type->type)));
+    }
     p->SetBool("canAsk", spec.can_ask);
     perms->SetDictionary(perms->GetSize(), p);
   }
@@ -812,10 +904,20 @@ void PrivacyFeature::SetSitePermission(const BridgeRequest& request, BridgeCallb
     return;
   }
   context->SetContentSetting(*origin, *origin, type->type, ValueFromName(*value));
+  const bool autoplay = type->type == CEF_CONTENT_SETTING_TYPE_AUTOPLAY;
+  // Now rather than after the setting observer's task: the next navigation
+  // of the site must already see it (MED-005).
+  if (autoplay && !SyncAutoplayAllowlist(context)) {
+    LOG(ERROR) << "privacy: cannot update the autoplay allowlist";
+  }
   CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
+  const char* explicit_value = ValueName(ExplicitValue(context, *type, *origin));
   out->SetString("name", *name);
-  out->SetString("value", ValueName(ExplicitValue(context, *type, *origin)));
-  out->SetString("effective", ValueName(context->GetContentSetting(*origin, *origin, type->type)));
+  out->SetString("value", explicit_value);
+  out->SetString("effective",
+                 autoplay ? std::string(EffectiveAutoplay(AutoplayDefault(), explicit_value))
+                          : std::string(ValueName(
+                                context->GetContentSetting(*origin, *origin, type->type))));
   Broadcast("sites");
   ReplyDictionary(callback, out);
 }
@@ -858,6 +960,7 @@ void PrivacyFeature::ResetSite(const BridgeRequest& request, BridgeCallback call
   for (const PermType& type : PermTypes()) {
     context->SetContentSetting(*origin, *origin, type.type, CEF_CONTENT_SETTING_VALUE_DEFAULT);
   }
+  SyncAutoplayAllowlist(context);
   WriteCookieRule(*site, "default");
   Broadcast("sites");
   ReplyOk(callback);
@@ -962,7 +1065,10 @@ void PrivacyFeature::GetDefaults(BridgeCallback callback) {
     if (!type) continue;
     CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
     d->SetString("name", std::string(spec.name));
-    d->SetString("value", ValueName(context->GetContentSetting("", "", type->type)));
+    const bool autoplay = type->type == CEF_CONTENT_SETTING_TYPE_AUTOPLAY;
+    d->SetString("value", autoplay ? AutoplayDefault()
+                                   : std::string(ValueName(
+                                         context->GetContentSetting("", "", type->type))));
     d->SetBool("canAsk", spec.can_ask);
     list->SetDictionary(list->GetSize(), d);
   }
@@ -986,10 +1092,17 @@ void PrivacyFeature::SetDefault(const BridgeRequest& request, BridgeCallback cal
     ReplyError(callback, 503, "not available");
     return;
   }
-  context->SetContentSetting("", "", type->type, ValueFromName(*value));
   CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
   out->SetString("name", *name);
-  out->SetString("value", ValueName(context->GetContentSetting("", "", type->type)));
+  if (type->type == CEF_CONTENT_SETTING_TYPE_AUTOPLAY) {
+    // Veyra's pref is the source of truth: OnPrefChanged applies it to
+    // Chromium (ApplyAutoplay) and broadcasts.
+    host_->Prefs().Set(kAutoplayDefaultKey, *value);
+    out->SetString("value", AutoplayDefault());
+  } else {
+    context->SetContentSetting("", "", type->type, ValueFromName(*value));
+    out->SetString("value", ValueName(context->GetContentSetting("", "", type->type)));
+  }
   Broadcast("sites");
   ReplyDictionary(callback, out);
 }

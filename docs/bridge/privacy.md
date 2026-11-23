@@ -59,7 +59,7 @@ SiteDetails = {
   cookieCount: number,
   storageUsage: number,                   // bytes of quota-managed storage of the origin, -1 unknown
 }
-Permission = 'location' | 'camera' | 'microphone' | 'notifications' | 'clipboard' | 'automaticDownloads' | 'popups' | 'javascript' | 'images' | 'sound'
+Permission = 'location' | 'camera' | 'microphone' | 'notifications' | 'clipboard' | 'automaticDownloads' | 'popups' | 'javascript' | 'images' | 'sound' | 'autoplay'
 CookieRule = 'default' | 'allow' /* third-party cookies allowed while on this site */ | 'session' /* cleared when Veyra closes */ | 'block'
 ```
 
@@ -92,6 +92,22 @@ CookieRule = 'default' | 'allow' /* third-party cookies allowed while on this si
   origin as requesting and top-level URL (Chromium's default scope for each type); `value` is `default` unless an
   exception in `profile.content_settings.exceptions.<type>` matches the origin. Pop-ups: Chromium's blocker (default
   block) stays in charge; Veyra's `OnBeforePopup` only runs for pop-ups Chromium allowed (it opens them as tabs).
+- **Autoplay (MED-005).** Permission `autoplay` (`allow` | `block`, no `ask`). Chromium decides autoplay per tab
+  from the main frame URL when a navigation commits: `media.autoplay_allowed` (true) or a matching
+  ContentSettingsPattern in `media.autoplay_whitelist` (the enterprise AutoplayAllowed / AutoplayAllowlist prefs,
+  read whether or not a policy manages them) gives it "no user gesture required"; otherwise Chromium's default
+  "document user activation required" applies: audible playback waits until the user interacted with the page (or a
+  same-site page it came from), muted videos may autoplay. Veyra disables `MediaEngagementBypassAutoplayPolicies`,
+  so frequently played sites do not earn autoplay with sound (Chromium also allows it where the site has camera or
+  microphone access). Storage: the default is the Veyra pref `privacy.autoplayDefault` (`block`, mirrored into the
+  AUTOPLAY content setting default); per-site rules are AUTOPLAY content setting exceptions (Chromium does not act on
+  them; they persist, list and reset like other permissions). Veyra writes `media.autoplay_allowed` from the default
+  and `media.autoplay_whitelist` from the `allow` exceptions at startup, after each change and when Chromium reports
+  an AUTOPLAY change (setting observer). A changed rule applies from the site's next navigation. **`block` means
+  Chromium's default rule for the site** (sound needs an interaction, muted autoplay still plays): Chromium has no
+  per-site deny list or "no autoplay at all" mode, so a site's `block` cannot take effect while the default is
+  `allow`; `getSite` then reports `effective: "allow"`. The policy is a per-tab web preference, so by
+  Chromium's code an allowed site's cross-site frames may autoplay too (not tested). Private windows read the Default profile's rules.
 - **External protocols (SEC-024).** `PrivacyRequestHandler::OnProtocolExecution`: browser-internal, file, script and
   abused Windows schemes (`search-ms`, `ms-msdt`, `ms-officecmd`, `ms-appinstaller`, ...) are never launched; other
   schemes go to Chromium's "Open <app>?" dialog with "always allow this site" (it also refuses repeated launches

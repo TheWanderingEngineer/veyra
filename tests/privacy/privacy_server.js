@@ -9,6 +9,8 @@
 //   /privacy/cookies            {cookie}: the Cookie header the server received
 //   /privacy/referer            {referer}: the Referer header (CORS: *)
 //   /privacy/popup.html         target of the window.open check
+//   /autoplay/page.html?phase=N autoplay test page (MED-005, tests/privacy/autoplay_e2e.ps1)
+//   /autoplay/silence.wav       silent audio for it
 //
 // usage: node privacy_server.js <log> <portfile>
 'use strict';
@@ -147,6 +149,67 @@ const THIRD = `<!doctype html><meta charset="utf-8"><title>third</title>
 
 const POPUP = '<!doctype html><meta charset="utf-8"><title>popup</title><p>popup</p>';
 
+// MED-005 (tests/privacy/autoplay_e2e.ps1): 4 s of silent 8 kHz 16-bit mono PCM. The browser's autoplay rules
+// treat an unmuted element as audible whatever its samples are, so the test makes no noise.
+const SILENT_WAV = (() => {
+  const rate = 8000;
+  const data = rate * 2 * 4;
+  const b = Buffer.alloc(44 + data);
+  b.write('RIFF', 0, 'ascii');
+  b.writeUInt32LE(36 + data, 4);
+  b.write('WAVEfmt ', 8, 'ascii');
+  b.writeUInt32LE(16, 16);
+  b.writeUInt16LE(1, 20);         // PCM
+  b.writeUInt16LE(1, 22);         // mono
+  b.writeUInt32LE(rate, 24);
+  b.writeUInt32LE(rate * 2, 28);  // byte rate
+  b.writeUInt16LE(2, 32);         // block align
+  b.writeUInt16LE(16, 34);        // bits per sample
+  b.write('data', 36, 'ascii');
+  b.writeUInt32LE(data, 40);
+  return b;
+})();
+
+// /autoplay/page.html?phase=N: an unmuted <video autoplay>, a muted one, and a probe whose play() is called
+// without a user gesture. Title: "AUTOPLAYTEST<N> sound=paused|playing muted=... probe=ok|<error name>
+// ready=<readyState>". A click anywhere plays a fourth video ("AUTOPLAYTEST<N>C clickplay=ok|<error name>").
+const AUTOPLAY = `<!doctype html>
+<html><head><meta charset="utf-8"><title>autoplay test</title>
+<style>body{margin:0;font:14px system-ui}video{width:160px;height:90px;background:#ccc}
+#zone{position:fixed;left:0;top:120px;right:0;bottom:0;background:#eef}</style></head>
+<body>
+<video id="sound" autoplay loop playsinline src="/autoplay/silence.wav"></video>
+<video id="muted" autoplay muted loop playsinline src="/autoplay/silence.wav"></video>
+<video id="probe" loop playsinline preload="auto" src="/autoplay/silence.wav"></video>
+<video id="clicked" loop playsinline preload="auto" src="/autoplay/silence.wav"></video>
+<div id="zone">click area</div>
+<script>
+(async () => {
+  const phase = new URLSearchParams(location.search).get('phase') || '1';
+  const $ = (id) => document.getElementById(id);
+  const settle = (el, ms) => new Promise((res) => {
+    if (!el.paused && el.readyState > 2) return res();
+    el.addEventListener('playing', res, { once: true });
+    el.addEventListener('error', res, { once: true });
+    setTimeout(res, ms);
+  });
+  const play = (el) => el.play().then(() => 'ok', (e) => (e && e.name) || 'error');
+  await settle($('muted'), 6000);
+  await settle($('sound'), 1500);
+  const r = {
+    sound: $('sound').paused ? 'paused' : 'playing',
+    muted: $('muted').paused ? 'paused' : 'playing',
+    probe: await play($('probe')),
+    ready: $('sound').readyState,
+  };
+  if ($('sound').error) r.error = $('sound').error.code;
+  document.addEventListener('click', async () => {
+    document.title = 'AUTOPLAYTEST' + phase + 'C clickplay=' + (await play($('clicked')));
+  }, { once: true });
+  document.title = 'AUTOPLAYTEST' + phase + ' ' + Object.entries(r).map(([k, v]) => k + '=' + v).join(' ');
+})();
+</script></body></html>`;
+
 function handle(req, res) {
   let status = 200;
   let type = 'text/html; charset=utf-8';
@@ -172,6 +235,13 @@ function handle(req, res) {
       break;
     case '/privacy/popup.html':
       body = POPUP;
+      break;
+    case '/autoplay/page.html':
+      body = AUTOPLAY;
+      break;
+    case '/autoplay/silence.wav':
+      type = 'audio/wav';
+      body = SILENT_WAV;
       break;
     default:
       status = 404;

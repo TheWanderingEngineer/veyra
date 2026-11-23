@@ -1,6 +1,7 @@
 #include "app/features/privacy/core/privacy_policy.h"
 
 #include <algorithm>
+#include <set>
 
 namespace veyra::privacy {
 namespace {
@@ -187,7 +188,7 @@ const std::vector<PermissionSpec>& Permissions() {
       {"location", true},    {"camera", true},     {"microphone", true},
       {"notifications", true}, {"clipboard", true}, {"automaticDownloads", true},
       {"popups", false},     {"javascript", false}, {"images", false},
-      {"sound", false},
+      {"sound", false},      {"autoplay", false},
   };
   return specs;
 }
@@ -202,6 +203,34 @@ const PermissionSpec* FindPermission(std::string_view name) {
 bool IsValidPermissionValue(const PermissionSpec& spec, std::string_view value) {
   return value == "default" || value == "allow" || value == "block" ||
          (spec.can_ask && value == "ask");
+}
+
+// --------------------------------------------------- autoplay (MED-005)
+
+std::string_view NormalizeAutoplayDefault(std::string_view value) {
+  return value == "allow" ? "allow" : kDefaultAutoplay;
+}
+
+std::vector<std::string> AutoplayAllowlist(const std::vector<ContentException>& exceptions) {
+  constexpr int kAllow = 1;  // CONTENT_SETTING_ALLOW
+  std::set<std::string> patterns;
+  for (const ContentException& e : exceptions) {
+    if (e.setting != kAllow) continue;
+    const std::string primary = e.key.substr(0, e.key.find(','));
+    if (primary.empty() || primary == "*" || primary.size() > 2048) continue;
+    const bool clean = std::all_of(primary.begin(), primary.end(), [](char c) {
+      return static_cast<unsigned char>(c) > 0x20 && c != 0x7f;
+    });
+    if (clean) patterns.insert(primary);
+  }
+  std::vector<std::string> out(patterns.begin(), patterns.end());
+  if (out.size() > kMaxAutoplayAllowlist) out.resize(kMaxAutoplayAllowlist);
+  return out;
+}
+
+std::string_view EffectiveAutoplay(std::string_view global_default, std::string_view site_rule) {
+  if (NormalizeAutoplayDefault(global_default) == "allow") return "allow";
+  return site_rule == "allow" ? "allow" : "block";
 }
 
 }  // namespace veyra::privacy

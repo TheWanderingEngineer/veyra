@@ -3,6 +3,9 @@
 
 #include "app/features/privacy/core/privacy_policy.h"
 
+#include <string>
+#include <vector>
+
 #include "tests/gtest/include/gtest/gtest.h"
 
 using namespace veyra::privacy;
@@ -139,4 +142,65 @@ TEST(PrivacyPolicy, Permissions) {
   EXPECT_TRUE(IsValidPermissionValue(*popups, "allow"));
   EXPECT_FALSE(FindPermission("cookies"));  // Cookies have their own rules.
   EXPECT_FALSE(FindPermission(""));
+}
+
+// Covers: MED-005
+TEST(PrivacyPolicy, AutoplayPermissionSpec) {
+  const PermissionSpec* autoplay = FindPermission("autoplay");
+  ASSERT_TRUE(autoplay);
+  EXPECT_FALSE(autoplay->can_ask);
+  EXPECT_TRUE(IsValidPermissionValue(*autoplay, "allow"));
+  EXPECT_TRUE(IsValidPermissionValue(*autoplay, "block"));
+  EXPECT_FALSE(IsValidPermissionValue(*autoplay, "ask"));
+}
+
+// Covers: MED-005
+TEST(PrivacyPolicy, AutoplayDefault) {
+  EXPECT_EQ(NormalizeAutoplayDefault("allow"), "allow");
+  EXPECT_EQ(NormalizeAutoplayDefault("block"), "block");
+  EXPECT_EQ(NormalizeAutoplayDefault(""), "block");
+  EXPECT_EQ(NormalizeAutoplayDefault("Allow"), "block");
+  EXPECT_EQ(NormalizeAutoplayDefault(kDefaultAutoplay), "block");
+}
+
+// Covers: MED-005
+TEST(PrivacyPolicy, AutoplayAllowlist) {
+  const std::vector<ContentException> exceptions = {
+      {"https://video.example:443,*", 1},
+      {"http://127.0.0.1:8080,*", 1},
+      {"https://video.example:443,*", 1},  // Duplicate.
+      {"https://quiet.example:443,*", 2},  // Block: not on the allowlist.
+      {"[*.]news.example,*", 1},
+      {"*,*", 1},                          // Wildcard: never.
+      {",*", 1},                           // Empty primary.
+      {"https://bad example,*", 1},        // Space.
+      {std::string("https://ctl") + static_cast<char>(1) + ".example,*", 1},
+      {"https://" + std::string(3000, 'a') + ",*", 1},
+      {"https://ask.example:443,*", 3},
+  };
+  const std::vector<std::string> list = AutoplayAllowlist(exceptions);
+  const std::vector<std::string> expected = {"[*.]news.example", "http://127.0.0.1:8080",
+                                             "https://video.example:443"};
+  EXPECT_EQ(list, expected);
+  EXPECT_TRUE(AutoplayAllowlist({}).empty());
+  // Without a secondary pattern the whole key is the primary pattern.
+  EXPECT_EQ(AutoplayAllowlist({{"https://solo.example", 1}}),
+            std::vector<std::string>{"https://solo.example"});
+  std::vector<ContentException> many;
+  for (size_t i = 0; i < kMaxAutoplayAllowlist + 10; ++i) {
+    many.push_back({"https://s" + std::to_string(i) + ".example,*", 1});
+  }
+  EXPECT_EQ(AutoplayAllowlist(many).size(), kMaxAutoplayAllowlist);
+}
+
+// Covers: MED-005
+TEST(PrivacyPolicy, EffectiveAutoplay) {
+  EXPECT_EQ(EffectiveAutoplay("block", "default"), "block");
+  EXPECT_EQ(EffectiveAutoplay("block", "allow"), "allow");
+  EXPECT_EQ(EffectiveAutoplay("block", "block"), "block");
+  EXPECT_EQ(EffectiveAutoplay("allow", "default"), "allow");
+  EXPECT_EQ(EffectiveAutoplay("allow", "allow"), "allow");
+  // Chromium has no per-site deny list: a site's block cannot beat a global allow.
+  EXPECT_EQ(EffectiveAutoplay("allow", "block"), "allow");
+  EXPECT_EQ(EffectiveAutoplay("bogus", "default"), "block");
 }
