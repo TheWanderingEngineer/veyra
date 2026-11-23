@@ -4,11 +4,13 @@
   wake on activation with the scroll position), MEM-002 (active, pinned, never-sleep site, audible media, edited
   form, beforeunload handler and camera capture stay awake), MEM-003 (simulated memory pressure sleeps the least
   recently used eligible tabs), MEM-004 ("Sleep tab", "Sleep other tabs", tab.sleep on the active tab), INC-001
-  (a private window's tabs sleep and wake the same way and its page token never reaches the disk).
+  (a private window's tabs sleep and wake the same way and its page token never reaches the disk), TAB-005 (the tab
+  speaker for audio in a cross-site frame and in a private window, gone when the tab sleeps).
 
 .DESCRIPTION
   Starts tests/memory/memory_server.js (loopback only) and runs veyra.exe --veyra-memory-test=<server> on a fresh,
-  isolated profile (app/core/memory_selftest.cc) with Chromium's test switches for autoplay and a fake camera.
+  isolated profile (app/core/memory_selftest.cc) with Chromium's test switches for autoplay and a fake camera, and
+  with occluded windows treated as visible (another app full screen would otherwise defer the pages' media).
   The app writes "MEMTEST ... PASS|FAIL|SKIP" lines and "MEMTEST RESULT PASS|FAIL" to the debug log and exits with
   code 0 only on pass. Afterwards every file of the profile (the debug log excepted) is scanned for the private
   window's page token (ASCII and UTF-16LE). Needs node.js.
@@ -54,7 +56,8 @@ try {
     "--veyra-memory-test=$base",
     '--autoplay-policy=no-user-gesture-required',
     '--use-fake-ui-for-media-stream',
-    '--use-fake-device-for-media-stream')
+    '--use-fake-device-for-media-stream',
+    '--disable-backgrounding-occluded-windows')
   Assert-VeyraProfileIsolated -Launch $launch -ProfileRoot $profileRoot
   $timedOut = -not $launch.Process.WaitForExit($TimeoutSec * 1000)
   if ($timedOut) {

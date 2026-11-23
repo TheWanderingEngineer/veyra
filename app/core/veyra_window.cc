@@ -1483,6 +1483,15 @@ bool VeyraWindow::OnProcessMessageReceived(
     CefRefPtr<CefFrame> frame,
     CefProcessId source_process,
     CefRefPtr<CefProcessMessage> message) {
+  // TAB-005: a frame of a tab started or stopped playing audible media
+  // (app/core/tab_audio_renderer.cc).
+  if (message->GetName() == tabs::kAudioMessage) {
+    CefRefPtr<CefListValue> args = message->GetArgumentList();
+    if (source_process == PID_RENDERER && frame && args && args->GetType(0) == VTYPE_BOOL) {
+      OnAudioReport(browser, frame->GetIdentifier().ToString(), args->GetBool(0));
+    }
+    return true;
+  }
   return router_->OnProcessMessageReceived(browser, frame, source_process,
                                            message);
 }
@@ -1834,6 +1843,7 @@ void VeyraWindow::OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser,
   }
   if (Tab* tab = FindTabByBrowser(browser)) {
     tab->hang_callback = nullptr;  // SES-006: nothing left to wait for.
+    ResetTabAudio(tab);            // TAB-005: no page, no sound.
     HideNotice("hung:" + std::to_string(tab->id));
     tab->title = "Page crashed - reload to try again";
     tab->loading = false;

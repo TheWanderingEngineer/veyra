@@ -3,7 +3,7 @@
 // memory_e2e.ps1 serves the test pages on 127.0.0.1 (and localhost, the
 // "never sleep" site) and passes their base URL.
 //
-// Covers: MEM-001, MEM-002, MEM-003, MEM-004, MEM-006, INC-001
+// Covers: MEM-001, MEM-002, MEM-003, MEM-004, MEM-006, INC-001, TAB-005
 //
 // With the memory feature in test mode (4 s timeout): background tabs sleep
 // after the timeout (plain page, a scrolled tall page, an internal page);
@@ -16,7 +16,9 @@
 // eligible tabs to sleep; "Sleep tab" (also on a tab playing media, and on
 // the active tab via the tab.sleep command) and "Sleep other tabs" work; a
 // private window's tabs sleep and wake the same way (memory_e2e.ps1 checks
-// that its page token never reaches the disk).
+// that its page token never reaches the disk). TAB-005: the tab speaker
+// shows for audio in a cross-site frame (another renderer process) and in a
+// private window, and goes when the tab is put to sleep.
 // "MEMTEST <check> PASS|FAIL|SKIP" lines and "MEMTEST RESULT PASS|FAIL" in
 // the debug log; exit code 0 only on pass.
 //
@@ -61,6 +63,7 @@ struct MemoryTestState {
   int tall_loads = 0;
   VeyraWindow* priv = nullptr;
   int priv_bg = 0;
+  int frame_audio = 0, priv_audio = 0;  // TAB-005 speaker checks.
   std::vector<int> heavy;
 };
 
@@ -323,6 +326,30 @@ void VeyraWindow::RunMemoryTestStep(int step) {
       const Tab* tab = t.priv ? t.priv->FindTabById(t.priv_bg) : nullptr;
       Check("private-tab-wakes", tab && tab->browser && tab->title == "MemPrivate",
             tab ? tab->title : "");
+      // TAB-005: the speaker for audio in a cross-site frame (localhost in a
+      // 127.0.0.1 page: another renderer process) and in a private window.
+      // Shown tabs: Chromium defers media of a page that was never visible.
+      prefs.Set(tabs::kSleepAfterPref, std::string("off"));
+      NewTab(t.base + "audio-frame", true);
+      t.frame_audio = TabIdsInOrder().back();
+      if (t.priv) {
+        t.priv->NewTab(t.base + "audio", true);
+        t.priv_audio = t.priv->TabIdsInOrder().back();
+      }
+      next(13, 4000);
+      return;
+    }
+    case 13: {
+      Check("tab-audio-cross-site-frame", IsTabAudible(t.frame_audio), title_of(t.frame_audio));
+      Check("tab-audio-private-window", t.priv && t.priv->IsTabAudible(t.priv_audio));
+      // A tab put to sleep plays nothing: the speaker goes at once.
+      Check("sleep-tab-command-audible", SleepTabCommand(t.frame_audio));
+      next(14, 3000);
+      return;
+    }
+    case 14: {
+      Check("tab-audio-off-when-asleep",
+            asleep(this, t.frame_audio) && !IsTabAudible(t.frame_audio), describe());
       prefs.Set(tabs::kSleepAfterPref, std::string("auto"));
       finish();
       return;

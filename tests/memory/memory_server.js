@@ -51,6 +51,13 @@ function route(path) {
         a.play().then(() => document.body.dataset.playing = '1', (e) => document.title = 'MemAudioBlocked ' + e.name);`),
     };
   }
+  if (path === '/audio-frame') {
+    // TAB-005: the audio page from the other site (localhost), in its own renderer process.
+    return {
+      body: page('MemAudioFrame', '<h1>Audio in a frame</h1>',
+        "const f = document.createElement('iframe'); f.src = 'http://localhost:' + location.port + '/audio'; document.body.append(f);"),
+    };
+  }
   if (path === '/form') {
     return { body: page('MemForm', '<form><input name=q value=""><textarea name=t></textarea></form>') };
   }

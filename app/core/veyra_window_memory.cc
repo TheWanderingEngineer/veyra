@@ -37,8 +37,15 @@
 // own permission UI) CEF 158 sends nothing, so the page check's live-stream
 // signal (a media element showing a live MediaStream) is what works there.
 // Media playback: CEF 158 has no audible state for Chrome-style browsers,
-// hence the page check (media in cross-origin frames and Web Audio are not
-// seen; docs/KNOWN_GAPS.md).
+// hence the page check, plus the reports of the tab audio watch (TAB-005,
+// app/core/veyra_window_audio.cc), which include cross-origin frames (Web
+// Audio is not seen; docs/KNOWN_GAPS.md).
+// Known issue: the page check leaves CEF's DevTools client attached to the
+// tab (CEF has no detach), and an attached client makes Chromium ignore an
+// unresponsive renderer: after one page check the tab never gets the
+// "isn't responding" notice (SES-006). Seen with tests/reliability -Phases
+// hung plus one ProbeTabForTest on the hung tab. The TAB-005 audio watch
+// avoids DevTools for this reason.
 //
 // Covers: MEM-001, MEM-002, MEM-004
 
@@ -278,6 +285,9 @@ void VeyraWindow::FinishSleep(int id, CefRefPtr<CefBrowser> browser, bool manual
   if (tab->capturing) return finish(tabs::SleepOutcome::kCapturing);
   tabs::PageProbe checked = probe;
   checked.typed = tab->typed;
+  // The tab audio watch (TAB-005) also hears cross-origin frames (other
+  // renderer processes) and playing elements that left the document.
+  checked.audible = checked.audible || tab->audio_reports.playing();
   const tabs::SleepOutcome outcome = tabs::DecideAfterProbe(checked, manual_single);
   if (outcome != tabs::SleepOutcome::kSlept && checked.ok) {
     // Which signal kept it awake (no URL, REL-007).
@@ -311,6 +321,9 @@ void VeyraWindow::DiscardTab(Tab* tab, const tabs::PageProbe& probe) {
   ++tab->sleep_count;
   // An internal page's event subscription dies with its browser.
   page_subscriptions_.erase(tab->id);
+  // And its audio (TAB-005).
+  tab->audio_reports.Clear();
+  tab->audible.Reset();  // The strip change below pushes the state.
   sleeping_browsers_[browser->GetIdentifier()] = browser;
   if (tab_container_) {
     platform::SetTabWindowVisible(browser->GetHost()->GetWindowHandle(), false, CefSize());
