@@ -1101,6 +1101,7 @@ Device-local settings (never synced): window sizes, download folder path, hardwa
 | **THM-008** | P2 | Per-tab-group and per-workspace accent influence; NTP background image can tint the theme. |
 | **THM-009** | P2 | Optional "force dark mode for web contents" (Chromium auto dark mode) with per-site exceptions. |
 | **THM-010** | P0 | Private windows always apply the private tint over any theme (INC-003). |
+| **THM-013** | P1 | **Finish: Matte (default) / Glossy**, combined with the light/dark theme and applied live to everything Veyra draws (sidebar, native title strip / bookmarks bar / notice bar, internal pages). Matte: flat, quiet surfaces. Glossy: lit glass, sheen and depth (translucent blurred overlays, top-edge highlights, soft gradients, a glowing active tab); text contrast, focus rings, reduced transparency and forced colors respected; no idle CPU cost. Settings → Appearance with previews, palette commands. |
 
 ### 22.3 Layout, Toolbar & Sidebar
 

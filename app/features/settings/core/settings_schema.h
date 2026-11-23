@@ -6,7 +6,7 @@
 // which values are acceptable. A registered key that is not listed here is
 // shown read-only; a listed key nobody registered is unknown.
 //
-// Covers: THM-001 (appearance.theme), UI-020, TB-004 (bookmarks.showBar). Search engines and their prefs
+// Covers: THM-001 (appearance.theme), THM-013 (appearance.finish), UI-020, TB-004 (bookmarks.showBar). Search engines and their prefs
 // (search.*) belong to the search feature (app/features/search/core/
 // search_engines.h): custom engines make the engine list dynamic, so it is
 // edited through search.* commands, not settings.set.
@@ -26,6 +26,8 @@ namespace veyra::settings {
 // ----------------------------------------------------------------- keys
 
 inline constexpr char kThemeKey[] = "appearance.theme";
+// THM-013: the finish of every surface Veyra draws, combined with the theme.
+inline constexpr char kFinishKey[] = "appearance.finish";
 // Registered by the downloads feature; editable here once it exists.
 inline constexpr char kDownloadsDirectoryKey[] = "downloads.directory";
 inline constexpr char kDownloadsAskWhereKey[] = "downloads.askWhere";
@@ -42,6 +44,18 @@ inline constexpr char kDefaultTheme[] = "system";
 // "system" | "light" | "dark"; anything else is kSystem.
 Theme ParseTheme(std::string_view name);
 std::string_view ThemeName(Theme theme);
+
+// ---------------------------------------------------------------- finish
+
+// Matte: flat surfaces (the default). Glossy: lit glass, sheen and depth
+// (ui/public/glossy.css).
+enum class Finish { kMatte, kGlossy };
+
+inline constexpr char kDefaultFinish[] = "matte";
+
+// "matte" | "glossy"; anything else is kMatte.
+Finish ParseFinish(std::string_view name);
+std::string_view FinishName(Finish finish);
 
 // ----------------------------------------------------------- validation
 

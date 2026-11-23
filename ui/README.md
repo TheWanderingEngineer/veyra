@@ -141,6 +141,12 @@ ui/
 - Tokens follow `branding/BRAND.md`: Indigo `#4B3FD1` accent on Paper `#F7F7FA` (light), Iris `#A49BFF` on Ink `#13121A`
   (dark), Slate/Fog secondary text, the accent ramp for the active-tab tint (100) and focus ring (500 light / 400 dark).
   Theme follows `prefers-color-scheme` (THM-001 "System").
+- Finish (THM-013): Matte is `styles/tokens.css` alone. Glossy is `public/glossy.css` (copied as is, outside the page
+  bundles and their budgets), active under `<html data-finish="glossy">`: it defines the finish tokens `--sheen`,
+  `--edge-highlight`, `--glass`, `--glass-blur`, redefines `--shadow-popover` and styles today's components by class
+  name. New components should use the tokens with their Matte value as the fallback (they are not defined while
+  Matte is on), e.g. a popover: `background-color: var(--glass, var(--surface)); backdrop-filter: var(--glass-blur,
+  none); box-shadow: var(--edge-highlight, 0 0 #0000), var(--shadow-popover)`, so both finishes need no extra rules.
 - Compact density (UI-008): 32 px rows and fields, 28 px icon buttons, 24 px close buttons. Every target is at least 24Ã—24 (A11Y-005).
 - System font stack (Segoe UI Variable, SF Pro through `system-ui`/`-apple-system`).
 - Notices (UI-031): transient results and failures ("Link copied", "Deleted 3 items" + Undo, "Could not save the

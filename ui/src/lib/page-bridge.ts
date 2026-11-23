@@ -68,6 +68,8 @@ function nativeBridge(query: CefQueryFn): PageBridge {
             return;
           }
           if (isObj(msg) && typeof msg.event === 'string' && isObj(msg.data)) {
+            // Appearance changes reach every page that subscribes (lib/theme.ts listens; THM-013).
+            if (msg.event === 'settings.changed') dispatchEvent(new Event('veyra:settings'));
             onEvent({ event: msg.event, data: msg.data });
           }
         },

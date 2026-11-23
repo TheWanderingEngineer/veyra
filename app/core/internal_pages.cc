@@ -42,6 +42,7 @@ std::string InternalPageFile(std::string_view host, std::string_view path) {
   const std::string page = std::string(host) + ".html";
   if (path.empty() || path == page) return page;
   if (path.rfind("assets/", 0) == 0) return std::string(path);
+  if (path == kGlossyStylesheet) return std::string(path);  // THM-013.
   // PERM-003: veyra://settings/site/ and veyra://settings/site/<origin> are
   // the settings page (it routes on its path). The bundle's relative asset
   // URLs resolve below the last "/" of such a path ("site/assets/x.js",
@@ -56,6 +57,28 @@ std::string InternalPageFile(std::string_view host, std::string_view path) {
     return page;
   }
   return {};
+}
+
+std::string MarkHtmlGlossy(std::string html) {
+  // The bundle's own markup: lowercase "<html" followed by '>' or a space.
+  size_t tag = html.find("<html");
+  while (tag != std::string::npos && tag + 5 < html.size() && html[tag + 5] != '>' &&
+         html[tag + 5] != ' ') {
+    tag = html.find("<html", tag + 5);
+  }
+  if (tag == std::string::npos || tag + 5 >= html.size()) return html;
+  const size_t end = html.find('>', tag);
+  if (end == std::string::npos ||
+      std::string_view(html).substr(tag, end - tag).find("data-finish") != std::string_view::npos) {
+    return html;
+  }
+  html.insert(tag + 5, " data-finish=\"glossy\"");
+  const size_t head_end = html.find("</head>");
+  if (head_end != std::string::npos) {
+    html.insert(head_end, std::string("<link rel=\"stylesheet\" href=\"/") + kGlossyStylesheet +
+                              "\" id=\"veyra-glossy\">");
+  }
+  return html;
 }
 
 bool IsOverlayOnlyPage(std::string_view host) { return host == "palette"; }

@@ -1,4 +1,4 @@
-// Covers: UI-020 (settings validation), THM-001 (theme values). Search
+// Covers: UI-020 (settings validation), THM-001 (theme values), THM-013 (finish). Search
 // engines (OMN-005): tests/unit/search_engines_test.cc.
 
 #include "app/features/settings/core/settings_schema.h"
@@ -22,6 +22,27 @@ TEST(SettingsSchema, ThemeNamesRoundTrip) {
     EXPECT_EQ(ParseTheme(ThemeName(t)), t);
   }
   EXPECT_EQ(ParseTheme(kDefaultTheme), Theme::kSystem);
+}
+
+TEST(SettingsSchema, FinishNamesRoundTrip) {
+  EXPECT_EQ(ParseFinish("glossy"), Finish::kGlossy);
+  EXPECT_EQ(ParseFinish("matte"), Finish::kMatte);
+  EXPECT_EQ(ParseFinish(""), Finish::kMatte);
+  EXPECT_EQ(ParseFinish("Glossy"), Finish::kMatte);
+  for (Finish f : {Finish::kMatte, Finish::kGlossy}) EXPECT_EQ(ParseFinish(FinishName(f)), f);
+  EXPECT_EQ(ParseFinish(kDefaultFinish), Finish::kMatte);
+}
+
+TEST(SettingsSchema, FinishValidation) {
+  for (const char* f : {"matte", "glossy"}) {
+    Validation v = ValidateSetting(kFinishKey, std::string(f));
+    ASSERT_TRUE(v.ok) << f;
+    EXPECT_EQ(Str(v.value), f);
+  }
+  EXPECT_FALSE(ValidateSetting(kFinishKey, std::string("shiny")).ok);
+  EXPECT_FALSE(ValidateSetting(kFinishKey, true).ok);
+  EXPECT_EQ(ValidateSetting(kFinishKey, std::string("")).error,
+            "appearance.finish: not one of the choices");
 }
 
 TEST(SettingsSchema, AllowListIsSortedAndKnown) {

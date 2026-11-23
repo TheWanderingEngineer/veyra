@@ -94,7 +94,7 @@ int CookieControlsMode(CefRefPtr<CefRequestContext> context) {
   return value && value->GetType() == VTYPE_INT ? value->GetInt() : -1;
 }
 
-// The settings feature applies the theme to its profile's context only.
+// The settings feature applies the theme (and the finish) to its profile's context only.
 // Private windows follow the light/dark mode of the profile they were opened
 // from (the global context by default; not its accent color: Chrome's own UI
 // in private tabs keeps the default color, the sidebar shows the private
@@ -108,6 +108,8 @@ void SyncPrivateColorScheme(CefRefPtr<CefRequestContext> source = nullptr) {
                                           ? g_private_theme_source
                                           : CefRequestContext::GetGlobalContext();
   if (!g_private_context || !from) return;
+  // THM-013: and its finish (the private context's pages are served with it).
+  SetUiFinishGlossy(g_private_context, IsUiFinishGlossy(from));
   const cef_color_variant_t mode = from->GetChromeColorSchemeMode();
   if (g_private_context->GetChromeColorSchemeMode() != mode) {
     g_private_context->SetChromeColorScheme(mode, 0);

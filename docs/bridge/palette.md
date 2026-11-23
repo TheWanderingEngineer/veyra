@@ -7,7 +7,7 @@ private-ness). Architecture: `docs/ARCHITECTURE.md` ("Commands, shortcuts and th
 
 Opening: Ctrl/Cmd+Shift+P (all), Ctrl/Cmd+Shift+A (tab search, starts with `@`), the main menu, or the sidebar
 command `palette.open`. The page URL carries what the first paint needs in its fragment:
-`veyra://palette/#mode=all|tabs|keys&theme=system|light|dark&private=0|1&mac=0|1` (validated by the page; unknown
+`veyra://palette/#mode=all|tabs|keys&theme=system|light|dark&finish=matte|glossy&private=0|1&mac=0|1` (validated by the page; unknown
 values fall back to the defaults).
 
 ## Commands the palette page may call
@@ -66,6 +66,7 @@ Window commands (`app/core/veyra_window_commands.cc`): `tab.new`, `window.new`, 
 `page.toggleDialogs` (UI-032: block / allow the active page's JavaScript dialogs while the tab stays on its site),
 `window.fullscreen`, `window.exitFullscreen`, `extensions.manage`, `app.quit`.
 Feature commands: `bookmarks.add`, `bookmarks.manager`, `history.open`, `downloads.open`, `session.reopenClosed`,
-`settings.open`, `settings.themeLight`, `settings.themeDark`, `settings.themeSystem`.
+`settings.open`, `settings.themeLight`, `settings.themeDark`, `settings.themeSystem`, `settings.finishMatte`,
+`settings.finishGlossy`.
 The palette shows the default shortcuts of each (KEY-001 table in requirements 22.4); Ctrl+Shift+B (bookmarks
 bar), AI, translate, reader mode and task manager have no command yet.

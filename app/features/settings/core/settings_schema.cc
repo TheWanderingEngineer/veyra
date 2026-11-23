@@ -67,12 +67,23 @@ std::string_view ThemeName(Theme theme) {
   }
 }
 
+// ---------------------------------------------------------------- finish
+
+Finish ParseFinish(std::string_view name) {
+  return name == "glossy" ? Finish::kGlossy : Finish::kMatte;
+}
+
+std::string_view FinishName(Finish finish) {
+  return finish == Finish::kGlossy ? "glossy" : "matte";
+}
+
 // ----------------------------------------------------------- validation
 
 const std::vector<KeySpec>& EditableKeys() {
   static const std::vector<KeySpec> keys = [] {
     std::vector<KeySpec> out;
     out.push_back({kThemeKey, Kind::kEnum, {"system", "light", "dark"}});
+    out.push_back({kFinishKey, Kind::kEnum, {"matte", "glossy"}});
     out.push_back({kDownloadsDirectoryKey, Kind::kPath, {}, 0, 0, 1024});
     out.push_back({kDownloadsAskWhereKey, Kind::kBool});
     out.push_back({kBookmarksBarKey, Kind::kBool});

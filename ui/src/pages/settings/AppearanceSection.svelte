@@ -1,11 +1,12 @@
 <script lang="ts">
-  // Appearance section of veyra://settings/#appearance (THM-001, TB-004): theme and bookmarks bar. A lazy chunk
+  // Appearance section of veyra://settings/#appearance (THM-001, THM-013, TB-004): theme, finish and bookmarks bar. A lazy chunk
   // (sections.ts); preferences through ./prefs.svelte.ts. New appearance options are one more row in a card below
   // (and a search entry in sections.ts).
   import type { SectionProps } from './sections';
   import { prefs } from './prefs.svelte';
   import { THEMES, type ThemeName } from '../../lib/theme';
   import StatePanel from '../../components/feedback/StatePanel.svelte';
+  import FinishSetting from './FinishSetting.svelte';
 
   let { show }: SectionProps = $props();
 
@@ -15,32 +16,34 @@
   const bookmarksBar = $derived(prefs.get('bookmarks.showBar'));
 </script>
 
-{#if show('theme')}
+{#if show('theme') || show('finish')}
   <div class="card">
-    <div class="row column" id="theme">
-      <div class="text">
-        <span class="label" id="theme-label">Theme</span>
-        <span class="hint">System follows your Windows setting. Applies to Veyra, its pages and websites.</span>
-      </div>
-      {#if !themePref && prefs.settled}
-        <StatePanel compact kind="error" title="The theme setting is not available." action={{ label: 'Try again', run: () => prefs.load() }} />
-      {:else}
-        <div class="themes" role="radiogroup" aria-labelledby="theme-label">
-          {#each THEMES as t (t)}
-            <label class="theme-option" class:selected={theme === t}>
-              <input type="radio" name="theme" value={t} checked={theme === t} disabled={!themePref} onchange={() => prefs.set('appearance.theme', t)} />
-              <span class="preview" aria-hidden="true">
-                {#each t === 'system' ? ['light', 'dark'] : [t] as v (v)}
-                  <span class="pv preview-{v}"><span class="pv-side"></span><span class="pv-main"><span></span><span></span></span></span>
-                {/each}
-              </span>
-              <span class="name">{LABELS[t]}</span>
-            </label>
-          {/each}
+    {#if show('theme')}
+      <div class="row column" id="theme">
+        <div class="text">
+          <span class="label" id="theme-label">Theme</span>
+          <span class="hint">System follows your Windows setting. Applies to Veyra, its pages and websites.</span>
         </div>
-      {/if}
-    </div>
-    <!-- Further appearance rows (e.g. the glossy / matte finish) go here, one <div class="row"> each. -->
+        {#if !themePref && prefs.settled}
+          <StatePanel compact kind="error" title="The theme setting is not available." action={{ label: 'Try again', run: () => prefs.load() }} />
+        {:else}
+          <div class="themes" role="radiogroup" aria-labelledby="theme-label">
+            {#each THEMES as t (t)}
+              <label class="theme-option" class:selected={theme === t}>
+                <input type="radio" name="theme" value={t} checked={theme === t} disabled={!themePref} onchange={() => prefs.set('appearance.theme', t)} />
+                <span class="preview" aria-hidden="true">
+                  {#each t === 'system' ? ['light', 'dark'] : [t] as v (v)}
+                    <span class="pv preview-{v}"><span class="pv-side"></span><span class="pv-main"><span></span><span></span></span></span>
+                  {/each}
+                </span>
+                <span class="name">{LABELS[t]}</span>
+              </label>
+            {/each}
+          </div>
+        {/if}
+      </div>
+    {/if}
+    {#if show('finish')}<FinishSetting />{/if}
   </div>
 {/if}
 

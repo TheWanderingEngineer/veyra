@@ -8,12 +8,12 @@
 
 | Status | Rows |
 |---|---|
-| Planned | 276 |
-| In Progress | 251 |
+| Planned | 275 |
+| In Progress | 253 |
 | Implemented | 1 (PLT-001, Windows-only) |
 | Tested | 0 |
 | Experimental · Blocked · Won't Do | 2 (Blocked: UI-030, OSW-006) |
-| **Total active** | **530** |
+| **Total active** | **531** |
 
 **Rules**
 
@@ -72,7 +72,7 @@
 - [20.4 AI Safety, Privacy & Prompt-Injection Defense](#204-ai-safety-privacy--prompt-injection-defense) (9)
 - [21. Translation](#21-translation) (11)
 - [22.1 Design Language](#221-design-language) (9)
-- [22.2 Themes](#222-themes) (12)
+- [22.2 Themes](#222-themes) (13)
 - [22.3 Layout, Toolbar & Sidebar](#223-layout-toolbar--sidebar) (7)
 - [22.4 Keyboard Shortcuts & Command Palette](#224-keyboard-shortcuts--command-palette) (7)
 - [22.5 Animations & Motion](#225-animations--motion) (4)
@@ -705,7 +705,7 @@
 | UI-004 | P0 | Single consistent icon set | In Progress | Win, Mac | — | Placeholder stroke icon set (ui/src/lib/icons.ts); icon-set ADR (Lucide/Phosphor) not done |
 | UI-005 | P0 | Clear visual hierarchy and states | Planned | Win, Mac | — |  |
 | UI-006 | P0 | Consistent Windows/macOS experience | Planned | Win, Mac | — |  |
-| UI-007 | P1 | Mica/Acrylic/vibrancy with fallback | Planned | Win, Mac | — |  |
+| UI-007 | P1 | Mica/Acrylic/vibrancy with fallback | In Progress | Win, Mac | — | Win: the Glossy finish (THM-013) emulates it: blurred translucent overlays (backdrop-filter) and gradients. DWM Mica/Acrylic (DWMWA_SYSTEMBACKDROP_TYPE) is not used: the CEF Views window and its browser views paint opaque (no translucent top-level Views window in CEF), so a system backdrop would never show. Mac: not compiled |
 | UI-008 | P1 | Density options; Compact default | Planned | Win, Mac | — |  |
 | UI-009 | P0 | Designed empty/loading/error states | In Progress | Win, Mac | ui/tests/statepanel.test.mjs; manual CDP screenshots of a dev build (history, downloads, bookmarks, settings, site settings) | Win: one StatePanel (ui/src/components/feedback/StatePanel.svelte: glyph, title, one line, one action; compact row form) on history, downloads, bookmarks manager, settings (lazy sections, startup/new tab/downloads/profiles/search/shields/updates/memory/history rows, no search match), site settings; loading shows only after 150 ms (CSS); failed loads offer Try again; palette says when commands fail; native bookmarks bar hint. New tab page keeps hiding failed widgets. Mac: not compiled |
 
@@ -725,6 +725,7 @@
 | THM-008 | P2 | Group/workspace accent influence | Planned | Win, Mac | — |  |
 | THM-009 | P2 | Force dark mode for web content | Planned | Win, Mac | — |  |
 | THM-010 | P0 | Private tint over any theme | In Progress | Win, Mac | --veyra-private-test | Win: styles/private.css overrides colour roles with !important on the sidebar and every internal page. Mac: not compiled |
+| THM-013 | P1 | Finish: Matte / Glossy | In Progress | Win, Mac | tests/unit/settings_schema_test.cc; tests/unit/internal_pages_test.cc; ui/tests/theme.test.mjs; tests/window/window_e2e.ps1 (finish-*); tests/settings/settings_e2e.ps1 (finish row) | Win: appearance.finish (matte default / glossy), per profile, live in every window: `<html data-finish>` + ui/public/glossy.css (lazy, outside the page budgets; served pre-applied in the HTML while on, so pages paint glossy from the first frame), finish tokens --sheen / --edge-highlight / --glass / --glass-blur (defined by glossy.css, used with their Matte fallback, documented in tokens.css); native strip, bookmarks bar and notice bar take the sidebar's glossy top color. Settings → Appearance row with previews, palette "Finish: Matte / Glossy". Glossy styles today's components by class name until they use the tokens. Real Mica/Acrylic not used (see UI-007). Mac: not compiled |
 
 ## 22.3 Layout, Toolbar & Sidebar
 
@@ -831,7 +832,7 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| OSW-001 | P0 | Live title-bar theme detection | In Progress | Win | tests/unit/window_layout_test.cc; tests/window/window_e2e.ps1 (--veyra-window-test) | Win: caption strip follows theme, private and profile tints live (frame.colors); DWM dark mode switched to match |
+| OSW-001 | P0 | Live title-bar theme detection | In Progress | Win | tests/unit/window_layout_test.cc; tests/window/window_e2e.ps1 (--veyra-window-test) | Win: caption strip follows theme, finish (THM-013), private and profile tints live (frame.colors); DWM dark mode switched to match |
 | OSW-002 | P0 | Snap Layouts / Snap Groups | In Progress | Win | tests/unit/window_layout_test.cc; tests/window/window_e2e.ps1 (--veyra-window-test) | Win: HTMAXBUTTON hit-test enables Snap Layouts/Groups; not checked visually with a real mouse |
 | OSW-003 | P1 | Jump List | In Progress | Win | tests/unit/shell_registration_test.cc | Win: installed copies set "New window" / "New private window" tasks (launcher); none for build folders. No recently closed / frequently visited, not per profile. The jump list itself is checked by hand only |
 | OSW-004 | P1 | Taskbar progress and identity | In Progress | Win | tests/unit/shell_registration_test.cc; tests/defaultbrowser/defaultbrowser_e2e.ps1 | Win: taskbar download progress (DL-006); AppUserModelID Veyra.Browser on the Start-menu shortcut and the installed browser process; per-profile AppUserModelID (PRF-004); no thumbnails |
