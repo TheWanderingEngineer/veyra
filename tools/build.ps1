@@ -24,8 +24,23 @@ function Import-VsDevEnvironment {
   if (Get-Command cl.exe -ErrorAction SilentlyContinue) { return }
   $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
   if (-not (Test-Path $vswhere)) { throw 'vswhere.exe not found. Install Visual Studio Build Tools with the C++ workload.' }
-  $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+  # Which Visual Studio: $env:VEYRA_VS_PATH if set; else the one an existing build folder was configured with
+  # (switching compilers under a configured folder breaks it, e.g. STL1001); else the newest with the C++ x64 tools.
+  $vs = $env:VEYRA_VS_PATH
+  $cache = Join-Path $root "out/$preset/CMakeCache.txt"
+  if (-not $vs -and (Test-Path $cache)) {
+    $line = Select-String -Path $cache -Pattern '^CMAKE_CXX_COMPILER:\w+=(.+)$' | Select-Object -First 1
+    if ($line) {
+      $compiler = $line.Matches[0].Groups[1].Value -replace '/', '\'
+      $at = $compiler.IndexOf('\VC\Tools\MSVC\', [StringComparison]::OrdinalIgnoreCase)
+      if ($at -gt 0 -and (Test-Path $compiler)) { $vs = $compiler.Substring(0, $at) }
+    }
+  }
+  if (-not $vs) {
+    $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+  }
   if (-not $vs) { throw 'No Visual Studio installation with the C++ x64 toolset found.' }
+  Write-Host "Visual Studio: $vs"
   # VsDevCmd itself calls vswhere; make sure it is on PATH.
   $env:PATH = "$(Split-Path $vswhere);$env:PATH"
   Import-Module (Join-Path $vs 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
