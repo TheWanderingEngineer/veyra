@@ -27,8 +27,8 @@
 //
 // Audio (TAB-005): mute uses CefBrowserHost::SetAudioMuted. CEF 158 reports
 // no "audible" state for Chrome-style browsers (CefAudioHandler is Alloy-only
-// and captures the audio instead of playing it), so state.tabs[].audible is
-// always false for now.
+// and captures the audio instead of playing it), so state.tabs[].audible
+// comes from watching the tab's documents (app/core/veyra_window_audio.cc).
 //
 // Covers: TAB-001, TAB-002 (partial), TAB-004 (favicon, muted), TAB-005,
 // TAB-006, PIN-001, PIN-002, GRP-001, GRP-002, GRP-003, GRP-005, VT-003,
@@ -855,7 +855,7 @@ void VeyraWindow::FillTabState(CefRefPtr<CefDictionaryValue> out,
   } else {
     out->SetNull("group");
   }
-  out->SetBool("audible", false);  // Not reported by CEF 158 (see top).
+  out->SetBool("audible", tab.audible.shown());  // TAB-005 (see top).
   out->SetBool("muted", tab.muted);
   out->SetBool("sleeping", tab.lazy && !tab.browser);
 }

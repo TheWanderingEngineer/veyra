@@ -44,8 +44,9 @@ removing an unlisted one is a successful no-op.
   10 s steps): no polling (PERF-040).
 - **Never automatically (MEM-002):** the active tab of any window; tabs that are already placeholders; pinned tabs
   (unless `sleepPinned`); never-sleep sites; pages other than http(s), file, data and `veyra://`; tabs whose page
-  check finds audible media (playing, not muted, volume > 0) or picture-in-picture, a media element showing a
-  live MediaStream (camera, microphone, screen capture or a call), an edited form field (text-like inputs and
+  check finds audible media (playing, not muted, volume > 0; also in cross-site frames, from the tab audio watch
+  of TAB-005) or picture-in-picture, a media element showing a live MediaStream (camera, microphone, screen
+  capture or a call), an edited form field (text-like inputs and
   textareas whose non-empty value differs from the markup, changed checkboxes/radios/selects, chosen files;
   search boxes ignored), or a beforeunload listener on a page the user typed into since it loaded; tabs with
   DevTools open. A tab refused by its page check is not checked again for 5 minutes.

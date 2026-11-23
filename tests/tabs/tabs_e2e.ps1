@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   Tab strip end-to-end check across three browser runs, fully offline. Covers: TAB-001 (reorder, duplicate),
-  TAB-002 (move to a new window keeps the page: same browser, no reload), TAB-004/TAB-005 (favicon, mute),
+  TAB-002 (move to a new window keeps the page: same browser, no reload), TAB-004/TAB-005 (favicon, mute, speaker),
   TAB-006 (close others keeps pinned, close duplicates), PIN-001, PIN-002 (pinned tabs come back also when the
   startup mode is "new tab page"), GRP-001..003 (group create/drag/collapse, restored with name, color and
   collapsed state), MEM-006 (session restore creates only each window's active tab).
@@ -17,7 +17,10 @@
              new tab page.
   Each phase writes "TABSTEST ... PASS|FAIL" lines and "TABSTEST RESULT PASS|FAIL" to the debug log and exits
   with code 0 only on pass. Then, on a second fresh profile, the "ui" phase drives the real sidebar with
-  synthetic DOM events (tab menu, group menu, drag and drop, Delete key). Test pages are data: URLs (no network).
+  synthetic DOM events (tab menu, group menu, drag and drop, Delete key) and checks the tab audio speaker (TAB-005):
+  a page playing silent audio after a click (DevTools Input event into the tab, not OS input) shows it, clicking it
+  mutes and unmutes without switching tabs (also as a pinned tile), and it goes 2 s after a pause and when the page is
+  left. Test pages are data: URLs (no network); the audio is a generated silent WAV (nothing is heard).
 
 .EXAMPLE
   ./tests/tabs/tabs_e2e.ps1 -ExePath out\win-x64-dev\app\Release\veyra.exe
@@ -76,7 +79,8 @@ if (-not $KeepProfile) { [void](Remove-VeyraTempDir $profileRoot) }
 if ($allOk) {
   $uiRoot = if ($WorkDir) { Join-Path $WorkDir ('tabs-ui-' + [guid]::NewGuid().ToString('N').Substring(0, 8)) } else { New-VeyraTempDir -Prefix 'tabsui' }
   New-Item -ItemType Directory -Path $uiRoot -Force | Out-Null
-  $launch = Start-VeyraIsolated -ExePath $exe -ProfileRoot $uiRoot -ExtraArgs @('--veyra-tabs-test=ui')
+  # A window covered by another app (full screen) would pause the sidebar's animations and the test page's media.
+  $launch = Start-VeyraIsolated -ExePath $exe -ProfileRoot $uiRoot -ExtraArgs @('--veyra-tabs-test=ui', '--disable-backgrounding-occluded-windows')
   $timedOut = -not $launch.Process.WaitForExit($TimeoutSec * 1000)
   if ($timedOut) { [void](Stop-VeyraIsolated -Launch $launch) }
   $uiLog = Join-Path $uiRoot 'veyra_debug.log'

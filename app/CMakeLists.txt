@@ -42,9 +42,13 @@ set(VEYRA_CORE_SRCS
   core/settings.h
   core/tabs/tab_strip_model.cc
   core/tabs/tab_strip_model.h
+  core/tabs/tab_audio.cc
+  core/tabs/tab_audio.h
   core/tabs/tab_sleep.cc
   core/tabs/tab_sleep.h
   core/tabs_selftest.cc
+  core/tab_audio_renderer.cc
+  core/tab_audio_renderer.h
   core/test_fixtures.cc
   core/test_fixtures.h
   core/test_hooks.cc
@@ -57,6 +61,7 @@ set(VEYRA_CORE_SRCS
   core/veyra_app.h
   core/veyra_window.cc
   core/veyra_window.h
+  core/veyra_window_audio.cc
   core/veyra_window_bookmarks_bar.cc
   core/veyra_window_commands.cc
   core/veyra_window_errors.cc

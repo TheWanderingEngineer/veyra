@@ -53,6 +53,7 @@ class VeyraApp : public CefApp,
 
   // CefRenderProcessHandler
   void OnWebKitInitialized() override;
+  CefRefPtr<CefLoadHandler> GetLoadHandler() override;
   void OnBrowserCreated(CefRefPtr<CefBrowser> browser,
                         CefRefPtr<CefDictionaryValue> extra_info) override;
   void OnBrowserDestroyed(CefRefPtr<CefBrowser> browser) override;
@@ -70,6 +71,8 @@ class VeyraApp : public CefApp,
  private:
   // Renderer side of the UI bridge. Only created in renderer processes.
   CefRefPtr<CefMessageRouterRendererSide> renderer_router_;
+  // Renderer only: forces web frames' script contexts (tab audio, TAB-005).
+  CefRefPtr<CefLoadHandler> renderer_load_handler_;
   // Renderer only: extension popup browser id -> owner tab URL.
   std::map<int, std::string> popup_tabs_;
 

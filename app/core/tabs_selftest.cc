@@ -15,7 +15,11 @@
 //            and nothing else is.
 //   ui       (own fresh profile) the sidebar driven by synthetic DOM events:
 //            tab menu "Pin", group menu rename + collapse, drag a row, Delete,
-//            drag a row into the pinned tiles, "Add to new group" + name.
+//            drag a row into the pinned tiles, "Add to new group" + name;
+//            TAB-005: a page playing silent audio after a click shows the
+//            speaker, which mutes and unmutes it (also as a pinned tile)
+//            without switching tabs, and goes away 2 s after a pause and
+//            when the page is left.
 //   demo[-dark]  a sidebar with pinned tabs and colored groups for
 //            screenshots; quits after 25 s.
 //
@@ -63,6 +67,7 @@ struct TabsTestState {
   int e_browser = 0;
   int e_loads = 0;
   int p = 0, q = 0;  // Tabs in the second window.
+  int clicks = 0;    // Clicks into the audio page (ui).
 };
 
 TabsTestState& TabsTest() {
@@ -111,6 +116,41 @@ class TabsTestErrorVisitor : public CefStringVisitor {
  private:
   IMPLEMENT_REFCOUNTING(TabsTestErrorVisitor);
 };
+
+// Checks the audio button label a ui-phase script left on the sidebar's
+// <html data-test-audio> (TAB-005).
+class TabsTestAudioVisitor : public CefStringVisitor {
+ public:
+  explicit TabsTestAudioVisitor(std::string expected) : expected_(std::move(expected)) {}
+  void Visit(const CefString& source) override {
+    const std::string html = source.ToString();
+    const size_t at = html.find("data-test-audio=");
+    const std::string found = at == std::string::npos ? "<unset>" : html.substr(at + 17, 8);
+    Check(("ui-audio-button-" + expected_).c_str(),
+          html.find("data-test-audio=\"" + expected_ + "\"") != std::string::npos, found);
+  }
+
+ private:
+  const std::string expected_;
+  IMPLEMENT_REFCOUNTING(TabsTestAudioVisitor);
+};
+
+// A page with silent audio (a generated 1 s WAV, looped: "audible" by the
+// browser's definition without making a sound) that plays when clicked.
+// No '#' or '%' (data: URL).
+constexpr char kAudioPage[] =
+    "data:text/html,<title>Audio</title><body style='height:100vh;margin:0'><h1>Audio</h1><script>"
+    "const n=8000,b=new Uint8Array(44+n),v=new DataView(b.buffer);"
+    "const s=(o,t)=>[...t].forEach((c,i)=>b[o+i]=c.charCodeAt(0));"
+    "s(0,'RIFF');v.setUint32(4,36+n,true);s(8,'WAVEfmt ');v.setUint32(16,16,true);"
+    "v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);"
+    "v.setUint32(28,8000,true);v.setUint16(32,1,true);"
+    "v.setUint16(34,8,true);s(36,'data');v.setUint32(40,n,true);b.fill(128,44);"
+    "let x='';for(const c of b)x+=String.fromCharCode(c);"
+    "const a=document.createElement('audio');a.src='data:audio/wav;base64,'+btoa(x);a.loop=true;"
+    "document.body.append(a);"
+    "document.onclick=()=>a.play().then(()=>document.title='Audio playing',"
+    "e=>document.title='Audio blocked '+e.name);</script>";
 
 void SetStartupMode(FeatureRegistry& features, const std::string& mode) {
   Feature* session = features.FindForCommand("session.setStartup");
@@ -413,6 +453,16 @@ void VeyraWindow::RunTabsTestStep(int step) {
         "const I=l=>[...document.querySelectorAll('[role=menuitem]')].find(e=>e.textContent.trim()===l);"
         // W(label, fn): fn(item) once the menu (a lazy chunk) shows that item.
         "const W=(l,f,n=0)=>I(l)?f(I(l)):n<50&&setTimeout(()=>W(l,f,n+1),100);";
+    // TAB-005: the audio button of a tab (b), its label's first word noted on
+    // <html data-test-audio> ("none" without a button).
+    auto audio_button = [](int id) {
+      return "const b=R('t" + std::to_string(id) + "').querySelector('[data-act=mute]');"
+             "document.documentElement.dataset.testAudio="
+             "b?b.getAttribute('aria-label').split(' ')[0]:'none';";
+    };
+    auto expect_audio_label = [this](const std::string& label) {
+      if (ui_browser_) ui_browser_->GetMainFrame()->GetSource(new TabsTestAudioVisitor(label));
+    };
     switch (step) {
       case 0:
         NewTab(Page("UI A"), false);
@@ -490,10 +540,106 @@ void VeyraWindow::RunTabsTestStep(int step) {
         const tabs::TabGroup* g = e ? strip_.FindGroup(e->group) : nullptr;
         Check("ui-add-to-new-group", e && !e->pinned && g && g->title == "Fresh",
               describe(this) + (g ? " group=" + g->title : ""));
-        if (ui_browser_) ui_browser_->GetMainFrame()->GetSource(new TabsTestErrorVisitor());
-        next(8, 500);
+        // TAB-005: a page with (silent) audio that plays once clicked.
+        NewTab(kAudioPage, true);
+        t.e = TabIdsInOrder().back();
+        next(8, 2500);
         return;
       }
+      case 8: {
+        if (t.clicks == 0) Check("audio-not-audible-before-play", !IsTabAudible(t.e));
+        // A click into the page (CEF input to the tab, not OS input): the
+        // autoplay policy (MED-005) lets it play with sound after that.
+        // Input that arrives before the first paint is dropped: try again.
+        Tab* e = FindTabById(t.e);
+        if (title_of(this, t.e) == "Audio playing" || ++t.clicks > 5) return next(9, 1500);
+        for (const char* type : {"mousePressed", "mouseReleased"}) {
+          CefRefPtr<CefDictionaryValue> p = CefDictionaryValue::Create();
+          p->SetString("type", type);
+          p->SetInt("x", 120);
+          p->SetInt("y", 200);
+          p->SetString("button", "left");
+          p->SetInt("buttons", 1);
+          p->SetInt("clickCount", 1);
+          if (e && e->browser) {
+            e->browser->GetHost()->ExecuteDevToolsMethod(0, "Input.dispatchMouseEvent", p);
+          }
+        }
+        next(8, 1500);
+        return;
+      }
+      case 9: {
+        Check("audio-plays", title_of(this, t.e) == "Audio playing", title_of(this, t.e));
+        Check("audible", IsTabAudible(t.e));
+        // The speaker mutes the tab without switching to it.
+        ActivateTab(t.a);
+        run(lib + audio_button(t.e) + "b&&b.click();");
+        next(10, 1500);
+        return;
+      }
+      case 10: {
+        Tab* e = FindTabById(t.e);
+        expect_audio_label("Mute");  // The speaker was shown (not muted).
+        Check("ui-speaker-mutes", e && e->browser && e->browser->GetHost()->IsAudioMuted() &&
+                                      IsTabMuted(t.e) && active_tab_id_ == t.a,
+              "active=" + std::to_string(active_tab_id_));
+        Check("audible-while-muted", IsTabAudible(t.e));
+        run(lib + audio_button(t.e) + "b&&b.click();");
+        next(11, 1500);
+        return;
+      }
+      case 11: {
+        Tab* e = FindTabById(t.e);
+        expect_audio_label("Unmute");  // The muted speaker.
+        Check("ui-speaker-unmutes", e && e->browser && !e->browser->GetHost()->IsAudioMuted() &&
+                                        !IsTabMuted(t.e) && active_tab_id_ == t.a);
+        PinTab(t.e, true);  // A tile has the speaker in its corner.
+        next(12, 1000);
+        return;
+      }
+      case 12: {
+        run(lib + audio_button(t.e));
+        Tab* e = FindTabById(t.e);
+        if (e && e->browser) {
+          e->browser->GetMainFrame()->ExecuteJavaScript("document.querySelector('audio').pause()",
+                                                        e->url, 0);
+        }
+        next(13, 700);
+        return;
+      }
+      case 13:
+        expect_audio_label("Mute");  // On the pinned tile.
+        Check("audible-hold-after-pause", IsTabAudible(t.e));
+        next(14, 2300);
+        return;
+      case 14:
+        Check("not-audible-after-hold", !IsTabAudible(t.e));
+        run(lib + audio_button(t.e));
+        next(15, 1000);
+        return;
+      case 15: {
+        expect_audio_label("none");  // The speaker is gone.
+        // Playing again, then leaving the page: the speaker goes with it.
+        Tab* e = FindTabById(t.e);
+        if (e && e->browser) {
+          e->browser->GetMainFrame()->ExecuteJavaScript("document.querySelector('audio').play()",
+                                                        e->url, 0);
+        }
+        next(16, 1500);
+        return;
+      }
+      case 16: {
+        Check("audible-again", IsTabAudible(t.e));
+        Tab* e = FindTabById(t.e);
+        if (e && e->browser) e->browser->GetMainFrame()->LoadURL(Page("After audio"));
+        next(17, 3500);
+        return;
+      }
+      case 17:
+        Check("not-audible-after-navigation", !IsTabAudible(t.e), title_of(this, t.e));
+        if (ui_browser_) ui_browser_->GetMainFrame()->GetSource(new TabsTestErrorVisitor());
+        next(18, 500);
+        return;
       default:
         finish();
         return;

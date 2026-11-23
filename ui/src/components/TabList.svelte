@@ -272,6 +272,8 @@
               <span class="title" class:sr-only={tab.pinned}>{label(tab)}{tab.pinned ? ', pinned' : ''}</span>
               {#if tab.loading}<span class="sr-only">, loading</span>{/if}
               {#if g}<span class="sr-only">, group {groupName(g)}</span>{/if}
+              <!-- TAB-005: the speaker while the tab plays sound (and ~2 s after), the muted speaker while muted;
+                   a click mutes or unmutes without switching tabs. -->
               {#if tab.muted || tab.audible}
                 <button
                   class="btn on"
@@ -279,6 +281,7 @@
                   tabindex="-1"
                   data-act="mute"
                   aria-label="{tab.muted ? 'Unmute' : 'Mute'} {label(tab)}"
+                  title="{tab.muted ? 'Unmute' : 'Mute'} tab"
                 >
                   <Icon name={tab.muted ? 'muted' : 'volume'} size={14} />
                 </button>

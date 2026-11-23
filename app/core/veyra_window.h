@@ -36,6 +36,7 @@
 #include "app/core/extension_registry.h"
 #include "app/core/notice_bar.h"
 #include "app/core/page_basics.h"
+#include "app/core/tabs/tab_audio.h"
 #include "app/core/tabs/tab_sleep.h"
 #include "app/core/tabs/tab_strip_model.h"
 #include "app/core/window_layout.h"
@@ -46,6 +47,7 @@
 #include "include/cef_client.h"
 #include "include/cef_context_menu_handler.h"
 #include "include/cef_dialog_handler.h"
+#include "include/cef_frame_handler.h"
 #include "include/cef_drag_handler.h"
 #include "include/cef_jsdialog_handler.h"
 #include "include/views/cef_browser_view.h"
@@ -72,6 +74,7 @@ class VeyraWindow : public CefWindowDelegate,
                     public CefContextMenuHandler,
                     public CefJSDialogHandler,
                     public CefDialogHandler,
+                    public CefFrameHandler,
                     public CefMessageRouterBrowserSide::Handler,
                     public platform::WindowFrameDelegate {
  public:
@@ -168,6 +171,7 @@ class VeyraWindow : public CefWindowDelegate,
   }
   // The sidebar's -webkit-app-region: drag areas (WIN-002).
   CefRefPtr<CefDragHandler> GetDragHandler() override { return this; }
+  CefRefPtr<CefFrameHandler> GetFrameHandler() override { return this; }
   bool OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
                                 CefRefPtr<CefFrame> frame,
                                 CefProcessId source_process,
@@ -348,6 +352,9 @@ class VeyraWindow : public CefWindowDelegate,
                     const std::vector<CefString>& accept_extensions,
                     const std::vector<CefString>& accept_descriptions,
                     CefRefPtr<CefFileDialogCallback> callback) override;
+  // CefFrameHandler: a frame lost its renderer (removed, navigated to
+  // another process, back/forward cache): its audio report goes (TAB-005).
+  void OnFrameDetached(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame) override;
   // CefDragHandler: a drag entering the sidebar (DND-001, sidebar drops).
   bool OnDragEnter(CefRefPtr<CefBrowser> browser,
                    CefRefPtr<CefDragData> drag_data,
@@ -438,6 +445,13 @@ class VeyraWindow : public CefWindowDelegate,
   std::vector<int> TabIdsInOrder() const;
   bool IsTabPinned(int id) const;
   bool IsTabMuted(int id) const;
+  // TAB-005: the speaker is shown (audible media, or within the hold after it).
+  bool IsTabAudible(int id) const;
+  // A report of the tab audio watch (app/core/veyra_window_audio.cc) for a
+  // frame of |browser| (no value: the frame is gone or loads a new
+  // document), applied in whichever window holds that tab now (TAB-002).
+  static void OnAudioReport(CefRefPtr<CefBrowser> browser, const std::string& frame_id,
+                            std::optional<bool> audible);
   bool PinTab(int id, bool pinned);
   bool MuteTab(int id, bool muted);
   bool ReloadTab(int id);
@@ -695,6 +709,10 @@ class VeyraWindow : public CefWindowDelegate,
     int favicon_seq = 0;              // Invalidates pending downloads.
     bool favicon_seen = false;        // Icon URLs reported for this page.
     bool muted = false;               // TAB-005 (applied once created).
+    // TAB-005: which frames play audible media (reports of the renderer-side
+    // watch, app/core/veyra_window_audio.cc) and the speaker shown for it.
+    tabs::TabAudioReports audio_reports;
+    tabs::AudibleIndicator audible;
     // MEM-006: restored placeholder, no browser until first activated.
     // Also a tab put to sleep (MEM-001): the same placeholder.
     bool lazy = false;
@@ -776,6 +794,12 @@ class VeyraWindow : public CefWindowDelegate,
   void OnFaviconDownloaded(int tab_id, int seq, CefRefPtr<CefImage> image);
   // The browser of |tab| exists now (mute state, ...).
   void OnTabBrowserCreated(Tab* tab);
+  // Tab audio (TAB-005, app/core/veyra_window_audio.cc): updates the
+  // speaker after a report, forgets the frames' reports (renderer gone)
+  // and turns the speaker off after the hold.
+  void UpdateAudible(Tab* tab);
+  void ResetTabAudio(Tab* tab);
+  void OnAudibleHoldEnded(int tab_id, int seq);
   // Events for a browser this window created but that was moved to another
   // window (TAB-002) go to that window: its CefClient stays this one.
   VeyraWindow* MovedTabOwner(CefRefPtr<CefBrowser> browser);
