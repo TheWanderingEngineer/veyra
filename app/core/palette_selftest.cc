@@ -166,7 +166,8 @@ void VeyraWindow::RunPaletteTestStep(int step) {
             "page.reload", "page.hardReload", "nav.back", "nav.forward", "bookmarks.add",
             "bookmarks.manager", "history.open", "downloads.open", "page.zoomIn",
             "page.zoomOut", "page.zoomReset", "window.fullscreen", "devtools.toggle",
-            "settings.open", "page.print", "sidebar.toggle", "settings.themeDark"}) {
+            "settings.open", "page.print", "sidebar.toggle", "settings.themeDark",
+            "settings.finishGlossy", "settings.finishMatte"}) {
         if (!registry.Find(id)) missing += std::string(id) + " ";
       }
       Check("default-table-registered", missing.empty(), missing);

@@ -48,6 +48,17 @@ bool IsVeyraUrl(std::string_view url);
 // "<host>.html" plus the shared "assets/..." files, nothing else.
 std::string InternalPageFile(std::string_view host, std::string_view path);
 
+// THM-013: the Glossy finish's stylesheet (ui/public/glossy.css), served at
+// the root of every veyra:// host.
+inline constexpr char kGlossyStylesheet[] = "glossy.css";
+
+// |html| (one page of the ui bundle) served while the Glossy finish is on:
+// data-finish="glossy" on the first <html> tag and the stylesheet linked at
+// the end of <head>, so the page paints glossy from its first frame
+// (ui/src/lib/theme.ts finds both). Unchanged if it is already marked or has
+// no <html> tag.
+std::string MarkHtmlGlossy(std::string html);
+
 // Chromium transition type bits (cef_transition_type_t values, duplicated
 // here so this file stays CEF-free).
 inline constexpr unsigned kTransitionSourceMask = 0xFF;

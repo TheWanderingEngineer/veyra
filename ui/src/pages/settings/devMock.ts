@@ -2,7 +2,7 @@
 // loaded inside CEF). Imitates docs/bridge/settings.md and the other features' docs closely enough to exercise
 // the page, including validation errors.
 import { shieldsMock } from '../../lib/shieldsMock';
-import { applyTheme } from '../../lib/theme';
+import { applyFinish, applyTheme } from '../../lib/theme';
 
 type Value = boolean | number | string;
 interface MockPref {
@@ -75,6 +75,7 @@ function searchMock(cmd: string, args: Record<string, unknown>): unknown {
 
 const prefs: Record<string, MockPref> = {
   'appearance.theme': { value: 'system', default: 'system', choices: ['system', 'light', 'dark'], editable: true },
+  'appearance.finish': { value: 'matte', default: 'matte', choices: ['matte', 'glossy'], editable: true },
   'downloads.askWhere': { value: false, default: false, editable: true },
   'bookmarks.showBar': { value: false, default: false, editable: true },
   'downloads.directory': { value: '', default: '', editable: true },
@@ -105,6 +106,7 @@ function setPref(key: unknown, value: unknown): { key: string; value: Value } {
   if (p.choices && !p.choices.includes(String(value))) throw fail(400, `${String(key)}: not one of the choices`);
   p.value = value as Value;
   if (key === 'appearance.theme') applyTheme(value);
+  if (key === 'appearance.finish') applyFinish(value);
   return { key: key as string, value: p.value };
 }
 
@@ -141,7 +143,7 @@ export async function devMock(cmd: string, args: Record<string, unknown>): Promi
       return setPref(args.key, p.default);
     }
     case 'settings.getTheme':
-      return { theme: prefs['appearance.theme']!.value };
+      return { theme: prefs['appearance.theme']!.value, finish: prefs['appearance.finish']!.value };
     case 'settings.clearBrowsingData':
       return { ok: true, cookiesDeleted: args.cookies ? 12 : undefined };
     case 'session.getStartup':

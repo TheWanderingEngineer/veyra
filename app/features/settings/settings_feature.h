@@ -2,11 +2,12 @@
 // the typed prefs store (app/services/prefs/prefs.h), plus the setting it
 // owns and applies live:
 //   appearance.theme  "system" | "light" | "dark"   (THM-001)
+//   appearance.finish "matte" | "glossy"            (THM-013)
 // (search.* belongs to the search feature, docs/bridge/search.md.)
 //
 // Bridge (docs/bridge/settings.md):
 //   settings.getAll / set / reset   sidebar, veyra://settings
-//   settings.getTheme               sidebar, every internal page
+//   settings.getTheme {theme, finish}  sidebar, every internal page
 //   event settings.changed {key, value}  after every change of any pref
 //
 // Validation and the engine list live in core/settings_schema.h (CEF-free).

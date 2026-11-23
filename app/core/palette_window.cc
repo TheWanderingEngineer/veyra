@@ -121,10 +121,12 @@ PaletteWindow::PaletteWindow(const Options& options)
 
 std::string PaletteWindow::PageUrl() const {
   // Everything the page needs for its first paint, in the fragment (never
-  // sent anywhere): start mode, theme, private tint, shortcut style.
+  // sent anywhere): start mode, theme, finish, private tint, shortcut style.
   const std::string theme =
       options_.theme == "light" || options_.theme == "dark" ? options_.theme : "system";
+  const char* finish = options_.finish == "glossy" ? "glossy" : "matte";
   return std::string("veyra://palette/#mode=") + ModeName(options_.mode) + "&theme=" + theme +
+         "&finish=" + finish +
          "&private=" + (options_.is_private ? "1" : "0") +
 #if defined(OS_MAC)
          "&mac=1";

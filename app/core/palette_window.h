@@ -41,6 +41,7 @@ class PaletteWindow : public CefWindowDelegate,
     CefRefPtr<CefWindow> opener;  // Positions the palette; owner window.
     Mode mode = Mode::kAll;
     std::string theme;            // "system" | "light" | "dark"
+    std::string finish;           // "matte" | "glossy" (THM-013)
     bool is_private = false;      // Private tint (INC-003).
   };
 

@@ -7,6 +7,7 @@
 #include <string>
 
 #include "app/core/internal_pages.h"
+#include "app/core/ui_scheme.h"
 #include "app/features/settings/core/settings_schema.h"
 #include "app/services/prefs/prefs.h"
 #include "include/base/cef_logging.h"
@@ -107,6 +108,12 @@ void ApplyTheme(CefRefPtr<CefRequestContext> context, const std::string& name) {
   context->SetChromeColorScheme(variant, 0);
 }
 
+// THM-013: pages of the profile's context are served with the finish
+// applied (the sidebar and the native strip follow the sidebar's colors).
+void ApplyFinish(CefRefPtr<CefRequestContext> context, const std::string& name) {
+  SetUiFinishGlossy(context, settings::ParseFinish(name) == settings::Finish::kGlossy);
+}
+
 // Calls |done| once after |count| Done() calls (UI thread).
 class Barrier {
  public:
@@ -155,9 +162,11 @@ void SettingsFeature::Start(FeatureHost& host) {
   host_ = &host;
   Prefs& prefs = host_->Prefs();
   prefs.Register(settings::kThemeKey, std::string(settings::kDefaultTheme));
+  prefs.Register(settings::kFinishKey, std::string(settings::kDefaultFinish));
   // Applied before the first window opens: pages paint in the right theme.
   // (The search engine is the search feature's, app/features/search.)
   ApplyTheme(host.RequestContext(), prefs.GetString(settings::kThemeKey));
+  ApplyFinish(host.RequestContext(), prefs.GetString(settings::kFinishKey));
   observer_id_ = prefs.AddObserver(
       [this](const std::string& key) { OnPrefChanged(key); });
 }
@@ -172,6 +181,8 @@ void SettingsFeature::OnPrefChanged(const std::string& key) {
   if (!host_) return;
   if (key == settings::kThemeKey) {
     ApplyTheme(host_->RequestContext(), host_->Prefs().GetString(key));
+  } else if (key == settings::kFinishKey) {
+    ApplyFinish(host_->RequestContext(), host_->Prefs().GetString(key));
   }
   host_->Broadcast("settings.changed", KeyValue(host_->Prefs(), key));
 }
@@ -211,6 +222,15 @@ std::vector<commands::CommandSpec> SettingsFeature::Commands() const {
        .title = "Theme: System",
        .category = "Appearance",
        .keywords = "color scheme mode auto default"},
+      // THM-013: the finish, combined with the theme.
+      {.id = "settings.finishMatte",
+       .title = "Finish: Matte",
+       .category = "Appearance",
+       .keywords = "look style flat calm default"},
+      {.id = "settings.finishGlossy",
+       .title = "Finish: Glossy",
+       .category = "Appearance",
+       .keywords = "look style glass sheen shine depth"},
   };
 }
 
@@ -218,6 +238,11 @@ bool SettingsFeature::RunCommand(std::string_view id, const TabInfo& active) {
   if (!host_) return false;
   if (id == "settings.open") {
     host_->OpenUrl("veyra://settings/", OpenDisposition::kForegroundTab, active.tab_id);
+    return true;
+  }
+  if (id == "settings.finishMatte" || id == "settings.finishGlossy") {
+    host_->Prefs().Set(settings::kFinishKey,
+                       std::string(id == "settings.finishGlossy" ? "glossy" : "matte"));
     return true;
   }
   const char* theme = id == "settings.themeLight"    ? "light"
@@ -244,6 +269,8 @@ void SettingsFeature::HandleCommand(const BridgeRequest& request,
     CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
     out->SetString("theme", std::string(settings::ThemeName(settings::ParseTheme(
                                 host_->Prefs().GetString(settings::kThemeKey)))));
+    out->SetString("finish", std::string(settings::FinishName(settings::ParseFinish(
+                                 host_->Prefs().GetString(settings::kFinishKey)))));
     ReplyDictionary(callback, out);
   } else if (cmd == "settings.clearBrowsingData") {
     ClearBrowsingData(request, callback);

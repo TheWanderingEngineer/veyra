@@ -1,6 +1,6 @@
 // Window chrome of a VeyraWindow (kept out of veyra_window.cc): Veyra's own
 // title area with caption buttons (WIN-002, WIN-003, OSW-002), its colors
-// following the theme (OSW-001), window placement saved and restored
+// following the theme and the finish (OSW-001, THM-013), window placement saved and restored
 // (WIN-004) and the resizable / collapsible vertical tab panel (VT-002).
 // Decision record: docs/adr/0012-custom-window-frame.md.
 //
@@ -59,6 +59,10 @@ constexpr uint32_t kLightBg = 0xFFF7F7FA, kLightText = 0xFF13121A;
 constexpr uint32_t kDarkBg = 0xFF13121A, kDarkText = 0xFFF7F7FA;
 constexpr uint32_t kPrivateLightBg = 0xFFF3ECFA, kPrivateLightText = 0xFF1F1029;
 constexpr uint32_t kPrivateDarkBg = 0xFF1A1020, kPrivateDarkText = 0xFFF6EFFF;
+// Glossy finish (THM-013): the top of the sidebar's gradient, --bg-top in
+// ui/public/glossy.css (the text colors stay the theme's).
+constexpr uint32_t kGlossyLightBg = 0xFFFDFDFE, kGlossyDarkBg = 0xFF1F1E2D;
+constexpr uint32_t kGlossyPrivateLightBg = 0xFFFCFAFE, kGlossyPrivateDarkBg = 0xFF291C33;
 
 bool IsDarkColor(uint32_t argb) {
   // Relative luminance, sRGB approximated (good enough to pick a mode).
@@ -233,14 +237,16 @@ void VeyraWindow::BuildChromeLayout() {
   layout->SetFlexForView(content_, 1);
 
   // Colors until the sidebar reports its own (frame.colors): the theme
-  // setting, else the OS preference.
+  // setting, else the OS preference, and the finish.
   const std::string theme = profile_->prefs().GetString("appearance.theme");
   const bool dark = theme == "dark" || (theme != "light" && platform::SystemPrefersDark());
+  const bool glossy = profile_->prefs().GetString("appearance.finish") == "glossy";
   if (is_private_) {
-    chrome_bg_ = dark ? kPrivateDarkBg : kPrivateLightBg;
+    chrome_bg_ = glossy ? (dark ? kGlossyPrivateDarkBg : kGlossyPrivateLightBg)
+                        : (dark ? kPrivateDarkBg : kPrivateLightBg);
     chrome_text_ = dark ? kPrivateDarkText : kPrivateLightText;
   } else {
-    chrome_bg_ = dark ? kDarkBg : kLightBg;
+    chrome_bg_ = glossy ? (dark ? kGlossyDarkBg : kGlossyLightBg) : (dark ? kDarkBg : kLightBg);
     chrome_text_ = dark ? kDarkText : kLightText;
   }
   UpdateChromeColors();

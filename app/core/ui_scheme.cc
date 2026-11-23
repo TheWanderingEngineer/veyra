@@ -4,8 +4,11 @@
 #include "app/core/private_browsing.h"
 
 #include <algorithm>
+#include <atomic>
 #include <fstream>
 #include <iterator>
+#include <map>
+#include <memory>
 #include <string_view>
 
 #include "include/cef_parser.h"
@@ -21,6 +24,21 @@ constexpr char kContentSecurityPolicy[] =
     "default-src 'self'; script-src 'self'; style-src 'self'; "
     "img-src 'self' data:; connect-src 'none'; object-src 'none'; "
     "base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
+
+// THM-013: whether the pages of a request context are served with the Glossy
+// finish, by the context's cache path (the in-memory private context: "").
+// The map is only used on the UI thread; each factory keeps its flag and
+// reads it on the IO thread. Never destroyed: factories can outlive statics.
+using FinishFlag = std::shared_ptr<std::atomic<bool>>;
+
+FinishFlag FinishFlagFor(CefRefPtr<CefRequestContext> context) {
+  CEF_REQUIRE_UI_THREAD();
+  static auto* const flags = new std::map<std::string, FinishFlag>();
+  if (!context) context = CefRequestContext::GetGlobalContext();
+  FinishFlag& flag = (*flags)[context ? context->GetCachePath().ToString() : std::string()];
+  if (!flag) flag = std::make_shared<std::atomic<bool>>(false);
+  return flag;
+}
 
 std::string UiResourceRoot() {
   const std::string dir = AppResourceDir();
@@ -110,10 +128,12 @@ static_assert(kTransitionLink == TT_LINK && kTransitionExplicit == TT_EXPLICIT &
 // <host>.html and the shared assets (InternalPageFile).
 class UiSchemeHandlerFactory : public CefSchemeHandlerFactory {
  public:
-  UiSchemeHandlerFactory(std::string root, std::string host, bool mark_private)
+  UiSchemeHandlerFactory(std::string root, std::string host, bool mark_private,
+                         FinishFlag glossy)
       : root_(std::move(root)),
         host_(std::move(host)),
-        mark_private_(mark_private) {}
+        mark_private_(mark_private),
+        glossy_(std::move(glossy)) {}
 
   CefRefPtr<CefResourceHandler> Create(CefRefPtr<CefBrowser> browser,
                                        CefRefPtr<CefFrame> frame,
@@ -137,14 +157,17 @@ class UiSchemeHandlerFactory : public CefSchemeHandlerFactory {
     const std::string ext =
         dot == std::string::npos ? std::string() : path.substr(dot + 1);
     CefRefPtr<CefStreamReader> stream;
-    if (mark_private_ && ext == "html") {
+    const bool glossy = glossy_->load(std::memory_order_relaxed);
+    if ((mark_private_ || glossy) && ext == "html") {
       // Private window: the page learns that it is private from its markup.
+      // Glossy finish (THM-013): it paints glossy from the first frame.
       std::ifstream in(file, std::ios::binary);
       if (!in) return NotFound();
       std::string html((std::istreambuf_iterator<char>(in)),
                        std::istreambuf_iterator<char>());
-      stream = CefStreamReader::CreateForHandler(
-          new StringReadHandler(MarkHtmlPrivate(std::move(html))));
+      if (mark_private_) html = MarkHtmlPrivate(std::move(html));
+      if (glossy) html = MarkHtmlGlossy(std::move(html));
+      stream = CefStreamReader::CreateForHandler(new StringReadHandler(std::move(html)));
     } else {
       stream = CefStreamReader::CreateForFile(file);
     }
@@ -165,6 +188,7 @@ class UiSchemeHandlerFactory : public CefSchemeHandlerFactory {
   const std::string root_;
   const std::string host_;
   const bool mark_private_;
+  const FinishFlag glossy_;
   IMPLEMENT_REFCOUNTING(UiSchemeHandlerFactory);
 };
 
@@ -196,14 +220,23 @@ void RegisterUiSchemeHandler(CefRefPtr<CefRequestContext> context,
   // do not serve a private window's in-memory context or another profile's.
   if (!context) context = CefRequestContext::GetGlobalContext();
   if (!context) return;
+  const FinishFlag glossy = FinishFlagFor(context);
   context->RegisterSchemeHandlerFactory(
       kUiScheme, kUiHost,
-      new UiSchemeHandlerFactory(root, kUiHost, mark_private));
+      new UiSchemeHandlerFactory(root, kUiHost, mark_private, glossy));
   for (std::string_view host : kInternalPageHosts) {
     context->RegisterSchemeHandlerFactory(
         kUiScheme, std::string(host),
-        new UiSchemeHandlerFactory(root, std::string(host), mark_private));
+        new UiSchemeHandlerFactory(root, std::string(host), mark_private, glossy));
   }
+}
+
+void SetUiFinishGlossy(CefRefPtr<CefRequestContext> context, bool glossy) {
+  FinishFlagFor(context)->store(glossy, std::memory_order_relaxed);
+}
+
+bool IsUiFinishGlossy(CefRefPtr<CefRequestContext> context) {
+  return FinishFlagFor(context)->load(std::memory_order_relaxed);
 }
 
 bool IsBridgeUrl(const std::string& url) {

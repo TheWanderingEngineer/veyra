@@ -55,6 +55,15 @@
   /* Elevation: popovers, menus and dropdowns over the sidebar or a page. */
   --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.18);
 
+  /* Finish (THM-013): these are the Matte values (flat: no sheen, no highlight, opaque overlays). Glossy
+     (<html data-finish="glossy">) redefines them in public/glossy.css, loaded only while it is on. Components
+     opt in: background-image: var(--sheen); box-shadow: var(--edge-highlight), ...; background: var(--glass);
+     backdrop-filter: var(--glass-blur). */
+  --sheen: none;
+  --edge-highlight: 0 0 #0000;
+  --glass: var(--surface);
+  --glass-blur: none;
+
   /* Motion (ANI-002). Keep in sync with src/lib/motion.ts. */
   --motion-micro: 100ms;
   --motion-standard: 180ms;

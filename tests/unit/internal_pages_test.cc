@@ -83,3 +83,31 @@ TEST(InternalPages, SiteSettingsPaths) {
   EXPECT_EQ(InternalPageFile("settings", "/sites"), "");
   EXPECT_EQ(InternalPageFile("settings", "/other/x"), "");
 }
+
+// THM-013: the Glossy finish's stylesheet is served on every page host, and
+// pages served while it is on carry it from the first paint.
+TEST(InternalPages, GlossyStylesheet) {
+  EXPECT_EQ(InternalPageFile("newtab", "/glossy.css"), "glossy.css");
+  EXPECT_EQ(InternalPageFile("settings", "/glossy.css"), "glossy.css");
+  EXPECT_EQ(InternalPageFile("palette", "glossy.css"), "glossy.css");
+  EXPECT_EQ(InternalPageFile("evil", "/glossy.css"), "");
+  EXPECT_EQ(InternalPageFile("newtab", "/x/glossy.css"), "");
+}
+
+TEST(InternalPages, MarkHtmlGlossy) {
+  EXPECT_EQ(MarkHtmlGlossy("<!doctype html>\n<html lang=\"en\">\n<head><title>x</title></head><body>"),
+            "<!doctype html>\n<html data-finish=\"glossy\" lang=\"en\">\n<head><title>x</title>"
+            "<link rel=\"stylesheet\" href=\"/glossy.css\" id=\"veyra-glossy\"></head><body>");
+  // Private pages are marked first (data-private), then glossy.
+  EXPECT_EQ(MarkHtmlGlossy("<html data-private><head></head>"),
+            "<html data-finish=\"glossy\" data-private><head>"
+            "<link rel=\"stylesheet\" href=\"/glossy.css\" id=\"veyra-glossy\"></head>");
+  // No head: the attribute only (the page adds the stylesheet itself).
+  EXPECT_EQ(MarkHtmlGlossy("<html>"), "<html data-finish=\"glossy\">");
+  // Already marked, lookalikes, no markup: unchanged.
+  EXPECT_EQ(MarkHtmlGlossy("<html data-finish=\"matte\"><head></head>"),
+            "<html data-finish=\"matte\"><head></head>");
+  EXPECT_EQ(MarkHtmlGlossy("<htmlx><head></head>"), "<htmlx><head></head>");
+  EXPECT_EQ(MarkHtmlGlossy("no markup"), "no markup");
+  EXPECT_EQ(MarkHtmlGlossy("<html"), "<html");
+}

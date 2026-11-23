@@ -13,7 +13,9 @@
 //            only) and maximize / restore by double-clicking the strip; tab
 //            panel resize, collapse, peek (the page keeps its size) and their
 //            prefs; the strip follows a live theme change and a private
-//            window's tint (colors reported by the sidebar); then three windows: A at known bounds, B cascaded from A
+//            window's tint (colors reported by the sidebar); the Glossy /
+//            Matte finish applies live to the strip and an open history page
+//            (THM-013); then three windows: A at known bounds, B cascaded from A
 //            and maximized (then full screen), C moved far off-screen;
 //            startup mode "restore";
 //            quit.
@@ -23,13 +25,14 @@
 //            keeps its width; C closes through its close button; quit.
 //   last     startup mode "new tab page": the single new window opens where
 //            the last closed window was (maximized).
-//   demo-<words>   poses for screenshots ("light" (else dark), "max",
-//            "rail", "peek"); the window stays open (the script kills it).
+//   demo-<words>   poses for screenshots ("light" (else dark), "glossy"
+//            (else matte), "max", "rail", "peek"); the window stays open
+//            (the script kills it).
 //
 // "WINDOWTEST ... PASS|FAIL" lines and "WINDOWTEST RESULT PASS|FAIL" in the
 // debug log; exit code 0 only on pass.
 //
-// Covers: WIN-002, WIN-003, WIN-004, OSW-002, VT-002, PLT-007
+// Covers: WIN-002, WIN-003, WIN-004, OSW-002, VT-002, PLT-007, THM-013
 
 #include <cmath>
 #include <cstdio>
@@ -209,6 +212,7 @@ void VeyraWindow::RunWindowTestStep(int step) {
     if (step == 0) {
       const auto has = [&phase](const char* word) { return phase.find(word) != std::string::npos; };
       prefs.Set("appearance.theme", std::string(has("light") ? "light" : "dark"));
+      prefs.Set("appearance.finish", std::string(has("glossy") ? "glossy" : "matte"));
       if (Tab* tab = ActiveTab(); tab && tab->browser) {
         tab->browser->GetMainFrame()->LoadURL(kDemoPage);
       }
@@ -409,18 +413,79 @@ void VeyraWindow::RunWindowTestStep(int step) {
         // computed colors; switch the theme setting and wait for them.
         Check("frame-colors-from-sidebar", chrome_colors_reported_);
         prefs.Set("appearance.theme", std::string("dark"));
-        next(20, 1500);
+        t.polls = 0;
+        next(20, 500);
         return;
       }
-      case 20:
-        Check("theme-dark-strip", chrome_bg_ == 0xFF13121A && chrome_text_ == 0xFFF7F7FA,
-              Hex(chrome_bg_) + "/" + Hex(chrome_text_));
+      // Polled (up to 8 s): the sidebar reports its colors on its own time,
+      // which takes longer on a loaded machine.
+      case 20: {
+        const bool ok = chrome_bg_ == 0xFF13121A && chrome_text_ == 0xFFF7F7FA;
+        if (!ok && ++t.polls < 32) {
+          next(20, 250);
+          return;
+        }
+        t.polls = 0;
+        Check("theme-dark-strip", ok, Hex(chrome_bg_) + "/" + Hex(chrome_text_));
         prefs.Set("appearance.theme", std::string("light"));
-        next(21, 1500);
+        next(21, 500);
         return;
+      }
       case 21: {
-        Check("theme-light-strip", chrome_bg_ == 0xFFF7F7FA && chrome_text_ == 0xFF13121A,
+        const bool ok = chrome_bg_ == 0xFFF7F7FA && chrome_text_ == 0xFF13121A;
+        if (!ok && ++t.polls < 32) {
+          next(21, 250);
+          return;
+        }
+        t.polls = 0;
+        Check("theme-light-strip", ok, Hex(chrome_bg_) + "/" + Hex(chrome_text_));
+        // THM-013: the finish applies live to the strip, the sidebar and an
+        // open internal page (history: the new tab page's title is fixed).
+        // The page is opened first (served Matte), so Glossy reaches it
+        // through the settings.changed event.
+        NewTab("veyra://history/", true);
+        next(30, 2500);
+        return;
+      }
+      case 30:
+        prefs.Set("appearance.finish", std::string("glossy"));
+        next(31, 300);
+        return;
+      case 31:
+      case 33: {
+        // Light theme: Glossy's strip is the top of the sidebar's gradient
+        // (--bg-top, lighter than the Matte --bg), the text stays the
+        // theme's. The page reports its finish, and whether the glossy body
+        // gradient is in effect, through its title. Polled (up to 10 s):
+        // the sidebar reports its colors and the page restyles on their own
+        // time.
+        const bool glossy = step == 31;
+        const uint32_t want_bg = glossy ? 0xFFFDFDFE : 0xFFF7F7FA;
+        const std::string want_title = glossy ? "finish:glossy:true" : "finish:matte:false";
+        Tab* tab = ActiveTab();
+        const bool strip_ok = chrome_bg_ == want_bg && chrome_text_ == 0xFF13121A;
+        const bool page_ok = tab && tab->title == want_title;
+        if ((!strip_ok || !page_ok) && ++t.polls < 40) {
+          if (!page_ok && tab && tab->browser) {
+            tab->browser->GetMainFrame()->ExecuteJavaScript(
+                "document.title='finish:'+document.documentElement.dataset.finish+':'+"
+                "(getComputedStyle(document.body).backgroundImage!=='none')",
+                tab->url, 0);
+          }
+          next(step, 250);
+          return;
+        }
+        t.polls = 0;
+        Check(glossy ? "finish-glossy-strip" : "finish-matte-strip", strip_ok,
               Hex(chrome_bg_) + "/" + Hex(chrome_text_));
+        Check(glossy ? "finish-glossy-page" : "finish-matte-page", page_ok,
+              tab ? tab->title : "no tab");
+        if (glossy) {
+          prefs.Set("appearance.finish", std::string("matte"));
+          next(33, 300);
+          return;
+        }
+        if (tab) CloseTab(tab->id);
         prefs.Set("appearance.theme", std::string("system"));
         // A private window's strip carries the private tint (INC-003).
         VeyraWindow::Create({}, 0, /*is_private=*/true, profile_->id());

@@ -511,6 +511,7 @@ void VeyraWindow::OpenPalette(int mode) {
   options.opener = window_;
   options.mode = static_cast<PaletteWindow::Mode>(mode);
   options.theme = profile_->prefs().GetString("appearance.theme");
+  options.finish = profile_->prefs().GetString("appearance.finish");
   options.is_private = is_private_;
   PaletteWindow::Toggle(options);
 }

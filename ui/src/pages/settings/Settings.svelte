@@ -29,6 +29,7 @@
   const ENTRIES: { id: string; section: SectionId; text: string }[] = [
     { id: 'profile-list', section: 'profiles', text: 'Profiles people add delete rename color avatar emoji picker startup' },
     { id: 'theme', section: 'appearance', text: 'Theme light dark system mode color scheme' },
+    { id: 'finish', section: 'appearance', text: 'Finish matte glossy glass sheen shine flat look' },
     { id: 'bookmarks-bar', section: 'appearance', text: 'Show bookmarks bar toolbar favorites Ctrl+Shift+B' },
     // Lazily loaded (SearchSection.svelte): one entry for the section.
     { id: 'search-engine', section: 'search', text: 'Search engine address bar default Brave DuckDuckGo Startpage Ecosia Kagi Google Bing suggestions private keyword shortcut site YouTube Wikipedia GitHub custom add' },
@@ -155,6 +156,9 @@
   // Same for the rows of the Privacy and security section (PrivacySection.svelte).
   let Privacy = $state.raw<typeof import('./PrivacySection.svelte').default | null>(null);
   const loadPrivacy = async () => (Privacy = (await import('./PrivacySection.svelte')).default);
+  // Appearance > Finish (THM-013): a self-contained row, a lazy chunk too.
+  let Finish = $state.raw<typeof import('./FinishSetting.svelte').default | null>(null);
+  void import('./FinishSetting.svelte').then((m) => (Finish = m.default));
 
   async function scrollToHash(): Promise<void> {
     const id = decodeURIComponent(location.hash.slice(1));
@@ -356,6 +360,8 @@
               </div>
             </div>
           {/if}
+          <!-- THM-013: Matte / Glossy (FinishSetting.svelte). -->
+          {#if Finish && show('finish')}<Finish pref={pref('appearance.finish')} {setPref} />{/if}
           <!-- TB-004: the bookmarks bar above the page (also Ctrl+Shift+B), per profile. -->
           {#if bookmarksBar && show('bookmarks-bar')}
             <div class="row" id="bookmarks-bar">
