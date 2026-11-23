@@ -97,8 +97,8 @@
 </div>
 
 <style>
+  /* Not positioned: the editor spans the navigation row (NavBar's .nav), so it stays inside a narrow sidebar. */
   .bm-star {
-    position: relative;
     flex: none;
   }
   .on {

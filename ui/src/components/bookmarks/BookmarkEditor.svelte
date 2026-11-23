@@ -86,10 +86,13 @@
     position: absolute;
     z-index: 10;
     top: calc(100% + var(--space-1));
-    right: 0;
+    right: var(--space-2);
+    left: var(--space-2);
     display: grid;
+    grid-template-columns: minmax(0, 1fr); /* A long folder name must not widen the panel. */
     gap: var(--space-2);
-    width: 232px;
+    max-width: 280px;
+    margin-left: auto;
     padding: var(--space-3);
     border: var(--border-w) solid var(--border-strong);
     border-radius: var(--radius-lg);
@@ -98,6 +101,7 @@
   }
   label {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 2px;
     color: var(--text-secondary);
     font-size: var(--text-xs);

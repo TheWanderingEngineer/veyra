@@ -112,6 +112,10 @@
   .pop:focus-visible {
     outline: none; /* The panel itself takes focus on open; its buttons show the ring. */
   }
+  ul,
+  li {
+    grid-template-columns: minmax(0, 1fr); /* Long file names ellipsize instead of widening the panel. */
+  }
   ul {
     display: grid;
     gap: var(--space-1);
