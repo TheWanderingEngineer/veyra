@@ -8,8 +8,8 @@
 
 | Status | Rows |
 |---|---|
-| Planned | 285 |
-| In Progress | 242 |
+| Planned | 276 |
+| In Progress | 251 |
 | Implemented | 1 (PLT-001, Windows-only) |
 | Tested | 0 |
 | Experimental · Blocked · Won't Do | 2 (Blocked: UI-030, OSW-006) |
@@ -401,19 +401,19 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| AMB-001 | P1 | Page-independent ambient/music player | Planned | Win, Mac | — |  |
-| AMB-002 | P1 | Sidebar footer button and mini-player | Planned | Win, Mac | — |  |
-| AMB-003 | P1 | Bundled offline CC0 ambient library | Planned | Win, Mac | — |  |
-| AMB-004 | P1 | Multi-sound mixer and presets | Planned | Win, Mac | — |  |
+| AMB-001 | P1 | Page-independent ambient/music player | In Progress | Win, Mac | tests/unit/ambient_*_test.cc, tests/ambient/ambient_e2e.ps1 | Win: native per-profile player in the browser process, keeps playing across tabs/windows; Mac: not compiled |
+| AMB-002 | P1 | Sidebar footer button and mini-player | In Progress | Win, Mac | ui/tests/ambient.test.mjs, manual (screenshots) | Win: footer button (click toggles; chevron/right-click opens the lazy mini-player), palette command; no toolbar placement or side panel yet; Mac: not compiled |
+| AMB-003 | P1 | Bundled offline CC0 ambient library | In Progress | Win, Mac | tests/unit/ambient_dsp_test.cc | Win: 11 seamless sounds synthesized live (no files); birds and café murmur need CC0 recordings; Mac: not compiled |
+| AMB-004 | P1 | Multi-sound mixer and presets | In Progress | Win, Mac | tests/unit/ambient_*_test.cc, tests/ambient/ambient_e2e.ps1 | Win: per-sound and master volume, 7 presets, named mixes in ambient.db; Mac: not compiled |
 | AMB-005 | P1 | Local music playback | Planned | Win, Mac | — |  |
 | AMB-006 | P2 | Internet radio streams | Planned | Win, Mac | — |  |
-| AMB-007 | P1 | Sleep/focus timer with fades | Planned | Win, Mac | — |  |
-| AMB-008 | P1 | Auto-ducking for web audio | Planned | Win, Mac | — |  |
+| AMB-007 | P1 | Sleep/focus timer with fades | In Progress | Win, Mac | tests/unit/ambient_*_test.cc, tests/ambient/ambient_e2e.ps1 | Win: S-curve fade in/out, sleep timer with configurable fade-out; focus cycles (P2) not done; Mac: not compiled |
+| AMB-008 | P1 | Auto-ducking for web audio | In Progress | Win, Mac | tests/unit/ambient_*_test.cc, tests/ambient/ambient_e2e.ps1 | Win: duck (default 20 %) / pause / ignore from the tab speaker state (TAB-005); calls without audible media not detected; Mac: not compiled |
 | AMB-009 | P1 | OS media controls integration | Planned | Win, Mac | — |  |
-| AMB-010 | P1 | Native low-memory playback budget | Planned | Win, Mac | — |  |
+| AMB-010 | P1 | Native low-memory playback budget | In Progress | Win, Mac | tests/unit/ambient_mixer_test.cc, tests/ambient/ambient_e2e.ps1 -Measure | Win: WASAPI on a dedicated audio thread, nothing while stopped; 3-sound mix 0.3-0.9 % of one i5-8600K core, +0.5 MB private; M2 not measured; Mac: CoreAudio sink is a stub, not compiled |
 | AMB-011 | P1 | Player settings and mixes sync | Planned | Win, Mac | — |  |
-| AMB-012 | P1 | Player makes no network requests | Planned | Win, Mac | — |  |
-| AMB-013 | P2 | Animated level indicator | Planned | Win, Mac | — |  |
+| AMB-012 | P1 | Player makes no network requests | In Progress | Win, Mac | tests/unit/ambient_model_test.cc, tests/ambient/ambient_e2e.ps1 | Win: no network, no listening log; only named mixes and settings stored; Mac: not compiled |
+| AMB-013 | P2 | Animated level indicator | In Progress | Win, Mac | manual (screenshots) | Win: animated level bars on the footer button while playing, still with reduced motion; Mac: not compiled |
 
 ## 14. Extensions
 

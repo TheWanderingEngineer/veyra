@@ -418,6 +418,7 @@ bool VeyraWindow::MuteTab(int id, bool muted) {
     host->SetAudioMuted(muted);
     tab->muted = host->IsAudioMuted();
   }
+  NotifyTabAudio(tab);
   PushState();
   return tab->muted == muted;
 }

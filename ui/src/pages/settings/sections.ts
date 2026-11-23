@@ -175,6 +175,21 @@ export const SECTIONS: SettingsSection[] = [
     ],
   },
   {
+    id: 'ambient',
+    title: 'Ambient sounds',
+    description: 'Calm background sounds, generated on this device, that play while you browse.',
+    icon: 'M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2',
+    load: () => import('./AmbientSection.svelte'),
+    entries: [
+      { id: 'ambient-button', text: 'Sound music noise rain focus sleep sidebar footer button show hide' },
+      { id: 'ambient-default', text: 'Sound default mix preset focus rainy night deep sleep' },
+      { id: 'ambient-launch', text: 'Sound play start on launch startup' },
+      { id: 'ambient-ducking', text: 'Sound tab plays video call lower duck pause volume' },
+      { id: 'ambient-fades', text: 'Sound fade in fade out sleep timer' },
+      { id: 'ambient-mixes', text: 'Sound saved mixes rename delete' },
+    ],
+  },
+  {
     id: 'updates',
     title: 'Updates',
     description: 'New versions of Veyra, downloaded in the background.',

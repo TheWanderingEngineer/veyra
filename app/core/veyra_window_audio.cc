@@ -34,9 +34,11 @@
 // The speaker stays kAudibleHoldMs after the sound stopped (one-shot timer,
 // only while pending), like Chrome, so pausing briefly does not flicker.
 // Muting does not change "audible": the sidebar shows the muted speaker for
-// a muted tab whether or not it plays.
+// a muted tab whether or not it plays. Features hear about changes of the
+// speaker or the mute state through Feature::OnTabAudioChanged (ambient
+// sound ducking, AMB-008).
 //
-// Covers: TAB-005
+// Covers: TAB-005, AMB-008
 
 #include <string>
 
@@ -86,6 +88,7 @@ void VeyraWindow::UpdateAudible(Tab* tab) {
       return;
     case Action::kChanged:
       VLOG(1) << "Tab " << tab->id << " audible";
+      NotifyTabAudio(tab);
       PushState();
       return;
     case Action::kScheduleOff:
@@ -99,7 +102,16 @@ void VeyraWindow::UpdateAudible(Tab* tab) {
 
 void VeyraWindow::ResetTabAudio(Tab* tab) {
   tab->audio_reports.Clear();
-  if (tab->audible.Reset()) PushState();
+  if (tab->audible.Reset()) {
+    NotifyTabAudio(tab);
+    PushState();
+  }
+}
+
+void VeyraWindow::NotifyTabAudio(Tab* tab) {
+  if (closing_ || tab->closing) return;
+  const TabInfo info = MakeTabInfo(*tab);
+  NotifyFeatures([&](Feature& f) { f.OnTabAudioChanged(info); });
 }
 
 void VeyraWindow::OnAudibleHoldEnded(int tab_id, int seq) {
@@ -109,6 +121,7 @@ void VeyraWindow::OnAudibleHoldEnded(int tab_id, int seq) {
     if (!tab) continue;
     if (tab->audible.OffTimerFired(seq)) {
       VLOG(1) << "Tab " << tab_id << " no longer audible";
+      w->NotifyTabAudio(tab);
       w->PushState();
     }
     return;
