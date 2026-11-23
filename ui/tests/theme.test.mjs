@@ -1,5 +1,6 @@
 // Covers: THM-013 (the Matte / Glossy finish: src/lib/theme.ts applies it, public/glossy.css only acts under
-// <html data-finish="glossy"> and every finish token it redefines has a Matte value in src/styles/tokens.css)
+// <html data-finish="glossy"> and every finish token it defines is documented, with its Matte fallback, in
+// src/styles/tokens.css)
 //
 // Run with `npm test` (the TypeScript source is transpiled in memory with the typescript package).
 import assert from 'node:assert/strict';
@@ -67,7 +68,7 @@ test('finish values and settings.changed events', () => {
   assert.equal(theme.finishFromChange({ key: 'appearance.theme', value: 'glossy' }), null);
 });
 
-test('glossy.css only acts under data-finish="glossy" and has Matte defaults for its finish tokens', () => {
+test('glossy.css only acts under data-finish="glossy" and its finish tokens are documented', () => {
   const css = readFileSync(new URL('../public/glossy.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const key = ":root[data-finish='glossy']";
   // Every selector of every rule (inside @media blocks too) starts with the key.
@@ -90,8 +91,9 @@ test('glossy.css only acts under data-finish="glossy" and has Matte defaults for
     for (const sel of split(list)) assert.ok(sel.startsWith(key), `not keyed on the finish: ${sel}`);
   }
   const tokens = readFileSync(new URL('../src/styles/tokens.css', import.meta.url), 'utf8');
-  for (const name of ['--sheen', '--edge-highlight', '--glass', '--glass-blur', '--shadow-popover']) {
-    assert.match(css, new RegExp(`${name}:`), `glossy.css redefines ${name}`);
-    assert.match(tokens, new RegExp(`${name}:`), `tokens.css has the Matte ${name}`);
+  assert.match(tokens, /--shadow-popover:/);
+  for (const name of ['--sheen', '--edge-highlight', '--glass', '--glass-blur']) {
+    assert.match(css, new RegExp(`${name}:`), `glossy.css defines ${name}`);
+    assert.ok(tokens.includes(`var(${name}, `), `tokens.css documents var(${name}, <Matte fallback>)`);
   }
 });

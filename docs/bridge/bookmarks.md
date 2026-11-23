@@ -73,6 +73,15 @@ Details:
 \* Default folder (`bookmarks.add` without `parentId`, Ctrl/Cmd+D): the Bookmarks bar (1) while the bookmarks bar
 is shown (pref `bookmarks.showBar`, TB-004), else Other bookmarks (2).
 
+## Sidebar: Favorites (BMK-001, BMK-007)
+
+The sidebar calls bookmarks "favorites" (roots: Favorites bar, Other favorites); the data and commands are the ones
+above. The star (`src/components/bookmarks/BookmarkStar.svelte`) adds the page (`bookmarks.add` without `parentId`)
+and opens its editor (`bookmarks.update`, `.move`, `.remove`). Its Favorites popover (`FavoritesPopover.svelte`, opened
+by a right-click on the star, the editor's list button, or a click where the page cannot be a favorite) uses
+`bookmarks.tree {depth: 1}`, `.children`, `.search`, `.open`, `.remove` / `.restore` (Undo), and `settings.getAll` /
+`settings.set {key: "bookmarks.showBar"}` for its "Show favorites bar" switch. No new commands.
+
 ## Bookmarks bar (TB-004)
 
 The windows show the Bookmarks bar folder (id 1) in a native bar above the page while the per-profile pref

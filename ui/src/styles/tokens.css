@@ -55,14 +55,13 @@
   /* Elevation: popovers, menus and dropdowns over the sidebar or a page. */
   --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.18);
 
-  /* Finish (THM-013): these are the Matte values (flat: no sheen, no highlight, opaque overlays). Glossy
-     (<html data-finish="glossy">) redefines them in public/glossy.css, loaded only while it is on. Components
-     opt in: background-image: var(--sheen); box-shadow: var(--edge-highlight), ...; background: var(--glass);
-     backdrop-filter: var(--glass-blur). */
-  --sheen: none;
-  --edge-highlight: 0 0 #0000;
-  --glass: var(--surface);
-  --glass-blur: none;
+  /* Finish (THM-013): Matte is these tokens as they are. Glossy (<html data-finish="glossy">, public/glossy.css,
+     loaded only while it is on) redefines --shadow-popover and defines four finish tokens. They are left undefined
+     here (the sidebar's CSS budget), so components opt in with the Matte value as the fallback:
+       background-image: var(--sheen, none);
+       box-shadow: var(--edge-highlight, 0 0 #0000), <the component's own shadows>;
+       background-color: var(--glass, var(--surface));
+       backdrop-filter: var(--glass-blur, none); */
 
   /* Motion (ANI-002). Keep in sync with src/lib/motion.ts. */
   --motion-micro: 100ms;

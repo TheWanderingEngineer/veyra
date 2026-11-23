@@ -77,16 +77,25 @@ JSON numbers must be integers.
 `history.deleteRange`, `about.version`, and the `search.*` engine commands (lazy Search section). The page hides or disables a section when its commands fail, and refreshes
 on `settings.changed`, `history.changed` and `newtab.changed`.
 
-Deep links (UI-022): `veyra://settings/#<id>` scrolls to a section (`appearance`, `search`, `startup`, `newtab`,
-`privacy`, `downloads`, `about`) or a setting (`theme`, `finish`, `search-engine`, `startup-mode`, `history-retention`,
-`clear-history`, `clear-data`, `excluded-sites`, `third-party-cookies`, `site-settings`, `referrer`, `webrtc`,
-`secure-dns`, `download-folder`, `download-ask`, ...) and highlights it.
+Page structure: one section at a time, chosen in the left navigation (a horizontal bar at narrow widths). The
+sections are listed in `ui/src/pages/settings/sections.ts` (id, title, description, icon, lazily loaded component
+and search entries); each is its own lazy chunk, and adding one is one entry there. Their rows share
+`ui/src/pages/settings/settings.css`; preferences go through `prefs.svelte.ts`.
 
-The "Privacy and security" section's rows are a lazy chunk (`PrivacySection.svelte`: history, clear data, and the
-privacy feature's settings, `docs/bridge/privacy.md`). `veyra://settings/site/` and `veyra://settings/site/<origin>`
-(PERM-003) are a second route of the same document (`main.ts` switches between `Settings.svelte` and the lazy
-`Sites.svelte` on the path, with `history.pushState`; the scheme handler serves `settings.html` and its assets for
-those paths). The page keeps one event subscription; each route sets its listener with `api.onEvent`.
+Deep links (UI-022): `veyra://settings/#<id>` opens a section (`profiles`, `appearance`, `search`, `default`,
+`startup`, `newtab`, `privacy`, `shields`, `downloads`, `memory`, `updates`, `system`, `about`) or the section of a
+setting and scrolls to it (`theme`, `finish`, `bookmarks-bar`, `search-engine`, `startup-mode`, `ntp-style`,
+`history-retention`, `clear-history`, `clear-data`, `excluded-sites`, `third-party-cookies`, `site-settings`,
+`referrer`, `webrtc`, `secure-dns`, `download-folder`, `download-ask`, `memory-sleep`, `system-gpu`, ...: the
+`entries` of sections.ts) and highlights it. Unknown ids open the first section. Hash changes never reload or remount the page (`route.ts`).
+
+The search field matches every typed word against a section's title and its entries' words, shows the matching
+sections one under the other (rows of other entries hidden) and highlights the words (CSS Custom Highlight API).
+
+`veyra://settings/site/` and `veyra://settings/site/<origin>` (PERM-003) are a second route of the same document
+(`main.ts` switches between `Settings.svelte` and the lazy `Sites.svelte` on the path, with `history.pushState`; the
+scheme handler serves `settings.html` and its assets for those paths). The page keeps one event subscription; each
+route sets its listener with `api.onEvent`.
 
 Errors: 400 bad arguments / unknown setting / invalid value, 403 not allowed for this page, 404 unknown command,
 503 cookie store not available.

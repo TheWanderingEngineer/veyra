@@ -124,7 +124,10 @@ colored chip header (click: collapse/expand) and a side bar in the group color. 
 and the tab / group menu (`src/components/TabMenu.svelte`) are one lazy chunk (`src/lib/tabExtras.ts`). Drop rules:
 dropping on the pinned grid pins, dropping a tile in the list unpins; between two tabs of a group, or right under an
 expanded group's header, a tab joins that group; right after a group's last tab it stays in the group only if it
-was in it. "Bookmark" in the tab menu calls `bookmarks.add {url, title}` ([`docs/bridge/bookmarks.md`](../docs/bridge/bookmarks.md));
+was in it. The menu entries come from `src/components/tabMenuModel.ts`: a pinned tab gets its own, shorter menu (no
+"New tab below", group entries or bulk closes), and entries that would do nothing are disabled. "Add to favorites" /
+"Remove from favorites" in the tab menu looks the page up with `bookmarks.lookup` and calls `bookmarks.add {url, title}`
+or `bookmarks.remove` (Undo: `bookmarks.restore`; [`docs/bridge/bookmarks.md`](../docs/bridge/bookmarks.md));
 "Copy link" uses the async clipboard API (falls back to `execCommand('copy')`).
 
 Reject unknown `cmd` values and wrongly typed args. Ignoring extra unknown fields inside `args` is allowed.

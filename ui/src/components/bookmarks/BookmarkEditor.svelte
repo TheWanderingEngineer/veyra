@@ -1,13 +1,30 @@
 <script lang="ts">
-  // The star's inline bookmark editor (BMK-001): name and folder of the page's bookmark, Remove and Done. A lazy
-  // chunk (BookmarkStar.svelte loads it on first use; sidebar budget, PERF-013). Data: bookmarks.tree, .update,
-  // .move, .remove (docs/bridge/bookmarks.md). Closing it any way but Escape or Remove keeps the edited name.
+  // The star's favorite editor (BMK-001): name and folder of the page's favorite (a bookmark), Remove and Done, and
+  // a way to the favorites list. A lazy chunk (BookmarkStar.svelte loads it on first use; sidebar budget,
+  // PERF-013). Data: bookmarks.tree, .update, .move, .remove (docs/bridge/bookmarks.md). Closing it any way but
+  // Escape or Remove keeps the edited name.
   import { onMount } from 'svelte';
   import { call } from '../../lib/store.svelte';
-  import { displayTitle, field, flattenFolders, parseTree, type TreeNode } from './model';
+  import { field, flattenFolders, parseTree, type RootKey, type TreeNode } from './model';
 
-  let { item, ids, onclose }: { item: { id: number; parentId: number; title: string }; ids: number[]; onclose: () => void } =
-    $props();
+  let {
+    item,
+    ids,
+    created = false,
+    onclose,
+    onlist,
+  }: {
+    item: { id: number; parentId: number; title: string };
+    ids: number[];
+    /** Just added (the star or Ctrl+D): "Favorite added"; else "Edit favorite". */
+    created?: boolean;
+    onclose: (returnFocus: boolean) => void;
+    onlist: () => void;
+  } = $props();
+
+  /** The sidebar says "Favorites" for the bookmark roots. */
+  const ROOTS: Record<RootKey, string> = { bar: 'Favorites bar', other: 'Other favorites', mobile: 'Mobile favorites' };
+  const folderName = (n: TreeNode) => (n.root ? ROOTS[n.root] : n.title.trim() || 'Untitled folder');
 
   let folders: { node: TreeNode; depth: number }[] = $state.raw([]);
   // svelte-ignore state_referenced_locally
@@ -25,12 +42,12 @@
   /** Done and Enter save right away: a teardown may still see the name from before the current update batch. */
   function done(): void {
     save();
-    onclose();
+    onclose(true);
   }
 
   onMount(() => {
     call('bookmarks.tree', { foldersOnly: true }).then(
-      (reply) => (folders = flattenFolders(parseTree(field(reply, 'roots')))),
+      (reply) => (folders = flattenFolders(parseTree(field(reply, 'roots'))).filter((f) => f.node.root !== 'mobile' || f.node.id === item.parentId)),
       () => (folders = []),
     );
     nameInput?.select();
@@ -42,18 +59,18 @@
     if (parentId !== item.parentId) await call('bookmarks.move', { ids: [item.id], parentId }).catch(() => {});
   }
 
-  function removeBookmark() {
+  function removeFavorite() {
     discard = true;
     // Un-stars the page: every bookmark of this URL goes to Recently deleted (restorable for 30 days).
     if (ids.length) void call('bookmarks.remove', { ids }).catch(() => {});
-    onclose();
+    onclose(true);
   }
 
   function onKeydown(e: KeyboardEvent) {
     if (e.key === 'Escape') {
       e.preventDefault();
       discard = true;
-      onclose();
+      onclose(true);
     } else if (e.key === 'Enter' && e.target instanceof HTMLInputElement) {
       e.preventDefault();
       done();
@@ -62,7 +79,18 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div class="editor" role="dialog" aria-label="Edit bookmark" tabindex="-1" onkeydown={onKeydown}>
+<div class="editor" role="dialog" aria-labelledby="fav-editor-title" tabindex="-1" onkeydown={onKeydown}>
+  <div class="head">
+    <svg class="star" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 3.8l2.5 5.1 5.6.8-4.05 3.95.96 5.6L12 16.6l-5.01 2.65.96-5.6L3.9 9.7l5.6-.8z" />
+    </svg>
+    <h2 id="fav-editor-title">{created ? 'Favorite added' : 'Edit favorite'}</h2>
+    <button type="button" class="all" aria-label="All favorites" title="All favorites" onclick={() => (save(), onlist())}>
+      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M9 6.5h10.5M9 12h10.5M9 17.5h10.5M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01" />
+      </svg>
+    </button>
+  </div>
   <label>
     Name
     <input bind:this={nameInput} bind:value={name} maxlength="1024" />
@@ -71,12 +99,12 @@
     Folder
     <select onchange={(e) => moveTo(Number(e.currentTarget.value))}>
       {#each folders as f (f.node.id)}
-        <option value={f.node.id} selected={f.node.id === item.parentId}>{'  '.repeat(f.depth)}{displayTitle(f.node)}</option>
+        <option value={f.node.id} selected={f.node.id === item.parentId}>{'   '.repeat(f.depth)}{folderName(f.node)}</option>
       {/each}
     </select>
   </label>
   <div class="buttons">
-    <button type="button" onclick={removeBookmark}>Remove</button>
+    <button type="button" class="remove" onclick={removeFavorite}>Remove</button>
     <button type="button" class="primary" onclick={done}>Done</button>
   </div>
 </div>
@@ -90,7 +118,7 @@
     left: var(--space-2);
     display: grid;
     grid-template-columns: minmax(0, 1fr); /* A long folder name must not widen the panel. */
-    gap: var(--space-2);
+    gap: var(--space-3);
     max-width: 280px;
     margin-left: auto;
     padding: var(--space-3);
@@ -99,10 +127,55 @@
     background: var(--surface);
     box-shadow: var(--shadow-popover);
   }
+  .editor:focus-visible {
+    outline: none;
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin: -2px -4px -2px 0;
+  }
+  .star {
+    flex: none;
+    fill: var(--accent);
+    stroke: var(--accent);
+    stroke-width: 1.75;
+    stroke-linejoin: round;
+  }
+  h2 {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    font-size: var(--text-md);
+    font-weight: var(--weight-semibold);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .all {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 24px;
+    height: 24px;
+    border-radius: var(--radius-md);
+    color: var(--text-secondary);
+  }
+  .all svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+  }
+  .all:hover {
+    background: var(--surface-hover);
+    color: var(--text-primary);
+  }
   label {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 2px;
+    gap: var(--space-1);
     color: var(--text-secondary);
     font-size: var(--text-xs);
   }
@@ -116,11 +189,18 @@
     color: var(--text-primary);
     font: inherit;
     font-size: var(--text-md);
+    text-overflow: ellipsis;
     user-select: text;
+  }
+  input:focus-visible,
+  select:focus-visible {
+    border-color: var(--focus-ring);
+    outline: var(--border-w) solid var(--focus-ring);
+    outline-offset: 0;
   }
   .buttons {
     display: flex;
-    justify-content: flex-end;
+    justify-content: space-between;
     gap: var(--space-2);
   }
   .buttons button {
@@ -129,25 +209,37 @@
     border-radius: var(--radius-md);
     font-size: var(--text-sm);
   }
-  .buttons button:hover {
-    background: var(--surface-hover);
+  .remove {
+    margin-left: calc(-1 * var(--space-2));
+    color: var(--text-secondary);
   }
-  .buttons button:active {
+  .buttons .remove:hover {
+    background: var(--surface-hover);
+    color: var(--text-primary);
+  }
+  .remove:active {
     background: var(--surface-pressed);
   }
   .primary {
+    min-width: 64px;
     background: var(--accent);
     color: var(--accent-text);
+    font-weight: var(--weight-medium);
   }
-  .buttons .primary:hover {
+  .primary:hover {
     background: color-mix(in oklab, var(--accent) 88%, black);
   }
-  .buttons .primary:active {
+  .primary:active {
     background: color-mix(in oklab, var(--accent) 80%, black);
   }
   @media (forced-colors: active) {
-    .buttons button {
+    .buttons button,
+    .all {
       border: 1px solid ButtonText;
+    }
+    .star {
+      fill: CanvasText;
+      stroke: CanvasText;
     }
   }
 </style>

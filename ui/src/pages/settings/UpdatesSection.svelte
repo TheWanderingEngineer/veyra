@@ -1,13 +1,14 @@
 <script lang="ts">
   // The Updates section of veyra://settings/ (UPD-001, UPD-006, UPD-008): status, staged or available release with
-  // its notes, restart, check now, channel, automatic checks and the update server. Lazily loaded by Settings.svelte,
-  // which owns the <section> and its heading; update.changed arrives through onPageEvent. Data layer: ./updateApi.ts.
+  // its notes, restart, check now, channel, automatic checks and the update server. Lazily loaded (sections.ts),
+  // Settings.svelte draws the <section> and its heading; update.changed arrives through onPageEvent. Data layer: ./updateApi.ts.
   import { onMount } from 'svelte';
+  import type { SectionProps } from './sections';
   import { onPageEvent } from './api';
   import { FEED_MAX, feedUrlProblem, parseStatus, reason, updates, type Channel, type OffReason, type UpdateStatus } from './updateApi';
   import StatePanel from '../../components/feedback/StatePanel.svelte';
 
-  let { say }: { say: (message: string, error?: boolean) => void } = $props();
+  let { say }: SectionProps = $props();
 
   // Why updates are off, in the page's words (the browser's `message` is the fallback for reasons added later).
   const OFF: Record<Exclude<OffReason, ''>, { title: string; hint: string }> = {
@@ -274,60 +275,9 @@
 {/if}
 
 <style>
-  /* Mirrors the card/row/switch styles of Settings.svelte (scoped there). */
-  h3 {
-    margin: var(--space-4) 0 var(--space-2);
-    font-size: var(--text-sm);
-    font-weight: var(--weight-semibold);
-    color: var(--text-secondary);
-  }
-  .card {
-    border-radius: var(--radius-lg);
-    background: var(--surface);
-    box-shadow: inset 0 0 0 var(--border-w) var(--border);
-    overflow: hidden;
-  }
-  .row {
-    display: flex;
-    align-items: center;
-    gap: var(--space-4);
-    min-height: 52px;
-    margin: 0;
-    padding: var(--space-3) var(--space-4);
-    scroll-margin-top: 76px;
-  }
-  .row + .row {
-    border-top: var(--border-w) solid var(--border);
-  }
-  .row.column {
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--space-3);
-  }
-  .text {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-  }
-  .label {
-    font-weight: var(--weight-medium);
-  }
-  .warning,
-  .hint.error {
+  /* Cards, rows, badges and controls: settings.css. */
+  .warning {
     color: var(--warning);
-  }
-  .badge {
-    display: inline-block;
-    margin-left: var(--space-1);
-    padding: 0 6px;
-    border-radius: var(--radius-full);
-    background: var(--surface-hover);
-    color: var(--text-secondary);
-    font-size: var(--text-xs);
-    font-weight: var(--weight-medium);
-    vertical-align: 1px;
   }
   .badge.critical {
     background: color-mix(in oklab, var(--warning) 16%, transparent);
@@ -343,8 +293,8 @@
   .notes {
     margin: 0;
     padding: var(--space-2) var(--space-3);
-    border-radius: var(--radius-md);
-    background: var(--surface-hover);
+    border-radius: var(--st-radius-inner);
+    background: var(--st-inset);
     font-size: var(--text-sm);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
@@ -354,100 +304,23 @@
     overflow: hidden;
     mask-image: linear-gradient(to bottom, #000 60%, transparent);
   }
-  .link-button {
+  .row.column > .link-button {
     align-self: flex-start;
-    padding: 2px var(--space-1);
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: none;
-    color: var(--accent);
-    font-size: var(--text-sm);
-  }
-  .link-button:hover {
-    text-decoration: underline;
-  }
-  .button.primary {
-    border-color: transparent;
-    background: var(--accent);
-    color: var(--accent-text);
   }
   .button.primary.critical {
     background: var(--warning);
     color: var(--surface);
   }
-  .button.primary:hover:not(:disabled) {
-    background: color-mix(in oklab, var(--accent) 88%, var(--text-primary));
-  }
   .button.primary.critical:hover:not(:disabled) {
     background: color-mix(in oklab, var(--warning) 88%, var(--text-primary));
-  }
-  .button.primary:disabled {
-    opacity: 0.5;
-  }
-  select,
-  .add input {
-    height: var(--control-h);
-    padding: 0 var(--space-3);
-    border: var(--border-w) solid var(--border-strong);
-    border-radius: var(--radius-md);
-    background: var(--surface);
-  }
-  select {
-    min-width: 180px;
-  }
-  .add {
-    display: flex;
-    gap: var(--space-2);
-  }
-  .add input {
-    flex: 1;
-    min-width: 0;
   }
   .add input[readonly] {
     background: var(--surface-hover);
     color: var(--text-secondary);
   }
-  .add input[aria-invalid='true'] {
-    border-color: var(--warning);
-  }
-  .switch {
-    appearance: none;
-    position: relative;
-    flex: none;
-    width: 36px;
-    height: 20px;
-    margin: 0;
-    border-radius: var(--radius-full);
-    background: var(--border-strong);
-    transition: background-color var(--motion-micro) var(--ease-standard);
-  }
-  .switch::after {
-    content: '';
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    background: var(--surface);
-    box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
-    transition: transform var(--motion-standard) var(--ease-standard);
-  }
-  .switch:checked {
-    background: var(--accent);
-  }
-  .switch:checked::after {
-    transform: translateX(16px);
-  }
   @media (forced-colors: active) {
-    .button.primary,
     .badge.critical {
       border: 1px solid ButtonText;
-    }
-  }
-  @media (max-width: 760px) {
-    .row:not(.column) {
-      flex-wrap: wrap;
     }
   }
 </style>

@@ -1,15 +1,19 @@
 <script lang="ts">
   // Tab context menu (TAB-006) and group menu with its name/color editor (GRP-001, GRP-005), loaded on first use
-  // (lazy chunk). WAI-ARIA menu pattern like the main menu: Up/Down/Home/End move, Enter/Space activate, Esc closes
-  // (or leaves the "Add to group" list), Tab or a click elsewhere closes. Every action is a core bridge command
-  // (ui/BRIDGE.md 3.1); "Bookmark" uses bookmarks.add (docs/bridge/bookmarks.md). "Copy link" and "Bookmark" confirm
-  // with a toast (UI-031; Bookmark with Undo).
+  // (lazy chunk). The entries come from tabMenuModel.ts (a pinned tab has its own, shorter menu). WAI-ARIA menu
+  // pattern like the main menu: Up/Down/Home/End move, Enter/Space activate, Esc closes (or leaves the "Add to
+  // group" list), Tab or a click elsewhere closes. Every action is a core bridge command (ui/BRIDGE.md 3.1); the
+  // favorites entry uses bookmarks.lookup/.add/.remove/.restore (docs/bridge/bookmarks.md). "Copy link" and the
+  // favorites entry confirm with a toast (UI-031; favorites with Undo).
   import { tick } from 'svelte';
   import { call, send, ui } from '../lib/store.svelte';
   import { paintGroupColors } from '../lib/groupColor';
   import { toast as notify } from '../lib/toast';
   import { hostOf } from '../lib/url';
   import { GROUP_COLORS, type GroupColor, type Tab, type TabGroup } from '../lib/types';
+  import { parseLookup } from './bookmarks/lookup';
+  import { field } from './bookmarks/model';
+  import { tabMenu, type FavoriteState, type TabAction } from './tabMenuModel';
 
   let {
     kind,
@@ -83,50 +87,72 @@
     notify('Link copied');
   }
 
-  async function bookmark(t: Tab) {
+  // The page's favorites state (BMK-001), so the menu offers "Add to" or "Remove from favorites".
+  let favorite: FavoriteState | null = $state.raw(null);
+  const tabUrl = $derived(tab?.url ?? '');
+  $effect(() => {
+    const url = tabUrl;
+    favorite = null;
+    if (!url) return;
+    call('bookmarks.lookup', { url }).then(
+      (reply) => {
+        if (url !== tabUrl) return;
+        const r = parseLookup(reply);
+        favorite = { bookmarkable: r.bookmarkable, ids: r.items.map((n) => n.id) };
+      },
+      () => {},
+    );
+  });
+
+  const failed = (what: string, e: unknown) =>
+    notify(`Could not ${what} (${e instanceof Error ? e.message : String(e)})`, { kind: 'error' });
+
+  async function toggleFavorite(t: Tab) {
+    const ids = favorite?.ids ?? [];
+    if (ids.length) {
+      try {
+        // Every bookmark of the URL goes to Recently deleted; Undo restores them.
+        const removed = field((await call('bookmarks.remove', { ids })) as unknown, 'removed');
+        const undo = () => call('bookmarks.restore', { ids: removed }).catch(() => {});
+        notify('Removed from favorites', { action: Array.isArray(removed) && removed.length ? { label: 'Undo', run: undo } : undefined });
+      } catch (e) {
+        failed('remove the favorite', e);
+      }
+      return;
+    }
     try {
       const bid = ((await call('bookmarks.add', { url: t.url, title: label(t) })) as { id?: unknown })?.id;
       const undo = () => call('bookmarks.remove', { ids: [bid] }).catch(() => {});
-      notify('Bookmarked', { action: typeof bid === 'number' ? { label: 'Undo', run: undo } : undefined });
+      notify('Added to favorites', { action: typeof bid === 'number' ? { label: 'Undo', run: undo } : undefined });
     } catch (e) {
-      notify(`Could not bookmark the page (${e instanceof Error ? e.message : String(e)})`, { kind: 'error' });
+      failed('add the page to favorites', e);
     }
   }
 
-  function showGroups(): void {
-    view = 'groups';
-  }
-
   function tabEntries(t: Tab): (Entry | null)[] {
-    const others = ui.groups.filter((g) => g.id !== t.group);
-    return [
-      { label: 'New tab below', run: () => send('tabs.newBelow', { id }) },
-      { label: 'Reload', run: () => send('tabs.reload', { id }) },
-      { label: 'Duplicate', run: () => send('tabs.duplicate', { id }) },
-      { label: t.pinned ? 'Unpin' : 'Pin', run: () => send('tabs.pin', { id, pinned: !t.pinned }) },
-      { label: t.muted ? 'Unmute tab' : 'Mute tab', run: () => send('tabs.mute', { id, muted: !t.muted }) },
-      null,
-      { label: 'Add to new group', run: addToNewGroup, keep: true },
-      ...(others.length ? [{ label: 'Add to group…', run: showGroups, keep: true }] : []),
-      ...(t.group !== null ? [{ label: 'Remove from group', run: () => send('groups.removeTabs', { ids: [id] }) }] : []),
-      { label: 'Move to new window', run: () => send('tabs.moveToNewWindow', { ids: [id] }), disabled: ui.tabs.length < 2 },
-      null,
-      // MEM-004: frees the tab's memory; it reloads when selected again.
-      { label: 'Sleep tab', run: () => send('tabs.sleep', { id }), disabled: t.sleeping || ui.tabs.length < 2 },
-      { label: 'Sleep other tabs', run: () => send('tabs.sleepOthers', { id }), disabled: ui.tabs.length < 2 },
-      null,
-      {
-        label: 'Bookmark',
-        run: () => bookmark(t),
-        disabled: !/^https?:/i.test(t.url),
-      },
-      { label: 'Copy link', run: () => copyLink(t.url) },
-      null,
-      { label: 'Close', run: () => send('tabs.close', { id }) },
-      { label: 'Close other tabs', run: () => send('tabs.closeOthers', { id }) },
-      { label: 'Close tabs below', run: () => send('tabs.closeBelow', { id }) },
-      { label: 'Close duplicate tabs', run: () => send('tabs.closeDuplicates', { id }) },
-    ];
+    const run: Record<TabAction, () => unknown> = {
+      newBelow: () => send('tabs.newBelow', { id }),
+      reload: () => send('tabs.reload', { id }),
+      duplicate: () => send('tabs.duplicate', { id }),
+      pin: () => send('tabs.pin', { id, pinned: !t.pinned }),
+      mute: () => send('tabs.mute', { id, muted: !t.muted }),
+      newGroup: addToNewGroup,
+      addToGroup: () => (view = 'groups'),
+      removeFromGroup: () => send('groups.removeTabs', { ids: [id] }),
+      moveToNewWindow: () => send('tabs.moveToNewWindow', { ids: [id] }),
+      sleep: () => send('tabs.sleep', { id }),
+      sleepOthers: () => send('tabs.sleepOthers', { id }),
+      favorite: () => toggleFavorite(t),
+      copyLink: () => copyLink(t.url),
+      close: () => send('tabs.close', { id }),
+      closeOthers: () => send('tabs.closeOthers', { id }),
+      closeBelow: () => send('tabs.closeBelow', { id }),
+      closeDuplicates: () => send('tabs.closeDuplicates', { id }),
+    };
+    const others = ui.groups.filter((g) => g.id !== t.group).length;
+    return tabMenu(t, ui.tabs, others, favorite).map((e) =>
+      e ? { ...e, run: run[e.action], keep: e.action === 'newGroup' || e.action === 'addToGroup' } : null,
+    );
   }
 
   function groupEntries(g: TabGroup): (Entry | null)[] {
@@ -313,7 +339,7 @@
     left: 0;
     top: 0;
     z-index: 10;
-    width: 224px;
+    width: min(224px, calc(100vw - 8px)); /* Fits the narrowest sidebar (200 px, VT-002). */
     max-height: calc(100vh - 8px);
     overflow-y: auto;
     padding: var(--space-1);
@@ -322,12 +348,14 @@
     background: var(--surface);
     box-shadow: 0 8px 24px rgb(19 18 26 / 0.18);
   }
+  /* A long label wraps (narrow sidebar) instead of running into the next item. */
   button[role='menuitem'] {
     display: flex;
     align-items: center;
     width: 100%;
-    height: 30px;
-    padding: 0 var(--space-3);
+    min-height: 30px;
+    padding: 5px var(--space-3);
+    line-height: 1.3;
     border-radius: var(--radius-md);
     color: var(--text-primary);
     text-align: left;

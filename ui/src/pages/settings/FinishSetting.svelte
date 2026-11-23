@@ -1,12 +1,11 @@
 <script lang="ts">
-  // Settings > Appearance > Finish (THM-013): Matte or Glossy, combined with the theme. A self-contained row (its
-  // own styles; Settings.svelte only places it, as a lazy chunk). Each choice previews its finish in the current
+  // Settings > Appearance > Finish (THM-013): Matte or Glossy, combined with the theme. One row of the Appearance
+  // card (AppearanceSection.svelte; row markup from settings.css). Each choice previews its finish in the current
   // theme; the previews are drawn here with the color tokens, so Glossy shows its sheen while Matte is on.
-  import type { Pref, PrefValue } from './api';
+  import { prefs } from './prefs.svelte';
   import { applyFinish, FINISHES, type FinishName } from '../../lib/theme';
 
-  let { pref, setPref }: { pref: Pref | undefined; setPref: (key: string, value: PrefValue) => Promise<void> } = $props();
-
+  const pref = $derived(prefs.get('appearance.finish'));
   const value = $derived(pref?.value === 'glossy' ? 'glossy' : 'matte');
   const LABELS: Record<FinishName, [string, string]> = {
     matte: ['Matte', 'Flat and calm'],
@@ -15,12 +14,12 @@
 
   function choose(finish: FinishName): void {
     applyFinish(finish); // Right away here; the browser applies it to every other window and page.
-    void setPref('appearance.finish', finish);
+    void prefs.set('appearance.finish', finish);
   }
 </script>
 
 {#if pref}
-  <div class="row" id="finish">
+  <div class="row column" id="finish">
     <div class="text">
       <span class="label" id="finish-label">Finish</span>
       <span class="hint">How surfaces look in either theme: the sidebar, the window frame and Veyra's own pages.</span>
@@ -42,49 +41,34 @@
 {/if}
 
 <style>
-  /* Same geometry as the other rows of the Appearance card (Settings.svelte .row.column). */
-  .row {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-    min-height: 52px;
-    padding: var(--space-3) var(--space-4);
-    scroll-margin-top: 76px;
-  }
-  /* The card's row separators (Settings.svelte's .row + .row does not reach across components). */
-  .row:not(:first-child) {
-    border-top: var(--border-w) solid var(--border);
-  }
-  .row:not(:last-child) {
-    border-bottom: var(--border-w) solid var(--border);
-  }
-  .text {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .label {
-    font-weight: var(--weight-medium);
-  }
   .finishes {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-3);
   }
   .option {
+    position: relative;
     display: grid;
     grid-template-columns: 1fr;
     gap: 2px;
     padding: var(--space-2) var(--space-2) var(--space-3);
-    border-radius: var(--radius-lg);
+    border-radius: var(--st-radius-inner, var(--radius-lg));
     box-shadow: inset 0 0 0 var(--border-w) var(--border-strong);
     text-align: center;
+    cursor: pointer;
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      box-shadow var(--motion-micro) var(--ease-standard);
   }
   .option:hover {
     background: var(--surface-hover);
   }
   .option.selected {
     box-shadow: inset 0 0 0 var(--focus-w) var(--accent);
+  }
+  .option.selected .name {
+    color: var(--accent);
+    font-weight: var(--weight-semibold);
   }
   .option:has(:focus-visible) {
     outline: var(--focus-w) solid var(--focus-ring);
@@ -97,7 +81,7 @@
   }
   .name {
     margin-top: var(--space-1);
-    font-weight: var(--weight-medium);
+    font-size: var(--text-md);
   }
   .desc {
     color: var(--text-secondary);
@@ -108,7 +92,7 @@
   .pv {
     position: relative;
     display: flex;
-    height: 72px;
+    height: 64px;
     overflow: hidden;
     border-radius: var(--radius-md);
     background: var(--bg);

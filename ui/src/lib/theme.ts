@@ -100,8 +100,7 @@ export function initSidebarTheme(call: Call, onEvent: (name: string, listener: (
   onEvent('settings.changed', (data) => {
     const theme = themeFromChange(data);
     if (theme) applyTheme(theme);
-    const finish = finishFromChange(data);
-    if (finish) applyFinish(finish);
+    if (data.key === 'appearance.finish') applyFinish(data.value);
   });
   // The bridge connects after the first render: retry until it answers (about 2 s at most).
   let attempts = 0;

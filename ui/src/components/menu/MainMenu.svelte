@@ -58,7 +58,9 @@
 </div>
 
 <style>
-  .main-menu {
+  /* The wrapper is not positioned: the menu spans the navigation row (NavBar's .nav), so it stays inside a narrow
+     sidebar. */
+  .icon-button {
     position: relative;
   }
   .dot {

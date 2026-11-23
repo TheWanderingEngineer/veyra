@@ -1,0 +1,176 @@
+<script lang="ts">
+  // Appearance section of veyra://settings/#appearance (THM-001, THM-013, TB-004): theme, finish and bookmarks bar. A lazy chunk
+  // (sections.ts); preferences through ./prefs.svelte.ts. New appearance options are one more row in a card below
+  // (and a search entry in sections.ts).
+  import type { SectionProps } from './sections';
+  import { prefs } from './prefs.svelte';
+  import { THEMES, type ThemeName } from '../../lib/theme';
+  import StatePanel from '../../components/feedback/StatePanel.svelte';
+  import FinishSetting from './FinishSetting.svelte';
+
+  let { show }: SectionProps = $props();
+
+  const LABELS: Record<ThemeName, string> = { system: 'System', light: 'Light', dark: 'Dark' };
+  const themePref = $derived(prefs.get('appearance.theme'));
+  const theme = $derived((themePref?.value as ThemeName | undefined) ?? 'system');
+  const bookmarksBar = $derived(prefs.get('bookmarks.showBar'));
+</script>
+
+{#if show('theme') || show('finish')}
+  <div class="card">
+    {#if show('theme')}
+      <div class="row column" id="theme">
+        <div class="text">
+          <span class="label" id="theme-label">Theme</span>
+          <span class="hint">System follows your Windows setting. Applies to Veyra, its pages and websites.</span>
+        </div>
+        {#if !themePref && prefs.settled}
+          <StatePanel compact kind="error" title="The theme setting is not available." action={{ label: 'Try again', run: () => prefs.load() }} />
+        {:else}
+          <div class="themes" role="radiogroup" aria-labelledby="theme-label">
+            {#each THEMES as t (t)}
+              <label class="theme-option" class:selected={theme === t}>
+                <input type="radio" name="theme" value={t} checked={theme === t} disabled={!themePref} onchange={() => prefs.set('appearance.theme', t)} />
+                <span class="preview" aria-hidden="true">
+                  {#each t === 'system' ? ['light', 'dark'] : [t] as v (v)}
+                    <span class="pv preview-{v}"><span class="pv-side"></span><span class="pv-main"><span></span><span></span></span></span>
+                  {/each}
+                </span>
+                <span class="name">{LABELS[t]}</span>
+              </label>
+            {/each}
+          </div>
+        {/if}
+      </div>
+    {/if}
+    {#if show('finish')}<FinishSetting />{/if}
+  </div>
+{/if}
+
+{#if bookmarksBar && show('bookmarks-bar')}
+  <h3>Toolbar</h3>
+  <div class="card">
+    <!-- TB-004: the bookmarks bar above the page (also Ctrl+Shift+B), per profile. -->
+    <div class="row" id="bookmarks-bar">
+      <div class="text">
+        <label class="label" for="bm-bar">Show bookmarks bar</label>
+        <span class="hint">The Bookmarks bar folder above the page. Ctrl+Shift+B shows or hides it.</span>
+      </div>
+      <input id="bm-bar" class="switch" type="checkbox" role="switch" checked={bookmarksBar.value === true} disabled={!bookmarksBar.editable} onchange={(e) => prefs.set('bookmarks.showBar', e.currentTarget.checked)} />
+    </div>
+  </div>
+{/if}
+
+<style>
+  .themes {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+  .theme-option {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-2) var(--space-3);
+    border-radius: var(--st-radius-inner);
+    box-shadow: inset 0 0 0 var(--border-w) var(--border-strong);
+    text-align: center;
+    cursor: pointer;
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      box-shadow var(--motion-micro) var(--ease-standard);
+  }
+  .theme-option:hover {
+    background: var(--surface-hover);
+  }
+  .theme-option.selected {
+    box-shadow: inset 0 0 0 var(--focus-w) var(--accent);
+  }
+  .theme-option.selected .name {
+    color: var(--accent);
+    font-weight: var(--weight-semibold);
+  }
+  .theme-option:has(:focus-visible) {
+    outline: var(--focus-w) solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+  .theme-option input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .name {
+    font-size: var(--text-md);
+  }
+  .preview {
+    position: relative;
+    height: 64px;
+    overflow: hidden;
+    border-radius: var(--radius-md);
+  }
+  .preview::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 var(--border-w) rgb(128 128 140 / 0.35);
+  }
+  .pv {
+    position: absolute;
+    inset: 0;
+    display: flex;
+  }
+  /* System: the dark preview over the light one, cut diagonally. */
+  .pv + .pv {
+    clip-path: polygon(60% 0, 100% 0, 100% 100%, 40% 100%);
+  }
+  .pv-side {
+    width: 28%;
+  }
+  .pv-main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px;
+  }
+  .pv-main span {
+    height: 6px;
+    border-radius: 3px;
+  }
+  .pv-main span:last-child {
+    width: 60%;
+  }
+  /* Fixed brand colors: a preview shows its theme whatever the current one is. */
+  .preview-light {
+    background: #ffffff;
+  }
+  .preview-light .pv-side {
+    background: #f7f7fa;
+    box-shadow: inset -1px 0 rgb(19 18 26 / 0.1);
+  }
+  .preview-light .pv-main span {
+    background: #4b3fd1;
+  }
+  .preview-light .pv-main span:last-child {
+    background: rgb(19 18 26 / 0.16);
+  }
+  .preview-dark {
+    background: #1d1c27;
+  }
+  .preview-dark .pv-side {
+    background: #13121a;
+  }
+  .preview-dark .pv-main span {
+    background: #a49bff;
+  }
+  .preview-dark .pv-main span:last-child {
+    background: rgb(247 247 250 / 0.18);
+  }
+  @media (max-width: 480px) {
+    .themes {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
