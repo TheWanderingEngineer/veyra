@@ -283,7 +283,7 @@
                   aria-label="{tab.muted ? 'Unmute' : 'Mute'} {label(tab)}"
                   title="{tab.muted ? 'Unmute' : 'Mute'} tab"
                 >
-                  <Icon name={tab.muted ? 'muted' : 'volume'} size={14} />
+                  <Icon name={tab.muted ? 'muted' : 'volume'} size={16} />
                 </button>
               {/if}
               {#if !tab.pinned}
@@ -472,6 +472,16 @@
   .tab:focus-visible .btn,
   .btn.on {
     opacity: 1;
+  }
+  /* The speaker (TAB-005): solid body, bolder waves, full contrast. */
+  .btn.on {
+    color: var(--text-primary);
+  }
+  .on :global(.icon) {
+    stroke-width: 2;
+  }
+  .on :global(path:first-child) {
+    fill: currentColor;
   }
   .btn:hover {
     background: var(--surface-pressed);

@@ -15,8 +15,9 @@ export const ICONS = {
   puzzle: ['M5.5 8.5H9a2 2 0 0 1 4 0h3.5V12a2 2 0 0 1 0 4v3.5h-11z'],
   settings: ['M4 7h9', 'M17 7h3', 'M4 17h3', 'M11 17h9', 'M15 4.5v5', 'M9 14.5v5'],
   // Tab audio (TAB-004/005): speaker, and speaker with a cross when muted.
-  volume: ['M4 9.5h3.5L12 6v12l-4.5-3.5H4z', 'M15.5 9.5a3.5 3.5 0 0 1 0 5', 'M18 7a7 7 0 0 1 0 10'],
-  muted: ['M4 9.5h3.5L12 6v12l-4.5-3.5H4z', 'M16 10l4 4', 'M20 10l-4 4'],
+  // The first path is the speaker body (TabList fills it).
+  volume: ['M3.5 10v4a1 1 0 0 0 1 1h2.5l4.2 3.5a.8.8 0 0 0 1.3-.6V6.1a.8.8 0 0 0-1.3-.6L7 9H4.5a1 1 0 0 0-1 1z', 'M15.5 9a4.2 4.2 0 0 1 0 6', 'M18.5 6.5a7.8 7.8 0 0 1 0 11'],
+  muted: ['M3.5 10v4a1 1 0 0 0 1 1h2.5l4.2 3.5a.8.8 0 0 0 1.3-.6V6.1a.8.8 0 0 0-1.3-.6L7 9H4.5a1 1 0 0 0-1 1z', 'M16 9.5l5 5', 'M21 9.5l-5 5'],
   chevron: ['M9 6l6 6-6 6'],
 } as const satisfies Record<string, readonly string[]>;
 
