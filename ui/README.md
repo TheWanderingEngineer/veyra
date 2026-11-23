@@ -63,7 +63,7 @@ dev mock) do not count.
 
 | Page | JS | CSS |
 |---|---|---|
-| Sidebar (`index`, always loaded) | **88 KB** | **18 KB** |
+| Sidebar (`index`, always loaded) | **90 KB** (88 until 2026-11-24: ambient footer control and Matte/Glossy) | **18 KB** |
 | Each internal page | 70 KB | 20 KB |
 
 `npm run build` is two builds: the internal pages, then the sidebar alone (`vite build --mode sidebar`, adding to

@@ -21,8 +21,9 @@ export const CSP = [
 const BUDGET = { js: 70 * 1024, css: 20 * 1024 };
 // The sidebar is always loaded and grows with Phase 2 (suggestions, bookmarks, downloads, theme, main menu): its
 // own, larger JS budget, and a tighter CSS one. Heavy, rarely used parts (popovers, menus, editors) stay lazily
-// loaded chunks outside it. `node scripts/bundle-report.mjs` lists what the eager bundle is made of.
-const budgetFor = (page: string) => (page === 'index' ? { js: 88 * 1024, css: 18 * 1024 } : BUDGET);
+// loaded chunks outside it. `node scripts/bundle-report.mjs` lists what the eager bundle is made of. 88 -> 90 KB
+// JS on 2026-11-24, when the ambient sounds footer control (AMB-002) and the Matte/Glossy finish (THM-013) landed.
+const budgetFor = (page: string) => (page === 'index' ? { js: 90 * 1024, css: 18 * 1024 } : BUDGET);
 
 /**
  * Every top-level *.html is one page: index.html is the sidebar (veyra://ui/), <host>.html an internal tab page
