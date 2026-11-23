@@ -19,6 +19,7 @@
     { id: 'shields', title: 'Shields' },
     { id: 'downloads', title: 'Downloads' },
     { id: 'memory', title: 'Memory' },
+    { id: 'ambient', title: 'Ambient sounds' },
     { id: 'updates', title: 'Updates' },
     { id: 'system', title: 'System' },
     { id: 'about', title: 'About Veyra' },
@@ -56,6 +57,8 @@
     { id: 'download-ask', section: 'downloads', text: 'Ask where to save each file' },
     // MemorySection.svelte (lazy, MEM-001/MEM-002); the title adds "Memory".
     { id: 'memory', section: 'memory', text: 'Sleeping tabs RAM' },
+    // AmbientSection.svelte (lazy, AMB-*): one entry for the section.
+    { id: 'ambient', section: 'ambient', text: 'Sound music noise rain focus sleep mixer mix fade timer ducking lower pause tab plays footer button' },
     // Lazily loaded like Shields (UpdatesSection.svelte, UPD-001/UPD-006/UPD-008): one entry for the section.
     { id: 'updates-status', section: 'updates', text: 'Update updates automatic automatically check now channel stable dev restart server feed version release notes security' },
     // SystemSection.svelte (lazy, REL-002/003/005/007, SES-005, SES-010).
@@ -259,6 +262,9 @@
   const loadMemory = () => import('./lazySections').then((m) => ((Memory = m.Memory), (System = m.System)));
   // Default browser (ONB-002): DefaultSection.svelte renders its own section (styles: #default below).
   let Default = $state.raw<typeof import('./DefaultSection.svelte').default | null>(null);
+  // Ambient sounds (AMB-*): AmbientSection.svelte renders its own section and scrolls to #ambient itself.
+  let Ambient = $state.raw<typeof import('./AmbientSection.svelte').default | null>(null);
+  void import('./AmbientSection.svelte').then((m) => (Ambient = m.default));
   void import('./DefaultSection.svelte').then((m) => (Default = m.default));
 
   // ------------------------------------------------------------------ keyboard
@@ -527,6 +533,7 @@
 
     <!-- ============================================================ Memory: the whole section is MemorySection.svelte -->
     {#if Memory && show('memory')}<Memory {say} />{/if}
+    {#if Ambient && show('ambient')}<Ambient {say} />{/if}
 
     <!-- ============================================================ Updates (lazily loaded) -->
     {#if show('updates')}

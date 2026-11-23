@@ -74,6 +74,10 @@ struct TabInfo {
   // (OnMediaAccessChange; silent for Chrome-style tabs in CEF 158, where
   // SleepTab's page check looks for live MediaStreams instead).
   bool capturing = false;
+  // TAB-005: the tab plays audible media (the speaker is shown: playing,
+  // unmuted media, kept for 2 s after it stops) and whether the user muted it.
+  bool audible = false;
+  bool muted = false;
 };
 
 // A tab group of one window (GRP-001). Ids are unique across windows for the
@@ -301,6 +305,9 @@ class Feature {
   // A main-frame navigation committed; info.url is the new URL.
   virtual void OnTabNavigated(const TabInfo& info, NavigationKind kind) {}
   virtual void OnTabTitleChanged(const TabInfo& info) {}
+  // TabInfo::audible or TabInfo::muted changed (TAB-005; e.g. ambient sound
+  // ducking, AMB-008). A closing tab sends OnTabClosed instead.
+  virtual void OnTabAudioChanged(const TabInfo& info) {}
   // The window's tab strip changed: order, pinned state, groups (name, color,
   // collapsed) or a favicon (TAB-001, PIN-001, GRP-001). |tabs| are all its
   // tabs in order (closing ones excluded), |groups| its groups in order. A tab

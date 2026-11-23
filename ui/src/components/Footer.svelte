@@ -2,6 +2,7 @@
   import Icon from './Icon.svelte';
   import OfflineBadge from './OfflineBadge.svelte';
   import ProfileButton from './profiles/ProfileButton.svelte';
+  import AmbientButton from './ambient/AmbientButton.svelte';
   import { send } from '../lib/store.svelte';
 </script>
 
@@ -27,10 +28,8 @@
   <div class="actions">
     <!-- The window's profile and the profile switcher (PRF-002, PRF-003); the menu opens upwards over the tabs. -->
     <ProfileButton />
-    <!-- aria-disabled (not disabled) keeps these focusable so the "coming soon" tooltip is discoverable. -->
-    <button class="icon-button" type="button" aria-disabled="true" aria-label="Ambient sounds, coming soon" title="Ambient sounds — coming soon">
-      <Icon name="ambient" />
-    </button>
+    <!-- Ambient sounds (AMB-002): play/pause and the mini-player. -->
+    <AmbientButton />
     <button class="icon-button" type="button" aria-label="Settings" title="Settings" onclick={() => send('tabs.new', { url: 'veyra://settings/' })}>
       <Icon name="settings" />
     </button>

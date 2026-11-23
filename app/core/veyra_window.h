@@ -800,6 +800,8 @@ class VeyraWindow : public CefWindowDelegate,
   void UpdateAudible(Tab* tab);
   void ResetTabAudio(Tab* tab);
   void OnAudibleHoldEnded(int tab_id, int seq);
+  // Tells the features a tab's audible/muted state changed.
+  void NotifyTabAudio(Tab* tab);
   // Events for a browser this window created but that was moved to another
   // window (TAB-002) go to that window: its CefClient stays this one.
   VeyraWindow* MovedTabOwner(CefRefPtr<CefBrowser> browser);

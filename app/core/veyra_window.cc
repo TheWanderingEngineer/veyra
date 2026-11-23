@@ -2222,6 +2222,8 @@ TabInfo VeyraWindow::MakeTabInfo(const Tab& tab) const {
   info.browser_id = tab.browser ? tab.browser->GetIdentifier() : 0;
   info.sleeping = tab.lazy && !tab.browser;
   info.capturing = tab.capturing;
+  info.audible = tab.audible.shown();
+  info.muted = tab.muted;
   int index = 0;
   for (const auto& t : tabs_) {
     if (t.get() == &tab) break;
