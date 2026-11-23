@@ -253,6 +253,12 @@ void VeyraApp::OnBeforeCommandLineProcessing(
       // 158 still creates the MEI service and fails CHECKs when it is off
       // (non-fatal until M161).
       "MediaEngagementBypassAutoplayPolicies,"
+      // Chromium's built-in "Gemini in Chrome" component extension
+      // (admccjkmockfdflocgggjfgdacdodkdf): a background service worker that
+      // google.com / gemini.google.com pages may talk to (externally
+      // connectable, glicPrivate API). Veyra has no Gemini; it is loaded only
+      // while this feature is on (ComponentLoader::AddGlicExtension).
+      "ApiGlicPrivate,"
       // PERF-001/002/004: Skia's Graphite backend (on Dawn) delayed the first
       // presented frame of every window by 0.45-0.7 s at each start on
       // Windows (sidebar and new tab page painted at ~1.35 s instead of
