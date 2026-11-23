@@ -83,7 +83,7 @@
   <label class="line">
     <span>Level</span>
     <select disabled={busy || !data.siteEnabled} onchange={(e) => setLevel(e.currentTarget)}>
-      <option value="default" selected={data.siteLevel === 'default'}>Default (follows global: {NAMES[data.globalLevel]})</option>
+      <option value="default" selected={data.siteLevel === 'default'}>Default ({NAMES[data.globalLevel]})</option>
       <option value="standard" selected={data.siteLevel === 'standard'}>Standard</option>
       <option value="aggressive" selected={data.siteLevel === 'aggressive'}>Aggressive</option>
     </select>
@@ -107,6 +107,9 @@
     right: var(--space-2);
     left: var(--space-2);
     display: grid;
+    /* minmax(0, ...): children shrink to the panel instead of growing it past its edges (a long <select> option
+       or button label in the narrow sidebar). */
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-2);
     max-width: 320px;
     margin-left: auto;
@@ -153,6 +156,8 @@
   select {
     flex: 0 1 auto;
     min-width: 0;
+    max-width: 100%;
+    text-overflow: ellipsis;
     height: 26px;
     padding: 0 var(--space-1);
     border: var(--border-w) solid var(--border-strong);
@@ -164,8 +169,9 @@
     color: var(--text-disabled);
   }
   button {
-    height: 26px;
-    padding: 0 var(--space-2);
+    min-height: 26px;
+    padding: var(--space-1) var(--space-2);
+    overflow-wrap: anywhere;
     border-radius: var(--radius-md);
     font-size: var(--text-sm);
     text-align: left;
