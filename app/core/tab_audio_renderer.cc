@@ -45,9 +45,13 @@ class FrameAudioWatch : public CefV8Handler {
     CefRefPtr<CefV8Value> document = window ? window->GetValue("document") : nullptr;
     if (!media_ || !document || !document->IsObject()) return false;
     for (const char* type : kMediaEvents) Listen(document, type, media_, /*capture=*/true);
-    // Back/forward cache: silent while hidden, checked again when shown.
-    Listen(window, "pagehide", CefV8Value::CreateFunction("pagehide", this), false);
-    Listen(window, "pageshow", CefV8Value::CreateFunction("pageshow", this), false);
+    // No pagehide / pageshow listeners: with them, closing a window that holds
+    // such a page made the browser process hit a CHECK at shutdown (exit code
+    // Crashpad_NotConnectedToHandler / 0x80000003, the palette test). The back/
+    // forward cache is covered without them: Chromium pauses media there, and
+    // the browser drops the frame's report when the frame detaches
+    // (VeyraWindow::OnFrameDetached); a restored page that plays again fires
+    // "play".
     return true;
   }
 
@@ -72,19 +76,7 @@ class FrameAudioWatch : public CefV8Handler {
                const CefV8ValueList& arguments, CefRefPtr<CefV8Value>& retval,
                CefString& exception) override {
     if (!context_) return true;  // Detached.
-    const std::string n = name.ToString();
-    if (n == "media") {
-      if (!arguments.empty()) OnMediaEvent(arguments[0]);
-    } else if (n == "pagehide") {
-      hidden_ = true;
-      Report();
-    } else if (n == "pageshow") {
-      hidden_ = false;
-      for (size_t i = audible_.size(); i-- > 0;) {
-        if (!IsAudible(audible_[i])) audible_.erase(audible_.begin() + i);
-      }
-      Report();
-    }
+    if (name.ToString() == "media" && !arguments.empty()) OnMediaEvent(arguments[0]);
     return true;
   }
 
@@ -147,7 +139,7 @@ class FrameAudioWatch : public CefV8Handler {
   }
 
   void Report() {
-    const bool on = !hidden_ && !audible_.empty();
+    const bool on = !audible_.empty();
     if (on != sent_) Send(on);
   }
 
@@ -163,7 +155,6 @@ class FrameAudioWatch : public CefV8Handler {
   std::vector<CefRefPtr<CefV8Value>> originals_;
   CefRefPtr<CefV8Value> media_;
   std::vector<CefRefPtr<CefV8Value>> audible_;
-  bool hidden_ = false;
   bool sent_ = false;
   IMPLEMENT_REFCOUNTING(FrameAudioWatch);
 };

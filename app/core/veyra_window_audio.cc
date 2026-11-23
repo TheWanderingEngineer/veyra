@@ -25,7 +25,7 @@
 //     in the browser process besides a small set of frame ids.
 //
 // The browser keeps the frames' reports per tab (Tab::audio_reports). A
-// document that goes away reports "silent" itself (pagehide, context
+// document that goes away reports "silent" itself (context
 // release); a frame's report also goes when the frame detaches
 // (OnFrameDetached: removed, moved to another process, back/forward cache),
 // and all of them with a crashed renderer or when the tab sleeps. Not on
