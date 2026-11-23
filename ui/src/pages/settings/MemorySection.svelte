@@ -5,6 +5,7 @@
   import { onMount } from 'svelte';
   import { onPageEvent } from './api';
   import { duration, memory, parseMemory, SITE_MAX, SLEEP_AFTER, type MemorySettings, type SleepAfter } from './memoryApi';
+  import StatePanel from '../../components/feedback/StatePanel.svelte';
 
   let { say }: { say: (message: string, error?: boolean) => void } = $props();
 
@@ -13,11 +14,14 @@
   let newSite = $state('');
   const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-  onMount(() => {
+  const load = () =>
     memory.get().then(
-      (s) => (m = s),
+      (s) => ((m = s), (failed = false)),
       () => (failed = true),
     );
+
+  onMount(() => {
+    void load();
     return onPageEvent((e) => {
       if (e.event !== 'memory.changed') return;
       try {
@@ -69,8 +73,10 @@
 <section id="memory" aria-labelledby="memory-title">
   <h2 id="memory-title">Memory</h2>
   {#if failed}
-    <p class="hint">Memory settings are not available.</p>
-  {:else if m}
+    <div class="card"><div class="row"><StatePanel compact kind="error" title="Memory settings are not available." action={{ label: 'Try again', run: load }} /></div></div>
+  {:else if !m}
+    <div class="card"><div class="row"><StatePanel compact kind="loading" /></div></div>
+  {:else}
     {@const s = m}
     <div class="card">
       <div class="row" id="memory-sleep">

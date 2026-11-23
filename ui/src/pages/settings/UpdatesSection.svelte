@@ -5,6 +5,7 @@
   import { onMount } from 'svelte';
   import { onPageEvent } from './api';
   import { FEED_MAX, feedUrlProblem, parseStatus, reason, updates, type Channel, type OffReason, type UpdateStatus } from './updateApi';
+  import StatePanel from '../../components/feedback/StatePanel.svelte';
 
   let { say }: { say: (message: string, error?: boolean) => void } = $props();
 
@@ -146,7 +147,13 @@
 
 {#if !s}
   <div class="card">
-    <div class="row"><p class="hint">{failed ? 'Updates are not available in this build.' : 'Loading…'}</p></div>
+    <div class="row">
+      {#if failed}
+        <StatePanel compact kind="error" title="Updates are not available in this build." />
+      {:else}
+        <StatePanel compact kind="loading" />
+      {/if}
+    </div>
   </div>
 {:else}
   {@const st = s}

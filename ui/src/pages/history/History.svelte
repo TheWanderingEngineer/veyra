@@ -5,6 +5,9 @@
   import { api, isMock, type Cursor, type Visit } from './api';
   import { dayKey, dayLabel, timeLabel, RANGES } from './time';
   import { hostOf, hueBucket, monogram } from '../../lib/url';
+  import { toast } from '../../lib/toast';
+  import StatePanel from '../../components/feedback/StatePanel.svelte';
+  import { GLYPH } from '../../components/feedback/glyphs';
 
   let query = $state('');
   let items: Visit[] = $state.raw([]);
@@ -12,7 +15,6 @@
   let loading = $state(true);
   let loadingMore = $state(false);
   let error = $state('');
-  let status = $state('');
   let excluded: string[] = $state.raw([]);
 
   let menu: { visit: Visit; x: number; y: number; opener: HTMLElement } | null = $state(null);
@@ -120,14 +122,15 @@
 
   // ------------------------------------------------------------------ actions
 
+  // Results and failures are toasts (UI-031). Deleted history cannot come back, so there is no Undo.
   async function act(run: () => Promise<unknown>, done: string): Promise<void> {
     try {
       await run();
-      status = done;
+      toast(done);
       await load(true);
       await loadSettings();
     } catch (e) {
-      status = `Failed: ${e instanceof Error ? e.message : String(e)}`;
+      toast(`Failed: ${e instanceof Error ? e.message : String(e)}`, { kind: 'error' });
     }
   }
 
@@ -171,7 +174,7 @@
     const newTab = e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey;
     if (e.button > 1) return;
     e.preventDefault();
-    void api.open(v.url, newTab, e.shiftKey).catch((err: unknown) => (status = `Cannot open: ${String(err)}`));
+    void api.open(v.url, newTab, e.shiftKey).catch((err: unknown) => toast(`Cannot open: ${String(err)}`, { kind: 'error' }));
   }
 
   // ------------------------------------------------------------- keyboard
@@ -273,14 +276,17 @@
 
 <main>
   {#if isMock}<p class="note">Development mock: data is fake.</p>{/if}
-  {#if error}<p class="note warning" role="alert">{error}</p>{/if}
+  <!-- UI-009: a failed refresh over entries already shown is a note; an empty list gets a designed state. -->
+  {#if error && items.length}<p class="note warning" role="alert">{error}</p>{/if}
 
   {#if loading}
-    <p class="empty">Loading…</p>
+    <StatePanel kind="loading" title="Loading history…" />
   {:else if items.length === 0 && error}
-    <p class="empty">History could not be loaded. <button class="button" type="button" onclick={() => load()}>Try again</button></p>
+    <StatePanel kind="error" title="History could not be loaded" text={error} action={{ label: 'Try again', run: () => load() }} />
+  {:else if items.length === 0 && query.trim()}
+    <StatePanel glyph={GLYPH.search} title="No history matches “{query.trim()}”" text="Search looks at page titles and addresses." />
   {:else if items.length === 0}
-    <p class="empty">{query.trim() ? `No history matches “${query.trim()}”.` : 'Your history is empty.'}</p>
+    <StatePanel glyph={GLYPH.history} title="Your history is empty" text="Pages you visit appear here, grouped by day." />
   {:else}
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <div class="days" bind:this={listEl} onkeydown={onListKeydown} role="list" aria-label="History entries">
@@ -398,8 +404,6 @@
   {/if}
 </dialog>
 
-<p class="visually-hidden" role="status" aria-live="polite">{status}</p>
-
 <style>
   header {
     position: sticky;
@@ -511,16 +515,11 @@
   }
 
   .note,
-  .empty,
   .hint {
     color: var(--text-secondary);
   }
   .note.warning {
     color: var(--warning);
-  }
-  .empty {
-    padding: var(--space-6) 0;
-    text-align: center;
   }
 
   .day {
@@ -706,15 +705,6 @@
     gap: var(--space-2);
     margin-top: var(--space-4);
   }
-  .visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
   @media (max-width: 560px) {
     .bar {
       flex-wrap: wrap;

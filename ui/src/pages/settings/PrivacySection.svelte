@@ -8,6 +8,7 @@
   import './panel.css';
   import { api, onPageEvent, type HistorySettings } from './api';
   import { go, privacy, type DnsMode, type PrivacySettings, type ReferrerPolicy, type WebRtcPolicy } from './privacyApi';
+  import StatePanel from '../../components/feedback/StatePanel.svelte';
 
   let { say, show }: { say: (message: string, error?: boolean) => void; show: (id: string) => boolean } = $props();
 
@@ -16,7 +17,13 @@
   // ------------------------------------------------------------------ history and browsing data
 
   let hist: HistorySettings | null = $state(null);
-  const loadHistory = () => api.history().then((h) => (hist = h), () => (hist = null));
+  /** False until history.settings answered (UI-009: loading, not "not available", meanwhile). */
+  let histDone = $state(false);
+  const loadHistory = () =>
+    api.history().then(
+      (h) => (hist = h),
+      () => (hist = null),
+    ).finally(() => (histDone = true));
 
   const RETENTION = [
     { days: 30, label: '30 days' },
@@ -230,8 +237,10 @@
             <input type="text" value={newHost} oninput={(e) => (newHost = e.currentTarget.value)} placeholder="example.com" aria-label="Site to never record" spellcheck="false" autocomplete="off" />
             <button class="button" type="submit" disabled={!newHost.trim()}>Add site</button>
           </form>
+        {:else if histDone}
+          <StatePanel compact kind="error" title="History settings are not available." action={{ label: 'Try again', run: loadHistory }} />
         {:else}
-          <p class="hint">History settings are not available.</p>
+          <StatePanel compact kind="loading" />
         {/if}
       </div>
     {/if}

@@ -41,7 +41,8 @@
   const parsed = $derived(splitQuery(text));
 
   const rows = $derived.by((): Row[] => {
-    if (!listing) return [info('loading', 'Loading…')];
+    // UI-009: a failed listing says so instead of "Loading…" forever (the reason is in the footer).
+    if (!listing) return [status ? info('failed', 'Commands could not be loaded', 'Press Esc and open the palette again') : info('loading', 'Loading…')];
     const { prefix, q } = parsed;
     const commands = commandRows(listing);
     let out: Row[];
@@ -345,6 +346,15 @@
   }
   li.info {
     color: var(--text-secondary);
+  }
+  /* UI-009: "Loading…" only when the listing takes longer than 150 ms (no flash on a fast open). */
+  li[data-key='info:loading'] {
+    animation: appear 1ms 150ms backwards;
+  }
+  @keyframes appear {
+    from {
+      visibility: hidden;
+    }
   }
   .text {
     display: flex;

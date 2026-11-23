@@ -5,6 +5,8 @@
   import { onMount } from 'svelte';
   import { onPageEvent } from './api';
   import { parseSettings, shields, type Level, type ShieldsSettings, type Toggle } from './shieldsApi';
+  import { toast } from '../../lib/toast';
+  import StatePanel from '../../components/feedback/StatePanel.svelte';
 
   const LEVELS: { id: Level; label: string; hint: string }[] = [
     { id: 'off', label: 'Off', hint: 'Nothing is blocked.' },
@@ -27,8 +29,6 @@
 
   let s: ShieldsSettings | null = $state.raw(null);
   let failed = $state(false);
-  let status = $state('');
-  let statusIsError = $state(false);
   let drafts = $state({ allow: '', block: '' });
   let rejected = $state({ allow: [] as string[], block: [] as string[] });
   let exported = $state('');
@@ -36,13 +36,8 @@
   let exportField: HTMLTextAreaElement | undefined = $state();
 
   const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
-  let statusTimer: ReturnType<typeof setTimeout> | undefined;
-  function say(text: string, error = false): void {
-    status = text;
-    statusIsError = error;
-    clearTimeout(statusTimer);
-    statusTimer = setTimeout(() => (status = ''), error ? 8000 : 4000);
-  }
+  /** Results and failures: a toast (UI-031). */
+  const say = (text: string, error = false) => void toast(text, error ? { kind: 'error' } : undefined);
 
   async function load(): Promise<void> {
     try {
@@ -180,7 +175,13 @@
 
 {#if !s}
   <div class="card">
-    <div class="row"><p class="hint">{failed ? 'Shields are not available in this build.' : 'Loading…'}</p></div>
+    <div class="row">
+      {#if failed}
+        <StatePanel compact kind="error" title="Shields are not available." action={{ label: 'Try again', run: load }} />
+      {:else}
+        <StatePanel compact kind="loading" />
+      {/if}
+    </div>
   </div>
 {:else}
   {@const st = s}
@@ -339,7 +340,6 @@
     </form>
   </div>
 {/if}
-{#if status}<p class="hint status" class:error={statusIsError} role="status">{status}</p>{/if}
 
 <style>
   /* Mirrors the card/row/switch styles of Settings.svelte (scoped there). */
@@ -383,12 +383,8 @@
   .label {
     font-weight: var(--weight-medium);
   }
-  .hint.error,
-  .status.error {
+  .hint.error {
     color: var(--warning);
-  }
-  .status {
-    margin-top: var(--space-2);
   }
   .choice {
     display: flex;

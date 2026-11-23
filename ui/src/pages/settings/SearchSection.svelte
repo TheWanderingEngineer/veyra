@@ -6,6 +6,7 @@
   import { onMount } from 'svelte';
   import { onPageEvent } from './api';
   import { KEYWORD_RULE, search, urlProblem, type Engine, type EngineInput, type SearchSettings } from './searchApi';
+  import StatePanel from '../../components/feedback/StatePanel.svelte';
 
   let { say }: { say: (message: string, error?: boolean) => void } = $props();
 
@@ -144,7 +145,13 @@
 
 {#if !s}
   <div class="card">
-    <div class="row"><p class="hint">{failed ? 'Search settings are not available.' : 'Loading…'}</p></div>
+    <div class="row">
+      {#if failed}
+        <StatePanel compact kind="error" title="Search settings are not available." action={{ label: 'Try again', run: load }} />
+      {:else}
+        <StatePanel compact kind="loading" />
+      {/if}
+    </div>
   </div>
 {:else}
   <div class="card">

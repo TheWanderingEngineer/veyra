@@ -118,7 +118,11 @@ ui/
       Icon.svelte         renders icons from lib/icons.ts
       PanelChrome.svelte  window chrome (lazy, mounted after connecting): tab panel resize handle, the icon rail's
                           buttons, hover peek, title strip colors (WIN-002, VT-002, OSW-001)
+      feedback/           shared by the sidebar and the internal pages:
+        Toaster.svelte    toast region, bottom right (UI-031); lazy chunk, mounted by the first toast (mountToaster.ts)
+        StatePanel.svelte empty / loading (shown after 150 ms) / error state with one action (UI-009); glyphs.ts
     lib/
+      toast.ts            toast queue (auto-dismiss, pause on hover/focus/hidden, max 3, one action); toast() shows one
       types.ts            protocol types, window.cefQuery typing
       protocol.ts         strict event validation
       bridge.ts           cefQuery transport; lazy-loads the mock when cefQuery is absent
@@ -139,6 +143,10 @@ ui/
   Theme follows `prefers-color-scheme` (THM-001 "System").
 - Compact density (UI-008): 32 px rows and fields, 28 px icon buttons, 24 px close buttons. Every target is at least 24Ã—24 (A11Y-005).
 - System font stack (Segoe UI Variable, SF Pro through `system-ui`/`-apple-system`).
+- Notices (UI-031): transient results and failures ("Link copied", "Deleted 3 items" + Undo, "Could not save the
+  setting") are toasts from `toast()` in `lib/toast.ts`, never ad hoc banners or timers. Errors that belong to a form
+  field or an open dialog stay inline. Lists and panels show `StatePanel` while loading, when empty and when a load
+  failed (with Try again), never a blank area (UI-009).
 - Motion: 100/180/250 ms tokens. Tab add fades in and moves up slightly, tab remove fades out and slides left, the rows below
   slide up (FLIP, transform/opacity only). With `prefers-reduced-motion` these become short fades. The first
   snapshot does not animate.

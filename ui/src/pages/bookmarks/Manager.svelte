@@ -18,6 +18,9 @@
     type TreeNode,
   } from '../../components/bookmarks/model';
   import { connectPage } from '../../lib/page-bridge';
+  import { toast, toasts } from '../../lib/toast';
+  import StatePanel from '../../components/feedback/StatePanel.svelte';
+  import { GLYPH } from '../../components/feedback/glyphs';
   import EditDialog, { type DialogResult, type DialogState } from './EditDialog.svelte';
 
   const bridge = connectPage(async (cmd, args) => (await import('./dev-mock')).handle(cmd, args));
@@ -39,7 +42,7 @@
   let anchor = -1;
   let expanded: Record<number, boolean> = $state({ [BAR_ID]: true, [OTHER_ID]: true });
   let query = $state('');
-  let toast: { text: string; undo?: () => Promise<unknown> } | null = $state.raw(null);
+  /** The tree or the open view could not be loaded. Failed actions are toasts (UI-031). */
   let error = $state('');
   let dialog: DialogState | null = $state.raw(null);
   let drop: { id: number; where: Where } | null = $state.raw(null);
@@ -160,27 +163,21 @@
     }, 150);
   }
 
-  // ---- Toast with undo ------------------------------------------------------------------------------------
-  let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  // ---- Toasts with undo (UI-031, lib/toast.ts) ------------------------------------------------------------
+  /** The toast whose Undo Ctrl+Z presses while it is shown. */
+  let undoToast = 0;
   function notify(text: string, undo?: () => Promise<unknown>) {
-    clearTimeout(toastTimer);
-    toast = { text, undo };
-    toastTimer = setTimeout(() => (toast = null), 8000);
-  }
-  function undo() {
-    const u = toast?.undo;
-    toast = null;
-    if (u) void run(u);
+    const id = toast(text, undo && { action: { label: 'Undo', run: () => run(undo) } });
+    if (undo) undoToast = id;
   }
 
   // ---- Actions ----------------------------------------------------------------------------------------------
   async function run(fn: () => Promise<unknown>) {
     try {
       await fn();
-      error = '';
       if (bridge.mock) void refresh();
     } catch (e) {
-      error = message(e);
+      toast(message(e), { kind: 'error' });
     }
   }
 
@@ -357,7 +354,7 @@
     if (!(e.ctrlKey || e.metaKey)) return;
     const k = e.key.toLowerCase();
     const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || dialog;
-    if (k === 'z' && !typing && toast?.undo) undo();
+    if (k === 'z' && !typing && toasts.has(undoToast)) toasts.act(undoToast);
     else if (k === 'f') document.getElementById('bm-search')?.focus();
     else return;
     e.preventDefault();
@@ -515,7 +512,8 @@
       </span>
     </div>
 
-    {#if error}<p class="error" role="alert">{error}</p>{/if}
+    <!-- A failed refresh over items already shown; an empty view that failed is the error state below (UI-009). -->
+    {#if error && items.length}<p class="error" role="alert">{error}</p>{/if}
 
     {#if items.length}
       <ul class="items" role="listbox" aria-multiselectable="true" aria-label={heading}>
@@ -549,23 +547,23 @@
         {/each}
       </ul>
     {:else if !loaded}
-      <p class="empty">Loading…</p>
+      <StatePanel kind="loading" title="Loading bookmarks…" />
     {:else if error}
-      <p class="empty">Bookmarks could not be loaded. <button class="retry" type="button" onclick={() => void refresh()}>Try again</button></p>
+      <StatePanel kind="error" title="Bookmarks could not be loaded" text={error} action={{ label: 'Try again', run: refresh }} />
+    {:else if view.kind === 'deleted'}
+      <StatePanel glyph={GLYPH.trash} title="Nothing was deleted in the last 30 days" text="Deleted bookmarks and folders stay here for 30 days." />
+    {:else if view.kind === 'search'}
+      <StatePanel glyph={GLYPH.search} title="No bookmarks match “{view.query}”" text="Search looks at names and addresses." />
     {:else}
-      <p class="empty">
-        {view.kind === 'deleted' ? 'Nothing was deleted in the last 30 days.' : view.kind === 'search' ? 'No bookmarks match.' : 'This folder is empty.'}
-      </p>
+      <StatePanel
+        glyph={GLYPH.folder}
+        title="This folder is empty"
+        text="Drag bookmarks here, or add one."
+        action={{ label: 'Add bookmark', run: () => (dialog = { mode: 'add', type: 'url', parentId: folderId }) }}
+      />
     {/if}
   </main>
 </div>
-
-{#if toast}
-  <div class="toast" role="status">
-    {toast.text}
-    {#if toast.undo}<button onclick={undo}>Undo</button>{/if}
-  </div>
-{/if}
 
 {#if dialog}
   <EditDialog state={dialog} {tree} onsubmit={submitDialog} onclose={() => (dialog = null)} />
@@ -713,7 +711,6 @@
     margin: var(--space-3) 0;
   }
   .toolbar button,
-  .retry,
   .sort {
     display: inline-flex;
     align-items: center;
@@ -725,8 +722,7 @@
     background: var(--surface);
     font-size: var(--text-md);
   }
-  .toolbar button:hover:not(:disabled),
-  .retry:hover {
+  .toolbar button:hover:not(:disabled) {
     background: var(--surface-hover);
   }
   .toolbar button:disabled {
@@ -788,41 +784,9 @@
   [data-drop='after'] {
     box-shadow: inset 0 calc(-1 * var(--focus-w)) 0 var(--accent);
   }
-  .empty {
-    margin: var(--space-6) 0;
-    color: var(--text-secondary);
-    text-align: center;
-  }
   .error {
     margin: 0 0 var(--space-3);
     color: var(--warning);
-  }
-  .toast {
-    position: fixed;
-    left: 50%;
-    bottom: var(--space-5);
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    min-height: 40px;
-    padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
-    border-radius: var(--radius-lg);
-    background: var(--text-primary);
-    color: var(--bg);
-    transform: translateX(-50%);
-    box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
-  }
-  .toast button {
-    height: 32px;
-    padding: 0 var(--space-3);
-    border: 0;
-    border-radius: var(--radius-md);
-    background: transparent;
-    color: inherit;
-    font-weight: var(--weight-semibold);
-  }
-  .toast button:hover {
-    background: color-mix(in oklab, var(--bg) 18%, transparent);
   }
   @media (max-width: 720px) {
     .app {
