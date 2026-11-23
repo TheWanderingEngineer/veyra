@@ -5,7 +5,6 @@
   // controls (Shields section, sidebar panel); this page links there instead of duplicating them.
   // Data layer: ./privacyApi.ts (docs/bridge/privacy.md).
   import { onMount, tick } from 'svelte';
-  import './panel.css';
   import { api, isMock } from './api';
   import { applyTheme, themeFromChange } from '../../lib/theme';
   import { toast } from '../../lib/toast';
@@ -183,7 +182,7 @@
   </div>
 </header>
 
-<main class="pv">
+<main>
   {#if isMock}<p class="hint">Development mock: changes are not saved.</p>{/if}
   <!-- A failed refresh over data already shown; a first load that failed is the error state below (UI-009). -->
   {#if error && (origin ? site : sites)}<p class="hint error" role="alert">{error}</p>{/if}
@@ -331,7 +330,7 @@
     display: flex;
     align-items: center;
     gap: var(--space-3);
-    max-width: 728px;
+    max-width: 800px;
     height: 64px;
     margin: 0 auto;
     padding: 0 var(--space-6);
@@ -342,8 +341,8 @@
     font-weight: var(--weight-semibold);
   }
   h2 {
-    margin: var(--space-5) 0 0;
-    font-size: var(--text-md);
+    margin: var(--space-6) 0 0;
+    font-size: var(--text-2xl);
     font-weight: var(--weight-semibold);
   }
   .back {
@@ -354,6 +353,7 @@
     border: 0;
     border-radius: var(--radius-md);
     background: none;
+    cursor: pointer;
   }
   .back:hover {
     background: var(--surface-hover);
@@ -366,7 +366,7 @@
     stroke-linejoin: round;
   }
   main {
-    max-width: 728px;
+    max-width: 800px;
     margin: 0 auto;
     padding: 0 var(--space-6) var(--space-6);
   }

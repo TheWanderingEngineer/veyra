@@ -783,9 +783,9 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| UI-020 | P0 | Settings apply immediately | In Progress | Win, Mac | tests/unit/prefs_test.cc; tests/unit/settings_schema_test.cc | Win: veyra://settings/ applies changes immediately (prefs.db, settings.changed). Mac: not compiled |
+| UI-020 | P0 | Settings apply immediately | In Progress | Win, Mac | tests/unit/prefs_test.cc; tests/unit/settings_schema_test.cc; tests/settings/settings_e2e.ps1; ui/tests/settings.test.mjs | Win: veyra://settings/ applies changes immediately (prefs.db, settings.changed). One section at a time with a sticky left navigation (icons, active state, horizontal bar under 760 px, arrow keys), section heading and description, grouped cards of rows (ui/src/pages/settings/settings.css); every section a lazy chunk registered in ui/src/pages/settings/sections.ts. Fixed: navigation clicks remounted the page (popstate of hash navigations). Mac: not compiled |
 | UI-021 | P1 | Settings import/export | Planned | Win, Mac | — |  |
-| UI-022 | P1 | Deep links for every setting | In Progress | Win, Mac | — | Win: veyra://settings/#<section or setting> scrolls to and highlights it. Mac: not compiled |
+| UI-022 | P1 | Deep links for every setting | In Progress | Win, Mac | tests/settings/settings_e2e.ps1; ui/tests/settings.test.mjs | Win: veyra://settings/#<section or setting> opens the section, scrolls to the setting and highlights it; Back/Forward move between sections; search over all sections shows matching rows with the words highlighted. The path form (veyra://settings/privacy#...) is not served yet. Mac: not compiled |
 
 ## 22.9 Notifications, Prompts & Dialogs
 

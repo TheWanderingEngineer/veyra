@@ -1,0 +1,44 @@
+<script lang="ts">
+  // Downloads section of veyra://settings/#downloads (DL-*): where files are saved and whether to ask. A lazy chunk
+  // (sections.ts); preferences through ./prefs.svelte.ts.
+  import type { SectionProps } from './sections';
+  import { prefs } from './prefs.svelte';
+  import StatePanel from '../../components/feedback/StatePanel.svelte';
+
+  let { show }: SectionProps = $props();
+
+  const dir = $derived(prefs.get('downloads.directory'));
+  const ask = $derived(prefs.get('downloads.askWhere'));
+</script>
+
+<div class="card">
+  {#if !dir && !ask}
+    <div class="row">
+      {#if prefs.settled}
+        <StatePanel compact kind="error" title="Download options are not available in this build." />
+      {:else}
+        <StatePanel compact kind="loading" />
+      {/if}
+    </div>
+  {/if}
+  {#if dir && show('download-folder')}
+    <div class="row" id="download-folder">
+      <div class="text">
+        <span class="label">Location</span>
+        <span class="hint mono">{dir.value === '' ? 'Default Downloads folder' : String(dir.value)}</span>
+      </div>
+      {#if dir.value !== ''}
+        <button class="button" type="button" onclick={() => prefs.reset('downloads.directory')}>Use default</button>
+      {/if}
+    </div>
+  {/if}
+  {#if ask && show('download-ask')}
+    <div class="row" id="download-ask">
+      <div class="text">
+        <label class="label" for="dl-ask">Ask where to save each file</label>
+        <span class="hint">Off: files go straight to the location above.</span>
+      </div>
+      <input id="dl-ask" class="switch" type="checkbox" role="switch" checked={ask.value === true} disabled={!ask.editable} onchange={(e) => prefs.set('downloads.askWhere', e.currentTarget.checked)} />
+    </div>
+  {/if}
+</div>

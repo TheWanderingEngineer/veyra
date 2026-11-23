@@ -1,14 +1,15 @@
 <script lang="ts">
   // System section of veyra://settings/#system (REL-002, REL-003, REL-005, REL-007, REL-009, SES-005, SES-010): the
   // health of Veyra's databases, their daily local backups and restoring one (applied the next time Veyra starts),
-  // crash reports kept on this computer only, the log folder, and hardware acceleration (app-wide, next start). A lazy chunk loaded by Settings.svelte (page JS budget);
-  // it renders its own <section>. reliability.changed arrives through onPageEvent. Data layer: ./systemApi.ts.
+  // crash reports kept on this computer only, the log folder, and hardware acceleration (app-wide, next start). A lazy chunk
+  // (sections.ts). reliability.changed arrives through onPageEvent. Data layer: ./systemApi.ts.
   import { onMount } from 'svelte';
-  import './panel.css';
+  import type { SectionProps } from './sections';
   import { onPageEvent } from './api';
   import { size, system, when, type DbInfo, type SystemStatus } from './systemApi';
+  import StatePanel from '../../components/feedback/StatePanel.svelte';
 
-  let { say }: { say: (message: string, error?: boolean) => void } = $props();
+  let { say, show }: SectionProps = $props();
 
   let s = $state.raw<SystemStatus | null>(null);
   let failed = $state(false);
@@ -98,16 +99,48 @@
   }
 </script>
 
-<section class="pv" id="system" aria-labelledby="system-title">
-  <h2 id="system-title">System</h2>
-  {#if failed}
-    <p class="hint">System information is not available.</p>
-  {:else if s}
-    {@const st = s}
+{#if failed}
+  <div class="card"><div class="row"><StatePanel compact kind="error" title="System information is not available." action={{ label: 'Try again', run: load }} /></div></div>
+{:else if !s}
+  <div class="card"><div class="row"><StatePanel compact kind="loading" /></div></div>
+{:else}
+  {@const st = s}
+  {#if show('system-gpu')}
+    <h3>Graphics</h3>
+    <div class="card">
+      <div class="row" id="system-gpu">
+        <div class="text">
+          <label class="label" for="system-gpu-switch">Use hardware acceleration when available</label>
+          <span class="hint">
+            Draws pages with your graphics card. Turn it off if pages flicker or go blank, or if Veyra's graphics process
+            keeps crashing.
+          </span>
+          {#if st.gpu.crashesThisRun}
+            <span class="hint warn">
+              The graphics process stopped {st.gpu.crashesThisRun} time{st.gpu.crashesThisRun === 1 ? '' : 's'} since Veyra
+              started.
+            </span>
+          {/if}
+          {#if st.gpu.restartRequired}<span class="hint warn" role="status">Restart Veyra to apply this change.</span>{/if}
+        </div>
+        <input
+          id="system-gpu-switch"
+          class="switch"
+          type="checkbox"
+          role="switch"
+          checked={st.gpu.enabled}
+          disabled={gpuBusy}
+          onchange={(e) => setGpu(e.currentTarget)}
+        />
+      </div>
+    </div>
+  {/if}
+  {#if show('system-backups')}
+    <h3>Data and backups</h3>
     <div class="card">
       <div class="row" id="system-backups">
         <div class="text">
-          <span class="label">Data and backups</span>
+          <span class="label">Checks and backups</span>
           <span class="hint">
             Veyra checks its files and keeps a backup of each from the last {st.backupsKept} days, on this computer only.
             Last check: {when(st.lastCheckMs)}{st.lastCheckMs ? (st.lastCheckOk ? ', no problems' : ', problems found') : ''}.
@@ -154,6 +187,9 @@
         <button class="link-button" type="button" onclick={() => folder('backups')}>Open</button>
       </div>
     </div>
+  {/if}
+  {#if show('system-crashes') || show('system-logs')}
+    <h3>Diagnostics</h3>
     <div class="card">
       <div class="row" id="system-crashes">
         <div class="text">
@@ -177,32 +213,58 @@
         <button class="link-button" type="button" onclick={() => folder('logs')}>Show file</button>
       </div>
     </div>
-    <div class="card">
-      <div class="row" id="system-gpu">
-        <div class="text">
-          <label class="label" for="system-gpu-switch">Use hardware acceleration when available</label>
-          <span class="hint">
-            Draws pages with your graphics card. Turn it off if pages flicker or go blank, or if Veyra's graphics process
-            keeps crashing.
-          </span>
-          {#if st.gpu.crashesThisRun}
-            <span class="hint warn">
-              The graphics process stopped {st.gpu.crashesThisRun} time{st.gpu.crashesThisRun === 1 ? '' : 's'} since Veyra
-              started.
-            </span>
-          {/if}
-          {#if st.gpu.restartRequired}<span class="hint warn" role="status">Restart Veyra to apply this change.</span>{/if}
-        </div>
-        <input
-          id="system-gpu-switch"
-          class="switch"
-          type="checkbox"
-          role="switch"
-          checked={st.gpu.enabled}
-          disabled={gpuBusy}
-          onchange={(e) => setGpu(e.currentTarget)}
-        />
-      </div>
-    </div>
   {/if}
-</section>
+{/if}
+
+<style>
+  /* Cards, rows and controls: settings.css. The database list: */
+  .dbs,
+  .backups {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .dbs li + li {
+    border-top: var(--border-w) solid var(--border);
+  }
+  .db {
+    display: grid;
+    grid-template-columns: 13em minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-4);
+    min-height: 44px;
+    padding: var(--space-2) var(--space-5);
+  }
+  .db .name {
+    font-weight: var(--weight-medium);
+  }
+  .backups {
+    margin: 0 var(--space-5) var(--space-3) calc(var(--space-5) + var(--space-4) + 13em);
+    padding: var(--space-1) var(--space-3);
+    border-radius: var(--st-radius-inner);
+    background: var(--st-inset);
+  }
+  .backups li {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: 32px;
+  }
+  .backups li + li {
+    border-top: var(--border-w) solid var(--border);
+  }
+  .backups li > span:first-child {
+    flex: 1;
+  }
+  @media (max-width: 600px) {
+    .db {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .db .hint {
+      grid-row: 2;
+    }
+    .backups {
+      margin-left: var(--space-4);
+    }
+  }
+</style>

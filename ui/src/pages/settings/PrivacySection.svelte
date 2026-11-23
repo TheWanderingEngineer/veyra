@@ -1,16 +1,16 @@
 <script lang="ts">
-  // The "Privacy and security" section of veyra://settings/, lazily loaded by Settings.svelte (which owns the
-  // <section>, its heading and the search index): browsing history and data (HIS-*, HIS-003), third-party cookies
+  // The "Privacy and security" section of veyra://settings/, lazily loaded (sections.ts: its search index; Settings.svelte
+  // draws the <section> and its heading): browsing history and data (HIS-*, HIS-003), third-party cookies
   // and their per-site exceptions (PRIV-010, PERM-006), the entry to site settings and site data (PERM-003,
   // PERM-007, veyra://settings/site/), referrer trimming (PRIV-014), WebRTC IP handling (PRIV-015) and secure DNS
   // (SEC-022). Data layers: ./api.ts (history, clear data) and ./privacyApi.ts.
   import { onMount } from 'svelte';
-  import './panel.css';
+  import type { SectionProps } from './sections';
   import { api, onPageEvent, type HistorySettings } from './api';
   import { go, privacy, type DnsMode, type PrivacySettings, type ReferrerPolicy, type WebRtcPolicy } from './privacyApi';
   import StatePanel from '../../components/feedback/StatePanel.svelte';
 
-  let { say, show }: { say: (message: string, error?: boolean) => void; show: (id: string) => boolean } = $props();
+  let { say, show }: SectionProps = $props();
 
   const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -182,7 +182,8 @@
   });
 </script>
 
-<div class="pv">
+{#if show('history-retention') || show('clear-history') || show('clear-data') || show('excluded-sites')}
+  <h3>Browsing history and data</h3>
   <div class="card">
     {#if show('history-retention')}
       <div class="row" id="history-retention">
@@ -245,107 +246,107 @@
       </div>
     {/if}
   </div>
+{/if}
 
-  {#if show('third-party-cookies') || show('site-settings')}
-    <h3>Cookies and site permissions</h3>
-    <div class="card">
-      {#if show('third-party-cookies')}
-        <div class="row" id="third-party-cookies">
-          <div class="text">
-            <label class="label" for="pv-3pc">Block third-party cookies</label>
-            <span class="hint">Sites embedded in other sites cannot use cookies to follow you. Private windows always block them.</span>
-          </div>
-          <input id="pv-3pc" class="switch" type="checkbox" role="switch" disabled={!s} checked={s?.blockThirdPartyCookies ?? true}
-            onchange={(e) => apply(() => privacy.setSettings({ blockThirdPartyCookies: e.currentTarget.checked }), 'Could not change the setting')} />
+{#if show('third-party-cookies') || show('site-settings')}
+  <h3>Cookies and site permissions</h3>
+  <div class="card">
+    {#if show('third-party-cookies')}
+      <div class="row" id="third-party-cookies">
+        <div class="text">
+          <label class="label" for="pv-3pc">Block third-party cookies</label>
+          <span class="hint">Sites embedded in other sites cannot use cookies to follow you. Private windows always block them.</span>
         </div>
-        {#if s?.blockThirdPartyCookies}
-          <div class="row column" id="cookie-exceptions">
-            <div class="text">
-              <span class="label">Sites allowed to use third-party cookies</span>
-              <span class="hint">On these sites (and their subdomains) embedded content may use cookies, for sign-in or comments that break otherwise.</span>
-            </div>
-            {#if s.thirdPartyAllowed.length > 0}
-              <ul class="list">
-                {#each s.thirdPartyAllowed as site (site)}
-                  <li>
-                    <span>{site}</span>
-                    <button class="link-button" type="button" aria-label="Block third-party cookies on {site} again" onclick={() => removeException(site)}>Remove</button>
-                  </li>
-                {/each}
-              </ul>
+        <input id="pv-3pc" class="switch" type="checkbox" role="switch" disabled={!s} checked={s?.blockThirdPartyCookies ?? true}
+          onchange={(e) => apply(() => privacy.setSettings({ blockThirdPartyCookies: e.currentTarget.checked }), 'Could not change the setting')} />
+      </div>
+      {#if s?.blockThirdPartyCookies}
+        <div class="row column" id="cookie-exceptions">
+          <div class="text">
+            <span class="label">Sites allowed to use third-party cookies</span>
+            <span class="hint">On these sites (and their subdomains) embedded content may use cookies, for sign-in or comments that break otherwise.</span>
+          </div>
+          {#if s.thirdPartyAllowed.length > 0}
+            <ul class="list">
+              {#each s.thirdPartyAllowed as site (site)}
+                <li>
+                  <span>{site}</span>
+                  <button class="link-button" type="button" aria-label="Block third-party cookies on {site} again" onclick={() => removeException(site)}>Remove</button>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+          <form class="add" onsubmit={addException}>
+            <input type="text" value={newException} oninput={(e) => (newException = e.currentTarget.value)} placeholder="example.com" aria-label="Site allowed to use third-party cookies" spellcheck="false" autocomplete="off" />
+            <button class="button" type="submit" disabled={!newException.trim()}>Add site</button>
+          </form>
+        </div>
+      {/if}
+    {/if}
+    {#if show('site-settings')}
+      <div class="row" id="site-settings">
+        <div class="text">
+          <span class="label">Site settings and data</span>
+          <span class="hint">Permissions, pop-ups and cookies of every site, their defaults, and what sites store.</span>
+        </div>
+        <button class="button" type="button" onclick={() => go('/site/')}>All sites…</button>
+      </div>
+    {/if}
+  </div>
+{/if}
+
+{#if show('referrer') || show('webrtc') || show('secure-dns')}
+  <h3>Security</h3>
+  <div class="card">
+    {#if show('referrer')}
+      <div class="row" id="referrer">
+        <div class="text">
+          <label class="label" for="pv-referrer">Referrer sent to other sites</label>
+          <span class="hint">What a site learns about the page you came from.</span>
+        </div>
+        <select id="pv-referrer" disabled={!s} onchange={(e) => apply(() => privacy.setSettings({ referrerPolicy: e.currentTarget.value as ReferrerPolicy }), 'Could not change the setting')}>
+          {#each REFERRER as r (r.id)}<option value={r.id} selected={s?.referrerPolicy === r.id}>{r.label}</option>{/each}
+        </select>
+      </div>
+    {/if}
+    {#if show('webrtc')}
+      <div class="row" id="webrtc">
+        <div class="text">
+          <label class="label" for="pv-webrtc">WebRTC IP addresses</label>
+          <span class="hint">Keeps calls and video chats from revealing your local network addresses.</span>
+        </div>
+        <select id="pv-webrtc" disabled={!s} onchange={(e) => apply(() => privacy.setSettings({ webrtcPolicy: e.currentTarget.value as WebRtcPolicy }), 'Could not change the setting')}>
+          {#each WEBRTC as r (r.id)}<option value={r.id} selected={s?.webrtcPolicy === r.id}>{r.label}</option>{/each}
+        </select>
+      </div>
+    {/if}
+    {#if show('secure-dns')}
+      <form class="row column" id="secure-dns" onsubmit={saveDns}>
+        <div class="text">
+          <label class="label" for="pv-dns">Secure DNS</label>
+          <span class="hint">Encrypts the lookups of site addresses (DNS over HTTPS). Applies to every profile.</span>
+        </div>
+        <select id="pv-dns" disabled={!s?.dns.editable} onchange={(e) => setDnsMode(e.currentTarget.value as DnsMode)}>
+          {#each DNS_MODES as m (m.id)}<option value={m.id} selected={(dnsSecure ? 'secure' : s?.dns.mode) === m.id}>{m.label}</option>{/each}
+        </select>
+        {#if dnsSecure && s}
+          <div class="add">
+            <select aria-label="Secure DNS provider" onchange={(e) => (dnsProvider = e.currentTarget.value)}>
+              {#each s.dnsProviders as p (p.id)}<option value={p.id} selected={dnsProvider === p.id}>{p.name}</option>{/each}
+            </select>
+            {#if needsCustom}
+              <input type="text" value={dnsCustom} oninput={(e) => (dnsCustom = e.currentTarget.value)} spellcheck="false" autocomplete="off"
+                aria-label={dnsProvider === 'nextdns' ? 'NextDNS configuration ID' : 'DNS over HTTPS URL'}
+                placeholder={dnsProvider === 'nextdns' ? 'Configuration ID, e.g. abc123' : 'https://dns.example/dns-query'} />
             {/if}
-            <form class="add" onsubmit={addException}>
-              <input type="text" value={newException} oninput={(e) => (newException = e.currentTarget.value)} placeholder="example.com" aria-label="Site allowed to use third-party cookies" spellcheck="false" autocomplete="off" />
-              <button class="button" type="submit" disabled={!newException.trim()}>Add site</button>
-            </form>
+            <button class="button" type="submit" disabled={needsCustom && !dnsCustom.trim()}>Save</button>
           </div>
         {/if}
-      {/if}
-      {#if show('site-settings')}
-        <div class="row" id="site-settings">
-          <div class="text">
-            <span class="label">Site settings and data</span>
-            <span class="hint">Permissions, pop-ups and cookies of every site, their defaults, and what sites store.</span>
-          </div>
-          <button class="button" type="button" onclick={() => go('/site/')}>All sites…</button>
-        </div>
-      {/if}
-    </div>
-  {/if}
-
-  {#if show('referrer') || show('webrtc') || show('secure-dns')}
-    <h3>Security</h3>
-    <div class="card">
-      {#if show('referrer')}
-        <div class="row" id="referrer">
-          <div class="text">
-            <label class="label" for="pv-referrer">Referrer sent to other sites</label>
-            <span class="hint">What a site learns about the page you came from.</span>
-          </div>
-          <select id="pv-referrer" disabled={!s} onchange={(e) => apply(() => privacy.setSettings({ referrerPolicy: e.currentTarget.value as ReferrerPolicy }), 'Could not change the setting')}>
-            {#each REFERRER as r (r.id)}<option value={r.id} selected={s?.referrerPolicy === r.id}>{r.label}</option>{/each}
-          </select>
-        </div>
-      {/if}
-      {#if show('webrtc')}
-        <div class="row" id="webrtc">
-          <div class="text">
-            <label class="label" for="pv-webrtc">WebRTC IP addresses</label>
-            <span class="hint">Keeps calls and video chats from revealing your local network addresses.</span>
-          </div>
-          <select id="pv-webrtc" disabled={!s} onchange={(e) => apply(() => privacy.setSettings({ webrtcPolicy: e.currentTarget.value as WebRtcPolicy }), 'Could not change the setting')}>
-            {#each WEBRTC as r (r.id)}<option value={r.id} selected={s?.webrtcPolicy === r.id}>{r.label}</option>{/each}
-          </select>
-        </div>
-      {/if}
-      {#if show('secure-dns')}
-        <form class="row column" id="secure-dns" onsubmit={saveDns}>
-          <div class="text">
-            <label class="label" for="pv-dns">Secure DNS</label>
-            <span class="hint">Encrypts the lookups of site addresses (DNS over HTTPS). Applies to every profile.</span>
-          </div>
-          <select id="pv-dns" disabled={!s?.dns.editable} onchange={(e) => setDnsMode(e.currentTarget.value as DnsMode)}>
-            {#each DNS_MODES as m (m.id)}<option value={m.id} selected={(dnsSecure ? 'secure' : s?.dns.mode) === m.id}>{m.label}</option>{/each}
-          </select>
-          {#if dnsSecure && s}
-            <div class="add">
-              <select aria-label="Secure DNS provider" onchange={(e) => (dnsProvider = e.currentTarget.value)}>
-                {#each s.dnsProviders as p (p.id)}<option value={p.id} selected={dnsProvider === p.id}>{p.name}</option>{/each}
-              </select>
-              {#if needsCustom}
-                <input type="text" value={dnsCustom} oninput={(e) => (dnsCustom = e.currentTarget.value)} spellcheck="false" autocomplete="off"
-                  aria-label={dnsProvider === 'nextdns' ? 'NextDNS configuration ID' : 'DNS over HTTPS URL'}
-                  placeholder={dnsProvider === 'nextdns' ? 'Configuration ID, e.g. abc123' : 'https://dns.example/dns-query'} />
-              {/if}
-              <button class="button" type="submit" disabled={needsCustom && !dnsCustom.trim()}>Save</button>
-            </div>
-          {/if}
-          {#if s && !s.dns.editable}<p class="hint">Managed by a policy on this computer.</p>{/if}
-        </form>
-      {/if}
-    </div>
-  {/if}
-</div>
+        {#if s && !s.dns.editable}<p class="hint">Managed by a policy on this computer.</p>{/if}
+      </form>
+    {/if}
+  </div>
+{/if}
 
 {#if ClearDialog && pending}
   <ClearDialog kind={pending} onclose={onDialogClose} />
