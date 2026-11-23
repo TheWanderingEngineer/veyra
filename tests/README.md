@@ -186,7 +186,9 @@ content size (±3 px, no scrollbars) also after the content grew, right of the s
 on screen, rounded corners + border + shadow, opaque after the fade-in, theme background, keyboard focus; then Esc, the
 button while open, a press on the button (focus loss) + its click, and a click outside (the browser window takes the
 focus) close it. Screen captures around the popup are saved as PNG (`-ScreenshotDir`). The popup windows appear on
-screen for a moment; no input is sent to the desktop.
+screen for a moment; no input is sent to the desktop. The run uses `--disable-backgrounding-occluded-windows` (like
+`tabs_e2e.ps1`) so that other windows covering the test window do not stop the popup page from rendering;
+`-RealOcclusion` leaves it out (as users run Veyra).
 
 ```powershell
 ./tests/extensions/extension_popup_e2e.ps1 -ExePath out\win-x64-dev\app\Release\veyra.exe [-ScreenshotDir <dir>]

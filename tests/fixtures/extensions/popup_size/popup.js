@@ -6,7 +6,8 @@ function report(label) {
     'VEYRA_POPUP_TEST ' + label + ' content=' + Math.ceil(rect.width) + 'x' + Math.ceil(rect.height) +
       ' viewport=' + window.innerWidth + 'x' + window.innerHeight +
       ' scroll=' + document.documentElement.scrollWidth + 'x' + document.documentElement.scrollHeight +
-      ' focus=' + document.hasFocus()
+      ' focus=' + document.hasFocus() +
+      ' visibility=' + document.visibilityState
   );
 }
 
@@ -25,3 +26,4 @@ document.getElementById('grow').addEventListener('click', () => {
 // Exposed for the test (it runs in the page's main world through the browser process).
 window.veyraReport = report;
 window.addEventListener('load', () => setTimeout(() => report('loaded'), 0));
+document.addEventListener('visibilitychange', () => report('visibility'));

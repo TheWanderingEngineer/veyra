@@ -23,6 +23,7 @@ namespace veyra::platform {
 // Rounded corners, a 1 px border in |border_argb| (alpha ignored) and a soft
 // drop shadow (stronger on |dark| themes, where a light one would vanish).
 // Call once, right after the window was created and before it is shown.
+// The shadow appears with the first SetPopupWindowOpacity / ClearPopupWindowOpacity.
 // Returns what was applied, for logs and tests ("round+border+shadow").
 std::string StylePopupWindow(CefWindowHandle window, uint32_t border_argb, bool dark);
 

@@ -11,10 +11,12 @@
 //  - Look: Windows 11 rounded corners, the system shadow and a 1 px border
 //    in Veyra's theme colors (app/platform/popup_window.h); the window and
 //    page background is the sidebar's color until the page paints.
-//  - Open: the window stays fully transparent until the page has loaded and
-//    reported its size (so it never shows a wrong-size or empty frame), then
-//    fades in and slides a few pixels away from the sidebar (no animation
-//    when the OS asks for reduced motion). Fallback: shown after 1.5 s.
+//  - Open: the window stays a single pixel until the page has loaded and
+//    reported its size (so it never shows a wrong-size or empty frame; a
+//    hidden or transparent window would make Chromium treat the page as
+//    occluded, and an occluded page reports no size), then fades in and
+//    slides a few pixels away from the sidebar (no animation when the OS
+//    asks for reduced motion). Fallback: shown after 1.5 s.
 //  - Close: Esc, losing focus (click anywhere else), clicking the
 //    extension's button again, or its window closing. One popup at a time.
 //

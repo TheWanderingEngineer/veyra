@@ -181,7 +181,7 @@ class PopupShadow {
   HDC dc_ = nullptr;
   HBITMAP bitmap_ = nullptr;
   SIZE size_ = {};
-  double opacity_ = 1;
+  double opacity_ = 0;  // Shown by SetPopupWindowOpacity / ClearPopupWindowOpacity.
 };
 
 PopupShadow* ShadowOf(HWND hwnd) { return static_cast<PopupShadow*>(GetPropW(hwnd, kShadowProp)); }
@@ -249,6 +249,11 @@ void ClearPopupWindowOpacity(CefWindowHandle window) {
   if (!(ex & WS_EX_LAYERED)) return;
   SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
   SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex & ~static_cast<LONG_PTR>(WS_EX_LAYERED));
+  // A position event, so that Chromium's occlusion tracking looks at the
+  // (now opaque) window again.
+  SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+               SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE |
+                   SWP_NOOWNERZORDER);
   RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_FRAME);
 }
 

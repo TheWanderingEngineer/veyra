@@ -27,6 +27,8 @@ param(
   [int] $TimeoutSec = 150,
   # Diagnostics, e.g. --v=1 (verbose popup log).
   [string[]] $ExtraArgs = @(),
+  # Run without --disable-backgrounding-occluded-windows (as users run Veyra); needs the test windows uncovered.
+  [switch] $RealOcclusion,
   [switch] $KeepProfile
 )
 
@@ -41,8 +43,11 @@ New-Item -ItemType Directory -Path $ScreenshotDir -Force | Out-Null
 $ScreenshotDir = (Resolve-Path -LiteralPath $ScreenshotDir).ProviderPath
 Write-Host "Profile: $profileRoot"
 
-$launch = Start-VeyraIsolated -ExePath $exe -ProfileRoot $profileRoot -ExtraArgs (@(
-  "--load-extension=$fixture", "--veyra-extpopup-test=$ScreenshotDir") + $ExtraArgs)
+# A window covered by another app (the user keeps working while the test runs) is "hidden" for Chromium: its
+# pages get no frames, so a popup page would not report its size. Same switch as tabs_e2e.ps1.
+$launchArgs = @("--load-extension=$fixture", "--veyra-extpopup-test=$ScreenshotDir")
+if (-not $RealOcclusion) { $launchArgs += '--disable-backgrounding-occluded-windows' }
+$launch = Start-VeyraIsolated -ExePath $exe -ProfileRoot $profileRoot -ExtraArgs ($launchArgs + $ExtraArgs)
 Assert-VeyraProfileIsolated -Launch $launch -ProfileRoot $profileRoot
 $timedOut = -not $launch.Process.WaitForExit($TimeoutSec * 1000)
 if ($timedOut) {

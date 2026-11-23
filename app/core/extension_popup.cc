@@ -226,11 +226,13 @@ void ExtensionPopup::OnWindowCreated(CefRefPtr<CefWindow> window) {
   // Theme color until the page paints (no white flash in dark mode and no
   // black one in light mode).
   window_->SetBackgroundColor(params_.background);
-  // Rounded corners, shadow and border before the window is first shown;
-  // fully transparent until the page has its size (Reveal).
-  const CefWindowHandle handle = window_->GetWindowHandle();
-  frame_ = platform::StylePopupWindow(handle, params_.border, IsDark(params_.background));
-  translucent_ = platform::SetPopupWindowOpacity(handle, 0);
+  // Rounded corners, shadow and border before the window is first shown.
+  // Until the page has its size (Reveal) the window is a single pixel with
+  // no shadow: shown and opaque, so that Chromium treats the page as
+  // visible and lays it out (a hidden or translucent window counts as
+  // occluded, and an occluded page reports no size).
+  frame_ = platform::StylePopupWindow(window_->GetWindowHandle(), params_.border,
+                                      IsDark(params_.background));
   // The only BrowserView in this window, so it may be Chrome style.
   // Tell the popup's renderer which tab it belongs to (see VeyraApp: the
   // popup is its own Chromium window, so "current tab" would be itself).
@@ -244,7 +246,7 @@ void ExtensionPopup::OnWindowCreated(CefRefPtr<CefWindow> window) {
   window_->Show();
   view_->RequestFocus();
   if (params_.on_state) params_.on_state(true);
-  VLOG(1) << "ExtensionPopup: frame " << frame_ << (translucent_ ? ", fades in" : "");
+  VLOG(1) << "ExtensionPopup: frame " << frame_;
   // Shown whatever happens with the page.
   CefPostDelayedTask(TID_UI,
                      base::BindOnce(&ExtensionPopup::Reveal, CefRefPtr<ExtensionPopup>(this)),
@@ -286,8 +288,9 @@ bool ExtensionPopup::CanClose(CefRefPtr<CefWindow> window) {
 }
 
 CefRect ExtensionPopup::GetInitialBounds(CefRefPtr<CefWindow> window) {
-  // Invisible until the page reports its size; any small size will do.
-  return BoundsForSize(CefSize(kFallbackWidth, kMinHeight));
+  // A single pixel where the popup's corner will be, until Reveal.
+  const CefRect b = BoundsForSize(CefSize(kMinWidth, kMinHeight));
+  return CefRect(b.x, b.y, 1, 1);
 }
 
 CefRefPtr<CefWindow> ExtensionPopup::GetParentWindow(CefRefPtr<CefWindow> window,
@@ -385,7 +388,7 @@ bool ExtensionPopup::OnAutoResize(CefRefPtr<CefBrowser> browser,
   VLOG(1) << "ExtensionPopup: auto-resize " << new_size.width << "x" << new_size.height;
   ++auto_resizes_;
   content_ = new_size;
-  if (window_ && !closing_ && !animating_) window_->SetBounds(BoundsForSize(content_));
+  if (window_ && !closing_ && revealed_ && !animating_) window_->SetBounds(BoundsForSize(content_));
   MaybeReveal();
   return true;
 }
@@ -421,10 +424,12 @@ void ExtensionPopup::Reveal() {
   }
   VLOG(1) << "ExtensionPopup: reveal " << content_.width << "x" << content_.height
           << (loaded_ ? "" : " (still loading)");
-  if (!translucent_ || platform::SystemPrefersReducedMotion()) {
+  const CefWindowHandle handle = window_->GetWindowHandle();
+  translucent_ = !platform::SystemPrefersReducedMotion() &&
+                 platform::SetPopupWindowOpacity(handle, 0);
+  if (!translucent_) {
     window_->SetBounds(BoundsForSize(content_));
-    if (translucent_) platform::ClearPopupWindowOpacity(window_->GetWindowHandle());
-    translucent_ = false;
+    platform::ClearPopupWindowOpacity(handle);  // Shows the shadow.
     return;
   }
   animating_ = true;
@@ -438,8 +443,10 @@ void ExtensionPopup::AnimateStep(int step) {
   if (step >= kAnimSteps) {
     animating_ = false;
     translucent_ = false;
-    window_->SetBounds(BoundsForSize(content_));
+    // Opaque first: the move that follows makes Chromium look at the
+    // window's visibility again with the window opaque.
     platform::ClearPopupWindowOpacity(handle);
+    window_->SetBounds(BoundsForSize(content_));
     return;
   }
   window_->SetBounds(BoundsForSize(content_, static_cast<int>(std::lround(kSlide * (1.0 - t)))));

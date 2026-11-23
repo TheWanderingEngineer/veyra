@@ -5,8 +5,10 @@
 //   veyra.exe --veyra-user-data-dir=<fresh temp dir>
 //             --load-extension=<repo>/tests/fixtures/extensions/popup_size
 //             --veyra-extpopup-test=<dir for screenshots>
+//             --disable-backgrounding-occluded-windows
 //
-// (tests/extensions/extension_popup_e2e.ps1 does this.)
+// (tests/extensions/extension_popup_e2e.ps1 does this; the last switch keeps
+// the popup page rendering while other apps cover the test window.)
 //
 // Covers: EXT-001 (unpacked MV3 extension), EXT-003, EXT-009
 //
