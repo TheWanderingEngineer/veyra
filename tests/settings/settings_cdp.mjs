@@ -119,6 +119,19 @@ for (const [hash, section] of [['webrtc', 'privacy'], ['system-gpu', 'system'], 
   check(ok, `deep link #${hash} opens ${section}`);
 }
 
+// 3b. Finish (THM-013): the Appearance row switches Matte / Glossy live (the setting round-trips through the
+// browser; the page links glossy.css and its body takes the glossy gradient), and back.
+await js(`location.hash = '#finish'; 1`);
+check(await until(`document.querySelector('main section.page')?.id === 'appearance' && document.querySelectorAll('#finish input[name="finish"]').length === 2`), 'deep link #finish opens Appearance with Matte / Glossy');
+await click('#finish input[value="glossy"]');
+check(
+  await until(`document.documentElement.dataset.finish === 'glossy' && !!document.getElementById('veyra-glossy') && getComputedStyle(document.body).backgroundImage !== 'none' && document.querySelector('#finish input[value="glossy"]').checked`, 6000),
+  'Glossy applies live (attribute, stylesheet, body gradient)',
+);
+await shot('finish-glossy');
+await click('#finish input[value="matte"]');
+check(await until(`document.documentElement.dataset.finish === 'matte' && getComputedStyle(document.body).backgroundImage === 'none'`, 6000), 'Matte applies live again');
+
 // 4. Search: matching sections and rows only, highlighted; Escape clears.
 await js(`(() => { const i = document.getElementById('settings-search'); i.focus(); i.value = 'hardware'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
 check(

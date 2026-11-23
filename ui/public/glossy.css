@@ -143,7 +143,7 @@
   }
 
   /* ------------------------------------------------------------------ pages */
-  :root[data-finish='glossy'] header {
+  :root[data-finish='glossy'] header:not(.head) {
     background-color: var(--bar-glass);
     -webkit-backdrop-filter: var(--glass-blur);
     backdrop-filter: var(--glass-blur);
