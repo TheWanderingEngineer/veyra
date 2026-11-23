@@ -43,7 +43,8 @@
   const pages: Entry[] = [
     { label: 'History', keys: mac ? keys('Y') : keys('H'), run: page('veyra://history/') },
     { label: 'Downloads', keys: keys('J', mac), run: page('veyra://downloads/') },
-    { label: 'Bookmarks', keys: mac ? keys('B', false, true) : keys('O', true), run: page('veyra://bookmarks/') },
+    // The favorites manager (veyra://bookmarks/; favorites are the bookmarks, BMK-003).
+    { label: 'Favorites', keys: mac ? keys('B', false, true) : keys('O', true), run: page('veyra://bookmarks/') },
   ];
   const tools: Entry[] = [
     { label: 'Command palette…', keys: keys('P', true), run: () => send('palette.open', {}) },
@@ -167,24 +168,35 @@
 </div>
 
 <style>
+  /* Anchored on the navigation row (MainMenu's wrapper is not positioned) and as wide as the sidebar allows, so it
+     never runs past the sidebar's left edge (200 px minimum width, VT-002). A narrow menu drops the shortcut hints
+     (still announced through aria-keyshortcuts) instead of truncating the item names. */
   .menu {
     position: absolute;
+    z-index: 10;
     top: calc(100% + var(--space-1));
-    right: 0;
-    width: 236px;
+    right: var(--space-2);
+    left: var(--space-2);
+    max-width: 252px;
     max-height: calc(100vh - 48px);
     overflow-y: auto;
+    margin-left: auto;
     padding: var(--space-1);
     border: var(--border-w) solid var(--border-strong);
     border-radius: var(--radius-lg);
     background: var(--surface);
-    box-shadow: 0 8px 24px rgb(19 18 26 / 0.18);
+    box-shadow: var(--shadow-popover);
+    container: main-menu / inline-size;
+  }
+  .menu:focus-visible {
+    outline: none; /* Its items show the ring. */
   }
   button {
     display: flex;
     align-items: center;
+    gap: var(--space-3);
     width: 100%;
-    height: var(--row-h);
+    min-height: var(--row-h);
     padding: 0 var(--space-3);
     border-radius: var(--radius-md);
     color: var(--text-primary);
@@ -199,6 +211,10 @@
   }
   span {
     flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .update {
     color: var(--accent);
@@ -209,9 +225,11 @@
     font-weight: var(--weight-semibold);
   }
   kbd {
+    flex: none;
     color: var(--text-secondary);
     font: inherit;
     font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
   }
   hr {
     margin: var(--space-1) var(--space-2);
@@ -224,6 +242,9 @@
     gap: var(--space-1);
     padding-left: var(--space-3);
   }
+  .zoom > span {
+    flex: 1 0 auto; /* "Zoom" never truncates; the buttons get smaller instead. */
+  }
   .zoom button {
     flex: none;
     justify-content: center;
@@ -231,6 +252,15 @@
     min-width: 36px;
     padding: 0 var(--space-2);
     border: var(--border-w) solid var(--border);
+  }
+  @container main-menu (max-width: 230px) {
+    kbd {
+      display: none;
+    }
+    .zoom button {
+      min-width: 28px;
+      padding: 0 6px;
+    }
   }
   @media (forced-colors: active) {
     button:focus-visible,

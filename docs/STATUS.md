@@ -171,8 +171,8 @@
 | TAB-002 | P0 | Drag tabs between windows | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/tabs/tabs_e2e.ps1 | Win: "Move to new window" reparents the tab (no reload). Drag out of the strip / into another window not built. Mac: reopens by URL |
 | TAB-003 | P0 | Reopen closed tabs and windows | In Progress | Win, Mac | tests/unit/session_model_test.cc | Win: Ctrl+Shift+T and the NTP list reopen closed tabs and whole windows (25 entries); URL only, no back/forward history. Mac: not compiled |
 | TAB-004 | P0 | Tab state indicators | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/tabs/tabs_e2e.ps1 | Win: real favicons (DownloadImage, ≤5 KB PNG), title, loading, muted, sleeping (dimmed), crashed page. Audio-playing indicator not available for Chrome-style tabs in CEF 158; capture indicators not built |
-| TAB-005 | P0 | Mute/unmute tab | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/unit/tab_audio_test.cc; tests/tabs/tabs_e2e.ps1; tests/memory/memory_e2e.ps1 | Win: speaker on the row/tile while media plays (renderer-side watch, all frames incl. cross-site and private windows; 2 s hold), click mutes/unmutes without switching tabs; muted speaker always; menu and command; not persisted. Not seen: Web Audio, never-attached Audio(), shadow DOM media (KNOWN_GAPS #9). Mac: not compiled |
-| TAB-006 | P0 | Tab context menu | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/tabs/tabs_e2e.ps1 | Win: themed, keyboard-navigable tab menu with every listed item; bookmark/copy link not checked end to end. Mac: not compiled |
+| TAB-005 | P0 | Mute/unmute tab | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/unit/tab_audio_test.cc; tests/tabs/tabs_e2e.ps1; tests/memory/memory_e2e.ps1 | Win: speaker on the row/tile while media plays (renderer-side watch, all frames incl. cross-site and private windows; 2 s hold), click mutes/unmutes without switching tabs (a small ringed badge in a pinned tile's corner); muted speaker always; menu and command; not persisted. Not seen: Web Audio, never-attached Audio(), shadow DOM media (KNOWN_GAPS #9). Mac: not compiled |
+| TAB-006 | P0 | Tab context menu | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/tabs/tabs_e2e.ps1; ui/tests/tabmenu.test.mjs | Win: themed, keyboard-navigable tab menu with every listed item, no-op entries disabled, own menu for pinned tabs, add/remove favorite with Undo; copy link not checked end to end. Mac: not compiled |
 | TAB-007 | P0 | Tab overflow behavior | In Progress | Win, Mac | — | Win: the vertical list scrolls (100 tabs: ~8 ms per frame), the active tab is scrolled into view on activation and Ctrl+Tab (`ui/src/lib/sidebarBasics.ts`, lazy chunk); tab search only through Ctrl+Shift+A / the palette, no always-visible button yet (`--veyra-basics-test`) |
 | TAB-008 | P1 | Tab hover cards | Planned | Win, Mac | — |  |
 | TAB-009 | P0 | Tab search across windows | In Progress | Win, Mac | tests/unit/commands_*_test.cc; --veyra-palette-test | Win: Ctrl+Shift+A opens the palette in @ mode: tabs of all windows of the profile (same private-ness) + recently closed. Mac: not compiled |
@@ -185,7 +185,7 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| PIN-001 | P0 | Pin/unpin tabs | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/tabs/tabs_e2e.ps1 | Win: pin/unpin, icon grid at the top, close others/below never close pinned. Mac: not compiled |
+| PIN-001 | P0 | Pin/unpin tabs | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/tabs/tabs_e2e.ps1; ui/tests/tabmenu.test.mjs | Win: pin/unpin, icon grid at the top, close others/below never close pinned, own context menu (no list/group/bulk-close entries). Mac: not compiled |
 | PIN-002 | P0 | Pinned tabs persist and sync | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/tabs/tabs_e2e.ps1; tests/unit/session_tabs_test.cc | Win: pinned tabs reopen on restart in every startup mode (lazily). Sync: Phase 3. Mac: not compiled |
 | PIN-003 | P1 | Pinned tabs keep their origin | Planned | Win, Mac | — |  |
 
@@ -300,13 +300,13 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| BMK-001 | P0 | Add/edit/remove bookmarks | In Progress | Win, Mac | tests/unit/bookmarks_store_test.cc; tests/unit/bookmarks_url_test.cc | Win: sidebar star + editor (Ctrl+D), add/edit/remove in the manager. Mac: not compiled |
+| BMK-001 | P0 | Add/edit/remove bookmarks | In Progress | Win, Mac | tests/unit/bookmarks_store_test.cc; tests/unit/bookmarks_url_test.cc; tests/window/bookmarksbar_e2e.ps1 | Win: sidebar star + editor (Ctrl+D; "Favorites" in the sidebar), add/edit/remove in the manager. Mac: not compiled |
 | BMK-002 | P0 | Folders and bookmarks bar | In Progress | Win, Mac | tests/unit/bookmarks_store_test.cc | Win: nested folders, drag-and-drop in the manager, Bookmarks bar / Other roots; visible bookmarks bar (TB-004, tests/window/bookmarksbar_e2e.ps1) |
 | BMK-003 | P0 | Bookmark manager page | In Progress | Win, Mac | tests/unit/bookmarks_store_test.cc | Win: veyra://bookmarks/ (tree, search, multi-select, move, sort, undo, Recently deleted). Mac: not compiled |
 | BMK-004 | P0 | Bookmark import/export | In Progress | Win, Mac | tests/unit/bookmarks_netscape_test.cc | Netscape HTML import/export in core only; no UI, no browser importers |
 | BMK-005 | P0 | Stable GUIDs; recently deleted area | In Progress | Win, Mac | tests/unit/bookmarks_store_test.cc | Win: stable GUIDs, Recently deleted (30 days) with restore/purge, sync tombstones. Mac: not compiled |
 | BMK-006 | P1 | Bookmark all tabs / open folder | Planned | Win, Mac | — |  |
-| BMK-007 | P1 | Bookmarks sidebar panel | In Progress | Win, Mac | — | BookmarksPanel component written but not mounted in the sidebar |
+| BMK-007 | P1 | Bookmarks sidebar panel | In Progress | Win, Mac | tests/window/bookmarksbar_e2e.ps1 | Win: the star's Favorites popover (right-click the star, the editor's list button, or a click where the page cannot be a favorite): sections, folders, search, open in tab/background/window, remove with Undo, favorites bar switch, manager link; no drag reorder. Mac: not compiled |
 | BMK-008 | P2 | Tags, notes, dead-link finder | Planned | Win, Mac | — |  |
 
 ## 10.2 History
@@ -808,7 +808,7 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| UI-050 | P0 | Main menu contents | In Progress | Win, Mac | --veyra-self-test (zoom) | Win: ⋯ menu: new tab/window/private window, history, downloads, bookmarks, zoom, print, find, settings, about, exit; no translate/AI yet |
+| UI-050 | P0 | Main menu contents | In Progress | Win, Mac | --veyra-self-test (zoom) | Win: ⋯ menu: new tab/window/private window, history, downloads, favorites (the manager), zoom, print, find, settings, about, exit; fits the 200 DIP sidebar (shortcut hints hidden when narrow); no translate/AI yet |
 | UI-051 | P0 | Full macOS menu bar | Planned | Mac | — |  |
 
 ## 22.12 Onboarding

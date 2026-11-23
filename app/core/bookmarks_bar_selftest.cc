@@ -10,7 +10,7 @@
 //           container) shrinks by the bar's height, the strip above is still
 //           the caption and the bar is client area; a click opens a bookmark
 //           in the current tab (where the sidebar's star editor renames
-//           it), Ctrl+click in a background tab, a middle
+//           it, and the star's favorites list shows it), Ctrl+click in a background tab, a middle
 //           click (a synthetic WM_MBUTTONUP sent to this window only, through
 //           the window procedure hook) too; the folder's menu lists its page
 //           and opens it; the right-click menu has its entries and Delete
@@ -31,7 +31,7 @@
 // log; exit code 0 only on pass. Pages are local files in the test's user
 // data directory (no network).
 //
-// Covers: TB-004, BMK-002
+// Covers: TB-004, BMK-002, BMK-007 (the sidebar star's favorites list)
 
 #include <cmath>
 #include <cstdlib>
@@ -48,6 +48,7 @@
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_command_line.h"
+#include "include/cef_string_visitor.h"
 #include "include/wrapper/cef_closure_task.h"
 
 namespace veyra {
@@ -72,6 +73,21 @@ void Check(const char* what, bool ok, const std::string& detail = {}) {
                << (detail.empty() ? "" : " ") << detail;
   if (!ok) BarTest().ok = false;
 }
+
+// Reads what the favorites list script (setup step 31) left on the sidebar's
+// <html data-favtest>: "ok", or "bad:" and what it saw (BMK-007).
+class FavoritesListVisitor : public CefStringVisitor {
+ public:
+  void Visit(const CefString& source) override {
+    const std::string html = source.ToString();
+    const size_t at = html.find("data-favtest=");
+    Check("favorites-list", html.find("data-favtest=\"ok\"") != std::string::npos,
+          at == std::string::npos ? "<unset>" : html.substr(at, 300));
+  }
+
+ private:
+  IMPLEMENT_REFCOUNTING(FavoritesListVisitor);
+};
 
 std::string Join(const std::vector<std::string>& v) {
   std::string out;
@@ -344,6 +360,34 @@ void VeyraWindow::RunBookmarksBarTestStep(int step) {
           LOG(WARNING) << "BARTEST lookup-after-star " << ok << " " << reply.substr(0, 300);
         });
       }
+      // The star's favorites list (BMK-007), opened by a right click: the bar's
+      // favorites under their caption, search, the favorites bar switch, Esc
+      // clears the search, then closes.
+      if (ui_browser_) {
+        ui_browser_->GetMainFrame()->ExecuteJavaScript(
+            "(async()=>{const S=ms=>new Promise(r=>setTimeout(r,ms));const D=document.documentElement.dataset;"
+            "const Q=s=>[...document.querySelectorAll('.bm-star '+s)].map(e=>e.textContent.trim());"
+            "const K=(t,k)=>t.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true}));"
+            "try{document.querySelector('.bm-star button').dispatchEvent(new MouseEvent('contextmenu',"
+            "{bubbles:true,cancelable:true,button:2}));"
+            "for(let i=0;i<50&&!document.querySelector('.bm-star .row');i++)await S(100);"
+            "const caps=Q('.caption'),names=Q('.row .name');"
+            "const sw=document.querySelector('.bm-star .switch');"
+            "const q=document.querySelector('.bm-star input[type=search]');const focused=document.activeElement===q;"
+            "q.value='edited';q.dispatchEvent(new Event('input',{bubbles:true}));await S(800);"
+            "const found=Q('.row .name');K(q,'Escape');await S(300);const cleared=q.value==='';"
+            "K(q,'Escape');await S(300);const closed=!document.querySelector('.bm-star [aria-label=Favorites]');"
+            "const ok=caps[0]==='Favorites bar'&&names.join('|').startsWith('Bar A edited|Bar B|Bar Folder')&&"
+            "sw&&sw.checked&&focused&&found.join('|')==='Bar A edited'&&cleared&&closed;"
+            "D.favtest=ok?'ok':'bad:'+[caps,names,!!sw&&sw.checked,focused,found,cleared,closed].join(' / ');"
+            "}catch(e){D.favtest='bad:'+e}})();",
+            "veyra://ui/", 0);
+      }
+      next(32, 4000);
+      return;
+    }
+    case 32: {
+      if (ui_browser_) ui_browser_->GetMainFrame()->GetSource(new FavoritesListVisitor());
       // Ctrl+click: a background tab.
       bookmarks_bar_->ClickItemForTest(1, kMod);
       next(4, 800);

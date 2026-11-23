@@ -273,17 +273,19 @@
               {#if tab.loading}<span class="sr-only">, loading</span>{/if}
               {#if g}<span class="sr-only">, group {groupName(g)}</span>{/if}
               <!-- TAB-005: the speaker while the tab plays sound (and ~2 s after), the muted speaker while muted;
-                   a click mutes or unmutes without switching tabs. -->
+                   a click mutes or unmutes without switching tabs. On a tile it is a small badge in the corner. -->
               {#if tab.muted || tab.audible}
                 <button
                   class="btn on"
+                  class:mute={tab.muted}
+                  class:badge={tab.pinned}
                   type="button"
                   tabindex="-1"
                   data-act="mute"
                   aria-label="{tab.muted ? 'Unmute' : 'Mute'} {label(tab)}"
                   title="{tab.muted ? 'Unmute' : 'Mute'} tab"
                 >
-                  <Icon name={tab.muted ? 'muted' : 'volume'} size={16} />
+                  <Icon name={tab.muted ? 'muted' : 'volume'} size={tab.pinned ? 11 : 16} />
                 </button>
               {/if}
               {#if !tab.pinned}
@@ -338,10 +340,10 @@
     grid-column: auto;
   }
   /* A line between the pinned tiles and the other tabs. */
-  .cell + .row:not(.cell) {
+  .cell + :not(.cell) {
     margin-top: var(--space-2);
   }
-  .cell + .row:not(.cell)::before {
+  .cell + :not(.cell)::before {
     content: '';
     position: absolute;
     inset: -6px 0 auto;
@@ -399,26 +401,14 @@
   .sleeping > .title {
     opacity: 0.6;
   }
-  /* The audio button of a tile sits in its corner. */
-  .tile > .btn {
-    position: absolute;
-    top: 0;
-    right: 0;
-    width: 18px;
-    height: 18px;
-  }
-
   /* Groups (GRP-001): --g is the group color (lib/groupColor.ts). */
   .head {
     gap: var(--space-1);
     color: var(--text-secondary);
     font-size: var(--text-sm);
   }
-  .head > :global(svg) {
+  .head:not(.collapsed) > :global(svg) {
     transform: rotate(90deg);
-  }
-  .collapsed > :global(svg) {
-    transform: none;
   }
   .chip {
     min-width: 14px;
@@ -486,6 +476,30 @@
   .btn:hover {
     background: var(--surface-pressed);
     color: var(--text-primary);
+  }
+  /* The speaker of a tile (TAB-005): a small round badge in its corner, ringed so it reads over any favicon, with
+     the inner wave only; its hit area (::after) reaches past the badge to 24 px. */
+  .badge {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--surface);
+    box-shadow: 0 0 0 1px var(--border-strong);
+  }
+  .badge::after {
+    content: '';
+    position: absolute;
+    inset: -4px;
+  }
+  .badge:hover {
+    background: var(--surface);
+    color: var(--accent);
+  }
+  .badge:not(.mute) :global(path:last-child) {
+    display: none;
   }
 
   .new-tab {
