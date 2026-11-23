@@ -11,6 +11,7 @@
   import {
     formatBytes,
     go,
+    PERMISSION_HINTS,
     PERMISSION_LABELS,
     privacy,
     RULE_LABELS,
@@ -200,6 +201,8 @@
             <div class="text">
               <label class="label" for="perm-{p.name}">{PERMISSION_LABELS[p.name] ?? p.name}</label>
               {#if p.value === 'default'}<span class="hint">Default: {VALUE_LABELS[p.effective]}</span>{/if}
+              {#if PERMISSION_HINTS[p.name]}<span class="hint">{PERMISSION_HINTS[p.name]}</span>{/if}
+              {#if p.value === 'block' && p.effective === 'allow'}<span class="hint">Not in effect while the default allows it.</span>{/if}
             </div>
             <select id="perm-{p.name}" onchange={(e) => setPermission(p.name, e.currentTarget.value as PermValue)}>
               <option value="default" selected={p.value === 'default'}>Default ({VALUE_LABELS[p.default]})</option>
@@ -285,7 +288,10 @@
       {#if defaults}
         {#each defaults as p (p.name)}
           <div class="row">
-            <div class="text"><label class="label" for="def-{p.name}">{PERMISSION_LABELS[p.name] ?? p.name}</label></div>
+            <div class="text">
+              <label class="label" for="def-{p.name}">{PERMISSION_LABELS[p.name] ?? p.name}</label>
+              {#if PERMISSION_HINTS[p.name]}<span class="hint">{PERMISSION_HINTS[p.name]}</span>{/if}
+            </div>
             <select id="def-{p.name}" onchange={(e) => setDefault(p.name, e.currentTarget.value as PermValue)}>
               {#each choices(p) as v (v)}<option value={v} selected={p.value === v}>{VALUE_LABELS[v]}</option>{/each}
             </select>

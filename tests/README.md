@@ -4,7 +4,7 @@
 |---|---|---|
 | `unit/` | GoogleTest unit tests (CMake target, run by `ctest`) | `tools/build.ps1`, CI |
 | `security/` | Sandbox / dangerous-switch checks (SEC-001..003), remote-debugging rules (SEC-003, TST-003), release hardening flags (BLD-007) | static scan + hardening: CI; runtime checks: CI + local |
-| `privacy/` | Offline self-tests with NetLog check `selftest_offline.ps1` (TST-004); idle outbound traffic via NetLog (PRIV-003, partial); private-window disk diff `private_disk_diff.ps1` (INC-001/002, drives `--veyra-private-test`); privacy and security defaults `privacy_e2e.ps1` (PRIV-010/014/015, SEC-021..025, PERM-003/006/007; drives `--veyra-privacy-test`, local node fixture) | local / self-hosted runner |
+| `privacy/` | Offline self-tests with NetLog check `selftest_offline.ps1` (TST-004); idle outbound traffic via NetLog (PRIV-003, partial); private-window disk diff `private_disk_diff.ps1` (INC-001/002, drives `--veyra-private-test`); privacy and security defaults `privacy_e2e.ps1` (PRIV-010/014/015, SEC-021..025, PERM-003/006/007; drives `--veyra-privacy-test`, local node fixture); autoplay policy `autoplay_e2e.ps1` (MED-005; drives `--veyra-autoplay-test`, same fixture) | local / self-hosted runner |
 | `perf/` | Startup milestones (PERF-001/002/003), new tab / tab switch latency (PERF-004/005), memory and CPU vs Chrome and cefsimple incl. the local 20-tab corpus (PERF-010..014) | local / self-hosted runner |
 | `shields/` | Shields end-to-end check in a real tab, offline (SHLD-001/004/005/011, PRIV-012/013) | local |
 | `omnibox/` | Address field keywords, keyword chip, remote suggestions and their privacy rules against a local node fixture engine (OMN-003/004/006/007/009/010, INC-005); drives `--veyra-omnibox-test`. Needs node.js | local |
@@ -287,6 +287,25 @@ Chromium's "Open <app>?" dialog and Veyra's mailto confirmation (test mode never
 
 ```powershell
 ./tests/privacy/privacy_e2e.ps1 -ExePath out\win-x64-dev\app\Release\veyra.exe -WorkDir D:\VeyraCache\t [-Private]
+```
+
+### `privacy/autoplay_e2e.ps1` — `veyra.exe --veyra-autoplay-test=<port>[:verify|:private]` (MED-005)
+
+In-app end-to-end check of the autoplay policy (`app/features/privacy/autoplay_selftest.cc`) against the privacy
+fixture server (`/autoplay/page.html`: an unmuted `<video autoplay>`, a muted one, and a probe whose `play()` is
+called without a gesture; the media is silent WAV, so nothing is heard). Checks: Chromium prefs and the default read
+back; by default the unmuted video stays paused, `play()` rejects with `NotAllowedError` and the muted video plays;
+after a click on the page (DevTools `Input.dispatchMouseEvent` into the tab, no OS input) the page may play with
+sound; default `allow` lets the unmuted video autoplay; site `block` behaves like the default; site `allow` puts the
+site on `media.autoplay_whitelist` and its unmuted video autoplays; a private caller gets 403; the second site stays
+blocked even with a seeded high Media Engagement Index. `:verify` (second run) checks the rule survived a restart and
+that resetting the site empties the allowlist. `-Private` runs the default checks in a private window and checks that
+the normal profile's `allow` applies there. `AUTOPLAYTEST ... PASS|FAIL` lines in `veyra_debug.log`.
+
+Not covered: autoplay in cross-origin frames, Web Audio (`AudioContext`) autoplay, the settings page UI itself.
+
+```powershell
+./tests/privacy/autoplay_e2e.ps1 -ExePath out\win-x64-dev\app\Release\veyra.exe [-Private]
 ```
 
 ## Performance (PERF-001..005, PERF-010..014; PERF-043)

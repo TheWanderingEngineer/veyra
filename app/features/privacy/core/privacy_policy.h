@@ -117,4 +117,53 @@ const PermissionSpec* FindPermission(std::string_view name);
 // "default" | "allow" | "block" | "ask" (only when can_ask).
 bool IsValidPermissionValue(const PermissionSpec& spec, std::string_view value);
 
+// --------------------------------------------------- autoplay (MED-005)
+
+// Chromium decides autoplay per tab from the main frame's URL when a
+// navigation commits (ChromeContentBrowserClient::
+// OverrideWebPreferencesAfterNavigation): the tab gets "no user gesture
+// required" if media.autoplay_allowed is true or the URL matches a
+// ContentSettingsPattern string in media.autoplay_whitelist (the enterprise
+// AutoplayAllowed / AutoplayAllowlist prefs; Chromium reads them whether or
+// not a policy manages them). Otherwise it keeps its default
+// "document user activation required": audible playback waits until the user
+// interacted with the page (or a page it navigated from on the same site);
+// muted videos may autoplay. Veyra turns off the Media Engagement Index
+// bypass, so sites never earn autoplay with sound by being visited often.
+//
+// Veyra's store: the global default is the Veyra pref below; per-site rules
+// are exceptions of Chromium's (otherwise unused) AUTOPLAY content setting,
+// so they persist, list and reset like the other site permissions. Veyra
+// derives media.autoplay_allowed and media.autoplay_whitelist from them.
+// Chromium has no per-site "deny" list: while the default is "allow", a
+// site's "block" cannot take effect (EffectiveAutoplay reports that).
+inline constexpr char kAutoplayDefaultKey[] = "privacy.autoplayDefault";
+inline constexpr char kDefaultAutoplay[] = "block";
+inline constexpr char kAutoplayAllowedPref[] = "media.autoplay_allowed";
+inline constexpr char kAutoplayAllowlistPref[] = "media.autoplay_whitelist";
+inline constexpr char kAutoplayExceptionsPref[] = "profile.content_settings.exceptions.autoplay";
+// Upper bound of allowlist entries written to Chromium.
+inline constexpr size_t kMaxAutoplayAllowlist = 5000;
+
+// "allow" | "block" (anything else reads as the default, "block").
+std::string_view NormalizeAutoplayDefault(std::string_view value);
+
+// One entry of Chromium's exceptions dictionary: its key
+// ("<primary pattern>,<secondary pattern>") and its "setting" value.
+struct ContentException {
+  std::string key;
+  int setting = 0;
+};
+
+// media.autoplay_whitelist entries for the AUTOPLAY exceptions: the primary
+// pattern of every ALLOW (1) exception, sorted, without duplicates, without
+// the wildcard "*" (Chromium skips it anyway) and without patterns that are
+// empty, too long (> 2048) or contain control characters; at most
+// kMaxAutoplayAllowlist.
+std::vector<std::string> AutoplayAllowlist(const std::vector<ContentException>& exceptions);
+
+// What a site gets ("allow" | "block") for a global default and the site's
+// explicit rule ("default" | "allow" | "block").
+std::string_view EffectiveAutoplay(std::string_view global_default, std::string_view site_rule);
+
 }  // namespace veyra::privacy

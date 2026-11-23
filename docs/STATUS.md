@@ -8,8 +8,8 @@
 
 | Status | Rows |
 |---|---|
-| Planned | 290 |
-| In Progress | 237 |
+| Planned | 289 |
+| In Progress | 238 |
 | Implemented | 1 (PLT-001, Windows-only) |
 | Tested | 0 |
 | Experimental · Blocked · Won't Do | 2 (Blocked: UI-030, OSW-006) |
@@ -391,7 +391,7 @@
 | MED-002 | P0 | Open codecs, hardware decode | Planned | Win, Mac | — |  |
 | MED-003 | P1 | Proprietary codecs via custom CEF build | Planned | Win, Mac | — | Phase 6 (ADR-006); see KNOWN_GAPS |
 | MED-004 | P2 | Widevine DRM (likely Blocked) | Planned | Win, Mac | — | Expected Blocked (VMP); see KNOWN_GAPS |
-| MED-005 | P0 | Autoplay policy | Planned | Win, Mac | — |  |
+| MED-005 | P0 | Autoplay policy | In Progress | Win, Mac | tests/privacy/autoplay_e2e.ps1 [-Private]; tests/unit/privacy_policy_test.cc | Win: sound waits for an interaction with the page (MEI bypass off), muted autoplay plays, per-site allow / block and default on veyra://settings/site (block = Chromium's default rule, not "no autoplay"; cannot override a global allow); persists, private windows inherit (tested). Mac: not compiled |
 | MED-006 | P1 | Global media controls and OS integration | Planned | Win, Mac | — |  |
 | MED-007 | P1 | WebRTC, camera, mic, screen share | Planned | Win, Mac | — |  |
 | MED-008 | P1 | Picture-in-Picture incl. Document PiP | Planned | Win, Mac | — |  |

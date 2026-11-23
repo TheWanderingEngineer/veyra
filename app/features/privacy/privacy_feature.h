@@ -15,13 +15,17 @@
 //   SEC-023 / PERM-003   per-site permissions (pop-ups, camera, ...) and
 //                        their defaults through CEF's content settings API.
 //   SEC-024              external protocols (PrivacyRequestHandler).
+//   MED-005              autoplay: audible autoplay needs an interaction with
+//                        the page by default, muted autoplay works, per-site
+//                        allow / block (privacy_policy.h has the mechanism).
 //   PERM-007             cookie and site data viewer: cookies per site
 //                        (CefCookieManager), storage usage / clearing per
 //                        origin (DevTools protocol Storage.* on a tab of the
 //                        profile).
 //
 // Prefs (per profile): privacy.blockThirdPartyCookies (true),
-// privacy.referrerPolicy ("trim"), privacy.webrtcIpPolicy ("public-only").
+// privacy.referrerPolicy ("trim"), privacy.webrtcIpPolicy ("public-only"),
+// privacy.autoplayDefault ("block").
 // Chromium prefs derived from them are written to the profile's context at
 // startup and on every change, so Veyra's prefs stay the source of truth.
 //
@@ -30,9 +34,13 @@
 // INC-007), the referrer cap and the external-protocol policy apply (same
 // handler), WebRTC follows the Default profile's setting (Chromium reads it
 // through). Site settings and site data commands refuse private callers.
+// Autoplay rules of the Default profile apply there too (Chromium reads its
+// autoplay prefs and content settings through the off-the-record profile).
 //
 // --veyra-privacy-test=<port>[:verify] runs the end-to-end check against the
 // local fixture server of tests/privacy/privacy_e2e.ps1 (privacy_selftest.cc).
+// --veyra-autoplay-test=<port>[:verify] runs the autoplay check
+// (tests/privacy/autoplay_e2e.ps1, autoplay_selftest.cc).
 
 #pragma once
 
@@ -46,6 +54,8 @@
 #include "app/features/feature.h"
 #include "app/features/privacy/privacy_request_handler.h"
 #include "include/cef_browser.h"
+#include "include/cef_registration.h"
+#include "include/cef_request_context.h"
 
 namespace veyra {
 
@@ -89,6 +99,12 @@ class PrivacyFeature : public Feature {
   void SetDefault(const BridgeRequest& request, BridgeCallback callback);
   void OpenSiteSettings(const BridgeRequest& request, BridgeCallback callback);
 
+  // MED-005: Chromium's autoplay prefs from the default and the AUTOPLAY
+  // exceptions (false while the context's prefs are not there yet).
+  bool ApplyAutoplay(CefRefPtr<CefRequestContext> context);
+  bool SyncAutoplayAllowlist(CefRefPtr<CefRequestContext> context);
+  std::string AutoplayDefault() const;
+
   // Cookie rules stored as Chromium cookie exceptions (site -> rule).
   std::map<std::string, std::string> CookieRules() const;
   bool WriteCookieRule(const std::string& site, const std::string& rule);
@@ -118,8 +134,19 @@ class PrivacyFeature : public Feature {
   std::map<int, CefRefPtr<CefBrowser>> browsers_;
   std::map<int, bool> private_tabs_;
 
+  // --veyra-autoplay-test=<port>[:verify] (autoplay_selftest.cc, MED-005).
+  void AutoplayTestStart();
+  void AutoplayTestStep(int step);
+  void AutoplayTestOnTitle(const TabInfo& info);
+  void AutoplayTestOnFrame(const TabInfo& info, CefRefPtr<CefFrame> frame);
+  void AutoplayTestFinish();
+
   struct TestState;
   std::shared_ptr<TestState> test_;  // Defined in privacy_selftest.cc.
+  struct AutoplayTest;
+  std::shared_ptr<AutoplayTest> autoplay_test_;  // Defined in autoplay_selftest.cc.
+  // Resyncs the autoplay allowlist when AUTOPLAY exceptions change elsewhere.
+  CefRefPtr<CefRegistration> setting_registration_;
 };
 
 }  // namespace veyra

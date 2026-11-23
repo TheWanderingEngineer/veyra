@@ -1,7 +1,7 @@
 // Data layer of the privacy and security settings (PrivacySection.svelte) and the site settings / site data page
 // (Sites.svelte, veyra://settings/site/...), both lazily loaded. Contract: docs/bridge/privacy.md (PRIV-010,
 // PRIV-014, PRIV-015, SEC-022, SEC-023, PERM-003, PERM-006, PERM-007). Every reply is untrusted input and is
-// validated here.
+// validated here. MED-005 adds the "autoplay" permission (same commands).
 import { api } from './api';
 
 export type ReferrerPolicy = 'chromium' | 'trim' | 'strict';
@@ -187,6 +187,12 @@ export const PERMISSION_LABELS: Record<string, string> = {
   javascript: 'JavaScript',
   images: 'Images',
   sound: 'Sound',
+  autoplay: 'Autoplay with sound',
+};
+
+/** Extra explanation under a permission's label (MED-005: what autoplay "block" does and does not do). */
+export const PERMISSION_HINTS: Record<string, string> = {
+  autoplay: 'Block: media with sound waits until you interact with the page. Muted videos may still play.',
 };
 
 export const VALUE_LABELS: Record<PermValue, string> = { default: 'Default', allow: 'Allow', block: 'Block', ask: 'Ask' };
