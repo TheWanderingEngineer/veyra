@@ -1,12 +1,17 @@
 <script lang="ts">
   // Large local clock with date and greeting (NTP-003 style 3). Ticks once a minute (or second), aligned to
   // the wall clock, and stops while the tab is hidden: idle means idle.
+  import type { ClockSize, ClockWeight } from './config';
+
   let {
     h24,
     seconds,
     greeting,
     name,
-  }: { h24: boolean; seconds: boolean; greeting: boolean; name: string } = $props();
+    weight = 'light',
+    size = 'large',
+  }: { h24: boolean; seconds: boolean; greeting: boolean; name: string; weight?: ClockWeight; size?: ClockSize } =
+    $props();
 
   let now = $state(new Date());
 
@@ -53,7 +58,7 @@
   });
 </script>
 
-<div class="clock">
+<div class="clock w-{weight} s-{size}">
   <p class="time">
     <time datetime={now.toISOString()}>{time}</time>{#if period}<span class="period">{period}</span>{/if}
   </p>
@@ -63,17 +68,35 @@
 
 <style>
   .clock {
+    --clock-size: clamp(64px, 11vw, 128px);
+    --clock-weight: 300;
     display: grid;
     justify-items: center;
     gap: var(--space-1);
     text-align: center;
   }
+  .s-small {
+    --clock-size: clamp(48px, 7vw, 84px);
+  }
+  .s-medium {
+    --clock-size: clamp(56px, 9vw, 104px);
+  }
+  .w-thin {
+    --clock-weight: 200;
+  }
+  .w-regular {
+    --clock-weight: 400;
+  }
+  .w-bold {
+    --clock-weight: 600;
+  }
   p {
     margin: 0;
+    text-shadow: var(--ink-shadow, none);
   }
   .time {
-    font-size: clamp(64px, 11vw, 128px);
-    font-weight: 300;
+    font-size: var(--clock-size);
+    font-weight: var(--clock-weight);
     line-height: 1;
     letter-spacing: -0.02em;
     font-variant-numeric: tabular-nums;

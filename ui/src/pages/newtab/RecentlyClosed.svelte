@@ -1,5 +1,6 @@
 <script lang="ts">
   // NTP-004 optional widget: recently closed tabs and windows (session feature). Off by default.
+  import './recently-closed.css';
   import { hostOf, label, monogram, tint, type ClosedItem } from './api';
   import Glyph from './Glyph.svelte';
 

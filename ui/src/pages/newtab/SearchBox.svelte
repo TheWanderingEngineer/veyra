@@ -2,7 +2,10 @@
   // Centered search box (NTP-003 style 1). Never autofocused: NTP-002 puts focus in the sidebar address field.
   // The browser decides whether the text is a URL or a search (nav.go, same resolution as the address bar).
   import { call, errorText } from './api';
+  import type { SearchBoxStyle } from './config';
   import Glyph from './Glyph.svelte';
+
+  let { variant = 'solid' }: { variant?: SearchBoxStyle } = $props();
 
   let text = $state('');
   let error = $state('');
@@ -20,7 +23,7 @@
   }
 </script>
 
-<form class="search" role="search" onsubmit={submit}>
+<form class="search {variant}" role="search" onsubmit={submit}>
   <span class="lead"><Glyph name="search" size={18} /></span>
   <input
     bind:value={text}
@@ -44,6 +47,7 @@
   }
   .lead {
     position: absolute;
+    z-index: 1;
     inset: 0 auto 0 var(--space-4);
     display: grid;
     place-items: center;
@@ -63,6 +67,19 @@
     transition:
       border-color var(--motion-micro) var(--ease-standard),
       box-shadow var(--motion-standard) var(--ease-standard);
+  }
+  /* Glass: frosted and translucent over any background. Outline: no fill, a clear border only. */
+  .glass input {
+    border-color: var(--field-border, color-mix(in oklab, var(--border-strong) 70%, transparent));
+    background: var(--field-bg, color-mix(in oklab, var(--surface) 55%, transparent));
+    backdrop-filter: blur(18px) saturate(1.4);
+    box-shadow: 0 8px 32px rgb(19 18 26 / 0.12), inset 0 1px 0 rgb(255 255 255 / 0.12);
+  }
+  .outline input {
+    border-width: 1.5px;
+    border-color: var(--field-hover, var(--border-strong));
+    background: transparent;
+    box-shadow: none;
   }
   input::placeholder {
     color: var(--ink-2, var(--text-secondary));

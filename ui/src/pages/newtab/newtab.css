@@ -8,8 +8,10 @@
 .mono-4 { background: var(--mono-4-bg); color: var(--mono-4-fg); }
 .mono-5 { background: var(--mono-5-bg); color: var(--mono-5-fg); }
 
-/* Background presets (local CSS only, no images). Deep enough for white text in both themes (>= 4.5:1 at every
-   stop); a soft highlight at the top keeps them from looking flat. Used by the page and the swatches. */
+/* Background presets (local CSS only, no images), on the page backdrop and the Customize swatches. Dark ones are
+   deep enough for white text in both themes (>= 4.5:1 at every stop); "adaptive" ones (mist, dune, sage, linen) are light
+   in the light theme and deep in the dark theme. Animated scenes use theirs as the poster shown until the scene
+   runs (and when WebGL is unavailable). */
 .bg-dusk,
 .bg-ocean,
 .bg-forest,
@@ -17,13 +19,31 @@
 .bg-graphite {
   --glow: radial-gradient(120% 70% at 18% 0%, rgb(255 255 255 / 0.1), transparent 60%);
   --shade: linear-gradient(transparent, transparent);
-  background-attachment: fixed;
 }
 .bg-dusk { background-image: var(--shade), var(--glow), linear-gradient(160deg, #241f5c 0%, #4b3fd1 58%, #7a5ad6 100%); }
 .bg-ocean { background-image: var(--shade), var(--glow), linear-gradient(160deg, #0b2740 0%, #135a72 58%, #1f7a8c 100%); }
 .bg-forest { background-image: var(--shade), var(--glow), linear-gradient(160deg, #0f231d 0%, #1d4a3b 58%, #2d6a50 100%); }
 .bg-ember { background-image: var(--shade), var(--glow), linear-gradient(160deg, #26111f 0%, #742c3a 58%, #ad513a 100%); }
 .bg-graphite { background-image: var(--shade), var(--glow), linear-gradient(160deg, #121118 0%, #262531 58%, #3a3946 100%); }
+.bg-mist { background: radial-gradient(70% 60% at 12% 8%, light-dark(#e4defe, #34306c), transparent 70%), radial-gradient(60% 60% at 92% 30%, light-dark(#d8ecfd, #1d3557), transparent 70%), radial-gradient(80% 70% at 55% 105%, light-dark(#fde3ec, #43264a), transparent 70%), light-dark(#eef0f8, #1a1a33); }
+.bg-dune { background: radial-gradient(80% 60% at 85% 12%, light-dark(#fdebd9, #4f2f2a), transparent 70%), radial-gradient(70% 70% at 10% 95%, light-dark(#f1cdb5, #3d2330), transparent 70%), light-dark(#f8e9dc, #2a1c22); }
+.bg-midnight { background: radial-gradient(rgb(255 255 255 / 0.16) 1px, transparent 1.6px) 0 0 / 32px 32px, radial-gradient(rgb(255 255 255 / 0.08) 1px, transparent 1.6px) 16px 16px / 32px 32px, linear-gradient(170deg, #0b1130, #1a1f4a 60%, #2c2558); }
+.bg-sage { background: radial-gradient(70% 60% at 85% 10%, light-dark(#eef3ea, #2c3d33), transparent 70%), radial-gradient(80% 70% at 10% 100%, light-dark(#d5e3d3, #1a2a23), transparent 70%), light-dark(#e6ede3, #1f2c26); }
+.bg-plum { background: repeating-linear-gradient(135deg, rgb(255 255 255 / 0.025) 0 2px, transparent 2px 12px), linear-gradient(160deg, #1d1130, #3a1c48 60%, #5a2853); }
+.bg-linen { --l: light-dark(rgb(60 40 20 / 0.035), rgb(255 255 255 / 0.035)); background: repeating-linear-gradient(45deg, var(--l) 0 1px, transparent 1px 6px), repeating-linear-gradient(-45deg, var(--l) 0 1px, transparent 1px 6px), linear-gradient(160deg, light-dark(#f4f0e9, #242220), light-dark(#e8e0d3, #302b27)); }
+.bg-aurora { background: radial-gradient(90% 45% at 50% 50%, rgb(40 200 140 / 0.2), transparent 70%), linear-gradient(#020610, #05141c 75%, #010304); }
+.bg-flow { background: linear-gradient(135deg, light-dark(#d6cff7, #1b1a3c), light-dark(#f7d8cd, #3b1d45) 55%, light-dark(#cfeadf, #103239)); }
+.bg-bokeh { background: radial-gradient(60% 50% at 30% 100%, #4d2414, transparent), linear-gradient(#0d0817, #2b1119); }
+.bg-night { background: linear-gradient(#03040d, #0c0f24 75%, #11122a); }
+.bg-rain { background: radial-gradient(70% 40% at 50% 85%, #2a1e17, transparent), linear-gradient(#060a10, #0d1219); }
+.bg-snow { background: linear-gradient(#141c33, #2c3550 70%, #44445a); }
+.bg-fireflies { background: linear-gradient(#020809, #071817 70%, #031010); }
+.bg-clouds { background: linear-gradient(#1a1840, #5a2b52 60%, #b05a45); }
+.bg-lava { background: linear-gradient(#0d0519, #2a0a26); }
+.bg-waves { background: linear-gradient(#121a3a, #46465f 36%, #1c3550 44%, #061230); }
+.bg-embers { background: radial-gradient(60% 45% at 50% 105%, #6b2a10, transparent 70%), linear-gradient(#050408, #1c0b08); }
+.bg-lagoon { background: linear-gradient(#05202b, #0a4048); }
+.bg-image { background: #15141c; }
 
 @media (prefers-color-scheme: dark) {
   .bg-dusk,

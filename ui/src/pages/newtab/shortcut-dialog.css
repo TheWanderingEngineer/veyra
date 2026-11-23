@@ -1,0 +1,80 @@
+/* Loaded with its chunk (a same-origin <link>, allowed by the CSP); scoped by the root class. */
+
+.nt-shortcut {
+  & {
+    width: min(400px, calc(100vw - 32px));
+    padding: var(--space-6);
+    border: var(--border-w) solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+    color: var(--text-primary);
+    box-shadow: 0 24px 64px rgb(19 18 26 / 0.24);
+  }
+  &::backdrop {
+    background: rgb(19 18 26 / 0.32);
+  }
+  form {
+    display: grid;
+    gap: var(--space-4);
+  }
+  h2 {
+    margin: 0;
+    font-size: var(--text-xl);
+    font-weight: var(--weight-semibold);
+  }
+  label {
+    display: grid;
+    gap: var(--space-1);
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+  }
+  input {
+    height: 36px;
+    padding: 0 var(--space-3);
+    border: var(--border-w) solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--bg);
+    color: var(--text-primary);
+    font-size: var(--text-md);
+  }
+  input:focus-visible {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 var(--focus-w) var(--focus-ring);
+  }
+  .error {
+    margin: 0;
+    color: var(--warning);
+    font-size: var(--text-sm);
+  }
+  .actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-2);
+  }
+  .btn {
+    height: var(--control-h);
+    padding: 0 var(--space-4);
+    border: var(--border-w) solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: none;
+    font-size: var(--text-md);
+    cursor: pointer;
+  }
+  .btn:hover {
+    background: var(--surface-hover);
+  }
+  .btn.primary {
+    border-color: transparent;
+    background: var(--accent);
+    color: var(--accent-text);
+    font-weight: var(--weight-medium);
+  }
+  .btn.primary:hover {
+    background: color-mix(in oklab, var(--accent) 88%, var(--text-primary));
+  }
+  .btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+}

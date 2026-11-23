@@ -1,7 +1,8 @@
 # newtab bridge
 
 The new tab page (`veyra://newtab/`) configuration and the user's pinned shortcuts. Stored in
-`<profile>/Veyra/newtab.db` (`app/features/newtab/`). Requirements: NTP-001, NTP-003, NTP-004.
+`<profile>/Veyra/newtab.db` (`app/features/newtab/`), including the user's own background image. Requirements:
+NTP-001, NTP-003, NTP-004.
 
 | Command | Args | Reply | Callers |
 |---|---|---|---|
@@ -12,15 +13,23 @@ The new tab page (`veyra://newtab/`) configuration and the user's pinned shortcu
 | `newtab.updateShortcut` | `{id: integer, title?: string, url?: string}` (at least one of title/url) | `Shortcut` | sidebar, `veyra://newtab` |
 | `newtab.removeShortcut` | `{id: integer}` | `{ok: true}` | sidebar, `veyra://newtab` |
 | `newtab.moveShortcut` | `{id: integer, index: integer}` (clamped to `0..count-1`) | `{items: Shortcut[], max: 24}` | sidebar, `veyra://newtab` |
+| `newtab.getWallpaper` | `{}` | `{image: string \| null, bytes: integer}` (`image` is `data:image/<jpeg\|png\|webp>;base64,...`) | `veyra://newtab` |
+| `newtab.setWallpaper` | `{token: string, part: integer, parts: integer, data: string}` (one base64 chunk, see below) | `{ok: true, complete: boolean, bytes?: integer}` | `veyra://newtab` (403 from private windows) |
+| `newtab.clearWallpaper` | `{}` | `{ok: true}` | `veyra://newtab` (403 from private windows) |
 
 | Event | Data | When |
 |---|---|---|
-| `newtab.changed` | `{what: "config" \| "shortcuts"}` | after any successful write (from any window or page) |
+| `newtab.changed` | `{what: "config" \| "shortcuts" \| "wallpaper"}` | after any successful write (from any window or page); `wallpaper` after the image is stored or removed |
 
 ## Types
 
 ```ts
-type Background = 'none' | 'dusk' | 'ocean' | 'forest' | 'ember' | 'graphite';
+// none; static gradients and patterns (CSS); animated scenes (WebGL, drawn by the page); the stored image.
+type Background =
+  | 'none'
+  | 'dusk' | 'ocean' | 'forest' | 'ember' | 'graphite' | 'plum' | 'midnight' | 'mist' | 'dune' | 'sage' | 'linen'
+  | 'aurora' | 'night' | 'rain' | 'snow' | 'fireflies' | 'embers' | 'clouds' | 'waves' | 'lagoon' | 'bokeh' | 'lava' | 'flow'
+  | 'image';
 type Density = 'comfortable' | 'compact';
 
 interface Config {
@@ -33,7 +42,17 @@ interface Config {
   minimal: { background: Background ('none') };
   clock:   { rows: 1..4 (1), density: Density ('comfortable'), shortcuts: boolean (true),
              topSites: boolean (true), background: Background ('dusk'), seconds: boolean (false),
-             greeting: boolean (true) };
+             greeting: boolean (true), weight: 'thin' | 'light' | 'regular' | 'bold' ('light'),
+             size: 'small' | 'medium' | 'large' ('large') };
+  layout:   { align: 'top' | 'center' ('top'), searchBox: 'solid' | 'glass' | 'outline' ('solid') };
+  backdrop: { dim: 0..80 (0, percent of black over the background), blur: 0..30 (0, px; image and scenes only),
+              brightness: 50..150 (100, percent), motion: 'normal' | 'slow' | 'off' ('normal'; 'off' = a still
+              frame), text: 'auto' | 'light' | 'dark' ('auto': text color over the background),
+              imageTone: 'dark' | 'light' ('dark'; measured by the page when the image is chosen) };
+  tiles:    { shape: 'rounded' | 'square' | 'circle' ('rounded'), labels: boolean (true) };
+  widgets:  { focus: boolean (false), quote: boolean (false) };      // NTP-004, both local only
+  focus:    { text: string (≤ 80, cleaned like greetingName, ''), done: boolean (false),
+              day: 0..99991231 (0; yyyymmdd it was set, the page treats another day as unset) };
 }
 
 interface Shortcut {
@@ -46,6 +65,17 @@ interface Shortcut {
 
 `shortcuts` hides the tile grid of that style; `topSites` fills the remaining tiles with most-visited sites
 (`history.topSites`). `rows` × tiles per row (6 comfortable, 8 compact) caps the number of tiles.
+
+## Background image (`newtab.setWallpaper`)
+
+The page decodes the file the user picks (≤ 25 MB), scales it to at most 2560 px on the long side and re-encodes it as
+WebP (which also drops EXIF data such as a GPS position), then sends the base64 text in chunks: `parts` 1..96, `part`
+`0..parts-1` in order, all with the same `token` (1..32 characters `[0-9a-z]`; a new token starts a new upload), each
+`data` ≤ 49 152 base64 characters (a multiple of 4 except the last; `=` padding only at the very end). On the last
+chunk the browser decodes the whole image, requires a JPEG, PNG or WebP file signature and at most 3 MiB, and stores
+it in `newtab.db` (one image; a new one replaces it). An invalid chunk fails with 400 and drops the upload. The image
+is never sent anywhere: only `newtab.getWallpaper` reads it back (re-checked on every read). Private windows cannot
+store or remove it (403). Deleting the profile deletes it.
 
 ## Validation
 

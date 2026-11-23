@@ -1,19 +1,46 @@
 <script lang="ts">
-  // Customize panel (NTP-003 styles and tweaks, NTP-004 widgets). A modal side sheet with a clear backdrop so
-  // every change shows live on the page behind it; each change is saved at once (newtab.setConfig).
-  import { BACKGROUNDS, type Background, type Config, type ConfigPatch, type Style } from './api';
+  // Customize panel (NTP-003 styles and tweaks, NTP-004 widgets). A modal side sheet with a clear backdrop so every
+  // change shows live on the page behind it; each change is saved at once (newtab.setConfig), sliders on release
+  // (they preview while dragging). Loaded on first use with its own stylesheet; the animated thumbnails come from
+  // the scenes chunk (one small WebGL context draws them all; the hovered one animates).
+  import {
+    ANIMATED_BACKGROUNDS,
+    BLUR_MAX,
+    BRIGHTNESS_MAX,
+    BRIGHTNESS_MIN,
+    DIM_MAX,
+    STATIC_BACKGROUNDS,
+    defaultConfig,
+    isAnimated,
+    type AnimatedBackground,
+    type Background,
+    type Config,
+    type ConfigPatch,
+    type Style,
+  } from './config';
   import Glyph from './Glyph.svelte';
+  import type { ThumbRenderer } from './scenes/runner';
 
   let {
     config,
+    wallpaper,
+    isPrivate,
     onChange,
+    onPreview,
+    onWallpaper,
     onClose,
     widgets,
   }: {
     config: Config;
+    /** The stored image (data: URL), if any. */
+    wallpaper: string | null;
+    isPrivate: boolean;
     onChange: (patch: ConfigPatch) => void;
+    /** Applies a patch locally without saving (slider drag). */
+    onPreview: (patch: ConfigPatch) => void;
+    onWallpaper: (image: string | null) => void;
     onClose: () => void;
-    /** False when the session feature is missing: the widget toggle is hidden. */
+    /** False when the session feature is missing: the recently closed toggle is hidden. */
     widgets: boolean;
   } = $props();
 
@@ -23,20 +50,41 @@
   });
 
   const STYLE_LABELS: Record<Style, string> = { search: 'Search', minimal: 'Minimal', clock: 'Clock' };
-  const BG_LABELS: Record<Background, string> = {
+  const LABELS: Record<Exclude<Background, 'image'>, string> = {
     none: 'None',
     dusk: 'Dusk',
     ocean: 'Ocean',
     forest: 'Forest',
     ember: 'Ember',
     graphite: 'Graphite',
+    mist: 'Mist',
+    dune: 'Dune',
+    midnight: 'Midnight',
+    linen: 'Linen',
+    aurora: 'Aurora',
+    flow: 'Pastel flow',
+    bokeh: 'Soft lights',
+    night: 'Night sky',
+    rain: 'Rain on glass',
+    snow: 'Snowfall',
+    fireflies: 'Fireflies',
+    clouds: 'Dusk clouds',
+    lava: 'Lava lamp',
+    waves: 'Waves',
+    embers: 'Campfire',
+    lagoon: 'Lagoon',
+    sage: 'Sage',
+    plum: 'Plum',
   };
 
   const style = $derived(config.style);
   const tiles = $derived(style === 'clock' ? config.clock : config.search);
   const background = $derived(config[style].background);
+  const animated = $derived(isAnimated(background));
+  const detailed = $derived(animated || background === 'image');
 
   const tweak = (patch: Record<string, unknown>) => onChange({ [style]: patch } as ConfigPatch);
+  const pick = (bg: Background) => tweak({ background: bg });
 
   let nameTimer = 0;
   function nameInput(event: Event) {
@@ -49,19 +97,172 @@
   function backdropClick(event: MouseEvent) {
     if (event.target === dialog) dialog?.close();
   }
+
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // ---------------------------------------------------------------------------------------------------------
+  // Animated thumbnails
+
+  let thumbs: ThumbRenderer | null = null;
+  const canvases: Partial<Record<AnimatedBackground, HTMLCanvasElement>> = {};
+  let thumbsOk = $state(true);
+
+  $effect(() => {
+    let cancelled = false;
+    import('./scenes/runner').then((m) => {
+      if (cancelled) return;
+      thumbs = new m.ThumbRenderer();
+      thumbsOk = thumbs.ok;
+      for (const id of ANIMATED_BACKGROUNDS) {
+        const c = canvases[id];
+        if (c && !thumbs.still(c, id)) thumbsOk = false;
+      }
+    });
+    // "Pastel flow" has light and dark versions: redraw the stills when the theme changes.
+    const scheme = matchMedia('(prefers-color-scheme: dark)');
+    const redraw = () => {
+      for (const id of ANIMATED_BACKGROUNDS) {
+        const c = canvases[id];
+        if (c) thumbs?.still(c, id);
+      }
+    };
+    scheme.addEventListener('change', redraw);
+    return () => {
+      cancelled = true;
+      scheme.removeEventListener('change', redraw);
+      thumbs?.destroy();
+      thumbs = null;
+    };
+  });
+
+  function hover(id: AnimatedBackground, on: boolean) {
+    const c = canvases[id];
+    if (!thumbs || !c) return;
+    if (on) thumbs.animate(c, id);
+    else {
+      thumbs.stop();
+      thumbs.still(c, id);
+    }
+  }
+
+  function thumb(node: HTMLCanvasElement, id: AnimatedBackground) {
+    canvases[id] = node;
+    thumbs?.still(node, id);
+    return { destroy: () => delete canvases[id] };
+  }
+
+  // ---------------------------------------------------------------------------------------------------------
+  // Your own image
+
+  let fileInput: HTMLInputElement | undefined = $state();
+  let busy = $state(false);
+  let imageError = $state('');
+
+  async function chooseFile(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    busy = true;
+    imageError = '';
+    try {
+      const m = await import('./wallpaper');
+      const image = await m.processImage(file);
+      await m.uploadImage(image);
+      onWallpaper(image.dataUrl);
+      onChange({ [style]: { background: 'image' }, backdrop: { imageTone: image.tone } } as ConfigPatch);
+    } catch (e) {
+      imageError = e instanceof Error && !('code' in e) ? e.message : 'Could not save the image.';
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function removeImage() {
+    busy = true;
+    imageError = '';
+    try {
+      await (await import('./wallpaper')).removeImage();
+      onWallpaper(null);
+      const patch: ConfigPatch = {};
+      for (const s of ['search', 'minimal', 'clock'] as const) {
+        if (config[s].background === 'image') (patch as Record<string, unknown>)[s] = { background: 'none' };
+      }
+      if (Object.keys(patch).length) onChange(patch);
+    } catch {
+      imageError = 'Could not remove the image.';
+    } finally {
+      busy = false;
+    }
+  }
+
+  function resetLook() {
+    const d = defaultConfig();
+    onChange({
+      layout: d.layout,
+      backdrop: { ...d.backdrop, imageTone: config.backdrop.imageTone },
+      tiles: d.tiles,
+      clock: { weight: d.clock.weight, size: d.clock.size },
+    });
+  }
+
+  const percent = (v: number) => `${v}%`;
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-<dialog bind:this={dialog} class="panel nt-customize" aria-labelledby="customize-title" onclose={onClose} onclick={backdropClick}>
-  <div class="body">
-    <header>
-      <h2 id="customize-title">Customize</h2>
-      <button type="button" class="icon" aria-label="Close" onclick={() => dialog?.close()}><Glyph name="close" /></button>
-    </header>
+{#snippet segmented<T extends string | number>(
+  label: string,
+  name: string,
+  options: readonly (readonly [T, string])[],
+  value: T,
+  onpick: (v: T) => void,
+  disabled = false,
+)}
+  <div class="row" role="radiogroup" aria-label={label}>
+    <span class="row-label" class:off={disabled}>{label}</span>
+    <div class="segmented">
+      {#each options as [v, text] (v)}
+        <label>
+          <input type="radio" {name} value={v} checked={value === v} {disabled} onchange={() => onpick(v)} />
+          <span>{text}</span>
+        </label>
+      {/each}
+    </div>
+  </div>
+{/snippet}
 
-    <fieldset>
-      <legend>Style</legend>
-      <div class="styles">
+{#snippet slider(label: string, value: number, min: number, max: number, show: (v: number) => string, key: keyof Config['backdrop'])}
+  <label class="slider">
+    <span class="slider-head"><span>{label}</span><output>{show(value)}</output></span>
+    <input
+      type="range"
+      {min}
+      {max}
+      step="1"
+      {value}
+      oninput={(e) => onPreview({ backdrop: { [key]: Number(e.currentTarget.value) } })}
+      onchange={(e) => onChange({ backdrop: { [key]: Number(e.currentTarget.value) } })}
+    />
+  </label>
+{/snippet}
+
+{#snippet toggle(label: string, checked: boolean, onflip: (v: boolean) => void, disabled = false)}
+  <label class="check">
+    <span>{label}</span>
+    <input type="checkbox" role="switch" {checked} {disabled} onchange={(e) => onflip(e.currentTarget.checked)} />
+  </label>
+{/snippet}
+
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+<dialog bind:this={dialog} class="panel" aria-labelledby="customize-title" onclose={onClose} onclick={backdropClick}>
+  <header>
+    <h2 id="customize-title">Customize</h2>
+    <button type="button" class="icon" aria-label="Close" onclick={() => dialog?.close()}><Glyph name="close" /></button>
+  </header>
+
+  <div class="body">
+    <section aria-labelledby="sec-layout">
+      <h3 id="sec-layout">Layout</h3>
+      <div class="styles" role="radiogroup" aria-label="Style">
         {#each Object.keys(STYLE_LABELS) as s (s)}
           {@const value = s as Style}
           <label class="style-card">
@@ -71,84 +272,163 @@
           </label>
         {/each}
       </div>
-    </fieldset>
+      {#if style !== 'minimal'}
+        {@render segmented('Position', 'align', [['top', 'Top'], ['center', 'Center']] as const, config.layout.align, (v) =>
+          onChange({ layout: { align: v } }),
+        )}
+      {/if}
+      {#if style === 'search'}
+        {@render segmented(
+          'Search box',
+          'searchbox',
+          [['solid', 'Solid'], ['glass', 'Glass'], ['outline', 'Outline']] as const,
+          config.layout.searchBox,
+          (v) => onChange({ layout: { searchBox: v } }),
+        )}
+      {/if}
+    </section>
 
-    <fieldset>
-      <legend>Background</legend>
-      <div class="swatches">
-        {#each BACKGROUNDS as bg (bg)}
-          <label class="swatch-label" title={BG_LABELS[bg]}>
-            <input type="radio" name="background" value={bg} checked={background === bg} onchange={() => tweak({ background: bg })} />
-            <span class="swatch bg-{bg}" aria-hidden="true"></span>
-            <span class="sr-only">{BG_LABELS[bg]}</span>
+    <section aria-labelledby="sec-bg">
+      <h3 id="sec-bg">Background</h3>
+      <div class="group-title">
+        <span>Animated</span>
+        {#if reducedMotion}<span class="hint">Still frames: your system asks for reduced motion</span>{/if}
+      </div>
+      <div class="grid" role="radiogroup" aria-label="Animated backgrounds">
+        {#each ANIMATED_BACKGROUNDS as id (id)}
+          <label class="thumb" onpointerenter={() => hover(id, true)} onpointerleave={() => hover(id, false)}>
+            <input type="radio" name="background" value={id} checked={background === id} onchange={() => pick(id)} />
+            <span class="pic bg-{id}" aria-hidden="true">
+              <canvas width="208" height="128" use:thumb={id} class:hidden={!thumbsOk}></canvas>
+              <span class="tick"><Glyph name="check" size={14} /></span>
+            </span>
+            <span class="cap">{LABELS[id]}</span>
           </label>
         {/each}
       </div>
-    </fieldset>
+
+      <div class="group-title"><span>Gradients and patterns</span></div>
+      <div class="grid" role="radiogroup" aria-label="Gradients and patterns">
+        {#each ['none', ...STATIC_BACKGROUNDS] as const as id (id)}
+          <label class="thumb">
+            <input type="radio" name="background" value={id} checked={background === id} onchange={() => pick(id)} />
+            <span class="pic bg-{id}" aria-hidden="true"><span class="tick"><Glyph name="check" size={14} /></span></span>
+            <span class="cap">{LABELS[id]}</span>
+          </label>
+        {/each}
+      </div>
+
+      <div class="group-title"><span>Your image</span></div>
+      {#if isPrivate}
+        <p class="note">Images can’t be added or changed in a private window.</p>
+      {:else}
+        <div class="image-row">
+          {#if wallpaper}
+            <label class="thumb">
+              <input type="radio" name="background" value="image" checked={background === 'image'} onchange={() => pick('image')} />
+              <span class="pic" aria-hidden="true">
+                <img src={wallpaper} alt="" />
+                <span class="tick"><Glyph name="check" size={14} /></span>
+              </span>
+              <span class="cap">Your image</span>
+            </label>
+          {/if}
+          <div class="image-actions">
+            <button type="button" class="btn" disabled={busy} onclick={() => fileInput?.click()}>
+              <Glyph name="image" size={16} />{busy ? 'Saving…' : wallpaper ? 'Replace image…' : 'Choose image…'}
+            </button>
+            {#if wallpaper}
+              <button type="button" class="link" disabled={busy} onclick={removeImage}>Remove</button>
+            {/if}
+            <input
+              bind:this={fileInput}
+              class="file"
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/avif,image/gif,image/bmp"
+              tabindex="-1"
+              aria-hidden="true"
+              onchange={chooseFile}
+            />
+          </div>
+        </div>
+        {#if imageError}<p class="error" role="alert">{imageError}</p>{/if}
+        <p class="note">Stays on this device, in your profile (up to 25 MB).</p>
+      {/if}
+    </section>
+
+    {#if background !== 'none'}
+      <section aria-labelledby="sec-adjust">
+        <h3 id="sec-adjust">Adjust background</h3>
+        {@render slider('Dim', config.backdrop.dim, 0, DIM_MAX, percent, 'dim')}
+        {#if detailed}
+          {@render slider('Blur', config.backdrop.blur, 0, BLUR_MAX, (v) => (v ? `${v} px` : 'Off'), 'blur')}
+        {/if}
+        {@render slider('Brightness', config.backdrop.brightness, BRIGHTNESS_MIN, BRIGHTNESS_MAX, percent, 'brightness')}
+        {#if animated}
+          {@render segmented(
+            'Motion',
+            'motion',
+            [['normal', 'Normal'], ['slow', 'Slow'], ['off', 'Still']] as const,
+            config.backdrop.motion,
+            (v) => onChange({ backdrop: { motion: v } }),
+          )}
+        {/if}
+        {@render segmented(
+          'Text',
+          'text',
+          [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']] as const,
+          config.backdrop.text,
+          (v) => onChange({ backdrop: { text: v } }),
+        )}
+      </section>
+    {/if}
 
     {#if style !== 'minimal'}
-      <fieldset>
-        <legend>Shortcuts</legend>
-        <label class="check">
-          <input type="checkbox" checked={tiles.shortcuts} onchange={(e) => tweak({ shortcuts: e.currentTarget.checked })} />
-          Show shortcuts
-        </label>
-        <label class="check">
-          <input
-            type="checkbox"
-            checked={tiles.topSites}
-            disabled={!tiles.shortcuts}
-            onchange={(e) => tweak({ topSites: e.currentTarget.checked })}
-          />
-          Fill with most visited sites
-        </label>
-        <div class="row" role="radiogroup" aria-label="Rows">
-          <span class="row-label">Rows</span>
-          <div class="segmented">
-            {#each [1, 2, 3, 4] as n (n)}
-              <label>
-                <input type="radio" name="rows" value={n} checked={tiles.rows === n} disabled={!tiles.shortcuts} onchange={() => tweak({ rows: n })} />
-                <span>{n}</span>
-              </label>
-            {/each}
-          </div>
-        </div>
-        <div class="row" role="radiogroup" aria-label="Density">
-          <span class="row-label">Density</span>
-          <div class="segmented">
-            {#each ['comfortable', 'compact'] as d (d)}
-              <label>
-                <input
-                  type="radio"
-                  name="density"
-                  value={d}
-                  checked={tiles.density === d}
-                  disabled={!tiles.shortcuts}
-                  onchange={() => tweak({ density: d })}
-                />
-                <span>{d === 'compact' ? 'Compact' : 'Comfortable'}</span>
-              </label>
-            {/each}
-          </div>
-        </div>
-      </fieldset>
+      <section aria-labelledby="sec-tiles">
+        <h3 id="sec-tiles">Shortcuts</h3>
+        {@render toggle('Show shortcuts', tiles.shortcuts, (v) => tweak({ shortcuts: v }))}
+        {@render toggle('Fill with most visited sites', tiles.topSites, (v) => tweak({ topSites: v }), !tiles.shortcuts)}
+        {@render toggle('Show names', config.tiles.labels, (v) => onChange({ tiles: { labels: v } }), !tiles.shortcuts)}
+        {@render segmented('Rows', 'rows', [[1, '1'], [2, '2'], [3, '3'], [4, '4']] as const, tiles.rows, (v) => tweak({ rows: v }), !tiles.shortcuts)}
+        {@render segmented(
+          'Density',
+          'density',
+          [['comfortable', 'Comfortable'], ['compact', 'Compact']] as const,
+          tiles.density,
+          (v) => tweak({ density: v }),
+          !tiles.shortcuts,
+        )}
+        {@render segmented(
+          'Shape',
+          'shape',
+          [['rounded', 'Rounded'], ['square', 'Square'], ['circle', 'Circle']] as const,
+          config.tiles.shape,
+          (v) => onChange({ tiles: { shape: v } }),
+          !tiles.shortcuts,
+        )}
+      </section>
     {/if}
 
     {#if style === 'clock'}
-      <fieldset>
-        <legend>Clock</legend>
-        <label class="check">
-          <input type="checkbox" checked={config.clock24h} onchange={(e) => onChange({ clock24h: e.currentTarget.checked })} />
-          24-hour time
-        </label>
-        <label class="check">
-          <input type="checkbox" checked={config.clock.seconds} onchange={(e) => tweak({ seconds: e.currentTarget.checked })} />
-          Show seconds
-        </label>
-        <label class="check">
-          <input type="checkbox" checked={config.clock.greeting} onchange={(e) => tweak({ greeting: e.currentTarget.checked })} />
-          Show greeting
-        </label>
+      <section aria-labelledby="sec-clock">
+        <h3 id="sec-clock">Clock</h3>
+        {@render toggle('24-hour time', config.clock24h, (v) => onChange({ clock24h: v }))}
+        {@render toggle('Show seconds', config.clock.seconds, (v) => tweak({ seconds: v }))}
+        {@render segmented(
+          'Weight',
+          'weight',
+          [['thin', 'Thin'], ['light', 'Light'], ['regular', 'Regular'], ['bold', 'Bold']] as const,
+          config.clock.weight,
+          (v) => tweak({ weight: v }),
+        )}
+        {@render segmented(
+          'Size',
+          'size',
+          [['small', 'S'], ['medium', 'M'], ['large', 'L']] as const,
+          config.clock.size,
+          (v) => tweak({ size: v }),
+        )}
+        {@render toggle('Show greeting', config.clock.greeting, (v) => tweak({ greeting: v }))}
         <label class="text">
           <span>Your name (optional)</span>
           <input
@@ -160,18 +440,503 @@
             oninput={nameInput}
           />
         </label>
-      </fieldset>
+      </section>
     {/if}
 
-    {#if style !== 'minimal' && widgets}
-      <fieldset>
-        <legend>Widgets</legend>
-        <label class="check">
-          <input type="checkbox" checked={config.recentlyClosed} onchange={(e) => onChange({ recentlyClosed: e.currentTarget.checked })} />
-          Recently closed
-        </label>
-      </fieldset>
+    {#if style !== 'minimal'}
+      <section aria-labelledby="sec-widgets">
+        <h3 id="sec-widgets">Widgets</h3>
+        {#if widgets}
+          {@render toggle('Recently closed', config.recentlyClosed, (v) => onChange({ recentlyClosed: v }))}
+        {/if}
+        {@render toggle('Today’s focus', config.widgets.focus, (v) => onChange({ widgets: { focus: v } }))}
+        {@render toggle('Quote of the day', config.widgets.quote, (v) => onChange({ widgets: { quote: v } }))}
+        <p class="note">Everything here runs on this device; nothing is fetched.</p>
+      </section>
     {/if}
+
+    <footer>
+      <button type="button" class="link" onclick={resetLook}>Reset appearance</button>
+    </footer>
   </div>
 </dialog>
 
+<style>
+  .panel {
+    position: fixed;
+    inset: 0 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    width: min(384px, 100vw);
+    max-width: none;
+    height: 100vh;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    border-left: var(--border-w) solid var(--border);
+    background: var(--surface);
+    color: var(--text-primary);
+    box-shadow: -16px 0 48px rgb(19 18 26 / 0.16);
+    animation: slide-in 0.22s var(--ease-standard);
+  }
+  .panel::backdrop {
+    background: transparent;
+  }
+  @keyframes slide-in {
+    from {
+      transform: translateX(24px);
+      opacity: 0;
+    }
+  }
+  header {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--space-4) var(--space-4) var(--space-3) var(--space-5);
+    border-bottom: var(--border-w) solid var(--border);
+  }
+  h2 {
+    margin: 0;
+    font-size: var(--text-lg);
+    font-weight: var(--weight-semibold);
+  }
+  .body {
+    flex: 1;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0 var(--space-5) var(--space-6);
+    scrollbar-gutter: stable;
+  }
+  section {
+    display: grid;
+    gap: var(--space-2);
+    padding: var(--space-5) 0;
+    border-bottom: var(--border-w) solid var(--border);
+  }
+  h3 {
+    margin: 0 0 var(--space-1);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+  }
+  .icon {
+    display: grid;
+    place-items: center;
+    width: var(--icon-button);
+    height: var(--icon-button);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-md);
+    background: none;
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+  .icon:hover {
+    background: var(--surface-hover);
+    color: var(--text-primary);
+  }
+  input[type='radio'],
+  input[type='checkbox'],
+  input[type='range'] {
+    accent-color: var(--accent);
+  }
+
+  /* Style cards: the native radio stays (keyboard: arrow keys) but is visually hidden. */
+  .styles {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: var(--space-2);
+    margin-bottom: var(--space-2);
+  }
+  .style-card,
+  .thumb {
+    position: relative;
+    display: grid;
+    justify-items: center;
+    gap: var(--space-1);
+    min-width: 0;
+    font-size: var(--text-sm);
+    cursor: pointer;
+  }
+  .style-card input,
+  .thumb input,
+  .segmented input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .preview {
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 4px;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    border: var(--border-w) solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    background: var(--bg);
+    transition: border-color var(--motion-micro) var(--ease-standard);
+  }
+  .preview i {
+    display: block;
+    border-radius: 2px;
+    background: var(--text-disabled);
+  }
+  .p-search i:nth-child(1) {
+    width: 44px;
+    height: 7px;
+    border-radius: 4px;
+  }
+  .p-search i:nth-child(2),
+  .p-search i:nth-child(3) {
+    width: 36px;
+    height: 5px;
+    background: var(--border-strong);
+  }
+  /* A tiny Fold mark: both bars stacked in one grid cell (geometry of branding/icon-fold-flat.svg). */
+  .p-minimal i {
+    grid-area: 1 / 1;
+    width: 19px;
+    height: 16px;
+  }
+  .p-minimal i:nth-child(1) {
+    background: var(--fold-front);
+    clip-path: polygon(0 0, 28.7% 0, 64.3% 100%, 35.6% 100%);
+  }
+  .p-minimal i:nth-child(2) {
+    background: var(--fold-back);
+    clip-path: polygon(71.3% 0, 100% 0, 66.9% 93%, 52.5% 52.7%);
+  }
+  .p-minimal i:nth-child(3) {
+    display: none;
+  }
+  .p-clock {
+    background: linear-gradient(160deg, #2b2566, #4b3fd1 60%, #7a5ad6);
+  }
+  .p-clock i:nth-child(1) {
+    width: 30px;
+    height: 10px;
+    background: rgb(255 255 255 / 0.85);
+  }
+  .p-clock i:nth-child(2) {
+    width: 20px;
+    height: 4px;
+    background: rgb(255 255 255 / 0.5);
+  }
+  .p-clock i:nth-child(3) {
+    width: 36px;
+    height: 5px;
+    background: rgb(255 255 255 / 0.3);
+  }
+  .style-card:hover .preview {
+    border-color: var(--text-disabled);
+  }
+  .style-card input:checked + .preview {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+  .style-card input:focus-visible + .preview,
+  .thumb input:focus-visible + .pic,
+  .segmented input:focus-visible + span {
+    outline: var(--focus-w) solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  /* Background thumbnails: 16:10 previews of the real thing. */
+  .group-title {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
+  }
+  .hint {
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-regular);
+    text-align: right;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: var(--space-3) var(--space-2);
+  }
+  .pic {
+    position: relative;
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    overflow: hidden;
+    border-radius: var(--radius-lg);
+    box-shadow: inset 0 0 0 1px rgb(19 18 26 / 0.1);
+    transition:
+      transform var(--motion-micro) var(--ease-standard),
+      box-shadow var(--motion-micro) var(--ease-standard);
+  }
+  .pic.bg-none {
+    background: linear-gradient(135deg, var(--bg) 48%, var(--border-strong) 48% 52%, var(--bg) 52%);
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+  .pic canvas,
+  .pic img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .pic canvas.hidden {
+    display: none;
+  }
+  .thumb:hover .pic {
+    transform: translateY(-1px);
+    box-shadow:
+      inset 0 0 0 1px rgb(19 18 26 / 0.1),
+      0 6px 16px rgb(19 18 26 / 0.18);
+  }
+  .thumb input:checked + .pic {
+    box-shadow:
+      0 0 0 2px var(--surface),
+      0 0 0 4px var(--accent);
+  }
+  .tick {
+    position: absolute;
+    right: 5px;
+    bottom: 5px;
+    display: none;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: var(--radius-full);
+    background: var(--accent);
+    color: var(--accent-text);
+    box-shadow: 0 1px 4px rgb(0 0 0 / 0.3);
+  }
+  .thumb input:checked + .pic .tick {
+    display: grid;
+  }
+  .cap {
+    max-width: 100%;
+    overflow: hidden;
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .thumb input:checked ~ .cap {
+    color: var(--text-primary);
+    font-weight: var(--weight-medium);
+  }
+
+  .image-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+  .image-row .thumb {
+    flex: none;
+    width: calc((100% - 2 * var(--space-2)) / 3);
+  }
+  .image-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .file {
+    display: none;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    height: var(--control-h);
+    padding: 0 var(--space-3);
+    border: var(--border-w) solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--text-primary);
+    font-size: var(--text-md);
+    cursor: pointer;
+  }
+  .btn:hover:not(:disabled) {
+    background: var(--surface-hover);
+  }
+  .link {
+    height: var(--control-h);
+    padding: 0 var(--space-2);
+    border: 0;
+    border-radius: var(--radius-md);
+    background: none;
+    color: var(--accent);
+    font-size: var(--text-md);
+    cursor: pointer;
+  }
+  .link:hover:not(:disabled) {
+    background: var(--surface-hover);
+  }
+  .btn:disabled,
+  .link:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .note {
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
+  }
+  .error {
+    margin: 0;
+    color: var(--warning);
+    font-size: var(--text-sm);
+  }
+
+  /* Rows: label left, control right. */
+  .check {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    min-height: var(--hit-min);
+    font-size: var(--text-md);
+    cursor: pointer;
+  }
+  .check:has(input:disabled) {
+    color: var(--text-disabled);
+    cursor: default;
+  }
+  /* A switch drawn on the native checkbox (keyboard and screen readers keep working). */
+  .check input {
+    position: relative;
+    flex: none;
+    width: 34px;
+    height: 20px;
+    margin: 0;
+    border-radius: var(--radius-full);
+    background: var(--border-strong);
+    appearance: none;
+    cursor: inherit;
+    transition: background-color var(--motion-micro) var(--ease-standard);
+  }
+  .check input::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+    transition: transform var(--motion-micro) var(--ease-standard);
+  }
+  .check input:checked {
+    background: var(--accent);
+  }
+  .check input:checked::after {
+    transform: translateX(14px);
+  }
+  .check input:disabled {
+    opacity: 0.45;
+  }
+  .check input:focus-visible {
+    outline: var(--focus-w) solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    min-height: var(--hit-min);
+    font-size: var(--text-md);
+  }
+  .row-label.off {
+    color: var(--text-disabled);
+  }
+  .segmented {
+    display: flex;
+    padding: 2px;
+    border-radius: var(--radius-md);
+    background: var(--surface-hover);
+  }
+  .segmented label {
+    position: relative;
+    cursor: pointer;
+  }
+  .segmented span {
+    display: grid;
+    place-items: center;
+    min-width: 28px;
+    height: 26px;
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-sm);
+    font-size: var(--text-sm);
+    transition: background-color var(--motion-micro) var(--ease-standard);
+  }
+  .segmented input:checked + span {
+    background: var(--surface);
+    box-shadow: 0 1px 2px rgb(19 18 26 / 0.12);
+    font-weight: var(--weight-medium);
+  }
+  .segmented input:disabled + span {
+    color: var(--text-disabled);
+    cursor: default;
+  }
+  .slider {
+    display: grid;
+    gap: 2px;
+    font-size: var(--text-md);
+  }
+  .slider-head {
+    display: flex;
+    justify-content: space-between;
+  }
+  output {
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
+  }
+  .slider input {
+    width: 100%;
+    margin: 0;
+  }
+  .text {
+    display: grid;
+    gap: var(--space-1);
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+  }
+  .text input {
+    height: var(--control-h);
+    padding: 0 var(--space-3);
+    border: var(--border-w) solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--bg);
+    color: var(--text-primary);
+    font-size: var(--text-md);
+  }
+  .text input:disabled {
+    opacity: 0.5;
+  }
+  footer {
+    display: flex;
+    justify-content: flex-start;
+    padding-top: var(--space-4);
+  }
+  footer .link {
+    margin-left: calc(-1 * var(--space-2));
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .panel {
+      animation: none;
+    }
+  }
+</style>

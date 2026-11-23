@@ -3,30 +3,9 @@
 // features (history.*, session.*) may not exist yet (404): callers treat a rejection as "hide that section".
 // Contracts: docs/bridge/newtab.md (and history.md / session.md once those features land).
 import { connectPage, type PageEvent } from '../../lib/page-bridge';
+import { int, isObj, oneOf, str, wallpaperUrl } from './config';
 
-export type Style = 'search' | 'minimal' | 'clock';
-export type Density = 'comfortable' | 'compact';
-export const STYLES: readonly Style[] = ['search', 'minimal', 'clock'];
-export const BACKGROUNDS = ['none', 'dusk', 'ocean', 'forest', 'ember', 'graphite'] as const;
-export type Background = (typeof BACKGROUNDS)[number];
-
-export interface TileTweaks {
-  rows: number;
-  density: Density;
-  shortcuts: boolean;
-  topSites: boolean;
-  background: Background;
-}
-
-export interface Config {
-  style: Style;
-  clock24h: boolean;
-  greetingName: string;
-  recentlyClosed: boolean;
-  search: TileTweaks;
-  minimal: { background: Background };
-  clock: TileTweaks & { seconds: boolean; greeting: boolean };
-}
+export * from './config';
 
 export interface Shortcut {
   id: number;
@@ -55,37 +34,9 @@ export interface ClosedItem {
   closedAt: number;
 }
 
-export const MAX_SHORTCUTS = 24;
-
-export function defaultConfig(): Config {
-  const tiles = (rows: number, background: Background): TileTweaks => ({
-    rows,
-    density: 'comfortable',
-    shortcuts: true,
-    topSites: true,
-    background,
-  });
-  return {
-    style: 'search',
-    clock24h: true,
-    greetingName: '',
-    recentlyClosed: false,
-    search: tiles(2, 'none'),
-    minimal: { background: 'none' },
-    clock: { ...tiles(1, 'dusk'), seconds: false, greeting: true },
-  };
-}
-
-// ---------------------------------------------------------------------------------------------------------
-// Validation helpers
-
 type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
-const str = (v: unknown, max: number): string | null => (typeof v === 'string' ? v.slice(0, max) : null);
-const int = (v: unknown, min: number, max: number): number | null =>
-  typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? v : null;
-const oneOf = <T extends string>(v: unknown, choices: readonly T[]): T | null =>
-  typeof v === 'string' && (choices as readonly string[]).includes(v) ? (v as T) : null;
+
+export const MAX_SHORTCUTS = 24;
 
 /** http(s) URLs only; anything else is not shown as a tile or link. */
 export function httpUrl(v: unknown): string | null {
@@ -96,39 +47,6 @@ export function httpUrl(v: unknown): string | null {
   } catch {
     return null;
   }
-}
-
-function tweaks<T extends TileTweaks>(raw: unknown, base: T): T {
-  if (!isObj(raw)) return base;
-  return {
-    ...base,
-    rows: int(raw.rows, 1, 4) ?? base.rows,
-    density: oneOf(raw.density, ['comfortable', 'compact'] as const) ?? base.density,
-    shortcuts: typeof raw.shortcuts === 'boolean' ? raw.shortcuts : base.shortcuts,
-    topSites: typeof raw.topSites === 'boolean' ? raw.topSites : base.topSites,
-    background: oneOf(raw.background, BACKGROUNDS) ?? base.background,
-  };
-}
-
-/** Merges every valid field of |raw| into the defaults. */
-export function parseConfig(raw: unknown): Config {
-  const d = defaultConfig();
-  if (!isObj(raw)) return d;
-  const clock = isObj(raw.clock) ? raw.clock : {};
-  const minimal = isObj(raw.minimal) ? raw.minimal : {};
-  return {
-    style: oneOf(raw.style, STYLES) ?? d.style,
-    clock24h: typeof raw.clock24h === 'boolean' ? raw.clock24h : d.clock24h,
-    greetingName: str(raw.greetingName, 40) ?? d.greetingName,
-    recentlyClosed: typeof raw.recentlyClosed === 'boolean' ? raw.recentlyClosed : d.recentlyClosed,
-    search: tweaks(raw.search, d.search),
-    minimal: { background: oneOf(minimal.background, BACKGROUNDS) ?? d.minimal.background },
-    clock: {
-      ...tweaks(raw.clock, d.clock),
-      seconds: typeof clock.seconds === 'boolean' ? clock.seconds : d.clock.seconds,
-      greeting: typeof clock.greeting === 'boolean' ? clock.greeting : d.clock.greeting,
-    },
-  };
 }
 
 function parseList<T>(raw: unknown, max: number, item: (v: Obj) => T | null): T[] | null {
@@ -206,6 +124,12 @@ export function errorText(e: unknown): string {
   return String(e);
 }
 
+/** The user's own background image (newtab.getWallpaper) as a checked data: URL, or null if none is stored. */
+export async function loadWallpaper(): Promise<string | null> {
+  const reply = await call('newtab.getWallpaper');
+  return isObj(reply) ? wallpaperUrl(reply.image) : null;
+}
+
 /** Opens |url|: in this tab, or in a background tab (middle-click, Ctrl/Cmd+click). */
 export function openUrl(url: string, background: boolean): Promise<unknown> {
   return background ? call('tabs.new', { url, background: true }) : call('nav.go', { text: url });
@@ -236,30 +160,6 @@ export function tint(key: string): number {
   let h = 0;
   for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) | 0;
   return Math.abs(h) % 6;
-}
-
-// ---------------------------------------------------------------------------------------------------------
-// Config patches (newtab.setConfig takes any subset of the Config shape)
-
-export interface ConfigPatch {
-  style?: Style;
-  clock24h?: boolean;
-  greetingName?: string;
-  recentlyClosed?: boolean;
-  search?: Partial<TileTweaks>;
-  minimal?: Partial<Config['minimal']>;
-  clock?: Partial<Config['clock']>;
-}
-
-/** Local (optimistic) application of a patch. */
-export function applyPatch(config: Config, patch: ConfigPatch): Config {
-  return {
-    ...config,
-    ...patch,
-    search: { ...config.search, ...patch.search },
-    minimal: { ...config.minimal, ...patch.minimal },
-    clock: { ...config.clock, ...patch.clock },
-  };
 }
 
 /** Same page for de-duplication: ignores a trailing slash and "www.". */

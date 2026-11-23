@@ -22,8 +22,19 @@ const config: Args = {
     background: 'dusk',
     seconds: false,
     greeting: true,
+    weight: 'light',
+    size: 'large',
   },
+  layout: { align: 'top', searchBox: 'solid' },
+  backdrop: { dim: 0, blur: 0, brightness: 100, motion: 'normal', text: 'auto', imageTone: 'dark' },
+  tiles: { shape: 'rounded', labels: true },
+  widgets: { focus: false, quote: false },
+  focus: { text: '', done: false, day: 0 },
 };
+
+// newtab.setWallpaper chunks being received, and the stored image (base64, no data: prefix).
+let upload = { token: '', parts: [] as string[] };
+let wallpaper: string | null = null;
 
 let nextId = 1;
 const shortcuts: { id: number; title: string; url: string }[] =
@@ -108,6 +119,21 @@ export async function devMock(cmd: string, args: Args): Promise<unknown> {
       return structuredClone(config);
     case 'newtab.setConfig':
       return setConfig(cmd, args);
+    case 'newtab.getWallpaper':
+      return { image: wallpaper ? `data:image/webp;base64,${wallpaper}` : null, bytes: wallpaper ? Math.floor((wallpaper.length * 3) / 4) : 0 };
+    case 'newtab.setWallpaper': {
+      if (args.token !== upload.token) upload = { token: String(args.token), parts: [] };
+      upload.parts[Number(args.part)] = String(args.data);
+      if (Number(args.part) === Number(args.parts) - 1) {
+        wallpaper = upload.parts.join('');
+        upload = { token: '', parts: [] };
+        return { ok: true, complete: true, bytes: Math.floor((wallpaper.length * 3) / 4) };
+      }
+      return { ok: true, complete: false };
+    }
+    case 'newtab.clearWallpaper':
+      wallpaper = null;
+      return { ok: true };
     case 'newtab.listShortcuts':
       return list();
     case 'newtab.addShortcut': {

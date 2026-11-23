@@ -5,8 +5,11 @@
 //   newtab.getConfig / setConfig            sidebar, veyra://newtab, veyra://settings
 //   newtab.listShortcuts / addShortcut / updateShortcut /
 //   removeShortcut / moveShortcut           sidebar, veyra://newtab
-//   event newtab.changed {what: "config"|"shortcuts"}
-// Covers: NTP-001 (local data only), NTP-003, NTP-004 (widget toggle)
+//   newtab.getWallpaper / setWallpaper /
+//   clearWallpaper                          veyra://newtab (set/clear: not
+//                                           from private windows)
+//   event newtab.changed {what: "config"|"shortcuts"|"wallpaper"}
+// Covers: NTP-001 (local data only), NTP-003, NTP-004 (widget toggles)
 
 #pragma once
 
@@ -14,6 +17,7 @@
 #include <string_view>
 
 #include "app/features/feature.h"
+#include "app/features/newtab/core/wallpaper.h"
 #include "app/services/db/db_worker.h"
 
 namespace veyra {
@@ -39,11 +43,17 @@ class NewtabFeature : public Feature {
   void UpdateShortcut(const BridgeRequest& request, BridgeCallback callback);
   void RemoveShortcut(const BridgeRequest& request, BridgeCallback callback);
   void MoveShortcut(const BridgeRequest& request, BridgeCallback callback);
+  void GetWallpaper(BridgeCallback callback);
+  void SetWallpaper(const BridgeRequest& request, BridgeCallback callback);
+  void ClearWallpaper(const BridgeRequest& request, BridgeCallback callback);
   // Broadcasts newtab.changed {what} (UI thread).
   void NotifyChanged(const char* what);
 
   FeatureHost* host_ = nullptr;
   std::unique_ptr<db::DbWorker> worker_;
+  // The image upload in progress (UI thread; one at a time, a new token
+  // replaces it).
+  newtab::WallpaperUpload upload_;
   // Expires at Shutdown(): replies posted back from the worker after that no
   // longer touch the feature.
   std::shared_ptr<int> alive_ = std::make_shared<int>(0);

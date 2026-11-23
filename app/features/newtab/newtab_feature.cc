@@ -7,6 +7,7 @@
 #include "app/features/newtab/core/newtab_config.h"
 #include "app/features/newtab/core/newtab_store.h"
 #include "app/features/newtab/core/shortcut_url.h"
+#include "app/features/newtab/core/wallpaper.h"
 #include "include/base/cef_logging.h"
 
 namespace veyra {
@@ -29,7 +30,8 @@ bool IsPageCommand(std::string_view cmd) {
   return cmd == "newtab.getConfig" || cmd == "newtab.setConfig" ||
          cmd == "newtab.listShortcuts" || cmd == "newtab.addShortcut" ||
          cmd == "newtab.updateShortcut" || cmd == "newtab.removeShortcut" ||
-         cmd == "newtab.moveShortcut";
+         cmd == "newtab.moveShortcut" || cmd == "newtab.getWallpaper" ||
+         cmd == "newtab.setWallpaper" || cmd == "newtab.clearWallpaper";
 }
 
 CefRefPtr<CefDictionaryValue> ConfigToDict(const Config& config) {
@@ -250,6 +252,12 @@ void NewtabFeature::HandleCommand(const BridgeRequest& request,
     RemoveShortcut(request, callback);
   } else if (cmd == "newtab.moveShortcut") {
     MoveShortcut(request, callback);
+  } else if (cmd == "newtab.getWallpaper") {
+    GetWallpaper(callback);
+  } else if (cmd == "newtab.setWallpaper") {
+    SetWallpaper(request, callback);
+  } else if (cmd == "newtab.clearWallpaper") {
+    ClearWallpaper(request, callback);
   } else {
     ReplyError(callback, 404, "unknown command");
   }
@@ -411,6 +419,97 @@ void NewtabFeature::MoveShortcut(const BridgeRequest& request,
       }
       ReplyDictionary(callback, ShortcutListToDict(list));
       if (!alive.expired()) NotifyChanged("shortcuts");
+    });
+  });
+}
+
+void NewtabFeature::GetWallpaper(BridgeCallback callback) {
+  worker_->Post([callback](db::Database& db) {
+    std::optional<newtab::Wallpaper> w = newtab::LoadWallpaper(db);
+    PostToUi([callback, w = std::move(w)] {
+      CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
+      if (w) {
+        out->SetString("image", "data:" + w->mime + ";base64," + w->base64);
+        out->SetInt("bytes", static_cast<int>(w->base64.size() / 4 * 3));
+      } else {
+        out->SetNull("image");
+        out->SetInt("bytes", 0);
+      }
+      ReplyDictionary(callback, out);
+    });
+  });
+}
+
+// {token, part, parts, mime?, data}: one chunk of the base64 image. The last
+// chunk stores it (all chunks are validated, the image by its signature).
+void NewtabFeature::SetWallpaper(const BridgeRequest& request,
+                                 BridgeCallback callback) {
+  // INC-001: a private window never writes to the profile.
+  if (request.is_private) {
+    ReplyError(callback, 403, "not available in private windows");
+    return;
+  }
+  const auto& args = request.args;
+  if (args->GetType("token") != VTYPE_STRING || args->GetType("part") != VTYPE_INT ||
+      args->GetType("parts") != VTYPE_INT || args->GetType("data") != VTYPE_STRING) {
+    ReplyError(callback, 400,
+               "expected {token: string, part: integer, parts: integer, data: string}");
+    return;
+  }
+  const std::string token = args->GetString("token").ToString();
+  const std::string data = args->GetString("data").ToString();
+  std::string error;
+  const auto status = upload_.Add(token, args->GetInt("part"), args->GetInt("parts"),
+                                  data, &error);
+  if (status == newtab::WallpaperUpload::Status::kInvalid) {
+    ReplyError(callback, 400, error);
+    return;
+  }
+  if (status == newtab::WallpaperUpload::Status::kPartial) {
+    CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
+    out->SetBool("ok", true);
+    out->SetBool("complete", false);
+    ReplyDictionary(callback, out);
+    return;
+  }
+  const std::string mime = upload_.mime();
+  const size_t bytes = upload_.bytes();
+  std::weak_ptr<int> alive = alive_;
+  worker_->Post([this, alive, callback, mime, bytes,
+                 base64 = upload_.TakeData()](db::Database& db) {
+    const bool ok = newtab::SaveWallpaper(db, mime, base64);
+    PostToUi([this, alive, callback, ok, bytes] {
+      if (!ok) {
+        ReplyError(callback, 500, "storage error");
+        return;
+      }
+      CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
+      out->SetBool("ok", true);
+      out->SetBool("complete", true);
+      out->SetInt("bytes", static_cast<int>(bytes));
+      ReplyDictionary(callback, out);
+      if (!alive.expired()) NotifyChanged("wallpaper");
+    });
+  });
+}
+
+void NewtabFeature::ClearWallpaper(const BridgeRequest& request,
+                                   BridgeCallback callback) {
+  if (request.is_private) {
+    ReplyError(callback, 403, "not available in private windows");
+    return;
+  }
+  upload_.Reset();
+  std::weak_ptr<int> alive = alive_;
+  worker_->Post([this, alive, callback](db::Database& db) {
+    const bool ok = newtab::ClearWallpaper(db);
+    PostToUi([this, alive, callback, ok] {
+      if (!ok) {
+        ReplyError(callback, 500, "storage error");
+        return;
+      }
+      ReplyOk(callback);
+      if (!alive.expired()) NotifyChanged("wallpaper");
     });
   });
 }
