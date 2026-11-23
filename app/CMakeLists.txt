@@ -14,6 +14,8 @@ set(VEYRA_CORE_SRCS
   core/extension_popup.h
   core/extension_registry.cc
   core/extension_registry.h
+  core/gpu_crashes.cc
+  core/gpu_crashes.h
   core/internal_pages.cc
   core/internal_pages.h
   core/omnibox_selftest.cc

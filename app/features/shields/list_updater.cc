@@ -14,9 +14,33 @@
 #include "include/cef_urlrequest.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "include/wrapper/cef_helpers.h"
+#include "veyra_build_config.h"
+
+#if VEYRA_TEST_HOOKS
+#include "app/core/test_fixtures.h"
+#include "include/cef_command_line.h"
+#endif
 
 namespace veyra {
 namespace {
+
+// REL-004 test hook (test builds only): --veyra-test-shields-list-url=fixtures
+// fetches every list from a path the loopback fixture server answers with
+// 404 (no internet), so a failing update can be checked end to end
+// (app/core/reliability_selftest.cc). Empty: the real list URL.
+std::string TestListUrl(std::string_view id) {
+#if VEYRA_TEST_HOOKS
+  CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
+  if (cl && cl->GetSwitchValue("veyra-test-shields-list-url").ToString() == "fixtures") {
+    std::string base = test_fixtures::BaseUrl();
+    // Server not up (yet): a closed loopback port, also a failure.
+    if (base.empty()) base = "http://127.0.0.1:1";
+    return base + "/no-such-list/" + std::string(id);
+  }
+#endif
+  (void)id;
+  return std::string();
+}
 
 // The timer wakes up at least this often to re-evaluate NextCheckDelay (the
 // settings may change; the machine may sleep).
@@ -133,7 +157,8 @@ void ListUpdater::FetchNext() {
     auto it = state.lists.find(spec.id);
     if (it != state.lists.end() && !it->second.enabled) continue;
     CefRefPtr<CefRequest> request = CefRequest::Create();
-    request->SetURL(std::string(spec.url));
+    const std::string test_url = TestListUrl(spec.id);
+    request->SetURL(test_url.empty() ? std::string(spec.url) : test_url);
     request->SetMethod("GET");
     CefRequest::HeaderMap headers;
     if (it != state.lists.end()) {

@@ -1,5 +1,5 @@
 // Data layer of the System section of veyra://settings/#system (lazily loaded with SystemSection.svelte). Contract:
-// docs/bridge/reliability.md (REL-002, REL-003, REL-005, REL-007, REL-009, SES-010). Every reply is untrusted input and
+// docs/bridge/reliability.md (REL-002, REL-003, REL-005, REL-007, REL-009, SES-005, SES-010). Every reply is untrusted input and
 // is validated here.
 import { api } from './api';
 
@@ -34,6 +34,8 @@ export interface SystemStatus {
   diskFull: boolean;
   crashes: { enabled: boolean; count: number; newestMs: number; sizeBytes: number };
   logBytes: number;
+  /** SES-005, app-wide: the saved choice (next start), this run's state, GPU process restarts this run. */
+  gpu: { enabled: boolean; activeThisRun: boolean; restartRequired: boolean; crashesThisRun: number };
 }
 
 type Obj = Record<string, unknown>;
@@ -67,6 +69,7 @@ function parseDb(v: unknown): DbInfo | null {
 export function parseStatus(v: unknown): SystemStatus {
   if (!isObj(v) || !Array.isArray(v.databases)) throw new Error('malformed status');
   const c = isObj(v.crashReports) ? v.crashReports : {};
+  const g = isObj(v.hardwareAcceleration) ? v.hardwareAcceleration : {};
   return {
     databases: v.databases.map(parseDb).filter((d): d is DbInfo => d !== null).slice(0, 50),
     lastCheckMs: num(v.lastCheckMs),
@@ -76,6 +79,12 @@ export function parseStatus(v: unknown): SystemStatus {
     diskFull: v.diskFull === true,
     crashes: { enabled: c.enabled !== false, count: num(c.count), newestMs: num(c.newestMs), sizeBytes: num(c.sizeBytes) },
     logBytes: isObj(v.logs) ? num(v.logs.sizeBytes) : 0,
+    gpu: {
+      enabled: g.enabled !== false,
+      activeThisRun: g.activeThisRun !== false,
+      restartRequired: g.restartRequired === true,
+      crashesThisRun: num(g.crashesThisRun),
+    },
   };
 }
 
@@ -85,6 +94,7 @@ export const system = {
   restore: (db: string, backup: string) => api.call('reliability.restore', { db, backup }),
   cancelRestore: (db: string) => api.call('reliability.cancelRestore', { db }),
   openFolder: (folder: 'backups' | 'crashes' | 'logs') => api.call('reliability.openFolder', { folder }),
+  setHardwareAcceleration: (enabled: boolean) => api.call('reliability.setHardwareAcceleration', { enabled }),
 };
 
 /** "1.2 MB", "340 KB". */

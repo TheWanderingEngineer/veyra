@@ -12,12 +12,21 @@
 //            notice, Wait asks again later, Close page shows the crashed
 //            page (SES-006); chrome://crash -> crashed page (SES-004) and a
 //            local crash report (SES-010); chrome://gpucrash -> pages still
-//            render afterwards (SES-005).
+//            render afterwards and the restart is counted; two more GPU
+//            crashes -> the notice offers turning hardware acceleration
+//            off, its button saves that (SES-005); a Shields list update
+//            that fails (404 from the loopback fixture server,
+//            --veyra-test-shields-list-url=fixtures) records the error for
+//            the Shields settings only, keeps the engine, shows no notice
+//            and pages still load (REL-004).
 //  restored  (the script damaged bookmarks.db in between) the file was
 //            moved aside and the latest backup restored with its bookmark,
 //            and the notice says so (REL-002/005); the settings page's
-//            System section schedules a restore of history.db.
-//  applied   the scheduled restore was applied at startup.
+//            System section schedules a restore of history.db; this run
+//            started with --disable-gpu (the saved choice) and the settings
+//            bridge turns hardware acceleration back on (SES-005).
+//  applied   the scheduled restore was applied at startup; no
+//            --disable-gpu any more.
 //
 // "RELTEST <check> PASS|FAIL" and "RELTEST screenshot <name>" (the script
 // captures the window then) in the debug log; "RELTEST RESULT PASS|FAIL";
@@ -32,7 +41,12 @@
 #include <vector>
 
 #include "app/core/error_pages.h"
+#include "app/core/gpu_crashes.h"
 #include "app/core/profile_hub.h"
+#include "app/core/settings.h"
+#include "app/features/reliability/core/gpu_crashes.h"
+#include "app/features/shields/list_updater.h"
+#include "app/services/shields/shields_service.h"
 #include "app/core/veyra_app.h"
 #include "app/core/veyra_window.h"
 #include "app/platform/tab_host.h"
@@ -65,6 +79,8 @@ constexpr char kHungUrl[] =
     "addEventListener('wheel',()=>{},{passive:false});"
     "setTimeout(()=>{for(;;){}},1500)</script>";
 constexpr char kAfterGpuUrl[] = "data:text/html,<title>AfterGpu</title><h1>After GPU crash</h1>";
+constexpr char kAfterShieldsUrl[] =
+    "data:text/html,<title>AfterShields</title><h1>After a failed list update</h1>";
 
 struct RelTestState {
   bool ok = true;
@@ -73,6 +89,8 @@ struct RelTestState {
   int hung_tab = 0;
   int crash_tab = 0;
   int gpu_tab = 0;
+  int gpu_crashes = 0;  // gpu::CrashesThisRun() after the last crash.
+  int shields_tab = 0;
   int crash_reports_before = -1;
   std::vector<int> big_tabs;
   // Latest reliability.status reply (parsed), refreshed by the poll steps.
@@ -467,7 +485,111 @@ void VeyraWindow::RunReliabilityTestStep(int step) {
       // shown, hence the script's --disable-backgrounding-occluded-windows).
       Check("gpu-recovered", loaded);
       LOG(WARNING) << "RELTEST screenshot gpu";
-      return next(21, 2500);
+      t.polls = 0;
+      return next(24, 2500);
+    }
+    case 24: {
+      // SES-005: Chromium launched a new GPU process; Veyra counted it
+      // (VeyraApp::OnBeforeChildProcessLaunch, app/core/gpu_crashes.h).
+      if (gpu::CrashesThisRun() < 1 && ++t.polls < 15) return next(24, 1000);
+      Check("gpu-crash-counted", gpu::CrashesThisRun() >= 1,
+            "crashes=" + std::to_string(gpu::CrashesThisRun()));
+      Check("gpu-no-offer-after-one", !has_notice(gpu::kOfferNoticeId));
+      t.gpu_crashes = gpu::CrashesThisRun();
+      if (Tab* tab = FindTabById(t.gpu_tab); tab && tab->browser) {
+        tab->browser->GetMainFrame()->LoadURL("chrome://gpucrash");
+      }
+      t.polls = 0;
+      return next(25, 2000);
+    }
+    case 25: {
+      // Crash again until the threshold is reached (2 more real crashes).
+      const int now = gpu::CrashesThisRun();
+      if (now <= t.gpu_crashes && ++t.polls < 15) return next(25, 1000);
+      if (now <= t.gpu_crashes) {
+        Check("gpu-crash-counted-again", false, "crashes=" + std::to_string(now));
+        return next(21, 500);
+      }
+      t.gpu_crashes = now;
+      if (now < reliability::kGpuCrashOfferThreshold) {
+        if (Tab* tab = FindTabById(t.gpu_tab); tab && tab->browser) {
+          tab->browser->GetMainFrame()->LoadURL("chrome://gpucrash");
+        }
+        t.polls = 0;
+        return next(25, 2000);
+      }
+      t.polls = 0;
+      return next(26, 500);
+    }
+    case 26: {
+      if (!has_notice(gpu::kOfferNoticeId) && ++t.polls < 10) return next(26, 500);
+      Check("gpu-offer-notice", has_notice(gpu::kOfferNoticeId),
+            "crashes=" + std::to_string(gpu::CrashesThisRun()) + " " +
+                (notice_bar_ ? notice_bar_->text() : std::string()));
+      Check("gpu-offer-action",
+            notice_bar_ && notice_bar_->actions().size() == 1 &&
+                notice_bar_->actions()[0] == "Turn off hardware acceleration");
+      LOG(WARNING) << "RELTEST screenshot gpu-offer";
+      return next(27, 2500);
+    }
+    case 27:
+      OnNoticeClicked(gpu::kOfferNoticeId, 0);  // Turn off hardware acceleration.
+      t.polls = 0;
+      return next(28, 500);
+    case 28: {
+      const bool saved = !gpu::HardwareAccelerationSetting();
+      if (!saved && ++t.polls < 10) return next(28, 500);
+      Check("gpu-setting-saved",
+            saved && !reliability::ReadHardwareAccelerationEnabled(RunUserDataRoot()) &&
+                gpu::HardwareAccelerationActive());
+      Check("gpu-saved-notice", has_notice(gpu::kSavedNoticeId) && !has_notice(gpu::kOfferNoticeId),
+            notice_bar_ ? notice_bar_->text() : std::string());
+      call("reliability.status", nullptr);
+      t.polls = 0;
+      return next(29, 500);
+    }
+    case 29: {
+      if (t.status_pending && ++t.polls < 20) return next(29, 500);
+      CefRefPtr<CefDictionaryValue> hw = t.status ? t.status->GetDictionary("hardwareAcceleration") : nullptr;
+      Check("gpu-status", hw && !hw->GetBool("enabled") && hw->GetBool("activeThisRun") &&
+                              hw->GetBool("restartRequired") &&
+                              hw->GetInt("crashesThisRun") >= reliability::kGpuCrashOfferThreshold);
+      if (has_notice(gpu::kSavedNoticeId)) OnNoticeClicked(gpu::kSavedNoticeId, -1);
+      if (t.phase == "gpu") return next(21, 500);
+      // REL-004: a Shields list update that fails (the lists come from a
+      // 404 on the loopback fixture server) while the user browses.
+      shields::ShieldsService& service = shields::ShieldsService::Get();
+      Check("shields-ready", service.initialized() && service.standard_ready());
+      ListUpdater::Get().UpdateNow();
+      NewTab(kAfterShieldsUrl, /*activate=*/true);
+      t.shields_tab = tabs_.back()->id;
+      t.polls = 0;
+      return next(30, 1000);
+    }
+    case 30: {
+      shields::ShieldsService& service = shields::ShieldsService::Get();
+      bool all_failed = true;
+      int enabled = 0;
+      std::string errors;
+      for (const shields::ListInfo& l : service.Lists()) {
+        if (!l.enabled) continue;
+        ++enabled;
+        if (l.error.empty()) all_failed = false;
+        if (errors.empty()) errors = l.id + ": " + l.error;
+      }
+      if ((service.updating() || !all_failed) && ++t.polls < 30) return next(30, 1000);
+      Check("shields-update-failed", !service.updating() && enabled > 0 && all_failed, errors);
+      // The last good copy (here: the bundled lists) keeps blocking.
+      Check("shields-engine-kept", service.standard_ready());
+      // Errors show in the Shields settings only (ShieldsSection.svelte,
+      // "Last update failed"): no notice in the window.
+      std::string ids;
+      for (const WindowNotice& n : notices_) ids += " " + n.id;
+      Check("shields-no-notice", notices_.empty(), ids);
+      Tab* tab = FindTabById(t.shields_tab);
+      Check("shields-browsing-works", tab && tab->title == "AfterShields",
+            tab ? tab->title : std::string("no tab"));
+      return next(21, 500);
     }
     case 21:
       return finish();
@@ -518,7 +640,27 @@ void VeyraWindow::RunReliabilityTestStep(int step) {
       LOG(WARNING) << "RELTEST screenshot settings";
       return next(304, 3000);
     }
-    case 304:
+    case 304: {
+      // SES-005: the choice saved in main applies at this start.
+      Check("gpu-off-after-restart",
+            !gpu::HardwareAccelerationActive() && !gpu::HardwareAccelerationSetting() &&
+                CefCommandLine::GetGlobalCommandLine()->HasSwitch("disable-gpu"));
+      CefRefPtr<CefDictionaryValue> args = CefDictionaryValue::Create();
+      args->SetBool("enabled", true);
+      call("reliability.setHardwareAcceleration", args);
+      t.polls = 0;
+      return next(305, 500);
+    }
+    case 305: {
+      if (t.status_pending && ++t.polls < 20) return next(305, 500);
+      Check("gpu-turned-on",
+            t.reply_ok && t.reply.find("restartRequired") != std::string::npos &&
+                gpu::HardwareAccelerationSetting() &&
+                reliability::ReadHardwareAccelerationEnabled(RunUserDataRoot()),
+            t.reply);
+      return next(306, 500);
+    }
+    case 306:
       return finish();
 
     // ------------------------------------------------------------- applied
@@ -530,6 +672,8 @@ void VeyraWindow::RunReliabilityTestStep(int step) {
       bool shown = false;
       for (const WindowNotice& n : notices_) shown = shown || n.id == "reliability.restored:history.db";
       Check("restore-applied-notice", shown);
+      Check("gpu-on-after-restart", gpu::HardwareAccelerationActive() &&
+                                        !CefCommandLine::GetGlobalCommandLine()->HasSwitch("disable-gpu"));
       return next(401, 500);
     }
     case 401:

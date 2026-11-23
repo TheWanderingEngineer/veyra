@@ -3,7 +3,9 @@
 // controls (no web page, no renderer, nothing added to the sidebar bundle).
 // Used for messages that must not block browsing (REL-004, REL-005, REL-009:
 // "a database could not be opened", "the disk is full") and for a page that
-// stopped responding (SES-006: Wait / Close page, scoped to its tab).
+// stopped responding (SES-006: Wait / Close page, scoped to its tab), and for
+// the offer to turn hardware acceleration off after repeated GPU process
+// crashes (SES-005).
 //
 // The bar sits between the title strip and the tab area of the window's
 // content panel and is hidden when empty; while shown the tab area (and the
@@ -12,7 +14,7 @@
 // UI thread only. The window decides which notice is shown (newest that
 // applies to the active tab); this class only renders one and reports
 // clicks.
-// Covers: SES-006, REL-004, REL-005, REL-009
+// Covers: SES-005, SES-006, REL-004, REL-005, REL-009
 
 #pragma once
 

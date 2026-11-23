@@ -102,8 +102,14 @@ Every feature keeps its own SQLite database in `<profile>/Veyra/` (ADR-0010); th
   The notice goes away by itself when the page responds again.
 - **GPU process crash (SES-005):** Chromium restarts the GPU process ("Reinitialized the GPU process after a
   crash") and pages and the sidebar repaint on it; verified with `chrome://gpucrash`. Chromium falls back to
-  software compositing on its own after repeated crashes. Not done: Veyra does not count GPU crashes or offer
-  to turn hardware acceleration off.
+  software compositing on its own after 3 recent crashes. Veyra counts restarts of the main GPU process (CEF's
+  `OnBeforeChildProcessLaunch`; the process carrying `--gpu-recent-crash-count`, so Chromium's one-off DirectX/Vulkan
+  info collection process is not counted) and logs each one (`gpu: the GPU process was restarted ...`). At the
+  3rd crash (one forgiven per hour, Chromium's own rule) the most recently active window shows "Veyra's graphics
+  process keeps crashing ..." with **Turn off hardware acceleration**, once per run. That choice, and the switch in
+  Settings > System, is saved in `<user data root>\Veyra\gpu.txt` (`hardware_acceleration=off`) and becomes
+  `--disable-gpu` at the next start (software rendering; the GPU process stays sandboxed). Deleting the file turns
+  hardware acceleration back on (`app/core/gpu_crashes.h`).
 - **Crash loops (SES-007):** the launcher rolls back a crash-looping update (UPD-004). Session restore: a run
   that has not lived 60 s is a startup crash (`session.db` `runs.settled_at`); after 3 startup crashes in a row
   the session is not restored automatically (pinned tabs included); the new tab page still offers it.
@@ -113,7 +119,13 @@ Every feature keeps its own SQLite database in `<profile>/Veyra/` (ADR-0010); th
 
 - Unit: `tests/unit/db_recovery_test.cc` (backups, rotation, restore, damaged files, auto-restore, disk full,
   retried writes, health), `reliability_maintenance_test.cc`, `diagnostics_log_test.cc`,
-  `session_store_test.cc` (startup crash counting, schema v4).
+  `session_store_test.cc` (startup crash counting, schema v4), `gpu_crashes_test.cc` (SES-005: which launches
+  count, threshold, hourly forgiveness, the `gpu.txt` setting).
+- REL-004 for Shields list updates: a failed update keeps the last good copy and records the error for the
+  Shields settings only ("Last update failed", `ShieldsSection.svelte`); updates run in the background (first check
+  no sooner than 5 minutes after start, asynchronous `CefURLRequest`), so they never hold up startup. The main
+  phase of the end-to-end check fails every list on purpose (`--veyra-test-shields-list-url=fixtures`, test builds
+  only: a 404 from the loopback fixture server) and checks that no notice appears and a page still loads.
 - End to end: `tests/reliability/reliability_e2e.ps1 -ExePath <veyra.exe> [-CrashReports]
   [-ScreenshotScript <capture.ps1>]` runs `--veyra-reliability-test=main|restored|applied`
   (`app/core/reliability_selftest.cc`); see the script header.

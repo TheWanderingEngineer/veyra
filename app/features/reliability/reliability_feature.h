@@ -8,7 +8,8 @@
 //    the window's notice bar when a database was restored from a backup,
 //    could not be opened, is damaged, or the disk is full;
 //  - the "System" section of veyra://settings/: status, backups, restore
-//    (applied at the next start), crash reports and log folder.
+//    (applied at the next start), crash reports and log folder, and the
+//    app-wide hardware acceleration switch (SES-005, app/core/gpu_crashes.h).
 // Private windows never add anything here: they write no databases.
 // Bridge: docs/bridge/reliability.md.
 
@@ -85,6 +86,7 @@ class ReliabilityFeature : public Feature {
   std::shared_ptr<Shared> shared_;
   std::shared_ptr<bool> alive_;
   int listener_ = 0;
+  int gpu_observer_ = 0;
   int schedule_seq_ = 0;
   bool test_mode_ = false;
   int64_t first_delay_override_ms_ = -1;

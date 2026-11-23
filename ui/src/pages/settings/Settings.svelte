@@ -57,8 +57,8 @@
     { id: 'memory', section: 'memory', text: 'Sleeping tabs RAM' },
     // Lazily loaded like Shields (UpdatesSection.svelte, UPD-001/UPD-006/UPD-008): one entry for the section.
     { id: 'updates-status', section: 'updates', text: 'Update updates automatic automatically check now channel stable dev restart server feed version release notes security' },
-    // SystemSection.svelte (lazy, REL-002/003/005/007, SES-010).
-    { id: 'system', section: 'system', text: 'Backups crash logs' },
+    // SystemSection.svelte (lazy, REL-002/003/005/007, SES-005, SES-010).
+    { id: 'system', section: 'system', text: 'Backups crash logs hardware acceleration graphics GPU' },
     { id: 'version', section: 'about', text: 'Version Veyra Chromium CEF' },
   ];
 

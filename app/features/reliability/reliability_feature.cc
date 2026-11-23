@@ -4,10 +4,11 @@
 //   reliability.restore {db, backup}      -> {ok, restartRequired}
 //   reliability.cancelRestore {db}        -> {ok}
 //   reliability.openFolder {folder}       -> {ok}   backups | crashes | logs
+//   reliability.setHardwareAcceleration {enabled} -> {ok, restartRequired}
 // Event: reliability.changed {} (re-read the status).
 //
-// Covers: REL-002, REL-003, REL-004, REL-005, REL-007, REL-009, SES-010,
-// PERF-040
+// Covers: REL-002, REL-003, REL-004, REL-005, REL-007, REL-009, SES-005,
+// SES-010, PERF-040
 
 #include "app/features/reliability/reliability_feature.h"
 
@@ -19,6 +20,7 @@
 #include <sstream>
 #include <system_error>
 
+#include "app/core/gpu_crashes.h"
 #include "app/platform/paths.h"
 #include "app/services/db/database.h"
 #include "app/services/diagnostics/log_files.h"
@@ -248,6 +250,11 @@ void ReliabilityFeature::Start(FeatureHost& host) {
           if (auto alive = weak_alive.lock(); alive && *alive) self->OnHealth(change, health);
         });
       });
+  // SES-005: GPU crashes and the hardware acceleration setting are app-wide;
+  // every profile's settings page shows them.
+  gpu_observer_ = gpu::AddObserver([weak_alive, self] {
+    if (auto alive = weak_alive.lock(); alive && *alive) self->BroadcastChanged();
+  });
   // Databases of features that started before this one.
   for (const db::DbHealth& h : db::HealthRegistry::Get().Snapshot()) {
     if (OwnsPath(h.path)) OnHealth(db::HealthChange::kOpened, h);
@@ -276,6 +283,8 @@ void ReliabilityFeature::Shutdown() {
   if (alive_) *alive_ = false;
   if (listener_) db::HealthRegistry::Get().RemoveListener(listener_);
   listener_ = 0;
+  if (gpu_observer_) gpu::RemoveObserver(gpu_observer_);
+  gpu_observer_ = 0;
   if (worker_) {
     std::shared_ptr<Shared> shared = shared_;
     worker_->Post([shared](db::Database&) {
@@ -503,7 +512,7 @@ bool ReliabilityFeature::AllowCommandFromPage(std::string_view page_host,
   return page_host == "settings" &&
          (cmd == "reliability.status" || cmd == "reliability.runNow" ||
           cmd == "reliability.restore" || cmd == "reliability.cancelRestore" ||
-          cmd == "reliability.openFolder");
+          cmd == "reliability.openFolder" || cmd == "reliability.setHardwareAcceleration");
 }
 
 CefRefPtr<CefDictionaryValue> ReliabilityFeature::StatusToDictionary(const Status& status) const {
@@ -561,6 +570,14 @@ CefRefPtr<CefDictionaryValue> ReliabilityFeature::StatusToDictionary(const Statu
   logs->SetDouble("sizeBytes", static_cast<double>(status.log_bytes));
   logs->SetBool("urlsRedacted", !diagnostics::LogUrlsEnabled());
   out->SetDictionary("logs", logs);
+  // SES-005: app-wide, the same for every profile.
+  CefRefPtr<CefDictionaryValue> gpu_status = CefDictionaryValue::Create();
+  gpu_status->SetBool("enabled", gpu::HardwareAccelerationSetting());
+  gpu_status->SetBool("activeThisRun", gpu::HardwareAccelerationActive());
+  gpu_status->SetBool("restartRequired",
+                      gpu::HardwareAccelerationSetting() != gpu::HardwareAccelerationActive());
+  gpu_status->SetInt("crashesThisRun", gpu::CrashesThisRun());
+  out->SetDictionary("hardwareAcceleration", gpu_status);
   return out;
 }
 
@@ -593,6 +610,22 @@ void ReliabilityFeature::HandleCommand(const BridgeRequest& request, BridgeCallb
 
   if (cmd == "reliability.status") {
     reply_status();
+    return;
+  }
+  if (cmd == "reliability.setHardwareAcceleration") {
+    if (request.args->GetType("enabled") != VTYPE_BOOL) {
+      ReplyError(callback, 400, "enabled: expected a boolean");
+      return;
+    }
+    // Observers (BroadcastChanged) run before the reply.
+    gpu::SetHardwareAccelerationSetting(request.args->GetBool("enabled"), [callback](bool ok) {
+      if (!ok) return ReplyError(callback, 500, "cannot save the setting");
+      CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
+      out->SetBool("ok", true);
+      out->SetBool("restartRequired",
+                   gpu::HardwareAccelerationSetting() != gpu::HardwareAccelerationActive());
+      ReplyDictionary(callback, out);
+    });
     return;
   }
   if (cmd == "reliability.runNow") {

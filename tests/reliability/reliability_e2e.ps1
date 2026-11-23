@@ -2,18 +2,23 @@
 .SYNOPSIS
   Reliability and diagnostics end-to-end check across three browser runs on one fresh, isolated profile, fully
   offline. Covers: REL-002 (integrity check; a damaged database is restored from the latest backup), REL-003 (daily
-  backups, keep 7), REL-004/REL-005 (startup succeeds with a damaged database; the user is told calmly), REL-009
-  (disk full: notice once, no corruption, the write is retried), SES-004 (crashed page), SES-005 (GPU process crash
-  recovery), SES-006 (hung page: Wait / Close page), SES-010 (local crash reports, nothing uploaded).
+  backups, keep 7), REL-004/REL-005 (startup succeeds with a damaged database; the user is told calmly; a failing
+  Shields list update keeps browsing working and shows no notice), REL-009 (disk full: notice once, no corruption,
+  the write is retried), SES-004 (crashed page), SES-005 (GPU process crash recovery; three real GPU crashes ->
+  "Turn off hardware acceleration" notice -> --disable-gpu at the next start -> turned back on in settings), SES-006
+  (hung page: Wait / Close page), SES-010 (local crash reports, nothing uploaded).
 
 .DESCRIPTION
   Runs veyra.exe --veyra-reliability-test=<phase> (app/core/reliability_selftest.cc):
     main      maintenance + backups + rotation, disk full in session.db, hung page, crashed page and crash report,
-              GPU process crash. Recorded with a NetLog: no request may leave the machine.
+              three GPU process crashes (chrome://gpucrash) and the hardware acceleration offer, a Shields list
+              update that fails (lists fetched from a 404 on the loopback fixture server). Recorded with a NetLog: no
+              request may leave the machine.
     restored  after this script overwrote the header of bookmarks.db: the file was moved to Backups\Damaged and the
               latest backup restored (with the bookmark added in main); a restore of history.db is scheduled
-              through the settings page's bridge command.
-    applied   the scheduled restore was applied at startup.
+              through the settings page's bridge command; started with --disable-gpu, hardware acceleration is
+              turned back on through the bridge.
+    applied   the scheduled restore was applied at startup; no --disable-gpu.
   "RELTEST ... PASS|FAIL" lines, "RELTEST RESULT PASS|FAIL" and exit code 0 only on pass.
 
   Crash reports: Crashpad starts before any Veyra code (inside chrome_elf.dll) and is only enabled by
@@ -83,7 +88,11 @@ try {
     # The window may sit behind other windows while the test runs: Chromium would treat it as hidden (no
     # painting, no hang monitor), so occlusion tracking is off for these runs.
     $extra = @("--veyra-reliability-test=$phase", '--veyra-maintenance-delay-ms=1000', '--disable-backgrounding-occluded-windows')
-    if ($phase -eq 'main') { $extra += @("--log-net-log=$netlog", '--net-log-capture-mode=Default') }
+    if ($phase -eq 'main') {
+      # REL-004: Shields list updates go to the loopback fixture server (404), never to the internet.
+      $extra += @("--log-net-log=$netlog", '--net-log-capture-mode=Default', '--veyra-test-fixtures',
+        '--veyra-test-shields-list-url=fixtures')
+    }
     $launch = Start-VeyraIsolated -ExePath $exe -ProfileRoot $profileRoot -ExtraArgs $extra
     if ($phase -eq 'main') { Assert-VeyraProfileIsolated -Launch $launch -ProfileRoot $profileRoot }
     $captured = @{}

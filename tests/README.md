@@ -229,9 +229,12 @@ In-app end-to-end check of reliability and diagnostics (`app/core/reliability_se
 one profile: maintenance (`quick_check` + backups) and rotation to 7, disk full injected into `session.db` (notice
 once, file intact, snapshot written after the cap is lifted), a looping page (hung-page notice, Wait asks again,
 Close page shows the crashed page; input is posted to the browser's own window), `chrome://crash` (crashed page and
-a local crash report), `chrome://gpucrash` (pages still load); then the script damages `bookmarks.db` and the next
-run checks it was restored from the backup with its bookmark and the notice, and schedules a restore of `history.db`
-through the settings bridge, which the third run sees applied. The main run records a NetLog: no remote request
+a local crash report), `chrome://gpucrash` three times (pages still load, each restart counted, then the "Turn off
+hardware acceleration" notice, whose button saves the choice; SES-005), a Shields list update that fails (404 from
+the loopback fixture server: no notice, pages still load; REL-004); then the script damages `bookmarks.db` and the
+next run checks it was restored from the backup with its bookmark and the notice, schedules a restore of
+`history.db` through the settings bridge, checks it started with `--disable-gpu` and turns hardware acceleration back
+on; the third run sees the restore applied and no `--disable-gpu`. The main run records a NetLog: no remote request
 allowed. `--disable-backgrounding-occluded-windows` keeps a covered test window "visible" for Chromium.
 `-CrashReports` places `resources/crash_reporter.cfg` next to the tested exe for the run (dev builds have none);
 `BREAKPAD_DUMP_LOCATION` always points into the test profile. `-ScreenshotScript <capture.ps1>` saves the notices

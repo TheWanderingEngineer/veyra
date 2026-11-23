@@ -17,6 +17,11 @@ inline constexpr char kUserDataDirSwitch[] = "veyra-user-data-dir";
 void ConfigureCefSettings(CefSettings& settings,
                           CefRefPtr<CefCommandLine> command_line);
 
+// The user data root ConfigureCefSettings chose for this run (absolute,
+// normalized; CefSettings.root_cache_path), "" before it ran or if there is
+// none. Read before CEF starts (app/core/gpu_crashes.h).
+const std::string& RunUserDataRoot();
+
 // Removes the Chromium files Veyra replaces (its session restore files and
 // its history databases) from one profile directory. Called for the Default
 // profile at startup and for every other profile before its request context

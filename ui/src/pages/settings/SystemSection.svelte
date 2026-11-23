@@ -1,7 +1,7 @@
 <script lang="ts">
-  // System section of veyra://settings/#system (REL-002, REL-003, REL-005, REL-007, REL-009, SES-010): the health of
-  // Veyra's databases, their daily local backups and restoring one (applied the next time Veyra starts), crash
-  // reports kept on this computer only, and the log folder. A lazy chunk loaded by Settings.svelte (page JS budget);
+  // System section of veyra://settings/#system (REL-002, REL-003, REL-005, REL-007, REL-009, SES-005, SES-010): the
+  // health of Veyra's databases, their daily local backups and restoring one (applied the next time Veyra starts),
+  // crash reports kept on this computer only, the log folder, and hardware acceleration (app-wide, next start). A lazy chunk loaded by Settings.svelte (page JS budget);
   // it renders its own <section>. reliability.changed arrives through onPageEvent. Data layer: ./systemApi.ts.
   import { onMount } from 'svelte';
   import './panel.css';
@@ -80,6 +80,22 @@
 
   const folder = (f: 'backups' | 'crashes' | 'logs') =>
     system.openFolder(f).catch((e: unknown) => say(`Could not open the folder: ${message(e)}`, true));
+
+  // SES-005: app-wide, applied at the next start (reliability.changed refreshes the status).
+  let gpuBusy = $state(false);
+  async function setGpu(input: HTMLInputElement): Promise<void> {
+    gpuBusy = true;
+    try {
+      await system.setHardwareAcceleration(input.checked);
+      say('Restart Veyra to apply this change');
+    } catch (e) {
+      input.checked = !input.checked;
+      say(`Could not change the setting: ${message(e)}`, true);
+    } finally {
+      gpuBusy = false;
+      void load();
+    }
+  }
 </script>
 
 <section class="pv" id="system" aria-labelledby="system-title">
@@ -159,6 +175,33 @@
           <span class="hint">Warnings and errors, without web addresses or page content · {size(st.logBytes)}</span>
         </div>
         <button class="link-button" type="button" onclick={() => folder('logs')}>Show file</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="row" id="system-gpu">
+        <div class="text">
+          <label class="label" for="system-gpu-switch">Use hardware acceleration when available</label>
+          <span class="hint">
+            Draws pages with your graphics card. Turn it off if pages flicker or go blank, or if Veyra's graphics process
+            keeps crashing.
+          </span>
+          {#if st.gpu.crashesThisRun}
+            <span class="hint warn">
+              The graphics process stopped {st.gpu.crashesThisRun} time{st.gpu.crashesThisRun === 1 ? '' : 's'} since Veyra
+              started.
+            </span>
+          {/if}
+          {#if st.gpu.restartRequired}<span class="hint warn" role="status">Restart Veyra to apply this change.</span>{/if}
+        </div>
+        <input
+          id="system-gpu-switch"
+          class="switch"
+          type="checkbox"
+          role="switch"
+          checked={st.gpu.enabled}
+          disabled={gpuBusy}
+          onchange={(e) => setGpu(e.currentTarget)}
+        />
       </div>
     </div>
   {/if}
