@@ -1,21 +1,21 @@
 <script lang="ts">
   // Ambient sounds section of veyra://settings/#ambient (AMB-002, AMB-004, AMB-007, AMB-008): the footer button, the
   // default mix and playing at launch, what happens when a tab plays sound, fades, and the saved mixes. A lazy chunk
-  // that renders its own <section> (like MemorySection.svelte); events arrive through onPageEvent. Contract:
+  // (sections.ts) using the shared row markup (settings.css); events arrive through onPageEvent. Contract:
   // docs/bridge/ambient.md; data layer: components/ambient/model.ts.
-  import { onMount, tick } from 'svelte';
+  import { onMount } from 'svelte';
+  import type { SectionProps } from './sections';
   import { api, onPageEvent } from './api';
   import { parseLibrary, parseSettings, type AmbientSettings, type Library } from '../../components/ambient/model';
   import StatePanel from '../../components/feedback/StatePanel.svelte';
 
-  let { say }: { say: (message: string, error?: boolean) => void } = $props();
+  let { say, show }: SectionProps = $props();
 
   let s = $state.raw<AmbientSettings | null>(null);
   let lib: Library = $state.raw({ sounds: [], presets: [], mixes: [] });
   let failed = $state(false);
   let renaming: string | null = $state(null);
   let newName = $state('');
-  let section: HTMLElement | undefined = $state();
   const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
   async function load(): Promise<void> {
@@ -30,12 +30,7 @@
   }
 
   onMount(() => {
-    // A deep link (the mini-player's settings button) may arrive before this chunk: scroll once loaded.
-    void load().then(async () => {
-      if (location.hash !== '#ambient') return;
-      await tick();
-      section?.scrollIntoView({ block: 'start' });
-    });
+    void load();
     return onPageEvent((e) => {
       try {
         if (e.event === 'ambient.settingsChanged') s = parseSettings(e.data);
@@ -79,51 +74,57 @@
   const TIMER_FADES = [10, 30, 60, 120, 300];
   const seconds = (ms: number) => (ms === 0 ? 'Off' : `${ms / 1000} s`);
   const minutes = (sec: number) => (sec < 60 ? `${sec} s` : `${sec / 60} min`);
-  const sounds = (ids: string[]) =>
-    ids.map((id) => lib.sounds.find((x) => x.id === id)?.name ?? id).join(', ');
+  const names = (ids: string[]) => ids.map((id) => lib.sounds.find((x) => x.id === id)?.name ?? id).join(', ');
 </script>
 
-<section id="ambient" aria-labelledby="ambient-title" bind:this={section}>
-  <h2 id="ambient-title">Ambient sounds</h2>
-  {#if failed}
-    <div class="card"><div class="row"><StatePanel compact kind="error" title="Ambient sound settings are not available." action={{ label: 'Try again', run: load }} /></div></div>
-  {:else if !s}
-    <div class="card"><div class="row"><StatePanel compact kind="loading" /></div></div>
-  {:else}
-    {@const v = s}
+{#if failed}
+  <div class="card"><div class="row"><StatePanel compact kind="error" title="Ambient sound settings are not available." action={{ label: 'Try again', run: load }} /></div></div>
+{:else if !s}
+  <div class="card"><div class="row"><StatePanel compact kind="loading" /></div></div>
+{:else}
+  {@const v = s}
+  {#if show('ambient-button') || show('ambient-default') || show('ambient-launch')}
     <div class="card">
-      <div class="row" id="ambient-button">
-        <div class="text">
-          <label class="label" for="amb-button">Show the ambient button in the sidebar</label>
-          <span class="hint">Click it to play or pause; right-click or use its arrow for the mixer. The command palette always has "Play or pause ambient sounds".</span>
+      {#if show('ambient-button')}
+        <div class="row" id="ambient-button">
+          <div class="text">
+            <label class="label" for="amb-button">Show the ambient button in the sidebar</label>
+            <span class="hint">Click it to play or pause; right-click it or use its arrow for the mixer. The command palette always has "Play or pause ambient sounds".</span>
+          </div>
+          <input id="amb-button" class="switch" type="checkbox" role="switch" checked={v.showButton} onchange={(e) => update({ showButton: e.currentTarget.checked })} />
         </div>
-        <input id="amb-button" class="switch" type="checkbox" role="switch" checked={v.showButton} onchange={(e) => update({ showButton: e.currentTarget.checked })} />
-      </div>
-      <div class="row" id="ambient-default">
-        <div class="text">
-          <label class="label" for="amb-default">Default mix</label>
-          <span class="hint">Plays the first time you start ambient sounds, and when Veyra starts if that is on.</span>
-        </div>
-        <select id="amb-default" onchange={(e) => update({ defaultMix: e.currentTarget.value })}>
-          <optgroup label="Presets">
-            {#each lib.presets as p (p.id)}<option value={p.id} selected={v.defaultMix === p.id}>{p.name}</option>{/each}
-          </optgroup>
-          {#if lib.mixes.length}
-            <optgroup label="Your mixes">
-              {#each lib.mixes as m (m.id)}<option value="mix:{m.id}" selected={v.defaultMix === `mix:${m.id}`}>{m.name}</option>{/each}
+      {/if}
+      {#if show('ambient-default')}
+        <div class="row" id="ambient-default">
+          <div class="text">
+            <label class="label" for="amb-default">Default mix</label>
+            <span class="hint">Plays the first time you start ambient sounds, and when Veyra starts if that is on.</span>
+          </div>
+          <select id="amb-default" onchange={(e) => update({ defaultMix: e.currentTarget.value })}>
+            <optgroup label="Presets">
+              {#each lib.presets as p (p.id)}<option value={p.id} selected={v.defaultMix === p.id}>{p.name}</option>{/each}
             </optgroup>
-          {/if}
-        </select>
-      </div>
-      <div class="row" id="ambient-launch">
-        <div class="text">
-          <label class="label" for="amb-launch">Play when Veyra starts</label>
-          <span class="hint">Starts the default mix with the first window.</span>
+            {#if lib.mixes.length}
+              <optgroup label="Your mixes">
+                {#each lib.mixes as m (m.id)}<option value="mix:{m.id}" selected={v.defaultMix === `mix:${m.id}`}>{m.name}</option>{/each}
+              </optgroup>
+            {/if}
+          </select>
         </div>
-        <input id="amb-launch" class="switch" type="checkbox" role="switch" checked={v.startOnLaunch} onchange={(e) => update({ startOnLaunch: e.currentTarget.checked })} />
-      </div>
+      {/if}
+      {#if show('ambient-launch')}
+        <div class="row" id="ambient-launch">
+          <div class="text">
+            <label class="label" for="amb-launch">Play when Veyra starts</label>
+            <span class="hint">Starts the default mix with the first window.</span>
+          </div>
+          <input id="amb-launch" class="switch" type="checkbox" role="switch" checked={v.startOnLaunch} onchange={(e) => update({ startOnLaunch: e.currentTarget.checked })} />
+        </div>
+      {/if}
     </div>
+  {/if}
 
+  {#if show('ambient-ducking')}
     <h3>When a tab plays sound</h3>
     <div class="card">
       <div class="row" id="ambient-ducking">
@@ -137,7 +138,7 @@
           <option value="ignore" selected={v.duckMode === 'ignore'}>Keep playing</option>
         </select>
       </div>
-      <div class="row" id="ambient-duck-level">
+      <div class="row">
         <div class="text">
           <label class="label" for="amb-level">Lowered volume</label>
           <span class="hint">Of the mix's volume, while the tab plays.</span>
@@ -158,24 +159,26 @@
         </div>
       </div>
     </div>
+  {/if}
 
+  {#if show('ambient-fades')}
     <h3>Fades</h3>
-    <div class="card">
-      <div class="row" id="ambient-fade-in">
+    <div class="card" id="ambient-fades">
+      <div class="row">
         <div class="text"><label class="label" for="amb-fade-in">Fade in when playing</label></div>
         <select id="amb-fade-in" onchange={(e) => update({ fadeInMs: Number(e.currentTarget.value) })}>
           {#each FADES as ms (ms)}<option value={ms} selected={v.fadeInMs === ms}>{seconds(ms)}</option>{/each}
           {#if !FADES.includes(v.fadeInMs)}<option value={v.fadeInMs} selected>{seconds(v.fadeInMs)}</option>{/if}
         </select>
       </div>
-      <div class="row" id="ambient-fade-out">
+      <div class="row">
         <div class="text"><label class="label" for="amb-fade-out">Fade out when pausing</label></div>
         <select id="amb-fade-out" onchange={(e) => update({ fadeOutMs: Number(e.currentTarget.value) })}>
           {#each FADES as ms (ms)}<option value={ms} selected={v.fadeOutMs === ms}>{seconds(ms)}</option>{/each}
           {#if !FADES.includes(v.fadeOutMs)}<option value={v.fadeOutMs} selected>{seconds(v.fadeOutMs)}</option>{/if}
         </select>
       </div>
-      <div class="row" id="ambient-timer-fade">
+      <div class="row">
         <div class="text">
           <label class="label" for="amb-timer-fade">Sleep timer fade-out</label>
           <span class="hint">How long the sound fades before the sleep timer stops it.</span>
@@ -186,7 +189,9 @@
         </select>
       </div>
     </div>
+  {/if}
 
+  {#if show('ambient-mixes')}
     <h3>Your mixes</h3>
     <div class="card">
       <div class="row column" id="ambient-mixes">
@@ -195,16 +200,16 @@
             {#each lib.mixes as m (m.id)}
               <li>
                 {#if renaming === m.id}
-                  <form class="rename" onsubmit={(e) => rename(m.id, e)}>
+                  <form class="add" onsubmit={(e) => rename(m.id, e)}>
                     <!-- svelte-ignore a11y_autofocus -->
-                    <input bind:value={newName} maxlength="60" aria-label="New name for {m.name}" autofocus />
+                    <input class="field" bind:value={newName} maxlength="60" aria-label="New name for {m.name}" autofocus />
                     <button class="link-button" type="submit">Save</button>
                     <button class="link-button" type="button" onclick={() => (renaming = null)}>Cancel</button>
                   </form>
                 {:else}
-                  <span class="mix">
-                    <span class="name">{m.name}</span>
-                    <span class="hint">{sounds(m.mix.layers.map((l) => l.sound))}</span>
+                  <span class="text">
+                    <span class="label">{m.name}</span>
+                    <span class="hint">{names(m.mix.layers.map((l) => l.sound))}</span>
                   </span>
                   <span class="actions">
                     <button class="link-button" type="button" onclick={() => ((renaming = m.id), (newName = m.name))}>Rename</button>
@@ -217,76 +222,17 @@
         {:else}
           <span class="hint">Mixes you save in the sidebar's ambient mixer appear here.</span>
         {/if}
+        <span class="hint">
+          All sounds are generated on this device: nothing is downloaded or streamed, and nothing about what or when you
+          listen is recorded.
+        </span>
       </div>
     </div>
-    <p class="note">
-      All sounds are generated on this device: nothing is downloaded or streamed, and nothing about what or when you
-      listen is recorded.
-    </p>
   {/if}
-</section>
+{/if}
 
 <style>
-  /* Mirrors the section/card/row/control styles of Settings.svelte (scoped there), like MemorySection.svelte. */
-  section {
-    margin: var(--space-5) 0;
-    scroll-margin-top: 76px;
-  }
-  h2 {
-    margin: 0 0 var(--space-2);
-    font-size: var(--text-md);
-    font-weight: var(--weight-semibold);
-  }
-  h3 {
-    margin: var(--space-4) 0 var(--space-2);
-    color: var(--text-secondary);
-    font-size: var(--text-sm);
-    font-weight: var(--weight-semibold);
-  }
-  .card {
-    border-radius: var(--radius-lg);
-    background: var(--surface);
-    box-shadow: inset 0 0 0 var(--border-w) var(--border);
-    overflow: hidden;
-  }
-  .row {
-    display: flex;
-    align-items: center;
-    gap: var(--space-4);
-    min-height: 52px;
-    padding: var(--space-3) var(--space-4);
-    scroll-margin-top: 76px;
-  }
-  .row + .row {
-    border-top: var(--border-w) solid var(--border);
-  }
-  .row.column {
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--space-3);
-  }
-  .text {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-  }
-  .label {
-    font-weight: var(--weight-medium);
-  }
-  select,
-  .rename input {
-    height: var(--control-h);
-    padding: 0 var(--space-3);
-    border: var(--border-w) solid var(--border-strong);
-    border-radius: var(--radius-md);
-    background: var(--surface);
-  }
-  select {
-    min-width: 180px;
-    max-width: 50%;
-  }
+  /* Only what settings.css has no shared style for: the duck level slider and the mix rows' actions. */
   .range {
     display: flex;
     flex: none;
@@ -333,90 +279,17 @@
     font-variant-numeric: tabular-nums;
     text-align: right;
   }
-  .switch {
-    appearance: none;
-    position: relative;
-    flex: none;
-    width: 36px;
-    height: 20px;
-    margin: 0;
-    border-radius: var(--radius-full);
-    background: var(--border-strong);
-    transition: background-color var(--motion-micro) var(--ease-standard);
+  li .text {
+    padding: var(--space-1) 0;
   }
-  .switch::after {
-    content: '';
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    background: var(--surface);
-    box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
-    transition: transform var(--motion-standard) var(--ease-standard);
-  }
-  .switch:checked {
-    background: var(--accent);
-  }
-  .switch:checked::after {
-    transform: translateX(16px);
-  }
-  .list {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .list li {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-    min-height: 44px;
-    border-bottom: var(--border-w) solid var(--border);
-  }
-  .list li:last-child {
-    border-bottom: 0;
-  }
-  .mix {
-    display: grid;
-    min-width: 0;
-  }
-  .mix .name {
-    font-weight: var(--weight-medium);
-  }
-  .mix .hint {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .actions,
-  .rename {
+  .actions {
     display: flex;
     flex: none;
-    align-items: center;
     gap: var(--space-2);
   }
-  .rename {
+  form.add {
     flex: 1;
-  }
-  .rename input {
-    flex: 1;
-  }
-  .link-button {
-    padding: 2px var(--space-1);
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: none;
-    color: var(--accent);
-    font-size: var(--text-sm);
-  }
-  .link-button:hover {
-    text-decoration: underline;
-  }
-  .note {
-    margin: var(--space-3) var(--space-1) 0;
-    color: var(--text-secondary);
-    font-size: var(--text-sm);
+    align-items: center;
+    padding: var(--space-1) 0;
   }
 </style>

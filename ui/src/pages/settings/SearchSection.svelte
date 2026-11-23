@@ -1,14 +1,15 @@
 <script lang="ts">
   // The Search section of veyra://settings/ (OMN-005, OMN-006, OMN-007, INC-005): default engine, search
   // suggestions (normal and private windows), and every engine with its keyword, custom engines included. Lazily
-  // loaded by Settings.svelte, which owns the <section> and its heading; search.changed arrives through
+  // loaded (sections.ts); Settings.svelte draws the <section> and its heading; search.changed arrives through
   // onPageEvent. Data layer: ./searchApi.ts.
   import { onMount } from 'svelte';
+  import type { SectionProps } from './sections';
   import { onPageEvent } from './api';
   import { KEYWORD_RULE, search, urlProblem, type Engine, type EngineInput, type SearchSettings } from './searchApi';
   import StatePanel from '../../components/feedback/StatePanel.svelte';
 
-  let { say }: { say: (message: string, error?: boolean) => void } = $props();
+  let { say }: SectionProps = $props();
 
   let s = $state.raw<SearchSettings | null>(null);
   let failed = $state(false);
@@ -226,53 +227,13 @@
 {/if}
 
 <style>
-  /* Mirrors the card/row/switch styles of Settings.svelte (scoped there). */
-  h3 {
-    margin: var(--space-4) 0 var(--space-2);
-    font-size: var(--text-sm);
-    font-weight: var(--weight-semibold);
-    color: var(--text-secondary);
-    scroll-margin-top: 76px;
-  }
+  /* Cards, rows, badges and controls: settings.css. */
   .intro {
     margin: 0 0 var(--space-2);
   }
-  .card {
-    border-radius: var(--radius-lg);
-    background: var(--surface);
-    box-shadow: inset 0 0 0 var(--border-w) var(--border);
-    overflow: hidden;
-  }
-  .row {
-    display: flex;
-    align-items: center;
-    gap: var(--space-4);
-    min-height: 52px;
-    margin: 0;
-    padding: var(--space-3) var(--space-4);
-    scroll-margin-top: 76px;
-  }
-  .row + .row {
-    border-top: var(--border-w) solid var(--border);
-  }
   .row.engine {
     gap: var(--space-2);
-    min-height: 48px;
-  }
-  .row.column {
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--space-3);
-  }
-  .text {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-  }
-  .label {
-    font-weight: var(--weight-medium);
+    min-height: 52px;
   }
   .url {
     overflow: hidden;
@@ -280,34 +241,10 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .hint.error {
-    color: var(--warning);
-  }
-  .badge {
-    display: inline-block;
-    margin-left: var(--space-1);
-    padding: 0 6px;
-    border-radius: var(--radius-full);
-    background: var(--surface-hover);
-    color: var(--text-secondary);
-    font-size: var(--text-xs);
-    font-weight: var(--weight-medium);
-    vertical-align: 1px;
-  }
-  .field {
-    height: var(--control-h);
-    padding: 0 var(--space-2);
-    border: var(--border-w) solid var(--border-strong);
-    border-radius: var(--radius-md);
-    background: var(--surface);
-  }
   .keyword {
     flex: none;
     width: 110px;
     font-family: var(--font-mono);
-  }
-  select {
-    min-width: 180px;
   }
   .grid {
     display: grid;
@@ -331,41 +268,5 @@
   .actions {
     display: flex;
     gap: var(--space-2);
-  }
-  kbd {
-    padding: 0 4px;
-    border-radius: var(--radius-sm);
-    box-shadow: inset 0 0 0 var(--border-w) var(--border-strong);
-    font-family: var(--font-mono);
-    font-size: var(--text-xs);
-  }
-  .switch {
-    appearance: none;
-    position: relative;
-    flex: none;
-    width: 36px;
-    height: 20px;
-    margin: 0;
-    border-radius: var(--radius-full);
-    background: var(--border-strong);
-    transition: background-color var(--motion-micro) var(--ease-standard);
-  }
-  .switch::after {
-    content: '';
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    background: var(--surface);
-    box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
-    transition: transform var(--motion-standard) var(--ease-standard);
-  }
-  .switch:checked {
-    background: var(--accent);
-  }
-  .switch:checked::after {
-    transform: translateX(16px);
   }
 </style>

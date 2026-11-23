@@ -1,8 +1,10 @@
 <script lang="ts">
-  // Profiles section of veyra://settings/#profiles (PRF-001..003, PRF-007), a lazy chunk loaded by Settings.svelte
-  // (the page's JS budget). Rename, color, avatar (initials or one emoji), reorder, open, delete with a confirmation,
-  // add, and the startup picker switch. Changes apply immediately (UI-020). Contract: docs/bridge/profiles.md.
+  // Profiles section of veyra://settings/#profiles (PRF-001..003, PRF-007), a lazy chunk (sections.ts).
+  // Rename, color, avatar (initials or one emoji), reorder, open, delete with a confirmation, add, and the startup
+  // picker switch. Changes apply immediately (UI-020). Contract: docs/bridge/profiles.md.
   import { onMount, tick } from 'svelte';
+  import type { SectionProps } from './sections';
+  import './dialog.css';
   import { api, onPageEvent } from './api';
   import Avatar, { avatarText } from '../../components/profiles/Avatar.svelte';
   import StatePanel from '../../components/feedback/StatePanel.svelte';
@@ -17,7 +19,7 @@
     type ProfileList,
   } from '../../lib/profiles';
 
-  let { say }: { say: (message: string, error?: boolean) => void } = $props();
+  let { say }: SectionProps = $props();
 
   let list: ProfileList | null = $state.raw(null);
   let unavailable = $state(false);
@@ -136,145 +138,147 @@
     [p.isDefault ? 'Default profile' : '', p.id === list?.currentId ? 'This window' : p.open ? 'Open' : ''].filter(Boolean).join(' · ');
 </script>
 
-<section id="profiles" aria-labelledby="profiles-title">
-  <h2 id="profiles-title">Profiles</h2>
-  <div class="card">
-    {#if !list}
-      <div class="row">
-        {#if unavailable}
-          <StatePanel compact kind="error" title="Profiles are not available in this build." />
-        {:else}
-          <StatePanel compact kind="loading" title="Loading profiles…" />
-        {/if}
-      </div>
-    {:else}
-      <ul class="profiles" id="profile-list" aria-label="Profiles">
-        {#each list.profiles as p, i (p.id)}
-          <li>
-            <div class="row">
-              <span class="big"><Avatar name={p.name} color={p.color} avatar={p.avatar} /></span>
-              <div class="text">
-                <span class="label">{p.name}</span>
-                {#if details(p)}<span class="hint">{details(p)}</span>{/if}
-              </div>
-              <div class="row-actions">
-                <button id="move-up-{p.id}" class="icon-btn" type="button" aria-label="Move {p.name} up" title="Move up" disabled={i === 0} onclick={() => move(i, -1)}>
-                  <svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 14l6-6l6 6" /></svg>
-                </button>
-                <button id="move-down-{p.id}" class="icon-btn" type="button" aria-label="Move {p.name} down" title="Move down" disabled={i === list.profiles.length - 1} onclick={() => move(i, 1)}>
-                  <svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10l6 6l6-6" /></svg>
-                </button>
-                <button
-                  class="button"
-                  type="button"
-                  aria-expanded={editing === p.id}
-                  aria-controls="profile-edit-{p.id}"
-                  aria-label="Customize {p.name}"
-                  onclick={() => toggle(p)}>Customize</button
-                >
-                {#if p.id !== list.currentId}
-                  <button class="button" type="button" aria-label="Open {p.name}" onclick={() => run('profiles.open', { id: p.id }, `Could not open ${p.name}`)}>Open</button>
-                {/if}
-                {#if !p.isDefault}
-                  <button class="button" type="button" aria-label="Delete {p.name}" onclick={() => (deleting = p)}>Delete…</button>
-                {/if}
-              </div>
+<div class="card">
+  {#if !list}
+    <div class="row">
+      {#if unavailable}
+        <StatePanel compact kind="error" title="Profiles are not available in this build." />
+      {:else}
+        <StatePanel compact kind="loading" title="Loading profiles…" />
+      {/if}
+    </div>
+  {:else}
+    <ul class="profiles" id="profile-list" aria-label="Profiles">
+      {#each list.profiles as p, i (p.id)}
+        <li>
+          <div class="row">
+            <span class="big"><Avatar name={p.name} color={p.color} avatar={p.avatar} /></span>
+            <div class="text">
+              <span class="label">{p.name}</span>
+              {#if details(p)}<span class="hint">{details(p)}</span>{/if}
             </div>
+            <div class="row-actions">
+              <button id="move-up-{p.id}" class="icon-btn" type="button" aria-label="Move {p.name} up" title="Move up" disabled={i === 0} onclick={() => move(i, -1)}>
+                <svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 14l6-6l6 6" /></svg>
+              </button>
+              <button id="move-down-{p.id}" class="icon-btn" type="button" aria-label="Move {p.name} down" title="Move down" disabled={i === list.profiles.length - 1} onclick={() => move(i, 1)}>
+                <svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10l6 6l6-6" /></svg>
+              </button>
+              <button
+                class="button"
+                type="button"
+                aria-expanded={editing === p.id}
+                aria-controls="profile-edit-{p.id}"
+                aria-label="Customize {p.name}"
+                onclick={() => toggle(p)}>Customize</button
+              >
+              {#if p.id !== list.currentId}
+                <button class="button" type="button" aria-label="Open {p.name}" onclick={() => run('profiles.open', { id: p.id }, `Could not open ${p.name}`)}>Open</button>
+              {/if}
+              {#if !p.isDefault}
+                <button class="button" type="button" aria-label="Delete {p.name}" onclick={() => (deleting = p)}>Delete…</button>
+              {/if}
+            </div>
+          </div>
 
-            {#if editing === p.id}
-              <div class="editor" id="profile-edit-{p.id}">
-                <label class="field-row">
-                  <span class="label">Name</span>
-                  <input class="field" type="text" maxlength="40" value={p.name} autocomplete="off" spellcheck="false" onchange={(e) => rename(p, e.currentTarget)} />
-                </label>
+          {#if editing === p.id}
+            <div class="editor" id="profile-edit-{p.id}">
+              <label class="field-row">
+                <span class="label">Name</span>
+                <input class="field" type="text" maxlength="40" value={p.name} autocomplete="off" spellcheck="false" onchange={(e) => rename(p, e.currentTarget)} />
+              </label>
 
-                <div class="field-row">
-                  <span class="label" id="color-label-{p.id}">Color</span>
-                  <div class="swatches" role="radiogroup" aria-labelledby="color-label-{p.id}">
-                    {#each COLORS as c (c)}
-                      <label class="swatch" data-color={c} title={COLOR_NAMES[c]}>
-                        <input type="radio" name="color-{p.id}" checked={p.color === c} onchange={() => update(p, { color: c })} />
-                        <span class="sr-only">{COLOR_NAMES[c]}</span>
+              <div class="field-row">
+                <span class="label" id="color-label-{p.id}">Color</span>
+                <div class="swatches" role="radiogroup" aria-labelledby="color-label-{p.id}">
+                  {#each COLORS as c (c)}
+                    <label class="swatch" data-color={c} title={COLOR_NAMES[c]}>
+                      <input type="radio" name="color-{p.id}" checked={p.color === c} onchange={() => update(p, { color: c })} />
+                      <span class="sr-only">{COLOR_NAMES[c]}</span>
+                    </label>
+                  {/each}
+                </div>
+              </div>
+
+              <div class="field-row top">
+                <span class="label" id="avatar-label-{p.id}">Avatar</span>
+                <div class="avatar-choice">
+                  <div class="emoji" role="radiogroup" aria-labelledby="avatar-label-{p.id}">
+                    <label class="pick" title="Initials">
+                      <input type="radio" name="avatar-{p.id}" checked={p.avatar === ''} onchange={() => update(p, { avatar: '' })} />
+                      <span class="pick-face" aria-hidden="true">{avatarText(p.name, '')}</span>
+                      <span class="sr-only">Initials</span>
+                    </label>
+                    {#each EMOJI as em (em)}
+                      <label class="pick">
+                        <input type="radio" name="avatar-{p.id}" checked={p.avatar === em} onchange={() => update(p, { avatar: em })} />
+                        <span class="pick-face">{em}</span>
                       </label>
                     {/each}
                   </div>
-                </div>
-
-                <div class="field-row top">
-                  <span class="label" id="avatar-label-{p.id}">Avatar</span>
-                  <div class="avatar-choice">
-                    <div class="emoji" role="radiogroup" aria-labelledby="avatar-label-{p.id}">
-                      <label class="pick" title="Initials">
-                        <input type="radio" name="avatar-{p.id}" checked={p.avatar === ''} onchange={() => update(p, { avatar: '' })} />
-                        <span class="pick-face" aria-hidden="true">{avatarText(p.name, '')}</span>
-                        <span class="sr-only">Initials</span>
-                      </label>
-                      {#each EMOJI as em (em)}
-                        <label class="pick">
-                          <input type="radio" name="avatar-{p.id}" checked={p.avatar === em} onchange={() => update(p, { avatar: em })} />
-                          <span class="pick-face">{em}</span>
-                        </label>
-                      {/each}
-                    </div>
-                    <label class="custom">
-                      <span class="hint">Other emoji</span>
-                      <input
-                        class="field small"
-                        type="text"
-                        value={p.avatar && !EMOJI.includes(p.avatar) ? p.avatar : ''}
-                        autocomplete="off"
-                        spellcheck="false"
-                        aria-invalid={customError !== ''}
-                        aria-describedby={customError ? `avatar-error-${p.id}` : undefined}
-                        oninput={(e) => (customError = avatarError(e.currentTarget.value.trim()) ?? '')}
-                        onchange={(e) => setCustom(p, e.currentTarget.value)}
-                      />
-                    </label>
-                    {#if customError}<span class="error" id="avatar-error-{p.id}">{customError}</span>{/if}
-                  </div>
+                  <label class="custom">
+                    <span class="hint">Other emoji</span>
+                    <input
+                      class="field small"
+                      type="text"
+                      value={p.avatar && !EMOJI.includes(p.avatar) ? p.avatar : ''}
+                      autocomplete="off"
+                      spellcheck="false"
+                      aria-invalid={customError !== ''}
+                      aria-describedby={customError ? `avatar-error-${p.id}` : undefined}
+                      oninput={(e) => (customError = avatarError(e.currentTarget.value.trim()) ?? '')}
+                      onchange={(e) => setCustom(p, e.currentTarget.value)}
+                    />
+                  </label>
+                  {#if customError}<span class="error" id="avatar-error-{p.id}">{customError}</span>{/if}
                 </div>
               </div>
-            {/if}
-          </li>
-        {/each}
-      </ul>
+            </div>
+          {/if}
+        </li>
+      {/each}
+    </ul>
 
-      <form class="row add" onsubmit={add}>
-        <input
-          id="new-profile-name"
-          class="field grow"
-          type="text"
-          maxlength="40"
-          value={newName}
-          oninput={(e) => (newName = e.currentTarget.value)}
-          placeholder="Name (optional)"
-          aria-label="Name of the new profile"
-          autocomplete="off"
-          spellcheck="false"
-        />
-        <button class="button" type="submit">Add profile</button>
-      </form>
+    <form class="row add" onsubmit={add}>
+      <input
+        id="new-profile-name"
+        class="field grow"
+        type="text"
+        maxlength="40"
+        value={newName}
+        oninput={(e) => (newName = e.currentTarget.value)}
+        placeholder="Name (optional)"
+        aria-label="Name of the new profile"
+        autocomplete="off"
+        spellcheck="false"
+      />
+      <button class="button" type="submit">Add profile</button>
+    </form>
+  {/if}
+</div>
 
-      <div class="row">
-        <div class="text">
-          <label class="label" for="profile-picker">Show profile picker at startup</label>
-          <span class="hint">Choose which profile to open each time Veyra starts.</span>
-        </div>
-        <input
-          id="profile-picker"
-          class="switch"
-          type="checkbox"
-          role="switch"
-          checked={list.pickerAtStartup}
-          onchange={(e) => run('profiles.setPickerAtStartup', { enabled: e.currentTarget.checked }, 'Could not change the setting')}
-        />
+{#if list}
+  <h3>Startup</h3>
+  <div class="card">
+    <div class="row">
+      <div class="text">
+        <label class="label" for="profile-picker">Show profile picker at startup</label>
+        <span class="hint">Choose which profile to open each time Veyra starts.</span>
       </div>
-    {/if}
+      <input
+        id="profile-picker"
+        class="switch"
+        type="checkbox"
+        role="switch"
+        checked={list.pickerAtStartup}
+        onchange={(e) => run('profiles.setPickerAtStartup', { enabled: e.currentTarget.checked }, 'Could not change the setting')}
+      />
+    </div>
   </div>
-</section>
+{/if}
 
 {#if deleting}
-  <!-- Native modal: traps focus, Escape cancels; styles: .st-dialog in Settings.svelte. -->
+  <!-- Native modal: traps focus, Escape cancels; styles: dialog.css. -->
   <dialog class="st-dialog" bind:this={dialog} aria-labelledby="delete-title" aria-describedby="delete-text" onclose={onDialogClose}>
     <form method="dialog" onsubmit={onDialogSubmit}>
       <!-- svelte-ignore a11y_autofocus -->
@@ -293,61 +297,24 @@
 {/if}
 
 <style>
-  /* Same as the other sections (Settings.svelte). */
-  section {
-    margin: var(--space-5) 0;
-    scroll-margin-top: 76px;
-  }
-  section > h2 {
-    margin: 0 0 var(--space-2);
-    font-size: var(--text-md);
-    font-weight: var(--weight-semibold);
-  }
-  .card {
-    border-radius: var(--radius-lg);
-    background: var(--surface);
-    box-shadow: inset 0 0 0 var(--border-w) var(--border);
-    overflow: hidden;
-  }
+  /* Cards, rows, fields and switches: settings.css. */
   .profiles {
     margin: 0;
     padding: 0;
     list-style: none;
   }
-  .profiles li + li,
-  .card > .row {
+  .profiles li + li {
     border-top: var(--border-w) solid var(--border);
   }
-  .card > .row:first-child {
-    border-top: 0;
-  }
   .row {
-    display: flex;
-    align-items: center;
     gap: var(--space-3);
-    min-height: 52px;
-    padding: var(--space-3) var(--space-4);
   }
   .big {
     display: contents;
-    --avatar-size: 32px;
-  }
-  .text {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
+    --avatar-size: 36px;
   }
   .label {
     overflow-wrap: anywhere;
-    font-weight: var(--weight-medium);
-  }
-  .row-actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: var(--space-1);
   }
   .icon-btn {
     display: inline-grid;
@@ -358,6 +325,7 @@
     border-radius: var(--radius-md);
     background: none;
     color: var(--text-secondary);
+    cursor: pointer;
   }
   .icon-btn:hover:not(:disabled) {
     background: var(--surface-hover);
@@ -365,19 +333,22 @@
   }
   .icon-btn:disabled {
     color: var(--text-disabled);
+    cursor: default;
   }
-  .icon {
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.75;
-    stroke-linecap: round;
-    stroke-linejoin: round;
+  .row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-1);
   }
 
   .editor {
     display: grid;
     gap: var(--space-3);
-    padding: 0 var(--space-4) var(--space-4) calc(var(--space-4) + 32px + var(--space-3));
+    margin: 0 var(--space-4) var(--space-4) calc(var(--space-4) + 36px + var(--space-3));
+    padding: var(--space-4);
+    border-radius: var(--st-radius-inner);
+    background: var(--st-inset);
   }
   .field-row {
     display: flex;
@@ -393,16 +364,6 @@
   }
   .field-row.top > .label {
     padding-top: 6px;
-  }
-  .field {
-    height: var(--control-h);
-    padding: 0 var(--space-3);
-    border: var(--border-w) solid var(--border-strong);
-    border-radius: var(--radius-md);
-    background: var(--surface);
-  }
-  .field[aria-invalid='true'] {
-    border-color: var(--warning);
   }
   .field-row .field {
     width: 240px;
@@ -436,6 +397,7 @@
     width: 28px;
     height: 28px;
     border-radius: 50%;
+    cursor: pointer;
   }
   .swatch {
     background: light-dark(var(--pc-l), var(--pc-d));
@@ -482,55 +444,9 @@
     gap: var(--space-2);
   }
 
-  .add {
-    gap: var(--space-2);
-  }
-
-  .switch {
-    appearance: none;
-    position: relative;
-    flex: none;
-    width: 36px;
-    height: 20px;
-    margin: 0;
-    border-radius: var(--radius-full);
-    background: var(--border-strong);
-    transition: background-color var(--motion-micro) var(--ease-standard);
-  }
-  .switch::after {
-    content: '';
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    background: var(--surface);
-    box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
-    transition: transform var(--motion-standard) var(--ease-standard);
-  }
-  .switch:checked {
-    background: var(--accent);
-  }
-  .switch:checked::after {
-    transform: translateX(16px);
-  }
-
-  .sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
   @media (max-width: 600px) {
-    .row {
-      flex-wrap: wrap;
-    }
     .editor {
-      padding-left: var(--space-4);
+      margin-left: var(--space-4);
     }
   }
   @media (forced-colors: active) {

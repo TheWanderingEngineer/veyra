@@ -1,0 +1,268 @@
+// The sections of veyra://settings/ (UI-020, UI-022): the left navigation, the deep links and the search index.
+//
+// ADDING A SECTION = one entry in SECTIONS below, nothing else in Settings.svelte:
+//
+//   {
+//     id: 'ambient',                      // veyra://settings/#ambient, the nav link and the <section id>
+//     title: 'Ambient sounds',            // nav label and section heading
+//     description: 'Calm background sounds while you browse.',   // one line under the heading
+//     icon: 'M4 12h2M8 8v8M12 5v14M16 8v8M20 12h0',             // SVG path data, 24x24 box, stroked
+//     load: () => import('./AmbientSection.svelte'),             // a lazy chunk (page JS budget)
+//     entries: [{ id: 'ambient-sound', text: 'Rain forest cafe white noise volume' }],
+//   },
+//
+// The component (SectionProps below) renders the section's content only: the page draws the heading and the
+// description. Use the shared row markup (settings.css), e.g.
+//
+//   <div class="card">
+//     <div class="row" id="ambient-sound">          <!-- id = a search entry / deep link: #ambient-sound -->
+//       <div class="text"><label class="label" for="x">Title</label><span class="hint">Description</span></div>
+//       <input id="x" class="switch" type="checkbox" role="switch" />   <!-- control, aligned right -->
+//     </div>
+//   </div>
+//   <h3>Group heading</h3>
+//   <div class="card">...</div>
+//
+// Search: a section matches when every typed word is in its title or in one entry's text (with the title). With
+// entries, a component may hide rows that do not match with `show(entryId)`; without, it is shown whole.
+// Deep links: #<section id> opens a section, #<entry id> opens its section and scrolls to the element with that id.
+import type { Component } from 'svelte';
+
+/** Props every section component gets. */
+export interface SectionProps {
+  /** A toast for the result or failure of a change (UI-031). */
+  say: (message: string, error?: boolean) => void;
+  /** False for a search entry of this section that does not match the current search (always true without one). */
+  show: (entryId: string) => boolean;
+}
+
+export interface SearchEntry {
+  /** Element id of the row in the section (deep link target) and the key of `show()`. */
+  id: string;
+  /** Words the search field matches, besides the section's title and description. */
+  text: string;
+}
+
+export interface SettingsSection {
+  id: string;
+  title: string;
+  description: string;
+  /** Stroked SVG path data in a 24x24 box. */
+  icon: string;
+  /** The section component: it takes SectionProps, or no props at all. */
+  load: () => Promise<{ default: Component<SectionProps> | Component<Record<string, never>> }>;
+  entries?: SearchEntry[];
+}
+
+export const SECTIONS: SettingsSection[] = [
+  {
+    id: 'profiles',
+    title: 'Profiles',
+    description: 'People who use Veyra on this computer, each with their own history, bookmarks and settings.',
+    icon: 'M12 4a4 4 0 1 0 0 8a4 4 0 0 0 0-8zM4.5 20c1.2-3.6 4.2-5.5 7.5-5.5s6.3 1.9 7.5 5.5',
+    load: () => import('./Profiles.svelte'),
+    entries: [{ id: 'profile-list', text: 'people add delete rename color avatar emoji picker startup switch' }],
+  },
+  {
+    id: 'appearance',
+    title: 'Appearance',
+    description: 'How Veyra and its pages look.',
+    icon: 'M12 3.5a8.5 8.5 0 1 0 0 17c1 0 1.6-.7 1.6-1.6c0-.4-.2-.8-.4-1.1c-.3-.3-.4-.7-.4-1.1c0-.9.7-1.6 1.6-1.6h1.9a4.2 4.2 0 0 0 4.2-4.2c0-4.1-3.8-7.4-8.5-7.4zM7.5 12h.01M9.5 8h.01M14.5 8h.01',
+    load: () => import('./AppearanceSection.svelte'),
+    entries: [
+      { id: 'theme', text: 'Theme light dark system mode color scheme' },
+      { id: 'bookmarks-bar', text: 'Show bookmarks bar toolbar favorites Ctrl+Shift+B' },
+    ],
+  },
+  {
+    id: 'search',
+    title: 'Search',
+    description: 'The search engine of the address bar, keywords and suggestions.',
+    icon: 'M11 4.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 0 0 0-13zM15.8 15.8L20 20',
+    load: () => import('./SearchSection.svelte'),
+    entries: [
+      {
+        id: 'search-engine',
+        text: 'Search engine address bar default Brave DuckDuckGo Startpage Ecosia Kagi Google Bing suggestions private keyword shortcut site YouTube Wikipedia GitHub custom add',
+      },
+    ],
+  },
+  {
+    id: 'default',
+    title: 'Default browser',
+    description: 'Open links from other apps in Veyra.',
+    icon: 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 0 0 0-17zM3.5 12h17M12 3.5c2.3 2.4 3.4 5.2 3.4 8.5s-1.1 6.1-3.4 8.5c-2.3-2.4-3.4-5.2-3.4-8.5s1.1-6.1 3.4-8.5z',
+    load: () => import('./DefaultSection.svelte'),
+    entries: [{ id: 'default-state', text: 'Make default Windows apps links' }],
+  },
+  {
+    id: 'startup',
+    title: 'On startup',
+    description: 'What Veyra opens when it starts.',
+    icon: 'M12 3.5v8M6.7 7a7.5 7.5 0 1 0 10.6 0',
+    load: () => import('./StartupSection.svelte'),
+    entries: [{ id: 'startup-mode', text: 'Startup open new tab page continue where you left off restore session specific pages' }],
+  },
+  {
+    id: 'newtab',
+    title: 'New tab page',
+    description: 'The layout and widgets of new tabs.',
+    icon: 'M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM12 9v6M9 12h6',
+    load: () => import('./NewTabSection.svelte'),
+    entries: [
+      { id: 'ntp-style', text: 'Layout style search minimal clock' },
+      { id: 'ntp-tiles', text: 'Shortcuts most visited sites tiles' },
+      { id: 'ntp-clock', text: '24-hour clock time format' },
+      { id: 'ntp-greeting', text: 'Greeting name' },
+      { id: 'ntp-closed', text: 'Recently closed tabs windows widget' },
+    ],
+  },
+  {
+    id: 'privacy',
+    title: 'Privacy and security',
+    description: 'History, cookies, site permissions and secure connections.',
+    icon: 'M7.5 10.5V8a4.5 4.5 0 0 1 9 0v2.5M6.5 10.5h11a1.5 1.5 0 0 1 1.5 1.5v6.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 18.5V12a1.5 1.5 0 0 1 1.5-1.5zM12 14.5v2',
+    load: () => import('./PrivacySection.svelte'),
+    entries: [
+      { id: 'history-retention', text: 'Keep history retention days forever delete old' },
+      { id: 'clear-history', text: 'Clear browsing history delete time range' },
+      { id: 'clear-data', text: 'Clear cookies cache cached images files site data' },
+      { id: 'excluded-sites', text: 'Sites never recorded excluded history exceptions' },
+      { id: 'third-party-cookies', text: 'Block third-party cookies tracking exceptions allowed sites' },
+      {
+        id: 'site-settings',
+        text: 'Site settings permissions camera microphone location notifications pop-ups popups JavaScript cookies site data storage autoplay sound media',
+      },
+      { id: 'referrer', text: 'Referrer referer header other sites' },
+      { id: 'webrtc', text: 'WebRTC IP address local network leak' },
+      { id: 'secure-dns', text: 'Secure DNS over HTTPS DoH Cloudflare Quad9 Mullvad NextDNS' },
+    ],
+  },
+  {
+    id: 'shields',
+    title: 'Shields',
+    description: 'Blocks ads, trackers and cookie banners on every site.',
+    icon: 'M12 3.5l7 2.8v5.2c0 4.3-2.9 7.6-7 9c-4.1-1.4-7-4.7-7-9V6.3l7-2.8zM9 12l2 2l4-4',
+    load: () => import('./ShieldsSection.svelte'),
+    entries: [
+      {
+        id: 'shields-level',
+        text: 'Ads trackers blocker blocking level cookie banners filter lists tracking parameters Global Privacy Control GPC allowlist blocklist import export',
+      },
+    ],
+  },
+  {
+    id: 'downloads',
+    title: 'Downloads',
+    description: 'Where downloaded files are saved.',
+    icon: 'M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14',
+    load: () => import('./DownloadsSection.svelte'),
+    entries: [
+      { id: 'download-folder', text: 'Download location folder directory save' },
+      { id: 'download-ask', text: 'Ask where to save each file' },
+    ],
+  },
+  {
+    id: 'memory',
+    title: 'Memory',
+    description: 'Sleeping tabs free memory for the tabs you use.',
+    icon: 'M8 6h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM10 10h4v4h-4zM9.5 3v3M14.5 3v3M9.5 18v3M14.5 18v3M3 9.5h3M3 14.5h3M18 9.5h3M18 14.5h3',
+    load: () => import('./MemorySection.svelte'),
+    entries: [
+      { id: 'memory-sleep', text: 'Sleeping tabs RAM put inactive tabs to sleep discard' },
+      { id: 'memory-pinned', text: 'Sleeping tabs pinned' },
+      { id: 'memory-sites', text: 'Sleeping tabs sites that never sleep exceptions' },
+    ],
+  },
+  {
+    id: 'ambient',
+    title: 'Ambient sounds',
+    description: 'Calm background sounds, generated on this device, that play while you browse.',
+    icon: 'M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2',
+    load: () => import('./AmbientSection.svelte'),
+    entries: [
+      { id: 'ambient-button', text: 'Sound music noise rain focus sleep sidebar footer button show hide' },
+      { id: 'ambient-default', text: 'Sound default mix preset focus rainy night deep sleep' },
+      { id: 'ambient-launch', text: 'Sound play start on launch startup' },
+      { id: 'ambient-ducking', text: 'Sound tab plays video call lower duck pause volume' },
+      { id: 'ambient-fades', text: 'Sound fade in fade out sleep timer' },
+      { id: 'ambient-mixes', text: 'Sound saved mixes rename delete' },
+    ],
+  },
+  {
+    id: 'updates',
+    title: 'Updates',
+    description: 'New versions of Veyra, downloaded in the background.',
+    icon: 'M19.5 12a7.5 7.5 0 0 1-13.4 4.6M4.5 12a7.5 7.5 0 0 1 13.4-4.6M18.5 3.5v4h-4M5.5 20.5v-4h4',
+    load: () => import('./UpdatesSection.svelte'),
+    entries: [
+      { id: 'updates-status', text: 'Update updates automatic automatically check now channel stable dev restart server feed version release notes security' },
+    ],
+  },
+  {
+    id: 'system',
+    title: 'System',
+    description: 'Data checks and backups, crash reports and graphics.',
+    icon: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4',
+    load: () => import('./SystemSection.svelte'),
+    entries: [
+      { id: 'system-backups', text: 'Data backups databases restore check health damaged' },
+      { id: 'system-crashes', text: 'Crash reports' },
+      { id: 'system-logs', text: 'Diagnostic log logs' },
+      { id: 'system-gpu', text: 'Hardware acceleration graphics GPU card flicker' },
+    ],
+  },
+  {
+    id: 'about',
+    title: 'About Veyra',
+    description: 'Version and components.',
+    icon: 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 0 0 0-17zM12 11v5M12 7.8h.01',
+    load: () => import('./AboutSection.svelte'),
+    entries: [{ id: 'version', text: 'Version Veyra Chromium CEF' }],
+  },
+];
+
+// ------------------------------------------------------------------ search and deep links (pure, ui/tests)
+
+/** Lower-cased words of a search query. */
+export const searchWords = (query: string): string[] => query.toLowerCase().split(/\s+/).filter(Boolean);
+
+/**
+ * Ids (sections and entries) that match every word. Without words, everything matches. A section without entries
+ * is one entry of its own.
+ */
+export function matchIds(words: string[], sections: readonly SettingsSection[] = SECTIONS): Set<string> {
+  const out = new Set<string>();
+  for (const s of sections) {
+    const entries = s.entries?.length ? s.entries : [{ id: s.id, text: '' }];
+    for (const e of entries) {
+      const hay = `${e.text} ${s.title}`.toLowerCase();
+      if (words.every((w) => hay.includes(w))) {
+        out.add(e.id);
+        out.add(s.id);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * The section a URL hash opens and the element to scroll to: "#shields" -> shields, "#webrtc" -> privacy and the
+ * row #webrtc. Unknown or empty hashes open the first section.
+ */
+export function resolveHash(
+  hash: string,
+  sections: readonly SettingsSection[] = SECTIONS,
+): { section: SettingsSection; anchor: string | null } {
+  let id = hash.replace(/^#/, '');
+  try {
+    id = decodeURIComponent(id);
+  } catch {
+    /* Malformed escape: use it as typed. */
+  }
+  const own = sections.find((s) => s.id === id);
+  if (own) return { section: own, anchor: null };
+  const parent = sections.find((s) => s.entries?.some((e) => e.id === id));
+  if (parent) return { section: parent, anchor: id };
+  return { section: sections[0]!, anchor: null };
+}

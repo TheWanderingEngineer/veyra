@@ -3,8 +3,9 @@
 The built-in ambient sound player (AMB-001..AMB-013): `app/features/ambient/`. One player per profile (PRF-001),
 independent of web pages: it keeps playing across tab and window switches and while tabs close, and stops when the
 profile's last window closes. Playback is native, in the browser process, on its own audio thread; the sounds are
-synthesized there (no files, no network). UI: the sidebar footer button (`ui/src/components/ambient/AmbientButton.svelte`),
-the mini-player (`AmbientPopover.svelte`, lazy) and the settings section (`ui/src/pages/settings/AmbientSection.svelte`).
+synthesized there (no files, no network). UI: the sidebar footer button (`ui/src/components/ambient/AmbientButton.svelte` + `control.ts`),
+the mini-player (`AmbientPopover.svelte`, lazy) and the settings section (`ui/src/pages/settings/AmbientSection.svelte`,
+registered in `sections.ts`).
 
 ## Commands
 
@@ -94,8 +95,10 @@ names and mix specs only.
   stored (the only log lines are device errors).
 - **Footer button (AMB-002, AMB-013).** Shown while `showButton`. Click toggles; the chevron or a right-click opens the
   mini-player. While playing the icon becomes four animated bars (compositor transform animation; still with reduced
-  motion). The startup bundle holds only the button (~1.1 KB JS, no CSS); the indicator styles and the mini-player load
-  on first use. In the icon rail the chevron is hidden (right-click still opens the mixer).
+  motion). The startup bundle holds only the button's static markup (no CSS); its behavior, the chevron and the
+  indicator styles (`control.ts`, a small lazy chunk) load right after the sidebar mounts, and the buttons stay hidden
+  until the state is known; the mini-player (`open.ts` + `AmbientPopover.svelte`) loads on first open. In the icon rail the chevron is
+  hidden (right-click still opens the mixer).
 
 ## Tests
 
@@ -120,7 +123,7 @@ names and mix specs only.
 | Render cost per sound (unit test, 48 kHz stereo) | 0.05 % (white) to ~0.35 % (storm, waves) of one core |
 | Memory while playing (vs settled idle browser) | +0.5 MB private, +3.1 MB working set |
 | Memory after stop | +0.3 MB private; working set back below idle; no thread, no device |
-| Sidebar startup bundle | +1.1 KB JS, +0.04 KB CSS |
+| Sidebar startup bundle | +0.33 KB JS, no CSS (lazy: control 0.7 KB JS + 0.8 KB CSS, mini-player 12.4 KB JS + 6.9 KB CSS) |
 
 ## Not done yet
 

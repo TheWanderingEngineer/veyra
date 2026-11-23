@@ -308,6 +308,21 @@ Not covered: autoplay in cross-origin frames, Web Audio (`AudioContext`) autopla
 ./tests/privacy/autoplay_e2e.ps1 -ExePath out\win-x64-dev\app\Release\veyra.exe [-Private]
 ```
 
+### `settings/settings_e2e.ps1` — veyra://settings/ over the test CDP port (UI-020, UI-022, A11Y-002, PERM-003)
+
+Starts a test build (`VEYRA_TEST_HOOKS`) on a fresh profile with `--veyra-start-url=veyra://settings/` and
+`--veyra-test-remote-debugging-port` (TST-003); `settings/settings_cdp.mjs` (Node, global `WebSocket`) drives the page
+with CDP mouse and key events into the page only. Checks: every navigation entry opens its section in the same page
+instance (regression for the router remounting the page on the popstate of a hash navigation), aria-current on the
+active entry, Back / Forward, deep links to rows (`#webrtc`, `#system-gpu`), search (matching rows only, highlighted,
+Escape clears), arrow keys and Enter in the navigation, "All sites" to `veyra://settings/site/` (autoplay default) and
+back, the horizontal navigation bar at 600 px, no script errors. `-ShotsDir` saves a screenshot of every section.
+The pure parts (routes, section registry, deep links, search) are unit tests: `ui/tests/settings.test.mjs`.
+
+```powershell
+./tests/settings/settings_e2e.ps1 -ExePath out\win-x64-dev\app\Release\veyra.exe [-ShotsDir D:\Temp\shots]
+```
+
 ## Performance (PERF-001..005, PERF-010..014; PERF-043)
 
 Results and methodology: `docs/PERF_REFERENCE.md`. Use a release build (`win-x64-release`; the dev preset is the same

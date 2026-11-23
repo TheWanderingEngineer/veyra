@@ -1,6 +1,5 @@
-/* The ambient button's level indicator while playing (AMB-013). Loaded by AmbientButton.svelte on the first play,
-   so it is not part of the sidebar's startup CSS. Four bars scale on the compositor (transform only); with reduced
-   motion they stand still. */
+/* The ambient button's level indicator while playing (AMB-013). Part of the lazy control.ts chunk, so it is not in
+   the sidebar's startup CSS. Four bars scale on the compositor (transform only); with reduced motion they stand still. */
 .amb-on {
   color: var(--accent);
 }

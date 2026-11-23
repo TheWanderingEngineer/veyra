@@ -1,0 +1,64 @@
+// The profile's preferences (settings.getAll, docs/bridge/settings.md) shared by the settings page and its lazily
+// loaded sections: Settings.svelte loads them and applies settings.changed events; a section reads `prefs.get(key)`
+// and writes with `prefs.set(key, value)` (failures become an error toast).
+import { api, type Pref, type PrefValue } from './api';
+import { applyTheme } from '../../lib/theme';
+import { say } from './say';
+
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+class Prefs {
+  all = $state.raw<Map<string, Pref>>(new Map());
+  /** Why the last load failed ('' after a successful one). */
+  error = $state('');
+  /** True once the first load answered, success or not. */
+  settled = $state(false);
+
+  get(key: string): Pref | undefined {
+    return this.all.get(key);
+  }
+
+  /** Applies a value the browser confirmed (reply or settings.changed event). */
+  apply(key: string, value: PrefValue): void {
+    const p = this.all.get(key);
+    if (!p) return;
+    const next = new Map(this.all);
+    next.set(key, { ...p, value });
+    this.all = next;
+    if (key === 'appearance.theme') applyTheme(value);
+  }
+
+  async load(): Promise<void> {
+    try {
+      const r = await api.all();
+      this.all = r.prefs;
+      const t = r.prefs.get('appearance.theme');
+      if (t) applyTheme(t.value);
+      this.error = '';
+    } catch (e) {
+      this.error = message(e);
+    } finally {
+      this.settled = true;
+    }
+  }
+
+  async set(key: string, value: PrefValue): Promise<void> {
+    try {
+      const r = await api.set(key, value);
+      this.apply(r.key, r.value);
+    } catch (e) {
+      say(`Could not change the setting: ${message(e)}`, true);
+    }
+  }
+
+  async reset(key: string): Promise<void> {
+    try {
+      const r = await api.reset(key);
+      this.apply(r.key, r.value);
+    } catch (e) {
+      say(`Could not reset the setting: ${message(e)}`, true);
+    }
+  }
+}
+
+export const prefs = new Prefs();

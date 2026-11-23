@@ -1,7 +1,8 @@
 <script lang="ts">
   // Confirmation dialogs of the Privacy section: clear browsing history (time range) and clear cookies/cache.
-  // Loaded on first use; styles live in Settings.svelte (.st-dialog) so no stylesheet is injected at runtime.
+  // Loaded on first use, with its styles (./dialog.css).
   import { onMount } from 'svelte';
+  import './dialog.css';
   import { api } from './api';
 
   interface Props {

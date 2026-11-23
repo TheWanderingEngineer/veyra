@@ -452,7 +452,11 @@ void VeyraWindow::RunTabsTestStep(int step) {
         "pointerId:7,button:0,buttons:t==='pointerup'?0:1,clientX:B(el).left+40,clientY:y}));"
         "const I=l=>[...document.querySelectorAll('[role=menuitem]')].find(e=>e.textContent.trim()===l);"
         // W(label, fn): fn(item) once the menu (a lazy chunk) shows that item.
-        "const W=(l,f,n=0)=>I(l)?f(I(l)):n<50&&setTimeout(()=>W(l,f,n+1),100);";
+        "const W=(l,f,n=0)=>I(l)?f(I(l)):n<50&&setTimeout(()=>W(l,f,n+1),100);"
+        // Q(name, want, not): the open menu must show every label of |want| and none of |not| (TAB-006, PIN-001).
+        "const Q=(m,w,x)=>{const L=[...document.querySelectorAll('[role=menuitem]')].map(e=>e.textContent.trim()),"
+        "b=x.filter(l=>L.includes(l)),g=w.filter(l=>!L.includes(l));if(b.length||g.length)"
+        "document.documentElement.dataset.testErr=m+' menu: extra ['+b+'] missing ['+g+']';};";
     // TAB-005: the audio button of a tab (b), its label's first word noted on
     // <html data-test-audio> ("none" without a button).
     auto audio_button = [](int id) {
@@ -478,9 +482,10 @@ void VeyraWindow::RunTabsTestStep(int step) {
         }
         next(1, 4000);
         return;
-      case 1:  // Right click A, then "Pin" in the tab menu.
+      case 1:  // Right click A, then "Pin" in the tab menu (a regular tab's full menu).
         run(lib + "M('contextmenu','t" + std::to_string(t.a) + "',{button:2});"
-            "W('Pin',e=>e.click());");
+            "W('Pin',e=>{Q('tab',['New tab below','Add to new group','Close tabs below','Close other tabs'],"
+            "['Unpin']);e.click();});");
         next(2, 3500);
         return;
       case 2:
@@ -528,12 +533,17 @@ void VeyraWindow::RunTabsTestStep(int step) {
       case 6:
         Check("ui-drag-into-pinned", IsTabPinned(t.ntp) && TabIdsInOrder()[1] == t.ntp,
               describe(this));
-        // "Add to new group" on the pinned tile: the group editor opens; a name and Enter.
+        // The pinned tile's own menu (PIN-001): no list-order, group or bulk-close entries. "Unpin", then
+        // "Add to new group" on the row: the group editor opens; a name and Enter.
         run(lib + "M('contextmenu','t" + std::to_string(t.ntp) + "',{button:2});"
+            "W('Unpin',u=>{Q('pinned',['Reload','Duplicate','Mute tab','Move to new window','Sleep tab',"
+            "'Copy link','Close'],['New tab below','Add to new group','Close other tabs','Close tabs below',"
+            "'Close duplicate tabs','Sleep other tabs']);u.click();"
+            "setTimeout(()=>{M('contextmenu','t" + std::to_string(t.ntp) + "',{button:2});"
             "W('Add to new group',e=>{e.click();(function f(n){const i=document.querySelector("
             "'input[aria-label=\"Group name\"]');if(!i)return n<50&&setTimeout(()=>f(n+1),100);"
-            "i.value='Fresh';i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));})(0);});");
-        next(7, 3500);
+            "i.value='Fresh';i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));})(0);});},1500);});");
+        next(7, 5500);
         return;
       case 7: {
         const tabs::TabEntry* e = strip_.Find(t.ntp);
