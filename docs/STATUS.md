@@ -8,8 +8,8 @@
 
 | Status | Rows |
 |---|---|
-| Planned | 302 |
-| In Progress | 225 |
+| Planned | 290 |
+| In Progress | 237 |
 | Implemented | 1 (PLT-001, Windows-only) |
 | Tested | 0 |
 | Experimental · Blocked · Won't Do | 2 (Blocked: UI-030, OSW-006) |
@@ -301,7 +301,7 @@
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
 | BMK-001 | P0 | Add/edit/remove bookmarks | In Progress | Win, Mac | tests/unit/bookmarks_store_test.cc; tests/unit/bookmarks_url_test.cc | Win: sidebar star + editor (Ctrl+D), add/edit/remove in the manager. Mac: not compiled |
-| BMK-002 | P0 | Folders and bookmarks bar | In Progress | Win, Mac | tests/unit/bookmarks_store_test.cc | Win: nested folders, drag-and-drop in the manager, Bookmarks bar / Other roots; no visible bookmarks bar |
+| BMK-002 | P0 | Folders and bookmarks bar | In Progress | Win, Mac | tests/unit/bookmarks_store_test.cc | Win: nested folders, drag-and-drop in the manager, Bookmarks bar / Other roots; visible bookmarks bar (TB-004, tests/window/bookmarksbar_e2e.ps1) |
 | BMK-003 | P0 | Bookmark manager page | In Progress | Win, Mac | tests/unit/bookmarks_store_test.cc | Win: veyra://bookmarks/ (tree, search, multi-select, move, sort, undo, Recently deleted). Mac: not compiled |
 | BMK-004 | P0 | Bookmark import/export | In Progress | Win, Mac | tests/unit/bookmarks_netscape_test.cc | Netscape HTML import/export in core only; no UI, no browser importers |
 | BMK-005 | P0 | Stable GUIDs; recently deleted area | In Progress | Win, Mac | tests/unit/bookmarks_store_test.cc | Win: stable GUIDs, Recently deleted (30 days) with restore/purge, sync tombstones. Mac: not compiled |
@@ -376,12 +376,12 @@
 | SES-002 | P0 | Atomic session writes, 3 snapshots | In Progress | Win, Mac | tests/unit/session_store_test.cc | Win: one SQLite transaction per save, last 3 snapshots kept. Mac: not compiled |
 | SES-003 | P0 | Restore after unclean exit | In Progress | Win, Mac | tests/unit/session_store_test.cc | Win: unclean-exit marker; NTP offers restore, or silent restore with "continue". Mac: not compiled |
 | SES-004 | P0 | Renderer crash page | In Progress | Win, Mac | --veyra-self-test (crashed-page, crashed-retry); tests/unit/error_pages_test.cc | Win: crashed-tab page with Reload, other tabs unaffected. Mac: not compiled |
-| SES-005 | P0 | GPU process crash handling | Planned | Win, Mac | — |  |
-| SES-006 | P0 | Hung page dialog | Planned | Win, Mac | — |  |
-| SES-007 | P1 | Crash-loop Safe Mode | Planned | Win, Mac | — |  |
+| SES-005 | P0 | GPU process crash handling | In Progress | Win, Mac | tests/reliability/reliability_e2e.ps1 (--veyra-reliability-test) | Win: chrome://gpucrash during the test, pages still render afterwards (Chromium restarts the GPU process). No offer to turn off hardware acceleration after repeated crashes yet. Mac: not compiled |
+| SES-006 | P0 | Hung page dialog | In Progress | Win, Mac | tests/reliability/reliability_e2e.ps1 (--veyra-reliability-test) | Win: tab-scoped notice bar (Wait / Close page) instead of a modal dialog, from OnRenderProcessUnresponsive; Wait asks again later. Mac: not compiled |
+| SES-007 | P1 | Crash-loop Safe Mode | In Progress | Win, Mac | tests/unit (startup crashes); tests/reliability/reliability_e2e.ps1 (--veyra-reliability-test) | Win: crash-loop protection: runs not "settled" 60 s after start count as startup crashes and the next start skips session restore (schema v4). No full Safe Mode UI. Mac: not compiled |
 | SES-008 | P1 | Form data restoration | Planned | Win, Mac | — |  |
 | SES-009 | P1 | Named saved sessions | Planned | Win, Mac | — |  |
-| SES-010 | P0 | Local crash dumps, opt-in upload | Planned | Win, Mac | — |  |
+| SES-010 | P0 | Local crash dumps, opt-in upload | In Progress | Win, Mac | tests/reliability/reliability_e2e.ps1 (--veyra-reliability-test) -CrashReports | Win: local Crashpad reports only (resources/crash_reporter.cfg, no upload URL; VEYRA_CRASH_REPORTS on in release); count in Settings → System. No opt-in upload, no veyra://crashes page. Mac: not compiled |
 
 ## 13. PDF, Media, Codecs & DRM
 
@@ -733,7 +733,7 @@
 | TB-001 | P0 | Default toolbar buttons | In Progress | Win, Mac | — | Win: sidebar navigation row: back/forward/reload, address field, Shields, extensions, downloads (when active), profile, main menu |
 | TB-002 | P1 | Customizable toolbar | Planned | Win, Mac | — |  |
 | TB-003 | P1 | Toolbar layouts | Planned | Win, Mac | — |  |
-| TB-004 | P0 | Bookmarks bar toggle | Planned | Win, Mac | — |  |
+| TB-004 | P0 | Bookmarks bar toggle | In Progress | Win, Mac | tests/window/bookmarksbar_e2e.ps1 (--veyra-bookmarksbar-test) | Win: native bookmarks bar between the title strip and the page, off by default, Ctrl+Shift+B / palette toggle, per-profile pref, folders, overflow chevron, context menu. Mac: not compiled |
 | SB-010 | P0 | Default layout: tabs left, panels right | In Progress | Win | — | Phase 1 shell: left sidebar works on Windows; right panel not built |
 | SB-011 | P1 | Customizable sidebars | Planned | Win, Mac | — |  |
 | SB-012 | P1 | Sidebar panels via shortcuts/palette | Planned | Win, Mac | — |  |
@@ -885,9 +885,9 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| PERF-040 | P0 | No polling; coalesced timers | Planned | Win, Mac | — |  |
+| PERF-040 | P0 | No polling; coalesced timers | In Progress | Win, Mac | manual (audit, docs/PERF_REFERENCE.md §7) | Win: timer audit 2026-11-22: repeating timers only for daily/6-hourly jobs and update ticks; open items: update tick when updates are off, downloads button 60 s interval. Mac: not compiled |
 | PERF-041 | P0 | Lazy service initialization | Planned | Win, Mac | — |  |
-| PERF-042 | P0 | Size-limited favicon/thumbnail caches | Planned | Win, Mac | — |  |
+| PERF-042 | P0 | Size-limited favicon/thumbnail caches | In Progress | Win, Mac | manual (audit, docs/PERF_REFERENCE.md §8) | Win: favicons only in memory and session.db (≤ 8 KB each, bounded by open tabs × 3 snapshots); no thumbnails. No dedup/LRU. Mac: not compiled |
 | PERF-043 | P1 | Automated perf tests in CI | Planned | Win, Mac | — |  |
 | PERF-044 | P1 | Memory saver settings | In Progress | Win, Mac | tests/unit/tab_sleep_test.cc | Win: veyra://settings/#memory: timeout (auto/off/5 min..2 h), pinned tabs, never-sleep list (docs/bridge/memory.md). No aggressiveness levels. Mac: not compiled |
 | PERF-045 | P1 | Hardware acceleration with blocklist | Planned | Win, Mac | — |  |
@@ -897,14 +897,14 @@
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
 | REL-001 | P0 | No data loss; durable writes | In Progress | Win, Mac | tests/unit/database_test.cc | SQLite transactions (WAL) for every store; UI acknowledgement after commit not audited |
-| REL-002 | P0 | Periodic SQLite integrity check | Planned | Win, Mac | — |  |
-| REL-003 | P0 | Daily local DB backups | Planned | Win, Mac | — |  |
-| REL-004 | P0 | Graceful degradation of services | Planned | Win, Mac | — |  |
+| REL-002 | P0 | Periodic SQLite integrity check | In Progress | Win, Mac | tests/unit (maintenance, recovery); tests/reliability/reliability_e2e.ps1 (--veyra-reliability-test) | Win: daily quick_check per profile (one delayed task); a damaged file is moved to Backups/Damaged and the newest good backup restored, with a calm notice. Mac: not compiled |
+| REL-003 | P0 | Daily local DB backups | In Progress | Win, Mac | tests/unit (recovery); tests/reliability/reliability_e2e.ps1 (--veyra-reliability-test) | Win: verified daily online backups, keep 7; restore can be scheduled from Settings → System and is applied at next start. Mac: not compiled |
+| REL-004 | P0 | Graceful degradation of services | In Progress | Win, Mac | tests/reliability/reliability_e2e.ps1 (--veyra-reliability-test) | Win: startup succeeds with a damaged database; features answer "unavailable" (history/newtab 503, bookmarks always answer). Shields list update failure not separately tested. Mac: not compiled |
 | REL-005 | P0 | Startup survives unreadable databases | In Progress | Win, Mac | tests/unit/profiles_store_test.cc (corrupted file) | Win: features answer "unavailable" if their DB fails to open; profiles.db recovers from corruption; no recovery prompt |
 | REL-006 | P1 | Crash-free sessions at least 99.5% | Planned | Win, Mac | — |  |
-| REL-007 | P0 | Redacted, rotated local logging | Planned | Win, Mac | — |  |
+| REL-007 | P0 | Redacted, rotated local logging | In Progress | Win, Mac | tests/unit (log redaction/rotation) | Win: URLs redacted at WARNING and above, size-based rotation at startup (docs/DIAGNOSTICS.md). 50 MB total cap, configurable levels and "Export diagnostics" not checked. Mac: not compiled |
 | REL-008 | P1 | UI-thread hang watchdog | Planned | Win, Mac | — |  |
-| REL-009 | P0 | Disk-full handling | Planned | Win, Mac | — |  |
+| REL-009 | P0 | Disk-full handling | In Progress | Win, Mac | tests/unit (database); tests/reliability/reliability_e2e.ps1 (--veyra-reliability-test) | Win: a real SQLITE_FULL in session.db: one notice, file intact, the pending write retried every 30 s while it waits for space. Mac: not compiled |
 
 ## 26. Updates & Release Engineering
 
