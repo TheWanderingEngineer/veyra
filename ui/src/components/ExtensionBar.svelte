@@ -1,21 +1,40 @@
 <script lang="ts">
-  // Extension action buttons (EXT-003), under the address field. Popups are positioned by the native side.
+  // Extension action buttons (EXT-003), under the address field. The native side places the popup next to the clicked button.
   import Favicon from './Favicon.svelte';
   import Icon from './Icon.svelte';
-  import { send, ui } from '../lib/store.svelte';
+  import { onFeatureEvent, send, ui } from '../lib/store.svelte';
 
   const items = $derived(ui.extensions.filter((x) => x.enabled));
+
+  // The popup floats next to the button that opened it (EXT-009).
+  const anchor = (el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top, width: r.width, height: r.height };
+  };
+
+  // Shown pressed while its popup is open ("extensions.popup" event from the native side).
+  let openId = $state<string | null>(null);
+  $effect(() =>
+    onFeatureEvent('extensions.popup', (d) => {
+      if (typeof d.id !== 'string') return;
+      if (d.open === true) openId = d.id;
+      else if (openId === d.id) openId = null;
+    }),
+  );
 </script>
 
 <div class="extensions" role="toolbar" aria-label="Extensions">
   {#each items as x (x.id)}
     <button
       class="icon-button"
+      class:open={openId === x.id}
       type="button"
+      aria-haspopup={x.hasPopup ? 'dialog' : undefined}
+      aria-expanded={x.hasPopup ? openId === x.id : undefined}
       aria-disabled={x.hasPopup ? undefined : 'true'}
       aria-label={x.hasPopup ? `${x.name} extension` : `${x.name} extension (no popup)`}
       title={x.hasPopup ? x.name : `${x.name} (no popup)`}
-      onclick={() => x.hasPopup && send('extensions.open', { id: x.id })}
+      onclick={(e) => x.hasPopup && send('extensions.open', { id: x.id, anchor: anchor(e.currentTarget) })}
     >
       <!-- Favicon gives the same data: image / letter placeholder treatment as the tab rows. -->
       <Favicon tab={{ id: 0, title: x.name, url: '', loading: false, favicon: x.icon }} />
@@ -40,6 +59,10 @@
     flex-wrap: wrap;
     gap: var(--space-1);
     padding: 0 var(--space-2) var(--space-1);
+  }
+  .open {
+    background: var(--surface-pressed);
+    color: var(--text-primary);
   }
   .labelled {
     display: inline-flex;

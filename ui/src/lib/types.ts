@@ -144,7 +144,8 @@ export interface CommandArgs {
   'window.newPrivate': NoArgs;
   /** Closes every window (unload handlers run, the session is saved), then the app exits. */
   'app.quit': NoArgs;
-  'extensions.open': { id: string };
+  /** anchor: the button's rect (CSS px in the sidebar); the popup floats next to it (EXT-009). */
+  'extensions.open': { id: string; anchor?: { x: number; y: number; width: number; height: number } };
   'extensions.manage': NoArgs;
   'extensions.refresh': NoArgs;
   /** Opens the command palette over this window (KEY-003): "tabs" = tab search (TAB-009), "keys" = shortcut list. */

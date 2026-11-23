@@ -1,0 +1,44 @@
+/* Explicit sizes, like most real popups: Chromium sizes a popup to its content's preferred size. */
+:root {
+  color-scheme: light dark;
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+}
+body {
+  width: 280px;
+  padding: 16px;
+  font: 14px/1.4 system-ui, sans-serif;
+  background: light-dark(#ffffff, #202124);
+  color: light-dark(#202124, #e8eaed);
+}
+body.grown {
+  width: 440px;
+}
+h1 {
+  margin: 0 0 6px;
+  font-size: 16px;
+}
+p {
+  margin: 0 0 12px;
+}
+button {
+  font: inherit;
+  padding: 6px 14px;
+}
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+li {
+  height: 36px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: light-dark(#eef0f4, #2d2f34);
+}

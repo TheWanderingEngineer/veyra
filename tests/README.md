@@ -7,6 +7,7 @@
 | `privacy/` | Offline self-tests with NetLog check `selftest_offline.ps1` (TST-004); idle outbound traffic via NetLog (PRIV-003, partial); private-window disk diff `private_disk_diff.ps1` (INC-001/002, drives `--veyra-private-test`); privacy and security defaults `privacy_e2e.ps1` (PRIV-010/014/015, SEC-021..025, PERM-003/006/007; drives `--veyra-privacy-test`, local node fixture); autoplay policy `autoplay_e2e.ps1` (MED-005; drives `--veyra-autoplay-test`, same fixture) | local / self-hosted runner |
 | `perf/` | Startup milestones (PERF-001/002/003), new tab / tab switch latency (PERF-004/005), memory and CPU vs Chrome and cefsimple incl. the local 20-tab corpus (PERF-010..014) | local / self-hosted runner |
 | `shields/` | Shields end-to-end check in a real tab, offline (SHLD-001/004/005/011, PRIV-012/013) | local |
+| `extensions/` | Extension action popups with an unpacked MV3 fixture extension (`fixtures/extensions/popup_size`, loaded with `--load-extension`): size follows the page, placement next to the sidebar button, frame, dismissal, light and dark screenshots (EXT-001/003/009); drives `--veyra-extpopup-test` | local (shows popup windows) |
 | `omnibox/` | Address field keywords, keyword chip, remote suggestions and their privacy rules against a local node fixture engine (OMN-003/004/006/007/009/010, INC-005); drives `--veyra-omnibox-test`. Needs node.js | local |
 | built-in switches | `veyra.exe --veyra-self-test` (tabs, navigation, error pages, crashed tab), `--veyra-profile-test` (PRF-001 isolation) and `--veyra-palette-test` (KEY-001/003, TAB-009), each with `--veyra-user-data-dir=<new temp dir>`; exit code 0 = pass (the self-test always exits 0: check its log for ` FAIL`), `SELFTEST` / `PROFILETEST` / `PALETTETEST` lines in `<dir>\veyra_debug.log`. Offline: pages come from the built-in loopback fixture server or data: URLs (TST-004, see below). | local, CI (`privacy/selftest_offline.ps1`) |
 | `memory/` | Sleeping tabs end to end, offline (MEM-001..004, INC-001; drives `--veyra-memory-test`), and the sleep/freeze memory measurement. Needs node.js | local |
@@ -174,6 +175,21 @@ three phases on one fresh profile, then a fourth on another:
 
 ```powershell
 ./tests/tabs/tabs_e2e.ps1 -ExePath out\win-x64-dev\app\Release\veyra.exe [-WorkDir <dir>]
+```
+
+### `extensions/extension_popup_e2e.ps1` — `veyra.exe --load-extension=<fixture> --veyra-extpopup-test=<screenshot dir>` (EXT-001, EXT-003, EXT-009)
+
+One run on a fresh profile with the fixture extension `tests/fixtures/extensions/popup_size` (an MV3 action popup that
+reports its content size and grows when its button is pressed; its manifest `key` fixes the id). For the light and the
+dark theme the test clicks the fixture's sidebar button through the sidebar page and checks: window size = the page's
+content size (±3 px, no scrollbars) also after the content grew, right of the sidebar and top-aligned with the button,
+on screen, rounded corners + border + shadow, opaque after the fade-in, theme background, keyboard focus; then Esc, the
+button while open, a press on the button (focus loss) + its click, and a click outside (the browser window takes the
+focus) close it. Screen captures around the popup are saved as PNG (`-ScreenshotDir`). The popup windows appear on
+screen for a moment; no input is sent to the desktop.
+
+```powershell
+./tests/extensions/extension_popup_e2e.ps1 -ExePath out\win-x64-dev\app\Release\veyra.exe [-ScreenshotDir <dir>]
 ```
 
 ### `memory/memory_e2e.ps1` — `veyra.exe --veyra-memory-test=<base url>` (MEM-001..004, MEM-006, INC-001)
