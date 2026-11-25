@@ -67,9 +67,10 @@ Database migrations run automatically at start; a server refuses to start on a d
 version (SRV-015). Rollback = put the old tag back in `docker-compose.yml` and `docker compose up -d` (only
 while no migration happened; otherwise restore the backup made before the update: run `admin backup` first).
 
-Disk: the image is ~7 MB per architecture, but the Go build cache stays in Docker's build cache on the root
-disk (about 1 GB after a build). `docker builder prune` frees it (it also removes cache of other projects'
-builds on this machine — fine, they are rebuilt when needed).
+Disk: the image is ~7 MB per architecture, but Docker's build cache on the small root disk keeps the Go
+module/build caches and the golang base layers: about 3.7 GB after the first deployment's builds
+(2026-11-26; the root disk went from 64 to 68 GB used). `docker builder prune` frees it (it also removes the
+~0.6 GB of build cache other projects left there; they are rebuilt when needed). Not pruned yet: owner's call.
 
 ## Backup and restore
 
