@@ -14,6 +14,8 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#else
+#include <time.h>
 #endif
 
 namespace veyra::sounds {
@@ -34,7 +36,9 @@ double ThreadCpuSeconds() {
   };
   return seconds(kernel) + seconds(user);
 #else
-  return 0;
+  timespec ts{};
+  if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) != 0) return 0;
+  return static_cast<double>(ts.tv_sec) + static_cast<double>(ts.tv_nsec) / 1e9;
 #endif
 }
 

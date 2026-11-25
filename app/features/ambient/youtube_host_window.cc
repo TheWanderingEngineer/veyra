@@ -81,7 +81,7 @@ bool IsHostWindowHidden(CefWindowHandle host) {
 
 }  // namespace veyra::ambient_host
 
-#else  // !_WIN32
+#elif !defined(__APPLE__)  // macOS: youtube_host_window_mac.mm.
 
 namespace veyra::ambient_host {
 

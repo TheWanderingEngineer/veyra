@@ -93,7 +93,7 @@ On macOS the helper processes are the standard CEF helper app bundles inside `Ve
   `app/core/veyra_window_page.cc`; `--veyra-basics-test` + `tests/basics/basics_e2e.ps1` check it end to end.
 - **Hidden helper browsers (AMB-006):** a feature may own a browser that is no tab. The ambient player's YouTube
   sources play in one (`app/features/ambient/youtube_host.{h,cc}`): Alloy style, a native child of a window that is
-  never shown, its own in-memory request context, every popup / navigation / download / permission refused. Two core
+  never shown (`youtube_host_window.cc` on Windows, `youtube_host_window_mac.mm` on macOS), its own in-memory request context, every popup / navigation / download / permission refused. Two core
   hooks serve such browsers: `FeatureHost::RequestHandlers()` (the profile's chained resource request handlers, so
   Shields and the referrer cap apply to it as to tabs) and `BackgroundBrowserOpened/Closed` (`app/core/veyra_app.h`:
   the app quits only after it has closed, with a 4 s limit). Details: `docs/bridge/ambient.md`.
@@ -102,7 +102,9 @@ On macOS the helper processes are the standard CEF helper app bundles inside `Ve
   `Feature::OnCue`) and the sidebar's `sounds.play` (clicks, menus via `ui/src/lib/dismiss.ts`, error toasts), decides
   and rate limits them on the UI thread (CEF-free `core/sfx_model`, `core/sfx_gate`) and synthesizes them natively
   (`core/sfx_synth`, the ambient player's DSP blocks) on an audio thread with its own low-latency WASAPI stream and
-  audio session (`core/sfx_player`, `core/sfx_output_*`), separate from the ambient player's. Details:
+  audio session (`core/sfx_player`, `core/sfx_output_*`), separate from the ambient player's. On macOS both players
+  use a CoreAudio AUHAL output unit through `app/services/audio/coreaudio_output.h` (a lock-free ring between the
+  player's thread and the device callback, `app/services/audio/stereo_ring.h`). Details:
   `docs/bridge/sounds.md`; tests: `tests/unit/sounds_*`, `tests/sounds/sounds_e2e.ps1`.
 - `--veyra-alloy-tabs` switches tabs to Alloy style (test builds only; permission requests are then auto-denied).
 - **Test code (SEC-003, audit F7):** the self-tests (`*_selftest.cc`), the loopback fixture server (`app/core/test_fixtures.cc`), synthetic input (`app/platform/*/page_test_*`, `WindowFrame::*ForTest`) and every `--veyra-*-test` / test helper switch are compiled only with `VEYRA_TEST_HOOKS` (`win-x64-dev`, `*-debug`); release builds contain none of them (`tests/security/check_test_code.ps1`).

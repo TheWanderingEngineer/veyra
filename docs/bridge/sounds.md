@@ -28,7 +28,7 @@ Settings = {
   events: {id: EventId, name: string, hint: string, on: boolean, volume: number, defaultVolume: number}[],  // no 'unpin'
   packs: {id: PackId, name: string, description: string}[],
   ui: EventId[],       // what the sidebar should report: [] while off; else the on, non-zero click/menu/error events
-  available: boolean,  // false where there is no sound output yet (macOS)
+  available: boolean,  // false where there is no sound output (true on Windows and macOS)
   error: string,       // the last output error, "" if none
 }
 Reason = 'disabled' | 'eventOff' | 'silent' | 'private' | 'busy' | 'rate' | 'player'
@@ -70,6 +70,8 @@ They are not on the `settings.set` allow-list; `veyra://settings` uses `sounds.s
   full-screen app or game that is not Veyra (`SHQueryUserNotificationState`, cached 2 s; Veyra's own full screen does
   not count) → nothing. System mute and the volume mixer apply as to any app (the stream is just quiet). Windows 11's
   Do Not Disturb switch itself is not exposed through a documented API; when Windows maps it to quiet hours it counts.
+  macOS: no busy detection yet (Focus / Do Not Disturb has no public API for other apps' state), so `quietWhenBusy`
+  has no effect there.
 - **Rate limits** (`sounds::Gate`): the same event again within its minimum interval (45 ms click … 300 ms download)
   is dropped; repeats within 500 ms get quieter (×0.82 each, down to ×0.45); at most 6 low-priority (click, switch,
   menus) and 9 normal cues per rolling second, high-priority ones (bookmark, download, error) always pass; a click
@@ -94,6 +96,16 @@ They are not on the `settings.set` allow-list; `veyra://settings` uses `sounds.s
   released after 5 minutes of silence and when sound effects are turned off, and opened again by the next sound (a
   changed default output is picked up then). With sound effects on, the output is opened 3 s after the profile
   starts, so the first sound is on time. One player per profile.
+- **Output on macOS** (`sfx_output_device.cc`, `app/services/audio/coreaudio_output.h`): a CoreAudio AUHAL output
+  unit on the system's sound-effects output (System Settings > Sound > "Play sound effects through"; it follows the
+  default output unless the user picked another), in the device's own rate (no conversion), asking the device for a
+  ~10 ms I/O period (480 frames at 48 kHz), event driven (each device cycle wakes the thread, at most two periods
+  queued in a lock-free ring), "user interactive" QoS for the thread. Started only while a voice sounds, released
+  after the idle time, as on Windows. A device that goes away, the default moving to another device or a rate change
+  counts as lost (the next write opens the new one). No per-app mixer on macOS: system volume and mute apply.
+  Measured on a MacBook Air (M2, built-in speakers, fed silence): opening ~100 ms the first time in a process, ~3 ms
+  after; start 5-8 ms, first device pull 14-26 ms after the start; the speakers' own latency plus safety offset is
+  ~23 ms, so a sound is heard about 35-50 ms after its cue (`lastLatencyMs` 37.7 ms, it includes the device latency).
 - **Private windows** write nothing: `setSettings` / `reset` answer 403 there.
 - **Palette**: `sounds.toggle` "Turn sound effects on or off" (category Media); turning them on plays a short
   confirmation.
@@ -108,4 +120,6 @@ They are not on the `settings.set` allow-list; `veyra://settings` uses `sounds.s
   `{playerMade, threadAlive, outputOpen, device, running, sampleRate, periodFrames, triggers, frames, starts, opens,
   openFailures, peak, nonFinite, maxVoices, stolen, choked, lastLatencyMs, maxLatencyMs, cpuSeconds, previews,
   lastEvent, error, played: {[EventId]: n}, dropped: {[Reason]: n}}`. Nothing of this is stored or logged.
-- Tests: `tests/unit/sounds_model_test.cc`, `tests/unit/sounds_synth_test.cc`, `tests/sounds/sounds_e2e.ps1`.
+- Tests: `tests/unit/sounds_model_test.cc`, `tests/unit/sounds_synth_test.cc`, `tests/unit/audio_ring_test.cc` (the
+  macOS output's ring and period helpers), `tests/sounds/sounds_e2e.ps1` (Windows; on macOS run the app with the same
+  switches and `node tests/sounds/sounds_cdp.mjs <port> ""`, see `docs/MAC_BUILD.md`).

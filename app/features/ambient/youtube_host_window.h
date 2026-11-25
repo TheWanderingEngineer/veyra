@@ -5,8 +5,10 @@
 // window that is never visible cannot be seen, focused, activated or found
 // in the taskbar or the Alt+Tab list.
 // (Whether the page counts as visible for Chromium is decided elsewhere:
-// YoutubeHost::SetAwake.) Windows only for now (PLT-008: a stub elsewhere,
-// where the YouTube sources then report an error).
+// YoutubeHost::SetAwake.) Windows: youtube_host_window.cc (an off-screen,
+// disabled tool window); macOS: youtube_host_window_mac.mm (a borderless
+// NSWindow that is never ordered in; the handle is its content view). A stub
+// elsewhere, where the YouTube sources then report an error.
 //
 // Covers: AMB-006
 

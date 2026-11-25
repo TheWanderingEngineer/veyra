@@ -25,7 +25,7 @@ export interface SoundSettings {
   quietWhenBusy: boolean;
   events: SoundEvent[];
   packs: SoundPack[];
-  /** False where the platform has no sound output yet (macOS). */
+  /** False where the platform has no sound output (Windows and macOS have one). */
   available: boolean;
   /** The last output error ("" if none). */
   error: string;

@@ -1,6 +1,7 @@
 // The device sink of app/features/ambient/core/audio_sink.h: WASAPI shared
-// mode on Windows (built-in OS API, no third-party library), a stub on other
-// platforms for now. Runs entirely on the player's audio thread.
+// mode on Windows, a CoreAudio AUHAL output on macOS (built-in OS APIs, no
+// third-party library), a stub elsewhere. Runs entirely on the player's
+// audio thread.
 
 #include "app/features/ambient/core/audio_sink.h"
 
@@ -206,18 +207,93 @@ std::unique_ptr<Sink> CreateDeviceSink(bool silent) { return std::make_unique<Wa
 
 }  // namespace veyra::ambient
 
-#else  // !defined(_WIN32)
+#elif defined(__APPLE__)
+
+#include <algorithm>
+
+#include "app/services/audio/coreaudio_output.h"
 
 namespace veyra::ambient {
 
 namespace {
 
-// macOS: a CoreAudio (AudioQueue) sink is not written yet; the player then
-// reports that playback is not available (never compiled, see STATUS.md).
+// Audio kept queued in the ring (as on Windows), and the ring itself.
+constexpr int kQueueMs = 120;
+constexpr int kRingMs = 250;
+
+// A CoreAudio AUHAL output on the default output device
+// (app/services/audio/coreaudio_output.h): 48 kHz float stereo, converted
+// by the unit to the device's rate and channels. Timer driven like the
+// WASAPI sink: Wait() sleeps ~40 ms (the device's I/O callbacks only pop
+// the ring; they never wake this thread).
+class CoreAudioSink final : public Sink {
+ public:
+  explicit CoreAudioSink(bool silent) : silent_(silent) {}
+  ~CoreAudioSink() override { Close(0); }
+
+  bool Open(std::string* error) override {
+    audio::CoreAudioOutput::Options options;
+    options.sample_rate = 48000;  // The sounds are tuned at one rate.
+    options.ring_ms = kRingMs;
+    options.silent = silent_;
+    out_ = audio::CoreAudioOutput::Open(options, error);
+    return out_ != nullptr;
+  }
+
+  int sample_rate() const override { return out_ ? out_->sample_rate() : 48000; }
+
+  int Wait(int max_wait_ms) override {
+    if (!out_) return -1;
+    out_->Wait(max_wait_ms);
+    if (out_->lost()) return -1;
+    const int target = std::min(out_->capacity_frames(), out_->sample_rate() * kQueueMs / 1000);
+    const int queued = out_->queued();
+    return target > queued ? target - queued : 0;
+  }
+
+  bool Write(const float* interleaved, int frames) override {
+    if (!out_ || out_->lost()) return false;
+    if (frames <= 0) return true;
+    out_->Write(interleaved, frames);
+    // Start once the first audio is queued (no initial underrun).
+    return out_->started() || out_->Start();
+  }
+
+  void Close(int drain_ms) override {
+    if (!out_) return;
+    if (drain_ms > 0) out_->Drain(drain_ms);
+    out_.reset();
+  }
+
+  void Wake() override {
+    if (out_) out_->Wake();
+  }
+  bool is_device() const override { return out_ != nullptr; }
+  uint64_t underruns() const override { return out_ ? out_->underruns() : 0; }
+
+ private:
+  const bool silent_;
+  std::unique_ptr<audio::CoreAudioOutput> out_;
+};
+
+}  // namespace
+
+std::unique_ptr<Sink> CreateDeviceSink(bool silent) { return std::make_unique<CoreAudioSink>(silent); }
+
+}  // namespace veyra::ambient
+
+#else  // Neither Windows nor macOS.
+
+namespace veyra::ambient {
+
+namespace {
+
+// No output on other platforms: the player reports that playback is not
+// available.
 class UnavailableSink final : public Sink {
  public:
   bool Open(std::string* error) override {
-    *error = "Ambient sounds are not available on this platform yet";
+    *error = "Ambient sounds are not available on this platform";
     return false;
   }
   int sample_rate() const override { return 48000; }

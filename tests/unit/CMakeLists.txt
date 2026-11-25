@@ -34,6 +34,11 @@ if(OS_WINDOWS)
   # Console test runner (CEF's defaults target the GUI subsystem).
   set_target_properties(veyra_unit_tests PROPERTIES WIN32_EXECUTABLE FALSE)
 endif()
+if(OS_MAC)
+  # The audio device outputs (app/services/audio/coreaudio_output_mac.cc) are
+  # compiled in with every features/*/core/ file; the tests use null outputs.
+  target_link_libraries(veyra_unit_tests "-framework AudioToolbox" "-framework CoreAudio")
+endif()
 
 add_test(NAME veyra_unit_tests COMMAND veyra_unit_tests)
 

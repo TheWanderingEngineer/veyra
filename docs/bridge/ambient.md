@@ -98,7 +98,12 @@ how it loops; no positions, play times or counts. Deleting a source removes it f
   the default multimedia endpoint, always 48 kHz float stereo (the audio engine converts: AUTOCONVERTPCM), timer
   driven (wakes every ~40 ms, ~120 ms queued: about 25 wake-ups per second), session named "Veyra ambient sounds" in
   the Windows volume mixer. A lost device (unplugged, default changed) is opened again (5 tries, 300 ms apart), then
-  the player stops with an error. DSP in 256-frame blocks, denormals flushed, soft limiter on the master bus.
+  the player stops with an error. macOS: a CoreAudio AUHAL output unit on the default output device
+  (`app/services/audio/coreaudio_output.h`), the same 48 kHz float stereo (the unit converts rate and channels to the
+  device), the same timing (~40 ms wake-ups, ~120 ms in a lock-free ring the device callback pops; the device keeps
+  its own I/O period), "user initiated" QoS for the thread; the default output moving to another device (headphones,
+  AirPods), the device going away or dying counts as lost (same reopening). No per-app volume mixer on macOS: the
+  system volume applies. DSP in 256-frame blocks, denormals flushed, soft limiter on the master bus.
 - **Sounds (AMB-003)** (`core/sounds.h`): synthesized, endless and non-repeating (seeded random processes; no loops,
   so no seams): colored noise; rain (band-limited pink bed, dense noise-grain patter on two surface timbres, sparse
   resonant drop "plinks" with a rising pitch, low body); thunderstorm (heavy rain + brown-noise thunder made of
@@ -208,7 +213,13 @@ Player API's messages (play, pause, seek, volume, speed) and which reports its s
   not skip, block beyond the user's Shields lists, or detect them.
 - **Private windows**: they may layer saved sources, change volumes, mute and solo (nothing written); adding, editing
   and removing are refused (403). The hidden browser never uses the private windows' context.
-- **Not Windows**: the host window is a stub; sources fail with a "player" error (PLT-008).
+- **Host window**: Windows: an off-screen, disabled tool window that is never shown (`youtube_host_window.cc`).
+  macOS (`youtube_host_window_mac.mm`): a borderless `NSWindow` that refuses every way of being ordered on screen,
+  cannot become key or main, ignores the mouse and is left out of the Window menu, the Cmd+` cycle, Mission Control
+  and full screen; the browser is an Alloy browser inside its content view (as tabs on macOS), closed by removing
+  CEF's view. Chromium counts the page as hidden on both, and `YoutubeHost::SetAwake` wakes it while sources play.
+  On a Retina display the players are 320 x 200 points, so YouTube may pick a larger stream than at 100 % on Windows.
+  Other platforms: a stub; sources fail with a "player" error (PLT-008).
 
 ## Tests
 
@@ -259,10 +270,19 @@ Player API's messages (play, pause, seek, volume, speed) and which reports its s
 | Seek bar (round 11) | startup bundle +0: mini-player chunk 30.0 KB JS + 15.5 KB CSS (was 27.5 + 14.1), settings section 24.3 KB JS + 5.8 KB CSS (was 20.1 + 4.2) |
 | Sidebar startup bundle | +0.33 KB JS, no CSS (lazy: control 0.7 KB JS + 0.8 KB CSS, mini-player 12.4 KB JS + 6.9 KB CSS) |
 
+## Measurements (macOS 26.5, Apple M2 8 GB MacBook Air, `mac-arm64-dev`, other builds running in parallel)
+
+| | Value |
+|---|---|
+| Audio thread CPU, rain + wind + fire, real device (silent, `--veyra-ambient-test=measure`) | 1.06 % of one core (0.13 % of the machine, 8 cores), 0 underruns in 30 s |
+| Memory while playing (vs idle) | +1.6 MB footprint, +3.9 MB resident; after stop +1.5 MB footprint, no thread, no device |
+| Opening the output | ~100 ms the first time in a process (CoreAudio loads its plug-ins), ~3 ms after |
+| Client rates other than the device's (44.1 / 22.05 / 96 kHz on a 48 kHz device) | converted by the unit, real-time pace, 0 underruns |
+
 ## Not done yet
 
 YouTube sources: mute / solo buttons for the generated sounds (solo already silences them), playlists and live
-streams as loops, a macOS host window. Known weakness: on a machine whose cores are all busy (seen while several
+streams as loops. Known weakness: on a machine whose cores are all busy (seen while several
 builds ran in parallel, in bursts: about 8 of 60 test runs) a new player can take longer than the time limits to load:
 Chromium runs the processes of pages without a visible window at idle priority until they play audio. The player is
 loaded once more after 6 s, then the source reports "did not answer in time" (adding: after 15 s, playing: after
@@ -270,5 +290,7 @@ loaded once more after 6 s, then the source reports "did not answer in time" (ad
 priority while they load needs a hook CEF does not offer (only the page's own process is kept out of it).
 Local music files and folders (AMB-005), internet radio (the rest of AMB-006), OS media controls / media keys (AMB-009), sync of
 settings and mixes (AMB-011, no sync yet), button placement other than the sidebar footer (toolbar in horizontal-tab
-mode), the right-side panel library, CC0 recordings (birds, café). macOS: the CoreAudio sink is a stub (never
-compiled).
+mode), the right-side panel library, CC0 recordings (birds, café). macOS: switching the default output while playing (headphones) and a device
+whose rate changes were not tried by hand (the test Mac's settings were not touched); the ducking self-test opens its
+audio tab in the foreground there (a background tab on macOS is a hidden Alloy view, whose media Chromium defers until
+it is first shown).
