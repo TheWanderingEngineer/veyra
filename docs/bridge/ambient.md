@@ -7,14 +7,14 @@ synthesized there (no files, no network). A mix may also hold **custom sources a
 (AMB-006): those play in YouTube's own embedded player inside a hidden browser and are the one part of this feature
 that uses the network (see "YouTube sources" below). UI: the sidebar footer button (`ui/src/components/ambient/AmbientButton.svelte` + `control.ts`),
 the mini-player (`AmbientPopover.svelte`, lazy) and the settings section (`ui/src/pages/settings/AmbientSection.svelte`,
-registered in `sections.ts`); the YouTube parts are `YoutubeSources.svelte`, `YoutubeAdd.svelte`, `YoutubeOptions.svelte`
+registered in `sections.ts`); the YouTube parts are `YoutubeSources.svelte`, `YoutubeAdd.svelte`, `YoutubeOptions.svelte`, `YoutubeSeek.svelte`
 (+ `youtube.ts`) and `pages/settings/AmbientYoutube.svelte`.
 
 ## Commands
 
 | Command | Args | Reply | Callers |
 |---|---|---|---|
-| `ambient.getState` | `{}` | `State` | sidebar |
+| `ambient.getState` | `{}` | `State` | sidebar, `veyra://settings` (seek bar) |
 | `ambient.toggle` | `{}` | `State` | sidebar (footer button; also the `ambient.toggle` palette command) |
 | `ambient.play` | `{preset: string}` \| `{mixId: number}` \| `{mix: MixArg}` \| `{}` | `State` | sidebar |
 | `ambient.pause` | `{}` | `State` | sidebar |
@@ -22,6 +22,7 @@ registered in `sections.ts`); the YouTube parts are `YoutubeSources.svelte`, `Yo
 | `ambient.setMaster` | `{volume: 0..1}` | `State` | sidebar |
 | `ambient.setMix` | `MixArg` | `State` | sidebar |
 | `ambient.setYoutube` | `{source: number, volume?: 0..1, muted?: boolean, solo?: boolean}` (volume 0 takes it out of the mix; a volume adds it) | `State` | sidebar |
+| `ambient.seekYoutube` | `{source: number, position: seconds}` (kept inside A-B while the source loops a section, and 0.5 s before its end) | `State` | sidebar, `veyra://settings` |
 | `ambient.addYoutube` | `{url: string, name?: string, play?: boolean}` | `YtSource` (after the player answered: 1-3 s) | sidebar, `veyra://settings` |
 | `ambient.updateYoutube` | `{id: number, name?: string, options?: Partial<YtOptions>}` | `YtSource` | sidebar, `veyra://settings` |
 | `ambient.deleteYoutube` | `{id: number}` | `{ok: true}` | sidebar, `veyra://settings` |
@@ -78,7 +79,7 @@ Types:
 Errors: 400 malformed arguments (for `addYoutube`: not a link to a YouTube video); 403 for `saveMix` / `renameMix` /
 `deleteMix` / `setSettings` / `addYoutube` / `updateYoutube` / `deleteYoutube` from a private window; 404 unknown mix or
 source (for `addYoutube`: the video does not exist or is private); 409 more than 8 sounds, 3 YouTube layers, 50 saved
-mixes or 50 YouTube sources; 422 `addYoutube`: the video cannot be played in an embedded player (its owner disabled
+mixes or 50 YouTube sources, or `seekYoutube` for a source that is not part of the mix; 422 `addYoutube`: the video cannot be played in an embedded player (its owner disabled
 that, or the player failed); 504 `addYoutube`: YouTube was not reached or did not answer in 15 s; 503 the mixes
 database is unavailable (REL-004). The message of a failed `addYoutube` is written for the user.
 
@@ -173,9 +174,30 @@ Player API's messages (play, pause, seek, volume, speed) and which reports its s
 - **Playback** (`core/youtube_channel.h`, CEF-free): one state machine per source turns "play, stop, this volume,
   these options" into player commands. Loop "all": restart when the player reports "ended"; loop "section": seek to A
   when the position (extrapolated from the player's reports and the speed) reaches B; `fadeLoop` fades out before
-  and in after the loop point (at most a quarter of the loop each). The player's volume (0..100, one decimal) is the
+  and in after the loop point (at most a quarter of the loop each). The player's volume (0..100) is the
   layer's gain (slider squared) x master squared x 0.5 (YouTube is louder than the generated sounds at the same
-  position) x the source's own fades x the shared gain (play / pause fade, sleep timer, ducking).
+  position) x the source's own fades x the shared gain (play / pause fade, sleep timer, ducking), sent as a whole
+  number (the player drops fractions: 0.6 would be silence), at least 1 while the source is to be heard at all.
+- **Volume that sticks** (round 11: "plays, silently, after the footer button turned it off and on, until its
+  slider moves"). The volume used to be sent only by fade steps and slider glides: a change without a fade (fade-in
+  "Off", in the settings or the source's own, a ducking jump, a resume whose fade was over before the hidden page's
+  player actually played) left the player at its last volume, 0 from the end of the fade-out, until the slider moved
+  (or up to 30 s, the next loop-point check); and volumes below 1 were silence (fractions are dropped). Now every
+  change is sent at once; whenever a player reports "playing", its volume is sent again and once more a second
+  later; and the player's own reports of its volume and mute (`infoDelivery`, passed on by the page once they settle,
+  250 ms) are compared with what was sent: a different volume is sent again, a mute is undone with `unMute` (at most
+  5 times in a row; not sent otherwise: YouTube's `unMute` first raises a low volume to 5). That covers every way back
+  to sound: footer button, play / pause, sleep timer and play again, ducking ending, the idle browser closed and a new
+  player, another mix.
+- **Seeking** (`ambient.seekYoutube`): a playing source seeks at once; a paused one (or one whose player was closed
+  when idle) only moves where it will go on, and nothing plays. Decided: while the source loops a section a seek is
+  **kept inside A-B** (clamped; the loop stays on: to hear the rest, change the section or the loop), elsewhere inside
+  the video, and at least 0.5 s before the end of either. Nothing is stored. UI: the seek bar (`YoutubeSeek.svelte`)
+  in an unfolded source of the mini-player and in a source's options in the settings (while it is part of the mix):
+  current time / length, drag, arrows 5 s, Page Up / Page Down 30 s, Home / End; the section is a tinted band on the
+  track. Thinner and neutral, its knob shows on hover, focus and drag, so it does not read as a second volume slider.
+  The position moves on from `State.youtube[].position/at/speed` in the page (redrawn 4 times a second while it plays
+  and the bar is shown): nothing is polled. A held key sends at most one seek per 200 ms.
 - **With the rest of the player**: pause and the sleep timer fade the sources out and then pause the players; ducking
   lowers them like the generated sounds; "pause" ducking pauses them. A mix of YouTube sources only starts no audio
   thread. Presets never contain YouTube sources; saved mixes and `ambient.lastMix` keep them.
@@ -205,16 +227,21 @@ Player API's messages (play, pause, seek, volume, speed) and which reports its s
 - YouTube sources, unit (`tests/unit/ambient_youtube_test.cc`): links (every accepted form, start times, everything
   refused), options (round trip, clamping), the channel state machine (load / play / fade in, volume from level and
   shared gain, speed, stop and resume, whole and section loops with and without fades, loop off, new options while
-  playing, errors, the player pausing itself, position across players), mixes with YouTube layers (text form, solo and
-  mute), storage (add / update / delete, limits, deleting a source cleans saved mixes, no playback columns). UI:
-  `ui/tests/ambient-youtube.test.mjs`.
+  playing, errors, the player pausing itself, position across players, the volume sent again when a resumed player
+  plays, a new player without fade heard at once, a player that lost its volume or muted itself, whole-number volumes,
+  seeking inside the video and the section, while playing, paused, loading and without a player), mixes with YouTube
+  layers (text form, solo and mute), storage (add / update / delete, limits, deleting a source cleans saved mixes, no
+  playback columns). UI: `ui/tests/ambient-youtube.test.mjs` (also where a seek lands and the seek bar's keys).
 - YouTube sources, end to end: `tests/ambient/ambient_youtube_e2e.ps1` (`--veyra-ambient-yt-test`). **Needs the
-  network** and plays a real 19 s video at a whisper for about half a minute; **skips cleanly (exit 0, "SKIPPED") when
-  YouTube is not reachable**. Checks: no browser before use, bad links and private "add" refused, add through the
-  player (title, length, poster), plays in one hidden browser that is no tab, asleep while playing, ducking, section
-  loop wraps, mute, solo silences generated sounds, saved mix restores the source, sleep timer, idle browser closed
-  and a new one continues the position, delete cleans everything, a missing video is refused with a message. It logs
-  every host the hidden browser talked to.
+  network** and plays a real 19 s video at a whisper (player volume 1, the quietest it has) for about a minute;
+  **skips cleanly (exit 0, "SKIPPED") when YouTube is not reachable**. Checks: no browser before use, bad links and
+  private "add" refused, add through the player (title, length, poster), plays in one hidden browser that is no tab,
+  asleep while playing, heard again after the footer button (fades off, then on) and after play / pause, ducking, section loop wraps,
+  heard after ducking, mute, solo silences generated sounds, saved mix restores the source (heard), sleep timer and
+  play again (heard), idle browser closed and a new one continues the position (heard), delete cleans everything, a
+  missing video is refused with a message. "Heard" means playing, the hidden browser not muted, and the player's own
+  report of its volume equal to what was sent, its mute off (not only what Veyra sent). It logs every host the hidden
+  browser talked to.
 
 ## Measurements (Windows 11, i5-8600K 6 cores, dev build, other builds running in parallel)
 
@@ -229,6 +256,7 @@ Player API's messages (play, pause, seek, volume, speed) and which reports its s
 | After pausing / after the idle browser closed (2 min) | unchanged while paused; +70..77 MB left after the close (the two Chromium utility services stay, as after closing a YouTube tab) |
 | Adding a source (the player answers) / play to sound | 1.9-2.8 s / 1.1-1.5 s (resume from pause: at once) |
 | YouTube UI bundle | startup bundle +0 (all lazy): mini-player chunk 27.5 KB JS + 14.1 KB CSS (was 12.7 + 6.6), settings section 20.1 KB JS + 4.2 KB CSS (was 9.6 + 0.4) |
+| Seek bar (round 11) | startup bundle +0: mini-player chunk 30.0 KB JS + 15.5 KB CSS (was 27.5 + 14.1), settings section 24.3 KB JS + 5.8 KB CSS (was 20.1 + 4.2) |
 | Sidebar startup bundle | +0.33 KB JS, no CSS (lazy: control 0.7 KB JS + 0.8 KB CSS, mini-player 12.4 KB JS + 6.9 KB CSS) |
 
 ## Not done yet

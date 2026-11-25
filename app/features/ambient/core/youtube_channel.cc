@@ -15,6 +15,15 @@ constexpr int kSeekGuardMs = 2000;
 constexpr double kMaxSeamShare = 0.25;
 // The player pausing by itself is answered with "play" this many times.
 constexpr int kMaxResumeAttempts = 3;
+// The volume is sent once more this long after the player started playing.
+constexpr int kResendMs = 1000;
+// The player's report of its volume counts once this long has passed since
+// the last volume was sent (the page sends its reports a moment late).
+constexpr int kReportSettleMs = 600;
+// A reported volume that differs from what was sent (whole numbers both) is
+// sent again, at most this many times in a row.
+constexpr double kVolumeSlack = 0.5;
+constexpr int kMaxMismatches = 5;
 
 }  // namespace
 
@@ -115,6 +124,7 @@ void YtChannel::Start(int64_t now, bool fade) {
   if (!loaded_) {
     pos_ = resume_valid_ ? pos_ : options_.start_s;
     pos_at_ = now;
+    seek_pending_ = false;  // The new player is created there.
     Emit(YtCommand::Type::kLoad, pos_);
     loaded_ = true;
     ready_ = played_ = pause_sent_ = seam_out_ = false;
@@ -125,12 +135,25 @@ void YtChannel::Start(int64_t now, bool fade) {
     fade_in_pending_ = true;
     seam_.Set(1);
     sent_volume_ = -1;
+    player_volume_ = -1;
+    player_muted_ = false;
+    resend_at_ = 0;
+    unmute_pending_ = false;
+    mismatches_ = 0;
     sent_rate_ = 1;
     return;
   }
-  if (phase_ == Phase::kEnded) SeekTo(options_.start_s, now);
   const bool paused = pause_sent_ || phase_ == Phase::kPaused || phase_ == Phase::kEnded ||
                       phase_ == Phase::kLoading;
+  if (seek_pending_ && ready_) {
+    seek_pending_ = false;
+    SeekTo(pos_, now);  // Where the user moved it while it was paused.
+  } else if (phase_ == Phase::kEnded) {
+    SeekTo(options_.start_s, now);
+  }
+  // Whatever the player did with volumes it got while paused: it gets the
+  // volume again with the next Tick (see OnEvent "playing" too).
+  sent_volume_ = -1;
   if (paused) {
     // A player that never played fades in by itself (see above).
     const bool fade_in = fade || !played_;
@@ -180,11 +203,45 @@ void YtChannel::PlayerLost(int64_t now) {
   loaded_ = ready_ = played_ = pause_sent_ = fade_in_pending_ = seam_out_ = false;
   if (phase_ != Phase::kError) phase_ = Phase::kIdle;
   sent_volume_ = -1;
+  player_volume_ = -1;
+  player_muted_ = false;
+  resend_at_ = 0;
+  unmute_pending_ = false;
+  mismatches_ = 0;
 }
 
 void YtChannel::Rewind() {
+  if (seek_pending_) return;  // The user chose where it goes on.
   resume_valid_ = false;
   pos_ = options_.start_s;
+}
+
+double YtChannel::ClampSeek(double seconds) const {
+  const bool section = options_.loop == YtLoop::kSection;
+  const double lo = section ? options_.a_s : 0.0;
+  double hi = section && options_.b_s > 0 ? options_.b_s : duration_;
+  if (hi > 0) hi = std::max(lo, hi - kSeekEndMarginS);
+  const double s = std::isfinite(seconds) ? seconds : lo;
+  return hi > 0 ? std::clamp(s, lo, hi) : std::max(lo, s);
+}
+
+double YtChannel::Seek(double seconds, int64_t now) {
+  const double to = ClampSeek(seconds);
+  if (loaded_ && ready_ && want_play_ && phase_ != Phase::kEnded && phase_ != Phase::kError) {
+    seek_pending_ = false;
+    SeekTo(to, now);
+    // Out of a fade around the loop point, if it was in one.
+    seam_.To(1, now, std::min(300, SeamFadeInMs()));
+    return to;
+  }
+  // Paused, ended, starting or without a player: it continues there. A
+  // player that is not ready yet gets the seek with "ready" (or the next
+  // Start); one that does not exist is created there.
+  pos_ = to;
+  pos_at_ = now;
+  resume_valid_ = true;
+  seek_pending_ = true;
+  return to;
 }
 
 void YtChannel::SetOptions(const YtOptions& options, int64_t now) {
@@ -203,6 +260,7 @@ void YtChannel::SetOptions(const YtOptions& options, int64_t now) {
     seam_.Set(1);
   }
   if (!resume_valid_ && !loaded_) pos_ = options_.start_s;
+  if (seek_pending_) pos_ = ClampSeek(pos_);
 }
 
 void YtChannel::SetLevel(float gain, int64_t now, int glide_ms) {
@@ -228,6 +286,10 @@ void YtChannel::OnEvent(const YtEvent& e, int64_t now) {
       if (options_.speed != 1.0) Emit(YtCommand::Type::kRate, options_.speed);
       sent_rate_ = options_.speed;
       if (want_play_) {
+        if (seek_pending_) {
+          seek_pending_ = false;
+          SeekTo(pos_, now);  // Moved while the player was loading.
+        }
         Emit(YtCommand::Type::kPlay);
       } else {
         pause_sent_ = true;
@@ -245,8 +307,10 @@ void YtChannel::OnEvent(const YtEvent& e, int64_t now) {
         duration_ = e.duration;
         options_ = NormalizeYtOptions(options_, duration_);
       }
-      // A report from before a seek would move the loop point's clock.
+      // A report from before a seek would move the loop point's clock; one
+      // of a paused player would undo where the user moved it.
       if (now < seek_guard_until_ && std::abs(e.time - pos_) > 2.0) return;
+      if (seek_pending_) return;
       if (e.time >= 0) {
         pos_ = e.time;
         pos_at_ = now;
@@ -258,6 +322,22 @@ void YtChannel::OnEvent(const YtEvent& e, int64_t now) {
     case YtEvent::Type::kLoadFailed:
       Fail(YtError::kOffline);
       return;
+    case YtEvent::Type::kVolume: {
+      player_volume_ = e.time;
+      player_muted_ = e.code != 0;
+      // Only once the player had time to apply what was sent last.
+      if (!ready_ || !want_play_ || sent_volume_ < 0 || now - sent_volume_at_ < kReportSettleMs) return;
+      const bool lost = (player_muted_ && sent_volume_ > 0) ||
+                        std::abs(player_volume_ - sent_volume_) > kVolumeSlack;
+      if (!lost) {
+        mismatches_ = 0;
+      } else if (++mismatches_ <= kMaxMismatches) {
+        // It lost its volume or muted itself: send it again (next Tick).
+        unmute_pending_ = unmute_pending_ || player_muted_;
+        sent_volume_ = -1;
+      }
+      return;
+    }
     case YtEvent::Type::kState:
       break;
   }
@@ -274,6 +354,13 @@ void YtChannel::OnEvent(const YtEvent& e, int64_t now) {
         if (pause_sent_) Emit(YtCommand::Type::kPause);
         return;
       }
+      // Volumes sent while it was paused or starting may not have stuck: the
+      // volume again now (with the next Tick) and once more in a moment.
+      // ("unMute" only if it says it is muted: YouTube's unMute raises a low
+      // volume to 5 first.)
+      sent_volume_ = -1;
+      resend_at_ = now + kResendMs;
+      mismatches_ = 0;
       if (fade_in_pending_) {
         fade_in_pending_ = false;
         own_.Set(0);
@@ -364,10 +451,20 @@ void YtChannel::EmitVolume(int64_t now, float global) {
   if (!ready_) return;
   const double gain = static_cast<double>(level_.At(now)) * own_.At(now) * seam_.At(now) *
                       std::clamp(global, 0.0f, 1.0f);
-  // One decimal: finer than the ear, and few enough commands.
-  const double volume = std::round(std::clamp(gain, 0.0, 1.0) * 1000.0) / 10.0;
-  if (sent_volume_ >= 0 && std::abs(volume - sent_volume_) < 0.05) return;
+  // Whole numbers: YouTube's player keeps only those (it drops the
+  // fraction, so 0.6 would be silence). A source that is to be heard at
+  // all gets at least 1, the quietest the player can be.
+  gain_ = std::clamp(gain, 0.0, 1.0);
+  double volume = std::round(gain_ * 100.0);
+  if (volume < 1 && gain_ > 0) volume = 1;
+  if (unmute_pending_) {
+    unmute_pending_ = false;
+    Emit(YtCommand::Type::kUnmute);
+  } else if (sent_volume_ >= 0 && volume == sent_volume_) {
+    return;
+  }
   sent_volume_ = volume;
+  sent_volume_at_ = now;
   Emit(YtCommand::Type::kVolume, volume);
 }
 
@@ -378,6 +475,10 @@ void YtChannel::Tick(int64_t now, float global) {
   if (!want_play_ && !pause_sent_ && !own_.Active(now)) {
     own_.Set(0);
     FinishStop(now);
+  }
+  if (resend_at_ && now >= resend_at_) {
+    resend_at_ = 0;
+    if (want_play_) sent_volume_ = -1;
   }
   if (want_play_ && phase_ == Phase::kPlaying && EndPoint() > 0) {
     const double left = MsToEnd(now);
@@ -405,6 +506,15 @@ void YtChannel::Tick(int64_t now, float global) {
 
 int YtChannel::NextWakeMs(int64_t now) const {
   if (!loaded_ || !ready_) return -1;
+  // The volume is to be sent (again).
+  if (sent_volume_ < 0 || unmute_pending_) return 0;
+  const int loop = LoopWakeMs(now);
+  if (!resend_at_ || !want_play_) return loop;
+  const int resend = static_cast<int>(std::max<int64_t>(0, resend_at_ - now));
+  return loop < 0 ? resend : std::min(loop, resend);
+}
+
+int YtChannel::LoopWakeMs(int64_t now) const {
   if (!want_play_ && !pause_sent_ && !own_.Active(now)) return 0;
   if (level_.Active(now) || own_.Active(now) || seam_.Active(now)) return kRampTickMs;
   if (!want_play_ || phase_ != Phase::kPlaying || EndPoint() <= 0) return -1;

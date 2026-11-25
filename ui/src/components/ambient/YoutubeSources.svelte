@@ -1,13 +1,15 @@
 <script lang="ts">
   // The YouTube sources of the ambient mini-player (AMB-006): one card per saved source (poster, name, what its
   // player does), a press layers it into the mix or takes it out; a layered source gets a volume, mute and solo
-  // like a channel of a mixing desk, and its options (loop, section, start, speed, fades) unfold below. "Add" takes
+  // like a channel of a mixing desk, and its seek bar (YoutubeSeek.svelte) and options (loop, section, start, speed,
+  // fades) unfold below. "Add" takes
   // a link (YoutubeAdd.svelte). Part of the mini-player's lazy chunk; nothing here is in the startup bundle.
   // Private windows play and mix but cannot add, edit or remove. Contract: docs/bridge/ambient.md.
   import Slider from '../../lib/controls/Slider.svelte';
   import { throttle, type AmbientState, type YtSource } from './model';
   import YoutubeAdd from './YoutubeAdd.svelte';
   import YoutubeOptions from './YoutubeOptions.svelte';
+  import YoutubeSeek from './YoutubeSeek.svelte';
   import { errorText, positionAt, sourceLine } from './youtube';
 
   interface Props {
@@ -154,6 +156,9 @@
           {/if}
           {#if expanded === src.id}
             <div class="opts">
+              {#if layer && y && y.status !== 'error'}
+                <YoutubeSeek source={src} status={y} playing={s.playing} {call} {onstate} onerror={(m) => (error = m)} />
+              {/if}
               {#if canEdit}
                 <YoutubeOptions small source={src} {call} onerror={(m) => (error = m)} position={layer && y ? () => positionAt(y, Date.now()) : null} />
               {/if}

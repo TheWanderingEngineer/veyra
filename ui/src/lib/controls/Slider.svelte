@@ -1,8 +1,8 @@
 <script lang="ts">
   // The shared slider: a native range input (keyboard and screen readers as is) with its track filled up to the
   // value, drawn by slider.css. |oninput| fires while dragging, |onchange| when it ends; both get the native
-  // event (e.currentTarget.valueAsNumber).
-  import type { FormEventHandler } from 'svelte/elements';
+  // event (e.currentTarget.valueAsNumber). |onkeydown| may take over keys (preventDefault) for steps of its own.
+  import type { FormEventHandler, KeyboardEventHandler } from 'svelte/elements';
   import './slider.css';
 
   interface Props {
@@ -12,6 +12,7 @@
     step?: number;
     oninput?: FormEventHandler<HTMLInputElement>;
     onchange?: FormEventHandler<HTMLInputElement>;
+    onkeydown?: KeyboardEventHandler<HTMLInputElement>;
     id?: string;
     disabled?: boolean;
     /** Accessible name, when no <label> names it. */
@@ -21,7 +22,7 @@
     valuetext?: string;
     class?: string;
   }
-  let { value, min = 0, max = 100, step = 1, oninput, onchange, id, disabled = false, label, describedby, valuetext, class: cls = '' }: Props = $props();
+  let { value, min = 0, max = 100, step = 1, oninput, onchange, onkeydown, id, disabled = false, label, describedby, valuetext, class: cls = '' }: Props = $props();
   // The fill follows a drag at once (the value may only change when it ends).
   let live = $derived(value);
 </script>
@@ -44,4 +45,5 @@
     oninput?.(e);
   }}
   {onchange}
+  {onkeydown}
 />

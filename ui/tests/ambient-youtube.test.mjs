@@ -1,5 +1,6 @@
 // Covers: AMB-006 (custom YouTube sources in the ambient UI: parsing of the bridge's replies, times as typed, the
-// status line of a source, the position between two state events) — src/components/ambient/model.ts and youtube.ts.
+// status line of a source, the position between two state events, where a seek lands and the seek bar's keys) —
+// src/components/ambient/model.ts and youtube.ts.
 //
 // Run with `npm test` (the TypeScript source is transpiled in memory with the typescript package).
 import assert from 'node:assert/strict';
@@ -157,4 +158,40 @@ test('errorText and looksLikeYoutubeLink', () => {
   for (const no of ['', 'jNQXAC9IVRw', 'https://example.com/watch?v=x', 'https://youtube.com.evil.example/x', 'youtube.com', 'https://youtu.be/']) {
     assert.equal(y.looksLikeYoutubeLink(no), false, no);
   }
+});
+
+const ALL = { loop: 'all', start: 0, a: 0, b: 0, speed: 1, fadeInMs: 0, fadeOutMs: 0, fadeLoop: false };
+
+test('clampSeek keeps a seek inside the video, and inside A-B while a section loops', () => {
+  assert.equal(y.clampSeek(42, ALL, 120), 42);
+  assert.equal(y.clampSeek(-3, ALL, 120), 0);
+  assert.equal(y.clampSeek(500, ALL, 120), 120 - y.SEEK_END_MARGIN); // Not to the very end: it would be over.
+  assert.equal(y.clampSeek(Number.NaN, ALL, 120), 0);
+  assert.equal(y.clampSeek(900, ALL, 0), 900); // Length unknown: only not negative.
+  const section = { ...ALL, loop: 'section', a: 30, b: 60 };
+  assert.equal(y.clampSeek(10, section, 120), 30); // The loop stays on: the seek stays in it.
+  assert.equal(y.clampSeek(45, section, 120), 45);
+  assert.equal(y.clampSeek(90, section, 120), 59.5);
+  assert.equal(y.clampSeek(200, { ...section, b: 0 }, 120), 119.5); // B 0: the end of the video.
+  assert.equal(y.clampSeek(5, { ...section, b: 30.2 }, 120), 30); // A section shorter than the margin.
+});
+
+test('seekKey: arrows 5 s, Page Up / Page Down 30 s, Home / End, nothing else', () => {
+  assert.equal(y.seekKey('ArrowRight', 10), 15);
+  assert.equal(y.seekKey('ArrowUp', 10), 15);
+  assert.equal(y.seekKey('ArrowLeft', 10), 5);
+  assert.equal(y.seekKey('ArrowDown', 10), 5);
+  assert.equal(y.seekKey('PageUp', 10), 40);
+  assert.equal(y.seekKey('PageDown', 10), -20);
+  assert.equal(y.clampSeek(y.seekKey('Home', 50), ALL, 120), 0);
+  assert.equal(y.clampSeek(y.seekKey('End', 50), ALL, 120), 119.5);
+  for (const other of ['Tab', 'Enter', ' ', 'a', 'Escape']) assert.equal(y.seekKey(other, 10), null, other);
+});
+
+test('sectionBand: the looped section as shares of the video', () => {
+  const o = { ...ALL, loop: 'section', a: 30, b: 60 };
+  assert.deepEqual(y.sectionBand(o, 120), { a: 0.25, b: 0.5 });
+  assert.deepEqual(y.sectionBand({ ...o, b: 0 }, 120), { a: 0.25, b: 1 });
+  assert.equal(y.sectionBand(ALL, 120), null);
+  assert.equal(y.sectionBand(o, 0), null);
 });

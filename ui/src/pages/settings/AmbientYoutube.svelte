@@ -1,16 +1,26 @@
 <script lang="ts">
   // "YouTube sources" of the ambient sounds settings (AMB-006): add a video by its link, rename it, set how it loops,
-  // remove it. Rendered by AmbientSection.svelte (same lazy chunk); playing and mixing happen in the sidebar's
-  // mixer. Contract: docs/bridge/ambient.md.
-  import type { YtSource } from '../../components/ambient/model';
+  // remove it; a source that is part of the current mix also gets its seek bar (YoutubeSeek.svelte) in its options.
+  // Rendered by AmbientSection.svelte (same lazy chunk); playing and mixing happen in the sidebar's mixer.
+  // Contract: docs/bridge/ambient.md.
+  import type { AmbientState, YtSource } from '../../components/ambient/model';
   import YoutubeAdd from '../../components/ambient/YoutubeAdd.svelte';
   import YoutubeOptions from '../../components/ambient/YoutubeOptions.svelte';
-  import { errorText, formatTime, loopText } from '../../components/ambient/youtube';
+  import YoutubeSeek from '../../components/ambient/YoutubeSeek.svelte';
+  import { errorText, formatTime, loopText, positionAt } from '../../components/ambient/youtube';
   import { api } from './api';
 
-  let { sources, say }: { sources: YtSource[]; say: (message: string, error?: boolean) => void } = $props();
+  interface Props {
+    sources: YtSource[];
+    /** The player (null until known): its YouTube layers have a position. */
+    player: AmbientState | null;
+    onstate: (state: unknown) => void;
+    say: (message: string, error?: boolean) => void;
+  }
+  let { sources, player, onstate, say }: Props = $props();
 
   let editing: string | null = $state(null);
+  const statusOf = (id: string) => (player?.mix.yt.some((l) => l.source === id) ? player.youtube.find((y) => y.source === id) : undefined);
 
   async function remove(src: YtSource): Promise<void> {
     try {
@@ -53,8 +63,15 @@
               </span>
             </div>
             {#if editing === src.id}
+              {@const y = statusOf(src.id)}
               <div class="edit">
-                <YoutubeOptions source={src} call={api.call} onerror={(m) => m && say(m, true)} />
+                {#if y && y.status !== 'error'}
+                  <div class="where">
+                    <span class="cap">Position</span>
+                    <YoutubeSeek source={src} status={y} playing={!!player?.playing} call={api.call} {onstate} onerror={(m) => m && say(m, true)} />
+                  </div>
+                {/if}
+                <YoutubeOptions source={src} call={api.call} onerror={(m) => m && say(m, true)} position={y ? () => positionAt(y, Date.now()) : null} />
               </div>
             {/if}
           </li>
@@ -112,6 +129,18 @@
   }
   .edit {
     padding: var(--space-2) 0 var(--space-4) calc(64px + var(--space-3));
+  }
+  /* The seek bar above the options, as wide as their form. */
+  .where {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+    max-width: 420px;
+    margin-bottom: var(--space-3);
+  }
+  .where .cap {
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
   }
   @media (max-width: 640px) {
     .edit {
