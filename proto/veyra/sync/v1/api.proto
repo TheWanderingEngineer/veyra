@@ -1,0 +1,296 @@
+// Veyra Sync API, protocol version 1 (docs/SYNC_PROTOCOL.md).
+// Shared by the server (server/veyra-sync) and the client (app/features/sync).
+// Evolution rules (SYNC-047): never reuse or renumber fields; add new fields only.
+syntax = "proto3";
+
+package veyra.sync.v1;
+
+option go_package = "github.com/TheWanderingEngineer/veyra/server/veyra-sync/syncpb";
+
+// Error body of every non-2xx response (SYNC_PROTOCOL §11).
+message Error {
+  string code = 1;
+  string message = 2;
+  uint32 retry_after_seconds = 3;
+}
+
+message Limits {
+  uint32 max_batch_ops = 1;
+  uint32 max_record_bytes = 2;
+  uint32 max_request_bytes = 3;
+  uint32 max_page_records = 4;
+  uint64 tombstone_retention_seconds = 5;
+  uint64 account_quota_bytes = 6;
+  uint32 access_token_ttl_seconds = 7;
+  uint64 account_quota_records = 8;
+}
+
+// GET /v1/info
+message ServerInfo {
+  string server_id = 1;
+  repeated uint32 protocol_versions = 2;
+  string server_version = 3;
+  Limits limits = 4;
+}
+
+// What a device tells the server about itself at enrollment.
+message DeviceInfo {
+  string name = 1;      // shown in device lists (visible to the server)
+  string platform = 2;  // "windows-x64", "macos-arm64", ...
+  bytes sign_pub = 3;   // Ed25519 public key, 32 bytes
+  bytes box_pub = 4;    // X25519 public key, 32 bytes
+}
+
+message Device {
+  string device_id = 1;
+  string name = 2;
+  string platform = 3;
+  bytes sign_pub = 4;
+  bytes box_pub = 5;
+  bytes cert = 6;  // device certificate (SYNC_PROTOCOL §3.5), empty if none
+  int64 created_at_ms = 7;
+  int64 last_seen_ms = 8;
+  bool revoked = 9;
+  int64 revoked_at_ms = 10;
+  string enrolled_via = 11;  // "setup_token", "pairing", "recovery"
+  bool current = 12;         // the device making the request
+}
+
+message DevicesResponse {
+  repeated Device devices = 1;
+}
+
+message SetCertRequest {
+  bytes cert = 1;
+}
+
+// ---- Keys (SYNC_PROTOCOL §3.4) ----
+
+message RecoveryWrap {
+  uint32 kdf = 1;  // 1 = Argon2id v1.3 (crypto_pwhash_ALG_ARGON2ID13)
+  uint64 opslimit = 2;
+  uint64 memlimit = 3;  // bytes
+  bytes salt = 4;       // 16 bytes
+  bytes wrapped_ark = 5;  // nonce(24) || XChaCha20-Poly1305(ARK)
+  bytes auth_pub = 6;     // recovery auth Ed25519 public key
+}
+
+message KeyBundle {
+  uint32 epoch = 1;
+  RecoveryWrap recovery = 2;
+  bytes key_check = 3;   // 16 bytes
+  bytes vault_wrap = 4;  // optional (passwords, P2)
+}
+
+// The ARK of an epoch sealed to one device's box key (crypto_box_seal) after a rotation.
+message SealedKey {
+  string device_id = 1;
+  uint32 epoch = 2;
+  bytes sealed = 3;
+}
+
+message GetKeysResponse {
+  uint64 version = 1;
+  KeyBundle bundle = 2;
+  SealedKey sealed_for_me = 3;  // set if one exists for this device and the current epoch
+}
+
+message PutKeysRequest {
+  uint64 expected_version = 1;
+  KeyBundle bundle = 2;
+  repeated SealedKey sealed = 3;
+}
+
+message PutKeysResponse {
+  uint64 version = 1;
+}
+
+// ---- Enrollment and authentication (SYNC_PROTOCOL §7, §8) ----
+
+message EnrollFirstRequest {
+  string setup_token = 1;
+  DeviceInfo device = 2;
+  KeyBundle bundle = 3;
+  bytes cert = 4;
+}
+
+message EnrollResponse {
+  string account_id = 1;
+  string device_id = 2;
+}
+
+message ChallengeRequest {
+  string device_id = 1;
+}
+
+message ChallengeResponse {
+  bytes challenge = 1;
+  int64 expires_at_ms = 2;
+}
+
+message TokenRequest {
+  string device_id = 1;
+  bytes challenge = 2;
+  bytes signature = 3;
+}
+
+message TokenResponse {
+  string access_token = 1;
+  int64 expires_at_ms = 2;
+  string account_id = 3;
+}
+
+message RecoveryParams {
+  uint32 kdf = 1;
+  uint64 opslimit = 2;
+  uint64 memlimit = 3;
+  bytes salt = 4;
+}
+
+message RecoveryChallengeRequest {
+  string account_id = 1;
+}
+
+message EnrollRecoveryRequest {
+  string account_id = 1;
+  bytes challenge = 2;
+  DeviceInfo device = 3;
+  bytes signature = 4;
+}
+
+// ---- Pairing (SYNC_PROTOCOL §7.2) ----
+
+enum PairingState {
+  PAIRING_STATE_UNSPECIFIED = 0;
+  WAITING_FOR_JOIN = 1;
+  JOINED = 2;
+  INITIATOR_NONCE = 3;
+  JOINER_NONCE = 4;
+  APPROVED = 5;
+  CANCELLED = 6;
+  EXPIRED = 7;
+}
+
+message CreatePairingRequest {
+  bytes initiator_pub = 1;  // ephemeral X25519 public key
+}
+
+message CreatePairingResponse {
+  string pairing_id = 1;
+  string code = 2;  // 8 Crockford base32 characters, shown as XXXX-XXXX
+  int64 expires_at_ms = 3;
+}
+
+message JoinPairingRequest {
+  string code = 1;
+  DeviceInfo device = 2;
+  bytes commit = 3;  // 32 bytes
+}
+
+message JoinPairingResponse {
+  string pairing_id = 1;
+  string join_token = 2;
+  bytes initiator_pub = 3;
+  int64 expires_at_ms = 4;
+  string server_id = 5;
+}
+
+message PairingNonce {
+  bytes nonce = 1;  // 32 bytes
+}
+
+message ApprovePairingRequest {
+  bytes sealed_payload = 1;  // nonce(24) || crypto_box_easy(PairingPayload)
+  bytes cert = 2;            // certificate of the new device
+}
+
+// Both views of a pairing session; fields are filled as the session advances.
+message Pairing {
+  string pairing_id = 1;
+  PairingState state = 2;
+  bytes initiator_pub = 3;
+  DeviceInfo joiner = 4;
+  bytes commit = 5;
+  bytes initiator_nonce = 6;
+  bytes joiner_nonce = 7;
+  bytes sealed_payload = 8;  // joiner view, once approved
+  string device_id = 9;      // the new device, once approved
+  string account_id = 10;    // joiner view, once approved
+  int64 expires_at_ms = 11;
+  string server_id = 12;
+}
+
+// Plaintext inside ApprovePairingRequest.sealed_payload (never sent unencrypted).
+message PairingPayload {
+  bytes ark = 1;
+  uint32 epoch = 2;
+  string account_id = 3;
+  string server_id = 4;
+  bytes vault_key = 5;
+}
+
+// ---- Records (SYNC_PROTOCOL §4, §5, §9) ----
+
+message Record {
+  string record_id = 1;
+  uint64 version = 2;
+  uint64 seq = 3;
+  bool deleted = 4;
+  bytes payload = 5;
+  int64 modified_at_ms = 6;
+  int64 expires_at_ms = 7;
+}
+
+message ChangesResponse {
+  repeated Record records = 1;
+  uint64 seq = 2;         // collection head at read time
+  bool more = 3;          // more records with seq > next_since exist
+  uint64 next_since = 4;  // use as `since` for the next page / next sync
+  uint64 purged_seq = 5;
+}
+
+message WriteOp {
+  bytes op_id = 1;  // 16 random bytes, idempotency key
+  string record_id = 2;
+  uint64 expected_version = 3;  // 0 = must not exist
+  bool deleted = 4;
+  bytes payload = 5;
+  uint32 ttl_seconds = 6;  // 0 = no expiry
+}
+
+message BatchRequest {
+  repeated WriteOp ops = 1;
+}
+
+message WriteResult {
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    APPLIED = 1;
+    CONFLICT = 2;
+    REJECTED = 3;
+  }
+  bytes op_id = 1;
+  Status status = 2;
+  uint64 version = 3;  // APPLIED: new version
+  uint64 seq = 4;      // APPLIED: record seq
+  Record current = 5;  // CONFLICT: the stored record (absent if it does not exist)
+  string error = 6;    // REJECTED: error code
+  bool replayed = 7;   // APPLIED earlier with the same op_id
+}
+
+message BatchResponse {
+  repeated WriteResult results = 1;
+  uint64 seq = 2;
+}
+
+message CollectionInfo {
+  string name = 1;
+  uint64 seq = 2;
+  uint64 purged_seq = 3;
+  uint64 records = 4;
+  uint64 bytes = 5;
+}
+
+message CollectionsResponse {
+  repeated CollectionInfo collections = 1;
+}

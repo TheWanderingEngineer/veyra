@@ -1,0 +1,10 @@
+# Regenerates syncpb/ from ../../proto (run in this folder: `buf generate`).
+# Plugin: protoc-gen-go of the google.golang.org/protobuf version in go.mod.
+version: v2
+inputs:
+  - directory: ../../proto
+plugins:
+  - local: protoc-gen-go
+    out: syncpb
+    opt:
+      - module=github.com/TheWanderingEngineer/veyra/server/veyra-sync/syncpb
