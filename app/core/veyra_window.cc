@@ -382,6 +382,10 @@ void VeyraWindow::OnWindowActivationChanged(CefRefPtr<CefWindow> window,
     last_active_seq_ = ++g_activation_seq;
     if (is_private_) SyncPrivateColorScheme(profile_->context());
     RefreshExtensions(/*force=*/false);
+  } else if (!sidebarnav_test_ || nav_test_deactivating_) {
+    // Another window got the focus. (--veyra-sidebarnav-test sends its own
+    // deactivation; the desktop's come at random during a test run.)
+    DismissSidebarPopups("deactivate");
   }
   UpdateChromeColors();  // Inactive windows dim their caption.
 }
@@ -584,6 +588,15 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
     LOG(WARNING) << "BARTEST start " << bookmarks_bar_test_phase_;
     CefPostDelayedTask(TID_UI,
                        base::BindOnce(&VeyraWindow::RunBookmarksBarTestStep,
+                                      CefRefPtr<VeyraWindow>(this), 0),
+                       3000);
+  }
+  // Sidebar menus, history menus, recently closed (app/core/sidebarnav_selftest.cc).
+  if (cl->HasSwitch("veyra-sidebarnav-test") && !is_private_ && g_window_count == 1) {
+    sidebarnav_test_ = true;
+    LOG(WARNING) << "NAVTEST start " << cl->GetSwitchValue("veyra-sidebarnav-test").ToString();
+    CefPostDelayedTask(TID_UI,
+                       base::BindOnce(&VeyraWindow::RunSidebarNavTestStep,
                                       CefRefPtr<VeyraWindow>(this), 0),
                        3000);
   }
@@ -1758,6 +1771,13 @@ bool VeyraWindow::OnPreKeyEvent(CefRefPtr<CefBrowser> browser,
   // Typing into the page itself: the user chose the page, so a late load end
   // must not move the keys back to the address field.
   if (focus_address_for_tab_ != 0 && !IsUiBrowser(browser)) focus_address_for_tab_ = 0;
+  // Esc while the page has the keys and a sidebar menu is still open closes
+  // the menu (and only that, like a menu that holds the focus).
+  if (sidebar_popup_open_ && !IsUiBrowser(browser) && event.type == KEYEVENT_RAWKEYDOWN &&
+      event.windows_key_code == 0x1B /* VK_ESCAPE */) {
+    DismissSidebarPopups("escape");
+    return true;
+  }
   // Every shortcut goes through the command registry (ARC-006, KEY-001):
   // app/core/veyra_window_commands.cc.
   return HandleShortcut(event, /*pre=*/true, is_keyboard_shortcut);
@@ -2099,6 +2119,9 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
     if (active && active->browser) active->browser->GoBack();
   } else if (cmd == "nav.forward") {
     if (active && active->browser) active->browser->GoForward();
+  } else if (cmd == "nav.history" || cmd == "nav.goToOffset") {
+    // Back / Forward history menus (PG-001, app/core/veyra_window_nav.cc).
+    return HandleNavHistoryCommand(cmd, args, callback);
   } else if (cmd == "nav.reload") {
     if (active && active->browser) active->browser->Reload();
   } else if (cmd == "nav.stop") {

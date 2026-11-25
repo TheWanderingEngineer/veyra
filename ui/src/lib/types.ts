@@ -159,6 +159,8 @@ export interface CommandArgs {
   'sidebar.setCollapsed': { collapsed: boolean };
   /** Collapsed panel only: show it over the page (or back to the rail); `focus` also focuses the address field. */
   'sidebar.peek': { open: boolean; focus?: boolean };
+  /** A sidebar menu or popover is open (lib/dismiss.ts): presses outside the sidebar then send `sidebar.dismiss`. */
+  'sidebar.popup': { open: boolean };
   /** The sidebar's computed background and text colors, for the native title strip. */
   'frame.colors': { background: string; text: string };
 }

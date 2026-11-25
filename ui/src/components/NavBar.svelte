@@ -7,6 +7,26 @@
   import { send, ui } from '../lib/store.svelte';
 
   const hasTab = $derived(ui.activeId !== null);
+
+  // PG-001: right click (or the context menu key) or a press held 500 ms on Back / Forward lists the pages in that
+  // direction (HistoryMenu.svelte, mounted by historyOpen.ts: one lazy chunk). A disabled button has nothing to
+  // list and opens nothing. No attribute spreads or blocks here: the sidebar's eager bundle is nearly full.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let held = false;
+  const history = (b: HTMLElement, forward: boolean) => void import('./historyOpen').then((m) => m.openHistory(b, forward));
+  function press(e: PointerEvent, forward: boolean) {
+    held = false;
+    clearTimeout(timer);
+    const b = e.currentTarget as HTMLElement;
+    if (!e.button) timer = setTimeout(() => ((held = true), history(b, forward)), 500);
+  }
+  const release = () => clearTimeout(timer);
+  function menu(e: MouseEvent, forward: boolean) {
+    e.preventDefault();
+    history(e.currentTarget as HTMLElement, forward);
+  }
+  // The release after a hold opened the menu is not a click.
+  const go = (forward: boolean) => (held ? (held = false) : send(forward ? 'nav.forward' : 'nav.back', {}));
 </script>
 
 <div class="nav" role="toolbar" aria-label="Navigation">
@@ -14,9 +34,13 @@
     class="icon-button"
     type="button"
     aria-label="Back"
-    title="Back"
+    title="Back (right-click or hold for history)"
     disabled={!ui.nav.canGoBack}
-    onclick={() => send('nav.back', {})}
+    onpointerdown={(e) => press(e, false)}
+    onpointerup={release}
+    onpointerleave={release}
+    oncontextmenu={(e) => menu(e, false)}
+    onclick={() => go(false)}
   >
     <Icon name="back" />
   </button>
@@ -24,9 +48,13 @@
     class="icon-button"
     type="button"
     aria-label="Forward"
-    title="Forward"
+    title="Forward (right-click or hold for history)"
     disabled={!ui.nav.canGoForward}
-    onclick={() => send('nav.forward', {})}
+    onpointerdown={(e) => press(e, true)}
+    onpointerup={release}
+    onpointerleave={release}
+    oncontextmenu={(e) => menu(e, true)}
+    onclick={() => go(true)}
   >
     <Icon name="forward" />
   </button>

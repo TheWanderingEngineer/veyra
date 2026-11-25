@@ -5,6 +5,7 @@
   // (ui/BRIDGE.md), the same code as the keyboard shortcut shown next to it. Shortcuts are announced through
   // aria-keyshortcuts; the visible hint is hidden from assistive technology so item names stay plain.
   import { onMount } from 'svelte';
+  import { dismissible } from '../../lib/dismiss';
   import { call, send, ui } from '../../lib/store.svelte';
   import { update } from '../../lib/update.svelte';
 
@@ -79,6 +80,7 @@
   onMount(() => {
     const all = items();
     (focus === 'last' ? all[all.length - 1] : all[0])?.focus();
+    return dismissible(() => onClose(false)); // Presses in the page, frame, other windows (lib/dismiss.ts).
   });
 
   function choose(entry: Entry) {

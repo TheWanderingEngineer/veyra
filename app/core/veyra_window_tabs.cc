@@ -773,7 +773,10 @@ void VeyraWindow::OnFaviconURLChange(CefRefPtr<CefBrowser> browser,
   }
   if (url.empty()) return;  // NoteLoadFinished falls back to /favicon.ico.
   tab->favicon_seen = true;
-  if (url == tab->favicon_url && !tab->favicon.empty()) return;
+  if (url == tab->favicon_url && !tab->favicon.empty()) {
+    RememberNavIcon(tab);  // Same icon as the previous page (history menus).
+    return;
+  }
   RequestFavicon(tab, url);
 }
 
@@ -796,7 +799,10 @@ void VeyraWindow::NoteLoadFinished(Tab* tab) {
     }
     return;
   }
-  if (fallback == tab->favicon_url && !tab->favicon.empty()) return;
+  if (fallback == tab->favicon_url && !tab->favicon.empty()) {
+    RememberNavIcon(tab);
+    return;
+  }
   RequestFavicon(tab, fallback);
 }
 
@@ -830,8 +836,12 @@ void VeyraWindow::OnFaviconDownloaded(int tab_id, int seq,
       break;
     }
   }
-  if (data_url == tab->favicon) return;
+  if (data_url == tab->favicon) {
+    RememberNavIcon(tab);  // History menus (PG-001).
+    return;
+  }
   tab->favicon = std::move(data_url);
+  RememberNavIcon(tab);
   if (tab->favicon.empty()) tab->favicon_url.clear();
   NotifyStripChanged();  // The session keeps it for lazy restore.
   NoteFaviconForBookmarksBar(tab->url, tab->favicon);  // TB-004.

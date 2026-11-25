@@ -5,7 +5,8 @@
   // group" list), Tab or a click elsewhere closes. Every action is a core bridge command (ui/BRIDGE.md 3.1); the
   // favorites entry uses bookmarks.lookup/.add/.remove/.restore (docs/bridge/bookmarks.md). "Copy link" and the
   // favorites entry confirm with a toast (UI-031; favorites with Undo).
-  import { tick } from 'svelte';
+  import { onMount, tick } from 'svelte';
+  import { dismissible } from '../lib/dismiss';
   import { call, send, ui } from '../lib/store.svelte';
   import { colorName, paintGroupColors } from '../lib/groupColor';
   import { toast as notify } from '../lib/toast';
@@ -272,6 +273,8 @@
   function onPointerDown(e: PointerEvent) {
     if (!menu?.contains(e.target as Node)) onClose(false);
   }
+  // Presses in the page, on the frame, in other windows (lib/dismiss.ts).
+  onMount(() => dismissible(() => onClose(false)));
 
   function rename(g: TabGroup, value: string) {
     if (value !== g.title) send('groups.update', { id: g.id, title: value });

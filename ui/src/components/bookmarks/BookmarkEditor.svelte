@@ -4,6 +4,7 @@
   // PERF-013). Data: bookmarks.tree, .update, .move, .remove (docs/bridge/bookmarks.md). Closing it any way but
   // Escape or Remove keeps the edited name.
   import { onMount } from 'svelte';
+  import { dismissible } from '../../lib/dismiss';
   import { call } from '../../lib/store.svelte';
   import { field, flattenFolders, parseTree, type RootKey, type TreeNode } from './model';
 
@@ -51,8 +52,13 @@
       () => (folders = []),
     );
     nameInput?.select();
+    // A press outside the sidebar closes it too (lib/dismiss.ts), keeping the name.
+    const undismiss = dismissible(() => onclose(false));
     // Closed from outside (a click elsewhere, the star, navigating away): keep the edited name.
-    return save;
+    return () => {
+      undismiss();
+      save();
+    };
   });
 
   async function moveTo(parentId: number) {

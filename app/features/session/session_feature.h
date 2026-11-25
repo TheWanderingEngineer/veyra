@@ -91,6 +91,8 @@ class SessionFeature : public Feature {
   void HandleRestoreLast(const BridgeRequest& request, BridgeCallback callback);
   void HandleRecentlyClosed(const BridgeRequest& request, BridgeCallback callback);
   void HandleReopen(const BridgeRequest& request, BridgeCallback callback);
+  // session.removeClosed / session.undoRemoveClosed (NTP-004).
+  void HandleRemoveClosed(const BridgeRequest& request, BridgeCallback callback);
   void HandleGetStartup(BridgeCallback callback);
   void HandleSetStartup(const BridgeRequest& request, BridgeCallback callback);
 

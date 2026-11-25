@@ -379,6 +379,8 @@ class VeyraWindow : public CefWindowDelegate,
                                window::FrameHit pressed) override;
   void OnCaptionButtonClicked(window::FrameHit button) override;
   bool OnClientMouseUp(int button, const CefPoint& client_px) override;
+  void OnOutsidePress() override;
+  bool IsSidebarPress(CefWindowHandle target, const CefPoint& client_px) override;
 
   // CefMessageRouterBrowserSide::Handler
   using CefMessageRouterBrowserSide::Handler::OnQuery;
@@ -545,6 +547,14 @@ class VeyraWindow : public CefWindowDelegate,
   // --veyra-bookmarksbar-test=<phase>: the bookmarks bar (app/core/
   // bookmarks_bar_selftest.cc).
   void RunBookmarksBarTestStep(int step);
+  // --veyra-sidebarnav-test=setup|verify: sidebar menus closing on outside
+  // presses, Back / Forward history menus, recently-closed removal
+  // (app/core/sidebarnav_selftest.cc; "NAVTEST" lines, also from the
+  // sidebar's console: OnSidebarNavConsole).
+  void RunSidebarNavTestStep(int step);
+  bool OnSidebarNavConsole(CefRefPtr<CefBrowser> browser, const std::string& text);
+  bool sidebarnav_test_ = false;
+  bool nav_test_deactivating_ = false;
   // --veyra-extpopup-test: extension popup size, place, look and dismissal
   // (app/core/extension_popup_selftest.cc).
   void RunExtPopupTestStep(int step);
@@ -606,6 +616,16 @@ class VeyraWindow : public CefWindowDelegate,
   bool HandleFrameCommand(const std::string& cmd,
                           CefRefPtr<CefDictionaryValue> args,
                           CefRefPtr<Callback> callback);
+  // Sidebar menus close on any outside press (UI-050 and every popover):
+  // the sidebar reports whether a menu or popover is open (sidebar.popup);
+  // while one is, a press outside the sidebar (platform hook), the window
+  // losing activation or moving, or Esc in the page sends "sidebar.dismiss"
+  // once.
+  void SetSidebarPopupOpen(bool open);
+  void DismissSidebarPopups(const char* reason);
+  bool sidebar_popup_open_ = false;
+  int sidebar_dismissals_ = 0;            // Tests.
+  std::string last_dismiss_reason_;       // Tests.
   // While the collapsed panel peeks over the page: how far (px) the tab
   // window is shifted under it, and the tab window size that keeps.
   int TabOverlayPx() const;
@@ -738,6 +758,9 @@ class VeyraWindow : public CefWindowDelegate,
     // otherwise): Wait() resets the hang timer, Terminate() kills the
     // renderer (the crashed page follows).
     CefRefPtr<CefUnresponsiveProcessCallback> hang_callback;
+    // PG-001: favicons of the pages this tab showed (URL, data URL; oldest
+    // first, a few dozen), for the Back / Forward history menus.
+    std::vector<std::pair<std::string, std::string>> nav_icons;
   };
 
   friend class WindowFeatureHost;
@@ -795,6 +818,12 @@ class VeyraWindow : public CefWindowDelegate,
   void NoteLoadFinished(Tab* tab);
   void RequestFavicon(Tab* tab, const std::string& url);
   void OnFaviconDownloaded(int tab_id, int seq, CefRefPtr<CefImage> image);
+  // Back / Forward history menus (PG-001, app/core/veyra_window_nav.cc):
+  // nav.history / nav.goToOffset (they reply), and the icon memo above.
+  bool HandleNavHistoryCommand(const std::string& cmd,
+                               CefRefPtr<CefDictionaryValue> args,
+                               CefRefPtr<Callback> callback);
+  void RememberNavIcon(Tab* tab);
   // The browser of |tab| exists now (mute state, ...).
   void OnTabBrowserCreated(Tab* tab);
   // Tab audio (TAB-005, app/core/veyra_window_audio.cc): updates the

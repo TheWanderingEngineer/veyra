@@ -10,6 +10,8 @@ Session saving/restore, crash recovery, recently closed tabs and windows, and th
 | `session.restoreLast` | `{}` | `{ok: true}` | sidebar, `veyra://newtab` |
 | `session.recentlyClosed` | `{limit?: integer 1..25}` (default 25) | `{items: ClosedEntry[]}` (newest first) | sidebar, `veyra://newtab` |
 | `session.reopen` | `{id: integer ≥ 1}` (a `ClosedEntry.id`) | `{ok: true}` | sidebar, `veyra://newtab` |
+| `session.removeClosed` | `{id: integer ≥ 1}` (a `ClosedEntry.id`) | `{ok: true}` | sidebar, `veyra://newtab` |
+| `session.undoRemoveClosed` | `{id: integer ≥ 1}` (the id just removed) | `{ok: true}` | sidebar, `veyra://newtab` |
 | `session.getStartup` | `{}` | `{mode: StartupMode, pages: string[]}` | sidebar, `veyra://settings` |
 | `session.setStartup` | `{mode: StartupMode, pages?: string[] (≤ 20)}` | `{ok: true}` (after the write) | sidebar, `veyra://settings` |
 
@@ -50,6 +52,11 @@ Behavior:
   window is left. Works once per run; then `available` becomes false and `session.changed` is sent.
 - `reopen` opens a closed tab as a new foreground tab in the most recently active window, or a closed window as
   a new window, and removes it from the list. Ctrl+Shift+T does the same for the newest entry.
+- `removeClosed` (NTP-004, the X on a new tab page entry) removes a tab or window from the list without reopening
+  it; the list is saved without it (debounced like every change), so it does not come back after a restart, and
+  `session.changed` updates every page showing it. The last 8 removed entries are kept in memory (never saved):
+  `undoRemoveClosed` puts one back where it was by closing time, with the same id (the toast's Undo); once only,
+  and not if it would now fall off the end of a full list (404).
 - `setStartup` without `pages` keeps the stored page list (switching modes does not lose it).
 - Saved per window (schema v3, WIN-004): its normal bounds in screen DIP and whether it was maximized or full screen
   (`Feature::OnWindowPlacementChanged`). Restored windows and reopened closed windows open there; bounds off every
@@ -70,4 +77,4 @@ Behavior:
   a grouped tab into a group of the same name and color in the target window (a new one if there is none).
 
 Errors: 400 bad arguments (wrong type, out of range, invalid URL), 403 not allowed for this page,
-404 unknown command or unknown `reopen` id, 409 `restoreLast` with nothing to restore, 500 storage error.
+404 unknown command or unknown `reopen` / `removeClosed` id or nothing to undo, 409 `restoreLast` with nothing to restore, 500 storage error.

@@ -71,10 +71,16 @@
 <script lang="ts">
   // Omnibox suggestion dropdown (OMN-003): a listbox owned by the address field (combobox). Rows never take
   // focus; the field keeps it and points at the selected row with aria-activedescendant.
+  import { onMount } from 'svelte';
   import Favicon from '../Favicon.svelte';
   import Icon from '../Icon.svelte';
   import { displayUrl } from './suggest';
+  import { dismissible } from '../../lib/dismiss';
   import { hostOf, hueBucket, monogram } from '../../lib/url';
+
+  // Shown only while the address field has the focus: a press outside the sidebar (lib/dismiss.ts) takes it away,
+  // as the page getting the focus would in a single-document browser (the list closes, the edits stay).
+  onMount(() => dismissible(() => (document.activeElement as HTMLElement | null)?.blur()));
 
   let {
     rows,
