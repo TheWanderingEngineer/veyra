@@ -30,3 +30,6 @@ Thumbs.db
 
 # Claude Code helper worktrees
 .claude/worktrees/
+
+# Release output (installers, packages, signed manifests): tools/release/release.ps1
+/dist/
