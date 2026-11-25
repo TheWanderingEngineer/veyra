@@ -1,6 +1,8 @@
 <script lang="ts">
   // The downloads indicator's popover (lazily loaded by DownloadsButton): the latest downloads with open / show in
   // folder, and "All downloads" (veyra://downloads/ in a new tab). Risky file types need a confirmation (DL-004).
+  import { onMount } from 'svelte';
+  import { dismissible } from '../../lib/dismiss';
   import { call, onFeatureEvent, send } from '../../lib/store.svelte';
   import { fraction, merge, parseChanged, parseList, statusText, type Download } from './model';
 
@@ -26,6 +28,8 @@
     // Focus the panel itself (Escape closes it), not a button an Enter could press by accident.
     void load().then(() => panel.focus());
   });
+
+  onMount(() => dismissible(() => onclose())); // Presses outside the sidebar (lib/dismiss.ts).
 
   $effect(() =>
     onFeatureEvent('downloads.changed', (data) => {

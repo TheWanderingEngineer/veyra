@@ -102,6 +102,8 @@ store or remove it (403). Deleting the profile deletes it.
 
 The page calls these and hides the related UI when they fail (e.g. 404 before the feature exists):
 `about.version`, `history.topSites`, `session.lastSession`, `session.restoreLast`, `session.recentlyClosed`,
-`session.reopen` (see `docs/bridge/history.md`, `docs/bridge/session.md`), plus the core page commands
+`session.reopen`, `session.removeClosed` / `session.undoRemoveClosed` (the X on a recently-closed entry, shown on
+hover and keyboard focus, and the toast's Undo) (see `docs/bridge/history.md`, `docs/bridge/session.md`), plus the
+core page commands
 `nav.go {text}` (opens in the same tab) and `tabs.new {url, background}`. It refreshes on `history.changed`,
 `session.changed` and `newtab.changed`.

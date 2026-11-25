@@ -68,6 +68,15 @@ class SessionModel {
   // Removes and returns one entry (nullopt if unknown).
   std::optional<ClosedItem> TakeClosed(int64_t id);
   std::optional<ClosedItem> TakeLatestClosed();
+  // NTP-004: the user removed one entry from the list (the new tab page's X
+  // button); it is saved without it, so it does not come back. The entry is
+  // kept aside in memory (the last kMaxRemovedKept) for UndoRemoveClosed.
+  // False if |id| is unknown.
+  bool RemoveClosed(int64_t id);
+  // Puts a removed entry back where it was (by closing time, same id).
+  // False if it is not kept any more or its id is listed again.
+  bool UndoRemoveClosed(int64_t id);
+  static constexpr size_t kMaxRemovedKept = 8;
   // Bumped on every change of the recently-closed list.
   uint64_t closed_version() const { return closed_version_; }
 
@@ -99,6 +108,7 @@ class SessionModel {
 
   std::vector<Window> windows_;  // Opening order.
   std::deque<ClosedItem> closed_;
+  std::deque<ClosedItem> removed_;  // Newest last (RemoveClosed).
   int64_t next_closed_id_ = 1;
   uint64_t closed_version_ = 0;
   bool quitting_ = false;

@@ -7,6 +7,7 @@
   import { onMount } from 'svelte';
   import Avatar from './Avatar.svelte';
   import { colorOf, parseProfileList, profileErrorText, type Profile } from '../../lib/profiles';
+  import { dismissible } from '../../lib/dismiss';
   import { call, onFeatureEvent, send, ui } from '../../lib/store.svelte';
 
   let {
@@ -40,7 +41,12 @@
     const all = items();
     (focus === 'last' ? all[all.length - 1] : all[0])?.focus();
     void load();
-    return onFeatureEvent('profiles.changed', () => void load());
+    const off = onFeatureEvent('profiles.changed', () => void load());
+    const undismiss = dismissible(() => onClose(false)); // Presses outside the sidebar (lib/dismiss.ts).
+    return () => {
+      off();
+      undismiss();
+    };
   });
 
   async function run(cmd: string, args: Record<string, unknown>): Promise<void> {

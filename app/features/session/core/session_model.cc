@@ -262,6 +262,34 @@ std::optional<ClosedItem> SessionModel::TakeLatestClosed() {
   return TakeClosed(closed_.front().id);
 }
 
+bool SessionModel::RemoveClosed(int64_t id) {
+  std::optional<ClosedItem> item = TakeClosed(id);
+  if (!item) return false;
+  removed_.push_back(std::move(*item));
+  while (removed_.size() > kMaxRemovedKept) removed_.pop_front();
+  return true;
+}
+
+bool SessionModel::UndoRemoveClosed(int64_t id) {
+  auto it = std::find_if(removed_.begin(), removed_.end(),
+                         [&](const ClosedItem& c) { return c.id == id; });
+  if (it == removed_.end()) return false;
+  ClosedItem item = std::move(*it);
+  removed_.erase(it);
+  if (std::any_of(closed_.begin(), closed_.end(), [&](const ClosedItem& c) { return c.id == id; })) {
+    return false;
+  }
+  // Newest first: before the first entry closed earlier than it.
+  auto at = std::find_if(closed_.begin(), closed_.end(), [&](const ClosedItem& c) {
+    return c.closed_at_ms < item.closed_at_ms;
+  });
+  if (at == closed_.end() && closed_.size() >= kMaxClosedItems) return false;  // Too old by now.
+  closed_.insert(at, std::move(item));
+  while (closed_.size() > kMaxClosedItems) closed_.pop_back();
+  ++closed_version_;
+  return true;
+}
+
 // ---------------------------------------------------------------------------
 
 int64_t SaveDebouncer::OnChange(int64_t now_ms) {
