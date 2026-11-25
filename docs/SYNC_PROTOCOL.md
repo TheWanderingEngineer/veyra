@@ -309,8 +309,9 @@ not user-chosen passphrases).
 ### 7.4 Revocation (SYNC-027)
 
 `DELETE /v1/devices/{id}` (any enrolled device of the account, including itself = "Sign out of sync") or
-`veyra-sync admin revoke <device_id>`: tokens are deleted, the device's event streams close, every later
-request answers 401 `device_revoked`. Data the device already has stays on it; to cut it off from future data
+`veyra-sync admin revoke <device_id>`: the device is marked revoked, its event streams close (at once, or
+within one ping interval after an admin-CLI revocation), every later request with its tokens answers 401
+`device_revoked`, and it gets no new token; its sealed keys are deleted. Data the device already has stays on it; to cut it off from future data
 too, rotate the key (3.6).
 
 ## 8. Authentication

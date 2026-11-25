@@ -124,8 +124,9 @@ On macOS the helper processes are the standard CEF helper app bundles inside `Ve
 | `app/platform/win/`, `app/platform/mac/` | OS-specific code behind interfaces with stubs (PLT-008); Objective-C++ only in `mac/` (BLD-001). `platform/linux/` later (PLT-010) |
 | `app/resources/` | Icons (generated from `branding/`, THM-012), packed UI bundle, default filter-list snapshot |
 | `ui/` | Internal WebUI source (TypeScript + Vite; framework per ADR-0007) â€” only if ADR-0001 = WebUI |
-| `sync-server/` | Go + SQLite sync server, Dockerfile, `docker-compose.yml` (ADR-0003) |
-| `proto/` | Protobuf schemas shared by client and server |
+| `server/veyra-sync/` | Go + SQLite sync server, Dockerfile, `docker-compose.yml`, reference client and test vectors (ADR-0003, `docs/SYNC_PROTOCOL.md`); deployed on the mini PC since 2026-11-26 |
+| `server/veyra-feed/` | nginx config of the update feed on the mini PC (ADR-0004) |
+| `proto/` | Protobuf schemas shared by client and server (`veyra/sync/v1` since 2026-11-26) |
 | `tests/` | `unit/`, `integration/`, `e2e/` (Playwright), `privacy/`, `security/`, `perf/`, `sync-sim/` |
 | `tools/` | Fetch CEF (pinned + SHA-256), package, sign, release scripts |
 | `cmake/` | CMake modules, `cef_version.cmake` (BLD-004) |
