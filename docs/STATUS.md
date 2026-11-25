@@ -2,14 +2,14 @@
 
 > Source of truth for requirements: [`requirements.md`](../requirements.md). This file tracks **implementation status only**.
 > Status values follow requirements Section 0.4: Planned · In Progress · Implemented · Tested · Experimental · Blocked · Won't Do.
-> Last updated: 2026-11-24 (after Phase 2 round 9: tab speaker, ambient sounds, Matte/Glossy finish, new tab scenes and wallpapers, Settings redesign, extension popups, favorites polish). Requirement IDs tracked: **530** active, 2 withdrawn/deferred.
+> Last updated: 2026-11-25 (after Phase 2 round 10: Veyra name in Chromium's UI strings, Back/Forward history menus, sidebar menu dismissal, recently closed removal, shared form controls, six adjustable finishes, tab groups redesign, ambient sounds from YouTube links, security and privacy audit). Requirement IDs tracked: **531** active, 2 withdrawn/deferred.
 
-**Where things stand:** Phase 1 and Phase 2 rounds 1–9 are merged and run on **Windows 11 x64**. The **macOS code has never been compiled** and **CI has never run** (`.github/workflows/windows.yml` is written but has not run). So no cross-platform row can be *Implemented* and no row can be *Tested* yet. Rows marked "In Progress" that work on Windows say so in Notes ("Win: …"). Evidence: `Covers:` tags in `tests/` and `app/`, the integration switches `--veyra-self-test`, `--veyra-private-test` (run by `tests/privacy/private_disk_diff.ps1`), `--veyra-profile-test` and `--veyra-shields-test` (run by `tests/shields/shields_e2e.ps1`), `docs/PHASE1_SUMMARY.md`, ADR-0005/0010/0011 and `docs/bridge/`.
+**Where things stand:** Phase 1 and Phase 2 rounds 1–10 are merged and run on **Windows 11 x64**. The **macOS code has never been compiled** and **CI has never run** (`.github/workflows/windows.yml` is written but has not run). So no cross-platform row can be *Implemented* and no row can be *Tested* yet. Rows marked "In Progress" that work on Windows say so in Notes ("Win: …"). Evidence: `Covers:` tags in `tests/` and `app/`, the integration switches `--veyra-self-test`, `--veyra-private-test` (run by `tests/privacy/private_disk_diff.ps1`), `--veyra-profile-test` and `--veyra-shields-test` (run by `tests/shields/shields_e2e.ps1`), `docs/PHASE1_SUMMARY.md`, ADR-0005/0010/0011, `docs/bridge/` and the security and privacy audit `docs/audits/2026-11-25-security-privacy.md`.
 
 | Status | Rows |
 |---|---|
-| Planned | 274 |
-| In Progress | 253 |
+| Planned | 272 |
+| In Progress | 256 |
 | Implemented | 1 (PLT-001, Windows-only) |
 | Tested | 0 |
 | Experimental · Blocked · Won't Do | 2 (Blocked: UI-030, OSW-006) |
@@ -115,7 +115,7 @@
 | ARC-001 | P0 | Embed Chromium via CEF stable branch | In Progress | Win, Mac | — | Win: CEF 158.0.3 (Chromium 158.0.8127.18) pinned, runs. Mac: not compiled |
 | ARC-002 | P0 | Preserve Chromium multi-process model | In Progress | Win, Mac | — | Win: 7 processes at idle (browser, GPU, network, storage, renderers). Mac: not compiled |
 | ARC-003 | P0 | Browser UI separated from web content | In Progress | Win, Mac | — | Win: sidebar in an Alloy BrowserView, tabs are Chrome-style child windows (ADR-0002). Mac: tab_host stub, not compiled |
-| ARC-004 | P0 | veyra:// scheme, bundled resources only | In Progress | Win, Mac | tests/unit/internal_pages_test.cc | Win: veyra://ui and internal pages served from bundled resources (path allow-list, CSP header). Mac: not compiled |
+| ARC-004 | P0 | veyra:// scheme, bundled resources only | In Progress | Win, Mac | tests/unit/internal_pages_test.cc; tests/security/scheme_isolation_e2e.ps1 | Win: veyra://ui and internal pages served from bundled resources (path allow-list, CSP header); web pages cannot load them as subresources (audit 2026-11-25). Mac: not compiled |
 | ARC-005 | P0 | Typed, validated UI message bridge | In Progress | Win, Mac | tests/unit/internal_pages_test.cc | Win: cefQuery JSON bridge, sender/origin/size checks, per-page command allow-lists (ADR-0010, docs/bridge/). Mac: not compiled |
 | ARC-006 | P0 | Single command registry for all actions | In Progress | Win, Mac | tests/unit/commands_*_test.cc; --veyra-palette-test | Win: app/services/commands registry; shortcuts, palette and commands.run use it. Main-menu items still call old core commands. Mac: not compiled |
 | ARC-007 | P0 | Veyra HTTP via Chromium network stack | In Progress | Win, Mac | — | Win: Shields list updates use CefURLRequest on the global context; no other Veyra-originated traffic yet |
@@ -193,11 +193,11 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| GRP-001 | P0 | Create named, colored tab groups | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/tabs/tabs_e2e.ps1 | Win: name + 9 token colors (light/dark); created from one tab in the UI (no multi-select). Mac: not compiled |
-| GRP-002 | P0 | Collapse/expand groups | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/tabs/tabs_e2e.ps1 | Win: collapse/expand, persisted; collapsed tabs are not discarded from memory. Mac: not compiled |
-| GRP-003 | P0 | Drag tabs and groups | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/tabs/tabs_e2e.ps1 | Win: drag tabs in/out of groups and whole groups within a window; not between windows. Mac: not compiled |
+| GRP-001 | P0 | Create named, colored tab groups | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/tabs/tabs_e2e.ps1; ui/tests/groupcolor.test.mjs | Win: name + 9 token colors or a custom colour (picker: hue and intensity sliders or hex; lightness follows the theme); a group is a tinted block with a rail in its colour; the list is an ARIA tree; created from one tab in the UI (no multi-select). Mac: not compiled |
+| GRP-002 | P0 | Collapse/expand groups | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/tabs/tabs_e2e.ps1 | Win: collapse/expand (header click, Right/Left keys), persisted; a collapsed group shows its tab count and a speaker while it plays sound; collapsed tabs are not discarded from memory. Mac: not compiled |
+| GRP-003 | P0 | Drag tabs and groups | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/tabs/tabs_e2e.ps1 | Win: drag tabs in/out of groups and whole groups within a window; the group a dragged tab would join lights up; not between windows. Mac: not compiled |
 | GRP-004 | P1 | Saved groups, synced | Planned | Win, Mac | — |  |
-| GRP-005 | P1 | Group context menu | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/tabs/tabs_e2e.ps1 | Win: rename, recolor, new tab in group, collapse, ungroup, close, move group to new window; no "save group" (GRP-004). Mac: not compiled |
+| GRP-005 | P1 | Group context menu | In Progress | Win, Mac | tests/unit/tab_strip_model_test.cc; tests/tabs/tabs_e2e.ps1 | Win: rename (also F2 in place), recolor (palette or custom colour, previewed on the group), new tab in group (also on the header), collapse, ungroup, close, move group to new window; no "save group" (GRP-004). Mac: not compiled |
 | GRP-006 | P2 | Auto-grouping suggestions | Planned | Win, Mac | — |  |
 
 ## 7.5 Vertical Tabs
@@ -215,7 +215,7 @@
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
 | MEM-001 | P0 | Tab discarding with RAM-adaptive timeout | In Progress | Win, Mac | tests/unit/tab_sleep_test.cc; tests/memory/memory_e2e.ps1 (--veyra-memory-test) | Win: background tabs sleep after auto (15/30/60 min by RAM) or 5 min..2 h / off (per profile); browser closed, placeholder keeps title, favicon, URL; scroll restored for http(s). Back/forward history NOT kept (CEF 158 cannot restore entries; KNOWN_GAPS #9). Measured: 10 tabs -94 % renderer memory (PERF_REFERENCE). Mac: not compiled |
-| MEM-002 | P0 | Never-discard exemptions | In Progress | Win, Mac | tests/unit/tab_sleep_test.cc; tests/memory/memory_e2e.ps1 | Win: active, pinned (configurable), never-sleep sites, audible media/PiP, live MediaStream in a media element (camera/mic/screen/call), edited form fields, beforeunload after typing; isolated-world DevTools page check, plus audible media in cross-origin frames from the tab audio watch (TAB-005). Not seen: Web Audio, never-attached Audio(), capture without a preview element (KNOWN_GAPS #9). Mac: not compiled |
+| MEM-002 | P0 | Never-discard exemptions | In Progress | Win, Mac | tests/unit/tab_sleep_test.cc; tests/memory/memory_e2e.ps1 | Win: active, pinned (configurable), never-sleep sites, audible media/PiP, live MediaStream in a media element (camera/mic/screen/call), edited form fields, beforeunload after typing; isolated-world DevTools page check (skipped for tabs the tab audio watch already reports as playing), plus audible media in cross-origin frames from the tab audio watch (TAB-005); scroll restore uses no DevTools. A tab the page check keeps awake gets no hung-page notice (CEF cannot detach DevTools; docs/bridge/memory.md). Not seen: Web Audio, never-attached Audio(), capture without a preview element (KNOWN_GAPS #9). Mac: not compiled |
 | MEM-003 | P0 | Respond to OS memory pressure | In Progress | Win, Mac | tests/unit/tab_sleep_test.cc; tests/memory/memory_e2e.ps1 (simulated) | Win: low-memory resource notification (event-driven, re-armed after 30 s) sleeps the LRU eligible tabs (1..4 per signal); tested with a simulated signal only; Windows signals late (~64 MB free). Mac: dispatch source written, not compiled. PERF-015 not measured |
 | MEM-004 | P1 | Sleeping tab visuals and commands | In Progress | Win, Mac | tests/memory/memory_e2e.ps1 | Win: dimmed placeholders; Sleep tab / Sleep other tabs in the tab menu, palette (tab.sleep, tab.sleepOthers) and bridge (tabs.sleep, tabs.sleepOthers). No sleeping-tab count shown. Mac: not compiled |
 | MEM-005 | P1 | Background throttling and EcoQoS | Planned | Win, Mac | — |  |
@@ -234,7 +234,7 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| PG-001 | P0 | Back/forward/reload/stop/home | In Progress | Win, Mac | — | Win: back/forward/reload/stop in the sidebar, Alt+Left/Right, Ctrl+R / Ctrl+Shift+R; no history list on long-press, no home button |
+| PG-001 | P0 | Back/forward/reload/stop/home | In Progress | Win, Mac | tests/unit/nav_history_test.cc; tests/window/sidebarnav_e2e.ps1 | Win: back/forward/reload/stop in the sidebar, Alt+Left/Right, Ctrl+R / Ctrl+Shift+R; Back/Forward history menu (right-click, press and hold, keyboard): one step uses GoBack/GoForward, several steps history.go(N), DevTools only as fallback; no home button. Mac: not compiled |
 | PG-002 | P0 | Find in page | In Progress | Win, Mac | --veyra-self-test (logs IDC_FIND availability only) | Win: main menu Find opens Chromium's find bar (IDC_FIND); acceptance criteria not verified. Mac: not compiled |
 | PG-003 | P0 | Per-site zoom | In Progress | Win, Mac | --veyra-self-test (zoom) | Win: main menu zoom in/out/reset on the active tab; no omnibox zoom indicator or default-zoom setting |
 | PG-004 | P0 | Print preview and Save as PDF | In Progress | Win, Mac | manual | Win: main menu Print opens Chromium print preview in the Chrome-style tab. Mac: not compiled |
@@ -291,7 +291,7 @@
 | NTP-001 | P0 | Fast local New Tab Page | In Progress | Win, Mac | tests/unit/newtab_config_test.cc; tests/unit/newtab_store_test.cc | Win: local veyra://newtab/, no remote content; 150 ms render not measured. Mac: not compiled |
 | NTP-002 | P0 | Omnibox focused on new tab | In Progress | Win, Mac | — | Win: Ctrl+T / new tab focuses the sidebar address field; the page never autofocuses. Mac: not compiled |
 | NTP-003 | P1 | Three selectable NTP styles | In Progress | Win, Mac | tests/unit/newtab_config_test.cc; tests/unit/newtab_store_test.cc; tests/unit/newtab_shortcut_url_test.cc; tests/unit/newtab_wallpaper_test.cc; ui/tests/newtab-config.test.mjs | Win: search + tiles (default), minimal, clock styles; 10 animated WebGL scenes (lazy, paused when hidden, still on reduced motion), 9 static gradients/patterns, own local image; dim/blur/brightness, text contrast, layout, search box, tile shape/labels, clock weight/size; sectioned customize panel with live thumbnails. Mac: not compiled |
-| NTP-004 | P1 | Optional local NTP widgets | In Progress | Win, Mac | tests/unit/newtab_config_test.cc; tests/unit/newtab_wallpaper_test.cc; ui/tests/newtab-config.test.mjs | Win: recently closed, today's focus note, quote of the day (local list); other widgets need sync / reading list / Shields stats |
+| NTP-004 | P1 | Optional local NTP widgets | In Progress | Win, Mac | tests/unit/newtab_config_test.cc; tests/unit/newtab_wallpaper_test.cc; ui/tests/newtab-config.test.mjs; tests/window/sidebarnav_e2e.ps1 (recently closed) | Win: recently closed (an entry's X removes it, Undo in the toast, stays removed after a restart), today's focus note, quote of the day (local list); other widgets need sync / reading list / Shields stats |
 | NTP-005 | P2 | Custom URL as NTP | Planned | Win, Mac | — |  |
 | STR-001 | P0 | Startup options; clean NTP default | In Progress | Win, Mac | tests/unit/session_model_test.cc; tests/unit/session_store_test.cc; tests/defaultbrowser/defaultbrowser_e2e.ps1 | Win: clean NTP (default) / continue / specific pages; NTP "Restore previous session" (prominent after a crash). Command-line URLs replace the NTP / startup pages, or join a restored session. No pinned tabs yet |
 | STR-002 | P0 | Continue where you left off | In Progress | Win, Mac | tests/unit/session_store_test.cc | Win: restores windows, tabs, active tab per window, every profile open at exit; no groups/pinned/bounds yet |
@@ -381,7 +381,7 @@
 | SES-007 | P1 | Crash-loop Safe Mode | In Progress | Win, Mac | tests/unit (startup crashes); tests/reliability/reliability_e2e.ps1 (--veyra-reliability-test) | Win: crash-loop protection: runs not "settled" 60 s after start count as startup crashes and the next start skips session restore (schema v4). No full Safe Mode UI. Mac: not compiled |
 | SES-008 | P1 | Form data restoration | Planned | Win, Mac | — |  |
 | SES-009 | P1 | Named saved sessions | Planned | Win, Mac | — |  |
-| SES-010 | P0 | Local crash dumps, opt-in upload | In Progress | Win, Mac | tests/reliability/reliability_e2e.ps1 (--veyra-reliability-test) -CrashReports | Win: local Crashpad reports only (resources/crash_reporter.cfg, no upload URL; VEYRA_CRASH_REPORTS on in release); count in Settings → System. No opt-in upload, no veyra://crashes page. Mac: not compiled |
+| SES-010 | P0 | Local crash dumps, opt-in upload | In Progress | Win, Mac | tests/reliability/reliability_e2e.ps1 (--veyra-reliability-test) -CrashReports | Win: local Crashpad reports only (resources/crash_reporter.cfg, no upload URL; VEYRA_CRASH_REPORTS on in release); count in Settings → System; the installed launcher removes the Crashpad upload-URL environment variables (not run end to end). No opt-in upload, no veyra://crashes page. Mac: not compiled |
 
 ## 13. PDF, Media, Codecs & DRM
 
@@ -389,7 +389,7 @@
 |---|---|---|---|---|---|---|
 | MED-001 | P0 | Built-in PDF viewer | In Progress | Win, Mac | manual | Win: Chromium PDF viewer in Chrome-style tabs (toolbar, zoom, print, download). Mac: not compiled |
 | MED-002 | P0 | Open codecs, hardware decode | Planned | Win, Mac | — |  |
-| MED-003 | P1 | Proprietary codecs via custom CEF build | Partial | Win | Manual (H.264/AAC/HEVC MSE support, H.264 MP4 playback, AAC decode) | Windows: local CEF build used with `-DVEYRA_CEF_ROOT` (ADR-0006); prebuilt CEF stays the default; macOS not built |
+| MED-003 | P1 | Proprietary codecs via custom CEF build | In Progress | Win, Mac | manual (H.264/AAC/HEVC MSE support, H.264 MP4 playback, AAC decode) | Win: local CEF build used with `-DVEYRA_CEF_ROOT` (ADR-0006); prebuilt CEF stays the default; the local build is checked by its version string only (THREAT_MODEL R15). Mac: not built |
 | MED-004 | P2 | Widevine DRM (likely Blocked) | Planned | Win, Mac | — | Expected Blocked (VMP); see KNOWN_GAPS |
 | MED-005 | P0 | Autoplay policy | In Progress | Win, Mac | tests/privacy/autoplay_e2e.ps1 [-Private]; tests/unit/privacy_policy_test.cc | Win: sound waits for an interaction with the page (MEI bypass off), muted autoplay plays, per-site allow / block and default on veyra://settings/site (block = Chromium's default rule, not "no autoplay"; cannot override a global allow); persists, private windows inherit (tested). Mac: not compiled |
 | MED-006 | P1 | Global media controls and OS integration | Planned | Win, Mac | — |  |
@@ -406,13 +406,13 @@
 | AMB-003 | P1 | Bundled offline CC0 ambient library | In Progress | Win, Mac | tests/unit/ambient_dsp_test.cc | Win: 11 seamless sounds synthesized live (no files); birds and café murmur need CC0 recordings; Mac: not compiled |
 | AMB-004 | P1 | Multi-sound mixer and presets | In Progress | Win, Mac | tests/unit/ambient_*_test.cc, tests/ambient/ambient_e2e.ps1 | Win: per-sound and master volume, 7 presets, named mixes in ambient.db; Mac: not compiled |
 | AMB-005 | P1 | Local music playback | Planned | Win, Mac | — |  |
-| AMB-006 | P2 | Internet radio streams | Planned | Win, Mac | — |  |
+| AMB-006 | P2 | Internet radio streams | In Progress | Win, Mac | tests/ambient/ambient_youtube_e2e.ps1 (needs the network, skips offline); ui/tests/ambient-youtube.test.mjs | Win: custom sources from a YouTube link, played by YouTube's embed player (youtube-nocookie.com) in one hidden browser with its own in-memory context (loop whole or A-B, fades, speed, mixer, sleep timer, ducking); starts only on a user action. Radio / stream URLs not done. Mac: not compiled |
 | AMB-007 | P1 | Sleep/focus timer with fades | In Progress | Win, Mac | tests/unit/ambient_*_test.cc, tests/ambient/ambient_e2e.ps1 | Win: S-curve fade in/out, sleep timer with configurable fade-out; focus cycles (P2) not done; Mac: not compiled |
 | AMB-008 | P1 | Auto-ducking for web audio | In Progress | Win, Mac | tests/unit/ambient_*_test.cc, tests/ambient/ambient_e2e.ps1 | Win: duck (default 20 %) / pause / ignore from the tab speaker state (TAB-005); calls without audible media not detected; Mac: not compiled |
 | AMB-009 | P1 | OS media controls integration | Planned | Win, Mac | — |  |
 | AMB-010 | P1 | Native low-memory playback budget | In Progress | Win, Mac | tests/unit/ambient_mixer_test.cc, tests/ambient/ambient_e2e.ps1 -Measure | Win: WASAPI on a dedicated audio thread, nothing while stopped; 3-sound mix 0.3-0.9 % of one i5-8600K core, +0.5 MB private; M2 not measured; Mac: CoreAudio sink is a stub, not compiled |
 | AMB-011 | P1 | Player settings and mixes sync | Planned | Win, Mac | — |  |
-| AMB-012 | P1 | Player makes no network requests | In Progress | Win, Mac | tests/unit/ambient_model_test.cc, tests/ambient/ambient_e2e.ps1 | Win: no network, no listening log; only named mixes and settings stored; Mac: not compiled |
+| AMB-012 | P1 | Player makes no network requests | In Progress | Win, Mac | tests/unit/ambient_model_test.cc, tests/ambient/ambient_e2e.ps1, tests/ambient/ambient_youtube_e2e.ps1 | Win: bundled sounds make no network requests, no listening log; only named mixes, settings and YouTube sources stored; YouTube sources are the one network use, only after a user action (NETWORK_ENDPOINTS R17); Mac: not compiled |
 | AMB-013 | P2 | Animated level indicator | In Progress | Win, Mac | manual (screenshots) | Win: animated level bars on the footer button while playing, still with reduced motion; Mac: not compiled |
 
 ## 14. Extensions
@@ -439,7 +439,7 @@
 | SEC-003 | P0 | No dangerous switches in release | In Progress | Win, Mac | tests/security/scan_forbidden_switches.ps1 + check_sandbox.ps1 + check_remote_debugging.ps1 | Win: static scan + runtime checks pass; --remote-debugging-* stripped from the command line in every build; scan runs in CI |
 | SEC-004 | P0 | Chromium certificate verification only | In Progress | Win, Mac | tests/unit/error_pages_test.cc | Win: OnCertificateError not overridden; Chromium verifier and interstitial used. Mac: not compiled |
 | SEC-005 | P0 | Chromium-style certificate interstitials | In Progress | Win, Mac | tests/unit/error_pages_test.cc; manual | Win: OnCertificateError is not overridden; Veyra's error pages skip every certificate/pinning error, so Chromium's interstitial stays (verified with self-signed.badssl.com). HSTS no-bypass not yet verified |
-| SEC-006 | P0 | Web/extensions cannot reach Veyra internals | In Progress | Win, Mac | tests/unit/internal_pages_test.cc; tests/unit/error_pages_test.cc | Win: web content cannot navigate to veyra:// (links, redirects, popups, subframes); bridge only for UI/internal pages |
+| SEC-006 | P0 | Web/extensions cannot reach Veyra internals | In Progress | Win, Mac | tests/unit/internal_pages_test.cc; tests/unit/error_pages_test.cc; tests/security/scheme_isolation_e2e.ps1 | Win: web content cannot navigate to veyra:// (links, redirects, popups, subframes) or load veyra:// subresources (audit 2026-11-25 F2); extension popups refuse every veyra:// URL; bridge only for UI/internal pages |
 | SEC-007 | P0 | Strict CSP on internal pages | In Progress | Win, Mac | — | Win: CSP header on veyra:// responses (app/core/ui_scheme.cc); no automated check |
 | SEC-008 | P0 | No remote code execution paths | In Progress | Win, Mac | tests/unit/shields_filter_lists_test.cc | Filter lists are data (adblock-rust, sanity checks); no update/code-download path exists yet |
 | SEC-009 | P0 | Untrusted handling of all IPC messages | In Progress | Win, Mac | tests/unit/internal_pages_test.cc | Win: bridge checks sender, origin, size and per-command argument types/ranges, fails closed; no fuzzing |
@@ -485,8 +485,8 @@
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
 | PRIV-001 | P0 | No analytics or telemetry | In Progress | Win, Mac | tests/privacy/netlog_idle.ps1 | Win: no Veyra telemetry; Chromium sync, component updater, segmentation platform, domain reliability off; idle NetLog clean. Mac: not compiled |
-| PRIV-002 | P0 | Outbound endpoint register maintained | In Progress | Win, Mac | tests/privacy/netlog_idle.ps1 (allowed_hosts.txt) | docs/NETWORK_ENDPOINTS.md lists R3 (filter lists); idle allow-list check is local only |
-| PRIV-003 | P0 | Automated idle-traffic privacy test | In Progress | Win, Mac | tests/privacy/netlog_idle.ps1 | Phase 1 (Win): NetLog idle capture works. Idle phase PASSES at 120 s and 600 s. NTP/settings steps not done; not in CI yet |
+| PRIV-002 | P0 | Outbound endpoint register maintained | In Progress | Win, Mac | tests/privacy/netlog_idle.ps1 (allowed_hosts.txt) | docs/NETWORK_ENDPOINTS.md lists R3 (filter lists) and R17 (YouTube embed for ambient sources, 2026-11-25; not on the idle allow-list); idle allow-list check is local only |
+| PRIV-003 | P0 | Automated idle-traffic privacy test | In Progress | Win, Mac | tests/privacy/netlog_idle.ps1 | Phase 1 (Win): NetLog idle capture works. Idle phase PASSES at 120 s and 600 s. Local CEF build (2026-11-25): new tab page 180 s idle PASS, two site runs contacted only the sites' own hosts. Settings step not done; not in CI yet |
 | PRIV-004 | P0 | Disable/replace Google background services | In Progress | Win, Mac | tests/privacy/netlog_idle.ps1 | Phase 1 (Win): component updater, component downloads, network time, AI-Mode eligibility (folae) and search-engine preconnect disabled; no idle Google contacts left. Autofill server query (content-autofill.googleapis.com) still sent on page loads |
 
 ## 16.2 Anti-Tracking
@@ -700,12 +700,12 @@
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
 | UI-001 | P0 | Minimal chrome height | Planned | Win, Mac | — |  |
-| UI-002 | P0 | Design token system | In Progress | Win, Mac | — | WebUI tokens in ui/src/styles/tokens.css (colour roles via light-dark(), type, spacing) + motion tokens; native surfaces not tokenized |
+| UI-002 | P0 | Design token system | In Progress | Win, Mac | ui/tests/controls.test.mjs | WebUI tokens in ui/src/styles/tokens.css (colour roles via light-dark(), type, spacing) + motion tokens; one set of form controls for the sidebar and every page (ui/src/lib/controls: Select, Switch, Checkbox, Radio, Slider, Segmented); native surfaces not tokenized |
 | UI-003 | P0 | System UI fonts, shared type scale | Planned | Win, Mac | — |  |
 | UI-004 | P0 | Single consistent icon set | In Progress | Win, Mac | — | Placeholder stroke icon set (ui/src/lib/icons.ts); icon-set ADR (Lucide/Phosphor) not done |
 | UI-005 | P0 | Clear visual hierarchy and states | Planned | Win, Mac | — |  |
 | UI-006 | P0 | Consistent Windows/macOS experience | Planned | Win, Mac | — |  |
-| UI-007 | P1 | Mica/Acrylic/vibrancy with fallback | In Progress | Win, Mac | — | Win: the Glossy finish (THM-013) emulates it: blurred translucent overlays (backdrop-filter) and gradients. DWM Mica/Acrylic (DWMWA_SYSTEMBACKDROP_TYPE) is not used: the CEF Views window and its browser views paint opaque (no translucent top-level Views window in CEF), so a system backdrop would never show. Mac: not compiled |
+| UI-007 | P1 | Mica/Acrylic/vibrancy with fallback | In Progress | Win, Mac | — | Win: the Frosted and Glossy finishes (THM-013) simulate it: blurred translucent overlays (backdrop-filter), colour painted under frosted glass, acrylic noise. DWM Mica/Acrylic (DWMWA_SYSTEMBACKDROP_TYPE) is not used: the CEF Views window and its browser views paint opaque (no translucent top-level Views window in CEF), so a system backdrop would never show. Mac: not compiled |
 | UI-008 | P1 | Density options; Compact default | Planned | Win, Mac | — |  |
 | UI-009 | P0 | Designed empty/loading/error states | In Progress | Win, Mac | ui/tests/statepanel.test.mjs; manual CDP screenshots of a dev build (history, downloads, bookmarks, settings, site settings) | Win: one StatePanel (ui/src/components/feedback/StatePanel.svelte: glyph, title, one line, one action; compact row form) on history, downloads, bookmarks manager, settings (lazy sections, startup/new tab/downloads/profiles/search/shields/updates/memory/history rows, no search match), site settings; loading shows only after 150 ms (CSS); failed loads offer Try again; palette says when commands fail; native bookmarks bar hint. New tab page keeps hiding failed widgets. Mac: not compiled |
 
@@ -725,7 +725,7 @@
 | THM-008 | P2 | Group/workspace accent influence | Planned | Win, Mac | — |  |
 | THM-009 | P2 | Force dark mode for web content | Planned | Win, Mac | — |  |
 | THM-010 | P0 | Private tint over any theme | In Progress | Win, Mac | --veyra-private-test | Win: styles/private.css overrides colour roles with !important on the sidebar and every internal page. Mac: not compiled |
-| THM-013 | P1 | Finish: Matte / Glossy | In Progress | Win, Mac | tests/unit/settings_schema_test.cc; tests/unit/internal_pages_test.cc; ui/tests/theme.test.mjs; tests/window/window_e2e.ps1 (finish-*); tests/settings/settings_e2e.ps1 (finish row) | Win: appearance.finish (matte default / glossy), per profile, live in every window: `<html data-finish>` + ui/public/glossy.css (lazy, outside the page budgets; served pre-applied in the HTML while on, so pages paint glossy from the first frame), finish tokens --sheen / --edge-highlight / --glass / --glass-blur (defined by glossy.css, used with their Matte fallback, documented in tokens.css); native strip, bookmarks bar and notice bar take the sidebar's glossy top color. Settings → Appearance row with previews, palette "Finish: Matte / Glossy". Glossy styles today's components by class name until they use the tokens. Real Mica/Acrylic not used (see UI-007). Mac: not compiled |
+| THM-013 | P1 | Finish: Matte / Glossy | In Progress | Win, Mac | tests/unit/settings_schema_test.cc; tests/unit/internal_pages_test.cc; ui/tests/theme.test.mjs; tests/window/window_e2e.ps1 (finish-*, finish params); tests/settings/settings_e2e.ps1 (finishes, sliders, reset) | Win: six finishes (Matte default, Glossy, Frosted, Satin, Paper, Aurora), each with its own 0..100 adjustments (appearance.<finish>.<param>, Reset to defaults), per profile, live in every window: veyra:// pages and the sidebar are served with `<html data-finish data-fx-*>` + ui/public/finish.css (outside the page budgets), so pages paint in their finish from the first frame; public finish tokens --sheen / --edge-highlight / --glass / --glass-blur / --shadow-raised (documented in tokens.css); native strip, bookmarks bar and notice bar take each finish's top colour. Settings → Appearance with previews and sliders, palette commands for all six. Finishes style today's components by class name until they use the tokens. Real Mica/Acrylic not used (see UI-007). Mac: not compiled |
 
 ## 22.3 Layout, Toolbar & Sidebar
 
@@ -743,7 +743,7 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| KEY-001 | P0 | Chrome-compatible default shortcuts | In Progress | Win, Mac | tests/unit/commands_*_test.cc; --veyra-palette-test | Win: the whole default table for built features (incl. Ctrl+1..9, Ctrl+Shift+T/A/P/E, F11, zoom, print); no Ctrl+Shift+B (no bookmarks bar), AI, translate, reader, task manager. Mac bindings defined, not compiled |
+| KEY-001 | P0 | Chrome-compatible default shortcuts | In Progress | Win, Mac | tests/unit/commands_*_test.cc; --veyra-palette-test (occluded-window backgrounding off, so the zoom check is deterministic) | Win: the whole default table for built features (incl. Ctrl+1..9, Ctrl+Shift+T/A/P/E, F11, zoom, print); no Ctrl+Shift+B (no bookmarks bar), AI, translate, reader, task manager. Mac bindings defined, not compiled |
 | KEY-002 | P1 | Shortcut customization UI | Planned | Win, Mac | — |  |
 | KEY-003 | P0 | Command palette | In Progress | Win, Mac | tests/unit/commands_*_test.cc; --veyra-palette-test | Win: veyra://palette overlay: commands with shortcut hints, tabs, recently closed, bookmarks, history, settings sections, themes, profiles; recents first. No extension actions / AI prompts. Mac: not compiled |
 | KEY-004 | P1 | Palette prefixes | In Progress | Win, Mac | tests/unit/commands_*_test.cc; --veyra-palette-test | Win: > @ * # / prefixes and chips; ? shows "not available yet" (no AI). Mac: not compiled |
@@ -765,7 +765,7 @@
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
 | A11Y-001 | P1 | Screen reader exposure of UI | Planned | Win, Mac | — |  |
-| A11Y-002 | P0 | Visible focus indicators | Planned | Win, Mac | — |  |
+| A11Y-002 | P0 | Visible focus indicators | In Progress | Win, Mac | ui/tests/controls.test.mjs | Win: the shared form controls (UI-002) show focus rings; the dropdown is an ARIA combobox with a listbox (arrow keys, type-ahead); not checked on every interactive element, tab order not audited. Mac: not compiled |
 | A11Y-003 | P1 | Respect OS contrast/transparency settings | Planned | Win, Mac | — |  |
 | A11Y-004 | P1 | UI scale independent of zoom | Planned | Win, Mac | — |  |
 | A11Y-005 | P1 | 24 px hit targets; not color-only | Planned | Win, Mac | — |  |
@@ -809,7 +809,7 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| UI-050 | P0 | Main menu contents | In Progress | Win, Mac | --veyra-self-test (zoom) | Win: ⋯ menu: new tab/window/private window, history, downloads, favorites (the manager), zoom, print, find, settings, about, exit; fits the 200 DIP sidebar (shortcut hints hidden when narrow); no translate/AI yet |
+| UI-050 | P0 | Main menu contents | In Progress | Win, Mac | --veyra-self-test (zoom); tests/window/sidebarnav_e2e.ps1; ui/tests/dismiss.test.mjs | Win: ⋯ menu: new tab/window/private window, history, downloads, favorites (the manager), zoom, print, find, settings, about, exit; fits the 200 DIP sidebar (shortcut hints hidden when narrow); every sidebar menu closes on a press outside the sidebar, window deactivation, move or Esc; no translate/AI yet. Mac: press watching not implemented, not compiled |
 | UI-051 | P0 | Full macOS menu bar | Planned | Mac | — |  |
 
 ## 22.12 Onboarding
@@ -832,7 +832,7 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| OSW-001 | P0 | Live title-bar theme detection | In Progress | Win | tests/unit/window_layout_test.cc; tests/window/window_e2e.ps1 (--veyra-window-test) | Win: caption strip follows theme, finish (THM-013), private and profile tints live (frame.colors); DWM dark mode switched to match |
+| OSW-001 | P0 | Live title-bar theme detection | In Progress | Win | tests/unit/window_layout_test.cc; tests/window/window_e2e.ps1 (--veyra-window-test) | Win: caption strip follows theme, finish (THM-013, a strip colour per finish), private and profile tints live (frame.colors); DWM dark mode switched to match |
 | OSW-002 | P0 | Snap Layouts / Snap Groups | In Progress | Win | tests/unit/window_layout_test.cc; tests/window/window_e2e.ps1 (--veyra-window-test) | Win: HTMAXBUTTON hit-test enables Snap Layouts/Groups; not checked visually with a real mouse |
 | OSW-003 | P1 | Jump List | In Progress | Win | tests/unit/shell_registration_test.cc | Win: installed copies set "New window" / "New private window" tasks (launcher); none for build folders. No recently closed / frequently visited, not per profile. The jump list itself is checked by hand only |
 | OSW-004 | P1 | Taskbar progress and identity | In Progress | Win | tests/unit/shell_registration_test.cc; tests/defaultbrowser/defaultbrowser_e2e.ps1 | Win: taskbar download progress (DL-006); AppUserModelID Veyra.Browser on the Start-menu shortcut and the installed browser process; per-profile AppUserModelID (PRF-004); no thumbnails |
@@ -903,7 +903,7 @@
 | REL-004 | P0 | Graceful degradation of services | In Progress | Win, Mac | tests/reliability/reliability_e2e.ps1 (shields-update-failed, shields-no-notice, shields-browsing-works); tests/unit/shields_list_update_test.cc | Win: failed Shields list update keeps last good copy, error only in Shields settings, no notice, browsing unaffected; sync/AI/translation not built yet. Mac: not compiled |
 | REL-005 | P0 | Startup survives unreadable databases | In Progress | Win, Mac | tests/unit/profiles_store_test.cc (corrupted file) | Win: features answer "unavailable" if their DB fails to open; profiles.db recovers from corruption; no recovery prompt |
 | REL-006 | P1 | Crash-free sessions at least 99.5% | Planned | Win, Mac | — |  |
-| REL-007 | P0 | Redacted, rotated local logging | In Progress | Win, Mac | tests/unit/diagnostics_log_test.cc; tests/privacy/selftest_offline.ps1 (URL token not in log) | Win: WARNING level default, 3x12 MB rotation, URLs/paths redacted (docs/DIAGNOSTICS.md); no "Export diagnostics" bundle; not JSON. Mac: not compiled |
+| REL-007 | P0 | Redacted, rotated local logging | In Progress | Win, Mac | tests/unit/diagnostics_log_test.cc; tests/privacy/selftest_offline.ps1 (URL token not in log) | Win: WARNING level default, 3x12 MB rotation, URLs/paths redacted (docs/DIAGNOSTICS.md); no build-machine source paths in Veyra's own code (adblock-rust's panic paths still have them); no "Export diagnostics" bundle; not JSON. Mac: not compiled |
 | REL-008 | P1 | UI-thread hang watchdog | Planned | Win, Mac | — |  |
 | REL-009 | P0 | Disk-full handling | In Progress | Win, Mac | tests/unit (database); tests/reliability/reliability_e2e.ps1 (--veyra-reliability-test) | Win: a real SQLITE_FULL in session.db: one notice, file intact, the pending write retried every 30 s while it waits for space. Mac: not compiled |
 
@@ -953,7 +953,7 @@
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
 | LIC-001 | P0 | License compliance and credits page | In Progress | Win, Mac | — | THIRD_PARTY_NOTICES.md maintained (CEF, SQLite, adblock-rust, filter lists); no veyra://credits page |
-| LIC-002 | P0 | No Chrome trademarks | In Progress | Win, Mac | tests/unit/url_input_test.cc; manual (CDP probe, round 8 audit) | Win: windows, taskbar, installer, exe version info say Veyra; chrome://settings etc. open Veyra pages; Chromium strings left in CEF paks/chrome:// pages (KNOWN_GAPS 12). Mac: not compiled |
+| LIC-002 | P0 | No Chrome trademarks | In Progress | Win, Mac | tests/unit/url_input_test.cc; tests/unit/branding_pak_test.cc; manual (CDP probe, round 8 audit) | Win: windows, taskbar, installer, exe version info say Veyra; chrome://settings etc. open Veyra pages; Chromium's UI strings say Veyra (locale packs rewritten at build time, tools/brand_paks.cc); chrome_elf.dll / libcef.dll version resources still say Chromium (KNOWN_GAPS 12). Mac: not compiled |
 | LIC-003 | P1 | Proprietary codec patent considerations | Planned | Win, Mac | — |  |
 | LIC-004 | P2 | Widevine licensing | Planned | Win, Mac | — |  |
 | LIC-005 | P0 | Filter list licensing and attribution | In Progress | Win, Mac | — | Bundled snapshot attributed in THIRD_PARTY_NOTICES.md; lists downloaded from their sources at runtime |
