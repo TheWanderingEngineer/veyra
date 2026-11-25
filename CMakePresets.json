@@ -62,7 +62,8 @@
       "name": "win-x64-release",
       "inherits": "win-base",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release"
+        "CMAKE_BUILD_TYPE": "Release",
+        "VEYRA_UPDATE_DEFAULT_FEED": "http://100.74.232.97:8787/"
       }
     },
     {

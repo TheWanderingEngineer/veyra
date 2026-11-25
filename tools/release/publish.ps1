@@ -7,7 +7,7 @@
   Copies every package (*.zip) first and the signed manifests (*.json) last, each manifest through a temporary
   name renamed on the host, so a client never sees a manifest whose package is missing. Verifies every manifest
   with veyra_release_tool before uploading (with the embedded key of -BuildDir, or -PublicKey).
-  NOT TESTED YET: the feed host does not exist (2026-11-22).
+  Tested 2026-11-25 against the mini PC (server/veyra-feed/README.md).
 
 .EXAMPLE
   ./tools/release/publish.ps1 -FeedDir dist\feed -Target user@veyra-mini:/srv/veyra-feed

@@ -6,7 +6,7 @@ Covers UPD-001..UPD-011 (Windows; macOS planned), PLT-006, OSW-009. Design and d
 
 Status (2026-11-22): everything below works on Windows 11 against a local feed (`tests/update/update_e2e.ps1`).
 **Signing key:** created 2026-11-22 (key id `3b9abefd4fc95b0c`); the private key is kept outside the repository by
-the developer. **Not done yet:** the feed host on the mini PC, OS code signing (Q-05), macOS (Sparkle 2).
+the developer. The feed host on the mini PC runs since 2026-11-25 (`server/veyra-feed/README.md`: `http://100.74.232.97:8787/`, Tailscale only, files on `/mnt/data/veyra-feed`); release builds use it as their default update server. **Not done yet:** OS code signing (Q-05), macOS (Sparkle 2).
 
 ## Overview
 
@@ -160,7 +160,7 @@ there yet). Keep the previous package on the server until clients have moved on.
 in Settings → Updates → Update server (e.g. `http://veyra-mini.<tailnet>.ts.net:8080/`), or by building with
 `-DVEYRA_UPDATE_DEFAULT_FEED=<url>`. Plain HTTP inside the tailnet is acceptable (WireGuard encrypts it and the
 Ed25519 signatures are the trust anchor); HTTPS with Tailscale certificates works as well.
-**Not tested yet:** the mini PC host and `publish.ps1` against it (the box is not set up).
+**Tested 2026-11-25:** `publish.ps1` against the mini PC with a throwaway-key test release (served correctly, then removed). Real target: `root@192.168.100.98:/mnt/data/veyra-feed` (LAN) or `root@100.74.232.97:/mnt/data/veyra-feed` (Tailscale).
 
 ## Installing, updating, uninstalling (what users see)
 
