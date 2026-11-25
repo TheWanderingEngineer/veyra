@@ -140,8 +140,13 @@ await key('ArrowRight', 'ArrowRight', 39);
 check(await until(`document.documentElement.getAttribute('data-fx-sheen') === '71' && document.querySelector('${sheen}').value === '71'`), 'a slider restyles the page at once');
 check(await until(`!document.querySelector('#finish-adjust .button').disabled`, 3000), 'Reset to defaults is offered once a value changed');
 await shot('finish-glossy');
+await sleep(250); // The row settles after the write (the button and the slider rerender).
 await click('#finish-adjust .button');
-check(await until(`document.documentElement.getAttribute('data-fx-sheen') === '70' && document.querySelector('${sheen}').value === '70' && document.querySelector('#finish-adjust .button').disabled`, 6000), 'Reset to defaults restores the stored defaults');
+check(
+  await until(`document.documentElement.getAttribute('data-fx-sheen') === '70' && document.querySelector('${sheen}').value === '70' && document.querySelector('#finish-adjust .button').disabled`, 6000),
+  'Reset to defaults restores the stored defaults',
+  await js(`JSON.stringify({ attr: document.documentElement.getAttribute('data-fx-sheen'), value: document.querySelector('${sheen}')?.value, disabled: document.querySelector('#finish-adjust .button')?.disabled, active: document.activeElement?.id || document.activeElement?.tagName })`),
+);
 await click('#finish input[value="matte"]');
 check(await until(`document.documentElement.dataset.finish === 'matte' && getComputedStyle(document.body, '::before').content === 'none' && document.documentElement.getAttribute('data-fx-grain') === '30' && !document.documentElement.hasAttribute('data-fx-sheen')`, 6000), 'Matte applies live again with its own parameters');
 
