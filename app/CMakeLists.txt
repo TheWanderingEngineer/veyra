@@ -171,6 +171,21 @@ if(OS_WINDOWS)
   COPY_FILES("${CEF_TARGET}" "${CEF_BINARY_FILES}" "${CEF_BINARY_DIR}" "${CEF_TARGET_OUT_DIR}")
   COPY_FILES("${CEF_TARGET}" "${CEF_RESOURCE_FILES}" "${CEF_RESOURCE_DIR}" "${CEF_TARGET_OUT_DIR}")
 
+  # "Chromium" -> "Veyra" in the copied locale packs (LIC-002, KNOWN_GAPS #12;
+  # app/services/branding/pak_rebrand.h). Runs after the copy above.
+  add_executable(veyra_brand_paks "${CMAKE_SOURCE_DIR}/tools/brand_paks.cc"
+                                  "${CMAKE_SOURCE_DIR}/app/services/branding/pak_rebrand.cc")
+  target_include_directories(veyra_brand_paks PRIVATE "${CMAKE_SOURCE_DIR}")
+  target_compile_features(veyra_brand_paks PRIVATE cxx_std_20)
+  target_compile_options(veyra_brand_paks PRIVATE /EHsc)  # <filesystem> / <fstream> need unwind semantics
+  set_target_properties(veyra_brand_paks PROPERTIES WIN32_EXECUTABLE FALSE)
+  veyra_target_options(veyra_brand_paks)
+  add_dependencies(${CEF_TARGET} veyra_brand_paks)
+  add_custom_command(TARGET ${CEF_TARGET} POST_BUILD
+    COMMAND $<TARGET_FILE:veyra_brand_paks> "${CEF_TARGET_OUT_DIR}/locales"
+    COMMENT "Putting Veyra's name into the locale packs"
+    VERBATIM)
+
   # The UI bundle is copied by its own target, so a UI-only change reaches the
   # output without relinking veyra.dll.
   file(GLOB_RECURSE VEYRA_UI_FILES CONFIGURE_DEPENDS "${VEYRA_UI_DIST}/*")
