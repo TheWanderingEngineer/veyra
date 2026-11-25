@@ -1,7 +1,7 @@
 # ADR-0006: Proprietary codecs / custom CEF build
 
-- **Status:** Proposed (decide in Phase 6 — Q-09: "Later")
-- **Date:** 2026-11-21 (created)
+- **Status:** Accepted (option B, 2026-11-24, moved forward from Phase 6 by the developer)
+- **Date:** 2026-11-21 (created), 2026-11-25 (first build done)
 - **Deciders:** developer (owner)
 - **Related requirements:** MED-002, MED-003, MED-004, BLD-004, BLD-010, LIC-003, LIC-004, UPD-011, SEC-043, AMB-005
 - **Related ADRs:** ADR-0004 (release pipeline), ADR-0009
@@ -23,7 +23,16 @@ The developer decided (Q-09): start with prebuilt CEF; codecs later (Phase 6).
 
 ## Decision
 
-**Not yet decided.** Recommendation: **A until Phase 6, then B** for release builds once Phase 2 is stable, with debug/dev builds continuing on prebuilt CEF. Decide at Phase 6 start after estimating build time and disk on a dedicated machine.
+**B, decided early (2026-11-24)** because everyday sites (for example Reddit's H.264/AAC HLS video) failed. The same CEF version as the pin (`cmake/cef_version.cmake`) is built from source on the development PC; the prebuilt download stays the default, so a machine without the local build still builds Veyra (without proprietary codecs).
+
+### How the build is made (Windows x64)
+
+- Workspace `E:\cef` (about 150 GB used: sources about 38 GB, build output the rest). Needs Visual Studio 2026 (C++ desktop workload) and Windows SDK 10.0.28000.2270 or newer with Debugging Tools.
+- `automate-git.py` (CEF's build script) for branch 8127 at commit `8c29be240971eebee960ac92114d3efccb5780ff`, flags `--x64-build --no-debug-build --with-pgo-profiles --no-distrib-docs --no-distrib-archive`, environment `DEPOT_TOOLS_WIN_TOOLCHAIN=0`, `vs2026_install=<VS path>`.
+- `GN_DEFINES=is_official_build=true proprietary_codecs=true ffmpeg_branding=Chrome symbol_level=1`.
+- First full build: about 24 hours of wall time on the 6-core development PC (it ran at low priority beside other work); output `chromium/src/cef/binary_distrib/cef_binary_<version>_windows64` (about 0.4 GB) plus a `_release_symbols` folder.
+- Veyra uses it with `-DVEYRA_CEF_ROOT=<that folder>` (or environment variable `VEYRA_CEF_ROOT`, or `tools/build.ps1 -CefRoot`). `cmake/FetchCEF.cmake` checks that its `include/cef_version.h` has the pinned version, so headers and the API match.
+- A CEF update means: update the pin, fetch the new branch, rebuild (incremental builds of the same branch take far less time).
 
 ## Consequences
 

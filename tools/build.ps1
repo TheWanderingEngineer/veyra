@@ -11,6 +11,8 @@ param(
   # Preset override, e.g. win-x64-dev (separate output folder for development).
   [string] $Preset = "",
   [string] $CefCacheDir = $env:VEYRA_CEF_CACHE_DIR,
+  # Locally built CEF distribution with proprietary codecs (ADR-0006), instead of the download.
+  [string] $CefRoot = $env:VEYRA_CEF_ROOT,
   [switch] $SkipUi,
   [switch] $SkipTests
 )
@@ -61,6 +63,7 @@ try {
 
   $configureArgs = @('--preset', $preset)
   if ($CefCacheDir) { $configureArgs += "-DVEYRA_CEF_CACHE_DIR=$CefCacheDir" }
+  if ($CefRoot) { $configureArgs += "-DVEYRA_CEF_ROOT=$CefRoot" }
   cmake @configureArgs; if ($LASTEXITCODE) { throw 'CMake configure failed' }
   cmake --build --preset $preset; if ($LASTEXITCODE) { throw 'Build failed' }
 
