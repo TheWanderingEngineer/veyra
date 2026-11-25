@@ -101,6 +101,10 @@ Record per platform with the pinned CEF version.
 | 14 | Memory: Chrome-style vs Alloy-style browser view, blank page | PERF_REFERENCE | record delta | | | informs Option C |
 | 15 | Request interception hook available for Shields in Chrome style (`CefResourceRequestHandler`) and overhead | prototype | works; overhead recorded | | | ADR-0005, SHLD-009 |
 
+## macOS result (2026-11-25, CEF 158.0.3 macosarm64)
+
+The native-child approach builds and browses on macOS (`app/platform/mac/tab_host_mac.mm`: a container `NSView` over the tab area, tabs created with `SetAsChild(container_view, rect)`), but CEF creates every browser with a `parent_view` as **Alloy** style (`include/internal/cef_types_mac.h`, `runtime_style`: "Alloy style will always be used if ... |parent_view| is provided"). macOS tabs are therefore Alloy tabs (`platform::TabWindowsCanBeChromeStyle()` is false; the window behaves as with `--veyra-alloy-tabs`). Chrome-style tabs on macOS need A1 (one Chrome-style BrowserView per window, active tab swapped in) or a CEF change; tracked in `docs/KNOWN_GAPS.md` #14 and `docs/MAC_BUILD.md`.
+
 ## Consequences
 
 - Chrome style brings Chrome background services; each must be disabled or listed in `docs/NETWORK_ENDPOINTS.md` (PRIV-002/004).
