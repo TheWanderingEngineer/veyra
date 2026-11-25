@@ -65,6 +65,7 @@ const closed = [
   { id: 40, kind: 'window', url: 'https://github.com/', title: 'GitHub', tabs: 4, closedAt: now - 30 * 60_000 },
   { id: 39, kind: 'tab', url: 'https://en.wikipedia.org/wiki/Fold', title: 'Fold - Wikipedia', tabs: 1, closedAt: now - 5 * 3600_000 },
 ];
+const removed: typeof closed = [];
 
 let session = {
   available: mode !== 'empty',
@@ -182,6 +183,19 @@ export async function devMock(cmd: string, args: Args): Promise<unknown> {
       const i = closed.findIndex((c) => c.id === args.id);
       if (i < 0) fail(cmd, 404, 'unknown entry');
       closed.splice(i, 1);
+      return { ok: true };
+    }
+    case 'session.removeClosed': {
+      const i = closed.findIndex((c) => c.id === args.id);
+      if (i < 0) fail(cmd, 404, 'unknown entry');
+      removed.push(...closed.splice(i, 1));
+      return { ok: true };
+    }
+    case 'session.undoRemoveClosed': {
+      const i = removed.findIndex((c) => c.id === args.id);
+      if (i < 0) fail(cmd, 404, 'nothing to undo');
+      closed.push(...removed.splice(i, 1));
+      closed.sort((a, b) => b.closedAt - a.closedAt);
       return { ok: true };
     }
     default:

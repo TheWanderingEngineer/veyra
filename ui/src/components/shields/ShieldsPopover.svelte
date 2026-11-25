@@ -2,6 +2,8 @@
   // The Shields indicator's popover (lazily loaded by ShieldsButton, SHLD-008/SHLD-011): Shields on/off and the
   // level for the active tab's site, its blocked count, a one-click "site broken" escape hatch and a link to the
   // settings. Changes go through shields.setSite (docs/bridge/shields.md); the button keeps the returned state.
+  import { onMount } from 'svelte';
+  import { dismissible } from '../../lib/dismiss';
   import { call, send } from '../../lib/store.svelte';
   import { parseTab, type Level, type SiteLevel, type TabShields } from './model';
 
@@ -19,6 +21,7 @@
   let panel: HTMLElement;
 
   $effect(() => panel.focus());
+  onMount(() => dismissible(() => onclose())); // Presses outside the sidebar (lib/dismiss.ts).
 
   async function set(args: { enabled?: boolean; level?: SiteLevel }): Promise<boolean> {
     busy = true;

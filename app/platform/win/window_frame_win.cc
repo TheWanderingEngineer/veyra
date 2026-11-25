@@ -11,7 +11,11 @@
 //    whatever the window code says (caption buttons, drag areas, client);
 //  - handles the non-client mouse messages over the caption buttons itself
 //    (DefWindowProc would paint classic buttons): hover, press, click;
-//  - shows the system menu on a right click in a drag area.
+//  - shows the system menu on a right click in a drag area;
+//  - while a sidebar menu is open, watches the UI thread's mouse presses
+//    (a WH_GETMESSAGE hook, read-only) so a press in the page, on the frame
+//    or in another window closes it: the page's native child windows never
+//    tell the sidebar's document anything.
 // Everything else goes to Chromium's own window procedure unchanged.
 
 #include "app/platform/window_frame.h"
@@ -21,6 +25,10 @@
 #include <dwmapi.h>
 #include <shellapi.h>
 #include <windowsx.h>
+
+#include <algorithm>
+#include <cwchar>
+#include <vector>
 
 #pragma comment(lib, "dwmapi.lib")
 #pragma comment(lib, "advapi32.lib")
@@ -168,7 +176,126 @@ class WindowFrameWin : public WindowFrame {
     SendMessageW(hwnd_, button == 1 ? WM_MBUTTONUP : WM_RBUTTONUP, 0, lp);
   }
 
+  void WatchOutsidePresses(bool on) override {
+    auto& list = Watchers();
+    const auto it = std::find(list.begin(), list.end(), this);
+    if (on && it == list.end() && hwnd_) {
+      list.push_back(this);
+    } else if (!on && it != list.end()) {
+      list.erase(it);
+    }
+    // One hook for the UI thread (every Veyra window and every tab's
+    // Chromium window live on it), only while somebody listens: it sees each
+    // message the thread removes from its queue, input and posted alike.
+    if (!list.empty() && !g_press_hook) {
+      g_press_hook = SetWindowsHookExW(WH_GETMESSAGE, &WindowFrameWin::PressHook, nullptr,
+                                       GetCurrentThreadId());
+    } else if (list.empty() && g_press_hook) {
+      UnhookWindowsHookEx(g_press_hook);
+      g_press_hook = nullptr;
+    }
+  }
+
+  void PostPressForTest(CefWindowHandle target, const CefPoint& screen_px) override {
+    if (!target || !IsWindow(target)) return;
+    // The deepest Chromium widget window under the point (the one that turns
+    // mouse messages into page input; the accessibility-only legacy window
+    // below it does not).
+    for (HWND at = target;;) {
+      POINT c = {screen_px.x, screen_px.y};
+      ScreenToClient(at, &c);
+      HWND child = ChildWindowFromPointEx(at, c, CWP_SKIPINVISIBLE | CWP_SKIPDISABLED | CWP_SKIPTRANSPARENT);
+      if (!child || child == at) break;
+      at = child;
+      wchar_t name[64] = {};
+      GetClassNameW(at, name, 64);
+      if (wcsncmp(name, L"Chrome_WidgetWin", 16) == 0) target = at;
+    }
+    POINT p = {screen_px.x, screen_px.y};
+    ScreenToClient(target, &p);
+    const LPARAM lp = MAKELPARAM(static_cast<SHORT>(p.x), static_cast<SHORT>(p.y));
+    PostMessageW(target, WM_MOUSEMOVE, 0, lp);
+    PostMessageW(target, WM_LBUTTONDOWN, MK_LBUTTON, lp);
+    PostMessageW(target, WM_LBUTTONUP, 0, lp);
+  }
+
  private:
+  static std::vector<WindowFrameWin*>& Watchers() {
+    static std::vector<WindowFrameWin*> watchers;
+    return watchers;
+  }
+  static inline HHOOK g_press_hook = nullptr;
+
+  static bool IsClientPress(UINT msg) {
+    switch (msg) {
+      case WM_LBUTTONDOWN:
+      case WM_LBUTTONDBLCLK:
+      case WM_RBUTTONDOWN:
+      case WM_RBUTTONDBLCLK:
+      case WM_MBUTTONDOWN:
+      case WM_MBUTTONDBLCLK:
+      case WM_XBUTTONDOWN:
+      case WM_XBUTTONDBLCLK:
+        return true;
+      default:
+        return false;
+    }
+  }
+  // Coordinates in screen pixels (non-client mouse and pointer messages).
+  static bool IsScreenPress(UINT msg) {
+    switch (msg) {
+      case WM_NCLBUTTONDOWN:
+      case WM_NCLBUTTONDBLCLK:
+      case WM_NCRBUTTONDOWN:
+      case WM_NCRBUTTONDBLCLK:
+      case WM_NCMBUTTONDOWN:
+      case WM_NCMBUTTONDBLCLK:
+      case WM_NCXBUTTONDOWN:
+      case WM_NCXBUTTONDBLCLK:
+      case WM_NCPOINTERDOWN:
+      case WM_POINTERDOWN:
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  static LRESULT CALLBACK PressHook(int code, WPARAM wp, LPARAM lp) {
+    if (code == HC_ACTION && wp == PM_REMOVE) {
+      const MSG* m = reinterpret_cast<const MSG*>(lp);
+      if (m && m->hwnd && (IsClientPress(m->message) || IsScreenPress(m->message))) {
+        // A copy: a delegate may stop watching while this runs.
+        const std::vector<WindowFrameWin*> watchers = Watchers();
+        for (WindowFrameWin* w : watchers) {
+          auto& live = Watchers();
+          if (std::find(live.begin(), live.end(), w) != live.end()) w->OnPress(*m);
+        }
+      }
+    }
+    return CallNextHookEx(nullptr, code, wp, lp);
+  }
+
+  void OnPress(const MSG& m) {
+    if (!hwnd_) return;
+    const HWND root = GetAncestor(m.hwnd, GA_ROOT);
+    if (root != hwnd_) {
+      // Popups this window owns (a <select> list of the sidebar, an
+      // extension popup, the palette) are part of what the user is doing.
+      if (root && GetWindow(root, GW_OWNER) == hwnd_) return;
+      return delegate_->OnOutsidePress();
+    }
+    // Caption, title strip buttons, resize borders, the sidebar's drag areas
+    // (all non-client), touch and pen contacts anywhere but the sidebar.
+    POINT p = {GET_X_LPARAM(m.lParam), GET_Y_LPARAM(m.lParam)};
+    if (IsScreenPress(m.message)) {
+      if (m.message != WM_POINTERDOWN) return delegate_->OnOutsidePress();
+      ScreenToClient(hwnd_, &p);
+    } else {
+      MapWindowPoints(m.hwnd, hwnd_, &p, 1);
+    }
+    if (!delegate_->IsSidebarPress(m.hwnd, CefPoint(p.x, p.y))) delegate_->OnOutsidePress();
+  }
+
   static LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     auto* self = static_cast<WindowFrameWin*>(GetPropW(hwnd, kFrameProp));
     if (!self) {
@@ -381,6 +508,7 @@ class WindowFrameWin : public WindowFrame {
 
   void Uninstall(bool restore_frame) {
     if (!hwnd_) return;
+    WatchOutsidePresses(false);
     KillTimer(hwnd_, kHoverTimerId);
     // Only unhook if nobody subclassed on top of this since.
     if (GetWindowLongPtrW(hwnd_, GWLP_WNDPROC) ==

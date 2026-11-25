@@ -8,6 +8,7 @@
   // or Left goes back up, Esc closes. Footer: "Show favorites bar" (pref bookmarks.showBar, TB-004) and the manager.
   import { onMount, tick, untrack } from 'svelte';
   import BmIcon from './BmIcon.svelte';
+  import { dismissible } from '../../lib/dismiss';
   import { call, onFeatureEvent, send, ui } from '../../lib/store.svelte';
   import { toast } from '../../lib/toast';
   import { isImageDataUrl } from '../../lib/url';
@@ -90,6 +91,7 @@
       },
       () => (showBar = null),
     );
+    return dismissible(() => onclose(false)); // Presses outside the sidebar (lib/dismiss.ts).
   });
 
   let timer: ReturnType<typeof setTimeout> | undefined;

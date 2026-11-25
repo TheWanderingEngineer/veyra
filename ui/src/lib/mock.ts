@@ -211,6 +211,24 @@ export function createMockCefQuery(): CefQueryFn {
         active.index++;
         load(active, 300);
         break;
+      case 'nav.history': {
+        // PG-001: the pages in one direction, nearest first (no favicons in the mock).
+        const step = args.forward === true ? 1 : -1;
+        const entries = [];
+        for (let i = (active?.index ?? 0) + step; active && i >= 0 && i < active.history.length && entries.length < 15; i += step) {
+          const url = active.history[i]!;
+          entries.push({ offset: i - active.index, url, display: url, title: TITLES[hostOf(url)] ?? '', favicon: null });
+        }
+        reply = JSON.stringify({ entries, sleeping: !!active?.sleeping });
+        return null;
+      }
+      case 'nav.goToOffset': {
+        const i = (active?.index ?? 0) + Number(args.offset);
+        if (!active || active.history[i] !== args.url) return 'that page is no longer in the history';
+        active.index = i;
+        load(active, 300);
+        break;
+      }
       case 'nav.reload':
         if (!active) return 'no active tab';
         load(active);
@@ -388,6 +406,7 @@ export function createMockCefQuery(): CefQueryFn {
       case 'sidebar.setWidth':
       case 'sidebar.setCollapsed':
       case 'sidebar.peek':
+      case 'sidebar.popup':
       case 'frame.colors':
         return null; // Native layout only; nothing to mock.
       default:

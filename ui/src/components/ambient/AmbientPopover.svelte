@@ -5,6 +5,7 @@
   // ambient.getLibrary + ambient.mixesChanged. Private windows play but cannot save. Contract:
   // docs/bridge/ambient.md.
   import { onMount, tick } from 'svelte';
+  import { dismissible } from '../../lib/dismiss';
   import { call, onFeatureEvent, send, ui } from '../../lib/store.svelte';
   import {
     mixTitle,
@@ -60,7 +61,9 @@
       if (t && !panel.contains(t) && !t.closest('[data-amb]')) onclose(false);
     };
     document.addEventListener('pointerdown', outside, true);
+    const undismiss = dismissible(() => onclose(false)); // ...and outside the sidebar (lib/dismiss.ts).
     return () => {
+      undismiss();
       offState();
       offMixes();
       clearInterval(tick);
