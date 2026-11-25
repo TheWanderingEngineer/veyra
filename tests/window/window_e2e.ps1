@@ -18,7 +18,11 @@
              collapsed, one window closes through its close button, startup mode "new tab page", quit.
     last     the single new window opens where the last closed window was (maximized).
   Each phase writes "WINDOWTEST ... PASS|FAIL" lines and "WINDOWTEST RESULT PASS|FAIL" to the debug log and exits
-  with code 0 only on pass. -ScaleFactor runs every phase with --force-device-scale-factor (PLT-007: layout and hit
+  with code 0 only on pass. Then, on a profile of its own, --veyra-fullscreen-test (app/core/fullscreen_selftest.cc,
+  WIN-005): page (element) full screen on a loopback fixture page, left by the page, Esc, another tab, F11, inside
+  F11's full screen, from a maximized window and in a private window (the window covers its monitor with the sidebar
+  and strip hidden, and afterwards window, sidebar, tab container, the page's window and its innerWidth are exactly
+  as before), and minimize / restore of a normal and a maximized window (the page is never resized) ("FSTEST" lines). -ScaleFactor runs every phase with --force-device-scale-factor (PLT-007: layout and hit
   testing at 125 % / 150 % without changing the system's display settings).
 
 .EXAMPLE
@@ -75,5 +79,30 @@ foreach ($phase in @('setup', 'restore', 'last')) {
 }
 
 if (-not $KeepProfile) { [void](Remove-VeyraTempDir $profileRoot) }
+
+# Page (element) full screen and minimize / restore (app/core/fullscreen_selftest.cc), on a profile of its own.
+if ($allOk) {
+  $fsRoot = if ($WorkDir) { Join-Path $WorkDir ('fullscreen-test-' + [guid]::NewGuid().ToString('N').Substring(0, 8)) } else { New-VeyraTempDir -Prefix 'fullscreen' }
+  New-Item -ItemType Directory -Path $fsRoot -Force | Out-Null
+  $fsLog = Join-Path $fsRoot 'veyra_debug.log'
+  $launch = Start-VeyraIsolated -ExePath $exe -ProfileRoot $fsRoot -ExtraArgs (@('--veyra-fullscreen-test') + $extra)
+  Assert-VeyraProfileIsolated -Launch $launch -ProfileRoot $fsRoot
+  $timedOut = -not $launch.Process.WaitForExit($TimeoutSec * 1000)
+  if ($timedOut) {
+    Write-Warning "Full screen check timed out after $TimeoutSec s; stopping the launched browser"
+    [void](Stop-VeyraIsolated -Launch $launch)
+  }
+  $exitCode = if ($timedOut) { -1 } else { $launch.Process.ExitCode }
+  $lines = @()
+  if (Test-Path -LiteralPath $fsLog) {
+    $lines = @(Get-Content -LiteralPath $fsLog | Where-Object { $_ -match 'FSTEST ' } |
+        ForEach-Object { $_.Substring($_.IndexOf('FSTEST ')) })
+  }
+  $lines | ForEach-Object { Write-Host "  $_" }
+  $ok = (-not $timedOut) -and $exitCode -eq 0 -and [bool]($lines | Where-Object { $_ -eq 'FSTEST RESULT PASS' })
+  Write-Host ("Full screen: {0} (exit code {1})" -f $(if ($ok) { 'PASS' } else { 'FAIL' }), $exitCode)
+  if (-not $ok) { $allOk = $false }
+  if (-not $KeepProfile) { [void](Remove-VeyraTempDir $fsRoot) }
+}
 Write-Host ("Window chrome end-to-end check: " + $(if ($allOk) { 'PASS' } else { 'FAIL' }))
 exit $(if ($allOk) { 0 } else { 1 })

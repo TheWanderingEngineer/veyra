@@ -17,7 +17,7 @@ namespace {
 // Switches whose tests load pages from the fixture server.
 constexpr const char* kSwitches[] = {"veyra-self-test", "veyra-profile-test",
                                      "veyra-private-test", "veyra-perf-test",
-                                     "veyra-test-fixtures"};
+                                     "veyra-fullscreen-test", "veyra-test-fixtures"};
 constexpr int kMaxAttempts = 20;
 
 struct State {

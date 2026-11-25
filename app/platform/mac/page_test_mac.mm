@@ -18,6 +18,10 @@ CefPoint ClientToScreenPx(CefWindowHandle, const CefPoint& client_px) { return c
 
 void PostKeyToOwnWindow(CefWindowHandle, int) {}
 
+CefRect MonitorRectPx(CefWindowHandle) { return CefRect(); }
+
+bool SetOwnWindowMinimized(CefWindowHandle, bool) { return false; }
+
 std::string ProcessAppUserModelId() { return {}; }
 
 }  // namespace veyra::platform

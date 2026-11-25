@@ -7,6 +7,7 @@
 #include <shobjidl.h>
 
 #include <cstring>
+#include <thread>
 
 namespace veyra::platform {
 namespace {
@@ -205,6 +206,29 @@ void PostKeyToOwnWindow(CefWindowHandle window, int key) {
   const UINT scan = MapVirtualKeyW(static_cast<UINT>(key), MAPVK_VK_TO_VSC);
   PostMessageW(window, WM_KEYDOWN, static_cast<WPARAM>(key), 1 | (scan << 16));
   PostMessageW(window, WM_KEYUP, static_cast<WPARAM>(key), 1 | (scan << 16) | (3u << 30));
+}
+
+CefRect MonitorRectPx(CefWindowHandle window) {
+  MONITORINFO info = {sizeof(info)};
+  if (!window || !GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &info)) {
+    return CefRect();
+  }
+  const RECT& r = info.rcMonitor;
+  return CefRect(r.left, r.top, r.right - r.left, r.bottom - r.top);
+}
+
+bool SetOwnWindowMinimized(CefWindowHandle window, bool minimized) {
+  if (!window || !IsWindow(window)) return false;
+  DWORD pid = 0;
+  GetWindowThreadProcessId(window, &pid);
+  if (pid != GetCurrentProcessId()) return false;  // Never another app's window.
+  // From another thread, like the taskbar or another app: the window's own
+  // thread then gets the size messages in the order a real restore sends
+  // them (from the window's thread Views saw them in another order and the
+  // restore's first layouts at a 0 x 0 client area did not show).
+  std::thread([window, minimized] { ShowWindow(window, minimized ? SW_MINIMIZE : SW_RESTORE); })
+      .detach();
+  return true;
 }
 
 std::string ProcessAppUserModelId() {

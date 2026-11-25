@@ -581,6 +581,14 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
                                       CefRefPtr<VeyraWindow>(this), 0),
                        3000);
   }
+  // Page full screen and minimize/restore layout (app/core/fullscreen_selftest.cc).
+  if (cl->HasSwitch("veyra-fullscreen-test") && !is_private_ && g_window_count == 1) {
+    LOG(WARNING) << "FSTEST start";
+    CefPostDelayedTask(TID_UI,
+                       base::BindOnce(&VeyraWindow::RunFullscreenTestStep,
+                                      CefRefPtr<VeyraWindow>(this), 0),
+                       3000);
+  }
   if (cl->HasSwitch(kProfileTestSwitch) && !is_private_ && g_window_count == 1) {
     LOG(WARNING) << "PROFILETEST start";
     CefPostDelayedTask(TID_UI,
@@ -1283,6 +1291,16 @@ cef_runtime_style_t VeyraWindow::GetWindowRuntimeStyle() {
 
 void VeyraWindow::OnTabAreaLayoutChanged() {
   if (!tab_container_ || !tab_area_) return;
+  // Minimized, Views lays the window out at a 0 x 0 client area (the tab
+  // area comes out 0 x 0 or ~200 x 570, the sidebar's minimum), and does so
+  // again for the first layouts of a restore, before the client area has
+  // its size back. The page keeps its size meanwhile: resized, it reflowed
+  // to that sliver and showed it for a moment after the restore. The
+  // layout once the size is back is the one from before (no resize).
+  if (window_ &&
+      (window_->IsMinimized() || window_->GetClientAreaBoundsInScreen().IsEmpty())) {
+    return;
+  }
   tab_container_->SetBounds(ClientRectPx(tab_area_));
   if (Tab* active = ActiveTab(); active && active->browser && !active->closing) {
     platform::SetTabWindowVisible(active->browser->GetHost()->GetWindowHandle(),
@@ -1344,6 +1362,8 @@ void VeyraWindow::StartNextTabCreation() {
 void VeyraWindow::ActivateTab(int id) {
   Tab* target = FindTabById(id);
   if (!target || target->closing) return;
+  // Another tab: the page in full screen leaves it first (WIN-005).
+  if (page_fullscreen_tab_ && page_fullscreen_tab_ != id) ExitPageFullscreen();
   PrepareActivation(target);  // Expand its group, create a lazy browser.
   const bool changed = active_tab_id_ != id || !target->activated_once;
   target->activated_once = true;
@@ -1434,6 +1454,7 @@ void VeyraWindow::FocusActiveTab() {
 }
 
 void VeyraWindow::EraseTab(int id) {
+  if (id == page_fullscreen_tab_) RestoreFromPageFullscreen();  // Its page is gone.
   if (const Tab* tab = FindTabById(id)) {
     const TabInfo info = MakeTabInfo(*tab);
     const bool window_closing = closing_;
@@ -1470,6 +1491,7 @@ void VeyraWindow::Navigate(const std::string& text, bool force_search) {
 }
 
 void VeyraWindow::FocusAddressField() {
+  ExitPageFullscreen();  // The address field is in the sidebar (no-op if none).
   // Take keyboard focus away from the native tab window first.
   Tab* active = ActiveTab();
   if (active && active->browser) {
@@ -1495,6 +1517,7 @@ void VeyraWindow::FocusSidebar() {
   // The OS keyboard focus may sit on a tab's native child window (the user
   // clicked into the page). Moving focus between views does not change that,
   // so the window itself takes the OS focus first; then the sidebar view.
+  refocus_page_tab_ = 0;  // Not back to a page that just left full screen.
   if (window_) platform::FocusNativeWindow(window_->GetWindowHandle());
   if (ui_view_) ui_view_->RequestFocus();
   if (ui_browser_) ui_browser_->GetHost()->SetFocus(true);

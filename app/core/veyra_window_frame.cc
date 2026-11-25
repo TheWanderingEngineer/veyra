@@ -703,6 +703,9 @@ void VeyraWindow::OnWindowBoundsChanged(CefRefPtr<CefWindow> window,
   // Maximize / restore glyph.
   if (restore_glyph_shown_ != window_->IsMaximized()) UpdateChromeColors();
   if (window_->IsMinimized()) return;  // Restores to what it was.
+  // A page's full screen is no window state to keep (a new start never
+  // comes back in it); F11's is.
+  if (page_fullscreen_tab_ && !fullscreen_) return;
   placement_state_ = window_->IsFullscreen()  ? window::ShowState::kFullscreen
                      : window_->IsMaximized() ? window::ShowState::kMaximized
                                               : window::ShowState::kNormal;
