@@ -77,9 +77,8 @@ Finish parameters, `appearance.<finish>.<param>` (defaults in parentheses; `Fini
     already in the HTML (`MarkHtmlFinish`, `app/core/ui_scheme.cc`; names checked, values clamped), so they paint in
     their finish from the first frame. `finish.css` (`ui/public/`, outside the page bundles) is served at the root of
     every veyra:// host and reads the parameters with `attr()`;
-  - live switch: `ui/src/lib/theme.ts` sets `data-finish` and the `data-fx-*` attributes: the sidebar on
-    `settings.changed` (a parameter of the active finish directly; a new finish asks `settings.getTheme` for its
-    parameters); internal pages with an event subscription on any `settings.changed` (`page-bridge.ts`
+  - live switch: `ui/src/lib/theme.ts` sets `data-finish` and the `data-fx-*` attributes: the sidebar asks
+    `settings.getTheme` again on every `settings.changed` about the finish or one of its parameters; internal pages with an event subscription on any `settings.changed` (`page-bridge.ts`
     re-dispatches it as a `veyra:settings` window event and the page asks `settings.getTheme` again), the others
     when they are shown again. `veyra://settings` restyles itself while a slider moves and stores the value about
     120 ms after the last move (and on release);

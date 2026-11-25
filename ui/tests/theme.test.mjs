@@ -12,6 +12,8 @@ const load = async (path) => {
   // theme.ts imports the page bridge, which these tests do not need; finishes.ts one helper, inlined here.
   const source = readFileSync(new URL(path, import.meta.url), 'utf8')
     .replace(/^import \{ connectPage \} from '\.\/page-bridge';$/m, 'const connectPage = () => { throw new Error("no bridge in tests"); };')
+    // As in `npm run dev` (the builds leave the stylesheet link out: the browser serves pages with it).
+    .replace(/import\.meta\.env\.DEV/g, 'true')
     .replace(
       /^import \{ paramPrefix \} from '\.\/finishValues';$/m,
       readFileSync(new URL('../src/pages/settings/finishValues.ts', import.meta.url), 'utf8')

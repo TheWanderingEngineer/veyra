@@ -9,7 +9,8 @@
 // The browser serves pages with the attributes and the stylesheet already in the HTML (app/core/ui_scheme.cc), so
 // they paint in their finish from the first frame; a live switch changes the attributes here.
 //
-//  - Sidebar: initSidebarTheme(call, onFeatureEvent) with the store's functions (settings.changed events).
+//  - Sidebar: initSidebarTheme(call, onFeatureEvent) with the store's functions (settings.changed events: it asks
+//    settings.getTheme again after any finish change).
 //  - Internal pages: initPageTheme() reads settings.getTheme (allowed for every page host) at load and again
 //    whenever the color scheme or the tab's visibility changes. Pages that hold an event subscription also
 //    get settings.changed events (lib/page-bridge.ts re-dispatches them as a "veyra:settings" window event,
@@ -76,8 +77,8 @@ export function applyFinishParams(params: unknown): void {
 
 /**
  * Applies |finish| (anything unknown is Matte) and, if given, its parameters. A finish change without parameters
- * drops the old ones (the stylesheet's defaults apply until the parameters arrive). Links the stylesheet if this
- * document does not have it yet.
+ * drops the old ones (the stylesheet's defaults apply until the parameters arrive). The browser serves every page
+ * with the stylesheet linked; `npm run dev` links it here (left out of the builds: the sidebar's JS budget).
  */
 export function applyFinish(finish: unknown, params?: unknown): void {
   const root = document.documentElement;
@@ -86,7 +87,7 @@ export function applyFinish(finish: unknown, params?: unknown): void {
   root.dataset.finish = name;
   if (params !== undefined) applyFinishParams(params);
   else if (changed) setFinishParams({}, true);
-  if (!document.getElementById(STYLESHEET_ID)) {
+  if (import.meta.env.DEV && !document.getElementById(STYLESHEET_ID)) {
     document.head.insertAdjacentHTML('beforeend', `<link id="${STYLESHEET_ID}" rel="stylesheet" href="/finish.css">`);
     // Set again once loaded: the sidebar then reports its new colors to the window frame (lib/panel.ts watches
     // the attributes of <html>).
@@ -180,8 +181,9 @@ export function initSidebarTheme(call: Call, onEvent: (name: string, listener: (
   onEvent('settings.changed', (data) => {
     const theme = themeFromChange(data);
     if (theme) applyTheme(theme);
-    // A new finish: its parameters come with the next getTheme reply.
-    if (applyFinishChange(data) && data.key === 'appearance.finish') load();
+    // The finish or one of its parameters: the reply carries the finish with all of its parameters (asking again
+    // keeps the parsing of parameter keys out of the sidebar bundle; writes are at most every 120 ms).
+    else if (typeof data.key === 'string' && data.key.startsWith('appearance.')) load();
   });
   load();
 }
