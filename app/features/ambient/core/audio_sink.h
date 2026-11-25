@@ -9,8 +9,15 @@
 //            thread wakes every ~40 ms and keeps ~120 ms queued, so it costs
 //            ~25 wake-ups per second and no event per device period. The
 //            session shows as "Veyra ambient sounds" in the volume mixer.
-//   macOS    not implemented yet: Open() fails ("not available on this
-//            platform"); a CoreAudio AudioQueue sink is the plan.
+//   macOS    a CoreAudio AUHAL output unit on the default output device
+//            (app/services/audio/coreaudio_output.h), 32-bit float stereo
+//            at 48 kHz, converted by the unit to the device's rate and
+//            channels. Same timing as on Windows: the thread wakes every
+//            ~40 ms and keeps ~120 ms queued in a lock-free ring that the
+//            device's I/O callback pops (the callback never wakes the
+//            thread). The default output moving to another device
+//            (headphones, AirPods) or the device going away is reported as
+//            lost, so the player reopens on the new default.
 //
 // Covers: AMB-010, AMB-012
 

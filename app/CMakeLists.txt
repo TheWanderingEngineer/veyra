@@ -81,6 +81,11 @@ file(GLOB_RECURSE VEYRA_FEATURE_SRCS CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/services/*.h")
 list(FILTER VEYRA_FEATURE_SRCS EXCLUDE REGEX "_selftest\\.(cc|h)$")
 list(APPEND VEYRA_CORE_SRCS ${VEYRA_FEATURE_SRCS})
+# Features' AppKit code (Objective-C++): features/**/*_mac.mm, macOS only.
+if(OS_MAC)
+  file(GLOB_RECURSE VEYRA_FEATURE_SRCS_MAC CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/features/*_mac.mm")
+  list(APPEND VEYRA_CORE_SRCS ${VEYRA_FEATURE_SRCS_MAC})
+endif()
 
 # Self-tests and test helpers (SEC-003, THREAT_MODEL R16, audit 2026-11-25 F7): compiled only with
 # VEYRA_TEST_HOOKS (the win-x64-dev / *-debug presets). Release builds contain none of them, and the
@@ -281,7 +286,10 @@ if(OS_MAC)
   # uses; whoever links the objects links these too.
   target_link_libraries(veyra_core_objects PUBLIC libcef_dll_wrapper veyra_sqlite veyra_update_deps veyra_shields_rust)
   add_dependencies(veyra_core_objects libcef_dll_wrapper veyra_shields_rust_build)
-  set(VEYRA_MAC_LIBS veyra_core_objects ${CEF_STANDARD_LIBS} "-framework Cocoa")
+  # AudioToolbox / CoreAudio: the ambient player's and the UI sounds' output
+  # (app/services/audio/coreaudio_output_mac.cc).
+  set(VEYRA_MAC_LIBS veyra_core_objects ${CEF_STANDARD_LIBS} "-framework Cocoa" "-framework AudioToolbox"
+    "-framework CoreAudio")
 
   add_executable(${CEF_TARGET} MACOSX_BUNDLE ${VEYRA_MAC_RESOURCES} main_mac.mm)
   SET_EXECUTABLE_TARGET_PROPERTIES(${CEF_TARGET})

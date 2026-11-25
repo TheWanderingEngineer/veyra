@@ -403,7 +403,7 @@ CefRefPtr<CefDictionaryValue> SoundsFeature::SettingsDict() const {
     packs->SetDictionary(packs->GetSize(), p);
   }
   d->SetList("packs", packs);
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(__APPLE__)
   d->SetBool("available", true);
 #else
   d->SetBool("available", null_sink_);

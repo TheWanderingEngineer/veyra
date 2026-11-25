@@ -14,7 +14,18 @@
 //            Started only while a sound plays: a stopped stream costs no
 //            wake-ups. System mute and the mixer's volume apply as for any
 //            app.
-//   macOS    not implemented yet: Open() fails.
+//   macOS    a CoreAudio AUHAL output unit (app/services/audio/
+//            coreaudio_output.h) on the system's sound-effects output
+//            (System Settings > Sound > "Play sound effects through", which
+//            follows the default output unless the user picked another),
+//            in the device's own sample rate (no conversion), a ~10 ms
+//            device I/O period, event driven: every device cycle wakes the
+//            thread, which keeps at most two periods in a lock-free ring.
+//            User-interactive QoS for the writing thread. Started only
+//            while a sound plays, as on Windows. A device that goes away,
+//            the default moving to another device or a sample-rate change
+//            counts as lost (reopened on the new default / rate). macOS has
+//            no per-app volume mixer: system volume and mute apply.
 //   Null     consumes audio at real-time pace with a 10 ms period, no
 //            device (tests: nothing is ever heard).
 //
