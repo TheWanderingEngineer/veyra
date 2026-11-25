@@ -5,6 +5,7 @@
   import { onMount, tick } from 'svelte';
   import { api, isMock } from './api';
   import Avatar from '../../components/profiles/Avatar.svelte';
+  import Checkbox from '../../lib/controls/Checkbox.svelte';
   import { profileErrorText, type ProfileList } from '../../lib/profiles';
 
   let list: ProfileList | null = $state.raw(null);
@@ -168,7 +169,7 @@
 
   {#if list}
     <label class="startup">
-      <input type="checkbox" checked={list.pickerAtStartup} onchange={(e) => setPicker(e.currentTarget.checked)} />
+      <Checkbox checked={list.pickerAtStartup} onchange={(e) => setPicker(e.currentTarget.checked)} />
       Show this at startup
     </label>
   {/if}
@@ -321,9 +322,6 @@
     gap: var(--space-2);
     margin-top: auto;
     color: var(--text-secondary);
-  }
-  .startup input {
-    accent-color: var(--accent);
   }
 
   @media (max-width: 400px) {

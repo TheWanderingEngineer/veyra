@@ -17,7 +17,7 @@
 //   <div class="card">
 //     <div class="row" id="ambient-sound">          <!-- id = a search entry / deep link: #ambient-sound -->
 //       <div class="text"><label class="label" for="x">Title</label><span class="hint">Description</span></div>
-//       <input id="x" class="switch" type="checkbox" role="switch" />   <!-- control, aligned right -->
+//       <Switch id="x" checked={...} onchange={...} />   <!-- control, aligned right (src/lib/controls/) -->
 //     </div>
 //   </div>
 //   <h3>Group heading</h3>

@@ -22,6 +22,7 @@
   // The caller creates a new dialog for every request, so the props are read once.
   import { onMount } from 'svelte';
   import { displayTitle, flattenFolders, type TreeNode } from '../../components/bookmarks/model';
+  import { selectModule } from './select';
 
   type Props = { state: DialogState; tree: TreeNode[]; onsubmit: (r: DialogResult) => Promise<string | null>; onclose: () => void };
 
@@ -44,7 +45,7 @@
   let url = edit?.url ?? '';
   const initialKeyword = s.mode === 'edit' ? s.keyword : '';
   let keyword = initialKeyword;
-  let folderId = s.mode === 'add' ? s.parentId : (folders[0]?.node.id ?? 0);
+  let folderId = $state(s.mode === 'add' ? s.parentId : (folders[0]?.node.id ?? 0));
   let error = $state('');
   let busy = false;
   let dialog: HTMLDialogElement;
@@ -85,14 +86,17 @@
         </label>
       {/if}
     {:else if s.mode === 'move'}
-      <label>
-        Folder
-        <select onchange={(e) => (folderId = Number(e.currentTarget.value))}>
-          {#each folders as f (f.node.id)}
-            <option value={f.node.id}>{'   '.repeat(f.depth)}{displayTitle(f.node)}</option>
-          {/each}
-        </select>
-      </label>
+      <div class="field">
+        <span id="dlg-folder">Folder</span>
+        {#await selectModule then { default: Select }}
+          <Select
+            labelledby="dlg-folder"
+            value={folderId}
+            options={folders.map((f) => ({ value: f.node.id, label: displayTitle(f.node), depth: f.depth }))}
+            onchange={(id) => (folderId = id)}
+          />
+        {/await}
+      </div>
     {:else}
       <p>{count === 1 ? 'This item' : items} will be deleted permanently. This cannot be undone.</p>
     {/if}
@@ -126,14 +130,14 @@
     font-size: var(--text-xl);
     font-weight: var(--weight-semibold);
   }
-  label {
+  label,
+  .field {
     display: grid;
     gap: var(--space-1);
     color: var(--text-secondary);
     font-size: var(--text-sm);
   }
-  input,
-  select {
+  input {
     height: var(--control-h);
     padding: 0 var(--space-2);
     border: var(--border-w) solid var(--border-strong);

@@ -4,6 +4,7 @@
   // question comes back every morning.
   import { dayStamp, type Config } from './config';
   import Glyph from './Glyph.svelte';
+  import Checkbox from '../../lib/controls/Checkbox.svelte';
 
   let { focus, onChange }: { focus: Config['focus']; onChange: (focus: Partial<Config['focus']>) => void } = $props();
 
@@ -32,8 +33,7 @@
     <p class="eyebrow">Today</p>
     <div class="note" class:done={focus.done}>
       <label class="check">
-        <input type="checkbox" checked={focus.done} onchange={(e) => onChange({ done: e.currentTarget.checked })} />
-        <span class="box" aria-hidden="true"><Glyph name="check" size={14} /></span>
+        <Checkbox class="box" checked={focus.done} onchange={(e) => onChange({ done: e.currentTarget.checked })} />
         <span class="text">{focus.text}</span>
       </label>
       <button type="button" class="clear" aria-label="Clear today's focus" onclick={() => onChange({ text: '', done: false, day: 0 })}>
@@ -102,32 +102,24 @@
     min-width: 0;
     cursor: pointer;
   }
-  .check input {
-    position: absolute;
-    opacity: 0;
-    pointer-events: none;
-  }
-  .box {
-    display: grid;
-    flex: none;
-    place-items: center;
+  /* The shared checkbox, larger and round, in the wallpaper's ink colors. */
+  .check :global(.box) {
     width: 22px;
     height: 22px;
-    border: 1.5px solid var(--field-hover, var(--border-strong));
+    border-color: var(--field-hover, var(--border-strong));
     border-radius: var(--radius-full);
-    color: transparent;
-    transition:
-      background-color var(--motion-micro) var(--ease-standard),
-      color var(--motion-micro) var(--ease-standard);
+    background: transparent;
   }
-  .check input:checked + .box {
+  .check :global(.box:checked) {
     border-color: transparent;
     background: var(--ink, var(--accent));
-    color: var(--ink-on, var(--accent-text));
   }
-  .check input:focus-visible + .box {
-    outline: var(--focus-w) solid var(--focus-ring);
-    outline-offset: 2px;
+  .check :global(.box::after) {
+    top: 3px;
+    left: 6.5px;
+    width: 6px;
+    height: 11px;
+    border-color: var(--ink-on, var(--accent-text));
   }
   .text {
     overflow: hidden;

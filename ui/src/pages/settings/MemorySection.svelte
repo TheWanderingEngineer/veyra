@@ -3,6 +3,8 @@
   // pinned tabs may, and the sites that never do. A lazy chunk (sections.ts). memory.changed arrives through
   // onPageEvent. Data layer: ./memoryApi.ts.
   import { onMount } from 'svelte';
+  import Select from '../../lib/controls/Select.svelte';
+  import Switch from '../../lib/controls/Switch.svelte';
   import type { SectionProps } from './sections';
   import { onPageEvent } from './api';
   import { duration, memory, parseMemory, SITE_MAX, SLEEP_AFTER, type MemorySettings, type SleepAfter } from './memoryApi';
@@ -85,11 +87,12 @@
             <label class="label" for="memory-after">Put inactive tabs to sleep</label>
             <span class="hint">A sleeping tab frees its memory and reloads when you select it again. Tabs playing sound, using the camera or microphone, or with text you typed stay awake.</span>
           </div>
-          <select id="memory-after" onchange={(e) => update({ sleepAfter: e.currentTarget.value as SleepAfter })}>
-            {#each SLEEP_AFTER as v (v)}
-              <option value={v} selected={s.sleepAfter === v}>{label(v, s)}</option>
-            {/each}
-          </select>
+          <Select
+            id="memory-after"
+            value={s.sleepAfter}
+            options={SLEEP_AFTER.map((v) => ({ value: v, label: label(v, s) }))}
+            onchange={(v) => update({ sleepAfter: v })}
+          />
         </div>
       {/if}
       {#if show('memory-pinned')}
@@ -98,11 +101,8 @@
             <label class="label" for="memory-pinned-switch">Let pinned tabs sleep too</label>
             <span class="hint">Off: pinned tabs always stay awake.</span>
           </div>
-          <input
+          <Switch
             id="memory-pinned-switch"
-            class="switch"
-            type="checkbox"
-            role="switch"
             checked={s.sleepPinned}
             disabled={s.sleepAfter === 'off'}
             onchange={(e) => update({ sleepPinned: e.currentTarget.checked })}

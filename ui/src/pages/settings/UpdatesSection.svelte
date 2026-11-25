@@ -2,6 +2,8 @@
   // The Updates section of veyra://settings/ (UPD-001, UPD-006, UPD-008): status, staged or available release with
   // its notes, restart, check now, channel, automatic checks and the update server. Lazily loaded (sections.ts),
   // Settings.svelte draws the <section> and its heading; update.changed arrives through onPageEvent. Data layer: ./updateApi.ts.
+  import Select from '../../lib/controls/Select.svelte';
+  import Switch from '../../lib/controls/Switch.svelte';
   import { onMount } from 'svelte';
   import type { SectionProps } from './sections';
   import { onPageEvent } from './api';
@@ -109,8 +111,11 @@
     }
   }
 
-  function setChannel(select: HTMLSelectElement): void {
-    void change(() => updates.setChannel(select.value as Channel), 'Could not change the channel', () => (select.value = s?.channel ?? 'stable'));
+  /** False (the Select shows the current channel again) when it failed. */
+  async function setChannel(channel: string): Promise<boolean> {
+    let ok = true;
+    await change(() => updates.setChannel(channel as Channel), 'Could not change the channel', () => (ok = false));
+    return ok;
   }
 
   function setAutoCheck(input: HTMLInputElement): void {
@@ -224,17 +229,22 @@
         <label class="label" for="update-channel">Channel</label>
         <span class="hint">Dev gets new builds first and may be less stable. Switching back to Stable does not downgrade: you keep your version until Stable has a newer one.</span>
       </div>
-      <select id="update-channel" onchange={(e) => setChannel(e.currentTarget)}>
-        <option value="stable" selected={st.channel === 'stable'}>Stable</option>
-        <option value="dev" selected={st.channel === 'dev'}>Dev</option>
-      </select>
+      <Select
+        id="update-channel"
+        value={st.channel}
+        options={[
+          { value: 'stable', label: 'Stable' },
+          { value: 'dev', label: 'Dev' },
+        ]}
+        onchange={setChannel}
+      />
     </div>
     <div class="row">
       <div class="text">
         <label class="label" for="update-auto">Check for updates automatically</label>
         <span class="hint">About every 6 hours. A new version downloads in the background and is installed when Veyra restarts.</span>
       </div>
-      <input id="update-auto" class="switch" type="checkbox" role="switch" checked={st.autoCheck} onchange={(e) => setAutoCheck(e.currentTarget)} />
+      <Switch id="update-auto" checked={st.autoCheck} onchange={(e) => setAutoCheck(e.currentTarget)} />
     </div>
     <form class="row column" novalidate onsubmit={onFeedSubmit}>
       <div class="text">
