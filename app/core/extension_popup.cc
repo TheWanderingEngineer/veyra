@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 
+#include "app/core/internal_pages.h"
 #include "app/core/veyra_app.h"
 #include "app/core/veyra_window.h"
 #include "app/platform/popup_window.h"
@@ -326,6 +327,21 @@ void ExtensionPopup::OnRenderViewReady(CefRefPtr<CefBrowser> browser) {
                                      CefRefPtr<ExtensionPopup>(this), /*restart=*/false));
 }
 
+bool ExtensionPopup::OnBeforeBrowse(CefRefPtr<CefBrowser> browser,
+                                    CefRefPtr<CefFrame> frame,
+                                    CefRefPtr<CefRequest> request,
+                                    bool user_gesture,
+                                    bool is_redirect) {
+  // The popup shows the extension's page (and whatever it links to), never
+  // veyra:// (decided here, in the browser process, so it also holds for a
+  // compromised extension renderer; SEC-006, 2026-11-25 audit F3).
+  if (IsVeyraUrl(request->GetURL().ToString())) {
+    LOG(WARNING) << "Extension popup: blocked navigation to an internal page";
+    return true;
+  }
+  return false;
+}
+
 bool ExtensionPopup::OnBeforePopup(
     CefRefPtr<CefBrowser> browser,
     CefRefPtr<CefFrame> frame,
@@ -376,7 +392,12 @@ bool ExtensionPopup::OnConsoleMessage(CefRefPtr<CefBrowser> browser,
   // fixture extension.
   const std::string text = message.ToString();
   if (text.rfind("VEYRA_SHIM", 0) == 0) VLOG(1) << text;
-  if (text.rfind(kTestPrefix, 0) == 0) {
+  // Only while the popup test runs: otherwise any extension could write
+  // lines into Veyra's log and grow the buffer without bound (2026-11-25
+  // audit, F5).
+  static const bool test_run =
+      CefCommandLine::GetGlobalCommandLine()->HasSwitch("veyra-extpopup-test");
+  if (test_run && text.rfind(kTestPrefix, 0) == 0 && text.size() <= 4096) {
     g_test_output += text + "\n";
     LOG(WARNING) << text;
   }

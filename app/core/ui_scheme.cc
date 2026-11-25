@@ -208,8 +208,42 @@ std::string AppResourceDir() {
 }
 
 void RegisterUiScheme(CefRawPtr<CefSchemeRegistrar> registrar) {
+  // Not DISPLAY_ISOLATED: the error pages (UI-040) are reached by
+  // location.replace() from Chromium's own error document, which a
+  // display-isolated scheme refuses. Web pages loading veyra:// subresources
+  // are refused by BlockForeignInternalLoad instead (2026-11-25 audit, F2).
   registrar->AddCustomScheme(
       kUiScheme, CEF_SCHEME_OPTION_STANDARD | CEF_SCHEME_OPTION_SECURE);
+}
+
+namespace {
+
+// Cancels the request (the page sees a network error, as for a missing file).
+class CancelRequestHandler : public CefResourceRequestHandler {
+ public:
+  ReturnValue OnBeforeResourceLoad(CefRefPtr<CefBrowser> browser,
+                                   CefRefPtr<CefFrame> frame,
+                                   CefRefPtr<CefRequest> request,
+                                   CefRefPtr<CefCallback> callback) override {
+    return RV_CANCEL;
+  }
+
+ private:
+  IMPLEMENT_REFCOUNTING(CancelRequestHandler);
+};
+
+}  // namespace
+
+CefRefPtr<CefResourceRequestHandler> BlockForeignInternalLoad(CefRefPtr<CefRequest> request,
+                                                              bool is_navigation,
+                                                              const CefString& request_initiator) {
+  if (!request ||
+      !IsForeignInternalSubresource(request->GetURL().ToString(), is_navigation,
+                                    request_initiator.ToString())) {
+    return nullptr;
+  }
+  static CefRefPtr<CefResourceRequestHandler> cancel = new CancelRequestHandler();
+  return cancel;
 }
 
 void RegisterUiSchemeHandler(CefRefPtr<CefRequestContext> context,

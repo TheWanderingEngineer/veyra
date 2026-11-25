@@ -20,6 +20,13 @@ bool IsVeyraUrl(std::string_view url) {
   return true;
 }
 
+bool IsForeignInternalSubresource(std::string_view url, bool is_navigation,
+                                  std::string_view initiator) {
+  if (is_navigation || !IsVeyraUrl(url)) return false;
+  // Unknown or opaque initiators ("", "null") are foreign too.
+  return !IsVeyraUrl(initiator);
+}
+
 std::string InternalPageHost(std::string_view url) {
   if (!IsVeyraUrl(url)) return {};
   std::string_view rest = url.substr(kVeyraPrefix.size());

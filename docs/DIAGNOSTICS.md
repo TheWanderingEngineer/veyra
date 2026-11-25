@@ -101,7 +101,8 @@ Every feature keeps its own SQLite database in `<profile>/Veyra/` (ADR-0010); th
 - **Upload is impossible from Veyra itself** (no URL in the file, none in the code). Caveat: Crashpad also reads
   `CEF_CRASH_REPORTER_SERVER_URL` / `CHROME_CRASHPAD_SERVER_URL` from the environment at process start, before
   Veyra can clear them; someone who can set the user's environment variables could turn uploads on
-  (docs/THREAT_MODEL.md B7). The launcher of an installed copy could scrub them (not done yet).
+  (docs/THREAT_MODEL.md B7). The launcher of an installed copy (`app/launcher/launcher_win.cc`) removes both
+  before it starts the browser (2026-11-25); a `veyra.exe` started directly (build folder) still inherits them.
 - Minidumps contain thread stacks and the memory they point to, so they may contain page content, cookies or
   other secrets that were in memory at crash time. This does not meet ARC-022 ("never in crash dumps") as
   written; accepted for now because dumps stay local and the user decides what to share (docs/KNOWN_GAPS.md,

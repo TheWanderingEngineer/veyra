@@ -43,6 +43,16 @@ std::string InternalPageHost(std::string_view url);
 // True for any veyra:// URL (sidebar or tab page, known host or not).
 bool IsVeyraUrl(std::string_view url);
 
+// SEC-006 / PRIV (2026-11-25 audit, F2): true if a request for |url| is a
+// veyra:// subresource (stylesheet, script, image, fetch, ...) that a
+// document outside veyra:// asked for, |initiator| being the requesting
+// origin as the network stack reports it ("https://example.com", "null" for
+// opaque origins, "" if unknown). Such loads are refused: they would let any
+// site tell that the visitor uses Veyra, and which build. Navigations are
+// decided by OnBeforeBrowse instead (|is_navigation|).
+bool IsForeignInternalSubresource(std::string_view url, bool is_navigation,
+                                  std::string_view initiator);
+
 // File (relative to the ui bundle) served for |path| on page |host|, or ""
 // if it must not be served. Pages get their own <host>.html at "" or
 // "<host>.html" plus the shared "assets/..." files, nothing else.
