@@ -22,6 +22,7 @@
   import StatePanel from '../../components/feedback/StatePanel.svelte';
   import { GLYPH } from '../../components/feedback/glyphs';
   import EditDialog, { type DialogResult, type DialogState } from './EditDialog.svelte';
+  import { selectModule } from './select';
 
   const bridge = connectPage(async (cmd, args) => (await import('./dev-mock')).handle(cmd, args));
   const call = (cmd: string, args: Record<string, unknown> = {}) => bridge.call(`bookmarks.${cmd}`, args);
@@ -490,22 +491,28 @@
         </button>
       {/each}
       {#if folderId}
-        <label class="sort">
+        <div class="sort">
           <BmIcon name="sort" />
-          <select
-            aria-label="Sort this folder"
-            onchange={(e) => {
-              sort(e.currentTarget.value);
-              e.currentTarget.value = '';
-            }}
-          >
-            <option value="">Sort…</option>
-            <option value="title">By name</option>
-            <option value="url">By address</option>
-            <option value="newest">Newest first</option>
-            <option value="oldest">Oldest first</option>
-          </select>
-        </label>
+          <!-- An action menu: it always shows "Sort…" again. -->
+          {#await selectModule then { default: Select }}
+            <Select
+              quiet
+              label="Sort this folder"
+              placeholder="Sort…"
+              value=""
+              options={[
+                { value: 'title', label: 'By name' },
+                { value: 'url', label: 'By address' },
+                { value: 'newest', label: 'Newest first' },
+                { value: 'oldest', label: 'Oldest first' },
+              ]}
+              onchange={(by) => {
+                sort(by);
+                return false;
+              }}
+            />
+          {/await}
+        </div>
       {/if}
       <span class="hint" aria-live="polite">
         {ids.length > 1 ? `${ids.length} selected` : view.kind === 'deleted' ? 'Items are kept for 30 days.' : ''}
@@ -728,9 +735,12 @@
   .toolbar button:disabled {
     color: var(--text-disabled);
   }
-  .sort select {
-    border: 0;
-    background: transparent;
+  .sort {
+    padding-right: 0;
+  }
+  .sort :global(.vc-select) {
+    height: 100%;
+    padding-left: var(--space-1);
   }
   .hint {
     margin-left: var(--space-2);

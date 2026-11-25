@@ -2,6 +2,7 @@
   // Appearance section of veyra://settings/#appearance (THM-001, THM-013, TB-004): theme, finish and bookmarks bar. A lazy chunk
   // (sections.ts); preferences through ./prefs.svelte.ts. New appearance options are one more row in a card below
   // (and a search entry in sections.ts).
+  import Switch from '../../lib/controls/Switch.svelte';
   import type { SectionProps } from './sections';
   import { prefs } from './prefs.svelte';
   import { THEMES, type ThemeName } from '../../lib/theme';
@@ -56,7 +57,7 @@
         <label class="label" for="bm-bar">Show bookmarks bar</label>
         <span class="hint">The Bookmarks bar folder above the page. Ctrl+Shift+B shows or hides it.</span>
       </div>
-      <input id="bm-bar" class="switch" type="checkbox" role="switch" checked={bookmarksBar.value === true} disabled={!bookmarksBar.editable} onchange={(e) => prefs.set('bookmarks.showBar', e.currentTarget.checked)} />
+      <Switch id="bm-bar" checked={bookmarksBar.value === true} disabled={!bookmarksBar.editable} onchange={(e) => prefs.set('bookmarks.showBar', e.currentTarget.checked)} />
     </div>
   </div>
 {/if}

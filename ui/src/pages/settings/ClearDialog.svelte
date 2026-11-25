@@ -2,6 +2,8 @@
   // Confirmation dialogs of the Privacy section: clear browsing history (time range) and clear cookies/cache.
   // Loaded on first use, with its styles (./dialog.css).
   import { onMount } from 'svelte';
+  import Checkbox from '../../lib/controls/Checkbox.svelte';
+  import Radio from '../../lib/controls/Radio.svelte';
   import './dialog.css';
   import { api } from './api';
 
@@ -69,15 +71,15 @@
       <fieldset>
         <legend>Time range</legend>
         {#each RANGES as r (r.id)}
-          <label class="radio"><input type="radio" name="range" checked={range === r.id} onchange={() => (range = r.id)} /> {r.label}</label>
+          <label class="radio"><Radio name="range" checked={range === r.id} onchange={() => (range = r.id)} /> {r.label}</label>
         {/each}
       </fieldset>
       <p class="hint">Only the history list is deleted; cookies and cache stay.</p>
     {:else}
       <fieldset>
         <legend>Clear, for all time</legend>
-        <label class="radio"><input type="checkbox" checked={cookies} onchange={(e) => (cookies = e.currentTarget.checked)} /> Cookies</label>
-        <label class="radio"><input type="checkbox" checked={cache} onchange={(e) => (cache = e.currentTarget.checked)} /> Cached images and files</label>
+        <label class="radio"><Checkbox checked={cookies} onchange={(e) => (cookies = e.currentTarget.checked)} /> Cookies</label>
+        <label class="radio"><Checkbox checked={cache} onchange={(e) => (cache = e.currentTarget.checked)} /> Cached images and files</label>
       </fieldset>
       <p class="hint">Private windows are not affected.</p>
     {/if}

@@ -1,0 +1,193 @@
+/* Shared form controls (src/lib/controls/): one look for every dropdown, switch, checkbox, radio, slider and
+   segmented choice in the sidebar and every internal page. One stylesheet per control (select.css, toggle.css,
+   slider.css, segmented.css), imported by its component, so a page or lazy chunk carries only what it uses (the
+   page CSS budgets, vite.config.ts). Colors are the theme tokens (tokens.css, light and dark); the Glossy finish
+   comes through its tokens (--sheen, --edge-highlight, --glass, --glass-blur) with the Matte value as the
+   fallback. Classes are prefixed vc-, so they never meet a component's own class names.
+
+   This file: Select.svelte, the button and its list. */
+.vc-select {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+  height: var(--control-h);
+  margin: 0;
+  padding: 0 10px 0 var(--space-3);
+  border: var(--border-w) solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+  background-image: var(--sheen, none);
+  box-shadow:
+    var(--edge-highlight, 0 0 #0000),
+    0 1px 2px light-dark(rgb(19 18 26 / 0.05), rgb(0 0 0 / 0.25));
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--motion-micro) var(--ease-standard),
+    background-color var(--motion-micro) var(--ease-standard),
+    box-shadow var(--motion-micro) var(--ease-standard);
+}
+.vc-select.sm {
+  height: 26px;
+  padding: 0 6px 0 var(--space-2);
+  font-size: var(--text-sm);
+}
+.vc-select.quiet {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.vc-select:hover:not(:disabled) {
+  border-color: color-mix(in oklab, var(--border-strong) 50%, var(--text-secondary));
+}
+.vc-select.quiet:hover:not(:disabled),
+.vc-select.quiet[aria-expanded='true'] {
+  border-color: transparent;
+  background: var(--surface-hover);
+}
+.vc-select[aria-expanded='true']:not(.quiet) {
+  border-color: color-mix(in oklab, var(--accent) 60%, var(--border-strong));
+  box-shadow:
+    var(--edge-highlight, 0 0 #0000),
+    0 0 0 3px color-mix(in oklab, var(--accent) 16%, transparent);
+}
+.vc-select:disabled {
+  color: var(--text-disabled);
+  box-shadow: none;
+  cursor: default;
+}
+.vc-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vc-value.ph {
+  color: var(--text-secondary);
+}
+.vc-chev,
+.vc-tick {
+  flex: none;
+  fill: none;
+  stroke: var(--text-secondary);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.vc-chev {
+  transition: transform var(--motion-standard) var(--ease-standard);
+}
+[aria-expanded='true'] > .vc-chev {
+  transform: rotate(180deg);
+}
+.vc-select:disabled > .vc-chev {
+  stroke: var(--text-disabled);
+}
+
+/* The list: a popover in the top layer (no ancestor's overflow or blur clips it), placed inside the viewport by
+   Select.svelte. */
+.vc-list {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  padding: var(--space-1);
+  border: var(--border-w) solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background-color: var(--glass, var(--surface));
+  backdrop-filter: var(--glass-blur, none);
+  box-shadow:
+    var(--edge-highlight, 0 0 #0000),
+    var(--shadow-popover);
+  color: var(--text-primary);
+  font: inherit;
+  scrollbar-width: thin;
+  animation: vc-in var(--motion-standard) var(--ease-standard);
+}
+.vc-list.up {
+  animation-name: vc-up;
+}
+@keyframes vc-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+@keyframes vc-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+}
+.vc-opt {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 30px;
+  padding: 0 var(--space-3) 0 var(--space-2);
+  border-radius: var(--radius-md);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.sm > .vc-opt {
+  min-height: 26px;
+  font-size: var(--text-sm);
+}
+.vc-opt > span {
+  min-width: 0;
+  overflow: hidden;
+  padding-left: calc(var(--d, 0) * 14px);
+  text-overflow: ellipsis;
+}
+.vc-group {
+  padding: var(--space-2) var(--space-2) 2px;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+}
+.vc-opt.active {
+  background: color-mix(in oklab, var(--accent) 13%, transparent);
+}
+.vc-opt[aria-selected='true'] {
+  font-weight: var(--weight-medium);
+}
+.vc-opt[aria-disabled='true'] {
+  color: var(--text-disabled);
+  cursor: default;
+}
+.vc-tick {
+  stroke: var(--accent);
+  stroke-width: 2;
+  visibility: hidden;
+}
+[aria-selected='true'] > .vc-tick {
+  visibility: visible;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vc-list {
+    animation: none;
+  }
+  .vc-select,
+  .vc-chev {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .vc-list {
+    border-color: CanvasText;
+  }
+  .vc-opt.active {
+    background: Highlight;
+    color: HighlightText;
+  }
+  .vc-tick {
+    stroke: currentColor;
+  }
+}

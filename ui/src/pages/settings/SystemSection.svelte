@@ -3,6 +3,7 @@
   // health of Veyra's databases, their daily local backups and restoring one (applied the next time Veyra starts),
   // crash reports kept on this computer only, the log folder, and hardware acceleration (app-wide, next start). A lazy chunk
   // (sections.ts). reliability.changed arrives through onPageEvent. Data layer: ./systemApi.ts.
+  import Switch from '../../lib/controls/Switch.svelte';
   import { onMount } from 'svelte';
   import type { SectionProps } from './sections';
   import { onPageEvent } from './api';
@@ -123,11 +124,8 @@
           {/if}
           {#if st.gpu.restartRequired}<span class="hint warn" role="status">Restart Veyra to apply this change.</span>{/if}
         </div>
-        <input
+        <Switch
           id="system-gpu-switch"
-          class="switch"
-          type="checkbox"
-          role="switch"
           checked={st.gpu.enabled}
           disabled={gpuBusy}
           onchange={(e) => setGpu(e.currentTarget)}

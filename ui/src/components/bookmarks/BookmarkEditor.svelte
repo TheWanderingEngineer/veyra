@@ -5,6 +5,7 @@
   // Escape or Remove keeps the edited name.
   import { onMount } from 'svelte';
   import { dismissible } from '../../lib/dismiss';
+  import Select from '../../lib/controls/Select.svelte';
   import { call } from '../../lib/store.svelte';
   import { field, flattenFolders, parseTree, type RootKey, type TreeNode } from './model';
 
@@ -101,14 +102,16 @@
     Name
     <input bind:this={nameInput} bind:value={name} maxlength="1024" />
   </label>
-  <label>
-    Folder
-    <select onchange={(e) => moveTo(Number(e.currentTarget.value))}>
-      {#each folders as f (f.node.id)}
-        <option value={f.node.id} selected={f.node.id === item.parentId}>{'   '.repeat(f.depth)}{folderName(f.node)}</option>
-      {/each}
-    </select>
-  </label>
+  <div class="field">
+    <span id="fav-folder-label">Folder</span>
+    <Select
+      class="folder"
+      labelledby="fav-folder-label"
+      value={item.parentId}
+      options={folders.map((f) => ({ value: f.node.id, label: folderName(f.node), depth: f.depth }))}
+      onchange={moveTo}
+    />
+  </div>
   <div class="buttons">
     <button type="button" class="remove" onclick={removeFavorite}>Remove</button>
     <button type="button" class="primary" onclick={done}>Done</button>
@@ -178,15 +181,20 @@
     background: var(--surface-hover);
     color: var(--text-primary);
   }
-  label {
+  label,
+  .field {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-1);
     color: var(--text-secondary);
     font-size: var(--text-xs);
   }
-  input,
-  select {
+  .field :global(.folder) {
+    height: 28px;
+    padding-left: var(--space-2);
+    font-size: var(--text-md);
+  }
+  input {
     height: 28px;
     padding: 0 var(--space-2);
     border: var(--border-w) solid var(--border-strong);
@@ -198,8 +206,7 @@
     text-overflow: ellipsis;
     user-select: text;
   }
-  input:focus-visible,
-  select:focus-visible {
+  input:focus-visible {
     border-color: var(--focus-ring);
     outline: var(--border-w) solid var(--focus-ring);
     outline-offset: 0;

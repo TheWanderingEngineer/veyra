@@ -5,6 +5,7 @@
   import type { SectionProps } from './sections';
   import { api, type Startup, type StartupMode } from './api';
   import StatePanel from '../../components/feedback/StatePanel.svelte';
+  import Radio from '../../lib/controls/Radio.svelte';
 
   let { say, show }: SectionProps = $props();
 
@@ -73,7 +74,7 @@
         <legend class="sr-only">When Veyra starts</legend>
         {#each MODES as [mode, label, hint] (mode)}
           <label class="row choice">
-            <input type="radio" name="startup" checked={st.mode === mode} onchange={() => setMode(mode)} />
+            <Radio name="startup" checked={st.mode === mode} onchange={() => setMode(mode)} />
             <span class="text">
               <span class="label">{label}</span>
               <span class="hint">{hint}</span>
