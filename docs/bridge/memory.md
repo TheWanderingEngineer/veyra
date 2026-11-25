@@ -49,7 +49,11 @@ removing an unlisted one is a successful no-op.
   capture or a call), an edited form field (text-like inputs and
   textareas whose non-empty value differs from the markup, changed checkboxes/radios/selects, chosen files;
   search boxes ignored), or a beforeunload listener on a page the user typed into since it loaded; tabs with
-  DevTools open. A tab refused by its page check is not checked again for 5 minutes.
+  DevTools open. A tab refused by its page check is not checked again for 5 minutes. A tab the tab audio watch
+  already reports as playing is refused without a page check. The page check runs over the DevTools protocol, and
+  CEF 158 cannot detach its client again: while one is attached Chromium ignores an unresponsive renderer, so a tab
+  the check keeps awake (form, capture, picture-in-picture, beforeunload after typing) gets no hung-page notice
+  (SES-006) until it closes or sleeps; slept tabs close their browser, and scroll restore uses no DevTools.
 - **Memory pressure (MEM-003):** on each OS low-memory signal (Windows: the low-memory resource notification;
   macOS: the memory-pressure dispatch source, warn and critical; at most one signal per 30 s while it lasts) the
   least recently used eligible tabs that have been inactive for at least a minute go to sleep, timeout ignored:

@@ -624,7 +624,7 @@ void VeyraWindow::RunBasicsTestStep(int step) {
             active && active->id != t.first_tab && tabs_.size() == t.tabs_before + 1,
             active ? active->url : "");
       // The sidebar answers while the dialog is open.
-      Eval(ui_browser_, "document.querySelectorAll('[role=tab]').length");
+      Eval(ui_browser_, "document.querySelectorAll('[role=treeitem][data-key^=t]').length");
       next(54, 800);
       return;
     }
@@ -901,7 +901,7 @@ void VeyraWindow::RunBasicsTestStep(int step) {
            "const max=s.scrollHeight-s.clientHeight;let i=0,last=0,worst=0,sum=0;"
            "const f=(now)=>{if(i>0){const d=now-last;worst=Math.max(worst,d);sum+=d;}last=now;"
            "s.scrollTop=max*(i/60);if(++i<=60)requestAnimationFrame(f);else res('avg='+(sum/60).toFixed(1)+"
-           "'ms worst='+worst.toFixed(1)+'ms rows='+document.querySelectorAll('[role=tab]').length);};"
+           "'ms worst='+worst.toFixed(1)+'ms rows='+document.querySelectorAll('[role=treeitem][data-key^=t]').length);};"
            "requestAnimationFrame(f);})");
       next(106, 5000);
       return;
