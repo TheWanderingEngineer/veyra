@@ -18,6 +18,7 @@
 #include "include/cef_task.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "include/wrapper/cef_helpers.h"
+#include "veyra_build_config.h"
 
 namespace veyra {
 namespace {
@@ -28,11 +29,13 @@ using shields::ShieldsService;
 constexpr char kLevelKey[] = "shields.level";
 constexpr char kStripKey[] = "shields.stripTrackingParams";
 constexpr char kGpcKey[] = "shields.gpc";
-constexpr char kTestSwitch[] = "veyra-shields-test";
-constexpr char kNoUpdateSwitch[] = "veyra-shields-no-update";
 constexpr size_t kMaxImportBytes = 1024 * 1024;
 // shields.changed at most every 250 ms per tab (SHLD-004: <= 4/s).
 constexpr int64_t kCounterFlushMs = 250;
+
+#if VEYRA_TEST_HOOKS  // Test builds only (audit F7).
+constexpr char kTestSwitch[] = "veyra-shields-test";
+constexpr char kNoUpdateSwitch[] = "veyra-shields-no-update";
 
 // Rules compiled into the standard engine for --veyra-shields-test only.
 constexpr char kTestRules[] =
@@ -40,6 +43,7 @@ constexpr char kTestRules[] =
     "||cdn.redirect-rule.test^$script,redirect=noop.js\n"
     "||site.shields.test/ads/\n"
     "site.shields.test##.veyra-test-ad\n";
+#endif
 
 int g_instances = 0;
 
@@ -103,13 +107,17 @@ void ShieldsFeature::Start(FeatureHost& host) {
   prefs.Register(kStripKey, true);
   prefs.Register(kGpcKey, true);
 
+#if VEYRA_TEST_HOOKS
   CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
   test_mode_ = cl->HasSwitch(kTestSwitch);
+#endif
 
   ShieldsService& service = ShieldsService::Get();
   if (!service.initialized()) {
     service.SetLogger([](const std::string& message) { LOG(WARNING) << message; });
+#if VEYRA_TEST_HOOKS
     if (test_mode_) service.SetExtraRulesForTesting(kTestRules);
+#endif
     // Process-wide folder next to the profiles: <user data root>/Shields.
     std::string data_dir;
     if (!host.DataDir().empty()) {
@@ -157,6 +165,7 @@ void ShieldsFeature::Start(FeatureHost& host) {
   });
   handler_ = new ShieldsRequestHandler(state_, test_mode_);
 
+#if VEYRA_TEST_HOOKS
   ListUpdater::Get().Start(!cl->HasSwitch(kNoUpdateSwitch) && !test_mode_);
   // Manual check of the update path (downloads every enabled list once).
   if (cl->HasSwitch("veyra-shields-update-now")) {
@@ -171,6 +180,9 @@ void ShieldsFeature::Start(FeatureHost& host) {
         },
         1000);
   }
+#else
+  ListUpdater::Get().Start(true);
+#endif
 }
 
 void ShieldsFeature::Shutdown() {
@@ -248,17 +260,24 @@ void ShieldsFeature::OnTabActivated(const TabInfo& info) {
 
 void ShieldsFeature::OnTabNavigated(const TabInfo& info, NavigationKind kind) {
   Track(info);
-  if (state_->NoteCommittedNavigation(info.browser_id, info.url) && test_mode_) {
+  const bool counter_reset = state_->NoteCommittedNavigation(info.browser_id, info.url);
+#if VEYRA_TEST_HOOKS
+  if (counter_reset && test_mode_) {
     LOG(WARNING) << "SHIELDSTEST counter reset at commit " << info.url;
   }
+#else
+  (void)counter_reset;
+#endif
   BroadcastTab(info);
 }
 
 void ShieldsFeature::OnTabTitleChanged(const TabInfo& info) {
   Track(info);
+#if VEYRA_TEST_HOOKS
   if (test_mode_ && !test_done_ && info.title.rfind("SHIELDSTEST ", 0) == 0) {
     FinishTest(info);
   }
+#endif
 }
 
 void ShieldsFeature::OnFrameLoadStart(const TabInfo& info, CefRefPtr<CefFrame> frame) {
@@ -623,6 +642,7 @@ void ShieldsFeature::Import(const BridgeRequest& request, BridgeCallback callbac
 }
 
 // -------------------------------------------------------- end-to-end test
+#if VEYRA_TEST_HOOKS  // --veyra-shields-test (test builds only).
 
 void ShieldsFeature::TestStep(int attempt) {
   if (!host_ || test_done_) return;
@@ -689,6 +709,7 @@ void ShieldsFeature::FinishTest(const TabInfo& info) {
       },
       500);
 }
+#endif  // VEYRA_TEST_HOOKS
 
 VEYRA_REGISTER_FEATURE(ShieldsFeature);
 

@@ -56,8 +56,8 @@ Download = {
 
 - **Save location (DL-002).** Prefs registered by the feature: `downloads.directory` (string, `""` = the OS
   Downloads folder; relative or unusable folders fall back to it) and `downloads.askWhere` (bool, default false:
-  the save dialog opens with the proposed path). `--veyra-download-dir=<dir>` (tests) wins over both and never
-  shows a dialog. Names are sanitized (no path parts, control or bidi-override characters, reserved names) and
+  the save dialog opens with the proposed path). `--veyra-download-dir=<dir>` (tests; test builds only) wins over both
+  and never shows a dialog. Names are sanitized (no path parts, control or bidi-override characters, reserved names) and
   made unique (`name (1).ext`), also against downloads still being written.
 - **Persistence.** `<profile>/Veyra/downloads.db` keeps the newest 1000 items. Items still running at shutdown
   (or after a crash) are stored as `interrupted`. Private-window items are never written and leave the list when

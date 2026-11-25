@@ -3,20 +3,20 @@
 | Directory | What | Runs in |
 |---|---|---|
 | `unit/` | GoogleTest unit tests (CMake target, run by `ctest`) | `tools/build.ps1`, CI |
-| `security/` | Sandbox / dangerous-switch checks (SEC-001..003), remote-debugging rules (SEC-003, TST-003), release hardening flags (BLD-007) | static scan + hardening: CI; runtime checks: CI + local |
+| `security/` | Sandbox / dangerous-switch checks (SEC-001..003), remote-debugging rules (SEC-003, TST-003), no test code in release builds (`check_test_code.ps1`, R16), release hardening flags (BLD-007) | static scan + hardening + test-code check: CI; runtime checks: CI + local |
 | `privacy/` | Offline self-tests with NetLog check `selftest_offline.ps1` (TST-004); idle outbound traffic via NetLog (PRIV-003, partial); private-window disk diff `private_disk_diff.ps1` (INC-001/002, drives `--veyra-private-test`); privacy and security defaults `privacy_e2e.ps1` (PRIV-010/014/015, SEC-021..025, PERM-003/006/007; drives `--veyra-privacy-test`, local node fixture); autoplay policy `autoplay_e2e.ps1` (MED-005; drives `--veyra-autoplay-test`, same fixture) | local / self-hosted runner |
 | `perf/` | Startup milestones (PERF-001/002/003), new tab / tab switch latency (PERF-004/005), memory and CPU vs Chrome and cefsimple incl. the local 20-tab corpus (PERF-010..014) | local / self-hosted runner |
 | `shields/` | Shields end-to-end check in a real tab, offline (SHLD-001/004/005/011, PRIV-012/013) | local |
 | `extensions/` | Extension action popups with an unpacked MV3 fixture extension (`fixtures/extensions/popup_size`, loaded with `--load-extension`): size follows the page, placement next to the sidebar button, frame, dismissal, light and dark screenshots (EXT-001/003/009); drives `--veyra-extpopup-test` | local (shows popup windows) |
 | `omnibox/` | Address field keywords, keyword chip, remote suggestions and their privacy rules against a local node fixture engine (OMN-003/004/006/007/009/010, INC-005); drives `--veyra-omnibox-test`. Needs node.js | local |
-| built-in switches | `veyra.exe --veyra-self-test` (tabs, navigation, error pages, crashed tab), `--veyra-profile-test` (PRF-001 isolation) and `--veyra-palette-test` (KEY-001/003, TAB-009), each with `--veyra-user-data-dir=<new temp dir>`; exit code 0 = pass (the self-test always exits 0: check its log for ` FAIL`), `SELFTEST` / `PROFILETEST` / `PALETTETEST` lines in `<dir>\veyra_debug.log`. Offline: pages come from the built-in loopback fixture server or data: URLs (TST-004, see below). | local, CI (`privacy/selftest_offline.ps1`) |
+| built-in switches | `veyra.exe --veyra-self-test` (tabs, navigation, error pages, crashed tab), `--veyra-profile-test` (PRF-001 isolation) and `--veyra-palette-test` (KEY-001/003, TAB-009), each with `--veyra-user-data-dir=<new temp dir>`; exit code 0 = pass (the self-test always exits 0: check its log for ` FAIL`), `SELFTEST` / `PROFILETEST` / `PALETTETEST` lines in `<dir>\veyra_debug.log`. Offline: pages come from the built-in loopback fixture server or data: URLs (TST-004, see below). **Test builds only** (`win-x64-dev`, `*-debug`: `VEYRA_TEST_HOOKS=ON`); a release build has none of the self-tests and ignores every test switch (see `security/check_test_code.ps1`) | local, self-hosted CI (`privacy/selftest_offline.ps1`) |
 | `memory/` | Sleeping tabs end to end, offline (MEM-001..004, INC-001; drives `--veyra-memory-test`), and the sleep/freeze memory measurement. Needs node.js | local |
 | `defaultbrowser/` | Single instance per user data (hand-over to the running browser, separate browser for other data), command-line URLs/files at startup, refused veyra:// / javascript: / smuggled switches, Default Apps registration + uninstall under a test-named HKCU root, default-browser state from a fake UserChoice, shortcut AppUserModelID (ONB-002/003, OSW-004/009, STR-001); drives `--veyra-instance-test`. Part 2 needs a dev/debug build (update test hooks); `-SkipInstall` runs part 1 only | local |
 | `update/` | Auto-update end-to-end against a local feed on 127.0.0.1: install, no-feed privacy, rejected manifests/packages, crash-loop rollback, update, uninstall (UPD-001/002/004/005/009, PLT-006, OSW-009). Needs a dev/debug build (update test hooks) and node.js; uses its own temp install root, user data, shortcut folder and a test-named HKCU key. See `docs/RELEASE.md` | local |
 
 All scripts are Windows PowerShell 5.1 compatible (they also run under PowerShell 7). Scripts that launch Veyra:
 
-* take `-ExePath` (default `out\win-x64-release\app\Release\veyra.exe` relative to the repo root, which is what `tools/build.ps1 -Config Release` produces);
+* take `-ExePath` (default `out\win-x64-release\app\Release\veyra.exe` relative to the repo root, which is what `tools/build.ps1 -Config Release` produces); every script that drives a `--veyra-*-test` switch, the fixture server or another test helper needs a **test build** (`out\win-x64-dev\...`): release builds do not contain that code;
 * always launch with a fresh profile, `--veyra-user-data-dir=<new temp dir>`, and abort (killing the launched tree) if the build does not create `<dir>\Default` (a build that ignores the switch would otherwise run on your real profile);
 * only inspect and kill processes in the tree of the browser PID they started (parent PID plus creation time), so a Veyra you are using at the same time is left alone;
 * close Veyra gracefully (`CloseMainWindow`), force-kill their own tree only as a fallback, and delete the temp profile afterwards;
@@ -70,6 +70,28 @@ Remote debugging is stricter (TST-003): `--remote-debugging-port` may appear onl
 line that appends it must be inside `#if VEYRA_TEST_HOOKS`; the CefSettings field `remote_debugging_port` is never
 allowed; a configure preset whose name contains `release` must not set `VEYRA_TEST_HOOKS` or
 `VEYRA_UPDATE_TEST_HOOKS` to ON.
+
+### `security/check_test_code.ps1`: no test code in release builds (SEC-003, R16)
+
+```powershell
+./tests/security/check_test_code.ps1                                                   # sources only
+./tests/security/check_test_code.ps1 -BinDir out\win-x64-release\app\Release           # + release veyra.dll: none
+./tests/security/check_test_code.ps1 -BinDir out\win-x64-dev\app\Release               # + test build: present
+```
+
+Self-tests (`*_selftest.cc`), the loopback fixture server (`app/core/test_fixtures.cc`), synthetic input
+(`app/platform/*/page_test_*`, `WindowFrame::*ForTest`) and every test switch are compiled only with
+`VEYRA_TEST_HOOKS` (audit 2026-11-25 F7). Sources: `app/CMakeLists.txt` adds the test files only inside
+`if(VEYRA_TEST_HOOKS)`, and in every other file under `app/` (the launcher excluded: its install options belong to a
+separate binary) each line naming a test switch (`veyra-...-test`, `veyra-test-...`, `veyra-...-demo`, and the helper
+switches listed in the script: `--veyra-download-dir`, `--veyra-log-urls`, `--veyra-alloy-tabs`, ...) or including a
+test-only header must be inside `#if VEYRA_TEST_HOOKS` (`#if VEYRA_UPDATE_TEST_HOOKS` for the update test switches).
+Binary: every test switch name found in the sources is looked up in `veyra.dll`; a build without test hooks must
+contain none, a test build must contain the self-test switches (proves the scan works). The build type comes from
+`out/<preset>/CMakeCache.txt` (`-TestHooks On|Off` overrides). Kept in release builds on purpose:
+`--veyra-user-data-dir`, `--veyra-profile`, `--veyra-create-profile`, `--veyra-private-window`, `--veyra-new-window`,
+`--veyra-start-url(s)`, `--veyra-perf-markers` (timestamps in the log only), the update feed/channel switches and the
+installer's options.
 
 ### `security/check_remote_debugging.ps1`: SEC-003 / TST-003 at runtime
 
@@ -343,8 +365,10 @@ The pure parts (routes, section registry, deep links, search) are unit tests: `u
 
 ## Performance (PERF-001..005, PERF-010..014; PERF-043)
 
-Results and methodology: `docs/PERF_REFERENCE.md`. Use a release build (`win-x64-release`; the dev preset is the same
-Release config plus test hooks) and a quiet machine.
+Results and methodology: `docs/PERF_REFERENCE.md`. Use a release build (`win-x64-release`) and a quiet machine for
+`measure_startup.ps1 -Scenario Startup` (only `--veyra-perf-markers`, which release builds keep). Scenarios that need
+`--veyra-perf-test` or the fixture server (`measure_latency.ps1`, `measure_startup.ps1 -Scenario Restore100`) run on
+`win-x64-dev`: the same Release configuration plus the test code.
 
 ### `perf/measure_startup.ps1` (PERF-001, PERF-002, PERF-003)
 
@@ -440,13 +464,14 @@ Push/PR to `main` and manual dispatch. Job `build-and-check` on `windows-2025` (
 2. CEF distribution cache in `$RUNNER_TEMP\veyra-cef` (key: runner OS + hash of `cmake/cef_version.cmake`; the archive is removed before saving).
 3. `tools/build.ps1 -Config Release` (UI build, `win-x64-release` configure/build with warnings as errors, ctest).
 4. `scan_forbidden_switches.ps1`, `check_hardening.ps1`, `tools/format_check.ps1` against the PR base (blocking).
-5. `privacy/selftest_offline.ps1` and `check_remote_debugging.ps1` on the release build (blocking; they launch the browser, no GPU needed).
+5. `check_test_code.ps1` on the release build (sources + `veyra.dll`: no test switch) and `check_remote_debugging.ps1` on the release build (blocking; it launches the browser, no GPU needed). `privacy/selftest_offline.ps1` needs a test build and runs in the self-hosted job (since audit F7).
 6. `check_sandbox.ps1` (`continue-on-error` until GUI launch on hosted runners is proven).
 
 Job `e2e-self-hosted` (`runs-on: [self-hosted, windows, veyra-gui]`, manual dispatch or repository variable
-`VEYRA_SELF_HOSTED == 'true'`): builds `win-x64-dev` and runs the GUI end-to-end suites (tabs, window, memory, omnibox,
-privacy, shields, private disk diff, update), the test-build remote-debugging check, the sandbox check and the perf
-scripts (informational).
+`VEYRA_SELF_HOSTED == 'true'`): builds `win-x64-dev` and runs the offline self-tests (`selftest_offline.ps1`), the
+test-code scan's sanity check on the test build, the GUI end-to-end suites (tabs, window, memory, omnibox, privacy,
+shields, private disk diff, update), the test-build remote-debugging check, the sandbox check and the perf scripts
+(informational).
 
 Build output is uploaded only on manual runs with `upload_build` checked. Actions are on major tags. Pin them to commit SHAs before relying on CI (supply chain, SEC-041 / NETWORK_ENDPOINTS B9).
 

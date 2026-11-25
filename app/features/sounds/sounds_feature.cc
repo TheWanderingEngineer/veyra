@@ -32,9 +32,11 @@ namespace {
 using sounds::Event;
 using sounds::Pack;
 
+#if VEYRA_TEST_HOOKS  // Test builds only (audit F7).
 constexpr char kNullSinkSwitch[] = "veyra-sounds-null-sink";
 constexpr char kAmbientNullSinkSwitch[] = "veyra-ambient-null-sink";
 constexpr char kSilentDeviceSwitch[] = "veyra-sounds-silent-device";
+#endif
 
 constexpr int kWarmDelayMs = 3000;      // After startup, open the output early.
 constexpr int kBusyCacheMs = 2000;
@@ -81,9 +83,11 @@ SoundsFeature::~SoundsFeature() = default;
 
 void SoundsFeature::Start(FeatureHost& host) {
   host_ = &host;
+#if VEYRA_TEST_HOOKS
   CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
   null_sink_ = cl && (cl->HasSwitch(kNullSinkSwitch) || cl->HasSwitch(kAmbientNullSinkSwitch));
   silent_device_ = cl && cl->HasSwitch(kSilentDeviceSwitch);
+#endif
 
   prefs::Prefs& prefs = host.Prefs();
   const sounds::Settings d = sounds::DefaultSettings();

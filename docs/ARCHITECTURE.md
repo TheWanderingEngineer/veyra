@@ -104,8 +104,9 @@ On macOS the helper processes are the standard CEF helper app bundles inside `Ve
   (`core/sfx_synth`, the ambient player's DSP blocks) on an audio thread with its own low-latency WASAPI stream and
   audio session (`core/sfx_player`, `core/sfx_output_*`), separate from the ambient player's. Details:
   `docs/bridge/sounds.md`; tests: `tests/unit/sounds_*`, `tests/sounds/sounds_e2e.ps1`.
-- `--veyra-alloy-tabs` switches tabs to Alloy style (fallback; permission requests are then auto-denied).
-- `--veyra-self-test` runs a scripted open/switch/close/resize, DevTools/zoom, error page (UI-040) and crashed-tab, then quit sequence and logs `SELFTEST â€¦ PASS|FAIL` lines.
+- `--veyra-alloy-tabs` switches tabs to Alloy style (test builds only; permission requests are then auto-denied).
+- **Test code (SEC-003, audit F7):** the self-tests (`*_selftest.cc`), the loopback fixture server (`app/core/test_fixtures.cc`), synthetic input (`app/platform/*/page_test_*`, `WindowFrame::*ForTest`) and every `--veyra-*-test` / test helper switch are compiled only with `VEYRA_TEST_HOOKS` (`win-x64-dev`, `*-debug`); release builds contain none of them (`tests/security/check_test_code.ps1`).
+- `--veyra-self-test` (test builds) runs a scripted open/switch/close/resize, DevTools/zoom, error page (UI-040) and crashed-tab, then quit sequence and logs `SELFTEST â€¦ PASS|FAIL` lines.
 - Vertical tabs on the **left** (VT-001); right-side tool panels (SB-010) come later.
 - **Bridge:** CEF message router (`window.cefQuery` â†” `CefMessageRouterBrowserSide`) carrying versioned JSON messages, e.g. `{"v":1,"type":"tab.activate","id":â€¦}`. The browser process validates origin (`veyra://ui` main frame), type, size and profile before acting (ARC-005, SEC-009); results/events flow back to the UI.
 - Web content can never reach the bridge or draw over the sidebar (ARC-003, SEC-006).

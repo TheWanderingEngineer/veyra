@@ -8,16 +8,19 @@
 #include "app/features/shields/shields_renderer.h"
 #include "app/services/diagnostics/log_files.h"
 
-#include "app/core/basics_selftest.h"
 #include "app/core/gpu_crashes.h"
 #include "app/core/profile_hub.h"
 #include "app/core/perf_markers.h"
 #include "app/core/profile_picker.h"
 #include "app/core/tab_audio_renderer.h"
-#include "app/core/test_fixtures.h"
 #include "app/core/test_hooks.h"
 #include "app/core/ui_scheme.h"
 #include "app/core/veyra_window.h"
+#include "veyra_build_config.h"
+#if VEYRA_TEST_HOOKS
+#include "app/core/basics_selftest.h"
+#include "app/core/test_fixtures.h"
+#endif
 
 #include "include/base/cef_logging.h"
 #include "include/cef_command_line.h"
@@ -170,7 +173,9 @@ class AdoptingClient : public CefClient, public CefRequestHandler {
     // profile only by a window of that profile (PRF-001).
     const bool is_private =
         VeyraWindow::IsPrivateContext(browser->GetHost()->GetRequestContext());
+#if VEYRA_TEST_HOOKS
     if (!chrome_ntp) ++BasicsTest().stray_adoptions;  // Tests (basics_selftest.h).
+#endif
     LOG(WARNING) << "Adopting stray " << (is_private ? "private " : "")
                  << "browser " << browser->GetIdentifier()
                  << (chrome_ntp ? " (closing Chromium NTP)" : " -> Veyra tab")
@@ -327,20 +332,21 @@ void VeyraApp::OnContextInitialized() {
 
   // Test runs that name their start pages skip session restore.
   CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
+#if VEYRA_TEST_HOOKS
   // Loopback fixture pages for the built-in tests (TST-004); no-op otherwise.
   test_fixtures::StartIfRequested(cl);
+  const bool test_start =
+      cl->HasSwitch("veyra-self-test") || cl->HasSwitch("veyra-private-test") ||
+      cl->HasSwitch("veyra-profile-test") || cl->HasSwitch("veyra-basics-test") ||
+      cl->HasSwitch("veyra-reliability-test") || cl->HasSwitch("veyra-perf-test");
+#else
+  const bool test_start = false;
+#endif
   // --veyra-private-window opens the first window as a private window (tests,
   // screenshots); restore never opens private windows.
   const bool private_start = cl->HasSwitch("veyra-private-window");
   const bool explicit_start = cl->HasSwitch("veyra-start-url") ||
-                              cl->HasSwitch("veyra-start-urls") ||
-                              cl->HasSwitch("veyra-self-test") ||
-                              cl->HasSwitch("veyra-private-test") ||
-                              cl->HasSwitch("veyra-profile-test") ||
-                              cl->HasSwitch("veyra-basics-test") ||
-                              cl->HasSwitch("veyra-reliability-test") ||
-                              cl->HasSwitch("veyra-perf-test") ||
-                              private_start;
+                              cl->HasSwitch("veyra-start-urls") || test_start || private_start;
   // Which profiles open (PRF-002): --veyra-profile=<name or dir> (tests,
   // taskbar shortcuts), else the picker if enabled, else the profiles that
   // had windows open when the app last stopped (or crashed), else Default.

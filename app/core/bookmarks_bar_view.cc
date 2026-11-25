@@ -494,6 +494,7 @@ CefRect BookmarksBarView::ItemBoundsInScreen(size_t index) const {
   return b && b->IsDrawn() ? b->GetBoundsInScreen() : CefRect();
 }
 
+#if VEYRA_TEST_HOOKS
 void BookmarksBarView::ClickItemForTest(size_t index, uint32_t modifiers) {
   if (index < items_.size()) OpenItem(items_[index], modifiers);
 }
@@ -515,5 +516,6 @@ void BookmarksBarView::ExecuteForTest(int command_id, uint32_t event_flags) {
 void BookmarksBarView::FocusItemForTest(size_t index) {
   if (CefRefPtr<CefMenuButton> b = ButtonAt(index)) b->RequestFocus();
 }
+#endif  // VEYRA_TEST_HOOKS
 
 }  // namespace veyra

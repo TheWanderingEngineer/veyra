@@ -109,6 +109,7 @@ class WindowFrameWin : public WindowFrame {
     DwmSetWindowAttribute(hwnd_, kDwmUseImmersiveDarkMode, &value, sizeof(value));
   }
 
+#if VEYRA_TEST_HOOKS
   int HitTestForTest(const CefPoint& screen_px) override {
     if (!hwnd_) return HTNOWHERE;
     // Route like the OS: the deepest visible, enabled child under the point
@@ -137,6 +138,7 @@ class WindowFrameWin : public WindowFrame {
       if (!target) return HTTRANSPARENT;
     }
   }
+#endif  // VEYRA_TEST_HOOKS
 
   CefRect WindowRectPx() override {
     RECT r = {};
@@ -152,6 +154,7 @@ class WindowFrameWin : public WindowFrame {
 
   int TopResizeBandPx() override { return ResizeBand(); }
 
+#if VEYRA_TEST_HOOKS
   // Sends a synthetic non-client click at |screen_px| to this window only
   // (tests). Not a drag: a single press on the caption would start the
   // system move loop, so only caption buttons get press/release; a double
@@ -175,6 +178,7 @@ class WindowFrameWin : public WindowFrame {
     const LPARAM lp = MAKELPARAM(static_cast<SHORT>(client_px.x), static_cast<SHORT>(client_px.y));
     SendMessageW(hwnd_, button == 1 ? WM_MBUTTONUP : WM_RBUTTONUP, 0, lp);
   }
+#endif  // VEYRA_TEST_HOOKS
 
   void WatchOutsidePresses(bool on) override {
     auto& list = Watchers();
@@ -196,6 +200,7 @@ class WindowFrameWin : public WindowFrame {
     }
   }
 
+#if VEYRA_TEST_HOOKS
   void PostPressForTest(CefWindowHandle target, const CefPoint& screen_px) override {
     if (!target || !IsWindow(target)) return;
     // The deepest Chromium widget window under the point (the one that turns
@@ -218,6 +223,7 @@ class WindowFrameWin : public WindowFrame {
     PostMessageW(target, WM_LBUTTONDOWN, MK_LBUTTON, lp);
     PostMessageW(target, WM_LBUTTONUP, 0, lp);
   }
+#endif  // VEYRA_TEST_HOOKS
 
  private:
   static std::vector<WindowFrameWin*>& Watchers() {

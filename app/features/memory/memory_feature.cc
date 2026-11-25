@@ -43,11 +43,14 @@
 #include "include/cef_command_line.h"
 #include "include/cef_task.h"
 #include "include/wrapper/cef_closure_task.h"
+#include "veyra_build_config.h"
 
 namespace veyra {
 namespace {
 
+#if VEYRA_TEST_HOOKS
 constexpr char kMemoryTestSwitch[] = "veyra-memory-test";
+#endif
 constexpr int64_t kTestTimeoutMs = 4000;
 constexpr int64_t kStepMs = 10 * 1000;
 constexpr int64_t kTestStepMs = 250;
@@ -91,7 +94,9 @@ class MemoryFeature : public Feature {
       prefs.Reset(tabs::kSleepAfterPref);
     }
     ram_bytes_ = platform::InstalledMemoryBytes();
+#if VEYRA_TEST_HOOKS  // Short timeouts for --veyra-memory-test (test builds only).
     test_mode_ = CefCommandLine::GetGlobalCommandLine()->HasSwitch(kMemoryTestSwitch);
+#endif
     prefs_observer_ = prefs.AddObserver([this](const std::string& key) {
       if (key.rfind("memory.", 0) != 0) return;
       host_->Broadcast("memory.changed", SettingsDict());

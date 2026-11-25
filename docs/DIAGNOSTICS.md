@@ -70,7 +70,9 @@ Every feature keeps its own SQLite database in `<profile>/Veyra/` (ADR-0010); th
 - **No URLs, titles or queries at the default level.** Veyra code logs `diagnostics::RedactUrl(url)` (the scheme
   only, `https://…`; internal pages without their query, `veyra://settings/`), tab ids instead of titles and
   database file names instead of paths of web data. Test-only lines (`SELFTEST`, `SHIELDSTEST`, …) appear only
-  under their `--veyra-*-test` switch. `--veyra-log-urls` turns redaction off for one run (debugging only).
+  under their `--veyra-*-test` switch, which only test builds have (`VEYRA_TEST_HOOKS`: the `win-x64-dev` /
+  `*-debug` presets). `--veyra-log-urls` turns redaction off for one run (test builds only; a release build always
+  redacts).
 - **No file paths with the Windows user name** (round 8 audit, `docs/audits/round8_branding_logging_secrets.md`):
   database, download folder, update state and filter list messages name the file or "default"/"chosen" only;
   `--veyra-profile` / `--veyra-create-profile` failures do not repeat the name. Profile directories are logged by

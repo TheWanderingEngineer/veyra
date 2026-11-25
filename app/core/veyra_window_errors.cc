@@ -24,6 +24,7 @@
 #include "include/base/cef_logging.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "include/wrapper/cef_helpers.h"
+#include "veyra_build_config.h"
 
 namespace veyra {
 namespace {
@@ -252,6 +253,7 @@ void VeyraWindow::ShowCrashedPage(Tab* tab, TerminationStatus status,
                           browser, target));
 }
 
+#if VEYRA_TEST_HOOKS
 // --veyra-self-test (UI-040). Deterministic and offline: http://127.0.0.1:1/
 // always fails (Chromium refuses port 1 itself: ERR_UNSAFE_PORT).
 //  1. The failure shows veyra://error while the tab reports the original URL,
@@ -360,5 +362,6 @@ void VeyraWindow::RunErrorPageSelfTestStep(int step, int next_step) {
                                     next_step),
                      delay_ms);
 }
+#endif  // VEYRA_TEST_HOOKS
 
 }  // namespace veyra

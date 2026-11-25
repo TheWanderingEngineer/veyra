@@ -40,12 +40,14 @@ int64_t WallNow() {
 }
 
 // Seconds from a numeric test switch (0 = absent or invalid).
+#if VEYRA_UPDATE_TEST_HOOKS
 int64_t SwitchSeconds(CefRefPtr<CefCommandLine> cl, const char* name) {
   if (!cl->HasSwitch(name)) return 0;
   const std::string v = cl->GetSwitchValue(name).ToString();
   const long long n = std::atoll(v.c_str());
   return n > 0 && n < 7 * 24 * 3600 ? n : 0;
 }
+#endif
 
 }  // namespace
 
@@ -157,6 +159,7 @@ void UpdateClient::Init() {
 
   static const char* const kEmbedded[] = VEYRA_UPDATE_PUBLIC_KEYS;
   keys_ = update::ParseTrustedKeys(kEmbedded);
+#if VEYRA_UPDATE_TEST_HOOKS  // Compiled only into builds with update test hooks (audit F7).
   if (test_hooks_) {
     // Development builds only: the end-to-end test's key, generated at test
     // time. The define is OFF in release presets, so this cannot be used to
@@ -182,6 +185,7 @@ void UpdateClient::Init() {
       std::_Exit(70);
     }
   }
+#endif
 
   // <user data root>/Veyra/update.state (the global context's directory is
   // <root>/Default, as in veyra_app.cc).
@@ -249,6 +253,7 @@ void UpdateClient::AddListener(Listener* listener) {
                        }, generation_),
                        health_delay_ms_);
   }
+#if VEYRA_UPDATE_TEST_HOOKS
   CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
   if (test_hooks_) {
     // End a test run cleanly after N seconds (session saved, as on Exit).
@@ -260,6 +265,7 @@ void UpdateClient::AddListener(Listener* listener) {
                          s * 1000);
     }
   }
+#endif
 }
 
 void UpdateClient::RemoveListener(Listener* listener) {
@@ -503,10 +509,12 @@ void UpdateClient::OnUnpacked(bool ok, const std::string& error) {
   downloading_.reset();
   LOG(WARNING) << "update: staged " << ready_->version << "; applies on restart";
   Succeed();
+#if VEYRA_UPDATE_TEST_HOOKS
   if (test_hooks_ && CefCommandLine::GetGlobalCommandLine()->HasSwitch("veyra-update-test-restart")) {
     std::string why;
     if (!Restart(&why)) LOG(ERROR) << "update: test restart failed: " << why;
   }
+#endif
 }
 
 void UpdateClient::Succeed() {
@@ -583,10 +591,14 @@ bool UpdateClient::Restart(std::string* why) {
   cl->GetSwitches(switches);
   for (const auto& [name_cef, value_cef] : switches) {
     const std::string name = name_cef.ToString();
+#if VEYRA_UPDATE_TEST_HOOKS
     const bool keep = name == "veyra-user-data-dir" ||
                       (test_hooks_ && (name.rfind("veyra-update-", 0) == 0 ||
                                        name == "veyra-launcher-quiet"));
     if (!keep || name == "veyra-update-test-restart") continue;
+#else
+    if (name != "veyra-user-data-dir") continue;
+#endif
     const std::string value = value_cef.ToString();
     args.push_back("--" + name + (value.empty() ? "" : "=" + value));
   }

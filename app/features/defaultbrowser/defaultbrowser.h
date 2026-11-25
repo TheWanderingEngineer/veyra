@@ -35,10 +35,13 @@
 #include "app/features/defaultbrowser/core/launch_args.h"
 #include "app/services/shell/shell_registration.h"
 #include "include/cef_command_line.h"
+#include "veyra_build_config.h"
 
 namespace veyra::defaultbrowser {
 
-// Test-only switches (tests/defaultbrowser/defaultbrowser_e2e.ps1).
+#if VEYRA_TEST_HOOKS
+// Test-only switches (tests/defaultbrowser/defaultbrowser_e2e.ps1), in test
+// builds only (VEYRA_TEST_HOOKS; release builds ignore them, audit F7).
 //   --veyra-instance-test         log "INSTANCETEST ..." lines: the tabs of
 //                                 every window after a start or a hand-over
 //                                 (private windows: counts only, INC-001)
@@ -57,6 +60,7 @@ inline constexpr char kInstanceTestQuitSwitch[] = "veyra-instance-test-quit";
 inline constexpr char kShellRootSwitch[] = "veyra-shell-root";
 inline constexpr char kAssocRootSwitch[] = "veyra-shell-assoc-root";
 inline constexpr char kDryRunSwitch[] = "veyra-defaultbrowser-dry-run";
+#endif  // VEYRA_TEST_HOOKS
 
 // The validated request of |command_line| (its positional arguments and
 // --veyra-profile / --veyra-private-window / --veyra-new-window).

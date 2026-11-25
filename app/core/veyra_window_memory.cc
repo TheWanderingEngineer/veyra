@@ -73,6 +73,7 @@
 #include "include/cef_registration.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "include/wrapper/cef_helpers.h"
+#include "veyra_build_config.h"
 
 namespace veyra {
 namespace {
@@ -355,6 +356,7 @@ void VeyraWindow::RestoreScrollAfterWake(Tab* tab, CefRefPtr<CefFrame> frame) {
                            frame->GetURL(), 0);
 }
 
+#if VEYRA_TEST_HOOKS
 void VeyraWindow::SetTabFrozenForTest(int id, bool frozen) {
   Tab* tab = FindTabById(id);
   if (!tab || !tab->browser) return;
@@ -362,6 +364,7 @@ void VeyraWindow::SetTabFrozenForTest(int id, bool frozen) {
   params->SetString("state", frozen ? "frozen" : "active");
   tab->browser->GetHost()->ExecuteDevToolsMethod(0, "Page.setWebLifecycleState", params);
 }
+#endif
 
 void VeyraWindow::NoteKeyInput(CefRefPtr<CefBrowser> browser, const CefKeyEvent& event) {
   // Characters, and the editing keys that change text without one

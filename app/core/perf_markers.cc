@@ -11,6 +11,7 @@
 
 #include "include/base/cef_logging.h"
 #include "include/cef_frame.h"
+#include "veyra_build_config.h"
 
 namespace veyra::perf {
 
@@ -57,8 +58,14 @@ std::string PaintReporterJs(const std::string& line) {
 }  // namespace
 
 void Init(CefRefPtr<CefCommandLine> command_line) {
+  // --veyra-perf-markers works in every build (timestamps only); the
+  // latency self-test --veyra-perf-test exists only in test builds.
+#if VEYRA_TEST_HOOKS
   g_enabled = command_line && (command_line->HasSwitch("veyra-perf-markers") ||
                                command_line->HasSwitch("veyra-perf-test"));
+#else
+  g_enabled = command_line && command_line->HasSwitch("veyra-perf-markers");
+#endif
 }
 
 bool Enabled() { return g_enabled; }

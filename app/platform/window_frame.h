@@ -24,6 +24,7 @@
 
 #include "app/core/window_layout.h"
 #include "include/cef_browser.h"
+#include "veyra_build_config.h"
 
 namespace veyra::platform {
 
@@ -74,6 +75,7 @@ class WindowFrame {
   // Layouts flyout) to match Veyra's theme.
   virtual void SetDarkMode(bool dark) = 0;
 
+#if VEYRA_TEST_HOOKS
   // Tests (--veyra-window-test): the hit-test code (Win32 HT*) the OS would
   // get for a point in screen pixels, routed like a real mouse message
   // (deepest child window first, HTTRANSPARENT goes to the parent); and a
@@ -85,15 +87,18 @@ class WindowFrame {
   // A synthetic middle (1) or right (2) button release at a client point
   // (pixels), sent to this window only (--veyra-bookmarksbar-test).
   virtual void ClientMouseUpForTest(const CefPoint& client_px, int button) {}
+#endif  // VEYRA_TEST_HOOKS
   // Reports presses outside the sidebar to the delegate (OnOutsidePress)
   // while on. Windows: a thread-local message hook (WH_GETMESSAGE), present
   // only while at least one window watches. No-op where not implemented
   // (macOS).
   virtual void WatchOutsidePresses(bool on) {}
+#if VEYRA_TEST_HOOKS
   // Tests: a synthetic left press and release at |screen_px| posted to
   // |target| (a window of this process; never global input), so it takes
-  // the real message path, hook included.
+  // the real message path, hook included. Test builds only (audit F7).
   virtual void PostPressForTest(CefWindowHandle target, const CefPoint& screen_px) {}
+#endif
   // The window rectangle and client origin in screen pixels.
   virtual CefRect WindowRectPx() = 0;
   virtual CefPoint ClientOriginPx() = 0;

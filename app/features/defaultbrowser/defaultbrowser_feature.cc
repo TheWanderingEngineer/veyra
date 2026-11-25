@@ -53,11 +53,13 @@ class DefaultBrowserFeature : public Feature {
       ReplyError(callback, 409, "Veyra is not registered with Windows: install it first");
       return;
     }
+#if VEYRA_TEST_HOOKS
     if (CefCommandLine::GetGlobalCommandLine()->HasSwitch(defaultbrowser::kDryRunSwitch)) {
       LOG(WARNING) << "defaultbrowser: dry run, would open " << shell::kDefaultAppsUri;
       ReplyOk(callback);
       return;
     }
+#endif
     if (!platform::OpenDefaultAppsSettings()) {
       ReplyError(callback, 500, "Windows Settings could not be opened");
       return;

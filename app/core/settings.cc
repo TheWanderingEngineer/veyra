@@ -8,6 +8,7 @@
 #include "app/platform/paths.h"
 #include "app/platform/shell_integration.h"
 #include "app/services/diagnostics/log_files.h"
+#include "veyra_build_config.h"
 
 namespace veyra {
 
@@ -94,8 +95,11 @@ void ConfigureCefSettings(CefSettings& settings,
     // SES-010: Crashpad (crash_reporter.cfg next to the executable, no upload
     // URL) is already running by now; see platform::CrashReportsDir().
   }
-  // REL-007: URLs appear in the log only when a test or a developer asks.
+  // REL-007: URLs appear in the log only when a test or a developer asks
+  // (test builds only: a release build always redacts them, audit F7).
+#if VEYRA_TEST_HOOKS
   diagnostics::SetLogUrls(command_line && command_line->HasSwitch("veyra-log-urls"));
+#endif
   settings.log_severity = LOGSEVERITY_WARNING;
   settings.persist_session_cookies = true;
   CefString(&settings.locale) = "en-US";

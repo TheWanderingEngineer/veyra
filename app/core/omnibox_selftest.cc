@@ -118,28 +118,24 @@ std::string Join(const std::vector<double>& v) {
 
 }  // namespace
 
-bool VeyraWindow::OnConsoleMessage(CefRefPtr<CefBrowser> browser, cef_log_severity_t level,
-                                   const CefString& message, const CefString& source,
-                                   int line) {
-  // Perf runs: "VEYRAPERF" lines from Veyra's pages (app/core/perf_markers.h).
-  if (perf::OnConsoleMessage(message.ToString())) return false;
+// Called by VeyraWindow::OnConsoleMessage (app/core/veyra_window.cc) in test
+// builds, after the perf lines.
+void VeyraWindow::OnTestConsoleMessage(CefRefPtr<CefBrowser> browser, const std::string& text) {
   // The sidebar menus test listens to the sidebar and the new tab page
   // (app/core/sidebarnav_selftest.cc).
-  if (OnSidebarNavConsole(browser, message.ToString())) return false;
+  if (OnSidebarNavConsole(browser, text)) return;
   // Only the omnibox and bookmarks bar tests listen, and only to sidebars
-  // (never web pages); everything else keeps Chromium's default.
-  if (!ui_browser_ || !browser || !browser->IsSame(ui_browser_)) return false;
-  const std::string text = message.ToString();
+  // (never web pages).
+  if (!ui_browser_ || !browser || !browser->IsSame(ui_browser_)) return;
   if (!bookmarks_bar_test_phase_.empty() && text.rfind("BARTEST ", 0) == 0) {
     LOG(WARNING) << text;  // app/core/bookmarks_bar_selftest.cc
-    return false;
+    return;
   }
-  if (!State().running) return false;
+  if (!State().running) return;
   if (text.rfind(kPrefix, 0) == 0) {
     State().output += text + "\n";
     LOG(WARNING) << text;
   }
-  return false;
 }
 
 void VeyraWindow::StartOmniboxTestIfRequested() {

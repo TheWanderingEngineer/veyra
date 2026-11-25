@@ -1,44 +1,34 @@
 # Veyra browser application.
 
 set(VEYRA_CORE_SRCS
-  core/basics_selftest.cc
-  core/basics_selftest.h
   core/bookmarks_bar.cc
   core/bookmarks_bar.h
-  core/bookmarks_bar_selftest.cc
   core/bookmarks_bar_view.cc
   core/bookmarks_bar_view.h
   core/error_pages.cc
   core/error_pages.h
   core/extension_popup.cc
   core/extension_popup.h
-  core/extension_popup_selftest.cc
   core/extension_registry.cc
   core/extension_registry.h
   core/gpu_crashes.cc
   core/gpu_crashes.h
   core/internal_pages.cc
   core/internal_pages.h
-  core/omnibox_selftest.cc
-  core/memory_selftest.cc
   core/notice_bar.cc
   core/notice_bar.h
   core/page_basics.cc
   core/page_basics.h
-  core/palette_selftest.cc
   core/palette_window.cc
   core/palette_window.h
   core/perf_markers.cc
   core/perf_markers.h
-  core/perf_selftest.cc
   core/private_browsing.cc
   core/private_browsing.h
   core/profile_hub.cc
   core/profile_hub.h
   core/profile_picker.cc
   core/profile_picker.h
-  core/profile_selftest.cc
-  core/reliability_selftest.cc
   core/settings.cc
   core/settings.h
   core/tabs/tab_strip_model.cc
@@ -49,12 +39,8 @@ set(VEYRA_CORE_SRCS
   core/tabs/nav_history.h
   core/tabs/tab_sleep.cc
   core/tabs/tab_sleep.h
-  core/tabs_selftest.cc
-  core/sidebarnav_selftest.cc
   core/tab_audio_renderer.cc
   core/tab_audio_renderer.h
-  core/test_fixtures.cc
-  core/test_fixtures.h
   core/test_hooks.cc
   core/test_hooks.h
   core/ui_scheme.cc
@@ -77,10 +63,8 @@ set(VEYRA_CORE_SRCS
   core/veyra_window_tabs.cc
   core/window_layout.cc
   core/window_layout.h
-  core/window_selftest.cc
   platform/memory_pressure.h
   platform/network_status.h
-  platform/page_test.h
   platform/popup_window.h
   platform/paths.h
   platform/shell_integration.h
@@ -95,12 +79,30 @@ file(GLOB_RECURSE VEYRA_FEATURE_SRCS CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/features/*.h"
   "${CMAKE_CURRENT_SOURCE_DIR}/services/*.cc"
   "${CMAKE_CURRENT_SOURCE_DIR}/services/*.h")
+list(FILTER VEYRA_FEATURE_SRCS EXCLUDE REGEX "_selftest\\.(cc|h)$")
 list(APPEND VEYRA_CORE_SRCS ${VEYRA_FEATURE_SRCS})
+
+# Self-tests and test helpers (SEC-003, THREAT_MODEL R16, audit 2026-11-25 F7): compiled only with
+# VEYRA_TEST_HOOKS (the win-x64-dev / *-debug presets). Release builds contain none of them, and the
+# code that reads their switches is inside "#if VEYRA_TEST_HOOKS" (tests/security/check_test_code.ps1
+# checks both: the sources and a built veyra.dll). Every file named *_selftest.cc / *_selftest.h is
+# test code, also new ones under features/.
+if(VEYRA_TEST_HOOKS)
+  file(GLOB VEYRA_CORE_TEST_SRCS CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/core/*_selftest.cc"
+    "${CMAKE_CURRENT_SOURCE_DIR}/core/*_selftest.h")
+  file(GLOB_RECURSE VEYRA_FEATURE_TEST_SRCS CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/features/*_selftest.cc"
+    "${CMAKE_CURRENT_SOURCE_DIR}/features/*_selftest.h")
+  list(APPEND VEYRA_CORE_SRCS ${VEYRA_CORE_TEST_SRCS} ${VEYRA_FEATURE_TEST_SRCS}
+    core/test_fixtures.cc
+    core/test_fixtures.h
+    platform/page_test.h)
+endif()
 set(VEYRA_PLATFORM_SRCS_WINDOWS
   main_win.cc
   platform/win/memory_pressure_win.cc
   platform/win/network_status_win.cc
-  platform/win/page_test_win.cc
   platform/win/popup_window_win.cc
   platform/win/paths_win.cc
   platform/win/shell_integration_win.cc
@@ -112,7 +114,6 @@ set(VEYRA_PLATFORM_SRCS_MAC
   main_mac.mm
   platform/mac/memory_pressure_mac.mm
   platform/mac/network_status_mac.mm
-  platform/mac/page_test_mac.mm
   platform/mac/popup_window_mac.mm
   platform/mac/paths_mac.mm
   platform/mac/shell_integration_mac.mm
@@ -120,6 +121,11 @@ set(VEYRA_PLATFORM_SRCS_MAC
   platform/mac/update_platform_mac.mm
   platform/mac/window_frame_mac.mm
   )
+if(VEYRA_TEST_HOOKS)
+  # Synthetic input and window listing for the self-tests (platform/page_test.h).
+  list(APPEND VEYRA_PLATFORM_SRCS_WINDOWS platform/win/page_test_win.cc)
+  list(APPEND VEYRA_PLATFORM_SRCS_MAC platform/mac/page_test_mac.mm)
+endif()
 APPEND_PLATFORM_SOURCES(VEYRA_PLATFORM_SRCS)
 
 set(VEYRA_SRCS ${VEYRA_CORE_SRCS} ${VEYRA_PLATFORM_SRCS})

@@ -11,8 +11,10 @@ param(
   # Preset override, e.g. win-x64-dev (separate output folder for development).
   [string] $Preset = "",
   [string] $CefCacheDir = $env:VEYRA_CEF_CACHE_DIR,
-  # Locally built CEF distribution with proprietary codecs (ADR-0006), instead of the download.
-  [string] $CefRoot = $env:VEYRA_CEF_ROOT,
+  # Locally built CEF distribution with proprietary codecs (ADR-0006), instead of the download; passed as
+  # -DVEYRA_CEF_ROOT. (The environment variable VEYRA_CEF_ROOT is read by cmake/FetchCEF.cmake itself, and only
+  # for presets with test hooks: a release build needs this parameter.) Pinned: tools/pin_local_cef.ps1.
+  [string] $CefRoot = '',
   [switch] $SkipUi,
   [switch] $SkipTests
 )

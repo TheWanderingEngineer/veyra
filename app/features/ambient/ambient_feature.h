@@ -22,7 +22,7 @@
 // Auto-ducking (AMB-008): lowers (or pauses) the player while a tab plays
 // audible sound (Feature::OnTabAudioChanged, TAB-005).
 //
-// Bridge: docs/bridge/ambient.md. Test switches:
+// Bridge: docs/bridge/ambient.md. Test switches (test builds only, VEYRA_TEST_HOOKS):
 //   --veyra-ambient-null-sink       render to a null sink (no device, silent)
 //   --veyra-ambient-silent-device   open the real device but feed it silence
 //   --veyra-ambient-test[=measure]  end-to-end self-test (ambient_selftest.cc;
