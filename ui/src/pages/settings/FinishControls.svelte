@@ -59,9 +59,12 @@
   }
 
   async function reset(): Promise<void> {
-    for (const [key] of pending) void write(key);
+    // Unsent moves are dropped; every key is reset (the browser handles the requests in order, so a write still on
+    // its way cannot land after its reset; resetting a default sends nothing).
+    for (const p of pending.values()) clearTimeout(p.timer);
+    pending.clear();
     show(null);
-    await Promise.all(list.filter((p) => p.value !== p.default).map((p) => prefs.reset(p.key)));
+    await Promise.all(list.map((p) => prefs.reset(p.key)));
     prefs.applyFinish();
   }
 
