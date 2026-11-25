@@ -11,7 +11,10 @@
 //     the tab list, the session, the history or "recently closed", no speaker
 //     icon, no ducking of the ambient player by its own sound. Popups,
 //     navigations away, downloads, permission requests and dialogs are
-//     refused; it never takes the focus.
+//     refused; it never takes the focus. Its frames stay on the player's
+//     origin, and neither its page nor its frames get Veyra's bridge
+//     (cefQuery exists only on veyra:// pages, and this client routes no
+//     queries).
 //   - Its own in-memory request context: no cookies, cache or storage on
 //     disk, nothing shared with the profile or with private windows (YouTube
 //     sees no signed-in account, and nothing of it survives the browser).
@@ -84,6 +87,9 @@ class YoutubeHost : public CefClient,
   void Send(int slot, const ambient::YtCommand& command);
   // Mutes the whole browser (while the ambient player is off).
   void SetMuted(bool muted);
+  // Players are in use (loading, playing, fading): the page's process keeps
+  // normal priority (a silent audio stream; see the page's busy()).
+  void SetBusy(bool busy);
   // Awake: Chromium treats the page as visible although no window shows
   // it. Needed while a player loads and starts: Chromium only starts media
   // in a page that has been visible, and gives the processes of a hidden
@@ -239,6 +245,7 @@ class YoutubeHost : public CefClient,
   bool closing_ = false;
   bool close_sent_ = false;
   bool muted_ = true;
+  bool busy_ = false;
   bool want_awake_ = false;
   bool awake_ = false;
   std::string queued_;  // Script to run once the page is ready.

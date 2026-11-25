@@ -57,6 +57,7 @@ constexpr char kPage[] = R"HTML(<!doctype html>
 const O = 'https://www.youtube-nocookie.com';
 const players = new Map();
 let verbose = false;
+let quiet = null;
 const report = (o) => {
   fetch('/ambient/e?' + encodeURIComponent(JSON.stringify(o)), {cache: 'no-store'}).catch(() => {});
 };
@@ -199,7 +200,28 @@ window.veyra = {
   // unload handler, so closing waits for no renderer.
   bye() {
     for (const slot of [...players.keys()]) unload(slot);
+    this.busy(false);
     report({t: 'bye'});
+  },
+  // While players are in use this page holds a silent audio stream: Chromium
+  // then does not put its process (the one relaying every command and event)
+  // into background priority, where it barely runs on a busy machine.
+  busy(on) {
+    if (on && !quiet) {
+      try {
+        quiet = new AudioContext();
+        const gain = quiet.createGain();
+        gain.gain.value = 0;
+        const source = quiet.createOscillator();
+        source.connect(gain).connect(quiet.destination);
+        source.start();
+      } catch (e) {
+        quiet = null;
+      }
+    } else if (!on && quiet) {
+      quiet.close().catch(() => {});
+      quiet = null;
+    }
   },
   verbose() {
     verbose = true;
@@ -684,6 +706,12 @@ void YoutubeHost::ApplyAwake() {
   if (verbose_) LOG(WARNING) << "AMBYT awake=" << awake_ << " (call " << id << ")";
 }
 
+void YoutubeHost::SetBusy(bool busy) {
+  if (busy == busy_) return;
+  busy_ = busy;
+  Run(busy ? "veyra.busy(true)" : "veyra.busy(false)");
+}
+
 void YoutubeHost::SetMuted(bool muted) {
   muted_ = muted;
   if (browser_) browser_->GetHost()->SetAudioMuted(muted);
@@ -806,9 +834,11 @@ bool YoutubeHost::OnBeforeBrowse(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFra
                                  CefRefPtr<CefRequest> request, bool user_gesture,
                                  bool is_redirect) {
   const std::string url = request->GetURL().ToString();
-  // The page never navigates away; frames only load web content.
+  // The page never navigates away, and every frame in it stays on the
+  // player's origin (the players themselves and what they frame from there):
+  // nothing else is ever framed, whatever a player tries to load.
   if (frame->IsMain()) return url != PageUrl();
-  return !(StartsWith(url, "https://") || StartsWith(url, "http://") || url == "about:blank" ||
+  return !(StartsWith(url, std::string(ambient::kYoutubeEmbedOrigin) + "/") || url == "about:blank" ||
            url == "about:srcdoc");
 }
 

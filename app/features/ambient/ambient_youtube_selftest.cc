@@ -39,6 +39,7 @@
 #include <functional>
 #include <string>
 
+#include "app/core/ui_scheme.h"
 #include "app/core/veyra_app.h"
 #include "app/features/ambient/ambient_feature.h"
 #include "app/services/prefs/prefs.h"
@@ -241,6 +242,20 @@ void AmbientYoutubeSelfTest::Step(AmbientFeature* f, int step) {
       auto priv = Call(f, "ambient.addYoutube", "{\"url\":\"" + t.url + "\"}", /*is_private=*/true);
       Check("private-add-refused", priv->failed && priv->code == 403);
       Check("nothing-contacted-yet", !test()->GetBool("host"));
+      // The player's page and frames never get Veyra's bridge.
+      Check("no-bridge-for-player-pages",
+            !IsBridgeUrl(std::string(YoutubeHost::kOrigin) + "/ambient/player") &&
+                !IsBridgeUrl("https://www.youtube-nocookie.com/embed/jNQXAC9IVRw"));
+      // Not at launch: "play when Veyra starts" with a mix that holds a
+      // YouTube source starts no player (and, with nothing else in the mix,
+      // nothing at all) until the user presses play.
+      {
+        ambient::Mix only;
+        only.yt = {{1, 0.6f, false, false}};
+        f->Play(only, "custom", "", /*user=*/false, /*persist=*/false);
+        Check("no-player-without-user-action", !f->playing_ && !f->youtube_armed_ && !test()->GetBool("host"));
+        f->SetCurrentMix(ambient::Mix{}, "custom", "", /*persist=*/false);
+      }
       t.tabs_before = static_cast<int>(f->host_->AllTabs().size());
       t.last_mix_before = f->host_->Prefs().GetString("ambient.lastMix");
       t.pending = Call(f, "ambient.addYoutube", "{\"url\":\"" + t.url + "\",\"play\":true}");

@@ -306,6 +306,7 @@ void AmbientYoutube::UpdateHost(int64_t now) {
   // (YoutubeHost::SetAwake).
   host_->SetAwake(starting || (keep_awake_for_tests_ && audible));
   host_->SetMuted(!audible);
+  host_->SetBusy(starting || audible);
   if (busy) {
     idle_since_ = 0;
   } else if (!idle_since_) {

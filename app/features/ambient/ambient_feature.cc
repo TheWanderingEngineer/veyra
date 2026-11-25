@@ -486,6 +486,14 @@ void AmbientFeature::Play(const ambient::Mix& mix, std::string source, std::stri
                           bool user, bool persist) {
   const ambient::Mix known = KnownSources(mix);
   if (known.empty()) return;
+  if (user) youtube_armed_ = true;
+  if (!youtube_armed_ && known.Native().empty()) {
+    // An automatic start (launch) of a mix that is YouTube sources only:
+    // nothing plays until the user presses play.
+    if (!playing_) SetCurrentMix(known, std::move(source), std::move(name), persist);
+    BroadcastState();
+    return;
+  }
   if (user) ducker_.OnUserAction();
   error_.clear();
   playing_ = true;
@@ -494,7 +502,7 @@ void AmbientFeature::Play(const ambient::Mix& mix, std::string source, std::stri
   // who presses play while a tab plays sound in pause mode wants to hear it;
   // the duck gain still applies in duck mode).
   SetCurrentMix(known, std::move(source), std::move(name), persist);
-  if (youtube_) {
+  if (youtube_ && youtube_armed_) {
     youtube_->SetDuck(ducker_.gain(), 0);
     youtube_->Play(current_mix_, ReadSettings().fade_in_ms);
   }
@@ -533,7 +541,7 @@ void AmbientFeature::SetCurrentMix(const ambient::Mix& mix, std::string source, 
   current_source_ = std::move(source);
   current_name_ = std::move(name);
   SyncNativePlayer(ReadSettings().fade_in_ms);
-  if (youtube_) youtube_->SetMix(current_mix_, playing_);
+  if (youtube_) youtube_->SetMix(current_mix_, playing_ && youtube_armed_);
   // The last mix is a setting (what the button resumes), not a listening
   // log. Never written for private windows (INC-001).
   if (persist && host_ && !current_mix_.empty()) {
@@ -725,6 +733,7 @@ void AmbientFeature::HandleCommand(const BridgeRequest& request, BridgeCallback 
     ambient::Mix mix = current_mix_;
     // setYoutube with a volume turns a source on, like setSound.
     bool turns_on = cmd == "ambient.setSound";
+    bool arming = false;
     if (cmd == "ambient.setMix") {
       std::optional<ambient::Mix> m = MixArg(args, current_mix_);
       if (!m) {
@@ -760,6 +769,8 @@ void AmbientFeature::HandleCommand(const BridgeRequest& request, BridgeCallback 
       if (muted) it->muted = *muted;
       if (solo) it->solo = *solo;
       turns_on = volume && *volume > 0;
+      // Turning a YouTube source on is the user's go-ahead for its player.
+      arming = turns_on && !youtube_armed_;
       mix = ambient::NormalizeMix(std::move(mix));
     } else if (cmd == "ambient.setSound") {
       const std::optional<std::string> sound = StringArg(args, "sound", 32);
@@ -806,7 +817,10 @@ void AmbientFeature::HandleCommand(const BridgeRequest& request, BridgeCallback 
       // Turning a sound on while paused starts playing.
       Play(mix, std::move(source), std::move(name), /*user=*/true, persist);
     } else {
+      if (arming) youtube_armed_ = true;
       SetCurrentMix(mix, std::move(source), std::move(name), persist);
+      // Playing already (started at launch, without its YouTube sources).
+      if (arming && playing_ && youtube_) youtube_->Play(current_mix_, ReadSettings().fade_in_ms);
       BroadcastState();
     }
     ReplyDictionary(callback, StateDict());
@@ -1028,7 +1042,7 @@ void AmbientFeature::OnSourcesChanged(std::vector<ambient::YtSource> sources) {
     }
   } else if (playing_) {
     // Sources that were not known yet (the library just loaded) start now.
-    youtube_->SetMix(current_mix_, playing_);
+    youtube_->SetMix(current_mix_, playing_ && youtube_armed_);
   }
   host_->Broadcast("ambient.mixesChanged", LibraryDict());
   BroadcastState();

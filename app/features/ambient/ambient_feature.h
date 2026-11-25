@@ -135,6 +135,10 @@ class AmbientFeature : public Feature {
   std::string current_source_;  // "preset:<id>", "mix:<id>", "custom" or "".
   std::string current_name_;
   bool playing_ = false;        // Playing or fading in (the user's intent).
+  // YouTube sources contact YouTube: their players start only after the
+  // user pressed play (or turned such a source on) in this session, never
+  // from "play when Veyra starts" or a restored mix alone.
+  bool youtube_armed_ = false;
   PausedBy paused_by_ = PausedBy::kNone;
   std::string error_;
 
