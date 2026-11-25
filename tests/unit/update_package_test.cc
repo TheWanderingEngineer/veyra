@@ -68,8 +68,14 @@ TEST(UpdatePackage, SafeArchivePaths) {
 
 TEST(UpdatePackage, CreateUnpackRoundTripIsReproducible) {
   const fs::path dir = TempDir("roundtrip");
+  // The files IsCompleteVersionDir requires on this platform.
+#if defined(_WIN32)
   WriteText(dir / "src/veyra.exe", "exe");
   WriteText(dir / "src/veyra.dll", std::string(200000, 'd'));
+#else
+  WriteText(dir / "src/Veyra.app/Contents/MacOS/Veyra", "exe");
+  WriteText(dir / "src/Veyra.app/Contents/Frameworks/lib.dylib", std::string(200000, 'd'));
+#endif
   WriteText(dir / "src/locales/en-US.pak", "pak");
   std::string error;
   ASSERT_TRUE(CreatePackage(Utf8Path(dir / "src"), Utf8Path(dir / "a.zip"), &error)) << error;

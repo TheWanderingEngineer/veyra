@@ -82,7 +82,13 @@ TEST(LaunchArgs, ExistingFilesBecomeFileUrls) {
   EXPECT_EQ(Url("C:\\docs\\a.pdf", fs), "file:///C:/docs/a.pdf");
   EXPECT_EQ(Url("C:/docs/a.pdf", fs), "");  // Not in the fake set with '/'.
   EXPECT_EQ(Url("C:\\docs\\My Page #1.html", fs), "file:///C:/docs/My%20Page%20%231.html");
+#if defined(_WIN32)
   EXPECT_EQ(Url("rel.html", fs), "file:///C:/Work/rel.html");
+#else
+  // Relative paths are joined with the platform's separator.
+  EXPECT_EQ(Url("rel.html", Files({"/Users/me/Work/rel.html"}), "/Users/me/Work"),
+            "file:///Users/me/Work/rel.html");
+#endif
   EXPECT_EQ(Url("\\\\server\\share\\x.htm", fs), "file://server/share/x.htm");
   EXPECT_EQ(Url("C:\\docs\\caf\xc3\xa9.html", fs), "file:///C:/docs/caf%C3%A9.html");
   EXPECT_EQ(Why("C:\\docs\\missing.pdf", fs), "file not found");
