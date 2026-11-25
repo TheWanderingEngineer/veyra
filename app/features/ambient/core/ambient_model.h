@@ -22,25 +22,56 @@ struct MixLayer {
   bool operator==(const MixLayer&) const = default;
 };
 
+// One custom YouTube source of a mix (AMB-006, core/youtube_source.h): the
+// saved source's id, its slider position, and whether it is muted or solo
+// (while any source is solo, only solo sources are heard: every other
+// source and every generated sound is silent).
+struct YtLayer {
+  int64_t source = 0;
+  float volume = 0.5f;
+  bool muted = false;
+  bool solo = false;
+  bool operator==(const YtLayer&) const = default;
+};
+
 struct Mix {
   std::vector<MixLayer> layers;  // Unique sounds, volume > 0.
+  std::vector<YtLayer> yt;       // Unique sources, volume > 0.
   float master = 0.8f;           // 0..1 slider.
   bool operator==(const Mix&) const = default;
-  bool empty() const { return layers.empty(); }
+  bool empty() const { return layers.empty() && yt.empty(); }
+  // Some YouTube source is solo.
+  bool solo() const;
+  // The generated sounds that are heard: none while a source is solo.
+  Mix Native() const;
+  // The gain of a YouTube layer before the master volume (0 when muted or
+  // silenced by another layer's solo): the slider's square, like the sounds.
+  float YtGain(const YtLayer& layer) const;
 };
 
 constexpr size_t kMaxLayers = 8;
+// YouTube sources playing at once (each is a video player).
+constexpr size_t kMaxYtLayers = 3;
 constexpr size_t kMaxMixNameBytes = 60;
 constexpr size_t kMaxSavedMixes = 50;
 
-// "master=0.80;rain=0.60;wind=0.30" (volumes with two decimals).
+// "master=0.80;rain=0.60;wind=0.30" (volumes with two decimals). YouTube
+// layers follow as "yt:<id>=0.50", with "yt:<id>:m=1" when muted and
+// "yt:<id>:s=1" when solo.
 std::string SerializeMix(const Mix& mix);
 // Parses SerializeMix output. Unknown sounds, duplicates, volumes <= 0 and
-// layers past kMaxLayers are dropped; volumes are clamped to 0..1. Null if
-// the text is malformed.
+// layers past kMaxLayers / kMaxYtLayers are dropped; volumes are clamped to
+// 0..1. Null if the text is malformed.
 std::optional<Mix> ParseMix(std::string_view text);
 // Cleans a mix built from bridge input the same way.
 Mix NormalizeMix(Mix mix);
+// |mix| without the YouTube layers whose source |known| does not accept
+// (deleted sources).
+template <typename Known>
+Mix KeepKnownYtLayers(Mix mix, Known known) {
+  std::erase_if(mix.yt, [&](const YtLayer& l) { return !known(l.source); });
+  return mix;
+}
 
 // Built-in presets, in display order.
 struct Preset {
@@ -54,6 +85,8 @@ const Preset* FindPreset(std::string_view id);
 // A mix name as stored: trimmed, control characters removed, at most
 // kMaxMixNameBytes bytes (whole UTF-8 characters). Empty if nothing is left.
 std::string CleanMixName(std::string_view name);
+// The same cleaning with another limit (video titles).
+std::string CleanLabel(std::string_view text, size_t max_bytes);
 
 // ---------------------------------------------------------------------------
 // Settings (prefs "ambient.*", per profile).

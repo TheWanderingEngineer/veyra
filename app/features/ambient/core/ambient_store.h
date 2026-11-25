@@ -1,10 +1,11 @@
-// Saved mixes of the ambient player (AMB-004) in <DataDir>/ambient.db. Every
-// function runs on the feature's db::DbWorker thread with that worker's
-// Database. Only mixes the user saved by name are stored: nothing about
-// when or how long anything played (AMB-012). CEF-free, unit tested
-// (tests/unit/ambient_store_test.cc).
+// Saved mixes of the ambient player (AMB-004) and the user's custom YouTube
+// sources (AMB-006) in <DataDir>/ambient.db. Every function runs on the
+// feature's db::DbWorker thread with that worker's Database. Only what the
+// user saved is stored: nothing about when or how long anything played
+// (AMB-012). CEF-free, unit tested (tests/unit/ambient_model_test.cc,
+// ambient_youtube_test.cc).
 //
-// Covers: AMB-004, AMB-012, ARC-020
+// Covers: AMB-004, AMB-006, AMB-012, ARC-020
 
 #pragma once
 
@@ -14,6 +15,7 @@
 #include <vector>
 
 #include "app/features/ambient/core/ambient_model.h"
+#include "app/features/ambient/core/youtube_source.h"
 #include "app/services/db/database.h"
 
 namespace veyra::ambient {
@@ -47,5 +49,28 @@ std::vector<SavedMix> ListMixes(db::Database& db);
 SaveResult SaveMix(db::Database& db, std::string_view name, const Mix& mix);
 SaveResult RenameMix(db::Database& db, int64_t id, std::string_view name);
 StoreError DeleteMix(db::Database& db, int64_t id);
+
+// ---------------------------------------------------------------------------
+// Custom YouTube sources (AMB-006), table yt_sources: the video id, the
+// user's name for it, the title, length and small poster image the player
+// reported when it was added, and the loop options. Nothing about playback.
+
+struct YtSourceResult {
+  StoreError error = StoreError::kNone;  // kFull: kMaxYtSources reached.
+  YtSource source;
+};
+
+// Every source, oldest first (the order they were added).
+std::vector<YtSource> ListYtSources(db::Database& db);
+// Adds |source| (its id is ignored; the name is cleaned by CleanMixName and
+// falls back to the title, then to "YouTube video"). The same video may be
+// added more than once (different sections of one long video).
+YtSourceResult AddYtSource(db::Database& db, const YtSource& source);
+// Changes the name (if |name| is set) and the options (if |options| is set).
+YtSourceResult UpdateYtSource(db::Database& db, int64_t id, const std::string* name,
+                              const YtOptions* options);
+// Deletes the source and removes it from every saved mix (a mix that has
+// nothing else is deleted with it).
+StoreError DeleteYtSource(db::Database& db, int64_t id);
 
 }  // namespace veyra::ambient

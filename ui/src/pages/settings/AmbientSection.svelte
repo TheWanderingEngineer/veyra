@@ -1,6 +1,7 @@
 <script lang="ts">
   // Ambient sounds section of veyra://settings/#ambient (AMB-002, AMB-004, AMB-007, AMB-008): the footer button, the
-  // default mix and playing at launch, what happens when a tab plays sound, fades, and the saved mixes. A lazy chunk
+  // default mix and playing at launch, what happens when a tab plays sound, fades, the saved mixes and the sources
+  // added from YouTube links (AmbientYoutube.svelte, AMB-006). A lazy chunk
   // (sections.ts) using the shared row markup (settings.css); events arrive through onPageEvent. Contract:
   // docs/bridge/ambient.md; data layer: components/ambient/model.ts.
   import { onMount } from 'svelte';
@@ -8,6 +9,7 @@
   import { api, onPageEvent } from './api';
   import { parseLibrary, parseSettings, type AmbientSettings, type Library } from '../../components/ambient/model';
   import StatePanel from '../../components/feedback/StatePanel.svelte';
+  import AmbientYoutube from './AmbientYoutube.svelte';
   import Select from '../../lib/controls/Select.svelte';
   import Slider from '../../lib/controls/Slider.svelte';
   import Switch from '../../lib/controls/Switch.svelte';
@@ -15,7 +17,7 @@
   let { say, show }: SectionProps = $props();
 
   let s = $state.raw<AmbientSettings | null>(null);
-  let lib: Library = $state.raw({ sounds: [], presets: [], mixes: [] });
+  let lib: Library = $state.raw({ sounds: [], presets: [], mixes: [], youtube: [] });
   let failed = $state(false);
   let renaming: string | null = $state(null);
   let newName = $state('');
@@ -78,6 +80,10 @@
   const seconds = (ms: number) => (ms === 0 ? 'Off' : `${ms / 1000} s`);
   const minutes = (sec: number) => (sec < 60 ? `${sec} s` : `${sec / 60} min`);
   const names = (ids: string[]) => ids.map((id) => lib.sounds.find((x) => x.id === id)?.name ?? id).join(', ');
+  const parts = (mix: Library['presets'][number]['mix']) =>
+    [names(mix.layers.map((l) => l.sound)), ...mix.yt.map((l) => lib.youtube.find((y) => y.id === l.source)?.name ?? 'YouTube')]
+      .filter(Boolean)
+      .join(', ');
   /** The choices, plus the current value when it is none of them (set elsewhere). */
   const choices = (list: number[], cur: number, label: (n: number) => string) =>
     (list.includes(cur) ? list : [...list, cur]).map((n) => ({ value: n, label: label(n) }));
@@ -200,7 +206,7 @@
                 {:else}
                   <span class="text">
                     <span class="label">{m.name}</span>
-                    <span class="hint">{names(m.mix.layers.map((l) => l.sound))}</span>
+                    <span class="hint">{parts(m.mix)}</span>
                   </span>
                   <span class="actions">
                     <button class="link-button" type="button" onclick={() => ((renaming = m.id), (newName = m.name))}>Rename</button>
@@ -214,11 +220,16 @@
           <span class="hint">Mixes you save in the sidebar's ambient mixer appear here.</span>
         {/if}
         <span class="hint">
-          All sounds are generated on this device: nothing is downloaded or streamed, and nothing about what or when you
-          listen is recorded.
+          The built-in sounds are generated on this device: nothing is downloaded or streamed. Nothing about what or
+          when you listen is recorded.
         </span>
       </div>
     </div>
+  {/if}
+
+  {#if show('ambient-youtube')}
+    <h3>YouTube sources</h3>
+    <AmbientYoutube sources={lib.youtube} {say} />
   {/if}
 {/if}
 

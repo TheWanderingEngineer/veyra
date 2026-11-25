@@ -30,7 +30,7 @@ test('parseState validates every field', () => {
   });
   assert.equal(s.playing, true);
   assert.equal(s.pausedBy, '');
-  assert.deepEqual(s.mix, { master: 1, layers: [{ sound: 'rain', volume: 0.6 }] });
+  assert.deepEqual(s.mix, { master: 1, layers: [{ sound: 'rain', volume: 0.6 }], yt: [] });
   assert.equal(s.name, 'Focus');
   assert.deepEqual(s.timer, { endsAt: 120000, minutes: 30 });
   assert.equal(s.showButton, false);

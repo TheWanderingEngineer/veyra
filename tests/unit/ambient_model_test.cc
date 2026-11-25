@@ -245,8 +245,8 @@ TEST(AmbientStore, SkipsRowsThatNoLongerParse) {
 }
 
 TEST(AmbientStore, SchemaStoresNoListeningHistory) {
-  // AMB-012: the database holds named mixes only (no play times, counts or
-  // durations).
+  // AMB-012: the database holds named mixes (no play times, counts or
+  // durations) and the user's YouTube sources (ambient_youtube_test.cc).
   auto db = OpenMigrated();
   auto stmt = db->Prepare("SELECT name FROM pragma_table_info('mixes') ORDER BY cid;");
   ASSERT_TRUE(stmt);
@@ -255,7 +255,7 @@ TEST(AmbientStore, SchemaStoresNoListeningHistory) {
   EXPECT_EQ(columns, "id,name,spec,created_at,updated_at,");
   auto tables = db->Prepare("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%';");
   ASSERT_TRUE(tables && tables->Step());
-  EXPECT_EQ(tables->ColumnInt(0), 1);
+  EXPECT_EQ(tables->ColumnInt(0), 2);
 }
 
 }  // namespace

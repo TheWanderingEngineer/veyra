@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <initializer_list>
+#include <utility>
 
 #include "app/features/ambient/core/sounds.h"
 
@@ -51,15 +52,48 @@ Mix MakeMix(std::initializer_list<MixLayer> layers, float master) {
 
 }  // namespace
 
+bool Mix::solo() const {
+  return std::any_of(yt.begin(), yt.end(), [](const YtLayer& l) { return l.solo; });
+}
+
+Mix Mix::Native() const {
+  Mix out;
+  out.master = master;
+  if (!solo()) out.layers = layers;
+  return out;
+}
+
+float Mix::YtGain(const YtLayer& layer) const {
+  // Solo wins over mute, as on a mixing desk.
+  const bool heard = solo() ? layer.solo : !layer.muted;
+  const float v = Clamp01(layer.volume);
+  return heard ? v * v : 0.0f;
+}
+
 std::string SerializeMix(const Mix& mix) {
   std::string out = "master=" + Fixed2(mix.master);
   for (const MixLayer& layer : mix.layers) out += ";" + layer.sound + "=" + Fixed2(layer.volume);
+  for (const YtLayer& layer : mix.yt) {
+    const std::string key = ";yt:" + std::to_string(layer.source);
+    out += key + "=" + Fixed2(layer.volume);
+    if (layer.muted) out += key + ":m=1";
+    if (layer.solo) out += key + ":s=1";
+  }
   return out;
 }
 
 Mix NormalizeMix(Mix mix) {
   Mix out;
   out.master = Clamp01(mix.master);
+  for (const YtLayer& layer : mix.yt) {
+    if (out.yt.size() >= kMaxYtLayers) break;
+    const float v = Clamp01(layer.volume);
+    if (layer.source <= 0 || v <= 0) continue;
+    const bool dup = std::any_of(out.yt.begin(), out.yt.end(),
+                                 [&](const YtLayer& l) { return l.source == layer.source; });
+    if (dup) continue;
+    out.yt.push_back({layer.source, std::round(v * 100.0f) / 100.0f, layer.muted, layer.solo});
+  }
   for (MixLayer& layer : mix.layers) {
     if (out.layers.size() >= kMaxLayers) break;
     if (!IsKnownSound(layer.sound)) continue;
@@ -75,10 +109,38 @@ Mix NormalizeMix(Mix mix) {
   return out;
 }
 
+namespace {
+
+// "yt:12" / "yt:12:m" / "yt:12:s" -> the source id and the flag ('v' for
+// the volume). False if |key| is not a well-formed YouTube key.
+bool ParseYtKey(std::string_view key, int64_t* source, char* what) {
+  if (key.substr(0, 3) != "yt:") return false;
+  key.remove_prefix(3);
+  *what = 'v';
+  if (const size_t colon = key.find(':'); colon != std::string_view::npos) {
+    const std::string_view flag = key.substr(colon + 1);
+    if (flag != "m" && flag != "s") return false;
+    *what = flag[0];
+    key = key.substr(0, colon);
+  }
+  if (key.empty() || key.size() > 12 || key[0] == '0') return false;
+  int64_t id = 0;
+  for (char c : key) {
+    if (c < '0' || c > '9') return false;
+    id = id * 10 + (c - '0');
+  }
+  *source = id;
+  return true;
+}
+
+}  // namespace
+
 std::optional<Mix> ParseMix(std::string_view text) {
   if (text.size() > 1024) return std::nullopt;
   Mix mix;
   bool have_master = false;
+  // Flags may come before or after their layer.
+  std::vector<std::pair<int64_t, char>> flags;
   while (!text.empty()) {
     const size_t semi = text.find(';');
     const std::string_view part = Trim(text.substr(0, semi));
@@ -89,14 +151,30 @@ std::optional<Mix> ParseMix(std::string_view text) {
     const std::string_view key = Trim(part.substr(0, eq));
     const std::optional<float> value = ParseNumber(part.substr(eq + 1));
     if (!value || key.empty()) return std::nullopt;
+    int64_t source = 0;
+    char what = 0;
     if (key == "master") {
       mix.master = *value;
       have_master = true;
+    } else if (key.substr(0, 3) == "yt:") {
+      if (!ParseYtKey(key, &source, &what)) return std::nullopt;
+      if (what == 'v') {
+        mix.yt.push_back({source, *value, false, false});
+      } else if (*value != 0) {
+        flags.emplace_back(source, what);
+      }
     } else {
       mix.layers.push_back({std::string(key), *value});
     }
   }
   if (!have_master) return std::nullopt;
+  for (const auto& [source, what] : flags) {
+    for (YtLayer& layer : mix.yt) {
+      if (layer.source != source) continue;
+      (what == 'm' ? layer.muted : layer.solo) = true;
+      break;  // The first one is the one NormalizeMix keeps.
+    }
+  }
   return NormalizeMix(std::move(mix));
 }
 
@@ -120,7 +198,7 @@ const Preset* FindPreset(std::string_view id) {
   return nullptr;
 }
 
-std::string CleanMixName(std::string_view name) {
+std::string CleanLabel(std::string_view name, size_t max_bytes) {
   std::string out;
   for (char c : name) {
     const unsigned char u = static_cast<unsigned char>(c);
@@ -137,8 +215,8 @@ std::string CleanMixName(std::string_view name) {
     collapsed += c;
   }
   while (!collapsed.empty() && collapsed.back() == ' ') collapsed.pop_back();
-  if (collapsed.size() > kMaxMixNameBytes) {
-    size_t cut = kMaxMixNameBytes;
+  if (collapsed.size() > max_bytes) {
+    size_t cut = max_bytes;
     // Never split a UTF-8 sequence.
     while (cut > 0 && (static_cast<unsigned char>(collapsed[cut]) & 0xC0) == 0x80) --cut;
     collapsed.resize(cut);
@@ -146,6 +224,8 @@ std::string CleanMixName(std::string_view name) {
   }
   return collapsed;
 }
+
+std::string CleanMixName(std::string_view name) { return CleanLabel(name, kMaxMixNameBytes); }
 
 const char* DuckModeName(DuckMode mode) {
   switch (mode) {

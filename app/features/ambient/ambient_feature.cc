@@ -7,7 +7,9 @@
 #include <optional>
 
 #include "app/features/ambient/ambient_selftest.h"
+#include "app/features/ambient/ambient_youtube_selftest.h"
 #include "app/features/ambient/core/sounds.h"
+#include "app/features/ambient/core/youtube_url.h"
 #include "app/services/prefs/prefs.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
@@ -22,6 +24,7 @@ namespace {
 constexpr char kNullSinkSwitch[] = "veyra-ambient-null-sink";
 constexpr char kSilentDeviceSwitch[] = "veyra-ambient-silent-device";
 constexpr char kTestSwitch[] = "veyra-ambient-test";
+constexpr char kYoutubeTestSwitch[] = "veyra-ambient-yt-test";
 
 constexpr char kShowButtonPref[] = "ambient.showButton";
 constexpr char kDefaultMixPref[] = "ambient.defaultMix";
@@ -92,7 +95,97 @@ CefRefPtr<CefDictionaryValue> MixDict(const ambient::Mix& mix) {
     layers->SetDictionary(layers->GetSize(), layer);
   }
   d->SetList("layers", layers);
+  CefRefPtr<CefListValue> yt = CefListValue::Create();
+  for (const ambient::YtLayer& l : mix.yt) {
+    CefRefPtr<CefDictionaryValue> layer = CefDictionaryValue::Create();
+    layer->SetDouble("source", static_cast<double>(l.source));
+    layer->SetDouble("volume", round2(l.volume));
+    layer->SetBool("muted", l.muted);
+    layer->SetBool("solo", l.solo);
+    yt->SetDictionary(yt->GetSize(), layer);
+  }
+  d->SetList("yt", yt);
   return d;
+}
+
+// A positive integer id argument (a saved mix or source), or nullopt.
+std::optional<int64_t> IdArg(CefRefPtr<CefDictionaryValue> args, const char* key) {
+  const std::optional<double> v = NumberArg(args, key);
+  if (!v || *v < 1 || std::floor(*v) != *v || *v > 9e15) return std::nullopt;
+  return static_cast<int64_t>(*v);
+}
+
+std::optional<bool> BoolArg(CefRefPtr<CefDictionaryValue> args, const char* key) {
+  if (!args->HasKey(key) || args->GetType(key) != VTYPE_BOOL) return std::nullopt;
+  return args->GetBool(key);
+}
+
+CefRefPtr<CefDictionaryValue> YtOptionsDict(const ambient::YtOptions& o) {
+  CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
+  d->SetString("loop", ambient::YtLoopName(o.loop));
+  d->SetDouble("start", o.start_s);
+  d->SetDouble("a", o.a_s);
+  d->SetDouble("b", o.b_s);
+  d->SetDouble("speed", o.speed);
+  d->SetInt("fadeInMs", o.fade_in_ms);
+  d->SetInt("fadeOutMs", o.fade_out_ms);
+  d->SetBool("fadeLoop", o.fade_loop);
+  return d;
+}
+
+CefRefPtr<CefDictionaryValue> YtSourceDict(const ambient::YtSource& s) {
+  CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
+  d->SetDouble("id", static_cast<double>(s.id));
+  d->SetString("videoId", s.video_id);
+  d->SetString("name", s.name);
+  d->SetString("title", s.title);
+  d->SetDouble("duration", s.duration_s);
+  d->SetString("thumb", s.thumb);
+  d->SetString("url", ambient::YoutubeWatchUrl(s.video_id));
+  d->SetDictionary("options", YtOptionsDict(s.options));
+  return d;
+}
+
+// {loop?, start?, a?, b?, speed?, fadeInMs?, fadeOutMs?, fadeLoop?} over
+// |base|, or nullopt if a value has the wrong type or is out of range.
+std::optional<ambient::YtOptions> YtOptionsArg(CefRefPtr<CefDictionaryValue> d,
+                                               ambient::YtOptions base) {
+  if (!d) return std::nullopt;
+  if (d->HasKey("loop")) {
+    const std::optional<std::string> name = StringArg(d, "loop", 16);
+    const std::optional<ambient::YtLoop> loop = name ? ambient::ParseYtLoop(*name) : std::nullopt;
+    if (!loop) return std::nullopt;
+    base.loop = *loop;
+  }
+  auto seconds = [&](const char* key, double* out) {
+    if (!d->HasKey(key)) return true;
+    const std::optional<double> v = NumberArg(d, key);
+    if (!v || *v < 0 || *v > ambient::kMaxYoutubeSeconds) return false;
+    *out = *v;
+    return true;
+  };
+  auto fade = [&](const char* key, int* out) {
+    if (!d->HasKey(key)) return true;
+    const std::optional<int> v = IntArg(d, key, 0, ambient::kMaxYtFadeMs);
+    if (!v) return false;
+    *out = *v;
+    return true;
+  };
+  if (!seconds("start", &base.start_s) || !seconds("a", &base.a_s) || !seconds("b", &base.b_s) ||
+      !fade("fadeInMs", &base.fade_in_ms) || !fade("fadeOutMs", &base.fade_out_ms)) {
+    return std::nullopt;
+  }
+  if (d->HasKey("speed")) {
+    const std::optional<double> v = NumberArg(d, "speed");
+    if (!v || *v < ambient::kMinYtSpeed || *v > ambient::kMaxYtSpeed) return std::nullopt;
+    base.speed = *v;
+  }
+  if (d->HasKey("fadeLoop")) {
+    const std::optional<bool> v = BoolArg(d, "fadeLoop");
+    if (!v) return std::nullopt;
+    base.fade_loop = *v;
+  }
+  return base;
 }
 
 // {master?: number, layers?: [{sound, volume}]} -> Mix (normalized), or
@@ -119,6 +212,21 @@ std::optional<ambient::Mix> MixArg(CefRefPtr<CefDictionaryValue> d, const ambien
         return std::nullopt;
       }
       mix.layers.push_back({*sound, static_cast<float>(*volume)});
+    }
+  }
+  if (d->HasKey("yt")) {
+    if (d->GetType("yt") != VTYPE_LIST) return std::nullopt;
+    CefRefPtr<CefListValue> list = d->GetList("yt");
+    if (list->GetSize() > 16) return std::nullopt;
+    mix.yt.clear();
+    for (size_t i = 0; i < list->GetSize(); ++i) {
+      if (list->GetType(i) != VTYPE_DICTIONARY) return std::nullopt;
+      CefRefPtr<CefDictionaryValue> l = list->GetDictionary(i);
+      const std::optional<int64_t> source = IdArg(l, "source");
+      const std::optional<double> volume = NumberArg(l, "volume");
+      if (!source || !volume || *volume < 0 || *volume > 1) return std::nullopt;
+      mix.yt.push_back({*source, static_cast<float>(*volume), BoolArg(l, "muted").value_or(false),
+                        BoolArg(l, "solo").value_or(false)});
     }
   }
   return ambient::NormalizeMix(std::move(mix));
@@ -164,12 +272,19 @@ AmbientFeature::~AmbientFeature() = default;
 void AmbientFeature::Start(FeatureHost& host) {
   host_ = &host;
   CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
-  test_mode_ = cl->HasSwitch(kTestSwitch);
+  youtube_test_ = cl->HasSwitch(kYoutubeTestSwitch);
+  // The YouTube test drives the same bridge and test hooks.
+  test_mode_ = cl->HasSwitch(kTestSwitch) || youtube_test_;
   const bool measuring = test_mode_ && cl->GetSwitchValue(kTestSwitch).ToString() == "measure";
   silent_device_ = cl->HasSwitch(kSilentDeviceSwitch) || measuring;
   // Tests never make a sound: the self-test renders to the null sink unless
   // it measures the device path, which then gets silence only.
   null_sink_ = cl->HasSwitch(kNullSinkSwitch) || (test_mode_ && !measuring);
+
+  std::weak_ptr<int> alive_for_youtube = alive_;
+  youtube_ = std::make_unique<AmbientYoutube>(&host, test_mode_, [this, alive_for_youtube] {
+    if (alive_for_youtube.lock()) OnYoutubeChanged();
+  });
 
   prefs::Prefs& prefs = host.Prefs();
   prefs.Register(kShowButtonPref, true);
@@ -206,7 +321,9 @@ void AmbientFeature::Start(FeatureHost& host) {
   // The mix the button resumes (shown in the popover before anything plays).
   ResolveResumeMix(&current_mix_, &current_source_, &current_name_);
 
-  if (test_mode_) {
+  if (youtube_test_) {
+    AmbientYoutubeSelfTest::Begin(this);
+  } else if (test_mode_) {
     AmbientSelfTest::Begin(this);
   } else if (s.start_on_launch) {
     ambient::Mix mix;
@@ -222,6 +339,9 @@ void AmbientFeature::Shutdown() {
   ++timer_generation_;
   if (player_) player_->StopNow();  // Releases the device at once.
   player_.reset();
+  // Closes the hidden browser; the app waits for it before CEF shuts down.
+  if (youtube_) youtube_->Shutdown();
+  youtube_.reset();
   if (worker_) worker_->Shutdown();
   worker_.reset();
   if (host_ && prefs_observer_) host_->Prefs().RemoveObserver(prefs_observer_);
@@ -268,9 +388,9 @@ void AmbientFeature::RecomputeOtherAudio() {
 
 void AmbientFeature::ApplyDuckAction(ambient::Ducker::Action action) {
   using Action = ambient::Ducker::Action;
-  if (player_) {
-    player_->SetDuck(ducker_.gain(), ducker_.gain() < 1 ? ambient::kDuckDownMs : ambient::kDuckUpMs);
-  }
+  const int duck_ms = ducker_.gain() < 1 ? ambient::kDuckDownMs : ambient::kDuckUpMs;
+  if (player_) player_->SetDuck(ducker_.gain(), duck_ms);
+  if (youtube_) youtube_->SetDuck(ducker_.gain(), duck_ms);
   switch (action) {
     case Action::kNone:
       return;
@@ -319,23 +439,73 @@ void AmbientFeature::OnPlayerEnded(ambient::Player::EndReason reason) {
     paused_by_ = PausedBy::kError;
     timer_end_ms_ = 0;
     ++timer_generation_;
+    if (youtube_) youtube_->Pause(0);
+  }
+  BroadcastState();
+}
+
+void AmbientFeature::SyncNativePlayer(int fade_in_ms) {
+  const ambient::Mix native = current_mix_.Native();
+  if (playing_ && !native.empty()) {
+    EnsurePlayer();
+    if (player_->playing()) {
+      player_->SetMix(native);
+    } else {
+      player_->SetDuck(ducker_.gain(), 0);
+      player_->Play(native, fade_in_ms);
+    }
+  } else if (playing_ && player_ && player_->playing()) {
+    // Nothing generated is heard any more (only YouTube sources, or a solo).
+    player_->Stop(ReadSettings().fade_out_ms);
+  }
+}
+
+ambient::Mix AmbientFeature::KnownSources(const ambient::Mix& mix) const {
+  // Before the library is loaded nothing is known yet: keep everything.
+  if (!youtube_ || !youtube_->sources_loaded()) return mix;
+  return ambient::KeepKnownYtLayers(mix, [this](int64_t id) { return youtube_->Find(id) != nullptr; });
+}
+
+void AmbientFeature::OnYoutubeChanged() {
+  if (!youtube_) return;
+  // Every source ended (loop off) or failed, and no generated sound plays:
+  // there is nothing left to hear.
+  if (playing_ && current_mix_.Native().empty() && !youtube_->AnyWanted()) {
+    const std::string message = youtube_->FirstErrorMessage();
+    Pause(message.empty() ? PausedBy::kUser : PausedBy::kError, 0);  // Broadcasts.
+    if (!message.empty()) {
+      error_ = message;
+      BroadcastState();
+    }
+    return;
   }
   BroadcastState();
 }
 
 void AmbientFeature::Play(const ambient::Mix& mix, std::string source, std::string name,
                           bool user, bool persist) {
-  if (mix.empty()) return;
+  const ambient::Mix known = KnownSources(mix);
+  if (known.empty()) return;
+  if (user) youtube_armed_ = true;
+  if (!youtube_armed_ && known.Native().empty()) {
+    // An automatic start (launch) of a mix that is YouTube sources only:
+    // nothing plays until the user presses play.
+    if (!playing_) SetCurrentMix(known, std::move(source), std::move(name), persist);
+    BroadcastState();
+    return;
+  }
   if (user) ducker_.OnUserAction();
-  SetCurrentMix(mix, std::move(source), std::move(name), persist);
-  EnsurePlayer();
   error_.clear();
   playing_ = true;
   paused_by_ = PausedBy::kNone;
-  // A user who presses play while a tab plays sound in pause mode wants to
-  // hear it: the duck gain still applies in duck mode.
-  player_->SetDuck(ducker_.gain(), 0);
-  player_->Play(current_mix_, ReadSettings().fade_in_ms);
+  // Stores the mix and starts the generated sounds (SyncNativePlayer: a user
+  // who presses play while a tab plays sound in pause mode wants to hear it;
+  // the duck gain still applies in duck mode).
+  SetCurrentMix(known, std::move(source), std::move(name), persist);
+  if (youtube_ && youtube_armed_) {
+    youtube_->SetDuck(ducker_.gain(), 0);
+    youtube_->Play(current_mix_, ReadSettings().fade_in_ms);
+  }
   BroadcastState();
 }
 
@@ -350,6 +520,7 @@ void AmbientFeature::Pause(PausedBy why, int fade_ms) {
     ++timer_generation_;
   }
   if (player_) player_->Stop(fade_ms);
+  if (youtube_) youtube_->Pause(fade_ms);
   BroadcastState();
 }
 
@@ -369,7 +540,8 @@ void AmbientFeature::SetCurrentMix(const ambient::Mix& mix, std::string source, 
   current_mix_ = mix;
   current_source_ = std::move(source);
   current_name_ = std::move(name);
-  if (playing_ && player_) player_->SetMix(current_mix_);
+  SyncNativePlayer(ReadSettings().fade_in_ms);
+  if (youtube_) youtube_->SetMix(current_mix_, playing_ && youtube_armed_);
   // The last mix is a setting (what the button resumes), not a listening
   // log. Never written for private windows (INC-001).
   if (persist && host_ && !current_mix_.empty()) {
@@ -497,7 +669,8 @@ bool AmbientFeature::RunCommand(std::string_view id, const TabInfo&) {
 bool AmbientFeature::AllowCommandFromPage(std::string_view page_host, std::string_view cmd) const {
   if (page_host != "settings") return false;
   return cmd == "ambient.getSettings" || cmd == "ambient.setSettings" || cmd == "ambient.getLibrary" ||
-         cmd == "ambient.renameMix" || cmd == "ambient.deleteMix";
+         cmd == "ambient.renameMix" || cmd == "ambient.deleteMix" || cmd == "ambient.addYoutube" ||
+         cmd == "ambient.updateYoutube" || cmd == "ambient.deleteYoutube";
 }
 
 void AmbientFeature::HandleCommand(const BridgeRequest& request, BridgeCallback callback) {
@@ -555,12 +728,50 @@ void AmbientFeature::HandleCommand(const BridgeRequest& request, BridgeCallback 
     ReplyDictionary(callback, StateDict());
     return;
   }
-  if (cmd == "ambient.setMix" || cmd == "ambient.setSound" || cmd == "ambient.setMaster") {
+  if (cmd == "ambient.setMix" || cmd == "ambient.setSound" || cmd == "ambient.setMaster" ||
+      cmd == "ambient.setYoutube") {
     ambient::Mix mix = current_mix_;
+    // setYoutube with a volume turns a source on, like setSound.
+    bool turns_on = cmd == "ambient.setSound";
+    bool arming = false;
     if (cmd == "ambient.setMix") {
       std::optional<ambient::Mix> m = MixArg(args, current_mix_);
-      if (!m) return ReplyError(callback, 400, "expected {master?, layers?: [{sound, volume}]}");
-      mix = *m;
+      if (!m) {
+        return ReplyError(callback, 400,
+                          "expected {master?, layers?: [{sound, volume}], yt?: [{source, volume, muted?, solo?}]}");
+      }
+      mix = KnownSources(*m);
+    } else if (cmd == "ambient.setYoutube") {
+      const std::optional<int64_t> id = IdArg(args, "source");
+      const std::optional<double> volume = NumberArg(args, "volume");
+      const std::optional<bool> muted = BoolArg(args, "muted");
+      const std::optional<bool> solo = BoolArg(args, "solo");
+      const bool bad = !id || (args->HasKey("volume") && (!volume || *volume < 0 || *volume > 1)) ||
+                       (args->HasKey("muted") && !muted) || (args->HasKey("solo") && !solo) ||
+                       (!volume && !muted && !solo);
+      if (bad) {
+        return ReplyError(callback, 400, "expected {source: id, volume?: 0..1, muted?: boolean, solo?: boolean}");
+      }
+      if (!youtube_ || !youtube_->Find(*id)) return ReplyError(callback, 404, "no such source");
+      auto it = std::find_if(mix.yt.begin(), mix.yt.end(),
+                             [&](const ambient::YtLayer& l) { return l.source == *id; });
+      if (it == mix.yt.end()) {
+        // Not in the mix: a volume adds it; mute or solo alone change nothing.
+        if (!volume || *volume <= 0) return ReplyDictionary(callback, StateDict());
+        if (mix.yt.size() >= ambient::kMaxYtLayers) {
+          return ReplyError(callback, 409, "at most 3 YouTube sources at once");
+        }
+        mix.yt.push_back({*id, static_cast<float>(*volume), false, false});
+        it = mix.yt.end() - 1;
+      } else if (volume) {
+        it->volume = static_cast<float>(*volume);
+      }
+      if (muted) it->muted = *muted;
+      if (solo) it->solo = *solo;
+      turns_on = volume && *volume > 0;
+      // Turning a YouTube source on is the user's go-ahead for its player.
+      arming = turns_on && !youtube_armed_;
+      mix = ambient::NormalizeMix(std::move(mix));
     } else if (cmd == "ambient.setSound") {
       const std::optional<std::string> sound = StringArg(args, "sound", 32);
       const std::optional<double> volume = NumberArg(args, "volume");
@@ -595,7 +806,7 @@ void AmbientFeature::HandleCommand(const BridgeRequest& request, BridgeCallback 
       source = "custom";
       name.clear();
     }
-    const bool start = cmd == "ambient.setSound" && !playing_ && !mix.empty();
+    const bool start = turns_on && !playing_ && !mix.empty();
     if (mix.empty() && playing_) {
       // The last sound was turned off: pause, keep the empty mix out of prefs.
       current_mix_ = mix;
@@ -606,7 +817,10 @@ void AmbientFeature::HandleCommand(const BridgeRequest& request, BridgeCallback 
       // Turning a sound on while paused starts playing.
       Play(mix, std::move(source), std::move(name), /*user=*/true, persist);
     } else {
+      if (arming) youtube_armed_ = true;
       SetCurrentMix(mix, std::move(source), std::move(name), persist);
+      // Playing already (started at launch, without its YouTube sources).
+      if (arming && playing_ && youtube_) youtube_->Play(current_mix_, ReadSettings().fade_in_ms);
       BroadcastState();
     }
     ReplyDictionary(callback, StateDict());
@@ -634,13 +848,29 @@ void AmbientFeature::HandleCommand(const BridgeRequest& request, BridgeCallback 
   }
   // Below: writes to the profile. A private window changes nothing on disk.
   if (cmd == "ambient.setSettings" || cmd == "ambient.saveMix" || cmd == "ambient.renameMix" ||
-      cmd == "ambient.deleteMix") {
+      cmd == "ambient.deleteMix" || cmd == "ambient.addYoutube" || cmd == "ambient.updateYoutube" ||
+      cmd == "ambient.deleteYoutube") {
     if (!persist) return ReplyError(callback, 403, "not available in private windows");
     if (cmd == "ambient.setSettings") return HandleSetSettings(request, callback);
     if (!worker_ || worker_->failed()) return ReplyError(callback, 503, "not available");
     if (cmd == "ambient.saveMix") return HandleSaveMix(request, callback);
     if (cmd == "ambient.renameMix") return HandleRenameMix(request, callback);
-    return HandleDeleteMix(request, callback);
+    if (cmd == "ambient.deleteMix") return HandleDeleteMix(request, callback);
+    if (!youtube_) return ReplyError(callback, 503, "not available");
+    if (cmd == "ambient.addYoutube") return HandleAddYoutube(request, callback);
+    if (cmd == "ambient.updateYoutube") return HandleUpdateYoutube(request, callback);
+    return HandleDeleteYoutube(request, callback);
+  }
+  if (cmd == "ambient.testYoutube" && test_mode_ && youtube_) {
+    // Test hook: the hidden browser and its players. {idleMs}: how long the
+    // browser may idle before it is closed; {keepAwake}: the page stays
+    // awake while playing (to measure what sleeping saves).
+    if (const std::optional<int> idle = IntArg(args, "idleMs", 100, 3600000)) {
+      youtube_->SetIdleCloseMs(*idle);
+    }
+    if (const std::optional<bool> awake = BoolArg(args, "keepAwake")) youtube_->SetKeepAwakeForTests(*awake);
+    ReplyDictionary(callback, youtube_->TestDict());
+    return;
   }
   if (cmd == "ambient.testStats" && test_mode_) {
     CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
@@ -793,14 +1023,175 @@ void AmbientFeature::HandleDeleteMix(const BridgeRequest& request, BridgeCallbac
   });
 }
 
+// ---------------------------------------------------------------------------
+// YouTube sources (AMB-006).
+
+void AmbientFeature::OnSourcesChanged(std::vector<ambient::YtSource> sources) {
+  if (!youtube_) return;
+  youtube_->SetSources(std::move(sources));
+  // A deleted source leaves the current mix.
+  const ambient::Mix known = KnownSources(current_mix_);
+  if (!(known == current_mix_)) {
+    if (known.empty() && playing_) {
+      current_mix_ = known;
+      current_source_ = "custom";
+      current_name_.clear();
+      Pause(PausedBy::kUser, 0);
+    } else {
+      SetCurrentMix(known, "custom", "", /*persist=*/!known.empty());
+    }
+  } else if (playing_) {
+    // Sources that were not known yet (the library just loaded) start now.
+    youtube_->SetMix(current_mix_, playing_ && youtube_armed_);
+  }
+  host_->Broadcast("ambient.mixesChanged", LibraryDict());
+  BroadcastState();
+}
+
+void AmbientFeature::HandleAddYoutube(const BridgeRequest& request, BridgeCallback callback) {
+  CefRefPtr<CefDictionaryValue> args = request.args;
+  const std::optional<std::string> url = StringArg(args, "url", ambient::kMaxYoutubeUrlBytes);
+  const std::optional<ambient::YoutubeLink> link = url ? ambient::ParseYoutubeUrl(*url) : std::nullopt;
+  std::string name;
+  if (args->HasKey("name")) {
+    const std::optional<std::string> n = StringArg(args, "name", kMaxNameArgBytes);
+    if (!n) return ReplyError(callback, 400, "name: a string");
+    name = *n;
+  }
+  if (args->HasKey("play") && !BoolArg(args, "play")) return ReplyError(callback, 400, "play: a boolean");
+  const bool play = BoolArg(args, "play").value_or(false);
+  if (!link) {
+    return ReplyError(callback, 400,
+                      "Not a link to a YouTube video. Paste a youtube.com or youtu.be video link.");
+  }
+  if (youtube_->sources().size() >= ambient::kMaxYtSources) {
+    return ReplyError(callback, 409, "too many YouTube sources (50)");
+  }
+  // The player itself says what the video is and whether it plays here.
+  std::weak_ptr<int> alive = alive_;
+  youtube_->Probe(link->video_id, [this, alive, callback, link = *link, name,
+                                   play](const AmbientYoutube::ProbeResult& probe) {
+    if (!alive.lock()) return ReplyError(callback, 503, "not available");
+    if (probe.error != ambient::YtError::kNone) {
+      using E = ambient::YtError;
+      const int code = probe.error == E::kOffline || probe.error == E::kTimeout ? 504
+                       : probe.error == E::kUnavailable || probe.error == E::kInvalid ? 404
+                       : 422;
+      return ReplyError(callback, code, ambient::YtErrorMessage(probe.error));
+    }
+    ambient::YtSource source;
+    source.video_id = link.video_id;
+    source.name = name;
+    source.title = probe.title;
+    source.duration_s = probe.duration_s;
+    source.thumb = probe.thumb;
+    source.options.start_s = link.start_s;
+    // A live stream has no length to loop.
+    if (probe.duration_s <= 0) source.options.loop = ambient::YtLoop::kOff;
+    if (!worker_ || worker_->failed()) return ReplyError(callback, 503, "not available");
+    worker_->Post([this, alive, callback, source, play](db::Database& db) {
+      ambient::YtSourceResult result = ambient::AddYtSource(db, source);
+      std::vector<ambient::YtSource> list = ambient::ListYtSources(db);
+      PostToUi([this, alive, callback, play, result = std::move(result), list = std::move(list)] {
+        if (result.error != ambient::StoreError::kNone) {
+          if (result.error == ambient::StoreError::kFull) {
+            return ReplyError(callback, 409, "too many YouTube sources (50)");
+          }
+          return ReplyError(callback, 500, "could not save");
+        }
+        if (alive.lock()) {
+          OnSourcesChanged(list);
+          if (play) {
+            // Into the current mix, like turning a sound on.
+            ambient::Mix mix = current_mix_;
+            if (mix.yt.size() < ambient::kMaxYtLayers) {
+              mix.yt.push_back({result.source.id, 0.6f, false, false});
+              Play(ambient::NormalizeMix(std::move(mix)), "custom", "", /*user=*/true);
+            }
+          }
+        }
+        ReplyDictionary(callback, YtSourceDict(result.source));
+      });
+    });
+  });
+}
+
+void AmbientFeature::HandleUpdateYoutube(const BridgeRequest& request, BridgeCallback callback) {
+  CefRefPtr<CefDictionaryValue> args = request.args;
+  const std::optional<int64_t> id = IdArg(args, "id");
+  const ambient::YtSource* current = id ? youtube_->Find(*id) : nullptr;
+  if (!id) return ReplyError(callback, 400, "expected {id, name?, options?}");
+  if (!current) return ReplyError(callback, 404, "no such source");
+  std::optional<std::string> name;
+  if (args->HasKey("name")) {
+    name = StringArg(args, "name", kMaxNameArgBytes);
+    if (!name || ambient::CleanMixName(*name).empty()) return ReplyError(callback, 400, "name: not empty");
+  }
+  std::optional<ambient::YtOptions> options;
+  if (args->HasKey("options")) {
+    options = args->GetType("options") == VTYPE_DICTIONARY
+                  ? YtOptionsArg(args->GetDictionary("options"), current->options)
+                  : std::nullopt;
+    if (!options) {
+      return ReplyError(callback, 400,
+                        "options: {loop?: off|all|section, start?, a?, b?: seconds, speed?: 0.25..2, "
+                        "fadeInMs?, fadeOutMs?: 0..10000, fadeLoop?: boolean}");
+    }
+  }
+  if (!name && !options) return ReplyError(callback, 400, "expected {id, name?, options?}");
+  std::weak_ptr<int> alive = alive_;
+  worker_->Post([this, alive, callback, id = *id, name, options](db::Database& db) {
+    ambient::YtSourceResult result =
+        ambient::UpdateYtSource(db, id, name ? &*name : nullptr, options ? &*options : nullptr);
+    std::vector<ambient::YtSource> list = ambient::ListYtSources(db);
+    PostToUi([this, alive, callback, result = std::move(result), list = std::move(list)] {
+      if (result.error == ambient::StoreError::kNotFound) return ReplyError(callback, 404, "no such source");
+      if (result.error != ambient::StoreError::kNone) return ReplyError(callback, 500, "could not save");
+      if (alive.lock()) OnSourcesChanged(list);
+      ReplyDictionary(callback, YtSourceDict(result.source));
+    });
+  });
+}
+
+void AmbientFeature::HandleDeleteYoutube(const BridgeRequest& request, BridgeCallback callback) {
+  const std::optional<int64_t> id = IdArg(request.args, "id");
+  if (!id) return ReplyError(callback, 400, "expected {id}");
+  std::weak_ptr<int> alive = alive_;
+  worker_->Post([this, alive, callback, id = *id](db::Database& db) {
+    const ambient::StoreError error = ambient::DeleteYtSource(db, id);
+    std::vector<ambient::YtSource> sources = ambient::ListYtSources(db);
+    // Saved mixes that held it changed too.
+    std::vector<ambient::SavedMix> mixes = ambient::ListMixes(db);
+    PostToUi([this, alive, callback, error, sources = std::move(sources), mixes = std::move(mixes)] {
+      if (error == ambient::StoreError::kNotFound) return ReplyError(callback, 404, "no such source");
+      if (error != ambient::StoreError::kNone) return ReplyError(callback, 500, "could not delete");
+      if (alive.lock()) {
+        mixes_ = mixes;
+        // A default mix that was deleted with its only source.
+        const std::string def = host_->Prefs().GetString(kDefaultMixPref);
+        if (def.rfind("mix:", 0) == 0) {
+          const int64_t mix_id = std::atoll(def.c_str() + 4);
+          const bool exists = std::any_of(mixes_.begin(), mixes_.end(),
+                                          [mix_id](const ambient::SavedMix& m) { return m.id == mix_id; });
+          if (!exists) host_->Prefs().Reset(kDefaultMixPref);
+        }
+        OnSourcesChanged(sources);
+      }
+      ReplyOk(callback);
+    });
+  });
+}
+
 void AmbientFeature::LoadMixes() {
   std::weak_ptr<int> alive = alive_;
   worker_->Post([this, alive](db::Database& db) {
     std::vector<ambient::SavedMix> list = ambient::ListMixes(db);
-    PostToUi([this, alive, list = std::move(list)] {
+    std::vector<ambient::YtSource> sources = ambient::ListYtSources(db);
+    PostToUi([this, alive, list = std::move(list), sources = std::move(sources)] {
       if (!alive.lock()) return;
       mixes_ = list;
       mixes_loaded_ = true;
+      OnSourcesChanged(sources);
       // A "mix:<id>" source restored from prefs gets its name now.
       if (current_source_.rfind("mix:", 0) == 0 && current_name_.empty()) {
         const int64_t id = std::atoll(current_source_.c_str() + 4);
@@ -822,6 +1213,8 @@ CefRefPtr<CefDictionaryValue> AmbientFeature::StateDict() const {
   d->SetBool("playing", playing_);
   d->SetString("pausedBy", PausedByName(static_cast<int>(paused_by_)));
   d->SetDictionary("mix", MixDict(current_mix_));
+  // The YouTube layers' players (status, position); empty without any.
+  d->SetList("youtube", youtube_ ? youtube_->StateList(current_mix_) : CefListValue::Create());
   d->SetString("source", current_source_);
   d->SetString("name", current_name_);
   d->SetBool("otherAudio", ducker_.other_audio());
@@ -886,6 +1279,13 @@ CefRefPtr<CefDictionaryValue> AmbientFeature::LibraryDict() const {
   }
   d->SetList("presets", presets);
   d->SetList("mixes", MixesList());
+  CefRefPtr<CefListValue> youtube = CefListValue::Create();
+  if (youtube_) {
+    for (const ambient::YtSource& s : youtube_->sources()) {
+      youtube->SetDictionary(youtube->GetSize(), YtSourceDict(s));
+    }
+  }
+  d->SetList("youtube", youtube);
   return d;
 }
 

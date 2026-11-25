@@ -3,9 +3,12 @@
 The built-in ambient sound player (AMB-001..AMB-013): `app/features/ambient/`. One player per profile (PRF-001),
 independent of web pages: it keeps playing across tab and window switches and while tabs close, and stops when the
 profile's last window closes. Playback is native, in the browser process, on its own audio thread; the sounds are
-synthesized there (no files, no network). UI: the sidebar footer button (`ui/src/components/ambient/AmbientButton.svelte` + `control.ts`),
+synthesized there (no files, no network). A mix may also hold **custom sources added from YouTube links**
+(AMB-006): those play in YouTube's own embedded player inside a hidden browser and are the one part of this feature
+that uses the network (see "YouTube sources" below). UI: the sidebar footer button (`ui/src/components/ambient/AmbientButton.svelte` + `control.ts`),
 the mini-player (`AmbientPopover.svelte`, lazy) and the settings section (`ui/src/pages/settings/AmbientSection.svelte`,
-registered in `sections.ts`).
+registered in `sections.ts`); the YouTube parts are `YoutubeSources.svelte`, `YoutubeAdd.svelte`, `YoutubeOptions.svelte`
+(+ `youtube.ts`) and `pages/settings/AmbientYoutube.svelte`.
 
 ## Commands
 
@@ -18,6 +21,10 @@ registered in `sections.ts`).
 | `ambient.setSound` | `{sound: SoundId, volume: 0..1}` (0 removes it) | `State` | sidebar |
 | `ambient.setMaster` | `{volume: 0..1}` | `State` | sidebar |
 | `ambient.setMix` | `MixArg` | `State` | sidebar |
+| `ambient.setYoutube` | `{source: number, volume?: 0..1, muted?: boolean, solo?: boolean}` (volume 0 takes it out of the mix; a volume adds it) | `State` | sidebar |
+| `ambient.addYoutube` | `{url: string, name?: string, play?: boolean}` | `YtSource` (after the player answered: 1-3 s) | sidebar, `veyra://settings` |
+| `ambient.updateYoutube` | `{id: number, name?: string, options?: Partial<YtOptions>}` | `YtSource` | sidebar, `veyra://settings` |
+| `ambient.deleteYoutube` | `{id: number}` | `{ok: true}` | sidebar, `veyra://settings` |
 | `ambient.setTimer` | `{minutes: 0..720}` (0 cancels) | `State` | sidebar |
 | `ambient.getLibrary` | `{}` | `Library` | sidebar, `veyra://settings` |
 | `ambient.saveMix` | `{name: string}` (saves the current mix) | `{id, name, mix: Mix}` | sidebar |
@@ -33,36 +40,55 @@ pauses. Changing only the master volume keeps the mix's name; any other change m
 | Event | Data | When |
 |---|---|---|
 | `ambient.changed` | `State` | after every change of the player state (play, pause, mix, ducking, timer, error, `showButton`) |
-| `ambient.mixesChanged` | `Library` | after a mix was saved, renamed or deleted |
+| `ambient.mixesChanged` | `Library` | after a mix was saved, renamed or deleted, or a YouTube source was added, changed or removed |
 | `ambient.settingsChanged` | `Settings` | after a change of an `ambient.*` setting, whoever made it |
 
 Types:
 
 - `SoundId = "rain" | "storm" | "wind" | "waves" | "stream" | "crickets" | "fire" | "fan" | "white" | "pink" | "brown"`
 - `Mix = {master: number, layers: {sound: SoundId, volume: number}[]}`: slider positions 0..1 (two decimals; gain is
-  the square of the position), at most 8 layers, unique sounds. `MixArg = {master?, layers?}` (missing parts keep the
-  current mix; unknown sounds or out-of-range values: 400).
+  the square of the position), at most 8 layers, unique sounds. `MixArg = {master?, layers?, yt?}` (missing parts keep the
+  current mix; unknown sounds or out-of-range values: 400). `Mix.yt = {source: number, volume: number, muted: boolean,
+  solo: boolean}[]`: the YouTube layers (at most 3, unique sources; `source` is a `YtSource.id`). While a layer is
+  solo, only solo layers are heard: the others and every generated sound are silent (solo wins over mute).
 - `State = {playing: boolean, pausedBy: "" | "user" | "ducking" | "timer" | "error", mix: Mix, source: string,
   name: string, ducked: boolean, otherAudio: boolean, timer: {endsAt: number, minutes: number} | null, error: string,
   showButton: boolean}`. `playing` is the intent (true while fading in, false while fading out). `source` is
   `"preset:<id>"`, `"mix:<id>"`, `"custom"` or `""`; `name` the preset or saved mix name (empty for a custom mix).
   `ducked`: lowered because a tab plays sound; `otherAudio`: some tab plays audible, unmuted sound. `timer.endsAt` is
-  wall-clock ms. `error`: why playback stopped (e.g. "No audio output device").
+  wall-clock ms. `error`: why playback stopped (e.g. "No audio output device"). `State.youtube = {source, status:
+  "idle" | "loading" | "playing" | "buffering" | "paused" | "ended" | "error", error: "" | "invalid" | "playback" |
+  "unavailable" | "embed-disabled" | "config" | "offline" | "timeout" | "error", message, position, duration, speed,
+  at}[]`: one entry per YouTube layer of the mix; `message` is the sentence for the user, `position` (seconds) was
+  true at `at` (wall-clock ms) and moves on at `speed` while `status` is "playing" (no event per second is sent).
 - `Library = {sounds: {id, name, group: "nature" | "indoor" | "noise"}[], presets: {id, name, mix}[],
   mixes: {id: number, name, mix}[]}`. Presets: `focus`, `rainy-night`, `deep-sleep`, `cozy-fireplace`,
-  `thunderstorm`, `summer-night`, `seaside`.
+  `thunderstorm`, `summer-night`, `seaside`. `Library.youtube = YtSource[]`.
+- `YtSource = {id: number, videoId: string, name: string, title: string, duration: number, thumb: string, url: string,
+  options: YtOptions}`: `name` is the user's (the video title at first), `duration` in seconds (0: live or unknown),
+  `thumb` a small JPEG as a `data:` URL (or ""), `url` the video's page on youtube.com.
+  `YtOptions = {loop: "off" | "all" | "section", start: number, a: number, b: number, speed: 0.25..2, fadeInMs: 0..10000,
+  fadeOutMs: 0..10000, fadeLoop: boolean}`: times in seconds; `start` is where playback begins (from the link's `t=`),
+  `a`..`b` the looped section (`b` 0 = the end of the video), `fadeLoop` fades out and in around the loop point.
+  Values are clamped to the video (B at least 1 s after A; a start behind B moves to A).
 - `Settings = {showButton: boolean, defaultMix: string, startOnLaunch: boolean, duckMode: "duck" | "pause" | "ignore",
   duckLevel: 0..80, fadeInMs: 0..10000, fadeOutMs: 0..10000, timerFadeSec: 5..300}`. `defaultMix` is a preset id or
   `"mix:<id>"`.
 
-Errors: 400 malformed arguments; 403 for `saveMix` / `renameMix` / `deleteMix` / `setSettings` from a private window;
-404 unknown mix; 409 more than 8 sounds or 50 saved mixes; 503 the mixes database is unavailable (REL-004).
+Errors: 400 malformed arguments (for `addYoutube`: not a link to a YouTube video); 403 for `saveMix` / `renameMix` /
+`deleteMix` / `setSettings` / `addYoutube` / `updateYoutube` / `deleteYoutube` from a private window; 404 unknown mix or
+source (for `addYoutube`: the video does not exist or is private); 409 more than 8 sounds, 3 YouTube layers, 50 saved
+mixes or 50 YouTube sources; 422 `addYoutube`: the video cannot be played in an embedded player (its owner disabled
+that, or the player failed); 504 `addYoutube`: YouTube was not reached or did not answer in 15 s; 503 the mixes
+database is unavailable (REL-004). The message of a failed `addYoutube` is written for the user.
 
 Storage (per profile): prefs `ambient.showButton` (true), `ambient.defaultMix` ("focus"), `ambient.startOnLaunch`
 (false), `ambient.duckMode` ("duck"), `ambient.duckLevel` (20), `ambient.fadeInMs` (2000), `ambient.fadeOutMs`
 (1500), `ambient.timerFadeSec` (30), `ambient.lastMix` / `ambient.lastSource` (what the button resumes; a setting,
 not a log). Saved mixes in `<profile>/Veyra/ambient.db`, table `mixes(id, name, spec, created_at, updated_at)`:
-names and mix specs only.
+names and mix specs only (`master=0.80;rain=0.60;yt:12=0.50;yt:12:m=1`). YouTube sources in the same file (schema v2),
+table `yt_sources(id, video_id, name, title, duration, options, thumb, created_at, updated_at)`: what was added and
+how it loops; no positions, play times or counts. Deleting a source removes it from every saved mix.
 
 ## Behavior
 
@@ -100,6 +126,68 @@ names and mix specs only.
   until the state is known; the mini-player (`open.ts` + `AmbientPopover.svelte`) loads on first open. In the icon rail the chevron is
   hidden (right-click still opens the mixer).
 
+## YouTube sources (AMB-006)
+
+Decided design: **nothing is downloaded or ripped.** A source is a YouTube video id; it plays in YouTube's own embedded
+player (`https://www.youtube-nocookie.com/embed/<id>?enablejsapi=1&controls=0...`), which Veyra drives with the IFrame
+Player API's messages (play, pause, seek, volume, speed) and which reports its state, position, title and errors.
+
+- **Link** (`core/youtube_url.h`): `youtube.com/watch?v=`, `youtu.be/`, `/shorts/`, `/embed/`, `/live/`, `/v/` on
+  `youtube.com` (`www.`, `m.`, `music.`), `youtube-nocookie.com` and `youtu.be`, with or without `https://`, with
+  `t=` / `start=` (`90`, `1m30s`). Anything else is refused before anything is contacted: other hosts and
+  look-alikes, user names and ports in the link, playlists and channels, bare ids.
+- **Only after a user action.** YouTube is contacted when the user adds a source, presses play on a mix that holds
+  one, or turns one on; never by an idle profile. "Play when Veyra starts" and the restored last mix start the
+  generated sounds only: the YouTube layers of that mix stay silent (and a mix made of them alone does not start)
+  until the user presses play once in that session.
+- **Adding** (`ambient.addYoutube`): the player is loaded without playing and says what the video is (title, length,
+  whether it may play here); the small poster image (`https://i.ytimg.com/vi/<id>/default.jpg`, about 3 KB) is
+  fetched once and stored with the source. No other API, no key.
+- **Hidden browser** (`youtube_host.h`): one Alloy-style browser per profile hosts every playing source (one
+  `<iframe>` each, all in one renderer process) on a page served from memory at `https://app.veyra.browser` (the
+  app's identifier; `.browser` is no top-level domain, nothing of that origin reaches the network). YouTube gets that
+  origin as the embedding site (Referer and the API's `origin`); its player refuses to start without one.
+  - Not a tab: its native window is never shown and lies outside every monitor (`youtube_host_window.h`); it is not
+    in the tab list, the session, the history or "recently closed", has no speaker state and does not duck the ambient
+    player by its own sound. Popups, navigations away, downloads, permission requests, dialogs and focus are refused;
+    every frame stays on `https://www.youtube-nocookie.com` (the page's CSP `frame-src` and the browser's navigation
+    check: what a player tries to frame from elsewhere, e.g. an ad frame, is not loaded). Neither the page nor its
+    frames get the bridge: `cefQuery` exists only on `veyra://` pages and this browser routes no queries.
+  - Its own **in-memory request context**: no cookies, cache or storage on disk, nothing shared with the profile or
+    with private windows; YouTube sees no signed-in account. It is created when a source is added or played and
+    discarded with the browser. Autoplay is allowed in that context only (`media.autoplay_allowed`), so no page of
+    the user gains anything from it.
+  - Shields and the referrer cap (`FeatureHost::RequestHandlers`) see every request of the players. Only the player
+    document itself is exempt, so no filter list and no strict referrer setting can break the embed. With the bundled
+    lists the player's own telemetry (`/youtubei/v1/log_event`, `/api/stats/qoe`, `/api/stats/atr`, `/ptracking`,
+    `/generate_204`) is blocked and playback is unaffected.
+  - Chromium starts media only in a page that has been visible, and gives a hidden page's processes little CPU time.
+    While a player loads or starts, the page is **awake**: DevTools' "emulate a focused page"
+    (`Emulation.setFocusEmulationEnabled`, sent from the browser process; no window is shown). Once it plays the page
+    sleeps again: it keeps playing audio and renders nothing. While players are in use the page also holds a silent
+    audio stream, so Chromium keeps its process (which relays every command and event) out of background priority.
+  - Muted whenever nothing should be heard; **closed after 2 minutes without anything playing** (its memory goes
+    with it). A source played again then continues from where it stopped (positions are kept in memory only).
+  - Closing: the page first drops its players, then the browser closes. The app's exit waits for it
+    (`BackgroundBrowserOpened/Closed` in `app/core/veyra_app.h`), at most 4 s.
+- **Playback** (`core/youtube_channel.h`, CEF-free): one state machine per source turns "play, stop, this volume,
+  these options" into player commands. Loop "all": restart when the player reports "ended"; loop "section": seek to A
+  when the position (extrapolated from the player's reports and the speed) reaches B; `fadeLoop` fades out before
+  and in after the loop point (at most a quarter of the loop each). The player's volume (0..100, one decimal) is the
+  layer's gain (slider squared) x master squared x 0.5 (YouTube is louder than the generated sounds at the same
+  position) x the source's own fades x the shared gain (play / pause fade, sleep timer, ducking).
+- **With the rest of the player**: pause and the sleep timer fade the sources out and then pause the players; ducking
+  lowers them like the generated sounds; "pause" ducking pauses them. A mix of YouTube sources only starts no audio
+  thread. Presets never contain YouTube sources; saved mixes and `ambient.lastMix` keep them.
+- **Errors** are per source (`State.youtube[].error` / `message`), the rest of the mix keeps playing: video removed or
+  private, embedding disabled by its owner, YouTube not reachable (offline), no answer in time. A player that says
+  nothing for 6 s is loaded once more. If nothing else is left to hear, the player stops with that message.
+- **Ads**: whatever YouTube's player decides to show plays inside that player (same volume, same fades); Veyra does
+  not skip, block beyond the user's Shields lists, or detect them.
+- **Private windows**: they may layer saved sources, change volumes, mute and solo (nothing written); adding, editing
+  and removing are refused (403). The hidden browser never uses the private windows' context.
+- **Not Windows**: the host window is a stub; sources fail with a "player" error (PLT-008).
+
 ## Tests
 
 - Unit (`tests/unit/ambient_dsp_test.cc`, `ambient_mixer_test.cc`, `ambient_model_test.cc`): every generator bounded,
@@ -114,6 +202,19 @@ names and mix specs only.
   (`--veyra-ambient-test=measure`) plays rain + wind + fire on the real device fed with silence only
   (`--veyra-ambient-silent-device`) and logs CPU and memory.
 - UI: `ui/tests/ambient.test.mjs` (data layer).
+- YouTube sources, unit (`tests/unit/ambient_youtube_test.cc`): links (every accepted form, start times, everything
+  refused), options (round trip, clamping), the channel state machine (load / play / fade in, volume from level and
+  shared gain, speed, stop and resume, whole and section loops with and without fades, loop off, new options while
+  playing, errors, the player pausing itself, position across players), mixes with YouTube layers (text form, solo and
+  mute), storage (add / update / delete, limits, deleting a source cleans saved mixes, no playback columns). UI:
+  `ui/tests/ambient-youtube.test.mjs`.
+- YouTube sources, end to end: `tests/ambient/ambient_youtube_e2e.ps1` (`--veyra-ambient-yt-test`). **Needs the
+  network** and plays a real 19 s video at a whisper for about half a minute; **skips cleanly (exit 0, "SKIPPED") when
+  YouTube is not reachable**. Checks: no browser before use, bad links and private "add" refused, add through the
+  player (title, length, poster), plays in one hidden browser that is no tab, asleep while playing, ducking, section
+  loop wraps, mute, solo silences generated sounds, saved mix restores the source, sleep timer, idle browser closed
+  and a new one continues the position, delete cleans everything, a missing video is refused with a message. It logs
+  every host the hidden browser talked to.
 
 ## Measurements (Windows 11, i5-8600K 6 cores, dev build, other builds running in parallel)
 
@@ -123,11 +224,23 @@ names and mix specs only.
 | Render cost per sound (unit test, 48 kHz stereo) | 0.05 % (white) to ~0.35 % (storm, waves) of one core |
 | Memory while playing (vs settled idle browser) | +0.5 MB private, +3.1 MB working set |
 | Memory after stop | +0.3 MB private; working set back below idle; no thread, no device |
+| A playing YouTube source: CPU on top of a generated mix | +3.7 % of one core (player renderer 1.6 %, GPU +1.4 %); kept awake instead of asleep it would be +13 % |
+| A playing YouTube source: memory (private bytes, all processes) | first source +264..274 MB (player renderer ~100 MB, page renderer ~17 MB, GPU +25..40 MB, Chromium's video-capture service 68 MB and audio service 9 MB, both started by YouTube's player as in any YouTube tab); second +49 MB, third +36 MB (same renderer) |
+| After pausing / after the idle browser closed (2 min) | unchanged while paused; +70..77 MB left after the close (the two Chromium utility services stay, as after closing a YouTube tab) |
+| Adding a source (the player answers) / play to sound | 1.9-2.8 s / 1.1-1.5 s (resume from pause: at once) |
+| YouTube UI bundle | startup bundle +0 (all lazy): mini-player chunk 27.5 KB JS + 14.1 KB CSS (was 12.7 + 6.6), settings section 20.1 KB JS + 4.2 KB CSS (was 9.6 + 0.4) |
 | Sidebar startup bundle | +0.33 KB JS, no CSS (lazy: control 0.7 KB JS + 0.8 KB CSS, mini-player 12.4 KB JS + 6.9 KB CSS) |
 
 ## Not done yet
 
-Local music files and folders (AMB-005), internet radio (AMB-006), OS media controls / media keys (AMB-009), sync of
+YouTube sources: mute / solo buttons for the generated sounds (solo already silences them), playlists and live
+streams as loops, a macOS host window. Known weakness: on a machine whose cores are all busy (seen while several
+builds ran in parallel, in bursts: about 8 of 60 test runs) a new player can take longer than the time limits to load:
+Chromium runs the processes of pages without a visible window at idle priority until they play audio. The player is
+loaded once more after 6 s, then the source reports "did not answer in time" (adding: after 15 s, playing: after
+25 s) and can be tried again; the end-to-end test then skips or fails. Not solved: giving those processes normal
+priority while they load needs a hook CEF does not offer (only the page's own process is kept out of it).
+Local music files and folders (AMB-005), internet radio (the rest of AMB-006), OS media controls / media keys (AMB-009), sync of
 settings and mixes (AMB-011, no sync yet), button placement other than the sidebar footer (toolbar in horizontal-tab
 mode), the right-side panel library, CC0 recordings (birds, café). macOS: the CoreAudio sink is a stub (never
 compiled).

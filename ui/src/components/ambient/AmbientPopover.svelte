@@ -2,8 +2,8 @@
   // The ambient mini-player (AMB-002, AMB-004, AMB-007), mounted by open.ts (lazy) and opened upwards from the
   // sidebar footer: play/pause and master volume, presets and saved mixes, a grid of sounds to layer, a volume per
   // layered sound, the sleep timer, "Save mix". State: ambient.getState + ambient.changed; the library:
-  // ambient.getLibrary + ambient.mixesChanged. Private windows play but cannot save. Contract:
-  // docs/bridge/ambient.md.
+  // ambient.getLibrary + ambient.mixesChanged. Sources added from YouTube links (AMB-006) are YoutubeSources.svelte.
+  // Private windows play but cannot save. Contract: docs/bridge/ambient.md.
   import { onMount, tick } from 'svelte';
   import { dismissible } from '../../lib/dismiss';
   import Select from '../../lib/controls/Select.svelte';
@@ -19,12 +19,13 @@
     throttle,
     type Library,
   } from './model';
+  import YoutubeSources from './YoutubeSources.svelte';
 
   let { onclose }: { onclose: (returnFocus: boolean) => void } = $props();
 
   let raw: unknown = $state.raw({});
   const s = $derived(parseState(raw));
-  let lib: Library = $state.raw({ sounds: [], presets: [], mixes: [] });
+  let lib: Library = $state.raw({ sounds: [], presets: [], mixes: [], youtube: [] });
   let message = $state('');
   let now = $state(Date.now());
   let saving = $state(false);
@@ -151,7 +152,7 @@
       class:on={s.playing}
       type="button"
       aria-label={s.playing ? 'Pause' : 'Play'}
-      disabled={!s.mix.layers.length && !s.playing}
+      disabled={!s.mix.layers.length && !s.mix.yt.length && !s.playing}
       onclick={() => run('ambient.toggle')}
     >
       <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
@@ -227,6 +228,17 @@
     </ul>
   {/if}
 
+  {#if lib.sounds.length}
+    <YoutubeSources
+      {s}
+      sources={lib.youtube}
+      {call}
+      onstate={(v) => (raw = v)}
+      onopen={(url) => (void send('tabs.new', { url }), onclose(false))}
+      canEdit={!ui.private}
+    />
+  {/if}
+
   {#if message}<p class="msg" role="alert">{message}</p>{/if}
 
   {#if saving}
@@ -244,7 +256,7 @@
         <Select small quiet label="Sleep timer" value={s.timer ? s.timer.minutes : 0} options={timerOptions} onchange={(m) => run('ambient.setTimer', { minutes: m })} />
       </div>
       {#if !ui.private}
-        <button type="button" class="ghost" disabled={!s.mix.layers.length} onclick={startSave}>Save mix</button>
+        <button type="button" class="ghost" disabled={!s.mix.layers.length && !s.mix.yt.length} onclick={startSave}>Save mix</button>
       {/if}
       <button type="button" class="gear" aria-label="Ambient sound settings" title="Settings" onclick={openSettings}>
         <svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
