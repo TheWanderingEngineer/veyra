@@ -150,6 +150,15 @@
   .dash {
     color: var(--text-secondary);
   }
+  /* In the sidebar: start and end below each other, each with its "Now". */
+  .small .pair {
+    display: grid;
+    grid-template-columns: max-content max-content;
+    justify-content: start;
+  }
+  .small .dash {
+    display: none;
+  }
   .now {
     padding: 2px 4px;
     border: 0;

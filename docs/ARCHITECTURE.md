@@ -91,6 +91,12 @@ On macOS the helper processes are the standard CEF helper app bundles inside `Ve
   onto the sidebar open tabs natively, plain text through `ui/src/lib/sidebarBasics.ts` (lazy). "Block dialogs from
   this page" (page menu, `page.toggleDialogs`) suppresses a page's dialogs while the tab stays on its origin. Glue:
   `app/core/veyra_window_page.cc`; `--veyra-basics-test` + `tests/basics/basics_e2e.ps1` check it end to end.
+- **Hidden helper browsers (AMB-006):** a feature may own a browser that is no tab. The ambient player's YouTube
+  sources play in one (`app/features/ambient/youtube_host.{h,cc}`): Alloy style, a native child of a window that is
+  never shown, its own in-memory request context, every popup / navigation / download / permission refused. Two core
+  hooks serve such browsers: `FeatureHost::RequestHandlers()` (the profile's chained resource request handlers, so
+  Shields and the referrer cap apply to it as to tabs) and `BackgroundBrowserOpened/Closed` (`app/core/veyra_app.h`:
+  the app quits only after it has closed, with a 4 s limit). Details: `docs/bridge/ambient.md`.
 - `--veyra-alloy-tabs` switches tabs to Alloy style (fallback; permission requests are then auto-denied).
 - `--veyra-self-test` runs a scripted open/switch/close/resize, DevTools/zoom, error page (UI-040) and crashed-tab, then quit sequence and logs `SELFTEST â€¦ PASS|FAIL` lines.
 - Vertical tabs on the **left** (VT-001); right-side tool panels (SB-010) come later.

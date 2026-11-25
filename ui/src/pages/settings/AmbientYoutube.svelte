@@ -69,9 +69,11 @@
 </div>
 
 <style>
-  .src {
+  /* (.list li of settings.css is a centered row: a source is a column, its head row and its options.) */
+  .list li.src {
     flex-direction: column;
     align-items: stretch;
+    justify-content: flex-start;
     gap: 0;
   }
   .head {
@@ -93,8 +95,12 @@
     height: 100%;
     object-fit: cover;
   }
-  .text .label,
-  .text .hint {
+  .head .text {
+    flex: 1;
+    min-width: 0;
+  }
+  .head .label,
+  .head .hint {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

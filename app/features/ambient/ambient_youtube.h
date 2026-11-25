@@ -55,6 +55,10 @@ class AmbientYoutube : public YoutubeHost::Delegate {
   static constexpr int kIdleCloseMs = 120 * 1000;
   static constexpr int kStartTimeoutMs = 25 * 1000;
   static constexpr int kProbeTimeoutMs = 15 * 1000;
+  // A new player that has said nothing after this long is loaded once more
+  // (a request that hangs on a cold connection usually works the second
+  // time).
+  static constexpr int kRetryMs = 6 * 1000;
   // A playing source that reports nothing for this long is started again.
   static constexpr int kStallMs = 45 * 1000;
 
@@ -96,6 +100,8 @@ class AmbientYoutube : public YoutubeHost::Delegate {
   // Test hooks (--veyra-ambient-yt-test).
   CefRefPtr<CefDictionaryValue> TestDict() const;
   void SetIdleCloseMs(int ms);
+  // Keeps the page awake while playing too (measurements only).
+  void SetKeepAwakeForTests(bool keep);
 
   // YoutubeHost::Delegate
   void OnYoutubeHostReady() override;
@@ -108,6 +114,7 @@ class AmbientYoutube : public YoutubeHost::Delegate {
     std::unique_ptr<ambient::YtChannel> channel;
     bool in_mix = true;
     int64_t start_deadline = 0;  // While starting.
+    int64_t retry_at = 0;        // While starting and silent: load it again then.
     int64_t last_event = 0;
   };
   struct ProbeState {
@@ -118,6 +125,7 @@ class AmbientYoutube : public YoutubeHost::Delegate {
     bool fetching = false;  // The thumbnail.
     int64_t settle_at = 0;  // After "ready": when the answer is final.
     int64_t deadline = 0;
+    int64_t retry_at = 0;
     ProbeDone done;
   };
 
@@ -154,6 +162,7 @@ class AmbientYoutube : public YoutubeHost::Delegate {
   int tick_generation_ = 0;
   int64_t idle_since_ = 0;
   int idle_close_ms_ = kIdleCloseMs;
+  bool keep_awake_for_tests_ = false;
   int host_restarts_ = 0;
   int hosts_created_ = 0;
   std::string last_signature_;

@@ -165,6 +165,7 @@ AmbientYoutube::Channel* AmbientYoutube::ChannelForSlot(int slot) {
 void AmbientYoutube::OnYoutubePlayerEvent(int slot, const YtEvent& event) {
   const int64_t now = MonotonicMs();
   if (auto it = probes_.find(slot); it != probes_.end()) {
+    it->second.retry_at = 0;  // It answers.
     OnProbeEvent(it->second, event, now);
     ScheduleTick();
     return;
@@ -172,6 +173,7 @@ void AmbientYoutube::OnYoutubePlayerEvent(int slot, const YtEvent& event) {
   Channel* c = ChannelForSlot(slot);
   if (!c) return;
   c->last_event = now;
+  c->retry_at = 0;  // It answers.
   c->channel->OnEvent(event, now);
   if (event.type == YtEvent::Type::kState && event.code == ambient::kYtPlaying) host_restarts_ = 0;
   Flush();
@@ -186,6 +188,7 @@ void AmbientYoutube::OnYoutubePlayerEvent(int slot, const YtEvent& event) {
 void AmbientYoutube::StartChannel(Channel& c, int64_t now, bool fade) {
   c.channel->Start(now, fade);
   c.start_deadline = now + kStartTimeoutMs;
+  c.retry_at = c.channel->loaded() && c.channel->starting() ? now + kRetryMs : 0;
   c.last_event = now;
 }
 
@@ -301,7 +304,7 @@ void AmbientYoutube::UpdateHost(int64_t now) {
   }
   // Awake while a player loads or starts, asleep as soon as it plays
   // (YoutubeHost::SetAwake).
-  host_->SetAwake(starting);
+  host_->SetAwake(starting || (keep_awake_for_tests_ && audible));
   host_->SetMuted(!audible);
   if (busy) {
     idle_since_ = 0;
@@ -325,6 +328,11 @@ void AmbientYoutube::Tick() {
     ch.Tick(now, global);
     if (ch.starting() && now >= c.start_deadline) {
       ch.Abort(YtError::kTimeout);
+    } else if (ch.starting() && c.retry_at && now >= c.retry_at) {
+      c.retry_at = 0;
+      LOG(WARNING) << "ambient: the YouTube player did not answer, loading it again";
+      ch.Unload(now);
+      ch.Start(now, /*fade=*/true);
     } else if (ch.wants_play() && ch.phase() == YtChannel::Phase::kPlaying &&
                now - c.last_event >= kStallMs) {
       // The player's process may have died without a word: a new player.
@@ -350,6 +358,14 @@ void AmbientYoutube::Tick() {
   std::vector<std::pair<int, YtError>> done;
   for (auto& [slot, p] : probes_) {
     if (p.fetching) continue;
+    if (!p.ready && p.retry_at && now >= p.retry_at && host_) {
+      p.retry_at = 0;
+      LOG(WARNING) << "ambient: the YouTube player did not answer, loading it again";
+      ambient::YtCommand load;
+      load.type = ambient::YtCommand::Type::kLoad;
+      load.video_id = p.video_id;
+      host_->Send(slot, load);  // Replaces the player of this slot.
+    }
     if (p.ready && now >= p.settle_at) {
       done.emplace_back(slot, YtError::kNone);
     } else if (now >= p.deadline) {
@@ -375,6 +391,7 @@ void AmbientYoutube::ScheduleTick() {
   for (const auto& [id, c] : channels_) {
     want(c.channel->NextWakeMs(now));
     if (c.channel->starting()) want(std::max<int64_t>(0, c.start_deadline - now));
+    if (c.channel->starting() && c.retry_at) want(std::max<int64_t>(0, c.retry_at - now));
     if (c.channel->wants_play() && c.channel->phase() == YtChannel::Phase::kPlaying) {
       want(std::max<int64_t>(0, c.last_event + kStallMs - now));
     }
@@ -383,6 +400,7 @@ void AmbientYoutube::ScheduleTick() {
   for (const auto& [slot, p] : probes_) {
     if (p.fetching) continue;
     want(std::max<int64_t>(0, (p.ready ? std::min(p.settle_at, p.deadline) : p.deadline) - now));
+    if (!p.ready && p.retry_at) want(std::max<int64_t>(0, p.retry_at - now));
   }
   if (host_ && idle_since_) want(std::max<int64_t>(0, idle_since_ + idle_close_ms_ - now));
   const int generation = ++tick_generation_;
@@ -430,6 +448,7 @@ void AmbientYoutube::Probe(const std::string& video_id, ProbeDone done) {
   p.slot = next_slot_++;
   p.video_id = video_id;
   p.deadline = now + kProbeTimeoutMs;
+  p.retry_at = now + kRetryMs;
   p.done = std::move(done);
   const int slot = p.slot;
   probes_.emplace(slot, std::move(p));
@@ -531,6 +550,11 @@ CefRefPtr<CefListValue> AmbientYoutube::StateList(const ambient::Mix& mix) const
     list->SetDictionary(list->GetSize(), d);
   }
   return list;
+}
+
+void AmbientYoutube::SetKeepAwakeForTests(bool keep) {
+  keep_awake_for_tests_ = keep;
+  UpdateHost(MonotonicMs());
 }
 
 void AmbientYoutube::SetIdleCloseMs(int ms) {

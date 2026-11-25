@@ -849,10 +849,12 @@ void AmbientFeature::HandleCommand(const BridgeRequest& request, BridgeCallback 
   }
   if (cmd == "ambient.testYoutube" && test_mode_ && youtube_) {
     // Test hook: the hidden browser and its players. {idleMs}: how long the
-    // browser may idle before it is closed.
+    // browser may idle before it is closed; {keepAwake}: the page stays
+    // awake while playing (to measure what sleeping saves).
     if (const std::optional<int> idle = IntArg(args, "idleMs", 100, 3600000)) {
       youtube_->SetIdleCloseMs(*idle);
     }
+    if (const std::optional<bool> awake = BoolArg(args, "keepAwake")) youtube_->SetKeepAwakeForTests(*awake);
     ReplyDictionary(callback, youtube_->TestDict());
     return;
   }

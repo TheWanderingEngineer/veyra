@@ -339,7 +339,8 @@ class PageHandler : public CefResourceRequestHandler {
 // this browser ever starts another app.
 class GuardedHandler : public CefResourceRequestHandler {
  public:
-  explicit GuardedHandler(CefRefPtr<CefResourceRequestHandler> inner) : inner_(std::move(inner)) {}
+  GuardedHandler(CefRefPtr<CefResourceRequestHandler> inner, bool verbose)
+      : inner_(std::move(inner)), verbose_(verbose) {}
 
   CefRefPtr<CefCookieAccessFilter> GetCookieAccessFilter(CefRefPtr<CefBrowser> browser,
                                                          CefRefPtr<CefFrame> frame,
@@ -349,7 +350,13 @@ class GuardedHandler : public CefResourceRequestHandler {
   ReturnValue OnBeforeResourceLoad(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
                                    CefRefPtr<CefRequest> request,
                                    CefRefPtr<CefCallback> callback) override {
-    return inner_->OnBeforeResourceLoad(browser, frame, request, callback);
+    const ReturnValue rv = inner_->OnBeforeResourceLoad(browser, frame, request, callback);
+    // Tests: which requests start and end (a player that does not load).
+    if (verbose_) {
+      LOG(WARNING) << "AMBYT net > " << request->GetIdentifier() << " rv=" << rv << " "
+                   << request->GetURL().ToString().substr(0, 90);
+    }
+    return rv;
   }
   CefRefPtr<CefResourceHandler> GetResourceHandler(CefRefPtr<CefBrowser> browser,
                                                    CefRefPtr<CefFrame> frame,
@@ -374,6 +381,10 @@ class GuardedHandler : public CefResourceRequestHandler {
   void OnResourceLoadComplete(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
                               CefRefPtr<CefRequest> request, CefRefPtr<CefResponse> response,
                               URLRequestStatus status, int64_t received_content_length) override {
+    if (verbose_) {
+      LOG(WARNING) << "AMBYT net < " << request->GetIdentifier() << " status=" << status << " http="
+                   << (response ? response->GetStatus() : 0) << " bytes=" << received_content_length;
+    }
     inner_->OnResourceLoadComplete(browser, frame, request, response, status,
                                    received_content_length);
   }
@@ -384,6 +395,7 @@ class GuardedHandler : public CefResourceRequestHandler {
 
  private:
   const CefRefPtr<CefResourceRequestHandler> inner_;
+  const bool verbose_;
   IMPLEMENT_REFCOUNTING(GuardedHandler);
 };
 
@@ -511,7 +523,7 @@ YoutubeHost::YoutubeHost(Delegate* delegate, CefRefPtr<CefResourceRequestHandler
   CefRefPtr<PageHandler> page = new PageHandler(this);
   own_ = page;
   detach_own_ = [page] { page->Detach(); };
-  if (shared_) guarded_ = new GuardedHandler(shared_);
+  if (shared_) guarded_ = new GuardedHandler(shared_, verbose_);
 }
 
 YoutubeHost::~YoutubeHost() = default;
@@ -810,7 +822,10 @@ CefRefPtr<CefResourceRequestHandler> YoutubeHost::GetResourceRequestHandler(
   if (StartsWith(url, std::string(kOrigin) + "/")) return own_;
   // The player document itself: no filter list and no referrer cap may
   // break it (see the header).
-  if (is_navigation && ambient::YoutubeWidgetIdOfEmbedUrl(url) > 0) return nullptr;
+  if (is_navigation && ambient::YoutubeWidgetIdOfEmbedUrl(url) > 0) {
+    if (verbose_) LOG(WARNING) << "AMBYT net player document requested";
+    return nullptr;
+  }
   return guarded_;
 }
 
