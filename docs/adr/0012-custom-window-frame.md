@@ -1,7 +1,7 @@
 # ADR-0012: Custom window frame (title area, caption buttons, Snap Layouts)
 
-- **Status:** Proposed, implemented for Windows (2026-11-22) and waiting for the developer's acceptance; macOS path
-  written, not built or verified.
+- **Status:** Proposed, implemented for Windows (2026-11-22) and macOS (2026-11-26, see "macOS" below) and waiting
+  for the developer's acceptance.
 - **Deciders:** developer (owner)
 - **Related requirements:** WIN-002, WIN-003, OSW-001, OSW-002, VT-004, UI-006, PLT-007
 - **Related ADRs:** ADR-0001 (WebUI sidebar), ADR-0002 (tabs as native child windows)
@@ -51,9 +51,20 @@ over B since the strip area belongs to the top-level window anyway.
 ## Decision (proposed)
 
 **Option B on Windows.** macOS uses option A's documented path instead (`IsFrameless` + `WithStandardWindowButtons`
-+ `GetTitlebarHeight`: traffic lights over Veyra's own top row; `app/platform/mac/window_frame_mac.mm` is a stub; the
-sidebar leaves `SystemButtonsInset()` free at its top-left through the `layout` event's `inset`). The decision is
-behind `app/platform/window_frame.h` (`UseFramelessCefWindow`, `DrawsOwnCaptionButtons`).
++ `GetTitlebarHeight`: traffic lights over Veyra's own top row; the sidebar leaves `SystemButtonsInset()` free at its
+top-left through the `layout` event's `inset`). The decision is behind `app/platform/window_frame.h`
+(`UseFramelessCefWindow`, `DrawsOwnCaptionButtons`).
+
+**macOS (2026-11-26).** CEF's own frameless drag handling is not relied on: `app/platform/mac/window_frame_mac.mm`
+installs an `NSEvent` local monitor for left mouse-down events that asks the same `FrameHitTest` (strip, sidebar drag
+regions) and hands caption presses to `-[NSWindow performWindowDragWithEvent:]` (the system's move: tiling, Spaces),
+consuming them; a double click runs the user's `AppleActionOnDoubleClick` (zoom, minimize, nothing). The titlebar is
+44 DIP so the lights' centers sit 22 DIP down, level with the sidebar's buttons; `SystemButtonsInset()` is measured
+from the live zoom button (AppKit's positions differ between macOS versions: 20/43/66 pt on macOS 26). The sidebar's
+nav row is two rows on macOS (title bar row with the lights' corner and the tools, then Back / Forward / Reload):
+the lights plus eight buttons do not fit 264 px. Full screen is AppKit's (green button) or Veyra's (Ctrl+Cmd+F,
+sidebar hidden); `inset` is 0 in full screen. The native tab container is a sibling above the Views content view,
+not a child: Chromium's `BridgedContentView` hit-tests foreign subviews as itself.
 
 All geometry the frame and the native tab container use is **client-relative**, scaled by the window's own display
 (`VeyraWindow::ClientRectPx`): Chromium's screen-wide DIP space can map a rectangle to another monitor's scale (seen

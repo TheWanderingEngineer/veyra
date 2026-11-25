@@ -70,7 +70,7 @@ On macOS the helper processes are the standard CEF helper app bundles inside `Ve
   HWND: `WM_NCCALCSIZE` removes the caption, `WM_NCHITTEST` answers `HTCAPTION` for the strip and the sidebar's
   `-webkit-app-region: drag` regions, `HTMINBUTTON` / `HTMAXBUTTON` (Snap Layouts) / `HTCLOSE` for the buttons and
   `HTTOP*` for the top band; non-client button clicks run `window.minimize` / `window.maximize` / `window.close`.
-  macOS: frameless with traffic lights (no frame code, `WindowFrame::Install` returns null; polish not done). The strip's colors come from the sidebar (`frame.colors`, live with
+  macOS (`app/platform/mac/window_frame_mac.mm`): frameless with the traffic lights in a 44 DIP titlebar, centered on the sidebar's top row; an `NSEvent` monitor sends presses on the same drag areas (`FrameHitTest`) to `performWindowDragWithEvent:` and runs the user's title-bar double-click action; the sidebar's nav row becomes two rows (`ui/src/styles/mac.css`). The strip's colors come from the sidebar (`frame.colors`, live with
   the theme, private and profile tints). Placement: every normal window reports its normal bounds and
   maximized/full-screen state (`Feature::OnWindowPlacementChanged`); the session saves it (schema v3) and restored
   windows reopen there; new windows cascade from the last active window, else open where the profile's last window
