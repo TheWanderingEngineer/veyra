@@ -1,0 +1,67 @@
+/* Shared form controls (see select.css): Segmented.svelte, a radio group (native radios, hidden) shown as one row
+   of segments. */
+.vc-seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-lg);
+  background: light-dark(rgb(19 18 26 / 0.06), rgb(247 247 250 / 0.07));
+  box-shadow: inset 0 0 0 var(--border-w) var(--border);
+}
+.vc-seg label {
+  position: relative;
+  flex: 1;
+  cursor: pointer;
+}
+.vc-seg input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.vc-seg span {
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  transition:
+    background-color var(--motion-micro) var(--ease-standard),
+    color var(--motion-micro) var(--ease-standard);
+}
+.vc-seg label:hover span {
+  color: var(--text-primary);
+}
+.vc-seg input:checked + span {
+  background-color: light-dark(var(--surface), rgb(247 247 250 / 0.13));
+  background-image: var(--sheen, none);
+  box-shadow:
+    var(--edge-highlight, 0 0 #0000),
+    0 0 0 0.5px light-dark(rgb(19 18 26 / 0.08), transparent),
+    0 1px 2px light-dark(rgb(19 18 26 / 0.14), rgb(0 0 0 / 0.35));
+  color: var(--text-primary);
+  font-weight: var(--weight-medium);
+}
+.vc-seg input:focus-visible + span {
+  outline: var(--focus-w) solid var(--focus-ring);
+  outline-offset: 1px;
+}
+.vc-seg input:disabled + span {
+  color: var(--text-disabled);
+  cursor: default;
+}
+@media (prefers-reduced-motion: reduce) {
+  .vc-seg span {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .vc-seg input:checked + span {
+    outline: 2px solid Highlight;
+  }
+}

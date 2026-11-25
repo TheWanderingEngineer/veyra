@@ -1,6 +1,8 @@
 <script lang="ts">
   // New tab page section of veyra://settings/#newtab (NTP-*): layout, shortcuts, clock, greeting, recently closed.
   // A lazy chunk (sections.ts). Contract: docs/bridge/newtab.md; newtab.changed arrives through onPageEvent.
+  import Select from '../../lib/controls/Select.svelte';
+  import Switch from '../../lib/controls/Switch.svelte';
   import { onMount } from 'svelte';
   import type { SectionProps } from './sections';
   import { api, onPageEvent, type NtpConfig } from './api';
@@ -65,11 +67,16 @@
             <label class="label" for="ntp-style-select">Layout</label>
             <span class="hint">What a new tab shows first: a search field, a large clock, or just the Veyra mark.</span>
           </div>
-          <select id="ntp-style-select" onchange={(e) => set({ style: e.currentTarget.value })}>
-            <option value="search" selected={style === 'search'}>Search</option>
-            <option value="minimal" selected={style === 'minimal'}>Minimal</option>
-            <option value="clock" selected={style === 'clock'}>Clock</option>
-          </select>
+          <Select
+            id="ntp-style-select"
+            value={style as string}
+            options={[
+              { value: 'search', label: 'Search' },
+              { value: 'minimal', label: 'Minimal' },
+              { value: 'clock', label: 'Clock' },
+            ]}
+            onchange={(v) => set({ style: v })}
+          />
         </div>
       {/if}
       {#if show('ntp-tiles') && style !== 'minimal'}
@@ -78,14 +85,14 @@
             <label class="label" for="ntp-shortcuts">Show shortcuts</label>
             <span class="hint">For the {style === 'clock' ? 'Clock' : 'Search'} layout.</span>
           </div>
-          <input id="ntp-shortcuts" class="switch" type="checkbox" role="switch" checked={ntp.tiles[style].shortcuts} onchange={(e) => set({ [style]: { shortcuts: e.currentTarget.checked } })} />
+          <Switch id="ntp-shortcuts" checked={ntp.tiles[style].shortcuts} onchange={(e) => set({ [style]: { shortcuts: e.currentTarget.checked } })} />
         </div>
         <div class="row">
           <div class="text">
             <label class="label" for="ntp-topsites">Fill free tiles with most visited sites</label>
             <span class="hint">Sites you visit often.</span>
           </div>
-          <input id="ntp-topsites" class="switch" type="checkbox" role="switch" checked={ntp.tiles[style].topSites} onchange={(e) => set({ [style]: { topSites: e.currentTarget.checked } })} />
+          <Switch id="ntp-topsites" checked={ntp.tiles[style].topSites} onchange={(e) => set({ [style]: { topSites: e.currentTarget.checked } })} />
         </div>
       {/if}
     </div>
@@ -97,7 +104,7 @@
       {#if show('ntp-clock')}
         <div class="row" id="ntp-clock">
           <div class="text"><label class="label" for="ntp-24h">24-hour clock</label></div>
-          <input id="ntp-24h" class="switch" type="checkbox" role="switch" checked={ntp.clock24h} onchange={(e) => set({ clock24h: e.currentTarget.checked })} />
+          <Switch id="ntp-24h" checked={ntp.clock24h} onchange={(e) => set({ clock24h: e.currentTarget.checked })} />
         </div>
       {/if}
       {#if show('ntp-greeting')}
@@ -112,7 +119,7 @@
       {#if show('ntp-closed')}
         <div class="row" id="ntp-closed">
           <div class="text"><label class="label" for="ntp-recent">Show recently closed tabs</label></div>
-          <input id="ntp-recent" class="switch" type="checkbox" role="switch" checked={ntp.recentlyClosed} onchange={(e) => set({ recentlyClosed: e.currentTarget.checked })} />
+          <Switch id="ntp-recent" checked={ntp.recentlyClosed} onchange={(e) => set({ recentlyClosed: e.currentTarget.checked })} />
         </div>
       {/if}
     </div>

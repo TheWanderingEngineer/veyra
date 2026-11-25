@@ -19,6 +19,9 @@
     type Style,
   } from './config';
   import Glyph from './Glyph.svelte';
+  import Segmented from '../../lib/controls/Segmented.svelte';
+  import Slider from '../../lib/controls/Slider.svelte';
+  import Switch from '../../lib/controls/Switch.svelte';
   import type { ThumbRenderer } from './scenes/runner';
 
   let {
@@ -217,27 +220,18 @@
   onpick: (v: T) => void,
   disabled = false,
 )}
-  <div class="row" role="radiogroup" aria-label={label}>
-    <span class="row-label" class:off={disabled}>{label}</span>
-    <div class="segmented">
-      {#each options as [v, text] (v)}
-        <label>
-          <input type="radio" {name} value={v} checked={value === v} {disabled} onchange={() => onpick(v)} />
-          <span>{text}</span>
-        </label>
-      {/each}
-    </div>
+  <div class="row">
+    <span class="row-label" class:off={disabled} id="seg-{name}">{label}</span>
+    <Segmented {name} {options} {value} onchange={onpick} {disabled} labelledby="seg-{name}" />
   </div>
 {/snippet}
 
 {#snippet slider(label: string, value: number, min: number, max: number, show: (v: number) => string, key: keyof Config['backdrop'])}
   <label class="slider">
     <span class="slider-head"><span>{label}</span><output>{show(value)}</output></span>
-    <input
-      type="range"
+    <Slider
       {min}
       {max}
-      step="1"
       {value}
       oninput={(e) => onPreview({ backdrop: { [key]: Number(e.currentTarget.value) } })}
       onchange={(e) => onChange({ backdrop: { [key]: Number(e.currentTarget.value) } })}
@@ -248,7 +242,7 @@
 {#snippet toggle(label: string, checked: boolean, onflip: (v: boolean) => void, disabled = false)}
   <label class="check">
     <span>{label}</span>
-    <input type="checkbox" role="switch" {checked} {disabled} onchange={(e) => onflip(e.currentTarget.checked)} />
+    <Switch {checked} {disabled} onchange={(e) => onflip(e.currentTarget.checked)} />
   </label>
 {/snippet}
 
@@ -540,12 +534,6 @@
     background: var(--surface-hover);
     color: var(--text-primary);
   }
-  input[type='radio'],
-  input[type='checkbox'],
-  input[type='range'] {
-    accent-color: var(--accent);
-  }
-
   /* Style cards: the native radio stays (keyboard: arrow keys) but is visually hidden. */
   .styles {
     display: grid;
@@ -564,8 +552,7 @@
     cursor: pointer;
   }
   .style-card input,
-  .thumb input,
-  .segmented input {
+  .thumb input {
     position: absolute;
     opacity: 0;
     pointer-events: none;
@@ -641,8 +628,7 @@
     box-shadow: 0 0 0 1px var(--accent);
   }
   .style-card input:focus-visible + .preview,
-  .thumb input:focus-visible + .pic,
-  .segmented input:focus-visible + span {
+  .thumb input:focus-visible + .pic {
     outline: var(--focus-w) solid var(--focus-ring);
     outline-offset: 2px;
   }
@@ -808,47 +794,9 @@
     font-size: var(--text-md);
     cursor: pointer;
   }
-  .check:has(input:disabled) {
+  .check:has(:global(input:disabled)) {
     color: var(--text-disabled);
     cursor: default;
-  }
-  /* A switch drawn on the native checkbox (keyboard and screen readers keep working). */
-  .check input {
-    position: relative;
-    flex: none;
-    width: 34px;
-    height: 20px;
-    margin: 0;
-    border-radius: var(--radius-full);
-    background: var(--border-strong);
-    appearance: none;
-    cursor: inherit;
-    transition: background-color var(--motion-micro) var(--ease-standard);
-  }
-  .check input::after {
-    content: '';
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    background: #fff;
-    box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
-    transition: transform var(--motion-micro) var(--ease-standard);
-  }
-  .check input:checked {
-    background: var(--accent);
-  }
-  .check input:checked::after {
-    transform: translateX(14px);
-  }
-  .check input:disabled {
-    opacity: 0.45;
-  }
-  .check input:focus-visible {
-    outline: var(--focus-w) solid var(--focus-ring);
-    outline-offset: 2px;
   }
   .row {
     display: flex;
@@ -860,35 +808,6 @@
   }
   .row-label.off {
     color: var(--text-disabled);
-  }
-  .segmented {
-    display: flex;
-    padding: 2px;
-    border-radius: var(--radius-md);
-    background: var(--surface-hover);
-  }
-  .segmented label {
-    position: relative;
-    cursor: pointer;
-  }
-  .segmented span {
-    display: grid;
-    place-items: center;
-    min-width: 28px;
-    height: 26px;
-    padding: 0 var(--space-2);
-    border-radius: var(--radius-sm);
-    font-size: var(--text-sm);
-    transition: background-color var(--motion-micro) var(--ease-standard);
-  }
-  .segmented input:checked + span {
-    background: var(--surface);
-    box-shadow: 0 1px 2px rgb(19 18 26 / 0.12);
-    font-weight: var(--weight-medium);
-  }
-  .segmented input:disabled + span {
-    color: var(--text-disabled);
-    cursor: default;
   }
   .slider {
     display: grid;
@@ -904,9 +823,8 @@
     font-size: var(--text-sm);
     font-variant-numeric: tabular-nums;
   }
-  .slider input {
+  .slider :global(.vc-range) {
     width: 100%;
-    margin: 0;
   }
   .text {
     display: grid;

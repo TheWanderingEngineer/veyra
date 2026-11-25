@@ -154,7 +154,7 @@
 
   function onPageKeydown(e: KeyboardEvent): void {
     const t = e.target as HTMLElement | null;
-    const inField = !!t?.closest('input, select, textarea, [contenteditable]');
+    const inField = !!t?.closest('input, select, textarea, [contenteditable], [role=combobox]');
     if (((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') || (e.key === '/' && !inField)) {
       e.preventDefault();
       searchField()?.focus();

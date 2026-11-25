@@ -1,0 +1,170 @@
+/* Shared form controls (see select.css): Switch.svelte, Checkbox.svelte and Radio.svelte, native inputs drawn
+   here (appearance: none), so keyboard, forms and screen readers work as they always do. */
+
+/* ------------------------------------------------------------------ Switch */
+.vc-switch {
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 20px;
+  margin: 0;
+  border-radius: var(--radius-full);
+  background: light-dark(rgb(19 18 26 / 0.16), rgb(247 247 250 / 0.18));
+  box-shadow: inset 0 1px 2px light-dark(rgb(19 18 26 / 0.1), rgb(0 0 0 / 0.3));
+  appearance: none;
+  cursor: pointer;
+  transition: background-color var(--motion-standard) var(--ease-standard);
+}
+.vc-switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-full);
+  background: #fff;
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.06),
+    0 1px 3px rgb(0 0 0 / 0.28);
+  transition:
+    transform var(--motion-standard) var(--ease-standard),
+    width var(--motion-standard) var(--ease-standard);
+}
+.vc-switch:checked {
+  background: var(--accent);
+}
+.vc-switch:checked::after {
+  transform: translateX(16px);
+}
+/* Pressed: the knob stretches toward where it goes. */
+.vc-switch:active:not(:disabled)::after {
+  width: 20px;
+}
+.vc-switch:checked:active:not(:disabled)::after {
+  transform: translateX(12px);
+}
+.vc-switch.sm {
+  width: 30px;
+  height: 18px;
+}
+.vc-switch.sm::after {
+  width: 14px;
+  height: 14px;
+}
+.vc-switch.sm:checked::after {
+  transform: translateX(12px);
+}
+.vc-switch.sm:active:not(:disabled)::after {
+  width: 17px;
+}
+.vc-switch.sm:checked:active:not(:disabled)::after {
+  transform: translateX(9px);
+}
+
+/* ------------------------------------------------------------------ Checkbox and radio */
+.vc-check,
+.vc-radio {
+  position: relative;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 1.5px solid color-mix(in oklab, var(--text-secondary) 75%, transparent);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  appearance: none;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-micro) var(--ease-standard),
+    border-color var(--motion-micro) var(--ease-standard);
+}
+.vc-radio {
+  border-radius: var(--radius-full);
+}
+.vc-check:hover:not(:disabled, :checked),
+.vc-radio:hover:not(:disabled, :checked) {
+  border-color: var(--text-secondary);
+}
+.vc-check:checked,
+.vc-radio:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.vc-check::after,
+.vc-radio::after {
+  content: '';
+  position: absolute;
+  transform: scale(0);
+  transition: transform var(--motion-micro) var(--ease-standard);
+}
+/* A tick drawn with two borders. */
+.vc-check::after {
+  top: 1.5px;
+  left: 4px;
+  width: 5px;
+  height: 9px;
+  border: solid var(--accent-text);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg) scale(0);
+}
+.vc-check:checked::after {
+  transform: rotate(45deg) scale(1);
+}
+.vc-radio::after {
+  inset: 0;
+  width: 6px;
+  height: 6px;
+  margin: auto;
+  border-radius: var(--radius-full);
+  background: var(--accent-text);
+}
+.vc-radio:checked::after {
+  transform: scale(1);
+}
+
+/* ------------------------------------------------------------------ shared states */
+.vc-switch:focus-visible,
+.vc-check:focus-visible,
+.vc-radio:focus-visible {
+  outline-offset: 2px;
+}
+.vc-switch:disabled,
+.vc-check:disabled,
+.vc-radio:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+@media (prefers-reduced-motion: reduce) {
+  .vc-switch,
+  .vc-switch::after,
+  .vc-check,
+  .vc-check::after,
+  .vc-radio,
+  .vc-radio::after {
+    transition: none;
+  }
+}
+/* Windows High Contrast (A11Y-003): system colors; the fills the mode removes become borders. */
+@media (forced-colors: active) {
+  .vc-switch {
+    border: 1px solid ButtonText;
+  }
+  .vc-switch::after,
+  .vc-radio::after {
+    background: ButtonText;
+  }
+  .vc-check::after {
+    border-color: HighlightText;
+  }
+  .vc-switch:checked,
+  .vc-check:checked,
+  .vc-radio:checked {
+    border-color: Highlight;
+    background: Highlight;
+  }
+  .vc-switch:checked::after,
+  .vc-radio:checked::after {
+    background: HighlightText;
+  }
+}
