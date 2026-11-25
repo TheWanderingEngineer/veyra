@@ -6,9 +6,51 @@ export interface Layer {
   sound: string;
   volume: number; // 0..1 slider position.
 }
+/** One YouTube source of a mix (docs/bridge/ambient.md, "YouTube sources"). */
+export interface YtLayer {
+  source: string; // The saved source's id.
+  volume: number; // 0..1 slider position.
+  muted: boolean;
+  solo: boolean;
+}
 export interface Mix {
   master: number;
   layers: Layer[];
+  yt: YtLayer[];
+}
+export type YtLoop = 'off' | 'all' | 'section';
+export interface YtOptions {
+  loop: YtLoop;
+  start: number; // Seconds.
+  a: number;
+  b: number; // 0: the end of the video.
+  speed: number;
+  fadeInMs: number;
+  fadeOutMs: number;
+  fadeLoop: boolean;
+}
+/** A saved YouTube source. */
+export interface YtSource {
+  id: string;
+  videoId: string;
+  name: string;
+  title: string;
+  duration: number; // Seconds; 0: unknown or live.
+  thumb: string; // A data: URL or ''.
+  url: string; // The video's page on youtube.com.
+  options: YtOptions;
+}
+export type YtStatusName = 'idle' | 'loading' | 'playing' | 'buffering' | 'paused' | 'ended' | 'error';
+/** What the player of one YouTube layer does right now. */
+export interface YtStatus {
+  source: string;
+  status: YtStatusName;
+  error: string; // '' or a short code ("embed-disabled", "offline", ...).
+  message: string; // The sentence for the user.
+  position: number; // Seconds at |at|.
+  duration: number;
+  speed: number;
+  at: number; // Wall-clock ms of |position|.
 }
 export interface Sound {
   id: string;
@@ -24,12 +66,14 @@ export interface Library {
   sounds: Sound[];
   presets: NamedMix[];
   mixes: NamedMix[];
+  youtube: YtSource[];
 }
 export type PausedBy = '' | 'user' | 'ducking' | 'timer' | 'error';
 export interface AmbientState {
   playing: boolean;
   pausedBy: PausedBy;
   mix: Mix;
+  youtube: YtStatus[]; // One per YouTube layer of the mix.
   source: string; // "preset:<id>", "mix:<id>", "custom" or "".
   name: string;
   ducked: boolean;
@@ -57,8 +101,83 @@ const unit = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v
 const int = (v: unknown, lo: number, hi: number, fallback: number): number =>
   typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi ? v : fallback;
 
+const num = (v: unknown, lo: number, hi: number, fallback: number): number =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback;
+/** A positive integer id as a string, or ''. */
+const idOf = (v: unknown): string => (typeof v === 'number' && Number.isInteger(v) && v > 0 ? String(v) : '');
+
+const LOOPS: readonly YtLoop[] = ['off', 'all', 'section'];
+const MAX_SECONDS = 48 * 3600;
+
+export function parseYtOptions(v: unknown): YtOptions {
+  const o = isObj(v) ? v : {};
+  return {
+    loop: LOOPS.includes(o.loop as YtLoop) ? (o.loop as YtLoop) : 'all',
+    start: num(o.start, 0, MAX_SECONDS, 0),
+    a: num(o.a, 0, MAX_SECONDS, 0),
+    b: num(o.b, 0, MAX_SECONDS, 0),
+    speed: num(o.speed, 0.25, 2, 1),
+    fadeInMs: int(o.fadeInMs, 0, 10000, 1500),
+    fadeOutMs: int(o.fadeOutMs, 0, 10000, 1500),
+    fadeLoop: o.fadeLoop !== false,
+  };
+}
+
+/** Only an image data: URL is ever shown as a thumbnail (the page's CSP allows nothing else anyway). */
+const thumbOf = (v: unknown): string => {
+  const t = str(v, 64 * 1024);
+  return /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(t) ? t : '';
+};
+
+export function parseYtSource(v: unknown): YtSource | null {
+  if (!isObj(v)) return null;
+  const id = idOf(v.id);
+  const videoId = str(v.videoId, 11);
+  if (!id || !/^[A-Za-z0-9_-]{11}$/.test(videoId)) return null;
+  const title = str(v.title, 300);
+  return {
+    id,
+    videoId,
+    name: str(v.name, 120) || title || 'YouTube video',
+    title,
+    duration: num(v.duration, 0, 1e7, 0),
+    thumb: thumbOf(v.thumb),
+    // Built here, never taken from the reply: the only link the UI opens for a source.
+    url: `https://www.youtube.com/watch?v=${videoId}`,
+    options: parseYtOptions(v.options),
+  };
+}
+
+const YT_STATUS: readonly YtStatusName[] = ['idle', 'loading', 'playing', 'buffering', 'paused', 'ended', 'error'];
+
+function parseYtStatus(v: unknown): YtStatus | null {
+  if (!isObj(v)) return null;
+  const source = idOf(v.source);
+  if (!source) return null;
+  return {
+    source,
+    status: YT_STATUS.includes(v.status as YtStatusName) ? (v.status as YtStatusName) : 'idle',
+    error: str(v.error, 32),
+    message: str(v.message, 200),
+    position: num(v.position, 0, 1e7, 0),
+    duration: num(v.duration, 0, 1e7, 0),
+    speed: num(v.speed, 0.25, 2, 1),
+    at: num(v.at, 0, Number.MAX_SAFE_INTEGER, 0),
+  };
+}
+
 export function parseMix(v: unknown): Mix {
-  if (!isObj(v)) return { master: 0.8, layers: [] };
+  if (!isObj(v)) return { master: 0.8, layers: [], yt: [] };
+  const yt: YtLayer[] = [];
+  if (Array.isArray(v.yt)) {
+    for (const l of v.yt.slice(0, 8)) {
+      if (!isObj(l)) continue;
+      const source = idOf(l.source);
+      if (source && !yt.some((x) => x.source === source)) {
+        yt.push({ source, volume: unit(l.volume), muted: l.muted === true, solo: l.solo === true });
+      }
+    }
+  }
   const layers: Layer[] = [];
   if (Array.isArray(v.layers)) {
     for (const l of v.layers.slice(0, 16)) {
@@ -67,7 +186,7 @@ export function parseMix(v: unknown): Mix {
       if (sound && !layers.some((x) => x.sound === sound)) layers.push({ sound, volume: unit(l.volume) });
     }
   }
-  return { master: unit(v.master), layers };
+  return { master: unit(v.master), layers, yt };
 }
 
 const PAUSED: readonly PausedBy[] = ['', 'user', 'ducking', 'timer', 'error'];
@@ -79,6 +198,9 @@ export function parseState(v: unknown): AmbientState {
     playing: o.playing === true,
     pausedBy: PAUSED.includes(o.pausedBy as PausedBy) ? (o.pausedBy as PausedBy) : '',
     mix: parseMix(o.mix),
+    youtube: (Array.isArray(o.youtube) ? o.youtube.slice(0, 8) : [])
+      .map(parseYtStatus)
+      .filter((y): y is YtStatus => y !== null),
     source: str(o.source, 64),
     name: str(o.name, 120),
     ducked: o.ducked === true,
@@ -113,6 +235,7 @@ export function parseLibrary(v: unknown): Library {
     sounds,
     presets: list(o.presets).map((p) => parseNamed(p, 'string')).filter((p): p is NamedMix => p !== null),
     mixes: list(o.mixes).map((p) => parseNamed(p, 'number')).filter((p): p is NamedMix => p !== null),
+    youtube: list(o.youtube).map(parseYtSource).filter((p): p is YtSource => p !== null),
   };
 }
 
@@ -163,7 +286,7 @@ export function statusText(s: AmbientState, now: number): string {
 /** The mix's title: its preset or saved name, else "Custom mix". */
 export function mixTitle(s: AmbientState): string {
   if (s.name) return s.name;
-  return s.mix.layers.length ? 'Custom mix' : 'Choose sounds';
+  return s.mix.layers.length || s.mix.yt.length ? 'Custom mix' : 'Choose sounds';
 }
 
 /** Short tile labels (the full names are the tiles' accessible names). */

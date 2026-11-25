@@ -2,6 +2,10 @@
 
 #include <chrono>
 #include <optional>
+#include <string>
+#include <vector>
+
+#include "app/features/ambient/core/youtube_url.h"
 
 namespace veyra::ambient {
 
@@ -48,8 +52,188 @@ const std::vector<db::Migration>& Migrations() {
        "  updated_at INTEGER NOT NULL"
        ");"
        "CREATE UNIQUE INDEX mixes_name ON mixes(name COLLATE NOCASE);"},
+      // Custom YouTube sources (AMB-006). |thumb| is a small data URL.
+      {2,
+       "CREATE TABLE yt_sources ("
+       "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
+       "  video_id TEXT NOT NULL,"
+       "  name TEXT NOT NULL,"
+       "  title TEXT NOT NULL,"
+       "  duration REAL NOT NULL,"
+       "  options TEXT NOT NULL,"
+       "  thumb TEXT NOT NULL,"
+       "  created_at INTEGER NOT NULL,"
+       "  updated_at INTEGER NOT NULL"
+       ");"},
   };
   return migrations;
+}
+
+// ---------------------------------------------------------------------------
+// YouTube sources.
+
+namespace {
+
+constexpr char kYtColumns[] = "id, video_id, name, title, duration, options, thumb";
+
+std::optional<YtSource> ReadYtSource(db::Statement& stmt) {
+  YtSource s;
+  s.id = stmt.ColumnInt64(0);
+  s.video_id = stmt.ColumnText(1);
+  s.name = stmt.ColumnText(2);
+  s.title = stmt.ColumnText(3);
+  s.duration_s = stmt.ColumnDouble(4);
+  std::optional<YtOptions> options = ParseYtOptions(stmt.ColumnText(5));
+  s.thumb = stmt.ColumnText(6);
+  // Hand-edited rows: an unusable video id drops the row, unusable options
+  // fall back to the defaults.
+  if (!IsValidYoutubeId(s.video_id) || s.name.empty()) return std::nullopt;
+  if (!(s.duration_s >= 0)) s.duration_s = 0;
+  s.options = NormalizeYtOptions(options.value_or(YtOptions{}), s.duration_s);
+  if (s.thumb.size() > kMaxYtThumbBytes || s.thumb.rfind("data:image/", 0) != 0) s.thumb.clear();
+  return s;
+}
+
+std::optional<YtSource> FindYtSource(db::Database& db, int64_t id) {
+  auto stmt = db.Prepare(std::string("SELECT ") + kYtColumns + " FROM yt_sources WHERE id = ?;");
+  if (!stmt || !stmt->Bind(1, id).Step()) return std::nullopt;
+  return ReadYtSource(*stmt);
+}
+
+}  // namespace
+
+std::vector<YtSource> ListYtSources(db::Database& db) {
+  std::vector<YtSource> out;
+  auto stmt = db.Prepare(std::string("SELECT ") + kYtColumns + " FROM yt_sources ORDER BY id;");
+  if (!stmt) return out;
+  while (stmt->Step()) {
+    if (std::optional<YtSource> s = ReadYtSource(*stmt)) out.push_back(std::move(*s));
+  }
+  return out;
+}
+
+YtSourceResult AddYtSource(db::Database& db, const YtSource& source) {
+  YtSourceResult result;
+  if (!IsValidYoutubeId(source.video_id)) {
+    result.error = StoreError::kInvalid;
+    return result;
+  }
+  YtSource s = source;
+  s.title = CleanLabel(s.title, kMaxYtTitleBytes);
+  s.name = CleanMixName(s.name);
+  if (s.name.empty()) s.name = CleanMixName(s.title);
+  if (s.name.empty()) s.name = "YouTube video";
+  if (!(s.duration_s >= 0) || s.duration_s > kMaxYoutubeSeconds * 10) s.duration_s = 0;
+  s.options = NormalizeYtOptions(s.options, s.duration_s);
+  if (s.thumb.size() > kMaxYtThumbBytes || s.thumb.rfind("data:image/", 0) != 0) s.thumb.clear();
+
+  auto count = db.Prepare("SELECT COUNT(*) FROM yt_sources;");
+  if (!count || !count->Step()) {
+    result.error = StoreError::kStorage;
+    return result;
+  }
+  if (count->ColumnInt64(0) >= static_cast<int64_t>(kMaxYtSources)) {
+    result.error = StoreError::kFull;
+    return result;
+  }
+  const int64_t now = NowMs();
+  auto stmt = db.Prepare(
+      "INSERT INTO yt_sources (video_id, name, title, duration, options, thumb, created_at, updated_at) "
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?);");
+  if (!stmt || !stmt->Bind(1, s.video_id)
+                    .Bind(2, s.name)
+                    .Bind(3, s.title)
+                    .Bind(4, s.duration_s)
+                    .Bind(5, SerializeYtOptions(s.options))
+                    .Bind(6, s.thumb)
+                    .Bind(7, now)
+                    .Bind(8, now)
+                    .Run()) {
+    result.error = StoreError::kStorage;
+    return result;
+  }
+  s.id = db.LastInsertRowId();
+  result.source = std::move(s);
+  return result;
+}
+
+YtSourceResult UpdateYtSource(db::Database& db, int64_t id, const std::string* name,
+                              const YtOptions* options) {
+  YtSourceResult result;
+  std::optional<YtSource> current = FindYtSource(db, id);
+  if (!current) {
+    result.error = StoreError::kNotFound;
+    return result;
+  }
+  if (name) {
+    const std::string clean = CleanMixName(*name);
+    if (clean.empty()) {
+      result.error = StoreError::kInvalid;
+      return result;
+    }
+    current->name = clean;
+  }
+  if (options) current->options = NormalizeYtOptions(*options, current->duration_s);
+  auto stmt = db.Prepare("UPDATE yt_sources SET name = ?, options = ?, updated_at = ? WHERE id = ?;");
+  if (!stmt || !stmt->Bind(1, current->name)
+                    .Bind(2, SerializeYtOptions(current->options))
+                    .Bind(3, NowMs())
+                    .Bind(4, id)
+                    .Run()) {
+    result.error = StoreError::kStorage;
+    return result;
+  }
+  result.source = std::move(*current);
+  return result;
+}
+
+StoreError DeleteYtSource(db::Database& db, int64_t id) {
+  if (!db.BeginTransaction()) return StoreError::kStorage;
+  auto del = db.Prepare("DELETE FROM yt_sources WHERE id = ?;");
+  if (!del || !del->Bind(1, id).Run()) {
+    db.Rollback();
+    return StoreError::kStorage;
+  }
+  if (db.Changes() == 0) {
+    db.Rollback();
+    return StoreError::kNotFound;
+  }
+  // Saved mixes no longer name it.
+  struct Change {
+    int64_t id;
+    std::string spec;  // Empty: delete the mix.
+  };
+  std::vector<Change> changes;
+  {
+    auto list = db.Prepare("SELECT id, spec FROM mixes;");
+    if (!list) {
+      db.Rollback();
+      return StoreError::kStorage;
+    }
+    while (list->Step()) {
+      std::optional<Mix> mix = ParseMix(list->ColumnText(1));
+      if (!mix) continue;
+      const size_t before = mix->yt.size();
+      std::erase_if(mix->yt, [id](const YtLayer& l) { return l.source == id; });
+      if (mix->yt.size() == before) continue;
+      changes.push_back({list->ColumnInt64(0), mix->empty() ? std::string() : SerializeMix(*mix)});
+    }
+  }
+  for (const Change& c : changes) {
+    bool ok;
+    if (c.spec.empty()) {
+      auto stmt = db.Prepare("DELETE FROM mixes WHERE id = ?;");
+      ok = stmt && stmt->Bind(1, c.id).Run();
+    } else {
+      auto stmt = db.Prepare("UPDATE mixes SET spec = ?, updated_at = ? WHERE id = ?;");
+      ok = stmt && stmt->Bind(1, c.spec).Bind(2, NowMs()).Bind(3, c.id).Run();
+    }
+    if (!ok) {
+      db.Rollback();
+      return StoreError::kStorage;
+    }
+  }
+  return db.Commit() ? StoreError::kNone : StoreError::kStorage;
 }
 
 std::vector<SavedMix> ListMixes(db::Database& db) {

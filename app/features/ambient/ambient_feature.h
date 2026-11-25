@@ -7,9 +7,15 @@
 // nothing runs while stopped. The sounds are synthesized
 // (app/features/ambient/core/sounds.h): no files, no network (AMB-012).
 //
+// Custom sources (AMB-006): a mix may also hold YouTube videos the user
+// added by link. Those are not native: each plays in YouTube's own embedded
+// player inside a hidden browser (ambient_youtube.h, youtube_host.h), which
+// exists only while such a source is added or played and is the one part
+// of this feature that uses the network.
+//
 // Storage: player settings in the profile's prefs ("ambient.*", including
-// the last mix so the footer button can resume it); mixes saved by name in
-// <DataDir>/ambient.db (app/features/ambient/core/ambient_store.h). Nothing
+// the last mix so the footer button can resume it); mixes saved by name and
+// the YouTube sources in <DataDir>/ambient.db (app/features/ambient/core/ambient_store.h). Nothing
 // about when or how long anything played is stored or logged. A private
 // window may play, but its changes are never written (INC-001).
 //
@@ -21,8 +27,10 @@
 //   --veyra-ambient-silent-device   open the real device but feed it silence
 //   --veyra-ambient-test[=measure]  end-to-end self-test (ambient_selftest.cc;
 //                                   implies the null sink unless measuring)
+//   --veyra-ambient-yt-test[=<url>] the YouTube sources end to end, needs the
+//                                   network (ambient_youtube_selftest.cc)
 //
-// Covers: AMB-001, AMB-002, AMB-004, AMB-007, AMB-008, AMB-010, AMB-012
+// Covers: AMB-001, AMB-002, AMB-004, AMB-006, AMB-007, AMB-008, AMB-010, AMB-012
 
 #pragma once
 
@@ -35,6 +43,7 @@
 
 #include "app/features/ambient/core/ambient_model.h"
 #include "app/features/ambient/core/ambient_store.h"
+#include "app/features/ambient/ambient_youtube.h"
 #include "app/features/ambient/core/player.h"
 #include "app/features/feature.h"
 #include "app/services/db/db_worker.h"
@@ -61,6 +70,7 @@ class AmbientFeature : public Feature {
 
  private:
   friend class AmbientSelfTest;
+  friend class AmbientYoutubeSelfTest;
 
   enum class PausedBy { kNone, kUser, kDucking, kTimer, kError };
 
@@ -78,6 +88,14 @@ class AmbientFeature : public Feature {
                      bool persist);
   void OnPlayerEnded(ambient::Player::EndReason reason);
   void EnsurePlayer();
+  // Starts, updates or stops the native player for the generated sounds
+  // that are heard now (none while a YouTube source is solo).
+  void SyncNativePlayer(int fade_in_ms);
+  // A YouTube source changed state: broadcast, and stop if nothing is left
+  // to hear (every source ended or failed and no sound is layered).
+  void OnYoutubeChanged();
+  // |mix| without YouTube layers whose source no longer exists.
+  ambient::Mix KnownSources(const ambient::Mix& mix) const;
   // The mix the footer button plays: the current one, the last one, or the
   // default mix.
   void ResolveResumeMix(ambient::Mix* mix, std::string* source, std::string* name) const;
@@ -100,10 +118,16 @@ class AmbientFeature : public Feature {
   void HandleSaveMix(const BridgeRequest& request, BridgeCallback callback);
   void HandleRenameMix(const BridgeRequest& request, BridgeCallback callback);
   void HandleDeleteMix(const BridgeRequest& request, BridgeCallback callback);
+  void HandleAddYoutube(const BridgeRequest& request, BridgeCallback callback);
+  void HandleUpdateYoutube(const BridgeRequest& request, BridgeCallback callback);
+  void HandleDeleteYoutube(const BridgeRequest& request, BridgeCallback callback);
+  // The cache of the saved sources changed: tell the players and the UI.
+  void OnSourcesChanged(std::vector<ambient::YtSource> sources);
 
   FeatureHost* host_ = nullptr;
   std::unique_ptr<db::DbWorker> worker_;
   std::unique_ptr<ambient::Player> player_;
+  std::unique_ptr<AmbientYoutube> youtube_;
   std::shared_ptr<int> alive_ = std::make_shared<int>(0);
   int prefs_observer_ = 0;
 
@@ -128,6 +152,7 @@ class AmbientFeature : public Feature {
   bool null_sink_ = false;
   bool silent_device_ = false;
   bool test_mode_ = false;
+  bool youtube_test_ = false;
 };
 
 }  // namespace veyra

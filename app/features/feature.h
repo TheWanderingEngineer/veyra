@@ -213,6 +213,13 @@ class FeatureHost {
   virtual CefRefPtr<CefRequestContext> PrivateRequestContext() const {
     return nullptr;
   }
+  // Every feature's resource request handler of this profile (Shields, the
+  // referrer cap, ...; Feature::GetResourceRequestHandler), chained like the
+  // one every tab gets. For a browser a feature creates itself that is not a
+  // tab (the ambient player's hidden YouTube host), so the same filtering
+  // applies to it. Null if no feature has one. Call after Start (not from
+  // it: the other features may not have started yet).
+  virtual CefRefPtr<CefResourceRequestHandler> RequestHandlers() { return nullptr; }
   // Sends {event, data} to the sidebar of every window and to every internal
   // page that subscribed. Event names are "<feature>.<what>".
   virtual void Broadcast(const std::string& event,

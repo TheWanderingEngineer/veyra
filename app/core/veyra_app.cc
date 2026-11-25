@@ -37,6 +37,18 @@ void SetBrowserExitCode(int code) { g_exit_code = code; }
 int BrowserExitCode() { return g_exit_code; }
 
 namespace {
+int g_background_browsers = 0;
+}  // namespace
+
+void BackgroundBrowserOpened() { ++g_background_browsers; }
+
+void BackgroundBrowserClosed() {
+  if (g_background_browsers > 0 && --g_background_browsers == 0) VeyraWindow::QuitIfIdle();
+}
+
+int BackgroundBrowserCount() { return g_background_browsers; }
+
+namespace {
 
 // Injected into an extension popup page before its own scripts run. Redirects
 // chrome.tabs.query({active, currentWindow|lastFocusedWindow}) and

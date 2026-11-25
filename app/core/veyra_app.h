@@ -19,6 +19,16 @@ inline constexpr char kPopupForTabKey[] = "veyra_popup_for_tab";
 void SetBrowserExitCode(int code);
 int BrowserExitCode();
 
+// Browsers that belong to no window: a feature's hidden helper browser (the
+// ambient player's YouTube host, app/features/ambient/youtube_host.h). They
+// close when their feature shuts down, which takes a few turns of the message
+// loop, and CEF must not shut down with a live browser: the app quits only
+// after the last one is gone (VeyraWindow::QuitIfIdle). UI thread.
+void BackgroundBrowserOpened();
+// From its OnBeforeClose. Quits the app if that was all it waited for.
+void BackgroundBrowserClosed();
+int BackgroundBrowserCount();
+
 class VeyraApp : public CefApp,
                  public CefBrowserProcessHandler,
                  public CefRenderProcessHandler {

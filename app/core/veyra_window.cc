@@ -23,6 +23,7 @@
 #include "app/core/test_fixtures.h"
 #include "app/core/ui_scheme.h"
 #include "app/core/url_input.h"
+#include "app/core/veyra_app.h"
 #include "app/services/prefs/prefs.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_app.h"
@@ -294,6 +295,9 @@ void VeyraWindow::QuitIfIdle() {
   if (hub.TotalWindowCount() > 0 || ProfilePicker::IsOpen()) return;
   // Every profile's features finish their writes before CEF shuts down.
   hub.Shutdown();
+  // A feature's hidden browser (veyra_app.h) is still closing: its
+  // OnBeforeClose calls back here. CEF must not shut down with it alive.
+  if (BackgroundBrowserCount() > 0) return;
   test_fixtures::Stop();  // The test-only loopback server, if any (TST-004).
   CefQuitMessageLoop();
 }
@@ -2303,6 +2307,16 @@ class WindowFeatureHost : public FeatureHost {
 
   CefRefPtr<CefRequestContext> PrivateRequestContext() const override {
     return g_private_context;
+  }
+
+  CefRefPtr<CefResourceRequestHandler> RequestHandlers() override {
+    CEF_REQUIRE_UI_THREAD();
+    // Not cached: a profile that is unloaded and opened again has new
+    // feature instances.
+    std::vector<CefRefPtr<CefResourceRequestHandler>> handlers;
+    profile_->features().ForEach(
+        [&handlers](Feature& f) { handlers.push_back(f.GetResourceRequestHandler()); });
+    return CombineResourceRequestHandlers(std::move(handlers));
   }
 
   std::string DataDir() const override {
