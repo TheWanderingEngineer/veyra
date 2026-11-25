@@ -427,6 +427,42 @@ FrameHit VeyraWindow::FrameHitTest(const CefPoint& client_px) {
   return hit == FrameHit::kNowhere ? FrameHit::kClient : hit;
 }
 
+bool VeyraWindow::IsSidebarPress(CefWindowHandle target, const CefPoint& client_px) {
+  // The page's native windows (and the container) are never the sidebar,
+  // even where they sit next to or under it.
+  if (tab_container_ && (target == tab_container_->handle() || tab_container_->Contains(target))) {
+    return false;
+  }
+  const float s = DeviceScale();
+  const window::FrameGeometry g = FrameGeometryDip();
+  return g.sidebar.Contains(static_cast<int>(std::floor(client_px.x / s)),
+                            static_cast<int>(std::floor(client_px.y / s)));
+}
+
+void VeyraWindow::OnOutsidePress() {
+  // From inside the message hook: the bridge event goes out from a task.
+  if (!sidebar_popup_open_) return;
+  CefPostTask(TID_UI, base::BindOnce(
+                          [](CefRefPtr<VeyraWindow> self) { self->DismissSidebarPopups("press"); },
+                          CefRefPtr<VeyraWindow>(this)));
+}
+
+void VeyraWindow::SetSidebarPopupOpen(bool open) {
+  sidebar_popup_open_ = open && !closing_;
+  if (frame_) frame_->WatchOutsidePresses(sidebar_popup_open_);
+}
+
+void VeyraWindow::DismissSidebarPopups(const char* reason) {
+  if (!sidebar_popup_open_) return;
+  // Once per opening: the sidebar reports again when it opens the next one.
+  SetSidebarPopupOpen(false);
+  ++sidebar_dismissals_;
+  last_dismiss_reason_ = reason;
+  CefRefPtr<CefDictionaryValue> data = CefDictionaryValue::Create();
+  data->SetString("reason", reason);
+  PushEvent("sidebar.dismiss", data);
+}
+
 void VeyraWindow::OnCaptionButtonsChanged(FrameHit hovered, FrameHit pressed) {
   hovered_button_ = hovered;
   pressed_button_ = pressed;
@@ -554,6 +590,13 @@ bool VeyraWindow::HandleFrameCommand(const std::string& cmd,
     }
     SetSidebarPeek(open);
     if (open && focus) FocusAddressField();
+  } else if (cmd == "sidebar.popup") {
+    bool open = false;
+    if (!bool_arg("open", &open)) {
+      callback->Failure(400, "open must be a boolean");
+      return true;
+    }
+    SetSidebarPopupOpen(open);
   } else if (cmd == "frame.colors") {
     const std::string bg = args->GetType("background") == VTYPE_STRING
                                ? args->GetString("background").ToString()
@@ -638,6 +681,7 @@ cef_show_state_t VeyraWindow::GetInitialShowState(CefRefPtr<CefWindow> window) {
 void VeyraWindow::OnWindowBoundsChanged(CefRefPtr<CefWindow> window,
                                         const CefRect& new_bounds) {
   if (!window_ || closing_) return;
+  DismissSidebarPopups("bounds");  // Moved, resized, snapped, maximized.
   // Maximize / restore glyph.
   if (restore_glyph_shown_ != window_->IsMaximized()) UpdateChromeColors();
   if (window_->IsMinimized()) return;  // Restores to what it was.

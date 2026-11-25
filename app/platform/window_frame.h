@@ -46,6 +46,20 @@ class WindowFrameDelegate {
   // clicks, so the bookmarks bar (TB-004) takes these here. Return true to
   // consume the message.
   virtual bool OnClientMouseUp(int button, const CefPoint& client_px) { return false; }
+  // While WatchOutsidePresses(true) (a sidebar menu or popover is open): a
+  // mouse button (or touch/pen contact) went down somewhere in this process
+  // outside the sidebar: in the page, on the title strip or the window
+  // frame, on the bookmarks bar, in another Veyra window. The press itself
+  // is delivered as usual. Presses in popups this window owns (a <select>
+  // list, an extension popup) do not count. Called from inside the message
+  // loop: post anything heavier than setting state.
+  virtual void OnOutsidePress() {}
+  // Whether a client-area press at |client_px| (client-relative pixels of
+  // the top-level window) that went to |target| (the window or one of its
+  // child windows) is inside the sidebar view.
+  virtual bool IsSidebarPress(CefWindowHandle target, const CefPoint& client_px) {
+    return false;
+  }
 };
 
 class WindowFrame {
@@ -71,6 +85,15 @@ class WindowFrame {
   // A synthetic middle (1) or right (2) button release at a client point
   // (pixels), sent to this window only (--veyra-bookmarksbar-test).
   virtual void ClientMouseUpForTest(const CefPoint& client_px, int button) {}
+  // Reports presses outside the sidebar to the delegate (OnOutsidePress)
+  // while on. Windows: a thread-local message hook (WH_GETMESSAGE), present
+  // only while at least one window watches. No-op where not implemented
+  // (macOS).
+  virtual void WatchOutsidePresses(bool on) {}
+  // Tests: a synthetic left press and release at |screen_px| posted to
+  // |target| (a window of this process; never global input), so it takes
+  // the real message path, hook included.
+  virtual void PostPressForTest(CefWindowHandle target, const CefPoint& screen_px) {}
   // The window rectangle and client origin in screen pixels.
   virtual CefRect WindowRectPx() = 0;
   virtual CefPoint ClientOriginPx() = 0;

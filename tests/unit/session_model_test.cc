@@ -198,6 +198,52 @@ TEST(SessionModel, RecentlyClosedIsCappedNewestFirstAndTakeable) {
   EXPECT_EQ(m.closed().size(), veyra::session::kMaxClosedItems - 2);
 }
 
+TEST(SessionModel, RemovedClosedItemsLeaveTheListAndCanComeBack) {
+  // NTP-004: the new tab page's X button, and its Undo.
+  SessionModel m;
+  m.TabCreated(Tab(1, 1000, 0, "https://keep.test/", true));
+  for (int i = 1; i <= 4; ++i) {
+    m.TabCreated(Tab(1, i, 1, "https://t" + std::to_string(i) + ".test/"));
+    m.TabClosed(Tab(1, i, 1, ""), false, i * 10);
+  }
+  // Newest first: t4 t3 t2 t1.
+  const int64_t t3 = m.closed()[1].id;
+  const uint64_t version = m.closed_version();
+  EXPECT_TRUE(m.RemoveClosed(t3));
+  EXPECT_GT(m.closed_version(), version);
+  ASSERT_EQ(m.closed().size(), 3u);
+  EXPECT_EQ(m.closed()[1].primary().url, "https://t2.test/");
+  EXPECT_FALSE(m.RemoveClosed(t3));     // Gone already.
+  EXPECT_FALSE(m.TakeClosed(t3));       // Cannot be reopened either.
+  // Saved without it (the store saves ClosedList()).
+  for (const auto& c : m.ClosedList()) EXPECT_NE(c.primary().url, "https://t3.test/");
+
+  // Undo puts it back where it was, same id, even after a newer close.
+  m.TabCreated(Tab(1, 5, 1, "https://t5.test/"));
+  m.TabClosed(Tab(1, 5, 1, ""), false, 50);
+  EXPECT_TRUE(m.UndoRemoveClosed(t3));
+  ASSERT_EQ(m.closed().size(), 5u);
+  EXPECT_EQ(m.closed()[2].primary().url, "https://t3.test/");
+  EXPECT_EQ(m.closed()[2].id, t3);
+  EXPECT_FALSE(m.UndoRemoveClosed(t3));  // Only once.
+  EXPECT_FALSE(m.UndoRemoveClosed(12345));
+
+  // Everything removed: the list is empty; the latest removals can still
+  // come back, the oldest beyond kMaxRemovedKept cannot.
+  for (int i = 6; i <= 10; ++i) {
+    m.TabCreated(Tab(1, i, 1, "https://t" + std::to_string(i) + ".test/"));
+    m.TabClosed(Tab(1, i, 1, ""), false, i * 10);
+  }
+  std::vector<int64_t> ids;  // Newest first.
+  for (const auto& c : m.closed()) ids.push_back(c.id);
+  ASSERT_EQ(ids.size(), 10u);
+  for (int64_t id : ids) EXPECT_TRUE(m.RemoveClosed(id));
+  EXPECT_TRUE(m.closed().empty());
+  EXPECT_FALSE(m.UndoRemoveClosed(ids[0]));  // Removed first, dropped since.
+  EXPECT_TRUE(m.UndoRemoveClosed(ids.back()));
+  EXPECT_EQ(m.closed().size(), 1u);
+}
+
 TEST(SessionModel, LoadedClosedItemsGoAfterNewOnesWithFreshIds) {
   SessionModel m;
   m.TabCreated(Tab(1, 1, 0, "https://a.test/", true));

@@ -5,6 +5,8 @@
 //   session.restoreLast {}              -> {ok}      callers: sidebar, veyra://newtab
 //   session.recentlyClosed {limit?}     -> {items}
 //   session.reopen {id}                 -> {ok}
+//   session.removeClosed {id}           -> {ok}      callers: sidebar, veyra://newtab
+//   session.undoRemoveClosed {id}       -> {ok}
 //   session.getStartup {}               -> {mode, pages}   callers: sidebar, veyra://settings
 //   session.setStartup {mode, pages?}   -> {ok}
 //   event session.changed {}
@@ -512,7 +514,8 @@ bool SessionFeature::AllowCommandFromPage(std::string_view page_host,
                                           std::string_view cmd) const {
   if (page_host == "newtab") {
     return cmd == "session.lastSession" || cmd == "session.restoreLast" ||
-           cmd == "session.recentlyClosed" || cmd == "session.reopen";
+           cmd == "session.recentlyClosed" || cmd == "session.reopen" ||
+           cmd == "session.removeClosed" || cmd == "session.undoRemoveClosed";
   }
   if (page_host == "settings") {
     return cmd == "session.getStartup" || cmd == "session.setStartup";
@@ -555,6 +558,8 @@ void SessionFeature::HandleCommand(const BridgeRequest& request,
     HandleRecentlyClosed(request, callback);
   } else if (cmd == "session.reopen") {
     HandleReopen(request, callback);
+  } else if (cmd == "session.removeClosed" || cmd == "session.undoRemoveClosed") {
+    HandleRemoveClosed(request, callback);
   } else if (cmd == "session.getStartup") {
     HandleGetStartup(callback);
   } else if (cmd == "session.setStartup") {
@@ -674,6 +679,24 @@ void SessionFeature::HandleReopen(const BridgeRequest& request,
   AfterChange(false);  // The recently-closed list changed.
   ReplyOk(callback);
   ReopenLater(std::move(*item));
+}
+
+void SessionFeature::HandleRemoveClosed(const BridgeRequest& request,
+                                        BridgeCallback callback) {
+  const std::optional<int64_t> id = GetInteger(request.args, "id");
+  if (!id || *id < 1 || *id > std::numeric_limits<int>::max()) {
+    ReplyError(callback, 400, "id must be a positive integer");
+    return;
+  }
+  const bool undo = request.cmd == "session.undoRemoveClosed";
+  if (!(undo ? model_.UndoRemoveClosed(*id) : model_.RemoveClosed(*id))) {
+    ReplyError(callback, 404, undo ? "nothing to undo" : "no such recently closed item");
+    return;
+  }
+  // Saved (debounced) without the entry, and every window's list updates
+  // through session.changed.
+  AfterChange(false);
+  ReplyOk(callback);
 }
 
 void SessionFeature::HandleGetStartup(BridgeCallback callback) {
