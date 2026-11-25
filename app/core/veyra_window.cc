@@ -297,7 +297,7 @@ void VeyraWindow::QuitIfIdle() {
   hub.Shutdown();
   // A feature's hidden browser (veyra_app.h) is still closing: its
   // OnBeforeClose calls back here. CEF must not shut down with it alive.
-  if (BackgroundBrowserCount() > 0) return;
+  if (WaitForBackgroundBrowsers()) return;
   test_fixtures::Stop();  // The test-only loopback server, if any (TST-004).
   CefQuitMessageLoop();
 }

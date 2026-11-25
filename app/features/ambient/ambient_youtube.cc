@@ -108,6 +108,9 @@ void AmbientYoutube::CloseHost() {
   const int64_t now = MonotonicMs();
   // Positions are kept: a source played again continues where it was.
   for (auto& [id, c] : channels_) c.channel->PlayerLost(now);
+  if (verbose_) {
+    for (const std::string& h : host_->contacted_hosts()) test_hosts_.insert(h);
+  }
   host_->Close();
   host_ = nullptr;
   idle_since_ = 0;
@@ -566,9 +569,11 @@ CefRefPtr<CefDictionaryValue> AmbientYoutube::TestDict() const {
   }
   d->SetList("channels", list);
   CefRefPtr<CefListValue> hosts = CefListValue::Create();
+  std::set<std::string> all = test_hosts_;
   if (host_) {
-    for (const std::string& h : host_->contacted_hosts()) hosts->SetString(hosts->GetSize(), h);
+    for (const std::string& h : host_->contacted_hosts()) all.insert(h);
   }
+  for (const std::string& h : all) hosts->SetString(hosts->GetSize(), h);
   d->SetList("hosts", hosts);
   return d;
 }

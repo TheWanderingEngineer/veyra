@@ -31,6 +31,10 @@ constexpr char kAutoplayAllowedPref[] = "media.autoplay_allowed";
 constexpr size_t kMaxEventBytes = 4096;
 constexpr size_t kMaxThumbnailBytes = 30 * 1024;
 constexpr int kThumbnailTimeoutMs = 8000;
+// How long the page gets to drop its players before the browser is closed
+// anyway, and the pause after it said so (the frames' detach messages).
+constexpr int kByeTimeoutMs = 1500;
+constexpr int kByeSettleMs = 40;
 
 std::string PageUrl() { return std::string(YoutubeHost::kOrigin) + kPagePath; }
 
@@ -184,10 +188,6 @@ addEventListener('message', (e) => {
   }
 });
 
-addEventListener('visibilitychange', () => {
-  if (verbose) report({t: 'vis', v: document.visibilityState});
-});
-
 window.veyra = {
   load,
   unload,
@@ -195,9 +195,19 @@ window.veyra = {
     const p = players.get(slot);
     if (p) command(p, func, args);
   },
+  // Before the browser closes: without players no frame of this page has an
+  // unload handler, so closing waits for no renderer.
+  bye() {
+    for (const slot of [...players.keys()]) unload(slot);
+    report({t: 'bye'});
+  },
   verbose() {
     verbose = true;
-    report({t: 'vis', v: document.visibilityState});
+    const vis = () => report({t: 'vis', v: document.visibilityState});
+    // (Not installed otherwise: a visibilitychange listener counts as an
+    // unload handler.)
+    addEventListener('visibilitychange', vis);
+    vis();
   },
 };
 report({t: 'boot'});
@@ -551,8 +561,9 @@ void YoutubeHost::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
   browser_ = browser;
   creating_ = false;
   browser->GetHost()->SetAudioMuted(muted_);
+  if (verbose_) LOG(WARNING) << "AMBYT browser created";
   if (closing_) {
-    browser->GetHost()->CloseBrowser(true);
+    FinishClose();
     return;
   }
   ApplyAwake();
@@ -594,7 +605,19 @@ void YoutubeHost::Close() {
   if (verbose_) LOG(WARNING) << "AMBYT Close browser=" << (browser_ ? 1 : 0) << " creating=" << creating_;
   if (browser_) {
     browser_->GetHost()->SetAudioMuted(true);
-    browser_->GetHost()->CloseBrowser(true);
+    // First the page drops its players. A browser whose frames have unload
+    // handlers (the players do) is closed by asking its renderers first, and
+    // Chromium waits for their answer without a time limit while a DevTools
+    // session is attached (ApplyAwake attaches one): a busy or starved
+    // renderer would keep the browser, and with it the app's exit, waiting.
+    CefRefPtr<CefFrame> frame = page_ready_ ? browser_->GetMainFrame() : nullptr;
+    if (frame) {
+      frame->ExecuteJavaScript("veyra.bye()", PageUrl(), 0);
+      CefPostDelayedTask(TID_UI, base::BindOnce(&YoutubeHost::FinishClose, CefRefPtr<YoutubeHost>(this)),
+                         kByeTimeoutMs);
+    } else {
+      FinishClose();
+    }
   } else if (!creating_) {
     // No browser yet (or never): nothing else holds on to these.
     ambient_host::DestroyHostWindow(window_);
@@ -602,6 +625,13 @@ void YoutubeHost::Close() {
     context_ = nullptr;
     if (detach_own_) detach_own_();
   }
+}
+
+void YoutubeHost::FinishClose() {
+  if (close_sent_ || !browser_) return;
+  close_sent_ = true;
+  if (verbose_) LOG(WARNING) << "AMBYT CloseBrowser";
+  browser_->GetHost()->CloseBrowser(true);
 }
 
 void YoutubeHost::Lost() {
@@ -637,7 +667,9 @@ void YoutubeHost::ApplyAwake() {
   // process; no DevTools front-end, nothing the page can see).
   CefRefPtr<CefDictionaryValue> params = CefDictionaryValue::Create();
   params->SetBool("enabled", awake_);
-  browser_->GetHost()->ExecuteDevToolsMethod(0, "Emulation.setFocusEmulationEnabled", params);
+  const int id = browser_->GetHost()->ExecuteDevToolsMethod(0, "Emulation.setFocusEmulationEnabled", params);
+  if (!id) LOG(ERROR) << "ambient: cannot wake the YouTube player's page";
+  if (verbose_) LOG(WARNING) << "AMBYT awake=" << awake_ << " (call " << id << ")";
 }
 
 void YoutubeHost::SetMuted(bool muted) {
@@ -690,15 +722,24 @@ void YoutubeHost::Send(int slot, const ambient::YtCommand& command) {
 
 void YoutubeHost::OnPageMessage(const std::string& json) {
   CEF_REQUIRE_UI_THREAD();
-  if (closing_ || !delegate_) return;
   CefRefPtr<CefValue> value = CefParseJSON(json, JSON_PARSER_RFC);
   if (!value || value->GetType() != VTYPE_DICTIONARY) return;
   CefRefPtr<CefDictionaryValue> d = value->GetDictionary();
   const std::string type = d->GetType("t") == VTYPE_STRING ? d->GetString("t").ToString() : "";
+  if (closing_) {
+    // The page dropped its players (Close): now the browser.
+    if (type == "bye") {
+      CefPostDelayedTask(TID_UI, base::BindOnce(&YoutubeHost::FinishClose, CefRefPtr<YoutubeHost>(this)),
+                         kByeSettleMs);
+    }
+    return;
+  }
+  if (!delegate_) return;
   const int slot = d->GetType("s") == VTYPE_INT ? d->GetInt("s") : 0;
   if (type == "boot") {
     if (page_ready_) return;
     page_ready_ = true;
+    if (verbose_) LOG(WARNING) << "AMBYT page ready";
     if (verbose_) Run("veyra.verbose()");
     if (!queued_.empty()) {
       std::string queued;

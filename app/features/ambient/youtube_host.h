@@ -219,6 +219,8 @@ class YoutubeHost : public CefClient,
   void CreateBrowser();
   void Run(const std::string& script);
   void ApplyAwake();
+  // The second half of Close(): closes the browser itself.
+  void FinishClose();
   void NoteHost(const std::string& url);
   void Lost();
 
@@ -235,6 +237,7 @@ class YoutubeHost : public CefClient,
   bool counted_ = false;  // Announced to the app (BackgroundBrowserOpened).
   bool page_ready_ = false;
   bool closing_ = false;
+  bool close_sent_ = false;
   bool muted_ = true;
   bool want_awake_ = false;
   bool awake_ = false;

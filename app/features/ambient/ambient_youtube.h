@@ -25,6 +25,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -156,6 +157,7 @@ class AmbientYoutube : public YoutubeHost::Delegate {
   int host_restarts_ = 0;
   int hosts_created_ = 0;
   std::string last_signature_;
+  std::set<std::string> test_hosts_;  // Verbose: hosts of browsers already closed.
 };
 
 }  // namespace veyra

@@ -28,6 +28,11 @@ void BackgroundBrowserOpened();
 // From its OnBeforeClose. Quits the app if that was all it waited for.
 void BackgroundBrowserClosed();
 int BackgroundBrowserCount();
+// For VeyraWindow::QuitIfIdle: true while the quit has to wait for such a
+// browser. The wait is limited: a browser that has not closed after a few
+// seconds no longer holds up the exit (QuitIfIdle is called again and CEF
+// destroys what is left at shutdown).
+bool WaitForBackgroundBrowsers();
 
 class VeyraApp : public CefApp,
                  public CefBrowserProcessHandler,

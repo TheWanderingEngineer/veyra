@@ -48,6 +48,23 @@ void BackgroundBrowserClosed() {
 
 int BackgroundBrowserCount() { return g_background_browsers; }
 
+bool WaitForBackgroundBrowsers() {
+  static bool waiting = false;
+  if (g_background_browsers <= 0) return false;
+  if (!waiting) {
+    waiting = true;
+    constexpr int kMaxWaitMs = 4000;
+    CefPostDelayedTask(TID_UI, base::BindOnce([] {
+                         if (g_background_browsers <= 0) return;  // Closed in time: already quit.
+                         LOG(WARNING) << "A background browser did not close in time; quitting anyway";
+                         g_background_browsers = 0;
+                         VeyraWindow::QuitIfIdle();
+                       }),
+                       kMaxWaitMs);
+  }
+  return true;
+}
+
 namespace {
 
 // Injected into an extension popup page before its own scripts run. Redirects

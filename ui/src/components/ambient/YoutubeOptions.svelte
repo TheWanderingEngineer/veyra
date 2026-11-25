@@ -137,7 +137,7 @@
     width: 64px;
     font-variant-numeric: tabular-nums;
   }
-  .field[aria-invalid='true'] {
+  .field:global([aria-invalid='true']) {
     border-color: var(--warning);
   }
   .pair {

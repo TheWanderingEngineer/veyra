@@ -145,9 +145,15 @@ static CefRefPtr<TestCallback> Call(AmbientFeature* f, const std::string& cmd, c
 }
 
 // The first channel of the test hook's reply (an empty dictionary if none).
+// A copy: a value taken out of a dictionary dies with that dictionary.
 static CefRefPtr<CefDictionaryValue> Channel(CefRefPtr<CefDictionaryValue> test) {
   CefRefPtr<CefListValue> list = test->GetList("channels");
-  return list && list->GetSize() ? list->GetDictionary(0) : CefDictionaryValue::Create();
+  return list && list->GetSize() ? list->GetDictionary(0)->Copy(false) : CefDictionaryValue::Create();
+}
+
+static size_t ListSize(CefRefPtr<CefDictionaryValue> d, const char* key) {
+  CefRefPtr<CefListValue> list = d->GetList(key);
+  return list ? list->GetSize() : 0;
 }
 
 static std::string Describe(CefRefPtr<CefDictionaryValue> t) {
@@ -185,7 +191,8 @@ void AmbientYoutubeSelfTest::Finish(AmbientFeature* f, bool skipped) {
   t.done = true;
   // Which hosts the players talked to (docs/NETWORK_ENDPOINTS.md).
   if (f->youtube_) {
-    CefRefPtr<CefListValue> hosts = f->youtube_->TestDict()->GetList("hosts");
+    CefRefPtr<CefDictionaryValue> test = f->youtube_->TestDict();
+    CefRefPtr<CefListValue> hosts = test->GetList("hosts");
     std::string line;
     for (size_t i = 0; hosts && i < hosts->GetSize(); ++i) line += " " + hosts->GetString(i).ToString();
     LOG(WARNING) << "AMBYTTEST hosts" << line;
@@ -203,8 +210,9 @@ void AmbientYoutubeSelfTest::Step(AmbientFeature* f, int step) {
   TestState& t = T();
   auto test = [f]() { return f->youtube_->TestDict(); };
   auto state_youtube = [f]() -> CefRefPtr<CefDictionaryValue> {
-    CefRefPtr<CefListValue> list = f->StateDict()->GetList("youtube");
-    return list && list->GetSize() ? list->GetDictionary(0) : CefDictionaryValue::Create();
+    CefRefPtr<CefDictionaryValue> state = f->StateDict();
+    CefRefPtr<CefListValue> list = state->GetList("youtube");
+    return list && list->GetSize() ? list->GetDictionary(0)->Copy(false) : CefDictionaryValue::Create();
   };
   const std::string id = std::to_string(static_cast<long long>(t.source));
   // Runs |step| again after |ms| until |ready| (at most |max| times); true
@@ -258,8 +266,7 @@ void AmbientYoutubeSelfTest::Step(AmbientFeature* f, int step) {
       const std::string thumb = s->GetString("thumb").ToString();
       Check("poster-image-stored", thumb.rfind("data:image/jpeg;base64,", 0) == 0 && thumb.size() > 500,
             std::to_string(thumb.size()) + " bytes");
-      CefRefPtr<CefListValue> library = f->LibraryDict()->GetList("youtube");
-      Check("library-lists-source", library && library->GetSize() == 1);
+      Check("library-lists-source", ListSize(f->LibraryDict(), "youtube") == 1);
       Check("added-to-mix", f->current_mix_.yt.size() == 1 && f->playing_,
             ambient::SerializeMix(f->current_mix_));
       Later(f, 2, 300);
@@ -378,7 +385,7 @@ void AmbientYoutubeSelfTest::Step(AmbientFeature* f, int step) {
     }
     case 10: {
       CefRefPtr<CefDictionaryValue> d = test();
-      Check("other-mix-drops-source", d->GetList("channels")->GetSize() == 0 && f->current_mix_.yt.empty(),
+      Check("other-mix-drops-source", ListSize(d, "channels") == 0 && f->current_mix_.yt.empty(),
             Describe(d));
       Check("browser-kept-for-a-while", d->GetBool("host") && d->GetBool("muted"), Describe(d));
       Call(f, "ambient.play", "{\"mixId\":" + std::to_string(f->mixes_.empty() ? 0 : f->mixes_[0].id) + "}");
@@ -422,7 +429,7 @@ void AmbientYoutubeSelfTest::Step(AmbientFeature* f, int step) {
       // Gone means closed: the app no longer waits for it.
       if (!wait(!d->GetBool("host") && BackgroundBrowserCount() == 0, 30, 300)) return;
       Check("idle-browser-closed", !d->GetBool("host") && BackgroundBrowserCount() == 0, Describe(d));
-      Check("source-remembered", d->GetList("channels")->GetSize() == 1 && !Channel(d)->GetBool("loaded"),
+      Check("source-remembered", ListSize(d, "channels") == 1 && !Channel(d)->GetBool("loaded"),
             Describe(d));
       Call(f, "ambient.testYoutube", R"({"idleMs":120000})");
       auto toggle = Call(f, "ambient.toggle");
@@ -447,8 +454,8 @@ void AmbientYoutubeSelfTest::Step(AmbientFeature* f, int step) {
       CefRefPtr<CefDictionaryValue> d = test();
       Check("delete-reply", t.pending->ok, t.pending->reply);
       Check("deleted-everywhere", f->youtube_->sources().empty() && f->current_mix_.yt.empty() &&
-                                      d->GetList("channels")->GetSize() == 0 &&
-                                      f->LibraryDict()->GetList("youtube")->GetSize() == 0,
+                                      ListSize(d, "channels") == 0 &&
+                                      ListSize(f->LibraryDict(), "youtube") == 0,
             Describe(d));
       Check("saved-mix-cleaned", f->mixes_.size() == 1 && f->mixes_[0].mix.yt.empty() &&
                                      f->mixes_[0].mix.layers.size() == 1);

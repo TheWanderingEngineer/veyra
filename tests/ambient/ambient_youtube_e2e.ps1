@@ -59,6 +59,13 @@ $lines | ForEach-Object { Write-Host "  $_" }
 $skipped = [bool]($lines | Where-Object { $_ -eq 'AMBYTTEST RESULT SKIP' })
 $passed = [bool]($lines | Where-Object { $_ -eq 'AMBYTTEST RESULT PASS' })
 $ok = (-not $timedOut) -and $exitCode -eq 0 -and ($passed -or ($skipped -and -not $RequireNetwork))
+if (-not $ok -and (Test-Path -LiteralPath $log)) {
+  # What the hidden browser did last (the test's verbose lines; no URLs of the user: the profile is new).
+  Write-Host '  Last player events:'
+  Get-Content -LiteralPath $log | Where-Object { $_ -match 'AMBYT (host|browser|page ready|awake|channels|Close|DoClose|OnBeforeClose|load)|ambient: ' } |
+    Select-Object -Last 30 | ForEach-Object { '    ' + ($_ -replace '^\[[^\]]*\] ', '').Substring(0, [Math]::Min(160, ($_ -replace '^\[[^\]]*\] ', '').Length)) } |
+    ForEach-Object { Write-Host $_ }
+}
 
 if (-not $KeepProfile) { [void](Remove-VeyraTempDir $profileRoot) }
 $word = if (-not $ok) { 'FAIL' } elseif ($skipped) { 'SKIPPED (YouTube not reachable)' } else { 'PASS' }
