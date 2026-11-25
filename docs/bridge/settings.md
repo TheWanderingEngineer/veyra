@@ -109,7 +109,7 @@ and search entries); each is its own lazy chunk, and adding one is one entry the
 `ui/src/pages/settings/settings.css`; preferences go through `prefs.svelte.ts`.
 
 Deep links (UI-022): `veyra://settings/#<id>` opens a section (`profiles`, `appearance`, `search`, `default`,
-`startup`, `newtab`, `privacy`, `shields`, `downloads`, `memory`, `updates`, `system`, `about`) or the section of a
+`startup`, `newtab`, `privacy`, `shields`, `downloads`, `memory`, `ambient`, `sounds`, `updates`, `system`, `about`) or the section of a
 setting and scrolls to it (`theme`, `finish`, `bookmarks-bar`, `search-engine`, `startup-mode`, `ntp-style`,
 `history-retention`, `clear-history`, `clear-data`, `excluded-sites`, `third-party-cookies`, `site-settings`,
 `referrer`, `webrtc`, `secure-dns`, `download-folder`, `download-ask`, `memory-sleep`, `system-gpu`, ...: the

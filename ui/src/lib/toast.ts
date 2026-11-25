@@ -179,5 +179,7 @@ export function raiseToasts(): void {
  */
 export function toast(text: string, options?: ToastOptions): number {
   mounted ??= import('../components/feedback/mountToaster').then((m) => m.default(raised));
+  // The sidebar's UI sounds (lib/sounds.ts) mark error notices; nobody listens on other pages.
+  if (options?.kind === 'error') globalThis.document?.dispatchEvent(new Event('veyra:error-toast'));
   return toasts.show(text, options);
 }

@@ -11,6 +11,15 @@ import { onFeatureEvent, send } from './store.svelte';
 const open: Array<() => void> = [];
 let reported = false;
 let queued = false;
+// What happened since the last report, for observeMenus (a menu replacing another counts as opening).
+let opened = false;
+let closed = false;
+let observer: ((opened: boolean) => void) | null = null;
+
+/** Tells |fn| once per task that a menu opened (true) or closed (false). One observer (UI sounds, lib/sounds.ts). */
+export function observeMenus(fn: (opened: boolean) => void): void {
+  observer = fn;
+}
 
 function report(): void {
   if (queued) return;
@@ -18,12 +27,15 @@ function report(): void {
   // After the current task: a menu that replaces another (close + open) reports once.
   queueMicrotask(() => {
     queued = false;
+    if (opened || closed) observer?.(opened);
+    opened = closed = false;
     if (reported !== open.length > 0) void send('sidebar.popup', { open: (reported = open.length > 0) });
   });
 }
 
 /** Closes every registered menu or popover. */
 export function dismissAll(): void {
+  if (open.length) closed = true;
   for (const close of open.splice(0).reverse()) close();
   report();
 }
@@ -36,6 +48,7 @@ onFeatureEvent('sidebar.dismiss', () => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !e.defaultPrevented && open.length) {
     e.preventDefault();
+    closed = true;
     open.pop()!();
     report();
   }
@@ -44,10 +57,14 @@ document.addEventListener('keydown', (e) => {
 /** Registers |close| while a menu or popover is open; returns the unregister function (call it on close). */
 export function dismissible(close: () => void): () => void {
   open.push(close);
+  opened = true;
   report();
   return () => {
     const i = open.indexOf(close);
-    if (i >= 0) open.splice(i, 1);
+    if (i >= 0) {
+      open.splice(i, 1);
+      closed = true;
+    }
     report();
   };
 }

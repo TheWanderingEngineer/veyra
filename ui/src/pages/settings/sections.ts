@@ -194,6 +194,22 @@ export const SECTIONS: SettingsSection[] = [
     ],
   },
   {
+    id: 'sounds',
+    title: 'Sound effects',
+    description: 'Small, quiet sounds for tabs, menus, bookmarks and downloads. Off until you turn them on.',
+    icon: 'M4 9.5h3l4.5-4v13l-4.5-4H4zM15.5 9.2a4 4 0 0 1 0 5.6M18.2 6.6a7.6 7.6 0 0 1 0 10.8',
+    load: () => import('./SoundsSection.svelte'),
+    entries: [
+      { id: 'sounds-enabled', text: 'Sound effects UI sounds audio feedback on off volume' },
+      { id: 'sounds-style', text: 'Sound effects style pack soft clicks glass wood minimal tones sample' },
+      {
+        id: 'sounds-events',
+        text: 'Sound effects tab open close switch menu pin unpin bookmark favorite download finished error click button preview play',
+      },
+      { id: 'sounds-quiet', text: 'Sound effects private windows quiet do not disturb focus presentation full screen game mute reset' },
+    ],
+  },
+  {
     id: 'updates',
     title: 'Updates',
     description: 'New versions of Veyra, downloaded in the background.',

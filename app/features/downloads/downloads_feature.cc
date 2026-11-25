@@ -512,6 +512,13 @@ void DownloadsFeature::DownloadUpdated(CefRefPtr<CefBrowser> browser, CefRefPtr<
       ReleaseReservation(*e);
       if (state != State::kInterrupted) e->control = nullptr;
     }
+    // SFX-001: a sound for a finished or failed download (not for a cancel,
+    // a quit or a crash).
+    if (shared_->host && state == State::kComplete) shared_->host->Cue("download", r.is_private);
+    if (shared_->host && state == State::kInterrupted && *ErrorCategory(r.interrupt_reason) != '\0' &&
+        r.interrupt_reason < 40) {
+      shared_->host->Cue("error", r.is_private);
+    }
   }
 
   const bool path_changed = r.path != before.path;

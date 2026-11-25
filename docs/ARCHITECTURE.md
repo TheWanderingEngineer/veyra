@@ -97,6 +97,13 @@ On macOS the helper processes are the standard CEF helper app bundles inside `Ve
   hooks serve such browsers: `FeatureHost::RequestHandlers()` (the profile's chained resource request handlers, so
   Shields and the referrer cap apply to it as to tabs) and `BackgroundBrowserOpened/Closed` (`app/core/veyra_app.h`:
   the app quits only after it has closed, with a 4 s limit). Details: `docs/bridge/ambient.md`.
+- **UI sound effects (SFX-001..006):** off by default. The sounds feature (`app/features/sounds/`, per profile)
+  hears tab events, `FeatureHost::Cue` from other features (`download`, `error`, `bookmark`; every feature gets
+  `Feature::OnCue`) and the sidebar's `sounds.play` (clicks, menus via `ui/src/lib/dismiss.ts`, error toasts), decides
+  and rate limits them on the UI thread (CEF-free `core/sfx_model`, `core/sfx_gate`) and synthesizes them natively
+  (`core/sfx_synth`, the ambient player's DSP blocks) on an audio thread with its own low-latency WASAPI stream and
+  audio session (`core/sfx_player`, `core/sfx_output_*`), separate from the ambient player's. Details:
+  `docs/bridge/sounds.md`; tests: `tests/unit/sounds_*`, `tests/sounds/sounds_e2e.ps1`.
 - `--veyra-alloy-tabs` switches tabs to Alloy style (fallback; permission requests are then auto-denied).
 - `--veyra-self-test` runs a scripted open/switch/close/resize, DevTools/zoom, error page (UI-040) and crashed-tab, then quit sequence and logs `SELFTEST â€¦ PASS|FAIL` lines.
 - Vertical tabs on the **left** (VT-001); right-side tool panels (SB-010) come later.
