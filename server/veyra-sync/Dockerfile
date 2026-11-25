@@ -8,10 +8,12 @@ ARG TARGETOS
 ARG TARGETARCH
 ARG VERSION=dev
 WORKDIR /src
-COPY go.mod go.sum ./
-RUN go mod download && go mod verify
 COPY . .
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+# Module and build caches are cache mounts (shared between builds, not stored in image layers: the mini
+# PC's root disk is small). Modules are checked against go.sum while downloading.
+RUN --mount=type=cache,id=veyra-sync-gomod,target=/go/pkg/mod \
+    --mount=type=cache,id=veyra-sync-gobuild-$TARGETARCH,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOFLAGS=-mod=readonly \
     go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=${VERSION}" -o /out/veyra-sync ./cmd/veyra-sync
 
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
