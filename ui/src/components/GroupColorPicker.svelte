@@ -7,7 +7,8 @@
   // Keyboard: the swatches are one radio group (arrows move and choose, one tab stop); the sliders take arrows.
   // (No bind:value, actions or untrack here: their runtime helpers would land in the sidebar's eager chunk.)
   import { send } from '../lib/store.svelte';
-  import { groupColorCss, isCustomColor, paintGroupColors } from '../lib/groupColor';
+  import { isCustomColor, paintGroupColors } from '../lib/groupColor';
+  import { groupColorCss } from '../lib/groupColorCss';
   import { GROUP_COLORS, type GroupColor, type TabGroup } from '../lib/types';
 
   let { group }: { group: TabGroup } = $props();

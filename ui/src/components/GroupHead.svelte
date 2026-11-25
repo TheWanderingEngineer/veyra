@@ -123,6 +123,14 @@
      its slice: the tint of the group color (--gt), the rail (--rail: an inset shadow, so it follows the rounded
      corners), the corners of one rounded outline; a tab row also fills the 2 px grid gap above it. Rows keep the
      list's 32 px pitch (tabDrag.ts); their tab is an inset pill inside the band. --g: lib/groupColor.ts. */
+  /* A custom color (--gx, lib/groupColor.ts): its hue, chroma capped, the theme's lightness (same formula as
+     lib/groupColorCss.ts; at least 4.5:1 against --group-on like the palette). An inline --g (a preview) wins. */
+  :global([data-gc^='#']) {
+    --g: light-dark(
+      oklch(from var(--gx) clamp(0.4, l, 0.52) min(c, 0.19) h),
+      oklch(from var(--gx) clamp(0.8, l, 0.86) min(c, 0.13) h)
+    );
+  }
   :global(.row.grp) {
     --gt: light-dark(color-mix(in oklab, var(--g) 10%, transparent), color-mix(in oklab, var(--g) 15%, transparent));
     --rail: inset 3px 0 0 var(--g);

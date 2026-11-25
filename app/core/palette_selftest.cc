@@ -234,7 +234,11 @@ void VeyraWindow::RunPaletteTestStep(int step) {
         next(2, 250);
         return;
       }
-      Check("second-window-tabs", loaded, "polls=" + std::to_string(t.polls));
+      std::string titles;
+      for (const TabInfo& info : profile_->host().AllTabs()) {
+        titles += " [" + std::to_string(info.window_id) + "] " + info.title;
+      }
+      Check("second-window-tabs", loaded, "polls=" + std::to_string(t.polls) + titles);
       window_->Activate();
       t.tabs_before = open_tabs();
       Check("ctrl-shift-p-consumed", press('P', kMod | EVENTFLAG_SHIFT_DOWN));
