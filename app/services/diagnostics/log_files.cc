@@ -4,6 +4,8 @@
 #include <filesystem>
 #include <system_error>
 
+#include "app/services/util/utf8_path.h"
+
 namespace veyra::diagnostics {
 namespace {
 
@@ -48,27 +50,27 @@ std::string RedactUrl(std::string_view url) {
 }
 
 std::string RotatedLogPath(const std::string& path, int index) {
-  const fs::path p = fs::u8path(path);
+  const fs::path p = veyra::PathFromUtf8(path);
   return Utf8(p.parent_path() /
-              fs::u8path(Utf8(p.stem()) + "." + std::to_string(index) + Utf8(p.extension())));
+              veyra::PathFromUtf8(Utf8(p.stem()) + "." + std::to_string(index) + Utf8(p.extension())));
 }
 
 bool RotateLogFile(const std::string& path, uint64_t max_bytes, int keep) {
   std::error_code ec;
-  const fs::path current = fs::u8path(path);
+  const fs::path current = veyra::PathFromUtf8(path);
   const uint64_t size = fs::file_size(current, ec);
   if (ec || size < max_bytes || keep < 1) return false;
   // Move the live file first: if it is in use, nothing else changes.
-  const fs::path staged = fs::u8path(path + ".rotating");
+  const fs::path staged = veyra::PathFromUtf8(path + ".rotating");
   fs::remove(staged, ec);
   fs::rename(current, staged, ec);
   if (ec) return false;
-  fs::remove(fs::u8path(RotatedLogPath(path, keep)), ec);
+  fs::remove(veyra::PathFromUtf8(RotatedLogPath(path, keep)), ec);
   for (int i = keep - 1; i >= 1; --i) {
-    const fs::path from = fs::u8path(RotatedLogPath(path, i));
-    if (fs::exists(from, ec)) fs::rename(from, fs::u8path(RotatedLogPath(path, i + 1)), ec);
+    const fs::path from = veyra::PathFromUtf8(RotatedLogPath(path, i));
+    if (fs::exists(from, ec)) fs::rename(from, veyra::PathFromUtf8(RotatedLogPath(path, i + 1)), ec);
   }
-  fs::rename(staged, fs::u8path(RotatedLogPath(path, 1)), ec);
+  fs::rename(staged, veyra::PathFromUtf8(RotatedLogPath(path, 1)), ec);
   return !ec;
 }
 
@@ -76,7 +78,7 @@ uint64_t LogFilesSize(const std::string& path, int keep) {
   uint64_t total = 0;
   std::error_code ec;
   for (int i = 0; i <= keep; ++i) {
-    const uint64_t size = fs::file_size(fs::u8path(i == 0 ? path : RotatedLogPath(path, i)), ec);
+    const uint64_t size = fs::file_size(veyra::PathFromUtf8(i == 0 ? path : RotatedLogPath(path, i)), ec);
     if (!ec) total += size;
   }
   return total;

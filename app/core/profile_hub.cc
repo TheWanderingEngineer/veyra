@@ -12,6 +12,7 @@
 #include "app/core/settings.h"
 #include "app/core/ui_scheme.h"
 #include "app/core/veyra_window.h"
+#include "app/services/util/utf8_path.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_request_context_handler.h"
@@ -181,7 +182,7 @@ void ProfileHub::Init(const std::string& root) {
   } else {
     const std::string dir = root_ + kSep + "Veyra";
     std::error_code ec;
-    std::filesystem::create_directories(std::filesystem::u8path(dir), ec);
+    std::filesystem::create_directories(veyra::PathFromUtf8(dir), ec);
     store_.Load(dir + kSep + "profiles.db", NowMs());
     if (store_.recovered_from_corruption()) {
       LOG(ERROR) << "profiles: profiles.db was unreadable; started a new list "
@@ -225,7 +226,7 @@ BrowserProfile* ProfileHub::EnsureLoaded(int64_t id) {
     if (root_.empty()) return nullptr;
     p->cache_path_ = root_ + kSep + entry->dir;
     std::error_code ec;
-    std::filesystem::create_directories(std::filesystem::u8path(p->cache_path_), ec);
+    std::filesystem::create_directories(veyra::PathFromUtf8(p->cache_path_), ec);
     CleanChromiumProfileFiles(p->cache_path_);
     CefRequestContextSettings settings;
     CefString(&settings.cache_path) = p->cache_path_;
@@ -242,7 +243,7 @@ BrowserProfile* ProfileHub::EnsureLoaded(int64_t id) {
   p->prefs_ = std::make_unique<prefs::Prefs>();
   if (const std::string data = p->data_dir(); !data.empty()) {
     std::error_code ec;
-    std::filesystem::create_directories(std::filesystem::u8path(data), ec);
+    std::filesystem::create_directories(veyra::PathFromUtf8(data), ec);
     p->prefs_->Load(data + "/prefs.db");
   }
   perf::Mark("prefs_loaded");
@@ -356,7 +357,7 @@ void ProfileHub::RemoveDirectoryLater(const std::string& dir, int attempt) {
               base::BindOnce(
                   [](std::string path, std::string dir, int attempt) {
                     std::error_code ec;
-                    const std::filesystem::path p = std::filesystem::u8path(path);
+                    const std::filesystem::path p = veyra::PathFromUtf8(path);
                     if (std::filesystem::exists(p, ec)) std::filesystem::remove_all(p, ec);
                     const std::string why = ec ? ec.message() : std::string();
                     const bool gone = !std::filesystem::exists(p, ec);
@@ -537,7 +538,7 @@ void ProfileHub::HandleCommand(const std::string& cmd,
         [root](const std::string& dir) {
           std::error_code ec;
           return !root.empty() &&
-                 std::filesystem::exists(std::filesystem::u8path(root + kSep + dir), ec);
+                 std::filesystem::exists(veyra::PathFromUtf8(root + kSep + dir), ec);
         },
         &created);
     if (error != profiles::Error::kNone) {

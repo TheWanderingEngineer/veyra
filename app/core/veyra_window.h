@@ -527,6 +527,10 @@ class VeyraWindow : public CefWindowDelegate,
   bool OnKeyEvent(CefRefPtr<CefBrowser> browser,
                   const CefKeyEvent& event,
                   CefEventHandle os_event) override;
+  // CefWindowDelegate::OnKeyEvent(window, event) has the same name; keep it
+  // visible (not overridden: keys are handled per browser) so clang's
+  // -Woverloaded-virtual does not flag the override above as hiding it.
+  using CefWindowDelegate::OnKeyEvent;
   // CefWindowDelegate: keeps the layout right after entering/leaving full
   // screen by other means than F11.
   void OnWindowFullscreenTransition(CefRefPtr<CefWindow> window,

@@ -54,6 +54,7 @@
 #include "app/services/db/db_worker.h"
 #include "app/services/db/health.h"
 #include "app/services/db/recovery.h"
+#include "app/services/util/utf8_path.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_command_line.h"
@@ -309,8 +310,8 @@ void VeyraWindow::RunReliabilityTestStep(int step) {
         for (int day = 1; day <= 8; ++day) {
           const int64_t old_ms = (1767225600LL + day * 86400LL) * 1000;  // Jan 2026.
           std::error_code ec;
-          fs::copy_file(fs::u8path(existing.front().path),
-                        fs::u8path(db::BackupDirFor(history) + "/" +
+          fs::copy_file(veyra::PathFromUtf8(existing.front().path),
+                        veyra::PathFromUtf8(db::BackupDirFor(history) + "/" +
                                    db::BackupFileName("history", old_ms)),
                         fs::copy_options::overwrite_existing, ec);
           if (!ec) ++seeded;
@@ -606,7 +607,7 @@ void VeyraWindow::RunReliabilityTestStep(int step) {
       int damaged = 0;
       std::error_code ec;
       for (const auto& e : fs::directory_iterator(
-               fs::u8path(db::BackupDirFor(data_dir + "/bookmarks.db") + "/" + db::kDamagedDirName), ec)) {
+               veyra::PathFromUtf8(db::BackupDirFor(data_dir + "/bookmarks.db") + "/" + db::kDamagedDirName), ec)) {
         if (Utf8(e.path().filename()).rfind("bookmarks-", 0) == 0) ++damaged;
       }
       Check("damaged-kept", damaged >= 1);

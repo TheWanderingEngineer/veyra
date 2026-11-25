@@ -5,6 +5,8 @@
 #include <fstream>
 #include <system_error>
 
+#include "app/services/util/utf8_path.h"
+
 namespace veyra {
 namespace {
 
@@ -125,7 +127,7 @@ std::vector<std::string> FindToken(const std::filesystem::path& root,
                                    const std::vector<std::string>& exclude) {
   std::vector<std::string> hits;
   for (const auto& [rel, stamp] : SnapshotDirectory(root, exclude)) {
-    if (FileContainsToken(root / std::filesystem::u8path(rel), token)) {
+    if (FileContainsToken(root / veyra::PathFromUtf8(rel), token)) {
       hits.push_back(rel);
     }
   }

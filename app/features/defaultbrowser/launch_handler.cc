@@ -13,6 +13,7 @@
 #include "app/features/defaultbrowser/defaultbrowser.h"
 #include "app/platform/shell_integration.h"
 #include "app/platform/update_platform.h"
+#include "app/services/util/utf8_path.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
 #include "include/wrapper/cef_closure_task.h"
@@ -30,7 +31,7 @@ std::string Utf8(const fs::path& p) {
 
 bool PathExists(const std::string& path) {
   std::error_code ec;
-  return fs::exists(fs::u8path(path), ec);
+  return fs::exists(veyra::PathFromUtf8(path), ec);
 }
 
 // The switches and positional arguments of |cl| before "--single-argument",
@@ -223,7 +224,7 @@ std::string InstalledLauncherPath() {
   const std::string exe = platform::ExecutablePath();
   if (exe.empty()) return {};
   std::error_code ec;
-  const fs::path app = fs::u8path(exe).parent_path().parent_path();
+  const fs::path app = veyra::PathFromUtf8(exe).parent_path().parent_path();
   const fs::path root = app.parent_path();
   if (Utf8(app.filename()) != "app" || !fs::is_regular_file(root / "install.state", ec)) return {};
   return Utf8(root / "veyra.exe");

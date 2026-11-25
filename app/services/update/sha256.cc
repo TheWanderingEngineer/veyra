@@ -6,6 +6,8 @@
 #include <filesystem>
 #include <vector>
 
+#include "app/services/util/utf8_path.h"
+
 namespace veyra::update {
 namespace {
 
@@ -123,7 +125,7 @@ Sha256Digest Sha256Of(std::string_view data) {
 
 bool Sha256File(const std::string& path, Sha256Digest* out, uint64_t* size) {
 #if defined(_WIN32)
-  FILE* f = _wfopen(std::filesystem::u8path(path).c_str(), L"rb");
+  FILE* f = _wfopen(veyra::PathFromUtf8(path).c_str(), L"rb");
 #else
   FILE* f = std::fopen(path.c_str(), "rb");
 #endif

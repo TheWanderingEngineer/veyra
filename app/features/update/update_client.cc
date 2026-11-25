@@ -11,6 +11,7 @@
 #include "app/services/update/install_state.h"
 #include "app/services/update/package.h"
 #include "app/services/update/version.h"
+#include "app/services/util/utf8_path.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_command_line.h"
@@ -149,7 +150,7 @@ void UpdateClient::Init() {
   // A build folder (out\...\app\Release) never matches (folder name and
   // install.state), so development builds stay update-free.
   std::error_code ec;
-  const fs::path exe_dir = fs::u8path(exe).parent_path();
+  const fs::path exe_dir = veyra::PathFromUtf8(exe).parent_path();
   const fs::path root = exe_dir.parent_path().parent_path();
   installed_ = supported_ && !exe.empty() &&
                Utf8Path(exe_dir.filename()) == running_version_ &&
@@ -192,7 +193,7 @@ void UpdateClient::Init() {
   CefRefPtr<CefRequestContext> global = CefRequestContext::GetGlobalContext();
   const std::string cache = global ? global->GetCachePath().ToString() : std::string();
   if (!cache.empty()) {
-    const fs::path dir = fs::u8path(cache).parent_path() / "Veyra";
+    const fs::path dir = veyra::PathFromUtf8(cache).parent_path() / "Veyra";
     fs::create_directories(dir, ec);
     state_path_ = Utf8Path(dir / "update.state");
   }
@@ -285,7 +286,7 @@ void UpdateClient::Stop() {
     std::fclose(part_file_);
     part_file_ = nullptr;
     std::error_code ec;
-    fs::remove(fs::u8path(part_path_), ec);
+    fs::remove(veyra::PathFromUtf8(part_path_), ec);
   }
   if (phase_ == Phase::kChecking || phase_ == Phase::kDownloading) {
     phase_ = ready_ ? Phase::kReady : Phase::kIdle;
@@ -383,7 +384,7 @@ void UpdateClient::OnManifest(int status, const std::string& body, const std::st
 
 void UpdateClient::StartDownload(const update::Manifest& m) {
   std::error_code ec;
-  const fs::path staging = fs::u8path(install_root_) / update::kStagingDir;
+  const fs::path staging = veyra::PathFromUtf8(install_root_) / update::kStagingDir;
   fs::create_directories(staging, ec);
   part_path_ = Utf8Path(staging / (m.package.file + ".part"));
   part_file_ = update::OpenFileUtf8(part_path_, "wb");
@@ -427,7 +428,7 @@ void UpdateClient::OnDownloadDone(int status, const std::string& error) {
   std::error_code ec;
   const update::Manifest m = *downloading_;
   auto discard = [&](const std::string& why) {
-    fs::remove(fs::u8path(part_path_), ec);
+    fs::remove(veyra::PathFromUtf8(part_path_), ec);
     LOG(ERROR) << "update: package rejected: " << why;
     Fail(why);
   };
@@ -455,7 +456,7 @@ void UpdateClient::OnDownloadDone(int status, const std::string& error) {
       [](std::string root, std::string zip, std::string version, std::string manifest,
          int generation) {
         std::error_code ec;
-        const fs::path app = fs::u8path(root) / update::kAppDir;
+        const fs::path app = veyra::PathFromUtf8(root) / update::kAppDir;
         const fs::path dest = app / version;
         fs::path partial = dest;
         partial += ".partial";
@@ -479,14 +480,14 @@ void UpdateClient::OnDownloadDone(int status, const std::string& error) {
         // this version; the pending file is written last: it is what makes
         // the launcher switch.
         if (error.empty() &&
-            (!update::WriteFileAtomically(Utf8Path(fs::u8path(root) / update::kStagingDir /
+            (!update::WriteFileAtomically(Utf8Path(veyra::PathFromUtf8(root) / update::kStagingDir /
                                                    kStagedManifest),
                                           manifest) ||
-             !update::WriteFileAtomically(Utf8Path(fs::u8path(root) / update::kPendingFile),
+             !update::WriteFileAtomically(Utf8Path(veyra::PathFromUtf8(root) / update::kPendingFile),
                                           update::SerializePending(version)))) {
           error = "cannot mark the update as ready";
         }
-        fs::remove(fs::u8path(zip), ec);
+        fs::remove(veyra::PathFromUtf8(zip), ec);
         CefPostTask(TID_UI, base::BindOnce(
                                 [](int generation, bool ok, std::string error) {
                                   UpdateClient& c = UpdateClient::Get();
@@ -539,7 +540,7 @@ void UpdateClient::Fail(const std::string& error) {
 
 void UpdateClient::LoadStaged() {
   std::string pending;
-  if (!update::ReadSmallFile(Utf8Path(fs::u8path(install_root_) / update::kPendingFile), &pending,
+  if (!update::ReadSmallFile(Utf8Path(veyra::PathFromUtf8(install_root_) / update::kPendingFile), &pending,
                              1024)) {
     return;
   }
@@ -548,7 +549,7 @@ void UpdateClient::LoadStaged() {
   const auto staged = version ? update::ParseVersion(*version) : std::nullopt;
   if (!staged || !running || !(*staged > *running)) return;
   std::string manifest;
-  update::ReadSmallFile(Utf8Path(fs::u8path(install_root_) / update::kStagingDir / kStagedManifest),
+  update::ReadSmallFile(Utf8Path(veyra::PathFromUtf8(install_root_) / update::kStagingDir / kStagedManifest),
                         &manifest, update::kMaxManifestBytes);
   Release r;
   r.version = *version;
@@ -569,7 +570,7 @@ void UpdateClient::MarkHealthy() {
   if (!installed_ || healthy_written_) return;
   healthy_written_ = true;
   std::error_code ec;
-  const fs::path dir = fs::u8path(install_root_) / update::kHealthDir;
+  const fs::path dir = veyra::PathFromUtf8(install_root_) / update::kHealthDir;
   fs::create_directories(dir, ec);
   if (update::WriteFileAtomically(Utf8Path(dir / running_version_), "ok\n")) {
     LOG(WARNING) << "update: " << running_version_ << " marked healthy";
@@ -602,7 +603,7 @@ bool UpdateClient::Restart(std::string* why) {
     const std::string value = value_cef.ToString();
     args.push_back("--" + name + (value.empty() ? "" : "=" + value));
   }
-  const std::string launcher = Utf8Path(fs::u8path(install_root_) / "veyra.exe");
+  const std::string launcher = Utf8Path(veyra::PathFromUtf8(install_root_) / "veyra.exe");
   if (!platform::LaunchDetached(launcher, args, install_root_)) {
     *why = "Cannot start the Veyra launcher";
     return false;

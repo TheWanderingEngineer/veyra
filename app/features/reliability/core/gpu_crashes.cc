@@ -6,6 +6,8 @@
 #include <sstream>
 #include <system_error>
 
+#include "app/services/util/utf8_path.h"
+
 namespace veyra::reliability {
 
 namespace fs = std::filesystem;
@@ -64,7 +66,7 @@ std::string SerializeHardwareAcceleration(bool enabled) {
 
 bool ReadHardwareAccelerationEnabled(const std::string& user_data_root) {
   if (user_data_root.empty()) return true;
-  std::ifstream in(fs::u8path(GpuSettingsPath(user_data_root)), std::ios::binary);
+  std::ifstream in(veyra::PathFromUtf8(GpuSettingsPath(user_data_root)), std::ios::binary);
   if (!in) return true;
   std::stringstream text;
   text << in.rdbuf();
@@ -73,14 +75,14 @@ bool ReadHardwareAccelerationEnabled(const std::string& user_data_root) {
 
 bool WriteHardwareAccelerationEnabled(const std::string& user_data_root, bool enabled) {
   if (user_data_root.empty()) return false;
-  const fs::path path = fs::u8path(GpuSettingsPath(user_data_root));
+  const fs::path path = veyra::PathFromUtf8(GpuSettingsPath(user_data_root));
   std::error_code ec;
   if (enabled) {
     fs::remove(path, ec);  // The default needs no file.
     return !ec && !fs::exists(path, ec);
   }
   fs::create_directories(path.parent_path(), ec);
-  const fs::path temp = fs::u8path(GpuSettingsPath(user_data_root) + ".tmp");
+  const fs::path temp = veyra::PathFromUtf8(GpuSettingsPath(user_data_root) + ".tmp");
   {
     std::ofstream out(temp, std::ios::binary | std::ios::trunc);
     out << SerializeHardwareAcceleration(enabled);

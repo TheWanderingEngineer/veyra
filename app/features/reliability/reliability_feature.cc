@@ -24,6 +24,7 @@
 #include "app/platform/paths.h"
 #include "app/services/db/database.h"
 #include "app/services/diagnostics/log_files.h"
+#include "app/services/util/utf8_path.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_command_line.h"
@@ -64,7 +65,7 @@ std::string Utf8(const fs::path& path) {
 
 std::string Normalize(std::string path) { return db::HealthRegistry::Normalize(path); }
 
-std::string FileName(const std::string& path) { return Utf8(fs::u8path(path).filename()); }
+std::string FileName(const std::string& path) { return Utf8(veyra::PathFromUtf8(path).filename()); }
 
 }  // namespace
 
@@ -81,7 +82,7 @@ struct ReliabilityFeature::Shared {
   std::string StatePath() const { return db::BackupDirFor(data_dir + "/x.db") + "/" + kStateFile; }
 
   reliability::State ReadState() const {
-    std::ifstream in(fs::u8path(StatePath()), std::ios::binary);
+    std::ifstream in(veyra::PathFromUtf8(StatePath()), std::ios::binary);
     std::stringstream text;
     text << in.rdbuf();
     return reliability::ParseState(text.str());
@@ -89,9 +90,9 @@ struct ReliabilityFeature::Shared {
 
   void WriteState(const reliability::State& state) const {
     std::error_code ec;
-    const fs::path path = fs::u8path(StatePath());
+    const fs::path path = veyra::PathFromUtf8(StatePath());
     fs::create_directories(path.parent_path(), ec);
-    const fs::path temp = fs::u8path(StatePath() + ".tmp");
+    const fs::path temp = veyra::PathFromUtf8(StatePath() + ".tmp");
     {
       std::ofstream out(temp, std::ios::binary | std::ios::trunc);
       out << reliability::SerializeState(state);
@@ -103,7 +104,7 @@ struct ReliabilityFeature::Shared {
   std::vector<std::string> Databases() const {
     std::vector<std::string> out;
     std::error_code ec;
-    for (const auto& entry : fs::directory_iterator(fs::u8path(data_dir), ec)) {
+    for (const auto& entry : fs::directory_iterator(veyra::PathFromUtf8(data_dir), ec)) {
       std::error_code fec;
       const std::string name = Utf8(entry.path().filename());
       if (entry.is_regular_file(fec) && reliability::IsProtectedDatabaseName(name)) {
@@ -112,7 +113,7 @@ struct ReliabilityFeature::Shared {
     }
     std::sort(out.begin(), out.end());
     std::error_code pec;
-    if (!profiles_db.empty() && fs::exists(fs::u8path(profiles_db), pec)) out.push_back(profiles_db);
+    if (!profiles_db.empty() && fs::exists(veyra::PathFromUtf8(profiles_db), pec)) out.push_back(profiles_db);
     return out;
   }
 
@@ -147,12 +148,12 @@ struct ReliabilityFeature::Shared {
     const int64_t newest = backups.empty() ? 0 : backups.front().time_ms;
     if (!force && !reliability::BackupDue(now, newest)) return;
     std::error_code ec;
-    const uint64_t size = fs::file_size(fs::u8path(path), ec);
+    const uint64_t size = fs::file_size(veyra::PathFromUtf8(path), ec);
     if (size > reliability::kMaxBackupBytes) {
       last_backup_problem = FileName(path) + " is too large to back up";
       return;
     }
-    const fs::space_info space = fs::space(fs::u8path(data_dir), ec);
+    const fs::space_info space = fs::space(veyra::PathFromUtf8(data_dir), ec);
     if (!ec && !reliability::EnoughSpaceForBackup(space.available, size)) {
       last_backup_problem = "not enough free disk space for a backup";
       LOG(WARNING) << "reliability: skipped the backup of " << FileName(path)
@@ -176,7 +177,7 @@ struct ReliabilityFeature::Shared {
       r.file = FileName(path);
       r.stem = db::DbStem(path);
       std::error_code ec;
-      r.size = fs::file_size(fs::u8path(path), ec);
+      r.size = fs::file_size(veyra::PathFromUtf8(path), ec);
       r.backups = db::ListBackups(path);
       r.pending_restore = db::HasPendingRestore(path);
       if (auto it = check_problems.find(path); it != check_problems.end()) {
@@ -188,7 +189,7 @@ struct ReliabilityFeature::Shared {
     // completed/pending folders (macOS): count every .dmp below the folder.
     std::error_code ec;
     if (!crash_dir.empty()) {
-      for (auto it = fs::recursive_directory_iterator(fs::u8path(crash_dir), ec);
+      for (auto it = fs::recursive_directory_iterator(veyra::PathFromUtf8(crash_dir), ec);
            !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
         std::error_code fec;
         if (!it->is_regular_file(fec) ||
@@ -221,7 +222,7 @@ void ReliabilityFeature::Start(FeatureHost& host) {
   if (dir.empty()) return;  // Nothing on disk to protect.
   data_dir_ = Normalize(dir);
   // <root>/<profile dir>/Veyra -> <root>.
-  const fs::path profile_dir = fs::u8path(data_dir_).parent_path();
+  const fs::path profile_dir = veyra::PathFromUtf8(data_dir_).parent_path();
   root_ = Normalize(Utf8(profile_dir.parent_path()));
   if (Utf8(profile_dir.filename()) == "Default") profiles_db_ = root_ + "/Veyra/profiles.db";
   // Without crash_reporter.cfg there is no Crashpad folder of this run; the
@@ -666,7 +667,7 @@ void ReliabilityFeature::HandleCommand(const BridgeRequest& request, BridgeCallb
       std::string error = "no such backup";
       bool ok = false;
       std::error_code ec;
-      if (fs::exists(fs::u8path(path), ec)) {
+      if (fs::exists(veyra::PathFromUtf8(path), ec)) {
         for (const db::BackupFile& b : db::ListBackups(path)) {
           if (b.name == backup) {
             ok = db::ScheduleRestore(path, b.path, &error);
@@ -730,7 +731,7 @@ void ReliabilityFeature::HandleCommand(const BridgeRequest& request, BridgeCallb
     const bool open = !test_mode_;
     worker_->Post([target, reveal, open, callback](db::Database&) {
       std::error_code ec;
-      if (!reveal) fs::create_directories(fs::u8path(target), ec);
+      if (!reveal) fs::create_directories(veyra::PathFromUtf8(target), ec);
       const bool ok = !open || (reveal ? platform::RevealFile(target) : platform::OpenFolder(target));
       PostToUi([callback, ok] {
         ok ? ReplyOk(callback) : ReplyError(callback, 500, "cannot open the folder");

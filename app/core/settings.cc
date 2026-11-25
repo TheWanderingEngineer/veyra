@@ -8,6 +8,7 @@
 #include "app/platform/paths.h"
 #include "app/platform/shell_integration.h"
 #include "app/services/diagnostics/log_files.h"
+#include "app/services/util/utf8_path.h"
 #include "veyra_build_config.h"
 
 namespace veyra {
@@ -23,7 +24,7 @@ const std::string& RunUserDataRoot() { return RootOfRun(); }
 
 void CleanChromiumProfileFiles(const std::string& profile_dir) {
   if (profile_dir.empty()) return;
-  const std::filesystem::path dir = std::filesystem::u8path(profile_dir);
+  const std::filesystem::path dir = veyra::PathFromUtf8(profile_dir);
   std::error_code ec;
   // Chromium's own session restore re-creates every tab browser of the last
   // run as a stray window (they pile up as duplicate tabs). Veyra restores
@@ -61,7 +62,7 @@ void ConfigureCefSettings(CefSettings& settings,
     {
       std::error_code ec;
       const std::filesystem::path abs =
-          std::filesystem::absolute(std::filesystem::u8path(root), ec);
+          std::filesystem::absolute(veyra::PathFromUtf8(root), ec);
       if (!ec) {
         const std::u8string s = abs.lexically_normal().u8string();
         root.assign(s.begin(), s.end());

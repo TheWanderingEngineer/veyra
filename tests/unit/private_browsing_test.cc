@@ -1,6 +1,7 @@
 // Covers: INC-001 (disk check helpers), INC-003 (private marker, title)
 
 #include "app/core/private_browsing.h"
+#include "app/services/util/utf8_path.h"
 
 #include <chrono>
 #include <filesystem>
@@ -29,7 +30,7 @@ class TempDir {
   }
   const fs::path& path() const { return path_; }
   void Write(const std::string& rel, const std::string& bytes) const {
-    const fs::path p = path_ / fs::u8path(rel);
+    const fs::path p = path_ / veyra::PathFromUtf8(rel);
     fs::create_directories(p.parent_path());
     std::ofstream(p, std::ios::binary | std::ios::trunc) << bytes;
   }

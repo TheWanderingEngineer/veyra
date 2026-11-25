@@ -8,12 +8,14 @@
 
 #include "miniz.h"
 
+#include "app/services/util/utf8_path.h"
+
 namespace veyra::update {
 namespace {
 
 namespace fs = std::filesystem;
 
-fs::path U8(const std::string& p) { return fs::u8path(p); }
+fs::path U8(const std::string& p) { return veyra::PathFromUtf8(p); }
 
 FILE* OpenFile(const fs::path& path, const char* mode) {
 #if defined(_WIN32)

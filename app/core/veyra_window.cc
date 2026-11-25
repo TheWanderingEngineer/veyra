@@ -23,6 +23,7 @@
 #include "app/core/url_input.h"
 #include "app/core/veyra_app.h"
 #include "app/services/prefs/prefs.h"
+#include "app/services/util/utf8_path.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_app.h"
 #include "include/cef_command_line.h"
@@ -1004,7 +1005,7 @@ void VeyraWindow::RunPrivateTestStep(int step) {
         next(9, 0);
         return;
       }
-      t.root = std::filesystem::u8path(profile_dir_).parent_path();
+      t.root = veyra::PathFromUtf8(profile_dir_).parent_path();
       t.before = SnapshotDirectory(t.root, PrivateTestExcludes());
       t.local_state_before = ReadFlatJson(t.root / "Local State");
       LOG(WARNING) << "PRIVATETEST snapshot before: " << t.before.size()
@@ -2379,7 +2380,7 @@ class WindowFeatureHost : public FeatureHost {
     const std::string dir = profile_->data_dir();
     if (dir.empty()) return {};
     std::error_code ec;
-    std::filesystem::create_directories(std::filesystem::u8path(dir), ec);
+    std::filesystem::create_directories(veyra::PathFromUtf8(dir), ec);
     // REL-007: no path (it names the Windows user).
     if (ec) LOG(ERROR) << "Cannot create the profile data folder: " << ec.message();
     return dir;

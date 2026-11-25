@@ -29,6 +29,7 @@
 
 #include <bcrypt.h>
 #else
+#include <sys/random.h>  // getentropy (macOS declares it here, not in unistd.h)
 #include <unistd.h>
 #endif
 
@@ -39,6 +40,7 @@
 #include "app/services/update/sha256.h"
 #include "app/services/update/version.h"
 #include "app/services/update/win_args.h"
+#include "app/services/util/utf8_path.h"
 #include "veyra_build_config.h"
 
 namespace {
@@ -111,7 +113,7 @@ int Keygen(const std::vector<std::string>& args) {
   const std::string public_path = Opt(args, "public");
   if (secret_path.empty() || public_path.empty()) return Usage();
   std::error_code ec;
-  if (fs::exists(fs::u8path(secret_path), ec) && !Flag(args, "force")) {
+  if (fs::exists(veyra::PathFromUtf8(secret_path), ec) && !Flag(args, "force")) {
     return Fail(secret_path + " exists; refusing to overwrite a signing key (use --force)");
   }
   SecretSeed seed;
@@ -168,7 +170,7 @@ int MakeManifest(const std::vector<std::string>& args) {
   Sha256Digest d;
   uint64_t size = 0;
   if (!Sha256File(pkg, &d, &size)) return Fail("cannot read " + pkg);
-  m.package.file = Utf8Path(fs::u8path(pkg).filename());
+  m.package.file = Utf8Path(veyra::PathFromUtf8(pkg).filename());
   if (!IsValidPackageFileName(m.package.file)) return Fail("bad package file name " + m.package.file);
   m.package.size = static_cast<int64_t>(size);
   m.package.sha256 = ToHex(d);

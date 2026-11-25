@@ -28,6 +28,7 @@
 #include "app/services/update/sha256.h"
 #include "app/services/update/version.h"
 #include "app/services/update/win_args.h"
+#include "app/services/util/utf8_path.h"
 
 namespace veyra::launcher {
 namespace {
@@ -48,7 +49,7 @@ std::string OrDefault(const std::vector<std::string>& args, const char* name,
 
 // SHA-256 of |size| bytes of |path| starting at |offset|.
 bool HashRange(const std::string& path, uint64_t offset, uint64_t size, std::string* hex) {
-  FILE* f = _wfopen(fs::u8path(path).c_str(), L"rb");
+  FILE* f = _wfopen(veyra::PathFromUtf8(path).c_str(), L"rb");
   if (!f) return false;
   if (_fseeki64(f, static_cast<int64_t>(offset), SEEK_SET) != 0) {
     std::fclose(f);
@@ -73,9 +74,9 @@ bool HashRange(const std::string& path, uint64_t offset, uint64_t size, std::str
 // Copies the first |size| bytes of |src| (the launcher part of the setup
 // executable) to |dst| via a temporary file.
 bool CopyPrefix(const std::string& src, uint64_t size, const std::string& dst) {
-  FILE* in = _wfopen(fs::u8path(src).c_str(), L"rb");
+  FILE* in = _wfopen(veyra::PathFromUtf8(src).c_str(), L"rb");
   if (!in) return false;
-  const fs::path tmp = fs::u8path(dst + ".new");
+  const fs::path tmp = veyra::PathFromUtf8(dst + ".new");
   FILE* out = _wfopen(tmp.c_str(), L"wb");
   if (!out) {
     std::fclose(in);
@@ -95,7 +96,7 @@ bool CopyPrefix(const std::string& src, uint64_t size, const std::string& dst) {
   std::error_code ec;
   // The old launcher may be starting up this very moment: retry briefly.
   for (int i = 0; ok && i < 20; ++i) {
-    fs::rename(tmp, fs::u8path(dst), ec);
+    fs::rename(tmp, veyra::PathFromUtf8(dst), ec);
     if (!ec) return true;
     Sleep(250);
   }
@@ -190,7 +191,7 @@ bool WriteUninstallEntry(const std::string& subkey, const std::string& root,
   ok = SetDword(key, L"NoModify", 1) && ok;
   ok = SetDword(key, L"NoRepair", 1) && ok;
   ok = SetDword(key, L"EstimatedSize",
-                static_cast<DWORD>(FolderBytes(fs::u8path(root)) / 1024)) && ok;
+                static_cast<DWORD>(FolderBytes(veyra::PathFromUtf8(root)) / 1024)) && ok;
   RegCloseKey(key);
   return ok;
 }
@@ -241,7 +242,7 @@ int RunInstaller(const std::string& self_path, const update::SetupTrailer& t,
   const bool quiet = Quiet(args);
   const std::string root = OrDefault(args, "veyra-install-root", DefaultInstallRoot());
   if (root.empty()) return Fail("", quiet, "Cannot find the folder to install Veyra into.", 10);
-  const fs::path rootp = fs::u8path(root);
+  const fs::path rootp = veyra::PathFromUtf8(root);
 
   // 1. The payload must be exactly what was signed (UPD-002), checked before
   //    anything is written.
@@ -264,7 +265,7 @@ int RunInstaller(const std::string& self_path, const update::SetupTrailer& t,
   if (ec) return Fail("", quiet, "Cannot create " + root + ": " + ec.message(), 11);
   // REL-007: file names only (full paths name the Windows user); the log
   // itself sits in the install root.
-  Log(root, "installing " + t.version + " from " + update::Utf8Path(fs::u8path(self_path).filename()));
+  Log(root, "installing " + t.version + " from " + update::Utf8Path(veyra::PathFromUtf8(self_path).filename()));
 
   // 2. Unpack the version folder (skipped if this version is already there).
   platform::GrantSandboxReadAccess(update::Utf8Path(rootp / update::kAppDir));
@@ -315,7 +316,7 @@ int RunInstaller(const std::string& self_path, const update::SetupTrailer& t,
 
   // 5. Start menu + Apps & features.
   const std::string shortcut_dir = OrDefault(args, "veyra-shortcut-dir", DefaultShortcutDir());
-  fs::create_directories(fs::u8path(shortcut_dir), ec);
+  fs::create_directories(veyra::PathFromUtf8(shortcut_dir), ec);
   if (!CreateShortcut(shortcut_dir + "\\" + kShortcutName, root + "\\veyra.exe", root)) {
     Log(root, "warning: cannot create the Start-menu shortcut");
   }
@@ -349,7 +350,7 @@ int RunInstaller(const std::string& self_path, const update::SetupTrailer& t,
 
 int RunUninstall(const std::string& self_path, const std::vector<std::string>& args) {
   bool quiet = Quiet(args);
-  const fs::path root = fs::u8path(self_path).parent_path();
+  const fs::path root = veyra::PathFromUtf8(self_path).parent_path();
   const std::string root_s = update::Utf8Path(root);
   if (!LooksLikeInstallRoot(root)) {
     return Fail("", quiet, "This copy of Veyra is not installed, so there is nothing to uninstall.", 20);
@@ -375,7 +376,7 @@ int RunUninstall(const std::string& self_path, const std::vector<std::string>& a
   const std::string copy =
       Utf8(temp) + "veyra-uninstall-" + std::to_string(GetCurrentProcessId()) + ".exe";
   std::error_code ec;
-  fs::copy_file(fs::u8path(self_path), fs::u8path(copy), fs::copy_options::overwrite_existing, ec);
+  fs::copy_file(veyra::PathFromUtf8(self_path), veyra::PathFromUtf8(copy), fs::copy_options::overwrite_existing, ec);
   if (ec) return Fail(root_s, quiet, "Cannot prepare the uninstaller: " + ec.message(), 23);
   std::vector<std::string> stage2{"--veyra-uninstall-stage2=" + root_s,
                                   "--veyra-parent-pid=" + std::to_string(GetCurrentProcessId())};
@@ -395,7 +396,7 @@ int RunUninstall(const std::string& self_path, const std::vector<std::string>& a
 
 int RunUninstallStage2(const std::string& self_path, const std::vector<std::string>& args) {
   const bool quiet = Quiet(args);
-  const fs::path root = fs::u8path(update::SwitchValue(args, "veyra-uninstall-stage2"));
+  const fs::path root = veyra::PathFromUtf8(update::SwitchValue(args, "veyra-uninstall-stage2"));
   const int parent = std::atoi(update::SwitchValue(args, "veyra-parent-pid").c_str());
   if (parent > 0) {
     if (HANDLE h = OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(parent))) {
@@ -423,7 +424,7 @@ int RunUninstallStage2(const std::string& self_path, const std::vector<std::stri
     }
     std::error_code ec;
     const std::string shortcut_dir = OrDefault(args, "veyra-shortcut-dir", DefaultShortcutDir());
-    fs::remove(fs::u8path(shortcut_dir + "\\" + kShortcutName), ec);
+    fs::remove(veyra::PathFromUtf8(shortcut_dir + "\\" + kShortcutName), ec);
     // Files may stay locked for a moment after the last process exited.
     for (int i = 0; i < 40; ++i) {
       fs::remove_all(root, ec);
@@ -433,7 +434,7 @@ int RunUninstallStage2(const std::string& self_path, const std::vector<std::stri
     if (fs::exists(root, ec)) code = 31;
     if (update::HasSwitch(args, "delete-user-data")) {
       const std::string data_s = OrDefault(args, "veyra-user-data-dir", DefaultUserDataRoot());
-      const fs::path data = fs::u8path(data_s);
+      const fs::path data = veyra::PathFromUtf8(data_s);
       if (!data_s.empty() && LooksLikeUserDataDir(data)) {
         fs::remove_all(data, ec);
         // %LOCALAPPDATA%\Veyra itself, if nothing else is left in it.

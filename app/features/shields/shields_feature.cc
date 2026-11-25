@@ -11,6 +11,7 @@
 #include "app/features/shields/list_updater.h"
 #include "app/services/prefs/prefs.h"
 #include "app/services/shields/shields_service.h"
+#include "app/services/util/utf8_path.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_command_line.h"
@@ -121,7 +122,7 @@ void ShieldsFeature::Start(FeatureHost& host) {
     // Process-wide folder next to the profiles: <user data root>/Shields.
     std::string data_dir;
     if (!host.DataDir().empty()) {
-      const auto u8 = (std::filesystem::u8path(host.DataDir()).parent_path().parent_path() /
+      const auto u8 = (veyra::PathFromUtf8(host.DataDir()).parent_path().parent_path() /
                        "Shields")
                           .u8string();
       data_dir.assign(u8.begin(), u8.end());

@@ -7,6 +7,7 @@
 #include <system_error>
 
 #include "app/services/db/db_worker.h"
+#include "app/services/util/utf8_path.h"
 
 namespace veyra::profiles {
 namespace {
@@ -237,9 +238,9 @@ bool ProfileStore::Load(const std::string& db_path, int64_t now_ms) {
     const std::string aside = db_path + ".corrupt-" + std::to_string(now_ms);
     std::error_code ec;
     for (const char* suffix : {"", "-wal", "-shm"}) {
-      const std::filesystem::path from = std::filesystem::u8path(db_path + suffix);
+      const std::filesystem::path from = veyra::PathFromUtf8(db_path + suffix);
       if (std::filesystem::exists(from, ec)) {
-        std::filesystem::rename(from, std::filesystem::u8path(aside + suffix), ec);
+        std::filesystem::rename(from, veyra::PathFromUtf8(aside + suffix), ec);
         if (ec) std::filesystem::remove(from, ec);
       }
     }
