@@ -2,7 +2,7 @@
 // loaded inside CEF). Imitates docs/bridge/settings.md and the other features' docs closely enough to exercise
 // the page, including validation errors.
 import { shieldsMock } from '../../lib/shieldsMock';
-import { applyFinish, applyTheme } from '../../lib/theme';
+import { applyTheme } from '../../lib/theme';
 
 type Value = boolean | number | string;
 interface MockPref {
@@ -75,7 +75,20 @@ function searchMock(cmd: string, args: Record<string, unknown>): unknown {
 
 const prefs: Record<string, MockPref> = {
   'appearance.theme': { value: 'system', default: 'system', choices: ['system', 'light', 'dark'], editable: true },
-  'appearance.finish': { value: 'matte', default: 'matte', choices: ['matte', 'glossy'], editable: true },
+  'appearance.finish': { value: 'matte', default: 'matte', choices: ['matte', 'glossy', 'frosted', 'satin', 'paper', 'aurora'], editable: true },
+  // THM-013: each finish's adjustments (defaults of app/features/settings/core/settings_schema.cc).
+  ...Object.fromEntries(
+    Object.entries({
+      matte: { grain: 30, tint: 15, edges: 50, corners: 50 },
+      glossy: { sheen: 70, depth: 60, glass: 50, blur: 50, corners: 60 },
+      frosted: { frost: 60, clarity: 50, tint: 50, grain: 40, corners: 60 },
+      satin: { luster: 55, depth: 45, pearl: 35, corners: 70 },
+      paper: { grain: 55, warmth: 60, lift: 40, corners: 30 },
+      aurora: { glow: 60, hue: 50, glass: 55, corners: 60 },
+    }).flatMap(([f, params]) =>
+      Object.entries(params).map(([p, v]) => [`appearance.${f}.${p}`, { value: v, default: v, editable: true }]),
+    ),
+  ),
   'downloads.askWhere': { value: false, default: false, editable: true },
   'bookmarks.showBar': { value: false, default: false, editable: true },
   'downloads.directory': { value: '', default: '', editable: true },
@@ -104,9 +117,11 @@ function setPref(key: unknown, value: unknown): { key: string; value: Value } {
   if (!p || !p.editable) throw fail(400, 'unknown setting');
   if (typeof value !== typeof p.value) throw fail(400, `${String(key)}: wrong type`);
   if (p.choices && !p.choices.includes(String(value))) throw fail(400, `${String(key)}: not one of the choices`);
+  if (typeof value === 'number' && String(key).startsWith('appearance.') && (value < 0 || value > 100 || !Number.isInteger(value))) {
+    throw fail(400, `${String(key)}: out of range`);
+  }
   p.value = value as Value;
   if (key === 'appearance.theme') applyTheme(value);
-  if (key === 'appearance.finish') applyFinish(value);
   return { key: key as string, value: p.value };
 }
 
@@ -143,7 +158,14 @@ export async function devMock(cmd: string, args: Record<string, unknown>): Promi
       return setPref(args.key, p.default);
     }
     case 'settings.getTheme':
-      return { theme: prefs['appearance.theme']!.value, finish: prefs['appearance.finish']!.value };
+    {
+      const finish = prefs['appearance.finish']!.value;
+      const prefix = `appearance.${finish}.`;
+      const params = Object.fromEntries(
+        Object.entries(prefs).filter(([k]) => k.startsWith(prefix)).map(([k, p]) => [k.slice(prefix.length), p.value]),
+      );
+      return { theme: prefs['appearance.theme']!.value, finish, params };
+    }
     case 'settings.clearBrowsingData':
       return { ok: true, cookiesDeleted: args.cookies ? 12 : undefined };
     case 'session.getStartup':

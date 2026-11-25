@@ -4,11 +4,11 @@
 #include "app/core/private_browsing.h"
 
 #include <algorithm>
-#include <atomic>
 #include <fstream>
 #include <iterator>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string_view>
 
 #include "include/cef_parser.h"
@@ -25,19 +25,28 @@ constexpr char kContentSecurityPolicy[] =
     "img-src 'self' data:; connect-src 'none'; object-src 'none'; "
     "base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
 
-// THM-013: whether the pages of a request context are served with the Glossy
-// finish, by the context's cache path (the in-memory private context: "").
-// The map is only used on the UI thread; each factory keeps its flag and
-// reads it on the IO thread. Never destroyed: factories can outlive statics.
-using FinishFlag = std::shared_ptr<std::atomic<bool>>;
+// THM-013: the finish the pages of a request context are served with, by the
+// context's cache path (the in-memory private context: ""). The map is only
+// used on the UI thread; each factory keeps the state and reads it on the IO
+// thread (under its lock). Never destroyed: factories can outlive statics.
+struct FinishState {
+  std::mutex lock;
+  FinishMarkup markup;
+};
+using FinishFlag = std::shared_ptr<FinishState>;
 
 FinishFlag FinishFlagFor(CefRefPtr<CefRequestContext> context) {
   CEF_REQUIRE_UI_THREAD();
   static auto* const flags = new std::map<std::string, FinishFlag>();
   if (!context) context = CefRequestContext::GetGlobalContext();
   FinishFlag& flag = (*flags)[context ? context->GetCachePath().ToString() : std::string()];
-  if (!flag) flag = std::make_shared<std::atomic<bool>>(false);
+  if (!flag) flag = std::make_shared<FinishState>();
   return flag;
+}
+
+FinishMarkup ReadFinish(const FinishFlag& flag) {
+  std::lock_guard<std::mutex> hold(flag->lock);
+  return flag->markup;
 }
 
 std::string UiResourceRoot() {
@@ -129,11 +138,11 @@ static_assert(kTransitionLink == TT_LINK && kTransitionExplicit == TT_EXPLICIT &
 class UiSchemeHandlerFactory : public CefSchemeHandlerFactory {
  public:
   UiSchemeHandlerFactory(std::string root, std::string host, bool mark_private,
-                         FinishFlag glossy)
+                         FinishFlag finish)
       : root_(std::move(root)),
         host_(std::move(host)),
         mark_private_(mark_private),
-        glossy_(std::move(glossy)) {}
+        finish_(std::move(finish)) {}
 
   CefRefPtr<CefResourceHandler> Create(CefRefPtr<CefBrowser> browser,
                                        CefRefPtr<CefFrame> frame,
@@ -157,16 +166,15 @@ class UiSchemeHandlerFactory : public CefSchemeHandlerFactory {
     const std::string ext =
         dot == std::string::npos ? std::string() : path.substr(dot + 1);
     CefRefPtr<CefStreamReader> stream;
-    const bool glossy = glossy_->load(std::memory_order_relaxed);
-    if ((mark_private_ || glossy) && ext == "html") {
+    if (ext == "html") {
       // Private window: the page learns that it is private from its markup.
-      // Glossy finish (THM-013): it paints glossy from the first frame.
+      // The finish (THM-013): it paints in it from the first frame.
       std::ifstream in(file, std::ios::binary);
       if (!in) return NotFound();
       std::string html((std::istreambuf_iterator<char>(in)),
                        std::istreambuf_iterator<char>());
       if (mark_private_) html = MarkHtmlPrivate(std::move(html));
-      if (glossy) html = MarkHtmlGlossy(std::move(html));
+      html = MarkHtmlFinish(std::move(html), ReadFinish(finish_));
       stream = CefStreamReader::CreateForHandler(new StringReadHandler(std::move(html)));
     } else {
       stream = CefStreamReader::CreateForFile(file);
@@ -188,7 +196,7 @@ class UiSchemeHandlerFactory : public CefSchemeHandlerFactory {
   const std::string root_;
   const std::string host_;
   const bool mark_private_;
-  const FinishFlag glossy_;
+  const FinishFlag finish_;
   IMPLEMENT_REFCOUNTING(UiSchemeHandlerFactory);
 };
 
@@ -220,23 +228,25 @@ void RegisterUiSchemeHandler(CefRefPtr<CefRequestContext> context,
   // do not serve a private window's in-memory context or another profile's.
   if (!context) context = CefRequestContext::GetGlobalContext();
   if (!context) return;
-  const FinishFlag glossy = FinishFlagFor(context);
+  const FinishFlag finish = FinishFlagFor(context);
   context->RegisterSchemeHandlerFactory(
       kUiScheme, kUiHost,
-      new UiSchemeHandlerFactory(root, kUiHost, mark_private, glossy));
+      new UiSchemeHandlerFactory(root, kUiHost, mark_private, finish));
   for (std::string_view host : kInternalPageHosts) {
     context->RegisterSchemeHandlerFactory(
         kUiScheme, std::string(host),
-        new UiSchemeHandlerFactory(root, std::string(host), mark_private, glossy));
+        new UiSchemeHandlerFactory(root, std::string(host), mark_private, finish));
   }
 }
 
-void SetUiFinishGlossy(CefRefPtr<CefRequestContext> context, bool glossy) {
-  FinishFlagFor(context)->store(glossy, std::memory_order_relaxed);
+void SetUiFinish(CefRefPtr<CefRequestContext> context, FinishMarkup finish) {
+  const FinishFlag flag = FinishFlagFor(context);
+  std::lock_guard<std::mutex> hold(flag->lock);
+  flag->markup = std::move(finish);
 }
 
-bool IsUiFinishGlossy(CefRefPtr<CefRequestContext> context) {
-  return FinishFlagFor(context)->load(std::memory_order_relaxed);
+FinishMarkup GetUiFinish(CefRefPtr<CefRequestContext> context) {
+  return ReadFinish(FinishFlagFor(context));
 }
 
 bool IsBridgeUrl(const std::string& url) {

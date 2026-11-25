@@ -59,10 +59,28 @@ constexpr uint32_t kLightBg = 0xFFF7F7FA, kLightText = 0xFF13121A;
 constexpr uint32_t kDarkBg = 0xFF13121A, kDarkText = 0xFFF7F7FA;
 constexpr uint32_t kPrivateLightBg = 0xFFF3ECFA, kPrivateLightText = 0xFF1F1029;
 constexpr uint32_t kPrivateDarkBg = 0xFF1A1020, kPrivateDarkText = 0xFFF6EFFF;
-// Glossy finish (THM-013): the top of the sidebar's gradient, --bg-top in
-// ui/public/glossy.css (the text colors stay the theme's).
-constexpr uint32_t kGlossyLightBg = 0xFFFDFDFE, kGlossyDarkBg = 0xFF1F1E2D;
+// The finish (THM-013) with its default parameters: the top of the
+// sidebar's background, --fx-bg-top in ui/public/finish.css, mixed with the
+// mean of its grain like lib/panel.ts does (the text colors stay the
+// theme's). Light and dark; private windows keep the private tint (Glossy:
+// its lighter top).
+struct FinishBg {
+  const char* name;
+  uint32_t light, dark;
+};
+constexpr FinishBg kFinishBgs[] = {
+    {"matte", 0xFFF1F1F6, 0xFF17161F},   {"glossy", 0xFFFDFDFE, 0xFF212030},
+    {"frosted", 0xFFF4F4F6, 0xFF1A1A22}, {"satin", 0xFFFAF7FB, 0xFF1D1B25},
+    {"paper", 0xFFEAE6DE, 0xFF232022},   {"aurora", 0xFFF5F6FA, 0xFF0E0E16},
+};
 constexpr uint32_t kGlossyPrivateLightBg = 0xFFFCFAFE, kGlossyPrivateDarkBg = 0xFF291C33;
+
+uint32_t FinishBgFor(const std::string& finish, bool dark) {
+  for (const FinishBg& f : kFinishBgs) {
+    if (finish == f.name) return dark ? f.dark : f.light;
+  }
+  return dark ? kDarkBg : kLightBg;
+}
 
 bool IsDarkColor(uint32_t argb) {
   // Relative luminance, sRGB approximated (good enough to pick a mode).
@@ -240,13 +258,13 @@ void VeyraWindow::BuildChromeLayout() {
   // setting, else the OS preference, and the finish.
   const std::string theme = profile_->prefs().GetString("appearance.theme");
   const bool dark = theme == "dark" || (theme != "light" && platform::SystemPrefersDark());
-  const bool glossy = profile_->prefs().GetString("appearance.finish") == "glossy";
+  const std::string finish = profile_->prefs().GetString("appearance.finish");
   if (is_private_) {
-    chrome_bg_ = glossy ? (dark ? kGlossyPrivateDarkBg : kGlossyPrivateLightBg)
-                        : (dark ? kPrivateDarkBg : kPrivateLightBg);
+    chrome_bg_ = finish == "glossy" ? (dark ? kGlossyPrivateDarkBg : kGlossyPrivateLightBg)
+                                    : (dark ? kPrivateDarkBg : kPrivateLightBg);
     chrome_text_ = dark ? kPrivateDarkText : kPrivateLightText;
   } else {
-    chrome_bg_ = glossy ? (dark ? kGlossyDarkBg : kGlossyLightBg) : (dark ? kDarkBg : kLightBg);
+    chrome_bg_ = FinishBgFor(finish, dark);
     chrome_text_ = dark ? kDarkText : kLightText;
   }
   UpdateChromeColors();

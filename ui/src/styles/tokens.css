@@ -55,9 +55,11 @@
   /* Elevation: popovers, menus and dropdowns over the sidebar or a page. */
   --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.18);
 
-  /* Finish (THM-013): Matte is these tokens as they are. Glossy (<html data-finish="glossy">, public/glossy.css,
-     loaded only while it is on) redefines --shadow-popover and defines four finish tokens. They are left undefined
-     here (the sidebar's CSS budget), so components opt in with the Matte value as the fallback:
+  /* Finish (THM-013): <html data-finish="matte|glossy|frosted|satin|paper|aurora"> with its data-fx-* adjustments;
+     every finish is in public/finish.css (outside the bundles, always linked). It scales --radius-sm/md/lg, redefines
+     --shadow-popover and defines the public finish tokens --sheen, --edge-highlight, --glass, --glass-blur and
+     --shadow-raised. They are left undefined here (the sidebar's CSS budget), so components opt in with a plain value
+     as the fallback:
        background-image: var(--sheen, none);
        box-shadow: var(--edge-highlight, 0 0 #0000), <the component's own shadows>;
        background-color: var(--glass, var(--surface));

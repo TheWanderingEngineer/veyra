@@ -1,0 +1,884 @@
+/* Finishes (THM-013) for the sidebar, the window frame and every internal page: Matte (default), Glossy, Frosted,
+   Satin, Paper, Aurora, each combined with the light/dark theme and adjustable. This file is outside the page bundles
+   (vite copies public/ as is): the browser serves every page with <html data-finish="..." data-fx-<param>="0..100">
+   and this stylesheet already linked (app/core/ui_scheme.cc, MarkHtmlFinish), and src/lib/theme.ts switches both
+   live. The parameters are the prefs appearance.<finish>.<param> (app/features/settings/core/settings_schema.h,
+   docs/bridge/settings.md); the attr() fallbacks below are the same defaults (ui/tests/theme.test.mjs checks them).
+
+   A finish is a set of tokens, nothing else:
+   1. Token blocks [data-finish='<name>'] read the element's own data-fx-* attributes with attr() and define the
+      --fx-* tokens. They apply to <html> and to the previews of the settings page (any element with data-finish),
+      so a preview is drawn by the very same tokens as the real thing.
+   2. One set of component rules keyed on :root[data-finish] uses the tokens on today's components (by class name)
+      and on the public finish tokens documented in src/styles/tokens.css (--sheen, --edge-highlight, --glass,
+      --glass-blur, --shadow-popover, --shadow-raised).
+   3. .fx-pv: the settings page previews (FinishSetting.svelte markup).
+
+   Colors stay the theme's (and the private / profile tints'): every value is derived from the color tokens or is a
+   translucent white/shade layer, so text contrast stays the theme's (WCAG AA) and focus rings are untouched.
+   Cost: no animation; decorative backgrounds are one fixed layer (body::before), the grain one fixed layer
+   (body::after, a small SVG noise tile rasterized once); backdrop-filter only on overlays (menus, popovers,
+   dialogs, the suggestion list) and on the new tab page's controls, where content lies behind them. Large surfaces
+   sit over smooth gradients, where a blur would cost GPU time and change nothing, so they are tinted instead.
+   Reduced transparency makes glass opaque; forced colors (High Contrast) drop all of it. */
+
+/* The grain opacity is read by the sidebar (lib/panel.ts) to give the native title strip the same mean color. */
+@property --fx-grain {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+:root {
+  /* Fine film grain and paper tooth: gray noise, mean 50 %, alpha 1 (strength = the layer's opacity). */
+  --fx-noise-fine: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncR type='linear' slope='2.4' intercept='-.7'/%3E%3CfeFuncG type='linear' slope='2.4' intercept='-.7'/%3E%3CfeFuncB type='linear' slope='2.4' intercept='-.7'/%3E%3CfeFuncA type='linear' slope='0' intercept='1'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+  --fx-noise-paper: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='p' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.7' numOctaves='3' stitchTiles='stitch' result='f'/%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.03' numOctaves='3' seed='7' stitchTiles='stitch' result='m'/%3E%3CfeTurbulence type='turbulence' baseFrequency='.012 .09' numOctaves='2' seed='3' stitchTiles='stitch' result='v'/%3E%3CfeComposite in='f' in2='m' operator='arithmetic' k2='.7' k3='.18'/%3E%3CfeComposite in2='v' operator='arithmetic' k1='0' k2='1' k3='.15' k4='-.05'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncR type='linear' slope='2.5' intercept='-.66'/%3E%3CfeFuncG type='linear' slope='2.5' intercept='-.66'/%3E%3CfeFuncB type='linear' slope='2.5' intercept='-.66'/%3E%3CfeFuncA type='linear' slope='0' intercept='1'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='256' height='256' filter='url(%23p)'/%3E%3C/svg%3E");
+}
+
+/* ==================================================================================================== tokens */
+/* Defaults of every token (a finish block below overrides what it uses). Shades: light-dark(ink, black). */
+[data-finish] {
+  --fx-r: 1; /* corner radius scale */
+  --fx-grain: 0;
+  --fx-noise: var(--fx-noise-fine);
+  --fx-noise-size: 180px;
+  --fx-layer: none; /* body::before is drawn only when a finish has a background image */
+  --fx-bg: var(--bg);
+  --fx-bg-top: var(--fx-bg); /* the top of the window: the native title strip takes it */
+  --fx-bg-image: none;
+  --fx-side-image: none;
+  --fx-side-edge: inset -1px 0 0 var(--border);
+  --fx-surface: var(--surface);
+  --fx-surface-image: none;
+  --fx-surface-shadow: 0 0 #0000;
+  --fx-pill-image: var(--fx-surface-image); /* large fields: the new tab page search */
+  /* The grain of opaque surfaces: the surface color at (1 - grain) over the noise (the same mix as the grain layer
+     over the background). Only for finishes with grain and opaque surfaces: it hides what lies behind. */
+  --fx-grain-surface: none;
+  --fx-ring: var(--border);
+  --fx-edge: 0 0 #0000;
+  --fx-raised-image: none;
+  --fx-raised-shadow: 0 0 #0000;
+  --fx-active-image: none;
+  --fx-active-shadow: 0 0 #0000;
+  --fx-well-image: none;
+  --fx-well-shadow: 0 0 #0000;
+  --fx-glass: var(--fx-surface);
+  --fx-glass-image: none;
+  --fx-glass-blur: none;
+  --fx-glass-edge: var(--border);
+  --fx-pop-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+  --fx-bar: color-mix(in oklab, var(--fx-bg) 85%, transparent);
+  /* 0..1: white specular light and lift on colored surfaces (filled buttons, icon tiles), theme independent. */
+  --fx-gloss: 0;
+  --fx-lift: 0;
+  --fx-primary-image: linear-gradient(
+    180deg,
+    rgb(255 255 255 / calc(0.22 * var(--fx-gloss))),
+    rgb(255 255 255 / calc(0.04 * var(--fx-gloss)))
+  );
+}
+
+/* ---------------------------------------------------------------------------------------------- Matte */
+/* Flat and calm: no gradients, no shadows, crisp hairlines, a fine grain like matte paint, an optional tint. */
+[data-finish='matte'] {
+  --fxp-grain: attr(data-fx-grain type(<number>), 30);
+  --fxp-tint: attr(data-fx-tint type(<number>), 15);
+  --fxp-edges: attr(data-fx-edges type(<number>), 50);
+  --fxp-corners: attr(data-fx-corners type(<number>), 50);
+  --fx-r: calc(0.25 + var(--fxp-corners) * 0.015);
+  --fx-grain: calc(var(--fxp-grain) * 0.0011);
+  --fx-bg: color-mix(in oklab, var(--bg), var(--accent) calc(var(--fxp-tint) * 0.07%));
+  --fx-surface: color-mix(in oklab, var(--surface), var(--accent) calc(var(--fxp-tint) * 0.04%));
+  --fx-ring: color-mix(in oklab, var(--border-strong) calc(20% + var(--fxp-edges) * 0.8%), transparent);
+  --fx-side-edge: inset -1px 0 0 var(--fx-ring);
+  --fx-glass-edge: var(--fx-ring);
+  --fx-pop-shadow:
+    0 0 0 1px var(--fx-ring),
+    0 6px 18px -8px light-dark(rgb(19 18 26 / 0.16), rgb(0 0 0 / 0.55));
+  --fx-bar: var(--fx-bg);
+  --fx-grain-surface:
+    linear-gradient(
+      color-mix(in srgb, var(--fx-surface) calc(100% - var(--fx-grain) * 100%), transparent),
+      color-mix(in srgb, var(--fx-surface) calc(100% - var(--fx-grain) * 100%), transparent)
+    ),
+    var(--fx-noise);
+}
+
+/* --------------------------------------------------------------------------------------------- Glossy */
+/* Lit glass: light from above, specular highlights with a glass horizon, translucent sheets over a luminous
+   background, deep layered soft shadows and a glowing active tab. */
+[data-finish='glossy'] {
+  --fxp-sheen: attr(data-fx-sheen type(<number>), 70);
+  --fxp-depth: attr(data-fx-depth type(<number>), 60);
+  --fxp-glass: attr(data-fx-glass type(<number>), 50);
+  --fxp-blur: attr(data-fx-blur type(<number>), 50);
+  --fxp-corners: attr(data-fx-corners type(<number>), 60);
+  --fxs: calc(var(--fxp-sheen) / 100);
+  --fxd: calc(var(--fxp-depth) / 100);
+  --fxg: calc(var(--fxp-glass) / 100);
+  --fx-r: calc(0.25 + var(--fxp-corners) * 0.015);
+  --fx-layer: '';
+  /* A luminous, slightly tinted window (white glass needs something to stand out from), lit from above. */
+  --fx-bg: color-mix(in oklab, var(--bg), var(--accent) 5%);
+  --fx-bg-top: light-dark(
+    color-mix(in oklab, var(--bg), #fff calc(35% + var(--fxs) * 55%)),
+    color-mix(in oklab, var(--bg), var(--accent) calc(6% + var(--fxs) * 8%))
+  );
+  --fx-bg-image:
+    linear-gradient(180deg, var(--fx-bg-top), color-mix(in oklab, var(--fx-bg-top) 0%, transparent) 130px),
+    /* Reflections of the light on the glass: two soft diagonal sweeps. */
+    linear-gradient(
+      118deg,
+      transparent 16%,
+      light-dark(rgb(255 255 255 / calc(var(--fxs) * 0.6)), rgb(255 255 255 / calc(var(--fxs) * 0.055))) 29%,
+      transparent 41%,
+      transparent 60%,
+      light-dark(rgb(255 255 255 / calc(var(--fxs) * 0.35)), rgb(255 255 255 / calc(var(--fxs) * 0.03))) 67%,
+      transparent 73%
+    ),
+    radial-gradient(
+      75% 55% at 0 12%,
+      light-dark(color-mix(in oklab, var(--accent) calc(var(--fxs) * 26%), transparent), color-mix(in oklab, var(--accent) calc(var(--fxs) * 34%), transparent)),
+      transparent 72%
+    ),
+    radial-gradient(
+      75% 65% at 100% 100%,
+      light-dark(
+        color-mix(in oklab, oklch(0.8 0.1 230) calc(var(--fxs) * 45%), transparent),
+        color-mix(in oklab, oklch(0.45 0.13 255) calc(var(--fxs) * 50%), transparent)
+      ),
+      transparent 70%
+    ),
+    linear-gradient(180deg, var(--fx-bg-top), var(--fx-bg) 420px);
+  --fx-side-image: linear-gradient(90deg, transparent 72%, light-dark(rgb(255 255 255 / 0.45), rgb(255 255 255 / 0.025)));
+  --fx-side-edge:
+    inset -1px 0 0 var(--border),
+    inset -2px 0 0 light-dark(rgb(255 255 255 / 0.9), rgb(255 255 255 / 0.06));
+  --fx-surface: color-mix(in oklab, var(--surface) calc(100% - var(--fxg) * 46%), transparent);
+  --fx-surface-image:
+    radial-gradient(
+      130% 110px at 50% 0,
+      light-dark(rgb(255 255 255 / calc(var(--fxs) * 0.8)), rgb(255 255 255 / calc(var(--fxs) * 0.1))),
+      transparent 100%
+    ),
+    linear-gradient(
+      118deg,
+      light-dark(rgb(255 255 255 / calc(var(--fxs) * 0.5)), rgb(255 255 255 / calc(var(--fxs) * 0.06))),
+      transparent 34%
+    ),
+    linear-gradient(
+      180deg,
+      light-dark(rgb(255 255 255 / calc(var(--fxs) * 0.4)), rgb(255 255 255 / calc(var(--fxs) * 0.05))),
+      transparent 140px
+    );
+  --fx-edge:
+    inset 0 1px 0 light-dark(rgb(255 255 255 / calc(0.5 + var(--fxs) * 0.5)), rgb(255 255 255 / calc(0.04 + var(--fxs) * 0.12))),
+    inset 0 -1px 0 light-dark(rgb(19 18 26 / calc(var(--fxs) * 0.05)), rgb(0 0 0 / calc(var(--fxs) * 0.3)));
+  --fx-ring: light-dark(rgb(19 18 26 / 0.09), rgb(255 255 255 / 0.09));
+  --fx-surface-shadow:
+    0 1px 1px light-dark(rgb(19 18 26 / calc(0.03 + var(--fxd) * 0.04)), rgb(0 0 0 / calc(0.15 + var(--fxd) * 0.2))),
+    0 4px 10px -3px light-dark(rgb(19 18 26 / calc(0.03 + var(--fxd) * 0.08)), rgb(0 0 0 / calc(0.15 + var(--fxd) * 0.3))),
+    0 calc(8px + var(--fxd) * 18px) calc(16px + var(--fxd) * 36px) calc(-6px - var(--fxd) * 10px)
+      light-dark(rgb(19 18 26 / calc(0.04 + var(--fxd) * 0.2)), rgb(0 0 0 / calc(0.2 + var(--fxd) * 0.45)));
+  /* Small raised surfaces: a glass horizon just above the middle, the lower half in the glass's shade with light
+     reflected back at the bottom edge. */
+  --fx-raised-image: linear-gradient(
+    180deg,
+    light-dark(rgb(255 255 255 / calc(var(--fxs) * 0.95)), rgb(255 255 255 / calc(var(--fxs) * 0.2))),
+    light-dark(rgb(255 255 255 / calc(var(--fxs) * 0.45)), rgb(255 255 255 / calc(var(--fxs) * 0.07))) 47%,
+    light-dark(rgb(19 18 26 / calc(var(--fxs) * 0.07)), rgb(0 0 0 / calc(var(--fxs) * 0.18))) 51%,
+    light-dark(rgb(19 18 26 / calc(var(--fxs) * 0.02)), rgb(255 255 255 / calc(var(--fxs) * 0.03)))
+  );
+  --fx-pill-image: var(--fx-raised-image);
+  --fx-raised-shadow:
+    0 1px 2px light-dark(rgb(19 18 26 / calc(0.05 + var(--fxd) * 0.07)), rgb(0 0 0 / calc(0.25 + var(--fxd) * 0.25))),
+    0 4px 10px -4px light-dark(rgb(19 18 26 / calc(0.05 + var(--fxd) * 0.15)), rgb(0 0 0 / calc(0.2 + var(--fxd) * 0.4)));
+  --fx-active-image:
+    linear-gradient(
+      180deg,
+      light-dark(rgb(255 255 255 / calc(var(--fxs) * 0.95)), rgb(255 255 255 / calc(var(--fxs) * 0.24))),
+      light-dark(rgb(255 255 255 / calc(var(--fxs) * 0.4)), rgb(255 255 255 / calc(var(--fxs) * 0.07))) 47%,
+      transparent 51%
+    ),
+    radial-gradient(90% 150% at 50% 135%, color-mix(in oklab, var(--accent) calc(var(--fxs) * 45%), transparent), transparent 72%);
+  --fx-active-shadow:
+    var(--fx-edge),
+    inset 0 0 0 1px color-mix(in oklab, var(--accent) 32%, transparent),
+    0 1px 2px light-dark(rgb(19 18 26 / 0.1), rgb(0 0 0 / 0.45)),
+    0 5px calc(10px + var(--fxd) * 16px) -5px color-mix(in oklab, var(--accent) calc(20% + var(--fxd) * 45%), transparent);
+  --fx-well-image: linear-gradient(180deg, light-dark(rgb(19 18 26 / 0.035), rgb(0 0 0 / 0.22)), transparent 70%);
+  --fx-well-shadow:
+    inset 0 1px 2px light-dark(rgb(19 18 26 / calc(0.04 + var(--fxd) * 0.06)), rgb(0 0 0 / calc(0.2 + var(--fxd) * 0.25))),
+    inset 0 -1px 0 light-dark(rgb(255 255 255 / 0.9), rgb(255 255 255 / 0.06));
+  --fx-glass: color-mix(in oklab, var(--surface) calc(92% - var(--fxg) * 42%), transparent);
+  --fx-glass-image:
+    radial-gradient(120% 70px at 30% 0, light-dark(rgb(255 255 255 / calc(var(--fxs) * 0.55)), rgb(255 255 255 / calc(var(--fxs) * 0.08))), transparent),
+    linear-gradient(180deg, light-dark(rgb(255 255 255 / calc(var(--fxs) * 0.4)), rgb(255 255 255 / calc(var(--fxs) * 0.05))), transparent 96px);
+  --fx-glass-blur: blur(calc(4px + var(--fxp-blur) * 0.36px)) saturate(1.7);
+  --fx-glass-edge: light-dark(rgb(19 18 26 / 0.1), rgb(255 255 255 / 0.14));
+  --fx-pop-shadow:
+    0 1px 2px light-dark(rgb(19 18 26 / 0.06), rgb(0 0 0 / 0.3)),
+    0 10px 24px -8px light-dark(rgb(19 18 26 / calc(0.08 + var(--fxd) * 0.16)), rgb(0 0 0 / calc(0.3 + var(--fxd) * 0.3))),
+    0 30px 60px -20px light-dark(rgb(19 18 26 / calc(0.06 + var(--fxd) * 0.22)), rgb(0 0 0 / calc(0.3 + var(--fxd) * 0.4)));
+  --fx-bar: color-mix(in oklab, var(--fx-bg-top) calc(88% - var(--fxg) * 30%), transparent);
+  --fx-gloss: var(--fxs);
+  --fx-lift: var(--fxd);
+  --fx-primary-image: linear-gradient(
+    180deg,
+    rgb(255 255 255 / calc(var(--fxs) * 0.34)),
+    rgb(255 255 255 / calc(var(--fxs) * 0.12)) 46%,
+    transparent 52%,
+    rgb(0 0 0 / calc(var(--fxs) * 0.08))
+  );
+}
+
+/* -------------------------------------------------------------------------------------------- Frosted */
+/* Acrylic: milky frosted glass over soft, out-of-focus color (the window has no desktop behind it, so the color
+   is painted under the glass), a fine acrylic noise and light inner edges. */
+[data-finish='frosted'] {
+  --fxp-frost: attr(data-fx-frost type(<number>), 60);
+  --fxp-clarity: attr(data-fx-clarity type(<number>), 50);
+  --fxp-tint: attr(data-fx-tint type(<number>), 50);
+  --fxp-grain: attr(data-fx-grain type(<number>), 40);
+  --fxp-corners: attr(data-fx-corners type(<number>), 60);
+  --fxf: calc(var(--fxp-frost) / 100);
+  --fxc: calc(var(--fxp-clarity) / 100);
+  --fxt: calc(var(--fxp-tint) / 100);
+  --fx-r: calc(0.25 + var(--fxp-corners) * 0.015);
+  --fx-grain: calc(var(--fxp-grain) * 0.0012);
+  --fx-layer: '';
+  /* The veil of frost over the color. */
+  --fxveil: light-dark(rgb(255 255 255 / calc(0.12 + var(--fxf) * 0.4)), rgb(28 27 38 / calc(0.1 + var(--fxf) * 0.4)));
+  --fx-bg-top: light-dark(
+    color-mix(in srgb, var(--bg), #fff calc(12% + var(--fxf) * 40%)),
+    color-mix(in srgb, var(--bg), #1c1b26 calc(10% + var(--fxf) * 40%))
+  );
+  /* Out-of-focus color under the frost: large soft shapes, kept away from the top edge (the native strip). */
+  --fx-bg-image:
+    linear-gradient(var(--fxveil), var(--fxveil)),
+    radial-gradient(70% 42% at 6% 46%, color-mix(in oklab, light-dark(oklch(0.7 0.15 285), oklch(0.5 0.19 285)) calc(var(--fxt) * 90%), transparent), transparent 72%),
+    radial-gradient(
+      62% 44% at 94% 72%,
+      color-mix(in oklab, light-dark(oklch(0.8 0.12 205), oklch(0.55 0.13 205)) calc(var(--fxt) * 95%), transparent),
+      transparent 72%
+    ),
+    radial-gradient(
+      85% 40% at 40% 106%,
+      color-mix(in oklab, light-dark(oklch(0.82 0.11 350), oklch(0.5 0.16 350)) calc(var(--fxt) * 90%), transparent),
+      transparent 72%
+    ),
+    radial-gradient(50% 30% at 60% 30%, color-mix(in oklab, light-dark(oklch(0.86 0.09 80), oklch(0.5 0.1 60)) calc(var(--fxt) * 55%), transparent), transparent 70%),
+    linear-gradient(var(--fx-bg), var(--fx-bg));
+  --fx-side-edge:
+    inset -1px 0 0 light-dark(rgb(19 18 26 / 0.08), rgb(255 255 255 / 0.07)),
+    inset -2px 0 0 light-dark(rgb(255 255 255 / 0.6), rgb(255 255 255 / 0.04));
+  --fx-surface: color-mix(in oklab, var(--surface) calc(86% - var(--fxc) * 48%), transparent);
+  --fx-surface-image: linear-gradient(
+    180deg,
+    light-dark(rgb(255 255 255 / 0.4), rgb(255 255 255 / 0.05)),
+    light-dark(rgb(255 255 255 / 0.1), rgb(255 255 255 / 0.01)) 70%
+  );
+  --fx-edge:
+    inset 0 1px 0 light-dark(rgb(255 255 255 / 0.85), rgb(255 255 255 / 0.12)),
+    inset 0 0 0 1px light-dark(rgb(255 255 255 / 0.4), rgb(255 255 255 / 0.04));
+  --fx-ring: light-dark(rgb(19 18 26 / 0.07), rgb(255 255 255 / 0.09));
+  --fx-surface-shadow:
+    0 2px 6px -2px light-dark(rgb(19 18 26 / 0.07), rgb(0 0 0 / 0.3)),
+    0 14px 36px -14px light-dark(rgb(19 18 26 / 0.16), rgb(0 0 0 / 0.5));
+  --fx-raised-image: linear-gradient(
+    180deg,
+    light-dark(rgb(255 255 255 / 0.62), rgb(255 255 255 / 0.1)),
+    light-dark(rgb(255 255 255 / 0.25), rgb(255 255 255 / 0.03))
+  );
+  --fx-raised-shadow: 0 1px 3px light-dark(rgb(19 18 26 / 0.08), rgb(0 0 0 / 0.35));
+  --fx-active-image: linear-gradient(
+    180deg,
+    light-dark(rgb(255 255 255 / 0.7), rgb(255 255 255 / 0.12)),
+    light-dark(rgb(255 255 255 / 0.3), rgb(255 255 255 / 0.04))
+  );
+  --fx-active-shadow:
+    var(--fx-edge),
+    0 1px 2px light-dark(rgb(19 18 26 / 0.06), rgb(0 0 0 / 0.3)),
+    0 6px 16px -8px light-dark(rgb(19 18 26 / 0.2), rgb(0 0 0 / 0.5));
+  --fx-well-image: linear-gradient(light-dark(rgb(19 18 26 / 0.03), rgb(0 0 0 / 0.18)), light-dark(rgb(19 18 26 / 0.01), rgb(0 0 0 / 0.1)));
+  --fx-well-shadow: inset 0 1px 2px light-dark(rgb(19 18 26 / 0.06), rgb(0 0 0 / 0.3));
+  --fx-glass: color-mix(in oklab, var(--surface) calc(80% - var(--fxc) * 45%), transparent);
+  --fx-glass-image: linear-gradient(
+    180deg,
+    light-dark(rgb(255 255 255 / 0.45), rgb(255 255 255 / 0.07)),
+    light-dark(rgb(255 255 255 / 0.15), rgb(255 255 255 / 0.02))
+  );
+  --fx-glass-blur: blur(calc(10px + var(--fxp-frost) * 0.4px)) saturate(1.8);
+  --fx-glass-edge: light-dark(rgb(19 18 26 / 0.08), rgb(255 255 255 / 0.12));
+  --fx-pop-shadow:
+    0 2px 6px light-dark(rgb(19 18 26 / 0.06), rgb(0 0 0 / 0.3)),
+    0 22px 50px -16px light-dark(rgb(19 18 26 / 0.26), rgb(0 0 0 / 0.6));
+  --fx-bar: color-mix(in oklab, var(--fx-bg-top) 62%, transparent);
+  --fx-gloss: 0.3;
+  --fx-lift: 0.45;
+}
+
+/* ---------------------------------------------------------------------------------------------- Satin */
+/* Soft luster: broad, smooth highlights without hard edges, a pearl undertone, rounded soft shadows. */
+[data-finish='satin'] {
+  --fxp-luster: attr(data-fx-luster type(<number>), 55);
+  --fxp-depth: attr(data-fx-depth type(<number>), 45);
+  --fxp-pearl: attr(data-fx-pearl type(<number>), 35);
+  --fxp-corners: attr(data-fx-corners type(<number>), 70);
+  --fxl: calc(var(--fxp-luster) / 100);
+  --fxd: calc(var(--fxp-depth) / 100);
+  --fxpearl: light-dark(oklch(0.93 0.04 330), oklch(0.32 0.05 300));
+  --fx-r: calc(0.25 + var(--fxp-corners) * 0.015);
+  --fx-layer: '';
+  --fx-bg: color-mix(in oklab, var(--bg), var(--fxpearl) calc(var(--fxp-pearl) * 0.4%));
+  --fx-bg-top: light-dark(
+    color-mix(in oklab, var(--fx-bg), #fff calc(var(--fxl) * 55%)),
+    color-mix(in oklab, var(--fx-bg), #fff calc(var(--fxl) * 5%))
+  );
+  /* Silk folds: broad, soft diagonal bands of light and shade, and a pearl shimmer (pink, blue, gold) under them.
+     The top stays plain (it meets the native strip). */
+  --fx-bg-image:
+    linear-gradient(180deg, var(--fx-bg-top), color-mix(in oklab, var(--fx-bg-top) 0%, transparent) 110px),
+    linear-gradient(
+      135deg,
+      transparent 8%,
+      light-dark(rgb(255 255 255 / calc(var(--fxl) * 0.75)), rgb(255 255 255 / calc(var(--fxl) * 0.06))) 26%,
+      light-dark(rgb(19 18 26 / calc(var(--fxl) * 0.035)), rgb(0 0 0 / calc(var(--fxl) * 0.22))) 44%,
+      light-dark(rgb(255 255 255 / calc(var(--fxl) * 0.55)), rgb(255 255 255 / calc(var(--fxl) * 0.045))) 62%,
+      light-dark(rgb(19 18 26 / calc(var(--fxl) * 0.03)), rgb(0 0 0 / calc(var(--fxl) * 0.18))) 80%,
+      transparent 96%
+    ),
+    linear-gradient(
+      115deg,
+      color-mix(in oklab, light-dark(oklch(0.88 0.06 350), oklch(0.45 0.09 350)) calc(var(--fxp-pearl) * 0.6%), transparent),
+      color-mix(in oklab, light-dark(oklch(0.88 0.06 230), oklch(0.45 0.09 240)) calc(var(--fxp-pearl) * 0.6%), transparent) 50%,
+      color-mix(in oklab, light-dark(oklch(0.9 0.06 85), oklch(0.45 0.07 70)) calc(var(--fxp-pearl) * 0.5%), transparent)
+    ),
+    linear-gradient(180deg, var(--fx-bg-top), var(--fx-bg) 55%);
+  --fx-surface: color-mix(in oklab, var(--surface), var(--fxpearl) calc(var(--fxp-pearl) * 0.25%));
+  --fx-surface-image:
+    linear-gradient(
+      180deg,
+      light-dark(rgb(255 255 255 / calc(var(--fxl) * 0.85)), rgb(255 255 255 / calc(var(--fxl) * 0.08))),
+      transparent 45%,
+      light-dark(rgb(19 18 26 / calc(var(--fxl) * 0.05)), rgb(0 0 0 / calc(var(--fxl) * 0.16)))
+    ),
+    radial-gradient(140% 100% at 0 0, light-dark(rgb(255 255 255 / calc(var(--fxl) * 0.35)), rgb(255 255 255 / calc(var(--fxl) * 0.03))), transparent 60%);
+  --fx-edge: inset 0 1px 0 light-dark(rgb(255 255 255 / calc(0.3 + var(--fxl) * 0.5)), rgb(255 255 255 / calc(0.02 + var(--fxl) * 0.06)));
+  --fx-ring: light-dark(rgb(19 18 26 / 0.06), rgb(255 255 255 / 0.07));
+  --fx-surface-shadow:
+    0 1px 2px light-dark(rgb(19 18 26 / calc(0.02 + var(--fxd) * 0.04)), rgb(0 0 0 / calc(0.15 + var(--fxd) * 0.15))),
+    0 calc(4px + var(--fxd) * 8px) calc(12px + var(--fxd) * 22px) calc(-6px - var(--fxd) * 6px)
+      light-dark(rgb(19 18 26 / calc(0.04 + var(--fxd) * 0.14)), rgb(0 0 0 / calc(0.2 + var(--fxd) * 0.35)));
+  --fx-raised-image: linear-gradient(
+    180deg,
+    light-dark(rgb(255 255 255 / calc(var(--fxl) * 0.75)), rgb(255 255 255 / calc(var(--fxl) * 0.09))),
+    light-dark(rgb(255 255 255 / 0), rgb(255 255 255 / 0)) 85%,
+    light-dark(rgb(19 18 26 / calc(var(--fxl) * 0.03)), rgb(0 0 0 / calc(var(--fxl) * 0.12)))
+  );
+  --fx-raised-shadow:
+    0 1px 2px light-dark(rgb(19 18 26 / calc(0.04 + var(--fxd) * 0.05)), rgb(0 0 0 / calc(0.2 + var(--fxd) * 0.2))),
+    0 4px 12px -6px light-dark(rgb(19 18 26 / calc(0.04 + var(--fxd) * 0.12)), rgb(0 0 0 / calc(0.2 + var(--fxd) * 0.3)));
+  --fx-active-image:
+    linear-gradient(180deg, light-dark(rgb(255 255 255 / calc(var(--fxl) * 0.65)), rgb(255 255 255 / calc(var(--fxl) * 0.1))), transparent 90%),
+    linear-gradient(90deg, color-mix(in oklab, var(--accent) 12%, transparent), transparent 75%);
+  --fx-active-shadow:
+    var(--fx-edge),
+    0 1px 2px light-dark(rgb(19 18 26 / 0.06), rgb(0 0 0 / 0.3)),
+    0 6px 14px -8px color-mix(in oklab, var(--accent) calc(15% + var(--fxd) * 30%), transparent);
+  --fx-well-image: linear-gradient(180deg, light-dark(rgb(19 18 26 / 0.03), rgb(0 0 0 / 0.16)), transparent);
+  --fx-well-shadow: inset 0 1px 3px light-dark(rgb(19 18 26 / 0.06), rgb(0 0 0 / 0.3));
+  --fx-glass: var(--fx-surface);
+  --fx-glass-image: var(--fx-surface-image);
+  --fx-pop-shadow:
+    0 2px 6px light-dark(rgb(19 18 26 / 0.06), rgb(0 0 0 / 0.3)),
+    0 18px 44px -14px light-dark(rgb(19 18 26 / calc(0.12 + var(--fxd) * 0.14)), rgb(0 0 0 / calc(0.35 + var(--fxd) * 0.3)));
+  --fx-bar: color-mix(in oklab, var(--fx-bg-top) 85%, transparent);
+  --fx-gloss: calc(var(--fxl) * 0.6);
+  --fx-lift: var(--fxd);
+}
+
+/* ---------------------------------------------------------------------------------------------- Paper */
+/* Warm fibrous stock: cream (or warm charcoal) paper with a visible tooth, sheets lifted by crisp short shadows,
+   printed hairlines, small corners. */
+[data-finish='paper'] {
+  --fxp-grain: attr(data-fx-grain type(<number>), 55);
+  --fxp-warmth: attr(data-fx-warmth type(<number>), 60);
+  --fxp-lift: attr(data-fx-lift type(<number>), 40);
+  --fxp-corners: attr(data-fx-corners type(<number>), 30);
+  --fxd: calc(var(--fxp-lift) / 100);
+  --fxshade: 70 48 16; /* warm ink of the shadows (light theme) */
+  --fx-r: calc(0.25 + var(--fxp-corners) * 0.015);
+  --fx-noise: var(--fx-noise-paper);
+  --fx-noise-size: 256px;
+  --fx-grain: calc(var(--fxp-grain) * 0.0011);
+  --fx-bg: color-mix(in oklab, var(--bg), light-dark(#eadfc8, #2b251d) calc(var(--fxp-warmth) * 0.75%));
+  --fx-surface: color-mix(in oklab, var(--surface), light-dark(#fbf5e8, #36302a) calc(var(--fxp-warmth) * 0.85%));
+  --fx-ring: light-dark(rgb(var(--fxshade) / 0.14), rgb(255 236 200 / 0.09));
+  --fx-side-edge: inset -1px 0 0 var(--fx-ring);
+  --fx-edge: inset 0 1px 0 light-dark(rgb(255 255 255 / 0.55), rgb(255 240 210 / 0.035));
+  --fx-surface-shadow:
+    0 1px 0 light-dark(rgb(var(--fxshade) / calc(0.04 + var(--fxd) * 0.06)), rgb(0 0 0 / calc(0.2 + var(--fxd) * 0.2))),
+    0 1px 3px light-dark(rgb(var(--fxshade) / calc(0.03 + var(--fxd) * 0.07)), rgb(0 0 0 / calc(0.15 + var(--fxd) * 0.2))),
+    0 calc(2px + var(--fxd) * 8px) calc(4px + var(--fxd) * 14px) calc(-2px - var(--fxd) * 6px)
+      light-dark(rgb(var(--fxshade) / calc(0.04 + var(--fxd) * 0.16)), rgb(0 0 0 / calc(0.2 + var(--fxd) * 0.35)));
+  --fx-raised-shadow:
+    0 1px 0 light-dark(rgb(var(--fxshade) / calc(0.06 + var(--fxd) * 0.08)), rgb(0 0 0 / 0.35)),
+    0 1px 2px light-dark(rgb(var(--fxshade) / calc(0.03 + var(--fxd) * 0.06)), rgb(0 0 0 / 0.2));
+  --fx-active-shadow:
+    inset 0 0 0 1px var(--fx-ring),
+    0 1px 0 light-dark(rgb(var(--fxshade) / 0.1), rgb(0 0 0 / 0.35)),
+    0 2px 4px -1px light-dark(rgb(var(--fxshade) / calc(0.05 + var(--fxd) * 0.08)), rgb(0 0 0 / 0.3));
+  --fx-well-shadow: inset 0 1px 2px light-dark(rgb(var(--fxshade) / 0.1), rgb(0 0 0 / 0.35));
+  --fx-glass-edge: var(--fx-ring);
+  --fx-pop-shadow:
+    0 0 0 1px var(--fx-ring),
+    0 2px 4px light-dark(rgb(var(--fxshade) / 0.08), rgb(0 0 0 / 0.3)),
+    0 14px 30px -12px light-dark(rgb(var(--fxshade) / calc(0.12 + var(--fxd) * 0.16)), rgb(0 0 0 / calc(0.35 + var(--fxd) * 0.3)));
+  --fx-bar: var(--fx-bg);
+  --fx-lift: var(--fxd);
+  --fx-grain-surface:
+    linear-gradient(
+      color-mix(in srgb, var(--fx-surface) calc(100% - var(--fx-grain) * 100%), transparent),
+      color-mix(in srgb, var(--fx-surface) calc(100% - var(--fx-grain) * 100%), transparent)
+    ),
+    var(--fx-noise);
+}
+
+/* --------------------------------------------------------------------------------------------- Aurora */
+/* Luminous color: soft bands of light (green, violet, blue; the hue shifts them all) drifting through the window
+   background under clear glass, glows tinted by the light. Static: no animation. */
+[data-finish='aurora'] {
+  --fxp-glow: attr(data-fx-glow type(<number>), 60);
+  --fxp-hue: attr(data-fx-hue type(<number>), 50);
+  --fxp-glass: attr(data-fx-glass type(<number>), 55);
+  --fxp-corners: attr(data-fx-corners type(<number>), 60);
+  --fxgl: calc(var(--fxp-glow) / 100);
+  --fxc: calc(var(--fxp-glass) / 100);
+  --fxh: calc((var(--fxp-hue) - 50) * 3.6deg);
+  --fxa1: light-dark(oklch(0.8 0.12 calc(165deg + var(--fxh))), oklch(0.62 0.16 calc(165deg + var(--fxh))));
+  --fxa2: light-dark(oklch(0.74 0.14 calc(295deg + var(--fxh))), oklch(0.5 0.2 calc(295deg + var(--fxh))));
+  --fxa3: light-dark(oklch(0.8 0.1 calc(230deg + var(--fxh))), oklch(0.55 0.15 calc(230deg + var(--fxh))));
+  --fx-r: calc(0.25 + var(--fxp-corners) * 0.015);
+  --fx-layer: '';
+  --fx-bg: light-dark(
+    color-mix(in oklab, var(--bg), #eef1fb calc(var(--fxgl) * 40%)),
+    color-mix(in oklab, var(--bg), #05070f calc(var(--fxgl) * 55%))
+  );
+  /* The top stays plain (it meets the native strip); the light starts below it. */
+  --fx-bg-image:
+    linear-gradient(180deg, var(--fx-bg) 0, color-mix(in oklab, var(--fx-bg) 0%, transparent) 150px),
+    radial-gradient(75% 30% at 16% 34%, color-mix(in oklab, var(--fxa1) calc(var(--fxgl) * 55%), transparent), transparent 70%),
+    radial-gradient(70% 34% at 84% 52%, color-mix(in oklab, var(--fxa2) calc(var(--fxgl) * 50%), transparent), transparent 70%),
+    radial-gradient(110% 30% at 45% 82%, color-mix(in oklab, var(--fxa3) calc(var(--fxgl) * 45%), transparent), transparent 72%),
+    radial-gradient(60% 22% at 70% 22%, color-mix(in oklab, var(--fxa1) calc(var(--fxgl) * 28%), transparent), transparent 70%);
+  --fx-surface: color-mix(in oklab, var(--surface) calc(90% - var(--fxc) * 50%), transparent);
+  --fx-surface-image: linear-gradient(
+    180deg,
+    light-dark(rgb(255 255 255 / 0.5), rgb(255 255 255 / 0.07)),
+    transparent 110px
+  );
+  --fx-edge:
+    inset 0 1px 0 light-dark(rgb(255 255 255 / 0.8), rgb(255 255 255 / 0.14)),
+    inset 0 0 0 1px light-dark(rgb(255 255 255 / 0.3), rgb(255 255 255 / 0.04));
+  --fx-ring: light-dark(rgb(19 18 26 / 0.07), rgb(255 255 255 / 0.1));
+  --fx-surface-shadow:
+    0 1px 2px light-dark(rgb(19 18 26 / 0.05), rgb(0 0 0 / 0.3)),
+    0 16px 40px -18px color-mix(in oklab, var(--fxa2) calc(var(--fxgl) * 62%), transparent);
+  --fx-raised-image: linear-gradient(
+    180deg,
+    light-dark(rgb(255 255 255 / 0.6), rgb(255 255 255 / 0.11)),
+    light-dark(rgb(255 255 255 / 0.15), rgb(255 255 255 / 0.02))
+  );
+  --fx-raised-shadow: 0 1px 2px light-dark(rgb(19 18 26 / 0.07), rgb(0 0 0 / 0.35));
+  --fx-active-image:
+    linear-gradient(180deg, light-dark(rgb(255 255 255 / 0.5), rgb(255 255 255 / 0.09)), transparent),
+    linear-gradient(100deg, color-mix(in oklab, var(--fxa1) calc(var(--fxgl) * 35%), transparent), color-mix(in oklab, var(--fxa2) calc(var(--fxgl) * 35%), transparent));
+  --fx-active-shadow:
+    var(--fx-edge),
+    0 4px 16px -6px color-mix(in oklab, var(--fxa2) calc(var(--fxgl) * 70%), transparent);
+  --fx-well-image: linear-gradient(180deg, light-dark(rgb(19 18 26 / 0.03), rgb(0 0 0 / 0.2)), transparent);
+  --fx-well-shadow: inset 0 1px 2px light-dark(rgb(19 18 26 / 0.06), rgb(0 0 0 / 0.35));
+  --fx-glass: color-mix(in oklab, var(--surface) calc(84% - var(--fxc) * 44%), transparent);
+  --fx-glass-image: linear-gradient(180deg, light-dark(rgb(255 255 255 / 0.4), rgb(255 255 255 / 0.07)), transparent 90px);
+  --fx-glass-blur: blur(28px) saturate(1.8);
+  --fx-glass-edge: light-dark(rgb(19 18 26 / 0.08), rgb(255 255 255 / 0.13));
+  --fx-pop-shadow:
+    0 2px 4px light-dark(rgb(19 18 26 / 0.06), rgb(0 0 0 / 0.35)),
+    0 24px 56px -18px color-mix(in oklab, var(--fxa2) calc(var(--fxgl) * 55%), rgb(0 0 0 / 0.3));
+  --fx-bar: color-mix(in oklab, var(--fx-bg) 70%, transparent);
+  --fx-gloss: 0.35;
+  --fx-lift: 0.5;
+}
+
+/* Reduced transparency (Windows "Transparency effects" off): glass and translucent sheets turn opaque. */
+@media (prefers-reduced-transparency: reduce) {
+  :is([data-finish='glossy'], [data-finish='frosted'], [data-finish='aurora'])[data-finish] {
+    --fx-surface: var(--surface);
+  }
+  [data-finish][data-finish] {
+    --fx-glass: var(--fx-surface);
+    --fx-glass-blur: none;
+    --fx-bar: var(--fx-bg-top);
+  }
+}
+
+/* ==================================================================================================== components */
+/* The public finish tokens (documented in src/styles/tokens.css) and the radius scale. */
+:root[data-finish] {
+  --radius-sm: calc(4px * var(--fx-r));
+  --radius-md: calc(6px * var(--fx-r));
+  --radius-lg: calc(8px * var(--fx-r));
+  --sheen: var(--fx-raised-image);
+  --edge-highlight: var(--fx-edge);
+  --glass: var(--fx-glass);
+  --glass-blur: var(--fx-glass-blur);
+  --shadow-popover: var(--fx-pop-shadow);
+  --shadow-raised: var(--fx-raised-shadow);
+}
+:root[data-finish] .st {
+  --st-radius: calc(12px * var(--fx-r));
+  --st-radius-inner: calc(8px * var(--fx-r));
+  --st-card-shadow: var(--fx-surface-shadow);
+}
+
+@media not (forced-colors: active) {
+  /* ------------------------------------------------------------------ window background (sidebar and pages) */
+  :root[data-finish] body {
+    background-color: var(--fx-bg);
+  }
+  /* The sidebar reports its body color to the native strip (lib/panel.ts): there it is the top color. */
+  :root[data-finish] body:has(> #app > .sidebar) {
+    background-color: var(--fx-bg-top);
+  }
+  /* Decorative light and color: one fixed layer under the content (it does not scroll with the page). */
+  :root[data-finish]:not(.palette-page) body::before {
+    content: var(--fx-layer);
+    position: fixed;
+    z-index: -1;
+    inset: 0;
+    background: var(--fx-bg-image);
+    pointer-events: none;
+  }
+  /* Grain: one fixed layer over the background, under the content (opaque surfaces carry their own grain,
+     --fx-grain-surface, so the previews of the settings page keep theirs). */
+  :root[data-finish] body::after {
+    content: '';
+    position: fixed;
+    z-index: -1;
+    inset: 0;
+    background: var(--fx-noise) 0 0 / var(--fx-noise-size);
+    opacity: var(--fx-grain);
+    pointer-events: none;
+  }
+  :root[data-finish]:is([data-fx-grain='0'], [data-finish='glossy'], [data-finish='satin'], [data-finish='aurora']) body::after {
+    content: none;
+  }
+
+  /* ------------------------------------------------------------------ sidebar */
+  :root[data-finish] .sidebar {
+    background-image: var(--fx-side-image);
+    box-shadow: var(--fx-side-edge);
+  }
+  :root[data-finish] .tab.active {
+    background-image: var(--fx-active-image);
+    box-shadow: var(--fx-active-shadow);
+  }
+  :root[data-finish] :is(.tab:hover:not(.active), .menu button:hover, .omnibox .row.selected) {
+    background-image: var(--fx-raised-image);
+  }
+  /* Pinned tiles: small raised keys. */
+  :root[data-finish] .tab.tile:not(.active) {
+    background-image: var(--fx-raised-image);
+    box-shadow:
+      var(--fx-edge),
+      inset 0 0 0 1px var(--fx-ring),
+      var(--fx-raised-shadow);
+  }
+  /* Address field: a recessed well (its focused state keeps its own ring). */
+  :root[data-finish] .omnibox .field:not(.focused) {
+    background-image: var(--fx-well-image);
+    box-shadow: var(--fx-well-shadow);
+  }
+  /* Nav row and footer buttons. */
+  :root[data-finish] .icon-button:hover:not(:disabled, [aria-disabled='true']) {
+    background-image: var(--fx-raised-image);
+    box-shadow:
+      var(--fx-edge),
+      var(--fx-raised-shadow);
+  }
+
+  /* ------------------------------------------------------------------ overlays: glass */
+  :root[data-finish] :is(.menu, .pop, .editor[role='dialog'], .omnibox .dropdown, dialog[open]) {
+    border-color: var(--fx-glass-edge);
+    background-color: var(--fx-glass);
+    background-image: var(--fx-glass-image), var(--fx-grain-surface);
+    -webkit-backdrop-filter: var(--fx-glass-blur);
+    backdrop-filter: var(--fx-glass-blur);
+    box-shadow:
+      var(--fx-edge),
+      var(--fx-pop-shadow);
+  }
+  /* Overlays drawn without a border get the glass edge as a ring. */
+  :root[data-finish] :is(.omnibox .dropdown, dialog[open]) {
+    box-shadow:
+      var(--fx-edge),
+      inset 0 0 0 1px var(--fx-glass-edge),
+      var(--fx-pop-shadow);
+  }
+  /* Toasts are inverted (opaque, for contrast): light only. */
+  :root[data-finish] .toast {
+    background-image: linear-gradient(180deg, rgb(255 255 255 / calc(0.14 * var(--fx-gloss))), transparent 60%);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / calc(0.18 * var(--fx-gloss))),
+      var(--fx-pop-shadow);
+  }
+
+  /* ------------------------------------------------------------------ pages */
+  /* Sticky page headers (they blur what scrolls under them). */
+  :root[data-finish] header:not(.head) {
+    background-color: var(--fx-bar);
+  }
+  /* Cards and list groups (settings, history, downloads, bookmarks, profiles, the new tab page's restore offer). */
+  :root[data-finish] :is(.card:not(:focus-visible), .day, .items) {
+    background-color: var(--fx-surface);
+    background-image: var(--fx-surface-image), var(--fx-grain-surface);
+    box-shadow:
+      var(--fx-edge),
+      inset 0 0 0 var(--border-w) var(--fx-ring),
+      var(--fx-surface-shadow);
+  }
+  :root[data-finish] .card.nt-session {
+    border-color: var(--fx-ring);
+    box-shadow:
+      var(--fx-edge),
+      var(--fx-surface-shadow);
+  }
+  /* Buttons: neutral ones like raised controls, filled ones get light from above. */
+  :root[data-finish] .button:not(.primary, .danger, :disabled, :focus-visible) {
+    background-image: var(--fx-raised-image);
+    box-shadow:
+      var(--fx-edge),
+      var(--fx-raised-shadow);
+  }
+  :root[data-finish] :is(.primary, .button.danger):not(:disabled, :focus-visible) {
+    background-image: var(--fx-primary-image);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / calc(0.28 * var(--fx-gloss))),
+      0 1px 2px color-mix(in oklab, var(--accent) calc(var(--fx-lift) * 45%), transparent),
+      0 4px 12px -6px color-mix(in oklab, var(--accent) calc(var(--fx-lift) * 70%), transparent);
+  }
+  /* Settings: the selected section, the section icons and the search field of the navigation. */
+  :root[data-finish] .st .item.current {
+    background-image: var(--fx-active-image);
+    box-shadow: var(--fx-active-shadow);
+  }
+  :root[data-finish] .st .head .tile {
+    background-image: var(--fx-raised-image);
+    box-shadow:
+      var(--fx-edge),
+      inset 0 0 0 1px var(--fx-ring),
+      var(--fx-raised-shadow);
+  }
+  :root[data-finish] .st .side .search:not(:focus-within) {
+    background-image: var(--fx-well-image);
+    box-shadow:
+      inset 0 0 0 var(--border-w) var(--border-strong),
+      var(--fx-well-shadow);
+  }
+  /* Command palette: an opaque surface. */
+  :root[data-finish] .palette {
+    background-image: var(--fx-surface-image);
+    box-shadow: var(--fx-edge);
+  }
+
+  /* ------------------------------------------------------------------ new tab page (NewTab.svelte, SearchBox,
+     Tiles). Over the theme's own background (adaptive ink) the controls take the finish's surfaces; over a dark
+     background or image (light ink) they take only the theme independent light (--fx-gloss) and lift, so white
+     text keeps its contrast. The glass search variant is frosted already; the outline variant stays a line. */
+  :root[data-finish] main.page:not(.ink-light) .search:not(.outline) input:not(:focus-visible) {
+    background-image: var(--fx-pill-image);
+    box-shadow:
+      var(--fx-edge),
+      var(--fx-surface-shadow);
+  }
+  :root[data-finish] main.page.ink-light .search:not(.outline) input:not(:focus-visible) {
+    background-image: linear-gradient(180deg, rgb(255 255 255 / calc(0.16 * var(--fx-gloss))), transparent 60%);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / calc(0.1 + 0.2 * var(--fx-gloss))),
+      0 calc(4px + 8px * var(--fx-lift)) calc(12px + 20px * var(--fx-lift)) rgb(0 0 0 / calc(0.08 + 0.18 * var(--fx-lift)));
+  }
+  :root[data-finish] main.page:not(.ink-light) .tile:is(:hover, :focus-within) {
+    background-image: var(--fx-raised-image);
+    box-shadow:
+      var(--fx-edge),
+      var(--fx-raised-shadow);
+  }
+  /* Icon tiles: glossy finishes light them like app icons, Paper lifts them, Matte leaves them flat. */
+  :root[data-finish] main.page .tile .chip:not(.add) {
+    background-image: linear-gradient(
+      180deg,
+      rgb(255 255 255 / calc(0.42 * var(--fx-gloss))),
+      rgb(255 255 255 / calc(0.12 * var(--fx-gloss))) 48%,
+      transparent 52%
+    );
+    box-shadow:
+      inset 0 0 0 1px var(--border),
+      inset 0 1px 0 rgb(255 255 255 / calc(0.5 * var(--fx-gloss))),
+      0 1px 2px rgb(0 0 0 / calc(0.12 * var(--fx-lift))),
+      0 6px 14px -6px rgb(0 0 0 / calc(0.35 * var(--fx-lift)));
+  }
+  /* Frosted and Aurora: real frosted glass over the page's backgrounds (content lies behind these). */
+  :root:is([data-finish='frosted'], [data-finish='aurora']) main.page .search:not(.outline) input,
+  :root:is([data-finish='frosted'], [data-finish='aurora']) main.page .tile:is(:hover, :focus-within) {
+    -webkit-backdrop-filter: var(--fx-glass-blur);
+    backdrop-filter: var(--fx-glass-blur);
+  }
+}
+
+/* ==================================================================================================== previews */
+/* Settings > Appearance > Finish: a window in miniature (sidebar with an address well and three tabs, the middle
+   one active; a page with a card, a filled button and a glass popover over the card), drawn by the finish's own
+   tokens on the preview element (data-finish and data-fx-* on .fx-pv). */
+.fx-pv {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  height: 80px;
+  overflow: hidden;
+  border-radius: calc(6px * var(--fx-r));
+  background-color: var(--fx-bg);
+  box-shadow: inset 0 0 0 var(--border-w) var(--border);
+  text-align: left;
+}
+.fx-pv::before {
+  content: var(--fx-layer);
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: var(--fx-bg-image);
+}
+.fx-pv::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: var(--fx-noise) 0 0 / var(--fx-noise-size);
+  opacity: var(--fx-grain);
+  pointer-events: none;
+}
+.fx-pv-side {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 34%;
+  padding: 8px 6px;
+  background-image: var(--fx-side-image);
+  box-shadow: var(--fx-side-edge);
+}
+.fx-pv-side i {
+  display: block;
+  height: 9px;
+  border-radius: calc(3px * var(--fx-r));
+}
+.fx-pv-side .pv-well {
+  height: 10px;
+  margin-bottom: 2px;
+  background-color: var(--surface-hover);
+  background-image: var(--fx-well-image);
+  box-shadow: var(--fx-well-shadow);
+}
+.fx-pv-side .pv-tab {
+  width: 78%;
+  background: var(--surface-pressed);
+}
+.fx-pv-side .pv-on {
+  width: auto;
+  background-color: var(--tab-active);
+  background-image: var(--fx-active-image);
+  box-shadow: var(--fx-active-shadow);
+}
+.fx-pv-main {
+  position: relative;
+  flex: 1;
+  padding: 9px 9px 9px 10px;
+}
+.fx-pv-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: 100%;
+  padding: 9px 10px;
+  border-radius: calc(5px * var(--fx-r));
+  background-color: var(--fx-surface);
+  background-image: var(--fx-surface-image), var(--fx-grain-surface);
+  box-shadow:
+    var(--fx-edge),
+    inset 0 0 0 1px var(--fx-ring),
+    var(--fx-surface-shadow);
+}
+.fx-pv-card i {
+  display: block;
+  width: 70%;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--text-secondary);
+  opacity: 0.55;
+}
+.fx-pv-card i + i {
+  width: 45%;
+  opacity: 0.3;
+}
+.fx-pv-card b {
+  display: block;
+  width: 34px;
+  height: 11px;
+  margin-top: auto;
+  border-radius: calc(4px * var(--fx-r));
+  background-color: var(--accent);
+  background-image: var(--fx-primary-image);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / calc(0.28 * var(--fx-gloss))),
+    0 2px 6px -2px color-mix(in oklab, var(--accent) calc(var(--fx-lift) * 70%), transparent);
+}
+.fx-pv-pop {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 42%;
+  padding: 6px;
+  border-radius: calc(5px * var(--fx-r));
+  background-color: var(--fx-glass);
+  background-image: var(--fx-glass-image);
+  -webkit-backdrop-filter: var(--fx-glass-blur);
+  backdrop-filter: var(--fx-glass-blur);
+  box-shadow:
+    var(--fx-edge),
+    inset 0 0 0 1px var(--fx-glass-edge),
+    var(--fx-raised-shadow);
+}
+.fx-pv-pop i {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--text-secondary);
+  opacity: 0.4;
+}
+.fx-pv-pop i:first-child {
+  background: var(--accent);
+  opacity: 0.8;
+}
+@media (forced-colors: active) {
+  .fx-pv,
+  .fx-pv * {
+    forced-color-adjust: auto;
+  }
+  .fx-pv::before,
+  .fx-pv::after {
+    content: none;
+  }
+}

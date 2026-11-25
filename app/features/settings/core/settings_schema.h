@@ -47,15 +47,43 @@ std::string_view ThemeName(Theme theme);
 
 // ---------------------------------------------------------------- finish
 
-// Matte: flat surfaces (the default). Glossy: lit glass, sheen and depth
-// (ui/public/glossy.css).
-enum class Finish { kMatte, kGlossy };
+// How every surface Veyra draws looks, combined with the theme
+// (ui/public/finish.css): Matte (flat, calm, a fine grain; the default),
+// Glossy (lit glass, specular sheen, deep soft shadows), Frosted (milky
+// acrylic glass over soft color), Satin (soft luster, pearl undertone),
+// Paper (warm fibrous stock, lifted sheets), Aurora (luminous color bands
+// under clear glass).
+enum class Finish { kMatte, kGlossy, kFrosted, kSatin, kPaper, kAurora };
 
 inline constexpr char kDefaultFinish[] = "matte";
 
-// "matte" | "glossy"; anything else is kMatte.
+// Every finish, in the order of the settings page.
+inline constexpr Finish kFinishes[] = {Finish::kMatte, Finish::kGlossy, Finish::kFrosted,
+                                       Finish::kSatin, Finish::kPaper,  Finish::kAurora};
+
+// "matte" | "glossy" | "frosted" | "satin" | "paper" | "aurora"; anything
+// else is kMatte.
 Finish ParseFinish(std::string_view name);
 std::string_view FinishName(Finish finish);
+
+// One adjustable parameter of a finish: an integer 0..100 stored in the
+// pref "appearance.<finish>.<name>" (FinishParamKey), e.g.
+// appearance.glossy.sheen. Pages get the active finish's values as
+// <html data-fx-<name>="<value>">; ui/public/finish.css uses the same
+// defaults as its attr() fallbacks (ui/tests/theme.test.mjs compares them).
+struct FinishParam {
+  std::string_view name;
+  int64_t default_value = 50;
+};
+
+inline constexpr int64_t kFinishParamMin = 0;
+inline constexpr int64_t kFinishParamMax = 100;
+
+// The parameters of |finish|, in display order.
+const std::vector<FinishParam>& FinishParams(Finish finish);
+std::string FinishParamKey(Finish finish, std::string_view param);
+// True for "appearance.<finish>.<param>" of a known finish and parameter.
+bool IsFinishParamKey(std::string_view key);
 
 // ----------------------------------------------------------- validation
 

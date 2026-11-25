@@ -119,18 +119,31 @@ for (const [hash, section] of [['webrtc', 'privacy'], ['system-gpu', 'system'], 
   check(ok, `deep link #${hash} opens ${section}`);
 }
 
-// 3b. Finish (THM-013): the Appearance row switches Matte / Glossy live (the setting round-trips through the
-// browser; the page links glossy.css and its body takes the glossy gradient), and back.
+// 3b. Finish (THM-013): the Appearance row offers six finishes, each previewed by finish.css itself, and switches
+// them live (the setting round-trips through the browser; the page has finish.css and Glossy's background layer).
+// The selected finish's sliders restyle the page at once, are stored, and Reset to defaults restores them.
 await js(`location.hash = '#finish'; 1`);
-check(await until(`document.querySelector('main section.page')?.id === 'appearance' && document.querySelectorAll('#finish input[name="finish"]').length === 2`), 'deep link #finish opens Appearance with Matte / Glossy');
+check(await until(`document.querySelector('main section.page')?.id === 'appearance' && document.querySelectorAll('#finish input[name="finish"]').length === 6`), 'deep link #finish opens Appearance with six finishes');
+check(
+  await js(`[...document.querySelectorAll('#finish .fx-pv')].every((p) => getComputedStyle(p).getPropertyValue('--fx-r').trim() !== '' && p.dataset.finish === p.closest('label').querySelector('input').value)`),
+  'every finish has a preview drawn by its own tokens',
+);
 await click('#finish input[value="glossy"]');
 check(
-  await until(`document.documentElement.dataset.finish === 'glossy' && !!document.getElementById('veyra-glossy') && getComputedStyle(document.body).backgroundImage !== 'none' && document.querySelector('#finish input[value="glossy"]').checked`, 6000),
-  'Glossy applies live (attribute, stylesheet, body gradient)',
+  await until(`document.documentElement.dataset.finish === 'glossy' && !!document.getElementById('veyra-finish') && getComputedStyle(document.body, '::before').content !== 'none' && document.querySelector('#finish input[value="glossy"]').checked && document.documentElement.getAttribute('data-fx-sheen') === '70'`, 6000),
+  'Glossy applies live (attribute, parameters, stylesheet, background layer)',
 );
+check(await until(`document.querySelectorAll('#finish-adjust input[type="range"]').length === 5`), 'Glossy has its five adjustments');
+const sheen = '#fx-glossy-sheen';
+await js(`document.querySelector('${sheen}').focus(); 1`);
+await key('ArrowRight', 'ArrowRight', 39);
+check(await until(`document.documentElement.getAttribute('data-fx-sheen') === '71' && document.querySelector('${sheen}').value === '71'`), 'a slider restyles the page at once');
+check(await until(`!document.querySelector('#finish-adjust .button').disabled`, 3000), 'Reset to defaults is offered once a value changed');
 await shot('finish-glossy');
+await click('#finish-adjust .button');
+check(await until(`document.documentElement.getAttribute('data-fx-sheen') === '70' && document.querySelector('${sheen}').value === '70' && document.querySelector('#finish-adjust .button').disabled`, 6000), 'Reset to defaults restores the stored defaults');
 await click('#finish input[value="matte"]');
-check(await until(`document.documentElement.dataset.finish === 'matte' && getComputedStyle(document.body).backgroundImage === 'none'`, 6000), 'Matte applies live again');
+check(await until(`document.documentElement.dataset.finish === 'matte' && getComputedStyle(document.body, '::before').content === 'none' && document.documentElement.getAttribute('data-fx-grain') === '30' && !document.documentElement.hasAttribute('data-fx-sheen')`, 6000), 'Matte applies live again with its own parameters');
 
 // 4. Search: matching sections and rows only, highlighted; Escape clears.
 await js(`(() => { const i = document.getElementById('settings-search'); i.focus(); i.value = 'hardware'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);

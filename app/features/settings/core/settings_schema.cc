@@ -70,11 +70,69 @@ std::string_view ThemeName(Theme theme) {
 // ---------------------------------------------------------------- finish
 
 Finish ParseFinish(std::string_view name) {
-  return name == "glossy" ? Finish::kGlossy : Finish::kMatte;
+  for (Finish f : kFinishes) {
+    if (FinishName(f) == name) return f;
+  }
+  return Finish::kMatte;
 }
 
 std::string_view FinishName(Finish finish) {
-  return finish == Finish::kGlossy ? "glossy" : "matte";
+  switch (finish) {
+    case Finish::kGlossy:
+      return "glossy";
+    case Finish::kFrosted:
+      return "frosted";
+    case Finish::kSatin:
+      return "satin";
+    case Finish::kPaper:
+      return "paper";
+    case Finish::kAurora:
+      return "aurora";
+    default:
+      return "matte";
+  }
+}
+
+const std::vector<FinishParam>& FinishParams(Finish finish) {
+  static const std::vector<FinishParam> kMatte = {
+      {"grain", 30}, {"tint", 15}, {"edges", 50}, {"corners", 50}};
+  static const std::vector<FinishParam> kGlossy = {
+      {"sheen", 70}, {"depth", 60}, {"glass", 50}, {"blur", 50}, {"corners", 60}};
+  static const std::vector<FinishParam> kFrosted = {
+      {"frost", 60}, {"clarity", 50}, {"tint", 50}, {"grain", 40}, {"corners", 60}};
+  static const std::vector<FinishParam> kSatin = {
+      {"luster", 55}, {"depth", 45}, {"pearl", 35}, {"corners", 70}};
+  static const std::vector<FinishParam> kPaper = {
+      {"grain", 55}, {"warmth", 60}, {"lift", 40}, {"corners", 30}};
+  static const std::vector<FinishParam> kAurora = {
+      {"glow", 60}, {"hue", 50}, {"glass", 55}, {"corners", 60}};
+  switch (finish) {
+    case Finish::kGlossy:
+      return kGlossy;
+    case Finish::kFrosted:
+      return kFrosted;
+    case Finish::kSatin:
+      return kSatin;
+    case Finish::kPaper:
+      return kPaper;
+    case Finish::kAurora:
+      return kAurora;
+    default:
+      return kMatte;
+  }
+}
+
+std::string FinishParamKey(Finish finish, std::string_view param) {
+  return "appearance." + std::string(FinishName(finish)) + "." + std::string(param);
+}
+
+bool IsFinishParamKey(std::string_view key) {
+  for (Finish f : kFinishes) {
+    for (const FinishParam& p : FinishParams(f)) {
+      if (key == FinishParamKey(f, p.name)) return true;
+    }
+  }
+  return false;
 }
 
 // ----------------------------------------------------------- validation
@@ -83,7 +141,21 @@ const std::vector<KeySpec>& EditableKeys() {
   static const std::vector<KeySpec> keys = [] {
     std::vector<KeySpec> out;
     out.push_back({kThemeKey, Kind::kEnum, {"system", "light", "dark"}});
-    out.push_back({kFinishKey, Kind::kEnum, {"matte", "glossy"}});
+    std::vector<std::string_view> finishes;
+    for (Finish f : kFinishes) finishes.push_back(FinishName(f));
+    out.push_back({kFinishKey, Kind::kEnum, finishes});
+    // THM-013: every finish parameter, 0..100. KeySpec holds string_views:
+    // the keys live as long as the table.
+    static const std::vector<std::string>* const param_keys = [] {
+      auto* names = new std::vector<std::string>();
+      for (Finish f : kFinishes) {
+        for (const FinishParam& p : FinishParams(f)) names->push_back(FinishParamKey(f, p.name));
+      }
+      return names;
+    }();
+    for (const std::string& key : *param_keys) {
+      out.push_back({key, Kind::kInt, {}, kFinishParamMin, kFinishParamMax});
+    }
     out.push_back({kDownloadsDirectoryKey, Kind::kPath, {}, 0, 0, 1024});
     out.push_back({kDownloadsAskWhereKey, Kind::kBool});
     out.push_back({kBookmarksBarKey, Kind::kBool});

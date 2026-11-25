@@ -84,30 +84,38 @@ TEST(InternalPages, SiteSettingsPaths) {
   EXPECT_EQ(InternalPageFile("settings", "/other/x"), "");
 }
 
-// THM-013: the Glossy finish's stylesheet is served on every page host, and
-// pages served while it is on carry it from the first paint.
-TEST(InternalPages, GlossyStylesheet) {
-  EXPECT_EQ(InternalPageFile("newtab", "/glossy.css"), "glossy.css");
-  EXPECT_EQ(InternalPageFile("settings", "/glossy.css"), "glossy.css");
-  EXPECT_EQ(InternalPageFile("palette", "glossy.css"), "glossy.css");
-  EXPECT_EQ(InternalPageFile("evil", "/glossy.css"), "");
-  EXPECT_EQ(InternalPageFile("newtab", "/x/glossy.css"), "");
+// THM-013: the finish stylesheet is served on every page host, and every
+// page carries the finish and its parameters from the first paint.
+TEST(InternalPages, FinishStylesheet) {
+  EXPECT_EQ(InternalPageFile("newtab", "/finish.css"), "finish.css");
+  EXPECT_EQ(InternalPageFile("settings", "/finish.css"), "finish.css");
+  EXPECT_EQ(InternalPageFile("palette", "finish.css"), "finish.css");
+  EXPECT_EQ(InternalPageFile("evil", "/finish.css"), "");
+  EXPECT_EQ(InternalPageFile("newtab", "/x/finish.css"), "");
+  EXPECT_EQ(InternalPageFile("newtab", "/glossy.css"), "");
 }
 
-TEST(InternalPages, MarkHtmlGlossy) {
-  EXPECT_EQ(MarkHtmlGlossy("<!doctype html>\n<html lang=\"en\">\n<head><title>x</title></head><body>"),
-            "<!doctype html>\n<html data-finish=\"glossy\" lang=\"en\">\n<head><title>x</title>"
-            "<link rel=\"stylesheet\" href=\"/glossy.css\" id=\"veyra-glossy\"></head><body>");
-  // Private pages are marked first (data-private), then glossy.
-  EXPECT_EQ(MarkHtmlGlossy("<html data-private><head></head>"),
-            "<html data-finish=\"glossy\" data-private><head>"
-            "<link rel=\"stylesheet\" href=\"/glossy.css\" id=\"veyra-glossy\"></head>");
-  // No head: the attribute only (the page adds the stylesheet itself).
-  EXPECT_EQ(MarkHtmlGlossy("<html>"), "<html data-finish=\"glossy\">");
+TEST(InternalPages, MarkHtmlFinish) {
+  const FinishMarkup glossy{"glossy", {{"sheen", 70}, {"depth", 0}}};
+  const std::string link = "<link rel=\"stylesheet\" href=\"/finish.css\" id=\"veyra-finish\">";
+  EXPECT_EQ(MarkHtmlFinish("<!doctype html>\n<html lang=\"en\">\n<head><title>x</title></head><body>", glossy),
+            "<!doctype html>\n<html data-finish=\"glossy\" data-fx-sheen=\"70\" data-fx-depth=\"0\" lang=\"en\">\n"
+            "<head><title>x</title>" + link + "</head><body>");
+  // Private pages are marked first (data-private), then the finish.
+  EXPECT_EQ(MarkHtmlFinish("<html data-private><head></head>", FinishMarkup{}),
+            "<html data-finish=\"matte\" data-private><head>" + link + "</head>");
+  // No head: the attributes only (the page adds the stylesheet itself).
+  EXPECT_EQ(MarkHtmlFinish("<html>", glossy),
+            "<html data-finish=\"glossy\" data-fx-sheen=\"70\" data-fx-depth=\"0\">");
+  // Values are clamped to 0..100; malformed names are dropped (the finish
+  // name falls back to Matte).
+  EXPECT_EQ(MarkHtmlFinish("<html>", FinishMarkup{"paper", {{"grain", 250}, {"lift", -4}, {"x\"y", 5}, {"", 1}}}),
+            "<html data-finish=\"paper\" data-fx-grain=\"100\" data-fx-lift=\"0\">");
+  EXPECT_EQ(MarkHtmlFinish("<html>", FinishMarkup{"<b>", {}}), "<html data-finish=\"matte\">");
   // Already marked, lookalikes, no markup: unchanged.
-  EXPECT_EQ(MarkHtmlGlossy("<html data-finish=\"matte\"><head></head>"),
+  EXPECT_EQ(MarkHtmlFinish("<html data-finish=\"matte\"><head></head>", glossy),
             "<html data-finish=\"matte\"><head></head>");
-  EXPECT_EQ(MarkHtmlGlossy("<htmlx><head></head>"), "<htmlx><head></head>");
-  EXPECT_EQ(MarkHtmlGlossy("no markup"), "no markup");
-  EXPECT_EQ(MarkHtmlGlossy("<html"), "<html");
+  EXPECT_EQ(MarkHtmlFinish("<htmlx><head></head>", glossy), "<htmlx><head></head>");
+  EXPECT_EQ(MarkHtmlFinish("no markup", glossy), "no markup");
+  EXPECT_EQ(MarkHtmlFinish("<html", glossy), "<html");
 }
