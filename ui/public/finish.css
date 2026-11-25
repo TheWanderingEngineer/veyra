@@ -581,6 +581,36 @@
     background-image: var(--fx-side-image);
     box-shadow: var(--fx-side-edge);
   }
+  /* The sticky "New tab" row (TabList.svelte): the window background layer for layer, fixed like body::before,
+     the grain (body::after) and the sidebar's image, so it matches what is around it and rows pass under it. */
+  :root[data-finish]:not([data-snt='0']) .newrow {
+    background-color: var(--fx-bg-top);
+    background-image: var(--fx-side-image), var(--fx-bg-image);
+    background-attachment: fixed;
+  }
+  :root[data-finish]:not([data-snt='0']) .newrow::after {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    background: var(--fx-noise) 0 0 / var(--fx-noise-size) fixed;
+    opacity: var(--fx-grain);
+    pointer-events: none;
+  }
+  :root[data-finish]:is([data-fx-grain='0'], [data-finish='glossy'], [data-finish='satin'], [data-finish='aurora']) .newrow::after {
+    content: none;
+  }
+  /* A hairline and a soft shadow under it, only while rows are under it (the row is a scroll-state container). */
+  @container scroll-state(stuck: top) {
+    :root[data-finish] .newrow .new-tab::after {
+      content: '';
+      position: absolute;
+      inset: auto calc(-1 * var(--pad-x)) 0;
+      height: 1px;
+      background: var(--fx-ring, var(--border));
+      box-shadow: 0 1px 5px light-dark(rgb(19 18 26 / 0.1), rgb(0 0 0 / 0.35));
+    }
+  }
   :root[data-finish] .tab.active {
     background-image: var(--fx-active-image);
     box-shadow: var(--fx-active-shadow);

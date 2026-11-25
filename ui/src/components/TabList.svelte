@@ -340,7 +340,8 @@
     min-height: 0;
     overflow-x: hidden;
     overflow-y: auto;
-    padding: var(--space-1) var(--space-2) var(--space-2);
+    --pad-x: var(--space-2);
+    padding: var(--space-1) var(--pad-x) var(--space-2);
     scrollbar-width: thin;
     scrollbar-color: var(--border-strong) transparent;
   }
@@ -491,9 +492,25 @@
     display: none;
   }
 
-  /* The "New tab" row, between the pinned tiles and the other rows (a little apart from them). */
+  /* The "New tab" row, between the pinned tiles and the other rows (a little apart from them). By default it stays
+     at the top while the list scrolls (appearance.stickyNewTab; off: <html data-snt="0">, lib/theme.ts): full width,
+     on the sidebar's background (finish.css draws the finish's layers) so rows pass under it, with a line under it
+     only while something is under it. Focused rows scroll into view below it (scroll-padding). */
   .newrow {
     margin-bottom: 2px;
+  }
+  :global(:root:not([data-snt='0'])) .scroller {
+    scroll-padding-top: calc(var(--row-h) + 6px);
+  }
+  :global(:root:not([data-snt='0'])) .newrow {
+    position: sticky;
+    top: calc(-1 * var(--space-1)); /* Sticky offsets start inside the scroller's padding: up to its very top. */
+    z-index: 1;
+    margin-inline: calc(-1 * var(--pad-x));
+    padding-inline: var(--pad-x);
+    border-radius: 0;
+    background: var(--bg);
+    container-type: scroll-state; /* finish.css: the line under it while stuck. */
   }
   .new-tab {
     color: var(--text-secondary);

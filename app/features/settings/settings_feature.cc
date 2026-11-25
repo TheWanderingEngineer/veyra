@@ -187,6 +187,8 @@ void SettingsFeature::Start(FeatureHost& host) {
   // GRP-001: how the sidebar draws tab group names.
   prefs.Register(settings::kGroupTitleSizeKey, std::string(settings::kDefaultGroupTitleSize));
   prefs.Register(settings::kGroupTitleWeightKey, std::string(settings::kDefaultGroupTitleWeight));
+  // VT-001: the "New tab" row stays in view while the tab list scrolls.
+  prefs.Register(settings::kStickyNewTabKey, true);
   // Applied before the first window opens: pages paint in the right theme.
   // (The search engine is the search feature's, app/features/search.)
   ApplyTheme(host.RequestContext(), prefs.GetString(settings::kThemeKey));
@@ -328,6 +330,7 @@ void SettingsFeature::HandleCommand(const BridgeRequest& request,
     // GRP-001: the group name style (the sidebar validates the values).
     out->SetString("groupTitleSize", host_->Prefs().GetString(settings::kGroupTitleSizeKey));
     out->SetString("groupTitleWeight", host_->Prefs().GetString(settings::kGroupTitleWeightKey));
+    out->SetBool("stickyNewTab", host_->Prefs().GetBool(settings::kStickyNewTabKey));
     ReplyDictionary(callback, out);
   } else if (cmd == "settings.clearBrowsingData") {
     ClearBrowsingData(request, callback);

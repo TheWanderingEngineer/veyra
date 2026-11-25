@@ -63,12 +63,13 @@ export function startDrag(host: DragHost, down: PointerEvent, kind: 'tab' | 'gro
     const pinnedRest = ui.tabs.filter((t) => t.pinned && !moving(t)).length;
     const box = list.getBoundingClientRect();
     // Layout positions (offsetTop/Left ignore the FLIP transforms): where the full-width rows start, where the
-    // pinned grid ends (the "New tab" row between them belongs to the rows: a drop on it is a drop above the first
-    // row), and the other pinned tiles.
+    // pinned grid ends (just under its last tile: the "New tab" row after it belongs to the rows, a drop on it is a
+    // drop above the first row; its own offsetTop moves while it is sticky), and the other pinned tiles.
     const firstRow = list.querySelector<HTMLElement>('.row:not(.cell, .newrow)');
     const rowsTop = firstRow ? firstRow.offsetTop : list.offsetHeight;
-    const gridEnd = list.querySelector<HTMLElement>('.newrow')?.offsetTop ?? rowsTop;
-    const cells = [...list.querySelectorAll<HTMLElement>('.row.cell')].filter((el) => el.dataset.drag !== key);
+    const tiles = [...list.querySelectorAll<HTMLElement>('.row.cell')];
+    const gridEnd = tiles.length ? Math.max(...tiles.map((el) => el.offsetTop + el.offsetHeight)) + 4 : 0;
+    const cells = tiles.filter((el) => el.dataset.drag !== key);
     const px = x - box.left;
     const py = y - box.top;
     if (kind === 'tab' && (cells.length > 0 || self?.pinned) && py < gridEnd - 2) {

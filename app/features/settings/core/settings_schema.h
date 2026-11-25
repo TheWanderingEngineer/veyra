@@ -38,6 +38,9 @@ inline constexpr char kDefaultGroupTitleWeight[] = "semibold";
 // The choices, smallest / lightest first.
 inline constexpr std::string_view kGroupTitleSizes[] = {"small", "default", "large", "larger"};
 inline constexpr std::string_view kGroupTitleWeights[] = {"regular", "semibold", "bold"};
+// VT-001: the sidebar's "New tab" row stays in view while the tab list
+// scrolls (sticky); false: it scrolls away with the list.
+inline constexpr char kStickyNewTabKey[] = "appearance.stickyNewTab";
 // Registered by the downloads feature; editable here once it exists.
 inline constexpr char kDownloadsDirectoryKey[] = "downloads.directory";
 inline constexpr char kDownloadsAskWhereKey[] = "downloads.askWhere";

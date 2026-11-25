@@ -25,6 +25,7 @@
   const weightOptions = GROUP_TITLE_WEIGHTS.map((v) => [v, WEIGHT_LABELS[v]] as const);
   const gtSize = $derived(prefs.get('appearance.groupTitleSize'));
   const gtWeight = $derived(prefs.get('appearance.groupTitleWeight'));
+  const stickyNewTab = $derived(prefs.get('appearance.stickyNewTab'));
 </script>
 
 {#if show('theme') || show('finish')}
@@ -72,9 +73,24 @@
   </div>
 {/if}
 
-{#if (gtSize && show('group-title-size')) || (gtWeight && show('group-title-weight'))}
-  <h3>Tab groups</h3>
+{#if (stickyNewTab && show('sticky-new-tab')) || (gtSize && show('group-title-size')) || (gtWeight && show('group-title-weight'))}
+  <h3>Tabs</h3>
   <div class="card">
+    {#if stickyNewTab && show('sticky-new-tab')}
+      <!-- VT-001: the "New tab" row stays at the top of the tab list while it scrolls. -->
+      <div class="row" id="sticky-new-tab">
+        <div class="text">
+          <label class="label" for="sticky-new-tab-switch">Keep “New tab” in view</label>
+          <span class="hint">The New tab button stays at the top of the tab list while you scroll through many tabs.</span>
+        </div>
+        <Switch
+          id="sticky-new-tab-switch"
+          checked={stickyNewTab.value === true}
+          disabled={!stickyNewTab.editable}
+          onchange={(e) => prefs.set('appearance.stickyNewTab', e.currentTarget.checked)}
+        />
+      </div>
+    {/if}
     <!-- GRP-001: how the sidebar draws group names (it follows at once). -->
     {#if gtSize && show('group-title-size')}
       <div class="row" id="group-title-size">

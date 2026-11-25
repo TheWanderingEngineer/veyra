@@ -136,6 +136,26 @@ class TabsTestAudioVisitor : public CefStringVisitor {
   IMPLEMENT_REFCOUNTING(TabsTestAudioVisitor);
 };
 
+// Checks where the "New tab" row was after scrolling a long tab list to its
+// end, as a ui-phase script left it on <html data-test-sticky> ("in" view /
+// "out" of view, then details; VT-001, appearance.stickyNewTab).
+class TabsTestStickyVisitor : public CefStringVisitor {
+ public:
+  TabsTestStickyVisitor(std::string name, std::string expected)
+      : name_(std::move(name)), expected_(std::move(expected)) {}
+  void Visit(const CefString& source) override {
+    const std::string html = source.ToString();
+    const size_t at = html.find("data-test-sticky=");
+    Check(name_.c_str(), html.find("data-test-sticky=\"" + expected_ + " ") != std::string::npos,
+          at == std::string::npos ? "<unset>" : html.substr(at + 18, 40));
+  }
+
+ private:
+  const std::string name_;
+  const std::string expected_;
+  IMPLEMENT_REFCOUNTING(TabsTestStickyVisitor);
+};
+
 // A page with silent audio (a generated 1 s WAV, looped: "audible" by the
 // browser's definition without making a sound) that plays when clicked.
 // No '#' or '%' (data: URL).
@@ -690,6 +710,29 @@ void VeyraWindow::RunTabsTestStep(int step) {
       }
       case 17:
         Check("not-audible-after-navigation", !IsTabAudible(t.e), title_of(this, t.e));
+        // VT-001: a long list; scrolled to its end, the "New tab" row stays in view (sticky, the default).
+        for (int i = 0; i < 40; ++i) NewTab(Page("Many " + std::to_string(i)), false);
+        next(40, 3000);
+        return;
+      case 40:
+      case 42:
+        run(lib + "const s=document.querySelector('.scroller'),n=document.querySelector('.newrow');"
+            "s.scrollTop=s.scrollHeight;setTimeout(()=>{const a=s.getBoundingClientRect(),"
+            "b=n.getBoundingClientRect(),d=document.documentElement.dataset;d.testSticky=(s.scrollTop<=0?"
+            "'noscroll':b.top>=a.top-1&&b.bottom<=a.bottom+1?'in':'out')+' top='+s.scrollTop+' snt='+d.snt;},400);");
+        next(step + 1, 1200);
+        return;
+      case 41:
+        if (ui_browser_) ui_browser_->GetMainFrame()->GetSource(new TabsTestStickyVisitor("ui-new-tab-sticky", "in"));
+        // Off: it scrolls away with the list (the sidebar asks settings.getTheme again).
+        profile_->prefs().Set("appearance.stickyNewTab", false);
+        next(42, 1500);
+        return;
+      case 43:
+        if (ui_browser_) {
+          ui_browser_->GetMainFrame()->GetSource(new TabsTestStickyVisitor("ui-new-tab-not-sticky-when-off", "out"));
+        }
+        profile_->prefs().Set("appearance.stickyNewTab", true);
         if (ui_browser_) ui_browser_->GetMainFrame()->GetSource(new TabsTestErrorVisitor());
         next(18, 500);
         return;
