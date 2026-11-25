@@ -29,7 +29,7 @@ export function parseTime(text: string): number | null {
     total = parts.reduce((sum, p) => sum * 60 + p, 0);
   } else {
     const m = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s?)?$/.exec(t);
-    if (!m || (!m[1] && !m[2])) return null;
+    if (!m || (!m[1] && !m[2] && !m[3])) return null;
     total = Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0);
   }
   return Number.isFinite(total) && total <= 48 * 3600 ? Math.round(total * 10) / 10 : null;
@@ -79,4 +79,10 @@ export const FADES: readonly number[] = [0, 500, 1000, 1500, 3000, 5000];
 /** A pasted link looks like a YouTube video link (the browser side decides; this only enables the button). */
 export function looksLikeYoutubeLink(text: string): boolean {
   return /^(https?:\/\/)?((www|m|music)\.)?(youtube\.com|youtube-nocookie\.com|youtu\.be)\/\S+$/i.test(text.trim());
+}
+
+/** The message of a failed bridge call without its "<command> failed (<code>): " prefix. */
+export function errorText(e: unknown): string {
+  const text = e instanceof Error ? e.message : String(e);
+  return text.replace(/^[\w.]+ failed \(-?\d+\): /, '');
 }
