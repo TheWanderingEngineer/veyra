@@ -33,6 +33,11 @@ class TabContainer {
   virtual bool Contains(CefWindowHandle browser_window) const = 0;
 };
 
+// Whether tab browsers inside the container can be Chrome style (ADR-0002).
+// Windows: yes. macOS: no, CEF always creates Alloy-style browsers for a
+// native parent view (cef_types_mac.h), so tabs are Alloy style there.
+bool TabWindowsCanBeChromeStyle();
+
 // Prepares |info| for a tab browser inside |container|.
 void ConfigureTabWindow(CefWindowInfo& info,
                         const TabContainer& container,

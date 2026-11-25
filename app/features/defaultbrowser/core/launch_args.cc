@@ -3,6 +3,7 @@
 #include <filesystem>
 
 #include "app/core/url_input.h"
+#include "app/services/util/utf8_path.h"
 
 namespace veyra::launch {
 namespace {
@@ -146,7 +147,7 @@ std::string UrlForArgument(std::string_view argument, std::string_view current_d
   if (IsAbsolutePath(arg)) {
     const std::string p(arg);
     if (exists && exists(p)) {
-      return FilePathToUrl(Utf8(std::filesystem::u8path(p).lexically_normal()));
+      return FilePathToUrl(Utf8(veyra::PathFromUtf8(p).lexically_normal()));
     }
     reason = "file not found";
     return {};
@@ -176,7 +177,7 @@ std::string UrlForArgument(std::string_view argument, std::string_view current_d
   // 3. A relative path that exists.
   if (!current_directory.empty() && exists) {
     const std::filesystem::path joined =
-        (std::filesystem::u8path(std::string(current_directory)) / std::filesystem::u8path(std::string(arg)))
+        (veyra::PathFromUtf8(std::string(current_directory)) / veyra::PathFromUtf8(std::string(arg)))
             .lexically_normal();
     const std::string p = Utf8(joined);
     if (IsAbsolutePath(p) && exists(p)) return FilePathToUrl(p);

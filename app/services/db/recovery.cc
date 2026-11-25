@@ -6,13 +6,14 @@
 #include <system_error>
 
 #include "app/services/db/database.h"
+#include "app/services/util/utf8_path.h"
 
 namespace veyra::db {
 namespace {
 
 namespace fs = std::filesystem;
 
-fs::path U8(const std::string& path) { return fs::u8path(path); }
+fs::path U8(const std::string& path) { return veyra::PathFromUtf8(path); }
 std::string Utf8(const fs::path& path) {
   const auto s = path.u8string();
   return std::string(s.begin(), s.end());
@@ -89,7 +90,7 @@ void PruneDamaged(const fs::path& dir, const std::string& stem) {
   std::sort(names.begin(), names.end());  // The stamp sorts by time.
   for (size_t i = 0; i + kDamagedKept < names.size(); ++i) {
     for (const char* suffix : {"", "-wal", "-shm"}) {
-      fs::remove(dir / fs::u8path(names[i] + suffix), ec);
+      fs::remove(dir / veyra::PathFromUtf8(names[i] + suffix), ec);
     }
   }
 }
@@ -205,8 +206,8 @@ BackupResult CreateBackup(Database& source, const std::string& db_path, int64_t 
     return result;
   }
   const std::string name = BackupFileName(DbStem(db_path), now_ms);
-  const fs::path final_path = dir / fs::u8path(name);
-  const fs::path temp_path = dir / fs::u8path(name + ".tmp");
+  const fs::path final_path = dir / veyra::PathFromUtf8(name);
+  const fs::path temp_path = dir / veyra::PathFromUtf8(name + ".tmp");
   fs::remove(temp_path, ec);
   std::string error;
   if (!source.BackupTo(Utf8(temp_path), &error)) {
@@ -281,7 +282,7 @@ bool QuarantineDamaged(const std::string& db_path, int64_t now_ms, std::string* 
   const std::string name = BackupFileName(stem, now_ms);
   // The main file last: if a -wal/-shm move fails, the database is untouched.
   for (const char* suffix : {"-wal", "-shm", ""}) {
-    if (!MoveReplacing(U8(db_path + suffix), dir / fs::u8path(name + suffix), error)) {
+    if (!MoveReplacing(U8(db_path + suffix), dir / veyra::PathFromUtf8(name + suffix), error)) {
       return false;
     }
   }

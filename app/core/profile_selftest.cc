@@ -13,6 +13,7 @@
 #include "app/core/ui_scheme.h"
 #include "app/core/veyra_app.h"
 #include "app/core/veyra_window.h"
+#include "app/services/util/utf8_path.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_cookie.h"
@@ -105,7 +106,7 @@ void SearchHistory(BrowserProfile* profile, const std::string& query,
 
 bool PathExists(const std::string& path) {
   std::error_code ec;
-  return std::filesystem::exists(std::filesystem::u8path(path), ec);
+  return std::filesystem::exists(veyra::PathFromUtf8(path), ec);
 }
 
 }  // namespace
@@ -193,12 +194,12 @@ void VeyraWindow::RunProfileTestStep(int step) {
                            tab_ctx->IsSharingWith(b->context()) &&
                            !tab_ctx->IsSharingWith(global));
       const std::filesystem::path expected =
-          std::filesystem::u8path(hub.root()) / std::filesystem::u8path(t.b_dir);
+          veyra::PathFromUtf8(hub.root()) / veyra::PathFromUtf8(t.b_dir);
       std::error_code ec;
       ProfileTestCheck("b-cache-path",
                        b && b->context() &&
                            std::filesystem::equivalent(
-                               std::filesystem::u8path(b->context()->GetCachePath().ToString()),
+                               veyra::PathFromUtf8(b->context()->GetCachePath().ToString()),
                                expected, ec),
                        b && b->context() ? b->context()->GetCachePath().ToString()
                                          : std::string());
@@ -251,8 +252,8 @@ void VeyraWindow::RunProfileTestStep(int step) {
         const std::string path = a_data + "/" + db;
         ProfileTestCheck((std::string("default-db-clean-") + db).c_str(),
                          PathExists(path) &&
-                             !FileContainsToken(std::filesystem::u8path(path), t.token) &&
-                             !FileContainsToken(std::filesystem::u8path(path + "-wal"), t.token));
+                             !FileContainsToken(veyra::PathFromUtf8(path), t.token) &&
+                             !FileContainsToken(veyra::PathFromUtf8(path + "-wal"), t.token));
       }
       if (VeyraWindow* bw = b_window()) {
         LOG(WARNING) << "PROFILETEST closing profile B's window";
@@ -266,8 +267,8 @@ void VeyraWindow::RunProfileTestStep(int step) {
                                          b->window_count() == 0);
       const std::string history = hub.root() + "/" + t.b_dir + "/Veyra/history.db";
       ProfileTestCheck("b-history-on-disk",
-                       FileContainsToken(std::filesystem::u8path(history), t.token) ||
-                           FileContainsToken(std::filesystem::u8path(history + "-wal"), t.token));
+                       FileContainsToken(veyra::PathFromUtf8(history), t.token) ||
+                           FileContainsToken(veyra::PathFromUtf8(history + "-wal"), t.token));
       ProfileTestCheck("default-still-loaded", profile_->loaded());
       std::string error;
       ProfileTestCheck("delete-profile", hub.DeleteProfile(t.b_id, &error), error);

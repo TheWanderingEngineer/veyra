@@ -1,8 +1,9 @@
-// macOS entry point (browser process). Based on CEF's cefsimple sample.
-// Phase 1 status: written, not yet compiled on a Mac.
+// macOS entry point (browser process). Based on CEF's cefsimple sample; the
+// helper processes start in process_helper_mac.cc.
 
 #import <Cocoa/Cocoa.h>
 
+#include "app/core/perf_markers.h"
 #include "app/core/settings.h"
 #include "app/core/veyra_app.h"
 #include "app/core/veyra_window.h"
@@ -82,6 +83,9 @@ int main(int argc, char* argv[]) {
 
     CefRefPtr<CefCommandLine> command_line = CefCommandLine::CreateCommandLine();
     command_line->InitFromArgv(argc, argv);
+    // Startup milestones for PERF-001/002 (only with --veyra-perf-markers).
+    veyra::perf::Init(command_line);
+    veyra::perf::Mark("main_entered");
 
     CefSettings settings;
     veyra::ConfigureCefSettings(settings, command_line);
@@ -104,5 +108,5 @@ int main(int argc, char* argv[]) {
     CefShutdown();
     delegate = nil;
   }
-  return 0;
+  return veyra::BrowserExitCode();
 }

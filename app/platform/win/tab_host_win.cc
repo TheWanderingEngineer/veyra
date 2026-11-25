@@ -79,6 +79,8 @@ std::unique_ptr<TabContainer> TabContainer::Create(CefWindowHandle top_level) {
   return std::make_unique<TabContainerWin>(top_level, hwnd);
 }
 
+bool TabWindowsCanBeChromeStyle() { return true; }
+
 void ConfigureTabWindow(CefWindowInfo& info,
                         const TabContainer& container,
                         bool visible) {

@@ -6,6 +6,8 @@
 #include <thread>
 #include <vector>
 
+#include "app/services/util/utf8_path.h"
+
 #if defined(_WIN32)
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -28,7 +30,7 @@ namespace veyra::downloads::platform {
 namespace {
 
 std::filesystem::path ToPath(const std::string& utf8) {
-  return std::filesystem::u8path(utf8);
+  return veyra::PathFromUtf8(utf8);
 }
 
 std::wstring Wide(const std::string& utf8) {

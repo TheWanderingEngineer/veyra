@@ -139,7 +139,7 @@ void VeyraWindow::RunPerfTestStep(int step) {
                                       CefRefPtr<VeyraWindow>(this), s),
                        delay_ms);
   };
-  auto finish = [this]() {
+  auto finish = []() {
     LOG(WARNING) << "PERFTEST RESULT DONE";
     SetBrowserExitCode(0);
     CefPostTask(TID_UI, base::BindOnce(&VeyraWindow::CloseAll));

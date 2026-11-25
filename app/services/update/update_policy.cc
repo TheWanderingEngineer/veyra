@@ -4,6 +4,7 @@
 #include <filesystem>
 
 #include "app/services/update/package.h"
+#include "app/services/util/utf8_path.h"
 
 namespace veyra::update {
 namespace {
@@ -131,7 +132,7 @@ std::string RunningVersion(std::string_view compiled, const std::string& exe_pat
                            bool allow_override) {
   if (allow_override && !exe_path.empty()) {
     const std::filesystem::path file =
-        std::filesystem::u8path(exe_path).parent_path() / kVersionOverrideFile;
+        veyra::PathFromUtf8(exe_path).parent_path() / kVersionOverrideFile;
     std::string text;
     if (ReadSmallFile(Utf8Path(file), &text, 64)) {
       while (!text.empty() && (text.back() == '\n' || text.back() == '\r' || text.back() == ' ')) {

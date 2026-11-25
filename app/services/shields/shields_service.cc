@@ -10,6 +10,8 @@
 #include <system_error>
 #include <thread>
 
+#include "app/services/util/utf8_path.h"
+
 namespace veyra::shields {
 namespace {
 
@@ -20,7 +22,7 @@ namespace fs = std::filesystem;
 constexpr char kEngineCacheVersion[] = "veyra-shields-1|adblock-0.13.6|abi-1";
 
 fs::path U8(const std::string& p) {
-  return fs::u8path(p);
+  return veyra::PathFromUtf8(p);
 }
 
 bool ReadFile(const std::string& path, std::string* out) {
@@ -56,8 +58,10 @@ std::string FileStamp(const std::string& path) {
   if (ec) return {};
   const auto time = fs::last_write_time(U8(path), ec);
   if (ec) return {};
+  // The tick type is implementation-defined (libc++: __int128, which has no
+  // to_string overload); a 64-bit tick count is enough for a stamp.
   return std::to_string(size) + ":" +
-         std::to_string(time.time_since_epoch().count());
+         std::to_string(static_cast<long long>(time.time_since_epoch().count()));
 }
 
 // FNV-1a, for the extra test rules in the cache key.

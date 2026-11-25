@@ -1,6 +1,7 @@
 // Covers: SES-005 (GPU crash counting, the hardware acceleration setting)
 
 #include "app/features/reliability/core/gpu_crashes.h"
+#include "app/services/util/utf8_path.h"
 
 #include <chrono>
 #include <filesystem>
@@ -94,11 +95,11 @@ TEST(GpuCrashes, ReadWriteSettingFile) {
   EXPECT_TRUE(ReadHardwareAccelerationEnabled(""));  // No root.
   EXPECT_FALSE(WriteHardwareAccelerationEnabled("", false));
   ASSERT_TRUE(WriteHardwareAccelerationEnabled(r, false));
-  EXPECT_TRUE(fs::exists(fs::u8path(GpuSettingsPath(r))));
-  EXPECT_FALSE(fs::exists(fs::u8path(GpuSettingsPath(r) + ".tmp")));
+  EXPECT_TRUE(fs::exists(veyra::PathFromUtf8(GpuSettingsPath(r))));
+  EXPECT_FALSE(fs::exists(veyra::PathFromUtf8(GpuSettingsPath(r) + ".tmp")));
   EXPECT_FALSE(ReadHardwareAccelerationEnabled(r));
   ASSERT_TRUE(WriteHardwareAccelerationEnabled(r, true));
-  EXPECT_FALSE(fs::exists(fs::u8path(GpuSettingsPath(r))));
+  EXPECT_FALSE(fs::exists(veyra::PathFromUtf8(GpuSettingsPath(r))));
   EXPECT_TRUE(ReadHardwareAccelerationEnabled(r));
   EXPECT_TRUE(WriteHardwareAccelerationEnabled(r, true));  // Already on.
   fs::remove_all(root, ec);

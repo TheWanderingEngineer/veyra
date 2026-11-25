@@ -13,6 +13,7 @@
 #include "app/features/downloads/core/file_names.h"
 #include "app/features/downloads/download_platform.h"
 #include "app/services/prefs/prefs.h"
+#include "app/services/util/utf8_path.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_command_line.h"
@@ -59,7 +60,7 @@ void PostToFileThread(std::function<void()> task) {
               base::BindOnce([](std::function<void()> t) { t(); }, std::move(task)));
 }
 
-std::filesystem::path ToPath(const std::string& utf8) { return std::filesystem::u8path(utf8); }
+std::filesystem::path ToPath(const std::string& utf8) { return veyra::PathFromUtf8(utf8); }
 
 std::string ParentDir(const std::string& path) {
   const std::u8string s = ToPath(path).parent_path().u8string();

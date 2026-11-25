@@ -1,7 +1,8 @@
-// macOS title area (WIN-002, OSW-001): not built yet (Windows first,
-// 2026-11-21 decision); this keeps the code path in place.
+// macOS title area (WIN-002, OSW-001): the window is frameless with the
+// standard traffic lights; there is no frame to adapt, so Install() returns
+// null and the window code skips everything that needs one.
 //
-// Plan (docs/adr/0012-custom-window-frame.md): the CEF Views window is created
+// Design (docs/adr/0012-custom-window-frame.md): the CEF Views window is created
 // frameless with the standard window buttons (CefWindowDelegate::IsFrameless
 // + WithStandardWindowButtons), GetTitlebarHeight centers the traffic lights
 // in Veyra's top row, and the sidebar keeps SystemButtonsInset() free at its
@@ -29,7 +30,12 @@ bool DrawsOwnCaptionButtons() { return false; }
 // Three traffic lights (12 pt each, 8 pt apart) plus margins.
 int SystemButtonsInset() { return 72; }
 
-bool SystemPrefersDark() { return false; }  // Chromium follows NSApp itself.
+bool SystemPrefersDark() {
+  // The user's system setting (not NSApp's appearance, which Chromium sets
+  // from the theme Veyra chose).
+  NSString* style = [[NSUserDefaults standardUserDefaults] stringForKey:@"AppleInterfaceStyle"];
+  return style && [style caseInsensitiveCompare:@"Dark"] == NSOrderedSame;
+}
 
 uint32_t CurrentEventModifiers() {
   const NSEventModifierFlags m = [NSEvent modifierFlags];
@@ -39,7 +45,7 @@ uint32_t CurrentEventModifiers() {
   if (m & NSEventModifierFlagOption) flags |= EVENTFLAG_ALT_DOWN;
   if (m & NSEventModifierFlagCommand) flags |= EVENTFLAG_COMMAND_DOWN;
   return flags;
-}  // Chromium follows NSApp itself.
+}
 
 std::string DescribeDpiAwareness(CefWindowHandle) { return "retina"; }
 

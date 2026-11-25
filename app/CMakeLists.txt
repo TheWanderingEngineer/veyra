@@ -250,7 +250,10 @@ if(OS_WINDOWS)
 endif()
 
 # ------------------------------------------------------------------ macOS ---
-# Phase 1 status: written from CEF's cefsimple layout, not yet built on a Mac.
+# Veyra.app with the five CEF helper bundles (cefsimple layout). The core and
+# the platform layer are compiled once (veyra_core_objects) and linked into the
+# app and every helper: the helpers need VeyraApp for the renderer side of the
+# UI bridge, and compiling the core six times took most of a Mac build.
 if(OS_MAC)
   set(CEF_HELPER_TARGET "veyra_Helper")
   set(CEF_HELPER_OUTPUT_NAME "Veyra Helper")
@@ -260,6 +263,7 @@ if(OS_MAC)
 
   set(EXECUTABLE_NAME "Veyra")
   set(PRODUCT_NAME "Veyra")
+  set(VERSION_SHORT "${PROJECT_VERSION}")  # CFBundleShortVersionString / CFBundleVersion
   set(VEYRA_MAC_RESOURCES
     mac/Info.plist.in
     mac/veyra.icns
@@ -267,13 +271,23 @@ if(OS_MAC)
     mac/English.lproj/MainMenu.xib
     )
 
-  add_executable(${CEF_TARGET} MACOSX_BUNDLE ${VEYRA_MAC_RESOURCES} ${VEYRA_SRCS})
+  set(VEYRA_CORE_OBJECT_SRCS ${VEYRA_SRCS})
+  list(REMOVE_ITEM VEYRA_CORE_OBJECT_SRCS main_mac.mm)
+  add_library(veyra_core_objects OBJECT ${VEYRA_CORE_OBJECT_SRCS})
+  SET_LIBRARY_TARGET_PROPERTIES(veyra_core_objects)
+  veyra_target_options(veyra_core_objects NO_LINK)
+  target_include_directories(veyra_core_objects PRIVATE "${CMAKE_SOURCE_DIR}" "${CEF_ROOT}" "${VEYRA_GENERATED_DIR}")
+  # Usage requirements (include paths, defines) of the libraries the core
+  # uses; whoever links the objects links these too.
+  target_link_libraries(veyra_core_objects PUBLIC libcef_dll_wrapper veyra_sqlite veyra_update_deps veyra_shields_rust)
+  add_dependencies(veyra_core_objects libcef_dll_wrapper veyra_shields_rust_build)
+  set(VEYRA_MAC_LIBS veyra_core_objects ${CEF_STANDARD_LIBS} "-framework Cocoa")
+
+  add_executable(${CEF_TARGET} MACOSX_BUNDLE ${VEYRA_MAC_RESOURCES} main_mac.mm)
   SET_EXECUTABLE_TARGET_PROPERTIES(${CEF_TARGET})
   veyra_target_options(${CEF_TARGET})
   target_include_directories(${CEF_TARGET} PRIVATE "${CMAKE_SOURCE_DIR}" "${CEF_ROOT}" "${VEYRA_GENERATED_DIR}")
-  add_dependencies(${CEF_TARGET} libcef_dll_wrapper)
-  target_link_libraries(${CEF_TARGET} libcef_dll_wrapper veyra_sqlite veyra_update_deps veyra_shields_rust ${CEF_STANDARD_LIBS} "-framework Cocoa")
-  add_dependencies(${CEF_TARGET} veyra_shields_rust_build)
+  target_link_libraries(${CEF_TARGET} ${VEYRA_MAC_LIBS})
   set_target_properties(${CEF_TARGET} PROPERTIES
     OUTPUT_NAME "Veyra"
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/mac/Info.plist.in")
@@ -294,16 +308,15 @@ if(OS_MAC)
     string(REPLACE "\${EXECUTABLE_NAME}" "${_helper_output_name}" _plist_contents ${_plist_contents})
     string(REPLACE "\${PRODUCT_NAME}" "${_helper_output_name}" _plist_contents ${_plist_contents})
     string(REPLACE "\${BUNDLE_ID_SUFFIX}" "${_plist_suffix}" _plist_contents ${_plist_contents})
+    string(REPLACE "\${VERSION_SHORT}" "${VERSION_SHORT}" _plist_contents ${_plist_contents})
     file(WRITE ${_helper_info_plist} ${_plist_contents})
 
     # Helpers link the core so renderers get the UI bridge (VeyraApp).
-    add_executable(${_helper_target} MACOSX_BUNDLE process_helper_mac.cc ${VEYRA_CORE_SRCS} platform/mac/network_status_mac.mm platform/mac/paths_mac.mm platform/mac/shell_integration_mac.mm platform/mac/tab_host_mac.mm platform/mac/update_platform_mac.mm)
+    add_executable(${_helper_target} MACOSX_BUNDLE process_helper_mac.cc)
     SET_EXECUTABLE_TARGET_PROPERTIES(${_helper_target})
     veyra_target_options(${_helper_target})
     target_include_directories(${_helper_target} PRIVATE "${CMAKE_SOURCE_DIR}" "${CEF_ROOT}" "${VEYRA_GENERATED_DIR}")
-    add_dependencies(${_helper_target} libcef_dll_wrapper)
-    target_link_libraries(${_helper_target} libcef_dll_wrapper veyra_sqlite veyra_update_deps veyra_shields_rust ${CEF_STANDARD_LIBS})
-    add_dependencies(${_helper_target} veyra_shields_rust_build)
+    target_link_libraries(${_helper_target} ${VEYRA_MAC_LIBS})
     set_target_properties(${_helper_target} PROPERTIES
       MACOSX_BUNDLE_INFO_PLIST ${_helper_info_plist}
       OUTPUT_NAME ${_helper_output_name})

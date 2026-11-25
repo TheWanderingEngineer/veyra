@@ -93,6 +93,17 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
       }
+    },
+    {
+      "name": "mac-arm64-dev",
+      "displayName": "Release build with test hooks (development/tests; mirrors win-x64-dev)",
+      "inherits": "mac-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "VEYRA_UPDATE_TEST_HOOKS": "ON",
+        "VEYRA_CRASH_REPORTS": "OFF",
+        "VEYRA_TEST_HOOKS": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -115,6 +126,10 @@
     {
       "name": "mac-arm64-release",
       "configurePreset": "mac-arm64-release"
+    },
+    {
+      "name": "mac-arm64-dev",
+      "configurePreset": "mac-arm64-dev"
     }
   ],
   "testPresets": [
@@ -135,6 +150,13 @@
     {
       "name": "mac-arm64-release",
       "configurePreset": "mac-arm64-release",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "mac-arm64-dev",
+      "configurePreset": "mac-arm64-dev",
       "output": {
         "outputOnFailure": true
       }

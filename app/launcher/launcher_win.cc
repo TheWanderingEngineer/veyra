@@ -24,6 +24,7 @@
 #include "app/services/update/package.h"
 #include "app/services/update/version.h"
 #include "app/services/update/win_args.h"
+#include "app/services/util/utf8_path.h"
 #include "veyra_build_config.h"
 
 namespace veyra::launcher {
@@ -55,7 +56,7 @@ bool WaitForProcessExit(int pid, DWORD timeout_ms) {
 void CleanUp(const std::string& root, const std::vector<std::string>& keep) {
   const std::set<std::string> kept(keep.begin(), keep.end());
   std::error_code ec;
-  const fs::path app = fs::u8path(root) / update::kAppDir;
+  const fs::path app = veyra::PathFromUtf8(root) / update::kAppDir;
   for (fs::directory_iterator it(app, ec), end; !ec && it != end; it.increment(ec)) {
     const std::string name = update::Utf8Path(it->path().filename());
     if (kept.count(name)) continue;
@@ -63,7 +64,7 @@ void CleanUp(const std::string& root, const std::vector<std::string>& keep) {
     fs::remove_all(it->path(), rm);
     Log(root, "removed app\\" + name + (rm ? " (incomplete: " + rm.message() + ")" : ""));
   }
-  const fs::path health = fs::u8path(root) / update::kHealthDir;
+  const fs::path health = veyra::PathFromUtf8(root) / update::kHealthDir;
   for (fs::directory_iterator it(health, ec), end; !ec && it != end; it.increment(ec)) {
     if (!kept.count(update::Utf8Path(it->path().filename()))) {
       std::error_code rm;
@@ -72,7 +73,7 @@ void CleanUp(const std::string& root, const std::vector<std::string>& keep) {
   }
   // Leftover download of a browser that is gone (no resume across runs).
   std::error_code rm;
-  fs::remove_all(fs::u8path(root) / update::kStagingDir, rm);
+  fs::remove_all(veyra::PathFromUtf8(root) / update::kStagingDir, rm);
 }
 
 // Starts the browser like platform::LaunchDetached, plus " --single-argument
@@ -121,7 +122,7 @@ std::string Utf8(const std::wstring& w) {
 void Log(const std::string& root, const std::string& line) {
   if (root.empty()) return;
   std::error_code ec;
-  const fs::path log = fs::u8path(root) / "launcher.log";
+  const fs::path log = veyra::PathFromUtf8(root) / "launcher.log";
   if (fs::exists(log, ec) && fs::file_size(log, ec) > kMaxLogBytes) {
     fs::path old = log;
     old += ".old";
@@ -177,7 +178,7 @@ std::vector<update::PublicKey> TrustedKeys(const std::vector<std::string>& args)
 int RunLauncher(const std::string& root, const std::vector<std::string>& args,
                 const std::wstring& single_argument) {
   const bool quiet = update::HasSwitch(args, "veyra-launcher-quiet");
-  const fs::path rootp = fs::u8path(root);
+  const fs::path rootp = veyra::PathFromUtf8(root);
   std::error_code ec;
   const std::string mutex = update::InstanceMutexName(root);
 
@@ -241,7 +242,7 @@ int RunLauncher(const std::string& root, const std::vector<std::string>& args,
   // folder the launcher was started in gets its absolute path (ONB-003).
   for (std::string& a : forward) {
     if (a.empty() || a[0] == '-') continue;
-    const fs::path p = fs::u8path(a);
+    const fs::path p = veyra::PathFromUtf8(a);
     if (p.is_relative() && fs::exists(p, ec)) a = update::Utf8Path(fs::absolute(p, ec));
   }
   if (!LaunchBrowser(update::Utf8Path(dir / "veyra.exe"), forward, single_argument,
@@ -287,9 +288,9 @@ std::vector<std::string> Arguments(std::wstring* single_argument) {
 std::optional<veyra::update::SetupTrailer> ReadTrailer(const std::string& self) {
   namespace fs = std::filesystem;
   std::error_code ec;
-  const uint64_t size = fs::file_size(fs::u8path(self), ec);
+  const uint64_t size = fs::file_size(veyra::PathFromUtf8(self), ec);
   if (ec || size < veyra::update::kTrailerSize) return std::nullopt;
-  FILE* f = _wfopen(fs::u8path(self).c_str(), L"rb");
+  FILE* f = _wfopen(veyra::PathFromUtf8(self).c_str(), L"rb");
   if (!f) return std::nullopt;
   std::string tail(veyra::update::kTrailerSize, '\0');
   const bool ok = _fseeki64(f, -static_cast<int64_t>(veyra::update::kTrailerSize), SEEK_END) == 0 &&
@@ -316,6 +317,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
   // always started from here, so it never inherits one (THREAT_MODEL R14).
   SetEnvironmentVariableW(L"CEF_CRASH_REPORTER_SERVER_URL", nullptr);
   SetEnvironmentVariableW(L"CHROME_CRASHPAD_SERVER_URL", nullptr);
-  const std::string root = update::Utf8Path(std::filesystem::u8path(self).parent_path());
+  const std::string root = update::Utf8Path(veyra::PathFromUtf8(self).parent_path());
   return launcher::RunLauncher(root, args, single_argument);
 }

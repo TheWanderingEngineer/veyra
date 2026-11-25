@@ -7,6 +7,7 @@
 #include "app/features/feature.h"
 #include "app/features/shields/shields_renderer.h"
 #include "app/services/diagnostics/log_files.h"
+#include "app/services/util/utf8_path.h"
 
 #include "app/core/gpu_crashes.h"
 #include "app/core/profile_hub.h"
@@ -358,7 +359,7 @@ void VeyraApp::OnContextInitialized() {
       const profiles::Error error = hub.store().Create(
           name, "", "", 0, [&root](const std::string& dir) {
             std::error_code ec;
-            return std::filesystem::exists(std::filesystem::u8path(root + "/" + dir), ec);
+            return std::filesystem::exists(veyra::PathFromUtf8(root + "/" + dir), ec);
           },
           nullptr);
       if (error != profiles::Error::kNone) {

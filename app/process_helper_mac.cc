@@ -1,5 +1,4 @@
 // macOS helper process entry point (renderer, GPU, utility).
-// Phase 1 status: written, not yet compiled on a Mac.
 
 #include "app/core/veyra_app.h"
 #include "include/cef_app.h"

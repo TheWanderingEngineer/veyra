@@ -198,7 +198,7 @@ void VeyraWindow::RunTabsTestStep(int step) {
                                       CefRefPtr<VeyraWindow>(this), s),
                        delay_ms);
   };
-  auto finish = [this, &t]() {
+  auto finish = [&t]() {
     LOG(WARNING) << "TABSTEST RESULT " << (t.ok ? "PASS" : "FAIL");
     SetBrowserExitCode(t.ok ? 0 : 1);
     CefPostTask(TID_UI, base::BindOnce(&VeyraWindow::CloseAll));

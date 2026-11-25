@@ -1,8 +1,16 @@
-// macOS shell integration: not built yet. ONB-002 on macOS will use Launch
-// Services (LSSetDefaultHandlerForURLScheme shows the system prompt); until
-// then Veyra reports that it cannot be made the default here.
+// macOS shell integration. Default-browser registration (ONB-002) is not
+// built yet: it will use Launch Services (LSSetDefaultHandlerForURLScheme
+// shows the system prompt); until then Veyra reports that it cannot be made
+// the default here. The registry/jump-list functions are Windows concepts.
 
 #include "app/platform/shell_integration.h"
+
+#include <signal.h>
+#include <unistd.h>
+
+#include <cerrno>
+#include <climits>
+#include <cstdlib>
 
 namespace veyra::platform {
 
@@ -18,8 +26,23 @@ void SetProcessAppUserModelId(const std::string&) {}
 bool UpdateJumpList(const std::string&, const std::string&, const std::vector<shell::JumpTask>&) {
   return false;
 }
-// Chromium's singleton on macOS is a symlink + socket; the profile-file
-// cleanup it guards is harmless there, so report "not in use".
-bool IsUserDataRootInUse(const std::string&) { return false; }
+// Chromium's process singleton on macOS (and Linux) is the symlink
+// <root>/SingletonLock whose target is "<host name>-<pid>" of the running
+// browser. In use while that process lives on this machine.
+bool IsUserDataRootInUse(const std::string& root) {
+  if (root.empty()) return false;
+  char target[PATH_MAX] = {};
+  const ssize_t n = readlink((root + "/SingletonLock").c_str(), target, sizeof(target) - 1);
+  if (n <= 0) return false;
+  const std::string value(target, static_cast<size_t>(n));
+  const size_t dash = value.rfind('-');
+  if (dash == std::string::npos || dash + 1 >= value.size()) return false;
+  char host[256] = {};
+  if (gethostname(host, sizeof(host) - 1) != 0 || value.substr(0, dash) != host) return false;
+  char* end = nullptr;
+  const long pid = std::strtol(value.c_str() + dash + 1, &end, 10);
+  if (!end || *end != 0 || pid <= 0 || pid == getpid()) return false;
+  return kill(static_cast<pid_t>(pid), 0) == 0 || errno == EPERM;
+}
 
 }  // namespace veyra::platform

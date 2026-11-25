@@ -23,6 +23,7 @@
 #include "app/core/url_input.h"
 #include "app/core/veyra_app.h"
 #include "app/services/prefs/prefs.h"
+#include "app/services/util/utf8_path.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_app.h"
 #include "include/cef_command_line.h"
@@ -429,6 +430,9 @@ VeyraWindow::VeyraWindow(std::vector<std::string> urls, int active_index,
   alloy_tabs_ =
       CefCommandLine::GetGlobalCommandLine()->HasSwitch(kAlloyTabsSwitch);
 #endif
+  // macOS: tabs in a native parent view are always Alloy style (CEF), so the
+  // window treats them as such (permissions, find, print).
+  if (!platform::TabWindowsCanBeChromeStyle()) alloy_tabs_ = true;
   // Every feature's request handler (Shields, privacy, ...) sees every tab
   // request, chained in feature-name order.
   std::vector<CefRefPtr<CefResourceRequestHandler>> request_handlers;
@@ -1004,7 +1008,7 @@ void VeyraWindow::RunPrivateTestStep(int step) {
         next(9, 0);
         return;
       }
-      t.root = std::filesystem::u8path(profile_dir_).parent_path();
+      t.root = veyra::PathFromUtf8(profile_dir_).parent_path();
       t.before = SnapshotDirectory(t.root, PrivateTestExcludes());
       t.local_state_before = ReadFlatJson(t.root / "Local State");
       LOG(WARNING) << "PRIVATETEST snapshot before: " << t.before.size()
@@ -2379,7 +2383,7 @@ class WindowFeatureHost : public FeatureHost {
     const std::string dir = profile_->data_dir();
     if (dir.empty()) return {};
     std::error_code ec;
-    std::filesystem::create_directories(std::filesystem::u8path(dir), ec);
+    std::filesystem::create_directories(veyra::PathFromUtf8(dir), ec);
     // REL-007: no path (it names the Windows user).
     if (ec) LOG(ERROR) << "Cannot create the profile data folder: " << ec.message();
     return dir;

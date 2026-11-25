@@ -29,9 +29,10 @@ const char* ActionName(ProtocolAction action) {
   }
 }
 
+#if defined(OS_WIN)
+// One confirmation at a time (Windows message box, ConfirmAndLaunchExternal).
 std::atomic<bool> g_prompt_open{false};
 
-#if defined(OS_WIN)
 std::wstring Wide(const std::string& s) {
   if (s.empty()) return {};
   const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);

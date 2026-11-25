@@ -5,6 +5,7 @@
 #include <set>
 
 #include "app/services/db/recovery.h"
+#include "app/services/util/utf8_path.h"
 
 namespace veyra::db {
 namespace {
@@ -23,7 +24,7 @@ int64_t WallNowMs() {
 }
 
 std::string FileName(const std::string& path) {
-  const auto name = std::filesystem::u8path(path).filename().u8string();
+  const auto name = veyra::PathFromUtf8(path).filename().u8string();
   return std::string(name.begin(), name.end());
 }
 
