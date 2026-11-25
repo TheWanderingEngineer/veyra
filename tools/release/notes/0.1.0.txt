@@ -1,0 +1,18 @@
+Changes
+- First installed release of Veyra: vertical tabs with groups, favorites, sleeping tabs, Shields, private windows,
+  profiles, command palette, new tab page with scenes and wallpapers, Settings, downloads, history, bookmarks.
+- Engine with H.264 / AAC / HEVC video (locally built CEF 158, pinned).
+- Six adjustable finishes (Matte, Glossy, Frosted, Satin, Paper, Aurora); premium controls everywhere.
+- Ambient sounds, including your own sources from YouTube links (seek, loop, fades); optional UI sound effects.
+- Back/Forward history menus, menus close on any click, recently closed entries can be removed.
+- Updates arrive from your own update server over Tailscale.
+
+Security fixes
+- Websites can no longer detect Veyra through its internal files; test code removed from release builds.
+- Chromium 158.0.8127.18: none beyond the pinned version.
+
+Known gaps
+- See docs/KNOWN_GAPS.md (DRM streaming, Web Push, Chrome Sync, macOS not built yet).
+
+Status changes
+- Updates: Implemented (mini PC feed).
