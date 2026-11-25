@@ -24,7 +24,8 @@
 #     compile  -Werror (CEF already adds -Wall -Wextra and its -Wno- exceptions;
 #              -Wall -Wextra only for targets without CEF's flags),
 #              -fstack-protector-strong,
-#              -fthreadsafe-statics (undoes CEF's -fno-threadsafe-statics)
+#              -fthreadsafe-statics (undoes CEF's -fno-threadsafe-statics),
+#              -fmacro-prefix-map (source-relative __FILE__, like /d1trimfile)
 #     Hardened Runtime is a code-signing option (codesign --options runtime),
 #     applied when the app is signed for release; see docs/RELEASE.md.
 #
@@ -66,6 +67,9 @@ function(veyra_target_options target)
       target_compile_options(${target} PRIVATE -Wall -Wextra)
     endif()
     target_compile_options(${target} PRIVATE -Werror -fstack-protector-strong)
+    # __FILE__ relative to the source tree, like /d1trimfile on Windows: no
+    # "/Users/<developer>/..." in the binaries or in veyra_debug.log (REL-007).
+    target_compile_options(${target} PRIVATE "-fmacro-prefix-map=${CMAKE_SOURCE_DIR}/=")
     # CEF's macOS flags turn thread-safe statics off (-fno-threadsafe-statics,
     # a Chromium convention). Veyra's code relies on them (function-local
     # statics reached from db/file/worker threads), as it gets them on

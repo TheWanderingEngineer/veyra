@@ -263,6 +263,7 @@ if(OS_MAC)
 
   set(EXECUTABLE_NAME "Veyra")
   set(PRODUCT_NAME "Veyra")
+  set(VERSION_SHORT "${PROJECT_VERSION}")  # CFBundleShortVersionString / CFBundleVersion
   set(VEYRA_MAC_RESOURCES
     mac/Info.plist.in
     mac/veyra.icns
@@ -307,6 +308,7 @@ if(OS_MAC)
     string(REPLACE "\${EXECUTABLE_NAME}" "${_helper_output_name}" _plist_contents ${_plist_contents})
     string(REPLACE "\${PRODUCT_NAME}" "${_helper_output_name}" _plist_contents ${_plist_contents})
     string(REPLACE "\${BUNDLE_ID_SUFFIX}" "${_plist_suffix}" _plist_contents ${_plist_contents})
+    string(REPLACE "\${VERSION_SHORT}" "${VERSION_SHORT}" _plist_contents ${_plist_contents})
     file(WRITE ${_helper_info_plist} ${_plist_contents})
 
     # Helpers link the core so renderers get the UI bridge (VeyraApp).
