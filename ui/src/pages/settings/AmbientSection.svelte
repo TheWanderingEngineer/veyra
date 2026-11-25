@@ -7,7 +7,7 @@
   import { onMount } from 'svelte';
   import type { SectionProps } from './sections';
   import { api, onPageEvent } from './api';
-  import { parseLibrary, parseSettings, type AmbientSettings, type Library } from '../../components/ambient/model';
+  import { parseLibrary, parseSettings, parseState, type AmbientSettings, type AmbientState, type Library } from '../../components/ambient/model';
   import StatePanel from '../../components/feedback/StatePanel.svelte';
   import AmbientYoutube from './AmbientYoutube.svelte';
   import Select from '../../lib/controls/Select.svelte';
@@ -19,6 +19,8 @@
   let s = $state.raw<AmbientSettings | null>(null);
   let lib: Library = $state.raw({ sounds: [], presets: [], mixes: [], youtube: [] });
   let failed = $state(false);
+  // The player (for the seek bar of a source that is part of the mix); null until known.
+  let player = $state.raw<AmbientState | null>(null);
   let renaming: string | null = $state(null);
   let newName = $state('');
   const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -32,6 +34,10 @@
     } catch {
       failed = true;
     }
+    api.call('ambient.getState').then(
+      (v) => (player = parseState(v)),
+      () => {},
+    );
   }
 
   onMount(() => {
@@ -40,6 +46,7 @@
       try {
         if (e.event === 'ambient.settingsChanged') s = parseSettings(e.data);
         else if (e.event === 'ambient.mixesChanged') lib = parseLibrary(e.data);
+        else if (e.event === 'ambient.changed') player = parseState(e.data);
       } catch {
         /* Malformed event: keep the current state. */
       }
@@ -229,7 +236,7 @@
 
   {#if show('ambient-youtube')}
     <h3>YouTube sources</h3>
-    <AmbientYoutube sources={lib.youtube} {say} />
+    <AmbientYoutube sources={lib.youtube} {player} onstate={(v) => (player = parseState(v))} {say} />
   {/if}
 {/if}
 

@@ -17,7 +17,13 @@
 //     crossfade with itself);
 //   - volume: the layer's gain x the channel's own fades x the gain shared
 //     by every source (master fade, sleep timer, ducking), sent as the
-//     player's 0..100 volume whenever it changes.
+//     player's 0..100 volume (whole numbers: the player drops fractions)
+//     whenever it changes, and at once (the owner ticks the channel after
+//     every change, not only while something fades). What was sent while
+//     the player was paused or still starting is not relied on: whenever it
+//     starts playing the volume is sent again (and once more a second
+//     later), and what the player reports as its volume and mute is checked
+//     against what was sent ("unMute" if it muted itself).
 //
 // Time is the owner's monotonic clock in ms. CEF-free.
 //
@@ -60,6 +66,7 @@ struct YtCommand {
     kVolume,  // |value| 0..100.
     kRate,    // |value| playback speed.
     kUnload,  // Destroy the player.
+    kUnmute,  // Turn the player's own mute off.
   };
   Type type = Type::kPlay;
   std::string video_id;
@@ -75,6 +82,7 @@ struct YtEvent {
     kInfo,        // |title|, |duration|.
     kError,       // |code|: the player's error code.
     kLoadFailed,  // The player page did not load (offline).
+    kVolume,      // What the player says its volume is: |time| 0..100, |code| 1 if muted.
   };
   Type type = Type::kState;
   int code = 0;
@@ -112,6 +120,16 @@ class YtChannel {
   // dying).
   void Abort(YtError error) { Fail(error); }
 
+  // Jumps to |seconds|, clamped by ClampSeek. A playing source seeks at
+  // once; a paused, ended or not yet loaded one continues there when it
+  // plays. Returns where it went.
+  double Seek(double seconds, int64_t now);
+  // Where a seek to |seconds| lands: inside A..B while the loop is a
+  // section (seeking never turns the loop off), else inside the video, and
+  // at least kSeekEndMarginS before the end (so a seek is heard).
+  double ClampSeek(double seconds) const;
+  static constexpr double kSeekEndMarginS = 0.5;
+
   void SetOptions(const YtOptions& options, int64_t now);
   // The layer's gain (0..1, already including mute and solo).
   void SetLevel(float gain, int64_t now, int glide_ms = kLevelGlideMs);
@@ -140,8 +158,14 @@ class YtChannel {
   double duration() const { return duration_; }
   const std::string& title() const { return title_; }
   YtError error() const { return error_; }
-  // The volume last sent to the player (0..100), -1 before the first.
+  // The volume last sent to the player (0..100, whole numbers), -1 before
+  // the first; |gain| the exact gain it stands for (0..1).
   double sent_volume() const { return sent_volume_; }
+  double gain() const { return gain_; }
+  // What the player last said its volume is (0..100, -1: not said yet) and
+  // whether its own mute is on.
+  double player_volume() const { return player_volume_; }
+  bool player_muted() const { return player_muted_; }
 
  private:
   void Emit(YtCommand::Type type, double value = 0);
@@ -150,6 +174,8 @@ class YtChannel {
   void FinishStop(int64_t now);
   void Fail(YtError error);
   void EmitVolume(int64_t now, float global);
+  // NextWakeMs for the fades and the loop point.
+  int LoopWakeMs(int64_t now) const;
   // Where the playing stretch ends (B, or the video's end), 0 if unknown.
   double EndPoint() const;
   // Real time until EndPoint at the current speed, or -1.
@@ -182,7 +208,19 @@ class YtChannel {
   YtRamp own_{0};
   YtRamp seam_{1};
   float last_global_ = 1;
+  // The volume last sent; -1 forces the next EmitVolume to send it.
   double sent_volume_ = -1;
+  double gain_ = 0;
+  int64_t sent_volume_at_ = 0;
+  // The volume is sent once more this long after the player started
+  // playing (0: not planned); "unMute" goes with the next volume.
+  int64_t resend_at_ = 0;
+  bool unmute_pending_ = false;
+  // Reports of the player that did not match what was sent, in a row.
+  int mismatches_ = 0;
+  double player_volume_ = -1;
+  bool player_muted_ = false;
+  bool seek_pending_ = false;  // pos_ is where the user wants it to continue.
   double sent_rate_ = 1;
   YtError error_ = YtError::kNone;
   std::vector<YtCommand> commands_;

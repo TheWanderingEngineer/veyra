@@ -175,6 +175,9 @@ void AmbientYoutube::OnYoutubePlayerEvent(int slot, const YtEvent& event) {
   c->last_event = now;
   c->retry_at = 0;  // It answers.
   c->channel->OnEvent(event, now);
+  // What the event changed is sent at once, with the shared gain as it is
+  // now (a player that starts playing gets its volume again).
+  c->channel->Tick(now, Global(now));
   if (event.type == YtEvent::Type::kState && event.code == ambient::kYtPlaying) host_restarts_ = 0;
   Flush();
   UpdateHost(now);
@@ -229,13 +232,30 @@ void AmbientYoutube::ApplyMix(const ambient::Mix& mix, bool playing, bool restar
       StartChannel(c, now, /*fade=*/!restart || fresh);
     }
   }
-  Flush();
-  UpdateHost(now);
-  NotifyIfChanged();
-  ScheduleTick();
+  // At once, not with the next fade step: a change that needs no fade
+  // (fades set to 0, a level jump) must not wait for one to be sent.
+  Tick();
+}
+
+// While AmbientFeature calls in, |changed_| is not called back: the feature
+// is in the middle of changing its state (SetMix comes before Play, and a
+// source that is not started yet in between would look like "nothing left
+// to hear"). It hears about the change right after, from a task.
+AmbientYoutube::CallScope::CallScope(AmbientYoutube* self) : self_(self) { ++self_->call_depth_; }
+
+AmbientYoutube::CallScope::~CallScope() {
+  if (--self_->call_depth_ > 0 || !self_->notify_later_) return;
+  self_->notify_later_ = false;
+  std::weak_ptr<int> alive = self_->alive_;
+  CefPostTask(TID_UI, base::BindOnce(
+                          [](std::weak_ptr<int> alive, AmbientYoutube* self) {
+                            if (alive.lock()) self->NotifyIfChanged();
+                          },
+                          alive, self_));
 }
 
 void AmbientYoutube::Play(const ambient::Mix& mix, int fade_ms) {
+  CallScope scope(this);
   const int64_t now = MonotonicMs();
   pausing_ = false;
   fade_.To(1, now, fade_ms);
@@ -243,10 +263,12 @@ void AmbientYoutube::Play(const ambient::Mix& mix, int fade_ms) {
 }
 
 void AmbientYoutube::SetMix(const ambient::Mix& mix, bool playing) {
+  CallScope scope(this);
   ApplyMix(mix, playing, /*restart=*/false);
 }
 
 void AmbientYoutube::Pause(int fade_ms) {
+  CallScope scope(this);
   const int64_t now = MonotonicMs();
   playing_ = false;
   pausing_ = true;
@@ -255,8 +277,20 @@ void AmbientYoutube::Pause(int fade_ms) {
 }
 
 void AmbientYoutube::SetDuck(float gain, int ms) {
+  CallScope scope(this);
   duck_.To(std::clamp(gain, 0.0f, 1.0f), MonotonicMs(), ms);
-  ScheduleTick();
+  Tick();
+}
+
+float AmbientYoutube::Global(int64_t now) const { return fade_.At(now) * duck_.At(now); }
+
+std::optional<double> AmbientYoutube::Seek(int64_t source, double seconds) {
+  auto it = channels_.find(source);
+  if (it == channels_.end() || !it->second.in_mix) return std::nullopt;
+  CallScope scope(this);
+  const double to = it->second.channel->Seek(seconds, MonotonicMs());
+  Tick();
+  return to;
 }
 
 bool AmbientYoutube::AnyWanted() const {
@@ -322,7 +356,7 @@ void AmbientYoutube::Tick() {
     pausing_ = false;
     for (auto& [id, c] : channels_) c.channel->Stop(now, 0);
   }
-  const float global = fade_.At(now) * duck_.At(now);
+  const float global = Global(now);
   for (auto it = channels_.begin(); it != channels_.end();) {
     Channel& c = it->second;
     YtChannel& ch = *c.channel;
@@ -418,6 +452,10 @@ void AmbientYoutube::ScheduleTick() {
 }
 
 void AmbientYoutube::NotifyIfChanged() {
+  if (call_depth_ > 0) {
+    notify_later_ = true;  // See CallScope.
+    return;
+  }
   std::string signature;
   for (const auto& [id, c] : channels_) {
     signature += std::to_string(id) + ":" + YtChannel::PhaseName(c.channel->phase()) + ":" +
@@ -486,6 +524,7 @@ void AmbientYoutube::OnProbeEvent(ProbeState& p, const YtEvent& event, int64_t n
       FinishProbe(p.slot, YtError::kOffline);
       return;
     case YtEvent::Type::kState:
+    case YtEvent::Type::kVolume:
       return;
   }
 }
@@ -586,6 +625,9 @@ CefRefPtr<CefDictionaryValue> AmbientYoutube::TestDict() const {
     ch->SetBool("loaded", c.channel->loaded());
     ch->SetBool("inMix", c.in_mix);
     ch->SetDouble("volume", c.channel->sent_volume());
+    ch->SetDouble("gain", c.channel->gain());
+    ch->SetDouble("playerVolume", c.channel->player_volume());
+    ch->SetBool("playerMuted", c.channel->player_muted());
     ch->SetDouble("position", c.channel->Position(now));
     ch->SetDouble("duration", c.channel->duration());
     ch->SetString("error", ambient::YtErrorName(c.channel->error()));

@@ -25,6 +25,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -83,6 +84,10 @@ class AmbientYoutube : public YoutubeHost::Delegate {
   // Fades every source out over |fade_ms|, then pauses the players.
   void Pause(int fade_ms);
   void SetDuck(float gain, int ms);
+  // Moves source |source| of the mix to |seconds| (YtChannel::Seek: kept
+  // inside its A-B section). Where it went, or nothing if the source is not
+  // part of the mix.
+  std::optional<double> Seek(int64_t source, double seconds);
 
   // Some source plays or is about to (false once every source of the mix
   // ended or failed).
@@ -129,6 +134,17 @@ class AmbientYoutube : public YoutubeHost::Delegate {
     ProbeDone done;
   };
 
+  class CallScope {
+   public:
+    explicit CallScope(AmbientYoutube* self);
+    ~CallScope();
+
+   private:
+    AmbientYoutube* self_;
+  };
+
+  // The gain every source shares: the play/pause fade x ducking.
+  float Global(int64_t now) const;
   bool EnsureHost();
   void CloseHost();
   Channel* ChannelForSlot(int slot);
@@ -166,6 +182,8 @@ class AmbientYoutube : public YoutubeHost::Delegate {
   int host_restarts_ = 0;
   int hosts_created_ = 0;
   std::string last_signature_;
+  int call_depth_ = 0;        // Inside a call of AmbientFeature (CallScope).
+  bool notify_later_ = false;
   std::set<std::string> test_hosts_;  // Verbose: hosts of browsers already closed.
 };
 

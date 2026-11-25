@@ -72,6 +72,7 @@ function unload(slot) {
   const p = players.get(slot);
   if (!p) return;
   clearInterval(p.hello);
+  clearTimeout(p.volTimer);
   p.frame.remove();
   players.delete(slot);
 }
@@ -86,7 +87,7 @@ function load(slot, src) {
   frame.width = 320;
   frame.height = 200;
   const p = {slot, frame, id: 'veyra-' + slot, ready: false, hello: 0, state: -2, title: '',
-             duration: 0, rate: 1, time: 0, timeAt: 0, fault: ''};
+             duration: 0, rate: 1, time: 0, timeAt: 0, fault: '', vol: -1, muted: null, volTimer: 0};
   frame.addEventListener('load', () => {
     // The API's handshake: "listening" until the player answers.
     const hello = () => {
@@ -151,6 +152,19 @@ function info(p, i) {
   }
   if (changed) report({s: p.slot, t: 'info', title: p.title, d: p.duration});
   if (typeof i.playbackRate === 'number' && i.playbackRate > 0) p.rate = i.playbackRate;
+  // What the player itself says its volume is: the browser side compares it
+  // with what it sent, and a player that lost its volume gets it again.
+  // Reported once it settles (a fade changes it 25 times a second).
+  const vol = typeof i.volume === 'number' ? i.volume : p.vol;
+  const muted = typeof i.muted === 'boolean' ? i.muted : p.muted;
+  if (vol !== p.vol || muted !== p.muted) {
+    p.vol = vol;
+    p.muted = muted;
+    clearTimeout(p.volTimer);
+    p.volTimer = setTimeout(() => {
+      if (players.get(p.slot) === p) report({s: p.slot, t: 'vol', v: p.vol, m: p.muted === true});
+    }, 250);
+  }
   if (typeof i.playerState === 'number') state(p, i.playerState);
   if (typeof i.currentTime === 'number') time(p, i.currentTime);
 }
@@ -754,6 +768,9 @@ void YoutubeHost::Send(int slot, const ambient::YtCommand& command) {
     case Type::kVolume:
       Run("veyra.cmd(" + s + ",'setVolume',[" + Number(std::clamp(command.value, 0.0, 100.0)) + "])");
       return;
+    case Type::kUnmute:
+      Run("veyra.cmd(" + s + ",'unMute')");
+      return;
     case Type::kRate:
       Run("veyra.cmd(" + s + ",'setPlaybackRate',[" + Number(std::clamp(command.value, 0.25, 2.0)) + "])");
       return;
@@ -811,6 +828,10 @@ void YoutubeHost::OnPageMessage(const std::string& json) {
     event.type = ambient::YtEvent::Type::kInfo;
     if (d->GetType("title") == VTYPE_STRING) event.title = d->GetString("title").ToString();
     event.duration = NumberAt(d, "d");
+  } else if (type == "vol") {
+    event.type = ambient::YtEvent::Type::kVolume;
+    event.time = NumberAt(d, "v");
+    event.code = d->GetType("m") == VTYPE_BOOL && d->GetBool("m") ? 1 : 0;
   } else if (type == "error") {
     event.type = ambient::YtEvent::Type::kError;
     event.code = static_cast<int>(NumberAt(d, "v"));

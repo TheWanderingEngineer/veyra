@@ -2,8 +2,8 @@
 // ambient player's YouTube sources in the real browser, driven through the
 // feature's own bridge commands and the test hook ambient.testYoutube. It
 // needs the network and plays a real video in the hidden browser for about
-// half a minute, at a whisper (master volume 15 %, about 0.4 % of full
-// scale); the generated sounds render to the null sink as in the other
+// a minute, at a whisper (master volume 15 %: player volume 1, the quietest
+// it has); the generated sounds render to the null sink as in the other
 // ambient test. Without a connection to YouTube it logs "AMBYTTEST SKIP"
 // and ends with exit code 0.
 //
@@ -14,15 +14,19 @@
 //   2  it plays: one hidden browser that is no tab (not in the tab list, no
 //      speaker state, no ducking by its own sound), window never visible,
 //      asleep once playing
-//   3  the position advances; ducking lowers the player's volume and
-//      restores it
-//   4  section loop A-B: the position wraps from B back to A
-//   5  mute silences it; solo also silences the generated sounds; both back
-//   6  a saved mix restores the source after another mix played
-//   7  the sleep timer fades it out and pauses the player (browser muted)
-//   8  the idle browser is closed; playing again makes a new one and
-//      continues where it stopped
-//   9  deleting the source removes it from the mix, the library and the
+//   3  paused and resumed with the footer button (with the fades off, then
+//      on), then with pause / play: heard again each time (Heard: the player's own report of its volume
+//      and mute, not only what was sent)
+//   4  the position advances; ducking lowers the player's volume and
+//      restores it (heard again)
+//   5  section loop A-B: the position wraps from B back to A
+//   6  mute silences it; solo also silences the generated sounds; both back
+//   7  a saved mix restores the source after another mix played (heard)
+//   8  the sleep timer fades it out and pauses the player (browser muted);
+//      played again, it is heard
+//   9  the idle browser is closed; playing again makes a new one and
+//      continues where it stopped (heard)
+//  10  deleting the source removes it from the mix, the library and the
 //      saved mix; a video that does not exist is refused with a message
 //
 // "manual" runs no steps (the test hooks stay on for scripted experiments).
@@ -164,7 +168,20 @@ static std::string Describe(CefRefPtr<CefDictionaryValue> t) {
          " hidden=" + std::to_string(t->GetBool("windowHidden")) + " fade=" + Fmt(Num(t, "fade")) +
          " duck=" + Fmt(Num(t, "duck")) + " phase=" + c->GetString("phase").ToString() +
          " want=" + std::to_string(c->GetBool("wantsPlay")) + " vol=" + Fmt(Num(c, "volume")) +
+         " gain=" + std::to_string(Num(c, "gain")).substr(0, 7) +
+         " playerVol=" + Fmt(Num(c, "playerVolume")) + (c->GetBool("playerMuted") ? " playerMuted" : "") +
          " pos=" + Fmt(Num(c, "position")) + "/" + Fmt(Num(c, "duration")) + " err=" + c->GetString("error").ToString();
+}
+
+// The source is heard: it plays, the hidden browser is not muted, and the
+// player itself (what it reports, not only what was sent to it) has the
+// volume that was sent (whole numbers), with its own mute off.
+static bool Heard(CefRefPtr<CefDictionaryValue> t) {
+  CefRefPtr<CefDictionaryValue> c = Channel(t);
+  const double sent = Num(c, "volume");
+  const double player = Num(c, "playerVolume");
+  return c->GetString("phase") == "playing" && !t->GetBool("muted") && sent > 0 && !c->GetBool("playerMuted") &&
+         player > 0 && std::abs(player - sent) < 0.5;
 }
 
 void AmbientYoutubeSelfTest::Begin(AmbientFeature* f) {
@@ -310,15 +327,88 @@ void AmbientYoutubeSelfTest::Step(AmbientFeature* f, int step) {
       Check("last-mix-stored", f->host_->Prefs().GetString("ambient.lastMix").find("yt:" + id + "=0.60") !=
                                    std::string::npos,
             f->host_->Prefs().GetString("ambient.lastMix"));
-      Later(f, 3, 2500);
+      Later(f, 50, 1500);
+      return;
+    }
+    // Off and on with the footer button while the fades are off ("Fade in:
+    // Off"): nothing fades, so nothing but the resume itself may send the
+    // volume (before round 11 nothing did, and the source played at volume
+    // 0 until its slider moved).
+    case 50: {
+      CefRefPtr<CefDictionaryValue> d = test();
+      if (!wait(Heard(d), 20, 300)) return;
+      Call(f, "ambient.setSettings", R"({"fadeInMs":0,"fadeOutMs":0})");
+      Call(f, "ambient.toggle");
+      Later(f, 51, 800);
+      return;
+    }
+    case 51: {
+      CefRefPtr<CefDictionaryValue> d = test();
+      Check("toggle-pauses-without-fade", !f->playing_ && !Channel(d)->GetBool("wantsPlay") && d->GetBool("muted") &&
+                                              Num(Channel(d), "volume") == 0,
+            Describe(d));
+      Call(f, "ambient.toggle");
+      Later(f, 52, 300);
+      return;
+    }
+    case 52: {
+      CefRefPtr<CefDictionaryValue> d = test();
+      if (!wait(Heard(d), 30, 300)) return;
+      Check("resume-without-fades-heard", Heard(d), Describe(d));
+      Call(f, "ambient.setSettings", R"({"fadeInMs":300,"fadeOutMs":300})");
+      Later(f, 30, 300);
+      return;
+    }
+    // Paused and resumed (the footer button, then the mini-player's play
+    // button): the source must be heard again, not only "playing" (a player
+    // that plays at volume 0 or with its own mute on looks just the same).
+    case 30: {
+      CefRefPtr<CefDictionaryValue> d = test();
+      if (!wait(Heard(d), 20, 300)) return;
+      Check("heard-before-pause", Heard(d), Describe(d));
+      Call(f, "ambient.toggle");
+      Later(f, 31, 1500);
+      return;
+    }
+    case 31: {
+      CefRefPtr<CefDictionaryValue> d = test();
+      Check("toggle-pauses-player", !f->playing_ && !Channel(d)->GetBool("wantsPlay") && d->GetBool("muted"),
+            Describe(d));
+      Call(f, "ambient.toggle");
+      Later(f, 32, 300);
+      return;
+    }
+    case 32: {
+      CefRefPtr<CefDictionaryValue> d = test();
+      if (!wait(Heard(d), 30, 300)) return;
+      Check("toggle-resume-heard", Heard(d), Describe(d));
+      Call(f, "ambient.pause");
+      Later(f, 33, 1500);
+      return;
+    }
+    case 33: {
+      CefRefPtr<CefDictionaryValue> d = test();
+      Check("pause-pauses-player", !f->playing_ && !Channel(d)->GetBool("wantsPlay"), Describe(d));
+      Call(f, "ambient.play");
+      Later(f, 34, 300);
+      return;
+    }
+    case 34: {
+      CefRefPtr<CefDictionaryValue> d = test();
+      if (!wait(Heard(d), 30, 300)) return;
+      Check("play-resume-heard", Heard(d), Describe(d));
+      Later(f, 3, 1500);
       return;
     }
     case 3: {
       CefRefPtr<CefDictionaryValue> d = test();
       Check("position-advances", Num(Channel(d), "position") > 1.0, Describe(d));
-      // Slider 0.6 squared x master 0.15 squared x 0.5 trim = 0.4 % volume.
-      t.volume_before = Num(Channel(d), "volume");
-      Check("whisper-volume", t.volume_before > 0.2 && t.volume_before < 0.7, Describe(d));
+      // Slider 0.6 squared x master 0.15 squared x 0.5 trim = a gain of
+      // 0.4 %, sent as volume 1: the quietest the player can be (it keeps
+      // whole numbers only; 0 would be silence).
+      t.volume_before = Num(Channel(d), "gain");
+      Check("whisper-volume", Num(Channel(d), "volume") == 1 && t.volume_before > 0.002 && t.volume_before < 0.007,
+            Describe(d));
       Check("own-sound-does-not-duck", f->audible_tabs_.empty() && !f->ducker_.ducked());
       TabInfo fake;
       fake.tab_id = 987654;
@@ -329,7 +419,7 @@ void AmbientYoutubeSelfTest::Step(AmbientFeature* f, int step) {
     }
     case 4: {
       CefRefPtr<CefDictionaryValue> d = test();
-      const double v = Num(Channel(d), "volume");
+      const double v = Num(Channel(d), "gain");
       Check("ducked-volume", f->ducker_.ducked() && v > 0 && v < t.volume_before * 0.4, Describe(d));
       TabInfo fake;
       fake.tab_id = 987654;
@@ -353,12 +443,20 @@ void AmbientYoutubeSelfTest::Step(AmbientFeature* f, int step) {
       if (!wait(t.wrapped, 40, 250)) return;
       Check("section-loop-wraps", t.wrapped && pos >= 1.5 && pos < 5.6,
             "max " + Fmt(t.position_max) + " " + Describe(d));
-      Check("unducked-volume", Num(Channel(d), "volume") > t.volume_before * 0.8, Describe(d));
+      Check("unducked-volume", Num(Channel(d), "gain") > t.volume_before * 0.8, Describe(d));
       const ambient::YtSource* source = f->youtube_->Find(static_cast<int64_t>(t.source));
       Check("options-stored", source && source->options.loop == ambient::YtLoop::kSection &&
                                   source->options.a_s == 2 && source->options.b_s == 5);
       auto bad = Call(f, "ambient.updateYoutube", "{\"id\":" + id + R"(,"options":{"speed":9}})");
       Check("options-validated", bad->failed && bad->code == 400);
+      Later(f, 43, 300);
+      return;
+    }
+    case 43: {
+      // After ducking (and the seeks of the loop) it is heard as before.
+      CefRefPtr<CefDictionaryValue> d = test();
+      if (!wait(Heard(d), 20, 300)) return;
+      Check("unducked-heard", Heard(d), Describe(d));
       // Mute, then a generated sound and solo.
       Call(f, "ambient.setYoutube", "{\"source\":" + id + R"(,"muted":true})");
       Later(f, 6, 700);
@@ -412,10 +510,11 @@ void AmbientYoutubeSelfTest::Step(AmbientFeature* f, int step) {
     case 11: {
       CefRefPtr<CefDictionaryValue> d = test();
       const bool playing = Channel(d)->GetString("phase") == "playing";
-      if (!wait(playing, 80, 300)) return;
+      if (!wait(Heard(d), 80, 300)) return;
       Check("saved-mix-restores-source", playing && f->current_source_.rfind("mix:", 0) == 0 &&
                                              d->GetInt("hostsCreated") == 1,
             Describe(d));
+      Check("mix-switch-heard", Heard(d), Describe(d));
       // Sleep timer: 3 s, fading over the last 3 s.
       Call(f, "ambient.setMaster", R"({"volume":0.15})");
       auto timer = Call(f, "ambient.setTimer", R"({"seconds":3})");
@@ -435,6 +534,21 @@ void AmbientYoutubeSelfTest::Step(AmbientFeature* f, int step) {
                                        !Channel(d)->GetBool("wantsPlay") && d->GetBool("muted") &&
                                        Num(d, "fade") == 0,
             Describe(d));
+      // Played again after the timer ended.
+      Call(f, "ambient.toggle");
+      Later(f, 40, 300);
+      return;
+    }
+    case 40: {
+      CefRefPtr<CefDictionaryValue> d = test();
+      if (!wait(Heard(d), 30, 300)) return;
+      Check("timer-replay-heard", Heard(d), Describe(d));
+      Call(f, "ambient.pause");
+      Later(f, 41, 800);
+      return;
+    }
+    case 41: {
+      CefRefPtr<CefDictionaryValue> d = test();
       t.paused_at = Num(Channel(d), "position");
       // An automatic start, as "play when Veyra starts" does it in a new
       // session: the generated sounds play, the YouTube player stays paused
@@ -472,6 +586,13 @@ void AmbientYoutubeSelfTest::Step(AmbientFeature* f, int step) {
             Describe(d));
       // It continues inside the section it was in, not from the start offset.
       Check("continues-where-it-stopped", Num(Channel(d), "position") >= 1.5, Fmt(t.paused_at) + " -> " + Describe(d));
+      Later(f, 42, 300);
+      return;
+    }
+    case 42: {
+      CefRefPtr<CefDictionaryValue> d = test();
+      if (!wait(Heard(d), 30, 300)) return;
+      Check("idle-replay-heard", Heard(d), Describe(d));
       // Deleting the source: out of the mix, the library and the saved mix.
       t.pending = Call(f, "ambient.deleteYoutube", "{\"id\":" + id + "}");
       Later(f, 16, 1500);

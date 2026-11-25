@@ -1,6 +1,6 @@
-// Helpers of the YouTube sources UI (YoutubeSources.svelte in the mini-player, YoutubeLibrary.svelte in the settings,
-// YoutubeOptions.svelte in both): times as people type them, the line under a source's name, the position between
-// two state events. Contract: docs/bridge/ambient.md ("YouTube sources"). Type imports only: unit tested with node
+// Helpers of the YouTube sources UI (YoutubeSources.svelte in the mini-player, AmbientYoutube.svelte in the settings,
+// YoutubeOptions.svelte and YoutubeSeek.svelte in both): times as people type them, the line under a source's name,
+// the position between two state events, where a seek lands. Contract: docs/bridge/ambient.md ("YouTube sources"). Type imports only: unit tested with node
 // (ui/tests/ambient-youtube.test.mjs).
 import type { YtOptions, YtSource, YtStatus } from './model';
 
@@ -41,6 +41,51 @@ export function positionAt(y: YtStatus | undefined, now: number): number {
   const moved = y.status === 'playing' && y.at > 0 ? (Math.max(0, now - y.at) / 1000) * y.speed : 0;
   const p = y.position + moved;
   return y.duration > 0 ? Math.min(p, y.duration) : p;
+}
+
+/** How far before the end a seek may go (the browser side: YtChannel::kSeekEndMarginS). */
+export const SEEK_END_MARGIN = 0.5;
+
+/**
+ * Where a seek to |t| seconds lands, as the browser side clamps it (YtChannel::ClampSeek): inside A-B while the loop
+ * is a section (seeking never turns the loop off), else inside the video, and half a second before its end.
+ */
+export function clampSeek(t: number, o: YtOptions, duration: number): number {
+  const section = o.loop === 'section';
+  const lo = section ? o.a : 0;
+  let hi = section && o.b > 0 ? o.b : duration;
+  if (hi > 0) hi = Math.max(lo, hi - SEEK_END_MARGIN);
+  const v = Number.isFinite(t) ? t : lo;
+  return hi > 0 ? Math.min(Math.max(v, lo), hi) : Math.max(lo, v);
+}
+
+/** The seek bar's keys: arrows 5 s, Page Up / Page Down 30 s, Home / End the ends (unclamped). Null: not ours. */
+export function seekKey(key: string, at: number): number | null {
+  switch (key) {
+    case 'ArrowRight':
+    case 'ArrowUp':
+      return at + 5;
+    case 'ArrowLeft':
+    case 'ArrowDown':
+      return at - 5;
+    case 'PageUp':
+      return at + 30;
+    case 'PageDown':
+      return at - 30;
+    case 'Home':
+      return -1;
+    case 'End':
+      return 1e9;
+    default:
+      return null;
+  }
+}
+
+/** The looped section as shares of the video (0..1) for the seek bar, or null when it does not loop a section. */
+export function sectionBand(o: YtOptions, duration: number): { a: number; b: number } | null {
+  if (o.loop !== 'section' || duration <= 0) return null;
+  const share = (t: number) => Math.min(1, Math.max(0, t / duration));
+  return { a: share(o.a), b: share(o.b > 0 ? o.b : duration) };
 }
 
 /** "Loops 0:30-2:00", "Loops", "Plays once", with the speed when it is not 1. */

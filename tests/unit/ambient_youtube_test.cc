@@ -420,6 +420,10 @@ TEST(AmbientYoutubeChannel, LoadsPlaysAndFadesIn) {
   d.State(kYtPlaying);
   EXPECT_EQ(d.ch.phase(), Phase::kPlaying);
   EXPECT_FALSE(d.ch.starting());
+  // Playing: its volume is sent again at once, then the fade.
+  EXPECT_EQ(d.ch.NextWakeMs(d.now), 0);
+  d.Run(20);
+  EXPECT_EQ(d.Count(Type::kUnmute), 0);  // Only when it says it is muted.
   EXPECT_EQ(d.ch.NextWakeMs(d.now), YtChannel::kRampTickMs);
 
   // Fades in from silence to the layer's level (0.5 -> volume 50).
@@ -463,10 +467,20 @@ TEST(AmbientYoutubeChannel, VolumeFollowsLevelAndSharedGain) {
   d.ch.SetLevel(0.0f, d.now);
   d.Run(300);
   EXPECT_DOUBLE_EQ(d.volume(), 0);
-  // One decimal, never out of range.
+  // Whole numbers (the player drops fractions), never out of range...
   d.ch.SetLevel(0.03337f, d.now, 0);
   d.Run(40, 5.0f);
-  EXPECT_DOUBLE_EQ(d.volume(), 3.3);
+  EXPECT_DOUBLE_EQ(d.volume(), 3);
+  d.ch.SetLevel(0.0366f, d.now, 0);
+  d.Run(40);
+  EXPECT_DOUBLE_EQ(d.volume(), 4);
+  // ...and at least 1 while it is to be heard at all (0.4 would be silence).
+  d.ch.SetLevel(0.004f, d.now, 0);
+  d.Run(40);
+  EXPECT_DOUBLE_EQ(d.volume(), 1);
+  d.ch.SetLevel(0.0f, d.now, 0);
+  d.Run(40);
+  EXPECT_DOUBLE_EQ(d.volume(), 0);
 }
 
 TEST(AmbientYoutubeChannel, SpeedIsSentAndMovesThePosition) {
@@ -619,11 +633,11 @@ TEST(AmbientYoutubeChannel, LoopsASectionByPosition) {
   d.StartPlaying();
   EXPECT_EQ(d.log[0].value, 20);
   d.Time(20, 600);
-  d.Run(200);
+  d.Run(1200);  // (Past the volume sent once more after the start.)
   // The seek is planned from the extrapolated position.
-  EXPECT_NEAR(d.ch.NextWakeMs(d.now), 9770, 30);
+  EXPECT_NEAR(d.ch.NextWakeMs(d.now), 8770, 30);
   d.Clear();
-  d.Run(9700);
+  d.Run(8700);
   EXPECT_EQ(d.Count(Type::kSeek), 0);
   d.Run(120);
   ASSERT_EQ(d.Count(Type::kSeek), 1);
@@ -868,6 +882,203 @@ TEST(AmbientYoutubeChannel, LearnsTitleAndLengthFromThePlayer) {
   live.StartPlaying();
   live.Run(5000);
   EXPECT_EQ(live.ch.NextWakeMs(live.now), -1);
+}
+
+// The owner's report: a mix with a YouTube source, ambient turned off with
+// the footer button and on again: the source played, silently, until its
+// volume slider was nudged. Here the shared gain fades back in while the
+// player is still starting (a hidden page is slow), so every volume reaches
+// the player before it plays and none after: nothing re-asserted it once it
+// played. Now the player gets its volume again once it plays.
+TEST(AmbientYoutubeChannel, ResumeSendsTheVolumeAgainWhenItPlays) {
+  YtOptions o;
+  o.fade_in_ms = 0;
+  Deck d(o);
+  d.StartPlaying();
+  d.Run(1500);
+  EXPECT_DOUBLE_EQ(d.volume(), 50);
+  // Off: the shared gain fades out, then the player pauses.
+  d.Run(300, 0.0f);
+  d.ch.Stop(d.now, 0);
+  d.Collect();
+  d.State(kYtPaused);
+  EXPECT_DOUBLE_EQ(d.volume(), 0);
+  // On: the same player, told to play; the shared gain fades back in.
+  d.Clear();
+  d.ch.Start(d.now, false);
+  d.Collect();
+  EXPECT_EQ(d.Count(Type::kPlay), 1);
+  EXPECT_EQ(d.Count(Type::kLoad), 0);
+  EXPECT_EQ(d.ch.NextWakeMs(d.now), 0);  // The volume goes out at once, not with a fade step.
+  for (int i = 1; i <= 10; ++i) d.Run(40, 0.1f * static_cast<float>(i));
+  d.Run(200);
+  EXPECT_DOUBLE_EQ(d.volume(), 50);
+  // Only now does the player say it plays: the volume again.
+  d.Clear();
+  d.State(kYtBuffering);
+  d.State(kYtPlaying);
+  EXPECT_EQ(d.ch.NextWakeMs(d.now), 0);
+  d.Run(20);
+  ASSERT_EQ(d.log.size(), 1u);
+  EXPECT_EQ(d.log[0].type, Type::kVolume);
+  EXPECT_DOUBLE_EQ(d.log[0].value, 50);
+  // Once more a second later (the player may still be settling), then quiet.
+  d.Run(1100);
+  EXPECT_EQ(d.Count(Type::kVolume), 2);
+  EXPECT_DOUBLE_EQ(d.volume(), 50);
+  d.Clear();
+  d.Run(5000);
+  EXPECT_TRUE(d.log.empty());
+}
+
+// A new player after the idle browser closed, with the source's own fade
+// off: it gets the full volume as soon as it plays, without waiting for a
+// fade that never runs.
+TEST(AmbientYoutubeChannel, NewPlayerWithoutFadeIsHeardAtOnce) {
+  YtOptions o;
+  o.fade_in_ms = 0;
+  Deck d(o);
+  d.StartPlaying();
+  d.Run(1500);
+  d.ch.Stop(d.now, 0);
+  d.Collect();
+  d.ch.PlayerLost(d.now);
+  d.Clear();
+  d.ch.Start(d.now, false);
+  d.Collect();
+  d.Event(YtEvent::Type::kReady);
+  EXPECT_DOUBLE_EQ(d.volume(), 0);  // Silent until it plays.
+  d.State(kYtPlaying);
+  EXPECT_EQ(d.ch.NextWakeMs(d.now), 0);
+  d.Run(20);
+  EXPECT_DOUBLE_EQ(d.volume(), 50);
+}
+
+TEST(AmbientYoutubeChannel, APlayerThatLostItsVolumeGetsItAgain) {
+  YtOptions o;
+  o.fade_in_ms = 0;
+  Deck d(o);
+  d.StartPlaying();
+  d.Run(1500);
+  d.Clear();
+  auto report = [&d](double volume, bool muted) { d.Event(YtEvent::Type::kVolume, muted ? 1 : 0, volume); };
+  // What it says matches (YouTube rounds some volumes): nothing to do.
+  report(50.4, false);
+  d.Run(100);
+  EXPECT_TRUE(d.log.empty());
+  EXPECT_DOUBLE_EQ(d.ch.player_volume(), 50.4);
+  // It dropped its volume by itself: sent again.
+  d.Run(700);
+  report(0, false);
+  d.Run(40);
+  EXPECT_EQ(d.Count(Type::kVolume), 1);
+  EXPECT_EQ(d.Count(Type::kUnmute), 0);
+  EXPECT_DOUBLE_EQ(d.volume(), 50);
+  // It turned its own mute on: "unMute" and the volume.
+  d.Clear();
+  d.Run(700);
+  report(50, true);
+  d.Run(40);
+  EXPECT_EQ(d.Count(Type::kUnmute), 1);
+  EXPECT_EQ(d.Count(Type::kVolume), 1);
+  EXPECT_TRUE(d.ch.player_muted());
+  // A report right after a new volume was sent is about an older one.
+  d.Clear();
+  d.ch.SetLevel(0.8f, d.now, 0);
+  d.Run(40);
+  EXPECT_DOUBLE_EQ(d.volume(), 80);
+  report(50, false);
+  d.Run(40);
+  EXPECT_EQ(d.Count(Type::kVolume), 1);
+  // A player that never takes it is not asked forever.
+  d.Run(700);
+  report(80, false);
+  d.Clear();
+  for (int i = 0; i < 20; ++i) {
+    d.Run(700);
+    report(10, false);
+    d.Run(40);
+  }
+  EXPECT_EQ(d.Count(Type::kVolume), 5);
+  // While it is meant to be paused nothing is sent.
+  d.ch.Stop(d.now, 0);
+  d.Collect();
+  d.Run(700);
+  d.Clear();
+  report(0, true);
+  d.Run(100);
+  EXPECT_TRUE(d.log.empty());
+}
+
+TEST(AmbientYoutubeChannel, SeeksWithinTheVideoAndTheSection) {
+  YtOptions o;
+  o.fade_in_ms = 0;
+  Deck d(o, 600);
+  d.StartPlaying();
+  d.Time(100, 600);
+  d.Run(1500);
+  d.Clear();
+  // Playing: at once.
+  EXPECT_DOUBLE_EQ(d.ch.Seek(250, d.now), 250);
+  d.Collect();
+  ASSERT_EQ(d.Count(Type::kSeek), 1);
+  EXPECT_EQ(d.Last(Type::kSeek)->value, 250);
+  EXPECT_NEAR(d.ch.Position(d.now), 250, 0.01);
+  d.Time(101.6);  // A late report from before the seek.
+  EXPECT_NEAR(d.ch.Position(d.now), 250, 0.1);
+  // Not before the start, not to the very end (it would be over at once).
+  EXPECT_DOUBLE_EQ(d.ch.ClampSeek(-5), 0);
+  EXPECT_DOUBLE_EQ(d.ch.ClampSeek(9999), 600 - YtChannel::kSeekEndMarginS);
+  // A section: seeks stay inside A..B and the loop stays on.
+  o.loop = YtLoop::kSection;
+  o.a_s = 30;
+  o.b_s = 60;
+  d.ch.SetOptions(o, d.now);
+  EXPECT_DOUBLE_EQ(d.ch.Seek(10, d.now), 30);
+  EXPECT_DOUBLE_EQ(d.ch.Seek(75, d.now), 60 - YtChannel::kSeekEndMarginS);
+  EXPECT_DOUBLE_EQ(d.ch.Seek(45, d.now), 45);
+  EXPECT_EQ(d.ch.options().loop, YtLoop::kSection);
+  // Paused: nothing is sent; it continues there when it plays.
+  d.ch.Stop(d.now, 0);
+  d.Collect();
+  d.State(kYtPaused);
+  d.Clear();
+  EXPECT_DOUBLE_EQ(d.ch.Seek(40, d.now), 40);
+  d.Collect();
+  EXPECT_EQ(d.Count(Type::kSeek), 0);
+  EXPECT_DOUBLE_EQ(d.ch.Position(d.now), 40);
+  d.Time(45.2);  // What the paused player still says does not undo it.
+  EXPECT_DOUBLE_EQ(d.ch.Position(d.now), 40);
+  d.ch.Start(d.now, false);
+  d.Collect();
+  ASSERT_EQ(d.Count(Type::kSeek), 1);
+  EXPECT_EQ(d.Last(Type::kSeek)->value, 40);
+  EXPECT_LT(std::find_if(d.log.begin(), d.log.end(), [](const YtCommand& c) { return c.type == Type::kSeek; }),
+            std::find_if(d.log.begin(), d.log.end(), [](const YtCommand& c) { return c.type == Type::kPlay; }));
+  // Without a player (the idle browser was closed): the new one is created
+  // there, even for a source that would start over.
+  d.ch.Stop(d.now, 0);
+  d.Collect();
+  d.ch.PlayerLost(d.now);
+  d.Clear();
+  d.ch.Seek(50, d.now);
+  d.ch.Rewind();
+  d.ch.Start(d.now, false);
+  d.Collect();
+  ASSERT_EQ(d.Count(Type::kLoad), 1);
+  EXPECT_EQ(d.Last(Type::kLoad)->value, 50);
+  // While the new player loads: the seek follows "ready", before "play".
+  d.Event(YtEvent::Type::kReady);
+  d.Clear();
+  Deck e(o, 600);
+  e.ch.Start(e.now, true);
+  e.Collect();
+  e.ch.Seek(42, e.now);
+  e.Clear();
+  e.Event(YtEvent::Type::kReady);
+  ASSERT_EQ(e.Count(Type::kSeek), 1);
+  EXPECT_EQ(e.Last(Type::kSeek)->value, 42);
+  EXPECT_EQ(e.log.back().type, Type::kPlay);
 }
 
 // ---------------------------------------------------------------------------

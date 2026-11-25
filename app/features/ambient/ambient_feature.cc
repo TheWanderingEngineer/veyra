@@ -670,7 +670,9 @@ bool AmbientFeature::AllowCommandFromPage(std::string_view page_host, std::strin
   if (page_host != "settings") return false;
   return cmd == "ambient.getSettings" || cmd == "ambient.setSettings" || cmd == "ambient.getLibrary" ||
          cmd == "ambient.renameMix" || cmd == "ambient.deleteMix" || cmd == "ambient.addYoutube" ||
-         cmd == "ambient.updateYoutube" || cmd == "ambient.deleteYoutube";
+         cmd == "ambient.updateYoutube" || cmd == "ambient.deleteYoutube" ||
+         // The seek bar of a source that is part of the playing mix.
+         cmd == "ambient.getState" || cmd == "ambient.seekYoutube";
 }
 
 void AmbientFeature::HandleCommand(const BridgeRequest& request, BridgeCallback callback) {
@@ -823,6 +825,19 @@ void AmbientFeature::HandleCommand(const BridgeRequest& request, BridgeCallback 
       if (arming && playing_ && youtube_) youtube_->Play(current_mix_, ReadSettings().fade_in_ms);
       BroadcastState();
     }
+    ReplyDictionary(callback, StateDict());
+    return;
+  }
+  if (cmd == "ambient.seekYoutube") {
+    // Not stored anywhere (positions live in memory): private windows too.
+    const std::optional<int64_t> id = IdArg(args, "source");
+    const std::optional<double> position = NumberArg(args, "position");
+    if (!id || !position || *position < 0 || *position > ambient::kMaxYoutubeSeconds) {
+      return ReplyError(callback, 400, "expected {source: id, position: seconds}");
+    }
+    if (!youtube_ || !youtube_->Find(*id)) return ReplyError(callback, 404, "no such source");
+    if (!youtube_->Seek(*id, *position)) return ReplyError(callback, 409, "the source is not part of the mix");
+    BroadcastState();
     ReplyDictionary(callback, StateDict());
     return;
   }
