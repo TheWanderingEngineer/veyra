@@ -10,7 +10,7 @@ HIS-003 (partial). Search engines, keywords and suggestions (`search.*` prefs) b
 | `settings.getAll` | `{}` | `{items: Pref[]}` | sidebar, `veyra://settings` |
 | `settings.set` | `{key: string ≤ 128, value: boolean \| integer \| string}` | `{key, value}` (the stored value) | sidebar, `veyra://settings` |
 | `settings.reset` | `{key: string ≤ 128}` | `{key, value}` (the default) | sidebar, `veyra://settings` |
-| `settings.getTheme` | `{}` | `{theme: "system" \| "light" \| "dark", finish: Finish, params: {[param]: 0..100}, groupTitleSize: string, groupTitleWeight: string}` (the active finish's parameters; the tab group name style, the stored values as they are: the sidebar falls back to the defaults for anything unknown) | sidebar, every internal page |
+| `settings.getTheme` | `{}` | `{theme: "system" \| "light" \| "dark", finish: Finish, params: {[param]: 0..100}, groupTitleSize: string, groupTitleWeight: string, stickyNewTab: boolean}` (the active finish's parameters; the tab group name style and whether the sidebar's "New tab" row stays in view, the stored values as they are: the sidebar falls back to the defaults for anything unknown) | sidebar, every internal page |
 | `settings.clearBrowsingData` | `{cookies?: boolean, cache?: boolean}` (at least one true) | `{ok: true, cookiesDeleted?: number}` | sidebar, `veyra://settings` |
 
 | Event | Data | When |
@@ -33,6 +33,7 @@ Types:
 | `appearance.<finish>.<param>` | integer | 0..100 (else 400 `<key>: out of range`) | per parameter, below (THM-013) | settings |
 | `appearance.groupTitleSize` | string | `small` (12 px), `default` (13 px), `large` (14 px), `larger` (15 px) | `default` (GRP-001: tab group names in the sidebar) | settings |
 | `appearance.groupTitleWeight` | string | `regular`, `semibold`, `bold` | `semibold` (GRP-001) | settings |
+| `appearance.stickyNewTab` | boolean | | `true` (VT-001: the sidebar's "New tab" row stays at the top while the tab list scrolls) | settings |
 | `appearance.theme` | string | `system`, `light`, `dark` | `system` (THM-001) | settings |
 | `bookmarks.showBar` | boolean | | `false` (TB-004: the bookmarks bar above the page; also Ctrl/Cmd+Shift+B) | bookmarks |
 | `downloads.directory` | string | `""` (OS default) or an absolute folder path ≤ 1024 bytes: `C:\…`, `\\server\share\…` or `/…`; no control characters, no `..` component; trailing separators removed | `""` | downloads |

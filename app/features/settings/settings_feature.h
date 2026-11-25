@@ -8,12 +8,15 @@
 //   appearance.groupTitleSize "small" | "default" | "large" | "larger",
 //   appearance.groupTitleWeight "regular" | "semibold" | "bold"  (GRP-001:
 //                     tab group names in the sidebar)
+//   appearance.stickyNewTab  bool, default true (VT-001: the sidebar's
+//                     "New tab" row stays in view while the list scrolls)
 // (search.* belongs to the search feature, docs/bridge/search.md.)
 //
 // Bridge (docs/bridge/settings.md):
 //   settings.getAll / set / reset   sidebar, veyra://settings
 //   settings.getTheme {theme, finish, params, groupTitleSize,
-//                      groupTitleWeight}  sidebar, every internal page
+//                      groupTitleWeight, stickyNewTab}  sidebar, every
+//                      internal page
 //   event settings.changed {key, value}  after every change of any pref
 //
 // Validation and the engine list live in core/settings_schema.h (CEF-free).

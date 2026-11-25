@@ -128,7 +128,8 @@ palette id (`docs/bridge/session.md`).
 
 UI side (`src/components/TabList.svelte`): pinned tabs are an icon grid at the top, then the "New tab" row
 (`tabs.new`; a button, not a tree item: Tab reaches it, Up/Down step onto it from the last tile or the first row; a
-drop on it is a drop above the first row), then the other tabs; groups are blocks: a header row
+drop on it is a drop above the first row; by default it stays at the top while the list scrolls, on the window's
+background with a hairline under it while rows pass under it: `appearance.stickyNewTab`), then the other tabs; groups are blocks: a header row
 and its tabs share a tint of the group color, a rail on the left and one rounded outline
 (`src/components/GroupHead.svelte`, a lazy chunk loaded with the first group). The header shows the collapse chevron,
 the name (an unnamed group shows its tab count; size and weight from `appearance.groupTitleSize` /

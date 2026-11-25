@@ -175,13 +175,17 @@ export function initPageTheme(): void {
 export const GROUP_TITLE_SIZES = ['small', 'default', 'large', 'larger'] as const;
 export const GROUP_TITLE_WEIGHTS = ['regular', 'semibold', 'bold'] as const;
 
-/** Sets data-gts / data-gtw from a settings.getTheme reply (anything unknown: the defaults). */
-export function applyGroupTitle(reply: unknown): void {
-  const r = (typeof reply === 'object' && reply) || {};
+/**
+ * Sets data-gts / data-gtw from a settings.getTheme reply (anything unknown: the defaults), and data-snt="0" when
+ * the "New tab" row should scroll away with the list (appearance.stickyNewTab false; TabList.svelte).
+ */
+export function applySidebarPrefs(reply: unknown): void {
+  const r = ((typeof reply === 'object' && reply) || {}) as Record<string, unknown>;
   const pick = (list: readonly string[], v: unknown, fallback: string) => (list.includes(v as string) ? (v as string) : fallback);
   const root = document.documentElement.dataset;
-  root.gts = pick(GROUP_TITLE_SIZES, (r as Record<string, unknown>).groupTitleSize, 'default');
-  root.gtw = pick(GROUP_TITLE_WEIGHTS, (r as Record<string, unknown>).groupTitleWeight, 'semibold');
+  root.gts = pick(GROUP_TITLE_SIZES, r.groupTitleSize, 'default');
+  root.gtw = pick(GROUP_TITLE_WEIGHTS, r.groupTitleWeight, 'semibold');
+  root.snt = r.stickyNewTab === false ? '0' : '1';
 }
 
 /** Sidebar: |call| and |onEvent| are the store's call() and onFeatureEvent(). */
@@ -191,7 +195,7 @@ export function initSidebarTheme(call: Call, onEvent: (name: string, listener: (
   const load = (): void => {
     call('settings.getTheme').then((r) => {
       applyReply(r);
-      applyGroupTitle(r);
+      applySidebarPrefs(r);
     }, () => {
       if (++attempts < 20) setTimeout(load, 100);
     });

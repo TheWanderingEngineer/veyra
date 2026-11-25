@@ -129,6 +129,13 @@ TEST(SettingsSchema, GroupTitleValidation) {
   EXPECT_TRUE(ValidateSetting(kGroupTitleWeightKey, std::string(kDefaultGroupTitleWeight)).ok);
 }
 
+TEST(SettingsSchema, StickyNewTabValidation) {
+  EXPECT_TRUE(ValidateSetting(kStickyNewTabKey, true).ok);
+  EXPECT_TRUE(ValidateSetting(kStickyNewTabKey, false).ok);
+  EXPECT_FALSE(ValidateSetting(kStickyNewTabKey, std::string("true")).ok);
+  EXPECT_FALSE(ValidateSetting(kStickyNewTabKey, int64_t{1}).ok);
+}
+
 TEST(SettingsSchema, BoolValidation) {
   EXPECT_TRUE(ValidateSetting(kDownloadsAskWhereKey, true).ok);
   EXPECT_TRUE(ValidateSetting(kDownloadsAskWhereKey, false).ok);

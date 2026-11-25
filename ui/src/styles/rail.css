@@ -28,6 +28,7 @@
   display: none;
 }
 :root[data-rail] .scroller {
+  --pad-x: 6px;
   padding: var(--space-1) 6px var(--space-2);
 }
 :root[data-rail] .scroller .tab {

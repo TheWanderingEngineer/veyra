@@ -73,6 +73,7 @@ export const SECTIONS: SettingsSection[] = [
       { id: 'theme', text: 'Theme light dark system mode color scheme' },
       { id: 'finish', text: 'Finish matte glossy frosted acrylic satin paper aurora glass sheen shine flat grain texture blur corners look' },
       { id: 'bookmarks-bar', text: 'Show bookmarks bar toolbar favorites Ctrl+Shift+B' },
+      { id: 'sticky-new-tab', text: 'Tabs New tab button keep in view sticky top tab list scroll sidebar' },
       { id: 'group-title-size', text: 'Tab groups group name title text font size small large larger sidebar' },
       { id: 'group-title-weight', text: 'Tab groups group name title text font weight bold semibold regular sidebar' },
     ],
