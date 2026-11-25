@@ -3,10 +3,11 @@
   // integer prefs appearance.<finish>.<param>, 0..100, labelled in finishes.ts) and Reset to defaults. Dragging
   // restyles this page and the previews at once (holdFinishParams, onLive); the value is stored shortly after
   // (and on release), and the browser then applies it to every other window and page.
-  // Plain inputs on purpose: the shared controls (src/lib/controls/) replace them.
+  // The sliders are the shared Slider (src/lib/controls/).
   import { prefs } from './prefs.svelte';
   import { holdFinishParams, type FinishName, type FinishParams } from '../../lib/theme';
   import { FINISH_INFO, paramPrefix, paramPrefs } from './finishes';
+  import Slider from '../../lib/controls/Slider.svelte';
 
   let { finish, onLive }: { finish: FinishName; onLive: (params: FinishParams | null) => void } = $props();
 
@@ -91,15 +92,12 @@
       <div class="param">
         <label for={id}>{info?.label ?? name}</label>
         <span class="end" aria-hidden="true">{info?.low ?? ''}</span>
-        <input
+        <Slider
           {id}
-          type="range"
-          min="0"
-          max="100"
-          step="1"
+          class="fx-slider"
           value={values[name] ?? Number(p.value)}
           disabled={!editable}
-          aria-valuetext={`${values[name] ?? p.value} of 100${info ? `, ${info.low} to ${info.high}` : ''}`}
+          valuetext={`${values[name] ?? p.value} of 100${info ? `, ${info.low} to ${info.high}` : ''}`}
           oninput={(e) => move(name, e.currentTarget.valueAsNumber)}
           onchange={() => void write(p.key)}
         />
@@ -143,10 +141,9 @@
   .end:first-of-type {
     text-align: right;
   }
-  input {
+  .param :global(.fx-slider) {
     width: 100%;
-    margin: 0;
-    accent-color: var(--accent);
+    min-width: 0;
   }
   output {
     color: var(--text-secondary);
