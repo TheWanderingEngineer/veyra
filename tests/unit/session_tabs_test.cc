@@ -1,7 +1,8 @@
 // Covers: PIN-002 (pinned tabs persist), GRP-001 (groups persist with name,
 // color and collapsed state), TAB-002 (a tab moved to another window keeps
 // its session entry), MEM-006 (placeholder favicons), SES-001, SES-002
-// (schema migration keeps existing sessions)
+// (schema migration keeps existing sessions), TAB-014 (tab names persist,
+// schema v5)
 
 #include <string>
 #include <vector>
@@ -274,4 +275,126 @@ TEST(SessionTabs, StoreMigratesFromSchemaVersion1) {
   pinned.windows[0].tabs[0].pinned = true;
   ASSERT_TRUE(store.Save(run, pinned, closed, 300));
   EXPECT_TRUE(store.LoadLatestSnapshot(0)->data.windows[0].tabs[0].pinned);
+}
+
+// TAB-014: a tab's name follows it through navigation, pin/group changes,
+// a move to another window and closing; the page title stays its own.
+TEST(SessionTabs, CustomTitleFollowsTheTab) {
+  SessionModel m;
+  m.TabCreated(Tab(1, 1, "https://a.test/", false, 0, true));
+  TabState renamed = Tab(1, 2, "https://yt.test/");
+  m.TabCreated(renamed);
+  renamed.custom_title = "Music";
+  // The window reports a rename as a strip change.
+  EXPECT_TRUE(m.StripChanged(1, {Tab(1, 1, "https://a.test/", false, 0, true), renamed}, {}));
+  EXPECT_FALSE(m.StripChanged(1, {Tab(1, 1, "https://a.test/", false, 0, true), renamed}, {}));
+  SavedTab saved = m.Snapshot().windows[0].tabs[1];
+  EXPECT_EQ(saved.custom_title, "Music");
+  EXPECT_EQ(saved.title, "T https://yt.test/");
+  EXPECT_EQ(saved.display_title(), "Music");
+  // Navigation: new URL and page title, the name stays.
+  TabState navigated = renamed;
+  navigated.url = "https://yt.test/watch";
+  navigated.title = "(195) YouTube";
+  EXPECT_TRUE(m.TabUpdated(navigated));
+  saved = m.Snapshot().windows[0].tabs[1];
+  EXPECT_EQ(saved.url, "https://yt.test/watch");
+  EXPECT_EQ(saved.title, "(195) YouTube");
+  EXPECT_EQ(saved.custom_title, "Music");
+  // Pinned, then into window 2 (same tab id): still named.
+  navigated.pinned = true;
+  m.StripChanged(1, {navigated, Tab(1, 1, "https://a.test/", false, 0, true)}, {});
+  EXPECT_TRUE(m.Snapshot().windows[0].tabs[0].pinned);
+  navigated.window_id = 2;
+  navigated.pinned = false;
+  navigated.active = true;
+  m.StripChanged(2, {navigated}, {});
+  m.StripChanged(1, {Tab(1, 1, "https://a.test/", false, 0, true)}, {});
+  const SessionData s = m.Snapshot();
+  ASSERT_EQ(s.windows.size(), 2u);
+  EXPECT_EQ(s.windows[1].tabs[0].custom_title, "Music");
+  // Recently closed keeps it; its entry shows the name.
+  ASSERT_TRUE(m.TabClosed(navigated, false, 50));
+  ASSERT_EQ(m.closed().size(), 1u);
+  EXPECT_EQ(m.closed().front().primary().custom_title, "Music");
+  EXPECT_EQ(m.closed().front().primary().display_title(), "Music");
+  // Reset: an empty name shows the page title again.
+  TabState reset = Tab(1, 1, "https://a.test/", false, 0, true);
+  reset.custom_title = "Mine";
+  EXPECT_TRUE(m.TabUpdated(reset));
+  reset.custom_title.clear();
+  EXPECT_TRUE(m.TabUpdated(reset));
+  EXPECT_EQ(m.Snapshot().windows[0].tabs[0].display_title(), "T https://a.test/");
+}
+
+TEST(SessionTabs, StoreSavesCustomTitles) {
+  auto db = OpenMigrated();
+  SessionStore store(*db);
+  const int64_t run = store.BeginRun(1, nullptr);
+  SessionData session;
+  SavedWindow w;
+  w.tabs.push_back({"https://yt.test/", "(195) YouTube"});
+  w.tabs.back().custom_title = "Music";
+  w.tabs.push_back({"https://b.test/", "B"});
+  session.windows.push_back(w);
+  ClosedItem closed;
+  closed.kind = ClosedKind::kTab;
+  closed.closed_at_ms = 5;
+  closed.window.tabs.push_back({"https://c.test/", "C"});
+  closed.window.tabs.back().custom_title = "Recipes";
+  ASSERT_TRUE(store.Save(run, session, {closed}, 10));
+  auto loaded = store.LoadLatestSnapshot(0);
+  ASSERT_TRUE(loaded);
+  EXPECT_EQ(loaded->data, session);
+  EXPECT_EQ(loaded->data.windows[0].tabs[0].custom_title, "Music");
+  EXPECT_EQ(loaded->data.windows[0].tabs[1].custom_title, "");
+  const auto list = store.LoadClosed();
+  ASSERT_EQ(list.size(), 1u);
+  EXPECT_EQ(list[0].primary().custom_title, "Recipes");
+  // A name edited into the file obeys the rename rules (one line, trimmed).
+  ASSERT_TRUE(db->Execute(
+      "UPDATE snapshot_tabs SET custom_title = '  a' || char(10) || 'b  ' WHERE position = 1;"));
+  EXPECT_EQ(store.LoadLatestSnapshot(0)->data.windows[0].tabs[1].custom_title, "a b");
+}
+
+// Schema v5 (TAB-014): a v4 database keeps its tabs; they are not renamed,
+// and the migrated tables take names.
+TEST(SessionTabs, StoreMigratesFromSchemaVersion4) {
+  std::string error;
+  auto db = Database::Open(":memory:", &error);
+  ASSERT_TRUE(db) << error;
+  const auto& all = SessionStore::Migrations();
+  const std::vector<veyra::db::Migration> v4(all.begin(), all.begin() + 4);
+  ASSERT_EQ(v4.back().version, 4);
+  ASSERT_TRUE(db->Migrate(v4, &error)) << error;
+  ASSERT_TRUE(db->Execute(
+      "INSERT INTO runs(id, started_at, clean_exit) VALUES (1, 100, 1);"
+      "INSERT INTO snapshots(id, run_id, saved_at) VALUES (1, 1, 150);"
+      "INSERT INTO snapshot_windows(snapshot_id, position, active_index) VALUES (1, 0, 0);"
+      "INSERT INTO snapshot_tabs(snapshot_id, window_position, position, url, title) "
+      "VALUES (1, 0, 0, 'https://a.test/', 'A');"
+      "INSERT INTO closed_items(position, kind, closed_at, window_id, tab_index, active_index) "
+      "VALUES (0, 0, 140, 3, 2, 0);"
+      "INSERT INTO closed_tabs(item_position, position, url, title) VALUES (0, 0, "
+      "'https://c.test/', 'C');",
+      &error))
+      << error;
+  ASSERT_TRUE(db->Migrate(all, &error)) << error;
+  EXPECT_EQ(db->SchemaVersion(), 5);
+  SessionStore store(*db);
+  const int64_t run = store.BeginRun(200, nullptr);
+  auto loaded = store.LoadLatestSnapshot(run);
+  ASSERT_TRUE(loaded);
+  ASSERT_EQ(loaded->data.windows.size(), 1u);
+  EXPECT_EQ(loaded->data.windows[0].tabs[0].title, "A");
+  EXPECT_EQ(loaded->data.windows[0].tabs[0].custom_title, "");
+  auto closed = store.LoadClosed();
+  ASSERT_EQ(closed.size(), 1u);
+  EXPECT_EQ(closed[0].primary().display_title(), "C");
+  SessionData named = loaded->data;
+  named.windows[0].tabs[0].custom_title = "Mine";
+  closed[0].window.tabs[0].custom_title = "Old C";
+  ASSERT_TRUE(store.Save(run, named, closed, 300));
+  EXPECT_EQ(store.LoadLatestSnapshot(0)->data.windows[0].tabs[0].custom_title, "Mine");
+  EXPECT_EQ(store.LoadClosed()[0].primary().custom_title, "Old C");
 }

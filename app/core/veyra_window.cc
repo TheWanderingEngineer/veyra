@@ -1357,7 +1357,8 @@ void VeyraWindow::ActivateTab(int id) {
 void VeyraWindow::UpdateWindowTitle() {
   if (!window_) return;
   const Tab* tab = ActiveTab();
-  std::string title = WindowTitle(tab ? tab->title : std::string(), is_private_);
+  // TAB-014: a renamed tab gives the window (taskbar) its name too.
+  std::string title = WindowTitle(tab ? tab->display_title() : std::string(), is_private_);
   // PRF-003: which profile the window belongs to, once there are several.
   const profiles::Profile* entry = profile_->entry();
   if (entry && ProfileHub::Get().store().profiles().size() > 1) {
@@ -1365,7 +1366,7 @@ void VeyraWindow::UpdateWindowTitle() {
   }
   window_->SetTitle(title);
   // The strip shows the page title only (the taskbar has the full title).
-  SetStripTitle(tab ? tab->title : std::string());
+  SetStripTitle(tab ? tab->display_title() : std::string());
 }
 
 void VeyraWindow::ZoomActiveTab(int delta) {
@@ -2300,6 +2301,7 @@ TabInfo VeyraWindow::MakeTabInfo(const Tab& tab) const {
   info.tab_id = tab.id;
   info.url = tab.url;
   info.title = tab.title;
+  info.custom_title = tab.custom_title;
   info.active = tab.id == active_tab_id_;
   info.pinned = tab.pinned;
   info.group_id = tab.group;
@@ -2584,7 +2586,11 @@ void VeyraWindow::PushState() {
     if (tab->closing) continue;
     CefRefPtr<CefDictionaryValue> t = CefDictionaryValue::Create();
     t->SetInt("id", tab->id);
-    t->SetString("title", tab->title);
+    // TAB-014: |title| is what the sidebar shows (the tab's name if it has
+    // one); |pageTitle| the page's own, |renamed| whether they differ by name.
+    t->SetString("title", tab->display_title());
+    t->SetString("pageTitle", tab->title);
+    t->SetBool("renamed", !tab->custom_title.empty());
     t->SetString("url", tab->url);
     t->SetBool("loading", tab->loading);
     FillTabState(t, *tab);  // favicon, pinned, group, audio, sleeping.

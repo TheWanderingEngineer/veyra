@@ -14,6 +14,7 @@
   import { hostOf } from '../lib/url';
   import type { Tab, TabGroup } from '../lib/types';
   import GroupColorPicker from './GroupColorPicker.svelte';
+  import TabRename from './TabRename.svelte';
   import { parseLookup } from './bookmarks/lookup';
   import { field } from './bookmarks/model';
   import { deleteGroupAsks, tabMenu, type FavoriteState, type TabAction } from './tabMenuModel';
@@ -23,8 +24,20 @@
     id,
     x,
     y,
+    editName = false,
+    onRename,
     onClose,
-  }: { kind: 'tab' | 'group'; id: number; x: number; y: number; onClose: (returnFocus: boolean) => void } = $props();
+  }: {
+    kind: 'tab' | 'group';
+    id: number;
+    x: number;
+    y: number;
+    /** TAB-014: open on the name field (F2 on a pinned tile). */
+    editName?: boolean;
+    /** "Rename tab…" on a row: TabList edits the name in the row itself. */
+    onRename?: (id: number) => void;
+    onClose: (returnFocus: boolean) => void;
+  } = $props();
 
   interface Entry {
     label: string;
@@ -35,12 +48,13 @@
   }
 
   let menu: HTMLDivElement | undefined = $state();
-  /** "groups": the "Add to group" list; "group": the group menu of |groupId|; "confirm": its "Delete group?". */
-  let view = $state<'tab' | 'groups' | 'group' | 'confirm'>('tab');
+  /** "groups": the "Add to group" list; "group": the group menu of |groupId|; "confirm": its "Delete group?";
+   *  "rename": a pinned tile's name field (TAB-014; a row edits its name in place). */
+  let view = $state<'tab' | 'groups' | 'group' | 'confirm' | 'rename'>('tab');
   let groupId = $state(0);
   // The first view; again when TabList points an open menu at another tab or group.
   $effect.pre(() => {
-    view = kind;
+    view = kind === 'tab' && editName ? 'rename' : kind;
     groupId = kind === 'group' ? id : 0;
   });
   let nameInput: HTMLInputElement | undefined = $state();
@@ -125,7 +139,8 @@
       return;
     }
     try {
-      const bid = ((await call('bookmarks.add', { url: t.url, title: label(t) })) as { id?: unknown })?.id;
+      // The page's own title, not a name the user gave the tab (TAB-014).
+      const bid = ((await call('bookmarks.add', { url: t.url, title: t.pageTitle?.trim() || label(t) })) as { id?: unknown })?.id;
       const undo = () => call('bookmarks.remove', { ids: [bid] }).catch(() => {});
       notify('Added to favorites', { action: typeof bid === 'number' ? { label: 'Undo', run: undo } : undefined });
     } catch (e) {
@@ -138,6 +153,8 @@
       newBelow: () => send('tabs.newBelow', { id }),
       reload: () => send('tabs.reload', { id }),
       duplicate: () => send('tabs.duplicate', { id }),
+      rename: () => (t.pinned || !onRename ? (view = 'rename') : onRename(id)),
+      resetName: () => send('tabs.rename', { id, name: '' }),
       pin: () => send('tabs.pin', { id, pinned: !t.pinned }),
       mute: () => send('tabs.mute', { id, muted: !t.muted }),
       newGroup: addToNewGroup,
@@ -155,7 +172,9 @@
     };
     const others = ui.groups.filter((g) => g.id !== t.group).length;
     return tabMenu(t, ui.tabs, others, favorite).map((e) =>
-      e ? { ...e, run: run[e.action], keep: e.action === 'newGroup' || e.action === 'addToGroup' } : null,
+      e
+        ? { ...e, run: run[e.action], keep: e.action === 'newGroup' || e.action === 'addToGroup' || (e.action === 'rename' && (t.pinned || !onRename)) }
+        : null,
     );
   }
 
@@ -205,7 +224,7 @@
           ? groupEntries(group)
           : view === 'confirm' && group
             ? confirmEntries(group)
-            : [],
+            : [], // "rename": the field only.
   );
 
   $effect(() => {
@@ -311,7 +330,9 @@
   class="menu"
   role="menu"
   tabindex="-1"
-  aria-label={view === 'confirm'
+  aria-label={view === 'rename' && tab
+    ? `Rename tab ${label(tab)}`
+    : view === 'confirm'
     ? `Delete group ${group ? groupName(group) : ''}?`
     : view === 'group'
       ? `Group ${group ? groupName(group) : ''}`
@@ -321,7 +342,11 @@
   aria-describedby={view === 'confirm' ? 'tab-menu-ask' : undefined}
   onkeydown={onKeydown}
 >
-  {#if view === 'confirm' && group}
+  {#if view === 'rename' && tab}
+    <div class="editor">
+      <TabRename {tab} wide onDone={(key) => onClose(key)} />
+    </div>
+  {:else if view === 'confirm' && group}
     {@const n = groupSize(group)}
     <p class="ask" id="tab-menu-ask">
       Delete “{groupName(group)}” and close its {n} {n === 1 ? 'tab' : 'tabs'}?{holdsAll(group) ? ' This closes the window.' : ''}

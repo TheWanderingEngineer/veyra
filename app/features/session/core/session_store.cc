@@ -3,20 +3,24 @@
 #include <algorithm>
 #include <map>
 
+#include "app/core/tabs/tab_strip_model.h"
+
 namespace veyra::session {
 namespace {
 
 constexpr char kStartupModeKey[] = "startup_mode";
 
-// Columns from |first|: url, title, pinned, group_id[, favicon].
+// Columns from |first|: url, title, pinned, group_id, custom_title[, favicon].
 SavedTab ReadTab(const db::Statement& row, int first, bool with_favicon) {
   SavedTab tab;
   tab.url = row.ColumnText(first);
   tab.title = row.ColumnText(first + 1);
   tab.pinned = row.ColumnInt(first + 2) != 0;
   tab.group = std::max(0, row.ColumnInt(first + 3));
+  // Defensive against edits: the same rules as a rename (TAB-014).
+  tab.custom_title = tabs::SanitizeTabName(row.ColumnText(first + 4));
   if (with_favicon) {
-    std::string favicon = row.ColumnText(first + 4);
+    std::string favicon = row.ColumnText(first + 5);
     if (IsSavableFavicon(favicon)) tab.favicon = std::move(favicon);
   }
   return tab;
@@ -133,6 +137,11 @@ const std::vector<db::Migration>& SessionStore::Migrations() {
       // Existing rows: NULL (unknown; a crashed old run counts as a startup
       // crash only if nothing newer settled).
       {4, "ALTER TABLE runs ADD COLUMN settled_at INTEGER;"},
+      // Tab names (TAB-014): the name the user gave a tab ('' = not renamed;
+      // existing rows keep their page titles).
+      {5,
+       "ALTER TABLE snapshot_tabs ADD COLUMN custom_title TEXT NOT NULL DEFAULT '';"
+       "ALTER TABLE closed_tabs ADD COLUMN custom_title TEXT NOT NULL DEFAULT '';"},
   };
   return kMigrations;
 }
@@ -192,7 +201,8 @@ bool SessionStore::InsertSnapshot(int64_t run_id, const SessionData& session,
       "width, height, show_state) VALUES (?, ?, ?, ?, ?, ?, ?, ?);");
   auto tab = db_.Prepare(
       "INSERT INTO snapshot_tabs(snapshot_id, window_position, position, url, "
-      "title, pinned, group_id, favicon) VALUES (?, ?, ?, ?, ?, ?, ?, ?);");
+      "title, pinned, group_id, favicon, custom_title) "
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);");
   auto group = db_.Prepare(
       "INSERT INTO snapshot_groups(snapshot_id, window_position, group_id, "
       "title, color, collapsed) VALUES (?, ?, ?, ?, ?, ?);");
@@ -222,6 +232,7 @@ bool SessionStore::InsertSnapshot(int64_t run_id, const SessionData& session,
                .Bind(6, window.tabs[t].pinned ? 1 : 0)
                .Bind(7, window.tabs[t].group)
                .Bind(8, window.tabs[t].favicon)
+               .Bind(9, window.tabs[t].custom_title)
                .Run()) {
         return false;
       }
@@ -250,7 +261,7 @@ bool SessionStore::ReplaceClosed(const std::vector<ClosedItem>& closed) {
       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);");
   auto tab = db_.Prepare(
       "INSERT INTO closed_tabs(item_position, position, url, title, pinned, "
-      "group_id) VALUES (?, ?, ?, ?, ?, ?);");
+      "group_id, custom_title) VALUES (?, ?, ?, ?, ?, ?, ?);");
   auto group = db_.Prepare(
       "INSERT INTO closed_groups(item_position, group_id, title, color, "
       "collapsed) VALUES (?, ?, ?, ?, ?);");
@@ -282,6 +293,7 @@ bool SessionStore::ReplaceClosed(const std::vector<ClosedItem>& closed) {
                .Bind(4, c.window.tabs[t].title)
                .Bind(5, c.window.tabs[t].pinned ? 1 : 0)
                .Bind(6, c.window.tabs[t].group)
+               .Bind(7, c.window.tabs[t].custom_title)
                .Run()) {
         return false;
       }
@@ -348,8 +360,8 @@ std::optional<StoredSession> SessionStore::LoadLatestSnapshot(
     out.data.windows.push_back(std::move(w));
   }
   auto tabs = db_.Prepare(
-      "SELECT window_position, url, title, pinned, group_id, favicon "
-      "FROM snapshot_tabs WHERE snapshot_id = ? "
+      "SELECT window_position, url, title, pinned, group_id, custom_title, "
+      "favicon FROM snapshot_tabs WHERE snapshot_id = ? "
       "ORDER BY window_position, position;");
   if (!tabs) return std::nullopt;
   tabs->Bind(1, snapshot_id);
@@ -410,8 +422,8 @@ std::vector<ClosedItem> SessionStore::LoadClosed() {
     out.push_back(std::move(c));
   }
   auto tabs = db_.Prepare(
-      "SELECT item_position, url, title, pinned, group_id FROM closed_tabs "
-      "ORDER BY item_position, position;");
+      "SELECT item_position, url, title, pinned, group_id, custom_title "
+      "FROM closed_tabs ORDER BY item_position, position;");
   if (!tabs) return {};
   while (tabs->Step()) {
     auto it = by_position.find(tabs->ColumnInt(0));

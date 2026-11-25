@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "app/core/tabs/tab_strip_model.h"
+
 namespace veyra::session {
 
 SessionModel::Window* SessionModel::FindWindow(int window_id) {
@@ -24,12 +26,12 @@ bool SessionModel::TabCreated(const TabState& tab) {
   if (it != w.tabs.end()) {
     it->url = tab.url;
     it->title = tab.title;
+    it->custom_title = tab.custom_title;
   } else {
     const int index =
         std::clamp(tab.index, 0, static_cast<int>(w.tabs.size()));
-    w.tabs.insert(w.tabs.begin() + index,
-                  Tab{tab.tab_id, tab.url, tab.title, tab.pinned, tab.group_id,
-                      tab.favicon});
+    w.tabs.insert(w.tabs.begin() + index, Tab{tab.tab_id, tab.url, tab.title, tab.pinned,
+                                              tab.group_id, tab.favicon, tab.custom_title});
   }
   if (tab.active || w.active_tab_id == 0) w.active_tab_id = tab.tab_id;
   return true;
@@ -53,6 +55,7 @@ bool SessionModel::TabClosed(const TabState& tab, bool window_closing,
   if (!tab.url.empty()) {  // The event carries the latest state.
     closed.url = tab.url;
     closed.title = tab.title;
+    closed.custom_title = tab.custom_title;
   }
   w->tabs.erase(it);
   if (w->active_tab_id == closed.tab_id) {
@@ -93,9 +96,12 @@ bool SessionModel::TabUpdated(const TabState& tab) {
   if (!w) return false;
   for (Tab& t : w->tabs) {
     if (t.tab_id != tab.tab_id) continue;
-    if (t.url == tab.url && t.title == tab.title) return false;
+    if (t.url == tab.url && t.title == tab.title && t.custom_title == tab.custom_title) {
+      return false;
+    }
     t.url = tab.url;
     t.title = tab.title;
+    t.custom_title = tab.custom_title;
     return true;
   }
   return false;
@@ -138,6 +144,7 @@ bool SessionModel::StripChanged(int window_id, const std::vector<TabState>& tabs
     t.pinned = s.pinned;
     t.group_id = s.pinned ? 0 : s.group_id;
     t.favicon = s.favicon;
+    t.custom_title = s.custom_title;
     if (s.active) active = s.tab_id;
     next.push_back(std::move(t));
   }
@@ -195,6 +202,7 @@ SavedTab SessionModel::ToSavedTab(const Tab& t) {
   SavedTab out;
   out.url = t.url;
   out.title = TruncateTitle(t.title);
+  out.custom_title = tabs::SanitizeTabName(t.custom_title);
   out.pinned = t.pinned;
   out.group = t.pinned ? 0 : t.group_id;
   if (IsSavableFavicon(t.favicon)) out.favicon = t.favicon;

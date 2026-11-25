@@ -14,7 +14,7 @@
 // Tab order, pinned state and groups (PIN-002, GRP-001) come from
 // StripChanged(), which also moves a tab between windows (TAB-002).
 // Covers: SES-001, STR-001 (recently closed, restore source), PIN-002, GRP-001,
-// WIN-004 (window placement)
+// WIN-004 (window placement), TAB-014 (tab names)
 
 #pragma once
 
@@ -34,10 +34,11 @@ class SessionModel {
   bool TabCreated(const TabState& tab);
   bool TabClosed(const TabState& tab, bool window_closing, int64_t now_ms);
   bool TabActivated(const TabState& tab);
-  // URL or title changed.
+  // URL, title or custom name changed.
   bool TabUpdated(const TabState& tab);
-  // The window's whole tab strip after a move, pin, group or favicon change:
-  // |tabs| in order (url/title/pinned/group/favicon/active) and its groups.
+  // The window's whole tab strip after a move, pin, group, favicon or name
+  // change: |tabs| in order (url/title/custom name/pinned/group/favicon/
+  // active) and its groups.
   // A listed tab the model has in another window moves here (a tab moved to
   // another window keeps its id). Tabs of this window that are not listed
   // (closing right now) keep their positions until TabClosed().
@@ -88,6 +89,7 @@ class SessionModel {
     bool pinned = false;
     int group_id = 0;
     std::string favicon;
+    std::string custom_title;  // TAB-014.
 
     bool operator==(const Tab&) const = default;
   };

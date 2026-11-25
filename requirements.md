@@ -448,6 +448,7 @@ veyra/
 | **TAB-011** | P1 | Multi-select tabs (Ctrl/⌘-click, Shift-click) to move, close, group, pin, or bookmark together. |
 | **TAB-012** | P1 | Duplicate tab detection: optional prompt "Already open — switch to it?" when opening a URL that is already open. |
 | **TAB-013** | P2 | Tab sorting (by domain, by last used) and "close tabs older than N days" cleanup. |
+| **TAB-014** | P1 | Rename a tab (context menu, F2, double-click on the title): the custom name replaces the page title wherever tabs are listed (sidebar, window title, palette, recently closed), survives navigation, sleep, moves and restarts, and can be reset to the page title. |
 
 ### 7.3 Pinned Tabs
 

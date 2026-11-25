@@ -1,5 +1,6 @@
 // Covers: TAB-006 (tab context menu entries and which are disabled), PIN-001 (pinned tabs get their own menu:
-// no list-order, group or bulk-close entries), BMK-001 (the menu's "Add to / Remove from favorites")
+// no list-order, group or bulk-close entries), BMK-001 (the menu's "Add to / Remove from favorites"), TAB-014
+// ("Rename tab…", "Reset name" only for a renamed tab)
 //
 // Run with `npm test` (the TypeScript source is transpiled in memory with the typescript package).
 import assert from 'node:assert/strict';
@@ -28,6 +29,7 @@ test('a pinned tab has its own menu without list, group and bulk-close entries',
   assert.deepEqual(labels(menu), [
     'Reload',
     'Duplicate',
+    'Rename tab…',
     'Unpin',
     'Mute tab',
     '—',
@@ -51,6 +53,7 @@ test('a regular tab: full menu, group entries only when they apply', () => {
     'New tab below',
     'Reload',
     'Duplicate',
+    'Rename tab…',
     'Pin',
     'Mute tab',
     '—',
@@ -135,4 +138,14 @@ test('"Delete group" asks first above three tabs, or when the group holds every 
   // The whole window: closing the group closes it, so it asks even for one tab.
   assert.equal(deleteGroupAsks(9, g(1, 0)), true);
   assert.equal(deleteGroupAsks(9, g(2, 0)), true);
+});
+
+test('a renamed tab offers "Reset name" right after "Rename tab…" (TAB-014)', () => {
+  const t = tab(2, { renamed: true });
+  const tabs = [tab(1), t];
+  const menu = labels(tabMenu(t, tabs, 0, null));
+  assert.deepEqual(menu.slice(2, 6), ['Duplicate', 'Rename tab…', 'Reset name', 'Pin']);
+  const pinned = labels(tabMenu({ ...t, pinned: true }, tabs, 0, null));
+  assert.deepEqual(pinned.slice(1, 5), ['Duplicate', 'Rename tab…', 'Reset name', 'Unpin']);
+  assert.equal(entry(tabMenu(tab(1), tabs, 0, null), 'resetName'), undefined);
 });
