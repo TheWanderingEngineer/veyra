@@ -4,7 +4,7 @@
 
 .DESCRIPTION
   Serves a page on 127.0.0.1 (node, tests/security/scheme_isolation_server.js) that tries to load
-  veyra://newtab/glossy.css, the sidebar bundle's CSS and JS and veyra://ui/index.html as subresources, and
+  veyra://newtab/finish.css, the sidebar bundle's CSS and JS and veyra://ui/index.html as subresources, and
   checks that window.cefQuery does not exist. Veyra opens it with a fresh profile
   (--veyra-start-url); the page writes its results into its title, which the test reads from the window
   title (no input is sent to any window). Expected: every veyra:// load fails (refused for any
@@ -52,7 +52,7 @@ try {
   }
   Write-Host "title: $title"
   if ($title -notlike 'PROBE-DONE *') { throw 'The probe page did not finish' }
-  $expected = @('cefquery=undefined', 'fetch=err', 'glossy=err', 'img=err', 'own=load', 'uicss=err', 'uijs=err')
+  $expected = @('cefquery=undefined', 'fetch=err', 'finish=err', 'img=err', 'own=load', 'uicss=err', 'uijs=err')
   $missing = @($expected | Where-Object { $title -notmatch ('(^| )' + [regex]::Escape($_) + '( |$)') })
   # The page then tries location.href = 'veyra://settings/': it must stay on the probe page.
   Start-Sleep -Seconds 4

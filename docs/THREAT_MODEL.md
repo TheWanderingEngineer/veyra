@@ -2,7 +2,7 @@
 
 Expands requirements Section 15.4. Security invariants (Section 15.1, SEC-001..SEC-009) are non-negotiable (requirements 0.6 rule 1). This is a living document: update it with every change touching a trust boundary (SEC-042) and at each phase exit.
 
-Last updated: 2026-11-22 (privacy and security defaults: R11..R13, DNS row; earlier rows: Phase 1 start, mitigations **planned** unless noted).
+Last updated: 2026-11-25 (security and privacy audit `docs/audits/2026-11-25-security-privacy.md`: veyra:// subresources refused to web pages, renderer process messages, local CEF build R15, test switches R16, R5/R14 updated; 2026-11-22: privacy and security defaults R11..R13, DNS row; earlier rows: Phase 1 start, mitigations **planned** unless noted).
 
 ## 1. Scope and assumptions
 
@@ -64,19 +64,19 @@ STRIDE category in brackets (S spoofing, T tampering, R repudiation, I informati
 |---|---|---|
 | Renderer exploit escapes to OS [E] | Chromium sandbox on for renderer/GPU/utility, asserted in CI; no `--no-sandbox` | SEC-001, TST-006 |
 | Compromised renderer reads other sites' data [I] | Site-per-process isolation never relaxed for memory | SEC-002, ARC-002 |
-| Malformed IPC to Veyra handlers (CefClient callbacks, custom process messages) [E/T] | Treat all messages as untrusted; validate type/size/range/origin; fail closed; fuzzing | SEC-009, SEC-040 |
+| Malformed IPC to Veyra handlers (CefClient callbacks, custom process messages) [E/T] | Treat all messages as untrusted; validate type/size/range/origin; fail closed; fuzzing. Implemented: the only custom renderer→browser message is `veyra.audio` (TAB-005): accepted only from `PID_RENDERER` with a single bool, keyed by the browser-side frame id, at most 64 frames per tab (`tabs::TabAudioReports`); a compromised renderer can at most show its own tab's speaker, keep that tab awake and duck ambient sound. No fuzz target yet | SEC-009, SEC-040, TAB-005 |
 | Dangerous switches weaken model [E] | Switch scan in CI; remote debugging only in test builds on 127.0.0.1 | SEC-003, TST-003 |
 | Renderer hang/crash DoS [D] | Crash page, hung-page dialog, other tabs unaffected | SES-004, SES-006 |
 
 ### B2 — `veyra://` UI bridge
 | Threat | Mitigations | Req IDs |
 |---|---|---|
-| Web page or extension calls the bridge (`cefQuery`) [E] | Browser process checks frame origin is the expected `veyra://` page, main-frame, correct browser/view identity; non-`veyra://` origins rejected and logged | ARC-005, SEC-006, EXT-007 |
+| Web page or extension calls the bridge (`cefQuery`) [E] | Browser process checks frame origin is the expected `veyra://` page, main-frame, correct browser/view identity; non-`veyra://` origins rejected and logged. As built (audited 2026-11-25): the renderer adds `window.cefQuery` only to main frames on `veyra://ui/` or a known internal page; the browser accepts the sidebar's main frame on `veyra://ui/` (full access) and a tab's main frame on a known internal page (per-feature `AllowCommandFromPage` lists, overlay-only pages refused in tabs); the palette and profile picker answer only their own page; extension popups and adopted stray browsers have no message router at all. `tests/security/scheme_isolation_e2e.ps1` checks that a web page has no `cefQuery` | ARC-005, SEC-006, EXT-007 |
 | XSS in UI via page-derived strings (tab titles, URLs, favicons, AI output) [E] | Strict CSP (no inline/eval/remote), text-only rendering of page-derived data, sanitized Markdown | SEC-007, AI-045 |
 | Over-privileged page (e.g., history page reading secrets) [I] | Per-page capability scoping; secrets never exposed to any UI page in plaintext except explicit, OS-re-auth flows | ARC-005, ARC-022, PWD-003 |
 | Bridge message parser bugs [E/D] | Versioned typed schema, size limits, fuzz target | ARC-005, SEC-009, SEC-040 |
-| `veyra://` content loaded from network or tampered resources [T] | Scheme registered standard/secure/isolated; resources bundled in app only | ARC-004, SEC-008 |
-| Navigation of web content to `veyra://` URLs / framing internal pages [E/S] | Block web→`veyra://` navigation and framing; `frame-ancestors` CSP | SEC-006, SEC-007 |
+| `veyra://` content loaded from network or tampered resources [T] | Scheme registered standard + secure (not display-isolated: the error pages are reached by `location.replace()` from Chromium's error document, which display isolation refuses). Since 2026-11-25 a tab's `veyra://` subresource requests whose initiator is not a `veyra://` origin are cancelled (`BlockForeignInternalLoad`); before, any web page could load `veyra://` stylesheets and scripts and so detect Veyra and its build (`tests/security/scheme_isolation_e2e.ps1`); resources bundled in app only; served with CSP, `nosniff`, `no-store`, exact MIME types, no traversal (`IsSafeRelativePath`, `InternalPageFile`) | ARC-004, SEC-008 |
+| Navigation of web content to `veyra://` URLs / framing internal pages [E/S] | Block web→`veyra://` navigation and framing (tabs: `OnBeforeBrowse` allows only Veyra-initiated main-frame loads; extension popups refuse every `veyra://` navigation since 2026-11-25; subresources: see the row above); `frame-ancestors` CSP | SEC-006, SEC-007 |
 | UI renderer shares process with web content [E] | Internal UI in its own process; verified in Phase 1 (ADR-0001 check #11) | ARC-003 |
 
 ### B3 — Extensions
@@ -128,7 +128,7 @@ STRIDE category in brackets (S spoofing, T tampering, R repudiation, I informati
 | Logs/dumps leak URLs or secrets [I] | No URLs/content/secrets at default log level (`diagnostics::RedactUrl`, tab ids instead of titles; `--veyra-log-urls` for debugging only); crash dumps stay local in `<user data root>/Crashpad` (no upload URL); redacted export not built yet. See R14 | REL-007, ARC-022, SES-010 |
 | Data corruption / loss [T/D] | WAL, atomic writes, daily `quick_check` + verified local backups (keep 7), damaged files moved to `Backups/Damaged` and replaced by the newest good backup, disk-full writes rolled back and retried (docs/DIAGNOSTICS.md) | ARC-020, SES-002, REL-001..REL-005, REL-009 |
 | Backups keep deleted browsing data [I] | `Backups/` lives inside the profile (same protection as the databases); deleting history deletes every history backup and damaged copy; private windows write no databases, so nothing private is ever copied | REL-003, HIS-003, INC-001 |
-| Crash upload turned on from outside [I] | `crash_reporter.cfg` has no `ServerURL`; Veyra has no upload code. Residual: Crashpad reads `CEF_CRASH_REPORTER_SERVER_URL` from the environment before Veyra code runs (R14) | SES-010, PRIV-001 |
+| Crash upload turned on from outside [I] | `crash_reporter.cfg` has no `ServerURL`; Veyra has no upload code. Crashpad reads `CEF_CRASH_REPORTER_SERVER_URL` / `CHROME_CRASHPAD_SERVER_URL` from the environment before Veyra code runs; the installed launcher removes them (2026-11-25), a directly started `veyra.exe` does not (R14) | SES-010, PRIV-001 |
 
 ### B8 — Prompt injection (page content → AI)
 | Threat | Mitigations | Req IDs |
@@ -140,6 +140,7 @@ STRIDE category in brackets (S spoofing, T tampering, R repudiation, I informati
 | Threat | Mitigations | Req IDs |
 |---|---|---|
 | Tampered CEF download [T] | Pinned version + SHA-256 | BLD-004 |
+| Tampered or mis-configured local CEF build (`-DVEYRA_CEF_ROOT`, ADR-0006) [T/E] | Version string checked against the pin; no hash, no GN-args check yet (R15) | BLD-004, BLD-010 |
 | Compromised dependency [T/E] | Pinned versions with hashes, minimal deps, license check, SBOM, vuln monitoring | BLD-005, SEC-041, SEC-044 |
 | Remote code in UI bundle [E] | No runtime CDN; bundled resources only | BLD-011, ARC-004 |
 | Compromised CI action [T] | Actions pinned by commit SHA (see NETWORK_ENDPOINTS B9) | TST-002 |
@@ -153,7 +154,7 @@ STRIDE category in brackets (S spoofing, T tampering, R repudiation, I informati
 | R2 | Ed25519 update key compromise = arbitrary code on all devices | Open | Key storage/rotation procedure to be defined in ADR-0004 / release pipeline |
 | R3 | WebUI chrome enlarges attack surface (B2) vs native Views | Open — depends on ADR-0001 | Bridge fuzzing and capability scoping mandatory if WebUI |
 | R4 | Chrome-style CEF brings Chrome background services that may contact Google | Open — Phase 1 capture (ADR-0002 #13) | PRIV-003 test closes this continuously |
-| R5 | Security-update SLA (SEC-043) vs. custom codec source builds (ADR-0006) and off-tailnet devices | Open | Fallback to prebuilt CEF security build to be decided |
+| R5 | Security-update SLA (SEC-043) vs. custom codec source builds (ADR-0006) and off-tailnet devices | Open | Since 2026-11-25 the Windows build uses the local CEF build (about 24 h for a first build, incremental builds faster). Fallback: the prebuilt CEF stays the default of `cmake/FetchCEF.cmake`, so a security build without codecs can always be made by leaving `VEYRA_CEF_ROOT` unset; when to do that is still to be decided |
 | R6 | Password-manager extensions hold the most sensitive credentials (v1.0 strategy) | Accepted | Rely on Chromium extension isolation; EXT-007 |
 | R7 | macOS ad-hoc signing may limit Keychain access-group behaviour and entitlements (passkeys) | Open — verify Phase 1/2 | KNOWN_GAPS #8 |
 | R8 | Tailscale certificate trust and MagicDNS validated through Chromium's verifier | Open — Phase 3 | ADR-0003 consequences |
@@ -162,7 +163,9 @@ STRIDE category in brackets (S spoofing, T tampering, R repudiation, I informati
 | R11 | Web content asks the OS to launch an app through an external protocol (`search-ms:`, `ms-msdt:` style abuse, drive-by `zoommtg:` spam) [E/S] | Mitigated (2026-11-22, Win) | `app/features/privacy/` (SEC-024): abused / internal / file schemes never launched; other schemes only after Chromium's "Open <app>?" dialog (gesture and flood checks); `mailto:`/`news:`/`snews:` (silent in Chromium) behind Veyra's own confirmation with a strict URL character check. Chromium's dialog inside Veyra's tabs is not verified yet (the e2e test never launches) |
 | R12 | Cookie rules ("allow third-party cookies on <site>") are written straight into Chromium's `profile.content_settings.exceptions.cookies` pref: a Chromium change of that format would silently drop them [T] | Accepted, tested | The e2e test (`tests/privacy/privacy_e2e.ps1`) proves the rule takes effect and survives a restart; re-run on every CEF upgrade. Rules also apply in private windows (Chromium inherits cookie exceptions into incognito) |
 | R13 | Site settings / site data commands reach the normal profile's cookies and permissions [I] | Mitigated | `privacy.*` site commands refuse callers in private windows (403) and every page but `veyra://settings`; cookie values never leave the browser process (names and metadata only) |
-| R14 | Local crash dumps (minidumps) hold process memory: page content, possibly secrets in memory at crash time; an environment variable set by whoever starts Veyra (`CEF_CRASH_REPORTER_SERVER_URL`, `CHROME_CRASHPAD_SERVER_URL`) would make Crashpad upload them [I] | Accepted / open | Dumps never leave the machine on their own (no URL in `crash_reporter.cfg`, max 50 MB / 30 days). Setting a user's environment already implies local compromise; an installed copy's launcher could scrub the variables (not done). Chromium's own log lines are not filtered by Veyra |
+| R14 | Local crash dumps (minidumps) hold process memory: page content, possibly secrets in memory at crash time; an environment variable set by whoever starts Veyra (`CEF_CRASH_REPORTER_SERVER_URL`, `CHROME_CRASHPAD_SERVER_URL`) would make Crashpad upload them [I] | Accepted / open | Dumps never leave the machine on their own (no URL in `crash_reporter.cfg`, max 50 MB / 30 days). Setting a user's environment already implies local compromise; since 2026-11-25 an installed copy's launcher removes both variables before it starts the browser (`app/launcher/launcher_win.cc`); a `veyra.exe` started directly still inherits them. Chromium's own log lines are not filtered by Veyra |
+| R15 | The Windows build runs on a **locally built CEF** (ADR-0006, `-DVEYRA_CEF_ROOT` or the `VEYRA_CEF_ROOT` environment variable). `cmake/FetchCEF.cmake` checks only the version string in `include/cef_version.h`: no hash of the binaries, no check of the GN args it was built with, and an environment variable silently switches the engine of any build [T/E] | Open (audit 2026-11-25 F1) | GN args checked by hand (`E:\cef\...\out\Release_GN_x64\args.gn`): CEF's required and recommended values plus `is_official_build`, `proprietary_codecs`, `ffmpeg_branding=Chrome`, `symbol_level=1`; nothing that weakens the sandbox or turns on reporting; `enable_rlz` / `enable_widevine` / CDM host verification are required by CEF and identical in the prebuilt CEF. Idle NetLog of a release build on it: no contact. Proposal: a committed manifest (SHA-256 of `libcef.dll`, `chrome_elf.dll` and the `args.gn` text) checked at configure time, and the environment variable ignored unless `-DVEYRA_CEF_ROOT` is given |
+| R16 | Self-tests and test helpers are compiled into release builds and run on a command-line switch: the loopback fixture HTTP server (`--veyra-test-fixtures`, `--veyra-self-test`, ...), synthetic page clicks of the sidebar test (`PostPressForTest`), `--veyra-download-dir`, `--veyra-log-urls`, `--veyra-alloy-tabs` [E/I] | Accepted for now (audit 2026-11-25 F7) | Only whoever writes Veyra's command line can use them (a shortcut, a script: the local user); Default Apps launches use `--single-argument`, so a link or file cannot add switches. Remote debugging is compiled out of release builds (`VEYRA_TEST_HOOKS`). Proposal: build the `*_selftest.cc` files and test switches only with `VEYRA_TEST_HOOKS` |
 
 ## 6. Review checklist (for SEC-042 PRs)
 

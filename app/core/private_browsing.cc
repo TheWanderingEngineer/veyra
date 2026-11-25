@@ -189,6 +189,10 @@ bool IsAllowedLocalStateChange(std::string_view key_path) {
       "total_tab_count_max",              // Browser statistics.
       "window_count_max",
       "enterprise_label",  // Profile attribute, filled in lazily.
+      // Windows: when the OS account password last changed, read from the OS
+      // by Chromium's password manager on a delayed startup task (seen in
+      // the 2026-11-25 audit runs); nothing from any window.
+      "os_password_last_changed",
   };
   for (std::string_view allowed : kAllowedLeaves) {
     if (leaf == allowed) return true;

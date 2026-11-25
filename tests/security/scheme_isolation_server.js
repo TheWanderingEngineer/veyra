@@ -27,7 +27,7 @@ function js(k, url) { const s = document.createElement('script'); s.src = url;
   s.onload = () => done(k, 'load'); s.onerror = () => done(k, 'err'); document.head.appendChild(s); }
 function img(k, url) { const i = new Image(); i.onload = () => done(k, 'load'); i.onerror = () => done(k, 'err'); i.src = url; }
 window.addEventListener('DOMContentLoaded', () => {
-  css('glossy', 'veyra://newtab/glossy.css');
+  css('finish', 'veyra://newtab/finish.css');
   css('uicss', 'veyra://ui/assets/${cssAsset}');
   js('uijs', 'veyra://ui/assets/${jsAsset}');
   img('img', 'veyra://ui/index.html');
