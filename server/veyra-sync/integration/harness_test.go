@@ -58,7 +58,11 @@ func newHarness(t *testing.T, tweak func(*server.Config)) *harness {
 		tweak(&h.cfg)
 	}
 	h.srv = server.New(h.cfg, st, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	h.ts = httptest.NewServer(h.srv.Handler())
+	h.ts = httptest.NewUnstartedServer(h.srv.Handler())
+	// Production timeouts, shortened: event streams must outlive ReadTimeout.
+	h.ts.Config.ReadHeaderTimeout = time.Second
+	h.ts.Config.ReadTimeout = time.Second
+	h.ts.Start()
 	t.Cleanup(func() {
 		h.srv.Close()
 		h.ts.Close()

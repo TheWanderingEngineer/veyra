@@ -141,6 +141,9 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		heads[c.Name] = c.Seq
 	}
 	rc := http.NewResponseController(w)
+	// The stream outlives http.Server.ReadTimeout (TestEventStreamOutlivesReadTimeout); clear the read
+	// deadline explicitly rather than rely on net/http internals.
+	_ = rc.SetReadDeadline(time.Time{})
 	h := w.Header()
 	h.Set("Content-Type", "text/event-stream")
 	h.Set("Cache-Control", "no-store")

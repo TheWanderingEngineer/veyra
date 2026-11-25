@@ -588,6 +588,32 @@ func TestConvergence(t *testing.T) {
 	t.Logf("converged on %v after %d conflicts", want, conflicts)
 }
 
+// TestEventStreamOutlivesReadTimeout: an idle stream stays open (pings) beyond http.Server.ReadTimeout
+// and still delivers changes.
+func TestEventStreamOutlivesReadTimeout(t *testing.T) {
+	h := newHarness(t, nil)
+	cx := ctx(t)
+	a, _ := h.firstDevice("A")
+	evs, err := a.Events(cx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-evs                               // hello
+	time.Sleep(2500 * time.Millisecond) // ReadTimeout is 1 s in the harness
+	op, _ := a.WriteOp("settings", "k", 0, setting(a, "k", "1", 1<<16), 0)
+	if _, err := a.Batch(cx, "settings", []*pb.WriteOp{op}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case ev, ok := <-evs:
+		if !ok || ev.Name != "change" {
+			t.Fatalf("stream ended or wrong event after idle period: %v %v", ev, ok)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("no event")
+	}
+}
+
 // TestServerRestart: data survives reopening the database (restart-safe, SRV-002).
 func TestServerRestart(t *testing.T) {
 	h := newHarness(t, nil)
