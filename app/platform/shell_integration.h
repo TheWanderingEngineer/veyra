@@ -50,4 +50,16 @@ bool UpdateJumpList(const std::string& app_id, const std::string& exe,
 // |root| (its "lockfile"), i.e. another Veyra runs on this data.
 bool IsUserDataRootInUse(const std::string& root);
 
+#if defined(__APPLE__)
+// macOS (privacy feature: mailto / news links, UI-032-style confirmation):
+// asks with a native alert, as a sheet on the front window if there is one,
+// without blocking the calling thread (any thread), and opens |url| with the
+// system's handler (NSWorkspace) only when the user picks "Open". The
+// default button is "Cancel". False (nothing shown) while another such
+// question is open. Test builds: --veyra-test-external-answer=cancel|open
+// answers it after a second (tests never start another app: use cancel).
+bool ConfirmAndOpenExternalUrl(const std::string& title, const std::string& message,
+                               const std::string& url);
+#endif
+
 }  // namespace veyra::platform

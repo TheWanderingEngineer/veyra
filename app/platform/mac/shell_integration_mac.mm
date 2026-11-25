@@ -2,15 +2,22 @@
 // built yet: it will use Launch Services (LSSetDefaultHandlerForURLScheme
 // shows the system prompt); until then Veyra reports that it cannot be made
 // the default here. The registry/jump-list functions are Windows concepts.
+// The external-app confirmation (mailto / news links) is an NSAlert.
 
 #include "app/platform/shell_integration.h"
+
+#import <AppKit/AppKit.h>
 
 #include <signal.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <cerrno>
 #include <climits>
 #include <cstdlib>
+
+#include "include/base/cef_logging.h"
+#include "veyra_build_config.h"
 
 namespace veyra::platform {
 
@@ -43,6 +50,67 @@ bool IsUserDataRootInUse(const std::string& root) {
   const long pid = std::strtol(value.c_str() + dash + 1, &end, 10);
   if (!end || *end != 0 || pid <= 0 || pid == getpid()) return false;
   return kill(static_cast<pid_t>(pid), 0) == 0 || errno == EPERM;
+}
+
+namespace {
+std::atomic<bool> g_external_prompt_open{false};
+
+#if VEYRA_TEST_HOOKS
+// --veyra-test-external-answer=<cancel|open> (test builds): the answer a
+// test gives the confirmation, or nil.
+NSString* TestExternalAnswer() {
+  for (NSString* arg in [NSProcessInfo processInfo].arguments) {
+    if ([arg hasPrefix:@"--veyra-test-external-answer="]) {
+      return [arg substringFromIndex:[@"--veyra-test-external-answer=" length]];
+    }
+  }
+  return nil;
+}
+#endif
+}  // namespace
+
+bool ConfirmAndOpenExternalUrl(const std::string& title, const std::string& message,
+                               const std::string& url) {
+  bool expected = false;
+  if (!g_external_prompt_open.compare_exchange_strong(expected, true)) return false;
+  NSString* ns_title = [NSString stringWithUTF8String:title.c_str()] ?: @"";
+  NSString* ns_message = [NSString stringWithUTF8String:message.c_str()] ?: @"";
+  NSURL* link = [NSURL URLWithString:[NSString stringWithUTF8String:url.c_str()] ?: @""];
+  const std::string scheme = link.scheme ? std::string(link.scheme.UTF8String) : std::string();
+  // AppKit only on the main thread (CEF's UI thread on macOS).
+  dispatch_async(dispatch_get_main_queue(), ^{
+    NSAlert* alert = [[NSAlert alloc] init];
+    alert.alertStyle = NSAlertStyleWarning;
+    alert.messageText = ns_title;
+    alert.informativeText = ns_message;
+    [alert addButtonWithTitle:@"Cancel"];  // First: the default (Return, Esc).
+    [alert addButtonWithTitle:@"Open"];
+    void (^answered)(NSModalResponse) = ^(NSModalResponse response) {
+      const bool open = response == NSAlertSecondButtonReturn;
+      LOG(WARNING) << "privacy: external " << scheme << " link " << (open ? "opened by the user" : "declined");
+      if (open && link && ![[NSWorkspace sharedWorkspace] openURL:link]) {
+        LOG(WARNING) << "privacy: no app opened the " << scheme << " link";
+      }
+      g_external_prompt_open.store(false);
+    };
+    NSWindow* parent = NSApp.keyWindow ?: NSApp.mainWindow;
+    if (parent && parent.isVisible && !parent.attachedSheet) {
+      [alert beginSheetModalForWindow:parent completionHandler:answered];
+    } else {
+      answered([alert runModal]);
+      return;
+    }
+#if VEYRA_TEST_HOOKS
+    if (NSString* answer = TestExternalAnswer()) {
+      const NSModalResponse response =
+          [answer isEqualToString:@"open"] ? NSAlertSecondButtonReturn : NSAlertFirstButtonReturn;
+      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        [parent endSheet:alert.window returnCode:response];
+      });
+    }
+#endif
+  });
+  return true;
 }
 
 }  // namespace veyra::platform

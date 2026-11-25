@@ -7,7 +7,9 @@
 // (DWM draws its own only for framed windows); whole-window opacity for the
 // open animation (a layered window while it fades in, the shadow fades
 // along). Windows 10 keeps square corners and no border color.
-// macOS: not implemented yet (no-ops).
+// macOS: a non-opaque window whose content layer has 10 pt continuous
+// rounded corners and a one-pixel border; AppKit draws the shadow from that
+// shape; the fade is the window's alphaValue.
 //
 // Covers: EXT-003, EXT-009
 
@@ -39,7 +41,8 @@ double PopupWindowOpacity(CefWindowHandle window);
 // Visual effects > Animation effects; macOS: Reduce motion).
 bool SystemPrefersReducedMotion();
 
-// Mouse position in screen pixels; false if unknown.
+// Mouse position in screen pixels (macOS: Chromium's screen points, origin
+// at the primary display's top-left); false if unknown.
 bool CursorScreenPointPx(CefPoint* out);
 // The primary mouse button is down right now.
 bool PrimaryMouseButtonDown();
