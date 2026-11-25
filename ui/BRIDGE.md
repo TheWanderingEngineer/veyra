@@ -47,6 +47,8 @@ window.cefQuery({
 | `nav.go` | `{"text": string, "search"?: boolean}` | Navigate the active tab. `text` is the **raw** address-field text. The native side decides URL vs. search (OMN-001, OMN-005, OMN-015), applies keywords first (`yt cats`, OMN-006, docs/bridge/search.md) and the URL policy (blocked schemes such as `javascript:`, `file:` rules). `search: true` (a picked search suggestion): always a default-engine search, even for URL-like text. | string, not blank, length cap (suggest 32 KiB; Chromium's URL limit is 2 MiB) |
 | `nav.back` | `{}` | Back in the active tab. | `canGoBack` |
 | `nav.forward` | `{}` | Forward in the active tab. | `canGoForward` |
+| `nav.history` | `{"forward"?: boolean}` | PG-001, the Back / Forward history menus (right-click, context menu key or a 500 ms hold on the button). Replies `{"entries": [{"offset": int, "url": string, "display": string, "title": string, "favicon": string \| null}], "sleeping": boolean}`: the active tab's pages in that direction, nearest first (`offset` -1, -2, ... or 1, 2, ...), at most 15. `url` is the entry's real URL (send it back with `nav.goToOffset`), `display` what to show (the failed URL for Veyra's error pages), `favicon` a PNG data URL the tab saw for that page this run, or null. A sleeping or lazily restored tab has no history: `entries` is empty and `sleeping` true. | `forward` boolean if present, else `400` |
+| `nav.goToOffset` | `{"offset": int, "url": string}` | Jumps straight to that entry in one navigation (DevTools `Page.navigateToHistoryEntry`, i.e. Chromium's GoToIndex; works on any page, script on or off). The entry at current + `offset` must still show `url`; if the history moved since the menu opened, the nearest entry showing `url` in the same direction is used. | `offset` non-zero integer, \|offset\| ≤ 1000, `url` 1..8192 chars, else `400`; no browser (sleeping tab): `409`; no such entry any more: `409` |
 | `nav.reload` | `{}` | Reload the active tab. | active tab exists |
 | `nav.stop` | `{}` | Stop loading the active tab. | active tab exists |
 | `tabs.new` | `{"url"?: string, "search"?: boolean}` | Open a new tab at the end (TAB-010 later) and activate it. Without `url`: new tab page, then send `focusAddress`. | `url` is a string if present; same URL policy as `nav.go` |
@@ -81,6 +83,7 @@ drag entered the sidebar, `CefDragHandler::OnDragEnter`; http(s), ftp and file U
 | `sidebar.setWidth` | `{"width": integer, "commit"?: boolean}` | Expanded tab panel width in DIP while dragging its right edge (sent at most once per frame); `commit: true` on release also stores it for the profile (`window.sidebarWidth`; never from a private window). A collapsed panel keeps its rail width until expanded. Then `layout`. | `width` an integer 200..480, `commit` a boolean if present; else `400` |
 | `sidebar.setCollapsed` | `{"collapsed": boolean}` | Collapse to the 52 DIP icon rail / expand (`window.sidebarCollapsed`, per profile). Also shows a sidebar hidden with Ctrl+Shift+E. Same as `commands.run {id: "tabPanel.toggle"}`. Then `layout`. | boolean, else `400` |
 | `sidebar.peek` | `{"open": boolean, "focus"?: boolean}` | Collapsed panel only: show it at full width over the page (the page keeps its size; its left part is covered) or back to the rail. `focus: true` also focuses the address field (`focusAddress`). The page opens it on hover when `expandOnHover` is set, and closes it when the pointer leaves or the focus moves to the page. Ctrl+L opens it too. Then `layout`. | booleans, else `400`; `open: true` while not collapsed: `409` |
+| `sidebar.popup` | `{"open": boolean}` | A sidebar menu, popover or dropdown is open (`true`) or none is any more (`false`); sent by `ui/src/lib/dismiss.ts`, which every menu registers with. While open, the native side watches for presses outside the sidebar (Windows: a thread-local `WH_GETMESSAGE` hook, read-only, installed only while something is open): in the page, on the title strip or window frame, on the bookmarks bar, in another Veyra window (not in popups the window owns, such as an extension popup or a `<select>` list); also the window losing activation, moving or resizing, and Esc while the page has the keys (the Esc is consumed). Any of these sends one `sidebar.dismiss` (section 4.5) and stops watching until the next `open: true`. The press itself reaches its target as usual. | boolean, else `400` |
 | `frame.colors` | `{"background": "#rrggbb", "text": "#rrggbb"}` | The sidebar's computed body background and text colors (after theme, private tint and profile tint). The native title strip and caption buttons above the page use them; the page sends them once after connecting and on every change of `<html>` attributes or the OS color scheme. | both `#rrggbb`, else `400` |
 
 ### 3.1 Tab strip commands (TAB-001, TAB-002, TAB-005, TAB-006, PIN-001, GRP-001..005)
@@ -220,6 +223,17 @@ Every field is required with the right type, else the event is dropped.
 Focus the sidebar view and send this, and the page focuses the address field and selects its text. Send it for
 Ctrl/Cmd+L, Alt+D and F6 when the web content has focus, and after `tabs.new` without a URL.
 **Also give the sidebar's CEF browser view keyboard focus**: the page can only focus elements inside its own view.
+
+### 4.5 `sidebar.dismiss`: close every open menu
+
+```json
+{"event":"sidebar.dismiss","data":{"reason":"press"}}
+```
+
+Sent once after `sidebar.popup {open: true}` when the user pressed outside the sidebar or the window lost
+activation, moved or got Esc in the page (`reason`: `press`, `deactivate`, `bounds`, `escape`; informational). The
+page closes every registered menu (`ui/src/lib/dismiss.ts`); the native side has stopped watching already, so no
+`{open: false}` is needed. Delivered like a feature event (a dotted name).
 
 ### 4.3 `extensions`: installed extensions, sent on every change
 

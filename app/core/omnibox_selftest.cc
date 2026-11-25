@@ -123,6 +123,9 @@ bool VeyraWindow::OnConsoleMessage(CefRefPtr<CefBrowser> browser, cef_log_severi
                                    int line) {
   // Perf runs: "VEYRAPERF" lines from Veyra's pages (app/core/perf_markers.h).
   if (perf::OnConsoleMessage(message.ToString())) return false;
+  // The sidebar menus test listens to the sidebar and the new tab page
+  // (app/core/sidebarnav_selftest.cc).
+  if (OnSidebarNavConsole(browser, message.ToString())) return false;
   // Only the omnibox and bookmarks bar tests listen, and only to sidebars
   // (never web pages); everything else keeps Chromium's default.
   if (!ui_browser_ || !browser || !browser->IsSame(ui_browser_)) return false;
