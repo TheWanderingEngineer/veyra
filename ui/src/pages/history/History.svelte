@@ -7,6 +7,7 @@
   import { hostOf, hueBucket, monogram } from '../../lib/url';
   import { toast } from '../../lib/toast';
   import StatePanel from '../../components/feedback/StatePanel.svelte';
+  import Radio from '../../lib/controls/Radio.svelte';
   import { GLYPH } from '../../components/feedback/glyphs';
 
   let query = $state('');
@@ -389,7 +390,7 @@
         <fieldset>
           <legend>Time range</legend>
           {#each RANGES as r (r.id)}
-            <label class="radio"><input type="radio" name="range" checked={rangeChoice === r.id} onchange={() => (rangeChoice = r.id)} /> {r.label}</label>
+            <label class="radio"><Radio name="range" checked={rangeChoice === r.id} onchange={() => (rangeChoice = r.id)} /> {r.label}</label>
           {/each}
         </fieldset>
         <p class="hint">Only the history list is deleted; cookies and cache stay.</p>

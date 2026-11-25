@@ -1,0 +1,60 @@
+/* Shared form controls (see select.css): Slider.svelte, a native range input with its track filled up to the
+   value (--v, 0..1). */
+.vc-range {
+  flex: 1;
+  min-width: 0;
+  height: 18px;
+  margin: 0;
+  background: transparent;
+  appearance: none;
+  cursor: pointer;
+}
+.vc-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: var(--radius-full);
+  background: linear-gradient(
+    to right,
+    var(--accent) calc(var(--v, 0) * 100%),
+    light-dark(rgb(19 18 26 / 0.14), rgb(247 247 250 / 0.16)) 0
+  );
+}
+.vc-range::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: var(--radius-full);
+  background: #fff;
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.1),
+    0 1px 3px rgb(0 0 0 / 0.3);
+  appearance: none;
+  transition: transform var(--motion-micro) var(--ease-standard);
+}
+.vc-range:hover:not(:disabled)::-webkit-slider-thumb {
+  transform: scale(1.1);
+}
+.vc-range:focus-visible {
+  outline: none;
+}
+.vc-range:focus-visible::-webkit-slider-thumb {
+  box-shadow:
+    0 0 0 var(--focus-w) var(--focus-ring),
+    0 1px 3px rgb(0 0 0 / 0.3);
+}
+.vc-range:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+@media (prefers-reduced-motion: reduce) {
+  .vc-range::-webkit-slider-thumb {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .vc-range::-webkit-slider-runnable-track {
+    background: CanvasText;
+  }
+  .vc-range::-webkit-slider-thumb {
+    background: Highlight;
+  }
+}

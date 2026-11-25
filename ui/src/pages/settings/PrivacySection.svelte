@@ -4,6 +4,8 @@
   // and their per-site exceptions (PRIV-010, PERM-006), the entry to site settings and site data (PERM-003,
   // PERM-007, veyra://settings/site/), referrer trimming (PRIV-014), WebRTC IP handling (PRIV-015) and secure DNS
   // (SEC-022). Data layers: ./api.ts (history, clear data) and ./privacyApi.ts.
+  import Select from '../../lib/controls/Select.svelte';
+  import Switch from '../../lib/controls/Switch.svelte';
   import { onMount } from 'svelte';
   import type { SectionProps } from './sections';
   import { api, onPageEvent, type HistorySettings } from './api';
@@ -191,12 +193,16 @@
           <label class="label" for="retention">Keep browsing history for</label>
           <span class="hint">Older visits are deleted automatically.</span>
         </div>
-        <select id="retention" disabled={!hist} onchange={(e) => setRetention(Number(e.currentTarget.value))}>
-          {#each RETENTION as r (r.days)}<option value={r.days} selected={(hist?.retentionDays ?? 365) === r.days}>{r.label}</option>{/each}
-          {#if hist && !RETENTION.some((r) => r.days === hist?.retentionDays)}
-            <option value={hist.retentionDays} selected>{hist.retentionDays} days</option>
-          {/if}
-        </select>
+        <Select
+          id="retention"
+          disabled={!hist}
+          value={hist?.retentionDays ?? 365}
+          options={[
+            ...RETENTION.map((r) => ({ value: r.days, label: r.label })),
+            ...(hist && !RETENTION.some((r) => r.days === hist?.retentionDays) ? [{ value: hist.retentionDays, label: `${hist.retentionDays} days` }] : []),
+          ]}
+          onchange={setRetention}
+        />
       </div>
     {/if}
     {#if show('clear-history')}
@@ -257,7 +263,7 @@
           <label class="label" for="pv-3pc">Block third-party cookies</label>
           <span class="hint">Sites embedded in other sites cannot use cookies to follow you. Private windows always block them.</span>
         </div>
-        <input id="pv-3pc" class="switch" type="checkbox" role="switch" disabled={!s} checked={s?.blockThirdPartyCookies ?? true}
+        <Switch id="pv-3pc" disabled={!s} checked={s?.blockThirdPartyCookies ?? true}
           onchange={(e) => apply(() => privacy.setSettings({ blockThirdPartyCookies: e.currentTarget.checked }), 'Could not change the setting')} />
       </div>
       {#if s?.blockThirdPartyCookies}
@@ -304,9 +310,13 @@
           <label class="label" for="pv-referrer">Referrer sent to other sites</label>
           <span class="hint">What a site learns about the page you came from.</span>
         </div>
-        <select id="pv-referrer" disabled={!s} onchange={(e) => apply(() => privacy.setSettings({ referrerPolicy: e.currentTarget.value as ReferrerPolicy }), 'Could not change the setting')}>
-          {#each REFERRER as r (r.id)}<option value={r.id} selected={s?.referrerPolicy === r.id}>{r.label}</option>{/each}
-        </select>
+        <Select
+          id="pv-referrer"
+          disabled={!s}
+          value={s?.referrerPolicy ?? ''}
+          options={REFERRER.map((r) => ({ value: r.id, label: r.label }))}
+          onchange={(v) => apply(() => privacy.setSettings({ referrerPolicy: v as ReferrerPolicy }), 'Could not change the setting')}
+        />
       </div>
     {/if}
     {#if show('webrtc')}
@@ -315,9 +325,13 @@
           <label class="label" for="pv-webrtc">WebRTC IP addresses</label>
           <span class="hint">Keeps calls and video chats from revealing your local network addresses.</span>
         </div>
-        <select id="pv-webrtc" disabled={!s} onchange={(e) => apply(() => privacy.setSettings({ webrtcPolicy: e.currentTarget.value as WebRtcPolicy }), 'Could not change the setting')}>
-          {#each WEBRTC as r (r.id)}<option value={r.id} selected={s?.webrtcPolicy === r.id}>{r.label}</option>{/each}
-        </select>
+        <Select
+          id="pv-webrtc"
+          disabled={!s}
+          value={s?.webrtcPolicy ?? ''}
+          options={WEBRTC.map((r) => ({ value: r.id, label: r.label }))}
+          onchange={(v) => apply(() => privacy.setSettings({ webrtcPolicy: v as WebRtcPolicy }), 'Could not change the setting')}
+        />
       </div>
     {/if}
     {#if show('secure-dns')}
@@ -326,14 +340,21 @@
           <label class="label" for="pv-dns">Secure DNS</label>
           <span class="hint">Encrypts the lookups of site addresses (DNS over HTTPS). Applies to every profile.</span>
         </div>
-        <select id="pv-dns" disabled={!s?.dns.editable} onchange={(e) => setDnsMode(e.currentTarget.value as DnsMode)}>
-          {#each DNS_MODES as m (m.id)}<option value={m.id} selected={(dnsSecure ? 'secure' : s?.dns.mode) === m.id}>{m.label}</option>{/each}
-        </select>
+        <Select
+          id="pv-dns"
+          disabled={!s?.dns.editable}
+          value={(dnsSecure ? 'secure' : s?.dns.mode) ?? ''}
+          options={DNS_MODES.map((m) => ({ value: m.id, label: m.label }))}
+          onchange={(v) => setDnsMode(v as DnsMode)}
+        />
         {#if dnsSecure && s}
           <div class="add">
-            <select aria-label="Secure DNS provider" onchange={(e) => (dnsProvider = e.currentTarget.value)}>
-              {#each s.dnsProviders as p (p.id)}<option value={p.id} selected={dnsProvider === p.id}>{p.name}</option>{/each}
-            </select>
+            <Select
+              label="Secure DNS provider"
+              value={dnsProvider}
+              options={s.dnsProviders.map((p) => ({ value: p.id, label: p.name }))}
+              onchange={(v) => (dnsProvider = v)}
+            />
             {#if needsCustom}
               <input type="text" value={dnsCustom} oninput={(e) => (dnsCustom = e.currentTarget.value)} spellcheck="false" autocomplete="off"
                 aria-label={dnsProvider === 'nextdns' ? 'NextDNS configuration ID' : 'DNS over HTTPS URL'}

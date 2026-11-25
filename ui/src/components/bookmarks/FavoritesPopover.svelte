@@ -8,6 +8,7 @@
   // or Left goes back up, Esc closes. Footer: "Show favorites bar" (pref bookmarks.showBar, TB-004) and the manager.
   import { onMount, tick, untrack } from 'svelte';
   import BmIcon from './BmIcon.svelte';
+  import Switch from '../../lib/controls/Switch.svelte';
   import { call, onFeatureEvent, send, ui } from '../../lib/store.svelte';
   import { toast } from '../../lib/toast';
   import { isImageDataUrl } from '../../lib/url';
@@ -268,7 +269,7 @@
   {#if showBar !== null}
     <label class="foot">
       <span>Show favorites bar</span>
-      <input class="switch" type="checkbox" role="switch" checked={showBar} aria-keyshortcuts="Control+Shift+B" onchange={(e) => setShowBar(e.currentTarget.checked)} />
+      <Switch small class="switch" checked={showBar} keyshortcuts="Control+Shift+B" onchange={(e) => setShowBar(e.currentTarget.checked)} />
     </label>
   {/if}
 </div>
@@ -464,35 +465,6 @@
     border-top: var(--border-w) solid var(--border);
     font-size: var(--text-sm);
   }
-  .switch {
-    appearance: none;
-    position: relative;
-    flex: none;
-    width: 32px;
-    height: 18px;
-    margin: 0;
-    border-radius: var(--radius-full);
-    background: var(--border-strong);
-    transition: background-color var(--motion-micro) var(--ease-standard);
-  }
-  .switch::after {
-    content: '';
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    background: var(--surface);
-    box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
-    transition: transform var(--motion-standard) var(--ease-standard);
-  }
-  .switch:checked {
-    background: var(--accent);
-  }
-  .switch:checked::after {
-    transform: translateX(14px);
-  }
   .mono-0 { background: var(--mono-0-bg); color: var(--mono-0-fg); }
   .mono-1 { background: var(--mono-1-bg); color: var(--mono-1-fg); }
   .mono-2 { background: var(--mono-2-bg); color: var(--mono-2-fg); }
@@ -500,9 +472,7 @@
   .mono-4 { background: var(--mono-4-bg); color: var(--mono-4-fg); }
   .mono-5 { background: var(--mono-5-bg); color: var(--mono-5-fg); }
   @media (prefers-reduced-motion: reduce) {
-    .remove,
-    .switch,
-    .switch::after {
+    .remove {
       transition: none;
     }
   }
@@ -510,9 +480,6 @@
     .row:hover,
     .row:focus-visible {
       outline: 2px solid Highlight;
-    }
-    .switch {
-      border: 1px solid CanvasText;
     }
   }
 </style>

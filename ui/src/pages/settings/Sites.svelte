@@ -9,6 +9,7 @@
   import { applyTheme, themeFromChange } from '../../lib/theme';
   import { toast } from '../../lib/toast';
   import StatePanel from '../../components/feedback/StatePanel.svelte';
+  import Select from '../../lib/controls/Select.svelte';
   import { GLYPH } from '../../components/feedback/glyphs';
   import {
     formatBytes,
@@ -201,10 +202,15 @@
               {#if PERMISSION_HINTS[p.name]}<span class="hint">{PERMISSION_HINTS[p.name]}</span>{/if}
               {#if p.value === 'block' && p.effective === 'allow'}<span class="hint">Not in effect while the default allows it.</span>{/if}
             </div>
-            <select id="perm-{p.name}" onchange={(e) => setPermission(p.name, e.currentTarget.value as PermValue)}>
-              <option value="default" selected={p.value === 'default'}>Default ({VALUE_LABELS[p.default]})</option>
-              {#each choices(p) as v (v)}<option value={v} selected={p.value === v}>{VALUE_LABELS[v]}</option>{/each}
-            </select>
+            <Select
+              id="perm-{p.name}"
+              value={p.value as string}
+              options={[
+                { value: 'default', label: `Default (${VALUE_LABELS[p.default]})` },
+                ...choices(p).map((v) => ({ value: v as string, label: VALUE_LABELS[v] })),
+              ]}
+              onchange={(v) => setPermission(p.name, v as PermValue)}
+            />
           </div>
         {/each}
         <div class="row">
@@ -227,9 +233,12 @@
             <label class="label" for="cookie-rule">Cookies</label>
             <span class="hint">For {site.site} and its subdomains.{site.thirdPartyCookiesBlocked ? ' Third-party cookies are blocked by default.' : ''}</span>
           </div>
-          <select id="cookie-rule" onchange={(e) => setRule(e.currentTarget.value as CookieRule)}>
-            {#each Object.entries(RULE_LABELS) as [id, label] (id)}<option value={id} selected={site.cookieRule === id}>{label}</option>{/each}
-          </select>
+          <Select
+            id="cookie-rule"
+            value={site.cookieRule as string}
+            options={Object.entries(RULE_LABELS).map(([id, label]) => ({ value: id, label }))}
+            onchange={(v) => setRule(v as CookieRule)}
+          />
         </div>
         <div class="row">
           <div class="text">
@@ -305,9 +314,12 @@
               <label class="label" for="def-{p.name}">{PERMISSION_LABELS[p.name] ?? p.name}</label>
               {#if PERMISSION_HINTS[p.name]}<span class="hint">{PERMISSION_HINTS[p.name]}</span>{/if}
             </div>
-            <select id="def-{p.name}" onchange={(e) => setDefault(p.name, e.currentTarget.value as PermValue)}>
-              {#each choices(p) as v (v)}<option value={v} selected={p.value === v}>{VALUE_LABELS[v]}</option>{/each}
-            </select>
+            <Select
+              id="def-{p.name}"
+              value={p.value as string}
+              options={choices(p).map((v) => ({ value: v as string, label: VALUE_LABELS[v] }))}
+              onchange={(v) => setDefault(p.name, v as PermValue)}
+            />
           </div>
         {/each}
       {:else if !error}

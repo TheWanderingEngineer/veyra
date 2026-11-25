@@ -5,6 +5,8 @@
   // ambient.getLibrary + ambient.mixesChanged. Private windows play but cannot save. Contract:
   // docs/bridge/ambient.md.
   import { onMount, tick } from 'svelte';
+  import Select from '../../lib/controls/Select.svelte';
+  import Slider from '../../lib/controls/Slider.svelte';
   import { call, onFeatureEvent, send, ui } from '../../lib/store.svelte';
   import {
     mixTitle,
@@ -97,6 +99,12 @@
   }
 
   const TIMER = [0, 15, 30, 45, 60, 90, 120];
+  const timerLabel = (m: number) => (m === 0 ? 'No timer' : m < 60 ? `${m} min` : `${m / 60} h`);
+  // A timer set elsewhere with another length is listed too.
+  const timerOptions = $derived([
+    ...TIMER.map((m) => ({ value: m, label: timerLabel(m) })),
+    ...(s.timer && !TIMER.includes(s.timer.minutes) ? [{ value: s.timer.minutes, label: `${s.timer.minutes} min` }] : []),
+  ]);
 
   async function save(e: SubmitEvent): Promise<void> {
     e.preventDefault();
@@ -158,14 +166,12 @@
     <svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
       <path d="M3.5 10v4a1 1 0 0 0 1 1h2.5l4.2 3.5a.8.8 0 0 0 1.3-.6V6.1a.8.8 0 0 0-1.3-.6L7 9H4.5a1 1 0 0 0-1 1z" /><path d="M15.5 9a4.2 4.2 0 0 1 0 6" />
     </svg>
-    <input
-      type="range"
-      min="0"
-      max="1"
-      step="0.01"
+    <Slider
+      min={0}
+      max={1}
+      step={0.01}
       value={master}
-      style:--v={master}
-      aria-valuetext="{Math.round(master * 100)} %"
+      valuetext="{Math.round(master * 100)} %"
       oninput={(e) => onVolume('master', e.currentTarget.valueAsNumber)}
       onchange={() => release('master')}
     />
@@ -200,14 +206,12 @@
         <li>
           <label class="slider">
             <span class="name">{snd.name}</span>
-            <input
-              type="range"
-              min="0"
-              max="1"
-              step="0.01"
+            <Slider
+              min={0}
+              max={1}
+              step={0.01}
               value={v}
-              style:--v={v}
-              aria-valuetext="{Math.round(v * 100)} %"
+              valuetext="{Math.round(v * 100)} %"
               oninput={(e) => onVolume(snd.id, e.currentTarget.valueAsNumber)}
               onchange={() => release(snd.id)}
             />
@@ -230,18 +234,12 @@
     </form>
   {:else}
     <div class="foot">
-      <label class="timer" title="Sleep timer">
+      <div class="timer" title="Sleep timer">
         <svg class="icon" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M12 4.5a8 8 0 1 0 0 16a8 8 0 1 0 0-16z" /><path d="M12 8.5v4l2.5 1.5" /><path d="M9.5 2.5h5" />
         </svg>
-        <span class="sr-only">Sleep timer</span>
-        <select onchange={(e) => run('ambient.setTimer', { minutes: Number(e.currentTarget.value) })}>
-          {#each TIMER as m (m)}
-            <option value={m} selected={m === 0 ? !s.timer : !!s.timer && s.timer.minutes === m}>{m === 0 ? 'No timer' : m < 60 ? `${m} min` : `${m / 60} h`}</option>
-          {/each}
-          {#if s.timer && !TIMER.includes(s.timer.minutes)}<option value={s.timer.minutes} selected>{s.timer.minutes} min</option>{/if}
-        </select>
-      </label>
+        <Select small quiet label="Sleep timer" value={s.timer ? s.timer.minutes : 0} options={timerOptions} onchange={(m) => run('ambient.setTimer', { minutes: m })} />
+      </div>
       {#if !ui.private}
         <button type="button" class="ghost" disabled={!s.mix.layers.length} onclick={startSave}>Save mix</button>
       {/if}
@@ -350,51 +348,13 @@
     color: var(--warning);
   }
 
-  /* Sliders: a thin track filled up to the value (--v, 0..1). */
+  /* Sliders (the shared Slider draws the input). */
   .slider {
     display: flex;
     align-items: center;
     gap: var(--space-2);
     min-width: 0;
     color: var(--text-secondary);
-  }
-  .slider input {
-    flex: 1;
-    min-width: 0;
-    height: 18px;
-    margin: 0;
-    background: transparent;
-    appearance: none;
-    cursor: pointer;
-  }
-  .slider input::-webkit-slider-runnable-track {
-    height: 4px;
-    border-radius: var(--radius-full);
-    background: linear-gradient(to right, var(--accent) calc(var(--v) * 100%), var(--border-strong) 0);
-  }
-  .slider input::-webkit-slider-thumb {
-    width: 14px;
-    height: 14px;
-    margin-top: -5px;
-    border-radius: 50%;
-    background: var(--surface);
-    box-shadow:
-      0 0 0 var(--border-w) var(--border-strong),
-      0 1px 3px rgb(0 0 0 / 0.25);
-    appearance: none;
-    transition: transform var(--motion-micro) var(--ease-standard);
-  }
-  .slider input:hover::-webkit-slider-thumb,
-  .slider input:focus-visible::-webkit-slider-thumb {
-    transform: scale(1.15);
-  }
-  .slider input:focus-visible {
-    outline: none;
-  }
-  .slider input:focus-visible::-webkit-slider-thumb {
-    box-shadow:
-      0 0 0 var(--focus-w) var(--focus-ring),
-      0 1px 3px rgb(0 0 0 / 0.25);
   }
 
   /* Preset and saved mix chips. */
@@ -538,19 +498,6 @@
     gap: 4px;
     min-width: 0;
     color: var(--text-secondary);
-  }
-  .timer select {
-    min-width: 0;
-    height: 26px;
-    padding: 0 2px;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--text-primary);
-    font-size: var(--text-xs);
-  }
-  .timer select:hover {
-    background: var(--surface-hover);
   }
   .ghost,
   .primary {

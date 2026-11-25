@@ -3,6 +3,8 @@
   // parameters, GPC, filter lists, site lists and import/export. Lazily loaded (sections.ts); Settings.svelte draws
   // the <section> and its heading; events arrive through onPageEvent. Data layer: ./shieldsApi.ts.
   import { onMount } from 'svelte';
+  import Radio from '../../lib/controls/Radio.svelte';
+  import Switch from '../../lib/controls/Switch.svelte';
   import { onPageEvent } from './api';
   import { parseSettings, shields, type Level, type ShieldsSettings, type Toggle } from './shieldsApi';
   import { toast } from '../../lib/toast';
@@ -191,7 +193,7 @@
         <legend>Blocking level</legend>
         {#each LEVELS as l (l.id)}
           <label class="choice">
-            <input type="radio" name="shields-level" value={l.id} checked={st.level === l.id} onchange={() => setLevel(l.id)} />
+            <Radio name="shields-level" value={l.id} checked={st.level === l.id} onchange={() => setLevel(l.id)} />
             <span class="text">
               <span class="label">{l.label}</span>
               <span class="hint">{l.hint}</span>
@@ -211,11 +213,8 @@
           <label class="label" for="sh-{t.key}">{t.label}</label>
           <span class="hint">{t.hint}</span>
         </div>
-        <input
+        <Switch
           id="sh-{t.key}"
-          class="switch"
-          type="checkbox"
-          role="switch"
           checked={st[t.key]}
           onchange={(e) => toggle(e.currentTarget, (on) => shields.setToggle(t.key, on), 'Could not change the setting')}
         />
@@ -244,11 +243,8 @@
           </span>
           {#if l.status === 'error' && l.error}<span class="hint error">Last update failed: {l.error}</span>{/if}
         </div>
-        <input
+        <Switch
           id="sh-list-{l.id}"
-          class="switch"
-          type="checkbox"
-          role="switch"
           checked={l.enabled}
           onchange={(e) => toggle(e.currentTarget, (on) => shields.setList(l.id, on), `Could not change ${l.name}`)}
         />
