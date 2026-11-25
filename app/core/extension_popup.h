@@ -159,6 +159,13 @@ class ExtensionPopup : public CefWindowDelegate,
 
   // CefRequestHandler
   void OnRenderViewReady(CefRefPtr<CefBrowser> browser) override;
+  // Never an internal page in the popup (SEC-006): browser-side check that
+  // also holds for a compromised extension renderer.
+  bool OnBeforeBrowse(CefRefPtr<CefBrowser> browser,
+                      CefRefPtr<CefFrame> frame,
+                      CefRefPtr<CefRequest> request,
+                      bool user_gesture,
+                      bool is_redirect) override;
 
   // CefDisplayHandler
   bool OnConsoleMessage(CefRefPtr<CefBrowser> browser,

@@ -223,7 +223,7 @@ bool VeyraWindow::HandleNavHistoryCommand(const std::string& cmd,
   // nav.goToOffset
   if (args->GetType("offset") != VTYPE_INT || args->GetInt("offset") == 0 ||
       std::abs(args->GetInt("offset")) > tabs::kNavMaxOffset || args->GetType("url") != VTYPE_STRING ||
-      args->GetString("url").length() == 0 || args->GetString("url").length() > 8192) {
+      args->GetString("url").length() == 0 || args->GetString("url").length() > tabs::kNavMaxUrl) {
     LOG(WARNING) << "nav.goToOffset: bad arguments";
     callback->Failure(400, "expected {offset: non-zero integer, url: string}");
     return true;

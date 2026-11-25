@@ -81,3 +81,12 @@ TEST(NavHistoryTest, RejectsNonsense) {
   EXPECT_EQ(ResolveNavJump(entries, 2, -5000, "https://e.test/0"), std::nullopt);
   EXPECT_EQ(ResolveNavJump({}, 0, -1, "x"), std::nullopt);
 }
+
+TEST(NavHistoryTest, LongUrlsAreCutAndStillJump) {
+  auto entries = Entries(3);
+  entries[0].url = "data:text/plain," + std::string(100000, 'x');
+  const auto steps = NavSteps(entries, 2, /*forward=*/false, 15);
+  ASSERT_EQ(steps.size(), 2u);
+  EXPECT_EQ(steps[1].url.size(), veyra::tabs::kNavMaxUrl);
+  EXPECT_EQ(ResolveNavJump(entries, 2, -2, steps[1].url), 0);
+}

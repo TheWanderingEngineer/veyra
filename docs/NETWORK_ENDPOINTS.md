@@ -6,7 +6,7 @@ All Veyra-originated runtime HTTP goes through Chromium's network stack (ARC-007
 
 **Status legend:** *Planned* = specified, not implemented · *Implemented* · *Disabled* = Chromium/Google service that must be verified off.
 
-Last updated: 2026-11-25. Implemented runtime endpoints: **R17** (YouTube's embedded player, only while the user adds or plays an ambient source made from a YouTube link; never when idle), **R2** (update feed: only when installed and an update server is configured; off by default), **R3** (Shields filter-list updates) and **R4** (search suggestions while typing in the address field; never when idle). Nothing else is contacted by Veyra code. **R12** (secure DNS) is Chromium's own DoH, now configurable in Settings; it stays on Chromium's default "automatic" (no new party; the 120 s idle NetLog run of 2026-11-22 with the privacy defaults showed no DoH or other contact).
+Last updated: 2026-11-25 (NetLog captures on the locally built CEF with proprietary codecs, below; B10 now in use). Implemented runtime endpoints: **R17** (YouTube's embedded player, only while the user adds or plays an ambient source made from a YouTube link; never when idle), **R2** (update feed: only when installed and an update server is configured; off by default), **R3** (Shields filter-list updates) and **R4** (search suggestions while typing in the address field; never when idle). Nothing else is contacted by Veyra code. **R12** (secure DNS) is Chromium's own DoH, now configurable in Settings; it stays on Chromium's default "automatic" (no new party; the 120 s idle NetLog run of 2026-11-22 with the privacy defaults showed no DoH or other contact).
 
 ## 1. Runtime endpoints (Veyra client)
 
@@ -64,9 +64,27 @@ Measured with `tests/privacy/netlog_idle.ps1` (NetLog). "Before" = Phase 1 shell
 | `www.google.com` | Preconnect to the default search engine: DNS + TCP/TLS (`is_preconnect`), no HTTP request, twice at startup | contacted (seen once the folae request was gone) | **gone** | Features `PreconnectToSearch` (SearchEnginePreconnector) and `SearchEnginePreconnect2` disabled. Revisit when Veyra has its own default search engine (OMN-003, R4). |
 | `2001:4860:4860::8888` | IPv6 reachability probe (UDP connect, no data sent) | yes | yes | Not a contact; keep. |
 
-Not idle, but seen while loading `https://www.google.com/` (`-StartUrl --veyra-start-url=…`, 60 s): a browser-initiated `GET https://content-autofill.googleapis.com/v1/pages/…` (Autofill server predictions, which PRIV-004 says must be disabled). Open item. No `/async/folae` request was seen in that run.
+Not idle, but seen while loading `https://www.google.com/` (`-StartUrl --veyra-start-url=…`, 60 s): a browser-initiated `GET https://content-autofill.googleapis.com/v1/pages/…` (Autofill server predictions, which PRIV-004 says must be disabled). Fixed since (feature `AutofillServerCommunication` disabled, `app/core/veyra_app.cc`; not seen in the 2026-11-25 site runs either). No `/async/folae` request was seen in that run.
 
 Also seen: the profile still gets `Variations`, `BrowserMetrics-spare.pma` and `segmentation_platform/ukm_db` files written locally (no upload observed). Feature `SegmentationPlatform` is now disabled; re-check.
+
+### 2026-11-25 captures: locally built CEF (proprietary codecs, ADR-0006), release preset
+
+`win-x64-release` preset (test hooks off, crash reports off) on the local CEF build
+(`is_official_build=true proprietary_codecs=true ffmpeg_branding=Chrome`, CEF's required `enable_widevine`,
+`enable_rlz`, CDM host verification; `docs/audits/2026-11-25-security-privacy.md`), fresh profile each run,
+`tests/privacy/netlog_idle.ps1 -ReportOnly`:
+
+| Run | Contacted hosts (besides the page's own) | Result |
+|---|---|---|
+| New tab page, 180 s idle | none (only the IPv6 reachability probe `2001:4860:4860::8888`, UDP connect without data) | PASS |
+| `https://en.wikipedia.org/wiki/Web_browser`, 150 s | only `en.wikipedia.org`, `thumb.wikimedia.org`, `upload.wikimedia.org`, `auth.wikimedia.org` (all requested by the page) | no Veyra/Chromium/Google host |
+| `https://github.com/`, 150 s | only `github.com`, `github.githubassets.com`, `api.github.com`, `collector.github.com`, `images.ctfassets.net`, `videos.ctfassets.net` (all requested by the page; `collector.github.com` / `api.github.com/_private/browser/stats` are GitHub's own page telemetry, not in Shields' default lists) | no Veyra/Chromium/Google host |
+
+Not seen in any run: RLZ (`clients1.google.com/tools/pso`), variations, component updater, Widevine CDM download,
+network time, Safe Browsing, autofill predictions, translate, DoH, the Shields list hosts (first check only after
+5 min). The two site runs ended with a forced close (the window did not close within the script's wait); their
+NetLog files were nevertheless complete (no repair needed).
 
 ## 2. Build-time downloads (developer machines and CI)
 
@@ -83,7 +101,7 @@ Not shipped to users, but recorded for supply-chain review (Section 15.4, SEC-04
 | B7 | Go module proxy (`proxy.golang.org`) / sum DB | Sync server dependencies | `go.sum` | Go checksum DB | Sync server build | SRV-018, ADR-0003 | Planned (Phase 3) |
 | B8 | Docker Hub / base image registry | Sync server and update-feed base images | digest-pinned | image digest | Server image build | SRV-001, UPD-005 | Planned (Phase 3) |
 | B9 | GitHub Actions marketplace | CI actions | pinned by commit SHA | SHA pin | CI | TST-002 | Phase 1 |
-| B10 | Chromium/CEF source (`chromium.googlesource.com`, CEF bitbucket/GitHub) | Custom source build for proprietary codecs | CEF branch matching pinned version | git commit hashes | Dedicated build machine | BLD-010, ADR-0006 | Phase 6 |
+| B10 | Chromium/CEF source (`chromium.googlesource.com`, CEF bitbucket/GitHub, via CEF's `automate-git.py`) | Custom source build for proprietary codecs, used with `-DVEYRA_CEF_ROOT` (ADR-0006) | CEF branch 8127 at commit `8c29be240971eebee960ac92114d3efccb5780ff` (= the pinned version) | git commit hashes of the checkout; the built distribution is checked only by its version string (`cmake/FetchCEF.cmake`), not by hash (THREAT_MODEL R15) | Development PC (`E:f`) | BLD-010, ADR-0006 | In use for Windows builds (2026-11-25) |
 | B11 | Sparkle 2 releases | macOS updater framework (Windows uses Veyra's own updater, ADR-0004) | pinned release | SHA-256 | Build | UPD-003, ADR-0004 | Planned (macOS) |
 | B12 | `https://monocypher.org/download/monocypher-4.0.2.tar.gz` | Monocypher (Ed25519 for update signatures) | 4.0.2 | SHA-256 pinned in `cmake/UpdateDeps.cmake` (published SHA-512 checked when pinning) | Configure (once, cached in `<CEF cache>/deps`) | UPD-002, ADR-0004 | Implemented (2026-11-22) |
 | B13 | `https://github.com/richgel999/miniz/releases/download/3.0.2/miniz-3.0.2.zip` | miniz (zip packages for updates and the installer) | 3.0.2 | SHA-256 pinned in `cmake/UpdateDeps.cmake` | Configure (once, cached) | UPD-002, UPD-009, ADR-0004 | Implemented (2026-11-22) |

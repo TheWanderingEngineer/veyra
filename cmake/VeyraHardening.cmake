@@ -46,6 +46,11 @@ function(veyra_target_options target)
       target_compile_options(${target} PRIVATE /W4)
     endif()
     target_compile_options(${target} PRIVATE /WX /GS /guard:cf)
+    # __FILE__ (every LOG line, and strings in the shipped binaries) relative
+    # to the source tree: no "C:\Users\<developer>\..." in veyra.dll or in a
+    # user's veyra_debug.log (REL-007; 2026-11-25 audit, F4).
+    file(TO_NATIVE_PATH "${CMAKE_SOURCE_DIR}/" _veyra_src_native)
+    target_compile_options(${target} PRIVATE "/d1trimfile:${_veyra_src_native}")
     if(NOT VTO_NO_LINK)
       # /IGNORE:4199 (justified exception): CEF's shared /DELAYLOAD list
       # names DLLs a given target may not import ("no imports found").

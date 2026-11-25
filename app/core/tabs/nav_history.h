@@ -33,6 +33,9 @@ struct NavStep {
 constexpr size_t kNavMenuMaxSteps = 15;
 // A jump further than this is not a menu choice.
 constexpr int kNavMaxOffset = 1000;
+// URLs in the menu are cut to this length (a data: URL can be megabytes); a
+// jump compares entries by the same cut URL.
+constexpr size_t kNavMaxUrl = 8192;
 
 // The entries in one direction from |current| (an index into |entries|),
 // nearest first, at most |limit|. Empty if |current| is out of range.

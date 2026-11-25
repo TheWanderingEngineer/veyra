@@ -1855,9 +1855,11 @@ CefRefPtr<CefResourceRequestHandler> VeyraWindow::GetResourceRequestHandler(
     const CefString& request_initiator,
     bool& disable_default_handling) {
   // IO thread. The sidebar's own requests are never filtered.
-  if (!resource_request_handler_ || !browser ||
-      browser->GetIdentifier() == ui_browser_id_.load()) {
-    return nullptr;
+  if (!browser || browser->GetIdentifier() == ui_browser_id_.load()) return nullptr;
+  // Web pages never load veyra:// subresources (SEC-006; 2026-11-25 audit F2).
+  if (CefRefPtr<CefResourceRequestHandler> block =
+          BlockForeignInternalLoad(request, is_navigation, request_initiator)) {
+    return block;
   }
   return resource_request_handler_;
 }
