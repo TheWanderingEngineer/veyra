@@ -237,8 +237,13 @@ class CancelRequestHandler : public CefResourceRequestHandler {
 CefRefPtr<CefResourceRequestHandler> BlockForeignInternalLoad(CefRefPtr<CefRequest> request,
                                                               bool is_navigation,
                                                               const CefString& request_initiator) {
-  if (!request ||
-      !IsForeignInternalSubresource(request->GetURL().ToString(), is_navigation,
+  if (!request) return nullptr;
+  // Documents are navigations whatever |is_navigation| says (CEF reports a
+  // back/forward to veyra://error with is_navigation false and initiator
+  // "null"); OnBeforeBrowse decides those.
+  const cef_resource_type_t type = request->GetResourceType();
+  const bool document = is_navigation || type == RT_MAIN_FRAME || type == RT_SUB_FRAME;
+  if (!IsForeignInternalSubresource(request->GetURL().ToString(), document,
                                     request_initiator.ToString())) {
     return nullptr;
   }
