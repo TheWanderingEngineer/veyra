@@ -28,8 +28,10 @@
 //   Runtime.evaluate("window", main world, object only: no page code runs)
 //   -> DOMDebugger.getEventListeners (a beforeunload listener, which means
 //   unsaved changes if the user typed into the page: Tab::typed, from
-//   OnPreKeyEvent). The same isolated-world path
-//   scrolls a woken page back (tabs::ScrollRestoreScript()).
+//   OnPreKeyEvent).
+// A woken page is scrolled back without DevTools: tabs::ScrollRestoreScript()
+// through CefFrame::ExecuteJavaScript (main world; it only calls scrollTo with
+// two numbers, so a page that patches it can at worst stay unscrolled).
 //
 // Capture (MEM-002): CefDisplayHandler::OnMediaAccessChange reports camera
 // and microphone (and screen capture, which Chromium reports as video) for
@@ -40,12 +42,21 @@
 // hence the page check, plus the reports of the tab audio watch (TAB-005,
 // app/core/veyra_window_audio.cc), which include cross-origin frames (Web
 // Audio is not seen; docs/KNOWN_GAPS.md).
-// Known issue: the page check leaves CEF's DevTools client attached to the
-// tab (CEF has no detach), and an attached client makes Chromium ignore an
-// unresponsive renderer: after one page check the tab never gets the
-// "isn't responding" notice (SES-006). Seen with tests/reliability -Phases
-// hung plus one ProbeTabForTest on the hung tab. The TAB-005 audio watch
-// avoids DevTools for this reason.
+// DevTools and the hung-page notice: CEF creates its DevTools client on a
+// browser's first ExecuteDevToolsMethod and keeps it attached until the
+// browser closes (CEF 158 has no detach: CefDevToolsProtocolManager lives
+// as long as the browser, and dropping the CefRegistration only removes the
+// observer), and while a client is attached Chromium ignores an
+// unresponsive renderer (WebContentsImpl::ShouldIgnoreUnresponsiveRenderer),
+// so such a tab never gets the "isn't responding" notice (SES-006). So
+// DevTools is used only where nothing else works: a tab the check puts to
+// sleep closes its browser (and the client with it); a tab the audio watch
+// already reports as playing stays awake without a check (timeout and
+// pressure sleeps); scroll restore and the tests' scroll check use plain
+// JavaScript. Left: a tab the check keeps awake for another reason (edited
+// form, live stream, picture-in-picture, beforeunload after typing) keeps
+// the client until it closes or sleeps later. The TAB-005 audio watch avoids
+// DevTools for the same reason.
 //
 // Covers: MEM-001, MEM-002, MEM-004
 
@@ -87,16 +98,15 @@ bool BoolAt(CefRefPtr<CefDictionaryValue> d, const char* key) {
   return d && d->GetType(key) == VTYPE_BOOL && d->GetBool(key);
 }
 
-// Runs the DevTools calls of one page check (or scroll restore) in order and
+// Runs the DevTools calls of one page check in order and
 // reports once: on success, on the first failed call or on timeout. UI
 // thread only (CEF calls the observer there).
 class PageCheck : public CefDevToolsMessageObserver {
  public:
-  enum class Mode { kProbe, kScroll };
   using Done = std::function<void(const tabs::PageProbe&)>;
 
-  static void Start(CefRefPtr<CefBrowser> browser, Mode mode, std::string script, Done done) {
-    CefRefPtr<PageCheck> check = new PageCheck(browser, mode, std::move(script), std::move(done));
+  static void Start(CefRefPtr<CefBrowser> browser, std::string script, Done done) {
+    CefRefPtr<PageCheck> check = new PageCheck(browser, std::move(script), std::move(done));
     check->registration_ = browser->GetHost()->AddDevToolsMessageObserver(check);
     check->Call("Page.getFrameTree", nullptr);
     CefPostDelayedTask(TID_UI, base::BindOnce(&PageCheck::Finish, check, false),
@@ -141,7 +151,6 @@ class PageCheck : public CefDevToolsMessageObserver {
         probe_.dirty_form = BoolAt(value, "f");
         probe_.scroll_x = NumberAt(value, "x");
         probe_.scroll_y = NumberAt(value, "y");
-        if (mode_ == Mode::kScroll) return Finish(true);
         // The main world's window object (no page code runs for this).
         CefRefPtr<CefDictionaryValue> params = CefDictionaryValue::Create();
         params->SetString("expression", "window");
@@ -174,8 +183,8 @@ class PageCheck : public CefDevToolsMessageObserver {
   }
 
  private:
-  PageCheck(CefRefPtr<CefBrowser> browser, Mode mode, std::string script, Done done)
-      : browser_(browser), mode_(mode), script_(std::move(script)), done_(std::move(done)) {}
+  PageCheck(CefRefPtr<CefBrowser> browser, std::string script, Done done)
+      : browser_(browser), script_(std::move(script)), done_(std::move(done)) {}
 
   void Call(const char* method, CefRefPtr<CefDictionaryValue> params) {
     if (pending_id_ != 0) ++step_;
@@ -195,7 +204,6 @@ class PageCheck : public CefDevToolsMessageObserver {
   }
 
   CefRefPtr<CefBrowser> browser_;
-  const Mode mode_;
   const std::string script_;
   Done done_;
   CefRefPtr<CefRegistration> registration_;
@@ -245,6 +253,11 @@ void VeyraWindow::SleepTab(int id, bool manual_single, SleepDone done) {
   if (!tabs::IsSleepableUrl(tab->url)) return finish(tabs::SleepOutcome::kUnsupportedPage);
   if (tab->capturing) return finish(tabs::SleepOutcome::kCapturing);
   if (tab->browser->GetHost()->HasDevTools()) return finish(tabs::SleepOutcome::kDevTools);
+  // Playing media keeps it awake anyway (timeout and pressure sleeps): no
+  // page check, so no DevTools client stays on the tab (see top).
+  if (!manual_single && tab->audio_reports.playing()) {
+    return finish(tabs::SleepOutcome::kPlayingMedia);
+  }
   // Internal pages (and Veyra's error page standing in for a failed URL) run
   // no page script worth checking: they sleep right away, without scroll.
   if (!tabs::NeedsPageProbe(tab->url) || ShowsErrorPage(tab->browser)) {
@@ -254,7 +267,7 @@ void VeyraWindow::SleepTab(int id, bool manual_single, SleepDone done) {
   tab->probing = true;
   CefRefPtr<CefBrowser> browser = tab->browser;
   CefRefPtr<VeyraWindow> self(this);
-  PageCheck::Start(browser, PageCheck::Mode::kProbe, tabs::ProbeScript(),
+  PageCheck::Start(browser, tabs::ProbeScript(),
                    [self, id, browser, manual_single, done](const tabs::PageProbe& probe) {
                      self->FinishSleep(id, browser, manual_single, probe, done);
                    });
@@ -337,21 +350,9 @@ void VeyraWindow::DiscardTab(Tab* tab, const tabs::PageProbe& probe) {
 void VeyraWindow::RestoreScrollAfterWake(Tab* tab, CefRefPtr<CefFrame> frame) {
   tab->restore_scroll = false;  // One attempt per wake-up.
   if (!tab->browser || frame->GetURL().ToString() != tab->sleep_url) return;
-  const int id = tab->id;
-  PageCheck::Start(tab->browser, PageCheck::Mode::kScroll,
-                   tabs::ScrollRestoreScript(tab->scroll_x, tab->scroll_y),
-                   [id](const tabs::PageProbe& result) {
-                     VLOG(1) << "Tab " << id << " scroll restore " << (result.ok ? "ok" : "failed");
-                   });
-}
-
-void VeyraWindow::ProbeTabForTest(int id, std::function<void(const tabs::PageProbe&)> done) {
-  Tab* tab = FindTabById(id);
-  if (!tab || !tab->browser) {
-    done(tabs::PageProbe());
-    return;
-  }
-  PageCheck::Start(tab->browser, PageCheck::Mode::kProbe, tabs::ProbeScript(), std::move(done));
+  // Not through DevTools (a client would stay attached, see top).
+  frame->ExecuteJavaScript(tabs::ScrollRestoreScript(tab->scroll_x, tab->scroll_y),
+                           frame->GetURL(), 0);
 }
 
 void VeyraWindow::SetTabFrozenForTest(int id, bool frozen) {

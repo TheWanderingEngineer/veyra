@@ -43,9 +43,10 @@ struct PaletteTestState {
   bool ok = true;
   int polls = 0;
   size_t tabs_before = 0;
-  // Synthetic key events sent right after a load are sometimes dropped when
-  // the machine is busy; the zoom checks resend before they fail.
+  // A key sent to a tab right after its load can be dropped (before the
+  // first paint): the tab zoom check resends one that never came back.
   int key_attempts = 0;
+  int waits = 0;  // 100 ms polls for a page-first key to come back.
 };
 
 PaletteTestState& PaletteTest() {
@@ -222,11 +223,18 @@ void VeyraWindow::RunPaletteTestStep(int step) {
             std::string("in=") + (in ? "1" : "0") + " out=" + (out ? "1" : "0"));
       // Esc outside full screen stays the page's.
       Check("esc-not-consumed", !HandleShortcut(KeyDown(commands::vk::kEscape, 0), false, nullptr));
+      t.polls = 0;
       next(2, 1500);
       return;
     }
     case 2: {  // Second window ready; open the palette with Ctrl+Shift+P.
-      Check("second-window-tabs", find_tab(kBetaTitle, nullptr) && find_tab(kGammaTitle, nullptr));
+      // Its pages load in their own time (slower on a busy machine): wait.
+      const bool loaded = find_tab(kBetaTitle, nullptr) && find_tab(kGammaTitle, nullptr);
+      if (!loaded && ++t.polls < 60) {
+        next(2, 250);
+        return;
+      }
+      Check("second-window-tabs", loaded, "polls=" + std::to_string(t.polls));
       window_->Activate();
       t.tabs_before = open_tabs();
       Check("ctrl-shift-p-consumed", press('P', kMod | EVENTFLAG_SHIFT_DOWN));
@@ -321,7 +329,7 @@ void VeyraWindow::RunPaletteTestStep(int step) {
       if (tab && tab->browser) {
         tab->browser->GetMainFrame()->LoadURL("data:text/html,<title>Keys</title><p>keys");
       }
-      t.polls = 0;
+      t.waits = 0;
       next(8, 1000);
       return;
     }
@@ -332,56 +340,71 @@ void VeyraWindow::RunPaletteTestStep(int step) {
         next(9, 0);
         return;
       }
-      if ((tab->loading || tab->url.rfind("data:", 0) != 0) && ++t.polls < 20) {
+      if ((tab->loading || tab->url.rfind("data:", 0) != 0) && ++t.waits < 20) {
         next(8, 250);  // Wait for the page (keys sent while loading may be lost).
         return;
       }
       CefRefPtr<CefBrowserHost> host = tab->browser->GetHost();
       host->SetFocus(true);
-      t.polls = page_first_runs_;
+      if (t.key_attempts == 0) t.polls = page_first_runs_;
       CefKeyEvent down = KeyDown(commands::vk::kOemPlus, kMod);
       host->SendKeyEvent(down);
       CefKeyEvent up = down;
       up.type = KEYEVENT_KEYUP;
       host->SendKeyEvent(up);
-      next(10, 1500);
+      t.waits = 0;
+      next(10, 100);
       return;
     }
+    // Page-first keys come back to OnKeyEvent only after the renderer let them
+    // through, and only while the window counts as visible: Chromium hides the
+    // pages of a covered window (native occlusion) and then drops unhandled
+    // keys (RenderWidgetHostImpl::OnKeyboardEventAck). That was the flake: a
+    // test window under another window. The runners pass
+    // --disable-backgrounding-occluded-windows; here each key gets time to
+    // come back (no fixed sleep), and only a key that never came back is sent
+    // again (one sent right after a load can be dropped before the first
+    // paint), so a late key and its resend are never both counted.
     case 10: {
-      Tab* tab = ActiveTab();
-      const double zoom = tab && tab->browser ? tab->browser->GetHost()->GetZoomLevel() : 0.0;
-      if (zoom <= 0.0 && ++t.key_attempts < 3) {
-        LOG(WARNING) << "PALETTETEST page-first-zoom-in-tab retry " << t.key_attempts;
-        t.polls = 0;
-        next(8, 500);
+      if (page_first_runs_ == t.polls && ++t.waits < 20) {
+        next(10, 100);
         return;
       }
-      t.key_attempts = 0;
-      // The page did not handle Ctrl+= so OnKeyEvent (or Chrome itself) zoomed.
-      Check("page-first-zoom-in-tab", zoom > 0.0,
+      Tab* tab = ActiveTab();
+      const double zoom = tab && tab->browser ? tab->browser->GetHost()->GetZoomLevel() : 0.0;
+      if (page_first_runs_ == t.polls && zoom <= 0.0 && ++t.key_attempts < 4) {
+        LOG(WARNING) << "PALETTETEST page-first-zoom-in-tab resend " << t.key_attempts;
+        next(8, 0);
+        return;
+      }
+      // The page did not handle Ctrl+= so OnKeyEvent zoomed.
+      Check("page-first-zoom-in-tab", zoom > 0.0 && page_first_runs_ > t.polls,
             "zoom=" + std::to_string(zoom) + " via_on_key_event=" +
-                std::to_string(page_first_runs_ - t.polls));
+                std::to_string(page_first_runs_ - t.polls) + " sends=" +
+                std::to_string(t.key_attempts + 1));
+      t.key_attempts = 0;
       ZoomActiveTab(0);
-      // The same key with the sidebar focused zooms the active tab.
+      // The same key with the sidebar focused zooms the active tab: sent once,
+      // so exactly one page-first run.
       t.polls = page_first_runs_;
-      if (ui_browser_) ui_browser_->GetHost()->SendKeyEvent(KeyDown(commands::vk::kOemPlus, kMod));
-      next(11, 1500);
+      t.waits = 0;
+      if (ui_browser_) {
+        ui_browser_->GetHost()->SetFocus(true);
+        ui_browser_->GetHost()->SendKeyEvent(KeyDown(commands::vk::kOemPlus, kMod));
+      }
+      next(11, 100);
       return;
     }
     case 11: {
-      Tab* tab = ActiveTab();
-      const double zoom = tab && tab->browser ? tab->browser->GetHost()->GetZoomLevel() : 0.0;
-      if (zoom <= 0.0 && ++t.key_attempts < 3) {
-        LOG(WARNING) << "PALETTETEST page-first-zoom-from-sidebar retry " << t.key_attempts;
-        t.polls = page_first_runs_;
-        if (ui_browser_) {
-          ui_browser_->GetHost()->SendKeyEvent(KeyDown(commands::vk::kOemPlus, kMod));
-        }
-        next(11, 1500);
+      if (page_first_runs_ == t.polls && ++t.waits < 100) {
+        next(11, 100);
         return;
       }
+      Tab* tab = ActiveTab();
+      const double zoom = tab && tab->browser ? tab->browser->GetHost()->GetZoomLevel() : 0.0;
       Check("page-first-zoom-from-sidebar", zoom > 0.0 && page_first_runs_ == t.polls + 1,
-            "zoom=" + std::to_string(zoom));
+            "zoom=" + std::to_string(zoom) + " runs=" + std::to_string(page_first_runs_ - t.polls) +
+                " after_ms=" + std::to_string(t.waits * 100));
       ZoomActiveTab(0);
       next(9, 500);
       return;

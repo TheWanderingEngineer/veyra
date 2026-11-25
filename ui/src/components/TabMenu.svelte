@@ -7,10 +7,11 @@
   // favorites entry confirm with a toast (UI-031; favorites with Undo).
   import { tick } from 'svelte';
   import { call, send, ui } from '../lib/store.svelte';
-  import { paintGroupColors } from '../lib/groupColor';
+  import { colorName, paintGroupColors } from '../lib/groupColor';
   import { toast as notify } from '../lib/toast';
   import { hostOf } from '../lib/url';
-  import { GROUP_COLORS, type GroupColor, type Tab, type TabGroup } from '../lib/types';
+  import type { Tab, TabGroup } from '../lib/types';
+  import GroupColorPicker from './GroupColorPicker.svelte';
   import { parseLookup } from './bookmarks/lookup';
   import { field } from './bookmarks/model';
   import { tabMenu, type FavoriteState, type TabAction } from './tabMenuModel';
@@ -46,7 +47,7 @@
   const tab = $derived(kind === 'tab' ? ui.tabs.find((t) => t.id === id) : undefined);
   const group = $derived(ui.groups.find((g) => g.id === groupId));
   const label = (t: Tab) => t.title.trim() || hostOf(t.url) || t.url;
-  const groupName = (g: TabGroup) => g.title || `Unnamed ${g.color} group`;
+  const groupName = (g: TabGroup) => g.title || `Unnamed ${colorName(g.color)} group`;
 
   /** "Add to new group" sent, the new group's id not known yet. */
   let pendingGroup = $state(false);
@@ -250,9 +251,17 @@
         }
         onClose(true);
         return;
-      case 'Tab':
-        onClose(false);
+      case 'Tab': {
+        // The group editor's fields (name, color radio group, custom color) are tab stops, then the entries.
+        const stops = [...(menu?.querySelectorAll<HTMLElement>('.editor input, .editor [tabindex="0"]') ?? [])];
+        const at = stops.indexOf(e.target as HTMLElement);
+        const to =
+          at >= 0 ? (e.shiftKey ? stops[at - 1] : (stops[at + 1] ?? all[0])) : e.shiftKey && i >= 0 ? stops.at(-1) : undefined;
+        if (!to) return onClose(false);
+        e.preventDefault();
+        to.focus();
         return;
+      }
       default:
         return;
     }
@@ -267,7 +276,6 @@
   function rename(g: TabGroup, value: string) {
     if (value !== g.title) send('groups.update', { id: g.id, title: value });
   }
-  const recolor = (g: TabGroup, color: GroupColor) => send('groups.update', { id: g.id, color });
 </script>
 
 <svelte:window onpointerdown={onPointerDown} onblur={() => onClose(false)} />
@@ -298,20 +306,7 @@
           }
         }}
       />
-      <div class="colors" role="radiogroup" aria-label="Group color">
-        {#each GROUP_COLORS as color (color)}
-          <button
-            type="button"
-            role="radio"
-            class="swatch"
-            data-gc={color}
-            aria-checked={group.color === color}
-            aria-label={color}
-            title={color}
-            onclick={() => recolor(group, color)}
-          ></button>
-        {/each}
-      </div>
+      <GroupColorPicker {group} />
     </div>
     <hr />
   {:else if view === 'group'}
@@ -391,29 +386,6 @@
     outline: var(--focus-w) solid var(--focus-ring);
     outline-offset: -1px;
   }
-  .colors {
-    display: grid;
-    grid-template-columns: repeat(9, 1fr);
-    gap: 2px;
-    margin-top: var(--space-2);
-  }
-  /* Each of the 9 cells is ~21 px wide: a 16 px dot plus a 2 px ring (20 px) fits without touching its neighbours.
-     The selected ring is drawn half inside the dot (inset gap) so it never spills into the next cell. */
-  .swatch {
-    justify-self: center;
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    background: var(--g);
-  }
-  .swatch[aria-checked='true'] {
-    box-shadow:
-      inset 0 0 0 2px var(--surface),
-      0 0 0 2px var(--g);
-  }
-  .swatch:focus-visible {
-    outline-offset: 0;
-  }
   .wait {
     margin: var(--space-2) var(--space-3);
     color: var(--text-secondary);
@@ -422,9 +394,6 @@
     button[role='menuitem']:hover,
     button[role='menuitem']:focus-visible {
       outline: 2px solid Highlight;
-    }
-    .swatch {
-      border: 1px solid CanvasText;
     }
   }
 </style>

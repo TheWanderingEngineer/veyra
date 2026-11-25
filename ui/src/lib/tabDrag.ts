@@ -9,7 +9,10 @@ import { tick } from 'svelte';
 import { send, ui } from './store.svelte';
 import type { Tab, TabGroup } from './types';
 
-export type Row = { key: string; tab: Tab; group: TabGroup | null } | { key: string; head: TabGroup; count: number };
+/** A list row: a tab (in a group: its position and the group size, for aria-posinset/setsize) or a group header. */
+export type Row =
+  | { key: string; tab: Tab; group: TabGroup | null; pos?: number; size?: number }
+  | { key: string; head: TabGroup; count: number };
 
 export interface DragHost {
   scroller: HTMLElement;
@@ -116,13 +119,17 @@ export function startDrag(host: DragHost, down: PointerEvent, kind: 'tab' | 'gro
     const dx = lead.classList.contains('cell') ? x - lead.offsetWidth / 2 - (parent.left + lead.offsetLeft) : 0;
     for (const el of els) {
       el.classList.add('dragging'); // tabFlip leaves it alone.
+      // A row of a group (also a tab dragged into one) keeps the group's tint and rail (GroupHead.svelte).
       Object.assign(el.style, {
         transform: `translate(${dx}px, ${dy}px)`,
         zIndex: '2',
-        background: 'var(--surface)',
-        boxShadow: '0 4px 14px rgb(19 18 26 / 0.18)',
+        background: 'linear-gradient(var(--gt, #0000), var(--gt, #0000)) var(--surface)',
+        boxShadow: 'var(--rail, 0 0 #0000), 0 4px 14px rgb(19 18 26 / 0.18)',
       });
     }
+    // The block of the group a dragged tab would join lights up (.drop, GroupHead.svelte).
+    const into = kind === 'tab' && target?.group;
+    for (const el of scroller.querySelectorAll<HTMLElement>('.row[data-g]')) el.classList.toggle('drop', !!into && el.dataset.g === String(into));
   }
 
   function move(e: PointerEvent): void {
@@ -133,7 +140,8 @@ export function startDrag(host: DragHost, down: PointerEvent, kind: 'tab' | 'gro
       const el = scroller.querySelector<HTMLElement>(`[data-key="${key}"]`);
       if (!el) return end(e, true);
       started = true;
-      grabY = down.clientY - el.getBoundingClientRect().top;
+      // From the row's wrapper (a group's tab is an inset pill inside it).
+      grabY = down.clientY - (el.closest('.row') ?? el).getBoundingClientRect().top;
       try {
         scroller.setPointerCapture(e.pointerId);
       } catch {
@@ -161,6 +169,7 @@ export function startDrag(host: DragHost, down: PointerEvent, kind: 'tab' | 'gro
     busy = false;
     if (!started) return;
     started = false;
+    for (const el of scroller.querySelectorAll('.drop')) el.classList.remove('drop');
     for (const el of scroller.querySelectorAll<HTMLElement>('.dragging')) {
       el.classList.remove('dragging');
       Object.assign(el.style, { transform: '', zIndex: '', background: '', boxShadow: '' });

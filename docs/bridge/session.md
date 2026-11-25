@@ -55,7 +55,8 @@ Behavior:
   (`Feature::OnWindowPlacementChanged`). Restored windows and reopened closed windows open there; bounds off every
   current monitor are moved onto one; sessions saved before v3 (no placement) open like new windows (cascade).
 - Saved per tab (schema v2): URL, title, pinned state (PIN-002), group, and the favicon as a small PNG data URL (for
-  the placeholder); per window: its groups with name, color and collapsed state (GRP-001). The window code reports
+  the placeholder); per window: its groups with name, color (a palette id or a custom "#rrggbb") and collapsed state
+  (GRP-001; a color the build does not know is restored as the default). The window code reports
   order, pinned state, groups and favicons through `Feature::OnTabStripChanged`; a tab moved to another window keeps
   its entry (it is not closed and reopened).
 - Restored windows (`restore` mode, `restoreLast`, reopened closed windows) create only the active tab's browser;
