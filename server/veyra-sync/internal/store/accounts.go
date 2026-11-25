@@ -189,7 +189,7 @@ func (s *Store) ListDevices(ctx context.Context, accountID string) ([]*Device, e
 	return out, rows.Err()
 }
 
-// RevokeDevice marks a device revoked and deletes its tokens and sealed keys (SYNC-027). Revoking an
+// RevokeDevice marks a device revoked and deletes its sealed keys (SYNC-027). Revoking an
 // already revoked device is a no-op. accountID "" skips the account check (admin CLI).
 func (s *Store) RevokeDevice(ctx context.Context, accountID, deviceID string) (*Device, error) {
 	err := s.tx(ctx, func(tx *sql.Tx) error {
@@ -203,9 +203,8 @@ func (s *Store) RevokeDevice(ctx context.Context, accountID, deviceID string) (*
 		if _, err := tx.ExecContext(ctx, `UPDATE devices SET revoked_ms = ? WHERE id = ? AND revoked_ms = 0`, s.nowMs(), deviceID); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM tokens WHERE device_id = ?`, deviceID); err != nil {
-			return err
-		}
+		// Tokens stay until they expire so requests get "device_revoked" (not "unknown token");
+		// every request checks the device's status.
 		_, err = tx.ExecContext(ctx, `DELETE FROM sealed_keys WHERE device_id = ?`, deviceID)
 		return err
 	})

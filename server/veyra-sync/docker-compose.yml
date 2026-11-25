@@ -8,8 +8,8 @@ services:
     build:
       context: .
       args:
-        VERSION: "0.1.0"
-    image: veyra-sync:0.1.0
+        VERSION: "0.1.1"
+    image: veyra-sync:0.1.1
     container_name: veyra-sync
     restart: unless-stopped
     network_mode: host

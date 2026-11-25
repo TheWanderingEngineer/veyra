@@ -370,7 +370,7 @@ loop:
 	if !gotRevoked {
 		t.Fatal("no revoked event")
 	}
-	if _, err := b.Collections(cx); !syncclient.IsCode(err, "device_revoked") && !syncclient.IsCode(err, "unauthorized") {
+	if _, err := b.Collections(cx); !syncclient.IsCode(err, "device_revoked") {
 		t.Fatalf("revoked device still works: %v", err)
 	}
 	b.ForgetToken()

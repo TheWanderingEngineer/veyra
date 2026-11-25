@@ -239,8 +239,8 @@ func TestRevocationAndTokens(t *testing.T) {
 	if err != nil || !d.Revoked() {
 		t.Fatalf("revoke: %v", err)
 	}
-	if _, err := s.LookupToken(ctx, tok); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("token after revoke: %v", err)
+	if ti, err := s.LookupToken(ctx, tok); err != nil || !ti.Device.Revoked() {
+		t.Fatalf("token after revoke must resolve to a revoked device: %v", err)
 	}
 	c.t = c.t.Add(time.Minute)
 	if err := s.DeleteAccount(ctx, acc); err != nil {
