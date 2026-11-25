@@ -12,6 +12,25 @@
   padding: 0 0 var(--space-1);
   gap: 2px;
 }
+/* macOS (NavBar's two rows): the traffic lights' corner is a block on top of the rail (44 px from the sidebar's top
+   edge, the title bar height; the lights are wider than the rail: the title strip makes room for the rest), then
+   the buttons in the usual order, the main menu last. */
+:root[data-rail] .nav.two .lights {
+  flex: none;
+  align-self: stretch;
+  min-width: 0;
+  height: 44px;
+  margin-left: 0;
+}
+:root[data-rail] .nav.two .break {
+  display: none;
+}
+:root[data-rail] .nav.two .main-menu {
+  order: 1;
+}
+:root[data-rail] .nav.two .spacer {
+  height: 8px;
+}
 /* The row's empty part is still a drag area (WIN-002), now a short block under the buttons. */
 :root[data-rail] .nav .spacer {
   flex: none;

@@ -478,6 +478,7 @@ void VeyraWindow::SetSidebarVisible(bool visible) {
   if (ui_view_->IsVisible() == visible) return;
   if (!visible) FocusActiveTab();  // The sidebar must not keep the focus.
   ui_view_->SetVisible(visible);
+  UpdateStripLead();  // macOS: the traffic lights move over the strip.
   window_->Layout();
   OnTabAreaLayoutChanged();
 }
@@ -500,6 +501,9 @@ void VeyraWindow::OnWindowFullscreenTransition(CefRefPtr<CefWindow> window,
   }
   ApplyStripVisibility();
   OnTabAreaLayoutChanged();
+  // macOS: the traffic lights hide in full screen; the sidebar's nav row
+  // takes their room (layout event "inset").
+  if (platform::SystemButtonsInset() > 0) PushLayout();
 }
 
 // ---------------------------------------------------------------------------

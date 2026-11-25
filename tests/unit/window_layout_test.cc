@@ -96,6 +96,38 @@ TEST(WindowLayoutTest, SidebarWidthRules) {
   EXPECT_LT(veyra::window::kRailWidth, veyra::window::kSidebarMinWidth);
 }
 
+TEST(WindowLayoutTest, MacTitleDoubleClickFollowsTheSystemSetting) {
+  using veyra::window::ParseTitleDoubleClick;
+  using veyra::window::TitleDoubleClick;
+  EXPECT_EQ(ParseTitleDoubleClick("Maximize", false), TitleDoubleClick::kZoom);
+  EXPECT_EQ(ParseTitleDoubleClick("Fill", false), TitleDoubleClick::kZoom);
+  EXPECT_EQ(ParseTitleDoubleClick("Minimize", false), TitleDoubleClick::kMinimize);
+  EXPECT_EQ(ParseTitleDoubleClick("None", false), TitleDoubleClick::kNone);
+  // Unset: the older boolean decides; unknown values zoom like AppKit.
+  EXPECT_EQ(ParseTitleDoubleClick("", false), TitleDoubleClick::kZoom);
+  EXPECT_EQ(ParseTitleDoubleClick("", true), TitleDoubleClick::kMinimize);
+  EXPECT_EQ(ParseTitleDoubleClick("Maximize", true), TitleDoubleClick::kZoom);
+  EXPECT_EQ(ParseTitleDoubleClick("Something new", false), TitleDoubleClick::kZoom);
+  EXPECT_EQ(ParseTitleDoubleClick("minimize", false), TitleDoubleClick::kZoom);  // Exact values only.
+}
+
+TEST(WindowLayoutTest, RoomForOsWindowButtons) {
+  using veyra::window::kRailWidth;
+  using veyra::window::SidebarButtonsInset;
+  using veyra::window::StripLeadForButtons;
+  // macOS traffic lights (72 DIP); none on Windows (0).
+  EXPECT_EQ(SidebarButtonsInset(72, false), 72);
+  EXPECT_EQ(SidebarButtonsInset(72, true), 0);  // Hidden in full screen.
+  EXPECT_EQ(SidebarButtonsInset(0, false), 0);
+  EXPECT_EQ(SidebarButtonsInset(-5, false), 0);
+  // The strip only makes room next to the narrow rail.
+  EXPECT_EQ(StripLeadForButtons(72, kRailWidth, false), 72 - kRailWidth);
+  EXPECT_EQ(StripLeadForButtons(72, 264, false), 0);
+  EXPECT_EQ(StripLeadForButtons(72, kRailWidth, true), 0);
+  EXPECT_EQ(StripLeadForButtons(0, kRailWidth, false), 0);
+  EXPECT_EQ(StripLeadForButtons(72, 0, false), 72);  // Sidebar hidden (Ctrl+Shift+E).
+}
+
 TEST(WindowLayoutTest, PlacementRoundTrip) {
   const Placement p{{-1910, 12, 1400, 900}, ShowState::kMaximized};
   EXPECT_EQ(SerializePlacement(p), "-1910,12,1400,900,1");

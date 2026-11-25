@@ -1,0 +1,29 @@
+/* macOS window chrome in the sidebar (WIN-002): applies while the `layout` event reports an inset, the room the
+   traffic lights need at the sidebar's top-left (platform::SystemButtonsInset(); 0 on Windows and in macOS full
+   screen). A lazy chunk loaded by lib/store.svelte.ts, so it costs nothing on Windows.
+
+   The lights and all of the nav row's buttons do not fit one 264 px row, so NavBar.svelte makes two rows (.two):
+   the title bar row (the lights' corner, a drag area, and the tools on the right: Shields, downloads, bookmark
+   star, main menu), then Back / Forward / Reload. The title bar row is 36 px with its center 22 px from the
+   sidebar's top edge, like the lights (window::kMacTitlebarHeight 44 / 2). */
+:root .nav.two {
+  flex-wrap: wrap;
+  height: auto;
+  row-gap: 0;
+}
+/* From the sidebar's top and left edges (over its padding): moves the window, double-click zooms. The traffic
+   lights are drawn above it and keep their clicks. */
+:root .nav.two .lights {
+  flex: 1;
+  min-width: var(--inset);
+  height: 40px;
+  margin: calc(-1 * var(--space-1)) 0 0 calc(-1 * var(--space-2));
+  -webkit-app-region: drag;
+}
+:root .nav.two .break {
+  flex-basis: 100%;
+  height: 0;
+}
+:root .nav.two .spacer {
+  height: 36px;
+}

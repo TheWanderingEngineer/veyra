@@ -119,6 +119,11 @@ class VeyraWindow : public CefWindowDelegate,
   // URL never lands in a normal window.
   static bool OpenUrlInActiveWindow(const std::string& url,
                                     CefRefPtr<CefRequestContext> context = nullptr);
+  // Runs a command (registry id, e.g. "tab.new") in the most recently
+  // active window; false if there is none or the command did nothing. For
+  // the macOS menu bar (main_mac.mm).
+  static bool RunCommandInActiveWindow(const std::string& id);
+  static bool HasActiveWindow();
   // Opens URLs that came from outside Veyra (its command line, a link from
   // another app, a second launch; app/features/defaultbrowser/
   // launch_handler.cc) for |profile_id|: as tabs of the profile's most
@@ -607,6 +612,9 @@ class VeyraWindow : public CefWindowDelegate,
   void ApplySidebarLayout();
   // The strip hides in full screen (with the sidebar).
   void ApplyStripVisibility();
+  // macOS: the strip keeps room at its left for the traffic lights while
+  // the sidebar is narrower than they need (the rail, or hidden).
+  void UpdateStripLead();
   void SetStripTitle(const std::string& title);
   void UpdateChromeColors();  // Strip, caption buttons, DWM dark mode.
   // Client-relative geometry: DIP for hit testing, pixels for native
@@ -644,6 +652,8 @@ class VeyraWindow : public CefWindowDelegate,
   CefRefPtr<CefPanel> content_;  // Strip above the tab area.
   CefRefPtr<CefPanel> title_strip_;
   CefRefPtr<CefLabelButton> strip_title_;
+  CefRefPtr<CefLabelButton> strip_lead_;  // macOS only (UpdateStripLead).
+  int strip_lead_dip_ = -1;
   CefRefPtr<CefLabelButton> minimize_button_;
   CefRefPtr<CefLabelButton> maximize_button_;
   CefRefPtr<CefLabelButton> close_button_;

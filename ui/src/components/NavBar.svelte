@@ -29,7 +29,22 @@
   const go = (forward: boolean) => (held ? (held = false) : send(forward ? 'nav.forward' : 'nav.back', {}));
 </script>
 
-<div class="nav" role="toolbar" aria-label="Navigation">
+{#snippet tools()}
+  <ShieldsButton />
+  <DownloadsButton />
+  <BookmarkStar />
+  <MainMenu />
+{/snippet}
+
+<!-- macOS (layout inset > 0: the traffic lights' room): two rows, since the lights and all eight buttons do not fit
+     a 264 px row. The first is the title bar row: the lights' corner (a drag area) and the tools on the right; Back /
+     Forward / Reload go below. Windows (inset 0): one row. -->
+<div class="nav" class:two={ui.layout.inset > 0} role="toolbar" aria-label="Navigation">
+  {#if ui.layout.inset}
+    <span class="lights" aria-hidden="true"></span>
+    {@render tools()}
+    <span class="break" aria-hidden="true"></span>
+  {/if}
   <button
     class="icon-button"
     type="button"
@@ -72,10 +87,7 @@
   <!-- Right end of the row: downloads (DL-005, only while there are recent
        downloads), bookmark star (BMK-001, Ctrl+D), main menu (UI-050). -->
   <span class="spacer"></span>
-  <ShieldsButton />
-  <DownloadsButton />
-  <BookmarkStar />
-  <MainMenu />
+  {#if !ui.layout.inset}{@render tools()}{/if}
 </div>
 
 <style>
@@ -84,8 +96,7 @@
     align-items: center;
     gap: var(--space-1);
     height: 36px;
-    /* --inset: room for the macOS traffic lights (layout event), 0 on Windows. */
-    padding: 0 var(--space-2) 0 calc(var(--space-2) + var(--inset, 0px));
+    padding: 0 var(--space-2);
     /* Above the tab list so the bookmark editor can drop down over it. */
     position: relative;
     z-index: 6;
@@ -97,4 +108,5 @@
     align-self: stretch;
     -webkit-app-region: drag;
   }
+  /* The two-row macOS variant (.two, .lights, .break) is styled by styles/mac.css, a lazy chunk. */
 </style>

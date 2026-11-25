@@ -555,6 +555,8 @@ bool DrawsOwnCaptionButtons() { return true; }
 
 int SystemButtonsInset() { return 0; }
 
+window::TitleDoubleClick SystemTitleDoubleClick() { return window::TitleDoubleClick::kZoom; }
+
 uint32_t CurrentEventModifiers() {
   // GetKeyState reflects the keyboard as of the message being handled.
   uint32_t flags = 0;

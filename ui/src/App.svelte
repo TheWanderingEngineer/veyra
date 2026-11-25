@@ -34,7 +34,7 @@
   aria-label={ui.private ? 'Browser sidebar, private window' : 'Browser sidebar'}
   style:--inset="{ui.layout.inset}px"
 >
-  {#if ui.private}
+  {#snippet privateLabel()}
     <!-- INC-003: always-visible private label (the tint alone is not enough). -->
     <p class="private-label" title="Private window: history, cookies and site data are not saved">
       <svg class="icon" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
@@ -45,8 +45,11 @@
       </svg>
       Private window
     </p>
-  {/if}
+  {/snippet}
+  <!-- On top, except where the OS window buttons (macOS traffic lights, layout inset) sit level with the nav row. -->
+  {#if ui.private && !ui.layout.inset}{@render privateLabel()}{/if}
   <NavBar />
+  {#if ui.private && ui.layout.inset}{@render privateLabel()}{/if}
   {#if Chrome}<Chrome />{/if}
   <UpdatePrompt />
   <AddressBar />

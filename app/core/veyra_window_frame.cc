@@ -203,6 +203,16 @@ void VeyraWindow::BuildChromeLayout() {
   row.cross_axis_alignment = CEF_AXIS_ALIGNMENT_STRETCH;
   CefRefPtr<CefBoxLayout> strip_layout = title_strip_->SetToBoxLayout(row);
   CefRefPtr<CefButtonDelegate> delegate = new CaptionButtonDelegate(window_id_);
+  if (platform::SystemButtonsInset() > 0) {
+    // macOS: room for the traffic lights next to a narrow sidebar
+    // (UpdateStripLead sizes it; zero wide otherwise).
+    strip_lead_ = CefLabelButton::CreateLabelButton(delegate, CefString());
+    strip_lead_->SetEnabled(false);
+    strip_lead_->SetFocusable(false);
+    strip_lead_->SetInkDropEnabled(false);
+    title_strip_->AddChildView(strip_lead_);
+    strip_layout->SetFlexForView(strip_lead_, 0);
+  }
   strip_title_ = CefLabelButton::CreateLabelButton(delegate, CefString());
   strip_title_->SetFontList(kTitleFont);
   strip_title_->SetHorizontalAlignment(CEF_HORIZONTAL_ALIGNMENT_LEFT);
@@ -289,8 +299,9 @@ bool VeyraWindow::WithStandardWindowButtons(CefRefPtr<CefWindow> window) {
 bool VeyraWindow::GetTitlebarHeight(CefRefPtr<CefWindow> window,
                                     float* titlebar_height) {
   if (!platform::UseFramelessCefWindow()) return false;
-  // macOS: traffic lights centered in the sidebar's top row (36 DIP).
-  *titlebar_height = 36.0f;
+  // macOS: the traffic lights' centers at half of this, level with the
+  // sidebar's Back / Forward / Reload.
+  *titlebar_height = static_cast<float>(window::kMacTitlebarHeight);
   return true;
 }
 
@@ -320,14 +331,31 @@ void VeyraWindow::ApplySidebarLayout() {
   if (!window_ || !ui_view_) return;
   // The sidebar's preferred width changed: let the box layout ask again.
   ui_view_->InvalidateLayout();
+  UpdateStripLead();
   window_->Layout();
   OnTabAreaLayoutChanged();
   PushLayout();
 }
 
+void VeyraWindow::UpdateStripLead() {
+  if (!strip_lead_ || !window_ || !ui_view_) return;
+  const bool fullscreen = fullscreen_ || window_->IsFullscreen();
+  const int sidebar = ui_view_->IsVisible() ? SidebarLayoutWidth() : 0;
+  const int lead = window::StripLeadForButtons(platform::SystemButtonsInset(), sidebar, fullscreen);
+  if (lead == strip_lead_dip_) return;
+  strip_lead_dip_ = lead;
+  const CefSize size(lead, window::kStripHeight);
+  strip_lead_->SetMinimumSize(size);
+  strip_lead_->SetMaximumSize(size);
+  strip_lead_->SetVisible(lead > 0);
+  title_strip_->InvalidateLayout();
+  title_strip_->Layout();
+}
+
 void VeyraWindow::ApplyStripVisibility() {
   if (!title_strip_ || !window_) return;
   ApplyBookmarksBarVisibility();  // Hidden in full screen too.
+  UpdateStripLead();
   const bool visible = !fullscreen_ && !window_->IsFullscreen();
   if (title_strip_->IsVisible() == visible) return;
   title_strip_->SetVisible(visible);
@@ -564,7 +592,9 @@ void VeyraWindow::PushLayout() {
   data->SetBool("peek", sidebar_peek_);
   data->SetBool("expandOnHover", expand_on_hover_);
   data->SetInt("width", sidebar_width_);
-  data->SetInt("inset", platform::SystemButtonsInset());
+  // The traffic lights' room (macOS; none in full screen, where they hide).
+  data->SetInt("inset", window::SidebarButtonsInset(platform::SystemButtonsInset(),
+                                                    window_ && window_->IsFullscreen()));
   PushEvent("layout", data);
 }
 
