@@ -4,6 +4,8 @@
   // settings. Changes go through shields.setSite (docs/bridge/shields.md); the button keeps the returned state.
   import { onMount } from 'svelte';
   import { dismissible } from '../../lib/dismiss';
+  import Select from '../../lib/controls/Select.svelte';
+  import Switch from '../../lib/controls/Switch.svelte';
   import { call, send } from '../../lib/store.svelte';
   import { parseTab, type Level, type SiteLevel, type TabShields } from './model';
 
@@ -53,10 +55,17 @@
     }
   }
 
-  async function setLevel(select: HTMLSelectElement): Promise<void> {
-    // No automatic reload: arrow keys on a closed <select> fire a change per step.
-    if (await set({ level: select.value as SiteLevel })) needsReload = true;
-    else select.value = data.siteLevel;
+  const levels: { value: SiteLevel; label: string }[] = $derived([
+    { value: 'default', label: `Default (${NAMES[data.globalLevel]})` },
+    { value: 'standard', label: 'Standard' },
+    { value: 'aggressive', label: 'Aggressive' },
+  ]);
+
+  /** False (the Select shows the site's level again) when it failed. No automatic reload: the reload button. */
+  async function setLevel(level: SiteLevel): Promise<boolean> {
+    const ok = await set({ level });
+    if (ok) needsReload = true;
+    return ok;
   }
 
   function reload(): void {
@@ -74,7 +83,7 @@
   <h2 id="shields-host" title={data.host}>{data.host}</h2>
   <label class="line">
     <span>Shields for this site</span>
-    <input class="switch" type="checkbox" role="switch" checked={data.siteEnabled} disabled={busy} onchange={(e) => toggle(e.currentTarget)} />
+    <Switch small checked={data.siteEnabled} disabled={busy} onchange={(e) => toggle(e.currentTarget)} />
   </label>
   <p class="count" aria-live="polite">
     {#if data.level === 'off'}
@@ -83,14 +92,10 @@
       <strong>{data.blocked}</strong> blocked on this page
     {/if}
   </p>
-  <label class="line">
-    <span>Level</span>
-    <select disabled={busy || !data.siteEnabled} onchange={(e) => setLevel(e.currentTarget)}>
-      <option value="default" selected={data.siteLevel === 'default'}>Default ({NAMES[data.globalLevel]})</option>
-      <option value="standard" selected={data.siteLevel === 'standard'}>Standard</option>
-      <option value="aggressive" selected={data.siteLevel === 'aggressive'}>Aggressive</option>
-    </select>
-  </label>
+  <div class="line">
+    <span id="shields-level">Level</span>
+    <Select small labelledby="shields-level" value={data.siteLevel} options={levels} disabled={busy || !data.siteEnabled} onchange={setLevel} />
+  </div>
   {#if needsReload}
     <button type="button" class="link" onclick={reload}>Reload the page to apply</button>
   {/if}
@@ -110,8 +115,8 @@
     right: var(--space-2);
     left: var(--space-2);
     display: grid;
-    /* minmax(0, ...): children shrink to the panel instead of growing it past its edges (a long <select> option
-       or button label in the narrow sidebar). */
+    /* minmax(0, ...): children shrink to the panel instead of growing it past its edges (a long option or
+       button label in the narrow sidebar). */
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-2);
     max-width: 320px;
@@ -156,21 +161,6 @@
   .warn {
     color: var(--warning);
   }
-  select {
-    flex: 0 1 auto;
-    min-width: 0;
-    max-width: 100%;
-    text-overflow: ellipsis;
-    height: 26px;
-    padding: 0 var(--space-1);
-    border: var(--border-w) solid var(--border-strong);
-    border-radius: var(--radius-md);
-    background: var(--surface);
-    font-size: var(--text-sm);
-  }
-  select:disabled {
-    color: var(--text-disabled);
-  }
   button {
     min-height: 26px;
     padding: var(--space-1) var(--space-2);
@@ -190,37 +180,5 @@
   }
   .link {
     color: var(--accent);
-  }
-  .switch {
-    appearance: none;
-    position: relative;
-    flex: none;
-    width: 32px;
-    height: 18px;
-    margin: 0;
-    border-radius: var(--radius-full);
-    background: var(--border-strong);
-    transition: background-color var(--motion-micro) var(--ease-standard);
-  }
-  .switch::after {
-    content: '';
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    background: var(--surface);
-    box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
-    transition: transform var(--motion-standard) var(--ease-standard);
-  }
-  .switch:checked {
-    background: var(--accent);
-  }
-  .switch:checked::after {
-    transform: translateX(14px);
-  }
-  .switch:disabled {
-    opacity: 0.5;
   }
 </style>

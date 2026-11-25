@@ -3,6 +3,8 @@
   // suggestions (normal and private windows), and every engine with its keyword, custom engines included. Lazily
   // loaded (sections.ts); Settings.svelte draws the <section> and its heading; search.changed arrives through
   // onPageEvent. Data layer: ./searchApi.ts.
+  import Select from '../../lib/controls/Select.svelte';
+  import Switch from '../../lib/controls/Switch.svelte';
   import { onMount } from 'svelte';
   import type { SectionProps } from './sections';
   import { onPageEvent } from './api';
@@ -161,9 +163,12 @@
         <label class="label" for="engine-select">Search engine</label>
         <span class="hint">Used for searches from the address bar and the new tab page.</span>
       </div>
-      <select id="engine-select" onchange={(e) => apply(search.setDefault(e.currentTarget.value), 'Could not change the search engine')}>
-        {#each [...general, ...sites, ...custom] as en (en.id)}<option value={en.id} selected={en.id === s.defaultId}>{en.name}</option>{/each}
-      </select>
+      <Select
+        id="engine-select"
+        value={s.defaultId}
+        options={[...general, ...sites, ...custom].map((en) => ({ value: en.id, label: en.name }))}
+        onchange={(id) => apply(search.setDefault(id), 'Could not change the search engine')}
+      />
     </div>
     <label class="row" id="search-suggest">
       <span class="text">
@@ -177,14 +182,14 @@
           {/if}
         </span>
       </span>
-      <input class="switch" type="checkbox" role="switch" checked={s.suggest.enabled} onchange={(e) => apply(search.setSuggest({ enabled: e.currentTarget.checked }), 'Could not change the setting')} />
+      <Switch checked={s.suggest.enabled} onchange={(e) => apply(search.setSuggest({ enabled: e.currentTarget.checked }), 'Could not change the setting')} />
     </label>
     <label class="row" id="search-suggest-private">
       <span class="text">
         <span class="label">Search suggestions in private windows</span>
         <span class="hint">Off unless you turn it on here.</span>
       </span>
-      <input class="switch" type="checkbox" role="switch" checked={s.suggest.private} onchange={(e) => apply(search.setSuggest({ private: e.currentTarget.checked }), 'Could not change the setting')} />
+      <Switch checked={s.suggest.private} onchange={(e) => apply(search.setSuggest({ private: e.currentTarget.checked }), 'Could not change the setting')} />
     </label>
   </div>
 

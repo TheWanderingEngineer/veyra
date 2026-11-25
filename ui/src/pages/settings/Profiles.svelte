@@ -2,6 +2,7 @@
   // Profiles section of veyra://settings/#profiles (PRF-001..003, PRF-007), a lazy chunk (sections.ts).
   // Rename, color, avatar (initials or one emoji), reorder, open, delete with a confirmation, add, and the startup
   // picker switch. Changes apply immediately (UI-020). Contract: docs/bridge/profiles.md.
+  import Switch from '../../lib/controls/Switch.svelte';
   import { onMount, tick } from 'svelte';
   import type { SectionProps } from './sections';
   import './dialog.css';
@@ -265,11 +266,8 @@
         <label class="label" for="profile-picker">Show profile picker at startup</label>
         <span class="hint">Choose which profile to open each time Veyra starts.</span>
       </div>
-      <input
+      <Switch
         id="profile-picker"
-        class="switch"
-        type="checkbox"
-        role="switch"
         checked={list.pickerAtStartup}
         onchange={(e) => run('profiles.setPickerAtStartup', { enabled: e.currentTarget.checked }, 'Could not change the setting')}
       />

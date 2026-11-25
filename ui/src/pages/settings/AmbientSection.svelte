@@ -8,6 +8,9 @@
   import { api, onPageEvent } from './api';
   import { parseLibrary, parseSettings, type AmbientSettings, type Library } from '../../components/ambient/model';
   import StatePanel from '../../components/feedback/StatePanel.svelte';
+  import Select from '../../lib/controls/Select.svelte';
+  import Slider from '../../lib/controls/Slider.svelte';
+  import Switch from '../../lib/controls/Switch.svelte';
 
   let { say, show }: SectionProps = $props();
 
@@ -75,6 +78,18 @@
   const seconds = (ms: number) => (ms === 0 ? 'Off' : `${ms / 1000} s`);
   const minutes = (sec: number) => (sec < 60 ? `${sec} s` : `${sec / 60} min`);
   const names = (ids: string[]) => ids.map((id) => lib.sounds.find((x) => x.id === id)?.name ?? id).join(', ');
+  /** The choices, plus the current value when it is none of them (set elsewhere). */
+  const choices = (list: number[], cur: number, label: (n: number) => string) =>
+    (list.includes(cur) ? list : [...list, cur]).map((n) => ({ value: n, label: label(n) }));
+  const mixes = $derived([
+    ...lib.presets.map((p) => ({ value: p.id, label: p.name, group: 'Presets' })),
+    ...lib.mixes.map((m) => ({ value: `mix:${m.id}`, label: m.name, group: 'Your mixes' })),
+  ]);
+  const DUCK: { value: AmbientSettings['duckMode']; label: string }[] = [
+    { value: 'duck', label: 'Lower the volume' },
+    { value: 'pause', label: 'Pause' },
+    { value: 'ignore', label: 'Keep playing' },
+  ];
 </script>
 
 {#if failed}
@@ -91,7 +106,7 @@
             <label class="label" for="amb-button">Show the ambient button in the sidebar</label>
             <span class="hint">Click it to play or pause; right-click it or use its arrow for the mixer. The command palette always has "Play or pause ambient sounds".</span>
           </div>
-          <input id="amb-button" class="switch" type="checkbox" role="switch" checked={v.showButton} onchange={(e) => update({ showButton: e.currentTarget.checked })} />
+          <Switch id="amb-button" checked={v.showButton} onchange={(e) => update({ showButton: e.currentTarget.checked })} />
         </div>
       {/if}
       {#if show('ambient-default')}
@@ -100,16 +115,7 @@
             <label class="label" for="amb-default">Default mix</label>
             <span class="hint">Plays the first time you start ambient sounds, and when Veyra starts if that is on.</span>
           </div>
-          <select id="amb-default" onchange={(e) => update({ defaultMix: e.currentTarget.value })}>
-            <optgroup label="Presets">
-              {#each lib.presets as p (p.id)}<option value={p.id} selected={v.defaultMix === p.id}>{p.name}</option>{/each}
-            </optgroup>
-            {#if lib.mixes.length}
-              <optgroup label="Your mixes">
-                {#each lib.mixes as m (m.id)}<option value="mix:{m.id}" selected={v.defaultMix === `mix:${m.id}`}>{m.name}</option>{/each}
-              </optgroup>
-            {/if}
-          </select>
+          <Select id="amb-default" value={v.defaultMix} options={mixes} onchange={(m) => update({ defaultMix: m })} />
         </div>
       {/if}
       {#if show('ambient-launch')}
@@ -118,7 +124,7 @@
             <label class="label" for="amb-launch">Play when Veyra starts</label>
             <span class="hint">Starts the default mix with the first window.</span>
           </div>
-          <input id="amb-launch" class="switch" type="checkbox" role="switch" checked={v.startOnLaunch} onchange={(e) => update({ startOnLaunch: e.currentTarget.checked })} />
+          <Switch id="amb-launch" checked={v.startOnLaunch} onchange={(e) => update({ startOnLaunch: e.currentTarget.checked })} />
         </div>
       {/if}
     </div>
@@ -132,11 +138,7 @@
           <label class="label" for="amb-duck">While a video, call or other page sound plays</label>
           <span class="hint">Muted tabs do not count. The sound comes back gently when the tab is quiet again.</span>
         </div>
-        <select id="amb-duck" onchange={(e) => update({ duckMode: e.currentTarget.value as AmbientSettings['duckMode'] })}>
-          <option value="duck" selected={v.duckMode === 'duck'}>Lower the volume</option>
-          <option value="pause" selected={v.duckMode === 'pause'}>Pause</option>
-          <option value="ignore" selected={v.duckMode === 'ignore'}>Keep playing</option>
-        </select>
+        <Select id="amb-duck" value={v.duckMode} options={DUCK} onchange={(m) => update({ duckMode: m })} />
       </div>
       <div class="row">
         <div class="text">
@@ -144,14 +146,12 @@
           <span class="hint">Of the mix's volume, while the tab plays.</span>
         </div>
         <div class="range">
-          <input
+          <Slider
             id="amb-level"
-            type="range"
-            min="0"
-            max="80"
-            step="5"
+            min={0}
+            max={80}
+            step={5}
             value={v.duckLevel}
-            style:--v={v.duckLevel / 80}
             disabled={v.duckMode !== 'duck'}
             onchange={(e) => update({ duckLevel: e.currentTarget.valueAsNumber })}
           />
@@ -166,27 +166,18 @@
     <div class="card" id="ambient-fades">
       <div class="row">
         <div class="text"><label class="label" for="amb-fade-in">Fade in when playing</label></div>
-        <select id="amb-fade-in" onchange={(e) => update({ fadeInMs: Number(e.currentTarget.value) })}>
-          {#each FADES as ms (ms)}<option value={ms} selected={v.fadeInMs === ms}>{seconds(ms)}</option>{/each}
-          {#if !FADES.includes(v.fadeInMs)}<option value={v.fadeInMs} selected>{seconds(v.fadeInMs)}</option>{/if}
-        </select>
+        <Select id="amb-fade-in" value={v.fadeInMs} options={choices(FADES, v.fadeInMs, seconds)} onchange={(ms) => update({ fadeInMs: ms })} />
       </div>
       <div class="row">
         <div class="text"><label class="label" for="amb-fade-out">Fade out when pausing</label></div>
-        <select id="amb-fade-out" onchange={(e) => update({ fadeOutMs: Number(e.currentTarget.value) })}>
-          {#each FADES as ms (ms)}<option value={ms} selected={v.fadeOutMs === ms}>{seconds(ms)}</option>{/each}
-          {#if !FADES.includes(v.fadeOutMs)}<option value={v.fadeOutMs} selected>{seconds(v.fadeOutMs)}</option>{/if}
-        </select>
+        <Select id="amb-fade-out" value={v.fadeOutMs} options={choices(FADES, v.fadeOutMs, seconds)} onchange={(ms) => update({ fadeOutMs: ms })} />
       </div>
       <div class="row">
         <div class="text">
           <label class="label" for="amb-timer-fade">Sleep timer fade-out</label>
           <span class="hint">How long the sound fades before the sleep timer stops it.</span>
         </div>
-        <select id="amb-timer-fade" onchange={(e) => update({ timerFadeSec: Number(e.currentTarget.value) })}>
-          {#each TIMER_FADES as sec (sec)}<option value={sec} selected={v.timerFadeSec === sec}>{minutes(sec)}</option>{/each}
-          {#if !TIMER_FADES.includes(v.timerFadeSec)}<option value={v.timerFadeSec} selected>{minutes(v.timerFadeSec)}</option>{/if}
-        </select>
+        <Select id="amb-timer-fade" value={v.timerFadeSec} options={choices(TIMER_FADES, v.timerFadeSec, minutes)} onchange={(sec) => update({ timerFadeSec: sec })} />
       </div>
     </div>
   {/if}
@@ -239,38 +230,6 @@
     align-items: center;
     gap: var(--space-3);
     width: 220px;
-  }
-  .range input {
-    flex: 1;
-    height: 18px;
-    margin: 0;
-    background: transparent;
-    appearance: none;
-  }
-  .range input::-webkit-slider-runnable-track {
-    height: 4px;
-    border-radius: var(--radius-full);
-    background: linear-gradient(to right, var(--accent) calc(var(--v) * 100%), var(--border-strong) 0);
-  }
-  .range input::-webkit-slider-thumb {
-    width: 16px;
-    height: 16px;
-    margin-top: -6px;
-    border-radius: 50%;
-    background: var(--surface);
-    box-shadow:
-      0 0 0 var(--border-w) var(--border-strong),
-      0 1px 3px rgb(0 0 0 / 0.25);
-    appearance: none;
-  }
-  .range input:disabled {
-    opacity: 0.45;
-  }
-  .range input:focus-visible {
-    outline: none;
-  }
-  .range input:focus-visible::-webkit-slider-thumb {
-    box-shadow: 0 0 0 var(--focus-w) var(--focus-ring);
   }
   output {
     width: 40px;
