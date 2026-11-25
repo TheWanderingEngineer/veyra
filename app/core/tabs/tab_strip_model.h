@@ -10,7 +10,7 @@
 // Every operation keeps them; indices are positions in the whole list
 // (pinned tabs included) and are clamped, never rejected.
 //
-// Covers: TAB-001, TAB-006, PIN-001, GRP-001, GRP-002, GRP-003, GRP-005, VT-003
+// Covers: TAB-001, TAB-006, TAB-014 (tab names), PIN-001, GRP-001, GRP-002, GRP-003, GRP-005, VT-003
 
 #pragma once
 
@@ -44,6 +44,19 @@ bool IsValidGroupColor(std::string_view color);
 std::string SanitizeGroupTitle(std::string_view title);
 // Duplicate detection key: the URL without its #fragment.
 std::string DuplicateKey(std::string_view url);
+
+// TAB-014: a tab's custom name (the user renamed it). Longer names (in
+// Unicode code points) are cut; the sidebar's field stops at the same length.
+inline constexpr size_t kMaxTabNameChars = 100;
+// Control characters removed (newlines and tabs become spaces), whitespace
+// trimmed, capped at kMaxTabNameChars code points without cutting a UTF-8
+// sequence. Empty: not renamed (the tab shows its page title).
+std::string SanitizeTabName(std::string_view name);
+// What Veyra shows for a tab: its custom name if it has one, else |title|.
+inline const std::string& TabDisplayTitle(const std::string& custom_name,
+                                          const std::string& title) {
+  return custom_name.empty() ? title : custom_name;
+}
 
 struct TabGroup {
   int id = 0;

@@ -14,7 +14,8 @@
 //  - closed_items/closed_tabs: the recently-closed list (replaced per save).
 //  - settings/startup_pages: startup mode (STR-001).
 // Covers: SES-001, SES-002, SES-003, STR-001, PIN-002, GRP-001, MEM-006,
-// WIN-004 (window placement, schema v3), SES-007 (crash loops, schema v4)
+// WIN-004 (window placement, schema v3), SES-007 (crash loops, schema v4),
+// TAB-014 (tab names, schema v5)
 
 #pragma once
 

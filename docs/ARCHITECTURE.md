@@ -81,7 +81,13 @@ On macOS the helper processes are the standard CEF helper app bundles inside `Ve
   are per-profile prefs (`window.sidebar*`). Ctrl+Shift+E still hides the whole sidebar; Ctrl+Shift+, collapses /
   expands it (`tabPanel.toggle`). All geometry for native windows is client-relative pixels at the window's own
   scale (PLT-007). CEF-free math: `app/core/window_layout.{h,cc}`; the rest: `app/core/veyra_window_frame.cc`;
-  `--veyra-window-test` + `tests/window/window_e2e.ps1` check it end to end.
+  `--veyra-window-test` + `tests/window/window_e2e.ps1` check it end to end. Page (HTML element) full screen
+  (`CefDisplayHandler::OnFullscreenModeChange`, WIN-005): the window goes full screen on its monitor with the sidebar,
+  strip, bookmarks and notice bars hidden; Esc, F11, another tab or the address field leave it and the window state
+  comes back. Chromium takes a Chrome-style tab's own window "full screen" as if it were top-level (monitor rectangle
+  on entry, its old screen rectangle on exit, both read as container coordinates), so the window puts the tab window
+  back in place after every change (`RelayoutTabWindowsSoon`). While minimized the tab area is not laid out (Views
+  gives it 0 x 0): the page keeps its size. `--veyra-fullscreen-test` (run by `window_e2e.ps1`) checks both.
 - **Page basics (CTX-001/002, DND-001/002, UI-032):** tabs show Chromium's own native context menu, JavaScript
   dialogs (tab-modal, inside the tab), file choosers, spell checking (Windows Spell Checking API) and drop handling.
   Because tabs are CEF browsers in native child windows rather than tabs of a Chrome window, Veyra edits the menu
@@ -93,7 +99,7 @@ On macOS the helper processes are the standard CEF helper app bundles inside `Ve
   `app/core/veyra_window_page.cc`; `--veyra-basics-test` + `tests/basics/basics_e2e.ps1` check it end to end.
 - **Hidden helper browsers (AMB-006):** a feature may own a browser that is no tab. The ambient player's YouTube
   sources play in one (`app/features/ambient/youtube_host.{h,cc}`): Alloy style, a native child of a window that is
-  never shown, its own in-memory request context, every popup / navigation / download / permission refused. Two core
+  never shown (`youtube_host_window.cc` on Windows, `youtube_host_window_mac.mm` on macOS), its own in-memory request context, every popup / navigation / download / permission refused. Two core
   hooks serve such browsers: `FeatureHost::RequestHandlers()` (the profile's chained resource request handlers, so
   Shields and the referrer cap apply to it as to tabs) and `BackgroundBrowserOpened/Closed` (`app/core/veyra_app.h`:
   the app quits only after it has closed, with a 4 s limit). Details: `docs/bridge/ambient.md`.
@@ -102,7 +108,9 @@ On macOS the helper processes are the standard CEF helper app bundles inside `Ve
   `Feature::OnCue`) and the sidebar's `sounds.play` (clicks, menus via `ui/src/lib/dismiss.ts`, error toasts), decides
   and rate limits them on the UI thread (CEF-free `core/sfx_model`, `core/sfx_gate`) and synthesizes them natively
   (`core/sfx_synth`, the ambient player's DSP blocks) on an audio thread with its own low-latency WASAPI stream and
-  audio session (`core/sfx_player`, `core/sfx_output_*`), separate from the ambient player's. Details:
+  audio session (`core/sfx_player`, `core/sfx_output_*`), separate from the ambient player's. On macOS both players
+  use a CoreAudio AUHAL output unit through `app/services/audio/coreaudio_output.h` (a lock-free ring between the
+  player's thread and the device callback, `app/services/audio/stereo_ring.h`). Details:
   `docs/bridge/sounds.md`; tests: `tests/unit/sounds_*`, `tests/sounds/sounds_e2e.ps1`.
 - `--veyra-alloy-tabs` switches tabs to Alloy style (test builds only; permission requests are then auto-denied).
 - **Test code (SEC-003, audit F7):** the self-tests (`*_selftest.cc`), the loopback fixture server (`app/core/test_fixtures.cc`), synthetic input (`app/platform/*/page_test_*`, `WindowFrame::*ForTest`) and every `--veyra-*-test` / test helper switch are compiled only with `VEYRA_TEST_HOOKS` (`win-x64-dev`, `*-debug`); release builds contain none of them (`tests/security/check_test_code.ps1`).

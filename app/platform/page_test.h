@@ -65,6 +65,16 @@ CefPoint ClientToScreenPx(CefWindowHandle window, const CefPoint& client_px);
 // |window| (one of this process's own windows, e.g. a menu or dialog).
 void PostKeyToOwnWindow(CefWindowHandle window, int key);
 
+// The rectangle (screen pixels) of the monitor |window| is on; empty where
+// not implemented.
+CefRect MonitorRectPx(CefWindowHandle window);
+
+// Minimizes (|minimized|) or restores one of this process's own top-level
+// windows through the OS directly, as the taskbar or another app does
+// (Windows: ShowWindow SW_MINIMIZE / SW_RESTORE), not through Views. False
+// where not implemented or not this process's window.
+bool SetOwnWindowMinimized(CefWindowHandle window, bool minimized);
+
 // This process's explicit AppUserModelID (empty if none was set).
 std::string ProcessAppUserModelId();
 

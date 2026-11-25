@@ -5,7 +5,7 @@
 // A pinned tab (PIN-001) gets its own, shorter menu: it lives in the tile grid, outside the list order and the
 // groups, and the bulk "close" commands never close pinned tabs. So no "New tab below", no group entries and no
 // "Close other tabs / tabs below / duplicate tabs" there. Entries that would do nothing are disabled, not hidden,
-// so the menu keeps its shape.
+// so the menu keeps its shape. "Reset name" (TAB-014) is there only for a renamed tab, like "Remove from group".
 
 /** The group menu's "Delete group" (GRP-005) asks first when it would close more than this many tabs. */
 export const DELETE_ASK_ABOVE = 3;
@@ -19,6 +19,8 @@ export type TabAction =
   | 'newBelow'
   | 'reload'
   | 'duplicate'
+  | 'rename'
+  | 'resetName'
   | 'pin'
   | 'mute'
   | 'newGroup'
@@ -48,6 +50,8 @@ export interface MenuTab {
   muted: boolean;
   sleeping: boolean;
   group: number | null;
+  /** TAB-014: has a custom name. */
+  renamed?: boolean;
 }
 
 /** The page's favorites state from bookmarks.lookup; null while unknown. */
@@ -93,6 +97,7 @@ export function tabMenu(
   const common = {
     reload: { action: 'reload', label: 'Reload' },
     duplicate: { action: 'duplicate', label: 'Duplicate' },
+    rename: { action: 'rename', label: 'Rename tab…' },
     pin: { action: 'pin', label: t.pinned ? 'Unpin' : 'Pin' },
     mute: { action: 'mute', label: t.muted ? 'Unmute tab' : 'Mute tab' },
     move: { action: 'moveToNewWindow', label: 'Move to new window', disabled: single },
@@ -101,11 +106,14 @@ export function tabMenu(
     copy: { action: 'copyLink', label: 'Copy link', disabled: !t.url },
     close: { action: 'close', label: 'Close' },
   } satisfies Record<string, TabMenuEntry>;
+  // TAB-014: after "Rename tab…", only while the tab has a name.
+  const named: TabMenuEntry[] = [common.rename, ...(t.renamed ? [{ action: 'resetName', label: 'Reset name' } as const] : [])];
 
   if (t.pinned) {
     return [
       common.reload,
       common.duplicate,
+      ...named,
       common.pin,
       common.mute,
       null,
@@ -125,6 +133,7 @@ export function tabMenu(
     { action: 'newBelow', label: 'New tab below' },
     common.reload,
     common.duplicate,
+    ...named,
     common.pin,
     common.mute,
     null,

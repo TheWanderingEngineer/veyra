@@ -74,7 +74,9 @@
     if (!bookmarkable) return void showList();
     let added = false;
     if (!item) {
-      const title = ui.tabs.find((t) => t.id === ui.activeId)?.title ?? '';
+      // The page's own title, not a tab name the user gave it (TAB-014).
+      const tab = ui.tabs.find((t) => t.id === ui.activeId);
+      const title = tab?.pageTitle ?? tab?.title ?? '';
       // No parentId: the browser picks the default folder (the favorites bar while it is shown, TB-004).
       if (!(await call('bookmarks.add', { url, title }).then(() => true, () => false))) return;
       added = true;

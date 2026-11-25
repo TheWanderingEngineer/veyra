@@ -107,6 +107,7 @@ palette id (`docs/bridge/session.md`).
 | `tabs.pin` | `{id, pinned: boolean}` | Pin: leaves its group, goes to the end of the pinned tiles. Unpin: first position after them. |
 | `tabs.mute` | `{id, muted: boolean}` | `CefBrowserHost::SetAudioMuted`. A placeholder tab is muted once it loads. `409` if the state did not change. |
 | `tabs.reload` | `{id}` | Reloads it; a placeholder (`sleeping`) loads in the background. |
+| `tabs.rename` | `{id, name: string ≤ 1024 bytes}` | TAB-014: gives the tab a name shown instead of its page title (`tabs[].title`, the window title and taskbar, the command palette's tab list, recently closed, the saved session). Control characters removed (newlines and tabs become spaces), trimmed, cut at 100 characters; `""` goes back to the page title. Kept across navigation, sleep, pin/unpin, group changes, moves to another window and restarts (private windows: until the window closes). History and new bookmarks keep the page's own title. Unknown tab: `404`; `name` missing or not a string: `400`. |
 | `tabs.duplicate` | `{id}` | Opens the same URL right below it (same group; pinned for a pinned tab) and activates it. Back/forward history is not copied (CEF cannot clone it). `409` if not possible. |
 | `tabs.newBelow` | `{id}` | New tab page right below it, in its group, activated, then `focusAddress`. |
 | `tabs.move` | `{id, index, group?: id \| 0 \| null, pinned?: boolean}` | Drag and drop: `pinned` first pins/unpins, then the tab moves to `index` as a member of `group` (absent/0/null: none; an unknown group: `404`; ignored for pinned tabs). |
@@ -191,7 +192,9 @@ resubscribe in v1, so reload the page if the subscription is ever lost.
 |---|---|
 | `tabs` | Tabs of **this window**, in display order. |
 | `tabs[].id` | Stable for the tab's lifetime, unique in the window, a safe integer. Never reuse an id within a session. The UI uses it as the list key, so a reused id would reuse a row. |
-| `tabs[].title` | Page title. While a new page loads, send what Chromium shows (usually the URL or host). Empty string makes the UI fall back to the host, then `New Tab`. |
+| `tabs[].title` | What to show for the tab: its name if the user renamed it (`tabs.rename`, TAB-014), else the page title. While a new page loads, send what Chromium shows (usually the URL or host). Empty string makes the UI fall back to the host, then `New Tab`. |
+| `tabs[].renamed` | Optional, default `false` (TAB-014): `title` is a name the user gave the tab. The row's tooltip says so ("Renamed · page: …") and the tab menu offers "Reset name". |
+| `tabs[].pageTitle` | Optional, default `title`: the page's own title (differs from `title` only for a renamed tab). The name field's placeholder; new bookmarks use it. |
 | `tabs[].url` | The tab's visible URL, used for the letter placeholder and tooltip. |
 | `tabs[].loading` | Shows the spinner in place of the favicon. |
 | `tabs[].favicon` | `data:image/...` URL (PNG, ICO, SVG, WebP, ...), or `null`. Anything else is ignored. CSP allows `img-src 'self' data:` only, so the favicon bytes must be inlined. Keep them small (16 or 32 px). Send `null` until it is available. |

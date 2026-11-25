@@ -91,10 +91,30 @@ open -n out/mac-arm64-dev/app/Release/Veyra.app --args \
   area of the Views window; only the active tab's view is shown; new tab, navigate (address field), back/forward,
   switch, close, window resize, DevTools, zoom, the error page and a crashed tab's page all work
   (`--veyra-self-test`: every step PASS, `find` reports info only).
-- Unit tests: all 620 pass (`ctest`).
+- Unit tests: all 626 pass (`ctest`).
+- Ambient sounds and UI sound effects (2026-11-26): both play through CoreAudio (`app/services/audio/coreaudio_output.h`,
+  an AUHAL output unit per player, started only while it plays); the YouTube sources play in a hidden `NSWindow`
+  (`app/features/ambient/youtube_host_window_mac.mm`). Settings shows both as available. Details and measurements:
+  `docs/bridge/ambient.md`, `docs/bridge/sounds.md`. Not tried by hand: switching the output device while playing.
+  Sound effects ignore `quietWhenBusy` on macOS (no busy detection yet).
 - Smaller platform pieces: memory-pressure notifications (dispatch source), system dark mode for the "system"
   theme, reduced motion, key-window and mouse-button queries, the Chromium singleton check that keeps a second
   instance from cleaning files under a running one (`SingletonLock`).
+
+## Audio tests on macOS
+
+The `.ps1` wrappers are Windows-only; the in-app self-tests and the CDP script run directly (fresh profile each time,
+`--veyra-user-data-dir=/tmp/<new folder> --use-mock-keychain`; results are the `AMBTEST` / `AMBYTTEST` lines of
+`veyra_debug.log`):
+
+| Check | Switches / command |
+|---|---|
+| Ambient player, silent | `--veyra-ambient-test --veyra-ambient-null-sink --autoplay-policy=no-user-gesture-required --disable-backgrounding-occluded-windows` |
+| Ambient on the real device, fed silence (CPU, memory) | `--veyra-ambient-test=measure --veyra-ambient-silent-device` |
+| YouTube sources (network) | `--veyra-ambient-yt-test --veyra-ambient-null-sink --veyra-test-remote-debugging-port=<port>`; add `--disable-audio-output` (Chromium) to keep the video silent |
+| Sound effects | `--veyra-test-remote-debugging-port=<port> --veyra-sounds-null-sink --veyra-ambient-null-sink --disable-backgrounding-occluded-windows --veyra-start-url=veyra://settings/#sounds`, then `node tests/sounds/sounds_cdp.mjs <port> ""` |
+
+`--veyra-sounds-silent-device` / `--veyra-ambient-silent-device` use the real output fed only silence.
 
 ## Not done yet
 
@@ -104,7 +124,6 @@ open -n out/mac-arm64-dev/app/Release/Veyra.app --args \
 | Moving a live tab to another window (TAB-002) | Tab is reopened by URL | `CanReparentTabWindows()` false |
 | Window frame polish (WIN-002/003, OSW-001) | Frameless window with traffic lights; no frame code | Window dragging over the title strip / sidebar regions, traffic-light placement and full-screen behaviour not checked by hand |
 | Press watching for menus (history menu, popovers) | Not implemented (`WatchOutsidePresses` no-op) | Sidebar menus do not close on a click into the page |
-| Ambient player and UI sound effects audio | Not built | No CoreAudio output (`sfx_output_device.cc`, `ambient/core/audio_sink_device.cc` non-Windows branches): the features report "not available on this platform yet", which the UI handles |
 | Updates (UPD-003) | Off (`UpdaterSupported()` false) | Sparkle 2, ADR-0004 |
 | Default browser (ONB-002/003) | Reports "not supported" | Launch Services |
 | Offline indicator (UI-042) | Stub | `nw_path_monitor` |

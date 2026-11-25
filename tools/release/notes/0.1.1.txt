@@ -1,0 +1,18 @@
+Changes
+- Rename tabs: right-click a tab -> "Rename tab...", F2, or double-click its title; "Reset name" restores the page title.
+- Video full screen now covers the whole screen (sidebar hidden) and the page returns exactly as before.
+- Fixed: YouTube squeezed into a narrow column for a moment after restoring a minimized window.
+- "New tab" stays visible while the tab list scrolls (Settings -> Appearance -> Tabs to turn off).
+- Group names: larger by default, size and weight in Settings; "Close group" is now "Delete group".
+- UI sound effects (off by default; Settings -> Sound effects).
+- Ambient YouTube sources: sound no longer stays silent after turning ambient off and on; new seek bar.
+
+Security fixes
+- The locally built engine is pinned by fingerprint; test code is not in release builds.
+- Chromium 158.0.8127.18: none beyond the pinned version.
+
+Known gaps
+- See docs/KNOWN_GAPS.md.
+
+Status changes
+- Tab renaming: Implemented.

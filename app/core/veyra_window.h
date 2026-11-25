@@ -198,6 +198,12 @@ class VeyraWindow : public CefWindowDelegate,
   // TAB-004: downloads the page's favicon (app/core/veyra_window_tabs.cc).
   void OnFaviconURLChange(CefRefPtr<CefBrowser> browser,
                           const std::vector<CefString>& icon_urls) override;
+  // WIN-005: a tab's page entered or left HTML element full screen
+  // (Element.requestFullscreen, a video player's button). The window goes
+  // borderless full screen on its monitor with the sidebar, title strip,
+  // bookmarks bar and notice bar hidden, the page filling it; leaving
+  // restores what was there (app/core/veyra_window_commands.cc).
+  void OnFullscreenModeChange(CefRefPtr<CefBrowser> browser, bool fullscreen) override;
 
   // CefLifeSpanHandler
   bool OnBeforePopup(CefRefPtr<CefBrowser> browser,
@@ -416,6 +422,11 @@ class VeyraWindow : public CefWindowDelegate,
   // placement across restarts, tab panel resize/collapse ("WINDOWTEST"
   // lines; exit code 0 only on pass). app/core/window_selftest.cc.
   void RunWindowTestStep(int step);
+  // --veyra-fullscreen-test: page (element) full screen in and out by the
+  // page, Esc, F11, another tab, in a maximized and a private window, and
+  // minimize/restore keeping the page's size ("FSTEST" lines; exit code 0
+  // only on pass). app/core/fullscreen_selftest.cc.
+  void RunFullscreenTestStep(int step);
   // Re-applies which tab window is visible (CEF can re-show a hidden tab
   // right after creating it).
   void ApplyTabVisibility();
@@ -461,6 +472,11 @@ class VeyraWindow : public CefWindowDelegate,
                             std::optional<bool> audible);
   bool PinTab(int id, bool pinned);
   bool MuteTab(int id, bool muted);
+  // TAB-014: gives the tab a name shown instead of its page title (sidebar,
+  // window title, palette, recently closed, session). |name| is sanitized
+  // (tabs::SanitizeTabName); empty resets to the page title. Kept across
+  // navigation, sleep, pin/group changes and moves to another window.
+  bool RenameTab(int id, const std::string& name);
   bool ReloadTab(int id);
   // The new tab's id, or 0.
   int DuplicateTab(int id);
@@ -604,6 +620,26 @@ class VeyraWindow : public CefWindowDelegate,
   bool SelectAdjacentTab(int delta);
   void SetSidebarVisible(bool visible);
   void ToggleFullscreen();
+  // Page full screen (OnFullscreenModeChange). Chrome-style tabs are native
+  // child windows, and Chromium takes a tab's own window "full screen" as
+  // if it were a top-level window: it moves it to the monitor's screen
+  // rectangle and, when leaving, back to the screen rectangle it had, both
+  // read as coordinates inside the tab container (the page ended up cut off
+  // and shifted right). The window therefore goes full screen itself and
+  // puts the tab window back in place after every change.
+  void EnterPageFullscreen(int tab_id);
+  // Asks the page to leave full screen (Esc, F11, another tab activated,
+  // the address field focused) and restores the window. No-op if no page
+  // is in full screen.
+  void ExitPageFullscreen();
+  // The window part: full screen off again (unless F11 had it on), the
+  // sidebar, strip and bars back as they were.
+  void RestoreFromPageFullscreen();
+  // Container bounds and tab windows' position, size and visibility again,
+  // now and once more after Chromium has finished its own changes.
+  void RelayoutTabWindowsSoon();
+  int page_fullscreen_tab_ = 0;  // Tab whose page is in full screen (0: none).
+  int refocus_page_tab_ = 0;     // Just left it: the keys go back to its page.
   // ---- Window chrome (WIN-002/003/004, VT-002, OSW-001;
   // app/core/veyra_window_frame.cc).
   void BuildChromeLayout();  // Sidebar | (title strip / tab area).
@@ -714,6 +750,7 @@ class VeyraWindow : public CefWindowDelegate,
     // MEM-006: a placeholder without a browser until first activated.
     bool lazy = false;
     std::string title;     // Placeholder title ("New Tab" if empty).
+    std::string custom_title;  // TAB-014: the tab's name (sanitized).
     std::string favicon;   // Placeholder favicon (PNG data URL).
     // Part of a batch (initial tabs): no activation, no browser creation;
     // the caller finishes with StartNextTabCreation() / ActivateTab().
@@ -725,7 +762,10 @@ class VeyraWindow : public CefWindowDelegate,
     CefRefPtr<CefBrowser> browser;  // Set in OnAfterCreated.
     std::string url;                // Current (or requested) URL.
     std::string created_url;        // URL the browser was created with.
-    std::string title;
+    std::string title;              // The page's own title.
+    // TAB-014: the name the user gave the tab (sanitized), or empty. Shown
+    // instead of |title| (display_title()); features get both (TabInfo).
+    std::string custom_title;
     bool loading = false;
     bool can_go_back = false;
     bool can_go_forward = false;
@@ -778,6 +818,8 @@ class VeyraWindow : public CefWindowDelegate,
     // PG-001: favicons of the pages this tab showed (URL, data URL; oldest
     // first, a few dozen), for the Back / Forward history menus.
     std::vector<std::pair<std::string, std::string>> nav_icons;
+
+    const std::string& display_title() const { return custom_title.empty() ? title : custom_title; }
   };
 
   friend class WindowFeatureHost;

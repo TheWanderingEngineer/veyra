@@ -1,6 +1,7 @@
 // The device output of app/features/sounds/core/sfx_output.h: WASAPI shared
-// mode, event driven (built-in OS API, no third-party library), a stub on
-// other platforms for now. Runs entirely on the sound player's audio thread.
+// mode on Windows, a CoreAudio AUHAL output on macOS, both event driven
+// (built-in OS APIs, no third-party library), a stub elsewhere. Runs
+// entirely on the sound player's audio thread.
 
 #include "app/features/sounds/core/sfx_output.h"
 
@@ -338,17 +339,95 @@ std::unique_ptr<Output> CreateDeviceOutput(bool silent) { return std::make_uniqu
 
 }  // namespace veyra::sounds
 
-#else  // !defined(_WIN32)
+#elif defined(__APPLE__)
+
+#include <pthread.h>
+
+#include "app/services/audio/coreaudio_output.h"
 
 namespace veyra::sounds {
 
 namespace {
 
-// macOS: an AudioUnit output is not written yet (see STATUS.md).
+// The I/O period asked of the device (CoreAudio's default is 512 frames,
+// ~11 ms; most devices go down to 32).
+constexpr int kBufferMs = 10;
+
+// A CoreAudio AUHAL output (app/services/audio/coreaudio_output.h) on the
+// system's sound-effects output, in the device's own rate (no
+// conversion), event driven: every device cycle wakes Wait(). The ring
+// holds two periods.
+class CoreAudioSfxOutput final : public Output {
+ public:
+  explicit CoreAudioSfxOutput(bool silent) : silent_(silent) {}
+  ~CoreAudioSfxOutput() override { Close(); }
+
+  bool Open(std::string* error) override {
+    audio::CoreAudioOutput::Options options;
+    options.system_output = true;
+    options.sample_rate = 0;  // The device's rate.
+    options.buffer_ms = kBufferMs;
+    options.ring_ms = 0;  // Two periods.
+    options.silent = silent_;
+    options.signal_each_cycle = true;
+    options.lost_on_rate_change = true;  // Reopen at the new rate.
+    out_ = audio::CoreAudioOutput::Open(options, error);
+    if (!out_) return false;
+    // The writer has one period to refill: the macOS counterpart of the
+    // MMCSS "Audio" class (the I/O thread itself is CoreAudio's).
+    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+    return true;
+  }
+
+  int sample_rate() const override { return out_ ? out_->sample_rate() : 48000; }
+  int period_frames() const override { return out_ ? out_->period_frames() : 480; }
+  int stream_latency_frames() const override { return out_ ? out_->latency_frames() : 0; }
+
+  int Writable() override { return !out_ || out_->lost() ? -1 : out_->writable(); }
+  int Queued() override { return !out_ || out_->lost() ? -1 : out_->queued(); }
+
+  bool Write(const float* stereo, int frames) override {
+    if (!out_ || out_->lost()) return false;
+    if (frames <= 0) return true;
+    return out_->Write(stereo, frames) == frames;
+  }
+
+  bool Start() override { return out_ && !out_->lost() && out_->Start(); }
+  void Stop() override {
+    if (out_) out_->Stop();
+  }
+  void Wait(int timeout_ms) override {
+    if (out_) out_->Wait(timeout_ms);
+  }
+  void Wake() override {
+    if (out_) out_->Wake();
+  }
+  void Close() override { out_.reset(); }
+  bool is_device() const override { return out_ != nullptr; }
+  bool StillDefault() override { return out_ && out_->StillDefault(); }
+
+ private:
+  const bool silent_;
+  std::unique_ptr<audio::CoreAudioOutput> out_;
+};
+
+}  // namespace
+
+std::unique_ptr<Output> CreateDeviceOutput(bool silent) { return std::make_unique<CoreAudioSfxOutput>(silent); }
+
+}  // namespace veyra::sounds
+
+#else  // Neither Windows nor macOS.
+
+namespace veyra::sounds {
+
+namespace {
+
+// No output on other platforms.
 class UnavailableOutput final : public Output {
  public:
   bool Open(std::string* error) override {
-    *error = "Sound effects are not available on this platform yet";
+    *error = "Sound effects are not available on this platform";
     return false;
   }
   int sample_rate() const override { return 48000; }

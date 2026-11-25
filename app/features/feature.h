@@ -55,7 +55,10 @@ struct TabInfo {
   int tab_id = 0;     // Unique across all windows for the process lifetime.
   int index = 0;      // Position in its window's tab list.
   std::string url;
-  std::string title;
+  std::string title;  // The page's own title (history records this one).
+  // TAB-014: the name the user gave the tab, or empty. Shown instead of
+  // |title| wherever Veyra lists tabs (display_title()).
+  std::string custom_title;
   bool active = false;  // Active tab of its window.
   bool pinned = false;  // PIN-001.
   int group_id = 0;     // Its tab group (TabGroupInfo::id), 0: none.
@@ -78,6 +81,8 @@ struct TabInfo {
   // unmuted media, kept for 2 s after it stops) and whether the user muted it.
   bool audible = false;
   bool muted = false;
+
+  const std::string& display_title() const { return custom_title.empty() ? title : custom_title; }
 };
 
 // A tab group of one window (GRP-001). Ids are unique across windows for the
@@ -94,6 +99,7 @@ struct TabGroupInfo {
 struct RestoredTab {
   std::string url;
   std::string title;    // Shown until the tab loads (MEM-006 placeholder).
+  std::string custom_title;  // TAB-014: the tab's name, or empty.
   std::string favicon;  // PNG data URL or empty.
   bool pinned = false;
   int group_id = 0;     // A RestoredWindow::groups id, 0: none.

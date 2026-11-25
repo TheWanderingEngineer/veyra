@@ -7,7 +7,9 @@
   // (TAB-001, GRP-003) is lib/tabDrag.ts and the tab/group menu (TAB-006, GRP-005) TabMenu.svelte, one lazy chunk
   // (lib/tabExtras.ts) loaded on first use. ARIA: a flat tree (aria-level) of tiles, rows and group headers with one
   // roving tabindex (Up/Down/Home/End, Enter/Space, Delete closes, the context-menu key or Shift+F10 opens the menu;
-  // on a header Right/Left expand/collapse and F2 renames it; Left on a group's tab goes to its header).
+  // on a header Right/Left expand/collapse and F2 renames it; Left on a group's tab goes to its header). Renaming a tab
+  // (TAB-014): F2, a double-click on its title or the menu's "Rename tab…" puts the name field (TabRename.svelte, same
+  // chunk) in place of the row's title; a pinned tile has no room for it and opens it in its menu.
   import { tick } from 'svelte';
   import Favicon from './Favicon.svelte';
   import Icon from './Icon.svelte';
@@ -77,9 +79,10 @@
 
   const label = (t: Tab) => t.title.trim() || hostOf(t.url) || t.url || 'New Tab';
   const groupName = (g: TabGroup) => g.title || `${colorName(g.color)} group`;
+  // A renamed tab (TAB-014) says so here only (no mark in the row): its name, then the page's own title.
   const tooltip = (t: Tab) => {
     const host = hostOf(t.url);
-    return host && host !== label(t) ? `${label(t)}\n${host}` : label(t);
+    return label(t) + (t.renamed ? `\nRenamed · page: ${t.pageTitle || t.url}` : '') + (host && host !== label(t) ? `\n${host}` : '');
   };
 
   function focusKey(key: string | undefined): void {
@@ -141,12 +144,15 @@
 
   // Context menus (lazy chunk).
   let Menu = $state.raw<typeof import('../lib/tabExtras').TabMenu | null>(null);
-  let menu: { kind: 'tab' | 'group'; id: number; x: number; y: number } | null = $state(null);
+  let menu: { kind: 'tab' | 'group'; id: number; x: number; y: number; rename?: boolean } | null = $state(null);
 
-  async function openMenu(kind: 'tab' | 'group', id: number, x: number, y: number) {
+  async function openMenu(kind: 'tab' | 'group', id: number, x: number, y: number, rename = false) {
     Menu ??= (await import('../lib/tabExtras')).TabMenu;
-    menu = { kind, id, x, y }; // An open menu switches to the new target.
+    menu = { kind, id, x, y, rename }; // An open menu switches to the new target.
   }
+
+  // TAB-014: the name field (lazy chunk) in place of a row's title; a pinned tile opens it in its menu.
+  const rename = (id: number) => void import('../lib/tabExtras').then((m) => m.renameTab(scroller, id, openMenu));
   function closeMenu(returnFocus: boolean) {
     const key = menu && `${menu.kind[0]}${menu.id}`;
     menu = null;
@@ -182,6 +188,8 @@
       // No autoscroll on middle click; the buttons do not take focus.
       mousedown: (e, h) => ((e as MouseEvent).button === 1 || h.act) && e.preventDefault(),
       auxclick: (e, h) => (e as MouseEvent).button === 1 && h.tab && close(h.id),
+      // A double-click on a row's title renames the tab (TAB-014); elsewhere on the row it does nothing.
+      dblclick: (e, h) => h.tab && (e.target as Element).closest('.title') && rename(h.id),
       contextmenu: (e, h) => {
         e.preventDefault();
         void openMenu(h.tab ? 'tab' : 'group', h.id, (e as MouseEvent).clientX, (e as MouseEvent).clientY);
@@ -205,6 +213,8 @@
           h.row.click();
         } else if (k === 'Delete' || (k === 'Backspace' && isMac)) {
           if (h.tab) close(h.id);
+        } else if (k === 'F2' && h.tab) {
+          rename(h.id);
         } else if (k === 'ContextMenu' || (k === 'F10' && e.shiftKey)) {
           const r = h.row.getBoundingClientRect();
           void openMenu(h.tab ? 'tab' : 'group', h.id, r.left + 24, r.bottom);
@@ -289,7 +299,7 @@
               aria-setsize={g ? row.size : undefined}
               aria-selected={tab.id === ui.activeId}
               aria-busy={tab.loading}
-              aria-keyshortcuts="Delete"
+              aria-keyshortcuts="Delete F2"
               tabindex={rovingKey === row.key ? 0 : -1}
               title={tooltip(tab)}
             >
@@ -331,7 +341,7 @@
 </div>
 
 {#if menu && Menu}
-  <Menu kind={menu.kind} id={menu.id} x={menu.x} y={menu.y} onClose={closeMenu} />
+  <Menu kind={menu.kind} id={menu.id} x={menu.x} y={menu.y} editName={menu.rename} onRename={rename} onClose={closeMenu} />
 {/if}
 
 <style>

@@ -135,7 +135,7 @@ const std::vector<VeyraWindow::WindowCommand>& VeyraWindow::WindowCommands() {
       {{.id = "window.maximize", .title = "Maximize or restore window", .category = "Window",
         .keywords = "zoom restore size"},
        [](W& w) {
-         if (!w.window_ || w.fullscreen_) return false;
+         if (!w.window_ || w.fullscreen_ || w.page_fullscreen_tab_) return false;
          if (w.window_->IsMaximized()) {
            w.window_->Restore();
          } else {
@@ -398,6 +398,13 @@ bool VeyraWindow::HandleShortcut(const CefKeyEvent& event, bool pre,
   const bool alt = (m & EVENTFLAG_ALT_DOWN) != 0;
   const bool meta = (m & EVENTFLAG_COMMAND_DOWN) != 0;
   const int key = event.windows_key_code;
+  // Page full screen: Esc leaves it before the page sees the key, like
+  // Chrome (a page cannot keep the user in full screen).
+  if (pre && page_fullscreen_tab_ && key == 0x1B /* VK_ESCAPE */ && !ctrl && !shift && !alt &&
+      !meta) {
+    ExitPageFullscreen();
+    return true;
+  }
   const commands::Chord chord = commands::ChordFromEvent(key, ctrl, shift, alt, meta);
   const commands::Command* command = CommandRegistry().Match(chord);
   // Esc is a command only while in full screen.
@@ -485,6 +492,13 @@ void VeyraWindow::SetSidebarVisible(bool visible) {
 
 void VeyraWindow::ToggleFullscreen() {
   if (!window_) return;
+  if (page_fullscreen_tab_) {
+    // F11 while a page is in full screen leaves full screen altogether
+    // (like Chrome), whether or not F11 had put the window there.
+    fullscreen_ = false;
+    ExitPageFullscreen();
+    return;
+  }
   fullscreen_ = !fullscreen_;
   window_->SetFullscreen(fullscreen_);
   SetSidebarVisible(!fullscreen_ && !sidebar_hidden_);
@@ -497,13 +511,100 @@ void VeyraWindow::OnWindowFullscreenTransition(CefRefPtr<CefWindow> window,
   // Left full screen some other way (OS): bring the sidebar back.
   if (fullscreen_ && !window_->IsFullscreen()) {
     fullscreen_ = false;
-    SetSidebarVisible(!sidebar_hidden_);
+    SetSidebarVisible(!sidebar_hidden_ && !page_fullscreen_tab_);
   }
+  // ...and the page leaves it too.
+  if (page_fullscreen_tab_ && !window_->IsFullscreen()) ExitPageFullscreen();
   ApplyStripVisibility();
   OnTabAreaLayoutChanged();
   // macOS: the traffic lights hide in full screen; the sidebar's nav row
   // takes their room (layout event "inset").
   if (platform::SystemButtonsInset() > 0) PushLayout();
+}
+
+void VeyraWindow::OnFullscreenModeChange(CefRefPtr<CefBrowser> browser, bool fullscreen) {
+  // A tab moved to another window (TAB-002): that window goes full screen.
+  if (VeyraWindow* owner = MovedTabOwner(browser)) {
+    return owner->OnFullscreenModeChange(browser, fullscreen);
+  }
+  if (!window_ || IsUiBrowser(browser)) return;
+  Tab* tab = FindTabByBrowser(browser);
+  if (!tab) return;
+  LOG(INFO) << "window " << window_id_ << ": tab " << tab->id << " page full screen "
+            << (fullscreen ? "on" : "off");
+  if (!fullscreen) {
+    if (tab->id == page_fullscreen_tab_) RestoreFromPageFullscreen();
+  } else if (tab->id != active_tab_id_ || tab->closing || closing_) {
+    // Only the page the user sees may cover the screen.
+    browser->GetHost()->ExitFullscreen(/*will_cause_resize=*/true);
+  } else {
+    EnterPageFullscreen(tab->id);
+  }
+  // Chromium moved the tab's window (see EnterPageFullscreen in the header);
+  // put it back, and keep a hidden tab hidden (leaving shows the window).
+  RelayoutTabWindowsSoon();
+}
+
+void VeyraWindow::EnterPageFullscreen(int tab_id) {
+  if (!window_ || page_fullscreen_tab_ == tab_id) return;
+  if (page_fullscreen_tab_) ExitPageFullscreen();  // Another tab's (not expected).
+  page_fullscreen_tab_ = tab_id;
+  DismissSidebarPopups("fullscreen");
+  // The window's own monitor; the window's state (maximized or normal
+  // bounds) comes back when it leaves. Already there with F11.
+  if (!window_->IsFullscreen()) window_->SetFullscreen(true);
+  SetSidebarVisible(false);
+  ApplyStripVisibility();  // Strip and bookmarks bar.
+  UpdateNoticeBar();
+  content_->Layout();
+  OnTabAreaLayoutChanged();
+}
+
+void VeyraWindow::ExitPageFullscreen() {
+  const int tab_id = page_fullscreen_tab_;
+  if (!tab_id) return;
+  if (Tab* tab = FindTabById(tab_id); tab && tab->browser) {
+    // Synchronous: OnFullscreenModeChange(false) restores the window.
+    tab->browser->GetHost()->ExitFullscreen(/*will_cause_resize=*/true);
+  }
+  RestoreFromPageFullscreen();  // If the page had left already.
+  RelayoutTabWindowsSoon();
+}
+
+void VeyraWindow::RestoreFromPageFullscreen() {
+  if (!page_fullscreen_tab_) return;
+  page_fullscreen_tab_ = 0;  // First: the transition callbacks see it gone.
+  if (!window_) return;
+  if (!fullscreen_ && window_->IsFullscreen()) window_->SetFullscreen(false);
+  SetSidebarVisible(!fullscreen_ && !sidebar_hidden_);
+  ApplyStripVisibility();
+  UpdateNoticeBar();
+  if (content_) content_->Layout();
+  OnTabAreaLayoutChanged();
+  ApplyTabVisibility();
+  ReportPlacement();
+  // The keys stay with the page (its shortcuts, another full screen
+  // request: Chromium grants that only to a focused page). The window
+  // leaving full screen can move the focus again a moment later, so the
+  // relayouts below repeat this unless the sidebar took the keys since.
+  refocus_page_tab_ = active_tab_id_;
+  FocusActiveTab();
+}
+
+void VeyraWindow::RelayoutTabWindowsSoon() {
+  auto relayout = [](CefRefPtr<VeyraWindow> self, bool last) {
+    if (!self->window_ || self->closing_) return;
+    self->OnTabAreaLayoutChanged();
+    self->ApplyTabVisibility();
+    if (self->refocus_page_tab_ && self->refocus_page_tab_ == self->active_tab_id_ &&
+        !self->page_fullscreen_tab_) {
+      self->FocusActiveTab();
+    }
+    if (last) self->refocus_page_tab_ = 0;
+  };
+  relayout(this, false);
+  CefPostTask(TID_UI, base::BindOnce(relayout, CefRefPtr<VeyraWindow>(this), false));
+  CefPostDelayedTask(TID_UI, base::BindOnce(relayout, CefRefPtr<VeyraWindow>(this), true), 250);
 }
 
 // ---------------------------------------------------------------------------
@@ -612,7 +713,7 @@ void VeyraWindow::HandlePaletteCommand(const std::string& cmd,
       CefRefPtr<CefDictionaryValue> tab = CefDictionaryValue::Create();
       tab->SetInt("id", t.tab_id);
       tab->SetInt("windowId", t.window_id);
-      tab->SetString("title", t.title);
+      tab->SetString("title", t.display_title());  // TAB-014: its name.
       tab->SetString("url", t.url);
       tab->SetBool("active", t.active);
       tab->SetBool("here", t.window_id == window_id_);

@@ -61,8 +61,12 @@ void PrepareAudioThread() {
 #if defined(_WIN32)
   SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
   SetThreadDescription(GetCurrentThread(), L"VeyraAmbientAudio");
-#else
+#elif defined(__APPLE__)
   pthread_setname_np("VeyraAmbientAudio");
+  // Above the default, like THREAD_PRIORITY_ABOVE_NORMAL on Windows.
+  pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
+#else
+  pthread_setname_np(pthread_self(), "VeyraAmbientAudio");
 #endif
 }
 

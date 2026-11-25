@@ -5,18 +5,25 @@
 //   setup    pin two tabs, create a group, reorder, favicon, mute, duplicate
 //            + close duplicates, move a tab to a new window (same browser,
 //            no reload), close others there (pinned tab stays), collapse
-//            the group, startup mode "restore", quit.
+//            the group, startup mode "restore", quit. TAB-014: renamed tabs
+//            keep their names through pin/unpin, drags into and out of a
+//            group, navigation and the move; the window title shows the
+//            active tab's name.
 //   restore  the session comes back: pinned tabs, the group (name, color,
 //            collapsed), both windows; only each window's active tab has a
-//            browser (MEM-006) until another tab is activated; startup mode
-//            "newtab", quit.
+//            browser (MEM-006) until another tab is activated; the tab names
+//            are back, also after sleeping and waking; a reset name shows
+//            the page title again; startup mode "newtab", quit.
 //   pinned   startup mode "newtab": the pinned tabs of both windows are back
 //            in the first window (PIN-002), before an active new tab page,
-//            and nothing else is.
+//            and nothing else is; a renamed pinned tab keeps its name.
 //   ui       (own fresh profile) the sidebar driven by synthetic DOM events:
 //            tab menu "Pin", group menu rename + collapse, drag a row, Delete,
 //            drag a row into the pinned tiles, "Add to new group" + name, a
 //            custom group color from the picker, inline rename (F2), tree keys;
+//            TAB-014: F2 on a row edits its name in place (Enter keeps it),
+//            the menu's "Reset name", a double-click on the title + Esc
+//            cancels, F2 on a pinned tile edits the name in its menu;
 //            TAB-005: a page playing silent audio after a click shows the
 //            speaker, which mutes and unmutes it (also as a pinned tile)
 //            without switching tabs, and goes away 2 s after a pause and
@@ -27,8 +34,8 @@
 // "TABSTEST <check> PASS|FAIL" lines and "TABSTEST RESULT PASS|FAIL" in the
 // debug log; the process exits with 0 only on pass.
 //
-// Covers: TAB-001, TAB-002, TAB-004, TAB-005, TAB-006, PIN-001, PIN-002,
-// GRP-001, GRP-002, GRP-003, MEM-006, TST-001
+// Covers: TAB-001, TAB-002, TAB-004, TAB-005, TAB-006, TAB-014, PIN-001,
+// PIN-002, GRP-001, GRP-002, GRP-003, MEM-006, TST-001
 
 #include <string>
 
@@ -214,6 +221,14 @@ void VeyraWindow::RunTabsTestStep(int step) {
     const Tab* tab = w ? w->FindTabById(id) : nullptr;
     return tab ? tab->title : std::string("<none>");
   };
+  // TAB-014: the tab's custom name ("<none>" for an unknown tab).
+  auto name_of = [](VeyraWindow* w, int id) {
+    const Tab* tab = w ? w->FindTabById(id) : nullptr;
+    return tab ? tab->custom_title : std::string("<none>");
+  };
+  auto window_title = [](VeyraWindow* w) {
+    return w && w->window_ ? w->window_->GetTitle().ToString() : std::string("<none>");
+  };
   // Titles in strip order, "*" marks pinned, "[group]" grouped, "~" lazy.
   auto describe = [](VeyraWindow* w) {
     std::string out;
@@ -269,6 +284,16 @@ void VeyraWindow::RunTabsTestStep(int step) {
                                   std::vector<int>{t.a, t.b, t.ntp, t.c, t.d, t.e} &&
                                   IsTabPinned(t.a) && IsTabPinned(t.b) && strip_.pinned_count() == 2,
               describe(this));
+        // TAB-014: names, sanitized (one line, trimmed); pin + unpin keeps one.
+        RenameTab(t.a, "  Named\nA  ");
+        Check("rename-sanitized", name_of(this, t.a) == "Named A", name_of(this, t.a));
+        RenameTab(t.ntp, "Named NTP");
+        PinTab(t.ntp, true);
+        PinTab(t.ntp, false);
+        Check("rename-survives-pin",
+              name_of(this, t.ntp) == "Named NTP" &&
+                  TabIdsInOrder() == std::vector<int>{t.a, t.b, t.ntp, t.c, t.d, t.e},
+              describe(this));
         t.group = CreateGroup({t.c, t.d}, "Work", "blue");
         const tabs::TabGroup* g = strip_.FindGroup(t.group);
         Check("group-created", g && g->title == "Work" && g->color == "blue" &&
@@ -288,6 +313,11 @@ void VeyraWindow::RunTabsTestStep(int step) {
                                        TabIdsInOrder() ==
                                            std::vector<int>{t.a, t.b, t.e, t.ntp, t.c, t.d},
               Join(TabIdsInOrder()));
+        Check("rename-survives-group-moves", name_of(this, t.ntp) == "Named NTP");
+        // A renamed tab navigates: the page title changes, the name stays.
+        RenameTab(t.d, "Named D");
+        if (Tab* d = FindTabById(t.d); d && d->browser)
+          d->browser->GetMainFrame()->LoadURL(Page("Group D2"));
         // Mute (TAB-005).
         Tab* e = FindTabById(t.e);
         MuteTab(t.e, true);
@@ -315,6 +345,21 @@ void VeyraWindow::RunTabsTestStep(int step) {
         Check("close-duplicates-selects-one", closed == 1, std::to_string(closed));
         Tab* e = FindTabById(t.e);
         Check("script-title", e && e->title == "Moved E", e ? e->title : "");
+        Check("rename-survives-navigation",
+              title_of(this, t.d) == "Group D2" && name_of(this, t.d) == "Named D",
+              title_of(this, t.d) + " / " + name_of(this, t.d));
+        // The active tab's name is the window's (taskbar) title; features
+        // (palette, session) see both.
+        ActivateTab(t.e);
+        RenameTab(t.e, "Renamed E");
+        bool info_ok = false;
+        for (const TabInfo& info : profile_->host().AllTabs()) {
+          if (info.tab_id == t.e)
+            info_ok = info.title == "Moved E" && info.display_title() == "Renamed E";
+        }
+        Check("rename-window-title", window_title(this).find("Renamed E") != std::string::npos,
+              window_title(this));
+        Check("rename-tab-info", info_ok);
         t.e_browser = e && e->browser ? e->browser->GetIdentifier() : 0;
         t.e_loads = e ? e->load_starts : -1;
         Check("move-to-new-window", MoveTabsToNewWindow({t.e}));
@@ -335,6 +380,10 @@ void VeyraWindow::RunTabsTestStep(int step) {
         Check("moved-native-window",
               hwnd && w->tab_container_ && w->tab_container_->Contains(hwnd) &&
                   platform::IsTabWindowVisible(hwnd) && w->active_tab_id_ == t.e);
+        Check("rename-survives-move",
+              name_of(w, t.e) == "Renamed E" &&
+                  window_title(w).find("Renamed E") != std::string::npos,
+              name_of(w, t.e) + " / " + window_title(w));
         if (w) {
           w->NewTab(Page("Pin P"), false);
           w->NewTab(Page("Close Q"), false);
@@ -392,11 +441,26 @@ void VeyraWindow::RunTabsTestStep(int step) {
                   !IsTabPinned(ids[2]),
               describe(this));
         const std::vector<tabs::TabGroup> groups = strip_.OrderedGroups();
-        Check("restored-group",
-              groups.size() == 1 && groups[0].title == "Work" && groups[0].color == "#2e8b57" &&
-                  groups[0].collapsed && strip_.GroupTabs(groups[0].id).size() == 2 &&
-                  ids.size() == 5 && title_of(this, ids[3]) == "Group C" &&
-                  title_of(this, ids[4]) == "Group D");
+        Check("restored-group", groups.size() == 1 && groups[0].title == "Work" &&
+                                    groups[0].color == "#2e8b57" && groups[0].collapsed &&
+                                    strip_.GroupTabs(groups[0].id).size() == 2 && ids.size() == 5 &&
+                                    title_of(this, ids[3]) == "Group C" &&
+                                    title_of(this, ids[4]) == "Group D2");
+        // TAB-014: the names came back with the session (pinned, plain,
+        // grouped, moved), next to the saved page titles.
+        Check("restored-names",
+              ids.size() == 5 && name_of(this, ids[0]) == "Named A" &&
+                  name_of(this, ids[2]) == "Named NTP" && name_of(this, ids[3]).empty() &&
+                  name_of(this, ids[4]) == "Named D",
+              ids.size() == 5 ? name_of(this, ids[0]) + "|" + name_of(this, ids[2]) + "|" +
+                                    name_of(this, ids[4])
+                              : describe(this));
+        Check("restored-moved-name",
+              w && w->TabIdsInOrder().size() == 2 &&
+                  name_of(w, w->TabIdsInOrder()[1]) == "Renamed E" &&
+                  window_title(w).find("Renamed E") != std::string::npos,
+              w ? window_title(w) : "no window");
+        if (ids.size() == 5) t.ntp = ids[2], t.d = ids[4];
         const Tab* c = ids.size() == 5 ? FindTabById(ids[3]) : nullptr;
         Check("restored-favicon-placeholder",
               c && !c->browser && c->favicon.rfind("data:image/png;base64,", 0) == 0);
@@ -421,8 +485,37 @@ void VeyraWindow::RunTabsTestStep(int step) {
         Check("lazy-tab-loads-on-activation",
               a && a->browser && !a->lazy && a->title == "Pin A" && a->load_starts > 0,
               a ? a->title : "");
+        Check("name-after-load", name_of(this, t.a) == "Named A");
+        // Sleep (MEM-004) and wake keep the name.
+        ActivateTab(t.ntp);
+        Check("sleep-renamed-tab", SleepTabCommand(t.a));
+        next(2, 3000);
+        return;
+      }
+      case 2: {
+        const Tab* a = FindTabById(t.a);
+        Check("name-while-asleep", a && a->lazy && !a->browser && a->custom_title == "Named A",
+              a ? describe(this) : "");
+        ActivateTab(t.a);
+        next(3, 3000);
+        return;
+      }
+      case 3: {
+        const Tab* a = FindTabById(t.a);
+        Check("name-after-wake",
+              a && a->browser && a->custom_title == "Named A" &&
+                  window_title(this).find("Named A") != std::string::npos,
+              window_title(this));
+        // Reset: back to the page title (the window shows it too).
+        RenameTab(t.d, "");
+        const Tab* d = FindTabById(t.d);
+        Check("name-reset", d && d->custom_title.empty() && d->display_title() == "Group D2",
+              d ? d->display_title() : "");
+        ActivateTab(t.d);
+        Check("name-reset-window-title", window_title(this).find("Group D2") != std::string::npos,
+              window_title(this));
         SetStartupMode(Features(), "newtab");
-        next(2, 6500);
+        next(4, 6500);
         return;
       }
       default:
@@ -445,6 +538,9 @@ void VeyraWindow::RunTabsTestStep(int step) {
     Check("new-tab-page-active",
           active && !IsTabPinned(active->id) && active->url == kNewTabPageUrl);
     Check("pinned-lazy", only_active_created(this));
+    Check("pinned-keeps-name",
+          ids.size() == 4 && name_of(this, ids[0]) == "Named A" && name_of(this, ids[1]).empty(),
+          ids.size() == 4 ? name_of(this, ids[0]) : "");
     Check("no-group-tabs", strip_.OrderedGroups().empty());
     finish();
     return;
@@ -613,12 +709,92 @@ void VeyraWindow::RunTabsTestStep(int step) {
       case 32: {
         const tabs::TabGroup* g = strip_.FindGroup(t.group);
         Check("ui-group-key-expand", g && !g->collapsed);
+        // TAB-014: F2 on a row opens the name field there, the page title
+        // selected; a new name and Enter.
+        run(lib + "const r=R('t" + std::to_string(t.ntp) +
+            "');r.focus();"
+            "r.dispatchEvent(new KeyboardEvent('keydown',{key:'F2',bubbles:true,cancelable:true}));"
+            "(function f(n){const i=r.querySelector('[data-act=edit]');"
+            "if(!i)return "
+            "n<50?setTimeout(()=>f(n+1),100):document.documentElement.dataset.testErr='no tab name "
+            "field';"
+            "if(document.activeElement!==i||i.selectionStart!==0||i.selectionEnd!==i.value.length||"
+            "!i.value)"
+            "document.documentElement.dataset.testErr='name field not focused/selected: '+i.value;"
+            "if(r.querySelector('.title').offsetParent)document.documentElement.dataset.testErr='"
+            "title shown while editing';"
+            "i.value='  Sidebar name  ';"
+            "i.dispatchEvent(new "
+            "KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));})(0);");
+        next(50, 2000);
+        return;
+      }
+      case 50:
+        Check("ui-rename-f2", name_of(this, t.ntp) == "Sidebar name", name_of(this, t.ntp));
+        // The row shows the name (and says so in its tooltip); the menu's
+        // "Reset name" goes back to the page title.
+        run(lib + "const r=R('t" + std::to_string(t.ntp) +
+            "'),x=r.querySelector('.title');"
+            "if(x.textContent!=='Sidebar "
+            "name'||!x.offsetParent||r.querySelector('[data-act=edit]'))"
+            "document.documentElement.dataset.testErr='row title after rename: '+x.textContent;"
+            "if(!r.title.includes('Renamed · page: "
+            "'))document.documentElement.dataset.testErr='tooltip: '+r.title;"
+            "if(document.activeElement!==r)document.documentElement.dataset.testErr='focus not "
+            "back on the row';"
+            "M('contextmenu','t" +
+            std::to_string(t.ntp) +
+            "',{button:2});"
+            "W('Reset name',e=>{Q('renamed',['Rename tab…','Reset name'],[]);e.click();});");
+        next(51, 2500);
+        return;
+      case 51:
+        Check("ui-rename-reset", name_of(this, t.ntp).empty(), name_of(this, t.ntp));
+        // A double-click on the title opens the field too; Esc keeps the old
+        // (page) title.
+        run(lib + "const r=R('t" + std::to_string(t.ntp) +
+            "');"
+            "r.querySelector('.title').dispatchEvent(new "
+            "MouseEvent('dblclick',{bubbles:true,cancelable:true}));"
+            "(function f(n){const i=r.querySelector('[data-act=edit]');"
+            "if(!i)return "
+            "n<50?setTimeout(()=>f(n+1),100):document.documentElement.dataset.testErr='no field on "
+            "double-click';"
+            "i.value='Not kept';"
+            "i.dispatchEvent(new "
+            "KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));})(0);");
+        next(52, 2000);
+        return;
+      case 52:
+        Check("ui-rename-escape", name_of(this, t.ntp).empty(), name_of(this, t.ntp));
+        // A pinned tile has no room: F2 opens its menu on the name field.
+        run(lib + "const r=R('t" + std::to_string(t.a) +
+            "');r.focus();"
+            "if(R('t" +
+            std::to_string(t.ntp) +
+            "').querySelector('[data-act=edit]'))"
+            "document.documentElement.dataset.testErr='field left after Esc';"
+            "r.dispatchEvent(new KeyboardEvent('keydown',{key:'F2',bubbles:true,cancelable:true}));"
+            "(function f(n){const i=document.querySelector('[role=menu] [data-act=edit]');"
+            "if(!i)return "
+            "n<50?setTimeout(()=>f(n+1),100):document.documentElement.dataset.testErr='no name "
+            "field in the tile menu';"
+            "i.value='Tile name';"
+            "i.dispatchEvent(new "
+            "KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));})(0);");
+        next(53, 2500);
+        return;
+      case 53:
+        Check("ui-rename-pinned-tile", name_of(this, t.a) == "Tile name" && IsTabPinned(t.a),
+              name_of(this, t.a));
+        run(lib +
+            "if(document.querySelector('[role=menu]'))document.documentElement.dataset.testErr='"
+            "tile menu still open';");
         // TAB-005: a page with (silent) audio that plays once clicked.
         NewTab(kAudioPage, true);
         t.e = TabIdsInOrder().back();
         next(8, 2500);
         return;
-      }
       case 8: {
         if (t.clicks == 0) Check("audio-not-audible-before-play", !IsTabAudible(t.e));
         // A click into the page (CEF input to the tab, not OS input): the

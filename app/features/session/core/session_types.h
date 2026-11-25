@@ -1,7 +1,7 @@
 // Plain data types and URL rules shared by the session model, the session
 // store and the session feature. CEF-free (unit tested).
 // Covers: SES-001, SES-002, SES-003, STR-001, STR-002, PIN-002, GRP-001, MEM-006,
-// WIN-004
+// WIN-004, TAB-014
 
 #pragma once
 
@@ -25,6 +25,7 @@ struct TabState {
   bool pinned = false;
   int group_id = 0;     // Process-lifetime group id (0: none).
   std::string favicon;  // data:image/png;base64,... or empty.
+  std::string custom_title;  // TAB-014: the tab's name, or empty.
 };
 
 // A tab group as the window code reports it (mirror of veyra::TabGroupInfo).
@@ -52,7 +53,12 @@ struct SavedTab {
   bool pinned = false;
   int group = 0;        // SavedGroup::id in the same window, 0: none.
   std::string favicon;  // Placeholder icon for lazy restore (MEM-006).
+  // TAB-014 (schema v5): the name the user gave the tab, or empty. Kept
+  // across navigation and restarts; |title| stays the page's own title.
+  std::string custom_title;
 
+  // What lists show for the tab (recently closed): its name, else |title|.
+  const std::string& display_title() const { return custom_title.empty() ? title : custom_title; }
   bool operator==(const SavedTab&) const = default;
 };
 
