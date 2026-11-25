@@ -1,0 +1,33 @@
+# Veyra Sync server on the mini PC (README.md in this folder, ADR-0003).
+# This folder is copied to /opt/veyra-sync; data lives on the big disk in /mnt/data/veyra-sync.
+#   cd /opt/veyra-sync && docker compose build && docker compose up -d
+# Reachable only on the Tailscale address (host network + bind to 100.74.232.97; nothing on the LAN or
+# the internet). The server retries the bind until Tailscale has brought the address up after a boot.
+services:
+  veyra-sync:
+    build:
+      context: .
+      args:
+        VERSION: "0.1.3"
+    image: veyra-sync:0.1.3
+    container_name: veyra-sync
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      VEYRA_SYNC_LISTEN: "100.74.232.97:8788"
+      VEYRA_SYNC_DATA: /data
+      VEYRA_SYNC_BACKUP_AT: "03:30"   # UTC, daily snapshot into /data/backups
+      VEYRA_SYNC_BACKUP_KEEP: "30"
+      VEYRA_SYNC_LOG_LEVEL: info
+    volumes:
+      - /mnt/data/veyra-sync:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 100
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

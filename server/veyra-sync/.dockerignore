@@ -1,0 +1,5 @@
+*.md
+docker-compose.yml
+tls-renew.sh
+.git
+**/testdata

@@ -8,7 +8,7 @@ Major technical decisions for Veyra are recorded here (requirements 0.6 rule 8).
 |---|---|---|---|
 | [0001](0001-browser-ui-technology.md) | Browser-chrome UI technology | Proposed | End of Phase 1 |
 | [0002](0002-cef-browser-style.md) | CEF browser style & feature availability | Proposed | End of Phase 1 |
-| [0003](0003-sync-server-stack.md) | Sync server stack | **Accepted** | (decided 2026-11-21) |
+| [0003](0003-sync-server-stack.md) | Sync server stack | **Accepted** (Phase 3 addendum 2026-11-26; decisions D1..D8 to confirm) | (decided 2026-11-21) |
 | [0004](0004-updates-installer-signing.md) | Updates, installer & signing | Proposed (hosting + signing posture **Accepted**) | Phase 2 |
 | [0005](0005-content-blocking-engine.md) | Content-blocking engine & interception path | Accepted (adblock-rust, 2026-11-22) | Phase 2 |
 | [0006](0006-proprietary-codecs-custom-cef-build.md) | Proprietary codecs / custom CEF build | Accepted | Windows build done 2026-11-25 |

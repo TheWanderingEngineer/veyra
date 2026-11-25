@@ -1,0 +1,148 @@
+// Plaintext record bodies, encrypted on the client before upload (docs/SYNC_PROTOCOL.md §3.2, §13).
+// The server never sees these messages. Clients MUST keep unknown fields when they re-encrypt a
+// record (SYNC-047), so never reuse or renumber fields.
+syntax = "proto3";
+
+package veyra.sync.v1;
+
+option go_package = "github.com/TheWanderingEngineer/veyra/server/veyra-sync/syncpb";
+
+message PlainRecord {
+  uint32 schema = 1;     // per-collection schema version (1)
+  bool deleted = 2;      // must equal the server's deleted flag
+  uint64 hlc = 3;        // HLC of the last change of the record (§5)
+  string device_id = 4;  // writer of that change
+  oneof body {
+    Bookmark bookmark = 10;
+    HistoryPage history = 11;
+    HistoryDeleteRule history_delete = 12;
+    DeviceTabs tabs = 13;
+    Setting setting = 14;
+    SendTab send_tab = 15;
+    PasswordEntry password = 16;
+  }
+}
+
+// A value with its own last-writer-wins clock (per-field LWW).
+message LwwString {
+  string value = 1;
+  uint64 hlc = 2;
+  string device_id = 3;
+}
+
+// ---- bookmarks ----
+
+message Bookmark {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    URL = 1;
+    FOLDER = 2;
+    SEPARATOR = 3;
+  }
+  string guid = 1;
+  Kind kind = 2;
+  LwwString title = 3;
+  LwwString url = 4;  // URL kind only
+  Placement placement = 5;
+  int64 date_added_ms = 6;
+}
+
+message Placement {
+  string parent_guid = 1;
+  string position = 2;  // fractional index; order by (position, guid)
+  uint64 hlc = 3;
+  string device_id = 4;
+}
+
+// ---- history ----
+
+message HistoryPage {
+  string url = 1;
+  LwwString title = 2;
+  repeated Visit visits = 3;
+}
+
+message Visit {
+  bytes visit_id = 1;  // 16 random bytes
+  int64 time_us = 2;
+  uint32 transition = 3;  // Chromium ui::PageTransition core value
+  string device_id = 4;
+}
+
+message HistoryDeleteRule {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    URL = 1;
+    HOST = 2;
+    TIME_RANGE = 3;
+    ALL = 4;
+  }
+  Kind kind = 1;
+  string url = 2;
+  string host = 3;
+  int64 from_us = 4;  // inclusive (TIME_RANGE; also bounds URL/HOST when set)
+  int64 to_us = 5;    // exclusive; 0 = no bound
+  uint64 created_hlc = 6;
+}
+
+// ---- open tabs (owner-only) ----
+
+message DeviceTabs {
+  string device_name = 1;
+  repeated TabWindow windows = 2;
+  int64 updated_ms = 3;
+}
+
+message TabWindow {
+  repeated Tab tabs = 1;
+  repeated TabGroup groups = 2;
+  bool focused = 3;
+}
+
+message Tab {
+  string url = 1;
+  string title = 2;
+  bool pinned = 3;
+  string group_id = 4;
+  int64 last_active_ms = 5;
+  string custom_title = 6;
+}
+
+message TabGroup {
+  string group_id = 1;
+  string title = 2;
+  string color = 3;
+  bool collapsed = 4;
+}
+
+// ---- settings ----
+
+message Setting {
+  string key = 1;
+  string value_json = 2;
+}
+
+// ---- send tab to device ----
+
+message SendTab {
+  string target_device_id = 1;
+  string url = 2;
+  string title = 3;
+  int64 sent_ms = 4;
+  string sender_device_id = 5;
+}
+
+// ---- passwords (P2, keys from the vault key) ----
+
+message PasswordEntry {
+  string origin = 1;
+  string username = 2;
+  LwwString password = 3;
+  LwwString notes = 4;
+  repeated PasswordHistory history = 5;
+}
+
+message PasswordHistory {
+  string password = 1;
+  int64 replaced_ms = 2;
+}

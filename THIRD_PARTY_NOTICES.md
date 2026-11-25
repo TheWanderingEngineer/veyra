@@ -85,3 +85,18 @@ The BSD-2-Clause and MIT texts require the copyright notice and license text in 
 installer and the about page do not show them yet; the release pipeline must ship this file (docs/RELEASE.md).
 SHA-256 for package hashes is Veyra's own code (`app/services/update/sha256.cc`, checked against the FIPS 180-4
 test vectors).
+
+## Sync server (server/veyra-sync, ADR-0003)
+
+Go modules of the self-hosted sync server (runs on the mini PC; not part of the browser). Versions are pinned in
+`server/veyra-sync/go.sum`; the image's base is Google's distroless `static-debian12` (a few Debian data
+packages such as ca-certificates and tzdata, under their Debian licenses).
+
+| Module | Version | License | Notes |
+|---|---|---|---|
+| modernc.org/sqlite (+ modernc.org/libc, mathutil, memory) | 1.63.0 (1.80.1, 1.7.1, 1.12.1) | BSD-3-Clause | SQLite transpiled to Go; SQLite itself is public domain |
+| google.golang.org/protobuf | 1.36.12 | BSD-3-Clause | |
+| golang.org/x/crypto, golang.org/x/sys | 0.59.0, 0.50.0 | BSD-3-Clause | XChaCha20-Poly1305, BLAKE2b, Argon2, NaCl box (reference client) |
+| github.com/klauspost/compress | 1.20.5 | BSD-3-Clause | zstd, reference client only |
+| github.com/remyoudompheng/bigfft, github.com/google/uuid | 2023-01-29, 1.6.0 | BSD-3-Clause | indirect (modernc) |
+| github.com/dustin/go-humanize, github.com/mattn/go-isatty, github.com/ncruces/go-strftime | 1.1.0, 0.0.24, 1.1.0 | MIT | indirect (modernc) |
