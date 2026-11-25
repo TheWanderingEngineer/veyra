@@ -413,3 +413,27 @@ TEST(TabStripModelTest, RandomOperationsKeepInvariants) {
     ASSERT_TRUE(m.Valid()) << "step " << step << ": " << Describe(m);
   }
 }
+
+// TAB-014: custom tab names.
+TEST(TabStripModelTest, SanitizeTabName) {
+  using veyra::tabs::SanitizeTabName;
+  EXPECT_EQ(SanitizeTabName("  Music  "), "Music");
+  EXPECT_EQ(SanitizeTabName(""), "");
+  EXPECT_EQ(SanitizeTabName(" \t\n "), "");
+  // One line: newlines and tabs become spaces, other controls go.
+  EXPECT_EQ(SanitizeTabName("a\nb\tc\x01"
+                            "d\x7f"),
+            "a b cd");
+  // At most kMaxTabNameChars code points, counted after trimming.
+  const std::string long_name(150, 'x');
+  EXPECT_EQ(SanitizeTabName(long_name).size(), veyra::tabs::kMaxTabNameChars);
+  EXPECT_EQ(SanitizeTabName("   " + long_name).size(), veyra::tabs::kMaxTabNameChars);
+  // Never cuts a UTF-8 sequence ("\xC3\xA9" is one code point, two bytes).
+  std::string accents;
+  for (int i = 0; i < 120; ++i) accents += "\xC3\xA9";
+  EXPECT_EQ(SanitizeTabName(accents).size(), 2 * veyra::tabs::kMaxTabNameChars);
+  // A cut that ends in a space is trimmed again.
+  EXPECT_EQ(SanitizeTabName(std::string(99, 'y') + "  z"), std::string(99, 'y'));
+  EXPECT_EQ(veyra::tabs::TabDisplayTitle("", "Page"), "Page");
+  EXPECT_EQ(veyra::tabs::TabDisplayTitle("Name", "Page"), "Name");
+}

@@ -18,6 +18,8 @@ interface MockTab {
   muted?: boolean;
   /** MEM-001: put to sleep (tabs.sleep); woken by tabs.activate. */
   sleeping?: boolean;
+  /** TAB-014: tabs.rename ("" = none). */
+  name?: string;
 }
 
 const NEW_TAB_URL = 'veyra://newtab';
@@ -108,8 +110,10 @@ export function createMockCefQuery(): CefQueryFn {
       tabs: tabs.map(
         (t): Tab => ({
           id: t.id,
-          // While loading a new page the title is the host, as in Chromium.
-          title: t.loading ? hostOf(urlOf(t)) || titleFor(urlOf(t)) : titleFor(urlOf(t)),
+          // While loading a new page the title is the host, as in Chromium; a renamed tab shows its name.
+          title: t.name || (t.loading ? hostOf(urlOf(t)) || titleFor(urlOf(t)) : titleFor(urlOf(t))),
+          renamed: !!t.name,
+          pageTitle: t.loading ? hostOf(urlOf(t)) || titleFor(urlOf(t)) : titleFor(urlOf(t)),
           url: urlOf(t),
           loading: t.loading,
           favicon: urlOf(t).startsWith('veyra:') ? FOLD_FAVICON : null,
@@ -261,6 +265,12 @@ export function createMockCefQuery(): CefQueryFn {
         const i = tabs.indexOf(t);
         tabs.splice(i, 1);
         if (activeId === t.id) activeId = (tabs[i] ?? tabs[i - 1])?.id ?? null;
+        break;
+      }
+      case 'tabs.rename': {
+        const t = byId(args.id);
+        if (!t || typeof args.name !== 'string') return 'expected {id, name}';
+        t.name = args.name.replace(/\s+/g, ' ').trim().slice(0, 100);
         break;
       }
       case 'tabs.pin':

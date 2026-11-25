@@ -2,7 +2,12 @@
 
 export interface Tab {
   id: number;
+  /** What to show: the tab's custom name (TAB-014) if it was renamed, else the page title. */
   title: string;
+  /** TAB-014: the user named the tab; `title` is that name and `pageTitle` the page's own title. */
+  renamed?: boolean;
+  /** The page's own title (equals `title` unless renamed). */
+  pageTitle?: string;
   url: string;
   loading: boolean;
   /** A `data:image/...` URL, or null. Anything else is ignored and the letter placeholder is shown. */
@@ -127,6 +132,8 @@ export interface CommandArgs {
   'tabs.closeOthers': { id: number };
   'tabs.closeBelow': { id: number };
   'tabs.closeDuplicates': { id: number };
+  /** TAB-014: names the tab (trimmed, at most 100 characters); "" goes back to the page title. */
+  'tabs.rename': { id: number; name: string };
   'tabs.moveToNewWindow': { ids: number[] };
   /** MEM-004: puts the tab to sleep (an active tab hands over to its neighbour first). 409 if it cannot sleep. */
   'tabs.sleep': { id: number };

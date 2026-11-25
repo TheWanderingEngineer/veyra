@@ -41,6 +41,32 @@ std::string SanitizeGroupTitle(std::string_view title) {
   return out;
 }
 
+std::string SanitizeTabName(std::string_view name) {
+  // One line: newlines and tabs become spaces, other controls go.
+  std::string line;
+  line.reserve(name.size());
+  for (char c : name) {
+    const unsigned char u = static_cast<unsigned char>(c);
+    if (u == '\n' || u == '\r' || u == '\t') {
+      line.push_back(' ');
+    } else if (u >= 0x20 && u != 0x7F) {
+      line.push_back(c);
+    }
+  }
+  const size_t first = line.find_first_not_of(' ');
+  if (first == std::string::npos) return {};
+  std::string out;
+  size_t chars = 0;
+  for (size_t i = first; i < line.size(); ++i) {
+    const unsigned char u = static_cast<unsigned char>(line[i]);
+    // A new code point (not a continuation byte): stop at the cap.
+    if ((u & 0xC0) != 0x80 && chars++ == kMaxTabNameChars) break;
+    out.push_back(line[i]);
+  }
+  out.erase(out.find_last_not_of(' ') + 1);
+  return out;
+}
+
 std::string DuplicateKey(std::string_view url) {
   return std::string(url.substr(0, url.find('#')));
 }

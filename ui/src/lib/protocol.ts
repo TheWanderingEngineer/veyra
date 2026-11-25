@@ -25,6 +25,8 @@ function parseTab(v: unknown): Tab | null {
     audible: v.audible === true,
     muted: v.muted === true,
     sleeping: v.sleeping === true,
+    renamed: v.renamed === true,
+    pageTitle: typeof v.pageTitle === 'string' ? v.pageTitle : title,
   };
 }
 

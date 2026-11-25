@@ -31,7 +31,7 @@
 // comes from watching the tab's documents (app/core/veyra_window_audio.cc).
 //
 // Covers: TAB-001, TAB-002 (partial), TAB-004 (favicon, muted), TAB-005,
-// TAB-006, PIN-001, PIN-002, GRP-001, GRP-002, GRP-003, GRP-005, VT-003,
+// TAB-006, TAB-014 (tab names), PIN-001, PIN-002, GRP-001, GRP-002, GRP-003, GRP-005, VT-003,
 // MEM-006
 
 #include <algorithm>
@@ -61,6 +61,7 @@ constexpr size_t kMaxFaviconPngBytes = 5 * 1024;   // ~6.8 KB as a data URL.
 constexpr size_t kMaxFaviconUrlLength = 64 * 1024;  // data: icons included.
 constexpr int kMaxIdsPerCommand = 500;
 constexpr size_t kMaxGroupTitleArg = 1024;
+constexpr size_t kMaxTabNameArg = 1024;  // Bytes; cut to 100 characters.
 
 bool StartsWith(const std::string& s, const char* prefix) {
   return s.rfind(prefix, 0) == 0;
@@ -164,6 +165,7 @@ int VeyraWindow::InsertNewTab(const std::string& url,
   tab->id = AllocateTabId();
   tab->url = url;
   tab->title = options.title.empty() ? "New Tab" : options.title;
+  tab->custom_title = tabs::SanitizeTabName(options.custom_title);
   if (StartsWith(options.favicon, "data:image/png;base64,") &&
       options.favicon.size() <= 8 * 1024) {
     tab->favicon = options.favicon;
@@ -243,6 +245,7 @@ void VeyraWindow::OpenInitialTabs() {
     // MEM-006: only the active tab of a restored window loads now.
     options.lazy = lazy_restore_ && !is_active;
     options.title = t.title;
+    options.custom_title = t.custom_title;
     options.favicon = t.favicon;
     const bool internal = t.url.empty() || IsUiUrl(t.url);
     InsertNewTab(internal ? std::string(kNewTabPageUrl) : t.url, options);
@@ -433,6 +436,17 @@ bool VeyraWindow::MuteTab(int id, bool muted) {
   return tab->muted == muted;
 }
 
+bool VeyraWindow::RenameTab(int id, const std::string& name) {
+  Tab* tab = FindTabById(id);
+  if (!tab || tab->closing || !strip_.Contains(id)) return false;
+  std::string clean = tabs::SanitizeTabName(name);
+  if (clean == tab->custom_title) return true;
+  tab->custom_title = std::move(clean);
+  if (id == active_tab_id_) UpdateWindowTitle();
+  NotifyStripChanged();  // The sidebar and the session (saved with it).
+  return true;
+}
+
 bool VeyraWindow::ReloadTab(int id) {
   Tab* tab = FindTabById(id);
   if (!tab || tab->closing) return false;
@@ -454,6 +468,7 @@ int VeyraWindow::DuplicateTab(int id) {
   options.index = src->pinned ? strip_.IndexOf(id) + 1
                               : strip_.IndexBelow(id, &options.group);
   options.title = src->title;
+  options.custom_title = src->custom_title;  // TAB-014: same name.
   options.favicon = src->favicon;
   const std::string url = src->url.empty() ? std::string(kNewTabPageUrl) : src->url;
   const int new_id = InsertNewTab(url, options);
@@ -636,6 +651,7 @@ void VeyraWindow::RestoreTabHere(const RestoredTab& restored,
   options.pinned = restored.pinned;
   options.group = group_id;
   options.title = restored.title;
+  options.custom_title = restored.custom_title;
   options.favicon = restored.favicon;
   if (group_id) options.index = strip_.GroupRange(group_id)->second + 1;
   const int id = InsertNewTab(url, options);
@@ -709,6 +725,7 @@ bool VeyraWindow::MoveTabsToNewWindow(const std::vector<int>& ids) {
       RestoredTab t;
       t.url = tab->url;
       t.title = tab->title;
+      t.custom_title = tab->custom_title;
       t.favicon = tab->favicon;
       t.pinned = e->pinned;
       t.group_id = e->group ? local[group_map[e->group]] : 0;
@@ -965,6 +982,15 @@ bool VeyraWindow::HandleTabStripCommand(const std::string& cmd,
     const std::optional<bool> pinned = BoolArg(args, "pinned");
     if (!tab_arg("id", &id) || !pinned) return fail(400, "expected {id, pinned: boolean}");
     PinTab(id, *pinned);
+    return ok();
+  }
+  if (cmd == "tabs.rename") {
+    // TAB-014: {id, name: string} ("" resets to the page title).
+    if (!tab_arg("id", &id)) return fail(404, "unknown tab");
+    if (args->GetType("name") != VTYPE_STRING) return fail(400, "expected {id, name: string}");
+    const std::string name = args->GetString("name").ToString();
+    if (name.size() > kMaxTabNameArg) return fail(400, "name too long");
+    RenameTab(id, name);
     return ok();
   }
   if (cmd == "tabs.mute") {

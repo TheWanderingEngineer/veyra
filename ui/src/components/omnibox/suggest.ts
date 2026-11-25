@@ -101,7 +101,8 @@ export function matchTabs(text: string, max = 3): TabRow[] {
   const out: TabRow[] = [];
   for (const tab of ui.tabs) {
     if (tab.id === ui.activeId || tab.url === '' || tab.url.startsWith('veyra://newtab')) continue;
-    if (tab.title.toLowerCase().includes(needle) || tab.url.toLowerCase().includes(needle)) {
+    // A renamed tab (TAB-014) matches its name and its page title.
+    if ([tab.title, tab.pageTitle ?? '', tab.url].some((s) => s.toLowerCase().includes(needle))) {
       out.push({ kind: 'tab', tab });
       if (out.length >= max) break;
     }

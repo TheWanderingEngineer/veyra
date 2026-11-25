@@ -608,7 +608,7 @@ void VeyraWindow::HandlePaletteCommand(const std::string& cmd,
       CefRefPtr<CefDictionaryValue> tab = CefDictionaryValue::Create();
       tab->SetInt("id", t.tab_id);
       tab->SetInt("windowId", t.window_id);
-      tab->SetString("title", t.title);
+      tab->SetString("title", t.display_title());  // TAB-014: its name.
       tab->SetString("url", t.url);
       tab->SetBool("active", t.active);
       tab->SetBool("here", t.window_id == window_id_);

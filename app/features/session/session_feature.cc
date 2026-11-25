@@ -60,6 +60,7 @@ session::TabState ToState(const TabInfo& info) {
   s.index = info.index;
   s.url = info.url;
   s.title = info.title;
+  s.custom_title = info.custom_title;
   s.active = info.active;
   s.pinned = info.pinned;
   s.group_id = info.group_id;
@@ -102,6 +103,7 @@ RestoredTab ToRestoredTab(const session::SavedTab& t) {
   RestoredTab out;
   out.url = t.url;
   out.title = t.title;
+  out.custom_title = t.custom_title;
   out.favicon = t.favicon;
   out.pinned = t.pinned;
   out.group_id = t.pinned ? 0 : t.group;
@@ -654,7 +656,8 @@ void SessionFeature::HandleRecentlyClosed(const BridgeRequest& request,
     item->SetInt("id", static_cast<int>(c.id));
     item->SetString("kind", c.kind == ClosedKind::kTab ? "tab" : "window");
     item->SetString("url", c.primary().url);
-    item->SetString("title", c.primary().title);
+    // TAB-014: a renamed tab is listed by its name.
+    item->SetString("title", c.primary().display_title());
     item->SetInt("tabs", static_cast<int>(c.window.tabs.size()));
     item->SetDouble("closedAt", static_cast<double>(c.closed_at_ms));
     items->SetDictionary(i++, item);

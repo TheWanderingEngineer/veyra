@@ -138,7 +138,7 @@ TEST(SessionStore, MigrationFromV3KeepsRuns) {
       "INSERT INTO runs(id, started_at, clean_exit) VALUES (1, 100, 1);"
       "INSERT INTO runs(id, started_at, clean_exit) VALUES (2, 200, 0);"));
   ASSERT_TRUE(db->Migrate(all, &error)) << error;
-  EXPECT_EQ(db->SchemaVersion(), 4);
+  EXPECT_EQ(db->SchemaVersion(), all.back().version);
   SessionStore store(*db);
   PreviousRun prev;
   EXPECT_GT(store.BeginRun(300, &prev), 2);

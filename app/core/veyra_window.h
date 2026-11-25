@@ -456,6 +456,11 @@ class VeyraWindow : public CefWindowDelegate,
                             std::optional<bool> audible);
   bool PinTab(int id, bool pinned);
   bool MuteTab(int id, bool muted);
+  // TAB-014: gives the tab a name shown instead of its page title (sidebar,
+  // window title, palette, recently closed, session). |name| is sanitized
+  // (tabs::SanitizeTabName); empty resets to the page title. Kept across
+  // navigation, sleep, pin/group changes and moves to another window.
+  bool RenameTab(int id, const std::string& name);
   bool ReloadTab(int id);
   // The new tab's id, or 0.
   int DuplicateTab(int id);
@@ -704,6 +709,7 @@ class VeyraWindow : public CefWindowDelegate,
     // MEM-006: a placeholder without a browser until first activated.
     bool lazy = false;
     std::string title;     // Placeholder title ("New Tab" if empty).
+    std::string custom_title;  // TAB-014: the tab's name (sanitized).
     std::string favicon;   // Placeholder favicon (PNG data URL).
     // Part of a batch (initial tabs): no activation, no browser creation;
     // the caller finishes with StartNextTabCreation() / ActivateTab().
@@ -715,7 +721,10 @@ class VeyraWindow : public CefWindowDelegate,
     CefRefPtr<CefBrowser> browser;  // Set in OnAfterCreated.
     std::string url;                // Current (or requested) URL.
     std::string created_url;        // URL the browser was created with.
-    std::string title;
+    std::string title;              // The page's own title.
+    // TAB-014: the name the user gave the tab (sanitized), or empty. Shown
+    // instead of |title| (display_title()); features get both (TabInfo).
+    std::string custom_title;
     bool loading = false;
     bool can_go_back = false;
     bool can_go_forward = false;
@@ -768,6 +777,8 @@ class VeyraWindow : public CefWindowDelegate,
     // PG-001: favicons of the pages this tab showed (URL, data URL; oldest
     // first, a few dozen), for the Back / Forward history menus.
     std::vector<std::pair<std::string, std::string>> nav_icons;
+
+    const std::string& display_title() const { return custom_title.empty() ? title : custom_title; }
   };
 
   friend class WindowFeatureHost;
