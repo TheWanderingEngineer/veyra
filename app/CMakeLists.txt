@@ -273,7 +273,6 @@ if(OS_MAC)
     mac/Info.plist.in
     mac/veyra.icns
     mac/English.lproj/InfoPlist.strings
-    mac/English.lproj/MainMenu.xib
     )
 
   set(VEYRA_CORE_OBJECT_SRCS ${VEYRA_SRCS})
@@ -287,9 +286,11 @@ if(OS_MAC)
   target_link_libraries(veyra_core_objects PUBLIC libcef_dll_wrapper veyra_sqlite veyra_update_deps veyra_shields_rust)
   add_dependencies(veyra_core_objects libcef_dll_wrapper veyra_shields_rust_build)
   # AudioToolbox / CoreAudio: the ambient player's and the UI sounds' output
-  # (app/services/audio/coreaudio_output_mac.cc).
+  # (app/services/audio/coreaudio_output_mac.cc); Network: the offline
+  # indicator's path monitor (platform/mac/network_status_mac.mm); QuartzCore:
+  # the extension popup's rounded layer (platform/mac/popup_window_mac.mm).
   set(VEYRA_MAC_LIBS veyra_core_objects ${CEF_STANDARD_LIBS} "-framework Cocoa" "-framework AudioToolbox"
-    "-framework CoreAudio")
+    "-framework CoreAudio" "-framework Network" "-framework QuartzCore")
 
   add_executable(${CEF_TARGET} MACOSX_BUNDLE ${VEYRA_MAC_RESOURCES} main_mac.mm)
   SET_EXECUTABLE_TARGET_PROPERTIES(${CEF_TARGET})

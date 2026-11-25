@@ -11,8 +11,15 @@
 // click) so Windows never paints its classic buttons. The buttons
 // themselves are Views label buttons the window code paints.
 // macOS: the window is frameless with the standard traffic lights (CEF's
-// IsFrameless + WithStandardWindowButtons); this layer has nothing to do
-// there (stub).
+// IsFrameless + WithStandardWindowButtons + GetTitlebarHeight); AppKit
+// draws and handles the buttons, full screen and resizing. This layer (an
+// NSEvent local monitor) moves the window from Veyra's drag areas (the
+// same FrameHitTest answers: title strip, the sidebar's drag regions) with
+// -[NSWindow performWindowDragWithEvent:], runs the user's double-click
+// action there (zoom / minimize / nothing), watches presses for sidebar
+// menus and gives the window the theme's light or dark appearance.
+// "Screen pixels" on macOS are screen points (top-left origin of the
+// primary display) times the window's backing scale factor.
 //
 // Platform-specific (PLT-008): win/window_frame_win.cc, mac/window_frame_mac.mm.
 
@@ -65,14 +72,15 @@ class WindowFrameDelegate {
 
 class WindowFrame {
  public:
-  // Takes over the title area of |window| (null if the platform does not
-  // need to, e.g. macOS). |delegate| must outlive the returned object.
+  // Takes over the title area of |window| (null if it cannot, e.g. no
+  // native window yet). |delegate| must outlive the returned object.
   static std::unique_ptr<WindowFrame> Install(CefWindowHandle window,
                                               WindowFrameDelegate* delegate);
   virtual ~WindowFrame() = default;
 
   // OSW-001: dark or light system-drawn parts (border, system menu, Snap
-  // Layouts flyout) to match Veyra's theme.
+  // Layouts flyout; macOS: the window's appearance, i.e. inactive traffic
+  // lights and sheets) to match Veyra's theme.
   virtual void SetDarkMode(bool dark) = 0;
 
 #if VEYRA_TEST_HOOKS
@@ -87,11 +95,17 @@ class WindowFrame {
   // A synthetic middle (1) or right (2) button release at a client point
   // (pixels), sent to this window only (--veyra-bookmarksbar-test).
   virtual void ClientMouseUpForTest(const CefPoint& client_px, int button) {}
+  // Where the OS window buttons are (macOS: "close=x,y,w,h ..." in window
+  // DIP, top-left origin), for test logs; empty where Veyra draws them.
+  virtual std::string DescribeButtonsForTest() { return {}; }
+  // The center of an OS-drawn window button (kClose, kMinimize, kMaximize:
+  // the traffic lights) in screen pixels; (-1, -1) where Veyra draws them.
+  virtual CefPoint OsButtonCenterForTest(window::FrameHit which) { return CefPoint(-1, -1); }
 #endif  // VEYRA_TEST_HOOKS
   // Reports presses outside the sidebar to the delegate (OnOutsidePress)
-  // while on. Windows: a thread-local message hook (WH_GETMESSAGE), present
-  // only while at least one window watches. No-op where not implemented
-  // (macOS).
+  // while on. Windows: a thread-local message hook (WH_GETMESSAGE); macOS:
+  // an NSEvent local monitor for mouse-down events. Either is present only
+  // while at least one window watches.
   virtual void WatchOutsidePresses(bool on) {}
 #if VEYRA_TEST_HOOKS
   // Tests: a synthetic left press and release at |screen_px| posted to
@@ -118,6 +132,9 @@ bool DrawsOwnCaptionButtons();
 int SystemButtonsInset();
 // The user's OS-level light/dark app theme (Windows: AppsUseLightTheme).
 bool SystemPrefersDark();
+// What a double-click on a drag area does: macOS follows System Settings >
+// Desktop & Dock; Windows always maximizes / restores.
+window::TitleDoubleClick SystemTitleDoubleClick();
 // Modifier keys held while the current input event is handled, as CEF
 // EVENTFLAG_* bits (Ctrl, Shift, Alt, Command): a bookmarks bar click with
 // Ctrl opens a background tab (TB-004).

@@ -54,6 +54,8 @@
 namespace veyra {
 namespace {
 
+using window::FrameHit;
+
 // Win32 hit-test codes (WinUser.h), spelled out so this file builds
 // everywhere; the checks only run where the platform installs a frame.
 constexpr int kHtClient = 1, kHtCaption = 2, kHtMinButton = 8, kHtMaxButton = 9,
@@ -205,6 +207,19 @@ void VeyraWindow::RunWindowTestStep(int step) {
     return px_of(r.x + r.width / 2, r.y + r.height / 2);
   };
   const bool has_frame = frame_ != nullptr;
+  // macOS: AppKit draws the window buttons (traffic lights) and owns the
+  // edges; the frame layer only moves the window and runs double-clicks.
+  const bool os_buttons = has_frame && !platform::DrawsOwnCaptionButtons();
+  // The traffic lights' centers (where AppKit put them): close, minimize,
+  // zoom.
+  auto light_of = [](VeyraWindow* w, FrameHit which) { return w->frame_->OsButtonCenterForTest(which); };
+  // A caption button (Windows) or traffic light (macOS) to click.
+  auto button_of = [&](VeyraWindow* w, FrameHit which) {
+    if (os_buttons) return light_of(w, which);
+    return center_of(w, which == FrameHit::kClose      ? w->close_button_
+                        : which == FrameHit::kMinimize ? w->minimize_button_
+                                                       : w->maximize_button_);
+  };
   prefs::Prefs& prefs = profile_->prefs();
 
   // ------------------------------------------------------------------ demo
@@ -234,9 +249,10 @@ void VeyraWindow::RunWindowTestStep(int step) {
         const std::string dpi = platform::DescribeDpiAwareness(window_->GetWindowHandle());
         CefRefPtr<CefDisplay> display = window_->GetDisplay();
         const float scale = display ? display->GetDeviceScaleFactor() : 0.f;
-        Check("dpi-awareness", !has_frame || dpi.rfind("per-monitor-v2", 0) == 0,
+        Check("dpi-awareness",
+              !has_frame || dpi.rfind(os_buttons ? "retina" : "per-monitor-v2", 0) == 0,
               dpi + " scale=" + std::to_string(scale));
-        Check("frame-installed", has_frame || !platform::DrawsOwnCaptionButtons());
+        Check("frame-installed", has_frame);
         // The strip sits above the tab area, the buttons are 46 x 32 DIP at
         // the right edge, and the native tab container follows the tab area.
         const CefRect strip = title_strip_->GetBoundsInScreen();
@@ -289,6 +305,62 @@ void VeyraWindow::RunWindowTestStep(int step) {
                 "at " + std::to_string(p.x) + "," + std::to_string(p.y) + " got=" +
                     std::to_string(got) + " want=" + std::to_string(code));
         };
+        if (os_buttons) {
+          // macOS: the traffic lights sit level with the sidebar's nav row
+          // (their centers at 22 DIP), left of its first button; the corner
+          // around them, the strip and the nav row's spacer move the window;
+          // the sidebar's buttons, the tab list and the page do not.
+          LOG(WARNING) << "WINDOWTEST info buttons " << frame_->DescribeButtonsForTest();
+          const CefPoint zoom = light_of(this, FrameHit::kMaximize);
+          const float s = DeviceScale();
+          Check("traffic-lights-level-with-nav",
+                Near(zoom.y - co.y, static_cast<int>(std::lround(window::kMacTitlebarHeight / 2 * s))),
+                "center_y_px=" + std::to_string(zoom.y - co.y));
+          Check("traffic-lights-left-of-nav",
+                zoom.x - co.x + static_cast<int>(7 * s) <=
+                    static_cast<int>(std::lround(platform::SystemButtonsInset() * s)),
+                "zoom_center_x_px=" + std::to_string(zoom.x - co.x) +
+                    " inset=" + std::to_string(platform::SystemButtonsInset()));
+          expect("traffic-close", light_of(this, FrameHit::kClose), kHtClose);
+          expect("traffic-minimize", light_of(this, FrameHit::kMinimize), kHtMinButton);
+          expect("traffic-zoom", light_of(this, FrameHit::kMaximize), kHtMaxButton);
+          // The sidebar's title bar row: the lights' corner (a drag area up
+          // to the tools on the right); Back / Forward / Reload in the row
+          // below (ui/src/components/NavBar.svelte, two rows).
+          const int inset = platform::SystemButtonsInset();
+          const int mid = window::kMacTitlebarHeight / 2;
+          expect("lights-corner", px_of(inset - 4, mid), kHtCaption);
+          expect("lights-corner-top", px_of(inset - 4, 1), kHtCaption);
+          expect("lights-row", px_of(inset + 20, mid), kHtCaption);
+          expect("lights-row-left-edge", px_of(1, mid), kHtCaption);
+          expect("nav-back-button", px_of(8 + 14, 4 + 36 + 18), kHtClient);
+          expect("strip", px_of(g.strip.x + g.strip.width / 3, g.strip.y + g.strip.height / 2),
+                 kHtCaption);
+          // The second row's spacer (right of Reload).
+          const window::DragRegion* spacer = nullptr;
+          for (const window::DragRegion& r : ui_drag_regions_) {
+            if (r.draggable && r.bounds.y >= 36 && (!spacer || r.bounds.width > spacer->bounds.width)) {
+              spacer = &r;
+            }
+          }
+          Check("nav-second-row-spacer", spacer != nullptr);
+          if (spacer) {
+            expect("sidebar-drag",
+                   center_dip({g.sidebar.x + spacer->bounds.x, g.sidebar.y + spacer->bounds.y,
+                               spacer->bounds.width, spacer->bounds.height}),
+                   kHtCaption);
+          }
+          expect("sidebar-tabs", center_dip(g.sidebar), kHtClient);
+          expect("page", center_of(this, tab_area_), kHtClient);
+          LOG(WARNING) << "WINDOWTEST info window_px=" << Str(wr) << " client_origin_px=" << co.x
+                       << "," << co.y << " scale=" << DeviceScale() << " strip=" << Str(g.strip)
+                       << " double_click=" << static_cast<int>(platform::SystemTitleDoubleClick());
+          // The green button: macOS full screen (its own space).
+          frame_->ClickForTest(button_of(this, FrameHit::kMaximize), false);
+          t.polls = 0;
+          next(40, 1000);
+          return;
+        }
         expect("minimize", center_dip(g.minimize), kHtMinButton);
         expect("maximize", center_dip(g.maximize), kHtMaxButton);
         expect("close", center_dip(g.close), kHtClose);
@@ -367,6 +439,77 @@ void VeyraWindow::RunWindowTestStep(int step) {
       case 7:
         Check("restored-after-minimize", !window_->IsMinimized() && window_->IsVisible());
         next(8, 200);
+        return;
+      // ---- macOS: traffic lights, full screen, double-click (os_buttons).
+      case 40: {
+        // Polled (up to 6 s): the full-screen animation.
+        const bool full = window_->IsFullscreen();
+        if (!full && ++t.polls < 24) {
+          next(40, 250);
+          return;
+        }
+        t.polls = 0;
+        // OS full screen keeps the sidebar (only Veyra's own full screen,
+        // Ctrl+Cmd+F, hides it); the strip hides and the page moves up.
+        const CefRect area_px = ClientRectPx(tab_area_);
+        Check("green-button-fullscreen",
+              full && !fullscreen_ && !title_strip_->IsVisible() && ui_view_->IsVisible() &&
+                  area_px.y == 0,
+              "fullscreen=" + std::to_string(full) + " area_px=" + Str(area_px));
+        window_->SetFullscreen(false);
+        next(41, 1000);
+        return;
+      }
+      case 41: {
+        const bool full = window_->IsFullscreen();
+        if (full && ++t.polls < 24) {
+          next(41, 250);
+          return;
+        }
+        t.polls = 0;
+        Check("fullscreen-exit", !full && title_strip_->IsVisible() && !window_->IsMaximized());
+        // A double-click on the strip: the user's title bar action.
+        const window::FrameGeometry g = FrameGeometryDip();
+        frame_->ClickForTest(px_of(g.strip.x + g.strip.width / 3, g.strip.y + g.strip.height / 2), true);
+        next(42, 1500);
+        return;
+      }
+      case 42:
+      case 43: {
+        const window::TitleDoubleClick action = platform::SystemTitleDoubleClick();
+        const bool second = step == 43;
+        const char* name = second ? "double-click-again" : "double-click";
+        if (action == window::TitleDoubleClick::kZoom) {
+          Check(std::string(name) + "-zoom", window_->IsMaximized() != second);
+        } else if (action == window::TitleDoubleClick::kMinimize) {
+          Check(std::string(name) + "-minimize", window_->IsMinimized());
+          window_->Restore();
+          next(44, 1500);
+          return;
+        } else {
+          Check(std::string(name) + "-none", !window_->IsMaximized() && !window_->IsMinimized());
+          next(44, 200);
+          return;
+        }
+        if (!second) {
+          const window::FrameGeometry g = FrameGeometryDip();
+          frame_->ClickForTest(px_of(g.strip.x + g.strip.width / 3, g.strip.y + g.strip.height / 2),
+                               true);
+          next(43, 1500);
+          return;
+        }
+        next(44, 200);
+        return;
+      }
+      case 44:
+        // The yellow button.
+        frame_->ClickForTest(button_of(this, FrameHit::kMinimize), false);
+        next(45, 1500);
+        return;
+      case 45:
+        Check("traffic-minimize", window_->IsMinimized());
+        window_->Restore();
+        next(7, 1500);
         return;
       case 8: {
         // Tab panel (VT-002): resize, invalid widths, collapse, peek.
@@ -521,7 +664,7 @@ void VeyraWindow::RunWindowTestStep(int step) {
                   (p->chrome_bg_ == 0xFFF3ECFA || p->chrome_bg_ == 0xFF1A1020),
               p ? Hex(p->chrome_bg_) : "no private window");
         if (p) p->window_->Close();
-        if (!platform::DrawsOwnCaptionButtons()) {
+        if (!has_frame) {
           finish();
           return;
         }
@@ -641,8 +784,9 @@ void VeyraWindow::RunWindowTestStep(int step) {
         frame_cmd("sidebar.setCollapsed", bool_args("collapsed", false));
         Check("panel-width-kept", ui_width() == 320, "width=" + std::to_string(ui_width()));
         // Close window C through its close button (WIN-002).
-        if (w.size() == 2 && w[1]->frame_ && w[1]->close_button_) {
-          w[1]->frame_->ClickForTest(center_of(w[1], w[1]->close_button_), false);
+        // (macOS: its red traffic light.)
+        if (w.size() == 2 && w[1]->frame_ && (os_buttons || w[1]->close_button_)) {
+          w[1]->frame_->ClickForTest(button_of(w[1], FrameHit::kClose), false);
         }
         next(1, 2500);
         return;

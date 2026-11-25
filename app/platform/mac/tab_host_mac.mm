@@ -1,5 +1,6 @@
 // macOS tab hosting (ADR-0002): the container is an NSView placed over the
-// tab area inside the CEF Views window's content view; every tab browser is
+// tab area of the CEF Views window, above its content view (a sibling in the
+// window's frame view, see Create); every tab browser is
 // created inside it (CefWindowInfo::SetAsChild with the container view) and
 // CEF adds its own host view as a subview. Only the active tab's view is
 // shown.
@@ -127,7 +128,17 @@ std::unique_ptr<TabContainer> TabContainer::Create(CefWindowHandle top_level) {
   view.wantsLayer = YES;
   view.layer.backgroundColor =
       [NSColor colorWithSRGBRed:0x13 / 255.0 green:0x12 / 255.0 blue:0x1A / 255.0 alpha:1].CGColor;
-  [content addSubview:view positioned:NSWindowAbove relativeTo:nil];
+  // A sibling right above the Views content view (in the window's frame
+  // view, still below the titlebar with the traffic lights), not a child of
+  // it: Chromium's BridgedContentView answers -hitTest: itself for every
+  // point that is not one of its own hosted views, so mouse presses on a
+  // page inside it went to Views and never reached the page. The frameless
+  // window's content view fills its frame view, so client coordinates are
+  // the same in both.
+  NSView* parent = content.superview ?: content;
+  [parent addSubview:view
+          positioned:NSWindowAbove
+          relativeTo:parent == content ? nil : content];
   return std::make_unique<TabContainerMac>(view);
 }
 

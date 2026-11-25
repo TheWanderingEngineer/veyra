@@ -66,6 +66,21 @@ int ClampSidebarWidth(int64_t width) {
       std::clamp<int64_t>(width, kSidebarMinWidth, kSidebarMaxWidth));
 }
 
+TitleDoubleClick ParseTitleDoubleClick(std::string_view action, bool legacy_minimize) {
+  if (action.empty()) return legacy_minimize ? TitleDoubleClick::kMinimize : TitleDoubleClick::kZoom;
+  if (action == "Minimize") return TitleDoubleClick::kMinimize;
+  if (action == "None") return TitleDoubleClick::kNone;
+  return TitleDoubleClick::kZoom;  // "Maximize", "Fill" and anything newer.
+}
+
+int SidebarButtonsInset(int buttons_inset, bool fullscreen) {
+  return fullscreen ? 0 : std::max(0, buttons_inset);
+}
+
+int StripLeadForButtons(int buttons_inset, int sidebar_width, bool fullscreen) {
+  return std::max(0, SidebarButtonsInset(buttons_inset, fullscreen) - std::max(0, sidebar_width));
+}
+
 bool Placement::valid() const {
   return bounds.width > 0 && bounds.height > 0 &&
          bounds.width <= kMaxWindowExtent && bounds.height <= kMaxWindowExtent &&

@@ -105,6 +105,8 @@ export async function start(): Promise<void> {
       document.documentElement.toggleAttribute('data-rail', ui.rail);
       // The rail styles are a lazy chunk: most people never collapse the panel.
       if (ui.rail) void import('../styles/rail.css');
+      // macOS window chrome (the traffic lights' room): never needed on Windows.
+      if (ui.layout.inset) void import('../styles/mac.css');
     }
   }, (name, data) => {
     for (const listener of featureListeners.get(name) ?? []) listener(data);

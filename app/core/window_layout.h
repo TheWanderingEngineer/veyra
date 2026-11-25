@@ -114,6 +114,34 @@ inline constexpr int kCaptionButtonWidth = 46;
 bool IsValidSidebarWidth(int64_t width);
 int ClampSidebarWidth(int64_t width);
 
+// ------------------------------------------------------ OS window buttons
+
+// macOS: the frameless window's titlebar height (CefWindowDelegate::
+// GetTitlebarHeight), which puts the traffic lights' centers at half of it:
+// 22 DIP, the center of the sidebar's navigation row (4 DIP padding above a
+// 36 DIP row), so they line up with Back / Forward / Reload.
+inline constexpr int kMacTitlebarHeight = 44;
+
+// What a double-click on a drag area does on macOS (System Settings >
+// Desktop & Dock > "Double-click a window's title bar to").
+enum class TitleDoubleClick { kZoom, kMinimize, kNone };
+
+// From the AppleActionOnDoubleClick default ("Maximize" or "Fill": zoom to
+// the screen's visible area, "Minimize", "None"; empty when unset) and the
+// older AppleMiniaturizeOnDoubleClick, which counts only while the first is
+// unset. Unknown values zoom, like AppKit's own default.
+TitleDoubleClick ParseTitleDoubleClick(std::string_view action, bool legacy_minimize);
+
+// The room (DIP) the sidebar keeps free at its top-left for OS-drawn window
+// buttons (|buttons_inset|: platform::SystemButtonsInset()); none in full
+// screen, where the OS hides them.
+int SidebarButtonsInset(int buttons_inset, bool fullscreen);
+
+// The room (DIP) the title strip keeps free at its left edge so the page
+// title does not run under the window buttons: what the buttons need beyond
+// the sidebar's laid-out width (the 52 DIP rail of a collapsed panel).
+int StripLeadForButtons(int buttons_inset, int sidebar_width, bool fullscreen);
+
 // -------------------------------------------------------------- placement
 
 enum class ShowState { kNormal = 0, kMaximized = 1, kFullscreen = 2 };

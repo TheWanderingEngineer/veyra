@@ -211,8 +211,9 @@ TEST(SoundsPlayer, IdleReleasesTheOutputAndASoundOpensItAgain) {
   player.SetIdleCloseMs(150);
   ASSERT_TRUE(player.Play(Event::kClick, Pack::kWood, 0.5f));
   ASSERT_TRUE(WaitFor([&] { return player.stats().triggers == 1; }, 1000));
-  ASSERT_TRUE(WaitFor([&] { return !player.stats().thread_alive; }, 3000));
-  EXPECT_FALSE(player.stats().output_open);
+  // The thread marks itself ended (under the lock Play() checks) just before it closes the output, so wait
+  // for both: a check between the two steps saw output_open still true under load.
+  ASSERT_TRUE(WaitFor([&] { return !player.stats().thread_alive && !player.stats().output_open; }, 3000));
   ASSERT_TRUE(player.Play(Event::kClick, Pack::kWood, 0.5f));
   ASSERT_TRUE(WaitFor([&] { return player.stats().triggers == 2; }, 1000));
   EXPECT_EQ(player.stats().opens, 2u);

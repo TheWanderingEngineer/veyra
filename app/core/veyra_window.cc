@@ -358,6 +358,21 @@ bool VeyraWindow::OpenUrlInActiveWindow(const std::string& url,
 }
 
 // static
+bool VeyraWindow::HasActiveWindow() {
+  CEF_REQUIRE_UI_THREAD();
+  return g_active_window && g_active_window->window_ && !g_active_window->closing_;
+}
+
+// static
+bool VeyraWindow::RunCommandInActiveWindow(const std::string& id) {
+  CEF_REQUIRE_UI_THREAD();
+  if (!HasActiveWindow()) return false;
+  // A reference: the command may close the window.
+  CefRefPtr<VeyraWindow> win(g_active_window);
+  return win->RunCommand(id);
+}
+
+// static
 void VeyraWindow::OpenExternalUrls(const std::vector<std::string>& urls,
                                    int64_t profile_id, bool is_private,
                                    bool new_window) {
@@ -1215,7 +1230,7 @@ void VeyraWindow::OnWindowDestroyed(CefRefPtr<CefWindow> window) {
   events_callback_ = nullptr;
   tab_container_.reset();
   frame_.reset();
-  strip_title_ = minimize_button_ = maximize_button_ = close_button_ = nullptr;
+  strip_title_ = strip_lead_ = minimize_button_ = maximize_button_ = close_button_ = nullptr;
   bookmarks_bar_.reset();
   title_strip_ = content_ = nullptr;
   ui_view_ = nullptr;

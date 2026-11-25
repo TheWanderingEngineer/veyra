@@ -3,6 +3,7 @@
 #include <thread>
 
 #include "app/features/privacy/core/privacy_policy.h"
+#include "app/platform/shell_integration.h"
 #include "include/base/cef_logging.h"
 
 #if defined(OS_WIN)
@@ -27,6 +28,15 @@ const char* ActionName(ProtocolAction action) {
     default:
       return "veyra-prompt";
   }
+}
+
+// The confirmation's question (ConfirmAndLaunchExternal, both platforms).
+std::string ExternalLaunchQuestion(const std::string& origin, const std::string& url) {
+  const std::string scheme = privacy::SchemeOf(url);
+  const std::string app = scheme == "mailto" ? "your email app" : "your news reader";
+  const std::string who = origin.empty() ? std::string("A page") : origin;
+  return who + " wants to open " + app + " with this link:\n\n" + url.substr(0, 300) +
+         (url.size() > 300 ? "..." : "") + "\n\nOpen it?";
 }
 
 #if defined(OS_WIN)
@@ -123,11 +133,7 @@ void ConfirmAndLaunchExternal(const std::string& origin, const std::string& url)
   // MessageBoxW needs no common-controls manifest.
   std::thread([origin, url] {
     const std::string scheme = privacy::SchemeOf(url);
-    const std::string app = scheme == "mailto" ? "your email app" : "your news reader";
-    const std::string who = origin.empty() ? std::string("A page") : origin;
-    const std::string text = who + " wants to open " + app + " with this link:\n\n" +
-                             url.substr(0, 300) + (url.size() > 300 ? "..." : "") +
-                             "\n\nOpen it?";
+    const std::string text = ExternalLaunchQuestion(origin, url);
     const int answer = MessageBoxW(nullptr, Wide(text).c_str(), L"Open external app? - Veyra",
                                    MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION |
                                        MB_SETFOREGROUND | MB_TASKMODAL);
@@ -142,8 +148,14 @@ void ConfirmAndLaunchExternal(const std::string& origin, const std::string& url)
     }
     g_prompt_open.store(false);
   }).detach();
+#elif defined(OS_MAC)
+  // A sheet on the front window (or a plain alert without one), answered
+  // asynchronously; the system's handler opens the link on "Open".
+  if (!platform::ConfirmAndOpenExternalUrl("Open external app?", ExternalLaunchQuestion(origin, url),
+                                           url)) {
+    LOG(WARNING) << "privacy: external link ignored (a confirmation is already open)";
+  }
 #else
-  // macOS: no confirmation UI yet, so nothing is launched (never silently).
   (void)origin;
   LOG(WARNING) << "privacy: external link blocked (confirmation not available on this platform)";
 #endif

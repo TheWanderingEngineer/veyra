@@ -1,6 +1,6 @@
 // OS internet connectivity for the sidebar's offline indicator (UI-042).
-// Platform-specific (Windows: NotifyNetworkConnectivityHintChange; macOS: not
-// implemented yet, the indicator never shows).
+// Platform-specific (Windows: NotifyNetworkConnectivityHintChange; macOS:
+// Network.framework's nw_path_monitor).
 
 #pragma once
 
