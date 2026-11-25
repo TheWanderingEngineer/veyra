@@ -281,6 +281,12 @@ class FeatureHost {
   virtual bool ShowNotice(const Notice& notice) { return false; }
   // Removes the notice with |id| from every window of the profile.
   virtual void HideNotice(const std::string& id) {}
+  // SFX-001: a moment a UI sound may mark, reported by the feature where it
+  // happens: "download" (a download finished), "error" (one failed),
+  // "bookmark" (one was added). Every feature of the profile hears it
+  // (Feature::OnCue); the sounds feature (app/features/sounds/) decides
+  // whether anything is heard. |is_private|: it happened in a private window.
+  virtual void Cue(std::string_view cue, bool is_private) {}
 };
 
 class Feature {
@@ -309,6 +315,12 @@ class Feature {
   virtual void OnTabCreated(const TabInfo& info) {}
   // |window_closing|: the whole window is closing (not a single-tab close).
   virtual void OnTabClosed(const TabInfo& info, bool window_closing) {}
+  // A tab of a window that stays open starts closing (the close button,
+  // Ctrl+W, "close other tabs"), before its neighbour is activated: the
+  // moment the user closed it. OnTabClosed follows once its browser is gone
+  // (unload handlers may delay that). Tabs that close by themselves
+  // (window.close()) only send OnTabClosed.
+  virtual void OnTabClosing(const TabInfo& info) {}
   virtual void OnTabActivated(const TabInfo& info) {}
   // A main-frame navigation committed; info.url is the new URL.
   virtual void OnTabNavigated(const TabInfo& info, NavigationKind kind) {}
@@ -340,6 +352,9 @@ class Feature {
   // The whole app is about to quit (e.g. macOS Quit closes every window at
   // once): windows closing after this are part of the session, not "closed".
   virtual void OnQuitRequested() {}
+  // A feature of this profile called FeatureHost::Cue (SFX-001). Must not
+  // call Cue itself.
+  virtual void OnCue(std::string_view cue, bool is_private) {}
 
   // Commands this feature adds to the command registry (ARC-006,
   // app/services/commands/command_registry.h): each is listed in the command

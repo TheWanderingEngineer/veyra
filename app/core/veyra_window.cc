@@ -2360,6 +2360,11 @@ class WindowFeatureHost : public FeatureHost {
     for (VeyraWindow* win : Windows()) win->BroadcastEvent(event, data);
   }
 
+  void Cue(std::string_view cue, bool is_private) override {
+    CEF_REQUIRE_UI_THREAD();
+    profile_->features().ForEach([&](Feature& f) { f.OnCue(cue, is_private); });
+  }
+
   void OpenUrl(const std::string& url, OpenDisposition disposition,
                int tab_id) override {
     CEF_REQUIRE_UI_THREAD();

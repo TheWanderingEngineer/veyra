@@ -340,7 +340,7 @@ void BookmarksFeature::ToggleBookmark(const TabInfo& tab) {
   if (url.empty()) return;  // about:blank, chrome://, data:, ...
   const std::string title = tab.title.empty() ? url : tab.title;
   const int64_t parent = DefaultParentId();
-  const bool posted = PostStore([this, url, title, parent](BookmarkStore& store) {
+  const bool posted = PostStore([this, url, title, parent, is_private = tab.is_private](BookmarkStore& store) {
     std::vector<Node> existing = store.FindByUrl(url);
     int64_t id = existing.empty() ? 0 : existing.front().id;
     bool created = false;
@@ -348,8 +348,9 @@ void BookmarksFeature::ToggleBookmark(const TabInfo& tab) {
       created = store.AddBookmark(parent, -1, title, url, &id) == Status::kOk;
       if (!created) return;
     }
-    PostUi([id, created](BookmarksFeature& self) {
+    PostUi([id, created, is_private](BookmarksFeature& self) {
       if (created) self.NotifyChanged();
+      if (created && self.host_) self.host_->Cue("bookmark", is_private);  // SFX-001
       CefRefPtr<CefDictionaryValue> data = CefDictionaryValue::Create();
       data->SetInt("id", static_cast<int>(id));
       data->SetBool("created", created);
@@ -539,16 +540,18 @@ void BookmarksFeature::HandleCommand(const BridgeRequest& request,
     std::string name = title.value_or(std::string());
     if (folder && bookmarks::CleanTitle(name).empty()) name = "New folder";
     if (!folder && bookmarks::CleanTitle(name).empty()) name = url;
-    if (!post([this, callback, parent, index, folder, name, url](BookmarkStore& store) {
+    if (!post([this, callback, parent, index, folder, name, url,
+               is_private = request.is_private](BookmarkStore& store) {
           int64_t id = 0;
           const Status status = folder ? store.AddFolder(parent, index, name, &id)
                                        : store.AddBookmark(parent, index, name, url, &id);
-          PostUi([callback, status, id](BookmarksFeature& self) {
+          PostUi([callback, status, id, folder, is_private](BookmarksFeature& self) {
             if (status != Status::kOk) return ReplyStatus(callback, status);
             CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
             out->SetInt("id", static_cast<int>(id));
             ReplyDictionary(callback, out);
             self.NotifyChanged();
+            if (!folder && self.host_) self.host_->Cue("bookmark", is_private);  // SFX-001
           });
         })) {
       unavailable();

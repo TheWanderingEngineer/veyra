@@ -356,6 +356,10 @@ void VeyraWindow::CloseTab(int id) {
     if (window_) window_->Close();
     return;
   }
+  {
+    const TabInfo info = MakeTabInfo(*tab);
+    NotifyFeatures([&](Feature& f) { f.OnTabClosing(info); });
+  }
   if (id == active_tab_id_) {
     // The next visible tab, else the previous one (not closing).
     if (const int next_id = NeighbourOf(id, {})) ActivateTab(next_id);
@@ -378,6 +382,11 @@ void VeyraWindow::CloseTabs(const std::vector<int>& ids) {
   if (ids.empty()) return;
   const std::set<int> leaving(ids.begin(), ids.end());
   if (leaving.count(active_tab_id_)) {
+    // Before the hand-over (CloseTab tells the others).
+    if (const Tab* tab = FindTabById(active_tab_id_); tab && !tab->closing) {
+      const TabInfo info = MakeTabInfo(*tab);
+      NotifyFeatures([&](Feature& f) { f.OnTabClosing(info); });
+    }
     if (const int next = NeighbourOf(active_tab_id_, leaving)) ActivateTab(next);
   }
   for (int id : ids) CloseTab(id);

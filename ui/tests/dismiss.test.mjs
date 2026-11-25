@@ -110,3 +110,33 @@ test('dismissAll closes everything', async () => {
   assert.equal(n, 2);
   await flush();
 });
+
+test('observeMenus hears one open or close per task (UI sounds, SFX-001)', async () => {
+  const heard = [];
+  m.observeMenus((opened) => heard.push(opened));
+  const off = m.dismissible(() => {});
+  await flush();
+  assert.deepEqual(heard, [true]);
+  // Close + open in the same task (a menu replacing another): it counts as opening.
+  off();
+  const off2 = m.dismissible(() => {});
+  await flush();
+  assert.deepEqual(heard, [true, true]);
+  off2();
+  await flush();
+  assert.deepEqual(heard, [true, true, false]);
+  // Esc and sidebar.dismiss close too; with nothing open nothing is heard.
+  m.dismissible(() => {});
+  await flush();
+  key('Escape');
+  await flush();
+  m.dismissible(() => {});
+  m.dismissible(() => {});
+  await flush();
+  featureListeners.get('sidebar.dismiss')({ reason: 'press' });
+  await flush();
+  m.dismissAll();
+  await flush();
+  assert.deepEqual(heard, [true, true, false, true, false, true, false]);
+  m.observeMenus(() => {});
+});
