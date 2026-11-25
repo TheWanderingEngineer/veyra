@@ -430,6 +430,9 @@ VeyraWindow::VeyraWindow(std::vector<std::string> urls, int active_index,
   alloy_tabs_ =
       CefCommandLine::GetGlobalCommandLine()->HasSwitch(kAlloyTabsSwitch);
 #endif
+  // macOS: tabs in a native parent view are always Alloy style (CEF), so the
+  // window treats them as such (permissions, find, print).
+  if (!platform::TabWindowsCanBeChromeStyle()) alloy_tabs_ = true;
   // Every feature's request handler (Shields, privacy, ...) sees every tab
   // request, chained in feature-name order.
   std::vector<CefRefPtr<CefResourceRequestHandler>> request_handlers;

@@ -180,7 +180,7 @@ void VeyraWindow::RunSidebarNavTestStep(int step) {
 
   if (phase == "verify") {
     if (step == 0) {
-      closed_list([this, next](const std::string& reply) {
+      closed_list([next](const std::string& reply) {
         Check("verify-kept", reply.find("nav-F.html") != std::string::npos, reply.substr(0, 300));
         Check("verify-removed-stays-removed", reply.find("nav-E.html") == std::string::npos);
         next(1, 100);
@@ -382,7 +382,7 @@ void VeyraWindow::RunSidebarNavTestStep(int step) {
       break;
     }
     case 19:
-      closed_list([this, next, ntp_js](const std::string& reply) {
+      closed_list([next, ntp_js](const std::string& reply) {
         Check("x-removes-from-session", reply.find("nav-E.html") == std::string::npos &&
                                             reply.find("nav-F.html") != std::string::npos,
               reply.substr(0, 300));
@@ -394,7 +394,7 @@ void VeyraWindow::RunSidebarNavTestStep(int step) {
       });
       break;
     case 20:
-      closed_list([this, next, ntp_js](const std::string& reply) {
+      closed_list([next, ntp_js](const std::string& reply) {
         Check("undo-brings-it-back-in-session", reply.find("nav-E.html") != std::string::npos);
         // Removed for good this time (the verify phase checks it after a restart).
         ntp_js("row('nav-E.html')?.querySelector('.forget')?.click();");
@@ -402,7 +402,7 @@ void VeyraWindow::RunSidebarNavTestStep(int step) {
       });
       break;
     case 21:
-      closed_list([this, next](const std::string& reply) {
+      closed_list([next](const std::string& reply) {
         Check("removed-again", reply.find("nav-E.html") == std::string::npos &&
                                    reply.find("nav-F.html") != std::string::npos);
         // The session is saved at most every 5 s; quitting writes it too.
