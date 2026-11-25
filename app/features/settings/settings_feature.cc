@@ -1,9 +1,12 @@
 #include "app/features/settings/settings_feature.h"
 
+#include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "app/core/internal_pages.h"
@@ -108,10 +111,23 @@ void ApplyTheme(CefRefPtr<CefRequestContext> context, const std::string& name) {
   context->SetChromeColorScheme(variant, 0);
 }
 
+// THM-013: the profile's finish and the values of its parameters.
+FinishMarkup CurrentFinish(Prefs& prefs) {
+  const settings::Finish finish = settings::ParseFinish(prefs.GetString(settings::kFinishKey));
+  FinishMarkup out;
+  out.name = std::string(settings::FinishName(finish));
+  for (const settings::FinishParam& p : settings::FinishParams(finish)) {
+    const int64_t v = prefs.GetInt(settings::FinishParamKey(finish, p.name));
+    out.params.emplace_back(std::string(p.name), static_cast<int>(std::clamp(
+                                                     v, settings::kFinishParamMin, settings::kFinishParamMax)));
+  }
+  return out;
+}
+
 // THM-013: pages of the profile's context are served with the finish
 // applied (the sidebar and the native strip follow the sidebar's colors).
-void ApplyFinish(CefRefPtr<CefRequestContext> context, const std::string& name) {
-  SetUiFinishGlossy(context, settings::ParseFinish(name) == settings::Finish::kGlossy);
+void ApplyFinish(CefRefPtr<CefRequestContext> context, Prefs& prefs) {
+  SetUiFinish(context, CurrentFinish(prefs));
 }
 
 // Calls |done| once after |count| Done() calls (UI thread).
@@ -163,10 +179,15 @@ void SettingsFeature::Start(FeatureHost& host) {
   Prefs& prefs = host_->Prefs();
   prefs.Register(settings::kThemeKey, std::string(settings::kDefaultTheme));
   prefs.Register(settings::kFinishKey, std::string(settings::kDefaultFinish));
+  for (settings::Finish f : settings::kFinishes) {
+    for (const settings::FinishParam& p : settings::FinishParams(f)) {
+      prefs.Register(settings::FinishParamKey(f, p.name), p.default_value);
+    }
+  }
   // Applied before the first window opens: pages paint in the right theme.
   // (The search engine is the search feature's, app/features/search.)
   ApplyTheme(host.RequestContext(), prefs.GetString(settings::kThemeKey));
-  ApplyFinish(host.RequestContext(), prefs.GetString(settings::kFinishKey));
+  ApplyFinish(host.RequestContext(), prefs);
   observer_id_ = prefs.AddObserver(
       [this](const std::string& key) { OnPrefChanged(key); });
 }
@@ -181,8 +202,8 @@ void SettingsFeature::OnPrefChanged(const std::string& key) {
   if (!host_) return;
   if (key == settings::kThemeKey) {
     ApplyTheme(host_->RequestContext(), host_->Prefs().GetString(key));
-  } else if (key == settings::kFinishKey) {
-    ApplyFinish(host_->RequestContext(), host_->Prefs().GetString(key));
+  } else if (key == settings::kFinishKey || settings::IsFinishParamKey(key)) {
+    ApplyFinish(host_->RequestContext(), host_->Prefs());
   }
   host_->Broadcast("settings.changed", KeyValue(host_->Prefs(), key));
 }
@@ -231,7 +252,34 @@ std::vector<commands::CommandSpec> SettingsFeature::Commands() const {
        .title = "Finish: Glossy",
        .category = "Appearance",
        .keywords = "look style glass sheen shine depth"},
+      {.id = "settings.finishFrosted",
+       .title = "Finish: Frosted",
+       .category = "Appearance",
+       .keywords = "look style acrylic glass blur milky"},
+      {.id = "settings.finishSatin",
+       .title = "Finish: Satin",
+       .category = "Appearance",
+       .keywords = "look style soft luster pearl silk"},
+      {.id = "settings.finishPaper",
+       .title = "Finish: Paper",
+       .category = "Appearance",
+       .keywords = "look style warm grain texture fiber"},
+      {.id = "settings.finishAurora",
+       .title = "Finish: Aurora",
+       .category = "Appearance",
+       .keywords = "look style color glow northern lights"},
   };
+}
+
+// "settings.finishGlossy" -> the Glossy finish; nullopt for other ids.
+static std::optional<settings::Finish> FinishForCommand(std::string_view id) {
+  constexpr std::string_view kPrefix = "settings.finish";
+  if (id.substr(0, kPrefix.size()) != kPrefix || id.size() == kPrefix.size()) return std::nullopt;
+  std::string name(id.substr(kPrefix.size()));
+  name[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(name[0])));
+  const settings::Finish finish = settings::ParseFinish(name);
+  if (settings::FinishName(finish) != name) return std::nullopt;
+  return finish;
 }
 
 bool SettingsFeature::RunCommand(std::string_view id, const TabInfo& active) {
@@ -240,9 +288,8 @@ bool SettingsFeature::RunCommand(std::string_view id, const TabInfo& active) {
     host_->OpenUrl("veyra://settings/", OpenDisposition::kForegroundTab, active.tab_id);
     return true;
   }
-  if (id == "settings.finishMatte" || id == "settings.finishGlossy") {
-    host_->Prefs().Set(settings::kFinishKey,
-                       std::string(id == "settings.finishGlossy" ? "glossy" : "matte"));
+  if (const auto finish = FinishForCommand(id)) {
+    host_->Prefs().Set(settings::kFinishKey, std::string(settings::FinishName(*finish)));
     return true;
   }
   const char* theme = id == "settings.themeLight"    ? "light"
@@ -269,8 +316,12 @@ void SettingsFeature::HandleCommand(const BridgeRequest& request,
     CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
     out->SetString("theme", std::string(settings::ThemeName(settings::ParseTheme(
                                 host_->Prefs().GetString(settings::kThemeKey)))));
-    out->SetString("finish", std::string(settings::FinishName(settings::ParseFinish(
-                                 host_->Prefs().GetString(settings::kFinishKey)))));
+    // THM-013: the finish and its parameters ({name: 0..100}).
+    const FinishMarkup finish = CurrentFinish(host_->Prefs());
+    out->SetString("finish", finish.name);
+    CefRefPtr<CefDictionaryValue> params = CefDictionaryValue::Create();
+    for (const auto& [name, value] : finish.params) params->SetInt(name, value);
+    out->SetDictionary("params", params);
     ReplyDictionary(callback, out);
   } else if (cmd == "settings.clearBrowsingData") {
     ClearBrowsingData(request, callback);

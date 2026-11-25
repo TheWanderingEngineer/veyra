@@ -17,6 +17,7 @@
 #include "app/core/internal_pages.h"
 #include "app/core/palette_window.h"
 #include "app/core/profile_hub.h"
+#include "app/core/ui_scheme.h"
 #include "app/core/veyra_window.h"
 #include "app/services/commands/recent_commands.h"
 #include "app/services/prefs/prefs.h"
@@ -511,7 +512,7 @@ void VeyraWindow::OpenPalette(int mode) {
   options.opener = window_;
   options.mode = static_cast<PaletteWindow::Mode>(mode);
   options.theme = profile_->prefs().GetString("appearance.theme");
-  options.finish = profile_->prefs().GetString("appearance.finish");
+  options.finish = GetUiFinish(profile_->context());  // THM-013, with its parameters.
   options.is_private = is_private_;
   PaletteWindow::Toggle(options);
 }

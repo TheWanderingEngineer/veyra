@@ -27,14 +27,18 @@ TEST(SettingsSchema, ThemeNamesRoundTrip) {
 TEST(SettingsSchema, FinishNamesRoundTrip) {
   EXPECT_EQ(ParseFinish("glossy"), Finish::kGlossy);
   EXPECT_EQ(ParseFinish("matte"), Finish::kMatte);
+  EXPECT_EQ(ParseFinish("frosted"), Finish::kFrosted);
+  EXPECT_EQ(ParseFinish("satin"), Finish::kSatin);
+  EXPECT_EQ(ParseFinish("paper"), Finish::kPaper);
+  EXPECT_EQ(ParseFinish("aurora"), Finish::kAurora);
   EXPECT_EQ(ParseFinish(""), Finish::kMatte);
   EXPECT_EQ(ParseFinish("Glossy"), Finish::kMatte);
-  for (Finish f : {Finish::kMatte, Finish::kGlossy}) EXPECT_EQ(ParseFinish(FinishName(f)), f);
+  for (Finish f : kFinishes) EXPECT_EQ(ParseFinish(FinishName(f)), f);
   EXPECT_EQ(ParseFinish(kDefaultFinish), Finish::kMatte);
 }
 
 TEST(SettingsSchema, FinishValidation) {
-  for (const char* f : {"matte", "glossy"}) {
+  for (const char* f : {"matte", "glossy", "frosted", "satin", "paper", "aurora"}) {
     Validation v = ValidateSetting(kFinishKey, std::string(f));
     ASSERT_TRUE(v.ok) << f;
     EXPECT_EQ(Str(v.value), f);
@@ -43,6 +47,36 @@ TEST(SettingsSchema, FinishValidation) {
   EXPECT_FALSE(ValidateSetting(kFinishKey, true).ok);
   EXPECT_EQ(ValidateSetting(kFinishKey, std::string("")).error,
             "appearance.finish: not one of the choices");
+}
+
+// THM-013: each finish's parameters are integer prefs 0..100 on the
+// allow-list, "appearance.<finish>.<param>", with defaults in range.
+TEST(SettingsSchema, FinishParams) {
+  size_t total = 0;
+  for (Finish f : kFinishes) {
+    const auto& params = FinishParams(f);
+    EXPECT_GE(params.size(), 3u) << FinishName(f);
+    for (const FinishParam& p : params) {
+      ++total;
+      const std::string key = FinishParamKey(f, p.name);
+      EXPECT_TRUE(IsFinishParamKey(key)) << key;
+      EXPECT_GE(p.default_value, kFinishParamMin) << key;
+      EXPECT_LE(p.default_value, kFinishParamMax) << key;
+      const KeySpec* spec = FindKeySpec(key);
+      ASSERT_NE(spec, nullptr) << key;
+      EXPECT_EQ(spec->kind, Kind::kInt);
+      EXPECT_TRUE(ValidateSetting(key, int64_t{0}).ok);
+      EXPECT_TRUE(ValidateSetting(key, int64_t{100}).ok);
+      EXPECT_EQ(ValidateSetting(key, int64_t{101}).error, key + ": out of range");
+      EXPECT_FALSE(ValidateSetting(key, int64_t{-1}).ok);
+      EXPECT_FALSE(ValidateSetting(key, std::string("50")).ok);
+    }
+  }
+  EXPECT_GE(total, 20u);
+  EXPECT_EQ(FinishParamKey(Finish::kGlossy, "sheen"), "appearance.glossy.sheen");
+  EXPECT_FALSE(IsFinishParamKey("appearance.glossy.grain"));
+  EXPECT_FALSE(IsFinishParamKey("appearance.finish"));
+  EXPECT_FALSE(IsFinishParamKey("appearance.shiny.sheen"));
 }
 
 TEST(SettingsSchema, AllowListIsSortedAndKnown) {

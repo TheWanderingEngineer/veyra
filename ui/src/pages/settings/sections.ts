@@ -71,7 +71,7 @@ export const SECTIONS: SettingsSection[] = [
     load: () => import('./AppearanceSection.svelte'),
     entries: [
       { id: 'theme', text: 'Theme light dark system mode color scheme' },
-      { id: 'finish', text: 'Finish matte glossy glass sheen shine flat look' },
+      { id: 'finish', text: 'Finish matte glossy frosted acrylic satin paper aurora glass sheen shine flat grain texture blur corners look' },
       { id: 'bookmarks-bar', text: 'Show bookmarks bar toolbar favorites Ctrl+Shift+B' },
     ],
   },

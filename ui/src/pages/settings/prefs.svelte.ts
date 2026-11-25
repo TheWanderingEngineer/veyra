@@ -2,7 +2,8 @@
 // loaded sections: Settings.svelte loads them and applies settings.changed events; a section reads `prefs.get(key)`
 // and writes with `prefs.set(key, value)` (failures become an error toast).
 import { api, type Pref, type PrefValue } from './api';
-import { applyTheme } from '../../lib/theme';
+import { applyFinish, applyTheme, finishParamKey, isFinishName } from '../../lib/theme';
+import { paramValues } from './finishValues';
 import { say } from './say';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -26,6 +27,13 @@ class Prefs {
     next.set(key, { ...p, value });
     this.all = next;
     if (key === 'appearance.theme') applyTheme(value);
+    if (key === 'appearance.finish' || finishParamKey(key)) this.applyFinish();
+  }
+
+  /** THM-013: this page shows the stored finish with its parameters right away (the browser tells the others). */
+  applyFinish(): void {
+    const f = this.all.get('appearance.finish')?.value;
+    if (isFinishName(f)) applyFinish(f, paramValues(this.all, f));
   }
 
   async load(): Promise<void> {
@@ -34,6 +42,7 @@ class Prefs {
       this.all = r.prefs;
       const t = r.prefs.get('appearance.theme');
       if (t) applyTheme(t.value);
+      this.applyFinish();
       this.error = '';
     } catch (e) {
       this.error = message(e);
