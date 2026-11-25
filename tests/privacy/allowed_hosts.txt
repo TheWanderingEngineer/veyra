@@ -20,3 +20,10 @@ easylist.to
 secure.fanboy.co.nz
 ublockorigin.github.io
 pgl.yoyo.org
+
+# R17 (Implemented 2026-11-25): YouTube's embedded player for ambient sources added
+# from a YouTube link. Deliberately NOT listed: it is contacted only after a user
+# action (adding such a source, or pressing play on a mix that holds one), never by
+# an idle profile and never at startup, so an idle capture that sees
+# www.youtube-nocookie.com, *.googlevideo.com, i.ytimg.com or the player's other
+# hosts (docs/NETWORK_ENDPOINTS.md, R17) must fail.

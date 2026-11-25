@@ -250,11 +250,13 @@ void AmbientYoutubeSelfTest::Step(AmbientFeature* f, int step) {
       // YouTube source starts no player (and, with nothing else in the mix,
       // nothing at all) until the user presses play.
       {
+        const ambient::Mix before = f->current_mix_;  // The whisper-quiet master volume.
         ambient::Mix only;
+        only.master = before.master;
         only.yt = {{1, 0.6f, false, false}};
         f->Play(only, "custom", "", /*user=*/false, /*persist=*/false);
         Check("no-player-without-user-action", !f->playing_ && !f->youtube_armed_ && !test()->GetBool("host"));
-        f->SetCurrentMix(ambient::Mix{}, "custom", "", /*persist=*/false);
+        f->SetCurrentMix(before, "custom", "", /*persist=*/false);
       }
       t.tabs_before = static_cast<int>(f->host_->AllTabs().size());
       t.last_mix_before = f->host_->Prefs().GetString("ambient.lastMix");
@@ -434,6 +436,16 @@ void AmbientYoutubeSelfTest::Step(AmbientFeature* f, int step) {
                                        Num(d, "fade") == 0,
             Describe(d));
       t.paused_at = Num(Channel(d), "position");
+      // An automatic start, as "play when Veyra starts" does it in a new
+      // session: the generated sounds play, the YouTube player stays paused
+      // and muted until the user presses play.
+      f->youtube_armed_ = false;
+      f->Play(f->current_mix_, f->current_source_, f->current_name_, /*user=*/false, /*persist=*/false);
+      d = test();
+      Check("auto-start-plays-no-youtube", f->playing_ && !f->youtube_armed_ && !Channel(d)->GetBool("wantsPlay") &&
+                                               d->GetBool("muted") && f->player_ && f->player_->stats().thread_alive,
+            Describe(d));
+      Call(f, "ambient.pause");
       // The idle browser goes after a while (here: at once).
       Call(f, "ambient.testYoutube", R"({"idleMs":400})");
       Later(f, 14, 300);

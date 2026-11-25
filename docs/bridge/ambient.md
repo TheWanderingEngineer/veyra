@@ -136,6 +136,10 @@ Player API's messages (play, pause, seek, volume, speed) and which reports its s
   `youtube.com` (`www.`, `m.`, `music.`), `youtube-nocookie.com` and `youtu.be`, with or without `https://`, with
   `t=` / `start=` (`90`, `1m30s`). Anything else is refused before anything is contacted: other hosts and
   look-alikes, user names and ports in the link, playlists and channels, bare ids.
+- **Only after a user action.** YouTube is contacted when the user adds a source, presses play on a mix that holds
+  one, or turns one on; never by an idle profile. "Play when Veyra starts" and the restored last mix start the
+  generated sounds only: the YouTube layers of that mix stay silent (and a mix made of them alone does not start)
+  until the user presses play once in that session.
 - **Adding** (`ambient.addYoutube`): the player is loaded without playing and says what the video is (title, length,
   whether it may play here); the small poster image (`https://i.ytimg.com/vi/<id>/default.jpg`, about 3 KB) is
   fetched once and stored with the source. No other API, no key.
@@ -145,7 +149,10 @@ Player API's messages (play, pause, seek, volume, speed) and which reports its s
   origin as the embedding site (Referer and the API's `origin`); its player refuses to start without one.
   - Not a tab: its native window is never shown and lies outside every monitor (`youtube_host_window.h`); it is not
     in the tab list, the session, the history or "recently closed", has no speaker state and does not duck the ambient
-    player by its own sound. Popups, navigations away, downloads, permission requests, dialogs and focus are refused.
+    player by its own sound. Popups, navigations away, downloads, permission requests, dialogs and focus are refused;
+    every frame stays on `https://www.youtube-nocookie.com` (the page's CSP `frame-src` and the browser's navigation
+    check: what a player tries to frame from elsewhere, e.g. an ad frame, is not loaded). Neither the page nor its
+    frames get the bridge: `cefQuery` exists only on `veyra://` pages and this browser routes no queries.
   - Its own **in-memory request context**: no cookies, cache or storage on disk, nothing shared with the profile or
     with private windows; YouTube sees no signed-in account. It is created when a source is added or played and
     discarded with the browser. Autoplay is allowed in that context only (`media.autoplay_allowed`), so no page of
@@ -157,7 +164,8 @@ Player API's messages (play, pause, seek, volume, speed) and which reports its s
   - Chromium starts media only in a page that has been visible, and gives a hidden page's processes little CPU time.
     While a player loads or starts, the page is **awake**: DevTools' "emulate a focused page"
     (`Emulation.setFocusEmulationEnabled`, sent from the browser process; no window is shown). Once it plays the page
-    sleeps again: it keeps playing audio and renders nothing.
+    sleeps again: it keeps playing audio and renders nothing. While players are in use the page also holds a silent
+    audio stream, so Chromium keeps its process (which relays every command and event) out of background priority.
   - Muted whenever nothing should be heard; **closed after 2 minutes without anything playing** (its memory goes
     with it). A source played again then continues from where it stopped (positions are kept in memory only).
   - Closing: the page first drops its players, then the browser closes. The app's exit waits for it
@@ -226,8 +234,12 @@ Player API's messages (play, pause, seek, volume, speed) and which reports its s
 ## Not done yet
 
 YouTube sources: mute / solo buttons for the generated sounds (solo already silences them), playlists and live
-streams as loops, a macOS host window, the rare cold start in which the player does not answer (seen 4 times in about
-40 runs on a machine busy with parallel builds; it is loaded once more, then reported as "did not answer in time").
+streams as loops, a macOS host window. Known weakness: on a machine whose cores are all busy (seen while several
+builds ran in parallel, in bursts: about 8 of 60 test runs) a new player can take longer than the time limits to load:
+Chromium runs the processes of pages without a visible window at idle priority until they play audio. The player is
+loaded once more after 6 s, then the source reports "did not answer in time" (adding: after 15 s, playing: after
+25 s) and can be tried again; the end-to-end test then skips or fails. Not solved: giving those processes normal
+priority while they load needs a hook CEF does not offer (only the page's own process is kept out of it).
 Local music files and folders (AMB-005), internet radio (the rest of AMB-006), OS media controls / media keys (AMB-009), sync of
 settings and mixes (AMB-011, no sync yet), button placement other than the sidebar footer (toolbar in horizontal-tab
 mode), the right-side panel library, CC0 recordings (birds, café). macOS: the CoreAudio sink is a stub (never
