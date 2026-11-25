@@ -173,8 +173,27 @@
     padding: 0 2px 0 4px;
     border-radius: var(--radius-md);
     color: var(--text-primary);
-    font-size: var(--text-sm);
+    /* The name's size and weight (Settings > Appearance > Tab groups; lib/theme.ts sets <html data-gts / data-gtw>):
+       12 to 15 px, regular to bold, semibold 13 px by default. The row keeps its height: the name and the inline
+       name field are one line that ellipsizes; chevron, count, speaker and actions keep their size. */
+    --gn-weight: var(--weight-semibold);
+    font-size: var(--text-md);
     transition: background-color var(--motion-micro) var(--ease-standard);
+  }
+  :global(:root[data-gts='small']) .head {
+    font-size: var(--text-sm);
+  }
+  :global(:root[data-gts='large']) .head {
+    font-size: var(--text-base);
+  }
+  :global(:root[data-gts='larger']) .head {
+    font-size: var(--text-lg);
+  }
+  :global(:root[data-gtw='regular']) .head {
+    --gn-weight: var(--weight-regular);
+  }
+  :global(:root[data-gtw='bold']) .head {
+    --gn-weight: 700;
   }
   .head:hover {
     background: var(--surface-hover);
@@ -204,7 +223,7 @@
     flex: 1;
     min-width: 0;
     overflow: hidden;
-    font-weight: var(--weight-semibold);
+    font-weight: var(--gn-weight);
     white-space: nowrap;
     text-overflow: ellipsis;
   }
@@ -261,7 +280,7 @@
   .edit {
     flex: 1;
     min-width: 0;
-    height: 22px;
+    height: calc(1em + 10px); /* 22..25 px: inside the 28 px header at every size. */
     padding: 0 6px;
     border: var(--border-w) solid var(--focus-ring);
     border-radius: var(--radius-sm);
@@ -270,7 +289,7 @@
     background: var(--surface);
     color: var(--text-primary);
     font: inherit;
-    font-weight: var(--weight-semibold);
+    font-weight: var(--gn-weight);
     user-select: text;
   }
 

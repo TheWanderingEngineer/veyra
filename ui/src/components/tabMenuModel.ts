@@ -7,6 +7,14 @@
 // "Close other tabs / tabs below / duplicate tabs" there. Entries that would do nothing are disabled, not hidden,
 // so the menu keeps its shape.
 
+/** The group menu's "Delete group" (GRP-005) asks first when it would close more than this many tabs. */
+export const DELETE_ASK_ABOVE = 3;
+
+/** True when "Delete group" should ask first: many tabs, or every tab of the window (the window closes). */
+export function deleteGroupAsks(groupId: number, tabs: readonly { group: number | null }[]): boolean {
+  return tabs.filter((t) => t.group === groupId).length > DELETE_ASK_ABOVE || tabs.every((t) => t.group === groupId);
+}
+
 export type TabAction =
   | 'newBelow'
   | 'reload'

@@ -15,7 +15,7 @@ const load = async (path) => {
   return import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
 };
 
-const { tabMenu, hasDuplicates } = await load('../src/components/tabMenuModel.ts');
+const { tabMenu, hasDuplicates, deleteGroupAsks } = await load('../src/components/tabMenuModel.ts');
 
 const tab = (id, more = {}) => ({ id, url: `https://t${id}.test/`, pinned: false, muted: false, sleeping: false, group: null, ...more });
 const labels = (menu) => menu.map((e) => (e ? e.label : '—'));
@@ -125,4 +125,14 @@ test('duplicates: same URL without #fragment, at least one copy not pinned', () 
   assert.equal(hasDuplicates([tab(1, { url: 'https://a.test/', pinned: true }), tab(2, { url: 'https://a.test/', pinned: true })]), false);
   assert.equal(hasDuplicates([tab(1, { url: 'https://a.test/', pinned: true }), tab(2, { url: 'https://a.test/' })]), true);
   assert.equal(hasDuplicates([tab(1, { url: '' }), tab(2, { url: '' })]), false);
+});
+
+test('"Delete group" asks first above three tabs, or when the group holds every tab (GRP-005)', () => {
+  const g = (n, others = 1) => [...Array.from({ length: n }, (_, i) => tab(i + 1, { group: 9 })), ...Array.from({ length: others }, (_, i) => tab(100 + i))];
+  assert.equal(deleteGroupAsks(9, g(1)), false);
+  assert.equal(deleteGroupAsks(9, g(3)), false);
+  assert.equal(deleteGroupAsks(9, g(4)), true);
+  // The whole window: closing the group closes it, so it asks even for one tab.
+  assert.equal(deleteGroupAsks(9, g(1, 0)), true);
+  assert.equal(deleteGroupAsks(9, g(2, 0)), true);
 });

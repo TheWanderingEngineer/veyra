@@ -493,7 +493,8 @@ void VeyraWindow::RunTabsTestStep(int step) {
         Check("ui-menu-pin", IsTabPinned(t.a), describe(this));
         // Group menu: rename through the name field, then collapse.
         run(lib + "M('contextmenu','g" + std::to_string(t.group) + "',{button:2});"
-            "W('Collapse group',c=>{const f=document.querySelector('input[aria-label=\"Group name\"]');"
+            "W('Collapse group',c=>{Q('group',['Delete group'],['Close group']);"
+            "const f=document.querySelector('input[aria-label=\"Group name\"]');"
             "f.value='Renamed';f.dispatchEvent(new Event('change',{bubbles:true}));c.click();});");
         next(3, 3500);
         return;
@@ -536,7 +537,10 @@ void VeyraWindow::RunTabsTestStep(int step) {
               describe(this));
         // The pinned tile's own menu (PIN-001): no list-order, group or bulk-close entries. "Unpin", then
         // "Add to new group" on the row: the group editor opens; a name and Enter.
-        run(lib + "M('contextmenu','t" + std::to_string(t.ntp) + "',{button:2});"
+        // The "New tab" row sits between the pinned tiles and the other rows.
+        run(lib + "{const n=document.querySelector('.newrow');if(!n||!n.previousElementSibling?.matches('.cell')||"
+            "n.nextElementSibling?.matches('.cell'))document.documentElement.dataset.testErr='new tab row misplaced';}"
+            "M('contextmenu','t" + std::to_string(t.ntp) + "',{button:2});"
             "W('Unpin',u=>{Q('pinned',['Reload','Duplicate','Mute tab','Move to new window','Sleep tab',"
             "'Copy link','Close'],['New tab below','Add to new group','Close other tabs','Close tabs below',"
             "'Close duplicate tabs','Sleep other tabs']);u.click();"

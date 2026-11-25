@@ -1,5 +1,6 @@
 <script lang="ts">
-  // Vertical tab list (VT-001, VT-003): pinned tabs as an icon grid at the top (PIN-001), then the other tabs, with
+  // Vertical tab list (VT-001, VT-003): pinned tabs as an icon grid at the top (PIN-001), the "New tab" button, then
+  // the other tabs, with
   // groups as collapsible blocks (GRP-001/002): a header row and its tabs share a tint of the group color, a rail and
   // one rounded outline; a click on the header toggles it. The group look and the header's contents are
   // GroupHead.svelte, a lazy chunk loaded once the window has a group (the sidebar's CSS budget). Drag and drop
@@ -11,7 +12,7 @@
   import Favicon from './Favicon.svelte';
   import Icon from './Icon.svelte';
   import { send, ui } from '../lib/store.svelte';
-  import { slideUpFrom, tabFlip, tabIn, tabOut } from '../lib/motion';
+  import { tabFlip, tabIn, tabOut } from '../lib/motion';
   import { colorName, paintGroupColors } from '../lib/groupColor';
   import { hostOf } from '../lib/url';
   import type { Row } from '../lib/tabDrag';
@@ -59,12 +60,19 @@
 
   const pinned = $derived(tabs.filter((t) => t.pinned));
   const rows = $derived(buildRows(tabs));
-  /** Pinned tiles first, then the rows. */
-  const items: (Row & { tab?: Tab; group?: TabGroup | null })[] = $derived([
+  /** Pinned tiles first, then the rows: the tree items, in order. */
+  const keys = $derived([...pinned.map((t) => `t${t.id}`), ...rows.map((r) => r.key)]);
+  /**
+   * What the list draws: the tiles, the "New tab" row (NEW: a button, not a tree item, between the tiles and the
+   * rows, so it is always near the top), then the rows. One keyed list, so a tile dragged into the rows (or back)
+   * stays the same element and the rows below slide when the button moves.
+   */
+  const NEW = 'new';
+  const items: (Row | { key: typeof NEW })[] = $derived([
     ...pinned.map((t) => ({ key: `t${t.id}`, tab: t, group: null })),
+    { key: NEW },
     ...rows,
   ]);
-  const keys = $derived(items.map((r) => r.key));
   const rovingKey = $derived(focusedKey && keys.includes(focusedKey) ? focusedKey : keys.includes(`t${ui.activeId}`) ? `t${ui.activeId}` : keys[0]);
 
   const label = (t: Tab) => t.title.trim() || hostOf(t.url) || t.url || 'New Tab';
@@ -102,19 +110,6 @@
     pendingFocus = null;
     if (index >= 0) focusKey(k[index]);
     else newTabButton?.focus();
-  });
-
-  // When rows are removed the rows below slide up (animate:tabFlip); move the "New tab" row with them.
-  let newTabTop: number | null = null;
-  $effect.pre(() => {
-    void rows;
-    newTabTop = newTabButton?.getBoundingClientRect().top ?? null;
-  });
-  $effect(() => {
-    void rows;
-    if (!newTabButton || newTabTop === null) return;
-    slideUpFrom(newTabButton, newTabTop - newTabButton.getBoundingClientRect().top);
-    newTabTop = null;
   });
 
   // A new snapshot replaces the preview of a finished drop.
@@ -198,10 +193,12 @@
         const e = ev as KeyboardEvent;
         const k = e.key;
         const i = keys.indexOf(h.key);
-        const to = k === 'ArrowDown' ? i + 1 : k === 'ArrowUp' ? i - 1 : k === 'Home' ? 0 : k === 'End' ? keys.length - 1 : -1;
-        if (to >= 0) {
-          if (to < keys.length) focusKey(keys[to]);
-          else newTabButton?.focus();
+        const to = k === 'ArrowDown' ? i + 1 : k === 'ArrowUp' ? i - 1 : k === 'Home' ? 0 : k === 'End' ? keys.length - 1 : -2;
+        if (to > -2) {
+          // Up/Down step over the "New tab" row between the tiles and the rows (Home/End stay in the tree).
+          const n = pinned.length;
+          if ((k === 'ArrowDown' && i === n - 1) || (k === 'ArrowUp' && i === n)) newTabButton?.focus();
+          else if (to >= 0 && to < keys.length) focusKey(keys[to]);
         } else if (k === 'ArrowLeft' && h.tab?.group) {
           focusKey(`g${h.tab.group}`);
         } else if (k === 'Enter' || k === ' ') {
@@ -230,11 +227,14 @@
     return () => listeners.forEach((off) => off());
   });
 
+  /** On the "New tab" row: Up to the last tile, Down to the first row, Home/End to the ends of the tree. */
   function onNewTabKeydown(e: KeyboardEvent): void {
-    if (e.key === 'ArrowUp' && keys.length > 0) {
-      e.preventDefault();
-      focusKey(keys[keys.length - 1]);
-    }
+    const n = pinned.length;
+    const k = e.key;
+    const to = k === 'ArrowUp' ? n - 1 : k === 'ArrowDown' ? n : k === 'Home' ? 0 : k === 'End' ? keys.length - 1 : -1;
+    if (to < 0 || to >= keys.length) return;
+    e.preventDefault();
+    focusKey(keys[to]);
   }
 </script>
 
@@ -246,22 +246,30 @@
   {:else}
     <div class="tabs" role="tree" aria-label="Open tabs" bind:this={list}>
       {#each items as row (row.key)}
-        {@const g = 'head' in row ? row.head : row.group}
+        {@const g = 'head' in row ? row.head : 'tab' in row ? row.group : null}
         <!-- One animated wrapper per tile, row or group header; dragging moves the wrapper. Pinned tiles are
              grid cells, the other rows span the whole width. A group's header (gh) and tabs (grp) draw its block. -->
         <div
           class="row"
-          class:cell={row.tab?.pinned}
+          class:cell={'tab' in row && row.tab.pinned}
           class:grp={g}
           class:gh={'head' in row}
-          data-drag={row.key}
+          class:newrow={row.key === NEW}
+          role={row.key === NEW ? 'none' : undefined}
+          data-drag={row.key === NEW ? undefined : row.key}
           data-gc={g?.color}
           data-g={g?.id}
           animate:tabFlip
           in:tabIn
           out:tabOut
         >
-          {#if 'head' in row}
+          {#if !('head' in row || 'tab' in row)}
+            <!-- Not a tree item: a plain button (Tab reaches it; Up/Down step onto it from the tiles and rows). -->
+            <button class="tab new-tab" type="button" bind:this={newTabButton} onclick={() => send('tabs.new', {})} onkeydown={onNewTabKeydown}>
+              <span class="plus"><Icon name="plus" size={14} /></span>
+              <span>New tab</span>
+            </button>
+          {:else if 'head' in row}
             {#if GroupHead}
               <GroupHead group={row.head} count={row.count} name={groupName(row.head)} focusable={rovingKey === row.key} />
             {:else}
@@ -319,10 +327,6 @@
     {#if ui.tabs.length === 0}
       <p class="empty">No open tabs</p>
     {/if}
-    <button class="tab new-tab" type="button" bind:this={newTabButton} onclick={() => send('tabs.new', {})} onkeydown={onNewTabKeydown}>
-      <span class="plus"><Icon name="plus" size={14} /></span>
-      <span>New tab</span>
-    </button>
   {/if}
 </div>
 
@@ -368,7 +372,7 @@
     border-top: var(--border-w) solid var(--border);
   }
 
-  /* Rows, tiles, group headers and the "New tab" row. */
+  /* Rows, tiles, group headers and the "New tab" button. */
   .tab {
     position: relative;
     display: flex;
@@ -487,8 +491,11 @@
     display: none;
   }
 
+  /* The "New tab" row, between the pinned tiles and the other rows (a little apart from them). */
+  .newrow {
+    margin-bottom: 2px;
+  }
   .new-tab {
-    margin-top: 2px;
     color: var(--text-secondary);
     text-align: left;
   }

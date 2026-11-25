@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <iterator>
 
 namespace veyra::settings {
 namespace {
@@ -156,6 +157,10 @@ const std::vector<KeySpec>& EditableKeys() {
     for (const std::string& key : *param_keys) {
       out.push_back({key, Kind::kInt, {}, kFinishParamMin, kFinishParamMax});
     }
+    out.push_back({kGroupTitleSizeKey, Kind::kEnum,
+                   {std::begin(kGroupTitleSizes), std::end(kGroupTitleSizes)}});
+    out.push_back({kGroupTitleWeightKey, Kind::kEnum,
+                   {std::begin(kGroupTitleWeights), std::end(kGroupTitleWeights)}});
     out.push_back({kDownloadsDirectoryKey, Kind::kPath, {}, 0, 0, 1024});
     out.push_back({kDownloadsAskWhereKey, Kind::kBool});
     out.push_back({kBookmarksBarKey, Kind::kBool});

@@ -184,6 +184,9 @@ void SettingsFeature::Start(FeatureHost& host) {
       prefs.Register(settings::FinishParamKey(f, p.name), p.default_value);
     }
   }
+  // GRP-001: how the sidebar draws tab group names.
+  prefs.Register(settings::kGroupTitleSizeKey, std::string(settings::kDefaultGroupTitleSize));
+  prefs.Register(settings::kGroupTitleWeightKey, std::string(settings::kDefaultGroupTitleWeight));
   // Applied before the first window opens: pages paint in the right theme.
   // (The search engine is the search feature's, app/features/search.)
   ApplyTheme(host.RequestContext(), prefs.GetString(settings::kThemeKey));
@@ -322,6 +325,9 @@ void SettingsFeature::HandleCommand(const BridgeRequest& request,
     CefRefPtr<CefDictionaryValue> params = CefDictionaryValue::Create();
     for (const auto& [name, value] : finish.params) params->SetInt(name, value);
     out->SetDictionary("params", params);
+    // GRP-001: the group name style (the sidebar validates the values).
+    out->SetString("groupTitleSize", host_->Prefs().GetString(settings::kGroupTitleSizeKey));
+    out->SetString("groupTitleWeight", host_->Prefs().GetString(settings::kGroupTitleWeightKey));
     ReplyDictionary(callback, out);
   } else if (cmd == "settings.clearBrowsingData") {
     ClearBrowsingData(request, callback);

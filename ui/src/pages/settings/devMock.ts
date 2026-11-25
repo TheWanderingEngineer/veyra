@@ -89,6 +89,8 @@ const prefs: Record<string, MockPref> = {
       Object.entries(params).map(([p, v]) => [`appearance.${f}.${p}`, { value: v, default: v, editable: true }]),
     ),
   ),
+  'appearance.groupTitleSize': { value: 'default', default: 'default', choices: ['small', 'default', 'large', 'larger'], editable: true },
+  'appearance.groupTitleWeight': { value: 'semibold', default: 'semibold', choices: ['regular', 'semibold', 'bold'], editable: true },
   'downloads.askWhere': { value: false, default: false, editable: true },
   'bookmarks.showBar': { value: false, default: false, editable: true },
   'downloads.directory': { value: '', default: '', editable: true },
@@ -164,7 +166,13 @@ export async function devMock(cmd: string, args: Record<string, unknown>): Promi
       const params = Object.fromEntries(
         Object.entries(prefs).filter(([k]) => k.startsWith(prefix)).map(([k, p]) => [k.slice(prefix.length), p.value]),
       );
-      return { theme: prefs['appearance.theme']!.value, finish, params };
+      return {
+        theme: prefs['appearance.theme']!.value,
+        finish,
+        params,
+        groupTitleSize: prefs['appearance.groupTitleSize']!.value,
+        groupTitleWeight: prefs['appearance.groupTitleWeight']!.value,
+      };
     }
     case 'settings.clearBrowsingData':
       return { ok: true, cookiesDeleted: args.cookies ? 12 : undefined };

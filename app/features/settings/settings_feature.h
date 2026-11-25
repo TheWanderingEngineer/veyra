@@ -5,11 +5,15 @@
 //   appearance.finish "matte" | "glossy" | "frosted" | "satin" | "paper" |
 //                     "aurora"                       (THM-013)
 //   appearance.<finish>.<param>  0..100: each finish's adjustments
+//   appearance.groupTitleSize "small" | "default" | "large" | "larger",
+//   appearance.groupTitleWeight "regular" | "semibold" | "bold"  (GRP-001:
+//                     tab group names in the sidebar)
 // (search.* belongs to the search feature, docs/bridge/search.md.)
 //
 // Bridge (docs/bridge/settings.md):
 //   settings.getAll / set / reset   sidebar, veyra://settings
-//   settings.getTheme {theme, finish, params}  sidebar, every internal page
+//   settings.getTheme {theme, finish, params, groupTitleSize,
+//                      groupTitleWeight}  sidebar, every internal page
 //   event settings.changed {key, value}  after every change of any pref
 //
 // Validation and the engine list live in core/settings_schema.h (CEF-free).

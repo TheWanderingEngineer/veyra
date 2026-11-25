@@ -169,19 +169,37 @@ export function initPageTheme(): void {
   addEventListener('veyra:settings', () => void refresh());
 }
 
+// GRP-001: the size and weight of tab group names (appearance.groupTitleSize / .groupTitleWeight), smallest and
+// lightest first. The sidebar gets them with settings.getTheme and sets <html data-gts / data-gtw>, which
+// GroupHead.svelte reads.
+export const GROUP_TITLE_SIZES = ['small', 'default', 'large', 'larger'] as const;
+export const GROUP_TITLE_WEIGHTS = ['regular', 'semibold', 'bold'] as const;
+
+/** Sets data-gts / data-gtw from a settings.getTheme reply (anything unknown: the defaults). */
+export function applyGroupTitle(reply: unknown): void {
+  const r = (typeof reply === 'object' && reply) || {};
+  const pick = (list: readonly string[], v: unknown, fallback: string) => (list.includes(v as string) ? (v as string) : fallback);
+  const root = document.documentElement.dataset;
+  root.gts = pick(GROUP_TITLE_SIZES, (r as Record<string, unknown>).groupTitleSize, 'default');
+  root.gtw = pick(GROUP_TITLE_WEIGHTS, (r as Record<string, unknown>).groupTitleWeight, 'semibold');
+}
+
 /** Sidebar: |call| and |onEvent| are the store's call() and onFeatureEvent(). */
 export function initSidebarTheme(call: Call, onEvent: (name: string, listener: (data: Record<string, unknown>) => void) => unknown): void {
   // The bridge connects after the first render: retry until it answers (about 2 s at most).
   let attempts = 0;
   const load = (): void => {
-    call('settings.getTheme').then(applyReply, () => {
+    call('settings.getTheme').then((r) => {
+      applyReply(r);
+      applyGroupTitle(r);
+    }, () => {
       if (++attempts < 20) setTimeout(load, 100);
     });
   };
   onEvent('settings.changed', (data) => {
     const theme = themeFromChange(data);
     if (theme) applyTheme(theme);
-    // The finish or one of its parameters: the reply carries the finish with all of its parameters (asking again
+    // The finish or one of its parameters, or the group name style: the reply carries all of them (asking again
     // keeps the parsing of parameter keys out of the sidebar bundle; writes are at most every 120 ms).
     else if (typeof data.key === 'string' && data.key.startsWith('appearance.')) load();
   });

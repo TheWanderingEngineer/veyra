@@ -113,6 +113,22 @@ TEST(SettingsSchema, ThemeValidation) {
             "appearance.theme: not one of the choices");
 }
 
+TEST(SettingsSchema, GroupTitleValidation) {
+  for (const char* s : {"small", "default", "large", "larger"}) {
+    EXPECT_TRUE(ValidateSetting(kGroupTitleSizeKey, std::string(s)).ok) << s;
+  }
+  for (const char* w : {"regular", "semibold", "bold"}) {
+    EXPECT_TRUE(ValidateSetting(kGroupTitleWeightKey, std::string(w)).ok) << w;
+  }
+  EXPECT_FALSE(ValidateSetting(kGroupTitleSizeKey, std::string("huge")).ok);
+  EXPECT_FALSE(ValidateSetting(kGroupTitleSizeKey, int64_t{14}).ok);
+  EXPECT_FALSE(ValidateSetting(kGroupTitleWeightKey, std::string("medium")).ok);
+  EXPECT_FALSE(ValidateSetting(kGroupTitleWeightKey, true).ok);
+  // The defaults are choices.
+  EXPECT_TRUE(ValidateSetting(kGroupTitleSizeKey, std::string(kDefaultGroupTitleSize)).ok);
+  EXPECT_TRUE(ValidateSetting(kGroupTitleWeightKey, std::string(kDefaultGroupTitleWeight)).ok);
+}
+
 TEST(SettingsSchema, BoolValidation) {
   EXPECT_TRUE(ValidateSetting(kDownloadsAskWhereKey, true).ok);
   EXPECT_TRUE(ValidateSetting(kDownloadsAskWhereKey, false).ok);

@@ -16,7 +16,7 @@ export type Row =
 
 export interface DragHost {
   scroller: HTMLElement;
-  /** The list: pinned tiles (.row.cell, grid cells) first, then full-width rows (.row). */
+  /** The list: pinned tiles (.row.cell, grid cells) first, the "New tab" row (.row.newrow), then full-width rows (.row). */
   list: HTMLElement | undefined;
   buildRows(tabs: Tab[]): Row[];
   /** The tab list to show (null: the real one). |dragging| is false once the pointer is released. */
@@ -62,14 +62,16 @@ export function startDrag(host: DragHost, down: PointerEvent, kind: 'tab' | 'gro
     const self = ui.tabs.find((t) => t.id === id);
     const pinnedRest = ui.tabs.filter((t) => t.pinned && !moving(t)).length;
     const box = list.getBoundingClientRect();
-    // Layout positions (offsetTop/Left ignore the FLIP transforms): where the full-width rows start, and the
-    // other pinned tiles.
-    const firstRow = list.querySelector<HTMLElement>('.row:not(.cell)');
+    // Layout positions (offsetTop/Left ignore the FLIP transforms): where the full-width rows start, where the
+    // pinned grid ends (the "New tab" row between them belongs to the rows: a drop on it is a drop above the first
+    // row), and the other pinned tiles.
+    const firstRow = list.querySelector<HTMLElement>('.row:not(.cell, .newrow)');
     const rowsTop = firstRow ? firstRow.offsetTop : list.offsetHeight;
+    const gridEnd = list.querySelector<HTMLElement>('.newrow')?.offsetTop ?? rowsTop;
     const cells = [...list.querySelectorAll<HTMLElement>('.row.cell')].filter((el) => el.dataset.drag !== key);
     const px = x - box.left;
     const py = y - box.top;
-    if (kind === 'tab' && (cells.length > 0 || self?.pinned) && py < rowsTop - 2) {
+    if (kind === 'tab' && (cells.length > 0 || self?.pinned) && py < gridEnd - 2) {
       // Pinned tiles: before the first tile further along (line by line, then left to right).
       let index = 0;
       for (const el of cells) {
