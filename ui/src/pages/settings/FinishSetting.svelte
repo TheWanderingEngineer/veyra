@@ -1,19 +1,29 @@
 <script lang="ts">
-  // Settings > Appearance > Finish (THM-013): Matte or Glossy, combined with the theme. One row of the Appearance
-  // card (AppearanceSection.svelte; row markup from settings.css). Each choice previews its finish in the current
-  // theme; the previews are drawn here with the color tokens, so Glossy shows its sheen while Matte is on.
+  // Settings > Appearance > Finish (THM-013): six finishes, combined with the theme, and the adjustments of the
+  // selected one (FinishControls.svelte). One row of the Appearance card (AppearanceSection.svelte; row markup from
+  // settings.css). Each choice previews its finish with its own stored parameters, drawn by public/finish.css
+  // itself (the .fx-pv markup below carries data-finish and data-fx-*), so a preview is exactly what the finish
+  // looks like in the current theme; the selected one follows the sliders while they move.
   import { prefs } from './prefs.svelte';
-  import { applyFinish, FINISHES, type FinishName } from '../../lib/theme';
+  import { applyFinish, FINISHES, isFinishName, type FinishName, type FinishParams } from '../../lib/theme';
+  import { FINISH_INFO, previewAttrs } from './finishes';
+  import { paramValues } from './finishValues';
+  import FinishControls from './FinishControls.svelte';
 
   const pref = $derived(prefs.get('appearance.finish'));
-  const value = $derived(pref?.value === 'glossy' ? 'glossy' : 'matte');
-  const LABELS: Record<FinishName, [string, string]> = {
-    matte: ['Matte', 'Flat and calm'],
-    glossy: ['Glossy', 'Glass, depth and sheen'],
+  const value = $derived<FinishName>(isFinishName(pref?.value) ? pref.value : 'matte');
+  // The selected finish's values while a slider moves, before they are stored.
+  let live = $state<FinishParams | null>(null);
+  const shown = (f: FinishName): FinishParams => (f === value && live ? live : paramValues(prefs.all, f));
+  // data-fx-* on a preview (plain setAttribute: attribute spreading would pull a large runtime into the pages).
+  const fx = (params: FinishParams) => (el: Element) => {
+    for (const [name, value] of Object.entries(previewAttrs(params))) el.setAttribute(name, value);
   };
 
   function choose(finish: FinishName): void {
-    applyFinish(finish); // Right away here; the browser applies it to every other window and page.
+    live = null;
+    // Right away here; the browser applies it to every other window and page.
+    applyFinish(finish, paramValues(prefs.all, finish));
     void prefs.set('appearance.finish', finish);
   }
 </script>
@@ -28,22 +38,26 @@
       {#each FINISHES as f (f)}
         <label class="option" class:selected={value === f}>
           <input type="radio" name="finish" value={f} checked={value === f} disabled={!pref.editable} onchange={() => choose(f)} />
-          <span class="pv pv-{f}" aria-hidden="true">
-            <span class="side"><i></i><i class="on"></i><i></i></span>
-            <span class="main"><span class="sheet"><i></i><i></i></span></span>
+          <span class="fx-pv" data-finish={f} {@attach fx(shown(f))} aria-hidden="true">
+            <span class="fx-pv-side"><i class="pv-well"></i><i class="pv-tab"></i><i class="pv-tab pv-on"></i><i class="pv-tab"></i></span>
+            <span class="fx-pv-main">
+              <span class="fx-pv-card"><i></i><i></i><b></b></span>
+              <span class="fx-pv-pop"><i></i><i></i><i></i></span>
+            </span>
           </span>
-          <span class="name">{LABELS[f][0]}</span>
-          <span class="desc">{LABELS[f][1]}</span>
+          <span class="name">{FINISH_INFO[f].label}</span>
+          <span class="desc">{FINISH_INFO[f].desc}</span>
         </label>
       {/each}
     </div>
+    <FinishControls finish={value} onLive={(p) => (live = p)} />
   </div>
 {/if}
 
 <style>
   .finishes {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--space-3);
   }
   .option {
@@ -87,95 +101,9 @@
     color: var(--text-secondary);
     font-size: var(--text-sm);
   }
-
-  /* Previews: a sidebar (three tabs, the middle one active) and a page with a card, in the current theme. */
-  .pv {
-    position: relative;
-    display: flex;
-    height: 64px;
-    overflow: hidden;
-    border-radius: var(--radius-md);
-    background: var(--bg);
-    box-shadow: inset 0 0 0 var(--border-w) var(--border);
-  }
-  .side {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    width: 32%;
-    padding: 10px 8px;
-    box-shadow: inset -1px 0 var(--border);
-  }
-  .side i {
-    height: 9px;
-    border-radius: 3px;
-  }
-  .side i:not(.on) {
-    width: 80%;
-    background: var(--surface-pressed);
-  }
-  .side .on {
-    background: var(--tab-active);
-    box-shadow: inset 2px 0 var(--accent);
-  }
-  .main {
-    flex: 1;
-    padding: 10px;
-  }
-  .sheet {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    height: 100%;
-    padding: 9px 10px;
-    border-radius: 5px;
-    background: var(--surface);
-    box-shadow: inset 0 0 0 var(--border-w) var(--border);
-  }
-  .sheet i {
-    height: 6px;
-    border-radius: 3px;
-    background: var(--accent);
-  }
-  .sheet i + i {
-    width: 60%;
-    background: var(--border-strong);
-  }
-
-  /* Glossy: light from above, a glass sheet with a top highlight and a soft shadow, a glowing active tab. */
-  .pv-glossy {
-    background:
-      radial-gradient(120% 60% at 0 0, color-mix(in oklab, var(--accent) 16%, transparent), transparent 70%),
-      linear-gradient(
-        180deg,
-        light-dark(color-mix(in oklab, var(--bg), #fff 75%), color-mix(in oklab, var(--bg) 88%, var(--accent))),
-        var(--bg) 85%
-      );
-  }
-  .pv-glossy .side .on {
-    background-image: linear-gradient(180deg, light-dark(rgb(255 255 255 / 0.7), rgb(255 255 255 / 0.14)), transparent);
-    box-shadow:
-      inset 2px 0 var(--accent),
-      inset 0 0 0 1px color-mix(in oklab, var(--accent) 30%, transparent),
-      0 0 8px color-mix(in oklab, var(--accent) 35%, transparent);
-  }
-  .pv-glossy .sheet {
-    background-color: color-mix(in oklab, var(--surface) 78%, transparent);
-    background-image: linear-gradient(
-      180deg,
-      light-dark(rgb(255 255 255 / 0.9), rgb(255 255 255 / 0.08)),
-      transparent 55%,
-      light-dark(rgb(19 18 26 / 0.04), rgb(0 0 0 / 0.14))
-    );
-    box-shadow:
-      inset 0 1px 0 light-dark(#fff, rgb(255 255 255 / 0.12)),
-      inset 0 0 0 1px light-dark(rgb(19 18 26 / 0.08), rgb(255 255 255 / 0.07)),
-      0 6px 14px -6px light-dark(rgb(19 18 26 / 0.3), rgb(0 0 0 / 0.7));
-  }
-
-  @media (max-width: 480px) {
+  @media (max-width: 640px) {
     .finishes {
-      grid-template-columns: 1fr;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
   @media (forced-colors: active) {

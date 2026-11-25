@@ -228,6 +228,8 @@ TEST(TabStripModelTest, UpdateGroupValidates) {
   EXPECT_EQ(m.FindGroup(7)->color, "blue");  // Unchanged.
   EXPECT_TRUE(m.UpdateGroup(7, std::nullopt, std::string("orange"), false));
   EXPECT_EQ(m.FindGroup(7)->color, "orange");
+  EXPECT_TRUE(m.UpdateGroup(7, std::nullopt, std::string("#7c5cff"), std::nullopt));
+  EXPECT_EQ(m.FindGroup(7)->color, "#7c5cff");  // A custom color.
   EXPECT_FALSE(m.UpdateGroup(8, std::nullopt, std::nullopt, true));
 }
 
@@ -236,6 +238,15 @@ TEST(TabStripModelTest, GroupColorsAndTitles) {
   for (auto c : veyra::tabs::kGroupColors) EXPECT_TRUE(veyra::tabs::IsValidGroupColor(c));
   EXPECT_FALSE(veyra::tabs::IsValidGroupColor(""));
   EXPECT_FALSE(veyra::tabs::IsValidGroupColor("Blue"));
+  // Custom colors: "#rrggbb", lowercase hex only.
+  EXPECT_TRUE(veyra::tabs::IsValidGroupColor("#3a7bd5"));
+  EXPECT_TRUE(veyra::tabs::IsCustomGroupColor("#000000"));
+  EXPECT_FALSE(veyra::tabs::IsCustomGroupColor("blue"));
+  EXPECT_FALSE(veyra::tabs::IsValidGroupColor("#3A7BD5"));
+  EXPECT_FALSE(veyra::tabs::IsValidGroupColor("#3a7bd"));
+  EXPECT_FALSE(veyra::tabs::IsValidGroupColor("#3a7bd5ff"));
+  EXPECT_FALSE(veyra::tabs::IsValidGroupColor("#3a7bzz"));
+  EXPECT_FALSE(veyra::tabs::IsValidGroupColor("3a7bd5"));
   EXPECT_EQ(veyra::tabs::SanitizeGroupTitle("   "), "");
   const std::string long_title(200, 'x');
   EXPECT_EQ(veyra::tabs::SanitizeGroupTitle(long_title).size(), veyra::tabs::kMaxGroupTitleBytes);

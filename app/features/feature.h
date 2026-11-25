@@ -81,7 +81,8 @@ struct TabInfo {
 };
 
 // A tab group of one window (GRP-001). Ids are unique across windows for the
-// process lifetime; |color| is one of veyra::tabs::kGroupColors.
+// process lifetime; |color| is one of veyra::tabs::kGroupColors or a custom
+// "#rrggbb" (veyra::tabs::IsValidGroupColor).
 struct TabGroupInfo {
   int id = 0;
   std::string title;

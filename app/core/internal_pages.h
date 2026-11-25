@@ -17,6 +17,8 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace veyra {
 
@@ -48,16 +50,25 @@ bool IsVeyraUrl(std::string_view url);
 // "<host>.html" plus the shared "assets/..." files, nothing else.
 std::string InternalPageFile(std::string_view host, std::string_view path);
 
-// THM-013: the Glossy finish's stylesheet (ui/public/glossy.css), served at
+// THM-013: the stylesheet of every finish (ui/public/finish.css), served at
 // the root of every veyra:// host.
-inline constexpr char kGlossyStylesheet[] = "glossy.css";
+inline constexpr char kFinishStylesheet[] = "finish.css";
 
-// |html| (one page of the ui bundle) served while the Glossy finish is on:
-// data-finish="glossy" on the first <html> tag and the stylesheet linked at
-// the end of <head>, so the page paints glossy from its first frame
-// (ui/src/lib/theme.ts finds both). Unchanged if it is already marked or has
-// no <html> tag.
-std::string MarkHtmlGlossy(std::string html);
+// The finish a page is served with: its name and its parameters' values
+// (app/features/settings/core/settings_schema.h FinishParams).
+struct FinishMarkup {
+  std::string name = "matte";
+  std::vector<std::pair<std::string, int>> params;
+};
+
+// |html| (one page of the ui bundle) with the finish applied:
+// data-finish="<name>" and data-fx-<param>="<0..100>" on the first <html>
+// tag and the stylesheet linked at the end of <head>, so the page paints in
+// its finish from the first frame (ui/src/lib/theme.ts finds both). Names
+// must be 1-16 lowercase letters (else the finish is "matte" and the
+// parameter is left out); values are clamped to 0..100. Unchanged if it is
+// already marked or has no <html> tag.
+std::string MarkHtmlFinish(std::string html, const FinishMarkup& finish);
 
 // Chromium transition type bits (cef_transition_type_t values, duplicated
 // here so this file stays CEF-free).

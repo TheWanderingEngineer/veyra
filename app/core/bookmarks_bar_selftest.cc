@@ -243,7 +243,7 @@ void VeyraWindow::RunBookmarksBarTestStep(int step) {
         ui_browser_->GetHost()->SendDevToolsMessage(emulate.data(), emulate.size());
         ui_browser_->GetHost()->SetFocus(true);
         ui_browser_->GetMainFrame()->ExecuteJavaScript(
-            "document.querySelector('[role=tab][aria-selected=true]')?.focus()", "", 0);
+            "document.querySelector('[role=treeitem][aria-selected=true]')?.focus()", "", 0);
       }
     }
     return;  // Stays open for screenshots.

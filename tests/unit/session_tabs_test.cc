@@ -153,6 +153,12 @@ TEST(SessionTabs, NormalizeGroupsRenumbersAndDropsUnused) {
   EXPECT_EQ(w.groups[1], (SavedGroup{2, "Ten", "red", false}));
 }
 
+TEST(SessionTabs, KnownGroupColors) {
+  EXPECT_TRUE(veyra::session::IsKnownGroupColor("blue"));
+  EXPECT_TRUE(veyra::session::IsKnownGroupColor("#7c5cff"));
+  EXPECT_FALSE(veyra::session::IsKnownGroupColor("mauve"));
+}
+
 TEST(SessionTabs, SavableFavicons) {
   EXPECT_TRUE(veyra::session::IsSavableFavicon(kIcon));
   EXPECT_FALSE(veyra::session::IsSavableFavicon(""));
@@ -173,7 +179,7 @@ TEST(SessionTabs, StoreSavesPinnedTabsGroupsAndFavicons) {
             {"https://g1.test/", "G1", false, 1, ""},
             {"https://g2.test/", "G2", false, 1, kIcon},
             {"https://other.test/", "Other", false, 2, ""}};
-  w.groups = {{1, "Work", "blue", false}, {2, "Later", "orange", true}};
+  w.groups = {{1, "Work", "blue", false}, {2, "Later", "#7c5cff", true}};  // A custom color.
   w.active_index = 1;
   s.windows.push_back(w);
   ASSERT_TRUE(store.Save(run1, s, {}, 10));

@@ -15,7 +15,8 @@
 //            and nothing else is.
 //   ui       (own fresh profile) the sidebar driven by synthetic DOM events:
 //            tab menu "Pin", group menu rename + collapse, drag a row, Delete,
-//            drag a row into the pinned tiles, "Add to new group" + name;
+//            drag a row into the pinned tiles, "Add to new group" + name, a
+//            custom group color from the picker, inline rename (F2), tree keys;
 //            TAB-005: a page playing silent audio after a click shows the
 //            speaker, which mutes and unmutes it (also as a pinned tile)
 //            without switching tabs, and goes away 2 s after a pause and
@@ -333,10 +334,10 @@ void VeyraWindow::RunTabsTestStep(int step) {
           Check("close-others-keeps-pinned", closed == 1 && w->IsTabPinned(t.p),
                 std::to_string(closed));
         }
-        // Collapse the group (restored collapsed).
-        UpdateGroup(t.group, std::nullopt, std::nullopt, true);
+        // Collapse the group and give it a custom color (restored collapsed, same color).
+        UpdateGroup(t.group, std::nullopt, std::string("#2e8b57"), true);
         const tabs::TabGroup* g = strip_.FindGroup(t.group);
-        Check("collapse", g && g->collapsed && !strip_.IsHidden(active_tab_id_));
+        Check("collapse", g && g->collapsed && g->color == "#2e8b57" && !strip_.IsHidden(active_tab_id_));
         SetStartupMode(Features(), "restore");
         next(5, 2000);
         return;
@@ -372,7 +373,7 @@ void VeyraWindow::RunTabsTestStep(int step) {
               describe(this));
         const std::vector<tabs::TabGroup> groups = strip_.OrderedGroups();
         Check("restored-group",
-              groups.size() == 1 && groups[0].title == "Work" && groups[0].color == "blue" &&
+              groups.size() == 1 && groups[0].title == "Work" && groups[0].color == "#2e8b57" &&
                   groups[0].collapsed && strip_.GroupTabs(groups[0].id).size() == 2 &&
                   ids.size() == 5 && title_of(this, ids[3]) == "Group C" &&
                   title_of(this, ids[4]) == "Group D");
@@ -550,6 +551,44 @@ void VeyraWindow::RunTabsTestStep(int step) {
         const tabs::TabGroup* g = e ? strip_.FindGroup(e->group) : nullptr;
         Check("ui-add-to-new-group", e && !e->pinned && g && g->title == "Fresh",
               describe(this) + (g ? " group=" + g->title : ""));
+        t.group = e ? e->group : 0;
+        // GRP-001: a custom color from the group menu's picker (the custom swatch, then a hex value).
+        run(lib + "M('contextmenu','g" + std::to_string(t.group) + "',{button:2});"
+            "W('Ungroup',()=>{const c=document.querySelector('[role=radio][aria-label=\"Custom color\"]');"
+            "if(!c){document.documentElement.dataset.testErr='no custom swatch';return;}c.click();"
+            "setTimeout(()=>{const h=document.querySelector('.custom .hex');"
+            "if(!h){document.documentElement.dataset.testErr='no hex field';return;}"
+            "h.value='#1F9D8A';h.dispatchEvent(new Event('change',{bubbles:true}));"
+            "document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));},500);});");
+        next(30, 3000);
+        return;
+      }
+      case 30: {
+        const tabs::TabGroup* g = strip_.FindGroup(t.group);
+        Check("ui-group-custom-color", g && g->color == "#1f9d8a", g ? g->color : "no group");
+        // Inline rename (F2 on the header), then Left collapses and Right expands (tree keys).
+        run(lib + "const h=R('g" + std::to_string(t.group) + "');h.focus();"
+            "h.dispatchEvent(new KeyboardEvent('keydown',{key:'F2',bubbles:true,cancelable:true}));"
+            "setTimeout(()=>{const i=h.querySelector('input');"
+            "if(!i){document.documentElement.dataset.testErr='no inline name field';return;}"
+            "i.value='Inline';i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));"
+            "setTimeout(()=>R('g" + std::to_string(t.group) + "').dispatchEvent(new KeyboardEvent('keydown',"
+            "{key:'ArrowLeft',bubbles:true,cancelable:true})),400);},300);");
+        next(31, 2500);
+        return;
+      }
+      case 31: {
+        const tabs::TabGroup* g = strip_.FindGroup(t.group);
+        Check("ui-group-inline-rename", g && g->title == "Inline", g ? g->title : "no group");
+        Check("ui-group-key-collapse", g && g->collapsed);
+        run(lib + "R('g" + std::to_string(t.group) + "').dispatchEvent(new KeyboardEvent('keydown',"
+            "{key:'ArrowRight',bubbles:true,cancelable:true}));");
+        next(32, 1500);
+        return;
+      }
+      case 32: {
+        const tabs::TabGroup* g = strip_.FindGroup(t.group);
+        Check("ui-group-key-expand", g && !g->collapsed);
         // TAB-005: a page with (silent) audio that plays once clicked.
         NewTab(kAudioPage, true);
         t.e = TabIdsInOrder().back();

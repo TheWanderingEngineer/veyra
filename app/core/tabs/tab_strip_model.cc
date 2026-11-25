@@ -6,9 +6,17 @@
 
 namespace veyra::tabs {
 
+bool IsCustomGroupColor(std::string_view color) {
+  return color.size() == 7 && color[0] == '#' &&
+         std::all_of(color.begin() + 1, color.end(), [](char c) {
+           return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+         });
+}
+
 bool IsValidGroupColor(std::string_view color) {
   return std::find(kGroupColors.begin(), kGroupColors.end(), color) !=
-         kGroupColors.end();
+             kGroupColors.end() ||
+         IsCustomGroupColor(color);
 }
 
 std::string SanitizeGroupTitle(std::string_view title) {

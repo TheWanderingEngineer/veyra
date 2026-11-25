@@ -111,7 +111,7 @@ void SyncPrivateColorScheme(CefRefPtr<CefRequestContext> source = nullptr) {
                                           : CefRequestContext::GetGlobalContext();
   if (!g_private_context || !from) return;
   // THM-013: and its finish (the private context's pages are served with it).
-  SetUiFinishGlossy(g_private_context, IsUiFinishGlossy(from));
+  SetUiFinish(g_private_context, GetUiFinish(from));
   const cef_color_variant_t mode = from->GetChromeColorSchemeMode();
   if (g_private_context->GetChromeColorSchemeMode() != mode) {
     g_private_context->SetChromeColorScheme(mode, 0);

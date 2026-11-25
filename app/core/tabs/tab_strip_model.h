@@ -32,6 +32,11 @@ inline constexpr std::string_view kDefaultGroupColor = "blue";
 // Group names longer than this (bytes, UTF-8) are cut.
 inline constexpr size_t kMaxGroupTitleBytes = 128;
 
+// A custom group color (GRP-001): "#rrggbb", lowercase hex. The sidebar
+// adapts its lightness to the theme (ui/src/lib/groupColor.ts), so any hue
+// keeps its text contrast in light and dark mode.
+bool IsCustomGroupColor(std::string_view color);
+// A palette id (kGroupColors) or a custom color.
 bool IsValidGroupColor(std::string_view color);
 // Control characters removed, whitespace trimmed, capped at
 // kMaxGroupTitleBytes without cutting a UTF-8 sequence. May be empty (an

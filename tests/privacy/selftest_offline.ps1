@@ -49,7 +49,9 @@ $definitions = @{
   self    = @{ Switch = "--veyra-self-test=$selfToken"; Tag = 'SELFTEST'; Token = $selfToken }
   profile = @{ Switch = '--veyra-profile-test'; Tag = 'PROFILETEST'; Token = '' }
   private = @{ Switch = "--veyra-private-test=$privateToken"; Tag = 'PRIVATETEST'; Token = $privateToken }
-  palette = @{ Switch = '--veyra-palette-test'; Tag = 'PALETTETEST'; Token = '' }
+  # Its page-first key checks need the window's pages visible: Chromium hides the pages of a covered window
+  # (native occlusion) and then never hands unhandled keys back to the browser (the zoom checks' old flake).
+  palette = @{ Switch = '--veyra-palette-test'; Tag = 'PALETTETEST'; Token = ''; Extra = @('--disable-backgrounding-occluded-windows') }
 }
 
 $results = @()
@@ -65,8 +67,8 @@ foreach ($name in $Tests) {
   # Next to the profile, not inside it: the private test scans the profile for its token.
   $netlog = $profileRoot + '.netlog.json'
   Write-Host "== $name ($($def.Switch)) profile $profileRoot"
-  $launch = Start-VeyraIsolated -ExePath $exe -ProfileRoot $profileRoot -ExtraArgs @(
-    $def.Switch, "--log-net-log=$netlog", '--net-log-capture-mode=Default')
+  $launch = Start-VeyraIsolated -ExePath $exe -ProfileRoot $profileRoot -ExtraArgs (@(
+    $def.Switch, "--log-net-log=$netlog", '--net-log-capture-mode=Default') + @($def.Extra | Where-Object { $_ }))
   Assert-VeyraProfileIsolated -Launch $launch -ProfileRoot $profileRoot
   [void](Get-VeyraProcessTree -Launch $launch)
   $timedOut = -not $launch.Process.WaitForExit($TimeoutSec * 1000)

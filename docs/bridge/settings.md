@@ -10,7 +10,7 @@ HIS-003 (partial). Search engines, keywords and suggestions (`search.*` prefs) b
 | `settings.getAll` | `{}` | `{items: Pref[]}` | sidebar, `veyra://settings` |
 | `settings.set` | `{key: string ≤ 128, value: boolean \| integer \| string}` | `{key, value}` (the stored value) | sidebar, `veyra://settings` |
 | `settings.reset` | `{key: string ≤ 128}` | `{key, value}` (the default) | sidebar, `veyra://settings` |
-| `settings.getTheme` | `{}` | `{theme: "system" \| "light" \| "dark", finish: "matte" \| "glossy"}` | sidebar, every internal page |
+| `settings.getTheme` | `{}` | `{theme: "system" \| "light" \| "dark", finish: Finish, params: {[param]: 0..100}}` (the active finish's parameters) | sidebar, every internal page |
 | `settings.clearBrowsingData` | `{cookies?: boolean, cache?: boolean}` (at least one true) | `{ok: true, cookiesDeleted?: number}` | sidebar, `veyra://settings` |
 
 | Event | Data | When |
@@ -21,13 +21,16 @@ Types:
 
 - `Pref = {key, value, default, type: "bool" | "int" | "string", editable: boolean, choices?: string[]}`: every key
   registered in the prefs store, sorted by key. `editable` keys are on the allow-list below; others are shown for
-  information only (their own feature edits them). `choices` is present for enum keys.
+  information only (their own feature edits them). `choices` is present for enum keys; `min` / `max` for integer
+  keys of the allow-list.
+- `Finish = "matte" | "glossy" | "frosted" | "satin" | "paper" | "aurora"` (THM-013).
 
 ## Allow-list (`settings.set` / `settings.reset`)
 
 | Key | Type | Values | Default | Registered by |
 |---|---|---|---|---|
-| `appearance.finish` | string | `matte`, `glossy` | `matte` (THM-013) | settings |
+| `appearance.finish` | string | `matte`, `glossy`, `frosted`, `satin`, `paper`, `aurora` | `matte` (THM-013) | settings |
+| `appearance.<finish>.<param>` | integer | 0..100 (else 400 `<key>: out of range`) | per parameter, below (THM-013) | settings |
 | `appearance.theme` | string | `system`, `light`, `dark` | `system` (THM-001) | settings |
 | `bookmarks.showBar` | boolean | | `false` (TB-004: the bookmarks bar above the page; also Ctrl/Cmd+Shift+B) | bookmarks |
 | `downloads.directory` | string | `""` (OS default) or an absolute folder path ≤ 1024 bytes: `C:\…`, `\\server\share\…` or `/…`; no control characters, no `..` component; trailing separators removed | `""` | downloads |
@@ -36,6 +39,20 @@ Types:
 Any other key, or a listed key that no feature registered, fails with 400 `unknown setting`. A value of the wrong
 JSON type or outside the choices fails with 400 and a message such as `appearance.theme: not one of the choices`.
 JSON numbers must be integers.
+
+Finish parameters, `appearance.<finish>.<param>` (defaults in parentheses; `FinishParams` in
+`app/features/settings/core/settings_schema.cc`, labelled in `ui/src/pages/settings/finishes.ts`):
+
+| Finish | Parameters |
+|---|---|
+| `matte` | `grain` (30), `tint` (15: accent tint of the surfaces), `edges` (50: hairline contrast), `corners` (50) |
+| `glossy` | `sheen` (70), `depth` (60: shadows), `glass` (50: transparency), `blur` (50: overlay blur), `corners` (60) |
+| `frosted` | `frost` (60), `clarity` (50: transparency), `tint` (50: the color under the frost), `grain` (40), `corners` (60) |
+| `satin` | `luster` (55), `depth` (45), `pearl` (35: pearl undertone), `corners` (70) |
+| `paper` | `grain` (55: the paper's tooth), `warmth` (60), `lift` (40: sheet shadows), `corners` (30) |
+| `aurora` | `glow` (60), `hue` (50: the designed colors; 0 / 100 rotate them by -180 / +180 degrees), `glass` (55), `corners` (60) |
+
+`corners` scales the radius tokens: 0 a quarter, 50 as designed, 100 1.75 times.
 
 ## Behavior
 
@@ -50,20 +67,27 @@ JSON numbers must be integers.
     becomes visible (a page has a single event subscription, owned by its own code);
   - `veyra://settings`: also `settings.changed`.
   Private windows (separate request context) are not changed by this; they apply their own tint (THM-010).
-- **Finish** (THM-013). Matte (flat, the default) or Glossy (lit glass, sheen, depth), combined with the theme, per
-  profile, applied live in all of the profile's windows (private windows opened from it follow it like the theme):
-  - pages: while Glossy is on, the browser serves every veyra:// page of the profile's request context with
-    `<html data-finish="glossy">` and `<link id="veyra-glossy" href="/glossy.css">` already in the HTML
-    (`MarkHtmlGlossy`, `app/core/ui_scheme.cc`), so they paint glossy from the first frame. `glossy.css`
-    (`ui/public/`, outside the page bundles) is served at the root of every veyra:// host;
-  - live switch: `ui/src/lib/theme.ts` sets `data-finish` and links the stylesheet if needed: the sidebar on
-    `settings.changed`; internal pages with an event subscription on any `settings.changed` (`page-bridge.ts`
+- **Finish** (THM-013). Matte (flat, calm, a fine grain; the default), Glossy (lit glass, specular sheen, deep soft
+  shadows), Frosted (milky acrylic glass over soft color), Satin (soft luster, pearl undertone), Paper (warm fibrous
+  stock, lifted sheets) or Aurora (luminous color bands under clear glass), combined with the theme, each with its
+  own parameters, per profile, applied live in all of the profile's windows (private windows opened from it follow
+  it like the theme):
+  - pages: the browser serves every veyra:// page of the profile's request context with
+    `<html data-finish="<finish>" data-fx-<param>="<value>" ...>` and `<link id="veyra-finish" href="/finish.css">`
+    already in the HTML (`MarkHtmlFinish`, `app/core/ui_scheme.cc`; names checked, values clamped), so they paint in
+    their finish from the first frame. `finish.css` (`ui/public/`, outside the page bundles) is served at the root of
+    every veyra:// host and reads the parameters with `attr()`;
+  - live switch: `ui/src/lib/theme.ts` sets `data-finish` and the `data-fx-*` attributes: the sidebar asks
+    `settings.getTheme` again on every `settings.changed` about the finish or one of its parameters; internal pages with an event subscription on any `settings.changed` (`page-bridge.ts`
     re-dispatches it as a `veyra:settings` window event and the page asks `settings.getTheme` again), the others
-    when they are shown again;
+    when they are shown again. `veyra://settings` restyles itself while a slider moves and stores the value about
+    120 ms after the last move (and on release);
   - the native title strip, bookmarks bar and notice bar take the sidebar body's background color (`frame.colors`),
-    which is the top of the glossy gradient while Glossy is on;
-  - the command palette gets it in its URL (`finish=`, [palette.md](palette.md)); palette commands
-    `settings.finishMatte` / `settings.finishGlossy`.
+    which is the top of the finish's background, mixed with the mean of its grain layer if it has one
+    (`ui/src/lib/panel.ts`);
+  - the command palette gets it in its URL (`finish=`, `fx=`, [palette.md](palette.md)); palette commands
+    `settings.finishMatte`, `settings.finishGlossy`, `settings.finishFrosted`, `settings.finishSatin`,
+    `settings.finishPaper`, `settings.finishAurora`.
 - **Search engine.** Moved to the search feature ([search.md](search.md)): `search.engine` is no longer on this
   allow-list (custom engines make the list dynamic); `veyra://settings` uses `search.*` commands for it.
 - **Clear browsing data.** `cookies` deletes every cookie of the calling window's profile (`CefCookieManager::DeleteCookies`),

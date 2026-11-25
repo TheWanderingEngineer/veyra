@@ -203,7 +203,7 @@ export async function historyRows(q: string): Promise<Row[]> {
 /** Settings sections and a few rows (veyra://settings/#<id>, UI-022). */
 const SETTINGS: [id: string, title: string, words: string][] = [
   ['profiles', 'Profiles', 'people add switch'],
-  ['appearance', 'Appearance', 'theme light dark finish matte glossy'],
+  ['appearance', 'Appearance', 'theme light dark finish matte glossy frosted satin paper aurora'],
   ['search', 'Search engine', 'address bar default'],
   ['startup', 'On startup', 'restore session pages'],
   ['newtab', 'New tab page', 'shortcuts clock greeting'],

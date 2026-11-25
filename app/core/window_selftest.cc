@@ -412,6 +412,10 @@ void VeyraWindow::RunWindowTestStep(int step) {
         // OSW-001: the strip follows the theme live. The sidebar reports its
         // computed colors; switch the theme setting and wait for them.
         Check("frame-colors-from-sidebar", chrome_colors_reported_);
+        // THM-013: Matte without grain and tint, so the strip is exactly the
+        // theme's --bg (reset after the finish checks below).
+        prefs.Set("appearance.matte.grain", int64_t{0});
+        prefs.Set("appearance.matte.tint", int64_t{0});
         prefs.Set("appearance.theme", std::string("dark"));
         t.polls = 0;
         next(20, 500);
@@ -452,16 +456,22 @@ void VeyraWindow::RunWindowTestStep(int step) {
         next(31, 300);
         return;
       case 31:
-      case 33: {
+      case 33:
+      case 34: {
         // Light theme: Glossy's strip is the top of the sidebar's gradient
-        // (--bg-top, lighter than the Matte --bg), the text stays the
-        // theme's. The page reports its finish, and whether the glossy body
-        // gradient is in effect, through its title. Polled (up to 10 s):
-        // the sidebar reports its colors and the page restyles on their own
-        // time.
+        // (--fx-bg-top, lighter than the Matte --bg), the text stays the
+        // theme's. The page reports its finish, whether the finish's
+        // background layer (body::before) is drawn and its grain parameter,
+        // through its title. Then Matte's parameters back to their defaults
+        // (grain 30, tint 15): they reach the page live, and the strip takes
+        // the tinted top mixed with the grain's mean (ui/src/lib/panel.ts;
+        // kFinishBgs in veyra_window_frame.cc). Polled (up to 10 s): the
+        // sidebar reports its colors and the page restyles on their own time.
         const bool glossy = step == 31;
-        const uint32_t want_bg = glossy ? 0xFFFDFDFE : 0xFFF7F7FA;
-        const std::string want_title = glossy ? "finish:glossy:true" : "finish:matte:false";
+        const uint32_t want_bg = glossy ? 0xFFFDFDFE : step == 33 ? 0xFFF7F7FA : 0xFFF1F1F6;
+        const std::string want_title = glossy      ? "finish:glossy:true:"
+                                       : step == 33 ? "finish:matte:false:0"
+                                                    : "finish:matte:false:30";
         Tab* tab = ActiveTab();
         const bool strip_ok = chrome_bg_ == want_bg && chrome_text_ == 0xFF13121A;
         const bool page_ok = tab && tab->title == want_title;
@@ -469,25 +479,34 @@ void VeyraWindow::RunWindowTestStep(int step) {
           if (!page_ok && tab && tab->browser) {
             tab->browser->GetMainFrame()->ExecuteJavaScript(
                 "document.title='finish:'+document.documentElement.dataset.finish+':'+"
-                "(getComputedStyle(document.body).backgroundImage!=='none')",
+                "(getComputedStyle(document.body,'::before').content!=='none')+':'+"
+                "(document.documentElement.getAttribute('data-fx-grain')||'')",
                 tab->url, 0);
           }
           next(step, 250);
           return;
         }
         t.polls = 0;
-        Check(glossy ? "finish-glossy-strip" : "finish-matte-strip", strip_ok,
-              Hex(chrome_bg_) + "/" + Hex(chrome_text_));
-        Check(glossy ? "finish-glossy-page" : "finish-matte-page", page_ok,
-              tab ? tab->title : "no tab");
+        const char* name = glossy ? "finish-glossy" : step == 33 ? "finish-matte" : "finish-matte-params";
+        Check(std::string(name) + "-strip", strip_ok, Hex(chrome_bg_) + "/" + Hex(chrome_text_));
+        Check(std::string(name) + "-page", page_ok, tab ? tab->title : "no tab");
         if (glossy) {
           prefs.Set("appearance.finish", std::string("matte"));
           next(33, 300);
           return;
         }
+        if (step == 33) {
+          prefs.Reset("appearance.matte.grain");
+          prefs.Reset("appearance.matte.tint");
+          next(34, 300);
+          return;
+        }
         if (tab) CloseTab(tab->id);
         prefs.Set("appearance.theme", std::string("system"));
-        // A private window's strip carries the private tint (INC-003).
+        // A private window's strip carries the private tint (INC-003): exactly,
+        // with Matte's grain and tint off again.
+        prefs.Set("appearance.matte.grain", int64_t{0});
+        prefs.Set("appearance.matte.tint", int64_t{0});
         VeyraWindow::Create({}, 0, /*is_private=*/true, profile_->id());
         next(22, 3000);
         return;
