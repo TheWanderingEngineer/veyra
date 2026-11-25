@@ -10,6 +10,11 @@ the developer. The feed host on the mini PC runs since 2026-11-25 (`server/veyra
 
 ## Overview
 
+**Owner, day to day:** `tools/release/ship.ps1` does all of the steps below in one command (build, checks,
+self-test, sign with the owner's key, publish to the mini PC, check that the feed serves it). Before each release:
+bump the version in `CMakeLists.txt` and write `tools/release/notes/<version>.txt`. First release: 0.1.0, published
+to the mini PC on 2026-11-25.
+
 ```
 tools/release/release.ps1                 one command for a release (wraps the steps below)
   1. tools/build.ps1 -Preset win-x64-release  build (UI bundle + browser + launcher + release tool) + unit tests
