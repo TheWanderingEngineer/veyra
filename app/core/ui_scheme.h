@@ -7,6 +7,7 @@
 
 #include "app/core/internal_pages.h"
 #include "include/cef_request_context.h"
+#include "include/cef_resource_request_handler.h"
 #include "include/cef_scheme.h"
 #include "include/wrapper/cef_message_router.h"
 
@@ -40,6 +41,13 @@ void RegisterUiSchemeHandler(CefRefPtr<CefRequestContext> context = nullptr,
 // (ui/src/lib/theme.ts). Matte with its defaults until set. UI thread.
 void SetUiFinish(CefRefPtr<CefRequestContext> context, FinishMarkup finish);
 FinishMarkup GetUiFinish(CefRefPtr<CefRequestContext> context);
+
+// IO thread, from GetResourceRequestHandler: a handler that cancels the
+// request if it is a veyra:// subresource asked for by a document outside
+// veyra:// (IsForeignInternalSubresource), else nullptr.
+CefRefPtr<CefResourceRequestHandler> BlockForeignInternalLoad(CefRefPtr<CefRequest> request,
+                                                              bool is_navigation,
+                                                              const CefString& request_initiator);
 
 // True if |url| belongs to the internal UI origin (the sidebar).
 bool IsUiUrl(const std::string& url);

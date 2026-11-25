@@ -311,6 +311,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
   }
   if (update::HasSwitch(args, "uninstall")) return launcher::RunUninstall(self, args);
   if (const auto trailer = ReadTrailer(self)) return launcher::RunInstaller(self, *trailer, args);
+  // SES-010 / PRIV-001: Crashpad (inside the browser's chrome_elf.dll) reads an
+  // upload URL from these before any Veyra code runs; the installed browser is
+  // always started from here, so it never inherits one (THREAT_MODEL R14).
+  SetEnvironmentVariableW(L"CEF_CRASH_REPORTER_SERVER_URL", nullptr);
+  SetEnvironmentVariableW(L"CHROME_CRASHPAD_SERVER_URL", nullptr);
   const std::string root = update::Utf8Path(std::filesystem::u8path(self).parent_path());
   return launcher::RunLauncher(root, args, single_argument);
 }

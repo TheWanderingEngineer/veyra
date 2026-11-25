@@ -129,6 +129,8 @@ TEST(PrivateBrowsing, LocalStateKeys) {
   EXPECT_TRUE(IsAllowedLocalStateChange("browser.window_count_max"));
   EXPECT_TRUE(IsAllowedLocalStateChange("profile.info_cache.Default.enterprise_label"));
   EXPECT_TRUE(IsAllowedLocalStateChange("session_id_generator_last_value"));
+  EXPECT_TRUE(IsAllowedLocalStateChange("password_manager.os_password_last_changed"));
+  EXPECT_FALSE(IsAllowedLocalStateChange("password_manager.leak_detection"));
   EXPECT_FALSE(IsAllowedLocalStateChange("gone"));
   EXPECT_FALSE(IsAllowedLocalStateChange("profile.last_used"));
   EXPECT_FALSE(IsAllowedLocalStateChange("window_count_max.extra"));

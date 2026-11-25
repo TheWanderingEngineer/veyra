@@ -119,3 +119,20 @@ TEST(InternalPages, MarkHtmlFinish) {
   EXPECT_EQ(MarkHtmlFinish("no markup", glossy), "no markup");
   EXPECT_EQ(MarkHtmlFinish("<html", glossy), "<html");
 }
+
+// 2026-11-25 audit F2: web pages could load veyra:// stylesheets and scripts
+// (a cross-site "uses Veyra, this build" signal).
+TEST(InternalPages, ForeignSubresourcesAreRefused) {
+  // A web page (or an opaque / unknown origin) asking for a veyra:// file.
+  EXPECT_TRUE(IsForeignInternalSubresource("veyra://newtab/glossy.css", false, "https://example.com"));
+  EXPECT_TRUE(IsForeignInternalSubresource("veyra://ui/assets/index-x.js", false, "http://127.0.0.1:8080"));
+  EXPECT_TRUE(IsForeignInternalSubresource("VEYRA://ui/index.html", false, "null"));
+  EXPECT_TRUE(IsForeignInternalSubresource("veyra://settings/", false, ""));
+  EXPECT_TRUE(IsForeignInternalSubresource("veyra://ui/x.css", false, "chrome-extension://abc"));
+  // Veyra's own pages load their assets; navigations are OnBeforeBrowse's job;
+  // other URLs are not this check's business.
+  EXPECT_FALSE(IsForeignInternalSubresource("veyra://newtab/assets/a.js", false, "veyra://newtab"));
+  EXPECT_FALSE(IsForeignInternalSubresource("veyra://settings/glossy.css", false, "veyra://settings"));
+  EXPECT_FALSE(IsForeignInternalSubresource("veyra://error/?x", true, "https://example.com"));
+  EXPECT_FALSE(IsForeignInternalSubresource("https://example.com/a.css", false, "https://example.com"));
+}
