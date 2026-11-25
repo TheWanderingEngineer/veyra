@@ -122,6 +122,13 @@ func admin(s settings, args []string) error {
 			return err
 		}
 		fmt.Fprintf(tw, "removed: %d expired records/tombstones, %d op ids, %d tokens, %d setup tokens\n", x.Tombstones, x.Ops, x.Tokens, x.SetupTokens)
+	case "vacuum":
+		before, _ := st.Stats(ctx)
+		if err := st.Vacuum(ctx); err != nil {
+			return err
+		}
+		after, _ := st.Stats(ctx)
+		fmt.Fprintf(tw, "database file %d → %d bytes\n", before.FileBytes, after.FileBytes)
 	case "backup":
 		fs := flag.NewFlagSet("backup", flag.ContinueOnError)
 		dir := fs.String("dir", s.backupDir, "target directory")

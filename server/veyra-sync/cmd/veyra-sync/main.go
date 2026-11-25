@@ -107,6 +107,7 @@ admin commands:
   delete-account <account-id>             delete an account and all its data
   stats                                   counts and sizes
   compact                                 remove expired tombstones, op IDs and tokens
+  vacuum                                  shrink the database file (after deleting accounts)
   backup [--dir path]                     write and verify a snapshot now
   backups                                 list snapshots
   verify [file]                           integrity check of the live database or a snapshot

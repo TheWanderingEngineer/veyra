@@ -249,4 +249,10 @@ func TestRevocationAndTokens(t *testing.T) {
 	if ds, _ := s.ListDevices(ctx, ""); len(ds) != 0 {
 		t.Fatalf("devices after account delete: %d", len(ds))
 	}
+	if err := s.Vacuum(ctx); err != nil {
+		t.Fatalf("vacuum: %v", err)
+	}
+	if err := s.Verify(ctx); err != nil {
+		t.Fatal(err)
+	}
 }

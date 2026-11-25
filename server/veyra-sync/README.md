@@ -35,6 +35,7 @@ docker exec veyra-sync veyra-sync admin revoke <device-id>         # takes effec
 docker exec veyra-sync veyra-sync admin setup-token [--ttl 24h]    # one token = one new account (one per synced profile)
 docker exec veyra-sync veyra-sync admin delete-account <account-id>
 docker exec veyra-sync veyra-sync admin compact                    # also runs every 6 h by itself
+docker exec veyra-sync veyra-sync admin vacuum                     # shrink the file after deleting accounts
 docker exec veyra-sync veyra-sync admin backup                     # snapshot now (verified)
 docker exec veyra-sync veyra-sync admin backups                    # list snapshots
 docker exec veyra-sync veyra-sync admin verify [/data/backups/<file>]
@@ -109,6 +110,21 @@ between devices, records are end-to-end encrypted, and authentication is a signa
 3. In Veyra use `https://thelostminipc.tail139b43.ts.net:8788` (the certificate is publicly trusted, so
    Chromium accepts it; TLS 1.3 only).
 4. Renew monthly: run `tls-renew.sh` again; the server picks up the new certificate without a restart.
+
+## Tested (2026-11-26, from the Windows PC over Tailscale, direct WireGuard path ~2 ms)
+
+- `veyra-sync-client smoke` against the deployed server: PASS — setup-token enrollment (Argon2id moderate),
+  pairing with matching SAS, 200 encrypted records up and down, SSE notification + pull median 5 ms,
+  conflict merged by HLC, tombstone, revocation refused at once (`device_revoked`), recovery-key enrollment
+  decrypting everything. (Runs while the PC was busy with other builds took up to ~300 ms per step.)
+- `veyra-sync-client load --n 110000` (SYNC-005 scale: 10,000 bookmarks + 100,000 history): upload of
+  110,000 encrypted records (33 MB) in batches of 500 in 17.2 s, download + decryption by a second device in
+  1.8 s; server memory 21 MB under load, ~10 MB idle (SRV-005: ≤ 100 MB). Server-side batch time ≤ 8 ms.
+- Reachability: answers on `100.74.232.97:8788`; `192.168.100.98:8788` (LAN) and `127.0.0.1:8788` refuse
+  or time out; the socket is bound to the Tailscale address only (`ss -ltn`), so nothing reaches it from the
+  internet.
+- `go test ./...` on Windows and in `golang:1.27.4-alpine` on the mini PC; test vectors cross-checked with
+  libsodium (`verify_libsodium.py`, 34 checks).
 
 ## Development
 

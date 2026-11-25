@@ -30,7 +30,8 @@ func main() {
 	}
 	fs := flag.NewFlagSet(os.Args[1], flag.ExitOnError)
 	server := fs.String("server", "http://100.74.232.97:8788", "server base URL")
-	token := fs.String("setup-token", "", "setup token (smoke)")
+	token := fs.String("setup-token", "", "setup token (smoke, load)")
+	n := fs.Int("n", 110000, "records (load)")
 	_ = fs.Parse(os.Args[2:])
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
@@ -44,6 +45,8 @@ func main() {
 		}
 	case "smoke":
 		err = smoke(ctx, *server, *token)
+	case "load":
+		err = load(ctx, *server, *token, *n)
 	default:
 		err = fmt.Errorf("unknown command %q", os.Args[1])
 	}
@@ -51,6 +54,106 @@ func main() {
 		fmt.Fprintln(os.Stderr, "FAIL:", err)
 		os.Exit(1)
 	}
+}
+
+// load measures an initial sync at SYNC-005 scale: n encrypted history-like records uploaded in batches
+// of 500, then downloaded and decrypted by a second device.
+func load(ctx context.Context, server, setupToken string, n int) error {
+	a, _, err := syncclient.EnrollFirst(ctx, server, setupToken, "load-A", "windows-x64", syncclient.ModerateLimits)
+	if err != nil {
+		return err
+	}
+	defer fmt.Printf("account %s (throwaway: delete with `veyra-sync admin delete-account %s`)\n", a.AccountID, a.AccountID)
+	const coll = "history"
+	t := time.Now()
+	var ops []*pb.WriteOp
+	flush := func() error {
+		if len(ops) == 0 {
+			return nil
+		}
+		r, err := a.Batch(ctx, coll, ops)
+		if err != nil {
+			return err
+		}
+		for _, res := range r.Results {
+			if res.Status != pb.WriteResult_APPLIED {
+				return fmt.Errorf("write %s: %s", res.Status, res.Error)
+			}
+		}
+		ops = ops[:0]
+		return nil
+	}
+	for i := 0; i < n; i++ {
+		url := fmt.Sprintf("https://example.org/page/%d?q=%d", i, i*7)
+		rec := &pb.PlainRecord{Schema: 1, Hlc: uint64(i) << 16, DeviceId: a.DeviceID, Body: &pb.PlainRecord_History{History: &pb.HistoryPage{
+			Url: url, Title: &pb.LwwString{Value: fmt.Sprintf("Example page number %d with a title", i)},
+			Visits: []*pb.Visit{{VisitId: []byte(fmt.Sprintf("%016d", i)), TimeUs: int64(i) * 1000, Transition: 1}},
+		}}}
+		op, err := a.WriteOp(coll, url, 0, rec, 0)
+		if err != nil {
+			return err
+		}
+		ops = append(ops, op)
+		if len(ops) == 500 {
+			if err := flush(); err != nil {
+				return err
+			}
+		}
+	}
+	if err := flush(); err != nil {
+		return err
+	}
+	up := time.Since(t)
+	cols, _ := a.Collections(ctx)
+	var bytes uint64
+	for _, c := range cols {
+		bytes += c.Bytes
+	}
+	fmt.Printf("  upload   %d records (%.1f MB ciphertext) in %v\n", n, float64(bytes)/1e6, up.Round(time.Millisecond))
+
+	in, err := a.StartPairing(ctx)
+	if err != nil {
+		return err
+	}
+	j, err := syncclient.JoinPairing(ctx, server, in.Code, "load-B", "macos-arm64")
+	if err != nil {
+		return err
+	}
+	go func() { _, _ = j.Exchange(ctx) }()
+	if _, _, err := in.Exchange(ctx); err != nil {
+		return err
+	}
+	if _, err := in.Approve(ctx); err != nil {
+		return err
+	}
+	b, err := j.Wait(ctx)
+	if err != nil {
+		return err
+	}
+	t = time.Now()
+	var since uint64
+	got := 0
+	for {
+		r, err := b.Changes(ctx, coll, since, 1000)
+		if err != nil {
+			return err
+		}
+		for _, rec := range r.Records {
+			if _, err := b.Decrypt(coll, rec); err != nil {
+				return err
+			}
+			got++
+		}
+		since = r.NextSince
+		if !r.More {
+			break
+		}
+	}
+	fmt.Printf("  download %d records by a second device, decrypted, in %v\n", got, time.Since(t).Round(time.Millisecond))
+	if got != n {
+		return fmt.Errorf("downloaded %d of %d", got, n)
+	}
+	return nil
 }
 
 func step(name string, start time.Time) {

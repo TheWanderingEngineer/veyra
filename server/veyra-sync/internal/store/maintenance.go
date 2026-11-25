@@ -85,6 +85,15 @@ func (s *Store) Compact(ctx context.Context, tombstoneRetention, opRetention tim
 	return st, err
 }
 
+// Vacuum rebuilds the database file to return free pages to the disk (after deleting accounts).
+func (s *Store) Vacuum(ctx context.Context) error {
+	if _, err := s.w.ExecContext(ctx, `VACUUM`); err != nil {
+		return err
+	}
+	_, err := s.w.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
+	return err
+}
+
 // Stats are the numbers shown by `veyra-sync admin stats`.
 type Stats struct {
 	Accounts, Devices, RevokedDevices, Records, Tombstones int64
