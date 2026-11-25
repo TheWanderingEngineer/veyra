@@ -465,7 +465,7 @@ veyra/
 | **GRP-002** | P0 | Collapse/expand groups; collapsed groups' tabs may be discarded from memory (TAB memory policy). |
 | **GRP-003** | P0 | Drag tabs into/out of groups; drag whole groups between positions and windows. |
 | **GRP-004** | P1 | **Saved groups**: save a group, close it, and reopen it later from a toolbar/sidebar list; saved groups sync across devices. |
-| **GRP-005** | P1 | Group context menu: rename, recolor, new tab in group, ungroup, close group, move group to new window, save group. |
+| **GRP-005** | P1 | Group context menu: rename, recolor, new tab in group, ungroup, delete group, move group to new window, save group. |
 | **GRP-006** | P2 | Auto-grouping suggestions (by domain, or AI-suggested topic grouping — opt-in, local first). |
 
 ### 7.5 Vertical Tabs

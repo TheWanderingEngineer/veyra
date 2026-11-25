@@ -126,10 +126,13 @@ palette id (`docs/bridge/session.md`).
 | `groups.newTab` | `{id}` | New tab page at the end of the group (expanded), activated, then `focusAddress`. |
 | `groups.moveToNewWindow` | `{id}` | `tabs.moveToNewWindow` with the group's tabs; `409` if it holds every tab. |
 
-UI side (`src/components/TabList.svelte`): pinned tabs are an icon grid at the top; groups are blocks: a header row
+UI side (`src/components/TabList.svelte`): pinned tabs are an icon grid at the top, then the "New tab" row
+(`tabs.new`; a button, not a tree item: Tab reaches it, Up/Down step onto it from the last tile or the first row; a
+drop on it is a drop above the first row), then the other tabs; groups are blocks: a header row
 and its tabs share a tint of the group color, a rail on the left and one rounded outline
 (`src/components/GroupHead.svelte`, a lazy chunk loaded with the first group). The header shows the collapse chevron,
-the name (an unnamed group shows its tab count), the count in the group color, a speaker while a collapsed group plays
+the name (an unnamed group shows its tab count; size and weight from `appearance.groupTitleSize` /
+`appearance.groupTitleWeight`, [`docs/bridge/settings.md`](../docs/bridge/settings.md)), the count in the group color, a speaker while a collapsed group plays
 sound, and on hover or focus "New tab in group" (`groups.newTab`) and the group menu; a click on it collapses/expands
 the group. The list is an ARIA tree: tiles, rows and headers are `treeitem`s with `aria-level` (a group's tabs: level
 2 with `aria-posinset` / `aria-setsize`); Right/Left expand/collapse a header (Right on an expanded one goes to its
@@ -137,7 +140,8 @@ first tab, Left on a group's tab to its header), F2 renames a group in place (En
 name, Esc cancels). The group menu's editor has the name field and the color picker
 (`src/components/GroupColorPicker.svelte`): the palette and a custom color (hue and intensity sliders, or a hex
 value); hovering or focusing a swatch, or moving a slider, previews the color on the group's block, choosing sends
-`groups.update {color}`. Drag and drop (`src/lib/tabDrag.ts`) and the tab / group menu
+`groups.update {color}`. The group menu's "Delete group" sends `groups.close`; for more than three tabs, or when the
+group holds every tab of the window, the menu asks first (focus on "Cancel"). Drag and drop (`src/lib/tabDrag.ts`) and the tab / group menu
 (`src/components/TabMenu.svelte`) are one lazy chunk (`src/lib/tabExtras.ts`); while a tab is dragged, the block of
 the group it would join lights up. Drop rules:
 dropping on the pinned grid pins, dropping a tile in the list unpins; between two tabs of a group, or right under an

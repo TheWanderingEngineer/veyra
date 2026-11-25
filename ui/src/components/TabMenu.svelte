@@ -4,7 +4,8 @@
   // pattern like the main menu: Up/Down/Home/End move, Enter/Space activate, Esc closes (or leaves the "Add to
   // group" list), Tab or a click elsewhere closes. Every action is a core bridge command (ui/BRIDGE.md 3.1); the
   // favorites entry uses bookmarks.lookup/.add/.remove/.restore (docs/bridge/bookmarks.md). "Copy link" and the
-  // favorites entry confirm with a toast (UI-031; favorites with Undo).
+  // favorites entry confirm with a toast (UI-031; favorites with Undo). "Delete group" (groups.close) asks first in
+  // the menu itself when it would close many tabs or the window (tabMenuModel.ts deleteGroupAsks).
   import { onMount, tick } from 'svelte';
   import { dismissible } from '../lib/dismiss';
   import { call, send, ui } from '../lib/store.svelte';
@@ -15,7 +16,7 @@
   import GroupColorPicker from './GroupColorPicker.svelte';
   import { parseLookup } from './bookmarks/lookup';
   import { field } from './bookmarks/model';
-  import { tabMenu, type FavoriteState, type TabAction } from './tabMenuModel';
+  import { deleteGroupAsks, tabMenu, type FavoriteState, type TabAction } from './tabMenuModel';
 
   let {
     kind,
@@ -34,8 +35,8 @@
   }
 
   let menu: HTMLDivElement | undefined = $state();
-  /** "groups": the "Add to group" list; "group": the group menu of |groupId|. */
-  let view = $state<'tab' | 'groups' | 'group'>('tab');
+  /** "groups": the "Add to group" list; "group": the group menu of |groupId|; "confirm": its "Delete group?". */
+  let view = $state<'tab' | 'groups' | 'group' | 'confirm'>('tab');
   let groupId = $state(0);
   // The first view; again when TabList points an open menu at another tab or group.
   $effect.pre(() => {
@@ -55,7 +56,8 @@
 
   // The tab or group went away (closed in another way): nothing to act on.
   $effect(() => {
-    if ((view === 'group' ? !group : !tab) && !(view === 'group' && pendingGroup)) onClose(false);
+    const ofGroup = view === 'group' || view === 'confirm';
+    if ((ofGroup ? !group : !tab) && !(view === 'group' && pendingGroup)) onClose(false);
   });
 
   async function addToNewGroup() {
@@ -157,15 +159,31 @@
     );
   }
 
+  const groupSize = (g: TabGroup) => ui.tabs.filter((t) => t.group === g.id).length;
+  const holdsAll = (g: TabGroup) => ui.tabs.every((t) => t.group === g.id);
+
   function groupEntries(g: TabGroup): (Entry | null)[] {
-    const all = ui.tabs.every((t) => t.group === g.id);
+    const all = holdsAll(g);
+    const remove = () => send('groups.close', { id: g.id });
     return [
       { label: 'New tab in group', run: () => send('groups.newTab', { id: g.id }) },
       { label: g.collapsed ? 'Expand group' : 'Collapse group', run: () => send('groups.update', { id: g.id, collapsed: !g.collapsed }) },
       { label: 'Ungroup', run: () => send('groups.ungroup', { id: g.id }) },
       { label: 'Move group to new window', run: () => send('groups.moveToNewWindow', { id: g.id }), disabled: all },
       null,
-      { label: 'Close group', run: () => send('groups.close', { id: g.id }) },
+      // Groups are kept (saved with the session), so this is "Delete": the group and its tabs go (groups.close).
+      deleteGroupAsks(g.id, ui.tabs)
+        ?{ label: 'Delete group', run: () => (view = 'confirm'), keep: true }
+        : { label: 'Delete group', run: remove },
+    ];
+  }
+
+  /** The question before a "Delete group" that closes many tabs or the window; the focus starts on "Cancel". */
+  function confirmEntries(g: TabGroup): (Entry | null)[] {
+    const n = groupSize(g);
+    return [
+      { label: `Delete and close ${n} ${n === 1 ? 'tab' : 'tabs'}`, run: () => send('groups.close', { id: g.id }) },
+      { label: 'Cancel', run: () => (view = 'group'), keep: true },
     ];
   }
 
@@ -185,7 +203,9 @@
           ]
         : view === 'group' && group
           ? groupEntries(group)
-          : [],
+          : view === 'confirm' && group
+            ? confirmEntries(group)
+            : [],
   );
 
   $effect(() => {
@@ -194,6 +214,8 @@
   });
 
   const items = () => [...(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])') ?? [])];
+  /** Where a view's focus starts: its first item ("Cancel", the last one, when asking before a delete). */
+  const first = () => (view === 'confirm' ? items().at(-1) : items()[0]);
 
   // Place the menu at the pointer, inside the sidebar; focus the first item (or the name field) on every view.
   $effect(() => {
@@ -212,7 +234,7 @@
         focusName = false;
         nameInput.focus();
       } else if (!el.contains(document.activeElement)) {
-        items()[0]?.focus();
+        first()?.focus();
       }
     });
   });
@@ -221,7 +243,7 @@
     if (entry.disabled) return;
     void entry.run();
     if (!entry.keep) onClose(false);
-    else void tick().then(() => items()[0]?.focus());
+    else void tick().then(() => first()?.focus());
   }
 
   function onKeydown(e: KeyboardEvent) {
@@ -246,8 +268,8 @@
         break;
       case 'Escape':
         e.preventDefault();
-        if (view === 'groups') {
-          view = 'tab';
+        if (view === 'groups' || view === 'confirm') {
+          view = view === 'groups' ? 'tab' : 'group';
           return;
         }
         onClose(true);
@@ -289,10 +311,22 @@
   class="menu"
   role="menu"
   tabindex="-1"
-  aria-label={view === 'group' ? `Group ${group ? groupName(group) : ''}` : tab ? `Tab ${label(tab)}` : 'Tab'}
+  aria-label={view === 'confirm'
+    ? `Delete group ${group ? groupName(group) : ''}?`
+    : view === 'group'
+      ? `Group ${group ? groupName(group) : ''}`
+      : tab
+        ? `Tab ${label(tab)}`
+        : 'Tab'}
+  aria-describedby={view === 'confirm' ? 'tab-menu-ask' : undefined}
   onkeydown={onKeydown}
 >
-  {#if view === 'group' && group}
+  {#if view === 'confirm' && group}
+    {@const n = groupSize(group)}
+    <p class="ask" id="tab-menu-ask">
+      Delete “{groupName(group)}” and close its {n} {n === 1 ? 'tab' : 'tabs'}?{holdsAll(group) ? ' This closes the window.' : ''}
+    </p>
+  {:else if view === 'group' && group}
     <div class="editor">
       <input
         bind:this={nameInput}
@@ -389,9 +423,15 @@
     outline: var(--focus-w) solid var(--focus-ring);
     outline-offset: -1px;
   }
-  .wait {
+  .wait,
+  .ask {
     margin: var(--space-2) var(--space-3);
     color: var(--text-secondary);
+  }
+  .ask {
+    color: var(--text-primary);
+    line-height: 1.35;
+    overflow-wrap: anywhere;
   }
   @media (forced-colors: active) {
     button[role='menuitem']:hover,

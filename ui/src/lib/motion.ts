@@ -45,12 +45,3 @@ export function tabFlip(node: Element, fromTo: { from: DOMRect; to: DOMRect }): 
   const still = !enabled || reduced() || node.classList.contains('dragging');
   return flip(node, fromTo, { duration: still ? 0 : MOTION.standard, easing: cubicOut });
 }
-
-/** FLIP for elements outside the keyed list (the "New tab" row): slide up from `dy` px below. */
-export function slideUpFrom(el: HTMLElement, dy: number): void {
-  if (!enabled || reduced() || dy <= 0) return;
-  el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], {
-    duration: MOTION.standard,
-    easing: 'cubic-bezier(0.215, 0.61, 0.355, 1)', // cubicOut, same as tabFlip
-  });
-}

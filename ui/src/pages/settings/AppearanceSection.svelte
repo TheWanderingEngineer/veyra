@@ -1,11 +1,13 @@
 <script lang="ts">
-  // Appearance section of veyra://settings/#appearance (THM-001, THM-013, TB-004): theme, finish and bookmarks bar. A lazy chunk
+  // Appearance section of veyra://settings/#appearance (THM-001, THM-013, TB-004, GRP-001): theme, finish, bookmarks
+  // bar and the size and weight of tab group names. A lazy chunk
   // (sections.ts); preferences through ./prefs.svelte.ts. New appearance options are one more row in a card below
   // (and a search entry in sections.ts).
+  import Segmented from '../../lib/controls/Segmented.svelte';
   import Switch from '../../lib/controls/Switch.svelte';
   import type { SectionProps } from './sections';
   import { prefs } from './prefs.svelte';
-  import { THEMES, type ThemeName } from '../../lib/theme';
+  import { GROUP_TITLE_SIZES, GROUP_TITLE_WEIGHTS, THEMES, type ThemeName } from '../../lib/theme';
   import StatePanel from '../../components/feedback/StatePanel.svelte';
   import FinishSetting from './FinishSetting.svelte';
 
@@ -15,6 +17,14 @@
   const themePref = $derived(prefs.get('appearance.theme'));
   const theme = $derived((themePref?.value as ThemeName | undefined) ?? 'system');
   const bookmarksBar = $derived(prefs.get('bookmarks.showBar'));
+
+  // GRP-001: tab group names in the sidebar.
+  const SIZE_LABELS: Record<(typeof GROUP_TITLE_SIZES)[number], string> = { small: 'Small', default: 'Default', large: 'Large', larger: 'Larger' };
+  const WEIGHT_LABELS: Record<(typeof GROUP_TITLE_WEIGHTS)[number], string> = { regular: 'Regular', semibold: 'Semibold', bold: 'Bold' };
+  const sizeOptions = GROUP_TITLE_SIZES.map((v) => [v, SIZE_LABELS[v]] as const);
+  const weightOptions = GROUP_TITLE_WEIGHTS.map((v) => [v, WEIGHT_LABELS[v]] as const);
+  const gtSize = $derived(prefs.get('appearance.groupTitleSize'));
+  const gtWeight = $derived(prefs.get('appearance.groupTitleWeight'));
 </script>
 
 {#if show('theme') || show('finish')}
@@ -59,6 +69,45 @@
       </div>
       <Switch id="bm-bar" checked={bookmarksBar.value === true} disabled={!bookmarksBar.editable} onchange={(e) => prefs.set('bookmarks.showBar', e.currentTarget.checked)} />
     </div>
+  </div>
+{/if}
+
+{#if (gtSize && show('group-title-size')) || (gtWeight && show('group-title-weight'))}
+  <h3>Tab groups</h3>
+  <div class="card">
+    <!-- GRP-001: how the sidebar draws group names (it follows at once). -->
+    {#if gtSize && show('group-title-size')}
+      <div class="row" id="group-title-size">
+        <div class="text">
+          <span class="label" id="gts-label">Group name size</span>
+          <span class="hint">The text size of group names in the tab list.</span>
+        </div>
+        <Segmented
+          name="group-title-size"
+          options={sizeOptions}
+          value={String(gtSize.value)}
+          disabled={!gtSize.editable}
+          labelledby="gts-label"
+          onchange={(v) => prefs.set('appearance.groupTitleSize', v)}
+        />
+      </div>
+    {/if}
+    {#if gtWeight && show('group-title-weight')}
+      <div class="row" id="group-title-weight">
+        <div class="text">
+          <span class="label" id="gtw-label">Group name weight</span>
+          <span class="hint">How bold group names are.</span>
+        </div>
+        <Segmented
+          name="group-title-weight"
+          options={weightOptions}
+          value={String(gtWeight.value)}
+          disabled={!gtWeight.editable}
+          labelledby="gtw-label"
+          onchange={(v) => prefs.set('appearance.groupTitleWeight', v)}
+        />
+      </div>
+    {/if}
   </div>
 {/if}
 
