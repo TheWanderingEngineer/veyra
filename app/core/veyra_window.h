@@ -193,6 +193,12 @@ class VeyraWindow : public CefWindowDelegate,
   // TAB-004: downloads the page's favicon (app/core/veyra_window_tabs.cc).
   void OnFaviconURLChange(CefRefPtr<CefBrowser> browser,
                           const std::vector<CefString>& icon_urls) override;
+  // WIN-005: a tab's page entered or left HTML element full screen
+  // (Element.requestFullscreen, a video player's button). The window goes
+  // borderless full screen on its monitor with the sidebar, title strip,
+  // bookmarks bar and notice bar hidden, the page filling it; leaving
+  // restores what was there (app/core/veyra_window_commands.cc).
+  void OnFullscreenModeChange(CefRefPtr<CefBrowser> browser, bool fullscreen) override;
 
   // CefLifeSpanHandler
   bool OnBeforePopup(CefRefPtr<CefBrowser> browser,
@@ -411,6 +417,11 @@ class VeyraWindow : public CefWindowDelegate,
   // placement across restarts, tab panel resize/collapse ("WINDOWTEST"
   // lines; exit code 0 only on pass). app/core/window_selftest.cc.
   void RunWindowTestStep(int step);
+  // --veyra-fullscreen-test: page (element) full screen in and out by the
+  // page, Esc, F11, another tab, in a maximized and a private window, and
+  // minimize/restore keeping the page's size ("FSTEST" lines; exit code 0
+  // only on pass). app/core/fullscreen_selftest.cc.
+  void RunFullscreenTestStep(int step);
   // Re-applies which tab window is visible (CEF can re-show a hidden tab
   // right after creating it).
   void ApplyTabVisibility();
@@ -595,6 +606,26 @@ class VeyraWindow : public CefWindowDelegate,
   bool SelectAdjacentTab(int delta);
   void SetSidebarVisible(bool visible);
   void ToggleFullscreen();
+  // Page full screen (OnFullscreenModeChange). Chrome-style tabs are native
+  // child windows, and Chromium takes a tab's own window "full screen" as
+  // if it were a top-level window: it moves it to the monitor's screen
+  // rectangle and, when leaving, back to the screen rectangle it had, both
+  // read as coordinates inside the tab container (the page ended up cut off
+  // and shifted right). The window therefore goes full screen itself and
+  // puts the tab window back in place after every change.
+  void EnterPageFullscreen(int tab_id);
+  // Asks the page to leave full screen (Esc, F11, another tab activated,
+  // the address field focused) and restores the window. No-op if no page
+  // is in full screen.
+  void ExitPageFullscreen();
+  // The window part: full screen off again (unless F11 had it on), the
+  // sidebar, strip and bars back as they were.
+  void RestoreFromPageFullscreen();
+  // Container bounds and tab windows' position, size and visibility again,
+  // now and once more after Chromium has finished its own changes.
+  void RelayoutTabWindowsSoon();
+  int page_fullscreen_tab_ = 0;  // Tab whose page is in full screen (0: none).
+  int refocus_page_tab_ = 0;     // Just left it: the keys go back to its page.
   // ---- Window chrome (WIN-002/003/004, VT-002, OSW-001;
   // app/core/veyra_window_frame.cc).
   void BuildChromeLayout();  // Sidebar | (title strip / tab area).

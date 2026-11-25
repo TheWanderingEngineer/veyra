@@ -81,7 +81,13 @@ On macOS the helper processes are the standard CEF helper app bundles inside `Ve
   are per-profile prefs (`window.sidebar*`). Ctrl+Shift+E still hides the whole sidebar; Ctrl+Shift+, collapses /
   expands it (`tabPanel.toggle`). All geometry for native windows is client-relative pixels at the window's own
   scale (PLT-007). CEF-free math: `app/core/window_layout.{h,cc}`; the rest: `app/core/veyra_window_frame.cc`;
-  `--veyra-window-test` + `tests/window/window_e2e.ps1` check it end to end.
+  `--veyra-window-test` + `tests/window/window_e2e.ps1` check it end to end. Page (HTML element) full screen
+  (`CefDisplayHandler::OnFullscreenModeChange`, WIN-005): the window goes full screen on its monitor with the sidebar,
+  strip, bookmarks and notice bars hidden; Esc, F11, another tab or the address field leave it and the window state
+  comes back. Chromium takes a Chrome-style tab's own window "full screen" as if it were top-level (monitor rectangle
+  on entry, its old screen rectangle on exit, both read as container coordinates), so the window puts the tab window
+  back in place after every change (`RelayoutTabWindowsSoon`). While minimized the tab area is not laid out (Views
+  gives it 0 x 0): the page keeps its size. `--veyra-fullscreen-test` (run by `window_e2e.ps1`) checks both.
 - **Page basics (CTX-001/002, DND-001/002, UI-032):** tabs show Chromium's own native context menu, JavaScript
   dialogs (tab-modal, inside the tab), file choosers, spell checking (Windows Spell Checking API) and drop handling.
   Because tabs are CEF browsers in native child windows rather than tabs of a Chrome window, Veyra edits the menu

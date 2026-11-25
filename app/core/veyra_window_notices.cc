@@ -87,7 +87,9 @@ void VeyraWindow::HideNotice(const std::string& id) {
 void VeyraWindow::UpdateNoticeBar() {
   if (!notice_bar_ || !content_) return;
   const WindowNotice* pick = nullptr;
-  for (auto it = notices_.rbegin(); it != notices_.rend(); ++it) {
+  // None while a page is in full screen (it covers the whole screen); the
+  // notice comes back when it leaves.
+  for (auto it = notices_.rbegin(); it != notices_.rend() && !page_fullscreen_tab_; ++it) {
     if (it->tab_id == 0 || it->tab_id == active_tab_id_) {
       pick = &*it;
       break;
