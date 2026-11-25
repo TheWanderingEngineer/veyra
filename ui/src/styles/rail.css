@@ -36,7 +36,6 @@
 }
 :root[data-rail] .scroller .tab .title,
 :root[data-rail] .scroller .tab .btn:not(.on),
-:root[data-rail] .scroller .head > svg,
 :root[data-rail] .new-tab > span:last-child {
   display: none;
 }
@@ -48,22 +47,12 @@
   width: 16px;
   height: 16px;
 }
-:root[data-rail] .scroller .grouped {
-  width: 100%;
-  margin-left: 0;
+/* Groups keep their tinted block and rail (GroupHead.svelte); a header is just its tab count in the group color. */
+:root[data-rail] .scroller .row .head > :not(.count, .edit) {
+  display: none;
 }
-:root[data-rail] .scroller .grouped::after {
-  left: 0;
-}
-/* A group header is just its color chip (with the tab count when collapsed). */
-:root[data-rail] .scroller .head .chip {
-  min-width: 12px;
-  max-width: 100%;
-  padding: 0 4px;
-  font-size: 0;
-}
-:root[data-rail] .scroller .head.collapsed {
-  font-size: var(--text-xs);
+:root[data-rail] .scroller .row .head > .count {
+  display: grid;
 }
 :root[data-rail] .footer {
   flex-direction: column;

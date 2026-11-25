@@ -18,7 +18,9 @@
 // private window's tabs sleep and wake the same way (memory_e2e.ps1 checks
 // that its page token never reaches the disk). TAB-005: the tab speaker
 // shows for audio in a cross-site frame (another renderer process) and in a
-// private window, and goes when the tab is put to sleep.
+// private window, and goes when the tab is put to sleep. Last, a tab woken
+// after a page check still gets the hung-page notice (SES-006: no DevTools
+// client is left on it).
 // "MEMTEST <check> PASS|FAIL|SKIP" lines and "MEMTEST RESULT PASS|FAIL" in
 // the debug log; exit code 0 only on pass.
 //
@@ -37,6 +39,7 @@
 #include "app/core/veyra_app.h"
 #include "app/core/veyra_window.h"
 #include "app/platform/memory_pressure.h"
+#include "app/platform/tab_host.h"
 #include "app/services/prefs/prefs.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
@@ -61,6 +64,7 @@ struct MemoryTestState {
       camera = 0, pinned = 0, internal = 0;
   int a = 0, b = 0, c = 0;
   int tall_loads = 0;
+  int polls = 0;
   VeyraWindow* priv = nullptr;
   int priv_bg = 0;
   int frame_audio = 0, priv_audio = 0;  // TAB-005 speaker checks.
@@ -237,12 +241,19 @@ void VeyraWindow::RunMemoryTestStep(int step) {
       Check("wakes-on-activation", tall && tall->browser && !IsTabSleeping(t.tall) &&
                                        tall->load_starts > t.tall_loads && tall->title == "MemTall",
             describe());
-      CefRefPtr<VeyraWindow> self(this);
-      ProbeTabForTest(t.tall, [self](const tabs::PageProbe& probe) {
-        Check("scroll-restored", probe.ok && probe.scroll_y >= 2900 && probe.scroll_y <= 3100,
-              "y=" + std::to_string(static_cast<int>(probe.scroll_y)));
-        self->RunMemoryTestStep(5);
-      });
+      // The scroll position through the page title (plain JavaScript): no
+      // DevTools client on the woken tab (it would stay attached and turn off
+      // the hung-page notice, veyra_window_memory.cc).
+      js(t.tall, "document.title = 'MemScroll ' + Math.round(scrollY);");
+      next(40, 1000);
+      return;
+    }
+    case 40: {
+      const std::string title = title_of(t.tall);
+      const int y = title.rfind("MemScroll ", 0) == 0 ? std::atoi(title.c_str() + 10) : -1;
+      Check("scroll-restored", y >= 2900 && y <= 3100, title);
+      js(t.tall, "document.title = 'MemTall';");
+      next(5, 500);
       return;
     }
     case 5:
@@ -350,10 +361,51 @@ void VeyraWindow::RunMemoryTestStep(int step) {
     case 14: {
       Check("tab-audio-off-when-asleep",
             asleep(this, t.frame_audio) && !IsTabAudible(t.frame_audio), describe());
-      prefs.Set(tabs::kSleepAfterPref, std::string("auto"));
-      finish();
+      // MEM-002 / SES-006: the page checks leave no DevTools client behind on
+      // a woken tab (its scroll is restored without one), so it still gets
+      // the hung-page notice. The tall page slept at step 9 after a check.
+      ActivateTab(t.tall);
+      next(15, 4000);
       return;
     }
+    case 15: {
+      const Tab* tall = FindTabById(t.tall);
+      Check("woken-again", tall && tall->browser && !IsTabSleeping(t.tall), describe());
+      js(t.tall, "setTimeout(() => { for (;;) {} }, 300);");
+      t.polls = 0;
+      next(16, 1500);
+      return;
+    }
+    case 16: {
+      const std::string id = "hung:" + std::to_string(t.tall);
+      const bool shown = notice_bar_ && notice_bar_->visible() && notice_bar_->id() == id;
+      if (!shown && ++t.polls < 45) {
+        // Hidden tabs have no hang monitor: keep it in front; input starts it.
+        if (active_tab_id_ != t.tall) ActivateTab(t.tall);
+        if (Tab* tab = FindTabById(t.tall); tab && tab->browser) {
+          CefRefPtr<CefBrowserHost> host = tab->browser->GetHost();
+          host->SetFocus(true);
+          platform::PostTestInputToTabWindow(host->GetWindowHandle());
+          CefKeyEvent key;
+          key.windows_key_code = 'X';
+          key.native_key_code = 0x2D;  // Scan code of X.
+          key.type = KEYEVENT_RAWKEYDOWN;
+          host->SendKeyEvent(key);
+          key.type = KEYEVENT_KEYUP;
+          host->SendKeyEvent(key);
+        }
+        next(16, 1000);
+        return;
+      }
+      Check("woken-tab-gets-hung-notice", shown, "polls=" + std::to_string(t.polls));
+      if (shown) OnNoticeClicked(id, 1);  // Close page: ends the loop.
+      prefs.Set(tabs::kSleepAfterPref, std::string("auto"));
+      next(17, 2000);
+      return;
+    }
+    case 17:
+      finish();
+      return;
 
     // ------------------------------------------------------- measurements
     case 200:

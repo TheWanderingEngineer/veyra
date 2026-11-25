@@ -124,9 +124,15 @@ std::string PaletteWindow::PageUrl() const {
   // sent anywhere): start mode, theme, finish, private tint, shortcut style.
   const std::string theme =
       options_.theme == "light" || options_.theme == "dark" ? options_.theme : "system";
-  const char* finish = options_.finish == "glossy" ? "glossy" : "matte";
+  // The finish and its parameters (fx=name:value,...); the page validates both.
+  std::string fx;
+  for (const auto& [name, value] : options_.finish.params) {
+    if (!fx.empty()) fx += ',';
+    fx += name + ":" + std::to_string(std::clamp(value, 0, 100));
+  }
+  const std::string finish = CefURIEncode(options_.finish.name, false).ToString();
   return std::string("veyra://palette/#mode=") + ModeName(options_.mode) + "&theme=" + theme +
-         "&finish=" + finish +
+         "&finish=" + finish + "&fx=" + CefURIEncode(fx, false).ToString() +
          "&private=" + (options_.is_private ? "1" : "0") +
 #if defined(OS_MAC)
          "&mac=1";

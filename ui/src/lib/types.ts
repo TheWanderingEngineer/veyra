@@ -19,16 +19,17 @@ export interface Tab {
   sleeping: boolean;
 }
 
-/** Group colors (GRP-001): --group-<id> tokens in styles/tokens.css. */
+/** Group colors (GRP-001): --group-<id> tokens in styles/tokens.css. A group may also have a custom color, "#rrggbb"
+ *  (lib/groupColor.ts adapts it to the theme). */
 export const GROUP_COLORS = ['grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange'] as const;
-export type GroupColor = (typeof GROUP_COLORS)[number];
+export type GroupColor = (typeof GROUP_COLORS)[number] | `#${string}`;
 
 /** A tab group of this window (GRP-001). */
 export interface TabGroup {
   id: number;
   /** May be empty (the group shows its color only). */
   title: string;
-  /** A GroupColor; unknown ids show as grey. */
+  /** A GroupColor (palette id or "#rrggbb"); unknown ids show as grey. */
   color: string;
   collapsed: boolean;
 }

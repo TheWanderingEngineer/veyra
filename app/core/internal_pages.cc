@@ -49,7 +49,7 @@ std::string InternalPageFile(std::string_view host, std::string_view path) {
   const std::string page = std::string(host) + ".html";
   if (path.empty() || path == page) return page;
   if (path.rfind("assets/", 0) == 0) return std::string(path);
-  if (path == kGlossyStylesheet) return std::string(path);  // THM-013.
+  if (path == kFinishStylesheet) return std::string(path);  // THM-013.
   // PERM-003: veyra://settings/site/ and veyra://settings/site/<origin> are
   // the settings page (it routes on its path). The bundle's relative asset
   // URLs resolve below the last "/" of such a path ("site/assets/x.js",
@@ -66,7 +66,7 @@ std::string InternalPageFile(std::string_view host, std::string_view path) {
   return {};
 }
 
-std::string MarkHtmlGlossy(std::string html) {
+std::string MarkHtmlFinish(std::string html, const FinishMarkup& finish) {
   // The bundle's own markup: lowercase "<html" followed by '>' or a space.
   size_t tag = html.find("<html");
   while (tag != std::string::npos && tag + 5 < html.size() && html[tag + 5] != '>' &&
@@ -79,11 +79,22 @@ std::string MarkHtmlGlossy(std::string html) {
       std::string_view(html).substr(tag, end - tag).find("data-finish") != std::string_view::npos) {
     return html;
   }
-  html.insert(tag + 5, " data-finish=\"glossy\"");
+  const auto plain_name = [](std::string_view s) {
+    return !s.empty() && s.size() <= 16 &&
+           std::all_of(s.begin(), s.end(), [](char c) { return c >= 'a' && c <= 'z'; });
+  };
+  std::string attrs = " data-finish=\"";
+  attrs += plain_name(finish.name) ? finish.name : std::string("matte");
+  attrs += '"';
+  for (const auto& [name, value] : finish.params) {
+    if (!plain_name(name)) continue;
+    attrs += " data-fx-" + name + "=\"" + std::to_string(std::clamp(value, 0, 100)) + "\"";
+  }
+  html.insert(tag + 5, attrs);
   const size_t head_end = html.find("</head>");
   if (head_end != std::string::npos) {
-    html.insert(head_end, std::string("<link rel=\"stylesheet\" href=\"/") + kGlossyStylesheet +
-                              "\" id=\"veyra-glossy\">");
+    html.insert(head_end, std::string("<link rel=\"stylesheet\" href=\"/") + kFinishStylesheet +
+                              "\" id=\"veyra-finish\">");
   }
   return html;
 }

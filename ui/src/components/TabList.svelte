@@ -1,15 +1,18 @@
 <script lang="ts">
   // Vertical tab list (VT-001, VT-003): pinned tabs as an icon grid at the top (PIN-001), then the other tabs, with
-  // groups as collapsible sections (GRP-001/002: a header chip in the group color; a click toggles it). Drag and
-  // drop (TAB-001, GRP-003) is lib/tabDrag.ts and the tab/group menu (TAB-006, GRP-005) TabMenu.svelte, one lazy
-  // chunk (lib/tabExtras.ts) loaded on first use. Keyboard: one roving tabindex over tiles, rows and group headers (Up/Down/Home/End,
-  // Enter/Space, Delete closes, the context-menu key or Shift+F10 opens the menu).
+  // groups as collapsible blocks (GRP-001/002): a header row and its tabs share a tint of the group color, a rail and
+  // one rounded outline; a click on the header toggles it. The group look and the header's contents are
+  // GroupHead.svelte, a lazy chunk loaded once the window has a group (the sidebar's CSS budget). Drag and drop
+  // (TAB-001, GRP-003) is lib/tabDrag.ts and the tab/group menu (TAB-006, GRP-005) TabMenu.svelte, one lazy chunk
+  // (lib/tabExtras.ts) loaded on first use. ARIA: a flat tree (aria-level) of tiles, rows and group headers with one
+  // roving tabindex (Up/Down/Home/End, Enter/Space, Delete closes, the context-menu key or Shift+F10 opens the menu;
+  // on a header Right/Left expand/collapse and F2 renames it; Left on a group's tab goes to its header).
   import { tick } from 'svelte';
   import Favicon from './Favicon.svelte';
   import Icon from './Icon.svelte';
   import { send, ui } from '../lib/store.svelte';
   import { slideUpFrom, tabFlip, tabIn, tabOut } from '../lib/motion';
-  import { paintGroupColors } from '../lib/groupColor';
+  import { colorName, paintGroupColors } from '../lib/groupColor';
   import { hostOf } from '../lib/url';
   import type { Row } from '../lib/tabDrag';
   import type { Tab, TabGroup } from '../lib/types';
@@ -31,15 +34,28 @@
   function buildRows(from: Tab[]): Row[] {
     const out: Row[] = [];
     let last = 0;
+    let pos = 0;
+    let size = 0;
     for (const t of from) {
       if (t.pinned) continue;
       const g = ui.groups.find((x) => x.id === t.group);
-      if (g && g.id !== last) out.push({ key: `g${g.id}`, head: g, count: from.filter((x) => x.group === g.id).length });
+      if (g && g.id !== last) {
+        size = from.filter((x) => x.group === g.id).length;
+        pos = 0;
+        out.push({ key: `g${g.id}`, head: g, count: size });
+      }
       last = g?.id ?? 0;
-      if (!g?.collapsed) out.push({ key: `t${t.id}`, tab: t, group: g ?? null });
+      pos++;
+      if (!g?.collapsed) out.push({ key: `t${t.id}`, tab: t, group: g ?? null, pos, size });
     }
     return out;
   }
+
+  // Group headers and the group look (lazy, loaded with the first group; its rows wait for it).
+  let GroupHead = $state.raw<typeof import('./GroupHead.svelte').default | null>(null);
+  $effect(() => {
+    if (ui.groups.length && !GroupHead) void import('./GroupHead.svelte').then((m) => (GroupHead = m.default));
+  });
 
   const pinned = $derived(tabs.filter((t) => t.pinned));
   const rows = $derived(buildRows(tabs));
@@ -52,7 +68,7 @@
   const rovingKey = $derived(focusedKey && keys.includes(focusedKey) ? focusedKey : keys.includes(`t${ui.activeId}`) ? `t${ui.activeId}` : keys[0]);
 
   const label = (t: Tab) => t.title.trim() || hostOf(t.url) || t.url || 'New Tab';
-  const groupName = (g: TabGroup) => g.title || `${g.color} group`;
+  const groupName = (g: TabGroup) => g.title || `${colorName(g.color)} group`;
   const tooltip = (t: Tab) => {
     const host = hostOf(t.url);
     return host && host !== label(t) ? `${label(t)}\n${host}` : label(t);
@@ -162,7 +178,8 @@
         if (h.act === 'close' && h.tab) close(h.id);
         else if (h.act === 'mute' && h.tab) send('tabs.mute', { id: h.id, muted: !h.tab.muted });
         else if (h.tab) activate(h.id);
-        else if (h.group) send('groups.update', { id: h.id, collapsed: !h.group.collapsed });
+        // A header's own buttons are GroupHead's.
+        else if (h.group && !h.act) send('groups.update', { id: h.id, collapsed: !h.group.collapsed });
       },
       pointerdown: (e, h) => {
         if ((e as PointerEvent).button === 0 && !h.act) press(e as PointerEvent, h.tab ? 'tab' : 'group', h.id);
@@ -175,7 +192,8 @@
         void openMenu(h.tab ? 'tab' : 'group', h.id, (e as MouseEvent).clientX, (e as MouseEvent).clientY);
       },
       // Up/Down/Home/End move the focus, Enter/Space act like a click, Delete (and Backspace on macOS) closes,
-      // the context-menu key or Shift+F10 opens the menu.
+      // the context-menu key or Shift+F10 opens the menu. Left on a group's tab goes to its header (the header's
+      // own tree keys are GroupHead's).
       keydown: (ev, h) => {
         const e = ev as KeyboardEvent;
         const k = e.key;
@@ -184,6 +202,8 @@
         if (to >= 0) {
           if (to < keys.length) focusKey(keys[to]);
           else newTabButton?.focus();
+        } else if (k === 'ArrowLeft' && h.tab?.group) {
+          focusKey(`g${h.tab.group}`);
         } else if (k === 'Enter' || k === ' ') {
           h.row.click();
         } else if (k === 'Delete' || (k === 'Backspace' && isMac)) {
@@ -201,7 +221,8 @@
     const listeners = Object.entries(handlers).map(([type, fn]) => {
       const l = (e: Event) => {
         const h = find(e);
-        if (h) fn(e, h);
+        // The header's name field (F2) handles its own keys and clicks.
+        if (h && (h.act !== 'edit' || type === 'focusin')) fn(e, h);
       };
       el.addEventListener(type, l);
       return () => el.removeEventListener(type, l);
@@ -223,44 +244,41 @@
       <span></span><span></span><span></span>
     </div>
   {:else}
-    <div class="tabs" role="tablist" aria-orientation="vertical" aria-label="Open tabs" bind:this={list}>
+    <div class="tabs" role="tree" aria-label="Open tabs" bind:this={list}>
       {#each items as row (row.key)}
         {@const g = 'head' in row ? row.head : row.group}
         <!-- One animated wrapper per tile, row or group header; dragging moves the wrapper. Pinned tiles are
-             grid cells, the other rows span the whole width. -->
+             grid cells, the other rows span the whole width. A group's header (gh) and tabs (grp) draw its block. -->
         <div
           class="row"
           class:cell={row.tab?.pinned}
+          class:grp={g}
+          class:gh={'head' in row}
           data-drag={row.key}
           data-gc={g?.color}
+          data-g={g?.id}
           animate:tabFlip
           in:tabIn
           out:tabOut
         >
           {#if 'head' in row}
-            <div
-              class="tab head"
-              class:collapsed={row.head.collapsed}
-              role="button"
-              data-key={row.key}
-              aria-expanded={!row.head.collapsed}
-              aria-label="{groupName(row.head)}, {row.count} tabs"
-              tabindex={rovingKey === row.key ? 0 : -1}
-            >
-              <Icon name="chevron" size={12} />
-              <span class="chip">{row.head.title || ' '}</span>
-              {#if row.head.collapsed}{row.count}{/if}
-            </div>
+            {#if GroupHead}
+              <GroupHead group={row.head} count={row.count} name={groupName(row.head)} focusable={rovingKey === row.key} />
+            {:else}
+              <div class="tab"></div>
+            {/if}
           {:else}
             {@const tab = row.tab}
             <div
               class="tab"
               class:tile={tab.pinned}
-              class:grouped={g}
               class:active={tab.id === ui.activeId}
               class:sleeping={tab.sleeping}
-              role="tab"
+              role="treeitem"
               data-key={row.key}
+              aria-level={g ? 2 : 1}
+              aria-posinset={g ? row.pos : undefined}
+              aria-setsize={g ? row.size : undefined}
               aria-selected={tab.id === ui.activeId}
               aria-busy={tab.loading}
               aria-keyshortcuts="Delete"
@@ -401,40 +419,7 @@
   .sleeping > .title {
     opacity: 0.6;
   }
-  /* Groups (GRP-001): --g is the group color (lib/groupColor.ts). */
-  .head {
-    gap: var(--space-1);
-    color: var(--text-secondary);
-    font-size: var(--text-sm);
-  }
-  .head:not(.collapsed) > :global(svg) {
-    transform: rotate(90deg);
-  }
-  .chip {
-    min-width: 14px;
-    max-width: 160px;
-    overflow: hidden;
-    padding: 1px var(--space-2);
-    border-radius: var(--radius-full);
-    background: var(--g);
-    color: var(--group-on);
-    font-weight: var(--weight-semibold);
-    white-space: pre;
-    text-overflow: ellipsis;
-  }
-  /* The group line sits in the indent, outside the row's box, so the row's hover/active background and its
-     focus outline never cover or cross it. */
-  .grouped {
-    width: calc(100% - 14px);
-    margin-left: 14px;
-  }
-  .grouped::after {
-    content: '';
-    position: absolute;
-    inset: -2px auto 0 -8px;
-    width: 3px;
-    background: var(--g);
-  }
+  /* Groups (GRP-001): GroupHead.svelte (lazy) styles the blocks. */
 
   .title {
     flex: 1;
@@ -545,12 +530,8 @@
       outline: 2px solid Highlight;
       outline-offset: -2px;
     }
-    .active::before,
-    .grouped::after {
+    .active::before {
       background: Highlight;
-    }
-    .chip {
-      border: 1px solid CanvasText;
     }
   }
 </style>

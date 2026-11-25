@@ -96,7 +96,11 @@ this window. `index`: an integer ≥ 0, the tab's (or the group's first tab's) *
 window, pinned ones included**, counted in the list without the moved tabs; it is clamped: pinned tabs stay among
 the pinned tabs, other tabs after them, and a group is never split (a position inside another group moves to the
 end of that group, or for `groups.move` to its nearer edge). `GroupColor` = `"grey" | "blue" | "red" | "yellow" |
-"green" | "pink" | "purple" | "cyan" | "orange"` (design tokens `--group-<color>` in `src/styles/tokens.css`).
+"green" | "pink" | "purple" | "cyan" | "orange"` (design tokens `--group-<color>` in `src/styles/tokens.css`) or a custom
+color `"#rrggbb"` (hex; upper case is accepted and stored lower case; anything else: `400`). The sidebar keeps a custom
+color's hue and caps its chroma but takes its lightness from the theme (`src/lib/groupColor.ts`), so it reads like the
+palette (at least 4.5:1 against `--group-on`) in light and dark mode. Saved and restored with the session like a
+palette id (`docs/bridge/session.md`).
 
 | `cmd` | `args` | Effect |
 |---|---|---|
@@ -122,9 +126,20 @@ end of that group, or for `groups.move` to its nearer edge). `GroupColor` = `"gr
 | `groups.newTab` | `{id}` | New tab page at the end of the group (expanded), activated, then `focusAddress`. |
 | `groups.moveToNewWindow` | `{id}` | `tabs.moveToNewWindow` with the group's tabs; `409` if it holds every tab. |
 
-UI side (`src/components/TabList.svelte`): pinned tabs are an icon grid at the top, groups are sections with a
-colored chip header (click: collapse/expand) and a side bar in the group color. Drag and drop (`src/lib/tabDrag.ts`)
-and the tab / group menu (`src/components/TabMenu.svelte`) are one lazy chunk (`src/lib/tabExtras.ts`). Drop rules:
+UI side (`src/components/TabList.svelte`): pinned tabs are an icon grid at the top; groups are blocks: a header row
+and its tabs share a tint of the group color, a rail on the left and one rounded outline
+(`src/components/GroupHead.svelte`, a lazy chunk loaded with the first group). The header shows the collapse chevron,
+the name (an unnamed group shows its tab count), the count in the group color, a speaker while a collapsed group plays
+sound, and on hover or focus "New tab in group" (`groups.newTab`) and the group menu; a click on it collapses/expands
+the group. The list is an ARIA tree: tiles, rows and headers are `treeitem`s with `aria-level` (a group's tabs: level
+2 with `aria-posinset` / `aria-setsize`); Right/Left expand/collapse a header (Right on an expanded one goes to its
+first tab, Left on a group's tab to its header), F2 renames a group in place (Enter or leaving the field keeps the
+name, Esc cancels). The group menu's editor has the name field and the color picker
+(`src/components/GroupColorPicker.svelte`): the palette and a custom color (hue and intensity sliders, or a hex
+value); hovering or focusing a swatch, or moving a slider, previews the color on the group's block, choosing sends
+`groups.update {color}`. Drag and drop (`src/lib/tabDrag.ts`) and the tab / group menu
+(`src/components/TabMenu.svelte`) are one lazy chunk (`src/lib/tabExtras.ts`); while a tab is dragged, the block of
+the group it would join lights up. Drop rules:
 dropping on the pinned grid pins, dropping a tile in the list unpins; between two tabs of a group, or right under an
 expanded group's header, a tab joins that group; right after a group's last tab it stays in the group only if it
 was in it. The menu entries come from `src/components/tabMenuModel.ts`: a pinned tab gets its own, shorter menu (no
@@ -181,7 +196,7 @@ resubscribe in v1, so reload the page if the subscription is ever lost.
 | `tabs[].muted` | Optional, default `false` (TAB-005): shows a muted speaker button that unmutes (`tabs.mute`), whether or not the tab plays sound. |
 | `tabs[].sleeping` | Optional, default `false`: a placeholder without a browser: restored and not activated yet (MEM-006; title and favicon from the saved session), or put to sleep (MEM-001, `docs/bridge/memory.md`; title, favicon and URL kept). Shown dimmed; it loads when activated. |
 | `tabs[].favicon` (where it comes from) | The native side downloads the page's icon (`CefDisplayHandler::OnFaviconURLChange` → `CefBrowserHost::DownloadImage`, favicon mode: no cookies, at most 16 DIP, http(s)/data: icon URLs only; `/favicon.ico` for http(s) pages without one) and sends it re-encoded as a PNG data URL of at most 5 KB (32 px when available). |
-| `groups` | Optional, default `[]` (GRP-001): this window's groups in strip order, `{"id": number > 0, "title": string, "color": GroupColor (3.1; an unknown id shows grey), "collapsed": boolean}`. A malformed entry is left out (its tabs show ungrouped). A collapsed group shows its header with the tab count; its tabs are hidden. |
+| `groups` | Optional, default `[]` (GRP-001): this window's groups in strip order, `{"id": number > 0, "title": string, "color": GroupColor (3.1: a palette id or "#rrggbb"; an unknown id shows grey), "collapsed": boolean}`. A malformed entry is left out (its tabs show ungrouped). A collapsed group shows its header with the tab count; its tabs are hidden. |
 | `activeId` | Active tab id, or `null`. An id not present in `tabs` is treated as `null`. The active tab is never inside a collapsed group. |
 | `nav.url` | Text for the address field: the active tab's **visible** URL, including a pending navigation (Chromium `GetVisibleURL`). Send `""` for the new tab page so the placeholder shows. Display formatting such as IDN spoof checks (OMN-008) should happen here on the native side; the UI shows the string as given, emphasizing the host for http(s). |
 | `nav.secure` | `true` when the connection is secure (valid certificate, no mixed content). Shows the lock. For `http:` URLs the UI shows a "Not secure" info icon; for other schemes a neutral info icon. |

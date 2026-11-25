@@ -35,6 +35,7 @@
 // MEM-006
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <map>
 
@@ -940,7 +941,11 @@ bool VeyraWindow::HandleTabStripCommand(const std::string& cmd,
   auto color_arg = [&](std::optional<std::string>* out) {
     if (!args->HasKey("color")) return true;
     if (args->GetType("color") != VTYPE_STRING) return false;
-    const std::string color = args->GetString("color").ToString();
+    std::string color = args->GetString("color").ToString();
+    // A custom color may come as "#RRGGBB"; it is kept lowercase.
+    if (color.size() == 7 && color[0] == '#') {
+      for (char& c : color) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
     if (!tabs::IsValidGroupColor(color)) return false;
     *out = color;
     return true;

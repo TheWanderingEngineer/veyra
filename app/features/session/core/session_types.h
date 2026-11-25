@@ -151,7 +151,8 @@ bool IsValidStartupPage(std::string_view url);
 std::string TruncateTitle(std::string_view title);
 // A favicon worth saving: a PNG data URL of at most kMaxSavedFaviconLength.
 bool IsSavableFavicon(std::string_view favicon);
-// Group colors the sidebar knows (veyra::tabs::kGroupColors); others are
+// Group colors the sidebar knows (veyra::tabs::kGroupColors or a custom
+// "#rrggbb", veyra::tabs::IsValidGroupColor); others are
 // stored as given and replaced by the default when restored.
 bool IsKnownGroupColor(std::string_view color);
 // Keeps only groups referenced by |window|'s tabs, renumbers them 1..n in

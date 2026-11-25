@@ -17,10 +17,15 @@ const MAX = 480;
 const COLLAPSE_BELOW = 140;
 const clamp = (w: number) => Math.min(MAX, Math.max(MIN, Math.round(w)));
 
-const hex = (ctx: CanvasRenderingContext2D, css: string): string => {
+/** |css| as #rrggbb; |grain| (0..1) mixes in the mean gray of the finish's grain layer (public/finish.css). */
+const hex = (ctx: CanvasRenderingContext2D, css: string, grain = 0): string => {
   ctx.clearRect(0, 0, 1, 1);
   ctx.fillStyle = css;
   ctx.fillRect(0, 0, 1, 1);
+  ctx.globalAlpha = Math.min(0.3, Math.max(0, grain));
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, 1, 1);
+  ctx.globalAlpha = 1;
   const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
   return '#' + [r, g, b].map((n) => (n ?? 0).toString(16).padStart(2, '0')).join('');
 };
@@ -34,7 +39,9 @@ export function startFrameColors(): void {
   const report = () => {
     queued = false;
     const style = getComputedStyle(document.body);
-    const colors = { background: hex(ctx, style.backgroundColor), text: hex(ctx, style.color) };
+    // The grain covers the sidebar but not the strip: the strip takes the mean color it gives (THM-013).
+    const grain = getComputedStyle(document.body, '::after').content === 'none' ? 0 : parseFloat(style.getPropertyValue('--fx-grain')) || 0;
+    const colors = { background: hex(ctx, style.backgroundColor, grain), text: hex(ctx, style.color) };
     const key = colors.background + colors.text;
     if (key !== last) {
       last = key;

@@ -853,10 +853,8 @@ class VeyraWindow : public CefWindowDelegate,
   void DiscardTab(Tab* tab, const tabs::PageProbe& probe);
   // A woken http(s) page finished loading: scroll back (OnLoadEnd).
   void RestoreScrollAfterWake(Tab* tab, CefRefPtr<CefFrame> frame);
-  // --veyra-memory-test: the page check without sleeping (scroll position
-  // after a wake-up), and Chromium's page freezing for the measurements
-  // (Page.setWebLifecycleState frozen/active).
-  void ProbeTabForTest(int id, std::function<void(const tabs::PageProbe&)> done);
+  // --veyra-memory-test: Chromium's page freezing for the measurements
+  // (Page.setWebLifecycleState frozen/active; DevTools, measurements only).
   void SetTabFrozenForTest(int id, bool frozen);
   // OnPreKeyEvent: notes text input into a tab (Tab::typed).
   void NoteKeyInput(CefRefPtr<CefBrowser> browser, const CefKeyEvent& event);

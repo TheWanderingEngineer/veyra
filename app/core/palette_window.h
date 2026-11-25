@@ -16,6 +16,7 @@
 
 #include <string>
 
+#include "app/core/internal_pages.h"
 #include "include/cef_client.h"
 #include "include/views/cef_browser_view.h"
 #include "include/views/cef_window.h"
@@ -41,7 +42,7 @@ class PaletteWindow : public CefWindowDelegate,
     CefRefPtr<CefWindow> opener;  // Positions the palette; owner window.
     Mode mode = Mode::kAll;
     std::string theme;            // "system" | "light" | "dark"
-    std::string finish;           // "matte" | "glossy" (THM-013)
+    FinishMarkup finish;          // The profile's finish (THM-013).
     bool is_private = false;      // Private tint (INC-003).
   };
 

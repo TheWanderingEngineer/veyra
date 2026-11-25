@@ -5,6 +5,7 @@
 
 #include <string>
 
+#include "app/core/internal_pages.h"
 #include "include/cef_request_context.h"
 #include "include/cef_resource_request_handler.h"
 #include "include/cef_scheme.h"
@@ -33,13 +34,13 @@ void RegisterUiScheme(CefRawPtr<CefSchemeRegistrar> registrar);
 void RegisterUiSchemeHandler(CefRefPtr<CefRequestContext> context = nullptr,
                              bool mark_private = false);
 
-// THM-013: while |glossy|, every page of |context| (nullptr: the global
-// context) is served with the Glossy finish already applied: data-finish on
-// <html> and the glossy stylesheet linked (MarkHtmlGlossy), so it paints
-// glossy from its first frame; pages switch live on their own
-// (ui/src/lib/theme.ts). UI thread.
-void SetUiFinishGlossy(CefRefPtr<CefRequestContext> context, bool glossy);
-bool IsUiFinishGlossy(CefRefPtr<CefRequestContext> context);
+// THM-013: every page of |context| (nullptr: the global context) is served
+// with |finish| already applied: data-finish and its data-fx-* parameters on
+// <html> and the finish stylesheet linked (MarkHtmlFinish), so it paints in
+// its finish from the first frame; pages switch live on their own
+// (ui/src/lib/theme.ts). Matte with its defaults until set. UI thread.
+void SetUiFinish(CefRefPtr<CefRequestContext> context, FinishMarkup finish);
+FinishMarkup GetUiFinish(CefRefPtr<CefRequestContext> context);
 
 // IO thread, from GetResourceRequestHandler: a handler that cancels the
 // request if it is a veyra:// subresource asked for by a document outside
