@@ -50,6 +50,10 @@
 #endif
 #include <windows.h>
 #include <psapi.h>
+#elif defined(__APPLE__)
+#include <mach/mach.h>
+#include <sys/resource.h>
+#include <unistd.h>
 #endif
 
 namespace veyra {
@@ -144,6 +148,27 @@ int Cores() {
   SYSTEM_INFO si;
   GetSystemInfo(&si);
   return static_cast<int>(si.dwNumberOfProcessors);
+}
+#elif defined(__APPLE__)
+double ProcessCpuSeconds() {
+  rusage usage = {};
+  if (getrusage(RUSAGE_SELF, &usage) != 0) return 0;
+  auto v = [](const timeval& t) { return static_cast<double>(t.tv_sec) + static_cast<double>(t.tv_usec) / 1e6; };
+  return v(usage.ru_utime) + v(usage.ru_stime);
+}
+void Memory(uint64_t* private_bytes, uint64_t* working_set) {
+  // The footprint is what Activity Monitor shows as "Memory" (the private
+  // bytes' counterpart); the resident size is the working set.
+  task_vm_info_data_t info = {};
+  mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+  if (task_info(mach_task_self(), TASK_VM_INFO, reinterpret_cast<task_info_t>(&info), &count) == KERN_SUCCESS) {
+    *private_bytes = info.phys_footprint;
+    *working_set = info.resident_size;
+  }
+}
+int Cores() {
+  const long n = sysconf(_SC_NPROCESSORS_ONLN);
+  return n > 0 ? static_cast<int>(n) : 1;
 }
 #else
 double ProcessCpuSeconds() { return 0; }
@@ -253,7 +278,14 @@ void AmbientSelfTest::Step(AmbientFeature* f, int step) {
       const std::string last = prefs.GetString("ambient.lastMix");
       Check("last-mix-stored", last == ambient::SerializeMix(ambient::FindPreset("focus")->mix), last);
       t.last_mix_before = last;
+#if defined(__APPLE__)
+      // A tab opened in the background on macOS (an Alloy browser in a
+      // hidden view, platform/mac/tab_host_mac.mm) counts as hidden for
+      // Chromium, which defers its media until it is first shown.
+      f->host_->OpenUrl(kAudioPage, OpenDisposition::kForegroundTab);
+#else
       f->host_->OpenUrl(kAudioPage, OpenDisposition::kBackgroundTab);
+#endif
       t.polls = 0;
       Later(f, 2, 300);
       return;
