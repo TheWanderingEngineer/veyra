@@ -30,6 +30,7 @@
 #include "include/views/cef_label_button.h"
 #include "include/views/cef_menu_button.h"
 #include "include/views/cef_panel.h"
+#include "veyra_build_config.h"
 
 namespace veyra {
 
@@ -73,6 +74,7 @@ class BookmarksBarView : public std::enable_shared_from_this<BookmarksBarView> {
   size_t ItemCount() const { return items_.size(); }
   // Item |index| in screen DIP (empty if hidden or out of range).
   CefRect ItemBoundsInScreen(size_t index) const;
+#if VEYRA_TEST_HOOKS  // Self-tests only (app/core/bookmarks_bar_selftest.cc).
   // A left click on item |index| with |modifiers| (EVENTFLAG_*) held.
   void ClickItemForTest(size_t index, uint32_t modifiers);
   // The menu a folder item (or the chevron, index = ItemCount()) or the
@@ -82,6 +84,7 @@ class BookmarksBarView : public std::enable_shared_from_this<BookmarksBarView> {
   void ExecuteForTest(int command_id, uint32_t event_flags);
   // Gives item |index| the keyboard focus (screenshots of the focus ring).
   void FocusItemForTest(size_t index);
+#endif
 
  private:
   class RowDelegate;

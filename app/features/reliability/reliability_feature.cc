@@ -31,6 +31,7 @@
 #include "include/cef_task.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "include/wrapper/cef_helpers.h"
+#include "veyra_build_config.h"
 
 namespace veyra {
 
@@ -228,12 +229,14 @@ void ReliabilityFeature::Start(FeatureHost& host) {
   if (CefCrashReportingEnabled()) crash_dir_ = Normalize(platform::CrashReportsDir(root_));
   log_path_ = root_ + "/veyra_debug.log";
 
+#if VEYRA_TEST_HOOKS  // --veyra-reliability-test (test builds only).
   CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
   test_mode_ = cl->HasSwitch("veyra-reliability-test");
   if (cl->HasSwitch("veyra-maintenance-delay-ms")) {
     first_delay_override_ms_ =
         std::max(0, std::atoi(cl->GetSwitchValue("veyra-maintenance-delay-ms").ToString().c_str()));
   }
+#endif
 
   shared_ = std::make_shared<Shared>();
   shared_->data_dir = data_dir_;

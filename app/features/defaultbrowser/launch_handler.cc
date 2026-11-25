@@ -69,7 +69,11 @@ int64_t ProfileFor(const launch::LaunchRequest& r) {
 }
 
 bool InstanceTest() {
+#if VEYRA_TEST_HOOKS
   return CefCommandLine::GetGlobalCommandLine()->HasSwitch(kInstanceTestSwitch);
+#else
+  return false;
+#endif
 }
 
 // Test mode: one line per window with its tabs, a moment after |what|
@@ -143,12 +147,14 @@ void MarkShellOpenLaunch(CefRefPtr<CefCommandLine> cl) {
 bool HandleRelaunch(CefRefPtr<CefCommandLine> cl, const std::string& current_directory) {
   CEF_REQUIRE_UI_THREAD();
   ProfileHub& hub = ProfileHub::Get();
+#if VEYRA_TEST_HOOKS
   if (InstanceTest() && !cl->HasSwitch(kShellOpenSwitch) &&
       SwitchesOf(cl)->HasSwitch(kInstanceTestQuitSwitch)) {
     LOG(WARNING) << "INSTANCETEST quit requested";
     VeyraWindow::CloseAll();
     return true;
   }
+#endif
   if (!hub.initialized() || hub.quitting()) {
     LOG(WARNING) << "instance: a second launch was ignored while starting or quitting";
     return true;
@@ -227,11 +233,15 @@ Status CurrentStatus() {
   Status s;
   s.supported = platform::ShellIntegrationSupported();
   if (!s.supported) return s;
+  std::string software_root = shell::kRealSoftwareRoot;
+  std::string assoc_root = shell::kRealAssocRoot;
+#if VEYRA_TEST_HOOKS  // Test registry roots (tests/defaultbrowser/defaultbrowser_e2e.ps1).
   CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
-  std::string software_root = cl->GetSwitchValue(kShellRootSwitch).ToString();
+  software_root = cl->GetSwitchValue(kShellRootSwitch).ToString();
   if (!shell::IsValidSoftwareRoot(software_root)) software_root = shell::kRealSoftwareRoot;
-  std::string assoc_root = cl->GetSwitchValue(kAssocRootSwitch).ToString();
+  assoc_root = cl->GetSwitchValue(kAssocRootSwitch).ToString();
   if (!shell::IsValidAssocRoot(assoc_root)) assoc_root = shell::kRealAssocRoot;
+#endif
 
   const std::string launcher = InstalledLauncherPath();
   s.installed = !launcher.empty();

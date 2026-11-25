@@ -20,6 +20,7 @@
 #include "include/cef_task.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "include/wrapper/cef_helpers.h"
+#include "veyra_build_config.h"
 
 namespace veyra {
 
@@ -36,7 +37,9 @@ constexpr char kChangedEvent[] = "downloads.changed";
 constexpr char kDirectoryPref[] = "downloads.directory";
 constexpr char kAskWherePref[] = "downloads.askWhere";
 // Tests: save here, never ask (keeps automated runs hermetic).
+#if VEYRA_TEST_HOOKS  // Tests: downloads go to this folder without asking (test builds only).
 constexpr char kDownloadDirSwitch[] = "veyra-download-dir";
+#endif
 constexpr int64_t kMaxTimeMs = 1'000'000'000'000'000;
 constexpr int64_t kMaxListItems = static_cast<int64_t>(downloads::kMaxStoredDownloads);
 
@@ -363,13 +366,17 @@ bool DownloadsFeature::BeforeDownload(CefRefPtr<CefBrowser> browser, CefRefPtr<C
 
   std::string dir;
   bool ask = false;
-  CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
-  if (cl->HasSwitch(kDownloadDirSwitch)) {
-    dir = cl->GetSwitchValue(kDownloadDirSwitch).ToString();
-  } else if (shared_->host) {
+  if (shared_->host) {
     dir = shared_->host->Prefs().GetString(kDirectoryPref);
     ask = shared_->host->Prefs().GetBool(kAskWherePref);
   }
+#if VEYRA_TEST_HOOKS
+  CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
+  if (cl->HasSwitch(kDownloadDirSwitch)) {
+    dir = cl->GetSwitchValue(kDownloadDirSwitch).ToString();
+    ask = false;
+  }
+#endif
 
   const int64_t id = e->rec.id;
   std::shared_ptr<Shared> shared = shared_;

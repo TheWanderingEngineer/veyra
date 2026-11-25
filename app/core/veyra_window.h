@@ -183,8 +183,8 @@ class VeyraWindow : public CefWindowDelegate,
                        const CefString& url) override;
   void OnTitleChange(CefRefPtr<CefBrowser> browser,
                      const CefString& title) override;
-  // Captures the omnibox test's console lines (app/core/omnibox_selftest.cc);
-  // everything else keeps Chromium's default handling.
+  // Perf runs' "VEYRAPERF" lines and, in test builds, the self-tests' lines
+  // (OnTestConsoleMessage); everything else keeps Chromium's default handling.
   bool OnConsoleMessage(CefRefPtr<CefBrowser> browser,
                         cef_log_severity_t level,
                         const CefString& message,
@@ -566,6 +566,9 @@ class VeyraWindow : public CefWindowDelegate,
   // ("OMNIBOXTEST" lines; exit code 0 only on pass).
   void StartOmniboxTestIfRequested();
   void RunOmniboxTestStep(int step);
+  // Test builds: console lines of the omnibox, bookmarks bar and sidebar
+  // menus tests (app/core/omnibox_selftest.cc).
+  void OnTestConsoleMessage(CefRefPtr<CefBrowser> browser, const std::string& text);
 
  private:
   // A command the window itself runs. To add one, add one line to the table

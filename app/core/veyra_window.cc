@@ -10,7 +10,6 @@
 #include <iterator>
 #include <random>
 
-#include "app/core/basics_selftest.h"
 #include "app/core/error_pages.h"
 #include "app/services/diagnostics/log_files.h"
 #include "app/core/extension_popup.h"
@@ -20,7 +19,6 @@
 #include "app/core/private_browsing.h"
 #include "app/core/profile_hub.h"
 #include "app/core/profile_picker.h"
-#include "app/core/test_fixtures.h"
 #include "app/core/ui_scheme.h"
 #include "app/core/url_input.h"
 #include "app/core/veyra_app.h"
@@ -40,6 +38,11 @@
 #include "include/base/cef_callback.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "include/wrapper/cef_helpers.h"
+#include "veyra_build_config.h"
+#if VEYRA_TEST_HOOKS
+#include "app/core/basics_selftest.h"
+#include "app/core/test_fixtures.h"
+#endif
 
 namespace veyra {
 namespace {
@@ -63,10 +66,13 @@ std::vector<CefRefPtr<CefWindow>>& OpenWindows() {
   return windows;
 }
 
+#if VEYRA_TEST_HOOKS
+// Test builds only (SEC-003, audit F7): release builds ignore these switches.
 constexpr char kAlloyTabsSwitch[] = "veyra-alloy-tabs";
 constexpr char kPrivateTestSwitch[] = "veyra-private-test";
 constexpr char kProfileTestSwitch[] = "veyra-profile-test";
 constexpr char kTabsTestSwitch[] = "veyra-tabs-test";
+#endif
 
 // Window activation order (VeyraWindow::last_active_seq_).
 int64_t g_activation_seq = 0;
@@ -298,7 +304,9 @@ void VeyraWindow::QuitIfIdle() {
   // A feature's hidden browser (veyra_app.h) is still closing: its
   // OnBeforeClose calls back here. CEF must not shut down with it alive.
   if (WaitForBackgroundBrowsers()) return;
+#if VEYRA_TEST_HOOKS
   test_fixtures::Stop();  // The test-only loopback server, if any (TST-004).
+#endif
   CefQuitMessageLoop();
 }
 
@@ -417,8 +425,10 @@ VeyraWindow::VeyraWindow(std::vector<std::string> urls, int active_index,
   router_ = CefMessageRouterBrowserSide::Create(UiBridgeConfig());
   router_->AddHandler(this, /*first=*/true);
   LiveWindows().push_back(this);
+#if VEYRA_TEST_HOOKS
   alloy_tabs_ =
       CefCommandLine::GetGlobalCommandLine()->HasSwitch(kAlloyTabsSwitch);
+#endif
   // Every feature's request handler (Shields, privacy, ...) sees every tab
   // request, chained in feature-name order.
   std::vector<CefRefPtr<CefResourceRequestHandler>> request_handlers;
@@ -526,6 +536,7 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
     }
   }
   FocusAddressField();
+#if VEYRA_TEST_HOOKS
   if (cl->HasSwitch("veyra-self-test")) {
     LOG(WARNING) << "SELFTEST start";
     CefPostDelayedTask(TID_UI,
@@ -638,8 +649,10 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
                                       CefRefPtr<VeyraWindow>(this), 0),
                        3000);
   }
+#endif  // VEYRA_TEST_HOOKS
 }
 
+#if VEYRA_TEST_HOOKS
 bool VeyraWindow::CheckTabsForSelfTest(const char* label,
                                        size_t expected_tabs) {
   size_t open = 0, visible = 0;
@@ -1158,6 +1171,20 @@ void VeyraWindow::RunPrivateTestStep(int step) {
       window_->Close();
       return;
   }
+}
+#endif  // VEYRA_TEST_HOOKS
+
+bool VeyraWindow::OnConsoleMessage(CefRefPtr<CefBrowser> browser,
+                                   cef_log_severity_t level,
+                                   const CefString& message,
+                                   const CefString& source,
+                                   int line) {
+  // Perf runs: "VEYRAPERF" lines from Veyra's pages (app/core/perf_markers.h).
+  if (perf::OnConsoleMessage(message.ToString())) return false;
+#if VEYRA_TEST_HOOKS
+  OnTestConsoleMessage(browser, message.ToString());
+#endif
+  return false;  // Chromium's default handling.
 }
 
 void VeyraWindow::OnWindowDestroyed(CefRefPtr<CefWindow> window) {
@@ -1895,12 +1922,14 @@ bool VeyraWindow::OnBeforeDownload(
     const CefString& suggested_name,
     CefRefPtr<CefBeforeDownloadCallback> callback) {
   std::string path;  // Empty = Chromium's default Downloads folder.
+#if VEYRA_TEST_HOOKS
   CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
   if (cl->HasSwitch("veyra-download-dir")) {
     constexpr char kSep = '/';  // Accepted by Chromium on Windows too.
     path = cl->GetSwitchValue("veyra-download-dir").ToString() + kSep +
            suggested_name.ToString();
   }
+#endif
   callback->Continue(path, /*show_dialog=*/false);
   return true;
 }
@@ -1926,12 +1955,14 @@ bool VeyraWindow::OnShowPermissionPrompt(
     CefRefPtr<CefPermissionPromptCallback> callback) {
   // --veyra-basics-test answers prompts itself (no bubble waits for a
   // click; app/core/basics_selftest.h).
+#if VEYRA_TEST_HOOKS
   if (BasicsTest().active) {
     BasicsTest().permission_prompts.push_back(requesting_origin.ToString() + "|" +
                                               std::to_string(requested_permissions));
     callback->Continue(CEF_PERMISSION_RESULT_DENY);  // Nothing is ever shown.
     return true;
   }
+#endif
   if (!alloy_tabs_) return false;  // Chrome-style tabs: Chrome's bubble.
   LOG(WARNING) << "Denied permission request 0x" << std::hex
                << requested_permissions << " for "
@@ -2620,6 +2651,7 @@ void VeyraWindow::OnExtensionsScanned(std::vector<ExtensionInfo> extensions) {
   if (extensions == extensions_) return;
   extensions_ = std::move(extensions);
   PushExtensions();
+#if VEYRA_TEST_HOOKS
   // Tests: --veyra-open-extension=<id> opens that popup once it is known.
   static bool test_popup_opened = false;
   CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
@@ -2635,6 +2667,7 @@ void VeyraWindow::OnExtensionsScanned(std::vector<ExtensionInfo> extensions) {
                        std::optional<CefRect>()),
         4000);
   }
+#endif
 }
 
 void VeyraWindow::PushExtensions() {

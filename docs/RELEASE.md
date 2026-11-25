@@ -13,7 +13,9 @@ the developer. **Not done yet:** the feed host on the mini PC, OS code signing (
 ```
 tools/release/release.ps1                 one command for a release (wraps the steps below)
   1. tools/build.ps1 -Preset win-x64-release  build (UI bundle + browser + launcher + release tool) + unit tests
-  2. self-test                                 veyra.exe --veyra-self-test (fresh temp profile)
+  2. checks                                    check_test_code.ps1 (no test code in the release veyra.dll),
+                                               check_remote_debugging.ps1 (release build starts, no CDP port),
+                                               win-x64-dev build + veyra.exe --veyra-self-test (fresh temp profile)
   3. tools/release/package.ps1                 version folder -> package zip -> signed manifest -> installer
   4. tools/release/publish.ps1                 copy dist/feed/ to the feed host (mini PC over Tailscale)
 ```

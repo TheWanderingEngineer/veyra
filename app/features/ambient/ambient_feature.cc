@@ -6,8 +6,6 @@
 #include <cstdlib>
 #include <optional>
 
-#include "app/features/ambient/ambient_selftest.h"
-#include "app/features/ambient/ambient_youtube_selftest.h"
 #include "app/features/ambient/core/sounds.h"
 #include "app/features/ambient/core/youtube_url.h"
 #include "app/services/prefs/prefs.h"
@@ -16,15 +14,22 @@
 #include "include/cef_command_line.h"
 #include "include/cef_task.h"
 #include "include/wrapper/cef_closure_task.h"
+#include "veyra_build_config.h"
+#if VEYRA_TEST_HOOKS
+#include "app/features/ambient/ambient_selftest.h"
+#include "app/features/ambient/ambient_youtube_selftest.h"
+#endif
 
 namespace veyra {
 
 namespace {
 
+#if VEYRA_TEST_HOOKS  // Test builds only (audit F7).
 constexpr char kNullSinkSwitch[] = "veyra-ambient-null-sink";
 constexpr char kSilentDeviceSwitch[] = "veyra-ambient-silent-device";
 constexpr char kTestSwitch[] = "veyra-ambient-test";
 constexpr char kYoutubeTestSwitch[] = "veyra-ambient-yt-test";
+#endif
 
 constexpr char kShowButtonPref[] = "ambient.showButton";
 constexpr char kDefaultMixPref[] = "ambient.defaultMix";
@@ -271,6 +276,7 @@ AmbientFeature::~AmbientFeature() = default;
 
 void AmbientFeature::Start(FeatureHost& host) {
   host_ = &host;
+#if VEYRA_TEST_HOOKS
   CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
   youtube_test_ = cl->HasSwitch(kYoutubeTestSwitch);
   // The YouTube test drives the same bridge and test hooks.
@@ -280,6 +286,7 @@ void AmbientFeature::Start(FeatureHost& host) {
   // Tests never make a sound: the self-test renders to the null sink unless
   // it measures the device path, which then gets silence only.
   null_sink_ = cl->HasSwitch(kNullSinkSwitch) || (test_mode_ && !measuring);
+#endif
 
   std::weak_ptr<int> alive_for_youtube = alive_;
   youtube_ = std::make_unique<AmbientYoutube>(&host, test_mode_, [this, alive_for_youtube] {
@@ -321,11 +328,17 @@ void AmbientFeature::Start(FeatureHost& host) {
   // The mix the button resumes (shown in the popover before anything plays).
   ResolveResumeMix(&current_mix_, &current_source_, &current_name_);
 
+#if VEYRA_TEST_HOOKS
   if (youtube_test_) {
     AmbientYoutubeSelfTest::Begin(this);
-  } else if (test_mode_) {
+    return;
+  }
+  if (test_mode_) {
     AmbientSelfTest::Begin(this);
-  } else if (s.start_on_launch) {
+    return;
+  }
+#endif
+  if (s.start_on_launch) {
     ambient::Mix mix;
     std::string source, name;
     if (ResolveDefaultMix(s.default_mix, &mix, &source, &name)) {
@@ -861,6 +874,7 @@ void AmbientFeature::HandleCommand(const BridgeRequest& request, BridgeCallback 
     if (cmd == "ambient.updateYoutube") return HandleUpdateYoutube(request, callback);
     return HandleDeleteYoutube(request, callback);
   }
+#if VEYRA_TEST_HOOKS
   if (cmd == "ambient.testYoutube" && test_mode_ && youtube_) {
     // Test hook: the hidden browser and its players. {idleMs}: how long the
     // browser may idle before it is closed; {keepAwake}: the page stays
@@ -885,6 +899,7 @@ void AmbientFeature::HandleCommand(const BridgeRequest& request, BridgeCallback 
     ReplyDictionary(callback, d);
     return;
   }
+#endif  // VEYRA_TEST_HOOKS
   ReplyError(callback, 404, "unknown command");
 }
 

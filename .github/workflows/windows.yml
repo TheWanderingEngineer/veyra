@@ -1,5 +1,6 @@
 # Windows CI: build (UI + browser), unit tests, security invariant checks, release hardening,
-# offline self-tests; GUI end-to-end suites on the self-hosted runner only.
+# no test code in the release build; offline self-tests and GUI end-to-end suites on the
+# self-hosted runner only (they need a test build: release builds have no self-tests, F7).
 # Covers: TST-002 (Windows half), TST-003/TST-004 (remote debugging rules, offline fixtures),
 # TST-006 (SEC-001..003 subset), BLD-004 (pinned CEF), BLD-006 (warnings as errors: the build
 # itself; clang-format on changed lines), BLD-007 (PE hardening flags).
@@ -117,6 +118,11 @@ jobs:
       - name: "Build: release hardening flags in the PE headers (BLD-007)"
         run: ./tests/security/check_hardening.ps1 -BinDir out\win-x64-release\app\Release
 
+      # Self-tests, fixture server and test switches are compiled only with VEYRA_TEST_HOOKS
+      # (SEC-003, THREAT_MODEL R16): sources checked, and veyra.dll must contain no test switch.
+      - name: "Security: no test code in the release build (SEC-003, R16)"
+        run: ./tests/security/check_test_code.ps1 -BinDir out\win-x64-release\app\Release -TestHooks Off
+
       # LLVM (clang-format) is preinstalled on GitHub's Windows images. Only changed lines are
       # checked; pushes to main compare with the previous commit.
       - name: "Style: clang-format on changed lines (BLD-006)"
@@ -125,13 +131,9 @@ jobs:
           ./tools/format_check.ps1 -Base $base
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      # The in-app tests below launch the real browser (no GPU on hosted runners: Chromium falls
-      # back to software rendering on its own). Each uses a fresh temp profile and only the
-      # built-in loopback fixture server / data: URLs; the NetLog must show no external host.
-      - name: "Tests: built-in self-tests offline, NetLog checked (TST-004)"
-        timeout-minutes: 15
-        run: ./tests/privacy/selftest_offline.ps1 -ExePath $env:VEYRA_EXE -WorkDir $env:RUNNER_TEMP
-
+      # Launches the real release browser (no GPU on hosted runners: Chromium falls back to
+      # software rendering on its own) with fresh temp profiles. The offline self-tests
+      # (selftest_offline.ps1) need a test build and run in the self-hosted job.
       - name: "Security: remote debugging stripped / test-only (SEC-003, TST-003)"
         timeout-minutes: 5
         run: ./tests/security/check_remote_debugging.ps1 -ExePath $env:VEYRA_EXE -WorkDir $env:RUNNER_TEMP
@@ -175,6 +177,13 @@ jobs:
       - name: Build (win-x64-dev)
         run: ./tools/build.ps1 -Preset win-x64-dev
 
+      # Each uses a fresh temp profile and only the built-in loopback fixture server / data:
+      # URLs; the NetLog must show no external host.
+      - name: "Tests: built-in self-tests offline, NetLog checked (TST-004)"
+        timeout-minutes: 15
+        run: ./tests/privacy/selftest_offline.ps1 -ExePath $env:VEYRA_EXE -WorkDir $env:RUNNER_TEMP
+      - name: "Test code present in the test build (scan sanity, R16)"
+        run: ./tests/security/check_test_code.ps1 -BinDir out\win-x64-dev\app\Release -TestHooks On
       - name: Tabs
         run: ./tests/tabs/tabs_e2e.ps1 -ExePath $env:VEYRA_EXE -WorkDir $env:RUNNER_TEMP
       - name: Window

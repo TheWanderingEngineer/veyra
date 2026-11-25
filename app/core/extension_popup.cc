@@ -15,6 +15,7 @@
 #include "include/views/cef_fill_layout.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "include/wrapper/cef_helpers.h"
+#include "veyra_build_config.h"
 
 namespace veyra {
 namespace {
@@ -46,7 +47,9 @@ constexpr int kRevealFallbackMs = 1500;
 // click that follows within this time must not reopen it.
 constexpr int kToggleWindowMs = 1200;
 constexpr int kVkEscape = 0x1B;
+#if VEYRA_TEST_HOOKS
 constexpr char kTestPrefix[] = "VEYRA_POPUP_TEST";
+#endif
 
 CefRefPtr<ExtensionPopup> g_current;
 std::string g_test_output;
@@ -62,9 +65,13 @@ struct ClosedByButton {
 ClosedByButton g_closed_by_button;
 
 bool KeepOpenForTests() {
+#if VEYRA_TEST_HOOKS
   static const bool keep =
       CefCommandLine::GetGlobalCommandLine()->HasSwitch("veyra-test-keep-popups");
   return keep;
+#else
+  return false;
+#endif
 }
 
 // Is the primary button held down over |anchor| (screen DIP) right now?
@@ -392,15 +399,17 @@ bool ExtensionPopup::OnConsoleMessage(CefRefPtr<CefBrowser> browser,
   // fixture extension.
   const std::string text = message.ToString();
   if (text.rfind("VEYRA_SHIM", 0) == 0) VLOG(1) << text;
-  // Only while the popup test runs: otherwise any extension could write
-  // lines into Veyra's log and grow the buffer without bound (2026-11-25
-  // audit, F5).
+  // Only while the popup test runs (test builds): otherwise any extension
+  // could write lines into Veyra's log and grow the buffer without bound
+  // (2026-11-25 audit, F5).
+#if VEYRA_TEST_HOOKS
   static const bool test_run =
       CefCommandLine::GetGlobalCommandLine()->HasSwitch("veyra-extpopup-test");
   if (test_run && text.rfind(kTestPrefix, 0) == 0 && text.size() <= 4096) {
     g_test_output += text + "\n";
     LOG(WARNING) << text;
   }
+#endif
   return false;
 }
 

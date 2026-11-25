@@ -18,6 +18,7 @@
 #include "include/cef_request_context.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "include/wrapper/cef_helpers.h"
+#include "veyra_build_config.h"
 
 namespace veyra {
 
@@ -25,7 +26,9 @@ using namespace privacy;  // NOLINT: the feature's own core.
 
 namespace {
 
+#if VEYRA_TEST_HOOKS
 constexpr char kTestSwitch[] = "veyra-privacy-test";
+#endif
 constexpr size_t kMaxCookiesPerSite = 500;
 constexpr size_t kMaxSites = 2000;
 constexpr int kDevToolsTimeoutMs = 3000;
@@ -348,6 +351,7 @@ void PrivacyFeature::Start(FeatureHost& host) {
   handler_ = new PrivacyRequestHandler(io_state_);
   ApplyChromiumPrefs(0);
   prefs_observer_ = prefs.AddObserver([this](const std::string& key) { OnPrefChanged(key); });
+#if VEYRA_TEST_HOOKS  // Self-tests (privacy_selftest.cc, autoplay_selftest.cc): test builds only.
   if (CefCommandLine::GetGlobalCommandLine()->HasSwitch(kTestSwitch)) {
     io_state_->test_mode = true;
     TestStart();
@@ -361,6 +365,7 @@ void PrivacyFeature::Start(FeatureHost& host) {
         },
         0);
   }
+#endif
 }
 
 void PrivacyFeature::Shutdown() {
@@ -487,13 +492,17 @@ void PrivacyFeature::OnFrameLoadStart(const TabInfo& info, CefRefPtr<CefFrame> f
   // Remember a browser per normal tab: DevTools storage calls (PERM-007)
   // run on a tab of the profile, never on a private one (other storage).
   if (frame && frame->IsMain() && !info.is_private) browsers_[info.tab_id] = frame->GetBrowser();
+#if VEYRA_TEST_HOOKS
   if (test_) TestOnFrame(info, frame);
   if (autoplay_test_) AutoplayTestOnFrame(info, frame);
+#endif
 }
 
 void PrivacyFeature::OnTabTitleChanged(const TabInfo& info) {
+#if VEYRA_TEST_HOOKS
   if (test_) TestOnTitle(info);
   if (autoplay_test_) AutoplayTestOnTitle(info);
+#endif
 }
 
 CefRefPtr<CefBrowser> PrivacyFeature::BrowserFor(int tab_id) const {

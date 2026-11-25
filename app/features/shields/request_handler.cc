@@ -9,6 +9,7 @@
 #include "include/base/cef_logging.h"
 #include "include/cef_parser.h"
 #include "include/cef_request_context.h"
+#include "veyra_build_config.h"
 
 namespace veyra {
 namespace {
@@ -229,7 +230,9 @@ CefRefPtr<CefResourceHandler> ShieldsRequestHandler::GetResourceHandler(
     }
     return new StaticResourceHandler("text/plain", std::string());
   }
+#if VEYRA_TEST_HOOKS
   if (test_mode_) return ShieldsTestResource(request);
+#endif
   return nullptr;
 }
 
@@ -244,6 +247,7 @@ void ShieldsRequestHandler::OnResourceRedirect(CefRefPtr<CefBrowser> browser,
 }
 
 // ------------------------------------------------------ offline test site
+#if VEYRA_TEST_HOOKS  // --veyra-shields-test (test builds only).
 
 namespace {
 
@@ -307,5 +311,6 @@ CefRefPtr<CefResourceHandler> ShieldsTestResource(CefRefPtr<CefRequest> request)
   }
   return new StaticResourceHandler("text/plain", "", 404);
 }
+#endif  // VEYRA_TEST_HOOKS
 
 }  // namespace veyra
