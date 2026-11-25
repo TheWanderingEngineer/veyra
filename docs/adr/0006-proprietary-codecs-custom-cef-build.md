@@ -31,8 +31,26 @@ The developer decided (Q-09): start with prebuilt CEF; codecs later (Phase 6).
 - `automate-git.py` (CEF's build script) for branch 8127 at commit `8c29be240971eebee960ac92114d3efccb5780ff`, flags `--x64-build --no-debug-build --with-pgo-profiles --no-distrib-docs --no-distrib-archive`, environment `DEPOT_TOOLS_WIN_TOOLCHAIN=0`, `vs2026_install=<VS path>`.
 - `GN_DEFINES=is_official_build=true proprietary_codecs=true ffmpeg_branding=Chrome symbol_level=1`.
 - First full build: about 24 hours of wall time on the 6-core development PC (it ran at low priority beside other work); output `chromium/src/cef/binary_distrib/cef_binary_<version>_windows64` (about 0.4 GB) plus a `_release_symbols` folder.
-- Veyra uses it with `-DVEYRA_CEF_ROOT=<that folder>` (or environment variable `VEYRA_CEF_ROOT`, or `tools/build.ps1 -CefRoot`). `cmake/FetchCEF.cmake` checks that its `include/cef_version.h` has the pinned version, so headers and the API match.
-- A CEF update means: update the pin, fetch the new branch, rebuild (incremental builds of the same branch take far less time).
+- Veyra uses it with `-DVEYRA_CEF_ROOT=<that folder>` (or `tools/build.ps1 -CefRoot` / `tools/release/release.ps1 -CefRoot`, which pass it). The environment variable `VEYRA_CEF_ROOT` is honoured only by presets with test hooks (`win-x64-dev`, `*-debug`); a release build (`win-x64-release`) ignores it with a warning, so only an explicit `-DVEYRA_CEF_ROOT` puts the local engine into a release. Configure prints which engine is used (local or prebuilt, folder, how it was chosen, the libcef SHA-256).
+- A CEF update means: update the pin, fetch the new branch, rebuild (incremental builds of the same branch take far less time), pin the new distribution (below).
+
+### Pinning the local build (2026-11-25, audit F1, THREAT_MODEL R15)
+
+The local distribution is accepted only if it matches the committed manifest `cmake/cef_local_build.cmake`, checked by `cmake/FetchCEF.cmake` at every configure (rules in `cmake/CefLocalPin.cmake`; about 3 s for the ~430 MB):
+
+- the version in `include/cef_version.h` and in the manifest equal the pin in `cmake/cef_version.cmake`;
+- every file under `Release/` and `Resources/` (235 files: `libcef.dll`, `chrome_elf.dll`, `bootstrap.exe`, `icudtl.dat`, the `.pak` files, ...) has its pinned SHA-256; a changed, missing or extra file fails;
+- one digest over the build-time sources Veyra compiles from the distribution (`include/`, `libcef_dll/`, `cmake/`, `tests/gtest/`, `CMakeLists.txt`);
+- the GN args: the manifest records the `args.gn` text (`chromium/src/out/Release_GN_x64/args.gn`; the distribution itself contains no copy) and its SHA-256; the text must keep `is_official_build=true`, `is_debug=false`, `is_component_build=false`, `proprietary_codecs=true`, `ffmpeg_branding="Chrome"` and must not have `dcheck_always_on=true` / `is_asan` / `is_ubsan` / `enable_iterator_debugging`; an `args.gn` found next to the distribution (its Chromium build folder) or given with `-DVEYRA_CEF_ARGS_GN` must be the recorded one.
+
+A mismatch stops the configure with the list of changed files. After a deliberate engine rebuild:
+
+```powershell
+./tools/pin_local_cef.ps1 -CefRoot E:\cef\code\chromium\src\cef\binary_distrib\cef_binary_<version>_windows64
+git diff cmake/cef_local_build.cmake     # review the GN args and hashes, then reconfigure, test, commit
+```
+
+The tool refuses to pin when the version is not the pinned one, when the GN args break the rules above, when `args.gn` is newer than `Release/libcef.dll` (args changed after the build), or when the build folder's `libcef.dll` / `chrome_elf.dll` differ from the distribution's (the distribution was not made from that build). What the pin does not prove: that the build machine and the Chromium checkout were clean (the hashes describe what was built, not how); the checkout is fixed by its git commits (NETWORK_ENDPOINTS B10).
 
 ## Consequences
 
