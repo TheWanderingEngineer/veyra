@@ -1,4 +1,11 @@
 Changes
+- Veyra Sync: create an account (username + password) in Settings -> Sync, sign in on your other devices.
+  Profiles, bookmarks, history, settings, open tabs and passwords sync end-to-end encrypted through your own
+  sync server; pairing with a code, recovery key for a forgotten password, device list, change password,
+  delete account.
+- Built-in password manager: save and update prompts after signing in, fill from the key button when a login
+  field is focused, Settings -> Passwords (search, edit, delete, weak/reused check, generator, CSV import and
+  export). Showing, copying or exporting a password asks for your Windows password.
 - Rename tabs: right-click a tab -> "Rename tab...", F2, or double-click its title; "Reset name" restores the page title.
 - Video full screen now covers the whole screen (sidebar hidden) and the page returns exactly as before.
 - Fixed: YouTube squeezed into a narrow column for a moment after restoring a minimized window.
@@ -9,10 +16,12 @@ Changes
 
 Security fixes
 - The locally built engine is pinned by fingerprint; test code is not in release builds.
+- Chromium's own password saving is turned off (Veyra's encrypted vault replaces it).
 - Chromium 158.0.8127.18: none beyond the pinned version.
 
 Known gaps
-- See docs/KNOWN_GAPS.md.
+- See docs/KNOWN_GAPS.md (sync and passwords on macOS not built yet).
 
 Status changes
 - Tab renaming: Implemented.
+- Sync accounts and built-in password manager: In Progress (Windows done, macOS not built).
