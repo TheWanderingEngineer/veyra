@@ -106,6 +106,9 @@ inline constexpr int kSidebarMinWidth = 200;
 inline constexpr int kSidebarMaxWidth = 480;
 // Icon-only rail of a collapsed panel: pinned tiles and favicons.
 inline constexpr int kRailWidth = 52;
+// A menu opened from the rail opens the panel over the page; after the last
+// menu closes the rail comes back after this long (ms), unless another opens.
+inline constexpr int kPopupPeekLingerMs = 150;
 // The title strip above the page (caption buttons are 46 x 32 DIP, the
 // Windows 11 caption button size).
 inline constexpr int kStripHeight = 32;

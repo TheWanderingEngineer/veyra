@@ -496,6 +496,29 @@ void VeyraWindow::OnOutsidePress() {
 void VeyraWindow::SetSidebarPopupOpen(bool open) {
   sidebar_popup_open_ = open && !closing_;
   if (frame_) frame_->WatchOutsidePresses(sidebar_popup_open_);
+  // VT-002 (popup_peek_): menus opened from the icon rail get the panel's
+  // full width over the page, and the rail comes back when they close.
+  const int seq = ++popup_seq_;
+  if (sidebar_popup_open_) {
+    if (sidebar_collapsed_ && !sidebar_peek_) {
+      SetSidebarPeek(true);
+      popup_peek_ = sidebar_peek_;
+    }
+  } else if (popup_peek_) {
+    CefPostDelayedTask(TID_UI,
+                       base::BindOnce(
+                           [](int id, int seq) {
+                             VeyraWindow* w = VeyraWindow::FromId(id);
+                             if (!w || w->closing_ || w->popup_seq_ != seq ||
+                                 w->sidebar_popup_open_ || !w->popup_peek_) {
+                               return;
+                             }
+                             w->popup_peek_ = false;
+                             w->SetSidebarPeek(false);
+                           },
+                           window_id_, seq),
+                       window::kPopupPeekLingerMs);
+  }
 }
 
 void VeyraWindow::DismissSidebarPopups(const char* reason) {
@@ -569,12 +592,21 @@ void VeyraWindow::SetSidebarCollapsed(bool collapsed) {
   }
   sidebar_collapsed_ = collapsed;
   sidebar_peek_ = false;
+  popup_peek_ = false;
   if (!is_private_) WindowPrefs(profile_).Set(kSidebarCollapsedPref, collapsed);
   ApplySidebarLayout();
 }
 
 void VeyraWindow::SetSidebarPeek(bool peek) {
   if (!sidebar_collapsed_) peek = false;
+  if (peek) {
+    popup_peek_ = false;  // Asked for (hover, address field): stays open.
+  } else if (sidebar_peek_ && sidebar_popup_open_) {
+    // The pointer or the focus left while a menu is open: the panel stays
+    // until the menu closes (SetSidebarPopupOpen).
+    popup_peek_ = true;
+    return;
+  }
   if (sidebar_peek_ == peek) return;
   sidebar_peek_ = peek;
   ApplySidebarLayout();

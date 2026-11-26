@@ -544,6 +544,22 @@ void VeyraWindow::RunWindowTestStep(int step) {
                   std::to_string(t.tab_size_before_peek.width));
         frame_cmd("sidebar.peek", bool_args("open", false));
         Check("panel-peek-closed", ui_width() == window::kRailWidth && TabOverlayPx() == 0);
+        // A menu opened from the rail opens the panel over the page; a peek
+        // close asked for meanwhile (the pointer left) waits for the menu; the
+        // rail comes back shortly after the menu closes.
+        frame_cmd("sidebar.popup", bool_args("open", true));
+        Check("rail-menu-peeks", sidebar_peek_ && popup_peek_ && ui_width() == 320,
+              "width=" + std::to_string(ui_width()));
+        frame_cmd("sidebar.peek", bool_args("open", false));
+        Check("rail-menu-keeps-peek", sidebar_peek_ && ui_width() == 320);
+        frame_cmd("sidebar.popup", bool_args("open", false));
+        Check("rail-menu-closed-lingers", sidebar_peek_);
+        next(46, 300 + window::kPopupPeekLingerMs);
+        return;
+      }
+      case 46: {
+        Check("rail-menu-closed-rail", !sidebar_peek_ && !popup_peek_ && ui_width() == window::kRailWidth,
+              "width=" + std::to_string(ui_width()));
         // Ctrl+L on a collapsed panel opens it over the page (address field).
         RunCommand("location.focus");
         Check("address-focus-peeks", sidebar_peek_ && ui_width() == 320);

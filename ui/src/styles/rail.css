@@ -1,15 +1,62 @@
 /* Collapsed tab panel: the icon-only rail (VT-002). Applies while <html data-rail> is set (lib/store.svelte.ts, from
    the `layout` event: collapsed and not peeking). A lazy chunk, loaded the first time the panel collapses, so it
-   costs nothing in the sidebar's startup CSS. The rail is 52 px wide: one column of 40 px controls.
+   costs nothing in the sidebar's startup CSS.
 
-   Kept visible: back / forward / reload and the main menu (stacked), the address field as a search button (opens
-   the panel over the page), pinned tiles and tab favicons (active marker, group color bar, audio state), new tab,
-   the profile button and settings. Titles, close buttons, the address field and extension buttons are hidden;
-   every hidden title stays in the accessible name and the tooltip. */
+   The rail is 52 px wide: one centered column, every control 40 px wide (6 px from both edges), so hover and
+   active backgrounds line up. Buttons are 40 x 36; tab rows and tiles keep the list's 32 px pitch (tabDrag.ts).
+   From the top: the "Expand sidebar" button (PanelChrome.svelte), the private window mark, back / forward /
+   reload and the main menu (stacked), the search button (opens the panel over the page), pinned tiles, new tab,
+   tab favicons (active marker, group color band and tab count, audio badge), then the profile button, ambient
+   sounds and settings. Titles, close buttons, the address field and extension buttons are hidden; every hidden
+   title stays in the accessible name and the tooltip.
+
+   Menus and popovers have no room in 52 px: one opened from the rail opens the panel over the page while it is
+   open (the browser process, on sidebar.popup: ui/BRIDGE.md), where it shows as in the expanded panel. Until the
+   view has its full width, menus stay invisible (but focusable), so nothing shows cut down to the rail. Then
+   (<html data-peek>, PanelChrome.svelte) they fade in and take no clicks for a moment: the second click of a
+   double-click on a rail button must not land on the menu item that is now under the pointer. */
+@media (max-width: 120px) {
+  :root .sidebar :is([role='menu'], [role='dialog'], [role='listbox']) {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+@keyframes rail-menu-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes rail-menu-hold {
+  from,
+  to {
+    pointer-events: none;
+  }
+}
+/* The menu itself keeps taking presses (one on it does not close it); its items wait. */
+:root[data-peek] .sidebar :is([role='menu'], [role='dialog'], [role='listbox']) {
+  animation: rail-menu-fade var(--motion-micro) var(--ease-standard);
+}
+:root[data-peek] .sidebar :is([role='menu'], [role='dialog'], [role='listbox']) > * {
+  animation: rail-menu-hold 350ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-peek] .sidebar :is([role='menu'], [role='dialog'], [role='listbox']) {
+    animation: none;
+  }
+}
+
+/* Every rail control: 40 px wide, centered. */
+:root[data-rail] :is(.nav, .footer) .icon-button,
+:root[data-rail] .rail-btn {
+  width: 40px;
+  height: 36px;
+}
+
+/* Navigation: back / forward / reload and the main menu, one column. */
 :root[data-rail] .nav {
   flex-direction: column;
   height: auto;
-  padding: 0 0 var(--space-1);
+  padding: 0;
   gap: 2px;
 }
 /* macOS (NavBar's two rows): the traffic lights' corner is a block on top of the rail (44 px from the sidebar's top
@@ -28,14 +75,12 @@
 :root[data-rail] .nav.two .main-menu {
   order: 1;
 }
-:root[data-rail] .nav.two .spacer {
-  height: 8px;
-}
 /* The row's empty part is still a drag area (WIN-002), now a short block under the buttons. */
 :root[data-rail] .nav .spacer {
   flex: none;
   align-self: stretch;
-  height: 8px;
+  height: 6px;
+  order: 2;
 }
 :root[data-rail] .nav .pw-key,
 :root[data-rail] .nav .sh,
@@ -43,13 +88,66 @@
 :root[data-rail] .nav .bm-star,
 :root[data-rail] .omnibox,
 :root[data-rail] .extensions,
-:root[data-rail] .private-label,
 :root[data-rail] .footer .lockup {
   display: none;
 }
+
+/* The rail's own buttons (PanelChrome.svelte). "Expand sidebar" comes first (Windows: above the navigation; macOS:
+   under the traffic lights, which take the top). */
+:root[data-rail] .rail-btn {
+  flex: none;
+  margin: 0 auto 2px;
+}
+:root[data-rail] .rail-expand {
+  order: -1;
+  margin-bottom: 6px;
+  color: var(--text-primary);
+  background: var(--surface-hover);
+}
+:root[data-rail] .rail-expand:hover {
+  background: var(--tab-active-hover);
+  color: var(--accent);
+}
+:root[data-rail]:has(.nav.two) .rail-expand {
+  order: 0;
+  margin-top: 6px;
+}
+/* A hairline under the search button: the controls above, the tabs below. */
+:root[data-rail] .rail-search {
+  position: relative;
+  margin-bottom: 4px;
+}
+:root[data-rail] .rail-search::after {
+  content: '';
+  position: absolute;
+  inset: auto 4px -5px;
+  border-top: var(--border-w) solid var(--border);
+}
+
+/* INC-003: the private window label keeps its icon (name in the tooltip). */
+:root[data-rail] .private-label {
+  justify-content: center;
+  width: 40px;
+  height: 28px;
+  margin: 0 auto 4px;
+  padding: 0;
+  font-size: 0;
+}
+
+/* The tab list: one 40 px column. */
 :root[data-rail] .scroller {
   --pad-x: 6px;
-  padding: var(--space-1) 6px var(--space-2);
+  padding: var(--space-2) 6px var(--space-2);
+  scrollbar-width: none;
+}
+:root[data-rail] .scroller .tabs {
+  grid-template-columns: 1fr;
+  column-gap: 0;
+}
+/* The sticky "New tab" row stops short of the sidebar's hairline on the right. */
+:root[data-rail]:not([data-snt='0']) .scroller .newrow {
+  margin-right: -5px;
+  padding-right: 5px;
 }
 :root[data-rail] .scroller .tab {
   justify-content: center;
@@ -60,6 +158,12 @@
 :root[data-rail] .new-tab > span:last-child {
   display: none;
 }
+/* The active marker on the left like a row's, also on a pinned tile. */
+:root[data-rail] .scroller .tile.active::before {
+  inset: 8px auto 8px 0;
+  width: 3px;
+  height: auto;
+}
 /* Audio state as a small badge in the corner, like on pinned tiles. */
 :root[data-rail] .scroller .tab .btn.on {
   position: absolute;
@@ -68,22 +172,34 @@
   width: 16px;
   height: 16px;
 }
-/* Groups keep their tinted block and rail (GroupHead.svelte); a header is just its tab count in the group color. */
+/* Groups keep their tinted band and color bar (GroupHead.svelte); a header is just its tab count in the group
+   color, centered in the band like the favicons under it. */
+:root[data-rail] .scroller .row .head {
+  justify-content: center;
+  padding: 0 0 0 3px;
+}
 :root[data-rail] .scroller .row .head > :not(.count, .edit) {
   display: none;
 }
 :root[data-rail] .scroller .row .head > .count {
   display: grid;
 }
+:root[data-rail] .scroller .row.grp > .tab {
+  width: 32px;
+  margin: 2px 2px 2px 5px;
+}
+
+/* Footer: profile, ambient sounds and settings, one column. */
 :root[data-rail] .footer {
   flex-direction: column;
   height: auto;
   padding: var(--space-2) 0;
-  gap: var(--space-1);
+  gap: 2px;
 }
 :root[data-rail] .footer .actions {
   flex-direction: column;
   align-items: center;
+  gap: 2px;
 }
 /* The ambient mixer chevron (AmbientButton.svelte): right-click the ambient button instead. */
 :root[data-rail] .amb-x {

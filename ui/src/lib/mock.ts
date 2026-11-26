@@ -104,6 +104,46 @@ export function createMockCefQuery(): CefQueryFn {
   // ?profile=2 previews a window of another mock profile (with several profiles: the profile tint, PRF-003).
   const profileId = Number(new URLSearchParams(location.search).get('profile')) || 1;
 
+  // Tab panel layout (VT-002, ui/BRIDGE.md 4.4) like the browser process: ?rail starts collapsed, ?mac adds the
+  // traffic lights' inset. The page stands for the sidebar's view, so the body is cut to the view's width (52 DIP
+  // as a rail), and a menu opened from the rail opens the panel over the page until shortly after it closes.
+  const query = new URLSearchParams(location.search);
+  const layout = { collapsed: query.has('rail'), peek: false, expandOnHover: false, width: 264, inset: query.has('mac') ? 78 : 0 };
+  let popupOpen = false;
+  let popupPeek = false;
+  let popupTimer: number | undefined;
+  function emitLayout() {
+    const body = document.body.style;
+    const w = layout.collapsed && !layout.peek ? 52 : layout.width;
+    body.width = `${w}px`;
+    body.height = '100vh';
+    body.contain = 'paint'; // Clips like the view; fixed menus are placed in it.
+    body.boxShadow = '1px 0 0 #8884';
+    emit({ event: 'layout', data: { ...layout } });
+  }
+  function setPeek(peek: boolean) {
+    if (!layout.collapsed) peek = false;
+    if (peek) popupPeek = false;
+    else if (layout.peek && popupOpen) return void (popupPeek = true);
+    if (layout.peek !== peek) {
+      layout.peek = peek;
+      emitLayout();
+    }
+  }
+  function setPopup(open: boolean) {
+    popupOpen = open;
+    clearTimeout(popupTimer);
+    if (open && layout.collapsed && !layout.peek) {
+      setPeek(true);
+      popupPeek = true;
+    } else if (!open && popupPeek) {
+      popupTimer = window.setTimeout(() => {
+        popupPeek = false;
+        setPeek(false);
+      }, 150);
+    }
+  }
+
   function snapshot(): StateSnapshot {
     const active = tabs.find((t) => t.id === activeId);
     const url = active ? urlOf(active) : '';
@@ -415,11 +455,34 @@ export function createMockCefQuery(): CefQueryFn {
         break;
       }
       case 'sidebar.setWidth':
+        if (!Number.isInteger(args.width) || (args.width as number) < 200 || (args.width as number) > 480) return 'bad width';
+        layout.width = args.width as number;
+        emitLayout();
+        return null;
       case 'sidebar.setCollapsed':
+        if (typeof args.collapsed !== 'boolean') return 'collapsed must be a boolean';
+        layout.collapsed = args.collapsed;
+        layout.peek = popupPeek = false;
+        emitLayout();
+        return null;
       case 'sidebar.peek':
+        if (typeof args.open !== 'boolean') return 'open must be a boolean';
+        if (args.open && !layout.collapsed) return 'the tab panel is not collapsed';
+        setPeek(args.open);
+        if (args.open && args.focus) emit({ event: 'focusAddress', data: {} });
+        return null;
       case 'sidebar.popup':
+        if (typeof args.open !== 'boolean') return 'open must be a boolean';
+        setPopup(args.open);
+        return null;
+      case 'commands.run':
+        if (args.id !== 'tabPanel.toggle') return null; // Other commands: nothing to show here.
+        layout.collapsed = !layout.collapsed;
+        layout.peek = popupPeek = false;
+        emitLayout();
+        return null;
       case 'frame.colors':
-        return null; // Native layout only; nothing to mock.
+        return null; // Native title strip only; nothing to mock.
       default:
         return `unknown command ${cmd}`;
     }
@@ -441,8 +504,10 @@ export function createMockCefQuery(): CefQueryFn {
         return;
       }
       if (msg.cmd === 'events.subscribe') {
-        if (req.persistent) subscribers.add(req);
-        else req.onFailure(400, 'events.subscribe must be persistent');
+        if (req.persistent) {
+          subscribers.add(req);
+          emitLayout(); // Sent after subscribing, like the browser process.
+        } else req.onFailure(400, 'events.subscribe must be persistent');
         return;
       }
       if (msg.cmd.startsWith('profiles.')) {

@@ -14,6 +14,14 @@
 
   let anchor: HTMLElement | undefined = $state();
 
+  // VT-002: the rail's expand button; its shortcut in the platform's style (as in the main menu).
+  const shortcut = /mac/i.test(navigator.platform)
+    ? { text: '⇧⌘,', aria: 'Meta+Shift+Comma' }
+    : { text: 'Ctrl+Shift+,', aria: 'Control+Shift+Comma' };
+  const expand = () => send('sidebar.setCollapsed', { collapsed: false });
+  // <html data-peek>: the collapsed panel is open over the page (styles/rail.css: menus opened from the rail).
+  $effect(() => void document.documentElement.toggleAttribute('data-peek', ui.layout.collapsed && ui.layout.peek));
+
   onMount(() => {
     startFrameColors();
     const aside = anchor?.closest<HTMLElement>('.sidebar');
@@ -21,9 +29,14 @@
     const enter = () => hover(true);
     const leave = () => hover(false);
     const out = (e: FocusEvent) => focusOut(e, aside);
+    // A double-click on the rail's empty space (not on a control, a tab or the window's drag area) expands it.
+    const dbl = (e: MouseEvent) => {
+      if (ui.rail && !(e.target as Element).closest('button, input, a, [data-key], [role="menu"], [role="dialog"], .spacer, .lights')) void expand();
+    };
     aside.addEventListener('pointerenter', enter);
     aside.addEventListener('pointerleave', leave);
     aside.addEventListener('focusout', out);
+    aside.addEventListener('dblclick', dbl);
     // Text drops onto the sidebar (DND-001) and the active tab kept in view (TAB-007).
     const stopBasics = startSidebarBasics(aside);
     const stopSyncTabs = startSyncTabs(aside);
@@ -33,18 +46,31 @@
       aside.removeEventListener('pointerenter', enter);
       aside.removeEventListener('pointerleave', leave);
       aside.removeEventListener('focusout', out);
+      aside.removeEventListener('dblclick', dbl);
     };
   });
 </script>
 
 <span class="anchor" bind:this={anchor} hidden></span>
 {#if ui.rail}
-  <!-- The address field becomes a search button that opens the panel over the page and focuses the field. -->
-  <button class="icon-button rail-btn" type="button" aria-label="Search or enter address" title="Search or enter address" onclick={() => send('sidebar.peek', { open: true, focus: true })}>
-    <Icon name="search" />
+  <!-- First in the rail (styles/rail.css): back to the full tab panel. Same as Ctrl+Shift+, and the main menu's
+       "Expand tab panel"; a double-click on the rail's empty space does it too. -->
+  <button
+    class="icon-button rail-btn rail-expand"
+    type="button"
+    aria-label="Expand sidebar"
+    title="Expand sidebar ({shortcut.text})"
+    aria-keyshortcuts={shortcut.aria}
+    onclick={expand}
+  >
+    <!-- A panel with a narrow left column and an arrow out of it. -->
+    <svg class="icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M5 4.5h14A1.5 1.5 0 0 1 20.5 6v12a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18V6A1.5 1.5 0 0 1 5 4.5zM9.5 4.5v15M13.5 9l3 3-3 3" />
+    </svg>
   </button>
-  <button class="icon-button rail-btn" type="button" aria-label="Expand tab panel" title="Expand tab panel" onclick={() => send('sidebar.setCollapsed', { collapsed: false })}>
-    <Icon name="chevron" />
+  <!-- The address field becomes a search button that opens the panel over the page and focuses the field. -->
+  <button class="icon-button rail-btn rail-search" type="button" aria-label="Search or enter address" title="Search or enter address" onclick={() => send('sidebar.peek', { open: true, focus: true })}>
+    <Icon name="search" />
   </button>
 {:else}
   <!-- A window splitter (focusable separator): drag, Left/Right keys, double-click resets the width. -->
@@ -72,8 +98,5 @@
     width: 5px;
     z-index: 7;
     cursor: col-resize;
-  }
-  .rail-btn {
-    margin: 2px auto 0;
   }
 </style>

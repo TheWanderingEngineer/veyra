@@ -271,19 +271,40 @@
   /** Where a view's focus starts: its first item ("Cancel", the last one, when asking before a delete). */
   const first = () => (view === 'confirm' ? items().at(-1) : items()[0]);
 
-  // Place the menu at the pointer, inside the sidebar; focus the first item (or the name field) on every view.
+  // VT-002: opened from the icon rail, the panel opens over the page while the menu is open (the browser process,
+  // on sidebar.popup) and the tab list lays out again at full width: the menu moves next to its row there.
+  const fromRail = ui.rail;
+
+  /** Places the menu at the pointer (opened from the rail: next to its row), inside the sidebar. */
+  function place() {
+    const el = menu;
+    if (!el) return;
+    let left = x;
+    let top = y;
+    const row = fromRail && !ui.rail ? document.querySelector<HTMLElement>(`.scroller [data-key="${kind[0]}${id}"]`) : null;
+    if (row) {
+      row.scrollIntoView({ block: 'nearest' });
+      const r = row.getBoundingClientRect();
+      left = r.left + 24;
+      top = r.bottom;
+    }
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    el.style.left = `${Math.max(4, Math.min(left, innerWidth - w - 4))}px`;
+    el.style.top = `${top + h > innerHeight - 4 ? Math.max(4, top - h) : top}px`;
+  }
+
+  // On every view and target: placed, the first item (or the name field) focused.
   $effect(() => {
     void view;
     void group?.id;
     void x;
     void y;
+    void ui.rail;
     const el = menu;
     if (!el) return;
     void tick().then(() => {
-      const w = el.offsetWidth;
-      const h = el.offsetHeight;
-      el.style.left = `${Math.max(4, Math.min(x, innerWidth - w - 4))}px`;
-      el.style.top = `${y + h > innerHeight - 4 ? Math.max(4, y - h) : y}px`;
+      place();
       if (focusName && nameInput) {
         focusName = false;
         nameInput.focus();
@@ -357,7 +378,8 @@
   }
 </script>
 
-<svelte:window onpointerdown={onPointerDown} onblur={() => onClose(false)} />
+<!-- The view widens once the panel opened over the page (VT-002): placed again. -->
+<svelte:window onpointerdown={onPointerDown} onblur={() => onClose(false)} onresize={place} />
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
