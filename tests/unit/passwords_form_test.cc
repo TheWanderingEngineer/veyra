@@ -280,6 +280,18 @@ TEST(PasswordsForm, IdentifierStepWithoutAutocomplete) {
   EXPECT_EQ(Classify(R"(<input type=email name=email><input name=name>)", true).kind, FormKind::kNone);
   // A read-only lone field is no step either.
   EXPECT_EQ(Classify(R"(<input type=email name=email readonly>)").kind, FormKind::kNone);
+  // autocomplete=off on the email field (Apple's sign-in) does not hide it.
+  EXPECT_EQ(Classify(R"(<input type=text id=account_name_text_field autocomplete=off
+      aria-label="Email or Phone Number">)").kind,
+            FormKind::kUsernameOnly);
+}
+
+TEST(PasswordsForm, AutocompleteOffUsername) {
+  // autocomplete=off on a field that says username / email is still the username...
+  EXPECT_EQ(Classify(R"(<input name=email autocomplete=off><input type=password name=p>)").username, 0);
+  EXPECT_EQ(Classify(R"(<input type=email name=x autocomplete=off><input type=password name=p>)").username, 0);
+  // ...one that says nothing is not.
+  EXPECT_EQ(Classify(R"(<input name=field7 autocomplete=off><input type=password name=p>)").username, -1);
 }
 
 TEST(PasswordsForm, PasswordStepWithHiddenUsername) {

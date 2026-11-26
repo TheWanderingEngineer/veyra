@@ -36,10 +36,20 @@ bool IsPasswordField(const FieldInfo& f) {
          (HasToken(f.autocomplete, "current-password") || HasToken(f.autocomplete, "new-password"));
 }
 
+bool UsernameHints(const std::string& hints) {
+  return HintHas(hints, {"user", "login", "email", "e-mail", "mail", "account", "logon", "signin",
+                         "sign-in", "identifier"});
+}
+
 bool NeverUsername(const FieldInfo& f) {
-  return HasToken(f.autocomplete, "one-time-code") || HasToken(f.autocomplete, "off") ||
-         HintHas(f.hints, {"search", "captcha", "otp", "one-time", "verification code", "coupon",
-                           "promo"});
+  if (HasToken(f.autocomplete, "one-time-code") ||
+      HintHas(f.hints, {"search", "captcha", "otp", "one-time", "verification code", "coupon",
+                        "promo"})) {
+    return true;
+  }
+  // autocomplete="off" says nothing about a field the user types an identifier into (many sign-in
+  // pages set it on their email field, Apple's among them), unless nothing else says username.
+  return HasToken(f.autocomplete, "off") && f.type != "email" && !UsernameHints(f.hints);
 }
 
 // autocomplete="username" (or "webauthn": passkey-capable username fields).
