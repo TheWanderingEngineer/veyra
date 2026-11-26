@@ -55,7 +55,7 @@ class BookmarksStoreTest : public ::testing::Test {
 }  // namespace
 
 TEST_F(BookmarksStoreTest, MigrationCreatesFixedRoots) {
-  EXPECT_EQ(db_->SchemaVersion(), 2);  // v2: keywords (OMN-006).
+  EXPECT_EQ(db_->SchemaVersion(), 3);  // v2: keywords (OMN-006), v3: sync state.
   std::vector<TreeNode> tree = store_->Tree();
   ASSERT_EQ(tree.size(), 3u);
   EXPECT_EQ(tree[0].node.id, kBookmarksBarId);

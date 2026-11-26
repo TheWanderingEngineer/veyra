@@ -40,7 +40,10 @@ class BookmarksFeature : public Feature {
   bool PostStore(StoreTask task, BridgeCallback on_unavailable = nullptr);
   // Runs |task| on the UI thread if the feature is still alive.
   void PostUi(std::function<void(BookmarksFeature&)> task);
+  // After a local change: refreshes pages, bar and keywords, then tells sync.
   void NotifyChanged();
+  // The refresh part of NotifyChanged (also after sync wrote bookmarks).
+  void RefreshAfterChange();
   // Reads the bookmark keywords and hands them to the address bar
   // (FeatureHost::SetSearchKeywords("bookmarks"), OMN-006).
   void RefreshKeywords();
@@ -54,6 +57,12 @@ class BookmarksFeature : public Feature {
 
   FeatureHost* host_ = nullptr;
   std::unique_ptr<db::DbWorker> worker_;
+  // Sync's access (bookmarks::BookmarkSyncAccess, registered under the data dir) and its
+  // local-change observer.
+  class SyncAccess;
+  std::unique_ptr<SyncAccess> sync_access_;
+  std::string sync_key_;
+  std::function<void()> sync_observer_;
   // Shared with UI tasks posted from the DB thread; false after Shutdown().
   std::shared_ptr<bool> alive_;
 };

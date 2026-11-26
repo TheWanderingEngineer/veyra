@@ -68,7 +68,7 @@ TEST(HistoryStore, MigrationCreatesSchemaAndIsIdempotent) {
   const std::string path = (dir / "history.db").string();
   {
     Fixture f = Open(path);
-    EXPECT_EQ(f.db->SchemaVersion(), 1);
+    EXPECT_EQ(f.db->SchemaVersion(), 2);  // v2: sync state.
     Visit(*f.store, "https://example.com/", kNow, Transition::kTyped, "Example");
     ASSERT_TRUE(f.store->AddExcludedHost("private.test"));
     ASSERT_TRUE(f.store->SetRetentionDays(30));
@@ -84,7 +84,7 @@ TEST(HistoryStore, MigrationCreatesSchemaAndIsIdempotent) {
   {
     // Reopening keeps data and settings; migrating again is a no-op.
     Fixture f = Open(path);
-    EXPECT_EQ(f.db->SchemaVersion(), 1);
+    EXPECT_EQ(f.db->SchemaVersion(), 2);  // v2: sync state.
     EXPECT_EQ(f.store->UrlCount(), 1);
     EXPECT_EQ(f.store->RetentionDays(), 30);
     ASSERT_EQ(f.store->ExcludedHosts().size(), 1u);

@@ -48,6 +48,10 @@ class HistoryFeature : public Feature {
   void PruneNow();
 
   std::shared_ptr<Shared> shared_;
+  // Sync's access (history::HistorySyncAccess, registered under the data dir).
+  class SyncAccess;
+  std::unique_ptr<SyncAccess> sync_access_;
+  std::string sync_key_;
   std::string db_path_;  // history.db (":memory:" without a data folder).
   // Database thread only.
   std::unique_ptr<history::HistoryStore> store_;

@@ -345,7 +345,7 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| PRF-001 | P0 | Fully isolated multiple profiles | In Progress | Win, Mac | tests/unit/profiles_store_test.cc; tests/unit/profiles_names_test.cc; --veyra-profile-test | Win: own context, prefs and feature DBs per profile (cookie/history isolation checked). Mac: not compiled |
+| PRF-001 | P0 | Fully isolated multiple profiles | In Progress | Win, Mac | tests/unit/profiles_store_test.cc; tests/unit/profiles_names_test.cc; --veyra-profile-test | Win: own context, prefs and feature DBs per profile (cookie/history isolation checked). Mac: not compiled. Sync: a profile links to an account profile (profiles.db sync_id, round 11; tests/unit/sync_collections_test.cc) |
 | PRF-002 | P0 | Profile picker and switcher | In Progress | Win, Mac | tests/unit/profiles_store_test.cc | Win: optional startup picker (veyra://profiles/), sidebar switcher, windows of several profiles at once. Mac: not compiled |
 | PRF-003 | P0 | Profile name, avatar, accent | In Progress | Win, Mac | tests/unit/profiles_names_test.cc; tests/unit/profiles_store_test.cc | Win: name, color, avatar; sidebar profile button and tint. Mac: not compiled |
 | PRF-004 | P1 | Per-profile taskbar/Dock identity | In Progress | Win, Mac | — | Win: own AppUserModelID per non-Default profile; no icon badge. macOS Dock not built |
@@ -555,10 +555,10 @@
 | SYNC-005 | P0 | Initial sync within 60 s | Planned | Win, Mac | — |  |
 | SYNC-006 | P0 | Incremental sync by sequence number | Planned | Win, Mac | — |  |
 | SYNC-007 | P0 | Idempotent uploads | Planned | Win, Mac | — |  |
-| SYNC-008 | P0 | Hybrid Logical Clock timestamps | Planned | Win, Mac | — |  |
+| SYNC-008 | P0 | Hybrid Logical Clock timestamps | In Progress | Win, Mac | tests/unit/sync_plain_record_test.cc; tests/unit/sync_collections_test.cc | Collection adapters stamp every field change with the engine's HLC (SyncClock) and observe downloaded HLCs; per-field LWW ordered by (hlc, device ID). Clock itself: sync engine (not merged yet) |
 | SYNC-009 | P0 | Sync status UI | Planned | Win, Mac | — |  |
 | SYNC-010 | P0 | veyra://sync-internals diagnostics | Planned | Win, Mac | — |  |
-| SYNC-011 | P1 | Tabs from other devices | Planned | Win, Mac | — |  |
+| SYNC-011 | P1 | Tabs from other devices | In Progress | Win, Mac | tests/unit/sync_collections_test.cc | Adapter done: this device's normal-window http(s) tabs and groups as one owner-only record; other devices' records kept (TabsFromOtherDevices). No UI yet; engine not merged |
 | SYNC-012 | P1 | Send tab to device | Planned | Win, Mac | — |  |
 | SYNC-013 | P1 | Batched, compressed, padded payloads | Planned | Win, Mac | — |  |
 | SYNC-014 | P1 | Respect metered / Low Data Mode | Planned | Win, Mac | — |  |
@@ -585,15 +585,15 @@
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
 | SYNC-040 | P0 | Full offline operation with outbox | Planned | Win, Mac | — |  |
-| SYNC-041 | P0 | Automatic deterministic conflict resolution | Planned | Win, Mac | — |  |
-| SYNC-042 | P0 | Bookmark conflict rules | Planned | Win, Mac | — |  |
-| SYNC-043 | P0 | History merge and tombstone rules | Planned | Win, Mac | — |  |
+| SYNC-041 | P0 | Automatic deterministic conflict resolution | In Progress | Win, Mac | tests/unit/sync_plain_record_test.cc; tests/unit/sync_collections_test.cc | Merge rules of SYNC_PROTOCOL 13/13.1 for every collection, checked commutative/associative/idempotent; convergence checked by the simulation (SYNC-049). End to end with the real engine: not yet |
+| SYNC-042 | P0 | Bookmark conflict rules | In Progress | Win, Mac | tests/unit/sync_collections_test.cc | Per-field LWW, final deletes (edited copy in Recently deleted), cycles/orphans to Recovered items, fractional positions (only moved nodes change), first-sync dedupe by URL + parent path; fixed root GUIDs |
+| SYNC-043 | P0 | History merge and tombstone rules | In Progress | Win, Mac | tests/unit/sync_collections_test.cc; tests/unit/sync_store_hooks_test.cc | Visit union by ID, 200 visits / 90 days, title LWW; user deletes become history_deletes rules applied to existing and later visits (history.db records them while tracking is on) |
 | SYNC-044 | P0 | Conflict log | Planned | Win, Mac | — |  |
 | SYNC-045 | P1 | Bookmark snapshot restore | Planned | Win, Mac | — |  |
 | SYNC-046 | P1 | Reset sync | Planned | Win, Mac | — |  |
-| SYNC-047 | P0 | Schema evolution and version negotiation | Planned | Win, Mac | — |  |
-| SYNC-048 | P0 | Tombstone retention 90 days | Planned | Win, Mac | — |  |
-| SYNC-049 | P0 | Deterministic sync simulation tests | Planned | Win, Mac | — |  |
+| SYNC-047 | P0 | Schema evolution and version negotiation | In Progress | Win, Mac | tests/unit/sync_plain_record_test.cc | PlainRecord codec keeps unknown fields at every level through decode, merge and encode; schema = max. Version negotiation: engine/server |
+| SYNC-048 | P0 | Tombstone retention 90 days | In Progress | Win, Mac | tests/unit/sync_collections_test.cc | Tombstones kept 120 days by the adapters (bookmarks, history pages; passwords via the password manager's 90 days; delete rules 180 days with TTL) |
+| SYNC-049 | P0 | Deterministic sync simulation tests | In Progress | Win, Mac | tests/unit/sync_collections_test.cc | In-memory v1 server (CAS, seq, tombstones, paging) + N devices with real stores, random offline periods, split download/upload, clock skew: 30 seeds x 3 devices x 300 steps and 8 x 5 x 400 converge (about 6 s). The real engine is not in the loop yet |
 
 ## 19.1 Deployment
 
