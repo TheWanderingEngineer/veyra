@@ -1,15 +1,29 @@
 <script lang="ts">
   // The Sync section of veyra://settings/ (SYNC-*, docs/SYNC_ACCOUNTS_SPEC.md): account card and status ("Synced 2
   // min ago", errors), Sync now, per-profile "Sync this profile" with per-type switches, devices (add, remove),
-  // account actions (change password, recovery kit, sign out, delete), and diagnostics (collections, recent log).
+  // account actions (change password, rotate keys, recovery kit, sign out, delete), metered networks, and a link to
+  // veyra://sync-internals/ (sync details).
   // Lazily loaded (sections.ts); sync.changed arrives through onPageEvent. Dialogs: SyncDialog.svelte (lazy).
   import Switch from '../../lib/controls/Switch.svelte';
   import Checkbox from '../../lib/controls/Checkbox.svelte';
+  import Radio from '../../lib/controls/Radio.svelte';
   import { onMount, type Component } from 'svelte';
   import type { SectionProps } from './sections';
   import { onPageEvent } from './api';
   import StatePanel from '../../components/feedback/StatePanel.svelte';
-  import { ago, parseStatus, reason, sync, TYPES, type Device, type Diagnostics, type DialogMode, type SyncProfile, type SyncStatus } from './syncApi';
+  import {
+    ago,
+    parseStatus,
+    platformName as platform,
+    reason,
+    sync,
+    TYPES,
+    type Device,
+    type DialogMode,
+    type MeteredMode,
+    type SyncProfile,
+    type SyncStatus,
+  } from './syncApi';
 
   let { say }: SectionProps = $props();
 
@@ -17,8 +31,8 @@
   let failed = $state(false);
   let devices = $state.raw<Device[] | null>(null);
   let devicesError = $state('');
-  let diag = $state.raw<Diagnostics | null>(null);
-  let diagOpen = $state(false);
+  /** The device the 'remove' dialog is about. */
+  let removing = $state.raw<Device | null>(null);
   let serverDraft: string | null = $state(null);
   let busy = $state(false);
   let dialogMode: DialogMode | null = $state(null);
@@ -83,6 +97,7 @@
       pair_show: 'pairShow',
       pair_join: 'pairJoin',
       delete: 'delete',
+      rotate: 'rotate',
     };
     const m = map[st.flow.kind];
     if (m) void open(m);
@@ -95,6 +110,7 @@
 
   function onDialogClose(message: string | null): void {
     dialogMode = null;
+    removing = null;
     if (message) say(message);
     void load().then(loadDevices);
   }
@@ -147,17 +163,22 @@
     void load();
   }
 
-  async function remove(d: Device): Promise<void> {
-    if ((await run(() => sync.removeDevice(d.id), `Could not remove ${d.name}`)) !== null) {
-      say(`${d.name} removed`);
-      void load().then(loadDevices);
-    }
+  /** Asks first (SyncDialog 'remove'): remove only, or remove and rotate the keys (lock the device out). */
+  function remove(d: Device): void {
+    removing = d;
+    void open('remove');
   }
 
-  async function toggleDiag(): Promise<void> {
-    diagOpen = !diagOpen;
-    if (diagOpen) diag = await run(sync.diagnostics, 'Could not load the details');
+  async function setMetered(mode: MeteredMode): Promise<void> {
+    const r = await run(() => sync.setMeteredMode(mode), 'Could not change the setting');
+    if (r) s = r;
   }
+
+  const METERED: [MeteredMode, string][] = [
+    ['all', 'Everything'],
+    ['except_history', 'Everything except history (default)'],
+    ['none', 'Nothing'],
+  ];
 
   const signedIn = $derived(!!s?.deviceId);
   const statusLine = $derived.by(() => {
@@ -180,8 +201,6 @@
         return 'Not signed in';
     }
   });
-  const platform = (p: string) =>
-    p.startsWith('windows') ? 'Windows' : p.startsWith('macos') ? 'macOS' : p || 'Unknown platform';
 </script>
 
 {#if !s}
@@ -259,6 +278,12 @@
       </div>
       <button class="button" type="button" disabled={busy || st.state === 'syncing'} onclick={syncNow}>Sync now</button>
     </div>
+    {#if st.rotationPending}
+      <div class="row" id="sync-rotation-pending">
+        <div class="text"><span class="label warning">Key rotation not finished</span><span class="hint">New encryption keys were started but not finished. Enter your password again to finish.</span></div>
+        <button class="button primary" type="button" onclick={() => open('rotate')}>Finish</button>
+      </div>
+    {/if}
     {#if st.recoveryKitPending}
       <div class="row">
         <div class="text"><span class="label warning">Save your recovery kit</span><span class="hint">You haven't confirmed that you saved your recovery key yet.</span></div>
@@ -325,6 +350,10 @@
         <button class="button" type="button" onclick={() => open('change')}>Change password</button>
       </div>
     {/if}
+    <div class="row" id="sync-rotate">
+      <div class="text"><span class="label">Encryption keys</span><span class="hint">New keys lock removed devices out of everything synced from now on. You get a new recovery kit.{st.epoch ? ` Key version ${st.epoch}.` : ''}</span></div>
+      <button class="button" type="button" disabled={st.rotationPending} onclick={() => open('rotate')}>Rotate encryption keys</button>
+    </div>
     <div class="row">
       <div class="text"><span class="label">Sign out</span><span class="hint">Removes this device from the account and deletes its sync keys. Your data stays on this device.</span></div>
       {#if confirmSignOut}
@@ -344,36 +373,40 @@
     {/if}
   </div>
 
+  <h3 id="sync-metered">Metered connections</h3>
+  <div class="card">
+    <fieldset>
+      <legend class="sr-only">Sync on metered connections</legend>
+      <div class="row">
+        <div class="text">
+          <span class="label">Sync on metered connections</span>
+          <span class="hint" aria-live="polite">
+            {st.onMetered ? 'This device is on a metered connection now.' : 'Mobile hotspots and networks marked as metered.'}{st.deferred.length
+              ? ` ${st.deferred.length} collection${st.deferred.length === 1 ? ' waits' : 's wait'} for an unmetered network.`
+              : ''}
+          </span>
+        </div>
+      </div>
+      {#each METERED as [mode, label] (mode)}
+        <label class="row choice">
+          <Radio name="sync-metered" checked={st.meteredMode === mode} disabled={busy} onchange={() => setMetered(mode)} />
+          <span class="label">{label}</span>
+        </label>
+      {/each}
+    </fieldset>
+  </div>
+
   <h3>Details</h3>
   <div class="card">
-    <div class="row column">
-      <button class="link-button" type="button" aria-expanded={diagOpen} onclick={toggleDiag}>{diagOpen ? 'Hide sync details' : 'Show sync details'}</button>
-      {#if diagOpen && diag}
-        <p class="hint mono">Device {st.deviceName} · {st.deviceId} · account {st.accountId}</p>
-        <table class="diag">
-          <thead><tr><th>Collection</th><th>Seq</th><th>Records</th><th>Waiting</th><th>Synced</th></tr></thead>
-          <tbody>
-            {#each diag.collections as c (c.name)}
-              <tr><td class="mono">{c.name}</td><td>{c.lastSeq}{c.fullResync ? ' (full)' : ''}</td><td>{c.records}</td><td>{c.pending}</td><td>{ago(c.lastSync)}</td></tr>
-            {:else}
-              <tr><td colspan="5">No collections yet.</td></tr>
-            {/each}
-          </tbody>
-        </table>
-        <ul class="log">
-          {#each diag.log.slice(0, 30) as l, i (i)}
-            <li><span class="mono">{new Date(l.time).toLocaleString()}</span> <b>{l.kind}</b> {l.collection ? `${l.collection}: ` : ''}{l.message}</li>
-          {:else}
-            <li>Nothing logged.</li>
-          {/each}
-        </ul>
-      {/if}
+    <div class="row" id="sync-details">
+      <div class="text"><span class="label">Sync details</span><span class="hint">Collections, devices, the event stream and the sync log, in a new tab.</span></div>
+      <button class="button" type="button" onclick={() => run(sync.openInternals, 'Could not open the sync details')}>Show sync details</button>
     </div>
   </div>
 {/if}
 
 {#if Dialog && dialogMode && s}
-  <Dialog mode={dialogMode} status={s} onclose={onDialogClose} onstatus={(n: SyncStatus) => (s = n)} />
+  <Dialog mode={dialogMode} status={s} device={dialogMode === 'remove' ? removing : null} onclose={onDialogClose} onstatus={(n: SyncStatus) => (s = n)} />
 {/if}
 
 <style>
@@ -428,30 +461,5 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2) var(--space-5);
-  }
-  .diag {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: var(--text-sm);
-  }
-  .diag th,
-  .diag td {
-    padding: var(--space-1) var(--space-2);
-    text-align: left;
-    border-bottom: var(--border-w) solid var(--border);
-  }
-  .log {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    font-size: var(--text-xs);
-    max-height: 14em;
-    overflow: auto;
-  }
-  .log li + li {
-    margin-top: var(--space-1);
-  }
-  .row.column > .link-button {
-    align-self: flex-start;
   }
 </style>

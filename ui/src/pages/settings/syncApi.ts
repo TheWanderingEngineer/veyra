@@ -1,33 +1,37 @@
 // Data layer of the Sync section of veyra://settings/ (lazily loaded with SyncSection.svelte). Contract:
-// docs/bridge/sync.md. Every reply and event is untrusted input and is validated here.
+// docs/bridge/sync.md. Every reply and event is untrusted input; the parsers are ../../lib/syncModel.ts (shared with
+// veyra://sync-internals/, tests/sync.test.mjs).
 import { api } from './api';
-import { PageBridgeError } from '../../lib/page-bridge';
+import { parseDevices, parseDiagnostics, parseStatus, type MeteredMode } from '../../lib/syncModel';
 
-export type SyncState = 'loading' | 'signed_out' | 'signing_in' | 'ok' | 'syncing' | 'offline' | 'error' | 'removed';
-export type FlowKind =
-  | ''
+export {
+  ago,
+  parseStatus,
+  platformName,
+  reason,
+  type Device,
+  type Diagnostics,
+  type Flow,
+  type FlowKind,
+  type FlowStep,
+  type MeteredMode,
+  type SyncProfile,
+  type SyncState,
+  type SyncStatus,
+} from '../../lib/syncModel';
+
+/** The dialogs of SyncDialog.svelte. */
+export type DialogMode =
   | 'register'
   | 'signin'
   | 'recover'
-  | 'change_password'
-  | 'pair_show'
-  | 'pair_join'
+  | 'change'
+  | 'pairShow'
+  | 'pairJoin'
   | 'delete'
-  | 'signout';
-export type FlowStep =
-  | ''
-  | 'working'
-  | 'deriving'
-  | 'recovery_kit'
-  | 'new_password'
-  | 'show_code'
-  | 'compare'
-  | 'waiting'
-  | 'done'
-  | 'error';
-
-/** The dialogs of SyncDialog.svelte. */
-export type DialogMode = 'register' | 'signin' | 'recover' | 'change' | 'pairShow' | 'pairJoin' | 'delete' | 'kit';
+  | 'kit'
+  | 'remove'
+  | 'rotate';
 
 /** Data types a profile can sync (Settings -> Sync). */
 export const TYPES = [
@@ -38,170 +42,8 @@ export const TYPES = [
   { id: 'passwords', label: 'Passwords' },
 ] as const;
 
-export interface Flow {
-  kind: FlowKind;
-  step: FlowStep;
-  progress: number;
-  error: string;
-  recoveryKey: string;
-  kitText: string;
-  code: string;
-  sas: string;
-  peerName: string;
-}
-
-export interface SyncProfile {
-  dir: string;
-  name: string;
-  color: string;
-  avatar: string;
-  current: boolean;
-  enabled: boolean;
-  types: string[];
-  syncId: string;
-}
-
-export interface SyncStatus {
-  state: SyncState;
-  message: string;
-  server: string;
-  username: string;
-  accountId: string;
-  deviceId: string;
-  deviceName: string;
-  lastSync: number;
-  lastError: number;
-  connected: boolean;
-  rollbackWarning: boolean;
-  recoveryKitPending: boolean;
-  pendingChanges: number;
-  collections: string[];
-  flow: Flow;
-  profiles: SyncProfile[];
-}
-
-export interface Device {
-  id: string;
-  name: string;
-  platform: string;
-  created: number;
-  lastSeen: number;
-  current: boolean;
-  revoked: boolean;
-  verified: boolean;
-  enrolledVia: string;
-}
-
-export interface Diagnostics {
-  collections: { name: string; lastSeq: number; maxSeenSeq: number; records: number; pending: number; fullResync: boolean; lastSync: number }[];
-  log: { time: number; kind: string; collection: string; message: string }[];
-}
-
-const STATES: readonly SyncState[] = ['loading', 'signed_out', 'signing_in', 'ok', 'syncing', 'offline', 'error', 'removed'];
-const KINDS: readonly FlowKind[] = ['', 'register', 'signin', 'recover', 'change_password', 'pair_show', 'pair_join', 'delete', 'signout'];
-const STEPS: readonly FlowStep[] = ['', 'working', 'deriving', 'recovery_kit', 'new_password', 'show_code', 'compare', 'waiting', 'done', 'error'];
-
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const str = (v: unknown, max: number): string => (typeof v === 'string' ? v.slice(0, max) : '');
-const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
-const strs = (v: unknown, max: number): string[] =>
-  Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.length <= 64).slice(0, max) : [];
-
-function parseFlow(v: unknown): Flow {
-  const o = isObj(v) ? v : {};
-  return {
-    kind: KINDS.includes(o.kind as FlowKind) ? (o.kind as FlowKind) : '',
-    step: STEPS.includes(o.step as FlowStep) ? (o.step as FlowStep) : '',
-    progress: Math.min(1, num(o.progress)),
-    error: str(o.error, 500),
-    recoveryKey: str(o.recoveryKey, 64),
-    kitText: str(o.kitText, 4096),
-    code: str(o.code, 16),
-    sas: str(o.sas, 16),
-    peerName: str(o.peerName, 80),
-  };
-}
-
-function parseProfile(v: unknown): SyncProfile | null {
-  if (!isObj(v) || typeof v.dir !== 'string' || !v.dir) return null;
-  return {
-    dir: v.dir.slice(0, 128),
-    name: str(v.name, 120),
-    color: str(v.color, 16),
-    avatar: str(v.avatar, 32),
-    current: v.current === true,
-    enabled: v.enabled === true,
-    types: strs(v.types, 16),
-    syncId: str(v.syncId, 16),
-  };
-}
-
-export function parseStatus(v: unknown): SyncStatus {
-  if (!isObj(v) || !STATES.includes(v.state as SyncState)) throw new Error('malformed sync status');
-  return {
-    state: v.state as SyncState,
-    message: str(v.message, 300),
-    server: str(v.server, 512),
-    username: str(v.username, 64),
-    accountId: str(v.accountId, 64),
-    deviceId: str(v.deviceId, 64),
-    deviceName: str(v.deviceName, 80),
-    lastSync: num(v.lastSync),
-    lastError: num(v.lastError),
-    connected: v.connected === true,
-    rollbackWarning: v.rollbackWarning === true,
-    recoveryKitPending: v.recoveryKitPending === true,
-    pendingChanges: Math.floor(num(v.pendingChanges)),
-    collections: strs(v.collections, 300),
-    flow: parseFlow(v.flow),
-    profiles: Array.isArray(v.profiles) ? v.profiles.map(parseProfile).filter((p): p is SyncProfile => p !== null).slice(0, 64) : [],
-  };
-}
-
-function parseDevices(v: unknown): Device[] {
-  if (!isObj(v) || !Array.isArray(v.devices)) throw new Error('malformed sync.devices reply');
-  const out: Device[] = [];
-  for (const d of v.devices) {
-    if (!isObj(d) || typeof d.id !== 'string') continue;
-    out.push({
-      id: d.id.slice(0, 64),
-      name: str(d.name, 80) || 'Unnamed device',
-      platform: str(d.platform, 32),
-      created: num(d.created),
-      lastSeen: num(d.lastSeen),
-      current: d.current === true,
-      revoked: d.revoked === true,
-      verified: d.verified === true,
-      enrolledVia: str(d.enrolledVia, 32),
-    });
-  }
-  return out;
-}
-
-function parseDiagnostics(v: unknown): Diagnostics {
-  const o = isObj(v) ? v : {};
-  const colls = Array.isArray(o.collections) ? o.collections : [];
-  const log = Array.isArray(o.log) ? o.log : [];
-  return {
-    collections: colls.filter(isObj).map((c) => ({
-      name: str(c.name, 64),
-      lastSeq: num(c.lastSeq),
-      maxSeenSeq: num(c.maxSeenSeq),
-      records: Math.floor(num(c.records)),
-      pending: Math.floor(num(c.pending)),
-      fullResync: c.fullResync === true,
-      lastSync: num(c.lastSync),
-    })),
-    log: log.filter(isObj).map((l) => ({ time: num(l.time), kind: str(l.kind, 16), collection: str(l.collection, 64), message: str(l.message, 300) })),
-  };
-}
-
-/** The browser's own reason for a refused command ("Sign out first."). */
-export function reason(e: unknown): string {
-  const text = e instanceof Error ? e.message : String(e);
-  return e instanceof PageBridgeError ? text.replace(/^.*? failed \(-?\d+\): /, '') : text;
-}
 
 /** Client-side password strength hint (the browser checks the real rules: length, common passwords, ...). */
 export function passwordHint(pw: string, username: string): { score: number; text: string } {
@@ -246,15 +88,12 @@ export const sync = {
   devices: async () => parseDevices(await api.call('sync.devices')),
   removeDevice: (id: string) => api.call('sync.removeDevice', { id }),
   setProfileSync: (dir: string, enabled: boolean, types: string[]) => status('sync.setProfileSync', { dir, enabled, types }),
+  /** Starts flow `rotate` (new account keys and recovery kit); with |removeDeviceId| that device is removed first. */
+  rotateKeys: (password: string, removeDeviceId?: string) =>
+    status('sync.rotateKeys', removeDeviceId ? { password, removeDeviceId } : { password }),
+  setMeteredMode: (mode: MeteredMode) => status('sync.setMeteredMode', { mode }),
+  /** Opens veyra://sync-internals/ in a new tab. */
+  openInternals: () => api.call('sync.openInternals'),
+  /** Kept for the e2e scripts; the page itself shows veyra://sync-internals/. */
   diagnostics: async () => parseDiagnostics(await api.call('sync.diagnostics')),
 };
-
-/** "Synced 2 min ago" */
-export function ago(ms: number): string {
-  if (!ms) return 'never';
-  const d = Date.now() - ms;
-  if (d >= 0 && d < 60_000) return 'just now';
-  if (d >= 0 && d < 3_600_000) return `${Math.floor(d / 60_000)} min ago`;
-  if (d >= 0 && d < 86_400_000) return `${Math.floor(d / 3_600_000)} h ago`;
-  return new Date(ms).toLocaleString();
-}

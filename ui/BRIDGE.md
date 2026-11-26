@@ -360,6 +360,22 @@ The message router processes queries from one frame in order, so the subscriptio
   `sync.devicesChanged` events). One account per install: every profile's windows see the same account status;
   `status.profiles` lists every local profile with its "Sync this profile" switch and data types.
 - `veyra://settings/#sync` is the Sync section (account card, status and Sync now, profiles, devices, account
-  actions, sync details) with its dialogs (create account, sign in, forgot password, change password, add a device /
-  join with a code, delete account, recovery kit). The sidebar does not show sync yet.
+  actions, metered connections, sync details) with its dialogs (create account, sign in, forgot password, change
+  password, add a device / join with a code, delete account, recovery kit, remove a device, rotate keys). The sidebar
+  does not show sync yet.
+  - Removing a device asks first; with "Also lock the removed device out of future data" it sends
+    `sync.rotateKeys {password, removeDeviceId}` (flow `rotate`: progress, then the new recovery kit, confirmed with
+    `sync.confirmKit`), otherwise `sync.removeDevice {id}`. "Rotate encryption keys" (and "Finish" while
+    `status.rotationPending`) sends `sync.rotateKeys {password}`; the password is `''` for accounts without a username.
+  - "Sync on metered connections" (Everything / Everything except history / Nothing) sends
+    `sync.setMeteredMode {mode: "all" | "except_history" | "none"}`; the hint uses `status.onMetered` and
+    `status.deferred`.
+  - "Show sync details" sends `sync.openInternals {}` (the browser opens `veyra://sync-internals/` in a new tab).
+    `sync.diagnostics` stays for the e2e scripts.
+- `veyra://sync-internals/` (`ui/sync-internals.html`, host `sync-internals`; SYNC-010, SYNC-044): account and
+  server, event stream, network, devices, every collection (Reset with an inline confirmation), the log with a kind
+  filter (Conflicts) and Export diagnostics (Copy / Save). Commands: `sync.status`, `sync.internals`, `sync.syncNow`,
+  `sync.resetCollection {name}`, `sync.exportDiagnostics` (`{json, filename}`), `sync.devices`. It refreshes on
+  `sync.changed` / `sync.devicesChanged` and polls `sync.internals` every 3 s while visible. Every reply is validated
+  in `src/lib/syncModel.ts` (shared with the settings section; `tests/sync.test.mjs`).
 - Private windows: `sync.status` only.
