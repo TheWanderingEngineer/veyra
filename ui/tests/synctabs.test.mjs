@@ -1,4 +1,5 @@
-// Covers: SYNC-011 (tabs from other devices: reply validation, order, search, groups, "updated … ago"), SYNC-012
+// Covers: SYNC-011 (tabs from other devices: reply validation, order, search, groups, "updated … ago"; the sidebar
+// section: shown or not, folding per device, rows and the "Show N more" cap), SYNC-012
 // (tabs sent to this device: reply validation, which window shows them; "Send to device…" in the tab menu)
 //
 // Run with `npm test` (the TypeScript source is transpiled in memory with the typescript package).
@@ -163,4 +164,68 @@ test('the tab menu offers "Send to device…" only with another device, enabled 
   assert.equal(tabMenu(local, [local], 0, null, true).find((e) => e?.action === 'sendToDevice').disabled, true);
   const pinned = { ...t, pinned: true };
   assert.ok(labels(tabMenu(pinned, [pinned], 0, null, true)).includes('Send to device…'));
+});
+
+test('the sidebar section: shown only when synced with "Open tabs" on and switched on; folding per device', () => {
+  const ok = m.parseList({
+    state: 'ok',
+    sidebar: true,
+    folded: { a: true, old: false, 'bad id': true, b: 'yes', constructor: true },
+    devices: [device('a'), device('old', { stale: true, updated: NOW - 40 * 86400_000 }), device('b', { updated: NOW - 120_000 })],
+  });
+  assert.equal(ok.sidebar, true);
+  assert.deepEqual([...ok.folded], [['a', true], ['old', false], ['constructor', true]]);
+  assert.equal(m.sidebarDevices(ok).length, 3);
+  const [a, b, old] = ok.devices;
+  assert.equal(old.id, 'old');
+  assert.equal(m.isFoldedIn(ok.folded, a), true);
+  assert.equal(m.isFoldedIn(ok.folded, b), false);
+  assert.equal(m.isFoldedIn(ok.folded, old), false, 'unfolded by the user although inactive');
+  assert.equal(m.isFoldedIn(new Map(), old), true, 'inactive devices are folded by default');
+  // An older browser without the field: shown.
+  assert.equal(m.parseList({ state: 'ok', devices: [] }).sidebar, true);
+  assert.deepEqual(m.sidebarDevices(m.parseList({ state: 'ok', sidebar: false, devices: [device('a')] })), []);
+  for (const state of ['signed_out', 'not_synced', 'tabs_off']) {
+    assert.deepEqual(m.sidebarDevices(m.parseList({ state, sidebar: true, devices: [device('a')] })), []);
+  }
+  assert.deepEqual(m.sidebarDevices(null), []);
+  // Removed devices are never listed.
+  assert.deepEqual(m.sidebarDevices(m.parseList({ state: 'ok', devices: [device('x', { removed: true })] })), []);
+});
+
+test('sidebarRows: every window in order, group labels with their first tab, at most N tabs', () => {
+  const d = device('mac', {
+    windows: [
+      {
+        tabs: [
+          tab('https://p.test/', 'Pinned', { pinned: true }),
+          tab('https://g1.test/', 'G1', { group: 'g' }),
+          tab('https://g2.test/', 'G2', { group: 'g' }),
+          tab('https://u.test/', 'U'),
+        ],
+        groups: [{ id: 'g', title: 'Research', color: 'blue', collapsed: true }],
+      },
+      { tabs: [tab('https://w2a.test/', 'W2 A'), tab('https://w2b.test/', 'W2 B')], groups: [] },
+    ],
+  });
+  const all = m.sidebarRows(d, Infinity);
+  assert.equal(all.hidden, 0);
+  assert.deepEqual(
+    all.rows.map((r) => (r.kind === 'group' ? `[${r.group.title} ${r.count}]` : r.tab.title)),
+    ['Pinned', '[Research 2]', 'G1', 'G2', 'U', 'W2 A', 'W2 B'],
+  );
+  assert.equal(new Set(all.rows.map((r) => r.key)).size, all.rows.length, 'row keys are unique across windows');
+  assert.equal(all.rows.find((r) => r.kind === 'tab' && r.tab.title === 'G2').group.id, 'g');
+  const capped = m.sidebarRows(d, 2);
+  assert.deepEqual(
+    capped.rows.map((r) => (r.kind === 'group' ? 'group' : r.tab.title)),
+    ['Pinned', 'group', 'G1'],
+  );
+  assert.equal(capped.hidden, 4);
+  assert.equal(m.SIDEBAR_TABS, 8);
+  // Many tabs: only the cap is built.
+  const many = device('big', { windows: [{ tabs: Array.from({ length: 500 }, (_, i) => tab(`https://t${i}.test/`, `T${i}`)), groups: [] }] });
+  const r = m.sidebarRows(many, m.SIDEBAR_TABS);
+  assert.equal(r.rows.length, 8);
+  assert.equal(r.hidden, 492);
 });

@@ -6,6 +6,7 @@ import { mockProfiles, onMockProfilesChanged, profilesMock } from './profiles-mo
 import { passwordsMock } from './passwordsMock';
 import { shieldsMock, shieldsSettings } from './shieldsMock';
 import { updateMock } from './updateMock';
+import { synctabsMock } from '../components/synctabs/synctabsMock';
 import type { CefQueryFn, CefQueryRequest, Extension, StateSnapshot, Tab, TabGroup } from './types';
 
 interface MockTab {
@@ -493,6 +494,18 @@ export function createMockCefQuery(): CefQueryFn {
         try {
           const onChange = () => emit({ event: 'update.changed', data: updateMock('update.status', {}) });
           req.onSuccess(JSON.stringify(updateMock(msg.cmd, msg.args as Record<string, unknown>, onChange)));
+        } catch (e) {
+          req.onFailure((e as { code?: number }).code ?? 500, (e as Error).message);
+        }
+        return;
+      }
+      if (msg.cmd.startsWith('synctabs.')) {
+        // Tabs from other devices (docs/bridge/synctabs.md; ?synctabs=<preset>, ../components/synctabs/synctabsMock.ts).
+        if (isPrivate) return req.onFailure(403, 'not available in private windows');
+        try {
+          const open = (url: string) => void handle('tabs.new', { url });
+          const changed = () => emit({ event: 'synctabs.changed', data: {} });
+          req.onSuccess(JSON.stringify(synctabsMock(msg.cmd, msg.args as Record<string, unknown>, open, changed)));
         } catch (e) {
           req.onFailure((e as { code?: number }).code ?? 500, (e as Error).message);
         }

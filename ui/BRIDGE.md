@@ -384,6 +384,9 @@ The message router processes queries from one frame in order, so the subscriptio
   window's id from `synctabs.received` and mounts `IncomingTab.svelte` (a card above the footer: "Tab from <device>",
   Open / Dismiss, a queue) in the profile's active window, and `SyncedTabsPanel.svelte` (a sheet over the sidebar:
   devices, windows, groups, tabs, search, Open all) for the `synctabs.show` event of this window or the main menu's
-  "Tabs from other devices" (a `veyra:synced-tabs` DOM event). The tab menu has "Send to device…" (a device list view)
+  "Tabs from other devices" (a `veyra:synced-tabs` DOM event). It also mounts `SidebarSynced.svelte` (other devices' tabs under this window's
+  tabs, foldable per device, at most 8 tabs each until "Show N more", hidden in the rail) into `TabList.svelte`'s
+  `[data-synctabs-slot]` once `synctabs.list` has some to show; folding and "Hide from sidebar" go through
+  `synctabs.setSidebar`, and the section reloads on `synctabs.changed`. The tab menu has "Send to device…" (a device list view)
   while the account has another device; the command palette lists "Send tab to <device>"; the page context menu has
   "Send page to device ›" (native). Private windows: none of it (403).

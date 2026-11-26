@@ -338,6 +338,8 @@
       <p class="empty">No open tabs</p>
     {/if}
   {/if}
+  <!-- SYNC-011: other devices' tabs, a lazy section that synctabs/host.ts mounts here. -->
+  <div data-synctabs-slot></div>
 </div>
 
 {#if menu && Menu}
