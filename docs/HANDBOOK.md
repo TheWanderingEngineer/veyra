@@ -1,0 +1,244 @@
+# Veyra operations handbook
+
+How Veyra is built, tested, shipped and synced, on which machines, and how the work with the owner runs.
+Written 2026-11-26 after version 0.2.1 so a new chat can pick up without the old conversation. Keep it
+current: update it whenever a machine, path, server, workflow or plan changes. Hard rules for agents:
+[`CLAUDE.md`](../CLAUDE.md). Plans: [`ROADMAP.md`](ROADMAP.md).
+
+Contents: 1 The project in one page · 2 Machines and access · 3 Building · 4 Testing · 5 Releasing and
+updates · 6 Veyra Sync · 7 Passwords · 8 macOS specifics · 9 How we work · 10 History · 11 Troubleshooting notes
+
+---
+
+## 1. The project in one page
+
+- **What**: a calm, private Chromium browser for the owner (and later friends). Vertical tabs with groups,
+  pinned favorites, sleeping tabs, Shields (Rust ad/tracker blocking, ADR-0005), private windows, profiles,
+  command palette, new tab page with scenes, finishes (Matte/Glossy/…), ambient sounds (incl. YouTube
+  sources), UI sound effects, built-in password manager, end-to-end encrypted sync to the owner's own server,
+  signed auto-updates from the owner's own server.
+- **Engine**: CEF 158 (Chrome runtime / "Chrome style" on Windows). Windows uses a **custom CEF build with
+  proprietary codecs** (H.264/AAC/HEVC; ADR-0006), pinned by fingerprint. macOS uses the prebuilt CEF (no
+  H.264) and Alloy-style tabs (KNOWN_GAPS #14).
+- **Code map** (details `docs/ARCHITECTURE.md`):
+  - `app/core/` window, tabs, frame, profiles hub, self-tests; `app/platform/{win,mac}` OS layers.
+  - `app/features/<name>/` one feature each (bookmarks, history, sync, passwords, synctabs, update, shields,
+    ambient, sounds, session, settings, …): `Feature` + bridge commands (`docs/bridge/*.md`, `ui/BRIDGE.md`),
+    CEF-free logic in `core/` (unit tested).
+  - `app/services/` shared services (crypto + OS keystore, db, prefs, profiles, branding, audio, update).
+  - `ui/` Svelte 5 internal pages (sidebar = `index`, settings, newtab, history, bookmarks, downloads, palette,
+    profiles, sync-internals, error). Size budgets in `ui/vite.config.ts` (sidebar JS 94 KB is nearly full:
+    new sidebar UI must be lazy chunks; settings 80 KB; other pages 70 KB).
+  - `server/veyra-sync/` Go sync server; `server/veyra-feed/` nginx update feed; `proto/` sync protobufs.
+  - `tests/` unit (`tests/unit`, gtest, run by ctest) and end-to-end scripts per area; `tools/` build/release.
+- **Docs that matter**: `requirements.md` (scope, IDs), `docs/STATUS.md` (per-requirement status: honest,
+  "Implemented" needs both platforms verified), `docs/KNOWN_GAPS.md`, `docs/THREAT_MODEL.md`,
+  `docs/SYNC_PROTOCOL.md`, `docs/SYNC_ACCOUNTS_SPEC.md`, `docs/RELEASE.md`, `docs/MAC_BUILD.md`,
+  `docs/NETWORK_ENDPOINTS.md`, ADRs in `docs/adr/`.
+
+## 2. Machines and access
+
+### 2.1 Windows PC (where Claude runs) — "TheLostPC"
+
+| Thing | Where |
+|---|---|
+| Repo | `C:\Users\HDtog\Desktop\Veyra Browser` (github.com/TheWanderingEngineer/veyra, private; Claude cannot push) |
+| Disks | **C: nearly full (~21 GB free)**; E: builds and CEF (~150 GB free); D: caches/test runs (~450 GB free) |
+| Toolchain | VS Build Tools 18 (2026) `C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools`, CMake/Ninja from it, Node 20, Rust. **No Go, no Python** (Go work runs in Docker on the mini PC) |
+| Custom CEF | sources `E:\cef` (branch 8127, commit 8c29be2); distribution `E:\cef\code\chromium\src\cef\binary_distrib\cef_binary_158.0.3+g8c29be2+chromium-158.0.8127.18_windows64`; pinned by `cmake/cef_local_build.cmake` (re-pin: `tools/pin_local_cef.ps1`) |
+| Worktree builds | `tools/win/wt_build.ps1` (copy at `E:\veyra_wt\wt_build.ps1`) → `E:\veyra_wt\<name>\app\Release\veyra.exe` (win-x64-dev preset, test hooks on). The current main dev build: `E:\veyra_wt\main_dev` |
+| Owner's Veyra | installed `%LOCALAPPDATA%\Programs\Veyra`; profile `%LOCALAPPDATA%\Veyra\User Data` (shared with the build-folder copy `out\win-x64-release`). **Never run or kill these** |
+| Signing key | `D:\VeyraKeys\update-signing.key` — **never touch** |
+| Helper tools | `E:\veyra_wt\tools\sqlite3.exe` (built from the SQLite amalgamation in `third_party/cef/deps`) for read-only DB inspection |
+| Helper worktrees | `.claude\worktrees\agent-*` (one per helper; merged branches can be removed later) |
+
+### 2.2 Mini PC (servers) — "thelostminipc"
+
+| Thing | Value |
+|---|---|
+| OS | Ubuntu 24.04; root disk 98 GB (keep an eye on it); big disk **`/mnt/data` ("Main")** |
+| Addresses | LAN `192.168.100.98`; Tailscale `100.74.232.97` (`thelostminipc.tail139b43.ts.net`) |
+| Access | `ssh root@192.168.100.98` (key login from the PC; also via the Tailscale address) |
+| Veyra services | **update feed** `veyra-feed` (nginx, stack `/opt/veyra-feed`, files `/mnt/data/veyra-feed`, `http://100.74.232.97:8787/`); **sync server** `veyra-sync` (stack `/opt/veyra-sync`, data `/mnt/data/veyra-sync`, `http://100.74.232.97:8788/`). Both bind only the Tailscale address |
+| Not ours | ~20 other Docker services + the `tailscale` container: never touch. Docker build cache ~6 GB: don't prune without the owner |
+| Tools there | Docker (Go builds/tests run in Docker build stages), `sqlite3` on the host (use `-readonly` on live DBs) |
+
+### 2.3 Mac — "Dont-pry"
+
+| Thing | Value |
+|---|---|
+| Hardware | Apple M2, 8 GB RAM, macOS 26.5, Xcode 26.6 |
+| Access | `ssh thelostengineer@100.111.185.32` (Tailscale, key login). SSH has no Screen Recording permission (screenshots via the test CDP port) and cannot query Spotlight for `/Applications` |
+| Before building | `eval "$(/opt/homebrew/bin/brew shellenv)"; export PATH=/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH` (Node: `/opt/homebrew/bin/node`) |
+| Sources | `~/veyra` gets code from a **git bundle**: on the PC `git bundle create E:\veyra_wt\veyra.bundle main`, `scp` to `/tmp/veyra.bundle`, then on the Mac `git checkout --detach; git fetch -f origin main:<branch>; git checkout -f <branch>`. Helpers may use extra clones (`~/veyra-pw`, `~/veyra-lasttab`, old `~/veyra-frame`, `~/veyra-audio`) |
+| Build outputs | `~/VeyraBuilds.noindex/<clone>-out`, symlinked as `~/<clone>/out` — the `.noindex` keeps build copies out of Spotlight/Launchpad (they used to show up as many "Veyra" and "Veyra Helper" apps). Keep this for new clones |
+| Presets | `mac-arm64-dev` (test hooks), `mac-arm64-release`; `cmake --build --preset <p> -j8` (owner allows full CPU when the Mac is free) |
+| Owner's Veyra | `/Applications/Veyra.app` (installed by Claude), profile `~/Library/Application Support/Veyra`. `.dmg` for others: `~/Desktop/Veyra-<version>-macOS.dmg` |
+| Test runs | always `--veyra-user-data-dir=/tmp/<new> --use-mock-keychain --veyra-test-file-keystore` (no login-keychain items, no prompts) |
+
+### 2.4 Network
+
+All three machines are on the owner's **Tailscale** tailnet. The update feed and sync server are reachable only
+there (no LAN, no internet). Plan: move both to a rented VPS with HTTPS when friends use Veyra (ROADMAP).
+
+## 3. Building
+
+- **Owner-style release build (Windows)**: `tools/build.ps1 -Config Release -CefRoot <custom CEF dist>` →
+  `out/win-x64-release` (don't do this while the owner's build-folder copy runs; normally only `ship.ps1` does it).
+- **Dev/test builds (Windows)**: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\win\wt_build.ps1 -Root <checkout or worktree> -Name <name> [-SkipUi] [-SkipTests]`
+  (builds the UI, configures win-x64-dev on the custom CEF, builds, runs ctest). Junctions `ui\node_modules` from main.
+- **Presets** (`CMakePresets.json`): `win-x64-{debug,dev,release}`, `mac-arm64-{debug,dev,release}`. Release presets
+  bake `VEYRA_UPDATE_DEFAULT_FEED=http://100.74.232.97:8787/` (Windows) and
+  `VEYRA_SYNC_DEFAULT_SERVER=http://100.74.232.97:8788/` (both).
+- **Pinned dependencies** (hash-verified, cached in `third_party/cef/deps`): CEF (download or local pin), SQLite
+  (`cmake/FetchSQLite.cmake`), libsodium 1.0.22 (`cmake/FetchSodium.cmake`), zstd 1.5.7 (`cmake/FetchZstd.cmake`),
+  Public Suffix List (`resources/publicsuffix`, `cmake/PublicSuffixList.cmake`).
+- **Branding**: Chromium's locale paks are rewritten "Chromium" → "Veyra" at build time (`tools/brand_paks.cc`).
+- **Mac**: see `docs/MAC_BUILD.md`; clang treats warnings as errors (unused lambda captures, copies in range
+  loops, unused functions fail the Mac build even when MSVC is fine).
+
+## 4. Testing
+
+- **Unit**: `ctest --test-dir <build dir>` (one gtest binary, ~790 tests). `SoundsPlayer.*` and
+  `HistoryStore.SuggestIsFastOnLargeHistory` are timing tests that can fail on a busy machine; rerun.
+- **End-to-end** (need a dev build; open windows; temp profiles; see `tests/README.md`):
+  - sync: `tests/sync/sync_e2e.ps1 -ExePath <exe> -Server http://100.74.232.97:8788/` (60 checks; creates and
+    deletes a `veyratest-*` account), `sync_tabs_e2e.ps1` (tabs from other devices + send tab), `sync_rotation_e2e.ps1`.
+    Wait ~70 s between sync scripts (server rate limit on anonymous requests). Throwaway servers:
+    `docker run --rm -d --name veyra-sync-test-<x> -p 100.74.232.97:<port>:8788 veyra-sync:0.2.1 …` on the mini PC.
+  - passwords: `tests/passwords/passwords_e2e.ps1 -ExePath <exe>` (73 checks), Mac `passwords_e2e_mac.sh`.
+  - windows/tabs: `tests/window/lasttab_e2e.ps1` (+ `_mac.sh`), `tests/window/mac_input_e2e_mac.sh` (Mac real-input
+    path via posted NSEvents), `tests/tabs/tabs_e2e.ps1`, `sidebarnav_e2e.ps1`, self-tests `--veyra-self-test`, …
+  - privacy/security: `tests/privacy/selftest_offline.ps1`, `tests/security/check_test_code.ps1` (test switches
+    absent from release binaries), `scan_forbidden_switches.ps1`.
+- **Lesson learned (2026-11-26)**: tests that drive pages over CDP bypass the OS input path. The Mac version
+  passed everything yet real clicks/typing were dead. For input-related work, test through the OS event path
+  (posted NSEvents on Mac) and ask the owner to check by hand.
+- Before telling the owner "it works": build the merged `main`, run the relevant e2e scripts yourself, check
+  the live server state if sync is involved.
+
+## 5. Releasing and updates
+
+**Flow** (details `docs/RELEASE.md`):
+
+1. Changes merge into `main` during the day.
+2. Bump `project(veyra VERSION x.y.z …)` in `CMakeLists.txt` and write `tools/release/notes/x.y.z.txt`
+   (sections: Changes, Security fixes, Known gaps, Status changes).
+3. Build + test the merged `main` on Windows (and the Mac if Mac code changed).
+4. **The owner** closes Veyra and runs `& "C:\Users\HDtog\Desktop\Veyra Browser\tools\release\ship.ps1"`
+   (~30–40 min): `release.ps1` builds the win-x64-release preset on the custom CEF, runs checks and the
+   self-test, packages, signs the manifest with the Ed25519 key (only the owner does this), `publish.ps1` copies to
+   `root@192.168.100.98:/mnt/data/veyra-feed` (packages first, manifest last), then it checks the feed serves
+   the new version. Installer: `dist\veyra-setup-<version>.exe` (the `dist` folder is wiped every ship).
+5. Installed copies check 6 h after start (or Settings → Updates → Check now), download in the background and
+   show **Restart to update**. Clients refuse unsigned or altered manifests/packages. Copies older than 0.2.0
+   had no default feed: enter `http://100.74.232.97:8787/` in Settings → Updates once.
+6. **Mac** (no updater yet): on the Mac build `mac-arm64-release`, then (only if the owner's copy isn't running)
+   `ditto …/Veyra.app /Applications/Veyra.app.new && rm -rf /Applications/Veyra.app && mv /Applications/Veyra.app.new /Applications/Veyra.app`,
+   `lsregister -f -R -trusted /Applications/Veyra.app`, and refresh the `.dmg` on the Mac's Desktop
+   (`hdiutil create -volname "Veyra x.y.z" -srcfolder <folder with Veyra.app + Applications link> -format UDZO …`).
+   Confirm by comparing the binary's SHA-256 with the build output.
+
+Versions: 0.1.0 (first install, 2026-11-25) · 0.1.1 (prepared, never shipped; folded into 0.2.0) · 0.2.0 (sync,
+passwords, round-10 follow-ups) · **0.2.1** (two-step sign-ins, last tab closes window, Mac input fix) — shipped
+2026-11-26.
+
+Giving Veyra to someone: Windows `veyra-setup-<v>.exe` (SmartScreen: More info → Run anyway; no code-signing
+certificate); Mac `.dmg` (not notarized: right-click → Open, or `xattr -dr com.apple.quarantine /Applications/Veyra.app`).
+Sync and updates need the owner's tailnet until the VPS move.
+
+## 6. Veyra Sync
+
+**What it is**: end-to-end encrypted sync of profiles, bookmarks, history (+ delete rules), settings, open tabs,
+send-tab messages and passwords between the owner's devices, through the owner's own server. The server stores only
+ciphertext + routing metadata (usernames, device names, record counts/sizes and times are visible to it).
+
+- **Contract**: `docs/SYNC_PROTOCOL.md` (v1, incl. accounts §3.7/§7.x) + `docs/SYNC_ACCOUNTS_SPEC.md`; Go reference
+  client and test vectors (`server/veyra-sync/synccrypto/testdata/vectors.json`) are the arbiter.
+- **Crypto**: libsodium. Random 256-bit Account Root Key (ARK) per account; per-collection keys via HKDF-SHA256;
+  records sealed with XChaCha20-Poly1305 bound to (collection, record ID, version, epoch); keyed-hash record IDs;
+  padding + zstd. A separate **vault key** for passwords. Devices authenticate with Ed25519 (1-hour bearer tokens).
+- **Account**: username + password. The password never leaves the device: Argon2id (256 MiB) derives a key that
+  wraps the ARK (login slot) and an Ed25519 login key whose public half the server stores. A generated
+  **recovery key** (shown once as a recovery kit) also wraps the ARK (reset a forgotten password). Pairing with a
+  code + 6-digit comparison is an alternative way to add a device. Removing a device can rotate keys (new ARK,
+  epoch+1, new recovery kit) so it is locked out of future data.
+- **Profiles**: one account per install holding several profiles; per-profile collections are named
+  `<type>_<sync id>` (e.g. `bookmarks_k7q29xmd`); account-wide: `profiles`, `send_tab`.
+- **Client** (`app/features/sync`): `core/` (protocol crypto, protobuf codec, HLC, SSE, `sync.db` with outbox, engine,
+  account flows, rotation) + `cef_env` (CefURLRequest, no cookies/cache) + `sync_service` (process-wide) +
+  Settings → Sync UI + `veyra://sync-internals`. Adapters per data type in `app/features/sync/collections`
+  (merge rules §13/§13.1, deterministic simulation tests). Local state: `<User Data>\Veyra\sync.db`; keys in the
+  OS keystore (DPAPI files `<User Data>\Keystore`, Keychain on Mac).
+- **Server** (`server/veyra-sync`, deployed 0.2.1): Go + SQLite WAL, protobuf/protojson over `/v1`, SSE events,
+  registration `open` (tailnet only), lockouts (10 failed sign-ins / 15 min per username), daily verified backups
+  (03:30 UTC, 30 kept, same disk). Admin: `docker exec veyra-sync veyra-sync admin accounts|devices|stats|backup|…`
+  (full list in `server/veyra-sync/README.md`). Deploy = build the image in `/opt/veyra-sync`, backup first,
+  `docker compose up -d`, check `/healthz` and a round trip.
+- **Owner's real account**: exists (2 devices: PC + Mac). Never delete or modify it; test accounts are
+  `veyratest-*` and must be deleted after tests (`admin accounts` should list only the owner's).
+- **UI**: Settings → Sync (create account / sign in / devices / change password / recovery / per-profile and
+  per-type switches); menu or palette → Tabs from other devices; tab/page/link menu → Send to device.
+
+## 7. Passwords
+
+`app/features/passwords`: per-profile vault `passwords.db` (password/notes/history sealed under the vault key
+from the OS keystore), renderer watch captures sign-ins (trusted events only, shadow roots, two-step
+identifier-first flows), save/update prompts, fill only after the user picks an account in the sidebar key
+button's chooser (origin checked in the browser: exact or same-site by the Public Suffix List, never https→http,
+never cross-site frames), generator, Settings → Passwords (reveal/copy/export behind Windows Hello / Windows
+password or macOS LocalAuthentication), CSV import/export, import guide. Chromium's own password manager and form
+autocomplete/address autofill are switched off (`app/core/profile_hub.cc`). Syncs through `PasswordSyncSource`
+(`password_sync_source.h`).
+
+## 8. macOS specifics
+
+- Window = CEF Views (Chrome style) frameless window with a native frame (traffic lights); tabs = Alloy child
+  views in a container next to the Views content view (`app/platform/mac/tab_host_mac.mm`). Mouse presses into
+  pages need the `shouldIgnoreMouseEvent:` override there, keyboard focus is handed between sidebar and page
+  explicitly (`--veyra-mac-input-test` guards this; it replaces a private Chromium method — recheck after CEF updates).
+- Closing the last window quits (setting "Keep Veyra running when its last window closes", off by default).
+- Missing on Mac: updater (Sparkle or Veyra's own), Chrome-style tabs (permission prompts, find bar, print preview),
+  H.264 codecs (needs a custom CEF build on a bigger Mac), default-browser setting, stable code signature
+  (Keychain prompt after every rebuild until then), notarization.
+
+## 9. How we work
+
+- **Owner**: builds Veyra for their own use; wants short, simple, direct explanations and the exact
+  command to paste. Often on Remote Control from a phone: end with the question + choices in text.
+- **Batches**: small fixes/features accumulate on `main`; one version + one `ship.ps1` sends them all.
+- **Helpers**: ≤ 5 Opus subagents (effort high), worktree isolation, non-overlapping scopes; shared contracts
+  written first (headers/specs) when parallel work must fit together (e.g. round 11: `crypto.h`,
+  `collection_adapter.h`, `password_sync_source.h`); each brief repeats the hard rules; review, merge
+  `--no-ff`, resolve doc conflicts keeping both sides' facts; build + test merged `main` before reporting.
+- **Honesty**: say what was not verified (human-only checks, live sites, Mac real-run Keychain). Correct mistakes
+  openly (e.g. a wrong "bookmark bug" diagnosis on 2026-11-26 was retracted after checking the data).
+
+## 10. History (short)
+
+- **Phase 1** (foundation) and **Phase 2 rounds 1–9**: browser shell, tabs/groups/sidebar, Shields, profiles,
+  private windows, palette, new tab page, settings, downloads/history/bookmarks, sleeping tabs, extensions,
+  update system design (ADR-0004), privacy/network audits.
+- **Custom CEF with codecs** built on E: (ADR-0006), branding paks, pinning.
+- **Round 10** (2026-11-25): premium controls, finishes, ambient YouTube sources, recently-closed removal,
+  back/forward history menus, menus close on any click, better groups, security/privacy audit
+  (`docs/audits/2026-11-25-security-privacy.md`), UI sound effects, sticky New tab, group title options, mini PC
+  update feed + `ship.ps1`, 0.1.0 installed, macOS port started over SSH, true fullscreen, tab rename.
+- **Round 11** (2026-11-26): Veyra Sync server (Go) with accounts, sync client engine, collection adapters,
+  built-in password manager, macOS build of all of it; 0.2.0 shipped.
+- **Round 12** (2026-11-26): tabs from other devices + send tab, key rotation, compression, sync-internals,
+  metered connections, password gaps (PSL, shadow DOM, Windows Hello, import guide), Mac input fix, two-step
+  sign-ins, last tab closes the window, flaky simulation fix; 0.2.1 shipped; Mac `.dmg`.
+
+## 11. Troubleshooting notes
+
+- **"Update server not configured"** on an old install: enter `http://100.74.232.97:8787/` once.
+- **Mac app list shows duplicates**: build outputs must live under `~/VeyraBuilds.noindex`; unregister stale paths with
+  `lsregister -u`, re-register `/Applications/Veyra.app` with `lsregister -f -R -trusted`.
+- **Inspecting the owner's state** (when the owner reports a sync problem): server collections
+  `sqlite3 -readonly /mnt/data/veyra-sync/sync.db 'select name, seq, records from collections;'`; PC local DBs
+  with `E:\veyra_wt\tools\sqlite3.exe -readonly`; Mac DBs: copy to `/tmp` first (read-only open fails without
+  the `-shm`). Print counts, not usernames or passwords.
+- **git worktree removal** with a `ui\node_modules` junction: delete only the junction
+  (`[System.IO.Directory]::Delete(path, $false)`), never recursively.
+- **Python isn't installed** (`python` opens the Store stub): use Node or PowerShell for scripts.

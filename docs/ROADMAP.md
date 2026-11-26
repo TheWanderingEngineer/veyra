@@ -1,0 +1,56 @@
+# Veyra roadmap
+
+What's next, in rough priority order, as of 2026-11-26 (version 0.2.1). The owner decides the order; this list
+is the starting point for a new chat. Requirement IDs refer to `requirements.md` / `docs/STATUS.md`. When an
+item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATUS/KNOWN_GAPS.
+
+## Now / next (the owner asked for these or they block daily use)
+
+1. **Mac automatic updates** (UPD-003): so one `ship.ps1` updates both computers. Options: Sparkle 2 (ADR-0004)
+   or Veyra's own updater with a `macos-arm64/` folder in the same signed feed on the mini PC. Needs a Mac build
+   step in the release flow (built on the Mac over SSH, or the owner runs a Mac script) and a stable code signature.
+2. **Stable Mac code signature**: a self-signed or Apple Developer ID identity so the Keychain doesn't ask after
+   every rebuild; notarization (Apple Developer account, $99/year) needed before giving the `.dmg` to friends
+   without Gatekeeper warnings. Owner decision (cost).
+3. **Mac: Chrome-style tabs** (KNOWN_GAPS #14): permission prompts (camera/mic/location), find bar (Cmd+F), print
+   preview, extensions in tabs. Likely a CefBrowserView per tab inside the Views window (ADR-0002 A1).
+4. **Hand checks the owner should do** (never seen by a person yet): Windows Hello / Windows password prompt before
+   showing a saved password; Mac LocalAuthentication prompt; Mac Keychain behavior on the installed app; live
+   Google/Microsoft/Apple/Amazon two-step sign-ins; drag-select, right-click menus and hover on the Mac.
+5. **Tabs from other devices inside the sidebar** (offered 2026-11-26, owner's answer pending): show the other
+   device's tabs under the owner's own tabs instead of only in a separate list.
+
+## Soon
+
+- **Move servers to a rented VPS** when friends get Veyra (memory "server hosting plan"): ~$4–6/month (e.g.
+  Hetzner), domain + HTTPS (Let's Encrypt), firewall, automatic security updates, sync registration in `token`
+  (invite) mode, off-box backups; same Docker stacks; release presets get the new URLs. Until then friends
+  would need the owner's tailnet (restrict them with Tailscale ACLs).
+- **Off-disk backups** of the sync database (today: same disk on the mini PC, decision D6).
+- **Mac codecs** (H.264/AAC): custom CEF build for macOS needs more RAM/disk than the 8 GB Mac — a rented cloud
+  Mac for a day (ADR-0006). Owner decision.
+- **Mac default browser** (ONB-002/003, Launch Services).
+- **Footer "Offline" pill overlaps the logo** at the default sidebar width (seen on Mac; shared UI).
+- **Letter icon** of a renamed tab should come from the page, not the custom name (open issue from round 10).
+- **Web notifications with Veyra's identity on Windows** (KNOWN_GAPS #10): needs an engine rebuild (overnight).
+- **New tab page budget** is at 69.5/70 KB: a "Tabs from other devices" widget there needs a lazy chunk or a budget
+  decision.
+- **Passwords**: two-step sign-ins that change site between steps; "Choose an account" Google flows; HIBP breach
+  check (opt-in, PWD-006); address autofill of Veyra's own (PWD-008; Chromium's is off).
+- **Sync**: devices away > 120 days can resurrect deleted items (documented); "Reset this collection" doesn't
+  push devices already at the head into a resync; CollectAll has no "store unavailable" flag; two rare
+  convergence cases found with 10× simulation seeds (history clock skew, empty "Recovered items" folder);
+  old-epoch leftovers after rotation stay on the server; zstd compressor + metered code not exercised on Mac.
+- **Housekeeping**: remove merged helper worktrees (`.claude\worktrees`) and old build folders in `E:\veyra_wt`
+  (many GB); Mac: old clones `~/veyra-frame`, `~/veyra-audio`, helper clones; mini PC Docker build cache (~6 GB,
+  owner decision); regenerate `server/veyra-sync/syncpb` for SendTab fields 6/7 (`buf generate` in Docker).
+
+## Later (from requirements, not started)
+
+- AI assistant panel (Section 20; providers, page context, safety rules AI-040..046).
+- Veyra Translation (local Bergamot / LLM, Section 21).
+- Reading list, send-tab history, history page sync views.
+- Profiles: open link in another profile (PRF-005), guest window (PRF-006), per-site routing (PRF-008).
+- Passkeys polish (PWD-007), payment card autofill (PWD-009).
+- CI (`.github/workflows/windows.yml` written, never run) and a macOS CI runner.
+- Public Suffix List and Shields list updates on a schedule (the PSL is pinned per release today).
