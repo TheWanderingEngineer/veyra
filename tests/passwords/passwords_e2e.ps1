@@ -32,7 +32,7 @@
 param(
   [string] $ExePath = '',
   [string] $WorkDir = '',
-  [int] $TimeoutSec = 300,
+  [int] $TimeoutSec = 480,
   [string] $ShotDir = '',
   [switch] $Chromium,
   [switch] $KeepProfile
@@ -191,7 +191,7 @@ try {
       if (-not (Test-Path -LiteralPath $p)) { continue }
       $bytes = [System.IO.File]::ReadAllBytes($p)
       $text = [System.Text.Encoding]::ASCII.GetString($bytes)
-      foreach ($secret in @('S3cret-Pass!x', 'N3w-Pass!word9', 'Shad0w-Pass!7', 'Changed-Pass!8', 'Dave-Pass!123')) {
+      foreach ($secret in @('S3cret-Pass!x', 'N3w-Pass!word9', 'Shad0w-Pass!7', 'Changed-Pass!8', 'Dave-Pass!123', 'Dana-Pass!42', 'Erik-Pass!43', 'Blank-Pass!44')) {
         if ($text.Contains($secret)) { Write-Host "FAIL  $f holds a password in the clear"; $ok = $false }
       }
       Write-Host "PASS  ${f}: no plaintext password ($($bytes.Length) bytes)"
@@ -200,7 +200,8 @@ try {
     if (Test-Path -LiteralPath $export) { Write-Host "PASS  export written ($((Get-Item -LiteralPath $export).Length) bytes, removed with the profile)" }
     else { Write-Host "FAIL  no export at $export"; $ok = $false }
     foreach ($name in @('after-sign-in', 'chooser-light', 'chooser-dark', 'settings-light', 'settings-dark',
-        'settings-import-light', 'settings-import-dark', 'import-guide-light', 'import-guide-dark')) {
+        'settings-import-light', 'settings-import-dark', 'import-guide-light', 'import-guide-dark',
+        'ts-offer-save', 'ts-offer-username', 'ts-chooser-identifier')) {
       if (-not $shotsTaken[$name]) { Write-Host "FAIL  no screenshot $name"; $ok = $false }
     }
     $key = Join-Path $profileRoot 'Keystore\item-passwords.vault.Default.dpapi'

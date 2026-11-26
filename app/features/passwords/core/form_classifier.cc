@@ -42,22 +42,57 @@ bool NeverUsername(const FieldInfo& f) {
                            "promo"});
 }
 
+// autocomplete="username" (or "webauthn": passkey-capable username fields).
+bool UsernameToken(const std::string& autocomplete) {
+  return HasToken(autocomplete, "username") || HasToken(autocomplete, "webauthn");
+}
+
+// Whole words of a lowercase label (ASCII letters and digits; anything else separates).
+std::vector<std::string_view> Words(std::string_view l) {
+  std::vector<std::string_view> words;
+  auto alnum = [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'); };
+  for (size_t i = 0; i < l.size();) {
+    while (i < l.size() && !alnum(l[i])) ++i;
+    size_t end = i;
+    while (end < l.size() && alnum(l[end])) ++end;
+    if (end > i) words.push_back(l.substr(i, end - i));
+    i = end;
+  }
+  return words;
+}
+
 }  // namespace
 
 bool IsCandidateType(const std::string& t) { return t == "password" || IsTextLike(t); }
 
-FormRoles ClassifyForm(const std::vector<FieldInfo>& fields) {
+bool IsCandidateField(const std::string& t, const std::string& autocomplete) {
+  return IsCandidateType(t) || (t == "hidden" && HasToken(autocomplete, "username"));
+}
+
+bool IsNextLabel(const std::string& label) {
+  for (std::string_view w : Words(label)) {
+    if (w == "next" || w == "continue" || w == "weiter" || w == "suivant" || w == "siguiente" ||
+        w == "avanti" || w == "volgende" || w == "proceed") {
+      return true;
+    }
+  }
+  return false;
+}
+
+FormRoles ClassifyForm(const std::vector<FieldInfo>& fields, bool next_button) {
   FormRoles r;
   const int n = static_cast<int>(fields.size());
   bool any_visible_password = false;
   for (const FieldInfo& f : fields) {
-    if (!f.disabled && IsPasswordField(f) && f.visible) any_visible_password = true;
+    if (!f.disabled && !f.readonly && IsPasswordField(f) && f.visible) any_visible_password = true;
   }
   std::vector<int> pw;
   for (int i = 0; i < n; ++i) {
     const FieldInfo& f = fields[i];
-    if (f.disabled || !IsPasswordField(f)) continue;
-    if (any_visible_password && !f.visible) continue;
+    if (f.disabled || f.readonly || !IsPasswordField(f)) continue;
+    // A password input the user cannot see: only when none is visible and it holds a value (read at
+    // capture time; while just focused values are empty, so a hidden one never makes a login form).
+    if (!f.visible && (any_visible_password || f.value.empty())) continue;
     pw.push_back(i);
   }
 
@@ -120,19 +155,49 @@ FormRoles ClassifyForm(const std::vector<FieldInfo>& fields) {
     }
   }
 
-  // Username.
-  for (int i = 0; i < n && r.username < 0; ++i) {
-    const FieldInfo& f = fields[i];
-    if (!f.disabled && IsTextLike(f.type) && !IsPasswordField(f) &&
-        HasToken(f.autocomplete, "username")) {
+  // Username: marked by autocomplete, a visible editable one first, else a hidden / read-only one
+  // (type=hidden only with autocomplete="username").
+  for (int pass = 0; pass < 2 && r.username < 0; ++pass) {
+    for (int i = 0; i < n && r.username < 0; ++i) {
+      const FieldInfo& f = fields[i];
+      if (f.disabled || IsPasswordField(f)) continue;
+      const bool hidden_type = f.type == "hidden";
+      if (hidden_type ? !HasToken(f.autocomplete, "username")
+                      : !IsTextLike(f.type) || !UsernameToken(f.autocomplete)) {
+        continue;
+      }
+      const bool hidden = hidden_type || !f.visible || f.readonly;
+      if (hidden != (pass == 1)) continue;
       r.username = i;
+      r.username_hidden = hidden;
     }
   }
   const int first_pw = pw.empty() ? n : pw.front();
+  if ((r.username < 0 || r.username_hidden) && pw.empty()) {
+    // An identifier-first step: the only visible editable text-like input, when it looks like one.
+    int only = -1, count = 0;
+    for (int i = 0; i < n; ++i) {
+      const FieldInfo& f = fields[i];
+      if (f.disabled || f.readonly || !f.visible || !IsTextLike(f.type) || IsPasswordField(f)) continue;
+      ++count;
+      only = i;
+    }
+    if (count == 1 && !NeverUsername(fields[only])) {
+      const FieldInfo& f = fields[only];
+      if (next_button || f.type == "email" || HasToken(f.autocomplete, "email") ||
+          HasToken(f.autocomplete, "tel") ||
+          HintHas(f.hints, {"user", "login", "email", "e-mail", "mail", "account", "logon",
+                            "signin", "sign-in", "identifier", "phone"})) {
+        r.username = only;
+        r.username_hidden = false;
+      }
+    }
+  }
   if (r.username < 0 && !pw.empty()) {
     for (int i = 0; i < first_pw && r.username < 0; ++i) {
       const FieldInfo& f = fields[i];
-      if (!f.disabled && f.visible && IsTextLike(f.type) && HasToken(f.autocomplete, "email")) {
+      if (!f.disabled && !f.readonly && f.visible && IsTextLike(f.type) &&
+          HasToken(f.autocomplete, "email")) {
         r.username = i;
       }
     }
@@ -140,7 +205,8 @@ FormRoles ClassifyForm(const std::vector<FieldInfo>& fields) {
     int preferred = -1;
     for (int i = 0; i < first_pw && r.username < 0; ++i) {
       const FieldInfo& f = fields[i];
-      if (f.disabled || !f.visible || !IsTextLike(f.type) || IsPasswordField(f) || NeverUsername(f)) {
+      if (f.disabled || f.readonly || !f.visible || !IsTextLike(f.type) || IsPasswordField(f) ||
+          NeverUsername(f)) {
         continue;
       }
       fallback = i;
@@ -158,7 +224,8 @@ FormRoles ClassifyForm(const std::vector<FieldInfo>& fields) {
     r.kind = FormKind::kSignup;
   } else if (r.password >= 0) {
     r.kind = FormKind::kLogin;
-  } else if (r.username >= 0) {
+  } else if (r.username >= 0 && !r.username_hidden) {
+    // (A hidden username alone, without a field the user types into, is no sign-in step.)
     r.kind = FormKind::kUsernameOnly;
   }
   return r;
@@ -171,17 +238,8 @@ bool ClickMayCommit(const std::string& tag, const std::string& type, const std::
   }
   if (tag == "input" && type != "submit" && type != "image" && type != "button") return false;
   if (tag == "button" && type == "reset") return false;
-  // Whole words of the label (ASCII letters and digits; anything else separates).
-  std::vector<std::string_view> words;
   const std::string_view l(label);
-  for (size_t i = 0; i < l.size();) {
-    while (i < l.size() && !((l[i] >= 'a' && l[i] <= 'z') || (l[i] >= '0' && l[i] <= '9'))) ++i;
-    size_t end = i;
-    while (end < l.size() && ((l[end] >= 'a' && l[end] <= 'z') || (l[end] >= '0' && l[end] <= '9')))
-      ++end;
-    if (end > i) words.push_back(l.substr(i, end - i));
-    i = end;
-  }
+  const std::vector<std::string_view> words = Words(l);
   auto has = [&](std::string_view w) {
     for (std::string_view x : words) {
       if (x == w) return true;
@@ -223,6 +281,12 @@ const char* FocusRole(const FormRoles& roles, int index) {
     return roles.kind == FormKind::kSignup ? "none" : "login";
   }
   return "none";
+}
+
+const char* FormStep(const FormRoles& roles) {
+  if (roles.kind == FormKind::kUsernameOnly) return "identifier";
+  if (roles.kind == FormKind::kLogin) return "password";
+  return "";
 }
 
 }  // namespace veyra::passwords

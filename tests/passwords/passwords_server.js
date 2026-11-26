@@ -21,6 +21,12 @@
 //                                            click events itself, then removes the form
 //   /pwd/signup.html                         sign-up form: username carol (20,60), new password (20,110),
 //                                            confirmation (20,160), "Create account" (20,200)
+//   /pwd/twostep.html?mode=spa|nav&hidden=0|1&phase=save|fill&user=dana|erik|fay|intruder
+//                                            identifier-first sign-in, page 1: the email (20,60) and "Next"
+//                                            (20,200); spa: page 2 replaces it (pushState), nav: posts to
+//   /pwd/twostep-pw.html?hidden=0|1&phase=...&user=...
+//                                            page 2: the password (20,110), "Sign in" (20,200); hidden=1 with a
+//                                            hidden read-only autocomplete=username copy of the email
 //
 // usage: node passwords_server.js <log> <portfile>
 'use strict';
@@ -195,6 +201,75 @@ const SIGNUP = `<!doctype html><html><head><meta charset="utf-8"><title>signup</
   document.title = 'PWDTEST ready-signup';
 </script></body></html>`;
 
+// Identifier-first sign-ins (Google, Microsoft, Apple, Amazon): page 1 asks only for the email, page 2 only for the
+// password. Same layout as LOGIN: email (20,60), password (20,110), the button (20,200) 160x40.
+const TWO_STEP_USERS = {
+  dana: ['dana@example.test', 'Dana-Pass!42'],
+  erik: ['erik@example.test', 'Erik-Pass!43'],
+  fay: ['fay@example.test', 'Blank-Pass!44'],
+  intruder: ['intruder@example.test', 'Intruder-Pass!45'],
+};
+const TWO_STEP_HEAD = `<meta charset="utf-8"><style>body { margin: 0; font: 14px sans-serif; }
+  #u, #p { position: absolute; left: 20px; width: 200px; height: 30px; } #u { top: 60px; } #p { top: 110px; }
+  #go { position: absolute; left: 20px; top: 200px; width: 160px; height: 40px; }
+  .trap { position: absolute; left: -9999px; top: 0; width: 1px; height: 1px; opacity: 0; }</style>
+<script>
+  const q = new URLSearchParams(location.search);
+  const hidden = q.get('hidden') === '1', phase = q.get('phase') || '';
+  const [email, pw] = (${JSON.stringify(TWO_STEP_USERS)})[q.get('user')] || ['', ''];
+  // Page 2: the password alone, after a hidden read-only copy of the identifier (hidden=1, as Google does) or not.
+  function passwordStep(container, typed) {
+    container.innerHTML = '<form id="f2" method="post" action="/pwd/welcome.html">' +
+      (hidden ? '<input type="email" name="identifier" autocomplete="username" hidden readonly>' : '') +
+      '<input id="p" type="password" name="Passwd" autocomplete="current-password" placeholder="Password">' +
+      '<button id="go" type="submit">Sign in</button></form>';
+    if (hidden) container.querySelector('[name=identifier]').value = typed;
+    const p = document.getElementById('p');
+    p.addEventListener('input', () => { document.title = 'PWDTEST ts-pw-filled p=' + p.value; });
+    p.focus();
+    if (phase === 'save') p.value = pw;
+    document.title = 'PWDTEST ts-pw-ready-' + phase;
+  }
+</script>`;
+
+// /pwd/twostep.html?mode=spa|nav&hidden=0|1&phase=save|fill&user=<name>: page 1, the email and "Next", with a
+// password input the user never sees (aria-hidden, off screen: Google's identifier page has one). spa: "Next"
+// replaces the form by page 2 (history.pushState, no navigation); nav: "Next" posts to /pwd/twostep-pw.html.
+// save: the page fills the email (and on page 2 the password) itself; fill: reports focus and filled values.
+const TWO_STEP = `<!doctype html><html><head><title>twostep</title>${TWO_STEP_HEAD}</head><body><div id="step">
+<form id="f1" onsubmit="return false">
+  <input id="u" type="email" name="identifier" placeholder="Email or phone">
+  <input class="trap" id="trap" type="password" name="hiddenPassword" aria-hidden="true" tabindex="-1">
+  <button id="go" type="button">Next</button>
+</form></div>
+<script>
+  const f1 = document.getElementById('f1'), u = document.getElementById('u'), trap = document.getElementById('trap');
+  const go = document.getElementById('go');
+  if (phase === 'save') u.value = email;
+  u.addEventListener('focus', () => { if (phase === 'fill') document.title = 'PWDTEST ts-id-focused'; });
+  u.addEventListener('input', () => { document.title = 'PWDTEST ts-id-filled u=' + u.value + ' trap=' + trap.value; });
+  if (q.get('mode') === 'nav') {
+    f1.removeAttribute('onsubmit');
+    f1.method = 'post';
+    f1.action = '/pwd/twostep-pw.html?' + new URLSearchParams({ hidden: hidden ? '1' : '0', phase, user: q.get('user') || '' });
+    go.type = 'submit';
+    f1.addEventListener('submit', () => sessionStorage.setItem('pwd-email', u.value));
+  } else {
+    go.addEventListener('click', () => {
+      const typed = u.value;
+      history.pushState({}, '', '/pwd/twostep.html?step=password');
+      passwordStep(document.getElementById('step'), typed);
+    });
+  }
+  document.title = 'PWDTEST ts-id-ready-' + phase;
+</script></body></html>`;
+
+// /pwd/twostep-pw.html?hidden=0|1&phase=save|fill&user=<name>: page 2 on its own (after nav's "Next", or opened
+// directly: a password page without any identifier).
+const TWO_STEP_PW = `<!doctype html><html><head><title>twostep-pw</title>${TWO_STEP_HEAD}</head><body><div id="step"></div>
+<script>passwordStep(document.getElementById('step'), sessionStorage.getItem('pwd-email') || '');</script>
+</body></html>`;
+
 function log(req) {
   const entry = { t: Date.now(), method: req.method, host: req.headers.host || '', path: req.url };
   fs.appendFileSync(logFile, JSON.stringify(entry) + '\n');
@@ -220,6 +295,8 @@ function handler(req, res) {
     if (url.pathname === '/pwd/inner-shadow.html') return send(INNER_SHADOW);
     if (url.pathname === '/pwd/signup.html') return send(SIGNUP);
     if (url.pathname === '/pwd/synthetic.html') return send(SYNTHETIC);
+    if (url.pathname === '/pwd/twostep.html') return send(TWO_STEP);
+    if (url.pathname === '/pwd/twostep-pw.html') return send(TWO_STEP_PW);
     if (url.pathname === '/pwd/api/login' && req.method === 'POST') {
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       return res.end('{"ok":true}');

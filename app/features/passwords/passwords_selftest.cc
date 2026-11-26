@@ -40,6 +40,21 @@
 //   11  passwords.delete then undoDelete brings the login back; undoDelete of a live one is 410.
 //   12  veyra://settings/#passwords in light and dark, its import rows, then the "Import from
 //       another browser" guide (screenshots "settings-*", "settings-import-*", "import-guide-*").
+//   Identifier-first sign-ins (twostep.html: page 1 the email and "Next", with a password input the
+//   user never sees; page 2 the password):
+//   13  SPA (page 2 replaces page 1) without a username on page 2: the offer carries the email
+//       typed on page 1 (dana) -> Save.
+//   14  a real navigation to page 2, which keeps a hidden read-only autocomplete=username copy: erik.
+//   15  an email typed on the other site (localhost) in this tab, then a password page of the site
+//       under test without a username field: the offer has no username (never another site's) ->
+//       Save (a login without a username, as before this fix).
+//   16  that login used with a known identifier (fay, same password): "Update the saved password
+//       ... with username fay@...?" -> Update: a new entry for fay replaces it (password kept).
+//   17  revisit (SPA): a click into the email field -> the chooser (step "identifier", fay
+//       preselected as typed last); picking dana fills the email only (the hidden password input
+//       stays empty); "Next" -> page 2 focuses its password field -> dana's password is filled.
+//   18  the same with a navigation and page 2's hidden username (erik).
+//   19  a pick on the email field, then a page with a login form in a cross-site frame: refused.
 // Screenshots: "PWDTEST shot <name>" in the debug log; the script takes them (PrintWindow of this
 // test's own window) while the test waits.
 // ":chromium" instead turns Chromium's password manager back on (credentials_enable_service
@@ -56,6 +71,7 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -95,6 +111,9 @@ struct PasswordsFeature::Test {
   bool clipboard_sensitive = false;
   uint64_t clipboard_seq = 0;
   int polls = 0;
+  // Steps 13..19 (identifier-first sign-ins): which one runs ("" before them).
+  std::string ts_step;
+  std::set<std::string> ts_shots;
   bool ok = true;
   bool done = false;
 };
@@ -244,7 +263,7 @@ void PasswordsFeature::TestStart() {
         f->test_->ok = false;
         f->TestFinish();
       },
-      240000);
+      420000);
 }
 
 // Drives the test: called with an empty TabInfo for the start poll, then on every title change.
@@ -319,6 +338,7 @@ void PasswordsFeature::TestOnTitle(const TabInfo& info) {
   t.await.clear();
   t.tab_id = info.tab_id;
   LOG(WARNING) << "PWDTEST page: " << title;
+  if (!t.ts_step.empty()) return TestTwoStep(title);
 
   // ---- 1, 3: the page filled the form itself; a real click on "Sign in" submits it.
   if (title.rfind("PWDTEST ready-save", 0) == 0 || title.rfind("PWDTEST ready-update", 0) == 0) {
@@ -676,6 +696,8 @@ void PasswordsFeature::TestOnOffer() {
              offer_->origin == t.a && offer_->username == "bob" && offer_->update_id.empty() &&
                  offer_->password == kShadowPassword,
              offer_->origin + " " + offer_->username);
+  } else if (phase.rfind("ts-", 0) == 0) {
+    return TestTwoStepOffer(phase);
   } else if (phase == "generated") {
     PW_CHECK("offer-generated",
              offer_->origin == t.a && offer_->username == "carol" && offer_->update_id.empty() &&
@@ -1022,7 +1044,8 @@ void PasswordsFeature::TestSettingsShots() {
             js(what.substr(3));
           } else {
             *run = nullptr;  // Breaks the cycle.
-            return f->TestFinish();
+            f->host_->Prefs().Set("appearance.theme", std::string("light"));
+            return f->TestTwoStepStart();
           }
           (*run)(i + 1);
         },
@@ -1030,6 +1053,285 @@ void PasswordsFeature::TestSettingsShots() {
   };
   (*run)(0);
 }
+// ---- 13..19: identifier-first sign-ins (twostep.html: page 1 the email + "Next", page 2 the password).
+namespace {
+constexpr char kDana[] = "dana@example.test";
+constexpr char kDanaPassword[] = "Dana-Pass!42";
+constexpr char kErik[] = "erik@example.test";
+constexpr char kErikPassword[] = "Erik-Pass!43";
+constexpr char kFay[] = "fay@example.test";
+constexpr char kBlankPassword[] = "Blank-Pass!44";  // Saved without a username, then fay's.
+}  // namespace
+
+void PasswordsFeature::TestTwoStepStart() {
+  Test& t = *test_;
+  // 13: SPA (page 2 replaces page 1, no navigation), no username on page 2 -> saved as dana.
+  t.ts_step = "dana";
+  t.offer_phase = "ts-dana";
+  t.await = "PWDTEST ts-id-ready-save";
+  host_->OpenUrl(t.a + "/pwd/twostep.html?mode=spa&hidden=0&phase=save&user=dana",
+                 OpenDisposition::kCurrentTab, t.tab_id);
+}
+
+void PasswordsFeature::TestTwoStep(const std::string& title) {
+  Test& t = *test_;
+  std::shared_ptr<Shared> shared = shared_;
+  auto click = [shared](int x, int y, int delay_ms) {
+    Later(
+        [shared, x, y] {
+          PW_FEATURE(f);
+          auto it = f->tabs_.find(f->test_->tab_id);
+          Click(it == f->tabs_.end() ? nullptr : it->second.browser, x, y);
+        },
+        delay_ms);
+  };
+  auto command = [this](const std::string& cmd, CefRefPtr<CefDictionaryValue> args,
+                        TestCallback::Done done) {
+    BridgeRequest request;
+    request.cmd = cmd;
+    request.args = args ? args : CefDictionaryValue::Create();
+    request.page_host = "ui";
+    HandleCommand(request, new TestCallback(std::move(done)));
+  };
+  const std::string user = t.ts_step == "fill-nav" ? kErik : kDana;
+  const std::string password = t.ts_step == "fill-nav" ? kErikPassword : kDanaPassword;
+
+  if (title == "PWDTEST ts-id-ready-save") {
+    t.await = "PWDTEST ts-pw-ready-save";
+    click(100, 220, 300);  // "Next" (the page filled the email).
+    return;
+  }
+  if (title == "PWDTEST ts-pw-ready-save") {
+    if (t.ts_step == "intruder") {
+      // 15: another site's identifier is the newest in this tab now; a password page of the site
+      // under test without a username field must not get it -> saved without a username.
+      t.ts_step = "blank";
+      t.offer_phase = "ts-blank";
+      t.await = "PWDTEST ts-pw-ready-save";
+      host_->OpenUrl(t.a + "/pwd/twostep-pw.html?hidden=0&phase=save&user=fay",
+                     OpenDisposition::kCurrentTab, t.tab_id);
+      return;
+    }
+    click(100, 220, 300);  // "Sign in": posts, navigates -> the offer (TestTwoStepOffer).
+    return;
+  }
+  // ---- 17..19: revisit: the chooser on the email field fills the email only, the password step
+  // gets the password after that pick.
+  if (title == "PWDTEST ts-id-ready-fill") {
+    t.await = "PWDTEST ts-id-focused";
+    click(60, 75, 300);  // Into the email field.
+    return;
+  }
+  if (title == "PWDTEST ts-id-focused") {
+    const bool shot = t.ts_step == "fill-spa";
+    if (shot) {
+      // The chooser the email field opened (its note: the password follows on the next step).
+      Later([] { LOG(WARNING) << "PWDTEST shot ts-chooser-identifier"; }, 1200);
+    }
+    Later(
+        [shared, command, user] {
+          PW_FEATURE(f);
+          Test& t = *f->test_;
+          CefRefPtr<CefDictionaryValue> args = CefDictionaryValue::Create();
+          args->SetInt("tabId", t.tab_id);
+          command("passwords.forTab", args,
+                  [shared, command, user](bool ok, int, CefRefPtr<CefDictionaryValue> d) {
+                    PW_FEATURE(f);
+                    Test& t = *f->test_;
+                    CefRefPtr<CefListValue> accounts = d ? d->GetList("accounts") : nullptr;
+                    bool has = false;
+                    for (size_t i = 0; accounts && i < accounts->GetSize(); ++i) {
+                      has = has || Str(accounts->GetDictionary(i), "id") == t.ids[user];
+                    }
+                    PW_CHECK_F(f, "ts-" + t.ts_step + "-chooser-on-identifier",
+                               ok && Str(d, "field") == "login" && Str(d, "step") == "identifier" && has,
+                               Str(d, "field") + " step=" + Str(d, "step") +
+                                   " accounts=" + std::to_string(accounts ? accounts->GetSize() : 0));
+                    if (t.ts_step == "fill-spa") {
+                      // fay was typed on the identifier step of this site in this tab last.
+                      PW_CHECK_F(f, "ts-chooser-preselects-typed-identifier",
+                                 Str(d, "preselect") == t.ids[kFay], Str(d, "preselect"));
+                    }
+                    CefRefPtr<CefDictionaryValue> fill = CefDictionaryValue::Create();
+                    fill->SetInt("tabId", t.tab_id);
+                    fill->SetString("id", t.ids[user]);
+                    t.await = "PWDTEST ts-id-filled";
+                    command("passwords.fill", fill,
+                            [shared](bool ok, int code, CefRefPtr<CefDictionaryValue>) {
+                              PW_FEATURE(f);
+                              PW_CHECK_F(f, "ts-" + f->test_->ts_step + "-identifier-fill-accepted", ok,
+                                         std::to_string(code));
+                            });
+                  });
+        },
+        shot ? 1200 + kShotPauseMs : 400);
+    return;
+  }
+  if (title.rfind("PWDTEST ts-id-filled", 0) == 0) {
+    // The email only; the page's hidden password input got nothing.
+    PW_CHECK("ts-" + t.ts_step + "-identifier-only-filled",
+             title == "PWDTEST ts-id-filled u=" + user + " trap=", title);
+    if (t.ts_step == "frame") {
+      // 19: with that pick held, a login form in a cross-site frame is still refused.
+      t.refused_mark = test_refused_frame_messages_;
+      t.await = "PWDTEST frame-ready";
+      host_->OpenUrl(t.a + "/pwd/frame.html", OpenDisposition::kCurrentTab, t.tab_id);
+      return;
+    }
+    t.await = "PWDTEST ts-pw-filled";
+    click(100, 220, 600);  // "Next": page 2 focuses its password field.
+    return;
+  }
+  if (title.rfind("PWDTEST ts-pw-filled", 0) == 0) {
+    PW_CHECK("ts-" + t.ts_step + "-password-step-filled-after-pick",
+             title == "PWDTEST ts-pw-filled p=" + password, title);
+    if (t.ts_step == "fill-spa") {
+      // 18: the same with a real navigation to page 2 and its hidden username (never written).
+      t.ts_step = "fill-nav";
+      t.await = "PWDTEST ts-id-ready-fill";
+      host_->OpenUrl(t.a + "/pwd/twostep.html?mode=nav&hidden=1&phase=fill&user=erik",
+                     OpenDisposition::kCurrentTab, t.tab_id);
+    } else {
+      t.ts_step = "frame";
+      t.await = "PWDTEST ts-id-ready-fill";
+      host_->OpenUrl(t.a + "/pwd/twostep.html?mode=spa&hidden=0&phase=fill&user=dana",
+                     OpenDisposition::kCurrentTab, t.tab_id);
+    }
+    return;
+  }
+  if (title.rfind("PWDTEST frame-ready", 0) == 0 && t.ts_step == "frame") {
+    click(60, 85, 300);  // The cross-site frame's username field.
+    Later(
+        [shared, command] {
+          PW_FEATURE(f);
+          Test& t = *f->test_;
+          PW_CHECK_F(f, "ts-cross-site-frame-refused-after-pick",
+                     f->test_refused_frame_messages_ > t.refused_mark &&
+                         t.last_title.rfind("PWDTEST frame-filled", 0) != 0,
+                     std::to_string(f->test_refused_frame_messages_ - t.refused_mark) + " " +
+                         t.last_title);
+          CefRefPtr<CefDictionaryValue> args = CefDictionaryValue::Create();
+          args->SetInt("tabId", t.tab_id);
+          command("passwords.forTab", args, [shared](bool ok, int, CefRefPtr<CefDictionaryValue> d) {
+            PW_FEATURE(f);
+            PW_CHECK_F(f, "ts-cross-site-frame-no-field", ok && Str(d, "field") == "none", Str(d, "field"));
+            f->TestFinish();
+          });
+        },
+        2000);
+    return;
+  }
+  LOG(WARNING) << "PWDTEST two-step: unhandled " << title;
+}
+
+// An offer of steps 13..16: check it, press its button, then the vault.
+void PasswordsFeature::TestTwoStepOffer(const std::string& phase) {
+  Test& t = *test_;
+  std::shared_ptr<Shared> shared = shared_;
+  // Screenshots of the notice bar: the save question with the email, the username update.
+  const std::string shot = phase == "ts-dana" ? "ts-offer-save" : phase == "ts-fay" ? "ts-offer-username" : "";
+  if (!shot.empty() && t.ts_shots.insert(shot).second) {
+    LOG(WARNING) << "PWDTEST shot " << shot;
+    Later(
+        [shared, phase] {
+          PW_FEATURE(f);
+          if (f->offer_) f->TestTwoStepOffer(phase);
+        },
+        kShotPauseMs);
+    return;
+  }
+  const Offer& o = *offer_;
+  if (phase == "ts-dana") {
+    PW_CHECK("ts-spa-capture-with-identifier",
+             o.origin == t.a && o.username == kDana && o.update_id.empty() && o.rename_id.empty() &&
+                 o.password == kDanaPassword,
+             o.origin + " " + o.username);
+  } else if (phase == "ts-erik") {
+    PW_CHECK("ts-nav-hidden-username-capture",
+             o.origin == t.a && o.username == kErik && o.update_id.empty() && o.rename_id.empty() &&
+                 o.password == kErikPassword,
+             o.origin + " " + o.username);
+  } else if (phase == "ts-blank") {
+    PW_CHECK("ts-other-site-identifier-not-attached",
+             o.origin == t.a && o.username.empty() && o.update_id.empty() && o.rename_id.empty() &&
+                 o.password == kBlankPassword,
+             o.origin + " [" + o.username + "]");
+  } else if (phase == "ts-fay") {
+    PW_CHECK("ts-offer-username-for-blank-entry",
+             o.origin == t.a && o.username == kFay && !t.ids[""].empty() && o.rename_id == t.ids[""] &&
+                 o.update_id.empty() && o.password == kBlankPassword,
+             o.username + " rename=" + o.rename_id);
+  }
+  AcceptOffer();
+  auto command = [this](const std::string& cmd, CefRefPtr<CefDictionaryValue> args,
+                        TestCallback::Done done) {
+    BridgeRequest request;
+    request.cmd = cmd;
+    request.args = args ? args : CefDictionaryValue::Create();
+    request.page_host = "settings";
+    HandleCommand(request, new TestCallback(std::move(done)));
+  };
+  Later(
+      [shared, phase, command] {
+        PW_FEATURE(f);
+        command("passwords.list", nullptr, [shared, phase, command](bool ok, int, CefRefPtr<CefDictionaryValue> d) {
+          PW_FEATURE(f);
+          Test& t = *f->test_;
+          CefRefPtr<CefListValue> entries = d ? d->GetList("entries") : nullptr;
+          bool blank_listed = false;
+          t.ids.erase("");
+          for (size_t i = 0; entries && i < entries->GetSize(); ++i) {
+            CefRefPtr<CefDictionaryValue> x = entries->GetDictionary(i);
+            if (Str(x, "origin") != t.a) continue;
+            t.ids[Str(x, "username")] = Str(x, "id");
+            if (Str(x, "username").empty()) blank_listed = true;
+          }
+          auto open = [f](const std::string& url) {
+            f->host_->OpenUrl(url, OpenDisposition::kCurrentTab, f->test_->tab_id);
+          };
+          if (phase == "ts-dana") {
+            PW_CHECK_F(f, "ts-dana-listed", ok && !t.ids[kDana].empty(), "");
+            // 14: a real navigation to page 2, which keeps a hidden read-only copy of the email.
+            t.ts_step = "erik";
+            t.offer_phase = "ts-erik";
+            t.await = "PWDTEST ts-id-ready-save";
+            open(t.a + "/pwd/twostep.html?mode=nav&hidden=1&phase=save&user=erik");
+          } else if (phase == "ts-erik") {
+            PW_CHECK_F(f, "ts-erik-listed", ok && !t.ids[kErik].empty(), "");
+            // 15: an identifier typed on the other site (localhost), then (TestTwoStep) a password
+            // page of this one.
+            t.ts_step = "intruder";
+            t.await = "PWDTEST ts-id-ready-save";
+            open(t.b + "/pwd/twostep.html?mode=spa&hidden=0&phase=save&user=intruder");
+          } else if (phase == "ts-blank") {
+            PW_CHECK_F(f, "ts-blank-listed", ok && blank_listed, "");
+            // 16: the saved login without a username is used with a known identifier: Veyra offers
+            // to give it that username (a new entry replaces it, keeping its password and history).
+            t.ts_step = "fay";
+            t.offer_phase = "ts-fay";
+            t.await = "PWDTEST ts-id-ready-save";
+            open(t.a + "/pwd/twostep.html?mode=spa&hidden=0&phase=save&user=fay");
+          } else {
+            PW_CHECK_F(f, "ts-blank-entry-renamed", ok && !blank_listed && !t.ids[kFay].empty(), "");
+            CefRefPtr<CefDictionaryValue> args = CefDictionaryValue::Create();
+            args->SetString("id", t.ids[kFay]);
+            command("passwords.reveal", args, [shared](bool ok, int code, CefRefPtr<CefDictionaryValue> r) {
+              PW_FEATURE(f);
+              Test& t = *f->test_;
+              PW_CHECK_F(f, "ts-renamed-keeps-password", ok && Str(r, "password") == kBlankPassword,
+                         std::to_string(code));
+              // 17: revisit, SPA.
+              t.ts_step = "fill-spa";
+              t.await = "PWDTEST ts-id-ready-fill";
+              f->host_->OpenUrl(t.a + "/pwd/twostep.html?mode=spa&hidden=0&phase=fill&user=dana",
+                                OpenDisposition::kCurrentTab, t.tab_id);
+            });
+          }
+        });
+      },
+      700);
+}
+
 void PasswordsFeature::TestFinish() {
   if (!test_ || test_->done) return;
   test_->done = true;

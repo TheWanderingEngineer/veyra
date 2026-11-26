@@ -11,7 +11,8 @@
 // (veyra.pwd.fill) only after the user picked it in Veyra's own UI, and the watch puts it into the
 // login form of the field focused last in that frame, then forgets it.
 //
-// What it reports: the role of a focused field (login / new password / none), credentials typed
+// What it reports: the role of a focused field (login / new password / none) and its form's
+// sign-in step (an identifier-only first step gets only the username filled), credentials typed
 // into a form when it is submitted (submit event; a click that may be the sign-in or Enter in a
 // password form: "pending", then "gone" when the password field disappears afterwards, as with
 // sign-ins done by fetch/XHR), and whether a loaded document shows a password field (a failed

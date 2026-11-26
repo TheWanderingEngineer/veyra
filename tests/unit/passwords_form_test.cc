@@ -66,18 +66,25 @@ std::vector<FieldInfo> Fields(const std::string& html) {
     FieldInfo f;
     f.type = Lower(a.count("type") ? a["type"] : "text");
     if (f.type == "text") f.type = "text";
-    if (!IsCandidateType(f.type)) continue;  // hidden, checkbox, submit: the watch skips them too.
     f.autocomplete = Lower(a["autocomplete"]);
+    // checkbox, submit, hidden (unless autocomplete=username): the watch skips them too.
+    if (!IsCandidateField(f.type, f.autocomplete)) continue;
     f.hints = Lower(a["name"] + " " + a["id"] + " " + a["placeholder"] + " " + a["aria-label"]);
-    f.visible = Lower(a["style"]).find("display:none") == std::string::npos;
-    f.disabled = a.count("disabled") > 0 || a.count("readonly") > 0;
+    const std::string style = Lower(a["style"]);
+    f.visible = f.type != "hidden" && a.count("hidden") == 0 &&
+                style.find("display:none") == std::string::npos &&
+                style.find("opacity:0") == std::string::npos && Lower(a["aria-hidden"]) != "true";
+    f.disabled = a.count("disabled") > 0;
+    f.readonly = a.count("readonly") > 0;
     if (f.type == "password") f.value = a["value"];
     out.push_back(f);
   }
   return out;
 }
 
-FormRoles Classify(const std::string& html) { return ClassifyForm(Fields(html)); }
+FormRoles Classify(const std::string& html, bool next_button = false) {
+  return ClassifyForm(Fields(html), next_button);
+}
 
 }  // namespace
 
@@ -232,4 +239,92 @@ TEST(PasswordsForm, ClickMayCommit) {
   // Whole words only.
   EXPECT_TRUE(ClickMayCommit("button", "submit", "showcase login"));
   EXPECT_TRUE(ClickMayCommit("button", "submit", "sign in to backend"));
+}
+
+// Identifier-first sign-ins (Google, Microsoft, Apple, Amazon): the first page asks only for the
+// email or phone, the second only for the password.
+TEST(PasswordsForm, IdentifierStepWithHiddenPasswordTrap) {
+  // Google's identifier page keeps a password input the user never sees: not a password form.
+  const FormRoles r = Classify(R"(<input type=email name=identifier id=identifierId
+      autocomplete="username webauthn">
+      <input type=password name=hiddenPassword aria-hidden="true" tabindex="-1">)");
+  EXPECT_EQ(r.kind, FormKind::kUsernameOnly);
+  EXPECT_EQ(r.username, 0);
+  EXPECT_FALSE(r.username_hidden);
+  EXPECT_EQ(r.password, -1);
+  EXPECT_STREQ(FocusRole(r, 0), "login");
+  EXPECT_STREQ(FormStep(r), "identifier");
+  // A hidden password input holding a value at capture time (a site copying the password) counts.
+  const FormRoles copied = Classify(R"(<input name=user autocomplete=username>
+      <input type=password name=pw style="display:none" value="Typed-Pass!1">)");
+  EXPECT_EQ(copied.kind, FormKind::kLogin);
+  EXPECT_EQ(copied.password, 1);
+}
+
+TEST(PasswordsForm, IdentifierStepWithoutAutocomplete) {
+  // type=email alone.
+  EXPECT_EQ(Classify(R"(<input type=email name=loginfmt>)").kind, FormKind::kUsernameOnly);
+  // Username / email / phone hints, autocomplete tel.
+  EXPECT_EQ(Classify(R"(<input name="ap_email_or_phone" placeholder="Email or mobile phone number">)").kind,
+            FormKind::kUsernameOnly);
+  EXPECT_EQ(Classify(R"(<input type=tel name=mobile autocomplete=tel>)").kind, FormKind::kUsernameOnly);
+  // A lone field with nothing username-like: only with a Next / Continue button.
+  EXPECT_EQ(Classify(R"(<input name=q1>)").kind, FormKind::kNone);
+  const FormRoles next = Classify(R"(<input name=q1>)", /*next_button=*/true);
+  EXPECT_EQ(next.kind, FormKind::kUsernameOnly);
+  EXPECT_EQ(next.username, 0);
+  // Never a captcha or one-time-code field, even with a Next button.
+  EXPECT_EQ(Classify(R"(<input name=captcha_answer>)", true).kind, FormKind::kNone);
+  EXPECT_EQ(Classify(R"(<input name=code autocomplete=one-time-code>)", true).kind, FormKind::kNone);
+  // Several visible text fields without autocomplete: an ordinary form, not a sign-in step.
+  EXPECT_EQ(Classify(R"(<input type=email name=email><input name=name>)", true).kind, FormKind::kNone);
+  // A read-only lone field is no step either.
+  EXPECT_EQ(Classify(R"(<input type=email name=email readonly>)").kind, FormKind::kNone);
+}
+
+TEST(PasswordsForm, PasswordStepWithHiddenUsername) {
+  // Google's password page: the identifier kept in a hidden, read-only input marked username.
+  const FormRoles r = Classify(R"(<input type=email name=identifier autocomplete=username hidden readonly
+      value="you@example.com"><input type=password name=Passwd autocomplete=current-password>)");
+  EXPECT_EQ(r.kind, FormKind::kLogin);
+  EXPECT_EQ(r.username, 0);
+  EXPECT_TRUE(r.username_hidden);  // Read at capture, never filled.
+  EXPECT_EQ(r.password, 1);
+  EXPECT_STREQ(FormStep(r), "password");
+  // type=hidden with autocomplete=username.
+  const FormRoles h = Classify(R"(<input type=hidden name=user autocomplete=username value=me>
+      <input type=password name=p>)");
+  EXPECT_EQ(h.kind, FormKind::kLogin);
+  EXPECT_EQ(h.username, 0);
+  EXPECT_TRUE(h.username_hidden);
+  // Other hidden inputs are no candidates at all.
+  EXPECT_EQ(Classify(R"(<input type=hidden name=csrf value=x><input type=password name=p>)").password, 0);
+  // A visible username marked username wins over the hidden copy.
+  const FormRoles both = Classify(R"(<input type=hidden autocomplete=username name=u0>
+      <input name=u1 autocomplete=username><input type=password name=p>)");
+  EXPECT_EQ(both.username, 1);
+  EXPECT_FALSE(both.username_hidden);
+  // A hidden username alone is no sign-in step.
+  EXPECT_EQ(Classify(R"(<input type=hidden autocomplete=username name=u value=me>)").kind, FormKind::kNone);
+  // No username at all on a password-only page.
+  const FormRoles none = Classify(R"(<input type=password name=Passwd autocomplete=current-password>)");
+  EXPECT_EQ(none.kind, FormKind::kLogin);
+  EXPECT_EQ(none.username, -1);
+}
+
+TEST(PasswordsForm, ReadonlyFieldsIgnored) {
+  // Read-only inputs are not typed into: neither the username (unless marked) nor a password.
+  const FormRoles r = Classify(R"(<input name=user readonly><input name=login><input type=password name=p>)");
+  EXPECT_EQ(r.username, 1);
+  EXPECT_EQ(Classify(R"(<input name=user><input type=password name=p readonly>)").password, -1);
+}
+
+TEST(PasswordsForm, NextLabel) {
+  EXPECT_TRUE(IsNextLabel("next"));
+  EXPECT_TRUE(IsNextLabel("  continue "));
+  EXPECT_TRUE(IsNextLabel("identifiernext next"));
+  EXPECT_TRUE(IsNextLabel("weiter"));
+  EXPECT_FALSE(IsNextLabel("sign in"));
+  EXPECT_FALSE(IsNextLabel("nextpage"));  // Whole words only.
+  EXPECT_FALSE(IsNextLabel(""));
 }

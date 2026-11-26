@@ -1,0 +1,15 @@
+Changes
+- Passwords: two-step sign-ins (Google, Microsoft, Apple, Amazon: the email first, the password on the next page)
+  now save the email with the password ("Save password for you@gmail.com on accounts.google.com?"). On the
+  email page the key button's chooser fills in the email; the password follows on the password page. A
+  password saved earlier without a username is offered its username the next time you sign in with it.
+
+Security fixes
+- None.
+
+Known gaps
+- Passwords: a two-step sign-in that moves to another site or another tab between the email and the password
+  page still saves the password without a username (edit it in Settings -> Passwords). See docs/KNOWN_GAPS.md.
+
+Status changes
+- Built-in password manager: In Progress (two-step sign-ins on Windows and macOS).
