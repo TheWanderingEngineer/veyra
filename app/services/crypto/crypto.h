@@ -44,7 +44,7 @@ void Wipe(std::string& s);
 // "passwords.vault.<profile dir>". Items belong to the current OS user only.
 
 // Where the Windows implementation keeps its files; set once at startup (the user data directory).
-// Ignored on macOS.
+// macOS uses it only for the test keystore of test builds (keystore_mac.mm).
 void SetKeystoreRoot(const std::string& utf8_dir);
 
 bool KeystorePut(std::string_view name, const Bytes& secret);

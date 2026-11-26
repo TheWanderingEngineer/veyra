@@ -13,16 +13,19 @@
        options of a separate binary), each line naming a test switch ("veyra-...-test", "veyra-test-...",
        "veyra-...-demo" and the helpers listed in $helperSwitches) or including a test-only header sits inside an
        "#if VEYRA_TEST_HOOKS" block ("#if VEYRA_UPDATE_TEST_HOOKS" for the update test switches).
-  2. Binary (with -BinDir): reads veyra.dll and looks for every test switch name found in the sources (NUL-
-     terminated, as the compiler stores string literals). A build without test hooks must contain none; a build
-     with them must contain the self-test switches (proves the scan finds them). Whether the build has test hooks
-     is read from <preset dir>\CMakeCache.txt (VEYRA_TEST_HOOKS); -TestHooks On|Off overrides that.
+  2. Binary (with -BinDir): reads veyra.dll (macOS: Veyra.app/Contents/MacOS/Veyra, which holds the core) and looks
+     for every test switch name found in the sources (NUL-terminated, as the compiler stores string literals). A
+     build without test hooks must contain none; a build with them must contain the self-test switches (proves the
+     scan finds them; on macOS also veyra-test-file-keystore, the test keystore that keeps test runs out of the login
+     keychain). Whether the build has test hooks is read from <preset dir>\CMakeCache.txt (VEYRA_TEST_HOOKS);
+     -TestHooks On|Off overrides that (needed for a Mac bundle copied without its build folder).
   Exit code: 0 = pass, 1 = fail.
 
 .EXAMPLE
   ./tests/security/check_test_code.ps1                                            # sources only
   ./tests/security/check_test_code.ps1 -BinDir out\win-x64-release\app\Release    # + release binary: none
   ./tests/security/check_test_code.ps1 -BinDir out\win-x64-dev\app\Release        # + dev binary: present
+  ./tests/security/check_test_code.ps1 -BinDir <copy of out/mac-arm64-release/app/Release> -TestHooks Off
 #>
 [CmdletBinding()]
 param(
@@ -128,7 +131,12 @@ Write-Host ("Sources: {0} files, {1} test-switch / test-header lines checked, {2
 if ($BinDir) {
   if (-not [System.IO.Path]::IsPathRooted($BinDir)) { $BinDir = Join-Path $Root $BinDir }
   $dll = Join-Path $BinDir 'veyra.dll'
-  if (-not (Test-Path -LiteralPath $dll)) { throw "veyra.dll not found in $BinDir" }
+  $mac = $false
+  if (-not (Test-Path -LiteralPath $dll)) {
+    $dll = Join-Path $BinDir 'Veyra.app/Contents/MacOS/Veyra'
+    $mac = $true
+  }
+  if (-not (Test-Path -LiteralPath $dll)) { throw "veyra.dll (or Veyra.app/Contents/MacOS/Veyra) not found in $BinDir" }
   if ($TestHooks -eq 'Auto') {
     $cache = Join-Path (Split-Path -Parent (Split-Path -Parent (Resolve-Path -LiteralPath $BinDir).ProviderPath)) 'CMakeCache.txt'
     if (-not (Test-Path -LiteralPath $cache)) { throw "Cannot tell whether the build has test hooks ($cache missing); pass -TestHooks On|Off" }
@@ -145,7 +153,9 @@ if ($BinDir) {
     if ($found.Count -eq 0) { Write-Host ("PASS  veyra.dll contains none of the {0} test switch names" -f $names.Count) }
   } else {
     # The core self-tests must be found, or the scan itself is broken.
-    foreach ($name in @('veyra-self-test', 'veyra-private-test', 'veyra-test-fixtures', 'veyra-window-test', 'veyra-download-dir')) {
+    $required = @('veyra-self-test', 'veyra-private-test', 'veyra-test-fixtures', 'veyra-window-test', 'veyra-download-dir')
+    if ($mac) { $required += 'veyra-test-file-keystore' }  # app/services/crypto/keystore_mac.mm
+    foreach ($name in $required) {
       if ($found -notcontains $name) { Add-Failure "test build veyra.dll lacks '$name' (scan broken or test code missing)" }
     }
     Write-Host ("INFO  test build: {0} of {1} test switch names present" -f $found.Count, $names.Count)
