@@ -26,6 +26,7 @@ class World {
  public:
   explicit World(int n, std::vector<int64_t> skews = {}) {
     SeedIdsForTesting(12345);
+    server.set_clock(&now);
     for (int i = 0; i < n; ++i) {
       const int64_t skew = i < static_cast<int>(skews.size()) ? skews[static_cast<size_t>(i)] : 0;
       devices.push_back(std::make_unique<Device>(i, &server, &now, skew));
@@ -41,15 +42,19 @@ class World {
   std::vector<std::unique_ptr<Device>> devices;
 };
 
+// New nodes get a GUID from the seeded ID generator (SeedIdsForTesting) instead of the store's own
+// random one, so every run of a test uploads in the same order (reproducible).
 int64_t AddUrl(Device& d, int64_t parent, const std::string& title, const std::string& url, int index = -1) {
   int64_t id = 0;
   EXPECT_EQ(d.Bookmarks().AddBookmark(parent, index, title, url, &id), Status::kOk);
+  EXPECT_EQ(d.Bookmarks().SetSyncIdentity(id, NewBookmarkGuid(), 0), Status::kOk);
   d.BookmarksChanged();
   return id;
 }
 int64_t AddFolder(Device& d, int64_t parent, const std::string& title) {
   int64_t id = 0;
   EXPECT_EQ(d.Bookmarks().AddFolder(parent, -1, title, &id), Status::kOk);
+  EXPECT_EQ(d.Bookmarks().SetSyncIdentity(id, NewBookmarkGuid(), 0), Status::kOk);
   d.BookmarksChanged();
   return id;
 }
@@ -204,6 +209,32 @@ TEST(SyncBookmarks, ReorderUploadsOnlyTheMovedNode) {
   EXPECT_EQ(w[1].Bookmarks().Children(bookmarks::kBookmarksBarId).front().title, "B5");
 }
 
+TEST(SyncBookmarks, UnavailableDatabaseIsRetriedLater) {
+  World w(2);
+  ASSERT_TRUE(w.Settle());
+  const int64_t b = AddUrl(w[0], bookmarks::kBookmarksBarId, "Page", "https://page.test/");
+  const std::string guid = GuidOf(w[0], b);
+  w[0].SyncAll();
+  w[1].bookmark_access().available = false;
+  const uint64_t seq = w[1].last_seq("bookmarks");
+  w[1].Sync("bookmarks");
+  w[1].Sync("bookmarks");
+  EXPECT_EQ(w[1].not_applied, 2);
+  EXPECT_EQ(w[1].last_seq("bookmarks"), seq);  // the cursor did not move
+  EXPECT_FALSE(ByGuid(w[1], guid));
+  // Meanwhile the bookmark is edited.
+  w.Tick(1000);
+  EXPECT_EQ(w[0].Bookmarks().Update(b, std::string("Edited"), std::nullopt), Status::kOk);
+  w[0].BookmarksChanged();
+  w[0].SyncAll();
+  w[1].bookmark_access().available = true;
+  ASSERT_TRUE(w.Settle());
+  ASSERT_TRUE(ByGuid(w[1], guid));
+  EXPECT_EQ(ByGuid(w[1], guid)->title, "Edited");
+  EXPECT_EQ(BookmarkTreeText(w[0]), BookmarkTreeText(w[1]));
+  EXPECT_EQ(w[1].missing_done, 0);
+}
+
 // ------------------------------------------------------------------ history
 
 std::multiset<std::pair<std::string, int64_t>> Visits(Device& d) {
@@ -273,6 +304,112 @@ TEST(SyncHistory, TimeRangeAndClearAll) {
   ASSERT_TRUE(w.Settle());
   EXPECT_TRUE(Visits(w[1]).empty());
   for (const auto& [id, r] : w.server.Records("history")) EXPECT_TRUE(r.deleted) << id;
+}
+
+// Keys of the stored delete rules (rule IDs, or "c..." content keys of old-format rules).
+std::vector<std::string> RuleKeys(Device& d) {
+  std::vector<std::string> out;
+  auto s = d.history_db().Prepare("SELECT rule_id FROM sync_rules ORDER BY rule_id;");
+  while (s && s->Step()) out.push_back(s->ColumnText(0));
+  return out;
+}
+
+TEST(SyncHistory, NewDeleteRulesCarryTheirRuleId) {
+  World w(2);
+  const std::string url = "https://site.test/page";
+  w[0].History().RecordVisit(url, history::Transition::kLink, w.now);
+  w[0].HistoryChanged();
+  ASSERT_TRUE(w.Settle());
+  ASSERT_EQ(Visits(w[1]).size(), 1u);
+  w.Tick(1000);
+  ASSERT_TRUE(w[0].History().DeleteUrl(url));
+  w[0].HistoryChanged();
+  ASSERT_TRUE(w.Settle());
+  const auto& rules = w.server.Records("history_deletes");
+  ASSERT_EQ(rules.size(), 1u);
+  pb::PlainRecord r;
+  ASSERT_TRUE(pb::Decode(rules.begin()->second.payload, &r));
+  ASSERT_TRUE(r.history_delete);
+  const std::string id = r.history_delete->rule_id;
+  EXPECT_TRUE(IsHexId(id)) << id;
+  EXPECT_EQ(rules.begin()->first, id);  // the record's natural ID
+  EXPECT_EQ(RuleKeys(w[0]), std::vector<std::string>{id});
+  EXPECT_EQ(RuleKeys(w[1]), std::vector<std::string>{id});
+  EXPECT_TRUE(Visits(w[1]).empty());
+  // The rule arrives again (reset and full resync, as after a key rotation: device 0 re-uploads
+  // its own rules): not stored twice.
+  w.server.Reset("history_deletes");
+  for (auto& d : w.devices) d->ForceFullResync("history_deletes");
+  ASSERT_TRUE(w.Settle());
+  EXPECT_EQ(w.server.Records("history_deletes").size(), 1u);
+  EXPECT_EQ(RuleKeys(w[0]), std::vector<std::string>{id});
+  EXPECT_EQ(RuleKeys(w[1]), std::vector<std::string>{id});
+}
+
+TEST(SyncHistory, OldDeleteRulesWithoutRuleIdAreStillApplied) {
+  World w(2);
+  const std::string url = "https://site.test/page";
+  for (int i = 0; i < 3; ++i) {
+    w[0].History().RecordVisit(url, history::Transition::kLink, w.now);
+    w.Tick(1000);
+  }
+  w[0].HistoryChanged();
+  ASSERT_TRUE(w.Settle());
+  ASSERT_EQ(Visits(w[1]).size(), 3u);
+  // A rule from a client before rule_id existed, twice under different record IDs (two old
+  // clients made the same delete).
+  pb::PlainRecord old;
+  old.schema = 1;
+  old.hlc = HlcFromMs(w.now);
+  old.device_id = "old-client";
+  pb::HistoryDeleteRule& rule = old.history_delete.emplace();
+  rule.kind = pb::HistoryDeleteRule::kUrl;
+  rule.url = url;
+  rule.to_us = (w.now + 1) * 1000;
+  rule.created_hlc = old.hlc;
+  FakeServer::Record cur;
+  ASSERT_TRUE(w.server.Put("history_deletes", "0123456789abcdef0123456789abcdef", 0, pb::Encode(old), false, &cur));
+  ASSERT_TRUE(w.server.Put("history_deletes", "fedcba9876543210fedcba9876543210", 0, pb::Encode(old), false, &cur));
+  ASSERT_TRUE(w.Settle());
+  EXPECT_TRUE(Visits(w[0]).empty());
+  EXPECT_TRUE(Visits(w[1]).empty());
+  for (auto& d : w.devices) {
+    const std::vector<std::string> keys = RuleKeys(*d);
+    ASSERT_EQ(keys.size(), 1u);  // identified by content: one rule
+    EXPECT_EQ(keys[0][0], 'c') << keys[0];
+  }
+  // Nobody re-uploads it (not their own rule), and the records are unchanged.
+  ASSERT_EQ(w.server.Records("history_deletes").size(), 2u);
+  for (const auto& [id, r] : w.server.Records("history_deletes")) EXPECT_EQ(r.version, 1u) << id;
+  pb::PlainRecord page;
+  ASSERT_TRUE(pb::Decode(w.server.Records("history").at(url).payload, &page));
+  EXPECT_TRUE(page.history->visits.empty());
+  // A visit after the rule is kept.
+  w.Tick(1000);
+  w[1].History().RecordVisit(url, history::Transition::kTyped, w[1].clock().wall());
+  w[1].HistoryChanged();
+  ASSERT_TRUE(w.Settle());
+  EXPECT_EQ(Visits(w[0]).size(), 1u);
+  EXPECT_EQ(Visits(w[0]), Visits(w[1]));
+}
+
+TEST(SyncHistory, UnavailableDatabaseIsRetriedLater) {
+  World w(2);
+  ASSERT_TRUE(w.Settle());
+  const std::string url = "https://site.test/page";
+  w[0].History().RecordVisit(url, history::Transition::kLink, w.now);
+  w[0].HistoryChanged();
+  w[0].SyncAll();
+  w[1].history_access().available = false;
+  const uint64_t seq = w[1].last_seq("history");
+  w[1].Sync("history");
+  EXPECT_GT(w[1].not_applied, 0);
+  EXPECT_EQ(w[1].last_seq("history"), seq);
+  EXPECT_TRUE(Visits(w[1]).empty());
+  w[1].history_access().available = true;
+  ASSERT_TRUE(w.Settle());
+  EXPECT_EQ(Visits(w[1]).size(), 1u);
+  EXPECT_EQ(Visits(w[0]), Visits(w[1]));
 }
 
 // ------------------------------------------------------------------ settings
@@ -406,6 +543,119 @@ TEST(SyncPasswords, PerFieldLwwHistoryAndFinalDeletes) {
   EXPECT_FALSE(r.password->password);  // no secret in the tombstone
 }
 
+constexpr int64_t kDay = 24LL * 3600 * 1000;
+
+std::set<std::string> HistoryOf(const passwords::SyncedPassword& e) {
+  std::set<std::string> out;
+  for (const auto& h : e.history) out.insert(h.password);
+  return out;
+}
+
+TEST(SyncPasswords, FirstSyncMergesTheSameLoginSavedOnSeveralDevices) {
+  World w(3);
+  // Saved on each device before sync was set up.
+  const std::string a = w[0].passwords().AddUnsynced("https://login.test", "me", "old", w.now - 10 * kDay);
+  const std::string b = w[1].passwords().AddUnsynced("https://login.test", "me", "newest", w.now - 1 * kDay, "note");
+  const std::string other_user = w[1].passwords().AddUnsynced("https://login.test", "other", "x", w.now - 3 * kDay);
+  const std::string c = w[2].passwords().AddUnsynced("https://login.test", "me", "middle", w.now - 5 * kDay);
+  const std::string other_site = w[2].passwords().AddUnsynced("https://other.test", "me", "y", w.now - 3 * kDay);
+  w[0].SyncAll();  // device 0 syncs first: its entry is the account's
+  ASSERT_TRUE(w.Settle());
+  for (auto& d : w.devices) {
+    SCOPED_TRACE("device " + std::to_string(d->index()));
+    const auto& entries = d->passwords().entries;
+    ASSERT_TRUE(entries.count(a));
+    const passwords::SyncedPassword& e = entries.at(a);
+    EXPECT_FALSE(e.deleted);
+    EXPECT_EQ(e.password, "newest");  // the newest password wins ...
+    EXPECT_EQ(HistoryOf(e), (std::set<std::string>{"old", "middle"}));  // ... the others are in history
+    EXPECT_EQ(e.notes, "note");
+    EXPECT_EQ(e.created_ms, w.now - 10 * kDay);
+    int same_login = 0;
+    for (const std::string& id : d->passwords().Live()) {
+      const auto& l = entries.at(id);
+      same_login += l.origin == "https://login.test" && l.username == "me" ? 1 : 0;
+    }
+    EXPECT_EQ(same_login, 1);
+    EXPECT_EQ(d->passwords().Live().size(), 3u);
+    EXPECT_TRUE(entries.count(other_user) && !entries.at(other_user).deleted);
+    EXPECT_TRUE(entries.count(other_site) && !entries.at(other_site).deleted);
+  }
+  // The folded entries are gone locally, and their IDs never reached the server.
+  EXPECT_TRUE(w[1].passwords().entries.at(b).deleted);
+  EXPECT_TRUE(w[2].passwords().entries.at(c).deleted);
+  EXPECT_FALSE(w.server.Records("passwords").count(b));
+  EXPECT_FALSE(w.server.Records("passwords").count(c));
+  EXPECT_EQ(w.server.Records("passwords").size(), 3u);
+  // A full resync later (reset and key rotation) does not upload them either.
+  w.server.Reset("passwords");
+  for (auto& d : w.devices) d->ForceFullResync("passwords");
+  ASSERT_TRUE(w.Settle());
+  EXPECT_FALSE(w.server.Records("passwords").count(b));
+  EXPECT_FALSE(w.server.Records("passwords").count(c));
+  EXPECT_EQ(w.server.Records("passwords").size(), 3u);
+  // The merged entry syncs normally afterwards.
+  w.Tick(1000);
+  w[2].passwords().SetPassword(a, "later", w.now);
+  ASSERT_TRUE(w.Settle());
+  for (auto& d : w.devices) EXPECT_EQ(d->passwords().entries.at(a).password, "later");
+}
+
+TEST(SyncPasswords, FirstSyncDedupeKeepsTheAccountPasswordWhenTheLocalOneIsOlder) {
+  World w(2);
+  const std::string a = w[0].passwords().AddUnsynced("https://login.test", "me", "account", w.now - 1 * kDay, "n0");
+  const std::string b = w[1].passwords().AddUnsynced("https://login.test", "me", "local", w.now - 9 * kDay);
+  w[0].SyncAll();
+  ASSERT_TRUE(w.Settle());
+  for (auto& d : w.devices) {
+    const passwords::SyncedPassword& e = d->passwords().entries.at(a);
+    EXPECT_EQ(e.password, "account");
+    EXPECT_EQ(e.notes, "n0");  // empty local notes do not replace them
+    EXPECT_EQ(HistoryOf(e), std::set<std::string>{"local"});
+    EXPECT_EQ(d->passwords().Live().size(), 1u);
+  }
+  EXPECT_TRUE(w[1].passwords().entries.at(b).deleted);
+  EXPECT_EQ(w.server.Records("passwords").size(), 1u);
+}
+
+TEST(SyncPasswords, UnavailableVaultIsRetriedAndNothingIsLost) {
+  World w(2);
+  const std::string p1 = w[0].passwords().Add("https://a.test", "me", "p1", w.now);
+  const std::string p2 = w[0].passwords().Add("https://b.test", "me", "p2", w.now);
+  w[0].SyncAll();
+  // Device 1 has a login of its own (saved before sync) and no password manager yet.
+  const std::string mine = w[1].passwords().AddUnsynced("https://c.test", "me", "p3", w.now);
+  w[1].passwords_available = false;
+  w[1].Sync("passwords");
+  EXPECT_EQ(w[1].not_applied, 1);
+  EXPECT_EQ(w[1].last_seq("passwords"), 0u);
+  EXPECT_FALSE(w[1].passwords().entries.count(p1));
+  // Meanwhile device 0 edits one and deletes the other.
+  w.Tick(1000);
+  w[0].passwords().SetPassword(p1, "p1b", w.now);
+  w[0].passwords().Delete(p2, w.now);
+  w[0].SyncAll();
+  // The source is back but its vault is locked: GetAll returns nothing and every write fails.
+  w[1].passwords_available = true;
+  w[1].passwords().locked = true;
+  w[1].Sync("passwords");
+  EXPECT_EQ(w[1].not_applied, 2);
+  EXPECT_EQ(w[1].last_seq("passwords"), 0u);
+  EXPECT_FALSE(w.server.Records("passwords").count(mine));  // CollectAll waits for a complete first sync
+  // Unlocked: everything arrives, and device 1's own login is uploaded.
+  w[1].passwords().locked = false;
+  ASSERT_TRUE(w.Settle());
+  const auto& e1 = w[1].passwords().entries;
+  ASSERT_TRUE(e1.count(p1));
+  EXPECT_EQ(e1.at(p1).password, "p1b");
+  EXPECT_EQ(HistoryOf(e1.at(p1)), std::set<std::string>{"p1"});
+  ASSERT_TRUE(e1.count(p2));
+  EXPECT_TRUE(e1.at(p2).deleted);
+  ASSERT_TRUE(w[0].passwords().entries.count(mine));
+  EXPECT_EQ(w[0].passwords().entries.at(mine).password, "p3");
+  EXPECT_EQ(w[1].missing_done, 0);
+}
+
 // ------------------------------------------------------------------ profiles
 
 TEST(SyncProfiles, SignInLinksDefaultCreatesMissingAndUnlinksDeleted) {
@@ -469,6 +719,15 @@ class Simulation {
  public:
   Simulation(uint64_t seed, int devices) : rng_(seed), world_(devices, Skews(seed, devices)) {
     SeedIdsForTesting(seed);
+    // Logins saved before sync was set up, often the same login on several devices (first-sync
+    // dedupe at whichever moment each device first downloads the passwords).
+    for (auto& d : world_.devices) {
+      for (int i = 0; i < 2; ++i) {
+        const int64_t at = world_.now - static_cast<int64_t>(rng_() % 1000) * 60'000;
+        d->passwords().AddUnsynced("https://site" + std::to_string(rng_() % 4) + ".test", "user",
+                                   "pre" + std::to_string(rng_() % 100), at, rng_() % 2 ? "pre notes" : "");
+      }
+    }
   }
 
   static std::vector<int64_t> Skews(uint64_t seed, int n) {
@@ -651,10 +910,16 @@ void ExpectConverged(World& w, uint64_t seed) {
   Device& ref = w[0];
   const std::string tree = BookmarkTreeText(ref);
   const auto visits = Visits(ref);
-  std::map<std::string, std::string> passwords_ref;
-  for (const auto& [id, e] : ref.passwords().entries) {
-    passwords_ref[id] = e.deleted ? "<deleted>" : e.password + "|" + e.notes + "|" + std::to_string(e.history.size());
-  }
+  // Entries folded into another by the first-sync dedupe are local tombstones that never synced.
+  auto password_view = [](Device& d) {
+    std::map<std::string, std::string> out;
+    for (const auto& [id, e] : d.passwords().entries) {
+      if (e.deleted && e.sync_meta.empty()) continue;
+      out[id] = e.deleted ? "<deleted>" : e.password + "|" + e.notes + "|" + std::to_string(e.history.size());
+    }
+    return out;
+  };
+  const std::map<std::string, std::string> passwords_ref = password_view(ref);
   auto profile_view = [](Device& d) {
     std::vector<std::string> out;
     for (const profiles::Profile& p : d.profiles().store().profiles()) {
@@ -670,11 +935,7 @@ void ExpectConverged(World& w, uint64_t seed) {
     for (const char* key : {"appearance.theme", "appearance.stickyNewTab", "memory.sleepAfter"}) {
       EXPECT_EQ(ValueToJson(*d.prefs().Find(key)), ValueToJson(*ref.prefs().Find(key))) << key;
     }
-    std::map<std::string, std::string> pw;
-    for (const auto& [id, e] : d.passwords().entries) {
-      pw[id] = e.deleted ? "<deleted>" : e.password + "|" + e.notes + "|" + std::to_string(e.history.size());
-    }
-    EXPECT_EQ(pw, passwords_ref);
+    EXPECT_EQ(password_view(d), passwords_ref);
     EXPECT_EQ(profile_view(d), profile_view(ref));
     // Other devices' tabs are their current ones.
     for (const RemoteDeviceTabs& other : TabsFromOtherDevices(d.profile_key())) {
@@ -700,6 +961,7 @@ void ExpectConverged(World& w, uint64_t seed) {
 void RunSimulations(uint64_t first_seed, int seeds, int devices, int steps) {
   int total_conflicts = 0;
   int writes = 0;
+  int folded = 0;
   for (uint64_t seed = first_seed; seed < first_seed + static_cast<uint64_t>(seeds); ++seed) {
     Simulation sim(seed, devices);
     sim.Run(steps);
@@ -708,19 +970,229 @@ void RunSimulations(uint64_t first_seed, int seeds, int devices, int steps) {
     for (auto& d : sim.world().devices) {
       total_conflicts += d->conflicts;
       EXPECT_EQ(d->missing_done, 0);
+      for (const auto& [id, e] : d->passwords().entries) folded += e.deleted && e.sync_meta.empty() ? 1 : 0;
     }
     writes += sim.world().server.writes();
     if (::testing::Test::HasFailure()) break;
   }
-  std::printf("[ sim      ] %d seeds x %d devices x %d steps: %d server writes, %d conflicts merged\n", seeds, devices,
-              steps, writes, total_conflicts);
-  // The interleavings do produce conflicts (otherwise the test proves little).
+  std::printf("[ sim      ] %d seeds x %d devices x %d steps: %d server writes, %d conflicts merged, %d local-only password tombstones (dedupe folds, deletes before the first sync)\n",
+              seeds, devices, steps, writes, total_conflicts, folded);
+  // The interleavings do produce conflicts and first-sync dedupes (otherwise the test proves little).
   EXPECT_GT(total_conflicts, 0);
+  EXPECT_GT(folded, 0);
 }
 
 TEST(SyncSimulation, RandomInterleavingsConvergeThreeDevices) { RunSimulations(1, 30, 3, 300); }
 
 TEST(SyncSimulation, RandomInterleavingsConvergeFiveDevices) { RunSimulations(1001, 8, 5, 400); }
+
+// Everything observable after a run: server records, every device's bookmark tree (GUIDs
+// included), visits, passwords, counters.
+std::string RunFingerprint(uint64_t seed, int devices, int steps) {
+  Simulation sim(seed, devices);
+  sim.Run(steps);
+  EXPECT_TRUE(sim.world().Settle());
+  std::string out = "writes " + std::to_string(sim.world().server.writes()) + "\n";
+  for (const std::string& coll : Device::Collections()) {
+    for (const auto& [id, r] : sim.world().server.Records(coll)) {
+      out += coll + "/" + id + " v" + std::to_string(r.version) + " s" + std::to_string(r.seq) + (r.deleted ? " d " : " ") +
+             HexEncode(std::string(r.payload.begin(), r.payload.end())) + "\n";
+    }
+  }
+  for (auto& d : sim.world().devices) {
+    out += "device " + std::to_string(d->index()) + " conflicts " + std::to_string(d->conflicts) + "\n" +
+           BookmarkTreeText(*d);
+    for (const auto& [url, t] : Visits(*d)) out += url + " " + std::to_string(t) + "\n";
+    for (const auto& [id, e] : d->passwords().entries) out += id + " " + e.password + " " + e.notes + "\n";
+  }
+  return out;
+}
+
+TEST(SyncSimulation, SameSeedSameRun) {
+  const std::string first = RunFingerprint(7, 3, 250);
+  EXPECT_EQ(first, RunFingerprint(7, 3, 250));
+  EXPECT_NE(first, RunFingerprint(8, 3, 250));
+}
+
+// ------------------------------------------------------------------ compaction, 410, long offline
+
+// Syncs only |which| (the others stay offline) until they are quiet.
+bool SettleSome(World& w, const std::vector<int>& which, int max_rounds = 30) {
+  for (int i : which) w[i].online = true;
+  for (int round = 0; round < max_rounds; ++round) {
+    for (int i : which) w[i].SyncAll();
+    bool quiet = true;
+    for (int i : which) quiet = quiet && w[i].Idle() && w[i].CaughtUp();
+    if (quiet) return true;
+  }
+  return false;
+}
+
+// Live state every device must agree on (tombstones a device never saw are left out: after a
+// compaction a device that was away has no copy of them).
+void ExpectSameLiveState(World& w) {
+  auto live_passwords = [](Device& d) {
+    std::map<std::string, std::string> out;
+    for (const auto& [id, e] : d.passwords().entries) {
+      if (!e.deleted) out[id] = e.origin + "|" + e.password + "|" + e.notes + "|" + std::to_string(e.history.size());
+    }
+    return out;
+  };
+  for (auto& d : w.devices) {
+    SCOPED_TRACE("device " + std::to_string(d->index()));
+    EXPECT_EQ(BookmarkTreeText(*d), BookmarkTreeText(w[0]));
+    EXPECT_EQ(Visits(*d), Visits(w[0]));
+    EXPECT_EQ(live_passwords(*d), live_passwords(w[0]));
+    EXPECT_EQ(d->prefs().GetString("appearance.theme"), w[0].prefs().GetString("appearance.theme"));
+  }
+}
+
+TEST(SyncResync, CompactionSendsADeviceBehindTheHorizonIntoAFullResync) {
+  World w(3);
+  const int64_t keep = AddUrl(w[0], bookmarks::kBookmarksBarId, "Keep", "https://keep.test/");
+  const int64_t later = AddUrl(w[0], bookmarks::kBookmarksBarId, "Deleted later", "https://later.test/");
+  const std::string keep_g = GuidOf(w[0], keep), later_g = GuidOf(w[0], later);
+  const std::string pw = w[0].passwords().Add("https://login.test", "me", "p1", w.now);
+  ASSERT_TRUE(w.Settle());
+  // Device 2 goes away. The others add and delete things it never sees.
+  w[2].online = false;
+  w.Tick(kDay);
+  const int64_t brief = AddUrl(w[0], bookmarks::kOtherBookmarksId, "Brief", "https://brief.test/");
+  const std::string brief_g = GuidOf(w[0], brief);
+  const std::string brief_pw = w[1].passwords().Add("https://brief.test", "me", "b", w.now);
+  ASSERT_TRUE(SettleSome(w, {0, 1}));
+  w.Tick(1000);
+  EXPECT_EQ(w[0].Bookmarks().Remove({brief}), Status::kOk);
+  w[0].BookmarksChanged();
+  w[1].passwords().Delete(brief_pw, w.now);
+  ASSERT_TRUE(SettleSome(w, {0, 1}));
+  const int64_t cutoff = w.now + 1;  // compaction removes the tombstones written so far
+  w.Tick(kDay);
+  // A delete after the horizon: its tombstone stays, device 2 must still learn about it.
+  EXPECT_EQ(w[1].Bookmarks().Remove({IdOf(w[1], later_g)}), Status::kOk);
+  w[1].BookmarksChanged();
+  ASSERT_TRUE(SettleSome(w, {0, 1}));
+  // Device 2, offline: changes of its own.
+  EXPECT_EQ(w[2].Bookmarks().Update(IdOf(w[2], keep_g), std::string("Keep (renamed offline)"), std::nullopt), Status::kOk);
+  w[2].BookmarksChanged();
+  const int64_t mine = AddUrl(w[2], bookmarks::kOtherBookmarksId, "Mine", "https://mine.test/");
+  const std::string mine_g = GuidOf(w[2], mine);
+  const std::string mine_pw = w[2].passwords().Add("https://mine.test", "me", "m", w.now);
+  w[2].passwords().SetNotes(pw, "offline note", w.now);
+  w[2].History().RecordVisit("https://visited.test/", history::Transition::kTyped, w[2].clock().wall());
+  w[2].HistoryChanged();
+  EXPECT_EQ(w.server.Compact("bookmarks", cutoff), 1);
+  EXPECT_EQ(w.server.Compact("passwords", cutoff), 1);
+  EXPECT_GT(w.server.PurgedSeq("bookmarks"), w[2].last_seq("bookmarks"));
+  ASSERT_TRUE(w.Settle());
+  EXPECT_EQ(w[2].resyncs, 2);                  // bookmarks and passwords
+  EXPECT_EQ(w[0].resyncs + w[1].resyncs, 0);  // they had read past the removed tombstones
+  ExpectSameLiveState(w);
+  for (auto& d : w.devices) {
+    SCOPED_TRACE("device " + std::to_string(d->index()));
+    ASSERT_TRUE(ByGuid(*d, keep_g));
+    EXPECT_EQ(ByGuid(*d, keep_g)->title, "Keep (renamed offline)");
+    EXPECT_TRUE(ByGuid(*d, mine_g));
+    EXPECT_FALSE(ByGuid(*d, later_g));  // the delete it had missed
+    EXPECT_FALSE(ByGuid(*d, brief_g));  // never seen there, gone elsewhere
+    const auto& e = d->passwords().entries;
+    EXPECT_EQ(e.at(pw).notes, "offline note");
+    EXPECT_EQ(e.at(mine_pw).password, "m");
+    EXPECT_TRUE(!e.count(brief_pw) || e.at(brief_pw).deleted);
+    EXPECT_EQ(Visits(*d).size(), 1u);
+  }
+  EXPECT_FALSE(w.server.Records("passwords").count(brief_pw));  // not brought back
+}
+
+TEST(SyncResync, EmptiedServerIsRefilledNotMirrored) {
+  World w(3);
+  AddUrl(w[0], bookmarks::kBookmarksBarId, "A", "https://a.test/");
+  AddUrl(w[1], bookmarks::kOtherBookmarksId, "B", "https://b.test/");
+  w[2].passwords().Add("https://c.test", "me", "c", w.now);
+  ASSERT_TRUE(w.Settle());
+  const size_t bookmarks_before = w.server.Records("bookmarks").size();
+  const std::string tree = BookmarkTreeText(w[0]);
+  // Reset sync on device 0 / a key rotation empties the server: device 0 and device 1 (keys
+  // event) resync in full, device 2 (cursor at the head, no 410) just keeps syncing. Nobody
+  // deletes what the server no longer has; the data comes back.
+  w.server.Reset("bookmarks");
+  w.server.Reset("passwords");
+  for (int i : {0, 1}) {
+    w[i].ForceFullResync("bookmarks");
+    w[i].ForceFullResync("passwords");
+  }
+  ASSERT_TRUE(w.Settle());
+  ExpectSameLiveState(w);
+  EXPECT_EQ(BookmarkTreeText(w[2]), tree);
+  EXPECT_EQ(w.server.Records("bookmarks").size(), bookmarks_before);
+  EXPECT_EQ(w.server.Records("passwords").size(), 1u);
+  for (auto& d : w.devices) EXPECT_EQ(d->passwords().Live().size(), 1u);
+}
+
+// SYNC_PROTOCOL 6 says a device offline > 120 days "merges instead of resurrecting". What the
+// adapters actually do is pinned down here: items deleted elsewhere whose tombstones have expired
+// everywhere (server compaction after 120 days, the devices' own tombstones: bookmarks after
+// 120 days, the vault after 90) come back from the returning device's full resync, because
+// "absent on the server" cannot mean "deleted" (a collection reset or key rotation also empties
+// the server, and then devices must upload). Edits made meanwhile still win by HLC, and deletes
+// whose evidence still exists (history delete rules live 180 days) still apply.
+TEST(SyncResync, DeviceOfflineLongerThanTombstoneRetention) {
+  World w(3);
+  const int64_t x = AddUrl(w[0], bookmarks::kBookmarksBarId, "X", "https://x.test/");
+  const int64_t y = AddUrl(w[0], bookmarks::kBookmarksBarId, "Y", "https://y.test/");
+  const std::string xg = GuidOf(w[0], x), yg = GuidOf(w[0], y);
+  const std::string p = w[0].passwords().Add("https://p.test", "me", "p", w.now);
+  const std::string q = w[0].passwords().Add("https://q.test", "me", "q", w.now);
+  const std::string url = "https://visited.test/page";
+  w[0].History().RecordVisit(url, history::Transition::kLink, w.now);
+  w[0].HistoryChanged();
+  ASSERT_TRUE(w.Settle());
+  ASSERT_EQ(Visits(w[2]).size(), 1u);
+  w[2].online = false;  // away for 125 days
+  w.Tick(kDay);
+  EXPECT_EQ(w[0].Bookmarks().Remove({x}), Status::kOk);
+  w[0].BookmarksChanged();
+  w[0].passwords().Delete(p, w.now);
+  w[1].passwords().SetPassword(q, "q2", w.now);
+  ASSERT_TRUE(w[0].History().DeleteUrl(url));
+  w[0].HistoryChanged();
+  ASSERT_TRUE(SettleSome(w, {0, 1}));
+  w.Tick(kDay);
+  EXPECT_EQ(w[2].Bookmarks().Update(IdOf(w[2], yg), std::string("Y offline"), std::nullopt), Status::kOk);
+  w[2].BookmarksChanged();
+  w.Tick(98 * kDay);
+  EXPECT_EQ(w[0].Bookmarks().Update(y, std::string("Y newer"), std::nullopt), Status::kOk);
+  w[0].BookmarksChanged();
+  ASSERT_TRUE(SettleSome(w, {0, 1}));
+  w.Tick(22 * kDay);  // 122 days after the deletes
+  for (int i : {0, 1}) {
+    w[i].passwords().PurgeTombstones(w.now - 90 * kDay);  // the vault keeps tombstones 90 days
+    w[i].BookmarksChanged();                              // a flush drops tombstone rows > 120 days
+  }
+  // Device 0 restarted meanwhile (the bookmarks feature empties Recently deleted after 30 days);
+  // device 1 did not: X is still in its Recently deleted.
+  w[0].Bookmarks().PurgeExpired();
+  ASSERT_TRUE(w[1].Bookmarks().GetByGuid(xg) && w[1].Bookmarks().GetByGuid(xg)->deleted);
+  ASSERT_TRUE(SettleSome(w, {0, 1}));
+  EXPECT_GE(w.server.CompactAll(w.now - kTombstoneRetentionMs), 3);  // X, P and the history page
+  w.Tick(3 * kDay);
+  ASSERT_TRUE(w.Settle());
+  EXPECT_GE(w[2].resyncs, 3);
+  ExpectSameLiveState(w);
+  for (auto& d : w.devices) {
+    SCOPED_TRACE("device " + std::to_string(d->index()));
+    // Resurrected: the returning device still had them and the tombstones are gone everywhere.
+    ASSERT_TRUE(ByGuid(*d, xg));
+    EXPECT_EQ(ByGuid(*d, xg)->title, "X");
+    ASSERT_TRUE(d->passwords().entries.count(p));
+    EXPECT_FALSE(d->passwords().entries.at(p).deleted);
+    EXPECT_EQ(d->passwords().entries.at(p).password, "p");
+    // Not resurrected: newer edits win, and the history delete rule (180 days) still applies.
+    EXPECT_EQ(ByGuid(*d, yg)->title, "Y newer");
+    EXPECT_EQ(d->passwords().entries.at(q).password, "q2");
+    EXPECT_TRUE(Visits(*d).empty());
+  }
+}
 
 }  // namespace
 }  // namespace veyra::sync::sim

@@ -303,6 +303,7 @@ std::string Enc(const HistoryDeleteRule& m) {
   w.I64(4, m.from_us);
   w.I64(5, m.to_us);
   w.U64(6, m.created_hlc);
+  w.Str(7, m.rule_id);
   w.Raw(m.unknown);
   return w.Take();
 }
@@ -315,6 +316,7 @@ bool Dec(std::string_view d, HistoryDeleteRule* m, int depth) {
       case 4: return SetI64(wt, v, &m->from_us);
       case 5: return SetI64(wt, v, &m->to_us);
       case 6: return SetU64(wt, v, &m->created_hlc);
+      case 7: return SetStr(wt, v, &m->rule_id);
       default: return Field::kUnknown;
     }
   });

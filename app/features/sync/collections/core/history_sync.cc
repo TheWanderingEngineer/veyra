@@ -39,6 +39,13 @@ std::string ContentKey(const pb::HistoryDeleteRule& rule) {
   return "c" + HexEncode(bytes);
 }
 
+// How a rule is identified: its rule_id (rules written since round 12), else its content (older
+// rules carry no ID). Content keys start with 'c' followed by 16 hex digits, so they never equal a
+// 32-character rule ID.
+std::string RuleKey(const pb::HistoryDeleteRule& rule) {
+  return IsHexId(rule.rule_id) ? rule.rule_id : ContentKey(rule);
+}
+
 struct PageRow {
   bool exists = false;
   pb::PlainRecord record;
@@ -247,8 +254,9 @@ std::vector<HistorySyncCore::Rule> HistorySyncCore::FlushRules(const SyncStamp& 
     rule.from_us = p.from_ms > 0 ? p.from_ms * 1000 : 0;
     rule.to_us = p.to_ms > 0 ? p.to_ms * 1000 : 0;
     rule.created_hlc = st.hlc;
+    rule.rule_id = NewHexId();  // also the record's natural ID
     if (auto ins = db_.Prepare("INSERT OR IGNORE INTO sync_rules(rule_id, record, created_ms, own) VALUES (?, ?, ?, ?);")) {
-      ins->Bind(1, NewHexId()).Bind(2, HexEncode(pb::EncodeToString(r))).Bind(3, st.now_ms).Bind(4, kOwnUnsent).Run();
+      ins->Bind(1, rule.rule_id).Bind(2, HexEncode(pb::EncodeToString(r))).Bind(3, st.now_ms).Bind(4, kOwnUnsent).Run();
     }
     MarkPagesForRule(rule);
     if (auto del = db_.Prepare("DELETE FROM sync_local_deletes WHERE id = ?;")) del->Bind(1, p.id).Run();
@@ -453,14 +461,14 @@ HistorySyncCore::ApplyResult HistorySyncCore::ApplyRules(const std::vector<pb::P
       std::string bytes;
       pb::PlainRecord r;
       if (HexDecode(s->ColumnText(0), &bytes) && pb::Decode(bytes, &r) && r.history_delete) {
-        known.insert(ContentKey(*r.history_delete));
+        known.insert(RuleKey(*r.history_delete));
       }
     }
   }
   for (const pb::PlainRecord& in : records) {
     if (!in.history_delete || in.deleted) continue;  // Expired rules disappear by TTL.
     const pb::HistoryDeleteRule& rule = *in.history_delete;
-    const std::string key = ContentKey(rule);
+    const std::string key = RuleKey(rule);
     if (!known.insert(key).second) continue;
     int64_t created = HlcPhysicalMs(rule.created_hlc ? rule.created_hlc : in.hlc);
     if (created <= 0 || created > st.now_ms) created = st.now_ms;
@@ -626,12 +634,12 @@ class HistoryAdapterBase : public CollectionAdapter {
     shared_->StopObserving();
   }
 
-  void ApplyRemote(std::vector<IncomingRecord> records,
-                   std::function<void(std::vector<OutgoingRecord>)> done) override {
+  // Not applied (the engine retries later) while history is unavailable (no access, no database).
+  void ApplyRemoteResult(std::vector<IncomingRecord> records, std::function<void(ApplyResult)> done) override {
     std::vector<pb::PlainRecord> decoded = DecodeIncoming(records, shared_->clock);
     history::HistorySyncAccess* access = shared_->Access();
     if (!access) {
-      done({});
+      done(ApplyResult{{}, false});
       return;
     }
     const SyncStamp st = MakeStamp(shared_->clock, shared_->env());
@@ -644,15 +652,17 @@ class HistoryAdapterBase : public CollectionAdapter {
         HistorySyncCore core(*db);
         *result = rules ? core.ApplyRules(decoded, st) : core.ApplyPages(decoded, st);
       }
-      post_ui([weak, rules, result, done] {
+      const bool applied = db != nullptr;
+      post_ui([weak, rules, result, applied, done] {
         auto self = weak.lock();
         if (self && result->local_changed) {
           if (history::HistorySyncAccess* a = self->Access()) a->ChangedFromSync();
         }
         // Rules touched pages: rebuild them (upload without the deleted visits).
         if (self && rules) self->ScheduleFlush();
-        std::vector<OutgoingRecord> out;
-        for (const pb::PlainRecord& r : result->upload) out.push_back(MakeOutgoing(r.history->url, r));
+        ApplyResult out;
+        out.applied = applied;
+        for (const pb::PlainRecord& r : result->upload) out.upload.push_back(MakeOutgoing(r.history->url, r));
         done(std::move(out));
       });
     });

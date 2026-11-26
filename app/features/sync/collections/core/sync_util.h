@@ -48,6 +48,11 @@ std::string RandomBytes(size_t n);
 void SeedIdsForTesting(uint64_t seed);
 // 16 random bytes as 32 lowercase hex characters (history_deletes rule IDs).
 std::string NewHexId();
+// |id| has that form (32 lowercase hex characters: rule IDs, password entry IDs).
+bool IsHexId(std::string_view id);
+// A version-4 UUID in lowercase text form, for bookmark GUIDs the adapter assigns (from the same
+// generator as RandomBytes, so seeded tests are reproducible).
+std::string NewBookmarkGuid();
 // Profile sync ID: 8 characters [a-z2-7].
 std::string NewSyncId();
 bool IsValidSyncId(std::string_view id);
