@@ -1,7 +1,7 @@
 # Veyra Sync Protocol, version 1
 
-Status: **v1, server implemented** (2026-11-26, `server/veyra-sync/`); the Veyra client (C++,
-`app/features/sync/`) is not written yet. This document is the contract between the two: a client built from
+Status: **v1, server implemented** (2026-11-26, `server/veyra-sync/`; accounts with username and password,
+profiles in one account: round 11, server 0.2.0); the Veyra client (C++, `app/features/sync/`) is being written. This document is the contract between the two: a client built from
 it must interoperate with the server and with the Go reference client (`server/veyra-sync/synccrypto`,
 `server/veyra-sync/syncclient`), whose test vectors (`server/veyra-sync/synccrypto/testdata/vectors.json`) are
 the arbiter when this text and code disagree. Decisions behind it: ADR-0003. Requirements: Sections 18 and 19
@@ -29,9 +29,13 @@ payloads and merge rules · 14 Server metadata (what the server sees) · 15 Back
   (SYNC-024). The ciphertext is bound to (collection, record ID, version, key epoch) (SYNC-023).
 - Devices authenticate with an **Ed25519 device key** (challenge → 1-hour bearer token). The server stores no
   passwords (SYNC-026).
-- The first device of an account enrolls with a one-time **setup token** from the server's admin CLI. Further
-  devices enroll by **pairing** with an existing device (short code + 6-digit comparison string, X25519) or
-  with the **recovery key** (SYNC-025).
+- An account is created by **registering** a username and a password (7.0); further devices **sign in** with
+  username and password (7.5), by **pairing** with an existing device (short code + 6-digit comparison
+  string, X25519) or with the **recovery key** (SYNC-025). The password never leaves the device: it derives
+  (Argon2id) a key that wraps the ARK and an Ed25519 key whose public half is all the server keeps. The older
+  one-time **setup token** from the admin CLI (7.1) still creates accounts without a username.
+- One account holds **several browser profiles**: per-profile data lives in collections named
+  `<type>_<sync id>` (4), the account-wide `profiles` collection lists them (13).
 - Changes reach other devices through a **Server-Sent Events** stream (`/v1/events`); clients poll
   (`/v1/collections`) when the stream is down (SYNC-003).
 
@@ -44,7 +48,10 @@ base64 with padding (protojson's encoding of `bytes`).
 | Thing | Format | Where |
 |---|---|---|
 | Server ID | 16 random bytes, b64u (22 chars) | `GET /v1/info`; the client stores it at enrollment and binds signatures to it |
-| Account | one per Veyra **profile** that enables sync (SYNC-001). Account ID: 16 random bytes, b64u, server-assigned | server; recovery kit |
+| Account | one per Veyra install/user, holding several synced profiles (SYNC-001, round 11). Account ID: 16 random bytes, b64u, server-assigned | server; recovery kit |
+| Username | `[a-z0-9][a-z0-9._-]{2,31}` (3–32 characters) after the client lowercases ASCII letters; unique per server; empty for setup-token accounts | server (visible metadata, 14); recovery kit |
+| Account password | UTF-8, Unicode NFC, at least 10 characters; the client rejects weak ones (length, character classes, a list of common passwords, not equal to the username) | never stored or sent anywhere; derives the login keys (3.1) |
+| Profile sync ID | 8 characters `[a-z2-7]`, random, assigned by the client's profiles adapter | collection names, `profiles` records |
 | Device ID | 16 random bytes, b64u, server-assigned | server; client |
 | Device signing key | Ed25519 key pair (`crypto_sign_keypair`) | private key in the OS keystore; public key on the server |
 | Device box key | X25519 key pair (`crypto_box_keypair`) | private key in the OS keystore; public key on the server (used to deliver a new ARK after key rotation) |
@@ -53,8 +60,8 @@ base64 with padding (protojson's encoding of `bytes`).
 | Recovery key | 20 random bytes shown as 32 Crockford base32 characters in 8 groups of 4 (`7H2K-…`) | printed/saved recovery kit only; never sent anywhere |
 | Vault key (passwords, P2) | 32 random bytes, separate from the ARK (PWD-004) | OS keystore; on the server wrapped by an ARK-derived key |
 
-The **recovery kit** (SYNC-029) is a text/PDF with: server URL, server ID, account ID, recovery key, creation
-date, and the sentence "If you lose every device and this key, your synced data cannot be recovered by anyone."
+The **recovery kit** (SYNC-029) is a text/PDF with: server URL, server ID, account ID, username (if any),
+recovery key, creation date, and the sentence "If you lose every device and this key, your synced data cannot be recovered by anyone."
 
 ## 3. Cryptography
 
@@ -85,14 +92,20 @@ bytes). Info strings are ASCII; `{c}` is the collection name, `{e}` the key epoc
 | Key check value | `BLAKE2b-256(key = KDF(ARK, "veyra-sync/v1/key-check"), msg = "veyra-sync/v1/key-check")`, first 16 bytes |
 | Device certificate key | `KDF(ARK, "veyra-sync/v1/device-cert")` |
 | Vault wrap key | `KDF(ARK, "veyra-sync/v1/vault-wrap")` |
-| Password collections | the collection keys above with **the vault key in place of the ARK** (collection `passwords`) |
+| Password collections | the collection keys above with **the vault key in place of the ARK** (collections `passwords_<sync id>`) |
 | Recovery master | `M = Argon2id(recovery key normalized, salt 16 bytes, opslimit, memlimit)`, 32 bytes |
 | Recovery wrap key | `KDF(M, "veyra-sync/v1/recovery/wrap")` |
 | Recovery auth key | Ed25519 key pair from seed `KDF(M, "veyra-sync/v1/recovery/auth")` (`crypto_sign_seed_keypair`) |
+| Login master | `L = Argon2id(password, login salt 16 bytes, opslimit, memlimit)`, 32 bytes; the password input is its Unicode NFC form as UTF-8 bytes |
+| Login wrap key | `KDF(L, "veyra-sync/v1/login/wrap")` |
+| Login auth key | Ed25519 key pair from seed `KDF(L, "veyra-sync/v1/login/auth")` (`crypto_sign_seed_keypair`) |
 
 Argon2id parameters are stored in the key bundle so they can be raised later; v1 writes
 `opslimit = 3`, `memlimit = 268435456` (libsodium `MODERATE`, 256 MiB), parallelism 1 (libsodium's fixed
-value). Recovery key normalization: uppercase; remove spaces and `-`; map `O`→`0`, `I`/`L`→`1`; the
+value), for the recovery key and for the password alike. The server accepts `kdf = 1`, `1 ≤ opslimit ≤ 64`
+and `8192 ≤ memlimit ≤ 4 GiB` in a key bundle; clients should refuse to derive with parameters outside their own
+sane range (the Veyra client: below opslimit 2 / memlimit 64 MiB or above opslimit 16 / memlimit 1 GiB) so a
+malicious server cannot make them derive a weak key or exhaust memory. Recovery key normalization: uppercase; remove spaces and `-`; map `O`→`0`, `I`/`L`→`1`; the
 result must be 32 characters of `0123456789ABCDEFGHJKMNPQRSTVWXYZ`; the Argon2id password is those 32 ASCII
 bytes. (The 20 random bytes are encoded as Crockford base32, most significant bits first, no padding.)
 
@@ -140,8 +153,16 @@ sees uniformly random-looking IDs. IDs change with the key epoch (a rotation re-
   limits and the salt without authentication (7.3), never `wrapped_ark`.
 - `key_check`: key check value; a device holding an ARK compares it before using the ARK ("Key mismatch",
   SYNC-009).
-- `vault_wrap` (optional, P2): `nonce(24) || XChaCha20-Poly1305(key = vault wrap key, vault key, AAD =
-  "veyra-sync/v1/vault-wrap" || u32(epoch))`.
+- `vault_wrap`: `nonce(24) || XChaCha20-Poly1305(key = vault wrap key, vault key, AAD =
+  "veyra-sync/v1/vault-wrap" || u32(epoch))` (72 bytes). **Required** for accounts created by registration
+  (the vault key is generated at registration); optional for setup-token accounts.
+- `login` (same message as `recovery`, accounts with a username): `kdf = 1`, `opslimit`, `memlimit`,
+  `salt` (16 random bytes, its own, not the recovery salt), `wrapped_ark = nonce(24) ||
+  XChaCha20-Poly1305(key = login wrap key, ARK, AAD = "veyra-sync/v1/login-wrap" || u32(epoch))`, `auth_pub`
+  = the login auth public key. The server serves `kdf`, the limits and the salt without authentication
+  (`GET /v1/login/params`, 7.5) and checks every change of the slot (7.6). A key rotation (3.6) re-wraps the
+  new ARK under the same login wrap key (the rotating device asks for the password), so `auth_pub` and the
+  salt stay and no signature is needed.
 
 ### 3.5 Device certificates
 
@@ -154,6 +175,10 @@ added by someone controlling the server); key rotation never seals the ARK to su
 
 ### 3.6 Key rotation (SYNC-027, optional after a revocation)
 
+(Accounts with a password: the new key bundle also carries the `login` slot with the new ARK wrapped under
+the unchanged login wrap key, see 3.4.)
+
+
 1. The rotating device revokes the device(s), generates a new ARK, epoch + 1.
 2. It writes a new key bundle (new recovery wrap with a **new recovery key** shown to the user, new key check)
    and, for every other non-revoked device with a valid certificate, `sealed = crypto_box_seal(new ARK,
@@ -163,10 +188,32 @@ added by someone controlling the server); key rotation never seals the ARK to su
 4. Other devices get a `keys` event, fetch `GET /v1/keys` (`sealed_for_me`), open it with their box key,
    check `key_check`, store the new ARK and do a full resync with merge (12.4).
 
+### 3.7 Signed messages (summary)
+
+Every signature is Ed25519 (`crypto_sign_detached`) over the exact bytes below; labels are ASCII without a
+terminator, `server_id`, `device_id`, `account_id` and `username` are the UTF-8 strings as on the wire,
+`challenge` and keys are raw bytes. The test vectors contain each message and signature.
+
+| Purpose | Signer | Message |
+|---|---|---|
+| Access token (8) | device signing key | `"veyra-sync/v1/auth" || lp(server_id) || lp(device_id) || lp(challenge)` |
+| Recovery enrollment by account ID (7.3) | recovery auth key | `"veyra-sync/v1/recovery-enroll" || lp(server_id) || lp(account_id) || lp(challenge) || lp(sign_pub) || lp(box_pub)` |
+| Recovery enrollment by username (7.3) | recovery auth key | `"veyra-sync/v1/recovery-enroll-username" || lp(server_id) || lp(username) || lp(challenge) || lp(sign_pub) || lp(box_pub)` |
+| Sign in (7.5) | login auth key | `"veyra-sync/v1/login-enroll" || lp(server_id) || lp(username) || lp(challenge) || lp(sign_pub) || lp(box_pub)` |
+| Change password (7.6) | current login auth key | `"veyra-sync/v1/login-change" || lp(server_id) || lp(account_id) || lp(new login auth_pub)` |
+| Reset password (7.6) | recovery auth key | `"veyra-sync/v1/login-reset" || lp(server_id) || lp(account_id) || lp(new login auth_pub)` |
+| Delete account (7.7) | login auth key (or recovery auth key) | `"veyra-sync/v1/account-delete" || lp(server_id) || lp(account_id)` |
+
+`sign_pub` and `box_pub` are the new device's keys from `DeviceInfo`, so a captured signature cannot
+enroll a different device.
+
 ## 4. Records and collections
 
-A **collection** is a data type (Section 13) named `[a-z][a-z0-9_]{0,31}`. A **record** is the server's unit
-of storage and concurrency:
+A **collection** is named `[a-z][a-z0-9_]{0,31}`. Account-wide data types use the type name (`profiles`,
+`send_tab`); per-profile types use `<type>_<sync id>` with the profile's 8-character sync ID, e.g.
+`bookmarks_k7q29xmd`, `history_deletes_k7q29xmd`, `passwords_k7q29xmd` (Section 13). Each wire
+collection has its own keys (3.1), derived from the full wire name. The server treats names as opaque; an
+account may have up to 256 collections. A **record** is the server's unit of storage and concurrency:
 
 | Field | Meaning |
 |---|---|
@@ -238,10 +285,33 @@ reset explanation) or a lower record version triggers the "Server presented olde
 
 ## 7. Enrollment, pairing, recovery
 
-### 7.1 First device (setup token)
+### 7.0 Create an account (register)
+
+1. The user enters server URL, username and password (twice). The client lowercases ASCII letters of the
+   username, checks the format (2) and the password rules (2), and generates: device keys, ARK (epoch 1),
+   vault key, recovery key + recovery salt, login salt. It derives the recovery keys and the login keys (3.1)
+   and builds the key bundle with `recovery`, `login`, `key_check` and `vault_wrap` (3.4) and its own
+   device certificate (3.5).
+2. `POST /v1/accounts/register` `RegisterRequest {username, device, bundle, cert, setup_token?}` →
+   `EnrollResponse {account_id, device_id, username}` (device `enrolled_via = "register"`). Errors: 409
+   `username_taken`, 400 `invalid_username` / `bad_request` (bundle, device, cert), 403
+   `registration_closed`, 401 `unauthorized` (mode `token` without a valid setup token), 429 `rate_limited`.
+3. The server's registration mode is `VEYRA_SYNC_REGISTRATION` = `open` (default: the server is reachable
+   only inside the owner's tailnet) | `token` (a setup token from `veyra-sync admin setup-token` is required
+   in `setup_token` and consumed) | `closed`; `GET /v1/info` reports it (`registration`) so the client can
+   hide "Create account".
+4. The client shows the recovery kit (with the username); the user confirms it is saved. Then authenticate
+   (8) and do the first sync (12.4).
+
+Registering reveals whether a username is taken (409); this is inherent to choosing a unique name and is
+limited by the per-address registration limit (11).
+
+### 7.1 First device with a setup token (accounts without a username)
 
 1. The owner runs `docker exec veyra-sync veyra-sync admin setup-token` on the mini PC (valid 24 h, single
-   use; one token per account, i.e. per synced profile).
+   use; one token per account). Such an account has no username and no password slot; its devices join by
+   pairing or with the recovery key. (Kept for compatibility and tests; Veyra creates accounts by
+   registration, 7.0.)
 2. The client generates its device keys, an ARK (epoch 1), a recovery key, Argon2id salt; computes the key
    bundle and its own device certificate; shows the recovery kit (SYNC-029; the user must confirm they saved
    it).
@@ -293,13 +363,21 @@ only a rendezvous name; joins with unknown codes are rate-limited (11). A QR cod
 
 ### 7.3 Recovery (SYNC-022, "I lost my devices" or a new device without another one nearby)
 
-1. The user enters server URL, account ID and recovery key (from the kit).
-2. `GET /v1/recovery/params?account_id=…` → `{kdf, opslimit, memlimit, salt}`; derive `M`, the wrap key and
-   the recovery auth key pair.
-3. `POST /v1/enroll/recovery/challenge {account_id}` → challenge; `POST /v1/enroll/recovery {account_id,
-   challenge, device, signature}` with `signature = Ed25519(recovery auth key, "veyra-sync/v1/recovery-enroll"
-   || lp(server_id) || lp(account_id) || lp(challenge) || lp(sign_pub) || lp(box_pub))` → `{device_id}`.
-4. Authenticate, `GET /v1/keys`, unwrap `wrapped_ark`, check `key_check`, `PUT /v1/devices/self/cert`.
+1. The user enters server URL, the **username** (accounts with a username) or the account ID (from the kit),
+   and the recovery key.
+2. `GET /v1/recovery/params?username=…` or `?account_id=…` → `RecoveryParams {kdf, opslimit, memlimit,
+   salt}`; derive `M`, the wrap key and the recovery auth key pair. By username, an unknown username gets a
+   deterministic fake salt (as in 7.5, with its own label); by account ID, an unknown account answers 404.
+3. `POST /v1/enroll/recovery/challenge {username}` (or `{account_id}`) → challenge; `POST
+   /v1/enroll/recovery {username, challenge, device, signature}` with `signature = Ed25519(recovery auth key,
+   "veyra-sync/v1/recovery-enroll-username" || lp(server_id) || lp(username) || lp(challenge) || lp(sign_pub)
+   || lp(box_pub))`; by account ID `{account_id, challenge, device, signature}` with
+   `"veyra-sync/v1/recovery-enroll" || lp(server_id) || lp(account_id) || …` → `EnrollResponse {account_id,
+   device_id, username}`. Exactly one of `username` and `account_id` is set. A wrong key and an unknown
+   username both answer 401 `bad_signature`; failures by username count toward the per-username and
+   per-address limits of 7.5.
+4. Authenticate, `GET /v1/keys`, unwrap `recovery.wrapped_ark`, check `key_check`, unwrap the vault key,
+   `PUT /v1/devices/self/cert`. "Forgot password" continues with a password reset (7.6).
 
 An attacker on the tailnet without the recovery key cannot enroll (signature) and does not get `wrapped_ark`
 (it needs an enrolled device's token). A compromised server has `wrapped_ark` and the salt and could try to
@@ -314,12 +392,67 @@ within one ping interval after an admin-CLI revocation), every later request wit
 `device_revoked`, and it gets no new token; its sealed keys are deleted. Data the device already has stays on it; to cut it off from future data
 too, rotate the key (3.6).
 
+### 7.5 Sign in with username and password
+
+1. `GET /v1/login/params?username=…` → `LoginParams {kdf, opslimit, memlimit, salt}`. For a username that
+   does not exist (or whose account has no password slot) the server answers a **deterministic fake salt**
+   (the first 16 bytes of HMAC-SHA256(server secret, "veyra-sync/v1/fake-login-salt" || username), the
+   secret being 32 random bytes kept in the database) with the current default limits, so the answer does
+   not reveal which usernames exist.
+2. Derive `L`, the login wrap key and the login auth key pair (3.1). Generate the device keys.
+3. `POST /v1/enroll/login/challenge {username}` → `ChallengeResponse` (60 s, single use; issued for any
+   well-formed username). `POST /v1/enroll/login {username, challenge, device, signature}` with
+   `signature = Ed25519(login auth key, "veyra-sync/v1/login-enroll" || lp(server_id) || lp(username) ||
+   lp(challenge) || lp(sign_pub) || lp(box_pub))` → `EnrollResponse {account_id, device_id, username}`
+   (device `enrolled_via = "login"`).
+4. A wrong password, an unknown username and a wrong, used or expired challenge all answer the same **401
+   `login_failed`**, after the same work (the server verifies against a dummy key for unknown usernames).
+   Failed attempts (sign in, and recovery by username) are limited per username (**10 per 15 minutes**) and
+   per client address (**30 per 15 minutes**); beyond that the challenge and enroll calls answer 429
+   `locked_out` with `Retry-After`. A successful sign-in clears the username's counter. (So someone on the
+   tailnet can block password sign-in for a username for 15 minutes; enrolled devices, pairing and the
+   recovery key keep working.)
+5. Authenticate (8), `GET /v1/keys`, unwrap `login.wrapped_ark` with the login wrap key (AAD with the bundle's
+   epoch), check `key_check`, unwrap `vault_wrap`, `PUT /v1/devices/self/cert`, then the first sync (12.4).
+
+### 7.6 Change password, forgot password
+
+- **Change password** (any enrolled device; the user enters the current password): the client derives the
+  current login keys from `GET /v1/keys` (`login` salt and limits) and checks that they reproduce
+  `login.auth_pub` (else "wrong password", nothing is sent). It makes a new login salt and slot (new
+  `auth_pub`, the ARK wrapped under the new wrap key) and sends `PUT /v1/keys {expected_version, bundle with
+  the new login, login_change_sig}`, `login_change_sig = Ed25519(current login auth key,
+  "veyra-sync/v1/login-change" || lp(server_id) || lp(account_id) || lp(new login auth_pub))`.
+- **Forgot password**: enroll with username + recovery key (7.3), then set a new password the same way, with
+  `recovery_change_sig = Ed25519(recovery auth key, "veyra-sync/v1/login-reset" || lp(server_id) ||
+  lp(account_id) || lp(new login auth_pub))` instead of `login_change_sig`.
+- **Server rule**: a `PUT /v1/keys` whose `login` differs from the stored slot in `auth_pub`, `salt`, `kdf`,
+  `opslimit` or `memlimit` is accepted only with a `login_change_sig` valid for the **stored** login auth key
+  or a `recovery_change_sig` valid for the **stored** recovery auth key (checked in the same transaction as
+  the version compare-and-swap), else 403 `forbidden`. A bundle without `login` for an account that has
+  one, or with `login` for an account without a username, is 400 `bad_request`. A change of
+  `login.wrapped_ark` alone (rotation, 3.6) needs no signature. Other devices get the `keys` event; they keep
+  their ARK and need nothing else (the password only enrolls new devices). Changing the password does not
+  sign out other devices; use 7.4 for that.
+
+### 7.7 Delete account
+
+`DELETE /v1/account` (bearer) with body `DeleteAccountRequest {signature}`, `signature = Ed25519(login auth
+key, "veyra-sync/v1/account-delete" || lp(server_id) || lp(account_id))` (the client asks for the password),
+or `{recovery_signature}` = the same message signed by the recovery auth key (accounts without a password
+slot, or a forgotten password) → `DeleteAccountResponse {account_id}`. The server deletes the account, its
+username, devices, tokens, key bundle, sealed keys, collections, records and op IDs in one transaction;
+open event streams of the account get `revoked` and end; later requests with its tokens answer 401
+`unauthorized`; the username becomes free. A bad signature is 401 `bad_signature` (lockout per account as
+in 8). Daily backups (15) keep the deleted ciphertext until they rotate out (30 days).
+`veyra-sync admin delete-account <username|account-id>` does the same on the server.
+
 ## 8. Authentication
 
 1. `POST /v1/auth/challenge {device_id}` → `{challenge (32 bytes), expires_at_ms}` (60 s, single use).
 2. `POST /v1/auth/token {device_id, challenge, signature}`, `signature = Ed25519(device signing key,
    "veyra-sync/v1/auth" || lp(server_id) || lp(device_id) || lp(challenge))` →
-   `{access_token, expires_at_ms, account_id}`.
+   `{access_token, expires_at_ms, account_id, username}`.
 3. Every other call sends `Authorization: Bearer <access_token>`. Tokens are 32 random bytes (b64u), valid
    1 hour, stored hashed (SHA-256) on the server, and checked against the device's status on every request,
    so revocation is immediate. On 401 `token_expired` get a new one; on 401 `device_revoked` stop syncing and
@@ -345,12 +478,16 @@ Failed signatures count toward a lockout per device ID and per client address (1
 |---|---|---|---|
 | `GET /healthz` | – | → `ok` (text) | 200 when the database answers |
 | `GET /v1/info` | – | → `ServerInfo` | server ID, protocol versions, limits |
-| `POST /v1/enroll/first` | setup token | `EnrollFirstRequest` → `EnrollResponse` | creates the account |
+| `POST /v1/accounts/register` | – (setup token in mode `token`) | `RegisterRequest` → `EnrollResponse` | creates an account with username and password (7.0) |
+| `GET /v1/login/params?username=` | – | → `LoginParams` | fake salt for unknown usernames (7.5) |
+| `POST /v1/enroll/login/challenge` | – | `LoginChallengeRequest` → `ChallengeResponse` | |
+| `POST /v1/enroll/login` | login signature | `EnrollLoginRequest` → `EnrollResponse` | 401 `login_failed` for every failure (7.5) |
+| `POST /v1/enroll/first` | setup token | `EnrollFirstRequest` → `EnrollResponse` | creates an account without username (7.1) |
 | `POST /v1/auth/challenge` | – | `ChallengeRequest` → `ChallengeResponse` | |
 | `POST /v1/auth/token` | signature | `TokenRequest` → `TokenResponse` | |
-| `GET /v1/recovery/params?account_id=` | – | → `RecoveryParams` | |
-| `POST /v1/enroll/recovery/challenge` | – | `RecoveryChallengeRequest` → `ChallengeResponse` | |
-| `POST /v1/enroll/recovery` | recovery signature | `EnrollRecoveryRequest` → `EnrollResponse` | |
+| `GET /v1/recovery/params?account_id=` or `?username=` | – | → `RecoveryParams` | by username: fake salt for unknown usernames |
+| `POST /v1/enroll/recovery/challenge` | – | `RecoveryChallengeRequest` → `ChallengeResponse` | `account_id` or `username` |
+| `POST /v1/enroll/recovery` | recovery signature | `EnrollRecoveryRequest` → `EnrollResponse` | `account_id` or `username` (7.3) |
 | `POST /v1/pairing` | bearer | `CreatePairingRequest` → `CreatePairingResponse` | |
 | `GET /v1/pairing/{id}` | bearer (initiator) | → `Pairing` | |
 | `POST /v1/pairing/{id}/nonce` | bearer (initiator) | `PairingNonce` → `Pairing` | |
@@ -363,7 +500,8 @@ Failed signatures count toward a lockout per device ID and per client address (1
 | `DELETE /v1/devices/{id}` | bearer | → `Device` | `self` allowed |
 | `PUT /v1/devices/self/cert` | bearer | `SetCertRequest` → `Device` | |
 | `GET /v1/keys` | bearer | → `GetKeysResponse` | |
-| `PUT /v1/keys` | bearer | `PutKeysRequest` → `PutKeysResponse` | CAS on `version`; 409 with the current bundle on mismatch |
+| `PUT /v1/keys` | bearer | `PutKeysRequest` → `PutKeysResponse` | CAS on `version` (409 `conflict` on mismatch: fetch again); a changed `login` needs a signature (7.6) |
+| `DELETE /v1/account` | bearer + login (or recovery) signature | `DeleteAccountRequest` → `DeleteAccountResponse` | deletes everything of the account (7.7) |
 | `GET /v1/collections` | bearer | → `CollectionsResponse` | heads of all collections (polling) |
 | `GET /v1/collections/{c}/changes?since=S&limit=N` | bearer | → `ChangesResponse` | records with `seq > S` by `seq`; `more` + `next_since` for paging |
 | `POST /v1/collections/{c}/batch` | bearer | `BatchRequest` → `BatchResponse` | ≤ 500 ops, one transaction, per-op results |
@@ -411,20 +549,25 @@ sequence numbers.
 | Ops per batch | 500 |
 | Record payload | 256 KiB (per-op `REJECTED record_too_large`) |
 | Changes page | default 500, max 1000 records |
-| Collections per account | 64 |
+| Collections per account | 256 (`Limits.max_collections`; 507 `quota_exceeded` when a write would create one more) |
 | Account quota | 2 GiB of payload, 1,000,000 records (`quota_exceeded`) |
 | Authenticated requests | 50/s per device, burst 200 (429 with `Retry-After`) |
 | Unauthenticated requests | 60/min per client address, burst 30 |
 | Failed auth / recovery signatures | lockout after 5 failures per device ID or address: 2, 4, 8 … s, max 15 min |
+| Failed sign-ins (7.5) and recoveries by username | 10 per 15 min per username, 30 per 15 min per address (429 `locked_out`) |
+| Registrations (7.0) | 10 per hour per address, counting created accounts and `username_taken` answers (429 `rate_limited`) |
+| Usernames | `[a-z0-9][a-z0-9._-]{2,31}` (400 `invalid_username`) |
 | Pairing joins with unknown codes | 10 per 10 min per address, 50 per 10 min in total |
 | Event streams | 4 per device |
 | Pairing sessions | 3 open per account, 10 min lifetime |
 
 Errors are HTTP status codes with an `Error {code, message, retry_after_seconds}` body. Codes:
-`bad_request` (400), `unauthorized` / `token_expired` / `device_revoked` / `bad_signature` (401),
-`forbidden` (403), `not_found` (404), `conflict` (409, key bundle CAS; pairing state), `resync_required`
-(410), `request_too_large` (413), `unsupported_media_type` (415), `quota_exceeded` (507),
-`rate_limited` / `locked_out` (429), `unsupported_protocol` (400), `internal` (500).
+`bad_request` / `invalid_username` / `unsupported_protocol` (400), `unauthorized` / `token_expired` /
+`device_revoked` / `bad_signature` / `login_failed` (401), `forbidden` / `registration_closed` (403),
+`not_found` (404), `conflict` (409, key bundle CAS; pairing state; device key already enrolled),
+`username_taken` (409), `resync_required` (410), `request_too_large` (413), `unsupported_media_type`
+(415), `quota_exceeded` (507), `rate_limited` / `locked_out` (429), `internal` (500). Clients must treat an
+unknown code by its HTTP status.
 
 ## 12. Client algorithm (for `app/features/sync`)
 
@@ -466,33 +609,48 @@ connections: defer history (SYNC-014).
 All payloads are `PlainRecord` (`records.proto`) with `schema` (per-collection schema version, 1), `deleted`,
 `hlc`, `device_id` (writer) and one body. Clients keep unknown fields when re-encrypting.
 
+Wire names (4): `profiles` and `send_tab` are account-wide; every other type below is per profile and is
+sent as `<type>_<sync id>` (`bookmarks_k7q29xmd`, `history_k7q29xmd`, `history_deletes_k7q29xmd`,
+`tabs_k7q29xmd`, `settings_k7q29xmd`, `passwords_k7q29xmd`). Keys and record IDs are derived from the full
+wire name (3.1, 3.3); the passwords collections use the vault key.
+
 | Collection | Natural ID (input of 3.3) | Body | Merge rule |
 |---|---|---|---|
+| `profiles` (account-wide) | profile sync ID (8 chars `[a-z2-7]`) | `SyncProfile` (`PlainRecord.profile = 17`): `sync_id`, `name`, `color`, `avatar`, `order` (each `LwwString`; `order` holds a decimal number as text, sort by (order, sync_id)), `created_ms` | per-field LWW by HLC. Delete = tombstone; another device then **unlinks** its local copy (keeps the local data, stops syncing it, tells the user) instead of deleting it. On sign-in a device creates local profiles for account profiles it lacks and links its Default profile to the first account profile unless the user picks another |
 | `bookmarks` | node GUID (`00000000-0000-4000-8000-00000000000{1,2,3}` for bar / other / mobile roots) | `Bookmark`: kind (url/folder/separator), `title`, `url` (each `LwwString`), `placement` (parent GUID + fractional-index position + HLC), `date_added_ms` | per-field LWW by HLC; delete wins over concurrent edits (the edited copy goes to "Recently deleted"); a move that would create a cycle is rejected and the node goes to "Recovered items"; children of a missing parent go to "Recovered items" until it arrives; first-sync merge dedupes same URL + same parent path (SYNC-042) |
 | `history` | normalized URL (lowercase scheme and host, no fragment) | `HistoryPage`: url, `title` (LwwString), visits (visit ID 16 random bytes, time µs, transition), ≤ 200 visits / ≤ 90 days synced | visits: set union by visit ID; title LWW; then drop visits matched by any `history_deletes` rule (SYNC-043) |
 | `history_deletes` | rule ID (16 random bytes, hex) | `HistoryDeleteRule`: kind (url / host / time range / all), url, host, from/to µs, created HLC | grow-only; retained 180 days; applied to existing and later-arriving visits |
 | `tabs` | the writer's device ID | `DeviceTabs`: device name, windows → tabs (url, title, pinned, group, last active), groups, updated ms | owner-only writes, never conflicts; others read (SYNC-011) |
 | `settings` | setting key (e.g. `appearance.theme`) | `Setting`: key, value as JSON text | per-key LWW by HLC; device-local keys are never uploaded (18.2) |
 | `send_tab` | message ID (16 random bytes, hex) | `SendTab`: target device ID, url, title, sent ms, sender device ID | written once with `ttl_seconds = 30 days`; the target opens it and deletes it (SYNC-012) |
-| `passwords` (P2) | entry ID (random) | `PasswordEntry`: origin, username, password, notes, history | per-entry LWW + previous values kept inside the entry; keys from the vault key (PWD-004) |
+| `passwords` | `entry_id` (16 random bytes as 32 lowercase hex characters) | `PasswordEntry`: `origin`, `username` (both fixed for the life of the entry: editing either = delete the entry + add a new one), `password`, `notes` (per-field `LwwString`), `history` (previous passwords), `entry_id = 6`, `created_ms = 7` | per-field LWW by HLC for password and notes; a replaced password goes to `history`; keys from the vault key (PWD-004) |
 
 P1 types (reading list, search engines, Shields exceptions, themes, tab groups, ambient mixes) follow the
 same pattern (per-entry LWW records); they get their own collection names and body messages when built.
 
 ## 14. What the server sees (metadata)
 
-Stored per account: account ID, creation time, key bundle (recovery wrap, salt, Argon2id limits, key check,
-recovery auth public key), devices (ID, **name and platform as entered on the device**, public keys,
-certificate, created / last-seen time, revocation time, how it enrolled), sealed ARKs after rotations; per
-collection: name (= data type), head and purged sequence, record count and bytes; per record: keyed-hash ID,
-version, sequence, deleted flag, ciphertext size (padded to buckets), modification time, expiry; applied op
-IDs (30 days). In memory only: pairing sessions, auth challenges, rate-limit counters by client address,
+Stored per account: account ID, **username** (accounts created by registration; chosen by the user, so it
+may identify them), creation time, key bundle (recovery and login wraps, their salts and Argon2id limits,
+key check, recovery and login auth public keys, vault wrap), devices (ID, **name and platform as entered on
+the device**, public keys, certificate, created / last-seen time, revocation time, how it enrolled), sealed
+ARKs after rotations; per collection: name (= data type, plus the 8-character profile sync ID for
+per-profile types, so the server sees **how many synced profiles** an account has and which collections
+belong to the same profile, but not their names), head and purged sequence, record count and bytes; per
+record: keyed-hash ID, version, sequence, deleted flag, ciphertext size (padded to buckets), modification
+time, expiry; applied op IDs (30 days). Per server: a random secret for the fake login salts (7.5). In
+memory only: pairing sessions, auth challenges, rate-limit counters by client address and by username,
 event-stream subscriptions. Logged: method, route pattern, status, duration, bytes; never tokens, record IDs,
-codes, payloads or client addresses (SRV-006).
+codes, usernames, payloads or client addresses (SRV-006).
 
-Not visible: URLs, titles, bookmark tree, history, tab contents, settings values, passwords, which record is
-which. Visible patterns: how many records of each type and how big, when devices are active and write, how
-many devices and their names. The threat model lists this as accepted risk R9.
+Not visible: URLs, titles, bookmark tree, history, tab contents, settings values, saved passwords, the
+account password, profile names, colors and avatars, which record is which. Visible patterns: the
+username, how many profiles and records of each type and how big, when devices are active and write, how
+many devices and their names. The login and recovery slots let a server operator (or a thief of the
+database or a backup) **guess the password offline**: each guess costs one Argon2id derivation (256 MiB, 3
+passes) compared against `login.auth_pub`, so the account is as strong as its password; the client's
+password rules (2) and Argon2id are the defense, the recovery key (160 random bits) cannot be guessed. The
+threat model lists these as accepted risks R9 and R19.
 
 ## 15. Backups (SRV-014)
 
@@ -505,6 +663,9 @@ the same ciphertext as the live database, so a restored older snapshot looks lik
 ## 16. Open points
 
 - QR code pairing (P2): same protocol, the QR carries the code.
+- Attaching a username and password to an existing setup-token account (needs an "add login" call that sets
+  the username; not in v1: such accounts keep pairing and the recovery key).
+- Changing the username (not in v1: create a new account and move devices).
 - Passwords (P2): whether the vault key should be wrapped by an extra secret (OS re-auth only, or its own
   passphrase) instead of only by the ARK — decide with the built-in password manager.
 - History volume limits beyond SYNC-005 (e.g. 1 million visits) are untested.
