@@ -53,7 +53,7 @@ them lives in the hidden Chrome toolbar / omnibox:
 ## Veyra Sync: what the data types do not sync (yet)
 
 The collection adapters (`app/features/sync/collections`) run in the Windows sync engine (`app/features/sync`) since
-2026-11-26; bookmarks, history, settings and a second profile were checked end to end between two installs
+2026-11-26; bookmarks, history, settings, a saved password and a second profile were checked end to end between two installs
 (`tests/sync/sync_e2e.ps1`, data phase). The rows below are the adapters' limits; the engine's own come after them.
 
 | Item | Status | Impact | Related IDs |

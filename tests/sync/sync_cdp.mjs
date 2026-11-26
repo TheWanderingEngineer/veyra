@@ -192,7 +192,9 @@ await B.fill('#sync-pw', pw2);
 await B.press('Sign in');
 await dialogDone(B, 'B: signed in with the new password');
 
-// 5. Forgot password on B: recovery key, then a new password.
+// 5. Forgot password on B: recovery key, then a new password. The server limits unauthenticated requests to
+// 60/min per address (burst 30), and pairing polls once a second: let the budget refill first.
+await sleep(65000);
 await B.press('Sign out');
 await B.press('Sign out');
 await B.until(`/Sync is off/.test(document.querySelector('#sync-account .label')?.textContent ?? '')`);

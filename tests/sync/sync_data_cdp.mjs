@@ -122,6 +122,8 @@ const bar = before.items?.find((p) => p.key === 'bookmarks.showBar');
 const barValue = !(bar?.value === true);
 check(!!bar, 'A: bookmarks.showBar setting exists');
 await A.call('settings.set', { key: 'bookmarks.showBar', value: barValue });
+const saved = await A.call('passwords.add', { url: 'https://example.org/login', username: 'e2e-user', password: 'hunter2-e2e-sync-pass' });
+check(!saved.error, 'A: password saved', saved.message);
 const prof = await A.call('profiles.create', { name: 'Sync Work', color: 'teal' });
 // profiles.create does not report the directory: Settings -> Sync's status lists every profile with it.
 const workDir = (await A.call('sync.status')).profiles?.find((p) => p.name === 'Sync Work')?.dir ?? '';
@@ -155,6 +157,9 @@ check(found, 'B: bookmarks arrived (two URLs and the folder)', JSON.stringify(it
 await B.go('veyra://history/');
 const hist = await B.until(async () => (await B.call('history.search', { query: 'healthz' })).items?.some((v) => v.url.includes('/healthz')), 30000);
 check(hist, 'B: history visit arrived');
+await B.go('veyra://settings/');
+const pwOk = await B.until(async () => (await B.call('passwords.list')).entries?.some((e) => e.username === 'e2e-user' && /example.org/.test(JSON.stringify(e))), 30000);
+check(pwOk, 'B: saved password arrived (passwords_<sync id>, vault key)', JSON.stringify((await B.call('passwords.list')).entries ?? []).slice(0, 200));
 
 // --- B edits, A receives ---
 await B.go('veyra://bookmarks/');

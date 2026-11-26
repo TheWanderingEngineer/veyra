@@ -66,15 +66,10 @@ export const SECTIONS: SettingsSection[] = [
   {
     id: 'sync',
     title: 'Sync',
-    description: 'Your profiles, bookmarks, history, tabs, settings and passwords on all your devices, end-to-end encrypted.',
-    icon: 'M19 12a7 7 0 0 1-12.4 4.4M5 12a7 7 0 0 1 12.4-4.4M17.5 4v3.6h-3.6M6.5 20v-3.6h3.6',
+    description: 'Your data on all your devices, end-to-end encrypted.',
+    icon: 'M19 12a7 7 0 0 1-12 5M5 12a7 7 0 0 1 12-5M17 4v4h-4M7 20v-4h4',
+    // No search entries: the settings page is at its JS budget; "sync" finds the section by its title.
     load: () => import('./SyncSection.svelte'),
-    entries: [
-      { id: 'sync-account', text: 'Sync account sign in create register username password server recovery key forgot join code' },
-      { id: 'sync-status', text: 'Sync now status synced last error offline' },
-      { id: 'sync-profiles', text: 'Sync this profile bookmarks history open tabs settings passwords data types' },
-      { id: 'sync-devices', text: 'Sync devices add device pairing code remove sign out delete account change password' },
-    ],
   },
   {
     id: 'appearance',
