@@ -1,0 +1,326 @@
+// The Veyra Sync client engine (docs/SYNC_PROTOCOL.md 5, 7, 8, 10, 12; docs/SYNC_ACCOUNTS_SPEC.md): one
+// account per install, the account flows (register, sign in, recovery / forgot password, change
+// password, pairing on both sides, devices, sign out, delete account), and the sync loop (outbox,
+// download / upload / full resync, conflicts, rollback detection, HLC, debounce, event stream with
+// polling fallback). Data types are driven only through CollectionAdapter (collection_adapter.h).
+//
+// Threading: everything runs on the main sequence (the browser UI thread), as do all adapter calls;
+// Argon2id runs through Env::RunInBackground; storage is written behind on SyncStore's DbWorker.
+// No CEF dependency (the browser glue is app/features/sync/sync_feature.cc and cef_env.cc).
+// Covers: SYNC-001..SYNC-011, SYNC-020..SYNC-030, SYNC-040, SYNC-041, SYNC-044, SYNC-046 (partly)
+
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "app/features/sync/collection_adapter.h"
+#include "app/features/sync/core/api.h"
+#include "app/features/sync/core/api_client.h"
+#include "app/features/sync/core/env.h"
+#include "app/features/sync/core/hlc.h"
+#include "app/features/sync/core/protocol_crypto.h"
+#include "app/features/sync/core/sse.h"
+#include "app/features/sync/core/sync_store.h"
+
+namespace veyra::sync {
+
+// Data types a profile can switch on (Settings -> Sync). "history" also covers "history_deletes".
+inline constexpr const char* kProfileTypes[] = {"bookmarks", "history", "tabs", "settings",
+                                                "passwords"};
+
+struct EngineConfig {
+  std::string db_path = ":memory:";
+  std::string default_server;  // VEYRA_SYNC_DEFAULT_SERVER
+  std::string device_name = "Veyra";
+  // Argon2id limits written for new password / recovery slots (v1: 3, 256 MiB). Tests lower them.
+  uint64_t kdf_opslimit = kArgonOpsLimit;
+  uint64_t kdf_memlimit = kArgonMemLimit;
+  // Refuse to derive with parameters a server sends outside ops 2..16, mem 64 MiB..1 GiB (protocol
+  // 3.1). Tests turn this off to use cheap limits.
+  bool strict_kdf_limits = true;
+  int debounce_ms = 300;
+  int pairing_poll_ms = 1000;
+};
+
+// What Settings -> Sync shows.
+struct EngineStatus {
+  // "loading" | "signed_out" | "signing_in" | "ok" | "syncing" | "offline" | "error" | "removed"
+  std::string state = "loading";
+  std::string message;  // one user-visible sentence for errors / warnings ("" when fine)
+  std::string server;   // server URL (also when signed out: the last / default one)
+  std::string username;
+  std::string account_id;
+  std::string device_id;
+  std::string device_name;
+  int64_t last_sync_ms = 0;
+  int64_t last_error_ms = 0;
+  bool stream_connected = false;
+  bool rollback_warning = false;  // "Server presented older data" (SYNC-028)
+  bool recovery_kit_pending = false;
+  int pending_changes = 0;  // outbox entries
+  std::vector<std::string> collections;  // active wire collections
+};
+
+// A running account flow (one at a time) for the dialogs.
+struct FlowState {
+  // "" (none) | "register" | "signin" | "recover" | "change_password" | "pair_show" | "pair_join" |
+  // "delete" | "signout"
+  std::string kind;
+  // "working" | "deriving" (Argon2id) | "recovery_kit" | "new_password" | "show_code" | "compare"
+  // | "waiting" | "done" | "error"
+  std::string step;
+  double progress = 0;  // 0..1 while working
+  std::string error;    // user-visible, step "error"
+  std::string recovery_key;  // step "recovery_kit" (cleared once confirmed)
+  std::string kit_text;      // the recovery kit as text (save as file)
+  std::string code;          // pairing code shown on the existing device ("K7Q2-9XMD")
+  std::string sas;           // 6-digit comparison string ("482 913")
+  std::string peer_name;     // the other device's name in a pairing
+};
+
+struct DeviceView {
+  std::string device_id;
+  std::string name;
+  std::string platform;
+  int64_t created_at_ms = 0;
+  int64_t last_seen_ms = 0;
+  bool current = false;
+  bool revoked = false;
+  bool verified = false;  // certificate valid under our ARK (3.5)
+  std::string enrolled_via;
+};
+
+class Engine : public SyncClock {
+ public:
+  class Observer {
+   public:
+    virtual ~Observer() = default;
+    virtual void OnSyncChanged() = 0;  // status or flow changed
+    virtual void OnDevicesChanged() {}
+  };
+
+  Engine(Env* env, Transport* transport, EngineConfig config);
+  ~Engine() override;
+  Engine(const Engine&) = delete;
+  Engine& operator=(const Engine&) = delete;
+
+  // Loads sync.db and the keystore, then syncs if signed in. |ready| (optional) after loading.
+  void Start(std::function<void()> ready = nullptr);
+  // Stops adapters, streams and timers; flushes the store. No callbacks afterwards.
+  void Shutdown();
+  bool loaded() const { return loaded_; }
+
+  void AddObserver(Observer* o) { observers_.insert(o); }
+  void RemoveObserver(Observer* o) { observers_.erase(o); }
+
+  // ---- profiles and adapters ----
+  // The profiles adapter (account-wide "profiles" collection), once per install.
+  void SetProfilesAdapter(std::unique_ptr<CollectionAdapter> adapter);
+  // A loaded profile's adapters. |sync_id| answers the profile's current sync ID ("" = none yet).
+  void AttachProfile(const std::string& profile_dir,
+                     std::vector<std::unique_ptr<CollectionAdapter>> adapters,
+                     std::function<std::string()> sync_id);
+  void DetachProfile(const std::string& profile_dir);
+  ProfileSyncSettings ProfileSettings(const std::string& profile_dir) const;
+  void SetProfileSync(const std::string& profile_dir, bool enabled,
+                      const std::vector<std::string>& types);
+  // Sync IDs may have changed (the profiles adapter assigned one): re-evaluates collections.
+  void RefreshCollections();
+
+  // ---- status ----
+  EngineStatus Status() const;
+  const FlowState& flow() const { return flow_; }
+  const std::vector<LogEntry>& log() const { return log_; }
+  bool signed_in() const { return !account_.device_id.empty() && !ark_.empty(); }
+  void SyncNow();
+  // The server URL used for the next sign-in / registration.
+  bool SetServer(const std::string& url, std::string* why);
+
+  // ---- account flows (return false with |why| when refused right away) ----
+  bool Register(const std::string& server, const std::string& username, const std::string& password,
+                const std::string& password_again, std::string* why);
+  bool SignIn(const std::string& server, const std::string& username, const std::string& password,
+              std::string* why);
+  // |who| is the username or the account ID from the recovery kit.
+  bool Recover(const std::string& server, const std::string& who, const std::string& recovery_key,
+               std::string* why);
+  // After Recover of an account with a password: set a new one (forgot password).
+  bool SetNewPassword(const std::string& password, const std::string& password_again,
+                      std::string* why);
+  bool ConfirmRecoveryKitSaved();
+  // The recovery kit text while the user has not confirmed saving it ("" otherwise).
+  std::string PendingKitText() const;
+  bool ChangePassword(const std::string& current, const std::string& password,
+                      const std::string& password_again, std::string* why);
+  bool StartPairing(std::string* why);                                     // existing device
+  bool JoinPairing(const std::string& server, const std::string& code, std::string* why);  // new
+  bool ConfirmPairing(std::string* why);  // existing device, after comparing the 6 digits
+  void CancelFlow();                      // also cancels a pairing on the server
+  void DismissFlow();                     // closes a finished / failed flow
+  void ListDevices(std::function<void(const ApiError*, std::vector<DeviceView>)> done);
+  void RemoveDevice(const std::string& device_id, std::function<void(const ApiError*)> done);
+  void SignOut(std::function<void(const ApiError*)> done);
+  bool DeleteAccount(const std::string& password, std::string* why);
+
+  // ---- SyncClock ----
+  uint64_t Now() override { return clock_.Tick(); }
+  void Observe(uint64_t remote_hlc) override { clock_.Observe(remote_hlc); }
+  std::string device_id() const override { return account_.device_id; }
+
+  // Tests.
+  SyncStore& store_for_testing() { return *store_; }
+  int outbox_size_for_testing() const;
+  const CollectionState* collection_for_testing(const std::string& wire) const;
+  ApiClient& api_for_testing() { return api_; }
+
+ private:
+  struct Account {
+    std::string server;
+    std::string server_id;
+    std::string account_id;
+    std::string device_id;
+    std::string username;
+    std::string device_name;
+    uint32_t epoch = 0;
+  };
+  struct Slot {
+    std::string wire;
+    std::string type;
+    std::string profile_dir;  // "" for account-wide
+    CollectionAdapter* adapter = nullptr;
+    bool started = false;
+  };
+  struct ProfileEntry {
+    std::vector<std::unique_ptr<CollectionAdapter>> adapters;
+    std::function<std::string()> sync_id;
+  };
+  struct Pending {  // local changes waiting for the debounce
+    std::map<std::string, OutgoingRecord> by_natural_id;
+  };
+  // Keys and IDs of an enrollment in progress (not adopted yet).
+  struct Enrollment;
+  struct PairingSession;
+
+  // lifecycle / state
+  void OnLoaded(StoreSnapshot snap, std::function<void()> ready);
+  void LoadKeys();
+  void Adopt(const Enrollment& e);
+  void WipeLocal(bool removed);
+  void SaveAccount();
+  void Notify();
+  void SetError(const std::string& message);
+  void AddLog(const std::string& kind, const std::string& collection, const std::string& message);
+  std::function<void()> Guard(std::function<void()> f);
+
+  // collections
+  void RebuildSlots();
+  Slot* FindSlot(const std::string& wire);
+  const Bytes& RootKey(const Slot& s) const;
+  CollectionKeys KeysFor(const Slot& s) const;
+  void OnLocalChange(const std::string& wire, OutgoingRecord rec);
+  void FlushPending();
+  void Enqueue(const std::string& wire, const OutgoingRecord& rec);
+  void Encrypt(const Slot& s, OutboxEntry& e);
+  std::optional<IncomingRecord> DecryptRecord(const Slot& s, const api::Record& r, std::string* why);
+  static std::string PlainHash(const Bytes& plain);
+
+  // sync loop
+  void StartSyncing();
+  void StopSyncing();
+  void MarkDirty(const std::string& wire);
+  void Pump();
+  void Download(const std::string& wire, uint64_t since, bool full);
+  void FinishDownload(const std::string& wire, bool full);
+  void Upload(const std::string& wire);
+  void CycleDone(const std::string& wire, const ApiError* err);
+  void ScheduleRetry(int64_t delay_ms);
+  void CheckKeys(std::function<void(bool ok)> done);
+  void OnHeads(const std::map<std::string, uint64_t>& heads);
+  void OnRevoked(const std::string& code);
+
+  // events
+  void OpenStream();
+  void OnStreamData(std::string_view chunk);
+  void OnStreamEnd();
+  void SchedulePoll();
+  void Poll();
+
+  // flows (engine_account.cc)
+  bool BeginFlow(const std::string& kind, std::string* why);
+  void FlowStep(const std::string& step, double progress = 0);
+  void FlowFail(const std::string& message);
+  void FlowFailApi(const ApiError& err, const std::string& fallback);
+  bool KdfParamsOk(uint64_t ops, uint64_t mem) const;
+  void FetchInfo(const std::string& server, std::function<void(const api::ServerInfo&)> next);
+  void FinishEnrollment(std::shared_ptr<Enrollment> e, const Bytes& wrap_key,
+                        const std::string& slot);
+  void ChangeLoginSlot(const Bytes& signer_sk, bool reset, const std::string& password_nfc,
+                       std::function<void()> done);
+  void PairingPollInitiator();
+  void PairingPollJoiner();
+  std::string KitText(const std::string& recovery_key) const;
+
+  Env* env_;
+  Transport* transport_;
+  EngineConfig config_;
+  std::unique_ptr<SyncStore> store_;
+  ApiClient api_;
+  Hlc clock_;
+  bool loaded_ = false;
+  bool shut_down_ = false;
+  std::set<Observer*> observers_;
+
+  Account account_;
+  std::string next_server_;  // server for the next sign-in (signed out)
+  Bytes sign_sk_, box_pub_, box_sk_, ark_, vault_;
+  std::map<std::string, CollectionState> collections_;
+  std::map<std::string, ProfileSyncSettings> profile_settings_;
+  std::vector<LogEntry> log_;
+
+  std::unique_ptr<CollectionAdapter> profiles_adapter_;
+  std::map<std::string, ProfileEntry> profiles_;
+  std::map<std::string, Slot> slots_;  // by wire name
+  mutable std::map<std::string, CollectionKeys> keys_cache_;  // by wire name (current epoch)
+  std::map<std::string, Pending> pending_;
+  bool flush_scheduled_ = false;
+
+  // loop state
+  bool syncing_ = false;  // signed in and running
+  bool keys_ok_ = false;
+  std::set<std::string> dirty_;
+  std::string busy_;  // wire collection being synced, "" = idle
+  int retry_delay_ms_ = 0;
+  bool retry_scheduled_ = false;
+  std::string status_state_ = "loading";
+  std::string status_message_;
+  int64_t last_error_ms_ = 0;
+  int64_t last_sync_ms_ = 0;
+  bool rollback_warning_ = false;
+  bool removed_ = false;
+
+  // event stream
+  std::unique_ptr<Transport::Stream> stream_;
+  SseParser sse_;
+  bool stream_connected_ = false;
+  int stream_backoff_ms_ = 0;
+  int poll_delay_ms_ = 60000;
+  int stream_generation_ = 0;
+  int poll_generation_ = 0;
+
+  // flows
+  FlowState flow_;
+  int flow_generation_ = 0;
+  std::shared_ptr<PairingSession> pairing_;
+  std::shared_ptr<Enrollment> pending_reset_;  // recovery keys kept for "set a new password"
+  std::string pending_recovery_key_;
+
+  std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
+};
+
+}  // namespace veyra::sync

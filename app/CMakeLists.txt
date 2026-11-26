@@ -159,7 +159,7 @@ if(OS_WINDOWS)
   veyra_target_options(${CEF_TARGET})
   target_include_directories(${CEF_TARGET} PRIVATE "${CMAKE_SOURCE_DIR}" "${CEF_ROOT}" "${VEYRA_GENERATED_DIR}")
   add_dependencies(${CEF_TARGET} libcef_dll_wrapper)
-  target_link_libraries(${CEF_TARGET} libcef_lib libcef_dll_wrapper veyra_sqlite veyra_sodium veyra_update_deps veyra_shields_rust ${CEF_STANDARD_LIBS} shell32 ole32 crypt32)
+  target_link_libraries(${CEF_TARGET} libcef_lib libcef_dll_wrapper veyra_sqlite veyra_sodium veyra_zstd veyra_update_deps veyra_shields_rust ${CEF_STANDARD_LIBS} shell32 ole32 crypt32)
   add_dependencies(${CEF_TARGET} veyra_shields_rust_build)
 
   COPY_SINGLE_FILE(${CEF_TARGET} "${CEF_BINARY_DIR}/bootstrap.exe" "${CEF_TARGET_OUT_DIR}/veyra.exe")
@@ -284,7 +284,7 @@ if(OS_MAC)
   target_include_directories(veyra_core_objects PRIVATE "${CMAKE_SOURCE_DIR}" "${CEF_ROOT}" "${VEYRA_GENERATED_DIR}")
   # Usage requirements (include paths, defines) of the libraries the core
   # uses; whoever links the objects links these too.
-  target_link_libraries(veyra_core_objects PUBLIC libcef_dll_wrapper veyra_sqlite veyra_sodium veyra_update_deps veyra_shields_rust)
+  target_link_libraries(veyra_core_objects PUBLIC libcef_dll_wrapper veyra_sqlite veyra_sodium veyra_zstd veyra_update_deps veyra_shields_rust)
   add_dependencies(veyra_core_objects libcef_dll_wrapper veyra_shields_rust_build)
   # AudioToolbox / CoreAudio: the ambient player's and the UI sounds' output
   # (app/services/audio/coreaudio_output_mac.cc); Network: the offline

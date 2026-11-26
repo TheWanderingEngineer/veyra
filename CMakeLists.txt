@@ -48,6 +48,8 @@ include(cmake/FetchSQLite.cmake)
 # Pinned release, SHA-256 verified, built from source (BLD-005, SYNC-030); static
 # target veyra_sodium (app/services/crypto/crypto.h).
 include(cmake/FetchSodium.cmake)
+# zstd decompressor (sync records compressed by other clients, SYNC-013); target veyra_zstd.
+include(cmake/FetchZstd.cmake)
 
 # --- Auto-update: Monocypher (Ed25519) + miniz, build config header ----------
 # Pinned + SHA-256 verified; static target veyra_update_deps; the version
