@@ -232,15 +232,52 @@ func (c *Client) ResetCollection(ctx context.Context, coll string) error {
 	return c.raw(ctx, http.MethodDelete, "/v1/collections/"+coll, nil, &pb.CollectionInfo{}, true, nil)
 }
 
-// Changes fetches one page of changes.
+// Changes fetches one page of changes (incremental read, or the first page of a full read).
 func (c *Client) Changes(ctx context.Context, coll string, since uint64, limit int) (*pb.ChangesResponse, error) {
+	return c.ChangesPage(ctx, coll, since, 0, limit)
+}
+
+// ChangesPage fetches one page; purged > 0 marks a later page of a full read and must be the
+// purged_seq of that read's first page (SYNC_PROTOCOL §6, §12.4).
+func (c *Client) ChangesPage(ctx context.Context, coll string, since, purged uint64, limit int) (*pb.ChangesResponse, error) {
 	var r pb.ChangesResponse
 	path := fmt.Sprintf("/v1/collections/%s/changes?since=%d", coll, since)
+	if purged > 0 {
+		path += fmt.Sprintf("&purged=%d", purged)
+	}
 	if limit > 0 {
 		path += fmt.Sprintf("&limit=%d", limit)
 	}
 	err := c.raw(ctx, http.MethodGet, path, nil, &r, true, nil)
 	return &r, err
+}
+
+// FullRead pages through a whole collection from since = 0 (full resync, §12.4), calling page for
+// every response. A 410 in the middle (compaction or reset during the read) restarts it from 0.
+// Returns the cursor (next_since) for later incremental reads.
+func (c *Client) FullRead(ctx context.Context, coll string, limit int, page func(*pb.ChangesResponse) error) (uint64, error) {
+	for restarts := 0; ; restarts++ {
+		var since, purged uint64
+		for {
+			resp, err := c.ChangesPage(ctx, coll, since, purged, limit)
+			if IsCode(err, "resync_required") && since > 0 && restarts < 5 {
+				break // restart from 0
+			}
+			if err != nil {
+				return 0, err
+			}
+			if since == 0 {
+				purged = resp.PurgedSeq
+			}
+			if err := page(resp); err != nil {
+				return 0, err
+			}
+			since = resp.NextSince
+			if !resp.More {
+				return since, nil
+			}
+		}
+	}
 }
 
 // Batch sends write ops.

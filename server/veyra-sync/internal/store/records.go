@@ -96,6 +96,14 @@ func getCollection(ctx context.Context, q interface {
 // Changes returns up to limit records of a collection with seq > since, ordered by seq, in one read
 // transaction. ErrResync if since is older than the collection's purge horizon (SYNC_PROTOCOL §6).
 func (s *Store) Changes(ctx context.Context, accountID, collection string, since uint64, limit int) (recs []Record, head Collection, more bool, err error) {
+	return s.ChangesFrom(ctx, accountID, collection, since, 0, limit)
+}
+
+// ChangesFrom is Changes for the later pages of a full read (SYNC_PROTOCOL §6, §12.4): purged is the
+// purged_seq the full read saw on its first page (0 = not a full-read continuation). A since below the
+// purge horizon is answered normally when purged still equals the collection's purged_seq (nothing
+// was compacted or reset since the full read began); otherwise ErrResync.
+func (s *Store) ChangesFrom(ctx context.Context, accountID, collection string, since, purged uint64, limit int) (recs []Record, head Collection, more bool, err error) {
 	tx, err := s.r.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, head, false, err
@@ -105,7 +113,7 @@ func (s *Store) Changes(ctx context.Context, accountID, collection string, since
 	if err != nil {
 		return nil, head, false, err
 	}
-	if since > 0 && since < head.PurgedSeq {
+	if since > 0 && since < head.PurgedSeq && (purged == 0 || purged != head.PurgedSeq) {
 		return nil, head, false, ErrResync
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT record_id, version, seq, deleted, payload, modified_ms, expires_ms FROM records

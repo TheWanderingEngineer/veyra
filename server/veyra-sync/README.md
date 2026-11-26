@@ -11,7 +11,7 @@ tabs, settings or passwords. Go + SQLite (WAL) in one static binary, in Docker o
 | Host | mini PC, Ubuntu 24.04, LAN `192.168.100.98`, Tailscale `100.74.232.97` (`thelostminipc.tail139b43.ts.net`) |
 | URL (for Veyra) | **`http://100.74.232.97:8788`** — tailnet only. HTTPS: see "TLS" below |
 | Stack | `/opt/veyra-sync/` = this folder (`docker-compose.yml` + sources; the image is built there) |
-| Container | `veyra-sync`, image `veyra-sync:0.2.0` (linux/amd64 + linux/arm64; `0.1.3` kept for rollback), host network, `restart: unless-stopped`, non-root (uid 65532), read-only root FS, no capabilities, 256 MB memory limit (uses ~10 MB) |
+| Container | `veyra-sync`, image `veyra-sync:0.2.1` (linux/amd64 + linux/arm64; `0.2.0` and `0.1.3` kept for rollback), host network, `restart: unless-stopped`, non-root (uid 65532), read-only root FS, no capabilities, 256 MB memory limit (uses ~10 MB) |
 | Accounts | register with username + password from Veyra (`VEYRA_SYNC_REGISTRATION: open` in `docker-compose.yml`; `token` = needs `admin setup-token`, `closed` = no new accounts). Database schema 2 |
 | Data | `/mnt/data/veyra-sync/` (big disk): `sync.db` (+ `-wal`, `-shm`), `backups/`, later `tls/` |
 | Backups | daily 03:30 UTC → `/mnt/data/veyra-sync/backups/veyra-sync-YYYYMMDD-HHMMSS.db`, verified, newest 30 kept |
@@ -145,6 +145,20 @@ between devices, records are end-to-end encrypted, and authentication is a signa
   internet.
 - `go test ./...` on Windows and in `golang:1.27.4-alpine` on the mini PC; test vectors cross-checked with
   libsodium (`verify_libsodium.py`, 34 checks).
+
+## 0.2.1 (2026-11-26): full reads across pages after compaction
+
+Bug found by the C++ sync engine tests: `changes?since=S` answered 410 for every `0 < S < purged_seq`, so a
+full resync of a collection bigger than one page could never finish once anything had been compacted
+(page 2 starts below `purged_seq`; the Go `SettingsReplica` looped too). Fix: later pages of a full read send
+`&purged=<purged_seq of page 1>` and are answered normally while that value is still current (SYNC_PROTOCOL
+§6, §12.4; `syncclient.Client.FullRead`); incremental reads without it still get 410. Also: the last page of a
+read now returns `next_since` = head `seq`, so a cursor cannot stay below `purged_seq` when the newest records
+were compacted. Test: `TestFullReadAcrossPagesAfterCompaction`. No schema change (rollback to 0.2.0 is a tag
+change). Deployed like 0.2.0, with an `admin backup` first (`veyra-sync-20261126-053627.db`): healthy,
+`/v1/info` 0.2.1, `veyra-sync-client accounts` PASS, `load --n 2500` (full read in three 1,000-record pages
+with `FullRead`) PASS; throwaway accounts deleted. (Running `load` right after `accounts` from the same
+address can hit the anonymous-request limit, 429 during pairing: wait a minute between them.)
 
 ## Tested: accounts (0.2.0, 2026-11-26)
 
