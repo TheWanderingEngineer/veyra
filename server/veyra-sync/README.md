@@ -155,7 +155,10 @@ full resync of a collection bigger than one page could never finish once anythin
 §6, §12.4; `syncclient.Client.FullRead`); incremental reads without it still get 410. Also: the last page of a
 read now returns `next_since` = head `seq`, so a cursor cannot stay below `purged_seq` when the newest records
 were compacted. Test: `TestFullReadAcrossPagesAfterCompaction`. No schema change (rollback to 0.2.0 is a tag
-change). Deployed like 0.2.0, with an `admin backup` first.
+change). Deployed like 0.2.0, with an `admin backup` first (`veyra-sync-20261126-053627.db`): healthy,
+`/v1/info` 0.2.1, `veyra-sync-client accounts` PASS, `load --n 2500` (full read in three 1,000-record pages
+with `FullRead`) PASS; throwaway accounts deleted. (Running `load` right after `accounts` from the same
+address can hit the anonymous-request limit, 429 during pairing: wait a minute between them.)
 
 ## Tested: accounts (0.2.0, 2026-11-26)
 
