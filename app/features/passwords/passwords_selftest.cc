@@ -884,7 +884,7 @@ void PasswordsFeature::TestCsvAndMore() {
                                             copy->SetString("field", "password");
                                             command(
                                                 "passwords.copy", copy,
-                                                [shared, command](bool ok, int,
+                                                [shared](bool ok, int,
                                                                   CefRefPtr<CefDictionaryValue>) {
                                                   PW_FEATURE(f);
                                                   Test& t = *f->test_;
@@ -892,7 +892,7 @@ void PasswordsFeature::TestCsvAndMore() {
                                                   t.clipboard = "copied by the user";
                                                   ++t.clipboard_seq;
                                                   Later(
-                                                      [shared, command] {
+                                                      [shared] {
                                                         PW_FEATURE(f);
                                                         Test& t = *f->test_;
                                                         PW_CHECK_F(
