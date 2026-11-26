@@ -83,13 +83,13 @@ func (c *Client) Encrypt(coll, recordID string, version uint64, rec *pb.PlainRec
 	if err != nil {
 		return nil, err
 	}
-	enc, _ := synccrypto.CollectionKeys(c.ARK, coll, c.Epoch)
+	enc, _ := synccrypto.CollectionKeys(c.rootKey(coll), coll, c.Epoch)
 	return synccrypto.SealRecord(enc, c.Epoch, coll, recordID, version, body, synccrypto.ChooseCompression(body), nil)
 }
 
 // RecordID maps a natural ID to the collection's keyed-hash record ID.
 func (c *Client) RecordID(coll, naturalID string) string {
-	_, id := synccrypto.CollectionKeys(c.ARK, coll, c.Epoch)
+	_, id := synccrypto.CollectionKeys(c.rootKey(coll), coll, c.Epoch)
 	return synccrypto.RecordID(id, naturalID)
 }
 
@@ -104,7 +104,7 @@ func (c *Client) Decrypt(coll string, r *pb.Record) (*pb.PlainRecord, error) {
 	if ep != c.Epoch {
 		return nil, fmt.Errorf("%w: key epoch %d, have %d", ErrIntegrity, ep, c.Epoch)
 	}
-	enc, _ := synccrypto.CollectionKeys(c.ARK, coll, c.Epoch)
+	enc, _ := synccrypto.CollectionKeys(c.rootKey(coll), coll, c.Epoch)
 	body, err := synccrypto.OpenRecord(enc, coll, r.RecordId, r.Version, r.Payload)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrIntegrity, err)

@@ -38,6 +38,13 @@ type Config struct {
 	JoinFailPerAddr    int
 	JoinFailTotal      int
 	JoinFailWindow     time.Duration
+	// Accounts with username and password (§7.0, §7.5).
+	Registration       string // RegistrationOpen, RegistrationToken or RegistrationClosed
+	LoginFailPerUser   int    // failed sign-ins / recoveries by username per window and username
+	LoginFailPerAddr   int    // ... and per client address
+	LoginFailWindow    time.Duration
+	RegisterPerAddr    int // registrations (and username_taken answers) per window and address
+	RegisterWindow     time.Duration
 	PairingsPerAccount int
 	StreamsPerDevice   int
 	PingInterval       time.Duration
@@ -56,7 +63,7 @@ func Defaults() Config {
 		MaxRecordBytes:     256 << 10,
 		DefaultPage:        500,
 		MaxPage:            1000,
-		MaxCollections:     64,
+		MaxCollections:     256,
 		QuotaBytes:         2 << 30,
 		QuotaRecords:       1_000_000,
 		TombstoneRetention: 120 * 24 * time.Hour,
@@ -70,6 +77,12 @@ func Defaults() Config {
 		JoinFailPerAddr:    10,
 		JoinFailTotal:      50,
 		JoinFailWindow:     10 * time.Minute,
+		Registration:       RegistrationOpen,
+		LoginFailPerUser:   10,
+		LoginFailPerAddr:   30,
+		LoginFailWindow:    15 * time.Minute,
+		RegisterPerAddr:    10,
+		RegisterWindow:     time.Hour,
 		PairingsPerAccount: 3,
 		StreamsPerDevice:   4,
 		PingInterval:       25 * time.Second,
@@ -92,6 +105,10 @@ type Server struct {
 	authLock   *lockout
 	joinAddr   *windowCounter
 	joinTotal  *windowCounter
+	loginUser  *windowCounter
+	loginAddr  *windowCounter
+	regAddr    *windowCounter
+	dummyPub   []byte // verify target for unknown usernames (uniform work, §7.5)
 
 	touchMu   sync.Mutex
 	lastTouch map[string]time.Time
@@ -116,6 +133,10 @@ func New(cfg Config, st *store.Store, log *slog.Logger) *Server {
 		authLock:   newLockout(cfg.AuthFreeFailures, cfg.AuthMaxLockout, cfg.Now),
 		joinAddr:   newWindowCounter(cfg.JoinFailPerAddr, cfg.JoinFailWindow, cfg.Now),
 		joinTotal:  newWindowCounter(cfg.JoinFailTotal, cfg.JoinFailWindow, cfg.Now),
+		loginUser:  newWindowCounter(cfg.LoginFailPerUser, cfg.LoginFailWindow, cfg.Now),
+		loginAddr:  newWindowCounter(cfg.LoginFailPerAddr, cfg.LoginFailWindow, cfg.Now),
+		regAddr:    newWindowCounter(cfg.RegisterPerAddr, cfg.RegisterWindow, cfg.Now),
+		dummyPub:   newDummyPub(),
 		lastTouch:  map[string]time.Time{},
 		shutdown:   make(chan struct{}),
 	}
@@ -134,6 +155,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 	mux.Handle("GET /v1/info", anon(s.handleInfo))
 	mux.Handle("POST /v1/enroll/first", anon(s.handleEnrollFirst))
+	mux.Handle("POST /v1/accounts/register", anon(s.handleRegister))
+	mux.Handle("GET /v1/login/params", anon(s.handleLoginParams))
+	mux.Handle("POST /v1/enroll/login/challenge", anon(s.handleLoginChallenge))
+	mux.Handle("POST /v1/enroll/login", anon(s.handleEnrollLogin))
+	mux.Handle("DELETE /v1/account", auth(s.handleDeleteAccount))
 	mux.Handle("POST /v1/auth/challenge", anon(s.handleChallenge))
 	mux.Handle("POST /v1/auth/token", anon(s.handleToken))
 	mux.Handle("GET /v1/recovery/params", anon(s.handleRecoveryParams))
@@ -339,6 +365,9 @@ func (s *Server) RunMaintenance(ctx context.Context, bc BackupConfig) {
 			s.authLock.prune()
 			s.joinAddr.prune()
 			s.joinTotal.prune()
+			s.loginUser.prune()
+			s.loginAddr.prune()
+			s.regAddr.prune()
 			s.pairings.prune()
 			s.chals.prune()
 		case <-backupTimer.C:

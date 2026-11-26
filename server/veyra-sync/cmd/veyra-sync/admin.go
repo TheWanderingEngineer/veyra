@@ -74,9 +74,13 @@ func admin(s settings, args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintln(tw, "ACCOUNT\tCREATED\tEPOCH\tDEVICES\tRECORDS\tBYTES")
+		fmt.Fprintln(tw, "ACCOUNT\tUSERNAME\tCREATED\tEPOCH\tDEVICES\tRECORDS\tBYTES")
 		for _, a := range accs {
-			fmt.Fprintf(tw, "%s\t%s\t%d\t%d\t%d\t%d\n", a.ID, ms(a.CreatedMs), a.Epoch, a.Devices, a.Records, a.Bytes)
+			u := a.Username
+			if u == "" {
+				u = "-"
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%d\t%d\t%d\n", a.ID, u, ms(a.CreatedMs), a.Epoch, a.Devices, a.Records, a.Bytes)
 		}
 	case "devices":
 		acc := ""
@@ -102,12 +106,16 @@ func admin(s settings, args []string) error {
 		fmt.Fprintf(tw, "revoked %s (%s); its open event streams end within %s\n", d.ID, d.Name, server.Defaults().PingInterval)
 	case "delete-account":
 		if len(rest) != 1 {
-			return fmt.Errorf("usage: delete-account <account-id>")
+			return fmt.Errorf("usage: delete-account <username|account-id>")
 		}
-		if err := st.DeleteAccount(ctx, rest[0]); err != nil {
+		id, err := st.FindAccount(ctx, rest[0])
+		if err != nil {
+			return fmt.Errorf("%s: %w", rest[0], err)
+		}
+		if err := st.DeleteAccount(ctx, id); err != nil {
 			return err
 		}
-		fmt.Fprintf(tw, "deleted account %s\n", rest[0])
+		fmt.Fprintf(tw, "deleted account %s (%s); its event streams end within %s\n", id, rest[0], server.Defaults().PingInterval)
 	case "stats":
 		x, err := st.Stats(ctx)
 		if err != nil {

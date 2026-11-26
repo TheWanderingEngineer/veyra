@@ -70,6 +70,8 @@ type Client struct {
 	DeviceID  string
 	ARK       []byte
 	Epoch     uint32
+	VaultKey  []byte // keys of the password collections (nil for accounts without vault_wrap)
+	Username  string // "" for accounts without a username
 
 	mu       sync.Mutex
 	token    string

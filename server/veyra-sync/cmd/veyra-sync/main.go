@@ -41,6 +41,7 @@ type settings struct {
 	tlsCert    string
 	tlsKey     string
 	logLevel   string
+	register   string
 }
 
 func env(key, def string) string {
@@ -56,6 +57,7 @@ func loadSettings() settings {
 		dataDir:  env("VEYRA_SYNC_DATA", "/data"),
 		backupAt: env("VEYRA_SYNC_BACKUP_AT", "03:30"),
 		logLevel: env("VEYRA_SYNC_LOG_LEVEL", "info"),
+		register: env("VEYRA_SYNC_REGISTRATION", server.RegistrationOpen),
 	}
 	s.dbPath = env("VEYRA_SYNC_DB", filepath.Join(s.dataDir, "sync.db"))
 	s.backupDir = env("VEYRA_SYNC_BACKUP_DIR", filepath.Join(s.dataDir, "backups"))
@@ -100,11 +102,12 @@ func usage() {
 	fmt.Fprint(os.Stderr, `usage: veyra-sync serve | admin <command> | healthcheck | version
 
 admin commands:
-  setup-token [--ttl 24h] [--note text]   one-time token that creates one account (one per synced profile)
-  accounts                                list accounts
+  setup-token [--ttl 24h] [--note text]   one-time token that creates one account (registration mode
+                                          "token", or an account without username via /v1/enroll/first)
+  accounts                                list accounts (username, created, epoch, devices, records, bytes)
   devices [account-id]                    list devices
   revoke <device-id>                      revoke a device now
-  delete-account <account-id>             delete an account and all its data
+  delete-account <username|account-id>    delete an account and all its data (frees the username)
   stats                                   counts and sizes
   compact                                 remove expired tombstones, op IDs and tokens
   vacuum                                  shrink the database file (after deleting accounts)
@@ -190,6 +193,9 @@ func serve(s settings) error {
 	if err != nil {
 		return err
 	}
+	if !server.ValidRegistration(s.register) {
+		return fmt.Errorf("VEYRA_SYNC_REGISTRATION must be open, token or closed, not %q", s.register)
+	}
 	st, err := store.Open(s.dbPath, store.Options{})
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
@@ -198,6 +204,7 @@ func serve(s settings) error {
 
 	cfg := server.Defaults()
 	cfg.Version = version
+	cfg.Registration = s.register
 	srv := server.New(cfg, st, log)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -224,7 +231,7 @@ func serve(s settings) error {
 		hs.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS13, GetCertificate: cr.get}
 	}
 	log.Info("veyra-sync started", "version", version, "listen", s.listen, "tls", useTLS, "schema", store.SchemaVersion(),
-		"backup_at_utc", s.backupAt, "backup_keep", s.backupKeep)
+		"backup_at_utc", s.backupAt, "registration", s.register, "backup_keep", s.backupKeep)
 
 	mctx, mcancel := context.WithCancel(ctx)
 	defer mcancel()

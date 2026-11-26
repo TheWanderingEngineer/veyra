@@ -147,6 +147,7 @@ type PlainRecord struct {
 	//	*PlainRecord_Setting
 	//	*PlainRecord_SendTab
 	//	*PlainRecord_Password
+	//	*PlainRecord_Profile
 	Body          isPlainRecord_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -280,6 +281,15 @@ func (x *PlainRecord) GetPassword() *PasswordEntry {
 	return nil
 }
 
+func (x *PlainRecord) GetProfile() *SyncProfile {
+	if x != nil {
+		if x, ok := x.Body.(*PlainRecord_Profile); ok {
+			return x.Profile
+		}
+	}
+	return nil
+}
+
 type isPlainRecord_Body interface {
 	isPlainRecord_Body()
 }
@@ -312,6 +322,10 @@ type PlainRecord_Password struct {
 	Password *PasswordEntry `protobuf:"bytes,16,opt,name=password,proto3,oneof"`
 }
 
+type PlainRecord_Profile struct {
+	Profile *SyncProfile `protobuf:"bytes,17,opt,name=profile,proto3,oneof"`
+}
+
 func (*PlainRecord_Bookmark) isPlainRecord_Body() {}
 
 func (*PlainRecord_History) isPlainRecord_Body() {}
@@ -325,6 +339,8 @@ func (*PlainRecord_Setting) isPlainRecord_Body() {}
 func (*PlainRecord_SendTab) isPlainRecord_Body() {}
 
 func (*PlainRecord_Password) isPlainRecord_Body() {}
+
+func (*PlainRecord_Profile) isPlainRecord_Body() {}
 
 // A value with its own last-writer-wins clock (per-field LWW).
 type LwwString struct {
@@ -1151,6 +1167,95 @@ func (x *SendTab) GetSenderDeviceId() string {
 	return ""
 }
 
+// One synced browser profile of the account (SYNC_PROTOCOL §13). Per-profile collections are named
+// "<type>_<sync_id>". Delete = tombstone; other devices then unlink their local copy (keep the data,
+// stop syncing it).
+type SyncProfile struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SyncId        string                 `protobuf:"bytes,1,opt,name=sync_id,json=syncId,proto3" json:"sync_id,omitempty"` // 8 characters [a-z2-7]
+	Name          *LwwString             `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Color         *LwwString             `protobuf:"bytes,3,opt,name=color,proto3" json:"color,omitempty"`   // e.g. "#4f7cff"
+	Avatar        *LwwString             `protobuf:"bytes,4,opt,name=avatar,proto3" json:"avatar,omitempty"` // avatar ID
+	Order         *LwwString             `protobuf:"bytes,5,opt,name=order,proto3" json:"order,omitempty"`   // decimal number as text; sort by (order, sync_id)
+	CreatedMs     int64                  `protobuf:"varint,6,opt,name=created_ms,json=createdMs,proto3" json:"created_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SyncProfile) Reset() {
+	*x = SyncProfile{}
+	mi := &file_veyra_sync_v1_records_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SyncProfile) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SyncProfile) ProtoMessage() {}
+
+func (x *SyncProfile) ProtoReflect() protoreflect.Message {
+	mi := &file_veyra_sync_v1_records_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SyncProfile.ProtoReflect.Descriptor instead.
+func (*SyncProfile) Descriptor() ([]byte, []int) {
+	return file_veyra_sync_v1_records_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *SyncProfile) GetSyncId() string {
+	if x != nil {
+		return x.SyncId
+	}
+	return ""
+}
+
+func (x *SyncProfile) GetName() *LwwString {
+	if x != nil {
+		return x.Name
+	}
+	return nil
+}
+
+func (x *SyncProfile) GetColor() *LwwString {
+	if x != nil {
+		return x.Color
+	}
+	return nil
+}
+
+func (x *SyncProfile) GetAvatar() *LwwString {
+	if x != nil {
+		return x.Avatar
+	}
+	return nil
+}
+
+func (x *SyncProfile) GetOrder() *LwwString {
+	if x != nil {
+		return x.Order
+	}
+	return nil
+}
+
+func (x *SyncProfile) GetCreatedMs() int64 {
+	if x != nil {
+		return x.CreatedMs
+	}
+	return 0
+}
+
+// Collection "passwords_<sync id>", natural ID = entry_id. origin and username are fixed for the life of
+// an entry (editing either = delete this entry + add a new one); password and notes are per-field LWW.
 type PasswordEntry struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Origin        string                 `protobuf:"bytes,1,opt,name=origin,proto3" json:"origin,omitempty"`
@@ -1158,13 +1263,15 @@ type PasswordEntry struct {
 	Password      *LwwString             `protobuf:"bytes,3,opt,name=password,proto3" json:"password,omitempty"`
 	Notes         *LwwString             `protobuf:"bytes,4,opt,name=notes,proto3" json:"notes,omitempty"`
 	History       []*PasswordHistory     `protobuf:"bytes,5,rep,name=history,proto3" json:"history,omitempty"`
+	EntryId       string                 `protobuf:"bytes,6,opt,name=entry_id,json=entryId,proto3" json:"entry_id,omitempty"` // random, 16 bytes as 32 lowercase hex characters (the natural ID)
+	CreatedMs     int64                  `protobuf:"varint,7,opt,name=created_ms,json=createdMs,proto3" json:"created_ms,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PasswordEntry) Reset() {
 	*x = PasswordEntry{}
-	mi := &file_veyra_sync_v1_records_proto_msgTypes[13]
+	mi := &file_veyra_sync_v1_records_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1176,7 +1283,7 @@ func (x *PasswordEntry) String() string {
 func (*PasswordEntry) ProtoMessage() {}
 
 func (x *PasswordEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_veyra_sync_v1_records_proto_msgTypes[13]
+	mi := &file_veyra_sync_v1_records_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1189,7 +1296,7 @@ func (x *PasswordEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PasswordEntry.ProtoReflect.Descriptor instead.
 func (*PasswordEntry) Descriptor() ([]byte, []int) {
-	return file_veyra_sync_v1_records_proto_rawDescGZIP(), []int{13}
+	return file_veyra_sync_v1_records_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *PasswordEntry) GetOrigin() string {
@@ -1227,6 +1334,20 @@ func (x *PasswordEntry) GetHistory() []*PasswordHistory {
 	return nil
 }
 
+func (x *PasswordEntry) GetEntryId() string {
+	if x != nil {
+		return x.EntryId
+	}
+	return ""
+}
+
+func (x *PasswordEntry) GetCreatedMs() int64 {
+	if x != nil {
+		return x.CreatedMs
+	}
+	return 0
+}
+
 type PasswordHistory struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Password      string                 `protobuf:"bytes,1,opt,name=password,proto3" json:"password,omitempty"`
@@ -1237,7 +1358,7 @@ type PasswordHistory struct {
 
 func (x *PasswordHistory) Reset() {
 	*x = PasswordHistory{}
-	mi := &file_veyra_sync_v1_records_proto_msgTypes[14]
+	mi := &file_veyra_sync_v1_records_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1249,7 +1370,7 @@ func (x *PasswordHistory) String() string {
 func (*PasswordHistory) ProtoMessage() {}
 
 func (x *PasswordHistory) ProtoReflect() protoreflect.Message {
-	mi := &file_veyra_sync_v1_records_proto_msgTypes[14]
+	mi := &file_veyra_sync_v1_records_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1262,7 +1383,7 @@ func (x *PasswordHistory) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PasswordHistory.ProtoReflect.Descriptor instead.
 func (*PasswordHistory) Descriptor() ([]byte, []int) {
-	return file_veyra_sync_v1_records_proto_rawDescGZIP(), []int{14}
+	return file_veyra_sync_v1_records_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *PasswordHistory) GetPassword() string {
@@ -1283,7 +1404,7 @@ var File_veyra_sync_v1_records_proto protoreflect.FileDescriptor
 
 const file_veyra_sync_v1_records_proto_rawDesc = "" +
 	"\n" +
-	"\x1bveyra/sync/v1/records.proto\x12\rveyra.sync.v1\"\x86\x04\n" +
+	"\x1bveyra/sync/v1/records.proto\x12\rveyra.sync.v1\"\xbe\x04\n" +
 	"\vPlainRecord\x12\x16\n" +
 	"\x06schema\x18\x01 \x01(\rR\x06schema\x12\x18\n" +
 	"\adeleted\x18\x02 \x01(\bR\adeleted\x12\x10\n" +
@@ -1296,7 +1417,8 @@ const file_veyra_sync_v1_records_proto_rawDesc = "" +
 	"\x04tabs\x18\r \x01(\v2\x19.veyra.sync.v1.DeviceTabsH\x00R\x04tabs\x122\n" +
 	"\asetting\x18\x0e \x01(\v2\x16.veyra.sync.v1.SettingH\x00R\asetting\x123\n" +
 	"\bsend_tab\x18\x0f \x01(\v2\x16.veyra.sync.v1.SendTabH\x00R\asendTab\x12:\n" +
-	"\bpassword\x18\x10 \x01(\v2\x1c.veyra.sync.v1.PasswordEntryH\x00R\bpasswordB\x06\n" +
+	"\bpassword\x18\x10 \x01(\v2\x1c.veyra.sync.v1.PasswordEntryH\x00R\bpassword\x126\n" +
+	"\aprofile\x18\x11 \x01(\v2\x1a.veyra.sync.v1.SyncProfileH\x00R\aprofileB\x06\n" +
 	"\x04body\"P\n" +
 	"\tLwwString\x12\x14\n" +
 	"\x05value\x18\x01 \x01(\tR\x05value\x12\x10\n" +
@@ -1379,13 +1501,24 @@ const file_veyra_sync_v1_records_proto_rawDesc = "" +
 	"\x03url\x18\x02 \x01(\tR\x03url\x12\x14\n" +
 	"\x05title\x18\x03 \x01(\tR\x05title\x12\x17\n" +
 	"\asent_ms\x18\x04 \x01(\x03R\x06sentMs\x12(\n" +
-	"\x10sender_device_id\x18\x05 \x01(\tR\x0esenderDeviceId\"\xe3\x01\n" +
+	"\x10sender_device_id\x18\x05 \x01(\tR\x0esenderDeviceId\"\x85\x02\n" +
+	"\vSyncProfile\x12\x17\n" +
+	"\async_id\x18\x01 \x01(\tR\x06syncId\x12,\n" +
+	"\x04name\x18\x02 \x01(\v2\x18.veyra.sync.v1.LwwStringR\x04name\x12.\n" +
+	"\x05color\x18\x03 \x01(\v2\x18.veyra.sync.v1.LwwStringR\x05color\x120\n" +
+	"\x06avatar\x18\x04 \x01(\v2\x18.veyra.sync.v1.LwwStringR\x06avatar\x12.\n" +
+	"\x05order\x18\x05 \x01(\v2\x18.veyra.sync.v1.LwwStringR\x05order\x12\x1d\n" +
+	"\n" +
+	"created_ms\x18\x06 \x01(\x03R\tcreatedMs\"\x9d\x02\n" +
 	"\rPasswordEntry\x12\x16\n" +
 	"\x06origin\x18\x01 \x01(\tR\x06origin\x12\x1a\n" +
 	"\busername\x18\x02 \x01(\tR\busername\x124\n" +
 	"\bpassword\x18\x03 \x01(\v2\x18.veyra.sync.v1.LwwStringR\bpassword\x12.\n" +
 	"\x05notes\x18\x04 \x01(\v2\x18.veyra.sync.v1.LwwStringR\x05notes\x128\n" +
-	"\ahistory\x18\x05 \x03(\v2\x1e.veyra.sync.v1.PasswordHistoryR\ahistory\"N\n" +
+	"\ahistory\x18\x05 \x03(\v2\x1e.veyra.sync.v1.PasswordHistoryR\ahistory\x12\x19\n" +
+	"\bentry_id\x18\x06 \x01(\tR\aentryId\x12\x1d\n" +
+	"\n" +
+	"created_ms\x18\a \x01(\x03R\tcreatedMs\"N\n" +
 	"\x0fPasswordHistory\x12\x1a\n" +
 	"\bpassword\x18\x01 \x01(\tR\bpassword\x12\x1f\n" +
 	"\vreplaced_ms\x18\x02 \x01(\x03R\n" +
@@ -1404,7 +1537,7 @@ func file_veyra_sync_v1_records_proto_rawDescGZIP() []byte {
 }
 
 var file_veyra_sync_v1_records_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_veyra_sync_v1_records_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
+var file_veyra_sync_v1_records_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_veyra_sync_v1_records_proto_goTypes = []any{
 	(Bookmark_Kind)(0),          // 0: veyra.sync.v1.Bookmark.Kind
 	(HistoryDeleteRule_Kind)(0), // 1: veyra.sync.v1.HistoryDeleteRule.Kind
@@ -1421,8 +1554,9 @@ var file_veyra_sync_v1_records_proto_goTypes = []any{
 	(*TabGroup)(nil),            // 12: veyra.sync.v1.TabGroup
 	(*Setting)(nil),             // 13: veyra.sync.v1.Setting
 	(*SendTab)(nil),             // 14: veyra.sync.v1.SendTab
-	(*PasswordEntry)(nil),       // 15: veyra.sync.v1.PasswordEntry
-	(*PasswordHistory)(nil),     // 16: veyra.sync.v1.PasswordHistory
+	(*SyncProfile)(nil),         // 15: veyra.sync.v1.SyncProfile
+	(*PasswordEntry)(nil),       // 16: veyra.sync.v1.PasswordEntry
+	(*PasswordHistory)(nil),     // 17: veyra.sync.v1.PasswordHistory
 }
 var file_veyra_sync_v1_records_proto_depIdxs = []int32{
 	4,  // 0: veyra.sync.v1.PlainRecord.bookmark:type_name -> veyra.sync.v1.Bookmark
@@ -1431,25 +1565,30 @@ var file_veyra_sync_v1_records_proto_depIdxs = []int32{
 	9,  // 3: veyra.sync.v1.PlainRecord.tabs:type_name -> veyra.sync.v1.DeviceTabs
 	13, // 4: veyra.sync.v1.PlainRecord.setting:type_name -> veyra.sync.v1.Setting
 	14, // 5: veyra.sync.v1.PlainRecord.send_tab:type_name -> veyra.sync.v1.SendTab
-	15, // 6: veyra.sync.v1.PlainRecord.password:type_name -> veyra.sync.v1.PasswordEntry
-	0,  // 7: veyra.sync.v1.Bookmark.kind:type_name -> veyra.sync.v1.Bookmark.Kind
-	3,  // 8: veyra.sync.v1.Bookmark.title:type_name -> veyra.sync.v1.LwwString
-	3,  // 9: veyra.sync.v1.Bookmark.url:type_name -> veyra.sync.v1.LwwString
-	5,  // 10: veyra.sync.v1.Bookmark.placement:type_name -> veyra.sync.v1.Placement
-	3,  // 11: veyra.sync.v1.HistoryPage.title:type_name -> veyra.sync.v1.LwwString
-	7,  // 12: veyra.sync.v1.HistoryPage.visits:type_name -> veyra.sync.v1.Visit
-	1,  // 13: veyra.sync.v1.HistoryDeleteRule.kind:type_name -> veyra.sync.v1.HistoryDeleteRule.Kind
-	10, // 14: veyra.sync.v1.DeviceTabs.windows:type_name -> veyra.sync.v1.TabWindow
-	11, // 15: veyra.sync.v1.TabWindow.tabs:type_name -> veyra.sync.v1.Tab
-	12, // 16: veyra.sync.v1.TabWindow.groups:type_name -> veyra.sync.v1.TabGroup
-	3,  // 17: veyra.sync.v1.PasswordEntry.password:type_name -> veyra.sync.v1.LwwString
-	3,  // 18: veyra.sync.v1.PasswordEntry.notes:type_name -> veyra.sync.v1.LwwString
-	16, // 19: veyra.sync.v1.PasswordEntry.history:type_name -> veyra.sync.v1.PasswordHistory
-	20, // [20:20] is the sub-list for method output_type
-	20, // [20:20] is the sub-list for method input_type
-	20, // [20:20] is the sub-list for extension type_name
-	20, // [20:20] is the sub-list for extension extendee
-	0,  // [0:20] is the sub-list for field type_name
+	16, // 6: veyra.sync.v1.PlainRecord.password:type_name -> veyra.sync.v1.PasswordEntry
+	15, // 7: veyra.sync.v1.PlainRecord.profile:type_name -> veyra.sync.v1.SyncProfile
+	0,  // 8: veyra.sync.v1.Bookmark.kind:type_name -> veyra.sync.v1.Bookmark.Kind
+	3,  // 9: veyra.sync.v1.Bookmark.title:type_name -> veyra.sync.v1.LwwString
+	3,  // 10: veyra.sync.v1.Bookmark.url:type_name -> veyra.sync.v1.LwwString
+	5,  // 11: veyra.sync.v1.Bookmark.placement:type_name -> veyra.sync.v1.Placement
+	3,  // 12: veyra.sync.v1.HistoryPage.title:type_name -> veyra.sync.v1.LwwString
+	7,  // 13: veyra.sync.v1.HistoryPage.visits:type_name -> veyra.sync.v1.Visit
+	1,  // 14: veyra.sync.v1.HistoryDeleteRule.kind:type_name -> veyra.sync.v1.HistoryDeleteRule.Kind
+	10, // 15: veyra.sync.v1.DeviceTabs.windows:type_name -> veyra.sync.v1.TabWindow
+	11, // 16: veyra.sync.v1.TabWindow.tabs:type_name -> veyra.sync.v1.Tab
+	12, // 17: veyra.sync.v1.TabWindow.groups:type_name -> veyra.sync.v1.TabGroup
+	3,  // 18: veyra.sync.v1.SyncProfile.name:type_name -> veyra.sync.v1.LwwString
+	3,  // 19: veyra.sync.v1.SyncProfile.color:type_name -> veyra.sync.v1.LwwString
+	3,  // 20: veyra.sync.v1.SyncProfile.avatar:type_name -> veyra.sync.v1.LwwString
+	3,  // 21: veyra.sync.v1.SyncProfile.order:type_name -> veyra.sync.v1.LwwString
+	3,  // 22: veyra.sync.v1.PasswordEntry.password:type_name -> veyra.sync.v1.LwwString
+	3,  // 23: veyra.sync.v1.PasswordEntry.notes:type_name -> veyra.sync.v1.LwwString
+	17, // 24: veyra.sync.v1.PasswordEntry.history:type_name -> veyra.sync.v1.PasswordHistory
+	25, // [25:25] is the sub-list for method output_type
+	25, // [25:25] is the sub-list for method input_type
+	25, // [25:25] is the sub-list for extension type_name
+	25, // [25:25] is the sub-list for extension extendee
+	0,  // [0:25] is the sub-list for field type_name
 }
 
 func init() { file_veyra_sync_v1_records_proto_init() }
@@ -1465,6 +1604,7 @@ func file_veyra_sync_v1_records_proto_init() {
 		(*PlainRecord_Setting)(nil),
 		(*PlainRecord_SendTab)(nil),
 		(*PlainRecord_Password)(nil),
+		(*PlainRecord_Profile)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -1472,7 +1612,7 @@ func file_veyra_sync_v1_records_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_veyra_sync_v1_records_proto_rawDesc), len(file_veyra_sync_v1_records_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   15,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

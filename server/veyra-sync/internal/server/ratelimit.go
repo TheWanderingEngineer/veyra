@@ -160,6 +160,13 @@ func (c *windowCounter) add(key string) {
 	c.m[key] = append(c.m[key], c.now())
 }
 
+// reset forgets the events of key (a successful sign-in clears the username's failures).
+func (c *windowCounter) reset(key string) {
+	c.mu.Lock()
+	delete(c.m, key)
+	c.mu.Unlock()
+}
+
 func (c *windowCounter) trim(key string) {
 	cut := c.now().Add(-c.window)
 	ts := c.m[key]

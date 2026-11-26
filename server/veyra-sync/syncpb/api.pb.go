@@ -138,7 +138,7 @@ func (x WriteResult_Status) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use WriteResult_Status.Descriptor instead.
 func (WriteResult_Status) EnumDescriptor() ([]byte, []int) {
-	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{34, 0}
+	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{40, 0}
 }
 
 // Error body of every non-2xx response (SYNC_PROTOCOL §11).
@@ -212,6 +212,7 @@ type Limits struct {
 	AccountQuotaBytes         uint64                 `protobuf:"varint,6,opt,name=account_quota_bytes,json=accountQuotaBytes,proto3" json:"account_quota_bytes,omitempty"`
 	AccessTokenTtlSeconds     uint32                 `protobuf:"varint,7,opt,name=access_token_ttl_seconds,json=accessTokenTtlSeconds,proto3" json:"access_token_ttl_seconds,omitempty"`
 	AccountQuotaRecords       uint64                 `protobuf:"varint,8,opt,name=account_quota_records,json=accountQuotaRecords,proto3" json:"account_quota_records,omitempty"`
+	MaxCollections            uint32                 `protobuf:"varint,9,opt,name=max_collections,json=maxCollections,proto3" json:"max_collections,omitempty"` // collections per account (§11)
 	unknownFields             protoimpl.UnknownFields
 	sizeCache                 protoimpl.SizeCache
 }
@@ -302,6 +303,13 @@ func (x *Limits) GetAccountQuotaRecords() uint64 {
 	return 0
 }
 
+func (x *Limits) GetMaxCollections() uint32 {
+	if x != nil {
+		return x.MaxCollections
+	}
+	return 0
+}
+
 // GET /v1/info
 type ServerInfo struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
@@ -309,8 +317,10 @@ type ServerInfo struct {
 	ProtocolVersions []uint32               `protobuf:"varint,2,rep,packed,name=protocol_versions,json=protocolVersions,proto3" json:"protocol_versions,omitempty"`
 	ServerVersion    string                 `protobuf:"bytes,3,opt,name=server_version,json=serverVersion,proto3" json:"server_version,omitempty"`
 	Limits           *Limits                `protobuf:"bytes,4,opt,name=limits,proto3" json:"limits,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Account registration (§7.0): "open", "token" (RegisterRequest.setup_token required) or "closed".
+	Registration  string `protobuf:"bytes,5,opt,name=registration,proto3" json:"registration,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ServerInfo) Reset() {
@@ -369,6 +379,13 @@ func (x *ServerInfo) GetLimits() *Limits {
 		return x.Limits
 	}
 	return nil
+}
+
+func (x *ServerInfo) GetRegistration() string {
+	if x != nil {
+		return x.Registration
+	}
+	return ""
 }
 
 // What a device tells the server about itself at enrollment.
@@ -452,7 +469,7 @@ type Device struct {
 	LastSeenMs    int64                  `protobuf:"varint,8,opt,name=last_seen_ms,json=lastSeenMs,proto3" json:"last_seen_ms,omitempty"`
 	Revoked       bool                   `protobuf:"varint,9,opt,name=revoked,proto3" json:"revoked,omitempty"`
 	RevokedAtMs   int64                  `protobuf:"varint,10,opt,name=revoked_at_ms,json=revokedAtMs,proto3" json:"revoked_at_ms,omitempty"`
-	EnrolledVia   string                 `protobuf:"bytes,11,opt,name=enrolled_via,json=enrolledVia,proto3" json:"enrolled_via,omitempty"` // "setup_token", "pairing", "recovery"
+	EnrolledVia   string                 `protobuf:"bytes,11,opt,name=enrolled_via,json=enrolledVia,proto3" json:"enrolled_via,omitempty"` // "setup_token", "register", "login", "pairing", "recovery"
 	Current       bool                   `protobuf:"varint,12,opt,name=current,proto3" json:"current,omitempty"`                           // the device making the request
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -660,14 +677,17 @@ func (x *SetCertRequest) GetCert() []byte {
 	return nil
 }
 
+// A key slot that wraps the ARK under a key derived from a secret with Argon2id. Used for the recovery
+// key (KeyBundle.recovery) and for the account password (KeyBundle.login, §3.7); the labels and info
+// strings differ (§3.1).
 type RecoveryWrap struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Kdf           uint32                 `protobuf:"varint,1,opt,name=kdf,proto3" json:"kdf,omitempty"` // 1 = Argon2id v1.3 (crypto_pwhash_ALG_ARGON2ID13)
 	Opslimit      uint64                 `protobuf:"varint,2,opt,name=opslimit,proto3" json:"opslimit,omitempty"`
 	Memlimit      uint64                 `protobuf:"varint,3,opt,name=memlimit,proto3" json:"memlimit,omitempty"`                      // bytes
 	Salt          []byte                 `protobuf:"bytes,4,opt,name=salt,proto3" json:"salt,omitempty"`                               // 16 bytes
-	WrappedArk    []byte                 `protobuf:"bytes,5,opt,name=wrapped_ark,json=wrappedArk,proto3" json:"wrapped_ark,omitempty"` // nonce(24) || XChaCha20-Poly1305(ARK)
-	AuthPub       []byte                 `protobuf:"bytes,6,opt,name=auth_pub,json=authPub,proto3" json:"auth_pub,omitempty"`          // recovery auth Ed25519 public key
+	WrappedArk    []byte                 `protobuf:"bytes,5,opt,name=wrapped_ark,json=wrappedArk,proto3" json:"wrapped_ark,omitempty"` // nonce(24) || XChaCha20-Poly1305(ARK), 72 bytes
+	AuthPub       []byte                 `protobuf:"bytes,6,opt,name=auth_pub,json=authPub,proto3" json:"auth_pub,omitempty"`          // auth Ed25519 public key of the slot (recovery or login auth key)
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -745,11 +765,15 @@ func (x *RecoveryWrap) GetAuthPub() []byte {
 }
 
 type KeyBundle struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Epoch         uint32                 `protobuf:"varint,1,opt,name=epoch,proto3" json:"epoch,omitempty"`
-	Recovery      *RecoveryWrap          `protobuf:"bytes,2,opt,name=recovery,proto3" json:"recovery,omitempty"`
-	KeyCheck      []byte                 `protobuf:"bytes,3,opt,name=key_check,json=keyCheck,proto3" json:"key_check,omitempty"`    // 16 bytes
-	VaultWrap     []byte                 `protobuf:"bytes,4,opt,name=vault_wrap,json=vaultWrap,proto3" json:"vault_wrap,omitempty"` // optional (passwords, P2)
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Epoch     uint32                 `protobuf:"varint,1,opt,name=epoch,proto3" json:"epoch,omitempty"`
+	Recovery  *RecoveryWrap          `protobuf:"bytes,2,opt,name=recovery,proto3" json:"recovery,omitempty"`
+	KeyCheck  []byte                 `protobuf:"bytes,3,opt,name=key_check,json=keyCheck,proto3" json:"key_check,omitempty"`    // 16 bytes
+	VaultWrap []byte                 `protobuf:"bytes,4,opt,name=vault_wrap,json=vaultWrap,proto3" json:"vault_wrap,omitempty"` // 72 bytes; required for accounts created by registration
+	// Password slot (§3.7): present for accounts created by registration (§7.0). The server reads kdf,
+	// limits, salt and auth_pub; a change of any of them needs PutKeysRequest.login_change_sig or
+	// recovery_change_sig (§7.6).
+	Login         *RecoveryWrap `protobuf:"bytes,5,opt,name=login,proto3" json:"login,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -808,6 +832,13 @@ func (x *KeyBundle) GetKeyCheck() []byte {
 func (x *KeyBundle) GetVaultWrap() []byte {
 	if x != nil {
 		return x.VaultWrap
+	}
+	return nil
+}
+
+func (x *KeyBundle) GetLogin() *RecoveryWrap {
+	if x != nil {
+		return x.Login
 	}
 	return nil
 }
@@ -938,8 +969,14 @@ type PutKeysRequest struct {
 	ExpectedVersion uint64                 `protobuf:"varint,1,opt,name=expected_version,json=expectedVersion,proto3" json:"expected_version,omitempty"`
 	Bundle          *KeyBundle             `protobuf:"bytes,2,opt,name=bundle,proto3" json:"bundle,omitempty"`
 	Sealed          []*SealedKey           `protobuf:"bytes,3,rep,name=sealed,proto3" json:"sealed,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Needed only when bundle.login differs from the stored login slot (§7.6). One of:
+	// Ed25519(current login auth key, "veyra-sync/v1/login-change" || lp(server_id) || lp(account_id) ||
+	// lp(new login auth_pub)) ...
+	LoginChangeSig []byte `protobuf:"bytes,4,opt,name=login_change_sig,json=loginChangeSig,proto3" json:"login_change_sig,omitempty"`
+	// ... or Ed25519(current recovery auth key, "veyra-sync/v1/login-reset" || same fields) (forgot password).
+	RecoveryChangeSig []byte `protobuf:"bytes,5,opt,name=recovery_change_sig,json=recoveryChangeSig,proto3" json:"recovery_change_sig,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *PutKeysRequest) Reset() {
@@ -989,6 +1026,20 @@ func (x *PutKeysRequest) GetBundle() *KeyBundle {
 func (x *PutKeysRequest) GetSealed() []*SealedKey {
 	if x != nil {
 		return x.Sealed
+	}
+	return nil
+}
+
+func (x *PutKeysRequest) GetLoginChangeSig() []byte {
+	if x != nil {
+		return x.LoginChangeSig
+	}
+	return nil
+}
+
+func (x *PutKeysRequest) GetRecoveryChangeSig() []byte {
+	if x != nil {
+		return x.RecoveryChangeSig
 	}
 	return nil
 }
@@ -1109,6 +1160,7 @@ type EnrollResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	AccountId     string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
 	DeviceId      string                 `protobuf:"bytes,2,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
+	Username      string                 `protobuf:"bytes,3,opt,name=username,proto3" json:"username,omitempty"` // set for accounts with a username (register, login, recovery by username)
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1157,6 +1209,375 @@ func (x *EnrollResponse) GetDeviceId() string {
 	return ""
 }
 
+func (x *EnrollResponse) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+// POST /v1/accounts/register
+type RegisterRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Username      string                 `protobuf:"bytes,1,opt,name=username,proto3" json:"username,omitempty"` // [a-z0-9][a-z0-9._-]{2,31}, lowercased by the client
+	Device        *DeviceInfo            `protobuf:"bytes,2,opt,name=device,proto3" json:"device,omitempty"`
+	Bundle        *KeyBundle             `protobuf:"bytes,3,opt,name=bundle,proto3" json:"bundle,omitempty"`                           // recovery, login, key_check and vault_wrap required
+	Cert          []byte                 `protobuf:"bytes,4,opt,name=cert,proto3" json:"cert,omitempty"`                               // the device's own certificate (32 bytes), required
+	SetupToken    string                 `protobuf:"bytes,5,opt,name=setup_token,json=setupToken,proto3" json:"setup_token,omitempty"` // only when the server's registration mode is "token"
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RegisterRequest) Reset() {
+	*x = RegisterRequest{}
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RegisterRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RegisterRequest) ProtoMessage() {}
+
+func (x *RegisterRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RegisterRequest.ProtoReflect.Descriptor instead.
+func (*RegisterRequest) Descriptor() ([]byte, []int) {
+	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *RegisterRequest) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *RegisterRequest) GetDevice() *DeviceInfo {
+	if x != nil {
+		return x.Device
+	}
+	return nil
+}
+
+func (x *RegisterRequest) GetBundle() *KeyBundle {
+	if x != nil {
+		return x.Bundle
+	}
+	return nil
+}
+
+func (x *RegisterRequest) GetCert() []byte {
+	if x != nil {
+		return x.Cert
+	}
+	return nil
+}
+
+func (x *RegisterRequest) GetSetupToken() string {
+	if x != nil {
+		return x.SetupToken
+	}
+	return ""
+}
+
+// GET /v1/login/params?username= (also GET /v1/recovery/params?username=, which answers RecoveryParams)
+type LoginParams struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Kdf           uint32                 `protobuf:"varint,1,opt,name=kdf,proto3" json:"kdf,omitempty"`
+	Opslimit      uint64                 `protobuf:"varint,2,opt,name=opslimit,proto3" json:"opslimit,omitempty"`
+	Memlimit      uint64                 `protobuf:"varint,3,opt,name=memlimit,proto3" json:"memlimit,omitempty"`
+	Salt          []byte                 `protobuf:"bytes,4,opt,name=salt,proto3" json:"salt,omitempty"` // 16 bytes; deterministic fake salt for unknown usernames
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LoginParams) Reset() {
+	*x = LoginParams{}
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LoginParams) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LoginParams) ProtoMessage() {}
+
+func (x *LoginParams) ProtoReflect() protoreflect.Message {
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LoginParams.ProtoReflect.Descriptor instead.
+func (*LoginParams) Descriptor() ([]byte, []int) {
+	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *LoginParams) GetKdf() uint32 {
+	if x != nil {
+		return x.Kdf
+	}
+	return 0
+}
+
+func (x *LoginParams) GetOpslimit() uint64 {
+	if x != nil {
+		return x.Opslimit
+	}
+	return 0
+}
+
+func (x *LoginParams) GetMemlimit() uint64 {
+	if x != nil {
+		return x.Memlimit
+	}
+	return 0
+}
+
+func (x *LoginParams) GetSalt() []byte {
+	if x != nil {
+		return x.Salt
+	}
+	return nil
+}
+
+// POST /v1/enroll/login/challenge → ChallengeResponse
+type LoginChallengeRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Username      string                 `protobuf:"bytes,1,opt,name=username,proto3" json:"username,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LoginChallengeRequest) Reset() {
+	*x = LoginChallengeRequest{}
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LoginChallengeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LoginChallengeRequest) ProtoMessage() {}
+
+func (x *LoginChallengeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LoginChallengeRequest.ProtoReflect.Descriptor instead.
+func (*LoginChallengeRequest) Descriptor() ([]byte, []int) {
+	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *LoginChallengeRequest) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+// POST /v1/enroll/login → EnrollResponse
+type EnrollLoginRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Username  string                 `protobuf:"bytes,1,opt,name=username,proto3" json:"username,omitempty"`
+	Challenge []byte                 `protobuf:"bytes,2,opt,name=challenge,proto3" json:"challenge,omitempty"`
+	Device    *DeviceInfo            `protobuf:"bytes,3,opt,name=device,proto3" json:"device,omitempty"`
+	// Ed25519(login auth key, "veyra-sync/v1/login-enroll" || lp(server_id) || lp(username) ||
+	// lp(challenge) || lp(sign_pub) || lp(box_pub))
+	Signature     []byte `protobuf:"bytes,4,opt,name=signature,proto3" json:"signature,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EnrollLoginRequest) Reset() {
+	*x = EnrollLoginRequest{}
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EnrollLoginRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EnrollLoginRequest) ProtoMessage() {}
+
+func (x *EnrollLoginRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EnrollLoginRequest.ProtoReflect.Descriptor instead.
+func (*EnrollLoginRequest) Descriptor() ([]byte, []int) {
+	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *EnrollLoginRequest) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *EnrollLoginRequest) GetChallenge() []byte {
+	if x != nil {
+		return x.Challenge
+	}
+	return nil
+}
+
+func (x *EnrollLoginRequest) GetDevice() *DeviceInfo {
+	if x != nil {
+		return x.Device
+	}
+	return nil
+}
+
+func (x *EnrollLoginRequest) GetSignature() []byte {
+	if x != nil {
+		return x.Signature
+	}
+	return nil
+}
+
+// DELETE /v1/account (bearer) → DeleteAccountResponse
+type DeleteAccountRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Ed25519(login auth key, "veyra-sync/v1/account-delete" || lp(server_id) || lp(account_id)).
+	Signature []byte `protobuf:"bytes,1,opt,name=signature,proto3" json:"signature,omitempty"`
+	// Alternative: the same message signed by the recovery auth key (accounts without a password slot,
+	// or a forgotten password). One of the two is required.
+	RecoverySignature []byte `protobuf:"bytes,2,opt,name=recovery_signature,json=recoverySignature,proto3" json:"recovery_signature,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *DeleteAccountRequest) Reset() {
+	*x = DeleteAccountRequest{}
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteAccountRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteAccountRequest) ProtoMessage() {}
+
+func (x *DeleteAccountRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteAccountRequest.ProtoReflect.Descriptor instead.
+func (*DeleteAccountRequest) Descriptor() ([]byte, []int) {
+	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *DeleteAccountRequest) GetSignature() []byte {
+	if x != nil {
+		return x.Signature
+	}
+	return nil
+}
+
+func (x *DeleteAccountRequest) GetRecoverySignature() []byte {
+	if x != nil {
+		return x.RecoverySignature
+	}
+	return nil
+}
+
+type DeleteAccountResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AccountId     string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteAccountResponse) Reset() {
+	*x = DeleteAccountResponse{}
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteAccountResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteAccountResponse) ProtoMessage() {}
+
+func (x *DeleteAccountResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteAccountResponse.ProtoReflect.Descriptor instead.
+func (*DeleteAccountResponse) Descriptor() ([]byte, []int) {
+	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *DeleteAccountResponse) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
 type ChallengeRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	DeviceId      string                 `protobuf:"bytes,1,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
@@ -1166,7 +1587,7 @@ type ChallengeRequest struct {
 
 func (x *ChallengeRequest) Reset() {
 	*x = ChallengeRequest{}
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[15]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1178,7 +1599,7 @@ func (x *ChallengeRequest) String() string {
 func (*ChallengeRequest) ProtoMessage() {}
 
 func (x *ChallengeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[15]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1191,7 +1612,7 @@ func (x *ChallengeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChallengeRequest.ProtoReflect.Descriptor instead.
 func (*ChallengeRequest) Descriptor() ([]byte, []int) {
-	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{15}
+	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ChallengeRequest) GetDeviceId() string {
@@ -1211,7 +1632,7 @@ type ChallengeResponse struct {
 
 func (x *ChallengeResponse) Reset() {
 	*x = ChallengeResponse{}
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[16]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1223,7 +1644,7 @@ func (x *ChallengeResponse) String() string {
 func (*ChallengeResponse) ProtoMessage() {}
 
 func (x *ChallengeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[16]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1236,7 +1657,7 @@ func (x *ChallengeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChallengeResponse.ProtoReflect.Descriptor instead.
 func (*ChallengeResponse) Descriptor() ([]byte, []int) {
-	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{16}
+	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ChallengeResponse) GetChallenge() []byte {
@@ -1264,7 +1685,7 @@ type TokenRequest struct {
 
 func (x *TokenRequest) Reset() {
 	*x = TokenRequest{}
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[17]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1276,7 +1697,7 @@ func (x *TokenRequest) String() string {
 func (*TokenRequest) ProtoMessage() {}
 
 func (x *TokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[17]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1289,7 +1710,7 @@ func (x *TokenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TokenRequest.ProtoReflect.Descriptor instead.
 func (*TokenRequest) Descriptor() ([]byte, []int) {
-	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{17}
+	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *TokenRequest) GetDeviceId() string {
@@ -1318,13 +1739,14 @@ type TokenResponse struct {
 	AccessToken   string                 `protobuf:"bytes,1,opt,name=access_token,json=accessToken,proto3" json:"access_token,omitempty"`
 	ExpiresAtMs   int64                  `protobuf:"varint,2,opt,name=expires_at_ms,json=expiresAtMs,proto3" json:"expires_at_ms,omitempty"`
 	AccountId     string                 `protobuf:"bytes,3,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	Username      string                 `protobuf:"bytes,4,opt,name=username,proto3" json:"username,omitempty"` // the account's username, empty for accounts without one (setup token)
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TokenResponse) Reset() {
 	*x = TokenResponse{}
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[18]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1336,7 +1758,7 @@ func (x *TokenResponse) String() string {
 func (*TokenResponse) ProtoMessage() {}
 
 func (x *TokenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[18]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1349,7 +1771,7 @@ func (x *TokenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TokenResponse.ProtoReflect.Descriptor instead.
 func (*TokenResponse) Descriptor() ([]byte, []int) {
-	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{18}
+	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *TokenResponse) GetAccessToken() string {
@@ -1373,6 +1795,13 @@ func (x *TokenResponse) GetAccountId() string {
 	return ""
 }
 
+func (x *TokenResponse) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
 type RecoveryParams struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Kdf           uint32                 `protobuf:"varint,1,opt,name=kdf,proto3" json:"kdf,omitempty"`
@@ -1385,7 +1814,7 @@ type RecoveryParams struct {
 
 func (x *RecoveryParams) Reset() {
 	*x = RecoveryParams{}
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[19]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1397,7 +1826,7 @@ func (x *RecoveryParams) String() string {
 func (*RecoveryParams) ProtoMessage() {}
 
 func (x *RecoveryParams) ProtoReflect() protoreflect.Message {
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[19]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1410,7 +1839,7 @@ func (x *RecoveryParams) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecoveryParams.ProtoReflect.Descriptor instead.
 func (*RecoveryParams) Descriptor() ([]byte, []int) {
-	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{19}
+	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *RecoveryParams) GetKdf() uint32 {
@@ -1441,16 +1870,18 @@ func (x *RecoveryParams) GetSalt() []byte {
 	return nil
 }
 
+// Exactly one of account_id (recovery kit, §7.3) or username (§7.3, accounts with a username).
 type RecoveryChallengeRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	AccountId     string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	Username      string                 `protobuf:"bytes,2,opt,name=username,proto3" json:"username,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RecoveryChallengeRequest) Reset() {
 	*x = RecoveryChallengeRequest{}
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[20]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1462,7 +1893,7 @@ func (x *RecoveryChallengeRequest) String() string {
 func (*RecoveryChallengeRequest) ProtoMessage() {}
 
 func (x *RecoveryChallengeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[20]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1475,7 +1906,7 @@ func (x *RecoveryChallengeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecoveryChallengeRequest.ProtoReflect.Descriptor instead.
 func (*RecoveryChallengeRequest) Descriptor() ([]byte, []int) {
-	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{20}
+	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *RecoveryChallengeRequest) GetAccountId() string {
@@ -1485,19 +1916,31 @@ func (x *RecoveryChallengeRequest) GetAccountId() string {
 	return ""
 }
 
+func (x *RecoveryChallengeRequest) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+// Exactly one of account_id or username. With account_id the signature is over
+// "veyra-sync/v1/recovery-enroll" || lp(server_id) || lp(account_id) || ...; with username over
+// "veyra-sync/v1/recovery-enroll-username" || lp(server_id) || lp(username) || lp(challenge) ||
+// lp(sign_pub) || lp(box_pub).
 type EnrollRecoveryRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	AccountId     string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
 	Challenge     []byte                 `protobuf:"bytes,2,opt,name=challenge,proto3" json:"challenge,omitempty"`
 	Device        *DeviceInfo            `protobuf:"bytes,3,opt,name=device,proto3" json:"device,omitempty"`
 	Signature     []byte                 `protobuf:"bytes,4,opt,name=signature,proto3" json:"signature,omitempty"`
+	Username      string                 `protobuf:"bytes,5,opt,name=username,proto3" json:"username,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *EnrollRecoveryRequest) Reset() {
 	*x = EnrollRecoveryRequest{}
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[21]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1509,7 +1952,7 @@ func (x *EnrollRecoveryRequest) String() string {
 func (*EnrollRecoveryRequest) ProtoMessage() {}
 
 func (x *EnrollRecoveryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[21]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1522,7 +1965,7 @@ func (x *EnrollRecoveryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnrollRecoveryRequest.ProtoReflect.Descriptor instead.
 func (*EnrollRecoveryRequest) Descriptor() ([]byte, []int) {
-	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{21}
+	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *EnrollRecoveryRequest) GetAccountId() string {
@@ -1553,6 +1996,13 @@ func (x *EnrollRecoveryRequest) GetSignature() []byte {
 	return nil
 }
 
+func (x *EnrollRecoveryRequest) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
 type CreatePairingRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	InitiatorPub  []byte                 `protobuf:"bytes,1,opt,name=initiator_pub,json=initiatorPub,proto3" json:"initiator_pub,omitempty"` // ephemeral X25519 public key
@@ -1562,7 +2012,7 @@ type CreatePairingRequest struct {
 
 func (x *CreatePairingRequest) Reset() {
 	*x = CreatePairingRequest{}
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[22]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1574,7 +2024,7 @@ func (x *CreatePairingRequest) String() string {
 func (*CreatePairingRequest) ProtoMessage() {}
 
 func (x *CreatePairingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[22]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1587,7 +2037,7 @@ func (x *CreatePairingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreatePairingRequest.ProtoReflect.Descriptor instead.
 func (*CreatePairingRequest) Descriptor() ([]byte, []int) {
-	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{22}
+	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *CreatePairingRequest) GetInitiatorPub() []byte {
@@ -1608,7 +2058,7 @@ type CreatePairingResponse struct {
 
 func (x *CreatePairingResponse) Reset() {
 	*x = CreatePairingResponse{}
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[23]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1620,7 +2070,7 @@ func (x *CreatePairingResponse) String() string {
 func (*CreatePairingResponse) ProtoMessage() {}
 
 func (x *CreatePairingResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[23]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1633,7 +2083,7 @@ func (x *CreatePairingResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreatePairingResponse.ProtoReflect.Descriptor instead.
 func (*CreatePairingResponse) Descriptor() ([]byte, []int) {
-	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{23}
+	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *CreatePairingResponse) GetPairingId() string {
@@ -1668,7 +2118,7 @@ type JoinPairingRequest struct {
 
 func (x *JoinPairingRequest) Reset() {
 	*x = JoinPairingRequest{}
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[24]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1680,7 +2130,7 @@ func (x *JoinPairingRequest) String() string {
 func (*JoinPairingRequest) ProtoMessage() {}
 
 func (x *JoinPairingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[24]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1693,7 +2143,7 @@ func (x *JoinPairingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JoinPairingRequest.ProtoReflect.Descriptor instead.
 func (*JoinPairingRequest) Descriptor() ([]byte, []int) {
-	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{24}
+	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *JoinPairingRequest) GetCode() string {
@@ -1730,7 +2180,7 @@ type JoinPairingResponse struct {
 
 func (x *JoinPairingResponse) Reset() {
 	*x = JoinPairingResponse{}
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[25]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1742,7 +2192,7 @@ func (x *JoinPairingResponse) String() string {
 func (*JoinPairingResponse) ProtoMessage() {}
 
 func (x *JoinPairingResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[25]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1755,7 +2205,7 @@ func (x *JoinPairingResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JoinPairingResponse.ProtoReflect.Descriptor instead.
 func (*JoinPairingResponse) Descriptor() ([]byte, []int) {
-	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{25}
+	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *JoinPairingResponse) GetPairingId() string {
@@ -1802,7 +2252,7 @@ type PairingNonce struct {
 
 func (x *PairingNonce) Reset() {
 	*x = PairingNonce{}
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[26]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1814,7 +2264,7 @@ func (x *PairingNonce) String() string {
 func (*PairingNonce) ProtoMessage() {}
 
 func (x *PairingNonce) ProtoReflect() protoreflect.Message {
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[26]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1827,7 +2277,7 @@ func (x *PairingNonce) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PairingNonce.ProtoReflect.Descriptor instead.
 func (*PairingNonce) Descriptor() ([]byte, []int) {
-	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{26}
+	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *PairingNonce) GetNonce() []byte {
@@ -1847,7 +2297,7 @@ type ApprovePairingRequest struct {
 
 func (x *ApprovePairingRequest) Reset() {
 	*x = ApprovePairingRequest{}
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[27]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1859,7 +2309,7 @@ func (x *ApprovePairingRequest) String() string {
 func (*ApprovePairingRequest) ProtoMessage() {}
 
 func (x *ApprovePairingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[27]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1872,7 +2322,7 @@ func (x *ApprovePairingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApprovePairingRequest.ProtoReflect.Descriptor instead.
 func (*ApprovePairingRequest) Descriptor() ([]byte, []int) {
-	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{27}
+	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *ApprovePairingRequest) GetSealedPayload() []byte {
@@ -1910,7 +2360,7 @@ type Pairing struct {
 
 func (x *Pairing) Reset() {
 	*x = Pairing{}
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[28]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1922,7 +2372,7 @@ func (x *Pairing) String() string {
 func (*Pairing) ProtoMessage() {}
 
 func (x *Pairing) ProtoReflect() protoreflect.Message {
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[28]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1935,7 +2385,7 @@ func (x *Pairing) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Pairing.ProtoReflect.Descriptor instead.
 func (*Pairing) Descriptor() ([]byte, []int) {
-	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{28}
+	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *Pairing) GetPairingId() string {
@@ -2036,7 +2486,7 @@ type PairingPayload struct {
 
 func (x *PairingPayload) Reset() {
 	*x = PairingPayload{}
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[29]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2048,7 +2498,7 @@ func (x *PairingPayload) String() string {
 func (*PairingPayload) ProtoMessage() {}
 
 func (x *PairingPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[29]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2061,7 +2511,7 @@ func (x *PairingPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PairingPayload.ProtoReflect.Descriptor instead.
 func (*PairingPayload) Descriptor() ([]byte, []int) {
-	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{29}
+	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *PairingPayload) GetArk() []byte {
@@ -2114,7 +2564,7 @@ type Record struct {
 
 func (x *Record) Reset() {
 	*x = Record{}
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[30]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2126,7 +2576,7 @@ func (x *Record) String() string {
 func (*Record) ProtoMessage() {}
 
 func (x *Record) ProtoReflect() protoreflect.Message {
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[30]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2139,7 +2589,7 @@ func (x *Record) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Record.ProtoReflect.Descriptor instead.
 func (*Record) Descriptor() ([]byte, []int) {
-	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{30}
+	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *Record) GetRecordId() string {
@@ -2204,7 +2654,7 @@ type ChangesResponse struct {
 
 func (x *ChangesResponse) Reset() {
 	*x = ChangesResponse{}
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[31]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2216,7 +2666,7 @@ func (x *ChangesResponse) String() string {
 func (*ChangesResponse) ProtoMessage() {}
 
 func (x *ChangesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[31]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2229,7 +2679,7 @@ func (x *ChangesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChangesResponse.ProtoReflect.Descriptor instead.
 func (*ChangesResponse) Descriptor() ([]byte, []int) {
-	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{31}
+	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *ChangesResponse) GetRecords() []*Record {
@@ -2281,7 +2731,7 @@ type WriteOp struct {
 
 func (x *WriteOp) Reset() {
 	*x = WriteOp{}
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[32]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2293,7 +2743,7 @@ func (x *WriteOp) String() string {
 func (*WriteOp) ProtoMessage() {}
 
 func (x *WriteOp) ProtoReflect() protoreflect.Message {
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[32]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2306,7 +2756,7 @@ func (x *WriteOp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriteOp.ProtoReflect.Descriptor instead.
 func (*WriteOp) Descriptor() ([]byte, []int) {
-	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{32}
+	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *WriteOp) GetOpId() []byte {
@@ -2360,7 +2810,7 @@ type BatchRequest struct {
 
 func (x *BatchRequest) Reset() {
 	*x = BatchRequest{}
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[33]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2372,7 +2822,7 @@ func (x *BatchRequest) String() string {
 func (*BatchRequest) ProtoMessage() {}
 
 func (x *BatchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[33]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2385,7 +2835,7 @@ func (x *BatchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BatchRequest.ProtoReflect.Descriptor instead.
 func (*BatchRequest) Descriptor() ([]byte, []int) {
-	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{33}
+	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *BatchRequest) GetOps() []*WriteOp {
@@ -2410,7 +2860,7 @@ type WriteResult struct {
 
 func (x *WriteResult) Reset() {
 	*x = WriteResult{}
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[34]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2422,7 +2872,7 @@ func (x *WriteResult) String() string {
 func (*WriteResult) ProtoMessage() {}
 
 func (x *WriteResult) ProtoReflect() protoreflect.Message {
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[34]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2435,7 +2885,7 @@ func (x *WriteResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriteResult.ProtoReflect.Descriptor instead.
 func (*WriteResult) Descriptor() ([]byte, []int) {
-	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{34}
+	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *WriteResult) GetOpId() []byte {
@@ -2497,7 +2947,7 @@ type BatchResponse struct {
 
 func (x *BatchResponse) Reset() {
 	*x = BatchResponse{}
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[35]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2509,7 +2959,7 @@ func (x *BatchResponse) String() string {
 func (*BatchResponse) ProtoMessage() {}
 
 func (x *BatchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[35]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2522,7 +2972,7 @@ func (x *BatchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BatchResponse.ProtoReflect.Descriptor instead.
 func (*BatchResponse) Descriptor() ([]byte, []int) {
-	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{35}
+	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *BatchResponse) GetResults() []*WriteResult {
@@ -2552,7 +3002,7 @@ type CollectionInfo struct {
 
 func (x *CollectionInfo) Reset() {
 	*x = CollectionInfo{}
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[36]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2564,7 +3014,7 @@ func (x *CollectionInfo) String() string {
 func (*CollectionInfo) ProtoMessage() {}
 
 func (x *CollectionInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[36]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2577,7 +3027,7 @@ func (x *CollectionInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CollectionInfo.ProtoReflect.Descriptor instead.
 func (*CollectionInfo) Descriptor() ([]byte, []int) {
-	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{36}
+	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *CollectionInfo) GetName() string {
@@ -2624,7 +3074,7 @@ type CollectionsResponse struct {
 
 func (x *CollectionsResponse) Reset() {
 	*x = CollectionsResponse{}
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[37]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2636,7 +3086,7 @@ func (x *CollectionsResponse) String() string {
 func (*CollectionsResponse) ProtoMessage() {}
 
 func (x *CollectionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_veyra_sync_v1_api_proto_msgTypes[37]
+	mi := &file_veyra_sync_v1_api_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2649,7 +3099,7 @@ func (x *CollectionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CollectionsResponse.ProtoReflect.Descriptor instead.
 func (*CollectionsResponse) Descriptor() ([]byte, []int) {
-	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{37}
+	return file_veyra_sync_v1_api_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *CollectionsResponse) GetCollections() []*CollectionInfo {
@@ -2667,7 +3117,7 @@ const file_veyra_sync_v1_api_proto_rawDesc = "" +
 	"\x05Error\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\tR\x04code\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x12.\n" +
-	"\x13retry_after_seconds\x18\x03 \x01(\rR\x11retryAfterSeconds\"\x89\x03\n" +
+	"\x13retry_after_seconds\x18\x03 \x01(\rR\x11retryAfterSeconds\"\xb2\x03\n" +
 	"\x06Limits\x12\"\n" +
 	"\rmax_batch_ops\x18\x01 \x01(\rR\vmaxBatchOps\x12(\n" +
 	"\x10max_record_bytes\x18\x02 \x01(\rR\x0emaxRecordBytes\x12*\n" +
@@ -2676,13 +3126,15 @@ const file_veyra_sync_v1_api_proto_rawDesc = "" +
 	"\x1btombstone_retention_seconds\x18\x05 \x01(\x04R\x19tombstoneRetentionSeconds\x12.\n" +
 	"\x13account_quota_bytes\x18\x06 \x01(\x04R\x11accountQuotaBytes\x127\n" +
 	"\x18access_token_ttl_seconds\x18\a \x01(\rR\x15accessTokenTtlSeconds\x122\n" +
-	"\x15account_quota_records\x18\b \x01(\x04R\x13accountQuotaRecords\"\xac\x01\n" +
+	"\x15account_quota_records\x18\b \x01(\x04R\x13accountQuotaRecords\x12'\n" +
+	"\x0fmax_collections\x18\t \x01(\rR\x0emaxCollections\"\xd0\x01\n" +
 	"\n" +
 	"ServerInfo\x12\x1b\n" +
 	"\tserver_id\x18\x01 \x01(\tR\bserverId\x12+\n" +
 	"\x11protocol_versions\x18\x02 \x03(\rR\x10protocolVersions\x12%\n" +
 	"\x0eserver_version\x18\x03 \x01(\tR\rserverVersion\x12-\n" +
-	"\x06limits\x18\x04 \x01(\v2\x15.veyra.sync.v1.LimitsR\x06limits\"p\n" +
+	"\x06limits\x18\x04 \x01(\v2\x15.veyra.sync.v1.LimitsR\x06limits\x12\"\n" +
+	"\fregistration\x18\x05 \x01(\tR\fregistration\"p\n" +
 	"\n" +
 	"DeviceInfo\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1a\n" +
@@ -2715,13 +3167,14 @@ const file_veyra_sync_v1_api_proto_rawDesc = "" +
 	"\x04salt\x18\x04 \x01(\fR\x04salt\x12\x1f\n" +
 	"\vwrapped_ark\x18\x05 \x01(\fR\n" +
 	"wrappedArk\x12\x19\n" +
-	"\bauth_pub\x18\x06 \x01(\fR\aauthPub\"\x96\x01\n" +
+	"\bauth_pub\x18\x06 \x01(\fR\aauthPub\"\xc9\x01\n" +
 	"\tKeyBundle\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\rR\x05epoch\x127\n" +
 	"\brecovery\x18\x02 \x01(\v2\x1b.veyra.sync.v1.RecoveryWrapR\brecovery\x12\x1b\n" +
 	"\tkey_check\x18\x03 \x01(\fR\bkeyCheck\x12\x1d\n" +
 	"\n" +
-	"vault_wrap\x18\x04 \x01(\fR\tvaultWrap\"V\n" +
+	"vault_wrap\x18\x04 \x01(\fR\tvaultWrap\x121\n" +
+	"\x05login\x18\x05 \x01(\v2\x1b.veyra.sync.v1.RecoveryWrapR\x05login\"V\n" +
 	"\tSealedKey\x12\x1b\n" +
 	"\tdevice_id\x18\x01 \x01(\tR\bdeviceId\x12\x14\n" +
 	"\x05epoch\x18\x02 \x01(\rR\x05epoch\x12\x16\n" +
@@ -2729,11 +3182,13 @@ const file_veyra_sync_v1_api_proto_rawDesc = "" +
 	"\x0fGetKeysResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x04R\aversion\x120\n" +
 	"\x06bundle\x18\x02 \x01(\v2\x18.veyra.sync.v1.KeyBundleR\x06bundle\x12<\n" +
-	"\rsealed_for_me\x18\x03 \x01(\v2\x18.veyra.sync.v1.SealedKeyR\vsealedForMe\"\x9f\x01\n" +
+	"\rsealed_for_me\x18\x03 \x01(\v2\x18.veyra.sync.v1.SealedKeyR\vsealedForMe\"\xf9\x01\n" +
 	"\x0ePutKeysRequest\x12)\n" +
 	"\x10expected_version\x18\x01 \x01(\x04R\x0fexpectedVersion\x120\n" +
 	"\x06bundle\x18\x02 \x01(\v2\x18.veyra.sync.v1.KeyBundleR\x06bundle\x120\n" +
-	"\x06sealed\x18\x03 \x03(\v2\x18.veyra.sync.v1.SealedKeyR\x06sealed\"+\n" +
+	"\x06sealed\x18\x03 \x03(\v2\x18.veyra.sync.v1.SealedKeyR\x06sealed\x12(\n" +
+	"\x10login_change_sig\x18\x04 \x01(\fR\x0eloginChangeSig\x12.\n" +
+	"\x13recovery_change_sig\x18\x05 \x01(\fR\x11recoveryChangeSig\"+\n" +
 	"\x0fPutKeysResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x04R\aversion\"\xae\x01\n" +
 	"\x12EnrollFirstRequest\x12\x1f\n" +
@@ -2741,11 +3196,37 @@ const file_veyra_sync_v1_api_proto_rawDesc = "" +
 	"setupToken\x121\n" +
 	"\x06device\x18\x02 \x01(\v2\x19.veyra.sync.v1.DeviceInfoR\x06device\x120\n" +
 	"\x06bundle\x18\x03 \x01(\v2\x18.veyra.sync.v1.KeyBundleR\x06bundle\x12\x12\n" +
-	"\x04cert\x18\x04 \x01(\fR\x04cert\"L\n" +
+	"\x04cert\x18\x04 \x01(\fR\x04cert\"h\n" +
 	"\x0eEnrollResponse\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\x12\x1b\n" +
-	"\tdevice_id\x18\x02 \x01(\tR\bdeviceId\"/\n" +
+	"\tdevice_id\x18\x02 \x01(\tR\bdeviceId\x12\x1a\n" +
+	"\busername\x18\x03 \x01(\tR\busername\"\xc7\x01\n" +
+	"\x0fRegisterRequest\x12\x1a\n" +
+	"\busername\x18\x01 \x01(\tR\busername\x121\n" +
+	"\x06device\x18\x02 \x01(\v2\x19.veyra.sync.v1.DeviceInfoR\x06device\x120\n" +
+	"\x06bundle\x18\x03 \x01(\v2\x18.veyra.sync.v1.KeyBundleR\x06bundle\x12\x12\n" +
+	"\x04cert\x18\x04 \x01(\fR\x04cert\x12\x1f\n" +
+	"\vsetup_token\x18\x05 \x01(\tR\n" +
+	"setupToken\"k\n" +
+	"\vLoginParams\x12\x10\n" +
+	"\x03kdf\x18\x01 \x01(\rR\x03kdf\x12\x1a\n" +
+	"\bopslimit\x18\x02 \x01(\x04R\bopslimit\x12\x1a\n" +
+	"\bmemlimit\x18\x03 \x01(\x04R\bmemlimit\x12\x12\n" +
+	"\x04salt\x18\x04 \x01(\fR\x04salt\"3\n" +
+	"\x15LoginChallengeRequest\x12\x1a\n" +
+	"\busername\x18\x01 \x01(\tR\busername\"\x9f\x01\n" +
+	"\x12EnrollLoginRequest\x12\x1a\n" +
+	"\busername\x18\x01 \x01(\tR\busername\x12\x1c\n" +
+	"\tchallenge\x18\x02 \x01(\fR\tchallenge\x121\n" +
+	"\x06device\x18\x03 \x01(\v2\x19.veyra.sync.v1.DeviceInfoR\x06device\x12\x1c\n" +
+	"\tsignature\x18\x04 \x01(\fR\tsignature\"c\n" +
+	"\x14DeleteAccountRequest\x12\x1c\n" +
+	"\tsignature\x18\x01 \x01(\fR\tsignature\x12-\n" +
+	"\x12recovery_signature\x18\x02 \x01(\fR\x11recoverySignature\"6\n" +
+	"\x15DeleteAccountResponse\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tR\taccountId\"/\n" +
 	"\x10ChallengeRequest\x12\x1b\n" +
 	"\tdevice_id\x18\x01 \x01(\tR\bdeviceId\"U\n" +
 	"\x11ChallengeResponse\x12\x1c\n" +
@@ -2754,26 +3235,29 @@ const file_veyra_sync_v1_api_proto_rawDesc = "" +
 	"\fTokenRequest\x12\x1b\n" +
 	"\tdevice_id\x18\x01 \x01(\tR\bdeviceId\x12\x1c\n" +
 	"\tchallenge\x18\x02 \x01(\fR\tchallenge\x12\x1c\n" +
-	"\tsignature\x18\x03 \x01(\fR\tsignature\"u\n" +
+	"\tsignature\x18\x03 \x01(\fR\tsignature\"\x91\x01\n" +
 	"\rTokenResponse\x12!\n" +
 	"\faccess_token\x18\x01 \x01(\tR\vaccessToken\x12\"\n" +
 	"\rexpires_at_ms\x18\x02 \x01(\x03R\vexpiresAtMs\x12\x1d\n" +
 	"\n" +
-	"account_id\x18\x03 \x01(\tR\taccountId\"n\n" +
+	"account_id\x18\x03 \x01(\tR\taccountId\x12\x1a\n" +
+	"\busername\x18\x04 \x01(\tR\busername\"n\n" +
 	"\x0eRecoveryParams\x12\x10\n" +
 	"\x03kdf\x18\x01 \x01(\rR\x03kdf\x12\x1a\n" +
 	"\bopslimit\x18\x02 \x01(\x04R\bopslimit\x12\x1a\n" +
 	"\bmemlimit\x18\x03 \x01(\x04R\bmemlimit\x12\x12\n" +
-	"\x04salt\x18\x04 \x01(\fR\x04salt\"9\n" +
+	"\x04salt\x18\x04 \x01(\fR\x04salt\"U\n" +
 	"\x18RecoveryChallengeRequest\x12\x1d\n" +
 	"\n" +
-	"account_id\x18\x01 \x01(\tR\taccountId\"\xa5\x01\n" +
+	"account_id\x18\x01 \x01(\tR\taccountId\x12\x1a\n" +
+	"\busername\x18\x02 \x01(\tR\busername\"\xc1\x01\n" +
 	"\x15EnrollRecoveryRequest\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\x12\x1c\n" +
 	"\tchallenge\x18\x02 \x01(\fR\tchallenge\x121\n" +
 	"\x06device\x18\x03 \x01(\v2\x19.veyra.sync.v1.DeviceInfoR\x06device\x12\x1c\n" +
-	"\tsignature\x18\x04 \x01(\fR\tsignature\";\n" +
+	"\tsignature\x18\x04 \x01(\fR\tsignature\x12\x1a\n" +
+	"\busername\x18\x05 \x01(\tR\busername\";\n" +
 	"\x14CreatePairingRequest\x12#\n" +
 	"\rinitiator_pub\x18\x01 \x01(\fR\finitiatorPub\"n\n" +
 	"\x15CreatePairingResponse\x12\x1d\n" +
@@ -2896,7 +3380,7 @@ func file_veyra_sync_v1_api_proto_rawDescGZIP() []byte {
 }
 
 var file_veyra_sync_v1_api_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_veyra_sync_v1_api_proto_msgTypes = make([]protoimpl.MessageInfo, 38)
+var file_veyra_sync_v1_api_proto_msgTypes = make([]protoimpl.MessageInfo, 44)
 var file_veyra_sync_v1_api_proto_goTypes = []any{
 	(PairingState)(0),                // 0: veyra.sync.v1.PairingState
 	(WriteResult_Status)(0),          // 1: veyra.sync.v1.WriteResult.Status
@@ -2915,55 +3399,65 @@ var file_veyra_sync_v1_api_proto_goTypes = []any{
 	(*PutKeysResponse)(nil),          // 14: veyra.sync.v1.PutKeysResponse
 	(*EnrollFirstRequest)(nil),       // 15: veyra.sync.v1.EnrollFirstRequest
 	(*EnrollResponse)(nil),           // 16: veyra.sync.v1.EnrollResponse
-	(*ChallengeRequest)(nil),         // 17: veyra.sync.v1.ChallengeRequest
-	(*ChallengeResponse)(nil),        // 18: veyra.sync.v1.ChallengeResponse
-	(*TokenRequest)(nil),             // 19: veyra.sync.v1.TokenRequest
-	(*TokenResponse)(nil),            // 20: veyra.sync.v1.TokenResponse
-	(*RecoveryParams)(nil),           // 21: veyra.sync.v1.RecoveryParams
-	(*RecoveryChallengeRequest)(nil), // 22: veyra.sync.v1.RecoveryChallengeRequest
-	(*EnrollRecoveryRequest)(nil),    // 23: veyra.sync.v1.EnrollRecoveryRequest
-	(*CreatePairingRequest)(nil),     // 24: veyra.sync.v1.CreatePairingRequest
-	(*CreatePairingResponse)(nil),    // 25: veyra.sync.v1.CreatePairingResponse
-	(*JoinPairingRequest)(nil),       // 26: veyra.sync.v1.JoinPairingRequest
-	(*JoinPairingResponse)(nil),      // 27: veyra.sync.v1.JoinPairingResponse
-	(*PairingNonce)(nil),             // 28: veyra.sync.v1.PairingNonce
-	(*ApprovePairingRequest)(nil),    // 29: veyra.sync.v1.ApprovePairingRequest
-	(*Pairing)(nil),                  // 30: veyra.sync.v1.Pairing
-	(*PairingPayload)(nil),           // 31: veyra.sync.v1.PairingPayload
-	(*Record)(nil),                   // 32: veyra.sync.v1.Record
-	(*ChangesResponse)(nil),          // 33: veyra.sync.v1.ChangesResponse
-	(*WriteOp)(nil),                  // 34: veyra.sync.v1.WriteOp
-	(*BatchRequest)(nil),             // 35: veyra.sync.v1.BatchRequest
-	(*WriteResult)(nil),              // 36: veyra.sync.v1.WriteResult
-	(*BatchResponse)(nil),            // 37: veyra.sync.v1.BatchResponse
-	(*CollectionInfo)(nil),           // 38: veyra.sync.v1.CollectionInfo
-	(*CollectionsResponse)(nil),      // 39: veyra.sync.v1.CollectionsResponse
+	(*RegisterRequest)(nil),          // 17: veyra.sync.v1.RegisterRequest
+	(*LoginParams)(nil),              // 18: veyra.sync.v1.LoginParams
+	(*LoginChallengeRequest)(nil),    // 19: veyra.sync.v1.LoginChallengeRequest
+	(*EnrollLoginRequest)(nil),       // 20: veyra.sync.v1.EnrollLoginRequest
+	(*DeleteAccountRequest)(nil),     // 21: veyra.sync.v1.DeleteAccountRequest
+	(*DeleteAccountResponse)(nil),    // 22: veyra.sync.v1.DeleteAccountResponse
+	(*ChallengeRequest)(nil),         // 23: veyra.sync.v1.ChallengeRequest
+	(*ChallengeResponse)(nil),        // 24: veyra.sync.v1.ChallengeResponse
+	(*TokenRequest)(nil),             // 25: veyra.sync.v1.TokenRequest
+	(*TokenResponse)(nil),            // 26: veyra.sync.v1.TokenResponse
+	(*RecoveryParams)(nil),           // 27: veyra.sync.v1.RecoveryParams
+	(*RecoveryChallengeRequest)(nil), // 28: veyra.sync.v1.RecoveryChallengeRequest
+	(*EnrollRecoveryRequest)(nil),    // 29: veyra.sync.v1.EnrollRecoveryRequest
+	(*CreatePairingRequest)(nil),     // 30: veyra.sync.v1.CreatePairingRequest
+	(*CreatePairingResponse)(nil),    // 31: veyra.sync.v1.CreatePairingResponse
+	(*JoinPairingRequest)(nil),       // 32: veyra.sync.v1.JoinPairingRequest
+	(*JoinPairingResponse)(nil),      // 33: veyra.sync.v1.JoinPairingResponse
+	(*PairingNonce)(nil),             // 34: veyra.sync.v1.PairingNonce
+	(*ApprovePairingRequest)(nil),    // 35: veyra.sync.v1.ApprovePairingRequest
+	(*Pairing)(nil),                  // 36: veyra.sync.v1.Pairing
+	(*PairingPayload)(nil),           // 37: veyra.sync.v1.PairingPayload
+	(*Record)(nil),                   // 38: veyra.sync.v1.Record
+	(*ChangesResponse)(nil),          // 39: veyra.sync.v1.ChangesResponse
+	(*WriteOp)(nil),                  // 40: veyra.sync.v1.WriteOp
+	(*BatchRequest)(nil),             // 41: veyra.sync.v1.BatchRequest
+	(*WriteResult)(nil),              // 42: veyra.sync.v1.WriteResult
+	(*BatchResponse)(nil),            // 43: veyra.sync.v1.BatchResponse
+	(*CollectionInfo)(nil),           // 44: veyra.sync.v1.CollectionInfo
+	(*CollectionsResponse)(nil),      // 45: veyra.sync.v1.CollectionsResponse
 }
 var file_veyra_sync_v1_api_proto_depIdxs = []int32{
 	3,  // 0: veyra.sync.v1.ServerInfo.limits:type_name -> veyra.sync.v1.Limits
 	6,  // 1: veyra.sync.v1.DevicesResponse.devices:type_name -> veyra.sync.v1.Device
 	9,  // 2: veyra.sync.v1.KeyBundle.recovery:type_name -> veyra.sync.v1.RecoveryWrap
-	10, // 3: veyra.sync.v1.GetKeysResponse.bundle:type_name -> veyra.sync.v1.KeyBundle
-	11, // 4: veyra.sync.v1.GetKeysResponse.sealed_for_me:type_name -> veyra.sync.v1.SealedKey
-	10, // 5: veyra.sync.v1.PutKeysRequest.bundle:type_name -> veyra.sync.v1.KeyBundle
-	11, // 6: veyra.sync.v1.PutKeysRequest.sealed:type_name -> veyra.sync.v1.SealedKey
-	5,  // 7: veyra.sync.v1.EnrollFirstRequest.device:type_name -> veyra.sync.v1.DeviceInfo
-	10, // 8: veyra.sync.v1.EnrollFirstRequest.bundle:type_name -> veyra.sync.v1.KeyBundle
-	5,  // 9: veyra.sync.v1.EnrollRecoveryRequest.device:type_name -> veyra.sync.v1.DeviceInfo
-	5,  // 10: veyra.sync.v1.JoinPairingRequest.device:type_name -> veyra.sync.v1.DeviceInfo
-	0,  // 11: veyra.sync.v1.Pairing.state:type_name -> veyra.sync.v1.PairingState
-	5,  // 12: veyra.sync.v1.Pairing.joiner:type_name -> veyra.sync.v1.DeviceInfo
-	32, // 13: veyra.sync.v1.ChangesResponse.records:type_name -> veyra.sync.v1.Record
-	34, // 14: veyra.sync.v1.BatchRequest.ops:type_name -> veyra.sync.v1.WriteOp
-	1,  // 15: veyra.sync.v1.WriteResult.status:type_name -> veyra.sync.v1.WriteResult.Status
-	32, // 16: veyra.sync.v1.WriteResult.current:type_name -> veyra.sync.v1.Record
-	36, // 17: veyra.sync.v1.BatchResponse.results:type_name -> veyra.sync.v1.WriteResult
-	38, // 18: veyra.sync.v1.CollectionsResponse.collections:type_name -> veyra.sync.v1.CollectionInfo
-	19, // [19:19] is the sub-list for method output_type
-	19, // [19:19] is the sub-list for method input_type
-	19, // [19:19] is the sub-list for extension type_name
-	19, // [19:19] is the sub-list for extension extendee
-	0,  // [0:19] is the sub-list for field type_name
+	9,  // 3: veyra.sync.v1.KeyBundle.login:type_name -> veyra.sync.v1.RecoveryWrap
+	10, // 4: veyra.sync.v1.GetKeysResponse.bundle:type_name -> veyra.sync.v1.KeyBundle
+	11, // 5: veyra.sync.v1.GetKeysResponse.sealed_for_me:type_name -> veyra.sync.v1.SealedKey
+	10, // 6: veyra.sync.v1.PutKeysRequest.bundle:type_name -> veyra.sync.v1.KeyBundle
+	11, // 7: veyra.sync.v1.PutKeysRequest.sealed:type_name -> veyra.sync.v1.SealedKey
+	5,  // 8: veyra.sync.v1.EnrollFirstRequest.device:type_name -> veyra.sync.v1.DeviceInfo
+	10, // 9: veyra.sync.v1.EnrollFirstRequest.bundle:type_name -> veyra.sync.v1.KeyBundle
+	5,  // 10: veyra.sync.v1.RegisterRequest.device:type_name -> veyra.sync.v1.DeviceInfo
+	10, // 11: veyra.sync.v1.RegisterRequest.bundle:type_name -> veyra.sync.v1.KeyBundle
+	5,  // 12: veyra.sync.v1.EnrollLoginRequest.device:type_name -> veyra.sync.v1.DeviceInfo
+	5,  // 13: veyra.sync.v1.EnrollRecoveryRequest.device:type_name -> veyra.sync.v1.DeviceInfo
+	5,  // 14: veyra.sync.v1.JoinPairingRequest.device:type_name -> veyra.sync.v1.DeviceInfo
+	0,  // 15: veyra.sync.v1.Pairing.state:type_name -> veyra.sync.v1.PairingState
+	5,  // 16: veyra.sync.v1.Pairing.joiner:type_name -> veyra.sync.v1.DeviceInfo
+	38, // 17: veyra.sync.v1.ChangesResponse.records:type_name -> veyra.sync.v1.Record
+	40, // 18: veyra.sync.v1.BatchRequest.ops:type_name -> veyra.sync.v1.WriteOp
+	1,  // 19: veyra.sync.v1.WriteResult.status:type_name -> veyra.sync.v1.WriteResult.Status
+	38, // 20: veyra.sync.v1.WriteResult.current:type_name -> veyra.sync.v1.Record
+	42, // 21: veyra.sync.v1.BatchResponse.results:type_name -> veyra.sync.v1.WriteResult
+	44, // 22: veyra.sync.v1.CollectionsResponse.collections:type_name -> veyra.sync.v1.CollectionInfo
+	23, // [23:23] is the sub-list for method output_type
+	23, // [23:23] is the sub-list for method input_type
+	23, // [23:23] is the sub-list for extension type_name
+	23, // [23:23] is the sub-list for extension extendee
+	0,  // [0:23] is the sub-list for field type_name
 }
 
 func init() { file_veyra_sync_v1_api_proto_init() }
@@ -2977,7 +3471,7 @@ func file_veyra_sync_v1_api_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_veyra_sync_v1_api_proto_rawDesc), len(file_veyra_sync_v1_api_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   38,
+			NumMessages:   44,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -105,22 +105,37 @@ func validCert(c []byte) error {
 	return nil
 }
 
+// wrapped key size: nonce(24) || key(32) || tag(16) (recovery/login wrapped_ark, vault_wrap).
+const vaultWrapSize = 24 + 32 + 16
+
+// validSlot checks a recovery or login slot (RecoveryWrap message).
+func validSlot(rw *pb.RecoveryWrap) bool {
+	return rw.Kdf == synccrypto.KDFArgon2id13 && len(rw.Salt) == synccrypto.SaltSize &&
+		len(rw.AuthPub) == ed25519.PublicKeySize && rw.Opslimit >= 1 && rw.Opslimit <= 64 &&
+		rw.Memlimit >= 8192 && rw.Memlimit <= 4<<30 && len(rw.WrappedArk) == vaultWrapSize
+}
+
 // bundleFields checks a key bundle and extracts what the server reads itself.
 func bundleFields(b *pb.KeyBundle) (store.KeyBundle, error) {
 	if b == nil || b.Recovery == nil {
 		return store.KeyBundle{}, errBadRequest("key bundle with recovery wrap required")
 	}
 	rw := b.Recovery
-	if b.Epoch < 1 || rw.Kdf != synccrypto.KDFArgon2id13 || len(rw.Salt) != synccrypto.SaltSize ||
-		len(rw.AuthPub) != ed25519.PublicKeySize || rw.Opslimit < 1 || rw.Opslimit > 64 ||
-		rw.Memlimit < 8192 || rw.Memlimit > 4<<30 || len(rw.WrappedArk) != 24+32+16 || len(b.KeyCheck) != 16 {
+	if b.Epoch < 1 || !validSlot(rw) || len(b.KeyCheck) != 16 || (len(b.VaultWrap) != 0 && len(b.VaultWrap) != vaultWrapSize) {
 		return store.KeyBundle{}, errBadRequest("invalid key bundle")
+	}
+	var login store.LoginSlot
+	if l := b.Login; l != nil {
+		if !validSlot(l) || string(l.AuthPub) == string(rw.AuthPub) || string(l.Salt) == string(rw.Salt) {
+			return store.KeyBundle{}, errBadRequest("invalid login slot in key bundle")
+		}
+		login = store.LoginSlot{KDF: l.Kdf, Ops: l.Opslimit, Mem: l.Memlimit, Salt: l.Salt, AuthPub: l.AuthPub}
 	}
 	raw, err := proto.Marshal(b)
 	if err != nil || len(raw) > 16<<10 {
 		return store.KeyBundle{}, errBadRequest("key bundle too large")
 	}
-	return store.KeyBundle{Bundle: raw, Epoch: b.Epoch, RecoveryKDF: rw.Kdf, RecoveryOps: rw.Opslimit, RecoveryMem: rw.Memlimit, Salt: rw.Salt, AuthPub: rw.AuthPub}, nil
+	return store.KeyBundle{Bundle: raw, Epoch: b.Epoch, RecoveryKDF: rw.Kdf, RecoveryOps: rw.Opslimit, RecoveryMem: rw.Memlimit, Salt: rw.Salt, AuthPub: rw.AuthPub, Login: login}, nil
 }
 
 func newDevice(d *pb.DeviceInfo, cert []byte, via string) store.NewDevice {
@@ -154,8 +169,10 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 		ServerId:         s.store.ServerID(),
 		ProtocolVersions: []uint32{1},
 		ServerVersion:    c.Version,
+		Registration:     c.Registration,
 		Limits: &pb.Limits{
-			MaxBatchOps: uint32(c.MaxBatchOps), MaxRecordBytes: uint32(c.MaxRecordBytes), MaxRequestBytes: uint32(c.MaxRequestBytes),
+			MaxCollections: uint32(c.MaxCollections),
+			MaxBatchOps:    uint32(c.MaxBatchOps), MaxRecordBytes: uint32(c.MaxRecordBytes), MaxRequestBytes: uint32(c.MaxRequestBytes),
 			MaxPageRecords: uint32(c.MaxPage), TombstoneRetentionSeconds: uint64(c.TombstoneRetention.Seconds()),
 			AccountQuotaBytes: uint64(c.QuotaBytes), AccessTokenTtlSeconds: uint32(c.AccessTokenTTL.Seconds()), AccountQuotaRecords: uint64(c.QuotaRecords),
 		},
@@ -266,11 +283,36 @@ func (s *Server) handleToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.touch(r.Context(), d.ID)
-	writeMsg(w, r, http.StatusOK, &pb.TokenResponse{AccessToken: tok, ExpiresAtMs: exp.UnixMilli(), AccountId: d.AccountID})
+	user, err := s.store.Username(r.Context(), d.AccountID)
+	if err != nil {
+		writeErr(w, r, errInternal)
+		return
+	}
+	writeMsg(w, r, http.StatusOK, &pb.TokenResponse{AccessToken: tok, ExpiresAtMs: exp.UnixMilli(), AccountId: d.AccountID, Username: user})
 }
 
+// handleRecoveryParams serves ?account_id= (404 for unknown accounts, as in v1) or ?username= (a
+// deterministic fake salt for unknown usernames, §7.3).
 func (s *Server) handleRecoveryParams(w http.ResponseWriter, r *http.Request) {
-	acc := r.URL.Query().Get("account_id")
+	q := r.URL.Query()
+	if q.Has("username") {
+		user := q.Get("username")
+		if q.Has("account_id") || !synccrypto.ValidUsername(user) {
+			writeErr(w, r, errInvalidUser)
+			return
+		}
+		p := &pb.RecoveryParams{Kdf: synccrypto.KDFArgon2id13, Opslimit: synccrypto.RecoveryOpsLimit, Memlimit: synccrypto.RecoveryMemLimit, Salt: s.fakeSalt(fakeRecoveryLabel, user)}
+		a, err := s.store.LoginByUsername(r.Context(), user)
+		if err == nil {
+			p = &pb.RecoveryParams{Kdf: a.Recovery.KDF, Opslimit: a.Recovery.Ops, Memlimit: a.Recovery.Mem, Salt: a.Recovery.Salt}
+		} else if !errors.Is(err, store.ErrAccountMissing) {
+			writeErr(w, r, errInternal)
+			return
+		}
+		writeMsg(w, r, http.StatusOK, p)
+		return
+	}
+	acc := q.Get("account_id")
 	if !idRe.MatchString(acc) {
 		writeErr(w, r, errBadRequest("invalid account id"))
 		return
@@ -292,6 +334,18 @@ func (s *Server) handleRecoveryChallenge(w http.ResponseWriter, r *http.Request)
 		writeErr(w, r, err)
 		return
 	}
+	if req.Username != "" {
+		if req.AccountId != "" || !synccrypto.ValidUsername(req.Username) {
+			writeErr(w, r, errInvalidUser)
+			return
+		}
+		if s.usernameLimited(w, r, "user:"+req.Username, "addr:"+clientAddr(r)) {
+			return
+		}
+		c, exp := s.chals.issue("recovery-user:"+req.Username, s.cfg.ChallengeTTL)
+		writeMsg(w, r, http.StatusOK, &pb.ChallengeResponse{Challenge: c, ExpiresAtMs: exp.UnixMilli()})
+		return
+	}
 	if !idRe.MatchString(req.AccountId) {
 		writeErr(w, r, errBadRequest("invalid account id"))
 		return
@@ -309,6 +363,10 @@ func (s *Server) handleEnrollRecovery(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, r, err)
 		return
 	}
+	if req.Username != "" {
+		s.enrollRecoveryByUsername(w, r, &req)
+		return
+	}
 	recKey, addrKey := "rec:"+req.AccountId, "addr:"+clientAddr(r)
 	if s.lockedOut(w, r, recKey, addrKey) {
 		return
@@ -321,7 +379,7 @@ func (s *Server) handleEnrollRecovery(w http.ResponseWriter, r *http.Request) {
 		s.authLock.fail(recKey)
 		s.authLock.fail(addrKey)
 		s.log.Info("recovery enrollment failed")
-		writeErr(w, r, errf(http.StatusUnauthorized, "bad_signature", "challenge or signature invalid"))
+		writeErr(w, r, errBadSignature)
 	}
 	if !idRe.MatchString(req.AccountId) || !s.chals.take(req.Challenge, "recovery:"+req.AccountId) {
 		fail()
@@ -336,22 +394,70 @@ func (s *Server) handleEnrollRecovery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	msg := synccrypto.RecoveryEnrollMessage(s.store.ServerID(), req.AccountId, req.Challenge, req.Device.SignPub, req.Device.BoxPub)
-	if !ed25519.Verify(authPub, msg, req.Signature) {
+	if !verify(authPub, msg, req.Signature) {
 		fail()
 		return
 	}
 	s.authLock.success(recKey)
-	id, err := s.store.AddDevice(r.Context(), req.AccountId, newDevice(req.Device, nil, "recovery"))
+	s.addRecoveredDevice(w, r, req.AccountId, req.Device)
+}
+
+func (s *Server) enrollRecoveryByUsername(w http.ResponseWriter, r *http.Request, req *pb.EnrollRecoveryRequest) {
+	if req.AccountId != "" || !synccrypto.ValidUsername(req.Username) {
+		writeErr(w, r, errInvalidUser)
+		return
+	}
+	userKey, addrKey := "user:"+req.Username, "addr:"+clientAddr(r)
+	if s.usernameLimited(w, r, userKey, addrKey) {
+		return
+	}
+	if err := validDeviceInfo(req.Device); err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	chalOK := s.chals.take(req.Challenge, "recovery-user:"+req.Username)
+	a, err := s.store.LoginByUsername(r.Context(), req.Username)
+	if err != nil && !errors.Is(err, store.ErrAccountMissing) {
+		writeErr(w, r, errInternal)
+		return
+	}
+	known := err == nil
+	pub := s.dummyPub
+	if known {
+		pub = a.RecoveryAuthPub
+	}
+	msg := synccrypto.RecoveryEnrollUsernameMessage(s.store.ServerID(), req.Username, req.Challenge, req.Device.SignPub, req.Device.BoxPub)
+	sigOK := verify(pub, msg, req.Signature)
+	if !(chalOK && sigOK && known) {
+		s.usernameFailed(userKey, addrKey)
+		s.log.Info("recovery enrollment failed")
+		writeErr(w, r, errBadSignature)
+		return
+	}
+	s.loginUser.reset(userKey)
+	s.addRecoveredDevice(w, r, a.AccountID, req.Device)
+}
+
+func (s *Server) addRecoveredDevice(w http.ResponseWriter, r *http.Request, accountID string, d *pb.DeviceInfo) {
+	id, err := s.store.AddDevice(r.Context(), accountID, newDevice(d, nil, "recovery"))
 	if errors.Is(err, store.ErrDuplicateKey) {
 		writeErr(w, r, errf(http.StatusConflict, "conflict", "device key already enrolled"))
+		return
+	} else if errors.Is(err, store.ErrAccountMissing) {
+		writeErr(w, r, errBadSignature)
 		return
 	} else if err != nil {
 		writeErr(w, r, errInternal)
 		return
 	}
+	user, err := s.store.Username(r.Context(), accountID)
+	if err != nil {
+		writeErr(w, r, errInternal)
+		return
+	}
 	s.log.Info("device enrolled", "via", "recovery")
-	s.hub.publish(req.AccountId, event{name: "devices", data: map[string]string{}})
-	writeMsg(w, r, http.StatusOK, &pb.EnrollResponse{AccountId: req.AccountId, DeviceId: id})
+	s.hub.publish(accountID, event{name: "devices", data: map[string]string{}})
+	writeMsg(w, r, http.StatusOK, &pb.EnrollResponse{AccountId: accountID, DeviceId: id, Username: user})
 }
 
 // ---- devices and keys ----
@@ -472,9 +578,16 @@ func (s *Server) handlePutKeys(w http.ResponseWriter, r *http.Request) {
 		}
 		sealed = append(sealed, store.SealedKey{DeviceID: sk.DeviceId, Epoch: sk.Epoch, Sealed: sk.Sealed})
 	}
-	ver, err := s.store.PutKeys(r.Context(), a.accountID, req.ExpectedVersion, kb, sealed)
+	ver, err := s.store.PutKeys(r.Context(), a.accountID, req.ExpectedVersion, kb, sealed, s.loginChangeCheck(a.accountID, kb, &req))
+	var ae *apiError
 	if errors.Is(err, store.ErrConflict) {
 		writeErr(w, r, errf(http.StatusConflict, "conflict", "key bundle changed; fetch it again"))
+		return
+	} else if errors.As(err, &ae) {
+		if ae.status == http.StatusForbidden {
+			s.log.Info("password change refused")
+		}
+		writeErr(w, r, ae)
 		return
 	} else if err != nil {
 		writeErr(w, r, errInternal)

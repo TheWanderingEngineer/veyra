@@ -47,6 +47,24 @@ type KeyBundle struct {
 	RecoveryMem uint64
 	Salt        []byte
 	AuthPub     []byte
+	Login       LoginSlot // zero for accounts without a password slot
+}
+
+// LoginSlot is the part of KeyBundle.login the server reads (SYNC_PROTOCOL §3.4, §7.5, §7.6).
+type LoginSlot struct {
+	KDF     uint32
+	Ops     uint64
+	Mem     uint64
+	Salt    []byte
+	AuthPub []byte
+}
+
+// Present reports whether the slot exists.
+func (l LoginSlot) Present() bool { return len(l.AuthPub) != 0 }
+
+// Equal reports whether two slots have the same parameters and auth key (wrapped_ark is not compared).
+func (l LoginSlot) Equal(o LoginSlot) bool {
+	return l.KDF == o.KDF && l.Ops == o.Ops && l.Mem == o.Mem && string(l.Salt) == string(o.Salt) && string(l.AuthPub) == string(o.AuthPub)
 }
 
 // RecoveryParams are served without authentication.
@@ -291,24 +309,45 @@ type SealedKey struct {
 	Sealed   []byte
 }
 
-// PutKeys replaces the key bundle if its version equals expected (compare-and-swap). Sealed keys for
-// devices outside the account are ignored. Returns ErrConflict on a version mismatch.
-func (s *Store) PutKeys(ctx context.Context, accountID string, expected uint64, kb KeyBundle, sealed []SealedKey) (uint64, error) {
+// CurrentKeys is what PutKeys hands its check function: the stored slots the server verifies
+// signatures with.
+type CurrentKeys struct {
+	Username        string // "" for setup-token accounts
+	Login           LoginSlot
+	RecoveryAuthPub []byte
+}
+
+// PutKeys replaces the key bundle if its version equals expected (compare-and-swap). check (may be nil)
+// sees the stored slots inside the same transaction and can veto the write. Sealed keys for devices
+// outside the account are ignored. Returns ErrConflict on a version mismatch.
+func (s *Store) PutKeys(ctx context.Context, accountID string, expected uint64, kb KeyBundle, sealed []SealedKey, check func(*CurrentKeys) error) (uint64, error) {
 	var newVer uint64
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		var cur int64
-		if err := tx.QueryRowContext(ctx, `SELECT key_version FROM accounts WHERE id = ?`, accountID).Scan(&cur); err != nil {
+		var cur, ops, mem int64
+		var user sql.NullString
+		ck := &CurrentKeys{}
+		if err := tx.QueryRowContext(ctx, `SELECT key_version, username, login_kdf, login_ops, login_mem, login_salt, login_auth_pub, recovery_auth_pub FROM accounts WHERE id = ?`, accountID).
+			Scan(&cur, &user, &ck.Login.KDF, &ops, &mem, &ck.Login.Salt, &ck.Login.AuthPub, &ck.RecoveryAuthPub); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrAccountMissing
 			}
 			return err
 		}
+		ck.Username, ck.Login.Ops, ck.Login.Mem = user.String, uint64(ops), uint64(mem)
 		if uint64(cur) != expected {
 			return ErrConflict
 		}
+		if check != nil {
+			if err := check(ck); err != nil {
+				return err
+			}
+		}
 		newVer = expected + 1
-		if _, err := tx.ExecContext(ctx, `UPDATE accounts SET key_bundle = ?, key_version = ?, key_epoch = ?, recovery_kdf = ?, recovery_ops = ?, recovery_mem = ?, recovery_salt = ?, recovery_auth_pub = ? WHERE id = ?`,
-			kb.Bundle, int64(newVer), kb.Epoch, kb.RecoveryKDF, int64(kb.RecoveryOps), int64(kb.RecoveryMem), kb.Salt, kb.AuthPub, accountID); err != nil {
+		l := kb.Login
+		if _, err := tx.ExecContext(ctx, `UPDATE accounts SET key_bundle = ?, key_version = ?, key_epoch = ?, recovery_kdf = ?, recovery_ops = ?, recovery_mem = ?, recovery_salt = ?, recovery_auth_pub = ?,
+			login_kdf = ?, login_ops = ?, login_mem = ?, login_salt = ?, login_auth_pub = ? WHERE id = ?`,
+			kb.Bundle, int64(newVer), kb.Epoch, kb.RecoveryKDF, int64(kb.RecoveryOps), int64(kb.RecoveryMem), kb.Salt, kb.AuthPub,
+			l.KDF, int64(l.Ops), int64(l.Mem), nonNil(l.Salt), nonNil(l.AuthPub), accountID); err != nil {
 			return err
 		}
 		for _, sk := range sealed {
@@ -339,6 +378,7 @@ func (s *Store) GetRecoveryParams(ctx context.Context, accountID string) (*Recov
 // Account summarizes one account (admin CLI).
 type Account struct {
 	ID        string
+	Username  string
 	CreatedMs int64
 	Epoch     uint32
 	Devices   int
@@ -347,7 +387,7 @@ type Account struct {
 }
 
 func (s *Store) Accounts(ctx context.Context) ([]Account, error) {
-	rows, err := s.r.QueryContext(ctx, `SELECT a.id, a.created_ms, a.key_epoch,
+	rows, err := s.r.QueryContext(ctx, `SELECT a.id, COALESCE(a.username, ''), a.created_ms, a.key_epoch,
 		(SELECT COUNT(*) FROM devices d WHERE d.account_id = a.id AND d.revoked_ms = 0),
 		(SELECT COALESCE(SUM(records), 0) FROM collections c WHERE c.account_id = a.id),
 		(SELECT COALESCE(SUM(bytes), 0) FROM collections c WHERE c.account_id = a.id)
@@ -359,7 +399,7 @@ func (s *Store) Accounts(ctx context.Context) ([]Account, error) {
 	var out []Account
 	for rows.Next() {
 		var a Account
-		if err := rows.Scan(&a.ID, &a.CreatedMs, &a.Epoch, &a.Devices, &a.Records, &a.Bytes); err != nil {
+		if err := rows.Scan(&a.ID, &a.Username, &a.CreatedMs, &a.Epoch, &a.Devices, &a.Records, &a.Bytes); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
