@@ -2,14 +2,14 @@
 
 > Source of truth for requirements: [`requirements.md`](../requirements.md). This file tracks **implementation status only**.
 > Status values follow requirements Section 0.4: Planned · In Progress · Implemented · Tested · Experimental · Blocked · Won't Do.
-> Last updated: 2026-11-26 (sync server rows SRV-* and SYNC-022/025/026 after round 11: accounts with username and password, server 0.2.0 deployed). Before: 2026-11-25 (after Phase 2 round 10: Veyra name in Chromium's UI strings, Back/Forward history menus, sidebar menu dismissal, recently closed removal, shared form controls, six adjustable finishes, tab groups redesign, ambient sounds from YouTube links, security and privacy audit). Requirement IDs tracked: **531** active, 2 withdrawn/deferred.
+> Last updated: 2026-11-26 (sync engine rows SYNC-001..010, 013, 020..030, 040, 044, PWD-004: Windows client of Veyra Sync with accounts, Settings -> Sync, libsodium, OS keystore). Earlier the same day: (sync server rows SRV-* and SYNC-022/025/026 after round 11: accounts with username and password, server 0.2.0 deployed). Before: 2026-11-25 (after Phase 2 round 10: Veyra name in Chromium's UI strings, Back/Forward history menus, sidebar menu dismissal, recently closed removal, shared form controls, six adjustable finishes, tab groups redesign, ambient sounds from YouTube links, security and privacy audit). Requirement IDs tracked: **531** active, 2 withdrawn/deferred.
 
 **Where things stand:** Phase 1 and Phase 2 rounds 1–10 are merged and run on **Windows 11 x64**. The **macOS code has never been compiled** and **CI has never run** (`.github/workflows/windows.yml` is written but has not run). So no cross-platform row can be *Implemented* and no row can be *Tested* yet. Rows marked "In Progress" that work on Windows say so in Notes ("Win: …"). Evidence: `Covers:` tags in `tests/` and `app/`, the integration switches `--veyra-self-test`, `--veyra-private-test` (run by `tests/privacy/private_disk_diff.ps1`), `--veyra-profile-test` and `--veyra-shields-test` (run by `tests/shields/shields_e2e.ps1`), `docs/PHASE1_SUMMARY.md`, ADR-0005/0010/0011, `docs/bridge/` and the security and privacy audit `docs/audits/2026-11-25-security-privacy.md`.
 
 | Status | Rows |
 |---|---|
-| Planned | 255 |
-| In Progress | 260 |
+| Planned | 230 |
+| In Progress | 285 |
 | Implemented | 14 (PLT-001, Windows-only; SRV-001, 002, 005, 006, 007, 010–016, 018, Server-only) |
 | Tested | 0 |
 | Experimental · Blocked · Won't Do | 2 (Blocked: UI-030, OSW-006) |
@@ -536,7 +536,7 @@
 | PWD-001 | P1 | Password manager extensions work | Planned | Win, Mac | — |  |
 | PWD-002 | P2 | Built-in password manager | In Progress | Win, Mac | tests/unit/passwords_{origin,form,vault}_test.cc; tests/passwords/passwords_e2e.ps1 (--veyra-passwords-test); ui/tests/passwords.test.mjs | Win (2026-11-26): `app/features/passwords/`, `docs/bridge/passwords.md`. Renderer watch captures submitted logins (submit, click, Enter, password field gone after XHR); save / update / never prompt in the notice bar after a successful sign-in (not when the next page is the login form again); fill only after a pick in the sidebar's key-button chooser, origin re-checked in the browser (exact, same-site shown with its host, never https into http, never cross-site frames); generator on new-password fields; Chromium's own manager switched off. Mac: not built |
 | PWD-003 | P2 | Keystore vault, OS re-auth | In Progress | Win, Mac | tests/unit/passwords_vault_test.cc; passwords_e2e.ps1 (no plaintext in passwords.db, keystore item) | Win: per-profile vault key in the OS keystore, fields sealed with XChaCha20-Poly1305 (AAD = id, field, origin, username), key check ("locked" for a copied profile); reveal / copy / edit / export behind the Windows credential prompt verified with LogonUser (60 s grace; skipped under the test switch, never shown by automated tests, not tried by hand yet); copied passwords cleared after 30 s and kept out of clipboard history. Mac: LocalAuthentication code written, not compiled |
-| PWD-004 | P2 | Separate password sync keys | In Progress | Win, Mac | tests/unit/passwords_vault_test.cc (store semantics) | Password manager side: `PasswordSyncSource` implemented and registered per profile (GetAll with tombstones, ApplyFromSync without echo, local-change observer, opaque sync_meta, 32-hex entry IDs). Sync adapter and key hierarchy: app/features/sync |
+| PWD-004 | P2 | Separate password sync keys | In Progress | Win, Mac | tests/unit/passwords_vault_test.cc (store semantics); tests/unit/sync_protocol_crypto_test.cc; tests/sync/sync_e2e.ps1 | Password manager side: `PasswordSyncSource` implemented and registered per profile (GetAll with tombstones, ApplyFromSync without echo, local-change observer, opaque sync_meta, 32-hex entry IDs). Sync adapter and key hierarchy: app/features/sync. Sync side: passwords_<sync id> collections use keys from the vault key (wrapped by an ARK-derived key in the key bundle, delivered by pairing); the password manager owns the vault |
 | PWD-005 | P2 | CSV password import/export | In Progress | Win, Mac | tests/unit/passwords_csv_test.cc | Win: import through the OS file dialog (Chrome/Edge, Firefox, Bitwarden, 1Password, Safari, generic headers; a known login with another password is updated, the old one kept in its history); export (Chrome format) after re-auth and a warning, written by the browser to the chosen file. Dialogs not tried by hand yet |
 | PWD-006 | P2 | Password health checks | In Progress | Win, Mac | tests/unit/passwords_generator_test.cc | Weak (length, common passwords, estimated strength) and reused passwords in Settings → Passwords; no breach check (HIBP opt-in) yet |
 | PWD-007 | P1 | WebAuthn / passkeys | Planned | Win, Mac | — | macOS platform passkeys Experimental; see KNOWN_GAPS |
@@ -548,19 +548,19 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| SYNC-001 | P0 | Optional per-profile, per-type sync | Planned | Win, Mac | — |  |
-| SYNC-002 | P0 | Local-first outbox, async upload | Planned | Win, Mac | — |  |
-| SYNC-003 | P0 | Push notifications, polling fallback | Planned | Win, Mac | — |  |
-| SYNC-004 | P0 | Sync latency targets | Planned | Win, Mac | — |  |
-| SYNC-005 | P0 | Initial sync within 60 s | Planned | Win, Mac | — |  |
-| SYNC-006 | P0 | Incremental sync by sequence number | Planned | Win, Mac | — |  |
-| SYNC-007 | P0 | Idempotent uploads | Planned | Win, Mac | — |  |
-| SYNC-008 | P0 | Hybrid Logical Clock timestamps | In Progress | Win, Mac | tests/unit/sync_plain_record_test.cc; tests/unit/sync_collections_test.cc | Collection adapters stamp every field change with the engine's HLC (SyncClock) and observe downloaded HLCs; per-field LWW ordered by (hlc, device ID). Clock itself: sync engine (not merged yet) |
-| SYNC-009 | P0 | Sync status UI | Planned | Win, Mac | — |  |
-| SYNC-010 | P0 | veyra://sync-internals diagnostics | Planned | Win, Mac | — |  |
+| SYNC-001 | P0 | Optional per-profile, per-type sync | In Progress | Win, Mac | tests/unit/sync_engine_test.cc; tests/sync/sync_e2e.ps1 | Win: one account per install; per profile "Sync this profile" (links it to an account profile) and per-type switches (bookmarks, history, open tabs, settings, passwords) in Settings -> Sync; per-profile wire collections <type>_<sync id>. Mac: not compiled |
+| SYNC-002 | P0 | Local-first outbox, async upload | In Progress | Win, Mac | tests/unit/sync_engine_test.cc (OutboxSurvivesRestart) | Win: every change handed over by an adapter goes into the outbox in sync.db at once (op ID + envelope + plain record), uploads after a 300 ms debounce, survives restarts and offline periods. Mac: not compiled |
+| SYNC-003 | P0 | Push notifications, polling fallback | In Progress | Win, Mac | tests/unit/sync_engine_test.cc; tests/sync/sync_e2e.ps1 | Win: SSE /v1/events over CefURLRequest (hello/change/keys/devices/pairing/revoked), reconnect with backoff + jitter, 75 s watchdog, polling GET /v1/collections every 60 s (to 5 min) while the stream is down. Mac: not compiled |
+| SYNC-004 | P0 | Sync latency targets | In Progress | Win, Mac | — | Win: 300 ms debounce, upload right after; event-driven download. Not measured |
+| SYNC-005 | P0 | Initial sync within 60 s | In Progress | Win, Mac | tests/sync/sync_e2e.ps1 (data phase) | Win: first sync = full read (1000 per page) + merge + upload; not measured at scale |
+| SYNC-006 | P0 | Incremental sync by sequence number | In Progress | Win, Mac | tests/unit/sync_engine_test.cc | Win: changes?since=last_seq paging, next_since; 410 -> full resync; full reads send the purge horizon (server 0.2.1). Mac: not compiled |
+| SYNC-007 | P0 | Idempotent uploads | In Progress | Win, Mac | tests/unit/sync_engine_test.cc | Win: 16-byte op ID stored with the envelope before the first attempt; replaced on merge |
+| SYNC-008 | P0 | Hybrid Logical Clock timestamps | In Progress | Win, Mac | tests/unit/sync_plain_record_test.cc; tests/unit/sync_collections_test.cc; tests/unit/sync_protocol_crypto_test.cc (SyncHlc) | Engine clock (app/features/sync/core/hlc.h, persisted in sync.db) is the adapters' SyncClock; observes every downloaded HLC; per-field LWW ordered by (hlc, device ID) |
+| SYNC-009 | P0 | Sync status UI | In Progress | Win, Mac | tests/sync/sync_e2e.ps1 | Win: Settings -> Sync: account card, "Synced 2 min ago" / offline / errors / key mismatch / removed device, pending changes, Sync now, rollback warning |
+| SYNC-010 | P0 | veyra://sync-internals diagnostics | In Progress | Win, Mac | tests/sync/sync_e2e.ps1 | Win: "Show sync details" in Settings -> Sync (collections, seq, records, pending, recent log of conflicts, integrity errors and failures). A separate veyra://sync-internals page is not built |
 | SYNC-011 | P1 | Tabs from other devices | In Progress | Win, Mac | tests/unit/sync_collections_test.cc | Adapter done: this device's normal-window http(s) tabs and groups as one owner-only record; other devices' records kept (TabsFromOtherDevices). No UI yet; engine not merged |
 | SYNC-012 | P1 | Send tab to device | Planned | Win, Mac | — |  |
-| SYNC-013 | P1 | Batched, compressed, padded payloads | Planned | Win, Mac | — |  |
+| SYNC-013 | P1 | Batched, compressed, padded payloads | In Progress | Win, Mac | tests/unit/sync_protocol_crypto_test.cc | Win: envelopes padded to buckets (ISO 7816-4), batches ≤ 500 ops / 4 MiB; zstd bodies of other clients decompressed (pinned zstd 1.5.7 decompressor, 32 MiB bound); this client does not compress yet |
 | SYNC-014 | P1 | Respect metered / Low Data Mode | Planned | Win, Mac | — |  |
 | SYNC-015 | P1 | Separate synced history retention | Planned | Win, Mac | — |  |
 
@@ -568,27 +568,27 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| SYNC-020 | P0 | XChaCha20-Poly1305 client encryption | Planned | Win, Mac | — |  |
-| SYNC-021 | P0 | Account Root Key hierarchy | Planned | Win, Mac | — |  |
-| SYNC-022 | P0 | ARK protection and recovery passphrase | In Progress | Win, Mac | server/veyra-sync `go test ./...` (Go reference) | Server + Go reference: ARK wrapped by the 160-bit recovery key and (round 11) by the account password (Argon2id), recovery by username, password reset with the recovery key; Win/Mac client: not written |
-| SYNC-023 | P0 | AAD binds ciphertext to record | Planned | Win, Mac | — |  |
-| SYNC-024 | P0 | Keyed-hash record IDs | Planned | Win, Mac | — |  |
-| SYNC-025 | P0 | Device enrollment by pairing | In Progress | Win, Mac | server/veyra-sync `go test ./...` (Go reference) | Server + Go reference: pairing (code + 6-digit SAS), recovery key, and (round 11) sign-in with username + password; Win/Mac client: not written |
-| SYNC-026 | P0 | Ed25519 device auth, short-lived tokens | In Progress | Win, Mac | server/veyra-sync `go test ./...` (Go reference) | Server + Go reference: Ed25519 challenge → 1-hour hashed bearer tokens; the server stores no passwords (only the login public key); Win/Mac client: not written |
-| SYNC-027 | P0 | Device revocation and key rotation | Planned | Win, Mac | — |  |
-| SYNC-028 | P1 | Rollback/withholding detection | Planned | Win, Mac | — |  |
-| SYNC-029 | P0 | Recovery kit at setup | Planned | Win, Mac | — |  |
-| SYNC-030 | P1 | Isolated crypto module with vectors | Planned | Win, Mac | — |  |
+| SYNC-020 | P0 | XChaCha20-Poly1305 client encryption | In Progress | Win, Mac | tests/unit/sync_protocol_crypto_test.cc | Win: XChaCha20-Poly1305 record envelopes and key wraps (libsodium 1.0.22, cmake/FetchSodium.cmake); byte-identical to the Go reference vectors |
+| SYNC-021 | P0 | Account Root Key hierarchy | In Progress | Win, Mac | tests/unit/sync_protocol_crypto_test.cc | Win: HKDF-SHA256 collection keys per wire name and epoch from the ARK (vault key for passwords_*); ARK, vault key and device keys only in the OS keystore (DPAPI files / Keychain) |
+| SYNC-022 | P0 | ARK protection and recovery passphrase | In Progress | Win, Mac | server/veyra-sync `go test ./...`; tests/unit/sync_protocol_crypto_test.cc; tests/unit/sync_engine_test.cc; tests/sync/sync_e2e.ps1 | Server + Win client: ARK wrapped by the recovery key and the account password (Argon2id 256 MiB off the UI thread, client refuses unsafe limits), recovery by username or account ID, password reset with the recovery key, change password |
+| SYNC-023 | P0 | AAD binds ciphertext to record | In Progress | Win, Mac | tests/unit/sync_protocol_crypto_test.cc | Win: AAD = label, format, epoch, collection, record ID, version; epoch and deleted flag checked after decryption (integrity errors logged, record ignored) |
+| SYNC-024 | P0 | Keyed-hash record IDs | In Progress | Win, Mac | tests/unit/sync_protocol_crypto_test.cc | Win: record_id = b64u(BLAKE2b-128(collection ID key, natural ID)) |
+| SYNC-025 | P0 | Device enrollment by pairing | In Progress | Win, Mac | server/veyra-sync `go test ./...`; tests/unit/sync_protocol_crypto_test.cc; tests/sync/sync_e2e.ps1 | Server + Win client: sign-in with username + password, pairing both sides (code, commit-then-reveal, 6-digit comparison, sealed ARK + vault key), recovery key |
+| SYNC-026 | P0 | Ed25519 device auth, short-lived tokens | In Progress | Win, Mac | server/veyra-sync `go test ./...`; tests/unit/sync_engine_test.cc | Server + Win client: Ed25519 challenge -> 1-hour bearer token kept in memory, refreshed a minute before expiry and after 401 token_expired |
+| SYNC-027 | P0 | Device revocation and key rotation | In Progress | Win, Mac | tests/unit/sync_engine_test.cc; tests/sync/sync_e2e.ps1 | Win: devices list (certificates verified, unverified ones flagged), remove device, sign out (server revocation + local keys deleted), removed device detected (401 device_revoked / revoked event) and signed out; key rotation: receiving side only (sealed ARK opened, full resync); starting a rotation is not built |
+| SYNC-028 | P1 | Rollback/withholding detection | In Progress | Win, Mac | tests/unit/sync_engine_test.cc | Win: max seen seq per collection and version per record; a lower head or version shows "server presented older data" and is logged |
+| SYNC-029 | P0 | Recovery kit at setup | In Progress | Win, Mac | tests/sync/sync_e2e.ps1 | Win: recovery kit (server, server ID, account ID, username, key, date, warning) shown after registration, copy / save as text file, must be confirmed (kept in the keystore until then, shown again after a restart) |
+| SYNC-030 | P1 | Isolated crypto module with vectors | In Progress | Win, Mac | tests/unit/crypto_test.cc; tests/unit/sync_protocol_crypto_test.cc | Win: app/services/crypto (libsodium, OS keystore) + app/features/sync/core/protocol_crypto, checked against every Go reference vector (incl. round-11 account vectors); keystore round trip on Windows. Mac: Keychain code not compiled yet |
 
 ## 18.5 Offline Operation, Conflicts & Recovery
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| SYNC-040 | P0 | Full offline operation with outbox | Planned | Win, Mac | — |  |
+| SYNC-040 | P0 | Full offline operation with outbox | In Progress | Win, Mac | tests/unit/sync_engine_test.cc | Win: local edits never wait for the network; the outbox is kept and sent after reconnecting (status "offline") |
 | SYNC-041 | P0 | Automatic deterministic conflict resolution | In Progress | Win, Mac | tests/unit/sync_plain_record_test.cc; tests/unit/sync_collections_test.cc | Merge rules of SYNC_PROTOCOL 13/13.1 for every collection, checked commutative/associative/idempotent; convergence checked by the simulation (SYNC-049). End to end with the real engine: not yet |
 | SYNC-042 | P0 | Bookmark conflict rules | In Progress | Win, Mac | tests/unit/sync_collections_test.cc | Per-field LWW, final deletes (edited copy in Recently deleted), cycles/orphans to Recovered items, fractional positions (only moved nodes change), first-sync dedupe by URL + parent path; fixed root GUIDs |
 | SYNC-043 | P0 | History merge and tombstone rules | In Progress | Win, Mac | tests/unit/sync_collections_test.cc; tests/unit/sync_store_hooks_test.cc | Visit union by ID, 200 visits / 90 days, title LWW; user deletes become history_deletes rules applied to existing and later visits (history.db records them while tracking is on) |
-| SYNC-044 | P0 | Conflict log | Planned | Win, Mac | — |  |
+| SYNC-044 | P0 | Conflict log | In Progress | Win, Mac | tests/unit/sync_engine_test.cc | Win: conflicts, integrity errors, rollbacks and failures logged in sync.db (last 300), shown in "Show sync details" |
 | SYNC-045 | P1 | Bookmark snapshot restore | Planned | Win, Mac | — |  |
 | SYNC-046 | P1 | Reset sync | Planned | Win, Mac | — |  |
 | SYNC-047 | P0 | Schema evolution and version negotiation | In Progress | Win, Mac | tests/unit/sync_plain_record_test.cc | PlainRecord codec keeps unknown fields at every level through decode, merge and encode; schema = max. Version negotiation: engine/server |

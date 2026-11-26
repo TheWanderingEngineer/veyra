@@ -353,3 +353,13 @@ The message router processes queries from one frame in order, so the subscriptio
   offers a generated password (`passwords.generate`, `copyGenerated`, `fillGenerated`). "Manage passwords" sends
   `tabs.new {url: "veyra://settings/#passwords"}`.
 - The save / update question is the window's notice bar (native), not the sidebar.
+
+## 10. Sync (SYNC-*)
+
+- Contract: [`docs/bridge/sync.md`](../docs/bridge/sync.md) (`sync.*` commands, `sync.changed` and
+  `sync.devicesChanged` events). One account per install: every profile's windows see the same account status;
+  `status.profiles` lists every local profile with its "Sync this profile" switch and data types.
+- `veyra://settings/#sync` is the Sync section (account card, status and Sync now, profiles, devices, account
+  actions, sync details) with its dialogs (create account, sign in, forgot password, change password, add a device /
+  join with a code, delete account, recovery kit). The sidebar does not show sync yet.
+- Private windows: `sync.status` only.

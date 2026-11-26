@@ -1,0 +1,457 @@
+<script lang="ts">
+  // The Sync section of veyra://settings/ (SYNC-*, docs/SYNC_ACCOUNTS_SPEC.md): account card and status ("Synced 2
+  // min ago", errors), Sync now, per-profile "Sync this profile" with per-type switches, devices (add, remove),
+  // account actions (change password, recovery kit, sign out, delete), and diagnostics (collections, recent log).
+  // Lazily loaded (sections.ts); sync.changed arrives through onPageEvent. Dialogs: SyncDialog.svelte (lazy).
+  import Switch from '../../lib/controls/Switch.svelte';
+  import Checkbox from '../../lib/controls/Checkbox.svelte';
+  import { onMount, type Component } from 'svelte';
+  import type { SectionProps } from './sections';
+  import { onPageEvent } from './api';
+  import StatePanel from '../../components/feedback/StatePanel.svelte';
+  import { ago, parseStatus, reason, sync, TYPES, type Device, type Diagnostics, type DialogMode, type SyncProfile, type SyncStatus } from './syncApi';
+
+  let { say }: SectionProps = $props();
+
+  let s = $state.raw<SyncStatus | null>(null);
+  let failed = $state(false);
+  let devices = $state.raw<Device[] | null>(null);
+  let devicesError = $state('');
+  let diag = $state.raw<Diagnostics | null>(null);
+  let diagOpen = $state(false);
+  let serverDraft: string | null = $state(null);
+  let busy = $state(false);
+  let dialogMode: DialogMode | null = $state(null);
+  let Dialog: Component<any> | null = $state(null);
+  let confirmSignOut = $state(false);
+  let now = $state(Date.now());
+
+  async function load(): Promise<void> {
+    try {
+      s = await sync.get();
+      failed = false;
+    } catch {
+      failed = s === null;
+    }
+  }
+
+  async function loadDevices(): Promise<void> {
+    if (!s || !s.deviceId) return;
+    try {
+      devices = await sync.devices();
+      devicesError = '';
+    } catch (e) {
+      devicesError = reason(e);
+    }
+  }
+
+  onMount(() => {
+    void load().then(() => {
+      void loadDevices();
+      // A recovery kit that was never confirmed (the page closed or Veyra restarted) comes back.
+      if (s?.recoveryKitPending && s.flow.step !== 'recovery_kit') void open('kit');
+      else if (s && s.flow.kind && s.flow.step !== 'done' && s.flow.step !== 'error') resume(s);
+    });
+    const tick = setInterval(() => (now = Date.now()), 30_000);
+    const off = onPageEvent((e) => {
+      if (e.event === 'sync.changed') {
+        try {
+          const before = s;
+          s = parseStatus(e.data);
+          if (before && !before.deviceId && s.deviceId) void loadDevices();
+          if (before && before.deviceId && !s.deviceId) devices = null;
+        } catch {
+          /* Malformed event: keep the current state. */
+        }
+      } else if (e.event === 'sync.devicesChanged') {
+        void loadDevices();
+      }
+    });
+    return () => {
+      off();
+      clearInterval(tick);
+    };
+  });
+
+  /** Reopens the dialog of a flow that runs in the browser (page reloaded). */
+  function resume(st: SyncStatus): void {
+    const map: Record<string, DialogMode> = {
+      register: 'register',
+      signin: 'signin',
+      recover: 'recover',
+      change_password: 'change',
+      pair_show: 'pairShow',
+      pair_join: 'pairJoin',
+      delete: 'delete',
+    };
+    const m = map[st.flow.kind];
+    if (m) void open(m);
+  }
+
+  async function open(mode: DialogMode): Promise<void> {
+    if (!Dialog) Dialog = (await import('./SyncDialog.svelte')).default as Component<any>;
+    dialogMode = mode;
+  }
+
+  function onDialogClose(message: string | null): void {
+    dialogMode = null;
+    if (message) say(message);
+    void load().then(loadDevices);
+  }
+
+  async function run<T>(f: () => Promise<T>, failure: string): Promise<T | null> {
+    busy = true;
+    try {
+      return await f();
+    } catch (e) {
+      say(`${failure}: ${reason(e)}`, true);
+      return null;
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function syncNow(): Promise<void> {
+    const r = await run(sync.syncNow, 'Could not sync');
+    if (r) s = r;
+  }
+
+  async function saveServer(e: SubmitEvent): Promise<void> {
+    e.preventDefault();
+    const url = (serverDraft ?? '').trim();
+    const r = await run(() => sync.setServer(url), 'Could not save the server');
+    if (r) {
+      s = r;
+      serverDraft = null;
+      say('Sync server saved');
+    }
+  }
+
+  async function setProfile(p: SyncProfile, enabled: boolean, types: string[], revert?: () => void): Promise<void> {
+    const r = await run(() => sync.setProfileSync(p.dir, enabled, types), `Could not change ${p.name}`);
+    if (r) s = r;
+    else revert?.();
+  }
+
+  function toggleType(p: SyncProfile, type: string, on: boolean, input: HTMLInputElement): void {
+    const types = on ? [...new Set([...p.types, type])] : p.types.filter((t) => t !== type);
+    void setProfile(p, p.enabled, types, () => (input.checked = !on));
+  }
+
+  async function signOut(): Promise<void> {
+    confirmSignOut = false;
+    const serverError = await run(sync.signOut, 'Could not sign out');
+    if (serverError === null) return;
+    say(serverError ? `Signed out on this device (the server was not told: ${serverError})` : 'Signed out of sync');
+    devices = null;
+    void load();
+  }
+
+  async function remove(d: Device): Promise<void> {
+    if ((await run(() => sync.removeDevice(d.id), `Could not remove ${d.name}`)) !== null) {
+      say(`${d.name} removed`);
+      void load().then(loadDevices);
+    }
+  }
+
+  async function toggleDiag(): Promise<void> {
+    diagOpen = !diagOpen;
+    if (diagOpen) diag = await run(sync.diagnostics, 'Could not load the details');
+  }
+
+  const signedIn = $derived(!!s?.deviceId);
+  const statusLine = $derived.by(() => {
+    if (!s) return '';
+    void now;
+    switch (s.state) {
+      case 'syncing':
+        return 'Syncing…';
+      case 'ok':
+        return s.lastSync ? `Synced ${ago(s.lastSync)}` : 'Up to date';
+      case 'offline':
+        return 'Offline: changes are kept and sent later';
+      case 'error':
+        return s.message || 'Sync stopped because of an error';
+      case 'removed':
+        return 'This device was removed from sync';
+      case 'loading':
+        return 'Starting…';
+      default:
+        return 'Not signed in';
+    }
+  });
+  const platform = (p: string) =>
+    p.startsWith('windows') ? 'Windows' : p.startsWith('macos') ? 'macOS' : p || 'Unknown platform';
+</script>
+
+{#if !s}
+  <div class="card">
+    <div class="row">
+      {#if failed}
+        <StatePanel compact kind="error" title="Sync is not available in this build." />
+      {:else}
+        <StatePanel compact kind="loading" />
+      {/if}
+    </div>
+  </div>
+{:else if !signedIn}
+  <div class="card">
+    <div class="row" id="sync-account">
+      <div class="text">
+        <span class="label" class:warning={s.state === 'removed'}>{s.state === 'removed' ? 'This device was removed from sync' : 'Sync is off'}</span>
+        <span class="hint">
+          Sync your profiles, bookmarks, history, open tabs, settings and passwords between your devices through your own
+          server. Everything is end-to-end encrypted: the server never sees your data or your password.
+        </span>
+        {#if s.message && s.state !== 'removed'}<span class="hint warning">{s.message}</span>{/if}
+      </div>
+    </div>
+    <div class="row">
+      <div class="text"><span class="label">New to sync?</span><span class="hint">Create an account with a username and password.</span></div>
+      <button class="button primary" type="button" onclick={() => open('register')}>Create account</button>
+    </div>
+    <div class="row">
+      <div class="text"><span class="label">Already have an account?</span><span class="hint">Sign in on this device, or use a code from a device that is already signed in.</span></div>
+      <div class="buttons">
+        <button class="button" type="button" onclick={() => open('pairJoin')}>Join with a code</button>
+        <button class="button primary" type="button" onclick={() => open('signin')}>Sign in</button>
+      </div>
+    </div>
+    <div class="row">
+      <div class="text"><span class="label">Forgot your password?</span><span class="hint">Sign in with the recovery key from your recovery kit and set a new password.</span></div>
+      <button class="button" type="button" onclick={() => open('recover')}>Use recovery key</button>
+    </div>
+    <form class="row column" novalidate onsubmit={saveServer} id="sync-server-row">
+      <div class="text">
+        <label class="label" for="sync-server-url">Sync server</label>
+        <span class="hint">Your Veyra Sync server, reachable inside your Tailscale network.</span>
+      </div>
+      <div class="add">
+        <input id="sync-server-url" type="url" value={serverDraft ?? s.server} maxlength="512" spellcheck="false" autocomplete="off"
+          placeholder="http://100.74.232.97:8788/" oninput={(e) => (serverDraft = e.currentTarget.value)} />
+        <button class="button" type="submit" disabled={busy || serverDraft === null || serverDraft.trim() === s.server}>Save</button>
+      </div>
+    </form>
+  </div>
+{:else}
+  {@const st = s}
+  <div class="card">
+    <div class="row" id="sync-account">
+      <span class="avatar" aria-hidden="true">{(st.username || st.deviceName || '?').slice(0, 1).toUpperCase()}</span>
+      <div class="text">
+        <span class="label">{st.username || 'Sync account'}</span>
+        <span class="hint mono">{st.server}</span>
+      </div>
+    </div>
+    <div class="row" id="sync-status">
+      <div class="text">
+        <span class="label" class:warning={st.state === 'error' || st.state === 'offline'} aria-live="polite">
+          <span class="dot {st.state}" aria-hidden="true"></span>{statusLine}
+        </span>
+        <span class="hint">
+          {st.collections.length
+            ? `${st.collections.length} collection${st.collections.length === 1 ? '' : 's'}`
+            : 'Nothing to sync yet: turn on a profile below'}{st.pendingChanges ? ` · ${st.pendingChanges} change${st.pendingChanges === 1 ? '' : 's'} waiting` : ''}{st.connected ? ' · live' : ''}
+        </span>
+        {#if st.rollbackWarning}
+          <span class="hint warning">The server presented older data than before (a restored backup?). Your devices re-upload what it lacks.</span>
+        {/if}
+      </div>
+      <button class="button" type="button" disabled={busy || st.state === 'syncing'} onclick={syncNow}>Sync now</button>
+    </div>
+    {#if st.recoveryKitPending}
+      <div class="row">
+        <div class="text"><span class="label warning">Save your recovery kit</span><span class="hint">You haven't confirmed that you saved your recovery key yet.</span></div>
+        <button class="button primary" type="button" onclick={() => open('kit')}>Show recovery kit</button>
+      </div>
+    {/if}
+  </div>
+
+  <h3 id="sync-profiles">Profiles</h3>
+  <div class="card">
+    {#each st.profiles as p (p.dir)}
+      <div class="row column profile">
+        <div class="row-head">
+          <div class="text">
+            <label class="label" for="sync-p-{p.dir}">Sync “{p.name}”{p.current ? ' (this window)' : ''}</label>
+            <span class="hint">{p.enabled && p.syncId ? 'Synced with your account' : p.enabled && p.dir === 'Default' ? 'Joins your account at the first sync' : 'Not synced'}</span>
+          </div>
+          <Switch id="sync-p-{p.dir}" checked={p.enabled && (!!p.syncId || p.dir === 'Default')} disabled={busy}
+            onchange={(e) => { const input = e.currentTarget; void setProfile(p, input.checked, p.types, () => (input.checked = !input.checked)); }} />
+        </div>
+        {#if p.enabled && (!!p.syncId || p.dir === 'Default')}
+          <div class="types" role="group" aria-label="Data to sync for {p.name}">
+            {#each TYPES as t (t.id)}
+              <label class="radio"><Checkbox checked={p.types.includes(t.id)} disabled={busy}
+                onchange={(e) => toggleType(p, t.id, e.currentTarget.checked, e.currentTarget)} /> {t.label}</label>
+            {/each}
+          </div>
+        {/if}
+      </div>
+    {/each}
+  </div>
+
+  <h3 id="sync-devices">Devices</h3>
+  <div class="card">
+    {#if devicesError}
+      <div class="row"><span class="hint error">{devicesError}</span><button class="button" type="button" onclick={loadDevices}>Try again</button></div>
+    {:else if !devices}
+      <div class="row"><StatePanel compact kind="loading" /></div>
+    {:else}
+      {#each devices.filter((d) => !d.revoked) as d (d.id)}
+        <div class="row">
+          <div class="text">
+            <span class="label">{d.name}{d.current ? ' (this device)' : ''}</span>
+            <span class="hint">
+              {platform(d.platform)} · added {new Date(d.created).toLocaleDateString()}{d.lastSeen ? ` · active ${ago(d.lastSeen)}` : ''}
+            </span>
+            {#if !d.verified}<span class="hint warning">Unverified device: not added by one of your devices</span>{/if}
+          </div>
+          {#if !d.current}<button class="button" type="button" disabled={busy} onclick={() => remove(d)}>Remove</button>{/if}
+        </div>
+      {/each}
+    {/if}
+    <div class="row">
+      <div class="text"><span class="label">Add a device</span><span class="hint">Show a code here and type it on the new device. Or sign in there with your username and password.</span></div>
+      <button class="button" type="button" onclick={() => open('pairShow')}>Show code</button>
+    </div>
+  </div>
+
+  <h3>Account</h3>
+  <div class="card">
+    {#if st.username}
+      <div class="row">
+        <div class="text"><span class="label">Password</span><span class="hint">Used to sign in on new devices. It never leaves your devices.</span></div>
+        <button class="button" type="button" onclick={() => open('change')}>Change password</button>
+      </div>
+    {/if}
+    <div class="row">
+      <div class="text"><span class="label">Sign out</span><span class="hint">Removes this device from the account and deletes its sync keys. Your data stays on this device.</span></div>
+      {#if confirmSignOut}
+        <div class="buttons">
+          <button class="button" type="button" onclick={() => (confirmSignOut = false)}>Cancel</button>
+          <button class="button danger" type="button" disabled={busy} onclick={signOut}>Sign out</button>
+        </div>
+      {:else}
+        <button class="button" type="button" onclick={() => (confirmSignOut = true)}>Sign out</button>
+      {/if}
+    </div>
+    {#if st.username}
+      <div class="row">
+        <div class="text"><span class="label">Delete account</span><span class="hint">Deletes the account and all synced data from the server. Asks for your password.</span></div>
+        <button class="button danger" type="button" onclick={() => open('delete')}>Delete account</button>
+      </div>
+    {/if}
+  </div>
+
+  <h3>Details</h3>
+  <div class="card">
+    <div class="row column">
+      <button class="link-button" type="button" aria-expanded={diagOpen} onclick={toggleDiag}>{diagOpen ? 'Hide sync details' : 'Show sync details'}</button>
+      {#if diagOpen && diag}
+        <p class="hint mono">Device {st.deviceName} · {st.deviceId} · account {st.accountId}</p>
+        <table class="diag">
+          <thead><tr><th>Collection</th><th>Seq</th><th>Records</th><th>Waiting</th><th>Synced</th></tr></thead>
+          <tbody>
+            {#each diag.collections as c (c.name)}
+              <tr><td class="mono">{c.name}</td><td>{c.lastSeq}{c.fullResync ? ' (full)' : ''}</td><td>{c.records}</td><td>{c.pending}</td><td>{ago(c.lastSync)}</td></tr>
+            {:else}
+              <tr><td colspan="5">No collections yet.</td></tr>
+            {/each}
+          </tbody>
+        </table>
+        <ul class="log">
+          {#each diag.log.slice(0, 30) as l, i (i)}
+            <li><span class="mono">{new Date(l.time).toLocaleString()}</span> <b>{l.kind}</b> {l.collection ? `${l.collection}: ` : ''}{l.message}</li>
+          {:else}
+            <li>Nothing logged.</li>
+          {/each}
+        </ul>
+      {/if}
+    </div>
+  </div>
+{/if}
+
+{#if Dialog && dialogMode && s}
+  <Dialog mode={dialogMode} status={s} onclose={onDialogClose} onstatus={(n: SyncStatus) => (s = n)} />
+{/if}
+
+<style>
+  .warning {
+    color: var(--warning);
+  }
+  .buttons {
+    display: flex;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+  .avatar {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--surface);
+    font-weight: var(--weight-semibold);
+  }
+  .dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: var(--space-2);
+    border-radius: 50%;
+    background: var(--text-secondary);
+    vertical-align: middle;
+  }
+  .dot.ok {
+    background: var(--success, #2a8);
+  }
+  .dot.syncing {
+    background: var(--accent);
+  }
+  .dot.error,
+  .dot.offline {
+    background: var(--warning);
+  }
+  .row-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    width: 100%;
+  }
+  .row-head .text {
+    flex: 1;
+  }
+  .types {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-5);
+  }
+  .diag {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--text-sm);
+  }
+  .diag th,
+  .diag td {
+    padding: var(--space-1) var(--space-2);
+    text-align: left;
+    border-bottom: var(--border-w) solid var(--border);
+  }
+  .log {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--text-xs);
+    max-height: 14em;
+    overflow: auto;
+  }
+  .log li + li {
+    margin-top: var(--space-1);
+  }
+  .row.column > .link-button {
+    align-self: flex-start;
+  }
+</style>

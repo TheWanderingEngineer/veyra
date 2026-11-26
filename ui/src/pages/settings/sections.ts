@@ -64,6 +64,14 @@ export const SECTIONS: SettingsSection[] = [
     entries: [{ id: 'profile-list', text: 'people add delete rename color avatar emoji picker startup switch' }],
   },
   {
+    id: 'sync',
+    title: 'Sync',
+    description: 'Your data on all your devices, end-to-end encrypted.',
+    icon: 'M19 12a7 7 0 0 1-12 5M5 12a7 7 0 0 1 12-5M17 4v4h-4M7 20v-4h4',
+    // No search entries: the settings page is at its JS budget; "sync" finds the section by its title.
+    load: () => import('./SyncSection.svelte'),
+  },
+  {
     id: 'appearance',
     title: 'Appearance',
     description: 'How Veyra and its pages look.',

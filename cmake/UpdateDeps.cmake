@@ -18,6 +18,7 @@
 #   VEYRA_UPDATE_TEST_HOOKS    1 only when VEYRA_UPDATE_TEST_HOOKS=ON (dev and
 #                              debug presets): test key file, version override,
 #                              fast schedule. OFF in release presets.
+#   VEYRA_SYNC_DEFAULT_SERVER  build-time default sync server URL ("" = none)
 #   VEYRA_UPDATE_DEFAULT_FEED  build-time default feed URL ("" = updates off
 #                              until the user sets one)
 
@@ -92,6 +93,9 @@ veyra_harden_third_party(veyra_update_deps)
 # --- Build configuration header -------------------------------------------------
 option(VEYRA_UPDATE_TEST_HOOKS
   "Test-only update hooks (test key file, version override). Never ON for releases." OFF)
+# Default Veyra Sync server URL (app/features/sync; editable in Settings -> Sync). Empty = none.
+set(VEYRA_SYNC_DEFAULT_SERVER "" CACHE STRING
+  "Default Veyra Sync server URL baked into the build (empty = the user enters one)")
 set(VEYRA_UPDATE_DEFAULT_FEED "" CACHE STRING
   "Default update feed URL baked into the build (empty = updates off until configured)")
 
@@ -157,6 +161,7 @@ file(CONFIGURE OUTPUT "${VEYRA_GENERATED_DIR}/veyra_build_config.h" CONTENT
 #define VEYRA_UPDATE_TEST_HOOKS ${VEYRA_UPDATE_TEST_HOOKS_VALUE}
 #define VEYRA_TEST_HOOKS ${VEYRA_TEST_HOOKS_VALUE}
 #define VEYRA_UPDATE_DEFAULT_FEED \"${VEYRA_UPDATE_DEFAULT_FEED}\"
+#define VEYRA_SYNC_DEFAULT_SERVER \"${VEYRA_SYNC_DEFAULT_SERVER}\"
 // Hex Ed25519 public keys trusted for updates (empty: placeholder key file).
 #define VEYRA_UPDATE_PUBLIC_KEYS { ${_keys}nullptr }
 ")
