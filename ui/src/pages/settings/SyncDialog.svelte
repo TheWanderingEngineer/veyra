@@ -1,22 +1,25 @@
 <script lang="ts">
   // Dialogs of the Sync section: create account, sign in, forgot password (recovery key), change password,
-  // add a device (show a code), join with a code, delete account, and the recovery kit. The form starts an account
-  // flow in the browser (docs/bridge/sync.md); afterwards the dialog follows `status.flow` (Argon2id progress,
-  // recovery kit, pairing code, 6-digit comparison, done or error). Loaded on first use with ./dialog.css.
+  // add a device (show a code), join with a code, delete account, remove a device (optionally locking it out with new
+  // keys), rotate the encryption keys, and the recovery kit. The form starts an account flow in the browser
+  // (docs/bridge/sync.md); afterwards the dialog follows `status.flow` (Argon2id progress, recovery kit, pairing code,
+  // 6-digit comparison, done or error). Loaded on first use with ./dialog.css.
   import { onMount, untrack } from 'svelte';
   import Checkbox from '../../lib/controls/Checkbox.svelte';
+  import PasswordInput from './PasswordInput.svelte';
   import './dialog.css';
   import { passwordHint, reason, sync, type DialogMode as Mode, type SyncStatus } from './syncApi';
-
 
   interface Props {
     mode: Mode;
     status: SyncStatus;
+    /** Mode 'remove': the device to remove. */
+    device?: { id: string; name: string } | null;
     /** Called once when the dialog closes; |message| is a toast for a finished flow. */
     onclose: (message: string | null) => void;
     onstatus: (s: SyncStatus) => void;
   }
-  let { mode, status, onclose, onstatus }: Props = $props();
+  let { mode, status, device = null, onclose, onstatus }: Props = $props();
 
   const KIND: Record<Mode, string> = {
     register: 'register',
@@ -27,6 +30,8 @@
     pairJoin: 'pair_join',
     delete: 'delete',
     kit: '',
+    remove: 'rotate', // Only when "Also lock the removed device out" is checked; a plain removal has no flow.
+    rotate: 'rotate',
   };
   const TITLE: Record<Mode, string> = {
     register: 'Create a sync account',
@@ -37,6 +42,8 @@
     pairJoin: 'Join with a code',
     delete: 'Delete sync account',
     kit: 'Recovery kit',
+    remove: 'Remove device',
+    rotate: 'Rotate encryption keys',
   };
   const DONE: Record<Mode, string> = {
     register: 'Sync account created',
@@ -47,7 +54,11 @@
     pairJoin: 'This device joined your sync account',
     delete: 'Sync account deleted',
     kit: '',
+    remove: 'Device removed and encryption keys rotated',
+    rotate: 'Encryption keys rotated',
   };
+  const LOCK_OUT_TEXT =
+    "New encryption keys: your other devices get them automatically; the removed device can't read anything synced from now on. You get a new recovery kit.";
 
   let dialog: HTMLDialogElement;
   let server = $state(untrack(() => status.server)); // Initial values only: the fields are the user's afterwards.
@@ -64,6 +75,8 @@
   let started = $state(false);
   let kitText = $state('');
   let copied = $state(false);
+  let lockOut = $state(false); // Mode 'remove': also rotate the keys.
+  let pending = $state(false); // Mode 'remove' without a flow: the removal is running.
 
   const flow = $derived(status.flow);
   // The flow this dialog started (or a recovery kit / new-password step that is still open).
@@ -99,7 +112,19 @@
       else if (mode === 'pairShow') s = await sync.startPairing();
       else if (mode === 'pairJoin') s = await sync.joinPairing(server.trim(), code.trim());
       else if (mode === 'delete') s = await sync.deleteAccount(password);
-      else return;
+      else if (mode === 'rotate') s = await sync.rotateKeys(status.username ? password : '');
+      else if (mode === 'remove' && device && lockOut) s = await sync.rotateKeys(status.username ? password : '', device.id);
+      else if (mode === 'remove' && device) {
+        pending = true;
+        try {
+          await sync.removeDevice(device.id);
+        } finally {
+          pending = false;
+        }
+        dialog.close();
+        onclose(`${device.name} removed`);
+        return;
+      } else return;
       started = true;
       wipe();
       onstatus(s);
@@ -167,9 +192,12 @@
 
 <dialog class="st-dialog sync-dialog" bind:this={dialog} aria-labelledby="sync-dialog-title" oncancel={onCancel}>
   <!-- svelte-ignore a11y_autofocus -->
-  <h2 id="sync-dialog-title" tabindex="-1" autofocus>{TITLE[mode]}</h2>
+  <h2 id="sync-dialog-title" tabindex="-1" autofocus>{mode === 'remove' && device ? `Remove ${device.name}` : TITLE[mode]}</h2>
 
   {#if mode === 'kit' || step === 'recovery_kit'}
+    {#if flow.kind === 'rotate' && mode !== 'kit'}
+      <p class="hint">Your encryption keys are new, and so is your recovery kit: <b>the old recovery key no longer works.</b></p>
+    {/if}
     <p class="hint">
       This key resets a forgotten password and lets a new device join without another one. Save it somewhere safe and offline:
       if you lose every device and this key, nobody can recover your synced data.
@@ -189,7 +217,13 @@
   {:else if step === 'working' || step === 'deriving'}
     <div class="progress" role="status" aria-live="polite">
       <span class="spinner" aria-hidden="true"></span>
-      <span>{step === 'deriving' ? 'Securing your keys… this takes a few seconds.' : 'Talking to the sync server…'}</span>
+      <span>
+        {step === 'deriving'
+          ? 'Securing your keys… this takes a few seconds.'
+          : flow.kind === 'rotate'
+            ? 'Encrypting your data with the new keys…'
+            : 'Talking to the sync server…'}
+      </span>
     </div>
     <progress max="1" value={flow.progress} aria-label="Progress"></progress>
     <div class="actions"><button class="button" type="button" onclick={close}>Cancel</button></div>
@@ -280,13 +314,43 @@
       {#if mode === 'delete'}
         <p class="hint">This deletes the account, its devices and all synced data from the server. Data on your devices stays. This can't be undone.</p>
       {/if}
+      {#if mode === 'remove'}
+        <p class="hint">
+          <b>{device?.name ?? 'The device'}</b> stops syncing and is signed out of your account. Its data stays on it.
+        </p>
+        <label class="radio confirm"><Checkbox checked={lockOut} onchange={(e) => (lockOut = e.currentTarget.checked)} /> Also lock the removed device out of future data</label>
+        <span class="hint small">{LOCK_OUT_TEXT}</span>
+      {/if}
+      {#if mode === 'rotate'}
+        <p class="hint">
+          {status.rotationPending ? 'A key rotation was interrupted. ' : ''}New encryption keys: your other devices get them automatically;
+          removed devices can't read anything synced from now on. You get a new recovery kit.
+        </p>
+      {/if}
+      {#if (mode === 'rotate' || (mode === 'remove' && lockOut)) && status.username}
+        <label class="field-label" for="sync-rotate-pw">Password</label>
+        <PasswordInput id="sync-rotate-pw" value={password} oninput={(v) => (password = v)} generate={false} autocomplete="current-password" />
+      {/if}
       {#if formError}<p class="hint error" role="alert">{formError}</p>{/if}
       <div class="actions">
         <button class="button" type="button" onclick={close}>Cancel</button>
-        <button class="button {mode === 'delete' ? 'danger' : 'primary'}" type="submit">
+        <button class="button {mode === 'delete' || mode === 'remove' ? 'danger' : 'primary'}" type="submit" disabled={pending}>
           {step === 'new_password'
             ? 'Set password'
-            : { register: 'Create account', signin: 'Sign in', recover: 'Continue', change: 'Change password', pairShow: 'Show code', pairJoin: 'Join', delete: 'Delete account', kit: '' }[mode]}
+            : mode === 'rotate' && status.rotationPending
+              ? 'Finish'
+              : {
+                  register: 'Create account',
+                  signin: 'Sign in',
+                  recover: 'Continue',
+                  change: 'Change password',
+                  pairShow: 'Show code',
+                  pairJoin: 'Join',
+                  delete: 'Delete account',
+                  kit: '',
+                  remove: lockOut ? 'Remove and rotate keys' : 'Remove device',
+                  rotate: 'Rotate keys',
+                }[mode]}
         </button>
       </div>
     </form>
