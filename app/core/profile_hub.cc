@@ -145,6 +145,11 @@ void DisableChromiumHistory(CefRefPtr<CefRequestContext> context) {
   set("credentials_enable_service", no);
   set("credentials_enable_autosignin", no);
   set("profile.password_manager_leak_detection", no);
+  // Chromium's form autocomplete (typed values from "Web Data") showed its own
+  // small dropdown under login fields next to Veyra's account chooser; the
+  // owner chose one clean chooser (2026-11-26). The same pref also turns off
+  // Chromium's address autofill (PWD-008: Veyra's own address autofill later).
+  set("autofill.profile_enabled", no);
 }
 
 // ---------------------------------------------------------------------------
