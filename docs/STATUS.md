@@ -2,15 +2,15 @@
 
 > Source of truth for requirements: [`requirements.md`](../requirements.md). This file tracks **implementation status only**.
 > Status values follow requirements Section 0.4: Planned · In Progress · Implemented · Tested · Experimental · Blocked · Won't Do.
-> Last updated: 2026-11-25 (after Phase 2 round 10: Veyra name in Chromium's UI strings, Back/Forward history menus, sidebar menu dismissal, recently closed removal, shared form controls, six adjustable finishes, tab groups redesign, ambient sounds from YouTube links, security and privacy audit). Requirement IDs tracked: **531** active, 2 withdrawn/deferred.
+> Last updated: 2026-11-26 (sync server rows SRV-* and SYNC-022/025/026 after round 11: accounts with username and password, server 0.2.0 deployed). Before: 2026-11-25 (after Phase 2 round 10: Veyra name in Chromium's UI strings, Back/Forward history menus, sidebar menu dismissal, recently closed removal, shared form controls, six adjustable finishes, tab groups redesign, ambient sounds from YouTube links, security and privacy audit). Requirement IDs tracked: **531** active, 2 withdrawn/deferred.
 
 **Where things stand:** Phase 1 and Phase 2 rounds 1–10 are merged and run on **Windows 11 x64**. The **macOS code has never been compiled** and **CI has never run** (`.github/workflows/windows.yml` is written but has not run). So no cross-platform row can be *Implemented* and no row can be *Tested* yet. Rows marked "In Progress" that work on Windows say so in Notes ("Win: …"). Evidence: `Covers:` tags in `tests/` and `app/`, the integration switches `--veyra-self-test`, `--veyra-private-test` (run by `tests/privacy/private_disk_diff.ps1`), `--veyra-profile-test` and `--veyra-shields-test` (run by `tests/shields/shields_e2e.ps1`), `docs/PHASE1_SUMMARY.md`, ADR-0005/0010/0011, `docs/bridge/` and the security and privacy audit `docs/audits/2026-11-25-security-privacy.md`.
 
 | Status | Rows |
 |---|---|
-| Planned | 272 |
-| In Progress | 256 |
-| Implemented | 1 (PLT-001, Windows-only) |
+| Planned | 255 |
+| In Progress | 260 |
+| Implemented | 14 (PLT-001, Windows-only; SRV-001, 002, 005, 006, 007, 010–016, 018, Server-only) |
 | Tested | 0 |
 | Experimental · Blocked · Won't Do | 2 (Blocked: UI-030, OSW-006) |
 | **Total active** | **531** |
@@ -570,11 +570,11 @@
 |---|---|---|---|---|---|---|
 | SYNC-020 | P0 | XChaCha20-Poly1305 client encryption | Planned | Win, Mac | — |  |
 | SYNC-021 | P0 | Account Root Key hierarchy | Planned | Win, Mac | — |  |
-| SYNC-022 | P0 | ARK protection and recovery passphrase | Planned | Win, Mac | — |  |
+| SYNC-022 | P0 | ARK protection and recovery passphrase | In Progress | Win, Mac | server/veyra-sync `go test ./...` (Go reference) | Server + Go reference: ARK wrapped by the 160-bit recovery key and (round 11) by the account password (Argon2id), recovery by username, password reset with the recovery key; Win/Mac client: not written |
 | SYNC-023 | P0 | AAD binds ciphertext to record | Planned | Win, Mac | — |  |
 | SYNC-024 | P0 | Keyed-hash record IDs | Planned | Win, Mac | — |  |
-| SYNC-025 | P0 | Device enrollment by pairing | Planned | Win, Mac | — |  |
-| SYNC-026 | P0 | Ed25519 device auth, short-lived tokens | Planned | Win, Mac | — |  |
+| SYNC-025 | P0 | Device enrollment by pairing | In Progress | Win, Mac | server/veyra-sync `go test ./...` (Go reference) | Server + Go reference: pairing (code + 6-digit SAS), recovery key, and (round 11) sign-in with username + password; Win/Mac client: not written |
+| SYNC-026 | P0 | Ed25519 device auth, short-lived tokens | In Progress | Win, Mac | server/veyra-sync `go test ./...` (Go reference) | Server + Go reference: Ed25519 challenge → 1-hour hashed bearer tokens; the server stores no passwords (only the login public key); Win/Mac client: not written |
 | SYNC-027 | P0 | Device revocation and key rotation | Planned | Win, Mac | — |  |
 | SYNC-028 | P1 | Rollback/withholding detection | Planned | Win, Mac | — |  |
 | SYNC-029 | P0 | Recovery kit at setup | Planned | Win, Mac | — |  |
@@ -599,27 +599,27 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| SRV-001 | P0 | Docker image + compose | Planned | Server | — |  |
-| SRV-002 | P0 | Persistent named volume, restart-safe | Planned | Server | — |  |
-| SRV-003 | P0 | Encrypted transport over Tailscale | Planned | Server | — |  |
+| SRV-001 | P0 | Docker image + compose | Implemented | Server | server/veyra-sync `go test ./...` | Server: veyra-sync 0.2.0 on the mini PC (2026-11-26), distroless non-root image linux/amd64+arm64, compose in /opt/veyra-sync |
+| SRV-002 | P0 | Persistent named volume, restart-safe | Implemented | Server | server/veyra-sync `go test ./...` | Server: bind mount /mnt/data/veyra-sync (big disk), restart unless-stopped; data kept across redeploys and the schema 1→2 migration |
+| SRV-003 | P0 | Encrypted transport over Tailscale | In Progress | Server | manual | Server: tailnet only (bound to the Tailscale address, WireGuard) + E2EE; plain HTTP until tailnet HTTPS certificates are enabled (ADR-0003 D1) |
 | SRV-004 | P1 | Optional sync server pinning | Planned | Win, Mac | — |  |
-| SRV-005 | P0 | Server idle resource budget | Planned | Server | — |  |
-| SRV-006 | P0 | Health endpoint, privacy-safe logs | Planned | Server | — |  |
-| SRV-007 | P0 | Admin CLI inside container | Planned | Server | — |  |
+| SRV-005 | P0 | Server idle resource budget | Implemented | Server | manual | Server: ~10 MB idle, 21 MB under a 110,000-record load test (README) |
+| SRV-006 | P0 | Health endpoint, privacy-safe logs | Implemented | Server | server/veyra-sync `go test ./...` | Server: GET /healthz + Docker health check; logs route, status, ms, bytes only (no addresses, IDs, usernames, tokens) |
+| SRV-007 | P0 | Admin CLI inside container | Implemented | Server | manual | Server: admin setup-token, accounts (usernames), devices, revoke, delete-account <username or id>, stats, compact, vacuum, backup, verify |
 
 ## 19.2 Server Behavior
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| SRV-010 | P0 | Zero-knowledge ciphertext storage | Planned | Server | — |  |
-| SRV-011 | P0 | Versioned /v1 sync API | Planned | Server | — |  |
-| SRV-012 | P0 | Optimistic concurrency, client-side merge | Planned | Server | — |  |
-| SRV-013 | P0 | Rate limits, validation, auth lockout | Planned | Server | — |  |
-| SRV-014 | P0 | Nightly backups with tested restore | Planned | Server | — |  |
-| SRV-015 | P0 | Automatic versioned DB migrations | Planned | Server | — |  |
-| SRV-016 | P1 | Compaction of versions and tombstones | Planned | Server | — |  |
+| SRV-010 | P0 | Zero-knowledge ciphertext storage | Implemented | Server | server/veyra-sync `go test ./...` | Server: ciphertext + metadata only (SYNC_PROTOCOL §14; usernames visible since round 11); TestPairingAndEncryptedRecords scans the DB for plaintext |
+| SRV-011 | P0 | Versioned /v1 sync API | Implemented | Server | server/veyra-sync `go test ./...` | Server: /v1 protobuf (+ protojson) API, Veyra-Sync-Protocol: 1; round 11 adds register, sign-in, password change, account deletion |
+| SRV-012 | P0 | Optimistic concurrency, client-side merge | Implemented | Server | server/veyra-sync `go test ./...` | Server: per-record CAS + per-collection sequence numbers; clients merge (HLC) |
+| SRV-013 | P0 | Rate limits, validation, auth lockout | Implemented | Server | server/veyra-sync `go test ./...` | Server: body/batch/record limits, rate limits, auth lockout; sign-in 10 failures/15 min per username, 30 per address; 10 registrations/hour per address |
+| SRV-014 | P0 | Nightly backups with tested restore | Implemented | Server | server/veyra-sync `go test ./...` | Server: daily 03:30 UTC VACUUM INTO + integrity check, keep 30, admin backup; restore drill 2026-11-26; on one disk (D6) |
+| SRV-015 | P0 | Automatic versioned DB migrations | Implemented | Server | server/veyra-sync `go test ./...` | Server: user_version migrations, refuses newer schemas; migration 2 (usernames, login slot) applied to the live DB 2026-11-26 after a backup |
+| SRV-016 | P1 | Compaction of versions and tombstones | Implemented | Server | server/veyra-sync `go test ./...` | Server: compaction every 6 h + admin compact (tombstones 120 d, op IDs 30 d) |
 | SRV-017 | P2 | Optional crash/update/filter hosting | Planned | Server | — |  |
-| SRV-018 | P0 | Go + SQLite server stack | Planned | Server | — | Decided (ADR-003) |
+| SRV-018 | P0 | Go + SQLite server stack | Implemented | Server | server/veyra-sync `go test ./...` | Decided (ADR-003); Go 1.27 + modernc SQLite, deployed |
 
 ## 20.1 Providers & Models
 

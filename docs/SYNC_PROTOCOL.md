@@ -192,17 +192,18 @@ the unchanged login wrap key, see 3.4.)
 
 Every signature is Ed25519 (`crypto_sign_detached`) over the exact bytes below; labels are ASCII without a
 terminator, `server_id`, `device_id`, `account_id` and `username` are the UTF-8 strings as on the wire,
-`challenge` and keys are raw bytes. The test vectors contain each message and signature.
+`challenge` and keys are raw bytes. The test vectors contain each message and signature. (In the raw table text, `\|\|`
+is the concatenation `||`, escaped for Markdown tables.)
 
 | Purpose | Signer | Message |
 |---|---|---|
-| Access token (8) | device signing key | `"veyra-sync/v1/auth" || lp(server_id) || lp(device_id) || lp(challenge)` |
-| Recovery enrollment by account ID (7.3) | recovery auth key | `"veyra-sync/v1/recovery-enroll" || lp(server_id) || lp(account_id) || lp(challenge) || lp(sign_pub) || lp(box_pub)` |
-| Recovery enrollment by username (7.3) | recovery auth key | `"veyra-sync/v1/recovery-enroll-username" || lp(server_id) || lp(username) || lp(challenge) || lp(sign_pub) || lp(box_pub)` |
-| Sign in (7.5) | login auth key | `"veyra-sync/v1/login-enroll" || lp(server_id) || lp(username) || lp(challenge) || lp(sign_pub) || lp(box_pub)` |
-| Change password (7.6) | current login auth key | `"veyra-sync/v1/login-change" || lp(server_id) || lp(account_id) || lp(new login auth_pub)` |
-| Reset password (7.6) | recovery auth key | `"veyra-sync/v1/login-reset" || lp(server_id) || lp(account_id) || lp(new login auth_pub)` |
-| Delete account (7.7) | login auth key (or recovery auth key) | `"veyra-sync/v1/account-delete" || lp(server_id) || lp(account_id)` |
+| Access token (8) | device signing key | `"veyra-sync/v1/auth" \|\| lp(server_id) \|\| lp(device_id) \|\| lp(challenge)` |
+| Recovery enrollment by account ID (7.3) | recovery auth key | `"veyra-sync/v1/recovery-enroll" \|\| lp(server_id) \|\| lp(account_id) \|\| lp(challenge) \|\| lp(sign_pub) \|\| lp(box_pub)` |
+| Recovery enrollment by username (7.3) | recovery auth key | `"veyra-sync/v1/recovery-enroll-username" \|\| lp(server_id) \|\| lp(username) \|\| lp(challenge) \|\| lp(sign_pub) \|\| lp(box_pub)` |
+| Sign in (7.5) | login auth key | `"veyra-sync/v1/login-enroll" \|\| lp(server_id) \|\| lp(username) \|\| lp(challenge) \|\| lp(sign_pub) \|\| lp(box_pub)` |
+| Change password (7.6) | current login auth key | `"veyra-sync/v1/login-change" \|\| lp(server_id) \|\| lp(account_id) \|\| lp(new login auth_pub)` |
+| Reset password (7.6) | recovery auth key | `"veyra-sync/v1/login-reset" \|\| lp(server_id) \|\| lp(account_id) \|\| lp(new login auth_pub)` |
+| Delete account (7.7) | login auth key (or recovery auth key) | `"veyra-sync/v1/account-delete" \|\| lp(server_id) \|\| lp(account_id)` |
 
 `sign_pub` and `box_pub` are the new device's keys from `DeviceInfo`, so a captured signature cannot
 enroll a different device.

@@ -8,8 +8,8 @@ services:
     build:
       context: .
       args:
-        VERSION: "0.1.3"
-    image: veyra-sync:0.1.3
+        VERSION: "0.2.0"
+    image: veyra-sync:0.2.0
     container_name: veyra-sync
     restart: unless-stopped
     network_mode: host
@@ -19,6 +19,7 @@ services:
       VEYRA_SYNC_BACKUP_AT: "03:30"   # UTC, daily snapshot into /data/backups
       VEYRA_SYNC_BACKUP_KEEP: "30"
       VEYRA_SYNC_LOG_LEVEL: info
+      VEYRA_SYNC_REGISTRATION: open   # open | token | closed (SYNC_PROTOCOL 7.0); open = anyone on the tailnet
     volumes:
       - /mnt/data/veyra-sync:/data
     read_only: true

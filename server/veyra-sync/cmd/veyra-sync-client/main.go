@@ -4,6 +4,10 @@
 //
 //	veyra-sync-client info  --server URL
 //	veyra-sync-client smoke --server URL --setup-token TOKEN
+//	veyra-sync-client accounts --server URL [--username veyratest-xxxx]
+//
+// accounts runs register → sign in → sync → change password → forgot password → delete account with a
+// throwaway username (random "veyratest-…" by default) and deletes it again.
 //
 // smoke creates a throwaway account (A), pairs a second device (B), syncs encrypted records both ways,
 // provokes a conflict, deletes a record, measures push-notification latency, revokes B, enrolls C with
@@ -25,12 +29,13 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: veyra-sync-client info|smoke --server URL [--setup-token T]")
+		fmt.Fprintln(os.Stderr, "usage: veyra-sync-client info|smoke|load|accounts --server URL [--setup-token T] [--username U]")
 		os.Exit(2)
 	}
 	fs := flag.NewFlagSet(os.Args[1], flag.ExitOnError)
 	server := fs.String("server", "http://100.74.232.97:8788", "server base URL")
 	token := fs.String("setup-token", "", "setup token (smoke, load)")
+	username := fs.String("username", "", "throwaway username (accounts; default veyratest-<random>)")
 	n := fs.Int("n", 110000, "records (load)")
 	_ = fs.Parse(os.Args[2:])
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
@@ -45,6 +50,8 @@ func main() {
 		}
 	case "smoke":
 		err = smoke(ctx, *server, *token)
+	case "accounts":
+		err = accountSmoke(ctx, *server, *username)
 	case "load":
 		err = load(ctx, *server, *token, *n)
 	default:
