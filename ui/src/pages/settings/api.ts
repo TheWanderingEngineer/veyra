@@ -99,6 +99,18 @@ function parseStartup(reply: unknown): Startup {
   return { mode, pages };
 }
 
+/** macOS "Keep Veyra running when its last window closes" (docs/bridge/profiles.md); not supported elsewhere. */
+export interface KeepRunning {
+  supported: boolean;
+  enabled: boolean;
+}
+
+export function parseKeepRunning(reply: unknown): KeepRunning {
+  if (!isObj(reply)) throw new Error('malformed profiles.getKeepRunning reply');
+  const supported = reply.supported === true;
+  return { supported, enabled: supported && reply.enabled === true };
+}
+
 function parseHistorySettings(reply: unknown): HistorySettings {
   if (!isObj(reply) || typeof reply.retentionDays !== 'number' || !Array.isArray(reply.excludedHosts)) {
     throw new Error('malformed history.getSettings reply');
@@ -146,6 +158,8 @@ export const api = {
   startup: async () => parseStartup(await bridge.call('session.getStartup')),
   setStartup: (mode: StartupMode, pages?: string[]) =>
     bridge.call('session.setStartup', pages ? { mode, pages } : { mode }),
+  keepRunning: async () => parseKeepRunning(await bridge.call('profiles.getKeepRunning')),
+  setKeepRunning: (enabled: boolean) => bridge.call('profiles.setKeepRunning', { enabled }),
 
   history: async () => parseHistorySettings(await bridge.call('history.getSettings')),
   setRetention: (days: number) => bridge.call('history.setRetention', { days }),

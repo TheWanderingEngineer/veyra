@@ -88,4 +88,7 @@ test('search: words match entries with their section title; rows of other entrie
   assert.equal(matchIds(searchWords('zzzz')).size, 0);
   // Autoplay lives in the site settings (entry: site-settings).
   assert.ok(matchIds(searchWords('autoplay')).has('site-settings'));
+  // macOS: keep running after the last window closes (On startup; the row hides itself elsewhere).
+  const keep = matchIds(searchWords('last window'));
+  assert.ok(keep.has('startup') && keep.has('startup-keep-running') && !keep.has('startup-mode'));
 });

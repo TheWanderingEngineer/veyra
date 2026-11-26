@@ -102,6 +102,12 @@ open -n out/mac-arm64-dev/app/Release/Veyra.app --args \
   every Veyra process ends and the exit code is 0 (checked 2026-11-26 for all four). Before that fix every quit
   ended in SIGTRAP (exit 133): objects autoreleased into `main`'s pool while Chromium ran were released after
   `CefShutdown`; `main` now drains them in an inner pool first.
+- Closing the last tab of a window (or its last unpinned tab: pinned tabs alone do not keep a window open, they stay
+  in the session) closes the window, and closing the last window quits Veyra (like on Windows;
+  the owner's choice, not the usual Mac convention). Settings › On startup › "Keep Veyra running when its last
+  window closes" (off by default, macOS only, `profiles.setKeepRunning`) keeps the app in the Dock without a window
+  instead; a Dock click or File › New Window opens one, Cmd+Q quits. `tests/window/lasttab_e2e_mac.sh` checks both
+  (2026-11-26: PASS, exit 0.1–0.2 s after the last tab / Quit).
 - Test builds only: `--veyra-test-keys=<ms>:<keys>;...` posts key presses (`cmd+q`, `cmd+comma`, `ctrl+cmd+f`,
   letters) or `click:<x>,<y>` (window points, top-left origin) to the app's own event queue, never as global input.
   Since 2026-11-26 posted clicks reach pages and the sidebar like real ones (they used to be dropped by the pages,

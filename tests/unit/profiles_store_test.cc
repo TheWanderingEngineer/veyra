@@ -51,6 +51,7 @@ TEST(ProfilesStore, StartsWithDefault) {
   EXPECT_EQ(def.name, "Default");
   EXPECT_EQ(def.color, "indigo");
   EXPECT_FALSE(store.picker_at_startup());
+  EXPECT_FALSE(store.keep_running_without_windows());  // Closing the last window quits.
   EXPECT_TRUE(store.open_profiles().empty());
 }
 
@@ -138,6 +139,7 @@ TEST(ProfilesStore, PersistsAcrossLoads) {
     store.Reorder({3, 2, 1});
     store.Touch(2, 99);
     store.SetPickerAtStartup(true);
+    store.SetKeepRunningWithoutWindows(true);
     store.SetOpenProfiles({2, 3});
     store.Remove(3);
     store.Shutdown();
@@ -153,6 +155,7 @@ TEST(ProfilesStore, PersistsAcrossLoads) {
   EXPECT_EQ(work->created_at_ms, 20);
   EXPECT_EQ(work->last_used_ms, 99);
   EXPECT_TRUE(store.picker_at_startup());
+  EXPECT_TRUE(store.keep_running_without_windows());
   EXPECT_EQ(store.open_profiles(), (std::vector<int64_t>{2}));
   EXPECT_EQ(store.pending_deletions(), (std::vector<std::string>{"Profile-home"}));
   Profile next;

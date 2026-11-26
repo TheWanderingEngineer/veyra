@@ -583,6 +583,11 @@ class VeyraWindow : public CefWindowDelegate,
   // --veyra-mac-input-test (macOS): clicks and typing through AppKit's own
   // event routing (app/core/mac_input_selftest.cc; "MACINPUTTEST" lines).
   void RunMacInputTestStep(int step);
+  // --veyra-lasttab-test=close|restore|keeprunning: closing the last tab
+  // closes the window, the last window quits (macOS: unless kept running),
+  // session restore and recently closed afterwards
+  // (app/core/lasttab_selftest.cc; "LASTTABTEST" lines).
+  void RunLastTabTestStep(int step);
   // --veyra-extpopup-test: extension popup size, place, look and dismissal
   // (app/core/extension_popup_selftest.cc).
   void RunExtPopupTestStep(int step);
@@ -858,6 +863,9 @@ class VeyraWindow : public CefWindowDelegate,
   void EnsureActiveTabVisible();
   // Lazy tab: create its browser now.
   void EnsureTabCreated(Tab* tab);
+  // Closes the window because its last tab, or its last unpinned tab, was
+  // closed (TAB-001); its pinned tabs outlive it in the session (PIN-002).
+  void CloseWindowForLastTab(const std::vector<int>& closing_ids);
   // Before ActivateTab shows |tab|: expand its group, create its browser.
   void PrepareActivation(Tab* tab);
   // Tab to activate when |id| (the active tab) goes away: the next visible

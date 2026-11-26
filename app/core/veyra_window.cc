@@ -300,6 +300,16 @@ void VeyraWindow::OnProfilesChanged() {
 void VeyraWindow::QuitIfIdle() {
   ProfileHub& hub = ProfileHub::Get();
   if (hub.TotalWindowCount() > 0 || ProfilePicker::IsOpen()) return;
+  // The last window closed (its last tab, its close button, Cmd+Shift+W):
+  // Veyra quits, on macOS too unless the user turned on "Keep Veyra running
+  // when its last window closes" (Settings > On startup). Then the app stays
+  // in the Dock without a window (its profiles already unloaded, the session
+  // saved) until Quit (Cmd+Q, Dock > Quit, logout), which calls CloseAll and
+  // ends up here with quitting() set.
+  if (!hub.quitting() && hub.KeepRunningWithoutWindows()) {
+    LOG(WARNING) << "Last window closed: Veyra keeps running without a window (macOS setting)";
+    return;
+  }
   // Every profile's features finish their writes before CEF shuts down.
   hub.Shutdown();
   // A feature's hidden browser (veyra_app.h) is still closing: its
@@ -326,6 +336,8 @@ void VeyraWindow::CloseAll() {
   ProfilePicker::CloseCurrent();
   const auto windows = OpenWindows();  // Copy: Close() mutates the list.
   for (const auto& window : windows) window->Close();
+  // No window to wait for (macOS, running without a window): quit now.
+  if (windows.empty()) QuitIfIdle();
 }
 
 // static
@@ -665,6 +677,14 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
     LOG(WARNING) << "EXTPOPUPTEST start";
     CefPostDelayedTask(TID_UI,
                        base::BindOnce(&VeyraWindow::RunExtPopupTestStep,
+                                      CefRefPtr<VeyraWindow>(this), 0),
+                       3000);
+  }
+  // Closing the last tab / window (app/core/lasttab_selftest.cc).
+  if (cl->HasSwitch("veyra-lasttab-test") && !is_private_ && g_window_count == 1) {
+    LOG(WARNING) << "LASTTABTEST start";
+    CefPostDelayedTask(TID_UI,
+                       base::BindOnce(&VeyraWindow::RunLastTabTestStep,
                                       CefRefPtr<VeyraWindow>(this), 0),
                        3000);
   }
@@ -1482,7 +1502,11 @@ void VeyraWindow::EraseTab(int id) {
   if (id == page_fullscreen_tab_) RestoreFromPageFullscreen();  // Its page is gone.
   if (const Tab* tab = FindTabById(id)) {
     const TabInfo info = MakeTabInfo(*tab);
-    const bool window_closing = closing_;
+    // A tab closed on its own (CloseTab: tab->closing) is a single close even
+    // when the window starts closing before its browser is gone (closing the
+    // other tabs and then the last one in quick succession): it leaves the
+    // session and is listed as a closed tab, the rest close with the window.
+    const bool window_closing = closing_ && !tab->closing;
     NotifyFeatures([&](Feature& f) { f.OnTabClosed(info, window_closing); });
   }
   page_subscriptions_.erase(id);
@@ -1770,6 +1794,13 @@ void VeyraWindow::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
     }
     EraseTab(tab->id);
     PushState();
+    // The page closed itself (window.close()) or its browser went away on
+    // its own while it was the last tab: the window closes too, never
+    // staying open without a tab (TAB-001).
+    if (!closing_ && window_ && strip_.empty() &&
+        std::none_of(tabs_.begin(), tabs_.end(), [](const auto& t) { return !t->closing; })) {
+      window_->Close();
+    }
   }
   if (closing_) {
     CefPostTask(TID_UI, base::BindOnce(&VeyraWindow::RetryWindowClose,

@@ -356,6 +356,56 @@ TEST(TabStripModelTest, CloseDuplicates) {
   EXPECT_EQ(m.Duplicates(2, 3, url_of), (std::vector<int>{1, 4, 5}));
 }
 
+// Closing the last tab closes the window (TAB-001): which closes leave none.
+TEST(TabStripModelTest, LeavesNoTab) {
+  TabStripModel m = Plain(3);
+  EXPECT_FALSE(m.LeavesNoTab({}));
+  EXPECT_FALSE(m.LeavesNoTab({1, 2}));
+  EXPECT_TRUE(m.LeavesNoTab({1, 2, 3}));
+  EXPECT_TRUE(m.LeavesNoTab({3, 2, 1, 99}));  // Order and unknown ids do not matter.
+  EXPECT_FALSE(m.LeavesNoTab({99}));
+  EXPECT_TRUE(m.ClosingClosesWindow({1, 2, 3}));
+  EXPECT_FALSE(m.ClosingClosesWindow({1, 2}));
+  // Every tab of a group that is the whole window ("Delete group").
+  ASSERT_TRUE(m.CreateGroup(Group(7), {1, 2, 3}));
+  EXPECT_TRUE(m.LeavesNoTab(m.GroupTabs(7)));
+  ASSERT_TRUE(m.Ungroup(7));
+  // A single tab: closing it closes the window.
+  TabStripModel one = Plain(1);
+  EXPECT_TRUE(one.LeavesNoTab({1}));
+  EXPECT_TRUE(one.ClosingClosesWindow({1}));
+  EXPECT_FALSE(TabStripModel().LeavesNoTab({1}));
+  EXPECT_FALSE(TabStripModel().ClosingClosesWindow({1}));
+}
+
+// The last unpinned tab closing closes the window when only pinned tabs
+// would remain (they outlive it in the session, PIN-002).
+TEST(TabStripModelTest, LeavesOnlyPinned) {
+  TabStripModel m = Plain(4);
+  m.SetPinned(1, true);
+  m.SetPinned(2, true);  // 1p 2p 3 4
+  EXPECT_FALSE(m.ClosingClosesWindow({3}));      // 4 stays.
+  EXPECT_TRUE(m.ClosingClosesWindow({3, 4}));    // Only pinned tabs would remain.
+  EXPECT_FALSE(m.LeavesNoTab({3, 4}));
+  EXPECT_TRUE(m.LeavesOnlyPinned({4, 3, 99}));
+  EXPECT_FALSE(m.ClosingClosesWindow({1}));      // A pinned tab, unpinned tabs exist.
+  EXPECT_FALSE(m.ClosingClosesWindow({1, 3}));   // 4 stays.
+  // "Close other tabs" on a pinned tab closes every unpinned tab.
+  EXPECT_TRUE(m.ClosingClosesWindow(m.OthersOf(1)));
+  // ... but not on an unpinned one (it stays).
+  EXPECT_FALSE(m.ClosingClosesWindow(m.OthersOf(3)));
+  // Every unpinned tab of a group ("Delete group" when the rest is pinned).
+  ASSERT_TRUE(m.CreateGroup(Group(7), {3, 4}));
+  EXPECT_TRUE(m.ClosingClosesWindow(m.GroupTabs(7)));
+  // A window of pinned tabs only: one of them closing does not close it, the
+  // last one does.
+  TabStripModel pins = Plain(2);
+  pins.SetPinned(1, true);
+  pins.SetPinned(2, true);
+  EXPECT_FALSE(pins.ClosingClosesWindow({1}));
+  EXPECT_TRUE(pins.ClosingClosesWindow({1, 2}));
+}
+
 TEST(TabStripModelTest, NearestOutsideGroupSkipsHidden) {
   TabStripModel m = Plain(5);
   ASSERT_TRUE(m.CreateGroup(Group(7), {2, 3}));

@@ -675,6 +675,23 @@ void ProfileHub::HandleCommand(const std::string& cmd,
     store_.SetPickerAtStartup(args->GetBool("enabled"));
     ReplyOk(callback);
     NotifyChanged();
+  } else if (cmd == "profiles.getKeepRunning") {
+    // macOS only: keep running in the Dock after the last window closes.
+    CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
+    out->SetBool("supported", kKeepRunningSupported);
+    out->SetBool("enabled", KeepRunningWithoutWindows());
+    ReplyDictionary(callback, out);
+  } else if (cmd == "profiles.setKeepRunning") {
+    if (args->GetType("enabled") != VTYPE_BOOL) {
+      ReplyError(callback, 400, "expected {enabled: boolean}");
+      return;
+    }
+    if (!kKeepRunningSupported) {
+      ReplyError(callback, 409, "only on macOS");
+      return;
+    }
+    store_.SetKeepRunningWithoutWindows(args->GetBool("enabled"));
+    ReplyOk(callback);
   } else {
     ReplyError(callback, 404, "unknown command");
   }

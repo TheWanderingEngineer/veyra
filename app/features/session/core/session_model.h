@@ -45,6 +45,15 @@ class SessionModel {
   bool StripChanged(int window_id, const std::vector<TabState>& tabs,
                     const std::vector<GroupState>& groups);
   bool WindowClosed(int window_id, bool last_window, int64_t now_ms);
+  // TAB-001 / PIN-002: the window closes because its last unpinned tab was
+  // closed, and its pinned tabs must not be lost. When WindowClosed() then
+  // moves it to recently closed (not the profile's last window), its pinned
+  // tabs stay in the session, carried to another window of the session
+  // (after that window's own pinned tabs), so they come back at the next
+  // start like every pinned tab; the recently-closed entry keeps the other
+  // tabs. With no other window to carry them, the whole window stays in the
+  // session. The profile's last window stays in the session anyway.
+  void KeepPinnedTabs(int window_id);
   // WIN-004: where the window is (saved with it, also for a closed window).
   // Implausible values are stored as unknown.
   bool PlacementChanged(int window_id, const SavedPlacement& placement);
@@ -98,6 +107,7 @@ class SessionModel {
     std::vector<Tab> tabs;
     int active_tab_id = 0;
     bool closing = false;
+    bool keep_pinned = false;  // KeepPinnedTabs().
     std::vector<GroupState> groups;
     SavedPlacement placement;
   };

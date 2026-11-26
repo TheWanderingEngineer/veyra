@@ -113,7 +113,11 @@ export const SECTIONS: SettingsSection[] = [
     description: 'What Veyra opens when it starts.',
     icon: 'M12 3.5v8M6.7 7a7.5 7.5 0 1 0 10.6 0',
     load: () => import('./StartupSection.svelte'),
-    entries: [{ id: 'startup-mode', text: 'Startup open new tab page continue where you left off restore session specific pages' }],
+    entries: [
+      { id: 'startup-mode', text: 'Startup open new tab page continue where you left off restore session specific pages' },
+      // macOS only (the row is hidden elsewhere).
+      { id: 'startup-keep-running', text: 'Keep running last window closes quit Dock background Mac macOS' },
+    ],
   },
   {
     id: 'newtab',

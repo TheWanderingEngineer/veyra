@@ -14,6 +14,15 @@ from the startup picker window), not by a per-profile feature. Storage: `app/ser
 | `profiles.open` | `{id: number}` | `{ok: true}` | sidebar, `veyra://settings`, `veyra://profiles` |
 | `profiles.reorder` | `{ids: number[]}` (every profile id exactly once) | `{ok: true}` | sidebar, `veyra://settings` |
 | `profiles.setPickerAtStartup` | `{enabled: boolean}` | `{ok: true}` | sidebar, `veyra://settings`, `veyra://profiles` |
+| `profiles.getKeepRunning` | `{}` | `{supported: boolean, enabled: boolean}` | sidebar, `veyra://settings` |
+| `profiles.setKeepRunning` | `{enabled: boolean}` | `{ok: true}`; 409 `only on macOS` where `supported` is false | sidebar, `veyra://settings` |
+
+`profiles.getKeepRunning` / `setKeepRunning`: the process-wide macOS option "Keep Veyra running when its last window
+closes" (Settings › On startup, shown only where `supported` is true, i.e. macOS). Stored in `profiles.db` (meta
+`keep_running_without_windows`), off by default. Off (and always on Windows): closing the last tab of the last
+window, or the last window, quits Veyra. On: the app stays in the Dock without a window (profiles unloaded, session
+saved; the closed window stays in the session like at a quit); a click on the Dock icon or File › New Window opens a
+new window, and Quit (Cmd+Q, Dock › Quit) quits (`VeyraWindow::QuitIfIdle`).
 
 | Event | Data | When |
 |---|---|---|

@@ -402,6 +402,28 @@ std::vector<int> TabStripModel::OthersOf(int id) const {
   return out;
 }
 
+bool TabStripModel::LeavesNoTab(const std::vector<int>& ids) const {
+  if (tabs_.empty() || ids.empty()) return false;
+  return std::all_of(tabs_.begin(), tabs_.end(), [&](const TabEntry& t) {
+    return std::find(ids.begin(), ids.end(), t.id) != ids.end();
+  });
+}
+
+bool TabStripModel::LeavesOnlyPinned(const std::vector<int>& ids) const {
+  auto closing = [&](int id) { return std::find(ids.begin(), ids.end(), id) != ids.end(); };
+  bool closes_unpinned = false, pinned_remain = false;
+  for (const TabEntry& t : tabs_) {
+    if (t.pinned) {
+      pinned_remain = pinned_remain || !closing(t.id);
+    } else if (closing(t.id)) {
+      closes_unpinned = true;
+    } else {
+      return false;  // An unpinned tab stays.
+    }
+  }
+  return closes_unpinned && pinned_remain;
+}
+
 std::vector<int> TabStripModel::Below(int id) const {
   std::vector<int> out;
   const int i = IndexOf(id);

@@ -200,6 +200,35 @@ three phases on one fresh profile, then a fourth on another:
 ./tests/tabs/tabs_e2e.ps1 -ExePath out\win-x64-dev\app\Release\veyra.exe [-WorkDir <dir>]
 ```
 
+### `window/lasttab_e2e.ps1`, `window/lasttab_e2e_mac.sh` — `--veyra-lasttab-test=close|restore|pinned|pinnedverify|keeprunning` (TAB-001, WIN-001, TAB-003, STR-002, INC-001, PIN-001, PIN-002)
+
+Closing the last tab closes the window and the last window quits Veyra (`app/core/lasttab_selftest.cc`), offline
+(data: pages), no input posted at all (tabs close through Veyra's own commands, the last one through the Close tab
+command, i.e. Ctrl/Cmd+W). The first four phases run on one fresh profile, `keeprunning` on another:
+
+1. `close`: startup mode "restore"; a second window survives "Close other tabs" and closes with its last tab while
+   the first stays; a third window closes when all of its tabs close at once and is listed in recently closed as one
+   window; a private window closes with its only tab; the macOS-only keep-running setting (Windows: refused, 409).
+   Then the first window's tabs are closed one by one.
+2. `restore`: the window comes back with the tab it had when its last tab closed; the tabs closed before it are
+   listed as closed tabs, the closed windows still as windows; nothing else comes back. With a pinned tab, closing
+   one of two unpinned tabs keeps the window; closing the last unpinned tab closes it (startup mode "new tab page").
+3. `pinned`: the pinned tab is back before the new tab page; a second window with a pinned and an unpinned tab closes
+   when its unpinned tab closes (Ctrl/Cmd+W), the first is untouched; closing the new tab page quits.
+4. `pinnedverify`: all three pinned tabs are back (the closed window's one too, carried in the session).
+5. `keeprunning`: macOS with the setting on: the window closes, the app keeps running without one, a new window
+   opens (the Dock icon's path), closes with its last tab, and Quit with no window quits. Windows: refused, quits.
+
+The self-test never quits the app itself: after `LASTTABTEST RESULT PASS` it closes the last tab, and the script
+requires the browser process to exit by itself within `-ExitSec` (15) seconds (Windows: also exit code 0).
+
+```powershell
+./tests/window/lasttab_e2e.ps1 -ExePath out\win-x64-dev\app\Release\veyra.exe
+```
+```sh
+tests/window/lasttab_e2e_mac.sh out/mac-arm64-dev/app/Release/Veyra.app
+```
+
 ### `extensions/extension_popup_e2e.ps1` — `veyra.exe --load-extension=<fixture> --veyra-extpopup-test=<screenshot dir>` (EXT-001, EXT-003, EXT-009)
 
 One run on a fresh profile with the fixture extension `tests/fixtures/extensions/popup_size` (an MV3 action popup that
