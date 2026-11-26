@@ -24,7 +24,14 @@ const BUDGET = { js: 70 * 1024, css: 20 * 1024 };
 // loaded chunks outside it. `node scripts/bundle-report.mjs` lists what the eager bundle is made of. 88 -> 90 KB
 // JS on 2026-11-24, when the ambient sounds footer control (AMB-002) and the Matte/Glossy finish (THM-013) landed. 90 -> 94 KB on 2026-11-25 with menu dismissal, the history menu, shared controls,
 // six finishes and grouped-tab tree semantics (round 10).
-const budgetFor = (page: string) => (page === 'index' ? { js: 94 * 1024, css: 18 * 1024 } : BUDGET);
+// Settings (veyra://settings/, opened on demand, never on the startup path) 70 -> 80 KB JS on 2026-11-26 with the
+// Sync and Passwords sections (round 11/12); new sections should still lazy-load their dialogs.
+const budgetFor = (page: string) =>
+  page === 'index'
+    ? { js: 94 * 1024, css: 18 * 1024 }
+    : page === 'settings'
+      ? { js: 80 * 1024, css: BUDGET.css }
+      : BUDGET;
 
 /**
  * Every top-level *.html is one page: index.html is the sidebar (veyra://ui/), <host>.html an internal tab page
