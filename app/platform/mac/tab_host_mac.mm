@@ -19,14 +19,27 @@
 //   gone is ignored (Windows checks IsWindow()).
 // - Moving a live tab to another window (TAB-002) is not implemented: moved
 //   tabs are reopened by URL there.
+// - Input: the pages' views live outside Chromium's Views content view, and
+//   Views does not know about them. Three things keep real clicks and typing
+//   working (checked by --veyra-mac-input-test, app/core/
+//   mac_input_selftest.cc): the pages' own mouse-event filter gets a second
+//   opinion (KeepPageMouseEventsInTabs), FocusNativeWindow hands the keys
+//   back to Views the way Views expects, and a page keeps the keys when the
+//   window becomes key again (TabContainerMac::WatchKeyStatus).
 
 #include "app/platform/tab_host.h"
 
 #import <AppKit/AppKit.h>
+#import <objc/runtime.h>
 
 #include <cmath>
 
+#include "include/base/cef_logging.h"
+
 @interface VeyraTabContainerView : NSView
+// The page view (inside this container) that had the keys when the window
+// last lost key status; see TabContainerMac::WatchKeyStatus.
+@property(weak) NSView* pageWithKeys;
 @end
 
 @implementation VeyraTabContainerView
@@ -46,6 +59,79 @@ NSHashTable<NSView*>* Containers() {
 
 NSView* ViewOf(CefWindowHandle handle) {
   return (__bridge NSView*)handle;
+}
+
+bool InTabContainer(NSView* view) {
+  for (NSView* v = view.superview; v; v = v.superview) {
+    if ([Containers() containsObject:v]) return true;
+  }
+  return false;
+}
+
+// --- Mouse events of the pages.
+//
+// The containers sit next to the window's content view (Chromium's
+// BridgedContentView), not inside it. AppKit delivers a press to the view
+// its frame view hit-tests, the page's RenderWidgetHostViewCocoa; but that
+// view checks the event again in -shouldIgnoreMouseEvent: with
+// -[window.contentView hitTest:] and drops every press, release and move
+// for which the content view does not name it or one of its subviews. The
+// content view answers for the Views root view over the tab area, so every
+// click into a page was dropped (scroll events have no such check, and CDP
+// input does not go through the view at all). Replacing the content view's
+// -hitTest: instead sent AppKit's own responder forwarding (cursorUpdate:)
+// round in circles.
+//
+// So the check gets a second opinion for page views inside a tab container
+// only: an event Chromium would drop is kept when the frame view (the hit
+// test AppKit itself routes by) lands on this page view before any other
+// page view. Mouse moves of an inactive window stay ignored, as Chromium
+// does. Every other page view (the sidebar's, popups, other windows) keeps
+// Chromium's answer unchanged.
+
+using ShouldIgnoreImp = BOOL (*)(id, SEL, NSEvent*);
+ShouldIgnoreImp g_should_ignore_mouse_event = nullptr;
+Class g_page_view_class = nil;
+
+BOOL TabAwareShouldIgnoreMouseEvent(id self, SEL cmd, NSEvent* event) {
+  if (!g_should_ignore_mouse_event(self, cmd, event)) return NO;
+  NSView* view = self;
+  NSWindow* w = view.window;
+  if (!w || !InTabContainer(view)) return YES;
+  if (event.type == NSEventTypeMouseMoved && !w.keyWindow && !w.mainWindow) return YES;
+  // -hitTest: takes the point in the receiver's superview's coordinates:
+  // window coordinates for the frame view (it has no superview).
+  NSView* root = w.contentView.superview ?: w.contentView;
+  NSPoint point = event.locationInWindow;
+  if (root.superview) point = [root.superview convertPoint:point fromView:nil];
+  NSView* hit = [root hitTest:point];
+  for (NSView* v = hit; v; v = v.superview) {
+    if (v == view) return NO;
+    if ([v isKindOfClass:g_page_view_class]) return YES;  // Another page in front.
+  }
+  return YES;
+}
+
+void KeepPageMouseEventsInTabs() {
+  if (g_should_ignore_mouse_event) return;
+  Class cls = NSClassFromString(@"RenderWidgetHostViewCocoa");
+  Method method = cls ? class_getInstanceMethod(cls, NSSelectorFromString(@"shouldIgnoreMouseEvent:")) : nullptr;
+  if (!method) {
+    // A CEF update renamed it: pages in tabs then miss clicks again
+    // (--veyra-mac-input-test fails).
+    LOG(ERROR) << "RenderWidgetHostViewCocoa -shouldIgnoreMouseEvent: not found: clicks in tabs will not work";
+    return;
+  }
+  g_page_view_class = cls;
+  g_should_ignore_mouse_event = reinterpret_cast<ShouldIgnoreImp>(
+      method_setImplementation(method, reinterpret_cast<IMP>(&TabAwareShouldIgnoreMouseEvent)));
+}
+
+
+// True if |responder| is a view inside |content| (not |content| itself).
+bool IsViewInside(NSResponder* responder, NSView* content) {
+  return [responder isKindOfClass:[NSView class]] && responder != content &&
+         [(NSView*)responder isDescendantOf:content];
 }
 
 // The tab browser view |handle| if it is a direct subview of a live
@@ -86,8 +172,12 @@ class TabContainerMac : public TabContainer {
  public:
   explicit TabContainerMac(VeyraTabContainerView* view) : view_(view) {
     [Containers() addObject:view_];
+    WatchKeyStatus();
   }
   ~TabContainerMac() override {
+    for (id observer : {resign_key_observer_, become_key_observer_}) {
+      if (observer) [[NSNotificationCenter defaultCenter] removeObserver:observer];
+    }
     [Containers() removeObject:view_];
     [view_ removeFromSuperview];
   }
@@ -113,7 +203,48 @@ class TabContainerMac : public TabContainer {
   }
 
  private:
+  // A page that had the keys keeps them across a change of key window (the
+  // user went to another window or app and came back). When the window
+  // becomes key again, Views restores the focus it stored, which is still
+  // the sidebar's page: Views never saw the keys go to a tab's view (outside
+  // its content view), so it would hand them to the sidebar. This observer
+  // is registered after the window's own delegate (Views), so it runs after
+  // that restore and gives the keys back to the page. A click that made the
+  // window key is handled afterwards and still moves them where it lands.
+  void WatchKeyStatus() {
+    NSWindow* window = view_.window;
+    if (!window) return;
+    NSNotificationCenter* center = [NSNotificationCenter defaultCenter];
+    VeyraTabContainerView* __weak weak = view_;
+    resign_key_observer_ = [center addObserverForName:NSWindowDidResignKeyNotification
+                                               object:window
+                                                queue:nil
+                                           usingBlock:^(NSNotification*) {
+                                             VeyraTabContainerView* c = weak;
+                                             NSResponder* r = c.window.firstResponder;
+                                             const bool page = [r isKindOfClass:[NSView class]] &&
+                                                               [(NSView*)r isDescendantOf:c];
+                                             c.pageWithKeys = page ? (NSView*)r : nil;
+                                           }];
+    become_key_observer_ = [center addObserverForName:NSWindowDidBecomeKeyNotification
+                                               object:window
+                                                queue:nil
+                                           usingBlock:^(NSNotification*) {
+                                             VeyraTabContainerView* c = weak;
+                                             NSView* page = c.pageWithKeys;
+                                             c.pageWithKeys = nil;
+                                             NSWindow* w = c.window;
+                                             if (!page || !w || w.firstResponder == page ||
+                                                 ![page isDescendantOf:c] || page.hiddenOrHasHiddenAncestor) {
+                                               return;
+                                             }
+                                             [w makeFirstResponder:page];
+                                           }];
+  }
+
   VeyraTabContainerView* __strong view_;
+  id __strong resign_key_observer_ = nil;
+  id __strong become_key_observer_ = nil;
 };
 
 }  // namespace
@@ -134,11 +265,13 @@ std::unique_ptr<TabContainer> TabContainer::Create(CefWindowHandle top_level) {
   // point that is not one of its own hosted views, so mouse presses on a
   // page inside it went to Views and never reached the page. The frameless
   // window's content view fills its frame view, so client coordinates are
-  // the same in both.
+  // the same in both. The pages' own check of their mouse events needs a
+  // second opinion then (KeepPageMouseEventsInTabs).
   NSView* parent = content.superview ?: content;
   [parent addSubview:view
           positioned:NSWindowAbove
           relativeTo:parent == content ? nil : content];
+  KeepPageMouseEventsInTabs();
   return std::make_unique<TabContainerMac>(view);
 }
 
@@ -202,10 +335,31 @@ bool KeyboardFocusIsWithin(CefWindowHandle window) {
          [(NSView*)responder isDescendantOf:view];
 }
 
+// |window| is the Views content view (BridgedContentView). The keys go to
+// the window's first responder: a page's RenderWidgetHostViewCocoa (a tab's
+// view, outside the content view, or the sidebar's, inside it) or the
+// content view itself (Views controls). Views moves the first responder only
+// when its own focused view changes, and it still counts the sidebar as
+// focused while a tab's page has the keys (it never saw them leave). So:
+//  - first responder already inside the content view (the user clicked the
+//    sidebar, or Views focused it): nothing to do. Making the content view
+//    first responder here took the keys away from the sidebar's page while
+//    Views went on believing the sidebar had them, so nothing typed into
+//    the address field arrived.
+//  - otherwise the content view becomes first responder, which makes Views
+//    restore its focused view natively; where Views thought that view still
+//    focused (no change, so no native focus), the content view resigns and
+//    becomes first responder again: Views stores the view on resign and
+//    focuses it for real on restore (its page's view becomes first
+//    responder). The caller's RequestFocus on the sidebar follows.
 void FocusNativeWindow(CefWindowHandle window) {
-  NSView* view = ViewOf(window);
-  if (!view || !view.window || view.window.firstResponder == view) return;
-  [view.window makeFirstResponder:view];
+  NSView* content = ViewOf(window);
+  NSWindow* w = content.window;
+  if (!content || !w || IsViewInside(w.firstResponder, content)) return;
+  [w makeFirstResponder:content];
+  if (IsViewInside(w.firstResponder, content)) return;
+  [w makeFirstResponder:nil];
+  [w makeFirstResponder:content];
 }
 
 bool PostTestInputToTabWindow(CefWindowHandle) { return false; }

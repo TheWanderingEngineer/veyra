@@ -676,6 +676,16 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
                                       CefRefPtr<VeyraWindow>(this), 0),
                        3000);
   }
+#if defined(OS_MAC)
+  // Real AppKit input routing (app/core/mac_input_selftest.cc).
+  if (cl->HasSwitch("veyra-mac-input-test") && !is_private_ && g_window_count == 1) {
+    LOG(WARNING) << "MACINPUTTEST start";
+    CefPostDelayedTask(TID_UI,
+                       base::BindOnce(&VeyraWindow::RunMacInputTestStep,
+                                      CefRefPtr<VeyraWindow>(this), 0),
+                       3000);
+  }
+#endif
 #endif  // VEYRA_TEST_HOOKS
 }
 

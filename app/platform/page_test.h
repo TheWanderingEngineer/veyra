@@ -78,4 +78,30 @@ bool SetOwnWindowMinimized(CefWindowHandle window, bool minimized);
 // This process's explicit AppUserModelID (empty if none was set).
 std::string ProcessAppUserModelId();
 
+// macOS (--veyra-mac-input-test, app/core/mac_input_selftest.cc): input as
+// NSEvents posted to this application's own event queue for |window| (the
+// top-level window's handle), so they take the real path through
+// -[NSApplication sendEvent:] and the window's own routing (hit testing,
+// first responder, key equivalents). Never global input: the user's cursor
+// and other apps are untouched. macOS only (page_test_mac.mm).
+//
+// Makes |window| the key window of the active application (key events go
+// to the key window only). True if it is key afterwards.
+bool ActivateOwnWindowForTest(CefWindowHandle window);
+// Shows a small window of this application and makes it the key window
+// (|window| loses key status, as when the user goes to another window);
+// false if the application is not active (no key window changes then).
+// EndOtherKeyWindowForTest closes it and makes |window| key again.
+bool BeginOtherKeyWindowForTest();
+void EndOtherKeyWindowForTest(CefWindowHandle window);
+// A left click (press and release) at |client_px| (client pixels of
+// |window|, top-left origin).
+void PostClickToOwnWindow(CefWindowHandle window, const CefPoint& client_px);
+// Key presses for |text| (letters, digits, space, . / : - and '\n' for
+// Return), each with |modifiers| (EVENTFLAG_COMMAND_DOWN etc.).
+void PostKeysToOwnWindow(CefWindowHandle window, const std::string& text, uint32_t modifiers);
+// Where key events go now (active app, key window, the first responder's
+// class and its ancestors), for the test log.
+std::string DescribeKeyFocusForTest(CefWindowHandle window);
+
 }  // namespace veyra::platform

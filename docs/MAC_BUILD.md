@@ -104,8 +104,9 @@ open -n out/mac-arm64-dev/app/Release/Veyra.app --args \
   `CefShutdown`; `main` now drains them in an inner pool first.
 - Test builds only: `--veyra-test-keys=<ms>:<keys>;...` posts key presses (`cmd+q`, `cmd+comma`, `ctrl+cmd+f`,
   letters) or `click:<x>,<y>` (window points, top-left origin) to the app's own event queue, never as global input.
-  Synthetic mouse clicks reach AppKit's routing and Veyra's monitors but Chromium's content views do not act on
-  them (keys work). `--veyra-test-network-interface=<wifi|wired|cellular|loopback>` makes the offline indicator
+  Since 2026-11-26 posted clicks reach pages and the sidebar like real ones (they used to be dropped by the pages,
+  like real clicks; see Input below). `--veyra-mac-input-test` checks clicks and typing end to end
+  (`tests/window/mac_input_e2e_mac.sh`, see Input). `--veyra-test-network-interface=<wifi|wired|cellular|loopback>` makes the offline indicator
   watch one interface type (cellular on a Mac without it: offline). `--veyra-test-external-answer=cancel` answers
   the mailto/news confirmation sheet after a second.
 - Screenshots: `screencapture` and `CGWindowListCreateImage` need the Screen Recording permission (even for the
@@ -147,14 +148,40 @@ open -n out/mac-arm64-dev/app/Release/Veyra.app --args \
   (all phases exit 0: traffic-light hit codes and alignment, drag areas, green button, double-click zoom/unzoom,
   yellow button, red button closes, themes, Glossy/Matte, private tint, placement) and by CDP screenshots of the
   sidebar in light and dark with all six finishes. One display (Retina, scale 2) only: multiple monitors not tried.
-- Pages get mouse presses: the tab container is a sibling above the Views content view
-  (`tab_host_mac.mm`); as a child of Chromium's `BridgedContentView`, `-hitTest:` returned the content view itself
-  for every point of the page, so presses went to Views instead of the page.
+- Input (fixed 2026-11-26 after the owner's first real-mouse try, where clicks into pages, typing into the address
+  field and typing into pages did nothing while scrolling and sidebar clicks worked; CDP input had hidden it):
+  - Clicks into pages: the tab container is a sibling above the Views content view (`tab_host_mac.mm`; as a child of
+    Chromium's `BridgedContentView` its `-hitTest:` answered for every point of the page). AppKit delivered presses
+    to the page's `RenderWidgetHostViewCocoa`, but that view checks every press, release and move again in
+    `-shouldIgnoreMouseEvent:` with `[window.contentView hitTest:]`, which never names a view outside the content
+    view, so it dropped them all (scroll events skip that check). `KeepPageMouseEventsInTabs` gives that check a
+    second opinion for page views inside a tab container only: an event Chromium would drop is kept when the frame
+    view's hit test (what AppKit routes by) lands on that page view first; inactive-window moves stay ignored.
+    (Overriding the content view's `-hitTest:` instead made AppKit's `cursorUpdate:` forwarding recurse until the
+    stack overflowed.)
+  - Typing into the sidebar: every sidebar press calls `ui.focus` → `FocusSidebar` → `FocusNativeWindow`, which
+    made the content view first responder. Views still counted the sidebar as focused, so it did not focus it again
+    and the keys went nowhere. `FocusNativeWindow` now leaves a first responder inside the content view alone, and
+    otherwise has Views restore its focused view natively (content view becomes first responder, resigns, becomes it
+    again: Views stores the view on resign and focuses it for real on restore).
+  - A page keeps the keys when the window becomes key again: Views restores the focus it stored (the sidebar) on
+    `windowDidBecomeKey`; the container observes key status after Views and gives the keys back to the page that had
+    them. The sidebar no longer claims the keys (`ui.focus`) for the focus event of its own field that Blink sends
+    when the sidebar document gets the OS focus back (`ui/src/main.ts`); that claim took them from the page again.
+  - `--veyra-mac-input-test` (`app/core/mac_input_selftest.cc`, runner `tests/window/mac_input_e2e_mac.sh`, a window
+    in front for about 40 s): NSEvents posted to Veyra's own queue only (never global input), values read back with
+    page JavaScript. Button and link clicks in a local page, typing into a page `<input>`, clicking the address field
+    and typing there (not into the page), Return opens `veyra://settings`, a click on a Settings section link,
+    typing into the Settings search, Cmd+L then typing, Cmd+T then typing into the new tab's address field, a click
+    back into the page takes the keys, and the page keeps them while another window takes key status and gives it
+    back. Before the fix 15 of 17 checks failed (everything but Cmd+L/Cmd+T focusing the field and the tab count);
+    after it 17 of 17 pass. If macOS refuses to activate Veyra (another app frontmost), the posted events still
+    arrive but the key-window check is reported as skipped.
 - Sidebar menus close on outside presses (`WatchOutsidePresses`: a mouse-down monitor while a menu is open; page,
   strip, traffic lights and other windows count, the palette and extension popups do not), on deactivation and when
   the window moves: `--veyra-sidebarnav-test=setup|verify` exit 0 (history menus, press-and-hold, Esc, dismissal
-  reasons press / escape / deactivate / bounds). The test's own press cannot make the page change its title on
-  macOS (synthetic clicks, see Run); the log shows AppKit routing it to the tab's `RenderWidgetHostViewCocoa`.
+  reasons press / escape / deactivate / bounds). Since the input fix the test's press also reaches the page
+  (`page-press-reaches-page`, as on Windows).
 - Menu bar (`main_mac.mm`): Veyra (About Veyra with the bundle icon, Settings… Cmd+,, Services, Hide, Quit Cmd+Q),
   File (new tab/window/private window, close tab/window, print), Edit (undo/redo, cut/copy/paste, select all, find),
   View (reload, zoom, sidebar, developer tools, full screen), Window (minimize, zoom, window list). Checked with
@@ -220,7 +247,8 @@ app (only its unit test exists, opt-in).
 | Updates (UPD-003) | Off (`UpdaterSupported()` false) | Sparkle 2, ADR-0004 |
 | Default browser (ONB-002/003) | Reports "not supported" | Launch Services |
 | Codecs | Prebuilt CEF (no H.264/AAC) | Custom CEF build for macOS (ADR-0006) |
-| Test helpers (`page_test_mac.mm`) | Stubs | Self-tests that need them skip those checks; synthetic mouse clicks do not reach Chromium content views (see Run) |
+| Test helpers (`page_test_mac.mm`) | Input helpers for `--veyra-mac-input-test` (posted clicks and keys, key window); the `--veyra-basics-test` helpers (window listing, drops, Win32 keys) are stubs | Self-tests that need the stubs skip those checks (e.g. `--veyra-palette-test`'s page-first zoom and F11 checks fail on macOS, before and after the input fix) |
+| Real mouse and keyboard by hand | Fixed 2026-11-26 (see Input), checked with posted NSEvents | The owner should re-check by hand: clicks, hover, drag-select, right-click menus in pages, typing in pages and the address field, Cmd+Tab away and back while typing in a page |
 | Offline pill in the footer | Overlaps the "veyra" lockup at the default 264 px width (seen on macOS; the footer is shared UI, so Windows likely too) | Footer layout |
 | Copy / paste in the Edit menu | Wired to the standard actions; not exercised (the build Mac's clipboard is the owner's) | |
 | Keychain keystore and password re-auth in a real run | Built; test runs use the file keystore and refuse re-auth (see Run) | Try once by hand with a signed build (a stable signature avoids the keychain prompt after every rebuild); copying a password (concealed pasteboard type) not exercised |

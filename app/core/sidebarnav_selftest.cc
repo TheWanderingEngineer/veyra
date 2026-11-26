@@ -51,17 +51,10 @@ namespace {
 
 constexpr char kPrefix[] = "NAVTEST";
 
-// macOS: the test's press (an NSEvent posted to the application's own
-// queue) goes through the press watcher and AppKit routes it to the tab's
-// RenderWidgetHostViewCocoa, but Chromium's content views do not act on
-// such synthetic mouse events (a posted click on a sidebar button does
-// nothing either), so the page cannot report it there.
-#if defined(OS_MAC)
-constexpr bool kTestPressReachesPage = false;
-#else
-constexpr bool kTestPressReachesPage = true;
-#endif
-const char* PressedTitle() { return kTestPressReachesPage ? "Nav D clicked" : "Nav D"; }
+// The test's press reaches the page on every platform. (macOS: an NSEvent
+// posted to the application's own queue; the page used to drop it, like a
+// real click, until tab_host_mac.mm's KeepPageMouseEventsInTabs.)
+const char* PressedTitle() { return "Nav D clicked"; }
 
 struct NavTestState {
   bool ok = true;
@@ -259,8 +252,7 @@ void VeyraWindow::RunSidebarNavTestStep(int step) {
       break;
     case 7: {
       Tab* tab = ActiveTab();
-      Check(kTestPressReachesPage ? "page-press-reaches-page" : "page-press-title-unchecked-mac",
-            tab && tab->title == PressedTitle(), tab ? tab->title : "");
+      Check("page-press-reaches-page", tab && tab->title == PressedTitle(), tab ? tab->title : "");
       ui_js("ctx(btn('Back'));await S(1000);"
             "const b=rows().find(e=>T(e)==='Nav A');C('pick-nav-a',!!b);b&&b.click();");
       next(8, 2500);
