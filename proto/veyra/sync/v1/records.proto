@@ -134,6 +134,11 @@ message SendTab {
   string title = 3;
   int64 sent_ms = 4;
   string sender_device_id = 5;
+  // The record's natural ID (16 random bytes, 32 lowercase hex characters), so the target can delete it.
+  string message_id = 6;
+  // The sync ID of the sender's profile ("" if not synced): the target opens the tab in its profile linked to
+  // the same account profile, else in its Default profile.
+  string sender_profile = 7;
 }
 
 // ---- profiles (account-wide collection "profiles", natural ID = sync_id) ----

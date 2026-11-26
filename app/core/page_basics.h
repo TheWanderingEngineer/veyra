@@ -38,9 +38,13 @@ enum Command : int {
   kCmdOpenLinkInProfile = 26503,  // The submenu.
   kCmdBlockDialogs = 26504,     // UI-032: "Block dialogs from this page".
   kCmdAllowDialogs = 26505,     // UI-032: undo it.
+  kCmdFeatureMenu = 26506,      // A feature's submenu (FeatureHost PageMenu).
   // One per profile of ContextMenuInput::profiles, in that order.
   kCmdOpenLinkInProfileFirst = 26510,
   kCmdOpenLinkInProfileLast = 26549,
+  // One per item of ContextMenuInput::feature_menu_items, in that order.
+  kCmdFeatureMenuFirst = 26550,
+  kCmdFeatureMenuLast = 26569,
 };
 
 // A menu as far as these rules need it. Implemented over CefMenuModel by the
@@ -88,6 +92,11 @@ struct ContextMenuInput {
   // UI-032: the page showed a JavaScript dialog / its dialogs are blocked.
   bool page_had_dialog = false;
   bool dialogs_blocked = false;
+  // A feature's submenu (SYNC-012 "Send page / link to device"): at the end
+  // of the page menu, or after the link items of a link menu; shown when the
+  // label and at least one item are set.
+  std::string feature_menu_label;
+  std::vector<std::string> feature_menu_items;
 };
 
 // Chromium items removed from the menu: they reach Google (Lens, Google
@@ -109,6 +118,9 @@ bool IsRemovedChromeCommand(int id);
 //    other profiles (PRF-005);
 //  - "Block dialogs from this page" / "Allow dialogs from this page" on the
 //    page menu once the page showed a dialog (UI-032);
+//  - a feature's submenu (feature_menu_label, e.g. "Send page to device",
+//    SYNC-012) at the end of the page menu, or after the link items (and the
+//    profile submenu) of a link menu;
 //  - no leading, trailing or doubled separators.
 void AdjustContextMenu(MenuModel& model, const ContextMenuInput& input);
 
@@ -130,6 +142,9 @@ bool IsOpenableLinkUrl(std::string_view url);
 
 // The profile id for a kCmdOpenLinkInProfileFirst.. command, or 0.
 int64_t ProfileForCommand(int command_id, const std::vector<ProfileChoice>& profiles);
+
+// The item index for a kCmdFeatureMenuFirst.. command (-1 for other ids).
+int FeatureMenuIndex(int command_id);
 
 // ---------------------------------------------------------------------------
 // Links opened in a special way (middle click, Shift+click, Chromium's

@@ -9,12 +9,10 @@
 //     "www.example.com"), same scheme (or http entry on an https page), same port. Shown with the
 //     entry's host ("from login.example.com"); never for IP addresses or single-label hosts.
 //
-// There is no public-suffix list outside Chromium (see site_keys.h), so RegistrableDomain() is an
-// approximation: the last two labels, or three when the last two are a known multi-label public
-// suffix (co.uk, com.au, github.io, ...) or look like one (a two-letter country code under a short
-// generic second level: "co", "com", "net", "org", "gov", "edu", "ac", "or", "ne", "go"). An unknown
-// hosting suffix can therefore make two different sites look like one: same-site logins are only
-// listed with their host, never filled without the user picking them (docs/KNOWN_GAPS.md).
+// RegistrableDomain() uses the Public Suffix List compiled into Veyra (public_suffix.h: a pinned,
+// hash-verified copy, the same one the engine uses for cookies), ICANN and private sections, so
+// "alice.github.io" and "bob.github.io" are two sites. Same-site logins are still only listed with
+// their host and never filled without the user picking them.
 
 #pragma once
 

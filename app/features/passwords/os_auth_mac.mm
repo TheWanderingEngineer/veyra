@@ -1,6 +1,8 @@
 // macOS part of os_auth.h (LocalAuthentication, NSPasteboard). Covers: PWD-003
-// Not compiled on Windows (features/*_mac.mm are macOS-only, app/CMakeLists.txt); not yet built on
-// a Mac (docs/KNOWN_GAPS.md).
+// Not compiled on Windows (features/*_mac.mm are macOS-only, app/CMakeLists.txt).
+// Test builds: a run with --veyra-test-file-keystore or Chromium's mock keychain switch (every
+// automated macOS run) never shows the system prompt; re-authentication fails there instead
+// (docs/MAC_BUILD.md).
 
 #include "app/features/passwords/os_auth.h"
 
@@ -10,6 +12,14 @@
 
 #include <dispatch/dispatch.h>
 
+#include "veyra_build_config.h"
+
+#if VEYRA_TEST_HOOKS
+#include <crt_externs.h>
+
+#include <cstring>
+#endif
+
 namespace veyra::passwords {
 
 const char* ReauthPlatform() { return "mac"; }
@@ -17,6 +27,17 @@ const char* ReauthPlatform() { return "mac"; }
 void* ForegroundWindowOfThisProcess() { return nullptr; }
 
 AuthResult AuthenticateUser(void* parent, const std::string& reason_utf8) {
+#if VEYRA_TEST_HOOKS
+  // Never the owner's real prompt in a test run on the build Mac.
+  char** argv = *_NSGetArgv();
+  for (int i = 1; i < *_NSGetArgc(); ++i) {
+    if (std::strncmp(argv[i], "--", 2) != 0) continue;
+    if (std::strcmp(argv[i] + 2, "veyra-test-file-keystore") == 0 ||
+        std::strcmp(argv[i] + 2, "use-mock-keychain") == 0) {  // veyra-allow-forbidden-switch: only read
+      return AuthResult::kFailed;
+    }
+  }
+#endif
   @autoreleasepool {
     LAContext* context = [[LAContext alloc] init];
     NSError* error = nil;

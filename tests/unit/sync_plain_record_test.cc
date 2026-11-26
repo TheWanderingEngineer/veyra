@@ -341,7 +341,7 @@ TEST(SyncUtil, IdsUrlsAndJson) {
   EXPECT_FALSE(ValueFromJson("1", s));
   EXPECT_FALSE(ValueFromJson("\"1\"", prefs::Value(int64_t{0})));
   EXPECT_EQ(ValueFromJson("false", prefs::Value(true)), prefs::Value(false));
-  for (const std::string v : {std::string(""), std::string("plain"), std::string("q\"\\\t\x1f")}) {
+  for (const std::string& v : {std::string(""), std::string("plain"), std::string("q\"\\\t\x1f")}) {
     EXPECT_EQ(ValueFromJson(ValueToJson(prefs::Value(v)), s), prefs::Value(v));
   }
 }

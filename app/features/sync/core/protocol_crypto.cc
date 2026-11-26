@@ -13,8 +13,6 @@ namespace {
 
 constexpr char kCrockford[] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
-void Cat(Bytes& out, std::string_view s) { out.insert(out.end(), s.begin(), s.end()); }
-
 Bytes KeyedHash256(const Bytes& key, const Bytes& msg) { return Blake2b(msg, key, 32); }
 
 }  // namespace

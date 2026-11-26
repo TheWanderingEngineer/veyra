@@ -29,7 +29,7 @@ set(VEYRA_UNIT_TEST_SRCS
 add_executable(veyra_unit_tests ${VEYRA_UNIT_TEST_SRCS})
 SET_EXECUTABLE_TARGET_PROPERTIES(veyra_unit_tests)
 veyra_target_options(veyra_unit_tests)
-target_include_directories(veyra_unit_tests PRIVATE "${CMAKE_SOURCE_DIR}" "${CEF_ROOT}")
+target_include_directories(veyra_unit_tests PRIVATE "${CMAKE_SOURCE_DIR}" "${CEF_ROOT}" "${VEYRA_GENERATED_DIR}")
 target_link_libraries(veyra_unit_tests cef_gtest veyra_sqlite veyra_sodium veyra_zstd veyra_update_deps veyra_shields_rust)
 add_dependencies(veyra_unit_tests veyra_shields_rust_build)
 # Shields tests load the bundled filter lists from the source tree.
@@ -48,6 +48,8 @@ if(OS_MAC)
   # The OS keystore (Keychain; app/services/crypto/keystore_mac.mm): Objective-C++ file, so not in
   # the *.cc glob above.
   target_sources(veyra_unit_tests PRIVATE "${CMAKE_SOURCE_DIR}/app/services/crypto/keystore_mac.mm")
+  # keystore_mac.mm reads VEYRA_TEST_HOOKS (its test keystore) from the generated build config.
+  target_include_directories(veyra_unit_tests PRIVATE "${VEYRA_GENERATED_DIR}")
   target_link_libraries(veyra_unit_tests "-framework CoreFoundation" "-framework Security")
 endif()
 

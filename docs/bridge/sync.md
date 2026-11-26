@@ -76,5 +76,8 @@ type Diagnostics = { collections: { name: string; lastSeq: number; maxSeenSeq: n
                      log: { time: number; kind: string; collection: string; message: string }[] };
 ```
 
+Tabs from other devices and Send tab to device (SYNC-011, SYNC-012) have their own commands: `docs/bridge/synctabs.md`.
+`status.collections` lists the account-wide `send_tab` collection next to `profiles` while signed in.
+
 Network: only the configured sync server (`docs/NETWORK_ENDPOINTS.md` B7), through Chromium's network stack without
 cookies, stored credentials or the HTTP cache. Signed out: no requests at all.

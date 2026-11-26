@@ -1095,6 +1095,8 @@ class VeyraWindow : public CefWindowDelegate,
   std::map<int, page_basics::DialogGuard> dialog_guards_;  // By tab id.
   // The profiles listed by the last context menu (command id order).
   std::vector<page_basics::ProfileChoice> menu_profiles_;
+  // The feature submenu of the last page context menu (PageMenu::run).
+  std::function<void(size_t)> menu_feature_run_;
   // When a drag last entered the sidebar (steady clock ms; 0: none).
   int64_t sidebar_drag_entered_ms_ = 0;
 

@@ -349,7 +349,8 @@ The message router processes queries from one frame in order, so the subscriptio
   its logic are lazy chunks) shows for http(s) pages, with the number of saved logins for the page. On a
   `passwords.field` event for the active tab with `field: "login"` and `accounts > 0` the account chooser opens
   without taking focus; a click on a login sends `passwords.fill {tabId, id}`: only then does the browser read that
-  one password and send it to the frame whose login field was focused last. For a new-password field the popover
+  one password and send it to the frame whose login field was focused last (the field may be inside an open shadow
+  root of that frame; never another frame). For a new-password field the popover
   offers a generated password (`passwords.generate`, `copyGenerated`, `fillGenerated`). "Manage passwords" sends
   `tabs.new {url: "veyra://settings/#passwords"}`.
 - The save / update question is the window's notice bar (native), not the sidebar.
@@ -360,6 +361,7 @@ The message router processes queries from one frame in order, so the subscriptio
   `sync.devicesChanged` events). One account per install: every profile's windows see the same account status;
   `status.profiles` lists every local profile with its "Sync this profile" switch and data types.
 - `veyra://settings/#sync` is the Sync section (account card, status and Sync now, profiles, devices, account
+<<<<<<< HEAD
   actions, metered connections, sync details) with its dialogs (create account, sign in, forgot password, change
   password, add a device / join with a code, delete account, recovery kit, remove a device, rotate keys). The sidebar
   does not show sync yet.
@@ -378,4 +380,16 @@ The message router processes queries from one frame in order, so the subscriptio
   `sync.resetCollection {name}`, `sync.exportDiagnostics` (`{json, filename}`), `sync.devices`. It refreshes on
   `sync.changed` / `sync.devicesChanged` and polls `sync.internals` every 3 s while visible. Every reply is validated
   in `src/lib/syncModel.ts` (shared with the settings section; `tests/sync.test.mjs`).
+=======
+  actions, sync details) with its dialogs (create account, sign in, forgot password, change password, add a device /
+  join with a code, delete account, recovery kit).
+>>>>>>> main
 - Private windows: `sync.status` only.
+- Tabs from other devices and Send tab to device (SYNC-011, SYNC-012): [`docs/bridge/synctabs.md`](../docs/bridge/synctabs.md).
+  All of it is lazy (sidebar budget): `PanelChrome.svelte` starts `src/components/synctabs/host.ts`, which learns the
+  window's id from `synctabs.received` and mounts `IncomingTab.svelte` (a card above the footer: "Tab from <device>",
+  Open / Dismiss, a queue) in the profile's active window, and `SyncedTabsPanel.svelte` (a sheet over the sidebar:
+  devices, windows, groups, tabs, search, Open all) for the `synctabs.show` event of this window or the main menu's
+  "Tabs from other devices" (a `veyra:synced-tabs` DOM event). The tab menu has "Send to device…" (a device list view)
+  while the account has another device; the command palette lists "Send tab to <device>"; the page context menu has
+  "Send page to device ›" (native). Private windows: none of it (403).

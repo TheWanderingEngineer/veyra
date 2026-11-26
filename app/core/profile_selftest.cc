@@ -13,6 +13,7 @@
 #include "app/core/ui_scheme.h"
 #include "app/core/veyra_app.h"
 #include "app/core/veyra_window.h"
+#include "app/services/crypto/crypto.h"
 #include "app/services/util/utf8_path.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
@@ -29,7 +30,8 @@ namespace veyra {
 // B has its own request context and directory, that the Default profile's
 // cookie store, history and prefs do not see B's data, that B's Veyra
 // databases live in B's directory, that closing B's last window unloads it,
-// and that deleting B removes its directory. "PROFILETEST RESULT PASS|FAIL"
+// and that deleting B removes its directory and its password vault key from
+// the OS keystore (the Default profile's stays). "PROFILETEST RESULT PASS|FAIL"
 // in the debug log; the process exits with 0 only on pass.
 
 namespace {
@@ -49,6 +51,15 @@ struct ProfileTestState {
 ProfileTestState& ProfileTest() {
   static ProfileTestState state;
   return state;
+}
+
+// Whether the OS keystore holds the password vault key of the profile in |dir|
+// (app/features/passwords; the secret itself is wiped right away).
+bool VaultKeyExists(const std::string& dir) {
+  std::optional<crypto::Bytes> key = crypto::KeystoreGet("passwords.vault." + dir);
+  if (!key) return false;
+  crypto::Wipe(*key);
+  return true;
 }
 
 void ProfileTestCheck(const char* what, bool ok, const std::string& detail = {}) {
@@ -247,6 +258,9 @@ void VeyraWindow::RunProfileTestStep(int step) {
       for (const char* db : {"history.db", "prefs.db", "session.db", "bookmarks.db"}) {
         ProfileTestCheck((std::string("b-db-") + db).c_str(), PathExists(b_data + "/" + db));
       }
+      // B's password vault key: created in the OS keystore when B's vault first opened.
+      ProfileTestCheck("b-vault-key-in-keystore", VaultKeyExists(t.b_dir),
+                       "passwords.vault." + t.b_dir);
       const std::string a_data = profile_->data_dir();
       for (const char* db : {"history.db", "session.db"}) {
         const std::string path = a_data + "/" + db;
@@ -280,11 +294,15 @@ void VeyraWindow::RunProfileTestStep(int step) {
     }
     case 5: {  // The directory goes away (retried while Chromium holds files).
       const bool gone = !PathExists(hub.root() + "/" + t.b_dir);
-      if (!gone && ++t.polls < 20) {
+      const bool key_gone = !VaultKeyExists(t.b_dir);
+      if ((!gone || !key_gone) && ++t.polls < 20) {
         next(5, 1500);
         return;
       }
       ProfileTestCheck("b-directory-removed", gone, t.b_dir);
+      // PRF-007: the vault key goes with the profile; the Default profile's stays.
+      ProfileTestCheck("b-vault-key-removed", key_gone, "passwords.vault." + t.b_dir);
+      ProfileTestCheck("default-vault-key-kept", VaultKeyExists("Default"));
       ProfileTestCheck("b-removed-from-list", !hub.store().Find(t.b_id));
       next(9, 0);
       return;

@@ -205,8 +205,10 @@ void AdjustContextMenu(MenuModel& model, const ContextMenuInput& input) {
       }
     }
   }
+  size_t link_extras = after_links;  // After the link items and the profile submenu.
   if (input.has_link && input.link_openable && !input.profiles.empty() &&
       after_links != kNone && after_links <= model.Count()) {
+    link_extras = after_links + 1;
     std::unique_ptr<MenuModel> sub =
         model.InsertSubMenuAt(after_links, kCmdOpenLinkInProfile, "Open link in p&rofile");
     if (sub) {
@@ -228,6 +230,21 @@ void AdjustContextMenu(MenuModel& model, const ContextMenuInput& input) {
       model.InsertItemAt(at + 1, kCmdAllowDialogs, "Allow dialogs from this page");
     } else {
       model.InsertItemAt(at + 1, kCmdBlockDialogs, "Block dialogs from this page");
+    }
+  }
+
+  // SYNC-012: "Send page to device" (or another feature's submenu) at the
+  // end of the page menu; "Send link to device" after the link items.
+  const bool page_menu = IndexOf(model, IDC_BACK) != model.Count();
+  const bool link_menu = input.has_link && input.link_openable && link_extras != kNone && link_extras <= model.Count();
+  if (!input.feature_menu_label.empty() && !input.feature_menu_items.empty() && (page_menu || link_menu)) {
+    const size_t at = link_menu ? link_extras : model.Count();
+    if (!link_menu) model.InsertSeparatorAt(at);
+    if (std::unique_ptr<MenuModel> sub = model.InsertSubMenuAt(link_menu ? at : at + 1, kCmdFeatureMenu, input.feature_menu_label)) {
+      const size_t n = std::min<size_t>(input.feature_menu_items.size(), kCmdFeatureMenuLast - kCmdFeatureMenuFirst + 1);
+      for (size_t k = 0; k < n; ++k) {
+        sub->InsertItemAt(k, kCmdFeatureMenuFirst + static_cast<int>(k), EscapeMnemonics(input.feature_menu_items[k]));
+      }
     }
   }
 
@@ -296,6 +313,11 @@ int64_t ProfileForCommand(int command_id, const std::vector<ProfileChoice>& prof
   if (command_id < kCmdOpenLinkInProfileFirst || command_id > kCmdOpenLinkInProfileLast) return 0;
   const size_t k = static_cast<size_t>(command_id - kCmdOpenLinkInProfileFirst);
   return k < profiles.size() ? profiles[k].id : 0;
+}
+
+int FeatureMenuIndex(int command_id) {
+  if (command_id < kCmdFeatureMenuFirst || command_id > kCmdFeatureMenuLast) return -1;
+  return command_id - kCmdFeatureMenuFirst;
 }
 
 LinkTarget RouteDisposition(Disposition disposition) {

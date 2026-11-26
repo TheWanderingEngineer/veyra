@@ -354,6 +354,12 @@ void PasswordsFeature::OnTabNavigated(const TabInfo& info, NavigationKind kind) 
     d->SetInt("accounts", 0);
     host_->Broadcast(kFieldEvent, d);
   }
+  if (st.pending && (kind == NavigationKind::kTyped || kind == NavigationKind::kBackForward)) {
+    // The user left the page on their own (address bar, bookmark, back): not a sign-in.
+    Wipe(st.pending->password);
+    st.pending.reset();
+    return;
+  }
   if (st.pending && NowMs() - st.pending->at_ms < kPendingMaxAgeMs && !st.pending->navigated) {
     // The sign-in navigated: wait for the new document (a login form again = it failed).
     st.pending->navigated = true;
@@ -398,7 +404,8 @@ bool PasswordsFeature::OnFrameMessage(const TabInfo& info, CefRefPtr<CefFrame> f
     OnCapture(info, frame, *origin, args);
   } else if (name == passwords::kFormsMessage) {
     if (frame->IsMain() && args->GetSize() >= 1 && args->GetType(0) == VTYPE_BOOL) {
-      OnFormsReport(info, frame, args->GetBool(0));
+      const bool deep = args->GetSize() >= 2 && args->GetType(1) == VTYPE_BOOL && args->GetBool(1);
+      OnFormsReport(info, frame, args->GetBool(0), deep);
     }
   }
   return true;
@@ -524,6 +531,8 @@ void PasswordsFeature::OnCapture(const TabInfo& info, CefRefPtr<CefFrame> frame,
   }
   p.at_ms = now;
   p.ready = kind == "submit";
+  p.shadow =
+      args->GetSize() >= 5 && args->GetType(4) == VTYPE_STRING && args->GetString(4) == "shadow";
   p.seq = ++pending_seq_;
   if (st.pending) {
     // A newer submit of the same tab replaces the older one (a click, then the form's submit).
@@ -539,12 +548,25 @@ void PasswordsFeature::OnCapture(const TabInfo& info, CefRefPtr<CefFrame> frame,
   DecideLater(info.tab_id, seq, kPendingMaxAgeMs);
 }
 
-void PasswordsFeature::OnFormsReport(const TabInfo& info, CefRefPtr<CefFrame> frame, bool has_password) {
+void PasswordsFeature::OnFormsReport(const TabInfo& info,
+                                     CefRefPtr<CefFrame> frame,
+                                     bool has_password,
+                                     bool deep) {
   auto it = tabs_.find(info.tab_id);
   if (it == tabs_.end() || !it->second.pending || !it->second.pending->navigated) return;
-  Pending p = std::move(*it->second.pending);
-  it->second.pending.reset();
   const std::optional<std::string> origin = passwords::WebOriginOfUrl(frame->GetURL().ToString());
+  Pending& pending = *it->second.pending;
+  if (!has_password && !deep && pending.shadow && !pending.scan_asked && origin &&
+      *origin == pending.origin) {
+    // The sign-in was in a shadow root: the new page's login form (if it came back) may be in one
+    // too, rendered after the document loaded. Ask the page to look; without an answer the
+    // navigation timeout (Decide) offers anyway.
+    pending.scan_asked = true;
+    frame->SendProcessMessage(PID_RENDERER, CefProcessMessage::Create(passwords::kScanMessage));
+    return;
+  }
+  Pending p = std::move(pending);
+  it->second.pending.reset();
   if (has_password && origin && *origin == p.origin) {
     // Back at a login form of the same site: the sign-in failed.
     Wipe(p.password);
@@ -828,9 +850,21 @@ void PasswordsFeature::WithReauth(BridgeCallback callback, std::function<void()>
 }
 
 void PasswordsFeature::CopyText(const std::string& text, bool sensitive) {
-  const uint64_t token = passwords::CopyToClipboard(text, sensitive);
+  std::function<void(uint64_t)> clear = passwords::ClearClipboardIfUnchanged;
+  int64_t clear_ms = kClipboardClearMs;
+  uint64_t token = 0;
+#if VEYRA_TEST_HOOKS
+  if (test_copy_ && test_clear_) {
+    token = test_copy_(text, sensitive);
+    clear = test_clear_;
+    clear_ms = test_clear_ms_;
+  } else
+#endif
+  {
+    token = passwords::CopyToClipboard(text, sensitive);
+  }
   if (token && sensitive) {
-    PostDelayedToUi([token] { passwords::ClearClipboardIfUnchanged(token); }, kClipboardClearMs);
+    PostDelayedToUi([token, clear] { clear(token); }, clear_ms);
   }
 }
 
@@ -1297,9 +1331,8 @@ void PasswordsFeature::CmdImport(const BridgeRequest& request, BridgeCallback ca
   CefRefPtr<CefBrowser> browser = BrowserForRequest(request);
   if (!browser) return ReplyError(callback, 409, "no window for the file dialog");
   std::shared_ptr<Shared> shared = shared_;
-  browser->GetHost()->RunFileDialog(
-      FILE_DIALOG_OPEN, "Import passwords", CefString(), {".csv"},
-      new FileDialogCallback([shared, callback](std::string path) {
+  std::function<void(std::string)> on_path =
+      [shared, callback](std::string path) {
         if (path.empty() || !shared->alive) {
           CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
           d->SetBool("cancelled", true);
@@ -1379,7 +1412,12 @@ void PasswordsFeature::CmdImport(const BridgeRequest& request, BridgeCallback ca
             for (VaultEntry& c : changes) WipeEntry(c);
           });
         });
-      }));
+      };
+#if VEYRA_TEST_HOOKS
+  if (!test_dialog_path_.empty()) return on_path(test_dialog_path_);  // Instead of the OS dialog.
+#endif
+  browser->GetHost()->RunFileDialog(FILE_DIALOG_OPEN, "Import passwords", CefString(), {".csv"},
+                                    new FileDialogCallback(std::move(on_path)));
 }
 
 void PasswordsFeature::CmdExport(const BridgeRequest& request, BridgeCallback callback) {
@@ -1388,9 +1426,8 @@ void PasswordsFeature::CmdExport(const BridgeRequest& request, BridgeCallback ca
   std::shared_ptr<Shared> shared = shared_;
   WithReauth(callback, [shared, browser, callback] {
     if (!shared->alive) return ReplyError(callback, 503, "closed");
-    browser->GetHost()->RunFileDialog(
-        FILE_DIALOG_SAVE, "Export passwords", "Veyra Passwords.csv", {".csv"},
-        new FileDialogCallback([shared, callback](std::string path) {
+    std::function<void(std::string)> on_path =
+        [shared, callback](std::string path) {
           if (path.empty() || !shared->alive) {
             CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
             d->SetBool("cancelled", true);
@@ -1424,7 +1461,13 @@ void PasswordsFeature::CmdExport(const BridgeRequest& request, BridgeCallback ca
               ReplyDictionary(callback, d);
             });
           });
-        }));
+        };
+#if VEYRA_TEST_HOOKS
+    if (!shared->feature->test_dialog_path_.empty())
+      return on_path(shared->feature->test_dialog_path_);
+#endif
+    browser->GetHost()->RunFileDialog(FILE_DIALOG_SAVE, "Export passwords", "Veyra Passwords.csv",
+                                      {".csv"}, new FileDialogCallback(std::move(on_path)));
   });
 }
 

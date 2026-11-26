@@ -3,9 +3,10 @@
 // writes for cookie exceptions, and the cookie-domain -> site grouping of the
 // cookie viewer. No CEF dependency (unit tested: tests/unit/privacy_site_keys_test.cc).
 //
-// There is no public-suffix list outside Chromium, so a "site" here is a host
-// name with a leading "www." removed, not a registrable domain: the viewer
-// lists "accounts.example.com" and "example.com" separately.
+// A "site" here is a host name with a leading "www." removed, not a
+// registrable domain: the viewer lists "accounts.example.com" and
+// "example.com" separately. (Registrable domains from the Public Suffix List:
+// app/features/passwords/core/public_suffix.h, used by the password manager.)
 
 #pragma once
 

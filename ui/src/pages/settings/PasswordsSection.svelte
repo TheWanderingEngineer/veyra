@@ -2,7 +2,8 @@
   // The Passwords section of veyra://settings/#passwords (PWD-002..PWD-006), lazily loaded (sections.ts): offer to
   // save, the generator's defaults, password health (weak / reused, a click filters the list), the saved passwords
   // grouped by site with search (a row opens PasswordDetail in place of the list), add, the sites never saved, CSV
-  // import and export. passwords.changed (another window, the sidebar, sync, clear browsing data) reloads it.
+  // import (with a guide for exporting from Chrome, Edge or Firefox: PasswordImportGuide) and export.
+  // passwords.changed (another window, the sidebar, sync, clear browsing data) reloads it.
   // A locked or unavailable vault shows why instead of the list. Data layer: ./passwordsApi.ts.
   import { onMount, tick } from 'svelte';
   import Slider from '../../lib/controls/Slider.svelte';
@@ -218,6 +219,21 @@
       else if (code === 409) say('A confirmation prompt is already open. Finish it first.');
       else say(failure('Could not export the passwords', e), true);
     }
+  }
+
+  let Guide = $state.raw<typeof import('./PasswordImportGuide.svelte').default | null>(null);
+  let guiding = $state(false);
+  async function openGuide(): Promise<void> {
+    try {
+      Guide ??= (await import('./PasswordImportGuide.svelte')).default;
+      guiding = true;
+    } catch (e) {
+      say(failure('Could not open the dialog', e), true);
+    }
+  }
+  function onGuideClose(choose: boolean): void {
+    guiding = false;
+    if (choose) void runImport();
   }
 
   let importing = $state(false);
@@ -455,6 +471,13 @@
       <h3>Import and export</h3>
       <div class="card">
         {#if show('passwords-import')}
+          <div class="row" id="passwords-import-guide">
+            <div class="text">
+              <span class="label">Import from another browser</span>
+              <span class="hint">Step by step for Chrome, Edge and Firefox: export a CSV file there, then choose it here.</span>
+            </div>
+            <button class="button" type="button" disabled={importing} onclick={openGuide}>Show how…</button>
+          </div>
           <div class="row" id="passwords-import">
             <div class="text">
               <span class="label">Import passwords</span>
@@ -483,6 +506,9 @@
 {/if}
 {#if Export && exporting}
   <Export count={entries.length} onclose={onExportClose} />
+{/if}
+{#if Guide && guiding}
+  <Guide onclose={onGuideClose} />
 {/if}
 
 <style>

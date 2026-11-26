@@ -340,6 +340,20 @@ void Engine::SetProfilesAdapter(std::unique_ptr<CollectionAdapter> adapter) {
   RebuildSlots();
 }
 
+void Engine::AddAccountAdapter(std::unique_ptr<CollectionAdapter> adapter) {
+  if (!adapter || adapter->per_profile()) return;
+  const std::string type = adapter->type();
+  if (type == "profiles" || !ValidWireName(type)) return;
+  if (auto it = slots_.find(type); it != slots_.end()) {
+    if (it->second.started) it->second.adapter->Stop();
+    pending_.erase(type);
+    dirty_.erase(type);
+    slots_.erase(it);
+  }
+  account_adapters_[type] = std::move(adapter);
+  RebuildSlots();
+}
+
 void Engine::AttachProfile(const std::string& profile_dir,
                            std::vector<std::unique_ptr<CollectionAdapter>> adapters,
                            std::function<std::string()> sync_id) {
@@ -400,6 +414,7 @@ void Engine::RebuildSlots() {
     if (profiles_adapter_) {
       want["profiles"] = Slot{"profiles", profiles_adapter_->type(), "", profiles_adapter_.get()};
     }
+    for (auto& [type, adapter] : account_adapters_) want[type] = Slot{type, type, "", adapter.get()};
     for (auto& [dir, entry] : profiles_) {
       const ProfileSyncSettings s = ProfileSettings(dir);
       if (!s.enabled || !entry.sync_id) continue;

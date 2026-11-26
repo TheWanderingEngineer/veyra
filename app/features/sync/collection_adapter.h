@@ -120,6 +120,10 @@ std::vector<std::unique_ptr<CollectionAdapter>> CreateProfileAdapters(FeatureHos
 // order), assigns sync IDs and creates local profiles for account profiles this device lacks.
 std::unique_ptr<CollectionAdapter> CreateProfilesAdapter();
 
+// The account-wide "send_tab" adapter (send tab to device, SYNC-012; send_tab_sync.h), once per
+// install. Its received tabs live in <user data root>/Veyra/send_tab.db.
+std::unique_ptr<CollectionAdapter> CreateSendTabAdapter();
+
 // The sync ID of a local profile ("" if it has none yet), and the local profile directory of a
 // sync ID ("" if not on this device).
 std::string SyncIdForProfileDir(const std::string& profile_dir);

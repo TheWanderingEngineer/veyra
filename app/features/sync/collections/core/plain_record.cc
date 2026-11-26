@@ -430,6 +430,8 @@ std::string Enc(const SendTab& m) {
   w.Str(3, m.title);
   w.I64(4, m.sent_ms);
   w.Str(5, m.sender_device_id);
+  w.Str(6, m.message_id);
+  w.Str(7, m.sender_profile);
   w.Raw(m.unknown);
   return w.Take();
 }
@@ -441,6 +443,8 @@ bool Dec(std::string_view d, SendTab* m, int depth) {
       case 3: return SetStr(wt, v, &m->title);
       case 4: return SetI64(wt, v, &m->sent_ms);
       case 5: return SetStr(wt, v, &m->sender_device_id);
+      case 6: return SetStr(wt, v, &m->message_id);
+      case 7: return SetStr(wt, v, &m->sender_profile);
       default: return Field::kUnknown;
     }
   });
