@@ -622,10 +622,15 @@ void Engine::Pump() {
   }
 }
 
-void Engine::Download(const std::string& wire, uint64_t since, bool full) {
-  const std::string path = "/v1/collections/" + wire + "/changes?since=" + std::to_string(since) +
-                           "&limit=500";
-  api_.Call("GET", path, nullptr, true, [this, wire, since, full](const ApiError* err, const Bytes& body) {
+void Engine::Download(const std::string& wire, uint64_t since, bool full, uint64_t purged,
+                      int restarts) {
+  std::string path = "/v1/collections/" + wire + "/changes?since=" + std::to_string(since) +
+                     "&limit=1000";
+  // Later pages of a full read carry the purge horizon of its first page: the server then pages on
+  // instead of answering 410, unless compaction ran in between (server 0.2.1, SYNC_PROTOCOL 6).
+  if (full && since > 0) path += "&purged=" + std::to_string(purged);
+  api_.Call("GET", path, nullptr, true, [this, wire, since, full, purged, restarts](const ApiError* err,
+                                                                                    const Bytes& body) {
     if (!syncing_ || busy_ != wire) return;
     Slot* s = FindSlot(wire);
     if (!s) {
@@ -634,13 +639,27 @@ void Engine::Download(const std::string& wire, uint64_t since, bool full) {
     }
     CollectionState& c = collections_[wire];
     if (err) {
+      if (err->status == 410 && full && since > 0) {
+        // Compaction between two pages of a full read: start it again from 0. A server that keeps
+        // answering 410 here (older than 0.2.1, which ignores |purged|) would make that loop forever:
+        // after two restarts, stop this collection with an error and try again later.
+        if (restarts < 2) {
+          AddLog("info", wire, "The server compacted during a full resync; starting it again.");
+          Download(wire, 0, true, 0, restarts + 1);
+          return;
+        }
+        AddLog("error", wire, "Full resync could not page past the server's purge horizon.");
+        ApiError e{410, "resync_paging", "The sync server could not page a full resync of " + wire + ".", 0};
+        CycleDone(wire, &e);
+        return;
+      }
       if (err->status == 410) {
         // Compaction removed tombstones we may not have seen: full resync with merge (6, 12.4).
         AddLog("info", wire, "Server asked for a full resync.");
         c.resync = true;
         c.last_seq = 0;
         store_->SaveCollection(wire, c);
-        Download(wire, 0, true);
+        Download(wire, 0, true, 0, restarts);
         return;
       }
       CycleDone(wire, err);
@@ -696,11 +715,12 @@ void Engine::Download(const std::string& wire, uint64_t since, bool full) {
       incoming.push_back(std::move(*rec));
     }
     const uint64_t next = std::max(resp.next_since, since);
-    auto after = [this, wire, full, next, more = resp.more](std::vector<OutgoingRecord> up) {
+    const uint64_t horizon = since == 0 ? resp.purged_seq : purged;
+    auto after = [this, wire, full, next, horizon, restarts, more = resp.more](std::vector<OutgoingRecord> up) {
       if (!syncing_ || busy_ != wire || !FindSlot(wire)) return;
       for (const OutgoingRecord& r : up) Enqueue(wire, r);
       if (more) {
-        Download(wire, next, full);
+        Download(wire, next, full, horizon, restarts);
         return;
       }
       CollectionState& cs = collections_[wire];
@@ -939,6 +959,8 @@ void Engine::CycleDone(const std::string& wire, const ApiError* err) {
   }
   last_sync_ms_ = now;
   retry_delay_ms_ = 0;
+  // The profiles adapter may have assigned sync IDs: per-profile collections can start now.
+  if (wire == "profiles") RebuildSlots();
   if (status_state_ == "offline" || status_state_ == "error") {
     status_state_ = "syncing";
     status_message_.clear();
@@ -1095,6 +1117,8 @@ void Engine::OpenStream() {
           if (!ok()) return;
           if (status == 200) {
             stream_connected_ = true;
+            stream_last_data_ms_ = env_->NowMs();
+            StreamWatchdog(stream_generation_);
             stream_backoff_ms_ = 0;
             Notify();
           } else if (status == 401) {
@@ -1110,7 +1134,21 @@ void Engine::OpenStream() {
   });
 }
 
+void Engine::StreamWatchdog(int generation) {
+  env_->PostDelayed(30000, Guard([this, generation] {
+    if (generation != stream_generation_ || !stream_connected_) return;
+    if (env_->NowMs() - stream_last_data_ms_ > 75000) {
+      // No ping for three intervals: the connection died silently. Reconnect.
+      ++stream_generation_;
+      OnStreamEnd();
+      return;
+    }
+    StreamWatchdog(generation);
+  }));
+}
+
 void Engine::OnStreamData(std::string_view chunk) {
+  stream_last_data_ms_ = env_->NowMs();
   for (const SseEvent& ev : sse_.Feed(chunk)) {
     if (ev.name == "hello") {
       std::map<std::string, uint64_t> heads;

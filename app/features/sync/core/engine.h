@@ -235,7 +235,10 @@ class Engine : public SyncClock {
   void StopSyncing();
   void MarkDirty(const std::string& wire);
   void Pump();
-  void Download(const std::string& wire, uint64_t since, bool full);
+  // |purged|: the purge horizon of the first page of a full read (sent with its later pages);
+  // |restarts|: full reads restarted after a 410 between pages.
+  void Download(const std::string& wire, uint64_t since, bool full, uint64_t purged = 0,
+                int restarts = 0);
   void FinishDownload(const std::string& wire, bool full);
   void Upload(const std::string& wire);
   void CycleDone(const std::string& wire, const ApiError* err);
@@ -309,6 +312,8 @@ class Engine : public SyncClock {
   SseParser sse_;
   bool stream_connected_ = false;
   int stream_backoff_ms_ = 0;
+  int64_t stream_last_data_ms_ = 0;  // watchdog: the server pings every 25 s
+  void StreamWatchdog(int generation);
   int poll_delay_ms_ = 60000;
   int stream_generation_ = 0;
   int poll_generation_ = 0;

@@ -351,3 +351,98 @@ TEST(SyncSse, ParsesEventsAcrossChunks) {
   EXPECT_TRUE(ParseHelloEvent("{\"collections\":null}", &heads));
   EXPECT_TRUE(heads.empty());
 }
+
+// Round-11 account vectors (server 0.2.0): login keys, signed messages, vault wrap, key bundle,
+// per-profile collections, profile and password record envelopes.
+TEST(SyncProtocolCrypto, AccountVectors) {
+  EXPECT_EQ(NormalizeUsername(S("username_input")), S("username"));
+  for (const char* k : {"username_invalid_1", "username_invalid_2", "username_invalid_3", "username_invalid_4"}) {
+    EXPECT_EQ(NormalizeUsername(S(k)), "") << k;
+  }
+  // NFC of the password, then Argon2id at the real limits.
+  const Bytes pw_raw = H("login_password_utf8");
+  auto nfc = NormalizeNfc(std::string(pw_raw.begin(), pw_raw.end()));
+  ASSERT_TRUE(nfc.has_value());
+  EXPECT_EQ(Hex(ToBytes(*nfc)), S("login_password_nfc_utf8"));
+  auto login = DeriveLogin(*nfc, H("login_salt"), N("login_opslimit"), N("login_memlimit"));
+  ASSERT_TRUE(login.has_value());
+  EXPECT_EQ(Hex(login->master), S("login_master"));
+  EXPECT_EQ(Hex(login->wrap_key), S("login_wrap_key"));
+  EXPECT_EQ(Hex(login->auth.pub), S("login_auth_pub"));
+  EXPECT_EQ(Hex(WrapKey(login->wrap_key, H("ark"), kLoginWrapLabel, 1, H("login_wrap_nonce"))),
+            S("login_wrapped_ark"));
+  const Bytes enroll = LoginEnrollMessage(S("server_id"), S("username"), H("auth_challenge"),
+                                          H("device_sign_pub"), H("device_box_pub"));
+  EXPECT_EQ(Hex(enroll), S("login_enroll_message"));
+  EXPECT_EQ(Hex(Sign(login->auth.sk, enroll)), S("login_enroll_signature"));
+  // New password slot, change and reset messages.
+  const Bytes pw2 = H("login2_password_utf8");
+  auto login2 = DeriveLogin(std::string(pw2.begin(), pw2.end()), H("login2_salt"), 3, 268435456);
+  ASSERT_TRUE(login2.has_value());
+  EXPECT_EQ(Hex(login2->master), S("login2_master"));
+  EXPECT_EQ(Hex(login2->wrap_key), S("login2_wrap_key"));
+  EXPECT_EQ(Hex(login2->auth.pub), S("login2_auth_pub"));
+  EXPECT_EQ(Hex(WrapKey(login2->wrap_key, H("ark"), kLoginWrapLabel, 1, H("login2_wrap_nonce"))),
+            S("login2_wrapped_ark"));
+  const Bytes change = LoginChangeMessage(S("server_id"), S("account_id"), login2->auth.pub, false);
+  EXPECT_EQ(Hex(change), S("login_change_message"));
+  EXPECT_EQ(Hex(Sign(login->auth.sk, change)), S("login_change_signature"));
+  const Bytes reset = LoginChangeMessage(S("server_id"), S("account_id"), login2->auth.pub, true);
+  EXPECT_EQ(Hex(reset), S("login_reset_message"));
+  EXPECT_TRUE(Verify(H("recovery_auth_pub"), reset, H("login_reset_signature")));
+  const Bytes del = AccountDeleteMessage(S("server_id"), S("account_id"));
+  EXPECT_EQ(Hex(del), S("account_delete_message"));
+  EXPECT_EQ(Hex(Sign(login->auth.sk, del)), S("account_delete_signature"));
+  EXPECT_TRUE(Verify(H("recovery_auth_pub"), del, H("account_delete_recovery_signature")));
+  const Bytes rbu = RecoveryEnrollUsernameMessage(S("server_id"), S("username"), H("auth_challenge"),
+                                                  H("device_sign_pub"), H("device_box_pub"));
+  EXPECT_EQ(Hex(rbu), S("recovery_enroll_username_message"));
+  EXPECT_TRUE(Verify(H("recovery_auth_pub"), rbu, H("recovery_enroll_username_signature")));
+  // Vault wrap.
+  EXPECT_EQ(Hex(VaultWrapKey(H("ark"))), S("vault_wrap_key"));
+  EXPECT_EQ(Hex(WrapKey(VaultWrapKey(H("ark")), H("vault_key"), kVaultWrapLabel, 1, H("vault_wrap_nonce"))),
+            S("vault_wrapped"));
+  // The whole key bundle, protobuf-encoded like the Go reference (deterministic).
+  api::KeyBundle b;
+  b.epoch = 1;
+  b.has_recovery = true;
+  b.recovery = {1, 3, 268435456, H("recovery_salt"), H("recovery_wrapped_ark"), H("recovery_auth_pub")};
+  b.key_check = H("key_check");
+  b.vault_wrap = H("vault_wrapped");
+  b.has_login = true;
+  b.login = {1, 3, 268435456, H("login_salt"), H("login_wrapped_ark"), H("login_auth_pub")};
+  EXPECT_EQ(Hex(b.Encode()), S("key_bundle_proto"));
+  api::KeyBundle back;
+  ASSERT_TRUE(back.Decode(H("key_bundle_proto")));
+  EXPECT_EQ(back.login.auth_pub, H("login_auth_pub"));
+}
+
+TEST(SyncProtocolCrypto, ProfileCollectionVectors) {
+  const std::string sid = S("profile_sync_id");
+  EXPECT_EQ(S("profile_bookmarks_collection"), "bookmarks_" + sid);
+  const CollectionKeys bk = DeriveCollectionKeys(H("ark"), S("profile_bookmarks_collection"), 1);
+  EXPECT_EQ(Hex(bk.enc), S("profile_bookmarks_enc_key"));
+  EXPECT_EQ(Hex(bk.id), S("profile_bookmarks_id_key"));
+  EXPECT_EQ(RecordId(bk.id, S("record_id_natural")), S("profile_bookmarks_record_id"));
+  const CollectionKeys hd = DeriveCollectionKeys(H("ark"), S("profile_history_deletes_collection"), 1);
+  EXPECT_EQ(Hex(hd.id), S("profile_history_deletes_id_key"));
+  // Passwords use the vault key.
+  const CollectionKeys pk = DeriveCollectionKeys(H("vault_key"), S("profile_passwords_collection"), 1);
+  EXPECT_EQ(Hex(pk.enc), S("profile_passwords_enc_key"));
+  EXPECT_EQ(Hex(pk.id), S("profile_passwords_id_key"));
+  EXPECT_EQ(RecordId(pk.id, S("password_entry_id")), S("profile_passwords_record_id"));
+  EXPECT_EQ(Hex(SealRecord(pk.enc, 1, S("profile_passwords_collection"), S("profile_passwords_record_id"), 1,
+                           H("password_record_body"), H("password_record_nonce"))),
+            S("password_record_envelope"));
+  const CollectionKeys pr = DeriveCollectionKeys(H("ark"), "profiles", 1);
+  EXPECT_EQ(Hex(pr.enc), S("profiles_enc_key"));
+  EXPECT_EQ(Hex(pr.id), S("profiles_id_key"));
+  EXPECT_EQ(RecordId(pr.id, sid), S("profiles_record_id"));
+  EXPECT_EQ(Hex(SealRecord(pr.enc, 1, "profiles", S("profiles_record_id"), 1, H("profile_record_body"),
+                           H("profile_record_nonce"))),
+            S("profile_record_envelope"));
+  api::PlainRecordHeader h;
+  ASSERT_TRUE(h.Decode(H("profile_record_body")));
+  EXPECT_EQ(h.hlc, N("profile_record_hlc"));
+  EXPECT_FALSE(h.deleted);
+}
