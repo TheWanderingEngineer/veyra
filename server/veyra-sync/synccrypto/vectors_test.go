@@ -125,6 +125,8 @@ func vectors(t *testing.T) map[string]string {
 	v["pairing_box_nonce"] = h(seq(0x50, 24))
 	v["pairing_sealed"] = h(SealPairingPayload(payload, arr32(boxPub), arr32(initPriv), seq(0x50, 24)))
 
+	accountVectors(t, v, ark, signPub, boxPub, challenge, rec)
+
 	// Padding buckets: len(inner) → bucket.
 	for _, n := range []int{0, 62, 63, 64, 127, 1000, 65535, 65536, 200000} {
 		v["bucket_"+itoa(n)] = itoa(BucketSize(n))
@@ -144,13 +146,26 @@ func TestVectors(t *testing.T) {
 	got := vectors(t)
 	path := filepath.Join("testdata", "vectors.json")
 	if *update {
-		// crypto_box_seal is randomized: keep one sealed value for the C++ side to open.
+		// crypto_box_seal is randomized: keep one sealed value for the C++ side to open (the existing one
+		// if there is one, so updates do not churn it).
 		got["sealed_to_device"] = hex.EncodeToString(SealToDevice(seq(0x00, 32), arr32(mustHex(got["device_box_pub"]))))
-		b, _ := json.MarshalIndent(got, "", "  ")
+		if raw, err := os.ReadFile(path); err == nil {
+			var old map[string]string
+			if json.Unmarshal(raw, &old) == nil && old["sealed_to_device"] != "" {
+				got["sealed_to_device"] = old["sealed_to_device"]
+			}
+		}
+		var buf bytes.Buffer
+		enc := json.NewEncoder(&buf)
+		enc.SetEscapeHTML(false) // keep "<type>_<sync id>" readable in the _doc_ entries
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(got); err != nil {
+			t.Fatal(err)
+		}
 		if err := os.MkdirAll("testdata", 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(path, append(b, '\n'), 0o644); err != nil {
+		if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		return

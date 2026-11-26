@@ -5,6 +5,7 @@ go 1.27
 require (
 	github.com/klauspost/compress v1.20.5
 	golang.org/x/crypto v0.59.0
+	golang.org/x/text v0.44.0
 	google.golang.org/protobuf v1.36.12
 	modernc.org/sqlite v1.63.0
 )

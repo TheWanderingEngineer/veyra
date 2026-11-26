@@ -5,6 +5,7 @@ low-level bindings, so the C++ client (libsodium) is known to agree before it is
     python3 verify_libsodium.py vectors.json        # needs PyNaCl (libsodium) only
 
 Run 2026-11-26 in a throwaway Alpine 3.20 container (py3-pynacl 1.5.0 with its libsodium): all 34 checks
+passed; with the round-11 account, vault and per-profile vectors (same container type): all 78 checks
 passed.
 """
 import hashlib
@@ -115,5 +116,112 @@ for k, want in v.items():
     if k.startswith("bucket_"):
         n = int(k[7:])
         check(k, len(b.sodium_pad(b"\0" * n, bucket(n))), int(want))
+
+# ---- Round 11: accounts with username and password, vault key, per-profile collections ----
+import re
+import unicodedata
+
+check("username", v["username_input"].encode("ascii").lower().decode(), v["username"])
+urx = re.compile(r"^[a-z0-9][a-z0-9._-]{2,31}$")
+check("username format", bool(urx.match(v["username"])), True)
+for k in ("username_invalid_1", "username_invalid_2", "username_invalid_3", "username_invalid_4"):
+    lowered = "".join(c.lower() if "A" <= c <= "Z" else c for c in v[k])
+    check(k, bool(urx.match(lowered)), False)
+
+pw = h(v["login_password_utf8"]).decode("utf-8")
+check("password nfc", unicodedata.normalize("NFC", pw).encode("utf-8"), h(v["login_password_nfc_utf8"]))
+
+
+def login(pw_utf8, salt):
+    lm = b.crypto_pwhash_alg(32, unicodedata.normalize("NFC", pw_utf8.decode("utf-8")).encode("utf-8"), salt,
+                             int(v["login_opslimit"]), int(v["login_memlimit"]), b.crypto_pwhash_ALG_ARGON2ID13)
+    lpk, lsk = b.crypto_sign_seed_keypair(kdf(lm, "veyra-sync/v1/login/auth"))
+    return lm, kdf(lm, "veyra-sync/v1/login/wrap"), kdf(lm, "veyra-sync/v1/login/auth"), lpk, lsk
+
+
+lm, lwk, lseed, lpk, lsk = login(h(v["login_password_utf8"]), h(v["login_salt"]))
+check("login master", lm, h(v["login_master"]))
+check("login wrap key", lwk, h(v["login_wrap_key"]))
+check("login auth seed", lseed, h(v["login_auth_seed"]))
+check("login auth pub", lpk, h(v["login_auth_pub"]))
+laad = b"veyra-sync/v1/login-wrap" + (1).to_bytes(4, "big")
+check("login wrap aad", laad, h(v["login_wrap_aad"]))
+lwn = h(v["login_wrap_nonce"])
+check("login wrapped ark", lwn + b.crypto_aead_xchacha20poly1305_ietf_encrypt(ark, laad, lwn, lwk), h(v["login_wrapped_ark"]))
+
+user = v["username"].encode()
+ch = h(v["auth_challenge"])
+lemsg = b"veyra-sync/v1/login-enroll" + lp(v["server_id"].encode()) + lp(user) + lp(ch) + lp(pk) + lp(boxpub)
+check("login enroll message", lemsg, h(v["login_enroll_message"]))
+check("login enroll signature", b.crypto_sign(lemsg, lsk)[:64], h(v["login_enroll_signature"]))
+remsg = b"veyra-sync/v1/recovery-enroll-username" + lp(v["server_id"].encode()) + lp(user) + lp(ch) + lp(pk) + lp(boxpub)
+check("recovery enroll username message", remsg, h(v["recovery_enroll_username_message"]))
+check("recovery enroll username signature", b.crypto_sign(remsg, ask)[:64], h(v["recovery_enroll_username_signature"]))
+
+lm2, lwk2, _, lpk2, _ = login(h(v["login2_password_utf8"]), h(v["login2_salt"]))
+check("login2 master", lm2, h(v["login2_master"]))
+check("login2 wrap key", lwk2, h(v["login2_wrap_key"]))
+check("login2 auth pub", lpk2, h(v["login2_auth_pub"]))
+lwn2 = h(v["login2_wrap_nonce"])
+check("login2 wrapped ark", lwn2 + b.crypto_aead_xchacha20poly1305_ietf_encrypt(ark, laad, lwn2, lwk2), h(v["login2_wrapped_ark"]))
+acc = v["account_id"].encode()
+sid_b = v["server_id"].encode()
+lcmsg = b"veyra-sync/v1/login-change" + lp(sid_b) + lp(acc) + lp(lpk2)
+check("login change message", lcmsg, h(v["login_change_message"]))
+check("login change signature", b.crypto_sign(lcmsg, lsk)[:64], h(v["login_change_signature"]))
+lrmsg = b"veyra-sync/v1/login-reset" + lp(sid_b) + lp(acc) + lp(lpk2)
+check("login reset message", lrmsg, h(v["login_reset_message"]))
+check("login reset signature", b.crypto_sign(lrmsg, ask)[:64], h(v["login_reset_signature"]))
+admsg = b"veyra-sync/v1/account-delete" + lp(sid_b) + lp(acc)
+check("account delete message", admsg, h(v["account_delete_message"]))
+check("account delete signature", b.crypto_sign(admsg, lsk)[:64], h(v["account_delete_signature"]))
+check("account delete recovery signature", b.crypto_sign(admsg, ask)[:64], h(v["account_delete_recovery_signature"]))
+
+vault = h(v["vault_key"])
+vwk = kdf(ark, "veyra-sync/v1/vault-wrap")
+check("vault wrap key", vwk, h(v["vault_wrap_key"]))
+vn = h(v["vault_wrap_nonce"])
+check("vault wrapped", vn + b.crypto_aead_xchacha20poly1305_ietf_encrypt(vault, b"veyra-sync/v1/vault-wrap" + (1).to_bytes(4, "big"), vn, vwk),
+      h(v["vault_wrapped"]))
+
+
+def ckeys(root, coll):
+    return (kdf(root, "veyra-sync/v1/collection/%s/epoch/1/enc" % coll), kdf(root, "veyra-sync/v1/collection/%s/epoch/1/id" % coll))
+
+
+def rid_of(idk, natural):
+    return base64.urlsafe_b64encode(gh(natural.encode(), 16, idk)).rstrip(b"=").decode()
+
+
+sid = v["profile_sync_id"]
+be, bi = ckeys(ark, "bookmarks_" + sid)
+check("profile bookmarks collection", v["profile_bookmarks_collection"], "bookmarks_" + sid)
+check("profile bookmarks enc", be, h(v["profile_bookmarks_enc_key"]))
+check("profile bookmarks id", bi, h(v["profile_bookmarks_id_key"]))
+check("profile bookmarks record id", rid_of(bi, "00000000-0000-4000-8000-000000000001"), v["profile_bookmarks_record_id"])
+check("profile history_deletes id", ckeys(ark, "history_deletes_" + sid)[1], h(v["profile_history_deletes_id_key"]))
+pe_, pi_ = ckeys(vault, "passwords_" + sid)
+check("profile passwords enc", pe_, h(v["profile_passwords_enc_key"]))
+check("profile passwords id", pi_, h(v["profile_passwords_id_key"]))
+check("profile passwords record id", rid_of(pi_, v["password_entry_id"]), v["profile_passwords_record_id"])
+pre, pri = ckeys(ark, "profiles")
+check("profiles enc", pre, h(v["profiles_enc_key"]))
+check("profiles id", pri, h(v["profiles_id_key"]))
+check("profiles record id", rid_of(pri, sid), v["profiles_record_id"])
+
+
+def envelope(enc, coll, rid, version, body, nonce):
+    inner = b"\x00" + body
+    padded = b.sodium_pad(inner, bucket(len(inner)))
+    aad = b"veyra-sync/v1/record" + b"\x01" + (1).to_bytes(4, "big") + lp(coll.encode()) + lp(rid.encode()) + version.to_bytes(8, "big")
+    return b"\x01" + (1).to_bytes(4, "big") + nonce + b.crypto_aead_xchacha20poly1305_ietf_encrypt(padded, aad, nonce, enc)
+
+
+check("profile record envelope", envelope(pre, "profiles", v["profiles_record_id"], 1, h(v["profile_record_body"]), h(v["profile_record_nonce"])),
+      h(v["profile_record_envelope"]))
+check("password record envelope", envelope(pe_, "passwords_" + sid, v["profile_passwords_record_id"], 1, h(v["password_record_body"]),
+                                           h(v["password_record_nonce"])), h(v["password_record_envelope"]))
+# The profile body carries field 17 (SyncProfile) of PlainRecord: tag (17 << 3 | 2) = 0x8a 0x01.
+check("profile body has field 17", b"\x8a\x01" in h(v["profile_record_body"]), True)
 
 print("libsodium: all %d checks passed" % ok)

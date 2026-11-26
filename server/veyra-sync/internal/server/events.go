@@ -106,6 +106,19 @@ func (h *hub) closeDevice(accountID, deviceID string) {
 	}
 }
 
+// closeAccount ends every stream of an account (account deleted).
+func (h *hub) closeAccount(accountID string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for s := range h.subs[accountID] {
+		select {
+		case s.ch <- event{name: "revoked", data: map[string]string{}}:
+		default:
+		}
+		s.close()
+	}
+}
+
 func (h *hub) count() int {
 	h.mu.Lock()
 	defer h.mu.Unlock()

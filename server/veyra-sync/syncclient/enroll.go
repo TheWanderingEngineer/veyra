@@ -24,6 +24,7 @@ var ModerateLimits = RecoveryLimits{Ops: synccrypto.RecoveryOpsLimit, Mem: syncc
 // Setup is what the first device must show the user (recovery kit, SYNC-029).
 type Setup struct {
 	RecoveryKey string
+	Username    string
 }
 
 func newBundle(ark []byte, epoch uint32, recoveryKey string, lim RecoveryLimits) (*pb.KeyBundle, error) {
@@ -107,20 +108,10 @@ func EnrollRecovery(ctx context.Context, base, accountID, recoveryKey, name, pla
 	if err := doRequest(ctx, hc, base, http.MethodPost, "/v1/enroll/recovery", req, &resp, nil); err != nil {
 		return nil, err
 	}
-	c := &Client{BaseURL: base, Keys: keys, ServerID: info.ServerId, AccountID: accountID, DeviceID: resp.DeviceId}
-	k, err := c.KeyBundle(ctx)
-	if err != nil {
-		return nil, err
-	}
-	ark, err := synccrypto.UnwrapKey(rk.WrapKey, k.Bundle.Recovery.WrappedArk, synccrypto.RecoveryWrapLabel, k.Bundle.Epoch)
-	if err != nil {
-		return nil, fmt.Errorf("cannot unwrap the account key: %w", err)
-	}
-	if !bytes.Equal(synccrypto.KeyCheck(ark), k.Bundle.KeyCheck) {
-		return nil, errors.New("key check mismatch after recovery")
-	}
-	c.ARK, c.Epoch = ark, k.Bundle.Epoch
-	if err := c.SetCert(ctx); err != nil {
+	c := &Client{BaseURL: base, Keys: keys, ServerID: info.ServerId, AccountID: accountID, DeviceID: resp.DeviceId, Username: resp.Username}
+	if err := c.loadKeys(ctx, func(b *pb.KeyBundle) ([]byte, error) {
+		return synccrypto.UnwrapKey(rk.WrapKey, b.Recovery.WrappedArk, synccrypto.RecoveryWrapLabel, b.Epoch)
+	}); err != nil {
 		return nil, err
 	}
 	return c, nil
@@ -208,7 +199,7 @@ func (in *Initiator) Approve(ctx context.Context) (string, error) {
 	if in.joiner == nil {
 		return "", errors.New("pairing: exchange first")
 	}
-	payload, err := proto.Marshal(&pb.PairingPayload{Ark: in.c.ARK, Epoch: in.c.Epoch, AccountId: in.c.AccountID, ServerId: in.c.ServerID})
+	payload, err := proto.Marshal(&pb.PairingPayload{Ark: in.c.ARK, Epoch: in.c.Epoch, AccountId: in.c.AccountID, ServerId: in.c.ServerID, VaultKey: in.c.VaultKey})
 	if err != nil {
 		return "", err
 	}
@@ -296,7 +287,7 @@ func (j *Joiner) Wait(ctx context.Context) (*Client, error) {
 	if pl.ServerId != j.ServerID || pl.AccountId != p.AccountId {
 		return nil, errors.New("pairing payload for another server or account")
 	}
-	c := &Client{BaseURL: j.base, Keys: j.keys, ServerID: j.ServerID, AccountID: pl.AccountId, DeviceID: p.DeviceId, ARK: pl.Ark, Epoch: pl.Epoch}
+	c := &Client{BaseURL: j.base, Keys: j.keys, ServerID: j.ServerID, AccountID: pl.AccountId, DeviceID: p.DeviceId, ARK: pl.Ark, Epoch: pl.Epoch, VaultKey: pl.VaultKey}
 	if err := c.CheckKey(ctx); err != nil {
 		return nil, err
 	}

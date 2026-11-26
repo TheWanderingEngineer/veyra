@@ -20,6 +20,7 @@ message PlainRecord {
     Setting setting = 14;
     SendTab send_tab = 15;
     PasswordEntry password = 16;
+    SyncProfile profile = 17;
   }
 }
 
@@ -132,14 +133,32 @@ message SendTab {
   string sender_device_id = 5;
 }
 
-// ---- passwords (P2, keys from the vault key) ----
+// ---- profiles (account-wide collection "profiles", natural ID = sync_id) ----
 
+// One synced browser profile of the account (SYNC_PROTOCOL §13). Per-profile collections are named
+// "<type>_<sync_id>". Delete = tombstone; other devices then unlink their local copy (keep the data,
+// stop syncing it).
+message SyncProfile {
+  string sync_id = 1;    // 8 characters [a-z2-7]
+  LwwString name = 2;
+  LwwString color = 3;   // e.g. "#4f7cff"
+  LwwString avatar = 4;  // avatar ID
+  LwwString order = 5;   // decimal number as text; sort by (order, sync_id)
+  int64 created_ms = 6;
+}
+
+// ---- passwords (keys from the vault key) ----
+
+// Collection "passwords_<sync id>", natural ID = entry_id. origin and username are fixed for the life of
+// an entry (editing either = delete this entry + add a new one); password and notes are per-field LWW.
 message PasswordEntry {
   string origin = 1;
   string username = 2;
   LwwString password = 3;
   LwwString notes = 4;
   repeated PasswordHistory history = 5;
+  string entry_id = 6;   // random, 16 bytes as 32 lowercase hex characters (the natural ID)
+  int64 created_ms = 7;
 }
 
 message PasswordHistory {

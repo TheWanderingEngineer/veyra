@@ -23,6 +23,7 @@ message Limits {
   uint64 account_quota_bytes = 6;
   uint32 access_token_ttl_seconds = 7;
   uint64 account_quota_records = 8;
+  uint32 max_collections = 9;  // collections per account (§11)
 }
 
 // GET /v1/info
@@ -31,6 +32,8 @@ message ServerInfo {
   repeated uint32 protocol_versions = 2;
   string server_version = 3;
   Limits limits = 4;
+  // Account registration (§7.0): "open", "token" (RegisterRequest.setup_token required) or "closed".
+  string registration = 5;
 }
 
 // What a device tells the server about itself at enrollment.
@@ -52,7 +55,7 @@ message Device {
   int64 last_seen_ms = 8;
   bool revoked = 9;
   int64 revoked_at_ms = 10;
-  string enrolled_via = 11;  // "setup_token", "pairing", "recovery"
+  string enrolled_via = 11;  // "setup_token", "register", "login", "pairing", "recovery"
   bool current = 12;         // the device making the request
 }
 
@@ -66,20 +69,27 @@ message SetCertRequest {
 
 // ---- Keys (SYNC_PROTOCOL §3.4) ----
 
+// A key slot that wraps the ARK under a key derived from a secret with Argon2id. Used for the recovery
+// key (KeyBundle.recovery) and for the account password (KeyBundle.login, §3.7); the labels and info
+// strings differ (§3.1).
 message RecoveryWrap {
   uint32 kdf = 1;  // 1 = Argon2id v1.3 (crypto_pwhash_ALG_ARGON2ID13)
   uint64 opslimit = 2;
   uint64 memlimit = 3;  // bytes
   bytes salt = 4;       // 16 bytes
-  bytes wrapped_ark = 5;  // nonce(24) || XChaCha20-Poly1305(ARK)
-  bytes auth_pub = 6;     // recovery auth Ed25519 public key
+  bytes wrapped_ark = 5;  // nonce(24) || XChaCha20-Poly1305(ARK), 72 bytes
+  bytes auth_pub = 6;     // auth Ed25519 public key of the slot (recovery or login auth key)
 }
 
 message KeyBundle {
   uint32 epoch = 1;
   RecoveryWrap recovery = 2;
   bytes key_check = 3;   // 16 bytes
-  bytes vault_wrap = 4;  // optional (passwords, P2)
+  bytes vault_wrap = 4;  // 72 bytes; required for accounts created by registration
+  // Password slot (§3.7): present for accounts created by registration (§7.0). The server reads kdf,
+  // limits, salt and auth_pub; a change of any of them needs PutKeysRequest.login_change_sig or
+  // recovery_change_sig (§7.6).
+  RecoveryWrap login = 5;
 }
 
 // The ARK of an epoch sealed to one device's box key (crypto_box_seal) after a rotation.
@@ -99,6 +109,12 @@ message PutKeysRequest {
   uint64 expected_version = 1;
   KeyBundle bundle = 2;
   repeated SealedKey sealed = 3;
+  // Needed only when bundle.login differs from the stored login slot (§7.6). One of:
+  // Ed25519(current login auth key, "veyra-sync/v1/login-change" || lp(server_id) || lp(account_id) ||
+  // lp(new login auth_pub)) ...
+  bytes login_change_sig = 4;
+  // ... or Ed25519(current recovery auth key, "veyra-sync/v1/login-reset" || same fields) (forgot password).
+  bytes recovery_change_sig = 5;
 }
 
 message PutKeysResponse {
@@ -117,6 +133,54 @@ message EnrollFirstRequest {
 message EnrollResponse {
   string account_id = 1;
   string device_id = 2;
+  string username = 3;  // set for accounts with a username (register, login, recovery by username)
+}
+
+// ---- Accounts with username and password (SYNC_PROTOCOL §7.0, §7.5, §7.6) ----
+
+// POST /v1/accounts/register
+message RegisterRequest {
+  string username = 1;  // [a-z0-9][a-z0-9._-]{2,31}, lowercased by the client
+  DeviceInfo device = 2;
+  KeyBundle bundle = 3;  // recovery, login, key_check and vault_wrap required
+  bytes cert = 4;        // the device's own certificate (32 bytes), required
+  string setup_token = 5;  // only when the server's registration mode is "token"
+}
+
+// GET /v1/login/params?username= (also GET /v1/recovery/params?username=, which answers RecoveryParams)
+message LoginParams {
+  uint32 kdf = 1;
+  uint64 opslimit = 2;
+  uint64 memlimit = 3;
+  bytes salt = 4;  // 16 bytes; deterministic fake salt for unknown usernames
+}
+
+// POST /v1/enroll/login/challenge → ChallengeResponse
+message LoginChallengeRequest {
+  string username = 1;
+}
+
+// POST /v1/enroll/login → EnrollResponse
+message EnrollLoginRequest {
+  string username = 1;
+  bytes challenge = 2;
+  DeviceInfo device = 3;
+  // Ed25519(login auth key, "veyra-sync/v1/login-enroll" || lp(server_id) || lp(username) ||
+  // lp(challenge) || lp(sign_pub) || lp(box_pub))
+  bytes signature = 4;
+}
+
+// DELETE /v1/account (bearer) → DeleteAccountResponse
+message DeleteAccountRequest {
+  // Ed25519(login auth key, "veyra-sync/v1/account-delete" || lp(server_id) || lp(account_id)).
+  bytes signature = 1;
+  // Alternative: the same message signed by the recovery auth key (accounts without a password slot,
+  // or a forgotten password). One of the two is required.
+  bytes recovery_signature = 2;
+}
+
+message DeleteAccountResponse {
+  string account_id = 1;
 }
 
 message ChallengeRequest {
@@ -138,6 +202,7 @@ message TokenResponse {
   string access_token = 1;
   int64 expires_at_ms = 2;
   string account_id = 3;
+  string username = 4;  // the account's username, empty for accounts without one (setup token)
 }
 
 message RecoveryParams {
@@ -147,15 +212,22 @@ message RecoveryParams {
   bytes salt = 4;
 }
 
+// Exactly one of account_id (recovery kit, §7.3) or username (§7.3, accounts with a username).
 message RecoveryChallengeRequest {
   string account_id = 1;
+  string username = 2;
 }
 
+// Exactly one of account_id or username. With account_id the signature is over
+// "veyra-sync/v1/recovery-enroll" || lp(server_id) || lp(account_id) || ...; with username over
+// "veyra-sync/v1/recovery-enroll-username" || lp(server_id) || lp(username) || lp(challenge) ||
+// lp(sign_pub) || lp(box_pub).
 message EnrollRecoveryRequest {
   string account_id = 1;
   bytes challenge = 2;
   DeviceInfo device = 3;
   bytes signature = 4;
+  string username = 5;
 }
 
 // ---- Pairing (SYNC_PROTOCOL §7.2) ----
