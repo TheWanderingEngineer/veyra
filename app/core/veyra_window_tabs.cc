@@ -390,12 +390,38 @@ void VeyraWindow::CloseTab(int id) {
   strip_.Remove(id);
   SyncTabOrder();
   if (tab->browser) {
-    // Runs unload handlers; DoClose/OnBeforeClose finish the job.
-    tab->browser->GetHost()->CloseBrowser(/*force_close=*/false);
+    // Runs unload handlers; OnBeforeClose finishes the job. Waits for a
+    // dropdown popup of the page to close first (2026-11-26 crash).
+    CloseTabBrowser(id, 0);
   } else if (tab->id != creating_tab_id_) {
     EraseTab(id);  // Never created (lazy or still queued).
   }
   PushState();
+}
+
+void VeyraWindow::CloseTabBrowser(int id, int waited_ms) {
+  Tab* tab = FindTabById(id);
+  // A window close (closing_) closes every browser itself (CanClose).
+  if (!tab || !tab->browser || closing_) return;
+  const CefWindowHandle handle = tab->browser->GetHost()->GetWindowHandle();
+  // CEF closes the tab's widget right after the page; a Chromium dropdown
+  // popup of the page (<datalist>, form suggestions) still fading out would
+  // then touch the freed widget (app/platform/tab_host.h). Usually there is
+  // none and the browser closes at once; otherwise the tab's window is
+  // hidden (the popup closes) and the close waits for it, at most
+  // kPagePopupWaitLimitMs.
+  if (waited_ms < platform::kPagePopupWaitLimitMs && platform::PagePopupsOpen(handle)) {
+    if (waited_ms == 0) platform::HideTabWindowForClose(handle);
+    CefPostDelayedTask(TID_UI,
+                       base::BindOnce(&VeyraWindow::CloseTabBrowser, CefRefPtr<VeyraWindow>(this),
+                                      id, waited_ms + platform::kPagePopupPollMs),
+                       platform::kPagePopupPollMs);
+    return;
+  }
+  if (waited_ms >= platform::kPagePopupWaitLimitMs) {
+    LOG(WARNING) << "Tab " << id << " closes with a page popup still open";
+  }
+  tab->browser->GetHost()->CloseBrowser(/*force_close=*/false);
 }
 
 void VeyraWindow::CloseTabs(const std::vector<int>& ids) {

@@ -40,6 +40,8 @@ target_compile_definitions(veyra_unit_tests PRIVATE
 if(OS_WINDOWS)
   # Console test runner (CEF's defaults target the GUI subsystem).
   set_target_properties(veyra_unit_tests PROPERTIES WIN32_EXECUTABLE FALSE)
+  # Win32-only, CEF-free: which page popups a tab's close waits for.
+  target_sources(veyra_unit_tests PRIVATE "${CMAKE_SOURCE_DIR}/app/platform/win/tab_close_guard_win.cc")
 endif()
 if(OS_MAC)
   # The audio device outputs (app/services/audio/coreaudio_output_mac.cc) are

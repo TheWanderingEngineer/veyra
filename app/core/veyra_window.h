@@ -588,6 +588,10 @@ class VeyraWindow : public CefWindowDelegate,
   // session restore and recently closed afterwards
   // (app/core/lasttab_selftest.cc; "LASTTABTEST" lines).
   void RunLastTabTestStep(int step);
+  // --veyra-popupclose-test[=unguarded] (Windows): closing a tab while its
+  // page's <datalist> / autofill popup is shown or fading out does not crash
+  // (app/core/popupclose_selftest.cc; "POPUPCLOSETEST" lines).
+  void RunPopupCloseTestStep(int step);
   // --veyra-extpopup-test: extension popup size, place, look and dismissal
   // (app/core/extension_popup_selftest.cc).
   void RunExtPopupTestStep(int step);
@@ -946,6 +950,15 @@ class VeyraWindow : public CefWindowDelegate,
   void StartNextTabCreation();
   void ActivateTab(int id);
   void CloseTab(int id);
+  // Closes tab |id|'s browser once no Chromium dropdown popup of the page is
+  // left (platform::PagePopupsOpen), polling; |waited_ms| so far.
+  void CloseTabBrowser(int id, int waited_ms);
+  // CanClose: true while the window close waits for such popups first
+  // (popup_close_wait_ / skip_popup_wait_once_); PollPopupsBeforeClose polls.
+  bool WaitForPagePopupsBeforeClose();
+  void PollPopupsBeforeClose(int waited_ms);
+  bool popup_close_wait_ = false;
+  bool skip_popup_wait_once_ = false;
   void Navigate(const std::string& text, bool force_search = false);
   void FocusAddressField();
   void FocusActiveTab();

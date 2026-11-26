@@ -325,6 +325,11 @@ void DestroyTabWindow(CefWindowHandle browser_window) {
   if (NSView* view = FindTabView(browser_window)) [view removeFromSuperview];
 }
 
+// Alloy-style tabs have no Chromium autofill popups (tab_host.h).
+bool PagePopupsOpen(CefWindowHandle) { return false; }
+
+void HideTabWindowForClose(CefWindowHandle) {}
+
 void SetWindowAppUserModelId(CefWindowHandle, const std::string&) {}
 
 bool KeyboardFocusIsWithin(CefWindowHandle window) {
