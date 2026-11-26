@@ -1590,6 +1590,21 @@ bool VeyraWindow::OnProcessMessageReceived(
     }
     return true;
   }
+  // Renderer-side feature code (Feature::OnFrameMessage), tabs only.
+  if (source_process == PID_RENDERER && frame &&
+      message->GetName().ToString().rfind("veyra.", 0) == 0) {
+    if (VeyraWindow* owner = MovedTabOwner(browser)) {
+      return owner->OnProcessMessageReceived(browser, frame, source_process, message);
+    }
+    Tab* tab = FindTabByBrowser(browser);
+    if (!tab || tab->closing) return true;
+    const TabInfo info = MakeTabInfo(*tab);
+    bool handled = false;
+    NotifyFeatures([&](Feature& f) {
+      if (!handled) handled = f.OnFrameMessage(info, frame, message);
+    });
+    return true;
+  }
   return router_->OnProcessMessageReceived(browser, frame, source_process,
                                            message);
 }

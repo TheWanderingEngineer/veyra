@@ -5,6 +5,7 @@
 
 #include "app/features/defaultbrowser/defaultbrowser.h"
 #include "app/features/feature.h"
+#include "app/features/passwords/password_renderer.h"
 #include "app/features/shields/shields_renderer.h"
 #include "app/services/diagnostics/log_files.h"
 #include "app/services/util/utf8_path.h"
@@ -463,6 +464,7 @@ void VeyraApp::OnContextCreated(CefRefPtr<CefBrowser> browser,
   }
   InstallShieldsRendererHooks(frame, context);  // PRIV-013, web frames only
   InstallTabAudioWatch(frame, context);         // TAB-005, web frames only
+  InstallPasswordWatch(frame, context);         // PWD-002, http(s) frames only
   // Only the internal UI origin gets the bridge function. The browser process
   // re-checks the origin of every query (SEC-006, SEC-009).
   if (renderer_router_ && frame->IsMain() &&
@@ -475,6 +477,7 @@ void VeyraApp::OnContextReleased(CefRefPtr<CefBrowser> browser,
                                  CefRefPtr<CefFrame> frame,
                                  CefRefPtr<CefV8Context> context) {
   ReleaseTabAudioWatch(frame, context);  // TAB-005
+  ReleasePasswordWatch(frame, context);  // PWD-002
   if (renderer_router_) {
     renderer_router_->OnContextReleased(browser, frame, context);
   }
@@ -484,6 +487,8 @@ bool VeyraApp::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
                                         CefRefPtr<CefFrame> frame,
                                         CefProcessId source_process,
                                         CefRefPtr<CefProcessMessage> message) {
+  // PWD-002: a login the user picked in Veyra's UI, for this frame only.
+  if (source_process == PID_BROWSER && HandlePasswordMessage(browser, frame, message)) return true;
   return renderer_router_ && renderer_router_->OnProcessMessageReceived(
                                  browser, frame, source_process, message);
 }

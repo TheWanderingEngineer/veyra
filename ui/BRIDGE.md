@@ -341,7 +341,20 @@ The message router processes queries from one frame in order, so the subscriptio
 - `veyra://settings/#profiles` scrolls to the Profiles section (rename, color, avatar, reorder, open, delete, add,
   startup picker switch). `veyra://profiles/` is the startup profile picker page (`ui/profiles.html`).
 
-## 9. Sync (SYNC-*)
+## 9. Passwords (PWD-002..PWD-006)
+
+- Contract: [`docs/bridge/passwords.md`](../docs/bridge/passwords.md) (`passwords.*` commands, `passwords.field` and
+  `passwords.changed` events; the renderer messages of the login form watch are listed there too).
+- Navigation row: the key button (`src/components/passwords/PasswordButton.svelte`, eager and tiny; the popover and
+  its logic are lazy chunks) shows for http(s) pages, with the number of saved logins for the page. On a
+  `passwords.field` event for the active tab with `field: "login"` and `accounts > 0` the account chooser opens
+  without taking focus; a click on a login sends `passwords.fill {tabId, id}`: only then does the browser read that
+  one password and send it to the frame whose login field was focused last. For a new-password field the popover
+  offers a generated password (`passwords.generate`, `copyGenerated`, `fillGenerated`). "Manage passwords" sends
+  `tabs.new {url: "veyra://settings/#passwords"}`.
+- The save / update question is the window's notice bar (native), not the sidebar.
+
+## 10. Sync (SYNC-*)
 
 - Contract: [`docs/bridge/sync.md`](../docs/bridge/sync.md) (`sync.*` commands, `sync.changed` and
   `sync.devicesChanged` events). One account per install: every profile's windows see the same account status;

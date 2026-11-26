@@ -8,8 +8,8 @@
 
 | Status | Rows |
 |---|---|
-| Planned | 234 |
-| In Progress | 281 |
+| Planned | 230 |
+| In Progress | 285 |
 | Implemented | 14 (PLT-001, Windows-only; SRV-001, 002, 005, 006, 007, 010–016, 018, Server-only) |
 | Tested | 0 |
 | Experimental · Blocked · Won't Do | 2 (Blocked: UI-030, OSW-006) |
@@ -315,7 +315,7 @@
 |---|---|---|---|---|---|---|
 | HIS-001 | P0 | Record visits in SQLite | In Progress | Win, Mac | tests/unit/history_store_test.cc; tests/unit/history_url_test.cc | Win: visits recorded to history.db on a DbWorker. Mac: not compiled |
 | HIS-002 | P0 | History page with search/delete | In Progress | Win, Mac | tests/unit/history_store_test.cc | Win: veyra://history/ grouped by day, search, delete entry/day/range/site. Mac: not compiled |
-| HIS-003 | P0 | Clear browsing data dialog | In Progress | Win, Mac | — | Win: settings dialog clears history (time range), cookies, cache; no downloads/autofill/passwords/site-settings categories |
+| HIS-003 | P0 | Clear browsing data dialog | In Progress | Win, Mac | — | Win: settings dialog clears history (time range), cookies, cache and saved passwords (unchecked by default; tombstones, so the deletion syncs); no downloads/autofill/site-settings categories |
 | HIS-004 | P0 | History retention and pruning | In Progress | Win, Mac | tests/unit/history_store_test.cc | Win: retention setting, pruning every 6 h. Mac: not compiled |
 | HIS-005 | P1 | Instant FTS5 history search | In Progress | Win, Mac | tests/unit/history_store_test.cc | Win: FTS5 search; 200k entries < 50 ms (PERF-021) not measured |
 | HIS-006 | P2 | Opt-in local page-content index | Planned | Win, Mac | — |  |
@@ -351,7 +351,7 @@
 | PRF-004 | P1 | Per-profile taskbar/Dock identity | In Progress | Win, Mac | — | Win: own AppUserModelID per non-Default profile; no icon badge. macOS Dock not built |
 | PRF-005 | P1 | Open link in another profile | Planned | Win, Mac | — |  |
 | PRF-006 | P1 | Guest window | Planned | Win, Mac | — |  |
-| PRF-007 | P1 | Delete profile with full removal | In Progress | Win, Mac | tests/unit/profiles_store_test.cc; --veyra-profile-test | Win: delete closes the windows and removes the directory (retried at next start); no keychain items yet |
+| PRF-007 | P1 | Delete profile with full removal | In Progress | Win, Mac | tests/unit/profiles_store_test.cc; --veyra-profile-test | Win: delete closes the windows and removes the directory (retried at next start); its OS keystore item (password vault key `passwords.vault.<dir>`) is deleted once the directory is gone (no test yet) |
 | PRF-008 | P2 | Per-site profile routing rules | Planned | Win, Mac | — |  |
 | PRF-009 | P3 | Container tabs | Planned | Win, Mac | — |  |
 
@@ -534,11 +534,11 @@
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
 | PWD-001 | P1 | Password manager extensions work | Planned | Win, Mac | — |  |
-| PWD-002 | P2 | Built-in password manager | Planned | Win, Mac | — |  |
-| PWD-003 | P2 | Keystore vault, OS re-auth | Planned | Win, Mac | — |  |
-| PWD-004 | P2 | Separate password sync keys | In Progress | Win, Mac | tests/unit/sync_protocol_crypto_test.cc | Sync side: passwords_<sync id> collections use keys from the vault key (wrapped by an ARK-derived key in the key bundle, delivered by pairing); the password manager owns the vault |
-| PWD-005 | P2 | CSV password import/export | Planned | Win, Mac | — |  |
-| PWD-006 | P2 | Password health checks | Planned | Win, Mac | — |  |
+| PWD-002 | P2 | Built-in password manager | In Progress | Win, Mac | tests/unit/passwords_{origin,form,vault}_test.cc; tests/passwords/passwords_e2e.ps1 (--veyra-passwords-test); ui/tests/passwords.test.mjs | Win (2026-11-26): `app/features/passwords/`, `docs/bridge/passwords.md`. Renderer watch captures submitted logins (submit, click, Enter, password field gone after XHR); save / update / never prompt in the notice bar after a successful sign-in (not when the next page is the login form again); fill only after a pick in the sidebar's key-button chooser, origin re-checked in the browser (exact, same-site shown with its host, never https into http, never cross-site frames); generator on new-password fields; Chromium's own manager switched off. Mac: not built |
+| PWD-003 | P2 | Keystore vault, OS re-auth | In Progress | Win, Mac | tests/unit/passwords_vault_test.cc; passwords_e2e.ps1 (no plaintext in passwords.db, keystore item) | Win: per-profile vault key in the OS keystore, fields sealed with XChaCha20-Poly1305 (AAD = id, field, origin, username), key check ("locked" for a copied profile); reveal / copy / edit / export behind the Windows credential prompt verified with LogonUser (60 s grace; skipped under the test switch, never shown by automated tests, not tried by hand yet); copied passwords cleared after 30 s and kept out of clipboard history. Mac: LocalAuthentication code written, not compiled |
+| PWD-004 | P2 | Separate password sync keys | In Progress | Win, Mac | tests/unit/passwords_vault_test.cc (store semantics); tests/unit/sync_protocol_crypto_test.cc; tests/sync/sync_e2e.ps1 | Password manager side: `PasswordSyncSource` implemented and registered per profile (GetAll with tombstones, ApplyFromSync without echo, local-change observer, opaque sync_meta, 32-hex entry IDs). Sync adapter and key hierarchy: app/features/sync. Sync side: passwords_<sync id> collections use keys from the vault key (wrapped by an ARK-derived key in the key bundle, delivered by pairing); the password manager owns the vault |
+| PWD-005 | P2 | CSV password import/export | In Progress | Win, Mac | tests/unit/passwords_csv_test.cc | Win: import through the OS file dialog (Chrome/Edge, Firefox, Bitwarden, 1Password, Safari, generic headers; a known login with another password is updated, the old one kept in its history); export (Chrome format) after re-auth and a warning, written by the browser to the chosen file. Dialogs not tried by hand yet |
+| PWD-006 | P2 | Password health checks | In Progress | Win, Mac | tests/unit/passwords_generator_test.cc | Weak (length, common passwords, estimated strength) and reused passwords in Settings → Passwords; no breach check (HIBP opt-in) yet |
 | PWD-007 | P1 | WebAuthn / passkeys | Planned | Win, Mac | — | macOS platform passkeys Experimental; see KNOWN_GAPS |
 | PWD-008 | P2 | Address autofill | Planned | Win, Mac | — |  |
 | PWD-009 | P3 | Payment card autofill | Planned | Win, Mac | — |  |

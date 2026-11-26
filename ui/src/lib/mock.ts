@@ -3,6 +3,7 @@
 // imported chunk; it is only loaded when `window.cefQuery` is undefined (never inside CEF).
 // Note: the URL-vs-search decision below only imitates the native side for demo purposes.
 import { mockProfiles, onMockProfilesChanged, profilesMock } from './profiles-mock';
+import { passwordsMock } from './passwordsMock';
 import { shieldsMock, shieldsSettings } from './shieldsMock';
 import { updateMock } from './updateMock';
 import type { CefQueryFn, CefQueryRequest, Extension, StateSnapshot, Tab, TabGroup } from './types';
@@ -471,6 +472,18 @@ export function createMockCefQuery(): CefQueryFn {
           );
         } catch (e) {
           req.onFailure((e as { code?: number }).code ?? 500, String(e));
+        }
+        return;
+      }
+      if (msg.cmd.startsWith('passwords.')) {
+        // Feature command with a JSON reply (docs/bridge/passwords.md); vault changes emit passwords.changed.
+        const active = tabs.find((t) => t.id === activeId);
+        const info = active ? { tabId: active.id, url: urlOf(active), private: isPrivate } : null;
+        try {
+          const onChange = () => emit({ event: 'passwords.changed', data: {} });
+          req.onSuccess(JSON.stringify(passwordsMock(msg.cmd, msg.args as Record<string, unknown>, info, onChange)));
+        } catch (e) {
+          req.onFailure((e as { code?: number }).code ?? 500, (e as Error).message);
         }
         return;
       }
