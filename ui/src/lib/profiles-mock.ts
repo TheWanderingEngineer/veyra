@@ -11,6 +11,8 @@ const profiles: Profile[] = [
 ];
 let nextId = 4;
 let pickerAtStartup = false;
+// macOS only in the real app (profiles.getKeepRunning); the mock shows the row everywhere.
+let keepRunning = false;
 const listeners = new Set<() => void>();
 
 /** Called after every change of the mock list (the sidebar mock then emits profiles.changed and a state). */
@@ -98,6 +100,13 @@ export function profilesMock(cmd: string, args: Record<string, unknown>, current
       profiles.splice(0, profiles.length, ...sorted);
       break;
     }
+    case 'profiles.getKeepRunning':
+      reply = { supported: true, enabled: keepRunning };
+      break;
+    case 'profiles.setKeepRunning':
+      if (typeof args.enabled !== 'boolean') throw fail(400, 'enabled must be a boolean');
+      keepRunning = args.enabled;
+      break;
     case 'profiles.setPickerAtStartup':
       if (typeof args.enabled !== 'boolean') throw fail(400, 'enabled must be a boolean');
       pickerAtStartup = args.enabled;

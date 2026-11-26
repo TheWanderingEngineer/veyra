@@ -41,12 +41,16 @@ bool SessionModel::TabClosed(const TabState& tab, bool window_closing,
                              int64_t now_ms) {
   Window* w = FindWindow(tab.window_id);
   if (!w) return false;
-  if (window_closing || w->closing) {
+  if (window_closing) {
     // The window decides in WindowClosed() (quit keeps it, close moves it to
     // recently closed); keep its tabs as they were.
     w->closing = true;
     return false;
   }
+  // A tab closed on its own leaves the window even when the window started
+  // closing before its browser was gone (the tabs closed one by one, the
+  // last one closing the window): the order of these events is up to the
+  // platform.
   auto it = std::find_if(w->tabs.begin(), w->tabs.end(),
                          [&](const Tab& t) { return t.tab_id == tab.tab_id; });
   if (it == w->tabs.end()) return false;
@@ -174,6 +178,37 @@ bool SessionModel::WindowClosed(int window_id, bool last_window,
     it->closing = false;  // Kept as it was: restored on the next start.
     return false;
   }
+  const bool has_pinned = std::any_of(it->tabs.begin(), it->tabs.end(),
+                                      [](const Tab& t) { return t.pinned; });
+  if (it->keep_pinned && has_pinned) {
+    auto target = std::find_if(windows_.begin(), windows_.end(), [&](const Window& w) {
+      return w.window_id != window_id && !w.closing;
+    });
+    if (target == windows_.end()) {
+      target = std::find_if(windows_.begin(), windows_.end(),
+                            [&](const Window& w) { return w.window_id != window_id; });
+    }
+    if (target == windows_.end()) {
+      // Nowhere to carry them: the window stays in the session as it was.
+      it->closing = false;
+      it->keep_pinned = false;
+      return false;
+    }
+    // The pinned tabs go after the other window's own pinned tabs (the real
+    // window does not list them, so StripChanged keeps them where they are).
+    auto pos = std::find_if(target->tabs.begin(), target->tabs.end(),
+                            [](const Tab& t) { return !t.pinned; });
+    std::vector<Tab> carried;
+    for (const Tab& t : it->tabs) {
+      if (t.pinned) carried.push_back(t);
+    }
+    target->tabs.insert(pos, carried.begin(), carried.end());
+    std::erase_if(it->tabs, [](const Tab& t) { return t.pinned; });
+    if (std::none_of(it->tabs.begin(), it->tabs.end(),
+                     [&](const Tab& t) { return t.tab_id == it->active_tab_id; })) {
+      it->active_tab_id = it->tabs.empty() ? 0 : it->tabs.front().tab_id;
+    }
+  }
   SavedWindow saved = ToSaved(*it);
   windows_.erase(it);
   if (HasMeaningfulTab(saved)) {
@@ -185,6 +220,10 @@ bool SessionModel::WindowClosed(int window_id, bool last_window,
     PushClosed(std::move(item));
   }
   return true;
+}
+
+void SessionModel::KeepPinnedTabs(int window_id) {
+  if (Window* w = FindWindow(window_id)) w->keep_pinned = true;
 }
 
 bool SessionModel::PlacementChanged(int window_id,

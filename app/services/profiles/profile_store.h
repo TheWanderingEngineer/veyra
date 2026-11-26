@@ -1,7 +1,8 @@
 // The process-wide list of browser profiles (PRF-001..003, PRF-007): id,
 // name, color, avatar, directory, order, created/last used, plus the few
-// process-wide profile settings (startup picker, profiles open at the last
-// exit, directories waiting to be deleted).
+// process-wide settings (startup picker, macOS "keep running without
+// windows", profiles open at the last exit, directories waiting to be
+// deleted).
 //
 // Storage: <root>/Veyra/profiles.db (SQLite on its own db::DbWorker, like
 // prefs). The list lives in memory (reads are free); every change rewrites
@@ -139,6 +140,12 @@ class ProfileStore {
   bool picker_at_startup() const { return picker_at_startup_; }
   void SetPickerAtStartup(bool enabled);
 
+  // macOS: the app keeps running (in the Dock, no window) after its last
+  // window closes, until Quit. Off by default: closing the last window quits
+  // Veyra on every platform. Ignored outside macOS (VeyraWindow::QuitIfIdle).
+  bool keep_running_without_windows() const { return keep_running_without_windows_; }
+  void SetKeepRunningWithoutWindows(bool enabled);
+
   // Profiles that had windows open when the app last stopped (or crashed).
   const std::vector<int64_t>& open_profiles() const { return open_profiles_; }
   void SetOpenProfiles(std::vector<int64_t> ids);
@@ -172,6 +179,7 @@ class ProfileStore {
   std::vector<Profile> profiles_;
   int64_t next_id_ = kDefaultProfileId + 1;
   bool picker_at_startup_ = false;
+  bool keep_running_without_windows_ = false;
   std::vector<int64_t> open_profiles_;
   std::vector<std::string> pending_deletions_;
   bool recovered_ = false;

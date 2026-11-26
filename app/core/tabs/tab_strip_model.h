@@ -154,6 +154,20 @@ class TabStripModel {
   // tab, else the first. |url_of| gives a tab's URL.
   std::vector<int> Duplicates(int keep_id, int active_id,
                               const std::function<std::string(int)>& url_of) const;
+  // True when closing |ids| leaves no tab. Unknown ids are ignored; false
+  // for an empty list or an empty strip.
+  bool LeavesNoTab(const std::vector<int>& ids) const;
+  // True when closing |ids| leaves only pinned tabs: |ids| closes at least
+  // one unpinned tab and no unpinned tab would remain, while pinned tabs do.
+  bool LeavesOnlyPinned(const std::vector<int>& ids) const;
+  // TAB-001: closing |ids| closes the window instead: no tab would remain,
+  // or the last unpinned tab goes and only pinned tabs would remain (they
+  // outlive the window in the session, PIN-002). Closing a pinned tab while
+  // unpinned tabs exist, or one of several pinned tabs of a window that has
+  // only pinned tabs, does not.
+  bool ClosingClosesWindow(const std::vector<int>& ids) const {
+    return LeavesNoTab(ids) || LeavesOnlyPinned(ids);
+  }
 
   // The closest tab outside |group_id| that is not hidden: first after the
   // group, then before it. 0 if there is none.

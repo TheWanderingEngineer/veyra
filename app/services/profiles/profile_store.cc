@@ -221,6 +221,7 @@ bool ProfileStore::Load(const std::string& db_path, int64_t now_ms) {
   open_profiles_.clear();
   pending_deletions_.clear();
   picker_at_startup_ = false;
+  keep_running_without_windows_ = false;
   recovered_ = false;
   unavailable_ = false;
   sync_state_.clear();
@@ -327,7 +328,9 @@ bool ProfileStore::ReadAll() {
     profiles_.push_back(std::move(p));
   }
   for (const auto& [key, value] : rows.meta) {
-    if (key == "picker_at_startup") {
+    if (key == "keep_running_without_windows") {
+      keep_running_without_windows_ = value == "1";
+    } else if (key == "picker_at_startup") {
       picker_at_startup_ = value == "1";
     } else if (key == "open_profiles") {
       open_profiles_ = SplitIds(value);
@@ -525,6 +528,12 @@ void ProfileStore::SetPickerAtStartup(bool enabled) {
   Persist();
 }
 
+void ProfileStore::SetKeepRunningWithoutWindows(bool enabled) {
+  if (keep_running_without_windows_ == enabled) return;
+  keep_running_without_windows_ = enabled;
+  Persist();
+}
+
 void ProfileStore::SetOpenProfiles(std::vector<int64_t> ids) {
   std::erase_if(ids, [this](int64_t id) { return !Find(id); });
   if (ids == open_profiles_) return;
@@ -585,6 +594,7 @@ void ProfileStore::NotifyObservers() {
 void ProfileStore::Persist() {
   if (!worker_) return;
   worker_->Post([profiles = profiles_, picker = picker_at_startup_,
+                 keep_running = keep_running_without_windows_,
                  open = JoinIds(open_profiles_), next = next_id_,
                  pending = pending_deletions_, sync_state = sync_state_](db::Database& db) {
     db::Transaction tx(db);
@@ -605,6 +615,7 @@ void ProfileStore::Persist() {
     if (auto s = db.Prepare("INSERT INTO meta (key, value) VALUES (?, ?)")) {
       const std::pair<const char*, std::string> meta[] = {
           {"picker_at_startup", picker ? "1" : "0"},
+          {"keep_running_without_windows", keep_running ? "1" : "0"},
           {"open_profiles", open},
           {"next_id", std::to_string(next)},
           {"sync_state", sync_state}};

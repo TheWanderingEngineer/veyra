@@ -375,6 +375,10 @@ class Feature {
   // profile is closed while others stay open): Shutdown() follows, and the
   // window belongs to the profile's saved session, not to "closed" windows.
   virtual void OnWindowClosed(int window_id, bool last_window) {}
+  // TAB-001 / PIN-002: sent before a normal window closes because its last
+  // unpinned tab was closed while pinned tabs remain. Those pinned tabs must
+  // outlive the window (the session keeps them for the next start).
+  virtual void OnWindowClosingKeepsPinnedTabs(int window_id) {}
   // A normal (not private) window was created, moved, resized, maximized,
   // restored or entered/left full screen (WIN-004). Sent once when the
   // window opens and then on every change (a drag sends many).

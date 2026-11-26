@@ -31,6 +31,7 @@
 #include "app/features/feature.h"
 #include "app/services/prefs/prefs.h"
 #include "app/services/profiles/profile_store.h"
+#include "include/base/cef_build.h"
 #include "include/cef_request_context.h"
 #include "include/wrapper/cef_message_router.h"
 
@@ -144,6 +145,18 @@ class ProfileHub {
   // normal windows is recorded as open at exit, and features are told.
   void OnQuitRequested();
   bool quitting() const { return quitting_; }
+
+  // macOS only ("Keep Veyra running when its last window closes", Settings >
+  // On startup; off by default): the app stays running without a window
+  // until Quit. Elsewhere always false: the last window closing quits.
+#if defined(OS_MAC)
+  static constexpr bool kKeepRunningSupported = true;
+#else
+  static constexpr bool kKeepRunningSupported = false;
+#endif
+  bool KeepRunningWithoutWindows() const {
+    return kKeepRunningSupported && store_.keep_running_without_windows();
+  }
 
   // Opens the profile: focuses its most recently active window, else loads
   // it and lets its features restore its windows (else one new tab page).

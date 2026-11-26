@@ -349,14 +349,31 @@ int VeyraWindow::NeighbourOf(int id, const std::set<int>& leaving) const {
   return 0;
 }
 
+void VeyraWindow::CloseWindowForLastTab(const std::vector<int>& closing_ids) {
+  if (!window_ || closing_) return;
+  // TAB-001, like Chrome: the tabs close with the window (window_closing),
+  // so the session keeps them: the profile's last window stays in the saved
+  // session (restored at the next start), any other window goes to recently
+  // closed. Pinned tabs left alone in the window do not keep it open; they
+  // outlive it in the session (PIN-002: reopened at the next start in every
+  // startup mode, also when this window goes to recently closed). The app
+  // quits after its last window (macOS: unless "Keep Veyra running").
+  if (!is_private_ && strip_.LeavesOnlyPinned(closing_ids)) {
+    NotifyFeatures([&](Feature& f) { f.OnWindowClosingKeepsPinnedTabs(window_id_); });
+  }
+  window_->Close();
+}
+
 void VeyraWindow::CloseTab(int id) {
   Tab* tab = FindTabById(id);
   if (!tab || tab->closing) return;
   int open_tabs = 0;
   for (const auto& t : tabs_) open_tabs += t->closing ? 0 : 1;
-  if (open_tabs <= 1) {
-    // Closing the last tab closes the window.
-    if (window_) window_->Close();
+  if (open_tabs <= 1 || strip_.ClosingClosesWindow({id})) {
+    // Closing the last tab, or the last unpinned tab while only pinned tabs
+    // remain, closes the window (TAB-001), on every path: Ctrl/Cmd+W, the
+    // row's X, middle click, the tab menu, tabs.close.
+    CloseWindowForLastTab({id});
     return;
   }
   {
@@ -383,6 +400,15 @@ void VeyraWindow::CloseTab(int id) {
 
 void VeyraWindow::CloseTabs(const std::vector<int>& ids) {
   if (ids.empty()) return;
+  if (strip_.ClosingClosesWindow(ids) && window_ && !closing_) {
+    // Every tab, or every unpinned tab, goes (e.g. "Delete group" on a
+    // window that is one group, "Close other tabs" on a pinned tab): the
+    // window closes as a whole, like closing its last tab, so it stays in
+    // the session (or in recently closed) with all of its tabs instead of
+    // leaving them one by one as closed tabs.
+    CloseWindowForLastTab(ids);
+    return;
+  }
   const std::set<int> leaving(ids.begin(), ids.end());
   if (leaving.count(active_tab_id_)) {
     // Before the hand-over (CloseTab tells the others).

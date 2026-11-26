@@ -394,6 +394,10 @@ void SessionFeature::OnWindowClosed(int window_id, bool last_window) {
   // On the last window, Shutdown() follows and writes the final snapshot.
 }
 
+void SessionFeature::OnWindowClosingKeepsPinnedTabs(int window_id) {
+  model_.KeepPinnedTabs(window_id);  // Applied in WindowClosed().
+}
+
 void SessionFeature::OnWindowPlacementChanged(int window_id,
                                               const WindowPlacement& p) {
   AfterChange(model_.PlacementChanged(

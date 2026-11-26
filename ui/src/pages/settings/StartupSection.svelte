@@ -1,11 +1,13 @@
 <script lang="ts">
   // On startup section of veyra://settings/#startup (SES-001..003): the new tab page, the last session or a list of
-  // pages. A lazy chunk (sections.ts). Contract: docs/bridge/session.md.
+  // pages. A lazy chunk (sections.ts). Contract: docs/bridge/session.md. macOS only: keep running after the last
+  // window closes (docs/bridge/profiles.md, profiles.getKeepRunning; hidden where it is not supported).
   import { onMount } from 'svelte';
   import type { SectionProps } from './sections';
-  import { api, type Startup, type StartupMode } from './api';
+  import { api, type KeepRunning, type Startup, type StartupMode } from './api';
   import StatePanel from '../../components/feedback/StatePanel.svelte';
   import Radio from '../../lib/controls/Radio.svelte';
+  import Switch from '../../lib/controls/Switch.svelte';
 
   let { say, show }: SectionProps = $props();
 
@@ -19,7 +21,27 @@
       (s) => ((startup = s), (failed = false)),
       () => (failed = true),
     );
-  onMount(() => void load());
+  // Not shown until the reply says it is supported (macOS); a failed read hides it as well.
+  let keepRunning: KeepRunning | null = $state(null);
+  onMount(() => {
+    void load();
+    api.keepRunning().then(
+      (k) => (keepRunning = k),
+      () => (keepRunning = null),
+    );
+  });
+
+  async function setKeepRunning(input: HTMLInputElement): Promise<void> {
+    if (!keepRunning) return;
+    const enabled = input.checked;
+    try {
+      await api.setKeepRunning(enabled);
+      keepRunning.enabled = enabled;
+    } catch (e) {
+      input.checked = !enabled;
+      say(`Could not change the setting: ${message(e)}`, true);
+    }
+  }
 
   const MODES: [StartupMode, string, string][] = [
     ['newtab', 'Open the new tab page', 'A fresh start every time.'],
@@ -107,5 +129,21 @@
     {:else}
       <div class="row"><StatePanel compact kind="loading" /></div>
     {/if}
+  </div>
+{/if}
+
+{#if keepRunning?.supported && show('startup-keep-running')}
+  {@const k = keepRunning}
+  <div class="card">
+    <div class="row" id="startup-keep-running">
+      <div class="text">
+        <label class="label" for="startup-keep-running-switch">Keep Veyra running when its last window closes</label>
+        <span class="hint">
+          Off: closing the last tab or window quits Veyra. On: Veyra stays in the Dock without a window, as Mac apps
+          usually do; click its icon to open a new window, and quit with Cmd+Q.
+        </span>
+      </div>
+      <Switch id="startup-keep-running-switch" checked={k.enabled} onchange={(e) => setKeepRunning(e.currentTarget)} />
+    </div>
   </div>
 {/if}

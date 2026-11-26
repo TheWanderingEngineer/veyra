@@ -129,6 +129,70 @@ TEST(SessionModel, QuittingKeepsTheLastWindow) {
   EXPECT_TRUE(m.quitting());
 }
 
+// TAB-001: the tabs are closed one by one and the last one closes the window,
+// before the earlier tabs' browsers are gone. Those are single closes (listed
+// as closed tabs, out of the session) in whatever order the platform reports
+// them; only the last tab stays with the window, restored at the next start.
+TEST(SessionModel, TabsClosedBeforeTheLastOneLeaveTheSessionInAnyOrder) {
+  SessionModel m;
+  m.TabCreated(Tab(1, 1, 0, "https://a.test/", true));
+  m.TabCreated(Tab(1, 2, 1, "https://b.test/"));
+  m.TabCreated(Tab(1, 3, 2, "https://c.test/"));
+  EXPECT_TRUE(m.TabClosed(Tab(1, 1, 0, "https://a.test/", false, "A"), false, 5));
+  EXPECT_FALSE(m.TabClosed(Tab(1, 3, 1, "https://c.test/", true), true, 5));  // With the window.
+  EXPECT_TRUE(m.TabClosed(Tab(1, 2, 0, "https://b.test/", false, "B"), false, 5));  // After it.
+  EXPECT_FALSE(m.WindowClosed(1, /*last_window=*/true, 5));
+  const SessionData s = m.Snapshot();
+  ASSERT_EQ(s.windows.size(), 1u);
+  EXPECT_EQ(Urls(s, 0), (std::vector<std::string>{"https://c.test/"}));
+  ASSERT_EQ(m.closed().size(), 2u);
+  EXPECT_EQ(m.closed()[0].primary().title, "B");
+  EXPECT_EQ(m.closed()[1].primary().title, "A");
+}
+
+// TAB-001 / PIN-002: a window closes because its last unpinned tab closed;
+// it is not the profile's last window, so it goes to recently closed, but its
+// pinned tabs stay in the session (carried after the other window's pinned
+// tabs) and come back at the next start.
+TEST(SessionModel, PinnedTabsOutliveAWindowClosedByItsLastUnpinnedTab) {
+  SessionModel m;
+  auto pinned = [](TabState t) { t.pinned = true; return t; };
+  m.TabCreated(Tab(1, 1, 0, "https://p1.test/", true));
+  m.TabCreated(Tab(1, 2, 1, "https://a.test/"));
+  m.StripChanged(1, {pinned(Tab(1, 1, 0, "https://p1.test/")), Tab(1, 2, 1, "https://a.test/", true)}, {});
+  m.TabCreated(Tab(2, 3, 0, "https://p2.test/"));
+  m.TabCreated(Tab(2, 4, 1, "https://b.test/", true, "B"));
+  m.StripChanged(2, {pinned(Tab(2, 3, 0, "https://p2.test/")), Tab(2, 4, 1, "https://b.test/", true, "B")}, {});
+  m.KeepPinnedTabs(2);
+  m.TabClosed(Tab(2, 3, 0, "https://p2.test/"), true, 9);
+  m.TabClosed(Tab(2, 4, 1, "https://b.test/"), true, 9);
+  EXPECT_TRUE(m.WindowClosed(2, /*last_window=*/false, 9));
+  SessionData s = m.Snapshot();
+  ASSERT_EQ(s.windows.size(), 1u);
+  EXPECT_EQ(Urls(s, 0), (std::vector<std::string>{"https://p1.test/", "https://p2.test/",
+                                                  "https://a.test/"}));
+  EXPECT_TRUE(s.windows[0].tabs[1].pinned);
+  // Recently closed keeps the rest of the window, not the pinned tab.
+  ASSERT_EQ(m.closed().size(), 1u);
+  EXPECT_EQ(m.closed().front().kind, ClosedKind::kWindow);
+  ASSERT_EQ(m.closed().front().window.tabs.size(), 1u);
+  EXPECT_EQ(m.closed().front().window.tabs[0].url, "https://b.test/");
+  // The real window 1 does not list the carried tab: it stays where it is.
+  m.StripChanged(1, {pinned(Tab(1, 1, 0, "https://p1.test/")), Tab(1, 2, 1, "https://a.test/", true)}, {});
+  EXPECT_EQ(Urls(m.Snapshot(), 0), (std::vector<std::string>{"https://p1.test/", "https://p2.test/",
+                                                             "https://a.test/"}));
+  // Without another window to carry them, the whole window stays.
+  SessionModel one;
+  one.TabCreated(Tab(5, 7, 0, "https://p.test/"));
+  one.TabCreated(Tab(5, 8, 1, "https://c.test/", true));
+  one.StripChanged(5, {pinned(Tab(5, 7, 0, "https://p.test/")), Tab(5, 8, 1, "https://c.test/", true)}, {});
+  one.KeepPinnedTabs(5);
+  one.TabClosed(Tab(5, 8, 1, "https://c.test/"), true, 1);
+  EXPECT_FALSE(one.WindowClosed(5, /*last_window=*/false, 1));
+  EXPECT_EQ(one.Snapshot().TabCount(), 2);
+  EXPECT_TRUE(one.closed().empty());
+}
+
 TEST(SessionModel, ClosingOneOfSeveralWindowsMovesItToRecentlyClosed) {
   SessionModel m;
   OpenTwoWindows(m);
