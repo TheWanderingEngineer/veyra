@@ -411,8 +411,8 @@ too, rotate the key (3.6).
    Failed attempts (sign in, and recovery by username) are limited per username (**10 per 15 minutes**) and
    per client address (**30 per 15 minutes**); beyond that the challenge and enroll calls answer 429
    `locked_out` with `Retry-After`. A successful sign-in clears the username's counter. (So someone on the
-   tailnet can block password sign-in for a username for 15 minutes; enrolled devices, pairing and the
-   recovery key keep working.)
+   tailnet can block password sign-in and recovery by username for 15 minutes; enrolled devices, pairing and
+   recovery by account ID from the recovery kit keep working.)
 5. Authenticate (8), `GET /v1/keys`, unwrap `login.wrapped_ark` with the login wrap key (AAD with the bundle's
    epoch), check `key_check`, unwrap `vault_wrap`, `PUT /v1/devices/self/cert`, then the first sync (12.4).
 
