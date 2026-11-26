@@ -18,6 +18,7 @@
   import { parseLookup } from './bookmarks/lookup';
   import { field } from './bookmarks/model';
   import { deleteGroupAsks, tabMenu, type FavoriteState, type TabAction } from './tabMenuModel';
+  import { parseTargets, type SendTarget } from './synctabs/model';
 
   let {
     kind,
@@ -50,7 +51,7 @@
   let menu: HTMLDivElement | undefined = $state();
   /** "groups": the "Add to group" list; "group": the group menu of |groupId|; "confirm": its "Delete group?";
    *  "rename": a pinned tile's name field (TAB-014; a row edits its name in place). */
-  let view = $state<'tab' | 'groups' | 'group' | 'confirm' | 'rename'>('tab');
+  let view = $state<'tab' | 'groups' | 'group' | 'confirm' | 'rename' | 'devices'>('tab');
   let groupId = $state(0);
   // The first view; again when TabList points an open menu at another tab or group.
   $effect.pre(() => {
@@ -122,6 +123,29 @@
     );
   });
 
+  // SYNC-012: the sync account's other devices, for "Send to device…" (null: unknown or none; never in private
+  // windows, docs/bridge/synctabs.md).
+  let targets = $state.raw<SendTarget[] | null>(null);
+  $effect(() => {
+    if (ui.private || kind !== 'tab') return;
+    call('synctabs.devices').then(
+      (reply) => {
+        const r = parseTargets(reply);
+        targets = r.signedIn && r.devices.length ? r.devices : null;
+      },
+      () => (targets = null),
+    );
+  });
+
+  async function sendTo(t: Tab, d: SendTarget) {
+    try {
+      await call('synctabs.send', { deviceId: d.id, tabId: t.id });
+      notify(`Sent to ${d.name}`);
+    } catch (e) {
+      failed('send the tab', e);
+    }
+  }
+
   const failed = (what: string, e: unknown) =>
     notify(`Could not ${what} (${e instanceof Error ? e.message : String(e)})`, { kind: 'error' });
 
@@ -165,15 +189,20 @@
       sleepOthers: () => send('tabs.sleepOthers', { id }),
       favorite: () => toggleFavorite(t),
       copyLink: () => copyLink(t.url),
+      sendToDevice: () => (view = 'devices'),
       close: () => send('tabs.close', { id }),
       closeOthers: () => send('tabs.closeOthers', { id }),
       closeBelow: () => send('tabs.closeBelow', { id }),
       closeDuplicates: () => send('tabs.closeDuplicates', { id }),
     };
     const others = ui.groups.filter((g) => g.id !== t.group).length;
-    return tabMenu(t, ui.tabs, others, favorite).map((e) =>
+    return tabMenu(t, ui.tabs, others, favorite, !!targets).map((e) =>
       e
-        ? { ...e, run: run[e.action], keep: e.action === 'newGroup' || e.action === 'addToGroup' || (e.action === 'rename' && (t.pinned || !onRename)) }
+        ? {
+            ...e,
+            run: run[e.action],
+            keep: e.action === 'newGroup' || e.action === 'addToGroup' || e.action === 'sendToDevice' || (e.action === 'rename' && (t.pinned || !onRename)),
+          }
         : null,
     );
   }
@@ -220,6 +249,12 @@
             null,
             { label: 'Back', run: back, keep: true },
           ]
+        : view === 'devices' && tab
+          ? [
+              ...(targets ?? []).map((d) => ({ label: d.name, run: () => sendTo(tab, d) })),
+              null,
+              { label: 'Back', run: back, keep: true },
+            ]
         : view === 'group' && group
           ? groupEntries(group)
           : view === 'confirm' && group
@@ -287,8 +322,8 @@
         break;
       case 'Escape':
         e.preventDefault();
-        if (view === 'groups' || view === 'confirm') {
-          view = view === 'groups' ? 'tab' : 'group';
+        if (view === 'groups' || view === 'confirm' || view === 'devices') {
+          view = view === 'confirm' ? 'group' : 'tab';
           return;
         }
         onClose(true);
@@ -334,6 +369,8 @@
     ? `Rename tab ${label(tab)}`
     : view === 'confirm'
     ? `Delete group ${group ? groupName(group) : ''}?`
+    : view === 'devices' && tab
+      ? `Send ${label(tab)} to device`
     : view === 'group'
       ? `Group ${group ? groupName(group) : ''}`
       : tab
@@ -374,7 +411,8 @@
   {:else if view === 'group'}
     <p class="wait">Creating group…</p>
   {/if}
-  {#each entries as entry, i (entry ? entry.label : `sep${i}`)}
+  <!-- Device names ("Send to device…") may repeat: there the position is part of the key. -->
+  {#each entries as entry, i (entry ? (view === 'devices' ? `${i}:${entry.label}` : entry.label) : `sep${i}`)}
     {#if entry}
       <button
         type="button"

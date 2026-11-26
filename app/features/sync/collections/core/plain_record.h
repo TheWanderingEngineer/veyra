@@ -140,6 +140,8 @@ struct SendTab {
   std::string title;             // 3
   int64_t sent_ms = 0;           // 4
   std::string sender_device_id;  // 5
+  std::string message_id;        // 6
+  std::string sender_profile;    // 7
   UnknownFields unknown;
   bool operator==(const SendTab&) const = default;
 };

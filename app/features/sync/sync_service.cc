@@ -45,6 +45,7 @@ void SyncService::Init() {
   engine_ = std::make_unique<Engine>(env_.get(), transport_.get(), std::move(config));
   engine_->AddObserver(this);
   engine_->SetProfilesAdapter(CreateProfilesAdapter());
+  engine_->AddAccountAdapter(CreateSendTabAdapter());
   engine_->Start();
 }
 

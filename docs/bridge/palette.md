@@ -27,6 +27,7 @@ command `palette.open`. The page URL carries what the first paint needs in its f
 | `history.search` | | | read only, as in `docs/bridge/history.md` (`#` prefix and plain queries; private windows see the profile's history, like Chrome's incognito omnibox) |
 | `session.recentlyClosed`, `session.reopen` | | | as in `docs/bridge/session.md` (`@` mode); empty / `403` for private windows |
 | `profiles.list`, `profiles.open`, `profiles.create` | | | as in `docs/bridge/profiles.md` ("Switch to profile", "New profile") |
+| `synctabs.devices`, `synctabs.send` | | | as in `docs/bridge/synctabs.md` ("Send tab to <device>" rows, SYNC-012; `synctabs.send {deviceId}` sends the opener's active tab; private windows: 403, no rows) |
 
 Nothing else: every other command answers `403` (feature command not allowed for host `palette`) or `404`. The page
 has no event subscription (`events.subscribe` is refused: it is short-lived and reloads its data when opened).

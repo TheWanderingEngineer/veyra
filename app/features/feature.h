@@ -139,6 +139,16 @@ enum class NavigationKind {
   kOther,
 };
 
+// A submenu a feature adds to a web page's context menu: the page menu (no
+// link, selection or editable field) or a link's menu, e.g. "Send page to
+// device" / "Send link to device" (SYNC-012). |run| gets the index of the
+// chosen item; it runs after the menu closed.
+struct PageMenu {
+  std::string label;               // "Send page to &device"
+  std::vector<std::string> items;  // At most 20 are shown.
+  std::function<void(size_t index)> run;
+};
+
 // One bridge call routed to a feature.
 struct BridgeRequest {
   std::string cmd;                         // e.g. "history.search"
@@ -288,6 +298,11 @@ class FeatureHost {
   virtual bool ShowNotice(const Notice& notice) { return false; }
   // Removes the notice with |id| from every window of the profile.
   virtual void HideNotice(const std::string& id) {}
+  // The id (TabInfo::window_id) of the profile's most recently active normal
+  // window, 0 if it has none. For things one window should show, e.g. a tab
+  // sent from another device (SYNC-012): the event names this window and
+  // only its sidebar shows it.
+  virtual int ActiveWindowId() const { return 0; }
   // SFX-001: a moment a UI sound may mark, reported by the feature where it
   // happens: "download" (a download finished), "error" (one failed),
   // "bookmark" (one was added). Every feature of the profile hears it
@@ -383,6 +398,15 @@ class Feature {
   // tells a private window). Called from a shortcut, the command palette or
   // the main menu. Return false for an unknown id.
   virtual bool RunCommand(std::string_view id, const TabInfo& active) {
+    return false;
+  }
+
+  // A context menu of |tab| is opening, for the page or (|link_url| not
+  // empty, an openable http(s)/ftp/file link) for a link: fill |menu| and
+  // return true to add a submenu (the first feature that does wins). Asked
+  // every time; answer from memory (no I/O). Never asked for private
+  // windows' tabs.
+  virtual bool PageContextMenu(const TabInfo& tab, const std::string& link_url, PageMenu* menu) {
     return false;
   }
 

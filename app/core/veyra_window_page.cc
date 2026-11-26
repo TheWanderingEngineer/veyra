@@ -198,6 +198,24 @@ void VeyraWindow::OnBeforeContextMenu(CefRefPtr<CefBrowser> browser,
     menu_profiles_.push_back({p.id, p.name});
   }
   input.profiles = menu_profiles_;
+  // A feature's submenu (SYNC-012 "Send page to device"); never for private
+  // windows.
+  menu_feature_run_ = nullptr;
+  if (tab && !is_private_) {
+    const TabInfo info = MakeTabInfo(*tab);
+    bool taken = false;
+    Features().ForEach([&](Feature& f) {
+      PageMenu pm;
+      if (taken || !f.PageContextMenu(info, input.has_link && input.link_openable ? link : std::string(), &pm) ||
+          pm.label.empty() || pm.items.empty()) {
+        return;
+      }
+      taken = true;
+      input.feature_menu_label = pm.label;
+      input.feature_menu_items = pm.items;
+      menu_feature_run_ = pm.run;
+    });
+  }
   if (tab) {
     auto it = dialog_guards_.find(tab->id);
     if (it != dialog_guards_.end()) {
@@ -304,6 +322,12 @@ bool VeyraWindow::OnContextMenuCommand(CefRefPtr<CefBrowser> browser,
       if (const int64_t profile_id =
               page_basics::ProfileForCommand(command_id, menu_profiles_)) {
         OpenUrlInProfile(params->GetLinkUrl().ToString(), profile_id);
+      } else if (const int k = page_basics::FeatureMenuIndex(command_id);
+                 k >= 0 && menu_feature_run_) {
+        // After the menu closed.
+        CefPostTask(TID_UI, base::BindOnce([](std::function<void(size_t)> run,
+                                              size_t index) { run(index); },
+                                           menu_feature_run_, static_cast<size_t>(k)));
       } else {
         handled = false;  // Chromium's own item.
       }

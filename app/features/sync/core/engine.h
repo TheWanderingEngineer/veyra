@@ -122,6 +122,9 @@ class Engine : public SyncClock {
   // ---- profiles and adapters ----
   // The profiles adapter (account-wide "profiles" collection), once per install.
   void SetProfilesAdapter(std::unique_ptr<CollectionAdapter> adapter);
+  // Another account-wide adapter (per_profile() false, e.g. "send_tab"): synced under its type name while
+  // signed in, like "profiles". One per type; a second one of the same type replaces the first.
+  void AddAccountAdapter(std::unique_ptr<CollectionAdapter> adapter);
   // A loaded profile's adapters. |sync_id| answers the profile's current sync ID ("" = none yet).
   void AttachProfile(const std::string& profile_dir,
                      std::vector<std::unique_ptr<CollectionAdapter>> adapters,
@@ -287,6 +290,7 @@ class Engine : public SyncClock {
   std::vector<LogEntry> log_;
 
   std::unique_ptr<CollectionAdapter> profiles_adapter_;
+  std::map<std::string, std::unique_ptr<CollectionAdapter>> account_adapters_;  // by type ("send_tab")
   std::map<std::string, ProfileEntry> profiles_;
   std::map<std::string, Slot> slots_;  // by wire name
   mutable std::map<std::string, CollectionKeys> keys_cache_;  // by wire name (current epoch)

@@ -13,6 +13,7 @@
     loadListing,
     PREFIXES,
     profileRows,
+    sendRows,
     rankRows,
     settingRows,
     shortcutGroups,
@@ -32,6 +33,8 @@
   let listing = $state.raw<Listing | null>(null);
   let closed = $state.raw<Row[]>([]);
   let profiles = $state.raw<Row[]>([]);
+  /** "Send tab to <device>" (SYNC-012). */
+  let sends = $state.raw<Row[]>([]);
   let remote = $state.raw<Row[]>([]);
   let status = $state('');
   let sel = $state(0);
@@ -48,7 +51,7 @@
     let out: Row[];
     switch (prefix) {
       case '>':
-        out = rankRows(commands, q);
+        out = rankRows([...commands, ...sends], q);
         break;
       case '@':
         out = rankRows([...tabRows(listing.tabs), ...closed], q);
@@ -66,7 +69,7 @@
       case '?':
         return [info('ai', 'Ask AI is not available yet', 'The AI assistant is not part of Veyra yet')];
       default:
-        out = q ? rankRows([...commands, ...tabRows(listing.tabs), ...settingRows(), ...profiles, ...remote], q) : rankRows(commands, '');
+        out = q ? rankRows([...commands, ...sends, ...tabRows(listing.tabs), ...settingRows(), ...profiles, ...remote], q) : rankRows(commands, '');
     }
     return out.length ? out : [info('none', q ? 'No results' : 'Nothing here yet')];
   });
@@ -106,6 +109,7 @@
     );
     void closedRows().then((r) => (closed = r));
     void profileRows().then((r) => (profiles = r));
+    if (!isPrivate) void sendRows().then((r) => (sends = r));
     // The window follows the content's height (the browser clamps it).
     let last = 0;
     const observer = new ResizeObserver(() => {

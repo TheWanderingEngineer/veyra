@@ -27,12 +27,17 @@
 #include "app/features/sync/collections/core/history_sync.h"
 #include "app/features/sync/collections/core/passwords_sync.h"
 #include "app/features/sync/collections/core/profiles_sync.h"
+#include "app/features/sync/collections/core/send_tab_sync.h"
 #include "app/features/sync/collections/core/settings_sync.h"
 #include "app/features/sync/collections/core/sync_meta_store.h"
 #include "app/features/sync/collections/core/tabs_sync.h"
+#include "app/features/sync/sync_service.h"
 #include "app/services/db/db_worker.h"
 #include "app/services/util/utf8_path.h"
 #include "include/base/cef_logging.h"
+#include "include/base/cef_callback.h"
+#include "include/cef_task.h"
+#include "include/wrapper/cef_closure_task.h"
 
 namespace veyra::sync {
 namespace {
@@ -44,10 +49,31 @@ AdapterEnv AppEnv() {
     using namespace std::chrono;
     return duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
   };
+  env.post_delayed = [](int64_t delay_ms, std::function<void()> task) {
+    CefPostDelayedTask(TID_UI, base::BindOnce([](std::function<void()> t) { t(); }, std::move(task)), delay_ms);
+  };
   return env;
 }
 
+// A SyncMetaStore on its own SQLite file (|path|), on a DbWorker the store's tasks keep alive.
+std::shared_ptr<SyncMetaStore> OpenMetaStore(const std::string& path, const AdapterEnv& env) {
+  auto worker = std::make_shared<db::DbWorker>(path, SyncMetaStore::Migrations(), [path](const std::string& error) {
+    LOG(ERROR) << "sync meta store: " << error;
+  });
+  return std::make_shared<SyncMetaStore>(
+      [worker](std::function<void(db::Database*)> task) {
+        db::DbWorker* w = worker.get();  // The tasks must not own the worker (it joins its thread).
+        w->Post([w, task = std::move(task)](db::Database& db) { task(w->healthy() ? &db : nullptr); });
+      },
+      env.post_ui);
+}
+
+// The name this device enrolled with ("Veyra on DESKTOP-1"), else the computer name.
 std::string DeviceName() {
+  if (Engine* engine = SyncService::Get().engine(); engine && engine->signed_in()) {
+    std::string name = engine->Status().device_name;
+    if (!name.empty()) return name;
+  }
 #if defined(_WIN32)
   if (const char* name = std::getenv("COMPUTERNAME"); name && *name) return name;
 #else
@@ -112,6 +138,22 @@ std::vector<std::unique_ptr<CollectionAdapter>> CreateProfileAdapters(FeatureHos
 
 std::unique_ptr<CollectionAdapter> CreateProfilesAdapter() {
   return CreateProfilesAdapterWith(std::make_shared<HubProfileListHost>(), AppEnv());
+}
+
+std::unique_ptr<CollectionAdapter> CreateSendTabAdapter() {
+  const AdapterEnv env = AppEnv();
+  const std::string root = ProfileHub::Get().root();
+  std::shared_ptr<SyncMetaStore> meta;
+  if (!root.empty()) {
+    std::error_code ec;
+    const std::filesystem::path dir = veyra::PathFromUtf8(root) / "Veyra";
+    std::filesystem::create_directories(dir, ec);
+    meta = OpenMetaStore(veyra::PathToUtf8(dir / "send_tab.db"), env);
+  } else {
+    // No user data root: received tabs are kept for this run only.
+    meta = OpenMetaStore(":memory:", env);
+  }
+  return std::make_unique<SendTabAdapter>(std::move(meta), env);
 }
 
 std::string SyncIdForProfileDir(const std::string& profile_dir) {

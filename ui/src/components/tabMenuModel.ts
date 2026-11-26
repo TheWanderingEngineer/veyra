@@ -6,6 +6,8 @@
 // groups, and the bulk "close" commands never close pinned tabs. So no "New tab below", no group entries and no
 // "Close other tabs / tabs below / duplicate tabs" there. Entries that would do nothing are disabled, not hidden,
 // so the menu keeps its shape. "Reset name" (TAB-014) is there only for a renamed tab, like "Remove from group".
+// "Send to device…" (SYNC-012) is there only while the sync account has another device (|canSend|), after "Copy
+// link"; disabled for pages that are not http(s).
 
 /** The group menu's "Delete group" (GRP-005) asks first when it would close more than this many tabs. */
 export const DELETE_ASK_ABOVE = 3;
@@ -31,6 +33,7 @@ export type TabAction =
   | 'sleepOthers'
   | 'favorite'
   | 'copyLink'
+  | 'sendToDevice'
   | 'close'
   | 'closeOthers'
   | 'closeBelow'
@@ -86,6 +89,7 @@ export function tabMenu(
   tabs: readonly MenuTab[],
   otherGroups: number,
   favorite: FavoriteState | null,
+  canSend = false,
 ): (TabMenuEntry | null)[] {
   const single = tabs.length < 2;
   const isFavorite = !!favorite?.ids.length;
@@ -104,6 +108,7 @@ export function tabMenu(
     // MEM-004: frees the tab's memory; it reloads when selected again.
     sleep: { action: 'sleep', label: 'Sleep tab', disabled: t.sleeping || single },
     copy: { action: 'copyLink', label: 'Copy link', disabled: !t.url },
+    send: { action: 'sendToDevice', label: 'Send to device…', disabled: !/^https?:\/\//i.test(t.url) },
     close: { action: 'close', label: 'Close' },
   } satisfies Record<string, TabMenuEntry>;
   // TAB-014: after "Rename tab…", only while the tab has a name.
@@ -122,6 +127,7 @@ export function tabMenu(
       null,
       fav,
       common.copy,
+      ...(canSend ? [common.send] : []),
       null,
       common.close,
     ];
@@ -148,6 +154,7 @@ export function tabMenu(
     null,
     fav,
     common.copy,
+    ...(canSend ? [common.send] : []),
     null,
     common.close,
     // The bulk closes never close pinned tabs (PIN-001).
