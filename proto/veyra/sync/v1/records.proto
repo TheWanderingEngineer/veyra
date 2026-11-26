@@ -84,6 +84,9 @@ message HistoryDeleteRule {
   int64 from_us = 4;  // inclusive (TIME_RANGE; also bounds URL/HOST when set)
   int64 to_us = 5;    // exclusive; 0 = no bound
   uint64 created_hlc = 6;
+  // The rule's natural ID (16 random bytes as 32 lowercase hex characters, like entry IDs). Rules
+  // written before this field existed have none; receivers identify those by content.
+  string rule_id = 7;
 }
 
 // ---- open tabs (owner-only) ----

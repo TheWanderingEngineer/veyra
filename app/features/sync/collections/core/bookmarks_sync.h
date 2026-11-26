@@ -23,7 +23,14 @@
 //    same URL (folders: same title) in the same parent path, which take the remote GUID instead of
 //    being duplicated; local nodes that matched nothing are uploaded by CollectAll;
 //  - separators and URLs Veyra cannot bookmark stay in the record (not shown locally);
-//  - tombstones are kept 120 days (SYNC_PROTOCOL 6).
+//  - tombstones are kept 120 days (SYNC_PROTOCOL 6). A live record for a GUID whose local node
+//    is in Recently deleted and was never shown from that record (the delete's tombstone expired
+//    everywhere and a device away > 120 days uploaded the node again) is shown like on the other
+//    devices; the trashed node gets a new GUID;
+//  - GUIDs the adapter assigns itself (restored nodes) come from NewBookmarkGuid (sync_util), which
+//    SeedIdsForTesting makes reproducible;
+//  - ApplyRemoteResult reports applied = false while bookmarks are unavailable (no access or no
+//    database); the engine then downloads the same records again later.
 
 #pragma once
 

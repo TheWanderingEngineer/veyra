@@ -133,6 +133,7 @@ class FakeServer : public Transport {
     uint64_t keys_version = 1;
     std::map<std::string, Dev> devices;
     std::map<std::string, Coll> colls;
+    std::map<std::string, api::SealedKey> sealed;  // by device ID
   };
 
   std::string server_id_ = "SSSSSSSSSSSSSSSSSSSSSS";
@@ -306,20 +307,40 @@ class FakeServer : public Transport {
       pb::Writer w;
       w.Varint(1, a.keys_version);
       w.Message(2, a.bundle.Encode());
+      auto sk = a.sealed.find(me.id);
+      if (sk != a.sealed.end() && sk->second.epoch == a.bundle.epoch) w.Message(3, sk->second.Encode());
       return Ok(w.Take());
     }
     if (m == "PUT" && p == "/v1/keys") {
       uint64_t expected = 0;
       api::KeyBundle nb;
       Bytes lsig, rsig;
+      std::vector<api::SealedKey> sealed;
       pb::Reader r(req.body);
       while (r.Next()) {
         if (r.field() == 1) expected = r.Varint();
         if (r.field() == 2) nb.Decode(r.Bytes());
+        if (r.field() == 3) {
+          api::SealedKey sk;
+          if (sk.Decode(r.Bytes())) sealed.push_back(sk);
+        }
         if (r.field() == 4) lsig = r.Bytes();
         if (r.field() == 5) rsig = r.Bytes();
       }
+      if (drop_put_keys_ == 2) {  // Lost before it reached the server.
+        drop_put_keys_ = 0;
+        return HttpResponse{0, {}, "connection reset"};
+      }
       if (expected != a.keys_version) return Err(409, "conflict");
+      // Server rules (7.6): the login slot must stay; a changed salt or auth key needs a signature
+      // (below); a re-wrapped ARK alone (rotation) does not.
+      if (a.bundle.has_login && !nb.has_login) return Err(400, "bad_request");
+      if (nb.login.salt != a.bundle.login.salt && nb.login.auth_pub == a.bundle.login.auth_pub) return Err(403, "forbidden");
+      for (const api::SealedKey& sk : sealed) {
+        auto d = a.devices.find(sk.device_id);
+        if (d != a.devices.end() && !d->second.revoked) a.sealed[sk.device_id] = sk;
+      }
+      ++put_keys_;
       if (nb.login.auth_pub != a.bundle.login.auth_pub) {
         const bool ok = Verify(a.bundle.login.auth_pub, LoginChangeMessage(server_id_, a.id, nb.login.auth_pub, false), lsig) ||
                         Verify(a.bundle.recovery.auth_pub, LoginChangeMessage(server_id_, a.id, nb.login.auth_pub, true), rsig);
@@ -327,6 +348,10 @@ class FakeServer : public Transport {
       }
       a.bundle = nb;
       ++a.keys_version;
+      if (drop_put_keys_ == 1) {  // Applied, but the answer is lost.
+        drop_put_keys_ = 0;
+        return HttpResponse{0, {}, "connection reset"};
+      }
       pb::Writer w;
       w.Varint(1, a.keys_version);
       return Ok(w.Take());
@@ -358,6 +383,7 @@ class FakeServer : public Transport {
       auto d = a.devices.find(id);
       if (d == a.devices.end()) return Err(404, "not_found");
       d->second.revoked = true;
+      a.sealed.erase(id);
       return Ok({});
     }
     if (m == "DELETE" && p == "/v1/account") {
@@ -386,6 +412,12 @@ class FakeServer : public Transport {
       const size_t slash = rest.find('/');
       const std::string name = rest.substr(0, slash);
       Coll& c = a.colls[name];
+      if (m == "DELETE" && slash == std::string::npos) {  // Reset (6): seq kept, purged_seq = seq.
+        c.recs.clear();
+        c.purged = c.seq;
+        ++resets_;
+        return Ok({});
+      }
       if (m == "GET" && rest.find("/changes?since=") != std::string::npos) {
         const uint64_t since = std::stoull(rest.substr(rest.find("since=") + 6));
         // Server 0.2.1: later pages of a full read carry the first page's purge horizon.
@@ -472,6 +504,9 @@ class FakeServer : public Transport {
 
  public:
   size_t page_ = 500;
+  int drop_put_keys_ = 0;  // 1: PUT /v1/keys applied, answer lost; 2: lost before applying
+  int put_keys_ = 0;
+  int resets_ = 0;
   bool legacy_410_ = false;  // a 0.2.0 server: ignores |purged| and answers 410 on every page
   int purged_params_ = 0;
 };
@@ -520,7 +555,7 @@ Parsed ParseRecord(const Bytes& b) {
 
 class FakeAdapter : public CollectionAdapter {
  public:
-  std::string type() const override { return "settings"; }
+  std::string type() const override { return type_; }
   void Start(SyncClock* clock, std::function<void(OutgoingRecord)> sink) override {
     clock_ = clock;
     sink_ = std::move(sink);
@@ -530,14 +565,19 @@ class FakeAdapter : public CollectionAdapter {
     sink_ = nullptr;
     ++stops;
   }
-  void ApplyRemote(std::vector<IncomingRecord> records, std::function<void(std::vector<OutgoingRecord>)> done) override {
+  void ApplyRemoteResult(std::vector<IncomingRecord> records, std::function<void(ApplyResult)> done) override {
+    if (unavailable) {  // The store is closed: nothing applied (collection_adapter.h).
+      ++refused;
+      done(ApplyResult{{}, false});
+      return;
+    }
     for (const IncomingRecord& in : records) {
       const Parsed p = ParseRecord(in.plain_record);
       auto it = items.find(p.key);
       if (it == items.end() || Wins(p, ParseRecord(it->second))) items[p.key] = in.plain_record;
       ++applied;
     }
-    done({});
+    done(ApplyResult{});
   }
   OutgoingRecord MergeConflict(const OutgoingRecord& local, const IncomingRecord& server) override {
     ++merges;
@@ -567,7 +607,9 @@ class FakeAdapter : public CollectionAdapter {
   static bool Wins(const Parsed& a, const Parsed& b) { return Hlc::Newer(a.hlc, a.device, b.hlc, b.device); }
 
   std::map<std::string, Bytes> items;
-  int starts = 0, stops = 0, applied = 0, merges = 0;
+  int starts = 0, stops = 0, applied = 0, merges = 0, refused = 0;
+  bool unavailable = false;
+  std::string type_ = "settings";
 
  private:
   SyncClock* clock_ = nullptr;
@@ -620,12 +662,13 @@ class DeviceEnv : public Env {
 
 struct Device {
   Device(FakeEnv* env, FakeServer* server, const std::string& db = ":memory:",
-         std::map<std::string, Bytes>* keystore = nullptr)
+         std::map<std::string, Bytes>* keystore = nullptr, const std::string& type = "settings")
       : keys(keystore ? keystore : &own_keys),
         denv(std::make_unique<DeviceEnv>(env, keys)),
         engine(std::make_unique<Engine>(denv.get(), server, TestConfig(db))),
         env_(env) {
     auto a = std::make_unique<FakeAdapter>();
+    a->type_ = type;
     adapter = a.get();
     std::vector<std::unique_ptr<CollectionAdapter>> v;
     v.push_back(std::move(a));
@@ -633,7 +676,7 @@ struct Device {
     engine->store_for_testing().Flush();
     env->RunFor(10);
     engine->AttachProfile("Default", std::move(v), [] { return std::string(kSyncId); });
-    engine->SetProfileSync("Default", true, {"settings"});
+    engine->SetProfileSync("Default", true, {type});
   }
   void Run(int64_t ms = 2000) {
     env_->RunFor(ms);
@@ -1040,4 +1083,334 @@ TEST(SyncEngine, AccountWideAdapterSyncsUnderItsTypeName) {
   EXPECT_TRUE(done);
   EXPECT_GE(st->stops, 1);
   EXPECT_TRUE(a.engine->Status().collections.empty());
+}
+
+// ------------------------------------------------------------------ key rotation (3.6, SYNC-027)
+
+namespace {
+
+std::string RegisterConfirmed(Device& d, const std::string& user) {
+  std::string why;
+  EXPECT_TRUE(d.engine->Register("http://fake:1/", user, kPassword, kPassword, &why)) << why;
+  d.Run();
+  const std::string key = d.engine->flow().recovery_key;
+  d.engine->ConfirmRecoveryKitSaved();
+  d.engine->DismissFlow();
+  return key;
+}
+
+void SignInDone(Device& d, const std::string& user) {
+  std::string why;
+  ASSERT_TRUE(d.engine->SignIn("http://fake:1/", user, kPassword, &why)) << why;
+  d.Run();
+  ASSERT_EQ(d.engine->flow().step, "done") << d.engine->flow().error;
+  d.engine->DismissFlow();
+}
+
+// Every record of |coll| is sealed under |epoch|.
+bool AllUnderEpoch(const FakeServer::Coll& coll, uint32_t epoch) {
+  for (const auto& [rid, r] : coll.recs) {
+    if (EnvelopeEpoch(r.payload) != epoch) return false;
+  }
+  return true;
+}
+
+}  // namespace
+
+// Covers: SYNC-027 (A removes C and rotates; B follows; C is locked out; new recovery kit; the login
+// slot is re-wrapped so the password still signs in; the vault key rotates with the ARK).
+TEST(SyncRotation, RemoveDeviceAndRotateThreeDevices) {
+  FakeEnv env;
+  FakeServer server(&env);
+  Device a(&env, &server), b(&env, &server), c(&env, &server);
+  const std::string old_kit = RegisterConfirmed(a, "rota");
+  a.adapter->Set("theme", "\"dark\"");
+  a.Run();
+  SignInDone(b, "rota");
+  SignInDone(c, "rota");
+  ASSERT_EQ(b.adapter->Get("theme"), "\"dark\"");
+  auto* acct = server.ByUsername("rota");
+  const api::KeyBundle before = acct->bundle;
+  const std::string c_id = c.engine->Status().device_id;
+
+  // Wrong password: refused after the derivation, nothing sent.
+  std::string why;
+  ASSERT_TRUE(a.engine->RotateKeys("not the password 9", c_id, &why)) << why;
+  a.Run();
+  EXPECT_EQ(a.engine->flow().error, "The password is wrong.");
+  EXPECT_EQ(acct->bundle.epoch, 1u);
+  EXPECT_EQ(server.put_keys_, 0);
+  a.engine->DismissFlow();
+  EXPECT_FALSE(a.engine->Status().rotation_pending);
+
+  ASSERT_TRUE(a.engine->RotateKeys(kPassword, c_id, &why)) << why;
+  a.Run();
+  ASSERT_EQ(a.engine->flow().step, "recovery_kit") << a.engine->flow().error;
+  const std::string new_kit = a.engine->flow().recovery_key;
+  EXPECT_NE(new_kit, old_kit);
+  EXPECT_NE(a.engine->flow().kit_text.find(new_kit), std::string::npos);
+  EXPECT_TRUE(a.engine->Status().recovery_kit_pending);
+  EXPECT_TRUE(a.engine->ConfirmRecoveryKitSaved());
+  EXPECT_EQ(a.engine->Status().epoch, 2u);
+  EXPECT_FALSE(a.engine->Status().rotation_pending);
+  // The bundle: epoch 2, new key check / recovery slot / vault wrap, login slot params unchanged.
+  EXPECT_EQ(acct->bundle.epoch, 2u);
+  EXPECT_NE(acct->bundle.key_check, before.key_check);
+  EXPECT_NE(acct->bundle.recovery.auth_pub, before.recovery.auth_pub);
+  EXPECT_NE(acct->bundle.vault_wrap, before.vault_wrap);
+  EXPECT_EQ(acct->bundle.login.auth_pub, before.login.auth_pub);
+  EXPECT_EQ(acct->bundle.login.salt, before.login.salt);
+  EXPECT_NE(acct->bundle.login.wrapped_ark, before.login.wrapped_ark);
+  // Sealed to A and B, never to the removed C.
+  EXPECT_TRUE(acct->devices[c_id].revoked);
+  EXPECT_EQ(acct->sealed.count(c_id), 0u);
+  EXPECT_EQ(acct->sealed.count(b.engine->Status().device_id), 1u);
+  EXPECT_EQ(acct->sealed.count(a.engine->Status().device_id), 1u);
+  // Every collection was reset and uploaded again under epoch 2.
+  EXPECT_GE(server.resets_, 1);
+  ASSERT_EQ(acct->colls[kWire].recs.size(), 1u);
+  EXPECT_TRUE(AllUnderEpoch(acct->colls[kWire], 2));
+
+  // B follows at its next key check (no event stream here: "Sync now").
+  b.adapter->Set("zoom", "120");  // made before B knows the new key (uploaded under epoch 1)
+  b.Run();
+  b.engine->SyncNow();
+  b.Run();
+  EXPECT_EQ(b.engine->Status().epoch, 2u);
+  EXPECT_EQ(b.engine->Status().state, "ok") << b.engine->Status().message;
+  a.engine->SyncNow();
+  a.Run();
+  EXPECT_EQ(a.adapter->Get("zoom"), "120");
+  EXPECT_EQ(b.adapter->Get("theme"), "\"dark\"");
+  // Both certificates are valid (B re-certified itself under the new ARK).
+  std::vector<DeviceView> list;
+  a.engine->ListDevices([&](const ApiError*, std::vector<DeviceView> d) { list = std::move(d); });
+  a.Run(100);
+  for (const DeviceView& v : list) {
+    if (!v.revoked) EXPECT_TRUE(v.verified) << v.device_id;
+  }
+  // C is locked out.
+  c.adapter->Set("x", "1");
+  c.Run();
+  EXPECT_FALSE(c.engine->signed_in());
+
+  // The old recovery key no longer works; the new one does, and the password still signs in.
+  Device d(&env, &server), e(&env, &server);
+  ASSERT_TRUE(d.engine->Recover("http://fake:1/", "rota", old_kit, &why));
+  d.Run();
+  EXPECT_EQ(d.engine->flow().step, "error");
+  d.engine->DismissFlow();
+  ASSERT_TRUE(d.engine->Recover("http://fake:1/", "rota", new_kit, &why)) << why;
+  d.Run();
+  EXPECT_EQ(d.engine->flow().step, "new_password") << d.engine->flow().error;
+  d.engine->CancelFlow();
+  d.Run();
+  EXPECT_EQ(d.adapter->Get("theme"), "\"dark\"");
+  SignInDone(e, "rota");
+  EXPECT_EQ(e.engine->Status().epoch, 2u);
+  EXPECT_EQ(e.adapter->Get("zoom"), "120");
+}
+
+// Covers: SYNC-027 crash safety: the PUT reached the server but its answer was lost (and the
+// browser restarted): the next key check finishes the rotation without the password.
+TEST(SyncRotation, AppliedButAnswerLostIsFinishedAfterRestart) {
+  const auto dir = std::filesystem::temp_directory_path() / "veyra_sync_rotation_test";
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir);
+  const std::string db = veyra::PathToUtf8(dir / "sync.db");
+  std::map<std::string, Bytes> keystore;
+  FakeEnv env;
+  FakeServer server(&env);
+  {
+    Device a(&env, &server, db, &keystore);
+    RegisterConfirmed(a, "crashy");
+    a.adapter->Set("k", "\"v\"");
+    a.Run();
+    server.drop_put_keys_ = 1;
+    std::string why;
+    ASSERT_TRUE(a.engine->RotateKeys(kPassword, "", &why)) << why;
+    a.Run(500);
+    EXPECT_EQ(a.engine->flow().step, "error");
+    EXPECT_EQ(server.ByUsername("crashy")->bundle.epoch, 2u);  // applied
+    EXPECT_TRUE(a.engine->Status().rotation_pending);
+    a.engine->Shutdown();
+  }
+  {
+    Device a(&env, &server, db, &keystore);
+    a.adapter->Seed("k", "\"v\"", 5);  // the fake adapter's store is in memory: the same local data
+    a.Run();
+    EXPECT_EQ(a.engine->Status().epoch, 2u);
+    EXPECT_FALSE(a.engine->Status().rotation_pending);
+    EXPECT_TRUE(a.engine->Status().recovery_kit_pending);  // the new kit still has to be saved
+    EXPECT_FALSE(a.engine->PendingKitText().empty());
+    auto& coll = server.ByUsername("crashy")->colls[kWire];
+    ASSERT_EQ(coll.recs.size(), 1u);
+    EXPECT_TRUE(AllUnderEpoch(coll, 2));
+    EXPECT_FALSE(keystore.count("sync.rotation"));
+    a.engine->Shutdown();
+  }
+  std::filesystem::remove_all(dir);
+}
+
+// Covers: SYNC-027: the PUT never reached the server: the prepared keys are dropped, the rotation
+// is reported as not finished, and running it again works.
+TEST(SyncRotation, LostBeforeTheServerIsRetried) {
+  FakeEnv env;
+  FakeServer server(&env);
+  Device a(&env, &server);
+  RegisterConfirmed(a, "lostkeys");
+  a.adapter->Set("k", "\"v\"");
+  a.Run();
+  server.drop_put_keys_ = 2;
+  std::string why;
+  ASSERT_TRUE(a.engine->RotateKeys(kPassword, "", &why)) << why;
+  a.Run(20000);  // The retry's key check finds the old epoch on the server.
+  EXPECT_EQ(server.ByUsername("lostkeys")->bundle.epoch, 1u);
+  EXPECT_EQ(a.engine->Status().epoch, 1u);
+  EXPECT_TRUE(a.engine->Status().rotation_pending);
+  EXPECT_FALSE(a.keys->count("sync.rotation"));
+  a.engine->DismissFlow();
+  ASSERT_TRUE(a.engine->RotateKeys(kPassword, "", &why)) << why;
+  a.Run();
+  EXPECT_EQ(a.engine->flow().step, "recovery_kit") << a.engine->flow().error;
+  EXPECT_EQ(a.engine->Status().epoch, 2u);
+  EXPECT_FALSE(a.engine->Status().rotation_pending);
+  EXPECT_TRUE(AllUnderEpoch(server.ByUsername("lostkeys")->colls[kWire], 2));
+}
+
+// ------------------------------------------------------------------ compression (3.2, SYNC-013)
+
+TEST(SyncEngine, LargeBodiesAreCompressedAndReadBack) {
+  FakeEnv env;
+  FakeServer server(&env);
+  Device a(&env, &server), b(&env, &server);
+  RegisterConfirmed(a, "zippy");
+  const std::string big = "\"" + std::string(4000, 'a') + "\"";
+  a.adapter->Set("big", big);
+  a.adapter->Set("small", "1");
+  a.Run();
+  auto& coll = server.ByUsername("zippy")->colls[kWire];
+  ASSERT_EQ(coll.recs.size(), 2u);
+  size_t largest = 0;
+  for (const auto& [rid, r] : coll.recs) largest = std::max(largest, r.payload.size());
+  // 4 KB of 'a' would need a 4096-byte bucket uncompressed; compressed it fits a small one.
+  EXPECT_LT(largest, 512u);
+  SignInDone(b, "zippy");
+  EXPECT_EQ(b.adapter->Get("big"), big);
+  EXPECT_EQ(b.adapter->Get("small"), "1");
+}
+
+// ------------------------------------------------------------------ store unavailable (SYNC-002)
+
+TEST(SyncEngine, StoreUnavailableKeepsLastSeqAndRetries) {
+  FakeEnv env;
+  FakeServer server(&env);
+  Device a(&env, &server), b(&env, &server);
+  RegisterConfirmed(a, "closedstore");
+  SignInDone(b, "closedstore");
+  b.adapter->unavailable = true;
+  const uint64_t before = b.engine->collection_for_testing(kWire)->last_seq;
+  a.adapter->Set("k", "\"v1\"");
+  a.Run();
+  b.engine->SyncNow();
+  b.Run(1000);
+  EXPECT_GE(b.adapter->refused, 1);
+  EXPECT_EQ(b.engine->collection_for_testing(kWire)->last_seq, before);
+  EXPECT_EQ(b.adapter->Get("k"), "");
+  bool noted = false;
+  for (const CollectionDiagnostics& d : b.engine->Internals().collections) noted = noted || !d.last_error.empty();
+  EXPECT_TRUE(noted);
+  b.adapter->unavailable = false;
+  b.Run(10000);  // backoff retry
+  EXPECT_EQ(b.adapter->Get("k"), "\"v1\"");
+  EXPECT_GT(b.engine->collection_for_testing(kWire)->last_seq, before);
+}
+
+// ------------------------------------------------------------------ metered networks (SYNC-014)
+
+TEST(SyncEngine, MeteredNetworkDefersHistoryUntilUnmetered) {
+  FakeEnv env;
+  FakeServer server(&env);
+  Device a(&env, &server, ":memory:", nullptr, "history");
+  RegisterConfirmed(a, "meter");
+  const std::string wire = std::string("history_") + kSyncId;
+  a.engine->SetNetworkMetered(true);
+  EXPECT_TRUE(a.engine->Status().on_metered);
+  a.adapter->Set("https://example.com/", "1");
+  a.Run();
+  EXPECT_EQ(a.engine->outbox_size_for_testing(), 1);
+  EXPECT_EQ(a.engine->Status().deferred, std::vector<std::string>{wire});
+  EXPECT_EQ(server.ByUsername("meter")->colls[wire].recs.size(), 0u);
+  // "Everything" also on metered networks: sent at once.
+  std::string why;
+  ASSERT_TRUE(a.engine->SetMeteredMode("all", &why));
+  a.Run();
+  EXPECT_EQ(a.engine->outbox_size_for_testing(), 0);
+  ASSERT_TRUE(a.engine->SetMeteredMode("except_history", &why));
+  EXPECT_FALSE(a.engine->SetMeteredMode("sometimes", &why));
+  a.adapter->Set("https://example.org/", "1");
+  a.Run();
+  EXPECT_EQ(a.engine->outbox_size_for_testing(), 1);
+  a.engine->SetNetworkMetered(false);
+  a.Run();
+  EXPECT_EQ(a.engine->outbox_size_for_testing(), 0);
+  EXPECT_EQ(server.ByUsername("meter")->colls[wire].recs.size(), 2u);
+  EXPECT_TRUE(a.engine->Status().deferred.empty());
+}
+
+TEST(SyncEngine, MeteredNetworkKeepsSettingsSyncingButNoneStopsAll) {
+  FakeEnv env;
+  FakeServer server(&env);
+  Device a(&env, &server);
+  RegisterConfirmed(a, "meter2");
+  a.engine->SetNetworkMetered(true);
+  a.adapter->Set("k", "1");
+  a.Run();
+  EXPECT_EQ(a.engine->outbox_size_for_testing(), 0);  // settings are not history
+  std::string why;
+  ASSERT_TRUE(a.engine->SetMeteredMode("none", &why));
+  a.adapter->Set("k", "2");
+  a.Run();
+  EXPECT_EQ(a.engine->outbox_size_for_testing(), 1);
+  ASSERT_TRUE(a.engine->SetMeteredMode("except_history", &why));
+  a.Run();
+  EXPECT_EQ(a.engine->outbox_size_for_testing(), 0);
+}
+
+// ------------------------------------------------------------------ diagnostics / reset (SYNC-010, SYNC-046)
+
+TEST(SyncEngine, InternalsAndResetCollection) {
+  FakeEnv env;
+  FakeServer server(&env);
+  Device a(&env, &server), b(&env, &server);
+  RegisterConfirmed(a, "resetter");
+  for (int i = 0; i < 3; ++i) a.adapter->Set("k" + std::to_string(i), "1");
+  a.Run();
+  SignInDone(b, "resetter");
+  const EngineInternals in = a.engine->Internals();
+  ASSERT_EQ(in.collections.size(), 1u);
+  EXPECT_EQ(in.collections[0].name, kWire);
+  EXPECT_EQ(in.collections[0].records, 3);
+  EXPECT_EQ(in.collections[0].pending, 0);
+  EXPECT_EQ(in.server_id, server.server_id_);
+  std::string why;
+  EXPECT_FALSE(a.engine->ResetCollection("bookmarks_zzzzzzzz", &why));
+  // B adds an item A never downloads before the reset.
+  b.adapter->Set("only-b", "1");
+  b.Run();
+  ASSERT_TRUE(a.engine->ResetCollection(kWire, &why)) << why;
+  a.Run();
+  auto& coll = server.ByUsername("resetter")->colls[kWire];
+  EXPECT_EQ(server.resets_, 1);
+  EXPECT_EQ(coll.recs.size(), 3u);  // A's copy
+  // B is behind the purge horizon: 410, full resync, its item goes back up.
+  b.adapter->Set("k0", "2");
+  b.Run();
+  b.engine->SyncNow();
+  b.Run();
+  a.engine->SyncNow();
+  a.Run();
+  EXPECT_EQ(coll.recs.size(), 4u);
+  EXPECT_EQ(a.adapter->Get("only-b"), "1");
+  EXPECT_EQ(a.engine->Status().state, "ok");
 }

@@ -67,11 +67,20 @@ Bytes Pad(const Bytes& inner);
 std::optional<Bytes> Unpad(const Bytes& padded);
 Bytes RecordAad(uint32_t epoch, std::string_view collection, std::string_view record_id,
                 uint64_t version);
-// Encrypts a serialized PlainRecord with compression 0 (this client never compresses; every client
-// decompresses). |nonce| empty = random (test vectors only pass one).
+// Encrypts a serialized PlainRecord with compression 0. |nonce| empty = random (test vectors only pass
+// one; they use compression 0 because zstd output may differ between implementations).
 Bytes SealRecord(const Bytes& enc_key, uint32_t epoch, std::string_view collection,
                  std::string_view record_id, uint64_t version, const Bytes& body,
                  const Bytes& nonce = {});
+// What the engine uploads (3.2): a body of kCompressMinBytes or more is zstd-compressed (compression 1)
+// when that makes it smaller, else sent as is. |compressed| (optional) tells which.
+inline constexpr size_t kCompressMinBytes = 512;
+inline constexpr int kZstdLevel = 3;
+Bytes SealRecordCompressed(const Bytes& enc_key, uint32_t epoch, std::string_view collection,
+                           std::string_view record_id, uint64_t version, const Bytes& body,
+                           bool* compressed = nullptr);
+// bytes -> one zstd frame (level kZstdLevel); exposed for tests.
+std::optional<Bytes> ZstdCompress(const Bytes& data);
 std::optional<uint32_t> EnvelopeEpoch(const Bytes& payload);
 // Decrypts and decompresses (zstd, at most 32 MiB of output). nullopt on any integrity failure.
 std::optional<Bytes> OpenRecord(const Bytes& enc_key, std::string_view collection,

@@ -11,6 +11,7 @@
 #include "app/features/sync/sync_service.h"
 #include "app/services/crypto/crypto.h"
 #include "app/services/util/utf8_path.h"
+#include "include/cef_parser.h"
 
 namespace veyra {
 namespace {
@@ -57,7 +58,13 @@ class SyncFeature : public Feature, public SyncService::Listener {
   }
 
   bool AllowCommandFromPage(std::string_view page_host, std::string_view cmd) const override {
-    return page_host == "settings" && cmd.substr(0, 5) == "sync.";
+    // veyra://sync-internals (SYNC-010): read-only diagnostics plus "Sync now" and "Reset".
+    if (page_host == "sync-internals") {
+      return cmd == "sync.status" || cmd == "sync.internals" || cmd == "sync.syncNow" ||
+             cmd == "sync.resetCollection" || cmd == "sync.exportDiagnostics" || cmd == "sync.devices";
+    }
+    return page_host == "settings" && cmd.substr(0, 5) == "sync." && cmd != "sync.internals" &&
+           cmd != "sync.resetCollection" && cmd != "sync.exportDiagnostics";
   }
 
   void HandleCommand(const BridgeRequest& request, BridgeCallback callback) override;
@@ -65,6 +72,9 @@ class SyncFeature : public Feature, public SyncService::Listener {
  private:
   CefRefPtr<CefDictionaryValue> Status();
   CefRefPtr<CefDictionaryValue> Diagnostics();
+  // veyra://sync-internals: everything the engine knows about its state, no record contents.
+  // |redacted| (the export): no server URL, IDs shortened, no username or device names.
+  CefRefPtr<CefDictionaryValue> Internals(bool redacted);
   // Replies the status, or 400/409 with |why| when |ok| is false.
   void Answer(BridgeCallback callback, bool ok, const std::string& why, int code = 409) {
     if (ok) {
@@ -100,6 +110,11 @@ CefRefPtr<CefDictionaryValue> SyncFeature::Status() {
   d->SetBool("recoveryKitPending", s.recovery_kit_pending);
   d->SetInt("pendingChanges", s.pending_changes);
   d->SetList("collections", StringList(s.collections));
+  d->SetDouble("epoch", static_cast<double>(s.epoch));
+  d->SetBool("rotationPending", s.rotation_pending);
+  d->SetString("meteredMode", s.metered_mode);
+  d->SetBool("onMetered", s.on_metered);
+  d->SetList("deferred", StringList(s.deferred));
 
   const sync::FlowState& f = e->flow();
   CefRefPtr<CefDictionaryValue> flow = CefDictionaryValue::Create();
@@ -170,6 +185,86 @@ CefRefPtr<CefDictionaryValue> SyncFeature::Diagnostics() {
   return d;
 }
 
+CefRefPtr<CefDictionaryValue> SyncFeature::Internals(bool redacted) {
+  CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
+  Engine* e = SyncService::Get().engine();
+  if (!e) return d;
+  const sync::EngineInternals in = e->Internals();
+  const sync::EngineStatus& s = in.status;
+  // The export keeps 4 characters of an ID: enough to tell devices apart in one report.
+  auto id = [redacted](const std::string& v) { return redacted && v.size() > 4 ? v.substr(0, 4) + "..." : v; };
+  CefRefPtr<CefDictionaryValue> acc = CefDictionaryValue::Create();
+  acc->SetString("state", s.state);
+  acc->SetString("message", s.message);
+  if (redacted) {
+    acc->SetString("server", s.server.rfind("https://", 0) == 0 ? "https://(redacted)" : s.server.empty() ? "" : "http://(redacted)");
+    acc->SetString("username", s.username.empty() ? "" : "(set)");
+    acc->SetString("deviceName", "");
+  } else {
+    acc->SetString("server", s.server);
+    acc->SetString("username", s.username);
+    acc->SetString("deviceName", s.device_name);
+  }
+  acc->SetString("serverId", id(in.server_id));
+  acc->SetString("accountId", id(s.account_id));
+  acc->SetString("deviceId", id(s.device_id));
+  acc->SetDouble("epoch", static_cast<double>(s.epoch));
+  acc->SetBool("rotationPending", s.rotation_pending);
+  acc->SetBool("recoveryKitPending", s.recovery_kit_pending);
+  acc->SetBool("rollbackWarning", s.rollback_warning);
+  acc->SetDouble("lastSync", static_cast<double>(s.last_sync_ms));
+  acc->SetDouble("lastError", static_cast<double>(s.last_error_ms));
+  d->SetDictionary("account", acc);
+
+  CefRefPtr<CefDictionaryValue> stream = CefDictionaryValue::Create();
+  stream->SetBool("connected", in.stream_connected);
+  stream->SetDouble("lastEventMs", static_cast<double>(in.last_event_ms));
+  stream->SetInt("reconnectDelayMs", in.reconnect_delay_ms);
+  stream->SetInt("pollDelayMs", in.poll_delay_ms);
+  d->SetDictionary("stream", stream);
+
+  CefRefPtr<CefDictionaryValue> net = CefDictionaryValue::Create();
+  net->SetBool("metered", s.on_metered);
+  net->SetString("mode", s.metered_mode);
+  d->SetDictionary("network", net);
+
+  CefRefPtr<CefListValue> colls = CefListValue::Create();
+  size_t i = 0;
+  for (const sync::CollectionDiagnostics& c : in.collections) {
+    CefRefPtr<CefDictionaryValue> cd = CefDictionaryValue::Create();
+    cd->SetString("name", c.name);
+    cd->SetString("type", c.type);
+    cd->SetDouble("lastSeq", static_cast<double>(c.last_seq));
+    cd->SetDouble("maxSeenSeq", static_cast<double>(c.max_seen_seq));
+    cd->SetInt("records", c.records);
+    cd->SetInt("pending", c.pending);
+    cd->SetInt("stuck", c.stuck);
+    cd->SetDouble("oldestPendingMs", static_cast<double>(c.oldest_pending_ms));
+    cd->SetBool("fullResync", c.full_resync);
+    cd->SetDouble("lastSync", static_cast<double>(c.last_sync_ms));
+    cd->SetBool("deferred", c.deferred);
+    cd->SetString("lastError", c.last_error);
+    cd->SetDouble("lastErrorMs", static_cast<double>(c.last_error_ms));
+    colls->SetDictionary(i++, cd);
+  }
+  d->SetList("collections", colls);
+
+  // Engine-written messages only (no record contents, URLs or titles; device names are not logged).
+  CefRefPtr<CefListValue> log = CefListValue::Create();
+  i = 0;
+  for (const sync::LogEntry& l : e->log()) {
+    if (i >= 300) break;
+    CefRefPtr<CefDictionaryValue> ld = CefDictionaryValue::Create();
+    ld->SetDouble("time", static_cast<double>(l.time_ms));
+    ld->SetString("kind", l.kind);
+    ld->SetString("collection", l.collection);
+    ld->SetString("message", l.message);
+    log->SetDictionary(i++, ld);
+  }
+  d->SetList("log", log);
+  return d;
+}
+
 void SyncFeature::HandleCommand(const BridgeRequest& request, BridgeCallback callback) {
   Engine* e = SyncService::Get().engine();
   const std::string& cmd = request.cmd;
@@ -188,6 +283,52 @@ void SyncFeature::HandleCommand(const BridgeRequest& request, BridgeCallback cal
     ReplyDictionary(callback, Status());
   } else if (cmd == "sync.diagnostics") {
     ReplyDictionary(callback, Diagnostics());
+  } else if (cmd == "sync.internals") {
+    ReplyDictionary(callback, Internals(false));
+  } else if (cmd == "sync.exportDiagnostics") {
+    // A redacted JSON report (veyra://sync-internals "Export diagnostics"), devices without names.
+    CefRefPtr<CefDictionaryValue> report = Internals(true);
+    e->ListDevices([callback, report](const sync::ApiError* err, std::vector<sync::DeviceView> devices) {
+      CefRefPtr<CefListValue> l = CefListValue::Create();
+      size_t i = 0;
+      for (const sync::DeviceView& v : devices) {
+        CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
+        d->SetString("id", v.device_id.size() > 4 ? v.device_id.substr(0, 4) + "..." : v.device_id);
+        d->SetString("platform", v.platform);
+        d->SetDouble("created", static_cast<double>(v.created_at_ms));
+        d->SetDouble("lastSeen", static_cast<double>(v.last_seen_ms));
+        d->SetBool("current", v.current);
+        d->SetBool("revoked", v.revoked);
+        d->SetBool("verified", v.verified);
+        d->SetString("enrolledVia", v.enrolled_via);
+        l->SetDictionary(i++, d);
+      }
+      report->SetList("devices", l);
+      if (err) report->SetString("devicesError", err->message);
+      report->SetString("format", "veyra-sync-diagnostics/1");
+      CefRefPtr<CefValue> v = CefValue::Create();
+      v->SetDictionary(report);
+      CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
+      out->SetString("json", CefWriteJSON(v, JSON_WRITER_PRETTY_PRINT).ToString());
+      out->SetString("filename", "veyra-sync-diagnostics.json");
+      ReplyDictionary(callback, out);
+    });
+  } else if (cmd == "sync.resetCollection") {
+    if (!Str(a, "name", &s1, 64)) return ReplyError(callback, 400, "expected {name}");
+    Answer(callback, e->ResetCollection(s1, &why), why);
+  } else if (cmd == "sync.openInternals") {
+    if (host_) host_->OpenUrl("veyra://sync-internals/", OpenDisposition::kForegroundTab);
+    ReplyOk(callback);
+  } else if (cmd == "sync.rotateKeys") {
+    if (!Str(a, "password", &s1)) return ReplyError(callback, 400, "expected {password, removeDeviceId?}");
+    if (a->GetType("removeDeviceId") == VTYPE_STRING) s2 = a->GetString("removeDeviceId").ToString();
+    if (s2.size() > 64) return ReplyError(callback, 400, "bad removeDeviceId");
+    const bool ok = e->RotateKeys(s1, s2, &why);
+    crypto::Wipe(s1);
+    Answer(callback, ok, why);
+  } else if (cmd == "sync.setMeteredMode") {
+    if (!Str(a, "mode", &s1, 32)) return ReplyError(callback, 400, "expected {mode}");
+    Answer(callback, e->SetMeteredMode(s1, &why), why, 400);
   } else if (cmd == "sync.syncNow") {
     e->SyncNow();
     ReplyDictionary(callback, Status());

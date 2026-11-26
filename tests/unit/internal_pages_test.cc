@@ -62,7 +62,7 @@ TEST(InternalPages, PaletteIsAnOverlayOnlyPage) {
   EXPECT_EQ(InternalPageFile("palette", "/settings.html"), "");
   EXPECT_TRUE(IsOverlayOnlyPage("palette"));
   for (std::string_view host : {"newtab", "history", "bookmarks", "settings", "downloads",
-                                "error", "profiles", "ui", ""}) {
+                                "error", "profiles", "sync-internals", "ui", ""}) {
     EXPECT_FALSE(IsOverlayOnlyPage(host)) << host;
   }
 }

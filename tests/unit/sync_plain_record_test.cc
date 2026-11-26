@@ -75,6 +75,44 @@ TEST(SyncPlainRecord, EncodesLikeProtobuf) {
   pb::PlainRecord neg;
   neg.history_delete.emplace().kind = -1;
   EXPECT_EQ(HexEncode(pb::EncodeToString(neg)), "620b08ffffffffffffffffff01");
+
+  // HistoryDeleteRule.rule_id = 7 (string): tag 0x3a.
+  pb::PlainRecord rid;
+  rid.history_delete.emplace().rule_id = "ab";
+  EXPECT_EQ(HexEncode(pb::EncodeToString(rid)), "62043a026162");
+}
+
+TEST(SyncPlainRecord, HistoryDeleteRuleIdIsOptional) {
+  // A rule from a client before rule_id existed (kind URL, url "u", created_hlc 5): no ID.
+  const std::string old_rule = Unhex("620708011201753005");
+  pb::PlainRecord r;
+  ASSERT_TRUE(pb::Decode(old_rule, &r));
+  ASSERT_TRUE(r.history_delete);
+  EXPECT_TRUE(r.history_delete->rule_id.empty());
+  EXPECT_TRUE(r.history_delete->unknown.empty());
+  EXPECT_EQ(pb::EncodeToString(r), old_rule);
+  // A new rule: the ID round-trips, after the older fields and before unknown ones.
+  r.history_delete->rule_id = "00112233445566778899aabbccddeeff";
+  r.history_delete->unknown = std::string("\x40\x01", 2);  // field 8, varint 1 (a newer client)
+  pb::PlainRecord back;
+  ASSERT_TRUE(pb::Decode(pb::EncodeToString(r), &back));
+  EXPECT_EQ(back, r);
+  EXPECT_EQ(back.history_delete->rule_id, "00112233445566778899aabbccddeeff");
+  EXPECT_TRUE(IsHexId(back.history_delete->rule_id));
+  EXPECT_FALSE(IsHexId("00112233445566778899AABBCCDDEEFF"));
+  EXPECT_FALSE(IsHexId("0011"));
+}
+
+TEST(SyncUtil, BookmarkGuidsAreSeededV4Uuids) {
+  SeedIdsForTesting(99);
+  const std::string a = NewBookmarkGuid();
+  SeedIdsForTesting(99);
+  EXPECT_EQ(NewBookmarkGuid(), a);
+  ASSERT_EQ(a.size(), 36u);
+  EXPECT_EQ(a[8], '-');
+  EXPECT_EQ(a[14], '4');
+  EXPECT_NE(std::string("89ab").find(a[19]), std::string::npos) << a;
+  EXPECT_NE(NewBookmarkGuid(), a);
 }
 
 TEST(SyncPlainRecord, RoundTripsEveryBody) {
@@ -101,6 +139,7 @@ TEST(SyncPlainRecord, RoundTripsEveryBody) {
     d.from_us = -5;
     d.to_us = 99;
     d.created_hlc = 77;
+    d.rule_id = "0f0e0d0c0b0a09080706050403020100";
     records.push_back(r);
   }
   {

@@ -18,6 +18,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace veyra {
@@ -54,6 +55,17 @@ struct IncomingRecord {
   bool server_deleted = false;
 };
 
+// What ApplyRemoteResult reports.
+struct ApplyResult {
+  // The records whose merged result differs from the server's copy (to upload).
+  std::vector<OutgoingRecord> upload;
+  // False: the adapter could not apply the records because its store is unavailable (not loaded
+  // yet, closed, a database error). The engine then neither advances the collection's last_seq nor
+  // records the server versions of these records, ignores |upload|, and downloads the same records
+  // again after a backoff. Records that only failed to parse are not a failure (they are skipped).
+  bool applied = true;
+};
+
 class CollectionAdapter {
  public:
   virtual ~CollectionAdapter() = default;
@@ -71,8 +83,21 @@ class CollectionAdapter {
   // Apply downloaded records (in sequence order) to local state, merging with local changes.
   // |done| gets the records whose merged result differs from the server's copy (to upload).
   // Bodies that do not parse are skipped (the adapter logs them).
+  // Adapters override ApplyRemote or ApplyRemoteResult (at least one: each default calls the other).
   virtual void ApplyRemote(std::vector<IncomingRecord> records,
-                           std::function<void(std::vector<OutgoingRecord>)> done) = 0;
+                           std::function<void(std::vector<OutgoingRecord>)> done) {
+    ApplyRemoteResult(std::move(records), [done = std::move(done)](ApplyResult r) {
+      done(r.applied ? std::move(r.upload) : std::vector<OutgoingRecord>{});
+    });
+  }
+  // The same, able to report "store unavailable" (ApplyResult::applied = false). The engine calls
+  // this one; the default forwards to ApplyRemote (always applied).
+  virtual void ApplyRemoteResult(std::vector<IncomingRecord> records,
+                                 std::function<void(ApplyResult)> done) {
+    ApplyRemote(std::move(records), [done = std::move(done)](std::vector<OutgoingRecord> up) {
+      done(ApplyResult{std::move(up), true});
+    });
+  }
 
   // After a CONFLICT (section 5): merge a pending local record with the server's current copy and
   // return what to upload instead. Pure and synchronous (must not touch local stores; the engine

@@ -13,8 +13,21 @@
     describedby?: string;
     /** A failed Generate, for the form's message line. */
     onerror?: (message: string) => void;
+    /** Shows the Generate button (off for fields that ask for an existing password, such as the sync dialogs). */
+    generate?: boolean;
+    autocomplete?: 'new-password' | 'current-password';
   }
-  let { value, oninput, id, placeholder = '', required = false, describedby, onerror }: Props = $props();
+  let {
+    value,
+    oninput,
+    id,
+    placeholder = '',
+    required = false,
+    describedby,
+    onerror,
+    generate: canGenerate = true,
+    autocomplete = 'new-password',
+  }: Props = $props();
 
   let visible = $state(false);
   let busy = $state(false);
@@ -44,13 +57,13 @@
     {required}
     aria-describedby={describedby}
     spellcheck="false"
-    autocomplete="new-password"
+    {autocomplete}
     autocapitalize="off"
   />
   <button class="link-button" type="button" aria-pressed={visible} aria-controls={id} onclick={() => (visible = !visible)}>
     {visible ? 'Hide' : 'Show'}
   </button>
-  <button class="button" type="button" disabled={busy} onclick={generate}>Generate</button>
+  {#if canGenerate}<button class="button" type="button" disabled={busy} onclick={generate}>Generate</button>{/if}
 </div>
 
 <style>

@@ -65,12 +65,44 @@ struct EngineStatus {
   bool recovery_kit_pending = false;
   int pending_changes = 0;  // outbox entries
   std::vector<std::string> collections;  // active wire collections
+  uint32_t epoch = 0;              // key epoch (3.6)
+  bool rotation_pending = false;   // a key rotation started here is not finished (3.6)
+  std::string metered_mode = "except_history";  // "all" | "except_history" | "none" (SYNC-014)
+  bool on_metered = false;         // the OS reports a metered network now
+  std::vector<std::string> deferred;  // wire collections waiting for an unmetered network
+};
+
+// One collection in veyra://sync-internals (SYNC-010). No record contents.
+struct CollectionDiagnostics {
+  std::string name;  // wire name
+  std::string type;
+  uint64_t last_seq = 0;
+  uint64_t max_seen_seq = 0;
+  int records = 0;        // records whose server version this device knows
+  int pending = 0;        // outbox entries
+  int stuck = 0;          // outbox entries backed off after 5 conflicts in a row
+  int64_t oldest_pending_ms = 0;
+  bool full_resync = false;
+  int64_t last_sync_ms = 0;
+  bool deferred = false;  // metered network
+  std::string last_error;
+  int64_t last_error_ms = 0;
+};
+
+struct EngineInternals {
+  EngineStatus status;
+  std::string server_id;
+  bool stream_connected = false;
+  int64_t last_event_ms = 0;   // last data on the event stream
+  int reconnect_delay_ms = 0;  // current stream backoff
+  int poll_delay_ms = 0;       // polling interval while the stream is down
+  std::vector<CollectionDiagnostics> collections;
 };
 
 // A running account flow (one at a time) for the dialogs.
 struct FlowState {
   // "" (none) | "register" | "signin" | "recover" | "change_password" | "pair_show" | "pair_join" |
-  // "delete" | "signout"
+  // "delete" | "signout" | "rotate"
   std::string kind;
   // "working" | "deriving" (Argon2id) | "recovery_kit" | "new_password" | "show_code" | "compare"
   // | "waiting" | "done" | "error"
@@ -171,6 +203,27 @@ class Engine : public SyncClock {
   void SignOut(std::function<void(const ApiError*)> done);
   bool DeleteAccount(const std::string& password, std::string* why);
 
+  // ---- key rotation (3.6, SYNC-027; engine_rotation.cc) ----
+  // New ARK and vault key, epoch + 1, new recovery key (flow "rotate" ends in step "recovery_kit"),
+  // the login slot re-wrapped (|password| checks against it; "" for accounts without a username),
+  // sealed to every other verified device, every collection reset and uploaded again. With
+  // |remove_device_id| that device is removed first. Also finishes an interrupted rotation
+  // (rotation_pending()); a rotation whose key bundle was already written needs no password.
+  bool RotateKeys(const std::string& password, const std::string& remove_device_id, std::string* why);
+  bool rotation_pending() const { return !rotation_state_.empty() || rotation_interrupted_; }
+
+  // ---- metered networks (SYNC-014) ----
+  // The OS's current view (platform/network_status.h StartMeteredMonitor).
+  void SetNetworkMetered(bool metered);
+  // "all" | "except_history" (default: history waits, as do first uploads over 1 MiB) | "none".
+  bool SetMeteredMode(const std::string& mode, std::string* why);
+
+  // ---- diagnostics (veyra://sync-internals, SYNC-010) ----
+  EngineInternals Internals() const;
+  // "Reset this collection" (SYNC-046): deletes it on the server, then uploads this device's copy
+  // again; the other devices get 410 and merge theirs back.
+  bool ResetCollection(const std::string& wire, std::string* why);
+
   // ---- SyncClock ----
   uint64_t Now() override { return clock_.Tick(); }
   void Observe(uint64_t remote_hlc) override { clock_.Observe(remote_hlc); }
@@ -249,6 +302,25 @@ class Engine : public SyncClock {
   void CheckKeys(std::function<void(bool ok)> done);
   void OnHeads(const std::map<std::string, uint64_t>& heads);
   void OnRevoked(const std::string& code);
+  // Download/upload stopped for |wire| without an HTTP error (store unavailable): retry later.
+  void DeferCycle(const std::string& wire, const std::string& why);
+  void NoteError(const std::string& wire, const std::string& message);
+  // Metered network (SYNC-014): this collection waits / its pending upload waits.
+  bool MeteredDeferred(const Slot& s) const;
+  bool MeteredUploadDeferred(const Slot& s, const CollectionState& c) const;
+  // A new ARK (and vault key) for |epoch|: stored, old one kept as "previous" (device certificates
+  // until every device re-certified), keys cache and per-record state dropped, full resync.
+  void AdoptRotatedKeys(uint32_t epoch, const Bytes& ark, const Bytes& vault);
+  void WriteOwnCert();
+
+  // key rotation (engine_rotation.cc)
+  struct RotationKeys;
+  void SetRotationState(const std::string& state, uint32_t epoch);
+  // From CheckKeys: carries on with a rotation recorded in sync.db; true if it handled the bundle.
+  bool ResumeRotation(const api::GetKeysResponse& keys, std::function<void(bool)> done);
+  void RotationPrepare(std::string password_nfc);
+  void RotationPutKeys(std::shared_ptr<RotationKeys> rk, int attempt);
+  void RotationReset(uint32_t epoch);
 
   // events
   void OpenStream();
@@ -285,6 +357,7 @@ class Engine : public SyncClock {
   Account account_;
   std::string next_server_;  // server for the next sign-in (signed out)
   Bytes sign_sk_, box_pub_, box_sk_, ark_, vault_;
+  Bytes prev_ark_;  // the ARK before the last rotation (device certificates not re-issued yet)
   std::map<std::string, CollectionState> collections_;
   std::map<std::string, ProfileSyncSettings> profile_settings_;
   std::vector<LogEntry> log_;
@@ -312,6 +385,26 @@ class Engine : public SyncClock {
   bool removed_ = false;
   bool leaving_ = false;  // sign out / delete account in flight: the server's "revoked" is expected
 
+  // per-collection diagnostics (not persisted)
+  struct CollectionNote {
+    std::string last_error;
+    int64_t last_error_ms = 0;
+    int old_epoch_skipped = 0;
+  };
+  std::map<std::string, CollectionNote> notes_;
+
+  // metered networks
+  bool on_metered_ = false;
+  std::string metered_mode_ = "except_history";
+
+  // key rotation: "" | "prepared" | "keys_put" | "reset" (sync.db kv "rotation" = "<state>:<epoch>";
+  // the new keys of "prepared" in the keystore item sync.rotation). engine_rotation.cc.
+  std::string rotation_state_;
+  uint32_t rotation_epoch_ = 0;
+  bool rotation_interrupted_ = false;  // a "prepared" rotation never reached the server: redo it
+  bool rotation_busy_ = false;         // resetting collections: the sync loop waits
+  std::string rotation_remove_;        // device to remove first (flow in progress)
+
   // event stream
   std::unique_ptr<Transport::Stream> stream_;
   SseParser sse_;
@@ -322,6 +415,10 @@ class Engine : public SyncClock {
   int poll_delay_ms_ = 60000;
   int stream_generation_ = 0;
   int poll_generation_ = 0;
+  int apply_generation_ = 0;  // ApplyRemoteResult in flight (timeout)
+  // Record IDs a full read in progress returned (12.4): known records it did not return are gone
+  // from the server (reset, compaction) and are forgotten, so CollectAll uploads them again.
+  std::map<std::string, std::set<std::string>> full_seen_;
 
   // flows
   FlowState flow_;

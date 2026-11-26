@@ -1,12 +1,12 @@
-# Downloads, verifies (SHA-256) and builds the zstd *decompressor* of the pinned zstd release as a
-# static library: target `veyra_zstd`.
-# Covers: SYNC-013 (every client decompresses zstd record bodies; docs/SYNC_PROTOCOL.md 3.2: the Go
-# reference client compresses bodies of 512 bytes or more), BLD-005 (pinned, hash-verified)
+# Downloads, verifies (SHA-256) and builds zstd (compressor and decompressor) of the pinned zstd release as
+# a static library: target `veyra_zstd`.
+# Covers: SYNC-013 (docs/SYNC_PROTOCOL.md 3.2: clients compress record bodies of 512 bytes or more when that
+# makes them smaller, and every client decompresses), BLD-005 (pinned, hash-verified)
 #
 # zstd 1.5.7 (BSD-3-Clause OR GPL-2.0; Veyra uses it under BSD-3-Clause). The SHA-256 below is the one
 # published with the release (zstd-1.5.7.tar.gz.sha256) and was checked against the downloaded file.
-# Only lib/common and lib/decompress are compiled (no compressor, no legacy formats, no dictionary
-# builder, no multithreading); the x86-64 assembly decoder is turned off (ZSTD_DISABLE_ASM) so the
+# Only lib/common, lib/compress and lib/decompress are compiled (no legacy formats, no dictionary builder,
+# no multithreading: zstdmt_compress.c, pool.c and threading.c stay out); the x86-64 assembly decoder is turned off (ZSTD_DISABLE_ASM) so the
 # same C sources build with MSVC and clang.
 
 set(VEYRA_ZSTD_VERSION "1.5.7")
@@ -17,7 +17,7 @@ set(_zstd_cache "${VEYRA_CEF_CACHE_DIR}/deps")
 set(_zstd_archive "${_zstd_cache}/${_zstd_name}.tar.gz")
 set(_zstd_dir "${_zstd_cache}/${_zstd_name}")
 
-if(NOT EXISTS "${_zstd_dir}/lib/decompress/zstd_decompress.c")
+if(NOT EXISTS "${_zstd_dir}/lib/decompress/zstd_decompress.c" OR NOT EXISTS "${_zstd_dir}/lib/compress/zstd_compress.c")
   file(MAKE_DIRECTORY "${_zstd_cache}")
   if(NOT EXISTS "${_zstd_archive}")
     message(STATUS "Downloading zstd ${VEYRA_ZSTD_VERSION}")
@@ -51,6 +51,19 @@ add_library(veyra_zstd STATIC
   "${_zstd_dir}/lib/common/fse_decompress.c"
   "${_zstd_dir}/lib/common/xxhash.c"
   "${_zstd_dir}/lib/common/zstd_common.c"
+  "${_zstd_dir}/lib/compress/fse_compress.c"
+  "${_zstd_dir}/lib/compress/hist.c"
+  "${_zstd_dir}/lib/compress/huf_compress.c"
+  "${_zstd_dir}/lib/compress/zstd_compress.c"
+  "${_zstd_dir}/lib/compress/zstd_compress_literals.c"
+  "${_zstd_dir}/lib/compress/zstd_compress_sequences.c"
+  "${_zstd_dir}/lib/compress/zstd_compress_superblock.c"
+  "${_zstd_dir}/lib/compress/zstd_double_fast.c"
+  "${_zstd_dir}/lib/compress/zstd_fast.c"
+  "${_zstd_dir}/lib/compress/zstd_lazy.c"
+  "${_zstd_dir}/lib/compress/zstd_ldm.c"
+  "${_zstd_dir}/lib/compress/zstd_opt.c"
+  "${_zstd_dir}/lib/compress/zstd_preSplit.c"
   "${_zstd_dir}/lib/decompress/huf_decompress.c"
   "${_zstd_dir}/lib/decompress/zstd_ddict.c"
   "${_zstd_dir}/lib/decompress/zstd_decompress.c"

@@ -229,7 +229,7 @@ std::vector<pb::PlainRecord> BookmarkSyncCore::FlushLocal(const SyncStamp& st) {
   for (const LocalNode& n : local.nodes) {
     auto it = rows.find(n.guid);
     if (it != rows.end() && it->second.deleted) {
-      rekeyed = store.SetSyncIdentity(n.id, BookmarkStore::NewGuid(), 0) == Status::kOk || rekeyed;
+      rekeyed = store.SetSyncIdentity(n.id, NewBookmarkGuid(), 0) == Status::kOk || rekeyed;
     }
   }
   if (rekeyed) local = ReadLocal(store);
@@ -497,7 +497,7 @@ Plan MakePlan(const Rows& rows) {
 int64_t EnsureRecoveredFolder(BookmarkStore& store) {
   std::optional<Node> node = store.GetByGuid(kRecoveredItemsGuid);
   if (node && !node->deleted) return node->id;
-  if (node) store.SetSyncIdentity(node->id, BookmarkStore::NewGuid(), 0);  // Frees the GUID.
+  if (node) store.SetSyncIdentity(node->id, NewBookmarkGuid(), 0);  // Frees the GUID.
   int64_t id = 0;
   if (store.AddFolder(bookmarks::kOtherBookmarksId, -1, kRecoveredItemsTitle, &id) != Status::kOk) return 0;
   if (store.SetSyncIdentity(id, kRecoveredItemsGuid, 0) != Status::kOk) return 0;
@@ -546,6 +546,13 @@ bool Reconcile(db::Database& db, BookmarkStore& store, Rows& rows) {
       const bool folder_kind = b.kind == pb::Bookmark::kFolder;
       const std::string title = b.title ? b.title->value : std::string();
       std::optional<Node> node = store.GetByGuid(g);
+      if (node && node->deleted && !r.materialized) {
+        // A live record this device never showed, while a node with its GUID is in Recently
+        // deleted: not an unsynced delete (FlushLocal ran first and would have recorded that), but
+        // a delete whose tombstone expired everywhere and a device that still had the node brought
+        // it back (offline > 120 days). Show it like the others do; the trashed copy gets a new GUID.
+        if (store.SetSyncIdentity(node->id, NewBookmarkGuid(), 0) == Status::kOk) node.reset();
+      }
       if (!node) {
         int64_t id = 0;
         const Status s = folder_kind ? store.AddFolder(fid->second, -1, title, &id)
@@ -722,12 +729,12 @@ class BookmarksAdapter final : public CollectionAdapter {
     observed_ = nullptr;
   }
 
-  void ApplyRemote(std::vector<IncomingRecord> records,
-                   std::function<void(std::vector<OutgoingRecord>)> done) override {
+  // Not applied (the engine retries later) while bookmarks are unavailable (no access, no database).
+  void ApplyRemoteResult(std::vector<IncomingRecord> records, std::function<void(ApplyResult)> done) override {
     std::vector<pb::PlainRecord> decoded = DecodeIncoming(records, clock_);
     bookmarks::BookmarkSyncAccess* access = Access();
     if (!access) {
-      done({});
+      done(ApplyResult{{}, false});
       return;
     }
     const SyncStamp st = MakeStamp(clock_, env_);
@@ -736,12 +743,14 @@ class BookmarksAdapter final : public CollectionAdapter {
     access->PostDb([this, alive, post_ui, st, decoded = std::move(decoded), done = std::move(done)](db::Database* db) {
       auto result = std::make_shared<BookmarkSyncCore::ApplyResult>();
       if (db) *result = BookmarkSyncCore(*db).ApplyRemote(decoded, st);
-      post_ui([this, alive, result, done] {
+      const bool applied = db != nullptr;
+      post_ui([this, alive, result, applied, done] {
         if (*alive && result->local_changed) {
           if (bookmarks::BookmarkSyncAccess* a = Access()) a->ChangedFromSync();
         }
-        std::vector<OutgoingRecord> out;
-        for (const pb::PlainRecord& r : result->upload) out.push_back(MakeOutgoing(r.bookmark->guid, r));
+        ApplyResult out;
+        out.applied = applied;
+        for (const pb::PlainRecord& r : result->upload) out.upload.push_back(MakeOutgoing(r.bookmark->guid, r));
         done(std::move(out));
       });
     });

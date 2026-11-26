@@ -29,10 +29,10 @@ inline constexpr char kNewTabPageUrl[] = "veyra://newtab/";
 // app/core/error_pages.h): only Veyra itself ever navigates to it.
 // "palette" is the command palette (KEY-003): it only ever runs in its own
 // overlay window (app/core/palette_window.h), never in a tab (see
-// IsOverlayOnlyPage).
+// IsOverlayOnlyPage). "sync-internals" is the sync diagnostics page (SYNC-010).
 inline constexpr std::string_view kInternalPageHosts[] = {
     "newtab", "history", "bookmarks", "settings", "downloads", "error", "profiles",
-    "palette"};
+    "palette", "sync-internals"};
 
 // True for pages that Veyra shows only in their own window, never in a tab:
 // tabs refuse to load them and their bridge host is refused from tabs.

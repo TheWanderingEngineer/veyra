@@ -1,5 +1,6 @@
 #include "app/features/sync/collections/core/passwords_sync.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
@@ -68,6 +69,14 @@ pb::PlainRecord Strip(const pb::PlainRecord& r) {
   return out;
 }
 
+// Field stamp for the values of an entry sync has never seen: when the entry last changed
+// (modified_ms, else created_ms), at most now; now if neither is known. So on a first sync the
+// newer of two passwords wins, not the one synced last.
+uint64_t FirstSeenStamp(const SyncedPassword& e, const SyncStamp& st) {
+  const int64_t ms = e.modified_ms > 0 ? e.modified_ms : e.created_ms;
+  return ms > 0 ? std::min(HlcFromMs(ms), st.hlc) : st.hlc;
+}
+
 // The record of a local entry, with new HLCs for the fields changed since sync last looked.
 pb::PlainRecord ToRecord(const SyncedPassword& e, const SyncStamp& st, bool* changed) {
   *changed = false;
@@ -97,14 +106,15 @@ pb::PlainRecord ToRecord(const SyncedPassword& e, const SyncStamp& st, bool* cha
   }
   pb::PasswordEntry& p = *r.password;
   if (p.created_ms == 0) p.created_ms = e.created_ms;
+  const uint64_t field_hlc = meta.has ? st.hlc : FirstSeenStamp(e, st);
   if (!meta.has || Fingerprint(e.entry_id, e.password) != meta.password_hash || !p.password) {
-    p.password = Lww(e.password, st.hlc, st.device_id);
+    p.password = Lww(e.password, field_hlc, st.device_id);
     *changed = true;
   } else {
     p.password->value = e.password;
   }
   if (!meta.has || Fingerprint(e.entry_id, e.notes) != meta.notes_hash || !p.notes) {
-    p.notes = Lww(e.notes, st.hlc, st.device_id);
+    p.notes = Lww(e.notes, field_hlc, st.device_id);
     *changed = true;
   } else {
     p.notes->value = e.notes;
@@ -156,6 +166,53 @@ SyncedPassword FromRecord(const pb::PlainRecord& r, const SyncedPassword* base) 
   return e;
 }
 
+// The password manager rejects longer origins (ApplyFromSync fails); such records are skipped
+// like records that do not parse, so they cannot block the collection.
+constexpr size_t kMaxOriginSize = 2048;
+
+// A deleted entry that was never synced: nobody else knows its ID, so it is never uploaded.
+bool NeverSyncedTombstone(const SyncedPassword& e) { return e.deleted && e.sync_meta.empty(); }
+
+// |base| (a downloaded live record) with the values of a never-synced local entry of the same
+// origin and username, each stamped with the time that entry last changed (not now: the newer
+// password wins), written as this device. MergePassword(Overlay(base, l), base) is then the
+// per-field LWW of both, with the losing password and both histories in history.
+pb::PlainRecord Overlay(const pb::PlainRecord& base, const SyncedPassword& l, const SyncStamp& st) {
+  pb::PlainRecord r = base;
+  pb::PasswordEntry& p = *r.password;
+  const uint64_t at = FirstSeenStamp(l, st);
+  if (!l.password.empty() && (!p.password || p.password->value != l.password)) {
+    p.password = Lww(l.password, at, st.device_id);
+  }
+  if (!l.notes.empty() && (!p.notes || p.notes->value != l.notes)) p.notes = Lww(l.notes, at, st.device_id);
+  p.history.clear();
+  for (const passwords::PreviousPassword& h : l.history) {
+    pb::PasswordHistory ph;
+    ph.password = h.password;
+    ph.replaced_ms = h.replaced_ms;
+    p.history.push_back(std::move(ph));
+  }
+  if (l.created_ms > 0) p.created_ms = l.created_ms;  // the earlier one is kept
+  return r;
+}
+
+// ApplyRemoteResult completes when the last ApplyFromSync has reported back.
+struct PendingWrites {
+  int left = 1;  // the batch itself
+  bool ok = true;
+  std::vector<OutgoingRecord> upload;
+  std::function<void(ApplyResult)> done;
+  void Finish() {
+    if (--left > 0 || !done) return;
+    ApplyResult r;
+    r.applied = ok;
+    if (ok) r.upload = std::move(upload);
+    std::function<void(ApplyResult)> d = std::move(done);
+    done = nullptr;
+    d(std::move(r));
+  }
+};
+
 bool SameEntry(const SyncedPassword& a, const SyncedPassword& b) {
   if (a.history.size() != b.history.size()) return false;
   for (size_t i = 0; i < a.history.size(); ++i) {
@@ -201,27 +258,37 @@ class PasswordsAdapter final : public CollectionAdapter {
     observed_ = nullptr;
   }
 
-  void ApplyRemote(std::vector<IncomingRecord> records,
-                   std::function<void(std::vector<OutgoingRecord>)> done) override {
+  void ApplyRemoteResult(std::vector<IncomingRecord> records, std::function<void(ApplyResult)> done) override {
     auto decoded = std::make_shared<std::vector<pb::PlainRecord>>(DecodeIncoming(records, clock_));
     PasswordSyncSource* source = Source();
     if (!source) {
-      done({});
+      done(ApplyResult{{}, false});
       return;
     }
     auto alive = alive_;
-    source->GetAll([this, alive, decoded, done = std::move(done)](std::vector<SyncedPassword> entries) {
-      if (!*alive) {
-        done({});
+    source->GetAll([this, alive, decoded, done = std::move(done)](std::vector<SyncedPassword> entries) mutable {
+      PasswordSyncSource* source = *alive ? Source() : nullptr;
+      if (!source) {
+        done(ApplyResult{{}, false});
         return;
       }
-      PasswordSyncSource* source = Source();
+      // Done once every write has reported back; any failed write = not applied.
+      auto writes = std::make_shared<PendingWrites>();
+      writes->done = std::move(done);
+      auto write = [source, writes](const SyncedPassword& e) {
+        ++writes->left;
+        source->ApplyFromSync(e, [writes](bool ok) {
+          writes->ok = writes->ok && ok;
+          writes->Finish();
+        });
+      };
       std::map<std::string, SyncedPassword> local;
       for (SyncedPassword& e : entries) local[e.entry_id] = std::move(e);
       const SyncStamp st = MakeStamp(clock_, env_);
       std::map<std::string, pb::PlainRecord> upload;
       for (const pb::PlainRecord& in : *decoded) {
-        if (!in.password || in.password->entry_id.empty()) continue;
+        if (!in.password || !IsHexId(in.password->entry_id)) continue;
+        if (!in.deleted && (in.password->origin.empty() || in.password->origin.size() > kMaxOriginSize)) continue;
         const std::string id = in.password->entry_id;
         const pb::PlainRecord remote = MergePassword(in, in);
         auto it = local.find(id);
@@ -230,21 +297,52 @@ class PasswordsAdapter final : public CollectionAdapter {
           bool changed = false;
           merged = MergePassword(ToRecord(it->second, st, &changed), remote);
         }
-        const SyncedPassword target = FromRecord(merged, it == local.end() ? nullptr : &it->second);
+        // First-sync dedupe: never-synced local entries with the same origin and username are
+        // folded into the downloaded entry and removed locally.
+        std::vector<const SyncedPassword*> folded;
+        if (!merged.deleted) {
+          for (const auto& [lid, l] : local) {
+            if (lid == id || l.deleted || !l.sync_meta.empty() || l.origin != merged.password->origin ||
+                l.username != merged.password->username) {
+              continue;
+            }
+            merged = MergePassword(Overlay(merged, l, st), merged);
+            folded.push_back(&l);
+          }
+        }
+        const bool differs = pb::EncodeToString(merged) != pb::EncodeToString(remote);
+        if (!folded.empty() && differs) {
+          merged.schema = std::max<uint32_t>(merged.schema, kRecordSchema);
+          merged.hlc = st.hlc;
+          merged.device_id = st.device_id;
+        }
+        const SyncedPassword* base = it != local.end() ? &it->second : (folded.empty() ? nullptr : folded.front());
+        const SyncedPassword target = FromRecord(merged, base);
         // A tombstone for an unknown entry is stored too, so the ID stays dead here.
-        if ((it == local.end() || !SameEntry(it->second, target)) && source) {
-          source->ApplyFromSync(target, [](bool) {});
+        if (it == local.end() || !SameEntry(it->second, target)) {
+          write(target);
           local[id] = target;
         }
-        if (pb::EncodeToString(merged) != pb::EncodeToString(remote)) {
+        for (const SyncedPassword* l : folded) {
+          // Never uploaded (no sync_meta: CollectAll and OnLocalChange skip such tombstones).
+          SyncedPassword gone = *l;
+          gone.deleted = true;
+          gone.password.clear();
+          gone.notes.clear();
+          gone.history.clear();
+          gone.sync_meta.clear();
+          gone.modified_ms = st.now_ms;
+          write(gone);
+          local[gone.entry_id] = gone;  // |l| points into |local|: assigned last
+        }
+        if (differs) {
           upload[id] = merged;
         } else {
           upload.erase(id);
         }
       }
-      std::vector<OutgoingRecord> out;
-      for (auto& [id, r] : upload) out.push_back(MakeOutgoing(id, r));
-      done(std::move(out));
+      for (auto& [id, r] : upload) writes->upload.push_back(MakeOutgoing(id, r));
+      writes->Finish();
     });
   }
 
@@ -271,6 +369,7 @@ class PasswordsAdapter final : public CollectionAdapter {
       const SyncStamp st = MakeStamp(clock_, env_);
       PasswordSyncSource* source = Source();
       for (const SyncedPassword& e : entries) {
+        if (NeverSyncedTombstone(e)) continue;
         bool changed = false;
         const pb::PlainRecord r = ToRecord(e, st, &changed);
         if (changed && source) source->ApplyFromSync(FromRecord(r, &e), [](bool) {});
@@ -294,7 +393,7 @@ class PasswordsAdapter final : public CollectionAdapter {
   }
 
   void OnLocalChange(const SyncedPassword& e) {
-    if (!started_) return;
+    if (!started_ || NeverSyncedTombstone(e)) return;
     const SyncStamp st = MakeStamp(clock_, env_);
     bool changed = false;
     const pb::PlainRecord r = ToRecord(e, st, &changed);

@@ -112,6 +112,21 @@ std::string RandomBytes(size_t n) {
 
 std::string NewHexId() { return HexEncode(RandomBytes(16)); }
 
+bool IsHexId(std::string_view id) {
+  if (id.size() != 32) return false;
+  for (char c : id) {
+    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+  }
+  return true;
+}
+
+std::string NewBookmarkGuid() {
+  std::string h = HexEncode(RandomBytes(16));
+  h[12] = '4';                                                  // version 4
+  h[16] = "89ab"[static_cast<uint8_t>(RandomBytes(1)[0]) & 3];  // RFC 4122 variant
+  return h.substr(0, 8) + "-" + h.substr(8, 4) + "-" + h.substr(12, 4) + "-" + h.substr(16, 4) + "-" + h.substr(20, 12);
+}
+
 std::string NewSyncId() {
   static constexpr char kAlphabet[] = "abcdefghijklmnopqrstuvwxyz234567";
   const std::string bytes = RandomBytes(8);

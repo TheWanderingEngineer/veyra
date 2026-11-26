@@ -2,8 +2,10 @@
 
 Veyra Sync (SYNC-*, docs/SYNC_PROTOCOL.md, docs/SYNC_ACCOUNTS_SPEC.md). One process-wide sync engine serves the
 whole install (one account per install, `app/features/sync/sync_service.h`); each profile's `sync` feature answers
-these commands and forwards the events to that profile's windows. Callers: the sidebar and `veyra://settings`
-(Settings -> Sync). Private windows get `sync.status` only (403 for the rest).
+these commands and forwards the events to that profile's windows. Callers: the sidebar, `veyra://settings`
+(Settings -> Sync; every command below except the three internals-only ones) and `veyra://sync-internals` (only
+`sync.status`, `sync.internals`, `sync.syncNow`, `sync.resetCollection`, `sync.exportDiagnostics`,
+`sync.devices`). Private windows get `sync.status` only (403 for the rest).
 
 Account commands start a **flow** in the browser and reply at once with the status; the dialog then follows
 `status.flow` (through `sync.changed`). Refusals that need no server round trip (weak password, passwords that
@@ -33,7 +35,13 @@ Passwords and recovery keys pass through these commands and are wiped after use;
 | `sync.devices` | `{}` | `{devices: Device[]}`; 502/503 server errors | |
 | `sync.removeDevice` | `{id ≤ 64}` | `{ok: true}`; 409/503 | removing this device = sign out |
 | `sync.setProfileSync` | `{dir ≤ 128, enabled: bool, types: string[]}` | `SyncStatus`; 404 unknown profile; 409 cannot link | `enabled` links the profile to a new account profile (or unlinks it: nothing is deleted); `types` ⊆ bookmarks, history, tabs, settings, passwords |
-| `sync.diagnostics` | `{}` | `Diagnostics` | "Show sync details" (SYNC-010) |
+| `sync.diagnostics` | `{}` | `Diagnostics` | the short summary (e2e scripts) |
+| `sync.openInternals` | `{}` | `{ok: true}` | "Show sync details": opens `veyra://sync-internals/` in a new tab |
+| `sync.rotateKeys` | `{password, removeDeviceId?: string ≤ 64}` | `SyncStatus` (flow `rotate`) | SYNC-027, SYNC_PROTOCOL 3.6: removes the device first if given, then new keys: `deriving` (password check + new recovery key), `working` (progress), `recovery_kit` (the **new** kit, `sync.confirmKit`). `password` may be `''` only for accounts without a username. While `rotationPending`, finishes the interrupted rotation (no password needed once the new key reached the server) |
+| `sync.setMeteredMode` | `{mode: "all" \| "except_history" \| "none"}` | `SyncStatus`; 400 unknown mode | "Sync on metered connections" (SYNC-014), an install setting |
+| `sync.internals` | `{}` | `Internals` | sync-internals page only (SYNC-010, SYNC-044) |
+| `sync.resetCollection` | `{name ≤ 64}` | `SyncStatus`; 409 not connected / unknown | sync-internals only: deletes the collection on the server; this device uploads its copy again, devices behind the purge horizon merge theirs back (SYNC-046) |
+| `sync.exportDiagnostics` | `{}` | `{json: string, filename: string}` | sync-internals only: `Internals` + devices as pretty JSON (`format: "veyra-sync-diagnostics/1"`), redacted: server URL `http(s)://(redacted)`, username `(set)`, no device names, IDs cut to 4 characters |
 
 | Event | Data | When |
 |---|---|---|
@@ -56,8 +64,13 @@ type SyncStatus = {
   recoveryKitPending: boolean;
   pendingChanges: number;     // outbox entries
   collections: string[];      // active wire collections ("profiles", "bookmarks_k7q29xmd", ...)
+  epoch: number;              // key epoch (3.6)
+  rotationPending: boolean;   // a rotation started here is not finished
+  meteredMode: 'all' | 'except_history' | 'none';   // default 'except_history'
+  onMetered: boolean;         // the OS reports a metered network now
+  deferred: string[];         // wire collections waiting for an unmetered network
   flow: {
-    kind: '' | 'register' | 'signin' | 'recover' | 'change_password' | 'pair_show' | 'pair_join' | 'delete' | 'signout';
+    kind: '' | 'register' | 'signin' | 'recover' | 'change_password' | 'pair_show' | 'pair_join' | 'delete' | 'signout' | 'rotate';
     step: '' | 'working' | 'deriving' | 'recovery_kit' | 'new_password' | 'show_code' | 'compare' | 'waiting' | 'done' | 'error';
     progress: number;         // 0..1
     error: string;            // step 'error'
@@ -74,6 +87,19 @@ type Device = { id: string; name: string; platform: string; created: number; las
 type Diagnostics = { collections: { name: string; lastSeq: number; maxSeenSeq: number; records: number;
                                     pending: number; fullResync: boolean; lastSync: number }[];
                      log: { time: number; kind: string; collection: string; message: string }[] };
+type Internals = {
+  account: { state: string; message: string; server: string; serverId: string; accountId: string; deviceId: string;
+             deviceName: string; username: string; epoch: number; rotationPending: boolean;
+             recoveryKitPending: boolean; rollbackWarning: boolean; lastSync: number; lastError: number };
+  stream: { connected: boolean; lastEventMs: number; reconnectDelayMs: number; pollDelayMs: number };  // lastEventMs: time
+  network: { metered: boolean; mode: string };
+  collections: { name: string; type: string; lastSeq: number; maxSeenSeq: number; records: number; pending: number;
+                 stuck: number;          // outbox entries backed off after 5 conflicts in a row
+                 oldestPendingMs: number; fullResync: boolean; lastSync: number; deferred: boolean;
+                 lastError: string; lastErrorMs: number }[];
+  log: { time: number; kind: 'conflict' | 'integrity' | 'error' | 'rollback' | 'info'; collection: string;
+         message: string }[];   // newest first, at most 300; engine sentences only (no URLs, titles or names)
+};
 ```
 
 Tabs from other devices and Send tab to device (SYNC-011, SYNC-012) have their own commands: `docs/bridge/synctabs.md`.

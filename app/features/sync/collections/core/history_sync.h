@@ -20,8 +20,13 @@
 //    visits before its creation (physical time of created_hlc), so later visits are kept. Rules
 //    delete matching local visits when they arrive, filter later-arriving visits, and pages they
 //    touch are re-uploaded without the deleted visits.
-//  - history_deletes records carry no rule ID; downloaded rules are stored under a key derived
-//    from their content, and CollectAll re-uploads only this device's own rules.
+//  - a new rule gets a random rule_id (HistoryDeleteRule.rule_id = 7, 32 lowercase hex), which is
+//    also its record's natural ID. Downloaded rules are stored under their rule_id; rules written
+//    before the field existed (no valid rule_id) are still read and stored under a key derived
+//    from their content, as before. CollectAll re-uploads only this device's own rules, unchanged
+//    (an old own rule keeps its old body: its natural ID was always the random ID stored with it).
+//  - ApplyRemoteResult reports applied = false while history is unavailable (no access or no
+//    database); the engine then downloads the same records again later.
 
 #pragma once
 
