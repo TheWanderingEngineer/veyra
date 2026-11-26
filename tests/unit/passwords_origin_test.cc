@@ -38,7 +38,10 @@ TEST(PasswordsOrigin, RegistrableDomain) {
   EXPECT_EQ(RegistrableDomain("co.uk"), "");
   EXPECT_EQ(RegistrableDomain("alice.github.io"), "alice.github.io");
   EXPECT_EQ(RegistrableDomain("shop.example.com.br"), "example.com.br");
-  EXPECT_EQ(RegistrableDomain("x.example.co.zz"), "example.co.zz");  // Looks like a ccTLD second level.
+  EXPECT_EQ(RegistrableDomain("x.example.co.zz"),
+            "co.zz");  // Unlisted TLD: one label (no guessing).
+  EXPECT_EQ(RegistrableDomain("app.pages.dev"), "app.pages.dev");  // Private section (hosting).
+  EXPECT_EQ(RegistrableDomain("pages.dev"), "");
   EXPECT_EQ(RegistrableDomain("localhost"), "");
   EXPECT_EQ(RegistrableDomain("127.0.0.1"), "");
   EXPECT_EQ(RegistrableDomain("[::1]"), "");

@@ -349,7 +349,8 @@ The message router processes queries from one frame in order, so the subscriptio
   its logic are lazy chunks) shows for http(s) pages, with the number of saved logins for the page. On a
   `passwords.field` event for the active tab with `field: "login"` and `accounts > 0` the account chooser opens
   without taking focus; a click on a login sends `passwords.fill {tabId, id}`: only then does the browser read that
-  one password and send it to the frame whose login field was focused last. For a new-password field the popover
+  one password and send it to the frame whose login field was focused last (the field may be inside an open shadow
+  root of that frame; never another frame). For a new-password field the popover
   offers a generated password (`passwords.generate`, `copyGenerated`, `fillGenerated`). "Manage passwords" sends
   `tabs.new {url: "veyra://settings/#passwords"}`.
 - The save / update question is the window's notice bar (native), not the sidebar.

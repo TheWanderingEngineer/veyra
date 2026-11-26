@@ -10,3 +10,5 @@
 
 # Filter-list snapshots stay byte-exact (SHA-256 in resources/shields/snapshot.json).
 resources/shields/lists/*.txt -text
+# The Public Suffix List stays byte-exact (SHA-256 in cmake/PublicSuffixList.cmake).
+resources/publicsuffix/*.dat -text

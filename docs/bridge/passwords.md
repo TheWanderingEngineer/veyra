@@ -1,8 +1,9 @@
 # passwords bridge
 
 Built-in password manager (PWD-002..PWD-006): `app/features/passwords/`. CEF-free logic in `core/` (vault store
-`vault_store.h`, origin matching `origin_match.h`, form classification `form_classifier.h`, CSV import/export
-`csv.h`, generator and health `generator.h`, `health.h`; unit tests `tests/unit/passwords_*_test.cc`). The
+`vault_store.h`, origin matching `origin_match.h` on the compiled-in Public Suffix List `public_suffix.h`, form
+classification `form_classifier.h`, CSV import/export `csv.h`, generator and health `generator.h`, `health.h`, which
+re-authentication prompt `reauth_policy.h`; unit tests `tests/unit/passwords_*_test.cc`). The
 renderer side (`password_renderer.{h,cc}`, called from `app/core/veyra_app.cc`) watches login forms in web frames
 and talks to the browser with process messages, never through this bridge (see "Renderer messages" below).
 
@@ -18,10 +19,15 @@ from private tabs). Every other command answers 403 for a caller in a private wi
 profile's vault).
 
 **Re-authentication.** `reveal`, `copy` with `field: "password"`, `update` (password or notes) and `export` ask the
-OS to confirm it is the computer's user (Windows: the Windows Security credential prompt for the signed-in user,
-verified with LogonUser, as Chromium does; macOS: LocalAuthentication, Touch ID or the login password). A success is
-remembered for 60 s for the profile (`reauthUntilMs` in `Status`). A cancelled or failed prompt answers
-401 `re-authentication failed`; one already showing answers 409 `re-authentication in progress`.
+OS to confirm it is the computer's user. Windows: Windows Hello (PIN, fingerprint or face; `UserConsentVerifier`
+through `IUserConsentVerifierInterop`, parented to the browser window) when Windows reports it available for the
+user; otherwise, or when Hello cannot ask (device gone, busy, policy, an API error), the Windows Security credential
+prompt for the signed-in user, verified with LogonUser, as Chromium does. Cancelling Hello or running out of Hello
+tries is the answer (no second prompt). The decision is `core/reauth_policy.h` (unit tested); neither prompt has been
+shown by an automated test (the test switch skips re-authentication). macOS: LocalAuthentication, Touch ID or the
+login password. A success is remembered for 60 s for the profile (`reauthUntilMs` in `Status`). A cancelled or
+failed prompt answers 401 `re-authentication failed`; one already showing answers 409 `re-authentication in
+progress`.
 
 | Command | Args | Reply |
 |---|---|---|
@@ -36,7 +42,7 @@ remembered for 60 s for the profile (`reauthUntilMs` in `Status`). A cancelled o
 | `passwords.undoDelete` | `{id: EntryId}` | `Entry`; within 60 s of `delete` (the settings page shows an Undo toast); 410 too late |
 | `passwords.listNever` | `{}` | `{origins: string[]}` (sites the user chose "Never for this site" on) |
 | `passwords.removeNever` | `{origin: string ≤ 2048}` | `{origins: string[]}` |
-| `passwords.import` | `{}` | opens the OS file dialog (CSV) and imports it: `{added, updated, skipped, failed: number, format: CsvFormat}`; `{cancelled: true}` if the dialog was closed. Files over 8 MB: 413 |
+| `passwords.import` | `{}` | opens the OS file dialog (CSV) and imports it: `{added, updated, skipped, failed: number, format: CsvFormat}`; `{cancelled: true}` if the dialog was closed. Files over 8 MB: 413. Settings › Passwords also has "Import from another browser", a guide for exporting the CSV from Chrome, Edge or Firefox before this command (Veyra never reads another browser's password store) |
 | `passwords.export` | `{}` | re-auth, then the OS save dialog: `{ok: true, count: number}`, `{cancelled: true}` |
 | `passwords.clearAll` | `{}` | `{deleted: number}`: every saved password becomes a tombstone (clear browsing data, HIS-003). The "never save" list stays |
 | `passwords.forTab` | `{tabId: number}` | `TabPasswords` (sidebar only) |
@@ -75,12 +81,25 @@ Prefs (per profile): `passwords.offerToSave` (bool, default true), `passwords.ge
 Process messages between the renderer-side watch (`password_renderer.cc`) and the browser (`passwords_feature.cc`,
 via `Feature::OnFrameMessage`). The browser treats everything from a renderer as untrusted: the origin of every
 message is the frame's committed URL as the browser knows it (`CefFrame::GetURL` in the browser process), never a
-value from the page; strings are length-limited.
+value from the page; strings are length-limited; messages of a cross-site subframe are dropped.
+
+What the watch looks at: focus, click, Enter / Space and submit events that reach the window (only trusted events,
+`isTrusted`, for click / key / submit: a page cannot make the watch report by dispatching its own). The element is
+the first node of the event's composed path, so fields inside **open shadow roots** (web components) count: their
+form is the closest `<form>` across shadow hosts, or the document, and its inputs are collected through open shadow
+roots (bounded walk). Closed shadow roots stay invisible. A click counts as a possible sign-in when it is on a
+button, link or button-like element, or (once a login field of the document was focused) on any other element such as
+a `<div>` used as a button by a script sign-in; never on form fields, nor on controls labelled cancel / close / back /
+show / hide / forgot / help, nor links to sign-up or reset pages (`ClickMayCommit`, `core/form_classifier.h`).
+Typing alone never reports anything. A "pending" capture becomes a save prompt only if the page then navigates (link,
+form, script or reload; not the address bar, a bookmark or back / forward) without coming back to a login form, or if
+the password field goes away within 5 s.
 
 | Message | Direction | Args |
 |---|---|---|
-| `veyra.pwd.forms` | renderer to browser | `[bool has_password_field]` after the document loaded |
+| `veyra.pwd.forms` | renderer to browser | `[bool has_password_field, bool deep]` after the document loaded (`deep` false: light DOM only), and in answer to `veyra.pwd.scan` (`deep` true: open shadow roots too) |
 | `veyra.pwd.focus` | renderer to browser | `[string field: 'login' \| 'new' \| 'none']` |
-| `veyra.pwd.capture` | renderer to browser | `[string kind: 'submit' \| 'pending' \| 'gone', string username, string password, string new_password]` |
+| `veyra.pwd.capture` | renderer to browser | `[string kind: 'submit' \| 'pending' \| 'gone', string username, string password, string new_password, string 'shadow' \| '']` (`shadow`: the fields were in an open shadow root) |
 | `veyra.pwd.fill` | browser to renderer | `[string username, string password]`, only after the user picked the login in Veyra's UI |
 | `veyra.pwd.generated` | browser to renderer | `[string password]`, after the user chose the generated password |
+| `veyra.pwd.scan` | browser to renderer | `[]`: after a sign-in in a shadow root navigated to a page of the same origin with no light-DOM password field, look through open shadow roots (600 ms later) and answer with `veyra.pwd.forms` (a login form found = the sign-in failed, no prompt) |

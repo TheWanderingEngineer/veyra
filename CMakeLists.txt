@@ -55,6 +55,9 @@ include(cmake/FetchZstd.cmake)
 # Pinned + SHA-256 verified; static target veyra_update_deps; the version
 # above is the single source of truth (UPD-008, ADR-0004).
 include(cmake/UpdateDeps.cmake)
+# Public Suffix List for the password manager's same-site rule: pinned copy in resources/, SHA-256
+# verified, compiled in as generated/veyra_psl_rules.inc (PWD-002).
+include(cmake/PublicSuffixList.cmake)
 
 # --- Rust: Shields engine (adblock-rust, ADR-0005) ---------------------------
 # Pinned toolchain + Cargo.lock; static target veyra_shields_rust.

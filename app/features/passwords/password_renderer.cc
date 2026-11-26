@@ -23,16 +23,20 @@ using passwords::FormRoles;
 constexpr char kOriginalsScript[] = R"JS((() => {
   const d = (o, k) => Object.getOwnPropertyDescriptor(o, k);
   const g = (o, k) => d(o, k).get;
-  const I = HTMLInputElement.prototype, E = Element.prototype;
+  const I = HTMLInputElement.prototype, E = Element.prototype, Nd = Node.prototype;
   const C = HTMLCollection.prototype, N = NodeList.prototype, Ev = Event;
   return [EventTarget.prototype.addEventListener, g(Event.prototype, 'target'),
           g(KeyboardEvent.prototype, 'key'), I, Object.prototype.isPrototypeOf, g(I, 'type'),
           g(I, 'value'), d(I, 'value').set, g(I, 'form'), E.getAttribute,
           g(HTMLFormElement.prototype, 'elements'), g(C, 'length'), C.item,
           Document.prototype.querySelectorAll, g(N, 'length'), N.item, E.checkVisibility,
-          g(I, 'disabled'), E.closest, g(Node.prototype, 'isConnected'),
-          EventTarget.prototype.dispatchEvent, (t) => new Ev(t, {bubbles: true}),
-          HTMLFormElement.prototype, document, g(I, 'readOnly')];
+          g(I, 'disabled'), E.closest, g(Nd, 'isConnected'),
+          EventTarget.prototype.dispatchEvent,
+          (t) => new Ev(t, {bubbles: true, composed: t === 'input'}),
+          HTMLFormElement.prototype, document, g(I, 'readOnly'),
+          Event.prototype.composedPath, Nd.getRootNode, ShadowRoot.prototype,
+          DocumentFragment.prototype.querySelectorAll, g(E, 'shadowRoot'), g(ShadowRoot.prototype, 'host'),
+          g(E, 'tagName'), g(Nd, 'textContent'), E, E.querySelectorAll];
 })())JS";
 
 enum Original {
@@ -61,12 +65,30 @@ enum Original {
   kFormPrototype,
   kDocument,
   kInputReadOnly,
+  kComposedPath,
+  kGetRootNode,
+  kShadowRootPrototype,
+  kFragmentQuerySelectorAll,
+  kShadowRootGet,
+  kShadowHost,
+  kTagName,
+  kTextContent,
+  kElementPrototype,
+  kElementQuerySelectorAll,
   kOriginalCount,
 };
 
 constexpr size_t kMaxInputs = 100;
+// Elements visited when looking through open shadow roots (per walk).
+constexpr int kMaxWalkElements = 4000;
+constexpr int kMaxShadowDepth = 6;
 // After a click / Enter in a password form: when to look whether the password field went away.
 constexpr int kGoneChecksMs[] = {400, 1200, 2500, 5000};
+// After the browser asks (veyra.pwd.scan): let custom elements render first.
+constexpr int kDeepScanDelayMs = 600;
+constexpr char kButtonSelector[] =
+    "button, input[type=submit], input[type=image], input[type=button], [role=button], "
+    "[role=link], a";
 
 std::string Lower(std::string s) {
   for (char& c : s) {
@@ -110,6 +132,7 @@ class FrameWatch : public CefV8Handler {
     fields_.clear();
     scope_ = nullptr;
     watched_password_ = nullptr;
+    focused_ = nullptr;
     originals_.clear();
     handlers_.clear();
     context_ = nullptr;
@@ -126,14 +149,17 @@ class FrameWatch : public CefV8Handler {
     } else if (t == "focusout") {
       if (sent_role_ != "none") SendFocus("none");
     } else if (t == "submit") {
-      OnSubmit(Target(event));
+      // Only what the user did: a page cannot make the watch report by dispatching events.
+      if (Trusted(event)) OnSubmit(Target(event));
     } else if (t == "click") {
-      OnClick(Target(event));
+      if (Trusted(event)) OnClick(Target(event));
     } else if (t == "keydown") {
       CefRefPtr<CefV8Value> key = Call(kEventKey, event);
-      if (key && key->IsString() && key->GetStringValue() == "Enter") OnEnter(Target(event));
+      const std::string k =
+          key && key->IsString() ? key->GetStringValue().ToString() : std::string();
+      if ((k == "Enter" || k == " ") && Trusted(event)) OnKey(Target(event), k == "Enter");
     } else if (t == "DOMContentLoaded" || t == "load") {
-      ReportForms();
+      ReportForms(false);
     }
     return true;
   }
@@ -170,8 +196,24 @@ class FrameWatch : public CefV8Handler {
     else watched_password_ = nullptr;
   }
 
+  // Browser -> renderer (veyra.pwd.scan): look for a password field in open shadow roots too.
+  void ScheduleDeepReport() {
+    CefRefPtr<FrameWatch> self(this);
+    CefPostDelayedTask(TID_RENDERER,
+                       base::BindOnce(
+                           [](CefRefPtr<FrameWatch> w) {
+                             if (w->Enter()) {
+                               w->ReportForms(true);
+                               w->context_->Exit();
+                             }
+                           },
+                           self),
+                       kDeepScanDelayMs);
+  }
+
  private:
   CefRefPtr<CefV8Value> Call(int original, CefRefPtr<CefV8Value> self, const CefV8ValueList& args = {}) {
+    if (original >= static_cast<int>(originals_.size())) return nullptr;
     CefRefPtr<CefV8Value> fn = originals_[original];
     if (!fn || !fn->IsFunction()) return nullptr;
     return fn->ExecuteFunctionWithContext(context_, self, args);
@@ -188,6 +230,14 @@ class FrameWatch : public CefV8Handler {
     return v && v->IsString() ? v->GetStringValue().ToString() : std::string();
   }
 
+  static int Int(CefRefPtr<CefV8Value> v) {
+    return v && (v->IsInt() || v->IsUInt()) ? v->GetIntValue() : 0;
+  }
+
+  // Event.isTrusted is an own, unforgeable property of every event object: a page can neither
+  // redefine it nor shadow it from the prototype.
+  static bool Trusted(CefRefPtr<CefV8Value> event) { return IsTrue(event->GetValue("isTrusted")); }
+
   void Listen(CefRefPtr<CefV8Value> target, const char* type, bool capture) {
     CefRefPtr<CefV8Value> fn = CefV8Value::CreateFunction(type, this);
     if (!fn) return;
@@ -196,14 +246,30 @@ class FrameWatch : public CefV8Handler {
          {CefV8Value::CreateString(type), fn, CefV8Value::CreateBool(capture)});
   }
 
-  CefRefPtr<CefV8Value> Target(CefRefPtr<CefV8Value> event) { return Call(kEventTarget, event); }
-
-  bool IsInput(CefRefPtr<CefV8Value> el) {
-    return el && el->IsObject() &&
-           IsTrue(Call(kIsPrototypeOf, originals_[kInputPrototype], {el}));
+  // The element the event really happened on: the first node of its composed path, which is inside
+  // an open shadow root when the event came from one (event.target is the shadow host there).
+  // Closed shadow roots stay closed: their nodes are not in the path seen from the window.
+  CefRefPtr<CefV8Value> Target(CefRefPtr<CefV8Value> event) {
+    CefRefPtr<CefV8Value> path = Call(kComposedPath, event);
+    if (path && path->IsArray() && path->GetArrayLength() > 0) {
+      CefRefPtr<CefV8Value> first = path->GetValue(0);
+      if (IsElement(first)) return first;
+    }
+    return Call(kEventTarget, event);
   }
-  bool IsForm(CefRefPtr<CefV8Value> el) {
-    return el && el->IsObject() && IsTrue(Call(kIsPrototypeOf, originals_[kFormPrototype], {el}));
+
+  bool Is(int prototype, CefRefPtr<CefV8Value> el) {
+    return el && el->IsObject() && IsTrue(Call(kIsPrototypeOf, originals_[prototype], {el}));
+  }
+  bool IsInput(CefRefPtr<CefV8Value> el) { return Is(kInputPrototype, el); }
+  bool IsForm(CefRefPtr<CefV8Value> el) { return Is(kFormPrototype, el); }
+  bool IsElement(CefRefPtr<CefV8Value> el) { return Is(kElementPrototype, el); }
+
+  // The open shadow root |el| is in, or null (document tree, or not a node).
+  CefRefPtr<CefV8Value> ShadowRootOf(CefRefPtr<CefV8Value> el) {
+    if (!el || !el->IsObject()) return nullptr;
+    CefRefPtr<CefV8Value> root = Call(kGetRootNode, el);
+    return Is(kShadowRootPrototype, root) ? root : nullptr;
   }
 
   std::string Attr(CefRefPtr<CefV8Value> el, const char* name) {
@@ -224,34 +290,83 @@ class FrameWatch : public CefV8Handler {
     return true;
   }
 
-  // The inputs of |el|'s form (or of the document's form-less inputs) in document order.
-  bool Scope(CefRefPtr<CefV8Value> el, std::vector<CefRefPtr<CefV8Value>>* inputs,
-             CefRefPtr<CefV8Value>* scope) {
+  // Every element under |root| (the document, an element or an open shadow root) in tree order,
+  // each open shadow tree right after its host; |visit| returns false to stop. Bounded by
+  // |*budget| elements and kMaxShadowDepth nested shadow trees.
+  template <typename Visit>
+  void Walk(CefRefPtr<CefV8Value> root, int depth, int* budget, Visit&& visit) {
+    if (!root || depth > kMaxShadowDepth || *budget <= 0) return;
+    const int qsa = root->IsSame(originals_[kDocument]) ? kQuerySelectorAll
+                    : Is(kShadowRootPrototype, root)    ? kFragmentQuerySelectorAll
+                    : IsElement(root)                   ? kElementQuerySelectorAll
+                                                        : -1;
+    if (qsa < 0) return;
+    CefRefPtr<CefV8Value> list = Call(qsa, root, {CefV8Value::CreateString("*")});
+    const int n = list ? Int(Call(kNodeListLength, list)) : 0;
+    for (int i = 0; i < n && *budget > 0; ++i) {
+      --*budget;
+      CefRefPtr<CefV8Value> el = Call(kNodeListItem, list, {CefV8Value::CreateInt(i)});
+      if (!el || !el->IsObject()) continue;
+      if (!visit(el)) {
+        *budget = 0;
+        return;
+      }
+      CefRefPtr<CefV8Value> shadow = Call(kShadowRootGet, el);  // Open shadow roots only.
+      if (Is(kShadowRootPrototype, shadow)) Walk(shadow, depth + 1, budget, visit);
+    }
+  }
+
+  // The inputs of |el|'s form (or of the document's form-less inputs) in document order. Inside an
+  // open shadow root: the closest form across shadow boundaries, or the document, and every input
+  // in it through open shadow roots (web components whose inputs live in their own shadow trees).
+  void Scope(CefRefPtr<CefV8Value> el,
+             std::vector<CefRefPtr<CefV8Value>>* inputs,
+             CefRefPtr<CefV8Value>* scope,
+             bool* in_shadow) {
     inputs->clear();
+    *in_shadow = false;
     CefRefPtr<CefV8Value> form;
     if (IsForm(el)) {
       form = el;
     } else if (IsInput(el)) {
       form = Call(kInputForm, el);
-    } else if (el && el->IsObject()) {
+    } else if (IsElement(el)) {
       form = Call(kClosest, el, {CefV8Value::CreateString("form")});
+    }
+    *in_shadow = ShadowRootOf(el) != nullptr;
+    if (*in_shadow && !(form && IsForm(form))) {
+      // Up through the shadow hosts to the closest form (or the document).
+      CefRefPtr<CefV8Value> node = el;
+      CefRefPtr<CefV8Value> container = originals_[kDocument];
+      for (int depth = 0; depth <= kMaxShadowDepth && node; ++depth) {
+        CefRefPtr<CefV8Value> f =
+            IsElement(node) ? Call(kClosest, node, {CefV8Value::CreateString("form")}) : nullptr;
+        if (f && IsForm(f)) {
+          container = f;
+          break;
+        }
+        CefRefPtr<CefV8Value> root = ShadowRootOf(node);
+        if (!root) break;
+        node = Call(kShadowHost, root);
+      }
+      *scope = container;
+      CollectComposed(container, inputs);
+      return;
     }
     if (form && IsForm(form)) {
       *scope = form;
       CefRefPtr<CefV8Value> elements = Call(kFormElements, form);
-      CefRefPtr<CefV8Value> len = elements ? Call(kCollectionLength, elements) : nullptr;
-      const int n = len && (len->IsInt() || len->IsUInt()) ? len->GetIntValue() : 0;
+      const int n = elements ? Int(Call(kCollectionLength, elements)) : 0;
       for (int i = 0; i < n && inputs->size() < kMaxInputs; ++i) {
         CefRefPtr<CefV8Value> item = Call(kCollectionItem, elements, {CefV8Value::CreateInt(i)});
         if (IsInput(item)) inputs->push_back(item);
       }
-      return true;
+      return;
     }
     *scope = originals_[kDocument];
     CefRefPtr<CefV8Value> list =
         Call(kQuerySelectorAll, originals_[kDocument], {CefV8Value::CreateString("input")});
-    CefRefPtr<CefV8Value> len = list ? Call(kNodeListLength, list) : nullptr;
-    const int n = len && (len->IsInt() || len->IsUInt()) ? len->GetIntValue() : 0;
+    const int n = list ? Int(Call(kNodeListLength, list)) : 0;
     for (int i = 0; i < n && inputs->size() < kMaxInputs; ++i) {
       CefRefPtr<CefV8Value> item = Call(kNodeListItem, list, {CefV8Value::CreateInt(i)});
       if (!IsInput(item)) continue;
@@ -259,15 +374,24 @@ class FrameWatch : public CefV8Handler {
       if (owner && owner->IsObject()) continue;  // Belongs to a form: not this scope.
       inputs->push_back(item);
     }
-    return true;
   }
 
+  // Inputs under |container| (a form or the document) including open shadow trees.
+  void CollectComposed(CefRefPtr<CefV8Value> container,
+                       std::vector<CefRefPtr<CefV8Value>>* inputs) {
+    int budget = kMaxWalkElements;
+    Walk(container, 0, &budget, [&](CefRefPtr<CefV8Value> el) {
+      if (IsInput(el)) inputs->push_back(el);
+      return inputs->size() < kMaxInputs;
+    });
+  }
   // Reads the inputs (password values only with |with_values|) and classifies them. Keeps the
   // candidate inputs in |fields_| (index-aligned with the classification).
   FormRoles Classify(CefRefPtr<CefV8Value> el, bool with_values, std::vector<FieldInfo>* infos) {
     std::vector<CefRefPtr<CefV8Value>> inputs;
     CefRefPtr<CefV8Value> scope;
-    Scope(el, &inputs, &scope);
+    bool in_shadow = false;
+    Scope(el, &inputs, &scope, &in_shadow);
     std::vector<CefRefPtr<CefV8Value>> kept;
     infos->clear();
     for (const CefRefPtr<CefV8Value>& in : inputs) {
@@ -287,6 +411,7 @@ class FrameWatch : public CefV8Handler {
     fields_ = std::move(kept);
     scope_ = scope;
     roles_ = roles;
+    shadow_ = in_shadow;
     return roles;
   }
 
@@ -304,7 +429,13 @@ class FrameWatch : public CefV8Handler {
     }
     std::vector<FieldInfo> infos;
     const FormRoles roles = Classify(el, false, &infos);
-    SendFocus(passwords::FocusRole(roles, IndexOf(el)));
+    const std::string role = passwords::FocusRole(roles, IndexOf(el));
+    if (role != "none") {
+      focused_ = el;
+      focused_shadow_ = shadow_;
+      armed_ = true;
+    }
+    SendFocus(role);
   }
 
   void SendFocus(const std::string& role) {
@@ -312,11 +443,18 @@ class FrameWatch : public CefV8Handler {
     Send(passwords::kFocusMessage, {role});
   }
 
-  // Values typed into the scope of |el|: sent as "submit" or "pending".
-  void Capture(CefRefPtr<CefV8Value> el, const char* kind) {
+  // Values typed into the scope of |el|: sent as "submit" or "pending". Returns false when that
+  // scope holds no login form with something typed.
+  bool Capture(CefRefPtr<CefV8Value> el, const char* kind) {
     std::vector<FieldInfo> infos;
-    const FormRoles roles = Classify(el, true, &infos);
-    if (roles.kind == FormKind::kNone) return;
+    FormRoles roles = Classify(el, true, &infos);
+    if (roles.kind == FormKind::kNone && focused_shadow_ && FocusedStillThere() &&
+        SameLoginForm(el)) {
+      // A control outside the tree of a web component's login fields (a page-level button, not
+      // part of another form): the login form focused last, if it is still there.
+      roles = Classify(focused_, true, &infos);
+    }
+    if (roles.kind == FormKind::kNone) return false;
     auto value = [&](int i) { return i >= 0 ? Str(Call(kValueGet, fields_[i])) : std::string(); };
     std::string username = value(roles.username);
     std::string password, new_password;
@@ -330,13 +468,14 @@ class FrameWatch : public CefV8Handler {
     }
     for (FieldInfo& f : infos) f.value.assign(f.value.size(), '\0');
     if (password.empty() && new_password.empty() && (roles.kind != FormKind::kUsernameOnly || username.empty())) {
-      return;
+      return false;
     }
     if (username.size() > passwords::kMaxFieldBytes || password.size() > passwords::kMaxFieldBytes ||
         new_password.size() > passwords::kMaxFieldBytes) {
-      return;
+      return false;
     }
-    Send(passwords::kCaptureMessage, {kind, username, password, new_password});
+    Send(passwords::kCaptureMessage,
+         {kind, username, password, new_password, shadow_ ? "shadow" : ""});
     // Wipe our copies (the page's own field still holds them, of course).
     for (std::string* s : {&username, &password, &new_password}) s->assign(s->size(), '\0');
     if (std::string(kind) == "pending") {
@@ -349,6 +488,28 @@ class FrameWatch : public CefV8Handler {
         ScheduleGoneCheck(0);
       }
     }
+    return true;
+  }
+
+  // The login field focused last is still in the document (the fallback scope of Capture).
+  bool FocusedStillThere() { return focused_ && IsTrue(Call(kIsConnected, focused_)); }
+
+  // |el| has no form, or its form holds the login field focused last (across shadow hosts): never
+  // a control of another form.
+  bool SameLoginForm(CefRefPtr<CefV8Value> el) {
+    CefRefPtr<CefV8Value> form = IsForm(el) ? el
+                                 : IsElement(el)
+                                     ? Call(kClosest, el, {CefV8Value::CreateString("form")})
+                                     : nullptr;
+    if (!form || !IsForm(form)) return true;
+    CefRefPtr<CefV8Value> node = focused_;
+    for (int depth = 0; depth <= kMaxShadowDepth && node; ++depth) {
+      CefRefPtr<CefV8Value> f = Call(kClosest, node, {CefV8Value::CreateString("form")});
+      if (f && f->IsSame(form)) return true;
+      CefRefPtr<CefV8Value> root = ShadowRootOf(node);
+      node = root ? Call(kShadowHost, root) : nullptr;
+    }
+    return false;
   }
 
   void ScheduleGoneCheck(size_t step) {
@@ -364,35 +525,74 @@ class FrameWatch : public CefV8Handler {
     if (IsForm(form)) Capture(form, "submit");
   }
 
+  // What the click means (form_classifier.h, ClickMayCommit).
+  bool MayCommit(CefRefPtr<CefV8Value> control, bool button_like) {
+    std::string label = Attr(control, "aria-label") + " " + Attr(control, "title") + " " +
+                        Attr(control, "value") + " " + Attr(control, "id") + " " +
+                        Attr(control, "name");
+    if (button_like) {
+      // The text of a button or link (a big container's text says nothing).
+      const std::string text = Str(Call(kTextContent, control));
+      if (text.size() <= 60) label += " " + text;
+    }
+    const std::string tag =
+        Lower(Attr(control, "role")) == "link" ? "a" : Lower(Str(Call(kTagName, control)));
+    return passwords::ClickMayCommit(tag, Lower(Attr(control, "type")), Lower(label));
+  }
+
   void OnClick(CefRefPtr<CefV8Value> el) {
-    if (!el || !el->IsObject()) return;
-    CefRefPtr<CefV8Value> button = Call(
-        kClosest, el,
-        {CefV8Value::CreateString("button, input[type=submit], input[type=image], input[type=button], "
-                                  "[role=button], a")});
-    if (!button || !button->IsObject()) return;
-    // A real submit button fires "submit" as well: the form's submit handler reports that one.
-    Capture(button, "pending");
+    if (!IsElement(el)) return;
+    CefRefPtr<CefV8Value> button = Call(kClosest, el, {CefV8Value::CreateString(kButtonSelector)});
+    if (button && IsElement(button)) {
+      // A real submit button fires "submit" as well: the form's submit handler reports that one.
+      if (MayCommit(button, true)) Capture(button, "pending");
+      return;
+    }
+    // Any other element: only once a login field of this document was focused (a script sign-in
+    // with a <div> as its button), never form fields themselves.
+    if (armed_ && MayCommit(el, false)) Capture(el, "pending");
   }
 
-  void OnEnter(CefRefPtr<CefV8Value> el) {
-    if (IsInput(el)) Capture(el, "pending");
+  void OnKey(CefRefPtr<CefV8Value> el, bool enter) {
+    if (IsInput(el)) {
+      if (enter) Capture(el, "pending");
+      return;
+    }
+    // Enter / Space on the focused element itself when it is a script's button (role=button or a
+    // tabindex), not a real button or link (those fire a click).
+    if (!armed_ || !IsElement(el)) return;
+    const std::string tag = Lower(Str(Call(kTagName, el)));
+    if (tag == "button" || tag == "a" || tag == "select" || tag == "textarea") return;
+    if (Lower(Attr(el, "role")) != "button" && Attr(el, "tabindex").empty()) return;
+    if (MayCommit(el, true)) Capture(el, "pending");
   }
 
-  void ReportForms() {
+  // Whether a visible password field is in the document; |deep| also looks through open shadow
+  // roots (asked by the browser after a sign-in in a shadow root). The first report of a document
+  // and every change are sent; a deep report always is.
+  void ReportForms(bool deep) {
+    bool visible = false;
     CefRefPtr<CefV8Value> list = Call(kQuerySelectorAll, originals_[kDocument],
                                       {CefV8Value::CreateString("input[type=password]")});
-    CefRefPtr<CefV8Value> len = list ? Call(kNodeListLength, list) : nullptr;
-    const int n = len && (len->IsInt() || len->IsUInt()) ? len->GetIntValue() : 0;
-    bool visible = false;
+    const int n = list ? Int(Call(kNodeListLength, list)) : 0;
     for (int i = 0; i < n && i < static_cast<int>(kMaxInputs) && !visible; ++i) {
       CefRefPtr<CefV8Value> item = Call(kNodeListItem, list, {CefV8Value::CreateInt(i)});
       if (item && item->IsObject() && Visible(item)) visible = true;
     }
-    if (reported_forms_ == (visible ? 1 : 0)) return;
-    reported_forms_ = visible ? 1 : 0;
+    if (deep && !visible) {
+      int budget = kMaxWalkElements;
+      Walk(originals_[kDocument], 0, &budget, [&](CefRefPtr<CefV8Value> el) {
+        if (IsInput(el) && Lower(Str(Call(kInputType, el))) == "password" && Visible(el))
+          visible = true;
+        return !visible;
+      });
+    }
+    if (!deep && reported_forms_ == (visible ? 1 : 0)) return;
+    if (!deep) reported_forms_ = visible ? 1 : 0;
+    if (!frame_ || !frame_->IsValid()) return;
     CefRefPtr<CefProcessMessage> m = CefProcessMessage::Create(passwords::kFormsMessage);
     m->GetArgumentList()->SetBool(0, visible);
+    m->GetArgumentList()->SetBool(1, deep);
     frame_->SendProcessMessage(PID_BROWSER, m);
   }
 
@@ -423,6 +623,11 @@ class FrameWatch : public CefV8Handler {
   CefRefPtr<CefV8Value> scope_;
   std::vector<CefRefPtr<CefV8Value>> fields_;
   FormRoles roles_;
+  bool shadow_ = false;  // |fields_| came from a walk through shadow roots.
+  // The login field focused last; set once one was (clicks on plain elements count from then on).
+  CefRefPtr<CefV8Value> focused_;
+  bool focused_shadow_ = false;
+  bool armed_ = false;
   std::string sent_role_ = "none";
   CefRefPtr<CefV8Value> watched_password_;
   int gone_generation_ = 0;
@@ -472,12 +677,15 @@ bool HandlePasswordMessage(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> fr
                            CefRefPtr<CefProcessMessage> message) {
   const std::string name = message->GetName().ToString();
   const bool fill = name == passwords::kFillMessage;
-  if (!fill && name != passwords::kGeneratedMessage) return false;
+  const bool scan = name == passwords::kScanMessage;
+  if (!fill && !scan && name != passwords::kGeneratedMessage) return false;
   if (!frame) return true;
   auto it = Watches().find(frame->GetIdentifier().ToString());
   if (it == Watches().end()) return true;
   CefRefPtr<CefListValue> args = message->GetArgumentList();
-  if (fill) {
+  if (scan) {
+    it->second->ScheduleDeepReport();
+  } else if (fill) {
     if (args->GetSize() < 2 || args->GetType(0) != VTYPE_STRING || args->GetType(1) != VTYPE_STRING) {
       return true;
     }

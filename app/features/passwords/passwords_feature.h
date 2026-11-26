@@ -79,6 +79,8 @@ class PasswordsFeature : public Feature, public passwords::PasswordSyncSource {
     int64_t at_ms = 0;
     bool ready = false;       // Submitted, or the password field went away.
     bool navigated = false;   // The tab navigated since: wait for the new document's report.
+    bool shadow = false;      // Typed into a login form inside a shadow root.
+    bool scan_asked = false;  // The new document was asked to look through its shadow roots.
     int seq = 0;
   };
   struct TabState {
@@ -117,7 +119,7 @@ class PasswordsFeature : public Feature, public passwords::PasswordSyncSource {
                  CefRefPtr<CefListValue> args);
   void OnFocus(const TabInfo& info, CefRefPtr<CefFrame> frame, const std::string& origin,
                const std::string& role);
-  void OnFormsReport(const TabInfo& info, CefRefPtr<CefFrame> frame, bool has_password);
+  void OnFormsReport(const TabInfo& info, CefRefPtr<CefFrame> frame, bool has_password, bool deep);
   void DecideLater(int tab_id, int seq, int64_t delay_ms);
   void Decide(int tab_id, int seq);
   void OfferToSave(Pending pending);
@@ -184,9 +186,20 @@ class PasswordsFeature : public Feature, public passwords::PasswordSyncSource {
   std::shared_ptr<Test> test_;
   bool skip_reauth_ = false;
   int test_refused_frame_messages_ = 0;  // From cross-site frames (OnFrameMessage).
+  // Import / export use this file instead of the OS file dialog (set by the self-test).
+  std::string test_dialog_path_;
+  // An in-process stand-in for the OS clipboard (the owner's clipboard is never touched by an
+  // automated run) and a shorter clear delay; CopyText's own scheduling stays as it is.
+  std::function<uint64_t(const std::string&, bool)> test_copy_;
+  std::function<void(uint64_t)> test_clear_;
+  int64_t test_clear_ms_ = 0;
   void TestStart();
   void TestOnTitle(const TabInfo& info);
   void TestOnOffer();
+  void TestFillAfterPick();
+  void TestCsvAndMore();
+  void TestDeleteUndo();
+  void TestSettingsShots();
   void TestFinish();
 #endif
 };

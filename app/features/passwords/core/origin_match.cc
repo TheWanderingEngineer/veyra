@@ -1,7 +1,6 @@
 #include "app/features/passwords/core/origin_match.h"
 
-#include <array>
-
+#include "app/features/passwords/core/public_suffix.h"
 #include "app/features/privacy/core/site_keys.h"
 
 namespace veyra::passwords {
@@ -15,42 +14,6 @@ bool StartsWithNoCase(std::string_view s, std::string_view prefix) {
     if (c != prefix[i]) return false;
   }
   return true;
-}
-
-// Multi-label public suffixes common enough to matter (ICANN second levels and private hosting
-// suffixes where every subdomain is a different owner).
-constexpr std::array<std::string_view, 64> kKnownSuffixes = {
-    "co.uk",          "org.uk",         "ac.uk",           "gov.uk",          "me.uk",
-    "ltd.uk",         "plc.uk",         "net.uk",          "com.au",          "net.au",
-    "org.au",         "edu.au",         "gov.au",          "co.nz",           "org.nz",
-    "co.jp",          "ne.jp",          "or.jp",           "ac.jp",           "go.jp",
-    "com.br",         "com.cn",         "com.mx",          "co.in",           "co.kr",
-    "co.za",          "com.tr",         "com.tw",          "com.hk",          "com.sg",
-    "com.ar",         "com.co",         "co.il",           "co.id",           "com.my",
-    "com.ph",         "com.vn",         "com.ua",          "com.pl",          "com.es",
-    "github.io",      "gitlab.io",      "blogspot.com",    "herokuapp.com",   "appspot.com",
-    "netlify.app",    "vercel.app",     "pages.dev",       "workers.dev",     "web.app",
-    "firebaseapp.com", "azurewebsites.net", "cloudfront.net", "amazonaws.com", "ngrok.io",
-    "ngrok-free.app", "glitch.me",      "fly.dev",         "onrender.com",    "wixsite.com",
-    "wordpress.com",  "tumblr.com",     "myshopify.com",   "repl.co",
-};
-
-constexpr std::array<std::string_view, 10> kShortSecondLevels = {"co", "com", "net", "org", "gov",
-                                                                 "edu", "ac",  "or",  "ne",  "go"};
-
-bool IsKnownSuffix(std::string_view two_labels) {
-  for (std::string_view s : kKnownSuffixes) {
-    if (s == two_labels) return true;
-  }
-  return false;
-}
-
-bool LooksLikeCcSecondLevel(std::string_view second, std::string_view tld) {
-  if (tld.size() != 2) return false;
-  for (std::string_view s : kShortSecondLevels) {
-    if (s == second) return true;
-  }
-  return false;
 }
 
 // "host[:port]" -> host.
@@ -93,21 +56,8 @@ std::string OriginHost(std::string_view origin) {
 
 std::string RegistrableDomain(std::string_view host) {
   if (host.empty() || privacy::IsIpLiteral(host)) return {};
-  // Labels from the right.
-  const size_t last = host.rfind('.');
-  if (last == std::string_view::npos || last == 0 || last + 1 >= host.size()) return {};
-  const size_t second = host.rfind('.', last - 1);
-  const std::string_view two =
-      second == std::string_view::npos ? host : host.substr(second + 1);
-  const std::string_view second_label =
-      second == std::string_view::npos ? host.substr(0, last) : host.substr(second + 1, last - second - 1);
-  const std::string_view tld = host.substr(last + 1);
-  if (IsKnownSuffix(two) || LooksLikeCcSecondLevel(second_label, tld)) {
-    if (second == std::string_view::npos || second == 0) return {};  // The suffix itself.
-    const size_t third = host.rfind('.', second - 1);
-    return std::string(third == std::string_view::npos ? host : host.substr(third + 1));
-  }
-  return std::string(two);
+  // ICANN and private sections: a hosting suffix (github.io) makes every subdomain its own site.
+  return PslRegistrableDomain(host, /*include_private=*/true);
 }
 
 MatchKind MatchOrigin(std::string_view entry_origin, std::string_view frame_origin) {

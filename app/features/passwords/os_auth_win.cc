@@ -7,18 +7,34 @@
 #include <lmcons.h>
 #include <wincred.h>
 #include <combaseapi.h>
+#include <roapi.h>
+#include <UserConsentVerifierInterop.h>
+#include <windows.foundation.h>
+#include <windows.security.credentials.ui.h>
+#include <wrl/client.h>
+#include <wrl/event.h>
+#include <wrl/implements.h>
+#include <wrl/wrappers/corewrappers.h>
 
-#pragma comment(lib, "ole32.lib")
-
+#include <memory>
 #include <string>
 #include <vector>
 
+#include "app/features/passwords/core/reauth_policy.h"
+
+#pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "credui.lib")
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "user32.lib")
+#pragma comment(lib, "runtimeobject.lib")
 
 namespace veyra::passwords {
 namespace {
+
+namespace wui = ABI::Windows::Security::Credentials::UI;
+using ABI::Windows::Foundation::IAsyncOperation;
+using ABI::Windows::Foundation::IAsyncOperationCompletedHandler;
+using Microsoft::WRL::ComPtr;
 
 std::wstring Widen(const std::string& s) {
   if (s.empty()) return {};
@@ -27,6 +43,122 @@ std::wstring Widen(const std::string& s) {
   if (n > 0) MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), out.data(), n);
   return out;
 }
+
+// Waits (this thread blocks) for a WinRT async operation, at most |timeout_ms|; false if it did
+// not complete (cancelled after a timeout). The completion handler only touches shared state, so a
+// late completion after a timeout is harmless.
+template <typename T>
+bool Await(IAsyncOperation<T>* op, T* result, DWORD timeout_ms = INFINITE) {
+  struct State {
+    HANDLE event = CreateEventExW(nullptr, nullptr, CREATE_EVENT_MANUAL_RESET, EVENT_ALL_ACCESS);
+    AsyncStatus status = AsyncStatus::Started;
+    ~State() {
+      if (event) CloseHandle(event);
+    }
+  };
+  auto state = std::make_shared<State>();
+  if (!op || !state->event) return false;
+  auto handler = Microsoft::WRL::Callback<
+      Microsoft::WRL::Implements<Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>,
+                                 IAsyncOperationCompletedHandler<T>, Microsoft::WRL::FtmBase>>(
+      [state](IAsyncOperation<T>*, AsyncStatus s) {
+        state->status = s;
+        SetEvent(state->event);
+        return S_OK;
+      });
+  if (!handler || FAILED(op->put_Completed(handler.Get()))) return false;
+  if (WaitForSingleObject(state->event, timeout_ms) != WAIT_OBJECT_0) {
+    ComPtr<ABI::Windows::Foundation::IAsyncInfo> info;
+    if (SUCCEEDED(op->QueryInterface(IID_PPV_ARGS(&info)))) info->Cancel();
+    return false;
+  }
+  return state->status == AsyncStatus::Completed && SUCCEEDED(op->GetResults(result));
+}
+// Windows Runtime on this (prompt) thread, for the scope.
+class RoScope {
+ public:
+  RoScope() : ok_(SUCCEEDED(RoInitialize(RO_INIT_MULTITHREADED))) {}
+  ~RoScope() {
+    if (ok_) RoUninitialize();
+  }
+  RoScope(const RoScope&) = delete;
+  RoScope& operator=(const RoScope&) = delete;
+
+ private:
+  bool ok_;
+};
+
+// Asking Windows whether Hello is set up answers at once; a stuck call falls back to the password.
+constexpr DWORD kCheckTimeoutMs = 10000;
+
+template <typename I>
+ComPtr<I> HelloFactory() {
+  ComPtr<I> factory;
+  const Microsoft::WRL::Wrappers::HStringReference name(
+      RuntimeClass_Windows_Security_Credentials_UI_UserConsentVerifier);
+  if (FAILED(RoGetActivationFactory(name.Get(), IID_PPV_ARGS(&factory)))) return nullptr;
+  return factory;
+}
+
+HelloAvailability HelloCheck() {
+  ComPtr<wui::IUserConsentVerifierStatics> statics =
+      HelloFactory<wui::IUserConsentVerifierStatics>();
+  ComPtr<IAsyncOperation<wui::UserConsentVerifierAvailability>> op;
+  wui::UserConsentVerifierAvailability a = wui::UserConsentVerifierAvailability_DeviceNotPresent;
+  if (!statics || FAILED(statics->CheckAvailabilityAsync(&op)) || !Await(op.Get(), &a, kCheckTimeoutMs)) {
+    return HelloAvailability::kError;
+  }
+  switch (a) {
+    case wui::UserConsentVerifierAvailability_Available:
+      return HelloAvailability::kAvailable;
+    case wui::UserConsentVerifierAvailability_DeviceNotPresent:
+      return HelloAvailability::kDeviceNotPresent;
+    case wui::UserConsentVerifierAvailability_NotConfiguredForUser:
+      return HelloAvailability::kNotConfiguredForUser;
+    case wui::UserConsentVerifierAvailability_DisabledByPolicy:
+      return HelloAvailability::kDisabledByPolicy;
+    case wui::UserConsentVerifierAvailability_DeviceBusy:
+      return HelloAvailability::kDeviceBusy;
+    default:
+      return HelloAvailability::kError;
+  }
+}
+
+// The Windows Hello prompt (PIN, fingerprint or face) in front of |parent|.
+HelloResult HelloVerify(HWND parent, const std::wstring& reason) {
+  if (!parent) return HelloResult::kError;  // The interop needs the window it belongs to.
+  ComPtr<IUserConsentVerifierInterop> interop = HelloFactory<IUserConsentVerifierInterop>();
+  const Microsoft::WRL::Wrappers::HStringReference message(reason.c_str(),
+                                                           static_cast<unsigned>(reason.size()));
+  ComPtr<IAsyncOperation<wui::UserConsentVerificationResult>> op;
+  wui::UserConsentVerificationResult r = wui::UserConsentVerificationResult_Canceled;
+  if (!interop ||
+      FAILED(
+          interop->RequestVerificationForWindowAsync(parent, message.Get(), IID_PPV_ARGS(&op))) ||
+      !Await(op.Get(), &r)) {
+    return HelloResult::kError;
+  }
+  switch (r) {
+    case wui::UserConsentVerificationResult_Verified:
+      return HelloResult::kVerified;
+    case wui::UserConsentVerificationResult_DeviceNotPresent:
+      return HelloResult::kDeviceNotPresent;
+    case wui::UserConsentVerificationResult_NotConfiguredForUser:
+      return HelloResult::kNotConfiguredForUser;
+    case wui::UserConsentVerificationResult_DisabledByPolicy:
+      return HelloResult::kDisabledByPolicy;
+    case wui::UserConsentVerificationResult_DeviceBusy:
+      return HelloResult::kDeviceBusy;
+    case wui::UserConsentVerificationResult_RetriesExhausted:
+      return HelloResult::kRetriesExhausted;
+    case wui::UserConsentVerificationResult_Canceled:
+      return HelloResult::kCanceled;
+    default:
+      return HelloResult::kError;
+  }
+}
+
+AuthResult PasswordPrompt(void* parent, const std::string& reason_utf8);
 
 }  // namespace
 
@@ -41,6 +173,29 @@ void* ForegroundWindowOfThisProcess() {
 }
 
 AuthResult AuthenticateUser(void* parent, const std::string& reason_utf8) {
+  ReauthStep step;
+  {
+    RoScope ro;
+    step = FirstStep(HelloCheck());
+    if (step == ReauthStep::kUseHello)
+      step = AfterHello(HelloVerify(static_cast<HWND>(parent), Widen(reason_utf8)));
+  }
+  switch (step) {
+    case ReauthStep::kSucceeded:
+      return AuthResult::kOk;
+    case ReauthStep::kCancelled:
+      return AuthResult::kCancelled;
+    case ReauthStep::kUsePasswordPrompt:
+      return PasswordPrompt(parent, reason_utf8);
+    default:
+      return AuthResult::kFailed;
+  }
+}
+
+namespace {
+
+// The Windows Security credential prompt for the signed-in user, verified with LogonUser.
+AuthResult PasswordPrompt(void* parent, const std::string& reason_utf8) {
   wchar_t user[UNLEN + 1] = {};
   DWORD user_len = UNLEN + 1;
   if (!GetUserNameW(user, &user_len)) return AuthResult::kFailed;
@@ -111,6 +266,8 @@ AuthResult AuthenticateUser(void* parent, const std::string& reason_utf8) {
   }
   return AuthResult::kFailed;
 }
+
+}  // namespace
 
 uint64_t CopyToClipboard(const std::string& text_utf8, bool sensitive) {
   std::wstring text = Widen(text_utf8);

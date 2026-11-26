@@ -2,8 +2,10 @@
 .SYNOPSIS
   Built-in password manager end to end in real tabs against a local fixture server (no external hosts).
   Covers: PWD-002 (save prompt after a successful sign-in, update prompt, fill only after the user picked a login,
-  never into a cross-site frame), PWD-003 (vault round trip; no plaintext in passwords.db; vault key in the OS
-  keystore), Chromium's own password manager off.
+  never into a cross-site frame; login forms in open shadow roots and script sign-ins; the generator on a sign-up
+  form), PWD-003 (vault round trip; no plaintext in passwords.db; vault key in the OS keystore; copied passwords
+  cleared), PWD-005 (CSV export and import through the bridge commands), delete with Undo, Chromium's own password
+  manager off; screenshots of the account chooser and Settings > Passwords in light and dark.
 
 .DESCRIPTION
   Starts tests/passwords/passwords_server.js on 127.0.0.1 (random port; http://localhost:<port> is the second site)
@@ -12,7 +14,12 @@
     - "PWDTEST ..." result lines from <profile>\veyra_debug.log;
     - passwords.db (and its -wal) must not contain the test passwords in the clear;
     - the vault key item exists in <profile>\Keystore (DPAPI file);
-    - Chromium's "Login Data" has no saved login (python's sqlite3, when python is available).
+    - Chromium's "Login Data" has no saved login (python's sqlite3, when python is available);
+    - the exported CSV (<profile>\pwdtest\export.csv) exists (removed with the profile);
+    - every "PWDTEST shot <name>" line of the log while the browser runs: screenshots of this test's own browser
+      windows (PrintWindow, no input) as <ShotDir or work folder>\<name>-<n>.png.
+  The clipboard is an in-process stand-in during the run (the desktop's clipboard is never touched) and the file
+  dialogs are replaced by files in <profile>\pwdtest.
   -Chromium runs --veyra-passwords-test=<port>:chromium instead: Chromium's own manager is turned back on, the form
   is submitted, a screenshot of the browser's windows is saved (PrintWindow of this test's own process, no input)
   and the "Login Data" row count is reported: that answers whether Chromium would offer to save as well.
@@ -25,7 +32,8 @@
 param(
   [string] $ExePath = '',
   [string] $WorkDir = '',
-  [int] $TimeoutSec = 120,
+  [int] $TimeoutSec = 300,
+  [string] $ShotDir = '',
   [switch] $Chromium,
   [switch] $KeepProfile
 )
@@ -115,20 +123,48 @@ try {
   $extra = @($switch, '--veyra-shields-no-update', '--disable-features=CalculateNativeWinOcclusion')
   $launch = Start-VeyraIsolated -ExePath $exe -ProfileRoot $profileRoot -ExtraArgs $extra
   Assert-VeyraProfileIsolated -Launch $launch -ProfileRoot $profileRoot
-  # The form is submitted about 3-4 s after the window opens; Chromium's save bubble (its own top-level window)
-  # would show right after. With Veyra's defaults the browser must have one window only.
-  Start-Sleep -Seconds $(if ($Chromium) { 9 } else { 6 })
-  $shots = 0
-  if (-not $launch.Process.HasExited) {
-    $shots = Save-WindowShots $launch.Pid (Join-Path $runDir $(if ($Chromium) { 'chromium' } else { 'veyra' }))
-  }
-  Write-Host "Visible top-level windows of the browser after the sign-in: $shots"
-  $extraWindow = (-not $Chromium) -and $shots -gt 1
-  if (-not $launch.Process.WaitForExit($TimeoutSec * 1000)) {
-    Write-Warning "timed out after $TimeoutSec s; stopping the launched browser"
-    [void](Stop-VeyraIsolated -Launch $launch)
-  }
   $log = Join-Path $profileRoot 'veyra_debug.log'
+  $shotDir = if ($ShotDir) { $ShotDir } else { $runDir }
+  New-Item -ItemType Directory -Path $shotDir -Force | Out-Null
+  # The screenshots the test asks for ("PWDTEST shot <name>"; it waits for them). "after-sign-in" is taken while
+  # Veyra's save question shows: with Veyra's defaults the browser has one window then (no Chromium save bubble,
+  # its own top-level window). -Chromium: the form is submitted about 3-4 s after the window opens, the bubble would
+  # show right after: windows at 9 s.
+  $started = [DateTime]::UtcNow
+  $windowsChecked = $false
+  $windows = 0
+  $shotsTaken = @{}
+  while (-not $launch.Process.HasExited) {
+    $elapsed = ([DateTime]::UtcNow - $started).TotalSeconds
+    if ($Chromium -and -not $windowsChecked -and $elapsed -ge 9) {
+      $windowsChecked = $true
+      $windows = Save-WindowShots $launch.Pid (Join-Path $shotDir 'chromium')
+      Write-Host "Visible top-level windows of the browser after the sign-in: $windows"
+    }
+    if (Test-Path -LiteralPath $log) {
+      $wanted = @()
+      try {
+        $wanted = @(Select-String -LiteralPath $log -Pattern 'PWDTEST shot (\S+)' |
+            ForEach-Object { $_.Matches[0].Groups[1].Value })
+      } catch { }  # Being written: next round.
+      foreach ($name in $wanted) {
+        if ($shotsTaken.ContainsKey($name)) { continue }
+        $shotsTaken[$name] = Save-WindowShots $launch.Pid (Join-Path $shotDir $name)
+        if ($name -eq 'after-sign-in') {
+          $windowsChecked = $true
+          $windows = $shotsTaken[$name]
+          Write-Host "Visible top-level windows of the browser after the sign-in: $windows"
+        }
+      }
+    }
+    if ($elapsed -gt $TimeoutSec) {
+      Write-Warning "timed out after $TimeoutSec s; stopping the launched browser"
+      [void](Stop-VeyraIsolated -Launch $launch)
+      break
+    }
+    Start-Sleep -Milliseconds 200
+  }
+  $extraWindow = (-not $Chromium) -and (-not $windowsChecked -or $windows -gt 1)
   $lines = @()
   if (Test-Path -LiteralPath $log) {
     $lines = @(Select-String -LiteralPath $log -Pattern 'PWDTEST |Password' | ForEach-Object {
@@ -147,7 +183,7 @@ try {
   $loginData = Get-LoginDataRows (Join-Path $profileRoot 'Default\Login Data')
   Write-Host "Chromium 'Login Data' saved logins: $loginData"
   if (-not $Chromium) {
-    if ($extraWindow) { Write-Host 'FAIL  another window (Chromium''s save bubble?) was open after the sign-in'; $ok = $false }
+    if ($extraWindow) { Write-Host 'FAIL  another window (Chromium''s save bubble?) was open after the sign-in, or no count'; $ok = $false }
     if ($loginData -match '^\d+$' -and [int]$loginData -ne 0) { Write-Host 'FAIL  Chromium saved a login'; $ok = $false }
     # No test password in the clear in the vault files.
     foreach ($f in @('passwords.db', 'passwords.db-wal')) {
@@ -155,10 +191,17 @@ try {
       if (-not (Test-Path -LiteralPath $p)) { continue }
       $bytes = [System.IO.File]::ReadAllBytes($p)
       $text = [System.Text.Encoding]::ASCII.GetString($bytes)
-      foreach ($secret in @('S3cret-Pass!x', 'N3w-Pass!word9')) {
+      foreach ($secret in @('S3cret-Pass!x', 'N3w-Pass!word9', 'Shad0w-Pass!7', 'Changed-Pass!8', 'Dave-Pass!123')) {
         if ($text.Contains($secret)) { Write-Host "FAIL  $f holds a password in the clear"; $ok = $false }
       }
       Write-Host "PASS  ${f}: no plaintext password ($($bytes.Length) bytes)"
+    }
+    $export = Join-Path $profileRoot 'pwdtest\export.csv'
+    if (Test-Path -LiteralPath $export) { Write-Host "PASS  export written ($((Get-Item -LiteralPath $export).Length) bytes, removed with the profile)" }
+    else { Write-Host "FAIL  no export at $export"; $ok = $false }
+    foreach ($name in @('after-sign-in', 'chooser-light', 'chooser-dark', 'settings-light', 'settings-dark',
+        'settings-import-light', 'settings-import-dark', 'import-guide-light', 'import-guide-dark')) {
+      if (-not $shotsTaken[$name]) { Write-Host "FAIL  no screenshot $name"; $ok = $false }
     }
     $key = Join-Path $profileRoot 'Keystore\item-passwords.vault.Default.dpapi'
     if (Test-Path -LiteralPath $key) { Write-Host 'PASS  vault key in the OS keystore (DPAPI item)' }

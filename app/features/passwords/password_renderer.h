@@ -12,10 +12,15 @@
 // login form of the field focused last in that frame, then forgets it.
 //
 // What it reports: the role of a focused field (login / new password / none), credentials typed
-// into a form when it is submitted (submit event; a click on a button or Enter in a password form:
-// "pending", then "gone" when the password field disappears afterwards, as with sign-ins done by
-// fetch/XHR), and whether a loaded document shows a password field (a failed sign-in comes back to
-// the login form).
+// into a form when it is submitted (submit event; a click that may be the sign-in or Enter in a
+// password form: "pending", then "gone" when the password field disappears afterwards, as with
+// sign-ins done by fetch/XHR), and whether a loaded document shows a password field (a failed
+// sign-in comes back to the login form; looked for in open shadow roots too when the browser asks).
+// Click, key and submit events count only when trusted (isTrusted: not dispatched by the page).
+// Fields inside open shadow roots are found through the event's composed path (closed shadow roots
+// stay closed); their scope is the closest form across shadow hosts, or the document, walked
+// through open shadow roots (bounded). Which clicks may be a sign-in: form_classifier.h,
+// ClickMayCommit.
 //
 // Covers: PWD-002
 
