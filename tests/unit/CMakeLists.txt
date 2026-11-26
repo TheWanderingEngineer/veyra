@@ -4,6 +4,11 @@ file(GLOB VEYRA_UNIT_TESTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*_test
 file(GLOB_RECURSE VEYRA_UNIT_TESTED_SRCS CONFIGURE_DEPENDS
   "${CMAKE_SOURCE_DIR}/app/services/*.cc"
   "${CMAKE_SOURCE_DIR}/app/features/*/core/*.cc")
+# The sync collection adapters' CEF-free part (app/features/sync/collections/core).
+file(GLOB VEYRA_SYNC_COLLECTIONS_SRCS CONFIGURE_DEPENDS
+  "${CMAKE_SOURCE_DIR}/app/features/sync/collections/core/*.cc")
+list(APPEND VEYRA_UNIT_TESTED_SRCS ${VEYRA_SYNC_COLLECTIONS_SRCS})
+list(REMOVE_DUPLICATES VEYRA_UNIT_TESTED_SRCS)
 set(VEYRA_UNIT_TEST_SRCS
   main.cc
   ${VEYRA_UNIT_TESTS}

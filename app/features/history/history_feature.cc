@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "app/features/history/core/history_store.h"
+#include "app/features/history/core/history_sync_access.h"
 #include "app/features/history/core/history_url.h"
 #include "app/services/db/recovery.h"
 #include "include/base/cef_callback.h"
@@ -128,13 +129,17 @@ struct HistoryFeature::Shared {
   HistoryFeature* feature = nullptr;  // Valid while |alive|.
   bool alive = false;
   bool change_pending = false;
+  // Sync's local-change observer (history_sync_access.h), or empty.
+  std::function<void()> sync_observer;
 };
 
 namespace {
 
 // Coalesces bursts of writes (navigations, title updates) into one event.
-void NotifyChanged(const std::shared_ptr<HistoryFeature::Shared>& shared) {
+// |from_sync|: sync wrote the change, so sync's own observer is not told.
+void NotifyChanged(const std::shared_ptr<HistoryFeature::Shared>& shared, bool from_sync = false) {
   CEF_REQUIRE_UI_THREAD();
+  if (shared->alive && !from_sync && shared->sync_observer) shared->sync_observer();
   if (!shared->alive || shared->change_pending) return;
   shared->change_pending = true;
   PostDelayedToUi(
@@ -146,6 +151,26 @@ void NotifyChanged(const std::shared_ptr<HistoryFeature::Shared>& shared) {
 }
 
 }  // namespace
+
+// Sync's view of this profile's history (history_sync_access.h).
+class HistoryFeature::SyncAccess : public history::HistorySyncAccess {
+ public:
+  SyncAccess(HistoryFeature* feature, std::shared_ptr<Shared> shared) : feature_(feature), shared_(std::move(shared)) {}
+  void PostDb(std::function<void(db::Database*)> task) override {
+    db::DbWorker* worker = feature_->worker_.get();
+    if (!worker) {
+      task(nullptr);
+      return;
+    }
+    worker->Post([worker, task = std::move(task)](db::Database& db) { task(worker->healthy() ? &db : nullptr); });
+  }
+  void ChangedFromSync() override { NotifyChanged(shared_, /*from_sync=*/true); }
+  void SetLocalChangeObserver(std::function<void()> observer) override { shared_->sync_observer = std::move(observer); }
+
+ private:
+  HistoryFeature* feature_;
+  std::shared_ptr<Shared> shared_;
+};
 
 HistoryFeature::HistoryFeature() : shared_(std::make_shared<Shared>()) {}
 
@@ -162,11 +187,22 @@ void HistoryFeature::Start(FeatureHost& host) {
   worker_ = std::make_unique<db::DbWorker>(path, HistoryStore::Migrations(), [](const std::string& error) {
     LOG(ERROR) << "History database unavailable: " << error;
   });
+  if (!dir.empty()) {
+    sync_access_ = std::make_unique<SyncAccess>(this, shared_);
+    sync_key_ = dir;
+    history::HistorySyncAccessRegistry()[sync_key_] = sync_access_.get();
+  }
   PruneNow();
 }
 
 void HistoryFeature::Shutdown() {
   if (!worker_) return;
+  if (sync_access_) {
+    auto& registry = history::HistorySyncAccessRegistry();
+    auto it = registry.find(sync_key_);
+    if (it != registry.end() && it->second == sync_access_.get()) registry.erase(it);
+    shared_->sync_observer = nullptr;
+  }
   shared_->alive = false;
   shared_->feature = nullptr;
   worker_->Shutdown();  // Runs every queued write first.

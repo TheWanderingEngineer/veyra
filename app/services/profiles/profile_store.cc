@@ -29,6 +29,10 @@ const std::vector<db::Migration>& Migrations() {
        "  value TEXT NOT NULL) WITHOUT ROWID;"
        "CREATE TABLE pending_deletions ("
        "  dir TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID;"},
+      // Version 2: sync link of each profile (PRF/SYNC, app/features/sync/collections).
+      {2,
+       "ALTER TABLE profiles ADD COLUMN sync_id TEXT NOT NULL DEFAULT '';"
+       "ALTER TABLE profiles ADD COLUMN sync_meta TEXT NOT NULL DEFAULT '';"},
   };
   return migrations;
 }
@@ -122,6 +126,13 @@ bool IsSafeDirName(std::string_view dir) {
   });
 }
 
+// A sync ID as the sync profiles adapter makes them: 8 characters [a-z2-7].
+bool ValidSyncId(std::string_view id) {
+  return id.size() == 8 && std::all_of(id.begin(), id.end(), [](char c) {
+           return (c >= 'a' && c <= 'z') || (c >= '2' && c <= '7');
+         });
+}
+
 }  // namespace
 
 std::optional<std::string> NormalizeName(std::string_view name) {
@@ -212,6 +223,7 @@ bool ProfileStore::Load(const std::string& db_path, int64_t now_ms) {
   picker_at_startup_ = false;
   recovered_ = false;
   unavailable_ = false;
+  sync_state_.clear();
   worker_ = std::make_unique<db::DbWorker>(db_path, Migrations());
   bool ok = ReadAll();
   // A file written by a newer Veyra, or one that cannot be opened right now
@@ -264,7 +276,7 @@ bool ProfileStore::ReadAll() {
   } rows;
   worker_->Post([&rows](db::Database& db) {
     auto p = db.Prepare(
-        "SELECT id, name, color, avatar, dir, ord, created_at, last_used "
+        "SELECT id, name, color, avatar, dir, ord, created_at, last_used, sync_id, sync_meta "
         "FROM profiles ORDER BY ord, id");
     auto m = db.Prepare("SELECT key, value FROM meta");
     auto d = db.Prepare("SELECT dir FROM pending_deletions");
@@ -279,6 +291,8 @@ bool ProfileStore::ReadAll() {
       profile.order = p->ColumnInt(5);
       profile.created_at_ms = p->ColumnInt64(6);
       profile.last_used_ms = p->ColumnInt64(7);
+      profile.sync_id = p->ColumnText(8);
+      profile.sync_meta = p->ColumnText(9);
       rows.profiles.push_back(std::move(profile));
     }
     while (m->Step()) rows.meta.emplace_back(m->ColumnText(0), m->ColumnText(1));
@@ -303,6 +317,12 @@ bool ProfileStore::ReadAll() {
     }
     if (!IsValidColor(p.color)) p.color = std::string(kColorIds[0]);
     if (!IsValidAvatar(p.avatar)) p.avatar.clear();
+    if (!p.sync_id.empty() &&
+        (!ValidSyncId(p.sync_id) || std::any_of(profiles_.begin(), profiles_.end(),
+                                                [&](const Profile& q) { return q.sync_id == p.sync_id; }))) {
+      p.sync_id.clear();
+      p.sync_meta.clear();
+    }
     next_id_ = std::max(next_id_, p.id + 1);
     profiles_.push_back(std::move(p));
   }
@@ -311,6 +331,8 @@ bool ProfileStore::ReadAll() {
       picker_at_startup_ = value == "1";
     } else if (key == "open_profiles") {
       open_profiles_ = SplitIds(value);
+    } else if (key == "sync_state") {
+      sync_state_ = value;
     } else if (key == "next_id") {
       int64_t v = 0;
       auto [ptr, ec] = std::from_chars(value.data(), value.data() + value.size(), v);
@@ -438,6 +460,7 @@ Error ProfileStore::Create(std::string_view name, std::string_view color,
   profiles_.push_back(p);
   Persist();
   if (out) *out = std::move(p);
+  NotifyObservers();
   return Error::kNone;
 }
 
@@ -459,6 +482,7 @@ Error ProfileStore::Update(int64_t id, std::optional<std::string_view> name,
   if (color) p->color = std::string(*color);
   if (avatar) p->avatar = std::string(*avatar);
   Persist();
+  NotifyObservers();
   return Error::kNone;
 }
 
@@ -471,6 +495,7 @@ Error ProfileStore::Remove(int64_t id) {
   profiles_.erase(it);
   Normalize();
   Persist();
+  NotifyObservers();
   return Error::kNone;
 }
 
@@ -483,6 +508,7 @@ Error ProfileStore::Reorder(const std::vector<int64_t>& ids) {
   for (size_t i = 0; i < ids.size(); ++i) FindMutable(ids[i])->order = static_cast<int>(i);
   Normalize();
   Persist();
+  NotifyObservers();
   return Error::kNone;
 }
 
@@ -512,22 +538,66 @@ void ProfileStore::ClearPendingDeletion(const std::string& dir) {
   if (pending_deletions_.size() != before) Persist();
 }
 
+Error ProfileStore::SetSyncInfo(int64_t id, std::string_view sync_id, std::string_view sync_meta) {
+  Profile* p = FindMutable(id);
+  if (!p) return Error::kNotFound;
+  if (!sync_id.empty() && !ValidSyncId(sync_id)) return Error::kInvalidName;
+  if (!sync_id.empty()) {
+    const Profile* other = FindBySyncId(sync_id);
+    if (other && other->id != id) return Error::kDuplicateName;
+  }
+  if (p->sync_id == sync_id && p->sync_meta == sync_meta) return Error::kNone;
+  p->sync_id = std::string(sync_id);
+  p->sync_meta = std::string(sync_meta);
+  Persist();
+  return Error::kNone;
+}
+
+const Profile* ProfileStore::FindBySyncId(std::string_view sync_id) const {
+  if (sync_id.empty()) return nullptr;
+  for (const Profile& p : profiles_) {
+    if (p.sync_id == sync_id) return &p;
+  }
+  return nullptr;
+}
+
+void ProfileStore::SetSyncState(std::string state) {
+  if (state == sync_state_) return;
+  sync_state_ = std::move(state);
+  Persist();
+}
+
+int ProfileStore::AddObserver(std::function<void()> observer) {
+  const int id = next_observer_id_++;
+  observers_[id] = std::move(observer);
+  return id;
+}
+
+void ProfileStore::RemoveObserver(int id) { observers_.erase(id); }
+
+void ProfileStore::NotifyObservers() {
+  // Copy: an observer may add or remove observers.
+  std::vector<std::function<void()>> list;
+  for (const auto& [id, fn] : observers_) list.push_back(fn);
+  for (const auto& fn : list) fn();
+}
+
 void ProfileStore::Persist() {
   if (!worker_) return;
   worker_->Post([profiles = profiles_, picker = picker_at_startup_,
                  open = JoinIds(open_profiles_), next = next_id_,
-                 pending = pending_deletions_](db::Database& db) {
+                 pending = pending_deletions_, sync_state = sync_state_](db::Database& db) {
     db::Transaction tx(db);
     if (!tx.active()) return;
     bool ok = db.Execute("DELETE FROM profiles; DELETE FROM meta; DELETE FROM pending_deletions;");
     if (auto s = db.Prepare(
-            "INSERT INTO profiles (id, name, color, avatar, dir, ord, created_at, last_used) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)")) {
+            "INSERT INTO profiles (id, name, color, avatar, dir, ord, created_at, last_used, sync_id, "
+            "sync_meta) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
       for (const Profile& p : profiles) {
         s->Reset();
         ok = s->Bind(1, p.id).Bind(2, p.name).Bind(3, p.color).Bind(4, p.avatar)
                  .Bind(5, p.dir).Bind(6, p.order).Bind(7, p.created_at_ms)
-                 .Bind(8, p.last_used_ms).Run() && ok;
+                 .Bind(8, p.last_used_ms).Bind(9, p.sync_id).Bind(10, p.sync_meta).Run() && ok;
       }
     } else {
       ok = false;
@@ -536,7 +606,8 @@ void ProfileStore::Persist() {
       const std::pair<const char*, std::string> meta[] = {
           {"picker_at_startup", picker ? "1" : "0"},
           {"open_profiles", open},
-          {"next_id", std::to_string(next)}};
+          {"next_id", std::to_string(next)},
+          {"sync_state", sync_state}};
       for (const auto& [key, value] : meta) {
         s->Reset();
         ok = s->Bind(1, key).Bind(2, value).Run() && ok;

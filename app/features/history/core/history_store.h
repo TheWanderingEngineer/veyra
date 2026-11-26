@@ -95,7 +95,9 @@ class HistoryStore {
   enum class RecordResult { kRecorded, kSkipped, kError };
   // Records one visit to |url| at |time|. Skips URLs that ShouldRecordUrl()
   // rejects and excluded hosts.
-  RecordResult RecordVisit(std::string_view url, Transition transition, int64_t time);
+  // |visit_id| (optional) receives the new visit's row id.
+  RecordResult RecordVisit(std::string_view url, Transition transition, int64_t time,
+                           int64_t* visit_id = nullptr);
   // Sets the title of an already recorded URL. Returns true if a row changed.
   bool SetTitle(std::string_view url, std::string_view title);
 
@@ -140,21 +142,34 @@ class HistoryStore {
   bool AddExcludedHost(std::string_view host);     // Normalized host.
   bool RemoveExcludedHost(std::string_view host);
 
+  // Sync (SYNC-043): while sync tracking is on (meta 'sync_tracking', set by the sync adapter),
+  // the user deletes above (DeleteUrl, DeleteVisits, DeleteRange, DeleteHost, ClearAll; not
+  // retention pruning) are also written to sync_local_deletes, from which sync makes
+  // history_deletes rules. Sync turns that off on its own store instance while it applies
+  // downloaded rules (no echo).
+  void set_record_sync_deletes(bool record) { record_sync_deletes_ = record; }
+
   // Number of rows (tests and diagnostics).
   int64_t UrlCount();
   int64_t VisitCount();
 
  private:
+  bool DeleteVisitsById(const std::vector<int64_t>& visit_ids);
   // Deletes visits with from <= time < to_exclusive.
   bool DeleteVisitsInRange(int64_t from, int64_t to_exclusive);
   bool RecomputeAffected();
   bool UpdateFrecency(int64_t url_id);
   void Checkpoint();
   void LoadExcluded();
+  // Records a user delete for sync (see set_record_sync_deletes). |kind| is the
+  // HistoryDeleteRule kind (1 url, 2 host, 3 time range, 4 all); |to_ms| is exclusive.
+  void NoteDeleteForSync(int kind, std::string_view url, std::string_view host, int64_t from_ms,
+                         int64_t to_ms);
 
   db::Database& db_;
   Clock clock_;
   std::vector<std::string> excluded_;
+  bool record_sync_deletes_ = true;
 };
 
 }  // namespace veyra::history

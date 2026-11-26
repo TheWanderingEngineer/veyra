@@ -20,6 +20,7 @@
 #include <limits>
 #include <utility>
 
+#include "app/features/session/core/session_sync_access.h"
 #include "app/features/session/core/session_types.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
@@ -156,10 +157,26 @@ SessionData WithoutPinned(SessionData session) {
 
 }  // namespace
 
+// Sync's view of this profile's open tabs (session_sync_access.h).
+class SessionFeature::SyncAccess : public session::SessionSyncAccess {
+ public:
+  explicit SyncAccess(SessionFeature* feature) : feature_(feature) {}
+  session::SessionData OpenWindows() const override { return feature_->model_.Snapshot(); }
+  void SetChangeObserver(std::function<void()> observer) override { feature_->sync_observer_ = std::move(observer); }
+
+ private:
+  SessionFeature* feature_;
+};
+
 SessionFeature::SessionFeature()
     : self_(std::make_shared<SessionFeature*>(this)) {}
 
 SessionFeature::~SessionFeature() {
+  if (sync_access_) {
+    auto& registry = session::SessionSyncAccessRegistry();
+    auto it = registry.find(sync_key_);
+    if (it != registry.end() && it->second == sync_access_.get()) registry.erase(it);
+  }
   self_.reset();
   if (worker_) worker_->Shutdown();
 }
@@ -177,6 +194,9 @@ void SessionFeature::Start(FeatureHost& host) {
   worker_ = std::make_unique<db::DbWorker>(
       dir + "/session.db", session::SessionStore::Migrations(),
       [](const std::string& error) { LOG(ERROR) << "session.db: " << error; });
+  sync_access_ = std::make_unique<SyncAccess>(this);
+  sync_key_ = dir;
+  session::SessionSyncAccessRegistry()[sync_key_] = sync_access_.get();
   auto boot = std::make_shared<BootData>();
   const int64_t now = WallNowMs();
   worker_->Post([boot, now](db::Database& db) {
@@ -301,6 +321,12 @@ bool SessionFeature::OpenStartupWindows(FeatureHost& host) {
 void SessionFeature::Shutdown() {
   if (shut_down_) return;
   shut_down_ = true;
+  if (sync_access_) {
+    auto& registry = session::SessionSyncAccessRegistry();
+    auto it = registry.find(sync_key_);
+    if (it != registry.end() && it->second == sync_access_.get()) registry.erase(it);
+    sync_observer_ = nullptr;
+  }
   if (!worker_) return;
   model_.SetQuitting();
   WriteNow();  // Final write: the windows open at quit.
@@ -376,6 +402,7 @@ void SessionFeature::OnWindowPlacementChanged(int window_id,
 
 void SessionFeature::AfterChange(bool session_changed) {
   if (shut_down_) return;
+  if (session_changed && sync_observer_) sync_observer_();
   const bool closed_changed =
       model_.closed_version() != broadcast_closed_version_;
   if (closed_changed) {

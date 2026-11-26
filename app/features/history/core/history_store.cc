@@ -56,7 +56,56 @@ END;
 CREATE TABLE excluded_hosts (host TEXT PRIMARY KEY) WITHOUT ROWID;
 CREATE TABLE meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL) WITHOUT ROWID;
 )sql"},
+    // Version 2: sync state (SYNC-043; used by app/features/sync/collections/core/history_sync.h).
+    // Nothing is recorded until sync turns tracking on (meta 'sync_tracking' = 1).
+    //   sync_visits         the synced ID of a local visit (and its exact synced time/transition)
+    //   sync_pages          per page (normalized URL) the merged record as the server has it
+    //   sync_dirty          pages changed locally since sync last looked (filled by triggers)
+    //   sync_rules          history_deletes rules (own and downloaded), applied to late visits
+    //   sync_local_deletes  user deletes not turned into rules yet
+    {2, R"sql(
+CREATE TABLE IF NOT EXISTS sync_visits (
+  visit_id INTEGER PRIMARY KEY REFERENCES visits(id) ON DELETE CASCADE,
+  sync_id TEXT NOT NULL UNIQUE,
+  time_us INTEGER NOT NULL,
+  transition INTEGER NOT NULL,
+  device_id TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS sync_pages (
+  url TEXT PRIMARY KEY NOT NULL,
+  record TEXT NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0,
+  updated_ms INTEGER NOT NULL DEFAULT 0,
+  local_title TEXT NOT NULL DEFAULT ''
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS sync_dirty (url TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS sync_rules (
+  rule_id TEXT PRIMARY KEY NOT NULL,
+  record TEXT NOT NULL,
+  created_ms INTEGER NOT NULL,
+  own INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS sync_local_deletes (
+  id INTEGER PRIMARY KEY,
+  kind INTEGER NOT NULL,
+  url TEXT NOT NULL DEFAULT '',
+  host TEXT NOT NULL DEFAULT '',
+  from_ms INTEGER NOT NULL DEFAULT 0,
+  to_ms INTEGER NOT NULL DEFAULT 0,
+  at_ms INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS sync_visit_added AFTER INSERT ON visits
+WHEN (SELECT value FROM meta WHERE key = 'sync_tracking') = 1 BEGIN
+  INSERT OR IGNORE INTO sync_dirty(url) SELECT url FROM urls WHERE id = new.url_id;
+END;
+CREATE TRIGGER IF NOT EXISTS sync_title_changed AFTER UPDATE OF title ON urls
+WHEN (SELECT value FROM meta WHERE key = 'sync_tracking') = 1 BEGIN
+  INSERT OR IGNORE INTO sync_dirty(url) VALUES (new.url);
+END;
+)sql"},
 };
+
+constexpr char kSyncTrackingOn[] = "(SELECT value FROM meta WHERE key = 'sync_tracking') = 1";
 
 // Frecency: visits (typed ones count 3x) weighted by how recent the last visit
 // was. ?1 is "now" in ms. Buckets: 4, 14, 31 and 90 days. Stored in
@@ -125,7 +174,7 @@ bool HistoryStore::IsExcluded(std::string_view host) const {
 }
 
 HistoryStore::RecordResult HistoryStore::RecordVisit(std::string_view url, Transition transition,
-                                                     int64_t time) {
+                                                     int64_t time, int64_t* visit_id) {
   if (!ShouldRecordUrl(url) || !IsValidUtf8(url)) return RecordResult::kSkipped;
   const std::string host = HostOf(url);
   if (!host.empty() && IsExcluded(host)) return RecordResult::kSkipped;
@@ -147,10 +196,11 @@ HistoryStore::RecordResult HistoryStore::RecordVisit(std::string_view url, Trans
   upsert.reset();
 
   auto visit = db_.Prepare("INSERT INTO visits(url_id, time, transition) VALUES (?1, ?2, ?3);");
-  if (!visit || !visit->Bind(1, url_id).Bind(2, time).Bind(3, static_cast<int>(transition)).Run() ||
-      !UpdateFrecency(url_id)) {
+  if (!visit || !visit->Bind(1, url_id).Bind(2, time).Bind(3, static_cast<int>(transition)).Run()) {
     return RecordResult::kError;
   }
+  if (visit_id) *visit_id = db_.LastInsertRowId();
+  if (!UpdateFrecency(url_id)) return RecordResult::kError;
   return tx.Commit() ? RecordResult::kRecorded : RecordResult::kError;
 }
 
@@ -370,16 +420,46 @@ void HistoryStore::Checkpoint() {
   db_.Execute("PRAGMA wal_checkpoint(TRUNCATE);");
 }
 
+void HistoryStore::NoteDeleteForSync(int kind, std::string_view url, std::string_view host, int64_t from_ms,
+                                     int64_t to_ms) {
+  if (!record_sync_deletes_) return;
+  auto s = db_.Prepare(std::string("INSERT INTO sync_local_deletes(kind, url, host, from_ms, to_ms, at_ms) "
+                                   "SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE ") +
+                       kSyncTrackingOn + ";");
+  // std::string: an empty string_view may have no data and would bind NULL.
+  if (s) {
+    s->Bind(1, kind).Bind(2, std::string(url)).Bind(3, std::string(host)).Bind(4, from_ms).Bind(5, to_ms)
+        .Bind(6, clock_()).Run();
+  }
+}
+
 bool HistoryStore::DeleteUrl(std::string_view url) {
   if (url.empty() || url.size() > kMaxUrlBytes) return true;
   auto s = db_.Prepare("DELETE FROM urls WHERE url = ?1;");  // Visits cascade.
   if (!s || !s->Bind(1, url).Run()) return false;
   if (db_.Changes() > 0) Checkpoint();
+  NoteDeleteForSync(1, url, {}, 0, clock_() + 1);
   return true;
 }
 
 bool HistoryStore::DeleteVisits(const std::vector<int64_t>& visit_ids) {
   if (visit_ids.empty()) return true;
+  // For sync: each deleted visit becomes a rule for its URL at its exact time.
+  std::vector<std::pair<std::string, int64_t>> deleted;
+  if (record_sync_deletes_) {
+    auto q = db_.Prepare("SELECT u.url, v.time FROM visits v JOIN urls u ON u.id = v.url_id WHERE v.id = ?1;");
+    for (const int64_t id : visit_ids) {
+      if (!q) break;
+      q->Reset();
+      if (q->Bind(1, id).Step()) deleted.emplace_back(q->ColumnText(0), q->ColumnInt64(1));
+    }
+  }
+  if (!DeleteVisitsById(visit_ids)) return false;
+  for (const auto& [url, time] : deleted) NoteDeleteForSync(1, url, {}, time, time + 1);
+  return true;
+}
+
+bool HistoryStore::DeleteVisitsById(const std::vector<int64_t>& visit_ids) {
   db::Transaction tx(db_);
   if (!tx.active() || !db_.Execute("DELETE FROM temp.hist_affected;")) return false;
   auto mark = db_.Prepare("INSERT OR IGNORE INTO temp.hist_affected SELECT url_id FROM visits WHERE id = ?1;");
@@ -412,7 +492,9 @@ bool HistoryStore::DeleteVisitsInRange(int64_t from, int64_t to_exclusive) {
 
 bool HistoryStore::DeleteRange(int64_t from, int64_t to) {
   if (to == std::numeric_limits<int64_t>::max()) to = std::numeric_limits<int64_t>::max() - 1;
-  return DeleteVisitsInRange(from, to + 1);
+  if (!DeleteVisitsInRange(from, to + 1)) return false;
+  NoteDeleteForSync(3, {}, {}, from, to + 1);
+  return true;
 }
 
 bool HistoryStore::DeleteHost(std::string_view host) {
@@ -422,6 +504,7 @@ bool HistoryStore::DeleteHost(std::string_view host) {
       " OR (length(host) > length(?2) AND substr(host, -length(?2)) = ?2);");
   if (!s || !s->Bind(1, host).Bind(2, "." + std::string(host)).Run()) return false;
   if (db_.Changes() > 0) Checkpoint();
+  NoteDeleteForSync(2, {}, host, 0, clock_() + 1);
   return true;
 }
 
@@ -432,6 +515,7 @@ bool HistoryStore::ClearAll() {
     return false;
   }
   Checkpoint();
+  NoteDeleteForSync(4, {}, {}, 0, clock_() + 1);
   return true;
 }
 

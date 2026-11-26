@@ -169,6 +169,10 @@ class BookmarkStore {
   // Reorders the live children of a folder.
   Status SortFolder(int64_t folder_id, SortOrder order);
 
+  // Sync (app/features/sync/collections): gives a node (live or deleted, not a root) another
+  // GUID and, if |created| > 0, its creation time. kNotAllowed if another node has |guid|.
+  Status SetSyncIdentity(int64_t id, std::string_view guid, int64_t created);
+
   // GUIDs of permanently deleted nodes (for sync), oldest first.
   std::vector<std::string> Tombstones();
 
