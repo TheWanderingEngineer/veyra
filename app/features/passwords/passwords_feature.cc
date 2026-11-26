@@ -46,7 +46,8 @@ constexpr int64_t kClipboardClearMs = 30 * 1000;
 constexpr int64_t kSubmitSettleMs = 1500;     // After submit / "gone", when no navigation followed.
 constexpr int64_t kNavigationWaitMs = 4000;   // After a navigation, without the new page's report.
 constexpr int64_t kPendingMaxAgeMs = 120 * 1000;
-constexpr int64_t kHintMaxAgeMs = 5 * 60 * 1000;
+constexpr int64_t kHintMaxAgeMs = 5 * 60 * 1000;   // Identifier typed on a first step.
+constexpr int64_t kPickMaxAgeMs = 3 * 60 * 1000;   // Login picked on an identifier step.
 constexpr int64_t kOfferMaxAgeMs = 5 * 60 * 1000;
 constexpr size_t kMaxImportBytes = 8 * 1024 * 1024;
 constexpr size_t kMaxUsername = 1024;
@@ -192,6 +193,52 @@ CefRefPtr<CefDictionaryValue> EntryValue(const EntryInfo& i) {
   d->SetBool("weak", i.weak);
   d->SetBool("reused", i.reused);
   return d;
+}
+
+// Database thread: entry |id| under |username|. Origin and username are fixed per entry (the sync
+// natural ID), so a new entry replaces it: same origin, password (or |password| when given, the old
+// one then going into the history), notes (or |notes|), history, creation date and use counts; the
+// old entry becomes a tombstone. Appends the tombstone and the new entry to |changes|, in that
+// order, and sets |new_id|. Returns 0, 404 (no such live entry), 409 (|username| is taken for the
+// origin) or 500.
+int ReplaceUsername(VaultStore& store, const std::string& id, const std::string& username,
+                    const std::string* password, const std::string* notes, int64_t now,
+                    std::vector<VaultEntry>* changes, std::string* new_id) {
+  std::optional<VaultEntry> e = store.Get(id);
+  if (!e || e->data.deleted) {
+    if (e) WipeEntry(*e);
+    return 404;
+  }
+  int code = 0;
+  if (std::optional<VaultEntry> other = store.FindLogin(e->data.origin, username)) {
+    WipeEntry(*other);
+    code = 409;
+  } else {
+    VaultEntry n;
+    n.data.origin = e->data.origin;
+    n.data.username = username;
+    n.data.password = password ? *password : e->data.password;
+    n.data.notes = notes ? *notes : e->data.notes;
+    n.data.history = e->data.history;
+    if (password && *password != e->data.password) {
+      n.data.history.insert(n.data.history.begin(), {e->data.password, now});
+      if (n.data.history.size() > passwords::kMaxHistory) n.data.history.resize(passwords::kMaxHistory);
+    }
+    n.data.created_ms = e->data.created_ms;
+    n.data.modified_ms = now;
+    n.used_ms = e->used_ms;
+    n.times_used = e->times_used;
+    if (store.Add(n) != VaultStore::AddResult::kOk) {
+      code = 500;
+      WipeEntry(n);
+    } else {
+      *new_id = n.data.entry_id;
+      if (std::optional<VaultEntry> t = store.Delete(id, now)) changes->push_back(std::move(*t));
+      changes->push_back(std::move(n));
+    }
+  }
+  WipeEntry(*e);
+  return code;
 }
 
 class FileDialogCallback : public CefRunFileDialogCallback {
@@ -347,6 +394,8 @@ void PasswordsFeature::OnTabNavigated(const TabInfo& info, NavigationKind kind) 
   st.focus_frame.clear();
   st.focus_origin.clear();
   st.field = "none";
+  st.step.clear();
+  // (The identifier hint and the pick stay: the password step may be the next document.)
   if (had_field && host_) {
     CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
     d->SetInt("tabId", info.tab_id);
@@ -398,7 +447,10 @@ bool PasswordsFeature::OnFrameMessage(const TabInfo& info, CefRefPtr<CefFrame> f
   if (name == passwords::kFocusMessage) {
     if (args->GetSize() >= 1 && args->GetType(0) == VTYPE_STRING) {
       const std::string role = args->GetString(0).ToString();
-      if (role == "login" || role == "new" || role == "none") OnFocus(info, frame, *origin, role);
+      std::string step =
+          args->GetSize() >= 2 && args->GetType(1) == VTYPE_STRING ? args->GetString(1).ToString() : "";
+      if (step != "identifier" && step != "password") step.clear();
+      if (role == "login" || role == "new" || role == "none") OnFocus(info, frame, *origin, role, step);
     }
   } else if (name == passwords::kCaptureMessage) {
     OnCapture(info, frame, *origin, args);
@@ -457,20 +509,60 @@ std::string PasswordsFeature::FrameOriginForTab(int tab_id, const TabInfo* info)
   return {};
 }
 
+std::string PasswordsFeature::PreselectFor(const TabState& st, const std::string& origin) const {
+  const int64_t now = NowMs();
+  const std::vector<Account> accounts = AccountsFor(origin);
+  if (!st.pick_id.empty() && now - st.pick_ms < kPickMaxAgeMs &&
+      passwords::FrameAllowed(origin, st.pick_origin)) {
+    for (const Account& a : accounts) {
+      if (a.id == st.pick_id) return a.id;
+    }
+  }
+  if (!st.hint_username.empty() && now - st.hint_ms < kHintMaxAgeMs &&
+      passwords::FrameAllowed(origin, st.hint_origin)) {
+    for (const Account& a : accounts) {
+      if (a.username == st.hint_username) return a.id;
+    }
+  }
+  return {};
+}
+
 void PasswordsFeature::OnFocus(const TabInfo& info, CefRefPtr<CefFrame> frame,
-                               const std::string& origin, const std::string& role) {
+                               const std::string& origin, const std::string& role,
+                               const std::string& step) {
   TabState& st = tabs_[info.tab_id];
   if (role != "none") {
     // Kept after the field loses focus: the user moves to the sidebar to pick a login.
     st.focus_frame = frame->GetIdentifier().ToString();
     st.focus_origin = origin;
     st.field = role;
+    st.step = role == "login" ? step : std::string();
   }
   if (!host_) return;
+  const std::vector<Account> accounts =
+      role == "none" || !Ready() ? std::vector<Account>() : AccountsFor(origin);
+  bool filled = false;
+  // The password step after the user picked a login on the identifier step of this tab: the same
+  // origin (exact), within a few minutes, that login still one this frame may receive. Once.
+  if (role == "login" && step == "password" && !st.pick_id.empty() &&
+      NowMs() - st.pick_ms < kPickMaxAgeMs && st.pick_origin == origin &&
+      std::any_of(accounts.begin(), accounts.end(), [&](const Account& a) { return a.id == st.pick_id; })) {
+    const std::string id = st.pick_id;
+    st.pick_id.clear();
+    filled = true;
+    SendLogin(info.tab_id, id, origin, [](int, bool) {});
+  }
   CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
   d->SetInt("tabId", info.tab_id);
   d->SetString("field", role);
-  d->SetInt("accounts", role == "none" || !Ready() ? 0 : static_cast<int>(AccountsFor(origin).size()));
+  d->SetInt("accounts", static_cast<int>(accounts.size()));
+  if (role == "login") {
+    if (filled) {
+      d->SetBool("filled", true);  // The chooser does not open for a login filled already.
+    } else if (const std::string pre = PreselectFor(st, origin); !pre.empty()) {
+      d->SetString("preselect", pre);
+    }
+  }
   host_->Broadcast(kFieldEvent, d);
 }
 
@@ -512,11 +604,19 @@ void PasswordsFeature::OnCapture(const TabInfo& info, CefRefPtr<CefFrame> frame,
     return;
   }
   if (password.empty() && new_password.empty()) {
-    // Username-first sign-in: remember the username for the password step.
+    // Identifier-first sign-in: remember the username for the password step (this tab, this site).
     if (!username.empty()) {
       st.hint_username = username;
       st.hint_origin = origin;
       st.hint_ms = now;
+      // Another account than the one picked on this step: the pick no longer applies.
+      if (!st.pick_id.empty()) {
+        auto ref = std::find_if(cache_.begin(), cache_.end(),
+                                [&](const LoginRef& r) { return r.id == st.pick_id; });
+        if (ref == cache_.end() || (!ref->username.empty() && ref->username != username)) {
+          st.pick_id.clear();
+        }
+      }
     }
     return;
   }
@@ -623,6 +723,27 @@ void PasswordsFeature::OfferToSave(Pending pending) {
         return;
       }
       offer.update_id = id;
+    } else if (!pending.username.empty()) {
+      // An entry of this origin saved without a username (the password step of an identifier-first
+      // sign-in, before Veyra knew the identifier): with the same password it is this login.
+      if (std::optional<VaultEntry> blank = store.FindLogin(pending.origin, "")) {
+        if (blank->data.password == pending.password) offer.rename_id = blank->data.entry_id;
+        WipeEntry(*blank);
+      }
+    } else {
+      // No username known: a login of this origin with this password is already saved.
+      bool known = false;
+      for (VaultEntry& e : store.All(false)) {
+        if (!known && e.data.origin == pending.origin && e.data.password == pending.password) {
+          known = true;
+          store.MarkUsed(e.data.entry_id, NowMs());
+        }
+        WipeEntry(e);
+      }
+      if (known) {
+        Wipe(pending.password);
+        return;
+      }
     }
     offer.origin = pending.origin;
     offer.username = pending.username;
@@ -645,15 +766,17 @@ void PasswordsFeature::ShowOffer(Offer offer) {
   }
   const std::string host = passwords::OriginHost(offer.origin);
   const std::string user = Shorten(offer.username, 60);  // Typed into the page: shown, not trusted.
-  const bool update = !offer.update_id.empty();
+  const bool update = !offer.update_id.empty() || !offer.rename_id.empty();
   Notice notice;
   notice.id = kOfferNoticeId;
-  if (update) {
+  if (!offer.rename_id.empty()) {
+    notice.text = "Update the saved password for " + host + " with username " + user + "?";
+  } else if (update) {
     notice.text = "Update the saved password for " + (user.empty() ? std::string("this login") : user) +
                   " on " + host + "?";
   } else {
     notice.text = user.empty() ? "Save password for " + host + "?"
-                               : "Save the password for " + user + " on " + host + "?";
+                               : "Save password for " + user + " on " + host + "?";
   }
   const int seq = ++offer_seq_;
   std::shared_ptr<Shared> shared = shared_;
@@ -700,7 +823,12 @@ void PasswordsFeature::AcceptOffer() {
   Post([shared, o = std::move(o)](VaultStore& store) mutable {
     const int64_t now = NowMs();
     std::optional<VaultEntry> changed;
-    if (!o.update_id.empty()) {
+    std::vector<VaultEntry> changes;  // A username given to an entry: its tombstone and the new one.
+    if (!o.rename_id.empty()) {
+      std::string new_id;
+      ReplaceUsername(store, o.rename_id, o.username, &o.password, nullptr, now, &changes, &new_id);
+      if (!changes.empty()) store.MarkUsed(new_id, now);
+    } else if (!o.update_id.empty()) {
       changed = store.SetPassword(o.update_id, o.password, now);
     } else {
       VaultEntry e;
@@ -724,18 +852,17 @@ void PasswordsFeature::AcceptOffer() {
       }
     }
     Wipe(o.password);
+    if (changed) changes.push_back(std::move(*changed));
     std::vector<LoginRef> logins = store.Logins();
-    PostToUi([shared, changed = std::move(changed), logins = std::move(logins)]() mutable {
-      if (!shared->alive) return;
-      PasswordsFeature* f = shared->feature;
-      f->cache_ = std::move(logins);
-      f->NotifyChanged();
-      if (changed) {
-        f->NotifyLocal(*changed);
-        WipeEntry(*changed);
-      } else {
-        LOG(ERROR) << "Could not save the password";
+    PostToUi([shared, changes = std::move(changes), logins = std::move(logins)]() mutable {
+      if (shared->alive) {
+        PasswordsFeature* f = shared->feature;
+        f->cache_ = std::move(logins);
+        f->NotifyChanged();
+        for (const VaultEntry& c : changes) f->NotifyLocal(c);
+        if (changes.empty()) LOG(ERROR) << "Could not save the password";
       }
+      for (VaultEntry& c : changes) WipeEntry(c);
     });
   });
 }
@@ -1185,33 +1312,8 @@ void PasswordsFeature::CmdUpdate(const BridgeRequest& request, BridgeCallback ca
         code = 404;
       } else if (has_username && username != e->data.username) {
         // Origin and username are fixed per entry: a new entry replaces this one.
-        if (std::optional<VaultEntry> other = store.FindLogin(e->data.origin, username)) {
-          WipeEntry(*other);
-          code = 409;
-        } else {
-          VaultEntry n;
-          n.data.origin = e->data.origin;
-          n.data.username = username;
-          n.data.password = has_password ? password : e->data.password;
-          n.data.notes = has_notes ? notes : e->data.notes;
-          n.data.history = e->data.history;
-          if (has_password && password != e->data.password) {
-            n.data.history.insert(n.data.history.begin(), {e->data.password, now});
-            if (n.data.history.size() > passwords::kMaxHistory) n.data.history.resize(passwords::kMaxHistory);
-          }
-          n.data.created_ms = e->data.created_ms;
-          n.data.modified_ms = now;
-          n.used_ms = e->used_ms;
-          n.times_used = e->times_used;
-          if (store.Add(n) != VaultStore::AddResult::kOk) {
-            code = 500;
-            WipeEntry(n);
-          } else {
-            result_id = n.data.entry_id;
-            if (std::optional<VaultEntry> t = store.Delete(id, now)) changes.push_back(std::move(*t));
-            changes.push_back(std::move(n));
-          }
-        }
+        code = ReplaceUsername(store, id, username, has_password ? &password : nullptr,
+                               has_notes ? &notes : nullptr, now, &changes, &result_id);
       } else {
         std::optional<VaultEntry> r;
         if (has_password) r = store.SetPassword(id, password, now);
@@ -1491,8 +1593,16 @@ void PasswordsFeature::CmdForTab(const BridgeRequest& request, BridgeCallback ca
   d->SetString("origin", origin);
   auto it = tabs_.find(info.tab_id);
   std::string field = "none";
-  if (it != tabs_.end() && FocusedFrame(info.tab_id, nullptr)) field = it->second.field;
+  std::string step;
+  if (it != tabs_.end() && FocusedFrame(info.tab_id, nullptr)) {
+    field = it->second.field;
+    step = it->second.step;
+  }
   d->SetString("field", field);
+  d->SetString("step", step);
+  if (it != tabs_.end() && field == "login" && !origin.empty() && Ready()) {
+    if (const std::string pre = PreselectFor(it->second, origin); !pre.empty()) d->SetString("preselect", pre);
+  }
   CefRefPtr<CefListValue> list = CefListValue::Create();
   if (!origin.empty() && Ready()) {
     size_t i = 0;
@@ -1524,28 +1634,60 @@ void PasswordsFeature::CmdFill(const BridgeRequest& request, BridgeCallback call
   if (!allowed) return ReplyError(callback, 409, "this login does not belong to the page");
   std::shared_ptr<Shared> shared = shared_;
   const int tab = static_cast<int>(*tab_id);
-  Post([shared, id, tab, origin, callback](VaultStore& store) {
+  SendLogin(tab, id, origin, [shared, tab, id, origin, callback](int code, bool identifier) {
+    if (code == 404) return ReplyError(callback, 404, "unknown entry");
+    if (code) return ReplyError(callback, 409, "the page changed");
+    if (shared->alive) {
+      TabState& st = shared->feature->tabs_[tab];
+      if (identifier) {
+        // Only the username went to the page: the password follows on the password step.
+        st.pick_id = id;
+        st.pick_origin = origin;
+        st.pick_ms = NowMs();
+      } else {
+        st.pick_id.clear();
+      }
+    }
+    ReplyOk(callback);
+  });
+}
+
+void PasswordsFeature::SendLogin(int tab, const std::string& id, const std::string& origin,
+                                 std::function<void(int, bool)> done) {
+  std::shared_ptr<Shared> shared = shared_;
+  Post([shared, id, tab, origin, done = std::move(done)](VaultStore& store) mutable {
     std::optional<VaultEntry> e = store.Get(id);
     if (e && !e->data.deleted) store.MarkUsed(id, NowMs());
-    PostToUi([shared, e = std::move(e), tab, origin, callback]() mutable {
+    PostToUi([shared, e = std::move(e), tab, origin, done = std::move(done)]() mutable {
       if (!e || e->data.deleted) {
         if (e) WipeEntry(*e);
-        return ReplyError(callback, 404, "unknown entry");
+        return done(404, false);
       }
+      PasswordsFeature* feature = shared->alive ? shared->feature : nullptr;
       std::string now_origin;
-      CefRefPtr<CefFrame> f = shared->alive ? shared->feature->FocusedFrame(tab, &now_origin) : nullptr;
+      CefRefPtr<CefFrame> f = feature ? feature->FocusedFrame(tab, &now_origin) : nullptr;
       // Checked again: the frame may have navigated while the vault was read.
       if (!f || now_origin != origin || passwords::MatchOrigin(e->data.origin, now_origin) == MatchKind::kNone) {
         WipeEntry(*e);
-        return ReplyError(callback, 409, "the page changed");
+        return done(409, false);
       }
+      // An identifier step (its form has no password field the user can see) never receives the
+      // password: the username alone.
+      auto st = feature->tabs_.find(tab);
+      const bool identifier = st != feature->tabs_.end() && st->second.step == "identifier";
       CefRefPtr<CefProcessMessage> m = CefProcessMessage::Create(passwords::kFillMessage);
       m->GetArgumentList()->SetString(0, e->data.username);
-      m->GetArgumentList()->SetString(1, e->data.password);
+      m->GetArgumentList()->SetString(1, identifier ? std::string() : e->data.password);
       f->SendProcessMessage(PID_RENDERER, m);
+      if (identifier && st != feature->tabs_.end() && !e->data.username.empty()) {
+        // The identifier is known now: the password step's capture gets it as well.
+        st->second.hint_username = e->data.username;
+        st->second.hint_origin = now_origin;
+        st->second.hint_ms = NowMs();
+      }
       WipeEntry(*e);
-      shared->feature->RefreshCache();  // used_ms changed (account order).
-      ReplyOk(callback);
+      feature->RefreshCache();  // used_ms changed (account order).
+      done(0, identifier);
     });
   });
 }

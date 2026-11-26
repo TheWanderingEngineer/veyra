@@ -203,9 +203,47 @@ test('sidebar: forTab reply and passwords.field event', () => {
   assert.equal(off.field, 'none');
   assert.equal(side.parseTab({ applicable: true }), null);
   assert.equal(side.parseTab(null), null);
-  assert.deepEqual(side.parseFieldEvent({ tabId: 3, field: 'login', accounts: 2 }), { tabId: 3, field: 'login', accounts: 2 });
-  assert.deepEqual(side.parseFieldEvent({ tabId: 3, field: 'bogus', accounts: -1 }), { tabId: 3, field: 'none', accounts: 0 });
+  assert.equal(t.step, '');
+  assert.equal(t.preselect, '');
+  assert.deepEqual(side.parseFieldEvent({ tabId: 3, field: 'login', accounts: 2 }), {
+    tabId: 3,
+    field: 'login',
+    accounts: 2,
+    filled: false,
+    preselect: '',
+  });
+  assert.deepEqual(side.parseFieldEvent({ tabId: 3, field: 'bogus', accounts: -1, filled: 'yes', preselect: 'x' }), {
+    tabId: 3,
+    field: 'none',
+    accounts: 0,
+    filled: false,
+    preselect: '',
+  });
   assert.equal(side.parseFieldEvent({ field: 'login' }), null);
+  assert.equal(side.parseFieldEvent({ tabId: 3, field: 'login', accounts: 1, filled: true, preselect: ID(1) }).filled, true);
+});
+
+test('sidebar: identifier-first sign-ins (step, the account picked on the first step listed first)', () => {
+  const t = side.parseTab({
+    tabId: 5,
+    applicable: true,
+    origin: 'https://accounts.example.com',
+    field: 'login',
+    step: 'identifier',
+    preselect: ID(3),
+    accounts: [
+      { id: ID(1), username: 'alice', host: 'accounts.example.com', exact: true },
+      { id: ID(2), username: 'other', host: 'www.example.com', exact: false },
+      { id: ID(3), username: 'you@example.com', host: 'accounts.example.com', exact: true },
+    ],
+  });
+  assert.equal(t.step, 'identifier');
+  assert.equal(t.preselect, ID(3));
+  assert.deepEqual(t.accounts.map((a) => a.username), ['you@example.com', 'alice', 'other']);
+  // A preselect that is not one of the accounts (or malformed) is dropped; unknown steps too.
+  const u = side.parseTab({ tabId: 5, applicable: true, origin: 'https://a.example', step: 'other', preselect: ID(9), accounts: [] });
+  assert.equal(u.preselect, '');
+  assert.equal(u.step, '');
 });
 
 test('settings registry: the Passwords section after Privacy, with its deep links', async () => {

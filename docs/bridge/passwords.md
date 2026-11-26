@@ -46,14 +46,14 @@ progress`.
 | `passwords.export` | `{}` | re-auth, then the OS save dialog: `{ok: true, count: number}`, `{cancelled: true}` |
 | `passwords.clearAll` | `{}` | `{deleted: number}`: every saved password becomes a tombstone (clear browsing data, HIS-003). The "never save" list stays |
 | `passwords.forTab` | `{tabId: number}` | `TabPasswords` (sidebar only) |
-| `passwords.fill` | `{tabId: number, id: EntryId}` | `{ok: true}`: fills that one login into the frame of the tab whose login field was focused last; 409 no login field / the frame's origin no longer matches the entry; 404 unknown entry (sidebar only) |
+| `passwords.fill` | `{tabId: number, id: EntryId}` | `{ok: true}`: fills that one login into the frame of the tab whose login field was focused last; on an identifier step (`step: 'identifier'`) the username only, the password follows on the password step (see "Identifier-first sign-ins"); 409 no login field / the frame's origin no longer matches the entry; 404 unknown entry (sidebar only) |
 | `passwords.generate` | `{length?: 8..64, symbols?: boolean}` (defaults: the settings) | `{password: string}` |
 | `passwords.fillGenerated` | `{tabId: number, password: string 8..128 printable ASCII}` | `{ok: true}`: puts it into the focused new-password field and its confirmation field; 409 no new-password field focused (sidebar only) |
 | `passwords.copyGenerated` | `{password: string 8..128 printable ASCII}` | `{ok: true, clearMs: 30000}` (clipboard as for `copy`) |
 
 | Event | Data | When |
 |---|---|---|
-| `passwords.field` | `{tabId: number, field: 'login' \| 'new' \| 'none', accounts: number}` | a login field (`login`: username or current password; `new`: a new-password field) of a web frame in the tab got focus, or lost it (`none`). `accounts` = how many saved logins `forTab` would list. The sidebar opens the account chooser for `login` with accounts > 0 (without taking focus) |
+| `passwords.field` | `{tabId: number, field: 'login' \| 'new' \| 'none', accounts: number, filled?: true, preselect?: EntryId}` | a login field (`login`: username or current password; `new`: a new-password field) of a web frame in the tab got focus, or lost it (`none`). `accounts` = how many saved logins `forTab` would list. The sidebar opens the account chooser for `login` with accounts > 0 (without taking focus), except with `filled` (the browser filled the login picked on the identifier step into this password step). `preselect`: as in `TabPasswords` |
 | `passwords.changed` | `{}` | the vault changed (local edit, import, sync, clear) |
 
 Types:
@@ -67,10 +67,14 @@ Types:
   timesUsed: number, hasNotes: boolean, weak: boolean, reused: boolean}` (never the password). `host` is the
   origin's host (port included when not the default); `weak`: a short or common password, or one with low
   estimated strength (no network checks); `reused`: the same password is saved for another site or username.
-- `TabPasswords = {tabId, applicable: boolean, origin: string, field: 'login' | 'new' | 'none', accounts:
-  Account[], private: boolean}`. `applicable` is false for pages other than http(s). `Account = {id, username,
-  host, exact: boolean}`: exact-origin logins first (`exact`), then same-site ones (`exact: false`: show
-  "from login.example.com" with `host`). Only logins the focused frame may receive are listed.
+- `TabPasswords = {tabId, applicable: boolean, origin: string, field: 'login' | 'new' | 'none', step:
+  'identifier' | 'password' | '', preselect?: EntryId, accounts: Account[], private: boolean}`. `applicable` is
+  false for pages other than http(s). `step`: the sign-in step of the focused login field's form (`identifier`:
+  a username-only first step, `password`: a login form). `preselect`: the account picked on this sign-in's
+  identifier step, else the one whose username was typed there (same tab, same site, within a few minutes); the
+  chooser lists it first and marks it. `Account = {id, username, host, exact: boolean}`: exact-origin logins
+  first (`exact`), then same-site ones (`exact: false`: show "from login.example.com" with `host`). Only logins
+  the focused frame may receive are listed.
 - `CsvFormat = 'chrome' | 'firefox' | 'bitwarden' | '1password' | 'safari' | 'generic'`.
 
 Prefs (per profile): `passwords.offerToSave` (bool, default true), `passwords.generatorLength` (int, default 20),
@@ -93,13 +97,46 @@ a `<div>` used as a button by a script sign-in; never on form fields, nor on con
 show / hide / forgot / help, nor links to sign-up or reset pages (`ClickMayCommit`, `core/form_classifier.h`).
 Typing alone never reports anything. A "pending" capture becomes a save prompt only if the page then navigates (link,
 form, script or reload; not the address bar, a bookmark or back / forward) without coming back to a login form, or if
-the password field goes away within 5 s.
+the password field goes away within 5 s. Password inputs the user cannot see (display:none, visibility:hidden,
+opacity 0, aria-hidden="true") do not make a login form (Google's email page keeps such an input for password
+managers); hidden or read-only inputs marked `autocomplete="username"` are read as the username at capture (the
+copy Google keeps on its password page) and never filled.
+
+### Identifier-first sign-ins (Google, Microsoft, Apple, Amazon)
+
+Page 1 asks only for the email or phone, page 2 (a script transition or a real navigation, same site) only for the
+password. A form is an identifier step (`step: 'identifier'`, `FormKind::kUsernameOnly`) when it has no password
+input the user can see and a username input: marked `autocomplete="username"` / `"webauthn"`, or the form's only
+visible editable text-like input when it is type=email, autocomplete email / tel, has username / email / phone
+hints, or the form has a Next / Continue button (`core/form_classifier.h`).
+
+- Capture: a trusted click, Enter or submit on the identifier step reports `veyra.pwd.capture` with the username
+  alone; the browser keeps it for 5 minutes for that tab (one per tab, the newest wins) with the frame's origin. A
+  password captured later in the same tab on the same site (same scheme and registrable domain, PSL) without a
+  username (no username field, or an empty hidden one) gets it: "Save password for you@gmail.com on
+  accounts.google.com?". Never from another tab or another site (`FrameAllowed`).
+- Fill: focusing the identifier field opens the chooser as for any login field (`step: 'identifier'`); a pick sends
+  `veyra.pwd.fill` with the **username only** (the password string is empty: a page without a visible password
+  field never receives one). The browser remembers that pick for the tab for 3 minutes; when a password field of
+  the **same origin** (exact) in that tab then gets focus (page 2, also after a navigation), that login is filled
+  once without a second pick (it was picked for this sign-in), after the same checks as `passwords.fill` (the frame
+  is the focused one, its origin unchanged and allowed for the entry; cross-site frames never report). On a
+  same-site page of another origin the chooser opens with that account preselected instead. Typing another
+  identifier on page 1 drops the pick.
+- A login saved without a username (before Veyra knew the identifier) and used again with a known identifier and
+  the same password: "Update the saved password for accounts.google.com with username you@gmail.com?" ->
+  Update gives it the username. Origin and username are fixed per entry (the sync natural ID), so a new entry
+  replaces it (password, notes, history, dates and use count kept; the old one becomes a tombstone), as
+  `passwords.update` with a new username (Settings -> Passwords -> Edit -> Username) does. A login without a
+  username whose password is already saved for that origin under a username is not offered again.
+
+### Messages
 
 | Message | Direction | Args |
 |---|---|---|
 | `veyra.pwd.forms` | renderer to browser | `[bool has_password_field, bool deep]` after the document loaded (`deep` false: light DOM only), and in answer to `veyra.pwd.scan` (`deep` true: open shadow roots too) |
-| `veyra.pwd.focus` | renderer to browser | `[string field: 'login' \| 'new' \| 'none']` |
+| `veyra.pwd.focus` | renderer to browser | `[string field: 'login' \| 'new' \| 'none', string step: 'identifier' \| 'password' \| '']` |
 | `veyra.pwd.capture` | renderer to browser | `[string kind: 'submit' \| 'pending' \| 'gone', string username, string password, string new_password, string 'shadow' \| '']` (`shadow`: the fields were in an open shadow root) |
-| `veyra.pwd.fill` | browser to renderer | `[string username, string password]`, only after the user picked the login in Veyra's UI |
+| `veyra.pwd.fill` | browser to renderer | `[string username, string password]`, only after the user picked the login in Veyra's UI (on that page, or on the identifier step before it); the password is empty for an identifier step. Never written into a hidden or read-only username input |
 | `veyra.pwd.generated` | browser to renderer | `[string password]`, after the user chose the generated password |
 | `veyra.pwd.scan` | browser to renderer | `[]`: after a sign-in in a shadow root navigated to a page of the same origin with no light-DOM password field, look through open shadow roots (600 ms later) and answer with `veyra.pwd.forms` (a login form found = the sign-in failed, no prompt) |

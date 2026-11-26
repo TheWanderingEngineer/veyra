@@ -141,16 +141,26 @@
     <ul bind:this={list} aria-label="Saved accounts">
       {#each data.accounts as a (a.id)}
         <li>
-          <button type="button" class="acct" disabled={busy} title={a.exact ? a.username : `${a.username}\nfrom ${a.host}`} onclick={() => fill(a)}>
+          <button
+            type="button"
+            class="acct"
+            class:picked={a.id === data.preselect}
+            aria-current={a.id === data.preselect ? 'true' : undefined}
+            disabled={busy}
+            title={a.exact ? a.username : `${a.username}\nfrom ${a.host}`}
+            onclick={() => fill(a)}
+          >
             <span class="avatar" aria-hidden="true">{initial(a)}</span>
             <span class="txt">
               <span class="user">{a.username || 'No username'}</span>
               {#if !a.exact}<span class="from">from {a.host}</span>{/if}
+              {#if a.id === data.preselect}<span class="from">Used on the previous step</span>{/if}
             </span>
           </button>
         </li>
       {/each}
     </ul>
+    {#if data.step === 'identifier'}<p class="note">Fills in the username here; the password follows on the next step.</p>{/if}
   {:else}
     <p class="empty">No saved passwords for this site</p>
   {/if}
@@ -221,6 +231,9 @@
   .acct:hover:not(:disabled),
   .acct:focus-visible {
     background: var(--surface-hover);
+  }
+  .acct.picked {
+    box-shadow: inset 0 0 0 var(--border-w) var(--border-strong);
   }
   .avatar {
     display: grid;

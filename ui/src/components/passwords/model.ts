@@ -17,9 +17,16 @@ export interface TabPasswords {
   /** The host shown in the chooser's title ("Sign in to example.com"). */
   host: string;
   field: Field;
+  /** 'identifier': the first step of an identifier-first sign-in (a pick fills the username only; the password
+   * follows on the password step). */
+  step: 'identifier' | 'password' | '';
+  /** The account picked (or typed) on the identifier step of this sign-in: listed first and marked. */
+  preselect: string;
   accounts: Account[];
   private: boolean;
 }
+
+const entryId = (v: unknown): string => (typeof v === 'string' && /^[0-9a-f]{32}$/.test(v) ? v : '');
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -40,20 +47,34 @@ export function parseTab(v: unknown): TabPasswords | null {
   if (!isObj(v) || !Number.isSafeInteger(v.tabId)) return null;
   const origin = typeof v.origin === 'string' && /^https?:\/\/[^/]+$/i.test(v.origin) ? v.origin : '';
   const list = (Array.isArray(v.accounts) ? v.accounts : []).map(account).filter((a): a is Account => a !== null);
+  const sorted = [...list.filter((a) => a.exact), ...list.filter((a) => !a.exact)];
+  const pre = entryId(v.preselect);
+  const picked = sorted.find((a) => a.id === pre);
   return {
     tabId: v.tabId as number,
     applicable: v.applicable === true && origin !== '',
     origin,
     host: origin.replace(/^https?:\/\//i, ''),
     field: field(v.field),
-    accounts: [...list.filter((a) => a.exact), ...list.filter((a) => !a.exact)].slice(0, 100),
+    step: v.step === 'identifier' || v.step === 'password' ? v.step : '',
+    preselect: picked ? pre : '',
+    accounts: (picked ? [picked, ...sorted.filter((a) => a !== picked)] : sorted).slice(0, 100),
     private: v.private === true,
   };
 }
 
-/** A `passwords.field` event: {tabId, field, accounts}; null when malformed. */
-export function parseFieldEvent(v: unknown): { tabId: number; field: Field; accounts: number } | null {
+/** A `passwords.field` event: {tabId, field, accounts, filled?, preselect?}; null when malformed. `filled`: the
+ * browser filled the login picked on the identifier step into this password step (no chooser then). */
+export function parseFieldEvent(
+  v: unknown,
+): { tabId: number; field: Field; accounts: number; filled: boolean; preselect: string } | null {
   if (!isObj(v) || !Number.isSafeInteger(v.tabId)) return null;
   const n = v.accounts;
-  return { tabId: v.tabId as number, field: field(v.field), accounts: typeof n === 'number' && n > 0 ? Math.floor(n) : 0 };
+  return {
+    tabId: v.tabId as number,
+    field: field(v.field),
+    accounts: typeof n === 'number' && n > 0 ? Math.floor(n) : 0,
+    filled: v.filled === true,
+    preselect: entryId(v.preselect),
+  };
 }

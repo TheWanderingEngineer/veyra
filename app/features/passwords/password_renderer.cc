@@ -168,8 +168,12 @@ class FrameWatch : public CefV8Handler {
   void Fill(const std::string& username, const std::string& password) {
     if (!Enter()) return;
     if (roles_.kind != FormKind::kNone && Connected()) {
-      if (roles_.username >= 0 && !username.empty()) SetValue(fields_[roles_.username], username);
-      if (roles_.password >= 0) SetValue(fields_[roles_.password], password);
+      // Never into a hidden or read-only username (the site's own copy on a password step).
+      if (roles_.username >= 0 && !roles_.username_hidden && !username.empty()) {
+        SetValue(fields_[roles_.username], username);
+      }
+      // An identifier step gets no password from the browser (empty): nothing to put anywhere.
+      if (roles_.password >= 0 && !password.empty()) SetValue(fields_[roles_.password], password);
     }
     context_->Exit();
   }
@@ -276,10 +280,40 @@ class FrameWatch : public CefV8Handler {
     return Str(Call(kGetAttribute, el, {CefV8Value::CreateString(name)}));
   }
 
+  // Whether the user can see |el|: not display:none (or in such a subtree), visibility:hidden or
+  // opacity 0 (checkVisibility with those options), and not aria-hidden="true" (Google's identifier
+  // page keeps such a password input for password managers).
   bool Visible(CefRefPtr<CefV8Value> el) {
+    if (Lower(Attr(el, "aria-hidden")) == "true") return false;
     if (!originals_[kCheckVisibility] || !originals_[kCheckVisibility]->IsFunction()) return true;
-    CefRefPtr<CefV8Value> v = Call(kCheckVisibility, el);
+    // Our own options object (own data properties: a page cannot intercept their reads).
+    CefRefPtr<CefV8Value> options = CefV8Value::CreateObject(nullptr, nullptr);
+    if (options) {
+      options->SetValue("checkOpacity", CefV8Value::CreateBool(true), V8_PROPERTY_ATTRIBUTE_NONE);
+      options->SetValue("checkVisibilityCSS", CefV8Value::CreateBool(true), V8_PROPERTY_ATTRIBUTE_NONE);
+    }
+    CefRefPtr<CefV8Value> v =
+        options ? Call(kCheckVisibility, el, {options}) : Call(kCheckVisibility, el);
     return !v || !v->IsBool() || v->GetBoolValue();
+  }
+
+  // Whether |scope| (a form or the document) has a button or link labelled Next / Continue (the
+  // first step of an identifier-first sign-in). Bounded.
+  bool HasNextButton(CefRefPtr<CefV8Value> scope) {
+    if (!scope) return false;
+    const int qsa = scope->IsSame(originals_[kDocument]) ? kQuerySelectorAll
+                    : IsElement(scope)                   ? kElementQuerySelectorAll
+                    : Is(kShadowRootPrototype, scope)    ? kFragmentQuerySelectorAll
+                                                         : -1;
+    if (qsa < 0) return false;
+    CefRefPtr<CefV8Value> list = Call(qsa, scope, {CefV8Value::CreateString(kButtonSelector)});
+    const int n = list ? Int(Call(kNodeListLength, list)) : 0;
+    for (int i = 0; i < n && i < 40; ++i) {
+      CefRefPtr<CefV8Value> b = Call(kNodeListItem, list, {CefV8Value::CreateInt(i)});
+      if (!IsElement(b) || !Visible(b)) continue;
+      if (passwords::IsNextLabel(Lower(ControlLabel(b, true)))) return true;
+    }
+    return false;
   }
 
   bool Connected() {
@@ -397,17 +431,22 @@ class FrameWatch : public CefV8Handler {
     for (const CefRefPtr<CefV8Value>& in : inputs) {
       FieldInfo f;
       f.type = Lower(Str(Call(kInputType, in)));
-      if (!passwords::IsCandidateType(f.type)) continue;
       f.autocomplete = Lower(Attr(in, "autocomplete"));
+      if (!passwords::IsCandidateField(f.type, f.autocomplete)) continue;
       f.hints = Lower(Attr(in, "name") + " " + Attr(in, "id") + " " + Attr(in, "placeholder") + " " +
                       Attr(in, "aria-label"));
-      f.visible = Visible(in);
-      f.disabled = IsTrue(Call(kInputDisabled, in)) || IsTrue(Call(kInputReadOnly, in));
+      f.visible = f.type != "hidden" && Visible(in);
+      f.disabled = IsTrue(Call(kInputDisabled, in));
+      f.readonly = IsTrue(Call(kInputReadOnly, in));
       if (with_values && f.type == "password") f.value = Str(Call(kValueGet, in));
       infos->push_back(std::move(f));
       kept.push_back(in);
     }
     FormRoles roles = passwords::ClassifyForm(*infos);
+    if (roles.kind == FormKind::kNone && !infos->empty()) {
+      // Maybe the first step of an identifier-first sign-in: a lone field and a "Next" button.
+      roles = passwords::ClassifyForm(*infos, HasNextButton(scope));
+    }
     fields_ = std::move(kept);
     scope_ = scope;
     roles_ = roles;
@@ -433,14 +472,17 @@ class FrameWatch : public CefV8Handler {
     if (role != "none") {
       focused_ = el;
       focused_shadow_ = shadow_;
+      focused_identifier_ = roles.kind == FormKind::kUsernameOnly;
       armed_ = true;
     }
-    SendFocus(role);
+    SendFocus(role, role == "none" ? "" : passwords::FormStep(roles));
   }
 
-  void SendFocus(const std::string& role) {
+  // [role, step]: step "identifier" (a username-only step: the browser sends it no password),
+  // "password" (a login form) or "".
+  void SendFocus(const std::string& role, const std::string& step = "") {
     sent_role_ = role;
-    Send(passwords::kFocusMessage, {role});
+    Send(passwords::kFocusMessage, {role, step});
   }
 
   // Values typed into the scope of |el|: sent as "submit" or "pending". Returns false when that
@@ -448,10 +490,11 @@ class FrameWatch : public CefV8Handler {
   bool Capture(CefRefPtr<CefV8Value> el, const char* kind) {
     std::vector<FieldInfo> infos;
     FormRoles roles = Classify(el, true, &infos);
-    if (roles.kind == FormKind::kNone && focused_shadow_ && FocusedStillThere() &&
-        SameLoginForm(el)) {
-      // A control outside the tree of a web component's login fields (a page-level button, not
-      // part of another form): the login form focused last, if it is still there.
+    if (roles.kind == FormKind::kNone && (focused_shadow_ || focused_identifier_) &&
+        FocusedStillThere() && SameLoginForm(el)) {
+      // A control outside the tree of a web component's login fields, or the "Next" button of an
+      // identifier step placed outside its form (a page-level button, not part of another form):
+      // the login form focused last, if it is still there.
       roles = Classify(focused_, true, &infos);
     }
     if (roles.kind == FormKind::kNone) return false;
@@ -526,7 +569,7 @@ class FrameWatch : public CefV8Handler {
   }
 
   // What the click means (form_classifier.h, ClickMayCommit).
-  bool MayCommit(CefRefPtr<CefV8Value> control, bool button_like) {
+  std::string ControlLabel(CefRefPtr<CefV8Value> control, bool button_like) {
     std::string label = Attr(control, "aria-label") + " " + Attr(control, "title") + " " +
                         Attr(control, "value") + " " + Attr(control, "id") + " " +
                         Attr(control, "name");
@@ -535,9 +578,14 @@ class FrameWatch : public CefV8Handler {
       const std::string text = Str(Call(kTextContent, control));
       if (text.size() <= 60) label += " " + text;
     }
+    return label;
+  }
+
+  bool MayCommit(CefRefPtr<CefV8Value> control, bool button_like) {
     const std::string tag =
         Lower(Attr(control, "role")) == "link" ? "a" : Lower(Str(Call(kTagName, control)));
-    return passwords::ClickMayCommit(tag, Lower(Attr(control, "type")), Lower(label));
+    return passwords::ClickMayCommit(tag, Lower(Attr(control, "type")),
+                                     Lower(ControlLabel(control, button_like)));
   }
 
   void OnClick(CefRefPtr<CefV8Value> el) {
@@ -627,6 +675,7 @@ class FrameWatch : public CefV8Handler {
   // The login field focused last; set once one was (clicks on plain elements count from then on).
   CefRefPtr<CefV8Value> focused_;
   bool focused_shadow_ = false;
+  bool focused_identifier_ = false;  // It was the username of an identifier-only step.
   bool armed_ = false;
   std::string sent_role_ = "none";
   CefRefPtr<CefV8Value> watched_password_;

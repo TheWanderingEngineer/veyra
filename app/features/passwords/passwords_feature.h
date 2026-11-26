@@ -14,6 +14,10 @@
 //     goes to the frame whose login field was focused last, after checking again that the frame's
 //     current origin matches the login (origin_match.h: exact first, same-site shown with its host,
 //     never an https login on an http page, never into a cross-site frame);
+//   - identifier-first sign-ins (docs/bridge/passwords.md): the username typed on a username-only
+//     step is kept per tab and site and attached to the password captured on the next step; a pick
+//     there fills the username only and the password step that follows (same origin) after it; a
+//     login saved without a username gets one ("Update ... with username ...?": a new entry);
 //   - Settings > Passwords: list, search, reveal / copy / edit / export behind OS
 //     re-authentication (os_auth.h, 60 s grace), delete with Undo, never-saved sites, weak and
 //     reused passwords, CSV import / export (core/csv.h);
@@ -89,18 +93,28 @@ class PasswordsFeature : public Feature, public passwords::PasswordSyncSource {
     std::string focus_frame;
     std::string focus_origin;
     std::string field = "none";
+    // The sign-in step of that field's form: "identifier" (username only), "password" or "".
+    std::string step;
     std::optional<Pending> pending;
-    // Username-first sign-ins: the username typed on the first step.
+    // Identifier-first sign-ins: the username typed (or picked) on the first step, its frame's
+    // origin; attached to a password captured later in this tab on the same site.
     std::string hint_username;
     std::string hint_origin;
     int64_t hint_ms = 0;
+    // The login the user picked on an identifier step (only its username was filled): filled into
+    // the password step that follows in this tab at the same origin, once.
+    std::string pick_id;
+    std::string pick_origin;
+    int64_t pick_ms = 0;
   };
   // The save / update question being shown.
   struct Offer {
     std::string origin;
     std::string username;
     std::string password;
-    std::string update_id;  // Update this entry; empty: save a new one.
+    std::string update_id;  // Update this entry's password; empty: save a new one.
+    // An entry of this origin saved without a username (same password): give it |username|.
+    std::string rename_id;
   };
   // UI-thread state that posted tasks can reach after Shutdown.
   struct Shared {
@@ -118,7 +132,10 @@ class PasswordsFeature : public Feature, public passwords::PasswordSyncSource {
   void OnCapture(const TabInfo& info, CefRefPtr<CefFrame> frame, const std::string& origin,
                  CefRefPtr<CefListValue> args);
   void OnFocus(const TabInfo& info, CefRefPtr<CefFrame> frame, const std::string& origin,
-               const std::string& role);
+               const std::string& role, const std::string& step);
+  // The account the chooser of |tab|'s field at |origin| starts on: the login picked on the
+  // identifier step, else the one whose username was typed there ("" when none).
+  std::string PreselectFor(const TabState& st, const std::string& origin) const;
   void OnFormsReport(const TabInfo& info, CefRefPtr<CefFrame> frame, bool has_password, bool deep);
   void DecideLater(int tab_id, int seq, int64_t delay_ms);
   void Decide(int tab_id, int seq);
@@ -139,6 +156,11 @@ class PasswordsFeature : public Feature, public passwords::PasswordSyncSource {
   std::string FrameOriginForTab(int tab_id, const TabInfo* info) const;
   CefRefPtr<CefFrame> FocusedFrame(int tab_id, std::string* origin) const;
   CefRefPtr<CefBrowser> BrowserForRequest(const BridgeRequest& request) const;
+  // Reads login |id| and sends it to the frame of |tab| whose login field was focused last, if that
+  // frame still has |origin| and may receive it; the username alone for an identifier step.
+  // |done|(0 | 404 | 409, the step the login went to).
+  void SendLogin(int tab, const std::string& id, const std::string& origin,
+                 std::function<void(int, bool)> done);
 
   // Runs |then| after the OS confirmed the user (or within the grace period); replies 401/409.
   void WithReauth(BridgeCallback callback, std::function<void()> then);
@@ -200,6 +222,9 @@ class PasswordsFeature : public Feature, public passwords::PasswordSyncSource {
   void TestCsvAndMore();
   void TestDeleteUndo();
   void TestSettingsShots();
+  void TestTwoStepStart();
+  void TestTwoStep(const std::string& title);
+  void TestTwoStepOffer(const std::string& phase);
   void TestFinish();
 #endif
 };

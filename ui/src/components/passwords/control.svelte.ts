@@ -114,6 +114,8 @@ export function attach(root: HTMLElement): () => void {
     onFeatureEvent('passwords.field', (d) => {
       const f = parseFieldEvent(d);
       if (!f || f.tabId !== ui.activeId) return;
+      // The browser filled the login picked on the identifier step into this password step: no chooser.
+      if (f.filled) quiet = page();
       void load().then((t) => {
         if (f.field === 'login' && f.accounts > 0 && t?.accounts.length && t.tabId === ui.activeId && quiet !== page()) {
           void open(false);

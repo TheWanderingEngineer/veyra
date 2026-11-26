@@ -11,7 +11,7 @@
 #   - passwords.db (and its -wal) must not contain the test passwords in the clear;
 #   - the vault key item exists in <profile>/TestKeystore;
 #   - Chromium's "Login Data" has no saved login (sqlite3).
-# A Veyra window appears for about 15 s. Exit code 0 = pass.
+# A Veyra window appears for a few minutes. Exit code 0 = pass.
 #
 #   tests/passwords/passwords_e2e_mac.sh [path/to/Veyra.app] [--keep]
 set -u
@@ -46,7 +46,7 @@ while [ $i -lt 1200 ]; do
   sleep 0.1; i=$((i + 1))
 done
 i=0
-while [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && [ $i -lt 120 ]; do sleep 1; i=$((i + 1)); done
+while [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && [ $i -lt 480 ]; do sleep 1; i=$((i + 1)); done
 if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
   echo "timed out; stopping the launched browser"
   kill "$pid"
@@ -66,7 +66,7 @@ echo "$(grep -cE 'PWDTEST [^R][^ ]* PASS' "$log" 2>/dev/null) checks passed, $(g
 for f in passwords.db passwords.db-wal; do
   p="$profile/Default/Veyra/$f"
   [ -f "$p" ] || continue
-  if grep -a -q -e 'S3cret-Pass!x' -e 'N3w-Pass!word9' "$p"; then
+  if grep -a -q -e 'S3cret-Pass!x' -e 'N3w-Pass!word9' -e 'Dana-Pass!42' -e 'Blank-Pass!44' "$p"; then
     echo "FAIL  $f holds a password in the clear"; ok=0
   else
     echo "PASS  $f: no plaintext password ($(wc -c < "$p" | tr -d ' ') bytes)"
