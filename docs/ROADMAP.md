@@ -17,8 +17,11 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
 4. **Hand checks the owner should do** (never seen by a person yet): Windows Hello / Windows password prompt before
    showing a saved password; Mac LocalAuthentication prompt; Mac Keychain behavior on the installed app; live
    Google/Microsoft/Apple/Amazon two-step sign-ins; drag-select, right-click menus and hover on the Mac.
-5. **Tabs from other devices inside the sidebar** (offered 2026-11-26, owner's answer pending): show the other
-   device's tabs under the owner's own tabs instead of only in a separate list.
+5. **Mirrored shared group** (offered 2026-11-26 as option 2, not chosen yet): one opt-in group whose tabs open and
+   close on every device (real two-way tab sync), all other tabs stay local. (The read-only sidebar section of other
+   devices' tabs is done: SYNC-011, 2026-11-26.)
+6. **Renderer crash from Nov 22–24**: 11 old dumps in the owner's Crashpad folder are renderer access violations at one
+   instruction offset (from an older build, could not be symbolized). Watch for new ones; investigate if it recurs.
 
 ## Soon
 

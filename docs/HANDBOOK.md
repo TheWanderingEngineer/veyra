@@ -229,6 +229,9 @@ autocomplete/address autofill are switched off (`app/core/profile_hub.cc`). Sync
 - **Round 12** (2026-11-26): tabs from other devices + send tab, key rotation, compression, sync-internals,
   metered connections, password gaps (PSL, shadow DOM, Windows Hello, import guide), Mac input fix, two-step
   sign-ins, last tab closes the window, flaky simulation fix; 0.2.1 shipped; Mac `.dmg`.
+- **Round 13** (2026-11-26 evening): other devices' tabs in the sidebar (SYNC-011), collapsed rail polish (menus open
+  over the page at full width, Expand sidebar button; VT-002), crash on closing a tab while a page dropdown was open
+  fixed (found from the owner's Crashpad dumps with `cdb` + the custom CEF's symbols; KNOWN_GAPS #15).
 
 ## 11. Troubleshooting notes
 
@@ -241,4 +244,7 @@ autocomplete/address autofill are switched off (`app/core/profile_hub.cc`). Sync
   the `-shm`). Print counts, not usernames or passwords.
 - **git worktree removal** with a `ui\node_modules` junction: delete only the junction
   (`[System.IO.Directory]::Delete(path, $false)`), never recursively.
+- **Reading the owner's crash dumps**: copy `%LOCALAPPDATA%\Veyra\User Data\Crashpad\reports\*.dmp` to a scratch
+  folder, then `cdb.exe -z <dump> -y <custom CEF dist>_release_symbols -c ".ecxr; kn 30; q"` (cdb:
+  `C:\Program Files (x86)\Windows Kits\10\Debuggers\x64`). Release `veyra.dll` has no PDB; libcef frames resolve.
 - **Python isn't installed** (`python` opens the Store stub): use Node or PowerShell for scripts.
