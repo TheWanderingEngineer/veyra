@@ -587,16 +587,17 @@ void Engine::SyncNow() {
     for (auto& [rid, e] : c.outbox) e.conflicts = 0;
   }
   retry_delay_ms_ = 0;
-  if (!keys_ok_) {
-    CheckKeys([this](bool ok) {
-      if (ok) SyncNow();
-    });
-    return;
-  }
-  if (!stream_ && !stream_connected_) OpenStream();
-  for (auto& [wire, slot] : slots_) MarkDirty(wire);
-  Pump();
+  status_state_ = "syncing";
   Notify();
+  // "Sync now" always checks the key bundle first: it notices a rotated key, a removed device or a
+  // deleted account even when no collection has anything to do.
+  CheckKeys([this](bool ok) {
+    if (!ok || !syncing_) return;
+    if (!stream_ && !stream_connected_) OpenStream();
+    for (auto& [wire, slot] : slots_) MarkDirty(wire);
+    Pump();
+    Notify();
+  });
 }
 
 void Engine::MarkDirty(const std::string& wire) {
