@@ -1,0 +1,21 @@
+Changes
+- Closing the last tab of a window closes that window, and closing the last window quits Veyra, like Chrome and
+  Edge, on Windows and macOS: Ctrl/Cmd+W, the tab's X, middle click, the tab menu, "Delete group" on a window that
+  is one group. With "Continue where you left off" the window comes back at the next start with the tab it had;
+  closed windows are listed in recently closed.
+- Pinned tabs no longer keep a window open: when you close the last regular tab and only pinned tabs are left, the
+  window closes (and Veyra quits if it was the last window). The pinned tabs are kept and come back at the next
+  start, also when Veyra starts with the new tab page.
+- macOS: Settings -> On startup -> "Keep Veyra running when its last window closes" (off by default) keeps Veyra in
+  the Dock without a window; click its icon to open one, quit with Cmd+Q.
+- Fixed: tabs closed one after the other right before the last one could come back with the restored session
+  instead of being listed as closed tabs; closing every tab of a window at once now closes it as one window.
+
+Security fixes
+- None.
+
+Known gaps
+- See docs/KNOWN_GAPS.md.
+
+Status changes
+- None.
