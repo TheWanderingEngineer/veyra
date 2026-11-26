@@ -507,7 +507,8 @@ Parsed ParseRecord(const Bytes& b) {
     if (r.field() == 3) p.hlc = r.Varint();
     if (r.field() == 4) p.device = r.String();
     if (r.field() == 14) {
-      pb::Reader s(r.Bytes());
+      const Bytes setting = r.Bytes();  // pb::Reader keeps a pointer: no temporary.
+      pb::Reader s(setting);
       while (s.Next()) {
         if (s.field() == 1) p.key = s.String();
         if (s.field() == 2) p.value = s.String();

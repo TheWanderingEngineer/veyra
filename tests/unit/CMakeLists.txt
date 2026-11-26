@@ -48,6 +48,8 @@ if(OS_MAC)
   # The OS keystore (Keychain; app/services/crypto/keystore_mac.mm): Objective-C++ file, so not in
   # the *.cc glob above.
   target_sources(veyra_unit_tests PRIVATE "${CMAKE_SOURCE_DIR}/app/services/crypto/keystore_mac.mm")
+  # keystore_mac.mm reads VEYRA_TEST_HOOKS (its test keystore) from the generated build config.
+  target_include_directories(veyra_unit_tests PRIVATE "${VEYRA_GENERATED_DIR}")
   target_link_libraries(veyra_unit_tests "-framework CoreFoundation" "-framework Security")
 endif()
 

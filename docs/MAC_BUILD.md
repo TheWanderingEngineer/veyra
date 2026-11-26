@@ -6,7 +6,10 @@ Status (2026-11-25, phase 1 of the macOS port): Veyra builds on macOS arm64 with
 macOS 26.5, Xcode 26.6, on the prebuilt CEF `158.0.3+g8c29be2+chromium-158.0.8127.18` (`macosarm64`).
 Since 2026-11-26 the window behaves like a Mac window (dragging, title-bar double-click, traffic lights, full
 screen, menu bar, clean quit with exit code 0) and pages receive mouse presses; see
-[What works](#what-works-on-macos-checked-2026-11-25). What is missing is listed under
+[What works](#what-works-on-macos-checked-2026-11-25). Since 2026-11-26 (round 12) main's sync client, sync
+collections and built-in password manager build and run on macOS too: unit tests, the password manager end-to-end
+check and Veyra Sync between this Mac and a Windows install pass (see
+[Sync and passwords tests](#sync-and-password-tests-on-macos)). What is missing is listed under
 [Not done yet](#not-done-yet).
 
 ## Prerequisites
@@ -19,6 +22,7 @@ screen, menu bar, clean quit with exit code 0) and pages receive mouse presses; 
 | Node.js | 20+ (26 used) | Only to build the sidebar UI (`ui/`). `brew install node` |
 | Rust | exactly the version in `app/services/shields/rust/rust-toolchain.toml` (1.100.0) | `brew install rustup`, then `rustup toolchain install 1.100.0`. `cmake/Rust.cmake` checks the version and never installs anything itself. |
 | Disk | ~3 GB | CEF distribution (~300 MB packed, downloaded and SHA-256 checked by `cmake/FetchCEF.cmake`) plus one build folder |
+| libsodium 1.0.22, zstd 1.5.7 | pinned | Nothing to install: `cmake/FetchSodium.cmake` and `cmake/FetchZstd.cmake` download (SHA-256 checked) and compile them at configure/build time; libsodium uses the macOS defines of its `build.zig` |
 
 Shell setup used on the build Mac (Homebrew in `/opt/homebrew`, rustup from Homebrew):
 
@@ -71,14 +75,25 @@ not done for macOS).
 
 ```sh
 open -n out/mac-arm64-dev/app/Release/Veyra.app --args \
-  --veyra-user-data-dir=/tmp/veyra-test-1 --use-mock-keychain
+  --veyra-user-data-dir=/tmp/veyra-test-1 --use-mock-keychain --veyra-test-file-keystore
 ```
 
 - `--veyra-user-data-dir` keeps test runs away from the real profile (`~/Library/Application Support/Veyra`).
   The log is `<user data dir>/veyra_debug.log`.
-- `--use-mock-keychain` (Chromium switch) keeps test runs out of the login keychain. Without it Chromium creates
-  its "Safe Storage" key there, and because every rebuild has a new ad-hoc signature, macOS asks for the keychain
-  password the next time a rebuild reads that key: a dialog only the owner can answer.
+- **Keychain: pass both switches to every test run.** `--use-mock-keychain` (Chromium switch) keeps Chromium's
+  "Safe Storage" key out of the login keychain. Since round 12 Veyra has its own keystore items too
+  (`app/services/crypto/keystore_mac.mm`: the password vault key `passwords.vault.<profile>`, created at every start,
+  and the sync account keys `sync.*`), generic-password items of service "Veyra" in the login keychain. Because every
+  rebuild has a new ad-hoc signature, macOS asks for the keychain password the next time a rebuild reads an item
+  made by an earlier build: a dialog only the owner can answer. In test builds (`VEYRA_TEST_HOOKS`)
+  `--veyra-test-file-keystore` keeps those items as plain files in `<user data dir>/TestKeystore/item-<name>.bin`
+  (mode 0600) instead; `--use-mock-keychain` alone turns that test keystore on as well, so older command lines stay
+  safe. Release builds have neither (`tests/security/check_test_code.ps1` on the Mac binary). Both switches also make
+  password re-authentication (LocalAuthentication, `os_auth_mac.mm`) fail at once instead of showing the system
+  prompt, so "show / copy / edit / export password" answers 401 in such runs (`--veyra-passwords-test` skips
+  re-authentication altogether). Check that a run left nothing behind: `security find-generic-password -s Veyra`
+  (exit 44 = no item; it reads no secret, so no dialog). The Keychain unit test runs only with
+  `VEYRA_TEST_KEYCHAIN=1`; leave it off on the owner's Mac.
 - Test builds only: `--veyra-test-remote-debugging-port=<port>` opens Chromium's DevTools endpoint on 127.0.0.1
   (the sidebar is the `veyra://ui/index.html` target; its `window.cefQuery` takes the bridge messages of
   `ui/BRIDGE.md`), and `--veyra-self-test` runs the scripted tab sequence and quits (`SELFTEST ... PASS|FAIL`
@@ -105,7 +120,11 @@ open -n out/mac-arm64-dev/app/Release/Veyra.app --args \
   area of the Views window; only the active tab's view is shown; new tab, navigate (address field), back/forward,
   switch, close, window resize, DevTools, zoom, the error page and a crashed tab's page all work
   (`--veyra-self-test`: every step PASS, `find` reports info only).
-- Unit tests: all 632 pass (`ctest`, 2026-11-26).
+- Unit tests: 741 of 742 pass, 1 skipped (the Keychain round trip, `VEYRA_TEST_KEYCHAIN=1` only), in both the dev
+  and the release build (`ctest`, 2026-11-26, round 12; 632 before the sync client and password manager).
+- Veyra Sync and the built-in password manager (round 12, 2026-11-26): see
+  [Sync and password tests](#sync-and-password-tests-on-macos). Settings → Sync and Settings → Passwords render
+  (CDP screenshots), the sidebar's key button shows in the title-bar row.
 - Ambient sounds and UI sound effects (2026-11-26): both play through CoreAudio (`app/services/audio/coreaudio_output.h`,
   an AUHAL output unit per player, started only while it plays); the YouTube sources play in a hidden `NSWindow`
   (`app/features/ambient/youtube_host_window_mac.mm`). Settings shows both as available. Details and measurements:
@@ -169,6 +188,28 @@ The `.ps1` wrappers are Windows-only; the in-app self-tests and the CDP script r
 
 `--veyra-sounds-silent-device` / `--veyra-ambient-silent-device` use the real output fed only silence.
 
+## Sync and password tests on macOS
+
+Checked 2026-11-26 (round 12) with `mac-arm64-dev` on the build Mac. Every run: fresh profile under `/tmp`,
+`--use-mock-keychain --veyra-test-file-keystore` (see Run); `security find-generic-password -s Veyra` found no item
+afterwards.
+
+| Check | How | Result |
+|---|---|---|
+| Password manager end to end (save offer after sign-in, update offer, fill only after a pick, cross-site frame refused, no plaintext in `passwords.db`, vault key in the keystore, Chromium's "Login Data" empty) | `tests/passwords/passwords_e2e_mac.sh [Veyra.app] [--keep]` (the shell counterpart of `passwords_e2e.ps1`: starts `passwords_server.js` with Homebrew's `node` and runs `--veyra-passwords-test=<port>`) | PASS, 17 in-app checks; a window shows for ~15 s |
+| Tabs | `--veyra-self-test` | PASS (unchanged) |
+| Re-authentication never prompts in test runs | `passwords.reveal` over CDP in a run with the switches above | 401 at once, no dialog |
+| Sync data, Windows → Mac (bookmarks with a folder, a history visit, a synced setting, a saved password, a second profile; then a bookmark rename and a setting change on the Mac arrive on Windows; account deleted, the Mac is told) | `tests/sync/sync_data_cdp.mjs <winPort> <macPort> <server> <user>`: A = a Windows dev build with `--veyra-test-remote-debugging-port`, B = the Mac with the same switch, its port forwarded with `ssh -N -L <macPort>:127.0.0.1:<macPort> <mac>`; server = a throwaway `veyra-sync:0.2.1` container (tmpfs data) | PASS, 24 checks |
+| Sync data, Mac → Windows (the same with the Mac as A: registers, uploads; Windows signs in, edits) | same, ports swapped | PASS, 24 checks |
+| Accounts between Mac and Windows (register with recovery kit, weak password refused, wrong password, device list with verified certificates, sign out, pairing code with the same 6 digits on both, change password, forgot password with the recovery key, delete account, removed device) | `tests/sync/sync_cdp.mjs <winPort> <macPort> <server> <user> ""` | PASS, 36 checks |
+
+`tests/sync/sync_e2e.ps1` itself starts two Windows instances; for a Mac side start Veyra.app by hand (or over ssh
+with `open -n … --args`) and run the `.mjs` drivers from the PC through the tunnel, or run them on the Mac with
+Homebrew's `node` (22+ has `WebSocket`). Not covered on macOS yet: a password edited or deleted on the Mac
+(edits need re-authentication, which test runs refuse), the tabs collection's content on the other device (no UI
+yet), the real LocalAuthentication prompt (never shown on the owner's Mac), and the Keychain backend itself in the
+app (only its unit test exists, opt-in).
+
 ## Not done yet
 
 | Area | State on macOS | Notes / next step |
@@ -182,3 +223,4 @@ The `.ps1` wrappers are Windows-only; the in-app self-tests and the CDP script r
 | Test helpers (`page_test_mac.mm`) | Stubs | Self-tests that need them skip those checks; synthetic mouse clicks do not reach Chromium content views (see Run) |
 | Offline pill in the footer | Overlaps the "veyra" lockup at the default 264 px width (seen on macOS; the footer is shared UI, so Windows likely too) | Footer layout |
 | Copy / paste in the Edit menu | Wired to the standard actions; not exercised (the build Mac's clipboard is the owner's) | |
+| Keychain keystore and password re-auth in a real run | Built; test runs use the file keystore and refuse re-auth (see Run) | Try once by hand with a signed build (a stable signature avoids the keychain prompt after every rebuild); copying a password (concealed pasteboard type) not exercised |
