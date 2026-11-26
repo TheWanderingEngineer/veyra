@@ -119,6 +119,12 @@ class SessionFeature : public Feature {
   // The previous run's pinned tabs were reopened at startup (PIN-002).
   bool pinned_reopened_ = false;
   bool shut_down_ = false;
+  // Sync's access to the open windows (session::SessionSyncAccess, registered under the data
+  // dir) and its change observer.
+  class SyncAccess;
+  std::unique_ptr<SyncAccess> sync_access_;
+  std::string sync_key_;
+  std::function<void()> sync_observer_;
 };
 
 }  // namespace veyra

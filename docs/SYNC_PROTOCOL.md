@@ -1,7 +1,7 @@
 # Veyra Sync Protocol, version 1
 
 Status: **v1, server implemented** (2026-11-26, `server/veyra-sync/`; accounts with username and password,
-profiles in one account: round 11, server 0.2.0); the Veyra client (C++, `app/features/sync/`) is being written. This document is the contract between the two: a client built from
+profiles in one account: round 11, server 0.2.0; full-read continuation `purged`: 0.2.1); the Veyra client (C++, `app/features/sync/`) is being written. This document is the contract between the two: a client built from
 it must interoperate with the server and with the Go reference client (`server/veyra-sync/synccrypto`,
 `server/veyra-sync/syncclient`), whose test vectors (`server/veyra-sync/synccrypto/testdata/vectors.json`) are
 the arbiter when this text and code disagree. Decisions behind it: ADR-0003. Requirements: Sections 18 and 19
@@ -281,6 +281,16 @@ reset explanation) or a lower record version triggers the "Server presented olde
 - A client asking for `changes?since=S` with `0 < S < purged_seq` gets **410 `resync_required`**: it may have
   missed a delete, so it does a full resync with merge of that collection (12.4). A device offline more than
   120 days therefore merges instead of resurrecting deleted data with stale writes.
+- **Full-read continuation** (server ≥ 0.2.1): the later pages of a full read (12.4) send
+  `changes?since=<next_since>&purged=<P>`, where `P` is the `purged_seq` of the read's first page
+  (`since=0`). The server then answers `0 < since < purged_seq` normally as long as `P` still equals the
+  collection's `purged_seq` (nothing was compacted or reset since the read began); otherwise it answers 410
+  and the client restarts the full read from `since=0`. Without `purged` (incremental reads) the rule above
+  applies unchanged. (Without this, a full read of a collection bigger than one page could never finish
+  after a compaction: page 2 would start below `purged_seq`.)
+- On the last page of any read (`more = false`) `next_since` is the collection head `seq` (records and head
+  come from one read transaction), so the cursor never stays below `purged_seq` when the newest records were
+  compacted away.
 - **Reset** (SYNC-046): `DELETE /v1/collections/{c}` removes all records of a collection; `seq` is kept (it
   never goes backwards) and `purged_seq = seq`, so every other device gets 410 and resyncs.
 
@@ -504,7 +514,7 @@ Failed signatures count toward a lockout per device ID and per client address (1
 | `PUT /v1/keys` | bearer | `PutKeysRequest` → `PutKeysResponse` | CAS on `version` (409 `conflict` on mismatch: fetch again); a changed `login` needs a signature (7.6) |
 | `DELETE /v1/account` | bearer + login (or recovery) signature | `DeleteAccountRequest` → `DeleteAccountResponse` | deletes everything of the account (7.7) |
 | `GET /v1/collections` | bearer | → `CollectionsResponse` | heads of all collections (polling) |
-| `GET /v1/collections/{c}/changes?since=S&limit=N` | bearer | → `ChangesResponse` | records with `seq > S` by `seq`; `more` + `next_since` for paging |
+| `GET /v1/collections/{c}/changes?since=S&limit=N[&purged=P]` | bearer | → `ChangesResponse` | records with `seq > S` by `seq`; `more` + `next_since` for paging; 410 `resync_required` if `0 < S < purged_seq`, unless `P` (later pages of a full read: the first page's `purged_seq`) equals the current `purged_seq` (6) |
 | `POST /v1/collections/{c}/batch` | bearer | `BatchRequest` → `BatchResponse` | ≤ 500 ops, one transaction, per-op results |
 | `DELETE /v1/collections/{c}` | bearer | → `CollectionInfo` | reset (6) |
 | `GET /v1/events` | bearer | → `text/event-stream` | Section 10 |
@@ -596,9 +606,13 @@ set `last_seq = next_since`. A pending outbox entry for the same record is re-ba
 
 ### 12.4 Full resync with merge (first sync of a device, 410, key rotation, > 120 days offline)
 
-Download the whole collection (`since = 0`), merge every record with the local state (first-sync dedupe of
-bookmarks, SYNC-042), upload the local items the server lacks or that changed by the merge, then continue
-incrementally.
+Download the whole collection: `changes?since=0`, remember that page's `purged_seq` as `P`, then
+`changes?since=<next_since>&purged=<P>` until `more` is false (6). A 410 on a later page means the server
+compacted or reset the collection during the read: discard nothing already merged (merging is idempotent),
+restart from `since=0`. Merge every record with the local state (first-sync dedupe of bookmarks,
+SYNC-042), upload the local items the server lacks or that changed by the merge, then continue
+incrementally from the last page's `next_since` (without `purged`). Go reference:
+`syncclient.Client.FullRead`.
 
 ### 12.5 Timing
 
@@ -628,6 +642,50 @@ wire name (3.1, 3.3); the passwords collections use the vault key.
 
 P1 types (reading list, search engines, Shields exceptions, themes, tab groups, ambient mixes) follow the
 same pattern (per-entry LWW records); they get their own collection names and body messages when built.
+
+### 13.1 Merge details decided by the client (round 11, `app/features/sync/collections`)
+
+The table above left these open; clients must implement them the same way (every merge is commutative,
+associative and idempotent, checked by `tests/unit/sync_plain_record_test.cc` and the simulation in
+`tests/unit/sync_collections_test.cc`):
+
+- **Stamps.** Writes are ordered by (`hlc`, writer device ID bytewise); two different values with the same stamp
+  fall back to the value bytewise. A merged record carries the later of the two record stamps and the later
+  record's unknown fields; `schema` is the maximum.
+- **Deletes are final** for `bookmarks`, `passwords` and `profiles`: a tombstone absorbs every edit of the same
+  natural ID, earlier or later. A tombstone keeps only the ID (bookmark GUID, `entry_id`, `sync_id`; no title, URL
+  or secret). Restoring a deleted bookmark or re-linking a deleted profile creates a new ID.
+- **Bookmarks.** `placement` (parent + position) is one LWW unit with its own HLC; `kind` comes from the later
+  record; `date_added_ms` is the earliest non-zero value. Positions are strings over `[0-9a-z]` not ending in `0`,
+  compared bytewise; children sort by (position, GUID). The tree is derived from the records: a node whose parent
+  record is missing, deleted or not a folder, or that is deeper than 64 levels, is shown in the local folder
+  "Recovered items" (GUID `00000000-0000-4000-8000-000000000004`, never uploaded; a record may name it as parent);
+  in a cycle the node with the newest placement stamp goes there. The record is not changed by this, so the node
+  returns when the tree is consistent. Root records (GUIDs ...0001-0003) are never uploaded and are ignored when
+  received. First-sync dedupe matches a downloaded node to a local never-synced node with the same kind, the same
+  URL (folders: the same title) and the same parent (recursively, so the same parent path); the downloaded values
+  win.
+- **History.** A visit ID seen twice with different contents keeps the larger (time, transition, device,
+  unknown fields) after each side's own filtering. A page whose visits are all filtered is a tombstone that keeps
+  `url` and `title` (dropping the title would make the merge depend on order). Whether a merged page differs from
+  the server copy is decided after trimming both to 200 visits / 90 days at the local clock, without applying the
+  delete rules to the server copy (so visits a rule removed are rewritten away). Transitions: Veyra writes
+  Chromium core values (LINK 0, TYPED 1, AUTO_TOPLEVEL 6; back/forward as LINK).
+- **History delete rules.** `to_us = 0` on a `URL`, `HOST` or `ALL` rule means "before the rule was made": the
+  bound is the physical time of `created_hlc`. Rules a user makes carry an explicit `to_us` (the delete time + 1 ms;
+  a single deleted visit becomes a `URL` rule for that millisecond). Rules are uploaded with `ttl_seconds` = the
+  rest of 180 days. The body has no rule ID, so receivers identify rules by content; `CollectAll` re-uploads only
+  the device's own rules.
+- **Passwords.** `history` in the record is the union of both histories and both current passwords (a current
+  password stamped with the physical time of its HLC), deduplicated by password (latest time), newest 11 kept; so a
+  losing password lands in history, and the record's history also holds the current password, which the local view
+  leaves out (at most 10 shown). `origin`/`username` come from the later record if two writers disagree.
+- **Profiles.** `order` sorts as a decimal number (invalid or missing: last), then `sync_id`; local reorders
+  renumber the linked profiles 0..n-1.
+- **Settings.** Downloaded records for keys the receiver does not sync are ignored; values the receiver cannot
+  take (wrong type, rejected by validation) stay in the record and are not echoed back.
+- **Tabs.** On CONFLICT the owner's record wins with an HLC after the server's; a received record written under
+  this device's ID is replaced by its current tabs.
 
 ## 14. What the server sees (metadata)
 

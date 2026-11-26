@@ -191,34 +191,48 @@ func (r *SettingsReplica) merge(key string, remote *pb.PlainRecord) bool {
 	return false
 }
 
-// Pull downloads changes since the last sync (full resync on 410).
+// apply merges one page of changes.
+func (r *SettingsReplica) apply(resp *pb.ChangesResponse) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, rec := range resp.Records {
+		pr, err := r.C.Decrypt(r.Coll, rec)
+		if err != nil {
+			return err
+		}
+		key := pr.GetSetting().GetKey()
+		r.versions[key] = rec.Version
+		r.merge(key, pr)
+	}
+	return nil
+}
+
+// Pull downloads changes since the last sync: incremental pages, or a full read (§12.4) on the first
+// sync and after a 410.
 func (r *SettingsReplica) Pull(ctx context.Context) error {
-	for {
+	for r.lastSeq > 0 {
 		resp, err := r.C.Changes(ctx, r.Coll, r.lastSeq, 0)
 		if IsCode(err, "resync_required") {
 			r.lastSeq = 0
-			continue
+			break
 		}
 		if err != nil {
 			return err
 		}
-		r.mu.Lock()
-		for _, rec := range resp.Records {
-			pr, err := r.C.Decrypt(r.Coll, rec)
-			if err != nil {
-				r.mu.Unlock()
-				return err
-			}
-			key := pr.GetSetting().GetKey()
-			r.versions[key] = rec.Version
-			r.merge(key, pr)
+		if err := r.apply(resp); err != nil {
+			return err
 		}
 		r.lastSeq = resp.NextSince
-		r.mu.Unlock()
 		if !resp.More {
 			return nil
 		}
 	}
+	next, err := r.C.FullRead(ctx, r.Coll, 0, r.apply)
+	if err != nil {
+		return err
+	}
+	r.lastSeq = next
+	return nil
 }
 
 // Push uploads dirty keys; conflicts are merged and retried (§5).

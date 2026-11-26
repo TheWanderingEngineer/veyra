@@ -58,7 +58,15 @@ func (s *Server) handleChanges(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = min(n, s.cfg.MaxPage)
 	}
-	recs, head, more, err := s.store.Changes(r.Context(), authFrom(r).accountID, coll, since, limit)
+	// purged: full-read continuation (§6, §12.4), the purged_seq of the full read's first page.
+	var purged uint64
+	if p := q.Get("purged"); p != "" {
+		if purged, err = strconv.ParseUint(p, 10, 64); err != nil {
+			writeErr(w, r, errBadRequest("invalid purged"))
+			return
+		}
+	}
+	recs, head, more, err := s.store.ChangesFrom(r.Context(), authFrom(r).accountID, coll, since, purged, limit)
 	if errors.Is(err, store.ErrResync) {
 		writeErr(w, r, errf(http.StatusGone, "resync_required", "changes before the purge horizon are gone; do a full resync"))
 		return
@@ -72,8 +80,11 @@ func (s *Server) handleChanges(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(recs) > 0 {
 		resp.NextSince = recs[len(recs)-1].Seq
-	} else if !more && head.Seq > since {
-		// Nothing left above since (e.g. everything compacted): jump to the head.
+	}
+	if !more && head.Seq > resp.NextSince {
+		// Last page: records and head come from one read transaction, so the reader has everything up
+		// to the head. Jump there, so a cursor never stays below purged_seq when the newest records were
+		// compacted away (it would get 410 on every later sync).
 		resp.NextSince = head.Seq
 	}
 	writeMsg(w, r, http.StatusOK, resp)

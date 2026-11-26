@@ -7,6 +7,7 @@
 #include <climits>
 #include <utility>
 
+#include "app/features/bookmarks/core/bookmark_sync_access.h"
 #include "app/features/bookmarks/core/bookmark_url.h"
 #include "app/services/prefs/prefs.h"
 #include "include/base/cef_logging.h"
@@ -198,6 +199,29 @@ bool InBookmarksBar(BookmarkStore& store, int64_t id) {
 
 }  // namespace
 
+// Sync's view of this profile's bookmarks (bookmark_sync_access.h).
+class BookmarksFeature::SyncAccess : public bookmarks::BookmarkSyncAccess {
+ public:
+  explicit SyncAccess(BookmarksFeature* feature) : feature_(feature) {}
+  void PostDb(std::function<void(db::Database*)> task) override {
+    db::DbWorker* worker = feature_->worker_.get();
+    if (!worker) {
+      task(nullptr);
+      return;
+    }
+    worker->Post([worker, task = std::move(task)](db::Database& db) {
+      task(worker->healthy() ? &db : nullptr);
+    });
+  }
+  void ChangedFromSync() override { feature_->RefreshAfterChange(); }
+  void SetLocalChangeObserver(std::function<void()> observer) override {
+    feature_->sync_observer_ = std::move(observer);
+  }
+
+ private:
+  BookmarksFeature* feature_;
+};
+
 BookmarksFeature::BookmarksFeature() : alive_(std::make_shared<bool>(true)) {}
 
 BookmarksFeature::~BookmarksFeature() { Shutdown(); }
@@ -217,6 +241,9 @@ void BookmarksFeature::Start(FeatureHost& host) {
   worker_ = std::make_unique<db::DbWorker>(
       dir + "/bookmarks.db", BookmarkStore::Migrations(),
       [](const std::string& error) { LOG(ERROR) << "bookmarks: " << error; });
+  sync_access_ = std::make_unique<SyncAccess>(this);
+  sync_key_ = dir;
+  bookmarks::BookmarkSyncAccessRegistry()[sync_key_] = sync_access_.get();
   // Drop Recently deleted entries older than 30 days (BMK-005).
   PostStore([](BookmarkStore& store) {
     const int purged = store.PurgeExpired();
@@ -227,6 +254,12 @@ void BookmarksFeature::Start(FeatureHost& host) {
 }
 
 void BookmarksFeature::Shutdown() {
+  if (sync_access_) {
+    auto& registry = bookmarks::BookmarkSyncAccessRegistry();
+    auto it = registry.find(sync_key_);
+    if (it != registry.end() && it->second == sync_access_.get()) registry.erase(it);
+    sync_observer_ = nullptr;
+  }
   if (worker_) {
     worker_->Shutdown();  // Runs every queued write first.
     worker_.reset();
@@ -261,6 +294,11 @@ void BookmarksFeature::PostUi(std::function<void(BookmarksFeature&)> task) {
 }
 
 void BookmarksFeature::NotifyChanged() {
+  RefreshAfterChange();
+  if (sync_observer_) sync_observer_();
+}
+
+void BookmarksFeature::RefreshAfterChange() {
   if (host_) host_->Broadcast("bookmarks.changed", CefDictionaryValue::Create());
   // URL edits, deletes and restores change what the keywords open.
   RefreshKeywords();

@@ -106,6 +106,23 @@ const std::vector<db::Migration> kMigrations = {
      "  node_id INTEGER PRIMARY KEY REFERENCES nodes(id) ON DELETE CASCADE,"
      "  keyword TEXT NOT NULL UNIQUE"
      ");"},
+    {3,
+     // Version 3: sync state of the bookmarks collection (SYNC-041/042, used only by
+     // app/features/sync/collections/core/bookmarks_sync.h). One row per synced GUID: the merged
+     // record as the server has it (hex PlainRecord) and what the local node looked like when
+     // sync last looked at it, so local edits are found by comparison. Empty while sync is off.
+     "CREATE TABLE IF NOT EXISTS sync_bookmarks ("
+     "  guid TEXT PRIMARY KEY NOT NULL,"
+     "  record TEXT NOT NULL,"
+     "  deleted INTEGER NOT NULL DEFAULT 0,"
+     "  updated_ms INTEGER NOT NULL DEFAULT 0,"
+     "  materialized INTEGER NOT NULL DEFAULT 0,"
+     "  displaced INTEGER NOT NULL DEFAULT 0,"
+     "  local_title TEXT NOT NULL DEFAULT '',"
+     "  local_url TEXT NOT NULL DEFAULT '',"
+     "  local_parent TEXT NOT NULL DEFAULT ''"
+     ") WITHOUT ROWID;"
+     "CREATE TABLE IF NOT EXISTS sync_state (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL) WITHOUT ROWID;"},
 };
 
 std::string RootsInsertSql() {
@@ -139,7 +156,7 @@ const char* StatusName(Status status) {
 const std::vector<db::Migration>& BookmarkStore::Migrations() {
   static const std::vector<db::Migration> migrations = [] {
     static const std::string v1 = std::string(kMigrations[0].sql) + RootsInsertSql();
-    return std::vector<db::Migration>{{1, v1.c_str()}, kMigrations[1]};
+    return std::vector<db::Migration>{{1, v1.c_str()}, kMigrations[1], kMigrations[2]};
   }();
   return migrations;
 }
@@ -448,6 +465,20 @@ bool BookmarkStore::IsInSubtree(int64_t node_id, int64_t ancestor_id) {
 }
 
 // ------------------------------------------------------------------ Writes
+
+Status BookmarkStore::SetSyncIdentity(int64_t id, std::string_view guid, int64_t created) {
+  std::optional<Node> node = Get(id);
+  if (!node) return Status::kNotFound;
+  if (node->is_root()) return Status::kNotAllowed;
+  if (guid.size() < 8 || guid.size() > 64) return Status::kInvalidArgument;
+  if (node->guid != guid) {
+    if (std::optional<Node> other = GetByGuid(guid); other && other->id != id) return Status::kNotAllowed;
+  }
+  auto s = db_.Prepare("UPDATE nodes SET guid = ?, created = ? WHERE id = ?;");
+  if (!s) return Status::kStorageError;
+  s->Bind(1, guid).Bind(2, created > 0 ? created : node->created).Bind(3, id);
+  return s->Run() ? Status::kOk : Status::kStorageError;
+}
 
 Status BookmarkStore::Insert(int64_t parent_id, int index, NodeType type,
                              std::string_view title, std::string_view url,

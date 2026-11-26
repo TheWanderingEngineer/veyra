@@ -138,23 +138,17 @@ func load(ctx context.Context, server, setupToken string, n int) error {
 		return err
 	}
 	t = time.Now()
-	var since uint64
 	got := 0
-	for {
-		r, err := b.Changes(ctx, coll, since, 1000)
-		if err != nil {
-			return err
-		}
+	if _, err := b.FullRead(ctx, coll, 1000, func(r *pb.ChangesResponse) error {
 		for _, rec := range r.Records {
 			if _, err := b.Decrypt(coll, rec); err != nil {
 				return err
 			}
 			got++
 		}
-		since = r.NextSince
-		if !r.More {
-			break
-		}
+		return nil
+	}); err != nil {
+		return err
 	}
 	fmt.Printf("  download %d records by a second device, decrypted, in %v\n", got, time.Since(t).Round(time.Millisecond))
 	if got != n {

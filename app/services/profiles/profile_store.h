@@ -19,6 +19,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -51,6 +52,10 @@ struct Profile {
   int order = 0;       // Display position (0 = first).
   int64_t created_at_ms = 0;
   int64_t last_used_ms = 0;
+  // Sync (app/features/sync/collections): the account profile this profile is linked to
+  // ([a-z2-7]{8}, "" = not synced) and the adapter's opaque state for it.
+  std::string sync_id;
+  std::string sync_meta;
 
   bool is_default() const { return id == kDefaultProfileId; }
   bool operator==(const Profile&) const = default;
@@ -142,7 +147,21 @@ class ProfileStore {
   const std::vector<std::string>& pending_deletions() const { return pending_deletions_; }
   void ClearPendingDeletion(const std::string& dir);
 
+  // --- Sync (app/features/sync/collections; nothing here changes without sync) ---
+  // Links a profile to an account profile (|sync_id| valid or "" to unlink) and stores the
+  // adapter's state. kInvalidName for a malformed sync ID, kDuplicateName if another profile has
+  // it. Does not notify the observers.
+  Error SetSyncInfo(int64_t id, std::string_view sync_id, std::string_view sync_meta);
+  const Profile* FindBySyncId(std::string_view sync_id) const;
+  // Opaque account-wide state of the profiles adapter (stored in meta).
+  const std::string& sync_state() const { return sync_state_; }
+  void SetSyncState(std::string state);
+  // Called after Create, Update, Remove and Reorder (not Touch, picker or sync calls).
+  int AddObserver(std::function<void()> observer);
+  void RemoveObserver(int id);
+
  private:
+  void NotifyObservers();
   Profile* FindMutable(int64_t id);
   bool NameTaken(std::string_view name, int64_t except_id) const;
   void EnsureDefault(int64_t now_ms);
@@ -157,6 +176,9 @@ class ProfileStore {
   std::vector<std::string> pending_deletions_;
   bool recovered_ = false;
   bool unavailable_ = false;
+  std::string sync_state_;
+  std::map<int, std::function<void()>> observers_;
+  int next_observer_id_ = 1;
   std::unique_ptr<db::DbWorker> worker_;
 };
 

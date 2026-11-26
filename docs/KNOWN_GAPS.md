@@ -49,6 +49,25 @@ them lives in the hidden Chrome toolbar / omnibox:
 | GPU shader cache while a private window is open | Kept on purpose (round 7). Chromium's installation-wide `GrShaderCache` folder (compiled GPU shader programs for Skia Ganesh) can be added to while a private window draws. It holds shader programs only: no URLs, page text, cookies or form data, and it is shared by every window. Chrome's Incognito writes it the same way. The private disk check excuses only the files directly in that folder (`IsKnownIdleWrite`, `app/core/private_browsing.cc`) | Switching it off (`--disable-gpu-shader-disk-cache`) made the new tab page draw about 0.1 s later and can cause short stutters the first time an effect is used | INC-001, PERF-001 |
 | External app dialog | Chromium's own "Open <app>?" dialog is used for custom schemes; not yet seen in a Veyra tab (the automated test never launches anything); mailto/news use a plain native Yes/No box (Windows) or an `NSAlert` sheet with Cancel as the default (macOS, 2026-11-26; its automatic Cancel is checked, "Open" never tried) | Unverified UI | SEC-024 |
 
+## Veyra Sync: what the data types do not sync (yet)
+
+The collection adapters (`app/features/sync/collections`, round 11) are written and simulation-tested against an
+in-memory server; they are not wired to the real engine (transport, outbox, accounts) yet, so nothing below has
+been seen end to end.
+
+| Item | Status | Impact | Related IDs |
+|---|---|---|---|
+| Bookmark separators, `javascript:` and other URLs Veyra cannot bookmark | Kept in the synced record, not shown locally | A separator or bookmarklet made in another client does not appear in Veyra (and is not deleted by it) | SYNC-042 |
+| "Recovered items" folder | Local folder (fixed GUID ...0004 in Other bookmarks), never uploaded | Nodes whose parent is missing, deleted or would close a cycle show there until the tree is consistent again; the folder's own name/position are per device | SYNC-042 |
+| Restoring a bookmark deleted on another device | Comes back as a new bookmark (new GUID) | Other devices see a new bookmark, not the old one revived (deletes are final) | SYNC-042, SYNC-048 |
+| History older than 90 days, more than 200 visits per page | Not synced (protocol limit); each device keeps its own longer history | A new device gets 90 days of history | SYNC-043, SYNC-015 |
+| History delete of single visits | Synced as a URL rule bounded to the visit's millisecond | Visits from other devices at exactly that millisecond go too | SYNC-043 |
+| Retention pruning, excluded hosts | Local only: pruning is not a delete; downloaded visits of excluded hosts or older than the local retention are not stored | Other devices keep their copies | HIS-004, HIS-007 |
+| Passwords saved separately on two devices for the same site and username | Two entries (no first-sync dedupe for passwords) | The password manager lists both | PWD-004 |
+| Settings of features not on the sync allow-list | Device-local (window/sidebar sizes, paths, volumes, ambient last mix/source/default mix, update channel, default browser, sync's own settings, ...) | Set them on each device | 18.2 |
+| Open tabs from other devices | Synced and stored; no UI yet (`TabsFromOtherDevices`) | Not visible to the user yet | SYNC-011 |
+| Profile names that clash locally | The local copy gets " (2)"; the account keeps the original name | The same profile may show different names on two devices | PRF-003 |
+
 ## Maintenance
 
 - Add a row when a new gap is found (including extension-specific gaps — those go in `docs/EXTENSIONS_COMPAT.md`, EXT-005).
