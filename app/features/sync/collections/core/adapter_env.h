@@ -20,7 +20,17 @@ struct AdapterEnv {
   std::function<void(std::function<void()>)> post_ui;
   // Wall clock, ms since the Unix epoch.
   std::function<int64_t()> now_ms;
+  // Runs a task on the UI thread after |delay_ms| (debounces). Optional: without it, post_ui.
+  std::function<void(int64_t delay_ms, std::function<void()>)> post_delayed;
 };
+
+inline void PostDelayed(const AdapterEnv& env, int64_t delay_ms, std::function<void()> task) {
+  if (env.post_delayed) {
+    env.post_delayed(delay_ms, std::move(task));
+  } else if (env.post_ui) {
+    env.post_ui(std::move(task));
+  }
+}
 
 // One batch of local work: the HLC every change in it gets, the writer and the wall clock.
 struct SyncStamp {

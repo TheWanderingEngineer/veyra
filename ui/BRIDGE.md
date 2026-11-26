@@ -361,5 +361,13 @@ The message router processes queries from one frame in order, so the subscriptio
   `status.profiles` lists every local profile with its "Sync this profile" switch and data types.
 - `veyra://settings/#sync` is the Sync section (account card, status and Sync now, profiles, devices, account
   actions, sync details) with its dialogs (create account, sign in, forgot password, change password, add a device /
-  join with a code, delete account, recovery kit). The sidebar does not show sync yet.
+  join with a code, delete account, recovery kit).
 - Private windows: `sync.status` only.
+- Tabs from other devices and Send tab to device (SYNC-011, SYNC-012): [`docs/bridge/synctabs.md`](../docs/bridge/synctabs.md).
+  All of it is lazy (sidebar budget): `PanelChrome.svelte` starts `src/components/synctabs/host.ts`, which learns the
+  window's id from `synctabs.received` and mounts `IncomingTab.svelte` (a card above the footer: "Tab from <device>",
+  Open / Dismiss, a queue) in the profile's active window, and `SyncedTabsPanel.svelte` (a sheet over the sidebar:
+  devices, windows, groups, tabs, search, Open all) for the `synctabs.show` event of this window or the main menu's
+  "Tabs from other devices" (a `veyra:synced-tabs` DOM event). The tab menu has "Send to device…" (a device list view)
+  while the account has another device; the command palette lists "Send tab to <device>"; the page context menu has
+  "Send page to device ›" (native). Private windows: none of it (403).

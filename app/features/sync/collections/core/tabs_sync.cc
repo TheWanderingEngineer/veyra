@@ -81,6 +81,14 @@ std::map<std::string, TabsAdapter*>& Registry() {
   static std::map<std::string, TabsAdapter*> registry;
   return registry;
 }
+std::map<std::string, std::function<void()>>& Observers() {
+  static std::map<std::string, std::function<void()>> observers;
+  return observers;
+}
+void NotifyOthers(const std::string& profile_key) {
+  auto it = Observers().find(profile_key);
+  if (it != Observers().end() && it->second) it->second();
+}
 
 class TabsAdapter final : public CollectionAdapter {
  public:
@@ -111,6 +119,11 @@ class TabsAdapter final : public CollectionAdapter {
   }
 
   void Stop() override {
+    // A debounced change goes out now (into the engine's outbox) instead of being lost.
+    ++timer_generation_;
+    if (started_ && sink_ && (debounce_.pending() || upload_scheduled_)) Upload();
+    debounce_.Reset();
+    upload_scheduled_ = false;
     started_ = false;
     sink_ = nullptr;
     if (observed_ && Session() == observed_) observed_->SetChangeObserver(nullptr);
@@ -123,6 +136,7 @@ class TabsAdapter final : public CollectionAdapter {
     Load();
     const std::string own = clock_ ? clock_->device_id() : std::string();
     std::vector<OutgoingRecord> out;
+    bool others_changed = false;
     for (pb::PlainRecord& r : decoded) {
       if (r.device_id.empty()) continue;
       if (r.device_id == own) {
@@ -137,6 +151,7 @@ class TabsAdapter final : public CollectionAdapter {
       }
       auto it = others_.find(r.device_id);
       if (it != others_.end() && CompareStamp(it->second.hlc, it->second.device_id, r.hlc, r.device_id) > 0) continue;
+      others_changed = true;
       if (r.deleted || !r.tabs) {
         others_.erase(r.device_id);
         meta_->Erase(kNamespace, r.device_id);
@@ -145,6 +160,7 @@ class TabsAdapter final : public CollectionAdapter {
         others_[r.device_id] = std::move(r);
       }
     }
+    if (others_changed) NotifyOthers(profile_key_);
     done(std::move(out));
   }
 
@@ -174,6 +190,7 @@ class TabsAdapter final : public CollectionAdapter {
     });
     return out;
   }
+  bool started() const { return started_; }
 
  private:
   session::SessionSyncAccess* Session() {
@@ -202,6 +219,7 @@ class TabsAdapter final : public CollectionAdapter {
         if (others_.count(id) || !HexDecode(hex, &bytes) || !pb::Decode(bytes, &r) || !r.tabs) continue;
         others_[id] = std::move(r);
       }
+      if (!others_.empty()) NotifyOthers(profile_key_);
     });
   }
 
@@ -219,13 +237,36 @@ class TabsAdapter final : public CollectionAdapter {
   }
 
   void ScheduleUpload() {
-    if (upload_scheduled_) return;
-    upload_scheduled_ = true;
+    if (!started_) return;
+    if (!env_.post_delayed) {
+      // No timers (the simulation): once per UI task.
+      if (upload_scheduled_) return;
+      upload_scheduled_ = true;
+      auto alive = alive_;
+      env_.post_ui([this, alive] {
+        if (!*alive) return;
+        upload_scheduled_ = false;
+        Upload();
+      });
+      return;
+    }
+    const int64_t delay = debounce_.OnChange(NowMs());
+    if (delay >= 0) ArmTimer(delay);
+  }
+
+  int64_t NowMs() const { return env_.now_ms ? env_.now_ms() : 0; }
+
+  void ArmTimer(int64_t delay) {
     auto alive = alive_;
-    env_.post_ui([this, alive] {
-      if (!*alive) return;
-      upload_scheduled_ = false;
-      Upload();
+    const int generation = ++timer_generation_;
+    PostDelayed(env_, delay, [this, alive, generation] {
+      if (!*alive || generation != timer_generation_) return;
+      const int64_t next = debounce_.OnTimer(NowMs());
+      if (next > 0) {
+        ArmTimer(next);
+      } else {
+        Upload();
+      }
     });
   }
 
@@ -248,6 +289,8 @@ class TabsAdapter final : public CollectionAdapter {
   bool loaded_ = false;
   bool loading_ = false;
   bool upload_scheduled_ = false;
+  TabsDebounce debounce_;
+  int timer_generation_ = 0;
   session::SessionSyncAccess* observed_ = nullptr;
   std::optional<pb::DeviceTabs> last_sent_;
   std::map<std::string, pb::PlainRecord> others_;
@@ -264,9 +307,34 @@ std::unique_ptr<CollectionAdapter> CreateTabsAdapter(std::function<session::Sess
                                        std::move(profile_key), std::move(env));
 }
 
+int64_t TabsDebounce::OnChange(int64_t now_ms) {
+  const bool running = pending();
+  if (!running || now_ms < first_ms_) first_ms_ = now_ms;  // (a clock that went back starts over)
+  last_ms_ = now_ms;
+  return running ? -1 : kTabsQuietMs;
+}
+
+int64_t TabsDebounce::OnTimer(int64_t now_ms) {
+  if (!pending()) return 0;
+  const int64_t due = std::min(last_ms_ + kTabsQuietMs, first_ms_ + kTabsMaxDelayMs);
+  if (now_ms >= due || now_ms < first_ms_) {
+    Reset();
+    return 0;
+  }
+  return std::min(due - now_ms, kTabsQuietMs);
+}
+
 std::vector<RemoteDeviceTabs> TabsFromOtherDevices(const std::string& profile_key) {
   auto it = Registry().find(profile_key);
-  return it == Registry().end() ? std::vector<RemoteDeviceTabs>() : it->second->Others();
+  return it == Registry().end() || !it->second->started() ? std::vector<RemoteDeviceTabs>() : it->second->Others();
+}
+
+void SetOtherTabsObserver(const std::string& profile_key, std::function<void()> observer) {
+  if (observer) {
+    Observers()[profile_key] = std::move(observer);
+  } else {
+    Observers().erase(profile_key);
+  }
 }
 
 }  // namespace veyra::sync

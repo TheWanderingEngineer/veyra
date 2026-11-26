@@ -637,7 +637,7 @@ wire name (3.1, 3.3); the passwords collections use the vault key.
 | `history_deletes` | rule ID (16 random bytes, hex) | `HistoryDeleteRule`: kind (url / host / time range / all), url, host, from/to µs, created HLC | grow-only; retained 180 days; applied to existing and later-arriving visits |
 | `tabs` | the writer's device ID | `DeviceTabs`: device name, windows → tabs (url, title, pinned, group, last active), groups, updated ms | owner-only writes, never conflicts; others read (SYNC-011) |
 | `settings` | setting key (e.g. `appearance.theme`) | `Setting`: key, value as JSON text | per-key LWW by HLC; device-local keys are never uploaded (18.2) |
-| `send_tab` | message ID (16 random bytes, hex) | `SendTab`: target device ID, url, title, sent ms, sender device ID | written once with `ttl_seconds = 30 days`; the target opens it and deletes it (SYNC-012) |
+| `send_tab` | message ID (16 random bytes, 32 lowercase hex characters) | `SendTab`: target device ID, url, title, sent ms, sender device ID, `message_id = 6` (the natural ID), `sender_profile = 7` (sync ID of the sender's profile, may be empty) | written once with `ttl_seconds = 30 days`; the target opens it and deletes it (SYNC-012) |
 | `passwords` | `entry_id` (16 random bytes as 32 lowercase hex characters) | `PasswordEntry`: `origin`, `username` (both fixed for the life of the entry: editing either = delete the entry + add a new one), `password`, `notes` (per-field `LwwString`), `history` (previous passwords), `entry_id = 6`, `created_ms = 7` | per-field LWW by HLC for password and notes; a replaced password goes to `history`; keys from the vault key (PWD-004) |
 
 P1 types (reading list, search engines, Shields exceptions, themes, tab groups, ambient mixes) follow the
@@ -685,7 +685,16 @@ associative and idempotent, checked by `tests/unit/sync_plain_record_test.cc` an
 - **Settings.** Downloaded records for keys the receiver does not sync are ignored; values the receiver cannot
   take (wrong type, rejected by validation) stay in the record and are not echoed back.
 - **Tabs.** On CONFLICT the owner's record wins with an HLC after the server's; a received record written under
-  this device's ID is replaced by its current tabs.
+  this device's ID is replaced by its current tabs. Veyra writes its record 3 s after the last tab change (at most
+  15 s after the first unsent one) and only when the record would differ (the active tab's `last_active_ms` counts as
+  set/unset only).
+- **Send tab.** Only `http(s)` URLs up to 2048 bytes; titles cut to 256 bytes. Only the device named in
+  `target_device_id` shows a message (the sender's own and other devices' messages are ignored). Opening or dismissing
+  it writes a tombstone (`deleted`, `send_tab` with only `message_id`; no URL, title or devices) with `ttl_seconds` =
+  the rest of the 30 days (at least one day); a delete wins every conflict. Messages older than 30 days by `sent_ms`
+  are not shown. A target keeps the IDs it deleted until their TTL ends and deletes a copy downloaded again (full
+  resync before its delete arrived). Several profiles: the target shows a message in its local profile linked to
+  `sender_profile`, else in its Default profile.
 
 ## 14. What the server sees (metadata)
 

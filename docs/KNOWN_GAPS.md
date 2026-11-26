@@ -65,7 +65,7 @@ The collection adapters (`app/features/sync/collections`) run in the Windows syn
 | Adapter store unavailable during a download | The interface has no failure flag: records an adapter could not apply are skipped and `last_seq` advances; they come back at the next full resync or edit | Rare: a damaged or locked feature DB loses those changes until then | SYNC-002 |
 | Full resync on servers older than 0.2.1 | Large collections cannot page past the purge horizon after compaction: the engine stops that collection with an error (no loop) | Use server 0.2.1+ (deployed) | SYNC-006 |
 | Metered connections, history volume limits | Not respected yet | History syncs on metered networks | SYNC-014 |
-| Send tab to device | No adapter/UI | — | SYNC-012 |
+| Send tab: favicons, sending to several devices at once | The card and the lists show a site's icon only when a tab of that site is open locally; one device per send | Letter icons for other sites | SYNC-012 |
 | Bookmark separators, `javascript:` and other URLs Veyra cannot bookmark | Kept in the synced record, not shown locally | A separator or bookmarklet made in another client does not appear in Veyra (and is not deleted by it) | SYNC-042 |
 | "Recovered items" folder | Local folder (fixed GUID ...0004 in Other bookmarks), never uploaded | Nodes whose parent is missing, deleted or would close a cycle show there until the tree is consistent again; the folder's own name/position are per device | SYNC-042 |
 | Restoring a bookmark deleted on another device | Comes back as a new bookmark (new GUID) | Other devices see a new bookmark, not the old one revived (deletes are final) | SYNC-042, SYNC-048 |
@@ -74,7 +74,8 @@ The collection adapters (`app/features/sync/collections`) run in the Windows syn
 | Retention pruning, excluded hosts | Local only: pruning is not a delete; downloaded visits of excluded hosts or older than the local retention are not stored | Other devices keep their copies | HIS-004, HIS-007 |
 | Passwords saved separately on two devices for the same site and username | Two entries (no first-sync dedupe for passwords) | The password manager lists both | PWD-004 |
 | Settings of features not on the sync allow-list | Device-local (window/sidebar sizes, paths, volumes, ambient last mix/source/default mix, update channel, default browser, sync's own settings, ...) | Set them on each device | 18.2 |
-| Open tabs from other devices | Synced and stored; no UI yet (`TabsFromOtherDevices`) | Not visible to the user yet | SYNC-011 |
+| Open tabs from other devices: new tab page and history page | Only the sidebar sheet (main menu, palette); no new tab page widget or history page section yet; tab history (back/forward) and scroll positions are not synced | Open them from the sidebar | SYNC-011 |
+| Final tabs record at quit | A tab change in the last 3 s before quitting goes into the outbox and is uploaded at the next start | Other devices may show the tabs as of up to 3 s before quitting until then | SYNC-011 |
 | Profile names that clash locally | The local copy gets " (2)"; the account keeps the original name | The same profile may show different names on two devices | PRF-003 |
 
 ## Maintenance

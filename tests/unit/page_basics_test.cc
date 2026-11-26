@@ -267,6 +267,54 @@ TEST(PageBasicsMenu, PageMenuViewSourceAndDialogSwitch) {
   for (const Item& i : *plain) EXPECT_NE(i.id, kCmdBlockDialogs);
 }
 
+// SYNC-012: a feature's submenu ("Send page to device") ends the page menu; on a link menu ("Send link to
+// device") it follows the link items and the profile submenu; nothing without items or on other menus.
+TEST(PageBasicsMenu, FeatureSubmenuOnPageAndLinkMenus) {
+  auto items = PageMenu();
+  VectorMenu menu(items);
+  ContextMenuInput in;
+  in.feature_menu_label = "Send page to &device";
+  in.feature_menu_items = {"Laptop", "R&D desk"};
+  AdjustContextMenu(menu, in);
+  ASSERT_EQ(items->back().id, kCmdFeatureMenu);
+  EXPECT_EQ((*items)[items->size() - 2].kind, MenuModel::Kind::kSeparator);
+  ASSERT_TRUE(items->back().sub);
+  EXPECT_EQ(Ids(*items->back().sub), (std::vector<int>{kCmdFeatureMenuFirst, kCmdFeatureMenuFirst + 1}));
+  EXPECT_EQ((*items->back().sub)[1].label, "R&&D desk");
+  EXPECT_EQ(FeatureMenuIndex(kCmdFeatureMenuFirst + 1), 1);
+  EXPECT_EQ(FeatureMenuIndex(kCmdFeatureMenuLast + 1), -1);
+  EXPECT_EQ(FeatureMenuIndex(IDC_BACK), -1);
+
+  auto link = LinkMenu();
+  VectorMenu link_menu(link);
+  ContextMenuInput li = LinkInput();
+  li.profiles = {{2, "Work"}};
+  li.feature_menu_label = "Send link to &device";
+  li.feature_menu_items = {"Laptop"};
+  AdjustContextMenu(link_menu, li);
+  EXPECT_EQ(Ids(*link),
+            (std::vector<int>{IDC_CONTENT_CONTEXT_OPENLINKNEWTAB, IDC_CONTENT_CONTEXT_OPENLINKNEWWINDOW,
+                              IDC_CONTENT_CONTEXT_OPENLINKOFFTHERECORD, kCmdOpenLinkInProfile, kCmdFeatureMenu, 0,
+                              IDC_CONTENT_CONTEXT_SAVELINKAS, IDC_CONTENT_CONTEXT_COPYLINKLOCATION, 0,
+                              IDC_CONTENT_CONTEXT_INSPECTELEMENT}));
+
+  // No items: no submenu. A selection menu (no Back, no link): none either.
+  auto empty = PageMenu();
+  VectorMenu empty_menu(empty);
+  ContextMenuInput none;
+  none.feature_menu_label = "Send page to &device";
+  AdjustContextMenu(empty_menu, none);
+  for (const Item& i : *empty) EXPECT_NE(i.id, kCmdFeatureMenu);
+  auto sel = SelectionMenu();
+  VectorMenu sel_menu(sel);
+  ContextMenuInput si;
+  si.selection = "x";
+  si.feature_menu_label = "Send page to &device";
+  si.feature_menu_items = {"Laptop"};
+  AdjustContextMenu(sel_menu, si);
+  for (const Item& i : *sel) EXPECT_NE(i.id, kCmdFeatureMenu);
+}
+
 TEST(PageBasicsMenu, SeparatorsAreTidied) {
   auto items = Menu({Sep(), Cmd(IDC_CONTENT_CONTEXT_SEARCHLENSFORIMAGE, "Lens"), Sep(),
                      Cmd(IDC_CONTENT_CONTEXT_COPY, "Copy"), Sep(), Sep(),

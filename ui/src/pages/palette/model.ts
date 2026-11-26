@@ -267,6 +267,32 @@ export async function profileRows(): Promise<Row[]> {
   return rows;
 }
 
+/** "Send tab to <device>" (SYNC-012, docs/bridge/synctabs.md): the sync account's other devices, none when signed
+ *  out or in a private window (403). The sidebar confirms the send with a toast. */
+export async function sendRows(): Promise<Row[]> {
+  const r = await bridge.call('synctabs.devices').catch(() => null);
+  if (!isObj(r) || r.signedIn !== true) return [];
+  const rows: Row[] = [];
+  for (const d of list(r.devices).slice(0, 20)) {
+    const id = isObj(d) ? str(d.id, 64) : '';
+    if (!isObj(d) || !id) continue;
+    rows.push({
+      key: `send:${id}`,
+      kind: 'cmd',
+      title: `Send tab to ${str(d.name, 100) || 'device'}`,
+      detail: 'Sync',
+      keys: [],
+      extra: 'send share device phone laptop computer sync',
+      boost: -2,
+      act: async () => {
+        await bridge.call('synctabs.send', { deviceId: id });
+        await ok();
+      },
+    });
+  }
+  return rows;
+}
+
 export const info = (key: string, title: string, detail = ''): Row => ({ key: `info:${key}`, kind: 'info', title, detail, keys: [], extra: '', boost: 0 });
 
 /** Ranks |rows| for |q| (fuzzy title match, keywords/URL weighted lower; boosts break ties). */

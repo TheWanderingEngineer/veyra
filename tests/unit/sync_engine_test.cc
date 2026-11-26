@@ -1003,3 +1003,40 @@ TEST(SyncEngine, ProfileSwitchesChooseCollections) {
   EXPECT_TRUE(a.engine->ProfileSettings("NeverSeen").types.size() == 5);
   EXPECT_TRUE(a.engine->ProfileSettings("NeverSeen").enabled);  // Syncs once linked (sync ID).
 }
+
+// A second account-wide adapter (send_tab, SYNC-012): synced under its type name like "profiles",
+// independent of the profile switches, stopped when signed out.
+TEST(SyncEngine, AccountWideAdapterSyncsUnderItsTypeName) {
+  class AccountFake : public FakeAdapter {
+   public:
+    std::string type() const override { return "send_tab"; }
+    bool per_profile() const override { return false; }
+  };
+  FakeEnv env;
+  FakeServer server(&env);
+  Device a(&env, &server);
+  auto owned = std::make_unique<AccountFake>();
+  AccountFake* st = owned.get();
+  a.engine->AddAccountAdapter(std::move(owned));
+  a.engine->AddAccountAdapter(nullptr);                          // ignored
+  a.engine->AddAccountAdapter(std::make_unique<FakeAdapter>());  // a per-profile type: ignored
+  EXPECT_EQ(st->starts, 0);  // Not signed in yet.
+  std::string why;
+  ASSERT_TRUE(a.engine->Register("http://fake:1/", "sendtab", kPassword, kPassword, &why)) << why;
+  a.Run();
+  EXPECT_EQ(st->starts, 1);
+  const std::vector<std::string> colls = a.engine->Status().collections;
+  EXPECT_NE(std::find(colls.begin(), colls.end(), "send_tab"), colls.end());
+  st->Set("m1", "\"https://a.test/\"");
+  a.Run();
+  EXPECT_EQ(server.ByUsername("sendtab")->colls["send_tab"].recs.size(), 1u);
+  // The profile's switches do not touch it.
+  a.engine->SetProfileSync("Default", false, {});
+  EXPECT_EQ(a.engine->Status().collections, std::vector<std::string>{"send_tab"});
+  bool done = false;
+  a.engine->SignOut([&](const ApiError*) { done = true; });
+  a.Run(100);
+  EXPECT_TRUE(done);
+  EXPECT_GE(st->stops, 1);
+  EXPECT_TRUE(a.engine->Status().collections.empty());
+}

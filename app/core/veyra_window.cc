@@ -2584,6 +2584,12 @@ class WindowFeatureHost : public FeatureHost {
     for (VeyraWindow* win : Windows()) win->HideNotice(id);
   }
 
+  int ActiveWindowId() const override {
+    CEF_REQUIRE_UI_THREAD();
+    VeyraWindow* win = VeyraWindow::NormalWindowOf(profile_);
+    return win ? win->window_id_ : 0;
+  }
+
   void SleepTab(int tab_id, std::function<void(tabs::SleepOutcome)> done) override {
     CEF_REQUIRE_UI_THREAD();
     for (VeyraWindow* win : Windows()) {
