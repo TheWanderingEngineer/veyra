@@ -599,7 +599,7 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| SRV-001 | P0 | Docker image + compose | Implemented | Server | server/veyra-sync `go test ./...` | Server: veyra-sync 0.2.0 on the mini PC (2026-11-26), distroless non-root image linux/amd64+arm64, compose in /opt/veyra-sync |
+| SRV-001 | P0 | Docker image + compose | Implemented | Server | server/veyra-sync `go test ./...` | Server: veyra-sync 0.2.1 on the mini PC (2026-11-26), distroless non-root image linux/amd64+arm64, compose in /opt/veyra-sync |
 | SRV-002 | P0 | Persistent named volume, restart-safe | Implemented | Server | server/veyra-sync `go test ./...` | Server: bind mount /mnt/data/veyra-sync (big disk), restart unless-stopped; data kept across redeploys and the schema 1→2 migration |
 | SRV-003 | P0 | Encrypted transport over Tailscale | In Progress | Server | manual | Server: tailnet only (bound to the Tailscale address, WireGuard) + E2EE; plain HTTP until tailnet HTTPS certificates are enabled (ADR-0003 D1) |
 | SRV-004 | P1 | Optional sync server pinning | Planned | Win, Mac | — |  |

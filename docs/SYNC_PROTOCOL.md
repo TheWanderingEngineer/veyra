@@ -1,7 +1,7 @@
 # Veyra Sync Protocol, version 1
 
 Status: **v1, server implemented** (2026-11-26, `server/veyra-sync/`; accounts with username and password,
-profiles in one account: round 11, server 0.2.0); the Veyra client (C++, `app/features/sync/`) is being written. This document is the contract between the two: a client built from
+profiles in one account: round 11, server 0.2.0; full-read continuation `purged`: 0.2.1); the Veyra client (C++, `app/features/sync/`) is being written. This document is the contract between the two: a client built from
 it must interoperate with the server and with the Go reference client (`server/veyra-sync/synccrypto`,
 `server/veyra-sync/syncclient`), whose test vectors (`server/veyra-sync/synccrypto/testdata/vectors.json`) are
 the arbiter when this text and code disagree. Decisions behind it: ADR-0003. Requirements: Sections 18 and 19
@@ -281,6 +281,16 @@ reset explanation) or a lower record version triggers the "Server presented olde
 - A client asking for `changes?since=S` with `0 < S < purged_seq` gets **410 `resync_required`**: it may have
   missed a delete, so it does a full resync with merge of that collection (12.4). A device offline more than
   120 days therefore merges instead of resurrecting deleted data with stale writes.
+- **Full-read continuation** (server ≥ 0.2.1): the later pages of a full read (12.4) send
+  `changes?since=<next_since>&purged=<P>`, where `P` is the `purged_seq` of the read's first page
+  (`since=0`). The server then answers `0 < since < purged_seq` normally as long as `P` still equals the
+  collection's `purged_seq` (nothing was compacted or reset since the read began); otherwise it answers 410
+  and the client restarts the full read from `since=0`. Without `purged` (incremental reads) the rule above
+  applies unchanged. (Without this, a full read of a collection bigger than one page could never finish
+  after a compaction: page 2 would start below `purged_seq`.)
+- On the last page of any read (`more = false`) `next_since` is the collection head `seq` (records and head
+  come from one read transaction), so the cursor never stays below `purged_seq` when the newest records were
+  compacted away.
 - **Reset** (SYNC-046): `DELETE /v1/collections/{c}` removes all records of a collection; `seq` is kept (it
   never goes backwards) and `purged_seq = seq`, so every other device gets 410 and resyncs.
 
@@ -504,7 +514,7 @@ Failed signatures count toward a lockout per device ID and per client address (1
 | `PUT /v1/keys` | bearer | `PutKeysRequest` → `PutKeysResponse` | CAS on `version` (409 `conflict` on mismatch: fetch again); a changed `login` needs a signature (7.6) |
 | `DELETE /v1/account` | bearer + login (or recovery) signature | `DeleteAccountRequest` → `DeleteAccountResponse` | deletes everything of the account (7.7) |
 | `GET /v1/collections` | bearer | → `CollectionsResponse` | heads of all collections (polling) |
-| `GET /v1/collections/{c}/changes?since=S&limit=N` | bearer | → `ChangesResponse` | records with `seq > S` by `seq`; `more` + `next_since` for paging |
+| `GET /v1/collections/{c}/changes?since=S&limit=N[&purged=P]` | bearer | → `ChangesResponse` | records with `seq > S` by `seq`; `more` + `next_since` for paging; 410 `resync_required` if `0 < S < purged_seq`, unless `P` (later pages of a full read: the first page's `purged_seq`) equals the current `purged_seq` (6) |
 | `POST /v1/collections/{c}/batch` | bearer | `BatchRequest` → `BatchResponse` | ≤ 500 ops, one transaction, per-op results |
 | `DELETE /v1/collections/{c}` | bearer | → `CollectionInfo` | reset (6) |
 | `GET /v1/events` | bearer | → `text/event-stream` | Section 10 |
@@ -596,9 +606,13 @@ set `last_seq = next_since`. A pending outbox entry for the same record is re-ba
 
 ### 12.4 Full resync with merge (first sync of a device, 410, key rotation, > 120 days offline)
 
-Download the whole collection (`since = 0`), merge every record with the local state (first-sync dedupe of
-bookmarks, SYNC-042), upload the local items the server lacks or that changed by the merge, then continue
-incrementally.
+Download the whole collection: `changes?since=0`, remember that page's `purged_seq` as `P`, then
+`changes?since=<next_since>&purged=<P>` until `more` is false (6). A 410 on a later page means the server
+compacted or reset the collection during the read: discard nothing already merged (merging is idempotent),
+restart from `since=0`. Merge every record with the local state (first-sync dedupe of bookmarks,
+SYNC-042), upload the local items the server lacks or that changed by the merge, then continue
+incrementally from the last page's `next_since` (without `purged`). Go reference:
+`syncclient.Client.FullRead`.
 
 ### 12.5 Timing
 
