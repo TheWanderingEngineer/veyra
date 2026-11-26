@@ -69,6 +69,25 @@ bool ReparentTabWindow(CefWindowHandle browser_window,
 // (OnBeforeClose). Used for closing a single tab.
 void DestroyTabWindow(CefWindowHandle browser_window);
 
+// Chromium's dropdown popups of a page (autofill::PopupViewViews: <datalist>,
+// form suggestions, password / passkey lists) must be gone before the tab's
+// browser closes: CEF then closes the tab's widget itself, and a popup that
+// is still fading out would touch the freed widget (2026-11-26 crash; see
+// app/platform/win/tab_close_guard_win.h). Windows only (macOS tabs are
+// Alloy style, without these popups): false / no-op elsewhere.
+//
+// True if such a popup is open or still closing in |window|'s top-level
+// window (|window|: the top-level window or a tab browser's window).
+bool PagePopupsOpen(CefWindowHandle window);
+// Makes such a popup of the tab start closing: moves the keyboard focus out
+// of the tab browser's window and hides it (Chromium hides the popup when
+// the page is hidden or loses the focus). For a tab that is about to close.
+void HideTabWindowForClose(CefWindowHandle browser_window);
+// How often and how long a close waits for those popups (fade-out ~150 ms,
+// then one posted task). After the limit it goes ahead anyway.
+inline constexpr int kPagePopupPollMs = 25;
+inline constexpr int kPagePopupWaitLimitMs = 1500;
+
 // PRF-004: gives a top-level window its own taskbar identity (Windows
 // AppUserModelID; windows with the same id are grouped together). No-op
 // elsewhere and for an empty |id|.

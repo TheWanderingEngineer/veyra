@@ -11,6 +11,7 @@
 #include <cstring>
 #include <vector>
 
+#include "app/platform/win/tab_close_guard_win.h"
 #include "include/views/cef_display.h"
 
 namespace veyra::platform {
@@ -129,6 +130,18 @@ bool ReparentTabWindow(CefWindowHandle browser_window,
 
 void DestroyTabWindow(CefWindowHandle browser_window) {
   if (browser_window && IsWindow(browser_window)) DestroyWindow(browser_window);
+}
+
+bool PagePopupsOpen(CefWindowHandle window) {
+  return win::CountPopupsThatMayOutliveTab(window) > 0;
+}
+
+void HideTabWindowForClose(CefWindowHandle browser_window) {
+  if (!browser_window || !IsWindow(browser_window)) return;
+  // The container is Veyra's own plain window; the window code focuses the
+  // next tab or the sidebar as usual.
+  if (KeyboardFocusIsWithin(browser_window)) SetFocus(GetParent(browser_window));
+  if (IsWindowVisible(browser_window)) ShowWindow(browser_window, SW_HIDE);
 }
 
 void SetWindowAppUserModelId(CefWindowHandle window, const std::string& id) {

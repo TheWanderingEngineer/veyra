@@ -112,6 +112,8 @@ set(VEYRA_PLATFORM_SRCS_WINDOWS
   platform/win/popup_window_win.cc
   platform/win/paths_win.cc
   platform/win/shell_integration_win.cc
+  platform/win/tab_close_guard_win.cc
+  platform/win/tab_close_guard_win.h
   platform/win/tab_host_win.cc
   platform/win/update_platform_win.cc
   platform/win/window_frame_win.cc

@@ -229,6 +229,19 @@ requires the browser process to exit by itself within `-ExitSec` (15) seconds (W
 tests/window/lasttab_e2e_mac.sh out/mac-arm64-dev/app/Release/Veyra.app
 ```
 
+### `window/popupclose_e2e.ps1` — `--veyra-popupclose-test[=unguarded]` (Windows; REL crash fix 2026-11-26)
+
+Closing a tab while its page's `<datalist>` / autofill popup is shown or fading out must not crash
+(`app/core/popupclose_selftest.cc`; why: `app/platform/win/tab_close_guard_win.h`). Six cycles on a fresh profile,
+offline (a data: page): the popup is opened over the DevTools protocol (focus emulation, the field focused, Down; no
+OS input), then the tab closes through CloseTab (Ctrl+W path), after the page dropped the focus, or in the background while its popup still fades; a last cycle closes the whole window while the popup fades. Needs `POPUPCLOSETEST RESULT PASS` and exit code 0. `-Unguarded` first runs
+the old behavior (the tab's browser closed at once), which is expected to crash: proof that the test reaches the
+bug (`-RequireUnguardedCrash` makes that a pass condition).
+
+```powershell
+./tests/window/popupclose_e2e.ps1 -ExePath E:\veyra_wt\<name>\app\Release\veyra.exe [-Unguarded]
+```
+
 ### `extensions/extension_popup_e2e.ps1` — `veyra.exe --load-extension=<fixture> --veyra-extpopup-test=<screenshot dir>` (EXT-001, EXT-003, EXT-009)
 
 One run on a fresh profile with the fixture extension `tests/fixtures/extensions/popup_size` (an MV3 action popup that

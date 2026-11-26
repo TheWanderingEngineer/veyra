@@ -688,6 +688,14 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
                                       CefRefPtr<VeyraWindow>(this), 0),
                        3000);
   }
+  // Closing a tab with a page popup shown (app/core/popupclose_selftest.cc).
+  if (cl->HasSwitch("veyra-popupclose-test") && !is_private_ && g_window_count == 1) {
+    LOG(WARNING) << "POPUPCLOSETEST start";
+    CefPostDelayedTask(TID_UI,
+                       base::BindOnce(&VeyraWindow::RunPopupCloseTestStep,
+                                      CefRefPtr<VeyraWindow>(this), 0),
+                       3000);
+  }
   // Latency measurements (app/core/perf_selftest.cc).
   if (cl->HasSwitch("veyra-perf-test") && !is_private_ && g_window_count == 1) {
     LOG(WARNING) << "PERFTEST start";
@@ -1296,7 +1304,45 @@ void VeyraWindow::OnWindowDestroyed(CefRefPtr<CefWindow> window) {
   if (last) QuitIfIdle();
 }
 
+bool VeyraWindow::WaitForPagePopupsBeforeClose() {
+  if (closing_ || !window_) return false;  // Browsers are already closing.
+  if (skip_popup_wait_once_) {
+    skip_popup_wait_once_ = false;
+    return false;
+  }
+  if (popup_close_wait_) return true;  // Already waiting.
+  const CefWindowHandle top_level = window_->GetWindowHandle();
+  if (!platform::PagePopupsOpen(top_level)) return false;
+  // A Chromium dropdown popup of a page is open (or fading out): closing the
+  // tabs now would free their widgets under it (app/platform/tab_host.h).
+  // Hide the active tab (the popup closes), then close the window again.
+  popup_close_wait_ = true;
+  if (const Tab* tab = FindTabById(active_tab_id_); tab && tab->browser) {
+    platform::HideTabWindowForClose(tab->browser->GetHost()->GetWindowHandle());
+  }
+  PollPopupsBeforeClose(0);
+  return true;
+}
+
+void VeyraWindow::PollPopupsBeforeClose(int waited_ms) {
+  if (!window_) return;
+  if (waited_ms < platform::kPagePopupWaitLimitMs &&
+      platform::PagePopupsOpen(window_->GetWindowHandle())) {
+    CefPostDelayedTask(TID_UI,
+                       base::BindOnce(&VeyraWindow::PollPopupsBeforeClose,
+                                      CefRefPtr<VeyraWindow>(this),
+                                      waited_ms + platform::kPagePopupPollMs),
+                       platform::kPagePopupPollMs);
+    return;
+  }
+  popup_close_wait_ = false;
+  skip_popup_wait_once_ = true;  // The next CanClose goes ahead.
+  window_->Close();
+}
+
 bool VeyraWindow::CanClose(CefRefPtr<CefWindow> window) {
+  // Page popups close first (2026-11-26 crash); this asks again afterwards.
+  if (WaitForPagePopupsBeforeClose()) return false;
   // WIN-004: the next new window of the profile opens where this one was.
   if (!closing_) SaveLastPlacement();
   // Standard CEF close flow: ask every browser to close (running unload
