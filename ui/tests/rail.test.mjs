@@ -114,6 +114,7 @@ const stubs = {
   './passwordsMock': dataUrl('export const passwordsMock = () => null;'),
   './shieldsMock': dataUrl('export const shieldsMock = () => null, shieldsSettings = () => ({});'),
   './updateMock': dataUrl('export const updateMock = () => ({});'),
+  '../components/synctabs/synctabsMock': dataUrl('export const synctabsMock = () => ({});'),
 };
 let mockSrc = transpile(read('../src/lib/mock.ts'));
 for (const [from, to] of Object.entries(stubs)) mockSrc = mockSrc.replaceAll(`'${from}'`, `'${to}'`);
