@@ -210,6 +210,7 @@ const SETTINGS: [id: string, title: string, words: string][] = [
   ['privacy', 'Privacy', 'history retention excluded sites'],
   ['clear-history', 'Clear browsing history', 'delete privacy'],
   ['clear-data', 'Clear cookies and cache', 'site data delete privacy'],
+  ['passwords', 'Passwords', 'saved logins sign in accounts generator import export'],
   ['shields', 'Shields', 'ads trackers blocking filter lists'],
   ['downloads', 'Downloads', 'folder location ask'],
   ['about', 'About Veyra', 'version'],

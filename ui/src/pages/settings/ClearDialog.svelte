@@ -1,11 +1,13 @@
 <script lang="ts">
-  // Confirmation dialogs of the Privacy section: clear browsing history (time range) and clear cookies/cache.
+  // Confirmation dialogs of the Privacy section: clear browsing history (time range) and clear cookies / cache /
+  // saved passwords (passwords.clearAll, unchecked by default).
   // Loaded on first use, with its styles (./dialog.css).
   import { onMount } from 'svelte';
   import Checkbox from '../../lib/controls/Checkbox.svelte';
   import Radio from '../../lib/controls/Radio.svelte';
   import './dialog.css';
   import { api } from './api';
+  import { parseCleared } from './passwordsModel';
 
   interface Props {
     kind: 'history' | 'data';
@@ -26,6 +28,8 @@
   let range = $state('hour');
   let cookies = $state(true);
   let cache = $state(true);
+  /** Off by default: saved passwords are rarely what people mean to clear (HIS-003). */
+  let savedPasswords = $state(false);
   let result: { message: string; error: boolean } | null = null;
 
   onMount(() => {
@@ -33,21 +37,44 @@
     dialog.showModal();
   });
 
+  const failed = (e: unknown) => `Failed: ${e instanceof Error ? e.message : String(e)}`;
+
   async function run(): Promise<void> {
+    if (kind === 'data') return runData();
     try {
-      if (kind === 'history') {
-        const ms = RANGES.find((r) => r.id === range)?.ms;
-        const now = Date.now();
-        if (ms === null) await api.clearHistory();
-        else if (ms !== undefined) await api.deleteHistoryRange(Math.max(0, now - ms), now);
-        result = { message: 'Browsing history deleted', error: false };
-      } else {
-        await api.clearBrowsingData({ cookies, cache });
-        result = { message: cookies && cache ? 'Cookies and cache cleared' : cookies ? 'Cookies cleared' : 'Cache cleared', error: false };
-      }
+      const ms = RANGES.find((r) => r.id === range)?.ms;
+      const now = Date.now();
+      if (ms === null) await api.clearHistory();
+      else if (ms !== undefined) await api.deleteHistoryRange(Math.max(0, now - ms), now);
+      result = { message: 'Browsing history deleted', error: false };
     } catch (e) {
-      result = { message: `Failed: ${e instanceof Error ? e.message : String(e)}`, error: true };
+      result = { message: failed(e), error: true };
     }
+  }
+
+  /** Cookies / cache and saved passwords are separate commands: each part reports its own result. */
+  async function runData(): Promise<void> {
+    const parts: string[] = [];
+    let error = false;
+    if (cookies || cache) {
+      try {
+        await api.clearBrowsingData({ cookies, cache });
+        parts.push(cookies && cache ? 'Cookies and cache cleared' : cookies ? 'Cookies cleared' : 'Cache cleared');
+      } catch (e) {
+        parts.push(failed(e));
+        error = true;
+      }
+    }
+    if (savedPasswords) {
+      try {
+        const n = parseCleared(await api.clearPasswords());
+        parts.push(n === 1 ? '1 saved password deleted' : `${n} saved passwords deleted`);
+      } catch (e) {
+        parts.push(failed(e));
+        error = true;
+      }
+    }
+    result = { message: parts.join('. '), error };
   }
 
   // The submit event is synchronous (the close event can lag in a background tab), so the action starts here.
@@ -66,7 +93,7 @@
   <form method="dialog" onsubmit={onSubmit}>
     <!-- Initial focus on the heading: an Enter that opened the dialog must not also press a button in it. -->
     <!-- svelte-ignore a11y_autofocus -->
-    <h2 id="dialog-title" tabindex="-1" autofocus>{kind === 'history' ? 'Clear browsing history' : 'Clear cookies and cache'}</h2>
+    <h2 id="dialog-title" tabindex="-1" autofocus>{kind === 'history' ? 'Clear browsing history' : 'Clear browsing data'}</h2>
     {#if kind === 'history'}
       <fieldset>
         <legend>Time range</legend>
@@ -80,12 +107,16 @@
         <legend>Clear, for all time</legend>
         <label class="radio"><Checkbox checked={cookies} onchange={(e) => (cookies = e.currentTarget.checked)} /> Cookies</label>
         <label class="radio"><Checkbox checked={cache} onchange={(e) => (cache = e.currentTarget.checked)} /> Cached images and files</label>
+        <label class="radio"><Checkbox checked={savedPasswords} onchange={(e) => (savedPasswords = e.currentTarget.checked)} /> Passwords</label>
       </fieldset>
-      <p class="hint">Private windows are not affected.</p>
+      <p class="hint">
+        {savedPasswords ? 'Every saved password is deleted from this profile; the sites you never save passwords for stay. ' : ''}Private
+        windows are not affected.
+      </p>
     {/if}
     <div class="actions">
       <button class="button" value="">Cancel</button>
-      <button class="button danger" value="ok" disabled={kind === 'data' && !cookies && !cache}>Clear</button>
+      <button class="button danger" value="ok" disabled={kind === 'data' && !cookies && !cache && !savedPasswords}>Clear</button>
     </div>
   </form>
 </dialog>

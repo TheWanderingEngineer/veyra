@@ -148,7 +148,8 @@ Build: CMake â‰¥ 3.28 + Ninja with presets `win-x64-{debug,release}`, `mac-a
 |---|---|---|---|
 | Cookies, cache, IndexedDB, localStorage, service workers, permissions | Chromium-managed | `%LOCALAPPDATA%\Veyra\User Data\<Profile>` | `~/Library/Application Support/Veyra/<Profile>` (caches: `~/Library/Caches/Veyra/<Profile>`) |
 | Bookmarks, history, downloads list, reading list, sessions, settings, sync metadata, AI chat history | Veyra SQLite, WAL, one DB per domain per profile (ARC-020) | profile directory | profile directory |
-| Secrets (sync keys, AI API keys, vault key) | OS keystore (ARC-022) | DPAPI / Credential Manager | Keychain |
+| Secrets (sync keys, AI API keys, vault key) | OS keystore (ARC-022, `app/services/crypto/crypto.h`); the password vault key is the item `passwords.vault.<profile dir>` (deleted with the profile, PRF-007) | DPAPI files under `<User Data>\Keystore` | Keychain |
+| Saved passwords (PWD-002/003) | `<profile>/Veyra/passwords.db` (SQLite on a DbWorker): origin, username, timestamps in clear columns; password, notes and previous passwords sealed with XChaCha20-Poly1305 under the vault key (AAD = entry ID, field, origin, username); tombstones 90 days; "never save" sites (`app/features/passwords/core/vault_store.h`). Chromium's own "Login Data" stays empty (its manager is switched off) | profile directory | profile directory |
 | Logs, crash dumps | Rotated local files (REL-007, SES-010) | `%LOCALAPPDATA%\Veyra\Logs`, `â€¦\Veyra\Crashpad` | under `~/Library/â€¦/Veyra/Logs`, `â€¦/Veyra/Crashpad` (exact base dir TBD in Phase 1) |
 | Private windows | In-memory request context, nothing on disk (ARC-008, INC-001) | â€” | â€” |
 | Shields engine cache and downloaded filter lists | Process-wide, shared by every profile (SHLD-008) | `<User Data>\Shields\` (`engine-*.dat`, `lists\`, `state.tsv`) | `<base dir>/Shields/` |

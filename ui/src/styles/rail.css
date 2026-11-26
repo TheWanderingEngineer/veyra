@@ -37,6 +37,7 @@
   align-self: stretch;
   height: 8px;
 }
+:root[data-rail] .nav .pw-key,
 :root[data-rail] .nav .sh,
 :root[data-rail] .nav .dl,
 :root[data-rail] .nav .bm-star,
