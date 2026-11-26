@@ -9,6 +9,7 @@
 #include <map>
 #include <random>
 #include <set>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -1010,7 +1011,24 @@ std::string RunFingerprint(uint64_t seed, int devices, int steps) {
 
 TEST(SyncSimulation, SameSeedSameRun) {
   const std::string first = RunFingerprint(7, 3, 250);
-  EXPECT_EQ(first, RunFingerprint(7, 3, 250));
+  const std::string second = RunFingerprint(7, 3, 250);
+  if (first != second) {
+    // Report the first differing line, not two multi-kilobyte dumps.
+    std::istringstream a(first), b(second);
+    std::string la, lb;
+    int line = 0;
+    while (true) {
+      const bool ha = static_cast<bool>(std::getline(a, la));
+      const bool hb = static_cast<bool>(std::getline(b, lb));
+      ++line;
+      if (!ha && !hb) break;
+      if (la != lb || ha != hb) {
+        ADD_FAILURE() << "runs differ at line " << line << "\n  first:  " << la.substr(0, 300)
+                      << "\n  second: " << lb.substr(0, 300);
+        break;
+      }
+    }
+  }
   EXPECT_NE(first, RunFingerprint(8, 3, 250));
 }
 

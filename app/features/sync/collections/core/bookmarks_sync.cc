@@ -219,7 +219,9 @@ std::vector<bool> LongestIncreasing(const std::vector<std::optional<std::string>
 bool BookmarkSyncCore::initial_merge_done() { return GetState(db_, kInitialKey) == "1"; }
 
 std::vector<pb::PlainRecord> BookmarkSyncCore::FlushLocal(const SyncStamp& st) {
-  BookmarkStore store(db_);
+  // The sync stamp's time, not the system clock: the same moment for every write of this pass
+  // (and simulated time in the deterministic simulation, SYNC-049).
+  BookmarkStore store(db_, [now = st.now_ms] { return now; });
   Rows rows = LoadRows(db_);
   const bool initial = initial_merge_done();
   LocalTree local = ReadLocal(store);
@@ -658,7 +660,7 @@ BookmarkSyncCore::ApplyResult BookmarkSyncCore::ApplyRemote(const std::vector<pb
   ApplyResult result;
   std::map<std::string, pb::PlainRecord> upload;
   for (pb::PlainRecord& r : FlushLocal(st)) upload[r.bookmark->guid] = std::move(r);
-  BookmarkStore store(db_);
+  BookmarkStore store(db_, [now = st.now_ms] { return now; });
   Rows rows = LoadRows(db_);
   if (!initial_merge_done()) Dedupe(store, rows, records);
   bool any = false;
