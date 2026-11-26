@@ -683,6 +683,13 @@ class VeyraWindow : public CefWindowDelegate,
   void SetSidebarPopupOpen(bool open);
   void DismissSidebarPopups(const char* reason);
   bool sidebar_popup_open_ = false;
+  // VT-002: the icon rail has no room for a menu (52 DIP). A menu opened
+  // from it opens the panel over the page (peek) while any is open; the
+  // rail comes back shortly after the last one closes (a menu replaced by
+  // another, e.g. the main menu by the synced tabs sheet, does not flap).
+  // A peek the sidebar asks to close while a menu is open waits for it too.
+  bool popup_peek_ = false;
+  int popup_seq_ = 0;  // Cancels a pending rail return.
   int sidebar_dismissals_ = 0;            // Tests.
   std::string last_dismiss_reason_;       // Tests.
   // While the collapsed panel peeks over the page: how far (px) the tab
