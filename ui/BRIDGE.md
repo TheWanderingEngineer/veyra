@@ -361,10 +361,8 @@ The message router processes queries from one frame in order, so the subscriptio
   `sync.devicesChanged` events). One account per install: every profile's windows see the same account status;
   `status.profiles` lists every local profile with its "Sync this profile" switch and data types.
 - `veyra://settings/#sync` is the Sync section (account card, status and Sync now, profiles, devices, account
-<<<<<<< HEAD
   actions, metered connections, sync details) with its dialogs (create account, sign in, forgot password, change
-  password, add a device / join with a code, delete account, recovery kit, remove a device, rotate keys). The sidebar
-  does not show sync yet.
+  password, add a device / join with a code, delete account, recovery kit, remove a device, rotate keys).
   - Removing a device asks first; with "Also lock the removed device out of future data" it sends
     `sync.rotateKeys {password, removeDeviceId}` (flow `rotate`: progress, then the new recovery kit, confirmed with
     `sync.confirmKit`), otherwise `sync.removeDevice {id}`. "Rotate encryption keys" (and "Finish" while
@@ -380,10 +378,6 @@ The message router processes queries from one frame in order, so the subscriptio
   `sync.resetCollection {name}`, `sync.exportDiagnostics` (`{json, filename}`), `sync.devices`. It refreshes on
   `sync.changed` / `sync.devicesChanged` and polls `sync.internals` every 3 s while visible. Every reply is validated
   in `src/lib/syncModel.ts` (shared with the settings section; `tests/sync.test.mjs`).
-=======
-  actions, sync details) with its dialogs (create account, sign in, forgot password, change password, add a device /
-  join with a code, delete account, recovery kit).
->>>>>>> main
 - Private windows: `sync.status` only.
 - Tabs from other devices and Send tab to device (SYNC-011, SYNC-012): [`docs/bridge/synctabs.md`](../docs/bridge/synctabs.md).
   All of it is lazy (sidebar budget): `PanelChrome.svelte` starts `src/components/synctabs/host.ts`, which learns the
