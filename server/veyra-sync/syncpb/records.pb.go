@@ -684,13 +684,16 @@ func (x *Visit) GetDeviceId() string {
 }
 
 type HistoryDeleteRule struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Kind          HistoryDeleteRule_Kind `protobuf:"varint,1,opt,name=kind,proto3,enum=veyra.sync.v1.HistoryDeleteRule_Kind" json:"kind,omitempty"`
-	Url           string                 `protobuf:"bytes,2,opt,name=url,proto3" json:"url,omitempty"`
-	Host          string                 `protobuf:"bytes,3,opt,name=host,proto3" json:"host,omitempty"`
-	FromUs        int64                  `protobuf:"varint,4,opt,name=from_us,json=fromUs,proto3" json:"from_us,omitempty"` // inclusive (TIME_RANGE; also bounds URL/HOST when set)
-	ToUs          int64                  `protobuf:"varint,5,opt,name=to_us,json=toUs,proto3" json:"to_us,omitempty"`       // exclusive; 0 = no bound
-	CreatedHlc    uint64                 `protobuf:"varint,6,opt,name=created_hlc,json=createdHlc,proto3" json:"created_hlc,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Kind       HistoryDeleteRule_Kind `protobuf:"varint,1,opt,name=kind,proto3,enum=veyra.sync.v1.HistoryDeleteRule_Kind" json:"kind,omitempty"`
+	Url        string                 `protobuf:"bytes,2,opt,name=url,proto3" json:"url,omitempty"`
+	Host       string                 `protobuf:"bytes,3,opt,name=host,proto3" json:"host,omitempty"`
+	FromUs     int64                  `protobuf:"varint,4,opt,name=from_us,json=fromUs,proto3" json:"from_us,omitempty"` // inclusive (TIME_RANGE; also bounds URL/HOST when set)
+	ToUs       int64                  `protobuf:"varint,5,opt,name=to_us,json=toUs,proto3" json:"to_us,omitempty"`       // exclusive; 0 = no bound
+	CreatedHlc uint64                 `protobuf:"varint,6,opt,name=created_hlc,json=createdHlc,proto3" json:"created_hlc,omitempty"`
+	// The rule's natural ID (16 random bytes as 32 lowercase hex characters, like entry IDs). Rules
+	// written before this field existed have none; receivers identify those by content.
+	RuleId        string `protobuf:"bytes,7,opt,name=rule_id,json=ruleId,proto3" json:"rule_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -765,6 +768,13 @@ func (x *HistoryDeleteRule) GetCreatedHlc() uint64 {
 		return x.CreatedHlc
 	}
 	return 0
+}
+
+func (x *HistoryDeleteRule) GetRuleId() string {
+	if x != nil {
+		return x.RuleId
+	}
+	return ""
 }
 
 type DeviceTabs struct {
@@ -1453,7 +1463,7 @@ const file_veyra_sync_v1_records_proto_rawDesc = "" +
 	"\n" +
 	"transition\x18\x03 \x01(\rR\n" +
 	"transition\x12\x1b\n" +
-	"\tdevice_id\x18\x04 \x01(\tR\bdeviceId\"\x8d\x02\n" +
+	"\tdevice_id\x18\x04 \x01(\tR\bdeviceId\"\xa6\x02\n" +
 	"\x11HistoryDeleteRule\x129\n" +
 	"\x04kind\x18\x01 \x01(\x0e2%.veyra.sync.v1.HistoryDeleteRule.KindR\x04kind\x12\x10\n" +
 	"\x03url\x18\x02 \x01(\tR\x03url\x12\x12\n" +
@@ -1461,7 +1471,8 @@ const file_veyra_sync_v1_records_proto_rawDesc = "" +
 	"\afrom_us\x18\x04 \x01(\x03R\x06fromUs\x12\x13\n" +
 	"\x05to_us\x18\x05 \x01(\x03R\x04toUs\x12\x1f\n" +
 	"\vcreated_hlc\x18\x06 \x01(\x04R\n" +
-	"createdHlc\"H\n" +
+	"createdHlc\x12\x17\n" +
+	"\arule_id\x18\a \x01(\tR\x06ruleId\"H\n" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\a\n" +
 	"\x03URL\x10\x01\x12\b\n" +
