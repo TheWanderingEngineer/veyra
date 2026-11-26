@@ -52,7 +52,7 @@ test('titles are capped', () => {
 
 test('the sidebar has its own build and a tighter budget than the pages', () => {
   const config = readFileSync(new URL('../vite.config.ts', import.meta.url), 'utf8');
-  assert.match(config, /page === 'index' \? \{ js: 94 \* 1024, css: 18 \* 1024 \}/);
+  assert.match(config, /page === 'index'\s*\?\s*\{ js: 94 \* 1024, css: 18 \* 1024 \}/);
   assert.match(config, /mode === 'sidebar'/);
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   assert.equal(pkg.scripts.build, 'vite build && vite build --mode sidebar');
