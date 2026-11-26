@@ -885,7 +885,10 @@ void Engine::ListDevices(std::function<void(const ApiError*, std::vector<DeviceV
       v.last_seen_ms = d.last_seen_ms;
       v.current = d.current || d.device_id == account_.device_id;
       v.revoked = d.revoked;
-      v.verified = VerifyDeviceCert(ark_, d.sign_pub, d.box_pub, d.cert);
+      // After a rotation (3.6) a device re-certifies itself once it has the new ARK; until then its
+      // certificate under the previous ARK still counts (revoked devices are never verified).
+      v.verified = VerifyDeviceCert(ark_, d.sign_pub, d.box_pub, d.cert) ||
+                   (!d.revoked && !prev_ark_.empty() && VerifyDeviceCert(prev_ark_, d.sign_pub, d.box_pub, d.cert));
       v.enrolled_via = d.enrolled_via;
       out.push_back(std::move(v));
     }
@@ -1063,7 +1066,7 @@ bool Engine::ConfirmPairing(std::string* why) {
                 FlowFailApi(*err, "The pairing ended.");
                 return;
               }
-              AddLog("info", "", "Added a device by pairing: " + p->joiner.name);
+              AddLog("info", "", "Added a device by pairing.");
               FlowStep("done", 1);
               auto copy = observers_;
               for (Observer* o : copy) {

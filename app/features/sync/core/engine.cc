@@ -17,6 +17,9 @@ constexpr size_t kMaxBatchBytes = 4u << 20;
 constexpr int kMaxConflictsInARow = 5;
 constexpr int kMaxRetryMs = 5 * 60 * 1000;
 constexpr int kMaxPollMs = 5 * 60 * 1000;
+constexpr int kApplyTimeoutMs = 60 * 1000;
+constexpr char kOldEpoch[] = "older key epoch";
+constexpr char kNewerEpoch[] = "newer key epoch";
 
 uint64_t ParseU64(const std::string& s) {
   uint64_t v = 0;
@@ -120,6 +123,16 @@ void Engine::OnLoaded(StoreSnapshot snap, std::function<void()> ready) {
   if (!kv("next_server").empty()) next_server_ = kv("next_server");
   removed_ = kv("removed") == "1";
   clock_.Restore(ParseU64(kv("hlc")));
+  if (const std::string m = kv("metered_mode"); m == "all" || m == "none") metered_mode_ = m;
+  if (const std::string r = kv("rotation"); !r.empty()) {
+    const size_t colon = r.find(':');
+    rotation_state_ = r.substr(0, colon);
+    rotation_epoch_ = colon == std::string::npos ? 0 : static_cast<uint32_t>(ParseU64(r.substr(colon + 1)));
+    if (rotation_state_ != "prepared" && rotation_state_ != "keys_put" && rotation_state_ != "reset") {
+      rotation_state_.clear();
+    }
+  }
+  rotation_interrupted_ = kv("rotation_interrupted") == "1";
   collections_ = std::move(snap.collections);
   profile_settings_ = std::move(snap.profiles);
   log_ = std::move(snap.log);
@@ -153,6 +166,9 @@ void Engine::LoadKeys() {
     if (epoch != account_.epoch) account_.epoch = epoch;
   }
   veyra::crypto::Wipe(ark);
+  Bytes prev = env_->KeyGet(kKeyArkPrev).value_or(Bytes{});
+  if (prev.size() == 4 + kKeySize) prev_ark_.assign(prev.begin() + 4, prev.end());
+  veyra::crypto::Wipe(prev);
   vault_ = env_->KeyGet(kKeyVault).value_or(Bytes{});
   box_pub_.clear();
   if (box_sk_.size() == 32) {
@@ -178,6 +194,7 @@ void Engine::Adopt(const Enrollment& e) {
   StopSyncing();
   // Fresh state for a fresh account: nothing synced yet, every collection starts with a full merge.
   store_->WipeAccount();
+  if (metered_mode_ != "except_history") store_->SetKv("metered_mode", metered_mode_);  // an install setting
   collections_.clear();
   keys_cache_.clear();
   account_ = {};
@@ -200,6 +217,14 @@ void Engine::Adopt(const Enrollment& e) {
                   env_->KeyPut(kKeyArk, ark_item) && (vault_.empty() || env_->KeyPut(kKeyVault, vault_));
   veyra::crypto::Wipe(ark_item);
   if (!ok) AddLog("error", "", "Could not store the sync keys in the OS keystore.");
+  env_->KeyDelete(kKeyArkPrev);
+  env_->KeyDelete(kKeyRotation);
+  veyra::crypto::Wipe(prev_ark_);
+  rotation_state_.clear();
+  rotation_epoch_ = 0;
+  rotation_interrupted_ = false;
+  rotation_busy_ = false;
+  notes_.clear();
   removed_ = false;
   status_message_.clear();
   rollback_warning_ = false;
@@ -216,16 +241,25 @@ void Engine::WipeLocal(bool removed) {
   }
   slots_.clear();
   pending_.clear();
-  for (const char* k : {kKeySign, kKeyBox, kKeyArk, kKeyVault, kKeyRecoveryPending}) env_->KeyDelete(k);
+  for (const char* k : {kKeySign, kKeyBox, kKeyArk, kKeyVault, kKeyRecoveryPending, kKeyArkPrev, kKeyRotation}) {
+    env_->KeyDelete(k);
+  }
   veyra::crypto::Wipe(sign_sk_);
   veyra::crypto::Wipe(box_sk_);
   veyra::crypto::Wipe(ark_);
+  veyra::crypto::Wipe(prev_ark_);
   veyra::crypto::Wipe(vault_);
   veyra::crypto::Wipe(pending_recovery_key_);
+  rotation_state_.clear();
+  rotation_epoch_ = 0;
+  rotation_interrupted_ = false;
+  rotation_busy_ = false;
+  notes_.clear();
   box_pub_.clear();
   keys_cache_.clear();
   collections_.clear();
   store_->WipeAccount();
+  if (metered_mode_ != "except_history") store_->SetKv("metered_mode", metered_mode_);  // an install setting
   const std::string server = account_.server;
   account_ = {};
   if (!server.empty()) {
@@ -254,6 +288,7 @@ void Engine::Shutdown() {
   veyra::crypto::Wipe(sign_sk_);
   veyra::crypto::Wipe(box_sk_);
   veyra::crypto::Wipe(ark_);
+  veyra::crypto::Wipe(prev_ark_);
   veyra::crypto::Wipe(vault_);
 }
 
@@ -295,8 +330,140 @@ EngineStatus Engine::Status() const {
   s.rollback_warning = rollback_warning_;
   s.recovery_kit_pending = !pending_recovery_key_.empty();
   s.pending_changes = outbox_size_for_testing();
-  for (const auto& [wire, slot] : slots_) s.collections.push_back(wire);
+  for (const auto& [wire, slot] : slots_) {
+    s.collections.push_back(wire);
+    auto c = collections_.find(wire);
+    if (MeteredDeferred(slot) || (c != collections_.end() && MeteredUploadDeferred(slot, c->second))) {
+      s.deferred.push_back(wire);
+    }
+  }
+  s.epoch = account_.epoch;
+  s.rotation_pending = signed_in() && rotation_pending();
+  s.metered_mode = metered_mode_;
+  s.on_metered = on_metered_;
   return s;
+}
+
+EngineInternals Engine::Internals() const {
+  EngineInternals in;
+  in.status = Status();
+  in.server_id = account_.server_id;
+  in.stream_connected = stream_connected_;
+  in.last_event_ms = stream_last_data_ms_;
+  in.reconnect_delay_ms = stream_backoff_ms_;
+  in.poll_delay_ms = poll_delay_ms_;
+  for (const auto& [wire, slot] : slots_) {
+    CollectionDiagnostics d;
+    d.name = wire;
+    d.type = slot.type;
+    if (auto it = collections_.find(wire); it != collections_.end()) {
+      const CollectionState& c = it->second;
+      d.last_seq = c.last_seq;
+      d.max_seen_seq = c.max_seen_seq;
+      for (const auto& [rid, r] : c.records) d.records += r.version > 0;
+      d.pending = static_cast<int>(c.outbox.size());
+      for (const auto& [rid, e] : c.outbox) {
+        if (e.conflicts >= kMaxConflictsInARow) ++d.stuck;
+        if (!d.oldest_pending_ms || (e.created_ms && e.created_ms < d.oldest_pending_ms)) d.oldest_pending_ms = e.created_ms;
+      }
+      d.full_resync = c.resync;
+      d.last_sync_ms = c.last_sync_ms;
+      d.deferred = MeteredDeferred(slot) || MeteredUploadDeferred(slot, c);
+    }
+    if (auto n = notes_.find(wire); n != notes_.end()) {
+      d.last_error = n->second.last_error;
+      d.last_error_ms = n->second.last_error_ms;
+    }
+    in.collections.push_back(std::move(d));
+  }
+  return in;
+}
+
+bool Engine::ResetCollection(const std::string& wire, std::string* why) {
+  if (!syncing_ || !keys_ok_ || rotation_busy_) {
+    *why = "Sync is not connected right now.";
+    return false;
+  }
+  if (!FindSlot(wire)) {
+    *why = "This device does not sync that collection.";
+    return false;
+  }
+  AddLog("info", wire, "Reset requested on this device: deleting the collection on the server.");
+  api_.Call("DELETE", "/v1/collections/" + wire, nullptr, true, [this, wire](const ApiError* err, const Bytes&) {
+    if (!syncing_) return;
+    if (err && err->status != 404) {
+      NoteError(wire, err->code + ": " + err->message);
+      AddLog("error", wire, "Reset failed: " + err->message);
+      Notify();
+      return;
+    }
+    // Uploaded again from this device's data (CollectAll after a full read of the now empty
+    // collection); the other devices get 410 and merge theirs back (SYNC-046).
+    CollectionState& c = collections_[wire];
+    c.records.clear();
+    c.outbox.clear();
+    c.resync = true;
+    c.last_seq = 0;
+    store_->DeleteCollection(wire);
+    store_->SaveCollection(wire, c);
+    notes_.erase(wire);
+    MarkDirty(wire);
+    Pump();
+    Notify();
+  });
+  return true;
+}
+
+void Engine::NoteError(const std::string& wire, const std::string& message) {
+  if (wire.empty()) return;
+  CollectionNote& n = notes_[wire];
+  n.last_error = message;
+  n.last_error_ms = env_->NowMs();
+}
+
+// ---------------------------------------------------------------- metered networks (SYNC-014)
+
+bool Engine::MeteredDeferred(const Slot& s) const {
+  if (!on_metered_ || metered_mode_ == "all") return false;
+  if (metered_mode_ == "none") return true;
+  return s.type == "history";  // history_deletes is small and carries deletes: it never waits
+}
+
+bool Engine::MeteredUploadDeferred(const Slot& s, const CollectionState& c) const {
+  if (!on_metered_ || metered_mode_ == "all") return false;
+  if (MeteredDeferred(s)) return true;
+  // A large first upload (first sync, reset, key rotation) waits too; ordinary edits do not.
+  constexpr size_t kLargeUpload = 1u << 20;
+  size_t bytes = 0;
+  for (const auto& [rid, e] : c.outbox) bytes += e.payload.size();
+  return bytes > kLargeUpload;
+}
+
+void Engine::SetNetworkMetered(bool metered) {
+  if (metered == on_metered_) return;
+  on_metered_ = metered;
+  AddLog("info", "", metered ? "Metered network: history (and large uploads) wait." : "Unmetered network again.");
+  if (!metered && syncing_) {
+    for (auto& [wire, slot] : slots_) MarkDirty(wire);
+    Pump();
+  }
+  Notify();
+}
+
+bool Engine::SetMeteredMode(const std::string& mode, std::string* why) {
+  if (mode != "all" && mode != "except_history" && mode != "none") {
+    *why = "unknown mode";
+    return false;
+  }
+  const bool relaxed = (mode == "all" && metered_mode_ != "all") || (mode == "except_history" && metered_mode_ == "none");
+  metered_mode_ = mode;
+  store_->SetKv("metered_mode", mode);
+  if (relaxed && syncing_) {
+    for (auto& [wire, slot] : slots_) MarkDirty(wire);
+    Pump();
+  }
+  Notify();
+  return true;
 }
 
 int Engine::outbox_size_for_testing() const {
@@ -503,7 +670,8 @@ void Engine::FlushPending() {
 
 void Engine::Encrypt(const Slot& s, OutboxEntry& e) {
   const CollectionKeys k = KeysFor(s);
-  e.payload = SealRecord(k.enc, account_.epoch, s.wire, e.record_id, e.expected_version + 1, e.plain);
+  // zstd for bodies of 512 bytes or more when that is smaller (3.2, SYNC-013).
+  e.payload = SealRecordCompressed(k.enc, account_.epoch, s.wire, e.record_id, e.expected_version + 1, e.plain);
 }
 
 void Engine::Enqueue(const std::string& wire, const OutgoingRecord& rec) {
@@ -536,8 +704,14 @@ std::optional<IncomingRecord> Engine::DecryptRecord(const Slot& s, const api::Re
     *why = "malformed envelope";
     return std::nullopt;
   }
-  if (*epoch != account_.epoch) {
-    *why = "unknown key epoch " + std::to_string(*epoch);
+  if (*epoch < account_.epoch) {
+    // Written under a key replaced by a rotation (3.6): its record ID belongs to the old epoch too,
+    // and the writer uploads the same data again under the new key. Not an integrity error.
+    *why = kOldEpoch;
+    return std::nullopt;
+  }
+  if (*epoch > account_.epoch) {
+    *why = kNewerEpoch;  // A rotation this device has not learned yet: the caller checks the keys.
     return std::nullopt;
   }
   const CollectionKeys k = KeysFor(s);
@@ -619,13 +793,16 @@ void Engine::MarkDirty(const std::string& wire) {
 }
 
 void Engine::Pump() {
-  if (!syncing_ || !keys_ok_ || !busy_.empty()) return;
+  if (!syncing_ || !keys_ok_ || !busy_.empty() || rotation_busy_) return;
   while (!dirty_.empty()) {
     // "profiles" first: the per-profile collections are named after the sync IDs it assigns.
     auto first = dirty_.count("profiles") ? dirty_.find("profiles") : dirty_.begin();
     const std::string wire = *first;
     dirty_.erase(first);
-    if (!FindSlot(wire)) continue;
+    Slot* slot = FindSlot(wire);
+    if (!slot) continue;
+    // Metered network (SYNC-014): marked dirty again when the network or the setting changes.
+    if (MeteredDeferred(*slot)) continue;
     busy_ = wire;
     if (status_state_ != "error" || status_message_.empty()) status_state_ = "syncing";
     const CollectionState& c = collections_[wire];
@@ -697,7 +874,14 @@ void Engine::Download(const std::string& wire, uint64_t since, bool full, uint64
     }
     c.max_seen_seq = std::max(c.max_seen_seq, resp.seq);
     std::vector<IncomingRecord> incoming;
+    // Server versions and hashes of the decrypted records: recorded only once the adapter applied
+    // them (ApplyResult::applied), so a record it could not store is downloaded and merged again.
+    std::vector<std::pair<std::string, RecordState>> staged;
+    int old_epoch = 0;
+    bool newer_epoch = false;
+    if (full && since == 0) full_seen_[wire].clear();
     for (const api::Record& r : resp.records) {
+      if (full) full_seen_[wire].insert(r.record_id);
       RecordState& rs = c.records[r.record_id];
       if (r.version < rs.max_version) {
         rollback_warning_ = true;
@@ -705,17 +889,27 @@ void Engine::Download(const std::string& wire, uint64_t since, bool full, uint64
         AddLog("rollback", wire, "Record version " + std::to_string(r.version) + " below seen " +
                                      std::to_string(rs.max_version));
       }
-      rs.version = r.version;
       rs.max_version = std::max(rs.max_version, r.version);
       std::string why;
       auto rec = DecryptRecord(*s, r, &why);
       if (!rec) {
-        AddLog("integrity", wire, "Record ignored: " + why);
+        if (why == kNewerEpoch) {
+          newer_epoch = true;
+          break;
+        }
+        if (why == kOldEpoch) {
+          ++old_epoch;
+        } else {
+          AddLog("integrity", wire, "Record ignored: " + why);
+        }
+        rs.version = r.version;
         store_->SaveRecord(wire, r.record_id, rs);
         continue;
       }
-      rs.plain_hash = PlainHash(rec->plain_record);
-      store_->SaveRecord(wire, r.record_id, rs);
+      RecordState next_rs = rs;
+      next_rs.version = r.version;
+      next_rs.plain_hash = PlainHash(rec->plain_record);
+      staged.emplace_back(r.record_id, next_rs);
       // A pending local write of the same record is re-based on the downloaded version (12.3).
       auto ob = c.outbox.find(r.record_id);
       if (ob != c.outbox.end() && ob->second.expected_version != r.version) {
@@ -731,11 +925,36 @@ void Engine::Download(const std::string& wire, uint64_t since, bool full, uint64
       }
       incoming.push_back(std::move(*rec));
     }
+    if (newer_epoch) {
+      // Written under a key this device does not have yet (another device rotated): learn it first;
+      // the rotation turns every collection into a full resync, so nothing here is lost.
+      AddLog("info", wire, "Records under a newer key epoch: checking the account key.");
+      if (busy_ == wire) busy_.clear();
+      keys_ok_ = false;
+      CheckKeys([this](bool ok) {
+        if (ok) Pump();
+      });
+      return;
+    }
+    if (old_epoch) {
+      notes_[wire].old_epoch_skipped += old_epoch;
+      AddLog("info", wire, "Skipped " + std::to_string(old_epoch) + " records of an older key epoch.");
+    }
     const uint64_t next = std::max(resp.next_since, since);
     const uint64_t horizon = since == 0 ? resp.purged_seq : purged;
-    auto after = [this, wire, full, next, horizon, restarts, more = resp.more](std::vector<OutgoingRecord> up) {
+    auto after = [this, wire, full, next, horizon, restarts, more = resp.more,
+                  staged = std::move(staged)](ApplyResult result) {
       if (!syncing_ || busy_ != wire || !FindSlot(wire)) return;
-      for (const OutgoingRecord& r : up) Enqueue(wire, r);
+      if (!result.applied) {
+        DeferCycle(wire, "The local data store was not available; these changes are downloaded again later.");
+        return;
+      }
+      CollectionState& cur = collections_[wire];
+      for (const auto& [rid, rs] : staged) {
+        cur.records[rid] = rs;
+        store_->SaveRecord(wire, rid, rs);
+      }
+      for (const OutgoingRecord& r : result.upload) Enqueue(wire, r);
       if (more) {
         Download(wire, next, full, horizon, restarts);
         return;
@@ -746,16 +965,40 @@ void Engine::Download(const std::string& wire, uint64_t since, bool full, uint64
       FinishDownload(wire, full);
     };
     if (incoming.empty()) {
-      after({});
+      after(ApplyResult{});
       return;
     }
+    // An adapter that never answers (its store shut down with writes queued) must not stall the whole
+    // loop: after a minute the cycle is deferred and a late answer is ignored.
+    const int gen = ++apply_generation_;
+    env_->PostDelayed(kApplyTimeoutMs, Guard([this, wire, gen] {
+      if (gen != apply_generation_ || busy_ != wire) return;
+      ++apply_generation_;
+      DeferCycle(wire, "The local data store did not answer; retrying later.");
+    }));
     std::weak_ptr<bool> alive = alive_;
-    s->adapter->ApplyRemote(std::move(incoming),
-                            [this, alive, after](std::vector<OutgoingRecord> up) {
-                              auto a = alive.lock();
-                              if (a && *a && !shut_down_) after(std::move(up));
-                            });
+    s->adapter->ApplyRemoteResult(std::move(incoming), [this, alive, after, gen](ApplyResult result) {
+      auto a = alive.lock();
+      if (!a || !*a || shut_down_ || gen != apply_generation_) return;
+      ++apply_generation_;
+      after(std::move(result));
+    });
   });
+}
+
+void Engine::DeferCycle(const std::string& wire, const std::string& why) {
+  if (busy_ == wire) busy_.clear();
+  AddLog("error", wire, why);
+  NoteError(wire, why);
+  dirty_.erase(wire);
+  retry_delay_ms_ = std::min(kMaxRetryMs, std::max(2000, retry_delay_ms_ * 2));
+  // The retry marks every collection dirty again (ScheduleRetry -> Pump after keys check / conflicts).
+  env_->PostDelayed(retry_delay_ms_, Guard([this, wire] {
+    MarkDirty(wire);
+    Pump();
+  }));
+  Pump();
+  Notify();
 }
 
 void Engine::FinishDownload(const std::string& wire, bool full) {
@@ -767,6 +1010,27 @@ void Engine::FinishDownload(const std::string& wire, bool full) {
   if (!full) {
     Upload(wire);
     return;
+  }
+  // Records the full read did not return are no longer on the server (reset, compaction): forget
+  // them, so the comparison below uploads the local copies again (with expected version 0).
+  {
+    CollectionState& c = collections_[wire];
+    const std::set<std::string>& seen = full_seen_[wire];
+    for (auto it = c.records.begin(); it != c.records.end();) {
+      if (seen.count(it->first)) {
+        ++it;
+        continue;
+      }
+      if (auto ob = c.outbox.find(it->first); ob != c.outbox.end() && ob->second.expected_version != 0) {
+        ob->second.expected_version = 0;
+        ob->second.op_id = veyra::crypto::RandomBytes(16);
+        Encrypt(*s, ob->second);
+        store_->PutOutbox(wire, ob->second);
+      }
+      store_->SaveRecord(wire, it->first, RecordState{});
+      it = c.records.erase(it);
+    }
+    full_seen_.erase(wire);
   }
   // First sync / reset: upload every local item the server lacks or holds differently (12.4).
   std::weak_ptr<bool> alive = alive_;
@@ -806,6 +1070,11 @@ void Engine::Upload(const std::string& wire) {
     return;
   }
   CollectionState& c = collections_[wire];
+  if (MeteredUploadDeferred(*s, c)) {
+    // Over 1 MiB waiting on a metered network (a first upload): kept in the outbox until unmetered.
+    CycleDone(wire, nullptr);
+    return;
+  }
   api::BatchRequest req;
   std::vector<std::pair<std::string, Bytes>> sent;  // record ID, op ID
   size_t bytes = 0;
@@ -933,15 +1202,17 @@ void Engine::Upload(const std::string& wire) {
               }
               // Local state learns the server's copy too (collection_adapter.h, MergeConflict).
               std::weak_ptr<bool> alive = alive_;
-              slot->adapter->ApplyRemote(std::move(server_copies),
-                                         [this, alive, wire, next](std::vector<OutgoingRecord> up) {
-                                           auto a = alive.lock();
-                                           if (!a || !*a || shut_down_) return;
-                                           if (FindSlot(wire)) {
-                                             for (const OutgoingRecord& r : up) Enqueue(wire, r);
-                                           }
-                                           next();
-                                         });
+              // Not applied (store unavailable): the merged upload already carries the server's values,
+              // and the record comes back with the next download (its seq is above last_seq).
+              slot->adapter->ApplyRemoteResult(std::move(server_copies),
+                                               [this, alive, wire, next](ApplyResult result) {
+                                                 auto a = alive.lock();
+                                                 if (!a || !*a || shut_down_) return;
+                                                 if (FindSlot(wire) && result.applied) {
+                                                   for (const OutgoingRecord& r : result.upload) Enqueue(wire, r);
+                                                 }
+                                                 next();
+                                               });
             });
 }
 
@@ -954,6 +1225,7 @@ void Engine::CycleDone(const std::string& wire, const ApiError* err) {
       return;  // OnRevoked took over.
     }
     MarkDirty(wire);
+    NoteError(wire, err->code + ": " + err->message);
     if (err->status == 0) {
       status_state_ = "offline";
       status_message_ = "Can't reach the sync server. Changes are kept and sent later.";
@@ -1009,6 +1281,53 @@ void Engine::ScheduleRetry(int64_t delay_ms) {
   }));
 }
 
+void Engine::AdoptRotatedKeys(uint32_t epoch, const Bytes& ark, const Bytes& vault) {
+  // The previous ARK still verifies the other devices' certificates until they write new ones.
+  if (ark_.size() == kKeySize) {
+    prev_ark_ = ark_;
+    Bytes prev;
+    AppendU32(prev, account_.epoch);
+    Append(prev, prev_ark_);
+    env_->KeyPut(kKeyArkPrev, prev);
+    veyra::crypto::Wipe(prev);
+  }
+  ark_ = ark;
+  account_.epoch = epoch;
+  Bytes item;
+  AppendU32(item, epoch);
+  Append(item, ark_);
+  if (!env_->KeyPut(kKeyArk, item)) AddLog("error", "", "Could not store the new account key in the OS keystore.");
+  veyra::crypto::Wipe(item);
+  if (vault.size() == kKeySize) {
+    vault_ = vault;
+    env_->KeyPut(kKeyVault, vault_);
+  }
+  store_->SetKv("epoch", std::to_string(account_.epoch));
+  keys_cache_.clear();
+  // Record IDs change with the epoch: forget per-record state, merge everything again (12.4). The
+  // outbox goes too (sealed under the old keys); CollectAll hands the adapters' current state over.
+  for (auto& [wire, c] : collections_) {
+    c.records.clear();
+    c.outbox.clear();
+    c.resync = true;
+    c.last_seq = 0;
+    store_->DeleteCollection(wire);
+    store_->SaveCollection(wire, c);
+  }
+  for (auto& [wire, slot] : slots_) MarkDirty(wire);
+}
+
+void Engine::WriteOwnCert() {
+  if (sign_sk_.size() != 64 || box_pub_.size() != 32) return;
+  api::SetCertRequest cert;
+  const Bytes sign_pub(sign_sk_.begin() + 32, sign_sk_.end());  // libsodium: seed || public key
+  cert.cert = DeviceCert(ark_, sign_pub, box_pub_);
+  const Bytes body = cert.Encode();
+  api_.Call("PUT", "/v1/devices/self/cert", &body, true, [this](const ApiError* err, const Bytes&) {
+    if (err) AddLog("error", "", "Could not write this device's certificate: " + err->message);
+  });
+}
+
 void Engine::CheckKeys(std::function<void(bool)> done) {
   api_.Call("GET", "/v1/keys", nullptr, true, [this, done](const ApiError* err, const Bytes& body) {
     if (!syncing_) return;
@@ -1035,6 +1354,8 @@ void Engine::CheckKeys(std::function<void(bool)> done) {
       return;
     }
     const api::KeyBundle& b = keys.bundle;
+    // A rotation this device started and did not finish (engine_rotation.cc).
+    if (!rotation_state_.empty() && ResumeRotation(keys, done)) return;
     if (b.epoch == account_.epoch && b.key_check == KeyCheck(ark_)) {
       if (vault_.empty() && b.vault_wrap.size() == 72) {
         if (auto v = UnwrapKey(VaultWrapKey(ark_), b.vault_wrap, kVaultWrapLabel, b.epoch)) {
@@ -1049,32 +1370,17 @@ void Engine::CheckKeys(std::function<void(bool)> done) {
     // Key rotation (3.6): the new ARK sealed to this device's box key.
     if (keys.has_sealed_for_me && keys.sealed_for_me.epoch == b.epoch && box_sk_.size() == 32) {
       auto ark = OpenSealed(keys.sealed_for_me.sealed, box_pub_, box_sk_);
-      if (ark && ark->size() == kKeySize && KeyCheck(*ark) == b.key_check) {
-        AddLog("info", "", "The account key was rotated; doing a full resync.");
-        ark_ = *ark;
-        account_.epoch = b.epoch;
-        Bytes item;
-        AppendU32(item, b.epoch);
-        Append(item, ark_);
-        env_->KeyPut(kKeyArk, item);
-        veyra::crypto::Wipe(item);
+      if (ark && ark->size() == kKeySize && KeyCheck(*ark) == b.key_check && b.epoch > account_.epoch) {
+        AddLog("info", "", "The account key was rotated (epoch " + std::to_string(b.epoch) + "); doing a full resync.");
+        // The vault key is rotated with the ARK (3.6): wrapped under the new ARK's vault wrap key.
+        Bytes vault = vault_;
         if (b.vault_wrap.size() == 72) {
-          if (auto v = UnwrapKey(VaultWrapKey(ark_), b.vault_wrap, kVaultWrapLabel, b.epoch)) {
-            vault_ = *v;
-            env_->KeyPut(kKeyVault, vault_);
-          }
+          if (auto v = UnwrapKey(VaultWrapKey(*ark), b.vault_wrap, kVaultWrapLabel, b.epoch)) vault = *v;
         }
-        store_->SetKv("epoch", std::to_string(account_.epoch));
-        keys_cache_.clear();
-        // Record IDs change with the epoch: forget per-record state, merge everything again.
-        for (auto& [wire, c] : collections_) {
-          c.records.clear();
-          c.outbox.clear();
-          c.resync = true;
-          c.last_seq = 0;
-          store_->DeleteCollection(wire);
-          store_->SaveCollection(wire, c);
-        }
+        AdoptRotatedKeys(b.epoch, *ark, vault);
+        veyra::crypto::Wipe(*ark);
+        veyra::crypto::Wipe(vault);
+        WriteOwnCert();  // Our certificate under the new ARK (only we can write it: 3.5).
         keys_ok_ = true;
         done(true);
         return;

@@ -14,6 +14,8 @@ inline constexpr char kKeyBox[] = "sync.device-box";          // X25519 secret k
 inline constexpr char kKeyArk[] = "sync.ark";                 // u32be(epoch) || ARK
 inline constexpr char kKeyVault[] = "sync.vault";             // vault key, 32 bytes
 inline constexpr char kKeyRecoveryPending[] = "sync.recovery-pending";  // kit not confirmed yet
+inline constexpr char kKeyArkPrev[] = "sync.ark-prev";              // u32be(epoch) || the ARK before a rotation
+inline constexpr char kKeyRotation[] = "sync.rotation";             // a rotation in progress (engine_rotation.cc)
 
 struct Engine::Enrollment {
   std::string server;

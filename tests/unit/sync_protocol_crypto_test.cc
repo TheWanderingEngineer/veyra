@@ -144,6 +144,31 @@ TEST(SyncProtocolCrypto, ZstdRecordsDecompress) {
   EXPECT_FALSE(OpenRecord(key, "c", "r", 4, env2));
 }
 
+// Covers: SYNC-013 (3.2): this client compresses bodies of 512 bytes or more when that is smaller.
+TEST(SyncProtocolCrypto, UploadsCompressLargeBodiesOnly) {
+  const Bytes key(32, 7);
+  Bytes repetitive(3000, 'x');
+  bool compressed = false;
+  Bytes env = SealRecordCompressed(key, 3, "history_k7q29xmd", "rid", 2, repetitive, &compressed);
+  EXPECT_TRUE(compressed);
+  EXPECT_LT(env.size(), SealRecord(key, 3, "history_k7q29xmd", "rid", 2, repetitive).size());
+  EXPECT_EQ(OpenRecord(key, "history_k7q29xmd", "rid", 2, env), repetitive);
+  // Below the threshold: as is.
+  Bytes small(511, 'x');
+  env = SealRecordCompressed(key, 3, "c", "r", 1, small, &compressed);
+  EXPECT_FALSE(compressed);
+  EXPECT_EQ(OpenRecord(key, "c", "r", 1, env), small);
+  // Incompressible (random) data of 2 KB: zstd would be larger, so compression 0.
+  const Bytes noise = veyra::crypto::RandomBytes(2048);
+  env = SealRecordCompressed(key, 3, "c", "r", 1, noise, &compressed);
+  EXPECT_FALSE(compressed);
+  EXPECT_EQ(OpenRecord(key, "c", "r", 1, env), noise);
+  // The compressor's frames decompress with the bounded decoder.
+  auto frame = ZstdCompress(repetitive);
+  ASSERT_TRUE(frame);
+  EXPECT_EQ(ZstdDecompress(*frame, 1 << 20), repetitive);
+}
+
 TEST(SyncProtocolCrypto, KeyWrapVectorAndRecovery) {
   EXPECT_EQ(EncodeRecoveryKey(H("recovery_raw")), S("recovery_key"));
   auto norm = NormalizeRecoveryKey("m2gt 58x4-mpka-fa59-nant-sbde-nyrb-3cnk");

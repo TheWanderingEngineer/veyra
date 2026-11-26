@@ -171,13 +171,15 @@ Bytes RecordAad(uint32_t epoch, std::string_view collection, std::string_view re
   return aad;
 }
 
-Bytes SealRecord(const Bytes& enc_key, uint32_t epoch, std::string_view collection,
-                 std::string_view record_id, uint64_t version, const Bytes& body,
-                 const Bytes& nonce_in) {
+namespace {
+
+Bytes SealInner(const Bytes& enc_key, uint32_t epoch, std::string_view collection,
+                std::string_view record_id, uint64_t version, uint8_t compression, const Bytes& body,
+                const Bytes& nonce_in) {
   veyra::crypto::Init();
   Bytes inner;
   inner.reserve(body.size() + 1);
-  inner.push_back(kCompressionNone);
+  inner.push_back(compression);
   Append(inner, body);
   const Bytes padded = Pad(inner);
   const Bytes nonce = nonce_in.size() == 24 ? nonce_in : veyra::crypto::RandomBytes(24);
@@ -195,6 +197,35 @@ Bytes SealRecord(const Bytes& enc_key, uint32_t epoch, std::string_view collecti
                                              enc_key.data());
   out.resize(head + static_cast<size_t>(clen));
   return out;
+}
+
+}  // namespace
+
+Bytes SealRecord(const Bytes& enc_key, uint32_t epoch, std::string_view collection,
+                 std::string_view record_id, uint64_t version, const Bytes& body,
+                 const Bytes& nonce_in) {
+  return SealInner(enc_key, epoch, collection, record_id, version, kCompressionNone, body, nonce_in);
+}
+
+std::optional<Bytes> ZstdCompress(const Bytes& data) {
+  Bytes out(ZSTD_compressBound(data.size()));
+  const size_t n = ZSTD_compress(out.data(), out.size(), data.data(), data.size(), kZstdLevel);
+  if (ZSTD_isError(n)) return std::nullopt;
+  out.resize(n);
+  return out;
+}
+
+Bytes SealRecordCompressed(const Bytes& enc_key, uint32_t epoch, std::string_view collection,
+                           std::string_view record_id, uint64_t version, const Bytes& body,
+                           bool* compressed) {
+  if (compressed) *compressed = false;
+  if (body.size() >= kCompressMinBytes) {
+    if (auto z = ZstdCompress(body); z && z->size() < body.size()) {
+      if (compressed) *compressed = true;
+      return SealInner(enc_key, epoch, collection, record_id, version, kCompressionZstd, *z, {});
+    }
+  }
+  return SealInner(enc_key, epoch, collection, record_id, version, kCompressionNone, body, {});
 }
 
 std::optional<uint32_t> EnvelopeEpoch(const Bytes& payload) {

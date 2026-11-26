@@ -79,4 +79,40 @@ void StopConnectivityMonitor() {
   Callback() = nullptr;
 }
 
+// ---- metered (SYNC-014): expensive (cellular, personal hotspot) or constrained (Low Data Mode) ----
+
+namespace {
+nw_path_monitor_t g_cost_monitor = nil;
+std::function<void(bool)>& CostCallback() {
+  static std::function<void(bool)> callback;
+  return callback;
+}
+void DeliverCostOnUi(bool metered) {
+  CEF_REQUIRE_UI_THREAD();
+  if (CostCallback()) CostCallback()(metered);
+}
+}  // namespace
+
+bool StartMeteredMonitor(std::function<void(bool metered)> on_change) {
+  CEF_REQUIRE_UI_THREAD();
+  CostCallback() = std::move(on_change);
+  if (g_cost_monitor) return true;
+  g_cost_monitor = nw_path_monitor_create();
+  if (!g_cost_monitor) return false;
+  nw_path_monitor_set_queue(g_cost_monitor, dispatch_get_main_queue());
+  nw_path_monitor_set_update_handler(g_cost_monitor, ^(nw_path_t path) {
+    bool metered = nw_path_is_expensive(path);
+    if (@available(macOS 10.15, *)) metered = metered || nw_path_is_constrained(path);
+    CefPostTask(TID_UI, base::BindOnce(&DeliverCostOnUi, metered));
+  });
+  nw_path_monitor_start(g_cost_monitor);
+  return true;
+}
+
+void StopMeteredMonitor() {
+  if (g_cost_monitor) nw_path_monitor_cancel(g_cost_monitor);
+  g_cost_monitor = nil;
+  CostCallback() = nullptr;
+}
+
 }  // namespace veyra::platform

@@ -6,9 +6,11 @@
 #include "app/core/profile_hub.h"
 #include "app/features/feature.h"
 #include "app/features/sync/cef_env.h"
+#include "app/platform/network_status.h"
 #include "app/services/crypto/crypto.h"
 #include "app/services/util/utf8_path.h"
 #include "include/base/cef_logging.h"
+#include "include/cef_command_line.h"
 #include "include/wrapper/cef_helpers.h"
 #include "veyra_build_config.h"
 
@@ -47,6 +49,18 @@ void SyncService::Init() {
   engine_->SetProfilesAdapter(CreateProfilesAdapter());
   engine_->AddAccountAdapter(CreateSendTabAdapter());
   engine_->Start();
+  // Metered networks (SYNC-014): history and large first uploads wait (Settings -> Sync).
+#if VEYRA_TEST_HOOKS
+  // Tests: --veyra-test-metered=1|0 fixes the network's cost instead of asking the OS.
+  CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
+  if (cl && cl->HasSwitch("veyra-test-metered")) {
+    engine_->SetNetworkMetered(cl->GetSwitchValue("veyra-test-metered").ToString() == "1");
+    return;
+  }
+#endif
+  platform::StartMeteredMonitor([](bool metered) {
+    if (Engine* e = SyncService::Get().engine()) e->SetNetworkMetered(metered);
+  });
 }
 
 void SyncService::AddListener(Listener* listener, FeatureHost& host, const std::string& profile_dir) {
@@ -65,6 +79,7 @@ void SyncService::RemoveListener(Listener* listener, const std::string& profile_
   if (listeners_.empty()) {
     // The last profile closed: the app quits. Stop everything and flush sync.db; a later profile
     // start (none in practice) creates a fresh engine.
+    platform::StopMeteredMonitor();
     engine_->RemoveObserver(this);
     engine_->Shutdown();
     engine_.reset();
