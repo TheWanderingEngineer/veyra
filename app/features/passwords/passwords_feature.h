@@ -1,0 +1,194 @@
+// "passwords" feature: Veyra's built-in password manager (PWD-002..PWD-006), one instance per
+// profile. Bridge commands and renderer messages: docs/bridge/passwords.md.
+//
+// Pieces:
+//   - the vault, <profile>/Veyra/passwords.db on its own DbWorker (core/vault_store.h): secrets
+//     sealed with the profile's vault key from the OS keystore ("passwords.vault.<profile dir>");
+//   - capture: the renderer-side watch (password_renderer.h) reports typed credentials; the
+//     browser decides from the frame it knows (origin from CefFrame::GetURL, the frame must be
+//     the main frame or a same-site subframe, never a private tab) and, once the sign-in looks
+//     successful (the page navigated away without coming back to a login form, or the password
+//     field went away after an XHR sign-in), shows "Save password for example.com?" / "Update
+//     password?" in the window's notice bar (Save / Never for this site / close = not now);
+//   - fill: only after the user picked one login in the sidebar's account chooser, that one login
+//     goes to the frame whose login field was focused last, after checking again that the frame's
+//     current origin matches the login (origin_match.h: exact first, same-site shown with its host,
+//     never an https login on an http page, never into a cross-site frame);
+//   - Settings > Passwords: list, search, reveal / copy / edit / export behind OS
+//     re-authentication (os_auth.h, 60 s grace), delete with Undo, never-saved sites, weak and
+//     reused passwords, CSV import / export (core/csv.h);
+//   - sync: implements PasswordSyncSource (password_sync_source.h), registered under the
+//     profile's directory name.
+//
+// Covers: PWD-002, PWD-003, PWD-004 (local side), PWD-005, PWD-006 (local checks), HIS-003
+// (passwords category), PRF-007 (keystore item, with app/core/profile_hub.cc)
+
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "app/features/feature.h"
+#include "app/features/passwords/core/vault_store.h"
+#include "app/features/passwords/password_sync_source.h"
+#include "app/services/db/db_worker.h"
+#include "include/cef_browser.h"
+#include "veyra_build_config.h"
+
+namespace veyra {
+
+class PasswordsFeature : public Feature, public passwords::PasswordSyncSource {
+ public:
+  PasswordsFeature();
+  ~PasswordsFeature() override;
+
+  std::string_view name() const override { return "passwords"; }
+  void Start(FeatureHost& host) override;
+  void Shutdown() override;
+
+  void OnTabClosed(const TabInfo& info, bool window_closing) override;
+  void OnTabNavigated(const TabInfo& info, NavigationKind kind) override;
+  void OnFrameLoadStart(const TabInfo& info, CefRefPtr<CefFrame> frame) override;
+  void OnTabTitleChanged(const TabInfo& info) override;
+  bool OnFrameMessage(const TabInfo& info, CefRefPtr<CefFrame> frame,
+                      CefRefPtr<CefProcessMessage> message) override;
+
+  bool AllowCommandFromPage(std::string_view page_host, std::string_view cmd) const override;
+  void HandleCommand(const BridgeRequest& request, BridgeCallback callback) override;
+
+  // passwords::PasswordSyncSource (UI thread).
+  void GetAll(std::function<void(std::vector<passwords::SyncedPassword>)> done) override;
+  void ApplyFromSync(const passwords::SyncedPassword& entry, std::function<void(bool)> done) override;
+  void SetLocalChangeObserver(std::function<void(const passwords::SyncedPassword&)> observer) override;
+
+ private:
+  using VaultStore = passwords::VaultStore;
+  using VaultEntry = passwords::VaultEntry;
+
+  // Credentials typed into a form of a tab, waiting for the sign-in to succeed.
+  struct Pending {
+    std::string origin;
+    std::string username;
+    std::string password;
+    int64_t at_ms = 0;
+    bool ready = false;       // Submitted, or the password field went away.
+    bool navigated = false;   // The tab navigated since: wait for the new document's report.
+    int seq = 0;
+  };
+  struct TabState {
+    CefRefPtr<CefBrowser> browser;
+    // The frame whose login field was focused last, its origin then, and the field's role.
+    std::string focus_frame;
+    std::string focus_origin;
+    std::string field = "none";
+    std::optional<Pending> pending;
+    // Username-first sign-ins: the username typed on the first step.
+    std::string hint_username;
+    std::string hint_origin;
+    int64_t hint_ms = 0;
+  };
+  // The save / update question being shown.
+  struct Offer {
+    std::string origin;
+    std::string username;
+    std::string password;
+    std::string update_id;  // Update this entry; empty: save a new one.
+  };
+  // UI-thread state that posted tasks can reach after Shutdown.
+  struct Shared {
+    bool alive = false;
+    PasswordsFeature* feature = nullptr;
+  };
+
+  void Post(std::function<void(VaultStore&)> task);
+  void RefreshCache();
+  void NotifyChanged();
+  void NotifyLocal(const VaultEntry& entry);
+  bool Ready() const;
+
+  // Capture and the save prompt.
+  void OnCapture(const TabInfo& info, CefRefPtr<CefFrame> frame, const std::string& origin,
+                 CefRefPtr<CefListValue> args);
+  void OnFocus(const TabInfo& info, CefRefPtr<CefFrame> frame, const std::string& origin,
+               const std::string& role);
+  void OnFormsReport(const TabInfo& info, CefRefPtr<CefFrame> frame, bool has_password);
+  void DecideLater(int tab_id, int seq, int64_t delay_ms);
+  void Decide(int tab_id, int seq);
+  void OfferToSave(Pending pending);
+  void ShowOffer(Offer offer);
+  void AcceptOffer();
+  void NeverForOffer();
+  void DropOffer();
+
+  // Accounts a frame of |origin| may be offered (exact first).
+  struct Account {
+    std::string id;
+    std::string username;
+    std::string host;
+    bool exact = false;
+  };
+  std::vector<Account> AccountsFor(const std::string& frame_origin) const;
+  std::string FrameOriginForTab(int tab_id, const TabInfo* info) const;
+  CefRefPtr<CefFrame> FocusedFrame(int tab_id, std::string* origin) const;
+  CefRefPtr<CefBrowser> BrowserForRequest(const BridgeRequest& request) const;
+
+  // Runs |then| after the OS confirmed the user (or within the grace period); replies 401/409.
+  void WithReauth(BridgeCallback callback, std::function<void()> then);
+  void CopyText(const std::string& text, bool sensitive);
+
+  // Commands.
+  void CmdStatus(BridgeCallback callback);
+  void CmdList(BridgeCallback callback);
+  void CmdReveal(const std::string& id, BridgeCallback callback);
+  void CmdCopy(const std::string& id, bool password, BridgeCallback callback);
+  void CmdAdd(const BridgeRequest& request, BridgeCallback callback);
+  void CmdUpdate(const BridgeRequest& request, BridgeCallback callback);
+  void CmdDelete(const std::string& id, BridgeCallback callback);
+  void CmdUndoDelete(const std::string& id, BridgeCallback callback);
+  void CmdImport(const BridgeRequest& request, BridgeCallback callback);
+  void CmdExport(const BridgeRequest& request, BridgeCallback callback);
+  void CmdClearAll(BridgeCallback callback);
+  void CmdForTab(const BridgeRequest& request, BridgeCallback callback);
+  void CmdFill(const BridgeRequest& request, BridgeCallback callback);
+  void CmdFillGenerated(const BridgeRequest& request, BridgeCallback callback);
+  CefRefPtr<CefDictionaryValue> StatusValue() const;
+
+  FeatureHost* host_ = nullptr;
+  std::shared_ptr<Shared> shared_;
+  std::string profile_dir_;
+  std::map<int, TabState> tabs_;
+  std::vector<passwords::LoginRef> cache_;  // Live logins, clear columns only.
+  int never_count_ = 0;
+  VaultStore::State state_ = VaultStore::State::kUnavailable;
+  bool unlocked_ = false;  // The first unlock attempt finished.
+  std::optional<Offer> offer_;
+  int offer_seq_ = 0;
+  int pending_seq_ = 0;
+  int64_t reauth_until_ms_ = 0;
+  bool reauth_running_ = false;
+  std::function<void(const passwords::SyncedPassword&)> sync_observer_;
+  // Database thread only.
+  std::unique_ptr<VaultStore> store_;
+  // Declared last so it is destroyed (joined) first.
+  std::unique_ptr<db::DbWorker> worker_;
+
+#if VEYRA_TEST_HOOKS
+  // --veyra-passwords-test=<port> (passwords_selftest.cc).
+  struct Test;
+  std::shared_ptr<Test> test_;
+  bool skip_reauth_ = false;
+  int test_refused_frame_messages_ = 0;  // From cross-site frames (OnFrameMessage).
+  void TestStart();
+  void TestOnTitle(const TabInfo& info);
+  void TestOnOffer();
+  void TestFinish();
+#endif
+};
+
+}  // namespace veyra

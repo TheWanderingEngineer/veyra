@@ -39,6 +39,7 @@
 #include "app/services/commands/command_registry.h"
 #include "include/cef_download_handler.h"
 #include "include/cef_frame.h"
+#include "include/cef_process_message.h"
 #include "include/cef_request_context.h"
 #include "include/cef_resource_request_handler.h"
 #include "include/cef_values.h"
@@ -346,6 +347,15 @@ class Feature {
   // frame this follows OnTabNavigated. Used for document-start work such as
   // Shields' cosmetic filtering (frame->ExecuteJavaScript).
   virtual void OnFrameLoadStart(const TabInfo& info, CefRefPtr<CefFrame> frame) {}
+  // A process message from the renderer of a tab's frame (main frame or
+  // subframe) whose name starts with "veyra." (renderer-side feature code,
+  // e.g. the password manager's form watch, passwords/password_renderer.h).
+  // Untrusted input: take origins from |frame| (its committed URL as the
+  // browser knows it), never from the message. Return true if handled.
+  virtual bool OnFrameMessage(const TabInfo& info, CefRefPtr<CefFrame> frame,
+                              CefRefPtr<CefProcessMessage> message) {
+    return false;
+  }
   // |last_window|: it was the profile's last window (the app quits, or the
   // profile is closed while others stay open): Shutdown() follows, and the
   // window belongs to the profile's saved session, not to "closed" windows.

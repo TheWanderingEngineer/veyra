@@ -292,7 +292,8 @@ if(OS_MAC)
   # the extension popup's rounded layer (platform/mac/popup_window_mac.mm); Security: the OS keystore
   # (app/services/crypto/keystore_mac.mm, Keychain).
   set(VEYRA_MAC_LIBS veyra_core_objects ${CEF_STANDARD_LIBS} "-framework Cocoa" "-framework AudioToolbox"
-    "-framework CoreAudio" "-framework Network" "-framework QuartzCore" "-framework Security")
+    "-framework CoreAudio" "-framework Network" "-framework QuartzCore" "-framework Security"
+    "-framework LocalAuthentication")  # Password re-authentication (features/passwords/os_auth_mac.mm).
 
   add_executable(${CEF_TARGET} MACOSX_BUNDLE ${VEYRA_MAC_RESOURCES} main_mac.mm)
   SET_EXECUTABLE_TARGET_PROPERTIES(${CEF_TARGET})

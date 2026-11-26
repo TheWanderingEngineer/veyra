@@ -130,7 +130,7 @@ export const SECTIONS: SettingsSection[] = [
     entries: [
       { id: 'history-retention', text: 'Keep history retention days forever delete old' },
       { id: 'clear-history', text: 'Clear browsing history delete time range' },
-      { id: 'clear-data', text: 'Clear cookies cache cached images files site data' },
+      { id: 'clear-data', text: 'Clear cookies cache cached images files site data saved passwords' },
       { id: 'excluded-sites', text: 'Sites never recorded excluded history exceptions' },
       { id: 'third-party-cookies', text: 'Block third-party cookies tracking exceptions allowed sites' },
       {
@@ -140,6 +140,22 @@ export const SECTIONS: SettingsSection[] = [
       { id: 'referrer', text: 'Referrer referer header other sites' },
       { id: 'webrtc', text: 'WebRTC IP address local network leak' },
       { id: 'secure-dns', text: 'Secure DNS over HTTPS DoH Cloudflare Quad9 Mullvad NextDNS' },
+    ],
+  },
+  {
+    id: 'passwords',
+    title: 'Passwords',
+    description: 'Saved sign-ins, kept encrypted, and strong passwords for new accounts.',
+    icon: 'M8 13a4 4 0 1 0 0 8a4 4 0 0 0 0-8zM10.8 14.2L20 5M17 8l2.5 2.5M14.5 10.5l2 2',
+    load: () => import('./PasswordsSection.svelte'),
+    entries: [
+      { id: 'passwords-offer', text: 'Offer to save passwords sign in login' },
+      { id: 'passwords-generator', text: 'Generator strong password length symbols' },
+      { id: 'passwords-health', text: 'Health weak reused' },
+      { id: 'passwords-list', text: 'Saved logins accounts username add edit delete reveal copy' },
+      { id: 'passwords-never', text: 'Never saved sites exceptions' },
+      { id: 'passwords-import', text: 'Import CSV Chrome Edge Firefox Bitwarden 1Password Safari' },
+      { id: 'passwords-export', text: 'Export CSV file backup' },
     ],
   },
   {

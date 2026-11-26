@@ -3,6 +3,7 @@
   import BookmarkStar from './bookmarks/BookmarkStar.svelte';
   import DownloadsButton from './downloads/DownloadsButton.svelte';
   import MainMenu from './menu/MainMenu.svelte';
+  import PasswordButton from './passwords/PasswordButton.svelte';
   import ShieldsButton from './shields/ShieldsButton.svelte';
   import { send, ui } from '../lib/store.svelte';
 
@@ -30,6 +31,7 @@
 </script>
 
 {#snippet tools()}
+  <PasswordButton />
   <ShieldsButton />
   <DownloadsButton />
   <BookmarkStar />

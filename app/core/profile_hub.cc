@@ -12,6 +12,7 @@
 #include "app/core/settings.h"
 #include "app/core/ui_scheme.h"
 #include "app/core/veyra_window.h"
+#include "app/services/crypto/crypto.h"
 #include "app/services/util/utf8_path.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
@@ -134,6 +135,16 @@ void DisableChromiumHistory(CefRefPtr<CefRequestContext> context) {
   CefRefPtr<CefValue> no = CefValue::Create();
   no->SetBool(false);
   set("translate.enabled", no);
+  // PWD-002: Veyra's own password manager (app/features/passwords) is the
+  // only one that offers to save or fill passwords. Chromium's (ChromePassword
+  // ManagerClient, "Login Data") is switched off, with its auto sign-in and
+  // its leak check (which would send hashed credentials to Google). WebAuthn
+  // and passkeys do not depend on these prefs (security keys and Windows Hello
+  // go through the OS WebAuthn API, PWD-007/PWD-010); cookie encryption is
+  // untouched.
+  set("credentials_enable_service", no);
+  set("credentials_enable_autosignin", no);
+  set("profile.password_manager_leak_detection", no);
 }
 
 // ---------------------------------------------------------------------------
@@ -180,6 +191,8 @@ void ProfileHub::Init(const std::string& root) {
     LOG(ERROR) << "profiles: no user data root; the profile list is in memory only";
     store_.Load(":memory:", NowMs());
   } else {
+    // OS keystore files (Windows) live under the user data root (ARC-022).
+    crypto::SetKeystoreRoot(root_);
     const std::string dir = root_ + kSep + "Veyra";
     std::error_code ec;
     std::filesystem::create_directories(veyra::PathFromUtf8(dir), ec);
@@ -361,6 +374,11 @@ void ProfileHub::RemoveDirectoryLater(const std::string& dir, int attempt) {
                     if (std::filesystem::exists(p, ec)) std::filesystem::remove_all(p, ec);
                     const std::string why = ec ? ec.message() : std::string();
                     const bool gone = !std::filesystem::exists(p, ec);
+                    // PRF-007: the profile's OS keystore items go with it (the
+                    // password vault key, app/features/passwords).
+                    if (gone && !crypto::KeystoreDelete("passwords.vault." + dir)) {
+                      LOG(WARNING) << "profiles: cannot remove the keystore item of " << dir;
+                    }
                     if (!gone) VLOG(1) << "profiles: cannot remove " << dir << " yet: " << why;
                     if (!gone && attempt == 0) {
                       LOG(WARNING) << "profiles: cannot remove " << dir << " yet: " << why;
