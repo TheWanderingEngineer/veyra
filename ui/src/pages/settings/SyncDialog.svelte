@@ -58,6 +58,7 @@
   let who = $state('');
   let recoveryKey = $state('');
   let code = $state('');
+  let mapping = $state(''); // Where the Default profile goes at the first sync: '' first account profile, 'new', 'none'.
   let saved = $state(false);
   let formError = $state('');
   let started = $state(false);
@@ -92,7 +93,7 @@
       let s: SyncStatus;
       if (step === 'new_password') s = await sync.setNewPassword(password, password2);
       else if (mode === 'register') s = await sync.register(server.trim(), username.trim(), password, password2);
-      else if (mode === 'signin') s = await sync.signIn(server.trim(), username.trim(), password);
+      else if (mode === 'signin') s = await sync.signIn(server.trim(), username.trim(), password, mapping);
       else if (mode === 'recover') s = await sync.recover(server.trim(), who.trim(), recoveryKey);
       else if (mode === 'change') s = await sync.changePassword(current, password, password2);
       else if (mode === 'pairShow') s = await sync.startPairing();
@@ -259,6 +260,15 @@
         <label class="field-label" for="sync-pw2">Password again</label>
         <input id="sync-pw2" class="field" type="password" bind:value={password2} autocomplete="new-password" />
         <span class="hint small">The password never leaves this device; the server can't reset it. Use the recovery key if you forget it.</span>
+      {/if}
+      {#if mode === 'signin'}
+        <label class="field-label" for="sync-map">This computer's Default profile</label>
+        <select id="sync-map" class="field" bind:value={mapping}>
+          <option value="">Merge with the account's first profile</option>
+          <option value="new">Keep it separate (a new profile in the account)</option>
+          <option value="none">Don't sync it</option>
+        </select>
+        <span class="hint small">Profiles of the account that this computer doesn't have yet are created.</span>
       {/if}
       {#if mode === 'pairJoin'}
         <label class="field-label" for="sync-code">Code shown on your other device</label>

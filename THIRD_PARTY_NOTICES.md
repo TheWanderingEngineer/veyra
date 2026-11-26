@@ -86,6 +86,22 @@ installer and the about page do not show them yet; the release pipeline must shi
 SHA-256 for package hashes is Veyra's own code (`app/services/update/sha256.cc`, checked against the FIPS 180-4
 test vectors).
 
+## Sync client: libsodium and zstd
+
+Linked statically into `veyra.dll` (Windows) / the app and helper executables (macOS) and the unit tests
+(`cmake/FetchSodium.cmake`, `cmake/FetchZstd.cmake`). Downloaded once into the dependency cache from the official
+release and verified by SHA-256 at configure time (`docs/NETWORK_ENDPOINTS.md` B14, B15), compiled from source.
+Unmodified (Veyra only adds libsodium's pre-generated `builds/msvc/version.h` as `include/sodium/version.h`, as the
+project's own Zig build does).
+
+| Component | Version | License | Source | SHA-256 of the release archive |
+|---|---|---|---|---|
+| libsodium (XChaCha20-Poly1305, HKDF-SHA256, BLAKE2b, Argon2id, Ed25519, X25519 boxes; all of `src/libsodium`) | 1.0.22 | ISC (Copyright (c) 2013-2026 Frank Denis) | https://download.libsodium.org/libsodium/releases/libsodium-1.0.22.tar.gz (minisign signature checked with key `RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3`) | `adbdd8f16149e81ac6078a03aca6fc03b592b89ef7b5ed83841c086191be3349` |
+| zstd (decompressor only: `lib/common`, `lib/decompress`) | 1.5.7 | BSD-3-Clause OR GPL-2.0-only (Veyra uses it under BSD-3-Clause: Copyright (c) Meta Platforms, Inc. and affiliates) | https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz (published `.sha256` checked) | `eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3` |
+
+The ISC and BSD-3-Clause texts require the copyright notice and license text in binary distributions (shipped with
+this file, docs/RELEASE.md).
+
 ## Sync server (server/veyra-sync, ADR-0003)
 
 Go modules of the self-hosted sync server (runs on the mini PC; not part of the browser). Versions are pinned in

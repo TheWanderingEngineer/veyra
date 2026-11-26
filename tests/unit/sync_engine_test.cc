@@ -999,7 +999,7 @@ TEST(SyncEngine, ProfileSwitchesChooseCollections) {
   EXPECT_EQ(a.engine->Status().collections.size(), 1u);
   a.engine->SetProfileSync("Default", false, {"settings"});
   EXPECT_TRUE(a.engine->Status().collections.empty());
-  // Defaults: Default profile on with every type, other profiles off.
+  // Defaults: on with every type (a profile syncs once it has a sync ID).
   EXPECT_TRUE(a.engine->ProfileSettings("NeverSeen").types.size() == 5);
-  EXPECT_FALSE(a.engine->ProfileSettings("NeverSeen").enabled);
+  EXPECT_TRUE(a.engine->ProfileSettings("NeverSeen").enabled);  // Syncs once linked (sync ID).
 }

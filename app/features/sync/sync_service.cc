@@ -27,7 +27,7 @@ void SyncService::Init() {
   const std::string root = ProfileHub::Get().root();
   std::string db_path = ":memory:";
   if (!root.empty()) {
-    veyra::crypto::SetKeystoreRoot(root);
+    // The keystore root (<root>/Keystore on Windows) is set by ProfileHub::Init.
     std::error_code ec;
     const std::filesystem::path dir = veyra::PathFromUtf8(root) / "Veyra";
     std::filesystem::create_directories(dir, ec);

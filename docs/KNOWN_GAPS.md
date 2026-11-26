@@ -51,12 +51,20 @@ them lives in the hidden Chrome toolbar / omnibox:
 
 ## Veyra Sync: what the data types do not sync (yet)
 
-The collection adapters (`app/features/sync/collections`, round 11) are written and simulation-tested against an
-in-memory server; they are not wired to the real engine (transport, outbox, accounts) yet, so nothing below has
-been seen end to end.
+The collection adapters (`app/features/sync/collections`) run in the Windows sync engine (`app/features/sync`) since
+2026-11-26; bookmarks, history, settings and a second profile were checked end to end between two installs
+(`tests/sync/sync_e2e.ps1`, data phase). The rows below are the adapters' limits; the engine's own come after them.
 
 | Item | Status | Impact | Related IDs |
 |---|---|---|---|
+| macOS sync client | Code written (Keychain keystore, NFC through CoreFoundation, libsodium/zstd CMake), never compiled | Sync works on Windows only | SYNC-*, PLT-* |
+| Starting a key rotation (after removing a device) | Not built; receiving a rotation (sealed ARK, full resync) is | A removed device keeps the data it already had; it gets nothing new (revoked tokens) | SYNC-027 |
+| This client does not compress uploads | Reads zstd records of other clients, writes compression 0 | Larger uploads for big history records (padded buckets) | SYNC-013 |
+| `veyra://sync-internals` page | Not built; "Show sync details" in Settings -> Sync shows collections, sequence numbers and the recent log | Less detail for debugging | SYNC-010 |
+| Adapter store unavailable during a download | The interface has no failure flag: records an adapter could not apply are skipped and `last_seq` advances; they come back at the next full resync or edit | Rare: a damaged or locked feature DB loses those changes until then | SYNC-002 |
+| Full resync on servers older than 0.2.1 | Large collections cannot page past the purge horizon after compaction: the engine stops that collection with an error (no loop) | Use server 0.2.1+ (deployed) | SYNC-006 |
+| Metered connections, history volume limits | Not respected yet | History syncs on metered networks | SYNC-014 |
+| Send tab to device | No adapter/UI | — | SYNC-012 |
 | Bookmark separators, `javascript:` and other URLs Veyra cannot bookmark | Kept in the synced record, not shown locally | A separator or bookmarklet made in another client does not appear in Veyra (and is not deleted by it) | SYNC-042 |
 | "Recovered items" folder | Local folder (fixed GUID ...0004 in Other bookmarks), never uploaded | Nodes whose parent is missing, deleted or would close a cycle show there until the tree is consistent again; the folder's own name/position are per device | SYNC-042 |
 | Restoring a bookmark deleted on another device | Comes back as a new bookmark (new GUID) | Other devices see a new bookmark, not the old one revived (deletes are final) | SYNC-042, SYNC-048 |

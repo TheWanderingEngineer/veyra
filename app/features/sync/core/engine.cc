@@ -361,9 +361,11 @@ void Engine::DetachProfile(const std::string& profile_dir) {
 ProfileSyncSettings Engine::ProfileSettings(const std::string& profile_dir) const {
   auto it = profile_settings_.find(profile_dir);
   if (it != profile_settings_.end()) return it->second;
-  // Default: every type on; "Sync this profile" on for the Default profile only.
+  // Default: on with every type. A profile only syncs once it is linked to an account profile (it has a
+  // sync ID: the profiles adapter links the Default profile at the first sync, "Sync this profile" links
+  // others), so this switch is the user's way to pause a linked profile.
   ProfileSyncSettings s;
-  s.enabled = profile_dir == "Default";
+  s.enabled = true;
   for (const char* t : kProfileTypes) s.types.push_back(t);
   return s;
 }
@@ -465,7 +467,10 @@ std::string Engine::PlainHash(const Bytes& plain) { return B64u(Blake2b(plain, {
 void Engine::OnLocalChange(const std::string& wire, OutgoingRecord rec) {
   if (!FindSlot(wire)) return;
   if (rec.natural_id.empty()) return;
-  pending_[wire].by_natural_id[rec.natural_id] = std::move(rec);
+  // Into the outbox (and sync.db) at once: adapters treat a handed-over record as taken care of, so a
+  // crash during the debounce must not lose it. Only the upload waits for the debounce (SYNC-004).
+  Enqueue(wire, rec);
+  MarkDirty(wire);
   if (flush_scheduled_) return;
   flush_scheduled_ = true;
   env_->PostDelayed(config_.debounce_ms, Guard([this] {
@@ -475,13 +480,7 @@ void Engine::OnLocalChange(const std::string& wire, OutgoingRecord rec) {
 }
 
 void Engine::FlushPending() {
-  auto pending = std::move(pending_);
-  pending_.clear();
-  for (auto& [wire, p] : pending) {
-    if (!FindSlot(wire)) continue;
-    for (auto& [nid, rec] : p.by_natural_id) Enqueue(wire, rec);
-    MarkDirty(wire);
-  }
+  // Records are already in the outbox (OnLocalChange); start the upload.
   store_->SetKv("hlc", std::to_string(clock_.last()));
   Pump();
   Notify();
@@ -607,8 +606,10 @@ void Engine::MarkDirty(const std::string& wire) {
 void Engine::Pump() {
   if (!syncing_ || !keys_ok_ || !busy_.empty()) return;
   while (!dirty_.empty()) {
-    const std::string wire = *dirty_.begin();
-    dirty_.erase(dirty_.begin());
+    // "profiles" first: the per-profile collections are named after the sync IDs it assigns.
+    auto first = dirty_.count("profiles") ? dirty_.find("profiles") : dirty_.begin();
+    const std::string wire = *first;
+    dirty_.erase(first);
     if (!FindSlot(wire)) continue;
     busy_ = wire;
     if (status_state_ != "error" || status_message_.empty()) status_state_ = "syncing";
@@ -1090,7 +1091,7 @@ void Engine::OnHeads(const std::map<std::string, uint64_t>& heads) {
 }
 
 void Engine::OnRevoked(const std::string& code) {
-  if (!signed_in()) return;
+  if (!signed_in() || leaving_) return;
   AddLog("error", "", "This device was removed from sync (" + code + ").");
   WipeLocal(true);
 }

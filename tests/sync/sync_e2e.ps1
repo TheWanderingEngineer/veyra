@@ -20,7 +20,10 @@
 param(
   [string] $ExePath = '',
   [Parameter(Mandatory)] [string] $Server,
-  [string] $ShotsDir = ''
+  [string] $ShotsDir = '',
+  # accounts: the account flows through the UI; data: bookmarks, history, settings and a second profile between
+  # the two devices; all: both (two test accounts).
+  [ValidateSet('all', 'accounts', 'data')] [string] $Phase = 'all'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -50,10 +53,18 @@ try {
   $major = [int]((& node --version).TrimStart('v').Split('.')[0])
   $nodeArgs = @()
   if ($major -lt 22) { $nodeArgs += '--experimental-websocket' }
-  Write-Host "account: $user on $Server"
-  & node @nodeArgs --no-warnings (Join-Path $PSScriptRoot 'sync_cdp.mjs') $portA $portB $Server $user $ShotsDir
-  $code = $LASTEXITCODE
-  if ($code -ne 0) { Write-Host "FAILED: the test account $user may be left on the server (veyra-sync admin delete-account $user)" }
+  $code = 0
+  if ($Phase -in 'all', 'accounts') {
+    Write-Host "== accounts phase: $user on $Server"
+    & node @nodeArgs --no-warnings (Join-Path $PSScriptRoot 'sync_cdp.mjs') $portA $portB $Server $user $ShotsDir
+    if ($LASTEXITCODE -ne 0) { $code = 1; Write-Host "FAILED: the test account $user may be left on the server (veyra-sync admin delete-account $user)" }
+  }
+  if ($Phase -in 'all', 'data') {
+    $user2 = $user + 'd'
+    Write-Host "== data phase: $user2 on $Server"
+    & node @nodeArgs --no-warnings (Join-Path $PSScriptRoot 'sync_data_cdp.mjs') $portA $portB $Server $user2
+    if ($LASTEXITCODE -ne 0) { $code = 1; Write-Host "FAILED: the test account $user2 may be left on the server (veyra-sync admin delete-account $user2)" }
+  }
 } finally {
   if ($b) { [void](Stop-VeyraIsolated -Launch $b) }
   [void](Stop-VeyraIsolated -Launch $a)

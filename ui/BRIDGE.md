@@ -340,3 +340,13 @@ The message router processes queries from one frame in order, so the subscriptio
   menu has the same "Manage profiles" entry.
 - `veyra://settings/#profiles` scrolls to the Profiles section (rename, color, avatar, reorder, open, delete, add,
   startup picker switch). `veyra://profiles/` is the startup profile picker page (`ui/profiles.html`).
+
+## 9. Sync (SYNC-*)
+
+- Contract: [`docs/bridge/sync.md`](../docs/bridge/sync.md) (`sync.*` commands, `sync.changed` and
+  `sync.devicesChanged` events). One account per install: every profile's windows see the same account status;
+  `status.profiles` lists every local profile with its "Sync this profile" switch and data types.
+- `veyra://settings/#sync` is the Sync section (account card, status and Sync now, profiles, devices, account
+  actions, sync details) with its dialogs (create account, sign in, forgot password, change password, add a device /
+  join with a code, delete account, recovery kit). The sidebar does not show sync yet.
+- Private windows: `sync.status` only.

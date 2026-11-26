@@ -840,7 +840,9 @@ bool Engine::DeleteAccount(const std::string& password, std::string* why) {
           req.signature =
               Sign(e->login.auth.sk, AccountDeleteMessage(account_.server_id, account_.account_id));
           const Bytes body2 = req.Encode();
+          leaving_ = true;  // The server ends our own stream with "revoked": not a removal.
           api_.Call("DELETE", "/v1/account", &body2, true, [this, gen](const ApiError* err2, const Bytes&) {
+            leaving_ = false;
             if (gen != flow_generation_) return;
             if (err2) {
               FlowFailApi(*err2, "");
@@ -910,7 +912,9 @@ void Engine::SignOut(std::function<void(const ApiError*)> done) {
     done(nullptr);
     return;
   }
+  leaving_ = true;  // The server ends our own stream with "revoked": not a removal.
   api_.Call("DELETE", "/v1/devices/self", nullptr, true, [this, done](const ApiError* err, const Bytes&) {
+    leaving_ = false;
     // Local keys go regardless: a device that could not tell the server stays listed there until
     // another device removes it.
     if (signed_in()) WipeLocal(false);

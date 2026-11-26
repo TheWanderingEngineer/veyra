@@ -222,7 +222,8 @@ export const sync = {
   setServer: (url: string) => status('sync.setServer', { url }),
   register: (server: string, username: string, password: string, password2: string) =>
     status('sync.register', { server, username, password, password2 }),
-  signIn: (server: string, username: string, password: string) => status('sync.signIn', { server, username, password }),
+  signIn: (server: string, username: string, password: string, defaultProfile = '') =>
+    status('sync.signIn', { server, username, password, defaultProfile }),
   recover: (server: string, who: string, recoveryKey: string) => status('sync.recover', { server, who, recoveryKey }),
   setNewPassword: (password: string, password2: string) => status('sync.setNewPassword', { password, password2 }),
   changePassword: (current: string, password: string, password2: string) =>

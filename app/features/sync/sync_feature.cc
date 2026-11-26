@@ -7,6 +7,7 @@
 
 #include "app/core/profile_hub.h"
 #include "app/features/feature.h"
+#include "app/features/sync/collections/core/profiles_sync.h"
 #include "app/features/sync/sync_service.h"
 #include "app/services/crypto/crypto.h"
 #include "app/services/util/utf8_path.h"
@@ -206,6 +207,13 @@ void SyncFeature::HandleCommand(const BridgeRequest& request, BridgeCallback cal
     if (!Str(a, "server", &s1, 512) || !Str(a, "username", &s2, 64) || !Str(a, "password", &s3)) {
       return ReplyError(callback, 400, "expected {server, username, password}");
     }
+    // Which account profile the local Default profile joins at the first sync (sign-in dialog).
+    std::string mapping;
+    if (a->GetType("defaultProfile") == VTYPE_STRING) mapping = a->GetString("defaultProfile").ToString();
+    if (mapping != sync::kLinkAsNew && mapping != sync::kDoNotSync) mapping = sync::kLinkToFirst;
+    sync::ProfileMapping pm;
+    pm.default_profile = mapping;
+    sync::SetFirstSyncProfileMapping(pm);
     const bool ok = e->SignIn(s1, s2, s3, &why);
     crypto::Wipe(s3);
     Answer(callback, ok, why);
@@ -306,13 +314,23 @@ void SyncFeature::HandleCommand(const BridgeRequest& request, BridgeCallback cal
         a->GetType("types") != VTYPE_LIST) {
       return ReplyError(callback, 400, "expected {dir, enabled, types: string[]}");
     }
-    if (!ProfileHub::Get().store().FindByNameOrDir(s1)) return ReplyError(callback, 404, "unknown profile");
+    const profiles::Profile* prof = ProfileHub::Get().store().FindByNameOrDir(s1);
+    if (!prof || prof->dir != s1) return ReplyError(callback, 404, "unknown profile");
+    const int64_t profile_id = prof->id;
     std::vector<std::string> types;
     CefRefPtr<CefListValue> l = a->GetList("types");
     for (size_t i = 0; i < l->GetSize() && i < 16; ++i) {
       if (l->GetType(i) == VTYPE_STRING) types.push_back(l->GetString(i).ToString());
     }
-    e->SetProfileSync(s1, a->GetBool("enabled"), types);
+    const bool enabled = a->GetBool("enabled");
+    // "Sync this profile" links the profile to an account profile (a new one) or unlinks it: nothing
+    // is deleted anywhere (app/features/sync/collections/core/profiles_sync.h).
+    const bool linked = !sync::SyncIdForProfileDir(s1).empty();
+    if (e->signed_in() && enabled && !linked && !sync::LinkProfile(profile_id, "")) {
+      return ReplyError(callback, 409, "this profile can't be linked to the sync account right now");
+    }
+    if (e->signed_in() && !enabled && linked) sync::UnlinkProfile(profile_id);
+    e->SetProfileSync(s1, enabled, types);
     ReplyDictionary(callback, Status());
   } else {
     ReplyError(callback, 404, "unknown command");

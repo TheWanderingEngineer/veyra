@@ -306,6 +306,7 @@ class Engine : public SyncClock {
   int64_t last_sync_ms_ = 0;
   bool rollback_warning_ = false;
   bool removed_ = false;
+  bool leaving_ = false;  // sign out / delete account in flight: the server's "revoked" is expected
 
   // event stream
   std::unique_ptr<Transport::Stream> stream_;

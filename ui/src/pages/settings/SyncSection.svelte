@@ -274,12 +274,12 @@
         <div class="row-head">
           <div class="text">
             <label class="label" for="sync-p-{p.dir}">Sync “{p.name}”{p.current ? ' (this window)' : ''}</label>
-            <span class="hint">{p.enabled ? (p.syncId ? 'Synced with your account' : 'Joins your account at the next sync') : 'Not synced'}</span>
+            <span class="hint">{p.enabled && p.syncId ? 'Synced with your account' : p.enabled && p.dir === 'Default' ? 'Joins your account at the first sync' : 'Not synced'}</span>
           </div>
-          <Switch id="sync-p-{p.dir}" checked={p.enabled} disabled={busy}
+          <Switch id="sync-p-{p.dir}" checked={p.enabled && (!!p.syncId || p.dir === 'Default')} disabled={busy}
             onchange={(e) => { const input = e.currentTarget; void setProfile(p, input.checked, p.types, () => (input.checked = !input.checked)); }} />
         </div>
-        {#if p.enabled}
+        {#if p.enabled && (!!p.syncId || p.dir === 'Default')}
           <div class="types" role="group" aria-label="Data to sync for {p.name}">
             {#each TYPES as t (t.id)}
               <label class="radio"><Checkbox checked={p.types.includes(t.id)} disabled={busy}

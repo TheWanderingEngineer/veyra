@@ -133,11 +133,13 @@ await A.shot('signed-in');
 
 // 2. Sign in on B with username and password; both devices verified.
 await B.press('Sign in');
+check(await B.until(`!!document.getElementById('sync-pw')`), 'B: sign-in dialog');  // The dialog chunk loads lazily.
 await B.fill('#sync-server', server);
 await B.fill('#sync-user', username);
 await B.fill('#sync-pw', 'wrong password 123');
 await B.press('Sign in');
-check(await B.until(`/Wrong username or password/.test(document.querySelector('dialog.sync-dialog .error')?.textContent ?? '')`, 60000), 'B: wrong password -> "Wrong username or password."');
+check(await B.until(`/Wrong username or password/.test(document.querySelector('dialog.sync-dialog .error')?.textContent ?? '')`, 60000), 'B: wrong password -> "Wrong username or password."',
+  await B.js(`document.querySelector('dialog.sync-dialog')?.textContent?.slice(0, 300) ?? 'no dialog'`));
 await B.press('Try again');
 await B.fill('#sync-server', server);
 await B.fill('#sync-user', username.toUpperCase());
