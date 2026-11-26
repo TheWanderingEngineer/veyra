@@ -1,6 +1,6 @@
 # Veyra Sync Protocol, version 1
 
-Status: **v1, server implemented** (2026-11-26, `server/veyra-sync/`; accounts with username and password,
+Status: **v1, server implemented** (2026-11-26, `server/veyra-sync/`; client-started key rotation, zstd uploads, `history_deletes` rule IDs: 2026-11-26 sync gaps; accounts with username and password,
 profiles in one account: round 11, server 0.2.0; full-read continuation `purged`: 0.2.1); the Veyra client (C++, `app/features/sync/`) is being written. This document is the contract between the two: a client built from
 it must interoperate with the server and with the Go reference client (`server/veyra-sync/synccrypto`,
 `server/veyra-sync/syncclient`), whose test vectors (`server/veyra-sync/synccrypto/testdata/vectors.json`) are
@@ -134,7 +134,8 @@ error (server tampering or a bug), reported in `veyra://sync-internals`, and the
 
 Compression: clients compress with zstd only when `len(body) ≥ 512` and the result is smaller; every client
 must be able to decompress (zstd is a stable format; compressed bytes need not be identical across
-implementations, so test vectors use compression 0).
+implementations, so test vectors use compression 0). The Veyra client compresses at zstd level 3 (pinned zstd
+1.5.7, `cmake/FetchZstd.cmake`) and decompresses at most 32 MiB with a window of at most 32 MiB.
 
 ### 3.3 Record IDs
 
@@ -171,22 +172,58 @@ Whoever holds the ARK vouches for a device's keys: `cert = BLAKE2b-256(key = dev
 certificate on approval, the first device and a recovery-enrolled device write their own
 (`PUT /v1/devices/self/cert`). Clients verify every device's certificate in the device list and show a device
 without a valid one as **"Unverified device — not added by one of your devices"** (it can only have been
-added by someone controlling the server); key rotation never seals the ARK to such a device.
+added by someone controlling the server); key rotation never seals the ARK to such a device. After a rotation
+(3.6) every device writes its own certificate under the new ARK when it adopts it (there is no call to write
+another device's certificate); until then the Veyra client also accepts a non-revoked device's certificate
+under the previous ARK, which it keeps in the keystore for that purpose.
 
 ### 3.6 Key rotation (SYNC-027, optional after a revocation)
 
-(Accounts with a password: the new key bundle also carries the `login` slot with the new ARK wrapped under
-the unchanged login wrap key, see 3.4.)
+As implemented by the Veyra client (`app/features/sync/core/engine_rotation.cc`, 2026-11-26). Settings → Sync
+offers it when removing a device ("Also lock the removed device out of future data") and as "Rotate encryption
+keys".
 
+1. The rotating device revokes the device(s) (7.4), fetches `GET /v1/keys` (its epoch and key check must be
+   the ones it holds), and asks for the account password (accounts with a username): it derives the login keys
+   from the bundle's `login` salt and limits and checks they reproduce `login.auth_pub` (else "wrong
+   password", nothing is sent). It generates a new ARK, a **new vault key**, a **new recovery key** and
+   recovery salt; epoch + 1.
+2. It writes `PUT /v1/keys` (`expected_version` = the fetched version) with: `epoch` + 1; a new `recovery`
+   slot (new salt, new auth key, the new ARK wrapped with AAD epoch + 1); the new `key_check`; `vault_wrap` =
+   the new vault key under the new ARK's vault wrap key; and the **same `login` slot** (kdf, limits, salt and
+   `auth_pub` unchanged) whose `wrapped_ark` is the new ARK under the unchanged login wrap key with AAD epoch +
+   1. The server accepts this without `login_change_sig` (7.6: only `wrapped_ark` differs); a changed salt
+   or auth key would need one, so a rotation never changes them. `sealed[]` holds `crypto_box_seal(new ARK,
+   box_pub)` for every non-revoked device with a valid certificate (3.5), **this device included** (so a
+   rotating device that lost its local state can still pick the key up like any other device). The server
+   drops sealed keys for revoked devices. On 409 the client fetches the bundle once more and retries if the
+   epoch, key check and login key are unchanged.
+3. It adopts the new keys (the previous ARK is kept only to verify certificates, 3.5), writes its own
+   certificate, resets **every collection of the account** listed by `GET /v1/collections` (`DELETE
+   /v1/collections/{c}`, also those of profiles not on this device; 404 is fine) and does a full resync with
+   merge of its own collections (12.4), which uploads everything under the new epoch. The new recovery kit is
+   shown like at registration and kept until the user confirms it is saved; the old recovery key no longer
+   works.
+4. Other devices get a `keys` event (or notice a record with a newer epoch, or check the keys at "Sync now"),
+   fetch `GET /v1/keys` (`sealed_for_me`), open it with their box key, check `key_check`, unwrap the new
+   vault key from `vault_wrap` with the new ARK, store both, write their own certificate under the new ARK
+   and do a full resync with merge (their pending outbox is dropped: the adapters hand their current state
+   over again). Records still under an older epoch (written by a device before it learned the new key) are
+   skipped without an integrity error; their writer uploads the same data again under the new epoch.
 
-1. The rotating device revokes the device(s), generates a new ARK, epoch + 1.
-2. It writes a new key bundle (new recovery wrap with a **new recovery key** shown to the user, new key check)
-   and, for every other non-revoked device with a valid certificate, `sealed = crypto_box_seal(new ARK,
-   box_pub)` (`PUT /v1/keys` with `sealed[]`), and re-issues their certificates under the new ARK.
-3. It resets every collection (`DELETE /v1/collections/{c}`) and re-uploads all local data under the new
-   epoch (same as "Reset sync", SYNC-046).
-4. Other devices get a `keys` event, fetch `GET /v1/keys` (`sealed_for_me`), open it with their box key,
-   check `key_check`, store the new ARK and do a full resync with merge (12.4).
+**Passwords**: `passwords_<sync id>` collections use the vault key (3.1); since the vault key is replaced
+too, the removed device cannot derive the new password collection keys either.
+
+**State machine and crash safety** (sync.db kv `rotation` = `<state>:<new epoch>`; the new ARK, vault key
+and recovery key of `prepared` in the keystore item `sync.rotation`, written before the PUT):
+
+| State | Next | After a crash or network failure |
+|---|---|---|
+| (none) | password checked, keys made → `prepared` | — |
+| `prepared` | PUT applied → keys adopted → `keys_put` | Next key check: the bundle has the new epoch and its key check matches the stored ARK → the PUT went through, continue at `keys_put` (no password). Otherwise the keys never reached the server: dropped, and the rotation is reported as not finished ("Finish" asks for the password and starts again) |
+| `keys_put` → `reset` | every collection deleted → (none) | The resets run again at the next key check (DELETE is idempotent; a collection another device refilled meanwhile is emptied again and refilled by the full resyncs that follow; no password) |
+
+The sync loop waits while collections are being reset.
 
 ### 3.7 Signed messages (summary)
 
@@ -279,8 +316,11 @@ reset explanation) or a lower record version triggers the "Server presented olde
   tombstones and expired records, raises `purged_seq` of the collection to the highest removed `seq`, and
   removes old op IDs.
 - A client asking for `changes?since=S` with `0 < S < purged_seq` gets **410 `resync_required`**: it may have
-  missed a delete, so it does a full resync with merge of that collection (12.4). A device offline more than
-  120 days therefore merges instead of resurrecting deleted data with stale writes.
+  missed a delete, so it does a full resync with merge of that collection (12.4). This keeps a device that was
+  away from overwriting newer data with stale writes (merge by HLC instead of blind uploads), but it cannot
+  bring back deletes whose tombstones are gone: a device offline longer than 120 days re-uploads its live copies
+  of items others deleted meanwhile, and they reappear everywhere (checked in the simulation,
+  `SyncResync.DeviceOfflineLongerThanTombstoneRetention`; history delete rules, kept 180 days, still apply).
 - **Full-read continuation** (server ≥ 0.2.1): the later pages of a full read (12.4) send
   `changes?since=<next_since>&purged=<P>`, where `P` is the `purged_seq` of the read's first page
   (`since=0`). The server then answers `0 < since < purged_seq` normally as long as `P` still equals the
@@ -292,7 +332,9 @@ reset explanation) or a lower record version triggers the "Server presented olde
   come from one read transaction), so the cursor never stays below `purged_seq` when the newest records were
   compacted away.
 - **Reset** (SYNC-046): `DELETE /v1/collections/{c}` removes all records of a collection; `seq` is kept (it
-  never goes backwards) and `purged_seq = seq`, so every other device gets 410 and resyncs.
+  never goes backwards) and `purged_seq = seq`, so every other device behind that point gets 410 and resyncs. A
+  device whose cursor equals the head at the reset does not (`since = purged_seq` is not below it); it merges
+  its items back only at its next full resync. A key rotation has no such gap (every device does a full resync).
 
 ## 7. Enrollment, pairing, recovery
 
@@ -610,14 +652,25 @@ Download the whole collection: `changes?since=0`, remember that page's `purged_s
 `changes?since=<next_since>&purged=<P>` until `more` is false (6). A 410 on a later page means the server
 compacted or reset the collection during the read: discard nothing already merged (merging is idempotent),
 restart from `since=0`. Merge every record with the local state (first-sync dedupe of bookmarks,
-SYNC-042), upload the local items the server lacks or that changed by the merge, then continue
+SYNC-042, and of passwords, 13.1), forget the server versions of known records the full read did not return
+(the collection was reset or compacted: their next write uses expected version 0), upload the local items the
+server lacks or that changed by the merge, then continue
 incrementally from the last page's `next_since` (without `purged`). Go reference:
 `syncclient.Client.FullRead`.
 
 ### 12.5 Timing
 
 Debounce uploads 300 ms after a local change (SYNC-004: ≤ 1 s on LAN); send-tab immediately. Metered
-connections: defer history (SYNC-014).
+connections (SYNC-014; Windows: the connectivity hint's cost is fixed or variable, or roaming / over the data
+limit; macOS: the path is expensive or constrained): with the default setting "Everything except history" the
+`history_*` collections wait (download and upload; `history_deletes` does not), and so does an upload of more
+than 1 MiB waiting in one collection (a first sync or reset); "Everything" ignores the network's cost, "Nothing"
+pauses every collection. Everything waiting goes when the network is unmetered again.
+
+**Store unavailable**: an adapter that cannot apply downloaded records (its database is not loaded or failed)
+says so (`ApplyResult.applied = false`, `collection_adapter.h`); the client then records neither the records'
+versions nor the new `last_seq` and downloads the same records again after a backoff. An adapter that does not
+answer within 60 s is treated the same way.
 
 ## 13. Per-collection payloads and merge rules
 
@@ -634,7 +687,7 @@ wire name (3.1, 3.3); the passwords collections use the vault key.
 | `profiles` (account-wide) | profile sync ID (8 chars `[a-z2-7]`) | `SyncProfile` (`PlainRecord.profile = 17`): `sync_id`, `name`, `color`, `avatar`, `order` (each `LwwString`; `order` holds a decimal number as text, sort by (order, sync_id)), `created_ms` | per-field LWW by HLC. Delete = tombstone; another device then **unlinks** its local copy (keeps the local data, stops syncing it, tells the user) instead of deleting it. On sign-in a device creates local profiles for account profiles it lacks and links its Default profile to the first account profile unless the user picks another |
 | `bookmarks` | node GUID (`00000000-0000-4000-8000-00000000000{1,2,3}` for bar / other / mobile roots) | `Bookmark`: kind (url/folder/separator), `title`, `url` (each `LwwString`), `placement` (parent GUID + fractional-index position + HLC), `date_added_ms` | per-field LWW by HLC; delete wins over concurrent edits (the edited copy goes to "Recently deleted"); a move that would create a cycle is rejected and the node goes to "Recovered items"; children of a missing parent go to "Recovered items" until it arrives; first-sync merge dedupes same URL + same parent path (SYNC-042) |
 | `history` | normalized URL (lowercase scheme and host, no fragment) | `HistoryPage`: url, `title` (LwwString), visits (visit ID 16 random bytes, time µs, transition), ≤ 200 visits / ≤ 90 days synced | visits: set union by visit ID; title LWW; then drop visits matched by any `history_deletes` rule (SYNC-043) |
-| `history_deletes` | rule ID (16 random bytes, hex) | `HistoryDeleteRule`: kind (url / host / time range / all), url, host, from/to µs, created HLC | grow-only; retained 180 days; applied to existing and later-arriving visits |
+| `history_deletes` | `rule_id` (16 random bytes, 32 lowercase hex; `HistoryDeleteRule.rule_id = 7`); rules written before that field (2026-11-26) carry none and are identified by their content | `HistoryDeleteRule`: kind (url / host / time range / all), url, host, from/to µs, created HLC, rule_id | grow-only; retained 180 days; applied to existing and later-arriving visits |
 | `tabs` | the writer's device ID | `DeviceTabs`: device name, windows → tabs (url, title, pinned, group, last active), groups, updated ms | owner-only writes, never conflicts; others read (SYNC-011) |
 | `settings` | setting key (e.g. `appearance.theme`) | `Setting`: key, value as JSON text | per-key LWW by HLC; device-local keys are never uploaded (18.2) |
 | `send_tab` | message ID (16 random bytes, 32 lowercase hex characters) | `SendTab`: target device ID, url, title, sent ms, sender device ID, `message_id = 6` (the natural ID), `sender_profile = 7` (sync ID of the sender's profile, may be empty) | written once with `ttl_seconds = 30 days`; the target opens it and deletes it (SYNC-012) |
@@ -674,12 +727,20 @@ associative and idempotent, checked by `tests/unit/sync_plain_record_test.cc` an
 - **History delete rules.** `to_us = 0` on a `URL`, `HOST` or `ALL` rule means "before the rule was made": the
   bound is the physical time of `created_hlc`. Rules a user makes carry an explicit `to_us` (the delete time + 1 ms;
   a single deleted visit becomes a `URL` rule for that millisecond). Rules are uploaded with `ttl_seconds` = the
-  rest of 180 days. The body has no rule ID, so receivers identify rules by content; `CollectAll` re-uploads only
-  the device's own rules.
+  rest of 180 days. New rules carry `rule_id` (field 7, the record's natural ID); a receiver identifies a rule
+  by a valid `rule_id`, else (older rules) by its content; `CollectAll` re-uploads only the device's own rules.
 - **Passwords.** `history` in the record is the union of both histories and both current passwords (a current
   password stamped with the physical time of its HLC), deduplicated by password (latest time), newest 11 kept; so a
   losing password lands in history, and the record's history also holds the current password, which the local view
   leaves out (at most 10 shown). `origin`/`username` come from the later record if two writers disagree.
+  **First-sync dedupe**: a downloaded live entry with exactly the same `origin` and `username` as a local entry
+  with another `entry_id` that was never synced takes that entry in: the downloaded ID wins, password and notes
+  merge per field with the local values stamped with the local entry's last-change time (so the newer password
+  wins and the other goes to history; empty notes never replace), histories are joined, the earlier
+  `created_ms` is kept; the local entry becomes a local tombstone that is never uploaded. Entries already synced
+  on both sides are not merged. The first upload of a never-synced entry stamps its fields with its own
+  last-change time, not the time of the sync. Records with an `entry_id` that is not 32 lowercase hex, or a live
+  record with an empty origin or one over 2048 characters, are skipped like unreadable ones.
 - **Profiles.** `order` sorts as a decimal number (invalid or missing: last), then `sync_id`; local reorders
   renumber the linked profiles 0..n-1.
 - **Settings.** Downloaded records for keys the receiver does not sync are ignored; values the receiver cannot
@@ -729,6 +790,12 @@ the same ciphertext as the live database, so a restored older snapshot looks lik
 (SYNC-028 warning) and devices re-upload what they have that the server lacks.
 
 ## 16. Open points
+
+- Writing another device's certificate (a rotation re-certifies only itself; the others do so when they adopt
+  the new key, 3.5).
+- A collection reset reaches only devices behind the purge horizon (6); an explicit "reset" marker in the
+  collection head would let up-to-date devices merge back at once.
+- Bringing deletes back to a device that was away longer than the tombstone retention (6).
 
 - QR code pairing (P2): same protocol, the QR carries the code.
 - Attaching a username and password to an existing setup-token account (needs an "add login" call that sets
