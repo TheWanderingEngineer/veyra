@@ -1,0 +1,22 @@
+Changes
+- Tabs open on your other devices now appear in the sidebar under your own tabs ("On other devices"): one
+  foldable block per device with its name and when it last synced. Click a tab to open a copy here (Ctrl or middle
+  click: in the background, Shift: in a new window); nothing closes on the other device. Right-click a device for
+  Open all, Search tabs from other devices, or Hide from sidebar. Turn the section off or on in Settings -> Sync.
+- Collapsed sidebar: menus opened from the icon rail (main menu, tab, group, profile and sound menus) now open at
+  full width over the page instead of being squeezed into the narrow rail. A clear "Expand sidebar" button sits
+  at the top of the rail (Ctrl+Shift+,); double-clicking empty rail space expands it too. The rail's icons are
+  aligned in one even column.
+
+Security fixes
+- Fixed a crash when closing a tab or a window while a page's dropdown list (search suggestions, a form's
+  suggestion list, a saved-password list) was open or still fading out.
+
+Known gaps
+- A page that closes itself while one of its dropdown lists is open is not covered by the crash fix yet (rare).
+  See docs/KNOWN_GAPS.md #15.
+- The macOS version has no automatic updates yet; it is updated by hand.
+
+Status changes
+- Tabs from other devices (SYNC-011): In Progress (now also in the sidebar).
+- Collapsed tab panel (VT-002): In Progress (full-width menus, Expand sidebar button).
