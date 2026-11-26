@@ -13,6 +13,7 @@ inline constexpr char kFocusMessage[] = "veyra.pwd.focus";        // renderer ->
 inline constexpr char kCaptureMessage[] = "veyra.pwd.capture";    // renderer -> browser
 inline constexpr char kFillMessage[] = "veyra.pwd.fill";          // browser -> renderer
 inline constexpr char kGeneratedMessage[] = "veyra.pwd.generated";  // browser -> renderer
+inline constexpr char kScanMessage[] = "veyra.pwd.scan";            // browser -> renderer
 
 // Longest username / password a message may carry (longer ones are dropped).
 inline constexpr size_t kMaxFieldBytes = 1024;

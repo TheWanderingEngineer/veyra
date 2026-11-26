@@ -164,6 +164,56 @@ FormRoles ClassifyForm(const std::vector<FieldInfo>& fields) {
   return r;
 }
 
+bool ClickMayCommit(const std::string& tag, const std::string& type, const std::string& label) {
+  if (tag == "select" || tag == "textarea" || tag == "option" || tag == "label" ||
+      tag == "optgroup") {
+    return false;
+  }
+  if (tag == "input" && type != "submit" && type != "image" && type != "button") return false;
+  if (tag == "button" && type == "reset") return false;
+  // Whole words of the label (ASCII letters and digits; anything else separates).
+  std::vector<std::string_view> words;
+  const std::string_view l(label);
+  for (size_t i = 0; i < l.size();) {
+    while (i < l.size() && !((l[i] >= 'a' && l[i] <= 'z') || (l[i] >= '0' && l[i] <= '9'))) ++i;
+    size_t end = i;
+    while (end < l.size() && ((l[end] >= 'a' && l[end] <= 'z') || (l[end] >= '0' && l[end] <= '9')))
+      ++end;
+    if (end > i) words.push_back(l.substr(i, end - i));
+    i = end;
+  }
+  auto has = [&](std::string_view w) {
+    for (std::string_view x : words) {
+      if (x == w) return true;
+    }
+    return false;
+  };
+  auto pair = [&](std::string_view a, std::string_view b) {
+    for (size_t i = 0; i + 1 < words.size(); ++i) {
+      if (words[i] == a && words[i + 1] == b) return true;
+    }
+    return false;
+  };
+  for (std::string_view w : {"cancel", "close", "dismiss", "back", "show", "hide", "reveal",
+                             "toggle", "eye", "forgot", "forgotten", "recover", "help"}) {
+    if (has(w)) return false;
+  }
+  // Links to the sign-up or reset pages (a sign-up form's own "Create account" button commits).
+  if (tag == "a" && (has("register") || has("signup") || has("reset") || pair("sign", "up") ||
+                     pair("create", "account") || pair("new", "account"))) {
+    return false;
+  }  // A lone "x" or the multiplication sign: a close button.
+  const std::string_view trimmed = [&] {
+    size_t a = 0, b = l.size();
+    while (a < b && (l[a] == ' ' || l[a] == '\n' || l[a] == '\t')) ++a;
+    while (b > a && (l[b - 1] == ' ' || l[b - 1] == '\n' || l[b - 1] == '\t')) --b;
+    return l.substr(a, b - a);
+  }();
+  if (trimmed == "x" || trimmed == "\xC3\x97" || trimmed == "\xE2\x9C\x95")
+    return false;  // x, U+00D7, U+2715
+  return true;
+}
+
 const char* FocusRole(const FormRoles& roles, int index) {
   if (index < 0) return "none";
   if (index == roles.new_password || index == roles.confirm) return "new";

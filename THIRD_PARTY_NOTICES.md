@@ -102,6 +102,21 @@ project's own Zig build does).
 The ISC and BSD-3-Clause texts require the copyright notice and license text in binary distributions (shipped with
 this file, docs/RELEASE.md).
 
+## Password manager: Public Suffix List
+
+Compiled into `veyra.dll` / the app and the unit tests for the password manager's same-site rule
+(`app/features/passwords/core/public_suffix.h`, `cmake/PublicSuffixList.cmake`). Kept in the repository, not
+downloaded; the configure step checks the file against the pinned SHA-256. Unmodified: it is the copy Chromium
+158.0.8127.18 ships as `net/base/registry_controlled_domains/effective_tld_names.dat` (Mozilla's list with a two-line
+Chromium comment), so the rules match the engine's own cookie handling.
+
+| Component | Version | License | Source | SHA-256 of the file |
+|---|---|---|---|---|
+| Public Suffix List (`resources/publicsuffix/public_suffix_list.dat`, ICANN and private sections) | Chromium commit 6449d9f9 (2026-11-03), git blob 15a397c8 | MPL-2.0 (Mozilla Foundation and the list's contributors) | https://publicsuffix.org/list/public_suffix_list.dat, via Chromium | `d4d5c24befb4a21306ace7f28cb04d35121d90f300f8c56c442937f9d1b5e278` |
+
+MPL-2.0 source availability: the file itself is in Veyra's source tree, unchanged. The unit tests
+(`tests/unit/passwords_psl_test.cc`) carry the list project's `test_psl.txt` cases (also MPL-2.0).
+
 ## Sync server (server/veyra-sync, ADR-0003)
 
 Go modules of the self-hosted sync server (runs on the mini PC; not part of the browser). Versions are pinned in

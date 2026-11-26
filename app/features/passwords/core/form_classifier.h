@@ -57,4 +57,21 @@ const char* FocusRole(const FormRoles& roles, int index);
 // Candidate inputs of interest: worth reading (type is text-like or password).
 bool IsCandidateType(const std::string& lowercase_type);
 
+// A click (or Space / Enter on a focused element) in the scope of a login form: may it be the
+// sign-in, so that typed credentials are worth reporting as "pending"? The renderer passes what it
+// read with the browser's own getters: the clicked control (the closest button, link or
+// role=button / role=link element, else the clicked element itself), lowercase:
+//   tag    tag name ("button", "a", "div", ...; "a" for role=link elements);
+//   type   the type attribute (inputs and buttons);
+//   label  aria-label, title, value, id, name and, when at most 60 bytes, the text content.
+// Never: form fields themselves (inputs other than submit / image / button, select, textarea,
+// option, label), controls whose label says they cancel, close, go back, show or hide the password,
+// or help with a forgotten one, and links to sign-up or reset pages (a sign-up form's own "Create
+// account" button does commit).
+// Everything else may: real submit buttons, links and button-like elements, and plain elements
+// with a click handler (sign-ins done by script with a <div> as button). A "pending" capture only
+// becomes a save prompt if the page then navigates without coming back to a login form, or the
+// password field goes away.
+bool ClickMayCommit(const std::string& tag, const std::string& type, const std::string& label);
+
 }  // namespace veyra::passwords

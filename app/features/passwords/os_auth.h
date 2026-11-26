@@ -1,9 +1,13 @@
 // OS pieces of the password manager (PWD-003): re-authentication of the computer's user before a
 // password is shown, copied, edited or exported, and the clipboard for copied passwords.
 //
-// Windows (os_auth_win.cc): the Windows Security credential prompt (CredUIPromptForWindowsCredentials,
-// current user only), the typed password checked with LogonUser and wiped right away; an account
-// without a password passes (nothing to ask), as in Chromium. macOS (os_auth_mac.mm):
+// Windows (os_auth_win.cc; which prompt: core/reauth_policy.h): Windows Hello (UserConsentVerifier
+// through IUserConsentVerifierInterop, parented to the browser window: PIN, fingerprint or face)
+// when Windows says it is available for the user; otherwise, or when Hello cannot ask, the Windows
+// Security credential prompt (CredUIPromptForWindowsCredentials, current user only), the typed
+// password checked with LogonUser and wiped right away; an account without a password passes
+// (nothing to ask), as in Chromium. Cancelling Hello, or too many wrong tries, is the answer. No
+// automated test shows either prompt (the test switch skips re-authentication). macOS (os_auth_mac.mm):
 // LocalAuthentication, LAPolicyDeviceOwnerAuthentication (Touch ID or the login password); a Mac
 // without a login password passes.
 //

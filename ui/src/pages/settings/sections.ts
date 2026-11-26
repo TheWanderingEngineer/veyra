@@ -162,7 +162,7 @@ export const SECTIONS: SettingsSection[] = [
       { id: 'passwords-health', text: 'Health weak reused' },
       { id: 'passwords-list', text: 'Saved logins accounts username add edit delete reveal copy' },
       { id: 'passwords-never', text: 'Never saved sites exceptions' },
-      { id: 'passwords-import', text: 'Import CSV Chrome Edge Firefox Bitwarden 1Password Safari' },
+      { id: 'passwords-import', text: 'Import CSV another browser Chrome Edge Firefox Bitwarden 1Password Safari' },
       { id: 'passwords-export', text: 'Export CSV file backup' },
     ],
   },

@@ -194,3 +194,42 @@ TEST(PasswordsForm, DisabledFieldsIgnored) {
   EXPECT_EQ(r.username, -1);
   EXPECT_EQ(r.password, 1);
 }
+
+// Which clicks in a login form's scope may be the sign-in (script sign-ins included).
+TEST(PasswordsForm, ClickMayCommit) {
+  // Submit buttons, links and button-like elements.
+  EXPECT_TRUE(ClickMayCommit("button", "submit", "sign in"));
+  EXPECT_TRUE(ClickMayCommit("button", "", "continue"));
+  EXPECT_TRUE(ClickMayCommit("input", "submit", "log in"));
+  EXPECT_TRUE(ClickMayCommit("input", "image", ""));
+  EXPECT_TRUE(ClickMayCommit("a", "", "sign in"));
+  // A <div> sign-in button of a script sign-in.
+  EXPECT_TRUE(ClickMayCommit("div", "", "login-button next"));
+  EXPECT_TRUE(ClickMayCommit("span", "", ""));
+  // Form fields themselves: focusing them is not a sign-in.
+  EXPECT_FALSE(ClickMayCommit("input", "password", ""));
+  EXPECT_FALSE(ClickMayCommit("input", "text", "username"));
+  EXPECT_FALSE(ClickMayCommit("input", "checkbox", "remember me"));
+  EXPECT_FALSE(ClickMayCommit("select", "", ""));
+  EXPECT_FALSE(ClickMayCommit("textarea", "", ""));
+  EXPECT_FALSE(ClickMayCommit("label", "", "password"));
+  EXPECT_FALSE(ClickMayCommit("button", "reset", "clear"));
+  // Controls that do not sign in: dismiss, reveal, elsewhere.
+  EXPECT_FALSE(ClickMayCommit("button", "button", "cancel"));
+  EXPECT_FALSE(ClickMayCommit("button", "button", "close dialog"));
+  EXPECT_FALSE(ClickMayCommit("button", "", "x"));
+  EXPECT_FALSE(ClickMayCommit("button", "", " \xC3\x97 "));
+  EXPECT_FALSE(ClickMayCommit("button", "button", "show password"));
+  EXPECT_FALSE(ClickMayCommit("button", "button", "toggle-visibility"));
+  EXPECT_FALSE(ClickMayCommit("a", "", "forgot your password?"));
+  EXPECT_FALSE(ClickMayCommit("a", "", "sign up"));
+  EXPECT_FALSE(ClickMayCommit("a", "", "create account"));
+  EXPECT_FALSE(ClickMayCommit("a", "", "register"));
+  // A sign-up form's own button commits.
+  EXPECT_TRUE(ClickMayCommit("button", "submit", "create account"));
+  EXPECT_TRUE(ClickMayCommit("button", "", "sign up"));
+  EXPECT_FALSE(ClickMayCommit("button", "", "go back"));
+  // Whole words only.
+  EXPECT_TRUE(ClickMayCommit("button", "submit", "showcase login"));
+  EXPECT_TRUE(ClickMayCommit("button", "submit", "sign in to backend"));
+}
