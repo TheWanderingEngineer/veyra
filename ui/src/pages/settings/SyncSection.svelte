@@ -9,7 +9,8 @@
   import Radio from '../../lib/controls/Radio.svelte';
   import { onMount, type Component } from 'svelte';
   import type { SectionProps } from './sections';
-  import { onPageEvent } from './api';
+  import { api, onPageEvent } from './api';
+  import { prefs } from './prefs.svelte';
   import StatePanel from '../../components/feedback/StatePanel.svelte';
   import {
     ago,
@@ -147,6 +148,19 @@
     const r = await run(() => sync.setProfileSync(p.dir, enabled, types), `Could not change ${p.name}`);
     if (r) s = r;
     else revert?.();
+  }
+
+  // SYNC-011: other devices' tabs under this window's tabs (pref synctabs.sidebar, docs/bridge/synctabs.md).
+  const sidebarPref = $derived(prefs.get('synctabs.sidebar'));
+  async function setSidebar(input: HTMLInputElement): Promise<void> {
+    const on = input.checked;
+    try {
+      await api.call('synctabs.setSidebar', { show: on });
+      prefs.apply('synctabs.sidebar', on);
+    } catch (e) {
+      input.checked = !on;
+      say(`Could not change the setting: ${reason(e)}`, true);
+    }
   }
 
   function toggleType(p: SyncProfile, type: string, on: boolean, input: HTMLInputElement): void {
@@ -311,6 +325,10 @@
                 onchange={(e) => toggleType(p, t.id, e.currentTarget.checked, e.currentTarget)} /> {t.label}</label>
             {/each}
           </div>
+          {#if p.current && p.types.includes('tabs') && sidebarPref}
+            <label class="radio" id="sync-tabs-sidebar"><Checkbox checked={sidebarPref.value === true} disabled={busy}
+              onchange={(e) => setSidebar(e.currentTarget)} /> Show other devices' open tabs in the sidebar</label>
+          {/if}
         {/if}
       </div>
     {/each}

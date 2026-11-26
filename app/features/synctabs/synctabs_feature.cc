@@ -22,6 +22,8 @@
 #include "app/features/sync/collections/core/send_tab_sync.h"
 #include "app/features/sync/collections/core/tabs_sync.h"
 #include "app/features/sync/sync_service.h"
+#include "app/features/synctabs/core/sidebar_state.h"
+#include "app/services/prefs/prefs.h"
 #include "app/services/profiles/profile_store.h"
 #include "app/services/util/utf8_path.h"
 #include "include/base/cef_callback.h"
@@ -71,6 +73,13 @@ class SyncTabsFeature : public Feature, public Engine::Observer {
     sync::SetOtherTabsObserver(profile_dir_, [this, alive] {
       if (*alive) ScheduleChanged();
     });
+    // The sidebar section (shown or not, folded devices): every window of the profile follows it.
+    prefs::Prefs& prefs = host.Prefs();
+    prefs.Register(synctabs::kSidebarPref, true);
+    prefs.Register(synctabs::kSidebarFoldedPref, std::string());
+    prefs_observer_ = prefs.AddObserver([this, alive](const std::string& key) {
+      if (*alive && (key == synctabs::kSidebarPref || key == synctabs::kSidebarFoldedPref)) ScheduleChanged();
+    });
     WatchSendTab();
     RefreshDevices();
   }
@@ -78,6 +87,8 @@ class SyncTabsFeature : public Feature, public Engine::Observer {
   void Shutdown() override {
     *alive_ = false;
     sync::SetOtherTabsObserver(profile_dir_, nullptr);
+    if (host_ && prefs_observer_) host_->Prefs().RemoveObserver(prefs_observer_);
+    prefs_observer_ = 0;
     if (sync::SendTabAdapter* st = sync::FindSendTabAdapter(); st && st == watched_) st->RemoveObserver(token_);
     watched_ = nullptr;
     if (engine_ && SyncService::Get().engine() == engine_) engine_->RemoveObserver(this);
@@ -126,6 +137,8 @@ class SyncTabsFeature : public Feature, public Engine::Observer {
   bool AllowCommandFromPage(std::string_view page_host, std::string_view cmd) const override {
     // Command palette: "Send tab to <device>" rows.
     if (page_host == "palette") return cmd == "synctabs.devices" || cmd == "synctabs.send";
+    // Settings -> Sync: "Show in the sidebar" (the value itself comes with settings.getAll).
+    if (page_host == "settings") return cmd == "synctabs.setSidebar";
     return false;
   }
 
@@ -250,6 +263,7 @@ class SyncTabsFeature : public Feature, public Engine::Observer {
   int pending_received_ = 0;
   sync::SendTabAdapter* watched_ = nullptr;
   int token_ = 0;
+  int prefs_observer_ = 0;
   std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
 };
 
@@ -258,6 +272,13 @@ CefRefPtr<CefDictionaryValue> SyncTabsFeature::ListReply() {
   const std::string state = State();
   d->SetString("state", state);
   d->SetBool("devicesKnown", devices_ms_ != 0);
+  // The sidebar section: shown or not, and the devices folded / unfolded there by the user.
+  d->SetBool("sidebar", host_->Prefs().GetBool(synctabs::kSidebarPref));
+  CefRefPtr<CefDictionaryValue> folded = CefDictionaryValue::Create();
+  for (const synctabs::FoldedEntry& e : synctabs::ParseFolded(host_->Prefs().GetString(synctabs::kSidebarFoldedPref))) {
+    folded->SetBool(e.device_id, e.folded);
+  }
+  d->SetDictionary("folded", folded);
   // SetList takes the list over (and detaches it): set it once it is complete.
   CefRefPtr<CefListValue> list = CefListValue::Create();
   if (state != "ok") {
@@ -403,6 +424,24 @@ void SyncTabsFeature::HandleCommand(const BridgeRequest& request, BridgeCallback
   if (cmd == "synctabs.list") {
     RefreshDevices(/*force=*/false);
     ReplyDictionary(callback, ListReply());
+  } else if (cmd == "synctabs.setSidebar") {
+    // {show?: bool} and / or {deviceId, folded: bool}: prefs of this profile (every window follows
+    // through synctabs.changed).
+    const bool has_show = a->GetType("show") == VTYPE_BOOL;
+    const bool has_fold = a->GetType("deviceId") == VTYPE_STRING || a->HasKey("folded");
+    std::string device;
+    if (has_fold && (a->GetType("deviceId") != VTYPE_STRING || a->GetType("folded") != VTYPE_BOOL ||
+                     !synctabs::IsDeviceId(device = a->GetString("deviceId").ToString()))) {
+      return ReplyError(callback, 400, "expected {deviceId, folded: bool}");
+    }
+    if (!has_show && !has_fold) return ReplyError(callback, 400, "expected {show?: bool, deviceId?, folded?}");
+    prefs::Prefs& prefs = host_->Prefs();
+    if (has_show) prefs.Set(synctabs::kSidebarPref, a->GetBool("show"));
+    if (has_fold) {
+      prefs.Set(synctabs::kSidebarFoldedPref,
+                synctabs::WithFolded(prefs.GetString(synctabs::kSidebarFoldedPref), device, a->GetBool("folded")));
+    }
+    ReplyOk(callback);
   } else if (cmd == "synctabs.devices") {
     CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
     d->SetBool("signedIn", Running() != nullptr);

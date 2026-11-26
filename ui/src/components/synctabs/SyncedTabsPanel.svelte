@@ -11,8 +11,8 @@
   import { dismissible } from '../../lib/dismiss';
   import { groupColorCss } from '../../lib/groupColorCss';
   import { call, onFeatureEvent, send, ui } from '../../lib/store.svelte';
-  import { toast } from '../../lib/toast';
-  import { hueBucket, isImageDataUrl } from '../../lib/url';
+  import { hueBucket } from '../../lib/url';
+  import { iconsByHost, letterOf as letter, openTabs } from './view';
   import {
     ago,
     blocksOf,
@@ -25,7 +25,6 @@
     tabLabel,
     urlsOfDevice,
     type RemoteDevice,
-    type RemoteTab,
     type TabsList,
   } from './model';
 
@@ -70,24 +69,11 @@
   const isFolded = (d: RemoteDevice) => !searching && (folded[d.id] ?? d.stale);
 
   /** The favicon of a tab open here on the same site, if any (synced tabs carry no icons). */
-  const iconOf = (url: string): string | null => {
-    const host = hostOf(url);
-    const icon = host ? (ui.tabs.find((t) => hostOf(t.url) === host && isImageDataUrl(t.favicon))?.favicon ?? null) : null;
-    return isImageDataUrl(icon) ? icon : null;
-  };
-  const letter = (t: RemoteTab) => [...(hostOf(t.url) || t.title.trim() || '·')][0]!.toUpperCase();
+  const icons = $derived(iconsByHost(ui.tabs));
+  const iconOf = (url: string): string | null => icons.get(hostOf(url)) ?? null;
 
   async function open(urls: string[], e?: MouseEvent | KeyboardEvent): Promise<void> {
-    if (!urls.length) return;
-    const newWindow = !!e?.shiftKey;
-    const background = !newWindow && !!e && (e.ctrlKey || e.metaKey || ('button' in e && e.button === 1));
-    try {
-      await call('synctabs.open', { urls: urls.slice(0, 100), background, newWindow });
-      if (urls.length > 1) toast(`Opened ${Math.min(urls.length, 100)} tabs`);
-      if (!background) onclose(false);
-    } catch (err) {
-      toast(`Could not open ${urls.length > 1 ? 'the tabs' : 'the tab'} (${err instanceof Error ? err.message : String(err)})`, { kind: 'error' });
-    }
+    if (await openTabs(urls, e)) onclose(false);
   }
 
   function settings(): void {

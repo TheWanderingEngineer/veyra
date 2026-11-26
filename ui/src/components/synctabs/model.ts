@@ -42,6 +42,10 @@ export interface RemoteDevice {
 export interface TabsList {
   state: ListState;
   devices: RemoteDevice[];
+  /** The sidebar section under this window's tabs is shown (pref synctabs.sidebar). */
+  sidebar: boolean;
+  /** Devices the user folded (true) or unfolded (false) in the sidebar; others use the default (stale: folded). */
+  folded: Map<string, boolean>;
 }
 
 export interface SendTarget {
@@ -121,8 +125,18 @@ export function parseList(v: unknown): TabsList {
     .filter((d): d is RemoteDevice => d !== null && d.windows.length > 0);
   // Recently updated first; inactive devices last.
   devices.sort((a, b) => Number(a.stale) - Number(b.stale) || b.updated - a.updated || a.id.localeCompare(b.id));
-  return { state, devices };
+  const folded = new Map<string, boolean>();
+  const fo = obj(o?.folded);
+  if (fo) {
+    for (const [id, v] of Object.entries(fo)) {
+      if (DEVICE_ID.test(id) && typeof v === 'boolean' && folded.size < 256) folded.set(id, v);
+    }
+  }
+  return { state, devices, sidebar: o?.sidebar !== false, folded };
 }
+
+/** A sync device ID (base64url, as the browser checks it for synctabs.setSidebar). */
+export const DEVICE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 export function parseTargets(v: unknown): { signedIn: boolean; devices: SendTarget[] } {
   const o = obj(v);
@@ -244,3 +258,43 @@ export const PLATFORM_GLYPH: Record<PlatformKind, string> = {
   phone: 'M8 3.5h8a1 1 0 0 1 1 1v15a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1zM11 17.5h2',
   other: 'M5 6h14v9H5zM3 18h18',
 };
+
+// ---------------------------------------------------------------------------------------------------------------
+// The sidebar section (SidebarSynced.svelte): other devices' tabs under this window's own tabs.
+
+/** Tabs a device shows in the sidebar before "Show N more". */
+export const SIDEBAR_TABS = 8;
+
+/** The devices the sidebar section lists: none unless synced, "Open tabs" on and the section switched on. */
+export const sidebarDevices = (l: TabsList | null): RemoteDevice[] => (l && l.state === 'ok' && l.sidebar ? l.devices : []);
+
+/** Folded in the sidebar: the user's choice, else folded when inactive for 30 days. */
+export const isFoldedIn = (folded: ReadonlyMap<string, boolean>, d: RemoteDevice): boolean => folded.get(d.id) ?? d.stale;
+
+/** One row of a device in the sidebar: a group's label (not focusable) or a tab. */
+export type SideRow =
+  | { kind: 'group'; key: string; group: RemoteGroup; count: number }
+  | { kind: 'tab'; key: string; tab: RemoteTab; group: RemoteGroup | null };
+
+/**
+ * A device's rows in the sidebar, every window one after the other (no window captions: the sidebar is compact):
+ * pinned tabs, then runs of ungrouped tabs and groups (blocksOf). At most |limit| tabs; a group's label comes with
+ * its first shown tab. |hidden| is the number of tabs left out.
+ */
+export function sidebarRows(d: RemoteDevice, limit: number): { rows: SideRow[]; hidden: number } {
+  const rows: SideRow[] = [];
+  let shown = 0;
+  let total = 0;
+  d.windows.forEach((w, wi) => {
+    for (const b of blocksOf(w)) {
+      b.tabs.forEach((tab, ti) => {
+        total++;
+        if (shown >= limit) return;
+        if (b.group && ti === 0) rows.push({ kind: 'group', key: `${wi}:${b.key}:h`, group: b.group, count: b.tabs.length });
+        rows.push({ kind: 'tab', key: `${wi}:${b.key}:${ti}`, tab, group: b.group });
+        shown++;
+      });
+    }
+  });
+  return { rows, hidden: total - shown };
+}

@@ -7,7 +7,7 @@
   --veyra-start-url=veyra://settings/ and its own test-only loopback CDP port (TST-003, test builds: win-x64-dev or
   *-debug); tests/sync/sync_tabs_cdp.mjs drives Settings -> Sync and the sidebar of both windows through the pages'
   own bridge (no desktop input): A registers and opens tabs (pinned, renamed, in a group), B signs in and sees them in
-  the "Tabs from other devices" sheet, B sends a page to A, A shows the received-tab card and opening it deletes the
+  the sidebar section under its own tabs and in the "Tabs from other devices" sheet, B sends a page to A, A shows the received-tab card and opening it deletes the
   message on the server, then the account is deleted. Needs a reachable Veyra Sync server 0.2.1 or newer with
   registration open (-Server): a throwaway container (see server/veyra-sync/README.md) or the live server; the
   account is called veyratest-<random> and is deleted at the end of a passing run. Two windows appear on screen for
@@ -20,7 +20,10 @@
 param(
   [string] $ExePath = '',
   [Parameter(Mandatory)] [string] $Server,
-  [string] $ShotsDir = ''
+  [string] $ShotsDir = '',
+  # Test-only CDP ports (0: any free port), e.g. when several test runs share the machine.
+  [int] $PortA = 0,
+  [int] $PortB = 0
 )
 
 $ErrorActionPreference = 'Stop'
@@ -31,8 +34,8 @@ function Get-FreePort {
   $l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
   $l.Start(); $p = $l.LocalEndpoint.Port; $l.Stop(); return $p
 }
-$portA = Get-FreePort
-$portB = Get-FreePort
+$portA = if ($PortA) { $PortA } else { Get-FreePort }
+$portB = if ($PortB) { $PortB } else { Get-FreePort }
 $user = 'veyratest-' + -join ((1..8) | ForEach-Object { [char[]]'abcdefghijkmnpqrstuvwxyz23456789' | Get-Random })
 
 $rootA = New-VeyraTempDir -Prefix 'tabsA'

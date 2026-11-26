@@ -1,6 +1,7 @@
 // Tabs phase of tests/sync/sync_tabs_e2e.ps1 (SYNC-011, SYNC-012): two Veyra instances ("devices" A and B, separate
 // user data) and a Veyra Sync server. A registers and opens tabs (one pinned, one renamed, two in a named group); B
-// signs in and finds them under "Tabs from other devices" (synctabs.list and the sheet in its sidebar); B sends a
+// signs in and finds them under "Tabs from other devices" (synctabs.list, the section under its own tabs and the
+// sheet in its sidebar); B sends a
 // page to A ("Send to device"); A shows the received-tab card in its sidebar, opening it removes it and deletes the
 // message on the server (the sender sees the collection move on); then the account is deleted.
 //   node sync_tabs_cdp.mjs <portA> <portB> <serverUrl> <username> <shotsDir|"">
@@ -185,6 +186,42 @@ check(lateOk, 'B: a new tab on A arrives after the debounce');
 console.log(`      new tab on A visible on B after ${((Date.now() - tLate) / 1000).toFixed(1)} s`);
 void late;
 
+// The section in B's sidebar under its own tabs (SidebarSynced.svelte): A's device, its tabs and group, folding
+// remembered (synctabs.list folded), Hide from sidebar / back, hidden in the collapsed rail, a click opens a copy.
+const sec = (expr) => B.side.js(`(() => { const s = document.querySelector('[data-synctabs-slot] .synced'); ${expr} })()`);
+const head = `s?.querySelector('[data-sk="d:${aDevice}"]')`;
+check(await B.side.until(async () => sec(`return !!s && !!${head} && s.innerText.includes('E2E renamed tab');`), 15000), 'B: the sidebar section lists A\'s tabs under B\'s own');
+check(await sec(`return [...s.querySelectorAll('.glabel')].some((g) => g.innerText.includes('E2E group'));`), 'B: the section shows A\'s group');
+check(await sec(`return s.querySelector('[role=tree]')?.getAttribute('aria-labelledby') === 'synced-caption' && ${head}.getAttribute('aria-expanded') === 'true';`), 'B: the section is a labelled tree, A expanded');
+await theme(B, 'light');
+await sleep(1200);
+await B.side.js(`document.querySelector('[data-synctabs-slot] .synced')?.scrollIntoView()`);
+await B.side.shot('synctabs-sidebar-light.png');
+await theme(B, 'dark');
+await sleep(1200);
+await B.side.shot('synctabs-sidebar-dark.png');
+await sec(`${head}.click();`);
+const foldedOk = await B.side.until(async () => (await sec(`return ${head}?.getAttribute('aria-expanded');`)) === 'false' && (await B.side.call('synctabs.list')).folded?.[aDevice] === true, 5000);
+check(foldedOk, 'B: folding A is shown and remembered (synctabs.list folded)');
+await sec(`${head}.click();`);
+check(await B.side.until(async () => (await B.side.call('synctabs.list')).folded?.[aDevice] === false, 5000), 'B: unfolding A is remembered');
+await B.side.call('synctabs.setSidebar', { show: false });
+check(await B.side.until(async () => !(await sec(`return !!s;`)), 5000), 'B: "Hide from sidebar" hides the section');
+await B.side.call('synctabs.setSidebar', { show: true });
+check(await B.side.until(async () => sec(`return !!s && !!${head};`), 5000), 'B: switched on again, the section is back');
+await B.side.call('sidebar.setCollapsed', { collapsed: true });
+check(await B.side.until(async () => sec(`return !!s && getComputedStyle(s).display === 'none';`), 5000), 'B: hidden in the collapsed rail');
+await B.side.call('sidebar.setCollapsed', { collapsed: false });
+check(await B.side.until(async () => sec(`return !!s && getComputedStyle(s).display !== 'none';`), 5000), 'B: back when the panel expands');
+const beforeOpen = await activeTabId(B);
+await sec(`[...s.querySelectorAll('.tab')].find((r) => r.dataset.url?.endsWith('e2e=late'))?.click();`);
+const openedCopy = await B.side.until(async () => {
+  const id = await activeTabId(B);
+  return id && id !== beforeOpen && (await B.side.js(`document.querySelector('[aria-selected="true"][data-key^="t"]')?.title ?? ''`)).length > 0;
+}, 10000);
+check(openedCopy, 'B: a click on A\'s tab opens a copy in B');
+await theme(B, 'light');
+
 // The sheet in B's sidebar, light and dark. The theme is set first: a settings change syncs to A, and a window
 // activation change there closes B's open menus and sheets (lib/dismiss.ts), like a click elsewhere would.
 const openSheet = async () => {
@@ -287,4 +324,5 @@ await flowDone(A, 'A: account deleted');
 check(await B.page.until(async () => (await status(B)).state === 'removed', 60000), 'B: removed after the account was deleted');
 const off = await B.side.call('synctabs.list');
 check(off.state === 'signed_out' && !off.devices?.length, 'B: signed out shows no tabs', JSON.stringify(off).slice(0, 200));
+check(await B.side.until(async () => !(await sec(`return !!s;`)), 10000), 'B: the sidebar section is gone once signed out');
 process.exit(failed ? 1 : 0);
