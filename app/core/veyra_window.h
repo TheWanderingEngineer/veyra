@@ -580,6 +580,9 @@ class VeyraWindow : public CefWindowDelegate,
   bool OnSidebarNavConsole(CefRefPtr<CefBrowser> browser, const std::string& text);
   bool sidebarnav_test_ = false;
   bool nav_test_deactivating_ = false;
+  // --veyra-mac-input-test (macOS): clicks and typing through AppKit's own
+  // event routing (app/core/mac_input_selftest.cc; "MACINPUTTEST" lines).
+  void RunMacInputTestStep(int step);
   // --veyra-extpopup-test: extension popup size, place, look and dismissal
   // (app/core/extension_popup_selftest.cc).
   void RunExtPopupTestStep(int step);

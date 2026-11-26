@@ -100,7 +100,7 @@
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
 | PLT-001 | P0 | Run on Windows 11 x64 | Implemented | Win | tests/security/check_sandbox.ps1; --veyra-self-test | Win-only row: builds (tools/build.ps1) and runs on Windows 11 x64 build 26200; Phase 1 + Phase 2 rounds 1-3 merged. CI never run |
-| PLT-002 | P0 | Run on macOS Apple Silicon | In Progress | Mac | — | macOS code + CMake (incl. Rust/Shields, SQLite) written; never compiled on a Mac |
+| PLT-002 | P0 | Run on macOS Apple Silicon | In Progress | Mac | tests/window/mac_input_e2e_mac.sh (--veyra-mac-input-test) | Mac: builds and runs on an M2 (docs/MAC_BUILD.md); 2026-11-26 real clicks into pages and typing into pages / the address field fixed (they did nothing; CDP-driven tests had hidden it), checked with posted NSEvents, not yet re-checked by hand; tabs still Alloy (KNOWN_GAPS #14) |
 | PLT-004 | P0 | Minimum macOS version policy | In Progress | Mac | — | app/mac/Info.plist.in sets LSMinimumSystemVersion 13.0; never built |
 | PLT-006 | P0 | Per-user Windows install, no admin | In Progress | Win | tests/unit/update_*_test.cc; tests/update/update_e2e.ps1 | Win: per-user install to %LOCALAPPDATA%\Programs\Veyra, asInvoker, no admin (ADR-0004); e2e installs into a temp root. Real install not tried yet |
 | PLT-007 | P0 | Full HiDPI / per-monitor DPI support | In Progress | Win, Mac | tests/unit/window_layout_test.cc; tests/window/window_e2e.ps1 (--veyra-window-test) | Win: per-monitor-v2 confirmed; window e2e passes at forced 100/125/150 %; fixed caption-button offset at 125/150 % with two monitors. Real display scaling not tried |
