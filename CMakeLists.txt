@@ -44,6 +44,11 @@ PRINT_CEF_CONFIG()
 # Pinned amalgamation, SHA3-256 verified (BLD-005); static target veyra_sqlite.
 include(cmake/FetchSQLite.cmake)
 
+# --- libsodium ---------------------------------------------------------------
+# Pinned release, SHA-256 verified, built from source (BLD-005, SYNC-030); static
+# target veyra_sodium (app/services/crypto/crypto.h).
+include(cmake/FetchSodium.cmake)
+
 # --- Auto-update: Monocypher (Ed25519) + miniz, build config header ----------
 # Pinned + SHA-256 verified; static target veyra_update_deps; the version
 # above is the single source of truth (UPD-008, ADR-0004).

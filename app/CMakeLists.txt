@@ -81,9 +81,10 @@ file(GLOB_RECURSE VEYRA_FEATURE_SRCS CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/services/*.h")
 list(FILTER VEYRA_FEATURE_SRCS EXCLUDE REGEX "_selftest\\.(cc|h)$")
 list(APPEND VEYRA_CORE_SRCS ${VEYRA_FEATURE_SRCS})
-# Features' AppKit code (Objective-C++): features/**/*_mac.mm, macOS only.
+# Features' and services' Objective-C++ code: features/**/*_mac.mm and services/**/*_mac.mm, macOS only.
 if(OS_MAC)
-  file(GLOB_RECURSE VEYRA_FEATURE_SRCS_MAC CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/features/*_mac.mm")
+  file(GLOB_RECURSE VEYRA_FEATURE_SRCS_MAC CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/features/*_mac.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/services/*_mac.mm")
   list(APPEND VEYRA_CORE_SRCS ${VEYRA_FEATURE_SRCS_MAC})
 endif()
 
@@ -158,7 +159,7 @@ if(OS_WINDOWS)
   veyra_target_options(${CEF_TARGET})
   target_include_directories(${CEF_TARGET} PRIVATE "${CMAKE_SOURCE_DIR}" "${CEF_ROOT}" "${VEYRA_GENERATED_DIR}")
   add_dependencies(${CEF_TARGET} libcef_dll_wrapper)
-  target_link_libraries(${CEF_TARGET} libcef_lib libcef_dll_wrapper veyra_sqlite veyra_update_deps veyra_shields_rust ${CEF_STANDARD_LIBS} shell32 ole32)
+  target_link_libraries(${CEF_TARGET} libcef_lib libcef_dll_wrapper veyra_sqlite veyra_sodium veyra_update_deps veyra_shields_rust ${CEF_STANDARD_LIBS} shell32 ole32 crypt32)
   add_dependencies(${CEF_TARGET} veyra_shields_rust_build)
 
   COPY_SINGLE_FILE(${CEF_TARGET} "${CEF_BINARY_DIR}/bootstrap.exe" "${CEF_TARGET_OUT_DIR}/veyra.exe")
@@ -283,14 +284,15 @@ if(OS_MAC)
   target_include_directories(veyra_core_objects PRIVATE "${CMAKE_SOURCE_DIR}" "${CEF_ROOT}" "${VEYRA_GENERATED_DIR}")
   # Usage requirements (include paths, defines) of the libraries the core
   # uses; whoever links the objects links these too.
-  target_link_libraries(veyra_core_objects PUBLIC libcef_dll_wrapper veyra_sqlite veyra_update_deps veyra_shields_rust)
+  target_link_libraries(veyra_core_objects PUBLIC libcef_dll_wrapper veyra_sqlite veyra_sodium veyra_update_deps veyra_shields_rust)
   add_dependencies(veyra_core_objects libcef_dll_wrapper veyra_shields_rust_build)
   # AudioToolbox / CoreAudio: the ambient player's and the UI sounds' output
   # (app/services/audio/coreaudio_output_mac.cc); Network: the offline
   # indicator's path monitor (platform/mac/network_status_mac.mm); QuartzCore:
-  # the extension popup's rounded layer (platform/mac/popup_window_mac.mm).
+  # the extension popup's rounded layer (platform/mac/popup_window_mac.mm); Security: the OS keystore
+  # (app/services/crypto/keystore_mac.mm, Keychain).
   set(VEYRA_MAC_LIBS veyra_core_objects ${CEF_STANDARD_LIBS} "-framework Cocoa" "-framework AudioToolbox"
-    "-framework CoreAudio" "-framework Network" "-framework QuartzCore")
+    "-framework CoreAudio" "-framework Network" "-framework QuartzCore" "-framework Security")
 
   add_executable(${CEF_TARGET} MACOSX_BUNDLE ${VEYRA_MAC_RESOURCES} main_mac.mm)
   SET_EXECUTABLE_TARGET_PROPERTIES(${CEF_TARGET})

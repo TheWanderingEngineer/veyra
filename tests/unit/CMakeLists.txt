@@ -25,7 +25,7 @@ add_executable(veyra_unit_tests ${VEYRA_UNIT_TEST_SRCS})
 SET_EXECUTABLE_TARGET_PROPERTIES(veyra_unit_tests)
 veyra_target_options(veyra_unit_tests)
 target_include_directories(veyra_unit_tests PRIVATE "${CMAKE_SOURCE_DIR}" "${CEF_ROOT}")
-target_link_libraries(veyra_unit_tests cef_gtest veyra_sqlite veyra_update_deps veyra_shields_rust)
+target_link_libraries(veyra_unit_tests cef_gtest veyra_sqlite veyra_sodium veyra_update_deps veyra_shields_rust)
 add_dependencies(veyra_unit_tests veyra_shields_rust_build)
 # Shields tests load the bundled filter lists from the source tree.
 target_compile_definitions(veyra_unit_tests PRIVATE
@@ -38,6 +38,10 @@ if(OS_MAC)
   # The audio device outputs (app/services/audio/coreaudio_output_mac.cc) are
   # compiled in with every features/*/core/ file; the tests use null outputs.
   target_link_libraries(veyra_unit_tests "-framework AudioToolbox" "-framework CoreAudio")
+  # The OS keystore (Keychain; app/services/crypto/keystore_mac.mm): Objective-C++ file, so not in
+  # the *.cc glob above.
+  target_sources(veyra_unit_tests PRIVATE "${CMAKE_SOURCE_DIR}/app/services/crypto/keystore_mac.mm")
+  target_link_libraries(veyra_unit_tests "-framework CoreFoundation" "-framework Security")
 endif()
 
 add_test(NAME veyra_unit_tests COMMAND veyra_unit_tests)
