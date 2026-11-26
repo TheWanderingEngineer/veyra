@@ -41,7 +41,7 @@ commands, the update and sync systems, history and how the owner likes to work. 
 - The owner batches fixes: changes land on `main`, then a version bump + `tools/release/notes/<version>.txt`, then the owner
   runs `ship.ps1` once (Windows auto-updates from the mini PC). The Mac has no updater yet: after a release,
   build `mac-arm64-release` on the Mac, install to `/Applications`, refresh the `.dmg` on the Mac's Desktop.
-- Helpers: up to **5 Opus subagents** (effort high), one task each, in git worktrees with non-overlapping
+- Helpers: up to **4 subagents, Opus 5.5 only (not Fable)**, effort medium or high set explicitly, one task each, in git worktrees with non-overlapping
   scopes; give each a full brief with the rules above; review every report and diff before merging; verify
   claims yourself (builds, tests, live server) before telling the owner something works.
 - Be honest about what was not tested by a human (Windows Hello prompt, Mac Keychain in a real run, live sites).
