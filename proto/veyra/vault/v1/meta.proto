@@ -1,0 +1,136 @@
+// Plaintext inside the Veyra Vault envelopes (docs/VAULT_SPEC.md §4.2-§4.5). The server never sees these.
+// Clients keep unknown fields when they re-seal a meta (forward compatibility, as Sync's PlainRecord).
+// Same codec constraints as api.proto: varint and length-delimited fields only.
+syntax = "proto3";
+
+package veyra.vault.v1;
+
+option go_package = "github.com/TheWanderingEngineer/veyra/server/veyra-sync/syncpb/vaultpb";
+
+// ---------------------------------------------------------------- keyring (§4.2)
+
+message KeyGeneration {
+  uint32 gen = 1;        // >= 1
+  bytes key = 2;         // VK_g, 32 random bytes
+  int64 created_ms = 3;
+  uint32 ark_epoch = 4;  // the account key epoch when this generation was made
+}
+
+message VaultKeyring {
+  repeated KeyGeneration gens = 1;  // every generation ever made (never dropped in v1)
+  uint32 current_gen = 2;           // new metas are sealed with this one (the highest gen)
+  bytes tag_key = 3;                // 32 random bytes, stable: name tags (§3.3)
+  int64 created_ms = 4;
+}
+
+// ---------------------------------------------------------------- shared pieces
+
+// Reference to an immutable content (file bytes, thumbnail, long note) with its key (§4.3, §4.6).
+message ContentRef {
+  string content_id = 1;
+  bytes file_key = 2;  // FK, 32 bytes
+  uint64 plain_size = 3;
+  uint32 chunk_size = 4;  // 4194304 in v1
+  uint64 cipher_size = 5;
+  bytes manifest_hash = 6;  // SHA-256, §4.7
+  bytes content_hash = 7;   // BLAKE2b-256 of the plaintext
+  string mime = 8;
+}
+
+message Thumbnail {
+  ContentRef content = 1;  // image/webp
+  uint32 width = 2;
+  uint32 height = 3;
+}
+
+// The device that wrote something, as it was named at that time.
+message DeviceRef {
+  string device_id = 1;
+  string device_name = 2;
+}
+
+// ---------------------------------------------------------------- node meta (§4.3)
+
+message NoteBody {
+  string text = 1;         // inline, <= 48 KiB; empty when the text is in `content`
+  ContentRef content = 2;  // longer notes: text/plain;charset=utf-8
+  bool monospace = 3;
+}
+
+message LinkBody {
+  string url = 1;    // <= 8 KiB, http(s) only when opened
+  string title = 2;
+  string description = 3;
+}
+
+message VaultNodeMeta {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    FOLDER = 1;
+    FILE = 2;
+    NOTE = 3;
+    LINK = 4;
+  }
+  Kind kind = 1;
+  string name = 2;  // NFC, valid per §3.1 (notes and links: their title)
+  string mime = 3;  // files
+  uint64 size = 4;  // plaintext bytes (files, long notes)
+  ContentRef content = 5;  // files (required), notes (long text only)
+  Thumbnail thumb = 6;
+  NoteBody note = 7;
+  LinkBody link = 8;
+  repeated string tags = 9;  // <= 32, each 1..64 characters, NFC, trimmed, unique by fold
+  int64 created_ms = 10;     // entered the Vault (writer's clock)
+  int64 modified_ms = 11;    // last user change (writer's clock)
+  int64 file_mtime_ms = 12;  // the source file's own modification time (0 = unknown)
+  string source = 13;        // "upload" | "drop" | "paste" | "stash" | "copy" | "note" | "link"
+  string origin_url = 14;    // page an item was dragged from ("" = none)
+  DeviceRef added_by = 15;
+  DeviceRef changed_by = 16;
+  bytes content_hash = 17;   // BLAKE2b-256 of the plaintext (files and long notes; same as content.content_hash)
+}
+
+// ---------------------------------------------------------------- stash item meta (§4.4)
+
+message StashItemMeta {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    TEXT = 1;
+    LINK = 2;
+    IMAGE = 3;
+    FILE = 4;
+  }
+  Kind kind = 1;
+  string text = 2;   // TEXT
+  string url = 3;    // LINK
+  string title = 4;  // LINK (page title, may be empty)
+  string name = 5;   // IMAGE / FILE
+  string mime = 6;
+  uint64 size = 7;
+  ContentRef content = 8;
+  Thumbnail thumb = 9;
+  int64 created_ms = 10;
+  DeviceRef added_by = 11;
+  string source = 12;  // "paste" | "drop" | "pick" | "type"
+  string origin_url = 13;
+  bytes content_hash = 14;
+}
+
+// ---------------------------------------------------------------- account-wide prefs (§4.5)
+
+message Pin {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    FOLDER = 1;
+    TAG = 2;
+  }
+  Kind kind = 1;
+  string node_id = 2;  // FOLDER
+  string tag = 3;      // TAG (as typed; compared by fold)
+  int64 pinned_ms = 4;
+}
+
+message VaultPrefs {
+  repeated Pin pins = 1;  // in display order
+  string move_to_vault_folder = 2;  // last "Move to Vault" destination ("" = root)
+}

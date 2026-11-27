@@ -93,6 +93,9 @@
 - [27.2 Test Requirements](#272-test-requirements) (10)
 - [27.3 Sync Simulation Tests (detail)](#273-sync-simulation-tests-detail) (5)
 - [31. Licensing & Legal](#31-licensing--legal) (8)
+- [33.1 Vault — client and UI](#331-vault--client-and-ui) (25)
+- [33.2 Vault — server](#332-vault--server) (12)
+- [33.3 Stash](#333-stash) (11)
 - [Withdrawn / Deferred](#withdrawn--deferred)
 
 ## 4. Target Platforms
@@ -960,6 +963,69 @@
 | LIC-006 | P1 | Verify model/icon/font licenses | Planned | Win, Mac | — |  |
 | LIC-007 | P1 | AI provider terms and privacy links | Planned | Win, Mac | — |  |
 | LIC-008 | P1 | CC0 ambient sounds, recorded sources | Planned | Win, Mac | — |  |
+
+## 33.1 Vault — client and UI
+
+| ID | Priority | Short title | Status | Platforms | Tests | Notes |
+|---|---|---|---|---|---|---|
+| VLT-001 | P1 | One Vault per sync account, all profiles | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-002 | P1 | End-to-end encrypted Vault (keyring from ARK) | Planned | Win, Mac, Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-003 | P1 | Files, notes, links, folders; rename/move/copy/delete | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-004 | P1 | Chunked resumable verified uploads, atomic commit | Planned | Win, Mac, Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-005 | P1 | Verified atomic downloads | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-006 | P1 | CAS writes, keep-both conflicts, unique names | Planned | Win, Mac, Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-007 | P1 | Trash with 30-day restore | Planned | Win, Mac, Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-008 | P1 | File versions (30 days / 20) | Planned | Win, Mac, Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-009 | P1 | Tags and client-side search with filters | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-010 | P1 | Properties (dates, devices, sizes, versions) | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-011 | P1 | veyra://vault page (Home, All files, Stash, Collections, Recent, Trash) | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-012 | P1 | Vault keyboard and accessibility | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-013 | P1 | Vault follows theme, accent and finish | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-014 | P1 | Vault offline with queued changes | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-015 | P1 | Open files in a tab via veyra://vault-file (Range) | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-016 | P1 | Client-made encrypted thumbnails | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-017 | P1 | Live Vault updates (feed + SSE), rollback warning | Planned | Win, Mac, Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-018 | P1 | Account-wide pinned collections | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-019 | P1 | Key rotation re-seals the Vault keyring | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-020 | P2 | Share links (v1.5) | Planned | Win, Mac, Server | — | Design sketch: docs/VAULT_SPEC.md §16.1; needs a reachable server (VPS or Tailscale sharing) |
+| VLT-021 | P1 | Local encrypted chunk cache with limit | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-022 | P1 | Vault and Stash off in private windows | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-023 | P3 | Mobile Vault/Stash clients | Planned | Android, iOS | — | Post-v1 (VAULT_SPEC §16) |
+| VLT-024 | P1 | OS drops (files, folders), paste, pickers | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-025 | P1 | Large transfers wait on metered connections | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+
+## 33.2 Vault — server
+
+| ID | Priority | Short title | Status | Platforms | Tests | Notes |
+|---|---|---|---|---|---|---|
+| VLT-040 | P1 | Vault/Stash routes in veyra-sync | Planned | Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-041 | P1 | Labeled storage folders under /mnt/data/veyra | Planned | Server | — | Folders vault/ and stash/ created empty by the 2026-11-27 reorganization; layout: docs/VAULT_SPEC.md §10.1 |
+| VLT-042 | P1 | Durable writes and startup reconciliation | Planned | Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-043 | P1 | Tree integrity and unique names per folder | Planned | Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-044 | P1 | Quota, disk reserve, disk-full handling | Planned | Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-045 | P1 | Vault background jobs (GC, expiry, compaction) | Planned | Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-046 | P1 | Weekly scrub of stored contents | Planned | Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-047 | P1 | Daily vault.db snapshots; content backup decision | Planned | Server | — | Off-disk backup of contents is an owner decision (VAULT_SPEC §17 D-2) |
+| VLT-048 | P1 | Admin CLI vault commands | Planned | Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-049 | P1 | Account deletion removes Vault and Stash data | Planned | Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-050 | P1 | Privacy-safe Vault logs | Planned | Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-051 | P1 | Vault server resource budget | Planned | Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+
+## 33.3 Stash
+
+| ID | Priority | Short title | Status | Platforms | Tests | Notes |
+|---|---|---|---|---|---|---|
+| STH-001 | P1 | Account-wide Stash between own devices | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| STH-002 | P1 | Stash lifetime setting, server-side expiry | Planned | Win, Mac, Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| STH-003 | P1 | Footer Stash button + lazy popover | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| STH-004 | P1 | Stash by drop, paste, picker, text field | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| STH-005 | P1 | Stash item details and "Deletes in" | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| STH-006 | P1 | Stash actions incl. move to Vault without re-upload | Planned | Win, Mac, Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| STH-007 | P1 | Live Stash updates | Planned | Win, Mac, Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| STH-008 | P1 | End-to-end encrypted Stash | Planned | Win, Mac, Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| STH-009 | P1 | Stash limits | Planned | Win, Mac, Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| STH-010 | P1 | Ctrl/Cmd+Shift+S opens the Stash | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| STH-011 | P1 | Stash off in private windows | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
 
 ## Withdrawn / Deferred
 

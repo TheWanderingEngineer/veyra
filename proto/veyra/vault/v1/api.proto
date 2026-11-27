@@ -1,0 +1,377 @@
+// Veyra Vault and Stash API, version 1 (docs/VAULT_SPEC.md §6). Served by veyra-sync next to the Sync API
+// (same accounts, bearer tokens, Veyra-Sync-Protocol: 1 header and veyra.sync.v1.Error body for errors).
+// Shared by the server (server/veyra-sync) and the client (app/features/vault, hand-written codec on
+// app/features/sync/core/pb.h: only varint and length-delimited fields are used here, no fixed-width or
+// packed scalars, no proto3 `optional`).
+// Evolution rules: never reuse or renumber fields; add new fields only. Unknown fields are ignored.
+syntax = "proto3";
+
+package veyra.vault.v1;
+
+option go_package = "github.com/TheWanderingEngineer/veyra/server/veyra-sync/syncpb/vaultpb";
+
+enum Area {
+  AREA_UNSPECIFIED = 0;
+  VAULT = 1;
+  STASH = 2;
+}
+
+// ---------------------------------------------------------------- info, usage
+
+message Usage {
+  uint64 vault_bytes = 1;     // live nodes' contents (each content once per account)
+  uint64 trash_bytes = 2;     // contents referenced only from the trash
+  uint64 versions_bytes = 3;  // contents referenced only by kept versions
+  uint64 stash_bytes = 4;
+  uint64 uploads_bytes = 5;   // reserved by open uploads
+  uint64 used_bytes = 6;      // sum of the above
+  uint64 quota_bytes = 7;     // 0 = no per-account quota
+  uint64 disk_total_bytes = 8;
+  uint64 disk_free_bytes = 9;
+  uint64 reserve_bytes = 10;    // free space the Vault never uses (other projects on the disk)
+  uint64 available_bytes = 11;  // min(quota - used, disk_free - reserve), >= 0
+  uint64 capacity_bytes = 12;   // used + available: what the UI shows as "of N GB"
+  uint64 stash_quota_bytes = 13;
+  uint32 damaged_contents = 14;  // contents a scrub or reconcile found wrong
+}
+
+message VaultLimits {
+  uint32 chunk_size = 1;            // 4194304 in v1
+  uint64 max_file_bytes = 2;        // plaintext
+  uint64 max_stash_item_bytes = 3;  // plaintext
+  uint32 max_meta_bytes = 4;        // envelope (65536)
+  uint32 max_batch_ops = 5;         // 200
+  uint64 max_nodes = 6;
+  uint32 max_depth = 7;
+  uint32 max_open_uploads = 8;
+  uint32 upload_expiry_seconds = 9;
+  uint32 trash_retention_seconds = 10;
+  uint32 version_retention_seconds = 11;
+  uint32 max_versions = 12;
+  uint32 max_parallel_chunks = 13;   // per device
+  uint32 max_stash_items = 14;
+  uint32 stash_min_ttl_seconds = 15;
+  uint32 stash_max_ttl_seconds = 16;
+  uint32 stash_default_ttl_seconds = 17;
+  uint32 max_small_contents = 18;    // per SmallContentsRequest
+  uint32 max_small_content_bytes = 19;
+  uint32 max_page = 20;              // changes page
+}
+
+// GET /v1/vault/info
+message VaultInfo {
+  bool enabled = 1;
+  VaultLimits limits = 2;
+  Usage usage = 3;
+  uint64 vault_seq = 4;
+  uint64 stash_seq = 5;
+  uint64 keyring_version = 6;  // 0 = no keyring yet
+  uint64 prefs_version = 7;
+  int64 now_ms = 8;
+  uint32 stash_ttl_seconds = 9;
+}
+
+// ---------------------------------------------------------------- keyring, prefs (CAS objects)
+
+// GET/PUT /v1/vault/keyring. envelope: docs/VAULT_SPEC.md §4.2.
+message Keyring {
+  uint64 version = 1;
+  bytes envelope = 2;
+  int64 modified_at_ms = 3;
+  string modified_by = 4;  // device ID
+}
+
+message PutKeyringRequest {
+  uint64 expected_version = 1;  // 0 = create
+  bytes envelope = 2;           // sealed for version expected_version + 1
+}
+
+// GET/PUT /v1/vault/prefs. envelope: §4.5.
+message Prefs {
+  uint64 version = 1;
+  bytes envelope = 2;
+  int64 modified_at_ms = 3;
+  string modified_by = 4;
+}
+
+message PutPrefsRequest {
+  uint64 expected_version = 1;
+  bytes envelope = 2;
+}
+
+// ---------------------------------------------------------------- uploads and contents
+
+// POST /v1/vault/uploads
+message CreateUploadRequest {
+  string content_id = 1;  // client-generated, 16 random bytes b64u
+  Area area = 2;
+  uint64 cipher_size = 3;  // (n-1)*4194345 + last chunk ciphertext length (§4.6)
+  uint32 chunk_count = 4;
+}
+
+message UploadStatus {
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    UPLOADING = 1;
+    COMMITTED = 2;
+    ABORTED = 3;
+  }
+  string content_id = 1;
+  Area area = 2;
+  uint64 cipher_size = 3;
+  uint32 chunk_count = 4;
+  State state = 5;
+  bytes received = 6;  // bitmap: chunk i present = byte i/8, bit i%8 (LSB first)
+  uint32 received_count = 7;
+  int64 expires_at_ms = 8;  // idle expiry (UPLOADING only)
+}
+
+// PUT /v1/vault/uploads/{content_id}/chunks/{index} answer (the request body is the raw chunk).
+message ChunkAck {
+  uint32 index = 1;
+  uint32 received_count = 2;
+  bool replayed = 3;  // the chunk was already there with the same hash
+}
+
+// POST /v1/vault/uploads/{content_id}/commit
+message CommitUploadRequest {
+  bytes manifest_hash = 1;  // 32 bytes, §4.7
+  // At most one of the two: the node op (create, or update with a new content) or the stash item to
+  // create, applied in the same transaction as the commit (§6.3).
+  NodeOp node = 2;
+  CreateStashItemRequest stash_item = 3;
+}
+
+message CommitUploadResponse {
+  Content content = 1;
+  NodeOpResult node_result = 2;  // when `node` was given
+  StashItem stash_item = 3;      // when `stash_item` was given and applied
+  string stash_error = 4;        // error code when `stash_item` was given and failed
+}
+
+// GET /v1/vault/contents/{content_id}[?hashes=1]
+message Content {
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    UPLOADING = 1;
+    COMMITTED = 2;
+    DEAD = 3;     // no references; deleted after the grace period
+    DAMAGED = 4;  // a scrub or reconcile found it missing or wrong
+  }
+  string content_id = 1;
+  Area area = 2;
+  State state = 3;
+  uint64 cipher_size = 4;
+  uint32 chunk_count = 5;
+  bytes manifest_hash = 6;
+  bytes chunk_hashes = 7;  // n * 32 bytes, only with ?hashes=1
+  int64 committed_at_ms = 8;
+}
+
+// POST /v1/vault/contents/small: single-chunk contents <= 256 KiB (thumbnails, small notes).
+message SmallContentsRequest {
+  repeated string content_ids = 1;  // <= 100
+}
+
+message SmallContent {
+  string content_id = 1;
+  bytes chunk = 2;         // the one chunk's ciphertext
+  bytes chunk_sha256 = 3;
+}
+
+message SmallContentsResponse {
+  repeated SmallContent items = 1;
+  repeated string missing = 2;  // unknown, not committed, or not single-chunk <= the limit
+}
+
+// ---------------------------------------------------------------- nodes
+
+message Node {
+  string node_id = 1;
+  string parent_id = 2;  // "" = root
+  bool folder = 3;
+  uint64 version = 4;
+  uint64 seq = 5;
+  string name_tag = 6;
+  bytes meta = 7;  // envelope §4.3
+  uint32 meta_gen = 8;
+  string content_id = 9;
+  string thumb_id = 10;
+  uint64 stored_bytes = 11;
+  int64 trashed_at_ms = 12;  // 0 = not a trash root
+  int64 purge_at_ms = 13;
+  int64 created_at_ms = 14;
+  int64 modified_at_ms = 15;
+  string created_by = 16;   // device ID
+  string modified_by = 17;  // device ID
+  uint32 versions = 18;     // kept previous versions
+  bool deleted = 19;        // tombstone of a purged node (only node_id, seq, deleted set)
+  bool damaged = 20;        // its content (or thumb) is DAMAGED on the server
+}
+
+message CreateNodeOp {
+  string node_id = 1;
+  string parent_id = 2;
+  bool folder = 3;
+  string name_tag = 4;
+  bytes meta = 5;  // sealed for version 1
+  string content_id = 6;
+  string thumb_id = 7;
+}
+
+// The complete new state of the mutable fields; the server applies the differences (§6.4).
+message UpdateNodeOp {
+  string node_id = 1;
+  uint64 expected_version = 2;
+  string parent_id = 3;
+  string name_tag = 4;
+  bytes meta = 5;  // sealed for version expected_version + 1 and this parent_id
+  string content_id = 6;
+  string thumb_id = 7;
+  bool trashed = 8;  // true: trash root (sets trashed_at_ms if not set); false: restore / not trashed
+}
+
+message PurgeNodeOp {
+  string node_id = 1;
+  uint64 expected_version = 2;
+}
+
+message NodeOp {
+  bytes op_id = 1;  // 16 random bytes
+  oneof op {
+    CreateNodeOp create = 2;
+    UpdateNodeOp update = 3;
+    PurgeNodeOp purge = 4;
+  }
+}
+
+message NodeOpResult {
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    APPLIED = 1;
+    CONFLICT = 2;  // version_conflict, name_taken, node_exists: see `error` and `current`
+    REJECTED = 3;
+  }
+  bytes op_id = 1;
+  Status status = 2;
+  Node node = 3;              // APPLIED: the node after the op (purge: its tombstone)
+  Node current = 4;           // CONFLICT: the stored node (absent if it does not exist)
+  string error = 5;           // CONFLICT / REJECTED: error code (docs/VAULT_SPEC.md §13)
+  string existing_node_id = 6;  // name_taken: the live node holding the name
+  bool replayed = 7;          // APPLIED earlier with the same op_id
+  uint32 purged_nodes = 8;    // purge: nodes removed with the subtree
+}
+
+// POST /v1/vault/nodes/batch
+message NodeBatchRequest {
+  repeated NodeOp ops = 1;  // <= 200, in order, one transaction
+}
+
+message NodeBatchResponse {
+  repeated NodeOpResult results = 1;
+  uint64 seq = 2;  // vault head after the batch
+}
+
+// GET /v1/vault/nodes/{id}/versions
+message NodeVersion {
+  uint64 version = 1;  // the node version this state had
+  string parent_id = 2;
+  bool folder = 3;
+  bytes meta = 4;      // sealed for (version, parent_id) above
+  string content_id = 5;
+  string thumb_id = 6;
+  uint64 stored_bytes = 7;
+  int64 replaced_at_ms = 8;
+  string replaced_by = 9;  // device ID
+  int64 expires_at_ms = 10;
+}
+
+message VersionsResponse {
+  repeated NodeVersion versions = 1;  // newest first
+}
+
+// DELETE /v1/vault/trash
+message EmptyTrashResponse {
+  uint32 purged_roots = 1;
+  uint32 purged_nodes = 2;
+  uint64 seq = 3;
+}
+
+// GET /v1/vault/changes?since=&limit=[&purged=]
+message VaultChanges {
+  repeated Node nodes = 1;  // seq order
+  bool more = 2;
+  uint64 next_since = 3;
+  uint64 head_seq = 4;
+  uint64 purged_seq = 5;
+  int64 now_ms = 6;
+}
+
+// ---------------------------------------------------------------- stash
+
+message StashItem {
+  string item_id = 1;
+  uint64 version = 2;
+  uint64 seq = 3;
+  bytes meta = 4;  // envelope §4.4
+  uint32 meta_gen = 5;
+  string content_id = 6;  // "" for text and links
+  string thumb_id = 7;
+  uint64 stored_bytes = 8;
+  int64 created_at_ms = 9;
+  int64 expires_at_ms = 10;  // created_at_ms + current lifetime
+  string created_by = 11;    // device ID
+  bool deleted = 12;         // tombstone (deleted, expired or moved to the Vault)
+}
+
+// POST /v1/stash/items (also inside CommitUploadRequest.stash_item)
+message CreateStashItemRequest {
+  bytes op_id = 1;
+  string item_id = 2;
+  bytes meta = 3;  // sealed for version 1
+  string content_id = 4;
+  string thumb_id = 5;
+}
+
+// PATCH /v1/stash/items/{item_id}: attach a thumbnail.
+message UpdateStashItemRequest {
+  bytes op_id = 1;
+  uint64 expected_version = 2;
+  bytes meta = 3;  // sealed for expected_version + 1
+  string thumb_id = 4;
+}
+
+// DELETE /v1/stash/items
+message ClearStashResponse {
+  uint32 deleted = 1;
+  uint64 seq = 2;
+}
+
+// POST /v1/stash/items/{item_id}/to-vault -> NodeOpResult
+message StashToVaultRequest {
+  NodeOp node = 1;  // a create op whose content_id / thumb_id are the item's
+}
+
+// GET /v1/stash/settings, PUT /v1/stash/settings
+message StashSettings {
+  uint32 ttl_seconds = 1;
+  uint32 default_ttl_seconds = 2;
+  uint32 min_ttl_seconds = 3;
+  uint32 max_ttl_seconds = 4;
+  int64 modified_at_ms = 5;
+}
+
+message PutStashSettingsRequest {
+  uint32 ttl_seconds = 1;
+}
+
+// GET /v1/stash/changes?since=&limit=[&purged=]
+message StashChanges {
+  repeated StashItem items = 1;
+  bool more = 2;
+  uint64 next_since = 3;
+  uint64 head_seq = 4;
+  uint64 purged_seq = 5;
+  int64 now_ms = 6;
+  uint32 ttl_seconds = 7;
+}
