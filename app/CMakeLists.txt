@@ -19,6 +19,8 @@ set(VEYRA_CORE_SRCS
   core/notice_bar.h
   core/page_basics.cc
   core/page_basics.h
+  core/page_canvas.cc
+  core/page_canvas.h
   core/palette_window.cc
   core/palette_window.h
   core/perf_markers.cc

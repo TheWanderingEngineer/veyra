@@ -98,4 +98,6 @@ bool IsActiveWindow(CefWindowHandle window) {
 
 bool CaptureScreenRectToBmp(const CefRect&, const std::string&) { return false; }
 
+bool SampleWindowTopRightPixel(CefWindowHandle, int, uint32_t*) { return false; }
+
 }  // namespace veyra::platform
