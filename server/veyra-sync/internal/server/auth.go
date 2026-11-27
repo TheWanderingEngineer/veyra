@@ -165,7 +165,12 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	c := s.cfg
+	var features []string
+	if s.vault != nil {
+		features = append(features, "vault")
+	}
 	writeMsg(w, r, http.StatusOK, &pb.ServerInfo{
+		Features:         features,
 		ServerId:         s.store.ServerID(),
 		ProtocolVersions: []uint32{1},
 		ServerVersion:    c.Version,

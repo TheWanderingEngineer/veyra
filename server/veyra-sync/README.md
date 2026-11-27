@@ -117,6 +117,118 @@ After the 0.2.0 work (buf, `x/text`, test stages) the build cache is 6.0 GB and 
   container on the copy showed the same accounts, devices and record counts as the live database. The unit
   test `TestBackupVerifyRotate` does the same on every run.
 
+## Vault and Stash (0.3.0)
+
+Veyra Vault (the account's end-to-end encrypted file store: files, notes, links, folders, trash, versions) and
+Veyra Stash (a temporary hand-off between the owner's devices, items deleted by the server after the account's
+lifetime, default 24 h) are served by this same server under `/v1/vault/*` and `/v1/stash/*`, with the same
+accounts, device tokens and rate limits as Sync. Contract: `docs/VAULT_SPEC.md`; decision: ADR-0013. The
+server stores ciphertext only (names, tags, notes, link URLs and file bytes are sealed on the devices).
+`GET /v1/info` lists `features: ["vault"]` when the Vault is on.
+
+| What | Where |
+|---|---|
+| Metadata | `/mnt/data/veyra/vault/vault.db` (its own SQLite file, WAL, `synchronous=FULL`; schema 1; never edit) |
+| Files | `/mnt/data/veyra/vault/content/<aa>/<bb>/<32 hex>` (Vault), `/mnt/data/veyra/stash/content/…` (Stash): encrypted, immutable |
+| Unfinished uploads | `…/uploads/<32 hex>.part` (preallocated; removed after 48 h idle), `vault/uploads/<hex>.reloc` while a Stash file moves to the Vault |
+| Backups | daily 03:40 UTC `vault/backups/vault-YYYYMMDD-HHMMSS.db` (verified, newest 30) — **vault.db only**: the content files are not copied anywhere (owner decision D-2) |
+| Folder ownership | both folders `65532:65532`, mode `700` (one-time step at the first deploy, below) |
+
+Configuration (`docker-compose.yml`):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `VEYRA_VAULT` | `on` | `off` = Vault routes answer 503 `vault_unavailable` (Sync unchanged). Missing or unwritable folders also give 503 (logged as `vault unavailable`), never a failed start |
+| `VEYRA_VAULT_DIR`, `VEYRA_STASH_DIR` | `/vault`, `/stash` | the two bind mounts |
+| `VEYRA_VAULT_RESERVE` | max(50 GiB, 5 % of the disk) | free disk space the Vault never uses (compose sets `50GiB`: other projects share `/mnt/data`) |
+| `VEYRA_VAULT_ACCOUNT_QUOTA` | `0` | default per-account limit (`0` = none); per account: `admin vault quota` |
+| `VEYRA_VAULT_MAX_FILE` | `64GiB` | largest file (plaintext) |
+| `VEYRA_VAULT_BACKUP_AT`, `VEYRA_VAULT_BACKUP_KEEP` | `03:40`, `30` | daily vault.db snapshot (UTC) |
+| `VEYRA_STASH_MIN_TTL` | `600` (s) | shortest Stash lifetime; throwaway test servers use `5` |
+
+The usable-space meter in Veyra shows "used of capacity", where capacity = used + min(quota left, disk free −
+reserve) (spec §10.4, owner decision D-1: usable space, not the whole disk).
+
+Background jobs (one goroutine, counts-only logs): Stash expiry every minute (and right after a lifetime change),
+relocation Stash → Vault, every 10 min trash purge (30 days), version expiry (30 days, 20 per file), upload
+expiry (48 h), unreferenced contents (dead after 24 h, files deleted 7 days later; Stash at once), tombstone
+compaction every 6 h, deleted-account cleanup hourly and right after a deletion, the 03:40 backup, and a
+scrub every Sunday 04:00 UTC at 50 MB/s (re-reads every file and checks every chunk hash; mismatches are marked
+damaged and shown to clients, never repaired). At start the server reconciles the crash windows of §10.2
+(`vault ready … renamed, damaged, stray, orphans` in the log).
+
+Admin (inside the container):
+
+```sh
+docker exec veyra-sync veyra-sync admin vault stats                    # accounts, nodes, contents per area/state, uploads, dead, damaged, disk
+docker exec veyra-sync veyra-sync admin vault usage <username>         # one account's usage breakdown
+docker exec veyra-sync veyra-sync admin vault quota <username> 100GiB  # or 0 (none) / default
+docker exec veyra-sync veyra-sync admin vault gc [--now]               # run every job once (--now: dead files without the 7-day grace)
+docker exec veyra-sync veyra-sync admin vault scrub [--account X] [--sample N] [--rate 50000000]
+docker exec veyra-sync veyra-sync admin vault backup | backups | verify [file]
+docker exec veyra-sync veyra-sync admin vault reconcile [--fix]        # report; --fix deletes orphan files, repairs reference counts
+```
+
+`admin delete-account` (and `DELETE /v1/account`) also removes the account's Vault and Stash rows and files.
+Admin runs send no live events; clients see the changes at their next sync.
+
+**Restore of vault.db** (as Sync's): `docker exec veyra-sync veyra-sync admin vault verify /vault/backups/<file>` →
+`docker compose stop` → move `vault.db*` aside into `/mnt/data/veyra/vault/replaced-$(date +%s)/` → copy the
+snapshot to `/mnt/data/veyra/vault/vault.db` → `chown 65532:65532` + `chmod 600` → `docker compose up -d` →
+`docker exec veyra-sync veyra-sync admin vault reconcile --fix`. Files whose content was deleted after the
+snapshot (beyond the 7-day grace) show as damaged.
+
+### First deploy of 0.3.0 (owner's go-ahead; backup first)
+
+From the Veyra PC (repo root, `main` merged):
+
+```sh
+git archive --format=tar HEAD:server/veyra-sync | ssh root@192.168.100.98 \
+  'find /opt/veyra/sync -mindepth 1 -delete && tar -x -C /opt/veyra/sync'
+sh server/minipc/install-readmes.sh        # on-box READMEs (vault/stash rows and README.txt)
+```
+
+On the mini PC:
+
+```sh
+cd /opt/veyra/sync
+docker exec veyra-sync veyra-sync admin backup                    # sync.db snapshot before the update
+ls -la /mnt/data/veyra/vault /mnt/data/veyra/stash                # expect only README.txt in each
+chown -R 65532:65532 /mnt/data/veyra/vault /mnt/data/veyra/stash   # the container's non-root user
+chmod 700 /mnt/data/veyra/vault /mnt/data/veyra/stash
+docker buildx build --platform linux/amd64,linux/arm64 --build-arg VERSION=0.3.0 -t veyra-sync:0.3.0 .
+docker compose up -d
+docker compose ps && docker logs --tail 5 veyra-sync              # "vault ready" + "veyra-sync started" 0.3.0
+curl -s -H 'Accept: application/json' http://100.74.232.97:8788/v1/info   # "features":["vault"], "serverVersion":"0.3.0"
+docker exec veyra-sync veyra-sync admin vault stats
+```
+
+Then run `veyra-sync-client vault-smoke --server http://100.74.232.97:8788` (below; it registers and deletes a
+`veyratest-*` account; on the live server the expiry step is skipped because its minimum lifetime is 10 min)
+and `admin accounts` (only the owner's account). Rollback: put `veyra-sync:0.2.1` back in
+`docker-compose.yml` and `docker compose up -d` — 0.3.0 does not change `sync.db` (schema 2); the Vault folders
+are simply unused by 0.2.1.
+
+### Tested (0.3.0, 2026-11-27, mini PC)
+
+- `go test ./...` and `go test -race ./...` in `golang:1.27.4-alpine3.24`: all packages ok (Vault store unit
+  tests with injected crash points of §10.2/§10.3 and reconcile, concurrent CAS and chunk PUTs, quota/reserve
+  with a fake disk, GC, TTL, scrub of a flipped byte, account cleanup; integration tests on a real server with
+  two devices). Vectors: `vaultcrypto/testdata/vectors.json`, `verify_libsodium.py` against libsodium (PyNaCl,
+  Alpine 3.20): 190/190 checks.
+- `veyra-sync-client vault-smoke --perf-mb 1024` against a throwaway container of the 0.3.0 image (read-only root,
+  256 MB limit, temp folders under `/tmp`, `VEYRA_STASH_MIN_TTL=5`): PASS. 1 GiB upload 530–600 MB/s, download
+  with full verification 370–390 MB/s (client on the same box over the Tailscale address); from the Windows PC over
+  Tailscale 256 MiB at ~107 MB/s up and ~106 MB/s down. Server memory while streaming: at most 15 MB anonymous
+  (chunks are streamed through 256 KiB buffers; the rest is reclaimable page cache).
+- Admin commands, a container restart (reconcile clean) and `admin delete-account` (all Vault files removed) on
+  the throwaway container. Throwaway containers, images and folders were removed afterwards.
+
+To run the smoke test without Go on the PC: build the client in the golang container on the mini PC
+(`CGO_ENABLED=0 go build -o /tmp/<dir>/veyra-sync-client ./cmd/veyra-sync-client` in a scratch copy of
+`server/veyra-sync` + `proto/`) and run it with `docker run --rm --network host -v /tmp/<dir>:/b:ro alpine:3.20
+/b/veyra-sync-client vault-smoke --server http://100.74.232.97:8788`.
+
 ## TLS (decision D1)
 
 Today the server speaks plain HTTP inside the tailnet: WireGuard encrypts and authenticates every packet
@@ -186,15 +298,18 @@ cd server/veyra-sync
 go test ./...                       # unit + integration tests (real server on a loopback port)
 go run ./cmd/veyra-sync-client smoke --server http://100.74.232.97:8788 --setup-token <token>
 go run ./cmd/veyra-sync-client accounts --server http://100.74.232.97:8788   # throwaway veyratest-<random>, deleted at the end
-buf generate                        # after editing proto/veyra/sync/v1/*.proto (buf + protoc-gen-go)
+buf generate                        # after editing proto/veyra/{sync,vault}/v1/*.proto (buf + protoc-gen-go)
 go test ./synccrypto -run TestVectors -update   # only for an intentional protocol change
 python3 synccrypto/testdata/verify_libsodium.py synccrypto/testdata/vectors.json   # libsodium cross-check
 ```
 
 Layout: `cmd/veyra-sync` (server + admin CLI), `internal/store` (SQLite schema, migrations, CAS writes,
-compaction, backups), `internal/server` (HTTP API, auth, pairing, SSE, rate limits), `syncpb` (generated
-protobuf), `synccrypto` (reference client crypto + test vectors), `syncclient` (reference client),
-`cmd/veyra-sync-client` (smoke test), `integration` (end-to-end tests).
+compaction, backups), `internal/server` (HTTP API, auth, pairing, SSE, rate limits; `vault*.go`, `stash.go` for
+the Vault), `internal/vaultstore` (vault.db, blob store, durable writes, jobs, scrub, reconcile), `syncpb` and
+`syncpb/vaultpb` (generated protobuf), `synccrypto` / `vaultcrypto` (reference client crypto + test vectors),
+`syncclient` / `vaultclient` (reference clients), `cmd/veyra-sync-client` (smoke tests incl. `vault-smoke`),
+`integration` (end-to-end tests). Vault vectors: `go test ./vaultcrypto -run TestVectors -update`, cross-check
+`python3 vaultcrypto/testdata/verify_libsodium.py vaultcrypto/testdata/vectors.json`.
 
 Dependencies (B7 in `docs/NETWORK_ENDPOINTS.md`): `modernc.org/sqlite` (pure-Go SQLite, BSD-3),
 `google.golang.org/protobuf` (BSD-3), `golang.org/x/crypto` (BSD-3), `golang.org/x/text` (Unicode NFC of

@@ -1108,8 +1108,13 @@ type SendTab struct {
 	Title          string                 `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
 	SentMs         int64                  `protobuf:"varint,4,opt,name=sent_ms,json=sentMs,proto3" json:"sent_ms,omitempty"`
 	SenderDeviceId string                 `protobuf:"bytes,5,opt,name=sender_device_id,json=senderDeviceId,proto3" json:"sender_device_id,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The record's natural ID (16 random bytes, 32 lowercase hex characters), so the target can delete it.
+	MessageId string `protobuf:"bytes,6,opt,name=message_id,json=messageId,proto3" json:"message_id,omitempty"`
+	// The sync ID of the sender's profile ("" if not synced): the target opens the tab in its profile linked to
+	// the same account profile, else in its Default profile.
+	SenderProfile string `protobuf:"bytes,7,opt,name=sender_profile,json=senderProfile,proto3" json:"sender_profile,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SendTab) Reset() {
@@ -1173,6 +1178,20 @@ func (x *SendTab) GetSentMs() int64 {
 func (x *SendTab) GetSenderDeviceId() string {
 	if x != nil {
 		return x.SenderDeviceId
+	}
+	return ""
+}
+
+func (x *SendTab) GetMessageId() string {
+	if x != nil {
+		return x.MessageId
+	}
+	return ""
+}
+
+func (x *SendTab) GetSenderProfile() string {
+	if x != nil {
+		return x.SenderProfile
 	}
 	return ""
 }
@@ -1506,13 +1525,16 @@ const file_veyra_sync_v1_records_proto_rawDesc = "" +
 	"\aSetting\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x1d\n" +
 	"\n" +
-	"value_json\x18\x02 \x01(\tR\tvalueJson\"\x9e\x01\n" +
+	"value_json\x18\x02 \x01(\tR\tvalueJson\"\xe4\x01\n" +
 	"\aSendTab\x12(\n" +
 	"\x10target_device_id\x18\x01 \x01(\tR\x0etargetDeviceId\x12\x10\n" +
 	"\x03url\x18\x02 \x01(\tR\x03url\x12\x14\n" +
 	"\x05title\x18\x03 \x01(\tR\x05title\x12\x17\n" +
 	"\asent_ms\x18\x04 \x01(\x03R\x06sentMs\x12(\n" +
-	"\x10sender_device_id\x18\x05 \x01(\tR\x0esenderDeviceId\"\x85\x02\n" +
+	"\x10sender_device_id\x18\x05 \x01(\tR\x0esenderDeviceId\x12\x1d\n" +
+	"\n" +
+	"message_id\x18\x06 \x01(\tR\tmessageId\x12%\n" +
+	"\x0esender_profile\x18\a \x01(\tR\rsenderProfile\"\x85\x02\n" +
 	"\vSyncProfile\x12\x17\n" +
 	"\async_id\x18\x01 \x01(\tR\x06syncId\x12,\n" +
 	"\x04name\x18\x02 \x01(\v2\x18.veyra.sync.v1.LwwStringR\x04name\x12.\n" +

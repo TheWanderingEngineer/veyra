@@ -1,5 +1,6 @@
-Reserved: Veyra Stash, coming soon.
+Veyra Stash data (used by the veyra-sync container, 0.3.0 and newer, mounted as /stash).
 
-This folder is kept free for the Veyra Stash feature (stored by the veyra-sync server).
-Nothing uses it yet. Do not put other files here and do not delete it.
+Encrypted files of Stash items (content/) and their unfinished uploads (uploads/). The server deletes them
+by itself when their items expire (default after 24 hours). Do not edit or delete anything here by hand.
+Owner 65532:65532, mode 700.
 Overview: /opt/veyra/README.md and /mnt/data/veyra/README.md

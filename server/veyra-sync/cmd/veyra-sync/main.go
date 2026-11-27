@@ -26,6 +26,7 @@ import (
 
 	"github.com/TheWanderingEngineer/veyra/server/veyra-sync/internal/server"
 	"github.com/TheWanderingEngineer/veyra/server/veyra-sync/internal/store"
+	"github.com/TheWanderingEngineer/veyra/server/veyra-sync/internal/vaultstore"
 )
 
 // version is set at build time: -ldflags "-X main.version=..."
@@ -114,6 +115,15 @@ admin commands:
   backup [--dir path]                     write and verify a snapshot now
   backups                                 list snapshots
   verify [file]                           integrity check of the live database or a snapshot
+
+admin vault commands (Veyra Vault and Stash, docs/VAULT_SPEC.md §10.6):
+  vault stats                             accounts, nodes, contents per area/state, uploads, dead, damaged, disk
+  vault usage <username|account-id>       one account's usage breakdown
+  vault quota <username|account-id> <size|0|default>   per-account quota (0 = none)
+  vault gc [--now]                        run every job once (--now: dead contents without the 7-day grace)
+  vault scrub [--account X] [--sample N] [--rate B/s]  re-read contents and check every chunk hash
+  vault backup | backups | verify [file]  vault.db snapshot (content files are not copied)
+  vault reconcile [--fix]                 startup reconciliation on demand (report only unless --fix)
 `)
 }
 
@@ -207,6 +217,29 @@ func serve(s settings) error {
 	cfg.Registration = s.register
 	srv := server.New(cfg, st, log)
 
+	// Veyra Vault and Stash (docs/VAULT_SPEC.md §10): optional; if its folders are missing or not
+	// writable, Sync keeps working and the Vault routes answer 503 vault_unavailable.
+	vs, err := loadVaultSettings()
+	if err != nil {
+		return err
+	}
+	jobs, err := vs.jobs()
+	if err != nil {
+		return err
+	}
+	if vs.enabled {
+		v, err := openVault(vs, false)
+		if err != nil {
+			log.Error("vault unavailable", "err", err)
+		} else {
+			defer v.Close()
+			srv.AttachVault(v)
+			r := v.ReconcileReport
+			log.Info("vault ready", "schema", vaultstore.SchemaVersion(), "renamed", r.Renamed, "damaged", r.MarkedDamaged, "stray", r.StrayParts,
+				"orphans", r.Orphans, "bad_refs", r.BadRefs, "backup_at_utc", vs.backupAt)
+		}
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -236,6 +269,7 @@ func serve(s settings) error {
 	mctx, mcancel := context.WithCancel(ctx)
 	defer mcancel()
 	go srv.RunMaintenance(mctx, server.BackupConfig{Dir: s.backupDir, Keep: s.backupKeep, AtHour: hh, AtMinute: mm})
+	go srv.RunVaultJobs(mctx, jobs)
 
 	errc := make(chan error, 1)
 	go func() {

@@ -1,7 +1,9 @@
-# Veyra Sync server on the mini PC (README.md in this folder, ADR-0003).
+# Veyra Sync server on the mini PC (README.md in this folder, ADR-0003), with Veyra Vault and Stash
+# (docs/VAULT_SPEC.md §10, ADR-0013) since 0.3.0.
 # This folder is copied to /opt/veyra/sync (old path /opt/veyra-sync is a symlink to it); data lives on the
-# big disk in /mnt/data/veyra/sync (old path /mnt/data/veyra-sync is a symlink). Overview of the box:
-# /opt/veyra/README.md (repo: server/minipc/).
+# big disk in /mnt/data/veyra/sync (old path /mnt/data/veyra-sync is a symlink), Vault files in
+# /mnt/data/veyra/vault and /mnt/data/veyra/stash. Overview of the box: /opt/veyra/README.md (repo:
+# server/minipc/).
 #   cd /opt/veyra/sync && docker compose build && docker compose up -d
 # Reachable only on the Tailscale address (host network + bind to 100.74.232.97; nothing on the LAN or
 # the internet). The server retries the bind until Tailscale has brought the address up after a boot.
@@ -11,8 +13,8 @@ services:
     build:
       context: .
       args:
-        VERSION: "0.2.1"
-    image: veyra-sync:0.2.1
+        VERSION: "0.3.0"
+    image: veyra-sync:0.3.0
     container_name: veyra-sync
     restart: unless-stopped
     network_mode: host
@@ -23,8 +25,18 @@ services:
       VEYRA_SYNC_BACKUP_KEEP: "30"
       VEYRA_SYNC_LOG_LEVEL: info
       VEYRA_SYNC_REGISTRATION: open   # open | token | closed (SYNC_PROTOCOL 7.0); open = anyone on the tailnet
+      # Veyra Vault and Stash (README.md "Vault"). Both folders must be owned by 65532:65532, mode 700.
+      VEYRA_VAULT: "on"                   # on | off (off: the Vault routes answer 503, Sync is unchanged)
+      VEYRA_VAULT_DIR: /vault
+      VEYRA_STASH_DIR: /stash
+      VEYRA_VAULT_RESERVE: "50GiB"        # free space on /mnt/data the Vault never uses (other projects live there)
+      VEYRA_VAULT_ACCOUNT_QUOTA: "0"      # 0 = no per-account limit (per account: admin vault quota)
+      VEYRA_VAULT_BACKUP_AT: "03:40"      # UTC, daily vault.db snapshot into /vault/backups (content files are not copied)
+      VEYRA_VAULT_BACKUP_KEEP: "30"
     volumes:
       - /mnt/data/veyra/sync:/data
+      - /mnt/data/veyra/vault:/vault
+      - /mnt/data/veyra/stash:/stash
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -33,9 +45,9 @@ services:
     labels:
       com.veyra.project: veyra
       com.veyra.service: sync
-      com.veyra.description: "Veyra Sync server (end-to-end encrypted sync, accounts, devices, daily backups)"
+      com.veyra.description: "Veyra Sync server (end-to-end encrypted sync, accounts, devices, daily backups) + Veyra Vault and Stash"
       com.veyra.docs: /opt/veyra/README.md
-      com.veyra.data: /mnt/data/veyra/sync
+      com.veyra.data: /mnt/data/veyra/sync /mnt/data/veyra/vault /mnt/data/veyra/stash
     logging:
       driver: json-file
       options:

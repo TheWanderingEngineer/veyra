@@ -318,7 +318,9 @@ type ServerInfo struct {
 	ServerVersion    string                 `protobuf:"bytes,3,opt,name=server_version,json=serverVersion,proto3" json:"server_version,omitempty"`
 	Limits           *Limits                `protobuf:"bytes,4,opt,name=limits,proto3" json:"limits,omitempty"`
 	// Account registration (§7.0): "open", "token" (RegisterRequest.setup_token required) or "closed".
-	Registration  string `protobuf:"bytes,5,opt,name=registration,proto3" json:"registration,omitempty"`
+	Registration string `protobuf:"bytes,5,opt,name=registration,proto3" json:"registration,omitempty"`
+	// Optional server features (docs/VAULT_SPEC.md §6.1): "vault" when /v1/vault/* and /v1/stash/* are enabled.
+	Features      []string `protobuf:"bytes,6,rep,name=features,proto3" json:"features,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -386,6 +388,13 @@ func (x *ServerInfo) GetRegistration() string {
 		return x.Registration
 	}
 	return ""
+}
+
+func (x *ServerInfo) GetFeatures() []string {
+	if x != nil {
+		return x.Features
+	}
+	return nil
 }
 
 // What a device tells the server about itself at enrollment.
@@ -3127,14 +3136,15 @@ const file_veyra_sync_v1_api_proto_rawDesc = "" +
 	"\x13account_quota_bytes\x18\x06 \x01(\x04R\x11accountQuotaBytes\x127\n" +
 	"\x18access_token_ttl_seconds\x18\a \x01(\rR\x15accessTokenTtlSeconds\x122\n" +
 	"\x15account_quota_records\x18\b \x01(\x04R\x13accountQuotaRecords\x12'\n" +
-	"\x0fmax_collections\x18\t \x01(\rR\x0emaxCollections\"\xd0\x01\n" +
+	"\x0fmax_collections\x18\t \x01(\rR\x0emaxCollections\"\xec\x01\n" +
 	"\n" +
 	"ServerInfo\x12\x1b\n" +
 	"\tserver_id\x18\x01 \x01(\tR\bserverId\x12+\n" +
 	"\x11protocol_versions\x18\x02 \x03(\rR\x10protocolVersions\x12%\n" +
 	"\x0eserver_version\x18\x03 \x01(\tR\rserverVersion\x12-\n" +
 	"\x06limits\x18\x04 \x01(\v2\x15.veyra.sync.v1.LimitsR\x06limits\x12\"\n" +
-	"\fregistration\x18\x05 \x01(\tR\fregistration\"p\n" +
+	"\fregistration\x18\x05 \x01(\tR\fregistration\x12\x1a\n" +
+	"\bfeatures\x18\x06 \x03(\tR\bfeatures\"p\n" +
 	"\n" +
 	"DeviceInfo\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1a\n" +

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/TheWanderingEngineer/veyra/server/veyra-sync/internal/store"
+	"github.com/TheWanderingEngineer/veyra/server/veyra-sync/internal/vaultstore"
 )
 
 // Config holds the protocol limits and timings (SYNC_PROTOCOL §11). Defaults() gives production values.
@@ -49,45 +50,54 @@ type Config struct {
 	StreamsPerDevice   int
 	PingInterval       time.Duration
 	CompactEvery       time.Duration
-	Now                func() time.Time
+	// Vault and Stash (docs/VAULT_SPEC.md §6.1).
+	MaxNodeOps              int           // ops per nodes/batch
+	ChunkTimeout            time.Duration // read/write deadline of chunk PUT/GET
+	ChunkTransfersPerDevice int           // concurrent chunk PUT/GET per device (429 above)
+	ChunkWritesTotal        int           // concurrent chunk writes server-wide (others wait)
+	Now                     func() time.Time
 }
 
 func Defaults() Config {
 	return Config{
-		Version:            "dev",
-		AccessTokenTTL:     time.Hour,
-		ChallengeTTL:       60 * time.Second,
-		PairingTTL:         10 * time.Minute,
-		MaxRequestBytes:    8 << 20,
-		MaxBatchOps:        500,
-		MaxRecordBytes:     256 << 10,
-		DefaultPage:        500,
-		MaxPage:            1000,
-		MaxCollections:     256,
-		QuotaBytes:         2 << 30,
-		QuotaRecords:       1_000_000,
-		TombstoneRetention: 120 * 24 * time.Hour,
-		OpRetention:        30 * 24 * time.Hour,
-		DeviceRate:         50,
-		DeviceBurst:        200,
-		AnonPerMinute:      60,
-		AnonBurst:          30,
-		AuthFreeFailures:   5,
-		AuthMaxLockout:     15 * time.Minute,
-		JoinFailPerAddr:    10,
-		JoinFailTotal:      50,
-		JoinFailWindow:     10 * time.Minute,
-		Registration:       RegistrationOpen,
-		LoginFailPerUser:   10,
-		LoginFailPerAddr:   30,
-		LoginFailWindow:    15 * time.Minute,
-		RegisterPerAddr:    10,
-		RegisterWindow:     time.Hour,
-		PairingsPerAccount: 3,
-		StreamsPerDevice:   4,
-		PingInterval:       25 * time.Second,
-		CompactEvery:       6 * time.Hour,
-		Now:                time.Now,
+		Version:                 "dev",
+		AccessTokenTTL:          time.Hour,
+		ChallengeTTL:            60 * time.Second,
+		PairingTTL:              10 * time.Minute,
+		MaxRequestBytes:         8 << 20,
+		MaxBatchOps:             500,
+		MaxRecordBytes:          256 << 10,
+		DefaultPage:             500,
+		MaxPage:                 1000,
+		MaxCollections:          256,
+		QuotaBytes:              2 << 30,
+		QuotaRecords:            1_000_000,
+		TombstoneRetention:      120 * 24 * time.Hour,
+		OpRetention:             30 * 24 * time.Hour,
+		DeviceRate:              50,
+		DeviceBurst:             200,
+		AnonPerMinute:           60,
+		AnonBurst:               30,
+		AuthFreeFailures:        5,
+		AuthMaxLockout:          15 * time.Minute,
+		JoinFailPerAddr:         10,
+		JoinFailTotal:           50,
+		JoinFailWindow:          10 * time.Minute,
+		Registration:            RegistrationOpen,
+		LoginFailPerUser:        10,
+		LoginFailPerAddr:        30,
+		LoginFailWindow:         15 * time.Minute,
+		RegisterPerAddr:         10,
+		RegisterWindow:          time.Hour,
+		PairingsPerAccount:      3,
+		StreamsPerDevice:        4,
+		PingInterval:            25 * time.Second,
+		CompactEvery:            6 * time.Hour,
+		MaxNodeOps:              200,
+		ChunkTimeout:            10 * time.Minute,
+		ChunkTransfersPerDevice: 6,
+		ChunkWritesTotal:        32,
+		Now:                     time.Now,
 	}
 }
 
@@ -113,6 +123,12 @@ type Server struct {
 	touchMu   sync.Mutex
 	lastTouch map[string]time.Time
 
+	vault       *vaultstore.Store // nil = Vault off (routes answer 503)
+	chunks      chunkSlots
+	chunkWrites chan struct{}
+	relocKick   chan struct{}
+	cleanupKick chan struct{}
+
 	shutdown     chan struct{}
 	shutdownOnce sync.Once
 }
@@ -122,23 +138,26 @@ func New(cfg Config, st *store.Store, log *slog.Logger) *Server {
 		cfg.Now = time.Now
 	}
 	s := &Server{
-		cfg:        cfg,
-		store:      st,
-		log:        log,
-		hub:        newHub(),
-		pairings:   newPairings(cfg.Now),
-		chals:      newChallenges(cfg.Now),
-		deviceRate: newBucketLimiter(cfg.DeviceRate, cfg.DeviceBurst, cfg.Now),
-		anonRate:   newBucketLimiter(cfg.AnonPerMinute/60, cfg.AnonBurst, cfg.Now),
-		authLock:   newLockout(cfg.AuthFreeFailures, cfg.AuthMaxLockout, cfg.Now),
-		joinAddr:   newWindowCounter(cfg.JoinFailPerAddr, cfg.JoinFailWindow, cfg.Now),
-		joinTotal:  newWindowCounter(cfg.JoinFailTotal, cfg.JoinFailWindow, cfg.Now),
-		loginUser:  newWindowCounter(cfg.LoginFailPerUser, cfg.LoginFailWindow, cfg.Now),
-		loginAddr:  newWindowCounter(cfg.LoginFailPerAddr, cfg.LoginFailWindow, cfg.Now),
-		regAddr:    newWindowCounter(cfg.RegisterPerAddr, cfg.RegisterWindow, cfg.Now),
-		dummyPub:   newDummyPub(),
-		lastTouch:  map[string]time.Time{},
-		shutdown:   make(chan struct{}),
+		cfg:         cfg,
+		store:       st,
+		log:         log,
+		hub:         newHub(),
+		pairings:    newPairings(cfg.Now),
+		chals:       newChallenges(cfg.Now),
+		deviceRate:  newBucketLimiter(cfg.DeviceRate, cfg.DeviceBurst, cfg.Now),
+		anonRate:    newBucketLimiter(cfg.AnonPerMinute/60, cfg.AnonBurst, cfg.Now),
+		authLock:    newLockout(cfg.AuthFreeFailures, cfg.AuthMaxLockout, cfg.Now),
+		joinAddr:    newWindowCounter(cfg.JoinFailPerAddr, cfg.JoinFailWindow, cfg.Now),
+		joinTotal:   newWindowCounter(cfg.JoinFailTotal, cfg.JoinFailWindow, cfg.Now),
+		loginUser:   newWindowCounter(cfg.LoginFailPerUser, cfg.LoginFailWindow, cfg.Now),
+		loginAddr:   newWindowCounter(cfg.LoginFailPerAddr, cfg.LoginFailWindow, cfg.Now),
+		regAddr:     newWindowCounter(cfg.RegisterPerAddr, cfg.RegisterWindow, cfg.Now),
+		dummyPub:    newDummyPub(),
+		lastTouch:   map[string]time.Time{},
+		shutdown:    make(chan struct{}),
+		relocKick:   make(chan struct{}, 1),
+		cleanupKick: make(chan struct{}, 1),
+		chunkWrites: make(chan struct{}, max(1, cfg.ChunkWritesTotal)),
 	}
 	return s
 }
@@ -186,6 +205,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /v1/collections/{c}/batch", auth(s.handleBatch))
 	mux.Handle("DELETE /v1/collections/{c}", auth(s.handleResetCollection))
 	mux.Handle("GET /v1/events", auth(s.handleEvents))
+	s.vaultRoutes(mux)
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { writeErr(w, r, errNotFound) })
 	return s.logged(s.protocolCheck(mux))

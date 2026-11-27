@@ -34,6 +34,8 @@ message ServerInfo {
   Limits limits = 4;
   // Account registration (§7.0): "open", "token" (RegisterRequest.setup_token required) or "closed".
   string registration = 5;
+  // Optional server features (docs/VAULT_SPEC.md §6.1): "vault" when /v1/vault/* and /v1/stash/* are enabled.
+  repeated string features = 6;
 }
 
 // What a device tells the server about itself at enrollment.
