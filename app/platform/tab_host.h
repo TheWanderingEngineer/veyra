@@ -55,6 +55,11 @@ void SetTabWindowVisible(CefWindowHandle browser_window,
 // True if the tab browser's window is currently shown (tests/diagnostics).
 bool IsTabWindowVisible(CefWindowHandle browser_window);
 
+// True if the tab browser's window is shown and no other shown window of
+// its container lies above it: the tab the user sees (tests: a tab opened in
+// the background never is, not even for a moment).
+bool IsTabWindowOnTop(CefWindowHandle browser_window);
+
 // Size of a tab browser's window in pixels (tests/diagnostics).
 CefSize TabWindowSize(CefWindowHandle browser_window);
 

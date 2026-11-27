@@ -177,6 +177,34 @@ class FixtureHandler : public CefServerHandler {
           "(performance.timeOrigin+performance.now()).toFixed(2)+' "
           "'+location.search));});</script></body></html>";
       headers.insert({"Cache-Control", "no-store"});
+    } else if (path == "/bg/opener" || path == "/bg/target") {
+      // Background-open check (tabs_selftest "bgopen"): the page keeps a log
+      // of its visibility ("v"/"h"), focus ("f", also at the start) and blur
+      // ("b") in its title, "<name> <events>", so the browser process sees
+      // every change.
+      const bool opener = path == "/bg/opener";
+      const std::string name = opener ? std::string("Opener") : "Target-" + HtmlEscape(arg("i"));
+      body = "<!doctype html><html><head><meta charset=utf-8><title>" + name +
+             "</title></head><body style=\"margin:0;font:16px sans-serif\">";
+      if (opener) {
+        // Big links at known places (CSS pixels): y 0-50, 50-100, ...
+        for (const char* i : {"mid", "ctrl", "blank", "cshift", "menu"}) {
+          body += std::string("<a href=\"/bg/target?i=") + i + "\"" +
+                  (std::string(i) == "blank" ? " target=_blank" : "") +
+                  " style=\"display:block;height:50px;width:400px\">" + i + "</a>";
+        }
+        body += "<input id=inp style=\"width:300px\">";
+      } else {
+        body += "<h1>" + name + "</h1>";
+      }
+      body +=
+          "<script>const N=document.title;"
+          "let L=document.visibilityState[0]+(document.hasFocus()?'f':'');"
+          "const S=()=>document.title=N+' '+L;"
+          "document.addEventListener('visibilitychange',()=>{L+=document.visibilityState[0];S()});"
+          "addEventListener('focus',()=>{L+='f';S()});addEventListener('blur',()=>{L+='b';S()});"
+          "S();</script></body></html>";
+      headers.insert({"Cache-Control", "no-store"});
     } else if (path.rfind("/corpus/", 0) == 0) {
       const std::string n = HtmlEscape(path.substr(8));
       body = "<!doctype html><html><head><meta charset=utf-8><title>Corpus " + n +

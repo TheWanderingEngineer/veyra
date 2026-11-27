@@ -21,6 +21,9 @@
   a page playing silent audio after a click (DevTools Input event into the tab, not OS input) shows it, clicking it
   mutes and unmutes without switching tabs (also as a pinned tile), and it goes 2 s after a pause and when the page is
   left. Test pages are data: URLs (no network); the audio is a generated silent WAV (nothing is heard).
+  Last, on a third fresh profile, the "bgopen" phase opens links in the background (middle click, Ctrl+click, context
+  menu, a synced tab's background open; pages from the loopback fixture server) and samples every ~5 ms that the new
+  tab is never shown, activated or focused; target=_blank and Ctrl+Shift+click still switch to it.
 
 .EXAMPLE
   ./tests/tabs/tabs_e2e.ps1 -ExePath out\win-x64-dev\app\Release\veyra.exe
@@ -94,6 +97,28 @@ if ($allOk) {
   Write-Host ("Phase ui: {0}" -f $(if ($ok) { 'PASS' } else { 'FAIL' }))
   if (-not $ok) { $allOk = $false }
   if (-not $KeepProfile) { [void](Remove-VeyraTempDir $uiRoot) }
+}
+
+# Background opens (own fresh profile, loopback fixture pages): middle click, Ctrl+click, the context menu's "Open link
+# in new tab" and a synced tab's background open never show, activate or focus the new tab, not even for a moment
+# (sampled every ~5 ms); target=_blank and Ctrl+Shift+click still switch to the new tab.
+if ($allOk) {
+  $bgRoot = if ($WorkDir) { Join-Path $WorkDir ('tabs-bg-' + [guid]::NewGuid().ToString('N').Substring(0, 8)) } else { New-VeyraTempDir -Prefix 'tabsbg' }
+  New-Item -ItemType Directory -Path $bgRoot -Force | Out-Null
+  $launch = Start-VeyraIsolated -ExePath $exe -ProfileRoot $bgRoot -ExtraArgs @('--veyra-tabs-test=bgopen', '--veyra-test-fixtures', '--disable-backgrounding-occluded-windows')
+  $timedOut = -not $launch.Process.WaitForExit($TimeoutSec * 1000)
+  if ($timedOut) { [void](Stop-VeyraIsolated -Launch $launch) }
+  $bgLog = Join-Path $bgRoot 'veyra_debug.log'
+  $lines = @()
+  if (Test-Path -LiteralPath $bgLog) {
+    $lines = @(Get-Content -LiteralPath $bgLog | Where-Object { $_ -match 'TABSTEST ' } |
+        ForEach-Object { $_.Substring($_.IndexOf('TABSTEST ')) })
+  }
+  $lines | ForEach-Object { Write-Host "  $_" }
+  $ok = (-not $timedOut) -and $launch.Process.ExitCode -eq 0 -and [bool]($lines | Where-Object { $_ -eq 'TABSTEST RESULT PASS' })
+  Write-Host ("Phase bgopen: {0}" -f $(if ($ok) { 'PASS' } else { 'FAIL' }))
+  if (-not $ok) { $allOk = $false }
+  if (-not $KeepProfile) { [void](Remove-VeyraTempDir $bgRoot) }
 }
 
 Write-Host ("Tabs end-to-end check: " + $(if ($allOk) { 'PASS' } else { 'FAIL' }))

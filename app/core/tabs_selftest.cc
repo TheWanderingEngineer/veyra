@@ -28,6 +28,12 @@
 //            speaker, which mutes and unmutes it (also as a pinned tile)
 //            without switching tabs, and goes away 2 s after a pause and
 //            when the page is left.
+//   bgopen   (own fresh profile, --veyra-test-fixtures) links opened in the
+//            background (middle click, Ctrl+click, context menu "Open link
+//            in new tab", a synced tab's background open) never show,
+//            activate or focus the new tab, not even for a moment (sampled
+//            every ~5 ms); the sidebar's active marker stays; target=_blank
+//            and Ctrl+Shift+click switch to the new tab (TAB-001).
 //   demo[-dark]  a sidebar with pinned tabs and colored groups for
 //            screenshots; quits after 25 s.
 //
@@ -37,16 +43,22 @@
 // Covers: TAB-001, TAB-002, TAB-004, TAB-005, TAB-006, TAB-014, PIN-001,
 // PIN-002, GRP-001, GRP-002, GRP-003, MEM-006, TST-001
 
+#include <chrono>
+#include <cstdint>
 #include <string>
 
+#include "app/core/basics_selftest.h"
 #include "app/core/internal_pages.h"
 #include "app/core/profile_hub.h"
+#include "app/core/test_fixtures.h"
 #include "app/core/ui_scheme.h"
 #include "app/core/veyra_app.h"
 #include "app/core/veyra_window.h"
+#include "app/platform/tab_host.h"
 #include "app/services/prefs/prefs.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
+#include "include/cef_command_ids.h"
 #include "include/cef_command_line.h"
 #include "include/cef_string_visitor.h"
 #include "include/wrapper/cef_closure_task.h"
@@ -76,7 +88,23 @@ struct TabsTestState {
   int e_loads = 0;
   int p = 0, q = 0;  // Tabs in the second window.
   int clicks = 0;    // Clicks into the audio page (ui).
+  // bgopen: the opener tab, what it looked like before an open, the samples.
+  int tries = 0;
+  int opener = 0;
+  std::string opener_title;
+  size_t tabs_before = 0;
+  int64_t sample_until_ms = 0;
+  int after_sampling = 0;
+  int samples = 0;
+  int violations = 0;
+  std::string first_violation;
 };
+
+int64_t SteadyMs() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
 
 TabsTestState& TabsTest() {
   static TabsTestState state;
@@ -161,6 +189,29 @@ class TabsTestStickyVisitor : public CefStringVisitor {
   const std::string name_;
   const std::string expected_;
   IMPLEMENT_REFCOUNTING(TabsTestStickyVisitor);
+};
+
+// Checks an attribute a script left on the sidebar's <html data-test-<attr>>
+// against |expected| (bgopen: the history of the active row marker).
+class TabsTestAttrVisitor : public CefStringVisitor {
+ public:
+  TabsTestAttrVisitor(std::string name, std::string attr, std::string expected)
+      : name_(std::move(name)), attr_(std::move(attr)), expected_(std::move(expected)) {}
+  void Visit(const CefString& source) override {
+    const std::string html = source.ToString();
+    const std::string key = "data-test-" + attr_ + "=\"";
+    const size_t at = html.find(key);
+    const size_t end = at == std::string::npos ? at : html.find('"', at + key.size());
+    const std::string found = end == std::string::npos ? "<unset>"
+                                                       : html.substr(at + key.size(), end - at - key.size());
+    Check(name_.c_str(), found == expected_, found + " (want " + expected_ + ")");
+  }
+
+ private:
+  const std::string name_;
+  const std::string attr_;
+  const std::string expected_;
+  IMPLEMENT_REFCOUNTING(TabsTestAttrVisitor);
 };
 
 // A page with silent audio (a generated 1 s WAV, looped: "audible" by the
@@ -912,6 +963,207 @@ void VeyraWindow::RunTabsTestStep(int step) {
         if (ui_browser_) ui_browser_->GetMainFrame()->GetSource(new TabsTestErrorVisitor());
         next(18, 500);
         return;
+      default:
+        finish();
+        return;
+    }
+  }
+
+  // --------------------------------------------------------------- bgopen
+  // Links opened in the background (middle click, Ctrl+click, the context
+  // menu's "Open link in new tab", a synced tab's Ctrl/middle click) never
+  // show, activate or focus the new tab, not even for a moment; foreground
+  // opens (target=_blank, Ctrl+Shift+click) switch to it. Every ~5 ms for
+  // 2 s after each background open: the opener is the active tab and the top
+  // shown window of the tab area, no other tab is. The pages log their own
+  // visibility and focus in their titles (test_fixtures /bg/*); the sidebar's
+  // active row marker history goes on <html data-test-act>.
+  if (t.phase == "bgopen") {
+    Tab* opener = FindTabById(t.opener);
+    CefRefPtr<CefBrowser> page = opener ? opener->browser : nullptr;
+    const std::string base = test_fixtures::BaseUrl();
+    // A click into the opener (CEF input to the tab, as a real click arrives
+    // in the renderer); CDP modifiers: Ctrl 2, Shift 8.
+    auto click = [&page](int y, const char* button, int modifiers) {
+      for (const char* type : {"mouseMoved", "mousePressed", "mouseReleased"}) {
+        CefRefPtr<CefDictionaryValue> p = CefDictionaryValue::Create();
+        p->SetString("type", type);
+        p->SetInt("x", 40);
+        p->SetInt("y", y);
+        p->SetInt("modifiers", modifiers);
+        if (std::string(type) != "mouseMoved") {
+          const std::string b = button;
+          p->SetString("button", b);
+          p->SetInt("buttons", std::string(type) == "mouseReleased" ? 0
+                               : b == "middle"                      ? 4
+                               : b == "right"                       ? 2
+                                                                    : 1);
+          p->SetInt("clickCount", 1);
+        }
+        if (page) page->GetHost()->ExecuteDevToolsMethod(0, "Input.dispatchMouseEvent", p);
+      }
+    };
+    auto tab_with = [this](const std::string& kind) -> Tab* {
+      const std::string suffix = "/bg/target?i=" + kind;
+      for (const auto& tab : tabs_) {
+        const std::string& url = tab->url;
+        if (url.size() >= suffix.size() &&
+            url.compare(url.size() - suffix.size(), suffix.size(), suffix) == 0) {
+          return tab.get();
+        }
+      }
+      return nullptr;
+    };
+    // Before each open: what the opener looked like, how many tabs there were.
+    auto prepare = [&t, &title_of, this]() {
+      t.opener_title = title_of(this, t.opener);
+      t.tabs_before = tabs_.size();
+    };
+    auto start_sampling = [&t, &next](int after) {
+      t.samples = t.violations = 0;
+      t.first_violation.clear();
+      t.sample_until_ms = SteadyMs() + 2000;
+      t.after_sampling = after;
+      next(100, 0);
+    };
+    auto check_background = [&t, &tab_with, &title_of, this](const std::string& kind) {
+      Tab* tab = tab_with(kind);
+      const std::string name = "bg-" + kind;
+      Check((name + "-opened").c_str(), tab && tabs_.size() == t.tabs_before + 1,
+            std::to_string(tabs_.size()) + " tabs");
+      Check((name + "-never-shown-or-active").c_str(), t.samples > 50 && t.violations == 0,
+            std::to_string(t.violations) + " of " + std::to_string(t.samples) + " samples " +
+                t.first_violation);
+      // "h": hidden from the start; no "v" (shown) or "f" (focused).
+      Check((name + "-page-hidden-unfocused").c_str(), tab && tab->title == "Target-" + kind + " h",
+            tab ? tab->title : "<none>");
+      // No "h": the opener stayed visible. (Its "f"/"b" also follow the
+      // window's activation, which other apps can change: not checked.)
+      const std::string now = title_of(this, t.opener);
+      Check((name + "-opener-stayed-visible").c_str(),
+            now.rfind(t.opener_title, 0) == 0 && now.find('h', t.opener_title.size()) == std::string::npos,
+            t.opener_title + " -> " + now);
+    };
+    switch (step) {
+      case 0:
+        if (base.empty()) {
+          if (++t.tries > 50) {
+            Check("fixture-server", false);
+            return finish();
+          }
+          return next(0, 200);
+        }
+        if (window_) window_->Activate();
+        t.opener = active_tab_id_;
+        if (Tab* first = ActiveTab(); first && first->browser) {
+          first->url = base + "/bg/opener";
+          first->browser->GetMainFrame()->LoadURL(first->url);
+        }
+        next(1, 3000);
+        return;
+      case 1:
+        Check("bg-opener-loaded", title_of(this, t.opener).rfind("Opener ", 0) == 0,
+              title_of(this, t.opener));
+        if (ui_browser_) {
+          ui_browser_->GetMainFrame()->ExecuteJavaScript(
+              "{const r=()=>{const a=[...document.querySelectorAll('.tab.active[data-key]')]"
+              ".map(e=>e.dataset.key).join('+'),d=document.documentElement.dataset,"
+              "h=d.testAct?d.testAct.split(' '):[];if(h[h.length-1]!==a){h.push(a);d.testAct=h.join(' ')}};"
+              "r();new MutationObserver(r).observe(document.body,{subtree:true,childList:true,"
+              "attributes:true,attributeFilter:['class']});}",
+              "veyra://ui/", 0);
+        }
+        // The keys are in the opener's text field.
+        if (page) page->GetMainFrame()->ExecuteJavaScript("document.getElementById('inp').focus()", "", 0);
+        next(2, 800);
+        return;
+      case 2:
+        prepare();
+        click(25, "middle", 0);
+        start_sampling(3);
+        return;
+      case 3:
+        check_background("mid");
+        prepare();
+        click(75, "left", 2);
+        start_sampling(4);
+        return;
+      case 4:
+        check_background("ctrl");
+        // The page's context menu, "Open link in new tab" picked at once.
+        BasicsTest().active = true;
+        BasicsTest().menu_command = IDC_CONTENT_CONTEXT_OPENLINKNEWTAB;
+        prepare();
+        click(225, "right", 0);
+        start_sampling(5);
+        return;
+      case 5:
+        BasicsTest().active = false;
+        BasicsTest().menu_command = -1;
+        check_background("menu");
+        // What a synced tab's Ctrl/middle click (synctabs) and other features ask for.
+        prepare();
+        profile_->host().OpenUrl(base + "/bg/target?i=synced", OpenDisposition::kBackgroundTab);
+        start_sampling(6);
+        return;
+      case 6:
+        check_background("synced");
+        if (ui_browser_) {
+          ui_browser_->GetMainFrame()->GetSource(new TabsTestAttrVisitor(
+              "bg-sidebar-marker-stayed", "act", "t" + std::to_string(t.opener)));
+        }
+        click(125, "left", 0);  // target=_blank: a foreground tab.
+        next(7, 2000);
+        return;
+      case 7:
+      case 9: {
+        const std::string kind = step == 7 ? "blank" : "cshift";
+        Tab* tab = tab_with(kind);
+        Check(("fg-" + kind + "-activated").c_str(),
+              tab && tab->id == active_tab_id_ && tab->browser &&
+                  platform::IsTabWindowOnTop(tab->browser->GetHost()->GetWindowHandle()) &&
+                  tab->title.rfind("Target-" + kind + " v", 0) == 0,
+              tab ? tab->title : "<none>");
+        if (step == 9) {
+          // A tab opened in the background shows normally once activated.
+          if (Tab* mid = tab_with("mid")) ActivateTab(mid->id);
+          next(10, 1000);
+          return;
+        }
+        ActivateTab(t.opener);
+        next(8, 1000);
+        return;
+      }
+      case 10: {
+        Tab* mid = tab_with("mid");
+        Check("bg-mid-shows-when-activated",
+              mid && mid->id == active_tab_id_ && mid->browser &&
+                  platform::IsTabWindowOnTop(mid->browser->GetHost()->GetWindowHandle()) &&
+                  mid->title.rfind("Target-mid hv", 0) == 0,
+              mid ? mid->title : "<none>");
+        finish();
+        return;
+      }
+      case 8:
+        click(175, "left", 2 | 8);  // Ctrl+Shift+click: a foreground tab.
+        next(9, 2000);
+        return;
+      case 100: {
+        ++t.samples;
+        auto violation = [&t](const std::string& what) {
+          if (t.violations++ == 0) t.first_violation = what;
+        };
+        if (active_tab_id_ != t.opener) violation("active tab " + std::to_string(active_tab_id_));
+        for (const auto& tab : tabs_) {
+          if (!tab->browser || tab->closing) continue;
+          const bool top = platform::IsTabWindowOnTop(tab->browser->GetHost()->GetWindowHandle());
+          if (tab->id == t.opener && !top) violation("opener covered");
+          if (tab->id != t.opener && top) violation("shown: " + tab->title);
+        }
+        if (SteadyMs() < t.sample_until_ms) return next(100, 5);
+        next(t.after_sampling, 0);
+        return;
+      }
       default:
         finish();
         return;
