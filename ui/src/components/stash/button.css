@@ -1,0 +1,50 @@
+/* The footer's Stash button (control.ts, a lazy chunk with this stylesheet): the count badge and the drop highlight. */
+.stash-btn {
+  position: relative;
+}
+/* The count (data-n; the accessible name carries it too). */
+.stash-btn::after {
+  content: attr(data-n);
+  position: absolute;
+  top: 0;
+  right: -2px;
+  box-sizing: border-box;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg);
+  color: var(--accent-text);
+  font-size: 9px;
+  font-weight: var(--weight-semibold);
+  line-height: 15px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.stash-btn:not([data-n])::after,
+.stash-btn[data-n='']::after {
+  display: none;
+}
+:root[data-rail] .stash-btn::after {
+  top: 1px;
+  right: 3px;
+}
+/* A drag over the button: it takes the drop. */
+.stash-btn.over {
+  background: var(--tab-active);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+@media (forced-colors: active) {
+  .stash-btn::after {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    box-shadow: none;
+  }
+  .stash-btn.over {
+    outline: 2px solid Highlight;
+  }
+}

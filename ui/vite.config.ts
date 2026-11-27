@@ -1,6 +1,6 @@
 import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { defineConfig, type Plugin } from 'vite';
+import { build, defineConfig, type Plugin } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 
 /** Strict CSP for the sidebar page (requirements ARC-004/ARC-005). Injected into the built index.html only. */
@@ -16,6 +16,17 @@ export const CSP = [
   // veyra:// scheme handler sends the full policy, including
   // "frame-ancestors 'none'", as an HTTP response header (app/core/ui_scheme.cc).
 ].join('; ');
+
+/**
+ * The CSP of one page (VAULT_SPEC §11.9; must match the per-host header of app/core/ui_scheme.cc): the strict one,
+ * plus veyra://vault-file (thumbnails, viewers; built by the browser, served without a bridge) as an image and media
+ * source for veyra://vault/, and as an image source for the sidebar (Stash thumbnails). Every other page: CSP.
+ */
+export function cspFor(page: string): string {
+  if (page === 'vault') return CSP.replace("img-src 'self' data:", "img-src 'self' data: veyra://vault-file; media-src veyra://vault-file");
+  if (page === 'index') return CSP.replace("img-src 'self' data:", "img-src 'self' data: veyra://vault-file");
+  return CSP;
+}
 
 /** Size budgets per page (uncompressed, minified): what one page loads, shared chunks included. */
 const BUDGET = { js: 70 * 1024, css: 20 * 1024 };
@@ -41,6 +52,11 @@ const budgetFor = (page: string) =>
  * build Rollup puts the Svelte runtime into one chunk for every page, so the sidebar would load runtime code
  * (and page helpers such as page-bridge.ts) that only the internal pages use. Built alone, it is tree-shaken to
  * what it needs (about 5 KB less JS). The pages are never loaded together, so they lose no shared caching.
+ *
+ * veyra://vault/ (VAULT_SPEC §12.7) is built on its own too, for the same reason in the other direction: its grid,
+ * menus and dialogs use Svelte runtime parts no other page needs, which in the shared build would grow every
+ * page's runtime chunk (about 1 KB each). The pages build starts it when it is done (plugin veyra-vault-build), so
+ * `npm run build` stays two commands; `vite build --mode vault` builds it alone.
  */
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const ALL_PAGES = Object.fromEntries(
@@ -48,10 +64,25 @@ const ALL_PAGES = Object.fromEntries(
     .filter((f) => f.endsWith('.html'))
     .map((f) => [f.slice(0, -5), `${ROOT}${f}`]),
 );
+const OWN_BUILD: Record<string, string> = { sidebar: 'index', vault: 'vault' };
 const pagesFor = (mode: string) =>
   mode === 'sidebar'
     ? { index: ALL_PAGES.index! }
-    : Object.fromEntries(Object.entries(ALL_PAGES).filter(([name]) => name !== 'index'));
+    : mode === 'vault'
+      ? { vault: ALL_PAGES.vault! }
+      : Object.fromEntries(Object.entries(ALL_PAGES).filter(([name]) => !Object.values(OWN_BUILD).includes(name)));
+
+/** After the shared pages build: the vault page's own build, adding to dist/. */
+function vaultBuild(mode: string): Plugin {
+  return {
+    name: 'veyra-vault-build',
+    apply: 'build',
+    async closeBundle() {
+      if (OWN_BUILD[mode]) return;
+      await build({ configFile: fileURLToPath(import.meta.url), mode: 'vault', logLevel: 'warn' });
+    },
+  };
+}
 
 function cspMeta(): Plugin {
   return {
@@ -59,12 +90,12 @@ function cspMeta(): Plugin {
     apply: 'build',
     transformIndexHtml: {
       order: 'post',
-      handler: (html) => ({
+      handler: (html, ctx) => ({
         html,
         tags: [
           {
             tag: 'meta',
-            attrs: { 'http-equiv': 'Content-Security-Policy', content: CSP },
+            attrs: { 'http-equiv': 'Content-Security-Policy', content: cspFor(ctx.path.replace(/^.*\//, '').replace(/\.html$/, '')) },
             injectTo: 'head-prepend',
           },
         ],
@@ -128,11 +159,11 @@ function guard(): Plugin {
 export default defineConfig(({ mode }) => ({
   // Relative asset URLs so the bundle can be served from veyra://ui/ (or any directory).
   base: './',
-  plugins: [svelte(), cspMeta(), guard()],
+  plugins: [svelte(), cspMeta(), guard(), vaultBuild(mode)],
   build: {
     outDir: 'dist',
-    // The sidebar build runs second and adds to dist/.
-    emptyOutDir: mode !== 'sidebar',
+    // The sidebar and vault builds run after the pages build and add to dist/.
+    emptyOutDir: !OWN_BUILD[mode],
     target: 'chrome120',
     // One stylesheet per page, linked from its HTML; nothing is injected at runtime.
     cssCodeSplit: true,

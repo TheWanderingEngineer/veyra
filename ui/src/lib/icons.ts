@@ -19,6 +19,8 @@ export const ICONS = {
   volume: ['M3.5 10v4a1 1 0 0 0 1 1h2.5l4.2 3.5a.8.8 0 0 0 1.3-.6V6.1a.8.8 0 0 0-1.3-.6L7 9H4.5a1 1 0 0 0-1 1z', 'M15.5 9a4.2 4.2 0 0 1 0 6', 'M18.5 6.5a7.8 7.8 0 0 1 0 11'],
   muted: ['M3.5 10v4a1 1 0 0 0 1 1h2.5l4.2 3.5a.8.8 0 0 0 1.3-.6V6.1a.8.8 0 0 0-1.3-.6L7 9H4.5a1 1 0 0 0-1 1z', 'M16 9.5l5 5', 'M21 9.5l-5 5'],
   chevron: ['M9 6l6 6-6 6'],
+  // Stash (STH-*, VAULT_SPEC §12.4): a tray with an arrow into it.
+  stash: ['M4 13.5V19h16v-5.5h-4.5l-1.2 2H9.7l-1.2-2zM12 4v8M8.5 8.5 12 12l3.5-3.5'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type IconName = keyof typeof ICONS;
