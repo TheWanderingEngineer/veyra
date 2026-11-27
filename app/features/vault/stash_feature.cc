@@ -34,7 +34,7 @@ class StashFeature : public VaultFeatureBase {
     if (!host_ || active.is_private) return true;
     CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
     d->SetInt("windowId", active.window_id);
-    host_->Broadcast("stash.show", d);
+    host_->SendToWindow(active.window_id, "stash.show", d);  // that window's sidebar only
     return true;
   }
 
@@ -171,7 +171,7 @@ void StashFeature::Handle(const BridgeRequest& r, BridgeCallback cb, VaultEngine
         VaultService::Get().TakeDrop(r.window_id, BrowserIdOf(r), r.page_host == "ui", want, &in);
     CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
     d->SetBool("accepted", matched);
-    d->SetInt("queued", matched ? e->AddNative(in, stash, "drop") : 0);
+    d->SetInt("queued", matched ? AddDrop(e, in, stash, want, d) : 0);
     return ReplyDictionary(cb, d);
   }
   if (cmd == "stash.paste") {
@@ -264,14 +264,14 @@ void StashFeature::Handle(const BridgeRequest& r, BridgeCallback cb, VaultEngine
   }
   if (cmd == "stash.previewTtl") {
     auto s = ArgNumber(a, "seconds");
-    if (!s || *s < 600 || *s > 2592000) return ReplyBadArgs(cb);
+    if (!s || *s < 1 || *s > 2592000) return ReplyBadArgs(cb);  // the engine checks the server's range
     CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
     d->SetInt("wouldDelete", e->StashWouldDelete(static_cast<uint32_t>(*s)));
     return ReplyDictionary(cb, d);
   }
   if (cmd == "stash.setTtl") {
     auto s = ArgNumber(a, "seconds");
-    if (!s || *s < 600 || *s > 2592000) return ReplyBadArgs(cb);
+    if (!s || *s < 1 || *s > 2592000) return ReplyBadArgs(cb);  // the engine checks the server's range
     return e->SetStashTtl(static_cast<uint32_t>(*s), [cb](const Failure* f, uint32_t ttl) {
       if (f) return ReplyFailure(cb, *f);
       CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();

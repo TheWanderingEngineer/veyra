@@ -27,14 +27,14 @@ constexpr char kViewPref[] = "vault.view";
 constexpr size_t kMaxSlice = 1u << 20;
 
 const std::set<std::string>& SidebarCommands() {
-  static const std::set<std::string> s = {"vault.status",        "vault.uploadBegin",    "vault.uploadChunk",
+  static const std::set<std::string> s = {"vault.status",        "vault.openPage",       "vault.uploadBegin",    "vault.uploadChunk",
                                           "vault.uploadEnd",     "vault.uploadCancel",   "vault.cancelTransfer",
                                           "vault.retryTransfer", "vault.transfers",      "vault.openSettings"};
   return s;
 }
 
 const std::set<std::string>& SettingsCommands() {
-  static const std::set<std::string> s = {"vault.status",     "vault.settings",   "vault.setSettings",
+  static const std::set<std::string> s = {"vault.status",     "vault.openPage",   "vault.settings",   "vault.setSettings",
                                           "vault.clearCache", "vault.emptyTrash", "vault.syncNow"};
   return s;
 }
@@ -180,6 +180,22 @@ void VaultFeature::HandleCommand(const BridgeRequest& request, BridgeCallback ca
     if (host_) host_->OpenUrl("veyra://settings/#vault", OpenDisposition::kForegroundTab, request.tab_id);
     return ReplyOk(callback);
   }
+  if (cmd == "vault.openPage") {
+    // Opens or focuses veyra://vault/ in the caller's window.
+    int anchor = request.tab_id;
+    if (host_) {
+      for (const TabInfo& t : host_->AllTabs()) {
+        if (t.window_id != request.window_id) continue;
+        if (t.url.rfind("veyra://vault/", 0) == 0) {
+          host_->ActivateTab(t.tab_id);
+          return ReplyOk(callback);
+        }
+        if (!anchor && t.active) anchor = t.tab_id;
+      }
+      host_->OpenUrl("veyra://vault/", OpenDisposition::kForegroundTab, anchor);
+    }
+    return ReplyOk(callback);
+  }
   if (cmd == "vault.viewPrefs") return ReplyDictionary(callback, ViewPrefs());
   if (cmd == "vault.setViewPrefs") {
     CefRefPtr<CefDictionaryValue> cur = ViewPrefs();
@@ -290,7 +306,7 @@ void VaultFeature::Handle(const BridgeRequest& r, BridgeCallback cb, VaultEngine
     CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
     d->SetList("items", ItemsJson(items, me));
     d->SetInt("total", static_cast<int>(total));
-    if (!q.trash && !q.folder_id.empty()) {
+    if (!q.folder_id.empty()) {
       const ItemView folder = ItemOf(e, q.folder_id);
       if (folder.id.empty()) return ReplyError(cb, 404, "not_found: That folder is gone.");
       d->SetDictionary("folder", ItemJson(folder, me));
@@ -550,7 +566,7 @@ void VaultFeature::Handle(const BridgeRequest& r, BridgeCallback cb, VaultEngine
     d->SetBool("accepted", matched);
     VaultEngine::Target t;
     t.folder_id = folder;
-    d->SetInt("queued", matched ? e->AddNative(in, t, "drop") : 0);
+    d->SetInt("queued", matched ? AddDrop(e, in, t, want, d) : 0);
     return ReplyDictionary(cb, d);
   }
   if (cmd == "vault.paste") {

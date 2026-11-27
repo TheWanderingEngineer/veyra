@@ -2547,6 +2547,14 @@ class WindowFeatureHost : public FeatureHost {
     for (VeyraWindow* win : Windows()) win->BroadcastEvent(event, data);
   }
 
+  void SendToWindow(int window_id, const std::string& event,
+                    CefRefPtr<CefDictionaryValue> data) override {
+    CEF_REQUIRE_UI_THREAD();
+    for (VeyraWindow* win : Windows()) {
+      if (win->window_id_ == window_id) win->BroadcastEvent(event, data);
+    }
+  }
+
   void Cue(std::string_view cue, bool is_private) override {
     CEF_REQUIRE_UI_THREAD();
     profile_->features().ForEach([&](Feature& f) { f.OnCue(cue, is_private); });

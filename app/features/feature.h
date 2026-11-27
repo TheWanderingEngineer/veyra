@@ -243,6 +243,12 @@ class FeatureHost {
   // page that subscribed. Event names are "<feature>.<what>".
   virtual void Broadcast(const std::string& event,
                          CefRefPtr<CefDictionaryValue> data) = 0;
+  // The same for one window only (its sidebar and its internal pages), e.g.
+  // "open the Stash popover here". Unknown ids are ignored.
+  virtual void SendToWindow(int window_id, const std::string& event,
+                            CefRefPtr<CefDictionaryValue> data) {
+    Broadcast(event, data);
+  }
   // Opens |url| (already a URL, not address-bar text). With a non-zero
   // |tab_id| it acts relative to that tab's window: kCurrentTab loads it in
   // that tab, the tab dispositions add a tab to that window, kNewWindow opens

@@ -1136,9 +1136,9 @@ void TransferManager::Stop() {
   }
 }
 
-std::string TransferManager::Upload(const UploadSource& source, const UploadTarget& target) {
+std::string TransferManager::Upload(const UploadSource& source, const UploadTarget& target, const std::string& id) {
   auto j = std::make_shared<Impl::Job>();
-  j->id = NewId();
+  j->id = id.empty() ? NewId() : id;
   j->dir = TransferDirection::kUp;
   j->src = source;
   j->src.kind = UploadSource::Kind::kPath;

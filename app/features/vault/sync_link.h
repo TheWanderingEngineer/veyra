@@ -32,8 +32,8 @@ class SyncLink : public AccountLink, public sync::Engine::Observer {
   std::map<std::string, std::string> DeviceNames() const override { return names_; }
   bool Metered() const override;
   bool MeteredPauseAll() const override;
-  void AddObserver(Observer* o) override { observers_.insert(o); }
-  void RemoveObserver(Observer* o) override { observers_.erase(o); }
+  void AddObserver(AccountLink::Observer* o) override { observers_.insert(o); }
+  void RemoveObserver(AccountLink::Observer* o) override { observers_.erase(o); }
 
   // sync::Engine::Observer
   void OnSyncChanged() override;
@@ -43,7 +43,7 @@ class SyncLink : public AccountLink, public sync::Engine::Observer {
   void RefreshDevices();
 
   sync::Engine* engine_;
-  std::set<Observer*> observers_;
+  std::set<AccountLink::Observer*> observers_;
   std::map<std::string, std::string> names_;
   // What observers saw last (account changes are reported only when something they use changed).
   std::string last_key_;

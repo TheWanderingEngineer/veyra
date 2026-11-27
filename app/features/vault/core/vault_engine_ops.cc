@@ -1413,8 +1413,9 @@ void VaultEngine::Impl::OnUploadCommitted(const std::string& transfer_id, const 
 // ================================================================ bytes in
 
 int VaultEngine::Impl::AddPaths(const std::vector<std::string>& paths, const Target& target, const std::string& source,
-                                const std::string& origin_url) {
+                                const std::string& origin_url, const std::vector<std::string>& top_ids) {
   struct Entry {
+    int top = -1;  // index in |paths| for the dropped items themselves
     std::string path;
     std::string rel_parent;  // "" = the drop target; else the relative folder path ("a/b")
     std::string name;
@@ -1440,18 +1441,20 @@ int VaultEngine::Impl::AddPaths(const std::vector<std::string>& paths, const Tar
             const std::string path = dir + "/" + e.name;
             if (e.stat.is_dir) {
               --budget;
-              found->push_back({path, rel, e.name, true, 0, e.stat.mtime_ms});
+              found->push_back({-1, path, rel, e.name, true, 0, e.stat.mtime_ms});
               walk(path, rel.empty() ? e.name : rel + "/" + e.name, depth + 1);
             } else if (e.stat.is_regular) {
               if (skip_name(e.name)) continue;
               --budget;
-              found->push_back({path, rel, e.name, false, e.stat.size, e.stat.mtime_ms});
+              found->push_back({-1, path, rel, e.name, false, e.stat.size, e.stat.mtime_ms});
             } else {
               ++*skipped;  // links, devices, pipes (§7.1)
             }
           }
         };
-        for (const std::string& p : paths) {
+        for (size_t index = 0; index < paths.size(); ++index) {
+          const std::string& p = paths[index];
+          const int top = static_cast<int>(index);
           const FileStat st = f->Stat(p);
           std::string name = p;
           const size_t slash = name.find_last_of("/\\");
@@ -1461,16 +1464,16 @@ int VaultEngine::Impl::AddPaths(const std::vector<std::string>& paths, const Tar
               ++*skipped;
               continue;
             }
-            found->push_back({p, "", name, true, 0, st.mtime_ms});
+            found->push_back({top, p, "", name, true, 0, st.mtime_ms});
             walk(p, name, 1);
           } else if (st.is_regular) {
-            found->push_back({p, "", name, false, st.size, st.mtime_ms});
+            found->push_back({top, p, "", name, false, st.size, st.mtime_ms});
           } else {
             ++*skipped;
           }
         }
       },
-      [this, a, found, skipped, target, source, origin_url] {
+      [this, a, found, skipped, target, source, origin_url, top_ids] {
         auto l = a.lock();
         if (!l || !*l) return;
         std::map<std::string, std::string> folder_ids;  // relative path -> node id
@@ -1513,7 +1516,9 @@ int VaultEngine::Impl::AddPaths(const std::vector<std::string>& paths, const Tar
           tgt.replace_node_id = target.replace_node_id;
           tgt.replace_base_version = target.replace_base_version;
           tgt.folder_name = target_name;
-          tm->Upload(src, tgt);
+          const std::string id =
+              e.top >= 0 && static_cast<size_t>(e.top) < top_ids.size() ? top_ids[static_cast<size_t>(e.top)] : "";
+          tm->Upload(src, tgt, id);
         }
         if (*skipped) {
           NotifyNotice("info", std::to_string(*skipped) + (*skipped == 1 ? " item was" : " items were") +
@@ -2097,17 +2102,24 @@ void VaultEngine::RestoreVersion(const std::string& id, uint64_t version, Reply<
   });
 }
 
-int VaultEngine::AddNative(const NativeInput& input, const Target& target, std::string source) {
+int VaultEngine::AddNative(const NativeInput& input, const Target& target, std::string source,
+                           std::vector<std::string>* transfer_ids) {
   int queued = 0;
-  if (!input.paths.empty()) queued += impl_->AddPaths(input.paths, target, source, input.origin_url);
+  if (!input.paths.empty()) {
+    // The uploads' IDs are known now (the folder walk runs in the background): a file path keeps its ID.
+    std::vector<std::string> ids;
+    for (size_t i = 0; i < input.paths.size(); ++i) ids.push_back(NewId());
+    queued += impl_->AddPaths(input.paths, target, source, input.origin_url, ids);
+    if (transfer_ids) transfer_ids->insert(transfer_ids->end(), ids.begin(), ids.end());
+  }
   for (const NativeInput::Blob& b : input.blobs) {
-    if (b.data.empty() && b.name.empty()) continue;
     std::string tid;
     Failure f;
     const std::string mime = b.mime.empty() ? GuessMime(b.name, b.data.data(), b.data.size()) : b.mime;
-    if (!UploadBegin(target, b.name, b.data.size(), mime, impl_->ServerNow(), &tid, &f)) continue;
-    if (!UploadChunk(tid, 0, b.data, &f) || !UploadEnd(tid, &f)) continue;
-    ++queued;
+    const bool ok = UploadBegin(target, b.name, b.data.size(), mime, impl_->ServerNow(), &tid, &f) &&
+                    UploadChunk(tid, 0, b.data, &f) && UploadEnd(tid, &f);
+    if (transfer_ids) transfer_ids->push_back(ok ? tid : std::string());
+    if (ok) ++queued;
   }
   const auto ignore = [](const Failure*, auto) {};
   if (!input.link_url.empty() && IsWebUrl(input.link_url)) {
@@ -2561,7 +2573,10 @@ void VaultEngine::StashToVault(const std::string& id, const std::string& folder_
 }
 
 void VaultEngine::SetStashTtl(uint32_t ttl_seconds, Reply<uint32_t> done) {
-  if (ttl_seconds < 600 || ttl_seconds > 2592000) {
+  // The server's range (VaultInfo limits; 600 s .. 30 days by default, lower on test servers).
+  const uint32_t min_ttl = impl_->have_info && impl_->info.stash_min_ttl_seconds ? impl_->info.stash_min_ttl_seconds : 600;
+  const uint32_t max_ttl = impl_->have_info && impl_->info.stash_max_ttl_seconds ? impl_->info.stash_max_ttl_seconds : 2592000;
+  if (ttl_seconds < min_ttl || ttl_seconds > max_ttl) {
     const Failure f = F(400, "bad_args", "The Stash lifetime is 10 minutes to 30 days.");
     return done(&f, 0);
   }

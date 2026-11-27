@@ -189,7 +189,10 @@ class VaultEngine : public AccountLink::Observer, public TransferManager::Delega
   };
   // From a drop / paste / picker: files and folders by path, blobs spooled, links and text as items.
   // Returns the number of transfers / items queued.
-  int AddNative(const NativeInput& input, const Target& target, std::string source);
+  // |transfer_ids| (optional) gets one entry per input path (its upload; "" for folders and skipped ones), then
+  // one per blob, in input order.
+  int AddNative(const NativeInput& input, const Target& target, std::string source,
+                std::vector<std::string>* transfer_ids = nullptr);
   // Bridge slice path (fallback): begin / chunk / end.
   bool UploadBegin(const Target& target, const std::string& name, uint64_t size, const std::string& mime,
                    int64_t last_modified_ms, std::string* transfer_id, Failure* failure);

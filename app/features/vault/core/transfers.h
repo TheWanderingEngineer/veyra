@@ -86,7 +86,8 @@ class TransferManager {
 
   // Returns the transfer ID. The FK and content ID are created and persisted (sealed with the local wrap
   // key) before anything is sent.
-  std::string Upload(const UploadSource& source, const UploadTarget& target);
+  // |id| "" = a new one (callers that must know it before the upload starts pass NewId()).
+  std::string Upload(const UploadSource& source, const UploadTarget& target, const std::string& id = std::string());
   // Streaming in-memory data into a spool upload (bridge slice path, clipboard images): Begin / Append in
   // order / End. Append seals full chunks as they fill.
   std::string BeginSpool(const UploadSource& source, const UploadTarget& target);

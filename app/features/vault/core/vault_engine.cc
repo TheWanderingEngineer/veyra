@@ -1135,7 +1135,10 @@ VaultEngine::HomeView VaultEngine::Home() const {
 
 std::vector<ItemView> VaultEngine::List(const ListQuery& q, uint32_t* total, std::vector<ItemView>* path) const {
   std::vector<IndexedNode> nodes;
-  if (q.trash) {
+  if (q.trash && !q.folder_id.empty()) {
+    // A folder inside the Trash, read-only: everything in it.
+    nodes = impl_->ChildrenView(q.folder_id);
+  } else if (q.trash) {
     uint32_t t = 0;
     ListQuery all = q;
     all.offset = 0;
@@ -1159,7 +1162,7 @@ std::vector<ItemView> VaultEngine::List(const ListQuery& q, uint32_t* total, std
   if (total) *total = static_cast<uint32_t>(nodes.size());
   std::vector<ItemView> out;
   for (size_t i = q.offset; i < nodes.size() && out.size() < q.limit; ++i) out.push_back(impl_->View(nodes[i], true));
-  if (path && !q.trash && !q.folder_id.empty()) {
+  if (path && !q.folder_id.empty()) {
     std::vector<ItemView> crumbs;
     std::string cur = q.folder_id;
     for (int depth = 0; !cur.empty() && depth < kMaxDepth + 2; ++depth) {

@@ -93,14 +93,14 @@ void SyncLink::OnSyncChanged() {
     last_key_ = key;
     RefreshDevices();
     auto copy = observers_;
-    for (Observer* o : copy) {
+    for (AccountLink::Observer* o : copy) {
       if (observers_.count(o)) o->OnAccountChanged();
     }
   }
   if (metered != last_metered_) {
     last_metered_ = metered;
     auto copy = observers_;
-    for (Observer* o : copy) {
+    for (AccountLink::Observer* o : copy) {
       if (observers_.count(o)) o->OnMeteredChanged();
     }
   }
@@ -119,7 +119,7 @@ void SyncLink::RefreshDevices() {
     if (names == names_) return;
     names_ = std::move(names);
     auto copy = observers_;
-    for (Observer* o : copy) {
+    for (AccountLink::Observer* o : copy) {
       if (observers_.count(o)) o->OnDevicesChanged();
     }
   });

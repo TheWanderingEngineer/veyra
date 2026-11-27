@@ -4,6 +4,7 @@
 
 #include "app/features/downloads/download_platform.h"
 #include "app/features/vault/clipboard.h"
+#include "app/features/vault/core/name_rules.h"
 #include "include/cef_image.h"
 #include "app/features/sync/core/protocol_crypto.h"
 #include "app/features/vault/core/vault_crypto.h"
@@ -399,6 +400,38 @@ VaultEngine::NativeInput ClipboardInput(std::string* kind) {
     }
   }
   return in;
+}
+
+int AddDrop(VaultEngine* e, const VaultEngine::NativeInput& in, const VaultEngine::Target& target,
+            const DropExpectation& want, CefRefPtr<CefDictionaryValue> reply) {
+  std::vector<std::string> names;
+  for (const std::string& p : in.paths) {
+    const size_t slash = p.find_last_of("/\\");
+    names.push_back(slash == std::string::npos ? p : p.substr(slash + 1));
+  }
+  for (const VaultEngine::NativeInput::Blob& b : in.blobs) names.push_back(b.name);
+  std::vector<std::string> ids;
+  const int queued = e->AddNative(in, target, "drop", &ids);
+  CefRefPtr<CefListValue> l = CefListValue::Create();
+  std::vector<bool> used(names.size(), false);
+  for (size_t i = 0; i < want.files.size(); ++i) {
+    std::string id;
+    const std::string w = Fold(want.files[i].name).value_or(want.files[i].name);
+    for (size_t k = 0; k < names.size() && k < ids.size(); ++k) {
+      if (!used[k] && Fold(names[k]).value_or(names[k]) == w) {
+        used[k] = true;
+        id = ids[k];
+        break;
+      }
+    }
+    if (id.empty() && i < ids.size() && !used[i]) {
+      used[i] = true;
+      id = ids[i];
+    }
+    l->SetString(i, id);
+  }
+  reply->SetList("transferIds", l);
+  return queued;
 }
 
 std::vector<uint8_t> ImageToPng(const Bytes& data, const std::string& mime) {

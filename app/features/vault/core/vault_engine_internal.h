@@ -220,7 +220,7 @@ struct VaultEngine::Impl : public RotationHook {
   NodeMeta FileMeta(const ContentRef& c, const UploadSource& src, const UploadTarget& tgt,
                     const std::string& name) const;
   int AddPaths(const std::vector<std::string>& paths, const Target& target, const std::string& source,
-               const std::string& origin_url);
+               const std::string& origin_url, const std::vector<std::string>& top_ids);
 };
 
 }  // namespace veyra::vault

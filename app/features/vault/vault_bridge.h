@@ -50,6 +50,9 @@ std::string Base64Decode(const std::string& b64, bool* ok);
 // What the OS clipboard holds as Vault input (§11.6): a file list, else an image ("Pasted image <date time>.png"),
 // else a single http(s) URL (a link) or text. |kind| "files" | "image" | "link" | "text" | "none".
 VaultEngine::NativeInput ClipboardInput(std::string* kind);
+// Adds the matched drop's uploads to |reply| as "transferIds", in the order of the page's |files| (docs/bridge/vault.md).
+int AddDrop(VaultEngine* e, const VaultEngine::NativeInput& in, const VaultEngine::Target& target,
+            const DropExpectation& want, CefRefPtr<CefDictionaryValue> reply);
 // Clipboard bytes of an image (PNG or JPEG) as PNG ({} if unreadable).
 std::vector<uint8_t> ImageToPng(const Bytes& data, const std::string& mime);
 
