@@ -25,6 +25,7 @@ Last updated: 2026-11-26 (password manager follow-up: B5 rows and R6 for Windows
 | A9 | Sync server data (ciphertext, metadata, wrapped ARK, device list) | Docker volume on mini PC + backups | Medium (ciphertext) / metadata privacy |
 | A10 | Private-window data | Memory only | High |
 | A11 | Logs, crash dumps | `…/Veyra/Logs`, `…/Veyra/Crashpad` | Medium (may leak data if misconfigured) |
+| A12 | Veyra Vault and Stash (planned, `docs/VAULT_SPEC.md`): files, notes, links, tags; Vault keyring | Server: `/mnt/data/veyra/vault` + `/stash` (ciphertext); devices: `<User Data>/Veyra/vault/index.db` (decrypted names, tags, note text), encrypted chunk cache | High (personal files); the server copy may be the only copy (R22) |
 
 ## 3. Trust boundaries
 
@@ -123,6 +124,19 @@ STRIDE category in brackets (S spoofing, T tampering, R repudiation, I informati
 | Telemetry / unexpected outbound traffic [I] | No telemetry; endpoint register; idle-traffic privacy test | PRIV-001..PRIV-004 |
 | Filter-list poisoning [T] | Lists are data parsed by hardened engine; last-good fallback; no code execution | SEC-008, SHLD-003 |
 
+### B6a — Veyra Vault and Stash (planned 2026-11-27, `docs/VAULT_SPEC.md`, ADR-0013; nothing implemented yet)
+| Threat | Mitigations (designed) | Req IDs |
+|---|---|---|
+| Compromised server or stolen disk/backup reads files [I] | E2E: per-content random file keys, XChaCha20-Poly1305 per 4 MiB chunk; names, tags, notes, links, thumbnails sealed in metas under keyring generation keys; the keyring sealed by an ARK-derived key (VAULT_SPEC §4). The server sees tree shape, padded sizes, times, writer devices and name equality within a folder (§14, R21) | VLT-002, STH-008 |
+| Server tampers with, reorders, truncates or swaps content [T] | AEAD binds (content ID, chunk index, chunk count, plaintext size); metas bind (account, node, parent, version, folder flag); manifest and whole-file hash checked after downloads; mismatches hide the item and are reported, never "repaired" | VLT-004, VLT-005 |
+| Server rolls back or withholds Vault data [T/D] | Highest seq and per-node version tracked by clients ("Server presented older data"), as SYNC-028 | VLT-017 |
+| A malicious file in the Vault attacks the browser UI [E] | Files open only on the separate `veyra://vault-file` origin with no bridge, an inert allow-list of types (HTML/XML/JS served as text/plain), `CSP: sandbox; default-src 'none'`, `nosniff`; only Veyra navigates there; subresource loads only from `veyra://vault` and the sidebar | VLT-015 |
+| A web page reads or plants Vault/Stash data [I/T] | Web content cannot navigate to or load `veyra://` URLs (existing rules); bridge commands only from `veyra://vault`, the sidebar and settings, per-command allow-lists; bytes are taken from the browser's own drag/clipboard/picker data, not from page-supplied paths | VLT-024, STH-004 |
+| Downloaded file is partial or wrong [T] | Temp file, every chunk and the whole-file hash verified, then renamed; Mark-of-the-Web on Windows | VLT-005 |
+| Removed device keeps reading [I] | Revoked tokens stop all access at once; a key rotation adds a keyring generation the removed device cannot open, so new data is closed to it; older files stay readable to it only with the server's help (same as Sync) | VLT-019 |
+| Disk fills and breaks other services on the mini PC [D] | Free-space reserve (default 50 GB), uploads refused before they start, preallocated staging files, per-account quota | VLT-044 |
+| Stash items outlive their lifetime [I] | The server deletes expired items and their files every minute, independent of clients | STH-002 |
+
 ### B7 — Local filesystem
 | Threat | Mitigations | Req IDs |
 |---|---|---|
@@ -173,6 +187,8 @@ STRIDE category in brackets (S spoofing, T tampering, R repudiation, I informati
 | R18 | All 30 backups live on the same disk as the database [D] | Open — owner decision D6 | A disk failure loses the server copy; every device still has its local data and re-uploads after "Reset sync" |
 | R19 | Offline guessing of an account password by whoever has the sync database or a backup (compromised mini PC, R17) [I] | Accepted (round 11, 2026-11-26) | Each guess costs one Argon2id derivation (256 MiB, 3 passes) and is checked against the stored login public key; a found password unwraps the ARK, so all synced data of that account (bookmarks, history, tabs, settings; passwords too, since the vault key is wrapped by the ARK) can be decrypted. Mitigations: client password rules (≥ 10 characters, strength estimate, common-password list, not the username), Argon2id moderate limits (can be raised per account), server reachable only in the tailnet, backups on the server's own disk (0700). The 160-bit recovery key is not guessable. Online guessing: 10 per 15 min per username (SYNC_PROTOCOL §7.5) |
 | R20 | Account-level denial of service and username discovery inside the tailnet [D/I] | Accepted (round 11) | Anyone on the tailnet can lock password sign-in and recovery by username for a username for 15 minutes (10 wrong attempts; enrolled devices, pairing and recovery by account ID from the recovery kit keep working) and can learn whether a username exists by trying to register it (409 `username_taken`, 10 registrations per hour per address). Sign-in and recovery do not reveal existence (fake salts, uniform `login_failed`). Registration can be set to `token` or `closed` (ADR-0003 D9) |
+| R21 | Vault metadata visible to the server (planned feature, VAULT_SPEC §14) [I] | Accepted in design (2026-11-27, owner to confirm) | The server sees the tree shape (items per folder, depth), folder vs has-content, content sizes padded to 64 KiB, chunk counts, times of every change, which device wrote, version counts, Stash lifetime and activity, and (through name tags) whether two names in one folder are equal. Not: contents, names, types, tags, notes, links, thumbnails |
+| R22 | Vault files have a single copy on the server disk (devices hold only what they cached or downloaded) [D] | Open — owner decision D-2 (VAULT_SPEC §17) | Only `vault.db` gets daily snapshots on the same disk; contents are immutable, so an incremental off-disk copy (restic to a second disk) is cheap once set up. Until then a disk failure loses Vault files |
 
 ## 6. Review checklist (for SEC-042 PRs)
 

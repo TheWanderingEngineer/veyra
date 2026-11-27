@@ -43,6 +43,7 @@
 30. [Open Decisions (ADRs) & Questions](#30-open-decisions-adrs--questions)
 31. [Licensing & Legal](#31-licensing--legal)
 32. [Glossary](#32-glossary)
+33. [Veyra Vault & Stash](#33-veyra-vault--stash)
 
 ---
 
@@ -1523,6 +1524,79 @@ Budgets are measured on the developer's two **reference machines** (also recorde
 | **ADR** | Architecture Decision Record. |
 | **SBOM** | Software Bill of Materials. |
 | **Daily-Driver MVP** | Phase 2 milestone: Veyra usable for a full workday on both platforms. |
+| **Vault** | Veyra Vault: the account's end-to-end encrypted file store (files, notes, links, folders) on the owner's server (Section 33). Unrelated to the passwords "vault key" of PWD-004. |
+| **Stash** | Veyra Stash: a temporary, account-wide inbox to move text, links, images and files between the owner's devices; the server deletes items after the Stash lifetime (Section 33). |
+
+---
+
+## 33. Veyra Vault & Stash
+
+Added 2026-11-27 (owner request). Design and protocol: `docs/VAULT_SPEC.md`; decision: `docs/adr/0013-veyra-vault.md`;
+bridge: `docs/bridge/vault.md`. One Vault and one Stash per sync account, shared by all its profiles and devices,
+stored end-to-end encrypted by the owner's `veyra-sync` server. v1 = P1 rows below unless marked; v1.5/v2 = P2/P3.
+
+### 33.1 Vault — client and UI
+
+| ID | Pri | Requirement |
+|---|---|---|
+| **VLT-001** | P1 | One Vault per sync account, shared by every profile and device of that account; available while signed in to Veyra Sync, with a clear signed-out state. |
+| **VLT-002** | P1 | End-to-end encryption: the server stores only ciphertext of contents, names, tags, notes, links and thumbnails; keys come from the account's ARK through the Vault keyring (VAULT_SPEC §4); what the server can see is documented (§14). |
+| **VLT-003** | P1 | Holds any file type plus notes and links, in folders; create folders, rename, move, copy (without re-upload), delete. Names follow VAULT_SPEC §3.1 on every platform. |
+| **VLT-004** | P1 | Uploads are chunked (4 MiB), parallel, resumable after a restart or network loss, checked per chunk (SHA-256, AEAD) and committed atomically with the item: no partial or unverified file is ever visible on any device. |
+| **VLT-005** | P1 | Downloads verify every chunk and the whole-file hash, are written to a temporary file and renamed only when complete; a failed or tampered download never leaves a file under its real name. |
+| **VLT-006** | P1 | Concurrent changes never lose data: every write is a compare-and-swap on the item's version; field changes (rename, move, tags) rebase; concurrent content or note edits keep both versions ("conflict from <device>"); names are unique per folder (server-enforced), clashes get "keep both" names. |
+| **VLT-007** | P1 | Trash: deleted items can be restored for 30 days, then the server deletes them; "Delete forever" and "Empty trash" with confirmation. |
+| **VLT-008** | P1 | File versions: replacing a file keeps the previous content for 30 days (max 20 versions); list, download and restore from Properties. |
+| **VLT-009** | P1 | Tags added and removed from the context menu (also on a multi-selection); fast client-side search over names, tags, note text and link URLs/titles (prefix words, `#tag`, `type:`, `ext:`), with filters All / Files / Images / Videos / Documents / Links / Notes. |
+| **VLT-010** | P1 | Properties: added and modified dates and times, original file date, source device, last change (device and time), size and stored size, location, tags, versions. |
+| **VLT-011** | P1 | `veyra://vault` page: Home (pinned collections, recent items, tags, Stash column), All files, Stash, Collections, Recent, Trash; grid and list views; details pane; context menus; drop zone; transfers tray; storage usage ("24 GB of 586 GB"); server connection state; every state of VAULT_SPEC §12.2. |
+| **VLT-012** | P1 | Keyboard and accessibility: Ctrl/Cmd+K and `/` search, arrows, Enter, Space (quick look), F2, Delete, Ctrl/Cmd+A, Alt+Enter, context-menu key; ARIA grid/list/tree roles, live announcements, visible focus, reduced motion, forced colors, 4.5:1 contrast. |
+| **VLT-013** | P1 | Follows the selected theme (light/dark), accent and finish; uses only design tokens. |
+| **VLT-014** | P1 | Offline: browse and search from the local index, create and change items (queued and applied later, shown as pending), clear offline and storage-full states. |
+| **VLT-015** | P1 | Images, video, audio, PDF and text open in a Veyra tab through `veyra://vault-file/`, decrypted on the fly with seeking (HTTP Range); no plaintext temp files; that origin has no bridge access and only serves an allow-listed set of inert types. |
+| **VLT-016** | P1 | Thumbnails are made on the client (WebP ≤ 64 KiB, ≤ 320 px) and stored encrypted. |
+| **VLT-017** | P1 | Changes appear on the account's other devices within seconds (change feed + server-sent events, polling fallback); rollback of the server is detected and shown. |
+| **VLT-018** | P1 | Pinned collections (folders and tags) are account-wide (same on every device), reorderable. |
+| **VLT-019** | P1 | A sync key rotation re-seals the Vault keyring (new generation) without re-uploading files; a removed device cannot read data written after the rotation. |
+| **VLT-020** | P2 | Share links for files and folders to people without the account (key in the URL fragment, expiry, revoke, view/download-only, optional password); needs a server reachable outside the tailnet (v1.5). |
+| **VLT-021** | P1 | Local cache of encrypted chunks with a size limit (default 512 MB; 256 MB / 512 MB / 2 GB / 8 GB) and "Clear cache". |
+| **VLT-022** | P1 | Vault and Stash are unavailable in private windows (no commands, no Stash button, no viewer URLs). |
+| **VLT-023** | P3 | Mobile clients (share sheet to Stash, Vault browser) on the same API. |
+| **VLT-024** | P1 | Drag and drop of files and whole folders from the OS, paste (Ctrl/Cmd+V: files, images, links, text), file and folder pickers; bytes are read by the browser process, not passed through the UI bridge (fallback slice path only). |
+| **VLT-025** | P1 | Transfers of files over 50 MB wait on metered connections unless allowed in Settings; Sync's "Nothing on metered connections" pauses all Vault transfers. |
+
+### 33.2 Vault — server
+
+| ID | Pri | Requirement |
+|---|---|---|
+| **VLT-040** | P1 | Part of the `veyra-sync` server (same accounts, device tokens, rate limits, transport): `/v1/vault/*` and `/v1/stash/*`, advertised as feature `vault` in `/v1/info`. |
+| **VLT-041** | P1 | Storage under `/mnt/data/veyra/vault/` (metadata DB, contents, uploads, DB backups) and `/mnt/data/veyra/stash/` (stash contents), clearly named, each with a README, owned by the container user (0700). |
+| **VLT-042** | P1 | Durable writes: chunk data `fdatasync`ed before it is recorded; commit = fsync, DB transaction, rename, directory fsync; startup reconciliation finishes or flags interrupted commits; contents are immutable. |
+| **VLT-043** | P1 | Tree integrity in one transaction per batch: parent checks, no cycles, depth ≤ 64, unique names per folder (name tags), no writes inside the trash. |
+| **VLT-044** | P1 | Quotas and full disks: per-account quota (optional), a free-space reserve for other services on the disk (default 50 GB), uploads refused before they start when space is short, 507 on a full disk without partial state. |
+| **VLT-045** | P1 | Background jobs: expired uploads (48 h idle), trash (30 days), versions (30 days / 20), dead contents (7-day grace for the Vault, immediate for the Stash), tombstone compaction, Stash expiry every minute. |
+| **VLT-046** | P1 | Weekly throttled scrub re-hashes stored contents and flags damaged ones (shown to clients and in `admin vault stats`). |
+| **VLT-047** | P1 | Daily verified snapshots of `vault.db` (30 kept). Off-disk backup of contents: owner decision (until then the server disk is the only copy of Vault files). |
+| **VLT-048** | P1 | Admin CLI: `admin vault stats`, `usage`, `quota`, `gc`, `scrub`, `backup`/`backups`/`verify`, `reconcile`. |
+| **VLT-049** | P1 | Deleting a sync account deletes all its Vault and Stash data (rows at once, files in the background). |
+| **VLT-050** | P1 | Logs carry routes, statuses, durations and byte counts only (no IDs, names, sizes per item, tokens or addresses). |
+| **VLT-051** | P1 | Resource budget: chunks are streamed (no whole-chunk buffers), concurrent chunk writes capped; the container stays within its 256 MB limit under parallel uploads; idle cost unchanged. |
+
+### 33.3 Stash
+
+| ID | Pri | Requirement |
+|---|---|---|
+| **STH-001** | P1 | Account-wide Stash to move text, links, images and files between the owner's devices. |
+| **STH-002** | P1 | Stash lifetime in Settings (1 hour / 24 hours (default) / 7 days / custom 10 minutes–30 days), stored on the server for the account and applied to every item; the server deletes expired items and their files on time, even when every device is off; shortening asks first when items would be deleted. |
+| **STH-003** | P1 | Sidebar footer: the profile button moves next to the logo, a Stash button (with an item count) takes its place and opens a compact popover (lazy-loaded; footer change ≤ 1.5 KB of the sidebar bundle); "Open Vault" from the popover. |
+| **STH-004** | P1 | Add by drag and drop (also onto the Stash button), paste (Ctrl/Cmd+V of text, links, images, files), file picker, and a quick text field. |
+| **STH-005** | P1 | Each item shows a preview or icon, title, size, date and time, the device that stashed it, and "Deletes in 52m". |
+| **STH-006** | P1 | Item actions: copy, download, open, move to Vault (without re-upload), delete; "Clear all". |
+| **STH-007** | P1 | Live updates on every device of the account (server-sent events). |
+| **STH-008** | P1 | End-to-end encrypted like the Vault. |
+| **STH-009** | P1 | Limits: item ≤ 2 GB, ≤ 1000 items, ≤ 20 GB per account, with clear messages. |
+| **STH-010** | P1 | Ctrl/Cmd+Shift+S (command "Open Stash", also in the palette) opens the Stash popover. |
+| **STH-011** | P1 | Not available in private windows. |
 
 ---
 
