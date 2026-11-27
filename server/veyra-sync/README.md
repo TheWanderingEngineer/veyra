@@ -10,11 +10,11 @@ tabs, settings or passwords. Go + SQLite (WAL) in one static binary, in Docker o
 |---|---|
 | Host | mini PC, Ubuntu 24.04, LAN `192.168.100.98`, Tailscale `100.74.232.97` (`thelostminipc.tail139b43.ts.net`) |
 | URL (for Veyra) | **`http://100.74.232.97:8788`** — tailnet only. HTTPS: see "TLS" below |
-| Stack | `/opt/veyra-sync/` = this folder (`docker-compose.yml` + sources; the image is built there) |
+| Stack | `/opt/veyra/sync/` = this folder (`docker-compose.yml` + sources; the image is built there) |
 | Container | `veyra-sync`, image `veyra-sync:0.2.1` (linux/amd64 + linux/arm64; `0.2.0` and `0.1.3` kept for rollback), host network, `restart: unless-stopped`, non-root (uid 65532), read-only root FS, no capabilities, 256 MB memory limit (uses ~10 MB) |
 | Accounts | register with username + password from Veyra (`VEYRA_SYNC_REGISTRATION: open` in `docker-compose.yml`; `token` = needs `admin setup-token`, `closed` = no new accounts). Database schema 2 |
-| Data | `/mnt/data/veyra-sync/` (big disk): `sync.db` (+ `-wal`, `-shm`), `backups/`, later `tls/` |
-| Backups | daily 03:30 UTC → `/mnt/data/veyra-sync/backups/veyra-sync-YYYYMMDD-HHMMSS.db`, verified, newest 30 kept |
+| Data | `/mnt/data/veyra/sync/` (big disk): `sync.db` (+ `-wal`, `-shm`), `backups/`, later `tls/` |
+| Backups | daily 03:30 UTC → `/mnt/data/veyra/sync/backups/veyra-sync-YYYYMMDD-HHMMSS.db`, verified, newest 30 kept |
 | Logs | `docker logs veyra-sync` (JSON lines: route, status, duration, bytes; no addresses, IDs, tokens or data), rotated 3 × 10 MB |
 | Health | `GET /healthz` → `ok`; Docker health check runs `veyra-sync healthcheck` |
 
@@ -26,7 +26,7 @@ containers does not matter.
 ## Everyday commands (on the mini PC)
 
 ```sh
-cd /opt/veyra-sync
+cd /opt/veyra/sync
 docker compose ps                    # status (healthy?)
 docker logs --tail 50 veyra-sync
 docker exec veyra-sync veyra-sync admin stats
@@ -58,13 +58,13 @@ From the Veyra PC (in the repository):
 
 ```sh
 git archive --format=tar HEAD:server/veyra-sync | ssh root@192.168.100.98 \
-  'find /opt/veyra-sync -mindepth 1 -delete && tar -x -C /opt/veyra-sync'
+  'find /opt/veyra/sync -mindepth 1 -delete && tar -x -C /opt/veyra/sync'
 ```
 
 Then on the mini PC: raise `VERSION`/`image` in `docker-compose.yml` (keep the previous image for rollback) and
 
 ```sh
-cd /opt/veyra-sync
+cd /opt/veyra/sync
 docker buildx build --platform linux/amd64,linux/arm64 --build-arg VERSION=<v> -t veyra-sync:<v> .
 docker compose up -d
 docker compose ps && docker logs --tail 5 veyra-sync
@@ -74,7 +74,7 @@ Database migrations run automatically at start; a server refuses to start on a d
 version (SRV-015). Rollback = put the old tag back in `docker-compose.yml` and `docker compose up -d` (only
 while no migration happened; otherwise restore the backup made before the update: run `admin backup` first).
 0.2.0 migrated the database to schema 2 (usernames, password slots): rolling back to 0.1.x needs the
-snapshot `/mnt/data/veyra-sync/backups/veyra-sync-20261126-050831.db` taken just before the update (it
+snapshot `/mnt/data/veyra/sync/backups/veyra-sync-20261126-050831.db` taken just before the update (it
 held no accounts).
 
 Deployment of 0.2.0 (2026-11-26), as done: `admin backup` → `git archive … | ssh … tar -x` (above) → `docker
@@ -96,18 +96,18 @@ After the 0.2.0 work (buf, `x/text`, test stages) the build cache is 6.0 GB and 
 - Automatic: every day at 03:30 UTC the server writes a consistent online snapshot (`VACUUM INTO`), checks
   it with `PRAGMA integrity_check` and deletes all but the newest 30 (SRV-014). Failures are logged as
   `"daily backup failed"` (level ERROR).
-- Optional off-disk copy (decision D6, not set up): copy `/mnt/data/veyra-sync/backups/` to another disk or NAS
+- Optional off-disk copy (decision D6, not set up): copy `/mnt/data/veyra/sync/backups/` to another disk or NAS
   (e.g. restic). The files hold only ciphertext and metadata.
 - **Restore** (tested 2026-11-26 with a copy, see below):
 
   ```sh
-  cd /opt/veyra-sync
+  cd /opt/veyra/sync
   docker exec veyra-sync veyra-sync admin verify /data/backups/veyra-sync-<time>.db   # check the snapshot
   docker compose stop
-  mkdir -p /mnt/data/veyra-sync/replaced-$(date +%s)
-  mv /mnt/data/veyra-sync/sync.db* /mnt/data/veyra-sync/replaced-*/                  # keep the old one
-  cp /mnt/data/veyra-sync/backups/veyra-sync-<time>.db /mnt/data/veyra-sync/sync.db
-  chown 65532:65532 /mnt/data/veyra-sync/sync.db && chmod 600 /mnt/data/veyra-sync/sync.db
+  mkdir -p /mnt/data/veyra/sync/replaced-$(date +%s)
+  mv /mnt/data/veyra/sync/sync.db* /mnt/data/veyra/sync/replaced-*/                  # keep the old one
+  cp /mnt/data/veyra/sync/backups/veyra-sync-<time>.db /mnt/data/veyra/sync/sync.db
+  chown 65532:65532 /mnt/data/veyra/sync/sync.db && chmod 600 /mnt/data/veyra/sync/sync.db
   docker compose up -d && docker exec veyra-sync veyra-sync admin accounts
   ```
 
@@ -125,8 +125,8 @@ between devices, records are end-to-end encrypted, and authentication is a signa
 
 1. Tailscale admin console → DNS → enable **HTTPS Certificates** (the name `thelostminipc.tail139b43.ts.net`
    then appears in public Certificate Transparency logs).
-2. On the mini PC: `sh /opt/veyra-sync/tls-renew.sh` (fetches the certificate through the `tailscale`
-   container into `/mnt/data/veyra-sync/tls/`), then `docker compose restart`.
+2. On the mini PC: `sh /opt/veyra/sync/tls-renew.sh` (fetches the certificate through the `tailscale`
+   container into `/mnt/data/veyra/sync/tls/`), then `docker compose restart`.
 3. In Veyra use `https://thelostminipc.tail139b43.ts.net:8788` (the certificate is publicly trusted, so
    Chromium accepts it; TLS 1.3 only).
 4. Renew monthly: run `tls-renew.sh` again; the server picks up the new certificate without a restart.

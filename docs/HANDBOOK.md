@@ -59,7 +59,7 @@ updates · 6 Veyra Sync · 7 Passwords · 8 macOS specifics · 9 How we work · 
 | OS | Ubuntu 24.04; root disk 98 GB (keep an eye on it); big disk **`/mnt/data` ("Main")** |
 | Addresses | LAN `192.168.100.98`; Tailscale `100.74.232.97` (`thelostminipc.tail139b43.ts.net`) |
 | Access | `ssh root@192.168.100.98` (key login from the PC; also via the Tailscale address) |
-| Veyra services | **update feed** `veyra-feed` (nginx, stack `/opt/veyra-feed`, files `/mnt/data/veyra-feed`, `http://100.74.232.97:8787/`); **sync server** `veyra-sync` (stack `/opt/veyra-sync`, data `/mnt/data/veyra-sync`, `http://100.74.232.97:8788/`). Both bind only the Tailscale address |
+| Veyra services | Everything Veyra lives in **`/opt/veyra`** (stacks `sync/`, `feed/`; overview `/opt/veyra/README.md`) and **`/mnt/data/veyra`** (data: `sync/` = sync.db + backups/, `feed/` = update feed files, `vault/` + `stash/` reserved for Veyra Vault; `/mnt/data/veyra/README.md`). **Update feed** `veyra-feed` (nginx, `http://100.74.232.97:8787/`); **sync server** `veyra-sync` (`http://100.74.232.97:8788/`). Both bind only the Tailscale address and carry the label `com.veyra.project=veyra` (`docker ps --filter label=com.veyra.project=veyra`). Old paths `/opt/veyra-{sync,feed}` and `/mnt/data/veyra-{sync,feed}` are symlinks (publish.ps1 uses them); clear folders only by real path or with a trailing slash (`find` does not enter a symlinked folder). Repo: `server/README.md`; on-box READMEs in `server/minipc/` (`sh server/minipc/install-readmes.sh`). Safety copies of the move: `/mnt/data/veyra/migration-20261127/` (owner may delete) |
 | Not ours | ~20 other Docker services + the `tailscale` container: never touch. Docker build cache ~6 GB: don't prune without the owner |
 | Tools there | Docker (Go builds/tests run in Docker build stages), `sqlite3` on the host (use `-readonly` on live DBs) |
 
@@ -173,7 +173,7 @@ ciphertext + routing metadata (usernames, device names, record counts/sizes and 
 - **Server** (`server/veyra-sync`, deployed 0.2.1): Go + SQLite WAL, protobuf/protojson over `/v1`, SSE events,
   registration `open` (tailnet only), lockouts (10 failed sign-ins / 15 min per username), daily verified backups
   (03:30 UTC, 30 kept, same disk). Admin: `docker exec veyra-sync veyra-sync admin accounts|devices|stats|backup|…`
-  (full list in `server/veyra-sync/README.md`). Deploy = build the image in `/opt/veyra-sync`, backup first,
+  (full list in `server/veyra-sync/README.md`). Deploy = build the image in `/opt/veyra/sync`, backup first,
   `docker compose up -d`, check `/healthz` and a round trip.
 - **Owner's real account**: exists (2 devices: PC + Mac). Never delete or modify it; test accounts are
   `veyratest-*` and must be deleted after tests (`admin accounts` should list only the owner's).
@@ -231,7 +231,8 @@ autocomplete/address autofill are switched off (`app/core/profile_hub.cc`). Sync
   sign-ins, last tab closes the window, flaky simulation fix; 0.2.1 shipped; Mac `.dmg`.
 - **Round 13** (2026-11-26 evening): other devices' tabs in the sidebar (SYNC-011), collapsed rail polish (menus open
   over the page at full width, Expand sidebar button; VT-002), crash on closing a tab while a page dropdown was open
-  fixed (found from the owner's Crashpad dumps with `cdb` + the custom CEF's symbols; KNOWN_GAPS #15).
+  fixed (found from the owner's Crashpad dumps with `cdb` + the custom CEF's symbols; KNOWN_GAPS #15); 0.2.2 shipped.
+- **2026-11-27**: mini PC reorganized under `/opt/veyra` + `/mnt/data/veyra` with READMEs (downtime about 1 s per service).
 
 ## 11. Troubleshooting notes
 
@@ -239,7 +240,7 @@ autocomplete/address autofill are switched off (`app/core/profile_hub.cc`). Sync
 - **Mac app list shows duplicates**: build outputs must live under `~/VeyraBuilds.noindex`; unregister stale paths with
   `lsregister -u`, re-register `/Applications/Veyra.app` with `lsregister -f -R -trusted`.
 - **Inspecting the owner's state** (when the owner reports a sync problem): server collections
-  `sqlite3 -readonly /mnt/data/veyra-sync/sync.db 'select name, seq, records from collections;'`; PC local DBs
+  `sqlite3 -readonly /mnt/data/veyra/sync/sync.db 'select name, seq, records from collections;'`; PC local DBs
   with `E:\veyra_wt\tools\sqlite3.exe -readonly`; Mac DBs: copy to `/tmp` first (read-only open fails without
   the `-shm`). Print counts, not usernames or passwords.
 - **git worktree removal** with a `ui\node_modules` junction: delete only the junction
