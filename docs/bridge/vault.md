@@ -56,8 +56,8 @@ Writes **never** fail for being offline: they are queued (item `state: "pending"
 |---|---|---|
 | `vault.status` | `{}` | `VaultStatus` |
 | `vault.home` | `{}` | `{pinned: Collection[], recent: VaultItem[] (≤ 12), tags: TagCount[] (≤ 20), stash: StashItem[] (≤ 5), status: VaultStatus, nowMs}` |
-| `vault.list` | `{folderId, trash?: bool, sort?: SortKey, desc?: bool, offset?: int ≥ 0, limit?: 1..1000}` | `{items: VaultItem[], total, folder: VaultItem \| null (null = root or trash), path: Crumb[]}` (folders first, then `sort`) |
-| `vault.search` | `{query: string ≤ 512, categories?: Category[], tags?: string[] ≤ 10, folderId?: string, includeTrash?: bool, includeStash?: bool, limit?: 1..500}` | `{items: VaultItem[], total, stash: StashItem[]}` (`stash` empty unless `includeStash`). `query` syntax: VAULT_SPEC §12.1 (words, `#tag`, `type:`, `ext:`, quotes); parsed by the browser |
+| `vault.list` | `{folderId, trash?: bool, sort?: SortKey, desc?: bool, offset?: int ≥ 0, limit?: 1..1000}` | `{items: VaultItem[], total, folder: VaultItem \| null (null = root or trash), path: Crumb[]}` (folders first, then `sort`) (`{folderId: <a folder inside the Trash>, trash: true}` lists its contents, read-only) |
+| `vault.search` | `{query: string ≤ 512, categories?: Category[], tags?: string[] ≤ 10, folderId?: string, includeTrash?: bool, includeStash?: bool, limit?: 1..500}` | `{items: VaultItem[], total, stash: StashItem[]}` (`stash` empty unless `includeStash`). `query` syntax: VAULT_SPEC §12.1 (words, `#tag`, `type:`, `ext:`, quotes); parsed by the browser (an empty `query` with `categories` or `tags` returns every item matching them) |
 | `vault.recent` | `{limit?: 1..200, categories?: Category[]}` | `{items: VaultItem[]}` (newest added or changed first, every device) |
 | `vault.collections` | `{}` | `{pinned: Collection[], tags: TagCount[]}` (all tags by count) |
 | `vault.folders` | `{parentId}` | `{folders: VaultItem[]}` (child folders, for the Move/Copy dialog tree; not in trash) |
@@ -79,7 +79,7 @@ Writes **never** fail for being offline: they are queued (item `state: "pending"
 | `vault.pin` | `{kind: "folder", id, pinned: bool}` or `{kind: "tag", tag, pinned: bool}` | `{ok: true}` (account-wide, every device) |
 | `vault.reorderPins` | `{pins: PinRef[] ≤ 64}` | `{ok: true}` |
 | `vault.pick` | `{folderId, folders?: bool}` | `{queued: int}` (native "Open files" / "Choose folder" dialog; 0 if cancelled) |
-| `vault.drop` | `{folderId, files: {name, size}[] ≤ 1000, hasLink?: bool, hasText?: bool}` | `{accepted: bool, queued: int}`: `accepted: false` = the browser has no matching drag data: use the slice path for `files` (links and text: `vault.createLink` / `vault.createNote`) |
+| `vault.drop` | `{folderId, files: {name, size}[] ≤ 1000, hasLink?: bool, hasText?: bool}` | `{accepted: bool, queued: int, transferIds?: string[]}`: `accepted: false` = the browser has no matching drag data: use the slice path for `files` (links and text: `vault.createLink` / `vault.createNote`) |
 | `vault.paste` | `{folderId}` | `{queued: int, kind: "files" \| "image" \| "link" \| "text" \| "none"}` (the browser reads the OS clipboard; text becomes a note) |
 | `vault.uploadBegin` | `{target: {area: "vault", folderId} \| {area: "stash"}, name, size: 0..2 GiB, mime?: string, lastModified?: ms}` | `{transferId}` (fallback slice path) |
 | `vault.uploadChunk` | `{transferId, offset, data: base64 ≤ 1 MiB decoded}` | `{ok: true}` (in order; offset must equal bytes received) |
@@ -95,7 +95,8 @@ Writes **never** fail for being offline: they are queued (item `state: "pending"
 | `vault.transfers` | `{}` | `{items: Transfer[]}` |
 | `vault.cancelTransfer` | `{id}` | `{ok: true}` |
 | `vault.retryTransfer` | `{id}` | `{ok: true}` |
-| `vault.showInFolder` | `{id}` (a finished download) | `{ok: true}`; 410 if the file is gone |
+| `vault.showInFolder` | `{id}` (the transfer id of a finished download) | `{ok: true}`; 410 if the file is gone |
+| `vault.openPage` | `{}` | `{ok: true}`: opens or focuses `veyra://vault/` in the caller's window (callers: settings, sidebar; pages cannot navigate to `veyra://` themselves) |
 | `vault.viewPrefs` | `{}` | `ViewPrefs` (this profile) |
 | `vault.setViewPrefs` | `Partial<ViewPrefs>` | `{ok: true}` |
 | `vault.settings` | `{}` | `DeviceSettings` |
@@ -113,7 +114,7 @@ Writes **never** fail for being offline: they are queued (item `state: "pending"
 | `stash.list` | `{}` | `{items: StashItem[], ttlSeconds, nowMs}` (newest first; uploading placeholders of this device included) |
 | `stash.addText` | `{text}` | `{item: StashItem}` (a single http(s) URL becomes a link item) |
 | `stash.pick` | `{}` | `{queued: int}` |
-| `stash.drop` | `{files: {name, size}[] ≤ 100, hasLink?: bool, hasText?: bool}` | `{accepted: bool, queued: int}` (as `vault.drop`; links and text are taken from the drag data too) |
+| `stash.drop` | `{files: {name, size}[] ≤ 100, hasLink?: bool, hasText?: bool}` | `{accepted: bool, queued: int, transferIds?: string[]}` (as `vault.drop`; links and text are taken from the drag data too) |
 | `stash.paste` | `{}` | `{queued: int, kind: "files" \| "image" \| "link" \| "text" \| "none"}` |
 | `stash.copy` | `{id}` | `{kind: "text" \| "link" \| "image"}`; 409 `not_viewable` for other files |
 | `stash.open` | `{id, background?: bool}` | `{ok: true}` (link: its URL in a new tab; viewable file: viewer tab); 409 `not_viewable` |
@@ -134,7 +135,7 @@ Writes **never** fail for being offline: they are queued (item `state: "pending"
 | `vault.transfers` | `{items: Transfer[], removed?: string[]}` | progress (≤ 4/s per transfer, last update guaranteed), state changes |
 | `vault.notice` | `{kind: NoticeKind, message, ids?: string[]}` | something the user should know (conflict kept both, renamed, moved to root, dropped intent, storage full, integrity error, file changed during upload) → toast |
 | `stash.changed` | `{count, nextExpiryMs, ttlSeconds}` | item added / removed / expired / moved, lifetime changed. **Also sent once to each sidebar right after its `ui.ready`** (the footer badge needs no startup call) |
-| `stash.show` | `{windowId}` | command `stash.open` (Ctrl/Cmd+Shift+S, palette): that window's sidebar opens or closes the popover |
+| `stash.show` | `{windowId}` | command `stash.open` (Ctrl/Cmd+Shift+S, palette): sent only to that window's sidebar, which opens or closes the popover |
 
 ## Types
 
