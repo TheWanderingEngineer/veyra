@@ -1,5 +1,9 @@
 # Veyra update feed. Reachable only on the Tailscale address (no LAN, no internet).
-# Files: /mnt/data/veyra-feed (copied by tools/release/publish.ps1 from the Veyra PC).
+# On the mini PC this folder is /opt/veyra/feed (old path /opt/veyra-feed is a symlink to it).
+# Files: /mnt/data/veyra/feed (old path /mnt/data/veyra-feed is a symlink; tools/release/publish.ps1 copies
+# there from the Veyra PC). Overview of the box: /opt/veyra/README.md (repo: server/minipc/).
+#   cd /opt/veyra/feed && docker compose up -d
+name: veyra-feed   # fixed project name (otherwise compose would use the folder name "feed")
 services:
   veyra-feed:
     image: nginx:1.27-alpine
@@ -8,5 +12,11 @@ services:
     ports:
       - "100.74.232.97:8787:80"
     volumes:
-      - /mnt/data/veyra-feed:/usr/share/nginx/html:ro
+      - /mnt/data/veyra/feed:/usr/share/nginx/html:ro
       - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    labels:
+      com.veyra.project: veyra
+      com.veyra.service: feed
+      com.veyra.description: "Veyra update feed (signed manifests + packages, static nginx)"
+      com.veyra.docs: /opt/veyra/README.md
+      com.veyra.data: /mnt/data/veyra/feed

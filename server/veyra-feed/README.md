@@ -4,8 +4,10 @@ Static files served by nginx in Docker on the developer's mini PC (UPD-005, `doc
 
 - Host: Ubuntu 24.04 mini PC, LAN `192.168.100.98`, Tailscale `100.74.232.97` (Tailscale runs there as the
   `tailscale` container with host networking).
-- Stack: `/opt/veyra-feed/` = the two files in this folder (`docker compose up -d` there).
-- Files: `/mnt/data/veyra-feed/` (the large "Main" disk), one folder per platform:
+- Stack: `/opt/veyra/feed/` = the two files in this folder (`docker compose up -d` there). Until 2026-11-27
+  `/opt/veyra-feed`, which is now a symlink to it (`server/README.md`: layout of the box).
+- Files: `/mnt/data/veyra/feed/` (the large "Main" disk; the old path `/mnt/data/veyra-feed` is a symlink to it
+  and is what `publish.ps1`/`ship.ps1` use), one folder per platform:
   `windows-x64/{stable,dev}.json` + `veyra-<v>-windows-x64.zip`, later `macos-arm64/`.
 - Reachable only on the Tailscale address, port 8787: `http://100.74.232.97:8787/`. Not on the LAN, not on the
   internet. Every device that updates from it needs Tailscale (same account).
