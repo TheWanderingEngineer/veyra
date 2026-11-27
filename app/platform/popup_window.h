@@ -54,4 +54,10 @@ bool IsActiveWindow(CefWindowHandle window);
 // BMP file at |path| (UTF-8). Reads the screen only, sends no input.
 bool CaptureScreenRectToBmp(const CefRect& screen_px, const std::string& path);
 
+// Tests: the color (0xFFRRGGBB) of the pixel |inset_px| screen pixels in
+// from the top-right corner of |window|, as its top-level window shows it
+// (Windows: PrintWindow with PW_RENDERFULLCONTENT, so windows of other apps
+// covering it do not matter). False if it cannot be read (macOS: always).
+bool SampleWindowTopRightPixel(CefWindowHandle window, int inset_px, uint32_t* argb);
+
 }  // namespace veyra::platform

@@ -1,0 +1,23 @@
+/* Deliberately no background on html/body and no color-scheme (a light-only page, like Google Translate's
+   popup): the test checks that the canvas behind it is white in every Veyra theme and finish. */
+body {
+  width: 300px;
+  margin: 0;
+  padding: 16px 16px 0;
+  font: 14px/1.4 system-ui, sans-serif;
+  color: #5f6368;
+}
+h1 {
+  margin: 0 0 6px;
+  font-size: 16px;
+  color: #202124;
+}
+p {
+  margin: 0 0 12px;
+}
+footer {
+  margin: 16px -16px 0;
+  padding: 8px 16px;
+  background: #f1f3f4;
+  font-size: 12px;
+}

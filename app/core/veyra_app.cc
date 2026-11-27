@@ -11,6 +11,7 @@
 #include "app/services/util/utf8_path.h"
 
 #include "app/core/gpu_crashes.h"
+#include "app/core/page_canvas.h"
 #include "app/core/profile_hub.h"
 #include "app/core/perf_markers.h"
 #include "app/core/profile_picker.h"
@@ -460,6 +461,16 @@ void VeyraApp::OnContextCreated(CefRefPtr<CefBrowser> browser,
     if (it != popup_tabs_.end() && !it->second.empty() &&
         frame->GetURL().ToString().rfind("chrome-extension://", 0) == 0) {
       InstallPopupTabShim(context, it->second);
+    }
+    // THM-001: pages without a background of their own get Chrome's canvas
+    // color, not the dark browser color behind them (app/core/page_canvas.h).
+    if (WantsCanvasFallback(frame->GetURL().ToString())) {
+      CefRefPtr<CefV8Value> result;
+      CefRefPtr<CefV8Exception> exception;
+      if (!context->Eval(CanvasFallbackScript(), "veyra://page-canvas", 1, result, exception)) {
+        LOG(ERROR) << "Page canvas script failed: "
+                   << (exception ? exception->GetMessage().ToString() : "?");
+      }
     }
   }
   InstallShieldsRendererHooks(frame, context);  // PRIV-013, web frames only

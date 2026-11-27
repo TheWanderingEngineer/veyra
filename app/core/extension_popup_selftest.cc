@@ -3,7 +3,7 @@
 // the fixture extension loaded unpacked:
 //
 //   veyra.exe --veyra-user-data-dir=<fresh temp dir>
-//             --load-extension=<repo>/tests/fixtures/extensions/popup_size
+//             --load-extension=<repo>/tests/fixtures/extensions/popup_size,<repo>/tests/fixtures/extensions/popup_plain
 //             --veyra-extpopup-test=<dir for screenshots>
 //             --disable-backgrounding-occluded-windows
 //
@@ -23,22 +23,37 @@
 // a press on its button (focus loss) followed by the click closes it and
 // does not reopen it; focusing the browser window (a click outside) closes
 // it; and opening another one replaces it (one popup at a time).
+// Then the second fixture (tests/fixtures/extensions/popup_plain, a
+// light-only popup with no page background, like Google Translate's): its
+// popup must be drawn on white (a pixel of the window as Windows composes
+// it, plus a DevTools capture: the page itself is not darkened; its body
+// background stays transparent as authored), in the light
+// theme and in the dark theme with every finish; the same page in a tab and
+// a web page without a background are white too, while Veyra's own pages
+// follow the theme.
 // "EXTPOPUPTEST RESULT PASS|FAIL" in the debug log; exit code 0 only on pass.
 
 #include <algorithm>
 #include <cstdlib>
+#include <fstream>
+#include <iterator>
 #include <string>
 
 #include "app/core/extension_popup.h"
 #include "app/core/profile_hub.h"
 #include "app/core/veyra_app.h"
 #include "app/core/veyra_window.h"
+#include "app/features/settings/core/settings_schema.h"
 #include "app/platform/page_test.h"
 #include "app/platform/popup_window.h"
 #include "app/services/prefs/prefs.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_command_line.h"
+#include "include/cef_devtools_message_observer.h"
+#include "include/cef_image.h"
+#include "include/cef_parser.h"
+#include "include/cef_registration.h"
 #include "include/views/cef_display.h"
 #include "include/wrapper/cef_closure_task.h"
 
@@ -51,6 +66,110 @@ constexpr char kFixtureButton[] = "Veyra Popup Size Fixture extension";
 constexpr int kTolerance = 3;  // px (DIP) between window and content size.
 constexpr int kVkEscape = 0x1B;
 
+// tests/fixtures/extensions/popup_plain: a light-only popup with no page
+// background and no color-scheme (like Google Translate's).
+constexpr char kPlainId[] = "bbhkiblikobchbomamfanhjggoonehhe";
+constexpr char kPlainButton[] = "Veyra Plain Popup Fixture extension";
+// A web page without a background of its own (tabs get Chromium's default
+// canvas too).
+struct TabCase {
+  const char* url;  // "plain-extension-page": the plain fixture's page.
+  const char* what;
+  bool follows_theme;  // Dark in the dark theme (else always white).
+};
+constexpr TabCase kTabCases[] = {
+    {"plain-extension-page", "extension page in a tab: background is white", false},
+    {"data:text/html,<title>plain</title><p style='margin:40px'>No background</p>",
+     "web page without a background: canvas is white", false},
+    {"data:text/html,<meta name='color-scheme' content='light dark'><title>both</title>"
+     "<p style='margin:40px'>Supports dark, no background</p>",
+     "web page with a dark color-scheme and no background follows the theme", true},
+    {"veyra://history/", "Veyra's own page in a tab follows the theme", true},
+};
+
+// Page.captureScreenshot through the browser's own DevTools agent (no
+// remote-debugging port): what the page itself paints. The base background
+// color the browser fills behind a page without a background is NOT in it
+// (those pixels come back transparent), so it shows auto-darkening of the
+// page but not the bug of 2026-11-27; the on-screen sample covers that.
+class PageShot : public CefDevToolsMessageObserver {
+ public:
+  void Take(CefRefPtr<CefBrowser> browser) {
+    done_ = false;
+    ok_ = false;
+    pixel_ = 0;
+    if (!browser) {
+      done_ = true;
+      return;
+    }
+    CefRefPtr<CefBrowserHost> host = browser->GetHost();
+    if (!registration_ || browser_id_ != browser->GetIdentifier()) {
+      registration_ = host->AddDevToolsMessageObserver(this);
+      browser_id_ = browser->GetIdentifier();
+    }
+    CefRefPtr<CefDictionaryValue> params = CefDictionaryValue::Create();
+    params->SetString("format", "png");
+    message_id_ = host->ExecuteDevToolsMethod(0, "Page.captureScreenshot", params);
+    if (message_id_ == 0) done_ = true;
+  }
+  std::string save_path;  // Also keep the PNG here (screenshot dir).
+  bool done() const { return done_; }
+  bool ok() const { return ok_; }
+  // ARGB of the pixel 10 px in from the top-right corner (page canvas in
+  // both fixtures: no text or element there).
+  uint32_t pixel() const { return pixel_; }
+  std::string size() const { return std::to_string(w_) + "x" + std::to_string(h_); }
+  void Reset() {
+    registration_ = nullptr;
+    browser_id_ = 0;
+  }
+
+  void OnDevToolsMethodResult(CefRefPtr<CefBrowser> browser,
+                              int message_id,
+                              bool success,
+                              const void* result,
+                              size_t result_size) override {
+    if (message_id != message_id_) return;
+    done_ = true;
+    if (!success) return;
+    CefRefPtr<CefValue> value = CefParseJSON(result, result_size, JSON_PARSER_RFC);
+    if (!value || value->GetType() != VTYPE_DICTIONARY) return;
+    CefRefPtr<CefBinaryValue> png = CefBase64Decode(value->GetDictionary()->GetString("data"));
+    if (!png || png->GetSize() == 0) return;
+    std::string bytes(png->GetSize(), '\0');
+    png->GetData(bytes.data(), bytes.size(), 0);
+    if (!save_path.empty()) {
+      std::ofstream out(save_path, std::ios::binary);
+      out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    }
+    CefRefPtr<CefImage> image = CefImage::CreateImage();
+    if (!image->AddPNG(1.0f, bytes.data(), bytes.size())) return;
+    int w = 0, h = 0;
+    CefRefPtr<CefBinaryValue> bitmap =
+        image->GetAsBitmap(1.0f, CEF_COLOR_TYPE_BGRA_8888, CEF_ALPHA_TYPE_POSTMULTIPLIED, w, h);
+    if (!bitmap || w < 20 || h < 20) return;
+    w_ = w;
+    h_ = h;
+    const size_t at = (static_cast<size_t>(10) * w + (w - 10)) * 4;
+    unsigned char px[4] = {};
+    if (bitmap->GetData(px, 4, at) != 4) return;
+    pixel_ = (static_cast<uint32_t>(px[3]) << 24) | (static_cast<uint32_t>(px[2]) << 16) |
+             (static_cast<uint32_t>(px[1]) << 8) | px[0];
+    ok_ = true;
+  }
+
+ private:
+  CefRefPtr<CefRegistration> registration_;
+  int browser_id_ = 0;
+  int message_id_ = 0;
+  bool done_ = true;
+  bool ok_ = false;
+  uint32_t pixel_ = 0;
+  int w_ = 0;
+  int h_ = 0;
+  IMPLEMENT_REFCOUNTING(PageShot);
+};
+
 struct ExtPopupTestState {
   bool ok = true;
   int polls = 0;
@@ -58,6 +177,11 @@ struct ExtPopupTestState {
   CefSize loaded;     // Content size the page reported after loading.
   CefSize grown;
   std::string output;  // Console lines of the fixture page.
+  // Plain popup: in the dark round once per finish (index into kFinishes).
+  size_t finish = 0;
+  CefRefPtr<PageShot> shot = new PageShot();
+  size_t tab_case = 0;  // Index into kTabCases.
+  int tab_id = 0;       // The tab the current tab check opened.
 };
 
 ExtPopupTestState& T() {
@@ -95,15 +219,51 @@ bool ParseSize(const std::string& output, const std::string& label, const char* 
 
 bool Near(int a, int b) { return std::abs(a - b) <= kTolerance; }
 
+// "key=<value>" (up to the next space) from the last "<label> " line.
+std::string LineValue(const std::string& output, const std::string& label, const char* key) {
+  const std::string tag = "VEYRA_POPUP_TEST " + label + " ";
+  const size_t line = output.rfind(tag);
+  if (line == std::string::npos) return {};
+  const size_t eol = output.find('\n', line);
+  const std::string needle = std::string(" ") + key + "=";
+  const size_t at = output.find(needle, line);
+  if (at == std::string::npos || (eol != std::string::npos && at > eol)) return {};
+  const size_t start = at + needle.size();
+  const size_t end = output.find_first_of(" \n", start);
+  return output.substr(start, end == std::string::npos ? std::string::npos : end - start);
+}
+
+// Screen pixels in from a window's top-right corner for the on-screen
+// sample (clear of the popup's rounded corner and border).
+constexpr int kScreenInset = 14;
+
+// A DevTools capture pixel the page painted itself: transparent (nothing
+// painted; the browser's base color is not part of the capture) or white.
+bool PagePaintsNoDark(uint32_t argb) {
+  return (argb >> 24) == 0 || (((argb >> 16) & 0xFF) >= 0xF8 && ((argb >> 8) & 0xFF) >= 0xF8 &&
+                               (argb & 0xFF) >= 0xF8);
+}
+
+bool IsWhite(uint32_t argb) {
+  return ((argb >> 16) & 0xFF) >= 0xF8 && ((argb >> 8) & 0xFF) >= 0xF8 && (argb & 0xFF) >= 0xF8;
+}
+
+std::string Hex(uint32_t argb) {
+  static const char kDigits[] = "0123456789abcdef";
+  std::string s = "#";
+  for (int shift = 28; shift >= 0; shift -= 4) s += kDigits[(argb >> shift) & 0xF];
+  return s;
+}
+
 bool IsDarkArgb(uint32_t argb) {
   const double l = 0.2126 * ((argb >> 16) & 0xFF) + 0.7152 * ((argb >> 8) & 0xFF) +
                    0.0722 * (argb & 0xFF);
   return l < 0.45 * 255;
 }
 
-// Clicks the fixture's button in the sidebar, through the page.
-std::string ClickButtonJs() {
-  return std::string("(() => { const b = document.querySelector('[aria-label=\"") + kFixtureButton +
+// Clicks a fixture's button in the sidebar, through the page.
+std::string ClickButtonJs(const char* label = kFixtureButton) {
+  return std::string("(() => { const b = document.querySelector('[aria-label=\"") + label +
          "\"]'); if (b) b.click(); })();";
 }
 
@@ -166,6 +326,14 @@ void VeyraWindow::RunExtPopupTestStep(int step) {
     LOG(WARNING) << "EXTPOPUPTEST screenshot " << (saved ? path : "FAILED " + path);
   };
 
+  // Where the DevTools screenshot of a page is kept (PNG), if anywhere.
+  auto page_shot_path = [&t](const std::string& name) -> std::string {
+    const std::string dir =
+        CefCommandLine::GetGlobalCommandLine()->GetSwitchValue("veyra-extpopup-test").ToString();
+    if (dir.empty()) return {};
+    return dir + "/extpopup-" + (t.dark ? "dark" : "light") + "-" + name + "-page.png";
+  };
+
   switch (step) {
     case 0:  // Theme for this round.
       profile_->prefs().Set("appearance.theme", std::string(t.dark ? "dark" : "light"));
@@ -173,9 +341,12 @@ void VeyraWindow::RunExtPopupTestStep(int step) {
       return;
 
     case 1: {  // The fixture extension is known and the sidebar has its colors.
-      const bool known = std::any_of(extensions_.begin(), extensions_.end(), [](const auto& e) {
-        return e.id == kFixtureId && e.enabled && !e.popup_url.empty();
-      });
+      auto listed = [this](const char* id) {
+        return std::any_of(extensions_.begin(), extensions_.end(), [id](const auto& e) {
+          return e.id == id && e.enabled && !e.popup_url.empty();
+        });
+      };
+      const bool known = listed(kFixtureId) && listed(kPlainId);
       if (!known && t.polls % 30 == 29) RefreshExtensions(/*force=*/true);
       const bool themed = chrome_colors_reported_ && IsDarkArgb(chrome_bg_) == t.dark;
       if (!wait(known && themed, 300, "fixture extension listed and theme applied")) return;
@@ -359,13 +530,160 @@ void VeyraWindow::RunExtPopupTestStep(int step) {
 
     case 18:
       Check("closed", !ExtensionPopup::GetTestState().open);
-      if (!t.dark) {
-        t.dark = true;
-        next(0, 0);
+      t.finish = 0;
+      next(30, 0);
+      return;
+
+    // A light-only popup without a page background (Google Translate's
+    // case, owner's report 2026-11-27): drawn on white like in Chrome, never
+    // on Veyra's theme color, in both themes and (dark round) every finish.
+    case 30:
+      if (t.dark) {
+        profile_->prefs().Set(settings::kFinishKey,
+                              std::string(settings::FinishName(settings::kFinishes[t.finish])));
+      }
+      next(31, 400);
+      return;
+
+    case 31: {
+      const bool themed = chrome_colors_reported_ && IsDarkArgb(chrome_bg_) == t.dark;
+      if (!wait(themed, 100, "theme applied for the plain popup")) return;
+      ExtensionPopup::TakeTestOutput();
+      t.output.clear();
+      if (ui_browser_) {
+        ui_browser_->GetMainFrame()->ExecuteJavaScript(ClickButtonJs(kPlainButton), "", 0);
+      }
+      next(32, 100);
+      return;
+    }
+
+    case 32: {
+      collect();
+      const bool reported = t.output.find("VEYRA_POPUP_TEST plain ") != std::string::npos;
+      const ExtensionPopup::TestState s = ExtensionPopup::GetTestState();
+      if (!wait(shown() && reported && s.extension_id == kPlainId, 100, "plain popup shown")) {
         return;
       }
-      next(90, 0);
+      const std::string finish =
+          t.dark ? std::string(settings::FinishName(settings::kFinishes[t.finish])) : "default";
+      // What the page asked for: no background, and the OS-style color
+      // scheme preference of the theme (pages with a dark style use it).
+      // (root-bg: transparent, or Canvas = white from Veyra's canvas
+      // fallback in the dark theme, app/core/page_canvas.h.)
+      Check("plain popup: page's own body background untouched",
+            LineValue(t.output, "plain", "body-bg") == "rgba(0,0,0,0)",
+            "finish=" + finish + " body-bg=" + LineValue(t.output, "plain", "body-bg") +
+                " root-bg=" + LineValue(t.output, "plain", "root-bg"));
+      Check("plain popup: prefers-color-scheme follows the theme",
+            LineValue(t.output, "plain", "prefers-dark") == (t.dark ? "true" : "false"),
+            "prefers-dark=" + LineValue(t.output, "plain", "prefers-dark"));
+      screenshot("plain-" + finish);
+      t.shot->save_path = page_shot_path("plain-" + finish);
+      t.shot->Take(ExtensionPopup::CurrentBrowserForTests());
+      next(33, 100);
       return;
+    }
+
+    case 33: {
+      if (!wait(t.shot->done(), 50, "plain popup screenshot")) return;
+      const std::string finish =
+          t.dark ? std::string(settings::FinishName(settings::kFinishes[t.finish])) : "default";
+      // The page's own paint (DevTools capture: the canvas Chromium fills
+      // with the base color is left transparent there): nothing dark, i.e.
+      // no auto-darkening.
+      Check("plain popup: page paints nothing dark (no auto-dark)",
+            t.shot->ok() && PagePaintsNoDark(t.shot->pixel()),
+            "finish=" + finish + " page-pixel=" + Hex(t.shot->pixel()) + " image=" +
+                t.shot->size());
+      // What the user sees: the screen inside the popup's top-right corner.
+      uint32_t screen = 0;
+      const bool sampled = platform::SampleWindowTopRightPixel(
+          ExtensionPopup::GetTestState().handle, kScreenInset, &screen);
+      Check("plain popup: on screen its background is white", sampled && IsWhite(screen),
+            "finish=" + finish + " screen-pixel=" + Hex(screen) +
+                (sampled ? "" : " (screen not readable)"));
+      t.shot->Reset();
+      ExtensionPopup::CloseCurrent();
+      next(34, 300);
+      return;
+    }
+
+    case 34:
+      if (!wait(!ExtensionPopup::GetTestState().open, 30, "plain popup closes")) return;
+      if (t.dark && t.finish + 1 < std::size(settings::kFinishes)) {
+        ++t.finish;
+        next(30, 0);
+        return;
+      }
+      if (t.dark) profile_->prefs().Set(settings::kFinishKey, std::string(settings::kDefaultFinish));
+      next(40, 0);
+      return;
+
+    // Tabs: an extension page opened as a tab (options pages) and a web page
+    // without a background also get the default white canvas; Veyra's own
+    // pages (light dark color-scheme) still follow the theme.
+    case 40: {
+      if (t.tab_case >= std::size(kTabCases)) {
+        t.tab_case = 0;
+        if (!t.dark) {
+          t.dark = true;
+          next(0, 300);
+          return;
+        }
+        next(90, 300);
+        return;
+      }
+      const std::string url = kTabCases[t.tab_case].url;
+      NewTab(url == "plain-extension-page"
+                 ? std::string("chrome-extension://") + kPlainId + "/popup.html"
+                 : url,
+             /*activate=*/true);
+      Tab* tab = ActiveTab();
+      t.tab_id = tab ? tab->id : 0;
+      next(41, 300);
+      return;
+    }
+
+    case 41: {
+      Tab* tab = FindTabById(t.tab_id);
+      const bool ready = tab && tab->browser && !tab->browser->IsLoading();
+      if (!wait(ready, 100, "tab loads")) return;
+      next(42, 600);  // Some frames after the load.
+      return;
+    }
+
+    case 42: {
+      Tab* tab = FindTabById(t.tab_id);
+      t.shot->save_path = page_shot_path("tab" + std::to_string(t.tab_case));
+      t.shot->Take(tab ? tab->browser : nullptr);
+      next(43, 100);
+      return;
+    }
+
+    case 43: {
+      if (!wait(t.shot->done(), 50, "tab screenshot")) return;
+      const TabCase& c = kTabCases[t.tab_case];
+      // Veyra's pages: dark in the dark theme, light (not necessarily pure
+      // white) in the light one. Everything else: white.
+      Tab* tab = FindTabById(t.tab_id);
+      uint32_t screen = 0;
+      const bool sampled =
+          tab && tab->browser &&
+          platform::SampleWindowTopRightPixel(tab->browser->GetHost()->GetWindowHandle(),
+                                              kScreenInset, &screen);
+      const bool ok = sampled && (c.follows_theme ? IsDarkArgb(screen) == t.dark : IsWhite(screen)) &&
+                      (c.follows_theme || (t.shot->ok() && PagePaintsNoDark(t.shot->pixel())));
+      const char* want = c.follows_theme ? (t.dark ? "dark" : "light") : "white";
+      Check(c.what, ok,
+            std::string("want=") + want + " screen-pixel=" + Hex(screen) + " page-pixel=" +
+                Hex(t.shot->pixel()) + (sampled ? "" : " (screen not readable)"));
+      t.shot->Reset();
+      CloseTab(t.tab_id);
+      t.tab_id = 0;
+      ++t.tab_case;
+      next(40, 300);
+      return;
+    }
 
     case 90:
     default:
