@@ -26,7 +26,7 @@ constexpr int64_t kMaxResponseBytes = 64ll << 20;
 CefRefPtr<CefRequest> MakeRequest(const std::string& url, const std::string& method,
                                   const std::string& bearer, const std::string& accept,
                                   const std::vector<std::pair<std::string, std::string>>& headers,
-                                  const Bytes* body) {
+                                  const Bytes* body, const std::string& content_type = std::string()) {
   CefRefPtr<CefRequest> request = CefRequest::Create();
   request->SetURL(url);
   request->SetMethod(method);
@@ -39,7 +39,7 @@ CefRefPtr<CefRequest> MakeRequest(const std::string& url, const std::string& met
   if (!bearer.empty()) map.insert({"Authorization", "Bearer " + bearer});
   for (const auto& [k, v] : headers) map.insert({k, v});
   if (body) {
-    map.insert({"Content-Type", "application/x-protobuf"});
+    map.insert({"Content-Type", content_type.empty() ? std::string("application/x-protobuf") : content_type});
     CefRefPtr<CefPostData> post = CefPostData::Create();
     CefRefPtr<CefPostDataElement> element = CefPostDataElement::Create();
     if (!body->empty()) element->SetToBytes(body->size(), body->data());
@@ -56,10 +56,24 @@ class Fetch : public CefURLRequestClient {
       : alive_(std::move(alive)), done_(std::move(done)) {}
 
   void Start(CefRefPtr<CefRequest> request) { request_ = CefURLRequest::Create(request, this, nullptr); }
+  // Vault chunk transfers: give up after |ms| (the request is cancelled and answers "timed out").
+  void Cancel() {
+    if (request_) {
+      timed_out_ = true;
+      request_->Cancel();
+    }
+  }
 
   void OnRequestComplete(CefRefPtr<CefURLRequest> request) override {
     request_ = nullptr;
     HttpResponse r;
+    if (timed_out_) {
+      r.net_error = "timed out";
+      auto a = alive_.lock();
+      if (a && *a && done_) done_(std::move(r));
+      done_ = nullptr;
+      return;
+    }
     CefRefPtr<CefResponse> response = request->GetResponse();
     if (too_large_) {
       r.net_error = "response too large";
@@ -68,6 +82,9 @@ class Fetch : public CefURLRequestClient {
     } else {
       r.status = response->GetStatus();
       r.body = std::move(body_);
+      CefResponse::HeaderMap headers;
+      response->GetHeaderMap(headers);
+      for (const auto& [k, v] : headers) r.headers.emplace_back(k.ToString(), v.ToString());
     }
     auto a = alive_.lock();
     if (a && *a && done_) done_(std::move(r));
@@ -97,6 +114,7 @@ class Fetch : public CefURLRequestClient {
   CefRefPtr<CefURLRequest> request_;
   Bytes body_;
   bool too_large_ = false;
+  bool timed_out_ = false;
   IMPLEMENT_REFCOUNTING(Fetch);
 };
 
@@ -244,16 +262,26 @@ void CefTransport::Send(const std::string& base_url, const HttpRequest& req,
                         std::function<void(HttpResponse)> done) {
   CefRefPtr<CefRequest> request =
       MakeRequest(base_url + req.path, req.method, req.bearer, "application/x-protobuf", req.headers,
-                  req.has_body ? &req.body : nullptr);
+                  req.has_body ? &req.body : nullptr, req.content_type);
   CefRefPtr<Fetch> fetch = new Fetch(alive_, std::move(done));
   fetch->Start(request);
+  if (req.timeout_ms > 0) {
+    CefPostDelayedTask(TID_UI, base::BindOnce([](CefRefPtr<Fetch> f) { f->Cancel(); }, fetch), req.timeout_ms);
+  }
 }
 
 std::unique_ptr<Transport::Stream> CefTransport::OpenEvents(
     const std::string& base_url, const std::string& bearer, std::function<void(int)> on_open,
     std::function<void(std::string_view)> on_data, std::function<void()> on_end) {
+  return OpenEventsAt(base_url, "/v1/events", bearer, std::move(on_open), std::move(on_data), std::move(on_end));
+}
+
+std::unique_ptr<Transport::Stream> CefTransport::OpenEventsAt(
+    const std::string& base_url, const std::string& path, const std::string& bearer,
+    std::function<void(int)> on_open, std::function<void(std::string_view)> on_data,
+    std::function<void()> on_end) {
   CefRefPtr<CefRequest> request =
-      MakeRequest(base_url + "/v1/events", "GET", bearer, "text/event-stream", {}, nullptr);
+      MakeRequest(base_url + path, "GET", bearer, "text/event-stream", {}, nullptr);
   CefRefPtr<EventsClient> client =
       new EventsClient(std::move(on_open), std::move(on_data), std::move(on_end));
   client->Start(request);

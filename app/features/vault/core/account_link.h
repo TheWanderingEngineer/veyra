@@ -26,6 +26,9 @@ struct AccountInfo {
   std::string device_name;
   uint32_t epoch = 0;      // current ARK epoch
   bool server_has_vault = false;  // GET /v1/info lists "vault" in features
+  // The sync engine finished loading its state: before that, signed_in false means "not known yet" (the Vault
+  // must not wipe its local data on a sign-out it only imagined).
+  bool ready = true;
 };
 
 class AccountLink {

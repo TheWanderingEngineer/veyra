@@ -35,6 +35,10 @@ class CefTransport : public Transport {
                                      std::function<void(int status)> on_open,
                                      std::function<void(std::string_view chunk)> on_data,
                                      std::function<void()> on_end) override;
+  std::unique_ptr<Stream> OpenEventsAt(const std::string& base_url, const std::string& path,
+                                       const std::string& bearer, std::function<void(int status)> on_open,
+                                       std::function<void(std::string_view chunk)> on_data,
+                                       std::function<void()> on_end) override;
 
  private:
   std::shared_ptr<bool> alive_;

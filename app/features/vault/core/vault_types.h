@@ -256,6 +256,7 @@ struct StashView {
   bool viewable = false;
   enum class State { kReady, kUploading, kFailed, kPending } state = State::kReady;
   double progress = 0;
+  std::string transfer_id;  // uploading placeholders of this device
 };
 
 // "private" | "signed_out" | "unavailable" | "loading" | "ready" | "syncing" | "offline" | "error"

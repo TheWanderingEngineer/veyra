@@ -38,7 +38,7 @@ void AddGeneration(Keyring& keyring, uint32_t ark_epoch, int64_t now_ms);
 // envelope = u8 1 || u32 ark_epoch || nonce || AEAD(KeyringWrapKey(ark), VaultKeyring pb, AAD); |version| is
 // the version the stored keyring will have (expected + 1).
 Bytes SealKeyring(const Keyring& keyring, const Bytes& ark, uint32_t ark_epoch,
-                  std::string_view account_id, uint64_t version);
+                  std::string_view account_id, uint64_t version, const Bytes& nonce24 = {});
 std::optional<uint32_t> KeyringEpoch(const Bytes& envelope);  // from the header
 std::optional<Keyring> OpenKeyring(const Bytes& envelope, const Bytes& ark,
                                    std::string_view account_id, uint64_t version);
@@ -54,7 +54,7 @@ struct NodeAad {
 // Serializes, compresses (zstd when >= 512 bytes and smaller; never in vectors: |allow_zstd| false),
 // pads (Sync bucket rule), seals with MetaKey(gen key of |keyring.current_gen|). Fails (nullopt) above 64 KiB.
 std::optional<Bytes> SealNodeMeta(const NodeMeta& meta, const Keyring& keyring, const NodeAad& aad,
-                                  bool allow_zstd = true);
+                                  bool allow_zstd = true, const Bytes& nonce24 = {});
 std::optional<uint32_t> EnvelopeGen(const Bytes& envelope);  // u32 after the format byte
 // Opens with the generation named in the header; nullopt for an unknown gen, a bad AEAD, bad padding,
 // a protobuf error, or a kind that contradicts aad.folder (integrity error, §4.3).
@@ -67,12 +67,13 @@ struct StashAad {
   uint64_t version = 0;
 };
 std::optional<Bytes> SealStashMeta(const StashMeta& meta, const Keyring& keyring, const StashAad& aad,
-                                   bool allow_zstd = true);
+                                   bool allow_zstd = true, const Bytes& nonce24 = {});
 std::optional<StashMeta> OpenStashMeta(const Bytes& envelope, const Keyring& keyring, const StashAad& aad);
 
 // ---- prefs (§4.5) ----
 std::optional<Bytes> SealPrefs(const VaultPrefs& prefs, const Keyring& keyring,
-                               std::string_view account_id, uint64_t version);
+                               std::string_view account_id, uint64_t version, bool allow_zstd = true,
+                               const Bytes& nonce24 = {});
 std::optional<VaultPrefs> OpenPrefs(const Bytes& envelope, const Keyring& keyring,
                                     std::string_view account_id, uint64_t version);
 
@@ -93,6 +94,17 @@ std::optional<Bytes> OpenChunk(const Bytes& file_key, const ChunkAad& aad, const
 // Vectors only: SealChunk with a fixed nonce.
 Bytes SealChunkWithNonceForTesting(const Bytes& file_key, const ChunkAad& aad, const uint8_t* plain,
                                    size_t plain_len, const Bytes& nonce24);
+
+// AADs, exposed for the vectors test.
+Bytes KeyringAad(uint32_t ark_epoch, std::string_view account_id, uint64_t version);
+Bytes NodeMetaAad(uint32_t gen, const NodeAad& aad);
+Bytes StashMetaAad(uint32_t gen, const StashAad& aad);
+Bytes PrefsAad(uint32_t gen, std::string_view account_id, uint64_t version);
+Bytes ChunkAadBytes(const ChunkAad& aad);
+
+// ---- local secrets (client only, §11.3): FKs of unfinished uploads sealed with the keystore item vault.local ----
+Bytes SealLocal(const Bytes& local_key, const Bytes& plain, std::string_view label);
+std::optional<Bytes> OpenLocal(const Bytes& local_key, const Bytes& sealed, std::string_view label);
 
 // ---- hashes (§4.7) ----
 Bytes Sha256(const uint8_t* data, size_t len);
