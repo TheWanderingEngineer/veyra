@@ -196,6 +196,16 @@ export function createMockCefQuery(): CefQueryFn {
     emit({ event: 'profiles.changed', data: {} });
     emitState();
   });
+  // Vault and Stash (../pages/vault/devMock.ts, imported on first use): its events reach the sidebar like the
+  // browser's, stash.changed (badge, popover) and vault.status.
+  let vaultMock: Promise<typeof import('../pages/vault/devMock')> | null = null;
+  const vault = () =>
+    (vaultMock ??= import('../pages/vault/devMock').then((m) => {
+      m.onVaultMockEvent((event, data) => {
+        if (!isPrivate && (event.startsWith('stash.') || event === 'vault.status')) emit({ event, data });
+      });
+      return m;
+    }));
 
   function load(t: MockTab, ms = 600 + Math.random() * 900) {
     clearTimeout(t.timer);
@@ -239,8 +249,9 @@ export function createMockCefQuery(): CefQueryFn {
     const byId = (id: unknown) => tabs.find((t) => t.id === id);
     switch (cmd) {
       case 'ui.ready':
-        // The native side pushes a full snapshot in response to ui.ready.
+        // The native side pushes a full snapshot in response to ui.ready, then the Stash count (docs/bridge/vault.md).
         emitState();
+        if (!isPrivate) vault().then((m) => m.vaultDevMock('stash.status', {}).then(m.stashChanged), () => {});
         return null;
       case 'nav.go':
         if (typeof args.text !== 'string' || !args.text.trim()) return 'text must be a non-empty string';
@@ -562,6 +573,15 @@ export function createMockCefQuery(): CefQueryFn {
         } catch (e) {
           req.onFailure((e as { code?: number }).code ?? 500, (e as Error).message);
         }
+        return;
+      }
+      if (msg.cmd.startsWith('vault.') || msg.cmd.startsWith('stash.')) {
+        // Vault and Stash (docs/bridge/vault.md; ?vault=<preset>, ../pages/vault/devMock.ts): the footer's Stash button and popover.
+        if (isPrivate) return req.onFailure(403, 'forbidden: not available in private windows');
+        vault().then((m) => m.vaultDevMock(msg.cmd as string, msg.args as Record<string, unknown>)).then(
+          (r) => req.onSuccess(JSON.stringify(r)),
+          (e) => req.onFailure((e as { code?: number }).code ?? 500, (e as Error).message),
+        );
         return;
       }
       if (msg.cmd.startsWith('synctabs.')) {

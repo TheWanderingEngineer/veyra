@@ -72,6 +72,21 @@ export const SECTIONS: SettingsSection[] = [
     load: () => import('./SyncSection.svelte'),
   },
   {
+    id: 'vault',
+    title: 'Vault & Stash',
+    description: 'Your files on your own server, and a short-lived inbox between your devices. End-to-end encrypted.',
+    icon: 'M4.5 5.5a1 1 0 0 1 1-1h13a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1zM12 8.5a3 3 0 1 0 0 6a3 3 0 1 0 0-6zM7 18.5v1.5M17 18.5v1.5',
+    load: () => import('./VaultSection.svelte'),
+    entries: [
+      { id: 'vault-server', text: 'Vault server files connection sync open' },
+      { id: 'vault-storage', text: 'Vault storage space used quota disk full backup' },
+      { id: 'stash-lifetime', text: 'Stash delete items after lifetime hours days temporary inbox' },
+      { id: 'vault-trash', text: 'Vault trash empty deleted forever 30 days' },
+      { id: 'vault-cache', text: 'Vault cache size offline clear' },
+      { id: 'vault-metered', text: 'Vault large transfers metered connection mobile data' },
+    ],
+  },
+  {
     id: 'appearance',
     title: 'Appearance',
     description: 'How Veyra and its pages look.',

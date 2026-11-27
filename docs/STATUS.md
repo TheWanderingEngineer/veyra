@@ -976,22 +976,22 @@
 | VLT-006 | P1 | CAS writes, keep-both conflicts, unique names | Planned | Win, Mac, Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
 | VLT-007 | P1 | Trash with 30-day restore | Planned | Win, Mac, Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
 | VLT-008 | P1 | File versions (30 days / 20) | Planned | Win, Mac, Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
-| VLT-009 | P1 | Tags and client-side search with filters | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
-| VLT-010 | P1 | Properties (dates, devices, sizes, versions) | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
-| VLT-011 | P1 | veyra://vault page (Home, All files, Stash, Collections, Recent, Trash) | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
-| VLT-012 | P1 | Vault keyboard and accessibility | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
-| VLT-013 | P1 | Vault follows theme, accent and finish | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-009 | P1 | Tags and client-side search with filters | In Progress | Win, Mac | ui/tests/vault.test.mjs (query syntax, chips, tag completion) | UI: search field (Ctrl/Cmd+K, /), #tag suggestions, chips All/Files/Images/Videos/Documents/Links/Notes, tag filter chips, "In this folder", "Include Stash"; Tags… dialog (add/remove on a selection). UI built against the dev mock (ui/src/pages/vault/devMock.ts); needs the C++ bridge (helper B) for a real run |
+| VLT-010 | P1 | Properties (dates, devices, sizes, versions) | In Progress | Win, Mac | ui/tests/vault.test.mjs (validators) | UI: details pane / Properties (i, Alt+Enter): added/modified date+time+device, original file date, location, stored size + verified, tags, versions (download, restore). UI built against the dev mock (ui/src/pages/vault/devMock.ts); needs the C++ bridge (helper B) for a real run |
+| VLT-011 | P1 | veyra://vault page (Home, All files, Stash, Collections, Recent, Trash) | In Progress | Win, Mac | ui/tests/vault.test.mjs; npm run build (vault page 69.8/70 KB JS, own build) | UI: veyra://vault (ui/vault.html): Home (pinned, recent, tags, Stash column), All files with breadcrumbs, grid/list, sort, virtualized for thousands, Stash, Collections, Recent, Trash; every §12.2 state. UI built against the dev mock (ui/src/pages/vault/devMock.ts); needs the C++ bridge (helper B) for a real run |
+| VLT-012 | P1 | Vault keyboard and accessibility | In Progress | Win, Mac | ui/tests/vault.test.mjs (grid keyboard model, selection) | UI: ARIA grid with roving tabindex, 2-D arrows, Home/End, PageUp/Down, Ctrl/Shift selection, Ctrl+A, F2, Delete, Enter, Space (quick look), Shift+F10 / context-menu key, Backspace/Alt+Up, Ctrl+C/X/V; menus, tree dialog, live region; reduced motion, forced colors. Not tried with a screen reader. UI built against the dev mock (ui/src/pages/vault/devMock.ts); needs the C++ bridge (helper B) for a real run |
+| VLT-013 | P1 | Vault follows theme, accent and finish | In Progress | Win, Mac | screenshots light/dark × Matte/Glossy/Frosted/Satin/Paper/Aurora (mock) | UI: tokens only; cards, popovers, menus, dialogs use the public finish tokens (--sheen, --edge-highlight, --glass, --shadow-raised). UI built against the dev mock (ui/src/pages/vault/devMock.ts); needs the C++ bridge (helper B) for a real run |
 | VLT-014 | P1 | Vault offline with queued changes | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
 | VLT-015 | P1 | Open files in a tab via veyra://vault-file (Range) | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
-| VLT-016 | P1 | Client-made encrypted thumbnails | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-016 | P1 | Client-made encrypted thumbnails | In Progress | Win, Mac | ui/tests/stash.test.mjs (thumbnail size) | UI: WebP ≤ 320 px / 64 KiB from dropped image/video Files and lazily from small images' viewer URLs (vault.setThumbnail, stash.setThumbnail). UI built against the dev mock (ui/src/pages/vault/devMock.ts); needs the C++ bridge (helper B) for a real run |
 | VLT-017 | P1 | Live Vault updates (feed + SSE), rollback warning | Planned | Win, Mac, Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
-| VLT-018 | P1 | Account-wide pinned collections | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-018 | P1 | Account-wide pinned collections | In Progress | Win, Mac | — | UI: pinned folder/tag cards with mosaics, Pin to Home / Unpin, reorder, Collections view. UI built against the dev mock (ui/src/pages/vault/devMock.ts); needs the C++ bridge (helper B) for a real run |
 | VLT-019 | P1 | Key rotation re-seals the Vault keyring | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
 | VLT-020 | P2 | Share links (v1.5) | Planned | Win, Mac, Server | — | Design sketch: docs/VAULT_SPEC.md §16.1; needs a reachable server (VPS or Tailscale sharing) |
 | VLT-021 | P1 | Local encrypted chunk cache with limit | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
 | VLT-022 | P1 | Vault and Stash off in private windows | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
 | VLT-023 | P3 | Mobile Vault/Stash clients | Planned | Android, iOS | — | Post-v1 (VAULT_SPEC §16) |
-| VLT-024 | P1 | OS drops (files, folders), paste, pickers | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-024 | P1 | OS drops (files, folders), paste, pickers | In Progress | Win, Mac | ui/tests/stash.test.mjs (drop parsing, two uploads at a time) | UI: page and Stash drops (vault.drop / stash.drop; accepted:false → slice upload in 1 MiB parts, folder trees via webkitGetAsEntry), paste (Ctrl/Cmd+V), pickers. UI built against the dev mock (ui/src/pages/vault/devMock.ts); needs the C++ bridge (helper B) for a real run |
 | VLT-025 | P1 | Large transfers wait on metered connections | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
 
 ## 33.2 Vault — server
@@ -1017,15 +1017,15 @@
 |---|---|---|---|---|---|---|
 | STH-001 | P1 | Account-wide Stash between own devices | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
 | STH-002 | P1 | Stash lifetime setting, server-side expiry | Planned | Win, Mac, Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
-| STH-003 | P1 | Footer Stash button + lazy popover | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
-| STH-004 | P1 | Stash by drop, paste, picker, text field | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
-| STH-005 | P1 | Stash item details and "Deletes in" | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| STH-003 | P1 | Footer Stash button + lazy popover | In Progress | Win, Mac | ui/tests/stash.test.mjs (footer layout, badge); sidebar 93.99/94 KB JS | UI: Stash button in the footer (profile moved left, Fold mark below 248 px or while the Offline pill shows), count badge from stash.changed, drop target; popover is a lazy chunk (sidebar.popup: full width from the rail). UI built against the dev mock (ui/src/pages/vault/devMock.ts); needs the C++ bridge (helper B) for a real run |
+| STH-004 | P1 | Stash by drop, paste, picker, text field | In Progress | Win, Mac | ui/tests/stash.test.mjs | UI: drop zone, paste (Ctrl/Cmd+V), + (stash.pick), quick text field (Enter; a URL becomes a link). UI built against the dev mock (ui/src/pages/vault/devMock.ts); needs the C++ bridge (helper B) for a real run |
+| STH-005 | P1 | Stash item details and "Deletes in" | In Progress | Win, Mac | ui/tests/stash.test.mjs ("Deletes in" text, server clock) | UI: thumbnail / kind icon, title, size, device, time, "Deletes in 52m" (--warning under 1 h; refreshed every 30 s only while shown), uploading placeholder with progress; settings "Delete items after" with the shorten confirmation (D-4). UI built against the dev mock (ui/src/pages/vault/devMock.ts); needs the C++ bridge (helper B) for a real run |
 | STH-006 | P1 | Stash actions incl. move to Vault without re-upload | Planned | Win, Mac, Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
 | STH-007 | P1 | Live Stash updates | Planned | Win, Mac, Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
 | STH-008 | P1 | End-to-end encrypted Stash | Planned | Win, Mac, Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
 | STH-009 | P1 | Stash limits | Planned | Win, Mac, Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
 | STH-010 | P1 | Ctrl/Cmd+Shift+S opens the Stash | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
-| STH-011 | P1 | Stash off in private windows | Planned | Win, Mac | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| STH-011 | P1 | Stash off in private windows | In Progress | Win, Mac | ui/tests/stash.test.mjs (private rule) | UI: no Stash button in private windows (<html data-private>); page and popover show the private state. UI built against the dev mock (ui/src/pages/vault/devMock.ts); needs the C++ bridge (helper B) for a real run |
 
 ## Withdrawn / Deferred
 
