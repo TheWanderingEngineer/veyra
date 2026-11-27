@@ -444,11 +444,17 @@ bool VeyraWindow::OnOpenURLFromTab(CefRefPtr<CefBrowser> browser,
 bool VeyraWindow::OnDragEnter(CefRefPtr<CefBrowser> browser,
                               CefRefPtr<CefDragData> drag_data,
                               CefDragHandler::DragOperationsMask mask) {
-  if (IsUiBrowser(browser)) {
+  const bool sidebar = IsUiBrowser(browser);
+  if (sidebar) {
     sidebar_drag_entered_ms_ = NowMs();
 #if VEYRA_TEST_HOOKS
     ++BasicsTest().sidebar_drag_enters;
 #endif
+  }
+  // Veyra Vault / Stash drops by path (VAULT_SPEC 11.6): features may keep the drag data.
+  if (browser && drag_data) {
+    const int browser_id = browser->GetIdentifier();
+    NotifyFeatures([&](Feature& f) { f.OnDragEnter(window_id_, browser_id, sidebar, drag_data); });
   }
   return false;  // Chromium's handling (pages get their drop events).
 }

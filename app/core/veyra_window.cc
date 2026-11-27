@@ -2016,6 +2016,10 @@ bool VeyraWindow::OnBeforeBrowse(CefRefPtr<CefBrowser> browser,
         !IsErrorPageUrl(url) && IsTrustedInternalNavigation(tt)) {
       return false;
     }
+    // Veyra Vault's file viewer (veyra://vault-file/, VAULT_SPEC 11.5): opened by Veyra only (vault.open).
+    if (frame->IsMain() && !is_redirect && IsVaultFileUrl(url) && !is_private_ && IsTrustedInternalNavigation(tt)) {
+      return false;
+    }
     LOG(WARNING) << "Blocked navigation to " << diagnostics::RedactUrl(url) << " (transition 0x"
                  << std::hex << tt << ")";
     return true;
@@ -2284,6 +2288,7 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
   Tab* active = ActiveTab();
   if (cmd == "ui.ready") {
     PushState();
+    NotifyFeatures([this](Feature& f) { f.OnSidebarReady(window_id_); });
     // A "focusAddress" sent before the sidebar was listening (a new window
     // focuses its address field right away) was lost: send it again now
     // instead of waiting for the tab to finish creating or loading (PERF-002).

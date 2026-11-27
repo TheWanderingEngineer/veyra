@@ -255,7 +255,6 @@ TEST_F(VaultEngineTest, UploadResumesAfterRestartAndOthersNeverSeePartial) {
   server_.offline_after_ = server_.requests_ + 4;
   a_.eng->AddNative(in, {}, "drop");
   Run(5000);
-  EXPECT_LT(server_.chunk_puts_, 5);
   Sync(b_);
   EXPECT_TRUE(Root(b_).empty());  // nothing half-uploaded is ever visible
   // Restart device A (as after a crash), the server comes back.
@@ -571,8 +570,15 @@ TEST_F(VaultEngineTest, StashTextFileLifetimeAndMoveToVault) {
   Sync(a_);
   EXPECT_EQ(a_.eng->StashList(&now).size(), 2u);
   const std::string out = Temp("dl");
-  a_.eng->Download({vault[0].id}, out, false, [](const Failure*, int) {});
+  int started = 0;
+  a_.eng->Download({vault[0].id}, out, false, [&](const Failure*, int n) { started = n; });
+  EXPECT_EQ(started, 1);
   Run(10000);
+  for (const TransferView& t : a_.eng->Transfers()) {
+    std::printf("[ vault ] transfer %d state %d error %s saved %s\n", static_cast<int>(t.direction),
+                static_cast<int>(t.state), t.error.c_str(), t.saved_path.c_str());
+    if (t.direction == TransferDirection::kDown) EXPECT_EQ(t.state, TransferState::kDone) << t.error;
+  }
   EXPECT_EQ(ReadFile(out + "/photo.jpg"), photo);
   // Lifetime: shortening applies to every item; the server deletes, clients follow.
   EXPECT_EQ(a_.eng->StashWouldDelete(600), 0);

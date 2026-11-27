@@ -523,6 +523,7 @@ struct TransferManager::Impl {
     struct Out {
       bool ok = false;
       bool missing = false;
+      FileStat stat;  // on a read failure: did the source change?
       Bytes cipher, sha;
     };
     auto out = std::make_shared<Out>();
@@ -542,11 +543,16 @@ struct TransferManager::Impl {
         [f, out, hasher, path, size, fk, cid, n, i, need] {
           auto file = f->OpenRead(path);
           if (!file) {
-            out->missing = !f->Stat(path).exists;
+            out->stat = f->Stat(path);
+            out->missing = !out->stat.exists;
             return;
           }
           Bytes plain(static_cast<size_t>(ChunkPlainSize(size, i)));
-          if (!file->ReadAt(static_cast<uint64_t>(i) * kChunkSize, plain.data(), plain.size())) return;
+          if (!file->ReadAt(static_cast<uint64_t>(i) * kChunkSize, plain.data(), plain.size())) {
+            file.reset();
+            out->stat = f->Stat(path);
+            return;
+          }
           if (hasher) hasher->Update(plain.data(), plain.size());
           if (need) {
             out->cipher = SealChunk(fk, {cid, i, n, size}, plain.data(), plain.size());
@@ -568,14 +574,22 @@ struct TransferManager::Impl {
               --j->in_flight;
               --device_in_flight;
             }
+            if (out->stat.exists && out->stat.is_regular &&
+                (out->stat.size != j->src.size || out->stat.mtime_ms != j->src.mtime_ms)) {
+              // §7.1 step 3: the file changed while uploading: start over with the new bytes.
+              j->src.size = out->stat.size;
+              j->src.mtime_ms = out->stat.mtime_ms;
+              j->n = ChunkCount(out->stat.size);
+              j->view.size = out->stat.size;
+              Restart(j);
+              SetState(*j, TransferState::kRunning, "source_changed");
+              return SchedulePump();
+            }
             return Fail(*j, out->missing ? "source_missing" : "local_disk");
           }
           if (hash) j->next_read = i + 1;
-          if (need) {
-            PutChunk(j, i, std::move(out->cipher), out->sha);
-          } else {
-            StepUpload(j);
-          }
+          if (need) PutChunk(j, i, std::move(out->cipher), out->sha);
+          StepUpload(j);  // the next chunk is read while this one is on its way
         });
   }
 

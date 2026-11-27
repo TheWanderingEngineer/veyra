@@ -369,7 +369,7 @@ class FakeVaultServer : public veyra::sync::Transport {
       if (!ContentOk(op.content_id, v::Area::kVault) || !ContentOk(op.thumb_id, v::Area::kVault)) {
         return reject("content_not_found");
       }
-      if (op.meta.size() > v::kMaxMetaBytes) return reject("meta_too_large");
+      if (op.meta.size() > v::kMaxMetaEnvelope) return reject("meta_too_large");
       if (std::string h = NameHolder(op.parent_id, op.name_tag, ""); !h.empty()) {
         r.status = v::NodeOpResult::Status::kConflict;
         r.error = "name_taken";

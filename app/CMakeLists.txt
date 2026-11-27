@@ -109,6 +109,7 @@ if(VEYRA_TEST_HOOKS)
 endif()
 set(VEYRA_PLATFORM_SRCS_WINDOWS
   main_win.cc
+  platform/win/clipboard_win.cc
   platform/win/memory_pressure_win.cc
   platform/win/network_status_win.cc
   platform/win/popup_window_win.cc
@@ -122,6 +123,7 @@ set(VEYRA_PLATFORM_SRCS_WINDOWS
   )
 set(VEYRA_PLATFORM_SRCS_MAC
   main_mac.mm
+  platform/mac/clipboard_mac.mm
   platform/mac/memory_pressure_mac.mm
   platform/mac/network_status_mac.mm
   platform/mac/popup_window_mac.mm

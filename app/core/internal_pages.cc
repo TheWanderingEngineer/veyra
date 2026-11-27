@@ -101,6 +101,17 @@ std::string MarkHtmlFinish(std::string html, const FinishMarkup& finish) {
 
 bool IsOverlayOnlyPage(std::string_view host) { return host == "palette"; }
 
+bool IsVaultFileUrl(std::string_view url) {
+  static constexpr std::string_view kPrefix = "veyra://vault-file/";
+  if (url.size() < kPrefix.size() || !IsVeyraUrl(url)) return false;
+  for (size_t i = 8; i < kPrefix.size(); ++i) {
+    char c = url[i];
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    if (c != kPrefix[i]) return false;
+  }
+  return true;
+}
+
 bool IsTrustedInternalNavigation(unsigned transition_type) {
   if (transition_type & kTransitionClientRedirectFlag) return false;
   if (transition_type & kTransitionForwardBackFlag) return true;

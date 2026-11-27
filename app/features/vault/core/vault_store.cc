@@ -24,7 +24,9 @@ const std::vector<db::Migration>& Migrations() {
   static const std::vector<db::Migration> m = {
       {1,
        "CREATE TABLE kv(k TEXT PRIMARY KEY, v TEXT NOT NULL);"
-       "CREATE TABLE nodes(id TEXT PRIMARY KEY, parent TEXT NOT NULL, wire TEXT NOT NULL, meta TEXT NOT NULL);"
+       // rid is the FTS rowid: FTS5 rows are found by rowid (an UNINDEXED id column would mean a full scan).
+       "CREATE TABLE nodes(rid INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, parent TEXT NOT NULL, wire TEXT NOT NULL,"
+       " meta TEXT NOT NULL);"
        "CREATE INDEX nodes_parent ON nodes(parent);"
        "CREATE VIRTUAL TABLE nodes_fts USING fts5(id UNINDEXED, name, tags, body,"
        " tokenize='unicode61 remove_diacritics 2', prefix='2 3');"
@@ -226,20 +228,34 @@ class SqliteVaultStore : public VaultStore {
     Post([rows, gone, cursor](db::Database& db) {
       if (!db.BeginTransaction()) return;
       for (const Row& r : *rows) {
-        if (auto st = db.Prepare("INSERT OR REPLACE INTO nodes(id, parent, wire, meta) VALUES(?, ?, ?, ?)")) {
+        if (auto st = db.Prepare(
+                "INSERT INTO nodes(id, parent, wire, meta) VALUES(?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET"
+                " parent = excluded.parent, wire = excluded.wire, meta = excluded.meta")) {
           st->Bind(1, r.id).Bind(2, r.parent).Bind(3, r.wire).Bind(4, r.meta).Run();
         }
-        if (auto st = db.Prepare("DELETE FROM nodes_fts WHERE id = ?")) st->Bind(1, r.id).Run();
-        if (auto st = db.Prepare("INSERT INTO nodes_fts(id, name, tags, body) VALUES(?, ?, ?, ?)")) {
-          st->Bind(1, r.id).Bind(2, r.name).Bind(3, r.tags).Bind(4, r.body).Run();
+        int64_t rid = 0;
+        if (auto st = db.Prepare("SELECT rid FROM nodes WHERE id = ?")) {
+          st->Bind(1, r.id);
+          if (st->Step()) rid = st->ColumnInt64(0);
+        }
+        if (auto st = db.Prepare("DELETE FROM nodes_fts WHERE rowid = ?")) st->Bind(1, rid).Run();
+        if (auto st = db.Prepare("INSERT INTO nodes_fts(rowid, id, name, tags, body) VALUES(?, ?, ?, ?, ?)")) {
+          st->Bind(1, rid).Bind(2, r.id).Bind(3, r.name).Bind(4, r.tags).Bind(5, r.body).Run();
         }
         if (auto st = db.Prepare("INSERT OR REPLACE INTO seen(id, max_version) VALUES(?, ?)")) {
           st->Bind(1, r.id).Bind(2, static_cast<int64_t>(r.max_version)).Run();
         }
       }
       for (const std::string& id : *gone) {
+        int64_t rid = 0;
+        if (auto st = db.Prepare("SELECT rid FROM nodes WHERE id = ?")) {
+          st->Bind(1, id);
+          if (st->Step()) rid = st->ColumnInt64(0);
+        }
+        if (rid) {
+          if (auto st = db.Prepare("DELETE FROM nodes_fts WHERE rowid = ?")) st->Bind(1, rid).Run();
+        }
         if (auto st = db.Prepare("DELETE FROM nodes WHERE id = ?")) st->Bind(1, id).Run();
-        if (auto st = db.Prepare("DELETE FROM nodes_fts WHERE id = ?")) st->Bind(1, id).Run();
       }
       if (cursor) {
         if (auto st = db.Prepare("INSERT OR REPLACE INTO kv(k, v) VALUES('vault_cursor', ?)")) {

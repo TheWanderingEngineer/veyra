@@ -98,12 +98,12 @@ const KeyGeneration* Current(const Keyring& k) {
 std::optional<Bytes> SealMeta(const Bytes& key, uint32_t gen, const Bytes& body, const Bytes& aad, bool allow_zstd,
                               const Bytes& nonce) {
   Bytes env = SealRaw(key, gen, Inner(body, allow_zstd), aad, nonce);
-  if (env.size() > kMaxMetaBytes) return std::nullopt;
+  if (env.size() > kMaxMetaEnvelope) return std::nullopt;
   return env;
 }
 
 std::optional<Bytes> OpenMeta(const Bytes& key, const Bytes& env, const Bytes& aad) {
-  if (env.size() > kMaxMetaBytes) return std::nullopt;
+  if (env.size() > kMaxMetaEnvelope) return std::nullopt;
   auto padded = OpenRaw(key, env, aad);
   if (!padded) return std::nullopt;
   return FromInner(*padded);

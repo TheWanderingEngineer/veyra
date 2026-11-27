@@ -15,6 +15,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -229,6 +230,30 @@ class Engine : public SyncClock {
   void Observe(uint64_t remote_hlc) override { clock_.Observe(remote_hlc); }
   std::string device_id() const override { return account_.device_id; }
 
+  // ---- Veyra Vault (app/features/vault/sync_link.cc; docs/VAULT_SPEC.md 11.2) ----
+  // What the Vault needs from the account: IDs, the server, the ARK of the current or the previous epoch (after a
+  // rotation), bearer tokens of this device (shared with the engine's ApiClient), the metered state.
+  struct AccountView {
+    std::string server, server_id, account_id, device_id, device_name;
+    uint32_t epoch = 0;
+  };
+  AccountView account_view() const {
+    return {account_.server, account_.server_id, account_.account_id, account_.device_id, account_.device_name,
+            account_.epoch};
+  }
+  // The ARK of |epoch| if this device holds it (the current one, or the previous one kept after a rotation).
+  std::optional<Bytes> ArkForEpoch(uint32_t epoch) const;
+  void Token(std::function<void(const ApiError*, const std::string&)> done) { api_.Token(std::move(done)); }
+  void ForgetToken() { api_.ForgetToken(); }
+  bool on_metered() const { return on_metered_; }
+  const std::string& metered_mode() const { return metered_mode_; }
+  // Called by a rotation this device runs, after the new keys are adopted and before the collections are reset
+  // (engine_rotation.cc): the Vault re-seals its keyring under the new ARK. done(false) keeps the rotation pending
+  // (retried at the next key check, like an unfinished reset). Unset: the rotation goes on as before.
+  using RotationHook = std::function<void(const Bytes& prev_ark, uint32_t prev_epoch, const Bytes& new_ark,
+                                          uint32_t new_epoch, std::function<void(bool ok)> done)>;
+  void SetRotationHook(RotationHook hook) { rotation_hook_ = std::move(hook); }
+
   // Tests.
   SyncStore& store_for_testing() { return *store_; }
   int outbox_size_for_testing() const;
@@ -321,6 +346,7 @@ class Engine : public SyncClock {
   void RotationPrepare(std::string password_nfc);
   void RotationPutKeys(std::shared_ptr<RotationKeys> rk, int attempt);
   void RotationReset(uint32_t epoch);
+  void RotationResetCollections(uint32_t epoch);
 
   // events
   void OpenStream();
@@ -427,6 +453,7 @@ class Engine : public SyncClock {
   std::shared_ptr<Enrollment> pending_reset_;  // recovery keys kept for "set a new password"
   std::string pending_recovery_key_;
 
+  RotationHook rotation_hook_;  // Veyra Vault keyring re-seal (VAULT_SPEC 11.2)
   std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
 };
 

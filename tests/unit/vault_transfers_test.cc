@@ -221,7 +221,8 @@ TEST_F(VaultTransfersTest, VerificationFailuresNeverLeaveAFile) {
   ContentRef bad_key = good;
   bad_key.file_key = NewKey();
   EXPECT_EQ(DownloadTo(bad_key, out, "x"), TransferState::kFailed);
-  // Bytes changed in transit (header checksum mismatch).
+  // Bytes changed in transit (header checksum mismatch); not from the local cache.
+  tm_->ClearCache();
   server_.corrupt_chunk_gets_ = 1;
   EXPECT_EQ(DownloadTo(good, out, "x"), TransferState::kFailed);
   EXPECT_TRUE(fs::is_empty(veyra::PathFromUtf8(out)));

@@ -81,6 +81,9 @@ void VaultEngine::Impl::Start() {
   if (started) return;
   started = true;
   store = VaultStore::Open(config.dir.empty() ? std::string(":memory:") : Join(config.dir, "index.db"));
+  // Device settings (Settings -> Vault & Stash, "On this device") live in index.db's kv.
+  if (auto c = store->Get("cache_limit"); c && !c->empty()) config.cache_limit_bytes = std::stoull(*c);
+  if (auto m = store->Get("metered_large"); m && !m->empty()) config.metered_large_wait = *m != "allow";
   api = std::make_unique<VaultApi>(transport, account);
   tm = std::make_unique<TransferManager>(env, api.get(), files, store.get(), self,
                                          config.dir.empty() ? std::string() : Join(config.dir, "spool"),
@@ -1374,8 +1377,12 @@ void VaultEngine::RetryTransfer(const std::string& id) {
 
 void VaultEngine::SetCacheLimit(uint64_t bytes) {
   impl_->config.cache_limit_bytes = bytes;
+  if (impl_->store) impl_->store->Put("cache_limit", std::to_string(bytes));
   if (impl_->tm) impl_->tm->SetCacheLimit(bytes);
 }
+
+uint64_t VaultEngine::CacheLimit() const { return impl_->config.cache_limit_bytes; }
+bool VaultEngine::MeteredLargeWait() const { return impl_->config.metered_large_wait; }
 
 uint64_t VaultEngine::CacheBytes() const { return impl_->tm ? impl_->tm->CacheBytes() : 0; }
 
@@ -1385,6 +1392,7 @@ void VaultEngine::ClearCache() {
 
 void VaultEngine::SetMeteredLargeWait(bool wait) {
   impl_->config.metered_large_wait = wait;
+  if (impl_->store) impl_->store->Put("metered_large", wait ? "wait" : "allow");
   if (impl_->tm) impl_->tm->SetMeteredLargeWait(wait);
 }
 

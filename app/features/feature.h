@@ -38,6 +38,7 @@
 #include "app/core/tabs/tab_sleep.h"
 #include "app/services/commands/command_registry.h"
 #include "include/cef_download_handler.h"
+#include "include/cef_drag_data.h"
 #include "include/cef_frame.h"
 #include "include/cef_process_message.h"
 #include "include/cef_request_context.h"
@@ -390,6 +391,15 @@ class Feature {
   // A feature of this profile called FeatureHost::Cue (SFX-001). Must not
   // call Cue itself.
   virtual void OnCue(std::string_view cue, bool is_private) {}
+  // A window's sidebar finished loading and listens for events now (its
+  // "ui.ready"). Events a sidebar needs once at start go out here.
+  virtual void OnSidebarReady(int window_id) {}
+  // Something is dragged into a browser of a window (CefDragHandler::
+  // OnDragEnter): the sidebar (|sidebar|) or a tab's page (|browser_id|, see
+  // TabInfo::browser_id). Veyra Vault keeps the drag data (file paths, page
+  // contents, links) to upload a drop by path (VAULT_SPEC 11.6). Read only;
+  // the drop itself proceeds as usual.
+  virtual void OnDragEnter(int window_id, int browser_id, bool sidebar, CefRefPtr<CefDragData> drag_data) {}
 
   // Commands this feature adds to the command registry (ARC-006,
   // app/services/commands/command_registry.h): each is listed in the command

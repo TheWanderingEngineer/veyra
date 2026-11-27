@@ -243,6 +243,8 @@ class VaultEngine : public AccountLink::Observer, public TransferManager::Delega
   uint64_t CacheBytes() const;
   void ClearCache();
   void SetMeteredLargeWait(bool wait);
+  uint64_t CacheLimit() const;
+  bool MeteredLargeWait() const;
 
   // ---- diagnostics (counts only: vault.diagnostics, veyra://sync-internals) ----
   struct Diagnostics {

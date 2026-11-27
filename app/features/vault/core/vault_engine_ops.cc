@@ -434,6 +434,10 @@ void VaultEngine::Impl::SendOther(const Intent& in, std::function<void(bool prog
       auto l = alive_w.lock();
       if (!l || !*l) return;
       if (err) {
+        if (err->status == 409) {  // item_exists: created already (the feed brings it)
+          finish(true);
+          return done(true);
+        }
         if (err->status == 507 || err->status == 400) {
           finish(true);
           NotifyNotice("quota", err->status == 507 ? "The Stash is full." : "The Stash refused that item.");
@@ -545,7 +549,8 @@ void VaultEngine::Impl::SendOther(const Intent& in, std::function<void(bool prog
         break;
     }
     const std::string want = jsonu::GetS(a, "name");
-    m.name = FreeName(parent, want.empty() ? m.name : want, "", 1);
+    // Its own optimistic node holds the name already: only others count.
+    m.name = FreeName(parent, want.empty() ? m.name : want, jsonu::GetS(a, "node"), 1);
     m.source = "stash";
     m.origin_url = full->origin_url;
     m.created_ms = in.created_ms;
@@ -887,6 +892,8 @@ std::optional<VaultEngine::Impl::Built> VaultEngine::Impl::BuildNodeOp(const std
   std::string thumb_id = base->wire.thumb_id;
   bool user_change = false;
   std::vector<int64_t> drop;
+  // The server's text: an edit based on another text lost a race (earlier edits of ours in this op do not count).
+  const Bytes server_text = full->note_content.empty() ? TextHash(full->note_text) : full->note_content.content_hash;
   for (const Intent& in : intents) {
     std::string blob;
     auto a = args_of(in, &blob);
@@ -936,9 +943,8 @@ std::optional<VaultEngine::Impl::Built> VaultEngine::Impl::BuildNodeOp(const std
       m.tags = ApplyTagSets(m.tags, jsonu::GetA(a, "add"), jsonu::GetA(a, "remove"));
       user_change = true;
     } else if (in.kind == kNoteText) {
-      const Bytes current = m.note_content.empty() ? TextHash(m.note_text) : m.note_content.content_hash;
       const Bytes base_hash = FromB64(jsonu::GetS(a, "base_hash"));
-      if (!base_hash.empty() && base_hash != current) {
+      if (!base_hash.empty() && base_hash != server_text) {
         // Someone else changed the text since we read it: keep both (§7.3).
         KeepBothNote(in, parent, jsonu::GetS(a, "title").empty() ? m.name : jsonu::GetS(a, "title"));
         drop.push_back(in.seq);

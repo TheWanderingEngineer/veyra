@@ -67,12 +67,30 @@ bool IsSafeRelativePath(std::string_view path) {
   });
 }
 
+// Veyra Vault (VAULT_SPEC 11.9): the vault page shows images and media from veyra://vault-file (decrypted by the
+// browser), the sidebar the Stash thumbnails. Must match the <meta> CSP of ui/vite.config.ts.
+constexpr char kVaultPageCsp[] =
+    "default-src 'self'; script-src 'self'; style-src 'self'; "
+    "img-src 'self' data: veyra://vault-file; media-src veyra://vault-file; connect-src 'none'; "
+    "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
+constexpr char kSidebarCsp[] =
+    "default-src 'self'; script-src 'self'; style-src 'self'; "
+    "img-src 'self' data: veyra://vault-file; connect-src 'none'; object-src 'none'; "
+    "base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
+
+const char* CspFor(const std::string& host) {
+  if (host == "vault") return kVaultPageCsp;
+  if (host == kUiHost) return kSidebarCsp;
+  return kContentSecurityPolicy;
+}
+
 CefRefPtr<CefResourceHandler> MakeResponse(int status,
                                            const std::string& status_text,
                                            const std::string& mime,
-                                           CefRefPtr<CefStreamReader> stream) {
+                                           CefRefPtr<CefStreamReader> stream,
+                                           const char* csp = kContentSecurityPolicy) {
   CefResponse::HeaderMap headers;
-  headers.insert({"Content-Security-Policy", kContentSecurityPolicy});
+  headers.insert({"Content-Security-Policy", csp});
   headers.insert({"X-Content-Type-Options", "nosniff"});
   headers.insert({"Cache-Control", "no-store"});
   return new CefStreamResourceHandler(status, status_text, mime, headers,
@@ -189,7 +207,7 @@ class UiSchemeHandlerFactory : public CefSchemeHandlerFactory {
     else if (ext == "svg") mime = "image/svg+xml";
     else if (!ext.empty()) mime = CefGetMimeType(ext).ToString();
     if (mime.empty()) mime = "application/octet-stream";
-    return MakeResponse(200, "OK", mime, stream);
+    return MakeResponse(200, "OK", mime, stream, CspFor(host_));
   }
 
  private:
