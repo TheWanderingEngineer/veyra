@@ -21,6 +21,11 @@
 //       frame after it becomes visible.
 //   /corpus/<n>
 //       A mid-sized text + DOM page (startup with many restored tabs).
+//   /bg/opener, /bg/target?i=<name>
+//       Background-open check (--veyra-tabs-test=bgopen): an opener with
+//       links 50 px apart (mid, ctrl, blank (target=_blank), cshift, menu)
+//       and their target; both log their visibility ("v"/"h") and focus
+//       ("f"/"b") history in the title ("Opener vfb...", "Target-mid h").
 
 #pragma once
 

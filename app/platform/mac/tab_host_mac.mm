@@ -310,6 +310,18 @@ bool IsTabWindowVisible(CefWindowHandle browser_window) {
   return view && view.window && !view.hiddenOrHasHiddenAncestor;
 }
 
+bool IsTabWindowOnTop(CefWindowHandle browser_window) {
+  if (!IsTabWindowVisible(browser_window)) return false;
+  NSView* view = FindTabView(browser_window);
+  NSArray<NSView*>* siblings = view.superview.subviews;
+  const NSUInteger index = [siblings indexOfObjectIdenticalTo:view];
+  if (index == NSNotFound) return true;
+  for (NSUInteger i = index + 1; i < siblings.count; ++i) {
+    if (!siblings[i].hidden) return false;  // A shown view above it.
+  }
+  return true;
+}
+
 CefSize TabWindowSize(CefWindowHandle browser_window) {
   NSView* view = FindTabView(browser_window);
   return view ? PixelSize(view) : CefSize();

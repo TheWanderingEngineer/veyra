@@ -87,8 +87,17 @@ void ConfigureTabWindow(CefWindowInfo& info,
                         bool visible) {
   const CefSize size = container.size();
   info.SetAsChild(container.handle(), CefRect(0, 0, size.width, size.height));
-  // SetAsChild adds WS_VISIBLE; background tabs are created hidden.
-  if (!visible) info.style &= ~WS_VISIBLE;
+  if (visible) return;
+  // A background tab. SetAsChild adds WS_VISIBLE; Alloy-style tabs are then
+  // created hidden. Chrome-style tabs ignore it: CEF shows the new window
+  // right after OnAfterCreated (which hid it) and activates and focuses it
+  // (chrome_child_window.cc), which raises it over the active tab: the new
+  // page flashed up and kept the keyboard focus. With WS_EX_NOACTIVATE CEF
+  // shows it without activating or focusing it, so it stays below the active
+  // tab (new tab windows start at the bottom) until VeyraWindow hides it
+  // again; SetTabWindowVisible clears the style when the tab is activated.
+  info.style &= ~WS_VISIBLE;
+  info.ex_style |= WS_EX_NOACTIVATE;
 }
 
 void SetTabWindowVisible(CefWindowHandle browser_window,
@@ -97,6 +106,12 @@ void SetTabWindowVisible(CefWindowHandle browser_window,
                          int x_offset) {
   if (!browser_window || !IsWindow(browser_window)) return;
   if (visible) {
+    // Created as a background tab (ConfigureTabWindow): clicks must activate
+    // and focus it like any other tab. CEF clears it for Chrome-style tabs.
+    const LONG_PTR ex_style = GetWindowLongPtrW(browser_window, GWL_EXSTYLE);
+    if (ex_style & WS_EX_NOACTIVATE) {
+      SetWindowLongPtrW(browser_window, GWL_EXSTYLE, ex_style & ~WS_EX_NOACTIVATE);
+    }
     SetWindowPos(browser_window, HWND_TOP, x_offset, 0, size.width, size.height,
                  SWP_NOACTIVATE | SWP_SHOWWINDOW);
   } else if (IsWindowVisible(browser_window)) {
@@ -106,6 +121,15 @@ void SetTabWindowVisible(CefWindowHandle browser_window,
 
 bool IsTabWindowVisible(CefWindowHandle browser_window) {
   return browser_window && IsWindowVisible(browser_window);
+}
+
+bool IsTabWindowOnTop(CefWindowHandle browser_window) {
+  if (!IsTabWindowVisible(browser_window)) return false;
+  for (HWND above = GetWindow(browser_window, GW_HWNDPREV); above;
+       above = GetWindow(above, GW_HWNDPREV)) {
+    if (IsWindowVisible(above)) return false;
+  }
+  return true;
 }
 
 CefSize TabWindowSize(CefWindowHandle browser_window) {

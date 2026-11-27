@@ -1791,7 +1791,12 @@ void VeyraWindow::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
         FocusActiveTab();
       }
     }
-    // CEF can re-show a just-created hidden child window once; re-assert.
+    // CEF shows a Chrome-style child window right after this call returns,
+    // also one created hidden (a background tab; it stays below the active
+    // tab, platform::ConfigureTabWindow). Hide it again (and raise the active
+    // tab) once CEF is done, and once more later.
+    CefPostTask(TID_UI, base::BindOnce(&VeyraWindow::ApplyTabVisibility,
+                                       CefRefPtr<VeyraWindow>(this)));
     CefPostDelayedTask(TID_UI,
                        base::BindOnce(&VeyraWindow::ApplyTabVisibility,
                                       CefRefPtr<VeyraWindow>(this)),
