@@ -238,8 +238,11 @@ void RegisterUiScheme(CefRawPtr<CefSchemeRegistrar> registrar) {
   // location.replace() from Chromium's own error document, which a
   // display-isolated scheme refuses. Web pages loading veyra:// subresources
   // are refused by BlockForeignInternalLoad instead (2026-11-25 audit, F2).
+  // CORS_ENABLED: the vault page draws veyra://vault-file images into a canvas (<img crossorigin>, VAULT_SPEC
+  // 11.7); a cross-origin read still needs the server's Access-Control-Allow-Origin, which only the vault-file
+  // handler sends (to veyra://vault and veyra://ui). The ui/ pages send none, so nothing else becomes readable.
   registrar->AddCustomScheme(
-      kUiScheme, CEF_SCHEME_OPTION_STANDARD | CEF_SCHEME_OPTION_SECURE);
+      kUiScheme, CEF_SCHEME_OPTION_STANDARD | CEF_SCHEME_OPTION_SECURE | CEF_SCHEME_OPTION_CORS_ENABLED);
 }
 
 namespace {

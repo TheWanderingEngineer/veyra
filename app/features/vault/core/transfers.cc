@@ -786,8 +786,9 @@ struct TransferManager::Impl {
       return;
     }
     const uint32_t n = ChunkCount(j->expected.plain_size);
-    while (j->fetching.size() + j->ready.size() < static_cast<size_t>(kMaxParallelChunksPerFile) &&
-           device_in_flight < kMaxParallelChunksPerDevice) {
+    // Downloads keep up to 6 chunks on the way and at most 8 (32 MiB) fetched or waiting to be written.
+    while (j->fetching.size() < static_cast<size_t>(kMaxParallelChunksPerDevice) &&
+           j->fetching.size() + j->ready.size() < 8 && device_in_flight < kMaxParallelChunksPerDevice) {
       if (!j->refetch.empty()) {
         const uint32_t i = *j->refetch.begin();
         j->refetch.erase(j->refetch.begin());

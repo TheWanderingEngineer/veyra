@@ -51,11 +51,15 @@ async function connect(port, name, pick, timeoutMs = 45000) {
       for (const l of listeners) l(msg);
     }
   };
+  // Every call answers within 60 s (a tab replaced while it opens never answers on its old socket).
   const send = (method, params = {}) =>
     new Promise((res, rej) => {
       const id = ++seq;
       pending.set(id, { res, rej });
       ws.send(JSON.stringify({ id, method, params }));
+      setTimeout(() => {
+        if (pending.delete(id)) rej(new Error(`${name}: ${method} timed out`));
+      }, 60000);
     });
   const js = async (expression) => {
     const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
@@ -229,6 +233,25 @@ check(await A.until(async () => {
 // ---------------------------------------------------------------- stash
 const st = await A.call('stash.addText', { text: 'e2e stash text' });
 check(st.item?.kind === 'text', 'A: stash text', JSON.stringify(st).slice(0, 200));
+// The real sidebar UI: the footer's Stash button shows a count (stash.changed, no startup call) and opens the popover,
+// also from the collapsed rail.
+const side = await connect(portA, 'A sidebar', (u) => u.startsWith('veyra://ui/'));
+const badge = await side.until(async () => /Stash, 1 item/.test(await side.js(`document.querySelector('[data-stash]')?.getAttribute('aria-label') ?? ''`)), 15000);
+check(badge, 'sidebar: the Stash button counts the item', await side.js(`document.querySelector('[data-stash]')?.getAttribute('aria-label') ?? 'no button'`));
+await side.js(`document.querySelector('[data-stash]').click()`);
+check(await side.until(async () => side.js(`!!document.querySelector('.stash-pop') && document.querySelector('.stash-pop').innerText.includes('e2e stash text')`), 15000), 'sidebar: the popover opens and lists the item');
+await side.js(`document.querySelector('[data-stash]').click()`);
+await side.call('sidebar.setCollapsed', { collapsed: true });
+await sleep(1500);
+const railBtn = await side.until(async () => side.js(`(() => { const b = [...document.querySelectorAll('[data-stash]')].find((x) => x.offsetParent); return !!b; })()`), 10000);
+check(railBtn, 'collapsed rail: a Stash button is shown');
+if (railBtn) {
+  await side.js(`[...document.querySelectorAll('[data-stash]')].find((x) => x.offsetParent).click()`);
+  check(await side.until(async () => side.js(`!!document.querySelector('.stash-pop')`), 10000), 'collapsed rail: the popover opens');
+  await side.js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+}
+await side.call('sidebar.setCollapsed', { collapsed: false });
+side.close();
 const sf = await A.call('vault.testUpload', { paths: [join(filesDir, 'nine-mib.bin')], stash: true });
 check(sf.queued === 1, 'A: stash file queued');
 await settle(A, 120000);
@@ -306,15 +329,34 @@ if (page) {
 // Video: open in a tab; the player asks with Range and gets 206.
 const before = new Set((await targets(portA)).map((t) => t.id));
 await A.call('vault.open', { id: vid?.id });
-const vtab = await connect(portA, 'video tab', (u) => u.startsWith('veyra://vault-file/'), 20000).catch(() => null);
-check(vtab, 'A: video opens in a tab');
-if (vtab) {
-  const r = await vtab.js(`new Promise((res) => { const v = document.querySelector('video');
-    if (!v) return res('no video element'); setTimeout(() => res('video ' + v.networkState + ' ' + (v.error ? v.error.code : 'ok')), 3000); })`);
-  console.log(`      video tab: ${r}`);
-  check(typeof r === 'string' && r.startsWith('video'), 'video tab: a media document with a <video> element', r);
-  vtab.close();
+await sleep(3000);  // the new tab settles before we look
+// A fresh connection per look (the tab's renderer may change while it opens), simple expressions only.
+async function look(port, prefix, expression) {
+  for (let i = 0; i < 10; i++) {
+    try {
+      const t = (await targets(port)).find((x) => x.url.startsWith(prefix));
+      if (t) {
+        const ws = new WebSocket(t.webSocketDebuggerUrl);
+        await new Promise((res, rej) => ((ws.onopen = res), (ws.onerror = rej)));
+        const r = await new Promise((res) => {
+          ws.onmessage = (m) => res(JSON.parse(m.data));
+          ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true } }));
+          setTimeout(() => res(null), 5000);
+        });
+        ws.close();
+        if (r?.result?.result) return r.result.result.value;
+      }
+    } catch {
+      /* not there yet */
+    }
+    await sleep(1000);
+  }
+  return null;
 }
+const vinfo = await look(portA, 'veyra://vault-file/', `(() => { const v = document.querySelector('video');
+  return v ? 'video ' + document.contentType + ' ' + (v.querySelector('source')?.src ?? v.src) : 'no video: ' + document.contentType; })()`);
+console.log(`      video tab: ${vinfo}`);
+check(typeof vinfo === 'string' && vinfo.startsWith('video video/mp4'), 'A: video opens in a tab as a media document', String(vinfo));
 // PDF (D-8): which document does the tab show?
 await A.call('vault.open', { id: pdf?.id });
 await sleep(4000);
