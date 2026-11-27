@@ -1,8 +1,11 @@
 # Veyra Sync server on the mini PC (README.md in this folder, ADR-0003).
-# This folder is copied to /opt/veyra-sync; data lives on the big disk in /mnt/data/veyra-sync.
-#   cd /opt/veyra-sync && docker compose build && docker compose up -d
+# This folder is copied to /opt/veyra/sync (old path /opt/veyra-sync is a symlink to it); data lives on the
+# big disk in /mnt/data/veyra/sync (old path /mnt/data/veyra-sync is a symlink). Overview of the box:
+# /opt/veyra/README.md (repo: server/minipc/).
+#   cd /opt/veyra/sync && docker compose build && docker compose up -d
 # Reachable only on the Tailscale address (host network + bind to 100.74.232.97; nothing on the LAN or
 # the internet). The server retries the bind until Tailscale has brought the address up after a boot.
+name: veyra-sync   # fixed project name (otherwise compose would use the folder name "sync")
 services:
   veyra-sync:
     build:
@@ -21,12 +24,18 @@ services:
       VEYRA_SYNC_LOG_LEVEL: info
       VEYRA_SYNC_REGISTRATION: open   # open | token | closed (SYNC_PROTOCOL 7.0); open = anyone on the tailnet
     volumes:
-      - /mnt/data/veyra-sync:/data
+      - /mnt/data/veyra/sync:/data
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 256m
     pids_limit: 100
+    labels:
+      com.veyra.project: veyra
+      com.veyra.service: sync
+      com.veyra.description: "Veyra Sync server (end-to-end encrypted sync, accounts, devices, daily backups)"
+      com.veyra.docs: /opt/veyra/README.md
+      com.veyra.data: /mnt/data/veyra/sync
     logging:
       driver: json-file
       options:
