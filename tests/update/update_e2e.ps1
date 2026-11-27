@@ -10,14 +10,14 @@
 .DESCRIPTION
   Needs a build with VEYRA_UPDATE_TEST_HOOKS (win-x64-dev or win-x64-debug preset) and node.js.
   Everything happens under -WorkDir: a test signing key generated now, three packages of the same build
-  (0.1.0 = the build's version, 0.2.0 via a version override, 0.3.0 via an override plus a crash-at-start
+  (the build's version, 90.1.0 via a version override, 90.2.0 via an override plus a crash-at-start
   marker), a temp install root, temp user data, a temp shortcut folder and a test-named HKCU uninstall key
   (Software\VeyraTest\Uninstall\VeyraE2E, deleted at the end). Nothing touches the real install location, the
   real profile or the real uninstall entries. Browser windows appear briefly; no input is sent.
 
-  Steps: install 0.1.0 -> run without a feed (no requests at all) -> unsigned manifest rejected -> tampered
-  manifest rejected -> tampered package rejected -> 0.3.0 (crash loop) staged, restart, 3 failed launches,
-  rolled back to 0.1.0 and skipped -> 0.2.0 staged, restart, runs, healthy, N-1 kept -> uninstall (data kept).
+  Steps: install the build's version -> run without a feed (no requests at all) -> unsigned manifest rejected -> tampered
+  manifest rejected -> tampered package rejected -> 90.2.0 (crash loop) staged, restart, 3 failed launches,
+  rolled back and skipped -> 90.1.0 staged, restart, runs, healthy, N-1 kept -> uninstall (data kept).
 
 .EXAMPLE
   powershell -File tests/update/update_e2e.ps1 -ExePath 'C:\...\out\win-x64-dev\app\Release\veyra.exe' -WorkDir $env:TEMP\veyra-update-e2e
@@ -134,13 +134,13 @@ try {
   $package = Join-Path $repo 'tools\release\package.ps1'
   $out1 = Join-Path $WorkDir 'out1'; $out2 = Join-Path $WorkDir 'out2'; $out3 = Join-Path $WorkDir 'out3'
   & $package -BuildDir $build -OutDir $out1 -SecretKey $secret -PublicKey $public | Out-Null
-  & $package -BuildDir $build -OutDir $out2 -SecretKey $secret -PublicKey $public -VersionOverride 0.2.0 -NoInstaller | Out-Null
-  & $package -BuildDir $build -OutDir $out3 -SecretKey $secret -PublicKey $public -VersionOverride 0.3.0 -TestCrash -NoInstaller -Critical | Out-Null
+  & $package -BuildDir $build -OutDir $out2 -SecretKey $secret -PublicKey $public -VersionOverride 90.1.0 -NoInstaller | Out-Null
+  & $package -BuildDir $build -OutDir $out3 -SecretKey $secret -PublicKey $public -VersionOverride 90.2.0 -TestCrash -NoInstaller -Critical | Out-Null
   $setup = Join-Path $out1 "veyra-setup-$baseVersion.exe"
   Check (Test-Path $setup) "installer veyra-setup-$baseVersion.exe built"
-  Check (Test-Path (Join-Path $out2 'feed\windows-x64\veyra-0.2.0-windows-x64.zip')) 'package 0.2.0 built'
-  & $tool verify "--manifest=$(Join-Path $out2 'feed\windows-x64\stable.json')" "--package=$(Join-Path $out2 'feed\windows-x64\veyra-0.2.0-windows-x64.zip')" "--public=$public" | Out-Null
-  Check ($LASTEXITCODE -eq 0) 'release tool verifies manifest + package 0.2.0'
+  Check (Test-Path (Join-Path $out2 'feed\windows-x64\veyra-90.1.0-windows-x64.zip')) 'package 90.1.0 built'
+  & $tool verify "--manifest=$(Join-Path $out2 'feed\windows-x64\stable.json')" "--package=$(Join-Path $out2 'feed\windows-x64\veyra-90.1.0-windows-x64.zip')" "--public=$public" | Out-Null
+  Check ($LASTEXITCODE -eq 0) 'release tool verifies manifest + package 90.1.0'
 
   # --- Install (PLT-006, OSW-009) ---------------------------------------------------------------
   $p = Start-Process -FilePath $setup -PassThru -Wait -ArgumentList @('--quiet', "`"--veyra-install-root=$install`"",
@@ -190,7 +190,7 @@ try {
   Check (-not (Test-Path (Join-Path $install 'pending'))) 'unsigned manifest: nothing staged'
 
   # --- 3. Tampered manifest (version changed after signing) -------------------------------------------
-  [IO.File]::WriteAllText($signed, $lines.Replace('"version": "0.2.0"', '"version": "0.2.1"'))
+  [IO.File]::WriteAllText($signed, $lines.Replace('"version": "90.1.0"', '"version": "90.1.1"'))
   $log = Invoke-Run @("--veyra-update-feed=$feedUrl")
   Check ($log -match 'manifest rejected: manifest signature is invalid') 'tampered manifest rejected'
   Check (-not (Test-Path (Join-Path $install 'pending'))) 'tampered manifest: nothing staged'
@@ -199,52 +199,52 @@ try {
 
   # --- 4. Tampered package (one byte flipped) -------------------------------------------------------
   Set-Feed $out2
-  $zip = Join-Path $feedWin 'veyra-0.2.0-windows-x64.zip'
+  $zip = Join-Path $feedWin 'veyra-90.1.0-windows-x64.zip'
   $fs = [IO.File]::Open($zip, 'Open', 'ReadWrite'); $fs.Position = [int64]($fs.Length / 2); $b = $fs.ReadByte()
   $fs.Position = [int64]($fs.Length / 2); $fs.WriteByte($b -bxor 0xFF); $fs.Close()
   $log = Invoke-Run @("--veyra-update-feed=$feedUrl") -ExitAfter 20
   Check ($log -match 'package rejected: package hash does not match the manifest') 'tampered package rejected'
-  Check (-not (Test-Path (Join-Path $install 'pending')) -and -not (Test-Path (Join-Path $install 'app\0.2.0'))) 'tampered package: nothing staged'
+  Check (-not (Test-Path (Join-Path $install 'pending')) -and -not (Test-Path (Join-Path $install 'app\90.1.0'))) 'tampered package: nothing staged'
 
   # --- 5. Crash-looping version rolls back (UPD-004) --------------------------------------------------
   Set-Feed $out3
   [void](Invoke-Run @("--veyra-update-feed=$feedUrl", '--veyra-update-test-restart') -ExitAfter 30)
   $launcherLog = Get-Content -Raw (Join-Path $install 'launcher.log')
-  Check ($launcherLog -match 'relaunch after browser \d+ exited[^\n]*\n[^\n]*applied 0\.3\.0') '0.3.0 staged; "Restart to update" relaunched through the launcher, which applied it'
+  Check ($launcherLog -match 'relaunch after browser \d+ exited[^\n]*\n[^\n]*applied 90\.2\.0') '90.2.0 staged; "Restart to update" relaunched through the launcher, which applied it'
   $st = Get-State
-  Check ($st.current -eq '0.3.0' -and $st.previous -eq $baseVersion -and $st.trial -eq '0.3.0') 'launcher applied 0.3.0 (trial, previous kept)'
+  Check ($st.current -eq '90.2.0' -and $st.previous -eq $baseVersion -and $st.trial -eq '90.2.0') 'launcher applied 90.2.0 (trial, previous kept)'
   for ($i = 2; $i -le 3; $i++) { [void](Invoke-Run @()) }
-  Check ((Get-State).trial_launches -eq '3') '0.3.0 launched 3 times without a healthy start'
+  Check ((Get-State).trial_launches -eq '3') '90.2.0 launched 3 times without a healthy start'
   $log = Invoke-Run @()
   $st = Get-State
-  Check ($st.current -eq $baseVersion -and ($st.skipped -contains '0.3.0')) "rolled back to $baseVersion; 0.3.0 skipped"
+  Check ($st.current -eq $baseVersion -and ($st.skipped -contains '90.2.0')) "rolled back to $baseVersion; 90.2.0 skipped"
   Check ($log -match "update: running $([regex]::Escape($baseVersion)) from an installed layout") "$baseVersion runs again"
-  Check (-not (Test-Path (Join-Path $install 'app\0.3.0'))) 'bad version folder removed'
+  Check (-not (Test-Path (Join-Path $install 'app\90.2.0'))) 'bad version folder removed'
   $launcherLog = Get-Content -Raw (Join-Path $install 'launcher.log')
-  Check ($launcherLog -match 'rolled back 0.3.0 to') 'launcher.log records the rollback'
-  # The feed still offers 0.3.0: it is never installed again.
+  Check ($launcherLog -match 'rolled back 90.2.0 to') 'launcher.log records the rollback'
+  # The feed still offers 90.2.0: it is never installed again.
   $log = Invoke-Run @("--veyra-update-feed=$feedUrl")
-  Check ($log -match '0.3.0 was rolled back before; skipped' -and -not (Test-Path (Join-Path $install 'pending'))) 'skipped version not staged again'
+  Check ($log -match '90.2.0 was rolled back before; skipped' -and -not (Test-Path (Join-Path $install 'pending'))) 'skipped version not staged again'
 
   # --- 6. Good update: download -> verify -> staged -> restart -> new version (UPD-001) ------------------
   Set-Feed $out2
   $before = (Get-FeedRequests).Count
   $log = Invoke-Run @("--veyra-update-feed=$feedUrl", '--veyra-update-test-restart') -ExitAfter 25 -TimeoutSec 120
   $launcherLog = Get-Content -Raw (Join-Path $install 'launcher.log')
-  Check ($launcherLog -match 'relaunch after browser \d+ exited[^\n]*\n[^\n]*applied 0\.2\.0') '0.2.0 staged; restart relaunched through the launcher, which applied it'
-  Check ($log -match 'update: running 0.2.0 from an installed layout; updates on') 'the relaunched browser is 0.2.0 (same user data, feed kept)'
+  Check ($launcherLog -match 'relaunch after browser \d+ exited[^\n]*\n[^\n]*applied 90\.1\.0') '90.1.0 staged; restart relaunched through the launcher, which applied it'
+  Check ($log -match 'update: running 90.1.0 from an installed layout; updates on') 'the relaunched browser is 90.1.0 (same user data, feed kept)'
   $st = Get-State
-  Check ($st.current -eq '0.2.0' -and $st.previous -eq $baseVersion) "launcher applied 0.2.0 (previous $baseVersion)"
-  Check (Test-Path (Join-Path $install 'health\0.2.0')) '0.2.0 ran and reported healthy'
+  Check ($st.current -eq '90.1.0' -and $st.previous -eq $baseVersion) "launcher applied 90.1.0 (previous $baseVersion)"
+  Check (Test-Path (Join-Path $install 'health\90.1.0')) '90.1.0 ran and reported healthy'
   $reqs = @(Get-FeedRequests | Select-Object -Skip $before)
   Check ((@($reqs | Where-Object { $_.path -eq '/windows-x64/stable.json' })).Count -ge 1) 'manifest fetched from <feed>/windows-x64/stable.json'
-  Check ((@($reqs | Where-Object { $_.path -eq '/windows-x64/veyra-0.2.0-windows-x64.zip' -and $_.status -eq 200 })).Count -eq 1) 'package downloaded once'
+  Check ((@($reqs | Where-Object { $_.path -eq '/windows-x64/veyra-90.1.0-windows-x64.zip' -and $_.status -eq 200 })).Count -eq 1) 'package downloaded once'
   Check ((@(Get-FeedRequests | Where-Object { $_.cookie -or $_.authorization })).Count -eq 0) 'no Cookie or Authorization header ever sent'
   $log = Invoke-Run @()
-  Check ($log -match 'update: running 0.2.0 from an installed layout') '0.2.0 runs after restart'
-  Check ((Get-Content -Raw (Join-Path $install 'launcher.log')) -match '0.2.0 reported healthy') 'probation of 0.2.0 ended (healthy mark)'
+  Check ($log -match 'update: running 90.1.0 from an installed layout') '90.1.0 runs after restart'
+  Check ((Get-Content -Raw (Join-Path $install 'launcher.log')) -match '90.1.0 reported healthy') 'probation of 90.1.0 ended (healthy mark)'
   $dirs = @(Get-ChildItem (Join-Path $install 'app') -Directory | ForEach-Object Name | Sort-Object)
-  Check (($dirs -join ",") -eq ((@($baseVersion, "0.2.0") | Sort-Object) -join ",")) "app\ keeps current and N-1 only ($($dirs -join ', '))"
+  Check (($dirs -join ",") -eq ((@($baseVersion, "90.1.0") | Sort-Object) -join ",")) "app\ keeps current and N-1 only ($($dirs -join ', '))"
 
   # --- 7. Uninstall keeps user data (OSW-009) ---------------------------------------------------------
   $p = Start-Process -FilePath (Join-Path $install 'veyra.exe') -PassThru -Wait -ArgumentList @('--uninstall', '--quiet',

@@ -86,6 +86,17 @@ TEST(UpdatePolicy, OffReasons) {
   EXPECT_EQ(ComputeOffReason(true, false, true, "http://h/"), OffReason::kNotInstalled);
   EXPECT_EQ(ComputeOffReason(false, true, true, "http://h/"), OffReason::kUnsupported);
   EXPECT_EQ(OffReasonName(OffReason::kNoFeed), "no-feed");
+  // macOS: why a copy that is not installed cannot update itself.
+  EXPECT_EQ(ComputeOffReason(true, false, true, "http://h/", OffReason::kTranslocated),
+            OffReason::kTranslocated);
+  EXPECT_EQ(ComputeOffReason(true, false, true, "http://h/", OffReason::kNotWritable),
+            OffReason::kNotWritable);
+  EXPECT_EQ(ComputeOffReason(true, false, true, "http://h/", OffReason::kNone),
+            OffReason::kNotInstalled);
+  EXPECT_EQ(ComputeOffReason(true, true, true, "http://h/", OffReason::kNotWritable),
+            OffReason::kNone);  // Only when not installed.
+  EXPECT_EQ(OffReasonName(OffReason::kTranslocated), "translocated");
+  EXPECT_FALSE(OffMessage(OffReason::kNotWritable).empty());
 }
 
 TEST(UpdatePolicy, Offers) {

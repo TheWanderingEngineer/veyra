@@ -103,14 +103,20 @@ std::string_view OffReasonName(OffReason reason) {
     case OffReason::kNoFeed: return "no-feed";
     case OffReason::kNoKey: return "no-key";
     case OffReason::kUnsupported: return "unsupported";
+    case OffReason::kTranslocated: return "translocated";
+    case OffReason::kNotWritable: return "not-writable";
   }
   return "";
 }
 
 OffReason ComputeOffReason(bool supported, bool installed, bool has_keys,
-                           std::string_view feed_url) {
+                           std::string_view feed_url, OffReason not_installed) {
   if (!supported) return OffReason::kUnsupported;
-  if (!installed) return OffReason::kNotInstalled;
+  if (!installed) {
+    return not_installed == OffReason::kTranslocated || not_installed == OffReason::kNotWritable
+               ? not_installed
+               : OffReason::kNotInstalled;
+  }
   if (!has_keys) return OffReason::kNoKey;
   if (feed_url.empty()) return OffReason::kNoFeed;
   return OffReason::kNone;
@@ -124,6 +130,10 @@ std::string OffMessage(OffReason reason) {
     case OffReason::kNoFeed: return "Update server not configured";
     case OffReason::kNoKey: return "Updates are off: this build has no update signing key";
     case OffReason::kUnsupported: return "Automatic updates are not available on this platform yet";
+    case OffReason::kTranslocated:
+      return "Updates are off: Veyra runs from a temporary or read-only place (move it to Applications)";
+    case OffReason::kNotWritable:
+      return "Updates are off: Veyra cannot replace itself in the folder it runs from";
   }
   return "";
 }
