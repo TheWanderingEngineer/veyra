@@ -15,6 +15,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "app/features/vault/core/vault_types.h"
@@ -23,7 +24,7 @@ namespace veyra::vault {
 
 // A node as the index keeps it (decrypted view fields + the envelope).
 struct IndexedNode {
-  WireNode wire;
+  WireNode wire;  // as the server sent it (the engine keeps optimistic changes in its own overlay)
   NodeMeta meta;        // decrypted; meta.content.file_key and meta.thumb FK are NOT kept here (zeroed):
                         // re-open wire.meta with the keyring when a key is needed
   std::string name_fold;
@@ -56,6 +57,16 @@ struct SearchQuery {
   bool include_trash = false;
   uint32_t limit = 200;
 };
+
+// Folders first, then |key| (ascending unless |desc|), then name: the order of List.
+void SortForList(std::vector<IndexedNode>& nodes, SortKey key, bool desc);
+// Does |n| match the parsed query's words (prefix, ASCII case-insensitive), tags, categories, extensions? (No
+// folder or trash checks.) The engine uses it for its optimistic nodes that the index does not hold yet.
+bool MatchesQuery(const IndexedNode& n, const SearchQuery& q);
+
+// Parses the search syntax of VAULT_SPEC §12.1 / bridge vault.search: words (prefix match), "quoted phrases",
+// #tag, type:image|video|audio|document|archive|code|note|link|folder, ext:pdf. Unknown "x:y" stays a word.
+void ParseSearchQuery(std::string_view query, SearchQuery* q);
 
 struct TagCount {
   std::string tag;
@@ -114,11 +125,19 @@ class VaultStore {
   virtual uint32_t TrashCount() const = 0;
   // Highest version ever seen per node and highest heads (rollback detection, §7.4).
   virtual uint64_t MaxVersionSeen(const std::string& node_id) const = 0;
+  // Every node (diagnostics, rebuilding the engine's optimistic view).
+  virtual void ForEachNode(const std::function<void(const IndexedNode&)>& fn) const = 0;
+  virtual std::vector<std::string> Children(const std::string& parent_id) const = 0;  // incl. trash roots
+  // The node or one of its ancestors is a trash root.
+  virtual bool InTrash(const std::string& node_id) const = 0;
+  virtual size_t NodeCount() const = 0;
 
   // ---- stash ----
   virtual void ApplyStash(const std::vector<IndexedStash>& upserts, const std::vector<std::string>& removed,
                           uint64_t cursor) = 0;
   virtual std::vector<IndexedStash> StashItems() const = 0;  // newest first
+  virtual void BeginStashFullRead() = 0;
+  virtual void FinishStashFullRead(uint64_t cursor) = 0;
   virtual std::optional<IndexedStash> StashItem(const std::string& item_id) const = 0;
 
   // ---- outbox ----

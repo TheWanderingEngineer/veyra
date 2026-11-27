@@ -49,6 +49,7 @@ void SyncService::Init() {
   engine_->SetProfilesAdapter(CreateProfilesAdapter());
   engine_->AddAccountAdapter(CreateSendTabAdapter());
   engine_->Start();
+  if (on_created_) on_created_(engine_.get());
   // Metered networks (SYNC-014): history and large first uploads wait (Settings -> Sync).
 #if VEYRA_TEST_HOOKS
   // Tests: --veyra-test-metered=1|0 fixes the network's cost instead of asking the OS.
@@ -80,10 +81,18 @@ void SyncService::RemoveListener(Listener* listener, const std::string& profile_
     // The last profile closed: the app quits. Stop everything and flush sync.db; a later profile
     // start (none in practice) creates a fresh engine.
     platform::StopMeteredMonitor();
+    if (on_going_) on_going_();
     engine_->RemoveObserver(this);
     engine_->Shutdown();
     engine_.reset();
   }
+}
+
+void SyncService::SetEngineLifecycle(std::function<void(Engine*)> created, std::function<void()> going) {
+  CEF_REQUIRE_UI_THREAD();
+  on_created_ = std::move(created);
+  on_going_ = std::move(going);
+  if (engine_ && on_created_) on_created_(engine_.get());
 }
 
 void SyncService::OnSyncChanged() {

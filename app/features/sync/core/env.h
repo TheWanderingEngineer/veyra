@@ -28,12 +28,18 @@ struct HttpRequest {
   bool has_body = false;
   std::string bearer;  // Authorization: Bearer <token> when not empty
   std::vector<std::pair<std::string, std::string>> headers;
+  // Additive (Veyra Vault, docs/VAULT_SPEC.md 6.1): the body's Content-Type ("" = application/x-protobuf) and a
+  // per-request time limit (0 = none, as before; chunk transfers use minutes). Sync requests leave both unset.
+  std::string content_type;
+  int timeout_ms = 0;
 };
 
 struct HttpResponse {
   int status = 0;         // 0: no HTTP answer (network error, cancelled)
   Bytes body;
   std::string net_error;  // short reason when status == 0
+  // Response headers (names as the server sent them; look up case-insensitively). Vault: Veyra-Chunk-Sha256.
+  std::vector<std::pair<std::string, std::string>> headers;
 };
 
 class Transport {
@@ -57,6 +63,16 @@ class Transport {
                                              std::function<void(int status)> on_open,
                                              std::function<void(std::string_view chunk)> on_data,
                                              std::function<void()> on_end) = 0;
+  // The same for another event path with a query ("/v1/events?topics=vault", VAULT_SPEC 8.2). The default
+  // ignores |path| (transports that only know /v1/events); CefTransport and the vault test fakes override it.
+  virtual std::unique_ptr<Stream> OpenEventsAt(const std::string& base_url, const std::string& path,
+                                               const std::string& bearer,
+                                               std::function<void(int status)> on_open,
+                                               std::function<void(std::string_view chunk)> on_data,
+                                               std::function<void()> on_end) {
+    (void)path;
+    return OpenEvents(base_url, bearer, std::move(on_open), std::move(on_data), std::move(on_end));
+  }
 };
 
 class Env {

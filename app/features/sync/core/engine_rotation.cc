@@ -375,7 +375,59 @@ bool Engine::ResumeRotation(const api::GetKeysResponse& keys, std::function<void
   return false;
 }
 
+std::optional<Bytes> Engine::ArkForEpoch(uint32_t epoch) const {
+  if (epoch == account_.epoch && ark_.size() == kKeySize) return ark_;
+  if (prev_ark_.size() != kKeySize) return std::nullopt;
+  // The previous ARK's epoch is stored with it (keystore item sync.ark-prev = u32be(epoch) || ARK).
+  Bytes prev = env_->KeyGet(kKeyArkPrev).value_or(Bytes{});
+  std::optional<Bytes> out;
+  if (prev.size() == 4 + kKeySize) {
+    const uint32_t e = (static_cast<uint32_t>(prev[0]) << 24) | (static_cast<uint32_t>(prev[1]) << 16) |
+                       (static_cast<uint32_t>(prev[2]) << 8) | prev[3];
+    if (e == epoch) out = Bytes(prev.begin() + 4, prev.end());
+  }
+  veyra::crypto::Wipe(prev);
+  return out;
+}
+
 void Engine::RotationReset(uint32_t epoch) {
+  // Veyra Vault first (VAULT_SPEC 4.2, 11.2): only this device surely holds both ARKs now. Once the collections are
+  // being reset ("reset") the keyring was re-sealed already.
+  if (rotation_state_ == "keys_put" && rotation_hook_ && prev_ark_.size() == kKeySize) {
+    rotation_busy_ = true;
+    std::optional<Bytes> prev;
+    uint32_t prev_epoch = 0;
+    Bytes item = env_->KeyGet(kKeyArkPrev).value_or(Bytes{});
+    if (item.size() == 4 + kKeySize) {
+      prev_epoch = (static_cast<uint32_t>(item[0]) << 24) | (static_cast<uint32_t>(item[1]) << 16) |
+                   (static_cast<uint32_t>(item[2]) << 8) | item[3];
+      prev = Bytes(item.begin() + 4, item.end());
+    }
+    veyra::crypto::Wipe(item);
+    if (prev && prev_epoch < epoch) {
+      const int gen = flow_generation_;
+      const bool with_flow = flow_.kind == "rotate" && flow_.step != "done" && flow_.step != "error";
+      std::weak_ptr<bool> alive = alive_;
+      rotation_hook_(*prev, prev_epoch, ark_, epoch, [this, alive, epoch, gen, with_flow](bool ok) {
+        auto a = alive.lock();
+        if (!a || !*a || shut_down_) return;
+        if (ok) return RotationResetCollections(epoch);
+        AddLog("error", "", "Key rotation paused: the Vault keyring could not be re-sealed yet.");
+        rotation_busy_ = false;  // stays "keys_put": the next key check carries on (no password needed)
+        keys_ok_ = false;
+        ScheduleRetry(5000);
+        if (with_flow && gen == flow_generation_) {
+          FlowFail("The key rotation is paused (the server could not be reached). It finishes on its own once the server is reachable.");
+        }
+      });
+      veyra::crypto::Wipe(*prev);
+      return;
+    }
+  }
+  RotationResetCollections(epoch);
+}
+
+void Engine::RotationResetCollections(uint32_t epoch) {
   rotation_busy_ = true;
   if (rotation_state_ != "reset") SetRotationState("reset", epoch);
   // Local state was reset by AdoptRotatedKeys; after a restart do it again (nothing was uploaded

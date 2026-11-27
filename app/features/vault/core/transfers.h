@@ -22,6 +22,9 @@ namespace veyra::vault {
 
 class VaultStore;
 
+// Keystore item of the local wrap key (§4.1): seals FKs of unfinished uploads in index.db.
+inline constexpr char kLocalKeyName[] = "vault.local";
+
 // Where an upload's bytes come from.
 struct UploadSource {
   enum class Kind {
@@ -50,6 +53,9 @@ struct UploadTarget {
   // A thumbnail content (image/webp, single chunk) instead of a file: attached later by the engine.
   bool is_thumbnail_for = false;
   std::string thumb_owner_id;  // node or stash item
+  uint32_t thumb_width = 0, thumb_height = 0;
+  uint64_t thumb_owner_version = 0;  // the node / item version the thumbnail was made for
+  std::string folder_name;           // for the transfers tray ("Projects", "Stash")
 };
 
 class TransferManager {
@@ -80,7 +86,8 @@ class TransferManager {
 
   // Returns the transfer ID. The FK and content ID are created and persisted (sealed with the local wrap
   // key) before anything is sent.
-  std::string Upload(const UploadSource& source, const UploadTarget& target);
+  // |id| "" = a new one (callers that must know it before the upload starts pass NewId()).
+  std::string Upload(const UploadSource& source, const UploadTarget& target, const std::string& id = std::string());
   // Streaming in-memory data into a spool upload (bridge slice path, clipboard images): Begin / Append in
   // order / End. Append seals full chunks as they fill.
   std::string BeginSpool(const UploadSource& source, const UploadTarget& target);
@@ -106,6 +113,21 @@ class TransferManager {
   // Cache size limit (bytes) for ciphertext chunks (§11.3), applied LRU.
   void SetCacheLimit(uint64_t bytes);
   void ClearCache();
+  uint64_t CacheBytes() const;
+  // "Large transfers on metered connections": wait (default) or allow.
+  void SetMeteredLargeWait(bool wait);
+  // The upload of |transfer_id| became item |item_id| (shown in the tray, used to attach thumbnails).
+  void SetItemId(const std::string& transfer_id, const std::string& item_id);
+  // Transfers that wait for the server (storage full, network): try again now (sync now, reconnect).
+  void Kick();
+  // Running / queued / failed counts for the status line.
+  void Counts(int* running, int* queued, int* failed) const;
+  // Finished downloads: where the file went ("" if unknown).
+  std::string SavedPath(const std::string& transfer_id) const;
+  // The source and target of an upload (BuildAttach / OnUploadCommitted look them up). False if unknown.
+  bool UploadInfo(const std::string& transfer_id, UploadSource* source, UploadTarget* target) const;
+  // Tests: spool chunk files present.
+  size_t SpoolFilesForTesting() const;
 
  private:
   struct Impl;

@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <set>
 #include <string>
@@ -44,6 +45,10 @@ class SyncService : public Engine::Observer {
   // Null before the first listener.
   Engine* engine() { return engine_.get(); }
 
+  // Veyra Vault (app/features/vault/vault_service.cc) follows the engine's life: |created| once the engine started
+  // (right away if it runs already), |going| right before it shuts down (app quit).
+  void SetEngineLifecycle(std::function<void(Engine*)> created, std::function<void()> going);
+
   // Engine::Observer
   void OnSyncChanged() override;
   void OnDevicesChanged() override;
@@ -58,6 +63,8 @@ class SyncService : public Engine::Observer {
   std::unique_ptr<Engine> engine_;
   std::set<Listener*> listeners_;
   bool notify_scheduled_ = false;
+  std::function<void(Engine*)> on_created_;
+  std::function<void()> on_going_;
 };
 
 }  // namespace veyra::sync

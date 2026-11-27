@@ -192,3 +192,21 @@ NoticeKind = 'conflict'|'renamed'|'moved_to_root'|'dropped'|'quota'|'disk_full'|
 - **Countdowns** ("Deletes in 52m"): `expiresMs − nowMs` from the last reply, advanced with the page's own monotonic
   clock; refreshed every 30 s only while visible.
 - Every reply is validated by the page (`src/pages/vault/api.ts`, `src/components/stash/model.ts`), like `syncModel.ts`.
+
+## Implementation facts (client, 2026-11-27)
+
+- **Drops on the vault page (Windows)**: tabs are Chrome style, and CEF calls `CefDragHandler::OnDragEnter` only for
+  Alloy-style browsers (`include/cef_drag_handler.h`), so `vault.drop` from a tab answers `{accepted: false}` there:
+  the page uploads with the slice path. The sidebar (Alloy) records drags, so `stash.drop` in the sidebar uploads by
+  path (folders are skipped with a notice for the Stash). macOS tabs are Alloy style: drops by path there.
+- **`transferIds`** of a drop: file entries get the upload's transfer ID before the upload starts; a dropped folder's
+  entry is an ID that never appears in `vault.transfers` (its files get their own IDs).
+- **Stash lifetime**: `stash.setTtl` accepts the server's range (`VaultInfo` limits; 600 s…30 days by default, lower on
+  test servers started with `VEYRA_STASH_MIN_TTL`).
+- **Long notes**: notes are stored inline in the node meta (the 64 KiB padded envelope after zstd: about 48 KB of
+  ordinary text or more); longer text is refused with 400 `too_large` in v1 (long notes other clients wrote as a
+  content are read).
+- **`vault.download {saveAs: true}`** opens a folder chooser; the file keeps its Vault name (a free name if taken).
+- **Test hooks** (test builds started with `--veyra-vault-test`): the settings page and the sidebar may call every
+  `vault.*` / `stash.*` command, plus `vault.testUpload {paths, folderId?, stash?}` and `vault.testDownload {ids, dir,
+  stash?}` (tests/vault/vault_e2e.ps1).

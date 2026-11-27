@@ -32,7 +32,13 @@ inline constexpr char kNewTabPageUrl[] = "veyra://newtab/";
 // IsOverlayOnlyPage). "sync-internals" is the sync diagnostics page (SYNC-010).
 inline constexpr std::string_view kInternalPageHosts[] = {
     "newtab", "history", "bookmarks", "settings", "downloads", "error", "profiles",
-    "palette", "sync-internals"};
+    "palette", "sync-internals", "vault"};
+
+// Veyra Vault's file viewer origin (VAULT_SPEC 11.5): veyra://vault-file/... serves decrypted files to tabs. It
+// is NOT an internal page: no bridge, not in kInternalPageHosts. Only Veyra navigates to it (trusted
+// navigations, like the internal pages); as a subresource only veyra://vault, veyra://ui and itself may load it.
+inline constexpr char kVaultFileHost[] = "vault-file";
+bool IsVaultFileUrl(std::string_view url);
 
 // True for pages that Veyra shows only in their own window, never in a tab:
 // tabs refuse to load them and their bridge host is refused from tabs.

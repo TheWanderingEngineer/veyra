@@ -189,7 +189,10 @@ class VaultEngine : public AccountLink::Observer, public TransferManager::Delega
   };
   // From a drop / paste / picker: files and folders by path, blobs spooled, links and text as items.
   // Returns the number of transfers / items queued.
-  int AddNative(const NativeInput& input, const Target& target, std::string source);
+  // |transfer_ids| (optional) gets one entry per input path (its upload; "" for folders and skipped ones), then
+  // one per blob, in input order.
+  int AddNative(const NativeInput& input, const Target& target, std::string source,
+                std::vector<std::string>* transfer_ids = nullptr);
   // Bridge slice path (fallback): begin / chunk / end.
   bool UploadBegin(const Target& target, const std::string& name, uint64_t size, const std::string& mime,
                    int64_t last_modified_ms, std::string* transfer_id, Failure* failure);
@@ -212,12 +215,18 @@ class VaultEngine : public AccountLink::Observer, public TransferManager::Delega
                          std::string* file_name) const;
   void ReadChunk(const ContentRef& content, uint32_t index,
                  std::function<void(const TransferError& error, std::shared_ptr<const Bytes> plain)> done);
-  // Text / URL / image (PNG) for the OS clipboard (copy actions): |kind| "text" | "link" | "image" | "none".
+  // Text / URL / image for the OS clipboard (copy actions): |kind| "text" | "link" | "image"; images come as their
+  // stored bytes and |mime| (the browser converts them to PNG + DIB); other files fail with 409 not_viewable.
   void ClipboardPayload(const std::string& id, bool stash,
-                        std::function<void(const Failure*, std::string kind, std::string text, Bytes png)> done);
+                        std::function<void(const Failure*, std::string kind, std::string text, Bytes image,
+                                           std::string mime)> done);
+  // Reads a whole small content (images to copy, long notes): at most |max_bytes| plaintext.
+  void ReadWhole(const ContentRef& content, uint64_t max_bytes,
+                 std::function<void(const TransferError& error, Bytes data)> done);
 
   // ---- transfers ----
   std::vector<TransferView> Transfers() const;
+  std::string SavedPath(const std::string& transfer_id) const;
   void CancelTransfer(const std::string& id);
   void RetryTransfer(const std::string& id);
 
@@ -237,6 +246,25 @@ class VaultEngine : public AccountLink::Observer, public TransferManager::Delega
   uint64_t CacheBytes() const;
   void ClearCache();
   void SetMeteredLargeWait(bool wait);
+  uint64_t CacheLimit() const;
+  bool MeteredLargeWait() const;
+
+  // ---- diagnostics (counts only: vault.diagnostics, veyra://sync-internals) ----
+  struct Diagnostics {
+    int nodes = 0, folders = 0, files = 0, notes = 0, links = 0, trash = 0, stash = 0, pending_ops = 0,
+        transfers = 0, integrity_errors = 0;
+    uint64_t cache_bytes = 0, vault_seq = 0, stash_seq = 0;
+    uint32_t keyring_gen = 0;
+    bool rollback_warning = false;
+  };
+  Diagnostics Diag() const;
+  int64_t ServerNowMs() const;  // local clock corrected by the server's now_ms
+  // The account's device ID (to mark "this device" in views).
+  std::string DeviceId() const;
+  // Current name of a device by ID ("" if unknown).
+  std::string DeviceName(const std::string& device_id) const;
+  // Tests: run pending work now / the engine's store.
+  VaultStore* store_for_testing();
 
   // AccountLink::Observer
   void OnAccountChanged() override;
@@ -250,8 +278,9 @@ class VaultEngine : public AccountLink::Observer, public TransferManager::Delega
   bool BuildAttach(const std::string& transfer_id, const ContentRef& content, NodeOp* node,
                    CreateStashItem* stash_item) override;
 
+  struct Impl;  // internal (vault_engine_internal.h)
+
  private:
-  struct Impl;
   std::unique_ptr<Impl> impl_;
 };
 
