@@ -93,6 +93,7 @@
       "inherits": "mac-base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
+        "VEYRA_UPDATE_DEFAULT_FEED": "http://100.74.232.97:8787/",
         "VEYRA_SYNC_DEFAULT_SERVER": "http://100.74.232.97:8788/"
       }
     },

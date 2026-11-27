@@ -1,7 +1,8 @@
 // Development stand-in for the update commands (docs/bridge/update.md), shared by the sidebar mock (./mock.ts) and
 // the settings page dev mock. `npm run dev` only: imported from those lazily loaded mocks, never inside CEF.
 // By default a normal update is ready. `?update=<preset>` in the page URL previews another state: critical,
-// idle, error, downloading, off-no-feed, off-not-installed, off-no-key, off-unsupported.
+// idle, error, downloading, off-no-feed, off-not-installed, off-no-key, off-unsupported, off-translocated,
+// off-not-writable.
 
 const preset = new URLSearchParams(location.search).get('update') ?? '';
 
@@ -28,6 +29,8 @@ const MESSAGES: Record<string, string> = {
   'no-feed': 'Update server not configured',
   'no-key': 'This build has no update signing key, so updates are off.',
   unsupported: 'Automatic updates are not available on this platform yet.',
+  translocated: 'Updates are off: Veyra runs from a temporary or read-only place.',
+  'not-writable': 'Updates are off: Veyra cannot replace itself in the folder it runs from.',
 };
 
 const off = preset.startsWith('off-') ? preset.slice(4) : '';

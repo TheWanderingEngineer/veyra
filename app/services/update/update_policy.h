@@ -51,11 +51,24 @@ int64_t RetryDelay(const Schedule& schedule, int failures);
 int64_t NextCheckDelay(const ClientState& state, const Schedule& schedule, int64_t now,
                        int64_t startup);
 
-enum class OffReason { kNone, kNotInstalled, kNoFeed, kNoKey, kUnsupported };
+// kTranslocated / kNotWritable: macOS only, a kind of "not installed" (the
+// copy cannot replace itself where it runs; mac_install.h).
+enum class OffReason {
+  kNone,
+  kNotInstalled,
+  kNoFeed,
+  kNoKey,
+  kUnsupported,
+  kTranslocated,  // App Translocation or a read-only volume (the disk image)
+  kNotWritable,   // The folder holding Veyra.app is not writable by this user
+};
 std::string_view OffReasonName(OffReason reason);
 // In priority order: unsupported platform, not installed, no key, no feed.
+// |not_installed| is the reason reported when !installed (kNotInstalled,
+// or on macOS kTranslocated / kNotWritable).
 OffReason ComputeOffReason(bool supported, bool installed, bool has_keys,
-                           std::string_view feed_url);
+                           std::string_view feed_url,
+                           OffReason not_installed = OffReason::kNotInstalled);
 std::string OffMessage(OffReason reason);
 
 // The version this copy reports (about page, update checks). Normally the

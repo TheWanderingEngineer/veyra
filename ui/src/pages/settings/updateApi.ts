@@ -4,7 +4,7 @@ import { api } from './api';
 import { PageBridgeError } from '../../lib/page-bridge';
 
 export type UpdateState = 'off' | 'idle' | 'checking' | 'downloading' | 'verifying' | 'ready' | 'error';
-export type OffReason = '' | 'not-installed' | 'no-feed' | 'no-key' | 'unsupported';
+export type OffReason = '' | 'not-installed' | 'no-feed' | 'no-key' | 'unsupported' | 'translocated' | 'not-writable';
 export type Channel = 'stable' | 'dev';
 
 export interface Release {
@@ -35,7 +35,7 @@ export interface UpdateStatus {
 export const FEED_MAX = 512;
 
 const STATES: readonly UpdateState[] = ['off', 'idle', 'checking', 'downloading', 'verifying', 'ready', 'error'];
-const OFF: readonly OffReason[] = ['not-installed', 'no-feed', 'no-key', 'unsupported'];
+const OFF: readonly OffReason[] = ['not-installed', 'no-feed', 'no-key', 'unsupported', 'translocated', 'not-writable'];
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);

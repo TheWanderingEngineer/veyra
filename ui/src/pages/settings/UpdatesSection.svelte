@@ -19,8 +19,16 @@
       hint: 'Enter the address of an update server below to turn updates on.',
     },
     'not-installed': {
-      title: 'Updates are off in development builds',
-      hint: 'This copy of Veyra runs from a build folder instead of an installed copy, so it does not update itself.',
+      title: 'Updates are off for this copy',
+      hint: 'This copy of Veyra runs from a build folder (on a Mac: from outside the Applications folder) instead of an installed copy, so it does not update itself.',
+    },
+    translocated: {
+      title: 'Updates are off: Veyra runs from a temporary or read-only place',
+      hint: 'macOS started Veyra from the disk image or a protected temporary copy. Drag Veyra to the Applications folder and open it from there.',
+    },
+    'not-writable': {
+      title: 'Updates are off: Veyra cannot replace itself here',
+      hint: 'The folder that holds Veyra cannot be changed by your user account. Move Veyra to the Applications folder of an account that can change it.',
     },
     'no-key': {
       title: 'This build has no update signing key, so updates are off',

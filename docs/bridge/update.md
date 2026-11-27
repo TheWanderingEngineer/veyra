@@ -26,8 +26,11 @@ type UpdateStatus = {
   //   'not-installed'  running from a build folder, not an installed copy (development builds)
   //   'no-feed'        no update server configured ("Update server not configured")
   //   'no-key'         this build has no update signing key (placeholder key, fail closed)
-  //   'unsupported'    platform without the updater yet (macOS: Sparkle, planned)
-  off: '' | 'not-installed' | 'no-feed' | 'no-key' | 'unsupported';
+  //   'unsupported'    platform without the updater (none since macOS got it in 0.2.3)
+  //   'translocated'   macOS: runs translocated or from a read-only volume (the .dmg): move it to Applications
+  //   'not-writable'   macOS: the folder holding Veyra.app cannot be changed by this user
+  //   ('not-installed' on macOS: Veyra.app is outside /Applications and ~/Applications, e.g. a build folder)
+  off: '' | 'not-installed' | 'no-feed' | 'no-key' | 'unsupported' | 'translocated' | 'not-writable';
   message: string;      // one short user-visible sentence for the current state
   version: string;      // running Veyra version (MAJOR.MINOR.PATCH)
   channel: 'stable' | 'dev';
@@ -39,7 +42,7 @@ type UpdateStatus = {
   progress: number;     // 0..1 while downloading, else 0
   available: Release | null;  // newer release the feed offers (downloading, or failed to install)
   ready: Release | null;      // downloaded, verified and unpacked: applies on restart
-  installed: boolean;   // running from an installed layout (%LOCALAPPDATA%\Programs\Veyra)
+  installed: boolean;   // running from an installed layout (%LOCALAPPDATA%\Programs\Veyra; macOS: Veyra.app in Applications)
 };
 type Release = {
   version: string;
@@ -50,5 +53,6 @@ type Release = {
 ```
 
 Network: with `off` set there are no requests at all. Otherwise the client fetches only
-`<feedUrl>/windows-x64/<channel>.json` and the package named in it (same folder), through Chromium's network
+`<feedUrl>/windows-x64/<channel>.json` (macOS: `<feedUrl>/macos-arm64/<channel>.json`) and the package named in it
+(same folder), through Chromium's network
 stack without cookies or stored credentials (`docs/NETWORK_ENDPOINTS.md` R2).
