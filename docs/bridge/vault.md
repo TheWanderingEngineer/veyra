@@ -3,7 +3,7 @@
 Veyra Vault and Stash (VLT-*, STH-*; design and protocol: [`docs/VAULT_SPEC.md`](../VAULT_SPEC.md)). Features:
 `app/features/vault/vault_feature.cc` (`vault.*`) and `stash_feature.cc` (`stash.*`), one instance per profile, both
 on the process-wide `VaultService` (one Vault per sync account, so every profile's windows see the same Vault and
-Stash). Status: **contract, 2026-11-27, not implemented.** TypeScript shapes: [`ui/src/lib/vault-types.ts`](../../ui/src/lib/vault-types.ts)
+Stash). Status: **implemented on Windows 2026-11-27** (client `app/features/vault`, server veyra-sync 0.3.0; Mac builds, not run end to end). TypeScript shapes: [`ui/src/lib/vault-types.ts`](../../ui/src/lib/vault-types.ts)
 (the source of truth for field names; this page explains them).
 
 ## Callers

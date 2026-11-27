@@ -59,7 +59,7 @@ updates · 6 Veyra Sync · 7 Passwords · 8 macOS specifics · 9 How we work · 
 | OS | Ubuntu 24.04; root disk 98 GB (keep an eye on it); big disk **`/mnt/data` ("Main")** |
 | Addresses | LAN `192.168.100.98`; Tailscale `100.74.232.97` (`thelostminipc.tail139b43.ts.net`) |
 | Access | `ssh root@192.168.100.98` (key login from the PC; also via the Tailscale address) |
-| Veyra services | Everything Veyra lives in **`/opt/veyra`** (stacks `sync/`, `feed/`; overview `/opt/veyra/README.md`) and **`/mnt/data/veyra`** (data: `sync/` = sync.db + backups/, `feed/` = update feed files, `vault/` + `stash/` reserved for Veyra Vault; `/mnt/data/veyra/README.md`). **Update feed** `veyra-feed` (nginx, `http://100.74.232.97:8787/`); **sync server** `veyra-sync` (`http://100.74.232.97:8788/`). Both bind only the Tailscale address and carry the label `com.veyra.project=veyra` (`docker ps --filter label=com.veyra.project=veyra`). Old paths `/opt/veyra-{sync,feed}` and `/mnt/data/veyra-{sync,feed}` are symlinks (publish.ps1 uses them); clear folders only by real path or with a trailing slash (`find` does not enter a symlinked folder). Repo: `server/README.md`; on-box READMEs in `server/minipc/` (`sh server/minipc/install-readmes.sh`). Safety copies of the move: `/mnt/data/veyra/migration-20261127/` (owner may delete) |
+| Veyra services | Everything Veyra lives in **`/opt/veyra`** (stacks `sync/`, `feed/`; overview `/opt/veyra/README.md`) and **`/mnt/data/veyra`** (data: `sync/` = sync.db + backups/, `feed/` = update feed files, `vault/` (vault.db, content/, uploads/, backups/) + `stash/` (content/, uploads/) = Veyra Vault and Stash data, owned 65532:65532 mode 700, used by `veyra-sync` 0.3.0+ (not deployed yet: live is 0.2.1); `/mnt/data/veyra/README.md`). **Update feed** `veyra-feed` (nginx, `http://100.74.232.97:8787/`); **sync server** `veyra-sync` (`http://100.74.232.97:8788/`). Both bind only the Tailscale address and carry the label `com.veyra.project=veyra` (`docker ps --filter label=com.veyra.project=veyra`). Old paths `/opt/veyra-{sync,feed}` and `/mnt/data/veyra-{sync,feed}` are symlinks (publish.ps1 uses them); clear folders only by real path or with a trailing slash (`find` does not enter a symlinked folder). Repo: `server/README.md`; on-box READMEs in `server/minipc/` (`sh server/minipc/install-readmes.sh`). Safety copies of the move: `/mnt/data/veyra/migration-20261127/` (owner may delete) |
 | Not ours | ~20 other Docker services + the `tailscale` container: never touch. Docker build cache ~6 GB: don't prune without the owner |
 | Tools there | Docker (Go builds/tests run in Docker build stages), `sqlite3` on the host (use `-readonly` on live DBs) |
 
@@ -111,6 +111,7 @@ there (no LAN, no internet). Plan: move both to a rented VPS with HTTPS when fri
   - passwords: `tests/passwords/passwords_e2e.ps1 -ExePath <exe>` (73 checks), Mac `passwords_e2e_mac.sh`.
   - windows/tabs: `tests/window/lasttab_e2e.ps1` (+ `_mac.sh`), `tests/window/mac_input_e2e_mac.sh` (Mac real-input
     path via posted NSEvents), `tests/tabs/tabs_e2e.ps1`, `sidebarnav_e2e.ps1`, self-tests `--veyra-self-test`, …
+  - vault: `tests/vault/vault_e2e.ps1 -ExePath <exe> -Server <throwaway 0.3.0>` (64 checks; two devices, uploads up to `-BigMB` MB byte-compared, rename and note conflicts, trash, Stash with a 5 s lifetime, the vault page and viewer, footer and popover; creates and deletes a `veyratest-*` account). Throwaway server: `git archive HEAD:server/veyra-sync` to `/tmp/<dir>/src` on the mini PC, `docker build --build-arg VERSION=0.3.0 -t veyra-sync-test-<x> .`, `docker run --rm -d --read-only --cap-drop ALL -p 100.74.232.97:<8790-8799>:8788 -e VEYRA_STASH_MIN_TTL=5 -e VEYRA_VAULT_RESERVE=1GiB -v /tmp/<dir>/{data,vault,stash}:/{data,vault,stash}` (folders 65532, mode 700); remove container, image, folders afterwards. Go tests: `go test ./... -race` in a golang container on the mini PC; vectors `server/veyra-sync/vaultcrypto/testdata/vectors.json` (`verify_libsodium.py` in a python container).
   - privacy/security: `tests/privacy/selftest_offline.ps1`, `tests/security/check_test_code.ps1` (test switches
     absent from release binaries), `scan_forbidden_switches.ps1`.
 - **Lesson learned (2026-11-26)**: tests that drive pages over CDP bypass the OS input path. The Mac version
@@ -188,6 +189,14 @@ ciphertext + routing metadata (usernames, device names, record counts/sizes and 
 - **UI**: Settings → Sync (create account / sign in / devices / change password / recovery / per-profile and
   per-type switches); menu or palette → Tabs from other devices; tab/page/link menu → Send to device.
 
+## 6a. Veyra Vault and Stash
+
+- **What**: one end-to-end encrypted Vault per sync account (files, folders, notes, links; tags, trash 30 days, versions) and a Stash for quick sharing between devices (items expire, default 24 h). Contract: `docs/VAULT_SPEC.md`, ADR-0013, bridge `docs/bridge/vault.md`.
+- **Server** (`server/veyra-sync` 0.3.0): same server, accounts and tokens as Sync; `vault.db` + encrypted 4 MiB chunks under `/mnt/data/veyra/vault` and `/stash`; daily vault.db snapshot 03:40 UTC (content files are NOT backed up: owner decision D-2, off-disk backup); admin `docker exec veyra-sync veyra-sync admin vault stats|usage|quota|gc|scrub|backup|verify|reconcile`; reference client `veyra-sync-client vault-smoke`. Deploy steps: `server/veyra-sync/README.md` "Vault and Stash" (backup first, `chown 65532:65532` + `chmod 700` the two folders once).
+- **Client** (`app/features/vault`): core (crypto, chunk layout, name rules, index.db + FTS5, transfers, engine with outbox/CAS/keep-both, change feed + SSE `topics=vault`), `vault_service` (one per install), `vault_feature` / `stash_feature` bridge, `veyra://vault-file/` viewer (decrypts on demand, Range, allow-listed types, no bridge), Windows clipboard (Mac stub). Local data `<User Data>/Veyra/vault/` (`index.db`, `cache/`, `spool/`), keystore item `vault.local`.
+- **UI**: `veyra://vault/` (`ui/src/pages/vault`, its own Vite build, 70 KB budget nearly full), Stash button + popover in the sidebar footer (`ui/src/components/stash`, lazy), Settings → Vault & Stash. Dev mock: `?vault=<preset>`.
+- **Known limits v1**: Chrome-style tabs get no native drop events (the vault page uploads drops in slices); sharing links are v1.5; Mac clipboard images (TIFF) not pasted.
+
 ## 7. Passwords
 
 `app/features/passwords`: per-profile vault `passwords.db` (password/notes/history sealed under the vault key
@@ -240,7 +249,7 @@ autocomplete/address autofill are switched off (`app/core/profile_hub.cc`). Sync
 - **Round 13** (2026-11-26 evening): other devices' tabs in the sidebar (SYNC-011), collapsed rail polish (menus open
   over the page at full width, Expand sidebar button; VT-002), crash on closing a tab while a page dropdown was open
   fixed (found from the owner's Crashpad dumps with `cdb` + the custom CEF's symbols; KNOWN_GAPS #15); 0.2.2 shipped.
-- **2026-11-27**: mini PC reorganized under `/opt/veyra` + `/mnt/data/veyra` with READMEs (downtime about 1 s per service).
+- **Round 14** (2026-11-27): mini PC reorganized under `/opt/veyra` + `/mnt/data/veyra` with READMEs (downtime about 1 s per service); Mac auto-updates (UPD-003, ship.ps1 builds the Mac too); background tabs no longer flash (TAB-001); dark-theme canvas for pages without a background (extension popups); **Veyra Vault + Stash v1** (spec → server 0.3.0 → client → UI, five helpers).
 
 ## 11. Troubleshooting notes
 
@@ -257,4 +266,5 @@ autocomplete/address autofill are switched off (`app/core/profile_hub.cc`). Sync
 - **Reading the owner's crash dumps**: copy `%LOCALAPPDATA%\Veyra\User Data\Crashpad\reports\*.dmp` to a scratch
   folder, then `cdb.exe -z <dump> -y <custom CEF dist>_release_symbols -c ".ecxr; kn 30; q"` (cdb:
   `C:\Program Files (x86)\Windows Kits\10\Debuggers\x64`). Release `veyra.dll` has no PDB; libcef frames resolve.
+- **Vault answers 503 `vault_unavailable`**: the server log says `vault unavailable`: usually `/mnt/data/veyra/vault` or `/stash` not owned by 65532:65532 or not mounted.
 - **Python isn't installed** (`python` opens the Store stub): use Node or PowerShell for scripts.

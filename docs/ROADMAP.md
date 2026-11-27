@@ -22,6 +22,15 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
 6. **Renderer crash from Nov 22–24**: 11 old dumps in the owner's Crashpad folder are renderer access violations at one
    instruction offset (from an older build, could not be symbolized). Watch for new ones; investigate if it recurs.
 
+## Veyra Vault next steps
+
+- **Deploy server 0.3.0** (owner go-ahead; backup first) and use the Vault for real; watch the first days.
+- **Off-disk backup of Vault files** (D-2): a USB disk on the mini PC + nightly restic, before the Vault holds only-copies.
+- **v1.5**: share links (needs the VPS or Tailscale sharing, D-3), "Save to Vault/Stash" in page context menus, downloads in `veyra://downloads`.
+- **Tuning**: client download speed (43 MB/s vs ~107 MB/s possible), vault page budget (69.8/70 KB).
+- **Mac**: run vault_e2e on the Mac (Alloy tabs get native drops), Mac clipboard images.
+- **v2**: mobile clients, folder download as zip, edit in place, offline folders, smart collections, search inside PDFs.
+
 ## Soon
 
 - **Move servers to a rented VPS** when friends get Veyra (memory "server hosting plan"): ~$4–6/month (e.g.
