@@ -38,6 +38,37 @@ func TestListenRetriesUntilAddressIsFree(t *testing.T) {
 	}
 }
 
+func TestParseSize(t *testing.T) {
+	for in, want := range map[string]uint64{"0": 0, "1234": 1234, "50GiB": 50 << 30, "512MB": 512e6, "2 TiB": 2 << 40, "1.5g": 3 << 29} {
+		if got, err := parseSize(in); err != nil || got != want {
+			t.Errorf("%q: %d %v, want %d", in, got, err, want)
+		}
+	}
+	for _, bad := range []string{"", "GiB", "-1", "5 parsecs"} {
+		if _, err := parseSize(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+func TestVaultSettingsFromEnv(t *testing.T) {
+	t.Setenv("VEYRA_VAULT_RESERVE", "50GiB")
+	t.Setenv("VEYRA_VAULT_ACCOUNT_QUOTA", "0")
+	t.Setenv("VEYRA_STASH_MIN_TTL", "5")
+	v, err := loadVaultSettings()
+	if err != nil || !v.enabled || v.reserve != 50<<30 || v.stashMinTTL != 5*time.Second {
+		t.Fatalf("%+v %v", v, err)
+	}
+	jc, err := v.jobs()
+	if err != nil || jc.ExpiryEvery != 2500*time.Millisecond || jc.BackupHour != 3 || jc.BackupMinute != 40 {
+		t.Fatalf("jobs %+v %v", jc, err)
+	}
+	t.Setenv("VEYRA_VAULT", "off")
+	if v, _ := loadVaultSettings(); v.enabled {
+		t.Fatal("VEYRA_VAULT=off")
+	}
+}
+
 func TestParseHM(t *testing.T) {
 	if h, m, err := parseHM("03:30"); err != nil || h != 3 || m != 30 {
 		t.Fatal(h, m, err)

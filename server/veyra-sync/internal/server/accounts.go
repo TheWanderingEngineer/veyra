@@ -269,6 +269,7 @@ func (s *Server) handleDeleteAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.authLock.success(key)
+	s.DeleteVaultAccount(r.Context(), a.accountID)
 	s.hub.closeAccount(a.accountID)
 	s.log.Info("account deleted", "by", "device")
 	writeMsg(w, r, http.StatusOK, &pb.DeleteAccountResponse{AccountId: a.accountID})

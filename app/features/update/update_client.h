@@ -4,7 +4,11 @@
 // update.changed to its windows.
 //
 // What it does, only when running from an installed layout with a signing
-// key and a configured feed (otherwise: nothing, no network at all):
+// key and a configured feed (otherwise: nothing, no network at all). macOS
+// (since 0.2.3, app/services/update/mac_install.h): the same steps with
+// <feed>/macos-arm64/, the work folder <user data root>/Updates instead of
+// the install root, and the updater helper inside Veyra.app instead of the
+// launcher; the bundle must sit in /Applications or ~/Applications.
 //   - checks <feed>/windows-x64/<channel>.json a few minutes after start and
 //     every 6 h (quiet failure, backoff), through Chromium's network stack
 //     (CefURLRequest, global context, no cookies or stored credentials, no
@@ -102,7 +106,11 @@ class UpdateClient {
   bool supported_ = false;
   bool installed_ = false;
   bool test_hooks_ = false;
-  std::string install_root_;
+  std::string install_root_;  // Windows: the install root; macOS: <user data root>/Updates.
+  std::string bundle_;        // macOS: the running Veyra.app.
+  // Why this copy cannot update itself when !installed_ (macOS may say more
+  // than "not installed": translocated, folder not writable).
+  update::OffReason location_ = update::OffReason::kNotInstalled;
   std::string state_path_;
   std::string running_version_;
   std::vector<update::PublicKey> keys_;

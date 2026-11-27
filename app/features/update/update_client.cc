@@ -6,9 +6,11 @@
 #include <filesystem>
 #include <system_error>
 
+#include "app/core/settings.h"
 #include "app/core/veyra_window.h"
 #include "app/platform/update_platform.h"
 #include "app/services/update/install_state.h"
+#include "app/services/update/mac_install.h"
 #include "app/services/update/package.h"
 #include "app/services/update/version.h"
 #include "app/services/util/utf8_path.h"
@@ -33,6 +35,12 @@ using update::Utf8Path;
 constexpr int64_t kMaxTimerDelay = 10 * update::kMinute;
 constexpr int64_t kProgressInterval = 500;
 constexpr char kStagedManifest[] = "staged-manifest";
+// The feed folder and manifest platform of this build.
+#if defined(__APPLE__)
+constexpr std::string_view kPlatform = update::kPlatformMacArm64;
+#else
+constexpr std::string_view kPlatform = update::kPlatformWindowsX64;
+#endif
 
 int64_t WallNow() {
   return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -146,17 +154,33 @@ void UpdateClient::Init() {
   const std::string exe = platform::ExecutablePath();
   running_version_ = update::RunningVersion(VEYRA_VERSION, exe, test_hooks_);
 
+  std::error_code ec;
+  [[maybe_unused]] const fs::path exe_dir = veyra::PathFromUtf8(exe).parent_path();
+#if defined(__APPLE__)
+  // macOS (mac_install.h): Veyra.app in /Applications or ~/Applications,
+  // writable, not translocated. install_root_ is the work folder
+  // <user data root>/Updates (same layout as the Windows install root: app\,
+  // pending, health\, update\, install.state). Build folders never update.
+  bool any_folder = false;
+#if VEYRA_UPDATE_TEST_HOOKS
+  any_folder = test_hooks_ && cl->HasSwitch("veyra-update-test-any-folder");
+#endif
+  bundle_ = update::mac::BundleFromExecutable(exe);
+  location_ = platform::MacBundleLocation(bundle_, any_folder);
+  installed_ = supported_ && location_ == update::OffReason::kNone && !RunUserDataRoot().empty();
+  if (installed_) install_root_ = RunUserDataRoot() + "/" + update::mac::kUpdatesDir;
+  const fs::path root = veyra::PathFromUtf8(install_root_);
+#else
   // Installed layout: <root>\app\<version>\veyra.exe next to <root>\install.state.
   // A build folder (out\...\app\Release) never matches (folder name and
   // install.state), so development builds stay update-free.
-  std::error_code ec;
-  const fs::path exe_dir = veyra::PathFromUtf8(exe).parent_path();
   const fs::path root = exe_dir.parent_path().parent_path();
   installed_ = supported_ && !exe.empty() &&
                Utf8Path(exe_dir.filename()) == running_version_ &&
                Utf8Path(exe_dir.parent_path().filename()) == update::kAppDir &&
                fs::is_regular_file(root / update::kInstallStateFile, ec);
   if (installed_) install_root_ = Utf8Path(root);
+#endif
 
   static const char* const kEmbedded[] = VEYRA_UPDATE_PUBLIC_KEYS;
   keys_ = update::ParseTrustedKeys(kEmbedded);
@@ -235,7 +259,7 @@ void UpdateClient::Init() {
 
 update::OffReason UpdateClient::Off() const {
   const std::string& feed = feed_override_.empty() ? state_.feed_url : feed_override_;
-  return update::ComputeOffReason(supported_, installed_, !keys_.empty(), feed);
+  return update::ComputeOffReason(supported_, installed_, !keys_.empty(), feed, location_);
 }
 
 void UpdateClient::AddListener(Listener* listener) {
@@ -332,7 +356,7 @@ bool UpdateClient::CheckNow(std::string* why) {
 void UpdateClient::StartCheck() {
   const std::string feed = feed_override_.empty() ? state_.feed_url : feed_override_;
   const std::string url =
-      update::ManifestUrl(feed, update::kPlatformWindowsX64, state_.channel);
+      update::ManifestUrl(feed, kPlatform, state_.channel);
   phase_ = Phase::kChecking;
   state_.last_attempt = WallNow();
   LOG(WARNING) << "update: checking " << url;
@@ -349,7 +373,7 @@ void UpdateClient::OnManifest(int status, const std::string& body, const std::st
     return;
   }
   const update::ManifestResult r =
-      update::VerifyManifest(body, keys_, update::kPlatformWindowsX64, state_.channel);
+      update::VerifyManifest(body, keys_, kPlatform, state_.channel);
   if (!r.manifest) {
     LOG(ERROR) << "update: manifest rejected: " << r.error;
     Fail(r.error);
@@ -398,7 +422,7 @@ void UpdateClient::StartDownload(const update::Manifest& m) {
   phase_ = Phase::kDownloading;
   const std::string feed = feed_override_.empty() ? state_.feed_url : feed_override_;
   const std::string url = update::PackageUrl(
-      update::ManifestUrl(feed, update::kPlatformWindowsX64, state_.channel), m.package.file);
+      update::ManifestUrl(feed, kPlatform, state_.channel), m.package.file);
   LOG(WARNING) << "update: downloading " << m.version.ToString() << " (" << m.package.size
                << " bytes)";
   fetch_ = new Fetch(Fetch::Kind::kPackage, generation_, m.package.size);
@@ -555,7 +579,7 @@ void UpdateClient::LoadStaged() {
   r.version = *version;
   for (update::Channel c : {update::Channel::kStable, update::Channel::kDev}) {
     const update::ManifestResult m =
-        update::VerifyManifest(manifest, keys_, update::kPlatformWindowsX64, c);
+        update::VerifyManifest(manifest, keys_, kPlatform, c);
     if (m.manifest && m.manifest->version.ToString() == *version) {
       r.critical = m.manifest->critical;
       r.notes = m.manifest->notes;
@@ -583,29 +607,52 @@ bool UpdateClient::Restart(std::string* why) {
     *why = "No update is ready";
     return false;
   }
-  // The launcher waits for this process to exit, applies the update and
-  // starts the new version with the same user data directory.
+  // Windows: the launcher waits for this process to exit, applies the update
+  // and starts the new version with the same user data directory. macOS:
+  // the updater helper does the same with the whole Veyra.app
+  // (mac_install.h) and watches the new version until it reports healthy.
   CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
-  std::vector<std::string> args{"--veyra-relaunch-after=" +
-                                std::to_string(platform::CurrentProcessId())};
+  const std::string pid = std::to_string(platform::CurrentProcessId());
+#if defined(__APPLE__)
+  std::vector<std::string> args{"--apply",
+                                "--relaunch",
+                                "--pid=" + pid,
+                                "--bundle=" + bundle_,
+                                "--updates=" + install_root_,
+                                "--running-version=" + running_version_,
+                                "--health-timeout=" +
+                                    std::to_string(health_delay_ms_ / 1000 + 120),
+                                "--"};
+  const std::string launcher = update::mac::HelperExecutable(bundle_);
+#else
+  std::vector<std::string> args{"--veyra-relaunch-after=" + pid};
+  const std::string launcher = Utf8Path(veyra::PathFromUtf8(install_root_) / "veyra.exe");
+#endif
   CefCommandLine::SwitchMap switches;
   cl->GetSwitches(switches);
   for (const auto& [name_cef, value_cef] : switches) {
     const std::string name = name_cef.ToString();
+    bool keep = name == "veyra-user-data-dir";
 #if VEYRA_UPDATE_TEST_HOOKS
-    const bool keep = name == "veyra-user-data-dir" ||
-                      (test_hooks_ && (name.rfind("veyra-update-", 0) == 0 ||
-                                       name == "veyra-launcher-quiet"));
-    if (!keep || name == "veyra-update-test-restart") continue;
-#else
-    if (name != "veyra-user-data-dir") continue;
+    keep = keep || (test_hooks_ && (name.rfind("veyra-update-", 0) == 0 ||
+                                    name == "veyra-launcher-quiet"));
+    if (name == "veyra-update-test-restart") keep = false;
 #endif
+#if VEYRA_TEST_HOOKS && defined(__APPLE__)
+    // A relaunched test copy keeps its test keystore (never the login keychain).
+    keep = keep || name == "veyra-test-file-keystore" ||
+           name == "use-mock-keychain";  // veyra-allow-forbidden-switch: test builds only, forwarded to the relaunched test copy
+#endif
+    if (!keep) continue;
     const std::string value = value_cef.ToString();
     args.push_back("--" + name + (value.empty() ? "" : "=" + value));
   }
-  const std::string launcher = Utf8Path(veyra::PathFromUtf8(install_root_) / "veyra.exe");
   if (!platform::LaunchDetached(launcher, args, install_root_)) {
+#if defined(__APPLE__)
+    *why = "Cannot start the Veyra updater";
+#else
     *why = "Cannot start the Veyra launcher";
+#endif
     return false;
   }
   LOG(WARNING) << "update: restarting into " << ready_->version;

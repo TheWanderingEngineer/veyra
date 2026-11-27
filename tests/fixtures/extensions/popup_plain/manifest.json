@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Veyra Plain Popup Fixture",
+  "description": "Test fixture (EXT-003): a light-only popup that sets no page background and no color-scheme, like Google Translate's. It must render on white, as in Chrome, whatever Veyra's theme and finish.",
+  "version": "1.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAoVRQ0GukjUyR2XlEOfU6m72UUmk9KatZxNWDcYl5opbQrj9YgT7anPoZa1FXViasrTPWuU9CZulE/zRBAAEKlnaW6tTjPFURlK49J4+49pJnKxzlz/EPH//3KlxAcM8ILAFIdGPaN7gtEYr/gQKZfv3HEPtC4EyeEqDqMVLm3sZgIFaN59qKRue1hSE9v5KQ1aygG87pzOmJr68jvEOcf8ay2zwhTBlLoxPGJvDyyQKGn6tz+exhKIyCUaXtzYUAXdsP32MLqJxyRy4t0D+r57tzKOq71OCY8jdzcBvnEXKRIHBFGpxAqUZEU5tw0pmLlY1qB3S6vX/C9ZVPFNnPlwIDAQAB",
+  "icons": { "32": "icon32.png" },
+  "action": {
+    "default_title": "Plain popup fixture",
+    "default_popup": "popup.html",
+    "default_icon": { "32": "icon32.png" }
+  }
+}

@@ -16,7 +16,7 @@ network** (not on the LAN, not on the internet).
 |---|---|---|---|---|
 | **Update feed**: signed update manifests + packages, served as static files by nginx | `veyra-feed` (`nginx:1.27-alpine`) | `/opt/veyra/feed` | `/mnt/data/veyra/feed` | `http://100.74.232.97:8787/` |
 | **Sync**: end-to-end encrypted sync of bookmarks, history, tabs, settings, passwords; accounts, devices, daily backups | `veyra-sync` (`veyra-sync:<version>`, built here from source) | `/opt/veyra/sync` | `/mnt/data/veyra/sync` | `http://100.74.232.97:8788/` |
-| **Vault + Stash**: coming soon (reserved, nothing runs yet) | — | — | `/mnt/data/veyra/vault`, `/mnt/data/veyra/stash` | — |
+| **Vault + Stash** (veyra-sync 0.3.0+): the account's end-to-end encrypted file store and the temporary Stash between devices | part of `veyra-sync` | `/opt/veyra/sync` | `/mnt/data/veyra/vault`, `/mnt/data/veyra/stash` | same as Sync (`/v1/vault/*`, `/v1/stash/*`) |
 
 - Both containers carry Docker labels `com.veyra.project=veyra` and `com.veyra.service=feed|sync`:
   `docker ps --filter label=com.veyra.project=veyra` lists exactly the Veyra containers.

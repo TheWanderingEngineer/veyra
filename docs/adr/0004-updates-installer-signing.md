@@ -8,6 +8,8 @@
     (launcher + versioned folders + pointer, crash-loop rollback), self-extracting per-user installer built from
     the launcher, Monocypher for Ed25519, zip/miniz packages, Stable/Dev channels, key handling (decisions 3-9 below).
   - **Accepted (2026-11-22), planned:** macOS with Sparkle 2 and the same key pair (decision 10), not built in Phase 2.
+  - **Changed (2026-11-27), implemented:** macOS uses Veyra's own updater with the same feed, key and client
+    instead of Sparkle (decision 10); owner to confirm.
 - **Date:** 2026-11-21 (created), 2026-11-22 (Windows decisions, implementation)
 - **Deciders:** developer (owner)
 - **Related requirements:** UPD-001..UPD-011, PLT-006, OSW-006, OSW-009, OSM-009, SEC-008, SEC-043, ARC-007,
@@ -153,7 +155,19 @@ Facts that shaped the design:
    keys: `docs/bridge/defaultbrowser.md`.
 9. **Version**: `project(veyra VERSION x.y.z)` in `CMakeLists.txt` is the single source (generated
    `veyra_build_config.h`); the about page, the update client, packages and the installer use it (UPD-008).
-10. **macOS plan (not built):** Sparkle 2 with an EdDSA-signed appcast served from the same feed host
+10. **macOS, as built (2026-11-27, replaces the Sparkle plan below):** Veyra's own updater sharing the Windows
+    code: the same feed host (`<feed>/macos-arm64/<channel>.json`), the same signed manifest and package signature,
+    the same client (schedule, channels, settings, "Restart to update"). The package is a zip of one `Veyra.app/`
+    that keeps symbolic links and execute bits (unpacking refuses links leaving the package). The browser stages
+    the new bundle in `<user data root>/Updates/app/<v>/`; a small CEF-free helper inside the bundle
+    (`Contents/MacOS/veyra-updater`) waits for Veyra to exit, exchanges the bundles with one atomic
+    `renamex_np(RENAME_SWAP)`, keeps N-1, re-registers with LaunchServices, relaunches and rolls back after 3
+    launches without a health report (the launcher's rule, done by the helper). Only bundles in /Applications or
+    ~/Applications update; translocated, disk-image and non-writable copies report why updates are off. Reasons
+    against Sparkle: a second feed format and framework, and its update validation expects a stable code
+    signature, which ad-hoc builds do not have; Veyra's own path needs neither. Details:
+    `app/services/update/mac_install.h`, `docs/RELEASE.md`.
+    **Earlier plan (not built):** Sparkle 2 with an EdDSA-signed appcast served from the same feed host
     (`<feed>/macos-arm64/appcast-<channel>.xml`), the same Ed25519 key pair (Sparkle's `SUPublicEDKey` takes the same
     32-byte public key in base64), `.dmg` for first install and Sparkle's archive for updates, built by a
     `tools/release/package-mac.sh` sibling of `package.ps1` (Sparkle's `sign_update` or `veyra_release_tool` for the

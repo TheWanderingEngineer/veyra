@@ -7,10 +7,10 @@ Veyra (the browser) talks to a few small servers of its own. They run in Docker 
 |---|---|
 | [`veyra-sync/`](veyra-sync/README.md) | **Sync server**: Go + SQLite, end-to-end encrypted sync, accounts, devices, daily backups. Port 8788 |
 | [`veyra-feed/`](veyra-feed/README.md) | **Update feed**: nginx serving the signed update manifests and packages. Port 8787 |
-| [`minipc/`](minipc/) | Files installed on the mini PC: the two on-box READMEs (`/opt/veyra/README.md`, `/mnt/data/veyra/README.md`), the reserved Vault/Stash notes, and `install-readmes.sh` |
+| [`minipc/`](minipc/) | Files installed on the mini PC: the two on-box READMEs (`/opt/veyra/README.md`, `/mnt/data/veyra/README.md`), the Vault/Stash folder notes, and `install-readmes.sh` |
 
-Veyra Vault and Veyra Stash are coming; their data will live under `/mnt/data/veyra/vault` and
-`/mnt/data/veyra/stash` (reserved, empty).
+Veyra Vault and Veyra Stash (veyra-sync 0.3.0, `docs/VAULT_SPEC.md`) are part of the sync server; their data lives
+under `/mnt/data/veyra/vault` and `/mnt/data/veyra/stash` (see "Vault and Stash" in [`veyra-sync/README.md`](veyra-sync/README.md)).
 
 ## Layout on the mini PC (since 2026-11-27)
 
@@ -24,8 +24,8 @@ Veyra Vault and Veyra Stash are coming; their data will live under `/mnt/data/ve
 /mnt/data/veyra/            README.md   what each data folder holds, backups
   sync/                     sync.db (+ -wal, -shm), backups/, later tls/   (65532:65532, 700)
   feed/                     windows-x64/, macos-arm64/, ping.json          (root, 755)
-  vault/                    reserved: Veyra Vault (README.txt)
-  stash/                    reserved: Veyra Stash (README.txt)
+  vault/                    Veyra Vault: vault.db, content/, uploads/, backups/   (65532:65532, 700)
+  stash/                    Veyra Stash: content/, uploads/                       (65532:65532, 700)
   migration-20261127/       safety copies from the reorganization (root, 700)
 /mnt/data/veyra-sync -> /mnt/data/veyra/sync (symlink, old path)
 /mnt/data/veyra-feed -> /mnt/data/veyra/feed (symlink, old path)

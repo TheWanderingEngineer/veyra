@@ -1,19 +1,29 @@
 # Release pipeline and update signing
 
 How a Veyra release is built, signed, packaged and published, and how the update signing key is handled.
-Covers UPD-001..UPD-011 (Windows; macOS planned), PLT-006, OSW-009. Design and decisions:
+Covers UPD-001..UPD-011 (Windows and, since 0.2.3, macOS), PLT-006, OSW-009. Design and decisions:
 `docs/adr/0004-updates-installer-signing.md`. Client bridge: `docs/bridge/update.md`.
 
 Status (2026-11-22): everything below works on Windows 11 against a local feed (`tests/update/update_e2e.ps1`).
 **Signing key:** created 2026-11-22 (key id `3b9abefd4fc95b0c`); the private key is kept outside the repository by
-the developer. The feed host on the mini PC runs since 2026-11-25 (`server/veyra-feed/README.md`: `http://100.74.232.97:8787/`, Tailscale only, files on `/mnt/data/veyra-feed`); release builds use it as their default update server. **Not done yet:** OS code signing (Q-05), macOS (Sparkle 2).
+the developer. The feed host on the mini PC runs since 2026-11-25 (`server/veyra-feed/README.md`: `http://100.74.232.97:8787/`, Tailscale only, files on `/mnt/data/veyra-feed`); release builds use it as their default update server. macOS updates itself since 0.2.3 (Veyra's own updater, not
+Sparkle: see [macOS](#macos-updates-and-releases)). **Not done yet:** OS code signing and notarization (Q-05).
 
 ## Overview
 
-**Owner, day to day:** `tools/release/ship.ps1` does all of the steps below in one command (build, checks,
-self-test, sign with the owner's key, publish to the mini PC, check that the feed serves it). Before each release:
-bump the version in `CMakeLists.txt` and write `tools/release/notes/<version>.txt`. First release: 0.1.0, published
-to the mini PC on 2026-11-25.
+**Owner, day to day:** `tools/release/ship.ps1` does all of the steps below in one command, for Windows and the Mac
+(build, checks, self-test, sign with the owner's key, publish to the mini PC, check that the feed serves it). Before
+each release: bump the version in `CMakeLists.txt`, write `tools/release/notes/<version>.txt` and commit (the Mac
+builds the committed sources). First release: 0.1.0, published to the mini PC on 2026-11-25.
+
+```powershell
+& "C:\Users\HDtog\Desktop\Veyra Browser\tools\release\ship.ps1"            # Windows + Mac
+& "C:\Users\HDtog\Desktop\Veyra Browser\tools\release\ship.ps1" -SkipMac   # Windows only
+& "C:\Users\HDtog\Desktop\Veyra Browser\tools\release\ship.ps1" -DryRun    # try it: throwaway key, nothing published
+```
+
+If the Mac cannot be reached (ssh), `ship.ps1` asks before the build whether to continue with Windows only; if the
+Mac part fails later, it asks whether to publish Windows only.
 
 ```
 tools/release/release.ps1                 one command for a release (wraps the steps below)
@@ -174,6 +184,9 @@ Ed25519 signatures are the trust anchor); HTTPS with Tailscale certificates work
   entry and the per-user Default Apps registration (http/https, .htm/.html/.pdf/.svg/.webp/..., keys in
   `docs/bridge/defaultbrowser.md`), starts Veyra. Windows 11 lets only the user choose the default browser:
   Settings → Default browser → "Make default" opens Windows Settings → Default apps → Veyra → "Set default".
+- Mac: `Veyra-<v>-macOS.dmg`, drag Veyra to Applications (see [macOS](#macos-updates-and-releases)); it updates itself
+  from then on. Uninstall: move `/Applications/Veyra.app` to the Bin (browsing data stays in
+  `~/Library/Application Support/Veyra`).
 - Update: automatic once an update server is set. When a version is ready, the main menu shows "Restart to update"
   (dot on the menu button); Settings → Updates shows status, channel, release notes, "Check now".
 - Rollback: if a new version fails to start 3 times in a row (no 30 s of uptime and no clean exit), the launcher
@@ -181,6 +194,68 @@ Ed25519 signatures are the trust anchor); HTTPS with Tailscale certificates work
 - Uninstall: "Apps & features" → Veyra, or `%LOCALAPPDATA%\Programs\Veyra\veyra.exe --uninstall`. Browsing data
   (`%LOCALAPPDATA%\Veyra\User Data`) is kept unless you answer yes to the second question
   (`--uninstall --quiet --delete-user-data` for scripts).
+
+## macOS updates and releases
+
+Built 2026-11-27 (UPD-003). Veyra's own updater, sharing the Windows code: same feed, same signed manifest
+(`platform` `macos-arm64`), same package signature, same client schedule, channels, settings and "Restart to update".
+Sparkle (ADR-0004's earlier plan) was not used: it would add a second appcast format and a framework, and it relies
+on a stable code signature, which ad-hoc builds do not have. Details: `app/services/update/mac_install.h`.
+
+Feed:
+
+```
+<feed>/macos-arm64/stable.json                       signed manifest (dev.json for the Dev channel)
+<feed>/macos-arm64/veyra-<v>-macos-arm64.zip          package: one Veyra.app/ (links and execute bits kept)
+```
+
+On the Mac (per user data root; the owner's is `~/Library/Application Support/Veyra/Updates`):
+
+| What | Who writes it |
+|---|---|
+| `app/<v>/Veyra.app` + `.veyra-complete` | the browser: a downloaded, verified, unpacked new version; the helper: the previous version (N-1) |
+| `pending` | the browser: the staged version |
+| `health/<v>` | the browser: this version ran 30 s or quit cleanly |
+| `install.state` | the helper: current, previous, trial, trial_launches, skipped |
+| `update/` | the browser: download staging |
+| `updater.log` | the helper: what it did (local only) |
+
+1. The installed `Veyra.app` checks the feed (3 min after start, then every 6 h), downloads, checks size, SHA-256
+   and the package signature, unpacks into `app/<v>/` and writes `pending`. Settings → Updates and the menu show
+   **Restart to update**.
+2. **Restart to update** (or simply the next start of Veyra while an update waits: `main_mac.mm` hands off before
+   CEF starts) starts `Veyra.app/Contents/MacOS/veyra-updater` and quits.
+3. The helper waits until no process runs from the bundle, moves the new bundle next to the installed one
+   (`/Applications/.Veyra.app.<v>.new`), clears quarantine attributes and **exchanges the two in one atomic rename**
+   (`renamex_np(RENAME_SWAP)`; two renames with undo where that is unsupported). The old bundle goes to
+   `app/<old>/` for a rollback. It re-registers `/Applications/Veyra.app` with LaunchServices (`lsregister -f -R
+   -trusted`; only in /Applications or ~/Applications) and relaunches Veyra with the same arguments.
+4. Probation: the new version must write `health/<v>`. A launch that ends without it is retried; after **3** such
+   launches the helper exchanges the previous bundle back, marks the version skipped (never installed again) and
+   starts the previous one. A version that starts but hangs without crashing is not rolled back (same gap as
+   Windows).
+
+Where updates are off (Settings → Updates says why, and no request is made): a copy outside /Applications or
+~/Applications (build folders, `not-installed`), App Translocation or a mounted disk image (`translocated`: move
+Veyra to Applications first), a folder the user cannot write (`not-writable`).
+
+Code signature: builds are ad-hoc signed (linker-signed), so every update has a new signature. The updater does
+not depend on it. Consequence: macOS may ask once for the login keychain password after an update, like after
+every manual reinstall (KNOWN_GAPS). A Developer ID signature (stable identity, notarization) is an owner decision.
+
+Release flow (`ship.ps1`, Mac part, in parallel with the Windows build): a git bundle of `HEAD` goes to the Mac;
+`tools/release/mac_release.sh` updates the clone `~/veyra-release` (outputs `~/VeyraBuilds.noindex/veyra-release-out`),
+builds the UI and `mac-arm64-release`, runs the unit tests, checks the build has no update test hooks and embeds the
+public key, packages `Veyra.app` (with `THIRD_PARTY_NOTICES.md` in `Contents/Resources`) with `veyra_release_tool
+package`, and makes `~/Desktop/Veyra-<v>-macOS.dmg` (older `Veyra-*-macOS.dmg` there are removed). Back on the PC the
+package lands in `dist\feed\macos-arm64\`, the Mac's main binary is checked for test code
+(`check_test_code.ps1 -TestHooks Off`), the manifest is signed on the PC with `--platform=macos-arm64` (the key
+never goes to the Mac) and verified, and `publish.ps1` uploads both platforms (packages first, manifests last).
+Nothing installs into the Mac's `/Applications` any more: the installed copy updates itself. The `.dmg` is for
+first installs and other Macs.
+
+First install on a Mac (once, by hand): open the `.dmg`, drag Veyra to Applications, open it from there (not from
+the disk image). Copies installed before 0.2.3 have no updater: install 0.2.3 by hand once (HANDBOOK 5, step 6).
 
 ## Tests
 
@@ -190,6 +265,23 @@ out\win-x64-dev\tests\unit\veyra_unit_tests.exe --gtest_filter=Update*
 # end-to-end, needs a dev/debug build (test hooks) and node.js; ~6 minutes, ~1.5 GB temporary disk
 powershell -File tests/update/update_e2e.ps1 -ExePath <abs path>\out\win-x64-dev\app\Release\veyra.exe -WorkDir $env:TEMP\veyra-update-e2e
 ```
+
+macOS (on the Mac, a `mac-arm64-dev` build; windows appear for a few minutes):
+
+```sh
+tests/update/update_e2e_mac.sh ~/veyra-<clone>/out/mac-arm64-dev/app/Release/Veyra.app [--keep]
+```
+
+It packages the one dev build as 0.90.0 … 0.90.4 (`veyra-version-override`), signs with a throwaway key, serves a
+local feed on 127.0.0.1 and works in `~/VeyraBuilds.noindex/update-e2e-<pid>` with a fresh profile
+(`--use-mock-keychain --veyra-test-file-keystore`, `--veyra-update-test-any-folder` so a folder outside Applications
+counts as installed; test builds only): restart path, rollback after 3 failed starts, apply at the next start,
+folder not writable, tampered package (2026-11-27: 36 of 36 checks pass on the build Mac).
+`ship.ps1 -DryRun -SkipWindows -ToolDir <a Windows build>` tries the Mac release flow without the real key and
+without publishing (2026-11-27: passed; 175 MB package, release binary free of test switches).
+
+`update_e2e.ps1` packages the build as 90.1.0 and 90.2.0 (until 2026-11-27 it used 0.2.0 / 0.3.0, which stopped
+working once Veyra itself reached 0.2.x: those checks failed against 0.2.1 and 0.2.2 builds).
 
 The e2e test never touches the real install location, profile or uninstall entries: it uses a temp install root,
 temp user data, a temp shortcut folder and the HKCU key `Software\VeyraTest\Uninstall\VeyraE2E` (removed at the end).

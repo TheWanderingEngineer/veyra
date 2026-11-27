@@ -332,4 +332,41 @@ bool CaptureScreenRectToBmp(const CefRect& r, const std::string& path) {
   return ok;
 }
 
+bool SampleWindowTopRightPixel(CefWindowHandle window, int inset_px, uint32_t* argb) {
+  RECT r, root_rect;
+  if (!window || !argb || !GetWindowRect(window, &r)) return false;
+  if (r.right - r.left <= 2 * inset_px || r.bottom - r.top <= 2 * inset_px) return false;
+  // The whole top-level window as DWM composes it (PW_RENDERFULLCONTENT also
+  // captures GPU content), so other windows covering it do not matter.
+  HWND root = GetAncestor(window, GA_ROOT);
+  if (!root || !GetWindowRect(root, &root_rect)) return false;
+  const int w = root_rect.right - root_rect.left;
+  const int h = root_rect.bottom - root_rect.top;
+  const int x = r.right - 1 - inset_px - root_rect.left;
+  const int y = r.top + inset_px - root_rect.top;
+  if (w <= 0 || h <= 0 || x < 0 || y < 0 || x >= w || y >= h) return false;
+  HDC screen = GetDC(nullptr);
+  if (!screen) return false;
+  HDC mem = CreateCompatibleDC(screen);
+  HBITMAP bmp = CreateCompatibleBitmap(screen, w, h);
+  bool ok = false;
+  COLORREF c = CLR_INVALID;
+  if (mem && bmp) {
+    HGDIOBJ old = SelectObject(mem, bmp);
+    constexpr UINT kRenderFullContent = 0x00000002;  // PW_RENDERFULLCONTENT
+    if (PrintWindow(root, mem, kRenderFullContent)) {
+      c = GetPixel(mem, x, y);
+      ok = c != CLR_INVALID;
+    }
+    SelectObject(mem, old);
+  }
+  if (bmp) DeleteObject(bmp);
+  if (mem) DeleteDC(mem);
+  ReleaseDC(nullptr, screen);
+  if (!ok) return false;
+  *argb = 0xFF000000u | (static_cast<uint32_t>(GetRValue(c)) << 16) |
+          (static_cast<uint32_t>(GetGValue(c)) << 8) | GetBValue(c);
+  return true;
+}
+
 }  // namespace veyra::platform

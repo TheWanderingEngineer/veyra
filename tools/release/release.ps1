@@ -17,7 +17,9 @@ param(
   [string] $CefCacheDir = $env:VEYRA_CEF_CACHE_DIR,
   # Locally built CEF (ADR-0006). Explicit only: the release preset ignores the VEYRA_CEF_ROOT environment variable.
   [string] $CefRoot = '',
-  [string] $OutDir = ''
+  [string] $OutDir = '',
+  # ship.ps1 -DryRun: verify the package against this (throwaway) public key instead of the embedded one.
+  [string] $PublicKey = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -66,5 +68,6 @@ try {
 # 3. Package, sign the manifest, build the installer.
 $pkg = @{ BuildDir = $buildDir; OutDir = $OutDir; SecretKey = $SecretKey; Channel = $Channel; NotesFile = $NotesFile }
 if ($Critical) { $pkg.Critical = $true }
+if ($PublicKey) { $pkg.PublicKey = $PublicKey }
 & (Join-Path $PSScriptRoot 'package.ps1') @pkg
 Write-Host "Release ready in $OutDir. Publish with tools/release/publish.ps1 -FeedDir $OutDir\feed -Target <host:path>."

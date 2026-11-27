@@ -26,6 +26,9 @@ func admin(s settings, args []string) error {
 	}
 	ctx := context.Background()
 	cmd, rest := args[0], args[1:]
+	if cmd == "vault" {
+		return adminVault(s, rest)
+	}
 	if cmd == "verify" && len(rest) == 1 {
 		if err := store.VerifyFile(ctx, rest[0]); err != nil {
 			return err
@@ -115,6 +118,7 @@ func admin(s settings, args []string) error {
 		if err := st.DeleteAccount(ctx, id); err != nil {
 			return err
 		}
+		deleteVaultAccount(ctx, id)
 		fmt.Fprintf(tw, "deleted account %s (%s); its event streams end within %s\n", id, rest[0], server.Defaults().PingInterval)
 	case "stats":
 		x, err := st.Stats(ctx)

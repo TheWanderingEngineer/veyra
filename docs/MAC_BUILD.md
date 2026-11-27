@@ -243,6 +243,25 @@ Homebrew's `node` (22+ has `WebSocket`). Not covered on macOS yet: a password ed
 yet), the real LocalAuthentication prompt (never shown on the owner's Mac), and the Keychain backend itself in the
 app (only its unit test exists, opt-in).
 
+## Updates (checked 2026-11-27)
+
+Installed copies update themselves from the same feed as Windows (`<feed>/macos-arm64/`); design, folders and the
+release flow: `docs/RELEASE.md` → "macOS updates and releases", `app/services/update/mac_install.h`. In short: the
+browser downloads, verifies and unpacks the new `Veyra.app` into `~/Library/Application Support/Veyra/Updates`; on
+"Restart to update" (or the next start) the helper `Veyra.app/Contents/MacOS/veyra-updater` swaps it in with one
+atomic rename, keeps the old one, relaunches and rolls back after 3 starts without a health report. The release
+preset bakes the default feed (`VEYRA_UPDATE_DEFAULT_FEED=http://100.74.232.97:8787/`). Only a bundle in
+/Applications or ~/Applications updates (build folders never do); App Translocation, the disk image and a
+non-writable folder turn updates off with a reason in Settings → Updates.
+
+Packages keep the bundle's symbolic links (the CEF framework's `Versions/Current` and friends, including the odd
+self-links the CEF copy step leaves, e.g. `Versions/A/A -> A`) and execute bits; unpacking refuses links that leave
+the package and entries below a link (`app/services/update/package.h`).
+
+Tests: unit tests `UpdateMacInstall.*` (fake file system on both platforms, the real one on macOS) and
+`UpdatePackage.*`; end to end `tests/update/update_e2e_mac.sh` (see `docs/RELEASE.md` → Tests). Never run against
+`/Applications`: the test copies live in `~/VeyraBuilds.noindex/update-e2e-*`.
+
 ## Not done yet
 
 | Area | State on macOS | Notes / next step |
@@ -250,7 +269,7 @@ app (only its unit test exists, opt-in).
 | **Tab style** | Tabs are **Alloy** style | CEF always creates Alloy browsers for a native parent view (`cef_types_mac.h`, `runtime_style`); `platform::TabWindowsCanBeChromeStyle()` is false, so the window treats them as `--veyra-alloy-tabs` does: permission requests are denied (no permission UI), no Chrome find bar or print preview, and Chrome-style features such as extension support in tabs are not expected to work (not tried). Options: a Chrome-style BrowserView per window (ADR-0002 A1) or a CEF patch for Chrome-style child views. `docs/KNOWN_GAPS.md` #14 |
 | Moving a live tab to another window (TAB-002) | Tab is reopened by URL | `CanReparentTabWindows()` false |
 | Window frame: what automation cannot show | Implemented and self-tested (see above) | Not tried with a real mouse: the drag itself (a posted press would start a system drag, so tests check where presses go and the double-click action, not the move), tiling by dragging to the screen edge, a second monitor (only one display on the build Mac), the look of the traffic lights over the sidebar (no Screen Recording permission for screenshots) |
-| Updates (UPD-003) | Off (`UpdaterSupported()` false) | Sparkle 2, ADR-0004 |
+| Updates (UPD-003) | Built 2026-11-27 (Veyra's own updater, see [Updates](#updates-checked-2026-11-27)) | A real update of the owner's `/Applications` copy happens after the first ship that includes it; stable code signature (Keychain prompt after an update) is an owner decision |
 | Default browser (ONB-002/003) | Reports "not supported" | Launch Services |
 | Codecs | Prebuilt CEF (no H.264/AAC) | Custom CEF build for macOS (ADR-0006) |
 | Test helpers (`page_test_mac.mm`) | Input helpers for `--veyra-mac-input-test` (posted clicks and keys, key window); the `--veyra-basics-test` helpers (window listing, drops, Win32 keys) are stubs | Self-tests that need the stubs skip those checks (e.g. `--veyra-palette-test`'s page-first zoom and F11 checks fail on macOS, before and after the input fix) |

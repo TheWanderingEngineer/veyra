@@ -11,7 +11,13 @@
   scrollbars), follows the content when it grows, floats right of the sidebar top-aligned with the button, on screen,
   with the rounded/shadowed/bordered frame and the theme background, focused and opaque after its fade-in; then that
   Esc, its button (click while open, and a press that takes the focus followed by the click), and a click outside
-  close it. Screenshots of the screen around the popup (button + popup, light and dark, before and after it grew) are
+  close it. Then, with the second fixture tests/fixtures/extensions/popup_plain (a light-only popup with no page
+  background and no color-scheme, like Google Translate's): its popup must render on white (a pixel of the window as
+  Windows composes it, read with PrintWindow so windows on top do not matter; a DevTools capture shows the page itself
+  is not darkened; its body background stays transparent as authored), in the light theme and in the dark theme with
+  every finish; the same page opened as a tab and a web page without a background must be white too, a page with a
+  dark color-scheme and Veyra's own page follow the theme.
+  Screenshots of the screen around the popup (button + popup, light and dark, before and after it grew) are
   converted to PNG in -ScreenshotDir. "EXTPOPUPTEST RESULT PASS" and exit code 0 mean pass.
 
   The popup windows appear on screen briefly (they must: the test checks what DWM shows). No input is sent to the
@@ -37,6 +43,7 @@ Import-Module (Join-Path $PSScriptRoot '..\security\VeyraTestCommon.psm1') -Forc
 
 $exe = Resolve-VeyraExe $ExePath
 $fixture = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\fixtures\extensions\popup_size')).ProviderPath
+$plainFixture = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\fixtures\extensions\popup_plain')).ProviderPath
 $profileRoot = New-VeyraTempDir -Prefix 'extpopup'
 if (-not $ScreenshotDir) { $ScreenshotDir = Join-Path $profileRoot 'screenshots' }
 New-Item -ItemType Directory -Path $ScreenshotDir -Force | Out-Null
@@ -45,7 +52,7 @@ Write-Host "Profile: $profileRoot"
 
 # A window covered by another app (the user keeps working while the test runs) is "hidden" for Chromium: its
 # pages get no frames, so a popup page would not report its size. Same switch as tabs_e2e.ps1.
-$launchArgs = @("--load-extension=$fixture", "--veyra-extpopup-test=$ScreenshotDir")
+$launchArgs = @("--load-extension=$fixture,$plainFixture", "--veyra-extpopup-test=$ScreenshotDir")
 if (-not $RealOcclusion) { $launchArgs += '--disable-backgrounding-occluded-windows' }
 $launch = Start-VeyraIsolated -ExePath $exe -ProfileRoot $profileRoot -ExtraArgs ($launchArgs + $ExtraArgs)
 Assert-VeyraProfileIsolated -Launch $launch -ProfileRoot $profileRoot

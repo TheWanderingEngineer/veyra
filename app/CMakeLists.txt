@@ -19,6 +19,8 @@ set(VEYRA_CORE_SRCS
   core/notice_bar.h
   core/page_basics.cc
   core/page_basics.h
+  core/page_canvas.cc
+  core/page_canvas.h
   core/palette_window.cc
   core/palette_window.h
   core/perf_markers.cc
@@ -307,6 +309,21 @@ if(OS_MAC)
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/mac/Info.plist.in")
 
   COPY_MAC_FRAMEWORK("${CEF_TARGET}" "${CEF_BINARY_DIR}" "${CEF_APP}")
+
+  # The updater helper (UPD-003, app/services/update/mac_install.h): a small
+  # CEF-free program in Contents/MacOS that swaps in a staged Veyra.app after
+  # Veyra quits, relaunches it and rolls back a version that does not start.
+  add_executable(veyra_updater platform/mac/updater/veyra_updater_mac.cc)
+  SET_EXECUTABLE_TARGET_PROPERTIES(veyra_updater)
+  veyra_target_options(veyra_updater)
+  target_include_directories(veyra_updater PRIVATE "${CMAKE_SOURCE_DIR}" "${VEYRA_GENERATED_DIR}")
+  target_link_libraries(veyra_updater veyra_update_core)
+  set_target_properties(veyra_updater PROPERTIES OUTPUT_NAME "veyra-updater")
+  add_dependencies(${CEF_TARGET} veyra_updater)
+  add_custom_command(TARGET ${CEF_TARGET} POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:veyra_updater>" "${CEF_APP}/Contents/MacOS/veyra-updater"
+    COMMENT "Copying the updater helper"
+    VERBATIM)
 
   foreach(_suffix_list ${CEF_HELPER_APP_SUFFIXES})
     string(REPLACE ":" ";" _suffix_list ${_suffix_list})

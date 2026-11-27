@@ -148,7 +148,7 @@ ARK (epoch e, from Sync)
 
 ```
 envelope = u8 format(=1) || u32 ark_epoch || nonce(24) || XChaCha20-Poly1305(key = KDF(ARK_{ark_epoch}, "veyra-vault/v1/keyring"),
-           plaintext = VaultKeyring protobuf (meta.proto), AAD)
+           plaintext = VaultKeyring protobuf (meta.proto; no compression byte, no padding), AAD)
 AAD      = "veyra-vault/v1/keyring" || u8(format) || u32(ark_epoch) || lp(account_id) || u64(version)
 ```
 
@@ -187,7 +187,7 @@ padded: the Sync bucket rule (SYNC_PROTOCOL §3.2: max(64, next power of two ≥
   re-seals the meta** (a move is a meta write too), and the server cannot move, re-version or flip a node
   between folder and file without detection.
 - Compression: zstd only when the protobuf is ≥ 512 bytes and the result is smaller (same rule as Sync;
-  decompress at most 1 MiB). Envelope ≤ **64 KiB** (`meta_too_large`).
+  decompress at most 1 MiB). Envelope ≤ **64 KiB of padded plaintext** (whole envelope ≤ 65,581 bytes = 65,536 + 45; `meta_too_large`).
 - After opening, the client checks: `meta.kind == FOLDER` iff the server's `folder` flag; for files
   `meta.content.content_id == node.content_id` and `meta.thumb.content_id == node.thumb_id` (or both empty);
   `meta.name` valid (§3.1). Mismatch = integrity error (item skipped, logged, the server is not trusted).
@@ -374,7 +374,7 @@ those references. The server purges trash roots older than 30 days by itself (§
 |---|---|
 | Chunk plaintext / max chunk PUT body | 4 MiB / 4,259,881 bytes (CS + 65536 + 41) |
 | File size | 64 GiB (`VEYRA_VAULT_MAX_FILE`) |
-| Meta / prefs / keyring envelope | 64 KiB |
+| Meta / prefs / keyring envelope | 65,581 bytes (64 KiB padded + 45) |
 | Ops per batch / request body (protobuf) | 200 / 8 MiB (shared with Sync) |
 | Nodes per account, tree depth | 1,000,000, 64 |
 | Open uploads per account; idle expiry | 64; 48 h after the last chunk or create |
@@ -428,7 +428,7 @@ object and retries.)
    chunk_count ≤ max_chunks`; last chunk length `cipher_size − (chunk_count−1)·stride` between 297 and
    4,259,881; `cipher_size ≤ max_file_bytes + overhead` (stash: ≤ 2 GiB + overhead); open uploads < 64;
    quota and disk: `cipher_size ≤ available_bytes` (§10.4) else 507 `quota_exceeded` /
-   `insufficient_storage`. The server preallocates `<area>/uploads/<hex>.part` (`fallocate`, so a full disk
+   `insufficient_storage`; above the max file / stash item size → 413 `request_too_large`. The server preallocates `<area>/uploads/<hex>.part` (`fallocate`, so a full disk
    fails here, not halfway). Repeating the same request returns the current `UploadStatus` (resume); a
    different size/count/area for the same `content_id` → 409 `upload_mismatch`; an already committed content
    → status `COMMITTED`.
@@ -491,7 +491,7 @@ ciphertext), chunk_sha256}], missing: [ids]}` for committed single-chunk content
 
 1. Source: a path (OS drop, picker, clipboard file list) or a spool file (clipboard image, page drag
    contents, bridge slices; spool holds **ciphertext only**, §11.3). Stat it (size, mtime). Pick
-   `content_id`, FK; compute geometry (§4.6). Persist the transfer (`index.db`: source, size, mtime, IDs,
+   `content_id`, FK; compute geometry (§4.6). Persist the transfer (`index.db`: source, size, mtime, IDs, each acknowledged chunk's SHA-256 (32 bytes per index: the manifest of a resumed upload uses them, the server does not return them),
    FK sealed with the local wrap key) **before** the first request.
 2. `CreateUpload`; read the source chunk by chunk (≤ 4 chunks in flight per file, ≤ 6 per device, ≤ 3 files
    at once), seal, PUT. Hash the plaintext as it streams (`content_hash`); a resumed upload re-reads the
@@ -1101,6 +1101,7 @@ HTTP status + `Error.code` (body) for routes; per-op codes in batch results.
 | `version_conflict` | 409 (keyring, prefs, stash PATCH) / per op | CAS failed; per op with `current` |
 | `name_taken` | per op | another live node in that folder has the same name tag (`existing_node_id`) |
 | `node_exists` | per op | create with an existing `node_id` and another `op_id` |
+| `item_exists` | 409 | stash create with an existing `item_id` and another `op_id` |
 | `upload_mismatch`, `upload_committed`, `chunk_mismatch`, `chunks_missing` | 409 | §6.3 |
 | `chunk_hash_mismatch`, `manifest_mismatch` | 422 | data differs from its declared hash (resend / start over) |
 | `parent_not_found`, `parent_not_folder`, `parent_trashed`, `cycle`, `too_deep`, `in_trash`, `not_trashed`, `content_not_found`, `content_wrong_area`, `meta_too_large` | per op (REJECTED) | §5.1, §6.4 |
@@ -1210,6 +1211,18 @@ Open technical points (decided during implementation, reported back here): wheth
 `OnDragEnter` to the vault page (§11.6); exact Chromium behaviour of `<video>` Range requests on the custom
 scheme (§11.5); NFC differences between the platform APIs and Go's `x/text` for newly assigned characters
 (vectors cover common cases).
+
+## 17a. Implementation notes from the server (veyra-sync 0.3.0, 2026-11-27)
+
+- Aborting an unknown upload ID answers 200 `ABORTED` (abort is idempotent).
+- A node write referencing an already-stored content checks only the account quota (not disk free − reserve).
+- `to-vault` with an empty `thumb_id`: the item's thumbnail is deleted.
+- `name_taken` on a create carries no `current`; on an update `current` is the node.
+- A damaged content moves its nodes to the feed head (new seq, same version) so devices see `damaged=true`.
+- Unknown `topics` → 400. Size limits act at 64 KiB granularity (the server only sees `cipher_size`).
+- `GET /v1/vault/contents/{id}` also returns UPLOADING contents; chunks are served only for committed/dead/damaged ones.
+- Missing or unwritable vault folders → 503 `vault_unavailable` (logged), never a failed start (`VEYRA_VAULT` defaults to `on`).
+- Stash expiry timer: every min(60 s, min TTL / 2). Daily `vault.db` backup 03:40 UTC into `/vault/backups`.
 
 ## 18. Work split
 

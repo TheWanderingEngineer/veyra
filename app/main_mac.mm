@@ -19,6 +19,7 @@
 #include "app/core/settings.h"
 #include "app/core/veyra_app.h"
 #include "app/core/veyra_window.h"
+#include "app/platform/update_platform.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_application_mac.h"
@@ -26,6 +27,7 @@
 #include "include/wrapper/cef_closure_task.h"
 #include "include/wrapper/cef_helpers.h"
 #include "include/wrapper/cef_library_loader.h"
+#include "veyra_build_config.h"
 
 @interface VeyraAppDelegate : NSObject <NSApplicationDelegate, NSMenuItemValidation>
 - (void)createApplication:(id)object;
@@ -349,6 +351,16 @@ int main(int argc, char* argv[]) {
 
     CefSettings settings;
     veyra::ConfigureCefSettings(settings, command_line);
+    // An update downloaded earlier waits (UPD-003): the updater helper
+    // installs it once this process has exited and starts Veyra again.
+    bool update_any_folder = false;
+#if VEYRA_UPDATE_TEST_HOOKS
+    update_any_folder = command_line->HasSwitch("veyra-update-test-any-folder");
+#endif
+    if (veyra::platform::MacHandOffToUpdater(argc, argv, veyra::RunUserDataRoot(),
+                                             update_any_folder)) {
+      return 0;
+    }
 #if !defined(CEF_USE_SANDBOX)
 #error "Veyra requires the Chromium sandbox (USE_SANDBOX=ON), SEC-001."
 #endif
