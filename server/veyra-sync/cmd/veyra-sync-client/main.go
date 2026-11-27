@@ -9,6 +9,9 @@
 // accounts runs register → sign in → sync → change password → forgot password → delete account with a
 // throwaway username (random "veyratest-…" by default) and deletes it again.
 //
+// vault-smoke runs Veyra Vault and Stash end to end with a throwaway account (vault.go); --perf-mb N adds a
+// large upload/download measurement.
+//
 // smoke creates a throwaway account (A), pairs a second device (B), syncs encrypted records both ways,
 // provokes a conflict, deletes a record, measures push-notification latency, revokes B, enrolls C with
 // the recovery key and prints the account ID (delete it afterwards with `veyra-sync admin
@@ -29,7 +32,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: veyra-sync-client info|smoke|load|accounts --server URL [--setup-token T] [--username U]")
+		fmt.Fprintln(os.Stderr, "usage: veyra-sync-client info|smoke|load|accounts|vault-smoke --server URL [--setup-token T] [--username U] [--perf-mb N]")
 		os.Exit(2)
 	}
 	fs := flag.NewFlagSet(os.Args[1], flag.ExitOnError)
@@ -37,8 +40,10 @@ func main() {
 	token := fs.String("setup-token", "", "setup token (smoke, load)")
 	username := fs.String("username", "", "throwaway username (accounts; default veyratest-<random>)")
 	n := fs.Int("n", 110000, "records (load)")
+	perfMB := fs.Int("perf-mb", 0, "vault-smoke: also upload and download a file of this many MiB and report MB/s")
+	keep := fs.Bool("keep", false, "vault-smoke: keep the throwaway account (delete it later with admin delete-account)")
 	_ = fs.Parse(os.Args[2:])
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
 	var err error
 	switch os.Args[1] {
@@ -54,6 +59,8 @@ func main() {
 		err = accountSmoke(ctx, *server, *username)
 	case "load":
 		err = load(ctx, *server, *token, *n)
+	case "vault-smoke":
+		err = vaultSmoke(ctx, *server, *username, *perfMB, *keep)
 	default:
 		err = fmt.Errorf("unknown command %q", os.Args[1])
 	}

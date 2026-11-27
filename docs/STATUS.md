@@ -998,18 +998,18 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| VLT-040 | P1 | Vault/Stash routes in veyra-sync | Planned | Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
-| VLT-041 | P1 | Labeled storage folders under /mnt/data/veyra | Planned | Server | — | Folders vault/ and stash/ created empty by the 2026-11-27 reorganization; layout: docs/VAULT_SPEC.md §10.1 |
-| VLT-042 | P1 | Durable writes and startup reconciliation | Planned | Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
-| VLT-043 | P1 | Tree integrity and unique names per folder | Planned | Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
-| VLT-044 | P1 | Quota, disk reserve, disk-full handling | Planned | Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
-| VLT-045 | P1 | Vault background jobs (GC, expiry, compaction) | Planned | Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
-| VLT-046 | P1 | Weekly scrub of stored contents | Planned | Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
-| VLT-047 | P1 | Daily vault.db snapshots; content backup decision | Planned | Server | — | Off-disk backup of contents is an owner decision (VAULT_SPEC §17 D-2) |
-| VLT-048 | P1 | Admin CLI vault commands | Planned | Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
-| VLT-049 | P1 | Account deletion removes Vault and Stash data | Planned | Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
-| VLT-050 | P1 | Privacy-safe Vault logs | Planned | Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
-| VLT-051 | P1 | Vault server resource budget | Planned | Server | — | Design: docs/VAULT_SPEC.md (2026-11-27) |
+| VLT-040 | P1 | Vault/Stash routes in veyra-sync | Implemented | Server | server/veyra-sync `go test ./...` (+ -race), vault-smoke | veyra-sync 0.3.0: /v1/vault/* and /v1/stash/* (VAULT_SPEC §6), same accounts/tokens/rate limits, `features: ["vault"]`, `?topics=vault` events; vault-smoke PASS on a throwaway container 2026-11-27; not deployed yet (owner go-ahead) |
+| VLT-041 | P1 | Labeled storage folders under /mnt/data/veyra | In Progress | Server | — | compose mounts /mnt/data/veyra/vault → /vault, /stash; on-box READMEs updated; the one-time chown 65532:65532 + chmod 700 is a deploy step (server/veyra-sync/README.md "First deploy of 0.3.0") |
+| VLT-042 | P1 | Durable writes and startup reconciliation | Implemented | Server | internal/vaultstore TestCrashOrderAndReconcile, TestStashToVaultAndRelocation | chunk pwrite → fdatasync → record; commit fsync(.part) → tx → rename → fsync(dir); startup reconcile (rename .part, mark damaged, stray files); relocation idempotent; temp_store=MEMORY (read-only root) |
+| VLT-043 | P1 | Tree integrity and unique names per folder | Implemented | Server | internal/vaultstore TestNamesMovesCyclesDepth, TestConcurrentCAS; integration TestVaultConcurrentDevices | parent/cycle/depth 64/in-trash checks in the batch transaction; unique live name tags per folder (partial unique index); CAS on node version; op_id replay |
+| VLT-044 | P1 | Quota, disk reserve, disk-full handling | Implemented | Server | internal/vaultstore TestLimitsQuotaAndReserve, TestNoSpaceAtPreallocAndWrite | used = referenced contents once + open uploads; available = min(quota left, disk free − reserve 50 GiB); preallocated .part (fallocate); ENOSPC → 507 insufficient_storage |
+| VLT-045 | P1 | Vault background jobs (GC, expiry, compaction) | Implemented | Server | internal/vaultstore TestUploadExpiryAndDeadContents, TestVersionsKeepExpireRestore, TestFeedPagingAndCompaction | stash expiry 1 min, trash 30 d, versions 30 d / 20, uploads 48 h, dead contents 24 h + 7 d grace, tombstones 120 d / 31 d, account cleanup hourly |
+| VLT-046 | P1 | Weekly scrub of stored contents | Implemented | Server | internal/vaultstore TestScrubFlagsFlippedByte | Sunday 04:00 UTC, 50 MB/s; size + every chunk SHA-256; mismatches → damaged (Node.damaged, Usage.damaged_contents), never repaired |
+| VLT-047 | P1 | Daily vault.db snapshots; content backup decision | In Progress | Server | internal/vaultstore TestBackupVerify | vault.db: daily 03:40 UTC VACUUM INTO + integrity check, keep 30, admin vault backup/backups/verify. Content files are not backed up: owner decision D-2 open |
+| VLT-048 | P1 | Admin CLI vault commands | Implemented | Server | run on the throwaway container 2026-11-27 | admin vault stats | usage | quota | gc [--now] | scrub | backup | backups | verify | reconcile [--fix] |
+| VLT-049 | P1 | Account deletion removes Vault and Stash data | Implemented | Server | integration TestVaultAccountDeletionRemovesData; internal/vaultstore TestAccountDeletionCleanup | DELETE /v1/account and admin delete-account: rows at once, files by the cleanup job (also accounts missing from sync.db) |
+| VLT-050 | P1 | Privacy-safe Vault logs | Implemented | Server | internal/server TestVaultErrorsMapAndLogsWithoutPaths | route patterns, status, duration, bytes only; jobs log counts; error texts without file paths (no content IDs) |
+| VLT-051 | P1 | Vault server resource budget | Implemented | Server | measured 2026-11-27 (mini PC) | chunks streamed through 256 KiB buffers, ≤ 6 chunk transfers per device, ≤ 32 chunk writes server-wide; 1 GiB up/down: server ≤ 15 MB anonymous memory (256 MB limit), ~530–600 MB/s up, ~370–390 MB/s down on the box; ~107 MB/s from the PC over Tailscale |
 
 ## 33.3 Stash
 
