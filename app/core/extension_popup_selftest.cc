@@ -577,6 +577,12 @@ void VeyraWindow::RunExtPopupTestStep(int step) {
       Check("plain popup: prefers-color-scheme follows the theme",
             LineValue(t.output, "plain", "prefers-dark") == (t.dark ? "true" : "false"),
             "prefers-dark=" + LineValue(t.output, "plain", "prefers-dark"));
+      // Light theme: the canvas script installs nothing (no adopted sheet);
+      // dark theme: its one sheet.
+      Check(t.dark ? "plain popup: canvas sheet installed in the dark theme"
+                   : "plain popup: nothing installed in the light theme",
+            LineValue(t.output, "plain", "adopted") == (t.dark ? "1" : "0"),
+            "adopted=" + LineValue(t.output, "plain", "adopted"));
       screenshot("plain-" + finish);
       t.shot->save_path = page_shot_path("plain-" + finish);
       t.shot->Take(ExtensionPopup::CurrentBrowserForTests());
@@ -603,6 +609,79 @@ void VeyraWindow::RunExtPopupTestStep(int step) {
             "finish=" + finish + " screen-pixel=" + Hex(screen) +
                 (sampled ? "" : " (screen not readable)"));
       t.shot->Reset();
+      if (t.dark && t.finish == 0) {
+        next(35, 0);  // Cost checks, once.
+        return;
+      }
+      ExtensionPopup::CloseCurrent();
+      next(34, 300);
+      return;
+    }
+
+    // Cost of the canvas script (dark theme, sheet active, html/body watch
+    // on): 1000 body class toggles with a forced style read each, in the
+    // popup document (script installed) vs the same content in an iframe
+    // (no script); then a page that keeps replacing adoptedStyleSheets.
+    case 35:
+      if (CefRefPtr<CefBrowser> b = ExtensionPopup::CurrentBrowserForTests()) {
+        b->GetMainFrame()->ExecuteJavaScript("veyraBench(9);", "", 0);
+      }
+      next(36, 200);
+      return;
+
+    case 36: {
+      collect();
+      if (!wait(t.output.find("VEYRA_POPUP_TEST bench ") != std::string::npos, 300,
+                "canvas script benchmark")) {
+        return;
+      }
+      const double with_ms = std::atof(LineValue(t.output, "bench", "with").c_str());
+      const double without_ms = std::atof(LineValue(t.output, "bench", "without").c_str());
+      // At most 15 % (plus 2 ms of timer noise) slower with the script.
+      Check("canvas script: 1000 body class toggles cost about the same",
+            with_ms > 0 && without_ms > 0 && with_ms <= without_ms * 1.15 + 2.0,
+            "with=" + LineValue(t.output, "bench", "with") + "ms without=" +
+                LineValue(t.output, "bench", "without") + "ms (median of 9)");
+      if (CefRefPtr<CefBrowser> b = ExtensionPopup::CurrentBrowserForTests()) {
+        b->GetMainFrame()->ExecuteJavaScript("veyraReplaceSheets(6);", "", 0);
+      }
+      next(37, 200);
+      return;
+    }
+
+    case 37:
+      collect();
+      if (!wait(t.output.find("VEYRA_POPUP_TEST replaced ") != std::string::npos, 100,
+                "page replacing adoptedStyleSheets")) {
+        return;
+      }
+      // Re-added at most 3 times, then left alone: after 6 replacements the
+      // page's (empty) list stays.
+      Check("canvas script: re-adds its sheet at most 3 times, then leaves the page alone",
+            LineValue(t.output, "replaced", "history") == "1,1,1,0,0,0",
+            "adopted after each replacement=" + LineValue(t.output, "replaced", "history"));
+      next(38, 11000);  // The page has been stable for 10 s: html/body watch ends.
+      return;
+
+    case 38:
+      if (CefRefPtr<CefBrowser> b = ExtensionPopup::CurrentBrowserForTests()) {
+        b->GetMainFrame()->ExecuteJavaScript("veyraBench(9, 'bench-idle');", "", 0);
+      }
+      next(39, 200);
+      return;
+
+    case 39: {
+      collect();
+      if (!wait(t.output.find("VEYRA_POPUP_TEST bench-idle ") != std::string::npos, 300,
+                "canvas script benchmark after 10 s idle")) {
+        return;
+      }
+      const double with_ms = std::atof(LineValue(t.output, "bench-idle", "with").c_str());
+      const double without_ms = std::atof(LineValue(t.output, "bench-idle", "without").c_str());
+      Check("canvas script: after 10 s stable, class toggles cost the same",
+            with_ms > 0 && without_ms > 0 && with_ms <= without_ms * 1.15 + 2.0,
+            "with=" + LineValue(t.output, "bench-idle", "with") + "ms without=" +
+                LineValue(t.output, "bench-idle", "without") + "ms (median of 9)");
       ExtensionPopup::CloseCurrent();
       next(34, 300);
       return;

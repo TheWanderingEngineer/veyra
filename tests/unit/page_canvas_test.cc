@@ -37,6 +37,16 @@ TEST(PageCanvas, ScriptIsWeakAndThemeGated) {
   EXPECT_NE(script.find("background-color:Canvas"), std::string::npos);
   EXPECT_EQ(script.find("filter"), std::string::npos);
   EXPECT_EQ(script.find("invert"), std::string::npos);
-  // Only with the dark theme.
+  // Only with the dark theme: starts on dark, stops on light.
   EXPECT_NE(script.find("prefers-color-scheme: dark"), std::string::npos);
+  EXPECT_NE(script.find("if (dark.matches) start(); else stop();"), std::string::npos);
+  // Coalesced to animation frames, bounded re-adds, attribute watch that ends.
+  EXPECT_NE(script.find("requestAnimationFrame(update)"), std::string::npos);
+  EXPECT_NE(script.find("MAX_READDS = 3"), std::string::npos);
+  EXPECT_NE(script.find("STABLE_MS = 10000"), std::string::npos);
+}
+
+TEST(PageCanvas, ScriptFitsOneStringLiteral) {
+  // MSVC limits a single string literal to about 16 KB.
+  EXPECT_LT(std::string(CanvasFallbackScript()).size(), 16000u);
 }

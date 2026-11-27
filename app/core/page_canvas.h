@@ -20,6 +20,14 @@
 // Nothing is auto-darkened or inverted. Veyra's own pages are left alone
 // (they declare their colors).
 //
+// Cost: in the light theme the script only listens for a theme change. In
+// the dark theme checks run at most once per animation frame and measure
+// styles only when a cheap key (html/body class, style, bgcolor, style sheet
+// count) is new; html/body attribute watching stops 10 s after load without
+// changes; a page that keeps dropping the sheet gets it back at most three
+// times. Measured by the extpopup self-test (1000 class toggles with and
+// without the script).
+//
 // Covers: THM-001, EXT-003, EXT-005
 
 #pragma once
