@@ -74,6 +74,8 @@ updates · 6 Veyra Sync · 7 Passwords · 8 macOS specifics · 9 How we work · 
 | Build outputs | `~/VeyraBuilds.noindex/<clone>-out`, symlinked as `~/<clone>/out` — the `.noindex` keeps build copies out of Spotlight/Launchpad (they used to show up as many "Veyra" and "Veyra Helper" apps). Keep this for new clones |
 | Presets | `mac-arm64-dev` (test hooks), `mac-arm64-release`; `cmake --build --preset <p> -j8` (owner allows full CPU when the Mac is free) |
 | Owner's Veyra | `/Applications/Veyra.app` (installed by Claude), profile `~/Library/Application Support/Veyra`. `.dmg` for others: `~/Desktop/Veyra-<version>-macOS.dmg` |
+| Release clone | `~/veyra-release` (used by ship.ps1 over ssh), outputs `~/VeyraBuilds.noindex/veyra-release-out` |
+| Updates | `~/Library/Application Support/Veyra/Updates` (staged/previous bundles, `install.state`, `updater.log`) |
 | Test runs | always `--veyra-user-data-dir=/tmp/<new> --use-mock-keychain --veyra-test-file-keystore` (no login-keychain items, no prompts) |
 
 ### 2.4 Network
@@ -130,14 +132,20 @@ there (no LAN, no internet). Plan: move both to a rented VPS with HTTPS when fri
    self-test, packages, signs the manifest with the Ed25519 key (only the owner does this), `publish.ps1` copies to
    `root@192.168.100.98:/mnt/data/veyra-feed` (packages first, manifest last), then it checks the feed serves
    the new version. Installer: `dist\veyra-setup-<version>.exe` (the `dist` folder is wiped every ship).
+   **At the same time over ssh the Mac part** (`tools/release/mac_release.sh`): builds mac-arm64-release in
+   `~/veyra-release`, runs the unit tests, packages Veyra.app and refreshes `~/Desktop/Veyra-<v>-macOS.dmg`; the PC
+   signs both manifests and publishes `windows-x64/` and `macos-arm64/`. **Commit before shipping** (the Mac builds
+   HEAD; ship.ps1 stops on uncommitted tracked changes). `-SkipMac` = Windows only, `-DryRun` = throwaway key, nothing
+   published. If the Mac is unreachable or fails, ship.ps1 asks whether to publish Windows only.
 5. Installed copies check 6 h after start (or Settings → Updates → Check now), download in the background and
    show **Restart to update**. Clients refuse unsigned or altered manifests/packages. Copies older than 0.2.0
    had no default feed: enter `http://100.74.232.97:8787/` in Settings → Updates once.
-6. **Mac** (no updater yet): on the Mac build `mac-arm64-release`, then (only if the owner's copy isn't running)
-   `ditto …/Veyra.app /Applications/Veyra.app.new && rm -rf /Applications/Veyra.app && mv /Applications/Veyra.app.new /Applications/Veyra.app`,
-   `lsregister -f -R -trusted /Applications/Veyra.app`, and refresh the `.dmg` on the Mac's Desktop
-   (`hdiutil create -volname "Veyra x.y.z" -srcfolder <folder with Veyra.app + Applications link> -format UDZO …`).
-   Confirm by comparing the binary's SHA-256 with the build output.
+   Mac: the same, then the helper `veyra-updater` swaps `/Applications/Veyra.app` (atomic swap), keeps the old
+   bundle and rolls back after 3 starts without a health mark (log `~/Library/Application Support/Veyra/Updates/updater.log`).
+6. **Mac**: updates itself from **0.2.3** on (Veyra's own updater, ADR-0004). 0.2.3 must be installed by hand once:
+   on the Mac (only if `pgrep -x Veyra` is empty) `ditto …/Veyra.app /Applications/Veyra.app.new && rm -rf /Applications/Veyra.app && mv /Applications/Veyra.app.new /Applications/Veyra.app`,
+   then `lsregister -f -R -trusted /Applications/Veyra.app`. macOS may ask for the keychain password once after each
+   update (ad-hoc signature changes; a stable Developer ID is an owner decision).
 
 Versions: 0.1.0 (first install, 2026-11-25) · 0.1.1 (prepared, never shipped; folded into 0.2.0) · 0.2.0 (sync,
 passwords, round-10 follow-ups) · **0.2.1** (two-step sign-ins, last tab closes window, Mac input fix) — shipped
@@ -198,7 +206,7 @@ autocomplete/address autofill are switched off (`app/core/profile_hub.cc`). Sync
   pages need the `shouldIgnoreMouseEvent:` override there, keyboard focus is handed between sidebar and page
   explicitly (`--veyra-mac-input-test` guards this; it replaces a private Chromium method — recheck after CEF updates).
 - Closing the last window quits (setting "Keep Veyra running when its last window closes", off by default).
-- Missing on Mac: updater (Sparkle or Veyra's own), Chrome-style tabs (permission prompts, find bar, print preview),
+- Missing on Mac: Chrome-style tabs (permission prompts, find bar, print preview),
   H.264 codecs (needs a custom CEF build on a bigger Mac), default-browser setting, stable code signature
   (Keychain prompt after every rebuild until then), notarization.
 
@@ -237,6 +245,7 @@ autocomplete/address autofill are switched off (`app/core/profile_hub.cc`). Sync
 ## 11. Troubleshooting notes
 
 - **"Update server not configured"** on an old install: enter `http://100.74.232.97:8787/` once.
+- **Mac update didn't apply**: read `~/Library/Application Support/Veyra/Updates/updater.log`; Settings → Updates says why updates are off (outside Applications / translocated / folder not writable).
 - **Mac app list shows duplicates**: build outputs must live under `~/VeyraBuilds.noindex`; unregister stale paths with
   `lsregister -u`, re-register `/Applications/Veyra.app` with `lsregister -f -R -trusted`.
 - **Inspecting the owner's state** (when the owner reports a sync problem): server collections

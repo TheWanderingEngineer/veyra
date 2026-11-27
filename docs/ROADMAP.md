@@ -6,9 +6,8 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
 
 ## Now / next (the owner asked for these or they block daily use)
 
-1. **Mac automatic updates** (UPD-003): so one `ship.ps1` updates both computers. Options: Sparkle 2 (ADR-0004)
-   or Veyra's own updater with a `macos-arm64/` folder in the same signed feed on the mini PC. Needs a Mac build
-   step in the release flow (built on the Mac over SSH, or the owner runs a Mac script) and a stable code signature.
+1. **Mac automatic updates** (UPD-003): done 2026-11-27 (Veyra's own updater, ship.ps1 builds the Mac too); first real
+   update after 0.2.3 is installed by hand once. Watch the first update on the owner's Mac (App Management prompt?).
 2. **Stable Mac code signature**: a self-signed or Apple Developer ID identity so the Keychain doesn't ask after
    every rebuild; notarization (Apple Developer account, $99/year) needed before giving the `.dmg` to friends
    without Gatekeeper warnings. Owner decision (cost).
