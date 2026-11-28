@@ -143,14 +143,14 @@ there (no LAN, no internet). Plan: move both to a rented VPS with HTTPS when fri
    had no default feed: enter `http://100.74.232.97:8787/` in Settings → Updates once.
    Mac: the same, then the helper `veyra-updater` swaps `/Applications/Veyra.app` (atomic swap), keeps the old
    bundle and rolls back after 3 starts without a health mark (log `~/Library/Application Support/Veyra/Updates/updater.log`).
-6. **Mac**: updates itself from **0.2.3** on (Veyra's own updater, ADR-0004). 0.2.3 must be installed by hand once:
+6. **Mac**: updates itself from **0.2.3** on (Veyra's own updater, ADR-0004; 0.2.3 was installed by hand on 2026-11-28). If a manual install is ever needed again:
    on the Mac (only if `pgrep -x Veyra` is empty) `ditto …/Veyra.app /Applications/Veyra.app.new && rm -rf /Applications/Veyra.app && mv /Applications/Veyra.app.new /Applications/Veyra.app`,
    then `lsregister -f -R -trusted /Applications/Veyra.app`. macOS may ask for the keychain password once after each
    update (ad-hoc signature changes; a stable Developer ID is an owner decision).
 
 Versions: 0.1.0 (first install, 2026-11-25) · 0.1.1 (prepared, never shipped; folded into 0.2.0) · 0.2.0 (sync,
-passwords, round-10 follow-ups) · **0.2.1** (two-step sign-ins, last tab closes window, Mac input fix) — shipped
-2026-11-26.
+passwords, round-10 follow-ups) · 0.2.1 (two-step sign-ins, last tab closes window, Mac input fix; 2026-11-26) · 0.2.2 (crash fix, collapsed rail, synced tabs in the sidebar; 2026-11-26) · **0.2.3** (Veyra Vault + Stash, Mac auto-updates, background tabs, dark-theme canvas) — shipped
+2026-11-28 for Windows and Mac; server veyra-sync 0.3.0.
 
 Giving Veyra to someone: Windows `veyra-setup-<v>.exe` (SmartScreen: More info → Run anyway; no code-signing
 certificate); Mac `.dmg` (not notarized: right-click → Open, or `xattr -dr com.apple.quarantine /Applications/Veyra.app`).
