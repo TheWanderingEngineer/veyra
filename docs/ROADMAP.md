@@ -24,7 +24,7 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
 
 ## Veyra Vault next steps
 
-- **Deploy server 0.3.0** (owner go-ahead; backup first) and use the Vault for real; watch the first days.
+- **Server 0.3.0 deployed 2026-11-28** (backup first, downtime ~1 s); use the Vault for real and watch the first days.
 - **Off-disk backup of Vault files** (D-2): a USB disk on the mini PC + nightly restic, before the Vault holds only-copies.
 - **v1.5**: share links (needs the VPS or Tailscale sharing, D-3), "Save to Vault/Stash" in page context menus, downloads in `veyra://downloads`.
 - **Tuning**: client download speed (43 MB/s vs ~107 MB/s possible), vault page budget (69.8/70 KB).

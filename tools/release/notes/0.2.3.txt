@@ -1,0 +1,34 @@
+Changes
+- New: Veyra Vault. Your own private storage on your home server for files, photos, videos, notes and links,
+  shared by all your profiles and devices. Open it from the menu or the Stash panel (veyra://vault). Folders,
+  rename, move, copy, tags (right-click), properties (dates, size, which device added or changed it), search
+  (Ctrl+K) with filters, pinned folders and tags, recent items, trash with restore for 30 days, older versions of
+  a file. Pictures, videos and PDFs open in a tab. Everything is encrypted on your devices before it is sent: the
+  server only stores scrambled data. Uploads resume after a lost connection, and every file is checked before it
+  appears, so a file is never half-copied or damaged.
+- New: Stash. A quick place to pass links, text, pictures and files between your devices. The Stash button sits in
+  the sidebar footer (your profile button moved next to the logo): drop, paste (Ctrl+V), copy, download, "Move to
+  Vault". Items show which device stashed them and delete themselves after 24 hours (Settings -> Vault & Stash:
+  1 hour to 30 days).
+- Mac: Veyra now updates itself like on Windows: new versions download in the background, "Restart to update"
+  installs them, and a version that fails to start is rolled back automatically. (0.2.3 itself is installed by
+  hand once.)
+- Middle-click, Ctrl+click and "Open link in new tab" open the tab quietly in the background: the new page no
+  longer flashes up for a moment or takes the keyboard focus.
+- Extension popups and pages without their own background (for example Google Translate's popup) are no longer
+  dark grey and hard to read with the dark theme; they show white, as in Chrome.
+
+Security fixes
+- None.
+
+Known gaps
+- Vault files are stored only on the home server's disk (no second copy yet): don't keep files there that exist
+  nowhere else until an off-disk backup is set up.
+- Dragging files from the desktop onto the Vault page uploads them a little slower than dropping them on the Stash
+  button (a Chromium limitation of web tabs).
+- Sharing Vault files with other people comes later (needs the server reachable outside your network).
+- macOS may ask for your keychain password once after each automatic update. See docs/KNOWN_GAPS.md #16.
+
+Status changes
+- Veyra Vault and Stash (VLT, STH): In Progress (Windows; server live).
+- Mac automatic updates (UPD-003): In Progress.
