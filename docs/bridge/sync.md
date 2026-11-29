@@ -87,7 +87,7 @@ type SyncStatus = {
 type Device = { id: string; name: string; platform: string; created: number; lastSeen: number;
                 current: boolean; revoked: boolean; verified: boolean; enrolledVia: string;
                 // an old copy of the device with this ID (same name and platform, last active before that one was
-                // added; sync::MarkOldCopies), else '': Settings labels it "old copy", synctabs never lists it
+                // added and idle for over a day; sync::MarkOldCopies), else '': Settings labels it "old copy", synctabs never lists it
                 replacedBy: string };
 type Diagnostics = { collections: { name: string; lastSeq: number; maxSeenSeq: number; records: number;
                                     pending: number; fullResync: boolean; lastSync: number }[];

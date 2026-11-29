@@ -145,13 +145,17 @@ struct DeviceView {
 };
 
 // The "old copy" rule (an install that lost its keys and signed in again leaves its old enrollment
-// on the account): a device that is not revoked, not this device, and whose last activity
-// (last_seen, else created) is before the creation of another non-revoked device with the same name
-// and platform, is an old copy of that newer device; |replaced_by| names the newest such device.
-// Two real devices with the same name that are both still used are never marked (each was active
-// after the other was added). Old copies are hidden from "Tabs from other devices" and send-tab
-// targets; Settings -> Sync lists them as "Old copy of ..." with Remove.
-void MarkOldCopies(std::vector<DeviceView>& devices);
+// on the account; new cases are removed automatically, Engine::RemovePreviousDevice, this is the
+// safety net for the ones left from before): a device that is not revoked, not this device, idle
+// for over kOldCopyIdleMs at |now_ms|, and whose last activity (last_seen, else created) is before
+// the creation of another non-revoked device with the same name and platform, is an old copy of
+// that newer device; |replaced_by| names the newest such device. The idle time matters because the
+// server records last_seen only about once a minute (and a running device may make no request for
+// a while): two real devices with the same name used side by side are never marked. Old copies are
+// hidden from "Tabs from other devices" and send-tab targets; Settings -> Sync labels them "old
+// copy" next to Remove.
+inline constexpr int64_t kOldCopyIdleMs = 24LL * 3600 * 1000;
+void MarkOldCopies(std::vector<DeviceView>& devices, int64_t now_ms);
 
 class Engine : public SyncClock {
  public:

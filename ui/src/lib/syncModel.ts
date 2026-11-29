@@ -93,7 +93,7 @@ export interface Device {
   revoked: boolean;
   verified: boolean;
   enrolledVia: string;
-  /** An old copy of the device with this ID (same name and platform, unused since that one was added); '' if not. */
+  /** An old copy of the device with this ID (same name and platform, unused since that one was added, idle > 1 day); '' if not. */
   replacedBy: string;
 }
 

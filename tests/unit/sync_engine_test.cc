@@ -1682,7 +1682,20 @@ TEST(SyncEngineKeystore, OldCopiesOfTheSameDevice) {
       dev("laptop-old", "Laptop", "windows-x64", 10, 400),
       dev("laptop", "Laptop", "windows-x64", 500, 8000),
   };
-  MarkOldCopies(list);
+  const int64_t day = kOldCopyIdleMs;
+  for (DeviceView& d : list) {  // the times above, a few days ago
+    d.created_at_ms += 10 * day;
+    if (d.last_seen_ms) d.last_seen_ms += 10 * day;
+  }
+  // A device added a minute after another one with the same name whose last_seen lags (two installs side by
+  // side): not an old copy while it may still be in use.
+  list.push_back(dev("twin-a", "Veyra on Box", "windows-x64", 20 * day, 20 * day + 1000));
+  list.push_back(dev("twin-b", "Veyra on Box", "windows-x64", 20 * day + 60000, 20 * day + 60000));
+  MarkOldCopies(list, 20 * day + 120000);
+  EXPECT_EQ(list[list.size() - 2].replaced_by, "");
+  // ...but once twin-a has been idle for longer than kOldCopyIdleMs it is.
+  MarkOldCopies(list, 21 * day + 2000);
+  EXPECT_EQ(list[list.size() - 2].replaced_by, "twin-b");
   std::map<std::string, std::string> by;
   for (const DeviceView& d : list) by[d.device_id] = d.replaced_by;
   EXPECT_EQ(by["mac-new"], "");  // this device is never an old copy

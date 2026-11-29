@@ -859,11 +859,12 @@ bool Engine::DeleteAccount(const std::string& password, std::string* why) {
 
 // ---------------------------------------------------------------- devices (7.4)
 
-void MarkOldCopies(std::vector<DeviceView>& devices) {
+void MarkOldCopies(std::vector<DeviceView>& devices, int64_t now_ms) {
   for (DeviceView& d : devices) {
     d.replaced_by.clear();
     if (d.revoked || d.current) continue;
     const int64_t last_active = std::max(d.last_seen_ms, d.created_at_ms);
+    if (now_ms - last_active <= kOldCopyIdleMs) continue;  // maybe in use, its last_seen just lags
     const DeviceView* newest = nullptr;
     for (const DeviceView& n : devices) {
       if (&n == &d || n.revoked || n.name != d.name || n.platform != d.platform) continue;
@@ -913,7 +914,7 @@ void Engine::ListDevices(std::function<void(const ApiError*, std::vector<DeviceV
       v.enrolled_via = d.enrolled_via;
       out.push_back(std::move(v));
     }
-    MarkOldCopies(out);
+    MarkOldCopies(out, env_->NowMs());
     done(nullptr, std::move(out));
   });
 }
