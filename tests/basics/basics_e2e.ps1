@@ -1,7 +1,8 @@
 <#
 .SYNOPSIS
-  Page basics end to end, fully offline. Covers: CTX-001 (link / image / selection / editable / page context menus
-  and where their "open ..." items go), CTX-002 (OS spell checker suggestions, Google's spelling service off, no
+  Page basics end to end, fully offline. Covers: CTX-001 (link / image / thumbnail (link around an image) / video /
+  link around a video / selection / editable / page context menus, where their "open ..." items go, the copy items'
+  clipboard text, loop / controls / picture in picture / save video), CTX-002 (OS spell checker suggestions, Google's spelling service off, no
   dictionary download), PRF-005 (open link in another profile), INC-001 (open link in private window), DND-001 /
   DND-002 (drops onto pages and the sidebar, uploads into a drop zone), UI-032 (tab-modal JavaScript dialogs,
   "Block dialogs from this page"), UI-030 (notification permission path only), TAB-007 (100 tabs).
@@ -59,6 +60,8 @@ try {
   $launch = Start-VeyraIsolated -ExePath $exe -ProfileRoot $profileRoot -ExtraArgs @(
     "--veyra-basics-test=$base",
     "--veyra-basics-file=$dropFile",
+    # "Save video as" downloads into the run's own folder (never the user's Downloads).
+    "--veyra-download-dir=$(Join-Path $root 'downloads')",
     '--veyra-create-profile=BasicsOther',
     # The window may sit behind other windows while the test runs: without this, Chromium treats a covered window
     # as hidden (no context menus, no animation frames) and the result depends on the desktop.

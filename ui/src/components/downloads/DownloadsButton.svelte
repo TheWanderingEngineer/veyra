@@ -151,7 +151,7 @@
     transform-origin: 10px 10px;
   }
   .spin {
-    animation: spin 1.2s linear infinite;
+    animation: spin 1.2s steps(15) infinite; /* Stepped while a download runs: see Favicon.svelte. */
   }
   @keyframes spin {
     to {

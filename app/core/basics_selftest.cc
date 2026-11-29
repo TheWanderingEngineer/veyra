@@ -1,7 +1,8 @@
 // --veyra-basics-test=<fixture base URL>: end-to-end check of the page basics
 // (a VeyraWindow member, kept out of veyra_window.cc). With
-// --veyra-basics-demo=<menu-link|menu-image|menu-selection|menu-editable|
-// menu-page|dialog>[,dark|light] it only shows that menu (natively) or
+// --veyra-basics-demo=<menu-link|menu-image|menu-thumb|menu-video|
+// menu-selection|menu-editable|menu-page|dialog>[,dark|light] it only shows
+// that menu (natively) or
 // dialog and holds it for screenshots.
 //
 // Covers: CTX-001, CTX-002, CTX-004 (native menu), PRF-005, INC-001,
@@ -21,7 +22,13 @@
 //   1. Context menus for a link, an image, a selection, a misspelled word in
 //      a text field and the page: Chromium's items Veyra keeps, the ones it
 //      removes, Veyra's own (profile submenu, engine search, view source)
-//      and the OS spell checker's suggestions.
+//      and the OS spell checker's suggestions. 1b: a thumbnail (a link
+//      around an image), a <video controls> (a short WebM the fixture page
+//      records first) and a link around a video: every link / image / video
+//      item there and enabled; "Copy link / video address" put the address
+//      on the clipboard (the user's text is put back), "Open link / video in
+//      new tab" open background tabs of this window, loop, controls and
+//      picture in picture switch, "Save video as" downloads it.
 //   2. Every "open ..." item: a background tab of this window, a new normal
 //      window, a private window, a window of the other profile, the image,
 //      a search with the profile's engine, view-source:, and no stray
@@ -43,6 +50,7 @@
 // "BASICSTEST RESULT PASS|FAIL" in the debug log; exit code 0 only on pass.
 
 #include <algorithm>
+#include <filesystem>
 #include <functional>
 #include <set>
 #include <string>
@@ -53,8 +61,10 @@
 #include "app/core/profile_hub.h"
 #include "app/core/veyra_app.h"
 #include "app/core/veyra_window.h"
+#include "app/features/vault/clipboard.h"
 #include "app/platform/page_test.h"
 #include "app/services/prefs/prefs.h"
+#include "app/services/util/utf8_path.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_command_ids.h"
@@ -78,6 +88,14 @@ constexpr int kTextX = 60, kTextY = 185;
 constexpr int kWordX = 45, kWordY = 245;  // First word of the text field.
 constexpr int kFieldEmptyX = 380, kFieldEmptyY = 280;  // Its empty part.
 constexpr int kPageX = 700, kPageY = 500;
+// A link around an image (a video thumbnail), a <video controls>, a link
+// around a <video>.
+constexpr int kThumbX = 50, kThumbY = 350;
+constexpr int kVideoX = 100, kVideoY = 440;
+constexpr int kVideoLinkX = 300, kVideoLinkY = 440;
+constexpr char kVideoStateJs[] =
+    "(()=>{const v=document.getElementById('video');return 'loop='+v.loop+' controls='+v.controls+"
+    "' pip='+(document.pictureInPictureElement===v)+' ready='+v.readyState+' video='+v.videoWidth;})()";
 
 constexpr char kSelectTextJs[] =
     "(()=>{const r=document.createRange();r.selectNodeContents(document.getElementById('text'));"
@@ -97,6 +115,8 @@ struct BasicsState {
   bool eval_done = false;
   std::unique_ptr<platform::SimulatedDrag> drag;
   std::vector<int> overflow_ids;
+  bool video_menu_ok = false;     // The video menu had every item, enabled.
+  std::string clipboard_before;   // Restored after the copy checks.
 };
 
 BasicsState& State() {
@@ -215,6 +235,22 @@ bool MenuHas(int id) {
   return false;
 }
 
+// The item is in the menu and not greyed out.
+bool MenuEnabled(int id) {
+  const std::string& menu = BasicsTest().last_menu;
+  const std::string needle = std::to_string(id) + "|";
+  size_t pos = 0;
+  while ((pos = menu.find(needle, pos)) != std::string::npos) {
+    if (pos == 0 || menu[pos - 1] == '\n' || menu[pos - 1] == ' ') {
+      const size_t end = menu.find('\n', pos);
+      const std::string line = menu.substr(pos, end == std::string::npos ? std::string::npos : end - pos);
+      return line.size() < 9 || line.compare(line.size() - 9, 9, "|disabled") != 0;
+    }
+    pos += needle.size();
+  }
+  return false;
+}
+
 std::string MenuLabel(int id) {
   const std::string& menu = BasicsTest().last_menu;
   const std::string needle = std::to_string(id) + "|";
@@ -321,7 +357,21 @@ void VeyraWindow::RunBasicsTestStep(int step) {
         if (Contains(demo, "dark")) profile_->prefs().Set("appearance.theme", std::string("dark"));
         if (Contains(demo, "light")) profile_->prefs().Set("appearance.theme", std::string("light"));
       }
-      tab->browser->GetMainFrame()->LoadURL(t.base + "menu");
+      // First the menu page's video (recorded by the fixture page, about 2 s).
+      tab->browser->GetMainFrame()->LoadURL(t.base + "make-video");
+      t.polls = 0;
+      next(16, 1500);
+      return;
+    }
+    case 16: {
+      const std::string title = first ? first->title : std::string();
+      if (!Contains(title, "VIDEO ") && ++t.polls < 20) {
+        next(16, 500);
+        return;
+      }
+      t.polls = 0;
+      Check("video-recorded", Contains(title, "VIDEO READY"), title);
+      if (page) page->GetMainFrame()->LoadURL(t.base + "menu");
       next(cl->HasSwitch(kDemoSwitch) ? 200 : 1, 2500);
       return;
     }
@@ -463,6 +513,141 @@ void VeyraWindow::RunBasicsTestStep(int step) {
                 MenuHas(IDC_PRINT) && MenuHas(page_basics::kCmdViewSource) && !MenuHas(IDC_VIEW_SOURCE) &&
                 MenuHas(IDC_CONTENT_CONTEXT_INSPECTELEMENT),
             OneLine(hooks.last_menu));
+      next(300, 100);
+      return;
+
+    // ------------------------------- 1b. Thumbnails and videos (CTX-001) ---
+    case 300:
+      menu(kThumbX, kThumbY, -1);
+      next(301, 1500);
+      return;
+    case 301: {
+      const bool other_profile = ProfileHub::Get().store().profiles().size() > 1;
+      // A video tile: a link around an image gets both groups.
+      Check("menu-thumbnail",
+            MenuEnabled(IDC_CONTENT_CONTEXT_OPENLINKNEWTAB) && MenuEnabled(IDC_CONTENT_CONTEXT_OPENLINKNEWWINDOW) &&
+                MenuEnabled(IDC_CONTENT_CONTEXT_OPENLINKOFFTHERECORD) &&
+                MenuEnabled(IDC_CONTENT_CONTEXT_COPYLINKLOCATION) &&
+                (!other_profile || MenuHas(page_basics::kCmdOpenLinkInProfile)) &&
+                MenuEnabled(IDC_CONTENT_CONTEXT_OPENIMAGENEWTAB) && MenuEnabled(IDC_CONTENT_CONTEXT_SAVEIMAGEAS) &&
+                MenuEnabled(IDC_CONTENT_CONTEXT_COPYIMAGE) && MenuEnabled(IDC_CONTENT_CONTEXT_COPYIMAGELOCATION) &&
+                !MenuHas(IDC_CONTENT_CONTEXT_SEARCHLENSFORIMAGE) && !MenuHas(IDC_CONTENT_CONTEXT_SEARCHWEBFORIMAGE),
+            OneLine(hooks.last_menu));
+      menu(kVideoX, kVideoY, -1);
+      next(302, 1500);
+      return;
+    }
+    case 302:
+      t.video_menu_ok =
+          MenuEnabled(IDC_CONTENT_CONTEXT_OPENAVNEWTAB) && MenuEnabled(IDC_CONTENT_CONTEXT_SAVEAVAS) &&
+          MenuEnabled(IDC_CONTENT_CONTEXT_COPYAVLOCATION) && MenuEnabled(IDC_CONTENT_CONTEXT_PICTUREINPICTURE) &&
+          MenuEnabled(IDC_CONTENT_CONTEXT_LOOP) && MenuEnabled(IDC_CONTENT_CONTEXT_CONTROLS);
+      Check("menu-video",
+            t.video_menu_ok && !MenuHas(IDC_CONTENT_CONTEXT_SEARCHLENSFORVIDEOFRAME) &&
+                !MenuHas(IDC_CONTENT_CONTEXT_SEARCHWEBFORVIDEOFRAME) && !MenuHas(IDC_ROUTE_MEDIA),
+            OneLine(hooks.last_menu));
+      LOG(WARNING) << "BASICSTEST info video-menu-from-chromium " << OneLine(hooks.raw_menu);
+      menu(kVideoLinkX, kVideoLinkY, -1);
+      next(303, 1500);
+      return;
+    case 303:
+      Check("menu-video-link",
+            MenuEnabled(IDC_CONTENT_CONTEXT_OPENLINKNEWTAB) && MenuEnabled(IDC_CONTENT_CONTEXT_COPYLINKLOCATION) &&
+                MenuEnabled(IDC_CONTENT_CONTEXT_OPENAVNEWTAB) && MenuEnabled(IDC_CONTENT_CONTEXT_COPYAVLOCATION),
+            OneLine(hooks.last_menu));
+      // Copy items: the clipboard gets the address (the user's text is put
+      // back afterwards).
+      t.clipboard_before = vault::clipboard::Read().text;
+      menu(kLinkX, kLinkY, IDC_CONTENT_CONTEXT_COPYLINKLOCATION);
+      next(304, 1500);
+      return;
+    case 304: {
+      const std::string text = vault::clipboard::Read().text;
+      Check("copy-link-address", text == t.base + "target/linked", text.substr(0, 200));
+      if (!t.video_menu_ok) {
+        next(315, 100);  // Never pick an item the menu does not have.
+        return;
+      }
+      menu(kVideoX, kVideoY, IDC_CONTENT_CONTEXT_COPYAVLOCATION);
+      next(305, 1500);
+      return;
+    }
+    case 305: {
+      const std::string text = vault::clipboard::Read().text;
+      Check("copy-video-address", text == t.base + "video.webm", text.substr(0, 200));
+      menu(kThumbX, kThumbY, IDC_CONTENT_CONTEXT_OPENLINKNEWTAB);
+      next(306, 2000);
+      return;
+    }
+    case 306:
+      // Like a middle click: a background tab of this window.
+      Check("route-thumbnail-new-tab",
+            window_with(t.base + "target/watch") == this && total_tabs() == t.tabs_before + 1 &&
+                LiveWindows().size() == t.windows_before && !routed_since("background-tab|").empty() &&
+                active_tab_id_ == t.first_tab,
+            routed_since(""));
+      menu(kVideoX, kVideoY, IDC_CONTENT_CONTEXT_OPENAVNEWTAB);
+      next(307, 2000);
+      return;
+    case 307:
+      Check("route-video-new-tab",
+            window_with(t.base + "video.webm") == this && total_tabs() == t.tabs_before + 1 &&
+                LiveWindows().size() == t.windows_before &&
+                routed_since("background-tab|") == "background-tab|" + t.base + "video.webm" &&
+                active_tab_id_ == t.first_tab,
+            routed_since(""));
+      menu(kVideoX, kVideoY, IDC_CONTENT_CONTEXT_LOOP);
+      next(308, 1000);
+      return;
+    case 308:
+      Eval(page, kVideoStateJs);
+      next(309, 500);
+      return;
+    case 309:
+      Check("video-loop-toggled", Contains(t.eval_result, "loop=false"), t.eval_result);
+      menu(kVideoX, kVideoY, IDC_CONTENT_CONTEXT_CONTROLS);
+      next(310, 1000);
+      return;
+    case 310:
+      Eval(page, kVideoStateJs);
+      next(311, 500);
+      return;
+    case 311:
+      Check("video-controls-toggled", Contains(t.eval_result, "controls=false"), t.eval_result);
+      menu(kVideoX, kVideoY, IDC_CONTENT_CONTEXT_PICTUREINPICTURE);
+      next(312, 2000);
+      return;
+    case 312:
+      Eval(page, kVideoStateJs);
+      next(313, 500);
+      return;
+    case 313:
+      Check("video-picture-in-picture", Contains(t.eval_result, "pip=true"), t.eval_result);
+      Eval(page, "document.pictureInPictureElement?document.exitPictureInPicture().then(()=>1):1");
+      next(314, 1000);
+      return;
+    case 314:
+      // "Save video as" downloads the file like any download (Veyra's
+      // downloads feature picks the folder: the test's --veyra-download-dir).
+      menu(kVideoX, kVideoY, IDC_CONTENT_CONTEXT_SAVEAVAS);
+      t.polls = 0;
+      next(316, 1500);
+      return;
+    case 316: {
+      const std::string dir = cl->GetSwitchValue("veyra-download-dir").ToString();
+      std::error_code ec;
+      const bool saved = !dir.empty() && std::filesystem::exists(PathFromUtf8(dir + "/video.webm"), ec);
+      if (!saved && !dir.empty() && ++t.polls < 10) {
+        next(316, 500);
+        return;
+      }
+      t.polls = 0;
+      Check("save-video", saved, dir.empty() ? "run with --veyra-download-dir" : "");
+      next(315, 100);
+      return;
+    }
+    case 315:
+      vault::clipboard::WriteText(t.clipboard_before);
       next(20, 100);
       return;
 
@@ -939,6 +1124,10 @@ void VeyraWindow::RunBasicsTestStep(int step) {
         Eval(page, "setTimeout(()=>alert('Hello from the page'),0),1");
       } else if (Contains(demo, "link")) {
         RightClick(page, kLinkX, kLinkY);
+      } else if (Contains(demo, "thumb")) {
+        RightClick(page, kThumbX, kThumbY);
+      } else if (Contains(demo, "video")) {
+        RightClick(page, kVideoX, kVideoY);
       } else if (Contains(demo, "image")) {
         RightClick(page, kImageX, kImageY);
       } else if (Contains(demo, "selection")) {
