@@ -294,6 +294,12 @@
               operating system where they were saved, so Veyra cannot read them here. They stay untouched; passwords you
               save from now on are kept separately.
             </span>
+          {:else if s.state === 'keystore'}
+            <span class="label">Saved passwords can't be unlocked right now</span>
+            <span class="hint">
+              The operating system's keystore (the macOS Keychain or Windows' protected storage) didn't hand Veyra the
+              key that unlocks them. Nothing was deleted. Restart Veyra to try again.
+            </span>
           {:else}
             <span class="label">Saved passwords cannot be opened</span>
             <span class="hint">

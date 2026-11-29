@@ -21,6 +21,7 @@
 //     the 410 full resyncs that follow, nothing is lost). No password needed.
 // The sync loop waits (rotation_busy_) while collections are being reset.
 
+#include <algorithm>
 #include <cstdio>
 
 #include "app/features/sync/core/engine.h"
@@ -335,9 +336,21 @@ bool Engine::ResumeRotation(const api::GetKeysResponse& keys, std::function<void
   const api::KeyBundle& b = keys.bundle;
   if (rotation_state_ == "prepared") {
     RotationKeys rk;
-    auto item = env_->KeyGet(kKeyRotation);
-    const bool parsed = item && rk.Parse(*item);
-    if (item) veyra::crypto::Wipe(*item);
+    veyra::crypto::KeystoreItem item = env_->KeyRead(kKeyRotation);
+    if (item.error()) {
+      // The new keys may be in there (and on the server): never drop them on a refused read. Not
+      // syncing until they can be read (the next key check tries again).
+      SetError(kKeysLockedMessage);
+      AddLog("error", "", "Couldn't read the key rotation in progress from the OS keystore (error " +
+                              std::to_string(item.os_error) + "); trying again later.");
+      retry_delay_ms_ = std::min(5 * 60 * 1000, std::max(5000, retry_delay_ms_ * 2));
+      ScheduleRetry(retry_delay_ms_);
+      Notify();
+      done(false);
+      return true;
+    }
+    const bool parsed = item.ok() && rk.Parse(item.value);
+    veyra::crypto::Wipe(item.value);
     if (parsed && b.epoch == rk.epoch && b.key_check == KeyCheck(rk.ark)) {
       AddLog("info", "", "Finishing a key rotation that was interrupted after the new key reached the server.");
       pending_recovery_key_ = rk.recovery_key;
@@ -379,7 +392,9 @@ std::optional<Bytes> Engine::ArkForEpoch(uint32_t epoch) const {
   if (epoch == account_.epoch && ark_.size() == kKeySize) return ark_;
   if (prev_ark_.size() != kKeySize) return std::nullopt;
   // The previous ARK's epoch is stored with it (keystore item sync.ark-prev = u32be(epoch) || ARK).
-  Bytes prev = env_->KeyGet(kKeyArkPrev).value_or(Bytes{});
+  // A refused read answers "not held now" (the Vault retries later); nothing acts on it destructively.
+  veyra::crypto::KeystoreItem item = env_->KeyRead(kKeyArkPrev);
+  Bytes prev = item.ok() ? std::move(item.value) : Bytes{};
   std::optional<Bytes> out;
   if (prev.size() == 4 + kKeySize) {
     const uint32_t e = (static_cast<uint32_t>(prev[0]) << 24) | (static_cast<uint32_t>(prev[1]) << 16) |
@@ -397,7 +412,19 @@ void Engine::RotationReset(uint32_t epoch) {
     rotation_busy_ = true;
     std::optional<Bytes> prev;
     uint32_t prev_epoch = 0;
-    Bytes item = env_->KeyGet(kKeyArkPrev).value_or(Bytes{});
+    veyra::crypto::KeystoreItem read = env_->KeyRead(kKeyArkPrev);
+    if (read.error()) {
+      // Without the previous ARK the Vault keyring can't be re-sealed: pause as when the hook fails
+      // (stays "keys_put"; the next key check carries on), never skip the re-seal.
+      // The sync loop keeps waiting (rotation_busy_) and the read is tried again in 30 s.
+      AddLog("error", "", "Key rotation paused: the previous account key could not be read from the OS keystore (error " +
+                              std::to_string(read.os_error) + ").");
+      env_->PostDelayed(30000, Guard([this, epoch] {
+        if (rotation_state_ == "keys_put" && rotation_epoch_ == epoch && syncing_) RotationReset(epoch);
+      }));
+      return;
+    }
+    Bytes item = read.ok() ? std::move(read.value) : Bytes{};
     if (item.size() == 4 + kKeySize) {
       prev_epoch = (static_cast<uint32_t>(item[0]) << 24) | (static_cast<uint32_t>(item[1]) << 16) |
                    (static_cast<uint32_t>(item[2]) << 8) | item[3];

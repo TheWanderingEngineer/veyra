@@ -136,17 +136,12 @@ void Engine::OnLoaded(StoreSnapshot snap, std::function<void()> ready) {
   collections_ = std::move(snap.collections);
   profile_settings_ = std::move(snap.profiles);
   log_ = std::move(snap.log);
+  prev_device_id_ = kv("previous_device_id");
+  prev_account_id_ = kv("previous_account_id");
   if (!account_.device_id.empty()) {
-    LoadKeys();
-    if (ark_.empty() || sign_sk_.size() != 64) {
-      // The keystore lost the keys (another OS user, a reinstall): the enrollment is unusable.
-      AddLog("error", "", "The sync keys of this device are missing; signed out.");
-      WipeLocal(false);
-      status_message_ = "Sync keys were missing on this device, so it was signed out. Sign in again.";
-    }
-  }
-  if (signed_in()) {
-    StartSyncing();
+    int os_error = 0;
+    const veyra::crypto::KeystoreStatus keys = LoadKeys(&os_error);
+    UseLoadedKeys(keys, os_error);
   } else {
     status_state_ = removed_ ? "removed" : "signed_out";
     if (removed_) status_message_ = "This device was removed from sync.";
@@ -155,28 +150,152 @@ void Engine::OnLoaded(StoreSnapshot snap, std::function<void()> ready) {
   Notify();
 }
 
-void Engine::LoadKeys() {
-  sign_sk_ = env_->KeyGet(kKeySign).value_or(Bytes{});
-  box_sk_ = env_->KeyGet(kKeyBox).value_or(Bytes{});
-  Bytes ark = env_->KeyGet(kKeyArk).value_or(Bytes{});
-  if (ark.size() == 4 + kKeySize) {
-    const uint32_t epoch = (static_cast<uint32_t>(ark[0]) << 24) | (static_cast<uint32_t>(ark[1]) << 16) |
-                           (static_cast<uint32_t>(ark[2]) << 8) | ark[3];
-    ark_.assign(ark.begin() + 4, ark.end());
-    if (epoch != account_.epoch) account_.epoch = epoch;
-  }
-  veyra::crypto::Wipe(ark);
-  Bytes prev = env_->KeyGet(kKeyArkPrev).value_or(Bytes{});
-  if (prev.size() == 4 + kKeySize) prev_ark_.assign(prev.begin() + 4, prev.end());
-  veyra::crypto::Wipe(prev);
-  vault_ = env_->KeyGet(kKeyVault).value_or(Bytes{});
+veyra::crypto::KeystoreStatus Engine::LoadKeys(int* os_error) {
+  using veyra::crypto::KeystoreItem;
+  using veyra::crypto::KeystoreStatus;
+  veyra::crypto::Wipe(sign_sk_);
+  veyra::crypto::Wipe(box_sk_);
+  veyra::crypto::Wipe(ark_);
+  veyra::crypto::Wipe(prev_ark_);
+  veyra::crypto::Wipe(vault_);
+  veyra::crypto::Wipe(pending_recovery_key_);
   box_pub_.clear();
-  if (box_sk_.size() == 32) {
-    box_pub_ = BoxPublicFromSecret(box_sk_);
+  // Every item is read (an error on any of them means "the keystore refuses us now": the items
+  // that did read are dropped again, nothing is deleted).
+  bool error = false;
+  auto read = [&](const char* name) {
+    KeystoreItem item = env_->KeyRead(name);
+    if (item.error()) {
+      error = true;
+      if (os_error && !*os_error) *os_error = item.os_error;
+    }
+    return item;
+  };
+  KeystoreItem sign = read(kKeySign);
+  KeystoreItem box = read(kKeyBox);
+  KeystoreItem ark = read(kKeyArk);
+  KeystoreItem prev = read(kKeyArkPrev);
+  KeystoreItem vault = read(kKeyVault);
+  KeystoreItem pending = read(kKeyRecoveryPending);
+  KeystoreStatus result = KeystoreStatus::kOk;
+  if (error) {
+    result = KeystoreStatus::kError;
+  } else {
+    if (sign.ok()) sign_sk_ = std::move(sign.value);
+    if (box.ok()) box_sk_ = std::move(box.value);
+    if (ark.ok() && ark.value.size() == 4 + kKeySize) {
+      const Bytes& a = ark.value;
+      const uint32_t epoch = (static_cast<uint32_t>(a[0]) << 24) | (static_cast<uint32_t>(a[1]) << 16) |
+                             (static_cast<uint32_t>(a[2]) << 8) | a[3];
+      ark_.assign(a.begin() + 4, a.end());
+      if (epoch != account_.epoch) account_.epoch = epoch;
+    }
+    if (prev.ok() && prev.value.size() == 4 + kKeySize) prev_ark_.assign(prev.value.begin() + 4, prev.value.end());
+    if (vault.ok()) vault_ = std::move(vault.value);
+    if (box_sk_.size() == 32) box_pub_ = BoxPublicFromSecret(box_sk_);
+    if (pending.ok()) pending_recovery_key_.assign(pending.value.begin(), pending.value.end());
+    // Read fine but missing or the wrong size (a damaged item reads as kError, not here): the
+    // enrollment can't be used.
+    if (ark_.empty() || sign_sk_.size() != 64) result = KeystoreStatus::kNotFound;
   }
-  if (auto pending = env_->KeyGet(kKeyRecoveryPending)) {
-    pending_recovery_key_.assign(pending->begin(), pending->end());
-    veyra::crypto::Wipe(*pending);
+  for (KeystoreItem* item : {&sign, &box, &ark, &prev, &vault, &pending}) veyra::crypto::Wipe(item->value);
+  if (result != KeystoreStatus::kOk) {
+    veyra::crypto::Wipe(sign_sk_);
+    veyra::crypto::Wipe(box_sk_);
+    veyra::crypto::Wipe(ark_);
+    veyra::crypto::Wipe(prev_ark_);
+    veyra::crypto::Wipe(vault_);
+    veyra::crypto::Wipe(pending_recovery_key_);
+    box_pub_.clear();
+  }
+  return result;
+}
+
+void Engine::UseLoadedKeys(veyra::crypto::KeystoreStatus keys, int os_error) {
+  using veyra::crypto::KeystoreStatus;
+  if (keys == KeystoreStatus::kOk) {
+    keys_locked_ = false;
+    status_message_.clear();
+    StartSyncing();
+    return;
+  }
+  if (keys == KeystoreStatus::kError) {
+    // The keys are there but the OS keystore refused them now (macOS: the app's signature changed
+    // after an update, Deny, a locked keychain; Windows: DPAPI failed). Wiping would destroy an
+    // enrollment that still works: keep everything, don't sync, and try again on "Sync now" or at
+    // the next start.
+    if (!keys_locked_) {
+      AddLog("error", "",
+             "Couldn't read the sync keys from the OS keystore (error " + std::to_string(os_error) +
+                 "); not syncing until they can be read. Nothing was deleted.");
+    }
+    keys_locked_ = true;
+    status_state_ = "error";
+    status_message_ = kKeysLockedMessage;
+    last_error_ms_ = env_->NowMs();
+    return;
+  }
+  // Definitely missing (another OS user, the keystore was cleared): the enrollment is unusable.
+  // The server still lists it: remembered, and removed after the next sign-in (no stale copy).
+  AddLog("error", "", "The sync keys of this device are missing; signed out.");
+  RememberPreviousDevice();
+  keys_locked_ = false;
+  WipeLocal(false);
+  status_message_ = "Sync keys were missing on this device, so it was signed out. Sign in again.";
+}
+
+void Engine::RememberPreviousDevice() {
+  if (account_.device_id.empty() || account_.account_id.empty()) return;
+  prev_device_id_ = account_.device_id;
+  prev_account_id_ = account_.account_id;
+  SavePreviousDevice();
+}
+
+void Engine::SavePreviousDevice() {
+  if (prev_device_id_.empty()) {
+    store_->DeleteKv("previous_device_id");
+    store_->DeleteKv("previous_account_id");
+  } else {
+    store_->SetKv("previous_device_id", prev_device_id_);
+    store_->SetKv("previous_account_id", prev_account_id_);
+  }
+}
+
+void Engine::RemovePreviousDevice() {
+  if (prev_device_id_.empty() || removing_prev_ || !signed_in()) return;
+  if (prev_account_id_ != account_.account_id) return;  // another account: kept for when it comes back
+  if (prev_device_id_ == account_.device_id) {
+    prev_device_id_.clear();
+    prev_account_id_.clear();
+    SavePreviousDevice();
+    return;
+  }
+  removing_prev_ = true;
+  const std::string id = prev_device_id_;
+  std::weak_ptr<bool> alive = alive_;
+  RemoveDevice(id, [this, alive, id](const ApiError* err) {
+    auto a = alive.lock();
+    if (!a || !*a || shut_down_) return;
+    removing_prev_ = false;
+    if (err && (err->status == 0 || err->status >= 500 || err->status == 401)) return;  // next key check
+    if (id != prev_device_id_) return;
+    if (!err) {
+      AddLog("info", "", "Removed this device's previous enrollment from the account (its keys were lost).");
+    } else if (err->status != 404) {
+      AddLog("error", "", "Could not remove this device's previous enrollment: " + err->message);
+    }
+    prev_device_id_.clear();
+    prev_account_id_.clear();
+    SavePreviousDevice();
+    if (!err) NotifyDevicesChanged();
+  });
+}
+
+void Engine::NotifyDevicesChanged() {
+  if (shut_down_) return;
+  auto copy = observers_;
+  for (Observer* o : copy) {
+    if (observers_.count(o)) o->OnDevicesChanged();
   }
 }
 
@@ -195,6 +314,8 @@ void Engine::Adopt(const Enrollment& e) {
   // Fresh state for a fresh account: nothing synced yet, every collection starts with a full merge.
   store_->WipeAccount();
   if (metered_mode_ != "except_history") store_->SetKv("metered_mode", metered_mode_);  // an install setting
+  SavePreviousDevice();  // removed once this enrollment syncs (RemovePreviousDevice)
+  keys_locked_ = false;
   collections_.clear();
   keys_cache_.clear();
   account_ = {};
@@ -260,6 +381,8 @@ void Engine::WipeLocal(bool removed) {
   collections_.clear();
   store_->WipeAccount();
   if (metered_mode_ != "except_history") store_->SetKv("metered_mode", metered_mode_);  // an install setting
+  SavePreviousDevice();  // an install fact, like the metered mode (RememberPreviousDevice)
+  keys_locked_ = false;
   const std::string server = account_.server;
   account_ = {};
   if (!server.empty()) {
@@ -318,7 +441,7 @@ EngineStatus Engine::Status() const {
   EngineStatus s;
   s.state = loaded_ ? status_state_ : "loading";
   s.message = status_message_;
-  s.server = signed_in() ? account_.server : next_server_;
+  s.server = signed_in() || keys_locked_ ? account_.server : next_server_;
   s.username = account_.username;
   s.account_id = account_.account_id;
   s.device_id = account_.device_id;
@@ -341,6 +464,7 @@ EngineStatus Engine::Status() const {
   s.rotation_pending = signed_in() && rotation_pending();
   s.metered_mode = metered_mode_;
   s.on_metered = on_metered_;
+  s.keys_locked = keys_locked_;
   return s;
 }
 
@@ -478,7 +602,7 @@ const CollectionState* Engine::collection_for_testing(const std::string& wire) c
 }
 
 bool Engine::SetServer(const std::string& url, std::string* why) {
-  if (signed_in()) {
+  if (signed_in() || keys_locked_) {
     *why = "Sign out before changing the sync server.";
     return false;
   }
@@ -749,6 +873,7 @@ void Engine::StartSyncing() {
     for (auto& [wire, slot] : slots_) MarkDirty(wire);
     Pump();
     OpenStream();
+    RemovePreviousDevice();
   });
   Notify();
 }
@@ -770,6 +895,15 @@ void Engine::StopSyncing() {
 }
 
 void Engine::SyncNow() {
+  if (keys_locked_ && loaded_ && !shut_down_) {
+    // "Try again": read the keys once more. Still refused: stays as it is; definitely gone: signed
+    // out as at a start; readable: syncs.
+    int os_error = 0;
+    const veyra::crypto::KeystoreStatus keys = LoadKeys(&os_error);
+    UseLoadedKeys(keys, os_error);
+    Notify();
+    return;
+  }
   if (!syncing_) return;
   for (auto& [wire, c] : collections_) {
     for (auto& [rid, e] : c.outbox) e.conflicts = 0;
@@ -784,6 +918,7 @@ void Engine::SyncNow() {
     if (!stream_ && !stream_connected_) OpenStream();
     for (auto& [wire, slot] : slots_) MarkDirty(wire);
     Pump();
+    RemovePreviousDevice();
     Notify();
   });
 }
@@ -1492,10 +1627,7 @@ void Engine::OnStreamData(std::string_view chunk) {
         if (ok) Pump();
       });
     } else if (ev.name == "devices") {
-      auto copy = observers_;
-      for (Observer* o : copy) {
-        if (observers_.count(o)) o->OnDevicesChanged();
-      }
+      NotifyDevicesChanged();
     } else if (ev.name == "pairing") {
       std::string id, state;
       if (ParsePairingEvent(ev.data, &id, &state) && pairing_ && pairing_->initiator &&

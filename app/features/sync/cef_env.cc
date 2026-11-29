@@ -212,7 +212,7 @@ void CefEnv::RunInBackground(std::function<void()> work, std::function<void()> r
 bool CefEnv::KeyPut(std::string_view name, const Bytes& secret) {
   return veyra::crypto::KeystorePut(name, secret);
 }
-std::optional<Bytes> CefEnv::KeyGet(std::string_view name) { return veyra::crypto::KeystoreGet(name); }
+veyra::crypto::KeystoreItem CefEnv::KeyRead(std::string_view name) { return veyra::crypto::KeystoreRead(name); }
 bool CefEnv::KeyDelete(std::string_view name) { return veyra::crypto::KeystoreDelete(name); }
 
 std::string CefEnv::Platform() {

@@ -105,7 +105,9 @@ there (no LAN, no internet). Plan: move both to a rented VPS with HTTPS when fri
   `HistoryStore.SuggestIsFastOnLargeHistory` are timing tests that can fail on a busy machine; rerun.
 - **End-to-end** (need a dev build; open windows; temp profiles; see `tests/README.md`):
   - sync: `tests/sync/sync_e2e.ps1 -ExePath <exe> -Server http://100.74.232.97:8788/` (60 checks; creates and
-    deletes a `veyratest-*` account), `sync_tabs_e2e.ps1` (tabs from other devices + send tab), `sync_rotation_e2e.ps1`.
+    deletes a `veyratest-*` account), `sync_tabs_e2e.ps1` (tabs from other devices + send tab), `sync_rotation_e2e.ps1`,
+    `sync_keystore_e2e.ps1` (refused keystore keeps the enrollment + "Try again"; lost keys remove the old enrollment
+    after sign-in; test switch `--veyra-keystore-locked-test` + `<user data>/keystore-locked.test`).
     Wait ~70 s between sync scripts (server rate limit on anonymous requests). Throwaway servers:
     `docker run --rm -d --name veyra-sync-test-<x> -p 100.74.232.97:<port>:8788 veyra-sync:0.2.1 …` on the mini PC.
   - passwords: `tests/passwords/passwords_e2e.ps1 -ExePath <exe>` (73 checks), Mac `passwords_e2e_mac.sh`.

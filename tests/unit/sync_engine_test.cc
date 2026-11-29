@@ -45,10 +45,13 @@ class FakeEnv : public Env {
     keys_[std::string(name)] = secret;
     return true;
   }
-  std::optional<Bytes> KeyGet(std::string_view name) override {
+  veyra::crypto::KeystoreItem KeyRead(std::string_view name) override {
+    veyra::crypto::KeystoreItem item;
     auto it = keys_.find(std::string(name));
-    if (it == keys_.end()) return std::nullopt;
-    return it->second;
+    if (it == keys_.end()) return item;
+    item.status = veyra::crypto::KeystoreStatus::kOk;
+    item.value = it->second;
+    return item;
   }
   bool KeyDelete(std::string_view name) override {
     keys_.erase(std::string(name));
@@ -644,15 +647,25 @@ class DeviceEnv : public Env {
     (*keys_)[std::string(n)] = s;
     return true;
   }
-  std::optional<Bytes> KeyGet(std::string_view n) override {
+  veyra::crypto::KeystoreItem KeyRead(std::string_view n) override {
+    veyra::crypto::KeystoreItem item;
+    if (locked) {  // the OS keystore refuses every read (macOS Keychain after an update, Deny, locked)
+      item.status = veyra::crypto::KeystoreStatus::kError;
+      item.os_error = -25293;
+      return item;
+    }
     auto it = keys_->find(std::string(n));
-    if (it == keys_->end()) return std::nullopt;
-    return it->second;
+    if (it == keys_->end()) return item;
+    item.status = veyra::crypto::KeystoreStatus::kOk;
+    item.value = it->second;
+    return item;
   }
   bool KeyDelete(std::string_view n) override {
+    if (locked) return false;
     keys_->erase(std::string(n));
     return true;
   }
+  bool locked = false;
   std::string Platform() override { return "test-x64"; }
 
  private:
@@ -662,9 +675,10 @@ class DeviceEnv : public Env {
 
 struct Device {
   Device(FakeEnv* env, FakeServer* server, const std::string& db = ":memory:",
-         std::map<std::string, Bytes>* keystore = nullptr, const std::string& type = "settings")
+         std::map<std::string, Bytes>* keystore = nullptr, const std::string& type = "settings",
+         bool keystore_locked = false)
       : keys(keystore ? keystore : &own_keys),
-        denv(std::make_unique<DeviceEnv>(env, keys)),
+        denv(MakeEnv(env, keys, keystore_locked)),
         engine(std::make_unique<Engine>(denv.get(), server, TestConfig(db))),
         env_(env) {
     auto a = std::make_unique<FakeAdapter>();
@@ -677,6 +691,11 @@ struct Device {
     env->RunFor(10);
     engine->AttachProfile("Default", std::move(v), [] { return std::string(kSyncId); });
     engine->SetProfileSync("Default", true, {type});
+  }
+  static std::unique_ptr<DeviceEnv> MakeEnv(FakeEnv* env, std::map<std::string, Bytes>* keys, bool locked) {
+    auto e = std::make_unique<DeviceEnv>(env, keys);
+    e->locked = locked;
+    return e;
   }
   void Run(int64_t ms = 2000) {
     env_->RunFor(ms);
@@ -1413,4 +1432,266 @@ TEST(SyncEngine, InternalsAndResetCollection) {
   EXPECT_EQ(coll.recs.size(), 4u);
   EXPECT_EQ(a.adapter->Get("only-b"), "1");
   EXPECT_EQ(a.engine->Status().state, "ok");
+}
+
+// ------------------------------------------------------------------ keystore refusals and lost keys
+
+namespace {
+
+struct TempDb {
+  explicit TempDb(const char* name) : dir(std::filesystem::temp_directory_path() / name) {
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    path = veyra::PathToUtf8(dir / "sync.db");
+  }
+  ~TempDb() {
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+  }
+  std::filesystem::path dir;
+  std::string path;
+};
+
+bool Revoked(FakeServer& server, const std::string& user, const std::string& device_id) {
+  auto* acct = server.ByUsername(user);
+  if (!acct) return false;
+  auto it = acct->devices.find(device_id);
+  return it != acct->devices.end() && it->second.revoked;
+}
+
+}  // namespace
+
+TEST(SyncEngineKeystore, RefusedKeysKeepTheEnrollmentAndTryAgain) {
+  TempDb db("veyra_sync_keystore_locked");
+  std::map<std::string, Bytes> keystore;
+  FakeEnv env;
+  FakeServer server(&env);
+  std::string device_id;
+  {
+    Device a(&env, &server, db.path, &keystore);
+    std::string why;
+    ASSERT_TRUE(a.engine->Register("http://fake:1/", "locky", kPassword, kPassword, &why)) << why;
+    a.Run();
+    ASSERT_TRUE(a.engine->signed_in());
+    ASSERT_TRUE(a.engine->ConfirmRecoveryKitSaved());
+    device_id = a.engine->Status().device_id;
+    a.engine->Shutdown();
+  }
+  const auto items_before = keystore;
+  {
+    // The next start: the OS keystore refuses every read (macOS Keychain after an update).
+    Device a(&env, &server, db.path, &keystore, "settings", /*keystore_locked=*/true);
+    a.Run();
+    EXPECT_FALSE(a.engine->signed_in());
+    EXPECT_TRUE(a.engine->keys_locked());
+    const EngineStatus s = a.engine->Status();
+    EXPECT_EQ(s.state, "error");
+    EXPECT_TRUE(s.keys_locked);
+    EXPECT_EQ(s.message, kKeysLockedMessage);
+    EXPECT_EQ(s.device_id, device_id);  // the enrollment is kept
+    EXPECT_EQ(s.username, "locky");
+    EXPECT_EQ(keystore, items_before);  // nothing deleted
+    EXPECT_FALSE(Revoked(server, "locky", device_id));
+    EXPECT_TRUE(a.engine->previous_device_id_for_testing().empty());
+    EXPECT_EQ(a.adapter->starts, 0);  // nothing syncs
+    // Other account flows are refused (they would replace the enrollment).
+    std::string why;
+    EXPECT_FALSE(a.engine->SignIn("http://fake:1/", "locky", kPassword, &why));
+    EXPECT_EQ(why, "Sign out first.");
+    bool listed = false;
+    std::string list_code;
+    a.engine->ListDevices([&](const ApiError* err, std::vector<DeviceView>) {
+      listed = true;
+      list_code = err ? err->code : "";
+    });
+    EXPECT_TRUE(listed);
+    EXPECT_EQ(list_code, "keys_locked");
+    // "Try again" while still refused: unchanged.
+    a.engine->SyncNow();
+    a.Run();
+    EXPECT_TRUE(a.engine->keys_locked());
+    EXPECT_EQ(a.engine->Status().device_id, device_id);
+    EXPECT_EQ(keystore, items_before);
+    // Readable again: "Try again" signs back in with the same enrollment and syncs.
+    a.denv->locked = false;
+    a.engine->SyncNow();
+    a.Run();
+    EXPECT_TRUE(a.engine->signed_in());
+    EXPECT_FALSE(a.engine->keys_locked());
+    EXPECT_FALSE(a.engine->Status().keys_locked);
+    EXPECT_EQ(a.engine->Status().device_id, device_id);
+    EXPECT_EQ(a.engine->Status().state, "ok");
+    EXPECT_EQ(a.engine->Status().message, "");
+    EXPECT_EQ(a.adapter->starts, 1);
+    a.adapter->Set("after-unlock", "1");
+    a.Run();
+    EXPECT_EQ(server.ByUsername("locky")->colls[kWire].recs.size(), 1u);
+    a.engine->Shutdown();
+  }
+  {
+    // And at a plain restart.
+    Device a(&env, &server, db.path, &keystore);
+    a.Run();
+    EXPECT_TRUE(a.engine->signed_in());
+    EXPECT_EQ(a.engine->Status().device_id, device_id);
+    a.engine->Shutdown();
+  }
+}
+
+TEST(SyncEngineKeystore, MissingKeysSignOutAndTheOldEnrollmentIsRemovedAfterSignIn) {
+  TempDb db("veyra_sync_keystore_missing");
+  std::map<std::string, Bytes> keystore;
+  FakeEnv env;
+  FakeServer server(&env);
+  std::string old_id;
+  {
+    Device a(&env, &server, db.path, &keystore);
+    std::string why;
+    ASSERT_TRUE(a.engine->Register("http://fake:1/", "lostkeys", kPassword, kPassword, &why)) << why;
+    a.Run();
+    old_id = a.engine->Status().device_id;
+    a.engine->Shutdown();
+  }
+  keystore.clear();  // the keys are really gone (another OS user, a cleared keystore)
+  {
+    Device a(&env, &server, db.path, &keystore);
+    a.Run();
+    EXPECT_FALSE(a.engine->signed_in());
+    EXPECT_FALSE(a.engine->keys_locked());
+    EXPECT_EQ(a.engine->Status().state, "signed_out");
+    EXPECT_NE(a.engine->Status().message.find("missing"), std::string::npos);
+    EXPECT_EQ(a.engine->previous_device_id_for_testing(), old_id);
+    EXPECT_FALSE(Revoked(server, "lostkeys", old_id));  // the server still lists it
+    a.engine->Shutdown();
+  }
+  {
+    // Remembered across a restart (sync.db kv), then removed once this install signs in again.
+    Device a(&env, &server, db.path, &keystore);
+    a.Run();
+    EXPECT_EQ(a.engine->previous_device_id_for_testing(), old_id);
+    std::string why;
+    ASSERT_TRUE(a.engine->SignIn("http://fake:1/", "lostkeys", kPassword, &why)) << why;
+    a.Run();
+    ASSERT_TRUE(a.engine->signed_in());
+    const std::string new_id = a.engine->Status().device_id;
+    EXPECT_NE(new_id, old_id);
+    EXPECT_TRUE(Revoked(server, "lostkeys", old_id));
+    EXPECT_FALSE(Revoked(server, "lostkeys", new_id));
+    EXPECT_TRUE(a.engine->previous_device_id_for_testing().empty());
+    bool logged = false;
+    for (const LogEntry& e : a.engine->log()) logged = logged || e.message.find("previous enrollment") != std::string::npos;
+    EXPECT_TRUE(logged);
+    a.engine->Shutdown();
+  }
+  {
+    Device a(&env, &server, db.path, &keystore);
+    a.Run();
+    EXPECT_TRUE(a.engine->signed_in());
+    EXPECT_TRUE(a.engine->previous_device_id_for_testing().empty());
+    a.engine->Shutdown();
+  }
+}
+
+TEST(SyncEngineKeystore, SignOutWhileLockedRemovesTheOldEnrollmentAfterTheNextSignIn) {
+  TempDb db("veyra_sync_keystore_signout");
+  std::map<std::string, Bytes> keystore;
+  FakeEnv env;
+  FakeServer server(&env);
+  std::string old_id;
+  {
+    Device a(&env, &server, db.path, &keystore);
+    std::string why;
+    ASSERT_TRUE(a.engine->Register("http://fake:1/", "lockout", kPassword, kPassword, &why)) << why;
+    a.Run();
+    old_id = a.engine->Status().device_id;
+    a.engine->Shutdown();
+  }
+  Device a(&env, &server, db.path, &keystore, "settings", /*keystore_locked=*/true);
+  a.Run();
+  ASSERT_TRUE(a.engine->keys_locked());
+  bool done = false;
+  std::string code;
+  a.engine->SignOut([&](const ApiError* err) {
+    done = true;
+    code = err ? err->code : "";
+  });
+  a.Run(100);
+  EXPECT_TRUE(done);
+  EXPECT_EQ(code, "keys_locked");  // the server could not be told
+  EXPECT_FALSE(a.engine->keys_locked());
+  EXPECT_EQ(a.engine->Status().state, "signed_out");
+  EXPECT_EQ(a.engine->previous_device_id_for_testing(), old_id);
+  a.denv->locked = false;
+  std::string why;
+  ASSERT_TRUE(a.engine->SignIn("http://fake:1/", "lockout", kPassword, &why)) << why;
+  a.Run();
+  ASSERT_TRUE(a.engine->signed_in());
+  EXPECT_TRUE(Revoked(server, "lockout", old_id));
+  EXPECT_TRUE(a.engine->previous_device_id_for_testing().empty());
+  a.engine->Shutdown();
+}
+
+TEST(SyncEngineKeystore, PreviousDeviceOfAnotherAccountIsLeftAlone) {
+  TempDb db("veyra_sync_keystore_other");
+  std::map<std::string, Bytes> keystore;
+  FakeEnv env;
+  FakeServer server(&env);
+  std::string old_id;
+  {
+    Device a(&env, &server, db.path, &keystore);
+    std::string why;
+    ASSERT_TRUE(a.engine->Register("http://fake:1/", "first", kPassword, kPassword, &why)) << why;
+    a.Run();
+    old_id = a.engine->Status().device_id;
+    a.engine->Shutdown();
+  }
+  keystore.clear();
+  Device a(&env, &server, db.path, &keystore);
+  a.Run();
+  ASSERT_EQ(a.engine->previous_device_id_for_testing(), old_id);
+  std::string why;
+  ASSERT_TRUE(a.engine->Register("http://fake:1/", "second", kPassword, kPassword, &why)) << why;
+  a.Run();
+  ASSERT_TRUE(a.engine->signed_in());
+  EXPECT_FALSE(Revoked(server, "first", old_id));                // not this account's device
+  EXPECT_EQ(a.engine->previous_device_id_for_testing(), old_id);  // kept for when "first" comes back
+  a.engine->Shutdown();
+}
+
+TEST(SyncEngineKeystore, OldCopiesOfTheSameDevice) {
+  auto dev = [](const char* id, const char* name, const char* platform, int64_t created, int64_t seen,
+                bool current = false, bool revoked = false) {
+    DeviceView v;
+    v.device_id = id;
+    v.name = name;
+    v.platform = platform;
+    v.created_at_ms = created;
+    v.last_seen_ms = seen;
+    v.current = current;
+    v.revoked = revoked;
+    return v;
+  };
+  std::vector<DeviceView> list = {
+      dev("mac-new", "Veyra on Dont-pry", "macos-arm64", 1000, 5000, /*current=*/true),
+      dev("mac-old", "Veyra on Dont-pry", "macos-arm64", 100, 990),  // last active before mac-new existed
+      dev("mac-older", "Veyra on Dont-pry", "macos-arm64", 50, 0),   // never seen: its creation counts
+      dev("mac-revoked", "Veyra on Dont-pry", "macos-arm64", 10, 20, false, /*revoked=*/true),
+      dev("pc", "Veyra on TheLostPC", "windows-x64", 10, 9000),
+      dev("pc-twin", "Veyra on TheLostPC", "windows-x64", 2000, 9500),  // same name, both in use
+      dev("pc-name-on-mac", "Veyra on TheLostPC", "macos-arm64", 3000, 3000),
+      dev("laptop-old", "Laptop", "windows-x64", 10, 400),
+      dev("laptop", "Laptop", "windows-x64", 500, 8000),
+  };
+  MarkOldCopies(list);
+  std::map<std::string, std::string> by;
+  for (const DeviceView& d : list) by[d.device_id] = d.replaced_by;
+  EXPECT_EQ(by["mac-new"], "");  // this device is never an old copy
+  EXPECT_EQ(by["mac-old"], "mac-new");
+  EXPECT_EQ(by["mac-older"], "mac-new");  // the newest copy, not mac-old
+  EXPECT_EQ(by["mac-revoked"], "");       // removed already
+  EXPECT_EQ(by["pc"], "");                // still used after pc-twin was added
+  EXPECT_EQ(by["pc-twin"], "");
+  EXPECT_EQ(by["pc-name-on-mac"], "");    // another platform
+  EXPECT_EQ(by["laptop-old"], "laptop");  // another device's old copy (hidden on every device)
+  EXPECT_EQ(by["laptop"], "");
 }

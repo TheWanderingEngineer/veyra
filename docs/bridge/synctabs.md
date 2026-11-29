@@ -17,7 +17,7 @@ devices is logged.
 | `synctabs.list` | `{}` | `TabsList` | other devices' open tabs for this profile; `state` says why there are none |
 | `synctabs.setSidebar` | `{show?: bool}` and / or `{deviceId: string (base64url, ≤ 64), folded: bool}` (at least one) | `{ok: true}`; 400 | the sidebar section: shown or not (pref `synctabs.sidebar`), a device folded or unfolded there (pref `synctabs.sidebarFolded`); every window of the profile follows through `synctabs.changed` |
 | `synctabs.open` | `{urls: string[1..100], background?: bool, newWindow?: bool}` | `{ok: true}`; 400 non-http(s) URL | opens in the calling window (first in front unless `background`; the rest in the background), or one new window |
-| `synctabs.devices` | `{}` | `{signedIn: bool, devices: SendTarget[], offline?: bool}` | the account's other devices (not revoked), most recently seen first; fetched from the server when the cache is older than 10 minutes |
+| `synctabs.devices` | `{}` | `{signedIn: bool, devices: SendTarget[], offline?: bool}` | the account's other devices (not revoked, not an old copy of another device), most recently seen first; fetched from the server when the cache is older than 10 minutes |
 | `synctabs.send` | `{deviceId ≤ 64, tabId?: int}` or `{deviceId, url, title?}` or `{deviceId}` | `{ok: true, device: string}`; 400 / 403 (private tab) / 404 (unknown tab or device) / 409 (not signed in, not http(s), this device) | `tabId`: a tab of this profile; neither: the calling window's active tab (palette). Writes one `send_tab` record with a 30-day TTL. From the palette (or the page context menu) the sending window's sidebar gets `synctabs.sent` |
 | `synctabs.received` | `{}` | `Received` | tabs sent to this device that belong to this profile, oldest first; `windowId` is the caller's window, `activeWindowId` the profile's active normal window |
 | `synctabs.openReceived` | `{id, background?: bool}` | `{ok: true}`; 404 unknown / already handled | opens it in the calling window and **deletes the message** on the server (protocol rule: the target opens it and deletes it) |
@@ -46,6 +46,7 @@ type TabsList = {
     lastSeen: number;                                       // ms: the server's last-seen time of the device, 0 unknown
     stale: boolean;                                         // not updated for 30 days: the sheet folds and dims it
     removed: boolean;                                       // no longer in the account (or revoked): not shown
+                                                            // (old copies of a device, sync::MarkOldCopies, are left out)
     windows: { tabs: { url: string; title: string; pinned: boolean; group: string; active: boolean }[];
                groups: { id: string; title: string; color: string; collapsed: boolean }[] }[];
   }[];                                                      // newest first; this device is never listed

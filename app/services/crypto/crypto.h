@@ -48,8 +48,43 @@ void Wipe(std::string& s);
 void SetKeystoreRoot(const std::string& utf8_dir);
 
 bool KeystorePut(std::string_view name, const Bytes& secret);
-std::optional<Bytes> KeystoreGet(std::string_view name);
+
+// The result of reading an item. A read that fails is NOT the same as an item that does not exist:
+// on macOS a Keychain item can be there but refused (the app's code signature changed after an
+// update, the user clicked Deny, the keychain is locked, no UI to ask); on Windows a DPAPI file
+// can exist but not decrypt (another Windows user, a restored profile) or not be readable right
+// now. Callers must treat kError as "the secret is still there, try again later": never wipe,
+// regenerate or sign out on it (that would destroy access to data that still exists). Only
+// kNotFound means the item definitely does not exist.
+enum class KeystoreStatus {
+  kOk,        // |value| holds the secret
+  kNotFound,  // the keystore answered: no such item (an invalid name is also kNotFound)
+  kError,     // the item may exist but could not be read now (see |os_error|)
+};
+struct KeystoreItem {
+  KeystoreStatus status = KeystoreStatus::kNotFound;
+  Bytes value;       // only for kOk
+  int os_error = 0;  // kError: the OS status (OSStatus on macOS, GetLastError on Windows), for logs
+  bool ok() const { return status == KeystoreStatus::kOk; }
+  bool not_found() const { return status == KeystoreStatus::kNotFound; }
+  bool error() const { return status == KeystoreStatus::kError; }
+};
+KeystoreItem KeystoreRead(std::string_view name);
+
+// The value only (nullopt for kNotFound and kError alike). Only for callers that never act on
+// absence (diagnostics, tests); anything that might wipe, regenerate or sign out uses KeystoreRead.
+inline std::optional<Bytes> KeystoreGet(std::string_view name) {
+  KeystoreItem item = KeystoreRead(name);
+  if (!item.ok()) return std::nullopt;
+  return std::move(item.value);
+}
+
 // True if the item is gone afterwards (also when it never existed).
 bool KeystoreDelete(std::string_view name);
+
+// Test builds only (VEYRA_TEST_HOOKS): with the switch --veyra-keystore-locked-test, every keystore
+// read, write and delete fails as kError / false while the file <keystore root>/keystore-locked.test
+// exists, as a refused Keychain item does (tests/sync/sync_keystore_e2e.ps1). Release builds: never.
+// (Declared here so both platform files document the same rule; there is no function to call.)
 
 }  // namespace veyra::crypto

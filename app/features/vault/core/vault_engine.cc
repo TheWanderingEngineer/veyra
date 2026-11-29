@@ -188,6 +188,16 @@ void VaultEngine::Impl::OnAccountChanged() {
   if (!loaded || shut_down) return;
   const AccountInfo now = account->Info();
   if (!now.ready) return;  // the sync engine is still loading: nothing is known yet
+  if (now.keys_locked) {
+    // Sync is enrolled but the OS keystore refuses its keys now: not a sign-out. Nothing is wiped; the Vault waits
+    // until Sync can read its keys again (then this runs once more, signed in).
+    syncing = false;
+    CloseStream();
+    state = "error";
+    message = "Veyra couldn't unlock its sync keys, so the Vault can't sync right now. Try again in Settings \xE2\x80\xBA Sync.";
+    NotifyStatus();
+    return;
+  }
   const std::string stored = store->Get("account_id").value_or("");
   const bool other_account = !stored.empty() && (stored != now.account_id || !now.signed_in);
   const bool epoch_changed = acct.signed_in && now.signed_in && acct.account_id == now.account_id &&

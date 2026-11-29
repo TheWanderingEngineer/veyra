@@ -115,6 +115,7 @@ CefRefPtr<CefDictionaryValue> SyncFeature::Status() {
   d->SetString("meteredMode", s.metered_mode);
   d->SetBool("onMetered", s.on_metered);
   d->SetList("deferred", StringList(s.deferred));
+  d->SetBool("keysLocked", s.keys_locked);
 
   const sync::FlowState& f = e->flow();
   CefRefPtr<CefDictionaryValue> flow = CefDictionaryValue::Create();
@@ -212,6 +213,7 @@ CefRefPtr<CefDictionaryValue> SyncFeature::Internals(bool redacted) {
   acc->SetBool("rotationPending", s.rotation_pending);
   acc->SetBool("recoveryKitPending", s.recovery_kit_pending);
   acc->SetBool("rollbackWarning", s.rollback_warning);
+  acc->SetBool("keysLocked", s.keys_locked);
   acc->SetDouble("lastSync", static_cast<double>(s.last_sync_ms));
   acc->SetDouble("lastError", static_cast<double>(s.last_error_ms));
   d->SetDictionary("account", acc);
@@ -435,6 +437,8 @@ void SyncFeature::HandleCommand(const BridgeRequest& request, BridgeCallback cal
         d->SetBool("revoked", v.revoked);
         d->SetBool("verified", v.verified);
         d->SetString("enrolledVia", v.enrolled_via);
+        // An old copy of a newer enrollment of the same device (sync::MarkOldCopies): "Old copy of ...".
+        d->SetString("replacedBy", v.replaced_by);
         l->SetDictionary(i++, d);
       }
       CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
