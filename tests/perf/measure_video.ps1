@@ -1,15 +1,21 @@
 <#
 .SYNOPSIS
-  Video playback smoothness (dropped frames, frame rates, decoder, GPU status) of a test build, or of Chrome for
-  comparison. Needs the network (the page is live, e.g. YouTube).
+  Video playback smoothness (dropped frames, frame rates, decoder, GPU status, CPU and GPU use) of a test build, or
+  of Chrome for comparison. Live pages (e.g. YouTube) need the network; -Local plays a recorded 1080p60 video from
+  127.0.0.1 (tests/perf/video_server.js) and needs none. Results and method: docs/PERF_REFERENCE.md, video playback.
 
 .DESCRIPTION
   Starts veyra.exe (test build: win-x64-dev, for the loopback CDP port TST-003) on a fresh profile under %TEMP% with
   --veyra-start-url=<Url>, or Chrome (-Chrome) with a temporary --user-data-dir, then tests/perf/video_cdp.mjs mutes
   and plays the page's video and measures for -Seconds: getVideoPlaybackQuality dropped/total frames,
-  requestVideoFrameCallback rate, the page's and the sidebar's requestAnimationFrame rate, the decoder (Media domain)
-  and the GPU feature status. CPU time of each process type over the same seconds is added. -ExtraArgs are passed
-  to the browser (A/B runs: e.g. '--disable-gpu'). The window appears on screen; nothing is sent to the desktop.
+  requestVideoFrameCallback rate, the page's requestAnimationFrame rate, the sidebar's running animations, the
+  decoder (Media domain) and the GPU feature status. CPU time of each process type and the GPU process's GPU-engine
+  use over the same seconds are added. -ExtraArgs are passed to the browser (A/B runs: e.g. '--disable-gpu'),
+  -Prefs / -SeedSql seed the fresh profile. The window appears on screen; nothing is sent to the desktop; audio is
+  muted (--mute-audio).
+
+.EXAMPLE
+  powershell -File tests/perf/measure_video.ps1 -ExePath E:\veyra_wt\winvid\app\Release\veyra.exe -Local -HangTab
 
 .EXAMPLE
   powershell -File tests/perf/measure_video.ps1 -ExePath E:\veyra_wt\winvid\app\Release\veyra.exe -Url 'https://www.youtube.com/watch?v=LXb3EKWsInQ'

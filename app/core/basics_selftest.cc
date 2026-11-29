@@ -235,8 +235,9 @@ bool MenuHas(int id) {
   return false;
 }
 
-// The item is in the menu and not greyed out.
-bool MenuEnabled(int id) {
+// The flags field of the item's line ("disabled", " checked"), or
+// "missing".
+std::string MenuFlags(int id) {
   const std::string& menu = BasicsTest().last_menu;
   const std::string needle = std::to_string(id) + "|";
   size_t pos = 0;
@@ -244,12 +245,20 @@ bool MenuEnabled(int id) {
     if (pos == 0 || menu[pos - 1] == '\n' || menu[pos - 1] == ' ') {
       const size_t end = menu.find('\n', pos);
       const std::string line = menu.substr(pos, end == std::string::npos ? std::string::npos : end - pos);
-      return line.size() < 9 || line.compare(line.size() - 9, 9, "|disabled") != 0;
+      return line.substr(line.rfind('|') + 1);
     }
     pos += needle.size();
   }
-  return false;
+  return "missing";
 }
+
+// The item is in the menu and not greyed out.
+bool MenuEnabled(int id) {
+  const std::string flags = MenuFlags(id);
+  return flags != "missing" && flags.find("disabled") == std::string::npos;
+}
+
+bool MenuChecked(int id) { return MenuFlags(id).find("checked") != std::string::npos; }
 
 std::string MenuLabel(int id) {
   const std::string& menu = BasicsTest().last_menu;
@@ -605,15 +614,30 @@ void VeyraWindow::RunBasicsTestStep(int step) {
       return;
     case 309:
       Check("video-loop-toggled", Contains(t.eval_result, "loop=false"), t.eval_result);
+      // "Show controls" is Chromium's per-video switch (the page's
+      // controls attribute stays as it is): a video without the attribute,
+      // the item unticked, picked, then ticked.
+      Eval(page, "document.getElementById('video').controls=false,1");
+      next(317, 500);
+      return;
+    case 317:
+      menu(kVideoX, kVideoY, -1);
+      next(318, 1500);
+      return;
+    case 318:
+      t.count_before = MenuChecked(IDC_CONTENT_CONTEXT_CONTROLS) ? 1 : 0;
       menu(kVideoX, kVideoY, IDC_CONTENT_CONTEXT_CONTROLS);
       next(310, 1000);
       return;
     case 310:
-      Eval(page, kVideoStateJs);
-      next(311, 500);
+      menu(kVideoX, kVideoY, -1);
+      next(311, 1500);
       return;
     case 311:
-      Check("video-controls-toggled", Contains(t.eval_result, "controls=false"), t.eval_result);
+      Check("video-controls-toggled",
+            t.count_before == 0 && MenuChecked(IDC_CONTENT_CONTEXT_CONTROLS) &&
+                !MenuChecked(IDC_CONTENT_CONTEXT_LOOP),
+            "before=" + std::to_string(t.count_before) + " now=" + MenuFlags(IDC_CONTENT_CONTEXT_CONTROLS));
       menu(kVideoX, kVideoY, IDC_CONTENT_CONTEXT_PICTUREINPICTURE);
       next(312, 2000);
       return;
