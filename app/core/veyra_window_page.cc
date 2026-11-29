@@ -27,11 +27,13 @@
 #include <string>
 #include <vector>
 
+#include "app/core/alloy_menu.h"
 #include "app/core/internal_pages.h"
 #include "app/core/page_basics.h"
 #include "app/core/profile_hub.h"
 #include "app/core/url_input.h"
 #include "app/core/veyra_window.h"
+#include "app/features/vault/clipboard.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_command_ids.h"
@@ -144,6 +146,41 @@ int64_t NowMs() {
       .count();
 }
 
+// Alloy-style browsers (every tab on macOS) get CEF's small default menu,
+// not Chromium's (alloy_menu.h).
+bool IsAlloyStyle(CefRefPtr<CefBrowser> browser) {
+  return browser && browser->GetHost()->GetRuntimeStyle() == CEF_RUNTIME_STYLE_ALLOY;
+}
+
+// Replaces |model|'s items with |items|.
+void FillMenu(CefRefPtr<CefMenuModel> model, const std::vector<alloy_menu::Item>& items) {
+  using Kind = alloy_menu::Item::Kind;
+  for (const alloy_menu::Item& item : items) {
+    switch (item.kind) {
+      case Kind::kSeparator:
+        model->AddSeparator();
+        break;
+      case Kind::kSubMenu:
+        if (CefRefPtr<CefMenuModel> sub = model->AddSubMenu(item.id, item.label)) FillMenu(sub, item.items);
+        break;
+      default:
+        model->AddItem(item.id, item.label);
+        if (!item.enabled) model->SetEnabledAt(model->GetCount() - 1, false);
+        break;
+    }
+  }
+}
+
+alloy_menu::Media MediaOf(CefRefPtr<CefContextMenuParams> params) {
+  if (!(params->GetTypeFlags() & CM_TYPEFLAG_MEDIA)) return alloy_menu::Media::kNone;
+  switch (params->GetMediaType()) {
+    case CM_MEDIATYPE_IMAGE: return alloy_menu::Media::kImage;
+    case CM_MEDIATYPE_VIDEO: return alloy_menu::Media::kVideo;
+    case CM_MEDIATYPE_AUDIO: return alloy_menu::Media::kAudio;
+    default: return alloy_menu::Media::kNone;
+  }
+}
+
 }  // namespace
 
 // static
@@ -230,8 +267,35 @@ void VeyraWindow::OnBeforeContextMenu(CefRefPtr<CefBrowser> browser,
     DescribeMenu(model, 0, &test.raw_menu);
   }
 #endif
-  CefMenu menu(model);
-  page_basics::AdjustContextMenu(menu, input);
+  if (IsAlloyStyle(browser)) {
+    // CEF's default menu of Alloy-style tabs has none of Chromium's items
+    // that AdjustContextMenu edits: Veyra builds the menu (alloy_menu.h).
+    alloy_menu::Input alloy;
+    alloy.editable = (flags & CM_TYPEFLAG_EDITABLE) != 0;
+    alloy.selection = input.selection;
+    alloy.engine_name = input.engine_name;
+    alloy.link_url = input.has_link ? link : std::string();
+    alloy.media = MediaOf(params);
+    alloy.media_url = params->GetSourceUrl().ToString();
+    alloy.can_go_back = browser->CanGoBack();
+    alloy.can_go_forward = browser->CanGoForward();
+    // CEF sets the frame flag for the main frame too in Alloy-style tabs.
+    alloy.in_frame = frame && !frame->IsMain();
+    alloy.is_private = input.is_private;
+    alloy.profiles = input.profiles;
+    alloy.page_had_dialog = input.page_had_dialog;
+    alloy.dialogs_blocked = input.dialogs_blocked;
+    alloy.feature_menu_label = input.feature_menu_label;
+    alloy.feature_menu_items = input.feature_menu_items;
+    std::vector<alloy_menu::Item> items;
+    if (alloy_menu::Build(alloy, &items)) {
+      model->Clear();
+      FillMenu(model, items);
+    }
+  } else {
+    CefMenu menu(model);
+    page_basics::AdjustContextMenu(menu, input);
+  }
 
 #if VEYRA_TEST_HOOKS
   if (test.active) {
@@ -289,7 +353,55 @@ bool VeyraWindow::OnContextMenuCommand(CefRefPtr<CefBrowser> browser,
   if (IsUiBrowser(browser)) return false;
   Tab* tab = FindTabByBrowser(browser);
   bool handled = true;
+  const std::string link_url = params->GetLinkUrl().ToString();
+  const std::string media_url = params->GetSourceUrl().ToString();
   switch (command_id) {
+    // The Alloy-style menu (alloy_menu.h); the same targets as Chromium's
+    // own items take in OnOpenURLFromTab.
+    case alloy_menu::kOpenLinkInNewTab:
+    case alloy_menu::kOpenMediaInNewTab: {
+      const std::string& url = command_id == alloy_menu::kOpenLinkInNewTab ? link_url : media_url;
+      if (page_basics::IsOpenableLinkUrl(url)) {
+#if VEYRA_TEST_HOOKS
+        BasicsTest().routed.push_back("background-tab|" + url);
+#endif
+        NewTab(url, /*activate=*/false);  // Like Chrome: a background tab.
+      }
+      break;
+    }
+    case alloy_menu::kOpenLinkInNewWindow:
+      if (page_basics::IsOpenableLinkUrl(link_url)) {
+#if VEYRA_TEST_HOOKS
+        BasicsTest().routed.push_back("new-window|" + link_url);
+#endif
+        CefPostTask(TID_UI, base::BindOnce([](std::string u, bool priv, int64_t id) { Create({u}, 0, priv, id); },
+                                           link_url, is_private_, profile_->id()));
+      }
+      break;
+    case alloy_menu::kOpenLinkInPrivateWindow:
+      if (page_basics::IsOpenableLinkUrl(link_url)) {
+#if VEYRA_TEST_HOOKS
+        BasicsTest().routed.push_back("private-window|" + link_url);
+#endif
+        OpenUrlInPrivateWindow(link_url);
+      }
+      break;
+    case alloy_menu::kSaveLinkAs:
+    case alloy_menu::kSaveMediaAs: {
+      const std::string& url = command_id == alloy_menu::kSaveLinkAs ? link_url : media_url;
+      if (page_basics::IsOpenableLinkUrl(url)) browser->GetHost()->StartDownload(url);
+      break;
+    }
+    case alloy_menu::kCopyLinkAddress:
+    case alloy_menu::kCopyMediaAddress: {
+      const std::string& url = command_id == alloy_menu::kCopyLinkAddress ? link_url : media_url;
+      if (!url.empty()) vault::clipboard::WriteText(url);
+      break;
+    }
+    case alloy_menu::kInspect:
+      browser->GetHost()->ShowDevTools(CefWindowInfo(), nullptr, CefBrowserSettings(),
+                                       CefPoint(params->GetXCoord(), params->GetYCoord()));
+      break;
     case page_basics::kCmdSearchSelection: {
       // The profile's default engine (OMN-005), like a search typed into
       // the address field.

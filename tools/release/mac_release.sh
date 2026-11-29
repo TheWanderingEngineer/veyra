@@ -5,7 +5,8 @@
 #      of Spotlight and Launchpad) from a git bundle of the release commit;
 #   2. builds the UI and the mac-arm64-release preset, runs the unit tests, checks the build has no update test
 #      hooks and embeds the update public key;
-#   3. packages Veyra.app (+ THIRD_PARTY_NOTICES.md in Contents/Resources) as
+#   3. signs Veyra.app with Veyra's stable self-signed identity (tools/release/mac_sign.sh) and packages it
+#      (+ THIRD_PARTY_NOTICES.md in Contents/Resources) as
 #      <out>/veyra-<version>-macos-arm64.zip with veyra_release_tool (links and execute bits kept);
 #   4. makes the disk image for first installs: <dmg dir>/Veyra-<version>-macOS.dmg (on the Desktop: older
 #      Veyra-*-macOS.dmg there are removed).
@@ -73,6 +74,10 @@ ditto "$BUILD/Veyra.app" "$OUT/stage/$VERSION/Veyra.app"
 rm -f "$OUT/stage/$VERSION/Veyra.app/Contents/MacOS/veyra-version-override" \
       "$OUT/stage/$VERSION/Veyra.app/Contents/MacOS/veyra-test-crash-at-start"
 cp THIRD_PARTY_NOTICES.md "$OUT/stage/$VERSION/Veyra.app/Contents/Resources/THIRD_PARTY_NOTICES.md"
+# The stable self-signed signature (after the last change to the bundle): the Keychain keeps trusting Veyra
+# across updates (KNOWN_GAPS #16).
+step "sign"
+bash tools/release/mac_sign.sh "$OUT/stage/$VERSION/Veyra.app"
 ZIP="$OUT/veyra-$VERSION-macos-arm64.zip"
 "$TOOL" package --dir="$OUT/stage/$VERSION" --out="$ZIP"
 SHA=$("$TOOL" hash --file="$ZIP")

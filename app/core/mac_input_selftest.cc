@@ -28,6 +28,12 @@
 //       status and gives it back: the page still has the keys (skipped,
 //       as INFO, when macOS did not let Veyra become the active app).
 //
+// --veyra-mac-input-test=menu runs only the context menu checks instead
+// (right clicks, Veyra never activated): menu-page-* (Back, Forward,
+// Reload, View Page Source, Inspect), menu-link-* (the link items, and
+// "Open Link in New Tab" picked from the real NSMenu opens a background
+// tab), menu-video-shown (a video without a source still gets a menu).
+//
 // Values are read back through page JavaScript (DevTools Runtime.evaluate).
 // "MACINPUTTEST <check> PASS|FAIL" lines and "MACINPUTTEST RESULT PASS|FAIL"
 // in the debug log; exit code 0 only on pass. Veyra asks to become the
@@ -42,6 +48,7 @@
 #include <functional>
 #include <string>
 
+#include "app/core/basics_selftest.h"
 #include "app/core/settings.h"
 #include "app/core/veyra_app.h"
 #include "app/platform/page_test.h"
@@ -62,6 +69,7 @@ struct MacInputState {
   std::string fixture;
   std::string settings_hash;  // The section link the test clicks.
   size_t tabs_before = 0;
+  int menus_before = 0;  // BasicsTest().menus_seen before a right click.
 };
 
 MacInputState& State() {
@@ -184,7 +192,11 @@ std::string WriteFixture() {
          "<p><button id=btn onclick=\"window.clicks=(window.clicks|0)+1\" "
          "style=\"width:200px;height:60px\">Button</button></p>"
          "<p><a id=lnk href=\"#hit\" style=\"display:inline-block;padding:20px\">Link</a></p>"
-         "<p><input id=q style=\"width:300px;height:40px\"></p>";
+         "<p><input id=q style=\"width:300px;height:40px\"></p>"
+         "<p><a id=ext href=\"https://example.com/veyra-menu-test\" style=\"display:inline-block;padding:20px\">"
+         "External link</a></p>"
+         "<p><video id=vid width=320 height=120 muted style=\"background:#333\"></video></p>"
+         "<div id=blank style=\"height:200px\"></div>";
   return "file://" + path;
 }
 
@@ -209,13 +221,13 @@ void VeyraWindow::RunMacInputTestStep(int step) {
   // Clicks the center of |selector| in the active page (|sidebar|: in the
   // sidebar), then runs step |s| after |delay_ms|.
   auto click = [this, top, next, tab_browser](bool sidebar, const std::string& selector, const char* what,
-                                              int s, int delay_ms) {
+                                              int s, int delay_ms, bool right = false) {
     CefRefPtr<CefBrowser> b = sidebar ? ui_browser_ : tab_browser();
     if (!b) {
       Check(what, false, "no browser");
       return next(s, 10);
     }
-    Eval(b, CenterOf(selector), [this, top, next, sidebar, what, s, delay_ms](CefRefPtr<CefValue> v) {
+    Eval(b, CenterOf(selector), [this, top, next, sidebar, what, s, delay_ms, right](CefRefPtr<CefValue> v) {
       if (!v || v->GetType() != VTYPE_LIST || !tab_area_ || !ui_view_) {
         Check(what, false, "element not found: " + Json(v));
         return next(s, 10);
@@ -227,7 +239,11 @@ void VeyraWindow::RunMacInputTestStep(int step) {
       const CefPoint px(origin.x - overlay + static_cast<int>(Num(l, 0) * dpr),
                         origin.y + static_cast<int>(Num(l, 1) * dpr));
       LOG(WARNING) << kPrefix << " info click " << what << " at client px " << px.x << "," << px.y;
-      platform::PostClickToOwnWindow(top, px);
+      if (right) {
+        platform::PostRightClickToOwnWindow(top, px);
+      } else {
+        platform::PostClickToOwnWindow(top, px);
+      }
       next(s, delay_ms);
     });
   };
@@ -248,6 +264,9 @@ void VeyraWindow::RunMacInputTestStep(int step) {
 
   switch (step) {
     case 0: {
+      if (CefCommandLine::GetGlobalCommandLine()->GetSwitchValue("veyra-mac-input-test").ToString() == "menu") {
+        return next(100, 10);
+      }
       // macOS may refuse to activate an app that is not frontmost; the
       // posted events still reach the window then, but the key window
       // check near the end is skipped.
@@ -401,6 +420,75 @@ void VeyraWindow::RunMacInputTestStep(int step) {
         Check("page-keeps-keys-after-window-switch", Str(v) == "defghi", "page=" + Json(v));
         next(23, 10);
       });
+    // --veyra-mac-input-test=menu: context menus from real right clicks
+    // (posted right-mouse NSEvents; Veyra is not activated, so the front
+    // app keeps the focus). Each menu is recorded twice: the model Veyra
+    // adjusted (OnBeforeContextMenu, BasicsTest hooks) and the NSMenu
+    // AppKit really showed (closed again by the watcher).
+    case 100: {
+      BasicsTestHooks& hooks = BasicsTest();
+      hooks.active = true;
+      hooks.menu_command = 0;  // Shown natively.
+      platform::WatchMenusForTest(true);
+      t.fixture = WriteFixture();
+      if (CefRefPtr<CefBrowser> b = tab_browser()) b->GetMainFrame()->LoadURL(t.fixture);
+      return next(101, 2500);
+    }
+    case 101:
+      t.menus_before = BasicsTest().menus_seen;
+      return click(false, "#blank", "menu-page-right-click", 104, 1500, true);
+    case 103:
+      // The link menu's "Open Link in New Tab" is clicked (a background
+      // tab with the link opens).
+      t.tabs_before = open_tabs();
+      BasicsTest().routed.clear();
+      platform::PickMenuItemForTest("Open Link in New Tab");
+      return click(false, "#ext", "menu-link-right-click", 102, 2000, true);
+    case 102:
+    case 104:
+    case 106: {
+      const char* what = step == 102 ? "link" : step == 104 ? "page" : "video";
+      const BasicsTestHooks& hooks = BasicsTest();
+      const std::string shown = platform::TakeShownMenusForTest();
+      std::string model = hooks.last_menu;
+      for (char& c : model) c = c == '\n' ? ';' : c;
+      LOG(WARNING) << kPrefix << " info menu-" << what << " handler=" << (hooks.menus_seen - t.menus_before)
+                   << " flags=" << hooks.last_menu_flags << " model=" << model;
+      LOG(WARNING) << kPrefix << " info menu-" << what << " shown=" << shown;
+      auto has = [&shown](const char* label) { return shown.find(label) != std::string::npos; };
+      const bool handled = hooks.menus_seen > t.menus_before;
+      t.menus_before = hooks.menus_seen;
+      if (step == 102) {
+        Check("menu-link-handler", handled, "OnBeforeContextMenu calls");
+        Check("menu-link-shown", !shown.empty(), shown.empty() ? "no menu on screen" : "on screen");
+        Check("menu-link-items",
+              has("Open Link in New Tab") && has("Open Link in New Window") &&
+                  has("Open Link in Private Window") && has("Copy Link Address") && has("Inspect") &&
+                  !has("Back"),
+              shown);
+        const std::vector<std::string>& routed = BasicsTest().routed;
+        const std::string first = routed.empty() ? std::string() : routed.front();
+        Check("menu-link-open-in-new-tab",
+              open_tabs() == t.tabs_before + 1 && first == "background-tab|https://example.com/veyra-menu-test",
+              "tabs=" + std::to_string(t.tabs_before) + "->" + std::to_string(open_tabs()) + " routed=" + first);
+        return click(false, "#vid", "menu-video-right-click", 106, 1500, true);
+      }
+      if (step == 104) {
+        Check("menu-page-handler", handled, "OnBeforeContextMenu calls");
+        Check("menu-page-shown", !shown.empty(), shown.empty() ? "no menu on screen" : "on screen");
+        Check("menu-page-items",
+              has("Back") && has("Forward") && has("Reload") && has("View Page Source") && has("Inspect") &&
+                  !has("View Frame Source"),
+              shown);
+        return next(103, 10);
+      }
+      // A video without a source (YouTube's are blob: streams): no
+      // address items, and still a menu.
+      Check("menu-video-shown", handled && !shown.empty(), shown);
+      platform::WatchMenusForTest(false);
+      BasicsTest().active = false;
+      return finish();
+    }
     default:
       return finish();
   }

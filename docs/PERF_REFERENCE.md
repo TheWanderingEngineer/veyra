@@ -248,6 +248,10 @@ What was found and changed (`--veyra-perf-markers` now also logs `global_prefs_s
   Ganesh, its long-standing backend. NTP first paint halved; the GPU process also uses 3–5 MB less. Revisit when
   Chromium removes Ganesh. Ganesh keeps an installation-wide `GrShaderCache` that can be written while a private
   window is open; kept on purpose (shader programs only, Chrome's Incognito does the same; `docs/KNOWN_GAPS.md`).
+  **Windows only since 2026-11-29**: on macOS Chromium 158 has no Ganesh path, and with Graphite disabled the
+  browser never started a hardware GPU process (chrome://gpu: `gl=disabled`, "GPU access is disabled due to frequent
+  crashes" at the first start): software compositing, no WebGL (the NTP's animated backgrounds showed only their
+  dark poster), software video decoding and choppy YouTube in 0.2.3. The Mac keeps Graphite (Metal).
   With `--disable-gpu-shader-disk-cache` the NTP painted ≈ 0.1 s later.
 * **The "fresh profile takes 1.6 s" finding was the drive, not the code.** The earlier runs used a work folder on
   D: (a 5400 rpm hard disk); creating about ten SQLite databases there costs ~1.6 s. On the NVMe drive that holds
