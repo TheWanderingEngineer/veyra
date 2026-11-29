@@ -6,6 +6,10 @@
 // switch (which every automated macOS run passes), items are plain files under
 // <user data>/TestKeystore/item-<name>.bin (mode 0600) instead of Keychain items, so test runs
 // never write into the login keychain and never cause a Keychain dialog (docs/MAC_BUILD.md).
+//
+// Reads: only errSecItemNotFound is kNotFound. Every other failure (errSecAuthFailed after the app's
+// code signature changed, errSecUserCanceled / Deny, errSecInteractionNotAllowed while locked or with
+// no UI, ...) is kError: the item is still there and must not be treated as lost (KNOWN_GAPS #16).
 // Covers: ARC-022, PWD-003 (keystore part)
 
 #include "app/services/crypto/crypto.h"
@@ -127,11 +131,35 @@ bool TestPut(std::string_view name, const Bytes& secret) {
   return ok;
 }
 
-std::optional<Bytes> TestGet(std::string_view name) {
+// The keystore simulates a refused item (crypto.h): the switch, and <root>/keystore-locked.test.
+bool TestLocked() {
+  static const bool on = HasProcessSwitch("veyra-keystore-locked-test");
+  if (!on) return false;
+  std::string root;
+  {
+    std::lock_guard<std::mutex> lock(TestRootMutex());
+    root = TestRoot();
+  }
+  if (root.empty()) return false;
+  if (root.back() != '/') root += '/';
+  struct stat st {};
+  return stat((root + "keystore-locked.test").c_str(), &st) == 0;
+}
+
+KeystoreItem TestRead(std::string_view name) {
+  KeystoreItem item;
+  auto fail = [&item](int err) {
+    item.status = KeystoreStatus::kError;
+    item.os_error = err;
+    return item;
+  };
   const std::string dir = TestDir();
-  if (dir.empty()) return std::nullopt;
+  if (dir.empty()) return fail(ENOTDIR);
   const int fd = open(TestItemPath(dir, name).c_str(), O_RDONLY | O_CLOEXEC);
-  if (fd < 0) return std::nullopt;
+  if (fd < 0) {
+    if (errno == ENOENT) return item;  // kNotFound
+    return fail(errno);
+  }
   Bytes out;
   unsigned char buf[4096];
   bool ok = true;
@@ -148,9 +176,13 @@ std::optional<Bytes> TestGet(std::string_view name) {
       break;
     }
   }
+  const int read_err = ok ? 0 : errno;
   close(fd);
-  if (!ok || out.empty()) return std::nullopt;
-  return out;
+  // The file exists but is unreadable or empty: damaged, not "missing".
+  if (!ok || out.empty()) return fail(read_err ? read_err : EIO);
+  item.status = KeystoreStatus::kOk;
+  item.value = std::move(out);
+  return item;
 }
 
 bool TestDelete(std::string_view name) {
@@ -175,6 +207,7 @@ void SetKeystoreRoot(const std::string&) {}
 bool KeystorePut(std::string_view name, const Bytes& secret) {
   if (!IsValidKeystoreName(name)) return false;
 #if VEYRA_TEST_HOOKS
+  if (TestLocked()) return false;
   if (UseTestFileKeystore()) return TestPut(name, secret);
 #endif
   CFDataRef data = CFDataCreate(kCFAllocatorDefault, secret.data(),
@@ -195,10 +228,16 @@ bool KeystorePut(std::string_view name, const Bytes& secret) {
   return st == errSecSuccess;
 }
 
-std::optional<Bytes> KeystoreGet(std::string_view name) {
-  if (!IsValidKeystoreName(name)) return std::nullopt;
+KeystoreItem KeystoreRead(std::string_view name) {
+  KeystoreItem item;
+  if (!IsValidKeystoreName(name)) return item;  // kNotFound: no such item can exist
 #if VEYRA_TEST_HOOKS
-  if (UseTestFileKeystore()) return TestGet(name);
+  if (TestLocked()) {
+    item.status = KeystoreStatus::kError;
+    item.os_error = static_cast<int>(errSecAuthFailed);
+    return item;
+  }
+  if (UseTestFileKeystore()) return TestRead(name);
 #endif
   CFMutableDictionaryRef query = ItemQuery(name);
   CFDictionarySetValue(query, kSecReturnData, kCFBooleanTrue);
@@ -206,20 +245,28 @@ std::optional<Bytes> KeystoreGet(std::string_view name) {
   CFTypeRef result = nullptr;
   const OSStatus st = SecItemCopyMatching(query, &result);
   CFRelease(query);
-  if (st != errSecSuccess || !result) return std::nullopt;
-  std::optional<Bytes> out;
-  if (CFGetTypeID(result) == CFDataGetTypeID()) {
-    CFDataRef data = static_cast<CFDataRef>(result);
-    const UInt8* p = CFDataGetBytePtr(data);
-    out = Bytes(p, p + CFDataGetLength(data));
+  if (st == errSecItemNotFound) {
+    if (result) CFRelease(result);
+    return item;  // kNotFound: the only definite "no such item"
   }
+  if (st != errSecSuccess || !result || CFGetTypeID(result) != CFDataGetTypeID()) {
+    if (result) CFRelease(result);
+    item.status = KeystoreStatus::kError;
+    item.os_error = st != errSecSuccess ? static_cast<int>(st) : static_cast<int>(errSecDecode);
+    return item;
+  }
+  CFDataRef data = static_cast<CFDataRef>(result);
+  const UInt8* p = CFDataGetBytePtr(data);
+  item.status = KeystoreStatus::kOk;
+  item.value.assign(p, p + CFDataGetLength(data));
   CFRelease(result);
-  return out;
+  return item;
 }
 
 bool KeystoreDelete(std::string_view name) {
   if (!IsValidKeystoreName(name)) return false;
 #if VEYRA_TEST_HOOKS
+  if (TestLocked()) return false;
   if (UseTestFileKeystore()) return TestDelete(name);
 #endif
   CFMutableDictionaryRef query = ItemQuery(name);

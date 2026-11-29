@@ -290,7 +290,8 @@
           <span class="hint warning">The server presented older data than before (a restored backup?). Your devices re-upload what it lacks.</span>
         {/if}
       </div>
-      <button class="button" type="button" disabled={busy || st.state === 'syncing'} onclick={syncNow}>Sync now</button>
+      <!-- Keys refused by the OS keystore: the same command reads them again. -->
+      <button class="button" class:primary={st.keysLocked} type="button" disabled={busy || st.state === 'syncing'} onclick={syncNow}>{st.keysLocked ? 'Try again' : 'Sync now'}</button>
     </div>
     {#if st.rotationPending}
       <div class="row" id="sync-rotation-pending">
@@ -342,12 +343,14 @@
       <div class="row"><StatePanel compact kind="loading" /></div>
     {:else}
       {#each devices.filter((d) => !d.revoked) as d (d.id)}
+        {@const oldOfThis = !!d.replacedBy && devices.some((o) => o.id === d.replacedBy && o.current)}
         <div class="row">
           <div class="text">
-            <span class="label">{d.name}{d.current ? ' (this device)' : ''}</span>
+            <span class="label">{d.name}{d.current ? ' (this device)' : oldOfThis ? ' (old copy of this device)' : d.replacedBy ? ' (old copy)' : ''}</span>
             <span class="hint">
               {platform(d.platform)} · added {new Date(d.created).toLocaleDateString()}{d.lastSeen ? ` · active ${ago(d.lastSeen)}` : ''}
             </span>
+            {#if d.replacedBy}<span class="hint warning">Not used since {oldOfThis ? 'this device' : 'the same device'} signed in again. Safe to remove.</span>{/if}
             {#if !d.verified}<span class="hint warning">Unverified device: not added by one of your devices</span>{/if}
           </div>
           {#if !d.current}<button class="button" type="button" disabled={busy} onclick={() => remove(d)}>Remove</button>{/if}
