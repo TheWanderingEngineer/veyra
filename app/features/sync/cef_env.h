@@ -20,7 +20,7 @@ class CefEnv : public Env {
   void PostToMain(std::function<void()> task) override;
   void RunInBackground(std::function<void()> work, std::function<void()> reply) override;
   bool KeyPut(std::string_view name, const Bytes& secret) override;
-  std::optional<Bytes> KeyGet(std::string_view name) override;
+  veyra::crypto::KeystoreItem KeyRead(std::string_view name) override;
   bool KeyDelete(std::string_view name) override;
   std::string Platform() override;
 };

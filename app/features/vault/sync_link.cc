@@ -5,7 +5,7 @@ namespace veyra::vault {
 SyncLink::SyncLink(sync::Engine* engine) : engine_(engine) {
   engine_->AddObserver(this);
   const AccountInfo i = Info();
-  last_key_ = i.ready ? (i.signed_in ? "in" : "out") + i.account_id + "|" + i.device_id + "|" + i.server + "|" +
+  last_key_ = i.ready ? (i.signed_in ? "in" : i.keys_locked ? "locked" : "out") + i.account_id + "|" + i.device_id + "|" + i.server + "|" +
                             std::to_string(i.epoch)
                       : "loading";
   last_metered_ = Metered();
@@ -42,6 +42,7 @@ AccountInfo SyncLink::Info() const {
   }
   i.ready = engine_->loaded();
   i.signed_in = engine_->signed_in();
+  i.keys_locked = engine_->keys_locked();
   const sync::Engine::AccountView a = engine_->account_view();
   i.server = a.server;
   while (!i.server.empty() && i.server.back() == '/') i.server.pop_back();
@@ -85,7 +86,7 @@ bool SyncLink::MeteredPauseAll() const {
 
 void SyncLink::OnSyncChanged() {
   const AccountInfo i = Info();
-  const std::string key = i.ready ? (i.signed_in ? "in" : "out") + i.account_id + "|" + i.device_id + "|" +
+  const std::string key = i.ready ? (i.signed_in ? "in" : i.keys_locked ? "locked" : "out") + i.account_id + "|" + i.device_id + "|" +
                                         i.server + "|" + std::to_string(i.epoch)
                                   : "loading";
   const bool metered = Metered();

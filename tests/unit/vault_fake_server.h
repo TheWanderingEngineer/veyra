@@ -48,11 +48,19 @@ class FakeEnv : public veyra::sync::Env {
     keys_[std::string(name)] = secret;
     return true;
   }
-  std::optional<Bytes> KeyGet(std::string_view name) override {
+  veyra::crypto::KeystoreItem KeyRead(std::string_view name) override {
+    veyra::crypto::KeystoreItem item;
+    if (keystore_locked) {
+      item.status = veyra::crypto::KeystoreStatus::kError;
+      return item;
+    }
     auto it = keys_.find(std::string(name));
-    if (it == keys_.end()) return std::nullopt;
-    return it->second;
+    if (it == keys_.end()) return item;
+    item.status = veyra::crypto::KeystoreStatus::kOk;
+    item.value = it->second;
+    return item;
   }
+  bool keystore_locked = false;  // every read is refused (kError), as a Keychain after an update
   bool KeyDelete(std::string_view name) override {
     keys_.erase(std::string(name));
     return true;

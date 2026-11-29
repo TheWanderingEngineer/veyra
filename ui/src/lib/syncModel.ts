@@ -76,6 +76,9 @@ export interface SyncStatus {
   onMetered: boolean;
   /** Wire collections waiting for an unmetered network. */
   deferred: string[];
+  /** Enrolled, but the OS keystore refused the sync keys (state 'error'): nothing syncs, nothing was deleted.
+   *  sync.syncNow reads them again ("Try again"). */
+  keysLocked: boolean;
   flow: Flow;
   profiles: SyncProfile[];
 }
@@ -90,6 +93,8 @@ export interface Device {
   revoked: boolean;
   verified: boolean;
   enrolledVia: string;
+  /** An old copy of the device with this ID (same name and platform, unused since that one was added, idle > 1 day); '' if not. */
+  replacedBy: string;
 }
 
 export interface Diagnostics {
@@ -216,6 +221,7 @@ export function parseStatus(v: unknown): SyncStatus {
     meteredMode: metered(v.meteredMode),
     onMetered: v.onMetered === true,
     deferred: strs(v.deferred, 300),
+    keysLocked: v.keysLocked === true,
     flow: parseFlow(v.flow),
     profiles: Array.isArray(v.profiles) ? v.profiles.map(parseProfile).filter((p): p is SyncProfile => p !== null).slice(0, 64) : [],
   };
@@ -236,6 +242,7 @@ export function parseDevices(v: unknown): Device[] {
       revoked: d.revoked === true,
       verified: d.verified === true,
       enrolledVia: str(d.enrolledVia, 32),
+      replacedBy: str(d.replacedBy, 64),
     });
   }
   return out;

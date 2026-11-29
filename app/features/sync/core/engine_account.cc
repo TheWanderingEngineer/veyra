@@ -2,6 +2,7 @@
 // 7.5 sign in, 7.6 change / forgot password, 7.7 delete account). Argon2id runs on a background thread
 // (Env::RunInBackground) while the flow shows step "deriving".
 
+#include <algorithm>
 #include <cstdio>
 
 #include "app/features/sync/core/account_rules.h"
@@ -268,7 +269,7 @@ void Engine::FinishEnrollment(std::shared_ptr<Enrollment> e, const Bytes& wrap_k
 bool Engine::Register(const std::string& server, const std::string& username,
                       const std::string& password, const std::string& password_again,
                       std::string* why) {
-  if (signed_in()) {
+  if (signed_in() || keys_locked_) {
     *why = "Sign out first.";
     return false;
   }
@@ -384,7 +385,7 @@ bool Engine::Register(const std::string& server, const std::string& username,
 
 bool Engine::SignIn(const std::string& server, const std::string& username,
                     const std::string& password, std::string* why) {
-  if (signed_in()) {
+  if (signed_in() || keys_locked_) {
     *why = "Sign out first.";
     return false;
   }
@@ -494,7 +495,7 @@ bool Engine::SignIn(const std::string& server, const std::string& username,
 
 bool Engine::Recover(const std::string& server, const std::string& who,
                      const std::string& recovery_key, std::string* why) {
-  if (signed_in()) {
+  if (signed_in() || keys_locked_) {
     *why = "Sign out first.";
     return false;
   }
@@ -858,7 +859,28 @@ bool Engine::DeleteAccount(const std::string& password, std::string* why) {
 
 // ---------------------------------------------------------------- devices (7.4)
 
+void MarkOldCopies(std::vector<DeviceView>& devices, int64_t now_ms) {
+  for (DeviceView& d : devices) {
+    d.replaced_by.clear();
+    if (d.revoked || d.current) continue;
+    const int64_t last_active = std::max(d.last_seen_ms, d.created_at_ms);
+    if (now_ms - last_active <= kOldCopyIdleMs) continue;  // maybe in use, its last_seen just lags
+    const DeviceView* newest = nullptr;
+    for (const DeviceView& n : devices) {
+      if (&n == &d || n.revoked || n.name != d.name || n.platform != d.platform) continue;
+      if (n.created_at_ms <= last_active) continue;  // d was still used after n was added
+      if (!newest || n.created_at_ms > newest->created_at_ms) newest = &n;
+    }
+    if (newest) d.replaced_by = newest->device_id;
+  }
+}
+
 void Engine::ListDevices(std::function<void(const ApiError*, std::vector<DeviceView>)> done) {
+  if (keys_locked_) {
+    ApiError e{0, "keys_locked", "Veyra couldn't unlock its sync keys, so the device list can't be shown.", 0};
+    done(&e, {});
+    return;
+  }
   if (!signed_in()) {
     ApiError e{0, "not_enrolled", "Not signed in.", 0};
     done(&e, {});
@@ -892,6 +914,7 @@ void Engine::ListDevices(std::function<void(const ApiError*, std::vector<DeviceV
       v.enrolled_via = d.enrolled_via;
       out.push_back(std::move(v));
     }
+    MarkOldCopies(out, env_->NowMs());
     done(nullptr, std::move(out));
   });
 }
@@ -911,6 +934,15 @@ void Engine::RemoveDevice(const std::string& device_id, std::function<void(const
 }
 
 void Engine::SignOut(std::function<void(const ApiError*)> done) {
+  if (keys_locked_) {
+    // The keys can't be read, so the server can't be told (requests are signed with them). Signed
+    // out here; the old enrollment is removed from the account after the next sign-in.
+    RememberPreviousDevice();
+    WipeLocal(false);
+    ApiError e{0, "keys_locked", "the sync keys could not be read; it is removed after the next sign-in", 0};
+    done(&e);
+    return;
+  }
   if (!signed_in()) {
     done(nullptr);
     return;
@@ -918,9 +950,12 @@ void Engine::SignOut(std::function<void(const ApiError*)> done) {
   leaving_ = true;  // The server ends our own stream with "revoked": not a removal.
   api_.Call("DELETE", "/v1/devices/self", nullptr, true, [this, done](const ApiError* err, const Bytes&) {
     leaving_ = false;
-    // Local keys go regardless: a device that could not tell the server stays listed there until
-    // another device removes it.
-    if (signed_in()) WipeLocal(false);
+    // Local keys go regardless. A device that could not tell the server stays listed there until
+    // another device removes it, or this one signs in to the account again (RemovePreviousDevice).
+    if (signed_in()) {
+      if (err && err->status != 404) RememberPreviousDevice();
+      WipeLocal(false);
+    }
     done(err);
   });
 }
@@ -1077,7 +1112,7 @@ bool Engine::ConfirmPairing(std::string* why) {
 }
 
 bool Engine::JoinPairing(const std::string& server, const std::string& code, std::string* why) {
-  if (signed_in()) {
+  if (signed_in() || keys_locked_) {
     *why = "Sign out first.";
     return false;
   }

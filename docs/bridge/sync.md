@@ -16,7 +16,7 @@ Passwords and recovery keys pass through these commands and are wiped after use;
 | Command | Args | Reply | Notes |
 |---|---|---|---|
 | `sync.status` | `{}` | `SyncStatus` | |
-| `sync.syncNow` | `{}` | `SyncStatus` | checks the key bundle, then syncs every active collection |
+| `sync.syncNow` | `{}` | `SyncStatus` | checks the key bundle, then syncs every active collection. While `keysLocked` it first reads the keys from the OS keystore again (the "Try again" button): readable -> signed in as before; still refused -> unchanged; definitely missing -> signed out |
 | `sync.setServer` | `{url: string ≤ 512}` | `SyncStatus`; 400 bad URL or signed in | the server for the next sign-in / registration |
 | `sync.register` | `{server, username ≤ 64, password, password2}` | `SyncStatus` (flow `register`) | 7.0: Argon2id twice (`deriving`), then `recovery_kit` |
 | `sync.signIn` | `{server, username ≤ 64, password, defaultProfile?: "" \| "new" \| "none"}` | `SyncStatus` (flow `signin`) | 7.5; `defaultProfile`: the local Default profile joins the account's first profile (`""`), becomes a new account profile, or is not synced |
@@ -31,8 +31,8 @@ Passwords and recovery keys pass through these commands and are wiped after use;
 | `sync.cancelFlow` | `{}` | `SyncStatus` | also cancels a pairing on the server |
 | `sync.dismissFlow` | `{}` | `SyncStatus` | closes a `done` / `error` flow |
 | `sync.deleteAccount` | `{password}` | `SyncStatus` (flow `delete`) | 7.7; signs this device out afterwards |
-| `sync.signOut` | `{}` | `{ok: true, serverError: string}` | revokes this device on the server and deletes its keys; `serverError` set if the server could not be told (signed out locally anyway) |
-| `sync.devices` | `{}` | `{devices: Device[]}`; 502/503 server errors | |
+| `sync.signOut` | `{}` | `{ok: true, serverError: string}` | revokes this device on the server and deletes its keys; `serverError` set if the server could not be told (signed out locally anyway; also while `keysLocked`, when requests can't be signed). Then the old enrollment is removed from the account automatically after the next sign-in to the same account |
+| `sync.devices` | `{}` | `{devices: Device[]}`; 502/503 server errors; 503 while `keysLocked` | |
 | `sync.removeDevice` | `{id ≤ 64}` | `{ok: true}`; 409/503 | removing this device = sign out |
 | `sync.setProfileSync` | `{dir ≤ 128, enabled: bool, types: string[]}` | `SyncStatus`; 404 unknown profile; 409 cannot link | `enabled` links the profile to a new account profile (or unlinks it: nothing is deleted); `types` ⊆ bookmarks, history, tabs, settings, passwords |
 | `sync.diagnostics` | `{}` | `Diagnostics` | the short summary (e2e scripts) |
@@ -69,6 +69,8 @@ type SyncStatus = {
   meteredMode: 'all' | 'except_history' | 'none';   // default 'except_history'
   onMetered: boolean;         // the OS reports a metered network now
   deferred: string[];         // wire collections waiting for an unmetered network
+  keysLocked: boolean;        // enrolled, but the OS keystore refused the sync keys (state 'error', message "Veyra couldn't
+                              // unlock its sync keys ... Try again"): nothing syncs, nothing was deleted (KNOWN_GAPS #16)
   flow: {
     kind: '' | 'register' | 'signin' | 'recover' | 'change_password' | 'pair_show' | 'pair_join' | 'delete' | 'signout' | 'rotate';
     step: '' | 'working' | 'deriving' | 'recovery_kit' | 'new_password' | 'show_code' | 'compare' | 'waiting' | 'done' | 'error';
@@ -83,7 +85,10 @@ type SyncStatus = {
               enabled: boolean; types: string[]; syncId: string }[];   // syncId '' = not linked
 };
 type Device = { id: string; name: string; platform: string; created: number; lastSeen: number;
-                current: boolean; revoked: boolean; verified: boolean; enrolledVia: string };
+                current: boolean; revoked: boolean; verified: boolean; enrolledVia: string;
+                // an old copy of the device with this ID (same name and platform, last active before that one was
+                // added and idle for over a day; sync::MarkOldCopies), else '': Settings labels it "old copy", synctabs never lists it
+                replacedBy: string };
 type Diagnostics = { collections: { name: string; lastSeq: number; maxSeenSeq: number; records: number;
                                     pending: number; fullResync: boolean; lastSync: number }[];
                      log: { time: number; kind: string; collection: string; message: string }[] };

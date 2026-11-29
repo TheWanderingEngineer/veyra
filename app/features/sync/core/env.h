@@ -17,6 +17,8 @@
 #include <utility>
 #include <vector>
 
+#include "app/services/crypto/crypto.h"
+
 namespace veyra::sync {
 
 using Bytes = std::vector<uint8_t>;
@@ -87,9 +89,11 @@ class Env {
   // Runs |work| on a background thread, then |reply| on the main sequence.
   virtual void RunInBackground(std::function<void()> work, std::function<void()> reply) = 0;
 
-  // OS keystore (app/services/crypto/crypto.h in the browser).
+  // OS keystore (app/services/crypto/crypto.h in the browser). KeyRead tells "no such item"
+  // (kNotFound) from "could not read it now" (kError: access refused, keychain locked, ...); callers
+  // never wipe, regenerate or sign out on kError.
   virtual bool KeyPut(std::string_view name, const Bytes& secret) = 0;
-  virtual std::optional<Bytes> KeyGet(std::string_view name) = 0;
+  virtual veyra::crypto::KeystoreItem KeyRead(std::string_view name) = 0;
   virtual bool KeyDelete(std::string_view name) = 0;
 
   // This device's platform name for the server ("windows-x64", "macos-arm64").
