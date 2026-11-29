@@ -103,5 +103,17 @@ void PostKeysToOwnWindow(CefWindowHandle window, const std::string& text, uint32
 // Where key events go now (active app, key window, the first responder's
 // class and its ancestors), for the test log.
 std::string DescribeKeyFocusForTest(CefWindowHandle window);
+// A right click (press and release, as a real mouse sends it) at
+// |client_px|; no activation, so the user's front app keeps the focus.
+void PostRightClickToOwnWindow(CefWindowHandle window, const CefPoint& client_px);
+// While on, every pop-up menu this application shows (NSMenu tracking: a
+// page's context menu) is recorded and closed again after |close_after_ms|.
+void WatchMenusForTest(bool on, int close_after_ms = 400);
+// The item titles ("|"-separated, "-" for a separator) of the menus shown
+// since the last call, one line per menu; cleared by the call.
+std::string TakeShownMenusForTest();
+// The next menu shown runs its item titled |title| (as a click on it would)
+// instead of only closing; empty: none.
+void PickMenuItemForTest(const std::string& title);
 
 }  // namespace veyra::platform
