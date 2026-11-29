@@ -183,6 +183,22 @@ open -n out/mac-arm64-dev/app/Release/Veyra.app --args \
     back. Before the fix 15 of 17 checks failed (everything but Cmd+L/Cmd+T focusing the field and the tab count);
     after it 17 of 17 pass. If macOS refuses to activate Veyra (another app frontmost), the posted events still
     arrive but the key-window check is reported as skipped.
+- Context menus in pages (2026-11-29): a right click reached the page and CEF showed its menu, but Alloy-style
+  tabs get CEF's own default menu (Back, Forward, Print, View Page Source, the same on links and videos), and
+  `page_basics::AdjustContextMenu` only edits Chromium's menu of Chrome-style tabs. `VeyraWindow::OnBeforeContextMenu`
+  now builds the menu for Alloy-style browsers (`app/core/alloy_menu.h`): links (Open Link in New Tab / New Window /
+  Private Window / Profile, Save Link As, Copy Link Address), images and videos with an http(s) source, selected text
+  (Copy, Search), the page (Back, Forward, Reload, Print, View Page Source) and Inspect. `--veyra-mac-input-test=menu`
+  (`MODE=menu tests/window/mac_input_e2e_mac.sh`, ~15 s, opened in the background, never activated) posts right
+  clicks to the window and records both the model and the NSMenu AppKit really showed; before the fix the page menu
+  had no Reload and the link menu no link items, after it all checks pass, including "Open Link in New Tab" picked
+  from the real menu.
+- Graphics (2026-11-29): Veyra's `--disable-features=SkiaGraphite` (a Windows start-up optimisation) left macOS with
+  no hardware GPU at all: Chromium 158 has no Ganesh path on the Mac, so the browser never started a hardware GPU
+  process (chrome://gpu: `gl=disabled`, "GPU access is disabled due to frequent crashes", WebGL off, software
+  compositing and video decoding). The switch is now Windows-only (`app/core/veyra_app.cc`); chrome://gpu shows
+  `gl=egl-angle,angle=metal`, WebGL and hardware compositing on. This is why the new tab's animated backgrounds
+  showed only their dark poster and why video was choppy in 0.2.3.
 - Sidebar menus close on outside presses (`WatchOutsidePresses`: a mouse-down monitor while a menu is open; page,
   strip, traffic lights and other windows count, the palette and extension popups do not), on deactivation and when
   the window moves: `--veyra-sidebarnav-test=setup|verify` exit 0 (history menus, press-and-hold, Esc, dismissal

@@ -178,6 +178,78 @@ void PostKeysToOwnWindow(CefWindowHandle window, const std::string& text, uint32
   }
 }
 
+void PostRightClickToOwnWindow(CefWindowHandle window, const CefPoint& client_px) {
+  NSWindow* w = WindowOf(window);
+  if (!w) return;
+  const NSPoint loc = WindowPoint(w, client_px);
+  const NSTimeInterval now = [NSProcessInfo processInfo].systemUptime;
+  for (NSEventType type : {NSEventTypeRightMouseDown, NSEventTypeRightMouseUp}) {
+    NSEvent* e = [NSEvent mouseEventWithType:type
+                                    location:loc
+                               modifierFlags:0
+                                   timestamp:now
+                                windowNumber:w.windowNumber
+                                     context:nil
+                                 eventNumber:0
+                                  clickCount:1
+                                    pressure:type == NSEventTypeRightMouseDown ? 1.0f : 0.0f];
+    if (e) [NSApp postEvent:e atStart:NO];
+  }
+}
+
+namespace {
+id __strong g_menu_observer = nil;
+NSMutableString* __strong g_shown_menus = nil;
+NSString* __strong g_pick_title = nil;
+}  // namespace
+
+void PickMenuItemForTest(const std::string& title) {
+  g_pick_title = title.empty() ? nil : [NSString stringWithUTF8String:title.c_str()];
+}
+
+void WatchMenusForTest(bool on, int close_after_ms) {
+  NSNotificationCenter* center = [NSNotificationCenter defaultCenter];
+  if (g_menu_observer) {
+    [center removeObserver:g_menu_observer];
+    g_menu_observer = nil;
+  }
+  if (!on) return;
+  if (!g_shown_menus) g_shown_menus = [NSMutableString string];
+  g_menu_observer = [center addObserverForName:NSMenuDidBeginTrackingNotification
+                                        object:nil
+                                         queue:nil
+                                    usingBlock:^(NSNotification* note) {
+                                      NSMenu* menu = note.object;
+                                      if (![menu isKindOfClass:[NSMenu class]] || menu == NSApp.mainMenu) return;
+                                      NSMutableArray<NSString*>* titles = [NSMutableArray array];
+                                      for (NSMenuItem* item in menu.itemArray) {
+                                        if (item.hidden) continue;
+                                        [titles addObject:item.separatorItem ? @"-" : (item.title ?: @"")];
+                                      }
+                                      [g_shown_menus appendFormat:@"%@\n", [titles componentsJoinedByString:@"|"]];
+                                      // The menu runs its own tracking loop; the main queue is
+                                      // still served there (common run loop modes).
+                                      NSMenu* __weak weak = menu;
+                                      NSString* pick = g_pick_title;
+                                      g_pick_title = nil;
+                                      dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
+                                                                   static_cast<int64_t>(close_after_ms) * NSEC_PER_MSEC),
+                                                     dispatch_get_main_queue(), ^{
+                                                       NSMenu* m = weak;
+                                                       const NSInteger index = pick ? [m indexOfItemWithTitle:pick] : -1;
+                                                       if (index >= 0) [m performActionForItemAtIndex:index];
+                                                       [m cancelTrackingWithoutAnimation];
+                                                     });
+                                    }];
+}
+
+std::string TakeShownMenusForTest() {
+  if (!g_shown_menus) return {};
+  std::string out = g_shown_menus.UTF8String ?: "";
+  [g_shown_menus setString:@""];
+  return out;
+}
+
 std::string DescribeKeyFocusForTest(CefWindowHandle window) {
   NSWindow* w = WindowOf(window);
   if (!w) return "no-window";
