@@ -160,10 +160,12 @@ veyra::crypto::KeystoreStatus Engine::LoadKeys(int* os_error) {
   veyra::crypto::Wipe(vault_);
   veyra::crypto::Wipe(pending_recovery_key_);
   box_pub_.clear();
-  // Every item is read (an error on any of them means "the keystore refuses us now": the items
-  // that did read are dropped again, nothing is deleted).
+  // An error on any item means "the keystore refuses us now": the rest is not asked for (on macOS
+  // each refused item can be one more Keychain prompt), what did read is dropped again, nothing is
+  // deleted.
   bool error = false;
   auto read = [&](const char* name) {
+    if (error) return KeystoreItem{};
     KeystoreItem item = env_->KeyRead(name);
     if (item.error()) {
       error = true;
