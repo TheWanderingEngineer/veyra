@@ -1,7 +1,8 @@
 // Test pages for tests/basics/basics_e2e.ps1 (page basics: context menus CTX-001/CTX-002, drag and drop
 // DND-001/DND-002, JavaScript dialogs UI-032, web notifications UI-030). Listens on 127.0.0.1 only (nothing is
 // reachable from the network, no firewall prompt). Writes the port to <portfile>; stops on SIGTERM/SIGINT or when
-// <portfile>.stop exists. GET only; every page is generated here (no files are served).
+// <portfile>.stop exists. GET only, except PUT /video.webm (the test's own recorded video, see MAKE_VIDEO); every
+// page is generated here (no files are served).
 //
 // usage: node basics_server.js <portfile>
 'use strict';
@@ -27,12 +28,41 @@ const page = (title, body, script = '', style = '') =>
 
 // Every element of the menu page sits at a fixed CSS position, so the test can right-click it by coordinates:
 // link (20,10)-(220,50), image (20,80)-(84,144), text (20,170)-(420,200), textarea (20,230)-(420,290),
-// plain page area around (700,500).
+// a thumbnail (a link around an image, like a video tile) (20,320)-(84,384), a video with controls
+// (20,410)-(180,500), a link around a video (220,410)-(380,500), plain page area around (700,500).
 const MENU_STYLE =
   '#link{position:absolute;left:20px;top:10px;width:200px;height:40px;line-height:40px;display:block}' +
   '#img{position:absolute;left:20px;top:80px;width:64px;height:64px}' +
   '#text{position:absolute;left:20px;top:170px;width:400px;height:30px;margin:0}' +
-  '#area{position:absolute;left:20px;top:230px;width:400px;height:60px;font:16px system-ui}';
+  '#area{position:absolute;left:20px;top:230px;width:400px;height:60px;font:16px system-ui}' +
+  '#thumb{position:absolute;left:20px;top:320px;width:64px;height:64px;display:block}' +
+  '#thumb img{width:64px;height:64px;display:block}' +
+  '#video{position:absolute;left:20px;top:410px;width:160px;height:90px;background:#000}' +
+  '#vlink{position:absolute;left:220px;top:410px;width:160px;height:90px;display:block}' +
+  '#vlink video{width:160px;height:90px;display:block;background:#000}';
+
+// CTX-001 videos: the test records a short real video once (/make-video: a canvas through MediaRecorder, WebM) and
+// stores it here with PUT /video.webm (127.0.0.1 only, at most 4 MB, kept in memory), so the menu page has a
+// <video> with a video track and an http(s) address, which "Open / Save / Copy video address" need (Chromium keeps
+// them disabled for MediaSource and blob: videos, e.g. YouTube's).
+let VIDEO = null;
+const MAKE_VIDEO = `
+  (async () => {
+    try {
+      const c = document.createElement('canvas'); c.width = 160; c.height = 90; document.body.append(c);
+      const g = c.getContext('2d'); let n = 0;
+      const draw = () => { g.fillStyle = 'hsl(' + (n++ * 9 % 360) + ' 70% 50%)'; g.fillRect(0, 0, 160, 90); };
+      draw(); const timer = setInterval(draw, 40);
+      const types = ['video/webm;codecs=vp8', 'video/webm;codecs=vp9', 'video/webm'];
+      const rec = new MediaRecorder(c.captureStream(25), { mimeType: types.find((t) => MediaRecorder.isTypeSupported(t)) });
+      const parts = []; rec.ondataavailable = (e) => parts.push(e.data);
+      const done = new Promise((r) => (rec.onstop = r));
+      rec.start(); await new Promise((r) => setTimeout(r, 1500)); rec.stop(); await done; clearInterval(timer);
+      const blob = new Blob(parts, { type: 'video/webm' });
+      const res = await fetch('/video.webm', { method: 'PUT', body: blob });
+      document.title = res.ok ? 'VIDEO READY ' + blob.size : 'VIDEO FAILED ' + res.status;
+    } catch (e) { document.title = 'VIDEO FAILED ' + e; }
+  })();`;
 
 function route(path, query) {
   let m;
@@ -44,10 +74,15 @@ function route(path, query) {
         '<a id="link" href="/target/linked">Linked page</a>' +
         '<img id="img" src="/image.png" alt="square">' +
         '<p id="text">veyraselection words</p>' +
-        '<textarea id="area" spellcheck="true">This is a mispeled wrod</textarea>',
+        '<textarea id="area" spellcheck="true">This is a mispeled wrod</textarea>' +
+        '<a id="thumb" href="/target/watch"><img src="/image.png" alt="thumbnail"></a>' +
+        '<video id="video" src="/video.webm" controls muted loop playsinline></video>' +
+        '<a id="vlink" href="/target/videolink"><video src="/video.webm" muted playsinline></video></a>',
         '', MENU_STYLE),
     };
   }
+  if (path === '/make-video') return { body: page('BasicsMakeVideo', '<h1>Recording</h1>', MAKE_VIDEO) };
+  if (path === '/video.webm') return VIDEO ? { type: 'video/webm', body: VIDEO } : null;
   if (path === '/drop') {
     // DND-002: an upload drop zone covering the page. The dropped file's name and first bytes end up in
     // window.__dropped (read by the test through DevTools), like an upload form would see them.
@@ -80,6 +115,21 @@ function route(path, query) {
 }
 
 function handler(req, res) {
+  if (req.method === 'PUT' && req.url === '/video.webm') {
+    const parts = [];
+    let size = 0;
+    req.on('data', (d) => {
+      size += d.length;
+      if (size > 4 * 1024 * 1024) req.destroy();
+      else parts.push(d);
+    });
+    req.on('end', () => {
+      VIDEO = Buffer.concat(parts);
+      res.writeHead(204);
+      res.end();
+    });
+    return;
+  }
   let r = null;
   try {
     const u = new URL(req.url, 'http://127.0.0.1');

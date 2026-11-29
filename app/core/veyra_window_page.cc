@@ -106,7 +106,8 @@ class CefMenu : public MenuModel {
 };
 
 #if VEYRA_TEST_HOOKS
-// "id|label|flags" lines of |model| (submenus indented), for the test.
+// "id|label|flags" lines of |model| (submenus indented), for the test. Flags:
+// "disabled" and/or " checked" (a ticked check item: Loop, Show controls).
 void DescribeMenu(CefRefPtr<CefMenuModel> model, int depth, std::string* out) {
   for (size_t i = 0; i < model->GetCount(); ++i) {
     out->append(std::string(depth * 2, ' '));
@@ -116,7 +117,8 @@ void DescribeMenu(CefRefPtr<CefMenuModel> model, int depth, std::string* out) {
     }
     out->append(std::to_string(model->GetCommandIdAt(i)) + "|" +
                 model->GetLabelAt(i).ToString() + "|" +
-                (model->IsEnabledAt(i) ? "" : "disabled") + "\n");
+                (model->IsEnabledAt(i) ? "" : "disabled") +
+                (model->GetTypeAt(i) == MENUITEMTYPE_CHECK && model->IsCheckedAt(i) ? " checked" : "") + "\n");
     if (model->GetTypeAt(i) == MENUITEMTYPE_SUBMENU) {
       if (CefRefPtr<CefMenuModel> sub = model->GetSubMenuAt(i)) DescribeMenu(sub, depth + 1, out);
     }

@@ -5,7 +5,7 @@
 | `unit/` | GoogleTest unit tests (CMake target, run by `ctest`) | `tools/build.ps1`, CI |
 | `security/` | Sandbox / dangerous-switch checks (SEC-001..003), remote-debugging rules (SEC-003, TST-003), no test code in release builds (`check_test_code.ps1`, R16), release hardening flags (BLD-007) | static scan + hardening + test-code check: CI; runtime checks: CI + local |
 | `privacy/` | Offline self-tests with NetLog check `selftest_offline.ps1` (TST-004); idle outbound traffic via NetLog (PRIV-003, partial); private-window disk diff `private_disk_diff.ps1` (INC-001/002, drives `--veyra-private-test`); privacy and security defaults `privacy_e2e.ps1` (PRIV-010/014/015, SEC-021..025, PERM-003/006/007; drives `--veyra-privacy-test`, local node fixture); autoplay policy `autoplay_e2e.ps1` (MED-005; drives `--veyra-autoplay-test`, same fixture) | local / self-hosted runner |
-| `perf/` | Startup milestones (PERF-001/002/003), new tab / tab switch latency (PERF-004/005), memory and CPU vs Chrome and cefsimple incl. the local 20-tab corpus (PERF-010..014) | local / self-hosted runner |
+| `perf/` | Startup milestones (PERF-001/002/003), new tab / tab switch latency (PERF-004/005), memory and CPU vs Chrome and cefsimple incl. the local 20-tab corpus (PERF-010..014), video smoothness (`measure_video.ps1`) | local / self-hosted runner |
 | `shields/` | Shields end-to-end check in a real tab, offline (SHLD-001/004/005/011, PRIV-012/013) | local |
 | `extensions/` | Extension action popups with an unpacked MV3 fixture extension (`fixtures/extensions/popup_size`, loaded with `--load-extension`): size follows the page, placement next to the sidebar button, frame, dismissal, light and dark screenshots (EXT-001/003/009); drives `--veyra-extpopup-test` | local (shows popup windows) |
 | `omnibox/` | Address field keywords, keyword chip, remote suggestions and their privacy rules against a local node fixture engine (OMN-003/004/006/007/009/010, INC-005); drives `--veyra-omnibox-test`. Needs node.js | local |
@@ -472,6 +472,19 @@ Chromium stops producing frames and the timings become "until the user uncovered
 Opens the 20 local corpus pages (`perf/corpus_server.js`: news, video, docs, web apps, search, local dev; generated,
 deterministic, 127.0.0.1) in Veyra and in Chrome (temp profile, `--no-first-run`), waits `-CorpusSec` (600 = the
 procedure's 10 min) and compares total private bytes. `-Scenarios blank` re-measures PERF-002/010/012/014.
+
+### `perf/measure_video.ps1` (video smoothness, PERF-006)
+
+```powershell
+./tests/perf/measure_video.ps1 -ExePath E:\veyra_wt\<name>\app\Release\veyra.exe -Local [-HangTab]   # no network
+./tests/perf/measure_video.ps1 -ExePath <exe> -Url 'https://www.youtube.com/watch?v=<id>' -Quality hd1080 [-Mode fullscreen]
+./tests/perf/measure_video.ps1 -Chrome -Url <same>                                                 # Chrome 158, temp profile
+```
+
+A test build (loopback CDP port) on a fresh, maximized profile, audio muted; after a 10 s warm-up, 20 s of dropped /
+total frames, video frame callbacks, page rAF rate, the sidebar's running animations, decoder, GPU status, CPU per
+process type and the GPU process's GPU-engine use. `-Local` records a 1080p60 video once (Veyra's own MediaRecorder,
+kept in `-VideoFile`) and serves it from 127.0.0.1 (`perf/video_server.js`). Results: docs/PERF_REFERENCE.md.
 
 ### `perf/measure_baseline.ps1`
 

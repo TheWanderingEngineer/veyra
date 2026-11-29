@@ -266,6 +266,54 @@ What was found and changed (`--veyra-perf-markers` now also logs `global_prefs_s
 * **Not changed:** the remaining PERF-004 NTP time is the per-tab renderer process start (one CEF browser per tab).
   A warm spare renderer would close the gap but costs ~15–25 MB at all times; left for a later round.
 
+#### Video playback (2026-11-29, owner report "YouTube is not smooth")
+
+Tool: `tests/perf/measure_video.ps1` (+ `video_cdp.mjs`, `video_server.js`): a fresh test-build profile with the
+loopback CDP port, `--mute-audio`, the window maximized (seeded `window.lastPlacement`); after a 10 s warm-up it
+measures for 20 s `getVideoPlaybackQuality()` (dropped / total), `requestVideoFrameCallback` and `presentedFrames`,
+the page's `requestAnimationFrame` rate, running animations in the sidebar, the decoder (CDP Media domain), GPU
+feature status (`SystemInfo.getInfo`), CPU per process type and the GPU process's GPU-engine use (Windows
+performance counters). `-Chrome` runs Chrome 158 the same way; `-Local` plays a 1080p60 H.264 video recorded once
+by Veyra itself (MediaRecorder, `E:\veyra_wt\video_media\`), served from 127.0.0.1 (no network); `-HangTab` adds a
+background tab that never finishes loading. Display: 1920x1080 at 120 Hz (rAF 120/s).
+
+Live YouTube (`LXb3EKWsInQ`, 60 fps), `win-x64-dev` build of main `d6ff187`, custom CEF:
+
+| Case | Veyra | Chrome 158.0.8127.37 |
+|---|---|---|
+| GPU status | gpu_compositing, rasterization, video_decode enabled (Ganesh, `skia_graphite: disabled_off`) | same, Graphite |
+| 1080p60 forced, 1040x820 window | VP9, **D3D11VideoDecoder** (hardware); 0 / 1200 dropped, 59.9 presented/s | — |
+| auto quality, maximized (YouTube picks 720p60) | 0 / 1199 dropped, 59.9 presented/s | 0 / 1199, 59.9/s |
+| 1080p60, YouTube full screen | 0 / 1201 dropped, 59.8 presented/s | 0 / 1199, 59.8/s |
+| owner's look (Aurora finish, glass 100), 2 background new tab pages with the rain scene | 0 / 1200, 59.9/s; the hidden pages draw nothing (rAF 0/s) | — |
+
+Measured within the first seconds after the start (no warm-up) both browsers show 34–40 decoded frames/s while
+YouTube switches formats; that is YouTube's start-up, not steady playback. **Steady playback on Windows is the same
+as Chrome's**: no Veyra switch disables GPU rasterization, video decode or vsync, the custom CEF (`is_official_build`,
+no DCHECKs, proprietary codecs) decodes VP9 in hardware, Shields adds one 21-rule adopted sheet on YouTube and the
+dark-theme canvas script one 1-rule sheet.
+
+**Found: the sidebar's endless indicators.** A smooth infinite CSS animation in the sidebar (the spinner of a loading
+tab, the ambient player's level bars, the downloads button's arc) makes the sidebar page draw and present a frame at
+every display refresh. Local 1080p60 video, maximized, % of one core over 15–20 s:
+
+| Sidebar | GPU process CPU | renderers CPU | GPU engine use | dropped |
+|---|---|---|---|---|
+| nothing animating | 10.3, 10.4 (8.2–10.9 in-session) | 6.3–7.3 | 10.2 % | 3, 14 / 1200 |
+| ambient playing (4 level bars, smooth) | 22.7, 23.2 (18.8–21.2 in-session) | 12–13 | 10.5 % | 41, 0 / 1200 |
+| a loading tab (smooth spinner) | 21.3, 23.3 (19.4–20.9 in-session) | 11–12 | 10.6 % | 0, 0 / 1200 |
+| level bars `steps(3)` / paused / none | 9.7 / 9.1 / 8.6 | 4.6 / 2.6 / 2.7 | — | 0 |
+| spinner `steps(12)` / `steps(8)` / none | 10.8 / 11.7 / 8.2 | 4.7 / 6.4 / 2.9 | — | 0 |
+
+So an animating sidebar doubles the GPU process's CPU time (its main thread also presents the video) while barely
+changing GPU-engine use; on this 6-core desktop it does not drop frames, on a busier or smaller machine it competes
+with the video. With `steps()` Chromium draws only when the value changes, which costs about as much as no animation.
+**Changed:** the tab spinner (`Favicon.svelte`, 12 steps per turn), the ambient level bars (`ambient.css`,
+`YoutubeSources.svelte`, 5 levels) and the downloads arc (`DownloadsButton.svelte`, 15 steps) are stepped;
+`ui/tests/sidebar-motion.test.mjs` keeps endless sidebar indicators stepped. The same UI runs on macOS. The macOS
+cause of the report (SkiaGraphite disabled there turned GPU compositing off) was fixed separately (merge `77962e2`).
+Also seen: a new tab page opened as a background tab stays "loading" (spinner) for about a minute.
+
 ### macOS reference (M2 / 8 GB)
 
 | Metric | Budget | Veyra | cefclient | Chrome 158 | Pass? | Date / commit |

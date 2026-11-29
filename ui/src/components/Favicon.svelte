@@ -57,7 +57,10 @@
     border-radius: 50%;
     border: 2px solid color-mix(in oklab, var(--accent) 22%, transparent);
     border-top-color: var(--accent);
-    animation: spin 700ms linear infinite;
+    /* Stepped (PERF-006, see ui/tests/sidebar-motion.test.mjs): a smooth infinite animation makes the sidebar draw
+       a frame at every display refresh (120-144 Hz) for as long as a tab loads, which doubled the GPU process's CPU
+       time next to a playing video (docs/PERF_REFERENCE.md, video playback). 12 steps: about 17 frames a second. */
+    animation: spin 720ms steps(12) infinite;
   }
   @keyframes spin {
     to {
@@ -66,7 +69,7 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .spinner {
-      animation: pulse 1.6s ease-in-out infinite;
+      animation: pulse 1.6s steps(8) infinite;
       border-color: var(--accent);
     }
     @keyframes pulse {

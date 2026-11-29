@@ -1,5 +1,6 @@
 /* The ambient button's level indicator while playing (AMB-013). Part of the lazy control.ts chunk, so it is not in
-   the sidebar's startup CSS. Four bars scale on the compositor (transform only); with reduced motion they stand still. */
+   the sidebar's startup CSS. Four bars scale on the compositor (transform only, in steps); with reduced motion they
+   stand still. */
 .amb-on {
   color: var(--accent);
 }
@@ -24,7 +25,10 @@
   height: 14px;
   border-radius: 1px;
   background: currentColor;
-  animation: amb-eq 1.4s ease-in-out infinite alternate;
+  /* Stepped, not smooth: a smooth infinite animation makes the sidebar draw a frame at every display refresh for as
+     long as the player plays (twice the GPU process's CPU time next to a playing video; docs/PERF_REFERENCE.md).
+     Five levels per bar: about four changes a second each. */
+  animation: amb-eq 1.4s steps(5, jump-none) infinite alternate;
 }
 .amb-eq i:nth-child(1) {
   animation-duration: 1.3s;

@@ -120,6 +120,39 @@ std::shared_ptr<std::vector<Item>> PageMenu() {
                Cmd(IDC_CONTENT_CONTEXT_INSPECTELEMENT, "I&nspect")});
 }
 
+// <video controls> (Chromium 158 RenderViewContextMenu::AppendVideoItems, menu
+// simplification off): loop and controls, the address items, picture in
+// picture, cast and Google's video frame search.
+std::vector<Item> VideoItems() {
+  return {Cmd(IDC_CONTENT_CONTEXT_LOOP, "&Loop"), Cmd(IDC_CONTENT_CONTEXT_CONTROLS, "Show &controls"), Sep(),
+          Cmd(IDC_CONTENT_CONTEXT_OPENAVNEWTAB, "&Open video in new tab"),
+          Cmd(IDC_CONTENT_CONTEXT_SAVEVIDEOFRAMEAS, "Save video frame as..."),
+          Cmd(IDC_CONTENT_CONTEXT_SAVEAVAS, "Sa&ve video as..."),
+          Cmd(IDC_CONTENT_CONTEXT_COPYVIDEOFRAME, "Copy video frame"),
+          Cmd(IDC_CONTENT_CONTEXT_COPYAVLOCATION, "C&opy video address"),
+          Cmd(IDC_CONTENT_CONTEXT_PICTUREINPICTURE, "Picture in picture"),
+          Cmd(IDC_ROUTE_MEDIA, "&Cast..."),
+          Cmd(IDC_CONTENT_CONTEXT_SEARCHLENSFORVIDEOFRAME, "Search video frame with Google Lens")};
+}
+
+std::shared_ptr<std::vector<Item>> VideoMenu() {
+  std::vector<Item> items = VideoItems();
+  items.push_back(Sep());
+  items.push_back(Cmd(IDC_CONTENT_CONTEXT_INSPECTELEMENT, "I&nspect"));
+  return Menu(std::move(items));
+}
+
+// A link around an image (a video thumbnail) or around a video: the link
+// items, a separator, then the media items (RenderViewContextMenu::InitMenu).
+std::shared_ptr<std::vector<Item>> LinkAround(const std::vector<Item>& media) {
+  std::vector<Item> items = *LinkMenu();
+  items.pop_back();  // Inspect comes last.
+  items.insert(items.end(), media.begin(), media.end());
+  items.push_back(Sep());
+  items.push_back(Cmd(IDC_CONTENT_CONTEXT_INSPECTELEMENT, "I&nspect"));
+  return Menu(std::move(items));
+}
+
 ContextMenuInput LinkInput() {
   ContextMenuInput in;
   in.has_link = true;
@@ -200,6 +233,75 @@ TEST(PageBasicsMenu, ImageMenuDropsGoogleImageSearch) {
             (std::vector<int>{IDC_CONTENT_CONTEXT_OPENIMAGENEWTAB, IDC_CONTENT_CONTEXT_SAVEIMAGEAS,
                               IDC_CONTENT_CONTEXT_COPYIMAGE, IDC_CONTENT_CONTEXT_COPYIMAGELOCATION,
                               IDC_CONTENT_CONTEXT_GENERATE_QR_CODE, 0,
+                              IDC_CONTENT_CONTEXT_INSPECTELEMENT}));
+}
+
+TEST(PageBasicsMenu, VideoMenuKeepsVideoItemsDropsGoogleAndCast) {
+  // CTX-001: open / save / copy the video, picture in picture, loop, controls.
+  auto items = VideoMenu();
+  VectorMenu menu(items);
+  AdjustContextMenu(menu, ContextMenuInput{});
+  EXPECT_EQ(Ids(*items),
+            (std::vector<int>{IDC_CONTENT_CONTEXT_LOOP, IDC_CONTENT_CONTEXT_CONTROLS, 0,
+                              IDC_CONTENT_CONTEXT_OPENAVNEWTAB, IDC_CONTENT_CONTEXT_SAVEVIDEOFRAMEAS,
+                              IDC_CONTENT_CONTEXT_SAVEAVAS, IDC_CONTENT_CONTEXT_COPYVIDEOFRAME,
+                              IDC_CONTENT_CONTEXT_COPYAVLOCATION, IDC_CONTENT_CONTEXT_PICTUREINPICTURE, 0,
+                              IDC_CONTENT_CONTEXT_INSPECTELEMENT}));
+}
+
+TEST(PageBasicsMenu, VideoFrameSubmenuLosesGoogleSearchOnly) {
+  // With Chromium's menu simplification the frame items sit in a submenu.
+  auto items = Menu({Cmd(IDC_CONTENT_CONTEXT_PICTUREINPICTURE, "Picture in picture"), Sep(),
+                     Cmd(IDC_CONTENT_CONTEXT_LOOP, "&Loop"), Cmd(IDC_CONTENT_CONTEXT_CONTROLS, "Show &controls"),
+                     Sep(), Cmd(IDC_CONTENT_CONTEXT_OPENAVNEWTAB, "&Open video in new tab"),
+                     Cmd(IDC_CONTENT_CONTEXT_SAVEAVAS, "Sa&ve video as..."),
+                     Cmd(IDC_CONTENT_CONTEXT_COPYAVLOCATION, "C&opy video address"),
+                     Sub(IDC_CONTENT_CONTEXT_VIDEO_FRAME, "Video frame",
+                         {Cmd(IDC_CONTENT_CONTEXT_SAVEVIDEOFRAMEAS, "Save video frame as..."),
+                          Cmd(IDC_CONTENT_CONTEXT_COPYVIDEOFRAME, "Copy video frame"),
+                          Cmd(IDC_CONTENT_CONTEXT_SEARCHWEBFORVIDEOFRAME, "Search video frame with Google")})});
+  VectorMenu menu(items);
+  AdjustContextMenu(menu, ContextMenuInput{});
+  ASSERT_EQ(items->size(), 9u);
+  ASSERT_TRUE(items->back().sub);
+  EXPECT_EQ(Ids(*items->back().sub),
+            (std::vector<int>{IDC_CONTENT_CONTEXT_SAVEVIDEOFRAMEAS, IDC_CONTENT_CONTEXT_COPYVIDEOFRAME}));
+}
+
+TEST(PageBasicsMenu, ThumbnailMenuHasLinkAndImageItems) {
+  // A video tile (YouTube thumbnail): a link around an image.
+  std::vector<Item> image = *ImageMenu();
+  image.resize(6);  // Without "Inspect".
+  auto items = LinkAround(image);
+  VectorMenu menu(items);
+  ContextMenuInput in = LinkInput();
+  in.profiles = {{2, "Work"}};
+  in.feature_menu_label = "Send link to device";
+  in.feature_menu_items = {"Laptop"};
+  AdjustContextMenu(menu, in);
+  EXPECT_EQ(Ids(*items),
+            (std::vector<int>{IDC_CONTENT_CONTEXT_OPENLINKNEWTAB, IDC_CONTENT_CONTEXT_OPENLINKNEWWINDOW,
+                              IDC_CONTENT_CONTEXT_OPENLINKOFFTHERECORD, kCmdOpenLinkInProfile, kCmdFeatureMenu, 0,
+                              IDC_CONTENT_CONTEXT_SAVELINKAS, IDC_CONTENT_CONTEXT_COPYLINKLOCATION, 0,
+                              IDC_CONTENT_CONTEXT_OPENIMAGENEWTAB, IDC_CONTENT_CONTEXT_SAVEIMAGEAS,
+                              IDC_CONTENT_CONTEXT_COPYIMAGE, IDC_CONTENT_CONTEXT_COPYIMAGELOCATION,
+                              IDC_CONTENT_CONTEXT_GENERATE_QR_CODE, 0, IDC_CONTENT_CONTEXT_INSPECTELEMENT}));
+  EXPECT_EQ((*items)[2].label, "Open link in &private window");
+}
+
+TEST(PageBasicsMenu, LinkAroundVideoHasLinkAndVideoItems) {
+  auto items = LinkAround(VideoItems());
+  VectorMenu menu(items);
+  ContextMenuInput in = LinkInput();
+  in.is_private = true;  // INC-001: no "private window" item there.
+  AdjustContextMenu(menu, in);
+  EXPECT_EQ(Ids(*items),
+            (std::vector<int>{IDC_CONTENT_CONTEXT_OPENLINKNEWTAB, IDC_CONTENT_CONTEXT_OPENLINKNEWWINDOW, 0,
+                              IDC_CONTENT_CONTEXT_SAVELINKAS, IDC_CONTENT_CONTEXT_COPYLINKLOCATION, 0,
+                              IDC_CONTENT_CONTEXT_LOOP, IDC_CONTENT_CONTEXT_CONTROLS, 0,
+                              IDC_CONTENT_CONTEXT_OPENAVNEWTAB, IDC_CONTENT_CONTEXT_SAVEVIDEOFRAMEAS,
+                              IDC_CONTENT_CONTEXT_SAVEAVAS, IDC_CONTENT_CONTEXT_COPYVIDEOFRAME,
+                              IDC_CONTENT_CONTEXT_COPYAVLOCATION, IDC_CONTENT_CONTEXT_PICTUREINPICTURE, 0,
                               IDC_CONTENT_CONTEXT_INSPECTELEMENT}));
 }
 

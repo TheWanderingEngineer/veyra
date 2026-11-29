@@ -303,7 +303,7 @@
     height: 10px;
     background: #fff;
     transform-origin: bottom;
-    animation: yt-eq 1.2s ease-in-out infinite alternate;
+    animation: yt-eq 1.2s steps(5, jump-none) infinite alternate; /* Stepped: see ambient.css. */
   }
   .eq i:nth-child(2) {
     animation-duration: 0.9s;
