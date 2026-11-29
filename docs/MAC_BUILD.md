@@ -198,7 +198,18 @@ open -n out/mac-arm64-dev/app/Release/Veyra.app --args \
   process (chrome://gpu: `gl=disabled`, "GPU access is disabled due to frequent crashes", WebGL off, software
   compositing and video decoding). The switch is now Windows-only (`app/core/veyra_app.cc`); chrome://gpu shows
   `gl=egl-angle,angle=metal`, WebGL and hardware compositing on. This is why the new tab's animated backgrounds
-  showed only their dark poster and why video was choppy in 0.2.3.
+  showed only their dark poster and why video was choppy in 0.2.3. Measured 2026-11-29 on the M2 (live YouTube,
+  Big Buck Bunny 60 fps, muted, 20 s, idle Mac; "before" = the same build with `--disable-features=SkiaGraphite`):
+
+  | Quality | Codec YouTube picked | Before: dropped / rVFC / rAF | After: dropped / rVFC / rAF | After: decoder |
+  |---|---|---|---|---|
+  | 1080p60 | AV1 | 68.9 % / 19.3 / 19.4 fps | 0 % / 58.7 / 60 fps | Dav1d (software; the M2 has no AV1 hardware) |
+  | 1440p60 | VP9 | 69.3 % / 18.5 / 18.6 fps | 0.1 % / 56.9 / 59.9 fps | VideoToolbox (hardware) |
+  | 2160p60 | VP9 | 75.9 % / 12.9 / 13.4 fps | 0 % / 59.3 / 60 fps | VideoToolbox (hardware) |
+
+  `navigator.mediaCapabilities.decodingInfo` (60 fps, 1080p-2160p) after the fix: VP9 supported, smooth and power
+  efficient; AV1 supported and smooth but not power efficient (as Chrome reports on an M2); H.264 unsupported (stock
+  CEF, no proprietary codecs). YouTube still picks AV1 up to 1080p, which plays without drops but decodes on the CPU.
 - Sidebar menus close on outside presses (`WatchOutsidePresses`: a mouse-down monitor while a menu is open; page,
   strip, traffic lights and other windows count, the palette and extension popups do not), on deactivation and when
   the window moves: `--veyra-sidebarnav-test=setup|verify` exit 0 (history menus, press-and-hold, Esc, dismissal
