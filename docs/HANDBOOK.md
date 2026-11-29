@@ -75,6 +75,7 @@ updates · 6 Veyra Sync · 7 Passwords · 8 macOS specifics · 9 How we work · 
 | Presets | `mac-arm64-dev` (test hooks), `mac-arm64-release`; `cmake --build --preset <p> -j8` (owner allows full CPU when the Mac is free) |
 | Owner's Veyra | `/Applications/Veyra.app` (installed by Claude), profile `~/Library/Application Support/Veyra`. `.dmg` for others: `~/Desktop/Veyra-<version>-macOS.dmg` |
 | Release clone | `~/veyra-release` (used by ship.ps1 over ssh), outputs `~/VeyraBuilds.noindex/veyra-release-out` |
+| Signing | `~/veyra-signing` (mode 700): Veyra's self-signed code signing certificate `key.pem`/`cert.pem` (SHA-1 0350…CC61, valid to 2036) and `tools/bin/rcodesign` (apple-codesign 0.29.0, built with `cargo install --locked`). Used by `tools/release/mac_sign.sh` for releases; no keychain involved, no dialog. Keep it: a new certificate costs the owner one more Keychain question after the next update |
 | Updates | `~/Library/Application Support/Veyra/Updates` (staged/previous bundles, `install.state`, `updater.log`) |
 | Test runs | always `--veyra-user-data-dir=/tmp/<new> --use-mock-keychain --veyra-test-file-keystore` (no login-keychain items, no prompts) |
 
@@ -105,7 +106,9 @@ there (no LAN, no internet). Plan: move both to a rented VPS with HTTPS when fri
   `HistoryStore.SuggestIsFastOnLargeHistory` are timing tests that can fail on a busy machine; rerun.
 - **End-to-end** (need a dev build; open windows; temp profiles; see `tests/README.md`):
   - sync: `tests/sync/sync_e2e.ps1 -ExePath <exe> -Server http://100.74.232.97:8788/` (60 checks; creates and
-    deletes a `veyratest-*` account), `sync_tabs_e2e.ps1` (tabs from other devices + send tab), `sync_rotation_e2e.ps1`.
+    deletes a `veyratest-*` account), `sync_tabs_e2e.ps1` (tabs from other devices + send tab), `sync_rotation_e2e.ps1`,
+    `sync_keystore_e2e.ps1` / Mac `sync_keystore_e2e_mac.sh <server>` (refused keystore keeps the enrollment + "Try again"; lost keys remove the old enrollment
+    after sign-in; test switch `--veyra-keystore-locked-test` + `<user data>/keystore-locked.test`).
     Wait ~70 s between sync scripts (server rate limit on anonymous requests). Throwaway servers:
     `docker run --rm -d --name veyra-sync-test-<x> -p 100.74.232.97:<port>:8788 veyra-sync:0.2.1 …` on the mini PC.
   - passwords: `tests/passwords/passwords_e2e.ps1 -ExePath <exe>` (73 checks), Mac `passwords_e2e_mac.sh`.
@@ -143,14 +146,15 @@ there (no LAN, no internet). Plan: move both to a rented VPS with HTTPS when fri
    had no default feed: enter `http://100.74.232.97:8787/` in Settings → Updates once.
    Mac: the same, then the helper `veyra-updater` swaps `/Applications/Veyra.app` (atomic swap), keeps the old
    bundle and rolls back after 3 starts without a health mark (log `~/Library/Application Support/Veyra/Updates/updater.log`).
-6. **Mac**: updates itself from **0.2.3** on (Veyra's own updater, ADR-0004). 0.2.3 must be installed by hand once:
+6. **Mac**: updates itself from **0.2.3** on (Veyra's own updater, ADR-0004; 0.2.3 was installed by hand on 2026-11-28). If a manual install is ever needed again:
    on the Mac (only if `pgrep -x Veyra` is empty) `ditto …/Veyra.app /Applications/Veyra.app.new && rm -rf /Applications/Veyra.app && mv /Applications/Veyra.app.new /Applications/Veyra.app`,
-   then `lsregister -f -R -trusted /Applications/Veyra.app`. macOS may ask for the keychain password once after each
-   update (ad-hoc signature changes; a stable Developer ID is an owner decision).
+   then `lsregister -f -R -trusted /Applications/Veyra.app`. Releases from 0.2.4 on carry a stable self-signed
+   signature (`tools/release/mac_sign.sh`), so the Keychain keeps trusting updates; the first update after 0.2.3 may
+   ask for the keychain password once.
 
 Versions: 0.1.0 (first install, 2026-11-25) · 0.1.1 (prepared, never shipped; folded into 0.2.0) · 0.2.0 (sync,
-passwords, round-10 follow-ups) · **0.2.1** (two-step sign-ins, last tab closes window, Mac input fix) — shipped
-2026-11-26.
+passwords, round-10 follow-ups) · 0.2.1 (two-step sign-ins, last tab closes window, Mac input fix; 2026-11-26) · 0.2.2 (crash fix, collapsed rail, synced tabs in the sidebar; 2026-11-26) · **0.2.3** (Veyra Vault + Stash, Mac auto-updates, background tabs, dark-theme canvas) — shipped
+2026-11-28 for Windows and Mac; server veyra-sync 0.3.0.
 
 Giving Veyra to someone: Windows `veyra-setup-<v>.exe` (SmartScreen: More info → Run anyway; no code-signing
 certificate); Mac `.dmg` (not notarized: right-click → Open, or `xattr -dr com.apple.quarantine /Applications/Veyra.app`).
@@ -216,8 +220,8 @@ autocomplete/address autofill are switched off (`app/core/profile_hub.cc`). Sync
   explicitly (`--veyra-mac-input-test` guards this; it replaces a private Chromium method — recheck after CEF updates).
 - Closing the last window quits (setting "Keep Veyra running when its last window closes", off by default).
 - Missing on Mac: Chrome-style tabs (permission prompts, find bar, print preview),
-  H.264 codecs (needs a custom CEF build on a bigger Mac), default-browser setting, stable code signature
-  (Keychain prompt after every rebuild until then), notarization.
+  H.264 codecs (needs a custom CEF build on a bigger Mac), default-browser setting, notarization (releases have a
+  stable self-signed signature from 0.2.4; dev rebuilds stay ad-hoc).
 
 ## 9. How we work
 

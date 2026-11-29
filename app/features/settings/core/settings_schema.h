@@ -7,7 +7,8 @@
 // shown read-only; a listed key nobody registered is unknown.
 //
 // Covers: THM-001 (appearance.theme), THM-013 (appearance.finish), GRP-001
-// (appearance.groupTitleSize / .groupTitleWeight), UI-020, TB-004 (bookmarks.showBar). Search engines and their prefs
+// (appearance.groupTitleSize / .groupTitleWeight), UI-020, TB-004 (bookmarks.showBar),
+// TAB-015 (tabs.linkClick). Search engines and their prefs
 // (search.*) belong to the search feature (app/features/search/core/
 // search_engines.h): custom engines make the engine list dynamic, so it is
 // edited through search.* commands, not settings.set.
@@ -41,6 +42,12 @@ inline constexpr std::string_view kGroupTitleWeights[] = {"regular", "semibold",
 // VT-001: the sidebar's "New tab" row stays in view while the tab list
 // scrolls (sticky); false: it scrolls away with the list.
 inline constexpr char kStickyNewTabKey[] = "appearance.stickyNewTab";
+// TAB-015: what a plain click on a link does (app/core/link_open_rules.h):
+// open it in a new tab next to the current one and switch there (default),
+// keep it in the same tab, or a new tab only for links to other sites.
+inline constexpr char kLinkClickKey[] = "tabs.linkClick";
+inline constexpr char kDefaultLinkClick[] = "new-tab";
+inline constexpr std::string_view kLinkClickModes[] = {"new-tab", "same-tab", "other-sites"};
 // Registered by the downloads feature; editable here once it exists.
 inline constexpr char kDownloadsDirectoryKey[] = "downloads.directory";
 inline constexpr char kDownloadsAskWhereKey[] = "downloads.askWhere";

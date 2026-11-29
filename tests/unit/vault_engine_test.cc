@@ -666,6 +666,26 @@ TEST_F(VaultEngineTest, SignOutWipesLocalData) {
   EXPECT_EQ(server_.LiveNodes(), 1u);  // the server keeps the Vault
 }
 
+TEST_F(VaultEngineTest, SyncKeysLockedIsNotASignOut) {
+  Run();
+  Folder(a_, "", "Mine");
+  Run();
+  // Sync can't read its keys from the OS keystore (signed_in false, keys_locked): nothing is wiped.
+  a_.acct->info_.signed_in = false;
+  a_.acct->info_.keys_locked = true;
+  a_.acct->Notify();
+  Run();
+  EXPECT_EQ(a_.eng->Status().state, "error");
+  EXPECT_EQ(Root(a_).size(), 1u);
+  // The keys can be read again: the Vault carries on with its local data.
+  a_.acct->info_.signed_in = true;
+  a_.acct->info_.keys_locked = false;
+  a_.acct->Notify();
+  Run();
+  EXPECT_EQ(a_.eng->Status().state, "ready");
+  EXPECT_EQ(Root(a_).size(), 1u);
+}
+
 TEST_F(VaultEngineTest, CacheStaysUnderItsLimit) {
   Run();
   const std::string src = Temp("src");

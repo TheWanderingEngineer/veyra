@@ -181,7 +181,11 @@ VaultStore::State VaultStore::Unlock(const KeystoreOps& keystore) {
     if (s->Step()) check = s->ColumnText(0);
     if (!s->ok()) return state_ = State::kUnavailable;
   }
-  std::optional<Bytes> key = keystore.get ? keystore.get() : std::nullopt;
+  crypto::KeystoreItem item = keystore.get ? keystore.get() : crypto::KeystoreItem{};
+  // Refused, not missing: the key is still in the keystore. Never make (and store over it) a new one.
+  if (item.error()) return state_ = State::kKeystoreError;
+  std::optional<Bytes> key;
+  if (item.ok()) key = std::move(item.value);
   if (!key || key->size() != 32) {
     if (key) crypto::Wipe(*key);
     if (!check.empty()) return state_ = State::kLocked;

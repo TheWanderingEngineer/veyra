@@ -160,6 +160,41 @@ TEST_F(VaultTransfersTest, KillAndResumeAtEveryStep) {
   }
 }
 
+TEST_F(VaultTransfersTest, RefusedLocalKeyKeepsUnfinishedUploads) {
+  const Bytes data = Random(2 * kChunkSize + 5, 41);
+  const std::string path = dir_ + "/src.bin";
+  Write(path, data);
+  server_.offline_after_ = server_.requests_ + 2;
+  UploadSource s;
+  s.path = path;
+  s.size = data.size();
+  s.mtime_ms = io_.Stat(path).mtime_ms;
+  s.name = "src.bin";
+  tm_->Upload(s, {});
+  env_.RunFor(3000);
+  tm_.reset();
+  ASSERT_EQ(store_->Transfers().size(), 1u);
+  auto key = env_.KeyRead(kLocalKeyName);
+  ASSERT_TRUE(key.ok());
+  // Restart while the OS keystore refuses vault.local: the record stays, no new local key replaces the old one.
+  env_.keystore_locked = true;
+  server_.offline_after_ = -1;
+  Make();
+  env_.RunFor(5000);
+  EXPECT_EQ(store_->Transfers().size(), 1u);
+  EXPECT_TRUE(delegate_.committed.empty());
+  env_.keystore_locked = false;
+  EXPECT_EQ(env_.KeyRead(kLocalKeyName).value, key.value);
+  // Readable again at the next start: the upload resumes and finishes.
+  tm_.reset();
+  Make();
+  env_.RunFor(120000);
+  ASSERT_EQ(delegate_.committed.size(), 1u);
+  const std::string out = dir_ + "/out-refused";
+  ASSERT_EQ(DownloadTo(delegate_.committed[0], out, "src.bin"), TransferState::kDone);
+  EXPECT_EQ(Read(out + "/src.bin"), data);
+}
+
 TEST_F(VaultTransfersTest, LostCommitAnswerIsSafe) {
   const Bytes data = Random(1000, 5);
   Write(dir_ + "/a", data);

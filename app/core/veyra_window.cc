@@ -696,6 +696,14 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
                                       CefRefPtr<VeyraWindow>(this), 0),
                        3000);
   }
+  // Plain link clicks (TAB-015, app/core/linkopen_selftest.cc).
+  if (cl->HasSwitch("veyra-linkopen-test") && !is_private_ && g_window_count == 1) {
+    LOG(WARNING) << "LINKTEST start";
+    CefPostDelayedTask(TID_UI,
+                       base::BindOnce(&VeyraWindow::RunLinkOpenTestStep,
+                                      CefRefPtr<VeyraWindow>(this), 0),
+                       3000);
+  }
   // Latency measurements (app/core/perf_selftest.cc).
   if (cl->HasSwitch("veyra-perf-test") && !is_private_ && g_window_count == 1) {
     LOG(WARNING) << "PERFTEST start";
@@ -1459,6 +1467,7 @@ void VeyraWindow::ActivateTab(int id) {
   const bool changed = active_tab_id_ != id || !target->activated_once;
   target->activated_once = true;
   active_tab_id_ = id;
+  NoteLinkActivation(id);  // TAB-015: another tab forgets the link opener.
   ApplyTabVisibility();
   FocusActiveTab();
   if (changed) {
@@ -1670,6 +1679,15 @@ bool VeyraWindow::OnProcessMessageReceived(
     }
     return true;
   }
+  // TAB-015: a plain click on a link in a tab's top frame
+  // (app/core/link_click_renderer.cc, veyra_window_links.cc).
+  if (message->GetName() == link_open::kLinkClickMessage) {
+    if (VeyraWindow* owner = MovedTabOwner(browser)) {
+      return owner->OnProcessMessageReceived(browser, frame, source_process, message);
+    }
+    if (source_process == PID_RENDERER) OnLinkClickReport(browser, frame, message);
+    return true;
+  }
   // Renderer-side feature code (Feature::OnFrameMessage), tabs only.
   if (source_process == PID_RENDERER && frame &&
       message->GetName().ToString().rfind("veyra.", 0) == 0) {
@@ -1876,6 +1894,7 @@ void VeyraWindow::OnLoadStart(CefRefPtr<CefBrowser> browser,
   tab->typed = false;  // A new document (MEM-002).
   NoteMainFrameLoadStart(tab);  // Favicon of the new page (TAB-004).
   const std::string frame_url = frame->GetURL().ToString();
+  NoteLinkTabLoadStart(tab, frame_url);  // TAB-015: a link tab shows a page.
   tab->url = ErrorPageDisplayUrl(frame_url);
   // Features already saw the failed navigation; the error page that replaces
   // it is not a new visit (UI-040).
@@ -1937,6 +1956,7 @@ void VeyraWindow::OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
         ScheduleExtensionRescan();
       }
     }
+    NoteLinkTabLoading(tab, is_loading);  // TAB-015: a link that was a download.
   }
 }
 
@@ -2004,6 +2024,9 @@ bool VeyraWindow::OnBeforeBrowse(CefRefPtr<CefBrowser> browser,
               is_redirect, &cancel)) {
         return cancel;
       }
+      // TAB-015: a plain link click may open in a new tab instead
+      // (app/core/veyra_window_links.cc).
+      if (MaybeOpenLinkInNewTab(tab, frame, request, user_gesture, is_redirect)) return true;
     }
   }
   // Web content may never load internal pages (SEC-006): only Veyra-initiated
@@ -2041,6 +2064,13 @@ CefRefPtr<CefResourceRequestHandler> VeyraWindow::GetResourceRequestHandler(
   if (CefRefPtr<CefResourceRequestHandler> block =
           BlockForeignInternalLoad(request, is_navigation, request_initiator)) {
     return block;
+  }
+  // TAB-015: a link navigation waiting for the page's click report.
+  if (is_navigation && frame && frame->IsMain()) {
+    if (CefRefPtr<CefResourceRequestHandler> held =
+            TakeLinkCheck(browser, request, resource_request_handler_)) {
+      return held;
+    }
   }
   return resource_request_handler_;
 }

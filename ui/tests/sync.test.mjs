@@ -93,6 +93,9 @@ test('status: old browsers and bad values fall back to safe defaults', () => {
   assert.equal(bad.flow.step, '');
   assert.equal(bad.flow.progress, 1, 'progress is clamped');
   assert.equal(m.parseStatus(status({ epoch: 2.9 })).epoch, 2);
+  assert.equal(m.parseStatus(status()).keysLocked, false);
+  assert.equal(m.parseStatus(status({ state: 'error', keysLocked: true })).keysLocked, true);
+  assert.equal(m.parseStatus(status({ keysLocked: 'yes' })).keysLocked, false);
   assert.equal(m.parseStatus(status({ meteredMode: 'none' })).meteredMode, 'none');
   assert.equal(m.parseStatus(status({ deferred: Array(400).fill('c') })).deferred.length, 300);
   for (const v of [null, [], 'ok', {}, { state: 'happy' }, { state: 7 }]) assert.throws(() => m.parseStatus(v));
@@ -190,9 +193,12 @@ test('devices: validated one by one', () => {
       { name: 'no id' },
       null,
       { id: 'b' },
+      { id: 'c', name: 'Mac', replacedBy: 'x'.repeat(80) },
     ],
   });
-  assert.deepEqual(d.map((x) => x.id), ['a', 'b']);
+  assert.deepEqual(d.map((x) => x.id), ['a', 'b', 'c']);
+  assert.equal(d[1].replacedBy, '');
+  assert.equal(d[2].replacedBy, 'x'.repeat(64));
   assert.equal(d[0].revoked, true);
   assert.equal(d[1].name, 'Unnamed device');
   assert.equal(d[1].verified, false);

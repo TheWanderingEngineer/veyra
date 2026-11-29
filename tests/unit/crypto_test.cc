@@ -6,7 +6,15 @@
 
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <string>
+
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 #include "app/services/util/utf8_path.h"
 #include "tests/gtest/include/gtest/gtest.h"
@@ -155,6 +163,52 @@ TEST(Crypto, KeystoreRoundTripWindows) {
 
   veyra::crypto::SetKeystoreRoot("");
   EXPECT_FALSE(veyra::crypto::KeystorePut("test.item-3", other));
+  std::filesystem::remove_all(dir);
+}
+
+// "No such item" and "could not read it" are different answers (KNOWN_GAPS #16).
+TEST(Crypto, KeystoreReadTellsMissingFromUnreadableWindows) {
+  using veyra::crypto::KeystoreStatus;
+  const auto dir = std::filesystem::temp_directory_path() / "veyra_keystore_read_test";
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir);
+  veyra::crypto::SetKeystoreRoot(veyra::PathToUtf8(dir));
+  // No Keystore folder yet, then no item file: not found.
+  EXPECT_EQ(veyra::crypto::KeystoreRead("test.none").status, KeystoreStatus::kNotFound);
+  const Bytes secret = veyra::crypto::RandomBytes(32);
+  ASSERT_TRUE(veyra::crypto::KeystorePut("test.read-1", secret));
+  EXPECT_EQ(veyra::crypto::KeystoreRead("test.none").status, KeystoreStatus::kNotFound);
+  const veyra::crypto::KeystoreItem ok = veyra::crypto::KeystoreRead("test.read-1");
+  EXPECT_TRUE(ok.ok());
+  EXPECT_EQ(ok.value, secret);
+  // A file that exists but does not decrypt (DPAPI of another name / user / PC): an error, not "missing".
+  std::filesystem::copy_file(dir / "Keystore" / "item-test.read-1.dpapi", dir / "Keystore" / "item-test.read-2.dpapi");
+  const veyra::crypto::KeystoreItem copied = veyra::crypto::KeystoreRead("test.read-2");
+  EXPECT_TRUE(copied.error());
+  EXPECT_NE(copied.os_error, 0);
+  EXPECT_TRUE(copied.value.empty());
+  // An empty (damaged) file: an error too, and it is left in place.
+  { std::ofstream(dir / "Keystore" / "item-test.read-3.dpapi"); }
+  EXPECT_TRUE(veyra::crypto::KeystoreRead("test.read-3").error());
+  EXPECT_TRUE(std::filesystem::exists(dir / "Keystore" / "item-test.read-3.dpapi"));
+  // A file opened by another process without sharing: an error.
+  {
+    HANDLE h = CreateFileW((dir / "Keystore" / "item-test.read-1.dpapi").wstring().c_str(), GENERIC_READ, 0, nullptr,
+                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    ASSERT_NE(h, INVALID_HANDLE_VALUE);
+    EXPECT_TRUE(veyra::crypto::KeystoreRead("test.read-1").error());
+    CloseHandle(h);
+  }
+  EXPECT_TRUE(veyra::crypto::KeystoreRead("test.read-1").ok());
+  // An invalid name can't exist: not found. No root set: the keystore can't answer (error).
+  EXPECT_EQ(veyra::crypto::KeystoreRead("a:b").status, KeystoreStatus::kNotFound);
+  veyra::crypto::SetKeystoreRoot("");
+  EXPECT_TRUE(veyra::crypto::KeystoreRead("test.read-1").error());
+  // KeystoreGet: the value or nothing.
+  veyra::crypto::SetKeystoreRoot(veyra::PathToUtf8(dir));
+  EXPECT_EQ(veyra::crypto::KeystoreGet("test.read-1"), secret);
+  EXPECT_FALSE(veyra::crypto::KeystoreGet("test.read-2").has_value());
+  veyra::crypto::SetKeystoreRoot("");
   std::filesystem::remove_all(dir);
 }
 #endif

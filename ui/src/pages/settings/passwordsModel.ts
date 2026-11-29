@@ -2,7 +2,7 @@
 // (grouping by site, search, health counts). No imports, so tests/passwords.test.mjs loads it as is. Every reply and
 // event is untrusted input: anything malformed throws (whole replies) or is dropped (single list items).
 
-export type VaultState = 'ok' | 'locked' | 'unavailable';
+export type VaultState = 'ok' | 'locked' | 'keystore' | 'unavailable';
 export type Reauth = 'windows' | 'mac' | 'none';
 export type CsvFormat = 'chrome' | 'firefox' | 'bitwarden' | '1password' | 'safari' | 'generic';
 
@@ -71,7 +71,7 @@ const ID = /^[0-9a-f]{32}$/;
 export const isEntryId = (v: unknown): v is string => typeof v === 'string' && ID.test(v);
 
 export function parseStatus(v: unknown): Status {
-  if (!isObj(v) || (v.state !== 'ok' && v.state !== 'locked' && v.state !== 'unavailable')) {
+  if (!isObj(v) || (v.state !== 'ok' && v.state !== 'locked' && v.state !== 'keystore' && v.state !== 'unavailable')) {
     throw new Error('malformed passwords status');
   }
   const len = v.generatorLength;

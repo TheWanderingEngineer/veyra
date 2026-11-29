@@ -59,10 +59,12 @@ progress`.
 Types:
 
 - `EntryId`: 32 lowercase hex characters (the sync natural ID).
-- `Status = {state: 'ok' | 'locked' | 'unavailable', count: number, neverCount: number, offerToSave: boolean,
+- `Status = {state: 'ok' | 'locked' | 'keystore' | 'unavailable', count: number, neverCount: number, offerToSave: boolean,
   generatorLength: number, generatorSymbols: boolean, reauth: 'windows' | 'mac' | 'none', reauthUntilMs: number}`.
   `locked`: passwords.db holds entries but the vault key is missing from the OS keystore (profile copied to
-  another computer or user); nothing can be read. `unavailable`: the database cannot be opened (REL-004).
+  another computer or user); nothing can be read. `keystore`: the OS keystore refused to hand over the vault key
+  (macOS Keychain after an update / Deny / locked; DPAPI failure): nothing is created or replaced, the next start tries
+  again. `unavailable`: the database cannot be opened (REL-004).
 - `Entry = {id: EntryId, origin: string, host: string, username: string, createdMs, modifiedMs, usedMs: number,
   timesUsed: number, hasNotes: boolean, weak: boolean, reused: boolean}` (never the password). `host` is the
   origin's host (port included when not the default); `weak`: a short or common password, or one with low
