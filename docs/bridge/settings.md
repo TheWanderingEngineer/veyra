@@ -97,7 +97,8 @@ Finish parameters, `appearance.<finish>.<param>` (defaults in parentheses; `Fini
   after the pinned tabs for a pinned tab) and switches to it; `same-tab` navigates in place; `other-sites` keeps links
   within the same site (registrable domain; the exact host for IP addresses and localhost) in the tab. Only a plain,
   trusted left click or Enter on a link in the top frame of an http(s) page that navigates the tab (no target, `_self`,
-  `_top`, `_parent`; no `download` attribute), reported by the page's renderer watch and matched with a link
+  `_top`, `_parent`; no `download` attribute), reported by the page's renderer watch at the press (a report that
+  comes after the navigation started holds its request up to 150 ms) and matched with a link
   navigation that has a user gesture, is GET, http(s) and not a redirect; everything else keeps Chromium's behaviour
   (Ctrl/Cmd/Shift/middle clicks, `target=_blank`, forms, script navigations, reloads, back/forward, address bar,
   bookmarks, Veyra's own pages, iframes, fragments, SPA links, `javascript:` / `mailto:`). The new tab loads the URL
