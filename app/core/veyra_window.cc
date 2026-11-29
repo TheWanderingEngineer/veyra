@@ -2065,6 +2065,13 @@ CefRefPtr<CefResourceRequestHandler> VeyraWindow::GetResourceRequestHandler(
           BlockForeignInternalLoad(request, is_navigation, request_initiator)) {
     return block;
   }
+  // TAB-015: a link navigation waiting for the page's click report.
+  if (is_navigation && frame && frame->IsMain()) {
+    if (CefRefPtr<CefResourceRequestHandler> held =
+            TakeLinkCheck(browser, request, resource_request_handler_)) {
+      return held;
+    }
+  }
   return resource_request_handler_;
 }
 

@@ -10,9 +10,10 @@
 // few seconds after any click also has a "user gesture". So the page reports
 // the click itself: a watch in the top frame's main world (app/core/
 // link_click_renderer.cc; native listeners, invisible to the page) sends the
-// URL of a link the user clicked with a plain, trusted left click (or Enter)
+// URL of a link the user presses with a plain, trusted left button (or Enter)
 // when the link would navigate this tab (no target, _self, _top, _parent; no
-// download attribute). The browser takes over a navigation only when it is
+// download attribute), at the press, so the report is in the browser before
+// the navigation starts. The browser takes over a navigation only when it is
 // exactly such a click (Decide below); everything else keeps Chromium's
 // behaviour:
 //   - Ctrl/Shift/Alt/Cmd clicks and middle clicks already open new tabs or

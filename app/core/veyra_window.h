@@ -593,9 +593,18 @@ class VeyraWindow : public CefWindowDelegate,
   // page's <datalist> / autofill popup is shown or fading out does not crash
   // (app/core/popupclose_selftest.cc; "POPUPCLOSETEST" lines).
   void RunPopupCloseTestStep(int step);
-  // --veyra-linkopen-test=<phase>: what a plain link click does (TAB-015,
+  // --veyra-linkopen-test: what a plain link click does (TAB-015,
   // app/core/linkopen_selftest.cc; "LINKTEST" lines).
   void RunLinkOpenTestStep(int step);
+  // TAB-015 (app/core/veyra_window_links.cc): a link navigation that waits
+  // for the page's click report gets |chain| plus a handler that holds its
+  // request (IO thread; null for every other request), and the decision
+  // about the held request (UI thread).
+  static CefRefPtr<CefResourceRequestHandler> TakeLinkCheck(CefRefPtr<CefBrowser> browser,
+                                                            CefRefPtr<CefRequest> request,
+                                                            CefRefPtr<CefResourceRequestHandler> chain);
+  static void ResolveLinkCheck(int tab_id, std::string url, CefRefPtr<CefCallback> callback,
+                               int64_t started_ms);
   // --veyra-extpopup-test: extension popup size, place, look and dismissal
   // (app/core/extension_popup_selftest.cc).
   void RunExtPopupTestStep(int step);

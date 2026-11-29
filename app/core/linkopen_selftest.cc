@@ -17,7 +17,7 @@
 //                   all stay in the opener tab, no new tab;
 //   download link, 204 link   no empty tab is left behind (the tab opened
 //                   for them closes, the opener is active again);
-//   href rewritten by the page's click handler   the new tab gets the new URL;
+//   href rewritten by the page's mousedown handler   the new tab gets the new URL;
 //   double click    one new tab only;
 //   Enter on a focused link   a new tab;
 // then "Open in the same tab": the link navigates in place, Back stays in
@@ -79,6 +79,7 @@ void VeyraWindow::RunLinkOpenTestStep(int step) {
                        delay_ms);
   };
   auto finish = [&t, this]() {
+    for (const std::string& e : link_test_log_) LOG(WARNING) << "LINKTEST log " << e;
     profile_->prefs().Set(settings::kLinkClickKey, std::string(settings::kDefaultLinkClick));
     LOG(WARNING) << "LINKTEST RESULT " << (t.ok ? "PASS" : "FAIL");
     SetBrowserExitCode(t.ok ? 0 : 1);
@@ -138,9 +139,9 @@ void VeyraWindow::RunLinkOpenTestStep(int step) {
     return n;
   };
   // The open tab whose URL ends with |suffix| (0: none).
-  auto tab_with = [this](const std::string& suffix) {
+  auto tab_with = [&t, this](const std::string& suffix) {
     for (const auto& tab : tabs_) {
-      if (!tab->closing && EndsWith(tab->url, suffix)) return tab->id;
+      if (!tab->closing && tab->id != t.opener && EndsWith(tab->url, suffix)) return tab->id;
     }
     return 0;
   };
@@ -262,7 +263,7 @@ void VeyraWindow::RunLinkOpenTestStep(int step) {
       return next(10, 1500);
     case 10:
       stayed("script-navigation-in-place", "Target-script");
-      Check("script-navigation-no-click", logged("no-click|" + base + "/link/target?i=script"));
+      Check("script-navigation-held-then-continued", logged("held-continue|" + base + "/link/target?i=script"));
       load_opener();
       return next(11, 2000);
     case 11:
@@ -293,10 +294,19 @@ void VeyraWindow::RunLinkOpenTestStep(int step) {
       stayed("no-content-link-no-empty-tab", opener_title);
       Check("no-content-link-tab-closed", link_test_empty_closed_ == 2, std::to_string(link_test_empty_closed_));
       prepare();
-      click(10);  // href rewritten in the page's click handler
+      click(10);  // href rewritten in the page's mousedown handler
       return next(17, 1500);
     case 17: {
       const int id = opened_next("rewritten-href-new-tab", "/link/target?i=rewritten", opener_title);
+      if (id) CloseTab(id);
+      return next(117, 800);
+    }
+    case 117:
+      prepare();
+      click(11);  // href rewritten in the page's click handler (the report comes late: held request)
+      return next(118, 1500);
+    case 118: {
+      const int id = opened_next("click-rewritten-href-new-tab", "/link/target?i=clickrewritten", opener_title);
       if (id) CloseTab(id);
       return next(18, 800);
     }

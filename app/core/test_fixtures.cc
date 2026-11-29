@@ -225,15 +225,18 @@ class FixtureHandler : public CefServerHandler {
             "<a href=\"/link/download\">5 download</a>"
             "<div class=r onclick=\"location.href='/link/target?i=script'\">6 script</div>"
             "<a id=spa href=\"/link/target?i=spa\">7 spa</a>"
-            "<a href=\"javascript:document.title='JS-link'\">8 javascript</a>"
+            "<a href=\"javascript:void(document.title='JS-link')\">8 javascript</a>"
             "<a href=\"/link/empty\">9 no content</a>"
             "<a id=rw href=\"/link/target?i=before\">10 rewritten</a>"
+            "<a id=rc href=\"/link/target?i=before2\">11 rewritten on click</a>"
             "<script>document.getElementById('other').href='http://localhost:'+location.port+"
             "'/link/target?i=other';"
             "document.getElementById('spa').addEventListener('click',e=>{e.preventDefault();"
             "history.pushState({},'','/link/target?i=spa-pushed');document.title='SPA';});"
-            "document.getElementById('rw').addEventListener('click',e=>{e.currentTarget.href="
-            "'/link/target?i=rewritten';});</script>";
+            "document.getElementById('rw').addEventListener('mousedown',e=>{e.currentTarget.href="
+            "'/link/target?i=rewritten';});"
+            "document.getElementById('rc').addEventListener('click',e=>{e.currentTarget.href="
+            "'/link/target?i=clickrewritten';});</script>";
       } else {
         body += "<h1>" + name + "</h1><a href=\"/link/target?i=next\">0 next</a>";
       }

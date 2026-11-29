@@ -9,10 +9,13 @@
 // listens with native functions (CefV8Handler) through the browser's own
 // addEventListener, getters and composedPath captured at that moment: page
 // scripts can neither see nor call the watch, nor make it report a link the
-// user did not click (only isTrusted events count). Two listeners on the
-// window: the capture phase (first of all, cannot be stopped by the page)
-// reports the link; the bubble phase reports it again if the page changed the
-// link's href while handling the click (tracking redirects rewrite it).
+// user did not click (only isTrusted events count). Listeners on the window:
+// the link is reported when the button goes down (mousedown, capture phase:
+// first of all, cannot be stopped by the page) or Enter is pressed on it, and
+// again if the page changed its href while handling the press or the click
+// (bubble phases; search result pages rewrite links on press). Reporting at
+// the press matters: the browser can see a navigation start before a message
+// the renderer sent just before it (FrameLinkWatch in the .cc).
 
 #pragma once
 

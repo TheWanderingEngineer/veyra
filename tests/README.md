@@ -210,7 +210,7 @@ plain click opens the link in a new active tab right after the opener (before a 
 opener unchanged; closing it returns to the opener; Ctrl+click and middle click open background tabs, target=_blank
 a foreground tab as before; a fragment link, a GET form, a script navigation after a click, an SPA link
 (preventDefault + pushState) and a javascript: link stay in the tab; a download link and a 204 link leave no empty
-tab (and the file arrives); an href the page rewrites in its click handler opens the new URL; a double click opens
+tab (and the file arrives); an href the page rewrites when the button goes down opens the new URL; a double click opens
 one tab; Enter on a focused link opens a new tab. Then "Open in the same tab" (in place; Back stays in place) and
 "New tab only for other sites" (127.0.0.1 -> 127.0.0.1 stays, 127.0.0.1 -> localhost opens a new tab).
 `LINKTEST ... PASS|FAIL` lines; exit code 0 only on pass. `-AlloyTabs` runs it with Alloy-style tabs on Windows (the
