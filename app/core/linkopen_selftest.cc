@@ -10,7 +10,8 @@
 //   plain click     a new tab right after the opener (before a tab that was
 //                   already after it), active, Target page; the opener is
 //                   unchanged; closing the new tab returns to the opener;
-//   Ctrl+click, middle click   background tabs as before (opener stays);
+//   Ctrl+click (macOS: Cmd+click), middle click   background tabs as before
+//                   (opener stays);
 //   target=_blank   a foreground tab as before;
 //   #fragment, GET form, a script navigation after a click (div onclick),
 //   an SPA link (preventDefault + pushState), a javascript: link
@@ -22,7 +23,9 @@
 //   Enter on a focused link   a new tab;
 // then "Open in the same tab": the link navigates in place, Back stays in
 // place; "New tab only for other sites": a same-site link stays, a link to
-// another site (localhost vs 127.0.0.1) opens a new tab.
+// another site (localhost vs 127.0.0.1) opens a new tab. macOS only, last:
+// a plain click posted as an NSEvent to Veyra's own window (the real-mouse
+// input path) opens a new tab too.
 //
 // "LINKTEST <check> PASS|FAIL" lines and "LINKTEST RESULT PASS|FAIL" in the
 // debug log; the process exits with 0 only on pass.
@@ -37,6 +40,7 @@
 #include "app/core/test_fixtures.h"
 #include "app/core/veyra_app.h"
 #include "app/core/veyra_window.h"
+#include "app/platform/page_test.h"
 #include "app/features/settings/core/settings_schema.h"
 #include "app/services/prefs/prefs.h"
 #include "include/base/cef_callback.h"
@@ -213,11 +217,16 @@ void VeyraWindow::RunLinkOpenTestStep(int step) {
       // The next tab would be "Other": closing returns to the opener instead.
       Check("close-returns-to-opener", active_tab_id_ == t.opener, opener_state());
       prepare();
-      click(0, "left", 2);  // Ctrl+click.
+      // Ctrl+click; macOS: Cmd+click (Ctrl+click is the context menu there). CDP: Ctrl 2, Meta 4.
+#if defined(OS_MAC)
+      click(0, "left", 4);
+#else
+      click(0, "left", 2);
+#endif
       return next(4, 1500);
     case 4: {
       const int id = tab_with("/link/target?i=plain");
-      Check("ctrl-click-background-tab", id && id != active_tab_id_ && open_count() == t.tabs_before + 1 &&
+      Check("modifier-click-background-tab", id && id != active_tab_id_ && open_count() == t.tabs_before + 1 &&
                                              active_tab_id_ == t.opener && title_of(t.opener) == opener_title,
             std::to_string(id) + "; opener " + opener_state());
       if (id) CloseTab(id);
@@ -363,8 +372,32 @@ void VeyraWindow::RunLinkOpenTestStep(int step) {
       const Tab* tab = FindTabById(id);
       Check("other-sites-cross-site-url", tab && tab->url.rfind("http://localhost:", 0) == 0,
             tab ? tab->url : std::string("<none>"));
+#if defined(OS_MAC)
+      // macOS: once more through AppKit's own input path (an NSEvent click
+      // posted to Veyra's own window, the path a real mouse takes).
+      profile_->prefs().Set(settings::kLinkClickKey, std::string("new-tab"));
+      if (id) CloseTab(id);
+      return next(29, 1000);
+#else
       return finish();
+#endif
     }
+#if defined(OS_MAC)
+    case 29: {
+      ActivateTab(t.opener);
+      const CefWindowHandle top = window_->GetWindowHandle();
+      platform::ActivateOwnWindowForTest(top);
+      const CefRect area = ClientRectPx(tab_area_);
+      const float s = DeviceScale();
+      const CefPoint px(area.x - TabOverlayPx() + static_cast<int>(60 * s), area.y + static_cast<int>(20 * s));
+      prepare();
+      platform::PostClickToOwnWindow(top, px);
+      return next(30, 2500);
+    }
+    case 30:
+      opened_next("os-click-new-tab", "/link/target?i=plain", opener_title);
+      return finish();
+#endif
     default:
       return finish();
   }
