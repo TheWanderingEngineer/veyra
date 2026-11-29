@@ -8,8 +8,8 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
 
 1. **Mac automatic updates** (UPD-003): done 2026-11-27 (Veyra's own updater, ship.ps1 builds the Mac too); first real
    update after 0.2.3 is installed by hand once. Watch the first update on the owner's Mac (App Management prompt?).
-2. **Stable Mac code signature**: a self-signed or Apple Developer ID identity so the Keychain doesn't ask after
-   every rebuild; notarization (Apple Developer account, $99/year) needed before giving the `.dmg` to friends
+2. **Stable Mac code signature**: self-signed release signing done 2026-11-29 (`tools/release/mac_sign.sh`, from
+   0.2.4); notarization (Apple Developer account, $99/year) needed before giving the `.dmg` to friends
    without Gatekeeper warnings. Owner decision (cost).
 3. **Mac: Chrome-style tabs** (KNOWN_GAPS #14): permission prompts (camera/mic/location), find bar (Cmd+F), print
    preview, extensions in tabs. Likely a CefBrowserView per tab inside the Views window (ADR-0002 A1).
