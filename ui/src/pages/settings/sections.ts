@@ -99,6 +99,7 @@ export const SECTIONS: SettingsSection[] = [
       { id: 'sticky-new-tab', text: 'Tabs New tab button keep in view sticky top tab list scroll sidebar' },
       { id: 'group-title-size', text: 'Tab groups group name title text font size small large larger sidebar' },
       { id: 'group-title-weight', text: 'Tab groups group name title text font weight bold semibold regular sidebar' },
+      { id: 'link-click', text: 'Links click open in new tab same tab other sites' },
     ],
   },
   {

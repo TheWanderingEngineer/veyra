@@ -2,7 +2,8 @@
 // never uploaded).
 //
 // Which prefs sync is an allow-list (IsSyncedSettingKey): appearance, search, Shields, privacy,
-// tab sleeping, sound effects and ambient preferences, the bookmarks bar and "ask where to save".
+// tab sleeping, sound effects and ambient preferences, the bookmarks bar, "ask where to save" and
+// what a link click does (tabs.linkClick).
 // Everything else stays on the device, in particular window sizes and sidebar state, paths
 // (downloads.directory), volumes (sounds.volume, sounds.level.*), state that is not a preference
 // (ambient.lastMix/lastSource, palette.recentCommands), references to device-local libraries

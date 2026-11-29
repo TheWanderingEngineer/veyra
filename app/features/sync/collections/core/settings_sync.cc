@@ -36,7 +36,8 @@ bool IsSyncedSettingKey(std::string_view key) {
   for (std::string_view p : kPrefixes) {
     if (StartsWith(key, p)) return true;
   }
-  return key == "bookmarks.showBar" || key == "downloads.askWhere" || key == "window.sidebarExpandOnHover";
+  return key == "bookmarks.showBar" || key == "downloads.askWhere" || key == "window.sidebarExpandOnHover" ||
+         key == "tabs.linkClick";  // TAB-015
 }
 
 namespace {

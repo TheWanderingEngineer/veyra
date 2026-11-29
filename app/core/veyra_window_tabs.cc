@@ -381,8 +381,14 @@ void VeyraWindow::CloseTab(int id) {
     NotifyFeatures([&](Feature& f) { f.OnTabClosing(info); });
   }
   if (id == active_tab_id_) {
-    // The next visible tab, else the previous one (not closing).
-    if (const int next_id = NeighbourOf(id, {})) ActivateTab(next_id);
+    // A tab a link click opened goes back to its opener (TAB-015, unless the
+    // user switched tabs since); else the next visible tab, else the previous
+    // one (not closing).
+    if (const int opener_id = LinkCloseSuccessor(id)) {
+      ActivateTab(opener_id);
+    } else if (const int next_id = NeighbourOf(id, {})) {
+      ActivateTab(next_id);
+    }
   }
   tab->closing = true;
   // Leaves the strip now (its group may go away); the features hear about

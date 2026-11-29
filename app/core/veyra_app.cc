@@ -15,6 +15,7 @@
 #include "app/core/profile_hub.h"
 #include "app/core/perf_markers.h"
 #include "app/core/profile_picker.h"
+#include "app/core/link_click_renderer.h"
 #include "app/core/tab_audio_renderer.h"
 #include "app/core/test_hooks.h"
 #include "app/core/ui_scheme.h"
@@ -485,6 +486,7 @@ void VeyraApp::OnContextCreated(CefRefPtr<CefBrowser> browser,
   InstallShieldsRendererHooks(frame, context);  // PRIV-013, web frames only
   InstallTabAudioWatch(frame, context);         // TAB-005, web frames only
   InstallPasswordWatch(frame, context);         // PWD-002, http(s) frames only
+  InstallLinkClickWatch(frame, context);        // TAB-015, http(s) top frames only
   // Only the internal UI origin gets the bridge function. The browser process
   // re-checks the origin of every query (SEC-006, SEC-009).
   if (renderer_router_ && frame->IsMain() &&
@@ -498,6 +500,7 @@ void VeyraApp::OnContextReleased(CefRefPtr<CefBrowser> browser,
                                  CefRefPtr<CefV8Context> context) {
   ReleaseTabAudioWatch(frame, context);  // TAB-005
   ReleasePasswordWatch(frame, context);  // PWD-002
+  ReleaseLinkClickWatch(frame, context);  // TAB-015
   if (renderer_router_) {
     renderer_router_->OnContextReleased(browser, frame, context);
   }

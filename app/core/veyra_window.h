@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "app/core/extension_registry.h"
+#include "app/core/link_open_rules.h"
 #include "app/core/notice_bar.h"
 #include "app/core/page_basics.h"
 #include "app/core/tabs/tab_audio.h"
@@ -592,6 +593,18 @@ class VeyraWindow : public CefWindowDelegate,
   // page's <datalist> / autofill popup is shown or fading out does not crash
   // (app/core/popupclose_selftest.cc; "POPUPCLOSETEST" lines).
   void RunPopupCloseTestStep(int step);
+  // --veyra-linkopen-test: what a plain link click does (TAB-015,
+  // app/core/linkopen_selftest.cc; "LINKTEST" lines).
+  void RunLinkOpenTestStep(int step);
+  // TAB-015 (app/core/veyra_window_links.cc): a link navigation that waits
+  // for the page's click report gets |chain| plus a handler that holds its
+  // request (IO thread; null for every other request), and the decision
+  // about the held request (UI thread).
+  static CefRefPtr<CefResourceRequestHandler> TakeLinkCheck(CefRefPtr<CefBrowser> browser,
+                                                            CefRefPtr<CefRequest> request,
+                                                            CefRefPtr<CefResourceRequestHandler> chain);
+  static void ResolveLinkCheck(int tab_id, std::string url, CefRefPtr<CefCallback> callback,
+                               int64_t started_ms);
   // --veyra-extpopup-test: extension popup size, place, look and dismissal
   // (app/core/extension_popup_selftest.cc).
   void RunExtPopupTestStep(int step);
@@ -837,6 +850,16 @@ class VeyraWindow : public CefWindowDelegate,
     // PG-001: favicons of the pages this tab showed (URL, data URL; oldest
     // first, a few dozen), for the Back / Forward history menus.
     std::vector<std::pair<std::string, std::string>> nav_icons;
+    // TAB-015 (app/core/veyra_window_links.cc): plain link clicks its top
+    // frame reported and the last link it opened in a new tab; for a tab
+    // opened that way, its opener while no page has been shown yet (a
+    // download or a 204 response closes it again).
+    link_open::RecentClicks link_clicks;
+    std::string last_link_open_url;
+    int64_t last_link_open_ms = 0;
+    int link_opener = 0;
+    bool link_pending = false;
+    bool link_saw_loading = false;
 
     const std::string& display_title() const { return custom_title.empty() ? title : custom_title; }
   };
@@ -1130,6 +1153,34 @@ class VeyraWindow : public CefWindowDelegate,
   std::function<void(size_t)> menu_feature_run_;
   // When a drag last entered the sidebar (steady clock ms; 0: none).
   int64_t sidebar_drag_entered_ms_ = 0;
+
+  // ---- Plain link clicks (TAB-015, app/core/veyra_window_links.cc; rules:
+  // app/core/link_open_rules.h).
+  // The top frame reported a plain click on a link (renderer watch).
+  void OnLinkClickReport(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
+                         CefRefPtr<CefProcessMessage> message);
+  // OnBeforeBrowse of a tab's main frame: true (cancel) when the setting
+  // sends this link click to a new tab, which is then opened.
+  bool MaybeOpenLinkInNewTab(Tab* tab, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request,
+                             bool user_gesture, bool is_redirect);
+  // The new tab, right after |opener_id| (in its group), active.
+  void OpenLinkTab(int opener_id, const std::string& url);
+  // A link tab's main frame started a page / its loading state changed.
+  void NoteLinkTabLoadStart(Tab* tab, const std::string& frame_url);
+  void NoteLinkTabLoading(Tab* tab, bool is_loading);
+  // A link tab that ended without a page: closed, back to the opener.
+  void CloseEmptyLinkTab(int tab_id);
+  // Closing the active tab |closing_id|: the opener it was opened from if the
+  // user has not switched tabs since (0: the usual neighbour).
+  int LinkCloseSuccessor(int closing_id);
+  // Any activation: switching to another tab forgets the opener.
+  void NoteLinkActivation(int id);
+  int link_return_tab_ = 0;     // The last link tab opened, while active.
+  int link_return_opener_ = 0;  // Its opener.
+  // Tests (--veyra-linkopen-test): every decision "<reason>|<url>", and how
+  // many empty link tabs were closed.
+  std::vector<std::string> link_test_log_;
+  int link_test_empty_closed_ = 0;
 
   IMPLEMENT_REFCOUNTING(VeyraWindow);
 };

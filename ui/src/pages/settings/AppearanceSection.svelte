@@ -1,9 +1,10 @@
 <script lang="ts">
-  // Appearance section of veyra://settings/#appearance (THM-001, THM-013, TB-004, GRP-001): theme, finish, bookmarks
-  // bar and the size and weight of tab group names. A lazy chunk
+  // Appearance section of veyra://settings/#appearance (THM-001, THM-013, TB-004, GRP-001, TAB-015): theme, finish, bookmarks
+  // bar, the size and weight of tab group names and what a link click does. A lazy chunk
   // (sections.ts); preferences through ./prefs.svelte.ts. New appearance options are one more row in a card below
   // (and a search entry in sections.ts).
   import Segmented from '../../lib/controls/Segmented.svelte';
+  import Radio from '../../lib/controls/Radio.svelte';
   import Switch from '../../lib/controls/Switch.svelte';
   import type { SectionProps } from './sections';
   import { prefs } from './prefs.svelte';
@@ -26,6 +27,14 @@
   const gtSize = $derived(prefs.get('appearance.groupTitleSize'));
   const gtWeight = $derived(prefs.get('appearance.groupTitleWeight'));
   const stickyNewTab = $derived(prefs.get('appearance.stickyNewTab'));
+
+  // TAB-015: what a plain click on a link does (Ctrl/Cmd, Shift and middle clicks keep their meaning).
+  const linkClick = $derived(prefs.get('tabs.linkClick'));
+  const LINK_MODES: [string, string, string][] = [
+    ['new-tab', 'Open in a new tab', 'The page opens in a new tab next to this one, and Veyra switches to it.'],
+    ['same-tab', 'Open in the same tab', 'The page replaces the one you are on, like most browsers do.'],
+    ['other-sites', 'New tab only for other sites', 'Links within the same site stay in the tab; links to other sites open a new tab.'],
+  ];
 </script>
 
 {#if show('theme') || show('finish')}
@@ -124,6 +133,28 @@
         />
       </div>
     {/if}
+  </div>
+{/if}
+
+{#if linkClick && show('link-click')}
+  {@const lc = linkClick}
+  <h3>Links</h3>
+  <div class="card">
+    <div class="row column" id="link-click">
+      <fieldset disabled={!lc.editable}>
+        <legend>When you click a link</legend>
+        {#each LINK_MODES as [mode, label, hint] (mode)}
+          <label class="choice">
+            <Radio name="link-click" value={mode} checked={lc.value === mode} onchange={() => prefs.set('tabs.linkClick', mode)} />
+            <span class="text">
+              <span class="label">{label}</span>
+              <span class="hint">{hint}</span>
+            </span>
+          </label>
+        {/each}
+      </fieldset>
+      <p class="hint">Ctrl/Cmd+click, Shift+click and middle click keep their usual meaning. Private windows follow this setting too.</p>
+    </div>
   </div>
 {/if}
 
