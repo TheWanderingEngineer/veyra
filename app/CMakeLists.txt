@@ -1,6 +1,8 @@
 # Veyra browser application.
 
 set(VEYRA_CORE_SRCS
+  core/alloy_menu.cc
+  core/alloy_menu.h
   core/bookmarks_bar.cc
   core/bookmarks_bar.h
   core/bookmarks_bar_view.cc
