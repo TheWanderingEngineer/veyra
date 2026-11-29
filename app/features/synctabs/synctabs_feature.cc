@@ -291,6 +291,9 @@ CefRefPtr<CefDictionaryValue> SyncTabsFeature::ListReply() {
   for (const sync::RemoteDeviceTabs& r : sync::TabsFromOtherDevices(profile_dir_)) {
     if (r.device_id == own) continue;
     const sync::DeviceView* dev = FindDevice(r.device_id);
+    // An old copy of a device that signed in again (sync::MarkOldCopies; often this very machine after
+    // its keys were lost): its tabs record is stale, the newer copy has the real tabs.
+    if (dev && !dev->replaced_by.empty()) continue;
     CefRefPtr<CefDictionaryValue> dd = CefDictionaryValue::Create();
     dd->SetString("id", r.device_id);
     // Removed from the account (or revoked), once the device list is known: the UI hides it.
@@ -343,7 +346,8 @@ std::vector<const sync::DeviceView*> SyncTabsFeature::Targets() const {
   Engine* e = Running();
   if (!e) return sorted;
   for (const sync::DeviceView& d : devices_) {
-    if (!d.current && !d.revoked && d.device_id != e->device_id()) sorted.push_back(&d);
+    // Old copies (sync::MarkOldCopies) never receive anything: not offered.
+    if (!d.current && !d.revoked && d.replaced_by.empty() && d.device_id != e->device_id()) sorted.push_back(&d);
   }
   // Most recently seen first.
   std::sort(sorted.begin(), sorted.end(), [](const auto* a, const auto* b) {

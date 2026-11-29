@@ -8,12 +8,17 @@
 # app so that key events reach its window: a Veyra window appears in front for about 40 s.
 # Prints the "MACINPUTTEST ..." lines of <profile>/veyra_debug.log. Exit code 0 = pass.
 #
-#   tests/window/mac_input_e2e_mac.sh [path/to/Veyra.app] [--keep]
+# MODE=menu: right-click context menus only (--veyra-mac-input-test=menu: page, link with "Open Link in New
+# Tab" picked, video; about 15 s). Veyra opens in the background (open -g) and is never activated, so the
+# front app keeps the focus; each menu shows for 0.4 s and is closed by the test.
+#
+#   [MODE=menu] tests/window/mac_input_e2e_mac.sh [path/to/Veyra.app] [--keep]
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 app=${1:-"$root/out/mac-arm64-dev/app/Release/Veyra.app"}
 keep=${2:-}
+mode=${MODE:-}
 [ -x "$app/Contents/MacOS/Veyra" ] || { echo "Veyra.app not found: $app"; exit 2; }
 
 run=$(mktemp -d /tmp/veyra-macinput-XXXXXX)
@@ -21,8 +26,14 @@ profile="$run/profile"
 mkdir -p "$profile"
 echo "Work folder: $run"
 
-open -n "$app" --args "--veyra-user-data-dir=$profile" --use-mock-keychain --veyra-test-file-keystore \
-  --veyra-mac-input-test --veyra-shields-no-update --disable-backgrounding-occluded-windows
+if [ "$mode" = "menu" ]; then
+  test_switch="--veyra-mac-input-test=menu"; open_flags="-n -g"
+else
+  test_switch="--veyra-mac-input-test"; open_flags="-n"
+fi
+# shellcheck disable=SC2086  # open_flags holds two flags.
+open $open_flags "$app" --args "--veyra-user-data-dir=$profile" --use-mock-keychain --veyra-test-file-keystore \
+  "$test_switch" --veyra-shields-no-update --disable-backgrounding-occluded-windows
 # Wait for the browser (only the process with this run's profile) to quit by itself.
 pid=""
 i=0

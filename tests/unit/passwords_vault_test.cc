@@ -20,9 +20,19 @@ constexpr int64_t kNow = 1'800'000'000'000;
 // An in-memory stand-in for the OS keystore item.
 struct FakeKeystore {
   std::optional<Bytes> item;
+  bool refused = false;  // the OS keystore refuses the read (kError)
   int puts = 0;
   KeystoreOps Ops() {
-    return {[this] { return item; },
+    return {[this] {
+              veyra::crypto::KeystoreItem r;
+              if (refused) {
+                r.status = veyra::crypto::KeystoreStatus::kError;
+              } else if (item) {
+                r.status = veyra::crypto::KeystoreStatus::kOk;
+                r.value = *item;
+              }
+              return r;
+            },
             [this](const Bytes& k) {
               item = k;
               ++puts;
@@ -142,6 +152,34 @@ TEST(PasswordsVault, WrongOrMissingKeyLocks) {
   EXPECT_EQ(missing.ResetLocked(none.Ops()), VaultStore::State::kOk);
   EXPECT_EQ(none.puts, 1);
   EXPECT_EQ(missing.LiveCount(), 0);
+}
+
+TEST(PasswordsVault, RefusedKeyIsNeverReplaced) {
+  auto f = Open();
+  VaultEntry e = Login("https://example.com", "alice", "pw-123456");
+  ASSERT_EQ(f->store->Add(e), VaultStore::AddResult::kOk);
+  const Bytes original = *f->keystore.item;
+  // The keystore refuses the key (Keychain after an update): a distinct state, no new key, nothing written.
+  f->keystore.refused = true;
+  const int puts = f->keystore.puts;
+  VaultStore again(*f->db, [](size_t n) { return veyra::crypto::RandomBytes(n); });
+  EXPECT_EQ(again.Unlock(f->keystore.Ops()), VaultStore::State::kKeystoreError);
+  EXPECT_EQ(f->keystore.puts, puts);
+  EXPECT_EQ(*f->keystore.item, original);
+  // No key in the fake at all but the read is refused: still no new key (it could overwrite a real one).
+  auto fresh = Open();
+  fresh->keystore.item.reset();
+  fresh->keystore.refused = true;
+  const int fresh_puts = fresh->keystore.puts;
+  VaultStore empty(*fresh->db, [](size_t n) { return veyra::crypto::RandomBytes(n); });
+  EXPECT_EQ(empty.Unlock(fresh->keystore.Ops()), VaultStore::State::kKeystoreError);
+  EXPECT_EQ(fresh->keystore.puts, fresh_puts);
+  // Readable again (next start): the same key opens everything.
+  f->keystore.refused = false;
+  VaultStore back(*f->db, [](size_t n) { return veyra::crypto::RandomBytes(n); });
+  EXPECT_EQ(back.Unlock(f->keystore.Ops()), VaultStore::State::kOk);
+  ASSERT_TRUE(back.Get(e.data.entry_id));
+  EXPECT_EQ(back.Get(e.data.entry_id)->data.password, "pw-123456");
 }
 
 TEST(PasswordsVault, PasswordHistory) {

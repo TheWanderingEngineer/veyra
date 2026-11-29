@@ -122,13 +122,21 @@ struct TransferManager::Impl {
 
   int64_t Now() { return env->NowMs(); }
 
+  // The device-local key (keystore item vault.local). A new one only when the item definitely does not
+  // exist (or holds no key); empty while the keystore refuses the read (kError): then nothing is sealed,
+  // stored or dropped, and the next call tries again (replacing the item would strand every record
+  // sealed under it).
   const Bytes& LocalKey() {
     if (local_key.size() != kKeySize) {
-      if (auto k = env->KeyGet(kLocalKeyName); k && k->size() == kKeySize) {
-        local_key = *k;
-      } else {
+      veyra::crypto::KeystoreItem k = env->KeyRead(kLocalKeyName);
+      if (k.ok() && k.value.size() == kKeySize) {
+        local_key = std::move(k.value);
+      } else if (!k.error()) {
+        veyra::crypto::Wipe(k.value);
         local_key = NewKey();
         env->KeyPut(kLocalKeyName, local_key);
+      } else {
+        local_key.clear();
       }
     }
     return local_key;
@@ -205,10 +213,12 @@ struct TransferManager::Impl {
         shas.insert(shas.end(), 32, 0);
       }
     }
+    const Bytes& local = LocalKey();
+    if (local.size() != kKeySize) return;  // keystore refused: keep the stored record as it is
     TransferRecord r;
     r.id = j.id;
     r.json = jsonu::Pack(o.Str(), sync::B64(shas));
-    r.sealed_fk = SealLocal(LocalKey(), j.fk, std::string(kFkLabel) + j.id);
+    r.sealed_fk = SealLocal(local, j.fk, std::string(kFkLabel) + j.id);
     store->PutTransfer(r);
   }
 
@@ -1090,8 +1100,11 @@ TransferManager::~TransferManager() {
 void TransferManager::Resume() {
   impl_->stopped = false;
   if (!impl_->cache_scanned) impl_->ScanCache();
+  // The keystore refuses the local key now: the records stay for the next start (not resumed, not dropped).
+  const bool key_readable = impl_->LocalKey().size() == kKeySize;
   for (const TransferRecord& r : impl_->store->Transfers()) {
     if (impl_->Find(r.id)) continue;
+    if (!key_readable) break;
     auto j = impl_->Restore(r);
     if (!j) {
       impl_->store->RemoveTransfer(r.id);

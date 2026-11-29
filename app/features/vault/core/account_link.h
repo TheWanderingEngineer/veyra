@@ -29,6 +29,9 @@ struct AccountInfo {
   // The sync engine finished loading its state: before that, signed_in false means "not known yet" (the Vault
   // must not wipe its local data on a sign-out it only imagined).
   bool ready = true;
+  // Sync is enrolled but its keys can't be read from the OS keystore right now (sync::Engine::keys_locked):
+  // signed_in is false, yet this is not a sign-out. The Vault waits (state "error"), wiping nothing.
+  bool keys_locked = false;
 };
 
 class AccountLink {

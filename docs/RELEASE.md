@@ -239,9 +239,14 @@ Where updates are off (Settings → Updates says why, and no request is made): a
 ~/Applications (build folders, `not-installed`), App Translocation or a mounted disk image (`translocated`: move
 Veyra to Applications first), a folder the user cannot write (`not-writable`).
 
-Code signature: builds are ad-hoc signed (linker-signed), so every update has a new signature. The updater does
-not depend on it. Consequence: macOS may ask once for the login keychain password after an update, like after
-every manual reinstall (KNOWN_GAPS). A Developer ID signature (stable identity, notarization) is an owner decision.
+Code signature: from 0.2.4 on, release bundles are signed with Veyra's own **stable self-signed identity**
+(`tools/release/mac_sign.sh`, called by `mac_release.sh`; certificate and rcodesign in `~/veyra-signing` on the Mac,
+set up once by `tools/release/mac_signing_setup.sh`). Every piece gets the designated requirement
+`identifier "<bundle id>" and certificate root = H"<cert SHA-1>"`, the same for every version, so the Keychain keeps
+trusting updated versions (0.2.3 and earlier were ad-hoc signed: a new code hash every version, KNOWN_GAPS #16).
+The first update from an ad-hoc build to a signed one may still ask for the keychain password once. Dev builds stay
+ad-hoc. The updater does not depend on the signature. Not a Developer ID: no notarization (Gatekeeper still warns for
+a downloaded `.dmg`); that is an owner decision ($99/year).
 
 Release flow (`ship.ps1`, Mac part, in parallel with the Windows build): a git bundle of `HEAD` goes to the Mac;
 `tools/release/mac_release.sh` updates the clone `~/veyra-release` (outputs `~/VeyraBuilds.noindex/veyra-release-out`),

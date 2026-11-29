@@ -16,7 +16,8 @@
 //
 // The vault key is an OS keystore item ("passwords.vault.<profile dir>", created on first use;
 // crypto.h). "key_check" is a sealed constant: with a key that does not open it (or no key while
-// it exists) the vault is kLocked and nothing is read or written until ResetLocked().
+// it exists) the vault is kLocked and nothing is read or written until ResetLocked(). A key the
+// keystore refuses to read (kError) is kKeystoreError: no new key is made, nothing is replaced.
 //
 // Deletion leaves a tombstone (deleted = 1) so the deletion syncs; its sealed fields stay for 60 s
 // (Undo), then they, the origin and the username are wiped. Tombstones are removed after 90 days.
@@ -30,6 +31,7 @@
 #include <vector>
 
 #include "app/features/passwords/password_sync_source.h"
+#include "app/services/crypto/crypto.h"
 #include "app/services/db/database.h"
 
 namespace veyra::passwords {
@@ -57,7 +59,8 @@ struct LoginRef {
 };
 
 struct KeystoreOps {
-  std::function<std::optional<Bytes>()> get;
+  // crypto::KeystoreRead of the vault key item: kError (the keystore refuses it now) is never "no key".
+  std::function<crypto::KeystoreItem()> get;
   std::function<bool(const Bytes&)> put;
 };
 
@@ -65,7 +68,9 @@ bool IsEntryId(const std::string& id);
 
 class VaultStore {
  public:
-  enum class State { kOk, kLocked, kUnavailable };
+  // kKeystoreError: the OS keystore refused the vault key (macOS Keychain after an update, Deny, locked;
+  // Windows DPAPI failure). Nothing is created or replaced; the next start tries again.
+  enum class State { kOk, kLocked, kUnavailable, kKeystoreError };
   enum class AddResult { kOk, kConflict, kError };
 
   static std::vector<db::Migration> Migrations();

@@ -31,6 +31,16 @@ Bytes FromB64(const std::string& s) { return sync::FromB64(s).value_or(Bytes{});
 
 Bytes TextHash(const std::string& s) { return sync::Blake2b(sync::ToBytes(s), {}, 32); }
 
+// The device-local key (keystore item vault.local) that seals the file keys kept in intents. nullopt while the OS
+// keystore refuses the read (kError): the intent waits, it is never dropped for it. Not found: an empty key (that
+// intent's key is gone for good, handled as before).
+std::optional<Bytes> ReadLocalKey(sync::Env* env) {
+  veyra::crypto::KeystoreItem k = env->KeyRead(kLocalKeyName);
+  if (k.error()) return std::nullopt;
+  if (!k.ok()) return Bytes{};
+  return std::move(k.value);
+}
+
 // Deterministic 16-byte IDs: retries after a lost answer reuse them (idempotent creates, §6.4).
 Bytes Derive16(std::string_view label, std::string_view from) {
   Bytes msg = sync::ToBytes(label);
@@ -482,10 +492,11 @@ void VaultEngine::Impl::SendOther(const Intent& in, std::function<void(bool prog
       finish(true);
       return done(true);
     }
+    const std::optional<Bytes> local = ReadLocalKey(env);
+    if (!local) return done(false);  // the keystore refuses the local key now: the intent waits
     full->thumb.content.content_id = jsonu::GetS(a, "cid");
     full->thumb.content.file_key =
-        OpenLocal(env->KeyGet(kLocalKeyName).value_or(Bytes{}), FromB64(jsonu::GetS(a, "fk")), kLocalFkLabel)
-            .value_or(Bytes{});
+        OpenLocal(*local, FromB64(jsonu::GetS(a, "fk")), kLocalFkLabel).value_or(Bytes{});
     full->thumb.content.plain_size = static_cast<uint64_t>(jsonu::GetI(a, "plain"));
     full->thumb.content.chunk_size = kChunkSize;
     full->thumb.content.cipher_size = static_cast<uint64_t>(jsonu::GetI(a, "cipher"));
@@ -770,9 +781,9 @@ std::optional<VaultEngine::Impl::Built> VaultEngine::Impl::BuildNodeOp(const std
       m.source = jsonu::GetS(a, "source");
       m.origin_url = jsonu::GetS(a, "origin");
       m.content.content_id = jsonu::GetS(a, "cid");
-      m.content.file_key =
-          OpenLocal(env->KeyGet(kLocalKeyName).value_or(Bytes{}), FromB64(jsonu::GetS(a, "fk")), kLocalFkLabel)
-              .value_or(Bytes{});
+      const std::optional<Bytes> local = ReadLocalKey(env);
+      if (!local) return std::nullopt;  // the keystore refuses the local key now: the intent waits
+      m.content.file_key = OpenLocal(*local, FromB64(jsonu::GetS(a, "fk")), kLocalFkLabel).value_or(Bytes{});
       m.content.plain_size = m.size;
       m.content.chunk_size = kChunkSize;
       m.content.cipher_size = static_cast<uint64_t>(jsonu::GetI(a, "cipher"));
@@ -967,10 +978,11 @@ std::optional<VaultEngine::Impl::Built> VaultEngine::Impl::BuildNodeOp(const std
         drop.push_back(in.seq);  // refetched once already: give up (§7.1 step 6)
         continue;
       }
+      const std::optional<Bytes> local = ReadLocalKey(env);
+      if (!local) break;  // the keystore refuses the local key now: this and later intents wait
       ContentRef t;
       t.content_id = jsonu::GetS(a, "cid");
-      t.file_key = OpenLocal(env->KeyGet(kLocalKeyName).value_or(Bytes{}), FromB64(jsonu::GetS(a, "fk")),
-                             kLocalFkLabel).value_or(Bytes{});
+      t.file_key = OpenLocal(*local, FromB64(jsonu::GetS(a, "fk")), kLocalFkLabel).value_or(Bytes{});
       t.plain_size = static_cast<uint64_t>(jsonu::GetI(a, "plain"));
       t.cipher_size = static_cast<uint64_t>(jsonu::GetI(a, "cipher"));
       t.manifest_hash = FromB64(jsonu::GetS(a, "manifest"));
@@ -1311,7 +1323,7 @@ bool VaultEngine::Impl::BuildAttach(const std::string& transfer_id, const Conten
 void VaultEngine::Impl::EnqueueCreateFile(const ContentRef& c, const UploadSource& src, const UploadTarget& tgt,
                                           const std::string& parent, const std::string& name,
                                           const std::string& node_id) {
-  const Bytes local = env->KeyGet(kLocalKeyName).value_or(Bytes{});
+  const Bytes local = ReadLocalKey(env).value_or(Bytes{});  // read just after the upload used it
   jsonu::Obj o;
   o.S("parent", parent).S("name", name).S("mime", src.mime).I("mtime", src.mtime_ms)
       .S("source", src.source.empty() ? "upload" : src.source).S("origin", src.origin_url).A("tags", tgt.tags);
@@ -1324,7 +1336,7 @@ void VaultEngine::Impl::OnUploadCommitted(const std::string& transfer_id, const 
   UploadSource src;
   UploadTarget tgt;
   if (!tm->UploadInfo(transfer_id, &src, &tgt)) return;
-  const Bytes local = env->KeyGet(kLocalKeyName).value_or(Bytes{});
+  const Bytes local = ReadLocalKey(env).value_or(Bytes{});  // read just after the upload used it
   if (tgt.is_thumbnail_for) {
     jsonu::Obj o;
     o.U("w", tgt.thumb_width).U("h", tgt.thumb_height).U("for_version", tgt.thumb_owner_version);

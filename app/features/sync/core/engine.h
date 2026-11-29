@@ -71,7 +71,20 @@ struct EngineStatus {
   std::string metered_mode = "except_history";  // "all" | "except_history" | "none" (SYNC-014)
   bool on_metered = false;         // the OS reports a metered network now
   std::vector<std::string> deferred;  // wire collections waiting for an unmetered network
+  // The device is enrolled but its keys could not be read from the OS keystore (access refused,
+  // keychain locked; not "missing"). State "error" with a message; nothing syncs, nothing is wiped.
+  // "Sync now" (Engine::SyncNow) tries again, as does every start.
+  bool keys_locked = false;
 };
+
+// The status message while the keys can't be read (keys_locked).
+#if defined(__APPLE__)
+inline constexpr char kKeysLockedMessage[] =
+    "Veyra couldn't unlock its sync keys in the macOS Keychain. Try again. Nothing was deleted.";
+#else
+inline constexpr char kKeysLockedMessage[] =
+    "Veyra couldn't unlock its sync keys in the Windows keystore. Try again. Nothing was deleted.";
+#endif
 
 // One collection in veyra://sync-internals (SYNC-010). No record contents.
 struct CollectionDiagnostics {
@@ -127,7 +140,22 @@ struct DeviceView {
   bool revoked = false;
   bool verified = false;  // certificate valid under our ARK (3.5)
   std::string enrolled_via;
+  // An old copy of another listed device: the ID of that newer enrollment, else "". See MarkOldCopies.
+  std::string replaced_by;
 };
+
+// The "old copy" rule (an install that lost its keys and signed in again leaves its old enrollment
+// on the account; new cases are removed automatically, Engine::RemovePreviousDevice, this is the
+// safety net for the ones left from before): a device that is not revoked, not this device, idle
+// for over kOldCopyIdleMs at |now_ms|, and whose last activity (last_seen, else created) is before
+// the creation of another non-revoked device with the same name and platform, is an old copy of
+// that newer device; |replaced_by| names the newest such device. The idle time matters because the
+// server records last_seen only about once a minute (and a running device may make no request for
+// a while): two real devices with the same name used side by side are never marked. Old copies are
+// hidden from "Tabs from other devices" and send-tab targets; Settings -> Sync labels them "old
+// copy" next to Remove.
+inline constexpr int64_t kOldCopyIdleMs = 24LL * 3600 * 1000;
+void MarkOldCopies(std::vector<DeviceView>& devices, int64_t now_ms);
 
 class Engine : public SyncClock {
  public:
@@ -174,6 +202,10 @@ class Engine : public SyncClock {
   const FlowState& flow() const { return flow_; }
   const std::vector<LogEntry>& log() const { return log_; }
   bool signed_in() const { return !account_.device_id.empty() && !ark_.empty(); }
+  // Enrolled, but the keys could not be read from the OS keystore (EngineStatus::keys_locked):
+  // signed_in() is false, yet nothing is wiped; other features must not treat it as signed out.
+  bool keys_locked() const { return keys_locked_; }
+  // Syncs now; while keys_locked() it first tries to read the keys again (the "Try again" action).
   void SyncNow();
   // The server URL used for the next sign-in / registration.
   bool SetServer(const std::string& url, std::string* why);
@@ -259,6 +291,7 @@ class Engine : public SyncClock {
   int outbox_size_for_testing() const;
   const CollectionState* collection_for_testing(const std::string& wire) const;
   ApiClient& api_for_testing() { return api_; }
+  const std::string& previous_device_id_for_testing() const { return prev_device_id_; }
 
  private:
   struct Account {
@@ -290,7 +323,19 @@ class Engine : public SyncClock {
 
   // lifecycle / state
   void OnLoaded(StoreSnapshot snap, std::function<void()> ready);
-  void LoadKeys();
+  // Reads the keystore items: kOk (sign key and ARK there), kNotFound (definitely missing) or kError
+  // (some item could not be read: nothing is assumed lost; |os_error| for the log).
+  veyra::crypto::KeystoreStatus LoadKeys(int* os_error);
+  // After LoadKeys: signs in (kOk), keeps the enrollment and waits (kError), or signs out (kNotFound).
+  void UseLoadedKeys(veyra::crypto::KeystoreStatus keys, int os_error);
+  // The enrollment of this device is being dropped while the server may still list it (keys
+  // missing, a sign-out the server did not hear of): remembered (sync.db kv previous_device_id /
+  // previous_account_id, kept through WipeLocal and Adopt) and removed from the account after the
+  // next sign-in to the same account (RemovePreviousDevice).
+  void RememberPreviousDevice();
+  void SavePreviousDevice();
+  void RemovePreviousDevice();
+  void NotifyDevicesChanged();
   void Adopt(const Enrollment& e);
   void WipeLocal(bool removed);
   void SaveAccount();
@@ -410,6 +455,9 @@ class Engine : public SyncClock {
   bool rollback_warning_ = false;
   bool removed_ = false;
   bool leaving_ = false;  // sign out / delete account in flight: the server's "revoked" is expected
+  bool keys_locked_ = false;  // enrolled, keystore refused the keys (keys_locked())
+  std::string prev_device_id_, prev_account_id_;  // RememberPreviousDevice
+  bool removing_prev_ = false;
 
   // per-collection diagnostics (not persisted)
   struct CollectionNote {

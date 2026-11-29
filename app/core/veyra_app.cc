@@ -296,14 +296,23 @@ void VeyraApp::OnBeforeCommandLineProcessing(
       // google.com / gemini.google.com pages may talk to (externally
       // connectable, glicPrivate API). Veyra has no Gemini; it is loaded only
       // while this feature is on (ComponentLoader::AddGlicExtension).
-      "ApiGlicPrivate,"
+      "ApiGlicPrivate"
+#if !defined(OS_MAC)
       // PERF-001/002/004: Skia's Graphite backend (on Dawn) delayed the first
       // presented frame of every window by 0.45-0.7 s at each start on
       // Windows (sidebar and new tab page painted at ~1.35 s instead of
       // ~0.6 s; GPU process start unchanged). Ganesh is Chromium's mature
       // backend; no effect on the sandbox. Revisit when Chromium drops it
       // (docs/PERF_REFERENCE.md, round 7).
-      "SkiaGraphite");
+      // Never on macOS: Chromium 158 has no Ganesh path there any more, so
+      // without Graphite the browser never starts a hardware GPU process
+      // (chrome://gpu: "gl=disabled", "GPU access is disabled due to
+      // frequent crashes" at the first start): software compositing, no
+      // WebGL (the new tab's animated backgrounds), software video decoding
+      // and choppy video. Checked 2026-11-29 on an M2.
+      ",SkiaGraphite"
+#endif
+      );
 }
 
 void VeyraApp::OnRegisterCustomSchemes(

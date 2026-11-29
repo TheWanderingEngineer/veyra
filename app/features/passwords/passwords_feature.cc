@@ -289,12 +289,14 @@ void PasswordsFeature::Start(FeatureHost& host) {
   Post([shared, key_name](VaultStore& store) {
     passwords::KeystoreOps ops;
     if (!key_name.empty()) {
-      ops.get = [key_name] { return crypto::KeystoreGet(key_name); };
+      ops.get = [key_name] { return crypto::KeystoreRead(key_name); };
       ops.put = [key_name](const passwords::Bytes& key) { return crypto::KeystorePut(key_name, key); };
     }
     const VaultStore::State state = store.Unlock(ops);
     if (state == VaultStore::State::kLocked) {
       LOG(ERROR) << "Password vault locked: its key is not in this computer's keystore";
+    } else if (state == VaultStore::State::kKeystoreError) {
+      LOG(ERROR) << "Password vault: the OS keystore refused its key (nothing changed; tried again at the next start)";
     } else if (state == VaultStore::State::kUnavailable) {
       LOG(ERROR) << "Password vault unavailable";
     }
@@ -1007,6 +1009,7 @@ CefRefPtr<CefDictionaryValue> PasswordsFeature::StatusValue() const {
   const char* state = !unlocked_ ? "unavailable"
                       : state_ == VaultStore::State::kOk     ? "ok"
                       : state_ == VaultStore::State::kLocked ? "locked"
+                      : state_ == VaultStore::State::kKeystoreError ? "keystore"
                                                              : "unavailable";
   d->SetString("state", state);
   d->SetInt("count", static_cast<int>(cache_.size()));
@@ -1106,6 +1109,7 @@ void PasswordsFeature::HandleCommand(const BridgeRequest& request, BridgeCallbac
       // The never-save list is not secret: it works on a locked vault.
     } else {
       return ReplyError(callback, 503, state_ == VaultStore::State::kLocked ? "the password vault is locked"
+                                       : state_ == VaultStore::State::kKeystoreError ? "the OS keystore refused the password vault key"
                                                                            : "the password vault is unavailable");
     }
   }
