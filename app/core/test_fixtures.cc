@@ -205,6 +205,47 @@ class FixtureHandler : public CefServerHandler {
           "addEventListener('focus',()=>{L+='f';S()});addEventListener('blur',()=>{L+='b';S()});"
           "S();</script></body></html>";
       headers.insert({"Cache-Control", "no-store"});
+    } else if (path == "/link/opener" || path == "/link/target") {
+      // Plain link clicks (linkopen_selftest, TAB-015): the opener has one
+      // 40 px high row per case at y = 40 * n (CSS pixels, x 0-400); the
+      // target names itself in its title.
+      const bool opener = path == "/link/opener";
+      const std::string name = opener ? "Opener-" + HtmlEscape(arg("n")) : "Target-" + HtmlEscape(arg("i"));
+      body = "<!doctype html><html><head><meta charset=utf-8><title>" + name +
+             "</title><style>body{margin:0;font:14px sans-serif}a,button,div.r{display:block;box-sizing:"
+             "border-box;height:40px;width:400px;margin:0;padding:0;border:0}form{margin:0}</style>"
+             "</head><body>";
+      if (opener) {
+        body +=
+            "<a href=\"/link/target?i=plain\">0 plain</a>"
+            "<a id=other href=\"/link/target?i=other\">1 other site</a>"
+            "<a href=\"/link/target?i=blank\" target=_blank>2 blank</a>"
+            "<a href=\"#frag\">3 fragment</a>"
+            "<form action=\"/link/target\"><input type=hidden name=i value=form><button>4 form</button></form>"
+            "<a href=\"/link/download\">5 download</a>"
+            "<div class=r onclick=\"location.href='/link/target?i=script'\">6 script</div>"
+            "<a id=spa href=\"/link/target?i=spa\">7 spa</a>"
+            "<a href=\"javascript:document.title='JS-link'\">8 javascript</a>"
+            "<a href=\"/link/empty\">9 no content</a>"
+            "<a id=rw href=\"/link/target?i=before\">10 rewritten</a>"
+            "<script>document.getElementById('other').href='http://localhost:'+location.port+"
+            "'/link/target?i=other';"
+            "document.getElementById('spa').addEventListener('click',e=>{e.preventDefault();"
+            "history.pushState({},'','/link/target?i=spa-pushed');document.title='SPA';});"
+            "document.getElementById('rw').addEventListener('click',e=>{e.currentTarget.href="
+            "'/link/target?i=rewritten';});</script>";
+      } else {
+        body += "<h1>" + name + "</h1><a href=\"/link/target?i=next\">0 next</a>";
+      }
+      body += "</body></html>";
+      headers.insert({"Cache-Control", "no-store"});
+    } else if (path == "/link/download") {
+      body = "Veyra link test download\n";
+      headers.insert({"Content-Disposition", "attachment; filename=veyra-link-test.txt"});
+      headers.insert({"Cache-Control", "no-store"});
+    } else if (path == "/link/empty") {
+      server->SendHttpResponse(connection_id, 204, "text/plain", 0, headers);
+      return;
     } else if (path.rfind("/corpus/", 0) == 0) {
       const std::string n = HtmlEscape(path.substr(8));
       body = "<!doctype html><html><head><meta charset=utf-8><title>Corpus " + n +

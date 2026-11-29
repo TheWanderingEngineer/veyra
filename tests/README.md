@@ -200,6 +200,30 @@ three phases on one fresh profile, then a fourth on another:
 ./tests/tabs/tabs_e2e.ps1 -ExePath out\win-x64-dev\app\Release\veyra.exe [-WorkDir <dir>]
 ```
 
+### `tabs/linkopen_e2e.ps1`, `tabs/linkopen_e2e_mac.sh` — `--veyra-linkopen-test` (TAB-015)
+
+What a plain click on a link does (`app/core/linkopen_selftest.cc`; rules `app/core/link_open_rules.h`), offline:
+pages from the built-in loopback fixture server (`/link/opener`, `/link/target`, `/link/download`, `/link/empty`),
+clicks and Enter as DevTools Input events into the tab (trusted input with a user activation, not OS input), one
+fresh profile, downloads into the run's own folder (`--veyra-download-dir`). With the default "Open in a new tab": a
+plain click opens the link in a new active tab right after the opener (before a tab that was already after it), the
+opener unchanged; closing it returns to the opener; Ctrl+click and middle click open background tabs, target=_blank
+a foreground tab as before; a fragment link, a GET form, a script navigation after a click, an SPA link
+(preventDefault + pushState) and a javascript: link stay in the tab; a download link and a 204 link leave no empty
+tab (and the file arrives); an href the page rewrites in its click handler opens the new URL; a double click opens
+one tab; Enter on a focused link opens a new tab. Then "Open in the same tab" (in place; Back stays in place) and
+"New tab only for other sites" (127.0.0.1 -> 127.0.0.1 stays, 127.0.0.1 -> localhost opens a new tab).
+`LINKTEST ... PASS|FAIL` lines; exit code 0 only on pass. `-AlloyTabs` runs it with Alloy-style tabs on Windows (the
+macOS tab style).
+
+```powershell
+./tests/tabs/linkopen_e2e.ps1 -ExePath E:\veyra_wt\<name>\app\Release\veyra.exe [-AlloyTabs]
+```
+
+```sh
+tests/tabs/linkopen_e2e_mac.sh ~/<clone>/out/mac-arm64-dev/app/Release/Veyra.app
+```
+
 ### `window/lasttab_e2e.ps1`, `window/lasttab_e2e_mac.sh` — `--veyra-lasttab-test=close|restore|pinned|pinnedverify|keeprunning` (TAB-001, WIN-001, TAB-003, STR-002, INC-001, PIN-001, PIN-002)
 
 Closing the last tab closes the window and the last window quits Veyra (`app/core/lasttab_selftest.cc`), offline

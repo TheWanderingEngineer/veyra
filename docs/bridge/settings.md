@@ -1,7 +1,7 @@
 # settings bridge
 
 The settings page (`veyra://settings/`) on top of the typed prefs store (`app/services/prefs/prefs.h`, values in
-`<profile>/Veyra/prefs.db`). Code: `app/features/settings/` (validation in `core/settings_schema.h`). Requirements: UI-020, UI-022, THM-001, THM-013,
+`<profile>/Veyra/prefs.db`). Code: `app/features/settings/` (validation in `core/settings_schema.h`). Requirements: UI-020, UI-022, THM-001, THM-013, TAB-015,
 HIS-003 (partial). Search engines, keywords and suggestions (`search.*` prefs) belong to the search feature:
 [search.md](search.md).
 
@@ -36,6 +36,7 @@ Types:
 | `appearance.stickyNewTab` | boolean | | `true` (VT-001: the sidebar's "New tab" row stays at the top while the tab list scrolls) | settings |
 | `appearance.theme` | string | `system`, `light`, `dark` | `system` (THM-001) | settings |
 | `bookmarks.showBar` | boolean | | `false` (TB-004: the bookmarks bar above the page; also Ctrl/Cmd+Shift+B) | bookmarks |
+| `tabs.linkClick` | string | `new-tab`, `same-tab`, `other-sites` | `new-tab` (TAB-015: what a plain click on a link does, see Behavior) | settings |
 | `downloads.directory` | string | `""` (OS default) or an absolute folder path ≤ 1024 bytes: `C:\…`, `\\server\share\…` or `/…`; no control characters, no `..` component; trailing separators removed | `""` | downloads |
 | `downloads.askWhere` | boolean | | (downloads) | downloads |
 
@@ -91,6 +92,18 @@ Finish parameters, `appearance.<finish>.<param>` (defaults in parentheses; `Fini
   - the command palette gets it in its URL (`finish=`, `fx=`, [palette.md](palette.md)); palette commands
     `settings.finishMatte`, `settings.finishGlossy`, `settings.finishFrosted`, `settings.finishSatin`,
     `settings.finishPaper`, `settings.finishAurora`.
+- **Link clicks** (TAB-015, `app/core/link_open_rules.h`, `app/core/veyra_window_links.cc`). Appearance -> Links,
+  "When you click a link": `new-tab` (default) opens the link in a new tab right after the current one (in its group;
+  after the pinned tabs for a pinned tab) and switches to it; `same-tab` navigates in place; `other-sites` keeps links
+  within the same site (registrable domain; the exact host for IP addresses and localhost) in the tab. Only a plain,
+  trusted left click or Enter on a link in the top frame of an http(s) page that navigates the tab (no target, `_self`,
+  `_top`, `_parent`; no `download` attribute), reported by the page's renderer watch and matched with a link
+  navigation that has a user gesture, is GET, http(s) and not a redirect; everything else keeps Chromium's behaviour
+  (Ctrl/Cmd/Shift/middle clicks, `target=_blank`, forms, script navigations, reloads, back/forward, address bar,
+  bookmarks, Veyra's own pages, iframes, fragments, SPA links, `javascript:` / `mailto:`). The new tab loads the URL
+  without Referer or opener; a link tab that ends without a page (download, 204) closes again; closing a link tab
+  returns to its opener unless the user switched tabs. Applies at once in all windows of the profile, private windows
+  included; synced with the profile's settings (`settings` collection).
 - **Search engine.** Moved to the search feature ([search.md](search.md)): `search.engine` is no longer on this
   allow-list (custom engines make the list dynamic); `veyra://settings` uses `search.*` commands for it.
 - **Clear browsing data.** `cookies` deletes every cookie of the calling window's profile (`CefCookieManager::DeleteCookies`),
@@ -111,7 +124,7 @@ and search entries); each is its own lazy chunk, and adding one is one entry the
 
 Deep links (UI-022): `veyra://settings/#<id>` opens a section (`profiles`, `appearance`, `search`, `default`,
 `startup`, `newtab`, `privacy`, `shields`, `downloads`, `memory`, `ambient`, `sounds`, `updates`, `system`, `about`) or the section of a
-setting and scrolls to it (`theme`, `finish`, `bookmarks-bar`, `search-engine`, `startup-mode`, `ntp-style`,
+setting and scrolls to it (`theme`, `finish`, `bookmarks-bar`, `link-click`, `search-engine`, `startup-mode`, `ntp-style`,
 `history-retention`, `clear-history`, `clear-data`, `excluded-sites`, `third-party-cookies`, `site-settings`,
 `referrer`, `webrtc`, `secure-dns`, `download-folder`, `download-ask`, `memory-sleep`, `system-gpu`, ...: the
 `entries` of sections.ts) and highlights it. Unknown ids open the first section. Hash changes never reload or remount the page (`route.ts`).

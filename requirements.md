@@ -451,6 +451,7 @@ veyra/
 | **TAB-012** | P1 | Duplicate tab detection: optional prompt "Already open — switch to it?" when opening a URL that is already open. |
 | **TAB-013** | P2 | Tab sorting (by domain, by last used) and "close tabs older than N days" cleanup. |
 | **TAB-014** | P1 | Rename a tab (context menu, F2, double-click on the title): the custom name replaces the page title wherever tabs are listed (sidebar, window title, palette, recently closed), survives navigation, sleep, moves and restarts, and can be reset to the page title. |
+| **TAB-015** | P1 | Link click behavior setting (per profile, synced): a plain left click on a link opens it in a new tab right after the current one and switches to it (default), or in the same tab, or in a new tab only for links to other sites. Modified and middle clicks, `target=_blank`, forms, script navigations, back/forward, Veyra's own pages and downloads keep their behavior; no empty tab is left behind by a download. |
 
 ### 7.3 Pinned Tabs
 

@@ -453,7 +453,8 @@ TEST(SyncSettings, SyncedKeysFollowLwwAndDeviceLocalKeysStay) {
 TEST(SyncSettings, KeyPolicy) {
   for (const char* k : {"appearance.theme", "appearance.glossy.sheen", "search.engine", "shields.level",
                         "privacy.referrerPolicy", "memory.sleepAfter", "sounds.enabled", "sounds.on.download",
-                        "ambient.duckMode", "bookmarks.showBar", "downloads.askWhere", "window.sidebarExpandOnHover"}) {
+                        "ambient.duckMode", "bookmarks.showBar", "downloads.askWhere", "window.sidebarExpandOnHover",
+                        "tabs.linkClick"}) {
     EXPECT_TRUE(IsSyncedSettingKey(k)) << k;
   }
   for (const char* k : {"downloads.directory", "window.sidebarWidth", "window.sidebarCollapsed", "window.lastPlacement",

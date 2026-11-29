@@ -92,6 +92,7 @@ const prefs: Record<string, MockPref> = {
   'appearance.groupTitleSize': { value: 'default', default: 'default', choices: ['small', 'default', 'large', 'larger'], editable: true },
   'appearance.groupTitleWeight': { value: 'semibold', default: 'semibold', choices: ['regular', 'semibold', 'bold'], editable: true },
   'appearance.stickyNewTab': { value: true, default: true, editable: true },
+  'tabs.linkClick': { value: 'new-tab', default: 'new-tab', choices: ['new-tab', 'same-tab', 'other-sites'], editable: true },
   'downloads.askWhere': { value: false, default: false, editable: true },
   'bookmarks.showBar': { value: false, default: false, editable: true },
   'downloads.directory': { value: '', default: '', editable: true },

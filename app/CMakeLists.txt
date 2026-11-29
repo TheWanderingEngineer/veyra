@@ -15,6 +15,10 @@ set(VEYRA_CORE_SRCS
   core/gpu_crashes.h
   core/internal_pages.cc
   core/internal_pages.h
+  core/link_click_renderer.cc
+  core/link_click_renderer.h
+  core/link_open_rules.cc
+  core/link_open_rules.h
   core/notice_bar.cc
   core/notice_bar.h
   core/page_basics.cc
@@ -58,6 +62,7 @@ set(VEYRA_CORE_SRCS
   core/veyra_window_commands.cc
   core/veyra_window_errors.cc
   core/veyra_window_frame.cc
+  core/veyra_window_links.cc
   core/veyra_window_nav.cc
   core/veyra_window_memory.cc
   core/veyra_window_page.cc
