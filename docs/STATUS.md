@@ -183,6 +183,7 @@
 | TAB-011 | P1 | Multi-select tabs | Planned | Win, Mac | — |  |
 | TAB-012 | P1 | Duplicate tab detection | Planned | Win, Mac | — |  |
 | TAB-013 | P2 | Tab sorting and old-tab cleanup | Planned | Win, Mac | — |  |
+| TAB-015 | P1 | Link click behavior setting | In Progress | Win, Mac | tests/unit/link_open_rules_test.cc; tests/tabs/linkopen_e2e.ps1 (+ `-AlloyTabs`); tests/tabs/linkopen_e2e_mac.sh | Win (2026-11-29): Settings -> Appearance -> Links "When you click a link" (`tabs.linkClick`, per profile, synced): Open in a new tab (default; right after the current tab, in its group, and active; closing it returns to the opener), Open in the same tab, New tab only for other sites. Only plain trusted left clicks / Enter on links in the top frame of http(s) pages (renderer watch reports the press; a late report holds the request up to 150 ms); modified/middle clicks, target=_blank, forms, script navigations, SPA links, fragments, javascript:, back/forward, Veyra pages unchanged; download and 204 links leave no empty tab. New tab without Referer/opener. e2e PASS with Chrome-style and Alloy tabs (DevTools input, not a real mouse). Mac (2026-11-29): builds; linkopen_e2e_mac.sh PASS (Alloy tabs, Cmd+click, and a plain click posted as an NSEvent opens a new tab); mac_input_e2e_mac.sh 16/16. Not yet tried by a person with a real mouse on live sites |
 
 ## 7.3 Pinned Tabs
 

@@ -189,6 +189,8 @@ void SettingsFeature::Start(FeatureHost& host) {
   prefs.Register(settings::kGroupTitleWeightKey, std::string(settings::kDefaultGroupTitleWeight));
   // VT-001: the "New tab" row stays in view while the tab list scrolls.
   prefs.Register(settings::kStickyNewTabKey, true);
+  // TAB-015: plain link clicks (read by VeyraWindow, app/core/veyra_window_links.cc).
+  prefs.Register(settings::kLinkClickKey, std::string(settings::kDefaultLinkClick));
   // Applied before the first window opens: pages paint in the right theme.
   // (The search engine is the search feature's, app/features/search.)
   ApplyTheme(host.RequestContext(), prefs.GetString(settings::kThemeKey));

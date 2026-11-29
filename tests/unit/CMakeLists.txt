@@ -1,5 +1,5 @@
 # Unit tests: every tests/unit/*_test.cc, plus the CEF-free code they cover
-# (alloy_menu, bookmarks_bar, url_input, internal_pages, error_pages, page_basics, page_canvas, private_browsing, tabs/tab_strip_model, tabs/tab_sleep, tabs/tab_audio, tabs/nav_history, window_layout, services/db and every app/features/*/core/).
+# (alloy_menu, bookmarks_bar, url_input, internal_pages, link_open_rules, error_pages, page_basics, page_canvas, private_browsing, tabs/tab_strip_model, tabs/tab_sleep, tabs/tab_audio, tabs/nav_history, window_layout, services/db and every app/features/*/core/).
 file(GLOB VEYRA_UNIT_TESTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*_test.cc")
 file(GLOB_RECURSE VEYRA_UNIT_TESTED_SRCS CONFIGURE_DEPENDS
   "${CMAKE_SOURCE_DIR}/app/services/*.cc"
@@ -17,6 +17,7 @@ set(VEYRA_UNIT_TEST_SRCS
   ${CMAKE_SOURCE_DIR}/app/core/bookmarks_bar.cc
   ${CMAKE_SOURCE_DIR}/app/core/error_pages.cc
   ${CMAKE_SOURCE_DIR}/app/core/internal_pages.cc
+  ${CMAKE_SOURCE_DIR}/app/core/link_open_rules.cc
   ${CMAKE_SOURCE_DIR}/app/core/page_basics.cc
   ${CMAKE_SOURCE_DIR}/app/core/page_canvas.cc
   ${CMAKE_SOURCE_DIR}/app/core/private_browsing.cc

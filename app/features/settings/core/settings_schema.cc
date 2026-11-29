@@ -162,6 +162,7 @@ const std::vector<KeySpec>& EditableKeys() {
     out.push_back({kGroupTitleWeightKey, Kind::kEnum,
                    {std::begin(kGroupTitleWeights), std::end(kGroupTitleWeights)}});
     out.push_back({kStickyNewTabKey, Kind::kBool});
+    out.push_back({kLinkClickKey, Kind::kEnum, {std::begin(kLinkClickModes), std::end(kLinkClickModes)}});
     out.push_back({kDownloadsDirectoryKey, Kind::kPath, {}, 0, 0, 1024});
     out.push_back({kDownloadsAskWhereKey, Kind::kBool});
     out.push_back({kBookmarksBarKey, Kind::kBool});
