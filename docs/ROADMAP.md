@@ -22,6 +22,12 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
 6. **Renderer crash from Nov 22–24**: 11 old dumps in the owner's Crashpad folder are renderer access violations at one
    instruction offset (from an older build, could not be symbolized). Watch for new ones; investigate if it recurs.
 
+7. **Small follow-ups from round 15** (2026-11-29): the Mac (Alloy) menu lacks Loop / Show controls / Picture in
+   picture / Copy image / copy video frame; "Save link/image/video as" saves straight to Downloads (Chrome asks where);
+   a new tab page opened in the background stays "loading" ~1 min (spinner runs); live Windows YouTube 1440p60/4K60
+   measurements not taken (`tests/perf/measure_video.ps1`; 1080p60 = 0 dropped, like Chrome); Mac 1080p is AV1 in
+   software (YouTube's choice, as in Chrome).
+
 ## Veyra Vault next steps
 
 - **Server 0.3.0 deployed 2026-11-28** (backup first, downtime ~1 s); use the Vault for real and watch the first days.

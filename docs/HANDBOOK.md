@@ -254,6 +254,15 @@ autocomplete/address autofill are switched off (`app/core/profile_hub.cc`). Sync
   over the page at full width, Expand sidebar button; VT-002), crash on closing a tab while a page dropdown was open
   fixed (found from the owner's Crashpad dumps with `cdb` + the custom CEF's symbols; KNOWN_GAPS #15); 0.2.2 shipped.
 - **Round 14** (2026-11-27): mini PC reorganized under `/opt/veyra` + `/mnt/data/veyra` with READMEs (downtime about 1 s per service); Mac auto-updates (UPD-003, ship.ps1 builds the Mac too); background tabs no longer flash (TAB-001); dark-theme canvas for pages without a background (extension popups); **Veyra Vault + Stash v1** (spec → server 0.3.0 → client → UI, five helpers).
+- **Round 15** (2026-11-29, after the owner's 0.2.3 report): the Mac had **no GPU** since the Windows-only
+  `--disable-features=SkiaGraphite` (Chromium 158 on macOS has no Ganesh path): software compositing, no WebGL
+  (new tab scenes dark), YouTube 69–76% frames dropped; now Windows-only, YouTube 1080p60/1440p60/4K60 0–0.1% dropped
+  on the M2. Mac tabs (Alloy) get Veyra's own context menu (`app/core/alloy_menu.*`). The Mac showed itself under
+  "On other devices": the hand-installed 0.2.3's new ad-hoc signature made the Keychain refuse the sync keys, which
+  Veyra treated as lost (signed out → new enrollment): refusals now never sign out/wipe/regenerate (sync, passwords,
+  vault), the old enrollment is removed after re-sign-in, old copies of this device are hidden; Mac releases get a
+  stable self-signed signature (`tools/release/mac_sign.sh`). Link-click setting TAB-015 (new tab by default).
+  Windows video already matched Chrome; sidebar spinners/level bars stepped (PERF-006). Four helpers.
 
 ## 11. Troubleshooting notes
 
