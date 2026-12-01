@@ -817,8 +817,8 @@
     }
   
     /* Kit fix-ups. page.css's `button { font: inherit; color: inherit }` outranks kit.css's :where() rules, and the
-       finishes raise every neutral .button, ghost ones included (proposed: .ghost in finish.css's :not() list).
-       Delete once those land. */
+       finishes raise every neutral .button, ghost ones included (proposed: .ghost in finish.css's :not() list; the
+       doubled .toolbar outranks that rule, which loads later). Delete once those land. */
     .button {
       font-size: var(--text-sm);
       font-weight: var(--weight-medium);
@@ -826,7 +826,7 @@
     .button:disabled {
       color: var(--text-disabled);
     }
-    .toolbar .button.ghost.small {
+    .toolbar.toolbar .button.ghost.small {
       background-image: none;
       box-shadow: none;
     }

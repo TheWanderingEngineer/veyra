@@ -559,7 +559,7 @@
     }
     .meta {
       display: flex;
-      gap: var(--space-2);
+      gap: var(--space-1);
       min-width: 0;
       color: var(--text-secondary);
       font-size: var(--text-sm);
@@ -609,8 +609,8 @@
       align-items: center;
       gap: 6px;
     }
-    /* Finished rows: their actions fade in on hover or keyboard focus (active ones keep Pause and Cancel in view). */
-    .row:not(.active) .actions {
+    /* Finished rows: their actions fade in on hover or keyboard focus (running and failed ones keep theirs in view). */
+    .row:not(.active, .failed) .actions {
       opacity: 0;
       transition: opacity var(--motion-micro) var(--ease-out);
     }
