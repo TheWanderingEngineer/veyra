@@ -222,7 +222,7 @@ autocomplete/address autofill are switched off (`app/core/profile_hub.cc`). Sync
   pages need the `shouldIgnoreMouseEvent:` override there, keyboard focus is handed between sidebar and page
   explicitly (`--veyra-mac-input-test` guards this; it replaces a private Chromium method — recheck after CEF updates).
 - Closing the last window quits (setting "Keep Veyra running when its last window closes", off by default).
-- Missing on Mac: Chrome-style tabs (permission prompts, find bar, print preview),
+- Missing on Mac: Chrome-style tabs (permission prompts, print preview; the find bar is Veyra's own since round 16),
   H.264 codecs (needs a custom CEF build on a bigger Mac), default-browser setting, notarization (releases have a
   stable self-signed signature from 0.2.4; dev rebuilds stay ad-hoc).
 
