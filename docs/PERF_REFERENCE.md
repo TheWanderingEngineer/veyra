@@ -312,7 +312,15 @@ with the video. With `steps()` Chromium draws only when the value changes, which
 `YoutubeSources.svelte`, 5 levels) and the downloads arc (`DownloadsButton.svelte`, 15 steps) are stepped;
 `ui/tests/sidebar-motion.test.mjs` keeps endless sidebar indicators stepped. The same UI runs on macOS. The macOS
 cause of the report (SkiaGraphite disabled there turned GPU compositing off) was fixed separately (merge `77962e2`).
-Also seen: a new tab page opened as a background tab stays "loading" (spinner) for about a minute.
+Also seen: a new tab page opened as a background tab stays "loading" (spinner) for about a minute. Cause (found
+2026-12-01): Chromium runs a renderer that hosts only hidden pages at idle priority (`IDLE_PRIORITY_CLASS` + EcoQoS
+on Windows), so while other processes keep every core busy (the parallel builds of that session) the hidden page
+gets almost no CPU and finishes loading only when the load drops (e.g. parallel builds, as often during these
+sessions); reproduced with all 6 cores busy for 25–30 s (the
+spinner stopped when the load did; a foreground new tab page loaded in 0.4 s under the same load). Fixed: a new tab
+page opened in the background gets no browser until it is first shown (it is local, nothing to load ahead), like a
+lazily restored tab; `tests/tabs/tabs_e2e.ps1` (bgopen) checks it. Hidden web pages (middle click) still load at
+idle priority, as in Chrome.
 
 ### macOS reference (M2 / 8 GB)
 

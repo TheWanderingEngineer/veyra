@@ -33,7 +33,10 @@
 //            in new tab", a synced tab's background open) never show,
 //            activate or focus the new tab, not even for a moment (sampled
 //            every ~5 ms); the sidebar's active marker stays; target=_blank
-//            and Ctrl+Shift+click switch to the new tab (TAB-001).
+//            and Ctrl+Shift+click switch to the new tab (TAB-001). A new tab
+//            page opened in the background is not loading 3 s later (no
+//            hidden load until it is shown), its row has no spinner and does
+//            not look asleep, and it loads once activated (NTP-001).
 //   demo[-dark]  a sidebar with pinned tabs and colored groups for
 //            screenshots; quits after 25 s.
 //
@@ -41,7 +44,7 @@
 // debug log; the process exits with 0 only on pass.
 //
 // Covers: TAB-001, TAB-002, TAB-004, TAB-005, TAB-006, TAB-014, PIN-001,
-// PIN-002, GRP-001, GRP-002, GRP-003, MEM-006, TST-001
+// PIN-002, GRP-001, GRP-002, GRP-003, MEM-006, NTP-001, TST-001
 
 #include <chrono>
 #include <cstdint>
@@ -1141,6 +1144,50 @@ void VeyraWindow::RunTabsTestStep(int step) {
                   platform::IsTabWindowOnTop(mid->browser->GetHost()->GetWindowHandle()) &&
                   mid->title.rfind("Target-mid hv", 0) == 0,
               mid ? mid->title : "<none>");
+        // NTP-001: a new tab page opened in the background is not loading a
+        // few seconds later (it waits for its first activation: a hidden
+        // renderer runs at idle priority, which a busy machine starved for
+        // up to a minute) and does not look asleep in the sidebar.
+        t.opener = active_tab_id_;
+        t.tabs_before = tabs_.size();
+        NewTab(kNewTabPageUrl, /*activate=*/false);
+        t.ntp = tabs_.size() == t.tabs_before + 1 ? tabs_.back()->id : 0;
+        next(11, 3000);
+        return;
+      }
+      case 11: {
+        Tab* ntp = FindTabById(t.ntp);
+        Check("bg-ntp-opened", ntp && active_tab_id_ == t.opener, std::to_string(t.ntp));
+        Check("bg-ntp-not-loading", ntp && !ntp->loading,
+              ntp ? (ntp->loading ? "loading" : "idle") : "<none>");
+        Check("bg-ntp-no-hidden-load", ntp && !ntp->browser && ntp->lazy,
+              ntp && ntp->browser ? "has a browser" : "");
+        if (ui_browser_ && ntp) {
+          // The row: "S" with a spinner, "z" when it looks asleep.
+          ui_browser_->GetMainFrame()->ExecuteJavaScript(
+              "{const r=document.querySelector('.tab[data-key=\"t" + std::to_string(ntp->id) +
+                  "\"]');document.documentElement.dataset.testNtp=r?(r.querySelector('.spinner')?'S':'-')+"
+                  "(r.classList.contains('sleeping')?'z':'-'):'none'}",
+              "veyra://ui/", 0);
+        }
+        next(12, 300);
+        return;
+      }
+      case 12:
+        if (ui_browser_) {
+          ui_browser_->GetMainFrame()->GetSource(new TabsTestAttrVisitor("bg-ntp-row-idle", "ntp", "--"));
+        }
+        if (FindTabById(t.ntp)) ActivateTab(t.ntp);
+        next(13, 3000);
+        return;
+      case 13: {
+        // Shown, it loads at once like any new tab page.
+        Tab* ntp = FindTabById(t.ntp);
+        Check("bg-ntp-loads-when-activated",
+              ntp && ntp->id == active_tab_id_ && ntp->browser && !ntp->loading &&
+                  platform::IsTabWindowOnTop(ntp->browser->GetHost()->GetWindowHandle()) &&
+                  IsNewTabPageUrl(ntp->url),
+              ntp ? ntp->url + (ntp->loading ? " loading" : "") + (ntp->browser ? "" : " no browser") : "<none>");
         finish();
         return;
       }

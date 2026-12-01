@@ -10,6 +10,10 @@
 // monitor and the last known state live in a small process-wide hub: started
 // with the first instance, stopped with the last, and every change is
 // broadcast by every instance to its own profile's windows.
+//
+// Test builds: --veyra-test-network-offline reports "offline" whatever the OS
+// says and starts no OS monitor (tests/window/footer_e2e.ps1: the sidebar's
+// Offline pill without touching the machine's network).
 
 #include <algorithm>
 #include <vector>
@@ -17,11 +21,17 @@
 #include "app/features/feature.h"
 #include "app/platform/network_status.h"
 #include "include/base/cef_logging.h"
+#include "include/cef_command_line.h"
+#include "veyra_build_config.h"
 
 namespace veyra {
 namespace {
 
 class NetworkFeature;
+
+#if VEYRA_TEST_HOOKS  // Test builds only (audit F7).
+constexpr char kTestOfflineSwitch[] = "veyra-test-network-offline";
+#endif
 
 // UI thread only.
 struct ConnectivityHub {
@@ -44,6 +54,14 @@ class NetworkFeature : public Feature {
     ConnectivityHub& hub = Hub();
     hub.instances.push_back(this);
     if (hub.instances.size() > 1) return;  // The monitor already runs.
+#if VEYRA_TEST_HOOKS
+    CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
+    if (cl && cl->HasSwitch(kTestOfflineSwitch)) {
+      hub.known = true;
+      hub.online = false;
+      return;
+    }
+#endif
     platform::StartConnectivityMonitor([](bool online) {
       ConnectivityHub& h = Hub();
       if (h.known && online == h.online) return;

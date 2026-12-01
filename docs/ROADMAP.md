@@ -23,8 +23,7 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
    instruction offset (from an older build, could not be symbolized). Watch for new ones; investigate if it recurs.
 
 7. **Small follow-ups from round 15** (2026-11-29): the Mac (Alloy) menu lacks Loop / Show controls / Picture in
-   picture / Copy image / copy video frame;
-   a new tab page opened in the background stays "loading" ~1 min (spinner runs); live Windows YouTube 1440p60/4K60
+   picture / Copy image / copy video frame; live Windows YouTube 1440p60/4K60
    measurements not taken (`tests/perf/measure_video.ps1`; 1080p60 = 0 dropped, like Chrome); Mac 1080p is AV1 in
    software (YouTube's choice, as in Chrome).
 
@@ -47,8 +46,6 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
 - **Mac codecs** (H.264/AAC): custom CEF build for macOS needs more RAM/disk than the 8 GB Mac — a rented cloud
   Mac for a day (ADR-0006). Owner decision.
 - **Mac default browser** (ONB-002/003, Launch Services).
-- **Footer "Offline" pill overlaps the logo** at the default sidebar width (seen on Mac; shared UI).
-- **Letter icon** of a renamed tab should come from the page, not the custom name (open issue from round 10).
 - **Web notifications with Veyra's identity on Windows** (KNOWN_GAPS #10): needs an engine rebuild (overnight).
 - **New tab page budget** is at 69.5/70 KB: a "Tabs from other devices" widget there needs a lazy chunk or a budget
   decision.

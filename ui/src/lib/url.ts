@@ -40,6 +40,15 @@ export function monogram(url: string, title: string): string {
   return source ? [...source][0]!.toUpperCase() : '·';
 }
 
+/**
+ * [letter, tint bucket] of a tab without a favicon. Both come from the page (host, else its own title), never from a
+ * custom tab name (TAB-014): renaming a tab keeps its icon. A tuple like bookmarks/model.ts (sidebar JS budget).
+ */
+export function tabMonogram(tab: { url: string; title: string; pageTitle?: string }): [string, number] {
+  const title = tab.pageTitle ?? tab.title;
+  return [monogram(tab.url, title), hueBucket(hostOf(tab.url) || title)];
+}
+
 /** Stable 0..5 bucket used to pick a muted placeholder tint. */
 export function hueBucket(key: string): number {
   let h = 0;

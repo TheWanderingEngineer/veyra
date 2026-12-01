@@ -4,7 +4,8 @@
   TAB-002 (move to a new window keeps the page: same browser, no reload), TAB-004/TAB-005 (favicon, mute, speaker),
   TAB-006 (close others keeps pinned, close duplicates), PIN-001, PIN-002 (pinned tabs come back also when the
   startup mode is "new tab page"), GRP-001..003 (group create/drag/collapse, restored with name, color and
-  collapsed state), MEM-006 (session restore creates only each window's active tab).
+  collapsed state), MEM-006 (session restore creates only each window's active tab), NTP-001 (a background new tab
+  page is not loading 3 s later and loads when shown).
 
 .DESCRIPTION
   Runs veyra.exe --veyra-tabs-test=<phase> three times on one fresh, isolated profile
@@ -23,7 +24,9 @@
   left. Test pages are data: URLs (no network); the audio is a generated silent WAV (nothing is heard).
   Last, on a third fresh profile, the "bgopen" phase opens links in the background (middle click, Ctrl+click, context
   menu, a synced tab's background open; pages from the loopback fixture server) and samples every ~5 ms that the new
-  tab is never shown, activated or focused; target=_blank and Ctrl+Shift+click still switch to it.
+  tab is never shown, activated or focused; target=_blank and Ctrl+Shift+click still switch to it. Then a new tab page
+  opened in the background must not be loading 3 s later (it waits for its first activation), its sidebar row shows no
+  spinner and does not look asleep, and it loads once activated.
 
 .EXAMPLE
   ./tests/tabs/tabs_e2e.ps1 -ExePath out\win-x64-dev\app\Release\veyra.exe

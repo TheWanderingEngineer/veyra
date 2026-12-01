@@ -1,14 +1,15 @@
 <script lang="ts">
-  import { hostOf, hueBucket, isImageDataUrl, monogram } from '../lib/url';
+  import { isImageDataUrl, tabMonogram } from '../lib/url';
   import type { Tab } from '../lib/types';
 
-  // Only what an icon needs, so the extension buttons can use it too.
-  let { tab }: { tab: Pick<Tab, 'id' | 'title' | 'url' | 'loading' | 'favicon'> } = $props();
+  // Only what an icon needs, so the extension buttons can use it too. A renamed tab's letter comes from its page
+  // (pageTitle), not from its name (TAB-014).
+  let { tab }: { tab: Pick<Tab, 'id' | 'title' | 'url' | 'loading' | 'favicon'> & Pick<Partial<Tab>, 'pageTitle'> } =
+    $props();
 
   let brokenSrc: string | null = $state(null);
   const src = $derived(isImageDataUrl(tab.favicon) && tab.favicon !== brokenSrc ? tab.favicon : null);
-  const letter = $derived(monogram(tab.url, tab.title));
-  const hue = $derived(hueBucket(hostOf(tab.url) || tab.title));
+  const mono = $derived(tabMonogram(tab)); // [letter, tint]
 </script>
 
 <span class="favicon" aria-hidden="true">
@@ -17,7 +18,7 @@
   {:else if src}
     <img {src} alt="" width="16" height="16" draggable="false" onerror={() => (brokenSrc = src)} />
   {:else}
-    <span class="letter mono-{hue}">{letter}</span>
+    <span class="letter mono-{mono[1]}">{mono[0]}</span>
   {/if}
 </span>
 
