@@ -40,7 +40,8 @@ foreach ($mode in @('offline', 'online')) {
   $code = 1
   try {
     Assert-VeyraProfileIsolated -Launch $launch -ProfileRoot $profileRoot
-    & node @nodeArgs --no-warnings (Join-Path $PSScriptRoot 'footer_cdp.mjs') $Port $ShotsDir $mode
+    # The mode before the (optional) shots folder: Windows PowerShell drops an empty argument to a native command.
+    & node @nodeArgs --no-warnings (Join-Path $PSScriptRoot 'footer_cdp.mjs') $Port $mode $ShotsDir
     $code = $LASTEXITCODE
   } finally {
     [void](Stop-VeyraIsolated -Launch $launch)

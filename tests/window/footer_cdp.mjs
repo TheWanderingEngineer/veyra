@@ -1,5 +1,5 @@
 // Drives the sidebar footer of a Veyra test build over its test-only CDP port (TST-003) for
-// tests/window/footer_e2e.ps1:  node footer_cdp.mjs <port> <shotsDir|""> <offline|online>
+// tests/window/footer_e2e.ps1:  node footer_cdp.mjs <port> <offline|online> [shotsDir]
 // offline: the browser runs with --veyra-test-network-offline (the network feature reports offline, the OS network
 // state is never touched), so the sidebar shows the "Offline" pill (UI-042). At the default (264 px), a narrow
 // (250 px) and the minimum (200 px) sidebar width and in the collapsed rail, the footer's visible parts (logo,
@@ -7,7 +7,7 @@
 // footer. Prints "PASS|FAIL <what>" lines and exits 1 on any failure.
 import { mkdirSync, writeFileSync } from 'node:fs';
 
-const [port, shotsDir, mode] = process.argv.slice(2);
+const [port, mode, shotsDir] = process.argv.slice(2);
 const offline = mode === 'offline';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failed = 0;
