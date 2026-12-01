@@ -702,11 +702,21 @@ void VeyraWindow::RunMacInputTestStep(int step) {
       return Eval(tab_browser(),
                   "[(document.activeElement||{}).id||'',document.getElementById('q').value,window.keysSeen,"
                   "String(document.hasFocus())]",
-                  [=](CefRefPtr<CefValue> v) {
-                    Check("find-close-keys-back-to-input", Json(v).rfind("[\"q\",\"x\",", 0) == 0, Json(v));
-                    // Control: the sidebar takes the keys, then the window
-                    // gives them to the page the way it always does
-                    // (FocusActiveTab, as after Enter in the address field).
+                  [=, this, &t](CefRefPtr<CefValue> v) {
+                    if (platform::ActivateOwnWindowForTest(top)) {
+                      Check("find-close-keys-back-to-input", Json(v).rfind("[\"q\",\"x\",", 0) == 0, Json(v));
+                      ActivateTab(t.find_tab);
+                      return next(220, 1000);
+                    }
+                    // While Veyra cannot be the active app (another app in
+                    // front, the screen locked) a window that is not key
+                    // gives no page the text focus when Veyra moves the keys
+                    // itself: the keys reach the page, the text does not.
+                    // Control: the same through the window's usual path (the
+                    // sidebar takes the keys, FocusActiveTab gives them back,
+                    // as after Enter in the address field).
+                    LOG(WARNING) << kPrefix << " find-close-keys-back-to-input INFO skipped (app not active) "
+                                 << Json(v);
                     click(true, kAddressSelector, "find-control-address-click", 232, 800);
                   });
     case 232:
