@@ -193,6 +193,17 @@ open -n out/mac-arm64-dev/app/Release/Veyra.app --args \
   clicks to the window and records both the model and the NSMenu AppKit really showed; before the fix the page menu
   had no Reload and the link menu no link items, after it all checks pass, including "Open Link in New Tab" picked
   from the real menu.
+- Find in page (2026-12-01, PG-002): Alloy-style tabs have no Chrome find bar, so Cmd+F did nothing. Veyra's own
+  bar (`app/core/find_bar.h`, `app/core/veyra_window_find.cc`, page `veyra://findbar/`) is a small Alloy browser
+  created on the first Cmd+F as a native child of an overlay view right above the tab container
+  (`platform::PageOverlay`, `tab_host_mac.mm`; registered as a container, so it gets the tabs' mouse fix and key
+  restore). The window stays key the whole time (a CEF Views overlay or a popup window would be a second NSWindow
+  taking key status). Each tab keeps its own text and open state; Enter / Shift+Enter, Cmd+G / Cmd+Shift+G (Edit
+  menu: Find Next / Find Previous), the arrow and close buttons, Esc (keeps the match selected, the page gets the
+  keys); the bar moves to the top left while the active match is under it; a new page clears the count. CEF's
+  `Find(..., findNext)` is Chromium's `find_match`: always true, or nothing is made active ("0/5").
+  `MODE=find tests/window/mac_input_e2e_mac.sh` (~35 s, Veyra in front): 26 checks through posted NSEvents. Key
+  equivalents with a main-menu item (Cmd+F, Cmd+G) reach the menu before the page on the Mac.
 - Media items in that menu (2026-12-01): videos get Chrome's Loop / Show Controls / Picture in Picture (from
   `CefContextMenuParams::GetMediaStateFlags`, also on blob: videos like YouTube's), audio gets Loop, images get Copy
   Image. CEF has no media-player API, so `app/core/media_commands.h` runs a small script on the element at the click
@@ -299,7 +310,7 @@ Tests: unit tests `UpdateMacInstall.*` (fake file system on both platforms, the 
 
 | Area | State on macOS | Notes / next step |
 |---|---|---|
-| **Tab style** | Tabs are **Alloy** style | CEF always creates Alloy browsers for a native parent view (`cef_types_mac.h`, `runtime_style`); `platform::TabWindowsCanBeChromeStyle()` is false, so the window treats them as `--veyra-alloy-tabs` does: permission requests are denied (no permission UI), no Chrome find bar or print preview, and Chrome-style features such as extension support in tabs are not expected to work (not tried). Options: a Chrome-style BrowserView per window (ADR-0002 A1) or a CEF patch for Chrome-style child views. `docs/KNOWN_GAPS.md` #14 |
+| **Tab style** | Tabs are **Alloy** style | CEF always creates Alloy browsers for a native parent view (`cef_types_mac.h`, `runtime_style`); `platform::TabWindowsCanBeChromeStyle()` is false, so the window treats them as `--veyra-alloy-tabs` does: permission requests are denied (no permission UI), no Chrome print preview (find in page: Veyra's own bar, see Input), and Chrome-style features such as extension support in tabs are not expected to work (not tried). Options: a Chrome-style BrowserView per window (ADR-0002 A1) or a CEF patch for Chrome-style child views. `docs/KNOWN_GAPS.md` #14 |
 | Moving a live tab to another window (TAB-002) | Tab is reopened by URL | `CanReparentTabWindows()` false |
 | Window frame: what automation cannot show | Implemented and self-tested (see above) | Not tried with a real mouse: the drag itself (a posted press would start a system drag, so tests check where presses go and the double-click action, not the move), tiling by dragging to the screen edge, a second monitor (only one display on the build Mac), the look of the traffic lights over the sidebar (no Screen Recording permission for screenshots) |
 | Updates (UPD-003) | Built 2026-11-27 (Veyra's own updater, see [Updates](#updates-checked-2026-11-27)) | A real update of the owner's `/Applications` copy happens after the first ship that includes it; stable code signature (Keychain prompt after an update) is an owner decision |

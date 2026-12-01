@@ -64,7 +64,7 @@ Window commands (`app/core/veyra_window_commands.cc`): `tab.new`, `window.new`, 
 `window.close`, `window.minimize`, `window.maximize` (caption buttons), `tab.next`, `tab.previous`, `tab.select1`..`tab.select8`, `tab.selectLast`, `tab.search`,
 `location.focus`, `palette.open`, `palette.shortcuts`, `sidebar.toggle` (hides the sidebar), `tabPanel.toggle` (Ctrl/Cmd+Shift+,: icon rail),
 `tabPanel.toggleExpandOnHover`, `tabPanel.resetWidth`, `nav.back`, `nav.forward`, `page.reload`,
-`page.hardReload`, `page.find`, `page.print`, `page.zoomIn`, `page.zoomOut`, `page.zoomReset`, `devtools.toggle`,
+`page.hardReload`, `page.find`, `page.findNext`, `page.findPrevious` (Cmd+G / Cmd+Shift+G on macOS; no keys on Windows), `page.print`, `page.zoomIn`, `page.zoomOut`, `page.zoomReset`, `devtools.toggle`,
 `page.toggleDialogs` (UI-032: block / allow the active page's JavaScript dialogs while the tab stays on its site),
 `window.fullscreen`, `window.exitFullscreen`, `extensions.manage`, `app.quit`.
 Feature commands: `bookmarks.add`, `bookmarks.manager`, `history.open`, `downloads.open`, `session.reopenClosed`,

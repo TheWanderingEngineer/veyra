@@ -43,6 +43,22 @@
 // pasteboard as PNG + TIFF (menu-image-copy-image, read back with
 // NSPasteboard; this replaces what the Mac's clipboard held).
 //
+// --veyra-mac-input-test=find runs only the find bar checks (PG-002, the
+// bar of Alloy-style tabs, app/core/find_bar.h; Veyra active for ~30 s):
+// Cmd+F opens the bar with the keys in its field (find-cmd-f-opens-bar,
+// find-field-has-keys), typing "veyra" shows 1/5 and nothing reaches the
+// page (find-typing-counter, find-typing-not-in-page), Enter / Shift+Enter
+// / Cmd+G / Cmd+Shift+G step (2/5, 1/5, 2/5, 1/5), wrapping to the fifth
+// match moves the bar off it to the top left and back (find-bar-moves-*),
+// a real click on the bar's Next button, Esc closes it and the page gets
+// the keys back with the match selected (find-esc-*, find-key-after-esc-
+// reaches-page), Cmd+F again shows the tab's text, a new tab has no bar and
+// its own empty one, a page without the text shows 0/0 in the warning tint,
+// switching tabs shows each tab's bar, the close button gives the keys back
+// to the page's input (find-close-keys-back-to-input; after Esc over a
+// selected match the page has them, like Chrome), a reload keeps the bar and
+// clears the count, a closed tab's state goes.
+//
 // Values are read back through page JavaScript (DevTools Runtime.evaluate).
 // "MACINPUTTEST <check> PASS|FAIL" lines and "MACINPUTTEST RESULT PASS|FAIL"
 // in the debug log; exit code 0 only on pass. Veyra asks to become the
@@ -60,6 +76,7 @@
 
 #include "app/core/basics_selftest.h"
 #include "app/core/devtools_call.h"
+#include "app/core/find_bar.h"
 #include "app/core/settings.h"
 #include "app/core/veyra_app.h"
 #include "app/platform/page_test.h"
@@ -78,6 +95,12 @@ constexpr char kPrefix[] = "MACINPUTTEST";
 struct MacInputState {
   bool ok = true;
   std::string fixture;
+  // --veyra-mac-input-test=find.
+  std::string find_fixture;
+  std::string nomatch_fixture;
+  int find_tab = 0;     // The page with five matches.
+  int nomatch_tab = 0;  // A page without any.
+  std::string keys_before;  // Keys the find page saw before typing into the bar.
   std::string settings_hash;  // The section link the test clicks.
   size_t tabs_before = 0;
   int menus_before = 0;  // BasicsTest().menus_seen before a right click.
@@ -211,6 +234,31 @@ std::string WriteFixture() {
   return "file://" + path;
 }
 
+// --veyra-mac-input-test=find: a page with an input above five matches of
+// "veyra" (any case; the fifth is last in the document but shown at the top
+// right, under the find bar) that logs every key it receives, and a page
+// without a match.
+void WriteFindFixtures(std::string* find_url, std::string* nomatch_url) {
+  const std::string dir =
+      CefCommandLine::GetGlobalCommandLine()->GetSwitchValue(kUserDataDirSwitch).ToString();
+  std::ofstream(dir + "/mac-find.html", std::ios::binary)
+      << "<!doctype html><title>Find</title>"
+         "<body style=\"margin:40px;font:16px sans-serif\">"
+         "<p><input id=q style=\"width:300px;height:40px\"></p>"
+         "<p id=blank style=\"height:60px\"></p>"
+         "<p>one veyra</p><p>Veyra two</p><p>three VEYRA</p><p>four veyra</p>"
+         "<div style=\"position:absolute;top:20px;right:70px\">five veyra</div>"
+         "<script>window.keysSeen='';addEventListener('keydown',(e)=>{"
+         "window.keysSeen+=e.key.length===1?e.key:'['+e.key+']';},true);</script>";
+  std::ofstream(dir + "/mac-nomatch.html", std::ios::binary)
+      << "<!doctype html><title>No match</title><body style=\"margin:40px;font:16px sans-serif\">"
+         "<p><input id=q style=\"width:300px;height:40px\"></p><p>Nothing to see here.</p>"
+         "<script>window.keysSeen='';addEventListener('keydown',(e)=>{"
+         "window.keysSeen+=e.key.length===1?e.key:'['+e.key+']';},true);</script>";
+  *find_url = "file://" + dir + "/mac-find.html";
+  *nomatch_url = "file://" + dir + "/mac-nomatch.html";
+}
+
 }  // namespace
 
 void VeyraWindow::RunMacInputTestStep(int step) {
@@ -267,6 +315,59 @@ void VeyraWindow::RunMacInputTestStep(int step) {
     for (const auto& tab : tabs_) n += tab->closing ? 0 : 1;
     return n;
   };
+  // The find bar of Alloy tabs (--veyra-mac-input-test=find): its state for
+  // the log, and its page's field, counter, warning tint and focus read back
+  // as "<field>|<counter>|<warn 0/1>|<field has the keys 0/1>".
+  auto bar_info = [this]() -> std::string {
+    if (!find_bar_) return "no-bar";
+    const CefRect& r = find_bar_->bounds_px();
+    std::string match = "none";
+    if (const find_in_page::TabFind* f = find_.Get(active_tab_id_); f && !f->match.empty()) {
+      match = std::to_string(f->match.x) + "," + std::to_string(f->match.y) + "," + std::to_string(f->match.width) +
+              "x" + std::to_string(f->match.height);
+    }
+    return std::string("shown=") + (find_bar_->shown() ? "1" : "0") + " visible=" +
+           (find_bar_->IsVisible() ? "1" : "0") + " keys=" + (find_bar_->HasKeyboardFocus() ? "1" : "0") +
+           " bounds=" + std::to_string(r.x) + "," + std::to_string(r.y) + "," + std::to_string(r.width) + "x" +
+           std::to_string(r.height) + " match(dip)=" + match;
+  };
+  auto bar_read = [this](std::function<void(std::string)> done) {
+    CefRefPtr<CefBrowser> b = find_bar_ ? find_bar_->browser() : nullptr;
+    if (!b) return done("no-browser");
+    Eval(b,
+         "(()=>{const i=document.querySelector('input');const c=document.querySelector('.count');"
+         "return (i?i.value.toLowerCase():'?')+'|'+(c?c.textContent:'?')+'|'+(c&&c.classList.contains('warn')?1:0)+'|'+"
+         "(document.activeElement===i?1:0);})()",
+         [done](CefRefPtr<CefValue> v) { done(Str(v)); });
+  };
+  // A posted click on |selector| in the find bar's page.
+  auto click_bar = [this, top, next](const std::string& selector, const char* what, int s, int delay_ms) {
+    CefRefPtr<CefBrowser> b = find_bar_ ? find_bar_->browser() : nullptr;
+    if (!b) {
+      Check(what, false, "no find bar");
+      return next(s, 10);
+    }
+    Eval(b, CenterOf(selector), [this, top, next, what, s, delay_ms](CefRefPtr<CefValue> v) {
+      if (!v || v->GetType() != VTYPE_LIST || !find_bar_) {
+        Check(what, false, "element not found: " + Json(v));
+        return next(s, 10);
+      }
+      CefRefPtr<CefListValue> l = v->GetList();
+      const double dpr = Num(l, 2) > 0 ? Num(l, 2) : 1;
+      const CefRect& r = find_bar_->bounds_px();
+      const CefPoint px(r.x + static_cast<int>(Num(l, 0) * dpr), r.y + static_cast<int>(Num(l, 1) * dpr));
+      LOG(WARNING) << kPrefix << " info click " << what << " at client px " << px.x << "," << px.y;
+      platform::PostClickToOwnWindow(top, px);
+      next(s, delay_ms);
+    });
+  };
+  // The page area's horizontal middle (client px): left of it = the bar
+  // moved off a match at the top right.
+  auto area_middle = [this]() {
+    if (!tab_area_) return 0;
+    const CefRect a = ClientRectPx(tab_area_);
+    return a.x + a.width / 2;
+  };
   auto finish = [this, &t] {
     LOG(WARNING) << kPrefix << " RESULT " << (t.ok ? "PASS" : "FAIL");
     SetBrowserExitCode(t.ok ? 0 : 1);
@@ -277,6 +378,9 @@ void VeyraWindow::RunMacInputTestStep(int step) {
     case 0: {
       if (CefCommandLine::GetGlobalCommandLine()->GetSwitchValue("veyra-mac-input-test").ToString() == "menu") {
         return next(100, 10);
+      }
+      if (CefCommandLine::GetGlobalCommandLine()->GetSwitchValue("veyra-mac-input-test").ToString() == "find") {
+        return next(200, 10);
       }
       // macOS may refuse to activate an app that is not frontmost; the
       // posted events still reach the window then, but the key window
@@ -431,6 +535,219 @@ void VeyraWindow::RunMacInputTestStep(int step) {
         Check("page-keeps-keys-after-window-switch", Str(v) == "defghi", "page=" + Json(v));
         next(23, 10);
       });
+    // --veyra-mac-input-test=find: the find bar of Alloy tabs through real
+    // key and mouse events (PG-002). Veyra is the active app for ~30 s.
+    case 200: {
+      const bool key = platform::ActivateOwnWindowForTest(top);
+      LOG(WARNING) << kPrefix << " info window-key " << key << " " << platform::DescribeKeyFocusForTest(top);
+      WriteFindFixtures(&t.find_fixture, &t.nomatch_fixture);
+      if (CefRefPtr<CefBrowser> b = tab_browser()) b->GetMainFrame()->LoadURL(t.find_fixture);
+      return next(201, 2500);
+    }
+    case 201:
+      t.find_tab = active_tab_id_;
+      return click(false, "#q", "find-page-input-click", 202, 800);
+    case 202:
+      focus_log("before Cmd+F");
+      keys("f", EVENTFLAG_COMMAND_DOWN);
+      return next(203, 1500);
+    case 203:
+      focus_log("after Cmd+F");
+      LOG(WARNING) << kPrefix << " info find bar " << bar_info();
+      Check("find-cmd-f-opens-bar", find_bar_ && find_bar_->IsVisible() && find_bar_->HasKeyboardFocus(),
+            bar_info());
+      return bar_read([=](const std::string& bar) {
+        Check("find-field-has-keys", bar.size() > 2 && bar.substr(bar.size() - 2) == "|1", bar);
+        Eval(tab_browser(), "window.keysSeen", [=](CefRefPtr<CefValue> v) {
+          State().keys_before = Str(v);
+          keys("veyra");
+          next(204, 1500);
+        });
+      });
+    case 204:
+      return bar_read([=](const std::string& bar) {
+        Check("find-typing-counter", bar == "veyra|1/5|0|1", bar);
+        Eval(tab_browser(), "[window.keysSeen,document.getElementById('q').value]", [=](CefRefPtr<CefValue> v) {
+          const std::string want = "[" + JsString(State().keys_before) + ",\"\"]";
+          Check("find-typing-not-in-page", Json(v) == want, Json(v) + " want=" + want);
+          keys("\n");
+          next(205, 900);
+        });
+      });
+    case 205:
+      return bar_read([=](const std::string& bar) {
+        Check("find-enter-next", bar == "veyra|2/5|0|1", bar);
+        keys("\n", EVENTFLAG_SHIFT_DOWN);
+        next(206, 900);
+      });
+    case 206:
+      return bar_read([=](const std::string& bar) {
+        Check("find-shift-enter-previous", bar == "veyra|1/5|0|1", bar);
+        keys("g", EVENTFLAG_COMMAND_DOWN);
+        next(207, 900);
+      });
+    case 207:
+      return bar_read([=](const std::string& bar) {
+        Check("find-cmd-g-next", bar == "veyra|2/5|0|1", bar);
+        keys("g", EVENTFLAG_COMMAND_DOWN | EVENTFLAG_SHIFT_DOWN);
+        next(208, 900);
+      });
+    case 208:
+      return bar_read([=](const std::string& bar) {
+        Check("find-cmd-shift-g-previous", bar == "veyra|1/5|0|1", bar);
+        keys("\n", EVENTFLAG_SHIFT_DOWN);  // Wraps to the fifth, under the bar.
+        next(209, 1200);
+      });
+    case 209:
+      return bar_read([=, this](const std::string& bar) {
+        Check("find-wraps-to-last", bar == "veyra|5/5|0|1", bar);
+        Check("find-bar-moves-off-match", find_bar_ && find_bar_->bounds_px().x < area_middle(),
+              bar_info() + " middle=" + std::to_string(area_middle()));
+        click_bar("button[aria-label=\"Next match\"]", "find-next-button-click", 210, 1200);
+      });
+    case 210:
+      return bar_read([=, this](const std::string& bar) {
+        // The button keeps the keys in the field (it never takes the focus).
+        Check("find-next-button-click", bar == "veyra|1/5|0|1", bar);
+        Check("find-bar-moves-back", find_bar_ && find_bar_->bounds_px().x > area_middle(), bar_info());
+        keys("\x1b");
+        next(211, 900);
+      });
+    case 211: {
+      focus_log("after Esc");
+      const find_in_page::TabFind* f = find_.Get(t.find_tab);
+      CefRefPtr<CefBrowser> page = tab_browser();
+      Check("find-esc-closes", find_bar_ && !find_bar_->IsVisible() && f && !f->open, bar_info());
+      Check("find-esc-keys-to-page",
+            page && find_bar_ && !find_bar_->HasKeyboardFocus() &&
+                platform::KeyboardFocusIsWithin(page->GetHost()->GetWindowHandle()),
+            platform::DescribeKeyFocusForTest(top));
+      return Eval(page, "String(getSelection()).toLowerCase()", [=](CefRefPtr<CefValue> v) {
+        // StopFinding(false): the active match stays selected, like Chrome.
+        Check("find-esc-keeps-selection", Str(v) == "veyra", Json(v));
+        keys("x");
+        next(212, 900);
+      });
+    }
+    case 212:
+      return Eval(tab_browser(),
+                  "[window.keysSeen,(document.activeElement||{}).id||'',document.getElementById('q').value]",
+                  [=](CefRefPtr<CefValue> v) {
+        CefRefPtr<CefListValue> l = v && v->GetType() == VTYPE_LIST ? v->GetList() : nullptr;
+        auto item = [&l](size_t i) {
+          return l && l->GetType(i) == VTYPE_STRING ? l->GetString(i).ToString() : std::string();
+        };
+        const std::string seen = item(0);
+        // Like Chrome: the active match is selected now, so the page has the
+        // keys but the input it took them from does not (checked on the page
+        // without a match below: there the input gets them back).
+        Check("find-key-after-esc-reaches-page", !seen.empty() && seen.back() == 'x', Json(v));
+        LOG(WARNING) << kPrefix << " info after Esc focused element '" << item(1) << "' input '" << item(2) << "'";
+        keys("f", EVENTFLAG_COMMAND_DOWN);
+        next(213, 1500);
+      });
+    case 213:
+      return bar_read([=, this, &t](const std::string& bar) {
+        // Reopened: the tab's text (also the page's selection), searched
+        // again, the field focused.
+        Check("find-reopen-keeps-text",
+              find_bar_ && find_bar_->IsVisible() && bar.rfind("veyra|", 0) == 0 &&
+                  bar.find("/5|0|1") != std::string::npos,
+              bar);
+        NewTabOptions options;
+        t.nomatch_tab = InsertNewTab(t.nomatch_fixture, options);
+        next(214, 2500);
+      });
+    case 214:
+      Check("find-new-tab-no-bar", find_bar_ && !find_bar_->IsVisible() && active_tab_id_ == t.nomatch_tab,
+            bar_info());
+      return click(false, "#q", "find-nomatch-input-click", 230, 800);
+    case 230:
+      keys("f", EVENTFLAG_COMMAND_DOWN);
+      return next(215, 1500);
+    case 215:
+      return bar_read([=](const std::string& bar) {
+        Check("find-new-tab-own-state", bar == "||0|1", bar);
+        keys("veyra");
+        next(216, 1500);
+      });
+    case 216:
+      return bar_read([=, this, &t](const std::string& bar) {
+        Check("find-zero-matches-warns", bar == "veyra|0/0|1|1", bar);
+        ActivateTab(t.find_tab);
+        next(217, 1000);
+      });
+    case 217:
+      return bar_read([=, this, &t](const std::string& bar) {
+        Check("find-switch-restores-bar",
+              find_bar_ && find_bar_->IsVisible() && bar.rfind("veyra|", 0) == 0 &&
+                  bar.find("/5|0|") != std::string::npos,
+              bar + " " + bar_info());
+        ActivateTab(t.nomatch_tab);
+        next(218, 1000);
+      });
+    case 218:
+      return bar_read([=](const std::string& bar) {
+        Check("find-switch-back-own-bar", bar.rfind("veyra|0/0|1|", 0) == 0, bar);
+        click_bar("button.close", "find-close-button", 219, 1000);
+      });
+    case 219:
+      Check("find-close-button", find_bar_ && !find_bar_->IsVisible() && !find_bar_->HasKeyboardFocus(),
+            bar_info());
+      focus_log("after the close button");
+      keys("x");
+      return next(231, 900);
+    case 231:
+      // No match was selected: the page's input has the keys again.
+      return Eval(tab_browser(),
+                  "[(document.activeElement||{}).id||'',document.getElementById('q').value,window.keysSeen,"
+                  "String(document.hasFocus())]",
+                  [=, this, &t](CefRefPtr<CefValue> v) {
+                    if (platform::ActivateOwnWindowForTest(top)) {
+                      Check("find-close-keys-back-to-input", Json(v).rfind("[\"q\",\"x\",", 0) == 0, Json(v));
+                      ActivateTab(t.find_tab);
+                      return next(220, 1000);
+                    }
+                    // While Veyra cannot be the active app (another app in
+                    // front, the screen locked) a window that is not key
+                    // gives no page the text focus when Veyra moves the keys
+                    // itself: the keys reach the page, the text does not.
+                    // Control: the same through the window's usual path (the
+                    // sidebar takes the keys, FocusActiveTab gives them back,
+                    // as after Enter in the address field).
+                    LOG(WARNING) << kPrefix << " find-close-keys-back-to-input INFO skipped (app not active) "
+                                 << Json(v);
+                    click(true, kAddressSelector, "find-control-address-click", 232, 800);
+                  });
+    case 232:
+      FocusActiveTab();
+      keys("k");
+      return next(233, 900);
+    case 233:
+      return Eval(tab_browser(), "[document.getElementById('q').value,String(document.hasFocus())]",
+                  [=, this, &t](CefRefPtr<CefValue> v) {
+                    LOG(WARNING) << kPrefix << " info control FocusActiveTab after the sidebar: page " << Json(v)
+                                 << " " << platform::DescribeKeyFocusForTest(top);
+                    ActivateTab(t.find_tab);
+                    next(220, 1000);
+                  });
+    case 220:
+      Check("find-other-tab-still-open", find_bar_ && find_bar_->IsVisible(), bar_info());
+      if (CefRefPtr<CefBrowser> b = tab_browser()) b->Reload();
+      return next(221, 2500);
+    case 221:
+      return bar_read([=, this, &t](const std::string& bar) {
+        // A new page keeps the bar and its text; the count is gone (Chrome).
+        Check("find-new-page-clears-count", find_bar_ && find_bar_->IsVisible() && bar.rfind("veyra||0|", 0) == 0,
+              bar + " " + bar_info());
+        CloseTab(t.nomatch_tab);
+        next(222, 1500);
+      });
+    case 222:
+      Check("find-closed-tab-drops-state", find_.Get(t.nomatch_tab) == nullptr && find_.Get(t.find_tab) != nullptr,
+            "states=" + std::to_string(find_.size()));
+      return finish();
+
     // --veyra-mac-input-test=menu: context menus from real right clicks
     // (posted right-mouse NSEvents; Veyra is not activated, so the front
     // app keeps the focus). Each menu is recorded twice: the model Veyra

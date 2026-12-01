@@ -33,6 +33,54 @@ class TabContainer {
   virtual bool Contains(CefWindowHandle browser_window) const = 0;
 };
 
+// Veyra's own UI over the page area: a small native view above the tab
+// container that hosts one Alloy-style browser (the find bar of Alloy-style
+// tabs, app/core/find_bar.h). Its browser is created like a tab's (as a
+// child of handle(), see ConfigureBrowser), so it gets the same input
+// treatment as a tab's page: real clicks reach it, the keys go to it when it
+// is focused (CefBrowserHost::SetFocus), and it keeps them when the window
+// loses and regains key status. The window stays the key window throughout
+// (no second window takes activation, so the traffic lights, the sidebar's
+// menus and Views' focus are untouched).
+//
+// Why not a CEF Views overlay (CefWindow::AddOverlayView) or a separate
+// popup window like the command palette: both are separate NSWindows on
+// macOS, so typing into them makes the browser window resign key status
+// (sidebar menus close, the page's key restore logic runs) and posted test
+// input has to target another window; the tabs' own container already has
+// the input routing these pages need.
+class PageOverlay {
+ public:
+  // Null where not supported (Windows: Chrome-style tabs use Chromium's own
+  // find bar). |tabs| is the window's tab container: the overlay sits above it.
+  static std::unique_ptr<PageOverlay> Create(const TabContainer& tabs);
+
+  virtual ~PageOverlay() = default;
+
+  // Prepares |info| for the overlay's browser: a child of the overlay, sized
+  // to its current bounds.
+  virtual void ConfigureBrowser(CefWindowInfo& info) = 0;
+
+  // Moves/resizes the overlay (and the browser in it) to |client_px|:
+  // pixels relative to the top-level window's client area, like
+  // TabContainer::SetBounds.
+  virtual void SetBounds(const CefRect& client_px) = 0;
+
+  // Hidden overlays take no clicks (the page under them gets them).
+  virtual void SetVisible(bool visible) = 0;
+  virtual bool IsVisible() const = 0;
+
+  // Colors of the rounded frame (ARGB, alpha ignored): its 1 px border and
+  // the background shown before the page paints; |dark| makes the shadow
+  // stronger (a light one vanishes on dark pages).
+  virtual void SetStyle(uint32_t border_argb, uint32_t background_argb, bool dark) = 0;
+
+  // True if the keys go to the overlay's browser right now.
+  virtual bool HasKeyboardFocus() const = 0;
+
+  virtual CefWindowHandle handle() const = 0;
+};
+
 // Whether tab browsers inside the container can be Chrome style (ADR-0002).
 // Windows: yes. macOS: no, CEF always creates Alloy-style browsers for a
 // native parent view (cef_types_mac.h), so tabs are Alloy style there.

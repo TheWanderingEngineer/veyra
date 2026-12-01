@@ -15,6 +15,10 @@ set(VEYRA_CORE_SRCS
   core/extension_popup.h
   core/extension_registry.cc
   core/extension_registry.h
+  core/find_bar.cc
+  core/find_bar.h
+  core/find_in_page.cc
+  core/find_in_page.h
   core/gpu_crashes.cc
   core/gpu_crashes.h
   core/internal_pages.cc
@@ -67,6 +71,7 @@ set(VEYRA_CORE_SRCS
   core/veyra_window_bookmarks_bar.cc
   core/veyra_window_commands.cc
   core/veyra_window_errors.cc
+  core/veyra_window_find.cc
   core/veyra_window_frame.cc
   core/veyra_window_links.cc
   core/veyra_window_nav.cc

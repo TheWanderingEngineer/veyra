@@ -103,7 +103,7 @@ std::string MarkHtmlFinish(std::string html, const FinishMarkup& finish) {
   return html;
 }
 
-bool IsOverlayOnlyPage(std::string_view host) { return host == "palette"; }
+bool IsOverlayOnlyPage(std::string_view host) { return host == "palette" || host == "findbar"; }
 
 bool IsVaultFileUrl(std::string_view url) {
   static constexpr std::string_view kPrefix = "veyra://vault-file/";

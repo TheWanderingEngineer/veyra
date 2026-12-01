@@ -14,7 +14,10 @@
 # the front app keeps the focus; each menu shows for 0.4 s and is closed by the test. A Picture in Picture window
 # shows for about 3 s, and Copy Image replaces the Mac's clipboard with a small test image.
 #
-#   [MODE=menu] tests/window/mac_input_e2e_mac.sh [path/to/Veyra.app] [--keep]
+# MODE=find: the find bar of Alloy tabs only (--veyra-mac-input-test=find, PG-002: Cmd+F, typing, Enter /
+# Shift+Enter / Cmd+G / Cmd+Shift+G, a click on the bar, Esc, tab switches, 0/0; about 30 s, Veyra in front).
+#
+#   [MODE=menu|find] tests/window/mac_input_e2e_mac.sh [path/to/Veyra.app] [--keep]
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
@@ -28,7 +31,9 @@ profile="$run/profile"
 mkdir -p "$profile"
 echo "Work folder: $run"
 
-if [ "$mode" = "menu" ]; then
+if [ "$mode" = "find" ]; then
+  test_switch="--veyra-mac-input-test=find"; open_flags="-n"
+elif [ "$mode" = "menu" ]; then
   test_switch="--veyra-mac-input-test=menu"; open_flags="-n -g"
 else
   test_switch="--veyra-mac-input-test"; open_flags="-n"

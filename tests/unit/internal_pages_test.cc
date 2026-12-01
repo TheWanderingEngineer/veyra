@@ -80,6 +80,16 @@ TEST(InternalPages, PaletteIsAnOverlayOnlyPage) {
   }
 }
 
+// Covers: PG-002, SEC-006 (the find bar page of Alloy-style tabs exists only
+// in its overlay over the page area)
+TEST(InternalPages, FindBarIsAnOverlayOnlyPage) {
+  EXPECT_EQ(InternalPageHost("veyra://findbar/"), "findbar");
+  EXPECT_EQ(InternalPageFile("findbar", ""), "findbar.html");
+  EXPECT_EQ(InternalPageFile("findbar", "/palette.html"), "");
+  EXPECT_EQ(InternalPageFile("findbar", "finish.css"), "finish.css");
+  EXPECT_TRUE(IsOverlayOnlyPage("findbar"));
+}
+
 // Covers: PERM-003 (veyra://settings/site/<origin> is the settings page; its relative assets resolve)
 TEST(InternalPages, SiteSettingsPaths) {
   EXPECT_EQ(InternalPageFile("settings", "/site"), "settings.html");

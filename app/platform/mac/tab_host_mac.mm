@@ -30,6 +30,7 @@
 #include "app/platform/tab_host.h"
 
 #import <AppKit/AppKit.h>
+#import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 
 #include <cmath>
@@ -247,6 +248,79 @@ class TabContainerMac : public TabContainer {
   id __strong become_key_observer_ = nil;
 };
 
+NSColor* ColorOf(uint32_t argb) {
+  return [NSColor colorWithSRGBRed:((argb >> 16) & 0xFF) / 255.0
+                             green:((argb >> 8) & 0xFF) / 255.0
+                              blue:(argb & 0xFF) / 255.0
+                             alpha:1];
+}
+
+constexpr CGFloat kOverlayCornerRadius = 10;
+
+// The page overlay (tab_host.h PageOverlay): an outer view that draws the
+// shadow (so it must not clip) and, filling it, an inner flipped view with
+// rounded corners that clips the browser's page view to them and draws the
+// 1 px border on top. The inner view is a container of its own
+// (TabContainerMac): registered with the live containers, so the page view
+// inside gets the same mouse-event second opinion as tab pages
+// (KeepPageMouseEventsInTabs: a click on the bar lands on the bar's page,
+// never on the tab page under it, and the tab page does not get it too),
+// and with its own key status watch (the bar keeps the keys when the window
+// becomes key again).
+class PageOverlayMac : public PageOverlay {
+ public:
+  PageOverlayMac(NSView* outer, VeyraTabContainerView* inner)
+      : outer_(outer), inner_(inner), container_(std::make_unique<TabContainerMac>(inner)) {}
+  ~PageOverlayMac() override {
+    container_.reset();  // Removes the inner view: CEF then closes the browser.
+    [outer_ removeFromSuperview];
+  }
+
+  void ConfigureBrowser(CefWindowInfo& info) override {
+    const NSSize size = inner_.bounds.size;  // Points, like ConfigureTabWindow.
+    info.SetAsChild((__bridge void*)inner_,
+                    CefRect(0, 0, static_cast<int>(std::lround(size.width)),
+                            static_cast<int>(std::lround(size.height))));
+  }
+
+  void SetBounds(const CefRect& client_px) override {
+    NSView* parent = outer_.superview;
+    if (!parent) return;
+    [outer_ setFrame:FrameInParent(parent, client_px, ScaleOf(outer_))];
+    const NSRect bounds = outer_.bounds;
+    [inner_ setFrame:bounds];
+    for (NSView* child in inner_.subviews) [child setFrame:inner_.bounds];
+    CGPathRef path = CGPathCreateWithRoundedRect(NSRectToCGRect(bounds), kOverlayCornerRadius,
+                                                 kOverlayCornerRadius, nullptr);
+    outer_.layer.shadowPath = path;
+    CGPathRelease(path);
+  }
+
+  void SetVisible(bool visible) override {
+    if (outer_.hidden != !visible) [outer_ setHidden:!visible];
+  }
+
+  bool IsVisible() const override { return outer_.window && !outer_.hiddenOrHasHiddenAncestor; }
+
+  void SetStyle(uint32_t border_argb, uint32_t background_argb, bool dark) override {
+    inner_.layer.borderColor = ColorOf(border_argb).CGColor;
+    inner_.layer.backgroundColor = ColorOf(background_argb).CGColor;
+    outer_.layer.shadowOpacity = dark ? 0.5f : 0.2f;
+  }
+
+  bool HasKeyboardFocus() const override {
+    NSResponder* r = inner_.window.firstResponder;
+    return [r isKindOfClass:[NSView class]] && [(NSView*)r isDescendantOf:inner_];
+  }
+
+  CefWindowHandle handle() const override { return (__bridge void*)inner_; }
+
+ private:
+  NSView* __strong outer_;
+  VeyraTabContainerView* __strong inner_;
+  std::unique_ptr<TabContainerMac> container_;
+};
+
 }  // namespace
 
 // static
@@ -276,6 +350,34 @@ std::unique_ptr<TabContainer> TabContainer::Create(CefWindowHandle top_level) {
 }
 
 bool TabWindowsCanBeChromeStyle() { return false; }
+
+// static
+std::unique_ptr<PageOverlay> PageOverlay::Create(const TabContainer& tabs) {
+  NSView* tab_view = ViewOf(tabs.handle());
+  NSView* parent = tab_view.superview;
+  if (!tab_view || !parent || !tab_view.window) return nullptr;
+  NSView* outer = [[NSView alloc] initWithFrame:NSZeroRect];
+  outer.autoresizingMask = NSViewNotSizable;  // The window code sets the bounds.
+  outer.wantsLayer = YES;
+  outer.layer.shadowColor = NSColor.blackColor.CGColor;
+  outer.layer.shadowOffset = CGSizeMake(0, -4);  // Downwards (the layer is not flipped).
+  outer.layer.shadowRadius = 12;
+  outer.layer.shadowOpacity = 0.2f;
+  outer.hidden = YES;
+  VeyraTabContainerView* inner = [[VeyraTabContainerView alloc] initWithFrame:NSZeroRect];
+  inner.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+  inner.wantsLayer = YES;
+  inner.layer.cornerRadius = kOverlayCornerRadius;
+  inner.layer.cornerCurve = kCACornerCurveContinuous;
+  inner.layer.masksToBounds = YES;
+  inner.layer.borderWidth = 1;
+  [outer addSubview:inner];
+  // Right above the tab container (both are siblings of the Views content
+  // view in the window's frame view), still below the title bar's views.
+  [parent addSubview:outer positioned:NSWindowAbove relativeTo:tab_view];
+  KeepPageMouseEventsInTabs();
+  return std::make_unique<PageOverlayMac>(outer, inner);
+}
 
 void ConfigureTabWindow(CefWindowInfo& info,
                         const TabContainer& container,

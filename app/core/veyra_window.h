@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "app/core/extension_registry.h"
+#include "app/core/find_in_page.h"
 #include "app/core/link_open_rules.h"
 #include "app/core/notice_bar.h"
 #include "app/core/page_basics.h"
@@ -50,6 +51,7 @@
 #include "include/cef_dialog_handler.h"
 #include "include/cef_frame_handler.h"
 #include "include/cef_drag_handler.h"
+#include "include/cef_find_handler.h"
 #include "include/cef_jsdialog_handler.h"
 #include "include/views/cef_browser_view.h"
 #include "include/views/cef_label_button.h"
@@ -61,6 +63,7 @@ namespace veyra {
 
 class BookmarksBarView;
 class BrowserProfile;
+class FindBar;
 
 class VeyraWindow : public CefWindowDelegate,
                     public CefClient,
@@ -76,6 +79,7 @@ class VeyraWindow : public CefWindowDelegate,
                     public CefJSDialogHandler,
                     public CefDialogHandler,
                     public CefFrameHandler,
+                    public CefFindHandler,
                     public CefMessageRouterBrowserSide::Handler,
                     public platform::WindowFrameDelegate {
  public:
@@ -178,6 +182,8 @@ class VeyraWindow : public CefWindowDelegate,
   // The sidebar's -webkit-app-region: drag areas (WIN-002).
   CefRefPtr<CefDragHandler> GetDragHandler() override { return this; }
   CefRefPtr<CefFrameHandler> GetFrameHandler() override { return this; }
+  // Find in page on Alloy-style tabs (app/core/veyra_window_find.cc).
+  CefRefPtr<CefFindHandler> GetFindHandler() override { return this; }
   bool OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
                                 CefRefPtr<CefFrame> frame,
                                 CefProcessId source_process,
@@ -620,6 +626,30 @@ class VeyraWindow : public CefWindowDelegate,
   // menus tests (app/core/omnibox_selftest.cc).
   void OnTestConsoleMessage(CefRefPtr<CefBrowser> browser, const std::string& text);
 
+  // ---- Find in page on Alloy-style tabs (PG-002, macOS; app/core/
+  // veyra_window_find.cc, the bar: app/core/find_bar.h, the rules: app/core/
+  // find_in_page.h). Chrome-style tabs keep Chromium's own find bar.
+  //
+  // CefFindHandler: results of a tab's search (count, active match).
+  void OnFindResult(CefRefPtr<CefBrowser> browser,
+                    int identifier,
+                    int count,
+                    const CefRect& selection_rect,
+                    int active_match_ordinal,
+                    bool final_update) override;
+  // A command from the bar's page (docs/bridge/findbar.md): "" if done, else
+  // the error.
+  std::string OnFindBarCommand(const std::string& cmd, CefRefPtr<CefDictionaryValue> args);
+  // A key typed into the bar that its page does not use: the window's
+  // shortcuts, as from a tab (OnPreKeyEvent with |pre|, else OnKeyEvent).
+  bool OnFindBarKey(const CefKeyEvent& event, bool pre, bool* is_keyboard_shortcut);
+  // Esc, the close button: the active tab's bar closes, its search stops
+  // (the active match stays selected, like Chrome) and, with |focus_page|,
+  // the keys go back to the page.
+  void CloseFindBar(bool focus_page);
+  // The bar's browser is gone.
+  void OnFindBarClosed();
+
  private:
   // A command the window itself runs. To add one, add one line to the table
   // in VeyraWindow::WindowCommands() (veyra_window_commands.cc).
@@ -976,6 +1006,28 @@ class VeyraWindow : public CefWindowDelegate,
   void ZoomActiveTab(int delta);  // <0 out, >0 in, 0 reset.
   bool PrintActiveTab();
   bool FindInActiveTab();
+  // Find in page on Alloy-style tabs (app/core/veyra_window_find.cc).
+  // Cmd+F: opens the active tab's bar (the page's selected text, else the
+  // tab's last search, in the field) or focuses it; false without a bar on
+  // this platform.
+  bool OpenFindBar();
+  // The page's selection arrived (or the wait for it ended): the bar opens.
+  void FinishOpenFindBar(int tab_id, int seq, const std::string& selection);
+  // Cmd+G / Cmd+Shift+G: the next / previous match (opens the bar).
+  bool FindNextInActiveTab(bool forward);
+  // Sends a search to |tab|'s page.
+  void RunFind(Tab* tab, const find_in_page::Request& request);
+  // Shows or hides the bar for the active tab (after a tab switch, a layout
+  // change, ...); |focus|: the keys go to its field.
+  void UpdateFindBar(bool focus);
+  // New results for |tab|: the counter (and the bar's place) when shown.
+  void PushFindResults(Tab* tab);
+  // A new page started loading in |tab|: its results are gone (Chrome).
+  void NoteFindNewPage(Tab* tab);
+  CefRect FindBarBoundsPx(const find_in_page::TabFind& find);
+  find_in_page::Session find_;
+  CefRefPtr<FindBar> find_bar_;
+  int find_open_seq_ = 0;  // Cancels an open waiting for the selection.
   void UpdateWindowTitle();
   void StartNextTabCreation();
   void ActivateTab(int id);
