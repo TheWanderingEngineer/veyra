@@ -108,7 +108,11 @@ bool VeyraWindow::FindNextInActiveTab(bool forward) {
 void VeyraWindow::RunFind(Tab* tab, const find_in_page::Request& request) {
   if (!tab || !tab->browser || request.text.empty()) return;
   find_in_page::NoteSearch(find_.Ensure(tab->id), request.text);
-  tab->browser->GetHost()->Find(request.text, request.forward, /*matchCase=*/false, request.find_next);
+  // CEF's |findNext| is Chromium's find_match (FindTabHelper::StartFinding):
+  // true moves to a match, as Chrome's find bar does for every keystroke and
+  // step. false would only count and highlight (no active match: "0/5").
+  // Chromium starts a new session by itself when the text changed.
+  tab->browser->GetHost()->Find(request.text, request.forward, /*matchCase=*/false, /*findNext=*/true);
 }
 
 void VeyraWindow::CloseFindBar(bool focus_page) {
@@ -240,7 +244,7 @@ std::string VeyraWindow::OnFindBarCommand(const std::string& cmd, CefRefPtr<CefD
   if (text != find->text) {
     // Typing: a new search for the new text from the top (or nothing).
     if (find_in_page::SetText(*find, text)) {
-      RunFind(tab, {find->text, forward, /*find_next=*/false});
+      RunFind(tab, {find->text, forward});
     } else {
       tab->browser->GetHost()->StopFinding(true);  // Empty field: highlights go.
     }

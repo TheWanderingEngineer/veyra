@@ -165,6 +165,11 @@ void PostKeysToOwnWindow(CefWindowHandle window, const std::string& text, uint32
     // Without Shift (and as typed with Command: "l" for Cmd+L).
     NSString* plain = c == '\n' ? @"\r" : (c == ':' ? @";" : [chars lowercaseString]);
     if (flags & NSEventModifierFlagCommand) chars = plain;
+    // Shift and a letter: both strings carry the capital, as a keyboard's
+    // event does (the main menu matches Cmd+Shift+G by it, not Cmd+G).
+    if ((flags & NSEventModifierFlagShift) && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))) {
+      chars = plain = [plain uppercaseString];
+    }
     for (NSEventType type : {NSEventTypeKeyDown, NSEventTypeKeyUp}) {
       NSEvent* e = [NSEvent keyEventWithType:type
                                     location:NSZeroPoint

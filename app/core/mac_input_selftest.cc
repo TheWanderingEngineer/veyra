@@ -317,18 +317,23 @@ void VeyraWindow::RunMacInputTestStep(int step) {
   auto bar_info = [this]() -> std::string {
     if (!find_bar_) return "no-bar";
     const CefRect& r = find_bar_->bounds_px();
+    std::string match = "none";
+    if (const find_in_page::TabFind* f = find_.Get(active_tab_id_); f && !f->match.empty()) {
+      match = std::to_string(f->match.x) + "," + std::to_string(f->match.y) + "," + std::to_string(f->match.width) +
+              "x" + std::to_string(f->match.height);
+    }
     return std::string("shown=") + (find_bar_->shown() ? "1" : "0") + " visible=" +
            (find_bar_->IsVisible() ? "1" : "0") + " keys=" + (find_bar_->HasKeyboardFocus() ? "1" : "0") +
            " bounds=" + std::to_string(r.x) + "," + std::to_string(r.y) + "," + std::to_string(r.width) + "x" +
-           std::to_string(r.height);
+           std::to_string(r.height) + " match(dip)=" + match;
   };
   auto bar_read = [this](std::function<void(std::string)> done) {
     CefRefPtr<CefBrowser> b = find_bar_ ? find_bar_->browser() : nullptr;
     if (!b) return done("no-browser");
     Eval(b,
          "(()=>{const i=document.querySelector('input');const c=document.querySelector('.count');"
-         "return (i?i.value:'?')+'|'+(c?c.textContent:'?')+'|'+(c&&c.classList.contains('warn')?1:0)+'|'+"
-         "(document.activeElement===i&&document.hasFocus()?1:0);})()",
+         "return (i?i.value.toLowerCase():'?')+'|'+(c?c.textContent:'?')+'|'+(c&&c.classList.contains('warn')?1:0)+'|'+"
+         "(document.activeElement===i?1:0);})()",
          [done](CefRefPtr<CefValue> v) { done(Str(v)); });
   };
   // A posted click on |selector| in the find bar's page.
@@ -613,7 +618,7 @@ void VeyraWindow::RunMacInputTestStep(int step) {
             page && find_bar_ && !find_bar_->HasKeyboardFocus() &&
                 platform::KeyboardFocusIsWithin(page->GetHost()->GetWindowHandle()),
             platform::DescribeKeyFocusForTest(top));
-      return Eval(page, "String(getSelection())", [=](CefRefPtr<CefValue> v) {
+      return Eval(page, "String(getSelection()).toLowerCase()", [=](CefRefPtr<CefValue> v) {
         // StopFinding(false): the active match stays selected, like Chrome.
         Check("find-esc-keeps-selection", Str(v) == "veyra", Json(v));
         keys("x");

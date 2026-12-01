@@ -71,11 +71,14 @@ std::string PrefillFromSelection(std::string_view selection);
 // is empty (the page stops finding and clears its highlights).
 bool SetText(TabFind& f, std::string_view text);
 
-// A search to send to the page (CefBrowserHost::Find).
+// A search to send to the page (CefBrowserHost::Find). Chromium itself tells
+// a new search (other text, or after a stop) from a step within the running
+// one, like Chrome's find bar: a step moves to the next / previous match, a
+// new search lands on the first match from the current one (or from the
+// page's selection), so typing keeps the match in place while it still fits.
 struct Request {
   std::string text;
   bool forward = true;
-  bool find_next = false;  // Step from the active match of a running search.
 };
 // What Enter, Shift+Enter, Cmd+G, Cmd+Shift+G and the arrow buttons do:
 // step to the next / previous match of the running search, or start one for

@@ -69,9 +69,6 @@ std::optional<Request> StepRequest(const TabFind& f, bool forward) {
   Request r;
   r.text = f.text;
   r.forward = forward;
-  // Chrome steps only within a search that is still running for this text;
-  // anything else starts over (and lands on the first match).
-  r.find_next = f.searched == f.text;
   return r;
 }
 

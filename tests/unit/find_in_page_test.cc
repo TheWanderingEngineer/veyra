@@ -74,7 +74,7 @@ TEST(FindInPage, TypingStartsNewSearchesAndEmptyStops) {
   EXPECT_EQ(f.searched, "");
   auto r = StepRequest(f, true);
   ASSERT_TRUE(r);
-  EXPECT_FALSE(r->find_next);  // A new search for "ve".
+  EXPECT_EQ(r->text, "ve");
   EXPECT_FALSE(SetText(f, ""));
   EXPECT_FALSE(StepRequest(f, true));
 }
@@ -88,19 +88,18 @@ TEST(FindInPage, StepRequests) {
   ASSERT_TRUE(next);
   EXPECT_EQ(next->text, "veyra");
   EXPECT_TRUE(next->forward);
-  EXPECT_TRUE(next->find_next);
   auto prev = StepRequest(f, false);
   ASSERT_TRUE(prev);
+  EXPECT_EQ(prev->text, "veyra");
   EXPECT_FALSE(prev->forward);
-  EXPECT_TRUE(prev->find_next);
-  // A new page (or a closed bar) ends the search: the next step starts over
-  // with the kept text.
+  // A new page (or a closed bar) ends the search: the next step searches the
+  // kept text again.
   ResetResults(f);
   EXPECT_EQ(f.text, "veyra");
   EXPECT_EQ(CounterText(f), "");
   auto again = StepRequest(f, true);
   ASSERT_TRUE(again);
-  EXPECT_FALSE(again->find_next);
+  EXPECT_EQ(again->text, "veyra");
 }
 
 TEST(FindInPage, NoteSearchKeepsResultsOfTheSameText) {
