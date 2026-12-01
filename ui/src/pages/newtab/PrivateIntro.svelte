@@ -26,15 +26,17 @@
 </section>
 
 <style>
+  /* A sheet on the (tinted) window: title in the accent with the private glyph, then the two short paragraphs. */
   .private-intro {
     max-width: 520px;
-    padding: var(--space-4) var(--space-5);
+    padding: var(--space-4) var(--space-5) var(--space-5);
     border: var(--border-w) solid var(--border);
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-xl);
     background: var(--surface);
+    box-shadow: var(--rim), var(--shadow-1);
     color: var(--text-primary);
     font-size: var(--text-md);
-    line-height: 1.5;
+    line-height: 1.55;
   }
   h2 {
     display: flex;
@@ -44,6 +46,7 @@
     color: var(--accent);
     font-size: var(--text-lg);
     font-weight: var(--weight-semibold);
+    letter-spacing: -0.01em;
   }
   svg {
     fill: none;

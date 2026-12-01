@@ -49,6 +49,8 @@
 </section>
 
 <style>
+  /* Plain text in the page's ink: the question over a quiet underline field; once set, the line with a round
+     check (the shared checkbox, larger) and an X that fades in on hover. */
   .focus {
     display: grid;
     justify-items: center;
@@ -60,33 +62,34 @@
     margin: 0;
     color: var(--ink-2, var(--text-secondary));
     font-size: var(--text-md);
+    font-weight: var(--weight-medium);
     text-shadow: var(--ink-shadow, none);
   }
   form {
     display: grid;
     justify-items: center;
-    gap: var(--space-2);
+    gap: var(--space-1);
     width: 100%;
   }
   input[type='text'] {
-    width: min(420px, 100%);
+    width: min(400px, 100%);
     height: 40px;
     padding: 0 var(--space-2);
     border: 0;
-    border-bottom: 1.5px solid var(--field-border, var(--border-strong));
     border-radius: 0;
     background: transparent;
+    box-shadow: inset 0 -1px 0 var(--field-hover, var(--border-strong));
     color: inherit;
     font-size: var(--text-xl);
     text-align: center;
-    transition: border-color var(--motion-micro) var(--ease-standard);
+    transition: box-shadow var(--motion-micro) var(--ease-standard);
   }
   input[type='text']:hover {
-    border-bottom-color: var(--field-hover, var(--text-secondary));
+    box-shadow: inset 0 -1px 0 var(--ink-2, var(--text-secondary));
   }
   input[type='text']:focus-visible {
     outline: none;
-    border-bottom-color: var(--field-focus, var(--accent));
+    box-shadow: inset 0 -1.5px 0 var(--ring, var(--focus-ring));
   }
   .note {
     display: flex;
@@ -102,7 +105,7 @@
     min-width: 0;
     cursor: pointer;
   }
-  /* The shared checkbox, larger and round, in the wallpaper's ink colors. */
+  /* The shared checkbox, larger and round, in the background's ink colors. */
   .check :global(.box) {
     width: 22px;
     height: 22px;
@@ -125,14 +128,16 @@
     overflow: hidden;
     font-size: var(--text-2xl);
     font-weight: var(--weight-medium);
+    letter-spacing: -0.01em;
     white-space: nowrap;
     text-overflow: ellipsis;
     text-shadow: var(--ink-shadow, none);
+    transition: opacity var(--motion-micro) var(--ease-standard);
   }
   .done .text {
     text-decoration: line-through;
     text-decoration-thickness: 1.5px;
-    opacity: 0.65;
+    opacity: 0.6;
   }
   .clear {
     display: grid;

@@ -67,19 +67,19 @@
 </div>
 
 <style>
+  /* The display voice (single-storey a, round punctuation) with tabular figures, so the digits never shift. */
   .clock {
-    --clock-size: clamp(64px, 11vw, 128px);
+    --clock-size: clamp(72px, 11vw, 136px);
     --clock-weight: 300;
     display: grid;
     justify-items: center;
-    gap: var(--space-1);
     text-align: center;
   }
   .s-small {
-    --clock-size: clamp(48px, 7vw, 84px);
+    --clock-size: clamp(52px, 7vw, 88px);
   }
   .s-medium {
-    --clock-size: clamp(56px, 9vw, 104px);
+    --clock-size: clamp(60px, 9vw, 112px);
   }
   .w-thin {
     --clock-weight: 200;
@@ -97,23 +97,26 @@
   .time {
     font-size: var(--clock-size);
     font-weight: var(--clock-weight);
-    line-height: 1;
-    letter-spacing: -0.02em;
+    font-feature-settings: var(--font-display-features);
     font-variant-numeric: tabular-nums;
+    line-height: 1;
+    letter-spacing: -0.04em;
   }
   .period {
-    margin-left: 0.15em;
-    font-size: 0.28em;
-    font-weight: var(--weight-regular);
+    margin-left: 0.14em;
+    color: var(--ink-2);
+    font-size: 0.24em;
+    font-weight: var(--weight-medium);
     letter-spacing: 0;
   }
   .date {
-    margin-top: var(--space-3);
-    font-size: var(--text-2xl);
-    color: var(--ink-2, var(--text-secondary));
+    margin-top: var(--space-4);
+    font-size: var(--text-xl);
+    font-weight: var(--weight-medium);
   }
   .hello {
-    font-size: var(--text-2xl);
-    font-weight: var(--weight-medium);
+    margin-top: 2px;
+    color: var(--ink-2);
+    font-size: var(--text-lg);
   }
 </style>

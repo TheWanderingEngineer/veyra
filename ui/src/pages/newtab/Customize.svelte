@@ -248,7 +248,8 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <dialog bind:this={dialog} class="panel" aria-labelledby="customize-title" onclose={onClose} onclick={backdropClick}>
-  <header>
+  <!-- .head: not one of the pages' sticky headers, which the finishes tint (public/finish.css). -->
+  <header class="head">
     <h2 id="customize-title">Customize</h2>
     <button type="button" class="icon" aria-label="Close" onclick={() => dialog?.close()}><Glyph name="close" /></button>
   </header>
@@ -267,18 +268,20 @@
         {/each}
       </div>
       {#if style !== 'minimal'}
-        {@render segmented('Position', 'align', [['top', 'Top'], ['center', 'Center']] as const, config.layout.align, (v) =>
-          onChange({ layout: { align: v } }),
-        )}
-      {/if}
-      {#if style === 'search'}
-        {@render segmented(
-          'Search box',
-          'searchbox',
-          [['solid', 'Solid'], ['glass', 'Glass'], ['outline', 'Outline']] as const,
-          config.layout.searchBox,
-          (v) => onChange({ layout: { searchBox: v } }),
-        )}
+        <div class="group">
+          {@render segmented('Position', 'align', [['top', 'Top'], ['center', 'Center']] as const, config.layout.align, (v) =>
+            onChange({ layout: { align: v } }),
+          )}
+          {#if style === 'search'}
+            {@render segmented(
+              'Search box',
+              'searchbox',
+              [['solid', 'Solid'], ['glass', 'Glass'], ['outline', 'Outline']] as const,
+              config.layout.searchBox,
+              (v) => onChange({ layout: { searchBox: v } }),
+            )}
+          {/if}
+        </div>
       {/if}
     </section>
 
@@ -353,98 +356,110 @@
     {#if background !== 'none'}
       <section aria-labelledby="sec-adjust">
         <h3 id="sec-adjust">Adjust background</h3>
-        {@render slider('Dim', config.backdrop.dim, 0, DIM_MAX, percent, 'dim')}
-        {#if detailed}
-          {@render slider('Blur', config.backdrop.blur, 0, BLUR_MAX, (v) => (v ? `${v} px` : 'Off'), 'blur')}
-        {/if}
-        {@render slider('Brightness', config.backdrop.brightness, BRIGHTNESS_MIN, BRIGHTNESS_MAX, percent, 'brightness')}
-        {#if animated}
+        <div class="group">
+          {@render slider('Dim', config.backdrop.dim, 0, DIM_MAX, percent, 'dim')}
+          {#if detailed}
+            {@render slider('Blur', config.backdrop.blur, 0, BLUR_MAX, (v) => (v ? `${v} px` : 'Off'), 'blur')}
+          {/if}
+          {@render slider('Brightness', config.backdrop.brightness, BRIGHTNESS_MIN, BRIGHTNESS_MAX, percent, 'brightness')}
+          {#if animated}
+            {@render segmented(
+              'Motion',
+              'motion',
+              [['normal', 'Normal'], ['slow', 'Slow'], ['off', 'Still']] as const,
+              config.backdrop.motion,
+              (v) => onChange({ backdrop: { motion: v } }),
+            )}
+          {/if}
           {@render segmented(
-            'Motion',
-            'motion',
-            [['normal', 'Normal'], ['slow', 'Slow'], ['off', 'Still']] as const,
-            config.backdrop.motion,
-            (v) => onChange({ backdrop: { motion: v } }),
+            'Text',
+            'text',
+            [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']] as const,
+            config.backdrop.text,
+            (v) => onChange({ backdrop: { text: v } }),
           )}
-        {/if}
-        {@render segmented(
-          'Text',
-          'text',
-          [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']] as const,
-          config.backdrop.text,
-          (v) => onChange({ backdrop: { text: v } }),
-        )}
+        </div>
       </section>
     {/if}
 
     {#if style !== 'minimal'}
       <section aria-labelledby="sec-tiles">
         <h3 id="sec-tiles">Shortcuts</h3>
-        {@render toggle('Show shortcuts', tiles.shortcuts, (v) => tweak({ shortcuts: v }))}
-        {@render toggle('Fill with most visited sites', tiles.topSites, (v) => tweak({ topSites: v }), !tiles.shortcuts)}
-        {@render toggle('Show names', config.tiles.labels, (v) => onChange({ tiles: { labels: v } }), !tiles.shortcuts)}
-        {@render segmented('Rows', 'rows', [[1, '1'], [2, '2'], [3, '3'], [4, '4']] as const, tiles.rows, (v) => tweak({ rows: v }), !tiles.shortcuts)}
-        {@render segmented(
-          'Density',
-          'density',
-          [['comfortable', 'Comfortable'], ['compact', 'Compact']] as const,
-          tiles.density,
-          (v) => tweak({ density: v }),
-          !tiles.shortcuts,
-        )}
-        {@render segmented(
-          'Shape',
-          'shape',
-          [['rounded', 'Rounded'], ['square', 'Square'], ['circle', 'Circle']] as const,
-          config.tiles.shape,
-          (v) => onChange({ tiles: { shape: v } }),
-          !tiles.shortcuts,
-        )}
+        <div class="group">
+          {@render toggle('Show shortcuts', tiles.shortcuts, (v) => tweak({ shortcuts: v }))}
+          {@render toggle('Fill with most visited sites', tiles.topSites, (v) => tweak({ topSites: v }), !tiles.shortcuts)}
+          {@render toggle('Show names', config.tiles.labels, (v) => onChange({ tiles: { labels: v } }), !tiles.shortcuts)}
+        </div>
+        <div class="group">
+          {@render segmented('Rows', 'rows', [[1, '1'], [2, '2'], [3, '3'], [4, '4']] as const, tiles.rows, (v) => tweak({ rows: v }), !tiles.shortcuts)}
+          {@render segmented(
+            'Density',
+            'density',
+            [['comfortable', 'Comfortable'], ['compact', 'Compact']] as const,
+            tiles.density,
+            (v) => tweak({ density: v }),
+            !tiles.shortcuts,
+          )}
+          {@render segmented(
+            'Shape',
+            'shape',
+            [['rounded', 'Rounded'], ['square', 'Square'], ['circle', 'Circle']] as const,
+            config.tiles.shape,
+            (v) => onChange({ tiles: { shape: v } }),
+            !tiles.shortcuts,
+          )}
+        </div>
       </section>
     {/if}
 
     {#if style === 'clock'}
       <section aria-labelledby="sec-clock">
         <h3 id="sec-clock">Clock</h3>
-        {@render toggle('24-hour time', config.clock24h, (v) => onChange({ clock24h: v }))}
-        {@render toggle('Show seconds', config.clock.seconds, (v) => tweak({ seconds: v }))}
-        {@render segmented(
-          'Weight',
-          'weight',
-          [['thin', 'Thin'], ['light', 'Light'], ['regular', 'Regular'], ['bold', 'Bold']] as const,
-          config.clock.weight,
-          (v) => tweak({ weight: v }),
-        )}
-        {@render segmented(
-          'Size',
-          'size',
-          [['small', 'S'], ['medium', 'M'], ['large', 'L']] as const,
-          config.clock.size,
-          (v) => tweak({ size: v }),
-        )}
-        {@render toggle('Show greeting', config.clock.greeting, (v) => tweak({ greeting: v }))}
-        <label class="text">
-          <span>Your name (optional)</span>
-          <input
-            type="text"
-            value={config.greetingName}
-            maxlength="40"
-            autocomplete="off"
-            disabled={!config.clock.greeting}
-            oninput={nameInput}
-          />
-        </label>
+        <div class="group">
+          {@render toggle('24-hour time', config.clock24h, (v) => onChange({ clock24h: v }))}
+          {@render toggle('Show seconds', config.clock.seconds, (v) => tweak({ seconds: v }))}
+          {@render segmented(
+            'Weight',
+            'weight',
+            [['thin', 'Thin'], ['light', 'Light'], ['regular', 'Regular'], ['bold', 'Bold']] as const,
+            config.clock.weight,
+            (v) => tweak({ weight: v }),
+          )}
+          {@render segmented(
+            'Size',
+            'size',
+            [['small', 'S'], ['medium', 'M'], ['large', 'L']] as const,
+            config.clock.size,
+            (v) => tweak({ size: v }),
+          )}
+        </div>
+        <div class="group">
+          {@render toggle('Show greeting', config.clock.greeting, (v) => tweak({ greeting: v }))}
+          <label class="text">
+            <span>Your name (optional)</span>
+            <input
+              type="text"
+              value={config.greetingName}
+              maxlength="40"
+              autocomplete="off"
+              disabled={!config.clock.greeting}
+              oninput={nameInput}
+            />
+          </label>
+        </div>
       </section>
     {/if}
 
     {#if style !== 'minimal'}
       <section aria-labelledby="sec-widgets">
         <h3 id="sec-widgets">Widgets</h3>
-        {#if widgets}
-          {@render toggle('Recently closed', config.recentlyClosed, (v) => onChange({ recentlyClosed: v }))}
-        {/if}
-        {@render toggle('Today’s focus', config.widgets.focus, (v) => onChange({ widgets: { focus: v } }))}
-        {@render toggle('Quote of the day', config.widgets.quote, (v) => onChange({ widgets: { quote: v } }))}
+        <div class="group">
+          {#if widgets}
+            {@render toggle('Recently closed', config.recentlyClosed, (v) => onChange({ recentlyClosed: v }))}
+          {/if}
+          {@render toggle('Today’s focus', config.widgets.focus, (v) => onChange({ widgets: { focus: v } }))}
+          {@render toggle('Quote of the day', config.widgets.quote, (v) => onChange({ widgets: { quote: v } }))}
+        </div>
         <p class="note">Everything here runs on this device; nothing is fetched.</p>
       </section>
     {/if}
@@ -456,67 +471,85 @@
 </dialog>
 
 <style>
+  /* A raised side sheet floating 8 px off the window's edges (14 px corners), arriving on a spring from the right.
+     Sections: a medium secondary heading over a quiet well of rows (label left, control right), hairlines between
+     rows; background choices as an even grid of thumbnails with a concentric accent ring on the selected one. */
   .panel {
     position: fixed;
-    inset: 0 0 0 auto;
+    inset: var(--space-2) var(--space-2) var(--space-2) auto;
     display: flex;
     flex-direction: column;
-    width: min(384px, 100vw);
+    width: min(392px, calc(100vw - 16px));
     max-width: none;
-    height: 100vh;
+    height: calc(100vh - 16px);
     max-height: none;
     margin: 0;
     padding: 0;
     overflow: hidden;
     border: 0;
-    border-left: var(--border-w) solid var(--border);
-    background: var(--surface);
+    border-radius: var(--radius-xl);
+    background: var(--surface-raised);
     color: var(--text-primary);
-    box-shadow: -16px 0 48px rgb(19 18 26 / 0.16);
-    animation: slide-in 0.22s var(--ease-standard);
+    box-shadow: var(--rim), var(--shadow-3);
+    timeline-scope: --body;
+    transition:
+      opacity var(--motion-micro) var(--ease-out),
+      translate var(--motion-emphasis) var(--ease-spring);
+    @starting-style {
+      opacity: 0;
+      translate: 32px 0;
+    }
   }
   .panel::backdrop {
     background: transparent;
   }
-  @keyframes slide-in {
-    from {
-      transform: translateX(24px);
-      opacity: 0;
-    }
-  }
   header {
+    position: relative;
+    z-index: 1;
     display: flex;
     flex: none;
     align-items: center;
     justify-content: space-between;
-    padding: var(--space-4) var(--space-4) var(--space-3) var(--space-5);
-    border-bottom: var(--border-w) solid var(--border);
+    height: 52px;
+    padding: 0 var(--space-3) 0 var(--space-5);
+    /* A hairline appears under the title once the sections scroll under it. */
+    animation: edge linear both;
+    animation-timeline: --body;
+    animation-range: 0 16px;
+  }
+  @keyframes edge {
+    from {
+      box-shadow: 0 1px 0 transparent;
+    }
+    to {
+      box-shadow: 0 1px 0 var(--border);
+    }
   }
   h2 {
     margin: 0;
     font-size: var(--text-lg);
     font-weight: var(--weight-semibold);
+    letter-spacing: -0.01em;
   }
   .body {
     flex: 1;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 0 var(--space-5) var(--space-6);
-    scrollbar-gutter: stable;
+    padding: var(--space-1) var(--space-5) var(--space-5);
+    scroll-timeline: --body block;
+    scrollbar-color: var(--border-strong) transparent;
+    scrollbar-width: thin;
   }
   section {
     display: grid;
     gap: var(--space-2);
-    padding: var(--space-5) 0;
-    border-bottom: var(--border-w) solid var(--border);
+    padding: var(--space-3) 0 var(--space-4);
   }
   h3 {
-    margin: 0 0 var(--space-1);
-    font-size: var(--text-xs);
-    font-weight: var(--weight-semibold);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    margin: 0;
     color: var(--text-secondary);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
   }
   .icon {
     display: grid;
@@ -529,24 +562,101 @@
     background: none;
     color: var(--text-secondary);
     cursor: pointer;
+    transition: background-color var(--motion-micro) var(--ease-standard);
   }
   .icon:hover {
     background: var(--surface-hover);
     color: var(--text-primary);
+    transition-duration: var(--motion-instant);
   }
-  /* Style cards: the native radio stays (keyboard: arrow keys) but is visually hidden. */
+
+  /* Rows in a quiet well. */
+  .group {
+    display: grid;
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-lg);
+    background: light-dark(rgb(19 18 26 / 0.035), rgb(247 247 250 / 0.045));
+  }
+  .group > * + * {
+    border-top: var(--border-w) solid var(--border);
+  }
+  .check,
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    min-height: 44px;
+    font-size: var(--text-md);
+  }
+  .check {
+    cursor: pointer;
+  }
+  .check:has(:global(input:disabled)),
+  .row-label.off {
+    color: var(--text-disabled);
+    cursor: default;
+  }
+  .slider {
+    display: grid;
+    gap: 2px;
+    padding: 10px 0 8px;
+    font-size: var(--text-md);
+  }
+  .slider-head {
+    display: flex;
+    justify-content: space-between;
+  }
+  output {
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
+  }
+  .slider :global(.vc-range) {
+    width: 100%;
+  }
+  .text {
+    display: grid;
+    gap: 6px;
+    padding: 10px 0 12px;
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+  }
+  .text input {
+    height: var(--control-h);
+    padding: 0 var(--space-3);
+    border: 0;
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    box-shadow: inset 0 0 0 var(--border-w) var(--border-strong);
+    color: var(--text-primary);
+    font-size: var(--text-md);
+    transition: box-shadow var(--motion-micro) var(--ease-standard);
+  }
+  .text input:focus-visible {
+    outline: none;
+    box-shadow:
+      inset 0 0 0 1.5px var(--focus-ring),
+      0 0 0 3px color-mix(in oklab, var(--focus-ring) 24%, transparent);
+  }
+  .text input:disabled {
+    opacity: 0.5;
+  }
+
+  /* Style cards and background thumbnails: the native radio stays (arrow keys) but is visually hidden; the chosen
+     one gets a 2 px accent ring 2 px outside its corners (an outline follows the radius: concentric). */
   .styles {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     gap: var(--space-2);
-    margin-bottom: var(--space-2);
+    margin-bottom: var(--space-1);
   }
   .style-card,
   .thumb {
     position: relative;
     display: grid;
     justify-items: center;
-    gap: var(--space-1);
+    gap: 6px;
     min-width: 0;
     font-size: var(--text-sm);
     cursor: pointer;
@@ -557,33 +667,63 @@
     opacity: 0;
     pointer-events: none;
   }
+  .preview,
+  .pic {
+    position: relative;
+    width: 100%;
+    border-radius: var(--radius-lg);
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+    transition:
+      outline-color var(--motion-micro) var(--ease-standard),
+      translate var(--motion-standard) var(--ease-spring),
+      scale var(--motion-standard) var(--ease-spring),
+      box-shadow var(--motion-micro) var(--ease-standard);
+  }
   .preview {
     display: grid;
     place-content: center;
     justify-items: center;
     gap: 4px;
-    width: 100%;
     aspect-ratio: 4 / 3;
-    border: var(--border-w) solid var(--border-strong);
-    border-radius: var(--radius-lg);
     background: var(--bg);
-    transition: border-color var(--motion-micro) var(--ease-standard);
+    box-shadow: inset 0 0 0 var(--border-w) var(--border);
+  }
+  :is(.style-card, .thumb):hover :is(.preview, .pic) {
+    translate: 0 -1px;
+  }
+  :is(.style-card, .thumb):active :is(.preview, .pic) {
+    scale: 0.97;
+  }
+  input:checked + :is(.preview, .pic) {
+    outline-color: var(--accent);
+  }
+  input:focus-visible + :is(.preview, .pic) {
+    outline-color: var(--focus-ring);
+    box-shadow: 0 0 0 6px color-mix(in oklab, var(--focus-ring) 24%, transparent);
   }
   .preview i {
     display: block;
     border-radius: 2px;
     background: var(--text-disabled);
   }
+  /* Search: a field sheet over two rows of tiny icons. */
   .p-search i:nth-child(1) {
-    width: 44px;
-    height: 7px;
-    border-radius: 4px;
+    width: 48px;
+    height: 8px;
+    margin-bottom: 3px;
+    border-radius: 3px;
+    background: var(--surface);
+    box-shadow: 0 0 0 0.5px var(--border-strong), 0 1px 2px rgb(19 18 26 / 0.12);
   }
   .p-search i:nth-child(2),
   .p-search i:nth-child(3) {
-    width: 36px;
-    height: 5px;
-    background: var(--border-strong);
+    width: 40px;
+    height: 7px;
+    background: repeating-linear-gradient(90deg, var(--border-strong) 0 7px, transparent 7px 11px);
+  }
+  .p-search i:nth-child(3) {
+    width: 29px;
   }
   /* A tiny Fold mark: both bars stacked in one grid cell (geometry of branding/icon-fold-flat.svg). */
   .p-minimal i {
@@ -606,47 +746,47 @@
     background: linear-gradient(160deg, #2b2566, #4b3fd1 60%, #7a5ad6);
   }
   .p-clock i:nth-child(1) {
-    width: 30px;
-    height: 10px;
-    background: rgb(255 255 255 / 0.85);
+    width: 32px;
+    height: 11px;
+    border-radius: 3px;
+    background: rgb(255 255 255 / 0.9);
   }
   .p-clock i:nth-child(2) {
-    width: 20px;
+    width: 22px;
     height: 4px;
-    background: rgb(255 255 255 / 0.5);
+    background: rgb(255 255 255 / 0.55);
   }
   .p-clock i:nth-child(3) {
-    width: 36px;
-    height: 5px;
-    background: rgb(255 255 255 / 0.3);
+    width: 40px;
+    height: 7px;
+    margin-top: 3px;
+    background: repeating-linear-gradient(90deg, rgb(255 255 255 / 0.4) 0 7px, transparent 7px 11px);
   }
-  .style-card:hover .preview {
-    border-color: var(--text-disabled);
+  .style-card input:checked ~ span:last-child,
+  .thumb input:checked ~ .cap {
+    color: var(--text-primary);
+    font-weight: var(--weight-medium);
   }
-  .style-card input:checked + .preview {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 1px var(--accent);
-  }
-  .style-card input:focus-visible + .preview,
-  .thumb input:focus-visible + .pic {
-    outline: var(--focus-w) solid var(--focus-ring);
-    outline-offset: 2px;
+  .style-card > span:last-child {
+    color: var(--text-secondary);
   }
 
-  /* Background thumbnails: 16:10 previews of the real thing. */
   .group-title {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
     gap: var(--space-2);
     margin-top: var(--space-2);
-    font-size: var(--text-sm);
-    font-weight: var(--weight-medium);
-  }
-  .hint {
     color: var(--text-secondary);
     font-size: var(--text-xs);
-    font-weight: var(--weight-regular);
+  }
+  .hint,
+  .note {
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
+  }
+  .hint {
     text-align: right;
   }
   .grid {
@@ -655,20 +795,24 @@
     gap: var(--space-3) var(--space-2);
   }
   .pic {
-    position: relative;
     display: block;
-    width: 100%;
     aspect-ratio: 16 / 10;
     overflow: hidden;
-    border-radius: var(--radius-lg);
-    box-shadow: inset 0 0 0 1px rgb(19 18 26 / 0.1);
-    transition:
-      transform var(--motion-micro) var(--ease-standard),
-      box-shadow var(--motion-micro) var(--ease-standard);
+  }
+  /* The hairline over the picture (the canvas would cover an inset shadow on the box itself). */
+  .pic::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 var(--border-w) light-dark(rgb(19 18 26 / 0.1), rgb(255 255 255 / 0.08));
+    pointer-events: none;
+  }
+  .thumb:hover .pic {
+    box-shadow: 0 6px 14px -6px rgb(0 0 0 / 0.35);
   }
   .pic.bg-none {
-    background: linear-gradient(135deg, var(--bg) 48%, var(--border-strong) 48% 52%, var(--bg) 52%);
-    box-shadow: inset 0 0 0 1px var(--border-strong);
+    background: linear-gradient(135deg, var(--bg) calc(50% - 0.75px), var(--border-strong) 0 calc(50% + 0.75px), var(--bg) 0);
   }
   .pic canvas,
   .pic img {
@@ -681,32 +825,28 @@
   .pic canvas.hidden {
     display: none;
   }
-  .thumb:hover .pic {
-    transform: translateY(-1px);
-    box-shadow:
-      inset 0 0 0 1px rgb(19 18 26 / 0.1),
-      0 6px 16px rgb(19 18 26 / 0.18);
-  }
-  .thumb input:checked + .pic {
-    box-shadow:
-      0 0 0 2px var(--surface),
-      0 0 0 4px var(--accent);
-  }
   .tick {
     position: absolute;
+    z-index: 1;
+    top: 5px;
     right: 5px;
-    bottom: 5px;
-    display: none;
+    display: grid;
     place-items: center;
-    width: 20px;
-    height: 20px;
+    width: 18px;
+    height: 18px;
     border-radius: var(--radius-full);
     background: var(--accent);
     color: var(--accent-text);
-    box-shadow: 0 1px 4px rgb(0 0 0 / 0.3);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
+    opacity: 0;
+    scale: 0.6;
+    transition:
+      opacity var(--motion-micro) var(--ease-out),
+      scale var(--motion-standard) var(--ease-spring);
   }
   .thumb input:checked + .pic .tick {
-    display: grid;
+    opacity: 1;
+    scale: 1;
   }
   .cap {
     max-width: 100%;
@@ -715,10 +855,6 @@
     font-size: var(--text-xs);
     white-space: nowrap;
     text-overflow: ellipsis;
-  }
-  .thumb input:checked ~ .cap {
-    color: var(--text-primary);
-    font-weight: var(--weight-medium);
   }
 
   .image-row {
@@ -739,7 +875,9 @@
   .file {
     display: none;
   }
-  .btn {
+  /* A neutral sheet button and an accent text action (the kit's language: styles/kit.css). */
+  .btn,
+  .link {
     display: inline-flex;
     align-items: center;
     gap: var(--space-2);
@@ -748,113 +886,49 @@
     border: var(--border-w) solid var(--border-strong);
     border-radius: var(--radius-md);
     background: var(--surface);
+    box-shadow: var(--rim), 0 1px 2px light-dark(rgb(19 18 26 / 0.06), rgb(0 0 0 / 0.25));
     color: var(--text-primary);
     font-size: var(--text-md);
+    font-weight: var(--weight-medium);
     cursor: pointer;
-  }
-  .btn:hover:not(:disabled) {
-    background: var(--surface-hover);
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      scale var(--motion-standard) var(--ease-spring);
   }
   .link {
-    height: var(--control-h);
     padding: 0 var(--space-2);
-    border: 0;
-    border-radius: var(--radius-md);
+    border-color: transparent;
     background: none;
+    box-shadow: none;
     color: var(--accent);
-    font-size: var(--text-md);
-    cursor: pointer;
+  }
+  .btn:hover:not(:disabled) {
+    background-color: color-mix(in oklab, var(--surface), var(--text-primary) 5%);
+    transition-duration: var(--motion-instant), var(--motion-standard);
   }
   .link:hover:not(:disabled) {
-    background: var(--surface-hover);
+    background-color: var(--accent-soft);
+    transition-duration: var(--motion-instant), var(--motion-standard);
+  }
+  .btn:active:not(:disabled),
+  .link:active:not(:disabled) {
+    scale: 0.97;
   }
   .btn:disabled,
   .link:disabled {
     opacity: 0.5;
     cursor: default;
   }
-  .note {
-    margin: 0;
-    color: var(--text-secondary);
-    font-size: var(--text-xs);
-  }
   .error {
     margin: 0;
     color: var(--warning);
     font-size: var(--text-sm);
   }
-
-  /* Rows: label left, control right. */
-  .check {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-    min-height: var(--hit-min);
-    font-size: var(--text-md);
-    cursor: pointer;
-  }
-  .check:has(:global(input:disabled)) {
-    color: var(--text-disabled);
-    cursor: default;
-  }
-  .row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-    min-height: var(--hit-min);
-    font-size: var(--text-md);
-  }
-  .row-label.off {
-    color: var(--text-disabled);
-  }
-  .slider {
-    display: grid;
-    gap: 2px;
-    font-size: var(--text-md);
-  }
-  .slider-head {
-    display: flex;
-    justify-content: space-between;
-  }
-  output {
-    color: var(--text-secondary);
-    font-size: var(--text-sm);
-    font-variant-numeric: tabular-nums;
-  }
-  .slider :global(.vc-range) {
-    width: 100%;
-  }
-  .text {
-    display: grid;
-    gap: var(--space-1);
-    font-size: var(--text-sm);
-    color: var(--text-secondary);
-  }
-  .text input {
-    height: var(--control-h);
-    padding: 0 var(--space-3);
-    border: var(--border-w) solid var(--border-strong);
-    border-radius: var(--radius-md);
-    background: var(--bg);
-    color: var(--text-primary);
-    font-size: var(--text-md);
-  }
-  .text input:disabled {
-    opacity: 0.5;
-  }
   footer {
     display: flex;
-    justify-content: flex-start;
-    padding-top: var(--space-4);
+    padding-top: var(--space-2);
   }
   footer .link {
     margin-left: calc(-1 * var(--space-2));
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .panel {
-      animation: none;
-    }
   }
 </style>
