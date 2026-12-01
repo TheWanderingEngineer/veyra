@@ -97,6 +97,7 @@
 
   // A glyph of each style's sound: a decaying wave, as the pack is made (sfx_synth.cc), in a 64 x 24 box.
   const WAVES: Record<string, { cycles: number; decay: number; noise: number }> = {
+    veyra: { cycles: 4, decay: 0.2, noise: 0.15 },
     soft: { cycles: 3, decay: 0.16, noise: 0.5 },
     glass: { cycles: 9, decay: 0.75, noise: 0 },
     wood: { cycles: 6, decay: 0.32, noise: 0.25 },
@@ -170,7 +171,7 @@
           </div>
           <div class="packs" role="radiogroup" aria-labelledby="sfx-style-label">
             {#each v.packs as p (p.id)}
-              <label class="opt" class:selected={v.pack === p.id}>
+              <label class="opt pack" class:selected={v.pack === p.id}>
                 <input type="radio" name="sfx-pack" value={p.id} checked={v.pack === p.id} onchange={() => choosePack(p.id)} />
                 <span class="opt-face face" aria-hidden="true">
                   <svg class="wave" width="64" height="24" viewBox="0 0 64 24"><path d={wave(p.id)} /></svg>
