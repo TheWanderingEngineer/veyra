@@ -266,7 +266,7 @@
         </span>
       </div>
       <div class="add">
-        <input
+        <input class="field"
           id="update-feed"
           type="url"
           value={feedValue}

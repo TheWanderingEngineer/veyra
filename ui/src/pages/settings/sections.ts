@@ -200,29 +200,6 @@ export const SECTIONS: SettingsSection[] = [
     ],
   },
   {
-    id: 'downloads',
-    title: 'Downloads',
-    description: 'Where downloaded files are saved.',
-    icon: 'M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14',
-    load: () => import('./DownloadsSection.svelte'),
-    entries: [
-      { id: 'download-folder', text: 'Download location folder directory save' },
-      { id: 'download-ask', text: 'Ask where to save each file' },
-    ],
-  },
-  {
-    id: 'memory',
-    title: 'Memory',
-    description: 'Sleeping tabs free memory for the tabs you use.',
-    icon: 'M8 6h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM10 10h4v4h-4zM9.5 3v3M14.5 3v3M9.5 18v3M14.5 18v3M3 9.5h3M3 14.5h3M18 9.5h3M18 14.5h3',
-    load: () => import('./MemorySection.svelte'),
-    entries: [
-      { id: 'memory-sleep', text: 'Sleeping tabs RAM put inactive tabs to sleep discard' },
-      { id: 'memory-pinned', text: 'Sleeping tabs pinned' },
-      { id: 'memory-sites', text: 'Sleeping tabs sites that never sleep exceptions' },
-    ],
-  },
-  {
     id: 'ambient',
     title: 'Ambient sounds',
     description: 'Calm background sounds that play while you browse: generated on this device, or from a YouTube link.',
@@ -252,6 +229,29 @@ export const SECTIONS: SettingsSection[] = [
         text: 'Sound effects tab open close switch menu pin unpin bookmark favorite download finished error click button preview play',
       },
       { id: 'sounds-quiet', text: 'Sound effects private windows quiet do not disturb focus presentation full screen game mute reset' },
+    ],
+  },
+  {
+    id: 'downloads',
+    title: 'Downloads',
+    description: 'Where downloaded files are saved.',
+    icon: 'M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14',
+    load: () => import('./DownloadsSection.svelte'),
+    entries: [
+      { id: 'download-folder', text: 'Download location folder directory save' },
+      { id: 'download-ask', text: 'Ask where to save each file' },
+    ],
+  },
+  {
+    id: 'memory',
+    title: 'Memory',
+    description: 'Sleeping tabs free memory for the tabs you use.',
+    icon: 'M8 6h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM10 10h4v4h-4zM9.5 3v3M14.5 3v3M9.5 18v3M14.5 18v3M3 9.5h3M3 14.5h3M18 9.5h3M18 14.5h3',
+    load: () => import('./MemorySection.svelte'),
+    entries: [
+      { id: 'memory-sleep', text: 'Sleeping tabs RAM put inactive tabs to sleep discard' },
+      { id: 'memory-pinned', text: 'Sleeping tabs pinned' },
+      { id: 'memory-sites', text: 'Sleeping tabs sites that never sleep exceptions' },
     ],
   },
   {
@@ -286,6 +286,12 @@ export const SECTIONS: SettingsSection[] = [
     entries: [{ id: 'version', text: 'Version Veyra Chromium CEF' }],
   },
 ];
+
+/**
+ * Sections that start a cluster of the navigation (a little air above them): you and your data; how Veyra looks
+ * and opens; privacy; sound; housekeeping; about.
+ */
+export const NAV_BREAKS: ReadonlySet<string> = new Set(['appearance', 'privacy', 'ambient', 'downloads', 'about']);
 
 // ------------------------------------------------------------------ search and deep links (pure, ui/tests)
 

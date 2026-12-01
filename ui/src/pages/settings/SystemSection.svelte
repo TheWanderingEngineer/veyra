@@ -148,7 +148,7 @@
         </div>
         <button class="button" type="button" disabled={busy} onclick={runNow}>{busy ? 'Checking…' : 'Check now'}</button>
       </div>
-      <ul class="dbs">
+      <ul class="dbs rows">
         {#each st.databases as d (d.file)}
           <li>
             <div class="db">
@@ -222,22 +222,19 @@
     padding: 0;
     list-style: none;
   }
-  .dbs li + li {
-    border-top: var(--border-w) solid var(--border);
-  }
   .db {
     display: grid;
     grid-template-columns: 13em minmax(0, 1fr) auto;
     align-items: center;
     gap: var(--space-4);
     min-height: 44px;
-    padding: var(--space-2) var(--space-5);
+    padding: var(--space-2) var(--st-pad);
   }
   .db .name {
     font-weight: var(--weight-medium);
   }
   .backups {
-    margin: 0 var(--space-5) var(--space-3) calc(var(--space-5) + var(--space-4) + 13em);
+    margin: 0 var(--st-pad) var(--space-3) calc(var(--st-pad) + var(--space-4) + 13em);
     padding: var(--space-1) var(--space-3);
     border-radius: var(--st-radius-inner);
     background: var(--st-inset);

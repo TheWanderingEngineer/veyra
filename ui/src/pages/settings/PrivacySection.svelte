@@ -241,7 +241,7 @@
             </ul>
           {/if}
           <form class="add" onsubmit={addExcluded}>
-            <input type="text" value={newHost} oninput={(e) => (newHost = e.currentTarget.value)} placeholder="example.com" aria-label="Site to never record" spellcheck="false" autocomplete="off" />
+            <input class="field" type="text" value={newHost} oninput={(e) => (newHost = e.currentTarget.value)} placeholder="example.com" aria-label="Site to never record" spellcheck="false" autocomplete="off" />
             <button class="button" type="submit" disabled={!newHost.trim()}>Add site</button>
           </form>
         {:else if histDone}
@@ -283,7 +283,7 @@
             </ul>
           {/if}
           <form class="add" onsubmit={addException}>
-            <input type="text" value={newException} oninput={(e) => (newException = e.currentTarget.value)} placeholder="example.com" aria-label="Site allowed to use third-party cookies" spellcheck="false" autocomplete="off" />
+            <input class="field" type="text" value={newException} oninput={(e) => (newException = e.currentTarget.value)} placeholder="example.com" aria-label="Site allowed to use third-party cookies" spellcheck="false" autocomplete="off" />
             <button class="button" type="submit" disabled={!newException.trim()}>Add site</button>
           </form>
         </div>
@@ -356,7 +356,7 @@
               onchange={(v) => (dnsProvider = v)}
             />
             {#if needsCustom}
-              <input type="text" value={dnsCustom} oninput={(e) => (dnsCustom = e.currentTarget.value)} spellcheck="false" autocomplete="off"
+              <input class="field" type="text" value={dnsCustom} oninput={(e) => (dnsCustom = e.currentTarget.value)} spellcheck="false" autocomplete="off"
                 aria-label={dnsProvider === 'nextdns' ? 'NextDNS configuration ID' : 'DNS over HTTPS URL'}
                 placeholder={dnsProvider === 'nextdns' ? 'Configuration ID, e.g. abc123' : 'https://dns.example/dns-query'} />
             {/if}

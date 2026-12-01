@@ -279,7 +279,7 @@
           <PasswordInput id="pw-edit-pass" value={newPassword} oninput={(v) => (newPassword = v)} placeholder="Unchanged" onerror={(m) => (editMessage = m)} />
           <label for="pw-edit-notes">Notes</label>
           {#if notesLoaded}
-            <textarea id="pw-edit-notes" rows="3" bind:value={notes} maxlength={NOTES_MAX}></textarea>
+            <textarea class="field" id="pw-edit-notes" rows="3" bind:value={notes} maxlength={NOTES_MAX}></textarea>
           {:else}
             <div><button id="pw-edit-notes" class="button" type="button" disabled={busy} onclick={loadNotes}>Show notes to edit them</button></div>
           {/if}
@@ -391,7 +391,7 @@
   .grow {
     flex: 1;
   }
-  .delete {
+  .link-button.delete {
     color: var(--warning);
   }
   .badge.warn {

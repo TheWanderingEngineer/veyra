@@ -280,7 +280,7 @@
           </ul>
         {/if}
         <form class="add" onsubmit={(e) => addHost(e, sl.id)}>
-          <input type="text" bind:value={drafts[sl.id]} placeholder="example.com" aria-label="{sl.title}: host to add" spellcheck="false" autocomplete="off" />
+          <input class="field" type="text" bind:value={drafts[sl.id]} placeholder="example.com" aria-label="{sl.title}: host to add" spellcheck="false" autocomplete="off" />
           <button class="button" type="submit" disabled={!drafts[sl.id].trim()}>{sl.add}</button>
         </form>
         {#if rejected[sl.id].length > 0}
@@ -321,7 +321,7 @@
         <span class="hint">Sites with Shields off, blocked hosts and site levels as text.</span>
       </div>
       {#if exported}
-        <textarea readonly rows="5" aria-label="Exported Shields settings" value={exported} bind:this={exportField}></textarea>
+        <textarea class="field" readonly rows="5" aria-label="Exported Shields settings" value={exported} bind:this={exportField}></textarea>
       {/if}
       <div class="add">
         <button class="button" type="button" onclick={doExport}>{exported ? 'Export again' : 'Export'}</button>
@@ -333,7 +333,7 @@
         <label class="label" for="sh-import">Import site lists</label>
         <span class="hint">Paste an export. Entries are added to the current lists.</span>
       </div>
-      <textarea id="sh-import" rows="4" maxlength="1048576" spellcheck="false" bind:value={importText}></textarea>
+      <textarea class="field" id="sh-import" rows="4" maxlength="1048576" spellcheck="false" bind:value={importText}></textarea>
       <div class="add">
         <button class="button" type="submit" disabled={!importText.trim()}>Import</button>
       </div>

@@ -260,7 +260,7 @@
         <span class="hint">Your Veyra Sync server, reachable inside your Tailscale network.</span>
       </div>
       <div class="add">
-        <input id="sync-server-url" type="url" value={serverDraft ?? s.server} maxlength="512" spellcheck="false" autocomplete="off"
+        <input class="field" id="sync-server-url" type="url" value={serverDraft ?? s.server} maxlength="512" spellcheck="false" autocomplete="off"
           placeholder="http://100.74.232.97:8788/" oninput={(e) => (serverDraft = e.currentTarget.value)} />
         <button class="button" type="submit" disabled={busy || serverDraft === null || serverDraft.trim() === s.server}>Save</button>
       </div>
