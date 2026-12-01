@@ -148,25 +148,118 @@ only when they show an "on" state.
 
 ## 9. New tab backgrounds
 
-The animated scenes are redrawn for quality at the display's own resolution, with frame pacing matched to the
-display, and stay cheap: one full-screen triangle, no textures uploaded per frame, nothing drawn while the page is
-hidden, a still frame under reduced motion. Details and measurements: section 12.
+Twelve scenes (rain, aurora, night sky, snow, fireflies, embers, waves, lagoon, soft lights, dusk clouds, lava,
+pastel flow), all generated from math in one fragment shader each: no images, no downloads.
+
+- **Resolution.** Was: 40-60 % of the display's resolution, capped at 0.64 megapixels and stretched (soft, visibly
+  pixelated drops and stars). Now: scenes with fine detail (rain, night, snow, fireflies, embers, waves) are drawn at
+  the display's own resolution, soft ones at 50-75 % (they look the same), cap 2.4 megapixels (1080p and 1440p
+  windows in full, 4K stretched). A machine that cannot keep the frame rate gets a lower resolution after about half
+  a second (down to 45 %), never a stutter.
+- **Frame rate.** 60 fps where things visibly fall or rise (rain, snow, embers), 30 fps for slow drifts. Was 24-30 on
+  paper; measured on the 120 Hz display the old timer drew 40 (and 26) frames a second, unevenly. Frames are now
+  paced to the display: 60.1 and 30.1 measured.
+- **Rain, redrawn.** A night street far out of focus behind a misted window: large soft lights with halos in the
+  mist; three sizes of resting drops that swell and dry; running drops that fall in fits and starts along meandering
+  paths, wipe a clear trail and leave beads; every drop is a little lens (the street sharp, small, upside down) with
+  a dark rim and a highlight.
+- **Clean gradients.** Ordered dither of one 8-bit step instead of white noise: no banding, no visible grain.
+  Stars are sized by the picture's height, so they are the same at every resolution.
+- **Unchanged rules.** One WebGL context, one full-screen triangle, one draw per frame; nothing drawn while the page
+  is hidden (measured: 0 draws); a still frame under reduced motion or the "Still" setting; the static poster first,
+  the scene code as a lazy chunk after first paint.
 
 ## 10. Placement
 
-Notable moves are listed here as they land (section 13).
+- **The empty "Extensions" row is gone.** With no extension enabled the sidebar showed a labelled row between the
+  address field and the tabs. Now "Extensions" is in the main menu and the row appears only while an extension is
+  enabled (its manage button stays at the end of the row).
+- **Settings navigation**: the two sound sections sit together (Ambient sounds, Sound effects), housekeeping
+  together (Downloads, Memory, Updates, System); clusters are separated by space, not lines; navigation and content
+  are centred as one composition. No setting or deep link id changed.
+- **Bookmarks page** shares the frame of History and Downloads (full-width sticky header, the page scrolls as a
+  whole, folder tree sticky).
+- **New tab page**: a quiet Fold mark above the search field; the field lines up with the six-tile row; the
+  Customize panel floats 8 px off the window edge as a sheet.
+- **Toasts** in the sidebar sit above the footer (the footer's buttons stay clickable).
+- **Destructive actions** are red (danger), not accent: "Delete forever", "Delete group", clearing the Stash.
+- The footer keeps its controls and order; near the minimum width (200 px) the navigation row's eight buttons
+  tighten so none is cut off.
 
 ## 11. Accessibility
 
-Keyboard paths and ARIA are unchanged. Focus: a 2 px `--focus-ring` outline, offset 2 px, following the element's
-own corners, on every interactive element (forced-colors: system Highlight). Text contrast: WCAG AA on every
-role pair above; the active tab is marked by shape (sheet + marker), not by color alone. Targets stay at least
-24 x 24 px.
+Keyboard paths and ARIA are unchanged. Focus: a 2 px `--focus-ring` outline following the element's own corners
+(offset 2 px on pages, 1 px in the compact sidebar; text fields show a 1.5 px ring plus a soft halo instead), on
+every interactive element (forced-colors: system Highlight). Text contrast: WCAG AA on every role pair above; the
+active tab is marked by shape (sheet + marker), not by color alone; error toasts carry an icon of their own shape.
+Targets stay at least 24 x 24 px. Reduced motion: transitions collapse to about nothing, list rows fade, scenes
+hold a still frame.
 
 ## 12. Measurements
 
-Filled in with the implementation (budgets, startup, new tab page CPU / GPU).
+Windows reference PC (i5-8600K, GTX 1080 Ti, 1920x1080 at 120 Hz), win-x64-dev test build, fresh temp profiles,
+2026-12-01/02. Tools: `tools/design/shots.ps1 -Script shots_scenes.mjs -Cpu` (scenes), `tests/perf/measure_startup.ps1`.
+
+**Size budgets** (`ui/vite.config.ts`; uncompressed, minified):
+
+| Page | JS before | JS now | budget | CSS before | CSS now | budget |
+|---|---|---|---|---|---|---|
+| sidebar (`index`) | 94.00 | 94.19 | 94 -> **96** | 17.78 | 20.95 | 18 -> **22** |
+| new tab | 69.77 | 69.85 | 70 | 16.50 | 20.71 | 20 -> **25** |
+| settings | 71.47 | 71.70 | 80 | 16.18 | 22.71 | 20 -> **25** |
+| history | 63.60 | 63.62 | 70 | 14.83 | 21.96 | 20 -> **25** |
+| vault | 69.78 | 69.69 | 70 | 17.45 | 21.98 (+tokens) | 20 -> **25** |
+
+Why: the shared tokens grew by about 1.8 KB per page (two `@font-face` rules, spring easings, layered elevation,
+new roles, the dark text grade); pages with forms and lists share one kit (`styles/kit.css`, about 4 KB) instead
+of private copies; the sidebar gained its motion. Fonts are assets, not CSS/JS: 73 KB (Latin, preloaded) + 133 KB
+(Latin Extended, only when such a letter appears).
+
+**Startup** (median of warm starts, ms from process creation; baseline = the same executable with the old UI):
+
+| | Old UI (two rounds of 8 launches) | Design v2 (two rounds) |
+|---|---|---|
+| address field focusable, warm median (runs 3-8) | 589.5 / 596 | 571.5 / 563 |
+| address field focusable, first launch of a fresh profile | 904 / 884 | 807 / 796 |
+| window shown, typical warm | 325-366 | 323-366 |
+| new tab page first paint, warm range | 566-724 | 569-746 |
+
+No slowdown: the differences are inside the run-to-run noise of this machine (the typeface is preloaded with the
+script; the larger stylesheets cost well under a millisecond to parse). Both stay over the 500 ms PERF-002 budget on
+this dev build, as before (docs/PERF_REFERENCE.md).
+
+**New tab scenes** (percent of one core over 8-15 s with the new tab page in front; "draws" = frames per second):
+
+| Scene | Before: canvas, draws, GPU process + renderer | Now: canvas, draws, GPU process + renderer |
+|---|---|---|
+| rain | 994x600, 40.0/s, 11.7 % + 5.4 % | 1656x1000, 60.1/s, 10.9 % + 9.0 % |
+| snow | 994x600, 40.1/s, 8.0 % + 6.0 % | 1656x1000, 60.1/s, 8.9 % + 6.8 % |
+| night sky | 994x600, 25.6/s, 5.4 % + 1.7 % | 1656x1000, 30.1/s, 6.3 % + 5.2 % |
+| aurora | 828x500, 26.0/s, 11.6 % + 4.4 % | 1242x750, 30.1/s, 8.6 % + 6.6 % |
+
+So about 2.8 times the pixels and steadier, faster frames for about the same processor time (rain: 17.1 % -> 19.9 %
+of one core, i.e. 2.9 % -> 3.3 % of this six-core machine). A hidden new tab page draws nothing (0 draws in 3 s,
+checked before and after). The other eight scenes run at 30.1 draws a second at their new resolutions; their CPU was
+measured only in the first pass, before the pacing fix (8-12 % + 4-6 % at 40 draws a second), so expect less.
 
 ## 13. Change log
 
-Filled in with the implementation.
+- **Foundations** (lead): tokens, Inter, elevation, radius family, springs, shared kit, finishes retuned (Matte is
+  the new default look; new tokens for keys, overlay grain and dialog depth), dark text grade, screenshot tools.
+- **Sidebar** (lead): sheet for the active tab with a spring marker, instant hover / slow release, press squeeze,
+  rows that grow in and shrink out while neighbours glide, drag lift and spring settle, calmer groups and pinned
+  tiles, focus halo on the address field, empty Extensions row removed.
+- **Sidebar overlays** (helper): main, tab, group, history, profiles and device menus; ambient mixer; omnibox
+  suggestions; Stash; Shields; downloads; passwords; favorites and the bookmark editor; toasts; state panels.
+- **Pages** (helpers): settings; history, bookmarks, downloads, profiles, error, sync-internals; vault, command
+  palette, find bar; the new tab page's interface (search, tiles, clock, Customize, dialogs, widgets).
+- **New tab scenes** (lead): section 9.
+- **Sound** (helper + lead): the Veyra pack (default), one key for every gesture, drop and toggle events,
+  `tools/sounds` (renders every sound to WAV and measures it); the sidebar cues drop and toggle.
+
+**Not done / known leftovers**: tooltips are still the system's (`title`); the sidebar's collapse and expand is
+not animated (the native view resizes at once); the palette's native window has square corners (the page cannot
+round a window); pages still carry small "kit fix-up" blocks that the shared fix made unnecessary; the eight scenes
+other than rain / night / aurora / snow kept their drawing code (they gained resolution, pacing and dither only);
+the Glossy, Frosted, Satin and Paper finishes were retuned by token only and not reviewed surface by surface;
+nobody has listened to the sounds (they were tuned by measurement); macOS was not built or looked at this round.
