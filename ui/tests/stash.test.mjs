@@ -132,8 +132,12 @@ test('footer layout: [lockup] [profile] [offline] … [stash] [ambient] [setting
   const order = ['class="lockup"', '<ProfileButton />', '<OfflineBadge />', '<button data-stash', '<AmbientButton />', 'aria-label="Settings"'].map((s) => src.indexOf(s));
   assert.ok(order.every((i) => i > 0), 'all parts present');
   assert.deepEqual([...order].sort((a, b) => a - b), order, 'in this order');
-  assert.match(src, /@media \(max-width: 247px\) \{\s*\.footer > :global\(svg\) \{\s*width: 22px;/);
-  assert.match(src, /:global\(\.footer:has\(> \.slot > \*\) > svg\) \{\s*width: 22px;/);
+  // The full lockup and the footer's buttons need 259 px: under 263 px the Fold mark alone.
+  assert.match(src, /@media \(max-width: 262px\) \{\s*\.footer > :global\(svg\) \{\s*width: 22px;/);
+  // While the Offline pill shows (its lazy chunk): the Fold mark, which gives way when even the icon pill has no room.
+  const pill = readFileSync(new URL('../src/components/OfflineIndicator.svelte', import.meta.url), 'utf8');
+  assert.match(pill, /:global\(\.footer:has\(\.offline\) > svg\) \{\s*width: 22px;/);
+  assert.match(pill, /:global\(\.footer:has\(\.offline\[data-fit='bare'\]\) > svg\) \{\s*display: none;/);
   assert.match(src, /preserveAspectRatio="xMinYMid slice"/);
   assert.match(src, /:global\(\[data-private\] \.footer \[data-stash\]\) \{\s*display: none;/);
   // The badge's first count arrives right after ui.ready: the listener is registered at module evaluation.

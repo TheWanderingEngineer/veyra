@@ -267,6 +267,18 @@ bug (`-RequireUnguardedCrash` makes that a pass condition).
 ./tests/window/popupclose_e2e.ps1 -ExePath E:\veyra_wt\<name>\app\Release\veyra.exe [-Unguarded]
 ```
 
+### `window/footer_e2e.ps1` + `footer_cdp.mjs` — test CDP port, `--veyra-test-network-offline` (UI-042)
+
+The sidebar footer never overlaps itself. Two runs on fresh profiles: offline (the network feature reports offline
+whatever the OS says; the machine's network is untouched) and online. Over the test-only CDP port the sidebar is set
+to 264 px (default), 250 px, 200 px (minimum) and the collapsed rail; each time the visible parts (logo, profile,
+Offline pill, Stash, ambient + chevron, settings) must not overlap or leave the footer; offline, the full pill shows at
+264 px (also after the rail) and the icon pill at 200 px. `-ShotsDir` saves the sidebar and a 3x zoom of its footer.
+
+```powershell
+./tests/window/footer_e2e.ps1 -ExePath E:\veyra_wt\<name>\app\Release\veyra.exe [-ShotsDir E:\veyra_wt\<name>-shots]
+```
+
 ### `extensions/extension_popup_e2e.ps1` — `veyra.exe --load-extension=<fixture> --veyra-extpopup-test=<screenshot dir>` (EXT-001, EXT-003, EXT-009)
 
 One run on a fresh profile with the fixture extension `tests/fixtures/extensions/popup_size` (an MV3 action popup that
