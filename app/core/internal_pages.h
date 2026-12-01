@@ -51,6 +51,14 @@ std::string InternalPageHost(std::string_view url);
 // True for any veyra:// URL (sidebar or tab page, known host or not).
 bool IsVeyraUrl(std::string_view url);
 
+// True for the new tab page (veyra://newtab/, any path, query or fragment).
+// A new tab page opened in the background gets no browser until it is first
+// shown (VeyraWindow::InsertNewTab): it is local, so there is nothing to load
+// ahead, and a hidden page loads in a renderer that Chromium runs at idle
+// priority (+ EcoQoS on Windows), which a busy machine starves: the tab kept
+// its loading spinner for as long as the CPU stayed busy (~1 min was seen).
+bool IsNewTabPageUrl(std::string_view url);
+
 // SEC-006 / PRIV (2026-11-25 audit, F2): true if a request for |url| is a
 // veyra:// subresource (stylesheet, script, image, fetch, ...) that a
 // document outside veyra:// asked for, |initiator| being the requesting
