@@ -286,6 +286,11 @@ Live YouTube (`LXb3EKWsInQ`, 60 fps), `win-x64-dev` build of main `d6ff187`, cus
 | auto quality, maximized (YouTube picks 720p60) | 0 / 1199 dropped, 59.9 presented/s | 0 / 1199, 59.9/s |
 | 1080p60, YouTube full screen | 0 / 1201 dropped, 59.8 presented/s | 0 / 1199, 59.8/s |
 | owner's look (Aurora finish, glass 100), 2 background new tab pages with the rain scene | 0 / 1200, 59.9/s; the hidden pages draw nothing (rAF 0/s) | — |
+| 1440p60 forced, maximized (2026-12-01, 0.2.4 `b0068c7`) | VP9, D3D11VideoDecoder; 3 / 1199 dropped, 59.7 presented/s; GPU process 16 % of a core | — |
+| 2160p60 (4K) forced, maximized (2026-12-01, 0.2.4) | VP9, D3D11VideoDecoder; **0 / 1200** dropped, 59.9 presented/s; GPU engines 35 % | 0 / 1200, 59.9/s; GPU engines 36 % |
+
+YouTube reloads the watch page once in Veyra (`&themeRefresh=1`, it follows the browser's dark theme), so
+`video_cdp.mjs` starts the video again after its 10 s warm-up (the first video element may be gone by then).
 
 Measured within the first seconds after the start (no warm-up) both browsers show 34–40 decoded frames/s while
 YouTube switches formats; that is YouTube's start-up, not steady playback. **Steady playback on Windows is the same
