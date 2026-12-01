@@ -62,6 +62,8 @@ bool KeyFor(char c, Key* key) {
       return *key = {kVK_ANSI_Minus, false}, true;
     case '\n':
       return *key = {kVK_Return, false}, true;
+    case '\x1b':
+      return *key = {kVK_Escape, false}, true;
     default:
       return false;
   }
@@ -159,7 +161,7 @@ void PostKeysToOwnWindow(CefWindowHandle window, const std::string& text, uint32
     if (!KeyFor(c, &key)) continue;
     NSEventModifierFlags flags = CocoaFlags(modifiers);
     if (key.shift) flags |= NSEventModifierFlagShift;
-    NSString* chars = c == '\n' ? @"\r" : [NSString stringWithFormat:@"%c", c];
+    NSString* chars = c == '\n' ? @"\r" : c == '\x1b' ? @"\x1b" : [NSString stringWithFormat:@"%c", c];
     // Without Shift (and as typed with Command: "l" for Cmd+L).
     NSString* plain = c == '\n' ? @"\r" : (c == ':' ? @";" : [chars lowercaseString]);
     if (flags & NSEventModifierFlagCommand) chars = plain;

@@ -138,6 +138,8 @@ void BuildMainMenu(id target) {
   AddItem(edit, @"Select All", @selector(selectAll:), @"a");
   [edit addItem:[NSMenuItem separatorItem]];
   AddCommand(edit, target, @"Find…", "page.find", @"f");
+  AddCommand(edit, target, @"Find Next", "page.findNext", @"g");
+  AddCommand(edit, target, @"Find Previous", "page.findPrevious", @"g", shift_cmd);
 
   NSMenu* view = AddSubmenu(bar, @"View");
   AddCommand(view, target, @"Reload Page", "page.reload", @"r");

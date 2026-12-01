@@ -98,7 +98,7 @@ void EndOtherKeyWindowForTest(CefWindowHandle window);
 // |window|, top-left origin).
 void PostClickToOwnWindow(CefWindowHandle window, const CefPoint& client_px);
 // Key presses for |text| (letters, digits, space, . / : - and '\n' for
-// Return), each with |modifiers| (EVENTFLAG_COMMAND_DOWN etc.).
+// Return, '\x1b' for Esc), each with |modifiers| (EVENTFLAG_COMMAND_DOWN etc.).
 void PostKeysToOwnWindow(CefWindowHandle window, const std::string& text, uint32_t modifiers);
 // Where key events go now (active app, key window, the first responder's
 // class and its ancestors), for the test log.

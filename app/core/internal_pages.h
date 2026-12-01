@@ -30,9 +30,11 @@ inline constexpr char kNewTabPageUrl[] = "veyra://newtab/";
 // "palette" is the command palette (KEY-003): it only ever runs in its own
 // overlay window (app/core/palette_window.h), never in a tab (see
 // IsOverlayOnlyPage). "sync-internals" is the sync diagnostics page (SYNC-010).
+// "findbar" is the find bar of Alloy-style tabs (PG-002, macOS): it only runs
+// in its overlay over the page area (app/core/find_bar.h), never in a tab.
 inline constexpr std::string_view kInternalPageHosts[] = {
     "newtab", "history", "bookmarks", "settings", "downloads", "error", "profiles",
-    "palette", "sync-internals", "vault"};
+    "palette", "sync-internals", "vault", "findbar"};
 
 // Veyra Vault's file viewer origin (VAULT_SPEC 11.5): veyra://vault-file/... serves decrypted files to tabs. It
 // is NOT an internal page: no bridge, not in kInternalPageHosts. Only Veyra navigates to it (trusted

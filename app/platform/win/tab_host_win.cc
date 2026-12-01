@@ -82,6 +82,11 @@ std::unique_ptr<TabContainer> TabContainer::Create(CefWindowHandle top_level) {
 
 bool TabWindowsCanBeChromeStyle() { return true; }
 
+// Chrome-style tabs have Chromium's own find bar; --veyra-alloy-tabs test
+// runs have none (VeyraWindow::FindInActiveTab returns false, as before).
+// static
+std::unique_ptr<PageOverlay> PageOverlay::Create(const TabContainer&) { return nullptr; }
+
 void ConfigureTabWindow(CefWindowInfo& info,
                         const TabContainer& container,
                         bool visible) {

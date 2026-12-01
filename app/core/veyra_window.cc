@@ -13,6 +13,7 @@
 #include "app/core/error_pages.h"
 #include "app/services/diagnostics/log_files.h"
 #include "app/core/extension_popup.h"
+#include "app/core/find_bar.h"
 #include "app/core/internal_pages.h"
 #include "app/core/palette_window.h"
 #include "app/core/perf_markers.h"
@@ -1274,6 +1275,7 @@ void VeyraWindow::OnWindowDestroyed(CefRefPtr<CefWindow> window) {
                             [&](const auto& w) { return w->IsSame(window); }),
              open.end());
   events_callback_ = nullptr;
+  find_bar_ = nullptr;  // Closed in CanClose (FindBar::TryClose).
   tab_container_.reset();
   frame_.reset();
   strip_title_ = strip_lead_ = minimize_button_ = maximize_button_ = close_button_ = nullptr;
@@ -1370,6 +1372,7 @@ bool VeyraWindow::CanClose(CefRefPtr<CefWindow> window) {
   if (ui_browser_ && !ui_browser_->GetHost()->TryCloseBrowser()) {
     all_closed = false;
   }
+  if (find_bar_ && !find_bar_->TryClose()) all_closed = false;
   return all_closed;
 }
 
@@ -1405,6 +1408,7 @@ void VeyraWindow::OnTabAreaLayoutChanged() {
     platform::SetTabWindowVisible(active->browser->GetHost()->GetWindowHandle(),
                                   true, TabWindowSize(), -TabOverlayPx());
   }
+  UpdateFindBar(/*focus=*/false);  // Its place follows the page area.
 }
 
 void VeyraWindow::ApplyTabVisibility() {
@@ -1417,6 +1421,7 @@ void VeyraWindow::ApplyTabVisibility() {
                                   tab->id == active_tab_id_, size, offset);
   }
   UpdateNoticeBar();  // A tab's own notice follows the active tab (SES-006).
+  UpdateFindBar(/*focus=*/false);  // So does the find bar (PG-002, Alloy tabs).
 }
 
 // ---------------------------------------------------------------------------
@@ -1517,9 +1522,11 @@ bool VeyraWindow::PrintActiveTab() {
 
 bool VeyraWindow::FindInActiveTab() {
   // Chrome-style tabs have Chrome's own find bar (also on Ctrl+F); Alloy
-  // fallback tabs have no find UI.
+  // tabs (macOS) get Veyra's (app/core/veyra_window_find.cc; none on
+  // Windows test runs with --veyra-alloy-tabs).
   Tab* tab = ActiveTab();
-  if (!tab || !tab->browser || alloy_tabs_) return false;
+  if (!tab || !tab->browser) return false;
+  if (alloy_tabs_) return OpenFindBar();
   static const int kFindCommand = cef_id_for_command_id_name("IDC_FIND");
   CefRefPtr<CefBrowserHost> host = tab->browser->GetHost();
   if (kFindCommand <= 0 || !host->CanExecuteChromeCommand(kFindCommand)) {
@@ -1566,6 +1573,7 @@ void VeyraWindow::EraseTab(int id) {
   }
   page_subscriptions_.erase(id);
   dialog_guards_.erase(id);
+  find_.Erase(id);  // PG-002: the tab's find state goes with it.
   strip_.Remove(id);
   tabs_.erase(std::remove_if(tabs_.begin(), tabs_.end(),
                              [id](const auto& t) { return t->id == id; }),
@@ -1892,6 +1900,7 @@ void VeyraWindow::OnLoadStart(CefRefPtr<CefBrowser> browser,
   }
   tab->main_frame_loaded = false;
   tab->typed = false;  // A new document (MEM-002).
+  NoteFindNewPage(tab);  // PG-002: the find results of the old page are gone.
   NoteMainFrameLoadStart(tab);  // Favicon of the new page (TAB-004).
   const std::string frame_url = frame->GetURL().ToString();
   NoteLinkTabLoadStart(tab, frame_url);  // TAB-015: a link tab shows a page.

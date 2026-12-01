@@ -292,6 +292,14 @@ const std::vector<VeyraWindow::WindowCommand>& VeyraWindow::WindowCommands() {
       {{.id = "page.find", .title = "Find in page", .category = "Page", .keywords = "search text",
         .keys = {"Mod+F"}, .page_first = true},
        [](W& w) { return w.FindInActiveTab(); }},
+      // PG-002: the next / previous match (macOS keys like Chrome's; on
+      // Windows Chromium's find bar has its own, so none are bound there).
+      {{.id = "page.findNext", .title = "Find next", .category = "Page", .keywords = "search again match",
+        .mac_keys = {"Cmd+G"}, .page_first = true},
+       [](W& w) { return w.FindNextInActiveTab(true); }},
+      {{.id = "page.findPrevious", .title = "Find previous", .category = "Page",
+        .keywords = "search back match", .mac_keys = {"Cmd+Shift+G"}, .page_first = true},
+       [](W& w) { return w.FindNextInActiveTab(false); }},
       {{.id = "page.print", .title = "Print", .category = "Page", .keywords = "pdf paper",
         .keys = {"Mod+P"}, .page_first = true},
        [](W& w) { return w.PrintActiveTab(); }},
