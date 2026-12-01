@@ -1,6 +1,7 @@
 // macOS clipboard for Veyra Vault and Stash (app/features/vault/clipboard.h). v1 stub, not built or tested on a Mac
 // yet (the Mac was busy in this round): text and file URLs from NSPasteboard, text writes. Images (TIFF -> PNG
-// through NSBitmapImageRep) are the follow-up for the Mac build.
+// through NSBitmapImageRep) are the follow-up for the Mac build. Image writes (PNG + TIFF) are used and checked by
+// the context menu's "Copy Image" (MODE=menu tests/window/mac_input_e2e_mac.sh).
 
 #include "app/features/vault/clipboard.h"
 
@@ -29,11 +30,18 @@ bool WriteText(const std::string& utf8) {
   return [pb setString:[NSString stringWithUTF8String:utf8.c_str()] forType:NSPasteboardTypeString];
 }
 
+// PNG and TIFF (the type older apps read; Chrome writes both too). Used by
+// Stash and by the context menu's "Copy Image" (app/core/media_commands.h).
 bool WriteImage(const std::vector<uint8_t>& png) {
+  if (png.empty()) return false;
+  NSData* data = [NSData dataWithBytes:png.data() length:png.size()];
+  NSBitmapImageRep* rep = [[NSBitmapImageRep alloc] initWithData:data];
+  NSData* tiff = rep ? [rep TIFFRepresentation] : nil;
   NSPasteboard* pb = [NSPasteboard generalPasteboard];
   [pb clearContents];
-  NSData* data = [NSData dataWithBytes:png.data() length:png.size()];
-  return [pb setData:data forType:NSPasteboardTypePNG];
+  const bool ok = [pb setData:data forType:NSPasteboardTypePNG];
+  if (tiff) [pb setData:tiff forType:NSPasteboardTypeTIFF];
+  return ok;
 }
 
 }  // namespace veyra::vault::clipboard

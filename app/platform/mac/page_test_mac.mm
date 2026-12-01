@@ -10,6 +10,7 @@
 #import <Carbon/Carbon.h>  // kVK_* virtual key codes (constants only).
 
 #include <cmath>
+#include <cstdio>
 
 namespace veyra::platform {
 namespace {
@@ -248,6 +249,28 @@ std::string TakeShownMenusForTest() {
   std::string out = g_shown_menus.UTF8String ?: "";
   [g_shown_menus setString:@""];
   return out;
+}
+
+long PasteboardChangeCountForTest() { return static_cast<long>([NSPasteboard generalPasteboard].changeCount); }
+
+std::string DescribePasteboardImageForTest() {
+  NSPasteboard* pb = [NSPasteboard generalPasteboard];
+  NSData* png = [pb dataForType:NSPasteboardTypePNG];
+  NSBitmapImageRep* rep = png ? [[NSBitmapImageRep alloc] initWithData:png] : nil;
+  if (!rep) return "none";
+  const NSInteger w = rep.pixelsWide;
+  const NSInteger h = rep.pixelsHigh;
+  // The stored sample values (no color management: colorAtX:y: would
+  // convert from the PNG's color profile).
+  NSUInteger px[5] = {0, 0, 0, 0, 0};
+  const bool rgb = rep.samplesPerPixel >= 3 && rep.samplesPerPixel <= 5 && rep.bitsPerSample == 8;
+  if (rgb) [rep getPixel:px atX:w / 2 y:h / 2];
+  const bool tiff = [pb dataForType:NSPasteboardTypeTIFF] != nil;
+  char buf[96];
+  snprintf(buf, sizeof(buf), "png=%ldx%ld tiff=%d rgb=%d,%d,%d", static_cast<long>(w), static_cast<long>(h),
+           tiff ? 1 : 0, rgb ? static_cast<int>(px[0]) : -1, rgb ? static_cast<int>(px[1]) : -1,
+           rgb ? static_cast<int>(px[2]) : -1);
+  return buf;
 }
 
 std::string DescribeKeyFocusForTest(CefWindowHandle window) {

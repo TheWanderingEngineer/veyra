@@ -32,7 +32,16 @@
 // (right clicks, Veyra never activated): menu-page-* (Back, Forward,
 // Reload, View Page Source, Inspect), menu-link-* (the link items, and
 // "Open Link in New Tab" picked from the real NSMenu opens a background
-// tab), menu-video-shown (a video without a source still gets a menu).
+// tab), menu-video-shown (a video without a source still gets a menu),
+// then a playing MediaSource video (blob: source, like YouTube's, under a
+// click-through overlay): menu-mse-video-items (Loop, Show Controls,
+// Picture in Picture, no address items), Loop / Show Controls / Picture in
+// Picture picked from the real menu change the video (menu-video-loop,
+// -show-controls, -picture-in-picture) and are ticked in the next menu,
+// Picture in Picture picked again leaves it; an image's menu
+// (menu-image-items) and its Copy Image puts the image's pixels on the
+// pasteboard as PNG + TIFF (menu-image-copy-image, read back with
+// NSPasteboard; this replaces what the Mac's clipboard held).
 //
 // Values are read back through page JavaScript (DevTools Runtime.evaluate).
 // "MACINPUTTEST <check> PASS|FAIL" lines and "MACINPUTTEST RESULT PASS|FAIL"
@@ -47,15 +56,17 @@
 #include <fstream>
 #include <functional>
 #include <string>
+#include <vector>
 
 #include "app/core/basics_selftest.h"
+#include "app/core/devtools_call.h"
 #include "app/core/settings.h"
 #include "app/core/veyra_app.h"
 #include "app/platform/page_test.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_command_line.h"
-#include "include/cef_devtools_message_observer.h"
+#include "include/cef_image.h"
 #include "include/cef_parser.h"
 #include "include/wrapper/cef_closure_task.h"
 
@@ -70,6 +81,8 @@ struct MacInputState {
   std::string settings_hash;  // The section link the test clicks.
   size_t tabs_before = 0;
   int menus_before = 0;  // BasicsTest().menus_seen before a right click.
+  int wait_rounds = 0;
+  long pasteboard_count = 0;
 };
 
 MacInputState& State() {
@@ -83,66 +96,11 @@ void Check(const std::string& what, bool ok, const std::string& detail = {}) {
   if (!ok) State().ok = false;
 }
 
-class DevToolsCall : public CefDevToolsMessageObserver {
- public:
-  using Done = std::function<void(CefRefPtr<CefDictionaryValue> result)>;
-  static void Run(CefRefPtr<CefBrowser> browser, const std::string& method,
-                  CefRefPtr<CefDictionaryValue> params, Done done) {
-    if (!browser) {
-      if (done) done(nullptr);
-      return;
-    }
-    CefRefPtr<DevToolsCall> call = new DevToolsCall(std::move(done));
-    call->registration_ = browser->GetHost()->AddDevToolsMessageObserver(call);
-    call->id_ = browser->GetHost()->ExecuteDevToolsMethod(0, method, params);
-    if (call->id_ == 0) call->Finish(nullptr);
-  }
-  void OnDevToolsMethodResult(CefRefPtr<CefBrowser> browser, int message_id, bool success,
-                              const void* result, size_t result_size) override {
-    if (message_id != id_) return;
-    CefRefPtr<CefDictionaryValue> dict;
-    if (success && result && result_size > 0) {
-      CefRefPtr<CefValue> v = CefParseJSON(result, result_size, JSON_PARSER_RFC);
-      if (v && v->GetType() == VTYPE_DICTIONARY) dict = v->GetDictionary();
-    }
-    // Not from inside the observer call (the registration goes away).
-    CefPostTask(TID_UI, base::BindOnce(
-                            [](CefRefPtr<DevToolsCall> self, CefRefPtr<CefDictionaryValue> d) {
-                              self->Finish(d);
-                            },
-                            CefRefPtr<DevToolsCall>(this), dict));
-  }
-
- private:
-  explicit DevToolsCall(Done done) : done_(std::move(done)) {}
-  void Finish(CefRefPtr<CefDictionaryValue> result) {
-    registration_ = nullptr;
-    if (!done_) return;
-    Done done = std::move(done_);
-    done_ = nullptr;
-    done(result);
-  }
-  Done done_;
-  int id_ = 0;
-  CefRefPtr<CefRegistration> registration_;
-  IMPLEMENT_REFCOUNTING(DevToolsCall);
-};
-
 // Evaluates |js| in |browser| and passes the value on (null if none).
 void Eval(CefRefPtr<CefBrowser> browser, const std::string& js,
           std::function<void(CefRefPtr<CefValue>)> done) {
-  CefRefPtr<CefDictionaryValue> p = CefDictionaryValue::Create();
-  p->SetString("expression", js);
-  p->SetBool("returnByValue", true);
-  p->SetBool("awaitPromise", true);
-  DevToolsCall::Run(browser, "Runtime.evaluate", p, [done](CefRefPtr<CefDictionaryValue> r) {
-    CefRefPtr<CefValue> value;
-    if (r && r->GetType("result") == VTYPE_DICTIONARY) {
-      CefRefPtr<CefDictionaryValue> res = r->GetDictionary("result");
-      if (res->HasKey("value")) value = res->GetValue("value");
-    }
-    done(value);
-  });
+  devtools::Evaluate(browser, js, /*user_gesture=*/false,
+                     [done](CefRefPtr<CefValue> value, const std::string&) { done(value); });
 }
 
 std::string Str(CefRefPtr<CefValue> v) {
@@ -182,10 +140,39 @@ std::string AddressJs() {
   return "document.querySelector(" + JsString(kAddressSelector) + ")";
 }
 
+// The Copy Image fixture: kImageW x kImageH pixels of one color.
+constexpr int kImageW = 40;
+constexpr int kImageH = 30;
+constexpr char kImageRgb[] = "200,40,120";
+
+// Writes mac-menu.png next to the fixture page.
+void WriteFixtureImage(const std::string& dir) {
+  std::vector<uint8_t> pixels(static_cast<size_t>(kImageW) * kImageH * 4);
+  for (size_t i = 0; i < pixels.size(); i += 4) {
+    pixels[i] = 120;     // B
+    pixels[i + 1] = 40;  // G
+    pixels[i + 2] = 200;  // R
+    pixels[i + 3] = 255;
+  }
+  CefRefPtr<CefImage> image = CefImage::CreateImage();
+  int w = 0;
+  int h = 0;
+  CefRefPtr<CefBinaryValue> png;
+  if (image->AddBitmap(1.0f, kImageW, kImageH, CEF_COLOR_TYPE_BGRA_8888, CEF_ALPHA_TYPE_OPAQUE, pixels.data(),
+                       pixels.size())) {
+    png = image->GetAsPNG(1.0f, false, w, h);
+  }
+  if (!png || png->GetSize() == 0) return;
+  std::vector<char> bytes(png->GetSize());
+  png->GetData(bytes.data(), bytes.size(), 0);
+  std::ofstream(dir + "/mac-menu.png", std::ios::binary).write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+}
+
 std::string WriteFixture() {
   std::string dir =
       CefCommandLine::GetGlobalCommandLine()->GetSwitchValue(kUserDataDirSwitch).ToString();
   const std::string path = dir + "/mac-input.html";
+  WriteFixtureImage(dir);
   std::ofstream(path, std::ios::binary)
       << "<!doctype html><title>Mac input</title>"
          "<body style=\"margin:40px;font:16px sans-serif\">"
@@ -196,7 +183,31 @@ std::string WriteFixture() {
          "<p><a id=ext href=\"https://example.com/veyra-menu-test\" style=\"display:inline-block;padding:20px\">"
          "External link</a></p>"
          "<p><video id=vid width=320 height=120 muted style=\"background:#333\"></video></p>"
-         "<div id=blank style=\"height:200px\"></div>";
+         // A playing video streamed from a blob: source (MediaSource), like
+         // YouTube's: a canvas recorded to WebM, appended to a SourceBuffer.
+         // A transparent overlay that lets clicks through sits above it.
+         "<div style=\"position:relative;width:320px;height:180px\">"
+         "<video id=msevid width=320 height=180 muted playsinline style=\"background:#333;display:block\"></video>"
+         "<div style=\"position:absolute;inset:0;pointer-events:none\"></div></div>"
+         "<p><img id=img src=\"mac-menu.png\" width=80 height=60 alt=\"\"></p>"
+         "<div id=blank style=\"height:200px\"></div>"
+         "<script>(async()=>{try{"
+         "const c=document.createElement('canvas');c.width=160;c.height=90;const g=c.getContext('2d');let n=0;"
+         "const draw=()=>{g.fillStyle='hsl('+(n++*9%360)+' 70% 50%)';g.fillRect(0,0,160,90);};"
+         "draw();const timer=setInterval(draw,40);"
+         "const type=['video/webm;codecs=vp8','video/webm;codecs=vp9']"
+         ".find((t)=>MediaRecorder.isTypeSupported(t)&&MediaSource.isTypeSupported(t));"
+         "const rec=new MediaRecorder(c.captureStream(25),{mimeType:type});const parts=[];"
+         "rec.ondataavailable=(e)=>parts.push(e.data);const stopped=new Promise((r)=>rec.onstop=r);"
+         "rec.start();await new Promise((r)=>setTimeout(r,1500));rec.stop();await stopped;clearInterval(timer);"
+         "const bytes=await new Blob(parts).arrayBuffer();"
+         "const ms=new MediaSource();const v=document.getElementById('msevid');v.src=URL.createObjectURL(ms);"
+         "await new Promise((r)=>ms.addEventListener('sourceopen',r,{once:true}));"
+         "const sb=ms.addSourceBuffer(type);sb.mode='sequence';sb.appendBuffer(bytes);"
+         "await new Promise((r)=>sb.addEventListener('updateend',r,{once:true}));ms.endOfStream();"
+         "await v.play().catch(()=>{});"
+         "window.mseState='ready '+v.src+' duration='+v.duration+' readyState='+v.readyState;"
+         "}catch(e){window.mseState='failed '+e;}})();</script>";
   return "file://" + path;
 }
 
@@ -482,9 +493,102 @@ void VeyraWindow::RunMacInputTestStep(int step) {
               shown);
         return next(103, 10);
       }
-      // A video without a source (YouTube's are blob: streams): no
-      // address items, and still a menu.
+      // A video without a source: no address items, and still a menu.
       Check("menu-video-shown", handled && !shown.empty(), shown);
+      t.wait_rounds = 0;
+      return next(110, 10);
+    }
+    // The blob: (MediaSource) video: Loop, Show Controls and Picture in
+    // Picture picked from the real menu, each checked in the page and ticked
+    // in the next menu; then Copy Image.
+    case 110:
+      return Eval(tab_browser(), "window.mseState||''", [=, &t](CefRefPtr<CefValue> v) {
+        const std::string state = Str(v);
+        if (state.empty() && ++t.wait_rounds < 40) return next(110, 250);
+        LOG(WARNING) << kPrefix << " info mse " << state;
+        if (state.rfind("ready", 0) != 0) {
+          Check("menu-mse-video-ready", false, state.empty() ? "not ready" : state);
+          return next(120, 10);
+        }
+        BasicsTest().media_reports.clear();
+        platform::PickMenuItemForTest("Loop");
+        click(false, "#msevid", "menu-mse-video-right-click", 111, 1500, true);
+      });
+    case 111:
+    case 112:
+    case 113:
+    case 114: {
+      const BasicsTestHooks& hooks = BasicsTest();
+      const std::string shown = platform::TakeShownMenusForTest();
+      std::string model = hooks.last_menu;
+      for (char& c : model) c = c == '\n' ? ';' : c;
+      LOG(WARNING) << kPrefix << " info menu-mse-" << step << " model=" << model;
+      LOG(WARNING) << kPrefix << " info menu-mse-" << step << " shown=" << shown;
+      const std::string report = hooks.media_reports.empty() ? std::string() : hooks.media_reports.back();
+      LOG(WARNING) << kPrefix << " info menu-mse-" << step << " report=" << report;
+      auto has = [&shown](const char* label) { return shown.find(label) != std::string::npos; };
+      auto ticked = [&model](const char* item) { return model.find(std::string(item) + "| checked") != std::string::npos; };
+      const std::string id_js = "document.getElementById('msevid')";
+      if (step == 111) {
+        Check("menu-mse-video-items",
+              has("Loop") && has("Show Controls") && has("Picture in Picture") && has("Inspect") &&
+                  !has("Copy Video Address") && !has("Open Video in New Tab") && !has("Back") && !ticked("Loop"),
+              shown);
+        return Eval(tab_browser(), id_js + ".loop", [=](CefRefPtr<CefValue> v) {
+          Check("menu-video-loop", Json(v) == "true", "loop=" + Json(v) + " report=" + report);
+          platform::PickMenuItemForTest("Show Controls");
+          click(false, "#msevid", "menu-mse-video-right-click-2", 112, 1500, true);
+        });
+      }
+      if (step == 112) {
+        Check("menu-video-loop-ticked", ticked("Loop") && !ticked("Show Controls"), model);
+        return Eval(tab_browser(), id_js + ".controls", [=](CefRefPtr<CefValue> v) {
+          Check("menu-video-show-controls", Json(v) == "true", "controls=" + Json(v) + " report=" + report);
+          platform::PickMenuItemForTest("Picture in Picture");
+          click(false, "#msevid", "menu-mse-video-right-click-3", 113, 3000, true);
+        });
+      }
+      if (step == 113) {
+        Check("menu-video-controls-ticked", ticked("Show Controls") && !ticked("Picture in Picture"), model);
+        return Eval(tab_browser(), "(document.pictureInPictureElement||{}).id||''", [=](CefRefPtr<CefValue> v) {
+          Check("menu-video-picture-in-picture", Str(v) == "msevid", "element=" + Json(v) + " report=" + report);
+          // Picked again (ticked now): leaves Picture in Picture.
+          platform::PickMenuItemForTest("Picture in Picture");
+          click(false, "#msevid", "menu-mse-video-right-click-4", 114, 3000, true);
+        });
+      }
+      const bool pip_ticked = ticked("Picture in Picture");
+      return Eval(tab_browser(), "(document.pictureInPictureElement||{}).id||''", [=](CefRefPtr<CefValue> v) {
+        Check("menu-video-picture-in-picture-exit", pip_ticked && Str(v).empty(),
+              "element=" + Json(v) + " report=" + report + " model=" + model);
+        // Never leave a Picture in Picture window behind.
+        Eval(tab_browser(), "document.pictureInPictureElement?document.exitPictureInPicture().then(()=>1):0",
+             [=](CefRefPtr<CefValue>) { next(120, 500); });
+      });
+    }
+    case 120:
+      // Copy Image from the real menu; the pasteboard is read back only
+      // when Veyra wrote it (its change count moved).
+      t.pasteboard_count = platform::PasteboardChangeCountForTest();
+      BasicsTest().media_reports.clear();
+      platform::PickMenuItemForTest("Copy Image");
+      return click(false, "#img", "menu-image-right-click", 121, 2500, true);
+    case 121: {
+      const std::string shown = platform::TakeShownMenusForTest();
+      LOG(WARNING) << kPrefix << " info menu-image shown=" << shown;
+      auto has = [&shown](const char* label) { return shown.find(label) != std::string::npos; };
+      Check("menu-image-items",
+            has("Open Image in New Tab") && has("Save Image As") && has("Copy Image|") &&
+                has("Copy Image Address") && !has("Back"),
+            shown);
+      const std::vector<std::string>& reports = BasicsTest().media_reports;
+      const bool wrote = platform::PasteboardChangeCountForTest() != t.pasteboard_count;
+      const std::string image = wrote ? platform::DescribePasteboardImageForTest() : std::string("unchanged");
+      const std::string want = "png=" + std::to_string(kImageW) + "x" + std::to_string(kImageH) +
+                               " tiff=1 rgb=" + kImageRgb;
+      Check("menu-image-copy-image",
+            !reports.empty() && reports.back() == "copy-image=ok" && image == want,
+            "pasteboard=" + image + " want=" + want + " report=" + (reports.empty() ? "" : reports.back()));
       platform::WatchMenusForTest(false);
       BasicsTest().active = false;
       return finish();

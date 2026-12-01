@@ -24,11 +24,13 @@
 // UI-032
 
 #include <chrono>
+#include <functional>
 #include <string>
 #include <vector>
 
 #include "app/core/alloy_menu.h"
 #include "app/core/internal_pages.h"
+#include "app/core/media_commands.h"
 #include "app/core/page_basics.h"
 #include "app/core/profile_hub.h"
 #include "app/core/url_input.h"
@@ -165,6 +167,11 @@ void FillMenu(CefRefPtr<CefMenuModel> model, const std::vector<alloy_menu::Item>
       case Kind::kSubMenu:
         if (CefRefPtr<CefMenuModel> sub = model->AddSubMenu(item.id, item.label)) FillMenu(sub, item.items);
         break;
+      case Kind::kCheck:
+        model->AddCheckItem(item.id, item.label);
+        model->SetCheckedAt(model->GetCount() - 1, item.checked);
+        if (!item.enabled) model->SetEnabledAt(model->GetCount() - 1, false);
+        break;
       default:
         model->AddItem(item.id, item.label);
         if (!item.enabled) model->SetEnabledAt(model->GetCount() - 1, false);
@@ -279,6 +286,9 @@ void VeyraWindow::OnBeforeContextMenu(CefRefPtr<CefBrowser> browser,
     alloy.link_url = input.has_link ? link : std::string();
     alloy.media = MediaOf(params);
     alloy.media_url = params->GetSourceUrl().ToString();
+    alloy.media_state = media_commands::StateOf(params->GetMediaStateFlags());
+    alloy.image_copyable = alloy.media == alloy_menu::Media::kImage && params->HasImageContents() &&
+                           alloy_menu::IsCopyableImageUrl(alloy.media_url);
     alloy.can_go_back = browser->CanGoBack();
     alloy.can_go_forward = browser->CanGoForward();
     // CEF sets the frame flag for the main frame too in Alloy-style tabs.
@@ -418,6 +428,29 @@ bool VeyraWindow::OnContextMenuCommand(CefRefPtr<CefBrowser> browser,
     case alloy_menu::kCopyMediaAddress: {
       const std::string& url = command_id == alloy_menu::kCopyLinkAddress ? link_url : media_url;
       if (!url.empty()) vault::clipboard::WriteText(url);
+      break;
+    }
+    // Chrome's media player items and Copy Image (media_commands.h).
+    case alloy_menu::kMediaLoop:
+    case alloy_menu::kMediaShowControls:
+    case alloy_menu::kMediaPictureInPicture: {
+      std::function<void(const std::string&)> done;
+#if VEYRA_TEST_HOOKS
+      done = [](const std::string& report) {
+        if (BasicsTest().active) BasicsTest().media_reports.push_back(report);
+      };
+#endif
+      media_commands::Run(browser, frame, params, command_id, done);
+      break;
+    }
+    case alloy_menu::kCopyImage: {
+      std::function<void(bool)> done;
+#if VEYRA_TEST_HOOKS
+      done = [](bool ok) {
+        if (BasicsTest().active) BasicsTest().media_reports.push_back(ok ? "copy-image=ok" : "copy-image=failed");
+      };
+#endif
+      media_commands::CopyImage(browser, media_url, done);
       break;
     }
     case alloy_menu::kInspect:

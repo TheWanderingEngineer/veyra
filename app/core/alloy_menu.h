@@ -17,6 +17,14 @@
 // own MENU_ID_* commands, which CEF runs itself (back, forward, reload,
 // print, copy).
 //
+// Media (2026-12-01), as Chrome: a video gets Loop, Show Controls and
+// Picture in Picture (each only when the element supports it, ticked when
+// on), then Open / Save / Copy Video Address when its source can be opened
+// (so a blob: video such as YouTube's gets the first three); audio gets
+// Loop (and Show Controls if supported), then its address items; an image
+// gets Open Image in New Tab, Save Image As..., Copy Image and Copy Image
+// Address. The player items and Copy Image run in media_commands.h.
+//
 // Unit tested in tests/unit/alloy_menu_test.cc.
 //
 // Covers: CTX-001 (macOS), PRF-005, INC-001, UI-032, KNOWN_GAPS #14
@@ -42,6 +50,12 @@ enum Command : int {
   kSaveMediaAs = 26606,
   kCopyMediaAddress = 26607,
   kInspect = 26608,
+  // The media player's own items (Chrome's Loop, Show Controls, Picture in
+  // Picture), run in the page (MediaScript), and Copy Image.
+  kMediaLoop = 26609,
+  kMediaShowControls = 26610,
+  kMediaPictureInPicture = 26611,
+  kCopyImage = 26612,
 };
 
 // CEF's own commands used here (cef_menu_id_t; CEF runs them).
@@ -53,6 +67,20 @@ inline constexpr int kCefPrint = 131;
 
 enum class Media { kNone, kImage, kVideo, kAudio };
 
+// What the video / audio element under the pointer supports and its state
+// (CefContextMenuParams::GetMediaStateFlags, CM_MEDIAFLAG_*). Chromium sets
+// can_toggle_controls for videos with a video track only (never for audio:
+// a hidden audio player could not be brought back).
+struct MediaState {
+  bool in_error = false;
+  bool can_loop = false;
+  bool loop = false;
+  bool can_toggle_controls = false;
+  bool controls = false;
+  bool can_picture_in_picture = false;
+  bool picture_in_picture = false;
+};
+
 struct Input {
   bool editable = false;          // A text field: CEF's edit menu stays.
   std::string selection;          // Selected text (empty: none).
@@ -60,6 +88,10 @@ struct Input {
   std::string link_url;           // Empty: not on a link.
   Media media = Media::kNone;
   std::string media_url;          // The image / video / audio source.
+  MediaState media_state;         // Videos and audio.
+  // An image whose pixels Veyra can fetch for "Copy Image" (it has contents
+  // and an http(s), file, data: or blob: source; IsCopyableImageUrl).
+  bool image_copyable = false;
   bool can_go_back = false;
   bool can_go_forward = false;
   bool in_frame = false;          // Inside a subframe.
@@ -72,16 +104,43 @@ struct Input {
 };
 
 struct Item {
-  enum class Kind { kCommand, kSeparator, kSubMenu };
+  enum class Kind { kCommand, kSeparator, kSubMenu, kCheck };
   Kind kind = Kind::kCommand;
   int id = 0;
   std::string label;  // "&" marks a mnemonic, "&&" is a literal "&".
   bool enabled = true;
+  bool checked = false;     // kCheck.
   std::vector<Item> items;  // kSubMenu.
 };
 
 // Veyra's menu for |input|. False: keep CEF's own menu (text fields).
 // Never a leading, trailing or doubled separator.
 bool Build(const Input& input, std::vector<Item>* out);
+
+// A source "Copy Image" can fetch (CefBrowserHost::DownloadImage): http(s),
+// file, data:image/... and blob:.
+bool IsCopyableImageUrl(const std::string& url);
+
+// What a media command does, from the item's checked state: Loop and Show
+// Controls set the attribute to |on|, Picture in Picture enters (|on|) or
+// leaves it. Setting, not toggling, so running it twice does no harm.
+struct MediaAction {
+  int command = 0;  // kMediaLoop, kMediaShowControls, kMediaPictureInPicture.
+  bool on = false;
+};
+MediaAction MediaActionFor(int command, const MediaState& state);
+
+// JavaScript (an expression) that runs |action| on the <video> / <audio>
+// element at (css_x, css_y) in CSS pixels of the top document's viewport:
+// the topmost media element among all elements at that point (an overlay
+// above the video, as on YouTube, does not hide it), through open shadow
+// roots and same-origin frames. When none is there: the element playing
+// |source_url|, else the largest playing video (a video for Picture in
+// Picture). Pass NaN coordinates to skip the point (a script run inside a
+// cross-origin subframe). The value is a short report: "loop=true",
+// "controls=false", "pip=enter", "pip=exit", "pip-failed:<error>",
+// "none" (no element) or "frame" (the point is in a frame the top document
+// cannot reach).
+std::string MediaScript(const MediaAction& action, double css_x, double css_y, const std::string& source_url);
 
 }  // namespace veyra::alloy_menu

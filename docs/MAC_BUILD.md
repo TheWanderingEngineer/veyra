@@ -189,10 +189,16 @@ open -n out/mac-arm64-dev/app/Release/Veyra.app --args \
   now builds the menu for Alloy-style browsers (`app/core/alloy_menu.h`): links (Open Link in New Tab / New Window /
   Private Window / Profile, Save Link As, Copy Link Address), images and videos with an http(s) source, selected text
   (Copy, Search), the page (Back, Forward, Reload, Print, View Page Source) and Inspect. `--veyra-mac-input-test=menu`
-  (`MODE=menu tests/window/mac_input_e2e_mac.sh`, ~15 s, opened in the background, never activated) posts right
+  (`MODE=menu tests/window/mac_input_e2e_mac.sh`, ~30 s, opened in the background, never activated) posts right
   clicks to the window and records both the model and the NSMenu AppKit really showed; before the fix the page menu
   had no Reload and the link menu no link items, after it all checks pass, including "Open Link in New Tab" picked
   from the real menu.
+- Media items in that menu (2026-12-01): videos get Chrome's Loop / Show Controls / Picture in Picture (from
+  `CefContextMenuParams::GetMediaStateFlags`, also on blob: videos like YouTube's), audio gets Loop, images get Copy
+  Image. CEF has no media-player API, so `app/core/media_commands.h` runs a small script on the element at the click
+  point through DevTools `Runtime.evaluate` with `userGesture` (Picture in Picture needs one), and Copy Image fetches
+  the image with `CefBrowserHost::DownloadImage` and writes PNG + TIFF to NSPasteboard. The menu e2e picks each item
+  from the real NSMenu on a MediaSource video and an image.
 - Graphics (2026-11-29): Veyra's `--disable-features=SkiaGraphite` (a Windows start-up optimisation) left macOS with
   no hardware GPU at all: Chromium 158 has no Ganesh path on the Mac, so the browser never started a hardware GPU
   process (chrome://gpu: `gl=disabled`, "GPU access is disabled due to frequent crashes", WebGL off, software

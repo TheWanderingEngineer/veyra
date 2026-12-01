@@ -22,8 +22,8 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
 6. **Renderer crash from Nov 22–24**: 11 old dumps in the owner's Crashpad folder are renderer access violations at one
    instruction offset (from an older build, could not be symbolized). Watch for new ones; investigate if it recurs.
 
-7. **Small follow-ups from round 15** (2026-11-29): the Mac (Alloy) menu lacks Loop / Show controls / Picture in
-   picture / Copy image / copy video frame; Mac 1080p is AV1 in software (YouTube's choice, as in Chrome). (Windows
+7. **Small follow-ups from round 15** (2026-11-29): the Mac (Alloy) menu lacks copy video frame (Loop, Show controls,
+   Picture in picture and Copy image added 2026-12-01); Mac 1080p is AV1 in software (YouTube's choice, as in Chrome). (Windows
    YouTube 1440p60/4K60 measured 2026-12-01: 3/1199 and 0/1200 dropped, like Chrome: PERF_REFERENCE.)
 
 ## Veyra Vault next steps
