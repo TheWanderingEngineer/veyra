@@ -233,7 +233,7 @@
     background: var(--bg);
     box-shadow: inset calc(-1 * var(--border-w)) 0 0 var(--border);
     container-type: inline-size;
-    animation: enter var(--motion-standard, 160ms) var(--ease-standard, ease) both;
+    animation: enter var(--motion-emphasis) var(--ease-glide) both;
   }
   .sheet:focus-visible {
     outline: none;
@@ -241,7 +241,7 @@
   @keyframes enter {
     from {
       opacity: 0;
-      transform: translateX(-8px);
+      transform: translateX(-10px);
     }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -253,8 +253,8 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    min-height: 28px;
-    padding-left: var(--space-1);
+    min-height: 32px;
+    padding-left: 6px;
   }
   .hglyph,
   .pglyph svg,
@@ -276,8 +276,9 @@
     min-width: 0;
     margin: 0;
     overflow: hidden;
-    font-size: var(--text-md);
+    font-size: var(--text-base);
     font-weight: var(--weight-semibold);
+    letter-spacing: -0.005em;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -285,27 +286,42 @@
     display: grid;
     place-items: center;
     flex: none;
-    width: 26px;
-    height: 26px;
+    width: 28px;
+    height: 28px;
     border-radius: var(--radius-md);
     color: var(--text-secondary);
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      color var(--motion-micro) var(--ease-standard),
+      scale var(--motion-standard) var(--ease-spring);
   }
   .icon-btn:hover {
     background: var(--surface-hover);
     color: var(--text-primary);
+  }
+  .icon-btn:active {
+    background: var(--surface-pressed);
+    scale: 0.92;
   }
   .search {
     display: flex;
     align-items: center;
     gap: var(--space-2);
     height: 30px;
-    padding: 0 var(--space-2);
+    padding: 0 10px;
     border-radius: var(--radius-md);
     background: var(--surface-hover);
+    box-shadow: inset 0 0 0 var(--border-w) var(--border);
     color: var(--text-secondary);
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      box-shadow var(--motion-micro) var(--ease-standard);
   }
   .search:focus-within {
-    box-shadow: 0 0 0 var(--focus-w) var(--focus-ring);
+    background: var(--surface);
+    box-shadow:
+      inset 0 0 0 1.5px var(--focus-ring),
+      0 0 0 3px color-mix(in oklab, var(--focus-ring) 24%, transparent);
   }
   input[type='search'] {
     flex: 1;
@@ -354,10 +370,16 @@
     padding: var(--space-1) var(--space-2);
     border-radius: var(--radius-md);
     text-align: left;
+    transition: background-color var(--motion-micro) var(--ease-standard);
   }
   .dhead-btn:hover,
   .dhead-btn:focus-visible {
     background: var(--surface-hover);
+    transition-duration: var(--motion-instant);
+  }
+  .dhead-btn:focus-visible {
+    outline: none;
+    box-shadow: inset 0 0 0 var(--focus-w) var(--focus-ring);
   }
   .pglyph {
     display: grid;
@@ -366,7 +388,8 @@
     width: 30px;
     height: 30px;
     border-radius: var(--radius-full);
-    background: var(--surface-hover);
+    background: color-mix(in oklab, var(--text-primary) 5%, transparent);
+    box-shadow: inset 0 0 0 var(--border-w) var(--border);
     color: var(--text-secondary);
   }
   .dwords {
@@ -394,7 +417,7 @@
   .chev {
     flex: none;
     color: var(--text-secondary);
-    transition: transform var(--motion-micro, 120ms) var(--ease-standard, ease);
+    transition: transform var(--motion-standard) var(--ease-spring);
   }
   .chev.open {
     transform: rotate(90deg);
@@ -406,6 +429,7 @@
     border-radius: var(--radius-md);
     color: var(--accent);
     font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
     white-space: nowrap;
   }
   .link.small {
@@ -413,7 +437,7 @@
     font-size: var(--text-xs);
   }
   .link:hover {
-    background: var(--surface-hover);
+    background: var(--accent-soft);
   }
   .caption {
     margin: var(--space-2) var(--space-2) 2px;
@@ -466,13 +490,22 @@
     border-radius: var(--radius-md);
     color: var(--text-primary);
     text-align: left;
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      scale var(--motion-standard) var(--ease-spring);
   }
   .row:hover,
   .row:focus-visible {
     background: var(--surface-hover);
+    transition-duration: var(--motion-instant), var(--motion-standard);
+  }
+  .row:active {
+    background: var(--surface-pressed);
+    scale: 0.985;
   }
   .row:focus-visible {
-    outline-offset: -2px;
+    outline: none;
+    box-shadow: inset 0 0 0 var(--focus-w) var(--focus-ring);
   }
   .fav {
     display: grid;

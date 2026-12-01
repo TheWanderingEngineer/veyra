@@ -80,34 +80,51 @@
 </script>
 
 <div class="pop" role="dialog" aria-labelledby="shields-host" tabindex="-1" bind:this={panel}>
-  <h2 id="shields-host" title={data.host}>{data.host}</h2>
-  <label class="line">
-    <span>Shields for this site</span>
-    <Switch small checked={data.siteEnabled} disabled={busy} onchange={(e) => toggle(e.currentTarget)} />
-  </label>
-  <p class="count" aria-live="polite">
-    {#if data.level === 'off'}
-      {data.siteEnabled ? 'Shields are off (global setting)' : 'Shields are off for this site'}
-    {:else}
-      <strong>{data.blocked}</strong> blocked on this page
-    {/if}
-  </p>
-  <div class="line">
-    <span id="shields-level">Level</span>
-    <Select small labelledby="shields-level" value={data.siteLevel} options={levels} disabled={busy || !data.siteEnabled} onchange={setLevel} />
+  <div class="head">
+    <span class="badge" class:off={data.level === 'off'} aria-hidden="true">
+      <svg width="18" height="18" viewBox="0 0 20 20"><path d="M10 2.8l6 2.4v4.3c0 3.7-2.6 6.5-6 7.7c-3.4-1.2-6-4-6-7.7V5.2z" />{#if data.level === 'off'}<path d="M4 16L16 4" />{/if}</svg>
+    </span>
+    <div class="titles">
+      <h2 id="shields-host" title={data.host}>{data.host}</h2>
+      <p class="count" aria-live="polite">
+        {#if data.level === 'off'}
+          {data.siteEnabled ? 'Shields are off (global setting)' : 'Shields are off for this site'}
+        {:else}
+          <strong>{data.blocked}</strong> blocked on this page
+        {/if}
+      </p>
+    </div>
+  </div>
+  <div class="rows">
+    <label class="line">
+      <span>Shields for this site</span>
+      <Switch small checked={data.siteEnabled} disabled={busy} onchange={(e) => toggle(e.currentTarget)} />
+    </label>
+    <div class="line">
+      <span id="shields-level">Level</span>
+      <Select small labelledby="shields-level" value={data.siteLevel} options={levels} disabled={busy || !data.siteEnabled} onchange={setLevel} />
+    </div>
   </div>
   {#if needsReload}
-    <button type="button" class="link" onclick={reload}>Reload the page to apply</button>
+    <button type="button" class="reload" onclick={reload}>
+      <svg class="icon" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66L20 8.5" /><path d="M20 3.5v5h-5" /></svg>
+      Reload the page to apply
+    </button>
   {/if}
   {#if data.private}<p class="note">Private window: changes are not saved.</p>{/if}
   {#if message}<p class="note warn" role="alert">{message}</p>{/if}
   {#if data.siteEnabled}
     <button type="button" class="broken" disabled={busy} onclick={broken}>Site broken? Turn Shields off for this site</button>
   {/if}
-  <button type="button" class="link" onclick={settings}>Shields settings</button>
+  <button type="button" class="link" onclick={settings}>
+    <span>Shields settings</span>
+    <svg class="icon" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+  </button>
 </div>
 
 <style>
+  /* A raised sheet under the navigation row, growing from the Shields button: a header (shield badge, site, what
+     was blocked), the two settings as rows, then the escape hatch and a quiet link to the settings. */
   .pop {
     position: absolute;
     z-index: 10;
@@ -121,64 +138,147 @@
     gap: var(--space-2);
     max-width: 320px;
     margin-left: auto;
-    padding: var(--space-3);
-    border: var(--border-w) solid var(--border-strong);
+    padding: var(--space-3) var(--space-3) var(--space-1);
+    border: var(--border-w) solid var(--border);
     border-radius: var(--radius-lg);
-    background: var(--surface);
-    box-shadow: var(--shadow-popover);
+    background: var(--surface-raised);
+    box-shadow: var(--rim), var(--shadow-popover);
+    transform-origin: calc(100% - 124px) 0;
   }
   .pop:focus-visible {
     outline: none; /* The panel itself takes focus on open; its controls show the ring. */
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    padding-bottom: var(--space-1);
+  }
+  .badge {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius-full);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .badge.off {
+    background: var(--surface-pressed);
+    color: var(--text-secondary);
+  }
+  .badge svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .titles {
+    display: grid;
+    gap: 1px;
+    min-width: 0;
   }
   h2 {
     margin: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: var(--text-md);
+    font-size: var(--text-base);
     font-weight: var(--weight-semibold);
+    letter-spacing: -0.005em;
+  }
+  .count,
+  .note {
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
+  }
+  .count strong {
+    color: var(--text-primary);
+    font-weight: var(--weight-semibold);
+    font-variant-numeric: tabular-nums;
+  }
+  /* The settings: rows on a quiet well, like a settings card. */
+  .rows {
+    display: grid;
+    padding: 2px 10px;
+    border-radius: var(--radius-md);
+    background: light-dark(rgb(19 18 26 / 0.03), rgb(247 247 250 / 0.04));
+    box-shadow: inset 0 0 0 var(--border-w) var(--border);
   }
   .line {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
+    min-height: 36px;
     font-size: var(--text-sm);
   }
-  .count,
-  .note {
-    margin: 0;
-    color: var(--text-secondary);
-    font-size: var(--text-sm);
-  }
-  .count strong {
-    color: var(--text-primary);
-    font-weight: var(--weight-semibold);
+  .line + .line {
+    border-top: var(--border-w) solid var(--border);
   }
   .note {
-    font-size: var(--text-xs);
+    padding: 0 2px;
   }
   .warn {
-    color: var(--warning);
+    color: var(--danger);
   }
   button {
-    min-height: 26px;
-    padding: var(--space-1) var(--space-2);
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 30px;
+    padding: var(--space-1) 10px;
     overflow-wrap: anywhere;
     border-radius: var(--radius-md);
     font-size: var(--text-sm);
     text-align: left;
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      scale var(--motion-standard) var(--ease-spring);
   }
   button:hover:not(:disabled) {
+    background: var(--surface-hover);
+    transition-duration: var(--motion-instant), var(--motion-standard);
+  }
+  button:active:not(:disabled) {
     background: var(--surface-pressed);
+    scale: 0.98;
+  }
+  .reload {
+    color: var(--accent);
+    font-weight: var(--weight-medium);
   }
   .broken {
+    justify-content: center;
     border: var(--border-w) solid var(--border-strong);
+    background: var(--surface-raised);
+    box-shadow: 0 1px 2px light-dark(rgb(19 18 26 / 0.05), rgb(0 0 0 / 0.25));
+    text-align: center;
   }
   .broken:disabled {
     color: var(--text-disabled);
   }
+  /* The footer link: a full-width quiet row with a chevron, separated by a hairline. */
   .link {
-    color: var(--accent);
+    margin: 0 calc(-1 * var(--space-2));
+    color: var(--text-secondary);
+  }
+  .link span {
+    flex: 1;
+  }
+  .link .icon {
+    color: var(--text-tertiary);
+  }
+  .link:hover {
+    color: var(--text-primary);
+  }
+  @media (forced-colors: active) {
+    .rows {
+      border: 1px solid CanvasText;
+    }
   }
 </style>

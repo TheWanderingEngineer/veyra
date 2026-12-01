@@ -67,27 +67,35 @@
 </script>
 
 <div class="pop" role="dialog" aria-label="Recent downloads" tabindex="-1" bind:this={panel}>
+  <div class="head" aria-hidden="true">Downloads</div>
   <ul>
     {#each items as d (d.id)}
       {@const f = fraction(d)}
-      <li>
-        <span class="name" title={d.fileName}>{d.fileName}</span>
-        {#if d.state === 'in_progress' || d.state === 'paused'}
-          <span class="bar"><span style:width={f === null ? '100%' : `${f * 100}%`} class:unknown={f === null}></span></span>
-        {/if}
-        <span class="status">{statusText(d)}</span>
-        {#if confirming === d.id}
-          <span class="warn">{d.danger === 'dangerous' ? 'This file can run programs.' : 'This archive may contain programs.'} Open only if you trust it.</span>
-          <span class="row">
-            <button type="button" onclick={() => (confirming = null)}>Cancel</button>
-            <button type="button" class="primary" onclick={() => open(d)}>Open anyway</button>
-          </span>
-        {:else if done(d)}
-          <span class="row">
-            <button type="button" onclick={() => open(d)}>Open</button>
-            <button type="button" onclick={() => act('downloads.showInFolder', d)}>Show in folder</button>
-          </span>
-        {/if}
+      {@const running = d.state === 'in_progress' || d.state === 'paused'}
+      <li class:running>
+        <span class="file" aria-hidden="true">
+          <svg class="icon" width="16" height="16" viewBox="0 0 24 24"><path d="M7 3.5h6.5L18 8v11.5a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1z" /><path d="M13.5 3.5V8H18" /></svg>
+          <span class="ext">{(d.fileName.match(/\.([a-z0-9]{1,4})$/i)?.[1] ?? '').toUpperCase()}</span>
+        </span>
+        <span class="body">
+          <span class="name" title={d.fileName}>{d.fileName}</span>
+          {#if running}
+            <span class="bar"><span style:width={f === null ? '100%' : `${f * 100}%`} class:unknown={f === null}></span></span>
+          {/if}
+          <span class="status">{statusText(d)}</span>
+          {#if confirming === d.id}
+            <span class="warn">{d.danger === 'dangerous' ? 'This file can run programs.' : 'This archive may contain programs.'} Open only if you trust it.</span>
+            <span class="row">
+              <button type="button" onclick={() => (confirming = null)}>Cancel</button>
+              <button type="button" class="primary" onclick={() => open(d)}>Open anyway</button>
+            </span>
+          {:else if done(d)}
+            <span class="row">
+              <button type="button" onclick={() => open(d)}>Open</button>
+              <button type="button" onclick={() => act('downloads.showInFolder', d)}>Show in folder</button>
+            </span>
+          {/if}
+        </span>
       </li>
     {:else}
       <!-- UI-009: the last recent download was removed meanwhile; the panel says so instead of being blank. -->
@@ -95,10 +103,15 @@
     {/each}
   </ul>
   {#if message}<p class="msg" role="alert">{message}</p>{/if}
-  <button type="button" class="all" onclick={all}>All downloads</button>
+  <button type="button" class="all" onclick={all}>
+    <span>All downloads</span>
+    <svg class="icon" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+  </button>
 </div>
 
 <style>
+  /* A raised sheet under the navigation row, growing from the downloads button: rows like tab rows (a file tile,
+     the name, a progress line, the status), Open / Show in folder as small keys, a quiet link to the full list. */
   .pop {
     position: absolute;
     z-index: 10;
@@ -107,37 +120,86 @@
     left: var(--space-2);
     max-width: 320px;
     margin-left: auto;
-    padding: var(--space-2);
-    border: var(--border-w) solid var(--border-strong);
+    padding: var(--space-1);
+    border: var(--border-w) solid var(--border);
     border-radius: var(--radius-lg);
-    background: var(--surface);
-    box-shadow: var(--shadow-popover);
+    background: var(--surface-raised);
+    box-shadow: var(--rim), var(--shadow-popover);
+    transform-origin: calc(100% - 92px) 0;
   }
   .pop:focus-visible {
     outline: none; /* The panel itself takes focus on open; its buttons show the ring. */
   }
-  ul,
-  li {
-    grid-template-columns: minmax(0, 1fr); /* Long file names ellipsize instead of widening the panel. */
+  .head {
+    margin: 0;
+    padding: 8px 10px 4px;
+    font-size: var(--text-base);
+    font-weight: var(--weight-semibold);
+    letter-spacing: -0.005em;
   }
   ul {
     display: grid;
-    gap: var(--space-1);
+    grid-template-columns: minmax(0, 1fr); /* Long file names ellipsize instead of widening the panel. */
+    gap: 2px;
     margin: 0;
     padding: 0;
     list-style: none;
   }
   .none {
+    padding: var(--space-3) 10px;
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+  }
+  li:not(.none) {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    min-width: 0;
+    padding: 6px var(--space-2);
+    border-radius: var(--radius-md);
+    transition: background-color var(--motion-micro) var(--ease-standard);
+  }
+  li:not(.none):hover {
+    background: var(--surface-hover);
+    transition-duration: var(--motion-instant);
+  }
+  .file {
+    position: relative;
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius-md);
+    background: light-dark(rgb(19 18 26 / 0.05), rgb(247 247 250 / 0.07));
+    box-shadow: inset 0 0 0 var(--border-w) var(--border);
     color: var(--text-secondary);
   }
-  li {
-    display: grid;
-    gap: 2px;
-    padding: var(--space-1) var(--space-2);
-    border-radius: var(--radius-md);
+  .running .file {
+    color: var(--accent);
   }
-  li:hover {
-    background: var(--surface-hover);
+  .ext {
+    position: absolute;
+    bottom: 3px;
+    max-width: 28px;
+    overflow: hidden;
+    font-size: 7px;
+    font-weight: var(--weight-semibold);
+    letter-spacing: 0.02em;
+    line-height: 1;
+  }
+  .ext:empty {
+    display: none;
+  }
+  .file:has(.ext:not(:empty)) .icon {
+    translate: 0 -3px;
+  }
+  .body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    flex: 1;
+    gap: 2px;
+    min-width: 0;
   }
   .name {
     overflow: hidden;
@@ -149,20 +211,23 @@
   .msg {
     color: var(--text-secondary);
     font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
   }
   .warn {
     color: var(--warning);
     font-size: var(--text-xs);
   }
   .bar {
-    height: 3px;
+    height: 4px;
+    margin: 3px 0 2px;
     border-radius: var(--radius-full);
-    background: var(--skeleton);
+    background: light-dark(rgb(19 18 26 / 0.08), rgb(247 247 250 / 0.1));
     overflow: hidden;
   }
   .bar span {
     display: block;
     height: 100%;
+    border-radius: inherit;
     background: var(--accent);
   }
   .bar .unknown {
@@ -170,28 +235,64 @@
   }
   .row {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--space-1);
+    margin-top: 4px;
   }
   button {
     height: 24px;
     padding: 0 var(--space-2);
-    border-radius: var(--radius-md);
-    font-size: var(--text-sm);
+    border: var(--border-w) solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface-raised);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      scale var(--motion-standard) var(--ease-spring);
   }
   button:hover {
-    background: var(--surface-pressed);
+    background: color-mix(in oklab, var(--surface-raised), var(--text-primary) 6%);
+    transition-duration: var(--motion-instant), var(--motion-standard);
+  }
+  button:active {
+    scale: 0.96;
   }
   .primary {
+    border-color: transparent;
     background: var(--accent);
     color: var(--accent-text);
   }
+  .primary:hover {
+    background: var(--accent);
+    filter: brightness(1.08);
+  }
   .all {
+    display: flex;
+    align-items: center;
     width: 100%;
-    margin-top: var(--space-1);
-    color: var(--accent);
+    height: 30px;
+    margin-top: 2px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: var(--radius-md);
+    background: none;
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-regular);
+  }
+  .all span {
+    flex: 1;
     text-align: left;
   }
+  .all .icon {
+    color: var(--text-tertiary);
+  }
+  .all:hover {
+    background: var(--surface-hover);
+    color: var(--text-primary);
+  }
   .msg {
-    margin: var(--space-1) var(--space-2);
+    margin: var(--space-1) 10px;
   }
 </style>

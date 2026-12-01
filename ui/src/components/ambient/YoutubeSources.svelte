@@ -183,7 +183,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-2);
-    padding-top: var(--space-2);
+    padding-top: var(--space-3);
     border-top: var(--border-w) solid var(--border);
   }
   .bar {
@@ -207,10 +207,13 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    height: 22px;
-    padding: 0 6px;
+    height: 24px;
+    padding: 0 var(--space-2);
     border-radius: var(--radius-md);
     font-size: var(--text-xs);
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      color var(--motion-micro) var(--ease-standard);
   }
   .add:hover,
   .links button:hover,
@@ -228,13 +231,16 @@
   li {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 2px;
-    padding: 4px;
+    gap: var(--space-1);
+    padding: var(--space-1);
     border-radius: var(--radius-md);
     transition: background-color var(--motion-micro) var(--ease-standard);
   }
+  li:hover {
+    background: var(--surface-hover);
+  }
   li.on {
-    background: color-mix(in srgb, var(--accent) 9%, transparent);
+    background: var(--accent-soft);
   }
   .row {
     display: flex;
@@ -258,11 +264,12 @@
     display: grid;
     flex: none;
     place-items: center;
-    width: 46px;
-    height: 26px;
+    width: 48px;
+    height: 27px;
     overflow: hidden;
     border-radius: var(--radius-sm);
     background: var(--surface-pressed);
+    box-shadow: inset 0 0 0 0.5px var(--border-strong);
   }
   .thumb img {
     position: absolute;
@@ -351,8 +358,8 @@
     display: grid;
     flex: none;
     place-items: center;
-    width: 20px;
-    height: 20px;
+    width: 22px;
+    height: 22px;
     border-radius: var(--radius-sm);
     font-size: var(--text-2xs);
     font-weight: var(--weight-semibold);
@@ -391,8 +398,12 @@
     justify-content: space-between;
     gap: var(--space-1);
   }
+  .links .danger {
+    color: var(--danger);
+  }
   .links .danger:hover {
-    color: var(--warning);
+    background: color-mix(in oklab, var(--danger) 10%, transparent);
+    color: var(--danger);
   }
   .hint,
   .err {
@@ -402,7 +413,7 @@
     line-height: 1.4;
   }
   .err {
-    color: var(--warning);
+    color: var(--danger);
   }
   @media (prefers-reduced-motion: reduce) {
     .eq i {

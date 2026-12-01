@@ -119,6 +119,9 @@
 </div>
 
 <style>
+  /* A raised sheet under the navigation row, growing from the star: a header (star badge, title, a key to the
+     whole list), two labelled fields with the focus halo, then Remove (quiet, danger on hover) and Done (the one
+     accent button). */
   .editor {
     position: absolute;
     z-index: 10;
@@ -131,10 +134,11 @@
     max-width: 280px;
     margin-left: auto;
     padding: var(--space-3);
-    border: var(--border-w) solid var(--border-strong);
+    border: var(--border-w) solid var(--border);
     border-radius: var(--radius-lg);
-    background: var(--surface);
-    box-shadow: var(--shadow-popover);
+    background: var(--surface-raised);
+    box-shadow: var(--rim), var(--shadow-popover);
+    transform-origin: calc(100% - 60px) 0;
   }
   .editor:focus-visible {
     outline: none;
@@ -142,11 +146,15 @@
   .head {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
-    margin: -2px -4px -2px 0;
+    gap: 10px;
+    margin: -2px -4px 0 0;
   }
   .star {
     flex: none;
+    box-sizing: content-box;
+    padding: 7px;
+    border-radius: var(--radius-full);
+    background: var(--accent-soft);
     fill: var(--accent);
     stroke: var(--accent);
     stroke-width: 1.75;
@@ -157,8 +165,9 @@
     min-width: 0;
     margin: 0;
     overflow: hidden;
-    font-size: var(--text-md);
+    font-size: var(--text-base);
     font-weight: var(--weight-semibold);
+    letter-spacing: -0.005em;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -166,10 +175,14 @@
     display: grid;
     place-items: center;
     flex: none;
-    width: 24px;
-    height: 24px;
+    width: 28px;
+    height: 28px;
     border-radius: var(--radius-md);
     color: var(--text-secondary);
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      color var(--motion-micro) var(--ease-standard),
+      scale var(--motion-standard) var(--ease-spring);
   }
   .all svg {
     fill: none;
@@ -181,69 +194,88 @@
     background: var(--surface-hover);
     color: var(--text-primary);
   }
+  .all:active {
+    background: var(--surface-pressed);
+    scale: 0.92;
+  }
   label,
   .field {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-1);
+    gap: 6px;
     color: var(--text-secondary);
     font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
   }
   .field :global(.folder) {
-    height: 28px;
-    padding-left: var(--space-2);
+    height: 30px;
+    padding-left: 10px;
     font-size: var(--text-md);
+    font-weight: var(--weight-regular);
   }
   input {
-    height: 28px;
-    padding: 0 var(--space-2);
-    border: var(--border-w) solid var(--border-strong);
+    height: 30px;
+    padding: 0 10px;
+    border: 0;
     border-radius: var(--radius-md);
-    background: var(--bg);
+    outline: none;
+    background: var(--surface);
+    box-shadow: inset 0 0 0 var(--border-w) var(--border-strong);
     color: var(--text-primary);
     font: inherit;
     font-size: var(--text-md);
+    font-weight: var(--weight-regular);
     text-overflow: ellipsis;
     user-select: text;
+    transition: box-shadow var(--motion-micro) var(--ease-standard);
   }
   input:focus-visible {
-    border-color: var(--focus-ring);
-    outline: var(--border-w) solid var(--focus-ring);
-    outline-offset: 0;
+    box-shadow:
+      inset 0 0 0 1.5px var(--focus-ring),
+      0 0 0 3px color-mix(in oklab, var(--focus-ring) 24%, transparent);
   }
   .buttons {
     display: flex;
     justify-content: space-between;
     gap: var(--space-2);
+    margin-top: 2px;
   }
   .buttons button {
-    height: 28px;
+    height: 30px;
     padding: 0 var(--space-3);
     border-radius: var(--radius-md);
     font-size: var(--text-sm);
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      color var(--motion-micro) var(--ease-standard),
+      filter var(--motion-micro) var(--ease-standard),
+      scale var(--motion-standard) var(--ease-spring);
+  }
+  .buttons button:active {
+    scale: 0.97;
   }
   .remove {
     margin-left: calc(-1 * var(--space-2));
     color: var(--text-secondary);
   }
   .buttons .remove:hover {
-    background: var(--surface-hover);
-    color: var(--text-primary);
-  }
-  .remove:active {
-    background: var(--surface-pressed);
+    background: color-mix(in oklab, var(--danger) 10%, transparent);
+    color: var(--danger);
   }
   .primary {
-    min-width: 64px;
+    min-width: 72px;
     background: var(--accent);
+    box-shadow:
+      inset 0 0.5px 0 rgb(255 255 255 / 0.25),
+      0 1px 2px color-mix(in oklab, var(--accent) 35%, transparent);
     color: var(--accent-text);
     font-weight: var(--weight-medium);
   }
   .primary:hover {
-    background: color-mix(in oklab, var(--accent) 88%, black);
+    filter: brightness(1.08);
   }
   .primary:active {
-    background: color-mix(in oklab, var(--accent) 80%, black);
+    filter: brightness(0.94);
   }
   @media (forced-colors: active) {
     .buttons button,
@@ -253,6 +285,9 @@
     .star {
       fill: CanvasText;
       stroke: CanvasText;
+    }
+    input:focus-visible {
+      outline: 2px solid Highlight;
     }
   }
 </style>

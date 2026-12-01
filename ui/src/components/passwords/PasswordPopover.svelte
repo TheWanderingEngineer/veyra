@@ -162,7 +162,12 @@
     </ul>
     {#if data.step === 'identifier'}<p class="note">Fills in the username here; the password follows on the next step.</p>{/if}
   {:else}
-    <p class="empty">No saved passwords for this site</p>
+    <div class="empty">
+      <span class="disc" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 20 20"><path d="M6.5 10a3.5 3.5 0 1 0 0 7a3.5 3.5 0 0 0 0-7zM9 11.5L16.5 4M14 6.5l2 2M11.8 8.7l1.6 1.6" /></svg>
+      </span>
+      <p>No saved passwords for this site</p>
+    </div>
   {/if}
   {#if data.field === 'new'}
     <div class="gen" role="group" aria-labelledby="pw-gen">
@@ -179,10 +184,15 @@
   {/if}
   {#if data.private}<p class="note">Private window: nothing you type here is saved.</p>{/if}
   {#if message}<p class="note warn" role="alert">{message}</p>{/if}
-  <button type="button" class="link" onclick={manage}>Manage passwords</button>
+  <button type="button" class="link" onclick={manage}>
+    <span>Manage passwords</span>
+    <svg class="icon" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+  </button>
 </div>
 
 <style>
+  /* A raised sheet under the navigation row, growing from the key button: a title, accounts as rows like tab rows
+     (avatar, name, where it is from), the strong-password offer, and a quiet link to the settings. */
   .pop {
     position: absolute;
     z-index: 10;
@@ -196,44 +206,67 @@
     max-height: min(480px, calc(100vh - 56px));
     overflow-y: auto;
     margin-left: auto;
-    padding: var(--space-3);
-    border: var(--border-w) solid var(--border-strong);
+    padding: var(--space-3) var(--space-3) var(--space-1);
+    border: var(--border-w) solid var(--border);
     border-radius: var(--radius-lg);
-    background: var(--surface);
-    box-shadow: var(--shadow-popover);
+    background: var(--surface-raised);
+    box-shadow: var(--rim), var(--shadow-popover);
+    transform-origin: calc(100% - 156px) 0;
+    scrollbar-width: thin;
   }
   .pop:focus-visible {
     outline: none;
   }
   h2 {
     margin: 0;
+    padding: 0 2px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: var(--text-md);
+    font-size: var(--text-base);
     font-weight: var(--weight-semibold);
+    letter-spacing: -0.005em;
   }
   ul {
-    margin: 0 calc(-1 * var(--space-1));
+    display: grid;
+    gap: 2px;
+    margin: 0 calc(-1 * var(--space-2));
     padding: 0;
     list-style: none;
   }
   .acct {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: 10px;
     width: 100%;
-    min-height: var(--row-h);
-    padding: var(--space-1);
+    min-height: 36px;
+    padding: var(--space-1) var(--space-2);
     border-radius: var(--radius-md);
     text-align: left;
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      scale var(--motion-standard) var(--ease-spring);
   }
   .acct:hover:not(:disabled),
   .acct:focus-visible {
     background: var(--surface-hover);
+    transition-duration: var(--motion-instant), var(--motion-standard);
   }
+  .acct:active:not(:disabled) {
+    background: var(--surface-pressed);
+    scale: 0.985;
+  }
+  .acct:focus-visible {
+    outline: none;
+    box-shadow: inset 0 0 0 var(--focus-w) var(--focus-ring);
+  }
+  /* The account used on the previous step: a sheet with the accent marker, like the active tab. */
   .acct.picked {
-    box-shadow: inset 0 0 0 var(--border-w) var(--border-strong);
+    background: var(--accent-soft);
+  }
+  .acct.picked .avatar {
+    background: var(--accent);
+    color: var(--accent-text);
   }
   .avatar {
     display: grid;
@@ -250,6 +283,7 @@
   .txt {
     display: grid;
     min-width: 0;
+    line-height: 1.3;
   }
   .user,
   .from {
@@ -258,38 +292,69 @@
     white-space: nowrap;
   }
   .user {
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
+    font-weight: var(--weight-medium);
   }
   .from,
-  .empty,
   .note {
     margin: 0;
     color: var(--text-secondary);
     font-size: var(--text-xs);
   }
+  .note {
+    padding: 0 2px;
+  }
+  /* Nothing saved: a quiet icon and one line. */
   .empty {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: var(--space-1) 2px;
+    color: var(--text-secondary);
     font-size: var(--text-sm);
   }
+  .empty p {
+    margin: 0;
+  }
+  .disc {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius-full);
+    background: color-mix(in oklab, var(--text-primary) 5%, transparent);
+  }
+  .disc svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
   .warn {
-    color: var(--warning);
+    color: var(--danger);
   }
   .gen {
     display: grid;
     gap: var(--space-2);
-    padding-top: var(--space-2);
+    padding-top: var(--space-3);
     border-top: var(--border-w) solid var(--border);
   }
   .label {
     margin: 0;
-    font-size: var(--text-sm);
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
     font-weight: var(--weight-medium);
   }
   .pw {
-    padding: var(--space-2);
+    padding: var(--space-2) 10px;
     border-radius: var(--radius-md);
-    background: var(--surface-hover);
+    background: light-dark(rgb(19 18 26 / 0.04), rgb(247 247 250 / 0.05));
+    box-shadow: inset 0 0 0 var(--border-w) var(--border);
     font-family: var(--font-mono);
     font-size: var(--text-sm);
+    letter-spacing: 0.02em;
     overflow-wrap: anywhere;
     user-select: all;
   }
@@ -299,33 +364,53 @@
     gap: var(--space-1);
   }
   .acts button {
-    min-height: 26px;
-    padding: 0 var(--space-2);
+    min-height: 28px;
+    padding: 0 10px;
     border: var(--border-w) solid var(--border-strong);
     border-radius: var(--radius-md);
+    background: var(--surface-raised);
     font-size: var(--text-sm);
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      scale var(--motion-standard) var(--ease-spring);
   }
   .acts button:hover:not(:disabled) {
-    background: var(--surface-hover);
+    background: color-mix(in oklab, var(--surface-raised), var(--text-primary) 5%);
+  }
+  .acts button:active:not(:disabled) {
+    scale: 0.97;
   }
   .acts .primary {
     border-color: transparent;
     background: var(--accent);
     color: var(--accent-text);
+    font-weight: var(--weight-medium);
   }
   .acts .primary:hover:not(:disabled) {
-    background: color-mix(in oklab, var(--accent) 88%, var(--text-primary));
+    background: var(--accent);
+    filter: brightness(1.08);
   }
+  /* The footer link: a full-width quiet row with a chevron. */
   .link {
-    justify-self: start;
-    min-height: 26px;
-    padding: var(--space-1) var(--space-2);
-    margin-left: calc(-1 * var(--space-2));
+    display: flex;
+    align-items: center;
+    min-height: 30px;
+    margin: 0 calc(-1 * var(--space-2));
+    padding: 0 10px;
     border-radius: var(--radius-md);
-    color: var(--accent);
+    color: var(--text-secondary);
     font-size: var(--text-sm);
+    transition: background-color var(--motion-micro) var(--ease-standard);
+  }
+  .link span {
+    flex: 1;
+    text-align: left;
+  }
+  .link .icon {
+    color: var(--text-tertiary);
   }
   .link:hover {
-    background: var(--surface-pressed);
+    background: var(--surface-hover);
+    color: var(--text-primary);
   }
 </style>

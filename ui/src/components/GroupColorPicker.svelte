@@ -206,28 +206,32 @@
     display: grid;
     grid-template-columns: repeat(5, 1fr);
     gap: 6px 2px;
-    margin-top: var(--space-2);
+    margin-top: 10px;
   }
-  /* 24 px targets (A11Y-005): a 20 px dot with room for the selection ring, drawn half inside so it never touches
-     a neighbour. */
+  /* 24 px targets (A11Y-005): an 18 px dot; the selected one gets a ring of its own color around it with a hairline
+     of air between, drawn inside the target so it never touches a neighbour (and shows whatever lies behind, glass
+     included). */
   .swatch {
     justify-self: center;
     width: 24px;
     height: 24px;
+    padding: 3px;
     border-radius: 50%;
     background: var(--g);
     background-clip: content-box;
-    padding: 2px;
-    transition: transform var(--motion-micro) var(--ease-standard);
+    transition:
+      scale var(--motion-standard) var(--ease-spring),
+      box-shadow var(--motion-micro) var(--ease-standard);
   }
   .swatch:hover {
-    transform: scale(1.1);
+    scale: 1.12;
+  }
+  .swatch:active {
+    scale: 0.92;
+    transition-duration: var(--motion-instant), var(--motion-micro);
   }
   .swatch[aria-checked='true'] {
-    box-shadow:
-      inset 0 0 0 2px var(--surface),
-      0 0 0 2px var(--g);
-    background-clip: border-box;
+    box-shadow: inset 0 0 0 1.5px var(--g);
   }
   .swatch:focus-visible {
     outline-offset: 1px;
@@ -284,17 +288,20 @@
     width: 100%;
     height: 26px;
     padding: 0 var(--space-2);
-    border: var(--border-w) solid var(--border-strong);
-    border-radius: var(--radius-md);
-    background: var(--bg);
+    border: 0;
+    border-radius: var(--radius-sm);
+    outline: none;
+    background: var(--surface);
+    box-shadow: inset 0 0 0 var(--border-w) var(--border-strong);
     color: var(--text-primary);
     font-family: var(--font-mono);
     font-size: var(--text-sm);
     user-select: text;
   }
   .hex:focus-visible {
-    outline: var(--focus-w) solid var(--focus-ring);
-    outline-offset: -1px;
+    box-shadow:
+      inset 0 0 0 1.5px var(--focus-ring),
+      0 0 0 3px color-mix(in oklab, var(--focus-ring) 24%, transparent);
   }
   @media (forced-colors: active) {
     .swatch {
