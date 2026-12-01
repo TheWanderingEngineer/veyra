@@ -391,12 +391,14 @@
     overscroll-behavior: contain;
     contain: strict;
     scrollbar-gutter: stable;
+    scroll-timeline: --vs block;
   }
   .vitems.flat {
     flex: none;
     padding: 0;
     overflow: visible;
     contain: none;
+    scroll-timeline: none;
   }
   .grid {
     position: relative;
@@ -411,39 +413,39 @@
     display: block;
   }
 
-  /* ------------------------------------------------------------------ cards */
+  /* ------------------------------------------------------------------ tiles: sheets on the window. Hover is a wash
+     that appears at once and fades out; a press squeezes the tile; the selection is the accent's wash and ring. */
   .vcard {
     position: relative;
     display: flex;
     flex-direction: column;
     min-width: 0;
-    border-radius: calc(var(--radius-lg) * 1.25);
+    border-radius: var(--radius-xl);
     background-color: var(--surface);
     background-image: var(--sheen, none);
-    box-shadow:
-      var(--edge-highlight, 0 0 #0000),
-      inset 0 0 0 var(--border-w) var(--border),
-      var(--shadow-raised, 0 1px 2px rgb(0 0 0 / 0.04));
+    box-shadow: var(--edge-highlight, 0 0 #0000), var(--sheet-shadow);
     cursor: default;
     transition:
-      box-shadow var(--motion-standard) var(--ease-standard),
-      transform var(--motion-standard) var(--ease-standard),
-      background-color var(--motion-micro) var(--ease-standard);
+      background-color var(--motion-micro) var(--ease-out),
+      scale var(--motion-standard) var(--ease-spring);
     contain: layout paint;
   }
   .vcard:hover {
-    transform: translateY(-1px);
+    background-color: color-mix(in oklab, var(--surface), var(--text-primary) 3%);
     box-shadow:
       var(--edge-highlight, 0 0 #0000),
+      var(--rim),
       inset 0 0 0 var(--border-w) var(--border-strong),
-      0 10px 24px -12px rgb(0 0 0 / 0.28);
+      0 4px 12px -6px light-dark(rgb(19 18 26 / 0.16), rgb(0 0 0 / 0.5));
+    transition-duration: var(--motion-instant), var(--motion-standard);
+  }
+  .vcard:active {
+    scale: 0.985;
   }
   .vcard.sel,
   .lrow.sel {
     background: var(--sel);
-    box-shadow:
-      inset 0 0 0 1.5px var(--sel-ring),
-      0 0 0 0 transparent;
+    box-shadow: inset 0 0 0 1.5px var(--sel-ring);
   }
   .vcard.drop,
   .lrow.drop {
@@ -459,7 +461,7 @@
     position: relative;
     display: block;
     margin: 6px 6px 0;
-    border-radius: var(--radius-lg);
+    border-radius: calc(var(--radius-xl) - 6px);
     overflow: hidden;
   }
   .tags {
@@ -493,13 +495,18 @@
     color: transparent;
     opacity: 0;
     cursor: pointer;
-    transition: opacity var(--motion-micro) var(--ease-standard);
+    transition:
+      opacity var(--motion-micro) var(--ease-out),
+      scale var(--motion-standard) var(--ease-spring);
     backdrop-filter: blur(4px);
   }
   .vcard:hover .check,
   .vcard.sel .check,
   .vcard:focus-visible .check {
     opacity: 1;
+  }
+  .check:active {
+    scale: 0.88;
   }
   .vcard.sel .check {
     border-color: var(--accent);
@@ -525,7 +532,6 @@
     stroke-linecap: round;
     transform: rotate(-90deg);
     transform-origin: 18px 18px;
-    transition: stroke-dasharray var(--motion-standard) var(--ease-standard);
   }
   .flag {
     position: absolute;
@@ -582,15 +588,18 @@
     height: 26px;
     margin: -2px 0 0 -4px;
     padding: 0 4px;
-    border: var(--border-w) solid var(--focus-ring);
+    border: 0;
     border-radius: var(--radius-sm);
-    background: var(--bg);
+    background: var(--surface);
+    box-shadow:
+      inset 0 0 0 1.5px var(--focus-ring),
+      0 0 0 3px color-mix(in oklab, var(--focus-ring) 24%, transparent);
     color: var(--text-primary);
     font-size: var(--text-md);
     outline: none;
   }
   .rename[aria-invalid='true'] {
-    border-color: var(--warning);
+    box-shadow: inset 0 0 0 1.5px var(--warning);
   }
   .rerr {
     color: var(--warning);
@@ -598,7 +607,7 @@
     line-height: 1.3;
   }
 
-  /* ------------------------------------------------------------------ list */
+  /* ------------------------------------------------------------------ list: rows like the sidebar's tab rows */
   .lhead,
   .lrow {
     display: grid;
@@ -612,20 +621,25 @@
     position: sticky;
     top: calc(-1 * var(--space-2));
     z-index: 1;
-    height: 34px;
-    border-bottom: var(--border-w) solid var(--border);
+    box-shadow: 0 1px var(--border);
     background: var(--bg);
     color: var(--text-secondary);
-    font-size: var(--text-xs);
-    font-weight: var(--weight-semibold);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
   }
   .lhead button {
-    padding: 0;
+    margin: 0 -6px;
+    padding: 3px 6px;
     border: 0;
+    border-radius: var(--radius-sm);
     background: none;
     color: inherit;
     font: inherit;
     cursor: pointer;
+  }
+  .lhead button:hover {
+    background: var(--surface-hover);
+    color: var(--text-primary);
   }
   .lhead [aria-sort='ascending'] button::after {
     content: ' ↑';
@@ -637,11 +651,22 @@
     color: var(--text-primary);
   }
   .lrow {
+    margin-top: 0;
     border-radius: var(--radius-md);
     font-size: var(--text-md);
+    transition:
+      background-color var(--motion-micro) var(--ease-out),
+      scale var(--motion-standard) var(--ease-spring);
   }
   .lrow:hover:not(.sel) {
     background: var(--surface-hover);
+    transition-duration: var(--motion-instant), var(--motion-standard);
+  }
+  .lrow:active {
+    scale: 0.995;
+  }
+  .lrow.sel {
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--sel-ring) 60%, transparent);
   }
   .lrow.dim {
     color: var(--text-secondary);
@@ -655,7 +680,7 @@
   .c-name {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: 10px;
   }
   .lrow .nm {
     display: block;
@@ -663,6 +688,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    font-weight: var(--weight-regular);
   }
   .lrow .rename {
     flex: 1;
@@ -699,12 +725,6 @@
   .badge.warn {
     color: var(--warning);
   }
-  @container (max-width: 760px) {
-    .dev,
-    .c-tags {
-      display: none;
-    }
-  }
   @media (max-width: 760px) {
     .lhead,
     .lrow {
@@ -720,7 +740,7 @@
   }
   @media (max-width: 600px) {
     .vitems {
-      padding: var(--space-2) var(--space-3) var(--space-5);
+      padding: var(--space-2) var(--space-4) var(--space-5);
     }
   }
   @media (forced-colors: active) {

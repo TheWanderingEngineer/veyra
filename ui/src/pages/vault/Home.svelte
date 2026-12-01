@@ -93,7 +93,7 @@
     {/if}
   </div>
 
-  <aside class="side" aria-label="Stash">
+  <aside class="side card lg" aria-label="Stash">
     {#if Stash}
       <Stash call={stashCall} subscribe={listen} layout="column" limit={6} onopenvault={openVault} />
       <a class="all open-stash" href="#/stash">Open Stash <VIcon name="chevron" size={12} /></a>
@@ -113,14 +113,14 @@
   .main {
     display: flex;
     flex-direction: column;
-    gap: var(--space-6);
+    gap: 28px;
     min-width: 0;
   }
   .sh {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    margin-bottom: var(--space-3);
+    margin: 0 2px var(--space-3);
   }
   h2 {
     margin: 0;
@@ -131,12 +131,19 @@
     display: inline-flex;
     align-items: center;
     gap: 2px;
+    padding: 2px 6px;
+    margin-right: -6px;
+    border-radius: var(--radius-sm);
     color: var(--text-secondary);
     font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
     text-decoration: none;
+    transition: background-color var(--motion-micro) var(--ease-out);
   }
   .all:hover {
-    color: var(--accent);
+    background: var(--surface-hover);
+    color: var(--text-primary);
+    transition-duration: var(--motion-instant);
   }
   .none {
     margin: 0;
@@ -145,7 +152,7 @@
   .tagrow {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-2);
+    gap: 6px;
   }
   .tchip {
     position: relative;
@@ -174,6 +181,7 @@
     color: var(--text-secondary);
     opacity: 0;
     cursor: pointer;
+    transition: opacity var(--motion-micro) var(--ease-out);
   }
   .tchip:hover .pinit,
   .pinit:focus-visible {
@@ -181,8 +189,9 @@
   }
   .pinit:hover {
     background: var(--surface-hover);
-    color: var(--accent);
+    color: var(--text-primary);
   }
+  /* The Stash column: a card (kit .card.lg). */
   .side {
     position: sticky;
     top: 0;
@@ -190,12 +199,6 @@
     flex-direction: column;
     gap: var(--space-2);
     padding: var(--space-4);
-    border-radius: calc(var(--radius-lg) * 1.5);
-    background: var(--surface);
-    box-shadow:
-      var(--edge-highlight, 0 0 #0000),
-      inset 0 0 0 var(--border-w) var(--border),
-      var(--shadow-raised, 0 1px 2px rgb(0 0 0 / 0.04));
   }
   .open-stash {
     align-self: flex-end;
@@ -204,14 +207,16 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: var(--space-3);
-    padding: calc(var(--space-6) * 2.5) var(--space-6);
-    border: 2px dashed var(--border-strong);
-    border-radius: calc(var(--radius-lg) * 2);
+    gap: var(--space-2);
+    padding: 12vh var(--space-6);
+    border: 1.5px dashed var(--border-strong);
+    border-radius: var(--radius-xl);
     text-align: center;
   }
   .dropcard h2 {
-    font-size: var(--text-2xl);
+    font-size: var(--text-3xl);
+    font-feature-settings: var(--font-display-features);
+    letter-spacing: -0.02em;
   }
   .dropcard p {
     max-width: 46ch;
@@ -221,10 +226,12 @@
   .mark {
     display: grid;
     place-items: center;
-    width: 64px;
-    height: 64px;
-    border-radius: var(--radius-full);
-    background: color-mix(in oklab, var(--accent) 12%, transparent);
+    width: 56px;
+    height: 56px;
+    margin-bottom: var(--space-3);
+    border-radius: var(--radius-xl);
+    background: var(--surface);
+    box-shadow: var(--sheet-shadow), 0 6px 16px -8px light-dark(rgb(19 18 26 / 0.18), rgb(0 0 0 / 0.5));
     color: var(--accent);
   }
   .row {
@@ -232,8 +239,9 @@
     flex-wrap: wrap;
     justify-content: center;
     gap: var(--space-2);
-    margin-top: var(--space-2);
+    margin-top: var(--space-4);
   }
+  /* Loading: still placeholders (no pulse). */
   .skel-row {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
@@ -241,17 +249,11 @@
   }
   .skel {
     height: 150px;
-    border-radius: calc(var(--radius-lg) * 1.25);
+    border-radius: var(--radius-xl);
     background: var(--skeleton);
-    animation: pulse 1.4s var(--ease-standard) infinite;
   }
   .skel.tall {
     height: 240px;
-  }
-  @keyframes pulse {
-    50% {
-      opacity: 0.55;
-    }
   }
   @media (max-width: 1199px) {
     .home {
@@ -263,7 +265,7 @@
   }
   @media (max-width: 600px) {
     .home {
-      padding: var(--space-2) var(--space-3) var(--space-5);
+      padding: var(--space-2) var(--space-4) var(--space-5);
     }
   }
 </style>

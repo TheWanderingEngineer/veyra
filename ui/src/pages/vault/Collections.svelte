@@ -36,7 +36,7 @@
   <section aria-labelledby="c-tags">
     <h2 id="c-tags">All tags</h2>
     {#if vault.tags.length}
-      <ul class="tags">
+      <ul class="tags card">
         {#each vault.tags as t (t.tag)}
           <li>
             <button class="name" type="button" onclick={() => show(t.tag)}><VIcon name="tag" />#{t.tag}</button>
@@ -66,24 +66,26 @@
     font-size: var(--text-lg);
     font-weight: var(--weight-semibold);
   }
+  /* A card of rows that behave like the sidebar's tab rows. */
   .tags {
+    display: grid;
+    gap: 2px;
     margin: 0;
     padding: var(--space-1);
-    border-radius: calc(var(--radius-lg) * 1.25);
-    background: var(--surface);
-    box-shadow: inset 0 0 0 var(--border-w) var(--border);
     list-style: none;
   }
   li {
     display: flex;
     align-items: center;
     gap: var(--space-3);
-    min-height: 44px;
-    padding: 0 var(--space-3);
+    height: 40px;
+    padding: 0 6px 0 var(--space-3);
     border-radius: var(--radius-md);
+    transition: background-color var(--motion-micro) var(--ease-out);
   }
-  li + li {
-    border-top: var(--border-w) solid var(--border);
+  li:hover {
+    background: var(--surface-hover);
+    transition-duration: var(--motion-instant);
   }
   .name {
     display: inline-flex;
@@ -98,15 +100,15 @@
     text-align: left;
     cursor: pointer;
   }
-  .name:hover {
-    color: var(--accent);
+  .name :global(.vi) {
+    color: var(--text-secondary);
   }
   .n {
     color: var(--text-secondary);
     font-size: var(--text-sm);
     font-variant-numeric: tabular-nums;
   }
-  [aria-pressed='true'] {
+  [aria-pressed='true'] :global(.vi) {
     color: var(--accent);
   }
   .none {

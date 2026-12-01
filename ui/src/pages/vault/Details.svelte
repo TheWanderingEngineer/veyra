@@ -249,22 +249,26 @@
 </aside>
 
 <style>
+  /* A sheet beside the items, lifted off the window; it slides in from the right. */
   .pane {
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
-    width: var(--pane-w);
-    height: 100%;
-    padding: var(--space-3) var(--space-4) var(--space-6);
-    border-left: var(--border-w) solid var(--border);
-    background: var(--veil);
+    min-width: 0;
+    height: calc(100% - 16px);
+    margin: var(--space-2) var(--space-2) var(--space-2) 0;
+    padding: var(--space-2) var(--space-4) var(--space-6);
+    border-radius: var(--radius-xl);
+    background: var(--surface);
+    box-shadow: var(--sheet-shadow), 0 8px 24px -14px light-dark(rgb(19 18 26 / 0.18), rgb(0 0 0 / 0.5));
     overflow-y: auto;
-    animation: slide var(--motion-emphasis) var(--ease-standard);
+    scrollbar-width: thin;
+    animation: slide var(--motion-emphasis) var(--ease-glide);
   }
   @keyframes slide {
     from {
       opacity: 0;
-      transform: translateX(12px);
+      translate: 16px 0;
     }
   }
   .ph {
@@ -272,17 +276,14 @@
     align-items: center;
     justify-content: space-between;
     min-height: 40px;
+    margin-right: -8px;
   }
-  h2 {
-    margin: 0;
-    font-size: var(--text-md);
-    font-weight: var(--weight-semibold);
-    color: var(--text-secondary);
-  }
+  h2,
   h3 {
     margin: 0;
+    color: var(--text-secondary);
     font-size: var(--text-sm);
-    font-weight: var(--weight-semibold);
+    font-weight: var(--weight-medium);
   }
   .preview {
     border-radius: var(--radius-lg);
@@ -310,30 +311,34 @@
     font-weight: var(--weight-medium);
   }
   .name {
-    margin: 0;
-    padding: 2px 4px;
-    margin-left: -4px;
+    margin: var(--space-1) 0 0 -6px;
+    padding: 2px 6px;
     border: 0;
     border-radius: var(--radius-sm);
     background: none;
     color: var(--text-primary);
-    font-size: var(--text-lg);
+    font-size: var(--text-xl);
     font-weight: var(--weight-semibold);
-    line-height: 1.35;
+    letter-spacing: -0.01em;
+    line-height: 1.3;
     text-align: left;
     overflow-wrap: anywhere;
     cursor: text;
+    transition: background-color var(--motion-micro) var(--ease-out);
   }
   .name:hover {
     background: var(--surface-hover);
+    transition-duration: var(--motion-instant);
   }
   .nameedit {
+    width: 100%;
     font-weight: var(--weight-semibold);
   }
   .kind {
     margin: calc(-1 * var(--space-2)) 0 0;
     color: var(--text-secondary);
     font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
   }
   .acts {
     display: flex;
@@ -346,7 +351,6 @@
   }
   .props {
     display: grid;
-    grid-template-columns: 1fr;
     gap: 2px;
     margin: 0;
     padding: var(--space-3) 0;
@@ -365,7 +369,8 @@
     display: flex;
     flex-direction: column;
     margin: 0;
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
+    font-variant-numeric: tabular-nums;
   }
   .dv {
     color: var(--text-secondary);
@@ -388,7 +393,7 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    color: var(--group-green);
+    color: var(--success);
     font-size: var(--text-xs);
   }
   .block {
@@ -416,7 +421,7 @@
     line-height: 1.5;
   }
   .vers {
-    margin: 0;
+    margin: 0 -8px;
     padding: 0;
     list-style: none;
   }
@@ -424,16 +429,18 @@
     display: flex;
     align-items: center;
     gap: 2px;
-    padding: var(--space-1) 0;
+    padding: var(--space-1) 0 var(--space-1) var(--space-2);
+    border-radius: var(--radius-md);
   }
-  .vers li + li {
-    border-top: var(--border-w) solid var(--border);
+  .vers li:hover {
+    background: var(--surface-hover);
   }
   .vt1 {
     display: flex;
     flex: 1;
     flex-direction: column;
     font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
   }
   .many {
     display: flex;
@@ -444,6 +451,7 @@
     text-align: center;
   }
   .many .name {
+    margin: 0;
     cursor: default;
   }
   .many .name:hover {
@@ -458,8 +466,9 @@
     place-items: center;
     width: 56px;
     height: 56px;
-    border-radius: var(--radius-full);
-    background: var(--skeleton);
+    margin-bottom: var(--space-2);
+    border-radius: var(--radius-xl);
+    background: var(--surface-hover);
     color: var(--text-secondary);
   }
   @media (max-width: 900px) {
@@ -469,8 +478,10 @@
       top: 0;
       right: 0;
       bottom: 0;
-      background: var(--surface);
-      box-shadow: var(--shadow-popover);
+      width: var(--pane-w);
+      height: auto;
+      background: var(--surface-raised);
+      box-shadow: var(--rim), var(--shadow-popover);
     }
   }
 </style>

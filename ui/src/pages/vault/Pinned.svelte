@@ -93,26 +93,28 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    gap: var(--space-3);
+    gap: 10px;
     min-width: 0;
-    padding: 10px;
-    border-radius: calc(var(--radius-lg) * 1.25);
-    background: var(--surface);
+    padding: 6px 6px 10px;
+    border-radius: var(--radius-xl);
+    background-color: var(--surface);
     background-image: var(--sheen, none);
-    box-shadow:
-      var(--edge-highlight, 0 0 #0000),
-      inset 0 0 0 var(--border-w) var(--border),
-      var(--shadow-raised, 0 1px 2px rgb(0 0 0 / 0.04));
+    box-shadow: var(--edge-highlight, 0 0 #0000), var(--sheet-shadow);
     transition:
-      transform var(--motion-standard) var(--ease-standard),
-      box-shadow var(--motion-standard) var(--ease-standard);
+      background-color var(--motion-micro) var(--ease-out),
+      scale var(--motion-standard) var(--ease-spring);
   }
   .pin:not(.hint):hover {
-    transform: translateY(-1px);
+    background-color: color-mix(in oklab, var(--surface), var(--text-primary) 3%);
     box-shadow:
       var(--edge-highlight, 0 0 #0000),
+      var(--rim),
       inset 0 0 0 var(--border-w) var(--border-strong),
-      0 10px 24px -12px rgb(0 0 0 / 0.28);
+      0 4px 12px -6px light-dark(rgb(19 18 26 / 0.16), rgb(0 0 0 / 0.5));
+    transition-duration: var(--motion-instant), var(--motion-standard);
+  }
+  .pin:not(.hint):has(.hit:active) {
+    scale: 0.985;
   }
   .pin:focus-within {
     outline: var(--focus-w) solid var(--focus-ring);
@@ -134,7 +136,7 @@
     display: grid;
     place-items: center;
     aspect-ratio: 16 / 10;
-    border-radius: var(--radius-lg);
+    border-radius: calc(var(--radius-xl) - 6px);
     background: color-mix(in oklab, var(--accent) 8%, var(--veil));
     color: var(--accent);
     overflow: hidden;
@@ -165,23 +167,24 @@
     flex-direction: column;
     gap: 2px;
     min-width: 0;
-    padding: 0 4px 2px;
+    padding: 0 36px 0 6px;
   }
   .title {
     overflow: hidden;
-    font-weight: var(--weight-semibold);
+    font-weight: var(--weight-medium);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .sub {
     color: var(--text-secondary);
     font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
   }
   .more {
     position: absolute;
     z-index: 2;
     right: 6px;
-    bottom: 10px;
+    bottom: 8px;
   }
   .missing {
     opacity: 0.7;
@@ -189,10 +192,14 @@
   .hint {
     justify-content: center;
     align-items: flex-start;
+    padding: var(--space-3) 10px;
     border: 1.5px dashed var(--border-strong);
     background: transparent;
     box-shadow: none;
     color: var(--text-secondary);
+  }
+  .hint .words {
+    padding-right: 0;
   }
   .hint .big {
     display: grid;
@@ -200,8 +207,8 @@
     width: 40px;
     height: 40px;
     margin-left: 4px;
-    border-radius: var(--radius-full);
-    background: var(--skeleton);
+    border-radius: var(--radius-lg);
+    background: var(--surface-hover);
   }
   .hint .sub {
     line-height: 1.45;

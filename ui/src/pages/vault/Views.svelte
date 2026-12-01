@@ -307,7 +307,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-2);
+    gap: 6px;
     padding: var(--space-1) var(--space-6) var(--space-3);
   }
   .tagf {
@@ -322,7 +322,11 @@
     border: 0;
     border-radius: var(--radius-full);
     background: none;
-    color: inherit;
+    color: var(--text-secondary);
+  }
+  .tagf button:hover {
+    background: var(--surface-hover);
+    color: var(--text-primary);
   }
   .spacer {
     flex: 1;
@@ -337,34 +341,40 @@
   .toggle input {
     accent-color: var(--accent);
   }
+  /* Notices: a quiet sheet with an icon; warnings in their own ink. */
   .banner {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: 10px;
     margin: 0 var(--space-6) var(--space-3);
-    padding: var(--space-2) var(--space-3);
-    border-radius: var(--radius-md);
-    background: var(--veil);
-    box-shadow: inset 0 0 0 var(--border-w) var(--border);
+    padding: 9px var(--space-3);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    box-shadow: var(--sheet-shadow);
     color: var(--text-secondary);
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
+  }
+  .banner :global(.vi) {
+    flex: none;
   }
   .banner.warn {
-    background: color-mix(in oklab, var(--warning) 10%, transparent);
-    box-shadow: inset 0 0 0 var(--border-w) color-mix(in oklab, var(--warning) 35%, transparent);
+    background: color-mix(in oklab, var(--warning) 8%, var(--surface));
+    box-shadow: inset 0 0 0 var(--border-w) color-mix(in oklab, var(--warning) 30%, transparent);
     color: var(--warning);
   }
+  /* Endless, so stepped (no smooth loop). */
   .spin {
+    flex: none;
     width: 14px;
     height: 14px;
     border: 2px solid var(--skeleton);
     border-top-color: var(--accent);
     border-radius: var(--radius-full);
-    animation: spin 0.9s linear infinite;
+    animation: spin 0.8s steps(8) infinite;
   }
   @keyframes spin {
     to {
-      transform: rotate(360deg);
+      rotate: 1turn;
     }
   }
   .content {
@@ -379,6 +389,7 @@
     min-height: 0;
     overflow-y: auto;
     scrollbar-gutter: stable;
+    scroll-timeline: --vs block;
   }
   .stash-page {
     max-width: 760px;
@@ -396,6 +407,8 @@
   .found-stash a {
     text-decoration: none;
   }
+
+  /* States (UI-009): a quiet icon on a small sheet, one line in the display voice, one secondary line, an action. */
   .state,
   .hero {
     display: flex;
@@ -403,7 +416,7 @@
     align-items: center;
     gap: var(--space-2);
     margin: auto;
-    padding: var(--space-6);
+    padding: var(--space-6) var(--space-6) 12vh;
     color: var(--text-secondary);
     text-align: center;
   }
@@ -412,36 +425,43 @@
     max-width: 46ch;
     margin: 0;
   }
-  .st-t {
+  .st-t,
+  .hero h2,
+  .dropcard h2 {
+    margin: 0;
     color: var(--text-primary);
+    font-size: var(--text-3xl);
     font-weight: var(--weight-semibold);
+    font-feature-settings: var(--font-display-features);
+    letter-spacing: -0.02em;
+    line-height: 1.25;
   }
-  .glyph {
+  .glyph,
+  .fold,
+  .mark {
     display: grid;
     place-items: center;
-    width: 48px;
-    height: 48px;
-    border-radius: var(--radius-full);
-    background: var(--skeleton);
+    box-sizing: content-box;
+    width: 26px;
+    height: 26px;
+    margin-bottom: var(--space-3);
+    padding: 15px;
+    border-radius: var(--radius-xl);
+    background: var(--surface);
+    box-shadow: var(--sheet-shadow), 0 6px 16px -8px light-dark(rgb(19 18 26 / 0.18), rgb(0 0 0 / 0.5));
+    color: var(--text-secondary);
   }
   .hero {
-    gap: var(--space-3);
-    max-width: 520px;
-    padding: calc(var(--space-6) * 2) var(--space-6);
-    border-radius: calc(var(--radius-lg) * 2);
-    background: var(--surface);
-    box-shadow:
-      var(--edge-highlight, 0 0 #0000),
-      inset 0 0 0 var(--border-w) var(--border),
-      var(--shadow-raised, 0 8px 28px -16px rgb(0 0 0 / 0.3));
-  }
-  .hero h2 {
-    margin: var(--space-2) 0 0;
-    color: var(--text-primary);
-    font-size: var(--text-2xl);
+    gap: var(--space-2);
+    max-width: 560px;
   }
   .hero .button {
-    margin-top: var(--space-2);
+    margin-top: var(--space-4);
+  }
+  .fold {
+    width: 30px;
+    height: 26px;
+    padding: 15px 13px;
   }
   .fb {
     fill: var(--fold-back);
@@ -449,32 +469,23 @@
   .ff {
     fill: var(--fold-front);
   }
+  /* An empty folder: the drop zone. */
   .dropcard {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: var(--space-3);
+    gap: var(--space-2);
     margin: var(--space-2) var(--space-6) var(--space-6);
-    padding: calc(var(--space-6) * 2.5) var(--space-6);
-    border: 2px dashed var(--border-strong);
-    border-radius: calc(var(--radius-lg) * 2);
+    padding: 12vh var(--space-6);
+    border: 1.5px dashed var(--border-strong);
+    border-radius: var(--radius-xl);
     text-align: center;
-  }
-  .dropcard h2 {
-    margin: 0;
-    font-size: var(--text-2xl);
   }
   .dropcard p {
     margin: 0;
     color: var(--text-secondary);
   }
   .mark {
-    display: grid;
-    place-items: center;
-    width: 60px;
-    height: 60px;
-    border-radius: var(--radius-full);
-    background: color-mix(in oklab, var(--accent) 12%, transparent);
     color: var(--accent);
   }
   .row {
@@ -482,7 +493,9 @@
     flex-wrap: wrap;
     justify-content: center;
     gap: var(--space-2);
+    margin-top: var(--space-4);
   }
+  /* Loading: still placeholders (no pulse). */
   .skel-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
@@ -491,14 +504,8 @@
   }
   .skel {
     aspect-ratio: 0.72;
-    border-radius: calc(var(--radius-lg) * 1.25);
+    border-radius: var(--radius-xl);
     background: var(--skeleton);
-    animation: pulse 1.4s var(--ease-standard) infinite;
-  }
-  @keyframes pulse {
-    50% {
-      opacity: 0.55;
-    }
   }
   .overlay {
     position: absolute;
@@ -506,12 +513,12 @@
     z-index: 30;
     display: grid;
     place-items: center;
-    border: 2px dashed var(--accent);
-    border-radius: calc(var(--radius-lg) * 2);
-    background: color-mix(in oklab, var(--accent) 8%, color-mix(in oklab, var(--bg) 80%, transparent));
-    backdrop-filter: blur(3px);
+    border: 1.5px dashed var(--accent);
+    border-radius: var(--radius-xl);
+    background: color-mix(in oklab, var(--accent) 7%, color-mix(in oklab, var(--bg) 82%, transparent));
+    backdrop-filter: blur(4px);
     pointer-events: none;
-    animation: fade var(--motion-standard) var(--ease-standard);
+    animation: fade var(--motion-standard) var(--ease-out);
   }
   .ov-card {
     display: flex;
@@ -519,24 +526,30 @@
     align-items: center;
     gap: var(--space-3);
     padding: var(--space-5) var(--space-6);
-    border-radius: calc(var(--radius-lg) * 1.5);
-    background: var(--surface);
-    box-shadow: var(--shadow-popover);
+    border-radius: var(--radius-xl);
+    background: var(--surface-raised);
+    box-shadow: var(--rim), var(--shadow-popover);
     color: var(--accent);
     font-size: var(--text-lg);
     font-weight: var(--weight-semibold);
+    animation: settle var(--motion-emphasis) var(--ease-spring);
   }
   @keyframes fade {
     from {
       opacity: 0;
     }
   }
+  @keyframes settle {
+    from {
+      scale: 0.96;
+    }
+  }
   @media (max-width: 600px) {
     .chips {
-      padding-inline: var(--space-3);
+      padding-inline: var(--space-4);
     }
     .banner {
-      margin-inline: var(--space-3);
+      margin-inline: var(--space-4);
     }
   }
 </style>

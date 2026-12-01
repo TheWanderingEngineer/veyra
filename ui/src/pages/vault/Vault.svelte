@@ -92,7 +92,7 @@
         {/if}
       </div>
 
-      <div class="search" class:on={vault.searching} role="search">
+      <div class="search field" role="search">
         <FIcon name="search" />
         <input
           bind:this={search}
@@ -167,19 +167,38 @@
   .app.details {
     grid-template-columns: auto minmax(0, 1fr) var(--pane-w);
   }
+  /* The views' scrollers name their scroll timeline (--vs): the bar's hairline shows once something scrolls under it. */
   .main {
     position: relative;
     display: flex;
     flex-direction: column;
     min-width: 0;
     min-height: 0;
+    timeline-scope: --vs;
   }
   .top {
+    position: relative;
     display: flex;
     align-items: center;
     gap: var(--space-4);
-    min-height: 64px;
+    min-height: 68px;
     padding: var(--space-3) var(--space-6) var(--space-2);
+  }
+  .top::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 0;
+    height: 1px;
+    background: var(--border);
+    opacity: 0;
+    animation: vt-edge linear both;
+    animation-timeline: --vs;
+    animation-range: 0 24px;
+  }
+  @keyframes -global-vt-edge {
+    to {
+      opacity: 1;
+    }
   }
   .title {
     flex: 1 1 0;
@@ -188,9 +207,8 @@
   h1 {
     margin: 0;
     overflow: hidden;
-    font-size: var(--text-3xl);
-    font-weight: var(--weight-semibold);
-    letter-spacing: -0.01em;
+    font-size: var(--text-4xl);
+    line-height: 1.25;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -208,7 +226,7 @@
     align-items: center;
     gap: 2px;
     min-width: 3.5em;
-    color: var(--text-secondary);
+    color: var(--text-tertiary);
   }
   /* The open folder keeps its name; the path before it gives way first. */
   .crumbs li:last-child {
@@ -218,46 +236,40 @@
   }
   .crumbs a {
     max-width: 180px;
-    padding: 4px 6px;
+    padding: 2px 6px;
     overflow: hidden;
     border-radius: var(--radius-md);
-    color: inherit;
+    color: var(--text-secondary);
     font-size: var(--text-lg);
+    font-weight: var(--weight-medium);
     text-decoration: none;
     text-overflow: ellipsis;
     white-space: nowrap;
+    transition: background-color var(--motion-micro) var(--ease-out);
   }
   .crumbs a:hover {
     background: var(--surface-hover);
     color: var(--text-primary);
+    transition-duration: var(--motion-instant);
   }
   .crumbs a.over {
-    background: color-mix(in oklab, var(--accent) 14%, transparent);
+    background: var(--accent-soft);
     box-shadow: inset 0 0 0 1.5px var(--accent);
     color: var(--accent);
   }
   .crumbs h1 {
     padding-left: 6px;
-    font-size: var(--text-2xl);
   }
+  /* The kit's .field: a quiet box at rest, the focus halo while typing. */
   .search {
     position: relative;
     display: flex;
-    flex: 0 1 420px;
+    flex: 0 1 380px;
     align-items: center;
     gap: var(--space-2);
-    height: 38px;
-    padding: 0 var(--space-2) 0 var(--space-3);
-    border-radius: var(--radius-full);
-    background: var(--surface-hover);
+    height: 34px;
+    padding: 0 5px 0 10px;
     color: var(--text-secondary);
-  }
-  .search:focus-within,
-  .search.on {
-    background: var(--surface);
-    box-shadow:
-      inset 0 0 0 var(--border-w) var(--border-strong),
-      0 0 0 3px color-mix(in oklab, var(--focus-ring) 28%, transparent);
   }
   .search input {
     flex: 1;
@@ -268,20 +280,15 @@
     background: transparent;
     color: var(--text-primary);
   }
+  .search input::placeholder {
+    color: var(--text-secondary);
+  }
   .search input::-webkit-search-cancel-button {
     display: none;
   }
-  kbd {
-    padding: 1px 7px;
-    border: var(--border-w) solid var(--border-strong);
-    border-radius: var(--radius-sm);
-    font-family: inherit;
-    font-size: var(--text-xs);
-    white-space: nowrap;
-  }
   .x {
-    width: 26px;
-    height: 26px;
+    width: 24px;
+    height: 24px;
   }
   .sugg {
     position: absolute;
@@ -296,12 +303,13 @@
     align-items: center;
     gap: var(--space-2);
     width: 100%;
-    height: 32px;
+    height: 30px;
     padding: 0 var(--space-2);
     border: 0;
     border-radius: var(--radius-md);
     background: none;
     color: var(--text-primary);
+    font-size: var(--text-md);
   }
   .sugg [aria-selected='true'] button,
   .sugg button:hover {
@@ -311,23 +319,24 @@
     display: flex;
     flex: none;
     align-items: center;
-    gap: var(--space-1);
+    gap: 2px;
   }
+  /* Grid / list: a well with the chosen view as a lifted sheet. */
   .seg {
     display: flex;
+    gap: 2px;
+    margin-right: var(--space-1);
     padding: 2px;
-    border-radius: var(--radius-md);
-    background: var(--veil);
-    box-shadow: inset 0 0 0 var(--border-w) var(--border);
+    border-radius: 9px;
+    background: var(--surface-hover);
   }
   .seg .ib {
     width: 30px;
     height: 28px;
   }
   .seg [aria-pressed='true'] {
-    background: var(--surface);
-    color: var(--accent);
-    box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+    background: var(--tab-active);
+    box-shadow: var(--rim), var(--shadow-1);
   }
   .new {
     margin-left: var(--space-2);
@@ -340,9 +349,8 @@
     right: var(--space-4);
     bottom: var(--space-2);
     margin: 0;
-    color: var(--text-secondary);
+    color: var(--text-tertiary);
     font-size: var(--text-2xs);
-    opacity: 0.7;
     pointer-events: none;
   }
   @media (max-width: 900px) {
@@ -363,7 +371,10 @@
       grid-template-rows: auto minmax(0, 1fr);
     }
     .top {
-      padding-inline: var(--space-3);
+      padding-inline: var(--space-4);
+    }
+    h1 {
+      font-size: var(--text-3xl);
     }
     .new span {
       display: none;

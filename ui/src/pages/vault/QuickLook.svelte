@@ -102,8 +102,8 @@
     position: absolute;
     inset: 0;
     background: rgb(8 8 12 / 0.82);
-    backdrop-filter: blur(8px);
-    animation: fade var(--motion-standard) var(--ease-standard);
+    backdrop-filter: blur(10px);
+    animation: fade var(--motion-standard) var(--ease-out);
   }
   @keyframes fade {
     from {
@@ -117,29 +117,30 @@
     max-width: 100%;
     min-height: 0;
     flex: 1;
-    animation: zoom var(--motion-emphasis) var(--ease-standard);
+    animation: zoom var(--motion-emphasis) var(--ease-spring);
   }
   @keyframes zoom {
     from {
       opacity: 0;
-      transform: scale(0.97);
+      scale: 0.97;
     }
   }
   img,
   video {
     max-width: min(1400px, 100%);
     max-height: calc(100vh - 140px);
-    border-radius: var(--radius-lg);
-    box-shadow: 0 30px 80px rgb(0 0 0 / 0.5);
+    border-radius: var(--radius-xl);
+    box-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.08), 0 30px 80px rgb(0 0 0 / 0.5);
     object-fit: contain;
   }
   .note {
     width: min(720px, 90vw);
     max-height: calc(100vh - 160px);
-    padding: var(--space-6);
+    padding: var(--space-6) 28px;
     overflow: auto;
-    border-radius: var(--radius-lg);
-    background: var(--surface);
+    border-radius: var(--radius-xl);
+    background: var(--surface-raised);
+    box-shadow: var(--rim), var(--shadow-3);
     color: var(--text-primary);
     font-size: var(--text-lg);
     line-height: 1.65;
@@ -151,9 +152,10 @@
     flex-direction: column;
     align-items: center;
     gap: var(--space-4);
-    padding: var(--space-6);
-    border-radius: calc(var(--radius-lg) * 1.5);
-    background: var(--surface);
+    padding: var(--space-6) 40px;
+    border-radius: var(--radius-xl);
+    background: var(--surface-raised);
+    box-shadow: var(--rim), var(--shadow-3);
     color: var(--text-primary);
   }
   .linkc .h {
@@ -168,20 +170,23 @@
   }
   .big {
     width: min(320px, 60vw);
-    border-radius: calc(var(--radius-lg) * 1.5);
+    border-radius: var(--radius-xl);
     overflow: hidden;
   }
   .cap {
     position: relative;
     display: flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: 2px;
     width: min(900px, 100%);
-    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+    padding: 6px 6px 6px 20px;
     border-radius: var(--radius-full);
-    background-color: var(--glass, var(--surface));
+    background-color: var(--glass, var(--surface-raised));
     backdrop-filter: var(--glass-blur, none);
-    box-shadow: var(--shadow-popover);
+    box-shadow: var(--rim), var(--shadow-popover);
+  }
+  .cap .button {
+    margin-left: var(--space-1);
   }
   .cap .ib:first-of-type :global(.vi) {
     transform: rotate(180deg);
@@ -201,5 +206,6 @@
   .sub {
     color: var(--text-secondary);
     font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
   }
 </style>
