@@ -93,15 +93,14 @@
 </nav>
 
 <style>
+  /* The navigation column: window tone, no line beside it; rows like the settings navigation (and the sidebar's tabs). */
   .nav {
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
     width: var(--nav-w);
     height: 100%;
-    padding: var(--space-4) var(--space-3) var(--space-3);
-    border-right: var(--border-w) solid var(--border);
-    background: var(--veil);
+    padding: 18px var(--space-3) var(--space-3);
     overflow-y: auto;
   }
   .brand {
@@ -110,7 +109,7 @@
     gap: 10px;
     height: 36px;
     margin: 0 0 var(--space-3);
-    padding: 0 var(--space-2);
+    padding: 0 10px;
     border-radius: var(--radius-md);
     color: var(--wordmark);
     text-decoration: none;
@@ -122,9 +121,9 @@
     fill: var(--fold-front);
   }
   .word {
-    font-size: var(--text-xl);
+    font-size: var(--text-2xl);
     font-weight: var(--weight-semibold);
-    letter-spacing: -0.01em;
+    letter-spacing: -0.015em;
   }
   ul {
     display: flex;
@@ -134,39 +133,69 @@
     padding: 0;
     list-style: none;
   }
+  /* Hover answers at once and lets go slowly; a press squeezes the row a little. */
   .item {
+    position: relative;
     display: flex;
     align-items: center;
-    gap: var(--space-3);
+    gap: 10px;
     width: 100%;
-    height: 36px;
-    padding: 0 var(--space-3);
+    height: var(--row-h);
+    padding: 0 10px;
     border: 0;
     border-radius: var(--radius-md);
     background: none;
-    color: var(--text-secondary);
+    color: var(--text-primary);
     font-size: var(--text-md);
-    font-weight: var(--weight-medium);
     text-align: left;
     text-decoration: none;
     cursor: pointer;
     transition:
-      background-color var(--motion-micro) var(--ease-standard),
-      color var(--motion-micro) var(--ease-standard);
+      background-color var(--motion-micro) var(--ease-out),
+      scale var(--motion-standard) var(--ease-spring);
+  }
+  .item > :global(.vi) {
+    color: var(--text-secondary);
   }
   .item:hover {
     background: var(--surface-hover);
+    transition-duration: var(--motion-instant), var(--motion-standard);
+  }
+  .item:hover > :global(.vi),
+  .current > :global(.vi) {
     color: var(--text-primary);
   }
+  .item:active {
+    background: var(--surface-pressed);
+    scale: 0.985;
+  }
+  /* Where you are: a sheet lifted off the window, with the accent marker springing in. */
   .item.current {
     background: var(--tab-active);
-    color: var(--accent);
     background-image: var(--sheen, none);
+    box-shadow: var(--rim), var(--shadow-1);
+    font-weight: var(--weight-medium);
+  }
+  .item::before {
+    content: '';
+    position: absolute;
+    inset: 9px auto 9px 0;
+    width: 3px;
+    border-radius: var(--radius-full);
+    background: var(--accent);
+    opacity: 0;
+    scale: 1 0.2;
+    transition:
+      opacity var(--motion-micro) var(--ease-standard),
+      scale var(--motion-emphasis) var(--ease-spring);
+  }
+  .item.current::before {
+    opacity: 1;
+    scale: 1;
   }
   .item.over {
-    background: color-mix(in oklab, var(--accent) 16%, transparent);
+    background: var(--accent-soft);
     box-shadow: inset 0 0 0 1.5px var(--accent);
-    color: var(--accent);
   }
   .label {
     flex: 1;
@@ -176,20 +205,10 @@
     white-space: nowrap;
   }
   .count {
-    min-width: 20px;
-    padding: 0 6px;
-    border-radius: var(--radius-full);
-    background: var(--surface-hover);
     color: var(--text-secondary);
-    font-size: var(--text-2xs);
-    font-weight: var(--weight-semibold);
-    line-height: 18px;
-    text-align: center;
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
     font-variant-numeric: tabular-nums;
-  }
-  .current .count {
-    background: color-mix(in oklab, var(--accent) 16%, transparent);
-    color: var(--accent);
   }
   .foot {
     display: flex;
@@ -202,10 +221,10 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding: 0 var(--space-3);
+    padding: 0 10px;
   }
   .bar {
-    height: 6px;
+    height: 4px;
     border-radius: var(--radius-full);
     background: var(--skeleton);
     overflow: hidden;
@@ -214,13 +233,13 @@
     display: block;
     height: 100%;
     border-radius: inherit;
-    background: linear-gradient(90deg, color-mix(in oklab, var(--accent) 75%, var(--fold-back)), var(--accent));
-    transition: width var(--motion-emphasis) var(--ease-standard);
+    background: var(--accent);
   }
   .bar.warn span {
     background: var(--warning);
   }
-  .mtext {
+  .mtext,
+  .conn {
     color: var(--text-secondary);
     font-size: var(--text-xs);
     font-variant-numeric: tabular-nums;
@@ -230,43 +249,34 @@
     align-items: center;
     gap: var(--space-2);
     margin: 0;
-    padding: 0 var(--space-3);
-    color: var(--text-secondary);
-    font-size: var(--text-xs);
+    padding: 0 10px;
   }
   .ctext {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* The connection: a still dot (busy is a ring, nothing pulses). */
   .dot {
     flex: none;
     width: 7px;
     height: 7px;
     border-radius: var(--radius-full);
-    background: var(--group-green);
-    box-shadow: 0 0 0 3px color-mix(in oklab, var(--group-green) 18%, transparent);
+    background: var(--success);
   }
   .busy .dot {
-    background: var(--accent);
-    box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 20%, transparent);
-    animation: breathe 1.6s var(--ease-standard) infinite;
+    background: none;
+    box-shadow: inset 0 0 0 2px var(--accent);
   }
   .off .dot {
-    background: transparent;
+    background: none;
     box-shadow: inset 0 0 0 1.5px var(--text-secondary);
   }
   .warn .dot {
     background: var(--warning);
-    box-shadow: 0 0 0 3px color-mix(in oklab, var(--warning) 20%, transparent);
   }
   .conn.warn {
     color: var(--warning);
-  }
-  @keyframes breathe {
-    50% {
-      opacity: 0.45;
-    }
   }
   .settings {
     margin-top: var(--space-1);
@@ -286,10 +296,7 @@
       display: none;
     }
     .brand,
-    .item {
-      justify-content: center;
-      padding: 0;
-    }
+    .item,
     .conn {
       justify-content: center;
       padding: 0;
@@ -305,8 +312,7 @@
       width: 100%;
       height: auto;
       padding: var(--space-2) var(--space-3);
-      border-right: 0;
-      border-bottom: var(--border-w) solid var(--border);
+      box-shadow: inset 0 -1px var(--border);
       overflow-x: auto;
     }
     .brand {
@@ -316,7 +322,12 @@
       flex-direction: row;
     }
     .item {
-      width: 40px;
+      width: 36px;
+    }
+    .item::before {
+      inset: auto 11px 2px;
+      width: auto;
+      height: 2px;
     }
     .foot {
       flex-direction: row;

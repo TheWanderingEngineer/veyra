@@ -113,6 +113,8 @@
 </div>
 
 <style>
+  /* A raised sheet (vault.css .menu): 30 px items with 7 px corners, concentric with its 10 px; shortcut hints in
+     tertiary ink with tabular figures; separators as hairlines with 4 px of air. */
   .vmenu {
     min-width: 220px;
   }
@@ -121,8 +123,8 @@
     align-items: center;
     gap: var(--space-2);
     width: 100%;
-    height: 32px;
-    padding: 0 var(--space-2) 0 6px;
+    height: 30px;
+    padding: 0 10px 0 6px;
     border: 0;
     border-radius: var(--radius-md);
     background: none;
@@ -136,6 +138,9 @@
     background: var(--surface-hover);
     outline: none;
   }
+  button:active:not([aria-disabled='true']) {
+    background: var(--surface-pressed);
+  }
   button:focus-visible {
     box-shadow: inset 0 0 0 var(--focus-w) var(--focus-ring);
   }
@@ -143,13 +148,16 @@
     color: var(--text-disabled);
   }
   .danger {
-    color: var(--warning);
+    color: var(--danger);
   }
   .ic {
     display: grid;
     place-items: center;
     width: 20px;
     color: var(--text-secondary);
+  }
+  .danger .ic {
+    color: inherit;
   }
   [aria-checked='true'] .ic {
     color: var(--accent);
@@ -158,8 +166,11 @@
     flex: 1;
   }
   kbd {
-    color: var(--text-secondary);
-    font-family: inherit;
+    min-width: 0;
+    padding: 0;
+    background: none;
+    box-shadow: none;
+    color: var(--text-tertiary);
     font-size: var(--text-xs);
   }
   .sep {
