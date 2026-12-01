@@ -54,8 +54,10 @@
 // the keys back with the match selected (find-esc-*, find-key-after-esc-
 // reaches-page), Cmd+F again shows the tab's text, a new tab has no bar and
 // its own empty one, a page without the text shows 0/0 in the warning tint,
-// switching tabs shows each tab's bar, the close button, a reload keeps
-// the bar and clears the count, a closed tab's state goes.
+// switching tabs shows each tab's bar, the close button gives the keys back
+// to the page's input (find-close-keys-back-to-input; after Esc over a
+// selected match the page has them, like Chrome), a reload keeps the bar and
+// clears the count, a closed tab's state goes.
 //
 // Values are read back through page JavaScript (DevTools Runtime.evaluate).
 // "MACINPUTTEST <check> PASS|FAIL" lines and "MACINPUTTEST RESULT PASS|FAIL"
@@ -250,7 +252,7 @@ void WriteFindFixtures(std::string* find_url, std::string* nomatch_url) {
          "window.keysSeen+=e.key.length===1?e.key:'['+e.key+']';},true);</script>";
   std::ofstream(dir + "/mac-nomatch.html", std::ios::binary)
       << "<!doctype html><title>No match</title><body style=\"margin:40px;font:16px sans-serif\">"
-         "<p>Nothing to see here.</p>";
+         "<p><input id=q style=\"width:300px;height:40px\"></p><p>Nothing to see here.</p>";
   *find_url = "file://" + dir + "/mac-find.html";
   *nomatch_url = "file://" + dir + "/mac-nomatch.html";
 }
@@ -634,9 +636,11 @@ void VeyraWindow::RunMacInputTestStep(int step) {
           return l && l->GetType(i) == VTYPE_STRING ? l->GetString(i).ToString() : std::string();
         };
         const std::string seen = item(0);
+        // Like Chrome: the active match is selected now, so the page has the
+        // keys but the input it took them from does not (checked on the page
+        // without a match below: there the input gets them back).
         Check("find-key-after-esc-reaches-page", !seen.empty() && seen.back() == 'x', Json(v));
-        // The page input that had the keys before Cmd+F has them again.
-        Check("find-key-after-esc-reaches-input", item(1) == "q" && item(2) == "x", Json(v));
+        LOG(WARNING) << kPrefix << " info after Esc focused element '" << item(1) << "' input '" << item(2) << "'";
         keys("f", EVENTFLAG_COMMAND_DOWN);
         next(213, 1500);
       });
@@ -655,6 +659,8 @@ void VeyraWindow::RunMacInputTestStep(int step) {
     case 214:
       Check("find-new-tab-no-bar", find_bar_ && !find_bar_->IsVisible() && active_tab_id_ == t.nomatch_tab,
             bar_info());
+      return click(false, "#q", "find-nomatch-input-click", 230, 800);
+    case 230:
       keys("f", EVENTFLAG_COMMAND_DOWN);
       return next(215, 1500);
     case 215:
@@ -684,9 +690,18 @@ void VeyraWindow::RunMacInputTestStep(int step) {
         click_bar("button.close", "find-close-button", 219, 1000);
       });
     case 219:
-      Check("find-close-button", find_bar_ && !find_bar_->IsVisible(), bar_info());
-      ActivateTab(t.find_tab);
-      return next(220, 1000);
+      Check("find-close-button", find_bar_ && !find_bar_->IsVisible() && !find_bar_->HasKeyboardFocus(),
+            bar_info());
+      keys("x");
+      return next(231, 900);
+    case 231:
+      // No match was selected: the page's input has the keys again.
+      return Eval(tab_browser(), "[(document.activeElement||{}).id||'',document.getElementById('q').value]",
+                  [=, this, &t](CefRefPtr<CefValue> v) {
+                    Check("find-close-keys-back-to-input", Json(v) == "[\"q\",\"x\"]", Json(v));
+                    ActivateTab(t.find_tab);
+                    next(220, 1000);
+                  });
     case 220:
       Check("find-other-tab-still-open", find_bar_ && find_bar_->IsVisible(), bar_info());
       if (CefRefPtr<CefBrowser> b = tab_browser()) b->Reload();
