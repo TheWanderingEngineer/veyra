@@ -5,9 +5,11 @@
 // DbWorker thread; private-window downloads stay in memory), checks
 // Mark-of-the-Web after completion, shows taskbar progress, serves the
 // downloads bridge commands (docs/bridge/downloads.md) to the sidebar and
-// veyra://downloads/, and opens that page on Ctrl+J.
+// veyra://downloads/, and opens that page on Ctrl+J. Downloads started by a
+// "Save link / image / video as" menu item always show the save dialog, like
+// Chrome (core/save_as.h explains how they are recognized).
 //
-// Covers: DL-001, DL-002 (folder, ask where), DL-003, DL-004 (open confirm),
+// Covers: DL-001, DL-002 (folder, ask where, save as), DL-003, DL-004 (open confirm),
 //         DL-005 (events for the sidebar indicator), DL-006 (Windows taskbar),
 //         INC-006, KEY (Ctrl+J)
 
@@ -23,9 +25,11 @@
 #include <vector>
 
 #include "app/features/downloads/core/download_model.h"
+#include "app/features/downloads/core/save_as.h"
 #include "app/features/feature.h"
 #include "app/services/db/db_worker.h"
 #include "include/cef_browser.h"
+#include "veyra_build_config.h"
 
 namespace veyra {
 
@@ -50,6 +54,7 @@ class DownloadsFeature : public Feature {
   void HandleCommand(const BridgeRequest& request, BridgeCallback callback) override;
 
   CefRefPtr<CefDownloadHandler> GetDownloadHandler() override;
+  void OnSaveAsCommand(int browser_id, const std::string& url) override;
 
   // CefDownloadHandler calls, forwarded by the handler (UI thread).
   bool BeforeDownload(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDownloadItem> item,
@@ -57,6 +62,11 @@ class DownloadsFeature : public Feature {
                       CefRefPtr<CefBeforeDownloadCallback> callback);
   void DownloadUpdated(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDownloadItem> item,
                        CefRefPtr<CefDownloadItemCallback> callback);
+
+#if VEYRA_TEST_HOOKS
+  // Tests: every entry, listed or not (a cancelled save dialog leaves none).
+  size_t EntryCountForTest() const { return entries_.size(); }
+#endif
 
   // UI-thread state shared with posted tasks, which may outlive the feature.
   struct Shared;
@@ -70,6 +80,7 @@ class DownloadsFeature : public Feature {
     int browser_id = 0;
     std::string referrer;  // Tab URL when it started (memory only, for MOTW).
     std::string reserved;  // Reserved target path (folded), released at the end.
+    bool choosing = false;  // Its save dialog is open: not listed yet (DL-002).
   };
   struct BrowserRef {
     CefRefPtr<CefBrowser> browser;
@@ -77,7 +88,7 @@ class DownloadsFeature : public Feature {
   };
 
   Entry* EnsureEntry(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDownloadItem> item);
-  void OnTargetChosen(int64_t id, const std::string& path);
+  void OnTargetChosen(int64_t id, const std::string& path, bool ask);
   void ReleaseReservation(Entry& e);
   void Persist(const downloads::DownloadRecord& rec);
   void RemoveEntries(const std::vector<int64_t>& ids);
@@ -86,8 +97,10 @@ class DownloadsFeature : public Feature {
   void BroadcastItems(const std::vector<int64_t>& ids);
   void UpdateTaskbar();
   bool WindowIsPrivate(int window_id) const;
+  // Listed for this caller (a download whose save dialog is still open is
+  // not listed yet: DL-002).
   bool Visible(const Entry& e, bool caller_private) const {
-    return !e.rec.is_private || caller_private;
+    return !e.choosing && (!e.rec.is_private || caller_private);
   }
   CefRefPtr<CefBrowser> BrowserForRetry(const Entry& e);
   void Post(std::function<void(downloads::DownloadStore&)> task);
@@ -101,6 +114,7 @@ class DownloadsFeature : public Feature {
   downloads::ProgressThrottle throttle_{250};
   std::set<int64_t> trailing_;        // Delayed progress event scheduled.
   std::set<void*> taskbar_windows_;
+  downloads::SaveAsRequests save_as_;  // Recent "Save ... as" menu commands.
   int64_t next_id_ = 1;
 
   // Database thread only.

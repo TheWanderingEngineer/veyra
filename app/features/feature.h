@@ -458,6 +458,12 @@ class Feature {
   // (DL-001). Asked once per window when it is created; the first non-null
   // answer wins. Without one, downloads go to the default folder silently.
   virtual CefRefPtr<CefDownloadHandler> GetDownloadHandler() { return nullptr; }
+  // A "Save link / image / video as" menu item was picked in the page of
+  // |browser_id| for |url| (empty when Chromium saves the image's own
+  // pixels); the download it starts follows shortly (DL-002: it always asks
+  // where to save). UI thread; called on every feature of the window's
+  // profile.
+  virtual void OnSaveAsCommand(int browser_id, const std::string& url) {}
 
   // A handler returned here sees every resource request of every tab
   // (Shields, SHLD-001; privacy, PRIV-014/SEC-024): main frame, subframes and
