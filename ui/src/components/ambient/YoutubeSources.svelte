@@ -415,6 +415,13 @@
   .err {
     color: var(--danger);
   }
+  /* The narrowest sidebar: a smaller poster leaves the name some room. */
+  @container amb (max-width: 200px) {
+    .thumb {
+      width: 34px;
+      height: 20px;
+    }
+  }
   @media (prefers-reduced-motion: reduce) {
     .eq i {
       animation: none;

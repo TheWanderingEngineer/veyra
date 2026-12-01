@@ -36,7 +36,8 @@ $root = New-VeyraTempDir -Prefix 'shots-ov'
 $downloads = Join-Path $root 'downloads'
 New-Item -ItemType Directory -Path $downloads -Force | Out-Null
 
-$all = @('window.lastPlacement|2|0,0,1600,900,1') + $Prefs
+# Remote search suggestions off: typing in the address field must not reach a search engine (offline only).
+$all = @('window.lastPlacement|2|0,0,1600,900,1', 'search.suggest|0|0', 'search.suggestPrivate|0|0') + $Prefs
 $sqlite = 'E:\veyra_wt\tools\sqlite3.exe'
 $dir = Join-Path $root 'Default\Veyra'
 New-Item -ItemType Directory -Path $dir -Force | Out-Null

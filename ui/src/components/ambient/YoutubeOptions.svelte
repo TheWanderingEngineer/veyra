@@ -123,8 +123,14 @@
     padding: 0 var(--space-3);
     border: var(--border-w) solid var(--border-strong);
     border-radius: var(--radius-md);
+    outline: none;
     background: var(--surface);
     color: var(--text-primary);
+    transition: box-shadow var(--motion-micro) var(--ease-standard);
+  }
+  .field:focus-visible {
+    border-color: var(--focus-ring);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--focus-ring) 24%, transparent);
   }
   .small .field {
     height: 26px;

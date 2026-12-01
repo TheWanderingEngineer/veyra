@@ -467,12 +467,17 @@
   }
   h2 {
     margin: 0;
-    font-size: var(--text-md);
+    font-size: var(--text-base);
     font-weight: var(--weight-semibold);
+    letter-spacing: -0.005em;
     white-space: nowrap;
   }
   .column h2 {
     font-size: var(--text-lg);
+  }
+  /* No TTL chip (signed out, unavailable): the buttons still sit at the end. */
+  .head h2 + .ib {
+    margin-left: auto;
   }
   .count {
     color: var(--text-secondary);

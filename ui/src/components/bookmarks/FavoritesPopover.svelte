@@ -535,4 +535,8 @@
       outline: 2px solid Highlight;
     }
   }
+  /* The button that opened this, while it is open (in this lazy chunk, so it costs the startup CSS nothing). */
+  :global(.bm-star > .icon-button[aria-expanded='true']) {
+    background: var(--surface-pressed);
+  }
 </style>

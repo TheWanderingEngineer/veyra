@@ -389,13 +389,16 @@ async function overlays(p, which) {
     await run('omnibox', async () => {
       await p.click('.omnibox input');
       await sleep(700); // The suggestion chunk loads on the first focus.
-      for (const ch of 'mor') {
+      for (const ch of 'lo') {
         await p.send('Input.dispatchKeyEvent', { type: 'keyDown', key: ch, text: ch, unmodifiedText: ch });
         await p.send('Input.dispatchKeyEvent', { type: 'keyUp', key: ch });
         await sleep(120);
       }
       await sleep(700);
-      await cap(p, 'omnibox', '.omnibox .dropdown', { hover: '.omnibox .dropdown .row:nth-child(3)' });
+      await cap(p, 'omnibox', '.omnibox .dropdown', { hover: '.omnibox .dropdown .row:nth-child(2)' });
+      // Esc twice: the list closes, then the typed text goes (the field shows the page again).
+      await p.key('Escape', 'Escape', 27);
+      await p.key('Escape', 'Escape', 27);
     });
   }
   if (which.has('editors')) {
@@ -424,9 +427,13 @@ async function overlays(p, which) {
       await sleep(700);
       await cap(p, 'toast', '.toasts');
       await cap(p, 'toast-hover', '.toasts', { hover: '.toasts .toast:last-child .act, .toasts .toast:last-child .close' });
+      await p.js(`document.querySelectorAll('.toasts .close').forEach((b) => b.click())`);
+      await sleep(300);
     });
   }
   if (which.has('synced')) {
+    await p.js(`document.querySelectorAll('.toasts .close').forEach((b) => b.click())`);
+    await sleep(300);
     await run('incoming', async () => {
       await p.js(`document.querySelector('.incoming')?.style.removeProperty('display')`);
       await cap(p, 'incoming', '.incoming');
@@ -475,6 +482,50 @@ if (sets.has('private')) {
     side.close();
   } catch (e) {
     console.log(`FAIL  private: ${String(e).slice(0, 200)}`);
+  }
+}
+
+// The sidebar's development mock (npm run dev; lib/mock.ts) in a tab of this test browser, at sidebar size: the
+// states the test profile cannot reach offline (a Stash with items, saved passwords). SHOTS_DEV_URL names the
+// already running dev server (loopback).
+const devUrl = process.env.SHOTS_DEV_URL;
+if (sets.has('dev') && devUrl) {
+  for (const theme of themes) {
+    try {
+      await sidebar.bridge('tabs.new', { url: `${devUrl}?theme=${theme}` });
+      const dev = await Page.open((t) => t.url.startsWith(devUrl));
+      // No bridge in a web page: the sidebar code falls back to its mock (lib/bridge.ts).
+      await dev.send('Page.enable');
+      await dev.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `try { Object.defineProperty(window, 'cefQuery', { value: undefined, writable: false, configurable: false }); } catch {}`,
+      });
+      await dev.send('Page.reload', {});
+      await sleep(1500);
+      await dev.send('Emulation.setDeviceMetricsOverride', { width: 264, height: 900, deviceScaleFactor: 1, mobile: false });
+      await dev.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
+      await dev.until(`!!document.querySelector('.tabs')`, 15000);
+      await sleep(1500);
+      suffix = `-${theme}-dev`;
+      if (await dev.click('[data-stash]')) {
+        await sleep(900);
+        await cap(dev, 'stash', '.stash-pop', { hover: '.stash-pop .item:nth-child(2)' });
+        await escape(dev);
+      }
+      if (await dev.click('.nav .pw-key button')) {
+        await sleep(600);
+        await cap(dev, 'passwords', '.nav .pop', { hover: '.nav .pop .acct' });
+        await escape(dev);
+      }
+      if (await dev.click('.nav .sh button')) {
+        await sleep(600);
+        await cap(dev, 'shields', '.nav .pop');
+        await escape(dev);
+      }
+      dev.close();
+      await sidebar.bridge('tabs.close', { id: (await tabIds()).at(-1) });
+    } catch (e) {
+      console.log(`FAIL  dev: ${String(e).slice(0, 200)}`);
+    }
   }
 }
 

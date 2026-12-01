@@ -228,7 +228,8 @@
     </ul>
   {/if}
 
-  {#if lib.sounds.length}
+  <!-- Private windows cannot add sources: no empty section there. -->
+  {#if lib.sounds.length && (lib.youtube.length || !ui.private)}
     <YoutubeSources
       {s}
       sources={lib.youtube}
@@ -491,6 +492,7 @@
   /* Volumes of the layered sounds: names, sliders and remove buttons in three aligned columns. */
   .mixer {
     display: grid;
+    grid-template-columns: minmax(0, 1fr); /* The sliders shrink in a narrow sidebar (a range input is wide). */
     gap: 2px;
     margin: 0;
     padding: var(--space-3) 0 0;
@@ -509,7 +511,7 @@
   }
   .mixer .name {
     flex: none;
-    width: 76px;
+    width: clamp(56px, 34%, 84px);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -639,5 +641,10 @@
     .chip[aria-pressed='true'] {
       outline: 2px solid Highlight;
     }
+  }
+  /* The button that opened this, while it is open (in this lazy chunk, so it costs the startup CSS nothing). */
+  :global(.amb-x[aria-expanded='true']) {
+    background: var(--surface-pressed);
+    color: var(--text-primary);
   }
 </style>

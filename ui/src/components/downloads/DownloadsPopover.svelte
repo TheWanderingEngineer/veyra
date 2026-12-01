@@ -126,6 +126,7 @@
     background: var(--surface-raised);
     box-shadow: var(--rim), var(--shadow-popover);
     transform-origin: calc(100% - 92px) 0;
+    container-type: inline-size;
   }
   .pop:focus-visible {
     outline: none; /* The panel itself takes focus on open; its buttons show the ring. */
@@ -294,5 +295,16 @@
   }
   .msg {
     margin: var(--space-1) 10px;
+  }
+  /* The narrowest sidebar: the names get the room of the file tiles. */
+  @container (max-width: 200px) {
+    .file {
+      display: none;
+    }
+  }
+  /* The button that opened this, while it is open (in this lazy chunk, so it costs the startup CSS nothing). */
+  :global(.dl > .icon-button[aria-expanded='true']) {
+    background: var(--surface-pressed);
+    color: var(--text-primary);
   }
 </style>
