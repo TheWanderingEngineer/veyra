@@ -1,8 +1,10 @@
 // The OS clipboard for Veyra Vault and Stash (VAULT_SPEC §11.6): paste reads file lists, images and text in the
-// browser process (pages never read the clipboard themselves); copy writes text, URLs and images.
+// browser process (pages never read the clipboard themselves); copy writes text, URLs and images. Also Veyra's
+// single entry point for copies from the Alloy-tab context menu (link / media addresses, "Copy Image":
+// app/core/media_commands.h); Chrome-style tabs on Windows keep Chromium's own copy.
 // Windows: app/platform/win/clipboard_win.cc (CF_HDROP, "PNG", CF_DIBV5 / CF_DIB, CF_UNICODETEXT).
-// macOS: app/platform/mac/clipboard_mac.mm (stub in v1: text only; see the file).
-// UI thread. Covers: VLT-005, STH-003
+// macOS: app/platform/mac/clipboard_mac.mm (reads file URLs and text; writes text, and images as PNG + TIFF).
+// UI thread. Covers: VLT-005, STH-003, CTX-001
 
 #pragma once
 

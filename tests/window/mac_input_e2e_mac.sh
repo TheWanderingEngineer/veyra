@@ -9,8 +9,10 @@
 # Prints the "MACINPUTTEST ..." lines of <profile>/veyra_debug.log. Exit code 0 = pass.
 #
 # MODE=menu: right-click context menus only (--veyra-mac-input-test=menu: page, link with "Open Link in New
-# Tab" picked, video; about 15 s). Veyra opens in the background (open -g) and is never activated, so the
-# front app keeps the focus; each menu shows for 0.4 s and is closed by the test.
+# Tab" picked, video; a blob: (MediaSource) video with Loop, Show Controls and Picture in Picture picked from the
+# menu; an image with Copy Image; about 30 s). Veyra opens in the background (open -g) and is never activated, so
+# the front app keeps the focus; each menu shows for 0.4 s and is closed by the test. A Picture in Picture window
+# shows for about 3 s, and Copy Image replaces the Mac's clipboard with a small test image.
 #
 #   [MODE=menu] tests/window/mac_input_e2e_mac.sh [path/to/Veyra.app] [--keep]
 set -u

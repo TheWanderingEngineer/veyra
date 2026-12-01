@@ -115,5 +115,14 @@ std::string TakeShownMenusForTest();
 // The next menu shown runs its item titled |title| (as a click on it would)
 // instead of only closing; empty: none.
 void PickMenuItemForTest(const std::string& title);
+// The general pasteboard's change count (reading it never shows macOS's
+// paste alert).
+long PasteboardChangeCountForTest();
+// The image on the general pasteboard: "png=<w>x<h> tiff=<0|1>
+// rgb=<r>,<g>,<b>" (pixel size, a TIFF copy present, the color of the
+// middle pixel), or "none". Call it only when this application wrote the
+// pasteboard last (PasteboardChangeCountForTest moved): reading another
+// app's data could make macOS ask the user.
+std::string DescribePasteboardImageForTest();
 
 }  // namespace veyra::platform

@@ -7,6 +7,8 @@ set(VEYRA_CORE_SRCS
   core/bookmarks_bar.h
   core/bookmarks_bar_view.cc
   core/bookmarks_bar_view.h
+  core/devtools_call.cc
+  core/devtools_call.h
   core/error_pages.cc
   core/error_pages.h
   core/extension_popup.cc
@@ -21,6 +23,8 @@ set(VEYRA_CORE_SRCS
   core/link_click_renderer.h
   core/link_open_rules.cc
   core/link_open_rules.h
+  core/media_commands.cc
+  core/media_commands.h
   core/notice_bar.cc
   core/notice_bar.h
   core/page_basics.cc

@@ -8,6 +8,7 @@
 
 #include "tests/gtest/include/gtest/gtest.h"
 
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -15,6 +16,7 @@ namespace veyra::alloy_menu {
 namespace {
 
 // "id:label" per item ("-" for separators, "!" before a disabled item,
+// "(on)" / "(off)" after a check item,
 // submenus as "id:label[...]").
 std::string Describe(const std::vector<Item>& items) {
   std::string out;
@@ -26,6 +28,7 @@ std::string Describe(const std::vector<Item>& items) {
     }
     if (!item.enabled) out += "!";
     out += std::to_string(item.id) + ":" + item.label;
+    if (item.kind == Item::Kind::kCheck) out += item.checked ? "(on)" : "(off)";
     if (item.kind == Item::Kind::kSubMenu) out += "[" + Describe(item.items) + "]";
   }
   return out;
@@ -113,8 +116,8 @@ TEST(AlloyMenu, LinkedImageHasBoth) {
 }
 
 TEST(AlloyMenu, StreamedVideoHasNoSourceItems) {
-  // YouTube plays from blob: URLs: nothing to open or save, so the menu is
-  // the page menu (back, forward, reload, ...).
+  // YouTube plays from blob: URLs: nothing to open or save. Without any
+  // player item (no flags) the menu is the page menu (back, forward, ...).
   Input in;
   in.media = Media::kVideo;
   in.media_url = "blob:https://www.youtube.com/0b1c";
@@ -123,6 +126,156 @@ TEST(AlloyMenu, StreamedVideoHasNoSourceItems) {
   in.media_url = "https://example.com/v.webm";
   EXPECT_EQ(Describe(Menu(in)),
             "26605:Open Video in New Tab,26606:Save Video As\xE2\x80\xA6,26607:Copy Video Address,-,26608:I&nspect");
+}
+
+MediaState AllVideoFlags() {
+  MediaState s;
+  s.can_loop = true;
+  s.can_toggle_controls = true;
+  s.can_picture_in_picture = true;
+  return s;
+}
+
+TEST(AlloyMenu, BlobVideoGetsLoopControlsAndPictureInPicture) {
+  // YouTube's video (blob: source): the player items, nothing to open or
+  // save, and not the page menu.
+  Input in;
+  in.media = Media::kVideo;
+  in.media_url = "blob:https://www.youtube.com/0b1c";
+  in.media_state = AllVideoFlags();
+  EXPECT_EQ(Describe(Menu(in)),
+            "26609:Loop(off),26610:Show Controls(off),26611:Picture in Picture(off),-,26608:I&nspect");
+}
+
+TEST(AlloyMenu, VideoWithSourceHasPlayerThenAddressItems) {
+  Input in;
+  in.media = Media::kVideo;
+  in.media_url = "https://example.com/v.webm";
+  in.media_state = AllVideoFlags();
+  in.media_state.loop = true;
+  in.media_state.controls = true;
+  in.media_state.picture_in_picture = true;
+  EXPECT_EQ(Describe(Menu(in)),
+            "26609:Loop(on),26610:Show Controls(on),26611:Picture in Picture(on),-,"
+            "26605:Open Video in New Tab,26606:Save Video As\xE2\x80\xA6,26607:Copy Video Address,-,26608:I&nspect");
+}
+
+TEST(AlloyMenu, UnsupportedPlayerItemsAreHidden) {
+  Input in;
+  in.media = Media::kVideo;
+  in.media_url = "blob:https://example.com/1";
+  in.media_state.can_loop = true;
+  // Checked state without the capability shows nothing.
+  in.media_state.controls = true;
+  in.media_state.picture_in_picture = true;
+  EXPECT_EQ(Describe(Menu(in)), "26609:Loop(off),-,26608:I&nspect");
+  in.media_state = {};
+  in.media_state.can_picture_in_picture = true;
+  EXPECT_EQ(Describe(Menu(in)), "26611:Picture in Picture(off),-,26608:I&nspect");
+}
+
+TEST(AlloyMenu, VideoInErrorHasNoPlayerItems) {
+  Input in;
+  in.media = Media::kVideo;
+  in.media_url = "https://example.com/broken.webm";
+  in.media_state = AllVideoFlags();
+  in.media_state.in_error = true;
+  EXPECT_EQ(Describe(Menu(in)),
+            "26605:Open Video in New Tab,26606:Save Video As\xE2\x80\xA6,26607:Copy Video Address,-,26608:I&nspect");
+  in.media_url = "blob:https://example.com/1";  // Nothing left: the page menu.
+  EXPECT_TRUE(HasId(Menu(in), kCefBack));
+  EXPECT_FALSE(HasId(Menu(in), kMediaLoop));
+}
+
+TEST(AlloyMenu, AudioHasLoopAndControlsButNoPictureInPicture) {
+  Input in;
+  in.media = Media::kAudio;
+  in.media_url = "https://example.com/a.mp3";
+  in.media_state = AllVideoFlags();  // Picture in Picture is for videos only.
+  in.media_state.loop = true;
+  EXPECT_EQ(Describe(Menu(in)),
+            "26609:Loop(on),26610:Show Controls(off),-,"
+            "26605:Open Audio in New Tab,26606:Save Audio As\xE2\x80\xA6,26607:Copy Audio Address,-,26608:I&nspect");
+  // Chromium never lets audio hide its controls (no CAN_TOGGLE_CONTROLS).
+  in.media_state.can_toggle_controls = false;
+  EXPECT_FALSE(HasId(Menu(in), kMediaShowControls));
+  EXPECT_TRUE(HasId(Menu(in), kMediaLoop));
+}
+
+TEST(AlloyMenu, ImageWithCopyImage) {
+  Input in;
+  in.media = Media::kImage;
+  in.media_url = "https://example.com/i.png";
+  in.image_copyable = true;
+  in.media_state = AllVideoFlags();  // Never player items on images.
+  EXPECT_EQ(Describe(Menu(in)),
+            "26605:Open Image in New Tab,26606:Save Image As\xE2\x80\xA6,26612:Copy Image,26607:Copy Image Address,-,"
+            "26608:I&nspect");
+}
+
+TEST(AlloyMenu, BlobAndDataImagesOnlyCopyImage) {
+  Input in;
+  in.media = Media::kImage;
+  in.media_url = "blob:https://example.com/5f2a";
+  in.image_copyable = true;
+  EXPECT_EQ(Describe(Menu(in)), "26612:Copy Image,-,26608:I&nspect");
+  in.media_url = "data:image/png;base64,iVBORw0KGgo=";
+  EXPECT_EQ(Describe(Menu(in)), "26612:Copy Image,-,26608:I&nspect");
+  // Nothing Veyra can fetch: the page menu, as before.
+  in.image_copyable = false;
+  EXPECT_TRUE(HasId(Menu(in), kCefReload));
+  EXPECT_FALSE(HasId(Menu(in), kCopyImage));
+}
+
+TEST(AlloyMenu, LinkedBlobVideoHasLinkAndPlayerItems) {
+  Input in;
+  in.link_url = "https://example.com/watch";
+  in.media = Media::kVideo;
+  in.media_url = "blob:https://example.com/1";
+  in.media_state = AllVideoFlags();
+  const std::vector<Item> m = Menu(in);
+  EXPECT_TRUE(HasId(m, kOpenLinkInNewTab));
+  EXPECT_TRUE(HasId(m, kMediaPictureInPicture));
+  EXPECT_FALSE(HasId(m, kCefBack));
+  EXPECT_FALSE(HasId(m, kCopyMediaAddress));
+}
+
+TEST(AlloyMenu, CopyableImageUrls) {
+  EXPECT_TRUE(IsCopyableImageUrl("https://example.com/i.png"));
+  EXPECT_TRUE(IsCopyableImageUrl("http://example.com/i.png"));
+  EXPECT_TRUE(IsCopyableImageUrl("file:///Users/x/i.png"));
+  EXPECT_TRUE(IsCopyableImageUrl("DATA:image/png;base64,AAAA"));
+  EXPECT_TRUE(IsCopyableImageUrl("blob:https://example.com/5f2a"));
+  EXPECT_FALSE(IsCopyableImageUrl(""));
+  EXPECT_FALSE(IsCopyableImageUrl("blob:"));
+  EXPECT_FALSE(IsCopyableImageUrl("data:text/html,<b>x</b>"));
+  EXPECT_FALSE(IsCopyableImageUrl("javascript:alert(1)"));
+  EXPECT_FALSE(IsCopyableImageUrl("chrome://favicon/x"));
+}
+
+TEST(AlloyMenu, MediaActionsSetTheOppositeOfTheTick) {
+  MediaState s;
+  EXPECT_TRUE(MediaActionFor(kMediaLoop, s).on);
+  EXPECT_TRUE(MediaActionFor(kMediaShowControls, s).on);
+  EXPECT_TRUE(MediaActionFor(kMediaPictureInPicture, s).on);
+  s.loop = s.controls = s.picture_in_picture = true;
+  EXPECT_FALSE(MediaActionFor(kMediaLoop, s).on);
+  EXPECT_FALSE(MediaActionFor(kMediaShowControls, s).on);
+  EXPECT_FALSE(MediaActionFor(kMediaPictureInPicture, s).on);
+  EXPECT_EQ(MediaActionFor(kMediaLoop, s).command, kMediaLoop);
+  EXPECT_EQ(MediaActionFor(kInspect, s).command, 0);
+}
+
+TEST(AlloyMenu, MediaScriptCarriesActionPointAndEscapedSource) {
+  const std::string js = MediaScript({kMediaLoop, true}, 120.5, 40, "blob:https://x/\"a\"\\b\n\xE2\x80\xA8");
+  EXPECT_EQ(js.rfind("(()=>{const act='loop',on=true,", 0), 0u) << js;
+  EXPECT_NE(js.find("src=\"blob:https://x/\\\"a\\\"\\\\b\\u000a\\u2028\";"), std::string::npos) << js;
+  EXPECT_NE(js.find("let x=120.50,y=40.00;"), std::string::npos) << js;
+  EXPECT_EQ(js.substr(js.size() - 4), "})()") << js;
+  const std::string pip = MediaScript({kMediaPictureInPicture, false}, std::nan(""), std::nan(""), "");
+  EXPECT_NE(pip.find("act='pip',on=false,src=\"\";let x=NaN,y=NaN;"), std::string::npos) << pip;
+  EXPECT_NE(pip.find("exitPictureInPicture"), std::string::npos);
+  EXPECT_NE(MediaScript({kMediaShowControls, true}, 0, 0, "").find("act='controls'"), std::string::npos);
 }
 
 TEST(AlloyMenu, SelectionCopiesAndSearches) {

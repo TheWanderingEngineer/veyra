@@ -26,6 +26,9 @@ struct BasicsTestHooks {
   int veyra_commands_run = 0;       // Veyra's own items handled.
   // Links opened in a special way.
   std::vector<std::string> routed;  // "<target>|<url>" per routed link.
+  // Alloy-tab media items (media_commands.h): the script's report per Loop /
+  // Show Controls / Picture in Picture, "copy-image=ok|failed".
+  std::vector<std::string> media_reports;
   // JavaScript dialogs.
   int js_dialogs = 0;               // OnJSDialog calls.
   int js_dialogs_suppressed = 0;
