@@ -252,7 +252,9 @@ void WriteFindFixtures(std::string* find_url, std::string* nomatch_url) {
          "window.keysSeen+=e.key.length===1?e.key:'['+e.key+']';},true);</script>";
   std::ofstream(dir + "/mac-nomatch.html", std::ios::binary)
       << "<!doctype html><title>No match</title><body style=\"margin:40px;font:16px sans-serif\">"
-         "<p><input id=q style=\"width:300px;height:40px\"></p><p>Nothing to see here.</p>";
+         "<p><input id=q style=\"width:300px;height:40px\"></p><p>Nothing to see here.</p>"
+         "<script>window.keysSeen='';addEventListener('keydown',(e)=>{"
+         "window.keysSeen+=e.key.length===1?e.key:'['+e.key+']';},true);</script>";
   *find_url = "file://" + dir + "/mac-find.html";
   *nomatch_url = "file://" + dir + "/mac-nomatch.html";
 }
@@ -692,13 +694,16 @@ void VeyraWindow::RunMacInputTestStep(int step) {
     case 219:
       Check("find-close-button", find_bar_ && !find_bar_->IsVisible() && !find_bar_->HasKeyboardFocus(),
             bar_info());
+      focus_log("after the close button");
       keys("x");
       return next(231, 900);
     case 231:
       // No match was selected: the page's input has the keys again.
-      return Eval(tab_browser(), "[(document.activeElement||{}).id||'',document.getElementById('q').value]",
+      return Eval(tab_browser(),
+                  "[(document.activeElement||{}).id||'',document.getElementById('q').value,window.keysSeen,"
+                  "String(document.hasFocus())]",
                   [=, this, &t](CefRefPtr<CefValue> v) {
-                    Check("find-close-keys-back-to-input", Json(v) == "[\"q\",\"x\"]", Json(v));
+                    Check("find-close-keys-back-to-input", Json(v).rfind("[\"q\",\"x\",", 0) == 0, Json(v));
                     ActivateTab(t.find_tab);
                     next(220, 1000);
                   });
