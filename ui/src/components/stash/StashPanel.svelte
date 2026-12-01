@@ -790,8 +790,9 @@
   .page .item:focus-within .tools {
     opacity: 1;
   }
+  /* The toolbar fades into the hovered row: the sheet's color under the hover wash. */
   .popover .item {
-    --bg-row: var(--glass, var(--surface));
+    --bg-row: color-mix(in srgb, var(--glass, var(--surface-raised)) 94.5%, var(--text-primary));
   }
   .busy .tools {
     opacity: 1;
