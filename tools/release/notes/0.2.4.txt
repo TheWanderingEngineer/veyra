@@ -1,0 +1,28 @@
+Changes
+- Mac: graphics acceleration is back. A startup speed-up meant for Windows (2026-11-23) made the Mac draw everything without the graphics chip, so the
+  animated new tab backgrounds (rain and the other scenes) stayed dark and YouTube dropped most frames. Videos now
+  play smoothly again (1080p, 1440p and 4K at 60 frames per second without dropped frames in tests).
+- Clicking a link now opens it in a new tab and switches to it. Settings -> Appearance -> Links lets you choose
+  "Same tab" or "New tab only for other sites" instead. Closing the new tab right away takes you back to the page you came from.
+- Mac: right-clicking a link, picture or page shows a full menu: open in new tab, new window or private window,
+  copy link or image address, save, copy, search, inspect. (Windows already had these; they are now tested.)
+- Your Mac no longer lists itself under "On other devices". If the keychain refuses Veyra's sync keys (as after
+  installing 0.2.3 by hand), Veyra stays signed in and shows "Try again" instead of quietly starting over as a new
+  device. Old copies of the same device left over from earlier are removed or hidden.
+- Mac: Veyra now has a stable signature of its own, so the keychain keeps trusting it across updates. The update
+  to 0.2.4 may still ask for your keychain password one last time: choose "Always Allow".
+- The sidebar's small animations (loading spinner, sound bars, download circle) move in small steps. They used
+  to redraw 120 times a second and doubled the graphics work while a video played.
+
+Security fixes
+- None.
+
+Known gaps
+- Mac: videos such as YouTube's still get the short page menu, and the Mac menu has no Loop, Picture in picture
+  or Copy image yet (YouTube's own menu, on the first right-click, has "Copy video URL").
+- "Save link as", "Save image as" and "Save video as" save straight to Downloads without asking where.
+- A new tab page opened in the background may show its loading spinner for about a minute.
+
+Status changes
+- Link click behavior (TAB-015): new, In Progress.
+- Right-click menus (CTX-001): Mac menus for links, pictures and pages.

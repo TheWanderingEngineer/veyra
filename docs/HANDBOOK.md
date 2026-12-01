@@ -153,8 +153,10 @@ there (no LAN, no internet). Plan: move both to a rented VPS with HTTPS when fri
    ask for the keychain password once.
 
 Versions: 0.1.0 (first install, 2026-11-25) · 0.1.1 (prepared, never shipped; folded into 0.2.0) · 0.2.0 (sync,
-passwords, round-10 follow-ups) · 0.2.1 (two-step sign-ins, last tab closes window, Mac input fix; 2026-11-26) · 0.2.2 (crash fix, collapsed rail, synced tabs in the sidebar; 2026-11-26) · **0.2.3** (Veyra Vault + Stash, Mac auto-updates, background tabs, dark-theme canvas) — shipped
-2026-11-28 for Windows and Mac; server veyra-sync 0.3.0.
+passwords, round-10 follow-ups) · 0.2.1 (two-step sign-ins, last tab closes window, Mac input fix; 2026-11-26) · 0.2.2 (crash fix, collapsed rail, synced tabs in the sidebar; 2026-11-26) · 0.2.3 (Veyra Vault + Stash, Mac auto-updates, background tabs, dark-theme canvas; shipped
+2026-11-28 for Windows and Mac; server veyra-sync 0.3.0) · **0.2.4** (round 15: Mac GPU back, links open in a new tab
+(setting), Mac right-click menus, keystore refusals keep the enrollment, stable Mac signature, stepped sidebar
+animations) — prepared 2026-12-01 (combined main built and e2e-tested on both machines), shipped by the owner.
 
 Giving Veyra to someone: Windows `veyra-setup-<v>.exe` (SmartScreen: More info → Run anyway; no code-signing
 certificate); Mac `.dmg` (not notarized: right-click → Open, or `xattr -dr com.apple.quarantine /Applications/Veyra.app`).
