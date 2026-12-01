@@ -6,7 +6,8 @@
 // dialog and holds it for screenshots.
 //
 // Covers: CTX-001, CTX-002, CTX-004 (native menu), PRF-005, INC-001,
-// DND-001, DND-002, UI-032, UI-030 (permission path only), TAB-007
+// DND-001, DND-002, UI-032, UI-030 (permission path only), TAB-007,
+// DL-002 (save link / image / video as asks where to save)
 //
 // The fixture (tests/basics/basics_server.js, started by
 // tests/basics/basics_e2e.ps1) serves the pages on 127.0.0.1; the profile's
@@ -28,7 +29,13 @@
 //      item there and enabled; "Copy link / video address" put the address
 //      on the clipboard (the user's text is put back), "Open link / video in
 //      new tab" open background tabs of this window, loop, controls and
-//      picture in picture switch, "Save video as" downloads it.
+//      picture in picture switch, "Save video as" asks where (the dialog is
+//      answered by the test) and saves it there.
+//      1c. DL-002: "Save link as" asks (the test's answer is saved and
+//      listed), the next one proposes the folder chosen before and, when
+//      cancelled, leaves no download behind (list, memory); "Save image as"
+//      asks; an ordinary attachment download with downloads.askWhere off
+//      saves without a dialog.
 //   2. Every "open ..." item: a background tab of this window, a new normal
 //      window, a private window, a window of the other profile, the image,
 //      a search with the profile's engine, view-source:, and no stray
@@ -61,6 +68,7 @@
 #include "app/core/profile_hub.h"
 #include "app/core/veyra_app.h"
 #include "app/core/veyra_window.h"
+#include "app/features/downloads/downloads_feature.h"
 #include "app/features/vault/clipboard.h"
 #include "app/platform/page_test.h"
 #include "app/services/prefs/prefs.h"
@@ -117,11 +125,62 @@ struct BasicsState {
   std::vector<int> overflow_ids;
   bool video_menu_ok = false;     // The video menu had every item, enabled.
   std::string clipboard_before;   // Restored after the copy checks.
+  // Save as (DL-002).
+  size_t dialogs_before = 0;
+  size_t entries_before = 0;
+  std::string reply;              // Last bridge reply (downloads.list).
 };
 
 BasicsState& State() {
   static BasicsState state;
   return state;
+}
+
+// Keeps a bridge reply for the next step.
+class ReplyCatcher : public CefMessageRouterBrowserSide::Callback {
+ public:
+  void Success(const CefString& response) override { State().reply = response.ToString(); }
+  void Success(const void*, size_t) override {}
+  void Failure(int error_code, const CefString&) override {
+    State().reply = "error " + std::to_string(error_code);
+  }
+
+ private:
+  IMPLEMENT_REFCOUNTING(ReplyCatcher);
+};
+
+// One downloads.list row: "<state>|<path>|<url>".
+std::vector<std::string> ListedDownloads(const std::string& reply) {
+  std::vector<std::string> out;
+  CefRefPtr<CefValue> v = CefParseJSON(reply, JSON_PARSER_RFC);
+  if (!v || v->GetType() != VTYPE_DICTIONARY) return out;
+  CefRefPtr<CefListValue> items = v->GetDictionary()->GetList("items");
+  for (size_t i = 0; items && i < items->GetSize(); ++i) {
+    CefRefPtr<CefDictionaryValue> e = items->GetDictionary(i);
+    if (!e) continue;
+    out.push_back(e->GetString("state").ToString() + "|" + e->GetString("path").ToString() + "|" +
+                  e->GetString("url").ToString());
+  }
+  return out;
+}
+
+// Case and separators folded, for comparing paths.
+std::string FoldPath(std::string s) {
+  for (char& c : s) {
+    if (c == '\\') c = '/';
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+  }
+  return s;
+}
+
+// |dir|/|name| with the platform's separator.
+std::string JoinPath(const std::string& dir, const std::string& name) {
+  return PathToUtf8(PathFromUtf8(dir) / PathFromUtf8(name));
+}
+
+bool FileExists(const std::string& path) {
+  std::error_code ec;
+  return std::filesystem::exists(PathFromUtf8(path), ec);
 }
 
 void Check(const char* what, bool ok, const std::string& detail = {}) {
@@ -321,6 +380,25 @@ void VeyraWindow::RunBasicsTestStep(int step) {
     t.routed_before = hooks.routed.size();
     if (first && first->id != active_tab_id_) ActivateTab(first->id);
     RightClick(page, x, y);
+  };
+  // Save as (DL-002): the run's download folder, the file dialogs requested
+  // since |dialogs_before|, the downloads feature's entries and list.
+  const std::string dl_dir = cl->GetSwitchValue("veyra-download-dir").ToString();
+  auto dialog_requested = [&]() { return hooks.file_dialogs.size() == t.dialogs_before + 1; };
+  auto last_dialog = [&]() { return hooks.file_dialogs.empty() ? std::string() : hooks.file_dialogs.back(); };
+  auto download_entries = [this]() -> size_t {
+    Feature* f = Features().FindForCommand("downloads.list");
+    return f && f->name() == "downloads" ? static_cast<DownloadsFeature*>(f)->EntryCountForTest() : 0;
+  };
+  auto list_downloads = [this, &t]() {
+    t.reply.clear();
+    Feature* f = Features().FindForCommand("downloads.list");
+    if (!f) return;
+    BridgeRequest req;
+    req.cmd = "downloads.list";
+    req.args = CefDictionaryValue::Create();
+    req.page_host = "downloads";
+    f->HandleCommand(req, new ReplyCatcher());
   };
   auto routed_since = [&](const std::string& prefix) {
     for (size_t i = t.routed_before; i < hooks.routed.size(); ++i) {
@@ -651,29 +729,139 @@ void VeyraWindow::RunBasicsTestStep(int step) {
       next(314, 1000);
       return;
     case 314:
-      // "Save video as" downloads the file like any download (Veyra's
-      // downloads feature picks the folder: the test's --veyra-download-dir).
+      // DL-002: "Save video as" asks where to save, like Chrome; the test
+      // answers the dialog with a file in the run's --veyra-download-dir.
+      t.dialogs_before = hooks.file_dialogs.size();
+      hooks.file_dialog_answer = dl_dir.empty() ? std::string() : JoinPath(dl_dir, "video.webm");
       menu(kVideoX, kVideoY, IDC_CONTENT_CONTEXT_SAVEAVAS);
       t.polls = 0;
       next(316, 1500);
       return;
     case 316: {
-      const std::string dir = cl->GetSwitchValue("veyra-download-dir").ToString();
-      std::error_code ec;
-      const bool saved = !dir.empty() && std::filesystem::exists(PathFromUtf8(dir + "/video.webm"), ec);
-      if (!saved && !dir.empty() && ++t.polls < 10) {
+      const bool saved = !dl_dir.empty() && FileExists(JoinPath(dl_dir, "video.webm"));
+      if (!saved && !dl_dir.empty() && ++t.polls < 10) {
         next(316, 500);
         return;
       }
       t.polls = 0;
-      Check("save-video", saved, dir.empty() ? "run with --veyra-download-dir" : "");
+      hooks.file_dialog_answer.clear();
+      Check("save-video-asks", dialog_requested() && Contains(last_dialog(), "video.webm"), last_dialog());
+      Check("save-video", saved, dl_dir.empty() ? "run with --veyra-download-dir" : "");
       next(315, 100);
       return;
     }
     case 315:
       vault::clipboard::WriteText(t.clipboard_before);
+      next(320, 100);
+      return;
+
+    // ----------------------------------- 1c. Save ... as asks (DL-002) ---
+    case 320: {
+      if (dl_dir.empty()) {
+        Check("save-as", false, "run with --veyra-download-dir");
+        next(20, 100);
+        return;
+      }
+      // "Save link as": the dialog is requested (answered with a file in a
+      // folder of the test's choice), the file is saved there and listed.
+      std::error_code ec;
+      std::filesystem::create_directories(PathFromUtf8(JoinPath(dl_dir, "chosen")), ec);
+      t.dialogs_before = hooks.file_dialogs.size();
+      hooks.file_dialog_answer = JoinPath(JoinPath(dl_dir, "chosen"), "saved-link.html");
+      menu(kLinkX, kLinkY, IDC_CONTENT_CONTEXT_SAVELINKAS);
+      t.polls = 0;
+      next(321, 1500);
+      return;
+    }
+    case 321: {
+      const std::string answer = JoinPath(JoinPath(dl_dir, "chosen"), "saved-link.html");
+      const bool saved = FileExists(answer);
+      if (!saved && ++t.polls < 10) {
+        next(321, 500);
+        return;
+      }
+      t.polls = 0;
+      hooks.file_dialog_answer.clear();
+      // Proposed: the link's name in the download folder (the folder of the
+      // video saved above, or the test's folder).
+      Check("save-link-as-asks",
+            dialog_requested() && Contains(last_dialog(), "linked") &&
+                Contains(FoldPath(last_dialog()), FoldPath(dl_dir)),
+            last_dialog());
+      Check("save-link-as-saved", saved);
+      list_downloads();
+      next(322, 800);
+      return;
+    }
+    case 322: {
+      const std::string answer = FoldPath(JoinPath(JoinPath(dl_dir, "chosen"), "saved-link.html"));
+      std::string rows;
+      bool listed = false;
+      for (const std::string& row : ListedDownloads(t.reply)) {
+        rows += row.substr(0, 300) + ";";
+        if (row.rfind("complete|", 0) == 0 && Contains(FoldPath(row), answer)) listed = true;
+      }
+      Check("save-link-as-listed", listed, rows);
+      // Cancelled: no download is left anywhere (list, memory, disk).
+      t.dialogs_before = hooks.file_dialogs.size();
+      t.entries_before = download_entries();
+      hooks.file_dialog_answer.clear();
+      menu(kLinkX, kLinkY, IDC_CONTENT_CONTEXT_SAVELINKAS);
+      next(323, 3000);
+      return;
+    }
+    case 323:
+      // Like Chrome, the dialog proposes the folder last saved to.
+      Check("save-as-remembers-folder",
+            dialog_requested() && Contains(FoldPath(last_dialog()), FoldPath(JoinPath(dl_dir, "chosen")) + "/"),
+            last_dialog());
+      Check("save-link-as-cancel-leaves-nothing", download_entries() == t.entries_before,
+            std::to_string(t.entries_before) + " -> " + std::to_string(download_entries()));
+      list_downloads();
+      next(324, 800);
+      return;
+    case 324: {
+      std::string rows;
+      bool cancelled_listed = false;
+      for (const std::string& row : ListedDownloads(t.reply)) {
+        rows += row.substr(0, 300) + ";";
+        if (row.rfind("cancelled|", 0) == 0) cancelled_listed = true;
+      }
+      Check("save-as-cancel-not-listed", !t.reply.empty() && !cancelled_listed, rows);
+      // "Save image as" asks too (cancelled).
+      t.dialogs_before = hooks.file_dialogs.size();
+      t.entries_before = download_entries();
+      menu(kImageX, kImageY, IDC_CONTENT_CONTEXT_SAVEIMAGEAS);
+      next(325, 3000);
+      return;
+    }
+    case 325:
+      Check("save-image-as-asks", dialog_requested() && Contains(last_dialog(), "image"), last_dialog());
+      Check("save-image-as-cancel-leaves-nothing", download_entries() == t.entries_before,
+            std::to_string(t.entries_before) + " -> " + std::to_string(download_entries()));
+      // An ordinary download (a click on a link the server sends as an
+      // attachment) with downloads.askWhere off: saved, no dialog.
+      t.dialogs_before = hooks.file_dialogs.size();
+      t.entries_before = download_entries();
+      Eval(page, "document.getElementById('dl').click(),1");
+      t.polls = 0;
+      next(326, 1500);
+      return;
+    case 326: {
+      const bool saved = FileExists(JoinPath(dl_dir, "report.txt"));
+      if (!saved && ++t.polls < 10) {
+        next(326, 500);
+        return;
+      }
+      t.polls = 0;
+      Check("ordinary-download-no-ask",
+            saved && hooks.file_dialogs.size() == t.dialogs_before && download_entries() == t.entries_before + 1,
+            std::string(saved ? "saved" : "not saved") + " dialogs=" +
+                std::to_string(hooks.file_dialogs.size() - t.dialogs_before) + " entries=" +
+                std::to_string(t.entries_before) + "->" + std::to_string(download_entries()));
       next(20, 100);
       return;
+    }
 
     // ---------------------------------------------------- 2. Routing ---
     case 20:

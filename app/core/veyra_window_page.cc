@@ -357,6 +357,10 @@ bool VeyraWindow::OnContextMenuCommand(CefRefPtr<CefBrowser> browser,
   bool handled = true;
   const std::string link_url = params->GetLinkUrl().ToString();
   const std::string media_url = params->GetSourceUrl().ToString();
+  auto note_save_as = [this, &browser](const std::string& url) {
+    const int browser_id = browser->GetIdentifier();
+    Features().ForEach([browser_id, &url](Feature& f) { f.OnSaveAsCommand(browser_id, url); });
+  };
   switch (command_id) {
     // The Alloy-style menu (alloy_menu.h); the same targets as Chromium's
     // own items take in OnOpenURLFromTab.
@@ -391,9 +395,25 @@ bool VeyraWindow::OnContextMenuCommand(CefRefPtr<CefBrowser> browser,
     case alloy_menu::kSaveLinkAs:
     case alloy_menu::kSaveMediaAs: {
       const std::string& url = command_id == alloy_menu::kSaveLinkAs ? link_url : media_url;
-      if (page_basics::IsOpenableLinkUrl(url)) browser->GetHost()->StartDownload(url);
+      if (page_basics::IsOpenableLinkUrl(url)) {
+        note_save_as(url);  // DL-002: the download asks where to save.
+        browser->GetHost()->StartDownload(url);
+      }
       break;
     }
+    // DL-002: Chromium's own "Save link / image / video as" (Chrome-style
+    // tabs). CEF calls this just before Chromium runs the item, which
+    // downloads the link or the media's source next (an image or canvas
+    // without an address: its pixels). Veyra's download handler decides the
+    // target, so Chromium's own "ask" never happens: the request is
+    // remembered and the downloads feature shows the save dialog
+    // (app/features/downloads/core/save_as.h).
+    case IDC_CONTENT_CONTEXT_SAVELINKAS:
+    case IDC_CONTENT_CONTEXT_SAVEIMAGEAS:
+    case IDC_CONTENT_CONTEXT_SAVEAVAS:
+      note_save_as(command_id == IDC_CONTENT_CONTEXT_SAVELINKAS ? link_url : media_url);
+      handled = false;  // Chromium runs the item.
+      break;
     case alloy_menu::kCopyLinkAddress:
     case alloy_menu::kCopyMediaAddress: {
       const std::string& url = command_id == alloy_menu::kCopyLinkAddress ? link_url : media_url;
@@ -669,7 +689,8 @@ bool VeyraWindow::AreDialogsBlocked(int tab_id) const {
 
 CefRefPtr<CefDialogHandler> VeyraWindow::GetDialogHandler() {
   // Chromium's native file dialogs in normal use; the test records and
-  // cancels them so no dialog waits for a click.
+  // answers them (cancel, or BasicsTestHooks::file_dialog_answer) so no
+  // dialog waits for a click.
 #if VEYRA_TEST_HOOKS
   return BasicsTest().active ? this : nullptr;
 #else
@@ -689,7 +710,11 @@ bool VeyraWindow::OnFileDialog(CefRefPtr<CefBrowser> browser,
   if (!BasicsTest().active) return false;
   BasicsTest().file_dialogs.push_back(std::to_string(mode) + "|" +
                                       default_file_path.ToString());
-  callback->Cancel();
+  if (!BasicsTest().file_dialog_answer.empty()) {
+    callback->Continue({CefString(BasicsTest().file_dialog_answer)});
+  } else {
+    callback->Cancel();
+  }
   return true;
 #else
   return false;
