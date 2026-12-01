@@ -1,14 +1,15 @@
 // "sounds" feature: short, quiet UI sound effects (SFX-001..SFX-006).
 //
-// Off by default. When on, tab, menu, pin, bookmark, download and error
-// moments make a small synthesized sound (app/features/sounds/core/): no
+// Off by default. When on, tab, menu, pin, drop, toggle, bookmark, download
+// and error moments make a small synthesized sound (app/features/sounds/core/): no
 // samples, no files, nothing on the network. Where the cues come from:
 //   - tab events (Feature::OnTab*): open, close, switch, pin / unpin, mapped
 //     by sounds::TabCues (a window's opening burst is silent);
 //   - other features through FeatureHost::Cue (OnCue): "download" (finished),
 //     "error" (a download failed), "bookmark" (added);
 //   - the sidebar (sounds.play): button clicks, menus opening and closing,
-//     error notices (ui/src/lib/sounds.ts).
+//     error notices, a dragged tab or group landing ("drop"), a switch or
+//     checkbox flipping ("toggle") (ui/src/lib/sounds.ts).
 // Every cue then goes through sounds::Decide (on/off, volumes, private
 // windows, quiet while the system is busy) and sounds::Gate (rate limits)
 // before the native player (sounds::Player) renders it on its own
