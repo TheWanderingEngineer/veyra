@@ -440,9 +440,28 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: var(--space-1);
   }
+  /* The narrowest sidebar: three tiles a row; the footer drops the timer icon so the timer keeps its words. */
   @container amb (max-width: 200px) {
     .grid {
       grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .timer > .icon {
+      display: none;
+    }
+    .timer {
+      padding-left: 0;
+    }
+    .foot {
+      gap: 0;
+      padding-left: 2px;
+    }
+    .foot .ghost {
+      padding: 0 5px;
+      font-size: var(--text-xs);
+    }
+    .timer :global(.vc-select) {
+      gap: 2px;
+      padding: 0 2px 0 6px;
     }
   }
   .tile {
