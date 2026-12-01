@@ -10,6 +10,7 @@
   import { prefs } from './prefs.svelte';
   import { GROUP_TITLE_SIZES, GROUP_TITLE_WEIGHTS, THEMES, type ThemeName } from '../../lib/theme';
   import StatePanel from '../../components/feedback/StatePanel.svelte';
+  import './choice.css';
   import FinishSetting from './FinishSetting.svelte';
 
   let { show }: SectionProps = $props();
@@ -50,14 +51,14 @@
         {:else}
           <div class="themes" role="radiogroup" aria-labelledby="theme-label">
             {#each THEMES as t (t)}
-              <label class="theme-option" class:selected={theme === t}>
+              <label class="opt" class:selected={theme === t}>
                 <input type="radio" name="theme" value={t} checked={theme === t} disabled={!themePref} onchange={() => prefs.set('appearance.theme', t)} />
-                <span class="preview" aria-hidden="true">
+                <span class="opt-face preview" aria-hidden="true">
                   {#each t === 'system' ? ['light', 'dark'] : [t] as v (v)}
                     <span class="pv preview-{v}"><span class="pv-side"></span><span class="pv-main"><span></span><span></span></span></span>
                   {/each}
                 </span>
-                <span class="name">{LABELS[t]}</span>
+                <span class="opt-name">{LABELS[t]}</span>
               </label>
             {/each}
           </div>
@@ -162,49 +163,12 @@
   .themes {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--space-3);
-  }
-  .theme-option {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    padding: var(--space-2) var(--space-2) var(--space-3);
-    border-radius: var(--st-radius-inner);
-    box-shadow: inset 0 0 0 var(--border-w) var(--border-strong);
-    text-align: center;
-    cursor: pointer;
-    transition:
-      background-color var(--motion-micro) var(--ease-standard),
-      box-shadow var(--motion-micro) var(--ease-standard);
-  }
-  .theme-option:hover {
-    background: var(--surface-hover);
-  }
-  .theme-option.selected {
-    box-shadow: inset 0 0 0 var(--focus-w) var(--accent);
-  }
-  .theme-option.selected .name {
-    color: var(--accent);
-    font-weight: var(--weight-semibold);
-  }
-  .theme-option:has(:focus-visible) {
-    outline: var(--focus-w) solid var(--focus-ring);
-    outline-offset: 2px;
-  }
-  .theme-option input {
-    position: absolute;
-    opacity: 0;
-    pointer-events: none;
-  }
-  .name {
-    font-size: var(--text-md);
+    gap: var(--space-4);
   }
   .preview {
     position: relative;
-    height: 64px;
+    height: 72px;
     overflow: hidden;
-    border-radius: var(--radius-md);
   }
   .preview::after {
     content: '';

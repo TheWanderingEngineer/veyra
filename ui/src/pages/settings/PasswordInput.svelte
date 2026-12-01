@@ -48,7 +48,7 @@
 <div class="pw-input">
   <input
     {id}
-    class="mono"
+    class="field mono"
     type={visible ? 'text' : 'password'}
     {value}
     oninput={(e) => oninput(e.currentTarget.value)}
@@ -75,12 +75,6 @@
   input {
     flex: 1;
     min-width: 0;
-    height: var(--control-h);
-    padding: 0 var(--space-3);
-    border: var(--border-w) solid var(--border-strong);
-    border-radius: var(--radius-md);
-    background: var(--surface);
-    color: var(--text-primary);
   }
   input[type='password'] {
     font-family: var(--font-ui);

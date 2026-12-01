@@ -119,7 +119,7 @@
             </ul>
           {/if}
           <form class="add" onsubmit={addPage}>
-            <input type="text" value={newPage} oninput={(e) => (newPage = e.currentTarget.value)} placeholder="https://example.com" aria-label="Page to open on startup" spellcheck="false" autocomplete="off" />
+            <input class="field" type="text" value={newPage} oninput={(e) => (newPage = e.currentTarget.value)} placeholder="https://example.com" aria-label="Page to open on startup" spellcheck="false" autocomplete="off" />
             <button class="button" type="submit" disabled={!newPage.trim()}>Add page</button>
           </form>
         </div>

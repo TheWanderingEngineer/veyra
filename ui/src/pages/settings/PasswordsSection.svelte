@@ -386,7 +386,7 @@
       <h3 id="passwords-list">Saved passwords{entries.length ? ` (${entries.length})` : ''}</h3>
       <div class="card" bind:this={listCard}>
         <div class="row toolbar">
-          <label class="search">
+          <label class="search field">
             {@render icon('M11 4.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 0 0 0-13zM15.8 15.8L20 20', 15)}
             <input
               type="search"
@@ -414,7 +414,6 @@
         {:else if entries.length === 0}
           <div class="row">
             <StatePanel
-              compact
               glyph={KEY}
               title="No saved passwords yet"
               text="Veyra offers to save a password when you sign in to a site. You can also add one or import a file."
@@ -423,7 +422,7 @@
         {:else if groups.length === 0}
           <div class="row"><StatePanel compact title={query.trim() ? `No passwords match “${query.trim()}”` : 'No passwords to show'} /></div>
         {:else}
-          <ul class="sites" aria-label="Saved passwords by site">
+          <ul class="sites rows" aria-label="Saved passwords by site">
             {#each groups as g (g.host)}
               <li>
                 {#each g.entries as e, i (e.id)}
@@ -558,7 +557,7 @@
     display: grid;
     justify-items: start;
     gap: 2px;
-    padding: var(--space-4) var(--space-5);
+    padding: var(--space-4) var(--st-pad);
     border: 0;
     background: transparent;
     text-align: left;
@@ -566,13 +565,17 @@
     transition: background-color var(--motion-micro) var(--ease-standard);
   }
   .tile-button + .tile-button {
-    border-left: var(--border-w) solid var(--border);
+    box-shadow: inset var(--border-w) 0 0 var(--border);
   }
   .tile-button:hover:not(:disabled) {
     background: var(--surface-hover);
+    transition-duration: var(--motion-instant);
   }
   .tile-button[aria-pressed='true'] {
-    background: var(--tab-active);
+    background: var(--accent-soft);
+  }
+  .tile-button:focus-visible {
+    outline-offset: -2px;
   }
   .tile-button:disabled {
     cursor: default;
@@ -588,19 +591,17 @@
     gap: var(--space-3);
     min-height: 56px;
   }
+  /* The kit's .field: a quiet well at rest, a sheet with the focus halo while typing. */
   .search {
     display: flex;
     flex: 1;
     align-items: center;
     gap: var(--space-2);
-    height: var(--control-h);
-    padding: 0 var(--space-3);
-    border-radius: var(--radius-md);
-    background: var(--st-inset);
+    background-color: var(--surface-hover);
     color: var(--text-secondary);
   }
   .search:focus-within {
-    box-shadow: 0 0 0 var(--focus-w) var(--focus-ring);
+    background-color: var(--surface);
   }
   .search input {
     flex: 1;
@@ -621,16 +622,13 @@
     padding: 0;
     list-style: none;
   }
-  .sites > li + li {
-    border-top: var(--border-w) solid var(--border);
-  }
   .entry {
     display: flex;
     align-items: center;
     gap: var(--space-3);
     width: 100%;
     min-height: 48px;
-    padding: var(--space-2) var(--space-5);
+    padding: var(--space-2) var(--st-pad);
     border: 0;
     background: transparent;
     color: var(--text-primary);

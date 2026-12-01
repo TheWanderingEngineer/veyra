@@ -9,6 +9,7 @@
   import { onPageEvent } from './api';
   import { parseSounds, sounds, type SoundSettings, type SoundsPatch } from './soundsApi';
   import StatePanel from '../../components/feedback/StatePanel.svelte';
+  import './choice.css';
   import Slider from '../../lib/controls/Slider.svelte';
   import Switch from '../../lib/controls/Switch.svelte';
 
@@ -169,11 +170,13 @@
           </div>
           <div class="packs" role="radiogroup" aria-labelledby="sfx-style-label">
             {#each v.packs as p (p.id)}
-              <label class="pack" class:selected={v.pack === p.id}>
+              <label class="opt" class:selected={v.pack === p.id}>
                 <input type="radio" name="sfx-pack" value={p.id} checked={v.pack === p.id} onchange={() => choosePack(p.id)} />
-                <svg class="wave" width="64" height="24" viewBox="0 0 64 24" aria-hidden="true"><path d={wave(p.id)} /></svg>
-                <span class="name">{p.name}</span>
-                <span class="desc">{p.description}</span>
+                <span class="opt-face face" aria-hidden="true">
+                  <svg class="wave" width="64" height="24" viewBox="0 0 64 24"><path d={wave(p.id)} /></svg>
+                </span>
+                <span class="opt-name">{p.name}</span>
+                <span class="opt-desc">{p.description}</span>
               </label>
             {/each}
           </div>
@@ -277,59 +280,24 @@
   .packs {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: var(--space-3);
+    gap: var(--space-4);
   }
-  .pack {
-    position: relative;
+  /* The style's face: its sound drawn as a decaying wave on a quiet well. */
+  .face {
     display: grid;
-    justify-items: center;
-    gap: 2px;
-    padding: var(--space-3) var(--space-2);
-    border-radius: var(--st-radius-inner, var(--radius-lg));
-    box-shadow: inset 0 0 0 var(--border-w) var(--border-strong);
-    text-align: center;
-    cursor: pointer;
-    transition:
-      background-color var(--motion-micro) var(--ease-standard),
-      box-shadow var(--motion-micro) var(--ease-standard);
-  }
-  .pack:hover {
-    background: var(--surface-hover);
-  }
-  .pack.selected {
-    box-shadow: inset 0 0 0 var(--focus-w) var(--accent);
-  }
-  .pack.selected .name {
-    color: var(--accent);
-    font-weight: var(--weight-semibold);
-  }
-  .pack:has(:focus-visible) {
-    outline: var(--focus-w) solid var(--focus-ring);
-    outline-offset: 2px;
-  }
-  .pack input {
-    position: absolute;
-    opacity: 0;
-    pointer-events: none;
+    place-items: center;
+    height: 56px;
+    background: var(--st-inset);
   }
   .wave {
-    margin-bottom: var(--space-1);
     fill: none;
     stroke: var(--text-secondary);
     stroke-width: 1.5;
     stroke-linecap: round;
     stroke-linejoin: round;
   }
-  .pack.selected .wave {
+  .selected .wave {
     stroke: var(--accent);
-  }
-  .name {
-    font-size: var(--text-md);
-  }
-  .desc {
-    color: var(--text-secondary);
-    font-size: var(--text-sm);
-    line-height: 1.4;
   }
 
   .events.off .ev .text {
@@ -354,31 +322,24 @@
     transition:
       background-color var(--motion-micro) var(--ease-standard),
       color var(--motion-micro) var(--ease-standard),
-      transform var(--motion-micro) var(--ease-standard);
+      scale var(--motion-standard) var(--ease-spring);
   }
   .play:hover {
     background: var(--surface-hover);
-    color: var(--accent);
+    color: var(--text-primary);
+    transition-duration: var(--motion-instant), var(--motion-instant), var(--motion-standard);
   }
   .play:active {
-    transform: scale(0.94);
+    scale: 0.94;
   }
   .play .icon {
     margin-left: 2px;
     fill: currentColor;
   }
   .play.playing {
-    background: color-mix(in oklab, var(--accent) 16%, transparent);
+    background: var(--accent-soft);
     box-shadow: inset 0 0 0 var(--border-w) color-mix(in oklab, var(--accent) 45%, transparent);
     color: var(--accent);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .play {
-      transition: none;
-    }
-    .play:active {
-      transform: none;
-    }
   }
   @media (max-width: 760px) {
     .packs {
@@ -387,11 +348,6 @@
     .range,
     .range.small {
       width: 100%;
-    }
-  }
-  @media (forced-colors: active) {
-    .pack.selected {
-      outline: 2px solid Highlight;
     }
   }
 </style>

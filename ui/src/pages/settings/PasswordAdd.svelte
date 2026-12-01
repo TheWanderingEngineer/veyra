@@ -67,7 +67,7 @@
       <label for="pw-add-pass">Password</label>
       <PasswordInput id="pw-add-pass" value={password} oninput={(v) => (password = v)} required onerror={(m) => (message = m)} />
       <label for="pw-add-notes">Notes</label>
-      <textarea id="pw-add-notes" rows="3" bind:value={notes} maxlength={NOTES_MAX} placeholder="Optional"></textarea>
+      <textarea class="field" id="pw-add-notes" rows="3" bind:value={notes} maxlength={NOTES_MAX} placeholder="Optional"></textarea>
     </div>
     <p class="hint warn msg" role="alert">{message}</p>
     <div class="actions">
