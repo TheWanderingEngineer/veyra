@@ -1,49 +1,77 @@
-/* Loaded with its chunk (a same-origin <link>, allowed by the CSP); scoped by the root class. */
+/* Loaded with its chunk (a same-origin <link>, allowed by the CSP); scoped by the root class. A raised sheet
+   (14 px corners, --shadow-3) over a dimmed page, arriving with a short fade and a spring from 96 %: title, fields
+   (a hairline box at rest, the focus halo while the caret is in it), then the actions with the primary right-most. */
 
 .nt-shortcut {
   & {
     width: min(400px, calc(100vw - 32px));
-    padding: var(--space-6);
-    border: var(--border-w) solid var(--border);
-    border-radius: 12px;
-    background: var(--surface);
+    padding: var(--space-5) var(--space-5) var(--space-4);
+    border: 0;
+    border-radius: var(--radius-xl);
+    background: var(--surface-raised);
     color: var(--text-primary);
-    box-shadow: 0 24px 64px rgb(19 18 26 / 0.24);
+    box-shadow: var(--rim), var(--shadow-3);
+    transition:
+      opacity var(--motion-micro) var(--ease-out),
+      scale var(--motion-emphasis) var(--ease-spring);
+    @starting-style {
+      opacity: 0;
+      scale: 0.96;
+    }
   }
   &::backdrop {
-    background: rgb(19 18 26 / 0.32);
+    background: light-dark(rgb(19 18 26 / 0.28), rgb(0 0 0 / 0.5));
+    transition: opacity var(--motion-standard) var(--ease-out);
+    @starting-style {
+      opacity: 0;
+    }
   }
   form {
     display: grid;
     gap: var(--space-4);
   }
   h2 {
-    margin: 0;
+    margin: 0 0 var(--space-1);
     font-size: var(--text-xl);
     font-weight: var(--weight-semibold);
+    letter-spacing: -0.01em;
   }
   label {
     display: grid;
-    gap: var(--space-1);
-    font-size: var(--text-sm);
+    gap: 6px;
     color: var(--text-secondary);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
   }
   input {
     height: 36px;
     padding: 0 var(--space-3);
-    border: var(--border-w) solid var(--border-strong);
+    border: 0;
     border-radius: var(--radius-md);
-    background: var(--bg);
+    background: var(--surface);
+    box-shadow: inset 0 0 0 var(--border-w) var(--border-strong);
     color: var(--text-primary);
-    font-size: var(--text-md);
+    font-size: var(--text-base);
+    font-weight: var(--weight-regular);
+    transition: box-shadow var(--motion-micro) var(--ease-standard);
+  }
+  input::placeholder {
+    color: var(--text-tertiary);
+  }
+  input:hover {
+    box-shadow: inset 0 0 0 var(--border-w) color-mix(in oklab, var(--border-strong) 55%, var(--text-secondary));
   }
   input:focus-visible {
     outline: none;
-    border-color: var(--accent);
-    box-shadow: 0 0 0 var(--focus-w) var(--focus-ring);
+    box-shadow:
+      inset 0 0 0 1.5px var(--focus-ring),
+      0 0 0 3px color-mix(in oklab, var(--focus-ring) 24%, transparent);
+  }
+  input[aria-invalid='true'] {
+    box-shadow: inset 0 0 0 1.5px var(--warning);
   }
   .error {
-    margin: 0;
+    margin: calc(-1 * var(--space-1)) 0 0;
     color: var(--warning);
     font-size: var(--text-sm);
   }
@@ -51,30 +79,43 @@
     display: flex;
     justify-content: flex-end;
     gap: var(--space-2);
+    margin-top: var(--space-2);
   }
   .btn {
     height: var(--control-h);
-    padding: 0 var(--space-4);
+    padding: 0 14px;
     border: var(--border-w) solid var(--border-strong);
     border-radius: var(--radius-md);
-    background: none;
+    background: var(--surface-raised);
+    box-shadow: var(--rim), 0 1px 2px light-dark(rgb(19 18 26 / 0.06), rgb(0 0 0 / 0.25));
     font-size: var(--text-md);
+    font-weight: var(--weight-medium);
     cursor: pointer;
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      filter var(--motion-micro) var(--ease-standard),
+      scale var(--motion-standard) var(--ease-spring);
   }
-  .btn:hover {
-    background: var(--surface-hover);
+  .btn:hover:not(:disabled) {
+    background-color: color-mix(in oklab, var(--surface-raised), var(--text-primary) 5%);
+  }
+  .btn:active:not(:disabled) {
+    scale: 0.97;
   }
   .btn.primary {
     border-color: transparent;
     background: var(--accent);
+    box-shadow:
+      inset 0 0.5px 0 rgb(255 255 255 / 0.25),
+      0 1px 2px color-mix(in oklab, var(--accent) 35%, transparent);
     color: var(--accent-text);
-    font-weight: var(--weight-medium);
   }
-  .btn.primary:hover {
-    background: color-mix(in oklab, var(--accent) 88%, var(--text-primary));
+  .btn.primary:hover:not(:disabled) {
+    background: var(--accent);
+    filter: brightness(1.08);
   }
   .btn:disabled {
-    opacity: 0.5;
+    opacity: 0.45;
     cursor: default;
   }
 }

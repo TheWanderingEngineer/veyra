@@ -50,28 +50,34 @@
 </figure>
 
 <style>
-  /* Last in the page column: pushed to the bottom of the window when there is room, below the content when not. */
+  /* Last in the page column: pushed to the bottom of the window when there is room, below the content when not.
+     The text voice in the page's secondary ink, balanced over two lines at most. */
   .quote {
     order: 1;
-    width: min(560px, 100%);
+    width: min(520px, 100%);
     margin: auto 0 -56px;
     padding-top: var(--space-4);
     color: var(--ink-2, var(--text-secondary));
     text-align: center;
     text-shadow: var(--ink-shadow, none);
-    animation: rise 0.6s var(--ease-standard) both;
+    animation: rise var(--motion-emphasis) var(--ease-out) both;
   }
   blockquote {
     margin: 0;
-    font-family: Georgia, 'Times New Roman', serif;
     font-size: var(--text-lg);
-    font-style: italic;
     line-height: 1.45;
+    text-wrap: balance;
+  }
+  blockquote::before {
+    content: '“';
+  }
+  blockquote::after {
+    content: '”';
   }
   figcaption {
     margin-top: var(--space-1);
     font-size: var(--text-sm);
-    opacity: 0.85;
+    opacity: 0.8;
   }
   figcaption::before {
     content: '— ';
@@ -79,12 +85,7 @@
   @keyframes rise {
     from {
       opacity: 0;
-      transform: translateY(6px);
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .quote {
-      animation: none;
+      translate: 0 6px;
     }
   }
 </style>
