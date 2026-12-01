@@ -260,6 +260,7 @@
     {:else}
       {#if loaded}
         <p class="empty">
+          <span class="disc" aria-hidden="true"><BmIcon name={failed ? 'close' : query.trim() ? 'search' : folder ? 'folder' : 'star'} size={16} /></span>
           {#if failed}Favorites are unavailable.
           {:else if query.trim()}No favorites match.
           {:else if folder}This folder is empty.
@@ -277,7 +278,9 @@
 </div>
 
 <style>
-  /* Anchored on the navigation row like the other popovers, so it stays inside a narrow sidebar. */
+  /* A raised sheet anchored on the navigation row like the other popovers (it stays inside a narrow sidebar) and
+     growing from the star: a header, a search well with the focus halo, rows like tab rows, the favorites bar
+     switch in a calm footer row. */
   .pop {
     position: absolute;
     z-index: 10;
@@ -291,11 +294,12 @@
     max-height: min(480px, calc(100vh - 56px));
     grid-template-rows: auto auto minmax(0, 1fr) auto;
     margin-left: auto;
-    padding: var(--space-2);
-    border: var(--border-w) solid var(--border-strong);
+    padding: var(--space-2) var(--space-1) var(--space-1);
+    border: var(--border-w) solid var(--border);
     border-radius: var(--radius-lg);
-    background: var(--surface);
-    box-shadow: var(--shadow-popover);
+    background: var(--surface-raised);
+    box-shadow: var(--rim), var(--shadow-popover);
+    transform-origin: calc(100% - 60px) 0;
   }
   .pop:focus-visible {
     outline: none;
@@ -304,16 +308,17 @@
     display: flex;
     align-items: center;
     gap: var(--space-1);
-    min-height: 24px;
-    padding-left: var(--space-1);
+    min-height: 28px;
+    padding: 0 2px 0 10px;
   }
   h2 {
     flex: 1;
     min-width: 0;
     margin: 0;
     overflow: hidden;
-    font-size: var(--text-md);
+    font-size: var(--text-base);
     font-weight: var(--weight-semibold);
+    letter-spacing: -0.005em;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -321,9 +326,9 @@
     display: grid;
     place-items: center;
     flex: none;
-    width: 24px;
-    height: 24px;
-    margin-left: calc(-1 * var(--space-1));
+    width: 26px;
+    height: 26px;
+    margin-left: -6px;
     border-radius: var(--radius-md);
     color: var(--text-secondary);
   }
@@ -332,28 +337,43 @@
   }
   .link {
     flex: none;
-    height: 24px;
+    height: 26px;
     padding: 0 var(--space-2);
     border-radius: var(--radius-md);
-    color: var(--accent);
+    color: var(--text-secondary);
     font-size: var(--text-sm);
+  }
+  .back,
+  .link {
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      color var(--motion-micro) var(--ease-standard);
   }
   .back:hover,
   .link:hover {
     background: var(--surface-hover);
+    color: var(--text-primary);
   }
   .search {
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    height: 28px;
-    padding: 0 var(--space-2);
+    height: 30px;
+    margin: 0 var(--space-1);
+    padding: 0 10px;
     border-radius: var(--radius-md);
     background: var(--surface-hover);
+    box-shadow: inset 0 0 0 var(--border-w) var(--border);
     color: var(--text-secondary);
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      box-shadow var(--motion-micro) var(--ease-standard);
   }
   .search:focus-within {
-    box-shadow: 0 0 0 var(--focus-w) var(--focus-ring);
+    background: var(--surface);
+    box-shadow:
+      inset 0 0 0 1.5px var(--focus-ring),
+      0 0 0 3px color-mix(in oklab, var(--focus-ring) 24%, transparent);
   }
   input[type='search'] {
     flex: 1;
@@ -365,11 +385,14 @@
     font-size: var(--text-md);
     user-select: text;
   }
+  input[type='search']::placeholder {
+    color: var(--text-secondary);
+  }
   .list {
     overflow-y: auto;
-    margin: 0 calc(-1 * var(--space-1));
-    padding: 0 var(--space-1);
+    padding: 0;
     scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
   }
   ul {
     margin: 0;
@@ -380,35 +403,44 @@
     position: relative;
   }
   .caption {
-    margin: var(--space-2) var(--space-2) 2px;
+    margin: var(--space-2) 10px var(--space-1);
     color: var(--text-secondary);
     font-size: var(--text-xs);
     font-weight: var(--weight-medium);
   }
   .caption:first-child {
-    margin-top: 0;
+    margin-top: 2px;
   }
   .row {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: 10px;
     width: 100%;
     height: var(--row-h);
-    padding: 0 var(--space-2);
+    padding: 0 10px;
     border-radius: var(--radius-md);
-    color: var(--text-secondary);
+    color: var(--text-tertiary);
     text-align: left;
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      scale var(--motion-standard) var(--ease-spring);
   }
   /* Room for the remove button. */
   li:has(.remove) .row {
-    padding-right: 28px;
+    padding-right: 30px;
   }
   .row:hover,
   .row:focus-visible {
     background: var(--surface-hover);
+    transition-duration: var(--motion-instant), var(--motion-standard);
+  }
+  .row:active {
+    background: var(--surface-pressed);
+    scale: 0.985;
   }
   .row:focus-visible {
-    outline-offset: -2px;
+    outline: none;
+    box-shadow: inset 0 0 0 var(--focus-w) var(--focus-ring);
   }
   .glyph {
     display: grid;
@@ -417,6 +449,9 @@
     width: 16px;
     height: 16px;
     border-radius: var(--radius-sm);
+  }
+  .glyph.folder {
+    color: var(--text-secondary);
   }
   .mono {
     font-size: var(--text-2xs);
@@ -433,16 +468,18 @@
   }
   .remove {
     position: absolute;
-    top: 4px;
-    right: 4px;
+    top: 5px;
+    right: 5px;
     display: grid;
     place-items: center;
-    width: 24px;
-    height: 24px;
+    width: 22px;
+    height: 22px;
     border-radius: var(--radius-sm);
     color: var(--text-secondary);
     opacity: 0;
-    transition: opacity var(--motion-micro) var(--ease-standard);
+    transition:
+      opacity var(--motion-micro) var(--ease-standard),
+      background-color var(--motion-micro) var(--ease-standard);
   }
   li:hover .remove,
   .row:focus-visible + .remove {
@@ -452,19 +489,34 @@
     background: var(--surface-pressed);
     color: var(--text-primary);
   }
+  /* Nothing to list: a quiet icon and one line. */
   .empty {
-    margin: var(--space-3) var(--space-2);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: var(--space-2) 10px var(--space-3);
     color: var(--text-secondary);
     font-size: var(--text-sm);
+    line-height: 1.4;
+  }
+  .disc {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius-full);
+    background: color-mix(in oklab, var(--text-primary) 5%, transparent);
   }
   .foot {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
-    margin: 0 calc(-1 * var(--space-2)) calc(-1 * var(--space-2));
-    padding: var(--space-2) var(--space-3);
+    margin: 0 calc(-1 * var(--space-1)) calc(-1 * var(--space-1));
+    padding: 6px var(--space-3) 6px 14px;
     border-top: var(--border-w) solid var(--border);
+    color: var(--text-secondary);
     font-size: var(--text-sm);
   }
   .mono-0 { background: var(--mono-0-bg); color: var(--mono-0-fg); }
@@ -483,5 +535,9 @@
     .row:focus-visible {
       outline: 2px solid Highlight;
     }
+  }
+  /* The button that opened this, while it is open (in this lazy chunk, so it costs the startup CSS nothing). */
+  :global(.bm-star > .icon-button[aria-expanded='true']) {
+    background: var(--surface-pressed);
   }
 </style>

@@ -228,7 +228,8 @@
     </ul>
   {/if}
 
-  {#if lib.sounds.length}
+  <!-- Private windows cannot add sources: no empty section there. -->
+  {#if lib.sounds.length && (lib.youtube.length || !ui.private)}
     <YoutubeSources
       {s}
       sources={lib.youtube}
@@ -268,6 +269,9 @@
 </div>
 
 <style>
+  /* The mini-player: a raised sheet opening upwards from the footer and growing from the mixer chevron (app.css
+     arrival). Rhythm on the 4 px grid: header, master volume, mixes, the sound tiles, the layered sounds' volumes,
+     YouTube sources, and a calm footer row (timer, save, settings) across the bottom edge. */
   .pop {
     position: absolute;
     z-index: 10;
@@ -279,26 +283,19 @@
     gap: var(--space-3);
     max-height: calc(100vh - 72px);
     overflow: hidden auto;
-    padding: var(--space-3);
-    border: var(--border-w) solid var(--border-strong);
+    padding: var(--space-3) var(--space-3) 0;
+    border: var(--border-w) solid var(--border);
     border-radius: var(--radius-lg);
-    background: var(--surface);
-    box-shadow: var(--shadow-popover);
-    animation: amb-in var(--motion-standard) var(--ease-standard);
+    background: var(--surface-raised);
+    box-shadow: var(--rim), var(--shadow-popover);
+    transform-origin: calc(100% - 52px) 100%;
+    --pop-from: 4px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+    container: amb / inline-size;
   }
   .pop:focus-visible {
     outline: none;
-  }
-  @keyframes amb-in {
-    from {
-      opacity: 0;
-      transform: translateY(4px);
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .pop {
-      animation: none;
-    }
   }
 
   /* Header: play button, mix name and status. */
@@ -317,19 +314,28 @@
     border: 0;
     border-radius: 50%;
     background: var(--accent);
+    box-shadow:
+      inset 0 0.5px 0 rgb(255 255 255 / 0.25),
+      0 1px 2px color-mix(in oklab, var(--accent) 40%, transparent),
+      0 4px 10px -4px color-mix(in oklab, var(--accent) 60%, transparent);
     color: var(--accent-text);
     transition:
-      transform var(--motion-micro) var(--ease-standard),
+      scale var(--motion-standard) var(--ease-spring),
       filter var(--motion-micro) var(--ease-standard);
   }
   .play:hover:not(:disabled) {
     filter: brightness(1.08);
   }
   .play:active:not(:disabled) {
-    transform: scale(0.96);
+    scale: 0.92;
+    transition-duration: var(--motion-instant), var(--motion-instant);
+  }
+  .play:focus-visible {
+    outline-offset: 2px;
   }
   .play:disabled {
     background: var(--surface-pressed);
+    box-shadow: none;
     color: var(--text-disabled);
   }
   .play svg {
@@ -341,16 +347,20 @@
   .play .fill {
     fill: currentColor;
     stroke: none;
+    translate: 1px 0; /* The triangle's optical centre. */
   }
   .title {
     display: grid;
+    gap: 1px;
     min-width: 0;
   }
   .title strong {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    font-size: var(--text-base);
     font-weight: var(--weight-semibold);
+    letter-spacing: -0.005em;
   }
   .sub {
     overflow: hidden;
@@ -358,6 +368,7 @@
     white-space: nowrap;
     color: var(--text-secondary);
     font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
   }
   .sub.warn {
     color: var(--warning);
@@ -371,60 +382,105 @@
     min-width: 0;
     color: var(--text-secondary);
   }
+  .master {
+    padding: 0 2px;
+  }
 
   /* Preset and saved mix chips. */
   .chips {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-1);
+    gap: 6px var(--space-1);
   }
   .chip {
     height: 24px;
-    padding: 0 var(--space-2);
-    border: var(--border-w) solid var(--border);
+    padding: 0 10px;
+    border: 0;
     border-radius: var(--radius-full);
     background: transparent;
+    box-shadow: inset 0 0 0 var(--border-w) var(--border-strong);
     color: var(--text-secondary);
     font-size: var(--text-xs);
     white-space: nowrap;
     transition:
       background-color var(--motion-micro) var(--ease-standard),
       color var(--motion-micro) var(--ease-standard),
-      border-color var(--motion-micro) var(--ease-standard);
+      box-shadow var(--motion-micro) var(--ease-standard),
+      scale var(--motion-standard) var(--ease-spring);
   }
   .chip:hover {
     background: var(--surface-hover);
     color: var(--text-primary);
+    transition-duration: var(--motion-instant);
   }
+  .chip:active {
+    scale: 0.95;
+  }
+  /* A saved mix: a dashed ring, the presets a solid one. */
   .chip.saved {
-    border-style: dashed;
+    box-shadow: none;
+    outline: var(--border-w) dashed var(--border-strong);
+    outline-offset: -1px;
   }
   .chip[aria-pressed='true'] {
-    border-color: transparent;
-    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 var(--border-w) color-mix(in oklab, var(--accent) 45%, transparent);
+    outline-color: transparent;
     color: var(--accent);
     font-weight: var(--weight-medium);
   }
+  .chip:focus-visible {
+    outline: var(--focus-w) solid var(--focus-ring);
+    outline-offset: 1px;
+  }
 
-  /* Sound tiles. */
+  /* Sound tiles: an even grid of quiet keys; a layered sound is a lit key (tint, ring, accent icon). */
   .grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: var(--space-1);
   }
+  /* The narrowest sidebar: three tiles a row; the footer drops the timer icon so the timer keeps its words. */
+  @container amb (max-width: 200px) {
+    .grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .timer > .icon {
+      display: none;
+    }
+    .timer {
+      padding-left: 0;
+    }
+    .foot {
+      gap: 0;
+      padding-left: 2px;
+    }
+    .foot .ghost {
+      padding: 0 5px;
+      font-size: var(--text-xs);
+    }
+    .timer :global(.vc-select) {
+      gap: 2px;
+      padding: 0 2px 0 6px;
+    }
+  }
   .tile {
     display: grid;
     justify-items: center;
-    gap: 3px;
+    align-content: center;
+    gap: 4px;
     min-width: 0;
-    padding: var(--space-2) 2px 6px;
+    height: 52px;
+    padding: 0 2px;
     border: 0;
     border-radius: var(--radius-md);
-    background: transparent;
+    background: light-dark(rgb(19 18 26 / 0.035), rgb(247 247 250 / 0.045));
     color: var(--text-secondary);
     transition:
       background-color var(--motion-micro) var(--ease-standard),
-      color var(--motion-micro) var(--ease-standard);
+      color var(--motion-micro) var(--ease-standard),
+      box-shadow var(--motion-micro) var(--ease-standard),
+      scale var(--motion-standard) var(--ease-spring);
   }
   .tile span {
     max-width: 100%;
@@ -432,13 +488,20 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: var(--text-2xs);
+    line-height: 1.2;
   }
   .tile:hover {
     background: var(--surface-hover);
     color: var(--text-primary);
+    transition-duration: var(--motion-instant);
+  }
+  .tile:active {
+    scale: 0.95;
+    transition-duration: var(--motion-instant);
   }
   .tile[aria-pressed='true'] {
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 var(--border-w) color-mix(in oklab, var(--accent) 40%, transparent);
     color: var(--accent);
   }
   .tile[aria-pressed='true'] span {
@@ -446,26 +509,29 @@
     font-weight: var(--weight-medium);
   }
 
-  /* Volumes of the layered sounds. */
+  /* Volumes of the layered sounds: names, sliders and remove buttons in three aligned columns. */
   .mixer {
     display: grid;
+    grid-template-columns: minmax(0, 1fr); /* The sliders shrink in a narrow sidebar (a range input is wide). */
     gap: 2px;
     margin: 0;
-    padding: var(--space-2) 0 0;
+    padding: var(--space-3) 0 0;
     border-top: var(--border-w) solid var(--border);
     list-style: none;
   }
   .mixer li {
     display: flex;
     align-items: center;
-    gap: var(--space-1);
+    gap: 2px;
+    height: 26px;
+    padding-left: 2px;
   }
   .mixer .slider {
     flex: 1;
   }
   .mixer .name {
     flex: none;
-    width: 72px;
+    width: clamp(56px, 34%, 84px);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -476,58 +542,69 @@
     display: grid;
     flex: none;
     place-items: center;
-    width: 20px;
-    height: 20px;
+    width: 22px;
+    height: 22px;
     border: 0;
     border-radius: var(--radius-sm);
     background: transparent;
-    color: var(--text-secondary);
-    opacity: 0.6;
+    color: var(--text-tertiary);
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      color var(--motion-micro) var(--ease-standard);
   }
   .remove:hover,
   .remove:focus-visible {
     background: var(--surface-hover);
     color: var(--text-primary);
-    opacity: 1;
   }
 
   .msg {
     margin: 0;
-    color: var(--warning);
+    color: var(--danger);
     font-size: var(--text-xs);
   }
 
-  /* Footer: timer, save, settings. */
+  /* Footer: timer, save, settings in one calm row across the bottom edge. */
   .foot,
   .save {
     display: flex;
     align-items: center;
     gap: var(--space-1);
-    padding-top: var(--space-2);
+    margin: 0 calc(-1 * var(--space-3));
+    padding: 6px var(--space-2);
     border-top: var(--border-w) solid var(--border);
   }
   .timer {
     display: flex;
     flex: 1;
     align-items: center;
-    gap: 4px;
+    gap: 2px;
     min-width: 0;
+    padding-left: var(--space-1);
     color: var(--text-secondary);
   }
   .ghost,
   .primary {
     flex: none;
     height: 26px;
-    padding: 0 var(--space-2);
+    padding: 0 10px;
     border: 0;
     border-radius: var(--radius-md);
     background: transparent;
     color: var(--text-secondary);
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      color var(--motion-micro) var(--ease-standard),
+      scale var(--motion-standard) var(--ease-spring);
   }
   .ghost:hover:not(:disabled) {
     background: var(--surface-hover);
     color: var(--text-primary);
+  }
+  .ghost:active:not(:disabled),
+  .primary:active:not(:disabled) {
+    scale: 0.96;
   }
   .ghost:disabled {
     color: var(--text-disabled);
@@ -537,8 +614,11 @@
     color: var(--accent-text);
     font-weight: var(--weight-medium);
   }
+  .primary:hover:not(:disabled) {
+    filter: brightness(1.08);
+  }
   .primary:disabled {
-    opacity: 0.5;
+    opacity: 0.45;
   }
   .gear {
     display: grid;
@@ -550,6 +630,9 @@
     border-radius: var(--radius-md);
     background: transparent;
     color: var(--text-secondary);
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      color var(--motion-micro) var(--ease-standard);
   }
   .gear:hover {
     background: var(--surface-hover);
@@ -560,9 +643,28 @@
     min-width: 0;
     height: 26px;
     padding: 0 var(--space-2);
-    border: var(--border-w) solid var(--border-strong);
+    border: 0;
     border-radius: var(--radius-md);
+    outline: none;
     background: var(--surface);
-    font-size: var(--text-xs);
+    box-shadow: inset 0 0 0 var(--border-w) var(--border-strong);
+    font-size: var(--text-sm);
+    user-select: text;
+  }
+  .save input:focus-visible {
+    box-shadow:
+      inset 0 0 0 1.5px var(--focus-ring),
+      0 0 0 3px color-mix(in oklab, var(--focus-ring) 24%, transparent);
+  }
+  @media (forced-colors: active) {
+    .tile[aria-pressed='true'],
+    .chip[aria-pressed='true'] {
+      outline: 2px solid Highlight;
+    }
+  }
+  /* The button that opened this, while it is open (in this lazy chunk, so it costs the startup CSS nothing). */
+  :global(.amb-x[aria-expanded='true']) {
+    background: var(--surface-pressed);
+    color: var(--text-primary);
   }
 </style>

@@ -46,6 +46,10 @@
     disabled?: boolean;
     /** Keeps the menu open (it changes to another view). */
     keep?: boolean;
+    /** Drawn in the danger color (deletes something). */
+    danger?: boolean;
+    /** A chevron: "more" opens a list, "back" returns from one. */
+    icon?: 'more' | 'back';
   }
 
   let menu: HTMLDivElement | undefined = $state();
@@ -202,6 +206,7 @@
             ...e,
             run: run[e.action],
             keep: e.action === 'newGroup' || e.action === 'addToGroup' || e.action === 'sendToDevice' || (e.action === 'rename' && (t.pinned || !onRename)),
+            icon: e.action === 'addToGroup' || e.action === 'sendToDevice' ? ('more' as const) : undefined,
           }
         : null,
     );
@@ -221,8 +226,8 @@
       null,
       // Groups are kept (saved with the session), so this is "Delete": the group and its tabs go (groups.close).
       deleteGroupAsks(g.id, ui.tabs)
-        ?{ label: 'Delete group', run: () => (view = 'confirm'), keep: true }
-        : { label: 'Delete group', run: remove },
+        ? { label: 'Delete group', run: () => (view = 'confirm'), keep: true, danger: true }
+        : { label: 'Delete group', run: remove, danger: true },
     ];
   }
 
@@ -230,7 +235,7 @@
   function confirmEntries(g: TabGroup): (Entry | null)[] {
     const n = groupSize(g);
     return [
-      { label: `Delete and close ${n} ${n === 1 ? 'tab' : 'tabs'}`, run: () => send('groups.close', { id: g.id }) },
+      { label: `Delete and close ${n} ${n === 1 ? 'tab' : 'tabs'}`, run: () => send('groups.close', { id: g.id }), danger: true },
       { label: 'Cancel', run: () => (view = 'group'), keep: true },
     ];
   }
@@ -247,13 +252,13 @@
               .filter((g) => g.id !== tab.group)
               .map((g) => ({ label: groupName(g), run: () => send('groups.addTabs', { id: g.id, ids: [id] }) })),
             null,
-            { label: 'Back', run: back, keep: true },
+            { label: 'Back', run: back, keep: true, icon: 'back' as const },
           ]
         : view === 'devices' && tab
           ? [
               ...(targets ?? []).map((d) => ({ label: d.name, run: () => sendTo(tab, d) })),
               null,
-              { label: 'Back', run: back, keep: true },
+              { label: 'Back', run: back, keep: true, icon: 'back' as const },
             ]
         : view === 'group' && group
           ? groupEntries(group)
@@ -290,8 +295,13 @@
     }
     const w = el.offsetWidth;
     const h = el.offsetHeight;
-    el.style.left = `${Math.max(4, Math.min(left, innerWidth - w - 4))}px`;
-    el.style.top = `${top + h > innerHeight - 4 ? Math.max(4, top - h) : top}px`;
+    const up = top + h > innerHeight - 4;
+    const at = Math.max(4, Math.min(left, innerWidth - w - 4));
+    el.style.left = `${at}px`;
+    el.style.top = `${up ? Math.max(4, top - h) : top}px`;
+    // It grows from the pointer (app.css arrival): its top corner, or the bottom one when it opens upwards.
+    el.style.transformOrigin = `${Math.min(w, Math.max(0, left - at))}px ${up ? '100%' : '0'}`;
+    el.style.setProperty('--pop-from', up ? '4px' : '-4px');
   }
 
   // On every view and target: placed, the first item (or the name field) focused.
@@ -442,7 +452,11 @@
         tabindex="-1"
         aria-disabled={entry.disabled ? 'true' : undefined}
         class:disabled={entry.disabled}
-        onclick={() => choose(entry)}>{entry.label}</button
+        class:danger={entry.danger}
+        onclick={() => choose(entry)}
+        >{#if entry.icon === 'back'}<svg class="icon chev" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>{/if}<span
+          >{entry.label}</span
+        >{#if entry.icon === 'more'}<svg class="icon chev" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>{/if}</button
       >
     {:else}
       <hr />
@@ -451,76 +465,129 @@
 </div>
 
 <style>
+  /* A raised sheet like the main menu (docs/design/REDESIGN.md, "Menus"), placed at the pointer and growing from it
+     (place() sets the transform origin for app.css's arrival). */
   .menu {
     position: fixed;
     left: 0;
     top: 0;
     z-index: 10;
-    width: min(224px, calc(100vw - 8px)); /* Fits the narrowest sidebar (200 px, VT-002). */
+    width: min(232px, calc(100vw - 8px)); /* Fits the narrowest sidebar (200 px, VT-002). */
     max-height: calc(100vh - 8px);
     overflow-y: auto;
     padding: var(--space-1);
-    border: var(--border-w) solid var(--border-strong);
+    border: var(--border-w) solid var(--border);
     border-radius: var(--radius-lg);
-    background: var(--surface);
-    box-shadow: 0 8px 24px rgb(19 18 26 / 0.18);
+    background: var(--surface-raised);
+    box-shadow: var(--rim), var(--shadow-popover);
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+  .menu:focus-visible {
+    outline: none;
   }
   /* A long label wraps (narrow sidebar) instead of running into the next item. */
   button[role='menuitem'] {
     display: flex;
     align-items: center;
+    gap: var(--space-2);
     width: 100%;
     min-height: 30px;
-    padding: 5px var(--space-3);
+    padding: 5px 10px;
     line-height: 1.3;
     border-radius: var(--radius-md);
     color: var(--text-primary);
     text-align: left;
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      scale var(--motion-standard) var(--ease-spring);
+  }
+  button[role='menuitem'] > span {
+    flex: 1;
+    min-width: 0;
   }
   button[role='menuitem']:hover,
   button[role='menuitem']:focus-visible {
     background: var(--surface-hover);
+    transition-duration: var(--motion-instant), var(--motion-standard);
   }
-  button:focus-visible {
-    outline-offset: -2px;
+  button[role='menuitem']:active:not(.disabled) {
+    background: var(--surface-pressed);
+    scale: 0.985;
   }
-  .disabled {
+  button[role='menuitem']:focus-visible {
+    outline: none;
+    box-shadow: inset 0 0 0 var(--focus-w) var(--focus-ring);
+  }
+  button.disabled {
     color: var(--text-disabled);
   }
-  hr {
-    margin: var(--space-1) var(--space-2);
-    border: 0;
-    border-top: var(--border-w) solid var(--border);
+  button.disabled:hover {
+    background: none;
   }
+  button.danger {
+    color: var(--danger);
+  }
+  button.danger:is(:hover, :focus-visible) {
+    background: color-mix(in oklab, var(--danger) 10%, transparent);
+  }
+  .chev {
+    flex: none;
+    margin: 0 -2px;
+    color: var(--text-tertiary);
+  }
+  button:is(:hover, :focus-visible) .chev {
+    color: var(--text-secondary);
+  }
+  hr {
+    height: 1px;
+    margin: var(--space-1) 10px;
+    border: 0;
+    background: var(--border);
+  }
+  /* The group's name and color (and a pinned tile's name): a field with the focus halo, the swatches under it. */
   .editor {
-    padding: var(--space-1);
+    padding: 6px 6px var(--space-1);
   }
   input {
     width: 100%;
     height: var(--control-h);
-    padding: 0 var(--space-2);
-    border: var(--border-w) solid var(--border-strong);
+    padding: 0 10px;
+    border: 0;
     border-radius: var(--radius-md);
-    background: var(--bg);
+    outline: none;
+    background: var(--surface);
+    box-shadow: inset 0 0 0 var(--border-w) var(--border-strong);
+    font-weight: var(--weight-medium);
     user-select: text;
+    transition: box-shadow var(--motion-micro) var(--ease-standard);
+  }
+  input::placeholder {
+    color: var(--text-secondary);
+    font-weight: var(--weight-regular);
   }
   input:focus-visible {
-    outline: var(--focus-w) solid var(--focus-ring);
-    outline-offset: -1px;
+    box-shadow:
+      inset 0 0 0 1.5px var(--focus-ring),
+      0 0 0 3px color-mix(in oklab, var(--focus-ring) 24%, transparent);
   }
   .wait,
   .ask {
-    margin: var(--space-2) var(--space-3);
+    margin: var(--space-2) 10px;
     color: var(--text-secondary);
   }
   .ask {
+    margin-bottom: 6px;
     color: var(--text-primary);
-    line-height: 1.35;
+    line-height: 1.4;
     overflow-wrap: anywhere;
   }
   @media (forced-colors: active) {
     button[role='menuitem']:hover,
     button[role='menuitem']:focus-visible {
+      outline: 2px solid Highlight;
+    }
+    input:focus-visible {
       outline: 2px solid Highlight;
     }
   }

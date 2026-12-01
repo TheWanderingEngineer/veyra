@@ -152,7 +152,8 @@
 </div>
 
 <style>
-  /* Anchored on the navigation row like the main menu, left edge under the button, never past the sidebar. */
+  /* A raised sheet like the main menu, anchored on the navigation row with its left edge under the button (never
+     past the sidebar) and growing from that button. Rows like tab rows: favicon and title. */
   .menu {
     position: absolute;
     z-index: 10;
@@ -163,10 +164,13 @@
     max-height: calc(100vh - 48px);
     overflow-y: auto;
     padding: var(--space-1);
-    border: var(--border-w) solid var(--border-strong);
+    border: var(--border-w) solid var(--border);
     border-radius: var(--radius-lg);
-    background: var(--surface);
-    box-shadow: var(--shadow-popover);
+    background: var(--surface-raised);
+    box-shadow: var(--rim), var(--shadow-popover);
+    transform-origin: 14px 0;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
   }
   .menu:focus-visible {
     outline: none;
@@ -175,27 +179,45 @@
   .empty {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: 10px;
     width: 100%;
-    min-height: var(--row-h);
-    padding: 0 var(--space-3) 0 var(--space-2);
+    height: var(--row-h);
+    padding: 0 10px 0 var(--space-2);
     border-radius: var(--radius-md);
     color: var(--text-primary);
     text-align: left;
   }
+  button {
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      scale var(--motion-standard) var(--ease-spring);
+  }
   .empty {
+    height: auto;
+    min-height: var(--row-h);
+    padding: 6px 10px;
     color: var(--text-secondary);
     font-size: var(--text-sm);
   }
   button:hover,
   button:focus-visible {
     background: var(--surface-hover);
+    transition-duration: var(--motion-instant), var(--motion-standard);
+  }
+  button:active {
+    background: var(--surface-pressed);
+    scale: 0.985;
   }
   button:focus-visible {
-    outline-offset: -2px;
+    outline: none;
+    box-shadow: inset 0 0 0 var(--focus-w) var(--focus-ring);
   }
   .all {
-    padding-left: var(--space-3);
+    padding-left: 10px;
+    color: var(--text-secondary);
+  }
+  .all:is(:hover, :focus-visible) {
+    color: var(--text-primary);
   }
   span {
     flex: 1;
@@ -205,9 +227,10 @@
     white-space: nowrap;
   }
   hr {
-    margin: var(--space-1) var(--space-2);
+    height: 1px;
+    margin: var(--space-1) 10px;
     border: 0;
-    border-top: var(--border-w) solid var(--border);
+    background: var(--border);
   }
   @media (forced-colors: active) {
     button:focus-visible,

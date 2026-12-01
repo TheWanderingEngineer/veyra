@@ -143,6 +143,7 @@
 <div bind:this={menu} id="main-menu" class="menu" role="menu" aria-label="Main menu" tabindex="-1" onkeydown={onKeydown}>
   {#if update.ready}
     <button type="button" role="menuitem" tabindex="-1" class="update" class:critical={update.critical} onclick={() => choose(restart)}>
+      <i class="mark" aria-hidden="true"></i>
       <span>{update.critical ? 'Restart to install security update' : restart.label}</span>
     </button>
     <hr />
@@ -154,27 +155,32 @@
   <!-- Zoom keeps the menu open, like Chrome's, so several steps can be taken. -->
   <div class="zoom" role="group" aria-label="Zoom">
     <span aria-hidden="true">Zoom</span>
-    {#each zoom as z (z.label)}
-      <button
-        type="button"
-        role="menuitem"
-        tabindex="-1"
-        aria-label={z.label}
-        aria-keyshortcuts={z.keys.aria}
-        title="{z.label} ({z.keys.text})"
-        onclick={() => send('tabs.zoom', z.args)}>{z.text}</button
-      >
-    {/each}
+    <span class="seg">
+      {#each zoom as z (z.label)}
+        <button
+          type="button"
+          role="menuitem"
+          tabindex="-1"
+          aria-label={z.label}
+          aria-keyshortcuts={z.keys.aria}
+          title="{z.label} ({z.keys.text})"
+          onclick={() => send('tabs.zoom', z.args)}>{z.text}</button
+        >
+      {/each}
+    </span>
   </div>
+  <hr />
   {@render group(tools)}
   <hr />
   {@render group(app)}
 </div>
 
 <style>
-  /* Anchored on the navigation row (MainMenu's wrapper is not positioned) and as wide as the sidebar allows, so it
-     never runs past the sidebar's left edge (200 px minimum width, VT-002). A narrow menu drops the shortcut hints
-     (still announced through aria-keyshortcuts) instead of truncating the item names. */
+  /* A raised sheet (docs/design/REDESIGN.md, "Menus"): 10 px corners, 4 px padding, 30 px items with 7 px corners,
+     shortcut hints in quiet tertiary ink with tabular figures, hairline separators with 4 px of air. Anchored on the
+     navigation row (MainMenu's wrapper is not positioned) and as wide as the sidebar allows, so it never runs past
+     the sidebar's left edge (200 px minimum width, VT-002); it grows from the menu button (app.css arrival). A narrow
+     menu drops the shortcut hints (still announced through aria-keyshortcuts) instead of truncating the names. */
   .menu {
     position: absolute;
     z-index: 10;
@@ -186,10 +192,13 @@
     overflow-y: auto;
     margin-left: auto;
     padding: var(--space-1);
-    border: var(--border-w) solid var(--border-strong);
+    border: var(--border-w) solid var(--border);
     border-radius: var(--radius-lg);
-    background: var(--surface);
-    box-shadow: var(--shadow-popover);
+    background: var(--surface-raised);
+    box-shadow: var(--rim), var(--shadow-popover);
+    transform-origin: calc(100% - 14px) 0;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
     container: main-menu / inline-size;
   }
   .menu:focus-visible {
@@ -200,68 +209,132 @@
     align-items: center;
     gap: var(--space-3);
     width: 100%;
-    min-height: var(--row-h);
-    padding: 0 var(--space-3);
+    height: 30px;
+    padding: 0 10px;
     border-radius: var(--radius-md);
     color: var(--text-primary);
     text-align: left;
+    /* The wash appears at once and fades out; a press squeezes the item a little. */
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      scale var(--motion-standard) var(--ease-spring);
   }
   button:hover,
   button:focus-visible {
     background: var(--surface-hover);
+    transition-duration: var(--motion-instant), var(--motion-standard);
+  }
+  button:active {
+    background: var(--surface-pressed);
+    scale: 0.985;
   }
   button:focus-visible {
-    outline-offset: -2px;
+    outline: none;
+    box-shadow: inset 0 0 0 var(--focus-w) var(--focus-ring);
   }
-  span {
+  button > span {
     flex: 1;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .update {
-    color: var(--accent);
-    font-weight: var(--weight-medium);
-  }
-  .update.critical {
-    color: var(--warning);
-    font-weight: var(--weight-semibold);
-  }
   kbd {
     flex: none;
-    color: var(--text-secondary);
+    color: var(--text-tertiary);
     font: inherit;
     font-size: var(--text-xs);
     font-variant-numeric: tabular-nums;
+    letter-spacing: 0.01em;
+  }
+  button:is(:hover, :focus-visible) kbd {
+    color: var(--text-secondary);
+  }
+  /* "Restart to update": the one accent item, marked by a dot as well as by color. */
+  .update {
+    gap: var(--space-2);
+    padding-left: var(--space-2);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: var(--weight-medium);
+  }
+  .update:is(:hover, :focus-visible) {
+    background: color-mix(in oklab, var(--accent) 18%, transparent);
+  }
+  .mark {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    margin: 0 3px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .update.critical {
+    background: color-mix(in oklab, var(--warning) 14%, transparent);
+    color: var(--warning);
+    font-weight: var(--weight-semibold);
+  }
+  .update.critical .mark {
+    width: 8px;
+    height: 8px;
+    margin: 0 2px;
   }
   hr {
-    margin: var(--space-1) var(--space-2);
+    height: 1px;
+    margin: var(--space-1) 10px;
     border: 0;
-    border-top: var(--border-w) solid var(--border);
+    background: var(--border);
   }
+  /* Zoom: the label and a segmented cluster of three keys. */
   .zoom {
     display: flex;
     align-items: center;
-    gap: var(--space-1);
-    padding-left: var(--space-3);
+    gap: var(--space-2);
+    height: 32px;
+    padding: 0 2px 0 10px;
   }
-  .zoom > span {
-    flex: 1 0 auto; /* "Zoom" never truncates; the buttons get smaller instead. */
+  .zoom > span[aria-hidden] {
+    flex: 1 0 auto; /* "Zoom" never truncates; the keys get smaller instead. */
   }
-  .zoom button {
+  .seg {
+    display: flex;
     flex: none;
+    gap: 1px;
+    padding: 2px;
+    border-radius: var(--radius-md);
+    background: light-dark(rgb(19 18 26 / 0.05), rgb(247 247 250 / 0.06));
+    box-shadow: inset 0 0 0 var(--border-w) var(--border);
+  }
+  .seg button {
     justify-content: center;
     width: auto;
-    min-width: 36px;
+    min-width: 34px;
+    height: 24px;
     padding: 0 var(--space-2);
-    border: var(--border-w) solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
+  }
+  .seg button:is(:hover, :focus-visible) {
+    background: light-dark(var(--surface-raised), rgb(247 247 250 / 0.12));
+    box-shadow:
+      0 0 0 0.5px var(--border-strong),
+      0 1px 2px light-dark(rgb(19 18 26 / 0.1), rgb(0 0 0 / 0.3));
+    color: var(--text-primary);
+  }
+  .seg button:focus-visible {
+    box-shadow: inset 0 0 0 var(--focus-w) var(--focus-ring);
+  }
+  .seg button:active {
+    background: light-dark(var(--surface-raised), rgb(247 247 250 / 0.12));
+    scale: 0.94;
   }
   @container main-menu (max-width: 230px) {
     kbd {
       display: none;
     }
-    .zoom button {
+    .seg button {
       min-width: 28px;
       padding: 0 6px;
     }
@@ -271,5 +344,14 @@
     button:hover {
       outline: 2px solid Highlight;
     }
+    .mark {
+      background: CanvasText;
+    }
+  }
+  /* The button that opened this, while it is open (in this lazy chunk, so it costs the startup CSS nothing). */
+  :global(.main-menu > .icon-button[aria-expanded='true']) {
+    background: var(--surface-pressed);
+    color: var(--text-primary);
   }
 </style>
+

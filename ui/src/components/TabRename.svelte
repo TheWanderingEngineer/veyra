@@ -85,10 +85,13 @@
     min-width: 0;
     height: 24px;
     padding: 0 6px;
-    border: var(--border-w) solid var(--focus-ring);
+    border: 0;
     border-radius: var(--radius-sm);
     outline: none;
-    box-shadow: 0 0 0 1px var(--focus-ring);
+    /* The focus halo (docs/design/REDESIGN.md, "Controls"): a 1.5 px ring and a soft 3 px glow. */
+    box-shadow:
+      inset 0 0 0 1.5px var(--focus-ring),
+      0 0 0 3px color-mix(in oklab, var(--focus-ring) 24%, transparent);
     background: var(--surface);
     color: var(--text-primary);
     font: inherit;
@@ -105,7 +108,7 @@
   }
   @media (forced-colors: active) {
     .name-edit {
-      border-color: Highlight;
+      outline: 2px solid Highlight;
       box-shadow: none;
     }
   }

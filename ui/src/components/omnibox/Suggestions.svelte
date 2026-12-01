@@ -157,27 +157,54 @@
 </ul>
 
 <style>
+  /* Rows in the sidebar's language (docs/design/REDESIGN.md): 7 px corners inside the dropdown's 10 px sheet (4 px
+     padding), icon, title and a secondary line. The selected row (keyboard or pointer) gets the wash, a thin accent
+     bar like the active tab's marker, and its glyph in the accent; key hints are key caps. */
   .list {
     margin: 0;
     padding: var(--space-1);
     list-style: none;
   }
   .row {
+    position: relative;
     display: flex;
     align-items: center;
-    gap: var(--space-2);
-    min-height: 38px;
-    padding: var(--space-1) var(--space-2);
+    gap: 10px;
+    min-height: 36px;
+    padding: 3px var(--space-2) 3px 10px;
     border-radius: var(--radius-md);
+    transition: background-color var(--motion-micro) var(--ease-standard);
   }
-  .row[data-kind='search'] {
-    min-height: 30px;
-  }
-  .row:hover {
-    background: var(--surface-hover);
+  .row[data-kind='search'],
+  .row[data-kind='keyword'] {
+    min-height: 32px;
   }
   .row.selected {
-    background: var(--tab-active);
+    background: var(--surface-hover);
+    transition-duration: var(--motion-instant);
+  }
+  .row:active {
+    background: var(--surface-pressed);
+  }
+  .row::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 3px;
+    width: 2px;
+    height: 14px;
+    border-radius: 1px;
+    background: var(--accent);
+    opacity: 0;
+    scale: 1 0.4;
+    translate: 0 -50%;
+    transition:
+      opacity var(--motion-micro) var(--ease-standard),
+      scale var(--motion-standard) var(--ease-spring);
+  }
+  .row.selected::before {
+    opacity: 1;
+    scale: 1;
   }
   .letter {
     display: grid;
@@ -196,6 +223,10 @@
     flex: none;
     width: 16px;
     color: var(--text-secondary);
+    transition: color var(--motion-micro) var(--ease-standard);
+  }
+  .selected .glyph {
+    color: var(--accent);
   }
   .glyph.answer {
     font-weight: var(--weight-semibold);
@@ -211,6 +242,7 @@
     flex: 1;
     flex-direction: column;
     min-width: 0;
+    line-height: 1.25;
   }
   .title,
   .url {
@@ -231,22 +263,41 @@
     align-items: center;
     gap: 2px;
     color: var(--accent);
+    font-weight: var(--weight-medium);
+  }
+  .switch + .url::before {
+    content: '·';
+    margin-right: var(--space-1);
+    color: var(--text-tertiary);
+  }
+  .hint,
+  .key {
+    flex: none;
+    min-width: 20px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: var(--radius-sm);
+    background: color-mix(in oklab, var(--text-primary) 4%, transparent);
+    box-shadow:
+      inset 0 0 0 var(--border-w) var(--border),
+      inset 0 -1px 0 var(--border);
+    color: var(--text-secondary);
+    font-size: var(--text-2xs);
+    font-weight: var(--weight-medium);
+    font-variant-numeric: tabular-nums;
+    line-height: 18px;
+    text-align: center;
   }
   .hint {
     display: none;
-    flex: none;
-    color: var(--text-secondary);
-    font-size: var(--text-xs);
   }
   .row.selected .hint {
     display: block;
   }
-  .key {
-    flex: none;
-    padding: 0 var(--space-1);
-    border-radius: var(--radius-sm);
-    box-shadow: inset 0 0 0 var(--border-w) var(--border-strong);
-    color: var(--text-secondary);
-    font-size: var(--text-xs);
+  @media (forced-colors: active) {
+    .row.selected {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
   }
 </style>

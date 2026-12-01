@@ -62,6 +62,7 @@
 </div>
 
 <style>
+  /* A raised sheet opening upwards from the footer and growing from the Stash button (app.css arrival). */
   .stash-pop {
     position: absolute;
     z-index: 20;
@@ -71,36 +72,33 @@
     display: flex;
     flex-direction: column;
     max-height: min(70vh, calc(100vh - 72px));
-    border: var(--border-w) solid var(--border-strong);
+    border: var(--border-w) solid var(--border);
     border-radius: var(--radius-lg);
-    background-color: var(--glass, var(--surface));
+    background-color: var(--glass, var(--surface-raised));
     -webkit-backdrop-filter: var(--glass-blur, none);
     backdrop-filter: var(--glass-blur, none);
     box-shadow:
-      var(--edge-highlight, 0 0 #0000),
+      var(--edge-highlight, var(--rim)),
       var(--shadow-popover);
     overflow: hidden;
-    animation: pop-in var(--motion-standard) var(--ease-standard);
-    transform-origin: bottom center;
+    transform-origin: calc(100% - 96px) 100%;
+    --pop-from: 4px;
+  }
+  .stash-pop:focus-visible {
+    outline: none;
   }
   .stash-pop > :global(.stash) {
     flex: 1;
     min-height: 0;
   }
-  @keyframes pop-in {
-    from {
-      opacity: 0;
-      transform: translateY(6px) scale(0.98);
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .stash-pop {
-      animation: none;
-    }
-  }
   @media (forced-colors: active) {
     .stash-pop {
       border-color: CanvasText;
     }
+  }
+  /* The button that opened this, while it is open (in this lazy chunk, so it costs the startup CSS nothing). */
+  :global(.stash-btn[aria-expanded='true']) {
+    background: var(--surface-pressed);
+    color: var(--text-primary);
   }
 </style>
