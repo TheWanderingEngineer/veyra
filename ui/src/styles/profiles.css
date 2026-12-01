@@ -54,8 +54,8 @@
 /* Base values as in tokens.css (--bg), mixed with the profile color. */
 :root[data-profile-color] {
   --bg: light-dark(
-    color-mix(in oklab, var(--pc-l, #4b3fd1) 7%, #f7f7fa),
-    color-mix(in oklab, var(--pc-d, #a49bff) 8%, #13121a)
+    color-mix(in oklab, var(--pc-l, #4b3fd1) 7%, #f4f4f8),
+    color-mix(in oklab, var(--pc-d, #a49bff) 8%, #111016)
   );
 }
 

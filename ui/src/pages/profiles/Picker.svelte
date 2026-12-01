@@ -107,7 +107,7 @@
 </script>
 
 <main>
-  <header>
+  <header class="head">
     <svg class="mark" viewBox="0 -5 176.09 150" width="28" height="24" aria-hidden="true">
       <path class="fold-back" d="M125.54 -5L176.09 -5L117.73 134.44L92.46 74.05Z" />
       <path class="fold-front" d="M0 -5L50.54 -5L113.32 145L62.77 145Z" />
@@ -128,7 +128,7 @@
           <button id="profile-{p.id}" class="card" type="button" aria-label={s ? `${p.name}, ${s}` : p.name} onclick={() => open(p.id)}>
             <Avatar name={p.name} color={p.color} avatar={p.avatar} />
             <span class="name">{p.name}</span>
-            <span class="state">{s}</span>
+            <span class="state" class:here={p.id === list.currentId}>{s}</span>
           </button>
         </div>
       {/each}
@@ -151,6 +151,7 @@
     <form id="add-form" class="add-form" onsubmit={create} onkeydown={(e) => e.key === 'Escape' && cancelAdding()}>
       <input
         id="new-name"
+        class="field"
         type="text"
         maxlength="40"
         value={name}
@@ -179,8 +180,8 @@
   main {
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
-    max-width: 480px;
+    gap: var(--space-5);
+    max-width: 500px;
     min-height: 100vh;
     margin: 0 auto;
     padding: var(--space-6);
@@ -189,149 +190,176 @@
     display: grid;
     justify-items: center;
     gap: var(--space-2);
-    padding-top: var(--space-4);
+    padding-top: var(--space-6);
     text-align: center;
-  }
-  .mark .fold-front {
-    fill: var(--fold-front);
-  }
-  .mark .fold-back {
-    fill: var(--fold-back);
   }
   h1 {
     margin: 0;
-    font-size: var(--text-3xl);
-    font-weight: var(--weight-semibold);
+    font-size: var(--text-4xl);
+    line-height: 1.2;
   }
-  .sub,
-  .note {
-    margin: 0;
-    color: var(--text-secondary);
-    font-size: var(--text-md);
-  }
-  .note {
-    text-align: center;
-    font-size: var(--text-sm);
-  }
-
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--space-3);
-  }
-  .card {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-2);
-    width: 100%;
-    min-height: 124px;
-    padding: var(--space-4) var(--space-2) var(--space-3);
-    border: 0;
-    border-radius: var(--radius-lg);
-    background: var(--surface);
-    box-shadow: inset 0 0 0 var(--border-w) var(--border);
-    color: var(--text-primary);
-    --avatar-size: 56px;
-    transition: background-color var(--motion-micro) var(--ease-standard);
-  }
-  .card:hover {
-    background: color-mix(in oklab, var(--surface) 92%, var(--accent));
-  }
-  .card:focus-visible {
-    outline-offset: 2px;
-  }
-  .name {
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-weight: var(--weight-medium);
-  }
-  .state {
-    min-height: 16px;
-    line-height: 16px;
-    color: var(--text-secondary);
-    font-size: var(--text-sm);
-  }
-  .add {
-    background: transparent;
-    box-shadow: inset 0 0 0 var(--border-w) var(--border-strong);
-  }
-  .plus {
-    display: grid;
-    place-items: center;
-    width: 56px;
-    height: 56px;
-    border: var(--border-w) dashed var(--border-strong);
-    border-radius: 50%;
-    color: var(--text-secondary);
-  }
-  .plus svg {
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.75;
-    stroke-linecap: round;
-  }
-  .skeleton {
-    background: var(--skeleton);
-    box-shadow: none;
-  }
-
-  .add-form {
-    display: flex;
-    gap: var(--space-2);
-  }
-  .add-form input {
-    flex: 1;
-    min-width: 0;
-    height: var(--control-h);
-    padding: 0 var(--space-3);
-    border: var(--border-w) solid var(--border-strong);
-    border-radius: var(--radius-md);
-    background: var(--surface);
-  }
-  .button {
-    height: var(--control-h);
-    padding: 0 var(--space-3);
-    border: var(--border-w) solid var(--border-strong);
-    border-radius: var(--radius-md);
-    background: var(--surface);
-    white-space: nowrap;
-  }
-  .button:hover:not(:disabled) {
-    background: var(--surface-hover);
-  }
-  .button.primary {
-    border-color: transparent;
-    background: var(--accent);
-    color: var(--accent-text);
-  }
-  .button:disabled {
-    opacity: 0.6;
-  }
-  .error {
-    margin: 0;
-    color: var(--warning);
-    text-align: center;
-  }
-  .startup {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--space-2);
-    margin-top: auto;
-    color: var(--text-secondary);
+  .card :global(.avatar) {
+    box-shadow:
+      inset 0 0 0 1px light-dark(rgb(255 255 255 / 0.14), rgb(19 18 26 / 0.12)),
+      0 1px 2px light-dark(rgb(19 18 26 / 0.12), rgb(0 0 0 / 0.3));
   }
 
   @media (max-width: 400px) {
-    .grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+    main {
+      padding: var(--space-4);
     }
   }
-  @media (forced-colors: active) {
+  /* Page-only class names, written global to keep the page within its CSS budget (Svelte's scoping hash costs
+     15-23 bytes per selector); none of them is used by a component on this page. */
+  :global {
+    .mark {
+      margin-bottom: var(--space-2);
+    }
+    .mark .fold-front {
+      fill: var(--fold-front);
+    }
+    .mark .fold-back {
+      fill: var(--fold-back);
+    }
+    .sub {
+      text-wrap: balance;
+    }
+    .sub,
+    .note {
+      margin: 0;
+      color: var(--text-secondary);
+    }
+    .note {
+      text-align: center;
+      font-size: var(--text-sm);
+    }
+  
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: var(--space-3);
+      margin-top: var(--space-2);
+    }
+    /* Profiles are sheets (kit .card, restyled by the finish) that lift towards the pointer: a small rise and a
+       deeper shadow that fades in on a layer of its own, so the finish's own shadow stays as it is. */
     .card {
-      border: 1px solid CanvasText;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: var(--space-2);
+      width: 100%;
+      min-height: 132px;
+      padding: var(--space-5) var(--space-2) var(--space-3);
+      border: 0;
+      color: var(--text-primary);
+      --avatar-size: 56px;
+      transition:
+        translate var(--motion-standard) var(--ease-spring),
+        scale var(--motion-standard) var(--ease-spring);
+    }
+    .card::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      box-shadow: var(--shadow-popover);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity var(--motion-micro) var(--ease-out);
+    }
+    .card:hover:not(.skeleton) {
+      translate: 0 -2px;
+    }
+    .card:hover:not(.skeleton)::after {
+      opacity: 1;
+      transition-duration: var(--motion-standard);
+    }
+    .card:active:not(.skeleton) {
+      translate: 0;
+      scale: 0.98;
+      transition-duration: var(--motion-instant);
+    }
+    .name {
+      max-width: 100%;
+      margin-top: var(--space-1);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: var(--weight-medium);
+    }
+    .state {
+      min-height: 16px;
+      line-height: 16px;
+      color: var(--text-secondary);
+      font-size: var(--text-sm);
+    }
+    .state.here {
+      color: var(--accent);
+      font-weight: var(--weight-medium);
+    }
+    .plus {
+      display: grid;
+      place-items: center;
+      width: 56px;
+      height: 56px;
+      border: 1.5px dashed var(--border-strong);
+      border-radius: 50%;
+      color: var(--text-secondary);
+      transition: color var(--motion-micro) var(--ease-out);
+    }
+    .add:hover .plus {
+      color: var(--accent);
+    }
+    .plus svg {
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+    }
+    .skeleton {
+      opacity: 0.55;
+    }
+  
+    .add-form {
+      display: flex;
+      gap: var(--space-2);
+    }
+    .add-form .field {
+      flex: 1;
+      min-width: 0;
+    }
+    /* Kit fix-up: page.css's `button { font: inherit; color: inherit }` outranks kit.css's :where() rules. */
+    .button {
+      font-weight: var(--weight-medium);
+    }
+    .button.primary {
+      color: var(--accent-text);
+    }
+    .error {
+      margin: 0;
+      color: var(--warning);
+      text-align: center;
+    }
+    .startup {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: var(--space-2);
+      margin-top: auto;
+      color: var(--text-secondary);
+      font-size: var(--text-md);
+    }
+  
+    @media (max-width: 400px) {
+      .grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+    @media (forced-colors: active) {
+      .card {
+        border: 1px solid CanvasText;
+      }
     }
   }
 </style>

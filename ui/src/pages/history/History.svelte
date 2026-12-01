@@ -181,12 +181,12 @@
   // ------------------------------------------------------------- keyboard
 
   function rowLinks(): HTMLAnchorElement[] {
-    return listEl ? [...listEl.querySelectorAll<HTMLAnchorElement>('a.title')] : [];
+    return listEl ? [...listEl.querySelectorAll<HTMLAnchorElement>('a.entry')] : [];
   }
 
   function onListKeydown(e: KeyboardEvent): void {
     const target = e.target as HTMLElement;
-    if (!target.matches('a.title')) return;
+    if (!target.matches('a.entry')) return;
     const links = rowLinks();
     const i = links.indexOf(target as HTMLAnchorElement);
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -254,12 +254,11 @@
 
 <svelte:window onkeydown={onPageKeydown} onpointerdown={onWindowPointerdown} />
 
-
 <header>
   <div class="bar">
     <h1>History</h1>
-    <label class="search">
-      <svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M11 5a6 6 0 1 0 0 12a6 6 0 1 0 0-12z" /><path d="M15.5 15.5L20 20" /></svg>
+    <label class="search field">
+      <svg class="ic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M11 5a6 6 0 1 0 0 12a6 6 0 1 0 0-12z" /><path d="M15.5 15.5L20 20" /></svg>
       <input
         bind:this={searchInput}
         value={query}
@@ -292,25 +291,25 @@
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <div class="days" bind:this={listEl} onkeydown={onListKeydown} role="list" aria-label="History entries">
       {#each groups as g (g.key)}
-        <section class="day" role="listitem" aria-labelledby="day-{g.key}">
-          <div class="day-head">
+        <section class="group" role="listitem" aria-labelledby="day-{g.key}">
+          <div class="head">
             <h2 id="day-{g.key}">{g.label}</h2>
             <button class="link-button" type="button" onclick={() => ask('Remove day', `Remove every visit from ${g.label}?`, () => api.deleteRange(g.start, g.end))}>
               Remove day
             </button>
           </div>
-          <ul>
+          <ul class="day card">
             {#each g.items as v (v.id)}
               {@const host = hostOf(v.url)}
               <li class="row">
                 <time datetime={new Date(v.time).toISOString()}>{timeLabel(v.time)}</time>
-                <span class="letter mono-{hueBucket(host || v.title)}" aria-hidden="true">{monogram(v.url, v.title)}</span>
-                <a class="title" href={v.url} data-id={v.id} onclick={(e) => open(e, v)} onauxclick={(e) => open(e, v)} title={v.url}>
+                <span class="letter" style:--b="var(--mono-{hueBucket(host || v.title)}-bg)" style:--c="var(--mono-{hueBucket(host || v.title)}-fg)" aria-hidden="true">{monogram(v.url, v.title)}</span>
+                <a class="entry" href={v.url} data-id={v.id} onclick={(e) => open(e, v)} onauxclick={(e) => open(e, v)} title={v.url}>
                   <span class="name">{v.title || v.url}</span>
                   {#if host}<span class="host">{host}</span>{/if}
                 </a>
                 <button class="icon-button" type="button" aria-label="Remove {v.title || v.url} from history" title="Remove from history" onclick={() => removeVisit(v)}>
-                  <svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7.5 7.5l9 9" /><path d="M16.5 7.5l-9 9" /></svg>
+                  <svg class="ic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7.5 7.5l9 9" /><path d="M16.5 7.5l-9 9" /></svg>
                 </button>
                 <button
                   class="icon-button"
@@ -320,7 +319,7 @@
                   aria-expanded={menu?.visit.id === v.id}
                   onclick={(e) => openMenu(e, v)}
                 >
-                  <svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <svg class="ic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                     <circle cx="5" cy="12" r="1.2" /><circle cx="12" cy="12" r="1.2" /><circle cx="19" cy="12" r="1.2" />
                   </svg>
                 </button>
@@ -337,15 +336,16 @@
     {/if}
   {/if}
 
-  <section class="excluded" aria-labelledby="excluded-title">
-    <h2 id="excluded-title">Sites never recorded</h2>
+  <section class="group excluded" aria-labelledby="excluded-title">
+    <div class="head"><h2 id="excluded-title">Sites never recorded</h2></div>
     {#if excluded.length === 0}
       <p class="hint">None. Use “Never record this site” in an entry's menu.</p>
     {:else}
-      <ul>
+      <ul class="day card">
         {#each excluded as host (host)}
-          <li>
-            <span>{host}</span>
+          <li class="row">
+            <span class="letter" style:--b="var(--mono-{hueBucket(host)}-bg)" style:--c="var(--mono-{hueBucket(host)}-fg)" aria-hidden="true">{monogram(`https://${host}/`, host)}</span>
+            <span class="name">{host}</span>
             <button class="link-button" type="button" onclick={() => act(() => api.includeHost(host), `${host} will be recorded again`)} aria-label="Record {host} again">
               Record again
             </button>
@@ -372,6 +372,7 @@
       >
         Delete all from {host}
       </button>
+      <hr />
       <button role="menuitem" type="button" onclick={() => menuAction(() => void act(() => api.excludeHost(host), `${host} will not be recorded`))}>
         Never record {host}
       </button>
@@ -406,13 +407,30 @@
 </dialog>
 
 <style>
+  /* The page frame (shared look with downloads and bookmarks): a translucent bar that blurs what scrolls under it,
+     with a hairline that appears only once something does; one centered column of cards. */
   header {
     position: sticky;
     top: 0;
     z-index: 2;
-    background: color-mix(in oklab, var(--bg) 92%, transparent);
-    backdrop-filter: blur(8px);
-    border-bottom: var(--border-w) solid var(--border);
+    background: color-mix(in oklab, var(--bg) 78%, transparent);
+    backdrop-filter: blur(20px);
+  }
+  header::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 0;
+    height: 1px;
+    background: var(--border);
+    opacity: 0;
+    animation: edge linear both;
+    animation-timeline: scroll();
+    animation-range: 0 24px;
+  }
+  @keyframes -global--global-edge {
+    to {
+      opacity: 1;
+    }
   }
   .bar,
   main {
@@ -420,300 +438,332 @@
     margin: 0 auto;
     padding: 0 var(--space-6);
   }
-  .bar {
-    display: flex;
-    align-items: center;
-    gap: var(--space-4);
-    height: 64px;
-  }
   h1 {
-    margin: 0;
-    font-size: var(--text-3xl);
-    font-weight: var(--weight-semibold);
-  }
-  .search {
-    display: flex;
-    flex: 1;
-    align-items: center;
-    gap: var(--space-2);
-    height: 36px;
-    padding: 0 var(--space-3);
-    border-radius: var(--radius-full);
-    background: var(--surface-hover);
-    color: var(--text-secondary);
-  }
-  .search:focus-within {
-    background: var(--surface);
-    box-shadow:
-      inset 0 0 0 var(--border-w) var(--border-strong),
-      0 0 0 var(--focus-w) var(--focus-ring);
-  }
-  .search input {
-    flex: 1;
-    min-width: 0;
-    border: 0;
-    outline: none;
-    background: transparent;
-    color: var(--text-primary);
-  }
-
-  .icon {
-    flex: none;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.75;
-    stroke-linecap: round;
-    stroke-linejoin: round;
+    margin: 0 auto 0 0;
+    font-size: var(--text-4xl);
+    line-height: 1.2;
   }
   circle {
     fill: currentColor;
   }
-
-  .button {
-    height: 32px;
-    padding: 0 var(--space-3);
-    border: var(--border-w) solid var(--border-strong);
-    border-radius: var(--radius-md);
-    background: var(--surface);
-    white-space: nowrap;
-  }
-  .button:hover {
-    background: var(--surface-hover);
-  }
-  .button.danger {
-    border-color: transparent;
-    background: var(--accent);
-    color: var(--accent-text);
-  }
-  .button:disabled {
-    color: var(--text-disabled);
-  }
-  .link-button {
-    padding: 2px var(--space-1);
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: none;
-    color: var(--accent);
-    font-size: var(--text-sm);
-  }
-  .link-button:hover {
-    text-decoration: underline;
-  }
-  .icon-button {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: var(--icon-button);
-    height: var(--icon-button);
-    border: 0;
-    border-radius: var(--radius-md);
-    background: none;
-    color: var(--text-secondary);
-  }
-  .icon-button:hover {
-    background: var(--surface-hover);
-    color: var(--text-primary);
-  }
-
-  .note,
-  .hint {
-    color: var(--text-secondary);
-  }
-  .note.warning {
-    color: var(--warning);
-  }
-
-  .day {
-    margin: var(--space-5) 0;
-    border-radius: var(--radius-lg);
-    background: var(--surface);
-    box-shadow: inset 0 0 0 var(--border-w) var(--border);
-    overflow: hidden;
-  }
-  .day-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: var(--space-3) var(--space-4) var(--space-1);
-  }
-  h2 {
-    margin: 0;
-    font-size: var(--text-md);
-    font-weight: var(--weight-semibold);
-  }
   ul {
+    display: grid;
+    gap: 2px;
     margin: 0;
-    padding: 0 0 var(--space-2);
+    padding: var(--space-1);
     list-style: none;
   }
-  .row {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    min-height: 40px;
-    padding: 0 var(--space-2) 0 var(--space-4);
-  }
-  .row:hover,
-  .row:focus-within {
-    background: var(--surface-hover);
-  }
-  .row .icon-button {
-    opacity: 0;
-  }
-  .row:hover .icon-button,
-  .row:focus-within .icon-button,
-  .row .icon-button[aria-expanded='true'] {
+  .row:is(:hover, :focus-within, :has([aria-expanded='true'])) .icon-button {
     opacity: 1;
   }
   time {
     flex: none;
-    width: 52px;
+    width: 60px;
     color: var(--text-secondary);
     font-size: var(--text-sm);
     font-variant-numeric: tabular-nums;
   }
-  .letter {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 16px;
-    height: 16px;
-    border-radius: var(--radius-sm);
-    font-size: var(--text-2xs);
-    font-weight: var(--weight-semibold);
-  }
-  .mono-0 { background: var(--mono-0-bg); color: var(--mono-0-fg); }
-  .mono-1 { background: var(--mono-1-bg); color: var(--mono-1-fg); }
-  .mono-2 { background: var(--mono-2-bg); color: var(--mono-2-fg); }
-  .mono-3 { background: var(--mono-3-bg); color: var(--mono-3-fg); }
-  .mono-4 { background: var(--mono-4-bg); color: var(--mono-4-fg); }
-  .mono-5 { background: var(--mono-5-bg); color: var(--mono-5-fg); }
-  .title {
-    display: flex;
-    flex: 1;
-    align-items: baseline;
-    gap: var(--space-2);
-    min-width: 0;
-    padding: var(--space-1) 0;
-    border-radius: var(--radius-sm);
-    color: var(--text-primary);
-    text-decoration: none;
-  }
-  .title .name {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .title:hover .name {
-    text-decoration: underline;
-  }
-  .title .host {
-    flex: none;
-    max-width: 40%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--text-secondary);
-    font-size: var(--text-sm);
-  }
-  .more {
-    display: flex;
-    justify-content: center;
-    padding: var(--space-4);
-  }
 
-  .excluded {
-    margin: var(--space-6) 0;
-    padding-top: var(--space-4);
-    border-top: var(--border-w) solid var(--border);
+  /* UI-009 states in the display voice, the loading ring stepped (no endless smooth motion). */
+  main :global(.state:not(.compact)) {
+    padding-top: 10vh;
   }
-  .excluded ul {
-    padding: var(--space-2) 0;
+  main :global(.state .title) {
+    font-size: var(--text-3xl);
+    font-feature-settings: var(--font-display-features);
+    letter-spacing: -0.02em;
   }
-  .excluded li {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    min-height: 32px;
+  main :global(.state .spinner) {
+    animation-timing-function: steps(12);
   }
-
-  .menu {
-    position: absolute;
-    z-index: 3;
-    display: flex;
-    flex-direction: column;
-    min-width: 220px;
-    padding: var(--space-1);
-    transform: translateX(-100%);
-    border-radius: var(--radius-lg);
-    background: var(--surface);
-    box-shadow:
-      inset 0 0 0 var(--border-w) var(--border-strong),
-      var(--shadow-popover);
-  }
-  .menu button {
-    padding: var(--space-2) var(--space-3);
+  hr {
+    height: 1px;
+    margin: var(--space-1) var(--space-2);
     border: 0;
-    border-radius: var(--radius-md);
-    background: none;
-    text-align: left;
-  }
-  .menu button:hover,
-  .menu button:focus-visible {
-    background: var(--surface-hover);
-  }
-  .menu button:focus-visible {
-    outline-offset: -2px;
+    background: var(--border);
   }
 
   dialog {
-    width: min(420px, calc(100vw - 32px));
-    padding: var(--space-5);
+    width: min(400px, calc(100vw - 32px));
+    padding: var(--space-6);
     border: 0;
-    border-radius: var(--radius-lg);
-    background: var(--surface);
-    color: var(--text-primary);
-    box-shadow:
-      inset 0 0 0 var(--border-w) var(--border-strong),
-      0 16px 48px rgb(0 0 0 / 0.25);
-  }
-  dialog::backdrop {
-    background: rgb(0 0 0 / 0.35);
   }
   dialog h2 {
-    margin-bottom: var(--space-3);
+    margin: 0 0 var(--space-2);
     font-size: var(--text-xl);
+    font-weight: var(--weight-semibold);
+  }
+  dialog h2:focus-visible {
+    outline: none;
+  }
+  dialog p {
+    margin: 0;
+    color: var(--text-secondary);
+  }
+  dialog .hint {
+    margin: var(--space-3) 0 0;
   }
   fieldset {
-    margin: 0;
+    margin: var(--space-3) 0 0;
     padding: 0;
     border: 0;
   }
   legend {
-    margin-bottom: var(--space-2);
+    padding: 0;
+    margin-bottom: var(--space-1);
     color: var(--text-secondary);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
   }
-  .radio {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: 28px;
-  }
-  .actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: var(--space-2);
-    margin-top: var(--space-4);
-  }
-  @media (max-width: 560px) {
-    .bar {
-      flex-wrap: wrap;
-      height: auto;
-      padding-block: var(--space-3);
+  @media (max-width: 600px) {
+    main {
+      padding: 0 var(--space-4);
     }
     time {
       display: none;
+    }
+  }
+
+  /* Page-only class names, written global to keep the page within its CSS budget (Svelte's scoping hash costs
+     15-23 bytes per selector); none of them is used by a component on this page. */
+  :global {
+    .bar {
+      display: flex;
+      align-items: center;
+      gap: var(--space-3);
+      height: 64px;
+    }
+    .search {
+      display: flex;
+      flex: 0 1 300px;
+      align-items: center;
+      gap: var(--space-2);
+      min-width: 0;
+      color: var(--text-secondary);
+      cursor: text;
+    }
+    .search input {
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+      border: 0;
+      outline: none;
+      background: none;
+    }
+  
+    /* Kit fix-up: page.css's `button { font: inherit; color: inherit }` outranks kit.css's :where() rules. Delete
+       once page.css wraps that reset in :where(). */
+    .button,
+    .link-button {
+      font-weight: var(--weight-medium);
+    }
+    .link-button {
+      color: var(--accent);
+      font-size: var(--text-sm);
+    }
+    .button.danger {
+      color: light-dark(#fff, #2a0a07);
+    }
+    .button:disabled {
+      color: var(--text-disabled);
+    }
+  
+    .ic {
+      flex: none;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .icon-button {
+      display: grid;
+      place-items: center;
+      flex: none;
+      width: var(--icon-button);
+      height: var(--icon-button);
+      border: 0;
+      border-radius: var(--radius-md);
+      background: none;
+      color: var(--text-secondary);
+      opacity: 0;
+      transition:
+        opacity var(--motion-micro) var(--ease-out),
+        background-color var(--motion-micro) var(--ease-out),
+        scale var(--motion-standard) var(--ease-spring);
+    }
+    .icon-button:hover {
+      background: var(--surface-hover);
+      color: var(--text-primary);
+    }
+    .icon-button:active {
+      background: var(--surface-pressed);
+      scale: 0.92;
+    }
+  
+    .note,
+    .hint {
+      margin: var(--space-4) var(--space-3) 0;
+      color: var(--text-secondary);
+      font-size: var(--text-sm);
+    }
+    .note.warning {
+      color: var(--warning);
+    }
+  
+    /* Day groups: a quiet heading over a card of rows. */
+    .group {
+      margin: var(--space-6) 0;
+    }
+    .head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 24px;
+      margin: 0 var(--space-1) var(--space-2) var(--space-3);
+    }
+    .head h2 {
+      margin: 0;
+      color: var(--text-secondary);
+      font-size: var(--text-sm);
+      font-weight: var(--weight-medium);
+    }
+    .head .link-button {
+      opacity: 0.85;
+    }
+  
+    /* Rows behave like the sidebar's tab rows: the wash appears at once and fades out, actions fade in without moving
+       anything, a press squeezes the row a little. */
+    .row {
+      display: flex;
+      align-items: center;
+      gap: var(--space-3);
+      height: 38px;
+      padding: 0 var(--space-1) 0 var(--space-3);
+      border-radius: var(--radius-md);
+      transition:
+        background-color var(--motion-micro) var(--ease-out),
+        scale var(--motion-standard) var(--ease-spring);
+    }
+    .row:hover,
+    .row:focus-within {
+      background: var(--surface-hover);
+      transition-duration: var(--motion-instant), var(--motion-standard);
+    }
+    .row:has(.entry:active) {
+      background: var(--surface-pressed);
+      scale: 0.99;
+    }
+    .row:has(.entry:focus-visible) {
+      outline: var(--focus-w) solid var(--focus-ring);
+    }
+    .letter {
+      display: grid;
+      place-items: center;
+      flex: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 4px;
+      font-size: var(--text-2xs);
+      font-weight: var(--weight-semibold);
+      line-height: 1;
+      background: var(--b);
+      color: var(--c);
+    }
+    .entry {
+      display: flex;
+      flex: 1;
+      align-items: center;
+      align-self: stretch;
+      gap: var(--space-2);
+      min-width: 0;
+      color: var(--text-primary);
+      text-decoration: none;
+    }
+    .entry:focus-visible {
+      outline: none;
+    }
+    .name {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .host {
+      flex: none;
+      max-width: 40%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--text-secondary);
+      font-size: var(--text-sm);
+    }
+    .more {
+      display: flex;
+      justify-content: center;
+      padding: var(--space-2) 0 var(--space-4);
+    }
+    .excluded {
+      margin-top: calc(var(--space-6) * 2);
+    }
+    .excluded .hint {
+      margin-top: 0;
+    }
+    .excluded .name {
+      flex: 1;
+    }
+  
+    .menu {
+      position: absolute;
+      margin-top: var(--space-1);
+      z-index: 3;
+      display: flex;
+      flex-direction: column;
+      min-width: 232px;
+      padding: var(--space-1);
+      transform: translateX(-100%);
+      /* The menu sits left of its anchor: grow from its top right corner (the transform's origin). */
+      transform-origin: 0 0;
+      border: var(--border-w) solid transparent;
+      border-radius: var(--radius-lg);
+      background: var(--surface-raised);
+      box-shadow: var(--rim), var(--shadow-popover);
+    }
+    .menu button {
+      height: 30px;
+      padding: 0 var(--space-3);
+      border: 0;
+      border-radius: var(--radius-md);
+      background: none;
+      font-size: var(--text-md);
+      text-align: left;
+      white-space: nowrap;
+    }
+    .radio {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      min-height: 32px;
+    }
+    .actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: var(--space-2);
+      margin-top: var(--space-6);
+    }
+    @media (max-width: 600px) {
+      .bar {
+        flex-wrap: wrap;
+        height: auto;
+        padding: var(--space-3) var(--space-4);
+      }
+      .search {
+        flex: 1 0 100%;
+        order: 1;
+      }
+    }
+    .menu button:is(:hover, :focus-visible) {
+      background: var(--surface-hover);
     }
   }
 </style>
