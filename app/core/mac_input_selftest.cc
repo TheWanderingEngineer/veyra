@@ -542,7 +542,7 @@ void VeyraWindow::RunMacInputTestStep(int step) {
     }
     case 201:
       t.find_tab = active_tab_id_;
-      return click(false, "#blank", "find-page-click", 202, 800);
+      return click(false, "#q", "find-page-input-click", 202, 800);
     case 202:
       focus_log("before Cmd+F");
       keys("f", EVENTFLAG_COMMAND_DOWN);
@@ -626,10 +626,17 @@ void VeyraWindow::RunMacInputTestStep(int step) {
       });
     }
     case 212:
-      return Eval(tab_browser(), "[window.keysSeen,(document.activeElement||{}).id||'']", [=](CefRefPtr<CefValue> v) {
+      return Eval(tab_browser(),
+                  "[window.keysSeen,(document.activeElement||{}).id||'',document.getElementById('q').value]",
+                  [=](CefRefPtr<CefValue> v) {
         CefRefPtr<CefListValue> l = v && v->GetType() == VTYPE_LIST ? v->GetList() : nullptr;
-        const std::string seen = l && l->GetType(0) == VTYPE_STRING ? l->GetString(0).ToString() : std::string();
+        auto item = [&l](size_t i) {
+          return l && l->GetType(i) == VTYPE_STRING ? l->GetString(i).ToString() : std::string();
+        };
+        const std::string seen = item(0);
         Check("find-key-after-esc-reaches-page", !seen.empty() && seen.back() == 'x', Json(v));
+        // The page input that had the keys before Cmd+F has them again.
+        Check("find-key-after-esc-reaches-input", item(1) == "q" && item(2) == "x", Json(v));
         keys("f", EVENTFLAG_COMMAND_DOWN);
         next(213, 1500);
       });
