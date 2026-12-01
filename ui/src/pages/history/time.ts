@@ -9,13 +9,13 @@ export function dayKey(ms: number): string {
   return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 }
 
-/** "Today - Saturday, November 21, 2026", "Yesterday - ...", or the full date. */
+/** "Today · Saturday, November 21, 2026", "Yesterday - ...", or the full date. */
 export function dayLabel(ms: number, now = Date.now()): string {
   const key = dayKey(ms);
   const full = dayFormat.format(ms);
-  if (key === dayKey(now)) return `Today - ${full}`;
+  if (key === dayKey(now)) return `Today · ${full}`;
   const n = new Date(now);
-  if (key === dayKey(new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1).getTime())) return `Yesterday - ${full}`;
+  if (key === dayKey(new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1).getTime())) return `Yesterday · ${full}`;
   return full;
 }
 
