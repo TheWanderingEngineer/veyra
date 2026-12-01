@@ -702,8 +702,22 @@ void VeyraWindow::RunMacInputTestStep(int step) {
       return Eval(tab_browser(),
                   "[(document.activeElement||{}).id||'',document.getElementById('q').value,window.keysSeen,"
                   "String(document.hasFocus())]",
-                  [=, this, &t](CefRefPtr<CefValue> v) {
+                  [=](CefRefPtr<CefValue> v) {
                     Check("find-close-keys-back-to-input", Json(v).rfind("[\"q\",\"x\",", 0) == 0, Json(v));
+                    // Control: the sidebar takes the keys, then the window
+                    // gives them to the page the way it always does
+                    // (FocusActiveTab, as after Enter in the address field).
+                    click(true, kAddressSelector, "find-control-address-click", 232, 800);
+                  });
+    case 232:
+      FocusActiveTab();
+      keys("k");
+      return next(233, 900);
+    case 233:
+      return Eval(tab_browser(), "[document.getElementById('q').value,String(document.hasFocus())]",
+                  [=, this, &t](CefRefPtr<CefValue> v) {
+                    LOG(WARNING) << kPrefix << " info control FocusActiveTab after the sidebar: page " << Json(v)
+                                 << " " << platform::DescribeKeyFocusForTest(top);
                     ActivateTab(t.find_tab);
                     next(220, 1000);
                   });
