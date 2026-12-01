@@ -11,8 +11,8 @@
     if (offline && !Badge) void import('./OfflineIndicator.svelte').then((m) => (Badge = m.default));
   });
 
-  const isOffline = (v: unknown) =>
-    typeof v === 'object' && v !== null && (v as Record<string, unknown>).online === false;
+  // Only an explicit {online: false} (any other reply or shape: online). Kept short: the sidebar bundle is at its budget.
+  const isOffline = (v: unknown) => (v as { online?: unknown } | null)?.online === false;
 
   onMount(() => {
     const unsubscribe = onFeatureEvent('network.changed', (data) => (offline = isOffline(data)));

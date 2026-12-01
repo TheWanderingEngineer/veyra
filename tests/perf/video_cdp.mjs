@@ -152,8 +152,17 @@ if (mode === 'fullscreen' || mode === 'theater') {
 // volume state).
 await sleep(10000);
 if (mode === 'fullscreen') out.fullscreenElement = await p.js('!!document.fullscreenElement + " " + innerWidth + "x" + innerHeight');
-await p.js(`(() => { const v = document.querySelector("video"); const mp = document.getElementById("movie_player");
-  if (mp && mp.mute) mp.mute(); v.muted = true; return v.muted; })()`);
+// The start again (muted, playing, quality): YouTube may have reloaded the page meanwhile (e.g. "&themeRefresh=1"
+// when the browser's dark theme differs from YouTube's), and the video is new then.
+for (let attempt = 0; attempt < 10; attempt++) {
+  try {
+    out.restart = await p.js(start);
+    if (out.restart && out.restart.ok) break;
+  } catch (e) {
+    out.restart = { error: String(e).slice(0, 200) };
+    await sleep(1500);
+  }
+}
 
 const measure = `(async () => {
   const v = document.querySelector('video');

@@ -30,6 +30,7 @@ const page = (title, body, script = '', style = '') =>
 // link (20,10)-(220,50), image (20,80)-(84,144), text (20,170)-(420,200), textarea (20,230)-(420,290),
 // a thumbnail (a link around an image, like a video tile) (20,320)-(84,384), a video with controls
 // (20,410)-(180,500), a link around a video (220,410)-(380,500), plain page area around (700,500).
+// #dl (500,10)-(700,50) is an ordinary download link (clicked by script, never right-clicked).
 const MENU_STYLE =
   '#link{position:absolute;left:20px;top:10px;width:200px;height:40px;line-height:40px;display:block}' +
   '#img{position:absolute;left:20px;top:80px;width:64px;height:64px}' +
@@ -39,7 +40,8 @@ const MENU_STYLE =
   '#thumb img{width:64px;height:64px;display:block}' +
   '#video{position:absolute;left:20px;top:410px;width:160px;height:90px;background:#000}' +
   '#vlink{position:absolute;left:220px;top:410px;width:160px;height:90px;display:block}' +
-  '#vlink video{width:160px;height:90px;display:block;background:#000}';
+  '#vlink video{width:160px;height:90px;display:block;background:#000}' +
+  '#dl{position:absolute;left:500px;top:10px;width:200px;height:40px;line-height:40px;display:block}';
 
 // CTX-001 videos: the test records a short real video once (/make-video: a canvas through MediaRecorder, WebM) and
 // stores it here with PUT /video.webm (127.0.0.1 only, at most 4 MB, kept in memory), so the menu page has a
@@ -77,8 +79,18 @@ function route(path, query) {
         '<textarea id="area" spellcheck="true">This is a mispeled wrod</textarea>' +
         '<a id="thumb" href="/target/watch"><img src="/image.png" alt="thumbnail"></a>' +
         '<video id="video" src="/video.webm" controls muted loop playsinline></video>' +
-        '<a id="vlink" href="/target/videolink"><video src="/video.webm" muted playsinline></video></a>',
+        '<a id="vlink" href="/target/videolink"><video src="/video.webm" muted playsinline></video></a>' +
+        '<a id="dl" href="/files/report.txt">Download report</a>',
         '', MENU_STYLE),
+    };
+  }
+  // DL-002: an ordinary download (the server says "attachment"): saved without a dialog while
+  // downloads.askWhere is off.
+  if (path === '/files/report.txt') {
+    return {
+      type: 'text/plain',
+      headers: { 'Content-Disposition': 'attachment; filename="report.txt"' },
+      body: 'Veyra report\n',
     };
   }
   if (path === '/make-video') return { body: page('BasicsMakeVideo', '<h1>Recording</h1>', MAKE_VIDEO) };
@@ -142,7 +154,11 @@ function handler(req, res) {
     res.end('404');
     return;
   }
-  res.writeHead(200, { 'Content-Type': r.type || 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.writeHead(200, {
+    'Content-Type': r.type || 'text/html; charset=utf-8',
+    'Cache-Control': 'no-store',
+    ...(r.headers || {}),
+  });
   res.end(r.body);
 }
 

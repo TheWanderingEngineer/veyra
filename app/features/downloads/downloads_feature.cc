@@ -11,6 +11,7 @@
 #include "app/features/downloads/core/danger.h"
 #include "app/features/downloads/core/download_store.h"
 #include "app/features/downloads/core/file_names.h"
+#include "app/features/downloads/core/save_as.h"
 #include "app/features/downloads/download_platform.h"
 #include "app/services/prefs/prefs.h"
 #include "app/services/util/utf8_path.h"
@@ -37,8 +38,14 @@ constexpr char kPageUrl[] = "veyra://downloads/";
 constexpr char kChangedEvent[] = "downloads.changed";
 constexpr char kDirectoryPref[] = "downloads.directory";
 constexpr char kAskWherePref[] = "downloads.askWhere";
-// Tests: save here, never ask (keeps automated runs hermetic).
-#if VEYRA_TEST_HOOKS  // Tests: downloads go to this folder without asking (test builds only).
+// The folder of the last file saved through the save dialog, proposed the
+// next time it shows (like Chrome). Device-local (not synced), never set by
+// private windows.
+constexpr char kLastSaveDirPref[] = "downloads.lastSaveDir";
+// Tests: this folder instead of downloads.directory, and downloads.askWhere
+// counts as off (keeps automated runs hermetic). "Save ... as" still asks:
+// the test answers the dialog itself (app/core/basics_selftest.cc).
+#if VEYRA_TEST_HOOKS  // Tests: downloads go to this folder (test builds only).
 constexpr char kDownloadDirSwitch[] = "veyra-download-dir";
 #endif
 constexpr int64_t kMaxTimeMs = 1'000'000'000'000'000;
@@ -47,6 +54,12 @@ constexpr int64_t kMaxListItems = static_cast<int64_t>(downloads::kMaxStoredDown
 int64_t NowMs() {
   using namespace std::chrono;
   return duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
+}
+
+// For "Save ... as" requests (does not jump with the wall clock).
+int64_t SteadyMs() {
+  using namespace std::chrono;
+  return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
 }
 
 void PostDelayedToUi(std::function<void()> task, int64_t delay_ms) {
@@ -236,6 +249,7 @@ void DownloadsFeature::Start(FeatureHost& host) {
   prefs::Prefs& prefs = host.Prefs();
   prefs.Register(kDirectoryPref, std::string());
   prefs.Register(kAskWherePref, false);
+  prefs.Register(kLastSaveDirPref, std::string());
 
   handler_ = new DownloadHandler(shared_);
 
@@ -263,7 +277,14 @@ void DownloadsFeature::Shutdown() {
   if (!worker_) return;
   // Downloads still running become "interrupted" (retry offers them again).
   const int64_t now = NowMs();
+  std::vector<int64_t> unchosen;
   for (auto& [id, e] : entries_) {
+    if (e.choosing) {
+      // Quit while its save dialog was open: never became a download.
+      if (!e.rec.is_private) unchosen.push_back(id);
+      e.control = nullptr;
+      continue;
+    }
     if (e.live && downloads::IsActive(e.rec.state)) {
       e.rec.state = State::kInterrupted;
       e.rec.end_time = now;
@@ -271,6 +292,9 @@ void DownloadsFeature::Shutdown() {
       Persist(e.rec);
     }
     e.control = nullptr;
+  }
+  if (!unchosen.empty()) {
+    Post([unchosen](DownloadStore& store) { store.Remove(unchosen); });
   }
   for (void* window : taskbar_windows_) {
     platform::SetTaskbarProgress(window, platform::TaskbarState::kNone, 0, 0);
@@ -378,16 +402,38 @@ bool DownloadsFeature::BeforeDownload(CefRefPtr<CefBrowser> browser, CefRefPtr<C
     ask = false;
   }
 #endif
+  // DL-002: a download started by "Save link / image / video as" always
+  // asks, like Chrome (how it is recognized: core/save_as.h); the test
+  // switch above only turns downloads.askWhere off.
+  if (browser && item->IsValid() &&
+      save_as_.Take(browser->GetIdentifier(), item->GetOriginalUrl().ToString(), item->GetURL().ToString(),
+                    SteadyMs())) {
+    ask = true;
+  }
+  // Asked: the dialog proposes the folder last saved to through it, else the
+  // download folder.
+  std::string last_dir;
+  if (ask && shared_->host) last_dir = shared_->host->Prefs().GetString(kLastSaveDirPref);
+  // Until the user picks a file the download is not listed (Chrome shows it
+  // only afterwards); a cancelled dialog leaves nothing behind
+  // (DownloadUpdated).
+  e->choosing = ask;
 
   const int64_t id = e->rec.id;
   std::shared_ptr<Shared> shared = shared_;
-  PostToFileThread([shared, id, dir, name, ask, callback] {
-    // The configured folder if usable, else the OS Downloads folder.
+  PostToFileThread([shared, id, dir, last_dir, name, ask, callback] {
+    // The folder last saved to (asked downloads, if it still exists), the
+    // configured folder if usable, else the OS Downloads folder.
     std::string target_dir;
+    std::error_code ec;
+    if (!last_dir.empty() && ToPath(last_dir).is_absolute() &&
+        std::filesystem::is_directory(ToPath(last_dir), ec)) {
+      target_dir = last_dir;
+    }
     for (const std::string& candidate : {dir, std::string()}) {
+      if (!target_dir.empty()) break;
       const std::string d = candidate.empty() ? platform::DefaultDownloadsDir() : candidate;
       if (d.empty() || !ToPath(d).is_absolute()) continue;  // Relative: no defined base.
-      std::error_code ec;
       std::filesystem::create_directories(ToPath(d), ec);
       if (std::filesystem::is_directory(ToPath(d), ec)) {
         target_dir = d;
@@ -409,20 +455,26 @@ bool DownloadsFeature::BeforeDownload(CefRefPtr<CefBrowser> browser, CefRefPtr<C
     }
     PostToUi([shared, id, path, ask, callback] {
       if (shared->alive && shared->feature) {
-        shared->feature->OnTargetChosen(id, path);
+        shared->feature->OnTargetChosen(id, path, ask);
       } else if (!path.empty()) {
         std::lock_guard<std::mutex> lock(shared->reserve_mutex);
         shared->reserved.erase(Fold(path));
       }
-      // Empty path: Chromium's default folder. |ask| shows the save dialog
-      // with |path| proposed (DL-002).
+      // Empty path: CEF uses the temp folder. |ask| shows the save dialog
+      // with |path| proposed (DL-002); cancelling it cancels the download
+      // (CEF continues with an empty target).
       callback->Continue(path, ask);
     });
   });
   return true;
 }
 
-void DownloadsFeature::OnTargetChosen(int64_t id, const std::string& path) {
+void DownloadsFeature::OnSaveAsCommand(int browser_id, const std::string& url) {
+  CEF_REQUIRE_UI_THREAD();
+  save_as_.Note(browser_id, url, SteadyMs());
+}
+
+void DownloadsFeature::OnTargetChosen(int64_t id, const std::string& path, bool ask) {
   auto it = entries_.find(id);
   if (it == entries_.end()) {
     std::lock_guard<std::mutex> lock(shared_->reserve_mutex);
@@ -436,7 +488,9 @@ void DownloadsFeature::OnTargetChosen(int64_t id, const std::string& path) {
     ReleaseReservation(e);  // Finished before the folder was even chosen.
     return;
   }
-  if (e.rec.path.empty()) {
+  // Asked: |path| is only the dialog's proposal (kept reserved meanwhile);
+  // Chromium reports the file the user picked.
+  if (!ask && e.rec.path.empty()) {
     e.rec.path = path;
     e.rec.file_name = downloads::BaseName(path);
     e.rec.danger = downloads::ClassifyDanger(e.rec.file_name, e.rec.mime);
@@ -462,6 +516,25 @@ void DownloadsFeature::DownloadUpdated(CefRefPtr<CefBrowser> browser, CefRefPtr<
   const DownloadRecord before = r;
 
   const std::string full = item->GetFullPath().ToString();
+  if (e->choosing) {
+    if (item->IsCanceled()) {
+      // DL-002: the save dialog was cancelled (CEF then cancels the
+      // download): no entry, nothing stored, like Chrome.
+      RemoveEntries({r.id});
+      return;
+    }
+    if (!full.empty()) {
+      // The user picked a file: listed from now on. Its folder is proposed
+      // next time (not for private windows: INC-006).
+      e->choosing = false;
+      if (shared_->host && !r.is_private) {
+        const std::string folder = ParentDir(full);
+        if (!folder.empty()) shared_->host->Prefs().Set(kLastSaveDirPref, folder);
+      }
+    } else if (!item->IsInProgress()) {
+      e->choosing = false;  // Failed before a file was picked: show why.
+    }
+  }
   if (!full.empty() && full != r.path) {
     r.path = full;
     r.file_name = downloads::BaseName(full);
@@ -567,7 +640,7 @@ void DownloadsFeature::BroadcastItems(const std::vector<int64_t>& ids) {
   bool private_changed = false;
   for (int64_t id : ids) {
     auto it = entries_.find(id);
-    if (it == entries_.end()) continue;
+    if (it == entries_.end() || it->second.choosing) continue;  // Save dialog open: not listed yet.
     // Private downloads are never sent to every window: private windows ask
     // again with downloads.list (which shows them only to private windows).
     if (it->second.rec.is_private) {
@@ -639,7 +712,7 @@ void DownloadsFeature::UpdateTaskbar() {
   };
   std::map<void*, Progress> windows;
   for (const auto& [id, e] : entries_) {
-    if (!e.live || !downloads::IsActive(e.rec.state)) continue;
+    if (!e.live || e.choosing || !downloads::IsActive(e.rec.state)) continue;
     auto b = browsers_.find(e.browser_id);
     if (b == browsers_.end() || !b->second.browser || !b->second.browser->IsValid()) continue;
     void* root = platform::RootWindowOf(

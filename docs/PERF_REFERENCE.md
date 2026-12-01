@@ -286,6 +286,11 @@ Live YouTube (`LXb3EKWsInQ`, 60 fps), `win-x64-dev` build of main `d6ff187`, cus
 | auto quality, maximized (YouTube picks 720p60) | 0 / 1199 dropped, 59.9 presented/s | 0 / 1199, 59.9/s |
 | 1080p60, YouTube full screen | 0 / 1201 dropped, 59.8 presented/s | 0 / 1199, 59.8/s |
 | owner's look (Aurora finish, glass 100), 2 background new tab pages with the rain scene | 0 / 1200, 59.9/s; the hidden pages draw nothing (rAF 0/s) | — |
+| 1440p60 forced, maximized (2026-12-01, 0.2.4 `b0068c7`) | VP9, D3D11VideoDecoder; 3 / 1199 dropped, 59.7 presented/s; GPU process 16 % of a core | — |
+| 2160p60 (4K) forced, maximized (2026-12-01, 0.2.4) | VP9, D3D11VideoDecoder; **0 / 1200** dropped, 59.9 presented/s; GPU engines 35 % | 0 / 1200, 59.9/s; GPU engines 36 % |
+
+YouTube reloads the watch page once in Veyra (`&themeRefresh=1`, it follows the browser's dark theme), so
+`video_cdp.mjs` starts the video again after its 10 s warm-up (the first video element may be gone by then).
 
 Measured within the first seconds after the start (no warm-up) both browsers show 34–40 decoded frames/s while
 YouTube switches formats; that is YouTube's start-up, not steady playback. **Steady playback on Windows is the same
@@ -312,7 +317,15 @@ with the video. With `steps()` Chromium draws only when the value changes, which
 `YoutubeSources.svelte`, 5 levels) and the downloads arc (`DownloadsButton.svelte`, 15 steps) are stepped;
 `ui/tests/sidebar-motion.test.mjs` keeps endless sidebar indicators stepped. The same UI runs on macOS. The macOS
 cause of the report (SkiaGraphite disabled there turned GPU compositing off) was fixed separately (merge `77962e2`).
-Also seen: a new tab page opened as a background tab stays "loading" (spinner) for about a minute.
+Also seen: a new tab page opened as a background tab stays "loading" (spinner) for about a minute. Cause (found
+2026-12-01): Chromium runs a renderer that hosts only hidden pages at idle priority (`IDLE_PRIORITY_CLASS` + EcoQoS
+on Windows), so while other processes keep every core busy (the parallel builds of that session) the hidden page
+gets almost no CPU and finishes loading only when the load drops (e.g. parallel builds, as often during these
+sessions); reproduced with all 6 cores busy for 25–30 s (the
+spinner stopped when the load did; a foreground new tab page loaded in 0.4 s under the same load). Fixed: a new tab
+page opened in the background gets no browser until it is first shown (it is local, nothing to load ahead), like a
+lazily restored tab; `tests/tabs/tabs_e2e.ps1` (bgopen) checks it. Hidden web pages (middle click) still load at
+idle priority, as in Chrome.
 
 ### macOS reference (M2 / 8 GB)
 

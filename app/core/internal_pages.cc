@@ -40,6 +40,10 @@ std::string InternalPageHost(std::string_view url) {
   return {};
 }
 
+bool IsNewTabPageUrl(std::string_view url) {
+  return InternalPageHost(url) == "newtab";
+}
+
 std::string InternalPageFile(std::string_view host, std::string_view path) {
   const bool known = std::find(std::begin(kInternalPageHosts),
                                std::end(kInternalPageHosts),

@@ -170,12 +170,17 @@ int VeyraWindow::InsertNewTab(const std::string& url,
       options.favicon.size() <= 8 * 1024) {
     tab->favicon = options.favicon;
   }
-  tab->lazy = options.lazy;
+  // A new tab page opened in the background waits for its first activation
+  // (EnsureTabCreated), like a lazily restored tab: loading it hidden gains
+  // nothing (it is local) and its hidden renderer runs at idle priority, so a
+  // busy machine kept it "loading" for up to a minute (IsNewTabPageUrl).
+  const bool lazy = options.lazy || (!options.activate && !options.batch && IsNewTabPageUrl(url));
+  tab->lazy = lazy;
   const int id = tab->id;
   tabs_.push_back(std::move(tab));
   strip_.Insert(id, options.index, options.pinned, options.group);
   SyncTabOrder();
-  if (!options.lazy) pending_tab_ids_.push_back(id);
+  if (!lazy) pending_tab_ids_.push_back(id);
   if (options.activate || (!options.batch && active_tab_id_ == 0)) {
     active_tab_id_ = id;
   }
@@ -953,7 +958,9 @@ void VeyraWindow::FillTabState(CefRefPtr<CefDictionaryValue> out,
   }
   out->SetBool("audible", tab.audible.shown());  // TAB-005 (see top).
   out->SetBool("muted", tab.muted);
-  out->SetBool("sleeping", tab.lazy && !tab.browser);
+  // A new tab page without a browser (opened in the background, restored)
+  // has nothing to wake: it does not look asleep.
+  out->SetBool("sleeping", tab.lazy && !tab.browser && !IsNewTabPageUrl(tab.url));
 }
 
 CefRefPtr<CefListValue> VeyraWindow::GroupsState() const {

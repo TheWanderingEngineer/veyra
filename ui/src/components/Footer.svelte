@@ -21,8 +21,10 @@
 <!-- [lockup] [profile] [offline] … [stash] [ambient] [settings] (VAULT_SPEC §12.4). -->
 <footer class="footer">
   <!-- Horizontal lockup (Fold mark + wordmark) from branding/logo-horizontal-on-*.svg, colors via tokens. "slice"
-       keeps the left edge: narrowed to 22 px (sidebars under 248 px, or while the Offline pill shows) it is the Fold
-       mark alone. 20 px tall so the five footer buttons fit the default 264 px sidebar. -->
+       keeps the left edge: narrowed to 22 px (sidebars under 263 px, or while the Offline pill shows:
+       OfflineIndicator.svelte) it is the Fold mark alone. 20 px tall so the footer's buttons fit the default 264 px
+       sidebar: the full row needs 259 px (12 + 89 + 28 profile + 110 Stash/ambient/chevron/settings + 3 gaps of 4
+       + 8), with a few px to spare below 263. -->
   <svg class="lockup" viewBox="0 -5 735.48 165" width="89" height="20" preserveAspectRatio="xMinYMid slice" role="img" aria-label="Veyra">
     <path class="fb" d="M125.5-5h50.6l-58.4 139.4-25.2-60.4z" />
     <path class="ff" d="M0-5h50.5l62.8 150H62.8z" />
@@ -67,14 +69,11 @@
   .footer > :global(svg) {
     flex: none;
   }
-  /* Narrow sidebars (the sidebar's viewport is the panel): the Fold mark only, so the Offline pill never overlaps. */
-  @media (max-width: 247px) {
+  /* Narrower sidebars (the sidebar's viewport is the panel): the Fold mark only, so the buttons keep their room. */
+  @media (max-width: 262px) {
     .footer > :global(svg) {
       width: 22px;
     }
-  }
-  :global(.footer:has(> .slot > *) > svg) {
-    width: 22px;
   }
   /* Fold front, Fold back, wordmark: short global names under .footer, no scoping class on every path (sidebar JS budget). */
   .footer :global(.ff) {

@@ -34,8 +34,10 @@ struct BasicsTestHooks {
   int before_unload_dialogs = 0;
   bool auto_leave_unload = false;   // Answer beforeunload with "Leave".
   int dialogs_closed = 0;
-  // File chooser / save dialogs (cancelled, never shown).
+  // File chooser / save dialogs (never shown): cancelled, or answered with
+  // |file_dialog_answer| (a full path) when that is set.
   std::vector<std::string> file_dialogs;  // "<mode>|<default path>".
+  std::string file_dialog_answer;
   // Permission prompts (OnShowPermissionPrompt), answered "deny" without a
   // bubble, so no notification is ever shown.
   std::vector<std::string> permission_prompts;  // "<origin>|<permissions>".

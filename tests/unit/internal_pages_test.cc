@@ -1,4 +1,5 @@
-// Covers: ARC-005, SEC-006 (internal pages: hosts, files, navigation policy)
+// Covers: ARC-005, SEC-006 (internal pages: hosts, files, navigation policy), NTP-001 (a background new tab page
+// waits for its first activation)
 
 #include "app/core/internal_pages.h"
 
@@ -21,6 +22,18 @@ TEST(InternalPages, RejectsOtherUrls) {
   EXPECT_EQ(InternalPageHost("https://newtab/"), "");
   EXPECT_EQ(InternalPageHost("veyra:newtab"), "");
   EXPECT_EQ(InternalPageHost(""), "");
+}
+
+TEST(InternalPages, IsNewTabPageUrl) {
+  EXPECT_TRUE(IsNewTabPageUrl("veyra://newtab/"));
+  EXPECT_TRUE(IsNewTabPageUrl("veyra://newtab"));
+  EXPECT_TRUE(IsNewTabPageUrl("veyra://newtab/?x#y"));
+  EXPECT_TRUE(IsNewTabPageUrl(kNewTabPageUrl));
+  EXPECT_FALSE(IsNewTabPageUrl("veyra://newtabx/"));
+  EXPECT_FALSE(IsNewTabPageUrl("veyra://history/"));
+  EXPECT_FALSE(IsNewTabPageUrl("veyra://ui/newtab"));
+  EXPECT_FALSE(IsNewTabPageUrl("https://newtab/"));
+  EXPECT_FALSE(IsNewTabPageUrl(""));
 }
 
 TEST(InternalPages, IsVeyraUrl) {
