@@ -392,6 +392,7 @@
     overflow-y: auto;
     padding: 0;
     scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
   }
   ul {
     margin: 0;

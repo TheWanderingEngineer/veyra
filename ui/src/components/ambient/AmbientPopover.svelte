@@ -291,6 +291,7 @@
     transform-origin: calc(100% - 52px) 100%;
     --pop-from: 4px;
     scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
     container: amb / inline-size;
   }
   .pop:focus-visible {

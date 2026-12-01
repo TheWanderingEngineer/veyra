@@ -170,6 +170,7 @@
     box-shadow: var(--rim), var(--shadow-popover);
     transform-origin: 14px 0;
     scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
   }
   .menu:focus-visible {
     outline: none;

@@ -481,6 +481,7 @@
     background: var(--surface-raised);
     box-shadow: var(--rim), var(--shadow-popover);
     scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
   }
   .menu:focus-visible {
     outline: none;

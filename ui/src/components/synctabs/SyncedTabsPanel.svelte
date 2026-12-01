@@ -341,6 +341,7 @@
     margin: 0 calc(-1 * var(--space-2));
     padding: 0 var(--space-2) var(--space-4);
     scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
   }
   .none {
     margin: var(--space-4) var(--space-2);

@@ -160,6 +160,7 @@
     --pop-from: 4px;
     --avatar-size: 20px;
     scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
   }
   .menu:focus-visible {
     outline: none;
