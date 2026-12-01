@@ -22,7 +22,14 @@ param(
   # Prefs for the fresh profile, 'key|type|value' (type 0 bool, 1 int, 2 string), e.g. 'appearance.finish|2|aurora'.
   [string[]] $Prefs = @(),
   [string[]] $ExtraArgs = @(),
-  [int] $Port = 9347
+  [int] $Port = 9347,
+  # Another driver in this folder instead of shots_cdp.mjs (same arguments), e.g. shots_scenes.mjs; -Sets is then
+  # that driver's fifth argument and -ScriptArgs any further ones.
+  [string] $Script = 'shots_cdp.mjs',
+  [string[]] $ScriptArgs = @(),
+  # Prints the CPU use of the browser's processes (percent of one core, per kind) between each
+  # "MEASURE START <name>" and "MEASURE END <name>" line of the driver.
+  [switch] $Cpu
 )
 
 $ErrorActionPreference = 'Stop'
@@ -58,8 +65,39 @@ try {
   $major = [int]((& node --version).TrimStart('v').Split('.')[0])
   $nodeArgs = @()
   if ($major -lt 22) { $nodeArgs += '--experimental-websocket' }
-  & node @nodeArgs --no-warnings (Join-Path $PSScriptRoot 'shots_cdp.mjs') $Port $base $OutDir $Tag $Sets
-  $code = $LASTEXITCODE
+  $all = $nodeArgs + @('--no-warnings', (Join-Path $PSScriptRoot $Script), $Port, $base, $OutDir, $Tag, $Sets) + $ScriptArgs
+  if (-not $Cpu) {
+    & node @all
+    $code = $LASTEXITCODE
+  } else {
+    $log = Join-Path $root 'driver.log'
+    $quoted = ($all | ForEach-Object { if ("$_" -match '\s') { '"' + $_ + '"' } else { "$_" } }) -join ' '
+    $node = Start-Process -FilePath 'node' -ArgumentList $quoted -PassThru -WindowStyle Hidden -RedirectStandardOutput $log
+    function Get-Cpu {
+      $map = @{}
+      foreach ($p in @(Get-VeyraProcessTree -Launch $launch)) {
+        if (-not $map.ContainsKey($p.Kind)) { $map[$p.Kind] = 0.0 }
+        $map[$p.Kind] += $p.CpuTime100ns / 1e7
+      }
+      return $map
+    }
+    $seen = 0; $start = $null; $t0 = $null
+    while ($true) {
+      $lines = @(); if (Test-Path $log) { $lines = @(Get-Content $log) }
+      for (; $seen -lt $lines.Count; $seen++) {
+        $line = $lines[$seen]
+        if ($line -like 'MEASURE START*') { $start = Get-Cpu; $t0 = [DateTime]::UtcNow }
+        elseif ($line -like 'MEASURE END*' -and $start) {
+          $end = Get-Cpu; $dt = ([DateTime]::UtcNow - $t0).TotalSeconds
+          $parts = foreach ($k in ($end.Keys | Sort-Object)) { '{0} {1:N1}%' -f $k, (100 * ($end[$k] - $(if ($start.ContainsKey($k)) { $start[$k] } else { 0 })) / $dt) }
+          Write-Host ("cpu   {0}: {1}  (over {2:N1} s, percent of one core)" -f $line.Substring(12), ($parts -join ', '), $dt)
+          $start = $null
+        } else { Write-Host $line }
+      }
+      if ($node.HasExited) { if ($seen -ge @(Get-Content $log).Count) { break } } else { Start-Sleep -Milliseconds 150 }
+    }
+    $code = $node.ExitCode
+  }
 } finally {
   [void](Stop-VeyraIsolated -Launch $launch)
   Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue

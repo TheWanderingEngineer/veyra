@@ -132,7 +132,7 @@
     );
   }
   :global(.row.grp) {
-    --gt: light-dark(color-mix(in oklab, var(--g) 10%, transparent), color-mix(in oklab, var(--g) 15%, transparent));
+    --gt: light-dark(color-mix(in oklab, var(--g) 8%, transparent), color-mix(in oklab, var(--g) 12%, transparent));
     --rail: inset 3px 0 0 var(--g);
     border-radius: 0;
     background: var(--gt);
@@ -243,9 +243,8 @@
     height: 18px;
     padding: 0 5px;
     border-radius: var(--radius-full);
-    background: var(--g);
-    background-image: var(--sheen, none);
-    color: var(--group-on);
+    background: color-mix(in oklab, var(--g) 16%, transparent);
+    color: var(--g);
     font-size: var(--text-xs);
     font-weight: var(--weight-semibold);
     font-variant-numeric: tabular-nums;

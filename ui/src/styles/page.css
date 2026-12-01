@@ -23,6 +23,7 @@ body {
   color: var(--text-primary);
   font-family: var(--font-ui);
   font-size: var(--text-base);
+  font-weight: var(--weight-regular);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }

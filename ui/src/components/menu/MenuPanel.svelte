@@ -46,6 +46,9 @@
     { label: 'Downloads', keys: keys('J', mac), run: page('veyra://downloads/') },
     // The favorites manager (veyra://bookmarks/; favorites are the bookmarks, BMK-003).
     { label: 'Favorites', keys: mac ? keys('B', false, true) : keys('O', true), run: page('veyra://bookmarks/') },
+    // EXT-003: the extensions page (the sidebar shows the extension row only while an extension is enabled;
+    // docs/design/REDESIGN.md, "Placement"). Extensions are off in private windows (INC-004).
+    ...(ui.private ? [] : [{ label: 'Extensions', run: () => send('extensions.manage', {}) }]),
     // SYNC-011: the sheet over the sidebar (components/synctabs/host.svelte.ts listens). Not in private windows.
     ...(ui.private ? [] : [{ label: 'Tabs from other devices', run: () => document.dispatchEvent(new Event('veyra:synced-tabs')) }]),
   ];

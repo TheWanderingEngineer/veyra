@@ -156,6 +156,7 @@ if (sets.has('sidebar') || sets.has('menus') || sets.has('motion')) {
 }
 
 async function sidebarShots(theme) {
+  await sidebar.js('document.activeElement?.blur?.(), 1');
   const w = await sidebar.js('innerWidth');
   const h = await sidebar.js('innerHeight');
   await sidebar.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: w - 2, y: h / 2 });

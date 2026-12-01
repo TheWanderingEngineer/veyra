@@ -184,10 +184,23 @@
   }
 }
 
+/* The dark grade: light text on a dark ground spreads (it looks about one weight step bolder), so every weight is
+   a little lighter in the dark theme. Inter is a variable font: any weight exists. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --weight-regular: 375;
+    --weight-medium: 470;
+    --weight-semibold: 570;
+  }
+}
+
 /* An explicit choice wins over the OS preference. */
 :root[data-theme='light'] {
   color-scheme: light;
 }
 :root[data-theme='dark'] {
+  --weight-regular: 375;
+  --weight-medium: 470;
+  --weight-semibold: 570;
   color-scheme: dark;
 }

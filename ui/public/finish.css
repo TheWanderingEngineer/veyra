@@ -59,6 +59,11 @@
   --fx-edge: 0 0 #0000;
   --fx-raised-image: none;
   --fx-raised-shadow: 0 0 #0000;
+  /* Pinned tiles: small raised keys (Matte: quiet wells, no ring). */
+  --fx-key-shadow: var(--fx-edge), inset 0 0 0 1px var(--fx-ring), var(--fx-raised-shadow);
+  /* The grain of opaque overlays (like --fx-grain-surface, over the overlay's own color) and the depth of dialogs. */
+  --fx-grain-glass: var(--fx-grain-surface);
+  --fx-dialog-shadow: var(--fx-pop-shadow);
   --fx-active-image: none;
   /* The active tab is a sheet lifted off the window (tokens.css: --rim, --shadow-1). */
   --fx-active-shadow: var(--rim), var(--shadow-1);
@@ -101,6 +106,16 @@
   --fx-edge: var(--rim);
   --fx-surface-shadow: 0 1px 2px light-dark(rgb(19 18 26 / 0.04), rgb(0 0 0 / 0.2));
   --fx-raised-shadow: 0 1px 2px light-dark(rgb(19 18 26 / 0.06), rgb(0 0 0 / 0.25));
+  --fx-key-shadow: 0 0 #0000;
+  --fx-grain-glass:
+    linear-gradient(
+      color-mix(in srgb, var(--fx-glass) calc(100% - var(--fx-grain) * 100%), transparent),
+      color-mix(in srgb, var(--fx-glass) calc(100% - var(--fx-grain) * 100%), transparent)
+    ),
+    var(--fx-noise);
+  --fx-dialog-shadow:
+    0 8px 24px -6px light-dark(rgb(19 18 26 / 0.12), rgb(0 0 0 / 0.4)),
+    0 36px 90px -24px light-dark(rgb(19 18 26 / 0.3), rgb(0 0 0 / 0.7));
   --fx-bar: color-mix(in oklab, var(--fx-bg) 82%, transparent);
   --fx-grain-surface:
     linear-gradient(
@@ -627,10 +642,7 @@
   /* Pinned tiles: small raised keys. */
   :root[data-finish] .tab.tile:not(.active) {
     background-image: var(--fx-raised-image);
-    box-shadow:
-      var(--fx-edge),
-      inset 0 0 0 1px var(--fx-ring),
-      var(--fx-raised-shadow);
+    box-shadow: var(--fx-key-shadow);
   }
   /* Address field: a recessed well (its focused state keeps its own ring). */
   :root[data-finish] .omnibox .field:not(.focused) {
@@ -649,7 +661,7 @@
   :root[data-finish] :is(.menu, .pop, .editor[role='dialog'], .omnibox .dropdown, dialog[open]) {
     border-color: var(--fx-glass-edge);
     background-color: var(--fx-glass);
-    background-image: var(--fx-glass-image), var(--fx-grain-surface);
+    background-image: var(--fx-glass-image), var(--fx-grain-glass);
     -webkit-backdrop-filter: var(--fx-glass-blur);
     backdrop-filter: var(--fx-glass-blur);
     box-shadow:
@@ -662,6 +674,12 @@
       var(--fx-edge),
       inset 0 0 0 1px var(--fx-glass-edge),
       var(--fx-pop-shadow);
+  }
+  :root[data-finish] dialog[open] {
+    box-shadow:
+      var(--fx-edge),
+      inset 0 0 0 1px var(--fx-glass-edge),
+      var(--fx-dialog-shadow);
   }
   /* Toasts are inverted (opaque, for contrast): light only. */
   :root[data-finish] .toast {

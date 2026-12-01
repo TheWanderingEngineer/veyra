@@ -19,6 +19,7 @@ body {
   color: var(--text-primary);
   font-family: var(--font-ui);
   font-size: var(--text-md);
+  font-weight: var(--weight-regular);
   line-height: 1.35;
   -webkit-font-smoothing: antialiased;
   /* Browser chrome is not selectable text (inputs stay selectable). */
@@ -112,6 +113,11 @@ svg {
     scale: 0.96;
     translate: 0 var(--pop-from, -4px);
   }
+}
+/* The button whose menu or popover is open stays pressed. */
+.icon-button[aria-expanded='true'] {
+  background: var(--surface-pressed);
+  color: var(--text-primary);
 }
 .icon-button:disabled,
 .icon-button[aria-disabled='true'] {

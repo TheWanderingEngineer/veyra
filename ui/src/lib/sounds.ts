@@ -36,12 +36,15 @@ export function initSounds(): void {
   load();
   observeMenus((opened) => cue(opened ? 'menuOpen' : 'menuClose'));
   document.addEventListener('veyra:error-toast', () => cue('error'));
+  document.addEventListener('veyra:drop', () => cue('drop'));
   document.addEventListener(
     'click',
     (e) => {
       const el = wanted.has('click') && e.target instanceof Element ? e.target.closest(CLICKABLE) : null;
       // Disabled buttons fire no click; a button that opens a menu has the menu's sound (it may open lazily).
       if (!el || el.matches('[aria-disabled=true],[aria-haspopup]:not([aria-haspopup=false])')) return;
+      // A switch or checkbox flips with its own sound.
+      if (el.matches('[role=switch],input[type=checkbox]')) return cue('toggle');
       const before = cued;
       setTimeout(() => cued === before && cue('click'));
     },
