@@ -101,7 +101,7 @@
   --fx-edge: var(--rim);
   --fx-surface-shadow: 0 1px 2px light-dark(rgb(19 18 26 / 0.04), rgb(0 0 0 / 0.2));
   --fx-raised-shadow: 0 1px 2px light-dark(rgb(19 18 26 / 0.06), rgb(0 0 0 / 0.25));
-  --fx-bar: var(--fx-bg);
+  --fx-bar: color-mix(in oklab, var(--fx-bg) 82%, transparent);
   --fx-grain-surface:
     linear-gradient(
       color-mix(in srgb, var(--fx-surface) calc(100% - var(--fx-grain) * 100%), transparent),
@@ -692,7 +692,7 @@
       var(--fx-surface-shadow);
   }
   /* Buttons: neutral ones like raised controls, filled ones get light from above. */
-  :root[data-finish] .button:not(.primary, .danger, :disabled, :focus-visible) {
+  :root[data-finish] .button:not(.primary, .danger, .ghost, :disabled, :focus-visible) {
     background-image: var(--fx-raised-image);
     box-shadow:
       var(--fx-edge),

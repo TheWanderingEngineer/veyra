@@ -27,10 +27,8 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-button,
-input,
-select,
-textarea {
+/* Zero specificity, like the kit's rules (styles/kit.css): a class there must win over this reset. */
+:where(button, input, select, textarea) {
   font: inherit;
   color: inherit;
 }
