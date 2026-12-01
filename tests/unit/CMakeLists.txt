@@ -80,3 +80,7 @@ if(OS_WINDOWS)
   target_link_libraries(veyra_shields_bench psapi)  # working-set numbers
   set_target_properties(veyra_shields_bench PROPERTIES WIN32_EXECUTABLE FALSE)
 endif()
+
+# UI sound renderer and meter (tools/sounds/README.md). Not a test: run
+# out/<preset>/tools_sounds/veyra_sfx_render.exe <folder> by hand.
+add_subdirectory("${CMAKE_SOURCE_DIR}/tools/sounds" "${CMAKE_BINARY_DIR}/tools_sounds")

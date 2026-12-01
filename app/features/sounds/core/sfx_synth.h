@@ -3,8 +3,8 @@
 // transient. No samples, no files, no allocation after construction.
 //
 //   Timbre   a pack's instrument: partial ratios, amplitudes and decays, the
-//            attack, a noise "tick" and a gentle low-pass (Soft clicks,
-//            Glass, Wood, Minimal tones).
+//            attack, a noise "tick" and a gentle low-pass (Veyra, Soft
+//            clicks, Glass, Wood, Minimal tones).
 //   Gesture  an event's notes: when each starts, its pitch (semitones over
 //            the pack's base), level, length and a short pitch glide (tab
 //            open rises, tab close falls, a bookmark is a small arpeggio).
@@ -38,6 +38,14 @@ struct Partial {
   float decay_s;  // Time constant of the exponential decay.
 };
 
+// How a note's attack rises over attack_ms.
+enum class Attack : int {
+  kLinear = 0,  // A straight ramp: a crisp start (Soft, Glass, Wood, Tones).
+  kSmooth,      // A faint toe (-45 dB within 0.25 ms, so the sound starts at once), then
+                // smoothstep cubed: flat at both ends, so a 6 ms attack has no click
+                // at all (Veyra's felt tap: the first 1 ms stays 40 dB under the peak).
+};
+
 struct Timbre {
   float base_hz;
   Partial partials[4];
@@ -49,6 +57,7 @@ struct Timbre {
   float noise_decay_s;
   float lowpass_hz;     // 0: none.
   float level;          // Trim between packs.
+  Attack attack = Attack::kLinear;
 };
 
 struct Note {
@@ -116,6 +125,8 @@ class Synth {
     float noise_amp = 0, noise_mul = 1;
     ambient::dsp::Biquad noise_bp;
     int attack_frames = 1;
+    bool smooth_attack = false;
+    int toe_frames = 1;
     bool done = false;
   };
   struct Voice {

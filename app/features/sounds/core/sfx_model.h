@@ -22,22 +22,27 @@
 namespace veyra::sounds {
 
 enum class Event : int {
-  kClick = 0,   // A button in the sidebar.
+  kClick = 0,  // A button in the sidebar.
   kTabOpen,
   kTabClose,
   kTabSwitch,
-  kMenuOpen,    // A sidebar menu, popover or dropdown.
+  kMenuOpen,  // A sidebar menu, popover or dropdown.
   kMenuClose,
   kPin,
-  kUnpin,       // Shares the kPin setting.
-  kBookmark,    // A bookmark was added.
-  kDownload,    // A download finished.
-  kError,       // A download failed, an error notice in the sidebar.
+  kUnpin,     // Shares the kPin setting.
+  kBookmark,  // A bookmark was added.
+  kDownload,  // A download finished.
+  kError,     // A download failed, an error notice in the sidebar.
+  kDrop,      // A dragged tab or group lands (sidebar).
+  kToggle,    // A switch or checkbox flips (sidebar).
 };
-constexpr int kEventCount = 11;
+constexpr int kEventCount = 13;
 
-enum class Pack : int { kSoft = 0, kGlass, kWood, kTones };
-constexpr int kPackCount = 4;
+// Values are never stored (the pref keeps the id), so new packs append. The
+// order Settings lists them in is ListedPack(): Veyra, the default, first.
+enum class Pack : int { kSoft = 0, kGlass, kWood, kTones, kVeyra };
+constexpr int kPackCount = 5;
+constexpr Pack kDefaultPack = Pack::kVeyra;
 
 // Lower: dropped first when many cues arrive at once (sfx_gate.h).
 enum class Priority : int { kLow = 0, kNormal, kHigh };
@@ -70,6 +75,8 @@ std::optional<Event> ParseEvent(std::string_view id);
 std::optional<Pack> ParsePack(std::string_view id);
 const char* EventId(Event e);
 const char* PackId(Pack p);
+// The packs in the order Settings lists them (0 <= i < kPackCount).
+Pack ListedPack(int i);
 
 struct EventSetting {
   bool on = true;
@@ -81,7 +88,7 @@ constexpr int kMaxVolume = 100;
 
 struct Settings {
   bool enabled = false;          // Off by default (SFX-001).
-  Pack pack = Pack::kSoft;
+  Pack pack = kDefaultPack;      // A stored choice (sounds.pack) is kept.
   int volume = 70;               // Master, 0..100.
   bool in_private = false;       // Also in private windows (SFX-005).
   bool quiet_when_busy = true;   // Presentation / full screen / quiet hours.

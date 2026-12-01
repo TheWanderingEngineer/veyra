@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -59,8 +60,12 @@ class Gate {
   void Record(Event e, int64_t now_ms);
 
   static constexpr int64_t kNever = -(int64_t{1} << 40);
-  int64_t last_[kEventCount] = {kNever, kNever, kNever, kNever, kNever, kNever,
-                                kNever, kNever, kNever, kNever, kNever};
+  static constexpr std::array<int64_t, kEventCount> Never() {
+    std::array<int64_t, kEventCount> a{};
+    for (int64_t& t : a) t = kNever;
+    return a;
+  }
+  std::array<int64_t, kEventCount> last_ = Never();
   int repeats_[kEventCount] = {};
   int64_t last_other_ = kNever;  // Last admitted cue that is not a click.
   // Times of the last admitted cues (ring).

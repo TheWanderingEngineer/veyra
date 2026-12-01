@@ -13,7 +13,16 @@ namespace {
 // is at -60 dB after ~1.4 s (cut at kMaxSeconds, faded).
 constexpr Timbre kTimbres[kPackCount] = {
     // Soft clicks: a muted noise tap over a short, low body.
-    {520.0f, {{1.0f, 1.0f, 0.016f}, {2.03f, 0.30f, 0.007f}}, 2, 0.4f, 0.9f, 2600.0f, 0.9f, 0.0035f, 4500.0f, 1.0f},
+    {520.0f,
+     {{1.0f, 1.0f, 0.016f}, {2.03f, 0.30f, 0.007f}},
+     2,
+     0.4f,
+     0.9f,
+     2600.0f,
+     0.9f,
+     0.0035f,
+     4500.0f,
+     1.0f},
     // Glass: free-bar (glass harmonica) partials, a tiny bright "tink".
     {1320.0f,
      {{1.0f, 1.0f, 0.16f}, {2.32f, 0.42f, 0.09f}, {4.25f, 0.20f, 0.05f}, {6.63f, 0.09f, 0.03f}},
@@ -26,31 +35,73 @@ constexpr Timbre kTimbres[kPackCount] = {
      0.0f,
      0.7f},
     // Wood: a tuned bar (marimba-like 1 : 4 : 9) and a mallet knock.
-    {700.0f, {{1.0f, 1.0f, 0.075f}, {3.98f, 0.32f, 0.022f}, {9.1f, 0.08f, 0.008f}}, 3, 0.5f, 0.35f, 1800.0f, 1.6f,
-     0.004f, 7000.0f, 1.0f},
+    {700.0f,
+     {{1.0f, 1.0f, 0.075f}, {3.98f, 0.32f, 0.022f}, {9.1f, 0.08f, 0.008f}},
+     3,
+     0.5f,
+     0.35f,
+     1800.0f,
+     1.6f,
+     0.004f,
+     7000.0f,
+     1.0f},
     // Minimal tones: a pure sine with a faint octave and a soft attack.
-    {880.0f, {{1.0f, 1.0f, 0.11f}, {2.0f, 0.06f, 0.05f}}, 2, 5.0f, 0.0f, 1000.0f, 1.0f, 0.001f, 0.0f, 0.75f},
+    {880.0f,
+     {{1.0f, 1.0f, 0.11f}, {2.0f, 0.06f, 0.05f}},
+     2,
+     5.0f,
+     0.0f,
+     1000.0f,
+     1.0f,
+     0.001f,
+     0.0f,
+     0.75f},
+    // Veyra: a soft felt tap, "a fingertip on a wooden desk": a short, warm,
+    // nearly sine body on D5 with two quick harmonics, a quiet low tap of
+    // noise, no click (smooth attack) and nothing bright (low-pass). Tuned by
+    // measurement (tools/sounds/, tests/unit/sounds_veyra_test.cc).
+    {587.33f,
+     {{1.0f, 1.0f, 0.042f}, {2.0f, 0.22f, 0.020f}, {3.0f, 0.06f, 0.010f}},
+     3,
+     6.0f,
+     0.3f,
+     1800.0f,
+     0.8f,
+     0.004f,
+     3200.0f,
+     0.60f,
+     Attack::kSmooth},
 };
 
 // Order = Event values. {delay ms, semitones, gain, decay scale, glide}.
+// One key: every pitch is in the major pentatonic over the base (0, 2, 4, 7,
+// 9, 12 semitones and their octaves; D major pentatonic in Veyra), so two
+// sounds that overlap are consonant. Opening rises, closing falls.
 constexpr Gesture kGestures[kEventCount] = {
-    /* click     */ {{{0, 7.0f, 0.55f, 0.35f, 0.0f}}, 1},
-    /* tabOpen   */ {{{0, 0.0f, 0.75f, 0.7f, -2.0f}, {42, 7.0f, 0.65f, 0.8f, 0.0f}}, 2},
-    /* tabClose  */ {{{0, 7.0f, 0.65f, 0.7f, 0.0f}, {42, 0.0f, 0.60f, 0.7f, 2.0f}}, 2},
+    /* click     */ {{{0, 9.0f, 0.50f, 0.30f, 0.0f}}, 1},
+    /* tabOpen   */ {{{0, 0.0f, 0.72f, 0.7f, -2.0f}, {40, 7.0f, 0.62f, 0.75f, 0.0f}}, 2},
+    /* tabClose  */ {{{0, 7.0f, 0.64f, 0.7f, 0.0f}, {40, 0.0f, 0.60f, 0.7f, 2.0f}}, 2},
     /* tabSwitch */ {{{0, 4.0f, 0.50f, 0.45f, -1.0f}}, 1},
     /* menuOpen  */ {{{0, 2.0f, 0.55f, 0.55f, -3.0f}}, 1},
     /* menuClose */ {{{0, 0.0f, 0.45f, 0.50f, 3.0f}}, 1},
     /* pin       */ {{{0, 0.0f, 0.60f, 0.6f, 0.0f}, {65, 12.0f, 0.60f, 0.7f, 0.0f}}, 2},
     /* unpin     */ {{{0, 12.0f, 0.55f, 0.6f, 0.0f}, {65, 0.0f, 0.60f, 0.7f, 0.0f}}, 2},
-    /* bookmark  */ {{{0, 0.0f, 0.55f, 0.7f, 0.0f}, {60, 4.0f, 0.55f, 0.8f, 0.0f}, {120, 7.0f, 0.65f, 1.3f, 0.0f}}, 3},
-    /* download  */ {{{0, 5.0f, 0.60f, 0.9f, 0.0f}, {100, 12.0f, 0.70f, 1.6f, 0.0f}}, 2},
-    /* error     */ {{{0, -9.0f, 0.70f, 0.9f, 0.0f}, {130, -12.0f, 0.75f, 1.2f, 0.0f}}, 2},
+    /* bookmark  */
+    {{{0, 0.0f, 0.55f, 0.7f, 0.0f}, {60, 4.0f, 0.55f, 0.8f, 0.0f}, {120, 7.0f, 0.65f, 1.3f, 0.0f}},
+     3},
+    /* download  */ {{{0, 7.0f, 0.60f, 0.9f, 0.0f}, {100, 12.0f, 0.70f, 1.35f, 0.0f}}, 2},
+    /* error     */ {{{0, -3.0f, 0.70f, 0.9f, 0.0f}, {130, -5.0f, 0.75f, 1.2f, 0.0f}}, 2},
+    /* drop      */ {{{0, -5.0f, 0.66f, 0.5f, 2.0f}}, 1},
+    /* toggle    */ {{{0, 4.0f, 0.50f, 0.3f, 0.0f}, {34, 9.0f, 0.41f, 0.3f, 0.0f}}, 2},
 };
 
 constexpr float kGlideSeconds = 0.025f;
 constexpr float kEndFadeSeconds = 0.03f;
 constexpr float kChokeMs = 6.0f;
 constexpr float kSilent = 1e-5f;  // About -100 dB: a note below this has ended.
+// Attack::kSmooth: the toe's level (-43.5 dB) and how fast it is reached.
+constexpr float kSmoothToe = 0.0067f;
+constexpr float kSmoothToeSeconds = 0.00025f;
 
 }  // namespace
 
@@ -166,6 +217,8 @@ void Synth::StartVoice(Voice& v, Event e, Pack pack, float gain) {
     n.gliding = std::fabs(note.glide) > 0.001f;
     n.glide_mul = std::exp(-static_cast<float>(kSubBlock) / (fs_ * kGlideSeconds));
     n.attack_frames = std::max(1, static_cast<int>(tb.attack_ms * fs_ / 1000.0f));
+    n.smooth_attack = tb.attack == Attack::kSmooth;
+    n.toe_frames = std::max(1, static_cast<int>(kSmoothToeSeconds * fs_));
     const float amp = note.gain * level * norm;
     const float peak_factor = std::exp2(std::max(0.0f, note.glide) / 12.0f);
     float tau_max = 0;
@@ -190,7 +243,8 @@ void Synth::StartVoice(Voice& v, Event e, Pack pack, float gain) {
       n.noise_bp.BandPass(fs_, fc, tb.noise_q);
     }
     UpdateRotations(n);
-    const float seconds = std::min(6.9f * tau_max, kMaxSeconds);  // -60 dB.
+    const float held = n.smooth_attack ? tb.attack_ms / 1000.0f : 0.0f;  // No decay during it.
+    const float seconds = std::min(held + 6.9f * tau_max, kMaxSeconds);  // -60 dB.
     longest = std::max(longest, n.start + static_cast<int64_t>(seconds * fs_));
   }
   v.max_frames = longest;
@@ -218,6 +272,9 @@ void Synth::RenderVoice(Voice& v, float* mono, int frames) {
     }
     for (int f = begin; f < frames; ++f) {
       const int64_t tn = rel + f;
+      // A smooth attack holds the decay until it is complete (energy goes in
+      // while the felt touches, then rings out), so short notes keep their peak.
+      const bool hold = n.smooth_attack && tn < n.attack_frames;
       float s = 0;
       for (int k = 0; k < n.osc_count; ++k) {
         Osc& o = n.osc[k];
@@ -225,13 +282,25 @@ void Synth::RenderVoice(Voice& v, float* mono, int frames) {
         o.y = o.x * o.s + o.y * o.c;
         o.x = nx;
         s += o.amp * o.y;
-        o.amp *= o.mul;
+        if (!hold) o.amp *= o.mul;
       }
       if (n.noise_amp > kSilent) {
         s += n.noise_amp * n.noise_bp.Process(v.rng.Bipolar());
-        n.noise_amp *= n.noise_mul;
+        if (!hold) n.noise_amp *= n.noise_mul;
       }
-      if (tn < n.attack_frames) s *= static_cast<float>(tn + 1) / static_cast<float>(n.attack_frames);
+      if (tn < n.attack_frames) {
+        const float x = static_cast<float>(tn + 1) / static_cast<float>(n.attack_frames);
+        if (n.smooth_attack) {
+          // A faint toe (kSmoothToe, reached in 0.25 ms: the sound starts at
+          // once), then smoothstep cubed: flat at both ends, no click.
+          const float toe = kSmoothToe * std::min(1.0f, static_cast<float>(tn + 1) /
+                                                            static_cast<float>(n.toe_frames));
+          const float g = x * x * (3.0f - 2.0f * x);
+          s *= toe + (1.0f - kSmoothToe) * g * g * g;
+        } else {
+          s *= x;
+        }
+      }
       buf[f] += s;
     }
     // Keep the oscillators on the unit circle (first-order 1/sqrt near 1).
