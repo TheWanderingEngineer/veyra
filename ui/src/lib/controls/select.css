@@ -108,7 +108,7 @@
   color: var(--text-primary);
   font: inherit;
   scrollbar-width: thin;
-  animation: vc-in var(--motion-standard) var(--ease-standard);
+  animation: vc-in var(--motion-standard) var(--ease-spring);
 }
 .vc-list.up {
   animation-name: vc-up;

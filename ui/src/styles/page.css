@@ -1,5 +1,8 @@
 /* Base styles for internal tab pages (veyra://newtab/, veyra://history/, ...). Unlike the sidebar, pages
-   scroll and their text is selectable. Import after tokens.css. */
+   scroll and their text is selectable. Import after tokens.css.
+
+   The shared primitives of pages with forms and lists (buttons, cards, fields, dialogs) are styles/kit.css.
+   Here: the display voice (h1, .display) and the arrival of overlays (.menu, .pop). */
 @import './tokens.css';
 
 *,
@@ -10,6 +13,7 @@
 
 html {
   height: 100%;
+  scrollbar-color: var(--border-strong) transparent;
 }
 
 body {
@@ -19,7 +23,7 @@ body {
   color: var(--text-primary);
   font-family: var(--font-ui);
   font-size: var(--text-base);
-  line-height: 1.45;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -37,14 +41,41 @@ svg {
   -webkit-user-drag: none;
 }
 
+::selection {
+  background: color-mix(in oklab, var(--accent) 26%, transparent);
+}
+
 :focus {
   outline: none;
 }
 :focus-visible {
   outline: var(--focus-w) solid var(--focus-ring);
-  outline-offset: 1px;
+  outline-offset: 2px;
 }
 
+/* ------------------------------------------------------------------ shared primitives */
+
+/* The display voice (page titles and other text of 20 px and up; also class .display). */
+:where(h1, .display) {
+  font-weight: var(--weight-semibold);
+  font-feature-settings: var(--font-display-features);
+  letter-spacing: -0.02em;
+}
+
+/* Overlays arrive from the control that opened them: a short fade and a spring from 96 % (entry only, so the
+   click that closes one is never delayed). */
+:where(.menu, .pop) {
+  transform-origin: 50% 0;
+  transition:
+    opacity var(--motion-micro) var(--ease-out),
+    scale var(--motion-standard) var(--ease-spring),
+    translate var(--motion-standard) var(--ease-spring);
+  @starting-style {
+    opacity: 0;
+    scale: 0.96;
+    translate: 0 var(--pop-from, -4px);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -1,0 +1,187 @@
+/* Shared primitives of the internal pages (docs/design/REDESIGN.md, "Controls"): buttons, cards, text fields, key
+   caps and dialogs. Imported by the pages that use them (after styles/page.css); the new tab page, the command
+   palette and the find bar draw their own few controls and leave it out (their CSS budgets). Every rule is wrapped
+   in :where(), so it has no specificity: a page's own scoped rule still wins where it must.
+     .button            neutral sheet button; + .primary (the one main action), .danger, .ghost (no sheet), .small
+     .link-button       an inline text action in the accent color
+     .card              a sheet of content on the window (10 px corners; .card.lg 14 px)
+     .field             a text input / textarea: a hairline box at rest, the focus halo while the caret is in it
+     kbd                a key cap
+     dialog             modal sheets (--shadow-3) over a dimmed page */
+:where(.button) {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: var(--control-h);
+  padding: 0 14px;
+  /* The ring is a border (the finishes replace box-shadow). */
+  border: var(--border-w) solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  box-shadow: var(--rim), var(--shadow-raised, 0 1px 2px light-dark(rgb(19 18 26 / 0.06), rgb(0 0 0 / 0.25)));
+  color: var(--text-primary);
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-micro) var(--ease-standard),
+    filter var(--motion-micro) var(--ease-standard),
+    scale var(--motion-standard) var(--ease-spring);
+}
+:where(.button:hover:not(:disabled)) {
+  background-color: color-mix(in oklab, var(--surface-raised), var(--text-primary) 5%);
+  transition-duration: var(--motion-instant), var(--motion-instant), var(--motion-standard);
+}
+:where(.button:active:not(:disabled)) {
+  background-color: color-mix(in oklab, var(--surface-raised), var(--text-primary) 9%);
+  scale: 0.97;
+  transition-duration: var(--motion-instant);
+}
+:where(.button:disabled) {
+  color: var(--text-disabled);
+  cursor: default;
+}
+:where(.button.small) {
+  height: 28px;
+  padding: 0 10px;
+  font-size: var(--text-sm);
+}
+:where(.button:is(.primary, .danger)) {
+  border-color: transparent;
+  background-color: var(--accent);
+  box-shadow:
+    inset 0 0.5px 0 rgb(255 255 255 / 0.25),
+    0 1px 2px color-mix(in oklab, var(--accent) 35%, transparent);
+  color: var(--accent-text);
+}
+:where(.button.danger) {
+  --accent: var(--danger);
+  color: light-dark(#fff, #2a0a07);
+}
+:where(.button:is(.primary, .danger):hover:not(:disabled)) {
+  background-color: var(--accent);
+  filter: brightness(1.08);
+}
+:where(.button:is(.primary, .danger):active:not(:disabled)) {
+  background-color: var(--accent);
+  filter: brightness(0.94);
+}
+:where(.button:is(.primary, .danger):disabled) {
+  color: var(--accent-text);
+  opacity: 0.45;
+}
+:where(.button.ghost) {
+  border-color: transparent;
+  background-color: transparent;
+  box-shadow: none;
+}
+:where(.button.ghost:hover:not(:disabled)) {
+  background-color: var(--surface-hover);
+}
+:where(.button.ghost:active:not(:disabled)) {
+  background-color: var(--surface-pressed);
+}
+
+:where(.link-button) {
+  flex: none;
+  padding: 2px var(--space-1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--accent);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+:where(.link-button:hover) {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+:where(.card) {
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow:
+    var(--rim),
+    inset 0 0 0 var(--border-w) var(--border),
+    0 1px 2px light-dark(rgb(19 18 26 / 0.04), rgb(0 0 0 / 0.2));
+}
+:where(.card.lg) {
+  border-radius: var(--radius-xl);
+}
+
+/* Text fields: a quiet well at rest, a sheet with the focus halo while the caret is in it. */
+:where(.field, textarea.field) {
+  height: var(--control-h);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  outline: none;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 var(--border-w) var(--border-strong);
+  color: var(--text-primary);
+  transition: box-shadow var(--motion-micro) var(--ease-standard);
+}
+:where(textarea.field) {
+  height: auto;
+  padding: var(--space-2) var(--space-3);
+}
+:where(.field:hover) {
+  box-shadow: inset 0 0 0 var(--border-w) color-mix(in oklab, var(--border-strong) 55%, var(--text-secondary));
+}
+:where(.field:focus-visible, .field:focus-within) {
+  outline: none;
+  box-shadow:
+    inset 0 0 0 1.5px var(--focus-ring),
+    0 0 0 3px color-mix(in oklab, var(--focus-ring) 24%, transparent);
+}
+:where(.field[aria-invalid='true']) {
+  box-shadow: inset 0 0 0 1.5px var(--warning);
+}
+:where(.field)::placeholder {
+  color: var(--text-secondary);
+  opacity: 1;
+}
+
+:where(kbd) {
+  display: inline-block;
+  min-width: 20px;
+  padding: 0 5px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-hover);
+  box-shadow: inset 0 0 0 var(--border-w) var(--border);
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  text-align: center;
+}
+
+:where(dialog) {
+  border-radius: var(--radius-xl);
+  background: var(--surface-raised);
+  box-shadow: var(--rim), var(--shadow-3);
+  color: var(--text-primary);
+}
+:where(dialog[open]) {
+  transition:
+    opacity var(--motion-micro) var(--ease-out),
+    scale var(--motion-emphasis) var(--ease-spring);
+  @starting-style {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+:where(dialog)::backdrop {
+  background: light-dark(rgb(19 18 26 / 0.28), rgb(0 0 0 / 0.5));
+  transition: opacity var(--motion-standard) var(--ease-out);
+  @starting-style {
+    opacity: 0;
+  }
+}

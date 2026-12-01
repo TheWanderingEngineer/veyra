@@ -1,5 +1,6 @@
 import { mount, unmount } from 'svelte';
 import '../../styles/page.css';
+import '../../styles/kit.css';
 import './settings.css';
 import { initPageTheme } from '../../lib/theme';
 import Settings from './Settings.svelte';

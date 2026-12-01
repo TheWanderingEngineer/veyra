@@ -60,14 +60,17 @@
   --fx-raised-image: none;
   --fx-raised-shadow: 0 0 #0000;
   --fx-active-image: none;
-  --fx-active-shadow: 0 0 #0000;
+  /* The active tab is a sheet lifted off the window (tokens.css: --rim, --shadow-1). */
+  --fx-active-shadow: var(--rim), var(--shadow-1);
   --fx-well-image: none;
   --fx-well-shadow: 0 0 #0000;
-  --fx-glass: var(--fx-surface);
+  --fx-glass: var(--surface-raised);
   --fx-glass-image: none;
   --fx-glass-blur: none;
   --fx-glass-edge: var(--border);
-  --fx-pop-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+  --fx-pop-shadow:
+    0 4px 12px -2px light-dark(rgb(19 18 26 / 0.08), rgb(0 0 0 / 0.35)),
+    0 18px 44px -12px light-dark(rgb(19 18 26 / 0.2), rgb(0 0 0 / 0.6));
   --fx-bar: color-mix(in oklab, var(--fx-bg) 85%, transparent);
   /* 0..1: white specular light and lift on colored surfaces (filled buttons, icon tiles), theme independent. */
   --fx-gloss: 0;
@@ -80,7 +83,8 @@
 }
 
 /* ---------------------------------------------------------------------------------------------- Matte */
-/* Flat and calm: no gradients, no shadows, crisp hairlines, a fine grain like matte paint, an optional tint. */
+/* Quiet precision (docs/design/REDESIGN.md): a flat, calm window with no gradients; what is selected or raised is
+   a sheet lifted by a soft two-part shadow and a hairline ring; a fine grain like matte paint, an optional tint. */
 [data-finish='matte'] {
   --fxp-grain: attr(data-fx-grain type(<number>), 30);
   --fxp-tint: attr(data-fx-tint type(<number>), 15);
@@ -92,10 +96,11 @@
   --fx-surface: color-mix(in oklab, var(--surface), var(--accent) calc(var(--fxp-tint) * 0.04%));
   --fx-ring: color-mix(in oklab, var(--border-strong) calc(20% + var(--fxp-edges) * 0.8%), transparent);
   --fx-side-edge: inset -1px 0 0 var(--fx-ring);
+  --fx-glass: color-mix(in oklab, var(--surface-raised), var(--accent) calc(var(--fxp-tint) * 0.04%));
   --fx-glass-edge: var(--fx-ring);
-  --fx-pop-shadow:
-    0 0 0 1px var(--fx-ring),
-    0 6px 18px -8px light-dark(rgb(19 18 26 / 0.16), rgb(0 0 0 / 0.55));
+  --fx-edge: var(--rim);
+  --fx-surface-shadow: 0 1px 2px light-dark(rgb(19 18 26 / 0.04), rgb(0 0 0 / 0.2));
+  --fx-raised-shadow: 0 1px 2px light-dark(rgb(19 18 26 / 0.06), rgb(0 0 0 / 0.25));
   --fx-bar: var(--fx-bg);
   --fx-grain-surface:
     linear-gradient(
@@ -527,9 +532,10 @@
 /* ==================================================================================================== components */
 /* The public finish tokens (documented in src/styles/tokens.css) and the radius scale. */
 :root[data-finish] {
-  --radius-sm: calc(4px * var(--fx-r));
-  --radius-md: calc(6px * var(--fx-r));
-  --radius-lg: calc(8px * var(--fx-r));
+  --radius-sm: calc(5px * var(--fx-r));
+  --radius-md: calc(7px * var(--fx-r));
+  --radius-lg: calc(10px * var(--fx-r));
+  --radius-xl: calc(14px * var(--fx-r));
   --sheen: var(--fx-raised-image);
   --edge-highlight: var(--fx-edge);
   --glass: var(--fx-glass);

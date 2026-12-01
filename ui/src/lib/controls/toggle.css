@@ -9,8 +9,8 @@
   height: 20px;
   margin: 0;
   border-radius: var(--radius-full);
-  background: light-dark(rgb(19 18 26 / 0.16), rgb(247 247 250 / 0.18));
-  box-shadow: inset 0 1px 2px light-dark(rgb(19 18 26 / 0.1), rgb(0 0 0 / 0.3));
+  background: light-dark(rgb(19 18 26 / 0.17), rgb(247 247 250 / 0.2));
+  box-shadow: inset 0 0 0 0.5px light-dark(rgb(19 18 26 / 0.06), rgb(0 0 0 / 0.3));
   appearance: none;
   cursor: pointer;
   transition: background-color var(--motion-standard) var(--ease-standard);
@@ -25,10 +25,12 @@
   border-radius: var(--radius-full);
   background: #fff;
   box-shadow:
-    0 0 0 0.5px rgb(0 0 0 / 0.06),
-    0 1px 3px rgb(0 0 0 / 0.28);
+    0 0 0 0.5px rgb(0 0 0 / 0.08),
+    0 1px 1px rgb(0 0 0 / 0.14),
+    0 2px 5px rgb(0 0 0 / 0.2);
+  /* The knob lands with a little overshoot (--ease-spring). */
   transition:
-    transform var(--motion-standard) var(--ease-standard),
+    transform var(--motion-emphasis) var(--ease-spring),
     width var(--motion-standard) var(--ease-standard);
 }
 .vc-switch:checked {
@@ -70,8 +72,8 @@
   width: 16px;
   height: 16px;
   margin: 0;
-  border: 1.5px solid color-mix(in oklab, var(--text-secondary) 75%, transparent);
-  border-radius: var(--radius-sm);
+  border: 1.5px solid color-mix(in oklab, var(--text-secondary) 70%, transparent);
+  border-radius: 5px;
   background: var(--surface);
   appearance: none;
   cursor: pointer;
@@ -96,7 +98,7 @@
   content: '';
   position: absolute;
   transform: scale(0);
-  transition: transform var(--motion-micro) var(--ease-standard);
+  transition: transform var(--motion-standard) var(--ease-spring);
 }
 /* A tick drawn with two borders. */
 .vc-check::after {

@@ -29,7 +29,7 @@ export function cspFor(page: string): string {
 }
 
 /** Size budgets per page (uncompressed, minified): what one page loads, shared chunks included. */
-const BUDGET = { js: 70 * 1024, css: 20 * 1024 };
+const BUDGET = { js: 70 * 1024, css: 25 * 1024 };
 // The sidebar is always loaded and grows with Phase 2 (suggestions, bookmarks, downloads, theme, main menu): its
 // own, larger JS budget, and a tighter CSS one. Heavy, rarely used parts (popovers, menus, editors) stay lazily
 // loaded chunks outside it. `node scripts/bundle-report.mjs` lists what the eager bundle is made of. 88 -> 90 KB
@@ -37,9 +37,15 @@ const BUDGET = { js: 70 * 1024, css: 20 * 1024 };
 // six finishes and grouped-tab tree semantics (round 10).
 // Settings (veyra://settings/, opened on demand, never on the startup path) 70 -> 80 KB JS on 2026-11-26 with the
 // Sync and Passwords sections (round 11/12); new sections should still lazy-load their dialogs.
+// Design v2 (2026-12-01, docs/design/REDESIGN.md): CSS 20 -> 25 KB for every page and 18 -> 22 KB for the sidebar,
+// sidebar JS 94 -> 96 KB. The shared tokens grew by about 1.8 KB per page (the bundled typeface's two @font-face
+// rules, the spring easings, layered elevation and new color roles), pages with forms and lists share one kit of
+// buttons, cards, fields and dialogs (styles/kit.css, about 4 KB, replacing their own copies over time), and the
+// sidebar gained its motion (hover, press, sheets, entry animations, drop settle). Measured startup impact:
+// REDESIGN.md section 12.
 const budgetFor = (page: string) =>
   page === 'index'
-    ? { js: 94 * 1024, css: 18 * 1024 }
+    ? { js: 96 * 1024, css: 22 * 1024 }
     : page === 'settings'
       ? { js: 80 * 1024, css: BUDGET.css }
       : BUDGET;
