@@ -15,8 +15,8 @@
   --text-secondary: light-dark(#5e4a6e, #b9a6c9) !important;
   --accent: light-dark(#7b2cbf, #d0a2ff) !important;
   --accent-text: light-dark(#ffffff, #1a1020) !important;
-  --tab-active: light-dark(#e6d5f7, #3a2350) !important;
-  --tab-active-hover: light-dark(#dcc6f2, #432a5c) !important;
+  --tab-active: light-dark(#fefcff, #3a2350) !important; /* a sheet, like the normal window's (design v2) */
+  --tab-active-hover: light-dark(#ffffff, #432a5c) !important;
   --focus-ring: light-dark(#9d4edd, #c084fc) !important;
   --fold-front: light-dark(#7b2cbf, #d0a2ff) !important;
   --fold-back: light-dark(#b07ce0, #8f5bd0) !important;
