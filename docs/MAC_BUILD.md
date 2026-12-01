@@ -193,6 +193,17 @@ open -n out/mac-arm64-dev/app/Release/Veyra.app --args \
   clicks to the window and records both the model and the NSMenu AppKit really showed; before the fix the page menu
   had no Reload and the link menu no link items, after it all checks pass, including "Open Link in New Tab" picked
   from the real menu.
+- Find in page (2026-12-01, PG-002): Alloy-style tabs have no Chrome find bar, so Cmd+F did nothing. Veyra's own
+  bar (`app/core/find_bar.h`, `app/core/veyra_window_find.cc`, page `veyra://findbar/`) is a small Alloy browser
+  created on the first Cmd+F as a native child of an overlay view right above the tab container
+  (`platform::PageOverlay`, `tab_host_mac.mm`; registered as a container, so it gets the tabs' mouse fix and key
+  restore). The window stays key the whole time (a CEF Views overlay or a popup window would be a second NSWindow
+  taking key status). Each tab keeps its own text and open state; Enter / Shift+Enter, Cmd+G / Cmd+Shift+G (Edit
+  menu: Find Next / Find Previous), the arrow and close buttons, Esc (keeps the match selected, the page gets the
+  keys); the bar moves to the top left while the active match is under it; a new page clears the count. CEF's
+  `Find(..., findNext)` is Chromium's `find_match`: always true, or nothing is made active ("0/5").
+  `MODE=find tests/window/mac_input_e2e_mac.sh` (~35 s, Veyra in front): 26 checks through posted NSEvents. Key
+  equivalents with a main-menu item (Cmd+F, Cmd+G) reach the menu before the page on the Mac.
 - Media items in that menu (2026-12-01): videos get Chrome's Loop / Show Controls / Picture in Picture (from
   `CefContextMenuParams::GetMediaStateFlags`, also on blob: videos like YouTube's), audio gets Loop, images get Copy
   Image. CEF has no media-player API, so `app/core/media_commands.h` runs a small script on the element at the click
