@@ -28,14 +28,15 @@ bool IsDark(const std::string& theme, CefRefPtr<CefRequestContext> context) {
 }
 
 // The card's colors before and around the page (tokens.css --surface and
-// --border-strong over it; private.css for private windows), ARGB.
+// --border-strong over it; private.css for private windows), ARGB. Measured
+// with tools/design/chrome_colors.mjs ("card").
 struct Style {
   uint32_t background;
   uint32_t border;
 };
 Style StyleFor(bool dark, bool is_private) {
-  if (is_private) return dark ? Style{0xFF251731, 0xFF4A3C56} : Style{0xFFFCF9FF, 0xFFD9CEE2};
-  return dark ? Style{0xFF1D1C27, 0xFF403F4A} : Style{0xFFFFFFFF, 0xFFD7D7DA};
+  if (is_private) return dark ? Style{0xFF251731, 0xFF4A3C56} : Style{0xFFFCF9FF, 0xFFD5CBDE};
+  return dark ? Style{0xFF1B1A24, 0xFF3A3941} : Style{0xFFFFFFFF, 0xFFDCDCDD};
 }
 
 }  // namespace

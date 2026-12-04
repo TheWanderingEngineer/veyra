@@ -203,12 +203,13 @@
   .pv-main span:last-child {
     width: 60%;
   }
-  /* Fixed brand colors: a preview shows its theme whatever the current one is. */
+  /* Fixed colors (the themes' --bg, --surface and accent in tokens.css): a preview shows its theme whatever the
+     current one is. */
   .preview-light {
     background: #ffffff;
   }
   .preview-light .pv-side {
-    background: #f7f7fa;
+    background: #f4f4f8;
     box-shadow: inset -1px 0 rgb(19 18 26 / 0.1);
   }
   .preview-light .pv-main span {
@@ -218,10 +219,10 @@
     background: rgb(19 18 26 / 0.16);
   }
   .preview-dark {
-    background: #1d1c27;
+    background: #1b1a24;
   }
   .preview-dark .pv-side {
-    background: #13121a;
+    background: #111016;
   }
   .preview-dark .pv-main span {
     background: #a49bff;

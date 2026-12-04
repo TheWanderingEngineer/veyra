@@ -761,8 +761,8 @@ class VeyraWindow : public CefWindowDelegate,
   bool restore_glyph_shown_ = false;  // Tests: maximize button shows restore.
   bool chrome_colors_reported_ = false;  // frame.colors arrived (tests).
   std::vector<window::DragRegion> ui_drag_regions_;  // Sidebar DIP.
-  uint32_t chrome_bg_ = 0xFFF7F7FA;    // ARGB, from the sidebar's theme.
-  uint32_t chrome_text_ = 0xFF13121A;
+  uint32_t chrome_bg_ = 0xFFF4F4F8;    // ARGB, from the sidebar's theme.
+  uint32_t chrome_text_ = 0xFF14131B;
   int sidebar_width_ = window::kSidebarDefaultWidth;
   bool sidebar_collapsed_ = false;  // Icon rail (per profile pref).
   bool sidebar_peek_ = false;       // Collapsed panel shown full width.

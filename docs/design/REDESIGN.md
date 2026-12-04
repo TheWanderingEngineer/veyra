@@ -256,6 +256,13 @@ measured only in the first pass, before the pacing fix (8-12 % + 4-6 % at 40 dra
 - **New tab scenes** (lead): section 9.
 - **Sound** (helper + lead): the Veyra pack (default), one key for every gesture, drop and toggle events,
   `tools/sounds` (renders every sound to WAV and measures it); the sidebar cues drop and toggle.
+- **Native first-paint colors** (lead): the window paints the title strip, the bookmarks bar, the find bar's frame
+  and the tab area itself before the sidebar has reported its colors, from constants in the C++ code
+  (`kLightBg`, `kDarkBg`, `kFinishBgs` in `app/core/veyra_window_frame.cc`; `find_bar.cc`, `palette_window.cc`,
+  `settings.cc`, `tab_host_*`). They now hold the new palette for every finish, light and dark, normal and
+  private, measured in the sidebar with `tools/design/chrome_colors.mjs`. **Run that tool again whenever `--bg`,
+  `--text-primary`, `--surface`, `private.css` or a finish's top color or grain changes**, or the window flashes
+  the old color at startup (`window_selftest.cc` compares the same values).
 
 **Not done / known leftovers**: tooltips are still the system's (`title`); the sidebar's collapse and expand is
 not animated (the native view resizes at once); the palette's native window has square corners (the page cannot

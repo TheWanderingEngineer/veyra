@@ -329,10 +329,11 @@ std::unique_ptr<TabContainer> TabContainer::Create(CefWindowHandle top_level) {
   if (!content) return nullptr;
   VeyraTabContainerView* view = [[VeyraTabContainerView alloc] initWithFrame:NSZeroRect];
   view.autoresizingMask = NSViewNotSizable;  // The window code sets the bounds.
-  // Ink (#13121A): visible only before the first tab paints.
+  // The dark theme's --bg (#111016, ui/src/styles/tokens.css): visible only
+  // before the first tab paints.
   view.wantsLayer = YES;
   view.layer.backgroundColor =
-      [NSColor colorWithSRGBRed:0x13 / 255.0 green:0x12 / 255.0 blue:0x1A / 255.0 alpha:1].CGColor;
+      [NSColor colorWithSRGBRed:0x11 / 255.0 green:0x10 / 255.0 blue:0x16 / 255.0 alpha:1].CGColor;
   // A sibling right above the Views content view (in the window's frame
   // view, still below the titlebar with the traffic lights), not a child of
   // it: Chromium's BridgedContentView answers -hitTest: itself for every
