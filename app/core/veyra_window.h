@@ -1229,6 +1229,15 @@ class VeyraWindow : public CefWindowDelegate,
   void NoteLinkActivation(int id);
   int link_return_tab_ = 0;     // The last link tab opened, while active.
   int link_return_opener_ = 0;  // Its opener.
+  // TAB-010: a tab opened from a page (plain link click, middle / Ctrl+click,
+  // target=_blank, "Open link in new tab") goes right below that page's tab,
+  // in its group; more background tabs from the same page line up after the
+  // previous ones, like Chrome, until another tab is activated. Without an
+  // opener: at the end.
+  NewTabOptions ChildTabOptions(int opener_id) const;
+  int OpenChildTab(int opener_id, const std::string& url, bool activate);
+  int child_run_opener_ = 0;  // The page tab background tabs were opened from,
+  int child_run_last_ = 0;    // and the last of them.
   // Tests (--veyra-linkopen-test): every decision "<reason>|<url>", and how
   // many empty link tabs were closed.
   std::vector<std::string> link_test_log_;

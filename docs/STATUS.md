@@ -179,7 +179,7 @@
 | TAB-007 | P0 | Tab overflow behavior | In Progress | Win, Mac | — | Win: the vertical list scrolls (100 tabs: ~8 ms per frame), the active tab is scrolled into view on activation and Ctrl+Tab (`ui/src/lib/sidebarBasics.ts`, lazy chunk); tab search only through Ctrl+Shift+A / the palette, no always-visible button yet (`--veyra-basics-test`) |
 | TAB-008 | P1 | Tab hover cards | Planned | Win, Mac | — |  |
 | TAB-009 | P0 | Tab search across windows | In Progress | Win, Mac | tests/unit/commands_*_test.cc; --veyra-palette-test | Win: Ctrl+Shift+A opens the palette in @ mode: tabs of all windows of the profile (same private-ness) + recently closed. Mac: not compiled |
-| TAB-010 | P1 | New tab position setting | Planned | Win, Mac | — |  |
+| TAB-010 | P1 | New tab position setting | In Progress | Win, Mac | tests/tabs/linkopen_e2e.ps1 (`*-tab-below-opener`) | Tabs opened from a page (link click, middle / Ctrl+click, target=_blank, "Open link in new tab") go right below that page's tab, in its group; more background tabs from the same page line up after the previous ones until another tab is activated (`OpenChildTab`, `app/core/veyra_window_links.cc`). Ctrl+T still opens at the end; no setting yet. Mac: not built |
 | TAB-011 | P1 | Multi-select tabs | Planned | Win, Mac | — |  |
 | TAB-012 | P1 | Duplicate tab detection | Planned | Win, Mac | — |  |
 | TAB-013 | P2 | Tab sorting and old-tab cleanup | Planned | Win, Mac | — |  |
