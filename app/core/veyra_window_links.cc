@@ -237,12 +237,9 @@ void VeyraWindow::OpenLinkTab(int opener_id, const std::string& url) {
   if (closing_) return;
   const Tab* opener = FindTabById(opener_id);
   const bool has_opener = opener && !opener->closing && strip_.Contains(opener_id);
-  NewTabOptions options;
-  options.activate = true;
-  // Right after the opener, in its group (after the pinned tabs for a pinned
-  // opener); -1 (the end) if the opener went away meanwhile.
-  if (has_opener) options.index = strip_.IndexBelow(opener_id, &options.group);
-  const int id = InsertNewTab(url, options);
+  // Right after the opener (and the background tabs opened from it just
+  // before), in its group; at the end if the opener went away meanwhile.
+  const int id = OpenChildTab(has_opener ? opener_id : 0, url, /*activate=*/true);
   Tab* tab = FindTabById(id);
   if (!tab) return;
   tab->link_opener = has_opener ? opener_id : 0;
@@ -294,7 +291,37 @@ int VeyraWindow::LinkCloseSuccessor(int closing_id) {
   return opener && !opener->closing ? opener->id : 0;
 }
 
+VeyraWindow::NewTabOptions VeyraWindow::ChildTabOptions(int opener_id) const {
+  NewTabOptions options;  // At the end without an opener.
+  if (opener_id == 0 || !strip_.Contains(opener_id)) return options;
+  options.index = strip_.IndexBelow(opener_id, &options.group);
+  // After the background tabs this page opened just before (still below it).
+  if (child_run_opener_ == opener_id) {
+    const int last = strip_.IndexOf(child_run_last_);
+    const tabs::TabEntry* entry = strip_.Find(child_run_last_);
+    if (last >= options.index && entry && !entry->pinned) {
+      options.index = last + 1;
+      options.group = entry->group;
+    }
+  }
+  return options;
+}
+
+int VeyraWindow::OpenChildTab(int opener_id, const std::string& url, bool activate) {
+  NewTabOptions options = ChildTabOptions(opener_id);
+  options.activate = activate;
+  const int id = InsertNewTab(url, options);
+  const bool run = id && !activate && opener_id != 0 && strip_.Contains(opener_id);
+  child_run_opener_ = run ? opener_id : 0;
+  child_run_last_ = run ? id : 0;
+  return id;
+}
+
 void VeyraWindow::NoteLinkActivation(int id) {
+  if (id != child_run_opener_) {
+    child_run_opener_ = 0;
+    child_run_last_ = 0;
+  }
   if (id == link_return_tab_) return;
   link_return_tab_ = 0;
   link_return_opener_ = 0;

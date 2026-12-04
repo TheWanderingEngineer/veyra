@@ -381,7 +381,8 @@ bool VeyraWindow::OnContextMenuCommand(CefRefPtr<CefBrowser> browser,
 #if VEYRA_TEST_HOOKS
         BasicsTest().routed.push_back("background-tab|" + url);
 #endif
-        NewTab(url, /*activate=*/false);  // Like Chrome: a background tab.
+        // Like Chrome: a background tab, below this one (TAB-010).
+        OpenChildTab(tab ? tab->id : 0, url, /*activate=*/false);
       }
       break;
     }
@@ -590,7 +591,12 @@ bool VeyraWindow::OnOpenURLFromTab(CefRefPtr<CefBrowser> browser,
     case LinkTarget::kBackgroundTab:
       // Without this Chromium opens a Chrome window of its own (adopted as
       // a tab afterwards by veyra_app.cc's AdoptingClient, with a flash).
-      NewTab(url, target == LinkTarget::kForegroundTab);
+      // Below the page it came from (TAB-010).
+      if (const Tab* from = FindTabByBrowser(browser)) {
+        OpenChildTab(from->id, url, target == LinkTarget::kForegroundTab);
+      } else {
+        NewTab(url, target == LinkTarget::kForegroundTab);
+      }
       break;
     case LinkTarget::kNewWindow:
       CefPostTask(TID_UI, base::BindOnce(
