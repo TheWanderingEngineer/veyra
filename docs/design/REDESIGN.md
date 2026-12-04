@@ -256,6 +256,21 @@ measured only in the first pass, before the pacing fix (8-12 % + 4-6 % at 40 dra
 - **New tab scenes** (lead): section 9.
 - **Sound** (helper + lead): the Veyra pack (default), one key for every gesture, drop and toggle events,
   `tools/sounds` (renders every sound to WAV and measures it); the sidebar cues drop and toggle.
+- **Ambient mixer, second pass** (lead, after the owner's "cleaner, smoother, more premium"): the panel is one
+  device in three parts. A player band across the top (play button with a halo while it plays, the mix's name and
+  state, master volume whose track starts under the title, the level as a number); the body on a 12 px rhythm with
+  no rules between sections; a toolbar band across the bottom (sleep timer left, "Save mix" as the one framed
+  button, settings). The mixes are one rail that scrolls sideways under soft edges (saved mixes first, a hairline,
+  then the presets; the wheel moves it and the playing mix is brought into view) instead of three ragged rows. The
+  sounds are a full 4 x 2 grid with the three noises as a row of their own, so no row ends half empty (two columns
+  of small keys in a 200 px sidebar). A layer's row is glyph, short name, track and its level as a number; the
+  pointer over the row turns the number into Remove. With no YouTube source the section is one quiet row, "Add
+  from YouTube"; its explanation shows under the field once that is open. **Playing against paused**: `--lit` is
+  the accent while it plays and a neutral while paused, so paused, the play button is the only accent in the panel.
+  Motion: keys and pills answer at once and squeeze on press, a lit key's glyph springs up, a layer's row grows in
+  and shrinks out like a tab's, and because the panel is anchored at its bottom edge the sections above a change
+  glide to their new place instead of jumping (`AmbientPopover.svelte`). Screenshots and checks:
+  `tools/design/shots_ambient.mjs`.
 - **Native first-paint colors** (lead): the window paints the title strip, the bookmarks bar, the find bar's frame
   and the tab area itself before the sidebar has reported its colors, from constants in the C++ code
   (`kLightBg`, `kDarkBg`, `kFinishBgs` in `app/core/veyra_window_frame.cc`; `find_bar.cc`, `palette_window.cc`,
