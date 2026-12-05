@@ -13,6 +13,26 @@
       () => (failed = true),
     );
   onMount(() => void load());
+
+  // Live backgrounds of the new tab page (NTP-003): who made each clip and where it came from. The licences
+  // (Pixabay Content License, Pexels License) ask for no credit; Veyra gives it anyway. Same order as
+  // app/features/newtab/core/live_catalog_entries.inc. "AI" marks clips their uploader labeled as AI-made.
+  const credits: ReadonlyArray<readonly [name: string, artist: string, site: 'Pixabay' | 'Pexels', ai?: boolean]> = [
+    ['Pixel cabin in a storm', 'Jellahh', 'Pixabay'],
+    ['Pixel snowy cabin', 'Jellahh', 'Pixabay'],
+    ['Cat at a rainy window', 'Earth_to_Infinity', 'Pixabay', true],
+    ['Rain on glass', 'Phil Desforges', 'Pexels'],
+    ['Fireplace', 'IslandHopper X', 'Pexels'],
+    ['Northern lights', 'T Honkamies', 'Pexels'],
+    ['Night train', 'TuneZoro', 'Pixabay', true],
+    ['Street under Mt. Fuji', 'SYG_Anime', 'Pixabay', true],
+    ['Snowfall in the pines', 'Ruslan Sikunov', 'Pexels'],
+    ['Mountain fog', 'Lukáš Vaňátko', 'Pexels'],
+    ['Pixel waterfall village', 'Jellahh', 'Pixabay'],
+    ['Rainy porch fireplace', 'Joe_hackney', 'Pixabay'],
+    ['Rain on a garden window', 'Jose Gabriel Ortega Castro', 'Pexels'],
+    ['Moonlit lake', 'Joe_hackney', 'Pixabay'],
+  ];
 </script>
 
 <div class="card">
@@ -40,6 +60,20 @@
     </div>
     <a class="button" href="#updates">Open Updates</a>
   </div>
+  <details class="row column credits" id="credits">
+    <summary>
+      <span class="text">
+        <span class="label">Live background credits</span>
+        <span class="hint">The videos behind the new tab page's live backgrounds and the people who made them.</span>
+      </span>
+    </summary>
+    <ul>
+      {#each credits as [name, artist, site, ai] (name)}
+        <li><span class="name">{name}</span><span class="hint">{artist} · {site}{ai ? ' · AI-made' : ''}</span></li>
+      {/each}
+    </ul>
+    <p class="hint">Used under the Pixabay Content License and the Pexels License, re-encoded for Veyra.</p>
+  </details>
 </div>
 
 <style>
@@ -58,5 +92,49 @@
   }
   .big {
     font-size: var(--text-xl);
+  }
+  .credits summary {
+    display: flex;
+    align-items: center;
+    min-height: 32px;
+    cursor: pointer;
+    list-style: none;
+  }
+  .credits summary::-webkit-details-marker {
+    display: none;
+  }
+  .credits summary::after {
+    flex: none;
+    margin-left: auto;
+    color: var(--text-secondary);
+    content: '▸';
+    transition: rotate var(--motion-standard) var(--ease-standard);
+  }
+  .credits[open] summary::after {
+    rotate: 90deg;
+  }
+  .credits summary:focus-visible {
+    border-radius: var(--radius-md);
+    outline: none;
+    box-shadow: 0 0 0 var(--focus-w) var(--focus-ring);
+  }
+  .credits ul {
+    display: grid;
+    gap: var(--space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .credits li {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-4);
+    font-size: var(--text-sm);
+  }
+  .credits .name {
+    color: var(--text-primary);
+  }
+  .credits p {
+    margin: 0;
   }
 </style>

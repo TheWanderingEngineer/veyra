@@ -284,7 +284,10 @@ export const SECTIONS: SettingsSection[] = [
     description: 'Version and components.',
     icon: 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 0 0 0-17zM12 11v5M12 7.8h.01',
     load: () => import('./AboutSection.svelte'),
-    entries: [{ id: 'version', text: 'Version Veyra Chromium CEF' }],
+    entries: [
+      { id: 'version', text: 'Version Veyra Chromium CEF' },
+      { id: 'credits', text: 'Live background credits videos artists Pixabay Pexels' },
+    ],
   },
 ];
 
