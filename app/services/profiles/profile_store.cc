@@ -33,6 +33,8 @@ const std::vector<db::Migration>& Migrations() {
       {2,
        "ALTER TABLE profiles ADD COLUMN sync_id TEXT NOT NULL DEFAULT '';"
        "ALTER TABLE profiles ADD COLUMN sync_meta TEXT NOT NULL DEFAULT '';"},
+      // Version 3: profile pictures (a data URL, "" = none).
+      {3, "ALTER TABLE profiles ADD COLUMN picture TEXT NOT NULL DEFAULT '';"},
   };
   return migrations;
 }
@@ -133,7 +135,70 @@ bool ValidSyncId(std::string_view id) {
          });
 }
 
+// Strict standard base64 (RFC 4648 section 4): padding required, no whitespace, canonical last group.
+bool DecodeBase64(std::string_view in, std::string* out) {
+  if (in.empty() || in.size() % 4 != 0) return false;
+  auto value = [](char c) -> int {
+    if (c >= 'A' && c <= 'Z') return c - 'A';
+    if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+    if (c >= '0' && c <= '9') return c - '0' + 52;
+    if (c == '+') return 62;
+    if (c == '/') return 63;
+    return -1;
+  };
+  out->clear();
+  out->reserve(in.size() / 4 * 3);
+  for (size_t i = 0; i < in.size(); i += 4) {
+    const bool last = i + 4 == in.size();
+    int v[4] = {0, 0, 0, 0};
+    int pad = 0;
+    for (size_t k = 0; k < 4; ++k) {
+      const char c = in[i + k];
+      if (c == '=' && last && k >= 2) {
+        ++pad;
+        continue;
+      }
+      if (pad > 0) return false;  // data after padding
+      v[k] = value(c);
+      if (v[k] < 0) return false;
+    }
+    if ((pad == 1 && (v[2] & 0x3)) || (pad == 2 && (v[1] & 0xF))) return false;
+    const uint32_t n = (static_cast<uint32_t>(v[0]) << 18) | (static_cast<uint32_t>(v[1]) << 12) |
+                       (static_cast<uint32_t>(v[2]) << 6) | static_cast<uint32_t>(v[3]);
+    out->push_back(static_cast<char>((n >> 16) & 0xFF));
+    if (pad < 2) out->push_back(static_cast<char>((n >> 8) & 0xFF));
+    if (pad < 1) out->push_back(static_cast<char>(n & 0xFF));
+  }
+  return true;
+}
+
 }  // namespace
+
+bool IsValidPicture(std::string_view picture) {
+  if (picture.empty()) return true;
+  if (picture.size() > kMaxPictureDataUrlBytes) return false;
+  struct Format {
+    std::string_view prefix;
+    std::string_view magic;
+    size_t magic_at;
+  };
+  static constexpr std::string_view kPng("\x89PNG\r\n\x1a\n", 8);
+  static constexpr std::string_view kJpeg("\xff\xd8\xff", 3);
+  static constexpr Format kFormats[] = {
+      {"data:image/png;base64,", kPng, 0},
+      {"data:image/jpeg;base64,", kJpeg, 0},
+      {"data:image/webp;base64,", "WEBP", 8},  // "RIFF" <u32 size> "WEBP"
+  };
+  for (const Format& f : kFormats) {
+    if (picture.substr(0, f.prefix.size()) != f.prefix) continue;
+    std::string bytes;
+    if (!DecodeBase64(picture.substr(f.prefix.size()), &bytes)) return false;
+    if (bytes.size() > kMaxPictureBytes || bytes.size() < f.magic_at + f.magic.size() + 4) return false;
+    if (f.magic_at == 8 && bytes.compare(0, 4, "RIFF") != 0) return false;
+    return bytes.compare(f.magic_at, f.magic.size(), f.magic) == 0;
+  }
+  return false;
+}
 
 std::optional<std::string> NormalizeName(std::string_view name) {
   // Trim ASCII whitespace.
@@ -277,7 +342,7 @@ bool ProfileStore::ReadAll() {
   } rows;
   worker_->Post([&rows](db::Database& db) {
     auto p = db.Prepare(
-        "SELECT id, name, color, avatar, dir, ord, created_at, last_used, sync_id, sync_meta "
+        "SELECT id, name, color, avatar, dir, ord, created_at, last_used, sync_id, sync_meta, picture "
         "FROM profiles ORDER BY ord, id");
     auto m = db.Prepare("SELECT key, value FROM meta");
     auto d = db.Prepare("SELECT dir FROM pending_deletions");
@@ -294,6 +359,7 @@ bool ProfileStore::ReadAll() {
       profile.last_used_ms = p->ColumnInt64(7);
       profile.sync_id = p->ColumnText(8);
       profile.sync_meta = p->ColumnText(9);
+      profile.picture = p->ColumnText(10);
       rows.profiles.push_back(std::move(profile));
     }
     while (m->Step()) rows.meta.emplace_back(m->ColumnText(0), m->ColumnText(1));
@@ -318,6 +384,7 @@ bool ProfileStore::ReadAll() {
     }
     if (!IsValidColor(p.color)) p.color = std::string(kColorIds[0]);
     if (!IsValidAvatar(p.avatar)) p.avatar.clear();
+    if (!IsValidPicture(p.picture)) p.picture.clear();
     if (!p.sync_id.empty() &&
         (!ValidSyncId(p.sync_id) || std::any_of(profiles_.begin(), profiles_.end(),
                                                 [&](const Profile& q) { return q.sync_id == p.sync_id; }))) {
@@ -489,6 +556,17 @@ Error ProfileStore::Update(int64_t id, std::optional<std::string_view> name,
   return Error::kNone;
 }
 
+Error ProfileStore::SetPicture(int64_t id, std::string_view picture) {
+  Profile* p = FindMutable(id);
+  if (!p) return Error::kNotFound;
+  if (!IsValidPicture(picture)) return Error::kInvalidPicture;
+  if (p->picture == picture) return Error::kNone;
+  p->picture = std::string(picture);
+  Persist();
+  NotifyObservers();
+  return Error::kNone;
+}
+
 Error ProfileStore::Remove(int64_t id) {
   if (id == kDefaultProfileId) return Error::kIsDefault;
   auto it = std::find_if(profiles_.begin(), profiles_.end(),
@@ -602,12 +680,13 @@ void ProfileStore::Persist() {
     bool ok = db.Execute("DELETE FROM profiles; DELETE FROM meta; DELETE FROM pending_deletions;");
     if (auto s = db.Prepare(
             "INSERT INTO profiles (id, name, color, avatar, dir, ord, created_at, last_used, sync_id, "
-            "sync_meta) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+            "sync_meta, picture) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
       for (const Profile& p : profiles) {
         s->Reset();
         ok = s->Bind(1, p.id).Bind(2, p.name).Bind(3, p.color).Bind(4, p.avatar)
                  .Bind(5, p.dir).Bind(6, p.order).Bind(7, p.created_at_ms)
-                 .Bind(8, p.last_used_ms).Bind(9, p.sync_id).Bind(10, p.sync_meta).Run() && ok;
+                 .Bind(8, p.last_used_ms).Bind(9, p.sync_id).Bind(10, p.sync_meta)
+                 .Bind(11, p.picture).Run() && ok;
       }
     } else {
       ok = false;

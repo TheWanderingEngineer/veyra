@@ -183,7 +183,7 @@ export function createMockCefQuery(): CefQueryFn {
 
   function profileOf(): StateSnapshot['profile'] {
     const p = mockProfiles().find((x) => x.id === profileId) ?? mockProfiles()[0];
-    return p ? { id: p.id, name: p.name, color: p.color, avatar: p.avatar } : null;
+    return p ? { id: p.id, name: p.name, color: p.color, avatar: p.avatar, picture: p.picture } : null;
   }
 
   function emit(event: object) {

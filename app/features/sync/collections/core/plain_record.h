@@ -16,7 +16,8 @@
 //
 // Field numbers added in round 11 (docs/SYNC_ACCOUNTS_SPEC.md B.6): PlainRecord.profile = 17
 // (SyncProfile), PasswordEntry.entry_id = 6, created_ms = 7, as committed in records.proto
-// ("MILESTONE proto", 78f3c06), and HistoryDeleteRule.rule_id = 7 (round 12). CEF-free; unit tested (tests/unit/sync_plain_record_test.cc).
+// ("MILESTONE proto", 78f3c06), HistoryDeleteRule.rule_id = 7 (round 12) and SyncProfile.picture = 7
+// (profile pictures, 0.2.6; older clients keep it as an unknown field). CEF-free; unit tested (tests/unit/sync_plain_record_test.cc).
 
 #pragma once
 
@@ -173,6 +174,7 @@ struct SyncProfile {
   std::optional<LwwString> avatar;  // 4
   std::optional<LwwString> order;   // 5 (decimal)
   int64_t created_ms = 0;           // 6
+  std::optional<LwwString> picture;  // 7 (data URL or "" = removed; added 2026-12, 0.2.6)
   UnknownFields unknown;
   bool operator==(const SyncProfile&) const = default;
 };

@@ -153,6 +153,9 @@ message SyncProfile {
   LwwString avatar = 4;  // avatar ID
   LwwString order = 5;   // decimal number as text; sort by (order, sync_id)
   int64 created_ms = 6;
+  // Profile picture (client 0.2.6): "" (removed) or "data:image/<webp|png|jpeg>;base64,..." with at most
+  // 40 KiB of image data (SYNC_PROTOCOL §13.1). Older clients keep it as an unknown field.
+  LwwString picture = 7;
 }
 
 // ---- passwords (keys from the vault key) ----

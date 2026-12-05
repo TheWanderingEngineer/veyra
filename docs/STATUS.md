@@ -351,7 +351,7 @@
 |---|---|---|---|---|---|---|
 | PRF-001 | P0 | Fully isolated multiple profiles | In Progress | Win, Mac | tests/unit/profiles_store_test.cc; tests/unit/profiles_names_test.cc; --veyra-profile-test | Win: own context, prefs and feature DBs per profile (cookie/history isolation checked). Mac: not compiled. Sync: a profile links to an account profile (profiles.db sync_id, round 11; tests/unit/sync_collections_test.cc) |
 | PRF-002 | P0 | Profile picker and switcher | In Progress | Win, Mac | tests/unit/profiles_store_test.cc | Win: optional startup picker (veyra://profiles/), sidebar switcher, windows of several profiles at once. Mac: not compiled |
-| PRF-003 | P0 | Profile name, avatar, accent | In Progress | Win, Mac | tests/unit/profiles_names_test.cc; tests/unit/profiles_store_test.cc | Win: name, color, avatar; sidebar profile button and tint. Mac: not compiled |
+| PRF-003 | P0 | Profile name, avatar, accent | In Progress | Win, Mac | tests/unit/profiles_names_test.cc; tests/unit/profiles_store_test.cc; tests/unit/profiles_picture_test.cc; ui/tests/picture.test.mjs | Win: name, color, avatar, profile picture (cropped in Settings > Profiles, synced with the profile, 2026-12-05); sidebar profile button and tint. Mac: not compiled |
 | PRF-004 | P1 | Per-profile taskbar/Dock identity | In Progress | Win, Mac | — | Win: own AppUserModelID per non-Default profile; no icon badge. macOS Dock not built |
 | PRF-005 | P1 | Open link in another profile | Planned | Win, Mac | — |  |
 | PRF-006 | P1 | Guest window | Planned | Win, Mac | — |  |

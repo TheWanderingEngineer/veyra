@@ -684,7 +684,7 @@ wire name (3.1, 3.3); the passwords collections use the vault key.
 
 | Collection | Natural ID (input of 3.3) | Body | Merge rule |
 |---|---|---|---|
-| `profiles` (account-wide) | profile sync ID (8 chars `[a-z2-7]`) | `SyncProfile` (`PlainRecord.profile = 17`): `sync_id`, `name`, `color`, `avatar`, `order` (each `LwwString`; `order` holds a decimal number as text, sort by (order, sync_id)), `created_ms` | per-field LWW by HLC. Delete = tombstone; another device then **unlinks** its local copy (keeps the local data, stops syncing it, tells the user) instead of deleting it. On sign-in a device creates local profiles for account profiles it lacks and links its Default profile to the first account profile unless the user picks another |
+| `profiles` (account-wide) | profile sync ID (8 chars `[a-z2-7]`) | `SyncProfile` (`PlainRecord.profile = 17`): `sync_id`, `name`, `color`, `avatar`, `order` (each `LwwString`; `order` holds a decimal number as text, sort by (order, sync_id)), `created_ms`, `picture = 7` (`LwwString`, 0.2.6: `""` or a WebP/PNG/JPEG data URL of at most 40 KiB of image data, see 13.1) | per-field LWW by HLC. Delete = tombstone; another device then **unlinks** its local copy (keeps the local data, stops syncing it, tells the user) instead of deleting it. On sign-in a device creates local profiles for account profiles it lacks and links its Default profile to the first account profile unless the user picks another |
 | `bookmarks` | node GUID (`00000000-0000-4000-8000-00000000000{1,2,3}` for bar / other / mobile roots) | `Bookmark`: kind (url/folder/separator), `title`, `url` (each `LwwString`), `placement` (parent GUID + fractional-index position + HLC), `date_added_ms` | per-field LWW by HLC; delete wins over concurrent edits (the edited copy goes to "Recently deleted"); a move that would create a cycle is rejected and the node goes to "Recovered items"; children of a missing parent go to "Recovered items" until it arrives; first-sync merge dedupes same URL + same parent path (SYNC-042) |
 | `history` | normalized URL (lowercase scheme and host, no fragment) | `HistoryPage`: url, `title` (LwwString), visits (visit ID 16 random bytes, time µs, transition), ≤ 200 visits / ≤ 90 days synced | visits: set union by visit ID; title LWW; then drop visits matched by any `history_deletes` rule (SYNC-043) |
 | `history_deletes` | `rule_id` (16 random bytes, 32 lowercase hex; `HistoryDeleteRule.rule_id = 7`); rules written before that field (2026-11-26) carry none and are identified by their content | `HistoryDeleteRule`: kind (url / host / time range / all), url, host, from/to µs, created HLC, rule_id | grow-only; retained 180 days; applied to existing and later-arriving visits |
@@ -743,6 +743,20 @@ associative and idempotent, checked by `tests/unit/sync_plain_record_test.cc` an
   record with an empty origin or one over 2048 characters, are skipped like unreadable ones.
 - **Profiles.** `order` sorts as a decimal number (invalid or missing: last), then `sync_id`; local reorders
   renumber the linked profiles 0..n-1.
+- **Profile pictures** (`SyncProfile.picture = 7`, since client 0.2.6). The value is `""` (no picture, written when
+  a picture is removed) or `data:image/<webp|png|jpeg>;base64,<standard base64>` of at most 40 KiB of image data
+  whose first bytes match the format (the client writes a 256 x 256 WebP of about 5-24 KiB, re-encoded from the
+  user's image, no metadata). Text, not `bytes`, so the field stays valid UTF-8 for protobuf `string` decoders.
+  A whole `profiles` record is then at most about 55 KB of plaintext, far below the 256 KiB record limit (11).
+  The server sees the padded record size grow, so it can tell that a profile has a picture, not what it shows.
+  Per-field LWW like `name`. A record **without** the field means nobody has set a picture: a device linking a
+  local profile that has a picture to such an account profile uploads it (otherwise the account's values replace
+  the local ones, as for the name). A value the receiver does not accept (other format, too large, bad base64) is
+  not applied and not echoed back; the local picture stays. Older clients (0.2.5) keep field 7 as an unknown
+  field and write it back (rule 13.1 "the later record's unknown fields"), so their edits keep the picture; the
+  only loss is a race: if a 0.2.5 device edits the profile after another device changed the picture but before
+  it downloaded that change, its record carries the older picture with its older stamp, and a newer client that
+  merges it keeps the newer picture by its stamp and uploads the merge.
 - **Settings.** Downloaded records for keys the receiver does not sync are ignored; values the receiver cannot
   take (wrong type, rejected by validation) stay in the record and are not echoed back.
 - **Tabs.** On CONFLICT the owner's record wins with an HLC after the server's; a received record written under
@@ -773,7 +787,7 @@ event-stream subscriptions. Logged: method, route pattern, status, duration, byt
 codes, usernames, payloads or client addresses (SRV-006).
 
 Not visible: URLs, titles, bookmark tree, history, tab contents, settings values, saved passwords, the
-account password, profile names, colors and avatars, which record is which. Visible patterns: the
+account password, profile names, colors, avatars and pictures, which record is which. Visible patterns: the
 username, how many profiles and records of each type and how big, when devices are active and write, how
 many devices and their names. The login and recovery slots let a server operator (or a thief of the
 database or a backup) **guess the password offline**: each guess costs one Argon2id derivation (256 MiB, 3

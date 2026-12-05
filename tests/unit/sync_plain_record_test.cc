@@ -205,6 +205,7 @@ TEST(SyncPlainRecord, RoundTripsEveryBody) {
     p.avatar = Lww("", 3, "a");
     p.order = Lww("1.5", 4, "a");
     p.created_ms = 13;
+    p.picture = Lww("data:image/webp;base64,UklGRg==", 5, "a");  // field 7 (0.2.6)
     records.push_back(r);
   }
   for (const pb::PlainRecord& r : records) {
@@ -420,6 +421,7 @@ class RandomRecords {
     p.avatar = Field();
     p.order = Field();
     p.created_ms = static_cast<int64_t>(rng_() % 3);
+    p.picture = Field();
     return r;
   }
 

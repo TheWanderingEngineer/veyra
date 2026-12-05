@@ -2,12 +2,13 @@
 // (lib/mock.ts) and the dev mocks of veyra://settings and veyra://profiles. Only loaded outside CEF
 // (`npm run dev`), always from lazy chunks. Imitates the browser's validation closely enough to exercise the UI.
 import { avatarError, COLORS, isColor, type Profile } from './profiles';
+import { isPictureUrl } from './picture';
 
 const now = Date.now();
 const profiles: Profile[] = [
-  { id: 1, name: 'Personal', color: 'indigo', avatar: '', isDefault: true, open: true, createdAt: now - 9e9, lastUsed: now },
-  { id: 2, name: 'Work', color: 'teal', avatar: '💼', isDefault: false, open: false, createdAt: now - 5e9, lastUsed: now - 4e7 },
-  { id: 3, name: 'Side Project', color: 'amber', avatar: '', isDefault: false, open: false, createdAt: now - 1e9, lastUsed: now - 9e8 },
+  { id: 1, name: 'Personal', color: 'indigo', avatar: '', picture: '', isDefault: true, open: true, createdAt: now - 9e9, lastUsed: now },
+  { id: 2, name: 'Work', color: 'teal', avatar: '💼', picture: '', isDefault: false, open: false, createdAt: now - 5e9, lastUsed: now - 4e7 },
+  { id: 3, name: 'Side Project', color: 'amber', avatar: '', picture: '', isDefault: false, open: false, createdAt: now - 1e9, lastUsed: now - 9e8 },
 ];
 let nextId = 4;
 let pickerAtStartup = false;
@@ -61,6 +62,7 @@ export function profilesMock(cmd: string, args: Record<string, unknown>, current
         name: args.name === undefined ? `Profile ${n}` : checkName(args.name),
         color: COLORS.find((c) => !used.has(c)) ?? 'indigo',
         avatar: '',
+        picture: '',
         isDefault: false,
         open: args.open === true,
         createdAt: Date.now(),
@@ -76,6 +78,13 @@ export function profilesMock(cmd: string, args: Record<string, unknown>, current
     case 'profiles.update': {
       const p = find(args.id);
       apply(p, args);
+      reply = { profile: { ...p } };
+      break;
+    }
+    case 'profiles.setPicture': {
+      const p = find(args.id);
+      if (args.picture !== '' && !isPictureUrl(args.picture)) throw fail(400, 'picture: expected "" or a WebP, PNG or JPEG data URL of at most 40 KiB');
+      p.picture = args.picture as string;
       reply = { profile: { ...p } };
       break;
     }

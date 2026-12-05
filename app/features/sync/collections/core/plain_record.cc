@@ -502,6 +502,7 @@ std::string Enc(const SyncProfile& m) {
   if (m.avatar) w.Bytes(4, Enc(*m.avatar));
   if (m.order) w.Bytes(5, Enc(*m.order));
   w.I64(6, m.created_ms);
+  if (m.picture) w.Bytes(7, Enc(*m.picture));
   w.Raw(m.unknown);
   return w.Take();
 }
@@ -515,6 +516,7 @@ bool Dec(std::string_view d, SyncProfile* m, int depth) {
       case 4: return SetMsg(wt, v, &m->avatar, depth, lww);
       case 5: return SetMsg(wt, v, &m->order, depth, lww);
       case 6: return SetI64(wt, v, &m->created_ms);
+      case 7: return SetMsg(wt, v, &m->picture, depth, lww);
       default: return Field::kUnknown;
     }
   });

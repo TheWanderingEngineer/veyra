@@ -20,15 +20,32 @@ using profiles::ProfileStore;
 
 // ------------------------------------------------------------------ stored state
 
+// The local picture as Meta remembers it: "" for none, else a 64-bit FNV-1a digest in hex (the picture itself
+// is already in the stored record; a digest keeps profiles.db from holding it a third time).
+std::string PictureDigest(const std::string& picture) {
+  if (picture.empty()) return {};
+  uint64_t h = 14695981039346656037ull;
+  for (const char c : picture) {
+    h ^= static_cast<unsigned char>(c);
+    h *= 1099511628211ull;
+  }
+  std::string bytes(8, '\0');
+  for (int i = 0; i < 8; ++i) bytes[static_cast<size_t>(i)] = static_cast<char>((h >> (8 * (7 - i))) & 0xFF);
+  return HexEncode(bytes);
+}
+
 struct Meta {
   bool has_record = false;
   pb::PlainRecord record;
   std::string name, color, avatar;  // what the local profile had when sync last looked
+  std::string picture;              // PictureDigest of the local picture then
 };
 
+// "<record hex>:<name hex>:<color hex>:<avatar hex>[:<picture digest>]" (the fifth part since 0.2.6; a meta
+// without it means "no picture").
 std::string EncodeMeta(const Meta& m) {
   return (m.has_record ? HexEncode(pb::EncodeToString(m.record)) : std::string()) + ":" + HexEncode(m.name) + ":" +
-         HexEncode(m.color) + ":" + HexEncode(m.avatar);
+         HexEncode(m.color) + ":" + HexEncode(m.avatar) + (m.picture.empty() ? std::string() : ":" + m.picture);
 }
 
 Meta DecodeMeta(const std::string& text) {
@@ -41,7 +58,8 @@ Meta DecodeMeta(const std::string& text) {
     if (colon == std::string::npos) break;
     start = colon + 1;
   }
-  if (parts.size() != 4) return Meta();
+  if (parts.size() != 4 && parts.size() != 5) return Meta();
+  if (parts.size() == 5) m.picture = parts[4];
   std::string bytes;
   if (!parts[0].empty() && HexDecode(parts[0], &bytes) && pb::Decode(bytes, &m.record) && m.record.profile) {
     m.has_record = true;
@@ -398,10 +416,20 @@ class ProfilesAdapter final : public CollectionAdapter {
       changed = true;
     }
     p = store().Find(id);
+    // The picture: "" removes it; a value this device does not accept (too large, unknown format) is skipped.
+    const std::string picture = LwwValue(sp.picture);
+    if (p && sp.picture && picture != p->picture && profiles::IsValidPicture(picture) &&
+        store().SetPicture(id, picture) == profiles::Error::kNone) {
+      changed = true;
+    }
+    p = store().Find(id);
     if (p) {
       m->name = p->name;
       m->color = p->color;
       m->avatar = p->avatar;
+      // A record without the field: nobody has set a picture for this account profile yet. A local picture
+      // (set before this profile was linked) then counts as a local change and is uploaded by the next Flush.
+      m->picture = sp.picture ? PictureDigest(p->picture) : std::string();
     }
     return changed;
   }
@@ -425,12 +453,18 @@ class ProfilesAdapter final : public CollectionAdapter {
       }
     }
     if (e != profiles::Error::kNone) return false;
+    const std::string picture = LwwValue(sp.picture);
+    if (!picture.empty() && profiles::IsValidPicture(picture) &&
+        store().SetPicture(created.id, picture) == profiles::Error::kNone) {
+      created.picture = picture;
+    }
     Meta m;
     m.has_record = true;
     m.record = record;
     m.name = created.name;
     m.color = created.color;
     m.avatar = created.avatar;
+    m.picture = PictureDigest(created.picture);
     store().SetSyncInfo(created.id, sp.sync_id, EncodeMeta(m));
     State s = DecodeState(store().sync_state());
     if (std::find(s.linked.begin(), s.linked.end(), sp.sync_id) == s.linked.end()) s.linked.push_back(sp.sync_id);
@@ -479,6 +513,7 @@ class ProfilesAdapter final : public CollectionAdapter {
         it.meta.record.profile.emplace().sync_id = p.sync_id;
         it.meta.record.profile->created_ms = p.created_at_ms;
         it.meta.name = it.meta.color = it.meta.avatar = "\x01";  // never matches: all fields new
+        it.meta.picture.clear();  // "no picture": a new account profile carries one only if it has one
         it.changed = true;
       }
       pb::SyncProfile& sp = *it.meta.record.profile;
@@ -491,6 +526,11 @@ class ProfilesAdapter final : public CollectionAdapter {
       field(&sp.name, p.name, &it.meta.name);
       field(&sp.color, p.color, &it.meta.color);
       field(&sp.avatar, p.avatar, &it.meta.avatar);
+      if (const std::string digest = PictureDigest(p.picture); digest != it.meta.picture) {
+        sp.picture = Lww(p.picture, st.hlc, st.device_id);  // "" uploads the removal
+        it.meta.picture = digest;
+        it.changed = true;
+      }
       items.push_back(std::move(it));
     }
     // Order: renumber when the local order of linked profiles differs from the account order.

@@ -90,6 +90,9 @@ vault key is generated at registration).
   `profile = 17`): `sync_id`, `name` (LwwString), `color` (LwwString), `avatar` (LwwString), `order`
   (LwwString holding a decimal), `created_ms`. Delete = tombstone; another device then **unlinks** its
   local copy (keeps the local data, stops syncing it, tells the user) rather than deleting it.
+  *Amended 2026-12-05 (client 0.2.6, profile pictures):* `picture = 7` (LwwString): `""` or a WebP/PNG/JPEG data
+  URL of at most 40 KiB of image data, per-field LWW; details and compatibility with 0.2.5 clients in
+  SYNC_PROTOCOL.md 13.1 ("Profile pictures"). No server change.
 - Passwords: collection `passwords_<sync id>`, keys from the vault key (3.1), body `PasswordEntry`
   (natural ID = entry ID). Add fields to `PasswordEntry`: `entry_id = 6`, `created_ms = 7`. Origin and
   username are fixed per entry (editing either = delete the entry + add a new one); password and notes

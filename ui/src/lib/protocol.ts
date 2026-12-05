@@ -58,9 +58,10 @@ function parseNav(v: unknown): NavState | null {
 /** `state.profile`: wrong types drop the snapshot. An unknown color id is kept; styles/profiles.css shows indigo. */
 function parseProfile(v: unknown): ProfileInfo | null {
   if (!isObj(v)) return null;
-  const { id, name, color, avatar } = v;
+  const { id, name, color, avatar, picture } = v;
   if (!isId(id) || id <= 0 || typeof name !== 'string' || typeof color !== 'string' || typeof avatar !== 'string') return null;
-  return { id, name, color, avatar };
+  // PRF-003: the picture (a data URL) is checked where it is shown (Avatar.svelte pictureSrc); absent before 0.2.6.
+  return { id, name, color, avatar, picture: typeof picture === 'string' ? picture : '' };
 }
 
 function parseState(v: unknown): StateSnapshot | null {

@@ -56,6 +56,8 @@ export interface ProfileInfo {
   color: string;
   /** "" (initials of the name) or one emoji. */
   avatar: string;
+  /** "" or the profile picture as a data URL (shown instead of the avatar, except in private windows). */
+  picture?: string;
 }
 
 export interface StateSnapshot {
