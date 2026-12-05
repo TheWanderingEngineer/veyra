@@ -6,7 +6,8 @@
 // ({"style": "...", "search": {"rows": 2}}); the feature glue flattens and
 // nests, everything else (types, ranges, choices, defaults) lives here.
 // Covers: NTP-003 (styles, tweaks, backgrounds and appearance), NTP-004 (widget
-// toggles: recently closed, today's focus, quote of the day)
+// toggles: recently closed, today's focus, quote of the day). "syncBackground" is this device's switch for
+// syncing the background (background_sync.h); it is never synced itself.
 
 #pragma once
 
@@ -32,6 +33,9 @@ struct ConfigKeySpec {
   int64_t max = 0;
   std::vector<std::string_view> choices;  // kChoice: allowed values.
   size_t max_chars = 0;          // kText: maximum length in code points.
+  // kChoice: "live:<id>" (a live background, live_catalog.h) is accepted too. Only the syntax is checked: a
+  // background no longer in the catalog shows as the page's plain dark backdrop until another is chosen.
+  bool allow_live = false;
 };
 
 // Every known key, in a stable order.

@@ -10,6 +10,7 @@
     errorText,
     inkFor,
     isAnimated,
+    isLive,
     label,
     loadWallpaper,
     MAX_SHORTCUTS,
@@ -56,6 +57,8 @@
   // The user's own background image (newtab.getWallpaper), loaded only while a style uses it.
   let wallpaper = $state<string | null>(null);
   let wallpaperState: 'idle' | 'loading' | 'done' = 'idle';
+  // The shown live background's tone (from its catalog entry, reported by the live chunk).
+  let liveTone = $state<'dark' | 'light'>('dark');
   let pendingSaves = 0;
 
   // Private window (INC-001, INC-003): the browser serves this page with <html data-private>. The page then shows
@@ -162,6 +165,9 @@
       }
       if (e.data.what !== 'shortcuts' && pendingSaves === 0) loadConfig();
       if (e.data.what !== 'config') loadShortcuts();
+    } else if (e.event === 'newtab.live') {
+      // Download progress of live backgrounds, for the live chunk (backdrop and Customize) if it is loaded.
+      dispatchEvent(new CustomEvent('veyra:live', { detail: e.data }));
     } else if (e.event === 'history.changed') {
       clearTimeout(sitesTimer);
       sitesTimer = window.setTimeout(loadSites, 1000);
@@ -183,9 +189,9 @@
   const perRow = $derived(tweaks.density === 'compact' ? 8 : 6);
   const showTiles = $derived(style !== 'minimal' && tweaks.shortcuts);
   // Text color over the background (auto from the background's tone, dim and brightness, or forced).
-  const ink = $derived(inkFor(shown, config.backdrop, !!wallpaper));
-  // Detailed backgrounds (an image or a scene) get a soft shadow under the text and a light scrim.
-  const busy = $derived(ink !== 'none' && (shown === 'image' || isAnimated(shown)));
+  const ink = $derived(inkFor(shown, config.backdrop, !!wallpaper, liveTone));
+  // Detailed backgrounds (an image, a scene or a video) get a soft shadow under the text and a light scrim.
+  const busy = $derived(ink !== 'none' && (shown === 'image' || isAnimated(shown) || isLive(shown)));
 
   const tiles = $derived.by((): TileItem[] => {
     if (!showTiles) return [];
@@ -297,7 +303,7 @@
   class:busy
   class:ready={ready && (!isPrivate || !!PrivateIntro)}
 >
-  <Backdrop background={shown} backdrop={config.backdrop} image={wallpaper} />
+  <Backdrop background={shown} backdrop={config.backdrop} image={wallpaper} onTone={(t) => (liveTone = t)} />
 
   <div class="stage style-{style}">
     {#if style === 'minimal'}

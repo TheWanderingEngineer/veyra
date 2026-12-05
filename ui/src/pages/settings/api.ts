@@ -38,6 +38,8 @@ export interface NtpConfig {
   clock24h: boolean;
   greetingName: string;
   recentlyClosed: boolean;
+  /** This device shares and follows the account's new tab background (device-local switch). */
+  syncBackground: boolean;
   /** shortcuts/topSites of the "search" and "clock" styles. */
   tiles: Record<'search' | 'clock', { shortcuts: boolean; topSites: boolean }>;
 }
@@ -132,6 +134,7 @@ function parseNtp(reply: unknown): NtpConfig {
     clock24h: bool(reply.clock24h, true),
     greetingName: str(reply.greetingName, 40),
     recentlyClosed: bool(reply.recentlyClosed, false),
+    syncBackground: bool(reply.syncBackground, true),
     tiles: { search: tiles(reply.search, true), clock: tiles(reply.clock, true) },
   };
 }

@@ -147,6 +147,7 @@ export const SECTIONS: SettingsSection[] = [
       { id: 'ntp-clock', text: '24-hour clock time format' },
       { id: 'ntp-greeting', text: 'Greeting name' },
       { id: 'ntp-closed', text: 'Recently closed tabs windows widget' },
+      { id: 'ntp-sync', text: 'Sync background across devices wallpaper' },
     ],
   },
   {

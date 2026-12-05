@@ -8,21 +8,29 @@
 //   newtab.getWallpaper / setWallpaper /
 //   clearWallpaper                          veyra://newtab (set/clear: not
 //                                           from private windows)
+//   newtab.liveList / liveDownload /
+//   liveRemove                              veyra://newtab (download/remove: not from private windows)
 //   event newtab.changed {what: "config"|"shortcuts"|"wallpaper"}
+//   event newtab.live {item}                a live background's download state changed
+// The background is mirrored into the synced pref "newtab.background" (core/background_sync.h); live
+// backgrounds are downloaded by the process-wide LiveBackgrounds and served at veyra://livebg/ (live_scheme.h).
 // Covers: NTP-001 (local data only), NTP-003, NTP-004 (widget toggles)
 
 #pragma once
 
 #include <memory>
+#include <string>
 #include <string_view>
 
 #include "app/features/feature.h"
+#include "app/features/newtab/core/newtab_config.h"
+#include "app/features/newtab/live_backgrounds.h"
 #include "app/features/newtab/core/wallpaper.h"
 #include "app/services/db/db_worker.h"
 
 namespace veyra {
 
-class NewtabFeature : public Feature {
+class NewtabFeature : public Feature, public LiveBackgrounds::Listener {
  public:
   NewtabFeature();
   ~NewtabFeature() override;
@@ -46,10 +54,27 @@ class NewtabFeature : public Feature {
   void GetWallpaper(BridgeCallback callback);
   void SetWallpaper(const BridgeRequest& request, BridgeCallback callback);
   void ClearWallpaper(const BridgeRequest& request, BridgeCallback callback);
+  void LiveList(const BridgeRequest& request, BridgeCallback callback);
+  void LiveDownload(const BridgeRequest& request, BridgeCallback callback);
+  void LiveRemove(const BridgeRequest& request, BridgeCallback callback);
   // Broadcasts newtab.changed {what} (UI thread).
   void NotifyChanged(const char* what);
+  // LiveBackgrounds::Listener: broadcasts newtab.live.
+  void OnLiveChanged(const std::string& id) override;
+
+  // Background sync (core/background_sync.h). After a setConfig: sends the user's change, or adopts the account's
+  // background when the switch was turned on.
+  void AfterConfigSaved(const newtab::ConfigPatch& patch, const newtab::Config& before,
+                        const newtab::Config& after);
+  // The synced pref changed (or differs from what was last seen at start): applies it if the switch is on.
+  // |adopt|: every field (the switch was just turned on).
+  void ApplySyncedBackground(bool adopt);
+  void WriteSyncedBackground(const std::string& json);
 
   FeatureHost* host_ = nullptr;
+  int prefs_observer_ = 0;
+  bool writing_pref_ = false;
+  bool live_listening_ = false;
   std::unique_ptr<db::DbWorker> worker_;
   // The image upload in progress (UI thread; one at a time, a new token
   // replaces it).

@@ -78,8 +78,16 @@ constexpr char kSidebarCsp[] =
     "img-src 'self' data: veyra://vault-file; connect-src 'none'; object-src 'none'; "
     "base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
 
+// The new tab page's live backgrounds (NTP-003): video and poster from veyra://livebg, the local cache
+// (app/features/newtab/live_scheme.h); nothing remote. Must match the <meta> CSP of ui/vite.config.ts.
+constexpr char kNewTabCsp[] =
+    "default-src 'self'; script-src 'self'; style-src 'self'; "
+    "img-src 'self' data: veyra://livebg; media-src veyra://livebg; connect-src 'none'; "
+    "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
+
 const char* CspFor(const std::string& host) {
   if (host == "vault") return kVaultPageCsp;
+  if (host == "newtab") return kNewTabCsp;
   if (host == kUiHost) return kSidebarCsp;
   return kContentSecurityPolicy;
 }

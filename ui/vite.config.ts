@@ -25,6 +25,8 @@ export const CSP = [
 export function cspFor(page: string): string {
   if (page === 'vault') return CSP.replace("img-src 'self' data:", "img-src 'self' data: veyra://vault-file; media-src veyra://vault-file");
   if (page === 'index') return CSP.replace("img-src 'self' data:", "img-src 'self' data: veyra://vault-file");
+  // The new tab page's live backgrounds: the video and its poster from the local cache (veyra://livebg, NTP-003).
+  if (page === 'newtab') return CSP.replace("img-src 'self' data:", "img-src 'self' data: veyra://livebg; media-src veyra://livebg");
   return CSP;
 }
 
@@ -43,12 +45,17 @@ const BUDGET = { js: 70 * 1024, css: 25 * 1024 };
 // buttons, cards, fields and dialogs (styles/kit.css, about 4 KB, replacing their own copies over time), and the
 // sidebar gained its motion (hover, press, sheets, entry animations, drop settle). Measured startup impact:
 // REDESIGN.md section 12.
+// New tab 70 -> 72 KB JS on 2026-12-05 with live (video) backgrounds and background sync: the page was at 69.85 KB;
+// the player, catalog and download states are a lazy chunk (live/), the eager part is the hook that loads it, the
+// live: value check, the progress event relay and the clip's tone for the text color (about 0.7 KB).
 const budgetFor = (page: string) =>
   page === 'index'
     ? { js: 96 * 1024, css: 22 * 1024 }
     : page === 'settings'
       ? { js: 80 * 1024, css: BUDGET.css }
-      : BUDGET;
+      : page === 'newtab'
+        ? { js: 72 * 1024, css: BUDGET.css }
+        : BUDGET;
 
 /**
  * Every top-level *.html is one page: index.html is the sidebar (veyra://ui/), <host>.html an internal tab page
