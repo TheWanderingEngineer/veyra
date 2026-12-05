@@ -7,6 +7,7 @@
 //    synctabs.show event of this window (command palette, the command's shortcut) and for the main menu's
 //    `veyra:synced-tabs` DOM event;
 //  - confirms sends made from the command palette or the page context menu of this window (synctabs.sent);
+//  - shows "Sync is paused" (SyncPaused.svelte, lazy) while the OS keystore refuses the sync keys (keysLocked);
 //  - mounts the sidebar section with other devices' tabs (SidebarSynced.svelte, loaded once synctabs.list has some
 //    to show) into the slot under this window's tabs (TabList.svelte, [data-synctabs-slot]); the section follows
 //    synctabs.changed by itself from then on (and draws nothing while there is nothing to show).
@@ -25,6 +26,33 @@ let mounting = false;
 let section: Record<string, unknown> | null = null;
 let checking = false;
 let checkTimer: ReturnType<typeof setTimeout> | undefined;
+let paused: Record<string, unknown> | null = null;
+let pausedLoading = false;
+let pausedDismissed = false;
+
+/** The "Sync is paused" card (SyncPaused.svelte) while the OS keystore refuses the sync keys (keysLocked). */
+async function showPaused(locked: boolean): Promise<void> {
+  if (!locked) {
+    pausedDismissed = false;
+    if (paused) void unmount(paused);
+    paused = null;
+    return;
+  }
+  if (paused || pausedLoading || pausedDismissed || !aside) return;
+  pausedLoading = true;
+  try {
+    const { default: SyncPaused } = await import('./SyncPaused.svelte');
+    const ondismiss = () => {
+      pausedDismissed = true;
+      if (paused) void unmount(paused);
+      paused = null;
+    };
+    if (!paused && aside) paused = mount(SyncPaused, { target: aside, props: { mac: ui.layout.inset > 0, ondismiss } });
+  } finally {
+    pausedLoading = false;
+  }
+}
+const lockedIn = (d: unknown) => !!d && typeof d === 'object' && (d as { keysLocked?: unknown }).keysLocked === true;
 
 /** Mounts the sidebar section once there are other devices' tabs to show (until then: one list call per change). */
 async function checkSection(): Promise<void> {
@@ -91,7 +119,10 @@ export function startSyncTabs(el: HTMLElement): () => void {
   const offs = [
     onFeatureEvent('synctabs.received', () => void refresh()),
     onFeatureEvent('synctabs.changed', scheduleCheck),
-    onFeatureEvent('sync.changed', scheduleCheck),
+    onFeatureEvent('sync.changed', (d) => {
+      scheduleCheck();
+      void showPaused(lockedIn(d));
+    }),
     onFeatureEvent('synctabs.show', (d) => {
       if (windowId && d.windowId === windowId) void togglePanel();
     }),
@@ -107,6 +138,7 @@ export function startSyncTabs(el: HTMLElement): () => void {
   document.addEventListener('veyra:synced-tabs', onMenu);
   void refresh();
   void checkSection();
+  call('sync.status').then((d) => showPaused(lockedIn(d)), () => {});
   return () => {
     clearTimeout(checkTimer);
     if (section) void unmount(section);
@@ -116,6 +148,8 @@ export function startSyncTabs(el: HTMLElement): () => void {
     closePanel(false);
     if (notice) void unmount(notice);
     notice = null;
+    if (paused) void unmount(paused);
+    paused = null;
     aside = null;
   };
 }

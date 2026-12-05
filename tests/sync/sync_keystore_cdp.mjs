@@ -12,18 +12,18 @@ const check = (ok, what, detail = '') => {
   return ok;
 };
 
-async function connect() {
+async function connect(prefix = 'veyra://settings') {
   let t;
   for (let i = 0; i < 150 && !t; i++) {
     try {
       const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-      t = list.find((x) => x.type === 'page' && x.url.startsWith('veyra://settings'));
+      t = list.find((x) => x.type === 'page' && x.url.startsWith(prefix));
     } catch {
       /* Not up yet. */
     }
     if (!t) await sleep(300);
   }
-  if (!t) throw new Error('no veyra://settings target');
+  if (!t) throw new Error(`no ${prefix} target`);
   const ws = new WebSocket(t.webSocketDebuggerUrl);
   await new Promise((res, rej) => ((ws.onopen = res), (ws.onerror = rej)));
   let seq = 0;
@@ -109,18 +109,27 @@ if (phase === 'register') {
   check(!!d.error && /couldn't unlock/.test(d.message ?? ''), 'device list explains the locked keys', JSON.stringify(d).slice(0, 200));
   const pw = await P.bridge('passwords.status');
   check(pw.state === 'keystore', 'passwords: "keystore" state (not locked or reset)', pw.state);
+  // The sidebar says so too, with its own Try again (SyncPaused.svelte).
+  const S = await connect('veyra://ui/');
+  const card = await S.until(() => S.js(`(() => { const c = document.querySelector('.paused'); return !!c && /Sync is paused/.test(c.textContent) && [...c.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Try again'); })()`));
+  check(!!card, 'sidebar shows "Sync is paused" with "Try again"');
+  S.ws.close();
   const again = await P.bridge('sync.syncNow');
   check(again.keysLocked === true && again.deviceId === expectId, 'Try again while still refused: unchanged');
 } else if (phase === 'unlock') {
-  // Same run, the lock file is gone now: the "Try again" button reads the keys again.
-  const clicked = await P.js(`(() => { const b = [...document.querySelectorAll('#sync-status button')].find((x) => x.textContent.trim() === 'Try again'); if (!b) return false; b.click(); return true; })()`);
-  check(clicked, 'clicked "Try again"');
+  // Same run, the lock file is gone now: the sidebar card's "Try again" reads the keys again.
+  const S = await connect('veyra://ui/');
+  const clicked = await S.js(`(() => { const b = [...document.querySelectorAll('.paused button')].find((x) => x.textContent.trim() === 'Try again'); if (!b) return false; b.click(); return true; })()`);
+  check(clicked, 'clicked "Try again" on the sidebar card');
   const s = await P.until(async () => {
     const st = await status();
     return st.state === 'ok' && !st.keysLocked ? st : null;
   });
   check(!!s, 'Try again: signed in and synced');
   check(s?.deviceId === expectId, 'Try again: the same enrollment', `${s?.deviceId} vs ${expectId}`);
+  const gone = await S.until(() => S.js(`!document.querySelector('.paused')`));
+  check(!!gone, 'the sidebar card goes away once sync runs again');
+  S.ws.close();
   const d = await P.until(async () => {
     const r = await P.bridge('sync.devices');
     return Array.isArray(r.devices) ? r : null;

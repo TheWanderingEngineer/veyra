@@ -68,8 +68,17 @@
     flex-direction: column;
     height: 100%;
     padding-top: var(--space-1);
-    /* Hairline separating the sidebar from the web content view to its right. */
-    box-shadow: inset calc(-1 * var(--border-w)) 0 0 var(--border);
+  }
+  /* Hairline separating the sidebar from the web content view to its right: its own layer over the rows (the
+     sticky New tab row and the list scroll under it), under the resize grip, never hit-tested. */
+  .sidebar::after {
+    content: '';
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 6;
+    width: var(--border-w);
+    background: var(--border);
+    pointer-events: none;
   }
   .mock-badge {
     margin: 0 var(--space-3) var(--space-2);

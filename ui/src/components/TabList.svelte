@@ -544,8 +544,9 @@
     position: sticky;
     top: calc(-1 * var(--space-1)); /* Sticky offsets start inside the scroller's padding: up to its very top. */
     z-index: 1;
-    margin-inline: calc(-1 * var(--pad-x));
-    padding-inline: var(--pad-x);
+    /* Full width, but it stops short of the sidebar's hairline on the right (App.svelte) so it never hides it. */
+    margin-inline: calc(-1 * var(--pad-x)) calc(var(--border-w) - var(--pad-x));
+    padding-inline: var(--pad-x) calc(var(--pad-x) - var(--border-w));
     border-radius: 0;
     background: var(--bg);
     container-type: scroll-state; /* finish.css: the line under it while stuck. */
