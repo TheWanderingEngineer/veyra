@@ -1,13 +1,17 @@
 #include "app/features/newtab/newtab_feature.h"
 
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
+#include "app/features/newtab/core/background_sync.h"
 #include "app/features/newtab/core/newtab_config.h"
 #include "app/features/newtab/core/newtab_store.h"
 #include "app/features/newtab/core/shortcut_url.h"
 #include "app/features/newtab/core/wallpaper.h"
+#include "app/features/newtab/live_scheme.h"
+#include "app/services/prefs/prefs.h"
 #include "include/base/cef_logging.h"
 
 namespace veyra {
@@ -31,7 +35,8 @@ bool IsPageCommand(std::string_view cmd) {
          cmd == "newtab.listShortcuts" || cmd == "newtab.addShortcut" ||
          cmd == "newtab.updateShortcut" || cmd == "newtab.removeShortcut" ||
          cmd == "newtab.moveShortcut" || cmd == "newtab.getWallpaper" ||
-         cmd == "newtab.setWallpaper" || cmd == "newtab.clearWallpaper";
+         cmd == "newtab.setWallpaper" || cmd == "newtab.clearWallpaper" || cmd == "newtab.liveList" ||
+         cmd == "newtab.liveDownload" || cmd == "newtab.liveRemove";
 }
 
 CefRefPtr<CefDictionaryValue> ConfigToDict(const Config& config) {
@@ -211,9 +216,32 @@ void NewtabFeature::Start(FeatureHost& host) {
   worker_ = std::make_unique<db::DbWorker>(
       dir.empty() ? std::string(":memory:") : dir + "/newtab.db", newtab::Migrations(),
       [](const std::string& error) { LOG(ERROR) << "newtab: " << error; });
+
+  // The background shared through sync (core/background_sync.h): the synced mirror and what this device last saw.
+  prefs::Prefs& prefs = host.Prefs();
+  prefs.Register(newtab::kBackgroundPref, std::string());
+  prefs.Register(newtab::kBackgroundSeenPref, std::string());
+  std::weak_ptr<int> alive = alive_;
+  prefs_observer_ = prefs.AddObserver([this, alive](const std::string& key) {
+    if (alive.expired() || writing_pref_ || key != newtab::kBackgroundPref) return;
+    ApplySyncedBackground(false);
+  });
+  if (prefs.GetString(newtab::kBackgroundPref) != prefs.GetString(newtab::kBackgroundSeenPref) &&
+      !prefs.GetString(newtab::kBackgroundPref).empty()) {
+    ApplySyncedBackground(false);
+  }
+
+  // Live backgrounds: the downloader (process-wide) and the veyra://livebg/ origin on this profile's context.
+  LiveBackgrounds::Get().AddListener(this);
+  live_listening_ = true;
+  RegisterLiveBackgroundScheme(host.RequestContext());
 }
 
 void NewtabFeature::Shutdown() {
+  if (live_listening_) LiveBackgrounds::Get().RemoveListener(this);
+  live_listening_ = false;
+  if (host_ && prefs_observer_) host_->Prefs().RemoveObserver(prefs_observer_);
+  prefs_observer_ = 0;
   if (worker_) worker_->Shutdown();  // Drains pending writes.
   worker_.reset();
   alive_.reset();
@@ -258,6 +286,12 @@ void NewtabFeature::HandleCommand(const BridgeRequest& request,
     SetWallpaper(request, callback);
   } else if (cmd == "newtab.clearWallpaper") {
     ClearWallpaper(request, callback);
+  } else if (cmd == "newtab.liveList") {
+    LiveList(request, callback);
+  } else if (cmd == "newtab.liveDownload") {
+    LiveDownload(request, callback);
+  } else if (cmd == "newtab.liveRemove") {
+    LiveRemove(request, callback);
   } else {
     ReplyError(callback, 404, "unknown command");
   }
@@ -289,17 +323,21 @@ void NewtabFeature::SetConfig(const BridgeRequest& request,
     return;
   }
   std::weak_ptr<int> alive = alive_;
-  worker_->Post([this, alive, callback, patch = std::move(patch)](db::Database& db) {
+  worker_->Post([this, alive, callback, patch = std::move(patch)](db::Database& db) mutable {
     const bool changed = !patch.empty();
+    Config before = newtab::LoadConfig(db);
     const bool ok = !changed || newtab::SaveConfig(db, patch);
     Config config = newtab::LoadConfig(db);
-    PostToUi([this, alive, callback, ok, changed, config = std::move(config)] {
+    PostToUi([this, alive, callback, ok, changed, patch = std::move(patch), before = std::move(before),
+              config = std::move(config)] {
       if (!ok) {
         ReplyError(callback, 500, "storage error");
         return;
       }
       ReplyDictionary(callback, ConfigToDict(config));
-      if (changed && !alive.expired()) NotifyChanged("config");
+      if (!changed || alive.expired()) return;
+      NotifyChanged("config");
+      AfterConfigSaved(patch, before, config);
     });
   });
 }
@@ -512,6 +550,127 @@ void NewtabFeature::ClearWallpaper(const BridgeRequest& request,
       if (!alive.expired()) NotifyChanged("wallpaper");
     });
   });
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Background sync (core/background_sync.h)
+
+void NewtabFeature::WriteSyncedBackground(const std::string& json) {
+  if (!host_) return;
+  prefs::Prefs& prefs = host_->Prefs();
+  writing_pref_ = true;
+  prefs.Set(newtab::kBackgroundPref, json);  // the settings collection uploads it
+  writing_pref_ = false;
+  prefs.Set(newtab::kBackgroundSeenPref, json);
+}
+
+void NewtabFeature::AfterConfigSaved(const ConfigPatch& patch, const Config& before, const Config& after) {
+  if (!host_) return;
+  auto sync_on = [](const Config& c) {
+    auto it = c.find(newtab::kSyncBackgroundKey);
+    return it != c.end() && std::get<bool>(it->second);
+  };
+  if (!sync_on(after)) return;
+  if (!sync_on(before)) {
+    // Turned on: take the account's background, or offer this device's if the account has none yet.
+    if (!host_->Prefs().GetString(newtab::kBackgroundPref).empty()) {
+      ApplySyncedBackground(true);
+    } else if (auto json = newtab::OutgoingBackground("", newtab::SyncedFieldsOf(after), after, after)) {
+      WriteSyncedBackground(*json);
+    }
+    return;
+  }
+  ConfigPatch changed;
+  for (const auto& [key, value] : patch) {
+    if (newtab::IsSyncedBackgroundKey(key)) changed.emplace(key, value);
+  }
+  if (changed.empty()) return;
+  if (auto json = newtab::OutgoingBackground(host_->Prefs().GetString(newtab::kBackgroundSeenPref), changed,
+                                             before, after)) {
+    WriteSyncedBackground(*json);
+  }
+}
+
+void NewtabFeature::ApplySyncedBackground(bool adopt) {
+  if (!host_ || !worker_ || worker_->failed()) return;
+  const std::string pref = host_->Prefs().GetString(newtab::kBackgroundPref);
+  const std::string seen = host_->Prefs().GetString(newtab::kBackgroundSeenPref);
+  if (pref.empty()) return;
+  std::set<std::string> ids = LiveBackgrounds::Get().KnownIds();
+  std::weak_ptr<int> alive = alive_;
+  worker_->Post([this, alive, adopt, pref, seen, ids = std::move(ids)](db::Database& db) {
+    const Config local = newtab::LoadConfig(db);
+    auto on = local.find(newtab::kSyncBackgroundKey);
+    if (on == local.end() || !std::get<bool>(on->second)) return;  // this device keeps its own
+    const newtab::LiveKnown known = [&ids](std::string_view id) { return ids.count(std::string(id)) > 0; };
+    const ConfigPatch apply = adopt ? newtab::AdoptBackground(pref, local, known)
+                                    : newtab::IncomingBackground(seen, pref, local, known);
+    const bool ok = apply.empty() || newtab::SaveConfig(db, apply);
+    PostToUi([this, alive, ok, pref, changed = !apply.empty()] {
+      if (alive.expired() || !host_ || !ok) return;
+      // Seen only if the pref is still the one applied (another change may have arrived meanwhile).
+      if (host_->Prefs().GetString(newtab::kBackgroundPref) == pref) {
+        host_->Prefs().Set(newtab::kBackgroundSeenPref, pref);
+      }
+      if (changed) NotifyChanged("config");
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Live backgrounds (live_backgrounds.h)
+
+void NewtabFeature::OnLiveChanged(const std::string& id) {
+  if (!host_) return;
+  CefRefPtr<CefDictionaryValue> item = LiveBackgrounds::Get().Item(id);
+  if (!item) return;
+  CefRefPtr<CefDictionaryValue> data = CefDictionaryValue::Create();
+  data->SetDictionary("item", item);
+  host_->Broadcast("newtab.live", data);
+}
+
+// {posters?: boolean} -> {available, items}. With posters, missing posters are downloaded (not for private
+// windows: nothing is fetched on their behalf).
+void NewtabFeature::LiveList(const BridgeRequest& request, BridgeCallback callback) {
+  const bool posters = request.args->GetType("posters") == VTYPE_BOOL && request.args->GetBool("posters");
+  ReplyDictionary(callback, LiveBackgrounds::Get().List(posters && !request.is_private));
+}
+
+void NewtabFeature::LiveDownload(const BridgeRequest& request, BridgeCallback callback) {
+  if (request.is_private) {
+    ReplyError(callback, 403, "not available in private windows");
+    return;
+  }
+  if (request.args->GetType("id") != VTYPE_STRING) {
+    ReplyError(callback, 400, "expected {id: string}");
+    return;
+  }
+  const std::string id = request.args->GetString("id").ToString();
+  std::string why;
+  if (!newtab::IsValidLiveId(id) || !LiveBackgrounds::Get().Download(id, &why)) {
+    const bool no_server = why == "no update server is configured";
+    ReplyError(callback, no_server ? 409 : 404, no_server ? why : std::string("unknown live background"));
+    return;
+  }
+  ReplyDictionary(callback, LiveBackgrounds::Get().Item(id));
+}
+
+void NewtabFeature::LiveRemove(const BridgeRequest& request, BridgeCallback callback) {
+  if (request.is_private) {
+    ReplyError(callback, 403, "not available in private windows");
+    return;
+  }
+  if (request.args->GetType("id") != VTYPE_STRING) {
+    ReplyError(callback, 400, "expected {id: string}");
+    return;
+  }
+  const std::string id = request.args->GetString("id").ToString();
+  std::string why;
+  if (!newtab::IsValidLiveId(id) || !LiveBackgrounds::Get().Remove(id, &why)) {
+    ReplyError(callback, 404, "unknown live background");
+    return;
+  }
+  ReplyDictionary(callback, LiveBackgrounds::Get().Item(id));
 }
 
 VEYRA_REGISTER_FEATURE(NewtabFeature);

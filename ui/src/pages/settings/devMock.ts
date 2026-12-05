@@ -108,6 +108,7 @@ const ntp = {
   clock24h: true,
   greetingName: '',
   recentlyClosed: false,
+  syncBackground: true,
   search: { rows: 2, density: 'comfortable', shortcuts: true, topSites: true, background: 'none' },
   minimal: { background: 'none' },
   clock: { rows: 1, density: 'comfortable', shortcuts: true, topSites: true, background: 'dusk', seconds: false, greeting: true },

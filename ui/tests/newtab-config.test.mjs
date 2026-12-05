@@ -1,6 +1,7 @@
 // Covers: NTP-003 (new tab styles, backgrounds and appearance options), NTP-004 (widget toggles): the page's parsing
 // and validation of newtab.getConfig replies in src/pages/newtab/config.ts, patches, the text-color choice over
-// backgrounds and the wallpaper data: URL check.
+// backgrounds and the wallpaper data: URL check. Live (video) backgrounds as config values and the background sync
+// switch (NTP-003).
 //
 // Run with `npm test` (the TypeScript source is transpiled in memory with the typescript package).
 import assert from 'node:assert/strict';
@@ -26,6 +27,7 @@ const {
   defaultConfig,
   inkFor,
   isAnimated,
+  isLive,
   motionSpeed,
   parseConfig,
   wallpaperUrl,
@@ -41,6 +43,7 @@ test('parseConfig: a full valid reply round-trips', () => {
     clock24h: false,
     greetingName: 'Ada',
     recentlyClosed: true,
+    syncBackground: false,
     search: { rows: 4, density: 'compact', shortcuts: false, topSites: false, background: 'aurora' },
     minimal: { background: 'linen' },
     clock: {
@@ -127,6 +130,35 @@ test('every background id is accepted for every style, and only those', () => {
   for (const bg of [...STATIC_BACKGROUNDS, 'none', 'image']) assert.equal(isAnimated(bg), false);
 });
 
+test('live backgrounds: "live:<id>" values on the background keys only', () => {
+  const c = parseConfig({
+    search: { background: 'live:rainy-window' },
+    minimal: { background: 'live:a' },
+    clock: { background: 'live:9-lives' },
+    style: 'live:rainy-window',
+    backdrop: { motion: 'live:x' },
+  });
+  assert.equal(c.search.background, 'live:rainy-window');
+  assert.equal(c.minimal.background, 'live:a');
+  assert.equal(c.clock.background, 'live:9-lives');
+  assert.equal(c.style, 'search');
+  assert.equal(c.backdrop.motion, 'normal');
+  for (const bad of ['live:', 'live:Rain', 'live:-rain', 'live:../x', 'live:a b', `live:${'a'.repeat(33)}`, 'LIVE:rain', 42]) {
+    assert.equal(parseConfig({ search: { background: bad } }).search.background, 'none', String(bad));
+  }
+  assert.equal(parseConfig({ search: { background: `live:${'a'.repeat(32)}` } }).search.background, `live:${'a'.repeat(32)}`);
+  assert.equal(isLive('live:rain'), true);
+  assert.equal(isLive('rain'), false);
+  assert.equal(isAnimated('live:rain'), false);
+});
+
+test('background sync switch: on by default, a boolean only', () => {
+  assert.equal(defaultConfig().syncBackground, true);
+  assert.equal(parseConfig({ syncBackground: false }).syncBackground, false);
+  assert.equal(parseConfig({ syncBackground: 'no' }).syncBackground, true);
+  assert.equal(parseConfig({ syncBackground: 0 }).syncBackground, true);
+});
+
 test('the page and the browser agree on keys, choices and ranges', () => {
   // newtab_config.cc is the browser's spec: every key the page parses must exist there with the same rule.
   const spec = readFileSync(new URL('../../app/features/newtab/core/newtab_config.cc', import.meta.url), 'utf8');
@@ -172,8 +204,13 @@ test('inkFor: text color over backgrounds', () => {
   assert.equal(inkFor('image', { ...b, imageTone: 'light', dim: 30 }, true), 'dark');
   // A dark background brightened a lot needs dark text.
   assert.equal(inkFor('dusk', { ...b, brightness: 150 }, false), 'light');
+  // Live: the clip's tone from the catalog (dark unless the browser says light).
+  assert.equal(inkFor('live:rain', b, false), 'light');
+  assert.equal(inkFor('live:rain', b, false, 'light'), 'dark');
+  assert.equal(inkFor('live:rain', { ...b, dim: 40 }, false, 'light'), 'light');
   // Forced choices win.
   assert.equal(inkFor('aurora', { ...b, text: 'dark' }, false), 'dark');
+  assert.equal(inkFor('live:rain', { ...b, text: 'dark' }, false), 'dark');
   assert.equal(inkFor('mist', { ...b, text: 'light' }, false), 'light');
 });
 

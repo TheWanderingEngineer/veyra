@@ -1,5 +1,6 @@
 <script lang="ts">
-  // New tab page section of veyra://settings/#newtab (NTP-*): layout, shortcuts, clock, greeting, recently closed.
+  // New tab page section of veyra://settings/#newtab (NTP-*): layout, shortcuts, clock, greeting, recently closed,
+  // background sync.
   // A lazy chunk (sections.ts). Contract: docs/bridge/newtab.md; newtab.changed arrives through onPageEvent.
   import Select from '../../lib/controls/Select.svelte';
   import Switch from '../../lib/controls/Switch.svelte';
@@ -122,6 +123,22 @@
           <Switch id="ntp-recent" checked={ntp.recentlyClosed} onchange={(e) => set({ recentlyClosed: e.currentTarget.checked })} />
         </div>
       {/if}
+    </div>
+  {/if}
+
+  {#if show('ntp-sync')}
+    <h3>Background</h3>
+    <div class="card">
+      <div class="row" id="ntp-sync">
+        <div class="text">
+          <label class="label" for="ntp-sync-bg">Sync background across devices</label>
+          <span class="hint">
+            Devices signed in to sync share the new tab background and its dim, blur and brightness. Your own picture
+            stays on this device. When off, this device keeps its own background.
+          </span>
+        </div>
+        <Switch id="ntp-sync-bg" checked={ntp.syncBackground} onchange={(e) => set({ syncBackground: e.currentTarget.checked })} />
+      </div>
     </div>
   {/if}
 {/if}

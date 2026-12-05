@@ -3,10 +3,13 @@
 #include <algorithm>
 #include <charconv>
 
+#include "app/features/newtab/core/live_catalog.h"
+
 namespace veyra::newtab {
 namespace {
 
-// none, static gradients and patterns, animated scenes (drawn by the page), the user's own image.
+// none, static gradients and patterns, animated scenes (drawn by the page), the user's own image; plus
+// "live:<id>" (Background()).
 const std::vector<std::string_view> kBackgrounds = {
     "none",
     "dusk", "ocean", "forest", "ember", "graphite", "plum", "midnight", "mist",
@@ -26,6 +29,11 @@ ConfigKeySpec Choice(std::string_view key, std::string_view def,
                      std::vector<std::string_view> choices) {
   ConfigKeySpec s{key, ConfigType::kChoice, std::string(def)};
   s.choices = std::move(choices);
+  return s;
+}
+ConfigKeySpec Background(std::string_view key, std::string_view def) {
+  ConfigKeySpec s = Choice(key, def, kBackgrounds);
+  s.allow_live = true;
   return s;
 }
 ConfigKeySpec Text(std::string_view key, size_t max_chars) {
@@ -119,17 +127,18 @@ const std::vector<ConfigKeySpec>& ConfigSpec() {
       Bool("clock24h", true),
       Text("greetingName", 40),
       Bool("recentlyClosed", false),
+      Bool("syncBackground", true),
       Int("search.rows", 2, 1, 4),
       Choice("search.density", "comfortable", kDensities),
       Bool("search.shortcuts", true),
       Bool("search.topSites", true),
-      Choice("search.background", "none", kBackgrounds),
-      Choice("minimal.background", "none", kBackgrounds),
+      Background("search.background", "none"),
+      Background("minimal.background", "none"),
       Int("clock.rows", 1, 1, 4),
       Choice("clock.density", "comfortable", kDensities),
       Bool("clock.shortcuts", true),
       Bool("clock.topSites", true),
-      Choice("clock.background", "dusk", kBackgrounds),
+      Background("clock.background", "dusk"),
       Bool("clock.seconds", false),
       Bool("clock.greeting", true),
       Choice("clock.weight", "light", {"thin", "light", "regular", "bold"}),
@@ -189,7 +198,8 @@ std::optional<ConfigValue> ValidateConfigValue(std::string_view key,
       if (!std::holds_alternative<std::string>(value)) return fail("expected a string");
       const auto& v = std::get<std::string>(value);
       if (std::find(spec->choices.begin(), spec->choices.end(), v) ==
-          spec->choices.end()) {
+              spec->choices.end() &&
+          !(spec->allow_live && IsLiveBackgroundValue(v))) {
         return fail("unknown value");
       }
       return value;

@@ -2,14 +2,21 @@
   // The page background (NTP-003): a static gradient or pattern (CSS class bg-<id>, newtab.css), the user's own
   // image, or an animated scene. An animated scene paints its static poster first; the scene code (WebGL) is a
   // lazy chunk fetched only after the page's first paint, when the page is idle (NTP-001 / PERF-004), and its canvas
-  // fades in over the poster. Dim, blur and brightness apply to the background layer only.
-  import { isAnimated, motionSpeed, type Background, type Config } from './config';
+  // fades in over the poster. A live background (a downloaded video loop) is the live/ chunk, loaded when one is
+  // shown. Dim, blur and brightness apply to the background layer only.
+  import { isAnimated, isLive, motionSpeed, type Background, type Config } from './config';
 
-  let { background, backdrop, image }: { background: Background; backdrop: Config['backdrop']; image: string | null } =
+  let {
+    background,
+    backdrop,
+    image,
+    onTone,
+  }: { background: Background; backdrop: Config['backdrop']; image: string | null; onTone: (t: 'dark' | 'light') => void } =
     $props();
 
   const scene = $derived(isAnimated(background) ? background : null);
-  const animated = $derived(scene !== null);
+  const live = $derived(isLive(background) ? background.slice(5) : null);
+  const animated = $derived(scene !== null || live !== null);
   // Blur only matters on detailed backgrounds (an image or a scene); gradients stay sharp and cheap.
   const blur = $derived(animated || background === 'image' ? backdrop.blur : 0);
   const filter = $derived(
@@ -18,9 +25,14 @@
       .trim() || null,
   );
 
+  let Live = $state.raw<typeof import('./live/LiveBackdrop.svelte').default | null>(null);
+  $effect(() => {
+    if (live && !Live) import('./live/LiveBackdrop.svelte').then((m) => (Live = m.default));
+  });
+
   let Scene = $state.raw<typeof import('./scenes/Scene.svelte').default | null>(null);
   $effect(() => {
-    if (!animated || Scene) return;
+    if (!scene || Scene) return;
     // Two frames later the first paint is on screen; then fetch the scene chunk when the page is idle.
     const idle = (fn: () => void) =>
       'requestIdleCallback' in window ? requestIdleCallback(fn, { timeout: 300 }) : setTimeout(fn, 50);
@@ -44,6 +56,7 @@
     </div>
     {#if backdrop.dim > 0}<div class="dim" style:opacity={backdrop.dim / 100}></div>{/if}
     {#if animated || (background === 'image' && image)}<div class="scrim"></div>{/if}
+    {#if live && Live}<Live id={live} motion={backdrop.motion} {filter} {onTone} />{/if}
   </div>
 {/if}
 

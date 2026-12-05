@@ -2,7 +2,8 @@
   // Customize panel (NTP-003 styles and tweaks, NTP-004 widgets). A modal side sheet with a clear backdrop so every
   // change shows live on the page behind it; each change is saved at once (newtab.setConfig), sliders on release
   // (they preview while dragging). Loaded on first use with its own stylesheet; the animated thumbnails come from
-  // the scenes chunk (one small WebGL context draws them all; the hovered one animates).
+  // the scenes chunk (one small WebGL context draws them all; the hovered one animates). The Live group (video loops,
+  // live/LiveSection.svelte) lists the browser's catalog of downloadable clips.
   import {
     ANIMATED_BACKGROUNDS,
     BLUR_MAX,
@@ -12,6 +13,7 @@
     STATIC_BACKGROUNDS,
     defaultConfig,
     isAnimated,
+    isLive,
     type AnimatedBackground,
     type Background,
     type Config,
@@ -22,6 +24,7 @@
   import Segmented from '../../lib/controls/Segmented.svelte';
   import Slider from '../../lib/controls/Slider.svelte';
   import Switch from '../../lib/controls/Switch.svelte';
+  import LiveSection from './live/LiveSection.svelte';
   import type { ThumbRenderer } from './scenes/runner';
 
   let {
@@ -83,11 +86,18 @@
   const style = $derived(config.style);
   const tiles = $derived(style === 'clock' ? config.clock : config.search);
   const background = $derived(config[style].background);
-  const animated = $derived(isAnimated(background));
+  // Scenes and live videos (both move: blur and motion apply).
+  const animated = $derived(isAnimated(background) || isLive(background));
   const detailed = $derived(animated || background === 'image');
 
   const tweak = (patch: Record<string, unknown>) => onChange({ [style]: patch } as ConfigPatch);
   const pick = (bg: Background) => tweak({ background: bg });
+  // A live clip may be chosen later (once downloaded): the change is made now, for the style shown now.
+  function pickFor(bg: Background) {
+    const patch = { [style]: { background: bg } } as ConfigPatch;
+    const change = onChange;
+    return () => change(patch);
+  }
 
   let nameTimer = 0;
   function nameInput(event: Event) {
@@ -351,6 +361,22 @@
         {#if imageError}<p class="error" role="alert">{imageError}</p>{/if}
         <p class="note">Stays on this device, in your profile (up to 25 MB).</p>
       {/if}
+
+      <LiveSection
+        {background}
+        inUse={[config.search.background, config.minimal.background, config.clock.background]}
+        {isPrivate}
+        {pickFor}
+      />
+
+      <div class="group sync">
+        {@render toggle('Sync background across devices', config.syncBackground, (v) => onChange({ syncBackground: v }))}
+      </div>
+      <p class="note">
+        {config.syncBackground
+          ? 'Your devices signed in to sync share the background and its adjustments. Your own picture stays on this device.'
+          : 'This device keeps its own background and does not share it.'}
+      </p>
     </section>
 
     {#if background !== 'none'}
@@ -874,6 +900,9 @@
   }
   .file {
     display: none;
+  }
+  .sync {
+    margin-top: var(--space-3);
   }
   /* A neutral sheet button and an accent text action (the kit's language: styles/kit.css). */
   .btn,

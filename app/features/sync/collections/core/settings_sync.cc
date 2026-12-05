@@ -37,7 +37,8 @@ bool IsSyncedSettingKey(std::string_view key) {
     if (StartsWith(key, p)) return true;
   }
   return key == "bookmarks.showBar" || key == "downloads.askWhere" || key == "window.sidebarExpandOnHover" ||
-         key == "tabs.linkClick";  // TAB-015
+         key == "tabs.linkClick" ||  // TAB-015
+         key == "newtab.background";  // NTP-003: the new tab background (newtab/core/background_sync.h)
 }
 
 namespace {

@@ -37,12 +37,15 @@ export const ANIMATED_BACKGROUNDS = [
   'flow',
 ] as const;
 export const BACKGROUNDS = ['none', ...STATIC_BACKGROUNDS, ...ANIMATED_BACKGROUNDS, 'image'] as const;
-export type Background = (typeof BACKGROUNDS)[number];
+/** A downloaded video loop (live/ chunk; catalog and files from the browser, newtab.liveList). */
+export type LiveBackground = `live:${string}`;
+export type Background = (typeof BACKGROUNDS)[number] | LiveBackground;
 export type StaticBackground = (typeof STATIC_BACKGROUNDS)[number];
 export type AnimatedBackground = (typeof ANIMATED_BACKGROUNDS)[number];
 
 export const isAnimated = (bg: Background): bg is AnimatedBackground =>
   (ANIMATED_BACKGROUNDS as readonly string[]).includes(bg);
+export const isLive = (bg: Background): bg is LiveBackground => bg.startsWith('live:');
 
 /**
  * How light a background is, for the text color in "auto" mode: 'dark' backgrounds get light text, 'light' ones
@@ -90,6 +93,7 @@ export interface Config {
   clock24h: boolean;
   greetingName: string;
   recentlyClosed: boolean;
+  syncBackground: boolean; // this device follows the account's background (and shares its own)
   search: TileTweaks;
   minimal: { background: Background };
   clock: TileTweaks & { seconds: boolean; greeting: boolean; weight: ClockWeight; size: ClockSize };
@@ -120,6 +124,7 @@ export function defaultConfig(): Config {
     clock24h: true,
     greetingName: '',
     recentlyClosed: false,
+    syncBackground: true,
     search: tiles(2, 'none'),
     minimal: { background: 'none' },
     clock: { ...tiles(1, 'dusk'), seconds: false, greeting: true, weight: 'light', size: 'large' },
@@ -177,6 +182,7 @@ function valid(key: string, def: unknown, v: unknown): unknown {
   const rule = RULES[key];
   if (typeof def === 'number') return int(v, ...(rule as [number, number])) ?? def;
   if (typeof rule === 'number') return str(v, rule) ?? def;
+  if (rule === BACKGROUNDS && typeof v === 'string' && /^live:[a-z0-9][a-z0-9-]{0,31}$/.test(v)) return v;
   return oneOf(v, rule as readonly string[]) ?? def;
 }
 
@@ -228,10 +234,11 @@ export function inkFor(
   background: Background,
   backdrop: Config['backdrop'],
   hasImage: boolean,
+  liveTone: 'dark' | 'light' = 'dark',
 ): 'none' | 'light' | 'dark' | 'adaptive' {
   if (background === 'none' || (background === 'image' && !hasImage)) return 'none';
   if (backdrop.text !== 'auto') return backdrop.text;
-  const tone: Tone = background === 'image' ? backdrop.imageTone : toneOf(background);
+  const tone: Tone = background === 'image' ? backdrop.imageTone : isLive(background) ? liveTone : toneOf(background);
   // Estimated luminance after the adjustments: light backgrounds count as 0.8, dark ones as 0.2.
   const base = tone === 'light' ? 0.8 : tone === 'dark' ? 0.2 : null;
   const factor = (backdrop.brightness / 100) * (1 - backdrop.dim / 100);

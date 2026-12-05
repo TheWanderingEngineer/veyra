@@ -1,7 +1,9 @@
 // Dev mock for `npm run dev` (http://localhost:5173/newtab.html): an in-memory stand-in for every command the
 // new tab page calls. Loaded lazily and only when window.cefQuery is missing, so it never ships in the page
 // budget. Query switches: ?mock=crashed (crash restore card), ?mock=fail (history/session commands answer
-// 404, as before those features exist), ?mock=empty (no shortcuts, no history, no session).
+// 404, as before those features exist), ?mock=empty (no shortcuts, no history, no session). Live backgrounds: a
+// two-clip catalog without files (no posters, nothing plays); a download runs a fake progress (newtab.live events,
+// sent the way NewTab.svelte relays them), and ?mock=live-fail makes it fail.
 import { PageBridgeError } from '../../lib/page-bridge';
 
 type Args = Record<string, unknown>;
@@ -12,6 +14,7 @@ const config: Args = {
   clock24h: true,
   greetingName: '',
   recentlyClosed: true,
+  syncBackground: true,
   search: { rows: 2, density: 'comfortable', shortcuts: true, topSites: true, background: 'none' },
   minimal: { background: 'none' },
   clock: {
@@ -105,6 +108,30 @@ function normalize(cmd: string, raw: unknown): string {
 
 const list = () => ({ items: shortcuts.map((s, position) => ({ ...s, position })), max: 24 });
 
+const liveItems: Args[] = [
+  { id: 'rainy-window', name: 'Rainy window', category: 'rain', bytes: 18_400_000, width: 2560, height: 1440, tone: 'dark' },
+  { id: 'night-city', name: 'Night city', category: 'city', bytes: 12_100_000, width: 1920, height: 1080, tone: 'dark' },
+].map((x) => ({ ...x, poster: null, posterState: 'none', video: null, state: 'none', received: 0, error: '' }));
+
+function liveDownload(cmd: string, id: unknown) {
+  const item = liveItems.find((x) => x.id === id) ?? fail(cmd, 404, 'unknown background');
+  if (item.state === 'ready' || item.state === 'downloading') return item;
+  Object.assign(item, { state: 'downloading', received: 0, error: '' });
+  const send = () => dispatchEvent(new CustomEvent('veyra:live', { detail: { item: { ...item } } }));
+  const timer = setInterval(() => {
+    item.received = Math.min(Number(item.bytes), Number(item.received) + Number(item.bytes) / 12);
+    if (mode === 'live-fail' && Number(item.received) > Number(item.bytes) / 2) {
+      Object.assign(item, { state: 'failed', error: 'The file did not match (size or SHA-256).' });
+      clearInterval(timer);
+    } else if (item.received === item.bytes) {
+      item.state = 'ready';
+      clearInterval(timer);
+    }
+    send();
+  }, 250);
+  return item;
+}
+
 export async function devMock(cmd: string, args: Args): Promise<unknown> {
   console.info('[dev mock]', cmd, args);
   if (mode === 'fail' && (cmd.startsWith('history.') || cmd.startsWith('session.'))) {
@@ -137,6 +164,15 @@ export async function devMock(cmd: string, args: Args): Promise<unknown> {
       return { ok: true };
     case 'newtab.listShortcuts':
       return list();
+    case 'newtab.liveList':
+      return { available: true, items: structuredClone(liveItems) };
+    case 'newtab.liveDownload':
+      return structuredClone(liveDownload(cmd, args.id));
+    case 'newtab.liveRemove': {
+      const item = liveItems.find((x) => x.id === args.id) ?? fail(cmd, 404, 'unknown background');
+      Object.assign(item, { state: 'none', received: 0, error: '' });
+      return structuredClone(item);
+    }
     case 'newtab.addShortcut': {
       const url = normalize(cmd, args.url);
       if (shortcuts.length >= 24) fail(cmd, 409, 'shortcut limit reached');
