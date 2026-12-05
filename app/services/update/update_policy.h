@@ -20,9 +20,10 @@ inline constexpr int64_t kMinute = 60 * 1000;
 inline constexpr int64_t kHour = 60 * kMinute;
 
 struct Schedule {
-  // First automatic check this long after startup: keeps startup light and
-  // short runs (tests, the idle privacy capture) quiet.
-  int64_t first_delay = 3 * kMinute;
+  // First automatic check this long after startup: keeps startup light. Short,
+  // so a copy that only runs for a few minutes at a time still updates (the Mac
+  // stayed on 0.2.3 with 3 minutes). Build-folder copies never check.
+  int64_t first_delay = 20 * 1000;
   int64_t interval = 6 * kHour;     // UPD-001: default every 6 h.
   int64_t retry_base = 15 * kMinute;  // After a failure: 15 min, 30, 60, ...
   int64_t retry_max = 6 * kHour;

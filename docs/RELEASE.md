@@ -220,7 +220,7 @@ On the Mac (per user data root; the owner's is `~/Library/Application Support/Ve
 | `update/` | the browser: download staging |
 | `updater.log` | the helper: what it did (local only) |
 
-1. The installed `Veyra.app` checks the feed (3 min after start, then every 6 h), downloads, checks size, SHA-256
+1. The installed `Veyra.app` checks the feed (20 s after start, then every 6 h), downloads, checks size, SHA-256
    and the package signature, unpacks into `app/<v>/` and writes `pending`. Settings → Updates and the menu show
    **Restart to update**.
 2. **Restart to update** (or simply the next start of Veyra while an update waits: `main_mac.mm` hands off before
