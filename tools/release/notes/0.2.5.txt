@@ -1,0 +1,29 @@
+Changes
+- A new design for the whole browser ("Quiet precision"): the Inter typeface, calmer colours in all finishes,
+  springy motion when tabs open, close, move and settle, new sounds (with new cues for dropping a tab and for
+  switches), a redesigned sidebar, menus, popovers, new tab page and Settings. The old design is kept as a backup.
+- The ambient sounds panel is redesigned: a player at the top, your saved mixes and the presets in one row, the
+  sounds in a tidy grid, one slider per sound. Click the speaker next to the volume to mute or unmute.
+- Tabs opened from a page (middle click, Ctrl+click, "Open link in new tab", links that open a new tab) now open
+  right under that page's tab, in order, instead of at the end of the list.
+- Updates: Veyra now checks for an update 20 seconds after it starts (it waited 3 minutes, so a Mac that was only
+  opened for a few minutes at a time never updated past 0.2.3).
+- Mac: right-clicking a video or audio shows Loop, Show Controls and Picture in Picture; pictures have Copy Image.
+- Mac: Cmd+F finds text in the page (Cmd+G / Cmd+Shift+G for next and previous, Esc closes).
+- "Save link as", "Save image as" and "Save video as" ask where to save.
+- A new tab page opened in the background no longer shows its loading spinner for a minute.
+- The footer's Offline label fits; a renamed tab keeps the page's own letter icon.
+
+Security fixes
+- None.
+
+Known gaps
+- Mac: the update from 0.2.3 may ask for your keychain password one last time: choose "Always Allow".
+- Mac: YouTube videos have no "Open video in new tab" (they have no address to open, as in Chrome); right-click
+  the video's title or thumbnail and use "Open Link in New Tab".
+- The new design was checked on Windows; on the Mac it was built and tested by scripts only.
+
+Status changes
+- Tab placement (TAB-010): In Progress (tabs from links open below their page).
+- Mac find in page (PG-002) and the Mac video and image menu (CTX-001): built.
+- Save as asks where to save (DL-002).
