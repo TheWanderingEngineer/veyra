@@ -1,0 +1,21 @@
+Changes
+- 14 new live backgrounds for the new tab page, all cozy scenes with a still camera. At night: a cat by the
+  fireplace, a cat napping in the rain, a rainy room by the lake, reading on a rainy night, a snowy cabin by a
+  river, coffee at dusk. In the morning and daytime: a cat at sunrise, a sunny living room, coffee
+  and daisies, a sunlit cafe table, a book by the morning window, a book at golden hour, a snowy coffee shop, a
+  rainy living room. Pick one under Customize → Live; credits are in Settings → About Veyra.
+- Removed three live backgrounds whose camera moved (Street under Mt. Fuji, Snowfall in the pines, Mountain fog):
+  every background now keeps the camera still. If you had one of them chosen, the new tab page shows its plain
+  dark backdrop until you pick another.
+
+Security fixes
+- None.
+
+Known gaps
+- Live backgrounds need your Veyra server (the mini PC) to download; a background already downloaded keeps
+  working without it.
+- Tested by scripts on Windows and the Mac (every live background downloaded from the mini PC and played); not
+  looked at by hand on a real screen.
+
+Status changes
+- New tab styles and backgrounds (NTP-003): 25 live backgrounds.
