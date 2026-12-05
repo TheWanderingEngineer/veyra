@@ -219,6 +219,7 @@ pb::PlainRecord MergeProfile(const pb::PlainRecord& a, const pb::PlainRecord& b)
   m.color = LwwMerge(pa.color, pb_.color);
   m.avatar = LwwMerge(pa.avatar, pb_.avatar);
   m.order = LwwMerge(pa.order, pb_.order);
+  m.picture = LwwMerge(pa.picture, pb_.picture);
   m.created_ms = MinNonZero(pa.created_ms, pb_.created_ms);
   const pb::PlainRecord& later = LaterRecord(a, b);
   m.unknown = later.profile ? later.profile->unknown : std::string();

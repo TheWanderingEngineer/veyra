@@ -1,6 +1,6 @@
 <script lang="ts">
   // Profiles section of veyra://settings/#profiles (PRF-001..003, PRF-007), a lazy chunk (sections.ts).
-  // Rename, color, avatar (initials or one emoji), reorder, open, delete with a confirmation, add, and the startup
+  // Rename, color, picture (PictureEditor.svelte), avatar (initials or one emoji), reorder, open, delete with a confirmation, add, and the startup
   // picker switch. Changes apply immediately (UI-020). Contract: docs/bridge/profiles.md.
   import Switch from '../../lib/controls/Switch.svelte';
   import { onMount, tick } from 'svelte';
@@ -9,6 +9,7 @@
   import { api, onPageEvent } from './api';
   import Avatar, { avatarText } from '../../components/profiles/Avatar.svelte';
   import StatePanel from '../../components/feedback/StatePanel.svelte';
+  import PictureEditor from '../../components/profiles/PictureEditor.svelte';
   import {
     avatarError,
     COLOR_NAMES,
@@ -90,6 +91,30 @@
     if (!customError && v && v !== p.avatar) void update(p, { avatar: v });
   }
 
+  // Profile picture (PRF-003): the editor dialog crops and re-encodes; the browser stores and syncs the result.
+  let picturing: Profile | null = $state.raw(null);
+
+  async function savePicture(p: Profile, picture: string): Promise<boolean> {
+    const ok = await run('profiles.setPicture', { id: p.id, picture }, `Could not save the picture of ${p.name}`);
+    if (ok) say(`Picture of ${p.name} saved`);
+    return ok;
+  }
+
+  async function removePicture(p: Profile): Promise<void> {
+    if (await run('profiles.setPicture', { id: p.id, picture: '' }, `Could not remove the picture of ${p.name}`)) {
+      say(`Picture of ${p.name} removed`);
+      await tick();
+      document.getElementById(`picture-choose-${p.id}`)?.focus();
+    }
+  }
+
+  async function closePicture(): Promise<void> {
+    const p = picturing;
+    picturing = null;
+    await tick();
+    if (p) document.getElementById(`picture-choose-${p.id}`)?.focus();
+  }
+
   async function move(index: number, delta: -1 | 1): Promise<void> {
     if (!list) return;
     const ids = list.profiles.map((p) => p.id);
@@ -153,7 +178,7 @@
       {#each list.profiles as p, i (p.id)}
         <li>
           <div class="row">
-            <span class="big"><Avatar name={p.name} color={p.color} avatar={p.avatar} /></span>
+            <span class="big"><Avatar name={p.name} color={p.color} avatar={p.avatar} picture={p.picture} /></span>
             <div class="text">
               <span class="label">{p.name}</span>
               {#if details(p)}<span class="hint">{details(p)}</span>{/if}
@@ -184,6 +209,19 @@
 
           {#if editing === p.id}
             <div class="editor" id="profile-edit-{p.id}">
+              <div class="field-row">
+                <span class="label" id="picture-label-{p.id}">Picture</span>
+                <div class="picture-choice" role="group" aria-labelledby="picture-label-{p.id}">
+                  <span class="picture-face"><Avatar name={p.name} color={p.color} avatar={p.avatar} picture={p.picture} /></span>
+                  <button id="picture-choose-{p.id}" class="button" type="button" aria-label="{p.picture ? 'Change' : 'Add'} picture of {p.name}" onclick={() => (picturing = p)}
+                    >{p.picture ? 'Change…' : 'Add picture…'}</button
+                  >
+                  {#if p.picture}
+                    <button id="picture-remove-{p.id}" class="button ghost" type="button" aria-label="Remove picture of {p.name}" onclick={() => removePicture(p)}>Remove</button>
+                  {/if}
+                </div>
+              </div>
+
               <label class="field-row">
                 <span class="label">Name</span>
                 <input class="field" type="text" maxlength="40" value={p.name} autocomplete="off" spellcheck="false" onchange={(e) => rename(p, e.currentTarget)} />
@@ -232,6 +270,7 @@
                     />
                   </label>
                   {#if customError}<span class="error" id="avatar-error-{p.id}">{customError}</span>{/if}
+                  {#if p.picture}<span class="hint">Shown in private windows, and if the picture is removed.</span>{/if}
                 </div>
               </div>
             </div>
@@ -273,6 +312,11 @@
       />
     </div>
   </div>
+{/if}
+
+{#if picturing}
+  {@const p = picturing}
+  <PictureEditor name={p.name} color={p.color} avatar={p.avatar} onSave={(picture) => savePicture(p, picture)} onClose={closePicture} />
 {/if}
 
 {#if deleting}
@@ -441,6 +485,19 @@
   .avatar-choice {
     display: grid;
     gap: var(--space-2);
+  }
+  .picture-choice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .picture-face {
+    display: contents;
+    --avatar-size: 32px;
+  }
+  .picture-face + .button {
+    margin-left: var(--space-1);
   }
   .custom {
     display: flex;

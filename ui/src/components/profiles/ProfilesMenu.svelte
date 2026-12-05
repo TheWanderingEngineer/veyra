@@ -20,7 +20,7 @@
   // Until profiles.list answers, the window's own profile stands in (from the state snapshot).
   const self = ui.profile;
   let profiles: Profile[] = $state.raw(
-    self ? [{ ...self, color: colorOf(self.color), isDefault: self.id === 1, open: true, createdAt: 0, lastUsed: 0 }] : [],
+    self ? [{ ...self, color: colorOf(self.color), picture: self.picture ?? '', isDefault: self.id === 1, open: true, createdAt: 0, lastUsed: 0 }] : [],
   );
   let currentId = $state(self?.id ?? 0);
   let message = $state('');
@@ -115,7 +115,7 @@
     {#each profiles as p (p.id)}
       {@const s = stateOf(p)}
       <button type="button" role="menuitem" tabindex="-1" aria-label={s ? `${p.name}, ${s}` : p.name} onclick={() => choose(p)}>
-        <Avatar name={p.name} color={p.color} avatar={p.avatar} />
+        <Avatar name={p.name} color={p.color} avatar={p.avatar} picture={ui.private ? '' : p.picture} />
         <span class="name">{p.name}</span>
         {#if p.id === currentId}
           <svg class="icon mark" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>

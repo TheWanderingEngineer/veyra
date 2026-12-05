@@ -126,7 +126,7 @@
         {@const s = status(p.id, p.open)}
         <div role="listitem">
           <button id="profile-{p.id}" class="card" type="button" aria-label={s ? `${p.name}, ${s}` : p.name} onclick={() => open(p.id)}>
-            <Avatar name={p.name} color={p.color} avatar={p.avatar} />
+            <Avatar name={p.name} color={p.color} avatar={p.avatar} picture={p.picture} />
             <span class="name">{p.name}</span>
             <span class="state" class:here={p.id === list.currentId}>{s}</span>
           </button>

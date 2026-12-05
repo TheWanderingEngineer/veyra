@@ -710,6 +710,218 @@ TEST(SyncProfiles, SignInLinksDefaultCreatesMissingAndUnlinksDeleted) {
   EXPECT_TRUE(server.Records("profiles").at(work_id).deleted);
 }
 
+// PRF-003: profile pictures (SyncProfile.picture = 7, per-field LWW like the name).
+std::string PictureUrl(char fill, size_t size = 3000) {
+  std::string bytes = std::string("RIFF") + std::string("\x10\x00\x00\x00", 4) + "WEBPVP8 ";
+  bytes.resize(size, fill);
+  static constexpr char kAlphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  std::string b64;
+  size_t i = 0;
+  for (; i + 2 < bytes.size(); i += 3) {
+    const uint32_t n = (static_cast<uint32_t>(static_cast<uint8_t>(bytes[i])) << 16) |
+                       (static_cast<uint32_t>(static_cast<uint8_t>(bytes[i + 1])) << 8) |
+                       static_cast<uint8_t>(bytes[i + 2]);
+    for (int k = 18; k >= 0; k -= 6) b64 += kAlphabet[(n >> k) & 63];
+  }
+  const size_t rest = bytes.size() - i;
+  if (rest > 0) {
+    uint32_t n = static_cast<uint32_t>(static_cast<uint8_t>(bytes[i])) << 16;
+    if (rest == 2) n |= static_cast<uint32_t>(static_cast<uint8_t>(bytes[i + 1])) << 8;
+    b64 += kAlphabet[(n >> 18) & 63];
+    b64 += kAlphabet[(n >> 12) & 63];
+    b64 += rest == 2 ? kAlphabet[(n >> 6) & 63] : '=';
+    b64 += '=';
+  }
+  return "data:image/webp;base64," + b64;
+}
+
+// Two linked devices with a synced "Work" profile; returns its sync ID.
+std::string SetUpTwoDevicesWithWork(FakeServer& server, std::vector<std::unique_ptr<Device>>& devices, int64_t* now,
+                                    int64_t* work_id_a) {
+  devices.push_back(std::make_unique<Device>(0, &server, now, 0));
+  devices.push_back(std::make_unique<Device>(1, &server, now, 0));
+  profiles::Profile work;
+  EXPECT_EQ(devices[0]->profiles().store().Create("Work", "teal", "", *now, nullptr, &work), profiles::Error::kNone);
+  *work_id_a = work.id;
+  for (auto& d : devices) d->StartAll();
+  ProfileMapping first;
+  first.link_other_profiles = true;
+  SetFirstSyncProfileMapping(first);
+  devices[0]->Sync("profiles");
+  devices[1]->Sync("profiles");
+  EXPECT_TRUE(Settle(devices));
+  return devices[0]->profiles().store().Find(work.id)->sync_id;
+}
+
+TEST(SyncProfiles, PictureSetReplaceRemoveAcrossDevices) {
+  int64_t now = 1'800'000'000'000;
+  FakeServer server;
+  std::vector<std::unique_ptr<Device>> devices;
+  int64_t wa = 0;
+  const std::string work_id = SetUpTwoDevicesWithWork(server, devices, &now, &wa);
+  Device& a = *devices[0];
+  Device& b = *devices[1];
+  ASSERT_TRUE(IsValidSyncId(work_id));
+  const profiles::Profile* bw = b.profiles().store().FindBySyncId(work_id);
+  ASSERT_TRUE(bw);
+  const int64_t wb = bw->id;
+  EXPECT_TRUE(bw->picture.empty());
+  // A record without a picture carries no picture field at all (what 0.2.5 clients wrote).
+  {
+    pb::PlainRecord r;
+    ASSERT_TRUE(pb::Decode(server.Records("profiles").at(work_id).payload, &r));
+    EXPECT_FALSE(r.profile->picture.has_value());
+  }
+
+  // Set on A -> B.
+  const std::string p1 = PictureUrl('1');
+  ASSERT_EQ(a.profiles().store().SetPicture(wa, p1), profiles::Error::kNone);
+  a.Pump();
+  ASSERT_TRUE(Settle(devices));
+  EXPECT_EQ(b.profiles().store().Find(wb)->picture, p1);
+  EXPECT_EQ(b.profiles().store().Find(wb)->name, "Work");
+  const size_t record_bytes = server.Records("profiles").at(work_id).payload.size();
+  EXPECT_LT(record_bytes, p1.size() + 400);  // one copy of the picture plus the other fields
+
+  // Replace on B -> A; a rename on A at the same time keeps both (per-field LWW).
+  now += 1000;
+  const std::string p2 = PictureUrl('2', 5000);
+  ASSERT_EQ(b.profiles().store().SetPicture(wb, p2), profiles::Error::kNone);
+  ASSERT_EQ(a.profiles().store().Update(wa, std::string("Job"), std::nullopt, std::nullopt), profiles::Error::kNone);
+  a.Pump();
+  b.Pump();
+  ASSERT_TRUE(Settle(devices));
+  EXPECT_EQ(a.profiles().store().Find(wa)->picture, p2);
+  EXPECT_EQ(b.profiles().store().Find(wb)->picture, p2);
+  EXPECT_EQ(b.profiles().store().Find(wb)->name, "Job");
+
+  // Concurrent replace on both: the later write wins on both devices.
+  now += 1000;
+  ASSERT_EQ(a.profiles().store().SetPicture(wa, PictureUrl('a')), profiles::Error::kNone);
+  a.Pump();
+  now += 1000;
+  ASSERT_EQ(b.profiles().store().SetPicture(wb, PictureUrl('b')), profiles::Error::kNone);
+  b.Pump();
+  ASSERT_TRUE(Settle(devices));
+  EXPECT_EQ(a.profiles().store().Find(wa)->picture, PictureUrl('b'));
+  EXPECT_EQ(b.profiles().store().Find(wb)->picture, PictureUrl('b'));
+
+  // Remove on A -> B (an empty value with a newer stamp).
+  now += 1000;
+  ASSERT_EQ(a.profiles().store().SetPicture(wa, ""), profiles::Error::kNone);
+  a.Pump();
+  ASSERT_TRUE(Settle(devices));
+  EXPECT_TRUE(b.profiles().store().Find(wb)->picture.empty());
+  {
+    pb::PlainRecord r;
+    ASSERT_TRUE(pb::Decode(server.Records("profiles").at(work_id).payload, &r));
+    ASSERT_TRUE(r.profile->picture.has_value());
+    EXPECT_EQ(r.profile->picture->value, "");
+  }
+
+  // Set again on B; a profile created from the account on a third device arrives with its picture.
+  now += 1000;
+  ASSERT_EQ(b.profiles().store().SetPicture(wb, p1), profiles::Error::kNone);
+  b.Pump();
+  ASSERT_TRUE(Settle(devices));
+  ASSERT_EQ(a.profiles().store().Find(wa)->picture, p1);
+  devices.push_back(std::make_unique<Device>(2, &server, &now, 0));
+  devices[2]->StartAll();
+  ASSERT_TRUE(Settle(devices));
+  const profiles::Profile* cw = devices[2]->profiles().store().FindBySyncId(work_id);
+  ASSERT_TRUE(cw);
+  EXPECT_EQ(cw->picture, p1);
+  EXPECT_EQ(cw->name, "Job");
+  const int64_t wc = cw->id;
+
+  // A picture this device would refuse (wrong signature, e.g. from a buggy or hostile client) is not taken and
+  // not echoed back; the local one stays.
+  {
+    const FakeServer::Record cur = server.Records("profiles").at(work_id);
+    pb::PlainRecord r;
+    ASSERT_TRUE(pb::Decode(cur.payload, &r));
+    r.profile->picture = pb::LwwString{"data:image/svg+xml;base64,PHN2Zy8+", r.profile->picture->hlc + 1000000,
+                                       "evil-device", {}};
+    r.hlc = r.profile->picture->hlc;
+    FakeServer::Record out;
+    ASSERT_TRUE(server.Put("profiles", work_id, cur.version, pb::Encode(r), false, &out));
+  }
+  const uint64_t version = server.Records("profiles").at(work_id).version;
+  ASSERT_TRUE(Settle(devices));
+  EXPECT_EQ(a.profiles().store().Find(wa)->picture, p1);
+  EXPECT_EQ(b.profiles().store().Find(wb)->picture, p1);
+  EXPECT_EQ(devices[2]->profiles().store().Find(wc)->picture, p1);
+  EXPECT_EQ(server.Records("profiles").at(work_id).version, version);  // nothing echoed
+}
+
+// Compatibility with clients that do not know the picture field (0.2.5): they keep field 7 as an unknown field
+// and write it back, so their edits never drop the picture; fields newer than this client are kept too.
+TEST(SyncProfiles, PictureSurvivesClientsWithoutTheField) {
+  int64_t now = 1'800'000'000'000;
+  FakeServer server;
+  std::vector<std::unique_ptr<Device>> devices;
+  int64_t wa = 0;
+  const std::string work_id = SetUpTwoDevicesWithWork(server, devices, &now, &wa);
+  Device& a = *devices[0];
+  Device& b = *devices[1];
+  const std::string pic = PictureUrl('p');
+  ASSERT_EQ(a.profiles().store().SetPicture(wa, pic), profiles::Error::kNone);
+  a.Pump();
+  ASSERT_TRUE(Settle(devices));
+
+  // What a 0.2.5 client sees: the picture is an unknown field of SyncProfile (raw tag 7, length, LwwString).
+  const FakeServer::Record cur = server.Records("profiles").at(work_id);
+  pb::PlainRecord seen;
+  ASSERT_TRUE(pb::Decode(cur.payload, &seen));
+  ASSERT_TRUE(seen.profile->picture.has_value());
+  const std::string lww = pb::EncodeLww(*seen.profile->picture);
+  std::string raw7 = "\x3a";  // field 7, wire type 2
+  for (size_t n = lww.size(); ; n >>= 7) {
+    if (n < 0x80) {
+      raw7 += static_cast<char>(n);
+      break;
+    }
+    raw7 += static_cast<char>((n & 0x7f) | 0x80);
+  }
+  raw7 += lww;
+  pb::PlainRecord old = seen;
+  old.profile->picture.reset();
+  old.profile->unknown = raw7;
+  // The old encoder writes the unknown bytes after its known fields: the same bytes the new one writes.
+  EXPECT_EQ(pb::EncodeToString(old), pb::EncodeToString(seen));
+  // Plus a field from a client newer than this one (SyncProfile field 15, a string).
+  const std::string raw15 = std::string("\x7a\x05", 2) + "hello";
+
+  // The old client renames the profile later: its record is the one it decoded, with a newer name and stamp.
+  const uint64_t later = seen.hlc + 1'000'000;
+  old.profile->name = pb::LwwString{"Renamed on 0.2.5", later, "old-device", {}};
+  old.profile->unknown += raw15;
+  old.hlc = later;
+  old.device_id = "old-device";
+  FakeServer::Record out;
+  ASSERT_TRUE(server.Put("profiles", work_id, cur.version, pb::Encode(old), false, &out));
+
+  ASSERT_TRUE(Settle(devices));
+  const profiles::Profile* bw = b.profiles().store().FindBySyncId(work_id);
+  ASSERT_TRUE(bw);
+  EXPECT_EQ(a.profiles().store().Find(wa)->name, "Renamed on 0.2.5");
+  EXPECT_EQ(bw->name, "Renamed on 0.2.5");
+  EXPECT_EQ(a.profiles().store().Find(wa)->picture, pic);
+  EXPECT_EQ(bw->picture, pic);
+
+  // A later picture change here keeps the newer client's field 15 on the server.
+  now += 1000;
+  ASSERT_EQ(b.profiles().store().SetPicture(bw->id, ""), profiles::Error::kNone);
+  b.Pump();
+  ASSERT_TRUE(Settle(devices));
+  pb::PlainRecord after;
+  ASSERT_TRUE(pb::Decode(server.Records("profiles").at(work_id).payload, &after));
+  EXPECT_EQ(after.profile->unknown, raw15);
+  ASSERT_TRUE(after.profile->picture.has_value());
+  EXPECT_EQ(after.profile->picture->value, "");
+  EXPECT_TRUE(a.profiles().store().Find(wa)->picture.empty());
+}
+
 // ------------------------------------------------------------------ simulation (SYNC-049)
 
 struct SimStats {
@@ -894,10 +1106,14 @@ class Simulation {
     profiles::ProfileStore& store = d.profiles().store();
     const int64_t id = store.profiles()[rng_() % store.profiles().size()].id;
     static const std::vector<std::string> colors = {"indigo", "blue", "teal", "green"};
-    if (rng_() % 2) {
+    const uint64_t what = rng_() % 3;
+    if (what == 0) {
       store.Update(id, "Name " + std::to_string(rng_() % 6), std::nullopt, std::nullopt);
-    } else {
+    } else if (what == 1) {
       store.Update(id, std::nullopt, Pick(colors), std::nullopt);
+    } else {
+      const uint64_t pic = rng_() % 3;  // remove, or one of two pictures
+      store.SetPicture(id, pic == 0 ? std::string() : PictureUrl(pic == 1 ? 'x' : 'y', 600));
     }
     d.Pump();
   }
@@ -925,7 +1141,7 @@ void ExpectConverged(World& w, uint64_t seed) {
   auto profile_view = [](Device& d) {
     std::vector<std::string> out;
     for (const profiles::Profile& p : d.profiles().store().profiles()) {
-      if (!p.sync_id.empty()) out.push_back(p.sync_id + ":" + p.color);
+      if (!p.sync_id.empty()) out.push_back(p.sync_id + ":" + p.color + ":" + p.picture);
     }
     return out;
   };

@@ -1,5 +1,5 @@
 // The process-wide list of browser profiles (PRF-001..003, PRF-007): id,
-// name, color, avatar, directory, order, created/last used, plus the few
+// name, color, avatar, picture, directory, order, created/last used, plus the few
 // process-wide settings (startup picker, macOS "keep running without
 // windows", profiles open at the last exit, directories waiting to be
 // deleted).
@@ -39,6 +39,13 @@ inline constexpr size_t kMaxNameChars = 40;
 inline constexpr size_t kMaxNameBytes = 120;
 inline constexpr size_t kMaxAvatarBytes = 32;
 inline constexpr size_t kMaxAvatarCodePoints = 8;
+// Profile pictures (PRF-003): a small square image the UI re-encoded (docs/bridge/profiles.md), kept as a
+// data URL "data:image/(webp|png|jpeg);base64,..." so it can be shown directly and synced as text. At most
+// kMaxPictureBytes of image data (the UI aims for 24 KiB): the data URL (at most 54,639 bytes) fits in one
+// bridge request (64 KiB, VeyraWindow::OnQuery) and a synced profile record stays far below the server's
+// 256 KiB record limit (docs/SYNC_PROTOCOL.md 13).
+inline constexpr size_t kMaxPictureBytes = 40 * 1024;
+inline constexpr size_t kMaxPictureDataUrlBytes = 23 + 4 * ((kMaxPictureBytes + 2) / 3);
 
 // Preset palette (the UI maps ids to colors). The first is the Default's.
 inline constexpr std::string_view kColorIds[] = {
@@ -49,6 +56,7 @@ struct Profile {
   std::string name;
   std::string color;   // One of kColorIds.
   std::string avatar;  // "" (initials) or one emoji.
+  std::string picture;  // "" (none: the avatar shows) or a data URL (IsValidPicture).
   std::string dir;     // Directory name under the CEF root cache path.
   int order = 0;       // Display position (0 = first).
   int64_t created_at_ms = 0;
@@ -68,6 +76,9 @@ std::optional<std::string> NormalizeName(std::string_view name);
 bool IsValidColor(std::string_view color);
 // "" or a single emoji (see docs/bridge/profiles.md).
 bool IsValidAvatar(std::string_view avatar);
+// "" or "data:image/<webp|png|jpeg>;base64,<standard base64 with padding>" whose bytes start with that
+// format's signature and are at most kMaxPictureBytes long.
+bool IsValidPicture(std::string_view picture);
 // ASCII case-insensitive equality (duplicate names).
 bool SameName(std::string_view a, std::string_view b);
 
@@ -87,6 +98,7 @@ enum class Error {
   kDuplicateName,
   kInvalidColor,
   kInvalidAvatar,
+  kInvalidPicture,
   kNotFound,
   kIsDefault,
   kInvalidOrder,
@@ -130,6 +142,8 @@ class ProfileStore {
   Error Update(int64_t id, std::optional<std::string_view> name,
                std::optional<std::string_view> color,
                std::optional<std::string_view> avatar);
+  // Sets (a data URL) or removes ("") the profile's picture. kInvalidPicture if !IsValidPicture.
+  Error SetPicture(int64_t id, std::string_view picture);
   // Removes a profile from the list and records its directory as pending
   // deletion (removed from disk by the caller, see ClearPendingDeletion).
   Error Remove(int64_t id);
@@ -163,7 +177,7 @@ class ProfileStore {
   // Opaque account-wide state of the profiles adapter (stored in meta).
   const std::string& sync_state() const { return sync_state_; }
   void SetSyncState(std::string state);
-  // Called after Create, Update, Remove and Reorder (not Touch, picker or sync calls).
+  // Called after Create, Update, SetPicture, Remove and Reorder (not Touch, picker or sync calls).
   int AddObserver(std::function<void()> observer);
   void RemoveObserver(int id);
 

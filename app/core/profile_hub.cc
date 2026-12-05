@@ -95,6 +95,9 @@ void ReplyStoreError(BridgeCallback callback, profiles::Error error) {
     case Error::kInvalidAvatar:
       ReplyError(callback, 400, "avatar: expected \"\" or one emoji");
       return;
+    case Error::kInvalidPicture:
+      ReplyError(callback, 400, "picture: expected \"\" or a WebP, PNG or JPEG data URL of at most 40 KiB");
+      return;
     case Error::kNotFound:
       ReplyError(callback, 404, "unknown profile");
       return;
@@ -469,6 +472,7 @@ CefRefPtr<CefDictionaryValue> ProfileHub::ToValue(const profiles::Profile& entry
   v->SetString("name", entry.name);
   v->SetString("color", entry.color);
   v->SetString("avatar", entry.avatar);
+  v->SetString("picture", entry.picture);
   v->SetBool("isDefault", entry.is_default());
   auto it = profiles_.find(entry.id);
   v->SetBool("open", it != profiles_.end() && it->second->window_count_ > 0);
@@ -485,6 +489,9 @@ CefRefPtr<CefDictionaryValue> ProfileHub::StateFor(const BrowserProfile* profile
   v->SetString("name", entry->name);
   v->SetString("color", entry->color);
   v->SetString("avatar", entry->avatar);
+  // The picture (a data URL of a few KB) rides along so the footer paints it with the first state, without a
+  // second round trip or a letter-to-picture flash. The sidebar shows it only in normal windows.
+  v->SetString("picture", entry->picture);
   return v;
 }
 
@@ -595,6 +602,24 @@ void ProfileHub::HandleCommand(const std::string& cmd,
     if (color) c = *color;
     if (avatar) a = *avatar;
     const profiles::Error error = store_.Update(*id, n, c, a);
+    if (error != profiles::Error::kNone) {
+      ReplyStoreError(callback, error);
+      return;
+    }
+    CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
+    out->SetDictionary("profile", ToValue(*store_.Find(*id)));
+    ReplyDictionary(callback, out);
+    NotifyChanged();
+  } else if (cmd == "profiles.setPicture") {
+    // PRF-003: a picture the page cropped and re-encoded ("" removes it). Checked by signature and size
+    // (profiles::IsValidPicture); the original file never reaches the browser process.
+    const std::optional<int64_t> id = IntArg(args, "id");
+    if (!id || args->GetType("picture") != VTYPE_STRING) {
+      ReplyError(callback, 400, "expected {id: number, picture: string}");
+      return;
+    }
+    const std::string picture = args->GetString("picture").ToString();
+    const profiles::Error error = store_.SetPicture(*id, picture);
     if (error != profiles::Error::kNone) {
       ReplyStoreError(callback, error);
       return;

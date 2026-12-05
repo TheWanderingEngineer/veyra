@@ -2,6 +2,8 @@
 // Contract: docs/bridge/profiles.md. Replies are untrusted input and are validated here. Colors: the bridge sends
 // palette ids; src/styles/profiles.css maps each id to light/dark values.
 
+import { isPictureUrl } from './picture';
+
 /** The preset palette, in the order the color pickers show it. */
 export const COLORS = ['indigo', 'blue', 'teal', 'green', 'amber', 'orange', 'red', 'pink', 'slate'] as const;
 export type ColorId = (typeof COLORS)[number];
@@ -29,6 +31,8 @@ export interface Profile {
   color: ColorId;
   /** "" (show the initials of `name`) or one emoji. */
   avatar: string;
+  /** "" or the profile picture: a WebP, PNG or JPEG data URL (lib/picture.ts isPictureUrl). */
+  picture: string;
   isDefault: boolean;
   /** The profile has at least one window. */
   open: boolean;
@@ -55,6 +59,7 @@ export function parseProfile(v: unknown): Profile | null {
     name: v.name.slice(0, 120),
     color: colorOf(v.color),
     avatar: typeof v.avatar === 'string' && v.avatar.length <= 32 ? v.avatar : '',
+    picture: isPictureUrl(v.picture) ? v.picture : '',
     isDefault: v.isDefault === true,
     open: v.open === true,
     createdAt: num(v.createdAt),

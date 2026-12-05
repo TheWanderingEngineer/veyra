@@ -47,7 +47,8 @@
     onclick={() => (open ? close(false) : show('first'))}
     onkeydown={onKeydown}
   >
-    <Avatar name={ui.profile.name} color={ui.profile.color} avatar={ui.profile.avatar} />
+    <!-- Private windows show the profile as before pictures existed: its letters or emoji (INC-003). -->
+    <Avatar name={ui.profile.name} color={ui.profile.color} avatar={ui.profile.avatar} picture={ui.private ? '' : ui.profile.picture} />
   </button>
   {#if open && Menu}
     <Menu {button} {focus} onClose={close} />

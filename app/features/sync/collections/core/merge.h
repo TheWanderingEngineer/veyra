@@ -60,7 +60,7 @@ inline constexpr size_t kMaxPasswordHistory = 10;
 pb::PlainRecord MergePassword(const pb::PlainRecord& a, const pb::PlainRecord& b);
 
 // ---------------------------------------------------------------- profiles
-// Deletes are final (tombstone keeps sync_id only); name, color, avatar, order per-field LWW;
+// Deletes are final (tombstone keeps sync_id only); name, color, avatar, order, picture per-field LWW;
 // created_ms is the earliest non-zero one.
 pb::PlainRecord MergeProfile(const pb::PlainRecord& a, const pb::PlainRecord& b);
 
