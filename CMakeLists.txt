@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(veyra VERSION 0.2.5 LANGUAGES C CXX)
+project(veyra VERSION 0.2.6 LANGUAGES C CXX)
 
 set_property(GLOBAL PROPERTY OS_FOLDERS ON)
 

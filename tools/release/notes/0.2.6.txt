@@ -1,0 +1,29 @@
+Changes
+- Live backgrounds for the new tab page: 14 moving scenes (pixel-art cabins and a waterfall village, a cat at a
+  rainy window, a night train, rain on glass, a fireplace, northern lights, snowy pines, mountain fog and more).
+  Pick one under Customize → Live; it downloads once from your Veyra server, then plays muted and only while the
+  new tab page is on screen. "Slow" motion plays it at half speed, "Still" shows a picture. Credits: Settings →
+  About Veyra.
+- The new tab background syncs: the background you choose, with its dim, blur, brightness and text colour, now
+  matches on every device signed in to the same account. Turn it off with "Sync background across devices"
+  (Customize or Settings → New tab page). Your own uploaded picture stays on the device it was added on.
+- Profile pictures: give each profile a picture (Settings → Profiles), crop it in a circle,
+  zoom and move it. It shows in the sidebar and syncs to your other devices.
+- "Sync is paused" card in the sidebar when Veyra can't read its sync keys (the Mac Keychain question was
+  cancelled after an update), with Try again. Before, sync stopped silently, so tabs and tab groups from the Mac
+  never reached the PC.
+- The thin line at the sidebar's right edge no longer breaks next to the New tab row.
+
+Security fixes
+- None.
+
+Known gaps
+- Live backgrounds need your Veyra server (the mini PC) to download; a background already downloaded keeps
+  working without it.
+- Mac: if the sidebar says "Sync is paused", click Try again and choose "Always Allow" when the Keychain asks.
+- Tested by scripts on Windows and the Mac (all 14 backgrounds downloaded from the mini PC and played, profile
+  pictures, the sync card); background sync between two real computers was not tried by hand.
+
+Status changes
+- New tab styles and backgrounds (NTP-003): live backgrounds and background sync built.
+- Profile pictures (PRF-003): built.
