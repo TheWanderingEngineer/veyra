@@ -6,6 +6,7 @@
 :root[data-private]:root {
   --bg: light-dark(#f3ecfa, #1a1020) !important;
   --surface: light-dark(#fcf9ff, #251731) !important;
+  --surface-raised: light-dark(#fefcff, #2c1d3a) !important;
   --surface-hover: light-dark(rgb(58 22 92 / 0.07), rgb(243 232 255 / 0.07)) !important;
   --surface-pressed: light-dark(rgb(58 22 92 / 0.11), rgb(243 232 255 / 0.11)) !important;
   --border: light-dark(rgb(58 22 92 / 0.13), rgb(243 232 255 / 0.11)) !important;
@@ -14,8 +15,8 @@
   --text-secondary: light-dark(#5e4a6e, #b9a6c9) !important;
   --accent: light-dark(#7b2cbf, #d0a2ff) !important;
   --accent-text: light-dark(#ffffff, #1a1020) !important;
-  --tab-active: light-dark(#e6d5f7, #3a2350) !important;
-  --tab-active-hover: light-dark(#dcc6f2, #432a5c) !important;
+  --tab-active: light-dark(#fefcff, #3a2350) !important; /* a sheet, like the normal window's (design v2) */
+  --tab-active-hover: light-dark(#ffffff, #432a5c) !important;
   --focus-ring: light-dark(#9d4edd, #c084fc) !important;
   --fold-front: light-dark(#7b2cbf, #d0a2ff) !important;
   --fold-back: light-dark(#b07ce0, #8f5bd0) !important;

@@ -114,7 +114,7 @@
 </script>
 
 <Modal title="{verb} {what} to…" {onclose} onsubmit={save} wide>
-  <label class="search">
+  <label class="search field">
     <VIcon name="search" />
     <input type="search" bind:value={query} oninput={onSearch} placeholder="Find a folder" aria-label="Find a folder" autocomplete="off" />
   </label>
@@ -176,27 +176,29 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    height: 36px;
-    padding: 0 var(--space-3);
-    border-radius: var(--radius-md);
-    background: var(--surface-hover);
     color: var(--text-secondary);
   }
   .search input {
     flex: 1;
+    min-width: 0;
     border: 0;
     outline: none;
     background: transparent;
     color: var(--text-primary);
   }
+  .search input::placeholder {
+    color: var(--text-secondary);
+  }
   .tree {
     height: min(320px, 50vh);
     margin: 0;
     padding: var(--space-1);
-    border: var(--border-w) solid var(--border);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    box-shadow: inset 0 0 0 var(--border-w) var(--border);
     list-style: none;
     overflow-y: auto;
+    scrollbar-width: thin;
   }
   li {
     display: flex;
@@ -204,15 +206,23 @@
     gap: var(--space-2);
     height: 32px;
     padding: 0 var(--space-2);
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-md);
     color: var(--text-primary);
     cursor: default;
+    transition: background-color var(--motion-micro) var(--ease-out);
   }
   li:hover {
     background: var(--surface-hover);
+    transition-duration: var(--motion-instant);
+  }
+  li > :global(.vi) {
+    color: var(--text-secondary);
   }
   li.sel {
-    background: var(--tab-active);
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 45%, transparent);
+  }
+  li.sel > :global(.vi) {
     color: var(--accent);
   }
   li:focus-visible {

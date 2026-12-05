@@ -354,12 +354,14 @@
   }
   .row:hover {
     background: var(--surface-hover);
+    transition-duration: var(--motion-instant);
   }
   .row:active:not(:has(button:active)) {
     background: var(--surface-pressed);
   }
   .row:focus-visible {
-    outline-offset: -2px;
+    outline: none;
+    box-shadow: inset 0 0 0 var(--focus-w) var(--focus-ring);
   }
   .head {
     gap: 6px;
@@ -383,7 +385,7 @@
   }
   .chev {
     color: var(--text-secondary);
-    transition: transform var(--motion-micro, 120ms) var(--ease-standard, ease);
+    transition: transform var(--motion-standard) var(--ease-spring);
   }
   .chev.open {
     transform: rotate(90deg);
@@ -466,42 +468,60 @@
   }
   .showmore {
     padding-left: calc(var(--space-2) + var(--icon-size) + var(--space-2));
-    color: var(--accent);
+    color: var(--text-secondary);
     font-size: var(--text-sm);
   }
+  .showmore:hover {
+    color: var(--text-primary);
+  }
 
+  /* The device's menu: a raised sheet like the tab menu, growing from the pointer. */
   .menu {
     position: fixed;
     z-index: 10;
-    width: min(224px, calc(100vw - 8px));
+    width: min(232px, calc(100vw - 8px));
     padding: var(--space-1);
-    border: var(--border-w) solid var(--border-strong);
+    border: var(--border-w) solid var(--border);
     border-radius: var(--radius-lg);
-    background: var(--surface);
-    box-shadow: 0 8px 24px rgb(19 18 26 / 0.18);
+    background: var(--surface-raised);
+    box-shadow: var(--rim), var(--shadow-popover);
+    transform-origin: 0 0;
+  }
+  .menu:focus-visible {
+    outline: none;
   }
   button[role='menuitem'] {
     display: flex;
     align-items: center;
     width: 100%;
     min-height: 30px;
-    padding: 5px var(--space-3);
+    padding: 5px 10px;
     line-height: 1.3;
     border-radius: var(--radius-md);
     color: var(--text-primary);
     text-align: left;
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      scale var(--motion-standard) var(--ease-spring);
   }
   button[role='menuitem']:hover,
   button[role='menuitem']:focus-visible {
     background: var(--surface-hover);
+    transition-duration: var(--motion-instant), var(--motion-standard);
+  }
+  button[role='menuitem']:active {
+    background: var(--surface-pressed);
+    scale: 0.985;
   }
   button[role='menuitem']:focus-visible {
-    outline-offset: -2px;
+    outline: none;
+    box-shadow: inset 0 0 0 var(--focus-w) var(--focus-ring);
   }
   hr {
-    margin: var(--space-1) var(--space-2);
+    height: 1px;
+    margin: var(--space-1) 10px;
     border: 0;
-    border-top: var(--border-w) solid var(--border);
+    background: var(--border);
   }
   @media (forced-colors: active) {
     .gdot {

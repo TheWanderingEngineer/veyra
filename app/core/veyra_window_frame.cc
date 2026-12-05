@@ -53,32 +53,41 @@ constexpr char kTitleFont[] = "Segoe UI Variable Text, Segoe UI, system-ui, 12px
 constexpr uint32_t kCloseRed = 0xFFC42B1C;
 constexpr uint32_t kWhite = 0xFFFFFFFF;
 
-// Before the sidebar reports its computed colors: the token values of
-// ui/src/styles/tokens.css (--bg, --text-primary) and private.css.
-constexpr uint32_t kLightBg = 0xFFF7F7FA, kLightText = 0xFF13121A;
-constexpr uint32_t kDarkBg = 0xFF13121A, kDarkText = 0xFFF7F7FA;
+// Before the sidebar reports its computed colors (frame.colors): the token
+// values of ui/src/styles/tokens.css (--bg, --text-primary) and private.css.
+// Every value here and in kFinishBgs is what the sidebar reports, measured
+// with tools/design/chrome_colors.mjs; measure again after changing those
+// tokens or a finish (a mismatch is a flash of the old color at startup, and
+// window_selftest.cc compares the same values).
+constexpr uint32_t kLightBg = 0xFFF4F4F8, kLightText = 0xFF14131B;
+constexpr uint32_t kDarkBg = 0xFF111016, kDarkText = 0xFFF1F1F6;
 constexpr uint32_t kPrivateLightBg = 0xFFF3ECFA, kPrivateLightText = 0xFF1F1029;
 constexpr uint32_t kPrivateDarkBg = 0xFF1A1020, kPrivateDarkText = 0xFFF6EFFF;
 // The finish (THM-013) with its default parameters: the top of the
 // sidebar's background, --fx-bg-top in ui/public/finish.css, mixed with the
 // mean of its grain like lib/panel.ts does (the text colors stay the
-// theme's). Light and dark; private windows keep the private tint (Glossy:
-// its lighter top).
+// theme's). Light and dark, in a normal and in a private window (the private
+// tint goes through the finish like the theme's --bg does).
 struct FinishBg {
   const char* name;
-  uint32_t light, dark;
+  uint32_t light, dark, private_light, private_dark;
 };
 constexpr FinishBg kFinishBgs[] = {
-    {"matte", 0xFFF1F1F6, 0xFF17161F},   {"glossy", 0xFFFDFDFE, 0xFF212030},
-    {"frosted", 0xFFF4F4F6, 0xFF1A1A22}, {"satin", 0xFFFAF7FB, 0xFF1D1B25},
-    {"paper", 0xFFEAE6DE, 0xFF232022},   {"aurora", 0xFFF5F6FA, 0xFF0E0E16},
+    {"matte", 0xFFEEEEF4, 0xFF15141B, 0xFFEEE6F6, 0xFF1F1424},
+    {"glossy", 0xFFFCFCFD, 0xFF1F1E2C, 0xFFFCFAFE, 0xFF2C1E36},
+    {"frosted", 0xFFF2F2F5, 0xFF1A191F, 0xFFF1EDF6, 0xFF1F1926},
+    {"satin", 0xFFF8F5FA, 0xFF1B1922, 0xFFF7F0FB, 0xFF23192A},
+    {"paper", 0xFFE9E5DC, 0xFF221F1F, 0xFFE8E0DE, 0xFF272025},
+    {"aurora", 0xFFF3F3F9, 0xFF0D0D14, 0xFFF2EDFA, 0xFF130D1A},
 };
-constexpr uint32_t kGlossyPrivateLightBg = 0xFFFCFAFE, kGlossyPrivateDarkBg = 0xFF291C33;
 
-uint32_t FinishBgFor(const std::string& finish, bool dark) {
+uint32_t FinishBgFor(const std::string& finish, bool dark, bool is_private) {
   for (const FinishBg& f : kFinishBgs) {
-    if (finish == f.name) return dark ? f.dark : f.light;
+    if (finish != f.name) continue;
+    if (is_private) return dark ? f.private_dark : f.private_light;
+    return dark ? f.dark : f.light;
   }
+  if (is_private) return dark ? kPrivateDarkBg : kPrivateLightBg;
   return dark ? kDarkBg : kLightBg;
 }
 
@@ -269,14 +278,9 @@ void VeyraWindow::BuildChromeLayout() {
   const std::string theme = profile_->prefs().GetString("appearance.theme");
   const bool dark = theme == "dark" || (theme != "light" && platform::SystemPrefersDark());
   const std::string finish = profile_->prefs().GetString("appearance.finish");
-  if (is_private_) {
-    chrome_bg_ = finish == "glossy" ? (dark ? kGlossyPrivateDarkBg : kGlossyPrivateLightBg)
-                                    : (dark ? kPrivateDarkBg : kPrivateLightBg);
-    chrome_text_ = dark ? kPrivateDarkText : kPrivateLightText;
-  } else {
-    chrome_bg_ = FinishBgFor(finish, dark);
-    chrome_text_ = dark ? kDarkText : kLightText;
-  }
+  chrome_bg_ = FinishBgFor(finish, dark, is_private_);
+  chrome_text_ = is_private_ ? (dark ? kPrivateDarkText : kPrivateLightText)
+                             : (dark ? kDarkText : kLightText);
   UpdateChromeColors();
 }
 

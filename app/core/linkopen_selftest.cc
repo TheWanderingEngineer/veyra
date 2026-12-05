@@ -229,6 +229,7 @@ void VeyraWindow::RunLinkOpenTestStep(int step) {
       Check("modifier-click-background-tab", id && id != active_tab_id_ && open_count() == t.tabs_before + 1 &&
                                              active_tab_id_ == t.opener && title_of(t.opener) == opener_title,
             std::to_string(id) + "; opener " + opener_state());
+      Check("modifier-click-tab-below-opener", id && index_of(id) == index_of(t.opener) + 1, opener_state());
       if (id) CloseTab(id);
       prepare();
       click(1, "middle");
@@ -239,6 +240,7 @@ void VeyraWindow::RunLinkOpenTestStep(int step) {
       Check("middle-click-background-tab", id && id != active_tab_id_ && open_count() == t.tabs_before + 1 &&
                                                active_tab_id_ == t.opener,
             std::to_string(id) + "; opener " + opener_state());
+      Check("middle-click-tab-below-opener", id && index_of(id) == index_of(t.opener) + 1, opener_state());
       if (id) CloseTab(id);
       prepare();
       click(2);  // target=_blank
@@ -249,6 +251,7 @@ void VeyraWindow::RunLinkOpenTestStep(int step) {
       Check("target-blank-foreground-tab", id && id == active_tab_id_ && open_count() == t.tabs_before + 1 &&
                                                title_of(t.opener) == opener_title,
             std::to_string(id) + "; opener " + opener_state());
+      Check("target-blank-tab-below-opener", id && index_of(id) == index_of(t.opener) + 1, opener_state());
       if (id) CloseTab(id);
       ActivateTab(t.opener);
       prepare();

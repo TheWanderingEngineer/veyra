@@ -10,6 +10,13 @@
 .amb-on .icon {
   display: none;
 }
+/* The mixer chevron turns over while the mini-player is open. */
+.amb-x svg {
+  transition: rotate var(--motion-standard) var(--ease-spring);
+}
+.amb-x[aria-expanded='true'] svg {
+  rotate: 180deg;
+}
 /* Hidden (the hidden attribute) until playing. */
 .amb-on .amb-eq {
   display: inline-flex;

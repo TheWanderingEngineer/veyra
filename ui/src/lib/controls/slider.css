@@ -26,12 +26,16 @@
   background: #fff;
   box-shadow:
     0 0 0 0.5px rgb(0 0 0 / 0.1),
-    0 1px 3px rgb(0 0 0 / 0.3);
+    0 1px 1px rgb(0 0 0 / 0.14),
+    0 2px 5px rgb(0 0 0 / 0.22);
   appearance: none;
-  transition: transform var(--motion-micro) var(--ease-standard);
+  transition: transform var(--motion-standard) var(--ease-spring);
 }
 .vc-range:hover:not(:disabled)::-webkit-slider-thumb {
   transform: scale(1.1);
+}
+.vc-range:active:not(:disabled)::-webkit-slider-thumb {
+  transform: scale(0.96);
 }
 .vc-range:focus-visible {
   outline: none;

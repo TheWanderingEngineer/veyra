@@ -366,9 +366,17 @@
     border-radius: var(--radius-md);
     background: none;
     cursor: pointer;
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      scale var(--motion-standard) var(--ease-spring);
   }
   .back:hover {
     background: var(--surface-hover);
+    transition-duration: var(--motion-instant), var(--motion-standard);
+  }
+  .back:active {
+    background: var(--surface-pressed);
+    scale: 0.94;
   }
   .icon {
     fill: none;

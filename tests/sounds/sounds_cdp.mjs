@@ -113,8 +113,8 @@ let s = await stats();
 check(!s.playerMade && !s.threadAlive, 'no player, thread or device while off', JSON.stringify(s));
 let r = await page.q('sounds.testCue', { cue: 'download' });
 check(r.played === false && r.reason === 'disabled', 'a cue while off is not played', JSON.stringify(r));
-check(await page.js(`document.querySelectorAll('#sounds-events .ev').length === 10 && document.querySelectorAll('.packs .pack').length === 4`),
-  'ten sounds and four styles are listed');
+check(await page.js(`document.querySelectorAll('#sounds-events .ev').length === 12 && document.querySelectorAll('.packs .pack').length === 5`),
+  'twelve sounds and five styles are listed');
 
 // 2. Screenshots: light and dark, three finishes.
 for (const [theme, finish] of [['light', 'matte'], ['dark', 'matte'], ['light', 'glossy'], ['dark', 'frosted'], ['dark', 'aurora'], ['light', 'paper']]) {
@@ -254,7 +254,7 @@ check(await until(async () => !(await stats()).threadAlive, 4000), 'after a sile
 
 // 14. Reset.
 await page.js(`[...document.querySelectorAll('#sounds-quiet .button')].find((b) => b.textContent.trim() === 'Reset')?.click(); 1`);
-check(await until(async () => (await page.q('sounds.getSettings')).pack === 'soft'), 'Reset restores the defaults');
+check(await until(async () => (await page.q('sounds.getSettings')).pack === 'veyra'), 'Reset restores the defaults');
 await side.js(`document.getElementById('sfx-test-button')?.remove(); 1`);
 
 check(page.exceptions.length === 0 && side.exceptions.length === 0, 'no script errors', [...page.exceptions, ...side.exceptions].join(' | '));

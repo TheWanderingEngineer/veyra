@@ -7,7 +7,7 @@
   import { api, isMock } from './api';
   import { themeFromChange, applyTheme } from '../../lib/theme';
   import StatePanel from '../../components/feedback/StatePanel.svelte';
-  import { SECTIONS, matchIds, resolveHash, searchWords, type SectionProps, type SettingsSection } from './sections';
+  import { NAV_BREAKS, SECTIONS, matchIds, resolveHash, searchWords, type SectionProps, type SettingsSection } from './sections';
   import { prefs } from './prefs.svelte';
   import { say } from './say';
   import type { PrefValue } from './api';
@@ -241,7 +241,7 @@
   <aside class="side">
     <div class="side-top">
       <h1>Settings</h1>
-      <div class="search" role="search">
+      <div class="search field" role="search">
         {@render icon('M11 4.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 0 0 0-13zM15.8 15.8L20 20', 16)}
         <input
           id="settings-search"
@@ -271,7 +271,7 @@
         {#each SECTIONS as s (s.id)}
           {@const current = !searching && active.id === s.id}
           {@const dim = searching && !matched.has(s.id)}
-          <li>
+          <li class:gap={NAV_BREAKS.has(s.id)}>
             <a
               class="item"
               class:current
@@ -283,7 +283,7 @@
               onpointerenter={() => ensure(s)}
               onfocus={() => ensure(s)}
             >
-              {@render icon(s.icon)}
+              {@render icon(s.icon, 16)}
               <span>{s.title}</span>
             </a>
           </li>
@@ -304,7 +304,7 @@
       {#if searching}
         <header class="head results-head">
           <div>
-            <h2>Search results</h2>
+            <h2 class="display">Search results</h2>
             <p class="desc" role="status">
               {results.length === 0 ? '' : `${results.length} ${results.length === 1 ? 'section matches' : 'sections match'} “${query.trim()}”`}
             </p>
@@ -331,7 +331,7 @@
             <header class="head">
               <span class="tile">{@render icon(active.icon, 22)}</span>
               <div>
-                <h2 id="{active.id}-title">{active.title}</h2>
+                <h2 class="display" id="{active.id}-title">{active.title}</h2>
                 <p class="desc">{active.description}</p>
               </div>
             </header>
@@ -344,14 +344,17 @@
 </div>
 
 <style>
+  /* The navigation and the content read as one composition, centered in wide windows. */
   .shell {
-    --nav-w: 264px;
+    --nav-w: 260px;
     display: grid;
     grid-template-columns: var(--nav-w) minmax(0, 1fr);
+    max-width: 1160px;
     min-height: 100vh;
+    margin: 0 auto;
   }
 
-  /* ---------------------------------------------------------------- navigation */
+  /* ---------------------------------------------------------------- navigation: rows like the sidebar's tab rows */
   .side {
     position: sticky;
     top: 0;
@@ -359,54 +362,50 @@
     flex-direction: column;
     height: 100vh;
     overflow-y: auto;
-    border-right: var(--border-w) solid var(--border);
     scrollbar-width: thin;
   }
   .side-top {
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
-    padding: var(--space-6) var(--space-4) var(--space-3);
+    padding: 28px var(--space-4) var(--space-3);
   }
   h1 {
     margin: 0;
-    padding: 0 var(--space-2);
-    font-size: var(--text-4xl);
-    font-weight: var(--weight-semibold);
-    letter-spacing: -0.01em;
+    padding: 0 10px;
+    font-size: var(--text-3xl);
+    line-height: 1.2;
   }
+  /* The kit's .field: a quiet well at rest, a sheet with the focus halo while typing. */
   .search {
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    height: 36px;
-    padding: 0 var(--space-2) 0 var(--space-3);
-    border-radius: var(--radius-lg);
-    background: var(--surface);
-    box-shadow: inset 0 0 0 var(--border-w) var(--border-strong);
+    padding: 0 6px 0 10px;
+    background-color: var(--surface-hover);
     color: var(--text-secondary);
-    transition: box-shadow var(--motion-micro) var(--ease-standard);
+    transition:
+      box-shadow var(--motion-micro) var(--ease-standard),
+      background-color var(--motion-micro) var(--ease-standard);
   }
   .search:focus-within {
-    box-shadow:
-      inset 0 0 0 var(--border-w) var(--accent),
-      0 0 0 3px color-mix(in oklab, var(--focus-ring) 30%, transparent);
+    background-color: var(--surface);
   }
   .search input {
     flex: 1;
     min-width: 0;
     height: 100%;
+    padding: 0;
     border: 0;
     outline: none;
     background: transparent;
     color: var(--text-primary);
   }
+  .search input::placeholder {
+    color: var(--text-secondary);
+  }
   .search input::-webkit-search-cancel-button {
     appearance: none;
-  }
-  .search kbd {
-    min-width: 20px;
-    text-align: center;
   }
   .clear {
     display: grid;
@@ -418,10 +417,14 @@
     background: none;
     color: var(--text-secondary);
     cursor: pointer;
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      color var(--motion-micro) var(--ease-standard);
   }
   .clear:hover {
     background: var(--surface-hover);
     color: var(--text-primary);
+    transition-duration: var(--motion-instant);
   }
 
   nav {
@@ -435,50 +438,69 @@
     padding: 0;
     list-style: none;
   }
-  /* About sits apart at the end. */
-  nav li:last-child {
+  /* Related sections sit together; air, not lines, between the clusters. */
+  nav li.gap {
     margin-top: var(--space-3);
-    padding-top: var(--space-3);
-    border-top: var(--border-w) solid var(--border);
   }
   .item {
     position: relative;
     display: flex;
     align-items: center;
-    gap: var(--space-3);
-    height: 38px;
-    padding: 0 var(--space-3);
-    border-radius: var(--radius-lg);
-    color: var(--text-secondary);
-    font-weight: var(--weight-medium);
+    gap: 10px;
+    height: var(--row-h);
+    padding: 0 10px;
+    border-radius: var(--radius-md);
+    color: var(--text-primary);
     text-decoration: none;
     white-space: nowrap;
+    /* Hover answers at once and lets go slowly; a press squeezes the row a little. */
     transition:
       background-color var(--motion-micro) var(--ease-standard),
-      color var(--motion-micro) var(--ease-standard),
-      opacity var(--motion-standard) var(--ease-standard);
+      opacity var(--motion-standard) var(--ease-standard),
+      scale var(--motion-standard) var(--ease-spring);
+  }
+  .item .icon {
+    color: var(--text-secondary);
+    transition: color var(--motion-micro) var(--ease-standard);
   }
   .item:hover {
     background: var(--surface-hover);
+    transition-duration: var(--motion-instant), var(--motion-standard), var(--motion-standard);
+  }
+  .item:hover .icon,
+  .item.current .icon {
     color: var(--text-primary);
+    transition-duration: var(--motion-instant);
   }
   .item:active {
     background: var(--surface-pressed);
+    scale: 0.985;
   }
+  /* The open section is a sheet lifted off the window, with the accent marker springing in. */
   .item.current {
     background: var(--tab-active);
-    color: var(--accent);
-    font-weight: var(--weight-semibold);
+    box-shadow: var(--rim), var(--shadow-1);
+    font-weight: var(--weight-medium);
   }
-  .item.current::before {
+  .item.current:hover {
+    background: var(--tab-active-hover);
+  }
+  .item::before {
     content: '';
     position: absolute;
-    top: 10px;
-    bottom: 10px;
-    left: 0;
+    inset: 9px auto 9px 0;
     width: 3px;
-    border-radius: 0 3px 3px 0;
+    border-radius: var(--radius-full);
     background: var(--accent);
+    opacity: 0;
+    scale: 1 0.2;
+    transition:
+      opacity var(--motion-micro) var(--ease-standard),
+      scale var(--motion-emphasis) var(--ease-spring);
+  }
+  .item.current::before {
+    opacity: 1;
+    scale: 1;
   }
   .item.dim {
     opacity: 0.45;
@@ -494,38 +516,39 @@
     outline: none;
   }
   .content {
-    max-width: 800px;
+    max-width: 880px;
     margin: 0 auto;
-    padding: var(--space-6) 48px 30vh;
+    padding: 28px 40px 30vh;
   }
   .head {
     display: flex;
     align-items: center;
     gap: var(--space-4);
-    margin: var(--space-3) 0 var(--space-6);
+    margin: 0 0 28px;
   }
   .head h2 {
     margin: 0;
     font-size: var(--text-4xl);
-    font-weight: var(--weight-semibold);
-    letter-spacing: -0.01em;
+    line-height: 1.2;
     outline: none;
   }
   .desc {
-    margin: 2px 0 0;
+    margin: var(--space-1) 0 0;
     color: var(--text-secondary);
   }
   .desc:empty {
     display: none;
   }
+  /* The section's icon on a small raised sheet (concentric with the cards below). */
   .tile {
     display: grid;
     flex: none;
     place-items: center;
-    width: 48px;
-    height: 48px;
-    border-radius: var(--st-radius);
+    width: 44px;
+    height: 44px;
+    border-radius: var(--radius-lg);
     background: var(--tab-active);
+    box-shadow: var(--rim), var(--shadow-1);
     color: var(--accent);
   }
   .tile.small {
@@ -534,12 +557,12 @@
     border-radius: var(--radius-md);
   }
   .page {
-    animation: enter var(--motion-emphasis) var(--ease-standard) both;
+    animation: enter var(--motion-emphasis) var(--ease-out) both;
   }
   @keyframes enter {
     from {
       opacity: 0;
-      transform: translateY(6px);
+      translate: 0 6px;
     }
   }
   /* A group heading right under the section heading sits closer to it. */
@@ -548,9 +571,7 @@
     margin-top: 0;
   }
   .result + .result {
-    margin-top: var(--space-6);
-    padding-top: var(--space-6);
-    border-top: var(--border-w) solid var(--border);
+    margin-top: 40px;
   }
   .result-head {
     display: flex;
@@ -563,6 +584,7 @@
     margin: 0;
     font-size: var(--text-2xl);
     font-weight: var(--weight-semibold);
+    letter-spacing: -0.01em;
   }
   .banner {
     margin-bottom: var(--space-4);
@@ -582,10 +604,9 @@
       z-index: 3;
       height: auto;
       overflow: visible;
-      border-right: 0;
-      border-bottom: var(--border-w) solid var(--border);
-      background: color-mix(in oklab, var(--bg) 88%, transparent);
-      backdrop-filter: blur(12px);
+      box-shadow: inset 0 calc(-1 * var(--border-w)) 0 var(--border);
+      background: color-mix(in oklab, var(--bg) 86%, transparent);
+      backdrop-filter: blur(16px) saturate(1.4);
     }
     .side-top {
       flex-direction: row;
@@ -599,7 +620,6 @@
     }
     .search {
       flex: 1;
-      height: 34px;
     }
     nav {
       padding: 0 0 var(--space-2);
@@ -607,29 +627,26 @@
     nav ul {
       flex-direction: row;
       gap: var(--space-1);
-      padding: 0 var(--space-4);
+      padding: 2px var(--space-4) 6px;
       overflow-x: auto;
       scrollbar-width: none;
     }
-    nav li:last-child {
+    nav li.gap {
       margin: 0;
-      padding: 0;
-      border: 0;
     }
     .item {
-      height: 32px;
       padding: 0 var(--space-3);
       border-radius: var(--radius-full);
       font-size: var(--text-md);
     }
-    .item.current::before {
+    .item::before {
       display: none;
     }
     .content {
       padding: var(--space-4) var(--space-4) 30vh;
     }
     .head {
-      margin: var(--space-2) 0 var(--space-4);
+      margin: var(--space-2) 0 var(--space-5);
     }
     .head h2 {
       font-size: var(--text-3xl);
@@ -638,8 +655,6 @@
       width: 40px;
       height: 40px;
     }
-  }
-  @media (max-width: 760px) {
     :global(.st) {
       --st-sticky: 112px;
     }

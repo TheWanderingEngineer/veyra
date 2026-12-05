@@ -220,15 +220,20 @@
 </ul>
 
 <style>
+  /* Icon chips with concentric corners: the tile's corner is the chip's plus the padding above it (capped, so a
+     round chip keeps a soft tile). Hover: a wash at once and a 2 % lift; press: a small squeeze. */
   .tiles {
     --tile-w: 96px;
     --chip: 48px;
+    --pad: 10px;
+    --gap: var(--space-2);
     --per-row: 6;
+    --chip-r: calc(var(--chip) * 0.27);
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
-    gap: var(--space-2);
-    width: min(100%, calc(var(--per-row) * (var(--tile-w) + var(--space-2))));
+    gap: var(--gap);
+    width: min(100%, calc(var(--per-row) * (var(--tile-w) + var(--gap))));
     margin: 0;
     padding: 0;
     list-style: none;
@@ -236,32 +241,52 @@
   .tiles.compact {
     --tile-w: 76px;
     --chip: 36px;
+    --pad: 8px;
+    --gap: var(--space-1);
     --per-row: 8;
-    gap: var(--space-1);
-    width: min(100%, calc(var(--per-row) * (var(--tile-w) + var(--space-1))));
+  }
+  .shape-square {
+    --chip-r: calc(var(--chip) * 0.14);
+  }
+  .shape-circle {
+    --chip-r: calc(var(--chip) / 2);
   }
   .tile {
     position: relative;
     width: var(--tile-w);
-    border-radius: var(--radius-lg);
-    transition: background-color var(--motion-micro) var(--ease-standard);
+    border-radius: min(calc(var(--chip-r) + var(--pad)), 22px);
+    transition:
+      background-color var(--t),
+      scale var(--s),
+      opacity var(--t);
   }
   .tile:hover,
   .tile:focus-within {
-    background: var(--tile-hover, var(--surface-hover));
+    background-color: var(--tile-hover);
+    transition-duration: var(--motion-instant), var(--motion-standard), var(--motion-micro);
   }
+  .tile:hover:not(:has(.menu)) {
+    scale: 1.02;
+  }
+  .tile:has(.link:active) {
+    scale: 0.97;
+  }
+  /* Drag to reorder: the picked tile sinks back, the place it would land is ringed. */
   .tile.dragging {
     opacity: 0.4;
+    scale: 0.94;
   }
   .tile.drop {
-    box-shadow: inset 0 0 0 2px var(--accent);
+    background-color: var(--tile-hover, var(--accent-soft));
+    box-shadow: inset 0 0 0 1.5px var(--ring, var(--accent));
+    scale: 1.04;
   }
   .link {
     display: grid;
     justify-items: center;
-    gap: var(--space-2);
+    gap: 7px;
     width: 100%;
-    padding: var(--space-3) var(--space-1) var(--space-2);
+    padding: var(--pad) var(--space-1) var(--space-2);
     border: 0;
     border-radius: inherit;
     background: none;
@@ -274,93 +299,90 @@
     place-items: center;
     width: var(--chip);
     height: var(--chip);
-    border-radius: var(--chip-radius, 12px);
-    font-size: calc(var(--chip) * 0.42);
+    border-radius: var(--chip-r);
+    font-size: calc(var(--chip) * 0.4);
     font-weight: var(--weight-semibold);
     line-height: 1;
-    box-shadow: inset 0 0 0 1px var(--border);
+    box-shadow: inset 0 0 0 1px var(--border), 0 1px 2px rgb(19 18 26 / 0.06);
   }
+  /* Add shortcut: an empty slot, quiet until hovered. */
   .chip.add {
-    background: var(--field-bg, var(--surface));
-    color: var(--ink-2, var(--text-secondary));
-    border: 1px dashed var(--field-border, var(--border-strong));
-    box-shadow: none;
+    color: var(--ink-2);
+    box-shadow: inset 0 0 0 1px var(--field-border);
   }
   .name {
     max-width: 100%;
     overflow: hidden;
+    color: var(--ink-2);
     font-size: var(--text-sm);
     white-space: nowrap;
     text-overflow: ellipsis;
+    text-shadow: var(--ink-shadow, none);
+    transition: color var(--t);
+  }
+  .tile:is(:hover, :focus-within) .name {
+    color: inherit;
   }
   .compact .name {
     font-size: var(--text-xs);
-  }
-  .name {
-    text-shadow: var(--ink-shadow, none);
-  }
-  .shape-square {
-    --chip-radius: 4px;
-  }
-  .shape-circle {
-    --chip-radius: 50%;
   }
   /* Labels off: the name stays for screen readers (and in the tooltip), the tile shrinks to its icon. */
   .no-labels .name {
     position: absolute;
     width: 1px;
     height: 1px;
-    overflow: hidden;
     clip-path: inset(50%);
   }
   .no-labels .link {
-    padding-bottom: var(--space-3);
+    padding-bottom: var(--pad);
   }
-  /* 20 px in the tile's corner: it clears the centred icon (96 px tile, 48 px icon; compact 76 / 36). */
+  /* 24 px in the tile's corner: it clears the centred icon (96 px tile, 48 px icon; compact 76 / 36). */
   .more {
     position: absolute;
-    top: 2px;
-    right: 2px;
+    top: 3px;
+    right: 3px;
     display: grid;
     place-items: center;
-    width: 20px;
-    height: 20px;
+    width: 24px;
+    height: 24px;
     padding: 0;
     border: 0;
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-full);
     background: none;
-    color: var(--ink-2, var(--text-secondary));
+    color: var(--ink-2);
     cursor: pointer;
     opacity: 0;
+    transition: opacity var(--t);
   }
-  .tile:hover .more,
-  .tile:focus-within .more,
+  .tile:is(:hover, :focus-within) .more,
   .more.open {
     opacity: 1;
   }
-  .more:hover {
-    background: var(--tile-hover, var(--surface-pressed));
+  .more:hover,
+  .more.open {
+    background: var(--tile-hover);
     color: inherit;
   }
   .menu {
     position: absolute;
     z-index: 5;
-    top: 28px;
-    right: 2px;
-    min-width: 168px;
+    top: 30px;
+    right: 0;
+    min-width: 176px;
     padding: var(--space-1);
-    border: var(--border-w) solid var(--border);
+    border: var(--border-w) solid transparent;
     border-radius: var(--radius-lg);
-    background: var(--surface);
+    background: var(--surface-raised);
     color: var(--text-primary);
-    box-shadow: 0 8px 28px rgb(19 18 26 / 0.18);
+    box-shadow: var(--rim), var(--shadow-popover);
+    transform-origin: 100% 0;
   }
   .menu button {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: 10px;
     width: 100%;
-    height: var(--control-h);
+    height: 30px;
     padding: 0 var(--space-2);
     border: 0;
     border-radius: var(--radius-md);
@@ -370,8 +392,10 @@
     text-align: left;
     cursor: pointer;
   }
-  .menu button:hover:not(:disabled),
-  .menu button:focus-visible {
+  .menu button:not(:disabled) :global(svg) {
+    color: var(--text-secondary);
+  }
+  .menu button:is(:hover, :focus-visible):not(:disabled) {
     background: var(--surface-hover);
   }
   .menu button:focus-visible {

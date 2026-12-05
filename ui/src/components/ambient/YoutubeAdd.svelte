@@ -91,13 +91,21 @@
     min-width: 0;
     height: var(--control-h);
     padding: 0 var(--space-3);
-    border: var(--border-w) solid var(--border-strong);
+    border: 0;
     border-radius: var(--radius-md);
+    outline: none;
     background: var(--surface);
+    box-shadow: inset 0 0 0 var(--border-w) var(--border-strong);
     color: var(--text-primary);
+    transition: box-shadow var(--motion-micro) var(--ease-standard);
+  }
+  input:focus-visible {
+    box-shadow:
+      inset 0 0 0 1.5px var(--focus-ring),
+      0 0 0 3px color-mix(in oklab, var(--focus-ring) 24%, transparent);
   }
   input[aria-invalid='true'] {
-    border-color: var(--warning);
+    box-shadow: inset 0 0 0 1.5px var(--warning);
   }
   .go {
     display: inline-flex;
@@ -113,8 +121,14 @@
     font-weight: var(--weight-medium);
     white-space: nowrap;
   }
+  .go:hover:not(:disabled) {
+    filter: brightness(1.08);
+  }
+  .go:active:not(:disabled) {
+    scale: 0.97;
+  }
   .go:disabled {
-    opacity: 0.5;
+    opacity: 0.45;
   }
   .small input,
   .small .go {
@@ -139,7 +153,7 @@
     border: 2px solid currentColor;
     border-right-color: transparent;
     border-radius: 50%;
-    animation: ya-spin 0.8s linear infinite;
+    animation: ya-spin 0.8s steps(8) infinite; /* Stepped: the sidebar never runs a smooth endless animation. */
   }
   @keyframes ya-spin {
     to {

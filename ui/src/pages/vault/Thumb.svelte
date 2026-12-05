@@ -88,14 +88,12 @@
   .play path {
     fill: currentColor;
   }
+  /* Folders: a quiet tile; the accent stays for the selection. */
   .glyph.folder {
-    color: var(--accent);
+    color: color-mix(in oklab, var(--accent) 60%, var(--text-secondary));
   }
   .s-card.k-folder {
-    background: color-mix(in oklab, var(--accent) 7%, var(--veil));
-  }
-  .s-card.k-folder .glyph {
-    filter: drop-shadow(0 6px 10px color-mix(in oklab, var(--accent) 25%, transparent));
+    background: color-mix(in oklab, var(--accent) 3%, var(--veil));
   }
   .letter {
     display: flex;

@@ -1,5 +1,6 @@
 import { mount } from 'svelte';
 import '../../styles/page.css';
+import '../../styles/kit.css';
 import './vault.css';
 import { initPageTheme } from '../../lib/theme';
 import { isMock } from './api';

@@ -378,7 +378,19 @@
 {/if}
 
 <style>
+  /* The page's ink over the plain window (the ink-* classes below override them over a background), and its two
+     transitions: a state change, and a spring for what moves. */
   .page {
+    --ink: var(--text-primary);
+    --ink-2: var(--text-secondary);
+    --field-bg: var(--surface);
+    --field-border: var(--border);
+    --field-hover: var(--border-strong);
+    --tile-hover: var(--surface-hover);
+    --pill: #0000;
+    --ring: var(--focus-ring);
+    --t: var(--motion-micro) var(--ease-standard);
+    --s: var(--motion-standard) var(--ease-spring);
     position: relative;
     min-height: 100vh;
     color: var(--text-primary);
@@ -393,13 +405,16 @@
   .ink-light {
     --ink: #ffffff;
     --ink-on: #17161f;
-    --ink-2: rgb(255 255 255 / 0.78);
+    --ink-2: rgb(255 255 255 / 0.8);
     --ink-warn: #ffd59a;
     --field-bg: rgb(255 255 255 / 0.14);
-    --field-border: rgb(255 255 255 / 0.22);
-    --field-hover: rgb(255 255 255 / 0.4);
+    --field-border: rgb(255 255 255 / 0.2);
+    --field-hover: rgb(255 255 255 / 0.38);
     --field-focus: rgb(255 255 255 / 0.75);
-    --tile-hover: rgb(255 255 255 / 0.12);
+    --tile-hover: rgb(255 255 255 / 0.13);
+    /* The Customize pill and the focus ring over any dark background or scene. */
+    --pill: rgb(0 0 0 / 0.22);
+    --ring: #a49bff;
     --fold-front: #ffffff;
     --fold-back: rgb(255 255 255 / 0.62);
     color: var(--ink);
@@ -408,13 +423,14 @@
   .ink-adaptive {
     --ink: light-dark(#17161f, #ffffff);
     --ink-on: light-dark(#ffffff, #17161f);
-    --ink-2: light-dark(rgb(23 22 31 / 0.7), rgb(255 255 255 / 0.78));
+    --ink-2: light-dark(rgb(23 22 31 / 0.72), rgb(255 255 255 / 0.8));
     --ink-warn: light-dark(#8a4b00, #ffd59a);
-    --field-bg: light-dark(rgb(255 255 255 / 0.6), rgb(255 255 255 / 0.14));
-    --field-border: light-dark(rgb(23 22 31 / 0.12), rgb(255 255 255 / 0.22));
-    --field-hover: light-dark(rgb(23 22 31 / 0.28), rgb(255 255 255 / 0.4));
+    --field-bg: light-dark(rgb(255 255 255 / 0.62), rgb(255 255 255 / 0.14));
+    --field-border: light-dark(rgb(23 22 31 / 0.1), rgb(255 255 255 / 0.2));
+    --field-hover: light-dark(rgb(23 22 31 / 0.24), rgb(255 255 255 / 0.38));
     --field-focus: light-dark(rgb(23 22 31 / 0.55), rgb(255 255 255 / 0.75));
-    --tile-hover: light-dark(rgb(23 22 31 / 0.07), rgb(255 255 255 / 0.12));
+    --tile-hover: light-dark(rgb(23 22 31 / 0.07), rgb(255 255 255 / 0.13));
+    --pill: light-dark(rgb(255 255 255 / 0.5), rgb(0 0 0 / 0.22));
     color: var(--ink);
   }
   /* Forced dark ink stays dark in the dark theme too. */
@@ -437,14 +453,14 @@
     align-items: center;
     gap: var(--space-6);
     min-height: 100vh;
-    padding: 22vh var(--space-6) 96px;
+    padding: 19vh var(--space-6) 96px;
   }
   .style-minimal {
     justify-content: center;
     padding-top: 0;
   }
   .style-clock {
-    padding-top: 16vh;
+    padding-top: 15vh;
   }
   /* Centered: two flexible spacers around the content (the quote, if shown, sits after the second one). */
   .align-center .stage {
@@ -461,6 +477,8 @@
   .busy .mark {
     filter: drop-shadow(0 2px 14px rgb(0 0 0 / 0.3));
   }
+  /* A quiet pill: no fill over the window; a soft tint under the text over a background, so it reads over any
+     scene. */
   .customize {
     position: fixed;
     z-index: 1;
@@ -468,21 +486,28 @@
     bottom: var(--space-4);
     display: inline-flex;
     align-items: center;
-    gap: var(--space-2);
-    height: var(--control-h);
-    padding: 0 var(--space-3);
+    gap: 6px;
+    height: 30px;
+    padding: 0 var(--space-3) 0 10px;
     border: 0;
     border-radius: var(--radius-full);
-    background: none;
-    color: var(--ink-2, var(--text-secondary));
-    font-size: var(--text-md);
+    background-color: var(--pill);
+    box-shadow: inset 0 0 0 0.5px var(--field-border, transparent);
+    color: var(--ink-2);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
     cursor: pointer;
-    opacity: 0.8;
+    transition:
+      background-color var(--t),
+      color var(--t),
+      scale var(--s);
   }
-  .customize:hover,
-  .customize:focus-visible {
-    background: var(--tile-hover, var(--surface-hover));
-    color: inherit;
-    opacity: 1;
+  .customize:hover {
+    background-color: var(--tile-hover);
+    color: var(--ink);
+    transition-duration: var(--motion-instant);
+  }
+  .customize:active {
+    scale: 0.97;
   }
 </style>

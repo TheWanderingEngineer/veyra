@@ -2,8 +2,9 @@
   // The YouTube sources of the ambient mini-player (AMB-006): one card per saved source (poster, name, what its
   // player does), a press layers it into the mix or takes it out; a layered source gets a volume, mute and solo
   // like a channel of a mixing desk, and its seek bar (YoutubeSeek.svelte) and options (loop, section, start, speed,
-  // fades) unfold below. "Add" takes
-  // a link (YoutubeAdd.svelte). Part of the mini-player's lazy chunk; nothing here is in the startup bundle.
+  // fades) unfold below. "Add" takes a link (YoutubeAdd.svelte). With no source yet the whole section is one quiet
+  // row, "Add from YouTube"; what that does is explained under the field once it is open.
+  // Part of the mini-player's lazy chunk; nothing here is in the startup bundle.
   // Private windows play and mix but cannot add, edit or remove. Contract: docs/bridge/ambient.md.
   import Slider from '../../lib/controls/Slider.svelte';
   import { throttle, type AmbientState, type YtSource } from './model';
@@ -83,18 +84,35 @@
 </script>
 
 <section class="yt" aria-label="YouTube sources">
-  <div class="bar">
-    <span class="cap">From YouTube</span>
-    {#if canEdit}
-      <button type="button" class="add" aria-expanded={adding} onclick={() => ((adding = !adding), (error = ''))}>
-        <svg class="icon" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d={adding ? 'M7 7l10 10M17 7L7 17' : 'M12 5v14M5 12h14'} /></svg>
-        {adding ? 'Close' : 'Add'}
-      </button>
-    {/if}
-  </div>
+  {#if sources.length || adding || !canEdit}
+    <div class="bar">
+      <span class="cap">From YouTube</span>
+      {#if canEdit}
+        <button type="button" class="add" aria-expanded={adding} onclick={() => ((adding = !adding), (error = ''))}>
+          <svg class="icon" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d={adding ? 'M7 7l10 10M17 7L7 17' : 'M12 5v14M5 12h14'} /></svg>
+          {adding ? 'Close' : 'Add'}
+        </button>
+      {/if}
+    </div>
+  {:else}
+    <button
+      type="button"
+      class="add wide"
+      aria-expanded="false"
+      title="Add the sound of a video by its link. It plays in YouTube's own player, hidden."
+      onclick={() => ((adding = true), (error = ''))}
+    >
+      <svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M5.5 6h13a2.5 2.5 0 0 1 2.5 2.5v7a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 15.5v-7A2.5 2.5 0 0 1 5.5 6z" /><path d="M10.5 9.7v4.6l4-2.3z" />
+      </svg>
+      <span>Add from YouTube</span>
+      <svg class="icon plus" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+    </button>
+  {/if}
 
   {#if adding}
     <YoutubeAdd small focus play {call} oncancel={() => (adding = false)} onadded={() => (adding = false)} />
+    {#if !sources.length}<p class="hint">Add the sound of a video by its link. It plays in YouTube's own player, hidden.</p>{/if}
   {/if}
 
   {#if sources.length}
@@ -171,26 +189,24 @@
         </li>
       {/each}
     </ul>
-  {:else if canEdit && !adding}
-    <p class="hint">Add the sound of a video by its link. It plays in YouTube's own player, hidden.</p>
   {/if}
 
   {#if error}<p class="err" role="alert">{error}</p>{/if}
 </section>
 
 <style>
+  /* A section of the mini-player's body (its 12 px rhythm; no rule above). */
   .yt {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-2);
-    padding-top: var(--space-2);
-    border-top: var(--border-w) solid var(--border);
   }
   .bar {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    min-height: 20px;
+    min-height: 24px;
+    margin: -2px 0;
   }
   .cap {
     color: var(--text-secondary);
@@ -207,16 +223,49 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    height: 22px;
-    padding: 0 6px;
+    height: 24px;
+    padding: 0 var(--space-2);
     border-radius: var(--radius-md);
     font-size: var(--text-xs);
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      color var(--motion-micro) var(--ease-standard);
   }
   .add:hover,
   .links button:hover,
   .more:hover {
     background: var(--surface-hover);
     color: var(--text-primary);
+    transition-duration: var(--motion-instant);
+  }
+  .add:active,
+  .links button:active {
+    background: var(--surface-pressed);
+  }
+  .bar .add {
+    margin-right: -6px;
+  }
+  /* No source yet: the section is this one row, a quiet key like the sounds above. */
+  .add.wide {
+    gap: var(--space-2);
+    width: 100%;
+    height: 30px;
+    padding: 0 var(--space-2);
+    background: var(--well, var(--surface-hover));
+    text-align: left;
+  }
+  .add.wide:hover {
+    background: var(--surface-hover);
+  }
+  .add.wide span {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .plus {
+    flex: none;
+    color: var(--text-tertiary);
   }
   ul {
     display: grid;
@@ -228,13 +277,17 @@
   li {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 2px;
-    padding: 4px;
+    gap: var(--space-1);
+    padding: var(--space-1);
     border-radius: var(--radius-md);
     transition: background-color var(--motion-micro) var(--ease-standard);
   }
+  li:hover {
+    background: var(--surface-hover);
+  }
+  /* In the mix: lit like a sound's key (the accent while the player plays, neutral while paused). */
   li.on {
-    background: color-mix(in srgb, var(--accent) 9%, transparent);
+    background: var(--lit-soft, var(--accent-soft));
   }
   .row {
     display: flex;
@@ -258,11 +311,12 @@
     display: grid;
     flex: none;
     place-items: center;
-    width: 46px;
-    height: 26px;
+    width: 48px;
+    height: 27px;
     overflow: hidden;
     border-radius: var(--radius-sm);
     background: var(--surface-pressed);
+    box-shadow: inset 0 0 0 0.5px var(--border-strong);
   }
   .thumb img {
     position: absolute;
@@ -351,8 +405,8 @@
     display: grid;
     flex: none;
     place-items: center;
-    width: 20px;
-    height: 20px;
+    width: 22px;
+    height: 22px;
     border-radius: var(--radius-sm);
     font-size: var(--text-2xs);
     font-weight: var(--weight-semibold);
@@ -391,18 +445,29 @@
     justify-content: space-between;
     gap: var(--space-1);
   }
+  .links .danger {
+    color: var(--danger);
+  }
   .links .danger:hover {
-    color: var(--warning);
+    background: color-mix(in oklab, var(--danger) 10%, transparent);
+    color: var(--danger);
   }
   .hint,
   .err {
     margin: 0;
-    color: var(--text-secondary);
+    color: var(--text-tertiary);
     font-size: var(--text-xs);
     line-height: 1.4;
   }
   .err {
-    color: var(--warning);
+    color: var(--danger);
+  }
+  /* The narrowest sidebar: a smaller poster leaves the name some room. */
+  @container amb (max-width: 200px) {
+    .thumb {
+      width: 34px;
+      height: 20px;
+    }
   }
   @media (prefers-reduced-motion: reduce) {
     .eq i {

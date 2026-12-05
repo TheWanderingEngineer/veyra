@@ -1775,7 +1775,9 @@ bool VeyraWindow::OnBeforePopup(CefRefPtr<CefBrowser> browser,
   if (!url.empty() && !IsVeyraUrl(url)) {
     const bool background =
         target_disposition == CEF_WOD_NEW_BACKGROUND_TAB;
-    NewTab(url, !background);
+    // Below the page that opened it (TAB-010).
+    const Tab* from = FindTabByBrowser(browser);
+    OpenChildTab(from ? from->id : 0, url, !background);
   }
   return true;  // Cancel the native popup.
 }

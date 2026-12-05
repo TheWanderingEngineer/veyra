@@ -72,21 +72,21 @@
       <label>
         Name
         <!-- svelte-ignore a11y_autofocus -->
-        <input value={edit?.title ?? ''} oninput={(e) => (title = e.currentTarget.value)} maxlength="1024" autofocus placeholder={isFolder ? 'New folder' : 'Page name'} />
+        <input class="field" value={edit?.title ?? ''} oninput={(e) => (title = e.currentTarget.value)} maxlength="1024" autofocus placeholder={isFolder ? 'New folder' : 'Page name'} />
       </label>
       {#if !isFolder}
         <label>
           URL
-          <input value={edit?.url ?? ''} oninput={(e) => (url = e.currentTarget.value)} maxlength="8192" required spellcheck="false" placeholder="https://" />
+          <input class="field" value={edit?.url ?? ''} oninput={(e) => (url = e.currentTarget.value)} maxlength="8192" required spellcheck="false" placeholder="https://" />
         </label>
         <label>
           Keyword
-          <input value={initialKeyword} oninput={(e) => (keyword = e.currentTarget.value)} maxlength="32" spellcheck="false" autocomplete="off" placeholder="Optional, e.g. news" />
+          <input class="field" value={initialKeyword} oninput={(e) => (keyword = e.currentTarget.value)} maxlength="32" spellcheck="false" autocomplete="off" placeholder="Optional, e.g. news" />
           <span class="hint">Type it in the address bar to open this bookmark. With %s in the URL, type the keyword and search words.</span>
         </label>
       {/if}
     {:else if s.mode === 'move'}
-      <div class="field">
+      <div class="pick">
         <span id="dlg-folder">Folder</span>
         {#await selectModule then { default: Select }}
           <Select
@@ -102,59 +102,52 @@
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <div class="buttons">
-      <button type="button" onclick={() => dialog.close()}>Cancel</button>
-      <button class="primary">{fields ? 'Save' : s.mode === 'move' ? 'Move' : 'Delete forever'}</button>
+      <button class="button" type="button" onclick={() => dialog.close()}>Cancel</button>
+      <button class="button" class:primary={s.mode !== 'purge'} class:danger={s.mode === 'purge'}>{fields ? 'Save' : s.mode === 'move' ? 'Move' : 'Delete forever'}</button>
     </div>
   </form>
 </dialog>
 
 <style>
+  /* A --shadow-3 sheet (kit.css): title, fields, then the actions with the main one right-most. */
   dialog {
     width: min(440px, calc(100vw - 32px));
-    padding: var(--space-5);
-    border: var(--border-w) solid var(--border-strong);
-    border-radius: var(--radius-lg);
-    background: var(--surface);
-    color: var(--text-primary);
-    box-shadow: 0 12px 40px rgb(0 0 0 / 0.25);
-  }
-  dialog::backdrop {
-    background: rgb(0 0 0 / 0.35);
+    padding: var(--space-6);
+    border: 0;
   }
   form {
     display: grid;
-    gap: var(--space-3);
+    gap: var(--space-4);
   }
   h2 {
-    margin: 0 0 var(--space-1);
+    margin: 0;
     font-size: var(--text-xl);
     font-weight: var(--weight-semibold);
   }
   label,
-  .field {
+  .pick {
     display: grid;
-    gap: var(--space-1);
+    gap: 6px;
     color: var(--text-secondary);
     font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
   }
-  input {
-    height: var(--control-h);
-    padding: 0 var(--space-2);
-    border: var(--border-w) solid var(--border-strong);
-    border-radius: var(--radius-md);
-    background: var(--bg);
-    color: var(--text-primary);
-    font-size: var(--text-md);
+  .field {
+    width: 100%;
+    font-size: var(--text-base);
+    font-weight: var(--weight-regular);
   }
   p {
     margin: 0;
+    color: var(--text-secondary);
   }
   .error {
     color: var(--warning);
     font-size: var(--text-sm);
   }
   .hint {
-    font-size: var(--text-xs);
+    font-weight: var(--weight-regular);
+    line-height: 1.45;
   }
   .buttons {
     display: flex;
@@ -162,22 +155,14 @@
     gap: var(--space-2);
     margin-top: var(--space-2);
   }
-  button {
-    height: var(--control-h);
-    padding: 0 var(--space-4);
-    border: var(--border-w) solid var(--border-strong);
-    border-radius: var(--radius-md);
-    background: transparent;
-  }
-  button:hover {
-    background: var(--surface-hover);
+  /* Kit fix-up: page.css's `button { font: inherit; color: inherit }` outranks kit.css's :where() rules. */
+  .button {
+    font-weight: var(--weight-medium);
   }
   .primary {
-    border-color: transparent;
-    background: var(--accent);
     color: var(--accent-text);
   }
-  .primary:hover {
-    background: color-mix(in oklab, var(--accent) 88%, black);
+  .danger {
+    color: light-dark(#fff, #2a0a07);
   }
 </style>

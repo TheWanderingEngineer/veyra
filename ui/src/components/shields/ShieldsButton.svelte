@@ -113,9 +113,11 @@
     padding: 0 3px;
     border-radius: var(--radius-full);
     background: var(--accent);
+    box-shadow: 0 0 0 2px var(--bg);
     color: var(--accent-text);
     font-size: 9px;
     font-weight: var(--weight-semibold);
+    font-variant-numeric: tabular-nums;
     line-height: 14px;
   }
 </style>

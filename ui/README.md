@@ -63,8 +63,8 @@ dev mock) do not count.
 
 | Page | JS | CSS |
 |---|---|---|
-| Sidebar (`index`, always loaded) | **90 KB** (88 until 2026-11-24: ambient footer control and Matte/Glossy) | **18 KB** |
-| Each internal page | 70 KB | 20 KB |
+| Sidebar (`index`, always loaded) | **96 KB** (94 until design v2, 2026-12-01) | **22 KB** (18 until design v2) |
+| Each internal page | 70 KB (settings 80 KB) | 25 KB (20 until design v2: shared tokens and `styles/kit.css`) |
 
 `npm run build` is two builds: the internal pages, then the sidebar alone (`vite build --mode sidebar`, adding to
 `dist/`). Built together, Rollup put one Svelte runtime chunk under every page holding the union of what all pages

@@ -101,16 +101,18 @@
     right: var(--space-5);
     bottom: var(--space-5);
     width: min(360px, calc(100vw - 32px));
-    border-radius: calc(var(--radius-lg) * 1.5);
-    background-color: var(--glass, var(--surface));
+    border-radius: var(--radius-xl);
+    background-color: var(--glass, var(--surface-raised));
     -webkit-backdrop-filter: var(--glass-blur, none);
     backdrop-filter: var(--glass-blur, none);
     box-shadow:
       var(--edge-highlight, 0 0 #0000),
-      inset 0 0 0 var(--border-w) var(--border-strong),
+      var(--rim),
+      inset 0 0 0 var(--border-w) var(--border),
       var(--shadow-popover);
     overflow: hidden;
-    animation: rise var(--motion-emphasis) var(--ease-standard);
+    transform-origin: 100% 100%;
+    animation: rise var(--motion-emphasis) var(--ease-spring);
   }
   .tray:not(.open) {
     width: auto;
@@ -120,7 +122,8 @@
   @keyframes rise {
     from {
       opacity: 0;
-      transform: translateY(8px);
+      scale: 0.96;
+      translate: 0 8px;
     }
   }
   .head {
@@ -129,14 +132,22 @@
     gap: var(--space-3);
     width: 100%;
     height: 44px;
-    padding: 0 var(--space-3) 0 var(--space-3);
+    padding: 0 var(--space-4) 0 var(--space-3);
     border: 0;
     background: none;
     color: var(--text-primary);
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     font-weight: var(--weight-medium);
     text-align: left;
     cursor: pointer;
+    transition: background-color var(--motion-micro) var(--ease-out);
+  }
+  .head:hover {
+    background: var(--surface-hover);
+    transition-duration: var(--motion-instant);
+  }
+  .head:focus-visible {
+    outline-offset: -2px;
   }
   .sum {
     flex: 1;
@@ -157,13 +168,12 @@
     stroke-linecap: round;
     transform: rotate(-90deg);
     transform-origin: 10px 10px;
-    transition: stroke-dasharray var(--motion-standard) var(--ease-standard);
   }
   .chev {
     display: grid;
     color: var(--text-secondary);
     transform: rotate(-90deg);
-    transition: transform var(--motion-micro) var(--ease-standard);
+    transition: transform var(--motion-standard) var(--ease-spring);
   }
   .chev.up {
     transform: rotate(90deg);
@@ -171,16 +181,21 @@
   ul {
     max-height: 320px;
     margin: 0;
-    padding: 0 var(--space-2) var(--space-2);
+    padding: var(--space-1) var(--space-2) var(--space-2);
     overflow-y: auto;
     list-style: none;
     border-top: var(--border-w) solid var(--border);
+    scrollbar-width: thin;
   }
   li {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
-    padding: var(--space-2) var(--space-1);
+    gap: 10px;
+    padding: var(--space-2) var(--space-1) var(--space-2) var(--space-2);
+    border-radius: var(--radius-md);
+  }
+  li:hover {
+    background: var(--surface-hover);
   }
   .dir {
     color: var(--text-secondary);
@@ -219,7 +234,7 @@
   .bar span {
     display: block;
     height: 100%;
+    border-radius: inherit;
     background: var(--accent);
-    transition: width var(--motion-standard) var(--ease-standard);
   }
 </style>

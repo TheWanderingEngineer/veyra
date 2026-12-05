@@ -39,6 +39,8 @@
 </div>
 
 <style>
+  /* A quiet glyph in a soft disc, the title in the display voice, one secondary line, at most one button in the
+     kit's look (styles/kit.css .button). */
   .state {
     display: flex;
     flex-direction: column;
@@ -56,7 +58,8 @@
     height: 24px;
     padding: var(--space-3);
     border-radius: var(--radius-full);
-    background: var(--skeleton);
+    background: color-mix(in oklab, var(--text-primary) 5%, transparent);
+    box-shadow: inset 0 0 0 var(--border-w) var(--border);
   }
   .glyph {
     fill: none;
@@ -66,17 +69,22 @@
     stroke-linejoin: round;
   }
   .error .glyph {
-    color: var(--warning);
+    background: color-mix(in oklab, var(--danger) 10%, transparent);
+    box-shadow: none;
+    color: var(--danger);
   }
+  /* A ring with a tail, turning in twelve steps (PERF-006: the sidebar never runs a smooth endless animation; a
+     stepped one draws only when the value changes). */
   .spinner {
     width: 20px;
     height: 20px;
     padding: 0;
     margin: 14px;
-    border: 2px solid var(--border-strong);
-    border-top-color: var(--accent);
-    background: none;
-    animation: spin 0.9s linear infinite;
+    border-radius: 50%;
+    background: conic-gradient(from 0deg, transparent 10%, var(--accent));
+    box-shadow: none;
+    mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+    animation: spin 0.9s steps(12) infinite;
   }
   .loading {
     /* Hidden for the first 150 ms: fast loads show nothing at all. */
@@ -90,25 +98,40 @@
   }
   .title {
     color: var(--text-primary);
+    font-size: var(--text-xl);
     font-weight: var(--weight-semibold);
+    font-feature-settings: var(--font-display-features);
+    letter-spacing: -0.02em;
+    line-height: 1.3;
   }
   .text {
     margin-top: var(--space-1);
     font-size: var(--text-md);
+    line-height: 1.45;
   }
   .action {
     height: var(--control-h);
-    padding: 0 var(--space-4);
+    padding: 0 14px;
     border: var(--border-w) solid var(--border-strong);
     border-radius: var(--radius-md);
-    background: var(--surface);
+    background: var(--surface-raised);
+    box-shadow: var(--rim), 0 1px 2px light-dark(rgb(19 18 26 / 0.06), rgb(0 0 0 / 0.25));
     color: var(--text-primary);
     font: inherit;
     font-size: var(--text-md);
+    font-weight: var(--weight-medium);
     cursor: pointer;
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      scale var(--motion-standard) var(--ease-spring);
   }
   .action:hover {
-    background: var(--surface-hover);
+    background-color: color-mix(in oklab, var(--surface-raised), var(--text-primary) 5%);
+    transition-duration: var(--motion-instant), var(--motion-standard);
+  }
+  .action:active {
+    background-color: color-mix(in oklab, var(--surface-raised), var(--text-primary) 9%);
+    scale: 0.97;
   }
 
   /* One row: settings cards, small panels. */
@@ -123,11 +146,13 @@
     height: 16px;
     padding: 0;
     background: none;
+    box-shadow: none;
   }
   .compact .spinner {
-    width: 12px;
-    height: 12px;
+    width: 14px;
+    height: 14px;
     margin: 0 1px;
+    mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
   }
   .compact .words {
     flex: 1;
@@ -135,8 +160,10 @@
   }
   .compact .title {
     color: inherit;
-    font-weight: var(--weight-regular);
     font-size: var(--text-md);
+    font-weight: var(--weight-regular);
+    font-feature-settings: normal;
+    letter-spacing: 0;
   }
   .compact .text {
     margin: 0;
@@ -144,6 +171,7 @@
   .compact .action {
     height: 28px;
     padding: 0 var(--space-3);
+    font-size: var(--text-sm);
   }
 
   @keyframes spin {
@@ -154,6 +182,11 @@
   @keyframes appear {
     from {
       visibility: hidden;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .spinner {
+      animation-duration: 2.4s;
     }
   }
 </style>

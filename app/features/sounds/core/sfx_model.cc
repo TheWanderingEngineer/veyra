@@ -6,35 +6,50 @@ namespace {
 
 // Order = Event values.
 constexpr EventInfo kEvents[kEventCount] = {
-    {Event::kClick, "click", "Click a button", "Buttons and menu items in the sidebar.", Event::kClick, true, true, 45,
-     Priority::kLow, 45, true},
-    {Event::kTabOpen, "tabOpen", "Open a tab", "New tab, a link opened in a new tab, reopened tabs.", Event::kTabOpen,
-     true, true, 75, Priority::kNormal, 70, false},
-    {Event::kTabClose, "tabClose", "Close a tab", "The close button, the middle mouse button or Ctrl+W.",
-     Event::kTabClose, true, true, 75, Priority::kNormal, 70, false},
-    {Event::kTabSwitch, "tabSwitch", "Switch tabs", "Clicking another tab, Ctrl+Tab, tab search.", Event::kTabSwitch,
-     true, true, 55, Priority::kLow, 60, false},
-    {Event::kMenuOpen, "menuOpen", "Open a menu", "Menus, popovers and lists in the sidebar.", Event::kMenuOpen, true,
-     true, 60, Priority::kLow, 60, true},
-    {Event::kMenuClose, "menuClose", "Close a menu", "When a menu or popover goes away.", Event::kMenuClose, true, true,
-     45, Priority::kLow, 60, true},
-    {Event::kPin, "pin", "Pin or unpin a tab", "Unpinning plays the same sound backwards.", Event::kPin, true, true, 75,
-     Priority::kNormal, 120, false},
-    {Event::kUnpin, "unpin", "Unpin a tab", "", Event::kPin, false, true, 75, Priority::kNormal, 120, false},
-    {Event::kBookmark, "bookmark", "Add a bookmark", "The star in the address field, Ctrl+D, the bookmarks manager.",
-     Event::kBookmark, true, true, 85, Priority::kHigh, 200, false},
-    {Event::kDownload, "download", "Download finished", "A file finished downloading.", Event::kDownload, true, true,
-     90, Priority::kHigh, 300, false},
-    {Event::kError, "error", "Something went wrong", "A download failed, or an error notice in the sidebar.",
-     Event::kError, true, true, 80, Priority::kHigh, 250, true},
+    {Event::kClick, "click", "Click a button", "Buttons and menu items in the sidebar.",
+     Event::kClick, true, true, 45, Priority::kLow, 45, true},
+    {Event::kTabOpen, "tabOpen", "Open a tab",
+     "New tab, a link opened in a new tab, reopened tabs.", Event::kTabOpen, true, true, 75,
+     Priority::kNormal, 70, false},
+    {Event::kTabClose, "tabClose", "Close a tab",
+     "The close button, the middle mouse button or Ctrl+W.", Event::kTabClose, true, true, 75,
+     Priority::kNormal, 70, false},
+    {Event::kTabSwitch, "tabSwitch", "Switch tabs", "Clicking another tab, Ctrl+Tab, tab search.",
+     Event::kTabSwitch, true, true, 55, Priority::kLow, 60, false},
+    {Event::kMenuOpen, "menuOpen", "Open a menu", "Menus, popovers and lists in the sidebar.",
+     Event::kMenuOpen, true, true, 60, Priority::kLow, 60, true},
+    {Event::kMenuClose, "menuClose", "Close a menu", "When a menu or popover goes away.",
+     Event::kMenuClose, true, true, 45, Priority::kLow, 60, true},
+    {Event::kPin, "pin", "Pin or unpin a tab", "Unpinning plays the same sound backwards.",
+     Event::kPin, true, true, 75, Priority::kNormal, 120, false},
+    {Event::kUnpin, "unpin", "Unpin a tab", "", Event::kPin, false, true, 75, Priority::kNormal,
+     120, false},
+    {Event::kBookmark, "bookmark", "Add a bookmark",
+     "The star in the address field, Ctrl+D, the bookmarks manager.", Event::kBookmark, true, true,
+     85, Priority::kHigh, 200, false},
+    {Event::kDownload, "download", "Download finished", "A file finished downloading.",
+     Event::kDownload, true, true, 90, Priority::kHigh, 300, false},
+    {Event::kError, "error", "Something went wrong",
+     "A download failed, or an error notice in the sidebar.", Event::kError, true, true, 80,
+     Priority::kHigh, 250, true},
+    {Event::kDrop, "drop", "Drop a tab", "A dragged tab or group lands.", Event::kDrop, true, true,
+     70, Priority::kNormal, 120, true},
+    {Event::kToggle, "toggle", "Flip a switch", "A switch or checkbox in the sidebar.",
+     Event::kToggle, true, true, 45, Priority::kLow, 60, true},
 };
 
 constexpr PackInfo kPacks[kPackCount] = {
-    {Pack::kSoft, "soft", "Soft clicks", "Muted, tactile taps, like a good keyboard. The quietest style."},
+    {Pack::kSoft, "soft", "Soft clicks",
+     "Muted, tactile taps, like a good keyboard. The quietest style."},
     {Pack::kGlass, "glass", "Glass", "Light, clear chimes with a short shimmer."},
     {Pack::kWood, "wood", "Wood", "Warm wooden knocks, like a small marimba."},
     {Pack::kTones, "tones", "Minimal tones", "Pure, rounded tones. Nothing else."},
+    {Pack::kVeyra, "veyra", "Veyra", "Soft felt taps with a warm, quiet body."},
 };
+
+// The order Settings shows them in: the default first.
+constexpr Pack kListedPacks[kPackCount] = {Pack::kVeyra, Pack::kSoft, Pack::kGlass, Pack::kWood,
+                                           Pack::kTones};
 
 float Taper(int v) {
   if (v <= 0) return 0;
@@ -71,6 +86,8 @@ std::optional<Pack> ParsePack(std::string_view id) {
 
 const char* EventId(Event e) { return Info(e).id; }
 const char* PackId(Pack p) { return Info(p).id; }
+
+Pack ListedPack(int i) { return kListedPacks[i >= 0 && i < kPackCount ? i : 0]; }
 
 Settings DefaultSettings() {
   Settings s;

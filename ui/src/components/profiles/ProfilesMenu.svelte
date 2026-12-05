@@ -141,45 +141,63 @@
 </div>
 
 <style>
+  /* A raised sheet like the main menu, opening upwards from the footer and growing from the avatar button. */
   .menu {
     position: absolute;
     z-index: 10;
     bottom: calc(100% + var(--space-1));
     left: var(--space-2);
     right: var(--space-2);
+    max-width: 280px;
     max-height: calc(100vh - 64px);
     overflow-y: auto;
     padding: var(--space-1);
-    border: var(--border-w) solid var(--border-strong);
+    border: var(--border-w) solid var(--border);
     border-radius: var(--radius-lg);
-    background: var(--surface);
-    box-shadow: 0 8px 24px rgb(19 18 26 / 0.18);
+    background: var(--surface-raised);
+    box-shadow: var(--rim), var(--shadow-popover);
+    transform-origin: 104px 100%;
+    --pop-from: 4px;
     --avatar-size: 20px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+  .menu:focus-visible {
+    outline: none;
   }
   .caption {
     display: block;
-    padding: var(--space-1) var(--space-3) 2px;
+    padding: 6px 10px var(--space-1);
     color: var(--text-secondary);
     font-size: var(--text-xs);
-    font-weight: var(--weight-semibold);
+    font-weight: var(--weight-medium);
   }
   button {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: 10px;
     width: 100%;
     height: var(--row-h);
-    padding: 0 var(--space-2);
+    padding: 0 10px 0 6px;
     border-radius: var(--radius-md);
     color: var(--text-primary);
     text-align: left;
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      scale var(--motion-standard) var(--ease-spring);
   }
   button:hover,
   button:focus-visible {
     background: var(--surface-hover);
+    transition-duration: var(--motion-instant), var(--motion-standard);
+  }
+  button:active {
+    background: var(--surface-pressed);
+    scale: 0.985;
   }
   button:focus-visible {
-    outline-offset: -2px;
+    outline: none;
+    box-shadow: inset 0 0 0 var(--focus-w) var(--focus-ring);
   }
   button > .icon {
     width: 20px;
@@ -202,16 +220,17 @@
     height: 6px;
     margin-right: 4px;
     border-radius: 50%;
-    background: var(--text-secondary);
+    background: var(--text-tertiary);
   }
   hr {
-    margin: var(--space-1) var(--space-2);
+    height: 1px;
+    margin: var(--space-1) 10px;
     border: 0;
-    border-top: var(--border-w) solid var(--border);
+    background: var(--border);
   }
   .msg {
-    margin: var(--space-1) var(--space-2);
-    color: var(--warning);
+    margin: var(--space-1) 10px 6px;
+    color: var(--danger);
     font-size: var(--text-xs);
   }
   @media (forced-colors: active) {
@@ -222,5 +241,10 @@
     .dot {
       background: CanvasText;
     }
+  }
+  /* The button that opened this, while it is open (in this lazy chunk, so it costs the startup CSS nothing). */
+  :global(.footer .profile[aria-expanded='true']) {
+    background: var(--surface-pressed);
+    color: var(--text-primary);
   }
 </style>

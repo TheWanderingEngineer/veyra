@@ -458,8 +458,8 @@
   .head {
     display: flex;
     align-items: center;
-    gap: var(--space-1);
-    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+    gap: 2px;
+    padding: var(--space-2) 6px var(--space-2) var(--space-3);
   }
   .column .head {
     padding: 0 0 var(--space-2);
@@ -467,12 +467,17 @@
   }
   h2 {
     margin: 0;
-    font-size: var(--text-md);
+    font-size: var(--text-base);
     font-weight: var(--weight-semibold);
+    letter-spacing: -0.005em;
     white-space: nowrap;
   }
   .column h2 {
     font-size: var(--text-lg);
+  }
+  /* No TTL chip (signed out, unavailable): the buttons still sit at the end. */
+  .head h2 + .ib {
+    margin-left: auto;
   }
   .count {
     color: var(--text-secondary);
@@ -497,7 +502,7 @@
     text-align: left;
   }
   .ttl:hover {
-    color: var(--accent);
+    color: var(--text-primary);
     background: var(--surface-hover);
   }
   .ib {
@@ -514,11 +519,17 @@
     cursor: pointer;
     transition:
       background-color var(--motion-micro) var(--ease-standard),
-      color var(--motion-micro) var(--ease-standard);
+      color var(--motion-micro) var(--ease-standard),
+      scale var(--motion-standard) var(--ease-spring);
   }
   .ib:hover:not(:disabled) {
     background: var(--surface-hover);
     color: var(--text-primary);
+    transition-duration: var(--motion-instant);
+  }
+  .ib:active:not(:disabled) {
+    background: var(--surface-pressed);
+    scale: 0.92;
   }
   .ib:disabled {
     color: var(--text-disabled);
@@ -533,7 +544,7 @@
     margin: 0 var(--space-2) var(--space-2);
     padding: var(--space-2) var(--space-1) var(--space-2) var(--space-3);
     border: 1.5px dashed var(--border-strong);
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-md);
     color: var(--text-secondary);
     transition:
       border-color var(--motion-standard) var(--ease-standard),
@@ -569,7 +580,7 @@
     width: 44px;
     height: 44px;
     border-radius: var(--radius-full);
-    background: color-mix(in oklab, var(--accent) 12%, transparent);
+    background: var(--accent-soft);
     color: var(--accent);
   }
   .title {
@@ -592,6 +603,10 @@
     padding: 0 2px 0 var(--space-3);
     border-radius: var(--radius-md);
     background: var(--surface-hover);
+    box-shadow: inset 0 0 0 var(--border-w) var(--border);
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      box-shadow var(--motion-micro) var(--ease-standard);
   }
   .column .quick,
   .page .quick {
@@ -600,8 +615,8 @@
   .quick:focus-within {
     background: var(--surface);
     box-shadow:
-      inset 0 0 0 var(--border-w) var(--border-strong),
-      0 0 0 var(--focus-w) var(--focus-ring);
+      inset 0 0 0 1.5px var(--focus-ring),
+      0 0 0 3px color-mix(in oklab, var(--focus-ring) 24%, transparent);
   }
   .quick input {
     flex: 1;
@@ -653,6 +668,7 @@
     padding: var(--space-1) var(--space-2);
     border-radius: var(--radius-md);
     cursor: default;
+    transition: background-color var(--motion-micro) var(--ease-standard);
   }
   .page .item,
   .column .item {
@@ -664,6 +680,7 @@
   .item:hover,
   .item:focus-within {
     background: var(--surface-hover);
+    transition-duration: var(--motion-instant);
   }
   .item:focus-visible {
     outline: var(--focus-w) solid var(--focus-ring);
@@ -677,6 +694,7 @@
     height: 40px;
     border-radius: var(--radius-md);
     background: var(--skeleton);
+    box-shadow: inset 0 0 0 var(--border-w) var(--border);
     color: var(--text-secondary);
     overflow: hidden;
   }
@@ -772,17 +790,19 @@
   .page .item:focus-within .tools {
     opacity: 1;
   }
+  /* The toolbar fades into the hovered row: the sheet's color under the hover wash. */
   .popover .item {
-    --bg-row: var(--glass, var(--surface));
+    --bg-row: color-mix(in srgb, var(--glass, var(--surface-raised)) 94.5%, var(--text-primary));
   }
   .busy .tools {
     opacity: 1;
     pointer-events: auto;
   }
 
+  /* Stepped like every endless indicator of the sidebar (PERF-006): it draws only when the value changes. */
   .skel .thumb,
   .sk {
-    animation: pulse 1.4s var(--ease-standard) infinite;
+    animation: pulse 1.4s steps(6) infinite;
   }
   .sk {
     display: block;
@@ -806,7 +826,8 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    padding: var(--space-2) var(--space-3);
+    min-height: 40px;
+    padding: 6px var(--space-3);
     border-top: var(--border-w) solid var(--border);
   }
   .page .foot {
@@ -843,6 +864,9 @@
     font-size: var(--text-sm);
     white-space: nowrap;
     cursor: pointer;
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      scale var(--motion-standard) var(--ease-spring);
   }
   .btn.small {
     height: 26px;
@@ -856,6 +880,17 @@
     border-color: transparent;
     background: var(--accent);
     color: var(--accent-text);
+    font-weight: var(--weight-medium);
+  }
+  .btn.danger {
+    background: var(--danger);
+    color: light-dark(#fff, #2a0a07);
+  }
+  .btn:is(.primary, .danger):hover {
+    filter: brightness(1.08);
+  }
+  .btn:active {
+    scale: 0.97;
   }
   .hero {
     display: flex;

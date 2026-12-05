@@ -32,7 +32,7 @@
 
 <main class:crashed={info.kind === 'crashed'}>
   <div class="icon" aria-hidden="true">
-    <svg viewBox="0 0 24 24" width="40" height="40">
+    <svg viewBox="0 0 24 24" width="28" height="28">
       {#if info.kind === 'offline'}
         <path d="M2 8.8a15 15 0 0 1 4.2-2.6M9.6 5.2A15 15 0 0 1 22 8.8M5 12.9a10 10 0 0 1 5.2-2.6M17.4 11.3a10 10 0 0 1 1.6 1.6M8.5 16.4a5 5 0 0 1 7 0M12 20h.01M3 3l18 18" />
       {:else if info.kind === 'dns'}
@@ -56,14 +56,14 @@
   <p class="hint">{copy.hint}</p>
 
   <div class="actions">
-    <button class="primary" type="button" bind:this={retryButton} onclick={retry} disabled={retrying}>
+    <button class="button primary" type="button" bind:this={retryButton} onclick={retry} disabled={retrying}>
       {retrying ? (info.kind === 'crashed' ? 'Reloading…' : 'Retrying…') : copy.action}
     </button>
   </div>
 
   <details>
     <summary>Details</summary>
-    <dl>
+    <dl class="card">
       {#if info.name || info.code}
         <dt>{info.kind === 'crashed' ? 'Reason' : 'Error code'}</dt>
         <dd class="mono">{info.name || 'Unknown'}{info.code ? ` (${info.code})` : ''}</dd>
@@ -77,23 +77,12 @@
 </main>
 
 <style>
+  /* Calm and clear: a quiet icon on a small sheet, the title in the display voice, one plain explanation, the one
+     primary action, and the technical details folded away. */
   main {
-    max-width: 560px;
+    max-width: 540px;
     margin: 0 auto;
-    padding: 18vh var(--space-6) var(--space-6);
-  }
-  .icon {
-    display: grid;
-    place-items: center;
-    width: 64px;
-    height: 64px;
-    margin-bottom: var(--space-5);
-    border-radius: var(--radius-lg);
-    background: var(--surface-hover);
-    color: var(--text-secondary);
-  }
-  .crashed .icon {
-    color: var(--warning);
+    padding: 20vh var(--space-5) var(--space-6);
   }
   svg {
     fill: none;
@@ -105,79 +94,105 @@
   h1 {
     margin: 0 0 var(--space-3);
     font-size: var(--text-4xl);
-    font-weight: var(--weight-semibold);
     line-height: 1.25;
   }
   p {
-    margin: 0 0 var(--space-3);
-  }
-  .explanation {
-    font-size: var(--text-lg);
-    overflow-wrap: anywhere;
-  }
-  .host {
-    font-weight: var(--weight-semibold);
-  }
-  .hint {
-    color: var(--text-secondary);
-  }
-  .actions {
-    display: flex;
-    gap: var(--space-3);
-    margin: var(--space-5) 0;
-  }
-  .primary {
-    min-width: 96px;
-    height: 36px;
-    padding: 0 var(--space-5);
-    border: 0;
-    border-radius: var(--radius-md);
-    background: var(--accent);
-    color: var(--accent-text);
-    font-weight: var(--weight-medium);
-    cursor: pointer;
-  }
-  .primary:hover:not(:disabled) {
-    background: color-mix(in oklab, var(--accent) 88%, var(--text-primary));
-  }
-  .primary:disabled {
-    opacity: 0.7;
-    cursor: default;
-  }
-  .primary:focus-visible {
-    outline-offset: 2px;
+    margin: 0 0 var(--space-2);
   }
   details {
     color: var(--text-secondary);
     font-size: var(--text-sm);
   }
   summary {
-    width: max-content;
-    padding: var(--space-1) 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 6px 2px 2px;
     border-radius: var(--radius-sm);
+    list-style: none;
+    font-weight: var(--weight-medium);
     cursor: pointer;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  /* A chevron that turns when the details open. */
+  summary::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    margin: 0 3px;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    rotate: -45deg;
+    transition: rotate var(--motion-standard) var(--ease-spring);
+  }
+  summary:hover {
+    color: var(--text-primary);
   }
   dl {
     display: grid;
     grid-template-columns: max-content 1fr;
-    gap: var(--space-1) var(--space-4);
-    margin: var(--space-2) 0 0;
-  }
-  dt {
-    color: var(--text-secondary);
+    gap: var(--space-2) var(--space-4);
+    margin: var(--space-3) 0 0;
+    padding: var(--space-3) var(--space-4);
   }
   dd {
     margin: 0;
     min-width: 0;
     color: var(--text-primary);
   }
-  .mono {
-    font-family: var(--font-mono);
-    font-size: var(--text-sm);
-  }
-  .url {
-    overflow-wrap: anywhere;
-    max-height: 7.5em;
-    overflow: auto;
+  /* Page-only class names, written global to keep the page within its CSS budget (Svelte's scoping hash costs
+     15-23 bytes per selector); none of them is used by a component on this page. */
+  :global {
+    .icon {
+      display: grid;
+      place-items: center;
+      width: 56px;
+      height: 56px;
+      margin-bottom: var(--space-6);
+      border-radius: var(--radius-xl);
+      background: var(--surface);
+      box-shadow: var(--rim), var(--shadow-1);
+      color: var(--text-secondary);
+    }
+    .crashed .icon {
+      color: var(--warning);
+    }
+    .explanation {
+      font-size: var(--text-lg);
+      overflow-wrap: anywhere;
+    }
+    .host {
+      font-weight: var(--weight-semibold);
+    }
+    .hint {
+      color: var(--text-secondary);
+    }
+    .actions {
+      display: flex;
+      gap: var(--space-3);
+      margin: var(--space-6) 0 var(--space-5);
+    }
+    .primary {
+      min-width: 104px;
+      height: 36px;
+      padding: 0 var(--space-5);
+      /* Kit fix-up: page.css's `button { color: inherit }` outranks kit.css's :where() rules. */
+      color: var(--accent-text);
+      font-weight: var(--weight-medium);
+    }
+    [open] > summary::before {
+      rotate: 45deg;
+    }
+    .mono {
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+    }
+    .url {
+      overflow-wrap: anywhere;
+      max-height: 7.5em;
+      overflow: auto;
+    }
   }
 </style>

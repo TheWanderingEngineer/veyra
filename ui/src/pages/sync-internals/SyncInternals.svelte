@@ -189,7 +189,7 @@
       <p class="hint">
         IDs, counters and the log; no synced data, passwords or keys. File name: <span class="mono">{exported.filename}</span>
       </p>
-      <textarea class="mono export" readonly bind:this={exportBox} aria-labelledby="si-export" value={exported.json}></textarea>
+      <textarea class="field mono export" readonly bind:this={exportBox} aria-labelledby="si-export" value={exported.json}></textarea>
       <div class="buttons">
         <button class="button" type="button" onclick={copyExport}>{copied ? 'Copied' : 'Copy'}</button>
         <button class="button" type="button" onclick={saveExport}>Save</button>
@@ -361,13 +361,30 @@
 </main>
 
 <style>
+  /* A diagnostics page: the shared page frame (translucent bar, hairline once content scrolls under it) and kit
+     cards, buttons and fields; tables and the log stay dense. */
   header {
     position: sticky;
     top: 0;
     z-index: 2;
-    background: color-mix(in oklab, var(--bg) 92%, transparent);
-    backdrop-filter: blur(8px);
-    border-bottom: var(--border-w) solid var(--border);
+    background: color-mix(in oklab, var(--bg) 78%, transparent);
+    backdrop-filter: blur(20px);
+  }
+  header::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 0;
+    height: 1px;
+    background: var(--border);
+    opacity: 0;
+    animation: edge linear both;
+    animation-timeline: scroll();
+    animation-range: 0 24px;
+  }
+  @keyframes -global-edge {
+    to {
+      opacity: 1;
+    }
   }
   .bar,
   main {
@@ -375,94 +392,34 @@
     margin: 0 auto;
     padding: 0 var(--space-6);
   }
-  .bar {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: 64px;
-    flex-wrap: wrap;
-  }
   h1 {
     margin: 0;
-    font-size: var(--text-3xl);
-    font-weight: var(--weight-semibold);
+    font-size: var(--text-4xl);
+    line-height: 1.2;
   }
   h2 {
-    margin: 0 0 var(--space-2);
+    margin: 0 0 var(--space-3);
     font-size: var(--text-md);
     font-weight: var(--weight-semibold);
   }
-  .card h2 + * {
-    margin-top: 0;
-  }
-  .card dl + h2 {
-    margin-top: var(--space-4);
-  }
-  .grow {
-    flex: 1;
-  }
   main {
     padding-bottom: var(--space-6);
-  }
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-    gap: 0 var(--space-4);
-  }
-  .card {
-    margin: var(--space-4) 0;
-    padding: var(--space-4);
-    border-radius: var(--radius-lg);
-    background: var(--surface);
-    box-shadow: inset 0 0 0 var(--border-w) var(--border);
-    min-width: 0;
-  }
-  .mono {
-    font-family: var(--font-mono);
-    font-size: var(--text-sm);
-    overflow-wrap: anywhere;
-  }
-  .hint {
-    color: var(--text-secondary);
-  }
-  .warning {
-    color: var(--warning);
-  }
-  .notice {
-    min-height: 1.45em;
-    margin: var(--space-3) 0 0;
-    color: var(--text-secondary);
-  }
-  .notice.error {
-    color: var(--warning);
-  }
-  .facts {
-    display: grid;
-    grid-template-columns: max-content 1fr;
-    gap: var(--space-1) var(--space-4);
-    margin: 0;
-  }
-  .facts dt {
-    color: var(--text-secondary);
-  }
-  .facts dd {
-    margin: 0;
-    min-width: 0;
-  }
-  .scroll {
-    overflow-x: auto;
   }
   table {
     width: 100%;
     border-collapse: collapse;
     font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
   }
   th,
   td {
-    padding: var(--space-1) var(--space-2);
+    padding: 6px var(--space-2);
     text-align: left;
     vertical-align: top;
     border-bottom: var(--border-w) solid var(--border);
+  }
+  tbody tr:last-child td {
+    border-bottom: 0;
   }
   th {
     color: var(--text-secondary);
@@ -482,120 +439,190 @@
   tr.confirm td {
     background: var(--surface-hover);
   }
-  .confirm-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2);
-  }
-  .confirm-row span {
-    flex: 1 1 20em;
-  }
-  .button {
-    height: 32px;
-    padding: 0 var(--space-3);
-    border: var(--border-w) solid var(--border-strong);
-    border-radius: var(--radius-md);
-    background: var(--surface);
-    white-space: nowrap;
-  }
-  .button:hover:not(:disabled) {
-    background: var(--surface-hover);
-  }
-  .button:disabled {
-    color: var(--text-disabled);
-  }
-  .button.small {
-    height: 26px;
-    padding: 0 var(--space-2);
-    font-size: var(--text-sm);
-  }
-  .button.danger {
-    border-color: transparent;
-    background: var(--accent);
-    color: var(--accent-text);
-  }
-  .buttons {
-    display: flex;
-    gap: var(--space-2);
-    margin-top: var(--space-3);
-  }
-  .export {
-    display: block;
-    width: 100%;
-    height: 18em;
-    padding: var(--space-2) var(--space-3);
-    border: var(--border-w) solid var(--border-strong);
-    border-radius: var(--radius-md);
-    background: var(--bg);
-    resize: vertical;
-    white-space: pre;
-  }
-  .filters {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-    margin-bottom: var(--space-3);
-  }
-  .chip {
-    height: 28px;
-    padding: 0 var(--space-3);
-    border: var(--border-w) solid var(--border-strong);
-    border-radius: var(--radius-full);
-    background: var(--surface);
-    font-size: var(--text-sm);
-  }
-  .chip:hover {
-    background: var(--surface-hover);
-  }
-  .chip[aria-pressed='true'] {
-    border-color: transparent;
-    background: var(--accent);
-    color: var(--accent-text);
-  }
-  .log {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    font-size: var(--text-sm);
-    max-height: 32em;
-    overflow: auto;
-  }
-  .log li {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0 var(--space-2);
-    padding: var(--space-1) 0;
-    border-bottom: var(--border-w) solid var(--border);
-  }
-  .when {
-    color: var(--text-secondary);
-  }
-  .kind {
-    font-weight: var(--weight-semibold);
-  }
-  .kind.conflict,
-  .kind.integrity,
-  .kind.error,
-  .kind.rollback {
-    color: var(--warning);
-  }
-  .msg {
-    flex: 1 1 16em;
-    overflow-wrap: anywhere;
-  }
-  .sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+  main :global(.state .spinner) {
+    animation-timing-function: steps(12);
   }
   @media (max-width: 600px) {
     .bar,
     main {
       padding: 0 var(--space-4);
+    }
+  }
+  /* Page-only class names, written global to keep the page within its CSS budget (Svelte's scoping hash costs
+     15-23 bytes per selector); none of them is used by a component on this page. */
+  :global {
+    .bar {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      min-height: 64px;
+      flex-wrap: wrap;
+    }
+    .card h2 + * {
+      margin-top: 0;
+    }
+    .card dl + h2 {
+      margin-top: var(--space-5);
+    }
+    .grow {
+      flex: 1;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 0 var(--space-4);
+    }
+    .card {
+      margin: var(--space-4) 0;
+      padding: var(--space-4) var(--space-5);
+      min-width: 0;
+    }
+    .mono {
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      overflow-wrap: anywhere;
+    }
+    .hint {
+      color: var(--text-secondary);
+    }
+    .warning {
+      color: var(--warning);
+    }
+    .notice {
+      min-height: 1.45em;
+      margin: var(--space-3) 0 0;
+      color: var(--text-secondary);
+      font-size: var(--text-md);
+    }
+    .notice.error {
+      color: var(--warning);
+    }
+    .facts {
+      display: grid;
+      grid-template-columns: max-content 1fr;
+      gap: 6px var(--space-4);
+      margin: 0;
+      font-size: var(--text-md);
+    }
+    .facts dt {
+      color: var(--text-secondary);
+    }
+    .facts dd {
+      margin: 0;
+      min-width: 0;
+    }
+    .scroll {
+      overflow-x: auto;
+    }
+    .confirm-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-2);
+    }
+    .confirm-row span {
+      flex: 1 1 20em;
+    }
+    /* Kit fix-up: page.css's `button { font: inherit; color: inherit }` outranks kit.css's :where() rules. */
+    .button {
+      font-weight: var(--weight-medium);
+    }
+    .button.small {
+      font-size: var(--text-sm);
+    }
+    .button.danger {
+      color: light-dark(#fff, #2a0a07);
+    }
+    .button:disabled {
+      color: var(--text-disabled);
+    }
+    .buttons {
+      display: flex;
+      gap: var(--space-2);
+      margin-top: var(--space-3);
+    }
+    .export {
+      display: block;
+      width: 100%;
+      height: 18em;
+      margin-top: var(--space-3);
+      background: var(--bg);
+      resize: vertical;
+      white-space: pre;
+    }
+    .filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: var(--space-3);
+    }
+    .chip {
+      height: 28px;
+      padding: 0 var(--space-3);
+      border: 0;
+      border-radius: var(--radius-full);
+      background: none;
+      box-shadow: inset 0 0 0 var(--border-w) var(--border-strong);
+      font-size: var(--text-sm);
+      transition: background-color var(--motion-micro) var(--ease-out);
+    }
+    .chip:hover {
+      background: var(--surface-hover);
+      transition-duration: var(--motion-instant);
+    }
+    .chip .mono {
+      color: var(--text-secondary);
+    }
+    .chip[aria-pressed='true'] {
+      background: var(--accent-soft);
+      box-shadow: none;
+      color: var(--accent);
+      font-weight: var(--weight-medium);
+    }
+    .chip[aria-pressed='true'] .mono {
+      color: inherit;
+    }
+    .log {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      font-size: var(--text-sm);
+      max-height: 32em;
+      overflow: auto;
+    }
+    .log li {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0 var(--space-2);
+      padding: 6px 0;
+      border-bottom: var(--border-w) solid var(--border);
+    }
+    .log li:last-child {
+      border-bottom: 0;
+    }
+    .when {
+      color: var(--text-secondary);
+    }
+    .kind {
+      font-weight: var(--weight-semibold);
+    }
+    .kind.conflict,
+    .kind.integrity,
+    .kind.error,
+    .kind.rollback {
+      color: var(--warning);
+    }
+    .msg {
+      flex: 1 1 16em;
+      overflow-wrap: anywhere;
+    }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
     }
   }
 </style>

@@ -30,8 +30,9 @@ bool RegisterContainerClass() {
     wc.lpfnWndProc = ContainerProc;
     wc.hInstance = GetModuleHandleW(nullptr);
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    // Ink (#13121A): visible only before the first tab paints.
-    wc.hbrBackground = CreateSolidBrush(RGB(0x13, 0x12, 0x1A));
+    // The dark theme's --bg (#111016, ui/src/styles/tokens.css): visible only
+    // before the first tab paints.
+    wc.hbrBackground = CreateSolidBrush(RGB(0x11, 0x10, 0x16));
     wc.lpszClassName = kContainerClass;
     return RegisterClassExW(&wc) != 0;
   }();

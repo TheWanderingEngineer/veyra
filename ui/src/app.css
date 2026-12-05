@@ -19,6 +19,7 @@ body {
   color: var(--text-primary);
   font-family: var(--font-ui);
   font-size: var(--text-md);
+  font-weight: var(--weight-regular);
   line-height: 1.35;
   -webkit-font-smoothing: antialiased;
   /* Browser chrome is not selectable text (inputs stay selectable). */
@@ -79,16 +80,44 @@ svg {
   height: var(--icon-button);
   border-radius: var(--radius-md);
   color: var(--text-secondary);
+  /* Hover answers at once and lets go slowly; a press squeezes the button a little (docs/design/REDESIGN.md). */
   transition:
     background-color var(--motion-micro) var(--ease-standard),
-    color var(--motion-micro) var(--ease-standard);
+    color var(--motion-micro) var(--ease-standard),
+    scale var(--motion-standard) var(--ease-spring);
 }
 .icon-button:hover:not(:disabled, [aria-disabled='true']) {
   background: var(--surface-hover);
   color: var(--text-primary);
+  transition-duration: var(--motion-instant), var(--motion-instant), var(--motion-standard);
 }
 .icon-button:active:not(:disabled, [aria-disabled='true']) {
   background: var(--surface-pressed);
+  scale: 0.92;
+  transition-duration: var(--motion-instant);
+}
+
+/* Menus, popovers and dropdowns arrive from the control that opened them: a short fade and a spring from 96 %.
+   Entry only (@starting-style); they leave at once, so the click that closes one is never delayed. A menu that
+   opens upwards (the footer's) sets --pop-from: 4px and its own transform-origin. */
+.menu,
+.pop,
+.omnibox .dropdown {
+  transform-origin: 50% 0;
+  transition:
+    opacity var(--motion-micro) var(--ease-out),
+    scale var(--motion-standard) var(--ease-spring),
+    translate var(--motion-standard) var(--ease-spring);
+  @starting-style {
+    opacity: 0;
+    scale: 0.96;
+    translate: 0 var(--pop-from, -4px);
+  }
+}
+/* The button whose menu or popover is open stays pressed. */
+.icon-button[aria-expanded='true'] {
+  background: var(--surface-pressed);
+  color: var(--text-primary);
 }
 .icon-button:disabled,
 .icon-button[aria-disabled='true'] {

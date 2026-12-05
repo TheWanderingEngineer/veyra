@@ -1,6 +1,6 @@
 // Fragment shaders of the animated new tab backgrounds (GLSL ES 1.00, WebGL 1). Everything is generated from math:
-// no textures, images or downloads. Each scene draws one full-screen triangle at a reduced resolution (the
-// canvas is upscaled by CSS, which suits these soft, out-of-focus looks).
+// no textures, images or downloads. Each scene draws one full-screen triangle, at the display's own resolution
+// where it has fine detail and at a reduced one (upscaled by CSS) where it is soft (SCENES below).
 //
 // Uniforms: R = render size in px, T = scene time in seconds (already scaled by the motion setting), D = 1 in the
 // dark theme, 0 in the light theme (only "flow" uses it). Helpers in PRELUDE: h21/h22 hashes, value noise, fbm,
@@ -16,14 +16,14 @@ vec2 h22(vec2 p){float n=h21(p);return vec2(n,h21(p+n+17.1));}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);vec2 u=f*f*(3.-2.*f);
 return mix(mix(h21(i),h21(i+vec2(1.,0.)),u.x),mix(h21(i+vec2(0.,1.)),h21(i+vec2(1.,1.)),u.x),u.y);}
 float fbm(vec2 p){float s=0.,a=.5;mat2 m=mat2(1.6,1.2,-1.2,1.6);for(int i=0;i<4;i++){s+=a*noise(p);p=m*p;a*=.5;}return s;}
-vec3 dither(vec3 c){return c+(h21(gl_FragCoord.xy)-.5)/200.;}
+vec3 dither(vec3 c){return c+(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)/128.;}
 mat2 rot(float a){float c=cos(a),s=sin(a);return mat2(c,-s,s,c);}
 `;
 
 // Aurora: green-to-violet curtains with vertical rays over a deep polar night, a sprinkle of stars, a dark
 // horizon. Three ribbon layers meander slowly; the rays drift along each ribbon.
 const aurora = `
-float star(vec2 fc){vec2 c=floor(fc/5.);vec2 f=fract(fc/5.)-.5;float h=h21(c);if(h<.93)return 0.;
+float star(vec2 fc){fc*=600./R.y;vec2 c=floor(fc/5.);vec2 f=fract(fc/5.)-.5;float h=h21(c);if(h<.93)return 0.;
 vec2 o=(h22(c+3.)-.5)*.6;float tw=.55+.45*sin(T*(.7+h*2.)+h*60.);return smoothstep(.32,0.,length(f-o))*tw*(h-.93)*14.;}
 void main(){vec2 uv=gl_FragCoord.xy/R;vec2 p=vec2(uv.x*R.x/R.y,uv.y);
 vec3 col=mix(vec3(.016,.05,.085),vec3(.008,.012,.04),smoothstep(0.,1.,uv.y));
@@ -82,7 +82,7 @@ gl_FragColor=vec4(dither(col),1.);}`;
 // Night sky: a slowly turning starfield with a hazy Milky Way and dust lanes, gentle twinkling, a rare shooting
 // star, and a dark line of hills at the bottom.
 const night = `
-float stars(vec2 fc,float s,float th){vec2 c=floor(fc/s);vec2 f=fract(fc/s)-.5;float h=h21(c);if(h<th)return 0.;
+float stars(vec2 fc,float s,float th){fc*=600./R.y;vec2 c=floor(fc/s);vec2 f=fract(fc/s)-.5;float h=h21(c);if(h<th)return 0.;
 vec2 o=(h22(c+9.)-.5)*.55;float tw=.6+.4*sin(T*(.8+h*2.5)+h*80.);float d=length(f-o);
 return (smoothstep(.3,0.,d)+exp(-d*9.)*.25)*tw*(h-th)/(1.-th);}
 void main(){vec2 uv=gl_FragCoord.xy/R;float as=R.x/R.y;
@@ -94,7 +94,7 @@ float haze=band*(.35+.65*fbm(m*3.+4.));
 float dust=smoothstep(.5,.75,fbm(m*6.5+11.))*band;
 col+=mix(vec3(.16,.14,.30),vec3(.30,.22,.26),fbm(m*2.))*haze*.55;
 col-=vec3(.06,.05,.08)*dust;
-col+=vec3(.92,.94,1.)*stars(q+R*.5,3.,.965)*.75;
+col+=vec3(.92,.94,1.)*stars(q+R*.5,3.,.965)*.9;
 col+=vec3(1.,.95,.86)*stars(q+R*.5+50.,7.,.975)*(1.+band);
 float P=13.;float k=floor(T/P);float lt=fract(T/P)*P;vec2 sh=h22(vec2(k,2.));
 if(lt<1.1){vec2 s0=vec2(.25+.6*sh.x,.62+.3*sh.y)*vec2(as,1.);vec2 dir=normalize(vec2(-.8,-.35));
@@ -105,47 +105,59 @@ col=mix(col,vec3(.008,.01,.024),smoothstep(hill+.003,hill-.003,uv.y));
 col+=vec3(.07,.06,.12)*exp(-abs(uv.y-hill)*18.)*.5;
 gl_FragColor=vec4(dither(col),1.);}`;
 
-// Rain on glass: a blurred night street of warm and teal lights behind a misted window; drops on the glass act as
-// little lenses (sharper, inverted view), some slide down leaving a clear trail.
+// Rain on glass (design v2): a night street far out of focus behind a misted window. Water on the glass is a
+// lens: small resting drops that swell and dry, and running drops that fall in fits and starts along a meandering
+// path, wipe a clear trail through the mist and leave beads behind. Each drop shows the street sharp, small and
+// upside down, with a dark rim and a highlight. Drawn at the display's own resolution.
 const rain = `
 vec3 street(vec2 p,float s){float as=R.x/R.y;
-vec3 c=mix(vec3(.07,.08,.11),vec3(.02,.025,.045),smoothstep(0.,1.,p.y));
-c+=vec3(.12,.08,.05)*exp(-p.y*3.);
-for(int i=0;i<20;i++){float fi=float(i);vec2 h=h22(vec2(fi*1.3,4.1));float h3=h21(vec2(fi,9.));
-vec2 cpos=vec2(h.x*(as+.3)-.15,.08+.42*h.y);
-if(h3>.65)cpos.x=mod(cpos.x+T*(.012+.02*h3)*(fi>8.?1.:-1.)+.3,as+.6)-.3;
-float r=.035+.05*h3;float d=length(p-cpos);
-vec3 lc=h3<.33?vec3(1.,.62,.28):h3<.6?vec3(1.,.32,.26):h3<.8?vec3(.30,.78,.86):vec3(1.,.88,.7);
-c+=lc*smoothstep(r+s,r-s,d)*.32*(.8+.2*sin(T*.7+fi));}
+vec3 c=mix(vec3(.032,.042,.072),vec3(.008,.012,.028),smoothstep(-.1,1.,p.y));
+c+=vec3(.20,.11,.06)*exp(-max(p.y,0.)*3.2)*.5;
+for(int i=0;i<26;i++){float fi=float(i);vec2 h=h22(vec2(fi*1.31,4.17));float k=h21(vec2(fi,9.3));
+vec2 q=vec2(h.x*(as+.4)-.2,.15+.52*h.y*h.y);
+if(k>.62)q.x=mod(q.x+T*(.010+.022*k)*(h.y>.5?1.:-1.)+.3,as+.6)-.3;
+float r=(.02+.05*k)*(1.+s*120.);
+vec2 d=p-q;float l=length(d);
+vec3 lc=k<.3?vec3(1.,.60,.26):k<.55?vec3(1.,.30,.24):k<.78?vec3(.28,.80,.88):vec3(1.,.90,.74);
+float disc=smoothstep(r,r*(.82-min(.78,s*70.)),l);
+float e=(.5+.5*h.y)*(.86+.14*sin(T*.9+fi*2.3))*.0034/(r*r+.0014);
+c+=lc*(disc*e+exp(-l*7.)*(.03+s*5.));
+c+=lc*exp(-abs(d.x)/(r*.8))*smoothstep(0.,-.35,d.y)*smoothstep(-.7,-.1,d.y)*smoothstep(.22,.04,p.y)*e*.3;}
 return c;}
+float path(float y,vec2 h){return .006*sin(y*31.+h.y*20.)+.003*sin(y*77.+h.x*9.);}
 void main(){vec2 uv=gl_FragCoord.xy/R;float as=R.x/R.y;vec2 p=vec2(uv.x*as,uv.y);
-float mask=0.,rim=0.,spec=0.,clear=0.;vec2 off=vec2(0.);
-vec2 g=p*18.;vec2 id=floor(g);vec2 f=fract(g)-.5;vec2 h=h22(id);
-float life=fract(T*.04+h.x*7.);
-float r=max(.001,(.10+.22*h.y)*smoothstep(0.,.08,life)*smoothstep(1.,.7,life));
-vec2 dv=f-(h22(id+5.)-.5)*.5;float d=length(dv);
-if(h.y>.6){mask=smoothstep(r,r*.7,d);rim=mask*smoothstep(r*.45,r,d);
-spec=smoothstep(r*.28,0.,length(dv-vec2(-.3,.35)*r))*mask;off=-dv/18.*7.;}
-for(int L=0;L<2;L++){float fl=float(L);float n=9.+fl*5.;float ci=floor(p.x*n);vec2 hh=h22(vec2(ci,fl*7.+3.));
-if(hh.x<.5){float tt=T*(.05+.07*hh.y)+hh.x*13.;
-float y=1.15-1.3*fract(tt+.04*sin(tt*9.4));
-float wob=.004*sin(p.y*40.+hh.y*9.)+.0025*sin(p.y*93.);
-float cx=(ci+.5)/n+(hh.y-.5)*.4/n+wob;
-float rr=.010+.008*hh.y;
-vec2 dd=vec2(p.x-cx,(p.y-y)*.8);float dist=length(dd);
-float m=smoothstep(rr,rr*.65,dist);
-if(m>mask){mask=m;off=-dd*6.;rim=m*smoothstep(rr*.45,rr,dist);
-spec=smoothstep(rr*.3,0.,length(dd-vec2(-.3,.3)*rr))*m;}
-float ab=p.y-y;
-float tr=smoothstep(rr*.7,rr*.25,abs(p.x-cx))*smoothstep(0.,.015,ab)*smoothstep(.3,.02,ab);
+float m=0.,clear=0.;vec2 n=vec2(0.),sn=vec2(9.);
+for(int L=0;L<3;L++){float fl=float(L);float g=fl<.5?8.5:fl<1.5?19.:36.;
+vec2 q=p*g+fl*17.3;vec2 id=floor(q);vec2 f=fract(q)-.5;vec2 h=h22(id+fl*31.);
+float life=fract(T*(.022+.02*h.x)/(3.-fl)+h.y*9.);
+float r=(.07+.13*h.x)*smoothstep(0.,.12,life)*smoothstep(1.,.72,life)*step(fl<.5?.7:.4+fl*.07,h.y);
+vec2 d=f-(h22(id+7.+fl)-.5)*.5;d.y*=1.+.3*h.x;
+float w=smoothstep(r,r*.6,length(d));
+if(w>m){m=w;n=-d/g*9.*w;sn=d/max(r,.001);}}
+for(int L=0;L<3;L++){float fl=float(L);float cols=7.+fl*4.;
+float ci=floor(p.x*cols+fl*.37);vec2 h=h22(vec2(ci,fl*7.+3.));
+if(h.x<.6){float ph=fract(T*(.045+.06*h.y)+h.x*13.);
+float y=1.2-1.45*(ph+.04*sin(ph*37.+h.y*6.)*(1.-ph));
+float bx=(ci+.5-fl*.37)/cols+(h.y-.5)*.3/cols;
+float rr=(.012+.009*h.y)*(1.-.25*fl);
+vec2 d=vec2(p.x-bx-path(y,h),p.y-y);d.y*=d.y>0.?.6:1.;
+float w=smoothstep(rr,rr*.55,length(d));
+if(w>m){m=w;n=-d*11.*w;sn=d/rr;}
+float ab=p.y-y;float tx=p.x-bx-path(p.y,h);
+float tr=smoothstep(rr*.95,rr*.3,abs(tx))*smoothstep(0.,.02,ab)*smoothstep(.6,.04,ab);
 clear=max(clear,tr);
-float bead=smoothstep(.45,.2,length(vec2((p.x-cx)/rr,(fract(ab*45.+hh.y)-.5)*2.2)))*tr*step(.6,h21(vec2(ci,floor(ab*45.+hh.y))));
-if(bead>mask){mask=bead;off=-vec2(p.x-cx,0.)*1.5;rim=bead*.5;spec=0.;}}}
-float blur=mix(.08,.03,max(mask,clear*.5));
-vec3 col=street(p+off*mask,blur)*(1.+.35*mask);
-col=mix(col,col*.85+vec3(.035,.04,.05),(1.-max(mask,clear*.8))*.4);
-col=mix(col,col*.7,rim*.35);
-col+=vec3(.8,.85,.9)*spec*.5;
+float by=floor(p.y*70.+h.y*7.);float bh=h21(vec2(ci+fl*9.,by));
+float cy=(by+.5-h.y*7.)/70.;float br=rr*(.16+.3*bh)*smoothstep(.55,.02,ab)*step(.5,bh)*step(.012,ab);
+vec2 bd=vec2(p.x-bx-path(cy,h)-(bh-.75)*rr,p.y-cy);
+float bw=smoothstep(br,br*.5,length(bd));
+if(bw>m){m=bw;n=-bd*6.*bw;sn=bd/max(br,.0005);}}}
+float fog=(1.-max(m,clear*.9))*(.9+.1*noise(p*170.));
+vec3 col=street(p+n,mix(.0012,.011,fog));
+col=mix(col,col*.74+vec3(.040,.047,.062),fog*.6);
+col*=1.+.6*m;
+col*=1.-.4*m*(1.-m)*4.;
+col+=vec3(.85,.92,1.)*(smoothstep(.34,0.,length(sn-vec2(-.34,.42)))*.8+smoothstep(.55,.95,length(sn))*smoothstep(-.1,-.9,sn.y)*.22)*m;
+col*=1.-.25*smoothstep(.4,1.2,length((uv-.5)*vec2(1.1,1.)));
 gl_FragColor=vec4(dither(col),1.);}`;
 
 // Snowfall: four parallax layers of flakes swaying down a blue winter dusk, a soft warm glow on the horizon and
@@ -283,17 +295,20 @@ float rays=pow(max(0.,sin((p.x+p.y*.35)*7.+T*.12)*.5+.5),6.)*.5+pow(max(0.,sin((
 col+=vec3(.35,.7,.7)*rays*smoothstep(.2,1.,uv.y)*.16;
 gl_FragColor=vec4(dither(col),1.);}`;
 
+// scale: the share of the display's resolution a scene is drawn at. Scenes with fine detail (drops, stars, flakes,
+// sparks, wave edges) are drawn at the display's own resolution; soft, out-of-focus ones look the same at less and
+// stay cheap. fps: 60 where things visibly fall or rise, 30 for slow drifts (runner.ts paces frames to the display).
 export const SCENES: Record<AnimatedBackground, { source: string; scale: number; fps: number; t0: number }> = {
-  aurora: { source: aurora, scale: 0.5, fps: 24, t0: 40 },
-  flow: { source: flow, scale: 0.4, fps: 24, t0: 30 },
-  bokeh: { source: bokeh, scale: 0.5, fps: 24, t0: 20 },
-  night: { source: night, scale: 0.6, fps: 24, t0: 8 },
-  rain: { source: rain, scale: 0.6, fps: 30, t0: 25 },
-  snow: { source: snow, scale: 0.6, fps: 30, t0: 15 },
-  fireflies: { source: fireflies, scale: 0.6, fps: 30, t0: 12 },
-  clouds: { source: clouds, scale: 0.45, fps: 24, t0: 60 },
-  lava: { source: lava, scale: 0.5, fps: 24, t0: 35 },
-  waves: { source: waves, scale: 0.6, fps: 24, t0: 10 },
-  embers: { source: embers, scale: 0.6, fps: 30, t0: 20 },
-  lagoon: { source: lagoon, scale: 0.45, fps: 24, t0: 14 },
+  aurora: { source: aurora, scale: 0.75, fps: 30, t0: 40 },
+  flow: { source: flow, scale: 0.5, fps: 30, t0: 30 },
+  bokeh: { source: bokeh, scale: 0.75, fps: 30, t0: 20 },
+  night: { source: night, scale: 1, fps: 30, t0: 8 },
+  rain: { source: rain, scale: 1, fps: 60, t0: 25 },
+  snow: { source: snow, scale: 1, fps: 60, t0: 15 },
+  fireflies: { source: fireflies, scale: 1, fps: 30, t0: 12 },
+  clouds: { source: clouds, scale: 0.6, fps: 30, t0: 60 },
+  lava: { source: lava, scale: 0.75, fps: 30, t0: 35 },
+  waves: { source: waves, scale: 1, fps: 30, t0: 10 },
+  embers: { source: embers, scale: 1, fps: 60, t0: 20 },
+  lagoon: { source: lagoon, scale: 0.75, fps: 30, t0: 14 },
 };

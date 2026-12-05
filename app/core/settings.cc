@@ -104,8 +104,9 @@ void ConfigureCefSettings(CefSettings& settings,
   settings.log_severity = LOGSEVERITY_WARNING;
   settings.persist_session_cookies = true;
   CefString(&settings.locale) = "en-US";
-  // Ink (#13121A) avoids a white flash behind the dark sidebar before paint.
-  settings.background_color = CefColorSetARGB(255, 0x13, 0x12, 0x1A);
+  // The dark theme's --bg (#111016, ui/src/styles/tokens.css) avoids a white
+  // flash behind the dark sidebar before paint.
+  settings.background_color = CefColorSetARGB(255, 0x11, 0x10, 0x16);
 }
 
 }  // namespace veyra

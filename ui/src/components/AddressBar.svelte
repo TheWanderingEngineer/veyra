@@ -406,11 +406,12 @@
   .field:hover:not(.focused) {
     background: var(--surface-pressed);
   }
+  /* Focused: a sheet with the accent ring and a soft halo. */
   .field.focused {
     background: var(--surface);
     box-shadow:
-      inset 0 0 0 var(--border-w) var(--border-strong),
-      0 0 0 var(--focus-w) var(--focus-ring);
+      inset 0 0 0 1.5px var(--focus-ring),
+      0 0 0 3px color-mix(in oklab, var(--focus-ring) 24%, transparent);
   }
 
   .dropdown {
@@ -421,7 +422,7 @@
     max-height: min(480px, calc(100vh - 120px));
     overflow-y: auto;
     border-radius: var(--radius-lg);
-    background: var(--surface);
+    background: var(--surface-raised);
     box-shadow:
       inset 0 0 0 var(--border-w) var(--border-strong),
       var(--shadow-popover);

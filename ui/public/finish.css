@@ -59,15 +59,23 @@
   --fx-edge: 0 0 #0000;
   --fx-raised-image: none;
   --fx-raised-shadow: 0 0 #0000;
+  /* Pinned tiles: small raised keys (Matte: quiet wells, no ring). */
+  --fx-key-shadow: var(--fx-edge), inset 0 0 0 1px var(--fx-ring), var(--fx-raised-shadow);
+  /* The grain of opaque overlays (like --fx-grain-surface, over the overlay's own color) and the depth of dialogs. */
+  --fx-grain-glass: var(--fx-grain-surface);
+  --fx-dialog-shadow: var(--fx-pop-shadow);
   --fx-active-image: none;
-  --fx-active-shadow: 0 0 #0000;
+  /* The active tab is a sheet lifted off the window (tokens.css: --rim, --shadow-1). */
+  --fx-active-shadow: var(--rim), var(--shadow-1);
   --fx-well-image: none;
   --fx-well-shadow: 0 0 #0000;
-  --fx-glass: var(--fx-surface);
+  --fx-glass: var(--surface-raised);
   --fx-glass-image: none;
   --fx-glass-blur: none;
   --fx-glass-edge: var(--border);
-  --fx-pop-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+  --fx-pop-shadow:
+    0 4px 12px -2px light-dark(rgb(19 18 26 / 0.08), rgb(0 0 0 / 0.35)),
+    0 18px 44px -12px light-dark(rgb(19 18 26 / 0.2), rgb(0 0 0 / 0.6));
   --fx-bar: color-mix(in oklab, var(--fx-bg) 85%, transparent);
   /* 0..1: white specular light and lift on colored surfaces (filled buttons, icon tiles), theme independent. */
   --fx-gloss: 0;
@@ -80,7 +88,8 @@
 }
 
 /* ---------------------------------------------------------------------------------------------- Matte */
-/* Flat and calm: no gradients, no shadows, crisp hairlines, a fine grain like matte paint, an optional tint. */
+/* Quiet precision (docs/design/REDESIGN.md): a flat, calm window with no gradients; what is selected or raised is
+   a sheet lifted by a soft two-part shadow and a hairline ring; a fine grain like matte paint, an optional tint. */
 [data-finish='matte'] {
   --fxp-grain: attr(data-fx-grain type(<number>), 30);
   --fxp-tint: attr(data-fx-tint type(<number>), 15);
@@ -92,11 +101,22 @@
   --fx-surface: color-mix(in oklab, var(--surface), var(--accent) calc(var(--fxp-tint) * 0.04%));
   --fx-ring: color-mix(in oklab, var(--border-strong) calc(20% + var(--fxp-edges) * 0.8%), transparent);
   --fx-side-edge: inset -1px 0 0 var(--fx-ring);
+  --fx-glass: color-mix(in oklab, var(--surface-raised), var(--accent) calc(var(--fxp-tint) * 0.04%));
   --fx-glass-edge: var(--fx-ring);
-  --fx-pop-shadow:
-    0 0 0 1px var(--fx-ring),
-    0 6px 18px -8px light-dark(rgb(19 18 26 / 0.16), rgb(0 0 0 / 0.55));
-  --fx-bar: var(--fx-bg);
+  --fx-edge: var(--rim);
+  --fx-surface-shadow: 0 1px 2px light-dark(rgb(19 18 26 / 0.04), rgb(0 0 0 / 0.2));
+  --fx-raised-shadow: 0 1px 2px light-dark(rgb(19 18 26 / 0.06), rgb(0 0 0 / 0.25));
+  --fx-key-shadow: 0 0 #0000;
+  --fx-grain-glass:
+    linear-gradient(
+      color-mix(in srgb, var(--fx-glass) calc(100% - var(--fx-grain) * 100%), transparent),
+      color-mix(in srgb, var(--fx-glass) calc(100% - var(--fx-grain) * 100%), transparent)
+    ),
+    var(--fx-noise);
+  --fx-dialog-shadow:
+    0 8px 24px -6px light-dark(rgb(19 18 26 / 0.12), rgb(0 0 0 / 0.4)),
+    0 36px 90px -24px light-dark(rgb(19 18 26 / 0.3), rgb(0 0 0 / 0.7));
+  --fx-bar: color-mix(in oklab, var(--fx-bg) 82%, transparent);
   --fx-grain-surface:
     linear-gradient(
       color-mix(in srgb, var(--fx-surface) calc(100% - var(--fx-grain) * 100%), transparent),
@@ -527,9 +547,10 @@
 /* ==================================================================================================== components */
 /* The public finish tokens (documented in src/styles/tokens.css) and the radius scale. */
 :root[data-finish] {
-  --radius-sm: calc(4px * var(--fx-r));
-  --radius-md: calc(6px * var(--fx-r));
-  --radius-lg: calc(8px * var(--fx-r));
+  --radius-sm: calc(5px * var(--fx-r));
+  --radius-md: calc(7px * var(--fx-r));
+  --radius-lg: calc(10px * var(--fx-r));
+  --radius-xl: calc(14px * var(--fx-r));
   --sheen: var(--fx-raised-image);
   --edge-highlight: var(--fx-edge);
   --glass: var(--fx-glass);
@@ -621,10 +642,7 @@
   /* Pinned tiles: small raised keys. */
   :root[data-finish] .tab.tile:not(.active) {
     background-image: var(--fx-raised-image);
-    box-shadow:
-      var(--fx-edge),
-      inset 0 0 0 1px var(--fx-ring),
-      var(--fx-raised-shadow);
+    box-shadow: var(--fx-key-shadow);
   }
   /* Address field: a recessed well (its focused state keeps its own ring). */
   :root[data-finish] .omnibox .field:not(.focused) {
@@ -643,7 +661,7 @@
   :root[data-finish] :is(.menu, .pop, .editor[role='dialog'], .omnibox .dropdown, dialog[open]) {
     border-color: var(--fx-glass-edge);
     background-color: var(--fx-glass);
-    background-image: var(--fx-glass-image), var(--fx-grain-surface);
+    background-image: var(--fx-glass-image), var(--fx-grain-glass);
     -webkit-backdrop-filter: var(--fx-glass-blur);
     backdrop-filter: var(--fx-glass-blur);
     box-shadow:
@@ -656,6 +674,12 @@
       var(--fx-edge),
       inset 0 0 0 1px var(--fx-glass-edge),
       var(--fx-pop-shadow);
+  }
+  :root[data-finish] dialog[open] {
+    box-shadow:
+      var(--fx-edge),
+      inset 0 0 0 1px var(--fx-glass-edge),
+      var(--fx-dialog-shadow);
   }
   /* Toasts are inverted (opaque, for contrast): light only. */
   :root[data-finish] .toast {
@@ -686,7 +710,7 @@
       var(--fx-surface-shadow);
   }
   /* Buttons: neutral ones like raised controls, filled ones get light from above. */
-  :root[data-finish] .button:not(.primary, .danger, :disabled, :focus-visible) {
+  :root[data-finish] .button:not(.primary, .danger, .ghost, :disabled, :focus-visible) {
     background-image: var(--fx-raised-image);
     box-shadow:
       var(--fx-edge),

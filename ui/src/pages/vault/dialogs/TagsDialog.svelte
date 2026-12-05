@@ -81,7 +81,7 @@
 </script>
 
 <Modal title={items.length === 1 ? `Tags of “${items[0]!.name}”` : `Tags of ${items.length} items`} {onclose} onsubmit={save}>
-  <div class="box" role="group" aria-label="Tags">
+  <div class="box field" role="group" aria-label="Tags">
     {#each have as h (h.tag)}
       <span class="tg">
         #{h.tag}{#if items.length > 1 && h.n < items.length}<span class="some" title="{h.n} of {items.length} items">some</span>{/if}
@@ -121,14 +121,10 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
+    height: auto;
     min-height: 44px;
     padding: 6px;
-    border: var(--border-w) solid var(--border-strong);
-    border-radius: var(--radius-md);
-    background: var(--bg);
-  }
-  .box:focus-within {
-    border-color: var(--focus-ring);
+    border-radius: var(--radius-lg);
   }
   .tg {
     display: inline-flex;
@@ -143,7 +139,7 @@
     font-weight: var(--weight-medium);
   }
   .tg.new {
-    background: var(--tab-active);
+    background: var(--accent-soft);
     color: var(--accent);
   }
   .tg button {
@@ -159,7 +155,7 @@
     cursor: pointer;
   }
   .tg button:hover {
-    background: rgb(0 0 0 / 0.08);
+    background: color-mix(in oklab, currentColor 14%, transparent);
   }
   .some {
     margin-left: 4px;

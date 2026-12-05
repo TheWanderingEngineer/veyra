@@ -368,19 +368,20 @@
   }
   .field-label {
     margin-top: var(--space-3);
-    font-size: var(--text-sm);
-    font-weight: var(--weight-semibold);
+    font-size: var(--text-md);
+    font-weight: var(--weight-medium);
   }
   .field {
     width: 100%;
     box-sizing: border-box;
   }
   .small {
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
   }
   .code {
     margin: var(--space-4) 0;
     font-size: 2rem;
+    font-variant-numeric: tabular-nums;
     letter-spacing: 0.12em;
     text-align: center;
     font-weight: var(--weight-semibold);

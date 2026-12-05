@@ -131,8 +131,8 @@ class BookmarksBarView : public std::enable_shared_from_this<BookmarksBarView> {
   int pending_context_ = -1;   // Right-clicked item waiting for its menu.
   CefPoint pending_point_;     // Where it was right-clicked (screen DIP).
   bool fitting_ = false;
-  uint32_t background_ = 0xFFF7F7FA;
-  uint32_t text_ = 0xFF13121A;
+  uint32_t background_ = 0xFFF4F4F8;
+  uint32_t text_ = 0xFF14131B;
 };
 
 }  // namespace veyra

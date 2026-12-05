@@ -36,17 +36,17 @@
     </div>
     <div class="finishes" role="radiogroup" aria-labelledby="finish-label">
       {#each FINISHES as f (f)}
-        <label class="option" class:selected={value === f}>
+        <label class="opt" class:selected={value === f}>
           <input type="radio" name="finish" value={f} checked={value === f} disabled={!pref.editable} onchange={() => choose(f)} />
-          <span class="fx-pv" data-finish={f} {@attach fx(shown(f))} aria-hidden="true">
+          <span class="fx-pv opt-face" data-finish={f} {@attach fx(shown(f))} aria-hidden="true">
             <span class="fx-pv-side"><i class="pv-well"></i><i class="pv-tab"></i><i class="pv-tab pv-on"></i><i class="pv-tab"></i></span>
             <span class="fx-pv-main">
               <span class="fx-pv-card"><i></i><i></i><b></b></span>
               <span class="fx-pv-pop"><i></i><i></i><i></i></span>
             </span>
           </span>
-          <span class="name">{FINISH_INFO[f].label}</span>
-          <span class="desc">{FINISH_INFO[f].desc}</span>
+          <span class="opt-name">{FINISH_INFO[f].label}</span>
+          <span class="opt-desc">{FINISH_INFO[f].desc}</span>
         </label>
       {/each}
     </div>
@@ -58,57 +58,11 @@
   .finishes {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--space-3);
-  }
-  .option {
-    position: relative;
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: 2px;
-    padding: var(--space-2) var(--space-2) var(--space-3);
-    border-radius: var(--st-radius-inner, var(--radius-lg));
-    box-shadow: inset 0 0 0 var(--border-w) var(--border-strong);
-    text-align: center;
-    cursor: pointer;
-    transition:
-      background-color var(--motion-micro) var(--ease-standard),
-      box-shadow var(--motion-micro) var(--ease-standard);
-  }
-  .option:hover {
-    background: var(--surface-hover);
-  }
-  .option.selected {
-    box-shadow: inset 0 0 0 var(--focus-w) var(--accent);
-  }
-  .option.selected .name {
-    color: var(--accent);
-    font-weight: var(--weight-semibold);
-  }
-  .option:has(:focus-visible) {
-    outline: var(--focus-w) solid var(--focus-ring);
-    outline-offset: 2px;
-  }
-  .option input {
-    position: absolute;
-    opacity: 0;
-    pointer-events: none;
-  }
-  .name {
-    margin-top: var(--space-1);
-    font-size: var(--text-md);
-  }
-  .desc {
-    color: var(--text-secondary);
-    font-size: var(--text-sm);
+    gap: var(--space-5) var(--space-4);
   }
   @media (max-width: 640px) {
     .finishes {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-  @media (forced-colors: active) {
-    .option.selected {
-      outline: 2px solid Highlight;
     }
   }
 </style>

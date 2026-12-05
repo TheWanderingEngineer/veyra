@@ -27,8 +27,8 @@ updates · 6 Veyra Sync · 7 Passwords · 8 macOS specifics · 9 How we work · 
     CEF-free logic in `core/` (unit tested).
   - `app/services/` shared services (crypto + OS keystore, db, prefs, profiles, branding, audio, update).
   - `ui/` Svelte 5 internal pages (sidebar = `index`, settings, newtab, history, bookmarks, downloads, palette,
-    profiles, sync-internals, error). Size budgets in `ui/vite.config.ts` (sidebar JS 94 KB is nearly full:
-    new sidebar UI must be lazy chunks; settings 80 KB; other pages 70 KB).
+    profiles, sync-internals, error). Size budgets in `ui/vite.config.ts` (sidebar JS 96 KB, CSS 22 KB, both nearly full:
+    new sidebar UI must be lazy chunks; settings 80 KB; other pages 70 KB; page CSS 25 KB). Look and feel: `docs/design/REDESIGN.md` (design v2: tokens, the bundled Inter typeface, motion, sound, scenes; screenshots with `tools/design/shots.ps1`).
   - `server/veyra-sync/` Go sync server; `server/veyra-feed/` nginx update feed; `proto/` sync protobufs.
   - `tests/` unit (`tests/unit`, gtest, run by ctest) and end-to-end scripts per area; `tools/` build/release.
 - **Docs that matter**: `requirements.md` (scope, IDs), `docs/STATUS.md` (per-requirement status: honest,

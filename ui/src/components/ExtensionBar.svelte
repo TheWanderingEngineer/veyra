@@ -23,6 +23,9 @@
   );
 </script>
 
+<!-- Only while an extension is enabled: with none, "Extensions" is in the main menu and the row gives its
+     room to the tabs (docs/design/REDESIGN.md, "Placement"). -->
+{#if items.length}
 <div class="extensions" role="toolbar" aria-label="Extensions">
   {#each items as x (x.id)}
     <button
@@ -41,18 +44,11 @@
       <Favicon tab={{ id: 0, title: x.name, url: '', loading: false, favicon: x.icon }} />
     </button>
   {/each}
-  <!-- UI-009: with no extension the row would be one unexplained icon, so it says what it opens. -->
-  <button
-    class="icon-button"
-    class:labelled={!items.length}
-    type="button"
-    aria-label="Manage extensions"
-    title="Extensions"
-    onclick={() => send('extensions.manage', {})}
-  >
-    <Icon name="puzzle" />{#if !items.length}<span>Extensions</span>{/if}
+  <button class="icon-button" type="button" aria-label="Manage extensions" title="Extensions" onclick={() => send('extensions.manage', {})}>
+    <Icon name="puzzle" />
   </button>
 </div>
+{/if}
 
 <style>
   .extensions {
@@ -60,13 +56,6 @@
     flex-wrap: wrap;
     gap: var(--space-1);
     padding: 0 var(--space-2) var(--space-1);
-  }
-  .labelled {
-    display: inline-flex;
-    gap: var(--space-2);
-    width: auto;
-    padding: 0 var(--space-2);
-    font-size: var(--text-sm);
   }
   /* De-emphasized: extension without a popup. Shape and tooltip carry the state too (A11Y-005). */
   [aria-disabled='true'] :global(.favicon) {

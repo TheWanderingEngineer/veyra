@@ -99,6 +99,14 @@
     gap: var(--space-1);
     height: 36px;
     padding: 0 var(--space-2);
+    /* Near the minimum width (200 px) all eight buttons still fit: no gaps, narrower buttons. */
+    @media (max-width: 255px) {
+      gap: 0;
+      padding: 0 var(--space-1);
+      & :global(.icon-button) {
+        width: 24px;
+      }
+    }
     /* Above the tab list so the bookmark editor can drop down over it. */
     position: relative;
     z-index: 6;

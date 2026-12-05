@@ -1,8 +1,9 @@
-/* Loaded with its chunk (a same-origin <link>, allowed by the CSP); scoped by the root class. */
+/* Loaded with its chunk (a same-origin <link>, allowed by the CSP); scoped by the root class. Plain rows in the
+   page's ink (no sheet, like the tiles above): a wash that appears at once on hover, the X fading in. */
 
 .nt-recent {
   & {
-    width: min(600px, 100%);
+    width: min(616px, 100%);
   }
   h2 {
     margin: 0 0 var(--space-1);
@@ -10,11 +11,14 @@
     color: var(--ink-2, var(--text-secondary));
     font-size: var(--text-sm);
     font-weight: var(--weight-medium);
+    text-shadow: var(--ink-shadow, none);
   }
   h2:focus {
     outline: none; /* Only a fallback target when the last entry was removed with the keyboard. */
   }
   ul {
+    display: grid;
+    gap: 2px;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -38,10 +42,16 @@
     border-radius: var(--radius-md);
     font-size: var(--text-md);
     text-align: left;
+    text-shadow: var(--ink-shadow, none);
+    transition: background-color var(--motion-micro) var(--ease-standard);
+  }
+  .open:focus-visible {
+    outline-offset: -2px;
   }
   li:hover .open,
   li:focus-within .open {
-    background: var(--tile-hover, var(--surface-hover));
+    background-color: var(--tile-hover, var(--surface-hover));
+    transition-duration: var(--motion-instant);
     /* Room for the X, so the time stays readable. */
     padding-right: calc(var(--space-2) + 28px);
   }
@@ -58,31 +68,32 @@
     border-radius: var(--radius-sm);
     color: var(--ink-2, var(--text-secondary));
     opacity: 0;
-    transition: opacity var(--motion-micro, 100ms) ease-out;
+    transition: opacity var(--motion-micro) var(--ease-standard);
   }
   li:hover .forget,
-  li:focus-within .forget {
+  li:focus-within .forget,
+  .forget:focus-visible {
     opacity: 1;
   }
   .forget:hover {
-    background: var(--surface-pressed, var(--surface-hover));
+    background: var(--tile-hover, var(--surface-hover));
     color: inherit;
-  }
-  .forget:focus-visible {
-    opacity: 1;
   }
   .chip {
     display: grid;
     flex: none;
     place-items: center;
-    width: 16px;
-    height: 16px;
+    width: 18px;
+    height: 18px;
     border-radius: var(--radius-sm);
     font-size: var(--text-2xs);
     font-weight: var(--weight-semibold);
+    text-shadow: none;
+    box-shadow: inset 0 0 0 var(--border-w) var(--border);
   }
   .chip.win {
     color: var(--ink-2, var(--text-secondary));
+    box-shadow: none;
   }
   .title {
     flex: 1;
@@ -95,11 +106,7 @@
     flex: none;
     color: var(--ink-2, var(--text-secondary));
     font-size: var(--text-sm);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .forget {
-      transition: none;
-    }
+    font-variant-numeric: tabular-nums;
   }
   @media (forced-colors: active) {
     .forget {

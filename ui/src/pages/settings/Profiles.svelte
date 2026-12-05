@@ -149,7 +149,7 @@
       {/if}
     </div>
   {:else}
-    <ul class="profiles" id="profile-list" aria-label="Profiles">
+    <ul class="profiles rows" id="profile-list" aria-label="Profiles">
       {#each list.profiles as p, i (p.id)}
         <li>
           <div class="row">
@@ -301,9 +301,6 @@
     padding: 0;
     list-style: none;
   }
-  .profiles li + li {
-    border-top: var(--border-w) solid var(--border);
-  }
   .row {
     gap: var(--space-3);
   }
@@ -324,10 +321,19 @@
     background: none;
     color: var(--text-secondary);
     cursor: pointer;
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      color var(--motion-micro) var(--ease-standard),
+      scale var(--motion-standard) var(--ease-spring);
   }
   .icon-btn:hover:not(:disabled) {
     background: var(--surface-hover);
     color: var(--text-primary);
+    transition-duration: var(--motion-instant), var(--motion-instant), var(--motion-standard);
+  }
+  .icon-btn:active:not(:disabled) {
+    background: var(--surface-pressed);
+    scale: 0.94;
   }
   .icon-btn:disabled {
     color: var(--text-disabled);

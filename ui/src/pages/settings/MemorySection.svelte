@@ -131,7 +131,7 @@
           </ul>
         {/if}
         <form class="add" onsubmit={addSite}>
-          <input
+          <input class="field"
             type="text"
             value={newSite}
             maxlength={SITE_MAX}

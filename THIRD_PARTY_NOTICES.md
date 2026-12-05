@@ -131,3 +131,15 @@ packages such as ca-certificates and tzdata, under their Debian licenses).
 | github.com/klauspost/compress | 1.20.5 | BSD-3-Clause | zstd, reference client only |
 | github.com/remyoudompheng/bigfft, github.com/google/uuid | 2023-01-29, 1.6.0 | BSD-3-Clause | indirect (modernc) |
 | github.com/dustin/go-humanize, github.com/mattn/go-isatty, github.com/ncruces/go-strftime | 1.1.0, 0.0.24, 1.1.0 | MIT | indirect (modernc) |
+
+## UI typeface: Inter (design v2, docs/design/REDESIGN.md)
+
+Bundled with the internal UI (`ui/src/assets/fonts/`, served from the page's own origin, never loaded from the
+network). Two unmodified woff2 subsets of the variable font (weight and optical-size axes), taken from the npm
+package `@fontsource-variable/inter` 5.3.0 (Google Fonts build v20 of Inter 4): `inter-latin.woff2` (Latin, 73 KB,
+file `inter-latin-opsz-normal.woff2` of the package) and `inter-latin-ext.woff2` (Latin Extended, 133 KB,
+`inter-latin-ext-opsz-normal.woff2`). The licence text is next to them (`ui/src/assets/fonts/OFL.txt`).
+
+| Component | Version | License | Source |
+|---|---|---|---|
+| Inter (The Inter Project Authors, Rasmus Andersson) | 4.x (Google Fonts v20) | SIL Open Font License 1.1 | https://github.com/rsms/inter, https://www.npmjs.com/package/@fontsource-variable/inter |

@@ -583,7 +583,7 @@ void VeyraWindow::RunWindowTestStep(int step) {
       // Polled (up to 8 s): the sidebar reports its colors on its own time,
       // which takes longer on a loaded machine.
       case 20: {
-        const bool ok = chrome_bg_ == 0xFF13121A && chrome_text_ == 0xFFF7F7FA;
+        const bool ok = chrome_bg_ == 0xFF111016 && chrome_text_ == 0xFFF1F1F6;
         if (!ok && ++t.polls < 32) {
           next(20, 250);
           return;
@@ -595,7 +595,7 @@ void VeyraWindow::RunWindowTestStep(int step) {
         return;
       }
       case 21: {
-        const bool ok = chrome_bg_ == 0xFFF7F7FA && chrome_text_ == 0xFF13121A;
+        const bool ok = chrome_bg_ == 0xFFF4F4F8 && chrome_text_ == 0xFF14131B;
         if (!ok && ++t.polls < 32) {
           next(21, 250);
           return;
@@ -627,12 +627,12 @@ void VeyraWindow::RunWindowTestStep(int step) {
         // kFinishBgs in veyra_window_frame.cc). Polled (up to 10 s): the
         // sidebar reports its colors and the page restyles on their own time.
         const bool glossy = step == 31;
-        const uint32_t want_bg = glossy ? 0xFFFDFDFE : step == 33 ? 0xFFF7F7FA : 0xFFF1F1F6;
+        const uint32_t want_bg = glossy ? 0xFFFCFCFD : step == 33 ? 0xFFF4F4F8 : 0xFFEEEEF4;
         const std::string want_title = glossy      ? "finish:glossy:true:"
                                        : step == 33 ? "finish:matte:false:0"
                                                     : "finish:matte:false:30";
         Tab* tab = ActiveTab();
-        const bool strip_ok = chrome_bg_ == want_bg && chrome_text_ == 0xFF13121A;
+        const bool strip_ok = chrome_bg_ == want_bg && chrome_text_ == 0xFF14131B;
         const bool page_ok = tab && tab->title == want_title;
         if ((!strip_ok || !page_ok) && ++t.polls < 40) {
           if (!page_ok && tab && tab->browser) {

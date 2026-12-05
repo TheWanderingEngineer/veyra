@@ -136,8 +136,9 @@
   .bm-star {
     flex: none;
   }
-  .on {
-    color: var(--accent);
+  .on,
+  .on:hover {
+    color: var(--accent) !important;
   }
   .on path {
     fill: currentColor;

@@ -174,6 +174,7 @@ check(await until(`location.hash === '${after}'`), 'Enter opens the focused sect
 // 6. Site settings route and back (veyra://settings/site/), with the autoplay default.
 await js(`location.hash = '#site-settings'; 1`);
 await until(`!!document.querySelector('#site-settings button')`);
+await sleep(500); // The deep link scrolls the row into view and the section fades in: click where the button ends up.
 await click('#site-settings button');
 check(await until(`location.pathname === '/site/' && !!document.getElementById('def-autoplay')`, 6000), 'All sites opens site settings with the autoplay default');
 await click('header .back');

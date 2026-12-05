@@ -143,7 +143,7 @@ sounds::Settings SoundsFeature::ReadSettings() const {
   prefs::Prefs& prefs = host_->Prefs();
   auto volume = [](int64_t v) { return static_cast<int>(std::clamp<int64_t>(v, 0, sounds::kMaxVolume)); };
   s.enabled = prefs.GetBool(sounds::kEnabledPref);
-  s.pack = sounds::ParsePack(prefs.GetString(sounds::kPackPref)).value_or(Pack::kSoft);
+  s.pack = sounds::ParsePack(prefs.GetString(sounds::kPackPref)).value_or(sounds::kDefaultPack);
   s.volume = volume(prefs.GetInt(sounds::kVolumePref));
   s.in_private = prefs.GetBool(sounds::kPrivatePref);
   s.quiet_when_busy = prefs.GetBool(sounds::kQuietWhenBusyPref);
@@ -395,7 +395,8 @@ CefRefPtr<CefDictionaryValue> SoundsFeature::SettingsDict() const {
   d->SetList("ui", ui);
   CefRefPtr<CefListValue> packs = CefListValue::Create();
   for (int i = 0; i < sounds::kPackCount; ++i) {
-    const sounds::PackInfo& info = sounds::Info(static_cast<Pack>(i));
+    const sounds::PackInfo& info =
+        sounds::Info(sounds::ListedPack(i));  // Veyra, the default, first.
     CefRefPtr<CefDictionaryValue> p = CefDictionaryValue::Create();
     p->SetString("id", info.id);
     p->SetString("name", info.name);
@@ -462,7 +463,8 @@ void SoundsFeature::HandleCommand(const BridgeRequest& request, BridgeCallback c
     const std::optional<std::string> id = StringArg(args, "event", 32);
     const std::optional<Event> e = id ? sounds::ParseEvent(*id) : std::nullopt;
     if (!e || !sounds::Info(*e).from_ui) {
-      return ReplyError(callback, 400, "expected {event: click | menuOpen | menuClose | error}");
+      return ReplyError(callback, 400,
+                        "expected {event: click | menuOpen | menuClose | error | drop | toggle}");
     }
     played(Cue(*e, request.is_private));
     return;
@@ -590,7 +592,8 @@ void SoundsFeature::HandleSetSettings(const BridgeRequest& request, BridgeCallba
   }
   if (!ok) {
     ReplyError(callback, 400,
-               "expected {enabled?, pack?: soft|glass|wood|tones, volume?: 0..100, private?, quietWhenBusy?, "
+               "expected {enabled?, pack?: veyra|soft|glass|wood|tones, volume?: 0..100, private?, "
+               "quietWhenBusy?, "
                "events?: {<event>: {on?, volume?: 0..100}}}");
     return;
   }

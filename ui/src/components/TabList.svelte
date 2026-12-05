@@ -396,13 +396,18 @@
     padding: 0 var(--space-1) 0 var(--space-2);
     border-radius: var(--radius-md);
     color: var(--text-primary);
-    transition: background-color var(--motion-micro) var(--ease-standard);
+    /* Hover answers at once and lets go slowly; a press squeezes the row a little (docs/design/REDESIGN.md). */
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      scale var(--motion-standard) var(--ease-spring);
   }
   .tab:hover {
     background: var(--surface-hover);
+    transition-duration: var(--motion-instant), var(--motion-standard);
   }
   .tab:active:not(:has(button:active)) {
     background: var(--surface-pressed);
+    scale: 0.985;
   }
   .tab:focus-visible {
     outline-offset: -2px;
@@ -412,25 +417,41 @@
     padding: 0;
     background: var(--surface-hover);
   }
+  .tile:active:not(:has(button:active)) {
+    scale: 0.94;
+  }
+  /* The active tab is a sheet lifted off the window. */
   .tab.active {
     background: var(--tab-active);
+    box-shadow: var(--rim), var(--shadow-1);
   }
   .tab.active:hover {
     background: var(--tab-active-hover);
   }
-  /* Accent marker: shape, not only color, distinguishes the active tab (a bottom bar on a tile). */
-  .active::before {
+  /* Accent marker: shape, not only color, distinguishes the active tab (a bottom bar on a tile). Every row has
+     it; it springs in when the tab becomes active. */
+  .tab:not(.new-tab)::before {
     content: '';
     position: absolute;
-    inset: 8px auto 8px 0;
+    inset: 9px auto 9px 0;
     width: 3px;
     border-radius: var(--radius-full);
     background: var(--accent);
+    opacity: 0;
+    scale: 1 0.2;
+    transition:
+      opacity var(--motion-micro) var(--ease-standard),
+      scale var(--motion-emphasis) var(--ease-spring);
   }
-  .tile.active::before {
-    inset: auto 14px 2px;
+  .tab.tile::before {
+    inset: auto 15px 2px;
     width: auto;
     height: 3px;
+    scale: 0.2 1;
+  }
+  .tab.active::before {
+    opacity: 1;
+    scale: 1;
   }
   .sleeping > :global(.favicon),
   .sleeping > .title {
@@ -458,7 +479,12 @@
     border-radius: var(--radius-sm);
     color: var(--text-secondary);
     opacity: 0;
-    transition: opacity var(--motion-micro) var(--ease-standard);
+    transition:
+      opacity var(--motion-micro) var(--ease-standard),
+      scale var(--motion-standard) var(--ease-spring);
+  }
+  .btn:active {
+    scale: 0.88;
   }
   .tab:hover .btn,
   .tab:focus-visible .btn,

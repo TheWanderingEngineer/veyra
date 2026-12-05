@@ -63,8 +63,8 @@ class NoticeBar : public CefButtonDelegate {
   std::string id_;
   std::string text_;
   std::vector<std::string> actions_;
-  uint32_t background_ = 0xFFF7F7FA;
-  uint32_t text_color_ = 0xFF13121A;
+  uint32_t background_ = 0xFFF4F4F8;
+  uint32_t text_color_ = 0xFF14131B;
 
   IMPLEMENT_REFCOUNTING(NoticeBar);
 };

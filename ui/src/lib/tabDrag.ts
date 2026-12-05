@@ -6,6 +6,7 @@
 // it unpins; between two tabs of a group, or right under its header, a tab joins that group; right after a group's
 // last tab it stays in the group only if it was in it; a group never lands inside another group.
 import { tick } from 'svelte';
+import { MOTION } from './motion';
 import { send, ui } from './store.svelte';
 import type { Tab, TabGroup } from './types';
 
@@ -32,6 +33,13 @@ interface Target {
 // Every list row and tile is --row-h (32 px) tall, with a 2 px gap between lines.
 const ROW = 32;
 const PITCH = 34;
+
+// --ease-spring (styles/tokens.css) for the Web Animations API, which takes no var().
+const SPRING =
+  'linear(0, 0.014 1.75%, 0.06 3.75%, 0.156 6.5%, 0.583 16.25%, 0.73 20.25%, 0.839 24%, 0.925 28%, 0.984 32.25%, 1.024 37.5%, 1.038 44.5%, 1.001 76.5%, 1)';
+
+/** Drop settles still running (finished when the next drag starts). */
+const settling: Animation[] = [];
 
 let previewTimer = 0;
 /** One drag at a time (a second press while one runs is ignored). */
@@ -122,12 +130,17 @@ export function startDrag(host: DragHost, down: PointerEvent, kind: 'tab' | 'gro
     const dx = lead.classList.contains('cell') ? x - lead.offsetWidth / 2 - (parent.left + lead.offsetLeft) : 0;
     for (const el of els) {
       el.classList.add('dragging'); // tabFlip leaves it alone.
-      // A row of a group (also a tab dragged into one) keeps the group's tint and rail (GroupHead.svelte).
+      // Lifted off the list: a raised sheet under a deeper shadow, a little larger (one row only: the rows of a
+      // dragged group must keep touching). The lift itself is a transition of scale and shadow; the position
+      // (transform) follows the pointer at once. A row of a group (also a tab dragged into one) keeps the group's
+      // tint and rail (GroupHead.svelte).
       Object.assign(el.style, {
         transform: `translate(${dx}px, ${dy}px)`,
         zIndex: '2',
-        background: 'linear-gradient(var(--gt, #0000), var(--gt, #0000)) var(--surface)',
-        boxShadow: 'var(--rail, 0 0 #0000), 0 4px 14px rgb(19 18 26 / 0.18)',
+        scale: els.length > 1 ? '' : '1.02',
+        transition: `scale ${MOTION.standard}ms var(--ease-spring), box-shadow ${MOTION.standard}ms var(--ease-out)`,
+        background: 'linear-gradient(var(--gt, #0000), var(--gt, #0000)) var(--surface-raised)',
+        boxShadow: 'var(--rail, 0 0 #0000), var(--rim), var(--shadow-popover)',
       });
     }
     // The block of the group a dragged tab would join lights up (.drop, GroupHead.svelte).
@@ -143,6 +156,8 @@ export function startDrag(host: DragHost, down: PointerEvent, kind: 'tab' | 'gro
       const el = scroller.querySelector<HTMLElement>(`[data-key="${key}"]`);
       if (!el) return end(e, true);
       started = true;
+      // A settle of the last drop that is still running gives way.
+      for (const a of settling.splice(0)) a.finish();
       // From the row's wrapper (a group's tab is an inset pill inside it).
       grabY = down.clientY - (el.closest('.row') ?? el).getBoundingClientRect().top;
       try {
@@ -173,12 +188,32 @@ export function startDrag(host: DragHost, down: PointerEvent, kind: 'tab' | 'gro
     if (!started) return;
     started = false;
     for (const el of scroller.querySelectorAll('.drop')) el.classList.remove('drop');
-    for (const el of scroller.querySelectorAll<HTMLElement>('.dragging')) {
-      el.classList.remove('dragging');
-      Object.assign(el.style, { transform: '', zIndex: '', background: '', boxShadow: '' });
+    // The drop settles: from where the pointer let go into the row's place in the list, on a spring, while the
+    // lift (scale, shadow) eases away. The rows keep .dragging (tabFlip leaves them alone) until the list has its
+    // final order; reduced motion: no travel.
+    const lifted = [...scroller.querySelectorAll<HTMLElement>('.dragging')];
+    const from = lifted.map((el) => el.getBoundingClientRect());
+    const settle = (): void => {
+      lifted.forEach((el, i) => {
+        el.classList.remove('dragging');
+        Object.assign(el.style, { transform: '', scale: '', boxShadow: '', background: '' });
+        const to = el.getBoundingClientRect();
+        const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const move = el.animate(
+          [{ transform: `translate(${from[i]!.left - to.left}px, ${from[i]!.top - to.top}px)` }, { transform: 'none' }],
+          { duration: still ? 0 : MOTION.emphasis, easing: SPRING },
+        );
+        settling.push(move);
+        move.onfinish = move.oncancel = () => Object.assign(el.style, { zIndex: '', transition: '' });
+      });
+    };
+    if (cancel || !target) {
+      host.setPreview(null, false);
+      return void tick().then(settle);
     }
-    if (cancel || !target) return host.setPreview(null, false);
     host.setPreview(apply(target), false);
+    void tick().then(settle);
+    document.dispatchEvent(new Event('veyra:drop')); // lib/sounds.ts
     if (kind === 'tab') void send('tabs.move', { id, index: target.index, group: target.group, pinned: target.pinned });
     else void send('groups.move', { id, index: target.index });
     // The preview stays until the next snapshot replaces it (no flash of the old order), at most a second.

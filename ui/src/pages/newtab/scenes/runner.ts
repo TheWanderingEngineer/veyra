@@ -1,9 +1,12 @@
 // Runs one animated background on a <canvas> (lazy chunk, loaded after the page's first paint). Costs are kept
 // low on purpose:
 //  - one WebGL context, one full-screen triangle, one draw per frame, no textures or buffers updated per frame;
-//  - rendered at a reduced resolution (scene scale x devicePixelRatio, capped at ~0.6 Mpx) and upscaled by CSS;
-//  - frame rate capped (24-30 fps) by sleeping on a timer between frames (no wake-up at every display refresh),
-//    and the clock only advances while frames are drawn;
+//  - rendered at the scene's share of the display's resolution (scene scale x devicePixelRatio, capped at 2.4 Mpx:
+//    1080p and a 1440p window in full, 4K upscaled by CSS); a machine that cannot keep the scene's frame rate gets
+//    a lower resolution after a moment (the adaptive guard below), never a stutter;
+//  - frame rate capped (30 or 60 fps) by sleeping on a timer between frames (no wake-up at every display refresh
+//    of a 120-144 Hz screen), each frame started by requestAnimationFrame so it lands on a display refresh, and the
+//    clock only advances while frames are drawn;
 //  - stopped while the page is hidden (another tab, minimized or occluded window: Chromium reports all of these
 //    as visibilityState "hidden"), and a single still frame instead of a loop when the OS asks for reduced motion
 //    or the motion setting is "Still".
@@ -11,7 +14,7 @@
 import type { AnimatedBackground } from '../config';
 import { PRELUDE, SCENES, VERTEX } from './shaders';
 
-const MAX_PIXELS = 640 * 1024;
+const MAX_PIXELS = 2400 * 1000;
 
 interface Program {
   gl: WebGLRenderingContext;
@@ -121,8 +124,11 @@ export function startScene(
   const reduced = reducedQuery();
   const interval = 1000 / scene.fps;
 
+  // The adaptive guard: 1 = the scene's own resolution; lowered in steps while frames arrive late.
+  let quality = 1;
+  let late = 0;
   const size = () => {
-    const ratio = Math.min(window.devicePixelRatio || 1, 2) * scene.scale;
+    const ratio = Math.min(window.devicePixelRatio || 1, 2) * scene.scale * quality;
     let w = Math.max(1, Math.round(canvas.clientWidth * ratio));
     let h = Math.max(1, Math.round(canvas.clientHeight * ratio));
     const over = Math.sqrt((w * h) / MAX_PIXELS);
@@ -166,9 +172,23 @@ export function startScene(
   const frame = (now: number) => {
     raf = 0;
     if (!moving()) return;
+    // The timer wakes the page a little early, and Chromium then starts an animation frame at once with the time
+    // of the display refresh that just passed (measured on a 120 Hz display: "30 fps" scenes drew 40 frames a
+    // second, "60 fps" would draw 120). A frame that comes more than 3 ms early is skipped: the next refresh is it.
+    if (last !== 0 && now - last < interval - 3) {
+      raf = requestAnimationFrame(frame);
+      return;
+    }
     if (last !== 0) {
       // A long gap (debugger, busy machine) advances the scene by 100 ms at most.
       time += (Math.min(now - last, 100) / 1000) * speed;
+      // Frames that keep arriving more than half an interval late: draw fewer pixels (down to 45 %).
+      late = Math.max(0, late + (now - last > interval * 1.5 ? 1 : -0.25));
+      if (late > 24 && quality > 0.45) {
+        quality = Math.max(0.45, quality * 0.8);
+        late = 0;
+        size();
+      }
       render();
     }
     last = now;

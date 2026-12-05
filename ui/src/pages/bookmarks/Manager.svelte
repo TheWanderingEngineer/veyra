@@ -433,15 +433,17 @@
 
 <svelte:window onkeydown={onWindowKey} />
 
-<div class="app">
-  <header>
-    <h1><BmIcon name="star" size={20} /> Bookmarks</h1>
-    <label class="search">
+<header>
+  <div class="bar">
+    <h1>Bookmarks</h1>
+    <label class="search field">
       <BmIcon name="search" />
       <input id="bm-search" type="search" placeholder="Search bookmarks" aria-label="Search bookmarks" value={query} oninput={onSearch} maxlength="512" />
     </label>
-  </header>
+  </div>
+</header>
 
+<div class="app">
   <nav aria-label="Folders">
     <ul role="tree" aria-label="Bookmark folders">
       {#each visible as v, i (v.n.id)}
@@ -485,7 +487,7 @@
 
     <div class="toolbar" role="toolbar" aria-label="Bookmark actions">
       {#each actions as [label, icon, fn, enabled] (label)}
-        <button onclick={fn} disabled={!enabled}>
+        <button class="button ghost small" onclick={fn} disabled={!enabled}>
           {#if icon}<BmIcon name={icon} />{/if}
           {label}
         </button>
@@ -520,10 +522,10 @@
     </div>
 
     <!-- A failed refresh over items already shown; an empty view that failed is the error state below (UI-009). -->
-    {#if error && items.length}<p class="error" role="alert">{error}</p>{/if}
+    {#if error && items.length}<p class="err" role="alert">{error}</p>{/if}
 
     {#if items.length}
-      <ul class="items" role="listbox" aria-multiselectable="true" aria-label={heading}>
+      <ul class="items card" role="listbox" aria-multiselectable="true" aria-label={heading}>
         {#each items as n, i (n.id)}
           <li
             role="option"
@@ -548,7 +550,7 @@
               {@const [letter, tint] = monogram(n.url, n.title)}
               <span class="ico letter mono-{tint}">{letter}</span>
             {/if}
-            <span class="title">{displayTitle(n)}</span>
+            <span class="t">{displayTitle(n)}</span>
             <span class="meta">{meta(n)}</span>
           </li>
         {/each}
@@ -577,238 +579,332 @@
 {/if}
 
 <style>
-  .app {
-    display: grid;
-    grid-template: auto 1fr / minmax(200px, 280px) 1fr;
-    height: 100vh;
-  }
+  /* The page frame (shared look with history and downloads): a translucent bar that blurs what scrolls under it,
+     with a hairline that appears only once something does. Here the column holds the folder tree and the list. */
   header {
-    grid-column: 1 / -1;
-    display: flex;
-    align-items: center;
-    gap: var(--space-6);
-    padding: var(--space-3) var(--space-5);
-    border-bottom: var(--border-w) solid var(--border);
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: color-mix(in oklab, var(--bg) 78%, transparent);
+    backdrop-filter: blur(20px);
+  }
+  header::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 0;
+    height: 1px;
+    background: var(--border);
+    opacity: 0;
+    animation: edge linear both;
+    animation-timeline: scroll();
+    animation-range: 0 24px;
+  }
+  @keyframes -global--global-edge {
+    to {
+      opacity: 1;
+    }
   }
   h1 {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    width: 236px;
-    margin: 0;
-    font-size: var(--text-2xl);
-    font-weight: var(--weight-semibold);
-  }
-  .search {
-    display: flex;
-    flex: 1;
-    align-items: center;
-    gap: var(--space-2);
-    max-width: 560px;
-    height: 36px;
-    padding: 0 var(--space-3);
-    border-radius: var(--radius-full);
-    background: var(--surface-hover);
-    color: var(--text-secondary);
-  }
-  .search:focus-within {
-    background: var(--surface);
-    box-shadow: 0 0 0 var(--focus-w) var(--focus-ring);
-  }
-  .search input {
-    flex: 1;
-    min-width: 0;
-    border: 0;
-    outline: none;
-    background: transparent;
-    color: var(--text-primary);
+    margin: 0 auto 0 0;
+    font-size: var(--text-4xl);
+    line-height: 1.2;
   }
   nav {
+    position: sticky;
+    top: 64px;
+    max-height: calc(100vh - 64px);
     overflow: auto;
-    padding: var(--space-2);
-    border-right: var(--border-w) solid var(--border);
+    padding: var(--space-4) 0;
   }
   ul {
     margin: 0;
     padding: 0;
     list-style: none;
   }
-  [role='treeitem'],
-  .deleted-link {
-    display: flex;
-    align-items: center;
-    gap: var(--space-1);
-    width: 100%;
-    height: var(--row-h);
-    padding: 0 var(--space-2) 0 calc(8px + var(--d, 0) * 16px);
-    border: 0;
-    border-radius: var(--radius-md);
-    background: transparent;
-    color: var(--text-primary);
-    font-size: var(--text-md);
-    text-align: left;
-  }
-  [data-depth='1'] { --d: 1; }
-  [data-depth='2'] { --d: 2; }
-  [data-depth='3'] { --d: 3; }
-  [data-depth='4'] { --d: 4; }
-  [data-depth='5'] { --d: 5; }
-  [data-depth='6'] { --d: 6; }
-  [data-depth='7'] { --d: 7; }
-  [data-depth='8'] { --d: 8; }
-  [data-depth='9'] { --d: 9; }
-  [data-depth='10'] { --d: 10; }
-  [role='treeitem']:hover,
-  .deleted-link:hover,
-  [role='option']:hover {
-    background: var(--surface-hover);
-  }
-  [role='treeitem'][aria-selected='true'],
-  .deleted-link[aria-current='true'],
-  [role='option'][aria-selected='true'] {
-    background: var(--tab-active);
-  }
-  [role='treeitem'][aria-selected='true'],
-  .deleted-link[aria-current='true'] {
-    font-weight: var(--weight-medium);
-  }
-  .deleted-link {
-    gap: var(--space-2);
-    margin-top: var(--space-3);
-    padding-left: 30px;
-  }
-  .label,
-  .title,
-  .meta {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .twisty {
-    display: grid;
-    place-items: center;
-    width: 20px;
-    height: 20px;
+  [role='treeitem'] :global(svg),
+  .deleted-link :global(svg) {
+    flex: none;
     color: var(--text-secondary);
-    transition: transform var(--motion-micro) var(--ease-standard);
   }
-  .twisty.open {
-    transform: rotate(90deg);
+  :is([role='treeitem'][aria-selected='true'], .deleted-link[aria-current='true']) :global(svg) {
+    color: var(--accent);
   }
-  .twisty.none {
-    visibility: hidden;
-  }
+
   main {
-    display: flex;
-    flex-direction: column;
     min-width: 0;
-    overflow: auto;
-    padding: var(--space-4) var(--space-6);
+    padding: var(--space-4) 0 var(--space-6);
   }
   h2 {
     margin: 0;
-    font-size: var(--text-3xl);
+    font-size: var(--text-2xl);
     font-weight: var(--weight-semibold);
-  }
-  .toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-1);
-    margin: var(--space-3) 0;
-  }
-  .toolbar button,
-  .sort {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: var(--control-h);
-    padding: 0 var(--space-3);
-    border: var(--border-w) solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--surface);
-    font-size: var(--text-md);
-  }
-  .toolbar button:hover:not(:disabled) {
-    background: var(--surface-hover);
-  }
-  .toolbar button:disabled {
-    color: var(--text-disabled);
-  }
-  .sort {
-    padding-right: 0;
+    line-height: 32px;
+    letter-spacing: -0.01em;
   }
   .sort :global(.vc-select) {
     height: 100%;
     padding-left: var(--space-1);
+    font-weight: var(--weight-medium);
   }
-  .hint {
-    margin-left: var(--space-2);
-    color: var(--text-secondary);
-    font-size: var(--text-sm);
-  }
-  .items {
-    padding: var(--space-1);
-    border: var(--border-w) solid var(--border);
-    border-radius: var(--radius-lg);
-    background: var(--surface);
-  }
-  [role='option'] {
-    display: grid;
-    grid-template-columns: 24px minmax(120px, 1fr) minmax(0, 1.2fr);
-    align-items: center;
-    gap: var(--space-2);
-    height: 36px;
-    padding: 0 var(--space-2);
-    border-radius: var(--radius-md);
-    user-select: none;
-  }
-  .meta {
-    color: var(--text-secondary);
-    font-size: var(--text-sm);
-  }
-  .ico {
-    display: grid;
-    place-items: center;
-    width: 20px;
-    height: 20px;
+  .button :global(svg) {
+    margin-left: -2px;
     color: var(--text-secondary);
   }
-  .letter {
-    border-radius: var(--radius-sm);
-    font-size: var(--text-xs);
-    font-weight: var(--weight-semibold);
+  .button:disabled :global(svg) {
+    color: inherit;
   }
-  .mono-0 { background: var(--mono-0-bg); color: var(--mono-0-fg); }
-  .mono-1 { background: var(--mono-1-bg); color: var(--mono-1-fg); }
-  .mono-2 { background: var(--mono-2-bg); color: var(--mono-2-fg); }
-  .mono-3 { background: var(--mono-3-bg); color: var(--mono-3-fg); }
-  .mono-4 { background: var(--mono-4-bg); color: var(--mono-4-fg); }
-  .mono-5 { background: var(--mono-5-bg); color: var(--mono-5-fg); }
-  [data-drop='into'] {
-    box-shadow: inset 0 0 0 var(--focus-w) var(--accent);
+
+  /* UI-009 states in the display voice, the loading ring stepped (no endless smooth motion). */
+  main :global(.state:not(.compact)) {
+    padding-top: 10vh;
   }
-  [data-drop='before'] {
-    box-shadow: inset 0 var(--focus-w) 0 var(--accent);
+  main :global(.state .title) {
+    font-size: var(--text-3xl);
+    font-feature-settings: var(--font-display-features);
+    letter-spacing: -0.02em;
   }
-  [data-drop='after'] {
-    box-shadow: inset 0 calc(-1 * var(--focus-w)) 0 var(--accent);
+  main :global(.state .spinner) {
+    animation-timing-function: steps(12);
   }
-  .error {
-    margin: 0 0 var(--space-3);
-    color: var(--warning);
-  }
+
   @media (max-width: 720px) {
-    .app {
-      grid-template: auto auto 1fr / 1fr;
-    }
     nav {
+      position: static;
       max-height: 30vh;
-      border-right: 0;
+      padding-bottom: var(--space-2);
       border-bottom: var(--border-w) solid var(--border);
     }
-    h1 {
-      width: auto;
+  }
+  /* Page-only class names, written global to keep the page within its CSS budget (Svelte's scoping hash costs
+     15-23 bytes per selector); none of them is used by a component on this page. */
+  :global {
+    .bar,
+    .app {
+      max-width: 1160px;
+      margin: 0 auto;
+      padding: 0 var(--space-6);
+    }
+    .bar {
+      display: flex;
+      align-items: center;
+      gap: var(--space-3);
+      height: 64px;
+    }
+    .search {
+      display: flex;
+      flex: 0 1 300px;
+      align-items: center;
+      gap: var(--space-2);
+      min-width: 0;
+      color: var(--text-secondary);
+      cursor: text;
+    }
+    .search input {
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+      border: 0;
+      outline: none;
+      background: none;
+    }
+  
+    .app {
+      display: grid;
+      grid-template-columns: 232px minmax(0, 1fr);
+      gap: var(--space-6);
+      align-items: start;
+    }
+    [role='tree'] {
+      display: grid;
+      gap: 2px;
+    }
+    [role='treeitem'],
+    .deleted-link {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+      height: var(--row-h);
+      padding: 0 var(--space-2) 0 calc(4px + var(--d, 0) * 16px);
+      border: 0;
+      border-radius: var(--radius-md);
+      background: transparent;
+      color: var(--text-primary);
+      font-size: var(--text-md);
+      text-align: left;
+      cursor: default;
+      transition: background-color var(--motion-micro) var(--ease-out);
+    }
+    [data-depth='1'] { --d: 1; }
+    [data-depth='2'] { --d: 2; }
+    [data-depth='3'] { --d: 3; }
+    [data-depth='4'] { --d: 4; }
+    [data-depth='5'] { --d: 5; }
+    [data-depth='6'] { --d: 6; }
+    [data-depth='7'] { --d: 7; }
+    [data-depth='8'] { --d: 8; }
+    [data-depth='9'] { --d: 9; }
+    [data-depth='10'] { --d: 10; }
+    [role='treeitem']:hover,
+    .deleted-link:hover,
+    .items [role='option']:hover {
+      background: var(--surface-hover);
+      transition-duration: var(--motion-instant);
+    }
+    /* Where you are: a sheet lifted off the window, like the active tab. */
+    [role='treeitem'][aria-selected='true'],
+    .deleted-link[aria-current='true'] {
+      background: var(--tab-active);
+      box-shadow: var(--rim), var(--shadow-1);
+      font-weight: var(--weight-medium);
+    }
+    [role='treeitem']:focus-visible,
+    .items [role='option']:focus-visible {
+      outline-offset: 0;
+    }
+    .deleted-link {
+      gap: var(--space-2);
+      margin-top: var(--space-4);
+      padding-left: 26px;
+    }
+    .label,
+    .t,
+    .meta {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .twisty {
+      display: grid;
+      place-items: center;
+      flex: none;
+      width: 20px;
+      height: 20px;
+      border-radius: var(--radius-sm);
+      transition: rotate var(--motion-standard) var(--ease-spring);
+    }
+    .twisty:hover {
+      background: var(--surface-hover);
+    }
+    .twisty.open {
+      rotate: 90deg;
+    }
+    .twisty.none {
+      visibility: hidden;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 2px;
+      margin: var(--space-2) 0 var(--space-3) -10px;
+    }
+    .sort {
+      display: inline-flex;
+      align-items: center;
+      height: 28px;
+      margin-left: var(--space-1);
+      padding-left: var(--space-2);
+      border-left: var(--border-w) solid var(--border);
+      color: var(--text-secondary);
+      font-size: var(--text-sm);
+    }
+    .toolbar .hint {
+      margin-left: auto;
+      color: var(--text-secondary);
+      font-size: var(--text-sm);
+      font-variant-numeric: tabular-nums;
+    }
+  
+    /* Kit fix-ups. page.css's `button { font: inherit; color: inherit }` outranks kit.css's :where() rules, and the
+       finishes raise every neutral .button, ghost ones included (proposed: .ghost in finish.css's :not() list; the
+       doubled .toolbar outranks that rule, which loads later). Delete once those land. */
+    .button {
+      font-size: var(--text-sm);
+      font-weight: var(--weight-medium);
+    }
+    .button:disabled {
+      color: var(--text-disabled);
+    }
+    .toolbar.toolbar .button.ghost.small {
+      background-image: none;
+      box-shadow: none;
+    }
+  
+    .items {
+      display: grid;
+      gap: 2px;
+      padding: var(--space-1);
+    }
+    .items [role='option'] {
+      display: grid;
+      grid-template-columns: 20px minmax(120px, 1fr) minmax(0, 1.1fr);
+      align-items: center;
+      gap: var(--space-3);
+      height: 38px;
+      padding: 0 var(--space-3);
+      border-radius: var(--radius-md);
+      user-select: none;
+      transition:
+        background-color var(--motion-micro) var(--ease-out),
+        scale var(--motion-standard) var(--ease-spring);
+    }
+    .items [role='option']:active {
+      scale: 0.99;
+    }
+    .items [role='option'][aria-selected='true'] {
+      background: var(--accent-soft);
+    }
+    .meta {
+      color: var(--text-secondary);
+      font-size: var(--text-sm);
+    }
+    .ico {
+      display: grid;
+      place-items: center;
+      width: 16px;
+      height: 16px;
+      color: var(--text-secondary);
+    }
+    .letter {
+      border-radius: 4px;
+      font-size: var(--text-2xs);
+      font-weight: var(--weight-semibold);
+      line-height: 1;
+    }
+    .mono-0 { background: var(--mono-0-bg); color: var(--mono-0-fg); }
+    .mono-1 { background: var(--mono-1-bg); color: var(--mono-1-fg); }
+    .mono-2 { background: var(--mono-2-bg); color: var(--mono-2-fg); }
+    .mono-3 { background: var(--mono-3-bg); color: var(--mono-3-fg); }
+    .mono-4 { background: var(--mono-4-bg); color: var(--mono-4-fg); }
+    .mono-5 { background: var(--mono-5-bg); color: var(--mono-5-fg); }
+    [data-drop='into'] {
+      box-shadow: inset 0 0 0 var(--focus-w) var(--accent);
+    }
+    [data-drop='before'] {
+      box-shadow: inset 0 var(--focus-w) 0 var(--accent);
+    }
+    [data-drop='after'] {
+      box-shadow: inset 0 calc(-1 * var(--focus-w)) 0 var(--accent);
+    }
+    .err {
+      margin: 0 0 var(--space-3);
+      color: var(--warning);
+      font-size: var(--text-sm);
+    }
+  
+    @media (max-width: 720px) {
+      .bar,
+      .app {
+        padding: 0 var(--space-4);
+      }
+      .app {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0;
+      }
+      .items [role='option'] {
+        grid-template-columns: 20px minmax(0, 1fr) minmax(0, 0.8fr);
+      }
     }
   }
 </style>

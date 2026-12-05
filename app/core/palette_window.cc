@@ -50,7 +50,7 @@ cef_color_t InitialBackground(const std::string& theme, bool is_private) {
     dark = global && global->GetChromeColorSchemeMode() == CEF_COLOR_VARIANT_DARK;
   }
   if (is_private) return dark ? CefColorSetARGB(255, 0x25, 0x17, 0x31) : CefColorSetARGB(255, 0xfc, 0xf9, 0xff);
-  return dark ? CefColorSetARGB(255, 0x1d, 0x1c, 0x27) : CefColorSetARGB(255, 0xff, 0xff, 0xff);
+  return dark ? CefColorSetARGB(255, 0x1b, 0x1a, 0x24) : CefColorSetARGB(255, 0xff, 0xff, 0xff);
 }
 
 }  // namespace

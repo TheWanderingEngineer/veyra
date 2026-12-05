@@ -41,58 +41,96 @@
 {#if error}<p class="error" role="alert">Could not open that: {error}</p>{/if}
 
 <style>
+  /* A sheet on the window (solid: 14 px corners), a frosted pill (glass) or a line (outline); over a background the
+     fill and ring come from the page's ink variables (NewTab.svelte). Above it, a quiet Fold mark drawn in CSS (the
+     bars of FoldMark.svelte as two clipped layers). The ambient shadow sits on the form: the finishes replace the
+     field's own. */
   .search {
+    --r: var(--radius-xl);
     position: relative;
-    width: min(600px, 100%);
+    width: min(616px, 100%);
+    margin-top: 50px;
+    border-radius: var(--r);
+  }
+  .search::before,
+  .search::after {
+    content: '';
+    position: absolute;
+    bottom: calc(100% + 22px);
+    left: calc(50% - 15px);
+    width: 30px;
+    height: 26px;
+    background: var(--fold-front);
+    clip-path: polygon(0 0, 28.7% 0, 64.3% 100%, 35.6% 100%);
+  }
+  .search::after {
+    background: var(--fold-back);
+    clip-path: polygon(71.3% 0, 100% 0, 66.9% 93%, 52.5% 52.7%);
+  }
+  .solid {
+    box-shadow: 0 8px 24px -10px light-dark(rgb(19 18 26 / 0.16), rgb(0 0 0 / 0.5));
+  }
+  .glass {
+    --r: var(--radius-full);
   }
   .lead {
     position: absolute;
     z-index: 1;
-    inset: 0 auto 0 var(--space-4);
+    inset: 0 auto 0 18px;
     display: grid;
     place-items: center;
-    color: var(--ink-2, var(--text-secondary));
+    color: var(--ink-2);
     pointer-events: none;
+    transition: color var(--t);
+  }
+  .search:focus-within .lead {
+    color: var(--ink);
   }
   input {
     width: 100%;
-    height: 48px;
-    padding: 0 var(--space-4) 0 46px;
-    border: var(--border-w) solid var(--field-border, var(--border-strong));
-    border-radius: var(--radius-full);
-    background: var(--field-bg, var(--surface));
+    height: 52px;
+    padding: 0 var(--space-5) 0 48px;
+    border: var(--border-w) solid var(--field-border);
+    border-radius: var(--r);
+    background: var(--field-bg);
     color: inherit;
     font-size: var(--text-lg);
-    box-shadow: 0 1px 2px rgb(19 18 26 / 0.04), 0 4px 16px rgb(19 18 26 / 0.04);
+    box-shadow: var(--rim), 0 1px 2px light-dark(rgb(19 18 26 / 0.06), rgb(0 0 0 / 0.3));
     transition:
-      border-color var(--motion-micro) var(--ease-standard),
-      box-shadow var(--motion-standard) var(--ease-standard);
+      border-color var(--t),
+      box-shadow var(--t);
   }
-  /* Glass: frosted and translucent over any background. Outline: no fill, a clear border only. */
   .glass input {
-    border-color: var(--field-border, color-mix(in oklab, var(--border-strong) 70%, transparent));
-    background: var(--field-bg, color-mix(in oklab, var(--surface) 55%, transparent));
+    background: var(--field-bg, color-mix(in oklab, var(--surface) 60%, transparent));
     backdrop-filter: blur(18px) saturate(1.4);
-    box-shadow: 0 8px 32px rgb(19 18 26 / 0.12), inset 0 1px 0 rgb(255 255 255 / 0.12);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 10px 32px -12px rgb(0 0 0 / 0.3);
   }
   .outline input {
-    border-width: 1.5px;
-    border-color: var(--field-hover, var(--border-strong));
+    border: 1.5px solid var(--field-hover);
     background: transparent;
     box-shadow: none;
   }
   input::placeholder {
-    color: var(--ink-2, var(--text-secondary));
+    color: var(--ink-2);
   }
   input:hover {
-    border-color: var(--field-hover, color-mix(in oklab, var(--accent) 35%, var(--border-strong)));
+    border-color: var(--field-hover);
   }
+  /* Focus: the accent ring (1.5 px) and a soft halo. */
   input:focus-visible {
     outline: none;
-    border-color: var(--field-focus, var(--accent));
-    box-shadow: 0 0 0 var(--focus-w) var(--focus-ring);
+    border-color: var(--ring);
+    box-shadow:
+      0 0 0 0.5px var(--ring),
+      0 0 0 4px color-mix(in oklab, var(--ring) 24%, transparent);
   }
   input::-webkit-search-cancel-button {
+    width: 16px;
+    height: 16px;
+    margin-left: var(--space-2);
+    background: var(--ink-2);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 4.5l7 7m0-7-7 7' stroke='%23000' stroke-width='1.75' stroke-linecap='round'/%3E%3C/svg%3E");
+    appearance: none;
     cursor: pointer;
   }
   .error {

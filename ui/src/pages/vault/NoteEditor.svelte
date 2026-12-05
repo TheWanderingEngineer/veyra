@@ -126,24 +126,24 @@
     position: fixed;
     inset: 0;
     z-index: 60;
-    background: rgb(10 10 16 / 0.36);
-    backdrop-filter: blur(2px);
-    animation: fade var(--motion-standard) var(--ease-standard);
+    background: light-dark(rgb(19 18 26 / 0.28), rgb(0 0 0 / 0.5));
+    animation: fade var(--motion-standard) var(--ease-out);
   }
+  /* A dialog-like sheet (--shadow-3) that rises from just below its place. */
   .sheet {
     position: fixed;
     z-index: 61;
     inset: 40px max(24px, calc((100vw - 880px) / 2)) 40px;
     display: flex;
     flex-direction: column;
-    border-radius: calc(var(--radius-lg) * 1.5);
-    background: var(--surface);
+    border-radius: var(--radius-xl);
+    background: var(--surface-raised);
     box-shadow:
       var(--edge-highlight, 0 0 #0000),
-      inset 0 0 0 var(--border-w) var(--border-strong),
-      0 30px 80px rgb(0 0 0 / 0.3);
+      var(--rim),
+      var(--shadow-3);
     overflow: hidden;
-    animation: rise var(--motion-emphasis) var(--ease-standard);
+    animation: rise var(--motion-emphasis) var(--ease-spring);
   }
   @keyframes fade {
     from {
@@ -153,14 +153,16 @@
   @keyframes rise {
     from {
       opacity: 0;
-      transform: translateY(10px) scale(0.99);
+      scale: 0.98;
+      translate: 0 10px;
     }
   }
   .bar {
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    padding: var(--space-3) var(--space-3) var(--space-3) var(--space-5);
+    min-height: 60px;
+    padding: var(--space-2) var(--space-3) var(--space-2) var(--space-5);
     border-bottom: var(--border-w) solid var(--border);
   }
   .ico {
@@ -174,13 +176,21 @@
     outline: none;
     background: transparent;
     color: var(--text-primary);
-    font-size: var(--text-xl);
+    font-size: var(--text-3xl);
     font-weight: var(--weight-semibold);
+    font-feature-settings: var(--font-display-features);
+    letter-spacing: -0.02em;
+  }
+  .title::placeholder,
+  textarea::placeholder {
+    color: var(--text-secondary);
   }
   .status {
     color: var(--text-secondary);
     font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
     white-space: nowrap;
+    margin-right: var(--space-2);
   }
   .status.err {
     color: var(--warning);

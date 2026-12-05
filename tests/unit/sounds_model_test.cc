@@ -41,6 +41,50 @@ TEST(SoundsModel, EventsAndPacksRoundTripAndAreUnique) {
   EXPECT_EQ(EventVolumePref(Event::kUnpin), "sounds.level.pin");
 }
 
+TEST(SoundsModel, VeyraIsTheDefaultPackAndListedFirst) {
+  EXPECT_EQ(DefaultSettings().pack, Pack::kVeyra);
+  EXPECT_EQ(kDefaultPack, Pack::kVeyra);
+  EXPECT_STREQ(PackId(Pack::kVeyra), "veyra");
+  EXPECT_STREQ(Info(Pack::kVeyra).name, "Veyra");
+  // The existing packs keep their ids (stored choices stay valid).
+  EXPECT_EQ(ParsePack("soft"), Pack::kSoft);
+  EXPECT_EQ(ParsePack("glass"), Pack::kGlass);
+  EXPECT_EQ(ParsePack("wood"), Pack::kWood);
+  EXPECT_EQ(ParsePack("tones"), Pack::kTones);
+  EXPECT_FALSE(ParsePack("Veyra"));
+  // Settings lists every pack once, the default first.
+  EXPECT_EQ(ListedPack(0), kDefaultPack);
+  std::set<int> seen;
+  for (int i = 0; i < kPackCount; ++i)
+    EXPECT_TRUE(seen.insert(static_cast<int>(ListedPack(i))).second) << i;
+  EXPECT_EQ(static_cast<int>(seen.size()), kPackCount);
+  EXPECT_EQ(ListedPack(-1), ListedPack(0));  // Out of range: safe.
+  EXPECT_EQ(ListedPack(kPackCount), ListedPack(0));
+  EXPECT_EQ(Info(static_cast<Pack>(99)).pack, Pack::kSoft);
+}
+
+TEST(SoundsModel, DropAndToggleAreSidebarEvents) {
+  const EventInfo& drop = Info(Event::kDrop);
+  EXPECT_STREQ(drop.id, "drop");
+  EXPECT_TRUE(drop.listed && drop.default_on && drop.from_ui);
+  EXPECT_EQ(drop.default_volume, 70);
+  EXPECT_EQ(drop.priority, Priority::kNormal);
+  EXPECT_EQ(drop.setting, Event::kDrop);
+  const EventInfo& toggle = Info(Event::kToggle);
+  EXPECT_STREQ(toggle.id, "toggle");
+  EXPECT_TRUE(toggle.listed && toggle.default_on && toggle.from_ui);
+  EXPECT_EQ(toggle.default_volume, 45);
+  EXPECT_EQ(toggle.priority, Priority::kLow);
+  EXPECT_EQ(ParseEvent("drop"), Event::kDrop);
+  EXPECT_EQ(ParseEvent("toggle"), Event::kToggle);
+  EXPECT_EQ(EventOnPref(Event::kDrop), "sounds.on.drop");
+  EXPECT_EQ(EventVolumePref(Event::kToggle), "sounds.level.toggle");
+  // The existing events keep their values (appended).
+  EXPECT_EQ(static_cast<int>(Event::kError), 10);
+  EXPECT_EQ(static_cast<int>(Event::kDrop), 11);
+  EXPECT_EQ(static_cast<int>(Event::kToggle), 12);
+}
+
 TEST(SoundsModel, OffByDefault) {
   const Settings s = DefaultSettings();
   EXPECT_FALSE(s.enabled);
@@ -103,8 +147,12 @@ TEST(SoundsModel, UiEventsAreTheSidebarsOwnWhenOn) {
   EXPECT_TRUE(ui[static_cast<int>(Event::kMenuOpen)]);
   EXPECT_TRUE(ui[static_cast<int>(Event::kMenuClose)]);
   EXPECT_TRUE(ui[static_cast<int>(Event::kError)]);
+  EXPECT_TRUE(ui[static_cast<int>(Event::kDrop)]);
+  EXPECT_TRUE(ui[static_cast<int>(Event::kToggle)]);
   EXPECT_FALSE(ui[static_cast<int>(Event::kTabOpen)]);  // Native.
   EXPECT_FALSE(ui[static_cast<int>(Event::kDownload)]);
+  s.For(Event::kToggle).on = false;
+  EXPECT_FALSE(UiEvents(s)[static_cast<int>(Event::kToggle)]);
   s.For(Event::kClick).on = false;
   EXPECT_FALSE(UiEvents(s)[static_cast<int>(Event::kClick)]);
   s.volume = 0;
@@ -121,6 +169,19 @@ TEST(SoundsGate, SameEventWithinItsIntervalIsDropped) {
   EXPECT_TRUE(g.Admit(Event::kTabOpen, 1000 + interval + 1).play);
   EXPECT_EQ(g.admitted(), 2u);
   EXPECT_EQ(g.dropped(), 1u);
+}
+
+TEST(SoundsGate, DropAndToggleHaveTheirOwnIntervals) {
+  Gate g;
+  EXPECT_GE(Info(Event::kDrop).min_interval_ms, 100);
+  EXPECT_GE(Info(Event::kToggle).min_interval_ms, 50);
+  EXPECT_TRUE(g.Admit(Event::kDrop, 1000).play);
+  EXPECT_FALSE(g.Admit(Event::kDrop, 1000 + Info(Event::kDrop).min_interval_ms - 1).play);
+  EXPECT_TRUE(g.Admit(Event::kToggle, 1001).play);  // Another event: its own interval.
+  EXPECT_FALSE(g.Admit(Event::kToggle, 1001 + Info(Event::kToggle).min_interval_ms - 1).play);
+  EXPECT_TRUE(g.Admit(Event::kToggle, 1001 + Info(Event::kToggle).min_interval_ms).play);
+  // A click right after a toggle is part of it.
+  EXPECT_FALSE(g.Admit(Event::kClick, 1001 + Info(Event::kToggle).min_interval_ms + 5).play);
 }
 
 TEST(SoundsGate, QuickRepeatsGetQuieterThenRecover) {

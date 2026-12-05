@@ -1,8 +1,8 @@
 # sounds bridge
 
-UI sound effects (SFX-001..SFX-006): short, quiet, synthesized sounds for tabs, menus, pins, bookmarks, downloads and
-errors. **Off by default.** Code: `app/features/sounds/` (CEF-free core in `core/`: model, gate, synthesizer, player,
-outputs), sidebar cues in `ui/src/lib/sounds.ts`, settings in `ui/src/pages/settings/SoundsSection.svelte`.
+UI sound effects (SFX-001..SFX-006): short, quiet, synthesized sounds for tabs, menus, pins, dropped tabs, switches,
+bookmarks, downloads and errors. **Off by default.** Code: `app/features/sounds/` (CEF-free core in `core/`: model,
+gate, synthesizer, player, outputs), sidebar cues in `ui/src/lib/sounds.ts`, settings in `ui/src/pages/settings/SoundsSection.svelte`.
 
 | Command | Args | Reply | Callers |
 |---|---|---|---|
@@ -11,7 +11,7 @@ outputs), sidebar cues in `ui/src/lib/sounds.ts`, settings in `ui/src/pages/sett
 | `sounds.setSettings` | `{enabled?: bool, pack?: PackId, volume?: 0..100, private?: bool, quietWhenBusy?: bool, events?: {[EventId]: {on?: bool, volume?: 0..100}}}` | `Settings`; all or nothing (400 on any bad value, `unpin` is not settable: it follows `pin`); 403 from a private window | sidebar, `veyra://settings` |
 | `sounds.reset` | `{}` | `Settings`: every `sounds.*` pref back to its default except `enabled`; 403 from a private window | sidebar, `veyra://settings` |
 | `sounds.preview` | `{event: EventId, pack?: PackId}` | `{played: bool, reason?: Reason}` | sidebar, `veyra://settings` |
-| `sounds.play` | `{event: "click" \| "menuOpen" \| "menuClose" \| "error"}` | `{played: bool, reason?: Reason}`; other events 400 (they are native) | sidebar |
+| `sounds.play` | `{event: "click" \| "menuOpen" \| "menuClose" \| "error" \| "drop" \| "toggle"}` | `{played: bool, reason?: Reason}`; other events 400 (they are native) | sidebar |
 
 | Event | Data | When |
 |---|---|---|
@@ -21,13 +21,14 @@ Types:
 
 ```ts
 EventId = 'click' | 'tabOpen' | 'tabClose' | 'tabSwitch' | 'menuOpen' | 'menuClose' | 'pin' | 'unpin'
-        | 'bookmark' | 'download' | 'error'
-PackId = 'soft' | 'glass' | 'wood' | 'tones'      // Soft clicks, Glass, Wood, Minimal tones
+        | 'bookmark' | 'download' | 'error' | 'drop' | 'toggle'
+PackId = 'veyra' | 'soft' | 'glass' | 'wood' | 'tones'   // Veyra (the default), Soft clicks, Glass, Wood, Minimal tones
 Settings = {
   enabled: boolean, pack: PackId, volume: number /* 0..100 */, private: boolean, quietWhenBusy: boolean,
   events: {id: EventId, name: string, hint: string, on: boolean, volume: number, defaultVolume: number}[],  // no 'unpin'
-  packs: {id: PackId, name: string, description: string}[],
-  ui: EventId[],       // what the sidebar should report: [] while off; else the on, non-zero click/menu/error events
+  packs: {id: PackId, name: string, description: string}[],  // in display order: Veyra first
+  ui: EventId[],       // what the sidebar should report: [] while off; else the on, non-zero
+                       // click / menuOpen / menuClose / error / drop / toggle events
   available: boolean,  // false where there is no sound output (true on Windows and macOS)
   error: string,       // the last output error, "" if none
 }
@@ -39,12 +40,12 @@ Reason = 'disabled' | 'eventOff' | 'silent' | 'private' | 'busy' | 'rate' | 'pla
 | Key | Type | Default |
 |---|---|---|
 | `sounds.enabled` | bool | `false` |
-| `sounds.pack` | string | `soft` |
+| `sounds.pack` | string | `veyra` (earlier versions: `soft`; a stored choice is kept, an unknown id falls back to the default) |
 | `sounds.volume` | int 0..100 | `70` |
 | `sounds.private` | bool | `false` (private windows make no sound) |
 | `sounds.quietWhenBusy` | bool | `true` |
 | `sounds.on.<event>` | bool | `true` (every listed event; `unpin` uses `pin`'s) |
-| `sounds.level.<event>` | int 0..100 | per event: click 45, tabOpen / tabClose / pin 75, tabSwitch 55, menuOpen 60, menuClose 45, bookmark 85, download 90, error 80 |
+| `sounds.level.<event>` | int 0..100 | per event: click 45, tabOpen / tabClose / pin 75, tabSwitch 55, menuOpen 60, menuClose 45, bookmark 85, download 90, error 80, drop 70, toggle 45 |
 
 They are not on the `settings.set` allow-list; `veyra://settings` uses `sounds.setSettings`.
 
@@ -62,8 +63,9 @@ They are not on the `settings.set` allow-list; `veyra://settings` uses `sounds.s
   tab-role or switch, not one with `aria-haspopup` (its menu has the sound), unless something else was cued in the
   same task: the click that closes a tab
   already has that sound), `menuOpen` / `menuClose` (every menu, popover and dropdown registered with
-  `ui/src/lib/dismiss.ts`, once per task), `error` (an error toast in the sidebar). The sidebar sends nothing for
-  events not in `ui`, so while sound effects are off a click costs no message.
+  `ui/src/lib/dismiss.ts`, once per task), `error` (an error toast in the sidebar), `drop` (a dragged tab or group
+  lands), `toggle` (a switch or checkbox in the sidebar flips). The sidebar sends nothing for events not in `ui`, so
+  while sound effects are off a click costs no message.
 - **Decision** (`sounds::Decide`, then the gate): off → nothing; event off or at 0 → nothing; master volume 0 →
   nothing; a private window (`TabInfo::is_private`, `BridgeRequest::is_private`, the download's own flag) → nothing
   unless `private`; `quietWhenBusy` and Windows reports presentation mode, quiet hours, a locked screen, or a
@@ -73,16 +75,25 @@ They are not on the `settings.set` allow-list; `veyra://settings` uses `sounds.s
   macOS: no busy detection yet (Focus / Do Not Disturb has no public API for other apps' state), so `quietWhenBusy`
   has no effect there.
 - **Rate limits** (`sounds::Gate`): the same event again within its minimum interval (45 ms click … 300 ms download)
-  is dropped; repeats within 500 ms get quieter (×0.82 each, down to ×0.45); at most 6 low-priority (click, switch,
-  menus) and 9 normal cues per rolling second, high-priority ones (bookmark, download, error) always pass; a click
-  within 250 ms after another cue is dropped. Then the synthesizer: a new instance of an event chokes the old one
+  is dropped (drop 120 ms, toggle 60 ms); repeats within 500 ms get quieter (×0.82 each, down to ×0.45); at most 6
+  low-priority (click, switch, menus, toggle) and 9 normal (tab open / close, pin, drop) cues per rolling second,
+  high-priority ones (bookmark, download, error) always pass; a click within 250 ms after another cue is dropped. Then the synthesizer: a new instance of an event chokes the old one
   (6 ms release), at most 4 voices sound at once (the oldest is released), every sound ends by itself within ~1.1 s.
 - **Previews** (`sounds.preview`, the palette's toggle): play even while sound effects or the event are off, in
   private windows and while busy; only the volumes apply (`silent` at master 0, `eventOff` at event volume 0) and a
   40 ms interval per event.
 - **Gain**: master and event volume each on a squared taper, times the gate's repeat factor. At 100 / 100 sounds
-  peak between about -14 dBFS (Soft clicks, a click) and -4 dBFS (Glass / Tones, a finished download); at the
-  defaults (70 / 45..90) between about -30 and -12 dBFS. Soft clicks is the quietest style.
+  peak between about -15 dBFS (Veyra, a click or menu closing) and -4 dBFS (Glass / Tones, a finished download); at
+  the defaults (70 / 45..90) between about -35 and -12 dBFS. Veyra and Soft clicks are the quietest styles: Veyra's
+  peaks are at or under Soft's for every event, its loudness (K-weighted, loudest 100 ms) 2-4.5 dB above Soft's
+  because its body rings longer (`tools/sounds/`).
+- **Packs** (`sounds::Timbre`, `sfx_synth.cc`; gestures are shared, one key: every pitch is in the major pentatonic
+  over the pack's base, so overlapping sounds are consonant). **Veyra** (default): a soft felt tap on D5 (587 Hz),
+  partials 1 / 2 / 3 (amplitudes 1 / 0.22 / 0.06, decays 42 / 20 / 10 ms), a 6 ms smooth attack (a -43.5 dB toe
+  within 0.25 ms, then smoothstep cubed; decay held until the attack ends), a quiet band-passed noise tap (1.8 kHz,
+  Q 0.8, 4 ms), a 3.2 kHz low-pass. Measured: under 0.1 % of the energy above 3 kHz, the first millisecond 43-46 dB
+  under the peak, single taps silent (-60 dB) within 150 ms, two-note gestures within 260 ms, bookmark / download /
+  error within 480 ms. Soft clicks, Glass, Wood and Minimal tones keep their linear attacks.
 - **Output** (`sounds::Output`, `sounds::Player`): its own WASAPI stream (shared mode, event driven, the endpoint's
   mix format, IAudioClient3 at ~3 ms when the driver offers it, else the default ~10 ms period; category "sound
   effects"; default *console* endpoint; audio session "Veyra sound effects", separate from ambient sounds, so the
@@ -120,6 +131,7 @@ They are not on the `settings.set` allow-list; `veyra://settings` uses `sounds.s
   `{playerMade, threadAlive, outputOpen, device, running, sampleRate, periodFrames, triggers, frames, starts, opens,
   openFailures, peak, nonFinite, maxVoices, stolen, choked, lastLatencyMs, maxLatencyMs, cpuSeconds, previews,
   lastEvent, error, played: {[EventId]: n}, dropped: {[Reason]: n}}`. Nothing of this is stored or logged.
-- Tests: `tests/unit/sounds_model_test.cc`, `tests/unit/sounds_synth_test.cc`, `tests/unit/audio_ring_test.cc` (the
-  macOS output's ring and period helpers), `tests/sounds/sounds_e2e.ps1` (Windows; on macOS run the app with the same
-  switches and `node tests/sounds/sounds_cdp.mjs <port> ""`, see `docs/MAC_BUILD.md`).
+- Tests: `tests/unit/sounds_model_test.cc`, `tests/unit/sounds_synth_test.cc`, `tests/unit/sounds_veyra_test.cc` (the
+  Veyra pack against its sound targets), `tests/unit/audio_ring_test.cc` (the macOS output's ring and period helpers),
+  `tools/sounds/` (`veyra_sfx_render`: every pack and event to WAV files, with measurements),
+  `tests/sounds/sounds_e2e.ps1` (Windows; on macOS run the app with the same switches and `node tests/sounds/sounds_cdp.mjs <port> ""`, see `docs/MAC_BUILD.md`).

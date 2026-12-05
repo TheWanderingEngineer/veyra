@@ -74,6 +74,7 @@
 </script>
 
 <div class="bar" role="search" aria-label="Find in page">
+  <svg class="icon glass" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14zM20 20l-4-4" /></svg>
   <input
     bind:this={input}
     bind:value={text}
@@ -106,17 +107,29 @@
     overflow: hidden;
     background: var(--surface);
   }
-  /* The browser draws the rounded frame, its border and shadow around this page (app/platform/tab_host.h). */
+  /* A compact popover sheet. The browser draws its rounded frame (10 px), hairline and shadow around this page
+     (app/platform/tab_host.h); the page fills it: a quiet field, the counter, icon buttons. */
   .bar {
     display: flex;
     align-items: center;
     gap: 2px;
     height: 100vh;
-    padding: 0 var(--space-2) 0 var(--space-3);
+    padding: 0 6px 0 var(--space-3);
+    border-radius: var(--radius-lg);
     background-color: var(--glass, var(--surface));
     background-image: var(--sheen, none);
     font-size: var(--text-md);
     user-select: none;
+    animation: arrive var(--motion-standard) var(--ease-out);
+  }
+  @keyframes arrive {
+    from {
+      opacity: 0;
+    }
+  }
+  .glass {
+    margin-right: var(--space-2);
+    color: var(--text-secondary);
   }
   input {
     flex: 1;
@@ -149,10 +162,11 @@
   .sep {
     flex: none;
     width: var(--border-w);
-    height: 20px;
+    height: 18px;
     margin: 0 var(--space-1);
-    background: var(--border-strong);
+    background: var(--border);
   }
+  /* Hover answers at once and lets go slowly; a press squeezes the button. */
   button {
     display: grid;
     flex: none;
@@ -164,21 +178,31 @@
     border-radius: var(--radius-md);
     background: transparent;
     color: var(--text-secondary);
+    transition:
+      background-color var(--motion-micro) var(--ease-out),
+      color var(--motion-micro) var(--ease-out),
+      scale var(--motion-standard) var(--ease-spring);
   }
   button:hover:not(:disabled) {
     background: var(--surface-hover);
     color: var(--text-primary);
+    transition-duration: var(--motion-instant), var(--motion-instant), var(--motion-standard);
   }
   button:active:not(:disabled) {
     background: var(--surface-pressed);
+    scale: 0.92;
+  }
+  button:focus-visible {
+    outline-offset: -2px;
   }
   button:disabled {
     color: var(--text-disabled);
   }
   .icon {
+    flex: none;
     fill: none;
     stroke: currentColor;
-    stroke-width: 1.8;
+    stroke-width: 1.75;
     stroke-linecap: round;
     stroke-linejoin: round;
   }
