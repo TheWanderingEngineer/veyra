@@ -1,3 +1,8 @@
+<script module lang="ts">
+  // The level the speaker unmutes to (kept while the sidebar runs, across openings of the panel).
+  let unmuteTo = 0.6;
+</script>
+
 <script lang="ts">
   // The ambient mini-player (AMB-002, AMB-004, AMB-007), mounted by open.ts (lazy) and opened upwards from the
   // sidebar footer. Three parts: the player (play/pause, the mix's name and state, master volume) as a band across
@@ -155,6 +160,14 @@
     if (id === 'master') sendMaster(v);
     else sendVolume(id, v);
   }
+  // The speaker: mute remembers the level, unmute brings it back (after a drag down to 0 it unmutes to 60 %).
+  function toggleMute(): void {
+    const to = master > 0 ? 0 : unmuteTo;
+    if (master > 0) unmuteTo = master;
+    void run('ambient.setMaster', { volume: to });
+    local = { ...local, master: to };
+    release('master');
+  }
   // Drop a local value once the drag ends (the state is the truth again).
   function release(id: string): void {
     setTimeout(() => {
@@ -235,23 +248,37 @@
       </div>
     </div>
 
-    <label class="slider master">
-      <span class="sr-only">Volume</span>
-      <svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M3.5 10v4a1 1 0 0 0 1 1h2.5l4.2 3.5a.8.8 0 0 0 1.3-.6V6.1a.8.8 0 0 0-1.3-.6L7 9H4.5a1 1 0 0 0-1 1z" /><path d="M15.5 9a4.2 4.2 0 0 1 0 6" />
-        {#if master > 0.5}<path d="M18.2 6.5a8 8 0 0 1 0 11" />{/if}
-      </svg>
+    <div class="slider master">
+      <!-- The speaker mutes and unmutes the mix (back to the level it had). -->
+      <button
+        type="button"
+        class="icon mute"
+        aria-label={master > 0 ? 'Mute' : 'Unmute'}
+        title={master > 0 ? 'Mute' : 'Unmute'}
+        onclick={toggleMute}
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3.5 10v4a1 1 0 0 0 1 1h2.5l4.2 3.5a.8.8 0 0 0 1.3-.6V6.1a.8.8 0 0 0-1.3-.6L7 9H4.5a1 1 0 0 0-1 1z" />
+          {#if master > 0}
+            <path d="M15.5 9a4.2 4.2 0 0 1 0 6" />
+            {#if master > 0.5}<path d="M18.2 6.5a8 8 0 0 1 0 11" />{/if}
+          {:else}
+            <path d="M16 9.5l5 5M21 9.5l-5 5" />
+          {/if}
+        </svg>
+      </button>
       <Slider
         min={0}
         max={1}
         step={0.01}
         value={master}
+        label="Volume"
         valuetext="{pct(master)} %"
         oninput={(e) => onVolume('master', e.currentTarget.valueAsNumber)}
         onchange={() => release('master')}
       />
       <span class="pct" aria-hidden="true">{pct(master)}</span>
-    </label>
+    </div>
   </div>
 
   {#if lib.presets.length || lib.mixes.length}
@@ -542,6 +569,28 @@
     flex: none;
     width: 36px;
     margin-right: var(--space-3);
+  }
+  .mute {
+    display: grid;
+    place-items: center;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: inherit;
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      color var(--motion-micro) var(--ease-standard),
+      transform var(--motion-micro) var(--ease-spring);
+  }
+  .mute:hover {
+    background: var(--surface-hover);
+    color: var(--text-primary);
+  }
+  .mute:active {
+    transform: scale(0.92);
+    transition-duration: var(--motion-instant);
   }
   .pct {
     flex: none;
