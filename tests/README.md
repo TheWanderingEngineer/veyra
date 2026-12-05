@@ -279,6 +279,22 @@ Offline pill, Stash, ambient + chevron, settings) must not overlap or leave the 
 ./tests/window/footer_e2e.ps1 -ExePath E:\veyra_wt\<name>\app\Release\veyra.exe [-ShotsDir E:\veyra_wt\<name>-shots]
 ```
 
+### `profiles/picture_e2e.ps1` + `picture_cdp.mjs` — test CDP port (PRF-003)
+
+Profile pictures, 45 checks on a fresh profile (temp folder under `E:\veyra_wt\tmp`). Settings › Profiles ›
+Customize › Picture opens the editor; a text file named `.png` and a PNG whose header announces 400 megapixels are
+refused; a generated 1200 x 800 PNG is chosen (`DOM.setFileInputFiles`, the path a file dialog returns), zoomed with
+the wheel, `+`, the slider (End, Home, PageUp), moved by dragging and arrow keys, reset with `0`, saved. The browser
+then holds a 256 x 256 WebP data URL without metadata; the footer, the profile menu and Settings show it; a private
+window shows the letters; a file dropped on the editor (CDP drag events) loads; Escape keeps the saved picture;
+Remove brings the letters back; a forged picture from the page gets 400. `-ShotsDir` saves the editor (empty, crop
+light and dark, drag over), the footer (light, dark), the menu and the settings section. Sync of the picture: unit
+tests `SyncProfiles.Picture*` and the simulation.
+
+```powershell
+./tests/profiles/picture_e2e.ps1 -ExePath E:\veyra_wt\<name>\app\Release\veyra.exe [-ShotsDir E:\veyra_wt\redesign-shots\profilepic]
+```
+
 ### `extensions/extension_popup_e2e.ps1` — `veyra.exe --load-extension=<fixture> --veyra-extpopup-test=<screenshot dir>` (EXT-001, EXT-003, EXT-009)
 
 One run on a fresh profile with the fixture extension `tests/fixtures/extensions/popup_size` (an MV3 action popup that

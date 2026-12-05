@@ -10,6 +10,7 @@ from the startup picker window), not by a per-profile feature. Storage: `app/ser
 | `profiles.list` | `{}` | `{profiles: Profile[], currentId: number, pickerAtStartup: boolean}` | sidebar, `veyra://settings`, `veyra://profiles` |
 | `profiles.create` | `{name?: string, color?: ColorId, avatar?: string, open?: boolean}` | `{profile: Profile}` | sidebar, `veyra://settings`, `veyra://profiles` |
 | `profiles.update` | `{id: number, name?: string, color?: ColorId, avatar?: string}` (at least one field) | `{profile: Profile}` | sidebar, `veyra://settings` |
+| `profiles.setPicture` | `{id: number, picture: string}` (`""` removes it) | `{profile: Profile}` | `veyra://settings` |
 | `profiles.delete` | `{id: number}` | `{ok: true}` | sidebar, `veyra://settings` |
 | `profiles.open` | `{id: number}` | `{ok: true}` | sidebar, `veyra://settings`, `veyra://profiles` |
 | `profiles.reorder` | `{ids: number[]}` (every profile id exactly once) | `{ok: true}` | sidebar, `veyra://settings` |
@@ -26,13 +27,14 @@ new window, and Quit (Cmd+Q, Dock › Quit) quits (`VeyraWindow::QuitIfIdle`).
 
 | Event | Data | When |
 |---|---|---|
-| `profiles.changed` | `{}` | after any change of the list (create, rename, recolor, avatar, reorder, delete, picker toggle) and when a profile's first window opens or its last window closes (`open` changed). Sent to every window of every profile and to subscribed internal pages. |
+| `profiles.changed` | `{}` | after any change of the list (create, rename, recolor, avatar, picture, reorder, delete, picker toggle; also changes that arrive through sync) and when a profile's first window opens or its last window closes (`open` changed). Sent to every window of every profile and to subscribed internal pages. |
 
 Types:
 
-- `Profile = {id: number, name: string, color: ColorId, avatar: string, isDefault: boolean, open: boolean,
-  createdAt: number (ms), lastUsed: number (ms)}`, in display order. `avatar` is `""` (show the initials of
-  `name`) or one emoji. `open`: the profile has at least one window. The Default profile has `id` 1 and is
+- `Profile = {id: number, name: string, color: ColorId, avatar: string, picture: string, isDefault: boolean,
+  open: boolean, createdAt: number (ms), lastUsed: number (ms)}`, in display order. `avatar` is `""` (show the
+  initials of `name`) or one emoji. `picture` is `""` or the profile picture as a data URL (see "Profile
+  pictures"); where it is set it is shown instead of the avatar. `open`: the profile has at least one window. The Default profile has `id` 1 and is
   always first in a new list; it can be renamed, recolored and reordered but never deleted.
 - `ColorId = "indigo" | "blue" | "teal" | "green" | "amber" | "orange" | "red" | "pink" | "slate"` (preset palette;
   the UI maps ids to its own light/dark values).
@@ -48,6 +50,30 @@ Types:
   except inside a keycap sequence, no whitespace or control characters; else 400.
 - `id`: a positive integer naming an existing profile, else 404. `delete` of the Default profile: 409.
 - `reorder`: a list containing every existing id exactly once, else 400.
+- `picture` (`setPicture`): `""` or `data:image/<webp|png|jpeg>;base64,<standard base64 with padding>` whose bytes
+  start with that format's signature (RIFF....WEBP, the PNG signature, FF D8 FF) and are at most 40 KiB (40,960
+  bytes; the data URL is then at most 54,639 bytes and fits the 64 KiB bridge request limit); else 400
+  `picture: expected "" or a WebP, PNG or JPEG data URL of at most 40 KiB` (`app/services/profiles`
+  `IsValidPicture`).
+
+## Profile pictures (PRF-003)
+
+- **Editor** (`ui/src/components/profiles/PictureEditor.svelte`, opened from Settings › Profiles › Customize ›
+  Picture): choose a file (file dialog) or drop it on the dialog. Accepted: PNG, JPEG, WebP, GIF (first frame),
+  recognized by their first bytes, at most 15 MB and 100 megapixels (read from the header before decoding). The
+  image is placed under a round window: drag to move, wheel or slider to zoom (1x to 8x, never below 64 image
+  pixels across), arrow keys move (Shift: farther), + and - zoom, 0 or Reset start over. Save draws the square
+  under the window at **256 x 256** on a canvas and encodes it as WebP (quality 0.9 stepping down to 0.45 until it
+  is at most 24 KiB; JPEG where WebP cannot be written), so the original file and its metadata (EXIF, location)
+  never leave the page; geometry and limits: `ui/src/lib/picture.ts`.
+- **Storage**: `profiles.db` (schema 3, column `picture`), with the profile.
+- **Shown**: sidebar footer button and profile menu, Settings › Profiles, the startup picker (`veyra://profiles`).
+  The sidebar `state` carries it (below), so the footer paints it with the first snapshot. **Private windows**
+  show the profile's letters or emoji as before (the sidebar ignores the picture there). An image that fails to
+  decode falls back to the letters.
+- **Sync**: the picture is a field of the profile's `profiles` record (`SyncProfile.picture = 7`, per-field LWW;
+  `""` = removed; docs/SYNC_PROTOCOL.md 13). It lives on the sync server only inside the end-to-end encrypted
+  record.
 
 ## Behavior
 
@@ -70,5 +96,5 @@ Types:
 ## Sidebar state
 
 The sidebar's `state` snapshot (ui/BRIDGE.md) carries the window's profile:
-`profile: {id: number, name: string, color: ColorId, avatar: string}` and `profileCount: number`. The window
+`profile: {id: number, name: string, color: ColorId, avatar: string, picture: string}` and `profileCount: number`. The window
 title ends in " - <profile name>" when more than one profile exists.

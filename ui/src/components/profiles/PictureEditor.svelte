@@ -391,8 +391,10 @@
     <p class="error" role="alert">{error}</p>
 
     <div class="actions">
-      <button type="button" class="button ghost" onclick={choose} disabled={!image || busy}>Choose another…</button>
-      <button type="button" class="button ghost" onclick={reset} disabled={!image || busy || (crop.zoom === 1 && crop.x === 0 && crop.y === 0)}>Reset</button>
+      {#if image}
+        <button type="button" class="button ghost" onclick={choose} disabled={busy}>Choose another…</button>
+        <button type="button" class="button ghost" onclick={reset} disabled={busy || (crop.zoom === 1 && crop.x === 0 && crop.y === 0)}>Reset</button>
+      {/if}
       <span class="grow"></span>
       <button class="button" value="">Cancel</button>
       <button class="button primary" value="ok" disabled={!image || busy}>{busy && image ? 'Saving…' : 'Save'}</button>
