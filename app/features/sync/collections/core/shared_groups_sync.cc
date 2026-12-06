@@ -811,8 +811,10 @@ void SharedGroupsModel::ViewToLocal(std::set<std::string>* deferred) {
         }
       }
       std::vector<NewMirrorTab> tabs;
-      for (const MirroredTabView& vt : vg.tabs) tabs.push_back(ToNew(vt));
-      local_->CreateGroup(vg.id, vg.title, vg.color, tabs);
+      for (const MirroredTabView& vt : vg.tabs) {
+        if (!pending_closes_.count(vt.id)) tabs.push_back(ToNew(vt));  // closed here, the close not written yet
+      }
+      if (!tabs.empty()) local_->CreateGroup(vg.id, vg.title, vg.color, tabs);
       continue;
     }
     const LocalMirrorGroup group = *lg;  // (the snapshot is replaced below)
@@ -830,6 +832,8 @@ void SharedGroupsModel::ViewToLocal(std::set<std::string>* deferred) {
       shown.insert(vt.id);
       auto w = where.find(vt.id);
       if (w == where.end()) {
+        // Closed here a moment ago (its close is written after kMirrorCloseDelayMs): not opened again.
+        if (pending_closes_.count(vt.id)) continue;
         local_->AddTab(group.id, static_cast<int>(i), ToNew(vt));
       } else if (w->second.first != group.id) {
         local_->MoveTab(w->second.second, group.id, static_cast<int>(i));

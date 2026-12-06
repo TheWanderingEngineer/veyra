@@ -221,6 +221,7 @@ class SgDevice {
     AdapterEnv env;
     env.post_ui = [this](std::function<void()> t) { queue_.push_back(std::move(t)); };
     env.now_ms = [this] { return clock_.wall(); };
+    env.post_delayed = [this](int64_t ms, std::function<void()> t) { delayed_.push_back({clock_.wall() + ms, std::move(t)}); };
     store_ = std::make_shared<SyncMetaStore>([this](std::function<void(db::Database*)> t) { t(db_.get()); },
                                              env.post_ui);
     model_ = std::make_unique<SharedGroupsModel>(store_, env);
@@ -249,6 +250,15 @@ class SgDevice {
   }
 
   void Pump() {
+    // Delayed tasks that are due (the world's clock moves with Tick).
+    for (auto it = delayed_.begin(); it != delayed_.end();) {
+      if (it->first > clock_.wall()) {
+        ++it;
+        continue;
+      }
+      queue_.push_back(std::move(it->second));
+      it = delayed_.erase(it);
+    }
     for (int guard = 0; guard < 100000 && !queue_.empty(); ++guard) {
       auto t = std::move(queue_.front());
       queue_.pop_front();
@@ -465,6 +475,7 @@ class SgDevice {
   std::unique_ptr<SharedGroupsModel> model_;
   std::unique_ptr<CollectionAdapter> adapter_;
   std::deque<std::function<void()>> queue_;
+  std::vector<std::pair<int64_t, std::function<void()>>> delayed_;
   bool started_ = false;
   uint64_t last_seq_ = 0;
   bool collected_ = false;
@@ -873,6 +884,25 @@ TEST(SyncSharedGroups, CapsOnGroupsAndTabs) {
   EXPECT_EQ(d.local.loose.size(), 4u);  // 1 + 103 tabs, 100 fit
 }
 
+// The real close delay (kMirrorCloseDelayMs): a strip change before the close is due must not open the tab again
+// from the view (the e2e run found this; the other tests close at once).
+TEST(SyncSharedGroups, AClosedTabStaysClosedWhileItsCloseWaits) {
+  SgWorld w(2);
+  w[0].Mirror(w[0].NewGroup({"https://a.test/", "https://b.test/"}));
+  ASSERT_TRUE(w.Settle());
+  w[0].model().set_close_delay_ms(kMirrorCloseDelayMs);
+  w[0].CloseTab(OnlyMirrored(w[0])->tabs[0].id);
+  w.Tick(200);
+  w[0].Changed();  // another strip change, before the close is due
+  ASSERT_TRUE(w.Settle());
+  EXPECT_EQ(OnlyMirrored(w[0])->tabs.size(), 1u);
+  w.Tick(kMirrorCloseDelayMs);
+  w[0].Changed();
+  ASSERT_TRUE(w.Settle());
+  w.ExpectConverged();
+  ASSERT_NE(OnlyMirrored(w[1]), nullptr);
+  EXPECT_EQ(Urls(OnlyMirrored(w[1])), std::vector<std::string>{"https://b.test/"});
+}
 TEST(SyncSharedGroups, TwoDevicesMirroringTheLastFreeGroupAtOnceKeepTheOlderOne) {
   SgWorld w(2);
   for (size_t i = 0; i + 1 < kMaxMirroredGroups; ++i) {
