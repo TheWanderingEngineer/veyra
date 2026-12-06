@@ -164,7 +164,8 @@
   /* In the sidebar: above its footer (44 px), so the footer's buttons stay reachable while a toast shows. */
   :global(body:has(> #app .footer)) .toasts {
     right: var(--space-2);
-    bottom: 52px;
+    /* Above the "Already open" notice (DupNotice.svelte) while it shows. */
+    bottom: calc(52px + var(--dup-notice-h, 0px));
     max-width: calc(100vw - 2 * var(--space-2));
   }
   /* A compact inverted sheet (ink on light, paper on dark) with the icon first; the error tone is its icon (a

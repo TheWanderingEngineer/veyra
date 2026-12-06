@@ -29,6 +29,14 @@
   });
   onMount(() => () => clearTimeout(timer));
 
+  // The toasts (feedback/Toaster.svelte) stack above this notice instead of covering it: they read its height.
+  let height = $state(0);
+  $effect(() => {
+    const root = document.documentElement.style;
+    root.setProperty('--dup-notice-h', height ? `${height + 8}px` : '0px');
+    return () => root.removeProperty('--dup-notice-h');
+  });
+
   function switchTo() {
     void send('tabs.switchToDuplicate', { id: notice.id, other: notice.other });
     onDone();
@@ -49,6 +57,7 @@
   aria-live="polite"
   aria-label="Already open"
   data-dup={notice.id}
+  bind:offsetHeight={height}
   in:arrive
   out:leave
   onpointerenter={() => hold(true)}

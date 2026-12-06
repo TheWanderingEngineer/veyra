@@ -467,15 +467,17 @@ kbd {
 .article.arabic {
   font-family: var(--arabic-serif);
   font-size: calc(var(--rs) * var(--ar-scale));
-  line-height: calc(var(--rl) + 0.22);
+  line-height: calc(var(--rl) + 0.12);
   hyphens: manual;
   font-variant-ligatures: normal;
   letter-spacing: 0;
   word-spacing: 0.04em;
 }
 :root[data-os='win'] .article.arabic:not(.sans) {
-  /* Sakkal Majalla is drawn small. */
+  /* Sakkal Majalla is drawn small; enlarged, it needs less leading (about 37 px per line at the default size,
+     close to the Latin text's 32 px) or the lines look double-spaced. */
   --ar-scale: 1.24;
+  line-height: calc(var(--rl) - 0.1);
 }
 .article.arabic.sans {
   font-family: var(--arabic-sans);
