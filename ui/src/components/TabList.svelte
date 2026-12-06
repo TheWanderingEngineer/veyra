@@ -248,9 +248,9 @@
       return () => el.removeEventListener(type, l);
     });
     // The tabs pack (lib/tabsPlus.svelte.ts: hover cards, selecting several tabs) comes with the pointer or the focus.
-    const load = () => {
+    const load = (e: Event) => {
       const host = plusHost();
-      if (host) void plus().then((p) => p.attach(host));
+      if (host) void plus().then((p) => p.attach(host, e.type[0] === 'p'));
     };
     el.addEventListener('pointerenter', load);
     el.addEventListener('focusin', load);

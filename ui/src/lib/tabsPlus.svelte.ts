@@ -137,9 +137,12 @@ const intent = createHoverIntent(
   },
 );
 
-/** Attaches the pack to the list (once); called on every pointer entry and focus. */
-export function attach(host: ListHost): void {
-  if (!ui.rail) void send('tabs.thumbHint', {});
+/**
+ * Attaches the pack to the list (once); called on every pointer entry (|pointer|: then the tab on screen gets a fresh
+ * picture) and focus.
+ */
+export function attach(host: ListHost, pointer: boolean): void {
+  if (pointer && !ui.rail) void send('tabs.thumbHint', {});
   if (attached === host.scroller) return;
   attached = host.scroller;
   setCards = host.cards;
