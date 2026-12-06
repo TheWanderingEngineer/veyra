@@ -1,0 +1,54 @@
+/* The translate button of the navigation row (TranslateButton.svelte). Part of the lazy control.svelte.ts chunk: the
+   wrapper stays hidden (the hidden attribute) until this is loaded. Not positioned: the popover spans the navigation
+   row (NavBar's .nav is the positioned ancestor), like the password chooser. */
+.trn {
+  display: flex;
+  flex: none;
+}
+.trn[hidden] {
+  display: none;
+}
+.nav:not(.two):has(.trn:not([hidden])):has(.pw-key:not([hidden])) {
+  gap: 2px;
+}
+.trn > button {
+  position: relative;
+}
+.trn svg {
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.trn > button[aria-expanded='true'] {
+  background: var(--surface-pressed);
+  color: var(--text-primary);
+}
+/* A translated page: the button takes the accent; while working, a small pulsing dot. */
+.trn.on > button {
+  color: var(--accent);
+}
+.trn.busy > button::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg);
+  animation: trn-pulse 1.2s var(--ease-standard) infinite alternate;
+}
+@keyframes trn-pulse {
+  to {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .trn.busy > button::after {
+    animation: none;
+  }
+}

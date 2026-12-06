@@ -160,10 +160,14 @@ struct PageMenu {
 
 // A plain item a feature adds to a web page's context menu (RL-001 "Add page
 // to reading list"), next to the submenu above: the page menu or a link's
-// menu. |run| runs after the menu closed.
+// menu. |run| runs after the menu closed. From Feature::PageMenuItems
+// (TRN-004/006 translation) |for_selection| items follow the selection's
+// search item (only when text is selected), the others go at the end of the
+// page menu.
 struct PageMenuItem {
   std::string label;
   std::function<void()> run;
+  bool for_selection = false;  // PageMenuItems only.
 };
 
 // One bridge call routed to a feature.
@@ -494,6 +498,13 @@ class Feature {
   // tabs. Answer from memory (no I/O).
   virtual void PageContextItems(const TabInfo& tab, const std::string& link_url,
                                 std::vector<PageMenuItem>* items) {}
+
+  // Selection and page items for a context menu of |tab| (PageMenuItem with
+  // for_selection; TRN-004/006). |selection| is the selected text ("" for
+  // none). Asked every time, private windows included (unlike the two
+  // above); answer from memory (no I/O). At most 10 items are shown in all.
+  virtual void PageMenuItems(const TabInfo& tab, const std::string& selection,
+                             std::vector<PageMenuItem>* items) {}
 
   // Legacy: a Ctrl/Cmd or Alt key combination that no registered command
   // (window or feature, see Commands()) handled, in any window (sidebar or

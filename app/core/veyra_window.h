@@ -1239,6 +1239,9 @@ class VeyraWindow : public CefWindowDelegate,
   // The feature submenu of the last page context menu (PageMenu::run).
   std::function<void(size_t)> menu_feature_run_;
   std::vector<std::function<void()>> menu_feature_items_;  // RL-001 plain items.
+  // Features' selection and page items of the last context menu
+  // (Feature::PageMenuItems, in page_basics::FeatureExtraIndex order).
+  std::vector<std::function<void()>> menu_feature_extras_;
   // When a drag last entered the sidebar (steady clock ms; 0: none).
   int64_t sidebar_drag_entered_ms_ = 0;
 

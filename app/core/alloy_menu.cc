@@ -157,6 +157,12 @@ bool Build(const Input& in, std::vector<Item>* out) {
     m.push_back(Cmd(kCefCopy, "&Copy"));
     m.push_back(Cmd(page_basics::kCmdSearchSelection,
                         page_basics::SearchSelectionLabel(in.engine_name, in.selection)));
+    // Features' selection items (TRN-006 "Translate “…”").
+    for (size_t k = 0; k < in.selection_items.size(); ++k) {
+      const int id = page_basics::kCmdFeatureExtraFirst + static_cast<int>(k);
+      if (id > page_basics::kCmdFeatureExtraLast) break;
+      m.push_back(Cmd(id, Escape(in.selection_items[k])));
+    }
     m.push_back(Separator());
   }
 
@@ -175,6 +181,14 @@ bool Build(const Input& in, std::vector<Item>* out) {
       m.push_back(Separator());
       m.push_back(in.dialogs_blocked ? Cmd(page_basics::kCmdAllowDialogs, "Allow dialogs from this page")
                                      : Cmd(page_basics::kCmdBlockDialogs, "Block dialogs from this page"));
+    }
+    // Features' page items (TRN-004 "Translate page"); no selection here, so they come first in
+    // page_basics::FeatureExtraIndex order.
+    if (!in.page_items.empty()) m.push_back(Separator());
+    for (size_t k = 0; k < in.page_items.size(); ++k) {
+      const int id = page_basics::kCmdFeatureExtraFirst + static_cast<int>(k);
+      if (id > page_basics::kCmdFeatureExtraLast) break;
+      m.push_back(Cmd(id, Escape(in.page_items[k])));
     }
     if (!in.feature_items.empty()) {
       m.push_back(Separator());

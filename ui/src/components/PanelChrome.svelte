@@ -5,7 +5,8 @@
   // opens a collapsed panel over the page on hover / closes it when the pointer or the focus leaves (lib/panel.ts).
   // It also starts lib/sidebarBasics.ts (sidebar text drops, active tab kept in view) and synctabs/host.ts
   // (tabs from other devices, tabs sent to this device: SYNC-011, SYNC-012) and readinglist/host.ts (reading list
-  // sheet and the address field's reader buttons: RL-001, PG-006).
+  // sheet and the address field's reader buttons: RL-001, PG-006) and the translate button (translate/control.svelte.ts:
+  // TRN-001, TRN-004).
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import { startSyncTabs } from './synctabs/host';
@@ -51,10 +52,18 @@
     const stopBasics = startSidebarBasics(aside);
     const stopSyncTabs = startSyncTabs(aside);
     const stopReadingList = startReadingList(aside);
+    // TRN-001/004: the translate button of the navigation row, its own lazy chunk (translate/control.svelte.ts).
+    let stopTranslate: (() => void) | undefined;
+    let gone = false;
+    void import('./translate/control.svelte').then((m) => {
+      if (!gone) stopTranslate = m.install(aside);
+    });
     return () => {
       stopBasics();
       stopSyncTabs();
       stopReadingList();
+      gone = true;
+      stopTranslate?.();
       aside.removeEventListener('pointerenter', enter);
       aside.removeEventListener('pointerleave', leave);
       aside.removeEventListener('focusout', out);

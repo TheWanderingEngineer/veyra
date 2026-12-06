@@ -177,6 +177,18 @@ void AdjustContextMenu(MenuModel& model, const ContextMenuInput& input) {
     }
     ReplaceAt(model, i, kCmdSearchSelection, SearchSelectionLabel(input.engine_name, input.selection));
   }
+  // Features' selection items (TRN-006 "Translate “…”") after it (or after Copy).
+  if (!input.selection.empty() && !input.selection_items.empty()) {
+    size_t at = IndexOf(model, kCmdSearchSelection);
+    if (at == model.Count()) at = IndexOf(model, IDC_CONTENT_CONTEXT_COPY);
+    if (at != model.Count()) {
+      const size_t n = std::min<size_t>(input.selection_items.size(), kCmdFeatureExtraLast - kCmdFeatureExtraFirst + 1);
+      for (size_t k = 0; k < n; ++k) {
+        model.InsertItemAt(at + 1 + k, kCmdFeatureExtraFirst + static_cast<int>(k),
+                           EscapeMnemonics(input.selection_items[k]));
+      }
+    }
+  }
 
   // View source as a Veyra tab (Chromium's opens the page itself).
   if (size_t i = IndexOf(model, IDC_VIEW_SOURCE); i != model.Count()) {
@@ -233,9 +245,21 @@ void AdjustContextMenu(MenuModel& model, const ContextMenuInput& input) {
     }
   }
 
+  // Features' page items (TRN-004 "Translate page") at the end of the page menu.
+  const bool page_menu = IndexOf(model, IDC_BACK) != model.Count();
+  if (page_menu && !input.page_items.empty()) {
+    const size_t first = input.selection.empty() ? 0 : input.selection_items.size();
+    const size_t at = model.Count();
+    model.InsertSeparatorAt(at);
+    for (size_t k = 0; k < input.page_items.size(); ++k) {
+      const int id = kCmdFeatureExtraFirst + static_cast<int>(first + k);
+      if (id > kCmdFeatureExtraLast) break;
+      model.InsertItemAt(at + 1 + k, id, EscapeMnemonics(input.page_items[k]));
+    }
+  }
+
   // SYNC-012: "Send page to device" (or another feature's submenu) at the
   // end of the page menu; "Send link to device" after the link items.
-  const bool page_menu = IndexOf(model, IDC_BACK) != model.Count();
   const bool link_menu = input.has_link && input.link_openable && link_extras != kNone && link_extras <= model.Count();
   // RL-001: plain feature items ("Add page to reading list") before the submenu.
   bool items_added = false;
@@ -335,6 +359,11 @@ int FeatureMenuIndex(int command_id) {
 int FeatureItemIndex(int command_id) {
   if (command_id < kCmdFeatureItemFirst || command_id > kCmdFeatureItemLast) return -1;
   return command_id - kCmdFeatureItemFirst;
+}
+
+int FeatureExtraIndex(int command_id) {
+  if (command_id < kCmdFeatureExtraFirst || command_id > kCmdFeatureExtraLast) return -1;
+  return command_id - kCmdFeatureExtraFirst;
 }
 
 LinkTarget RouteDisposition(Disposition disposition) {

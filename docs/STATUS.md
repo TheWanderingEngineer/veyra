@@ -8,8 +8,8 @@
 
 | Status | Rows |
 |---|---|
-| Planned | 208 |
-| In Progress | 336 |
+| Planned | 198 |
+| In Progress | 346 |
 | Implemented | 24 (PLT-001, Windows-only; SRV-001, 002, 005, 006, 007, 010–016, 018 and VLT-040, 042–046, 048–051, Server-only) |
 | Tested | 0 |
 | Experimental · Blocked · Won't Do | 2 (Blocked: UI-030, OSW-006) |
@@ -688,17 +688,17 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| TRN-001 | P1 | Local language detection and offer | Planned | Win, Mac | — |  |
-| TRN-002 | P1 | Selectable translation engines with fallback | Planned | Win, Mac | — |  |
-| TRN-003 | P1 | Translation configurations; Arabic target | Planned | Win, Mac | — |  |
-| TRN-004 | P1 | Viewport-first fast translation | Planned | Win, Mac | — |  |
-| TRN-005 | P1 | DOM-preserving translation, show original | Planned | Win, Mac | — |  |
-| TRN-006 | P1 | Quick translate selection | Planned | Win, Mac | — |  |
-| TRN-007 | P1 | Per-session translation cache | Planned | Win, Mac | — |  |
+| TRN-001 | P1 | Local language detection and offer | In Progress | Win, Mac | `tests/unit/translate_core_test.cc`; `tests/translate/translate_e2e.ps1`, `translate_e2e_mac.sh` | Win, Mac: on-device detection (script + common words, the page lang as a hint; `core/languages.cc`); a quiet sidebar button offers to translate a page in another language; always / never per language, never per site |
+| TRN-002 | P1 | Selectable translation engines with fallback | In Progress | Win, Mac | `tests/unit/translate_core_test.cc`; `tests/translate/translate_e2e.ps1`, `translate_e2e_mac.sh` (AI against loopback mocks) | Win, Mac: on-device Bergamot (Mozilla, Firefox Translations models; default, private, offline) and an optional AI provider (Anthropic or OpenAI-compatible; off by default, key in the OS keystore); order local -> AI, the next one is tried on failure. AI checked only against mocks, not a real provider |
+| TRN-003 | P1 | Translation configurations; Arabic target | In Progress | Win, Mac | `ui/tests/translate.test.mjs`; `tests/translate/translate_e2e.ps1`, `translate_e2e_mac.sh` | Win, Mac: Settings -> Translation (selection: auto / modifier / button / off, delay, languages, both ways, Listen; pages: target (Arabic by default), offer, always / never; language files; AI provider). Device-local prefs, not synced |
+| TRN-004 | P1 | Viewport-first fast translation | In Progress | Win, Mac | `tests/translate/translate_e2e.ps1`, `translate_e2e_mac.sh` | Win, Mac: on-screen segments first (IntersectionObserver), the rest as it scrolls into view; the engine runs off the UI thread (Web Workers in a hidden engine browser) |
+| TRN-005 | P1 | DOM-preserving translation, show original | In Progress | Win, Mac | `tests/unit/translate_core_test.cc`; `tests/translate/translate_e2e.ps1`, `translate_e2e_mac.sh` | Win, Mac: inline elements travel through the engine as tags and keep their nodes (links, bold, listeners); code, `translate=no` and editable content skipped; Show original puts the original nodes back (checked: identical innerHTML) |
+| TRN-006 | P1 | Quick translate selection | In Progress | Win, Mac | `tests/unit/translate_core_test.cc`; `tests/translate/translate_e2e.ps1`, `translate_e2e_mac.sh` | Win, Mac: card next to the selection (closed shadow root, top layer, takes no focus): the word's meaning in its sentence (word alignment), the whole sentence, Copy, Listen, Translate page; context menu and Ctrl/Cmd+Shift+U |
+| TRN-007 | P1 | Per-session translation cache | In Progress | Win, Mac | `tests/unit/translate_core_test.cc`; `tests/translate/translate_e2e.ps1`, `translate_e2e_mac.sh` | Win, Mac: memory-only LRU per (engine, languages, segment), not for private windows; a page translated again comes from it in about 30 ms |
 | TRN-008 | P2 | Translate input text | Planned | Win, Mac | — |  |
-| TRN-009 | P2 | Local model download management | Planned | Win, Mac | — |  |
-| TRN-010 | P1 | Private windows use local engine | Planned | Win, Mac | — |  |
-| TRN-011 | P1 | RTL rendering after translation | Planned | Win, Mac | — |  |
+| TRN-009 | P2 | Local model download management | In Progress | Win, Mac | `tests/unit/translate_core_test.cc`; `tests/translate/translate_e2e.ps1`, `translate_e2e_mac.sh` | Win, Mac: language files from the update feed (`<feed>/translation/`), pinned by size and SHA-256, downloaded on demand with progress, stored once per install, deletable in Settings; published with `tools/release/publish_translation_models.ps1` |
+| TRN-010 | P1 | Private windows use local engine | In Progress | Win, Mac | `tests/unit/translate_core_test.cc` | Win, Mac: in code (no AI provider and no cache for private windows); not yet checked end to end |
+| TRN-011 | P1 | RTL rendering after translation | In Progress | Win, Mac | `tests/translate/translate_e2e.ps1`, `translate_e2e_mac.sh` | Win, Mac: translated blocks get the target language's lang and dir (Arabic right to left), restored by Show original |
 
 ## 22.1 Design Language
 
