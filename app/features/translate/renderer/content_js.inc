@@ -497,9 +497,26 @@ function partsInto(container, parts, markClass) {
   }
 }
 
+// Speech synthesis may not exist yet when this script starts (before any page script): taken on first use then.
+function speech() {
+  if (!N.speechSynthesis) {
+    try {
+      const s = W.speechSynthesis;
+      if (s) {
+        const P = Object.getPrototypeOf(s);
+        N.speak = P.speak;
+        N.cancelSpeech = P.cancel;
+        N.Utterance = N.Utterance || W.SpeechSynthesisUtterance;
+        N.speechSynthesis = s;
+      }
+    } catch {}
+  }
+  return N.speechSynthesis;
+}
+
 function speak(text, lang) {
   try {
-    if (!N.speechSynthesis || !N.Utterance) return;
+    if (!speech() || !N.Utterance) return;
     R(N.cancelSpeech, N.speechSynthesis, []);
     const u = new N.Utterance(text);
     u.lang = lang;
@@ -559,7 +576,8 @@ function showBubble(m) {
   const x = el('button', 'x');
   attr(x, 'type', 'button');
   attr(x, 'aria-label', L.close || 'Close');
-  add(x, icon('close'));
+)JS",
+R"JS(  add(x, icon('close'));
   on(x, 'click', (e) => {
     if (trusted(e)) hideBubble();
   });
@@ -572,8 +590,7 @@ function showBubble(m) {
   } else if (m.state === 'error') {
     add(card, el('div', 'msg err', m.message || 'Translation failed'));
   } else if (m.state === 'models' || m.state === 'downloading') {
-)JS",
-R"JS(    const msg = el('div', 'msg', m.message || '');
+    const msg = el('div', 'msg', m.message || '');
     add(card, msg);
     if (m.state === 'downloading') {
       const bar = el('div', 'bar');
@@ -611,7 +628,7 @@ R"JS(    const msg = el('div', 'msg', m.message || '');
   if (m.state === 'done') {
     const text = m.plain || '';
     add(foot, button('copy', L.copy || 'Copy', (b) => copy(text, b)));
-    if (cfg.speak && N.speechSynthesis) {
+    if (cfg.speak && speech()) {
       add(foot, button('speak', L.listen || 'Listen', () => speak(m.word ? m.word : current?.text || '', m.from || '')));
     }
   }
@@ -893,7 +910,8 @@ function inViewport(r) {
 
 // Batches of up to 8 segments / 3000 characters, visible ones first.
 function flush() {
-  if (!page || !page.waiting.length) return;
+)JS",
+R"JS(  if (!page || !page.waiting.length) return;
   const ids = page.waiting.splice(0);
   ids.sort((a, b) => page.segs.get(a).prio - page.segs.get(b).prio || a - b);
   let batch = [];
@@ -908,8 +926,7 @@ function flush() {
     size = 0;
   };
   for (const id of ids) {
-)JS",
-R"JS(    const seg = page.segs.get(id);
+    const seg = page.segs.get(id);
     if (batch.length && (batch.length >= 8 || size + seg.html.length > 3000 || seg.prio !== prio)) sendBatch();
     prio = seg.prio;
     batch.push(id);

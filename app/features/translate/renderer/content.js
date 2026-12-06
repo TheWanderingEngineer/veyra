@@ -407,9 +407,26 @@ function partsInto(container, parts, markClass) {
   }
 }
 
+// Speech synthesis may not exist yet when this script starts (before any page script): taken on first use then.
+function speech() {
+  if (!N.speechSynthesis) {
+    try {
+      const s = W.speechSynthesis;
+      if (s) {
+        const P = Object.getPrototypeOf(s);
+        N.speak = P.speak;
+        N.cancelSpeech = P.cancel;
+        N.Utterance = N.Utterance || W.SpeechSynthesisUtterance;
+        N.speechSynthesis = s;
+      }
+    } catch {}
+  }
+  return N.speechSynthesis;
+}
+
 function speak(text, lang) {
   try {
-    if (!N.speechSynthesis || !N.Utterance) return;
+    if (!speech() || !N.Utterance) return;
     R(N.cancelSpeech, N.speechSynthesis, []);
     const u = new N.Utterance(text);
     u.lang = lang;
@@ -520,7 +537,7 @@ function showBubble(m) {
   if (m.state === 'done') {
     const text = m.plain || '';
     add(foot, button('copy', L.copy || 'Copy', (b) => copy(text, b)));
-    if (cfg.speak && N.speechSynthesis) {
+    if (cfg.speak && speech()) {
       add(foot, button('speak', L.listen || 'Listen', () => speak(m.word ? m.word : current?.text || '', m.from || '')));
     }
   }

@@ -213,7 +213,7 @@ check(await ar.page.js('document.activeElement === document.body || document.act
 await sleep(300); // the card's fade-in
 await shot(ar.page, 'bubble-ar');
 const bubbleMs = [r.b?.ms];
-info(`bubble buttons: ${JSON.stringify(r.b?.byClass.btn || [])}; speechSynthesis in the page: ${await ar.page.js('typeof speechSynthesis')}`);
+check(['Copy', 'Listen', 'Translate page'].every((b) => (r.b?.byClass.btn || []).includes(b)), `bubble buttons: ${JSON.stringify(r.b?.byClass.btn || [])}`);
 
 r = await selectAndRead(ar.page, '#en', 'bank');
 const meanEn = r.b?.byClass.mean?.[0] || '';
