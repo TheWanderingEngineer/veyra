@@ -425,6 +425,14 @@ class Feature {
                               CefRefPtr<CefProcessMessage> message) {
     return false;
   }
+  // A tab's browser is about to be created (CefBrowserHost::CreateBrowser,
+  // every tab of the profile's normal and private windows): add values to
+  // |extra_info|, keys starting with the feature's name. CEF hands them to
+  // every renderer process of the tab before its first document runs
+  // (CefRenderProcessHandler::OnBrowserCreated) and keeps a copy per tab, so
+  // keep it small. It is fixed at creation: later changes must reach running
+  // renderers another way (process messages). Shields: SHLD-006.
+  virtual void AddTabExtraInfo(bool is_private, CefRefPtr<CefDictionaryValue> extra_info) {}
   // The main frame of a tab finished loading a document (CefLoadHandler::
   // OnLoadEnd; not for Veyra's error pages). |frame| is that main frame,
   // e.g. for CefFrame::GetSource (the reading list's reader check, PG-006).

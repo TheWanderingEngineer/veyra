@@ -71,7 +71,7 @@ add_executable(veyra_shields_bench "${CMAKE_SOURCE_DIR}/tests/perf/shields_bench
 SET_EXECUTABLE_TARGET_PROPERTIES(veyra_shields_bench)
 veyra_target_options(veyra_shields_bench)
 target_include_directories(veyra_shields_bench PRIVATE "${CMAKE_SOURCE_DIR}")
-target_link_libraries(veyra_shields_bench veyra_shields_rust)
+target_link_libraries(veyra_shields_bench veyra_shields_rust veyra_zstd)
 add_dependencies(veyra_shields_bench veyra_shields_rust_build)
 target_compile_definitions(veyra_shields_bench PRIVATE
   "VEYRA_SHIELDS_RESOURCES=\"${CMAKE_SOURCE_DIR}/resources/shields\""

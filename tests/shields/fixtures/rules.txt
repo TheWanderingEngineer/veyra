@@ -1,0 +1,20 @@
+! Extra standard-engine rules for tests/shields/shields_v2_e2e.ps1 (--veyra-test-shields-rules).
+! Network
+||ads.adnet.test^
+||news.shields.test^$removeparam=veyra_ref
+! Scriptlet (runs before the page's own scripts)
+news.shields.test##+js(set-constant, veyraListFlag, true)
+news.shields.test##+js(abort-on-property-read, veyraAdLoader)
+! Site cosmetic
+news.shields.test##.veyra-site-ad
+! Procedural
+news.shields.test##div.card:has-text(Sponsored)
+news.shields.test##.inner-ad:upward(.wrap)
+news.shields.test##.sticky:style(position: static !important)
+news.shields.test##.remove-me:remove()
+news.shields.test##.label-row:matches-css(text-transform: uppercase)
+! Generic class / id (looked up as the page adds them)
+##.generic-banner-xyz
+###generic-id-xyz
+! Off on another site through an exception
+other.shields.test#@#.generic-banner-xyz

@@ -1457,8 +1457,13 @@ void VeyraWindow::StartNextTabCreation() {
     // Private windows: every tab in the shared in-memory context (INC-001).
     // Popups and links opened from a tab become tabs of this same window
     // (OnBeforePopup), so they get the same context.
+    // Per-tab data for the renderer processes (Feature::AddTabExtraInfo,
+    // e.g. Shields' scriptlet rules, SHLD-006).
+    CefRefPtr<CefDictionaryValue> extra_info = CefDictionaryValue::Create();
+    Features().ForEach([&](Feature& f) { f.AddTabExtraInfo(is_private_, extra_info); });
     if (CefBrowserHost::CreateBrowser(info, this, tab->url, CefBrowserSettings(),
-                                      nullptr, request_context_)) {
+                                      extra_info->GetSize() > 0 ? extra_info : nullptr,
+                                      request_context_)) {
       return;  // Continues in OnAfterCreated.
     }
     LOG(ERROR) << "CreateBrowser failed for tab " << id;
