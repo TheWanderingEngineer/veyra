@@ -22,6 +22,8 @@ export interface DragHost {
   buildRows(tabs: Tab[]): Row[];
   /** The tab list to show (null: the real one). |dragging| is false once the pointer is released. */
   setPreview(tabs: Tab[] | null, dragging: boolean): void;
+  /** TAB-011: the selected tabs when the pressed tab is one of them: they move together (tabs.moveMany). */
+  selection?: number[];
 }
 
 interface Target {
@@ -54,7 +56,13 @@ export function startDrag(host: DragHost, down: PointerEvent, kind: 'tab' | 'gro
   let grabY = 0;
   let target: Target | null = null;
 
-  const moving = (t: Tab) => (kind === 'tab' ? t.id === id : t.group === id);
+  // TAB-011: a selected tab takes the other selected tabs of its kind (pinned or not) along.
+  const pressed = ui.tabs.find((t) => t.id === id);
+  const many =
+    kind === 'tab' && host.selection && host.selection.length > 1
+      ? new Set(ui.tabs.filter((t) => host.selection!.includes(t.id) && t.pinned === pressed?.pinned).map((t) => t.id))
+      : null;
+  const moving = (t: Tab) => (kind === 'tab' ? (many ? many.has(t.id) : t.id === id) : t.group === id);
 
   /** Rows without the dragged tab or group, each with the number of unpinned tabs (hidden ones too) before it. */
   function slots() {
@@ -121,7 +129,7 @@ export function startDrag(host: DragHost, down: PointerEvent, kind: 'tab' | 'gro
   /** The dragged tile, or the dragged row's wrapper (all rows of a dragged group), follows the pointer. */
   function follow(x: number, y: number): void {
     // The dragged row's wrapper; for a group its header and every row of its tabs.
-    const keys = [key, ...(kind === 'group' ? ui.tabs.filter(moving).map((t) => `t${t.id}`) : [])];
+    const keys = [key, ...(kind === 'group' || many ? ui.tabs.filter((t) => moving(t) && t.id !== id).map((t) => `t${t.id}`) : [])];
     const els = [...scroller.querySelectorAll<HTMLElement>(keys.map((k) => `.row[data-drag="${k}"]`).join())];
     const lead = els[0];
     const parent = lead?.offsetParent?.getBoundingClientRect();
@@ -214,7 +222,9 @@ export function startDrag(host: DragHost, down: PointerEvent, kind: 'tab' | 'gro
     host.setPreview(apply(target), false);
     void tick().then(settle);
     document.dispatchEvent(new Event('veyra:drop')); // lib/sounds.ts
-    if (kind === 'tab') void send('tabs.move', { id, index: target.index, group: target.group, pinned: target.pinned });
+    if (kind === 'tab' && many) {
+      void send('tabs.moveMany', { ids: [...many], index: target.index, group: target.group, pinned: target.pinned });
+    } else if (kind === 'tab') void send('tabs.move', { id, index: target.index, group: target.group, pinned: target.pinned });
     else void send('groups.move', { id, index: target.index });
     // The preview stays until the next snapshot replaces it (no flash of the old order), at most a second.
     previewTimer = window.setTimeout(() => host.setPreview(null, false), 1000);

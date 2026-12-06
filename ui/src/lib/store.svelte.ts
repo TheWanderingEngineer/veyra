@@ -25,7 +25,7 @@ class UiState {
   /** Tab panel layout (VT-002) from the `layout` event. */
   layout: PanelLayout = $state.raw({ collapsed: false, peek: false, expandOnHover: false, width: 264, inset: 0 });
   /** Icon-only rail: collapsed and not peeking. Mirrored to `<html data-rail>` for styles/rail.css. */
-  rail = $derived(this.layout.collapsed && !this.layout.peek);
+  rail = $derived(this.layout.collapsed && !this.layout.peek && !this.layout.zen);
 }
 
 export const ui = new UiState();

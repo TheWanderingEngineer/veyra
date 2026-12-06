@@ -17,7 +17,7 @@
   import TabRename from './TabRename.svelte';
   import { parseLookup } from './bookmarks/lookup';
   import { field } from './bookmarks/model';
-  import { deleteGroupAsks, tabMenu, type FavoriteState, type TabAction } from './tabMenuModel';
+  import { deleteGroupAsks, selectionMenu, tabMenu, type FavoriteState, type SelectionAction, type TabAction } from './tabMenuModel';
   import { parseTargets, type SendTarget } from './synctabs/model';
 
   let {
@@ -28,6 +28,8 @@
     editName = false,
     onRename,
     onClose,
+    ids,
+    onClearSelection,
   }: {
     kind: 'tab' | 'group';
     id: number;
@@ -38,6 +40,9 @@
     /** "Rename tab…" on a row: TabList edits the name in the row itself. */
     onRename?: (id: number) => void;
     onClose: (returnFocus: boolean) => void;
+    /** TAB-011: the selected tabs (|id| among them): the menu acts on all of them (tabMenuModel selectionMenu). */
+    ids?: number[];
+    onClearSelection?: () => void;
   } = $props();
 
   interface Entry {
@@ -66,6 +71,9 @@
   let focusName = false;
 
   const tab = $derived(kind === 'tab' ? ui.tabs.find((t) => t.id === id) : undefined);
+  // TAB-011: several selected tabs (still open), else null; the group entries take the unpinned ones.
+  const many = $derived(kind === 'tab' && ids && ids.length > 1 ? ui.tabs.filter((t) => ids.includes(t.id)) : null);
+  const groupIds = $derived(many ? many.filter((t) => !t.pinned).map((t) => t.id) : [id]);
   const group = $derived(ui.groups.find((g) => g.id === groupId));
   const label = (t: Tab) => t.title.trim() || hostOf(t.url) || t.url;
   const groupName = (g: TabGroup) => g.title || `Unnamed ${colorName(g.color)} group`;
@@ -83,7 +91,7 @@
     pendingGroup = true;
     view = 'group';
     try {
-      const reply = (await call('groups.create', { ids: [id] })) as { id?: unknown };
+      const reply = (await call('groups.create', { ids: groupIds })) as { id?: unknown };
       if (typeof reply?.id !== 'number') throw new Error('bad reply');
       groupId = reply.id;
       focusName = true;
@@ -207,6 +215,7 @@
       readingList: () => saveToList(t),
       close: () => send('tabs.close', { id }),
       closeOthers: () => send('tabs.closeOthers', { id }),
+      closeAbove: () => send('tabs.closeAbove', { id }),
       closeBelow: () => send('tabs.closeBelow', { id }),
       closeDuplicates: () => send('tabs.closeDuplicates', { id }),
     };
@@ -218,6 +227,50 @@
             run: run[e.action],
             keep: e.action === 'newGroup' || e.action === 'addToGroup' || e.action === 'sendToDevice' || (e.action === 'rename' && (t.pinned || !onRename)),
             icon: e.action === 'addToGroup' || e.action === 'sendToDevice' ? ('more' as const) : undefined,
+          }
+        : null,
+    );
+  }
+
+  // TAB-011: every bookmark goes in one go; Undo removes them all.
+  async function bookmarkAll(list: Tab[]) {
+    const added: number[] = [];
+    for (const t of list.filter((x) => /^https?:\/\//i.test(x.url))) {
+      try {
+        const bid = ((await call('bookmarks.add', { url: t.url, title: t.pageTitle?.trim() || label(t) })) as { id?: unknown })?.id;
+        if (typeof bid === 'number') added.push(bid);
+      } catch (e) {
+        failed('add a bookmark', e);
+        break;
+      }
+    }
+    if (!added.length) return;
+    const undo = () => call('bookmarks.remove', { ids: added }).catch(() => {});
+    notify(`Bookmarked ${added.length} ${added.length === 1 ? 'page' : 'pages'}`, { action: { label: 'Undo', run: undo } });
+  }
+
+  function selectionEntries(list: Tab[]): (Entry | null)[] {
+    const all = list.map((t) => t.id);
+    const run: Record<SelectionAction, () => unknown> = {
+      reloadMany: () => all.forEach((x) => send('tabs.reload', { id: x })),
+      pinMany: () => send('tabs.pinMany', { ids: all, pinned: list.some((t) => !t.pinned) }),
+      muteMany: () => send('tabs.muteMany', { ids: all, muted: list.some((t) => !t.muted) }),
+      newGroupMany: addToNewGroup,
+      addToGroupMany: () => (view = 'groups'),
+      removeFromGroupMany: () => send('groups.removeTabs', { ids: list.filter((t) => t.group !== null).map((t) => t.id) }),
+      moveManyToNewWindow: () => send('tabs.moveToNewWindow', { ids: all }),
+      sleepMany: () => send('tabs.sleepMany', { ids: all }),
+      bookmarkMany: () => bookmarkAll(list),
+      clearSelection: () => onClearSelection?.(),
+      closeMany: () => send('tabs.closeMany', { ids: all }),
+    };
+    return selectionMenu(list, ui.tabs, ui.groups.length, ui.activeId).map((e) =>
+      e
+        ? {
+            ...e,
+            run: run[e.action],
+            keep: e.action === 'newGroupMany' || e.action === 'addToGroupMany',
+            icon: e.action === 'addToGroupMany' ? ('more' as const) : undefined,
           }
         : null,
     );
@@ -256,12 +309,14 @@
   };
   const entries: (Entry | null)[] = $derived(
     view === 'tab' && tab
-      ? tabEntries(tab)
+      ? many
+        ? selectionEntries(many)
+        : tabEntries(tab)
       : view === 'groups' && tab
         ? [
             ...ui.groups
-              .filter((g) => g.id !== tab.group)
-              .map((g) => ({ label: groupName(g), run: () => send('groups.addTabs', { id: g.id, ids: [id] }) })),
+              .filter((g) => many || g.id !== tab.group)
+              .map((g) => ({ label: groupName(g), run: () => send('groups.addTabs', { id: g.id, ids: groupIds }) })),
             null,
             { label: 'Back', run: back, keep: true, icon: 'back' as const },
           ]
@@ -416,6 +471,8 @@
       ? `Send ${label(tab)} to device`
     : view === 'group'
       ? `Group ${group ? groupName(group) : ''}`
+      : many
+        ? `${many.length} selected tabs`
       : tab
         ? `Tab ${label(tab)}`
         : 'Tab'}

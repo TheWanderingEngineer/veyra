@@ -38,8 +38,9 @@ if (typeof navigator === 'undefined' || /mac/i.test(navigator.platform)) {
 // The store and the panel helpers, stubbed.
 globalThis.__railTest = { ui: { rail: true, layout: { width: 264 } }, sent: [] };
 const store = dataUrl(`export const ui = globalThis.__railTest.ui;
-export const send = (cmd, args) => (globalThis.__railTest.sent.push([cmd, args]), Promise.resolve(true));`);
-const noop = dataUrl('export const startFrameColors = () => {}, grip = () => {}, gripKey = () => {}, hover = () => {}, focusOut = () => {}, startSidebarBasics = () => () => {}, startSyncTabs = () => () => {};');
+export const send = (cmd, args) => (globalThis.__railTest.sent.push([cmd, args]), Promise.resolve(true));
+export const onFeatureEvent = () => () => {};`);
+const noop = dataUrl('export const startFrameColors = () => {}, grip = () => {}, gripKey = () => {}, hover = () => {}, focusOut = () => {}, startSidebarBasics = () => () => {}, startSyncTabs = () => () => {}, startReadingList = () => () => {};');
 const icons = new URL('rail-icons.mjs', dir);
 writeFileSync(icons, transpile(read('../src/lib/icons.ts')));
 const Icon = await component('../src/components/Icon.svelte', 'Icon', { '../lib/icons': icons.href });
@@ -48,6 +49,7 @@ void Icon;
 const PanelChrome = await component('../src/components/PanelChrome.svelte', 'PanelChrome', {
   './Icon.svelte': iconFile,
   './synctabs/host': noop,
+  './readinglist/host': noop,
   '../lib/panel': noop,
   '../lib/store.svelte': store,
   '../lib/sidebarBasics': noop,

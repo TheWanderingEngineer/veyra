@@ -62,6 +62,8 @@
       keys: keys(',', true),
       run: () => send('commands.run', { id: 'tabPanel.toggle' }),
     },
+    // WIN-007: only the page; the panel opens from the window's left edge (Esc or the shortcut again leaves).
+    { label: ui.layout.zen ? 'Leave focus mode' : 'Focus mode', keys: keys('F', true), run: () => send('commands.run', { id: 'window.focusMode' }) },
     { label: 'Print…', keys: keys('P'), run: () => send('tabs.print', {}) },
     { label: 'Find…', keys: keys('F'), run: () => send('tabs.find', {}) },
   ];
