@@ -260,7 +260,8 @@ if (phase === 'online') {
   const arTitle = await ra.js(`[document.querySelector('h1.title')?.textContent, document.querySelectorAll('.body h1, .body h2').length]`);
   check(arTitle[0] === 'فن الفنجان الصباحي الهادئ' && arTitle[1] === 2, 'reader ar: title without the site name, not repeated', JSON.stringify(arTitle));
   check(/Naskh|Sakkal|Al Nile|Geeza|Arabic/i.test(arInfo.font), 'reader ar: an Arabic font first', arInfo.font);
-  check(arInfo.lh >= 1.8, 'reader ar: taller line height', String(arInfo.lh));
+  // Arabic gets a little more leading than Latin text, but not loose (0.2.8: 1.58 with the Windows serif, 1.8 on the Mac).
+  check(arInfo.lh >= 1.5 && arInfo.lh <= 2.0, 'reader ar: comfortable line height', String(arInfo.lh));
   for (const t of ['light', 'sepia', 'dark']) {
     await ra.call('readinglist.setPrefs', { theme: t });
     await ra.until(async () => (await ra.js(`document.documentElement.dataset.rt`)) === t, 3000);

@@ -1,0 +1,46 @@
+Changes
+- Built-in translation (Arabic and English first). Select a word or sentence in the language you choose and a small
+  card shows what it means in that sentence, plus the whole sentence translated; Copy and Listen buttons; also in
+  the right-click menu and with Ctrl/Cmd+Shift+U. Ctrl/Cmd+Shift+Y translates the whole page (links, bold text,
+  lists and right-to-left layout kept; code is left alone) and shows the original again. Works on this computer
+  with no account: the language files (about 75 MB for both directions) download from your Veyra server the
+  first time. Optional: add an Anthropic or OpenAI-compatible key for AI translation that follows the context
+  even more closely; the key stays in this computer's keystore only. Private windows always translate on the
+  device. Settings → Translation.
+- Mirrored tab groups. On a tab group: "Mirror on all devices". The same tabs then appear on your other computers
+  signed in to Veyra Sync and stay in step (up to 10 groups of 100 tabs). "Stop mirroring…" lets you keep or close
+  them elsewhere.
+- Tabs: a small preview card when you hover a tab (with a picture of the page on Windows, text only on the Mac).
+  Select several tabs with Ctrl/Cmd-click, Shift-click or Ctrl/Cmd+Space and close, pin, mute, group, move or
+  sleep them together. "Already open" notice when you open a page that is already in a tab (Switch to it / Keep
+  both). New "Close tabs above".
+- Focus mode: Ctrl/Cmd+Shift+F hides the sidebar and bookmarks bar; move the mouse to the edge to peek; Esc or
+  the shortcut again to leave.
+- Reading list: Ctrl/Cmd+Shift+D saves the page, Ctrl/Cmd+Shift+L opens the list. Saved pages keep an offline copy
+  (up to 200 MB) and sync to your other devices with where you stopped reading.
+- Reader view: F9 (Cmd+Alt+R on the Mac) or the Reader button in the address field shows just the article. Light,
+  Sepia, Dark or follow the system; serif or sans; size, width and spacing; Arabic typography; prints cleanly.
+- Shields: Veyra's own anti-ad scripts (YouTube ads blocked on all 12 test videos), better hiding of ad boxes,
+  tracking parameters removed from links, and "Hide element…": click anything on a page to hide it (wider or
+  narrower, preview, undo). Your own rules in Settings → Shields, with errors shown per line.
+- 5 new live backgrounds, made by people (not AI), all with a still camera: a pixel sunny town, a lake pagoda at
+  sunset, a snowy cabin bedroom, a rainy night bedroom and a stone lodge fireplace.
+- Notices from the bottom of the sidebar no longer cover the "Already open" notice; Arabic text in reader view has
+  more even line spacing.
+
+Security fixes
+- None.
+
+Known gaps
+- On the Mac the tab preview card has no picture of the page yet.
+- Translation and the language files need your Veyra server (the mini PC) the first time; afterwards they work
+  offline. AI translation was tested against a stand-in server, not a real Anthropic or OpenAI account.
+- Tested by scripts on Windows and the Mac (opened windows, test profiles). Not yet tried by hand: real mouse and
+  keyboard use of the new features, reader view and translation on many live sites, the reading list syncing
+  between your PC and Mac.
+
+Status changes
+- New: translation TRN-001..007, 009..011; mirrored tab groups SYNC-018; tab hover cards TAB-008, multi-select
+  TAB-011, duplicate notice TAB-012; focus mode WIN-007; reading list RL-001..003; reader view PG-006; Shields
+  SHLD-006, SHLD-007 (scriptlets, element picker, custom rules).
+- New tab styles and backgrounds (NTP-003): 30 live backgrounds.
