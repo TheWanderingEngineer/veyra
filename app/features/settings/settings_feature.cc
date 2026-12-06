@@ -191,6 +191,11 @@ void SettingsFeature::Start(FeatureHost& host) {
   prefs.Register(settings::kStickyNewTabKey, true);
   // TAB-015: plain link clicks (read by VeyraWindow, app/core/veyra_window_links.cc).
   prefs.Register(settings::kLinkClickKey, std::string(settings::kDefaultLinkClick));
+  // TAB-008 / TAB-012: hover cards, their thumbnails, the duplicate tab notice
+  // (read by VeyraWindow, app/core/veyra_window_tabsplus.cc, and the sidebar).
+  prefs.Register(settings::kHoverCardsKey, true);
+  prefs.Register(settings::kHoverThumbnailsKey, true);
+  prefs.Register(settings::kDuplicateNoticeKey, true);
   // Applied before the first window opens: pages paint in the right theme.
   // (The search engine is the search feature's, app/features/search.)
   ApplyTheme(host.RequestContext(), prefs.GetString(settings::kThemeKey));

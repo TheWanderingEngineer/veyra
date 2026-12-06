@@ -226,9 +226,17 @@ const bTwo = gB.tabs.find((t) => t.url.endsWith('sg=two')).id;
 await B.side.call('tabs.activate', { id: bTwo });
 await until(async () => (await activeTabId(B)) === bTwo, 5000);
 await sleep(1500);
+// A is on the same tab (closing "one" made "two" A's active tab): the new URL waits until A leaves it.
+const aTwo = (await localGroup(A, mid))?.tabs.find((t) => t.url.endsWith('sg=two'));
+check(aTwo?.active === true, 'A: is on the tab B navigates', JSON.stringify(aTwo));
 const nav = await B.side.call('nav.go', { text: u('two-navigated') });
 check(!nav.error, 'B: navigated the tab', nav.message);
-r = await converge(A, (s) => sameList(urls(s.local?.find((g) => g.mirrorId === mid)), ['/healthz?sg=two-navigated', '/healthz?sg=three']));
+r = await converge(A, (s) => s.view?.some((g) => g.tabs.some((t) => t.url.endsWith('sg=two-navigated'))));
+check(r.ok, 'A: the new URL is in the account view');
+await sleep(4000);
+check(urls(await localGroup(A, mid))[0] === '/healthz?sg=two', 'A: the tab A is on was not navigated under it');
+await openTab(A, u('elsewhere'));  // A leaves the tab (a tab outside the group)
+r = await converge(A,(s) => sameList(urls(s.local?.find((g) => g.mirrorId === mid)), ['/healthz?sg=two-navigated', '/healthz?sg=three']));
 if (!check(r.ok, 'A: the URL follows', JSON.stringify(r.last?.local).slice(0, 500))) await bail('A: the URL follows');
 const aTabs = r.last.local.find((g) => g.mirrorId === mid).tabs;
 check(aTabs.length === 2, 'A: no extra tab from the navigation');

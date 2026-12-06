@@ -153,7 +153,8 @@ bool VeyraWindow::BookmarksBarShown() const {
 
 void VeyraWindow::ApplyBookmarksBarVisibility() {
   if (!bookmarks_bar_ || !content_) return;
-  const bool want = profile_->prefs().GetBool(bookmarks_bar::kShowBarPref) && !fullscreen_ &&
+  // WIN-007: focus mode hides it too (veyra_window_tabsplus.cc).
+  const bool want = profile_->prefs().GetBool(bookmarks_bar::kShowBarPref) && !fullscreen_ && !focus_mode_ &&
                     !(window_ && window_->IsFullscreen());
   CefRefPtr<CefPanel> panel = bookmarks_bar_->panel();
   if (panel->IsVisible() == want) return;

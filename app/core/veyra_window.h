@@ -835,6 +835,9 @@ class VeyraWindow : public CefWindowDelegate,
     // the caller finishes with StartNextTabCreation() / ActivateTab().
     bool batch = false;
     std::string mirror_id;  // Tab::mirror_id.
+    // TAB-012: the tab's first page is checked for duplicates (a new
+    // foreground tab the user opened; not Duplicate, restores, moves).
+    bool check_duplicate = false;
   };
 
   struct Tab {
@@ -910,6 +913,18 @@ class VeyraWindow : public CefWindowDelegate,
     int link_opener = 0;
     bool link_pending = false;
     bool link_saw_loading = false;
+    // Tabs pack (app/core/veyra_window_tabsplus.cc). TAB-008: the hover
+    // card's picture (JPEG bytes, memory only), its number (changes with
+    // every new picture; the sidebar refetches by it) and when it was taken
+    // (steady ms). Kept while the tab sleeps; gone with the tab.
+    std::string thumb;
+    int thumb_seq = 0;
+    int64_t thumb_ms = 0;
+    // TAB-012: the next page this tab shows is checked against the other
+    // open tabs (set by the address field, a new foreground tab); |dup_fresh|:
+    // the tab was opened for it (Switch closes it instead of going back).
+    bool dup_check = false;
+    bool dup_fresh = false;
 
     const std::string& display_title() const { return custom_title.empty() ? title : custom_title; }
   };
@@ -1262,6 +1277,49 @@ class VeyraWindow : public CefWindowDelegate,
   // many empty link tabs were closed.
   std::vector<std::string> link_test_log_;
   int link_test_empty_closed_ = 0;
+
+  // ---- Tabs pack (app/core/veyra_window_tabsplus.cc): hover card pictures
+  // (TAB-008), several tabs at once (TAB-011), the duplicate tab notice and
+  // "Close duplicate tabs" (TAB-012), "Close tabs above" (TAB-006) and focus
+  // mode (WIN-007).
+  // tabs.preview / tabs.thumbHint / tabs.*Many / tabs.closeAbove /
+  // tabs.switchToDuplicate (ui/BRIDGE.md 3.1). True if |cmd| is one (it replied).
+  bool HandleTabsPlusCommand(const std::string& cmd, CefRefPtr<CefDictionaryValue> args,
+                             CefRefPtr<Callback> callback);
+  // TAB-008: a picture of the active tab |tab_id| in |delay_ms| (one pending
+  // per window; a newer request replaces it), or now if the last one is
+  // older than |min_age_ms| (tabs::ThumbnailWanted).
+  void ScheduleThumbnail(int tab_id, int delay_ms);
+  void CaptureThumbnail(int tab_id, int64_t min_age_ms);
+  bool ThumbnailsEnabled() const;
+  // The settings changed: pictures dropped when they are turned off.
+  void OnHoverPrefsChanged();
+  int thumb_timer_seq_ = 0;
+  int thumb_captures_ = 0;          // Tests and measurements:
+  double thumb_capture_ms_ = 0;     // count, total time,
+  double thumb_last_ms_ = 0;        // the last one's time
+  size_t thumb_last_bytes_ = 0;     // and size.
+  // TAB-011: actions on several tabs (strip order kept). Pinning keeps their
+  // order in the pinned area; sleeping hands the active tab over first.
+  bool PinTabs(const std::vector<int>& ids, bool pinned);
+  bool MuteTabs(const std::vector<int>& ids, bool muted);
+  int SleepTabs(const std::vector<int>& ids);
+  bool MoveTabsTogether(const std::vector<int>& ids, int index, int group_id,
+                        std::optional<bool> pinned);
+  int CloseTabsAbove(int id);
+  // TAB-012: |tab| showed a new page and asked for a check: another tab of
+  // the profile (same private-ness) with the same page gets a quiet notice
+  // (the sidebar's toast, or the notice bar while the sidebar cannot show
+  // one). SwitchToDuplicate: |other| becomes active (its window in front)
+  // and |tab_id| closes if it was opened for this page, else goes back.
+  void CheckDuplicate(Tab* tab);
+  void SwitchToDuplicate(int tab_id, int other_id);
+  int dup_notices_ = 0;  // Tests.
+  // WIN-007: focus mode hides the panel (a kFocusEdgeWidth edge that opens
+  // it over the page while hovered), the bookmarks bar and the notice bar's
+  // room stays; per window, never saved. Esc or the shortcut leaves.
+  void SetFocusMode(bool on);
+  bool focus_mode_ = false;
 
   IMPLEMENT_REFCOUNTING(VeyraWindow);
 };

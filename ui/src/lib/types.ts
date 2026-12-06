@@ -22,6 +22,8 @@ export interface Tab {
   muted: boolean;
   /** Restored placeholder that loads on activation (MEM-006); shown dimmed. */
   sleeping: boolean;
+  /** TAB-008: the number of the tab's hover card picture (0 or absent: none yet; tabs.preview fetches it). */
+  thumb?: number;
 }
 
 /** Group colors (GRP-001): --group-<id> tokens in styles/tokens.css. A group may also have a custom color, "#rrggbb"
@@ -100,6 +102,8 @@ export interface PanelLayout {
   width: number;
   /** Space the OS window buttons need at the top-left (macOS traffic lights), DIP. */
   inset: number;
+  /** WIN-007 focus mode: the panel is a thin edge (peek opens it over the page). Absent means false. */
+  zen?: boolean;
 }
 
 export type BridgeEvent =
@@ -143,6 +147,19 @@ export interface CommandArgs {
   'tabs.sleep': { id: number };
   /** MEM-004: every other tab of the window except pinned tabs and never-sleep sites. */
   'tabs.sleepOthers': { id: number };
+  // Tabs pack (ui/BRIDGE.md 3.1): several selected tabs (TAB-011), "Close tabs above", hover card pictures
+  // (TAB-008; tabs.preview is a call()), the duplicate notice's Switch (TAB-012), focus mode (WIN-007).
+  'tabs.closeMany': { ids: number[] };
+  'tabs.pinMany': { ids: number[]; pinned: boolean };
+  'tabs.muteMany': { ids: number[]; muted: boolean };
+  'tabs.sleepMany': { ids: number[] };
+  /** Like tabs.move for several tabs: they end up together, the first at |index| of the list without them. */
+  'tabs.moveMany': { ids: number[]; index: number; group?: number | null; pinned?: boolean };
+  'tabs.closeAbove': { id: number };
+  /** The pointer entered the tab list: the tab on screen gets a fresh picture unless it has a recent one. */
+  'tabs.thumbHint': NoArgs;
+  'tabs.switchToDuplicate': { id: number; other: number };
+  'tabs.focusMode': { on?: boolean };
   'groups.create': { ids: number[]; title?: string; color?: GroupColor };
   'groups.update': { id: number; title?: string; color?: GroupColor; collapsed?: boolean };
   'groups.addTabs': { id: number; ids: number[] };

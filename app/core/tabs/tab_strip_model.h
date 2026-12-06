@@ -42,8 +42,15 @@ bool IsValidGroupColor(std::string_view color);
 // kMaxGroupTitleBytes without cutting a UTF-8 sequence. May be empty (an
 // unnamed group shows its color only).
 std::string SanitizeGroupTitle(std::string_view title);
-// Duplicate detection key: the URL without its #fragment.
+// Duplicate detection key (TAB-006 "Close duplicate tabs", TAB-012): the
+// URL without its #fragment, with the scheme and host lowercased, a default
+// port (:80 for http, :443 for https) dropped and a trailing slash of the
+// path removed ("https://a.test/x/" and "HTTPS://A.test:443/x#y" are the
+// same page). The query stays.
 std::string DuplicateKey(std::string_view url);
+// TAB-012: pages the duplicate notice looks at: http(s) and file URLs (not
+// the new tab page, veyra:// pages, about:, data:, chrome://, ...).
+bool IsDuplicateCheckUrl(std::string_view url);
 
 // TAB-014: a tab's custom name (the user renamed it). Longer names (in
 // Unicode code points) are cut; the sidebar's field stops at the same length.
@@ -115,6 +122,13 @@ class TabStripModel {
   // an unknown group counts as none). Pinned tabs move within the pinned
   // area only (|group| ignored). Returns true if anything changed.
   bool Move(int id, int index, int group);
+  // TAB-011: moves several tabs together (a multi-selection dragged as one):
+  // they keep their relative (strip) order and end up next to each other,
+  // the first of them at |index| of the list *without* them (the position
+  // the sidebar's drag preview computes), each a member of |group| (0:
+  // none; pinned tabs stay in the pinned area and never join a group).
+  // Unknown ids are skipped. True if anything changed.
+  bool MoveMany(const std::vector<int>& ids, int index, int group);
   // One step left (-1) or right (+1), keyboard style: at the edge of its
   // group a tab first leaves the group (staying in place); next to an
   // expanded group it first joins it; a collapsed group is jumped over.
@@ -155,6 +169,8 @@ class TabStripModel {
   std::vector<int> OthersOf(int id) const;
   // Tabs after |id| in the list.
   std::vector<int> Below(int id) const;
+  // Tabs before |id| in the list (pinned ones excluded, like Below).
+  std::vector<int> Above(int id) const;
   // For every URL open in more than one tab: all but one of them. The one
   // kept is |keep_id| if it has that URL, else |active_id|, else a pinned
   // tab, else the first. |url_of| gives a tab's URL.

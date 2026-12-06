@@ -177,6 +177,7 @@ int VeyraWindow::InsertNewTab(const std::string& url,
   // busy machine kept it "loading" for up to a minute (IsNewTabPageUrl).
   const bool lazy = options.lazy || (!options.activate && !options.batch && IsNewTabPageUrl(url));
   tab->lazy = lazy;
+  tab->dup_check = tab->dup_fresh = options.check_duplicate;  // TAB-012.
   const int id = tab->id;
   tabs_.push_back(std::move(tab));
   strip_.Insert(id, options.index, options.pinned, options.group);
@@ -969,6 +970,8 @@ void VeyraWindow::FillTabState(CefRefPtr<CefDictionaryValue> out,
   // A new tab page without a browser (opened in the background, restored)
   // has nothing to wake: it does not look asleep.
   out->SetBool("sleeping", tab.lazy && !tab.browser && !IsNewTabPageUrl(tab.url));
+  // TAB-008: the hover card picture's number (0: none; tabs.preview).
+  out->SetInt("thumb", tab.thumb.empty() ? 0 : tab.thumb_seq);
 }
 
 CefRefPtr<CefListValue> VeyraWindow::GroupsState() const {

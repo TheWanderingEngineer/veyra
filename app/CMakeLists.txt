@@ -55,6 +55,8 @@ set(VEYRA_CORE_SRCS
   core/tabs/nav_history.h
   core/tabs/tab_sleep.cc
   core/tabs/tab_sleep.h
+  core/tabs/tab_preview.cc
+  core/tabs/tab_preview.h
   core/tab_audio_renderer.cc
   core/tab_audio_renderer.h
   core/test_hooks.cc
@@ -80,6 +82,7 @@ set(VEYRA_CORE_SRCS
   core/veyra_window_page.cc
   core/veyra_window_notices.cc
   core/veyra_window_tabs.cc
+  core/veyra_window_tabsplus.cc
   core/window_layout.cc
   core/window_layout.h
   platform/memory_pressure.h
@@ -88,6 +91,7 @@ set(VEYRA_CORE_SRCS
   platform/paths.h
   platform/shell_integration.h
   platform/tab_host.h
+  platform/thumbnail.h
   platform/update_platform.h
   platform/window_frame.h
   )
@@ -135,6 +139,7 @@ set(VEYRA_PLATFORM_SRCS_WINDOWS
   platform/win/tab_close_guard_win.cc
   platform/win/tab_close_guard_win.h
   platform/win/tab_host_win.cc
+  platform/win/thumbnail_win.cc
   platform/win/update_platform_win.cc
   platform/win/window_frame_win.cc
   )
@@ -147,6 +152,7 @@ set(VEYRA_PLATFORM_SRCS_MAC
   platform/mac/paths_mac.mm
   platform/mac/shell_integration_mac.mm
   platform/mac/tab_host_mac.mm
+  platform/mac/thumbnail_mac.mm
   platform/mac/update_platform_mac.mm
   platform/mac/window_frame_mac.mm
   )

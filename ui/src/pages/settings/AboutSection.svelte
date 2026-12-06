@@ -43,6 +43,11 @@
     ['Book at golden hour', 'DanielKapelrud', 'Pixabay', true],
     ['Snowy coffee shop', 'DanielKapelrud', 'Pixabay', true],
     ['Rainy living room', 'DanielKapelrud', 'Pixabay', true],
+    ['Pixel sunny town', 'Jellahh', 'Pixabay'],
+    ['Lake pagoda at sunset', 'Qika_Nugroho', 'Pixabay'],
+    ['Snowy cabin bedroom', 'soundsrelaxing89', 'Pixabay'],
+    ['Rainy night bedroom', 'soundsrelaxing89', 'Pixabay'],
+    ['Stone lodge fireplace', 'Monk_Vadim', 'Pixabay'],
   ];
 </script>
 

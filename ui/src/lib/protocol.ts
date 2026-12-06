@@ -27,6 +27,8 @@ function parseTab(v: unknown): Tab | null {
     sleeping: v.sleeping === true,
     renamed: v.renamed === true,
     pageTitle: typeof v.pageTitle === 'string' ? v.pageTitle : title,
+    // TAB-008: the number of the tab's hover card picture (0: none).
+    thumb: isId(v.thumb) && v.thumb > 0 ? v.thumb : 0,
   };
 }
 
@@ -125,7 +127,8 @@ function parseLayout(v: unknown): PanelLayout | null {
   const { collapsed, peek, expandOnHover, width, inset } = v;
   if (typeof collapsed !== 'boolean' || typeof peek !== 'boolean' || typeof expandOnHover !== 'boolean') return null;
   if (!isId(width) || !isId(inset)) return null;
-  return { collapsed, peek, expandOnHover, width, inset };
+  // WIN-007 focus mode: optional, anything but `true` is off.
+  return { collapsed, peek, expandOnHover, width, inset, zen: v.zen === true };
 }
 
 export function parseEvent(raw: string): BridgeEvent | null {
