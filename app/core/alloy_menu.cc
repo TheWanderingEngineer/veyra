@@ -84,6 +84,14 @@ std::vector<Item> FeatureItems(const std::vector<std::string>& labels) {
   return items;
 }
 
+void AddPlainFeatureItems(const std::vector<std::string>& labels, std::vector<Item>* m) {
+  const size_t n = std::min<size_t>(labels.size(),
+                                    page_basics::kCmdFeatureItemLast - page_basics::kCmdFeatureItemFirst + 1);
+  for (size_t k = 0; k < n; ++k) {
+    m->push_back(Cmd(page_basics::kCmdFeatureItemFirst + static_cast<int>(k), Escape(labels[k])));
+  }
+}
+
 }  // namespace
 
 bool Build(const Input& in, std::vector<Item>* out) {
@@ -103,6 +111,7 @@ bool Build(const Input& in, std::vector<Item>* out) {
     if (!in.profiles.empty()) {
       m.push_back(SubMenu(page_basics::kCmdOpenLinkInProfile, "Open Link in P&rofile", ProfileItems(in.profiles)));
     }
+    AddPlainFeatureItems(in.feature_items, &m);
     if (has_feature_menu) {
       m.push_back(SubMenu(page_basics::kCmdFeatureMenu, Escape(in.feature_menu_label),
                           FeatureItems(in.feature_menu_items)));
@@ -150,8 +159,8 @@ bool Build(const Input& in, std::vector<Item>* out) {
                         page_basics::SearchSelectionLabel(in.engine_name, in.selection)));
     // Features' selection items (TRN-006 "Translate “…”").
     for (size_t k = 0; k < in.selection_items.size(); ++k) {
-      const int id = page_basics::kCmdFeatureItemFirst + static_cast<int>(k);
-      if (id > page_basics::kCmdFeatureItemLast) break;
+      const int id = page_basics::kCmdFeatureExtraFirst + static_cast<int>(k);
+      if (id > page_basics::kCmdFeatureExtraLast) break;
       m.push_back(Cmd(id, Escape(in.selection_items[k])));
     }
     m.push_back(Separator());
@@ -173,15 +182,20 @@ bool Build(const Input& in, std::vector<Item>* out) {
       m.push_back(in.dialogs_blocked ? Cmd(page_basics::kCmdAllowDialogs, "Allow dialogs from this page")
                                      : Cmd(page_basics::kCmdBlockDialogs, "Block dialogs from this page"));
     }
-    // Features' page items (TRN-004 "Translate page").
+    // Features' page items (TRN-004 "Translate page"); no selection here, so they come first in
+    // page_basics::FeatureExtraIndex order.
     if (!in.page_items.empty()) m.push_back(Separator());
     for (size_t k = 0; k < in.page_items.size(); ++k) {
-      const int id = page_basics::kCmdFeatureItemFirst + static_cast<int>(k);
-      if (id > page_basics::kCmdFeatureItemLast) break;
+      const int id = page_basics::kCmdFeatureExtraFirst + static_cast<int>(k);
+      if (id > page_basics::kCmdFeatureExtraLast) break;
       m.push_back(Cmd(id, Escape(in.page_items[k])));
     }
-    if (has_feature_menu) {
+    if (!in.feature_items.empty()) {
       m.push_back(Separator());
+      AddPlainFeatureItems(in.feature_items, &m);
+    }
+    if (has_feature_menu) {
+      if (in.feature_items.empty()) m.push_back(Separator());
       m.push_back(SubMenu(page_basics::kCmdFeatureMenu, Escape(in.feature_menu_label),
                           FeatureItems(in.feature_menu_items)));
     }

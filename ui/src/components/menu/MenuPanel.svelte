@@ -51,6 +51,8 @@
     ...(ui.private ? [] : [{ label: 'Extensions', run: () => send('extensions.manage', {}) }]),
     // SYNC-011: the sheet over the sidebar (components/synctabs/host.svelte.ts listens). Not in private windows.
     ...(ui.private ? [] : [{ label: 'Tabs from other devices', run: () => document.dispatchEvent(new Event('veyra:synced-tabs')) }]),
+    // RL-001: the reading list sheet (components/readinglist/host.ts listens). Not in private windows.
+    ...(ui.private ? [] : [{ label: 'Reading list', keys: keys('L', true), run: () => document.dispatchEvent(new Event('veyra:reading-list')) }]),
   ];
   const tools: Entry[] = [
     { label: 'Command palette…', keys: keys('P', true), run: () => send('palette.open', {}) },

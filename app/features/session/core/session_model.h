@@ -99,6 +99,7 @@ class SessionModel {
     int group_id = 0;
     std::string favicon;
     std::string custom_title;  // TAB-014.
+    std::string mirror_id;     // Mirrored tab groups.
 
     bool operator==(const Tab&) const = default;
   };

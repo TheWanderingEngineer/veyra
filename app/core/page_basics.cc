@@ -182,9 +182,9 @@ void AdjustContextMenu(MenuModel& model, const ContextMenuInput& input) {
     size_t at = IndexOf(model, kCmdSearchSelection);
     if (at == model.Count()) at = IndexOf(model, IDC_CONTENT_CONTEXT_COPY);
     if (at != model.Count()) {
-      const size_t n = std::min<size_t>(input.selection_items.size(), kCmdFeatureItemLast - kCmdFeatureItemFirst + 1);
+      const size_t n = std::min<size_t>(input.selection_items.size(), kCmdFeatureExtraLast - kCmdFeatureExtraFirst + 1);
       for (size_t k = 0; k < n; ++k) {
-        model.InsertItemAt(at + 1 + k, kCmdFeatureItemFirst + static_cast<int>(k),
+        model.InsertItemAt(at + 1 + k, kCmdFeatureExtraFirst + static_cast<int>(k),
                            EscapeMnemonics(input.selection_items[k]));
       }
     }
@@ -252,8 +252,8 @@ void AdjustContextMenu(MenuModel& model, const ContextMenuInput& input) {
     const size_t at = model.Count();
     model.InsertSeparatorAt(at);
     for (size_t k = 0; k < input.page_items.size(); ++k) {
-      const int id = kCmdFeatureItemFirst + static_cast<int>(first + k);
-      if (id > kCmdFeatureItemLast) break;
+      const int id = kCmdFeatureExtraFirst + static_cast<int>(first + k);
+      if (id > kCmdFeatureExtraLast) break;
       model.InsertItemAt(at + 1 + k, id, EscapeMnemonics(input.page_items[k]));
     }
   }
@@ -261,10 +261,22 @@ void AdjustContextMenu(MenuModel& model, const ContextMenuInput& input) {
   // SYNC-012: "Send page to device" (or another feature's submenu) at the
   // end of the page menu; "Send link to device" after the link items.
   const bool link_menu = input.has_link && input.link_openable && link_extras != kNone && link_extras <= model.Count();
+  // RL-001: plain feature items ("Add page to reading list") before the submenu.
+  bool items_added = false;
+  if (!input.feature_items.empty() && (page_menu || link_menu)) {
+    size_t at = link_menu ? link_extras : model.Count();
+    if (!link_menu) model.InsertSeparatorAt(at++);
+    const size_t n = std::min<size_t>(input.feature_items.size(), kCmdFeatureItemLast - kCmdFeatureItemFirst + 1);
+    for (size_t k = 0; k < n; ++k) {
+      model.InsertItemAt(at + k, kCmdFeatureItemFirst + static_cast<int>(k), EscapeMnemonics(input.feature_items[k]));
+    }
+    if (link_menu) link_extras += n;
+    items_added = !link_menu;
+  }
   if (!input.feature_menu_label.empty() && !input.feature_menu_items.empty() && (page_menu || link_menu)) {
     const size_t at = link_menu ? link_extras : model.Count();
-    if (!link_menu) model.InsertSeparatorAt(at);
-    if (std::unique_ptr<MenuModel> sub = model.InsertSubMenuAt(link_menu ? at : at + 1, kCmdFeatureMenu, input.feature_menu_label)) {
+    if (!link_menu && !items_added) model.InsertSeparatorAt(at);
+    if (std::unique_ptr<MenuModel> sub = model.InsertSubMenuAt(link_menu || items_added ? at : at + 1, kCmdFeatureMenu, input.feature_menu_label)) {
       const size_t n = std::min<size_t>(input.feature_menu_items.size(), kCmdFeatureMenuLast - kCmdFeatureMenuFirst + 1);
       for (size_t k = 0; k < n; ++k) {
         sub->InsertItemAt(k, kCmdFeatureMenuFirst + static_cast<int>(k), EscapeMnemonics(input.feature_menu_items[k]));
@@ -347,6 +359,11 @@ int FeatureMenuIndex(int command_id) {
 int FeatureItemIndex(int command_id) {
   if (command_id < kCmdFeatureItemFirst || command_id > kCmdFeatureItemLast) return -1;
   return command_id - kCmdFeatureItemFirst;
+}
+
+int FeatureExtraIndex(int command_id) {
+  if (command_id < kCmdFeatureExtraFirst || command_id > kCmdFeatureExtraLast) return -1;
+  return command_id - kCmdFeatureExtraFirst;
 }
 
 LinkTarget RouteDisposition(Disposition disposition) {

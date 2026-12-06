@@ -456,10 +456,12 @@ void VeyraApp::OnBrowserCreated(CefRefPtr<CefBrowser> browser,
     popup_tabs_[browser->GetIdentifier()] =
         extra_info->GetString(kPopupForTabKey).ToString();
   }
+  ShieldsBrowserCreated(browser, extra_info);  // SHLD-006 scriptlet rules + policy
 }
 
 void VeyraApp::OnBrowserDestroyed(CefRefPtr<CefBrowser> browser) {
   popup_tabs_.erase(browser->GetIdentifier());
+  ShieldsBrowserDestroyed(browser);
 }
 
 void VeyraApp::OnContextCreated(CefRefPtr<CefBrowser> browser,
@@ -484,7 +486,7 @@ void VeyraApp::OnContextCreated(CefRefPtr<CefBrowser> browser,
       }
     }
   }
-  InstallShieldsRendererHooks(frame, context);  // PRIV-013, web frames only
+  InstallShieldsRendererHooks(browser, frame, context);  // PRIV-013, SHLD-006, web frames only
   InstallTabAudioWatch(frame, context);         // TAB-005, web frames only
   InstallPasswordWatch(frame, context);         // PWD-002, http(s) frames only
   InstallLinkClickWatch(frame, context);        // TAB-015, http(s) top frames only
@@ -504,6 +506,7 @@ void VeyraApp::OnContextReleased(CefRefPtr<CefBrowser> browser,
   ReleasePasswordWatch(frame, context);  // PWD-002
   ReleaseLinkClickWatch(frame, context);  // TAB-015
   ReleaseTranslateWatch(frame, context);  // TRN-004/006
+  ReleaseShieldsRendererHooks(frame, context);  // SHLD-006
   if (renderer_router_) {
     renderer_router_->OnContextReleased(browser, frame, context);
   }
@@ -517,6 +520,8 @@ bool VeyraApp::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
   if (source_process == PID_BROWSER && HandlePasswordMessage(browser, frame, message)) return true;
   // TRN-004/006: the browser's answers for the page's translation script.
   if (source_process == PID_BROWSER && HandleTranslateMessage(browser, frame, message)) return true;
+  // SHLD-006/007: Shields policy, scriptlet rules, content agent, picker.
+  if (source_process == PID_BROWSER && HandleShieldsRendererMessage(browser, frame, message)) return true;
   return renderer_router_ && renderer_router_->OnProcessMessageReceived(
                                  browser, frame, source_process, message);
 }

@@ -45,10 +45,13 @@ enum Command : int {
   // One per item of ContextMenuInput::feature_menu_items, in that order.
   kCmdFeatureMenuFirst = 26550,
   kCmdFeatureMenuLast = 26569,
-  // One per item of ContextMenuInput::selection_items then page_items
-  // (features' single items, Feature::PageMenuItems), in that order.
+  // One per item of ContextMenuInput::feature_items (RL-001), in that order.
   kCmdFeatureItemFirst = 26570,
   kCmdFeatureItemLast = 26579,
+  // One per item of ContextMenuInput::selection_items then page_items
+  // (Feature::PageMenuItems, TRN-004/006), in that order.
+  kCmdFeatureExtraFirst = 26580,
+  kCmdFeatureExtraLast = 26589,
 };
 
 // A menu as far as these rules need it. Implemented over CefMenuModel by the
@@ -101,8 +104,12 @@ struct ContextMenuInput {
   // label and at least one item are set.
   std::string feature_menu_label;
   std::vector<std::string> feature_menu_items;
-  // Features' single items (TRN-004/006, Feature::PageMenuItems): after the
-  // selection's search item, and at the end of the page menu.
+  // Plain feature items (Feature::PageContextItems, e.g. "Add page to reading
+  // list"): before the feature submenu, in the page menu or after the link
+  // items of a link menu.
+  std::vector<std::string> feature_items;
+  // Features' selection and page items (Feature::PageMenuItems, TRN-004/006):
+  // after the selection's search item, and at the end of the page menu.
   std::vector<std::string> selection_items;
   std::vector<std::string> page_items;
 };
@@ -153,9 +160,11 @@ int64_t ProfileForCommand(int command_id, const std::vector<ProfileChoice>& prof
 
 // The item index for a kCmdFeatureMenuFirst.. command (-1 for other ids).
 int FeatureMenuIndex(int command_id);
-// The item index (selection_items then page_items) for a
-// kCmdFeatureItemFirst.. command (-1 for other ids).
+// The item index for a kCmdFeatureItemFirst.. command (-1 for other ids).
 int FeatureItemIndex(int command_id);
+// The item index (selection_items then page_items) for a
+// kCmdFeatureExtraFirst.. command (-1 for other ids).
+int FeatureExtraIndex(int command_id);
 
 // ---------------------------------------------------------------------------
 // Links opened in a special way (middle click, Shift+click, Chromium's

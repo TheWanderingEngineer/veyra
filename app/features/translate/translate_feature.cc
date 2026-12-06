@@ -293,19 +293,25 @@ class TranslateFeature : public Feature, public TranslationModels::Listener {
     if (!sel.empty()) {
       std::string shown = Cut(sel, 28);
       if (shown.size() < sel.size()) shown += "\xE2\x80\xA6";
-      items->push_back({"Translate \xE2\x80\x9C" + shown + "\xE2\x80\x9D", true, [this, alive, tab_id] {
-                          if (alive.expired() || !host_) return;
-                          CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
-                          d->SetString("t", "menu");
-                          Send(tab_id, d);
-                        }});
+      PageMenuItem item;
+      item.label = "Translate \xE2\x80\x9C" + shown + "\xE2\x80\x9D";
+      item.for_selection = true;
+      item.run = [this, alive, tab_id] {
+        if (alive.expired() || !host_) return;
+        CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
+        d->SetString("t", "menu");
+        Send(tab_id, d);
+      };
+      items->push_back(std::move(item));
     }
     auto it = tabs_.find(tab_id);
     const bool active = it != tabs_.end() && (it->second.page.active || it->second.page.waiting_models);
-    items->push_back({active ? "Show original" : "Translate page to " + translate::LanguageName(PageTarget(tab_id)),
-                      false, [this, alive, tab_id] {
-                        if (!alive.expired() && host_) TogglePage(tab_id);
-                      }});
+    PageMenuItem page;
+    page.label = active ? "Show original" : "Translate page to " + translate::LanguageName(PageTarget(tab_id));
+    page.run = [this, alive, tab_id] {
+      if (!alive.expired() && host_) TogglePage(tab_id);
+    };
+    items->push_back(std::move(page));
   }
 
   // ------------------------------------------------------------------------------------------------- bridge

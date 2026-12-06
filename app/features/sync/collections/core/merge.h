@@ -64,4 +64,11 @@ pb::PlainRecord MergePassword(const pb::PlainRecord& a, const pb::PlainRecord& b
 // created_ms is the earliest non-zero one.
 pb::PlainRecord MergeProfile(const pb::PlainRecord& a, const pb::PlainRecord& b);
 
+// ---------------------------------------------------------------- mirrored tab groups
+// SharedGroupItem (group or tab of a mirrored group, shared_groups_sync.h). Deletes are final (a
+// tombstone keeps the IDs and keep_open, which is true if any merged tombstone has it); title, color,
+// url, favicon per-field LWW; placement (group + position) one LWW unit like bookmarks; created_ms is
+// the earliest non-zero one; IDs: the non-empty (smaller) one.
+pb::PlainRecord MergeSharedGroupItem(const pb::PlainRecord& a, const pb::PlainRecord& b);
+
 }  // namespace veyra::sync

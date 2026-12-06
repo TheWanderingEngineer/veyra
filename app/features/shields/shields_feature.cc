@@ -2,13 +2,19 @@
 
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <string>
 #include <vector>
 
 #include "app/core/ui_scheme.h"
 #include "app/features/shields/core/tracking_params.h"
 #include "app/features/shields/list_updater.h"
+#include "app/features/shields/shields_renderer.h"
+#include "app/services/shields/engine.h"
+#include "app/services/shields/filter_lists.h"
+#include "include/cef_process_message.h"
 #include "app/services/prefs/prefs.h"
 #include "app/services/shields/shields_service.h"
 #include "app/services/util/utf8_path.h"
@@ -30,6 +36,18 @@ using shields::ShieldsService;
 constexpr char kLevelKey[] = "shields.level";
 constexpr char kStripKey[] = "shields.stripTrackingParams";
 constexpr char kGpcKey[] = "shields.gpc";
+// SHLD-007: the profile's own filter rules (Settings > Shields > Custom
+// rules) and the element picker's rules ("site##selector", one per line).
+// Both are synced with the other settings (prefix "shields.", SHLD-010).
+constexpr char kCustomRulesKey[] = "shields.customRules";
+constexpr char kPickerRulesKey[] = "shields.pickerRules";
+constexpr size_t kMaxCustomRulesBytes = 128 * 1024;
+constexpr size_t kMaxPickerRulesBytes = 64 * 1024;
+constexpr size_t kMaxSelectorBytes = 1000;
+// Agent "ids" messages: at most this many names per message.
+constexpr size_t kMaxIdsPerMessage = 5000;
+// A picker session ends after this long without a pick.
+constexpr int64_t kPickerTimeoutMs = 30 * 60 * 1000;
 constexpr size_t kMaxImportBytes = 1024 * 1024;
 // shields.changed at most every 250 ms per tab (SHLD-004: <= 4/s).
 constexpr int64_t kCounterFlushMs = 250;
@@ -37,6 +55,9 @@ constexpr int64_t kCounterFlushMs = 250;
 #if VEYRA_TEST_HOOKS  // Test builds only (audit F7).
 constexpr char kTestSwitch[] = "veyra-shields-test";
 constexpr char kNoUpdateSwitch[] = "veyra-shields-no-update";
+// --veyra-test-shields-rules=<file>: extra rules (UTF-8 filter list text)
+// compiled into the standard engine (tests/shields/shields_v2_e2e.ps1).
+constexpr char kTestRulesSwitch[] = "veyra-test-shields-rules";
 
 // Rules compiled into the standard engine for --veyra-shields-test only.
 constexpr char kTestRules[] =
@@ -93,6 +114,35 @@ double Ms(int64_t v) {
   return static_cast<double>(v);  // JSON numbers (exact below 2^53).
 }
 
+// Per-line problems of a custom rules text: [{line, text, message}] (at most
+// 200). Comments and empty lines are fine.
+CefRefPtr<CefListValue> RuleErrors(const std::string& text) {
+  CefRefPtr<CefListValue> list = CefListValue::Create();
+  size_t pos = 0;
+  int number = 0;
+  size_t n = 0;
+  while (pos < text.size() && n < 200) {
+    size_t end = text.find('\n', pos);
+    if (end == std::string::npos) end = text.size();
+    std::string line = text.substr(pos, end - pos);
+    pos = end + 1;
+    ++number;
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    const shields::RuleCheck check = shields::ValidateRule(line);
+    std::string message;
+    if (check.kind == shields::RuleKind::kInvalid) {
+      message = check.error.empty() ? "not a valid rule" : check.error;
+    }
+    if (message.empty()) continue;
+    CefRefPtr<CefDictionaryValue> e = CefDictionaryValue::Create();
+    e->SetInt("line", number);
+    e->SetString("text", line.substr(0, 200));
+    e->SetString("message", message);
+    list->SetDictionary(n++, e);
+  }
+  return list;
+}
+
 }  // namespace
 
 ShieldsFeature::ShieldsFeature() : state_(std::make_shared<ShieldsState>()) {}
@@ -107,6 +157,8 @@ void ShieldsFeature::Start(FeatureHost& host) {
   prefs.Register(kLevelKey, std::string("standard"));
   prefs.Register(kStripKey, true);
   prefs.Register(kGpcKey, true);
+  prefs.Register(kCustomRulesKey, std::string());
+  prefs.Register(kPickerRulesKey, std::string());
 
 #if VEYRA_TEST_HOOKS
   CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
@@ -117,7 +169,14 @@ void ShieldsFeature::Start(FeatureHost& host) {
   if (!service.initialized()) {
     service.SetLogger([](const std::string& message) { LOG(WARNING) << message; });
 #if VEYRA_TEST_HOOKS
-    if (test_mode_) service.SetExtraRulesForTesting(kTestRules);
+    std::string extra = test_mode_ ? std::string(kTestRules) : std::string();
+    const std::string rules_file = cl->GetSwitchValue(kTestRulesSwitch).ToString();
+    if (!rules_file.empty()) {
+      std::ifstream in(veyra::PathFromUtf8(rules_file), std::ios::binary);
+      extra.append(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+      extra.push_back('\n');
+    }
+    if (!extra.empty()) service.SetExtraRulesForTesting(std::move(extra));
 #endif
     // Process-wide folder next to the profiles: <user data root>/Shields.
     std::string data_dir;
@@ -149,10 +208,12 @@ void ShieldsFeature::Start(FeatureHost& host) {
     persist_ = false;
     sites_.block.insert("custom-block.test");
   }
+  RebuildCustom();
   RebuildPolicy();
 
   prefs_observer_ = prefs.AddObserver([this](const std::string& key) {
     if (key.rfind("shields.", 0) != 0) return;
+    if (key == kCustomRulesKey || key == kPickerRulesKey) RebuildCustom();
     RebuildPolicy();
     BroadcastSettings();
     BroadcastAllTabs();
@@ -218,8 +279,13 @@ void ShieldsFeature::RebuildPolicy() {
   if (private_sites_) {
     policy->private_overlay = std::make_shared<const shields::SiteSettings>(*private_sites_);
   }
+  policy->custom = custom_engine_;
+  policy->custom_allow = custom_allow_engine_;
+  policy->custom_scriptlets = custom_scriptlets_;
   ShieldsService::Get().SetRendererGpc(policy->gpc);
   state_->SetPolicy(std::move(policy));
+  ++policy_gen_;
+  PushPolicy();
 }
 
 void ShieldsFeature::SaveSites() {
@@ -248,6 +314,8 @@ void ShieldsFeature::OnTabCreated(const TabInfo& info) {
 
 void ShieldsFeature::OnTabClosed(const TabInfo& info, bool window_closing) {
   state_->ForgetBrowser(info.browser_id);
+  browsers_.erase(info.browser_id);
+  pickers_.erase(info.browser_id);
   if (info.is_private && private_tabs_.erase(info.tab_id) && private_tabs_.empty() &&
       private_sites_) {
     private_sites_.reset();  // INC-002: forgotten with the last private tab.
@@ -281,30 +349,452 @@ void ShieldsFeature::OnTabTitleChanged(const TabInfo& info) {
 #endif
 }
 
-void ShieldsFeature::OnFrameLoadStart(const TabInfo& info, CefRefPtr<CefFrame> frame) {
-  if (!frame) return;
-  const std::string frame_url = frame->GetURL().ToString();
-  if (frame_url.rfind("http://", 0) != 0 && frame_url.rfind("https://", 0) != 0) return;
+// ------------------------------------------- renderer data and agent (v2)
+
+CefRefPtr<CefDictionaryValue> ShieldsFeature::RendererPolicy(bool is_private) const {
   const std::shared_ptr<const ShieldsPolicy> policy = state_->policy();
-  const std::string page_url = frame->IsMain() ? frame_url : info.url;
-  const Level level = policy->LevelFor(shields::SiteKeyForUrl(page_url), info.is_private);
-  if (level == Level::kOff) return;
-  const shields::CosmeticResult cosmetic = ShieldsService::Get().Cosmetic(frame_url, level);
-  if (cosmetic.selectors.empty()) return;
-  // One rule per selector: the CSS parser drops an invalid selector's rule
-  // only, instead of the whole selector list.
-  std::string css;
-  for (const std::string& selector : cosmetic.selectors) {
-    css.append(selector);
-    css.append("{display:none!important}\n");
+  const shields::SiteSettings& sites = policy->Sites(is_private);
+  CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
+  d->SetDouble("gen", policy_gen_);
+  d->SetString("global", std::string(shields::LevelName(policy->global)));
+  d->SetBool("private", is_private);
+  d->SetList("allow", ToList(sites.allow));
+  CefRefPtr<CefDictionaryValue> levels = CefDictionaryValue::Create();
+  for (const auto& [host, level] : sites.levels) {
+    levels->SetString(host, std::string(shields::LevelName(level)));
   }
-  CefRefPtr<CefValue> value = CefValue::Create();
-  value->SetString(css);
-  const std::string js =
-      "(()=>{try{const s=new CSSStyleSheet();s.replaceSync(" +
-      CefWriteJSON(value, JSON_WRITER_DEFAULT).ToString() +
-      ");document.adoptedStyleSheets=[...document.adoptedStyleSheets,s];}catch(e){}})();";
-  frame->ExecuteJavaScript(js, frame_url, 0);
+  d->SetDictionary("levels", levels);
+  d->SetString("customScriptlets", policy->custom_scriptlets);
+  return d;
+}
+
+void ShieldsFeature::AddTabExtraInfo(bool is_private, CefRefPtr<CefDictionaryValue> extra_info) {
+  if (!extra_info) return;
+  extra_info->SetDictionary(kShieldsPolicyKey, RendererPolicy(is_private));
+  const shields::ScriptletPayloadInfo p = ShieldsService::Get().scriptlet_payload();
+  if (p.data && !p.data->empty()) {
+    extra_info->SetBinary(kShieldsPayloadKey, CefBinaryValue::Create(p.data->data(), p.data->size()));
+    extra_info->SetDouble(kShieldsPayloadGenKey, static_cast<double>(p.generation));
+  }
+}
+
+void ShieldsFeature::PushPolicy() {
+  if (!host_) return;
+  for (auto it = browsers_.begin(); it != browsers_.end();) {
+    CefRefPtr<CefBrowser> browser = it->second;
+    TabInfo info;
+    if (!browser || !browser->IsValid() || !host_->FindTabByBrowserId(it->first, &info)) {
+      it = browsers_.erase(it);
+      continue;
+    }
+    CefRefPtr<CefDictionaryValue> policy = RendererPolicy(info.is_private);
+    std::vector<CefString> ids;
+    browser->GetFrameIdentifiers(ids);
+    for (const CefString& id : ids) {
+      CefRefPtr<CefFrame> f = browser->GetFrameByIdentifier(id);
+      if (!f || !f->IsValid()) continue;
+      CefRefPtr<CefProcessMessage> m = CefProcessMessage::Create(kShieldsPolicyMessage);
+      m->GetArgumentList()->SetDictionary(0, policy->Copy(false));
+      f->SendProcessMessage(PID_RENDERER, m);
+    }
+    ++it;
+  }
+}
+
+void ShieldsFeature::PushPayloadIfStale(CefRefPtr<CefFrame> frame, double renderer_gen) {
+  const shields::ScriptletPayloadInfo p = ShieldsService::Get().scriptlet_payload();
+  if (!p.data || p.data->empty() || renderer_gen >= static_cast<double>(p.generation)) return;
+  CefRefPtr<CefProcessMessage> m = CefProcessMessage::Create(kShieldsPayloadMessage);
+  m->GetArgumentList()->SetDouble(0, static_cast<double>(p.generation));
+  m->GetArgumentList()->SetBinary(1, CefBinaryValue::Create(p.data->data(), p.data->size()));
+  frame->SendProcessMessage(PID_RENDERER, m);
+}
+
+void ShieldsFeature::SendToAgent(CefRefPtr<CefFrame> frame, const std::string& json) {
+  if (!frame || !frame->IsValid()) return;
+  CefRefPtr<CefProcessMessage> m = CefProcessMessage::Create(kShieldsAgentMessage);
+  m->GetArgumentList()->SetString(0, json);
+  frame->SendProcessMessage(PID_RENDERER, m);
+}
+
+Level ShieldsFeature::FrameLevel(const TabInfo& info, CefRefPtr<CefFrame> frame) const {
+  const std::string page_url = frame->IsMain() ? frame->GetURL().ToString() : info.url;
+  return state_->policy()->LevelFor(shields::SiteKeyForUrl(page_url), info.is_private);
+}
+
+bool ShieldsFeature::OnFrameMessage(const TabInfo& info, CefRefPtr<CefFrame> frame,
+                                    CefRefPtr<CefProcessMessage> message) {
+  if (message->GetName().ToString() != kShieldsAgentMessage) return false;
+  if (!frame) return true;
+  CefRefPtr<CefListValue> args = message->GetArgumentList();
+  if (args->GetSize() < 3 || args->GetType(0) != VTYPE_STRING) return true;
+  const double payload_gen = args->GetType(1) == VTYPE_DOUBLE ? args->GetDouble(1) : 0;
+  const double policy_gen = args->GetType(2) == VTYPE_DOUBLE ? args->GetDouble(2) : 0;
+  const std::string json = args->GetString(0).ToString();
+  // Untrusted input (a renderer): parsed, checked field by field.
+  CefRefPtr<CefValue> v = CefParseJSON(json, JSON_PARSER_RFC);
+  if (!v || v->GetType() != VTYPE_DICTIONARY) return true;
+  CefRefPtr<CefDictionaryValue> m = v->GetDictionary();
+  const std::string t = m->GetString("t").ToString();
+  if (CefRefPtr<CefBrowser> browser = frame->GetBrowser()) browsers_[info.browser_id] = browser;
+  if (t == "hello") {
+    const std::string custom_hash =
+        args->GetSize() > 3 && args->GetType(3) == VTYPE_STRING ? args->GetString(3).ToString() : "";
+    OnAgentHello(info, frame, m->GetType("off") == VTYPE_BOOL && m->GetBool("off"), payload_gen,
+                 policy_gen, custom_hash);
+  } else if (t == "ids") {
+    OnAgentIds(info, frame, m);
+  } else if (t == "pick") {
+    OnPick(info, frame, m);
+  } else if (t == "pickerClosed") {
+    auto it = pickers_.find(info.browser_id);
+    if (it != pickers_.end() && it->second.frame_id == frame->GetIdentifier().ToString()) {
+      pickers_.erase(it);
+    }
+#if VEYRA_TEST_HOOKS
+    if (test_mode_) LOG(WARNING) << "SHIELDSTEST picker closed " << m->GetString("reason").ToString();
+#endif
+  } else if (t == "perf") {
+    last_perf_ = json;
+#if VEYRA_TEST_HOOKS
+    LOG(WARNING) << "SHIELDSTEST perf " << frame->GetURL().ToString() << " " << json;
+#endif
+  }
+  return true;
+}
+
+void ShieldsFeature::OnAgentHello(const TabInfo& info, CefRefPtr<CefFrame> frame, bool off,
+                                  double payload_gen, double policy_gen,
+                                  const std::string& custom_hash) {
+  const Level level = FrameLevel(info, frame);
+  const std::string frame_id = frame->GetIdentifier().ToString();
+  auto reload_once = [&](const char* why) {
+    const std::string key = std::to_string(info.browser_id) + "|" + frame->GetURL().ToString();
+    const int64_t now = WallNow();
+    auto it = self_reloads_.find(key);
+    if (it != self_reloads_.end() && now - it->second < 30000) return false;
+    if (self_reloads_.size() > 200) self_reloads_.clear();
+    self_reloads_[key] = now;
+    LOG(WARNING) << "shields: reloading a frame that ran with stale Shields data (" << why << ")";
+    if (frame->IsMain()) {
+      if (CefRefPtr<CefBrowser> b = frame->GetBrowser()) b->Reload();
+    } else {
+      frame->LoadURL(frame->GetURL());
+    }
+    return true;
+  };
+  // The renderer decided with older settings (a renderer process started
+  // from a tab created before the change): bring it up to date, and load the
+  // frame again if that decision (Shields on or off here) was wrong.
+  if (policy_gen < policy_gen_) {
+    if (CefRefPtr<CefBrowser> browser = frame->GetBrowser()) {
+      CefRefPtr<CefDictionaryValue> policy = RendererPolicy(info.is_private);
+      std::vector<CefString> ids;
+      browser->GetFrameIdentifiers(ids);
+      for (const CefString& id : ids) {
+        CefRefPtr<CefFrame> f = browser->GetFrameByIdentifier(id);
+        if (!f || !f->IsValid()) continue;
+        CefRefPtr<CefProcessMessage> msg = CefProcessMessage::Create(kShieldsPolicyMessage);
+        msg->GetArgumentList()->SetDictionary(0, policy->Copy(false));
+        f->SendProcessMessage(PID_RENDERER, msg);
+      }
+    }
+    if (off != (level == Level::kOff) && reload_once("policy")) return;
+  }
+  PushPayloadIfStale(frame, payload_gen);
+  if (off) return;
+  if (level == Level::kOff) {
+    SendToAgent(frame, R"({"t":"off"})");
+    return;
+  }
+  // The renderer had no scriptlet rules at all (the engines were still
+  // loading when the tab was created, e.g. the first start): load it again
+  // so the page's scriptlets run from the start.
+  // Only when some scriptlet rule names the host (else nothing was missed).
+  CefURLParts parts;
+  const std::string host =
+      CefParseURL(frame->GetURL(), parts) ? CefString(&parts.host).ToString() : std::string();
+  if (payload_gen <= 0 && frame->IsMain() && !host.empty()) {
+    const shields::ScriptletPayloadInfo p = ShieldsService::Get().scriptlet_payload();
+    if (p.data && !p.data->empty() && ShieldsService::Get().HasScriptletsFor(host) &&
+        reload_once("scriptlets")) {
+      return;
+    }
+  }
+  // The same for the profile's own +js rules (they travel with the policy).
+  if (frame->IsMain() && !host.empty() && !custom_scriptlets_.empty() &&
+      custom_hash != ShieldsTextHash(custom_scriptlets_)) {
+    std::set<std::string, std::less<>> hosts;
+    shields::CollectScriptletHosts(custom_scriptlets_, &hosts);
+    if (shields::ScriptletHostMatch(hosts, host) && reload_once("custom scriptlets")) return;
+  }
+  const std::string url = frame->GetURL().ToString();
+  std::vector<std::string> payloads = ShieldsService::Get().CosmeticJson(url, level);
+  if (const std::shared_ptr<const shields::Engine> custom = state_->policy()->custom) {
+    payloads.push_back(custom->CosmeticJson(url));
+  }
+  for (const std::string& json : payloads) {
+    if (json.size() > 2 && json[0] == '{') SendToAgent(frame, "{\"t\":\"cosmetic\"," + json.substr(1));
+  }
+}
+
+void ShieldsFeature::OnAgentIds(const TabInfo& info, CefRefPtr<CefFrame> frame,
+                                CefRefPtr<CefDictionaryValue> m) {
+  const Level level = FrameLevel(info, frame);
+  if (level == Level::kOff) return;
+  auto read = [&](const char* key, std::vector<std::string>* out) {
+    if (m->GetType(key) != VTYPE_LIST) return;
+    CefRefPtr<CefListValue> list = m->GetList(key);
+    for (size_t i = 0; i < list->GetSize() && out->size() < kMaxIdsPerMessage; ++i) {
+      if (list->GetType(i) != VTYPE_STRING) continue;
+      std::string s = list->GetString(i).ToString();
+      if (!s.empty() && s.size() <= 256) out->push_back(std::move(s));
+    }
+  };
+  std::vector<std::string> classes;
+  std::vector<std::string> ids;
+  std::vector<std::string> exceptions;
+  read("classes", &classes);
+  read("ids", &ids);
+  read("exceptions", &exceptions);
+  std::vector<std::string> selectors =
+      ShieldsService::Get().HiddenClassId(classes, ids, exceptions, level);
+  if (const std::shared_ptr<const shields::Engine> custom = state_->policy()->custom) {
+    std::vector<std::string> more = custom->HiddenClassIdSelectors(classes, ids, exceptions);
+    selectors.insert(selectors.end(), more.begin(), more.end());
+  }
+  if (selectors.empty()) return;
+  CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
+  d->SetString("t", "hide");
+  CefRefPtr<CefListValue> list = CefListValue::Create();
+  for (size_t i = 0; i < selectors.size(); ++i) list->SetString(i, selectors[i]);
+  d->SetList("selectors", list);
+  CefRefPtr<CefValue> v = CefValue::Create();
+  v->SetDictionary(d);
+  SendToAgent(frame, CefWriteJSON(v, JSON_WRITER_DEFAULT).ToString());
+}
+
+// ----------------------------------------------------------- element picker
+
+void ShieldsFeature::PageContextItems(const TabInfo& tab, const std::string& link_url,
+                                      std::vector<PageMenuItem>* items) {
+  if (tab.is_private || browsers_.find(tab.browser_id) == browsers_.end()) return;
+  const std::string site = shields::SiteKeyForUrl(tab.url);
+  if (site.empty() || state_->policy()->LevelFor(site, false) == Level::kOff) return;
+  PageMenuItem item;
+  item.label = "Hide element\xE2\x80\xA6";  // "Hide element…" (SHLD-007)
+  item.run = [alive = alive_, this, tab] {
+    if (*alive) StartPicker(tab);
+  };
+  items->push_back(std::move(item));
+}
+
+bool ShieldsFeature::StartPicker(const TabInfo& tab) {
+  if (tab.is_private) return false;  // Picker rules are stored: never from private windows.
+  const std::string site = shields::SiteKeyForUrl(tab.url);
+  if (site.empty() || state_->policy()->LevelFor(site, false) == Level::kOff) return false;
+  auto it = browsers_.find(tab.browser_id);
+  if (it == browsers_.end() || !it->second || !it->second->IsValid()) return false;
+  CefRefPtr<CefFrame> main = it->second->GetMainFrame();
+  if (!main || !main->IsValid()) return false;
+  pickers_[tab.browser_id] = PickerSession{main->GetIdentifier().ToString(), site, WallNow()};
+  CefRefPtr<CefProcessMessage> m = CefProcessMessage::Create(kShieldsPickerMessage);
+  main->SendProcessMessage(PID_RENDERER, m);
+#if VEYRA_TEST_HOOKS
+  if (test_mode_) LOG(WARNING) << "SHIELDSTEST picker started " << site;
+#endif
+  return true;
+}
+
+void ShieldsFeature::OnPick(const TabInfo& info, CefRefPtr<CefFrame> frame,
+                            CefRefPtr<CefDictionaryValue> m) {
+  auto it = pickers_.find(info.browser_id);
+  // Only during a picker session the user started, from the frame it runs in.
+  if (it == pickers_.end() || it->second.frame_id != frame->GetIdentifier().ToString() ||
+      WallNow() - it->second.started > kPickerTimeoutMs || info.is_private) {
+    return;
+  }
+  const std::string site = it->second.site;
+  pickers_.erase(it);
+  // The site comes from the browser's own view of the tab, never the page.
+  if (shields::SiteKeyForUrl(frame->GetURL().ToString()) != site) return;
+  std::string selector = m->GetString("selector").ToString();
+  while (!selector.empty() && (selector.back() == ' ' || selector.back() == '\t')) selector.pop_back();
+  while (!selector.empty() && (selector.front() == ' ' || selector.front() == '\t')) selector.erase(0, 1);
+  if (selector.empty() || selector.size() > kMaxSelectorBytes ||
+      selector.find_first_of("\r\n") != std::string::npos) {
+    return;
+  }
+  const std::string rule = site + "##" + selector;
+  const shields::RuleCheck check = shields::ValidateRule(rule);
+  if (check.kind != shields::RuleKind::kCosmeticSite) {
+    LOG(WARNING) << "shields: picked selector rejected: " << check.error;
+    return;
+  }
+  prefs::Prefs& prefs = host_->Prefs();
+  std::string rules = prefs.GetString(kPickerRulesKey);
+  bool present = false;
+  size_t pos = 0;
+  while (pos < rules.size()) {
+    size_t end = rules.find('\n', pos);
+    if (end == std::string::npos) end = rules.size();
+    if (rules.compare(pos, end - pos, rule) == 0) present = true;
+    pos = end + 1;
+  }
+  if (!present) {
+    if (rules.size() + rule.size() + 1 > kMaxPickerRulesBytes) {
+      LOG(WARNING) << "shields: picker rules full";
+      return;
+    }
+    if (!rules.empty() && rules.back() != '\n') rules.push_back('\n');
+    rules += rule + "\n";
+    prefs.Set(kPickerRulesKey, rules);  // Observer: RebuildCustom + RebuildPolicy.
+  }
+  CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
+  d->SetString("t", "addHide");
+  d->SetString("selector", selector);
+  CefRefPtr<CefValue> v = CefValue::Create();
+  v->SetDictionary(d);
+  SendToAgent(frame, CefWriteJSON(v, JSON_WRITER_DEFAULT).ToString());
+#if VEYRA_TEST_HOOKS
+  if (test_mode_) LOG(WARNING) << "SHIELDSTEST picker hid " << rule;
+#endif
+  if (host_) host_->Broadcast("shields.rulesChanged", RulesDict());
+}
+
+// ----------------------------------------------------------- custom rules
+
+void ShieldsFeature::RebuildCustom() {
+  if (!host_) return;
+  prefs::Prefs& prefs = host_->Prefs();
+  std::string rest;
+  std::string scriptlets;
+  // The prefs may also come from sync (no size check there): cut oversized
+  // texts at the limit (the last, partial line is dropped by the cut).
+  auto capped = [&prefs](const char* key, size_t max) {
+    std::string text = prefs.GetString(key);
+    if (text.size() > max) text.resize(text.rfind('\n', max) == std::string::npos ? 0 : text.rfind('\n', max));
+    return text;
+  };
+  shields::SplitScriptletRules(capped(kCustomRulesKey, kMaxCustomRulesBytes), &rest, &scriptlets);
+  shields::SplitScriptletRules(capped(kPickerRulesKey, kMaxPickerRulesBytes), &rest, &scriptlets);
+  custom_scriptlets_ = std::move(scriptlets);
+  // The user's network exceptions (@@...) must also beat the lists' rules.
+  // adblock-rust reports an exception only together with a matching block
+  // rule, so they get their own engine with a rule that matches every URL.
+  std::string allow;
+  size_t pos = 0;
+  while (pos < rest.size()) {
+    size_t end = rest.find('\n', pos);
+    if (end == std::string::npos) end = rest.size();
+    if (rest.compare(pos, 2, "@@") == 0) allow.append(rest, pos, end - pos).push_back('\n');
+    pos = end + 1;
+  }
+  custom_allow_engine_.reset();
+  if (!allow.empty()) {
+    allow += "|http\n|ws\n";
+    custom_allow_engine_ = shields::Engine::FromLists(std::vector<std::string_view>{allow});
+  }
+  if (shields::CountRules(rest) == 0) {
+    custom_engine_.reset();
+    return;
+  }
+  std::shared_ptr<const shields::Engine> engine =
+      shields::Engine::FromLists(std::vector<std::string_view>{rest});
+  custom_engine_ = std::move(engine);
+}
+
+CefRefPtr<CefDictionaryValue> ShieldsFeature::RulesDict() const {
+  prefs::Prefs& prefs = host_->Prefs();
+  CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
+  const std::string custom = prefs.GetString(kCustomRulesKey);
+  d->SetString("customRules", custom);
+  d->SetList("errors", RuleErrors(custom));
+  CefRefPtr<CefListValue> picked = CefListValue::Create();
+  const std::string rules = prefs.GetString(kPickerRulesKey);
+  size_t pos = 0;
+  size_t i = 0;
+  while (pos < rules.size()) {
+    size_t end = rules.find('\n', pos);
+    if (end == std::string::npos) end = rules.size();
+    const std::string line = rules.substr(pos, end - pos);
+    pos = end + 1;
+    const size_t sep = line.find("##");
+    if (sep == std::string::npos || sep == 0) continue;
+    CefRefPtr<CefDictionaryValue> e = CefDictionaryValue::Create();
+    e->SetString("rule", line);
+    e->SetString("site", line.substr(0, sep));
+    e->SetString("selector", line.substr(sep + 2));
+    picked->SetDictionary(i++, e);
+  }
+  d->SetList("pickerRules", picked);
+  d->SetInt("maxCustomBytes", static_cast<int>(kMaxCustomRulesBytes));
+  return d;
+}
+
+void ShieldsFeature::SetCustomRules(const BridgeRequest& request, BridgeCallback callback) {
+  if (request.is_private) return ReplyError(callback, 403, "not available in private windows");
+  if (request.args->GetType("text") != VTYPE_STRING) return ReplyError(callback, 400, "text required");
+  std::string text = request.args->GetString("text").ToString();
+  if (text.size() > kMaxCustomRulesBytes) return ReplyError(callback, 400, "too large");
+  // Normalized line ends; invalid lines are kept (the user fixes them) and
+  // reported, the engine skips them.
+  std::string clean;
+  clean.reserve(text.size());
+  for (char c : text) {
+    if (c != '\r') clean.push_back(c);
+  }
+  host_->Prefs().Set(kCustomRulesKey, clean);
+  host_->Broadcast("shields.rulesChanged", RulesDict());  // Other open settings pages.
+  ReplyDictionary(callback, RulesDict());
+}
+
+void ShieldsFeature::RemovePickerRule(const BridgeRequest& request, BridgeCallback callback) {
+  if (request.is_private) return ReplyError(callback, 403, "not available in private windows");
+  if (request.args->GetType("rule") != VTYPE_STRING) return ReplyError(callback, 400, "rule required");
+  const std::string rule = request.args->GetString("rule").ToString();
+  prefs::Prefs& prefs = host_->Prefs();
+  const std::string rules = prefs.GetString(kPickerRulesKey);
+  std::string kept;
+  bool removed = false;
+  size_t pos = 0;
+  while (pos < rules.size()) {
+    size_t end = rules.find('\n', pos);
+    if (end == std::string::npos) end = rules.size();
+    const std::string line = rules.substr(pos, end - pos);
+    pos = end + 1;
+    if (line.empty()) continue;
+    if (line == rule) {
+      removed = true;
+      continue;
+    }
+    kept += line + "\n";
+  }
+  if (!removed) return ReplyError(callback, 404, "no such rule");
+  prefs.Set(kPickerRulesKey, kept);
+  // Undo at once in open tabs of that site.
+  const size_t sep = rule.find("##");
+  if (sep != std::string::npos) {
+    const std::string site = rule.substr(0, sep);
+    CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
+    d->SetString("t", "removeHide");
+    d->SetString("selector", rule.substr(sep + 2));
+    CefRefPtr<CefValue> v = CefValue::Create();
+    v->SetDictionary(d);
+    const std::string json = CefWriteJSON(v, JSON_WRITER_DEFAULT).ToString();
+    for (const auto& [browser_id, browser] : browsers_) {
+      if (!browser || !browser->IsValid()) continue;
+      CefRefPtr<CefFrame> main = browser->GetMainFrame();
+      if (!main) continue;
+      const std::string key = shields::SiteKeyForUrl(main->GetURL().ToString());
+      if (key == site || (key.size() > site.size() &&
+                          key.compare(key.size() - site.size() - 1, std::string::npos, "." + site) == 0)) {
+        SendToAgent(main, json);
+      }
+    }
+  }
+  host_->Broadcast("shields.rulesChanged", RulesDict());
+  ReplyDictionary(callback, RulesDict());
 }
 
 // ------------------------------------------------------------------ events
@@ -392,7 +882,9 @@ bool ShieldsFeature::AllowCommandFromPage(std::string_view page_host,
   return cmd == "shields.getSettings" || cmd == "shields.setSettings" ||
          cmd == "shields.setList" || cmd == "shields.updateLists" ||
          cmd == "shields.setSiteList" || cmd == "shields.setSite" ||
-         cmd == "shields.export" || cmd == "shields.import";
+         cmd == "shields.export" || cmd == "shields.import" ||
+         cmd == "shields.getRules" || cmd == "shields.setCustomRules" ||
+         cmd == "shields.validateRules" || cmd == "shields.removePickerRule";
 }
 
 bool ShieldsFeature::ResolveTab(const BridgeRequest& request, TabInfo* out) const {
@@ -448,6 +940,41 @@ void ShieldsFeature::HandleCommand(const BridgeRequest& request, BridgeCallback 
     return ReplyDictionary(callback, d);
   }
   if (cmd == "shields.import") return Import(request, callback);
+  // ---- v2 (SHLD-007) ----
+  if (cmd == "shields.startPicker") {
+    TabInfo info;
+    if (!ResolveTab(request, &info)) return ReplyError(callback, 404, "no such tab");
+    if (info.is_private) return ReplyError(callback, 403, "not available in private windows");
+    if (!StartPicker(info)) return ReplyError(callback, 409, "the element picker is not available here");
+    return ReplyOk(callback);
+  }
+  if (cmd == "shields.getRules") return ReplyDictionary(callback, RulesDict());
+  if (cmd == "shields.validateRules") {
+    if (request.args->GetType("text") != VTYPE_STRING) return ReplyError(callback, 400, "text required");
+    const std::string text = request.args->GetString("text").ToString();
+    if (text.size() > kMaxCustomRulesBytes) return ReplyError(callback, 400, "too large");
+    CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
+    d->SetList("errors", RuleErrors(text));
+    return ReplyDictionary(callback, d);
+  }
+  if (cmd == "shields.setCustomRules") return SetCustomRules(request, callback);
+  if (cmd == "shields.removePickerRule") return RemovePickerRule(request, callback);
+#if VEYRA_TEST_HOOKS
+  // Test builds: asks the active tab's content agent for its timings and
+  // replies with the last report received (call twice).
+  if (cmd == "shields.testPerf") {
+    TabInfo info;
+    if (ResolveTab(request, &info)) {
+      auto it = browsers_.find(info.browser_id);
+      if (it != browsers_.end() && it->second && it->second->IsValid()) {
+        SendToAgent(it->second->GetMainFrame(), R"({"t":"perf"})");
+      }
+    }
+    CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
+    d->SetString("perf", last_perf_);
+    return ReplyDictionary(callback, d);
+  }
+#endif
   ReplyError(callback, 404, "unknown command");
 }
 

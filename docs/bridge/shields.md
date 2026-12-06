@@ -20,6 +20,12 @@ Callers: the sidebar (`veyra://ui/`) may call everything; `veyra://settings/` ma
 | `shields.setSiteList` | `{list: "allow" \| "block", hosts: string[]}` (≤ 5000 entries, replaces the list) | `Settings` plus `rejected: string[]` (entries that are not host names) | sidebar, settings |
 | `shields.export` | `{}` | `{text: string}` (JSON, see below) | sidebar, settings |
 | `shields.import` | `{text: string}` (≤ 1 MB) | `Settings` plus `imported: {allow, block, sites}` counts; 400 if the text is not an export | sidebar, settings |
+| `shields.startPicker` | `{tabId?: number}` (default: the caller window's active tab) | `{ok: true}`; 403 private window, 404 no tab, 409 not available (not a web page, Shields off, page not loaded) | sidebar |
+| `shields.getRules` | `{}` | `Rules` | sidebar, settings |
+| `shields.validateRules` | `{text: string}` (≤ 128 KB) | `{errors: RuleError[]}` | sidebar, settings |
+| `shields.setCustomRules` | `{text: string}` (≤ 128 KB, replaces the custom rules; invalid lines are kept and ignored) | `Rules`; 403 from private windows | sidebar, settings |
+| `shields.removePickerRule` | `{rule: string}` (a `pickerRules[].rule`) | `Rules`; open tabs of the site show the element again at once; 404 unknown rule, 403 private | sidebar, settings |
+| `shields.testPerf` | `{tabId?: number}` | `{perf: string}` (the content agent's last timing report, JSON; asks the tab for a new one) | test builds only |
 
 `shields.setSite`: `enabled: false` turns Shields off for the site (adds it to the allowlist), `enabled: true`
 removes it from the allowlist. `level: "default"` removes the per-site level. Without `tabId` and `host`, the
@@ -31,6 +37,7 @@ window** (or for a private tab) are kept in memory only and are forgotten with t
 |---|---|---|
 | `shields.changed` | `TabShields` (at least `{tabId, blocked, host, siteEnabled, level}`) | the blocked count of a tab changed (at most 4 per second per tab, the last change always arrives), a tab navigated to another page (count reset to 0), or the site's settings changed |
 | `shields.settingsChanged` | `Settings` | any setting, list state (update started/finished/failed) or site list changed |
+| `shields.rulesChanged` | `Rules` | an element was hidden with the picker, a picked rule was removed, or the custom rules changed |
 
 Types:
 
@@ -75,6 +82,15 @@ List = {
   status: 'ok' | 'updating' | 'error',
   error: string,                  // last update error ('' if none); the last good copy stays in use
 }
+
+Rules = {                         // SHLD-007
+  customRules: string,            // the user's own rules (pref shields.customRules), one per line
+  errors: RuleError[],            // lines of customRules the engine ignores (≤ 200)
+  pickerRules: {rule: string, site: string, selector: string}[],  // "<site>##<selector>" from the picker
+  maxCustomBytes: number,         // 131072
+}
+
+RuleError = { line: number /* 1-based */, text: string, message: string }
 ```
 
 Export format (also accepted by `shields.import`; unknown keys are ignored, entries are validated like
@@ -108,5 +124,33 @@ See ADR-0005 and `app/features/shields/shields_feature.h` for the full descripti
 - **Storage:** prefs `shields.level`, `shields.stripTrackingParams`, `shields.gpc` (in `host.Prefs()`, not on the
   `settings.set` allow-list: change them with `shields.setSettings`); `<profile>/Veyra/shields.db` for the
   allowlist, blocklist and per-site levels. `setSiteList` and `import` are refused (403) from private windows.
+- **Scriptlets (SHLD-006):** `##+js(...)` rules run Veyra's own scriptlet library
+  (`app/services/shields/rust/js/`, no uBO/AdGuard code). The lists' scriptlet rules travel to each renderer
+  with the tab (CEF `extra_info`, zstd) and run when a frame's JavaScript context is created: in the page's main
+  world, in every frame, before any page script. Trusted scriptlets (`trusted-*`) only from the uBlock Origin
+  lists, never from custom rules. The agent's first message ("hello") carries the generations of the policy and
+  the scriptlet data the frame ran with, and a hash of the custom `+js` rules. A renderer that started with older
+  data is updated by process messages (a renderer never goes back to an older policy, even when CEF hands it the
+  tab's original `extra_info` again for a later document); a frame that ran with the wrong on/off decision, or a
+  main frame that missed list or custom scriptlets naming its host, is loaded once more (at most once per URL per
+  30 s).
+- **Custom rules:** `shields.customRules` holds uBO/ABP lines of the user's own (≤ 128 KB): network, cosmetic,
+  procedural and untrusted `+js` rules. `@@` exceptions beat the lists' rules (their own small engine, checked
+  before the lists).
+- **Cosmetic filtering (v2):** a content agent in every frame applies hide selectors (one constructed
+  stylesheet), procedural filters (`:has-text`, `:upward`, `:xpath`, `:matches-css`, `:matches-attr`,
+  `:matches-path`, `:min-text-length`, `:has`) and actions (`:style`, `:remove`, `:remove-attr`,
+  `:remove-class`), and asks the browser about the classes and ids it sees (generic `##.class` / `###id`
+  rules) as the page changes (throttled mutation observer, ≤ 50 ms of procedural work per batch).
+- **Network options:** `$redirect` / `$redirect-rule` (Veyra's own resources: noop scripts, GPT, IMA, analytics,
+  VAST/VMAP stubs, ...), `$removeparam` (subresources and the main-frame URL). `$csp` and `$header` are parsed
+  but not applied (CEF cannot rewrite response headers without proxying the response).
+- **Element picker (SHLD-007):** "Hide element…" in the page's context menu or the Shields panel. The page never
+  sees the picker's mouse and keyboard events (the agent's capture listeners run first); its UI lives in a closed
+  shadow root. Hide stores `<site>##<selector>` in the pref `shields.pickerRules` (≤ 64 KB); the browser checks
+  the selector and the site itself, never trusting the page.
+- **Sync (SHLD-010):** `shields.customRules`, `shields.pickerRules` and the level prefs sync with the other
+  settings (the `shields.` prefix); the per-site lists in `shields.db` do not sync yet.
 - **Switches (tests):** `--veyra-shields-test[=keep]` runs the offline end-to-end check
-  (`tests/shields/shields_e2e.ps1`); `--veyra-shields-no-update` disables automatic list updates.
+  (`tests/shields/shields_e2e.ps1`); `--veyra-shields-no-update` disables automatic list updates;
+  `--veyra-test-shields-rules=<file>` adds rules to the standard engine (`tests/shields/shields_v2_e2e.ps1`).

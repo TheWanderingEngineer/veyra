@@ -219,7 +219,7 @@ TEST(SyncPlainRecord, RoundTripsEveryBody) {
 
 TEST(SyncPlainRecord, KeepsUnknownFieldsAtEveryLevel) {
   // A newer client's record: unknown fields in PlainRecord (99 varint, 100 fixed64, 101 group,
-  // 18 = a future body), in Bookmark (50 bytes) and in LwwString (9 fixed32).
+  // 30 = a future body), in Bookmark (50 bytes) and in LwwString (9 fixed32).
   const std::string lww = std::string("\x0a\x01T", 3) + "\x10\x05" + std::string("\x4d\x01\x02\x03\x04", 5);
   std::string bookmark = std::string("\x0a\x01g", 3) + "\x1a" + static_cast<char>(lww.size()) + lww +
                          std::string("\x92\x03\x02hi", 5);
@@ -227,7 +227,7 @@ TEST(SyncPlainRecord, KeepsUnknownFieldsAtEveryLevel) {
   const std::string unknown = std::string("\x98\x06\x2a", 3) +                       // 99: 42
                               std::string("\xa1\x06\x01\x02\x03\x04\x05\x06\x07\x08", 10) +  // 100
                               std::string("\xab\x06\x08\x01\xac\x06", 6) +            // 101 group {1: 1}
-                              std::string("\x92\x01\x00", 3);                          // 18: empty message
+                              std::string("\xf2\x01\x00", 3);                          // 30: empty message
   bytes += unknown;
   pb::PlainRecord r;
   ASSERT_TRUE(pb::Decode(bytes, &r));

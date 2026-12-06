@@ -83,6 +83,9 @@ struct TabInfo {
   // unmuted media, kept for 2 s after it stops) and whether the user muted it.
   bool audible = false;
   bool muted = false;
+  // Mirrored tab groups (app/features/sharedgroups): the tab's ID in the
+  // account's mirrored group, or empty.
+  std::string mirror_id;
 
   const std::string& display_title() const { return custom_title.empty() ? title : custom_title; }
 };
@@ -95,6 +98,10 @@ struct TabGroupInfo {
   std::string title;
   std::string color;
   bool collapsed = false;
+  // Mirrored on all devices (app/features/sharedgroups): the group's ID in
+  // the account, or empty.
+  std::string mirror_id;
+  int window_id = 0;  // Set by FeatureHost::AllGroups only.
 };
 
 // One tab of a window to restore (session restore, reopen closed window).
@@ -105,6 +112,7 @@ struct RestoredTab {
   std::string favicon;  // PNG data URL or empty.
   bool pinned = false;
   int group_id = 0;     // A RestoredWindow::groups id, 0: none.
+  std::string mirror_id;  // TabInfo::mirror_id.
 };
 
 // Where a window is on screen (WIN-004): its normal (restored) bounds in
@@ -150,14 +158,16 @@ struct PageMenu {
   std::function<void(size_t index)> run;
 };
 
-// A single item a feature adds to a web page's context menu (TRN-006
-// "Translate “…”", TRN-004 "Translate page"): |for_selection| items follow
-// the selection's search item (only when text is selected), the others go
-// at the end of the page menu. |run| runs after the menu closed.
+// A plain item a feature adds to a web page's context menu (RL-001 "Add page
+// to reading list"), next to the submenu above: the page menu or a link's
+// menu. |run| runs after the menu closed. From Feature::PageMenuItems
+// (TRN-004/006 translation) |for_selection| items follow the selection's
+// search item (only when text is selected), the others go at the end of the
+// page menu.
 struct PageMenuItem {
   std::string label;
-  bool for_selection = false;
   std::function<void()> run;
+  bool for_selection = false;  // PageMenuItems only.
 };
 
 // One bridge call routed to a feature.
@@ -326,6 +336,37 @@ class FeatureHost {
   // (Feature::OnCue); the sounds feature (app/features/sounds/) decides
   // whether anything is heard. |is_private|: it happened in a private window.
   virtual void Cue(std::string_view cue, bool is_private) {}
+
+  // ---- Mirrored tab groups (app/features/sharedgroups). Normal windows only
+  // (private windows never mirror); ids as in TabInfo / TabGroupInfo. None of
+  // these activates a tab or takes the focus.
+  // Every group of the profile's normal windows, in window then strip order,
+  // with TabGroupInfo::window_id set.
+  virtual std::vector<TabGroupInfo> AllGroups() const { return {}; }
+  // "" clears it (a normal group / tab again). Unknown ids are ignored.
+  virtual void SetGroupMirrorId(int group_id, const std::string& mirror_id) {}
+  virtual void SetTabMirrorId(int tab_id, const std::string& mirror_id) {}
+  // A new group (title, color, mirror_id of |group|) at the end of the
+  // profile's most recently active normal window, its tabs sleeping
+  // placeholders (MEM-006). Returns the group id, 0 if there is no window.
+  virtual int OpenGroup(const TabGroupInfo& group, const std::vector<RestoredTab>& tabs) { return 0; }
+  // A sleeping placeholder in group |group_id| at |index| among its tabs.
+  // Returns the tab id, 0 if the group is unknown.
+  virtual int OpenTabInGroup(int group_id, int index, const RestoredTab& tab) { return 0; }
+  // Moves a tab into group |group_id| at |index| among its tabs (a group of
+  // another window: the tab is reopened there by URL, asleep).
+  virtual bool MoveTabToGroup(int tab_id, int group_id, int index) { return false; }
+  // A sleeping tab's placeholder now stands for |tab| (URL, title, favicon;
+  // loaded when activated). False if the tab is awake or unknown.
+  virtual bool RetargetSleepingTab(int tab_id, const RestoredTab& tab) { return false; }
+  virtual bool SetGroupLook(int group_id, const std::string& title, const std::string& color) {
+    return false;
+  }
+  // Takes the tabs out of their groups.
+  virtual void UngroupTabs(const std::vector<int>& tab_ids) {}
+  // Closes a tab like CloseTab, but a window's last tab first gets a new tab
+  // page next to it, so the window stays open.
+  virtual void CloseTabKeepWindow(int tab_id) { CloseTab(tab_id); }
 };
 
 class Feature {
@@ -388,6 +429,18 @@ class Feature {
                               CefRefPtr<CefProcessMessage> message) {
     return false;
   }
+  // A tab's browser is about to be created (CefBrowserHost::CreateBrowser,
+  // every tab of the profile's normal and private windows): add values to
+  // |extra_info|, keys starting with the feature's name. CEF hands them to
+  // every renderer process of the tab before its first document runs
+  // (CefRenderProcessHandler::OnBrowserCreated) and keeps a copy per tab, so
+  // keep it small. It is fixed at creation: later changes must reach running
+  // renderers another way (process messages). Shields: SHLD-006.
+  virtual void AddTabExtraInfo(bool is_private, CefRefPtr<CefDictionaryValue> extra_info) {}
+  // The main frame of a tab finished loading a document (CefLoadHandler::
+  // OnLoadEnd; not for Veyra's error pages). |frame| is that main frame,
+  // e.g. for CefFrame::GetSource (the reading list's reader check, PG-006).
+  virtual void OnTabLoaded(const TabInfo& info, CefRefPtr<CefFrame> frame, int http_status) {}
   // |last_window|: it was the profile's last window (the app quits, or the
   // profile is closed while others stay open): Shutdown() follows, and the
   // window belongs to the profile's saved session, not to "closed" windows.
@@ -440,10 +493,16 @@ class Feature {
     return false;
   }
 
-  // Single items for a context menu of |tab| (PageMenuItem). |selection| is
-  // the selected text ("" for none). Asked every time, private windows
-  // included (unlike PageContextMenu); answer from memory (no I/O). At most
-  // 10 items are shown in all.
+  // The same menus: plain items every feature may add (in feature-name
+  // order; at most 10 in all are shown). Never asked for private windows'
+  // tabs. Answer from memory (no I/O).
+  virtual void PageContextItems(const TabInfo& tab, const std::string& link_url,
+                                std::vector<PageMenuItem>* items) {}
+
+  // Selection and page items for a context menu of |tab| (PageMenuItem with
+  // for_selection; TRN-004/006). |selection| is the selected text ("" for
+  // none). Asked every time, private windows included (unlike the two
+  // above); answer from memory (no I/O). At most 10 items are shown in all.
   virtual void PageMenuItems(const TabInfo& tab, const std::string& selection,
                              std::vector<PageMenuItem>* items) {}
 

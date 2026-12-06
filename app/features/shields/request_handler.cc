@@ -175,10 +175,28 @@ CefResourceRequestHandler::ReturnValue ShieldsRequestHandler::OnBeforeResourceLo
     // are off for the destination site.
     std::string final_url = url;
     const std::string site = shields::SiteKeyForUrl(url);
-    if (policy->strip_params && policy->LevelFor(site, is_private) != Level::kOff) {
+    const Level main_level = policy->LevelFor(site, is_private);
+    if (policy->strip_params && main_level != Level::kOff) {
       if (std::optional<std::string> stripped = shields::StripTrackingParams(url)) {
         request->SetURL(*stripped);
         final_url = *stripped;
+      }
+    }
+    // $removeparam rules apply to documents too (SHLD-008 v2).
+    if (main_level != Level::kOff && !site.empty()) {
+      std::string rewritten = shields::ShieldsService::Get()
+                                  .Check(final_url, final_url, "document", main_level)
+                                  .rewritten;
+      if (policy->custom) {
+        std::string custom_rewrite;
+        policy->custom->CheckWithRewrite(rewritten.empty() ? final_url : rewritten,
+                                         final_url, "document", &custom_rewrite);
+        if (!custom_rewrite.empty()) rewritten = custom_rewrite;
+      }
+      if (!rewritten.empty() && rewritten != final_url) {
+        if (test_mode_) LOG(WARNING) << "SHIELDSTEST io removeparam " << final_url << " -> " << rewritten;
+        request->SetURL(rewritten);
+        final_url = rewritten;
       }
     }
     state_->ResetCount(browser_id, final_url);
@@ -202,14 +220,41 @@ CefResourceRequestHandler::ReturnValue ShieldsRequestHandler::OnBeforeResourceLo
     state_->Increment(browser_id);
     return RV_CANCEL;
   }
-  const shields::Decision d = shields::ShieldsService::Get().Check(
+  // SHLD-007: the profile's own rules block any party (the user wrote them).
+  std::string custom_rewrite;
+  if (policy->custom) {
+    const shields::MatchResult m =
+        policy->custom->CheckWithRewrite(url, page_url, ShieldsRequestType(type), &custom_rewrite);
+    if (m.block) {
+      if (test_mode_) LOG(WARNING) << "SHIELDSTEST io blocked (custom rule) " << url;
+      state_->Increment(browser_id);
+      if (!m.redirect.empty()) {
+        state_->PutRedirect(request->GetIdentifier(), m.redirect);
+        return RV_CONTINUE;
+      }
+      return RV_CANCEL;
+    }
+  }
+  // The user's own @@ exceptions beat the lists.
+  if (policy->custom_allow &&
+      policy->custom_allow->Check(url, page_url, ShieldsRequestType(type), false).exception) {
+    if (!custom_rewrite.empty() && custom_rewrite != url) request->SetURL(custom_rewrite);
+    return RV_CONTINUE;
+  }
+  shields::Decision d = shields::ShieldsService::Get().Check(
       url, page_url, ShieldsRequestType(type), level);
+  if (d.rewritten.empty()) d.rewritten = custom_rewrite;
   if (test_mode_) {
     LOG(WARNING) << "SHIELDSTEST io " << (d.block ? "blocked " : "allowed ") << url
                  << " id=" << request->GetIdentifier() << " browser=" << browser_id
-                 << (d.redirect.empty() ? "" : " (redirect)");
+                 << (d.redirect.empty() ? "" : " (redirect)")
+                 << (d.rewritten.empty() ? "" : " (removeparam)");
   }
-  if (!d.block) return RV_CONTINUE;
+  if (!d.block) {
+    // $removeparam: load the URL without the removed parameters.
+    if (!d.rewritten.empty() && d.rewritten != url) request->SetURL(d.rewritten);
+    return RV_CONTINUE;
+  }
   state_->Increment(browser_id);
   if (!d.redirect.empty()) {
     state_->PutRedirect(request->GetIdentifier(), d.redirect);

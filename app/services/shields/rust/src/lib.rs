@@ -18,6 +18,8 @@ use adblock::resources::{MimeType, PermissionMask, Resource, ResourceType};
 use adblock::Engine;
 use base64::Engine as _;
 
+mod scriptlets;
+
 /// Opaque engine handle.
 pub struct VeyraShieldsEngine {
     engine: Engine,
@@ -95,8 +97,16 @@ const PNG_2X2: &str = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAC0lEQVQI1
 const PNG_3X2: &str = "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAYAAACddGYaAAAAC0lEQVQI12NgwAUAABoAASRETuUAAAAASUVORK5CYII=";
 const PNG_32X32: &str = "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGklEQVRYw+3BAQ0AAADCoPdPbQ8HFAAAAMBvAhQgAAGLEXrUAAAAAElFTkSuQmCC";
 
-/// The small bundled set of redirect resources (no scriptlets, SHLD-006 is P1).
+/// Every resource: the small binary/text redirect set below, Veyra's own
+/// redirect stand-ins (js/redirects.js) and the scriptlet library (SHLD-006).
 fn redirect_resources() -> Vec<Resource> {
+    let mut all = builtin_redirect_resources();
+    all.extend(scriptlets::text_redirect_resources());
+    all.extend(scriptlets::scriptlet_resources());
+    all
+}
+
+fn builtin_redirect_resources() -> Vec<Resource> {
     let mk = |name: &str, aliases: &[&str], mime: MimeType, content: String| Resource {
         name: name.to_string(),
         aliases: aliases.iter().map(|a| a.to_string()).collect(),
@@ -333,5 +343,363 @@ pub unsafe extern "C" fn veyra_shields_cosmetic(
 /// Version of this C ABI (bump on any signature change).
 #[no_mangle]
 pub extern "C" fn veyra_shields_abi_version() -> u32 {
-    1
+    2
 }
+
+// ------------------------------------------------------------------ ABI v2
+
+/// One filter list with the permissions its scriptlet rules get
+/// (`VEYRA_SHIELDS_TRUSTED`: trusted scriptlets allowed).
+#[repr(C)]
+pub struct VeyraShieldsList {
+    pub text: VeyraShieldsStr,
+    pub permissions: u8,
+}
+
+/// Like `veyra_shields_engine_from_lists`, with per-list permissions.
+#[no_mangle]
+pub unsafe extern "C" fn veyra_shields_engine_from_lists2(
+    lists: *const VeyraShieldsList,
+    count: usize,
+) -> *mut VeyraShieldsEngine {
+    catch_unwind(AssertUnwindSafe(|| {
+        let mut set = FilterSet::new(false);
+        if count > 0 {
+            if lists.is_null() {
+                return std::ptr::null_mut();
+            }
+            for l in slice::from_raw_parts(lists, count) {
+                if l.text.data.is_null() || l.text.len == 0 {
+                    continue;
+                }
+                let text = String::from_utf8_lossy(slice::from_raw_parts(l.text.data, l.text.len));
+                let opts = ParseOptions {
+                    permissions: PermissionMask::from_bits(l.permissions),
+                    ..ParseOptions::default()
+                };
+                set.add_filter_list(text.into_owned(), opts);
+            }
+        }
+        finish(Engine::new_with_filter_set(set))
+    }))
+    .unwrap_or(std::ptr::null_mut())
+}
+
+/// `veyra_shields_check` plus `$removeparam`: when the request is not blocked
+/// and a removeparam rule changed the URL, `rewritten_out` receives the new
+/// URL and `*rewritten` is set.
+#[no_mangle]
+pub unsafe extern "C" fn veyra_shields_check2(
+    engine: *const VeyraShieldsEngine,
+    url: VeyraShieldsStr,
+    source_url: VeyraShieldsStr,
+    request_type: VeyraShieldsStr,
+    redirect_out: *mut VeyraShieldsBytes,
+    rewritten_out: *mut VeyraShieldsBytes,
+) -> VeyraShieldsMatch {
+    if !redirect_out.is_null() {
+        *redirect_out = VeyraShieldsBytes::EMPTY;
+    }
+    if !rewritten_out.is_null() {
+        *rewritten_out = VeyraShieldsBytes::EMPTY;
+    }
+    if engine.is_null() {
+        return VeyraShieldsMatch::default();
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let (Some(url), Some(source), Some(rtype)) =
+            (as_str(&url), as_str(&source_url), as_str(&request_type))
+        else {
+            return VeyraShieldsMatch::default();
+        };
+        let Ok(request) = Request::new(url, source, rtype, "get") else {
+            return VeyraShieldsMatch::default();
+        };
+        let r = (*engine).engine.check_network_request(&request);
+        let block = r.should_block();
+        let mut m = VeyraShieldsMatch {
+            valid: true,
+            matched: r.filter.is_some(),
+            block,
+            exception: r.exception.is_some(),
+            important: r.important,
+            third_party: request.is_third_party,
+            redirect: false,
+        };
+        if block {
+            if !redirect_out.is_null() {
+                if let Some(redirect) = r.redirect {
+                    *redirect_out = VeyraShieldsBytes::from_vec(redirect.into_bytes());
+                    m.redirect = true;
+                }
+            }
+        } else if !rewritten_out.is_null() {
+            if let Some(u) = r.rewritten_url {
+                if u != url {
+                    *rewritten_out = VeyraShieldsBytes::from_vec(u.into_bytes());
+                }
+            }
+        }
+        m
+    }))
+    .unwrap_or_default()
+}
+
+/// `$csp` directives to add to a document / sub_frame response (empty: none).
+#[no_mangle]
+pub unsafe extern "C" fn veyra_shields_csp(
+    engine: *const VeyraShieldsEngine,
+    url: VeyraShieldsStr,
+    source_url: VeyraShieldsStr,
+    request_type: VeyraShieldsStr,
+    out: *mut VeyraShieldsBytes,
+) -> bool {
+    if out.is_null() {
+        return false;
+    }
+    *out = VeyraShieldsBytes::EMPTY;
+    if engine.is_null() {
+        return false;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let (Some(url), Some(source), Some(rtype)) =
+            (as_str(&url), as_str(&source_url), as_str(&request_type))
+        else {
+            return false;
+        };
+        let Ok(request) = Request::new(url, source, rtype, "get") else {
+            return false;
+        };
+        match (*engine).engine.get_csp_directives(&request) {
+            Some(csp) if !csp.is_empty() => {
+                *out = VeyraShieldsBytes::from_vec(csp.into_bytes());
+                true
+            }
+            _ => false,
+        }
+    }))
+    .unwrap_or(false)
+}
+
+fn json_str(s: &str) -> String {
+    serde_json::to_string(s).unwrap_or_else(|_| "\"\"".to_string())
+}
+
+fn json_list<'a>(items: impl Iterator<Item = &'a String>) -> String {
+    let mut v: Vec<&String> = items.collect();
+    v.sort_unstable();
+    let mut out = String::from("[");
+    for (i, s) in v.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push_str(&json_str(s));
+    }
+    out.push(']');
+    out
+}
+
+/// Cosmetic resources for a frame URL as JSON:
+///   {"hide":[selectors], "procedural":[adblock procedural filter objects],
+///    "exceptions":[class/id exceptions], "generichide":bool, "script":"..."}
+#[no_mangle]
+pub unsafe extern "C" fn veyra_shields_cosmetic_json(
+    engine: *const VeyraShieldsEngine,
+    url: VeyraShieldsStr,
+    out: *mut VeyraShieldsBytes,
+) -> bool {
+    if out.is_null() {
+        return false;
+    }
+    *out = VeyraShieldsBytes::EMPTY;
+    if engine.is_null() {
+        return false;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(url) = as_str(&url) else {
+            return false;
+        };
+        let res = (*engine).engine.url_cosmetic_resources(url);
+        let mut json = String::with_capacity(4096);
+        json.push_str("{\"hide\":");
+        json.push_str(&json_list(res.hide_selectors.iter()));
+        json.push_str(",\"procedural\":[");
+        let mut procedural: Vec<&String> = res.procedural_actions.iter().collect();
+        procedural.sort_unstable();
+        for (i, p) in procedural.iter().enumerate() {
+            if i > 0 {
+                json.push(',');
+            }
+            json.push_str(p); // Already JSON.
+        }
+        json.push_str("],\"exceptions\":");
+        json.push_str(&json_list(res.exceptions.iter()));
+        json.push_str(",\"generichide\":");
+        json.push_str(if res.generichide { "true" } else { "false" });
+        json.push_str(",\"script\":");
+        json.push_str(&json_str(&res.injected_script));
+        json.push('}');
+        *out = VeyraShieldsBytes::from_vec(json.into_bytes());
+        res.generichide
+    }))
+    .unwrap_or(false)
+}
+
+/// The scriptlet code for a frame URL (empty: none). Used in the renderer
+/// with an engine compiled from the `+js` rules only.
+#[no_mangle]
+pub unsafe extern "C" fn veyra_shields_scriptlets(
+    engine: *const VeyraShieldsEngine,
+    url: VeyraShieldsStr,
+    out: *mut VeyraShieldsBytes,
+) -> bool {
+    if out.is_null() {
+        return false;
+    }
+    *out = VeyraShieldsBytes::EMPTY;
+    if engine.is_null() {
+        return false;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(url) = as_str(&url) else {
+            return false;
+        };
+        let res = (*engine).engine.url_cosmetic_resources(url);
+        if res.injected_script.is_empty() {
+            return false;
+        }
+        *out = VeyraShieldsBytes::from_vec(res.injected_script.into_bytes());
+        true
+    }))
+    .unwrap_or(false)
+}
+
+fn split_lines(s: &str) -> impl Iterator<Item = &str> {
+    s.split('\n').map(str::trim).filter(|l| !l.is_empty())
+}
+
+/// Generic class/id hide rules (`##.ad`, `###banner`) that match the given
+/// classes and ids (each '\n'-separated), minus `exceptions` ('\n'-separated,
+/// from `veyra_shields_cosmetic_json`). `out` receives matching selectors
+/// joined by '\n'.
+#[no_mangle]
+pub unsafe extern "C" fn veyra_shields_hidden_class_id(
+    engine: *const VeyraShieldsEngine,
+    classes: VeyraShieldsStr,
+    ids: VeyraShieldsStr,
+    exceptions: VeyraShieldsStr,
+    out: *mut VeyraShieldsBytes,
+) -> bool {
+    if out.is_null() {
+        return false;
+    }
+    *out = VeyraShieldsBytes::EMPTY;
+    if engine.is_null() {
+        return false;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let (Some(classes), Some(ids), Some(exceptions)) =
+            (as_str(&classes), as_str(&ids), as_str(&exceptions))
+        else {
+            return false;
+        };
+        let exceptions: std::collections::HashSet<String> =
+            split_lines(exceptions).map(str::to_string).collect();
+        let sel = (*engine).engine.hidden_class_id_selectors(
+            split_lines(classes),
+            split_lines(ids),
+            &exceptions,
+        );
+        if sel.is_empty() {
+            return false;
+        }
+        *out = VeyraShieldsBytes::from_vec(sel.join("\n").into_bytes());
+        true
+    }))
+    .unwrap_or(false)
+}
+
+/// Kinds returned by `veyra_shields_validate_rule`.
+pub const RULE_INVALID: i32 = 0;
+pub const RULE_SKIP: i32 = 1; // Comment or empty line.
+pub const RULE_NETWORK: i32 = 2;
+pub const RULE_COSMETIC_SITE: i32 = 3; // Hide rule for named sites.
+pub const RULE_COSMETIC_GENERIC: i32 = 4; // Hide rule for every site.
+pub const RULE_SCRIPTLET: i32 = 5;
+pub const RULE_PROCEDURAL: i32 = 6; // Procedural or action (:style, :remove) rule.
+pub const RULE_EXCEPTION: i32 = 7; // Cosmetic exception (#@#).
+
+/// Checks one filter line (custom rules editor, element picker). Returns one
+/// of the RULE_* kinds; for RULE_INVALID `error_out` receives the reason.
+#[no_mangle]
+pub unsafe extern "C" fn veyra_shields_validate_rule(
+    line: VeyraShieldsStr,
+    error_out: *mut VeyraShieldsBytes,
+) -> i32 {
+    if !error_out.is_null() {
+        *error_out = VeyraShieldsBytes::EMPTY;
+    }
+    let set_error = |msg: String| {
+        if !error_out.is_null() {
+            *error_out = VeyraShieldsBytes::from_vec(msg.into_bytes());
+        }
+    };
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(line) = as_str(&line) else {
+            set_error("not UTF-8".to_string());
+            return RULE_INVALID;
+        };
+        let t = line.trim();
+        if t.is_empty() || t.starts_with('!') || (t.starts_with('[') && t.ends_with(']')) {
+            return RULE_SKIP;
+        }
+        if t.starts_with("#") && !t.starts_with("##") && !t.starts_with("#@#") && !t.starts_with("#?#") && !t.starts_with("#$#") {
+            return RULE_SKIP; // "# comment"
+        }
+        use adblock::lists::{parse_filter, FilterParseError, ParsedLine};
+        match parse_filter(t, false, ParseOptions::default()) {
+            Ok(ParsedLine::Network(_)) => RULE_NETWORK,
+            Ok(ParsedLine::Cosmetic(c)) => {
+                use adblock::filters::cosmetic::CosmeticFilterMask;
+                if c.mask.contains(CosmeticFilterMask::UNHIDE) {
+                    RULE_EXCEPTION
+                } else if c.mask.contains(CosmeticFilterMask::SCRIPT_INJECT) {
+                    RULE_SCRIPTLET
+                } else if c.action.is_some() || c.plain_css_selector().is_none() {
+                    RULE_PROCEDURAL
+                } else if c.has_hostname_constraint() || c.entities.is_some() {
+                    RULE_COSMETIC_SITE
+                } else {
+                    RULE_COSMETIC_GENERIC
+                }
+            }
+            Err(FilterParseError::Empty) => RULE_SKIP,
+            Err(e) => {
+                set_error(e.to_string());
+                RULE_INVALID
+            }
+        }
+    }))
+    .unwrap_or_else(|_| {
+        set_error("internal error".to_string());
+        RULE_INVALID
+    })
+}
+
+/// Static texts embedded in the crate (no free): 0 = content agent JS,
+/// 1 = element picker JS. Empty for an unknown id.
+#[no_mangle]
+pub extern "C" fn veyra_shields_static_text(id: u32) -> VeyraShieldsStr {
+    let s: &'static str = match id {
+        0 => include_str!("../js/agent.js"),
+        1 => include_str!("../js/picker.js"),
+        _ => "",
+    };
+    VeyraShieldsStr {
+        data: s.as_ptr(),
+        len: s.len(),
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -262,9 +262,10 @@ void VeyraWindow::OnBeforeContextMenu(CefRefPtr<CefBrowser> browser,
       menu_feature_run_ = pm.run;
     });
   }
-  // Features' single items (TRN-004/006 translation), private windows too:
-  // selection items first, then page items (page_basics::FeatureItemIndex).
-  menu_feature_items_.clear();
+  // Features' selection and page items (TRN-004/006 translation), private
+  // windows too: selection items first, then page items
+  // (page_basics::FeatureExtraIndex).
+  menu_feature_extras_.clear();
   if (tab) {
     const TabInfo info = MakeTabInfo(*tab);
     std::vector<PageMenuItem> items;
@@ -275,13 +276,28 @@ void VeyraWindow::OnBeforeContextMenu(CefRefPtr<CefBrowser> browser,
       if (item.for_selection) {
         if (input.selection.empty()) continue;
         input.selection_items.push_back(item.label);
-        menu_feature_items_.push_back(item.run);
+        menu_feature_extras_.push_back(item.run);
       } else {
         input.page_items.push_back(item.label);
         page_runs.push_back(item.run);
       }
     }
-    menu_feature_items_.insert(menu_feature_items_.end(), page_runs.begin(), page_runs.end());
+    menu_feature_extras_.insert(menu_feature_extras_.end(), page_runs.begin(), page_runs.end());
+  }
+  // Plain feature items (RL-001 "Add page to reading list"); never for private windows.
+  menu_feature_items_.clear();
+  if (tab && !is_private_) {
+    const TabInfo info = MakeTabInfo(*tab);
+    std::vector<PageMenuItem> items;
+    Features().ForEach([&](Feature& f) {
+      f.PageContextItems(info, input.has_link && input.link_openable ? link : std::string(), &items);
+    });
+    for (PageMenuItem& item : items) {
+      if (item.label.empty() || !item.run) continue;
+      if (menu_feature_items_.size() > static_cast<size_t>(page_basics::kCmdFeatureItemLast - page_basics::kCmdFeatureItemFirst)) break;
+      input.feature_items.push_back(item.label);
+      menu_feature_items_.push_back(std::move(item.run));
+    }
   }
   if (tab) {
     auto it = dialog_guards_.find(tab->id);
@@ -320,6 +336,7 @@ void VeyraWindow::OnBeforeContextMenu(CefRefPtr<CefBrowser> browser,
     alloy.dialogs_blocked = input.dialogs_blocked;
     alloy.feature_menu_label = input.feature_menu_label;
     alloy.feature_menu_items = input.feature_menu_items;
+    alloy.feature_items = input.feature_items;
     alloy.selection_items = input.selection_items;
     alloy.page_items = input.page_items;
     std::vector<alloy_menu::Item> items;
@@ -513,17 +530,22 @@ bool VeyraWindow::OnContextMenuCommand(CefRefPtr<CefBrowser> browser,
       if (const int64_t profile_id =
               page_basics::ProfileForCommand(command_id, menu_profiles_)) {
         OpenUrlInProfile(params->GetLinkUrl().ToString(), profile_id);
+      } else if (const int i = page_basics::FeatureItemIndex(command_id);
+                 i >= 0 && static_cast<size_t>(i) < menu_feature_items_.size()) {
+        // After the menu closed.
+        CefPostTask(TID_UI, base::BindOnce([](std::function<void()> run) { run(); },
+                                           menu_feature_items_[static_cast<size_t>(i)]));
       } else if (const int k = page_basics::FeatureMenuIndex(command_id);
                  k >= 0 && menu_feature_run_) {
         // After the menu closed.
         CefPostTask(TID_UI, base::BindOnce([](std::function<void(size_t)> run,
                                               size_t index) { run(index); },
                                            menu_feature_run_, static_cast<size_t>(k)));
-      } else if (const int item = page_basics::FeatureItemIndex(command_id);
-                 item >= 0 && static_cast<size_t>(item) < menu_feature_items_.size()) {
-        // A feature's single item (TRN-004/006), after the menu closed.
+      } else if (const int extra = page_basics::FeatureExtraIndex(command_id);
+                 extra >= 0 && static_cast<size_t>(extra) < menu_feature_extras_.size()) {
+        // A feature's selection or page item (TRN-004/006), after the menu closed.
         CefPostTask(TID_UI, base::BindOnce([](std::function<void()> run) { run(); },
-                                           menu_feature_items_[static_cast<size_t>(item)]));
+                                           menu_feature_extras_[static_cast<size_t>(extra)]));
       } else {
         handled = false;  // Chromium's own item.
       }

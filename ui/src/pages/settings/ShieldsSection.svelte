@@ -1,12 +1,23 @@
 <script lang="ts">
   // The Shields section of veyra://settings/ (SHLD-001..SHLD-005, PRIV-012, PRIV-013): global level, tracking
   // parameters, GPC, filter lists, site lists and import/export. Lazily loaded (sections.ts); Settings.svelte draws
-  // the <section> and its heading; events arrive through onPageEvent. Data layer: ./shieldsApi.ts.
+  // the <section> and its heading; SHLD-007: custom rules and the elements hidden with the element picker; events arrive through onPageEvent. Data layer: ./shieldsApi.ts.
   import { onMount } from 'svelte';
   import Radio from '../../lib/controls/Radio.svelte';
   import Switch from '../../lib/controls/Switch.svelte';
   import { onPageEvent } from './api';
-  import { parseSettings, shields, type Level, type ShieldsSettings, type Toggle } from './shieldsApi';
+  import {
+    parseRules,
+    parseSettings,
+    rulesBySite,
+    shields,
+    shieldsRules,
+    type Level,
+    type RuleError,
+    type ShieldsRules,
+    type ShieldsSettings,
+    type Toggle,
+  } from './shieldsApi';
   import { toast } from '../../lib/toast';
   import StatePanel from '../../components/feedback/StatePanel.svelte';
 
@@ -36,6 +47,15 @@
   let exported = $state('');
   let importText = $state('');
   let exportField: HTMLTextAreaElement | undefined = $state();
+  // SHLD-007: custom rules (draft = the text in the editor) and picked elements.
+  let rules = $state.raw<ShieldsRules | null>(null);
+  let draft = $state('');
+  let draftErrors = $state.raw<RuleError[]>([]);
+  let savingRules = $state(false);
+  let rulesField: HTMLTextAreaElement | undefined = $state();
+  const rulesDirty = $derived(rules !== null && draft !== rules.customRules);
+  const picked = $derived(rulesBySite(rules?.pickerRules ?? []));
+  let validateTimer: ReturnType<typeof setTimeout> | undefined;
 
   const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
   /** Results and failures: a toast (UI-031). */
@@ -74,16 +94,90 @@
     });
   }
 
+  async function loadRules(): Promise<void> {
+    try {
+      const r = await shieldsRules.get();
+      rules = r;
+      draft = r.customRules;
+      draftErrors = r.errors;
+    } catch {
+      /* Not available (older browser side): the cards stay hidden. */
+    }
+  }
+
+  /** A newer rules state (reply or event); keeps an unsaved draft. */
+  function takeRules(r: ShieldsRules): void {
+    const keep = rules !== null && draft !== rules.customRules;
+    rules = r;
+    if (!keep) {
+      draft = r.customRules;
+      draftErrors = r.errors;
+    }
+  }
+
+  function draftChanged(): void {
+    clearTimeout(validateTimer);
+    const text = draft;
+    validateTimer = setTimeout(async () => {
+      try {
+        const errors = await shieldsRules.validate(text);
+        if (draft === text) draftErrors = errors;
+      } catch {
+        /* Keep the last result. */
+      }
+    }, 400);
+  }
+
+  async function saveRules(e: SubmitEvent): Promise<void> {
+    e.preventDefault();
+    savingRules = true;
+    try {
+      const r = await shieldsRules.set(draft);
+      rules = r;
+      draft = r.customRules;
+      draftErrors = r.errors;
+      const n = r.errors.length;
+      say(n ? `Rules saved; ${n} line${n === 1 ? '' : 's'} will be ignored` : 'Rules saved');
+    } catch (err) {
+      say(`Could not save the rules: ${message(err)}`, true);
+    } finally {
+      savingRules = false;
+    }
+  }
+
+  async function unhide(rule: string): Promise<void> {
+    try {
+      takeRules(await shieldsRules.removePicked(rule));
+      say('The element is shown again');
+    } catch (err) {
+      say(`Could not undo: ${message(err)}`, true);
+    }
+  }
+
+  /** Selects a line of the rules editor (from the error list). */
+  function goToLine(line: number): void {
+    if (!rulesField) return;
+    const lines = rulesField.value.split('\n');
+    const start = lines.slice(0, line - 1).reduce((n, l) => n + l.length + 1, 0);
+    rulesField.focus();
+    rulesField.setSelectionRange(start, start + (lines[line - 1]?.length ?? 0));
+  }
+
   onMount(() => {
     void load();
-    return onPageEvent((e) => {
-      if (e.event !== 'shields.settingsChanged') return;
+    void loadRules();
+    const off = onPageEvent((e) => {
       try {
-        s = parseSettings(e.data);
+        if (e.event === 'shields.settingsChanged') s = parseSettings(e.data);
+        else if (e.event === 'shields.rulesChanged') takeRules(parseRules(e.data));
       } catch {
         /* Malformed event: keep the current state. */
       }
     });
+    return () => {
+      clearTimeout(validateTimer);
+      off();
+    };
   });
 
   // Progress normally arrives as shields.settingsChanged; poll as a fallback while an update runs.
@@ -313,6 +407,85 @@
     </div>
   </div>
 
+  {#if rules}
+    {@const r = rules}
+    <h3 id="shields-rules">Custom rules</h3>
+    <div class="card">
+      <form class="row column" onsubmit={saveRules}>
+        <div class="text">
+          <label class="label" for="sh-rules">Your own filter rules</label>
+          <span class="hint" id="sh-rules-hint">
+            One rule per line, in Adblock Plus / uBlock Origin syntax: <span class="mono">||ads.example^</span> blocks a host,
+            <span class="mono">example.com##.banner</span> hides elements, <span class="mono">!</span> starts a comment. Synced
+            with your other settings.
+          </span>
+        </div>
+        <textarea
+          class="field"
+          id="sh-rules"
+          rows="8"
+          maxlength={r.maxCustomBytes}
+          spellcheck="false"
+          autocomplete="off"
+          aria-describedby="sh-rules-hint sh-rules-errors"
+          aria-invalid={draftErrors.length > 0}
+          bind:value={draft}
+          bind:this={rulesField}
+          oninput={draftChanged}
+        ></textarea>
+        <div id="sh-rules-errors" aria-live="polite">
+          {#if draftErrors.length > 0}
+            <p class="hint error">
+              {draftErrors.length === 1
+                ? 'This line is not a valid rule and will be ignored:'
+                : `These ${draftErrors.length} lines are not valid rules and will be ignored:`}
+            </p>
+            <ul class="list errors">
+              {#each draftErrors.slice(0, 50) as e (e.line)}
+                <li>
+                  <button class="link-button" type="button" onclick={() => goToLine(e.line)}>Line {e.line}</button>
+                  <span class="hint error">{e.message}</span>
+                  <span class="mono clip">{e.text}</span>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </div>
+        <div class="add">
+          <button class="button" type="submit" disabled={!rulesDirty || savingRules}>Save rules</button>
+          {#if rulesDirty}
+            <button class="button" type="button" onclick={() => ((draft = r.customRules), (draftErrors = r.errors))}>Discard changes</button>
+          {/if}
+        </div>
+      </form>
+    </div>
+
+    <h3 id="shields-hidden">Hidden elements</h3>
+    <div class="card">
+      <div class="row column">
+        <div class="text">
+          <span class="label">Elements you hid</span>
+          <span class="hint">Hide an element with "Hide element…" in the page's right-click menu or in the Shields panel.</span>
+        </div>
+        {#each picked as g (g.site)}
+          <div class="site">
+            <span class="label mono">{g.site}</span>
+            <ul class="list">
+              {#each g.rules as p (p.rule)}
+                <li>
+                  <span class="mono clip">{p.selector}</span>
+                  <button class="link-button" type="button" aria-label="Show {p.selector} on {g.site} again" onclick={() => unhide(p.rule)}>Undo</button>
+                </li>
+              {/each}
+            </ul>
+          </div>
+        {:else}
+          <p class="hint">None.</p>
+        {/each}
+      </div>
+    </div>
+  {/if}
+
   <h3 id="shields-backup">Import and export</h3>
   <div class="card">
     <div class="row column">
@@ -348,5 +521,18 @@
     font-family: var(--font-mono);
     font-size: var(--text-sm);
     resize: vertical;
+  }
+  .errors li {
+    gap: var(--space-2);
+    justify-content: flex-start;
+  }
+  .clip {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .site + .site {
+    margin-block-start: var(--space-3);
   }
 </style>

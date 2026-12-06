@@ -201,6 +201,8 @@ export const SECTIONS: SettingsSection[] = [
         id: 'shields-level',
         text: 'Ads trackers blocker blocking level cookie banners filter lists tracking parameters Global Privacy Control GPC allowlist blocklist import export',
       },
+      { id: 'shields-rules', text: 'Custom filter rules my own rules adblock uBlock syntax' },
+      { id: 'shields-hidden', text: 'Hidden elements element picker hide element undo show again' },
     ],
   },
   {

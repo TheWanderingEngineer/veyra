@@ -228,4 +228,75 @@ bool LooksLikeFilterList(std::string_view text, size_t min_rules) {
   return CountRules(text) >= min_rules;
 }
 
+bool IsScriptletRule(std::string_view line) {
+  size_t pos = 0;
+  while ((pos = line.find("#+js(", pos)) != std::string_view::npos) {
+    if (pos >= 1 && (line[pos - 1] == '#' ||
+                     (pos >= 2 && line[pos - 1] == '@' && line[pos - 2] == '#'))) {
+      return true;
+    }
+    pos += 5;
+  }
+  return false;
+}
+
+void SplitScriptletRules(std::string_view text, std::string* rest, std::string* scriptlets) {
+  rest->reserve(rest->size() + text.size());
+  size_t pos = 0;
+  while (pos < text.size()) {
+    size_t end = text.find('\n', pos);
+    if (end == std::string_view::npos) end = text.size();
+    const std::string_view line = text.substr(pos, end - pos);
+    pos = end + 1;
+    std::string* out = IsScriptletRule(line) ? scriptlets : rest;
+    out->append(line);
+    out->push_back('\n');
+  }
+}
+
+bool IsTrustedList(std::string_view id) {
+  return StartsWith(id, "ubo-");
+}
+
+void CollectScriptletHosts(std::string_view text, std::set<std::string, std::less<>>* out) {
+  size_t pos = 0;
+  while (pos < text.size()) {
+    size_t end = text.find('\n', pos);
+    if (end == std::string_view::npos) end = text.size();
+    const std::string_view line = text.substr(pos, end - pos);
+    pos = end + 1;
+    const size_t at = line.find("##+js(");
+    if (at == std::string_view::npos || at == 0) continue;  // Exceptions use #@#.
+    std::string_view domains = line.substr(0, at);
+    while (!domains.empty()) {
+      const size_t comma = domains.find(',');
+      std::string_view d = domains.substr(0, comma);
+      domains = comma == std::string_view::npos ? std::string_view() : domains.substr(comma + 1);
+      while (!d.empty() && d.front() == ' ') d.remove_prefix(1);
+      while (!d.empty() && d.back() == ' ') d.remove_suffix(1);
+      if (d.empty() || d.front() == '~' || d.size() > 253) continue;
+      std::string lower(d);
+      for (char& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+      out->insert(std::move(lower));
+    }
+  }
+}
+
+bool ScriptletHostMatch(const std::set<std::string, std::less<>>& hosts, std::string_view host) {
+  if (hosts.empty() || host.empty()) return false;
+  // Every parent domain: a.b.example.com, b.example.com, example.com, com.
+  for (std::string_view h = host;;) {
+    if (hosts.find(h) != hosts.end()) return true;
+    // Entities: every prefix of h's labels followed by ".*".
+    for (size_t dot = h.find('.'); dot != std::string_view::npos; dot = h.find('.', dot + 1)) {
+      std::string entity(h.substr(0, dot));
+      entity += ".*";
+      if (hosts.find(entity) != hosts.end()) return true;
+    }
+    const size_t dot = h.find('.');
+    if (dot == std::string_view::npos) return false;
+    h.remove_prefix(dot + 1);
+  }
+}
+
 }  // namespace veyra::shields

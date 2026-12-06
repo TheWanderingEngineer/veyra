@@ -17,7 +17,8 @@
 // Field numbers added in round 11 (docs/SYNC_ACCOUNTS_SPEC.md B.6): PlainRecord.profile = 17
 // (SyncProfile), PasswordEntry.entry_id = 6, created_ms = 7, as committed in records.proto
 // ("MILESTONE proto", 78f3c06), HistoryDeleteRule.rule_id = 7 (round 12) and SyncProfile.picture = 7
-// (profile pictures, 0.2.6; older clients keep it as an unknown field). CEF-free; unit tested (tests/unit/sync_plain_record_test.cc).
+// (profile pictures, 0.2.6; older clients keep it as an unknown field), PlainRecord.shared_group = 18
+// (mirrored tab groups, SharedGroupItem). CEF-free; unit tested (tests/unit/sync_plain_record_test.cc).
 
 #pragma once
 
@@ -179,6 +180,65 @@ struct SyncProfile {
   bool operator==(const SyncProfile&) const = default;
 };
 
+// Mirrored tab groups (PlainRecord.shared_group = 18, collection "sharedgroups_<sync id>"): the group
+// (group_id set) or one of its tabs (tab_id set; its group is placement->parent_guid).
+struct SharedGroupItem {
+  std::string group_id;                // 1
+  std::string tab_id;                  // 2
+  std::optional<LwwString> title;      // 3
+  std::optional<LwwString> color;      // 4
+  std::optional<LwwString> url;        // 5
+  std::optional<Placement> placement;  // 6
+  std::optional<LwwString> favicon;    // 7
+  int64_t created_ms = 0;              // 8
+  bool keep_open = false;              // 9
+  UnknownFields unknown;
+  bool operator==(const SharedGroupItem&) const = default;
+};
+
+// Reading list (PlainRecord.reading_list = 19, client 0.2.8; RL-002): readinglist_sync.h has the merge rules.
+struct ReadingListInfo {
+  std::string title;       // 1
+  std::string site;        // 2
+  std::string excerpt;     // 3
+  std::string lead_image;  // 4
+  uint32_t minutes = 0;    // 5
+  std::string lang;        // 6
+  std::string dir;         // 7
+  uint64_t hlc = 0;        // 8
+  std::string device_id;   // 9
+  UnknownFields unknown;
+  bool operator==(const ReadingListInfo&) const = default;
+};
+
+struct ReadingListState {
+  bool read = false;      // 1
+  uint64_t hlc = 0;       // 2
+  std::string device_id;  // 3
+  UnknownFields unknown;
+  bool operator==(const ReadingListState&) const = default;
+};
+
+struct ReadingListProgress {
+  uint32_t permille = 0;  // 1
+  uint64_t hlc = 0;       // 2
+  std::string device_id;  // 3
+  UnknownFields unknown;
+  bool operator==(const ReadingListProgress&) const = default;
+};
+
+struct ReadingListItem {
+  std::string item_id;                          // 1
+  std::optional<LwwString> url;                 // 2 (the add stamp)
+  std::optional<ReadingListInfo> info;          // 3
+  std::optional<ReadingListState> state;        // 4
+  std::optional<ReadingListProgress> progress;  // 5
+  uint64_t deleted_hlc = 0;                     // 6
+  std::string deleted_device;                   // 7
+  UnknownFields unknown;
+  bool operator==(const ReadingListItem&) const = default;
+};
+
 struct PlainRecord {
   uint32_t schema = 0;    // 1
   bool deleted = false;   // 2
@@ -193,6 +253,8 @@ struct PlainRecord {
   std::optional<SendTab> send_tab;                  // 15
   std::optional<PasswordEntry> password;            // 16
   std::optional<SyncProfile> profile;               // 17
+  std::optional<SharedGroupItem> shared_group;      // 18
+  std::optional<ReadingListItem> reading_list;      // 19
   UnknownFields unknown;
   bool operator==(const PlainRecord&) const = default;
 

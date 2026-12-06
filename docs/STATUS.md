@@ -8,8 +8,8 @@
 
 | Status | Rows |
 |---|---|
-| Planned | 202 |
-| In Progress | 342 |
+| Planned | 198 |
+| In Progress | 346 |
 | Implemented | 24 (PLT-001, Windows-only; SRV-001, 002, 005, 006, 007, 010–016, 018 and VLT-040, 042–046, 048–051, Server-only) |
 | Tested | 0 |
 | Experimental · Blocked · Won't Do | 2 (Blocked: UI-030, OSW-006) |
@@ -243,7 +243,7 @@
 | PG-003 | P0 | Per-site zoom | In Progress | Win, Mac | --veyra-self-test (zoom) | Win: main menu zoom in/out/reset on the active tab; no omnibox zoom indicator or default-zoom setting |
 | PG-004 | P0 | Print preview and Save as PDF | In Progress | Win, Mac | manual | Win: main menu Print opens Chromium print preview in the Chrome-style tab. Mac: not compiled |
 | PG-005 | P0 | Save page, view source, DevTools | In Progress | Win, Mac | veyra --veyra-self-test | Win: DevTools opens for the active tab (F12 / Ctrl+Shift+I; self-test PASS). Save page / view source not built |
-| PG-006 | P1 | Reader mode | Planned | Win, Mac | — |  |
+| PG-006 | P1 | Reader mode | In Progress | Win, Mac | ui/tests/readinglist.test.mjs; tests/unit/readinglist_test.cc; tests/readinglist/readinglist_e2e.ps1; tests/readinglist/readinglist_e2e_mac.sh | Win+Mac: veyra://reader (Readability 0.6.0 on an inert copy, allowlist, strict CSP, no page scripts): chip in the address field, F9 / Cmd+Alt+R, page menu; Light/Sepia/Dark/System, serif/sans, size, width, spacing, alignment; Arabic RTL typography; progress + read state saved and synced; print CSS. Not checked by a person; live sites not tried |
 | PG-007 | P1 | Screenshot tool | Planned | Win, Mac | — |  |
 | PG-008 | P1 | Picture-in-Picture button | Planned | Win, Mac | — |  |
 | PG-009 | P1 | Copy link to highlight / clean link | Planned | Win, Mac | — |  |
@@ -341,9 +341,9 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| RL-001 | P1 | Reading list | Planned | Win, Mac | — |  |
-| RL-002 | P1 | Reading list sync | Planned | Win, Mac | — |  |
-| RL-003 | P2 | Offline reading list copies | Planned | Win, Mac | — |  |
+| RL-001 | P1 | Reading list | In Progress | Win, Mac | ui/tests/readinglist.test.mjs; tests/unit/readinglist_test.cc; tests/readinglist/readinglist_e2e.ps1; tests/readinglist/readinglist_e2e_mac.sh | Win+Mac: add from the address field, page/link and tab menus, Ctrl/Cmd+Shift+D, palette; sidebar sheet (Ctrl/Cmd+Shift+L, main menu): unread/read, search, read toggle, remove with Undo, open / open in reader. Not in private windows. Not checked by a person |
+| RL-002 | P1 | Reading list sync | In Progress | Win, Mac | tests/unit/readinglist_test.cc (merge laws, convergence simulation); tests/sync/sync_readinglist_e2e.ps1 | Win: `readinglist_<sync id>` (PlainRecord 19, SYNC_PROTOCOL 13 / 13.1), per-unit LWW, Settings -> Sync "Reading list" switch; e2e against a throwaway server. Offline copies are not synced |
+| RL-003 | P2 | Offline reading list copies | In Progress | Win, Mac | tests/unit/readinglist_test.cc; tests/readinglist/readinglist_e2e.ps1; tests/readinglist/readinglist_e2e_mac.sh | Win+Mac: pages saved from a tab keep a stripped copy (2 MB each, 200 MB per profile, least recently opened evicted); opens with the network blocked; images need the network |
 
 ## 11.1 Profiles
 
@@ -513,17 +513,17 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| SHLD-001 | P0 | Built-in EasyList/uBO-syntax blocker | In Progress | Win, Mac | tests/unit/shields_engine_test.cc; tests/shields/shields_e2e.ps1 (--veyra-shields-test) | Win: adblock-rust 0.13.6 network, redirect and cosmetic rules (ADR-0005); v1 gaps in KNOWN_GAPS #5. Mac: not built |
-| SHLD-002 | P0 | Default filter lists | In Progress | Win, Mac | tests/unit/shields_filter_lists_test.cc; tests/unit/shields_engine_test.cc | Win: EasyList, EasyPrivacy, uBO subset, Peter Lowe, EasyList Cookie bundled; no user-added lists/URLs |
+| SHLD-001 | P0 | Built-in EasyList/uBO-syntax blocker | In Progress | Win, Mac | tests/unit/shields_engine_test.cc; tests/shields/shields_e2e.ps1 (--veyra-shields-test) | Win: adblock-rust 0.13.6 network, redirect and cosmetic rules (ADR-0005); v1 gaps in KNOWN_GAPS #5. Mac: not built. v2 (2026-12-06, Win + Mac): procedural cosmetics, generic class/id hiding, `$removeparam`, user `@@` exceptions beat list rules; tests/shields/shields_v2_e2e.ps1 |
+| SHLD-002 | P0 | Default filter lists | In Progress | Win, Mac | tests/unit/shields_filter_lists_test.cc; tests/unit/shields_engine_test.cc | Win: EasyList, EasyPrivacy, uBO subset, Peter Lowe, EasyList Cookie bundled; no user-added lists/URLs (still missing after Shields v2; custom rules can be pasted in Settings > Shields) |
 | SHLD-003 | P0 | Automatic list updates, bundled snapshot | In Progress | Win, Mac | tests/unit/shields_list_update_test.cc; tests/unit/shields_filter_lists_test.cc | Win: 24 h updates with ETag/If-Modified-Since, last good copy kept, bundled snapshot. Mac: not built |
 | SHLD-004 | P0 | Per-site Shields toggle | In Progress | Win, Mac | tests/unit/shields_site_policy_test.cc; tests/shields/shields_e2e.ps1 | Win: per-site toggle and counters in a sidebar Shields popover (not in the omnibox). Mac: not built |
 | SHLD-005 | P0 | Blocking levels; Standard default | In Progress | Win, Mac | tests/unit/shields_site_policy_test.cc; tests/unit/shields_filter_lists_test.cc | Win: Off / Standard (default) / Aggressive, global and per site. Mac: not built |
 | SHLD-011 | P0 | Custom allowlist and blocklist | In Progress | Win, Mac | tests/unit/shields_site_policy_test.cc; tests/shields/shields_e2e.ps1 | Win: allowlist/blocklist in settings with import/export; sync not built |
-| SHLD-006 | P1 | Scriptlet injection | Planned | Win, Mac | — | Shields v1 gap (KNOWN_GAPS #5) |
-| SHLD-007 | P1 | Custom rules editor, element picker | Planned | Win, Mac | — | Shields v1 gap (KNOWN_GAPS #5) |
-| SHLD-008 | P0 | Shields latency and memory budget | In Progress | Win, Mac | tests/perf/shields_bench.cc; tests/unit/shields_engine_test.cc | Win: p99 16-26 µs, engine 9-10 MB, serialized cache, compile on a worker (ADR-0005). Mac: not measured |
+| SHLD-006 | P1 | Scriptlet injection | In Progress | Win, Mac | tests/unit/shields_v2_test.cc; app/services/shields/rust (cargo test); tests/shields/shields_v2_e2e.ps1; tests/shields/live_smoke.ps1 (manual, live sites) | Shields v2 (2026-12-06): `##+js` with Veyra's own library (63 scriptlets, no GPL code), run in the page's main world before any page script, every frame (CEF `extra_info` + `OnContextCreated`); trusted scriptlets only from uBO lists. Also procedural cosmetics, generic class/id hiding, `$removeparam`. Not implemented: edit-object-on-setter, json-edit-fetch-request, mpegdash-prune, multiup, prevent-navigation, proxy-apply-config, trusted-json-edit-fetch-request; `$csp`/`$header` parsed but not applied. YouTube: see `docs/KNOWN_GAPS.md` #5 |
+| SHLD-007 | P1 | Custom rules editor, element picker | In Progress | Win, Mac | tests/shields/shields_v2_e2e.ps1; ui/tests/shields-rules.test.mjs | Shields v2: element picker from the page menu and the Shields panel (hover, Wider/Narrower, editable selector, Preview, Hide, Esc, keyboard, events kept from the page), Settings > Shields custom rules editor with per-line errors, hidden elements per site with Undo. Picker not yet tried by a human |
+| SHLD-008 | P0 | Shields latency and memory budget | In Progress | Win, Mac | tests/perf/shields_bench.cc; tests/unit/shields_engine_test.cc | Win: p99 16-26 µs, engine 9-10 MB, serialized cache, compile on a worker (ADR-0005). Mac: not measured. v2 content agent (Win, fixture with 6,100 elements): 14 mutation batches, max 1.0-1.4 ms, p50 0.5 ms; renderer scriptlet engine: 14.6 ms to compile, 1 ms to load |
 | SHLD-009 | P1 | Measure request interception overhead | In Progress | Win, Mac | — | Resource request handler path chosen (ADR-0005); page-load interception overhead not measured |
-| SHLD-010 | P1 | Shields exceptions and rules sync | Planned | Win, Mac | — |  |
+| SHLD-010 | P1 | Shields exceptions and rules sync | In Progress | Win, Mac | app/features/sync/collections/core/settings_sync.cc (`shields.` prefix) | Custom rules (`shields.customRules`), picked elements (`shields.pickerRules`) and the level prefs sync with the settings; the per-site lists in `shields.db` (allowlist, blocklist, site levels) do not sync yet. Not checked across two devices |
 
 ## 16.4 Safe Browsing (malware/phishing protection)
 
@@ -567,6 +567,7 @@
 | SYNC-013 | P1 | Batched, compressed, padded payloads | In Progress | Win, Mac | tests/unit/sync_protocol_crypto_test.cc (UploadsCompressLargeBodiesOnly); tests/unit/sync_engine_test.cc (LargeBodiesAreCompressedAndReadBack) | Win: envelopes padded to buckets (ISO 7816-4), batches ≤ 500 ops / 4 MiB; uploads zstd-compressed (level 3, pinned zstd 1.5.7 compressor and decompressor) when the body is ≥ 512 bytes and the result is smaller (2026-11-26); zstd bodies of other clients decompressed (32 MiB bound). Mac: the compressor is not built on a Mac yet |
 | SYNC-014 | P1 | Respect metered / Low Data Mode | In Progress | Win, Mac | tests/unit/sync_engine_test.cc (MeteredNetwork*) | Win (2026-11-26): the connectivity hint's cost (fixed or variable, roaming, over the data limit) marks the network metered; then history waits, as do first uploads over 1 MiB; tabs, bookmarks, settings, passwords and history deletes keep syncing. Setting "Sync on metered connections": Everything / Everything except history (default) / Nothing. macOS: NWPathMonitor isExpensive/isConstrained, written, not compiled. Not checked on a real metered network |
 | SYNC-015 | P1 | Separate synced history retention | Planned | Win, Mac | — |  |
+| SYNC-018 | P1 | Mirrored tab groups | In Progress | Win, Mac | tests/unit/sync_shared_groups_test.cc (incl. random interleavings on 3 devices), tests/unit/session_tabs_test.cc, ui/tests/sharedgroups.test.mjs, tests/sync/sharedgroups_e2e.ps1 | 2026-12-06: per-profile `sharedgroups_<sync id>` collection (`PlainRecord.shared_group = 18`, SYNC_PROTOCOL 13.1); group menu "Mirror on all devices" / "Stop mirroring…" (keep or close on other devices), tab menu "Add to new mirrored group", a mirror mark on the group header; remote tabs open as sleeping placeholders, the active tab is never navigated or closed remotely; mirror IDs persist in the session (schema 6); Settings → Sync "Mirrored tab groups". Limits: 10 groups, 100 tabs per group (docs/KNOWN_GAPS.md) |
 
 ## 18.4 End-to-End Encryption
 

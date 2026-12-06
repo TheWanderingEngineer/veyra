@@ -233,7 +233,7 @@
       <div class="text">
         <span class="label" class:warning={s.state === 'removed'}>{s.state === 'removed' ? 'This device was removed from sync' : 'Sync is off'}</span>
         <span class="hint">
-          Sync your profiles, bookmarks, history, open tabs, settings and passwords between your devices through your own
+          Sync your profiles, bookmarks, history, open tabs, settings, passwords and reading list between your devices through your own
           server. Everything is end-to-end encrypted: the server never sees your data or your password.
         </span>
         {#if s.message && s.state !== 'removed'}<span class="hint warning">{s.message}</span>{/if}

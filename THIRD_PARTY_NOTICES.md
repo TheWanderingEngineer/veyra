@@ -18,6 +18,9 @@ Linked statically into `veyra.dll` (Windows) / the app and helper executables (m
 | arrayvec | 0.7.8 | MIT OR Apache-2.0 | |
 | base64 | 0.23.1 | MIT OR Apache-2.0 | |
 | bitflags | 2.13.2 | MIT OR Apache-2.0 | |
+| cssparser, selectors, dtoa-short | 0.35.0, 0.32.0, 0.3.5 | MPL-2.0 | Servo's CSS parser (adblock's `css-validation` feature, Shields v2). Unmodified; the exact source is the crates.io package of each version. |
+| derive_more, new_debug_unreachable, phf, phf_shared, precomputed-hash | 2.1.1, 1.0.6, 0.11.3, 0.11.3, 0.1.1 | MIT | |
+| dtoa, log, servo_arc, siphasher | 1.0.11, 0.4.35, 0.4.3, 1.0.4 | MIT OR Apache-2.0 | |
 | either | 1.19.0 | MIT OR Apache-2.0 | |
 | flatbuffers | 25.12.19 | Apache-2.0 | |
 | icu_collections, icu_locale_core, icu_normalizer, icu_normalizer_data, icu_properties, icu_properties_data, icu_provider | 2.4.0 | Unicode-3.0 | ICU4X (Unicode data) |
@@ -44,7 +47,11 @@ Linked statically into `veyra.dll` (Windows) / the app and helper executables (m
 
 Build-time only (procedural macros, not shipped): displaydoc, proc-macro2, quote, serde_derive, syn 2 and 3,
 synstructure, thiserror-impl, unicode-ident ((MIT OR Apache-2.0) AND Unicode-3.0), yoke-derive, zerofrom-derive,
-zerovec-derive, rustc_version, semver (all MIT and/or Apache-2.0 unless noted).
+zerovec-derive, rustc_version, semver, cssparser-macros (MPL-2.0), derive_more-impl, phf_codegen,
+phf_generator, phf_macros, rand, rand_core (all MIT and/or Apache-2.0 unless noted).
+
+Veyra's own scriptlet and redirect resources (`app/services/shields/rust/js/`) are written for Veyra; they
+implement the uBlock Origin / AdGuard filter syntax but contain no code from those projects (GPL-3.0).
 
 ## Shields filter lists (LIC-005)
 
@@ -143,6 +150,20 @@ file `inter-latin-opsz-normal.woff2` of the package) and `inter-latin-ext.woff2`
 | Component | Version | License | Source |
 |---|---|---|---|
 | Inter (The Inter Project Authors, Rasmus Andersson) | 4.x (Google Fonts v20) | SIL Open Font License 1.1 | https://github.com/rsms/inter, https://www.npmjs.com/package/@fontsource-variable/inter |
+
+## Reader view: Mozilla Readability.js (PG-006)
+
+Vendored in `ui/src/vendor/readability/` and bundled into the reader page (`veyra://reader`) as a lazy chunk; it
+runs only inside that page, on an inert copy of the article (never in a web page). Taken from the npm package
+`@mozilla/readability` 0.6.0 (`https://registry.npmjs.org/@mozilla/readability/-/readability-0.6.0.tgz`, SHA-256
+`6d3c3cc50dad51b543925deadc66d5b58cd2262d1d585f2ae0a44975627ad919`). `Readability.js` is unmodified (SHA-256 of the
+original `34dcab3d0832d0019f02990eed6b6124e029e8c32b9f0c6f2550544ff8dff174`) except for one appended line,
+`export default Readability;`, so it loads as an ES module. The licence text is next to it (`LICENSE.md`, SHA-256
+`a5b1e8181751ce05b85b7bfaa832b785e87086250a5148e679d17ca9bdcfa958`); `Readability.d.ts` is Veyra's own type stub.
+
+| Component | Version | License | Source |
+|---|---|---|---|
+| Readability.js (Mozilla Foundation, Arc90 Inc) | 0.6.0 | Apache-2.0 | https://github.com/mozilla/readability |
 
 ## Translation: bergamot-translator and Firefox Translations models (TRN-002, TRN-009)
 

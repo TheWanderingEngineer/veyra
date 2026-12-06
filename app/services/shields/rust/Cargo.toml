@@ -12,8 +12,14 @@ path = "src/lib.rs"
 [dependencies]
 # Brave's content-blocking engine (MPL-2.0). Without the default
 # "single-thread" feature the Engine is Send + Sync (IO-thread matching).
-adblock = { version = "=0.13.6", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
+# "css-validation" (cssparser + selectors, as in Brave) parses procedural
+# cosmetic filters (:has-text, :upward, ...) into operators for the content
+# agent and rejects invalid CSS selectors (SHLD-006, SHLD-007).
+adblock = { version = "=0.13.6", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling", "css-validation"] }
 base64 = "0.23"
+# JSON for the cosmetic data handed to the content agent (already a
+# dependency of adblock, same locked version).
+serde_json = "1"
 
 [profile.release]
 opt-level = 3

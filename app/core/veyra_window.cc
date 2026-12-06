@@ -1457,8 +1457,13 @@ void VeyraWindow::StartNextTabCreation() {
     // Private windows: every tab in the shared in-memory context (INC-001).
     // Popups and links opened from a tab become tabs of this same window
     // (OnBeforePopup), so they get the same context.
+    // Per-tab data for the renderer processes (Feature::AddTabExtraInfo,
+    // e.g. Shields' scriptlet rules, SHLD-006).
+    CefRefPtr<CefDictionaryValue> extra_info = CefDictionaryValue::Create();
+    Features().ForEach([&](Feature& f) { f.AddTabExtraInfo(is_private_, extra_info); });
     if (CefBrowserHost::CreateBrowser(info, this, tab->url, CefBrowserSettings(),
-                                      nullptr, request_context_)) {
+                                      extra_info->GetSize() > 0 ? extra_info : nullptr,
+                                      request_context_)) {
       return;  // Continues in OnAfterCreated.
     }
     LOG(ERROR) << "CreateBrowser failed for tab " << id;
@@ -2530,6 +2535,7 @@ TabInfo VeyraWindow::MakeTabInfo(const Tab& tab) const {
   info.capturing = tab.capturing;
   info.audible = tab.audible.shown();
   info.muted = tab.muted;
+  info.mirror_id = tab.mirror_id;
   int index = 0;
   for (const auto& t : tabs_) {
     if (t.get() == &tab) break;
@@ -2785,7 +2791,98 @@ class WindowFeatureHost : public FeatureHost {
     return out;
   }
 
+  // ---- Mirrored tab groups (app/core/veyra_window_mirror.cc).
+  std::vector<TabGroupInfo> AllGroups() const override {
+    std::vector<TabGroupInfo> out;
+    for (VeyraWindow* win : MirrorWindows()) {
+      for (TabGroupInfo g : win->GroupInfos()) {
+        g.window_id = win->window_id_;
+        out.push_back(std::move(g));
+      }
+    }
+    return out;
+  }
+  void SetGroupMirrorId(int group_id, const std::string& mirror_id) override {
+    for (VeyraWindow* win : MirrorWindows()) {
+      if (win->SetGroupMirrorId(group_id, mirror_id)) return;
+    }
+  }
+  void SetTabMirrorId(int tab_id, const std::string& mirror_id) override {
+    for (VeyraWindow* win : MirrorWindows()) {
+      if (win->SetTabMirrorId(tab_id, mirror_id)) return;
+    }
+  }
+  int OpenGroup(const TabGroupInfo& group, const std::vector<RestoredTab>& tabs) override {
+    VeyraWindow* win = VeyraWindow::NormalWindowOf(profile_);
+    return win && win->window_ && !win->closing_ ? win->OpenMirrorGroup(group, tabs) : 0;
+  }
+  int OpenTabInGroup(int group_id, int index, const RestoredTab& tab) override {
+    VeyraWindow* win = WindowOfGroup(group_id);
+    return win ? win->OpenMirrorTab(group_id, index, tab) : 0;
+  }
+  bool MoveTabToGroup(int tab_id, int group_id, int index) override {
+    VeyraWindow* to = WindowOfGroup(group_id);
+    VeyraWindow* from = nullptr;
+    for (VeyraWindow* win : MirrorWindows()) {
+      if (win->FindTabById(tab_id)) from = win;
+    }
+    if (!to || !from) return false;
+    if (from == to) return to->MoveTabIntoGroup(tab_id, group_id, index);
+    // Another window: reopened there (asleep) with the same mirror ID, closed here.
+    const VeyraWindow::Tab* tab = from->FindTabById(tab_id);
+    RestoredTab t;
+    t.url = tab->url;
+    t.title = tab->title;
+    t.custom_title = tab->custom_title;
+    t.favicon = tab->favicon;
+    t.mirror_id = tab->mirror_id;
+    from->SetTabMirrorId(tab_id, "");
+    if (!to->OpenMirrorTab(group_id, index, t)) return false;
+    from->CloseTabKeepWindow(tab_id);
+    return true;
+  }
+  bool RetargetSleepingTab(int tab_id, const RestoredTab& tab) override {
+    for (VeyraWindow* win : MirrorWindows()) {
+      if (win->FindTabById(tab_id)) return win->RetargetSleepingTab(tab_id, tab);
+    }
+    return false;
+  }
+  bool SetGroupLook(int group_id, const std::string& title, const std::string& color) override {
+    VeyraWindow* win = WindowOfGroup(group_id);
+    return win && win->UpdateGroup(group_id, title, color, std::nullopt);
+  }
+  void UngroupTabs(const std::vector<int>& tab_ids) override {
+    for (VeyraWindow* win : MirrorWindows()) {
+      std::vector<int> here;
+      for (int id : tab_ids) {
+        if (win->FindTabById(id)) here.push_back(id);
+      }
+      if (!here.empty()) win->RemoveTabsFromGroup(here);
+    }
+  }
+  void CloseTabKeepWindow(int tab_id) override {
+    for (VeyraWindow* win : MirrorWindows()) {
+      if (win->FindTabById(tab_id)) return win->CloseTabKeepWindow(tab_id);
+    }
+  }
+
  private:
+  // Normal windows of this profile that are open (mirrored groups never live
+  // in private windows).
+  std::vector<VeyraWindow*> MirrorWindows() const {
+    std::vector<VeyraWindow*> out;
+    for (VeyraWindow* w : Windows()) {
+      if (!w->is_private_ && w->window_ && !w->closing_) out.push_back(w);
+    }
+    return out;
+  }
+  VeyraWindow* WindowOfGroup(int group_id) const {
+    for (VeyraWindow* w : MirrorWindows()) {
+      if (w->strip_.FindGroup(group_id)) return w;
+    }
+    return nullptr;
+  }
+
   // This profile's windows, in creation order.
   std::vector<VeyraWindow*> Windows() const {
     std::vector<VeyraWindow*> out;

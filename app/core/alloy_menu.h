@@ -101,7 +101,8 @@ struct Input {
   bool dialogs_blocked = false;
   std::string feature_menu_label;  // SYNC-012 ("Send page / link to device").
   std::vector<std::string> feature_menu_items;
-  // Features' single items (TRN-004/006), as page_basics::ContextMenuInput.
+  std::vector<std::string> feature_items;  // RL-001 plain items, before the submenu.
+  // Features' selection and page items (TRN-004/006), as page_basics::ContextMenuInput.
   std::vector<std::string> selection_items;
   std::vector<std::string> page_items;
 };

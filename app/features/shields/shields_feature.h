@@ -15,20 +15,36 @@
 //   - the CefResourceRequestHandler of the profile's windows
 //     (request_handler.h) and per-tab blocked counters (never stored).
 //
-// Cosmetic filtering: on every frame's load start (OnFrameLoadStart) the
-// hide selectors for the frame's URL are injected as a constructed
-// stylesheet (document.adoptedStyleSheets) with frame->ExecuteJavaScript.
-// CEF has no isolated-world API, so this runs in the page's main world: the
-// page can see (and remove) the stylesheet. Nothing of the internal bridge is
-// exposed: the injected code is a self-contained literal.
+// Shields v2 (SHLD-006, SHLD-007; shields_renderer.h has the renderer side):
+//   - every tab is created with extra_info (AddTabExtraInfo) holding the
+//     policy (levels, site lists, the profile's custom +js rules) and the
+//     zstd-packed scriptlet rules of the lists. CEF hands it to the renderer
+//     before the first document, so scriptlets run in OnContextCreated: in
+//     the page's main world, before any page script, in every frame;
+//   - the renderer then installs the content agent (rust/js/agent.js). Its
+//     "hello" carries the generations of the data the renderer used; stale
+//     renderers get the current policy and scriptlets (process messages),
+//     and a frame that ran with a wrong on/off decision is loaded once more;
+//   - the agent receives the cosmetic data for its URL (hide selectors,
+//     procedural filters as JSON), reports new classes and ids (generic
+//     ##.class / ###id rules, answered with "hide") and runs the element
+//     picker (rust/js/picker.js) the user starts from the page menu or the
+//     Shields panel. Picked elements become "<site>##<selector>" rules in
+//     shields.pickerRules; shields.customRules holds the user's own rules.
+//     Both prefs sync with the settings (shields. prefix).
+// CEF has no isolated-world API: the agent runs in the main world, with its
+// built-ins captured before page scripts run; it exposes nothing to the page
+// and only sends JSON messages the browser checks field by field.
 //
 // --veyra-shields-test: offline end-to-end check in a real tab (custom
 // blocklist, engine rule, redirect resource, first-party policy, cosmetic
 // rule, GPC header and JS, parameter stripping); logs "SHIELDSTEST RESULT
 // PASS|FAIL" and quits. --veyra-shields-no-update: no automatic list update.
+// --veyra-test-shields-rules=<file>: extra standard-engine rules (tests).
 
 #pragma once
 
+#include <map>
 #include <memory>
 #include <set>
 #include <string>
@@ -56,7 +72,11 @@ class ShieldsFeature : public Feature {
   void OnTabActivated(const TabInfo& info) override;
   void OnTabNavigated(const TabInfo& info, NavigationKind kind) override;
   void OnTabTitleChanged(const TabInfo& info) override;
-  void OnFrameLoadStart(const TabInfo& info, CefRefPtr<CefFrame> frame) override;
+  bool OnFrameMessage(const TabInfo& info, CefRefPtr<CefFrame> frame,
+                      CefRefPtr<CefProcessMessage> message) override;
+  void AddTabExtraInfo(bool is_private, CefRefPtr<CefDictionaryValue> extra_info) override;
+  void PageContextItems(const TabInfo& tab, const std::string& link_url,
+                        std::vector<PageMenuItem>* items) override;
 
   bool AllowCommandFromPage(std::string_view page_host,
                             std::string_view cmd) const override;
@@ -65,6 +85,37 @@ class ShieldsFeature : public Feature {
   CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler() override;
 
  private:
+  // ---- v2: renderer data, content agent, picker, custom rules ----
+  struct PickerSession {
+    std::string frame_id;
+    std::string site;
+    int64_t started = 0;
+  };
+  CefRefPtr<CefDictionaryValue> RendererPolicy(bool is_private) const;
+  void PushPolicy();
+  void PushPayloadIfStale(CefRefPtr<CefFrame> frame, double renderer_gen);
+  void SendToAgent(CefRefPtr<CefFrame> frame, const std::string& json);
+  void OnAgentHello(const TabInfo& info, CefRefPtr<CefFrame> frame, bool off,
+                    double payload_gen, double policy_gen, const std::string& custom_hash);
+  void OnAgentIds(const TabInfo& info, CefRefPtr<CefFrame> frame,
+                  CefRefPtr<CefDictionaryValue> m);
+  void OnPick(const TabInfo& info, CefRefPtr<CefFrame> frame, CefRefPtr<CefDictionaryValue> m);
+  shields::Level FrameLevel(const TabInfo& info, CefRefPtr<CefFrame> frame) const;
+  bool StartPicker(const TabInfo& tab);
+  void RebuildCustom();
+  CefRefPtr<CefDictionaryValue> RulesDict() const;
+  void SetCustomRules(const BridgeRequest& request, BridgeCallback callback);
+  void RemovePickerRule(const BridgeRequest& request, BridgeCallback callback);
+
+  std::map<int, CefRefPtr<CefBrowser>> browsers_;  // Tabs whose frames talked to us.
+  std::map<int, PickerSession> pickers_;           // By browser id.
+  std::map<std::string, int64_t> self_reloads_;    // Loop guard (frame id -> time).
+  double policy_gen_ = 1;
+  std::shared_ptr<const shields::Engine> custom_engine_;
+  std::shared_ptr<const shields::Engine> custom_allow_engine_;
+  std::string custom_scriptlets_;
+  std::string last_perf_;  // Test runs: the agent's last timing report.
+
   void Track(const TabInfo& info);
   void RebuildPolicy();
   void SaveSites();
