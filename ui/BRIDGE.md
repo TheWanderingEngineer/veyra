@@ -117,6 +117,14 @@ palette id (`docs/bridge/session.md`).
 | `tabs.sleepOthers` | `{id}` | MEM-004: activates the tab and puts every other tab of the window to sleep except pinned tabs and never-sleep sites, with the automatic rules' page check (media, capture, unsaved input stay awake). Replies `{"ok": true, "count": number}` (tabs asked). |
 | `tabs.closeDuplicates` | `{id}` | For every URL (without `#fragment`) open more than once, closes all but one: this tab if it has that URL, else the active tab, else a pinned one, else the first. Pinned tabs are never closed. |
 | `tabs.moveToNewWindow` | `{ids}` | Moves the tabs (strip order, with their groups; a whole group keeps its id, part of a group becomes a copy) into a new window of the same kind (private stays private). On Windows the page keeps running: no reload, same history and form state. `409` if they are all of this window's tabs (or one is being created right now); unknown ids: `400`. |
+| `tabs.closeAbove` | `{id}` | TAB-006: closes the tabs before it, except pinned ones. Replies `{"ok": true, "count": number}`. |
+| `tabs.closeMany` / `tabs.sleepMany` | `{ids}` | TAB-011, the selected tabs (1..500 ids of this window, else `400`): close them / put them to sleep (an active one hands over to a tab outside the selection first). Reply `{"ok": true, "count": number}`. |
+| `tabs.pinMany` / `tabs.muteMany` | `{ids, pinned}` / `{ids, muted}` | TAB-011: pin/unpin, mute/unmute them all (strip order kept). |
+| `tabs.moveMany` | `{ids, index, group?, pinned?}` | TAB-011: `tabs.move` for several tabs at once (a drag of the selection): they land together, in strip order, at `index` of the list without them. |
+| `tabs.preview` | `{id}` | TAB-008 hover card (use `call()`): `{"ok": true, "id", "cards": boolean (pref tabs.hoverCards), "thumbnails": boolean (pictures on and possible here: Windows only), "thumb": "data:image/jpeg;base64,…" \| null, "seq": number}`. The picture is the tab's last capture (memory only, ≤ 400 × 250 px JPEG); test builds add `stats`. |
+| `tabs.thumbHint` | `{}` | The pointer entered the tab list: the tab on screen gets a fresh picture unless it has one from the last 2 s. |
+| `tabs.switchToDuplicate` | `{id, other}` | TAB-012 "Switch to it": shows tab `other` (any window of the profile and kind); tab `id` closes if it was opened for the page, else goes back. |
+| `tabs.focusMode` | `{on?: boolean}` | WIN-007: focus mode on/off (toggles without `on`). Per window, never saved. Replies `{"ok": true, "on": boolean}`. Also the command `window.focusMode` (Ctrl/Cmd+Shift+F). |
 | `groups.create` | `{ids, title?: string ≤ 1024 bytes, color?: GroupColor}` | New group from the tabs (unpinned first), contiguous where the first of them was. Title: control characters removed, trimmed, cut at 128 bytes; may be empty. No color: the first one no group of this window uses. Replies `{"ok": true, "id": number}` (use `call()`). |
 | `groups.update` | `{id, title?, color?, collapsed?: boolean}` | Rename, recolor, collapse/expand. Collapsing the group of the active tab activates the nearest tab outside it (a new tab page after the group if there is none); activating a hidden tab (tab search, Ctrl+Tab) expands its group. |
 | `groups.addTabs` | `{id, ids}` | Appends the tabs (unpinned first) to the group. |
@@ -204,6 +212,7 @@ resubscribe in v1, so reload the page if the subscription is ever lost.
 | `tabs[].muted` | Optional, default `false` (TAB-005): shows a muted speaker button that unmutes (`tabs.mute`), whether or not the tab plays sound. |
 | `tabs[].sleeping` | Optional, default `false`: a placeholder without a browser: restored and not activated yet (MEM-006; title and favicon from the saved session), or put to sleep (MEM-001, `docs/bridge/memory.md`; title, favicon and URL kept). Shown dimmed; it loads when activated. |
 | `tabs[].favicon` (where it comes from) | The native side downloads the page's icon (`CefDisplayHandler::OnFaviconURLChange` → `CefBrowserHost::DownloadImage`, favicon mode: no cookies, at most 16 DIP, http(s)/data: icon URLs only; `/favicon.ico` for http(s) pages without one) and sends it re-encoded as a PNG data URL of at most 5 KB (32 px when available). |
+| `tabs[].thumb` | Optional, default `0` (TAB-008): the number of the tab's hover card picture; it changes when a new one is taken (or dropped), so the sidebar fetches it again with `tabs.preview`. `0`: none. |
 | `groups` | Optional, default `[]` (GRP-001): this window's groups in strip order, `{"id": number > 0, "title": string, "color": GroupColor (3.1: a palette id or "#rrggbb"; an unknown id shows grey), "collapsed": boolean}`. A malformed entry is left out (its tabs show ungrouped). A collapsed group shows its header with the tab count; its tabs are hidden. |
 | `activeId` | Active tab id, or `null`. An id not present in `tabs` is treated as `null`. The active tab is never inside a collapsed group. |
 | `nav.url` | Text for the address field: the active tab's **visible** URL, including a pending navigation (Chromium `GetVisibleURL`). Send `""` for the new tab page so the placeholder shows. Display formatting such as IDN spoof checks (OMN-008) should happen here on the native side; the UI shows the string as given, emphasizing the host for http(s). |
@@ -234,8 +243,16 @@ Rules:
 | `expandOnHover` | Hovering the rail opens it (command `tabPanel.toggleExpandOnHover`, per-profile pref). |
 | `width` | Expanded width in DIP (200..480), for the resize handle. |
 | `inset` | DIP the OS window buttons need at the sidebar's top-left (macOS traffic lights; 0 on Windows). |
+| `zen` | Optional, default `false` (WIN-007): focus mode. The panel is a thin edge (6 DIP) unless `peek`; the page sets `<html data-zen>` (lazy `src/styles/zen.css`) and hovering the edge opens it over the page. |
 
-Every field is required with the right type, else the event is dropped.
+Every other field is required with the right type, else the event is dropped.
+
+Feature event `tabs.duplicate` (TAB-012): `{"id": the tab just opened, "other": the tab already showing the page,
+"title": string, "otherWindow": boolean}`. The sidebar shows "Already open in another tab" with "Switch to it"
+(`tabs.switchToDuplicate`) and "Keep both" (`src/components/DupNotice.svelte`). Sent only while the sidebar can show
+it; otherwise the window's notice bar says it. Pages compare without `#fragment`, scheme/host case, default port and
+one trailing slash; http(s) and file only; never across private and normal windows or profiles. Pref
+`tabs.duplicateNotice`.
 
 ### 4.2 `focusAddress`
 

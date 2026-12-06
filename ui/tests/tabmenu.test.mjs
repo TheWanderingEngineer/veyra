@@ -41,7 +41,7 @@ test('a pinned tab has its own menu without list, group and bulk-close entries',
     '—',
     'Close',
   ]);
-  for (const gone of ['newBelow', 'newGroup', 'addToGroup', 'removeFromGroup', 'sleepOthers', 'closeOthers', 'closeBelow', 'closeDuplicates']) {
+  for (const gone of ['newBelow', 'newGroup', 'addToGroup', 'removeFromGroup', 'sleepOthers', 'closeOthers', 'closeAbove', 'closeBelow', 'closeDuplicates']) {
     assert.equal(entry(menu, gone), undefined, gone);
   }
 });
@@ -68,6 +68,7 @@ test('a regular tab: full menu, group entries only when they apply', () => {
     '—',
     'Close',
     'Close other tabs',
+    'Close tabs above',
     'Close tabs below',
     'Close duplicate tabs',
   ]);
@@ -83,6 +84,7 @@ test('entries that would do nothing are disabled', () => {
   const menu = tabMenu(last, tabs, 0, null);
   assert.equal(entry(menu, 'closeOthers').disabled, true);
   assert.equal(entry(menu, 'closeBelow').disabled, true);
+  assert.equal(entry(menu, 'closeAbove').disabled, true); // Pinned tabs above only.
   assert.equal(entry(menu, 'sleepOthers').disabled, true);
   assert.equal(entry(menu, 'closeDuplicates').disabled, true);
   assert.equal(entry(menu, 'moveToNewWindow').disabled, false);
@@ -92,6 +94,8 @@ test('entries that would do nothing are disabled', () => {
   const two = [first, tab(2, { sleeping: true })];
   const m2 = tabMenu(first, two, 0, null);
   assert.equal(entry(m2, 'closeBelow').disabled, false);
+  assert.equal(entry(m2, 'closeAbove').disabled, true);
+  assert.equal(entry(tabMenu(two[1], two, 0, null), 'closeAbove').disabled, false);
   assert.equal(entry(m2, 'closeOthers').disabled, false);
   assert.equal(entry(m2, 'sleepOthers').disabled, true);
 

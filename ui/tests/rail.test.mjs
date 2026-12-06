@@ -38,7 +38,8 @@ if (typeof navigator === 'undefined' || /mac/i.test(navigator.platform)) {
 // The store and the panel helpers, stubbed.
 globalThis.__railTest = { ui: { rail: true, layout: { width: 264 } }, sent: [] };
 const store = dataUrl(`export const ui = globalThis.__railTest.ui;
-export const send = (cmd, args) => (globalThis.__railTest.sent.push([cmd, args]), Promise.resolve(true));`);
+export const send = (cmd, args) => (globalThis.__railTest.sent.push([cmd, args]), Promise.resolve(true));
+export const onFeatureEvent = () => () => {};`);
 const noop = dataUrl('export const startFrameColors = () => {}, grip = () => {}, gripKey = () => {}, hover = () => {}, focusOut = () => {}, startSidebarBasics = () => () => {}, startSyncTabs = () => () => {};');
 const icons = new URL('rail-icons.mjs', dir);
 writeFileSync(icons, transpile(read('../src/lib/icons.ts')));

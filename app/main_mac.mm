@@ -149,6 +149,8 @@ void BuildMainMenu(id target) {
   AddCommand(view, target, @"Zoom Out", "page.zoomOut", @"-");
   [view addItem:[NSMenuItem separatorItem]];
   AddCommand(view, target, @"Show or Hide Sidebar", "sidebar.toggle", @"e", shift_cmd);
+  // WIN-007: only the page (app/core/veyra_window_tabsplus.cc).
+  AddCommand(view, target, @"Focus Mode", "window.focusMode", @"f", shift_cmd);
   AddCommand(view, target, @"Developer Tools", "devtools.toggle", @"i", cmd | NSEventModifierFlagOption);
   [view addItem:[NSMenuItem separatorItem]];
   // Veyra's full screen (the sidebar hides too); the green button is the

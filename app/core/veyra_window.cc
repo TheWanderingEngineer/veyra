@@ -20,9 +20,11 @@
 #include "app/core/private_browsing.h"
 #include "app/core/profile_hub.h"
 #include "app/core/profile_picker.h"
+#include "app/core/tabs/tab_preview.h"
 #include "app/core/ui_scheme.h"
 #include "app/core/url_input.h"
 #include "app/core/veyra_app.h"
+#include "app/features/settings/core/settings_schema.h"
 #include "app/services/prefs/prefs.h"
 #include "app/services/util/utf8_path.h"
 #include "include/base/cef_logging.h"
@@ -1430,6 +1432,7 @@ void VeyraWindow::ApplyTabVisibility() {
 void VeyraWindow::NewTab(const std::string& url, bool activate) {
   NewTabOptions options;  // At the end (TAB-010 later).
   options.activate = activate;
+  options.check_duplicate = activate;  // TAB-012 (http(s) / file pages only).
   InsertNewTab(url, options);
 }
 
@@ -1473,6 +1476,11 @@ void VeyraWindow::ActivateTab(int id) {
   if (!target || target->closing) return;
   // Another tab: the page in full screen leaves it first (WIN-005).
   if (page_fullscreen_tab_ && page_fullscreen_tab_ != id) ExitPageFullscreen();
+  // TAB-008: the tab being left, still on screen, gets a picture for its
+  // hover card unless it has a recent one.
+  if (active_tab_id_ != id && active_tab_id_) {
+    CaptureThumbnail(active_tab_id_, tabs::kThumbnailSwitchMinAgeMs);
+  }
   PrepareActivation(target);  // Expand its group, create a lazy browser.
   const bool changed = active_tab_id_ != id || !target->activated_once;
   target->activated_once = true;
@@ -1483,6 +1491,7 @@ void VeyraWindow::ActivateTab(int id) {
   if (changed) {
     const TabInfo info = MakeTabInfo(*target);
     NotifyFeatures([&](Feature& f) { f.OnTabActivated(info); });
+    ScheduleThumbnail(id, tabs::kThumbnailAfterActivateMs);  // TAB-008.
   }
   UpdateWindowTitle();
   PushState();
@@ -1599,6 +1608,10 @@ void VeyraWindow::Navigate(const std::string& text, bool force_search) {
     NewTab(url, true);
     return;
   }
+  // TAB-012: the page the user asked for is checked against the other tabs;
+  // a new tab page counts as a tab opened for it.
+  tab->dup_check = true;
+  tab->dup_fresh = IsNewTabPageUrl(tab->url) && !tab->can_go_back;
   tab->url = url;
   if (tab->browser) {
     tab->browser->GetMainFrame()->LoadURL(url);
@@ -1914,7 +1927,11 @@ void VeyraWindow::OnLoadStart(CefRefPtr<CefBrowser> browser,
   tab->url = ErrorPageDisplayUrl(frame_url);
   // Features already saw the failed navigation; the error page that replaces
   // it is not a new visit (UI-040).
-  if (IsErrorPageUrl(frame_url)) return;
+  if (IsErrorPageUrl(frame_url)) {
+    tab->dup_check = false;  // TAB-012: no notice for a page that failed.
+    return;
+  }
+  if (tab->dup_check) CheckDuplicate(tab);  // TAB-012 (veyra_window_tabsplus.cc).
   const unsigned tt = static_cast<unsigned>(transition_type);
   NavigationKind kind = NavigationKind::kOther;
   if (tt & TT_FORWARD_BACK_FLAG) {
@@ -1953,6 +1970,10 @@ void VeyraWindow::OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
   if (Tab* tab = FindTabByBrowser(browser)) {
     tab->loading = is_loading;
     if (!is_loading) NoteLoadFinished(tab);
+    // TAB-008: the hover card's picture once the page on screen is ready.
+    if (!is_loading && tab->id == active_tab_id_) {
+      ScheduleThumbnail(tab->id, tabs::kThumbnailAfterLoadMs);
+    }
     if (!is_loading) perf::OnTabLoaded(browser, tab->url);  // Perf runs only.
     if (!is_loading && focus_address_for_tab_ == tab->id && tab->id == active_tab_id_) {
       FocusAddressField();          // The first load committed: take the keys back,
@@ -2451,6 +2472,8 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
   } else if (cmd.rfind("tabs.", 0) == 0 || cmd.rfind("groups.", 0) == 0) {
     // Tab strip commands (app/core/veyra_window_tabs.cc); they reply.
     if (HandleTabStripCommand(cmd, args, callback)) return true;
+    // Tabs pack (app/core/veyra_window_tabsplus.cc).
+    if (HandleTabsPlusCommand(cmd, args, callback)) return true;
     return false;
   } else {
     return false;  // Maybe a feature command.
@@ -2532,6 +2555,11 @@ class WindowFeatureHost : public FeatureHost {
     // TB-004: the bookmarks bar pref (Ctrl+Shift+B, the settings page) shows
     // or hides the bar in every window of the profile.
     prefs_observer_ = profile_->prefs().AddObserver([this](const std::string& key) {
+      // TAB-008: hover cards / thumbnails turned off drop the pictures.
+      if (key == settings::kHoverCardsKey || key == settings::kHoverThumbnailsKey) {
+        for (VeyraWindow* w : Windows()) w->OnHoverPrefsChanged();
+        return;
+      }
       if (key != bookmarks_bar::kShowBarPref) return;
       for (VeyraWindow* w : Windows()) w->ApplyBookmarksBarVisibility();
     });
