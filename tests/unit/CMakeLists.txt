@@ -25,6 +25,7 @@ set(VEYRA_UNIT_TEST_SRCS
   ${CMAKE_SOURCE_DIR}/app/core/tabs/tab_audio.cc
   ${CMAKE_SOURCE_DIR}/app/core/tabs/nav_history.cc
   ${CMAKE_SOURCE_DIR}/app/core/tabs/tab_sleep.cc
+  ${CMAKE_SOURCE_DIR}/app/core/tabs/tab_preview.cc
   ${CMAKE_SOURCE_DIR}/app/core/tabs/tab_strip_model.cc
   ${CMAKE_SOURCE_DIR}/app/core/url_input.cc
   ${CMAKE_SOURCE_DIR}/app/core/window_layout.cc

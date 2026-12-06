@@ -36,6 +36,7 @@ export type TabAction =
   | 'sendToDevice'
   | 'close'
   | 'closeOthers'
+  | 'closeAbove'
   | 'closeBelow'
   | 'closeDuplicates';
 
@@ -63,11 +64,27 @@ export interface FavoriteState {
   ids: number[];
 }
 
-/** A URL without its #fragment (tabs.closeDuplicates compares URLs that way). */
-const page = (url: string) => {
+/**
+ * The page a URL shows, as tabs.closeDuplicates and the duplicate notice compare them (TAB-012; the C++ twin is
+ * tabs::DuplicateKey in app/core/tabs/tab_strip_model.h): no #fragment, scheme and host in lower case, no default
+ * port, one trailing "/" of the path dropped; the query counts.
+ */
+export function page(url: string): string {
   const hash = url.indexOf('#');
-  return hash < 0 ? url : url.slice(0, hash);
-};
+  const s = hash < 0 ? url : url.slice(0, hash);
+  const m = /^([a-z][a-z0-9+.-]*):\/\/([^/?]*)([^?]*)(.*)$/i.exec(s);
+  if (!m) return s;
+  const scheme = m[1]!.toLowerCase();
+  let host = m[2]!;
+  const at = host.lastIndexOf('@');
+  host = host.slice(0, at + 1) + host.slice(at + 1).toLowerCase();
+  if ((scheme === 'http' && host.endsWith(':80')) || (scheme === 'https' && host.endsWith(':443'))) {
+    host = host.slice(0, host.lastIndexOf(':'));
+  }
+  let path = m[3]!;
+  if (path.endsWith('/')) path = path.slice(0, -1);
+  return `${scheme}://${host}${path}${m[4]}`;
+}
 
 /** True when tabs.closeDuplicates would close something: a URL open twice or more, one copy not pinned. */
 export function hasDuplicates(tabs: readonly MenuTab[]): boolean {
@@ -159,7 +176,63 @@ export function tabMenu(
     common.close,
     // The bulk closes never close pinned tabs (PIN-001).
     { action: 'closeOthers', label: 'Close other tabs', disabled: others.length === 0 },
+    { action: 'closeAbove', label: 'Close tabs above', disabled: !tabs.slice(0, Math.max(0, at)).some((x) => !x.pinned) },
     { action: 'closeBelow', label: 'Close tabs below', disabled: !tabs.slice(at + 1).some((x) => !x.pinned) },
     { action: 'closeDuplicates', label: 'Close duplicate tabs', disabled: !hasDuplicates(tabs) },
+  ];
+}
+
+// TAB-011: the menu of several selected tabs (Ctrl/Cmd-click, Shift-click; lib/tabSelection.ts). It acts on all of
+// them; its labels say how many ("Close 5 tabs"). Pin / mute go one way for all: "Pin" while any is not pinned.
+// Group entries need an unpinned tab (pinned tabs never join groups); "Bookmark" takes the http(s) pages; "Move to
+// new window" is disabled when every tab of the window is selected (nothing would stay).
+export type SelectionAction =
+  | 'reloadMany'
+  | 'pinMany'
+  | 'muteMany'
+  | 'newGroupMany'
+  | 'addToGroupMany'
+  | 'removeFromGroupMany'
+  | 'moveManyToNewWindow'
+  | 'sleepMany'
+  | 'bookmarkMany'
+  | 'clearSelection'
+  | 'closeMany';
+
+export interface SelectionMenuEntry {
+  action: SelectionAction;
+  label: string;
+  disabled?: boolean;
+}
+
+const tabsWord = (n: number) => `${n} ${n === 1 ? 'tab' : 'tabs'}`;
+
+export function selectionMenu(
+  selected: readonly MenuTab[],
+  tabs: readonly MenuTab[],
+  groups: number,
+  activeId: number | null = null,
+): (SelectionMenuEntry | null)[] {
+  const n = selected.length;
+  const what = tabsWord(n);
+  const unpinned = selected.filter((t) => !t.pinned).length;
+  const web = selected.filter((t) => /^https?:\/\//i.test(t.url)).length;
+  // The active tab hands over to another one first; with every tab selected it stays awake.
+  const sleepy = selected.filter((t) => !t.sleeping && (t.id !== activeId || n < tabs.length)).length;
+  return [
+    { action: 'reloadMany', label: `Reload ${what}` },
+    { action: 'pinMany', label: `${selected.some((t) => !t.pinned) ? 'Pin' : 'Unpin'} ${what}` },
+    { action: 'muteMany', label: `${selected.some((t) => !t.muted) ? 'Mute' : 'Unmute'} ${what}` },
+    null,
+    { action: 'newGroupMany', label: `Add ${what} to new group`, disabled: !unpinned },
+    ...(groups ? [{ action: 'addToGroupMany', label: 'Add to group…', disabled: !unpinned } as const] : []),
+    ...(selected.some((t) => t.group !== null) ? [{ action: 'removeFromGroupMany', label: 'Remove from group' } as const] : []),
+    { action: 'moveManyToNewWindow', label: `Move ${what} to new window`, disabled: n >= tabs.length },
+    null,
+    { action: 'sleepMany', label: `Sleep ${what}`, disabled: !sleepy },
+    { action: 'bookmarkMany', label: `Bookmark ${tabsWord(web)}`, disabled: !web },
+    null,
+    { action: 'clearSelection', label: 'Clear selection' },
+    { action: 'closeMany', label: `Close ${what}` },
   ];
 }

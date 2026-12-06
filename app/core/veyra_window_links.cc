@@ -310,6 +310,7 @@ VeyraWindow::NewTabOptions VeyraWindow::ChildTabOptions(int opener_id) const {
 int VeyraWindow::OpenChildTab(int opener_id, const std::string& url, bool activate) {
   NewTabOptions options = ChildTabOptions(opener_id);
   options.activate = activate;
+  options.check_duplicate = activate;  // TAB-012: a page opened in front.
   const int id = InsertNewTab(url, options);
   const bool run = id && !activate && opener_id != 0 && strip_.Contains(opener_id);
   child_run_opener_ = run ? opener_id : 0;
