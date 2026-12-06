@@ -1,5 +1,7 @@
-// Behavior of the sidebar's translate button (TranslateButton.svelte), lazily loaded right after the sidebar mounts
-// (TRN-001, TRN-004, docs/bridge/translate.md):
+// The sidebar's translate button (TRN-001, TRN-004, docs/bridge/translate.md): nothing of it is in the startup bundle
+// (sidebar JS budget). PanelChrome.svelte (a lazy chunk mounted once the bridge connects) loads this module, which puts
+// its own button at the start of the navigation row's tools (install) and keeps it there when the row is re-rendered
+// (the macOS two-row layout):
 //   - translate.tabState for the active tab, again when the tab or its URL changes and on every translate.state event
 //     for it; shown when the page offers translation (another language), is being translated, waits for its
 //     language files or failed; the accent dot marks a translated page;
@@ -126,5 +128,29 @@ export function attach(root: HTMLElement): () => void {
     document.removeEventListener('pointerdown', onPress, true);
     for (const off of offs) off();
     btn.remove();
+  };
+}
+
+// Puts the button's wrapper before the first tool of the navigation row (after .lights on macOS, after .spacer
+// elsewhere) and puts it back whenever the row is re-rendered without it.
+export function install(aside: HTMLElement): () => void {
+  const nav = aside.querySelector<HTMLElement>('.nav');
+  if (!nav) return () => {};
+  const root = document.createElement('span');
+  root.className = 'trn';
+  root.hidden = true;
+  const place = () => {
+    const before = nav.querySelector(':scope > .lights') ?? nav.querySelector(':scope > .spacer');
+    if (before && root.previousElementSibling !== before) before.after(root);
+  };
+  place();
+  const detach = attach(root);
+  // The row's own children only (not the tab list): cheap.
+  const watch = new MutationObserver(place);
+  watch.observe(nav, { childList: true });
+  return () => {
+    watch.disconnect();
+    detach();
+    root.remove();
   };
 }

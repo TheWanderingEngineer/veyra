@@ -5,7 +5,6 @@
   import MainMenu from './menu/MainMenu.svelte';
   import PasswordButton from './passwords/PasswordButton.svelte';
   import ShieldsButton from './shields/ShieldsButton.svelte';
-  import TranslateButton from './translate/TranslateButton.svelte';
   import { send, ui } from '../lib/store.svelte';
 
   const hasTab = $derived(ui.activeId !== null);
@@ -32,7 +31,6 @@
 </script>
 
 {#snippet tools()}
-  <TranslateButton />
   <PasswordButton />
   <ShieldsButton />
   <DownloadsButton />

@@ -256,6 +256,9 @@ check(!!back, 'Show original restores the exact page');
 check((await ar.page.js('document.title')) === arRun.title, 'and its title');
 
 const en = await openTab(`${base}fixtures/en.html`);
+// TRN-001: an English page with pages going into Arabic: the sidebar's translate button offers it.
+const offer = await until(() => sidebar.js(`(() => { const b = document.querySelector('.nav .trn:not([hidden]) button'); return b ? b.getAttribute('aria-label') : null; })()`), 8000, 100);
+check(!!offer && /English/.test(offer), `the sidebar offers to translate the English page (${offer})`);
 const enSources = await en.page.js(`[2,3,4,5,6].map((i) => document.getElementById('p' + i).textContent)`);
 const enRun = await translatePage(en, AR, true);
 check(!!enRun.visible, `English page -> Arabic: first paragraph ${enRun.tFirst} ms, everything visible ${enRun.tVisible} ms`);
