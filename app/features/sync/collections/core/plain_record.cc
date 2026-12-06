@@ -522,6 +522,38 @@ bool Dec(std::string_view d, SyncProfile* m, int depth) {
   });
 }
 
+std::string Enc(const SharedGroupItem& m) {
+  Writer w;
+  w.Str(1, m.group_id);
+  w.Str(2, m.tab_id);
+  if (m.title) w.Bytes(3, Enc(*m.title));
+  if (m.color) w.Bytes(4, Enc(*m.color));
+  if (m.url) w.Bytes(5, Enc(*m.url));
+  if (m.placement) w.Bytes(6, Enc(*m.placement));
+  if (m.favicon) w.Bytes(7, Enc(*m.favicon));
+  w.I64(8, m.created_ms);
+  w.Bool(9, m.keep_open);
+  w.Raw(m.unknown);
+  return w.Take();
+}
+bool Dec(std::string_view d, SharedGroupItem* m, int depth) {
+  auto lww = [](std::string_view b, LwwString* o, int dd) { return Dec(b, o, dd); };
+  return ParseFields(d, depth, &m->unknown, [&](int f, int wt, const Value& v) {
+    switch (f) {
+      case 1: return SetStr(wt, v, &m->group_id);
+      case 2: return SetStr(wt, v, &m->tab_id);
+      case 3: return SetMsg(wt, v, &m->title, depth, lww);
+      case 4: return SetMsg(wt, v, &m->color, depth, lww);
+      case 5: return SetMsg(wt, v, &m->url, depth, lww);
+      case 6: return SetMsg(wt, v, &m->placement, depth, [](std::string_view b, Placement* o, int dd) { return Dec(b, o, dd); });
+      case 7: return SetMsg(wt, v, &m->favicon, depth, lww);
+      case 8: return SetI64(wt, v, &m->created_ms);
+      case 9: return SetBool(wt, v, &m->keep_open);
+      default: return Field::kUnknown;
+    }
+  });
+}
+
 // A oneof member: a different member set before is cleared first.
 template <typename T, typename DecodeFn>
 Field SetBody(PlainRecord* r, std::optional<T>* member, int wt, const Value& v, DecodeFn decode) {
@@ -544,6 +576,7 @@ void PlainRecord::ClearBody() {
   send_tab.reset();
   password.reset();
   profile.reset();
+  shared_group.reset();
 }
 
 std::string EncodeToString(const PlainRecord& m) {
@@ -560,6 +593,7 @@ std::string EncodeToString(const PlainRecord& m) {
   if (m.send_tab) w.Bytes(15, Enc(*m.send_tab));
   if (m.password) w.Bytes(16, Enc(*m.password));
   if (m.profile) w.Bytes(17, Enc(*m.profile));
+  if (m.shared_group) w.Bytes(18, Enc(*m.shared_group));
   w.Raw(m.unknown);
   return w.Take();
 }
@@ -586,6 +620,7 @@ bool Decode(std::string_view data, PlainRecord* out) {
       case 15: return SetBody(r, &r->send_tab, wt, v, [](std::string_view b, SendTab* o, int d) { return Dec(b, o, d); });
       case 16: return SetBody(r, &r->password, wt, v, [](std::string_view b, PasswordEntry* o, int d) { return Dec(b, o, d); });
       case 17: return SetBody(r, &r->profile, wt, v, [](std::string_view b, SyncProfile* o, int d) { return Dec(b, o, d); });
+      case 18: return SetBody(r, &r->shared_group, wt, v, [](std::string_view b, SharedGroupItem* o, int d) { return Dec(b, o, d); });
       default: return Field::kUnknown;
     }
   });

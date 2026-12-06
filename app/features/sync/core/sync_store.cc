@@ -1,5 +1,7 @@
 #include "app/features/sync/core/sync_store.h"
 
+#include <algorithm>
+
 #include "app/features/sync/core/protocol_crypto.h"
 
 namespace veyra::sync {
@@ -116,6 +118,14 @@ void SyncStore::Load(std::function<void(StoreSnapshot)> done) {
         ProfileSyncSettings& p = s.profiles[st->ColumnText(0)];
         p.enabled = st->ColumnInt64(1) != 0;
         p.types = SplitTypes(st->ColumnText(2));
+        // Mirrored tab groups came later (0.2.8): on unless switched off ("-sharedgroups", SaveProfile), also for
+        // lists saved before the type existed (mirroring itself is opt-in per group).
+        auto off = std::find(p.types.begin(), p.types.end(), "-sharedgroups");
+        if (off != p.types.end()) {
+          p.types.erase(off);
+        } else if (std::find(p.types.begin(), p.types.end(), "sharedgroups") == p.types.end()) {
+          p.types.push_back("sharedgroups");
+        }
       }
     }
     if (auto st = db.Prepare(
@@ -214,7 +224,9 @@ void SyncStore::DeleteOutbox(const std::string& collection, const std::string& r
 }
 
 void SyncStore::SaveProfile(const std::string& profile_dir, const ProfileSyncSettings& s) {
-  const std::string types = JoinTypes(s.types);
+  std::vector<std::string> list = s.types;
+  if (std::find(list.begin(), list.end(), "sharedgroups") == list.end()) list.push_back("-sharedgroups");  // see Load
+  const std::string types = JoinTypes(list);
   const int enabled = s.enabled ? 1 : 0;
   worker_->Post([profile_dir, enabled, types](db::Database& db) {
     if (auto st = db.Prepare(

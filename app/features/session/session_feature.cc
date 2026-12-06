@@ -66,6 +66,7 @@ session::TabState ToState(const TabInfo& info) {
   s.pinned = info.pinned;
   s.group_id = info.group_id;
   s.favicon = info.favicon;
+  s.mirror_id = info.mirror_id;
   return s;
 }
 
@@ -97,6 +98,7 @@ TabGroupInfo ToGroupInfo(const session::SavedGroup& g) {
   info.title = g.title;
   info.color = g.color;
   info.collapsed = g.collapsed;
+  info.mirror_id = g.mirror_id;  // Snapshot only (recently closed items have none).
   return info;
 }
 
@@ -108,6 +110,7 @@ RestoredTab ToRestoredTab(const session::SavedTab& t) {
   out.favicon = t.favicon;
   out.pinned = t.pinned;
   out.group_id = t.pinned ? 0 : t.group;
+  out.mirror_id = t.mirror_id;
   return out;
 }
 
@@ -382,7 +385,7 @@ void SessionFeature::OnTabStripChanged(int window_id,
   for (const TabInfo& t : tabs) states.push_back(ToState(t));
   std::vector<session::GroupState> group_states;
   for (const TabGroupInfo& g : groups) {
-    group_states.push_back(session::GroupState{g.id, g.title, g.color, g.collapsed});
+    group_states.push_back(session::GroupState{g.id, g.title, g.color, g.collapsed, g.mirror_id});
   }
   AfterChange(model_.StripChanged(window_id, states, group_states));
 }
