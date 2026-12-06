@@ -150,6 +150,14 @@ struct PageMenu {
   std::function<void(size_t index)> run;
 };
 
+// A plain item a feature adds to a web page's context menu (RL-001 "Add page
+// to reading list"), next to the submenu above: the page menu or a link's
+// menu. |run| runs after the menu closed.
+struct PageMenuItem {
+  std::string label;
+  std::function<void()> run;
+};
+
 // One bridge call routed to a feature.
 struct BridgeRequest {
   std::string cmd;                         // e.g. "history.search"
@@ -378,6 +386,14 @@ class Feature {
                               CefRefPtr<CefProcessMessage> message) {
     return false;
   }
+  // A tab's browser is about to be created (CefBrowserHost::CreateBrowser,
+  // every tab of the profile's normal and private windows): add values to
+  // |extra_info|, keys starting with the feature's name. CEF hands them to
+  // every renderer process of the tab before its first document runs
+  // (CefRenderProcessHandler::OnBrowserCreated) and keeps a copy per tab, so
+  // keep it small. It is fixed at creation: later changes must reach running
+  // renderers another way (process messages). Shields: SHLD-006.
+  virtual void AddTabExtraInfo(bool is_private, CefRefPtr<CefDictionaryValue> extra_info) {}
   // |last_window|: it was the profile's last window (the app quits, or the
   // profile is closed while others stay open): Shutdown() follows, and the
   // window belongs to the profile's saved session, not to "closed" windows.
@@ -429,6 +445,12 @@ class Feature {
   virtual bool PageContextMenu(const TabInfo& tab, const std::string& link_url, PageMenu* menu) {
     return false;
   }
+
+  // The same menus: plain items every feature may add (in feature-name
+  // order; at most 10 in all are shown). Never asked for private windows'
+  // tabs. Answer from memory (no I/O).
+  virtual void PageContextItems(const TabInfo& tab, const std::string& link_url,
+                                std::vector<PageMenuItem>* items) {}
 
   // Legacy: a Ctrl/Cmd or Alt key combination that no registered command
   // (window or feature, see Commands()) handled, in any window (sidebar or

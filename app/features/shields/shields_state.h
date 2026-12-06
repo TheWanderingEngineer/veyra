@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "app/features/shields/core/site_policy.h"
+#include "app/services/shields/engine.h"
 #include "app/services/shields/filter_lists.h"
 
 namespace veyra {
@@ -30,6 +31,14 @@ struct ShieldsPolicy {
   // Copy-on-write overlay for private windows (memory only, INC-001); null
   // until the first per-site change made in a private window.
   std::shared_ptr<const shields::SiteSettings> private_overlay;
+  // SHLD-007: the profile's own rules (Settings > Shields > Custom rules and
+  // the element picker's rules), without their +js lines; null if none.
+  std::shared_ptr<const shields::Engine> custom;
+  // Their @@ exceptions, plus rules matching every URL: a request it reports
+  // as excepted is never blocked by the lists (null if none).
+  std::shared_ptr<const shields::Engine> custom_allow;
+  // Their +js lines (run in the renderer, untrusted scriptlets only).
+  std::string custom_scriptlets;
 
   const shields::SiteSettings& Sites(bool is_private) const {
     return is_private && private_overlay ? *private_overlay : *normal;

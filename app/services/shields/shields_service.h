@@ -33,6 +33,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -40,6 +41,7 @@
 #include "app/services/shields/engine.h"
 #include "app/services/shields/filter_lists.h"
 #include "app/services/shields/list_update.h"
+#include "app/services/shields/scriptlet_payload.h"
 
 namespace veyra::shields {
 
@@ -64,6 +66,14 @@ struct Decision {
   bool important = false;
   bool third_party = false;
   std::string redirect;      // data: URL to serve instead (block only).
+  std::string rewritten;     // $removeparam: the URL to load instead (not blocked).
+};
+
+// The scriptlet rules for renderer processes (scriptlet_payload.h), with a
+// generation that changes whenever they do.
+struct ScriptletPayloadInfo {
+  uint64_t generation = 0;
+  std::shared_ptr<const std::string> data;  // zstd; null/empty: none.
 };
 
 // SHLD-005 level policy for a raw engine match: kStandard blocks third-party
@@ -107,6 +117,23 @@ class ShieldsService {
                  std::string_view type, Level level) const;
   CosmeticResult Cosmetic(std::string_view url, Level level) const;
   bool standard_ready() const;
+  // SHLD-006: cosmetic data for the content agent, one JSON object per engine
+  // in use at |level| (Engine::CosmeticJson).
+  std::vector<std::string> CosmeticJson(std::string_view url, Level level) const;
+  // Generic class/id hide selectors (Engine::HiddenClassIdSelectors) of the
+  // engines in use at |level|.
+  std::vector<std::string> HiddenClassId(const std::vector<std::string>& classes,
+                                         const std::vector<std::string>& ids,
+                                         const std::vector<std::string>& exceptions,
+                                         Level level) const;
+  // $csp directives for a document / sub_frame ("" if none).
+  std::string Csp(std::string_view url, std::string_view source_url, std::string_view type,
+                  Level level) const;
+  // Scriptlet rules for renderer processes (SHLD-006).
+  ScriptletPayloadInfo scriptlet_payload() const;
+  // Whether some scriptlet rule (of the engines loaded) may apply to |host|
+  // (filter_lists.h ScriptletHostMatch).
+  bool HasScriptletsFor(std::string_view host) const;
 
   // ---- lists ----
   std::vector<ListInfo> Lists() const;
@@ -159,9 +186,16 @@ class ShieldsService {
   std::string extra_rules_;
   int64_t snapshot_date_ = 0;
 
+  void RebuildPayloadLocked();  // engine_mutex_ held.
+
   mutable std::mutex engine_mutex_;
   std::shared_ptr<const Engine> standard_;
   std::shared_ptr<const Engine> aggressive_;
+  // Scriptlet rules split off each engine's lists (SHLD-006).
+  std::vector<ScriptletSection> scriptlets_standard_;
+  std::vector<ScriptletSection> scriptlets_aggressive_;
+  ScriptletPayloadInfo payload_;
+  std::set<std::string, std::less<>> scriptlet_hosts_;
   mutable std::atomic<bool> aggressive_requested_{false};
   std::atomic<bool> standard_ready_{false};
 

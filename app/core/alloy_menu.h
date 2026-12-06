@@ -101,6 +101,7 @@ struct Input {
   bool dialogs_blocked = false;
   std::string feature_menu_label;  // SYNC-012 ("Send page / link to device").
   std::vector<std::string> feature_menu_items;
+  std::vector<std::string> feature_items;  // RL-001 plain items, before the submenu.
 };
 
 struct Item {

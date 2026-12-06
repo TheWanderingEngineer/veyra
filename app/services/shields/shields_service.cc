@@ -19,7 +19,8 @@ namespace fs = std::filesystem;
 
 // Part of the engine cache key: bump when the list preprocessing or the
 // engine (crate version, redirect resources) changes.
-constexpr char kEngineCacheVersion[] = "veyra-shields-1|adblock-0.13.6|abi-1";
+// v2: scriptlet rules split off into scriptlets-<kind>.dat (SHLD-006).
+constexpr char kEngineCacheVersion[] = "veyra-shields-2|adblock-0.13.6|abi-2";
 
 fs::path U8(const std::string& p) {
   return veyra::PathFromUtf8(p);
@@ -258,7 +259,7 @@ Decision ShieldsService::Check(std::string_view url, std::string_view source_url
     standard = standard_;
     aggressive = aggressive_;
   }
-  auto apply = [&](const MatchResult& m) {
+  auto apply = [&](const MatchResult& m, std::string rewritten) {
     d.matched = d.matched || m.matched;
     d.exception = d.exception || m.exception;
     d.important = d.important || m.important;
@@ -267,16 +268,105 @@ Decision ShieldsService::Check(std::string_view url, std::string_view source_url
       d.block = true;
       d.redirect = m.redirect;
     }
+    if (d.rewritten.empty()) d.rewritten = std::move(rewritten);
   };
-  if (standard) apply(standard->Check(url, source_url, type));
+  std::string rewritten;
+  if (standard) {
+    MatchResult m = standard->CheckWithRewrite(url, source_url, type, &rewritten);
+    apply(m, std::move(rewritten));
+  }
   if (level == Level::kAggressive && !d.block) {
     if (aggressive) {
-      apply(aggressive->Check(url, source_url, type));
+      MatchResult m = aggressive->CheckWithRewrite(url, source_url, type, &rewritten);
+      apply(m, std::move(rewritten));
     } else {
       RequestAggressive();
     }
   }
+  if (d.block) d.rewritten.clear();
   return d;
+}
+
+std::vector<std::string> ShieldsService::CosmeticJson(std::string_view url, Level level) const {
+  std::vector<std::string> out;
+  if (level == Level::kOff) return out;
+  std::shared_ptr<const Engine> standard;
+  std::shared_ptr<const Engine> aggressive;
+  {
+    std::lock_guard<std::mutex> lock(engine_mutex_);
+    standard = standard_;
+    aggressive = aggressive_;
+  }
+  if (standard) out.push_back(standard->CosmeticJson(url));
+  if (level == Level::kAggressive) {
+    if (aggressive) {
+      out.push_back(aggressive->CosmeticJson(url));
+    } else {
+      RequestAggressive();
+    }
+  }
+  return out;
+}
+
+std::vector<std::string> ShieldsService::HiddenClassId(const std::vector<std::string>& classes,
+                                                       const std::vector<std::string>& ids,
+                                                       const std::vector<std::string>& exceptions,
+                                                       Level level) const {
+  std::vector<std::string> out;
+  if (level == Level::kOff) return out;
+  std::shared_ptr<const Engine> standard;
+  std::shared_ptr<const Engine> aggressive;
+  {
+    std::lock_guard<std::mutex> lock(engine_mutex_);
+    standard = standard_;
+    aggressive = aggressive_;
+  }
+  if (standard) out = standard->HiddenClassIdSelectors(classes, ids, exceptions);
+  if (level == Level::kAggressive && aggressive) {
+    std::vector<std::string> more = aggressive->HiddenClassIdSelectors(classes, ids, exceptions);
+    out.insert(out.end(), more.begin(), more.end());
+  }
+  return out;
+}
+
+std::string ShieldsService::Csp(std::string_view url, std::string_view source_url,
+                                std::string_view type, Level level) const {
+  if (level == Level::kOff) return {};
+  std::shared_ptr<const Engine> standard;
+  std::shared_ptr<const Engine> aggressive;
+  {
+    std::lock_guard<std::mutex> lock(engine_mutex_);
+    standard = standard_;
+    aggressive = aggressive_;
+  }
+  std::string csp = standard ? standard->Csp(url, source_url, type) : std::string();
+  if (level == Level::kAggressive && aggressive) {
+    const std::string more = aggressive->Csp(url, source_url, type);
+    if (!more.empty()) csp = csp.empty() ? more : csp + "; " + more;
+  }
+  return csp;
+}
+
+ScriptletPayloadInfo ShieldsService::scriptlet_payload() const {
+  std::lock_guard<std::mutex> lock(engine_mutex_);
+  return payload_;
+}
+
+void ShieldsService::RebuildPayloadLocked() {
+  std::vector<ScriptletSection> all = scriptlets_standard_;
+  all.insert(all.end(), scriptlets_aggressive_.begin(), scriptlets_aggressive_.end());
+  std::string data = EncodeScriptletPayload(all);
+  // Same rules (a list update without +js changes): renderers keep theirs.
+  if (payload_.data && *payload_.data == data) return;
+  payload_.data = std::make_shared<const std::string>(std::move(data));
+  ++payload_.generation;
+  scriptlet_hosts_.clear();
+  for (const ScriptletSection& section : all) CollectScriptletHosts(section.text, &scriptlet_hosts_);
+}
+
+bool ShieldsService::HasScriptletsFor(std::string_view host) const {
+  std::lock_guard<std::mutex> lock(engine_mutex_);
+  return ScriptletHostMatch(scriptlet_hosts_, host);
 }
 
 CosmeticResult ShieldsService::Cosmetic(std::string_view url, Level level) const {
@@ -517,35 +607,44 @@ void ShieldsService::LoadEngine(Kind kind, bool allow_cache) {
     key += "|extra=" + std::to_string(Hash(extra_rules_));
   }
 
-  auto publish = [&](std::shared_ptr<const Engine> engine) {
+  auto publish = [&](std::shared_ptr<const Engine> engine,
+                     std::vector<ScriptletSection> scriptlets) {
     {
       std::lock_guard<std::mutex> lock(engine_mutex_);
       (kind == Kind::kStandard ? standard_ : aggressive_) = std::move(engine);
+      (kind == Kind::kStandard ? scriptlets_standard_ : scriptlets_aggressive_) =
+          std::move(scriptlets);
+      RebuildPayloadLocked();
     }
     if (kind == Kind::kStandard) standard_ready_ = true;
   };
 
   if (inputs.empty() && (kind != Kind::kStandard || extra_rules_.empty())) {
-    publish(nullptr);
+    publish(nullptr, {});
     Notify();
     return;
   }
 
   const std::string dat = data_dir_ + "/engine-" + name + ".dat";
   const std::string key_path = data_dir_ + "/engine-" + name + ".key";
+  // The scriptlet rules split off the lists (scriptlet_payload.h format).
+  const std::string scriptlets_path = data_dir_ + "/scriptlets-" + name + ".dat";
   EngineLoadStats stats;
   stats.kind = name;
   stats.lists = inputs.size();
   const int64_t start = NowMs();
   std::string stored_key;
   std::string bytes;
+  std::string scriptlet_bytes;
+  std::optional<std::vector<ScriptletSection>> cached_scriptlets;
   if (allow_cache && ReadFile(key_path, &stored_key) && stored_key == key &&
-      ReadFile(dat, &bytes)) {
+      ReadFile(scriptlets_path, &scriptlet_bytes) &&
+      (cached_scriptlets = DecodeScriptletPayload(scriptlet_bytes)) && ReadFile(dat, &bytes)) {
     if (std::unique_ptr<Engine> engine = Engine::Deserialize(bytes)) {
       stats.from_cache = true;
       stats.serialized_bytes = bytes.size();
       stats.millis = NowMs() - start;
-      publish(std::move(engine));
+      publish(std::move(engine), std::move(*cached_scriptlets));
       Log("shields: " + name + " engine loaded from cache in " +
           std::to_string(stats.millis) + " ms (" + std::to_string(bytes.size()) +
           " bytes)");
@@ -559,7 +658,11 @@ void ShieldsService::LoadEngine(Kind kind, bool allow_cache) {
     Log("shields: cached " + name + " engine rejected; recompiling");
   }
 
-  // Compile from the list texts.
+  // Compile from the list texts. Scriptlet rules go to the renderer instead
+  // (SHLD-006), grouped by trust.
+  const uint8_t level_byte = kind == Kind::kStandard ? 1 : 2;
+  ScriptletSection trusted{level_byte, true, {}};
+  ScriptletSection untrusted{level_byte, false, {}};
   std::vector<std::string> texts;
   texts.reserve(inputs.size() + 1);
   for (const auto& [id, path] : inputs) {
@@ -570,9 +673,16 @@ void ShieldsService::LoadEngine(Kind kind, bool allow_cache) {
       continue;
     }
     stats.list_bytes += text.size();
-    texts.push_back(PreprocessFilterList(text));
+    std::string rest;
+    SplitScriptletRules(PreprocessFilterList(text), &rest,
+                        IsTrustedList(id) ? &trusted.text : &untrusted.text);
+    texts.push_back(std::move(rest));
   }
-  if (kind == Kind::kStandard && !extra_rules_.empty()) texts.push_back(extra_rules_);
+  if (kind == Kind::kStandard && !extra_rules_.empty()) {
+    std::string rest;
+    SplitScriptletRules(extra_rules_, &rest, &untrusted.text);
+    texts.push_back(std::move(rest));
+  }
   std::vector<std::string_view> views(texts.begin(), texts.end());
   std::unique_ptr<Engine> engine = Engine::FromLists(views);
   texts.clear();
@@ -581,11 +691,18 @@ void ShieldsService::LoadEngine(Kind kind, bool allow_cache) {
     Log("shields: compiling the " + name + " engine failed");
     return;  // Keep whatever engine was loaded before.
   }
+  std::vector<ScriptletSection> scriptlets;
+  if (!trusted.text.empty()) scriptlets.push_back(std::move(trusted));
+  if (!untrusted.text.empty()) scriptlets.push_back(std::move(untrusted));
+  scriptlet_bytes = EncodeScriptletPayload(scriptlets);
   bytes = engine->Serialize();
   stats.serialized_bytes = bytes.size();
   stats.millis = NowMs() - start;
-  publish(std::move(engine));
-  if (!bytes.empty() && WriteFileAtomic(dat, bytes)) WriteFileAtomic(key_path, key);
+  publish(std::move(engine), std::move(scriptlets));
+  if (!bytes.empty() && WriteFileAtomic(dat, bytes) &&
+      WriteFileAtomic(scriptlets_path, scriptlet_bytes)) {
+    WriteFileAtomic(key_path, key);
+  }
   Log("shields: " + name + " engine compiled from " + std::to_string(inputs.size()) +
       " lists (" + std::to_string(stats.list_bytes) + " bytes) in " +
       std::to_string(stats.millis) + " ms");

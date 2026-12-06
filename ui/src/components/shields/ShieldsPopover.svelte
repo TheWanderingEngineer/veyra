@@ -73,6 +73,20 @@
     void send('nav.reload', {});
   }
 
+  /** SHLD-007: the element picker in the page; this popover closes so the page gets the focus. */
+  async function pick(): Promise<void> {
+    busy = true;
+    message = '';
+    try {
+      await call('shields.startPicker', { tabId: data.tabId });
+      onclose();
+    } catch (e) {
+      message = `Could not start the element picker (${String(e)})`;
+    } finally {
+      busy = false;
+    }
+  }
+
   function settings(): void {
     void send('tabs.new', { url: 'veyra://settings/#shields' });
     onclose();
@@ -113,6 +127,9 @@
   {/if}
   {#if data.private}<p class="note">Private window: changes are not saved.</p>{/if}
   {#if message}<p class="note warn" role="alert">{message}</p>{/if}
+  {#if data.siteEnabled && data.level !== 'off' && !data.private}
+    <button type="button" class="broken" disabled={busy} onclick={pick}>Hide an element on this page…</button>
+  {/if}
   {#if data.siteEnabled}
     <button type="button" class="broken" disabled={busy} onclick={broken}>Site broken? Turn Shields off for this site</button>
   {/if}

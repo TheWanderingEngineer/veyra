@@ -28,6 +28,22 @@ const state = {
   siteLevels: [{ host: 'news.example', level: 'aggressive' }],
 };
 
+const rules = {
+  customRules: '! My rules\n||ads.example^\nexample.com##.promo\nnot a rule ##[',
+  pickerRules: ['news.example##.newsletter-popup', 'news.example##div.sticky-video', 'recipes.example##aside.ad-rail'],
+};
+const ruleErrors = (text: string) =>
+  text
+    .split('\n')
+    .map((t, i) => ({ line: i + 1, text: t, message: /##\[/.test(t) ? 'invalid CSS selector' : '' }))
+    .filter((e) => e.message);
+const rulesReply = () => ({
+  customRules: rules.customRules,
+  errors: ruleErrors(rules.customRules),
+  pickerRules: rules.pickerRules.map((rule) => ({ rule, site: rule.slice(0, rule.indexOf('##')), selector: rule.slice(rule.indexOf('##') + 2) })),
+  maxCustomBytes: 131072,
+});
+
 const HOST = /^(?=.{1,253}$)([a-z0-9-]{1,63}\.)*[a-z0-9-]{1,63}$/;
 const fail = (code: number, message: string) => Object.assign(new Error(`${message} (${code})`), { code });
 const settings = () => ({ ...state, lists: state.lists.map((l) => ({ ...l })), siteLevels: [...state.siteLevels] });
@@ -145,6 +161,20 @@ export function shieldsMock(cmd: string, args: Record<string, unknown>, active: 
       state.blocklist = [...state.blocklist, ...block].sort();
       return changed({ ...settings(), imported: { allow: allow.length, block: block.length, sites: 0 } });
     }
+    case 'shields.getRules':
+      return rulesReply();
+    case 'shields.validateRules':
+      return { errors: ruleErrors(String(args.text ?? '')) };
+    case 'shields.setCustomRules':
+      rules.customRules = String(args.text ?? '');
+      return rulesReply();
+    case 'shields.removePickerRule':
+      if (!rules.pickerRules.includes(String(args.rule))) throw fail(404, 'no such rule');
+      rules.pickerRules = rules.pickerRules.filter((r) => r !== args.rule);
+      return rulesReply();
+    case 'shields.startPicker':
+      if (!active) throw fail(404, 'no tab');
+      return { ok: true };
     default:
       throw fail(404, `unknown command ${cmd}`);
   }

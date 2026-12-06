@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Shields fixture: news</title>
+<script>
+  // Runs before anything else of the page: scriptlets must already have run.
+  window.flagAtStart = window.veyraListFlag;
+  window.customAtStart = window.veyraCustomFlag;
+  window.loaderThrew = false;
+  try { void window.veyraAdLoader; } catch (e) { window.loaderThrew = true; }
+  // Isolation probes: the element picker must keep every event from the page.
+  window.pageEvents = { click: 0, mousedown: 0, keydown: 0, mousemove: 0 };
+  for (const t of Object.keys(window.pageEvents)) {
+    window.addEventListener(t, () => window.pageEvents[t]++, true);
+    document.addEventListener(t, () => window.pageEvents[t]++, true);
+  }
+</script>
+<style>
+  body { font: 16px system-ui, sans-serif; margin: 24px; }
+  div, section, p { margin: 6px 0; padding: 6px; }
+  .label-row { text-transform: uppercase; }
+  .promo-box { border: 2px dashed #c33; padding: 18px; }
+  .promo-inner { display: inline-block; padding: 12px 24px; background: #fee; }
+</style>
+</head>
+<body>
+<h1>Shields fixture</h1>
+<div class="static-ad" id="static">static ad</div>
+<div class="card" id="sponsored">Sponsored: buy things</div>
+<div class="card" id="news">Real news story</div>
+<div class="wrap" id="wrap"><span class="inner-ad">inner ad</span></div>
+<div class="sticky" id="sticky" style="position: fixed; right: 0; bottom: 0">sticky</div>
+<div class="remove-me" id="removeme">remove me</div>
+<div class="label-row" id="label">label</div>
+<div class="generic-banner-xyz" id="generic">generic banner</div>
+<div id="generic-id-xyz">generic id</div>
+<section class="ads-section" id="ads-section">
+  <div class="promo-box" id="promo"><span class="promo-inner" id="promo-inner">Buy now</span></div>
+</section>
+<p id="after">after</p>
+<img id="adimg" alt="">
+<div id="dynamic"></div>
+<script>
+  document.getElementById('adimg').src = 'http://ads.shields.test:' + location.port + '/ad.png';
+  // Added later: the mutation observer must handle them.
+  setTimeout(() => {
+    const d = document.getElementById('dynamic');
+    d.insertAdjacentHTML('beforeend',
+      '<div class="card" id="sponsored-late">Sponsored later</div>' +
+      '<div class="generic-banner-xyz" id="generic-late">late generic</div>' +
+      '<div class="static-ad" id="static-late">late static</div>');
+    window.dynamicAdded = true;
+  }, 400);
+  // A heavy page for the mutation timing: 30 batches of 200 nodes.
+  window.stress = () => new Promise((resolve) => {
+    let n = 0;
+    const step = () => {
+      const frag = document.createDocumentFragment();
+      for (let i = 0; i < 200; i++) {
+        const el = document.createElement('div');
+        el.className = i % 50 === 0 ? 'card' : 'item-' + (i % 7);
+        el.textContent = i % 50 === 0 ? 'Sponsored ' + n : 'row ' + n + '-' + i;
+        frag.appendChild(el);
+      }
+      document.getElementById('dynamic').appendChild(frag);
+      if (++n < 30) setTimeout(step, 30); else setTimeout(resolve, 300);
+    };
+    step();
+  });
+</script>
+</body>
+</html>

@@ -91,6 +91,64 @@ function parseImported(v: unknown): { allow: number; block: number; sites: numbe
 
 const settings = async (cmd: string, args: Record<string, unknown> = {}) => parseSettings(await api.call(cmd, args));
 
+/** A custom rules line the engine cannot use (1-based line number). */
+export interface RuleError {
+  line: number;
+  text: string;
+  message: string;
+}
+
+/** An element hidden with the element picker: `<site>##<selector>`. */
+export interface PickerRule {
+  rule: string;
+  site: string;
+  selector: string;
+}
+
+export interface ShieldsRules {
+  customRules: string;
+  errors: RuleError[];
+  pickerRules: PickerRule[];
+  maxCustomBytes: number;
+}
+
+export function parseRuleErrors(v: unknown): RuleError[] {
+  if (!Array.isArray(v)) return [];
+  return v
+    .filter((e): e is Obj => isObj(e) && typeof e.line === 'number' && Number.isInteger(e.line) && e.line > 0)
+    .slice(0, 200)
+    .map((e) => ({ line: e.line as number, text: str(e.text, 200), message: str(e.message, 300) || 'not a valid rule' }));
+}
+
+export function parseRules(v: unknown): ShieldsRules {
+  if (!isObj(v) || typeof v.customRules !== 'string') throw new Error('malformed shields rules');
+  const pickerRules: PickerRule[] = [];
+  for (const r of Array.isArray(v.pickerRules) ? v.pickerRules.slice(0, 5000) : []) {
+    if (!isObj(r) || typeof r.rule !== 'string' || typeof r.site !== 'string' || typeof r.selector !== 'string') continue;
+    if (!r.rule || r.rule.length > 4096 || !r.site || r.site.length > 253 || !r.selector) continue;
+    if (!pickerRules.some((x) => x.rule === r.rule)) pickerRules.push({ rule: r.rule, site: r.site, selector: r.selector.slice(0, 4096) });
+  }
+  const max = typeof v.maxCustomBytes === 'number' && v.maxCustomBytes > 0 ? Math.floor(v.maxCustomBytes) : 131_072;
+  return { customRules: v.customRules.slice(0, max), errors: parseRuleErrors(v.errors), pickerRules, maxCustomBytes: max };
+}
+
+/** Picker rules grouped by site, sites sorted. */
+export function rulesBySite(rules: PickerRule[]): { site: string; rules: PickerRule[] }[] {
+  const by = new Map<string, PickerRule[]>();
+  for (const r of rules) by.set(r.site, [...(by.get(r.site) ?? []), r]);
+  return [...by.keys()].sort().map((site) => ({ site, rules: by.get(site) ?? [] }));
+}
+
+export const shieldsRules = {
+  get: async () => parseRules(await api.call('shields.getRules')),
+  set: async (text: string) => parseRules(await api.call('shields.setCustomRules', { text })),
+  validate: async (text: string) => {
+    const reply = await api.call('shields.validateRules', { text });
+    return parseRuleErrors(isObj(reply) ? reply.errors : null);
+  },
+  removePicked: async (rule: string) => parseRules(await api.call('shields.removePickerRule', { rule })),
+};
+
 export const shields = {
   get: () => settings('shields.getSettings'),
   setLevel: (level: Level) => settings('shields.setSettings', { level }),

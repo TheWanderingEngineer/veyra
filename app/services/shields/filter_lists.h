@@ -20,6 +20,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -62,6 +63,24 @@ bool LooksLikeFilterList(std::string_view text, size_t min_rules = 20);
 
 // Number of non-empty, non-comment lines.
 size_t CountRules(std::string_view text);
+
+// SHLD-006: scriptlet rules ("example.com##+js(...)", "#@#+js(...)") run in
+// the renderer (they must be in place before any page script), so they are
+// compiled into a separate small engine there; the network/cosmetic engines
+// in the browser process get the rest.
+bool IsScriptletRule(std::string_view line);
+// Appends the lines of |text| to |rest| or |scriptlets| (each '\n'-ended).
+void SplitScriptletRules(std::string_view text, std::string* rest, std::string* scriptlets);
+// Lists whose scriptlet rules may use "trusted" scriptlets (uBlock Origin's own
+// lists, which uBO itself trusts). Never user rules or user-added lists.
+bool IsTrustedList(std::string_view id);
+// The hostnames and entities ("example.*") scriptlet rules of |text| name
+// (not exceptions, not negated ones), added to |out|.
+void CollectScriptletHosts(std::string_view text, std::set<std::string, std::less<>>* out);
+// Whether |host| or one of its parent domains, or an entity of it
+// ("www.google.co.uk" -> "google.*", "google.co.*"...), is in |hosts|. May
+// over-match; used only to decide whether a page missed its scriptlets.
+bool ScriptletHostMatch(const std::set<std::string, std::less<>>& hosts, std::string_view host);
 
 // Maximum accepted size of one downloaded list.
 inline constexpr size_t kMaxListBytes = 16 * 1024 * 1024;

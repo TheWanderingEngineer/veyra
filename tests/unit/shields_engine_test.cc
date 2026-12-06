@@ -42,7 +42,7 @@ std::filesystem::path TempDir(const char* name) {
 }  // namespace
 
 TEST(ShieldsEngine, AbiVersion) {
-  EXPECT_EQ(veyra_shields_abi_version(), 1u);
+  EXPECT_EQ(veyra_shields_abi_version(), 2u);
 }
 
 // The FFI smoke test from the task: ||ads.example^ blocks

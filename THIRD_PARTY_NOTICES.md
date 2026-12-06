@@ -18,6 +18,9 @@ Linked statically into `veyra.dll` (Windows) / the app and helper executables (m
 | arrayvec | 0.7.8 | MIT OR Apache-2.0 | |
 | base64 | 0.23.1 | MIT OR Apache-2.0 | |
 | bitflags | 2.13.2 | MIT OR Apache-2.0 | |
+| cssparser, selectors, dtoa-short | 0.35.0, 0.32.0, 0.3.5 | MPL-2.0 | Servo's CSS parser (adblock's `css-validation` feature, Shields v2). Unmodified; the exact source is the crates.io package of each version. |
+| derive_more, new_debug_unreachable, phf, phf_shared, precomputed-hash | 2.1.1, 1.0.6, 0.11.3, 0.11.3, 0.1.1 | MIT | |
+| dtoa, log, servo_arc, siphasher | 1.0.11, 0.4.35, 0.4.3, 1.0.4 | MIT OR Apache-2.0 | |
 | either | 1.19.0 | MIT OR Apache-2.0 | |
 | flatbuffers | 25.12.19 | Apache-2.0 | |
 | icu_collections, icu_locale_core, icu_normalizer, icu_normalizer_data, icu_properties, icu_properties_data, icu_provider | 2.4.0 | Unicode-3.0 | ICU4X (Unicode data) |
@@ -44,7 +47,11 @@ Linked statically into `veyra.dll` (Windows) / the app and helper executables (m
 
 Build-time only (procedural macros, not shipped): displaydoc, proc-macro2, quote, serde_derive, syn 2 and 3,
 synstructure, thiserror-impl, unicode-ident ((MIT OR Apache-2.0) AND Unicode-3.0), yoke-derive, zerofrom-derive,
-zerovec-derive, rustc_version, semver (all MIT and/or Apache-2.0 unless noted).
+zerovec-derive, rustc_version, semver, cssparser-macros (MPL-2.0), derive_more-impl, phf_codegen,
+phf_generator, phf_macros, rand, rand_core (all MIT and/or Apache-2.0 unless noted).
+
+Veyra's own scriptlet and redirect resources (`app/services/shields/rust/js/`) are written for Veyra; they
+implement the uBlock Origin / AdGuard filter syntax but contain no code from those projects (GPL-3.0).
 
 ## Shields filter lists (LIC-005)
 

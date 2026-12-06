@@ -117,7 +117,8 @@ if(OS_MAC AND CMAKE_OSX_DEPLOYMENT_TARGET)
   list(APPEND _cargo_env "MACOSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}")
 endif()
 
-file(GLOB_RECURSE _rust_srcs CONFIGURE_DEPENDS "${VEYRA_SHIELDS_CRATE_DIR}/src/*.rs")
+file(GLOB_RECURSE _rust_srcs CONFIGURE_DEPENDS "${VEYRA_SHIELDS_CRATE_DIR}/src/*.rs"
+     "${VEYRA_SHIELDS_CRATE_DIR}/js/*.js")  # include_str! (scriptlets, agent, picker)
 add_custom_command(
   OUTPUT "${VEYRA_SHIELDS_RUST_LIB}"
   # The working directory matters: cargo reads .cargo/config.toml (static CRT)

@@ -54,4 +54,38 @@ bool veyra_shields_cosmetic(const VeyraShieldsEngine* engine,
                             VeyraShieldsBytes* script_out);
 uint32_t veyra_shields_abi_version();
 
+// ---- ABI v2 (SHLD-006, SHLD-007) ----
+
+// Permission bit for trusted scriptlets (lib.rs scriptlets::TRUSTED).
+inline constexpr uint8_t VEYRA_SHIELDS_TRUSTED = 1;
+
+struct VeyraShieldsList {
+  VeyraShieldsStr text;
+  uint8_t permissions;
+};
+
+VeyraShieldsEngine* veyra_shields_engine_from_lists2(const VeyraShieldsList* lists,
+                                                     size_t count);
+VeyraShieldsMatch veyra_shields_check2(const VeyraShieldsEngine* engine,
+                                       VeyraShieldsStr url,
+                                       VeyraShieldsStr source_url,
+                                       VeyraShieldsStr request_type,
+                                       VeyraShieldsBytes* redirect_out,
+                                       VeyraShieldsBytes* rewritten_out);
+bool veyra_shields_csp(const VeyraShieldsEngine* engine, VeyraShieldsStr url,
+                       VeyraShieldsStr source_url, VeyraShieldsStr request_type,
+                       VeyraShieldsBytes* out);
+bool veyra_shields_cosmetic_json(const VeyraShieldsEngine* engine,
+                                 VeyraShieldsStr url, VeyraShieldsBytes* out);
+bool veyra_shields_scriptlets(const VeyraShieldsEngine* engine,
+                              VeyraShieldsStr url, VeyraShieldsBytes* out);
+bool veyra_shields_hidden_class_id(const VeyraShieldsEngine* engine,
+                                   VeyraShieldsStr classes, VeyraShieldsStr ids,
+                                   VeyraShieldsStr exceptions,
+                                   VeyraShieldsBytes* out);
+int32_t veyra_shields_validate_rule(VeyraShieldsStr line,
+                                    VeyraShieldsBytes* error_out);
+// Static text owned by the library (never freed): 0 agent JS, 1 picker JS.
+VeyraShieldsStr veyra_shields_static_text(uint32_t id);
+
 }  // extern "C"
