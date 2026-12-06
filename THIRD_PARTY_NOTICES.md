@@ -143,3 +143,18 @@ file `inter-latin-opsz-normal.woff2` of the package) and `inter-latin-ext.woff2`
 | Component | Version | License | Source |
 |---|---|---|---|
 | Inter (The Inter Project Authors, Rasmus Andersson) | 4.x (Google Fonts v20) | SIL Open Font License 1.1 | https://github.com/rsms/inter, https://www.npmjs.com/package/@fontsource-variable/inter |
+
+## Translation: bergamot-translator and Firefox Translations models (TRN-002, TRN-009)
+
+The on-device translation engine. The JavaScript glue ships in the UI bundle (`ui/public/translate-engine/`); the
+WebAssembly engine and the language files are not bundled: they are downloaded on demand from Veyra's update feed
+(`<feed>/translation/`, `docs/NETWORK_ENDPOINTS.md` R7), where `tools/release/publish_translation_models.ps1` copies
+Mozilla's files unmodified, and every file is pinned by size and SHA-256 in
+`app/features/translate/core/model_catalog_entries.inc`.
+
+| Component | Version | License | Source |
+|---|---|---|---|
+| bergamot-translator (WebAssembly engine `bergamot-translator-v0.6.0.wasm` + glue `bergamot-translator.js`, built by Mozilla from `mozilla/translations`) | 0.6.0 (Firefox translations-wasm record 3.0) | MPL-2.0 | Mozilla Remote Settings `translations-wasm`; https://github.com/mozilla/translations |
+| Firefox Translations models, Arabic -> English and English -> Arabic (model, lexical shortlist, SentencePiece vocabulary) | 2.2 (base-memory) | MPL-2.0 | Mozilla Remote Settings `translations-models`; https://github.com/mozilla/translations |
+
+MPL-2.0 is file-level copyleft: the files are distributed unmodified, and their source is at the addresses above.

@@ -236,7 +236,7 @@ async function translatePage(tab, want, rtl) {
 }
 
 const arRun = await translatePage(ar, LATIN, false);
-check(arRun.st?.status === 'translating' || arRun.st?.status === 'done', `Arabic page: translation started (${arRun.st?.status}, ${arRun.st?.fromName} -> ${arRun.st?.toName})`);
+check(arRun.st?.status === 'translating' || arRun.st?.status === 'done', `Arabic page: translation started (${arRun.st?.status}, ${arRun.st?.fromName} -> ${arRun.st?.toName})${arRun.st?.status ? '' : ' ' + JSON.stringify(arRun.st)}`);
 check(!!arRun.visible, `Arabic page -> English: first paragraph ${arRun.tFirst} ms, everything visible ${arRun.tVisible} ms`);
 const arSamples = await ar.page.js(`[1,2,3,4,5].map((i) => document.getElementById('q' + i).textContent)`);
 check(await ar.page.js(`[...document.querySelectorAll('#q1,#q2')].every((p) => p.getAttribute('dir') === 'ltr' && p.getAttribute('lang') === 'en')`), 'translated paragraphs are lang="en" dir="ltr"');
