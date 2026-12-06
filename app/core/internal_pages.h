@@ -34,7 +34,7 @@ inline constexpr char kNewTabPageUrl[] = "veyra://newtab/";
 // in its overlay over the page area (app/core/find_bar.h), never in a tab.
 inline constexpr std::string_view kInternalPageHosts[] = {
     "newtab", "history", "bookmarks", "settings", "downloads", "error", "profiles",
-    "palette", "sync-internals", "vault", "findbar"};
+    "palette", "sync-internals", "vault", "findbar", "reader"};
 
 // Veyra Vault's file viewer origin (VAULT_SPEC 11.5): veyra://vault-file/... serves decrypted files to tabs. It
 // is NOT an internal page: no bridge, not in kInternalPageHosts. Only Veyra navigates to it (trusted

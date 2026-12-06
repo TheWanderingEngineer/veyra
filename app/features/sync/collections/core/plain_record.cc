@@ -522,6 +522,102 @@ bool Dec(std::string_view d, SyncProfile* m, int depth) {
   });
 }
 
+std::string Enc(const ReadingListInfo& m) {
+  Writer w;
+  w.Str(1, m.title);
+  w.Str(2, m.site);
+  w.Str(3, m.excerpt);
+  w.Str(4, m.lead_image);
+  w.U32(5, m.minutes);
+  w.Str(6, m.lang);
+  w.Str(7, m.dir);
+  w.U64(8, m.hlc);
+  w.Str(9, m.device_id);
+  w.Raw(m.unknown);
+  return w.Take();
+}
+bool Dec(std::string_view d, ReadingListInfo* m, int depth) {
+  return ParseFields(d, depth, &m->unknown, [&](int f, int wt, const Value& v) {
+    switch (f) {
+      case 1: return SetStr(wt, v, &m->title);
+      case 2: return SetStr(wt, v, &m->site);
+      case 3: return SetStr(wt, v, &m->excerpt);
+      case 4: return SetStr(wt, v, &m->lead_image);
+      case 5: return SetU32(wt, v, &m->minutes);
+      case 6: return SetStr(wt, v, &m->lang);
+      case 7: return SetStr(wt, v, &m->dir);
+      case 8: return SetU64(wt, v, &m->hlc);
+      case 9: return SetStr(wt, v, &m->device_id);
+      default: return Field::kUnknown;
+    }
+  });
+}
+
+std::string Enc(const ReadingListState& m) {
+  Writer w;
+  w.Bool(1, m.read);
+  w.U64(2, m.hlc);
+  w.Str(3, m.device_id);
+  w.Raw(m.unknown);
+  return w.Take();
+}
+bool Dec(std::string_view d, ReadingListState* m, int depth) {
+  return ParseFields(d, depth, &m->unknown, [&](int f, int wt, const Value& v) {
+    switch (f) {
+      case 1: return SetBool(wt, v, &m->read);
+      case 2: return SetU64(wt, v, &m->hlc);
+      case 3: return SetStr(wt, v, &m->device_id);
+      default: return Field::kUnknown;
+    }
+  });
+}
+
+std::string Enc(const ReadingListProgress& m) {
+  Writer w;
+  w.U32(1, m.permille);
+  w.U64(2, m.hlc);
+  w.Str(3, m.device_id);
+  w.Raw(m.unknown);
+  return w.Take();
+}
+bool Dec(std::string_view d, ReadingListProgress* m, int depth) {
+  return ParseFields(d, depth, &m->unknown, [&](int f, int wt, const Value& v) {
+    switch (f) {
+      case 1: return SetU32(wt, v, &m->permille);
+      case 2: return SetU64(wt, v, &m->hlc);
+      case 3: return SetStr(wt, v, &m->device_id);
+      default: return Field::kUnknown;
+    }
+  });
+}
+
+std::string Enc(const ReadingListItem& m) {
+  Writer w;
+  w.Str(1, m.item_id);
+  if (m.url) w.Bytes(2, Enc(*m.url));
+  if (m.info) w.Bytes(3, Enc(*m.info));
+  if (m.state) w.Bytes(4, Enc(*m.state));
+  if (m.progress) w.Bytes(5, Enc(*m.progress));
+  w.U64(6, m.deleted_hlc);
+  w.Str(7, m.deleted_device);
+  w.Raw(m.unknown);
+  return w.Take();
+}
+bool Dec(std::string_view d, ReadingListItem* m, int depth) {
+  return ParseFields(d, depth, &m->unknown, [&](int f, int wt, const Value& v) {
+    switch (f) {
+      case 1: return SetStr(wt, v, &m->item_id);
+      case 2: return SetMsg(wt, v, &m->url, depth, [](std::string_view b, LwwString* o, int dd) { return Dec(b, o, dd); });
+      case 3: return SetMsg(wt, v, &m->info, depth, [](std::string_view b, ReadingListInfo* o, int dd) { return Dec(b, o, dd); });
+      case 4: return SetMsg(wt, v, &m->state, depth, [](std::string_view b, ReadingListState* o, int dd) { return Dec(b, o, dd); });
+      case 5: return SetMsg(wt, v, &m->progress, depth, [](std::string_view b, ReadingListProgress* o, int dd) { return Dec(b, o, dd); });
+      case 6: return SetU64(wt, v, &m->deleted_hlc);
+      case 7: return SetStr(wt, v, &m->deleted_device);
+      default: return Field::kUnknown;
+    }
+  });
+}
+
 // A oneof member: a different member set before is cleared first.
 template <typename T, typename DecodeFn>
 Field SetBody(PlainRecord* r, std::optional<T>* member, int wt, const Value& v, DecodeFn decode) {
@@ -544,6 +640,7 @@ void PlainRecord::ClearBody() {
   send_tab.reset();
   password.reset();
   profile.reset();
+  reading_list.reset();
 }
 
 std::string EncodeToString(const PlainRecord& m) {
@@ -560,6 +657,7 @@ std::string EncodeToString(const PlainRecord& m) {
   if (m.send_tab) w.Bytes(15, Enc(*m.send_tab));
   if (m.password) w.Bytes(16, Enc(*m.password));
   if (m.profile) w.Bytes(17, Enc(*m.profile));
+  if (m.reading_list) w.Bytes(19, Enc(*m.reading_list));
   w.Raw(m.unknown);
   return w.Take();
 }
@@ -586,6 +684,7 @@ bool Decode(std::string_view data, PlainRecord* out) {
       case 15: return SetBody(r, &r->send_tab, wt, v, [](std::string_view b, SendTab* o, int d) { return Dec(b, o, d); });
       case 16: return SetBody(r, &r->password, wt, v, [](std::string_view b, PasswordEntry* o, int d) { return Dec(b, o, d); });
       case 17: return SetBody(r, &r->profile, wt, v, [](std::string_view b, SyncProfile* o, int d) { return Dec(b, o, d); });
+      case 19: return SetBody(r, &r->reading_list, wt, v, [](std::string_view b, ReadingListItem* o, int d) { return Dec(b, o, d); });
       default: return Field::kUnknown;
     }
   });

@@ -33,7 +33,7 @@ namespace veyra::sync {
 
 // Data types a profile can switch on (Settings -> Sync). "history" also covers "history_deletes".
 inline constexpr const char* kProfileTypes[] = {"bookmarks", "history", "tabs", "settings",
-                                                "passwords"};
+                                                "passwords", "readinglist"};
 
 struct EngineConfig {
   std::string db_path = ":memory:";

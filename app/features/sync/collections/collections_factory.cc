@@ -21,12 +21,14 @@
 #include "app/features/feature.h"
 #include "app/features/history/core/history_sync_access.h"
 #include "app/features/passwords/password_sync_source.h"
+#include "app/features/readinglist/core/reading_list_sync_access.h"
 #include "app/features/session/core/session_sync_access.h"
 #include "app/features/sync/collection_adapter.h"
 #include "app/features/sync/collections/core/bookmarks_sync.h"
 #include "app/features/sync/collections/core/history_sync.h"
 #include "app/features/sync/collections/core/passwords_sync.h"
 #include "app/features/sync/collections/core/profiles_sync.h"
+#include "app/features/sync/collections/core/readinglist_sync.h"
 #include "app/features/sync/collections/core/send_tab_sync.h"
 #include "app/features/sync/collections/core/settings_sync.h"
 #include "app/features/sync/collections/core/sync_meta_store.h"
@@ -133,6 +135,8 @@ std::vector<std::unique_ptr<CollectionAdapter>> CreateProfileAdapters(FeatureHos
   out.push_back(CreatePasswordsAdapter([profile_dir] { return passwords::FindPasswordSyncSource(profile_dir); }, env));
   out.push_back(CreateTabsAdapter([data_dir] { return session::FindSessionSyncAccess(data_dir); }, meta, &DeviceName,
                                   profile_dir, env));
+  out.push_back(
+      CreateReadingListAdapter([data_dir] { return readinglist::FindReadingListSyncAccess(data_dir); }, env));
   return out;
 }
 

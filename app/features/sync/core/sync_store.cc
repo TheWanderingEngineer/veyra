@@ -1,5 +1,7 @@
 #include "app/features/sync/core/sync_store.h"
 
+#include <algorithm>
+
 #include "app/features/sync/core/protocol_crypto.h"
 
 namespace veyra::sync {
@@ -35,6 +37,33 @@ std::string JoinTypes(const std::vector<std::string>& types) {
     s += t;
   }
   return s;
+}
+
+// Types added after 0.2.7 (default on): a saved list that does not name one was written before it existed, so it
+// gets the type; a type switched off is saved as "-<type>" to tell the two apart.
+constexpr const char* kLaterTypes[] = {"readinglist"};
+
+std::vector<std::string> SplitTypes(const std::string& s);
+
+std::vector<std::string> LoadTypes(const std::string& s) {
+  const std::vector<std::string> saved = SplitTypes(s);
+  std::vector<std::string> out;
+  for (const auto& t : saved) {
+    if (!t.empty() && t[0] != '-') out.push_back(t);
+  }
+  for (const char* t : kLaterTypes) {
+    const bool on = std::find(saved.begin(), saved.end(), t) != saved.end();
+    const bool off = std::find(saved.begin(), saved.end(), std::string("-") + t) != saved.end();
+    if (!on && !off) out.push_back(t);
+  }
+  return out;
+}
+
+std::string SaveTypes(std::vector<std::string> types) {
+  for (const char* t : kLaterTypes) {
+    if (std::find(types.begin(), types.end(), t) == types.end()) types.push_back(std::string("-") + t);
+  }
+  return JoinTypes(types);
 }
 
 std::vector<std::string> SplitTypes(const std::string& s) {
@@ -115,7 +144,7 @@ void SyncStore::Load(std::function<void(StoreSnapshot)> done) {
       while (st->Step()) {
         ProfileSyncSettings& p = s.profiles[st->ColumnText(0)];
         p.enabled = st->ColumnInt64(1) != 0;
-        p.types = SplitTypes(st->ColumnText(2));
+        p.types = LoadTypes(st->ColumnText(2));
       }
     }
     if (auto st = db.Prepare(
@@ -214,7 +243,7 @@ void SyncStore::DeleteOutbox(const std::string& collection, const std::string& r
 }
 
 void SyncStore::SaveProfile(const std::string& profile_dir, const ProfileSyncSettings& s) {
-  const std::string types = JoinTypes(s.types);
+  const std::string types = SaveTypes(s.types);
   const int enabled = s.enabled ? 1 : 0;
   worker_->Post([profile_dir, enabled, types](db::Database& db) {
     if (auto st = db.Prepare(

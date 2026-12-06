@@ -262,6 +262,21 @@ void VeyraWindow::OnBeforeContextMenu(CefRefPtr<CefBrowser> browser,
       menu_feature_run_ = pm.run;
     });
   }
+  // Plain feature items (RL-001 "Add page to reading list"); never for private windows.
+  menu_feature_items_.clear();
+  if (tab && !is_private_) {
+    const TabInfo info = MakeTabInfo(*tab);
+    std::vector<PageMenuItem> items;
+    Features().ForEach([&](Feature& f) {
+      f.PageContextItems(info, input.has_link && input.link_openable ? link : std::string(), &items);
+    });
+    for (PageMenuItem& item : items) {
+      if (item.label.empty() || !item.run) continue;
+      if (menu_feature_items_.size() > static_cast<size_t>(page_basics::kCmdFeatureItemLast - page_basics::kCmdFeatureItemFirst)) break;
+      input.feature_items.push_back(item.label);
+      menu_feature_items_.push_back(std::move(item.run));
+    }
+  }
   if (tab) {
     auto it = dialog_guards_.find(tab->id);
     if (it != dialog_guards_.end()) {
@@ -299,6 +314,7 @@ void VeyraWindow::OnBeforeContextMenu(CefRefPtr<CefBrowser> browser,
     alloy.dialogs_blocked = input.dialogs_blocked;
     alloy.feature_menu_label = input.feature_menu_label;
     alloy.feature_menu_items = input.feature_menu_items;
+    alloy.feature_items = input.feature_items;
     std::vector<alloy_menu::Item> items;
     if (alloy_menu::Build(alloy, &items)) {
       model->Clear();
@@ -490,6 +506,11 @@ bool VeyraWindow::OnContextMenuCommand(CefRefPtr<CefBrowser> browser,
       if (const int64_t profile_id =
               page_basics::ProfileForCommand(command_id, menu_profiles_)) {
         OpenUrlInProfile(params->GetLinkUrl().ToString(), profile_id);
+      } else if (const int i = page_basics::FeatureItemIndex(command_id);
+                 i >= 0 && static_cast<size_t>(i) < menu_feature_items_.size()) {
+        // After the menu closed.
+        CefPostTask(TID_UI, base::BindOnce([](std::function<void()> run) { run(); },
+                                           menu_feature_items_[static_cast<size_t>(i)]));
       } else if (const int k = page_basics::FeatureMenuIndex(command_id);
                  k >= 0 && menu_feature_run_) {
         // After the menu closed.

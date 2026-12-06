@@ -85,7 +85,15 @@ constexpr char kNewTabCsp[] =
     "img-src 'self' data: veyra://livebg; media-src veyra://livebg; connect-src 'none'; "
     "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
 
+// The reader view (PG-006): the article's images from the web (https only); nothing else remote, no scripts but
+// Veyra's own. Must match the <meta> CSP of ui/vite.config.ts.
+constexpr char kReaderCsp[] =
+    "default-src 'self'; script-src 'self'; style-src 'self'; "
+    "img-src 'self' data: https:; connect-src 'none'; "
+    "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
+
 const char* CspFor(const std::string& host) {
+  if (host == "reader") return kReaderCsp;
   if (host == "vault") return kVaultPageCsp;
   if (host == "newtab") return kNewTabCsp;
   if (host == kUiHost) return kSidebarCsp;

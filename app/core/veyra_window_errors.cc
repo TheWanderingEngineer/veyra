@@ -90,6 +90,9 @@ void VeyraWindow::OnLoadEnd(CefRefPtr<CefBrowser> browser,
   if (tab->restore_scroll) RestoreScrollAfterWake(tab, frame);  // MEM-001.
   if (!tab->error_page_allowed.empty() && tab->error_frame) {
     ReplaceWithErrorPage(tab->id, tab->error_seq);
+  } else if (tab->error_page_allowed.empty()) {
+    const TabInfo info = MakeTabInfo(*tab);  // RL-001 / PG-006 reader check.
+    Features().ForEach([&](Feature& f) { f.OnTabLoaded(info, frame, httpStatusCode); });
   }
 }
 

@@ -7,7 +7,7 @@
 // "Close other tabs / tabs below / duplicate tabs" there. Entries that would do nothing are disabled, not hidden,
 // so the menu keeps its shape. "Reset name" (TAB-014) is there only for a renamed tab, like "Remove from group".
 // "Send to device…" (SYNC-012) is there only while the sync account has another device (|canSend|), after "Copy
-// link"; disabled for pages that are not http(s).
+// link"; disabled for pages that are not http(s). "Add to reading list" (RL-001) follows it outside private windows.
 
 /** The group menu's "Delete group" (GRP-005) asks first when it would close more than this many tabs. */
 export const DELETE_ASK_ABOVE = 3;
@@ -34,6 +34,7 @@ export type TabAction =
   | 'favorite'
   | 'copyLink'
   | 'sendToDevice'
+  | 'readingList'
   | 'close'
   | 'closeOthers'
   | 'closeBelow'
@@ -90,6 +91,8 @@ export function tabMenu(
   otherGroups: number,
   favorite: FavoriteState | null,
   canSend = false,
+  /** RL-001: "Add to reading list" after "Copy link" (not in private windows). */
+  canSaveToList = false,
 ): (TabMenuEntry | null)[] {
   const single = tabs.length < 2;
   const isFavorite = !!favorite?.ids.length;
@@ -110,6 +113,7 @@ export function tabMenu(
     copy: { action: 'copyLink', label: 'Copy link', disabled: !t.url },
     send: { action: 'sendToDevice', label: 'Send to device…', disabled: !/^https?:\/\//i.test(t.url) },
     close: { action: 'close', label: 'Close' },
+    readingList: { action: 'readingList', label: 'Add to reading list', disabled: !/^https?:\/\//i.test(t.url) },
   } satisfies Record<string, TabMenuEntry>;
   // TAB-014: after "Rename tab…", only while the tab has a name.
   const named: TabMenuEntry[] = [common.rename, ...(t.renamed ? [{ action: 'resetName', label: 'Reset name' } as const] : [])];
@@ -128,6 +132,7 @@ export function tabMenu(
       fav,
       common.copy,
       ...(canSend ? [common.send] : []),
+      ...(canSaveToList ? [common.readingList] : []),
       null,
       common.close,
     ];
@@ -155,6 +160,7 @@ export function tabMenu(
     fav,
     common.copy,
     ...(canSend ? [common.send] : []),
+    ...(canSaveToList ? [common.readingList] : []),
     null,
     common.close,
     // The bulk closes never close pinned tabs (PIN-001).
