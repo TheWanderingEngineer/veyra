@@ -34,7 +34,7 @@ $rules = Join-Path $PSScriptRoot 'fixtures\rules.txt'
 $root = New-VeyraTempDir -Prefix 'shields'
 $launch = Start-VeyraIsolated -ExePath $exe -ProfileRoot $root -ExtraArgs @(
   "--veyra-test-remote-debugging-port=$cdpPort", "--veyra-test-shields-rules=$rules", '--veyra-shields-no-update',
-  '--host-resolver-rules=MAP *.shields.test 127.0.0.1', '--disable-backgrounding-occluded-windows')
+  '--host-resolver-rules=MAP *.test 127.0.0.1', '--disable-backgrounding-occluded-windows')
 $code = 1
 try {
   Assert-VeyraProfileIsolated -Launch $launch -ProfileRoot $root
@@ -46,6 +46,12 @@ try {
   $code = $LASTEXITCODE
 } finally {
   [void](Stop-VeyraIsolated -Launch $launch)
+  # Keep the browser log with the screenshots (SHIELDSTEST lines help when a check fails).
+  $log = Join-Path $root 'veyra_debug.log'
+  if ($ShotsDir -and (Test-Path $log)) {
+    New-Item -ItemType Directory -Force $ShotsDir | Out-Null
+    Copy-Item $log (Join-Path $ShotsDir 'veyra_debug.log') -Force
+  }
   [void](Remove-VeyraTempDir $root)
 }
 exit $code

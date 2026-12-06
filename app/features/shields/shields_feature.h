@@ -96,7 +96,7 @@ class ShieldsFeature : public Feature {
   void PushPayloadIfStale(CefRefPtr<CefFrame> frame, double renderer_gen);
   void SendToAgent(CefRefPtr<CefFrame> frame, const std::string& json);
   void OnAgentHello(const TabInfo& info, CefRefPtr<CefFrame> frame, bool off,
-                    double payload_gen, double policy_gen);
+                    double payload_gen, double policy_gen, const std::string& custom_hash);
   void OnAgentIds(const TabInfo& info, CefRefPtr<CefFrame> frame,
                   CefRefPtr<CefDictionaryValue> m);
   void OnPick(const TabInfo& info, CefRefPtr<CefFrame> frame, CefRefPtr<CefDictionaryValue> m);

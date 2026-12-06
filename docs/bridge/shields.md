@@ -128,9 +128,15 @@ See ADR-0005 and `app/features/shields/shields_feature.h` for the full descripti
   (`app/services/shields/rust/js/`, no uBO/AdGuard code). The lists' scriptlet rules travel to each renderer
   with the tab (CEF `extra_info`, zstd) and run when a frame's JavaScript context is created: in the page's main
   world, in every frame, before any page script. Trusted scriptlets (`trusted-*`) only from the uBlock Origin
-  lists, never from custom rules. A renderer that started with older data is updated by process messages; a
-  frame that ran with the wrong on/off decision, or a main frame that had no scriptlet data at all, is loaded
-  once more (at most once per URL per 30 s).
+  lists, never from custom rules. The agent's first message ("hello") carries the generations of the policy and
+  the scriptlet data the frame ran with, and a hash of the custom `+js` rules. A renderer that started with older
+  data is updated by process messages (a renderer never goes back to an older policy, even when CEF hands it the
+  tab's original `extra_info` again for a later document); a frame that ran with the wrong on/off decision, or a
+  main frame that missed list or custom scriptlets naming its host, is loaded once more (at most once per URL per
+  30 s).
+- **Custom rules:** `shields.customRules` holds uBO/ABP lines of the user's own (≤ 128 KB): network, cosmetic,
+  procedural and untrusted `+js` rules. `@@` exceptions beat the lists' rules (their own small engine, checked
+  before the lists).
 - **Cosmetic filtering (v2):** a content agent in every frame applies hide selectors (one constructed
   stylesheet), procedural filters (`:has-text`, `:upward`, `:xpath`, `:matches-css`, `:matches-attr`,
   `:matches-path`, `:min-text-length`, `:has`) and actions (`:style`, `:remove`, `:remove-attr`,

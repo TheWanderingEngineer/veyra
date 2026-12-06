@@ -1,12 +1,12 @@
-! Extra standard-engine rules for tests/shields/shields_e2e.ps1 (--veyra-test-shields-rules).
+! Extra standard-engine rules for tests/shields/shields_v2_e2e.ps1 (--veyra-test-shields-rules).
 ! Network
-||ads.shields.test^
+||ads.adnet.test^
 ||news.shields.test^$removeparam=veyra_ref
 ! Scriptlet (runs before the page's own scripts)
 news.shields.test##+js(set-constant, veyraListFlag, true)
 news.shields.test##+js(abort-on-property-read, veyraAdLoader)
 ! Site cosmetic
-news.shields.test##.static-ad
+news.shields.test##.veyra-site-ad
 ! Procedural
 news.shields.test##div.card:has-text(Sponsored)
 news.shields.test##.inner-ad:upward(.wrap)

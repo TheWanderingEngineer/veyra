@@ -20,13 +20,13 @@
   body { font: 16px system-ui, sans-serif; margin: 24px; }
   div, section, p { margin: 6px 0; padding: 6px; }
   .label-row { text-transform: uppercase; }
-  .promo-box { border: 2px dashed #c33; padding: 18px; }
-  .promo-inner { display: inline-block; padding: 12px 24px; background: #fee; }
+  .veyra-box { border: 2px dashed #c33; padding: 18px; }
+  .veyra-inner { display: inline-block; padding: 12px 24px; background: #fee; }
 </style>
 </head>
 <body>
 <h1>Shields fixture</h1>
-<div class="static-ad" id="static">static ad</div>
+<div class="veyra-site-ad" id="static">static ad</div>
 <div class="card" id="sponsored">Sponsored: buy things</div>
 <div class="card" id="news">Real news story</div>
 <div class="wrap" id="wrap"><span class="inner-ad">inner ad</span></div>
@@ -35,21 +35,21 @@
 <div class="label-row" id="label">label</div>
 <div class="generic-banner-xyz" id="generic">generic banner</div>
 <div id="generic-id-xyz">generic id</div>
-<section class="ads-section" id="ads-section">
-  <div class="promo-box" id="promo"><span class="promo-inner" id="promo-inner">Buy now</span></div>
+<section class="veyra-section" id="veyra-section">
+  <div class="veyra-box" id="promo"><span class="veyra-inner" id="veyra-inner">Buy now</span></div>
 </section>
 <p id="after">after</p>
 <img id="adimg" alt="">
 <div id="dynamic"></div>
 <script>
-  document.getElementById('adimg').src = 'http://ads.shields.test:' + location.port + '/ad.png';
+  document.getElementById('adimg').src = 'http://ads.adnet.test:' + location.port + '/ad.png';
   // Added later: the mutation observer must handle them.
   setTimeout(() => {
     const d = document.getElementById('dynamic');
     d.insertAdjacentHTML('beforeend',
       '<div class="card" id="sponsored-late">Sponsored later</div>' +
       '<div class="generic-banner-xyz" id="generic-late">late generic</div>' +
-      '<div class="static-ad" id="static-late">late static</div>');
+      '<div class="veyra-site-ad" id="static-late">late static</div>');
     window.dynamicAdded = true;
   }, 400);
   // A heavy page for the mutation timing: 30 batches of 200 nodes.

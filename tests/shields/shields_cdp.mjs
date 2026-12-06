@@ -1,6 +1,6 @@
 // Drives Shields v2 over the test-only CDP port (TST-003) for tests/shields/shields_v2_e2e.ps1.
 //   node shields_cdp.mjs <cdpPort> <fixturePort> <shotsDir|"">
-// Serves tests/shields/fixtures/ on 127.0.0.1:<fixturePort> (the browser maps *.shields.test there with
+// Serves tests/shields/fixtures/ on 127.0.0.1:<fixturePort> (the browser maps *.test there with
 // --host-resolver-rules) and checks, in a real tab: scriptlets (from a list and from custom rules) before the
 // page's own scripts, procedural filters, generic class/id hiding (also for nodes added later), network blocking,
 // $removeparam, the element picker (hover, click, wider/narrower, preview, hide, Esc, isolation from the page),
@@ -140,7 +140,7 @@ const startTab = await side.q('shields.get');
 info(`tab ${startTab.tabId} host ${startTab.host} blocked ${startTab.blocked}`);
 check(await news.js('window.flagAtStart === true'), 'list scriptlet (set-constant) ran before the page scripts');
 check(await news.js('window.loaderThrew === true'), 'list scriptlet (abort-on-property-read) ran before the page scripts');
-check((await visible(news, 'static')) === false, 'site hide rule (##.static-ad)');
+check((await visible(news, 'static')) === false, 'site hide rule (##.veyra-site-ad)');
 check((await visible(news, 'news')) === true, 'unrelated content stays visible');
 check((await visible(news, 'sponsored')) === false, 'procedural :has-text');
 check((await visible(news, 'wrap')) === false, 'procedural :upward');
@@ -159,7 +159,7 @@ check(
   '$removeparam: the server never saw the parameter',
   JSON.stringify(requests.filter((r) => r.host.startsWith('news.'))),
 );
-check(!requests.some((r) => r.host.startsWith('ads.')), 'network rule blocked ads.shields.test');
+check(!requests.some((r) => r.host.startsWith('ads.')), 'network rule blocked ads.adnet.test (third party)');
 check((await side.q('shields.get')).blocked >= 1, 'the blocked counter counts it');
 check(news.exceptions.length === 0, 'no page script errors', news.exceptions.join(' | '));
 await shot(news, '01-fixture-filtered');
@@ -170,8 +170,14 @@ await sleep(600);
 check((await visible(other, 'static')) === true, 'site rule does not apply on another site');
 check((await visible(other, 'generic')) === true, 'generic rule excepted on other.shields.test (#@#)');
 check(await other.js('window.flagAtStart === undefined'), 'site scriptlet does not run on another site');
+const otherTab = await side.q('shields.get');
 other.close();
-await side.q('tabs.close', {}).catch(() => {});
+await side.q('tabs.close', { id: otherTab.tabId }).catch(() => {});
+/** Brings the fixture tab to the front (keyboard input goes to the focused tab only). */
+const front = async () => {
+  await side.q('tabs.activate', { id: startTab.tabId });
+  await until(() => news.js('document.hasFocus()'), 3000);
+};
 
 // ---------------------------------------------------------------- 2. custom rules (settings bridge)
 const settings = await openTab('veyra://settings/#shields');
@@ -192,7 +198,7 @@ await shot(settings, '02-custom-rules-editor');
 await settings.js(`(() => { const b = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Discard changes'); b && b.click(); })()`);
 
 // The fixture tab again: custom scriptlet and custom hide rule after a reload.
-await side.q('tabs.activate', { tabId: startTab.tabId }).catch(() => {});
+await front();
 await news.send('Page.reload', { ignoreCache: true });
 await sleep(500);
 await until(() => news.js('document.readyState === "complete"'), 10000);
@@ -208,11 +214,12 @@ await until(() => news.js('document.readyState === "complete"'), 10000);
 await sleep(500);
 await news.send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 900, deviceScaleFactor: 1, mobile: false }).catch(() => {});
 await news.js(`document.getElementById('promo').scrollIntoView({ block: 'center' })`);
-const box = await news.js(`(() => { const b = document.getElementById('promo-inner').getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
+const box = await news.js(`(() => { const b = document.getElementById('veyra-inner').getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
 const before = await news.js('JSON.stringify(window.pageEvents)');
 
 // 3a. Esc cancels.
-let r = await side.q('shields.startPicker', { tabId: startTab.tabId });
+await front();
+let r =await side.q('shields.startPicker', { tabId: startTab.tabId });
 check(await until(() => news.js(`!!document.querySelector('veyra-picker')`), 3000), 'the picker opens (shields.startPicker)');
 await news.key('Escape', 'Escape', 27);
 check(await until(() => news.js(`!document.querySelector('veyra-picker')`), 2000), 'Esc closes the picker');
@@ -226,19 +233,19 @@ await shot(news, '03-picker-hover');
 await news.mouse('mousePressed', box.x, box.y);
 await news.mouse('mouseReleased', box.x, box.y);
 await sleep(150);
-check((await visible(news, 'promo-inner')) === true, 'selecting does not hide yet');
+check((await visible(news, 'veyra-inner')) === true, 'selecting does not hide yet');
 // Focus: textarea -> close (x) -> Wider -> Narrower -> Preview -> Cancel -> Hide.
 await news.key('Tab', 'Tab', 9);
 await news.key('Tab', 'Tab', 9); // Wider
-await news.key('Enter', 'Enter', 13); // Wider: the .promo-box
-await news.key('Enter', 'Enter', 13); // Wider again: section.ads-section
+await news.key('Enter', 'Enter', 13); // Wider: the .veyra-box
+await news.key('Enter', 'Enter', 13); // Wider again: section.veyra-section
 await news.key('Tab', 'Tab', 9); // Narrower
-await news.key('Enter', 'Enter', 13); // back to .promo-box
+await news.key('Enter', 'Enter', 13); // back to .veyra-box
 await news.key('Tab', 'Tab', 9); // Preview
 await news.key(' ', 'Space', 32, ' ');
 await sleep(150);
 check((await visible(news, 'promo')) === false, 'Preview hides the selection for now');
-check((await visible(news, 'ads-section')) === true, 'Wider then Narrower selected the box, not its section');
+check((await visible(news, 'veyra-section')) === true, 'Wider then Narrower selected the box, not its section');
 await shot(news, '04-picker-preview');
 await news.key('p', 'KeyP', 80, 'p'); // preview off
 await sleep(100);
@@ -252,7 +259,7 @@ const after = await news.js('JSON.stringify(window.pageEvents)');
 check(after === before, 'the page saw none of the picker\'s mouse and key events', `${before} -> ${after}`);
 rules = await side.q('shields.getRules');
 const picked = rules.pickerRules.find((p) => p.site === 'news.shields.test');
-check(!!picked && picked.selector.includes('promo-box'), 'the site rule was saved', JSON.stringify(rules.pickerRules));
+check(!!picked && (picked.selector === '#promo' || picked.selector.includes('veyra-box')), 'the site rule was saved', JSON.stringify(rules.pickerRules));
 await shot(news, '05-picker-hidden');
 
 // The rule applies after a reload.
@@ -269,7 +276,7 @@ const listed = await settings.js(`document.body.innerText.includes(${JSON.string
 check(listed, 'Settings > Shields lists the hidden element under its site');
 await settings.js(`document.getElementById('shields-hidden').scrollIntoView()`);
 await shot(settings, '06-hidden-elements');
-await settings.js(`(() => { const b = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Undo'); b.click(); })()`);
+await settings.js(`(() => { const b = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Undo'); if (b) b.click(); })()`);
 check(await until(async () => (await side.q('shields.getRules')).pickerRules.length === 0, 3000), 'Undo removes the rule');
 check(await until(async () => (await visible(news, 'promo')) === true, 3000), 'Undo shows the element again in the open tab');
 

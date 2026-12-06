@@ -4,6 +4,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "app/features/shields/core/site_policy.h"
@@ -12,6 +13,7 @@
 #include "app/services/shields/scriptlet_payload.h"
 #include "app/services/shields/shields_service.h"
 #include "include/base/cef_logging.h"
+#include "veyra_build_config.h"
 
 namespace veyra {
 namespace {
@@ -84,6 +86,11 @@ std::shared_ptr<const Policy> ParsePolicy(CefRefPtr<CefDictionaryValue> d) {
 
 struct Store {
   std::map<int, std::shared_ptr<const Policy>> policies;  // by browser id
+  // The newest policy seen, [0] normal and [1] private tabs. CEF calls
+  // OnBrowserCreated again, with the tab's original extra_info, for later
+  // documents of the tab: an older generation never replaces a newer one.
+  // (A renderer process serves one profile, so one generation counter.)
+  std::shared_ptr<const Policy> latest[2];
   double payload_gen = -1;
   std::string payload;  // zstd (scriptlet_payload.h)
   bool built = false;
@@ -100,6 +107,19 @@ struct Store {
 Store& S() {
   static Store* store = new Store();  // Renderer main thread only.
   return *store;
+}
+
+// Stores |p| for |browser_id|, or the newer policy of the same kind seen before.
+void SetPolicy(int browser_id, std::shared_ptr<const Policy> p) {
+  if (!p) return;
+  Store& s = S();
+  std::shared_ptr<const Policy>& latest = s.latest[p->is_private ? 1 : 0];
+  if (latest && latest->gen > p->gen) {
+    p = latest;
+  } else {
+    latest = p;
+  }
+  s.policies[browser_id] = std::move(p);
 }
 
 int64_t NowMs() {
@@ -195,7 +215,8 @@ void RunScript(CefRefPtr<CefV8Context> context, const std::string& script, const
   CefRefPtr<CefV8Value> v;
   CefRefPtr<CefV8Exception> e;
   if (!context->Eval(wrapped, label, 1, v, e) && e) {
-    VLOG(1) << "shields: scriptlets failed: " << e->GetMessage().ToString();
+    // Each scriptlet call is wrapped in try/catch: only a syntax error gets here.
+    LOG(WARNING) << "shields: " << label << " failed: " << e->GetMessage().ToString();
   }
 }
 
@@ -203,8 +224,9 @@ void RunScript(CefRefPtr<CefV8Context> context, const std::string& script, const
 
 class Agent : public CefV8Handler {
  public:
-  Agent(CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context, double policy_gen)
-      : frame_(frame), context_(context), policy_gen_(policy_gen) {}
+  Agent(CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context, double policy_gen,
+        std::string custom_hash)
+      : frame_(frame), context_(context), policy_gen_(policy_gen), custom_hash_(std::move(custom_hash)) {}
 
   bool Install() {
     const std::string_view js = shields::AgentScript();
@@ -252,6 +274,7 @@ class Agent : public CefV8Handler {
     args->SetString(0, json);
     args->SetDouble(1, S().payload_gen);
     args->SetDouble(2, policy_gen_);
+    args->SetString(3, custom_hash_);
     frame_->SendProcessMessage(PID_BROWSER, m);
     return true;
   }
@@ -289,6 +312,7 @@ class Agent : public CefV8Handler {
   CefRefPtr<CefFrame> frame_;
   CefRefPtr<CefV8Context> context_;
   double policy_gen_;
+  std::string custom_hash_;
   CefRefPtr<CefV8Value> send_;
   CefRefPtr<CefV8Value> api_;
   CefRefPtr<CefV8Value> receive_;
@@ -322,25 +346,28 @@ void InstallScriptletsAndAgent(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame
     m->GetArgumentList()->SetString(0, R"({"t":"hello","off":true})");
     m->GetArgumentList()->SetDouble(1, s.payload_gen);
     m->GetArgumentList()->SetDouble(2, policy.gen);
+    m->GetArgumentList()->SetString(3, ShieldsTextHash(policy.custom_scriptlets));
     frame->SendProcessMessage(PID_BROWSER, m);
     return;
   }
 
   // Scriptlets first: before the agent, before any page script.
+  // One script per engine: each carries its own copy of the helpers it
+  // needs, which must not collide in one scope.
   BuildEngines();
-  std::string script;
-  if (s.standard) script = s.standard->Scriptlets(url);
+  if (s.standard) RunScript(context, s.standard->Scriptlets(url), "veyra://shields-scriptlets");
   if (level == Level::kAggressive) {
     if (const shields::Engine* aggressive = AggressiveEngine()) {
-      const std::string more = aggressive->Scriptlets(url);
-      if (!more.empty()) script += "\n" + more;
+      RunScript(context, aggressive->Scriptlets(url), "veyra://shields-scriptlets-aggressive");
     }
   }
   if (const shields::Engine* custom = CustomEngine(policy.custom_scriptlets)) {
-    const std::string more = custom->Scriptlets(url);
-    if (!more.empty()) script += "\n" + more;
+    RunScript(context, custom->Scriptlets(url), "veyra://shields-scriptlets-custom");
   }
-  RunScript(context, script, "veyra://shields-scriptlets");
+#if VEYRA_TEST_HOOKS
+  LOG(WARNING) << "SHIELDSTEST renderer " << url << " policy gen=" << policy.gen
+               << " custom=" << policy.custom_scriptlets.size() << " payload gen=" << s.payload_gen;
+#endif
 
   const std::string id = frame->GetIdentifier().ToString();
   auto& agents = Agents();
@@ -348,7 +375,7 @@ void InstallScriptletsAndAgent(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame
     old->second->Detach();
     agents.erase(old);
   }
-  CefRefPtr<Agent> agent = new Agent(frame, context, policy.gen);
+  CefRefPtr<Agent> agent = new Agent(frame, context, policy.gen, ShieldsTextHash(policy.custom_scriptlets));
   if (agent->Install()) {
     agents[id] = agent;
   } else {
@@ -368,7 +395,7 @@ void ShieldsBrowserCreated(CefRefPtr<CefBrowser> browser,
                            CefRefPtr<CefDictionaryValue> extra_info) {
   if (!browser || !extra_info) return;
   if (extra_info->GetType(kShieldsPolicyKey) == VTYPE_DICTIONARY) {
-    S().policies[browser->GetIdentifier()] = ParsePolicy(extra_info->GetDictionary(kShieldsPolicyKey));
+    SetPolicy(browser->GetIdentifier(), ParsePolicy(extra_info->GetDictionary(kShieldsPolicyKey)));
   }
   if (extra_info->GetType(kShieldsPayloadKey) == VTYPE_BINARY &&
       extra_info->GetType(kShieldsPayloadGenKey) == VTYPE_DOUBLE) {
@@ -407,7 +434,7 @@ bool HandleShieldsRendererMessage(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFr
   CefRefPtr<CefListValue> args = message->GetArgumentList();
   if (name == kShieldsPolicyMessage) {
     if (browser && args->GetSize() >= 1 && args->GetType(0) == VTYPE_DICTIONARY) {
-      S().policies[browser->GetIdentifier()] = ParsePolicy(args->GetDictionary(0));
+      SetPolicy(browser->GetIdentifier(), ParsePolicy(args->GetDictionary(0)));
     }
     return true;
   }

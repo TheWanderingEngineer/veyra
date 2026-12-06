@@ -13,6 +13,7 @@
 #include "app/features/shields/list_updater.h"
 #include "app/features/shields/shields_renderer.h"
 #include "app/services/shields/engine.h"
+#include "app/services/shields/filter_lists.h"
 #include "include/cef_process_message.h"
 #include "app/services/prefs/prefs.h"
 #include "app/services/shields/shields_service.h"
@@ -437,8 +438,10 @@ bool ShieldsFeature::OnFrameMessage(const TabInfo& info, CefRefPtr<CefFrame> fra
   const std::string t = m->GetString("t").ToString();
   if (CefRefPtr<CefBrowser> browser = frame->GetBrowser()) browsers_[info.browser_id] = browser;
   if (t == "hello") {
+    const std::string custom_hash =
+        args->GetSize() > 3 && args->GetType(3) == VTYPE_STRING ? args->GetString(3).ToString() : "";
     OnAgentHello(info, frame, m->GetType("off") == VTYPE_BOOL && m->GetBool("off"), payload_gen,
-                 policy_gen);
+                 policy_gen, custom_hash);
   } else if (t == "ids") {
     OnAgentIds(info, frame, m);
   } else if (t == "pick") {
@@ -461,7 +464,8 @@ bool ShieldsFeature::OnFrameMessage(const TabInfo& info, CefRefPtr<CefFrame> fra
 }
 
 void ShieldsFeature::OnAgentHello(const TabInfo& info, CefRefPtr<CefFrame> frame, bool off,
-                                  double payload_gen, double policy_gen) {
+                                  double payload_gen, double policy_gen,
+                                  const std::string& custom_hash) {
   const Level level = FrameLevel(info, frame);
   const std::string frame_id = frame->GetIdentifier().ToString();
   auto reload_once = [&](const char* why) {
@@ -507,15 +511,22 @@ void ShieldsFeature::OnAgentHello(const TabInfo& info, CefRefPtr<CefFrame> frame
   // loading when the tab was created, e.g. the first start): load it again
   // so the page's scriptlets run from the start.
   // Only when some scriptlet rule names the host (else nothing was missed).
-  if (payload_gen <= 0 && frame->IsMain()) {
+  CefURLParts parts;
+  const std::string host =
+      CefParseURL(frame->GetURL(), parts) ? CefString(&parts.host).ToString() : std::string();
+  if (payload_gen <= 0 && frame->IsMain() && !host.empty()) {
     const shields::ScriptletPayloadInfo p = ShieldsService::Get().scriptlet_payload();
-    CefURLParts parts;
-    const bool parsed = CefParseURL(frame->GetURL(), parts);
-    if (p.data && !p.data->empty() && parsed &&
-        ShieldsService::Get().HasScriptletsFor(CefString(&parts.host).ToString()) &&
+    if (p.data && !p.data->empty() && ShieldsService::Get().HasScriptletsFor(host) &&
         reload_once("scriptlets")) {
       return;
     }
+  }
+  // The same for the profile's own +js rules (they travel with the policy).
+  if (frame->IsMain() && !host.empty() && !custom_scriptlets_.empty() &&
+      custom_hash != ShieldsTextHash(custom_scriptlets_)) {
+    std::set<std::string, std::less<>> hosts;
+    shields::CollectScriptletHosts(custom_scriptlets_, &hosts);
+    if (shields::ScriptletHostMatch(hosts, host) && reload_once("custom scriptlets")) return;
   }
   const std::string url = frame->GetURL().ToString();
   std::vector<std::string> payloads = ShieldsService::Get().CosmeticJson(url, level);
@@ -734,6 +745,7 @@ void ShieldsFeature::SetCustomRules(const BridgeRequest& request, BridgeCallback
     if (c != '\r') clean.push_back(c);
   }
   host_->Prefs().Set(kCustomRulesKey, clean);
+  host_->Broadcast("shields.rulesChanged", RulesDict());  // Other open settings pages.
   ReplyDictionary(callback, RulesDict());
 }
 

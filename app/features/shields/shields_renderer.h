@@ -31,6 +31,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 #include "include/cef_browser.h"
 #include "include/cef_command_line.h"
@@ -46,8 +47,22 @@ inline constexpr char kShieldsPayloadKey[] = "shields.payload";
 inline constexpr char kShieldsPayloadGenKey[] = "shields.payloadGen";
 
 // renderer <-> browser: [0] JSON string; renderer -> browser also [1] the
-// renderer's payload generation and [2] its policy generation (doubles).
+// renderer's payload generation and [2] its policy generation (doubles) and
+// [3] ShieldsTextHash of the custom scriptlet rules the frame ran with.
 inline constexpr char kShieldsAgentMessage[] = "veyra.shields.agent";
+
+// FNV-1a 64 of |text| as hex (the same in every process and platform).
+inline std::string ShieldsTextHash(std::string_view text) {
+  uint64_t h = 1469598103934665603ull;
+  for (unsigned char c : text) {
+    h ^= c;
+    h *= 1099511628211ull;
+  }
+  static constexpr char kHex[] = "0123456789abcdef";
+  std::string out(16, '0');
+  for (int i = 15; i >= 0; --i, h >>= 4) out[static_cast<size_t>(i)] = kHex[h & 15];
+  return out;
+}
 // browser -> renderer: [0] policy dictionary (same as kShieldsPolicyKey).
 inline constexpr char kShieldsPolicyMessage[] = "veyra.shields.policy";
 // browser -> renderer: [0] generation (double), [1] payload (binary).
