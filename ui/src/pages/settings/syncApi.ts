@@ -40,6 +40,7 @@ export const TYPES = [
   { id: 'tabs', label: 'Open tabs' },
   { id: 'settings', label: 'Settings' },
   { id: 'passwords', label: 'Passwords' },
+  { id: 'sharedgroups', label: 'Mirrored tab groups' },
 ] as const;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);

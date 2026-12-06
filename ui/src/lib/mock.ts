@@ -596,6 +596,27 @@ export function createMockCefQuery(): CefQueryFn {
         }
         return;
       }
+      if (msg.cmd.startsWith('sharedgroups.')) {
+        // Mirrored tab groups (docs/bridge/sharedgroups.md): syncing, up to 10; ?mirror=paused previews sync off.
+        if (isPrivate) return req.onFailure(403, 'not available in private windows');
+        const a = msg.args as Record<string, unknown>;
+        const g = groups.find((x) => x.id === a.id);
+        const syncing = query.get('mirror') !== 'paused';
+        const count = groups.filter((x) => x.mirrored).length;
+        if (msg.cmd === 'sharedgroups.status') return req.onSuccess(JSON.stringify({ available: true, syncing, count, max: 10 }));
+        if (!g) return req.onFailure(404, 'unknown group');
+        if (msg.cmd === 'sharedgroups.mirror') {
+          if (!syncing) return req.onFailure(412, 'sync is off for mirrored tab groups');
+          if (!g.mirrored && count >= 10) return req.onFailure(409, 'too many mirrored groups');
+          g.mirrored = true;
+        } else if (msg.cmd === 'sharedgroups.stop') {
+          delete g.mirrored;
+        } else return req.onFailure(400, `unknown command ${msg.cmd}`);
+        req.onSuccess('{"ok":true}');
+        emit({ event: 'sharedgroups.changed', data: {} });
+        emitState();
+        return;
+      }
       reply = '{"ok":true}';
       const error = handle(msg.cmd, msg.args as Record<string, unknown>);
       if (error) req.onFailure(400, error);

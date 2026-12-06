@@ -112,6 +112,13 @@ TabGroup* TabStripModel::MutableGroup(int group_id) {
   return const_cast<TabGroup*>(FindGroup(group_id));
 }
 
+bool TabStripModel::SetGroupMirrorId(int group_id, const std::string& mirror_id) {
+  TabGroup* group = MutableGroup(group_id);
+  if (!group) return false;
+  group->mirror_id = mirror_id;
+  return true;
+}
+
 std::optional<std::pair<int, int>> TabStripModel::GroupRange(int group_id) const {
   if (group_id == 0) return std::nullopt;
   int first = -1, last = -1;

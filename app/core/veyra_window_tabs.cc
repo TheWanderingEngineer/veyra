@@ -166,6 +166,7 @@ int VeyraWindow::InsertNewTab(const std::string& url,
   tab->url = url;
   tab->title = options.title.empty() ? "New Tab" : options.title;
   tab->custom_title = tabs::SanitizeTabName(options.custom_title);
+  tab->mirror_id = options.mirror_id;
   if (StartsWith(options.favicon, "data:image/png;base64,") &&
       options.favicon.size() <= 8 * 1024) {
     tab->favicon = options.favicon;
@@ -234,6 +235,7 @@ void VeyraWindow::OpenInitialTabs() {
     group.color = tabs::IsValidGroupColor(g.color) ? g.color
                                                    : std::string(tabs::kDefaultGroupColor);
     group.collapsed = g.collapsed;
+    group.mirror_id = is_private_ ? std::string() : g.mirror_id;
     if (strip_.AddGroup(group)) group_ids[g.id] = group.id;
   }
   const int active = std::clamp(initial_active_index_, 0,
@@ -252,6 +254,7 @@ void VeyraWindow::OpenInitialTabs() {
     options.title = t.title;
     options.custom_title = t.custom_title;
     options.favicon = t.favicon;
+    if (!is_private_) options.mirror_id = t.mirror_id;
     const bool internal = t.url.empty() || IsUiUrl(t.url);
     InsertNewTab(internal ? std::string(kNewTabPageUrl) : t.url, options);
   }
@@ -310,6 +313,7 @@ std::vector<TabGroupInfo> VeyraWindow::GroupInfos() const {
     info.title = g.title;
     info.color = g.color;
     info.collapsed = g.collapsed;
+    info.mirror_id = g.mirror_id;
     out.push_back(std::move(info));
   }
   return out;
@@ -763,6 +767,9 @@ bool VeyraWindow::MoveTabsToNewWindow(const std::vector<int>& ids) {
                                    [&](int m) { return wanted.count(m) > 0; });
     tabs::TabGroup copy = *strip_.FindGroup(g);
     copy.id = whole ? g : g_next_group_id++;
+    // Part of a mirrored group: the copy is a normal group (its tabs leave
+    // the mirrored group, app/features/sharedgroups).
+    if (!whole) copy.mirror_id.clear();
     group_map[g] = copy.id;
     groups.push_back(copy);
   }
@@ -779,7 +786,7 @@ bool VeyraWindow::MoveTabsToNewWindow(const std::vector<int>& ids) {
     std::map<int, int> local;
     for (const tabs::TabGroup& g : groups) {
       local[g.id] = static_cast<int>(spec.groups.size()) + 1;
-      spec.groups.push_back(TabGroupInfo{local[g.id], g.title, g.color, g.collapsed});
+      spec.groups.push_back(TabGroupInfo{local[g.id], g.title, g.color, g.collapsed, g.mirror_id});
     }
     for (int id : order) {
       const Tab* tab = FindTabById(id);
@@ -792,6 +799,7 @@ bool VeyraWindow::MoveTabsToNewWindow(const std::vector<int>& ids) {
       t.favicon = tab->favicon;
       t.pinned = e->pinned;
       t.group_id = e->group ? local[group_map[e->group]] : 0;
+      t.mirror_id = tab->mirror_id;
       spec.tabs.push_back(std::move(t));
     }
     CreateRestored(spec, is_private_, profile_->id());
@@ -972,6 +980,7 @@ CefRefPtr<CefListValue> VeyraWindow::GroupsState() const {
     item->SetString("title", g.title);
     item->SetString("color", g.color);
     item->SetBool("collapsed", g.collapsed);
+    if (!g.mirror_id.empty()) item->SetBool("mirrored", true);  // docs/bridge/sharedgroups.md
     list->SetDictionary(i++, item);
   }
   return list;

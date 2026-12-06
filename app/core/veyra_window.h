@@ -521,6 +521,23 @@ class VeyraWindow : public CefWindowDelegate,
   int NewTabInGroup(int group_id);
   bool MoveGroupToNewWindow(int group_id);
 
+  // ---- Mirrored tab groups (app/core/veyra_window_mirror.cc, for the
+  // FeatureHost of app/features/sharedgroups). Nothing here activates a tab
+  // or takes the focus; new tabs are sleeping placeholders (MEM-006).
+  bool SetGroupMirrorId(int group_id, const std::string& mirror_id);
+  bool SetTabMirrorId(int tab_id, const std::string& mirror_id);
+  // A new group at the end of the strip. Returns its id (0: failed).
+  int OpenMirrorGroup(const TabGroupInfo& group, const std::vector<RestoredTab>& tabs);
+  // A placeholder in |group_id| at |index| among its tabs. Returns its id.
+  int OpenMirrorTab(int group_id, int index, const RestoredTab& tab);
+  // Moves a tab of this window to |group_id| (this window) at |index| among
+  // the group's tabs.
+  bool MoveTabIntoGroup(int tab_id, int group_id, int index);
+  // A sleeping tab's placeholder now stands for |tab|. False if it is awake.
+  bool RetargetSleepingTab(int tab_id, const RestoredTab& tab);
+  // Closes a tab; the window's last tab gets a new tab page first.
+  void CloseTabKeepWindow(int tab_id);
+
   // ---- Sleeping tabs (MEM-001..MEM-004, app/core/veyra_window_memory.cc).
   //
   // Puts background tab |id| to sleep: after a page check (audible media,
@@ -817,6 +834,7 @@ class VeyraWindow : public CefWindowDelegate,
     // Part of a batch (initial tabs): no activation, no browser creation;
     // the caller finishes with StartNextTabCreation() / ActivateTab().
     bool batch = false;
+    std::string mirror_id;  // Tab::mirror_id.
   };
 
   struct Tab {
@@ -845,6 +863,8 @@ class VeyraWindow : public CefWindowDelegate,
     // its last values for the features' OnTabClosed).
     bool pinned = false;
     int group = 0;
+    // Mirrored tab groups: the tab's ID in its mirrored group (TabInfo).
+    std::string mirror_id;
     // TAB-004: PNG data URL (or empty) and where it came from.
     std::string favicon;
     std::string favicon_url;

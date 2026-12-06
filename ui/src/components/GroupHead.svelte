@@ -10,8 +10,14 @@
   import Icon from './Icon.svelte';
   import { send, ui } from '../lib/store.svelte';
   import type { TabGroup } from '../lib/types';
+  import { mirrorStatus } from './sharedgroups/mirror.svelte';
+  import { NO_MIRROR, markText } from './sharedgroups/model';
 
   let { group, count, name, focusable }: { group: TabGroup; count: number; name: string; focusable: boolean } = $props();
+
+  // Mirrored on all devices (docs/bridge/sharedgroups.md): a mark after the name, dimmed while sync is off for it.
+  const mirror = $derived(group.mirrored ? mirrorStatus() : NO_MIRROR);
+  const mirrorText = $derived(group.mirrored ? markText(mirror) : '');
 
   let el: HTMLDivElement | undefined = $state();
   let editing = $state(false);
@@ -63,7 +69,7 @@
   aria-level="1"
   aria-selected="false"
   aria-expanded={!group.collapsed}
-  aria-label="{name}, group, {tabsText}"
+  aria-label="{name}, group, {tabsText}{mirrorText ? `, ${mirrorText}` : ''}"
   aria-keyshortcuts="F2"
   tabindex={focusable ? 0 : -1}
   onkeydown={onKeydown}
@@ -82,6 +88,14 @@
     />
   {:else}
     <span class="name" class:unnamed={!group.title}>{group.title || tabsText}</span>
+    {#if group.mirrored}
+      <span class="mirror" class:paused={!mirror.syncing} title={mirrorText} data-mirror={mirror.syncing ? 'on' : 'paused'}>
+        <svg class="icon" width="13" height="13" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M4 9.5h10.5v10H4z" />
+          <path d="M9.5 6.5V4.5H20v10h-2.5" />
+        </svg>
+      </span>
+    {/if}
     {#if audible}<span class="aud" title="Playing sound"><Icon name="volume" size={14} /></span>{/if}
     <!-- An unnamed group shows the count as its name (the rail shows this one). -->
     <span class="count" class:solo={!group.title} aria-hidden="true">{count}</span>
@@ -234,6 +248,17 @@
   .aud {
     display: grid;
     color: var(--text-secondary);
+  }
+  /* Mirrored on all devices: the mark in the group color; paused (sync off for it) in the muted text color. */
+  .mirror {
+    display: grid;
+    flex: none;
+    color: var(--g);
+    transition: opacity var(--motion-standard) var(--ease-standard);
+  }
+  .mirror.paused {
+    color: var(--text-secondary);
+    opacity: 0.7;
   }
   .count {
     display: grid;

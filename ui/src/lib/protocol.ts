@@ -35,7 +35,9 @@ function parseGroups(v: unknown): TabGroup[] {
   const out: TabGroup[] = [];
   for (const g of Array.isArray(v) ? v : []) {
     if (!isObj(g) || !isId(g.id) || g.id <= 0 || typeof g.title !== 'string' || typeof g.color !== 'string') continue;
-    out.push({ id: g.id, title: g.title, color: g.color, collapsed: g.collapsed === true });
+    const group: TabGroup = { id: g.id, title: g.title, color: g.color, collapsed: g.collapsed === true };
+    if (g.mirrored === true) group.mirrored = true;  // docs/bridge/sharedgroups.md
+    out.push(group);
   }
   return out;
 }

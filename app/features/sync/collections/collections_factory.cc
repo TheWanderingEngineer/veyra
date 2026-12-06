@@ -29,6 +29,7 @@
 #include "app/features/sync/collections/core/profiles_sync.h"
 #include "app/features/sync/collections/core/send_tab_sync.h"
 #include "app/features/sync/collections/core/settings_sync.h"
+#include "app/features/sync/collections/core/shared_groups_sync.h"
 #include "app/features/sync/collections/core/sync_meta_store.h"
 #include "app/features/sync/collections/core/tabs_sync.h"
 #include "app/features/sync/sync_service.h"
@@ -133,6 +134,9 @@ std::vector<std::unique_ptr<CollectionAdapter>> CreateProfileAdapters(FeatureHos
   out.push_back(CreatePasswordsAdapter([profile_dir] { return passwords::FindPasswordSyncSource(profile_dir); }, env));
   out.push_back(CreateTabsAdapter([data_dir] { return session::FindSessionSyncAccess(data_dir); }, meta, &DeviceName,
                                   profile_dir, env));
+  // Mirrored tab groups: the model lives in app/features/sharedgroups (registered by data dir).
+  out.push_back(CreateSharedGroupsAdapter([data_dir] { return FindSharedGroupsModel(data_dir); },
+                                          [profile_dir] { return SyncIdForProfileDir(profile_dir); }));
   return out;
 }
 

@@ -679,7 +679,7 @@ All payloads are `PlainRecord` (`records.proto`) with `schema` (per-collection s
 
 Wire names (4): `profiles` and `send_tab` are account-wide; every other type below is per profile and is
 sent as `<type>_<sync id>` (`bookmarks_k7q29xmd`, `history_k7q29xmd`, `history_deletes_k7q29xmd`,
-`tabs_k7q29xmd`, `settings_k7q29xmd`, `passwords_k7q29xmd`). Keys and record IDs are derived from the full
+`tabs_k7q29xmd`, `settings_k7q29xmd`, `passwords_k7q29xmd`, `sharedgroups_k7q29xmd`). Keys and record IDs are derived from the full
 wire name (3.1, 3.3); the passwords collections use the vault key.
 
 | Collection | Natural ID (input of 3.3) | Body | Merge rule |
@@ -692,6 +692,7 @@ wire name (3.1, 3.3); the passwords collections use the vault key.
 | `settings` | setting key (e.g. `appearance.theme`) | `Setting`: key, value as JSON text | per-key LWW by HLC; device-local keys are never uploaded (18.2) |
 | `send_tab` | message ID (16 random bytes, 32 lowercase hex characters) | `SendTab`: target device ID, url, title, sent ms, sender device ID, `message_id = 6` (the natural ID), `sender_profile = 7` (sync ID of the sender's profile, may be empty) | written once with `ttl_seconds = 30 days`; the target opens it and deletes it (SYNC-012) |
 | `passwords` | `entry_id` (16 random bytes as 32 lowercase hex characters) | `PasswordEntry`: `origin`, `username` (both fixed for the life of the entry: editing either = delete the entry + add a new one), `password`, `notes` (per-field `LwwString`), `history` (previous passwords), `entry_id = 6`, `created_ms = 7` | per-field LWW by HLC for password and notes; a replaced password goes to `history`; keys from the vault key (PWD-004) |
+| `sharedgroups` (SYNC-018) | `g` + group ID, or `t` + tab ID (IDs: 16 random bytes as 32 lowercase hex) | `SharedGroupItem` (`PlainRecord.shared_group = 18`): a group (`group_id`, `title`, `color`, `created_ms`) or a tab (`tab_id`, `url`, `title`, `favicon`, `placement` = group ID + fractional position, `created_ms`); tombstones: the ID and `keep_open = 9` | per-field LWW by HLC, `placement` one LWW unit, deletes final; see 13.1 "Mirrored tab groups" |
 
 P1 types (reading list, search engines, Shields exceptions, themes, tab groups, ambient mixes) follow the
 same pattern (per-entry LWW records); they get their own collection names and body messages when built.
@@ -763,6 +764,24 @@ associative and idempotent, checked by `tests/unit/sync_plain_record_test.cc` an
   this device's ID is replaced by its current tabs. Veyra writes its record 3 s after the last tab change (at most
   15 s after the first unsent one) and only when the record would differ (the active tab's `last_active_ms` counts as
   set/unset only).
+- **Mirrored tab groups** (`sharedgroups`, client 0.2.8, `app/features/sync/collections/core/shared_groups_sync.h`).
+  A tab group marked "Mirror on all devices" is open on every device of the account that syncs the profile. Merge
+  (`MergeSharedGroupItem`): `title`, `color`, `url`, `favicon` per-field LWW; `placement` (group + position, same
+  position strings as bookmarks) one LWW unit; `created_ms` the earliest non-zero value; deletes final, and a
+  merged tombstone has `keep_open` if any merged tombstone has it. The **view** is derived from the records only, so
+  every device shows the same: live group records sorted by (`created_ms`, group ID), at most **10** (a later one is
+  ignored; the device that has it open stops mirroring it and keeps it as a normal group with a `keep_open`
+  tombstone); live tab records whose `placement` names a group of the view, sorted by (position, tab ID), at most
+  **100** per group; `url` only `http(s)` up to 2048 bytes; `title` cut to 256 bytes; `favicon` only `""` or a PNG
+  data URL up to 8 KiB (others are ignored). **Concurrent duplicates:** two tabs of one group with the same URL
+  (without fragment) whose URL was never changed since creation (`url.hlc` physical time = `created_ms`), written by
+  different devices within 10 s: the one with the later (`url.hlc`, device, tab ID) is hidden; the device that has it
+  open binds that tab to the kept ID (or closes it) and writes a tombstone for the hidden one. **Closing:** a tab
+  the user closed gets a tombstone (not `keep_open`) 1.5 s later; a window closing or the app quitting writes
+  nothing. A group whose last tab was closed and that is not open on the writing device is deleted. **Stop
+  mirroring** writes tombstones for the group and its tabs with `keep_open` = "keep it on my other devices": with
+  it, receivers keep the tabs as a normal group; without it, they close them (the tab the user is on is never
+  closed: it leaves the group). The collapsed state, custom tab names, pinning and the tab history are not synced.
 - **Send tab.** Only `http(s)` URLs up to 2048 bytes; titles cut to 256 bytes. Only the device named in
   `target_device_id` shows a message (the sender's own and other devices' messages are ignored). Opening or dismissing
   it writes a tombstone (`deleted`, `send_tab` with only `message_id`; no URL, title or devices) with `ttl_seconds` =

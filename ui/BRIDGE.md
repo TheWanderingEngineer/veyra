@@ -204,7 +204,7 @@ resubscribe in v1, so reload the page if the subscription is ever lost.
 | `tabs[].muted` | Optional, default `false` (TAB-005): shows a muted speaker button that unmutes (`tabs.mute`), whether or not the tab plays sound. |
 | `tabs[].sleeping` | Optional, default `false`: a placeholder without a browser: restored and not activated yet (MEM-006; title and favicon from the saved session), or put to sleep (MEM-001, `docs/bridge/memory.md`; title, favicon and URL kept). Shown dimmed; it loads when activated. |
 | `tabs[].favicon` (where it comes from) | The native side downloads the page's icon (`CefDisplayHandler::OnFaviconURLChange` → `CefBrowserHost::DownloadImage`, favicon mode: no cookies, at most 16 DIP, http(s)/data: icon URLs only; `/favicon.ico` for http(s) pages without one) and sends it re-encoded as a PNG data URL of at most 5 KB (32 px when available). |
-| `groups` | Optional, default `[]` (GRP-001): this window's groups in strip order, `{"id": number > 0, "title": string, "color": GroupColor (3.1: a palette id or "#rrggbb"; an unknown id shows grey), "collapsed": boolean}`. A malformed entry is left out (its tabs show ungrouped). A collapsed group shows its header with the tab count; its tabs are hidden. |
+| `groups` | Optional, default `[]` (GRP-001): this window's groups in strip order, `{"id": number > 0, "title": string, "color": GroupColor (3.1: a palette id or "#rrggbb"; an unknown id shows grey), "collapsed": boolean, "mirrored"?: true}` (`mirrored`: a mirrored tab group, SYNC-018, [`docs/bridge/sharedgroups.md`](../docs/bridge/sharedgroups.md)). A malformed entry is left out (its tabs show ungrouped). A collapsed group shows its header with the tab count; its tabs are hidden. |
 | `activeId` | Active tab id, or `null`. An id not present in `tabs` is treated as `null`. The active tab is never inside a collapsed group. |
 | `nav.url` | Text for the address field: the active tab's **visible** URL, including a pending navigation (Chromium `GetVisibleURL`). Send `""` for the new tab page so the placeholder shows. Display formatting such as IDN spoof checks (OMN-008) should happen here on the native side; the UI shows the string as given, emphasizing the host for http(s). |
 | `nav.secure` | `true` when the connection is secure (valid certificate, no mixed content). Shows the lock. For `http:` URLs the UI shows a "Not secure" info icon; for other schemes a neutral info icon. |
@@ -390,3 +390,7 @@ The message router processes queries from one frame in order, so the subscriptio
   `synctabs.setSidebar`, and the section reloads on `synctabs.changed`. The tab menu has "Send to device…" (a device list view)
   while the account has another device; the command palette lists "Send tab to <device>"; the page context menu has
   "Send page to device ›" (native). Private windows: none of it (403).
+- Mirrored tab groups (SYNC-018): [`docs/bridge/sharedgroups.md`](../docs/bridge/sharedgroups.md). `GroupHead.svelte` shows the
+  mirror mark of a `mirrored` group and `TabMenu.svelte` the "Mirror on all devices" / "Stop mirroring…" / "Add to new
+  mirrored group" items; both use the lazy `src/components/sharedgroups/mirror.svelte.ts` (status from
+  `sharedgroups.status`, kept current by `sharedgroups.changed`). Private windows: none of it.

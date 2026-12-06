@@ -19,6 +19,8 @@
   import { field } from './bookmarks/model';
   import { deleteGroupAsks, tabMenu, type FavoriteState, type TabAction } from './tabMenuModel';
   import { parseTargets, type SendTarget } from './synctabs/model';
+  import { mirrorGroup, mirrorStatus, stopMirroring } from './sharedgroups/mirror.svelte';
+  import { canMirror } from './sharedgroups/model';
 
   let {
     kind,
@@ -55,7 +57,7 @@
   let menu: HTMLDivElement | undefined = $state();
   /** "groups": the "Add to group" list; "group": the group menu of |groupId|; "confirm": its "Delete group?";
    *  "rename": a pinned tile's name field (TAB-014; a row edits its name in place). */
-  let view = $state<'tab' | 'groups' | 'group' | 'confirm' | 'rename' | 'devices'>('tab');
+  let view = $state<'tab' | 'groups' | 'group' | 'confirm' | 'rename' | 'devices' | 'stopask'>('tab');
   let groupId = $state(0);
   // The first view; again when TabList points an open menu at another tab or group.
   $effect.pre(() => {
@@ -75,11 +77,11 @@
 
   // The tab or group went away (closed in another way): nothing to act on.
   $effect(() => {
-    const ofGroup = view === 'group' || view === 'confirm';
+    const ofGroup = view === 'group' || view === 'confirm' || view === 'stopask';
     if ((ofGroup ? !group : !tab) && !(view === 'group' && pendingGroup)) onClose(false);
   });
 
-  async function addToNewGroup() {
+  async function addToNewGroup(mirrored = false) {
     pendingGroup = true;
     view = 'group';
     try {
@@ -87,6 +89,7 @@
       if (typeof reply?.id !== 'number') throw new Error('bad reply');
       groupId = reply.id;
       focusName = true;
+      if (mirrored) void mirror(reply.id);
     } catch (err) {
       console.warn('[veyra]', err);
       onClose(false);
@@ -185,7 +188,7 @@
       resetName: () => send('tabs.rename', { id, name: '' }),
       pin: () => send('tabs.pin', { id, pinned: !t.pinned }),
       mute: () => send('tabs.mute', { id, muted: !t.muted }),
-      newGroup: addToNewGroup,
+      newGroup: () => addToNewGroup(),
       addToGroup: () => (view = 'groups'),
       removeFromGroup: () => send('groups.removeTabs', { ids: [id] }),
       moveToNewWindow: () => send('tabs.moveToNewWindow', { ids: [id] }),
@@ -200,16 +203,30 @@
       closeDuplicates: () => send('tabs.closeDuplicates', { id }),
     };
     const others = ui.groups.filter((g) => g.id !== t.group).length;
-    return tabMenu(t, ui.tabs, others, favorite, !!targets).map((e) =>
+    return tabMenu(t, ui.tabs, others, favorite, !!targets).flatMap((e) =>
       e
-        ? {
-            ...e,
-            run: run[e.action],
-            keep: e.action === 'newGroup' || e.action === 'addToGroup' || e.action === 'sendToDevice' || (e.action === 'rename' && (t.pinned || !onRename)),
-            icon: e.action === 'addToGroup' || e.action === 'sendToDevice' ? ('more' as const) : undefined,
-          }
-        : null,
+        ? [
+            {
+              ...e,
+              run: run[e.action],
+              keep: e.action === 'newGroup' || e.action === 'addToGroup' || e.action === 'sendToDevice' || (e.action === 'rename' && (t.pinned || !onRename)),
+              icon: e.action === 'addToGroup' || e.action === 'sendToDevice' ? ('more' as const) : undefined,
+            },
+            // Mirrored tab groups (docs/bridge/sharedgroups.md): right after "Add to new group", while they sync.
+            ...(e.action === 'newGroup' && mirrorOffer
+              ? [{ label: 'Add to new mirrored group', run: () => addToNewGroup(true), keep: true }]
+              : []),
+          ]
+        : [null],
     );
+  }
+
+  // Mirrored tab groups: offered in normal windows while they sync and there is room for one more.
+  const mirror0 = $derived(ui.private ? null : mirrorStatus());
+  const mirrorOffer = $derived(!!mirror0 && mirror0.syncing && canMirror(mirror0));
+  async function mirror(gid: number) {
+    const problem = await mirrorGroup(gid);
+    if (problem) notify(problem, { kind: 'error' });
   }
 
   const groupSize = (g: TabGroup) => ui.tabs.filter((t) => t.group === g.id).length;
@@ -218,14 +235,25 @@
   function groupEntries(g: TabGroup): (Entry | null)[] {
     const all = holdsAll(g);
     const remove = () => send('groups.close', { id: g.id });
+    // A mirrored group: ungrouping stops mirroring first (kept on the other devices), and deleting closes it on
+    // every device, so it always asks.
+    const ungroup = () => {
+      if (g.mirrored) stopMirroring(g.id, false);
+      send('groups.ungroup', { id: g.id });
+    };
     return [
       { label: 'New tab in group', run: () => send('groups.newTab', { id: g.id }) },
       { label: g.collapsed ? 'Expand group' : 'Collapse group', run: () => send('groups.update', { id: g.id, collapsed: !g.collapsed }) },
-      { label: 'Ungroup', run: () => send('groups.ungroup', { id: g.id }) },
+      { label: 'Ungroup', run: ungroup },
       { label: 'Move group to new window', run: () => send('groups.moveToNewWindow', { id: g.id }), disabled: all },
+      ...(g.mirrored
+        ? [{ label: 'Stop mirroring…', run: () => (view = 'stopask'), keep: true }]
+        : mirrorOffer
+          ? [{ label: 'Mirror on all devices', run: () => mirror(g.id) }]
+          : []),
       null,
       // Groups are kept (saved with the session), so this is "Delete": the group and its tabs go (groups.close).
-      deleteGroupAsks(g.id, ui.tabs)
+      g.mirrored || deleteGroupAsks(g.id, ui.tabs)
         ? { label: 'Delete group', run: () => (view = 'confirm'), keep: true, danger: true }
         : { label: 'Delete group', run: remove, danger: true },
     ];
@@ -235,7 +263,20 @@
   function confirmEntries(g: TabGroup): (Entry | null)[] {
     const n = groupSize(g);
     return [
-      { label: `Delete and close ${n} ${n === 1 ? 'tab' : 'tabs'}`, run: () => send('groups.close', { id: g.id }), danger: true },
+      {
+        label: `Delete and close ${n} ${n === 1 ? 'tab' : 'tabs'}${g.mirrored ? ' everywhere' : ''}`,
+        run: () => send('groups.close', { id: g.id }),
+        danger: true,
+      },
+      { label: 'Cancel', run: () => (view = 'group'), keep: true },
+    ];
+  }
+
+  /** "Stop mirroring…": the group stays here as a normal group; on the other devices it is kept or closed. */
+  function stopEntries(g: TabGroup): (Entry | null)[] {
+    return [
+      { label: 'Keep it on other devices', run: () => stopMirroring(g.id, false) },
+      { label: 'Close it on other devices', run: () => stopMirroring(g.id, true), danger: true },
       { label: 'Cancel', run: () => (view = 'group'), keep: true },
     ];
   }
@@ -264,7 +305,9 @@
           ? groupEntries(group)
           : view === 'confirm' && group
             ? confirmEntries(group)
-            : [], // "rename": the field only.
+            : view === 'stopask' && group
+              ? stopEntries(group)
+              : [], // "rename": the field only.
   );
 
   $effect(() => {
@@ -274,7 +317,7 @@
 
   const items = () => [...(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])') ?? [])];
   /** Where a view's focus starts: its first item ("Cancel", the last one, when asking before a delete). */
-  const first = () => (view === 'confirm' ? items().at(-1) : items()[0]);
+  const first = () => (view === 'confirm' || view === 'stopask' ? items().at(-1) : items()[0]);
 
   // VT-002: opened from the icon rail, the panel opens over the page while the menu is open (the browser process,
   // on sidebar.popup) and the tab list lays out again at full width: the menu moves next to its row there.
@@ -353,8 +396,8 @@
         break;
       case 'Escape':
         e.preventDefault();
-        if (view === 'groups' || view === 'confirm' || view === 'devices') {
-          view = view === 'confirm' ? 'group' : 'tab';
+        if (view === 'groups' || view === 'confirm' || view === 'devices' || view === 'stopask') {
+          view = view === 'confirm' || view === 'stopask' ? 'group' : 'tab';
           return;
         }
         onClose(true);
@@ -401,6 +444,8 @@
     ? `Rename tab ${label(tab)}`
     : view === 'confirm'
     ? `Delete group ${group ? groupName(group) : ''}?`
+    : view === 'stopask'
+    ? `Stop mirroring ${group ? groupName(group) : ''}?`
     : view === 'devices' && tab
       ? `Send ${label(tab)} to device`
     : view === 'group'
@@ -408,7 +453,7 @@
       : tab
         ? `Tab ${label(tab)}`
         : 'Tab'}
-  aria-describedby={view === 'confirm' ? 'tab-menu-ask' : undefined}
+  aria-describedby={view === 'confirm' || view === 'stopask' ? 'tab-menu-ask' : undefined}
   onkeydown={onKeydown}
 >
   {#if view === 'rename' && tab}
@@ -418,7 +463,13 @@
   {:else if view === 'confirm' && group}
     {@const n = groupSize(group)}
     <p class="ask" id="tab-menu-ask">
-      Delete “{groupName(group)}” and close its {n} {n === 1 ? 'tab' : 'tabs'}?{holdsAll(group) ? ' This closes the window.' : ''}
+      Delete “{groupName(group)}” and close its {n} {n === 1 ? 'tab' : 'tabs'}{group.mirrored ? ' on all your devices' : ''}?{holdsAll(group)
+        ? ' This closes the window.'
+        : ''}
+    </p>
+  {:else if view === 'stopask' && group}
+    <p class="ask" id="tab-menu-ask">
+      Stop mirroring “{groupName(group)}”? It stays here as a normal group. What about your other devices?
     </p>
   {:else if view === 'group' && group}
     <div class="editor">

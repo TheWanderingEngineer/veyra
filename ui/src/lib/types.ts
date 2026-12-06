@@ -37,6 +37,8 @@ export interface TabGroup {
   /** A GroupColor (palette id or "#rrggbb"); unknown ids show as grey. */
   color: string;
   collapsed: boolean;
+  /** Mirrored on all devices of the sync account (docs/bridge/sharedgroups.md). Absent means false. */
+  mirrored?: boolean;
 }
 
 export interface NavState {

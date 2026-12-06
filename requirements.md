@@ -929,6 +929,7 @@ Device-local settings (never synced): window sizes, download folder path, hardwa
 | **SYNC-013** | P1 | Bandwidth efficiency: batch uploads, compress payloads before encryption (zstd), and pad ciphertext to size buckets. |
 | **SYNC-014** | P1 | Sync respects metered connections (Windows) / Low Data Mode (macOS): defer history bulk sync, keep tabs/bookmarks sync. |
 | **SYNC-015** | P1 | Synced history retention limit separate from local retention (default 90 days synced). |
+| **SYNC-018** | P1 | **Mirrored tab groups**: a tab group can be marked "Mirror on all devices"; its tabs open, close, move and navigate (and the group is renamed / recolored) on every device of the account that syncs the profile, end to end encrypted; all other tabs stay local. Remote changes never take the focus or reload the tab the user is on; remote tabs open asleep. Opt-in per group, per-type switch in Settings → Sync, never in private windows. |
 
 ### 18.4 End-to-End Encryption
 

@@ -76,6 +76,7 @@ set(VEYRA_CORE_SRCS
   core/veyra_window_links.cc
   core/veyra_window_nav.cc
   core/veyra_window_memory.cc
+  core/veyra_window_mirror.cc
   core/veyra_window_page.cc
   core/veyra_window_notices.cc
   core/veyra_window_tabs.cc
