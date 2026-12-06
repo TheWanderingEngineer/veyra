@@ -70,6 +70,9 @@ struct TabGroup {
   std::string title;
   std::string color = std::string(kDefaultGroupColor);
   bool collapsed = false;
+  // Mirrored on all devices (app/features/sharedgroups): its ID in the sync
+  // account, or empty.
+  std::string mirror_id;
 
   bool operator==(const TabGroup&) const = default;
 };
@@ -157,6 +160,9 @@ class TabStripModel {
   // list without the group's own tabs, after the pinned tabs). A position
   // inside another group snaps to that group's nearest edge.
   bool MoveGroup(int group_id, int index);
+  // Mirrored tab groups: sets the group's mirror ID ("" clears it). False if
+  // the group is unknown.
+  bool SetGroupMirrorId(int group_id, const std::string& mirror_id);
 
   // Close selections (TAB-006). Pinned tabs are never included (PIN-001).
   // Every tab except |id|.

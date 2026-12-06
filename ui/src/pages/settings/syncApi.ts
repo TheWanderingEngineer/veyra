@@ -40,6 +40,7 @@ export const TYPES = [
   { id: 'tabs', label: 'Open tabs' },
   { id: 'settings', label: 'Settings' },
   { id: 'passwords', label: 'Passwords' },
+  { id: 'sharedgroups', label: 'Mirrored tab groups' },
   { id: 'readinglist', label: 'Reading list' },
 ] as const;
 

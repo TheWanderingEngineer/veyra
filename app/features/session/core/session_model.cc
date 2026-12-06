@@ -31,7 +31,7 @@ bool SessionModel::TabCreated(const TabState& tab) {
     const int index =
         std::clamp(tab.index, 0, static_cast<int>(w.tabs.size()));
     w.tabs.insert(w.tabs.begin() + index, Tab{tab.tab_id, tab.url, tab.title, tab.pinned,
-                                              tab.group_id, tab.favicon, tab.custom_title});
+                                              tab.group_id, tab.favicon, tab.custom_title, tab.mirror_id});
   }
   if (tab.active || w.active_tab_id == 0) w.active_tab_id = tab.tab_id;
   return true;
@@ -79,6 +79,7 @@ bool SessionModel::TabClosed(const TabState& tab, bool window_closing,
       }
     }
     NormalizeGroups(item.window);
+    ClearMirrorIds(item.window);
     PushClosed(std::move(item));
   }
   return true;
@@ -149,6 +150,7 @@ bool SessionModel::StripChanged(int window_id, const std::vector<TabState>& tabs
     t.group_id = s.pinned ? 0 : s.group_id;
     t.favicon = s.favicon;
     t.custom_title = s.custom_title;
+    t.mirror_id = s.mirror_id;
     if (s.active) active = s.tab_id;
     next.push_back(std::move(t));
   }
@@ -210,6 +212,7 @@ bool SessionModel::WindowClosed(int window_id, bool last_window,
     }
   }
   SavedWindow saved = ToSaved(*it);
+  ClearMirrorIds(saved);  // A reopened window has normal groups (sharedgroups reopens the group elsewhere).
   windows_.erase(it);
   if (HasMeaningfulTab(saved)) {
     ClosedItem item;
@@ -245,6 +248,7 @@ SavedTab SessionModel::ToSavedTab(const Tab& t) {
   out.pinned = t.pinned;
   out.group = t.pinned ? 0 : t.group_id;
   if (IsSavableFavicon(t.favicon)) out.favicon = t.favicon;
+  out.mirror_id = t.mirror_id;
   return out;
 }
 
@@ -259,7 +263,7 @@ SavedWindow SessionModel::ToSaved(const Window& window) {
     out.tabs.push_back(ToSavedTab(t));
   }
   for (const GroupState& g : window.groups) {
-    out.groups.push_back(SavedGroup{g.id, g.title, g.color, g.collapsed});
+    out.groups.push_back(SavedGroup{g.id, g.title, g.color, g.collapsed, g.mirror_id});
   }
   NormalizeGroups(out);
   out.placement = window.placement;

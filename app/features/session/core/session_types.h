@@ -26,6 +26,7 @@ struct TabState {
   int group_id = 0;     // Process-lifetime group id (0: none).
   std::string favicon;  // data:image/png;base64,... or empty.
   std::string custom_title;  // TAB-014: the tab's name, or empty.
+  std::string mirror_id;     // Mirrored tab groups (veyra::TabInfo::mirror_id).
 };
 
 // A tab group as the window code reports it (mirror of veyra::TabGroupInfo).
@@ -34,6 +35,7 @@ struct GroupState {
   std::string title;
   std::string color;
   bool collapsed = false;
+  std::string mirror_id;  // Mirrored tab groups (veyra::TabGroupInfo).
 
   bool operator==(const GroupState&) const = default;
 };
@@ -43,6 +45,10 @@ struct SavedGroup {
   std::string title;
   std::string color;
   bool collapsed = false;
+  // Mirrored on all devices (schema v6, app/features/sharedgroups): kept in
+  // the session snapshot only, never in recently closed (a reopened copy is
+  // a normal group).
+  std::string mirror_id;
 
   bool operator==(const SavedGroup&) const = default;
 };
@@ -56,6 +62,9 @@ struct SavedTab {
   // TAB-014 (schema v5): the name the user gave the tab, or empty. Kept
   // across navigation and restarts; |title| stays the page's own title.
   std::string custom_title;
+  // Mirrored tab groups (schema v6): the tab's ID in its mirrored group;
+  // snapshot only, like SavedGroup::mirror_id.
+  std::string mirror_id;
 
   // What lists show for the tab (recently closed): its name, else |title|.
   const std::string& display_title() const { return custom_title.empty() ? title : custom_title; }
@@ -165,6 +174,9 @@ bool IsKnownGroupColor(std::string_view color);
 // tab order and drops references to unknown groups. Pinned tabs never keep
 // a group.
 void NormalizeGroups(SavedWindow& window);
+// Clears every mirror ID: recently closed items reopen as normal groups and
+// tabs (the mirrored group itself lives on in the sync account).
+void ClearMirrorIds(SavedWindow& window);
 // Keeps a placement only if it is plausible (positive size, coordinates and
 // size within kMaxPlacementExtent, known state); else resets it to unknown.
 SavedPlacement SanitizePlacement(const SavedPlacement& placement);

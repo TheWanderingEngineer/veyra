@@ -154,6 +154,11 @@ void NormalizeGroups(SavedWindow& window) {
   window.groups = std::move(groups);
 }
 
+void ClearMirrorIds(SavedWindow& window) {
+  for (SavedTab& tab : window.tabs) tab.mirror_id.clear();
+  for (SavedGroup& group : window.groups) group.mirror_id.clear();
+}
+
 bool SavedPlacement::valid() const { return width > 0 && height > 0; }
 
 SavedPlacement SanitizePlacement(const SavedPlacement& p) {

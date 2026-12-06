@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <map>
+#include <set>
 #include <utility>
 
 #include "app/features/session/core/session_sync_access.h"
@@ -33,9 +34,14 @@ pb::DeviceTabs BuildDeviceTabs(const session::SessionData& session, const std::s
     if (out.windows.size() >= kMaxSyncedWindows || total >= kMaxSyncedTabs) break;
     pb::TabWindow win;
     std::map<int, bool> used_groups;
+    // Mirrored groups are open on every device already (shared_groups_sync.h): not listed again.
+    std::set<int> mirrored;
+    for (const session::SavedGroup& g : w.groups) {
+      if (!g.mirror_id.empty()) mirrored.insert(g.id);
+    }
     for (size_t i = 0; i < w.tabs.size() && total < kMaxSyncedTabs; ++i) {
       const session::SavedTab& t = w.tabs[i];
-      if (!IsSyncableTabUrl(t.url)) continue;
+      if (!IsSyncableTabUrl(t.url) || (t.group && mirrored.count(t.group))) continue;
       pb::Tab tab;
       tab.url = t.url;
       tab.title = TruncateUtf8(t.title, kMaxSyncedTabTitleBytes);

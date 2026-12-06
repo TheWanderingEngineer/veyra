@@ -41,7 +41,7 @@ std::string JoinTypes(const std::vector<std::string>& types) {
 
 // Types added after 0.2.7 (default on): a saved list that does not name one was written before it existed, so it
 // gets the type; a type switched off is saved as "-<type>" to tell the two apart.
-constexpr const char* kLaterTypes[] = {"readinglist"};
+constexpr const char* kLaterTypes[] = {"sharedgroups", "readinglist"};
 
 std::vector<std::string> SplitTypes(const std::string& s);
 

@@ -226,4 +226,36 @@ pb::PlainRecord MergeProfile(const pb::PlainRecord& a, const pb::PlainRecord& b)
   return out;
 }
 
+// ------------------------------------------------------------------ mirrored tab groups
+
+pb::PlainRecord MergeSharedGroupItem(const pb::PlainRecord& a, const pb::PlainRecord& b) {
+  pb::PlainRecord out = MergedHeader(a, b);
+  const pb::SharedGroupItem empty;
+  const pb::SharedGroupItem& sa = a.shared_group ? *a.shared_group : empty;
+  const pb::SharedGroupItem& sb = b.shared_group ? *b.shared_group : empty;
+  pb::SharedGroupItem& m = out.shared_group.emplace();
+  // The same natural ID has the same IDs; the smaller non-empty one keeps the merge order-free anyway.
+  auto pick = [](const std::string& x, const std::string& y) {
+    if (x.empty()) return y;
+    if (y.empty()) return x;
+    return std::min(x, y);
+  };
+  m.group_id = pick(sa.group_id, sb.group_id);
+  m.tab_id = pick(sa.tab_id, sb.tab_id);
+  if (a.deleted || b.deleted) {
+    out.deleted = true;
+    m.keep_open = (a.deleted && sa.keep_open) || (b.deleted && sb.keep_open);
+    return out;  // Tombstones carry the IDs and keep_open only.
+  }
+  m.title = LwwMerge(sa.title, sb.title);
+  m.color = LwwMerge(sa.color, sb.color);
+  m.url = LwwMerge(sa.url, sb.url);
+  if (const pb::Placement* p = LaterPlacement(sa.placement, sb.placement)) m.placement = *p;
+  m.favicon = LwwMerge(sa.favicon, sb.favicon);
+  m.created_ms = MinNonZero(sa.created_ms, sb.created_ms);
+  const pb::PlainRecord& later = LaterRecord(a, b);
+  m.unknown = later.shared_group ? later.shared_group->unknown : std::string();
+  return out;
+}
+
 }  // namespace veyra::sync

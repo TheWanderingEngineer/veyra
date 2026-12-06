@@ -21,6 +21,7 @@ message PlainRecord {
     SendTab send_tab = 15;
     PasswordEntry password = 16;
     SyncProfile profile = 17;
+    SharedGroupItem shared_group = 18;
     ReadingListItem reading_list = 19;  // collection "readinglist_<sync id>" (client 0.2.8)
   }
 }
@@ -176,6 +177,26 @@ message PasswordEntry {
 message PasswordHistory {
   string password = 1;
   int64 replaced_ms = 2;
+}
+
+// ---- mirrored tab groups (collection "sharedgroups_<sync id>") ----
+
+// One item of a mirrored tab group (SYNC_PROTOCOL §13, §13.1 "Mirrored tab groups"): either the group itself
+// (natural ID "g" + group_id; tab_id empty) or one of its tabs (natural ID "t" + tab_id; group_id empty, the
+// group is placement.parent_guid). Fields are per-field LWW; deletes are final. A tombstone keeps only its ID
+// and keep_open.
+message SharedGroupItem {
+  string group_id = 1;      // 32 lowercase hex (group items only)
+  string tab_id = 2;        // 32 lowercase hex (tab items only)
+  LwwString title = 3;      // group name / the tab's page title (at most 256 bytes)
+  LwwString color = 4;      // group only: a palette id ("blue") or "#rrggbb"
+  LwwString url = 5;        // tab only: http(s), at most 2048 bytes
+  Placement placement = 6;  // tab only: parent_guid = group_id, position = fractional index; order by (position, tab_id)
+  LwwString favicon = 7;    // tab only: "" or a PNG data URL of at most 8 KiB
+  int64 created_ms = 8;     // physical time of the creating write's HLC
+  // Tombstones only: the item left the account but devices keep their local copy (Stop mirroring, "keep it on my
+  // other devices"). Merge: true if any merged tombstone says so.
+  bool keep_open = 9;
 }
 
 // ---- reading list (collection "readinglist_<sync id>", natural ID = item_id; RL-002) ----
