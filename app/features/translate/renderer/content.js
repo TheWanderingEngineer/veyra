@@ -57,11 +57,13 @@ const N = {
   matchMedia: W.matchMedia,
   contains: Node.prototype.contains,
   isConnected: gd(Node.prototype, 'isConnected').get,
-  writeText: W.navigator.clipboard ? Clipboard.prototype.writeText : null,
+  // Optional APIs (secure contexts only, or missing in this build): taken from the objects themselves, never from a
+  // global interface name that may not exist.
+  writeText: W.navigator.clipboard ? Object.getPrototypeOf(W.navigator.clipboard).writeText : null,
   clipboard: W.navigator.clipboard,
   speechSynthesis: W.speechSynthesis,
-  speak: W.speechSynthesis ? SpeechSynthesis.prototype.speak : null,
-  cancelSpeech: W.speechSynthesis ? SpeechSynthesis.prototype.cancel : null,
+  speak: W.speechSynthesis ? Object.getPrototypeOf(W.speechSynthesis).speak : null,
+  cancelSpeech: W.speechSynthesis ? Object.getPrototypeOf(W.speechSynthesis).cancel : null,
   Utterance: W.SpeechSynthesisUtterance,
   CSSStyleSheet: W.CSSStyleSheet,
   replaceSync: CSSStyleSheet.prototype.replaceSync,
@@ -667,7 +669,11 @@ function applySegment(seg, html) {
   if (!first || !R(N.isConnected, first, []) || first.parentNode !== seg.parent) return;
   applying = true;
   try {
-    seg.saved = { nodes: seg.nodes.slice(), kids: [], dir: R(N.getAttribute, seg.parent, ['dir']), lang: R(N.getAttribute, seg.parent, ['lang']) };
+    seg.saved = { nodes: seg.nodes.slice(), kids: [] };
+    // A block's own dir/lang, saved once (it may hold several segments): restored by revertPage.
+    if (!page.attrs.has(seg.parent)) {
+      page.attrs.set(seg.parent, { dir: R(N.getAttribute, seg.parent, ['dir']), lang: R(N.getAttribute, seg.parent, ['lang']) });
+    }
     const used = new Set();
     const tree = trnParse(html);
     // Leading/trailing spaces of the original run stay (they separate it from its neighbours).
@@ -693,6 +699,8 @@ function applySegment(seg, html) {
     }
   } finally {
     applying = false;
+    // Mutation records are delivered later, when |applying| is false again: drop our own now.
+    if (page && page.mo) page.mo.takeRecords();
   }
 }
 
@@ -720,9 +728,6 @@ function revertSegment(seg) {
       for (const n of seg.saved.nodes) R(N.insertBefore, seg.parent, [n, first]);
       for (const n of seg.translated) if (n.parentNode === seg.parent && !seg.saved.nodes.includes(n)) R(N.removeChild, seg.parent, [n]);
     }
-    const restore = (k, v) => (v === null ? R(N.removeAttribute, seg.parent, [k]) : attr(seg.parent, k, v));
-    restore('dir', seg.saved.dir);
-    restore('lang', seg.saved.lang);
     delete seg.parent.__veyraTrn;
   } finally {
     applying = false;
@@ -734,7 +739,7 @@ function revertSegment(seg) {
 
 function startPage(m) {
   if (page) stopPage();
-  page = { job: m.job, from: m.from, to: m.to, rtl: !!m.rtl, segs: new Map(), byParent: new Map(), next: 1, waiting: [],
+  page = { job: m.job, from: m.from, to: m.to, rtl: !!m.rtl, segs: new Map(), byParent: new Map(), attrs: new Map(), next: 1, waiting: [],
     sentBatches: 0, done: 0, total: 0, title: null };
   page.observer = new IntersectionObserver(onIntersect, { rootMargin: '600px 0px 900px 0px' });
   page.mo = new MutationObserver(onMutation);
@@ -896,6 +901,14 @@ function revertPage() {
   const p = page;
   stopPage();
   for (const seg of p.segs.values()) revertSegment(seg);
+  applying = true;
+  for (const [e, a] of p.attrs) {
+    for (const k of ['dir', 'lang']) {
+      if (a[k] === null) R(N.removeAttribute, e, [k]);
+      else attr(e, k, a[k]);
+    }
+  }
+  applying = false;
   if (p.title) {
     applying = true;
     D.title = p.title.original;
@@ -984,9 +997,9 @@ on(W, 'keydown', (e) => {
   if (e.key === 'Escape' && shown) hideBubble();
 }, true);
 on(D, 'selectionchange', () => {
-  if (pointerDown) return;
-  cancel(selTimer);
-  if (!shown) return;
+  // The pending check (selTimer) stays: selectionchange of a double click arrives after pointerup, and the check
+  // reads the selection as it is when it runs.
+  if (pointerDown || !shown) return;
   const sel = R(N.getSelection, W, []);
   if (!sel || R(N.isCollapsed, sel, [])) {
     // Keep the bubble while the user uses it (a click inside does not move the selection).

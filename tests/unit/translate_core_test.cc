@@ -304,6 +304,9 @@ TEST(TranslateAi, OpenAiSegmentsRequest) {
   ASSERT_TRUE(data);
   EXPECT_EQ(data->Find("segments")->array.size(), 2u);
   EXPECT_EQ(AuthHeader(OpenAi("https://x.example/v1"), "k").second, "Bearer k");
+  // A keyless local server gets no Authorization header (not "Bearer ").
+  EXPECT_TRUE(AuthHeader(OpenAi("http://127.0.0.1:1234/v1"), "").first.empty());
+  EXPECT_TRUE(AuthHeader(OpenAi("http://127.0.0.1:1234/v1"), "").second.empty());
   EXPECT_TRUE(BuildSegmentsRequest(OpenAi("https://api.openai.com/v1"), "en", "ar", {"x"}, "").remote);
 }
 
@@ -367,6 +370,19 @@ TEST(TranslateMarkup, MarksAndParsesTheSelection) {
   EXPECT_EQ(PlainText(parts), "to the x  bank !");
   EXPECT_EQ(MarkedText(ParseMarked("no tag here")), "");
   EXPECT_EQ(PlainText(ParseMarked("broken <b")), "broken <b");
+}
+
+TEST(TranslateMarkup, ContextMeaningNarrowsToTheWord) {
+  // Word alignment marked a neighbour too: narrowed to the word's own translation, in the sentence's casing.
+  EXPECT_EQ(ContextMeaning("bread from", "Bread."), "bread");
+  EXPECT_EQ(ContextMeaning("the river bank", "bank"), "bank");
+  // Only whole words; otherwise the marked words stay.
+  EXPECT_EQ(ContextMeaning("breadth", "bread"), "breadth");
+  EXPECT_EQ(ContextMeaning("البنك", "بنك"), "البنك");
+  EXPECT_EQ(ContextMeaning("ضفة", "بنك"), "ضفة");
+  // Nothing marked: the word alone; nothing alone: the marked words.
+  EXPECT_EQ(ContextMeaning("", "bank"), "bank");
+  EXPECT_EQ(ContextMeaning(" shore ", ""), "shore");
 }
 
 TEST(TranslateMarkup, Entities) {

@@ -191,6 +191,8 @@ AiRequest BuildSegmentsRequest(const Config& config, std::string_view from, std:
 
 std::pair<std::string, std::string> AuthHeader(const Config& config, std::string_view key) {
   if (IsAnthropic(config)) return {"x-api-key", std::string(key)};
+  // A local OpenAI-compatible server without a key: no Authorization header at all.
+  if (key.empty()) return {};
   return {"authorization", "Bearer " + std::string(key)};
 }
 

@@ -19,6 +19,7 @@
 // Covers: TRN-001..TRN-011 (see docs/STATUS.md)
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <deque>
 #include <filesystem>
@@ -807,11 +808,15 @@ class TranslateFeature : public Feature, public TranslationModels::Listener {
           CefRefPtr<CefDictionaryValue> d = Bubble(*job, "done");
           std::vector<translate::MarkedPart> parts = translate::ParseMarked(out[0]);
           if (with_context) {
-            std::string meaning = translate::MarkedText(parts);
             const std::string alone = translate::TrimSpace(translate::PlainText(translate::ParseMarked(out[1])));
-            if (meaning.empty()) meaning = alone;
+            const std::string meaning = translate::ContextMeaning(translate::MarkedText(parts), alone);
             std::vector<std::string> alternatives;
-            if (!alone.empty() && alone != meaning) alternatives.push_back(alone);
+            // "Bread" next to "bread" is no alternative.
+            const bool same = alone.size() == meaning.size() &&
+                              std::equal(alone.begin(), alone.end(), meaning.begin(), [](char x, char y) {
+                                return std::tolower(static_cast<unsigned char>(x)) == std::tolower(static_cast<unsigned char>(y));
+                              });
+            if (!alone.empty() && !same) alternatives.push_back(alone);
             d->SetString("word", job->text);
             d->SetString("meaning", meaning);
             d->SetList("alternatives", StringList(alternatives));

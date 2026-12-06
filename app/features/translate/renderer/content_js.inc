@@ -146,11 +146,13 @@ const N = {
   matchMedia: W.matchMedia,
   contains: Node.prototype.contains,
   isConnected: gd(Node.prototype, 'isConnected').get,
-  writeText: W.navigator.clipboard ? Clipboard.prototype.writeText : null,
+  // Optional APIs (secure contexts only, or missing in this build): taken from the objects themselves, never from a
+  // global interface name that may not exist.
+  writeText: W.navigator.clipboard ? Object.getPrototypeOf(W.navigator.clipboard).writeText : null,
   clipboard: W.navigator.clipboard,
   speechSynthesis: W.speechSynthesis,
-  speak: W.speechSynthesis ? SpeechSynthesis.prototype.speak : null,
-  cancelSpeech: W.speechSynthesis ? SpeechSynthesis.prototype.cancel : null,
+  speak: W.speechSynthesis ? Object.getPrototypeOf(W.speechSynthesis).speak : null,
+  cancelSpeech: W.speechSynthesis ? Object.getPrototypeOf(W.speechSynthesis).cancel : null,
   Utterance: W.SpeechSynthesisUtterance,
   CSSStyleSheet: W.CSSStyleSheet,
   replaceSync: CSSStyleSheet.prototype.replaceSync,
@@ -277,10 +279,10 @@ let shown = false;
 
 const CSS = `
 :host{all:initial}
-.card,.fab{position:fixed;z-index:2147483647;box-sizing:border-box;font:13px/1.45 Inter,'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue','Noto Sans Arabic','Geeza Pro','Segoe UI Historic',sans-serif;
-  color:var(--t1);-webkit-font-smoothing:antialiased;letter-spacing:normal;text-align:start}
 )JS",
-R"JS(.card{--bg:#fff;--t1:#14131b;--t2:#5d5c6c;--t3:#7f7e8e;--line:rgb(19 18 26/.09);--hover:rgb(19 18 26/.05);--accent:#4b3fd1;--soft:rgb(75 63 209/.1);--mark:rgb(75 63 209/.14);--warn:#9a5b00;--sk:rgb(19 18 26/.07);
+R"JS(.card,.fab{position:fixed;z-index:2147483647;box-sizing:border-box;font:13px/1.45 Inter,'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue','Noto Sans Arabic','Geeza Pro','Segoe UI Historic',sans-serif;
+  color:var(--t1);-webkit-font-smoothing:antialiased;letter-spacing:normal;text-align:start}
+.card{--bg:#fff;--t1:#14131b;--t2:#5d5c6c;--t3:#7f7e8e;--line:rgb(19 18 26/.09);--hover:rgb(19 18 26/.05);--accent:#4b3fd1;--soft:rgb(75 63 209/.1);--mark:rgb(75 63 209/.14);--warn:#9a5b00;--sk:rgb(19 18 26/.07);
   width:max-content;min-width:220px;max-width:min(380px,calc(100vw - 16px));padding:12px 12px 8px;border-radius:12px;background:var(--bg);
   box-shadow:0 0 0 .5px rgb(19 18 26/.12),0 4px 12px -2px rgb(19 18 26/.08),0 18px 44px -12px rgb(19 18 26/.2);opacity:0;transform:translateY(-3px);
   transition:opacity .14s ease,transform .14s ease}
@@ -573,7 +575,8 @@ function showBubble(m) {
     if (m.state === 'downloading') {
       const bar = el('div', 'bar');
       const fill = el('i');
-      fill.style.width = `${Math.max(2, Math.min(100, Math.round((m.progress || 0) * 100)))}%`;
+)JS",
+R"JS(      fill.style.width = `${Math.max(2, Math.min(100, Math.round((m.progress || 0) * 100)))}%`;
       add(card, add(bar, fill));
     }
   } else {
@@ -582,8 +585,7 @@ function showBubble(m) {
       const src = el('span', 'src', m.word);
       attr(src, 'dir', fromDir);
       attr(src, 'lang', m.from || '');
-)JS",
-R"JS(      add(w, src, el('span', 'arrow', toDir === 'rtl' ? '←' : '→'));
+      add(w, src, el('span', 'arrow', toDir === 'rtl' ? '←' : '→'));
       const mean = el('span', 'mean', m.meaning || '…');
       attr(mean, 'dir', toDir);
       attr(mean, 'lang', m.to || '');
@@ -758,7 +760,11 @@ function applySegment(seg, html) {
   if (!first || !R(N.isConnected, first, []) || first.parentNode !== seg.parent) return;
   applying = true;
   try {
-    seg.saved = { nodes: seg.nodes.slice(), kids: [], dir: R(N.getAttribute, seg.parent, ['dir']), lang: R(N.getAttribute, seg.parent, ['lang']) };
+    seg.saved = { nodes: seg.nodes.slice(), kids: [] };
+    // A block's own dir/lang, saved once (it may hold several segments): restored by revertPage.
+    if (!page.attrs.has(seg.parent)) {
+      page.attrs.set(seg.parent, { dir: R(N.getAttribute, seg.parent, ['dir']), lang: R(N.getAttribute, seg.parent, ['lang']) });
+    }
     const used = new Set();
     const tree = trnParse(html);
     // Leading/trailing spaces of the original run stay (they separate it from its neighbours).
@@ -784,6 +790,8 @@ function applySegment(seg, html) {
     }
   } finally {
     applying = false;
+    // Mutation records are delivered later, when |applying| is false again: drop our own now.
+    if (page && page.mo) page.mo.takeRecords();
   }
 }
 
@@ -811,9 +819,6 @@ function revertSegment(seg) {
       for (const n of seg.saved.nodes) R(N.insertBefore, seg.parent, [n, first]);
       for (const n of seg.translated) if (n.parentNode === seg.parent && !seg.saved.nodes.includes(n)) R(N.removeChild, seg.parent, [n]);
     }
-    const restore = (k, v) => (v === null ? R(N.removeAttribute, seg.parent, [k]) : attr(seg.parent, k, v));
-    restore('dir', seg.saved.dir);
-    restore('lang', seg.saved.lang);
     delete seg.parent.__veyraTrn;
   } finally {
     applying = false;
@@ -825,7 +830,7 @@ function revertSegment(seg) {
 
 function startPage(m) {
   if (page) stopPage();
-  page = { job: m.job, from: m.from, to: m.to, rtl: !!m.rtl, segs: new Map(), byParent: new Map(), next: 1, waiting: [],
+  page = { job: m.job, from: m.from, to: m.to, rtl: !!m.rtl, segs: new Map(), byParent: new Map(), attrs: new Map(), next: 1, waiting: [],
     sentBatches: 0, done: 0, total: 0, title: null };
   page.observer = new IntersectionObserver(onIntersect, { rootMargin: '600px 0px 900px 0px' });
   page.mo = new MutationObserver(onMutation);
@@ -904,7 +909,8 @@ function flush() {
     const seg = page.segs.get(id);
     if (batch.length && (batch.length >= 8 || size + seg.html.length > 3000 || seg.prio !== prio)) sendBatch();
     prio = seg.prio;
-    batch.push(id);
+)JS",
+R"JS(    batch.push(id);
     size += seg.html.length;
   }
   sendBatch();
@@ -923,8 +929,7 @@ function onDone(m) {
   }
   const ids = page[`b${m.batch}`];
   delete page[`b${m.batch}`];
-)JS",
-R"JS(  if (!ids) return;
+  if (!ids) return;
   ids.forEach((id, i) => {
     const seg = page.segs.get(id);
     if (!seg || seg.state !== 'queued') return;
@@ -988,6 +993,14 @@ function revertPage() {
   const p = page;
   stopPage();
   for (const seg of p.segs.values()) revertSegment(seg);
+  applying = true;
+  for (const [e, a] of p.attrs) {
+    for (const k of ['dir', 'lang']) {
+      if (a[k] === null) R(N.removeAttribute, e, [k]);
+      else attr(e, k, a[k]);
+    }
+  }
+  applying = false;
   if (p.title) {
     applying = true;
     D.title = p.title.original;
@@ -1076,9 +1089,9 @@ on(W, 'keydown', (e) => {
   if (e.key === 'Escape' && shown) hideBubble();
 }, true);
 on(D, 'selectionchange', () => {
-  if (pointerDown) return;
-  cancel(selTimer);
-  if (!shown) return;
+  // The pending check (selTimer) stays: selectionchange of a double click arrives after pointerup, and the check
+  // reads the selection as it is when it runs.
+  if (pointerDown || !shown) return;
   const sel = R(N.getSelection, W, []);
   if (!sel || R(N.isCollapsed, sel, [])) {
     // Keep the bubble while the user uses it (a click inside does not move the selection).

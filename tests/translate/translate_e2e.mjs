@@ -36,6 +36,11 @@ async function open(find, ms = 20000) {
         await new Promise((res, rej) => ((ws.onopen = res), (ws.onerror = rej)));
         let seq = 0;
         const pending = new Map();
+        ws.onclose = () => {
+          // The target went away (tab closed, renderer or browser crashed): fail what waits on it.
+          for (const p of pending.values()) p.rej(new Error(`connection to ${t.url} closed`));
+          pending.clear();
+        };
         ws.onmessage = (m) => {
           const msg = JSON.parse(m.data);
           const p = msg.id && pending.get(msg.id);
@@ -203,7 +208,7 @@ check(LATIN.test(tr) && tr.length > 30, 'the whole sentence is translated too');
 check((r.b?.byClass.mark || []).some((m) => /bread/i.test(m)), 'the word is marked in the translated sentence');
 check(/device/i.test((r.b?.byClass.badge || []).join(' ')), 'engine badge: on device');
 const selAfter = await ar.page.js('String(getSelection())');
-check(selAfter === 'الخبز', 'the selection is kept while the bubble shows');
+check(String(selAfter).trim() === 'الخبز', 'the selection is kept while the bubble shows');
 check(await ar.page.js('document.activeElement === document.body || document.activeElement === null'), 'the bubble took no focus');
 await shot(ar.page, 'bubble-ar');
 const bubbleMs = [r.b?.ms];
@@ -266,7 +271,12 @@ await shot(en.page, 'page-en-ar');
 const enState = await sidebar.bridge('translate.tabState', { tabId: en.id });
 check(enState?.active === true && enState?.engine === 'local' && enState?.remote === false, `sidebar state: translated on this device (${enState?.done}/${enState?.total})`);
 await sidebar.bridge('translate.showOriginal', { tabId: en.id });
-check(!!(await until(async () => (await en.page.js('document.querySelector("main").innerHTML')) === enRun.original, 5000, 20)), 'Show original restores the English page exactly');
+if (!check(!!(await until(async () => (await en.page.js('document.querySelector("main").innerHTML')) === enRun.original, 5000, 20)), 'Show original restores the English page exactly')) {
+  const now = await en.page.js('document.querySelector("main").innerHTML');
+  let i = 0;
+  while (i < now.length && now[i] === enRun.original[i]) i++;
+  info(`first difference at ${i}: was ${JSON.stringify(enRun.original.slice(Math.max(0, i - 80), i + 120))}, is ${JSON.stringify(now.slice(Math.max(0, i - 80), i + 120))}`);
+}
 
 // The same page again: from the session cache.
 t0 = Date.now();

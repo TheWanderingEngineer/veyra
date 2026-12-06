@@ -39,6 +39,9 @@ std::vector<MarkedPart> ParseMarked(std::string_view html);
 // The marked text only ("" if the engine dropped the tag), whitespace trimmed, pieces joined with a space.
 std::string MarkedText(const std::vector<MarkedPart>& parts);
 std::string PlainText(const std::vector<MarkedPart>& parts);
+// The selection's meaning in its sentence: the marked words, narrowed to the translation of the selection alone
+// when that appears in them as whole words (word alignment often marks a neighbour too: "bread from" -> "bread").
+std::string ContextMeaning(std::string_view marked, std::string_view alone);
 
 // A word or a short phrase (shown as "word -> meaning" over the sentence) rather than a sentence to translate as
 // a whole: at most 6 words / 64 bytes and no sentence punctuation inside.

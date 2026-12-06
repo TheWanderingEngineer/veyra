@@ -1,6 +1,8 @@
 #include "app/features/translate/core/text_markup.h"
 
+#include <cctype>
 #include <cstdint>
+#include <cstring>
 
 namespace veyra::translate {
 namespace {
@@ -176,6 +178,30 @@ std::string MarkedText(const std::vector<MarkedPart>& parts) {
     out += t;
   }
   return out;
+}
+
+std::string ContextMeaning(std::string_view marked, std::string_view alone) {
+  std::string m = TrimSpace(marked);
+  std::string a = TrimSpace(alone);
+  while (!a.empty() && std::strchr(".,;:!?\"'", a.back()) != nullptr) a.pop_back();
+  a = TrimSpace(a);
+  if (m.empty()) return a;
+  if (a.empty() || a.size() >= m.size()) return m;
+  auto lower = [](unsigned char c) { return c < 0x80 ? static_cast<char>(std::tolower(c)) : static_cast<char>(c); };
+  // Bytes of other scripts count as letters: a match must not start or end inside a word.
+  auto letter = [](unsigned char c) { return c >= 0x80 || std::isalnum(c) != 0; };
+  for (size_t at = 0; at + a.size() <= m.size(); ++at) {
+    bool same = true;
+    for (size_t k = 0; k < a.size() && same; ++k) {
+      same = lower(static_cast<unsigned char>(m[at + k])) == lower(static_cast<unsigned char>(a[k]));
+    }
+    if (!same) continue;
+    const bool start_ok = at == 0 || !letter(static_cast<unsigned char>(m[at - 1]));
+    const size_t end = at + a.size();
+    const bool end_ok = end == m.size() || !letter(static_cast<unsigned char>(m[end]));
+    if (start_ok && end_ok) return m.substr(at, a.size());
+  }
+  return m;
 }
 
 std::string PlainText(const std::vector<MarkedPart>& parts) {

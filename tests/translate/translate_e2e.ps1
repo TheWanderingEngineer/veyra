@@ -63,6 +63,8 @@ try {
   $code = $LASTEXITCODE
   $debug = Join-Path $profileRoot 'veyra_debug.log'
   if (Test-Path $debug) {
+    New-Item -ItemType Directory -Force $OutDir | Out-Null
+    Copy-Item $debug (Join-Path $OutDir 'veyra_debug.log') -Force
     Write-Host "`nEngine timings (veyra_debug.log):"
     Select-String -Path $debug -Pattern 'TRNTIME|TRNENGINE.*(ready|loaded|error)' | ForEach-Object { '  ' + ($_.Line -replace '^.*?(TRN)', '$1') } | Select-Object -First 60
   }

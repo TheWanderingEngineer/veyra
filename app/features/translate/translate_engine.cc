@@ -53,11 +53,14 @@ CefRefPtr<CefResourceHandler> Respond(int status, const std::string& mime, CefRe
   headers.insert({"X-Content-Type-Options", "nosniff"});
   headers.insert({"Cache-Control", "no-store"});
   if (!stream) {
-    static constexpr char kEmpty[] = "";
-    stream = CefStreamReader::CreateForData(const_cast<char*>(kEmpty), 0);
+    // CreateForData refuses an empty buffer (it returns null, and a handler without a stream crashes the IO
+    // thread when the response is read), so answers without content carry a short text.
+    static constexpr char kOk[] = "ok";
+    static constexpr char kNotFound[] = "not found";
+    const char* text = status < 300 ? kOk : kNotFound;
+    stream = CefStreamReader::CreateForData(const_cast<char*>(text), std::strlen(text));
   }
-  return new CefStreamResourceHandler(status, status == 200 ? "OK" : status == 204 ? "No Content" : "Not Found", mime,
-                                      headers, stream);
+  return new CefStreamResourceHandler(status, status == 200 ? "OK" : "Not Found", mime, headers, stream);
 }
 
 // Serves the engine page's files and the verified model files; takes the page's POSTs. IO thread.
@@ -88,7 +91,7 @@ class EngineSchemeFactory : public CefSchemeHandlerFactory {
       CefPostTask(TID_UI, base::BindOnce(
                               [](std::string p, std::string b) { TranslateEngine::Get().OnPagePost(p, b); }, path,
                               std::move(body)));
-      return Respond(204, "text/plain", nullptr);
+      return Respond(200, "text/plain", nullptr);
     }
     // The page and its scripts (copied as they are from ui/public/translate-engine/ into the UI bundle).
     static const char* const kFiles[][2] = {{"/engine.html", "text/html"},

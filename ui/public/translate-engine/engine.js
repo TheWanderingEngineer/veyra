@@ -63,7 +63,8 @@
     if (m.type === 'result' || m.type === 'error') {
       const job = slot.busy;
       slot.busy = null;
-      if (job && job.id === m.id) {
+      // A failed init/load (no id) fails the job that was waiting for it too.
+      if (job && (job.id === m.id || m.fatal)) {
         if (m.type === 'result') finish(job, m.texts, '', m.ms);
         else finish(job, null, m.error || 'translation failed');
       }
