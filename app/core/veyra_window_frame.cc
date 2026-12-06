@@ -310,18 +310,21 @@ bool VeyraWindow::GetTitlebarHeight(CefRefPtr<CefWindow> window,
 }
 
 int VeyraWindow::SidebarLayoutWidth() const {
+  // WIN-007: focus mode leaves a thin edge that peeks the panel on hover.
+  if (focus_mode_ && !sidebar_peek_) return window::kFocusEdgeWidth;
   if (sidebar_collapsed_ && !sidebar_peek_) return window::kRailWidth;
   return sidebar_width_;
 }
 
 int VeyraWindow::TabOverlayPx() const {
-  if (!sidebar_collapsed_ || !sidebar_peek_ || !window_ || !ui_view_ ||
+  if (!(sidebar_collapsed_ || focus_mode_) || !sidebar_peek_ || !window_ || !ui_view_ ||
       !ui_view_->IsVisible()) {
     return 0;
   }
   // Exactly how far the tab area moved right (same rounding as ClientRectPx).
   const float s = DeviceScale();
-  return static_cast<int>(std::lround(sidebar_width_ * s) - std::lround(window::kRailWidth * s));
+  const int base = focus_mode_ ? window::kFocusEdgeWidth : window::kRailWidth;
+  return static_cast<int>(std::lround(sidebar_width_ * s) - std::lround(base * s));
 }
 
 CefSize VeyraWindow::TabWindowSize() const {
@@ -504,7 +507,7 @@ void VeyraWindow::SetSidebarPopupOpen(bool open) {
   // full width over the page, and the rail comes back when they close.
   const int seq = ++popup_seq_;
   if (sidebar_popup_open_) {
-    if (sidebar_collapsed_ && !sidebar_peek_) {
+    if ((sidebar_collapsed_ || focus_mode_) && !sidebar_peek_) {
       SetSidebarPeek(true);
       popup_peek_ = sidebar_peek_;
     }
@@ -602,7 +605,7 @@ void VeyraWindow::SetSidebarCollapsed(bool collapsed) {
 }
 
 void VeyraWindow::SetSidebarPeek(bool peek) {
-  if (!sidebar_collapsed_) peek = false;
+  if (!sidebar_collapsed_ && !focus_mode_) peek = false;
   if (peek) {
     popup_peek_ = false;  // Asked for (hover, address field): stays open.
   } else if (sidebar_peek_ && sidebar_popup_open_) {
@@ -627,6 +630,7 @@ void VeyraWindow::PushLayout() {
   data->SetBool("collapsed", sidebar_collapsed_);
   data->SetBool("peek", sidebar_peek_);
   data->SetBool("expandOnHover", expand_on_hover_);
+  data->SetBool("zen", focus_mode_);  // WIN-007 (veyra_window_tabsplus.cc).
   data->SetInt("width", sidebar_width_);
   // The traffic lights' room (macOS; none in full screen, where they hide).
   data->SetInt("inset", window::SidebarButtonsInset(platform::SystemButtonsInset(),
@@ -668,7 +672,7 @@ bool VeyraWindow::HandleFrameCommand(const std::string& cmd,
       callback->Failure(400, "open (and focus) must be booleans");
       return true;
     }
-    if (open && !sidebar_collapsed_) {
+    if (open && !sidebar_collapsed_ && !focus_mode_) {
       callback->Failure(409, "the tab panel is not collapsed");
       return true;
     }

@@ -28,6 +28,13 @@
   const gtSize = $derived(prefs.get('appearance.groupTitleSize'));
   const gtWeight = $derived(prefs.get('appearance.groupTitleWeight'));
   const stickyNewTab = $derived(prefs.get('appearance.stickyNewTab'));
+  // Tabs pack: hover cards and their pictures (TAB-008), the "Already open" notice (TAB-012).
+  const hoverCards = $derived(prefs.get('tabs.hoverCards'));
+  const hoverThumbs = $derived(prefs.get('tabs.hoverThumbnails'));
+  const dupNotice = $derived(prefs.get('tabs.duplicateNotice'));
+  const packRows = $derived(
+    (hoverCards && show('hover-cards')) || (hoverThumbs && show('hover-thumbnails')) || (dupNotice && show('duplicate-notice')),
+  );
 
   // TAB-015: what a plain click on a link does (Ctrl/Cmd, Shift and middle clicks keep their meaning).
   const linkClick = $derived(prefs.get('tabs.linkClick'));
@@ -83,7 +90,7 @@
   </div>
 {/if}
 
-{#if (stickyNewTab && show('sticky-new-tab')) || (gtSize && show('group-title-size')) || (gtWeight && show('group-title-weight'))}
+{#if (stickyNewTab && show('sticky-new-tab')) || (gtSize && show('group-title-size')) || (gtWeight && show('group-title-weight')) || packRows}
   <h3>Tabs</h3>
   <div class="card">
     {#if stickyNewTab && show('sticky-new-tab')}
@@ -131,6 +138,49 @@
           disabled={!gtWeight.editable}
           labelledby="gtw-label"
           onchange={(v) => prefs.set('appearance.groupTitleWeight', v)}
+        />
+      </div>
+    {/if}
+    <!-- Tabs pack (TAB-008, TAB-012): hover cards, their pictures and the "Already open" notice. -->
+    {#if hoverCards && show('hover-cards')}
+      <div class="row" id="hover-cards">
+        <div class="text">
+          <label class="label" for="hover-cards-switch">Tab previews on hover</label>
+          <span class="hint">Resting the pointer on a tab shows a card with its full title, its site and whether it is asleep or playing sound.</span>
+        </div>
+        <Switch
+          id="hover-cards-switch"
+          checked={hoverCards.value === true}
+          disabled={!hoverCards.editable}
+          onchange={(e) => prefs.set('tabs.hoverCards', e.currentTarget.checked)}
+        />
+      </div>
+    {/if}
+    {#if hoverThumbs && show('hover-thumbnails')}
+      <div class="row" id="hover-thumbnails">
+        <div class="text">
+          <label class="label" for="hover-thumbnails-switch">Page pictures in previews</label>
+          <span class="hint">The card shows a small picture of the page. Pictures stay in memory only and are never saved. Not available on macOS.</span>
+        </div>
+        <Switch
+          id="hover-thumbnails-switch"
+          checked={hoverThumbs.value === true}
+          disabled={!hoverThumbs.editable || hoverCards?.value === false}
+          onchange={(e) => prefs.set('tabs.hoverThumbnails', e.currentTarget.checked)}
+        />
+      </div>
+    {/if}
+    {#if dupNotice && show('duplicate-notice')}
+      <div class="row" id="duplicate-notice">
+        <div class="text">
+          <label class="label" for="duplicate-notice-switch">Tell me when a page is already open</label>
+          <span class="hint">Opening a page that is open in another tab offers to switch to it. Private and normal windows are never compared.</span>
+        </div>
+        <Switch
+          id="duplicate-notice-switch"
+          checked={dupNotice.value === true}
+          disabled={!dupNotice.editable}
+          onchange={(e) => prefs.set('tabs.duplicateNotice', e.currentTarget.checked)}
         />
       </div>
     {/if}
