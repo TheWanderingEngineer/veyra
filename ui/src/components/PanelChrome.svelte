@@ -4,10 +4,12 @@
   // tab panel's resize handle (expanded) or the icon rail's own buttons (collapsed, with styles/rail.css). It also
   // opens a collapsed panel over the page on hover / closes it when the pointer or the focus leaves (lib/panel.ts).
   // It also starts lib/sidebarBasics.ts (sidebar text drops, active tab kept in view) and synctabs/host.ts
-  // (tabs from other devices, tabs sent to this device: SYNC-011, SYNC-012).
+  // (tabs from other devices, tabs sent to this device: SYNC-011, SYNC-012) and readinglist/host.ts (reading list
+  // sheet and the address field's reader buttons: RL-001, PG-006).
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import { startSyncTabs } from './synctabs/host';
+  import { startReadingList } from './readinglist/host';
   import { focusOut, grip, gripKey, hover, startFrameColors } from '../lib/panel';
   import { onFeatureEvent, send, ui } from '../lib/store.svelte';
   import { startSidebarBasics } from '../lib/sidebarBasics';
@@ -48,9 +50,11 @@
     // Text drops onto the sidebar (DND-001) and the active tab kept in view (TAB-007).
     const stopBasics = startSidebarBasics(aside);
     const stopSyncTabs = startSyncTabs(aside);
+    const stopReadingList = startReadingList(aside);
     return () => {
       stopBasics();
       stopSyncTabs();
+      stopReadingList();
       aside.removeEventListener('pointerenter', enter);
       aside.removeEventListener('pointerleave', leave);
       aside.removeEventListener('focusout', out);

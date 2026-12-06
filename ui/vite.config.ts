@@ -27,6 +27,8 @@ export function cspFor(page: string): string {
   if (page === 'index') return CSP.replace("img-src 'self' data:", "img-src 'self' data: veyra://vault-file");
   // The new tab page's live backgrounds: the video and its poster from the local cache (veyra://livebg, NTP-003).
   if (page === 'newtab') return CSP.replace("img-src 'self' data:", "img-src 'self' data: veyra://livebg; media-src veyra://livebg");
+  // The reader view (PG-006): the article's images from the web, https only.
+  if (page === 'reader') return CSP.replace("img-src 'self' data:", "img-src 'self' data: https:");
   return CSP;
 }
 

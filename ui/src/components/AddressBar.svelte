@@ -376,6 +376,8 @@
         </div>
       {/if}
     </div>
+    <!-- RL-001 / PG-006: the reader and reading list buttons (components/readinglist/host.ts mounts them). -->
+    <span class="rl" data-readinglist-slot></span>
   </div>
   {#if open && Suggestions}
     <div class="dropdown">
@@ -448,6 +450,13 @@
     font-size: var(--text-sm);
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .rl {
+    display: contents;
+  }
+  .field.focused .rl {
+    display: none;
   }
 
   .text {

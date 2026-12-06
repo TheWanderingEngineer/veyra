@@ -1,0 +1,17 @@
+<!doctype html>
+<!-- data-finish set here: the browser then adds no finish (public/finish.css) to this page; the reader keeps its own
+     look (app/core/internal_pages.cc MarkHtmlFinish leaves a page alone whose html tag already has one). -->
+<html lang="en" data-finish="none">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- Strict CSP <meta> injected at build time (vite.config.ts, plugin "veyra-csp"; reader: https images). -->
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Reader view</title>
+    <script type="module" src="/src/pages/reader/main.ts"></script>
+  </head>
+  <body>
+    <div id="app"></div>
+  </body>
+</html>
