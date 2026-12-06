@@ -444,11 +444,13 @@ function showBubble(m) {
     fab.remove();
     fab = null;
   }
+  // A card already on screen changes its content without fading in again (loading -> done).
+  const wasIn = !!(card && card.classList.contains('in'));
   if (card) card.remove();
   current = pending;
   anchorRange = pending.range;
   const L = cfg.labels || {};
-  card = el('div', 'card' + (isDark() ? ' dark' : ''));
+  card = el('div', 'card' + (isDark() ? ' dark' : '') + (wasIn ? ' in' : ''));
   attr(card, 'role', 'dialog');
   attr(card, 'aria-label', L.title || 'Translation');
   attr(card, 'dir', 'ltr');

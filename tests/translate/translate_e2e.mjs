@@ -210,14 +210,17 @@ check(/device/i.test((r.b?.byClass.badge || []).join(' ')), 'engine badge: on de
 const selAfter = await ar.page.js('String(getSelection())');
 check(String(selAfter).trim() === 'الخبز', 'the selection is kept while the bubble shows');
 check(await ar.page.js('document.activeElement === document.body || document.activeElement === null'), 'the bubble took no focus');
+await sleep(300); // the card's fade-in
 await shot(ar.page, 'bubble-ar');
 const bubbleMs = [r.b?.ms];
+info(`bubble buttons: ${JSON.stringify(r.b?.byClass.btn || [])}; speechSynthesis in the page: ${await ar.page.js('typeof speechSynthesis')}`);
 
 r = await selectAndRead(ar.page, '#en', 'bank');
 const meanEn = r.b?.byClass.mean?.[0] || '';
 info(`"bank" in "${'the bank raised its interest rates'}" -> "${meanEn}"; sentence "${r.b?.byClass.tr?.[0]}" (${r.b?.ms} ms)`);
 check(r.b?.state === 'done' && AR.test(meanEn), 'English word on the same page: translated into Arabic (both ways)');
 check(/بنك|مصرف|البنك|المصرف/.test(meanEn), `"bank" means the financial bank in its sentence (${meanEn})`);
+await sleep(300);
 await shot(ar.page, 'bubble-en');
 bubbleMs.push(r.b?.ms);
 for (let i = 0; i < 3; i++) {

@@ -534,11 +534,13 @@ function showBubble(m) {
     fab.remove();
     fab = null;
   }
+  // A card already on screen changes its content without fading in again (loading -> done).
+  const wasIn = !!(card && card.classList.contains('in'));
   if (card) card.remove();
   current = pending;
   anchorRange = pending.range;
   const L = cfg.labels || {};
-  card = el('div', 'card' + (isDark() ? ' dark' : ''));
+  card = el('div', 'card' + (isDark() ? ' dark' : '') + (wasIn ? ' in' : ''));
   attr(card, 'role', 'dialog');
   attr(card, 'aria-label', L.title || 'Translation');
   attr(card, 'dir', 'ltr');
@@ -570,13 +572,13 @@ function showBubble(m) {
   } else if (m.state === 'error') {
     add(card, el('div', 'msg err', m.message || 'Translation failed'));
   } else if (m.state === 'models' || m.state === 'downloading') {
-    const msg = el('div', 'msg', m.message || '');
+)JS",
+R"JS(    const msg = el('div', 'msg', m.message || '');
     add(card, msg);
     if (m.state === 'downloading') {
       const bar = el('div', 'bar');
       const fill = el('i');
-)JS",
-R"JS(      fill.style.width = `${Math.max(2, Math.min(100, Math.round((m.progress || 0) * 100)))}%`;
+      fill.style.width = `${Math.max(2, Math.min(100, Math.round((m.progress || 0) * 100)))}%`;
       add(card, add(bar, fill));
     }
   } else {
@@ -906,11 +908,11 @@ function flush() {
     size = 0;
   };
   for (const id of ids) {
-    const seg = page.segs.get(id);
+)JS",
+R"JS(    const seg = page.segs.get(id);
     if (batch.length && (batch.length >= 8 || size + seg.html.length > 3000 || seg.prio !== prio)) sendBatch();
     prio = seg.prio;
-)JS",
-R"JS(    batch.push(id);
+    batch.push(id);
     size += seg.html.length;
   }
   sendBatch();
