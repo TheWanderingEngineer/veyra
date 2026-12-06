@@ -22,6 +22,7 @@ message PlainRecord {
     PasswordEntry password = 16;
     SyncProfile profile = 17;
     SharedGroupItem shared_group = 18;
+    ReadingListItem reading_list = 19;  // collection "readinglist_<sync id>" (client 0.2.8)
   }
 }
 
@@ -196,4 +197,46 @@ message SharedGroupItem {
   // Tombstones only: the item left the account but devices keep their local copy (Stop mirroring, "keep it on my
   // other devices"). Merge: true if any merged tombstone says so.
   bool keep_open = 9;
+}
+
+// ---- reading list (collection "readinglist_<sync id>", natural ID = item_id; RL-002) ----
+
+// One reading list item. Every part with its own clock is one last-writer-wins unit, ordered by (hlc, device_id):
+// url (the add stamp), info, state and progress. deleted_hlc/deleted_device is the latest delete stamp: every unit
+// older than it is dropped, and the item exists while its url unit is left (an add after the delete brings it back).
+// A tombstone (PlainRecord.deleted) keeps item_id and the delete stamp (plus units written after the delete, if any).
+// Offline copies of articles are never synced (SYNC_PROTOCOL 13.1).
+message ReadingListItem {
+  string item_id = 1;          // 32 lowercase hex: the first 16 bytes of SHA-256("readinglist:" + normalized URL)
+  LwwString url = 2;           // the page URL (http/https); its stamp is the time the item was (re)added
+  ReadingListInfo info = 3;
+  ReadingListState state = 4;
+  ReadingListProgress progress = 5;
+  uint64 deleted_hlc = 6;      // 0: never deleted
+  string deleted_device = 7;
+}
+
+// What the item shows (one LWW unit: written together by one extraction).
+message ReadingListInfo {
+  string title = 1;
+  string site = 2;        // site name ("The Verge") or host
+  string excerpt = 3;     // at most 400 characters
+  string lead_image = 4;  // https URL or ""
+  uint32 minutes = 5;     // estimated reading time
+  string lang = 6;        // BCP 47 language tag or ""
+  string dir = 7;         // "rtl", "ltr" or ""
+  uint64 hlc = 8;
+  string device_id = 9;
+}
+
+message ReadingListState {
+  bool read = 1;
+  uint64 hlc = 2;
+  string device_id = 3;
+}
+
+message ReadingListProgress {
+  uint32 permille = 1;  // how far the reader got, 0..1000
+  uint64 hlc = 2;
+  string device_id = 3;
 }

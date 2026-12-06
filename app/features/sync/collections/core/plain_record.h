@@ -196,6 +196,49 @@ struct SharedGroupItem {
   bool operator==(const SharedGroupItem&) const = default;
 };
 
+// Reading list (PlainRecord.reading_list = 19, client 0.2.8; RL-002): readinglist_sync.h has the merge rules.
+struct ReadingListInfo {
+  std::string title;       // 1
+  std::string site;        // 2
+  std::string excerpt;     // 3
+  std::string lead_image;  // 4
+  uint32_t minutes = 0;    // 5
+  std::string lang;        // 6
+  std::string dir;         // 7
+  uint64_t hlc = 0;        // 8
+  std::string device_id;   // 9
+  UnknownFields unknown;
+  bool operator==(const ReadingListInfo&) const = default;
+};
+
+struct ReadingListState {
+  bool read = false;      // 1
+  uint64_t hlc = 0;       // 2
+  std::string device_id;  // 3
+  UnknownFields unknown;
+  bool operator==(const ReadingListState&) const = default;
+};
+
+struct ReadingListProgress {
+  uint32_t permille = 0;  // 1
+  uint64_t hlc = 0;       // 2
+  std::string device_id;  // 3
+  UnknownFields unknown;
+  bool operator==(const ReadingListProgress&) const = default;
+};
+
+struct ReadingListItem {
+  std::string item_id;                          // 1
+  std::optional<LwwString> url;                 // 2 (the add stamp)
+  std::optional<ReadingListInfo> info;          // 3
+  std::optional<ReadingListState> state;        // 4
+  std::optional<ReadingListProgress> progress;  // 5
+  uint64_t deleted_hlc = 0;                     // 6
+  std::string deleted_device;                   // 7
+  UnknownFields unknown;
+  bool operator==(const ReadingListItem&) const = default;
+};
+
 struct PlainRecord {
   uint32_t schema = 0;    // 1
   bool deleted = false;   // 2
@@ -211,6 +254,7 @@ struct PlainRecord {
   std::optional<PasswordEntry> password;            // 16
   std::optional<SyncProfile> profile;               // 17
   std::optional<SharedGroupItem> shared_group;      // 18
+  std::optional<ReadingListItem> reading_list;      // 19
   UnknownFields unknown;
   bool operator==(const PlainRecord&) const = default;
 

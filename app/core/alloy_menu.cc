@@ -84,6 +84,14 @@ std::vector<Item> FeatureItems(const std::vector<std::string>& labels) {
   return items;
 }
 
+void AddPlainFeatureItems(const std::vector<std::string>& labels, std::vector<Item>* m) {
+  const size_t n = std::min<size_t>(labels.size(),
+                                    page_basics::kCmdFeatureItemLast - page_basics::kCmdFeatureItemFirst + 1);
+  for (size_t k = 0; k < n; ++k) {
+    m->push_back(Cmd(page_basics::kCmdFeatureItemFirst + static_cast<int>(k), Escape(labels[k])));
+  }
+}
+
 }  // namespace
 
 bool Build(const Input& in, std::vector<Item>* out) {
@@ -103,6 +111,7 @@ bool Build(const Input& in, std::vector<Item>* out) {
     if (!in.profiles.empty()) {
       m.push_back(SubMenu(page_basics::kCmdOpenLinkInProfile, "Open Link in P&rofile", ProfileItems(in.profiles)));
     }
+    AddPlainFeatureItems(in.feature_items, &m);
     if (has_feature_menu) {
       m.push_back(SubMenu(page_basics::kCmdFeatureMenu, Escape(in.feature_menu_label),
                           FeatureItems(in.feature_menu_items)));
@@ -167,8 +176,12 @@ bool Build(const Input& in, std::vector<Item>* out) {
       m.push_back(in.dialogs_blocked ? Cmd(page_basics::kCmdAllowDialogs, "Allow dialogs from this page")
                                      : Cmd(page_basics::kCmdBlockDialogs, "Block dialogs from this page"));
     }
-    if (has_feature_menu) {
+    if (!in.feature_items.empty()) {
       m.push_back(Separator());
+      AddPlainFeatureItems(in.feature_items, &m);
+    }
+    if (has_feature_menu) {
+      if (in.feature_items.empty()) m.push_back(Separator());
       m.push_back(SubMenu(page_basics::kCmdFeatureMenu, Escape(in.feature_menu_label),
                           FeatureItems(in.feature_menu_items)));
     }

@@ -143,3 +143,17 @@ file `inter-latin-opsz-normal.woff2` of the package) and `inter-latin-ext.woff2`
 | Component | Version | License | Source |
 |---|---|---|---|
 | Inter (The Inter Project Authors, Rasmus Andersson) | 4.x (Google Fonts v20) | SIL Open Font License 1.1 | https://github.com/rsms/inter, https://www.npmjs.com/package/@fontsource-variable/inter |
+
+## Reader view: Mozilla Readability.js (PG-006)
+
+Vendored in `ui/src/vendor/readability/` and bundled into the reader page (`veyra://reader`) as a lazy chunk; it
+runs only inside that page, on an inert copy of the article (never in a web page). Taken from the npm package
+`@mozilla/readability` 0.6.0 (`https://registry.npmjs.org/@mozilla/readability/-/readability-0.6.0.tgz`, SHA-256
+`6d3c3cc50dad51b543925deadc66d5b58cd2262d1d585f2ae0a44975627ad919`). `Readability.js` is unmodified (SHA-256 of the
+original `34dcab3d0832d0019f02990eed6b6124e029e8c32b9f0c6f2550544ff8dff174`) except for one appended line,
+`export default Readability;`, so it loads as an ES module. The licence text is next to it (`LICENSE.md`, SHA-256
+`a5b1e8181751ce05b85b7bfaa832b785e87086250a5148e679d17ca9bdcfa958`); `Readability.d.ts` is Veyra's own type stub.
+
+| Component | Version | License | Source |
+|---|---|---|---|
+| Readability.js (Mozilla Foundation, Arc90 Inc) | 0.6.0 | Apache-2.0 | https://github.com/mozilla/readability |

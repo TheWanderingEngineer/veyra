@@ -161,6 +161,16 @@
     }
   }
 
+  // RL-001: the browser saves the page with its offline copy (docs/bridge/readinglist.md).
+  async function saveToList(t: Tab) {
+    try {
+      const r = (await call('readinglist.add', { tabId: t.id })) as { created?: unknown };
+      notify(r?.created === false ? 'Already in your reading list' : 'Added to reading list');
+    } catch (e) {
+      failed('add the page to the reading list', e);
+    }
+  }
+
   const failed = (what: string, e: unknown) =>
     notify(`Could not ${what} (${e instanceof Error ? e.message : String(e)})`, { kind: 'error' });
 
@@ -205,6 +215,7 @@
       favorite: () => toggleFavorite(t),
       copyLink: () => copyLink(t.url),
       sendToDevice: () => (view = 'devices'),
+      readingList: () => saveToList(t),
       close: () => send('tabs.close', { id }),
       closeOthers: () => send('tabs.closeOthers', { id }),
       closeAbove: () => send('tabs.closeAbove', { id }),
@@ -212,7 +223,7 @@
       closeDuplicates: () => send('tabs.closeDuplicates', { id }),
     };
     const others = ui.groups.filter((g) => g.id !== t.group).length;
-    return tabMenu(t, ui.tabs, others, favorite, !!targets).flatMap((e) =>
+    return tabMenu(t, ui.tabs, others, favorite, !!targets, !ui.private).flatMap((e) =>
       e
         ? [
             {

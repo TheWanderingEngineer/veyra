@@ -679,7 +679,7 @@ All payloads are `PlainRecord` (`records.proto`) with `schema` (per-collection s
 
 Wire names (4): `profiles` and `send_tab` are account-wide; every other type below is per profile and is
 sent as `<type>_<sync id>` (`bookmarks_k7q29xmd`, `history_k7q29xmd`, `history_deletes_k7q29xmd`,
-`tabs_k7q29xmd`, `settings_k7q29xmd`, `passwords_k7q29xmd`, `sharedgroups_k7q29xmd`). Keys and record IDs are derived from the full
+`tabs_k7q29xmd`, `settings_k7q29xmd`, `passwords_k7q29xmd`, `sharedgroups_k7q29xmd`, `readinglist_k7q29xmd`). Keys and record IDs are derived from the full
 wire name (3.1, 3.3); the passwords collections use the vault key.
 
 | Collection | Natural ID (input of 3.3) | Body | Merge rule |
@@ -693,8 +693,9 @@ wire name (3.1, 3.3); the passwords collections use the vault key.
 | `send_tab` | message ID (16 random bytes, 32 lowercase hex characters) | `SendTab`: target device ID, url, title, sent ms, sender device ID, `message_id = 6` (the natural ID), `sender_profile = 7` (sync ID of the sender's profile, may be empty) | written once with `ttl_seconds = 30 days`; the target opens it and deletes it (SYNC-012) |
 | `passwords` | `entry_id` (16 random bytes as 32 lowercase hex characters) | `PasswordEntry`: `origin`, `username` (both fixed for the life of the entry: editing either = delete the entry + add a new one), `password`, `notes` (per-field `LwwString`), `history` (previous passwords), `entry_id = 6`, `created_ms = 7` | per-field LWW by HLC for password and notes; a replaced password goes to `history`; keys from the vault key (PWD-004) |
 | `sharedgroups` (SYNC-018) | `g` + group ID, or `t` + tab ID (IDs: 16 random bytes as 32 lowercase hex) | `SharedGroupItem` (`PlainRecord.shared_group = 18`): a group (`group_id`, `title`, `color`, `created_ms`) or a tab (`tab_id`, `url`, `title`, `favicon`, `placement` = group ID + fractional position, `created_ms`); tombstones: the ID and `keep_open = 9` | per-field LWW by HLC, `placement` one LWW unit, deletes final; see 13.1 "Mirrored tab groups" |
+| `readinglist` (client 0.2.8) | `item_id` = 32 lowercase hex: the first 16 bytes of SHA-256(`"readinglist:"` + normalized URL) | `ReadingListItem` (`PlainRecord.reading_list = 19`): `url` (`LwwString`; its stamp is the (re)add), `info` (title, site, excerpt, lead image, minutes, lang, dir), `state` (read), `progress` (permille 0..1000), each with its own `hlc` + `device_id`; `deleted_hlc` / `deleted_device` | per-unit LWW by (HLC, device); the delete stamp keeps the larger; units older than it are dropped and the item exists while `url` is left (an add after a delete revives it). Offline copies are never synced (13.1) |
 
-P1 types (reading list, search engines, Shields exceptions, themes, tab groups, ambient mixes) follow the
+P1 types (search engines, Shields exceptions, themes, tab groups, ambient mixes) follow the
 same pattern (per-entry LWW records); they get their own collection names and body messages when built.
 
 ### 13.1 Merge details decided by the client (round 11, `app/features/sync/collections`)
@@ -782,6 +783,16 @@ associative and idempotent, checked by `tests/unit/sync_plain_record_test.cc` an
   mirroring** writes tombstones for the group and its tabs with `keep_open` = "keep it on my other devices": with
   it, receivers keep the tabs as a normal group; without it, they close them (the tab the user is on is never
   closed: it leaves the group). The collapsed state, custom tab names, pinning and the tab history are not synced.
+- **Reading list** (RL-002, `readinglist_sync.cc`). Four last-writer-wins units, each ordered by (`hlc`, writer
+  device ID): `url` (the add), `info`, `state`, `progress`; the delete stamp (`deleted_hlc`, `deleted_device`) keeps
+  the larger. After a merge every unit older than the delete stamp is cleared, and `PlainRecord.deleted` = no `url`
+  left: a delete wins over edits made before it, an add made after it brings the item back (with only the units
+  written after the delete). Records that fail validation are ignored and never uploaded back: `item_id` is 32
+  lowercase hex and equals the ID of the normalized `url`; `url` is `http(s)` with a host, at most 4096 bytes; no
+  NUL characters; title ≤ 4096 bytes, site ≤ 1024, excerpt ≤ 8192, lead image ≤ 4096, lang ≤ 64, dir ≤ 8, device IDs
+  ≤ 128, minutes ≤ 999, permille ≤ 1000. A device writes `progress` only after a move of 5 ‰ or more; reading to
+  98.5 % marks the item read. Local only: the offline copies of articles (per profile, size-capped, never made in
+  private windows) and the reader's look (theme, font, size, width, spacing, alignment). Tombstones are kept 120 days.
 - **Send tab.** Only `http(s)` URLs up to 2048 bytes; titles cut to 256 bytes. Only the device named in
   `target_device_id` shows a message (the sender's own and other devices' messages are ignored). Opening or dismissing
   it writes a tombstone (`deleted`, `send_tab` with only `message_id`; no URL, title or devices) with `ttl_seconds` =

@@ -8,8 +8,8 @@
 
 | Status | Rows |
 |---|---|
-| Planned | 212 |
-| In Progress | 332 |
+| Planned | 208 |
+| In Progress | 336 |
 | Implemented | 24 (PLT-001, Windows-only; SRV-001, 002, 005, 006, 007, 010–016, 018 and VLT-040, 042–046, 048–051, Server-only) |
 | Tested | 0 |
 | Experimental · Blocked · Won't Do | 2 (Blocked: UI-030, OSW-006) |
@@ -243,7 +243,7 @@
 | PG-003 | P0 | Per-site zoom | In Progress | Win, Mac | --veyra-self-test (zoom) | Win: main menu zoom in/out/reset on the active tab; no omnibox zoom indicator or default-zoom setting |
 | PG-004 | P0 | Print preview and Save as PDF | In Progress | Win, Mac | manual | Win: main menu Print opens Chromium print preview in the Chrome-style tab. Mac: not compiled |
 | PG-005 | P0 | Save page, view source, DevTools | In Progress | Win, Mac | veyra --veyra-self-test | Win: DevTools opens for the active tab (F12 / Ctrl+Shift+I; self-test PASS). Save page / view source not built |
-| PG-006 | P1 | Reader mode | Planned | Win, Mac | — |  |
+| PG-006 | P1 | Reader mode | In Progress | Win, Mac | ui/tests/readinglist.test.mjs; tests/unit/readinglist_test.cc; tests/readinglist/readinglist_e2e.ps1; tests/readinglist/readinglist_e2e_mac.sh | Win+Mac: veyra://reader (Readability 0.6.0 on an inert copy, allowlist, strict CSP, no page scripts): chip in the address field, F9 / Cmd+Alt+R, page menu; Light/Sepia/Dark/System, serif/sans, size, width, spacing, alignment; Arabic RTL typography; progress + read state saved and synced; print CSS. Not checked by a person; live sites not tried |
 | PG-007 | P1 | Screenshot tool | Planned | Win, Mac | — |  |
 | PG-008 | P1 | Picture-in-Picture button | Planned | Win, Mac | — |  |
 | PG-009 | P1 | Copy link to highlight / clean link | Planned | Win, Mac | — |  |
@@ -341,9 +341,9 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| RL-001 | P1 | Reading list | Planned | Win, Mac | — |  |
-| RL-002 | P1 | Reading list sync | Planned | Win, Mac | — |  |
-| RL-003 | P2 | Offline reading list copies | Planned | Win, Mac | — |  |
+| RL-001 | P1 | Reading list | In Progress | Win, Mac | ui/tests/readinglist.test.mjs; tests/unit/readinglist_test.cc; tests/readinglist/readinglist_e2e.ps1; tests/readinglist/readinglist_e2e_mac.sh | Win+Mac: add from the address field, page/link and tab menus, Ctrl/Cmd+Shift+D, palette; sidebar sheet (Ctrl/Cmd+Shift+L, main menu): unread/read, search, read toggle, remove with Undo, open / open in reader. Not in private windows. Not checked by a person |
+| RL-002 | P1 | Reading list sync | In Progress | Win, Mac | tests/unit/readinglist_test.cc (merge laws, convergence simulation); tests/sync/sync_readinglist_e2e.ps1 | Win: `readinglist_<sync id>` (PlainRecord 19, SYNC_PROTOCOL 13 / 13.1), per-unit LWW, Settings -> Sync "Reading list" switch; e2e against a throwaway server. Offline copies are not synced |
+| RL-003 | P2 | Offline reading list copies | In Progress | Win, Mac | tests/unit/readinglist_test.cc; tests/readinglist/readinglist_e2e.ps1; tests/readinglist/readinglist_e2e_mac.sh | Win+Mac: pages saved from a tab keep a stripped copy (2 MB each, 200 MB per profile, least recently opened evicted); opens with the network blocked; images need the network |
 
 ## 11.1 Profiles
 

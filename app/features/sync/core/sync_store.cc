@@ -39,6 +39,33 @@ std::string JoinTypes(const std::vector<std::string>& types) {
   return s;
 }
 
+// Types added after 0.2.7 (default on): a saved list that does not name one was written before it existed, so it
+// gets the type; a type switched off is saved as "-<type>" to tell the two apart.
+constexpr const char* kLaterTypes[] = {"sharedgroups", "readinglist"};
+
+std::vector<std::string> SplitTypes(const std::string& s);
+
+std::vector<std::string> LoadTypes(const std::string& s) {
+  const std::vector<std::string> saved = SplitTypes(s);
+  std::vector<std::string> out;
+  for (const auto& t : saved) {
+    if (!t.empty() && t[0] != '-') out.push_back(t);
+  }
+  for (const char* t : kLaterTypes) {
+    const bool on = std::find(saved.begin(), saved.end(), t) != saved.end();
+    const bool off = std::find(saved.begin(), saved.end(), std::string("-") + t) != saved.end();
+    if (!on && !off) out.push_back(t);
+  }
+  return out;
+}
+
+std::string SaveTypes(std::vector<std::string> types) {
+  for (const char* t : kLaterTypes) {
+    if (std::find(types.begin(), types.end(), t) == types.end()) types.push_back(std::string("-") + t);
+  }
+  return JoinTypes(types);
+}
+
 std::vector<std::string> SplitTypes(const std::string& s) {
   std::vector<std::string> out;
   size_t start = 0;
@@ -117,15 +144,7 @@ void SyncStore::Load(std::function<void(StoreSnapshot)> done) {
       while (st->Step()) {
         ProfileSyncSettings& p = s.profiles[st->ColumnText(0)];
         p.enabled = st->ColumnInt64(1) != 0;
-        p.types = SplitTypes(st->ColumnText(2));
-        // Mirrored tab groups came later (0.2.8): on unless switched off ("-sharedgroups", SaveProfile), also for
-        // lists saved before the type existed (mirroring itself is opt-in per group).
-        auto off = std::find(p.types.begin(), p.types.end(), "-sharedgroups");
-        if (off != p.types.end()) {
-          p.types.erase(off);
-        } else if (std::find(p.types.begin(), p.types.end(), "sharedgroups") == p.types.end()) {
-          p.types.push_back("sharedgroups");
-        }
+        p.types = LoadTypes(st->ColumnText(2));
       }
     }
     if (auto st = db.Prepare(
@@ -224,9 +243,7 @@ void SyncStore::DeleteOutbox(const std::string& collection, const std::string& r
 }
 
 void SyncStore::SaveProfile(const std::string& profile_dir, const ProfileSyncSettings& s) {
-  std::vector<std::string> list = s.types;
-  if (std::find(list.begin(), list.end(), "sharedgroups") == list.end()) list.push_back("-sharedgroups");  // see Load
-  const std::string types = JoinTypes(list);
+  const std::string types = SaveTypes(s.types);
   const int enabled = s.enabled ? 1 : 0;
   worker_->Post([profile_dir, enabled, types](db::Database& db) {
     if (auto st = db.Prepare(
