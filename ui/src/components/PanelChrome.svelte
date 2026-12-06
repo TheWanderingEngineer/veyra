@@ -9,7 +9,7 @@
   import Icon from './Icon.svelte';
   import { startSyncTabs } from './synctabs/host';
   import { focusOut, grip, gripKey, hover, startFrameColors } from '../lib/panel';
-  import { send, ui } from '../lib/store.svelte';
+  import { onFeatureEvent, send, ui } from '../lib/store.svelte';
   import { startSidebarBasics } from '../lib/sidebarBasics';
 
   let anchor: HTMLElement | undefined = $state();
@@ -21,6 +21,14 @@
   const expand = () => send('sidebar.setCollapsed', { collapsed: false });
   // <html data-peek>: the collapsed panel is open over the page (styles/rail.css: menus opened from the rail).
   $effect(() => void document.documentElement.toggleAttribute('data-peek', ui.layout.collapsed && ui.layout.peek));
+  // WIN-007 focus mode: <html data-zen> while the panel is only its thin edge (lazy styles/zen.css).
+  $effect(() => {
+    const zen = !!ui.layout.zen && !ui.layout.peek;
+    document.documentElement.toggleAttribute('data-zen', zen);
+    if (zen) void import('../styles/zen.css');
+  });
+  // TAB-012: "Already open in another tab" (the tabs pack chunk, lib/tabsPlus.svelte.ts).
+  onFeatureEvent('tabs.duplicate', (d) => void import('../lib/tabsPlus.svelte').then((m) => m.showDuplicate(d)));
 
   onMount(() => {
     startFrameColors();

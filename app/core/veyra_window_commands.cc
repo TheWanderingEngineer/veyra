@@ -190,6 +190,10 @@ const std::vector<VeyraWindow::WindowCommand>& VeyraWindow::WindowCommands() {
        [](W& w) { w.CloseTabsBelow(w.active_tab_id_); return true; }},
       {{.id = "tab.closeDuplicates", .title = "Close duplicate tabs", .category = "Tabs"},
        [](W& w) { w.CloseDuplicateTabs(w.active_tab_id_); return true; }},
+      // Tabs pack (app/core/veyra_window_tabsplus.cc).
+      {{.id = "tab.closeAbove", .title = "Close tabs above", .category = "Tabs",
+        .keywords = "left before"},
+       [](W& w) { w.CloseTabsAbove(w.active_tab_id_); return true; }},
       {{.id = "tab.moveToNewWindow", .title = "Move tab to new window", .category = "Tabs",
         .keywords = "detach"},
        [](W& w) { return w.MoveTabsToNewWindow({w.active_tab_id_}); }},
@@ -214,7 +218,7 @@ const std::vector<VeyraWindow::WindowCommand>& VeyraWindow::WindowCommands() {
        [](W& w) {
          // VT-002: a collapsed tab panel opens over the page while the address
          // field has the focus (the sidebar closes it again on blur).
-         if (w.sidebar_collapsed_) w.SetSidebarPeek(true);
+         if (w.sidebar_collapsed_ || w.focus_mode_) w.SetSidebarPeek(true);
          w.FocusAddressField();
          return true;
        }},
@@ -230,6 +234,11 @@ const std::vector<VeyraWindow::WindowCommand>& VeyraWindow::WindowCommands() {
       {{.id = "sidebar.toggle", .title = "Toggle sidebar", .category = "Window",
         .keywords = "hide show collapse panel tabs", .keys = {"Mod+Shift+E"}},
        [](W& w) {
+         // WIN-007: in focus mode it brings the panel back (leaves the mode).
+         if (w.focus_mode_) {
+           w.SetFocusMode(false);
+           return true;
+         }
          const bool visible = w.ui_view_ && w.ui_view_->IsVisible();
          w.sidebar_hidden_ = visible;
          w.SetSidebarVisible(!visible);
@@ -331,8 +340,24 @@ const std::vector<VeyraWindow::WindowCommand>& VeyraWindow::WindowCommands() {
       {{.id = "window.exitFullscreen", .title = "Exit full screen", .category = "Window",
         .keys = {"Esc"}, .page_first = true, .in_palette = false},
        [](W& w) {
-         if (!w.fullscreen_) return false;  // Esc stays the page's (and Stop).
-         w.ToggleFullscreen();
+         if (w.fullscreen_) {
+           w.ToggleFullscreen();
+           return true;
+         }
+         // WIN-007: Esc the page did not use leaves focus mode too.
+         if (w.focus_mode_) {
+           w.SetFocusMode(false);
+           return true;
+         }
+         return false;  // Esc stays the page's (and Stop).
+       }},
+      // WIN-007 (app/core/veyra_window_tabsplus.cc): only the page, the panel
+      // a thin edge that opens it on hover; per window, never saved.
+      {{.id = "window.focusMode", .title = "Focus mode", .category = "Window",
+        .keywords = "zen distraction free minimal hide sidebar tabs reading",
+        .keys = {"Mod+Shift+F"}, .page_first = true},
+       [](W& w) {
+         w.SetFocusMode(!w.focus_mode_);
          return true;
        }},
 
@@ -415,8 +440,10 @@ bool VeyraWindow::HandleShortcut(const CefKeyEvent& event, bool pre,
   }
   const commands::Chord chord = commands::ChordFromEvent(key, ctrl, shift, alt, meta);
   const commands::Command* command = CommandRegistry().Match(chord);
-  // Esc is a command only while in full screen.
-  if (command && command->spec.id == "window.exitFullscreen" && !fullscreen_) command = nullptr;
+  // Esc is a command only while in full screen (or focus mode, WIN-007).
+  if (command && command->spec.id == "window.exitFullscreen" && !fullscreen_ && !focus_mode_) {
+    command = nullptr;
+  }
   if (command) {
     if (pre && command->spec.page_first) {
       // The page sees it first; OnKeyEvent runs it if the page did not

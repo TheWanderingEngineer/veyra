@@ -1,0 +1,29 @@
+/* Focus mode (WIN-007), lazy (lib/store.svelte.ts loads it with the first "layout" event that has zen): while
+   <html data-zen> is set the panel is only a thin edge at the window's left (window::kFocusEdgeWidth, 6 px). It shows
+   nothing but a soft accent line that brightens under the pointer; hovering it opens the whole panel over the page
+   (lib/panel.ts, the icon rail's peek), Ctrl/Cmd+L too. */
+:root[data-zen] .sidebar {
+  padding: 0;
+}
+:root[data-zen] .sidebar > * {
+  display: none !important;
+}
+:root[data-zen] .sidebar::after {
+  width: 2px;
+  background: color-mix(in oklab, var(--accent) 35%, var(--border));
+  opacity: 0.55;
+  transition: opacity var(--motion-standard) var(--ease-standard);
+}
+:root[data-zen] .sidebar:hover::after {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-zen] .sidebar::after {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  :root[data-zen] .sidebar::after {
+    background: Highlight;
+  }
+}

@@ -67,8 +67,48 @@ std::string SanitizeTabName(std::string_view name) {
   return out;
 }
 
+namespace {
+
+std::string AsciiLower(std::string_view s) {
+  std::string out(s);
+  for (char& c : out) {
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+  }
+  return out;
+}
+
+bool EndsWith(std::string_view s, std::string_view suffix) {
+  return s.size() >= suffix.size() && s.substr(s.size() - suffix.size()) == suffix;
+}
+
+}  // namespace
+
 std::string DuplicateKey(std::string_view url) {
-  return std::string(url.substr(0, url.find('#')));
+  const std::string_view page = url.substr(0, url.find('#'));
+  const size_t sep = page.find("://");
+  if (sep == std::string_view::npos) return std::string(page);
+  const std::string scheme = AsciiLower(page.substr(0, sep));
+  const std::string_view rest = page.substr(sep + 3);
+  const size_t end = rest.find_first_of("/?");
+  std::string authority(rest.substr(0, end));
+  const std::string_view tail = end == std::string_view::npos ? std::string_view() : rest.substr(end);
+  // The host (after any user info) is case-insensitive; a default port is noise.
+  const size_t at = authority.rfind('@');
+  const size_t host = at == std::string::npos ? 0 : at + 1;
+  authority = authority.substr(0, host) + AsciiLower(std::string_view(authority).substr(host));
+  if ((scheme == "http" && EndsWith(authority, ":80")) || (scheme == "https" && EndsWith(authority, ":443"))) {
+    authority.resize(authority.rfind(':'));
+  }
+  const size_t q = tail.find('?');
+  std::string_view path = tail.substr(0, q);
+  const std::string_view query = q == std::string_view::npos ? std::string_view() : tail.substr(q);
+  if (!path.empty() && path.back() == '/') path.remove_suffix(1);
+  return scheme + "://" + authority + std::string(path) + std::string(query);
+}
+
+bool IsDuplicateCheckUrl(std::string_view url) {
+  const std::string head = AsciiLower(url.substr(0, 8));
+  return head.rfind("http://", 0) == 0 || head.rfind("https://", 0) == 0 || head.rfind("file://", 0) == 0;
 }
 
 int TabStripModel::pinned_count() const {
@@ -432,6 +472,38 @@ std::vector<int> TabStripModel::Below(int id) const {
     if (!tabs_[static_cast<size_t>(k)].pinned) out.push_back(tabs_[static_cast<size_t>(k)].id);
   }
   return out;
+}
+
+std::vector<int> TabStripModel::Above(int id) const {
+  std::vector<int> out;
+  const int i = IndexOf(id);
+  for (int k = 0; k < i; ++k) {
+    if (!tabs_[static_cast<size_t>(k)].pinned) out.push_back(tabs_[static_cast<size_t>(k)].id);
+  }
+  return out;
+}
+
+bool TabStripModel::MoveMany(const std::vector<int>& ids, int index, int group) {
+  const std::set<int> want(ids.begin(), ids.end());
+  std::vector<TabEntry> moved;
+  for (const TabEntry& t : tabs_) {
+    if (want.count(t.id)) moved.push_back(t);
+  }
+  if (moved.empty()) return false;
+  const std::vector<TabEntry> before = tabs_;
+  tabs_.erase(std::remove_if(tabs_.begin(), tabs_.end(), [&](const TabEntry& t) { return want.count(t.id) > 0; }),
+              tabs_.end());
+  // The group may have lost every tab just now; it is still known until PruneGroups.
+  const bool known_group = group != 0 && FindGroup(group) != nullptr;
+  int at = -1;
+  for (TabEntry& e : moved) {
+    e.group = e.pinned || !known_group ? 0 : group;
+    const int wanted = at < 0 ? (index < 0 ? count() : std::min(index, count())) : at + 1;
+    at = ClampIndex(wanted, e.pinned, e.group);
+    tabs_.insert(tabs_.begin() + at, e);
+  }
+  PruneGroups();
+  return tabs_ != before;
 }
 
 std::vector<int> TabStripModel::Duplicates(

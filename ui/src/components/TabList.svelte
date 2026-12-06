@@ -10,6 +10,8 @@
   // on a header Right/Left expand/collapse and F2 renames it; Left on a group's tab goes to its header). Renaming a tab
   // (TAB-014): F2, a double-click on its title or the menu's "Rename tab…" puts the name field (TabRename.svelte, same
   // chunk) in place of the row's title; a pinned tile has no room for it and opens it in its menu.
+  // Tabs pack (lib/tabsPlus.svelte.ts, lazy): hover cards (TAB-008), several selected tabs (TAB-011: Ctrl/Cmd-click,
+  // Shift-click, Shift+Up/Down, Esc clears; the menu and a drag act on all of them) and the "Already open" notice.
   import { tick } from 'svelte';
   import Favicon from './Favicon.svelte';
   import Icon from './Icon.svelte';
@@ -75,6 +77,13 @@
     { key: NEW },
     ...rows,
   ]);
+  // Tabs pack: the selected tab ids (TAB-011, two or more, or none) and whether hover cards replace the tooltips.
+  let sel: number[] = $state.raw([]);
+  let cards = $state(false);
+  const plus = () => import('../lib/tabsPlus.svelte');
+  const plusHost = () =>
+    scroller && { scroller, keys: () => keys, cards: (on: boolean) => (cards = on), get: () => sel, set: (s: number[]) => (sel = s) };
+  const clearSel = () => (sel = []);
   const rovingKey = $derived(focusedKey && keys.includes(focusedKey) ? focusedKey : keys.includes(`t${ui.activeId}`) ? `t${ui.activeId}` : keys[0]);
 
   const label = (t: Tab) => t.title.trim() || hostOf(t.url) || t.url || 'New Tab';
@@ -134,6 +143,7 @@
       scroller,
       list,
       buildRows,
+      selection: kind === 'tab' && sel.includes(id) ? sel : undefined, // TAB-011: dragged together.
       setPreview: (t: Tab[] | null, d: boolean) => {
         preview = t;
         dragging = d;
@@ -144,11 +154,14 @@
 
   // Context menus (lazy chunk).
   let Menu = $state.raw<typeof import('../lib/tabExtras').TabMenu | null>(null);
-  let menu: { kind: 'tab' | 'group'; id: number; x: number; y: number; rename?: boolean } | null = $state(null);
+  let menu: { kind: 'tab' | 'group'; id: number; x: number; y: number; rename?: boolean; ids?: number[] } | null = $state(null);
 
   async function openMenu(kind: 'tab' | 'group', id: number, x: number, y: number, rename = false) {
     Menu ??= (await import('../lib/tabExtras')).TabMenu;
-    menu = { kind, id, x, y, rename }; // An open menu switches to the new target.
+    // TAB-011: on a selected tab the menu is the selection's; on another tab the selection goes.
+    const many = kind === 'tab' && sel.includes(id) ? sel : undefined;
+    if (kind === 'tab' && !many) clearSel();
+    menu = { kind, id, x, y, rename, ids: many }; // An open menu switches to the new target.
   }
 
   // TAB-014: the name field (lazy chunk) in place of a row's title; a pinned tile opens it in its menu.
@@ -234,7 +247,18 @@
       el.addEventListener(type, l);
       return () => el.removeEventListener(type, l);
     });
-    return () => listeners.forEach((off) => off());
+    // The tabs pack (lib/tabsPlus.svelte.ts: hover cards, selecting several tabs) comes with the pointer or the focus.
+    const load = () => {
+      const host = plusHost();
+      if (host) void plus().then((p) => p.attach(host));
+    };
+    el.addEventListener('pointerenter', load);
+    el.addEventListener('focusin', load);
+    return () => {
+      listeners.forEach((off) => off());
+      el.removeEventListener('pointerenter', load);
+      el.removeEventListener('focusin', load);
+    };
   });
 
   /** On the "New tab" row: Up to the last tile, Down to the first row, Home/End to the ends of the tree. */
@@ -254,7 +278,7 @@
       <span></span><span></span><span></span>
     </div>
   {:else}
-    <div class="tabs" role="tree" aria-label="Open tabs" bind:this={list}>
+    <div class="tabs" role="tree" aria-label="Open tabs" aria-multiselectable="true" bind:this={list}>
       {#each items as row (row.key)}
         {@const g = 'head' in row ? row.head : 'tab' in row ? row.group : null}
         <!-- One animated wrapper per tile, row or group header; dragging moves the wrapper. Pinned tiles are
@@ -292,16 +316,17 @@
               class:tile={tab.pinned}
               class:active={tab.id === ui.activeId}
               class:sleeping={tab.sleeping}
+              class:selected={sel.includes(tab.id)}
               role="treeitem"
               data-key={row.key}
               aria-level={g ? 2 : 1}
               aria-posinset={g ? row.pos : undefined}
               aria-setsize={g ? row.size : undefined}
-              aria-selected={tab.id === ui.activeId}
+              aria-selected={tab.id === ui.activeId || sel.includes(tab.id)}
               aria-busy={tab.loading}
               aria-keyshortcuts="Delete F2"
               tabindex={rovingKey === row.key ? 0 : -1}
-              title={tooltip(tab)}
+              title={cards ? undefined : tooltip(tab)}
             >
               <Favicon {tab} />
               <!-- A tile shows its icon only; its title is for assistive technology. -->
@@ -343,7 +368,7 @@
 </div>
 
 {#if menu && Menu}
-  <Menu kind={menu.kind} id={menu.id} x={menu.x} y={menu.y} editName={menu.rename} onRename={rename} onClose={closeMenu} />
+  <Menu kind={menu.kind} id={menu.id} x={menu.x} y={menu.y} editName={menu.rename} onRename={rename} onClose={closeMenu} ids={menu.ids} onClearSelection={clearSel} />
 {/if}
 
 <style>

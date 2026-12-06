@@ -100,6 +100,9 @@ export const SECTIONS: SettingsSection[] = [
       { id: 'group-title-size', text: 'Tab groups group name title text font size small large larger sidebar' },
       { id: 'group-title-weight', text: 'Tab groups group name title text font weight bold semibold regular sidebar' },
       { id: 'link-click', text: 'Links click open in new tab same tab other sites' },
+      { id: 'hover-cards', text: 'Tabs hover card preview tooltip title site asleep sound' },
+      { id: 'hover-thumbnails', text: 'Tabs hover preview page picture thumbnail screenshot image' },
+      { id: 'duplicate-notice', text: 'Tabs duplicate already open same page switch keep both notice' },
     ],
   },
   {

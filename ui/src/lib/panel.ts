@@ -94,10 +94,11 @@ let peekTimer: ReturnType<typeof setTimeout> | undefined;
 /** The pointer entered (true) or left the sidebar. */
 export function hover(inside: boolean): void {
   clearTimeout(peekTimer);
-  const { collapsed, peek, expandOnHover } = ui.layout;
-  if (!collapsed) return;
-  if (inside && expandOnHover && !peek) {
-    peekTimer = setTimeout(() => void send('sidebar.peek', { open: true }), 250);
+  const { collapsed, peek, expandOnHover, zen } = ui.layout;
+  if (!collapsed && !zen) return;
+  // WIN-007: focus mode's edge always opens the panel on hover, a little sooner.
+  if (inside && (expandOnHover || zen) && !peek) {
+    peekTimer = setTimeout(() => void send('sidebar.peek', { open: true }), zen ? 150 : 250);
   } else if (!inside && peek && !(document.activeElement instanceof HTMLInputElement)) {
     peekTimer = setTimeout(() => void send('sidebar.peek', { open: false }), 300);
   }
