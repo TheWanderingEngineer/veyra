@@ -11,8 +11,29 @@ import { parseState, type PageState } from './model';
 
 type Popover = typeof import('./TranslatePopover.svelte').default;
 
+const SVG = 'http://www.w3.org/2000/svg';
+
+function makeButton(): HTMLButtonElement {
+  const btn = document.createElement('button');
+  btn.className = 'icon-button';
+  btn.type = 'button';
+  btn.setAttribute('aria-haspopup', 'dialog');
+  btn.setAttribute('aria-expanded', 'false');
+  btn.setAttribute('aria-label', 'Translate page');
+  const svg = document.createElementNS(SVG, 'svg');
+  for (const [k, v] of [['width', '20'], ['height', '20'], ['viewBox', '0 0 24 24'], ['aria-hidden', 'true'], ['focusable', 'false']]) {
+    svg.setAttribute(k, v);
+  }
+  const path = document.createElementNS(SVG, 'path');
+  path.setAttribute('d', 'M4 5.5h8M8 3.5v2M5.5 5.5c.8 3 3 5.5 6 6.5M10.5 5.5c-.8 3-3 5.5-6 6.5M13 20.5l4-9l4 9M14.4 17.5h5.2');
+  svg.appendChild(path);
+  btn.appendChild(svg);
+  return btn;
+}
+
 export function attach(root: HTMLElement): () => void {
-  const btn = root.querySelector('button')!;
+  const btn = makeButton();
+  root.appendChild(btn);
   let state = $state.raw<PageState | null>(null);
   let popup: Record<string, unknown> | null = null;
   let Pop: Popover | null = null;
@@ -104,5 +125,6 @@ export function attach(root: HTMLElement): () => void {
     root.removeEventListener('focusout', onFocusOut);
     document.removeEventListener('pointerdown', onPress, true);
     for (const off of offs) off();
+    btn.remove();
   };
 }
