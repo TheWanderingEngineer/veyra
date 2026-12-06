@@ -210,7 +210,7 @@ class FakeLocal : public SharedGroupsLocal {
 class SgDevice {
  public:
   SgDevice(int index, sim::FakeServer* server, const int64_t* now, int64_t skew)
-      : index_(index), server_(server), clock_(now, skew, "dev" + std::to_string(index)) {
+      : server_(server), clock_(now, skew, "dev" + std::to_string(index)) {
     db_ = sim::OpenMigrated(SyncMetaStore::Migrations());
     Build();
     Start();
@@ -467,7 +467,6 @@ class SgDevice {
   size_t outbox_size() const { return outbox_.size(); }
 
  private:
-  int index_;
   sim::FakeServer* server_;
   sim::FakeClock clock_;
   std::unique_ptr<db::Database> db_;
