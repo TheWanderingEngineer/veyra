@@ -233,6 +233,19 @@ export const SECTIONS: SettingsSection[] = [
     ],
   },
   {
+    id: 'translation',
+    title: 'Translation',
+    description: 'Translate selected words and whole pages, privately on this device.',
+    icon: 'M4 5.5h8M8 3.5v2M5.5 5.5c.8 3 3 5.5 6 6.5M10.5 5.5c-.8 3-3 5.5-6 6.5M13 20.5l4-9l4 9M14.4 17.5h5.2',
+    load: () => import('./TranslationSection.svelte'),
+    entries: [
+      { id: 'translate-selection', text: 'Translate selected text word meaning popup bubble select highlight Arabic English language listen pronounce' },
+      { id: 'translate-pages', text: 'Translate pages language always never sites offer target' },
+      { id: 'translate-models', text: 'Translation language files models download offline on device delete size' },
+      { id: 'translate-ai', text: 'Translation AI provider Claude Anthropic OpenAI Ollama API key model' },
+    ],
+  },
+  {
     id: 'downloads',
     title: 'Downloads',
     description: 'Where downloaded files are saved.',

@@ -262,6 +262,27 @@ void VeyraWindow::OnBeforeContextMenu(CefRefPtr<CefBrowser> browser,
       menu_feature_run_ = pm.run;
     });
   }
+  // Features' single items (TRN-004/006 translation), private windows too:
+  // selection items first, then page items (page_basics::FeatureItemIndex).
+  menu_feature_items_.clear();
+  if (tab) {
+    const TabInfo info = MakeTabInfo(*tab);
+    std::vector<PageMenuItem> items;
+    Features().ForEach([&](Feature& f) { f.PageMenuItems(info, input.selection, &items); });
+    std::vector<std::function<void()>> page_runs;
+    for (PageMenuItem& item : items) {
+      if (item.label.empty() || !item.run) continue;
+      if (item.for_selection) {
+        if (input.selection.empty()) continue;
+        input.selection_items.push_back(item.label);
+        menu_feature_items_.push_back(item.run);
+      } else {
+        input.page_items.push_back(item.label);
+        page_runs.push_back(item.run);
+      }
+    }
+    menu_feature_items_.insert(menu_feature_items_.end(), page_runs.begin(), page_runs.end());
+  }
   if (tab) {
     auto it = dialog_guards_.find(tab->id);
     if (it != dialog_guards_.end()) {
@@ -299,6 +320,8 @@ void VeyraWindow::OnBeforeContextMenu(CefRefPtr<CefBrowser> browser,
     alloy.dialogs_blocked = input.dialogs_blocked;
     alloy.feature_menu_label = input.feature_menu_label;
     alloy.feature_menu_items = input.feature_menu_items;
+    alloy.selection_items = input.selection_items;
+    alloy.page_items = input.page_items;
     std::vector<alloy_menu::Item> items;
     if (alloy_menu::Build(alloy, &items)) {
       model->Clear();
@@ -496,6 +519,11 @@ bool VeyraWindow::OnContextMenuCommand(CefRefPtr<CefBrowser> browser,
         CefPostTask(TID_UI, base::BindOnce([](std::function<void(size_t)> run,
                                               size_t index) { run(index); },
                                            menu_feature_run_, static_cast<size_t>(k)));
+      } else if (const int item = page_basics::FeatureItemIndex(command_id);
+                 item >= 0 && static_cast<size_t>(item) < menu_feature_items_.size()) {
+        // A feature's single item (TRN-004/006), after the menu closed.
+        CefPostTask(TID_UI, base::BindOnce([](std::function<void()> run) { run(); },
+                                           menu_feature_items_[static_cast<size_t>(item)]));
       } else {
         handled = false;  // Chromium's own item.
       }

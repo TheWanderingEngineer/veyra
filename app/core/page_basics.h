@@ -45,6 +45,10 @@ enum Command : int {
   // One per item of ContextMenuInput::feature_menu_items, in that order.
   kCmdFeatureMenuFirst = 26550,
   kCmdFeatureMenuLast = 26569,
+  // One per item of ContextMenuInput::selection_items then page_items
+  // (features' single items, Feature::PageMenuItems), in that order.
+  kCmdFeatureItemFirst = 26570,
+  kCmdFeatureItemLast = 26579,
 };
 
 // A menu as far as these rules need it. Implemented over CefMenuModel by the
@@ -97,6 +101,10 @@ struct ContextMenuInput {
   // label and at least one item are set.
   std::string feature_menu_label;
   std::vector<std::string> feature_menu_items;
+  // Features' single items (TRN-004/006, Feature::PageMenuItems): after the
+  // selection's search item, and at the end of the page menu.
+  std::vector<std::string> selection_items;
+  std::vector<std::string> page_items;
 };
 
 // Chromium items removed from the menu: they reach Google (Lens, Google
@@ -145,6 +153,9 @@ int64_t ProfileForCommand(int command_id, const std::vector<ProfileChoice>& prof
 
 // The item index for a kCmdFeatureMenuFirst.. command (-1 for other ids).
 int FeatureMenuIndex(int command_id);
+// The item index (selection_items then page_items) for a
+// kCmdFeatureItemFirst.. command (-1 for other ids).
+int FeatureItemIndex(int command_id);
 
 // ---------------------------------------------------------------------------
 // Links opened in a special way (middle click, Shift+click, Chromium's

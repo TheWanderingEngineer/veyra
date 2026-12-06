@@ -150,6 +150,16 @@ struct PageMenu {
   std::function<void(size_t index)> run;
 };
 
+// A single item a feature adds to a web page's context menu (TRN-006
+// "Translate “…”", TRN-004 "Translate page"): |for_selection| items follow
+// the selection's search item (only when text is selected), the others go
+// at the end of the page menu. |run| runs after the menu closed.
+struct PageMenuItem {
+  std::string label;
+  bool for_selection = false;
+  std::function<void()> run;
+};
+
 // One bridge call routed to a feature.
 struct BridgeRequest {
   std::string cmd;                         // e.g. "history.search"
@@ -429,6 +439,13 @@ class Feature {
   virtual bool PageContextMenu(const TabInfo& tab, const std::string& link_url, PageMenu* menu) {
     return false;
   }
+
+  // Single items for a context menu of |tab| (PageMenuItem). |selection| is
+  // the selected text ("" for none). Asked every time, private windows
+  // included (unlike PageContextMenu); answer from memory (no I/O). At most
+  // 10 items are shown in all.
+  virtual void PageMenuItems(const TabInfo& tab, const std::string& selection,
+                             std::vector<PageMenuItem>* items) {}
 
   // Legacy: a Ctrl/Cmd or Alt key combination that no registered command
   // (window or feature, see Commands()) handled, in any window (sidebar or
