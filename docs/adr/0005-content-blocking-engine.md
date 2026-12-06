@@ -1,6 +1,6 @@
 # ADR-0005: Content-blocking engine & interception path
 
-- **Status:** Accepted (2026-11-22, Shields v1)
+- **Status:** Accepted (2026-11-22, Shields v1; updated 2026-12-06 for Shields v2, see the end)
 - **Date:** 2026-11-21 (created), 2026-11-22 (decided, validated on Windows)
 - **Deciders:** developer (owner)
 - **Related requirements:** SHLD-001..SHLD-011, PRIV-011, PRIV-012, PRIV-013, PRIV-017, PERF-022, PERF-011, SEC-008, LIC-005, BLD-005, SEC-040, INC-007, REL-004
@@ -69,3 +69,25 @@ Benchmark: `out/<preset>/tests/unit/veyra_shields_bench.exe` (`tests/perf/shield
 - Filter-list parsing is a fuzz target (SEC-040) — not done yet; the parser is adblock-rust's, our preprocessor and sanity checks are unit tested.
 - v1 gaps (`docs/KNOWN_GAPS.md` row 5): scriptlets (SHLD-006), procedural cosmetic filters, generic class/id hide rules, `$removeparam` / `$csp`, element picker / custom rules editor (SHLD-007), user-added list URLs, sync (SHLD-010), service-worker requests, main-world injection.
 - Debug builds (`/MTd`) link a release-CRT Rust library; only the Release presets are verified.
+
+## Update: Shields v2 (2026-12-06)
+
+Same engine and interception path; most v1 gaps closed (`docs/bridge/shields.md`, STATUS SHLD-006/007/010):
+
+- **Scriptlets.** Veyra's own scriptlet library (`app/services/shields/rust/js/`, 63 scriptlets with uBO names
+  and aliases, no GPL code), registered as adblock-rust resources. The lists' `+js` rules are packed (zstd) into
+  each tab's CEF `extra_info`; the renderer builds small engines from them and runs the matching scriptlets in
+  `CefRenderProcessHandler::OnContextCreated` of every http(s) frame: the page's main world, before any page
+  script (CEF has no isolated world). This is the earliest point CEF offers; `frame->ExecuteJavaScript` from the
+  browser (v1 cosmetics) can run after the page's first scripts. Trusted scriptlets only from the uBO lists.
+  Freshness: the content agent's first message carries the generations it ran with; stale renderers get process
+  messages, and a frame that missed its scriptlets is loaded once more.
+- **Cosmetics.** A content agent (`rust/js/agent.js`) replaces the v1 stylesheet injection: hide selectors,
+  procedural filters and actions, and generic class/id rules (the agent reports the classes and ids it sees over
+  CEF process messages, not a page-visible API; throttled mutation observer).
+- **Network.** `$removeparam`; user `@@` exceptions in their own engine (adblock-rust reports an exception only
+  together with a matching block rule). `$csp` / `$header` are not applied: CEF cannot rewrite response headers
+  without proxying the response.
+- **Crate feature.** adblock `css-validation` is on (procedural selectors are parsed, not passed through as CSS):
+  adds cssparser, selectors, dtoa-short (MPL-2.0) and MIT/Apache crates (`THIRD_PARTY_NOTICES.md`).
+- Still open: user-added list URLs (SHLD-002), service-worker requests without a tab, sync of `shields.db`.
