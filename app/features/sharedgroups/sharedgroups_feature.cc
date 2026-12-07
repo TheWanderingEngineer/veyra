@@ -168,7 +168,7 @@ class SharedGroupsFeature : public Feature, public sync::SharedGroupsLocal {
       state.groups.push_back(sync::LocalMirrorGroup{g.id, g.window_id, g.mirror_id, g.title, g.color, {}});
     }
     for (const TabInfo& t : host_->AllTabs()) {
-      if (t.is_private) continue;
+      if (t.is_private || t.ghost) continue;  // TAB-017: ghost tabs are never mirrored.
       sync::LocalMirrorTab tab{t.tab_id, t.mirror_id, t.url, t.title, t.favicon, t.active, t.sleeping};
       auto g = t.group_id ? mirrored.find(t.group_id) : mirrored.end();
       if (g != mirrored.end()) {

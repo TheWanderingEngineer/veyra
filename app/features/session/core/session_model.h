@@ -86,6 +86,11 @@ class SessionModel {
   // Puts a removed entry back where it was (by closing time, same id).
   // False if it is not kept any more or its id is listed again.
   bool UndoRemoveClosed(int64_t id);
+  // TAB-016: an undo reopened tabs closed in |window_id| (by address): their
+  // newest recently-closed entries go, also when the close is reported up to
+  // kForgetPendingMs later (a page still running its unload handlers).
+  void ForgetClosedTabs(int window_id, const std::vector<std::string>& urls, int64_t now_ms);
+  static constexpr int64_t kForgetPendingMs = 10000;
   static constexpr size_t kMaxRemovedKept = 8;
   // Bumped on every change of the recently-closed list.
   uint64_t closed_version() const { return closed_version_; }
@@ -100,6 +105,9 @@ class SessionModel {
     std::string favicon;
     std::string custom_title;  // TAB-014.
     std::string mirror_id;     // Mirrored tab groups.
+    bool ghost = false;        // TAB-017 (never recently closed).
+    int ghost_minutes = 0;
+    int64_t ghost_last_used_ms = 0;
 
     bool operator==(const Tab&) const = default;
   };
@@ -122,6 +130,14 @@ class SessionModel {
   std::vector<Window> windows_;  // Opening order.
   std::deque<ClosedItem> closed_;
   std::deque<ClosedItem> removed_;  // Newest last (RemoveClosed).
+  struct PendingForget {
+    int window_id = 0;
+    std::string url;
+    int64_t until_ms = 0;
+  };
+  std::vector<PendingForget> forget_pending_;  // ForgetClosedTabs.
+  // Consumes a pending forget for this closed tab.
+  bool TakePendingForget(int window_id, const std::string& url, int64_t now_ms);
   int64_t next_closed_id_ = 1;
   uint64_t closed_version_ = 0;
   bool quitting_ = false;

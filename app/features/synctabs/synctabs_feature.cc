@@ -375,7 +375,7 @@ bool SyncTabsFeature::PageContextMenu(const TabInfo& tab, const std::string& lin
   // A link: its URL (no title known); the page: the tab's URL and title.
   const bool link = !link_url.empty();
   const std::string url = link ? link_url : tab.url;
-  if (tab.is_private || !IsWebUrl(url) || !Running()) return false;
+  if (tab.is_private || tab.ghost || !IsWebUrl(url) || !Running()) return false;  // TAB-017: ghosts stay here.
   RefreshDevices(/*force=*/false);
   std::vector<std::string> ids;
   for (const sync::DeviceView* d : Targets()) {
@@ -509,6 +509,7 @@ void SyncTabsFeature::HandleCommand(const BridgeRequest& request, BridgeCallback
       for (const TabInfo& t : host_->AllTabs()) {
         if (t.tab_id != tab_id) continue;
         if (t.is_private) return ReplyError(callback, 403, "tabs of private windows can't be sent");
+        if (t.ghost) return ReplyError(callback, 403, "ghost tabs stay on this device");  // TAB-017
         url = t.url;
         title = t.display_title();
         found = true;
@@ -520,7 +521,7 @@ void SyncTabsFeature::HandleCommand(const BridgeRequest& request, BridgeCallback
     } else {
       // The active tab of the calling window (command palette).
       for (const TabInfo& t : host_->AllTabs()) {
-        if (t.window_id == request.window_id && t.active && !t.is_private) {
+        if (t.window_id == request.window_id && t.active && !t.is_private && !t.ghost) {
           url = t.url;
           title = t.display_title();
         }

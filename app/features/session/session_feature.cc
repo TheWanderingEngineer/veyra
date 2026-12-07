@@ -67,6 +67,9 @@ session::TabState ToState(const TabInfo& info) {
   s.group_id = info.group_id;
   s.favicon = info.favicon;
   s.mirror_id = info.mirror_id;
+  s.ghost = info.ghost;
+  s.ghost_minutes = info.ghost_minutes;
+  s.ghost_last_used_ms = info.ghost_last_used_ms;
   return s;
 }
 
@@ -111,6 +114,9 @@ RestoredTab ToRestoredTab(const session::SavedTab& t) {
   out.pinned = t.pinned;
   out.group_id = t.pinned ? 0 : t.group;
   out.mirror_id = t.mirror_id;
+  out.ghost = t.ghost;
+  out.ghost_minutes = t.ghost_minutes;
+  out.ghost_last_used_ms = t.ghost_last_used_ms;
   return out;
 }
 
@@ -164,7 +170,12 @@ SessionData WithoutPinned(SessionData session) {
 class SessionFeature::SyncAccess : public session::SessionSyncAccess {
  public:
   explicit SyncAccess(SessionFeature* feature) : feature_(feature) {}
-  session::SessionData OpenWindows() const override { return feature_->model_.Snapshot(); }
+  // TAB-017: ghost tabs never leave the device.
+  session::SessionData OpenWindows() const override {
+    session::SessionData open = feature_->model_.Snapshot();
+    session::DropGhostTabs(open);
+    return open;
+  }
   void SetChangeObserver(std::function<void()> observer) override { feature_->sync_observer_ = std::move(observer); }
 
  private:
@@ -399,6 +410,11 @@ void SessionFeature::OnWindowClosed(int window_id, bool last_window) {
 
 void SessionFeature::OnWindowClosingKeepsPinnedTabs(int window_id) {
   model_.KeepPinnedTabs(window_id);  // Applied in WindowClosed().
+}
+
+void SessionFeature::OnClosedTabsReopened(int window_id, const std::vector<std::string>& urls) {
+  model_.ForgetClosedTabs(window_id, urls, WallNowMs());  // TAB-016.
+  AfterChange(false);
 }
 
 void SessionFeature::OnWindowPlacementChanged(int window_id,

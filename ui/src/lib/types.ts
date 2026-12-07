@@ -24,6 +24,8 @@ export interface Tab {
   sleeping: boolean;
   /** TAB-008: the number of the tab's hover card picture (0 or absent: none yet; tabs.preview fetches it). */
   thumb?: number;
+  /** TAB-017 ghost tab: when it closes if it stays unused (wall ms); 0 or absent: not a ghost. */
+  ghost?: number;
 }
 
 /** Group colors (GRP-001): --group-<id> tokens in styles/tokens.css. A group may also have a custom color, "#rrggbb"
@@ -160,6 +162,11 @@ export interface CommandArgs {
   'tabs.thumbHint': NoArgs;
   'tabs.switchToDuplicate': { id: number; other: number };
   'tabs.focusMode': { on?: boolean };
+  // Tabs pack 2 (ui/BRIDGE.md 3.1): undo the last tab change (TAB-016; tabs.undoState is a call()), ghost tabs (TAB-017).
+  'tabs.undo': NoArgs;
+  'tabs.newGhost': NoArgs;
+  /** minutes: one of the ghost durations, or 0 / absent for the profile's setting. */
+  'tabs.setGhost': { id: number; ghost: boolean; minutes?: number };
   'groups.create': { ids: number[]; title?: string; color?: GroupColor };
   'groups.update': { id: number; title?: string; color?: GroupColor; collapsed?: boolean };
   'groups.addTabs': { id: number; ids: number[] };

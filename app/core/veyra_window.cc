@@ -431,6 +431,7 @@ void VeyraWindow::OnWindowActivationChanged(CefRefPtr<CefWindow> window,
     DismissSidebarPopups("deactivate");
   }
   UpdateChromeColors();  // Inactive windows dim their caption.
+  NoteGhostFocus(active);  // TAB-017: its active tab is in use while focused.
 }
 
 VeyraWindow::VeyraWindow(std::vector<std::string> urls, int active_index,
@@ -1271,6 +1272,7 @@ void VeyraWindow::OnWindowDestroyed(CefRefPtr<CefWindow> window) {
   while (!tabs_.empty()) EraseTab(tabs_.front()->id);
   auto& live = LiveWindows();
   live.erase(std::remove(live.begin(), live.end(), this), live.end());
+  for (VeyraWindow* w : live) w->undo_.ForgetWindow(window_id_);  // TAB-016: nothing to move back.
   if (g_active_window == this) g_active_window = nullptr;
   auto& open = OpenWindows();
   open.erase(std::remove_if(open.begin(), open.end(),
@@ -1484,7 +1486,9 @@ void VeyraWindow::ActivateTab(int id) {
   PrepareActivation(target);  // Expand its group, create a lazy browser.
   const bool changed = active_tab_id_ != id || !target->activated_once;
   target->activated_once = true;
+  if (active_tab_id_ != id) TouchGhostTab(active_tab_id_);  // TAB-017: used until now.
   active_tab_id_ = id;
+  TouchGhostTab(id);
   NoteLinkActivation(id);  // TAB-015: another tab forgets the link opener.
   ApplyTabVisibility();
   FocusActiveTab();
@@ -1702,6 +1706,17 @@ bool VeyraWindow::OnProcessMessageReceived(
     CefRefPtr<CefListValue> args = message->GetArgumentList();
     if (source_process == PID_RENDERER && frame && args && args->GetType(0) == VTYPE_BOOL) {
       OnAudioReport(browser, frame->GetIdentifier().ToString(), args->GetBool(0));
+    }
+    return true;
+  }
+  // TAB-016: whether an editable element has the focus (Ctrl/Cmd+Z).
+  if (message->GetName() == tabs::kEditFocusMessage) {
+    if (VeyraWindow* owner = MovedTabOwner(browser)) {
+      return owner->OnProcessMessageReceived(browser, frame, source_process, message);
+    }
+    CefRefPtr<CefListValue> args = message->GetArgumentList();
+    if (source_process == PID_RENDERER && args && args->GetType(0) == VTYPE_BOOL) {
+      OnEditableFocus(browser, args->GetBool(0));
     }
     return true;
   }
@@ -2352,6 +2367,10 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
   }
 
   // Sidebar (full access).
+  // TAB-016/017 (app/core/veyra_window_undo.cc, veyra_window_ghost.cc): their
+  // own commands, and an undo record for the undoable commands below.
+  if (HandleTabsPlus2Command(cmd, args, callback)) return true;
+  UndoScope undo_scope(this, UndoKindOf(cmd, args));
   Tab* active = ActiveTab();
   if (cmd == "ui.ready") {
     PushState();
@@ -2536,6 +2555,9 @@ TabInfo VeyraWindow::MakeTabInfo(const Tab& tab) const {
   info.audible = tab.audible.shown();
   info.muted = tab.muted;
   info.mirror_id = tab.mirror_id;
+  info.ghost = tab.ghost;  // TAB-017.
+  info.ghost_minutes = tab.ghost_minutes;
+  if (tab.ghost) info.ghost_last_used_ms = tab.ghost_clock.LastUsedWallMs(GhostSteadyMs(), GhostWallMs());
   int index = 0;
   for (const auto& t : tabs_) {
     if (t.get() == &tab) break;
@@ -2559,6 +2581,11 @@ class WindowFeatureHost : public FeatureHost {
       // TAB-008: hover cards / thumbnails turned off drop the pictures.
       if (key == settings::kHoverCardsKey || key == settings::kHoverThumbnailsKey) {
         for (VeyraWindow* w : Windows()) w->OnHoverPrefsChanged();
+        return;
+      }
+      // TAB-017 / TAB-018: the tab list shows the new titles / closing times.
+      if (key == settings::kShortTitlesKey || key == settings::kGhostDurationKey) {
+        for (VeyraWindow* w : Windows()) w->PushState();
         return;
       }
       if (key != bookmarks_bar::kShowBarPref) return;

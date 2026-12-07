@@ -89,9 +89,11 @@
   const label = (t: Tab) => t.title.trim() || hostOf(t.url) || t.url || 'New Tab';
   const groupName = (g: TabGroup) => g.title || `${colorName(g.color)} group`;
   // A renamed tab (TAB-014) says so here only (no mark in the row): its name, then the page's own title.
+  // TAB-018: a shortened title shows in full (pageTitle). TAB-017's ghost mark is PanelChrome's (lazy).
   const tooltip = (t: Tab) => {
     const host = hostOf(t.url);
-    return label(t) + (t.renamed ? `\nRenamed · page: ${t.pageTitle || t.url}` : '') + (host && host !== label(t) ? `\n${host}` : '');
+    const name = label(t);
+    return (t.renamed ? `${name}\nRenamed · page: ${t.pageTitle || t.url}` : t.pageTitle || name) + (host && host !== name ? `\n${host}` : '');
   };
 
   function focusKey(key: string | undefined): void {
@@ -183,8 +185,8 @@
       const key = row?.dataset.key;
       if (!row || !key || !el.contains(row)) return null;
       const id = Number(key.slice(1));
-      const tab = key[0] === 't' ? (ui.tabs.find((x) => x.id === id) ?? null) : null;
-      const group = key[0] === 'g' ? ui.groups.find((x) => x.id === id) : undefined;
+      const tab = (key[0] === 't' && ui.tabs.find((x) => x.id === id)) || null;
+      const group = key[0] === 'g' && ui.groups.find((x) => x.id === id);
       return { row, key, id, tab, group, act: t.closest<HTMLElement>('[data-act]')?.dataset.act };
     };
     const handlers: Record<string, (e: Event, h: NonNullable<ReturnType<typeof find>>) => void> = {

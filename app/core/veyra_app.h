@@ -82,8 +82,13 @@ class VeyraApp : public CefApp,
                                 CefRefPtr<CefFrame> frame,
                                 CefProcessId source_process,
                                 CefRefPtr<CefProcessMessage> message) override;
+  // TAB-016: tells the browser whether an editable element has the focus.
+  void OnFocusedNodeChanged(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
+                            CefRefPtr<CefDOMNode> node) override;
 
  private:
+  // Renderer only: browser id -> the last editable-focus state sent.
+  std::map<int, bool> edit_focus_;
   // Renderer side of the UI bridge. Only created in renderer processes.
   CefRefPtr<CefMessageRouterRendererSide> renderer_router_;
   // Renderer only: forces web frames' script contexts (tab audio, TAB-005).

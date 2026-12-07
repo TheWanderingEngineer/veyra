@@ -403,3 +403,57 @@ TEST(SessionTypes, UrlRules) {
   const std::string cut = TruncateTitle(title);
   EXPECT_EQ(cut.size(), kMaxSavedTitleLength - 1);
 }
+
+// TAB-017: ghost tabs stay in the running session (with their clock) but
+// never become recently closed, alone or in a closed window.
+TEST(SessionModel, GhostTabsAreSavedButNeverRecentlyClosed) {
+  SessionModel m;
+  OpenTwoWindows(m);
+  TabState ghost = Tab(1, 5, 3, "https://ghost.test/");
+  ghost.ghost = true;
+  ghost.ghost_minutes = 60;
+  ghost.ghost_last_used_ms = 1234;
+  m.TabCreated(ghost);
+  SessionData s = m.Snapshot();
+  ASSERT_EQ(s.windows[0].tabs.size(), 4u);
+  EXPECT_TRUE(s.windows[0].tabs[3].ghost);
+  EXPECT_EQ(s.windows[0].tabs[3].ghost_minutes, 60);
+  EXPECT_EQ(s.windows[0].tabs[3].ghost_last_used_ms, 1234);
+  EXPECT_TRUE(m.TabClosed(ghost, false, 5));
+  EXPECT_TRUE(m.closed().empty());
+
+  // A closed window is recorded without its ghosts.
+  ghost.tab_id = 6;
+  ghost.window_id = 2;
+  ghost.index = 1;
+  m.TabCreated(ghost);
+  m.TabClosed(Tab(2, 4, 0, "https://d.test/"), true, 7);
+  m.TabClosed(ghost, true, 7);
+  EXPECT_TRUE(m.WindowClosed(2, false, 7));
+  ASSERT_EQ(m.closed().size(), 1u);
+  ASSERT_EQ(m.closed().front().window.tabs.size(), 1u);
+  EXPECT_EQ(m.closed().front().window.tabs[0].url, "https://d.test/");
+}
+
+// TAB-016: an undo reopened closed tabs; their recently-closed entries go,
+// also when the close is reported after the undo.
+TEST(SessionModel, ForgetClosedTabsNowAndWhenReportedLater) {
+  SessionModel m;
+  OpenTwoWindows(m);
+  m.TabClosed(Tab(1, 1, 0, "https://a.test/"), false, 100);
+  ASSERT_EQ(m.closed().size(), 1u);
+  m.ForgetClosedTabs(1, {"https://a.test/", "https://c.test/"}, 200);
+  EXPECT_TRUE(m.closed().empty());
+  // c's close arrives late: not recorded.
+  m.TabClosed(Tab(1, 3, 1, "https://c.test/"), false, 300);
+  EXPECT_TRUE(m.closed().empty());
+  // A pending forget is for its own window and address, and expires.
+  m.ForgetClosedTabs(2, {"https://d.test/"}, 400);
+  m.TabCreated(Tab(1, 7, 1, "https://e.test/"));
+  m.TabClosed(Tab(1, 7, 1, "https://e.test/"), false, 500);
+  EXPECT_EQ(m.closed().size(), 1u);
+  m.TabCreated(Tab(2, 8, 1, "https://f.test/"));
+  m.TabClosed(Tab(2, 4, 0, "https://d.test/"), false,
+              400 + SessionModel::kForgetPendingMs + 1);
+  EXPECT_EQ(m.closed().size(), 2u);
+}

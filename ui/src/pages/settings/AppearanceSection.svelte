@@ -4,7 +4,6 @@
   // (sections.ts); preferences through ./prefs.svelte.ts. New appearance options are one more row in a card below
   // (and a search entry in sections.ts).
   import Segmented from '../../lib/controls/Segmented.svelte';
-  import Radio from '../../lib/controls/Radio.svelte';
   import Switch from '../../lib/controls/Switch.svelte';
   import type { SectionProps } from './sections';
   import { prefs } from './prefs.svelte';
@@ -27,22 +26,6 @@
   const weightOptions = GROUP_TITLE_WEIGHTS.map((v) => [v, WEIGHT_LABELS[v]] as const);
   const gtSize = $derived(prefs.get('appearance.groupTitleSize'));
   const gtWeight = $derived(prefs.get('appearance.groupTitleWeight'));
-  const stickyNewTab = $derived(prefs.get('appearance.stickyNewTab'));
-  // Tabs pack: hover cards and their pictures (TAB-008), the "Already open" notice (TAB-012).
-  const hoverCards = $derived(prefs.get('tabs.hoverCards'));
-  const hoverThumbs = $derived(prefs.get('tabs.hoverThumbnails'));
-  const dupNotice = $derived(prefs.get('tabs.duplicateNotice'));
-  const packRows = $derived(
-    (hoverCards && show('hover-cards')) || (hoverThumbs && show('hover-thumbnails')) || (dupNotice && show('duplicate-notice')),
-  );
-
-  // TAB-015: what a plain click on a link does (Ctrl/Cmd, Shift and middle clicks keep their meaning).
-  const linkClick = $derived(prefs.get('tabs.linkClick'));
-  const LINK_MODES: [string, string, string][] = [
-    ['new-tab', 'Open in a new tab', 'The page opens in a new tab next to this one, and Veyra switches to it.'],
-    ['same-tab', 'Open in the same tab', 'The page replaces the one you are on, like most browsers do.'],
-    ['other-sites', 'New tab only for other sites', 'Links within the same site stay in the tab; links to other sites open a new tab.'],
-  ];
 </script>
 
 {#if show('theme') || show('finish')}
@@ -90,24 +73,9 @@
   </div>
 {/if}
 
-{#if (stickyNewTab && show('sticky-new-tab')) || (gtSize && show('group-title-size')) || (gtWeight && show('group-title-weight')) || packRows}
+{#if (gtSize && show('group-title-size')) || (gtWeight && show('group-title-weight'))}
   <h3>Tabs</h3>
   <div class="card">
-    {#if stickyNewTab && show('sticky-new-tab')}
-      <!-- VT-001: the "New tab" row stays at the top of the tab list while it scrolls. -->
-      <div class="row" id="sticky-new-tab">
-        <div class="text">
-          <label class="label" for="sticky-new-tab-switch">Keep “New tab” in view</label>
-          <span class="hint">The New tab button stays at the top of the tab list while you scroll through many tabs.</span>
-        </div>
-        <Switch
-          id="sticky-new-tab-switch"
-          checked={stickyNewTab.value === true}
-          disabled={!stickyNewTab.editable}
-          onchange={(e) => prefs.set('appearance.stickyNewTab', e.currentTarget.checked)}
-        />
-      </div>
-    {/if}
     <!-- GRP-001: how the sidebar draws group names (it follows at once). -->
     {#if gtSize && show('group-title-size')}
       <div class="row" id="group-title-size">
@@ -141,71 +109,6 @@
         />
       </div>
     {/if}
-    <!-- Tabs pack (TAB-008, TAB-012): hover cards, their pictures and the "Already open" notice. -->
-    {#if hoverCards && show('hover-cards')}
-      <div class="row" id="hover-cards">
-        <div class="text">
-          <label class="label" for="hover-cards-switch">Tab previews on hover</label>
-          <span class="hint">Resting the pointer on a tab shows a card with its full title, its site and whether it is asleep or playing sound.</span>
-        </div>
-        <Switch
-          id="hover-cards-switch"
-          checked={hoverCards.value === true}
-          disabled={!hoverCards.editable}
-          onchange={(e) => prefs.set('tabs.hoverCards', e.currentTarget.checked)}
-        />
-      </div>
-    {/if}
-    {#if hoverThumbs && show('hover-thumbnails')}
-      <div class="row" id="hover-thumbnails">
-        <div class="text">
-          <label class="label" for="hover-thumbnails-switch">Page pictures in previews</label>
-          <span class="hint">The card shows a small picture of the page. Pictures stay in memory only and are never saved. Not available on macOS.</span>
-        </div>
-        <Switch
-          id="hover-thumbnails-switch"
-          checked={hoverThumbs.value === true}
-          disabled={!hoverThumbs.editable || hoverCards?.value === false}
-          onchange={(e) => prefs.set('tabs.hoverThumbnails', e.currentTarget.checked)}
-        />
-      </div>
-    {/if}
-    {#if dupNotice && show('duplicate-notice')}
-      <div class="row" id="duplicate-notice">
-        <div class="text">
-          <label class="label" for="duplicate-notice-switch">Tell me when a page is already open</label>
-          <span class="hint">Opening a page that is open in another tab offers to switch to it. Private and normal windows are never compared.</span>
-        </div>
-        <Switch
-          id="duplicate-notice-switch"
-          checked={dupNotice.value === true}
-          disabled={!dupNotice.editable}
-          onchange={(e) => prefs.set('tabs.duplicateNotice', e.currentTarget.checked)}
-        />
-      </div>
-    {/if}
-  </div>
-{/if}
-
-{#if linkClick && show('link-click')}
-  {@const lc = linkClick}
-  <h3>Links</h3>
-  <div class="card">
-    <div class="row column" id="link-click">
-      <fieldset disabled={!lc.editable}>
-        <legend>When you click a link</legend>
-        {#each LINK_MODES as [mode, label, hint] (mode)}
-          <label class="choice">
-            <Radio name="link-click" value={mode} checked={lc.value === mode} onchange={() => prefs.set('tabs.linkClick', mode)} />
-            <span class="text">
-              <span class="label">{label}</span>
-              <span class="hint">{hint}</span>
-            </span>
-          </label>
-        {/each}
-      </fieldset>
-      <p class="hint">Ctrl/Cmd+click, Shift+click and middle click keep their usual meaning. Private windows follow this setting too.</p>
-    </div>
   </div>
 {/if}
 

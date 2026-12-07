@@ -22,6 +22,8 @@ interface MockTab {
   sleeping?: boolean;
   /** TAB-014: tabs.rename ("" = none). */
   name?: string;
+  /** TAB-017: when the ghost tab closes (0 / absent: not a ghost). */
+  ghost?: number;
 }
 
 const NEW_TAB_URL = 'veyra://newtab';
@@ -164,6 +166,7 @@ export function createMockCefQuery(): CefQueryFn {
           audible: false,
           muted: !!t.muted,
           sleeping: t.sleeping === true,
+          ghost: t.ghost ?? 0,
         }),
       ),
       groups: groups.filter((g) => tabs.some((t) => t.group === g.id)),
@@ -495,6 +498,26 @@ export function createMockCefQuery(): CefQueryFn {
         return null;
       case 'frame.colors':
         return null; // Native title strip only; nothing to mock.
+      // Tabs pack 2 (TAB-016/017): ghost tabs close a day after "now"; undo has nothing to undo here.
+      case 'tabs.newGhost': {
+        const t = newTab();
+        t.ghost = Date.now() + 86_400_000;
+        activeId = t.id;
+        reply = JSON.stringify({ ok: true, id: t.id });
+        break;
+      }
+      case 'tabs.setGhost': {
+        const t = byId(args.id);
+        if (!t || typeof args.ghost !== 'boolean') return 'expected {id, ghost}';
+        t.ghost = args.ghost ? Date.now() + (Number(args.minutes) || 1440) * 60_000 : 0;
+        break;
+      }
+      case 'tabs.undoState':
+        reply = JSON.stringify({ ok: true, canUndo: false, label: '', text: '', count: 0, depth: 0 });
+        return null;
+      case 'tabs.undo':
+        reply = JSON.stringify({ ok: true, undone: false });
+        return null;
       default:
         return `unknown command ${cmd}`;
     }

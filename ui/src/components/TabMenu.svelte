@@ -21,6 +21,7 @@
   import { parseTargets, type SendTarget } from './synctabs/model';
   import { mirrorGroup, mirrorStatus, stopMirroring } from './sharedgroups/mirror.svelte';
   import { canMirror } from './sharedgroups/model';
+  import { GHOST_DURATIONS } from './ghostModel';
 
   let {
     kind,
@@ -62,7 +63,7 @@
   let menu: HTMLDivElement | undefined = $state();
   /** "groups": the "Add to group" list; "group": the group menu of |groupId|; "confirm": its "Delete group?";
    *  "rename": a pinned tile's name field (TAB-014; a row edits its name in place). */
-  let view = $state<'tab' | 'groups' | 'group' | 'confirm' | 'rename' | 'devices' | 'stopask'>('tab');
+  let view = $state<'tab' | 'groups' | 'group' | 'confirm' | 'rename' | 'devices' | 'stopask' | 'ghostTime'>('tab');
   let groupId = $state(0);
   // The first view; again when TabList points an open menu at another tab or group.
   $effect.pre(() => {
@@ -216,6 +217,8 @@
       copyLink: () => copyLink(t.url),
       sendToDevice: () => (view = 'devices'),
       readingList: () => saveToList(t),
+      ghost: () => send('tabs.setGhost', { id, ghost: !t.ghost }),
+      ghostTime: () => (view = 'ghostTime'),
       close: () => send('tabs.close', { id }),
       closeOthers: () => send('tabs.closeOthers', { id }),
       closeAbove: () => send('tabs.closeAbove', { id }),
@@ -223,14 +226,20 @@
       closeDuplicates: () => send('tabs.closeDuplicates', { id }),
     };
     const others = ui.groups.filter((g) => g.id !== t.group).length;
-    return tabMenu(t, ui.tabs, others, favorite, !!targets, !ui.private).flatMap((e) =>
+    const mirrored = !!ui.groups.find((g) => g.id === t.group)?.mirrored;
+    return tabMenu(t, ui.tabs, others, favorite, !!targets, !ui.private, !mirrored).flatMap((e) =>
       e
         ? [
             {
               ...e,
               run: run[e.action],
-              keep: e.action === 'newGroup' || e.action === 'addToGroup' || e.action === 'sendToDevice' || (e.action === 'rename' && (t.pinned || !onRename)),
-              icon: e.action === 'addToGroup' || e.action === 'sendToDevice' ? ('more' as const) : undefined,
+              keep:
+                e.action === 'newGroup' ||
+                e.action === 'addToGroup' ||
+                e.action === 'sendToDevice' ||
+                e.action === 'ghostTime' ||
+                (e.action === 'rename' && (t.pinned || !onRename)),
+              icon: e.action === 'addToGroup' || e.action === 'sendToDevice' || e.action === 'ghostTime' ? ('more' as const) : undefined,
             },
             // Mirrored tab groups (docs/bridge/sharedgroups.md): right after "Add to new group", while they sync.
             ...(e.action === 'newGroup' && mirrorOffer
@@ -348,11 +357,35 @@
   const back = () => {
     view = 'tab';
   };
+
+  // TAB-016: "Undo <last tab change>" first in the tab, selection and group menus while there is one.
+  let undoLabel = $state('');
+  onMount(() => {
+    call('tabs.undoState').then(
+      (r) => {
+        const s = r as { canUndo?: unknown; label?: unknown };
+        undoLabel = s?.canUndo === true && typeof s.label === 'string' ? s.label.slice(0, 80) : '';
+      },
+      () => {},
+    );
+  });
+  const undoFirst = (list: (Entry | null)[]): (Entry | null)[] =>
+    undoLabel ? [{ label: undoLabel, run: () => send('tabs.undo', {}) }, null, ...list] : list;
+
+  /** TAB-017 "Close after…": the ghost tab's own duration, or the one from Settings. */
+  const ghostTimes = (): (Entry | null)[] => [
+    { label: 'As set in Settings', run: () => send('tabs.setGhost', { id, ghost: true, minutes: 0 }) },
+    null,
+    ...GHOST_DURATIONS.map((d) => ({ label: d.label, run: () => send('tabs.setGhost', { id, ghost: true, minutes: d.minutes }) })),
+    null,
+    { label: 'Back', run: back, keep: true, icon: 'back' as const },
+  ];
+
   const entries: (Entry | null)[] = $derived(
-    view === 'tab' && tab
-      ? many
-        ? selectionEntries(many)
-        : tabEntries(tab)
+    view === 'ghostTime' && tab
+      ? ghostTimes()
+      : view === 'tab' && tab
+      ? undoFirst(many ? selectionEntries(many) : tabEntries(tab))
       : view === 'groups' && tab
         ? [
             ...ui.groups
@@ -368,7 +401,7 @@
               { label: 'Back', run: back, keep: true, icon: 'back' as const },
             ]
         : view === 'group' && group
-          ? groupEntries(group)
+          ? undoFirst(groupEntries(group))
           : view === 'confirm' && group
             ? confirmEntries(group)
             : view === 'stopask' && group
@@ -462,7 +495,7 @@
         break;
       case 'Escape':
         e.preventDefault();
-        if (view === 'groups' || view === 'confirm' || view === 'devices' || view === 'stopask') {
+        if (view === 'groups' || view === 'confirm' || view === 'devices' || view === 'stopask' || view === 'ghostTime') {
           view = view === 'confirm' || view === 'stopask' ? 'group' : 'tab';
           return;
         }
@@ -514,6 +547,8 @@
     ? `Stop mirroring ${group ? groupName(group) : ''}?`
     : view === 'devices' && tab
       ? `Send ${label(tab)} to device`
+    : view === 'ghostTime' && tab
+      ? `Close ${label(tab)} after`
     : view === 'group'
       ? `Group ${group ? groupName(group) : ''}`
       : many

@@ -3,7 +3,7 @@
 // Pages come from a loopback server this script starts (no network). Mouse and keys are DevTools Input events into
 // the sidebar page (never OS input). Covers:
 //  - TAB-008 hover cards: the first card after the delay, the next one at once, never over the hovered row, the
-//    active / a background / a sleeping tab's picture (Windows; macOS: text cards), a keyboard-focused row's card, the
+//    active / a background / a sleeping tab's picture (Windows; macOS 14.4+ too: KNOWN_GAPS #18), a keyboard-focused row's card, the
 //    capture cost (ms, bytes, memory held) from tabs.preview's test-only stats.
 //  - TAB-012 "Already open": the sidebar notice, "Switch to it" (closes the fresh duplicate), "Keep both", "Close
 //    duplicate tabs".
@@ -161,7 +161,7 @@ const first = (await rows())[0];
 let reply = await preview(first.id);
 const thumbs = reply?.thumbnails === true;
 check(typeof reply === 'object' && reply.cards === true, 'tabs.preview answers (cards on by default)', JSON.stringify(reply).slice(0, 120));
-check(thumbs === !mac, `pictures ${mac ? 'off on macOS (text cards)' : 'on on Windows'}`, `thumbnails ${reply?.thumbnails}`);
+check(thumbs, `pictures on (${mac ? 'macOS: ScreenCaptureKit, own window' : 'Windows'})`, `thumbnails ${reply?.thumbnails}`);
 const opened = {};
 for (const n of ['a', 'b', 'c', 'd', 'e']) {
   const before = (await preview((await rows())[0].id))?.stats?.captures ?? 0;

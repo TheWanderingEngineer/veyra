@@ -38,6 +38,8 @@
 
   const windows: Entry[] = [
     { label: 'New tab', keys: keys('T'), run: () => send('tabs.new', {}) },
+    // TAB-017: a tab that closes by itself after a while unused.
+    { label: 'New ghost tab', keys: keys('N', false, true), run: () => send('tabs.newGhost', {}) },
     { label: 'New window', keys: keys('N'), run: () => send('window.new', {}) },
     { label: 'New private window', keys: keys('N', true), run: () => send('window.newPrivate', {}) },
   ];

@@ -148,6 +148,13 @@ const std::vector<db::Migration>& SessionStore::Migrations() {
       {6,
        "ALTER TABLE snapshot_tabs ADD COLUMN mirror_id TEXT NOT NULL DEFAULT '';"
        "ALTER TABLE snapshot_groups ADD COLUMN mirror_id TEXT NOT NULL DEFAULT '';"},
+      // Ghost tabs (TAB-017): 1 = a ghost tab, its own duration in minutes
+      // (0: the profile's setting) and when it was last used (wall ms).
+      // Snapshot only (ghost tabs are never recently closed).
+      {7,
+       "ALTER TABLE snapshot_tabs ADD COLUMN ghost INTEGER NOT NULL DEFAULT 0;"
+       "ALTER TABLE snapshot_tabs ADD COLUMN ghost_minutes INTEGER NOT NULL DEFAULT 0;"
+       "ALTER TABLE snapshot_tabs ADD COLUMN ghost_last_used INTEGER NOT NULL DEFAULT 0;"},
   };
   return kMigrations;
 }
@@ -207,8 +214,9 @@ bool SessionStore::InsertSnapshot(int64_t run_id, const SessionData& session,
       "width, height, show_state) VALUES (?, ?, ?, ?, ?, ?, ?, ?);");
   auto tab = db_.Prepare(
       "INSERT INTO snapshot_tabs(snapshot_id, window_position, position, url, "
-      "title, pinned, group_id, favicon, custom_title, mirror_id) "
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);");
+      "title, pinned, group_id, favicon, custom_title, mirror_id, ghost, "
+      "ghost_minutes, ghost_last_used) "
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);");
   auto group = db_.Prepare(
       "INSERT INTO snapshot_groups(snapshot_id, window_position, group_id, "
       "title, color, collapsed, mirror_id) VALUES (?, ?, ?, ?, ?, ?, ?);");
@@ -240,6 +248,9 @@ bool SessionStore::InsertSnapshot(int64_t run_id, const SessionData& session,
                .Bind(8, window.tabs[t].favicon)
                .Bind(9, window.tabs[t].custom_title)
                .Bind(10, window.tabs[t].mirror_id)
+               .Bind(11, window.tabs[t].ghost ? 1 : 0)
+               .Bind(12, window.tabs[t].ghost_minutes)
+               .Bind(13, window.tabs[t].ghost_last_used_ms)
                .Run()) {
         return false;
       }
@@ -369,7 +380,8 @@ std::optional<StoredSession> SessionStore::LoadLatestSnapshot(
   }
   auto tabs = db_.Prepare(
       "SELECT window_position, url, title, pinned, group_id, custom_title, "
-      "favicon, mirror_id FROM snapshot_tabs WHERE snapshot_id = ? "
+      "favicon, mirror_id, ghost, ghost_minutes, ghost_last_used FROM snapshot_tabs "
+      "WHERE snapshot_id = ? "
       "ORDER BY window_position, position;");
   if (!tabs) return std::nullopt;
   tabs->Bind(1, snapshot_id);
@@ -378,6 +390,9 @@ std::optional<StoredSession> SessionStore::LoadLatestSnapshot(
     if (it == by_position.end()) continue;
     SavedTab tab = ReadTab(*tabs, 1, true);
     tab.mirror_id = tabs->ColumnText(7);
+    tab.ghost = tabs->ColumnInt(8) != 0;
+    tab.ghost_minutes = tab.ghost ? std::max(0, tabs->ColumnInt(9)) : 0;
+    tab.ghost_last_used_ms = tab.ghost ? tabs->ColumnInt64(10) : 0;
     out.data.windows[it->second].tabs.push_back(std::move(tab));
   }
   auto groups = db_.Prepare(

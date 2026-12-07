@@ -159,6 +159,29 @@ void ClearMirrorIds(SavedWindow& window) {
   for (SavedGroup& group : window.groups) group.mirror_id.clear();
 }
 
+void DropGhostTabs(SavedWindow& window) {
+  if (std::none_of(window.tabs.begin(), window.tabs.end(), [](const SavedTab& t) { return t.ghost; })) {
+    return;
+  }
+  SavedWindow kept;
+  kept.groups = window.groups;
+  kept.placement = window.placement;
+  int active = 0;  // The active tab, else the nearest kept tab before it.
+  for (size_t i = 0; i < window.tabs.size(); ++i) {
+    if (window.tabs[i].ghost) continue;
+    if (static_cast<int>(i) <= window.active_index) active = static_cast<int>(kept.tabs.size());
+    kept.tabs.push_back(window.tabs[i]);
+  }
+  kept.active_index = active;
+  NormalizeGroups(kept);
+  window = std::move(kept);
+}
+
+void DropGhostTabs(SessionData& session) {
+  for (SavedWindow& w : session.windows) DropGhostTabs(w);
+  std::erase_if(session.windows, [](const SavedWindow& w) { return w.tabs.empty(); });
+}
+
 bool SavedPlacement::valid() const { return width > 0 && height > 0; }
 
 SavedPlacement SanitizePlacement(const SavedPlacement& p) {

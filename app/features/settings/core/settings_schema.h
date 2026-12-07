@@ -54,6 +54,13 @@ inline constexpr std::string_view kLinkClickModes[] = {"new-tab", "same-tab", "o
 inline constexpr char kHoverCardsKey[] = "tabs.hoverCards";
 inline constexpr char kHoverThumbnailsKey[] = "tabs.hoverThumbnails";
 inline constexpr char kDuplicateNoticeKey[] = "tabs.duplicateNotice";
+// Tabs pack 2: how long a ghost tab may stay unused before it closes itself
+// (TAB-017, app/core/tabs/ghost_tabs.h kGhostDurations) and shorter tab titles
+// in the tab list (TAB-018, on by default).
+inline constexpr char kGhostDurationKey[] = "tabs.ghostDuration";
+inline constexpr char kDefaultGhostDuration[] = "1d";
+inline constexpr std::string_view kGhostDurationIds[] = {"30m", "1h", "6h", "12h", "1d", "3d", "1w", "1mo"};
+inline constexpr char kShortTitlesKey[] = "tabs.shortTitles";
 // Registered by the downloads feature; editable here once it exists.
 inline constexpr char kDownloadsDirectoryKey[] = "downloads.directory";
 inline constexpr char kDownloadsAskWhereKey[] = "downloads.askWhere";
