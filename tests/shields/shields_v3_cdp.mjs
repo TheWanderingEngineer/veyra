@@ -361,10 +361,21 @@ await decisions();
   check(ok, 'it is downloaded: 1 rule', JSON.stringify(l));
   check(l?.title === 'Veyra test list', 'its "! Title:" is shown', l?.title);
   check(requests.slice(before).filter((r) => r.host.startsWith('lists.')).every((r) => r.url === '/list.txt'), 'only that address was fetched');
-  // Its rule blocks (after the engine rebuild).
-  await sleep(1500);
+  // Its rule blocks once the engines are rebuilt in the background (a few seconds): reload until a load of the
+  // page no longer reaches the image host.
+  const imgHits = () => requests.filter((r) => r.host.startsWith('img.userblocked')).length;
   const c = await openTab(`${SITE}/hide`);
-  check(!saw((r) => r.host.startsWith('img.userblocked')), "the added list's rule blocks requests");
+  let blocks = false;
+  for (let i = 0; i < 30 && !blocks; i++) {
+    const n = imgHits();
+    await c.send('Page.reload', { ignoreCache: true });
+    await sleep(300);
+    await until(() => c.js('document.readyState === "complete"'), 10000);
+    await sleep(300);
+    blocks = imgHits() === n;
+    if (!blocks) await sleep(700);
+  }
+  check(blocks, "the added list's rule blocks requests");
   // Refresh: a conditional request.
   await side.q('shields.refreshList', { id });
   check(await until(() => saw((r) => r.host.startsWith('lists.') && r.inm === '"v1"'), 10000), 'refresh sends If-None-Match (ETag)');
@@ -397,10 +408,15 @@ await decisions();
   for (const x of [id, ...Object.values(errs)]) await side.q('shields.removeList', { id: x });
   s = await side.q('shields.getSettings');
   check(s.userLists.length === 0, 'removeList removes them');
-  await sleep(1500);
-  await c.send('Page.reload', { ignoreCache: true });
-  await until(() => c.js('document.readyState === "complete"'), 10000);
-  check(await until(() => saw((r) => r.host.startsWith('img.userblocked')), 5000), 'its rule stops blocking once removed');
+  let unblocked = false;
+  for (let i = 0; i < 30 && !unblocked; i++) {
+    const n = imgHits();
+    await c.send('Page.reload', { ignoreCache: true });
+    await sleep(300);
+    await until(() => c.js('document.readyState === "complete"'), 10000);
+    unblocked = await until(() => imgHits() > n, 1000);
+  }
+  check(unblocked, 'its rule stops blocking once removed');
   settings.close();
 }
 
