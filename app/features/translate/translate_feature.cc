@@ -31,9 +31,11 @@
 #include <vector>
 
 #include "app/features/feature.h"
+#include "app/features/settings/core/palette_spec.h"
 #include "app/features/settings/core/settings_schema.h"
 #include "app/features/translate/ai_client.h"
 #include "app/features/translate/core/ai_prompt.h"
+#include "app/features/translate/core/headword.h"
 #include "app/features/translate/core/languages.h"
 #include "app/features/translate/core/model_catalog.h"
 #include "app/features/translate/core/text_markup.h"
@@ -172,7 +174,7 @@ class TranslateFeature : public Feature, public TranslationModels::Listener {
       if (key == translate::kConfigPref) {
         config_ = translate::ParseConfig(host_->Prefs().GetString(translate::kConfigPref));
         ConfigChanged();
-      } else if (key == settings::kThemeKey) {
+      } else if (key == settings::kThemeKey || key == settings::kFinishKey || key == settings::kPaletteKey) {
         SendConfigToTabs();
       }
     });
@@ -553,6 +555,32 @@ class TranslateFeature : public Feature, public TranslationModels::Listener {
       theme = std::string(settings::ThemeName(settings::ParseTheme(host_->Prefs().GetString(settings::kThemeKey))));
     }
     cfg->SetString("theme", theme);
+    // TRN-006 (0.2.9): the card follows Veyra's finish and color palette (THM-013, THM-014); a private window keeps
+    // Veyra's own colors, as its frame does.
+    CefRefPtr<CefDictionaryValue> look = CefDictionaryValue::Create();
+    if (host_ && host_->Prefs().IsRegistered(settings::kFinishKey)) {
+      look->SetString("finish",
+                      std::string(settings::FinishName(settings::ParseFinish(host_->Prefs().GetString(settings::kFinishKey)))));
+    }
+    if (host_ && !is_private && host_->Prefs().IsRegistered(settings::kPaletteKey)) {
+      const auto attrs = settings::PaletteAttributes(host_->Prefs().GetString(settings::kPaletteKey));
+      auto get = [&](std::string_view k) {
+        for (const auto& [name, value] : attrs) {
+          if (name == k) return value;
+        }
+        return std::string();
+      };
+      const std::pair<const char*, const char*> colors[] = {
+          {"accent", "pal"}, {"accentDark", "pad"}, {"card", "prl"}, {"cardDark", "ptd"}};
+      for (const auto& [field, attr] : colors) {
+        if (const std::string v = get(attr); !v.empty()) look->SetString(field, v);
+      }
+      if (get("pgx") == "1") {
+        if (const std::string v = get("pglb"); !v.empty()) look->SetString("accent2", v);
+        if (const std::string v = get("pgdb"); !v.empty()) look->SetString("accent2Dark", v);
+      }
+    }
+    cfg->SetDictionary("look", look);
     CefRefPtr<CefDictionaryValue> labels = CefDictionaryValue::Create();
     labels->SetString("title", "Translation");
     labels->SetString("translate", "Translate");
@@ -797,12 +825,21 @@ class TranslateFeature : public Feature, public TranslationModels::Listener {
     } else {
       texts.push_back(translate::EscapeHtml(job->text));
     }
+    // TRN-006: an Arabic word is also translated without its proclitics ("والكتابة" -> "كتابة"), for the headline.
+    size_t stripped_at = 0;
+    if (job->short_sel && job->from == "ar") {
+      const std::string stripped = translate::StripArabicProclitics(translate::TrimSpace(job->text));
+      if (stripped != translate::TrimSpace(job->text)) {
+        stripped_at = texts.size();
+        texts.push_back(translate::EscapeHtml(stripped));
+      }
+    }
     std::weak_ptr<bool> alive = alive_;
     auto engine_id = std::make_shared<int>(0);
     const int engine_job = TranslateEngine::Get().Translate(
         pairs, texts, true, TranslateEngine::kSelection,
-        [this, alive, tab_id, job, index, with_context, engine_id](std::vector<std::string> out, std::string error,
-                                                                    int ms) {
+        [this, alive, tab_id, job, index, with_context, stripped_at, engine_id](std::vector<std::string> out,
+                                                                                 std::string error, int ms) {
           if (alive.expired() || !host_) return;
           auto it = tabs_.find(tab_id);
           if (it == tabs_.end()) return;
@@ -813,23 +850,25 @@ class TranslateFeature : public Feature, public TranslationModels::Listener {
           }
           CefRefPtr<CefDictionaryValue> d = Bubble(*job, "done");
           std::vector<translate::MarkedPart> parts = translate::ParseMarked(out[0]);
-          if (with_context) {
-            const std::string alone = translate::TrimSpace(translate::PlainText(translate::ParseMarked(out[1])));
-            const std::string meaning = translate::ContextMeaning(translate::MarkedText(parts), alone);
-            std::vector<std::string> alternatives;
-            // "Bread" next to "bread" is no alternative.
-            const bool same = alone.size() == meaning.size() &&
-                              std::equal(alone.begin(), alone.end(), meaning.begin(), [](char x, char y) {
-                                return std::tolower(static_cast<unsigned char>(x)) == std::tolower(static_cast<unsigned char>(y));
-                              });
-            if (!alone.empty() && !same) alternatives.push_back(alone);
+          auto plain = [&](size_t i) {
+            return i < out.size() ? translate::TrimSpace(translate::PlainText(translate::ParseMarked(out[i]))) : "";
+          };
+          if (job->short_sel) {
+            // The headline: the word's dictionary meaning in base form; the sentence only picks the sense
+            // (core/headword.h). The sentence below keeps the in-context words marked.
+            translate::HeadwordInput hw;
+            hw.from = job->from;
+            hw.to = job->to;
+            hw.word = job->text;
+            hw.before = job->before;
+            hw.after = job->after;
+            hw.alone = with_context ? plain(1) : plain(0);
+            if (stripped_at) hw.stripped = plain(stripped_at);
+            if (with_context) hw.context = translate::ContextMeaning(translate::MarkedText(parts), hw.alone);
+            const translate::Headword head = translate::ChooseHeadword(hw);
             d->SetString("word", job->text);
-            d->SetString("meaning", meaning);
-            d->SetList("alternatives", StringList(alternatives));
-          } else if (job->short_sel) {
-            // A word without a sentence: the word and its translation.
-            d->SetString("word", job->text);
-            d->SetString("meaning", translate::TrimSpace(translate::PlainText(parts)));
+            d->SetString("meaning", head.headline.empty() ? plain(0) : head.headline);
+            d->SetList("alternatives", StringList(head.alternatives));
           }
           FinishBubble(tab_id, *job, d, parts, "local", "On device", false, ms);
         });
@@ -899,9 +938,21 @@ class TranslateFeature : public Feature, public TranslationModels::Listener {
               parts.push_back({tr, false});
             }
             if (job->short_sel) {
+              // TRN-006: the model's dictionary headword leads; its in-sentence meaning (marked in the sentence)
+              // becomes an alternative when it differs.
+              const std::string head = translate::DictionaryHeadline(result->dictionary, job->to);
+              std::vector<std::string> alternatives;
+              if (!head.empty() && !result->meaning.empty() && result->meaning != head) alternatives.push_back(result->meaning);
+              for (const std::string& a : result->alternatives) {
+                if (alternatives.size() < 2 && a != head &&
+                    std::find(alternatives.begin(), alternatives.end(), a) == alternatives.end()) {
+                  alternatives.push_back(a);
+                }
+              }
               d->SetString("word", job->text);
-              d->SetString("meaning", result->meaning.empty() ? tr : result->meaning);
-              d->SetList("alternatives", StringList(result->alternatives));
+              d->SetString("meaning", !head.empty() ? head : result->meaning.empty() ? tr : result->meaning);
+              if (!head.empty() && !result->pos.empty()) d->SetString("pos", result->pos);
+              d->SetList("alternatives", StringList(alternatives));
             }
             FinishBubble(tab_id, *job, d, parts, "ai", ai_name, remote, 0);
           });

@@ -58,6 +58,8 @@ export function startFrameColors(): void {
   // Theme (data-theme), private and profile tints are attributes on <html>; "system" follows the OS.
   new MutationObserver(schedule).observe(document.documentElement, { attributes: true });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', schedule);
+  // A palette change crossfades the background (public/palette.css): the final color once the fade ends.
+  document.body.addEventListener('transitionend', schedule);
   schedule();
 }
 

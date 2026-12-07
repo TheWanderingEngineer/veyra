@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -11,6 +12,7 @@
 
 #include "app/core/internal_pages.h"
 #include "app/core/ui_scheme.h"
+#include "app/features/settings/core/palette_spec.h"
 #include "app/features/settings/core/settings_schema.h"
 #include "app/services/prefs/prefs.h"
 #include "include/base/cef_logging.h"
@@ -121,6 +123,10 @@ FinishMarkup CurrentFinish(Prefs& prefs) {
     out.params.emplace_back(std::string(p.name), static_cast<int>(std::clamp(
                                                      v, settings::kFinishParamMin, settings::kFinishParamMax)));
   }
+  // THM-014: the palette's colors go with the finish (data-fx-p* on every page).
+  if (prefs.IsRegistered(settings::kPaletteKey)) {
+    out.palette = settings::PaletteAttributes(prefs.GetString(settings::kPaletteKey));
+  }
   return out;
 }
 
@@ -179,6 +185,8 @@ void SettingsFeature::Start(FeatureHost& host) {
   Prefs& prefs = host_->Prefs();
   prefs.Register(settings::kThemeKey, std::string(settings::kDefaultTheme));
   prefs.Register(settings::kFinishKey, std::string(settings::kDefaultFinish));
+  // THM-014: "" = Veyra's own Indigo.
+  prefs.Register(settings::kPaletteKey, std::string());
   for (settings::Finish f : settings::kFinishes) {
     for (const settings::FinishParam& p : settings::FinishParams(f)) {
       prefs.Register(settings::FinishParamKey(f, p.name), p.default_value);
@@ -217,7 +225,7 @@ void SettingsFeature::OnPrefChanged(const std::string& key) {
   if (!host_) return;
   if (key == settings::kThemeKey) {
     ApplyTheme(host_->RequestContext(), host_->Prefs().GetString(key));
-  } else if (key == settings::kFinishKey || settings::IsFinishParamKey(key)) {
+  } else if (key == settings::kFinishKey || settings::IsFinishParamKey(key) || key == settings::kPaletteKey) {
     ApplyFinish(host_->RequestContext(), host_->Prefs());
   }
   host_->Broadcast("settings.changed", KeyValue(host_->Prefs(), key));
@@ -336,6 +344,11 @@ void SettingsFeature::HandleCommand(const BridgeRequest& request,
     out->SetString("finish", finish.name);
     CefRefPtr<CefDictionaryValue> params = CefDictionaryValue::Create();
     for (const auto& [name, value] : finish.params) params->SetInt(name, value);
+    // THM-014: the palette's attributes with them ("#rrggbb" strings or integers).
+    for (const auto& [name, value] : finish.palette) {
+      if (value[0] == '#') params->SetString(name, value);
+      else params->SetInt(name, std::atoi(value.c_str()));
+    }
     out->SetDictionary("params", params);
     // GRP-001: the group name style (the sidebar validates the values).
     out->SetString("groupTitleSize", host_->Prefs().GetString(settings::kGroupTitleSizeKey));

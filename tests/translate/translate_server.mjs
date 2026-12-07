@@ -3,7 +3,7 @@
 //   GET  /fixtures/<file>                    the test pages (tests/translate/fixtures/)
 //   POST /anthropic/v1/messages              a mock of Anthropic's Messages API (structured output)
 //   POST /openai/v1/chat/completions         a mock of an OpenAI-compatible server (JSON mode)
-// The mocks answer like the real APIs: a selection gets {translation, meaning, alternatives}, a page batch
+// The mocks answer like the real APIs: a selection gets {translation, meaning, alternatives} (Anthropic's also dictionary, pos), a page batch
 // {segments} (each segment prefixed "[AI] " with its <span id> tags kept). Every API request is logged as one JSON
 // line (path, the auth header kind and whether it held the test key, anthropic-version, model, the parsed user
 // message) so the driver can check what Veyra sent. The key itself is never logged.
@@ -14,14 +14,18 @@ import { join, normalize } from 'node:path';
 const [dir, logFile, portFile] = process.argv.slice(2);
 const TEST_KEY = 'sk-test-veyra-translate-0000';
 
-function answer(user) {
+function answer(user, dictionary) {
   let data = {};
   try {
     data = JSON.parse(user);
   } catch {}
   if (Array.isArray(data.segments)) return { segments: data.segments.map((s) => `[AI] ${s}`) };
   const words = String(data.selected_words || data.text || '');
-  return { translation: `[AI] ${data.sentence || words}`, meaning: `[AI] ${words}`, alternatives: ['[AI] alt one', '[AI] alt two'] };
+  const out = { translation: `[AI] ${data.sentence || words}`, meaning: `[AI] ${words}`, alternatives: ['[AI] alt one', '[AI] alt two'] };
+  // TRN-006 (0.2.9): Anthropic's mock also gives the dictionary headword and its part of speech (the OpenAI one
+  // answers like an older local model, without them).
+  if (dictionary && data.selected_words) Object.assign(out, { dictionary: 'aidict', pos: 'Noun' });
+  return out;
 }
 
 createServer((req, res) => {
@@ -61,7 +65,7 @@ createServer((req, res) => {
       res.writeHead(401, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }));
     }
-    const out = JSON.stringify(answer(user));
+    const out = JSON.stringify(answer(user, anthropic));
     if (anthropic || openai) res.writeHead(200, { 'content-type': 'application/json' });
     if (anthropic) {
       return res.end(JSON.stringify({ id: 'msg_test', type: 'message', role: 'assistant', model: json.model, stop_reason: 'end_turn',

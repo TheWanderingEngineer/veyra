@@ -1,0 +1,90 @@
+/* Color palettes (THM-014) for the sidebar, the window frame and every internal page. Outside the page bundles (vite
+   copies public/ as is), like finish.css: the browser serves every veyra:// page with this stylesheet linked and the
+   palette's colors already on <html> as data-fx-p* attributes (app/core/internal_pages.cc MarkHtmlFinish, from the
+   pref appearance.palette), so the first frame has them; src/lib/theme.ts updates them live with the finish's
+   parameters. src/lib/palette.ts derives every color (OKLCH, sRGB gamut, WCAG AA checked) and documents the names:
+     pal/pad   accent (light/dark theme)          pol/pod   text on the accent
+     pbl/pbd   window background (--bg)           psl/psd   sheets (--surface)
+     prl/prd   raised sheets                      ptl/ptd   the active tab
+     pfl/pfd   focus ring                         pint      0..100 tint of the neutrals (informative here)
+     pgla..c / pgda..c  gradient stops as accent fills (light/dark)
+     pwa..c    gradient stops for the background wash, pang 0..100 (x 3.6 deg), pgx / pgs 0|1 where it goes
+   Without data-fx-pal (the default Indigo) nothing here applies and tokens.css stands; every fallback below is
+   tokens.css's own value (ui/tests/palette.test.mjs checks that). Only tokens change: every component, every finish
+   (finish.css derives its tints from --accent and --bg) and the private / profile tints follow. */
+
+:root[data-fx-pal] {
+  --pal-l: attr(data-fx-pal type(<color>), #4b3fd1);
+  --pal-d: attr(data-fx-pad type(<color>), #a49bff);
+  --accent: light-dark(var(--pal-l), var(--pal-d));
+  --accent-text: light-dark(attr(data-fx-pol type(<color>), #ffffff), attr(data-fx-pod type(<color>), #13121a));
+  --accent-soft: light-dark(rgb(from var(--pal-l) r g b / 0.1), rgb(from var(--pal-d) r g b / 0.16));
+  --focus-ring: light-dark(attr(data-fx-pfl type(<color>), #6461f4), attr(data-fx-pfd type(<color>), #838afc));
+  --bg: light-dark(attr(data-fx-pbl type(<color>), #f4f4f8), attr(data-fx-pbd type(<color>), #111016));
+  --surface: light-dark(attr(data-fx-psl type(<color>), #ffffff), attr(data-fx-psd type(<color>), #1b1a24));
+  --surface-raised: light-dark(attr(data-fx-prl type(<color>), #ffffff), attr(data-fx-prd type(<color>), #24232f));
+  --tab-active: light-dark(attr(data-fx-ptl type(<color>), #ffffff), attr(data-fx-ptd type(<color>), #2a2936));
+  --tab-active-hover: light-dark(var(--tab-active), oklch(from var(--tab-active) calc(l + 0.02) c h));
+  /* The Fold mark keeps its own colors (--fold-front / --fold-back): THM-011, the logo always stays Indigo. */
+  /* The accent as a fill: one color, or the gradient below. */
+  --accent-image: none;
+}
+
+/* A gradient: its stops as accent fills (each keeps AA with the text on it) and as a light wash. */
+:root[data-fx-pal][data-fx-pgla] {
+  --pg-angle: calc(attr(data-fx-pang type(<number>), 37.5) * 3.6deg);
+  --pg-a: light-dark(attr(data-fx-pgla type(<color>), #4b3fd1), attr(data-fx-pgda type(<color>), #a49bff));
+  --pg-b: light-dark(attr(data-fx-pglb type(<color>), #4b3fd1), attr(data-fx-pgdb type(<color>), #a49bff));
+  --pg-c: light-dark(attr(data-fx-pglc type(<color>), #4b3fd1), attr(data-fx-pgdc type(<color>), #a49bff));
+  --pw-a: attr(data-fx-pwa type(<color>), #4b3fd1);
+  --pw-b: attr(data-fx-pwb type(<color>), #4b3fd1);
+  --pw-c: attr(data-fx-pwc type(<color>), #4b3fd1);
+  --pw-i: attr(data-fx-pint type(<number>), 30);
+  /* Two stops repeat the second as the third (palette.ts writes pglc only for three). */
+  --accent-image: linear-gradient(var(--pg-angle), var(--pg-a), var(--pg-b), var(--pg-c, var(--pg-b)));
+  --accent-image-v: linear-gradient(180deg, var(--pg-a), var(--pg-b), var(--pg-c, var(--pg-b)));
+  --pw-light: calc(2.5% + var(--pw-i) * 0.065%);
+  --pw-dark: calc(3.5% + var(--pw-i) * 0.085%);
+  --palette-wash: linear-gradient(
+    var(--pg-angle),
+    light-dark(color-mix(in oklab, var(--pw-a) var(--pw-light), transparent), color-mix(in oklab, var(--pw-a) var(--pw-dark), transparent)),
+    light-dark(color-mix(in oklab, var(--pw-b) var(--pw-light), transparent), color-mix(in oklab, var(--pw-b) var(--pw-dark), transparent)),
+    light-dark(color-mix(in oklab, var(--pw-c) var(--pw-light), transparent), color-mix(in oklab, var(--pw-c) var(--pw-dark), transparent))
+  );
+}
+:root[data-fx-pal][data-fx-pgla]:not([data-fx-pglc]) {
+  --pg-c: var(--pg-b);
+  --pw-c: var(--pw-b);
+}
+
+@media not (forced-colors: active) {
+  /* Accent fills take the gradient: primary buttons, switches, checks and radios, the active tab's marker, the
+     selected item of the settings navigation. The finish's light layer (--fx-primary-image) stays on top. */
+  :root[data-fx-pal][data-fx-pgx='1'] :is(.button.primary, .primary.button):not(:disabled),
+  :root[data-fx-pal][data-fx-pgx='1'] :is(.vc-switch, .vc-check, .vc-radio):checked:not(:disabled) {
+    background-image: var(--fx-primary-image, linear-gradient(#0000, #0000)), var(--accent-image);
+  }
+  :root[data-fx-pal][data-fx-pgx='1'] .tab:not(.new-tab)::before,
+  :root[data-fx-pal][data-fx-pgx='1'] .st .item.current::before {
+    background: var(--accent-image-v);
+  }
+
+  /* The light wash over the window background: Veyra's pages, and the sidebar below its top (the native title
+     strip next to it takes the sidebar's plain top color, lib/panel.ts). Gradients are dithered by Chromium. */
+  :root[data-fx-pal][data-fx-pgs='1']:not(.palette-page) body:not(:has(> #app > .sidebar)) {
+    background-image: var(--palette-wash);
+    background-attachment: fixed;
+  }
+  :root[data-fx-pal][data-fx-pgs='1'] body:has(> #app > .sidebar) {
+    background-image: linear-gradient(180deg, var(--fx-bg-top, var(--bg)) 56px, transparent 220px), var(--palette-wash);
+    background-attachment: fixed;
+  }
+}
+
+/* A palette change crossfades the window instead of snapping (theme.ts swaps the attributes; the sidebar reports
+   its new colors to the native strip once the fade ends, lib/panel.ts). */
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-fx-pal] body {
+    transition: background-color var(--motion-emphasis, 280ms) var(--ease-standard, ease);
+  }
+}

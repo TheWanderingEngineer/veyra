@@ -144,6 +144,15 @@ CefSize TabWindowSize(CefWindowHandle browser_window) {
   return CefSize(rc.right - rc.left, rc.bottom - rc.top);
 }
 
+int TabWindowX(CefWindowHandle browser_window) {
+  if (!browser_window || !IsWindow(browser_window)) return 0;
+  RECT rc = {};
+  GetWindowRect(browser_window, &rc);
+  POINT p = {rc.left, rc.top};
+  ScreenToClient(GetParent(browser_window), &p);
+  return p.x;
+}
+
 bool CanReparentTabWindows() { return true; }
 
 bool ReparentTabWindow(CefWindowHandle browser_window,

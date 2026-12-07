@@ -48,6 +48,8 @@ struct SelectionResult {
   std::string translation;                // the whole sentence
   std::string meaning;                    // the selection's meaning in this sentence ("" for a whole sentence)
   std::vector<std::string> alternatives;  // at most 2
+  std::string dictionary;                 // the dictionary headword (base form) in this sense; may be ""
+  std::string pos;                        // its part of speech ("noun", "verb"...), "" if unknown
 };
 
 inline constexpr char kAnthropicUrl[] = "https://api.anthropic.com/v1/messages";

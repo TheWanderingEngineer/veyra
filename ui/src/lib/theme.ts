@@ -44,6 +44,9 @@ export function parseFinishParams(params: unknown): FinishParams {
   for (const [name, value] of Object.entries(params as Record<string, unknown>)) {
     if (PARAM.test(name) && typeof value === 'number' && Number.isFinite(value)) {
       out[name] = Math.min(100, Math.max(0, Math.round(value)));
+    } else if (PARAM.test(name) && /^#[0-9a-f]{6}$/.test(value as string)) {
+      // THM-014: a palette color (data-fx-p*, public/palette.css) rides along with the parameters.
+      out[name] = value as number;
     }
   }
   return out;

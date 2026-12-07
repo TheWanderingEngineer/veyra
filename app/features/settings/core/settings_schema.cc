@@ -1,5 +1,7 @@
 #include "app/features/settings/core/settings_schema.h"
 
+#include "app/features/settings/core/palette_spec.h"
+
 #include <algorithm>
 #include <cctype>
 #include <iterator>
@@ -169,6 +171,7 @@ const std::vector<KeySpec>& EditableKeys() {
     out.push_back({kGhostDurationKey, Kind::kEnum, {std::begin(kGhostDurationIds), std::end(kGhostDurationIds)}});
     out.push_back({kShortTitlesKey, Kind::kBool});
     out.push_back({kDownloadsDirectoryKey, Kind::kPath, {}, 0, 0, 1024});
+    out.push_back({kPaletteKey, Kind::kPalette, {}, 0, 0, kPaletteMaxBytes});  // THM-014
     out.push_back({kDownloadsAskWhereKey, Kind::kBool});
     out.push_back({kBookmarksBarKey, Kind::kBool});
     std::sort(out.begin(), out.end(),
@@ -255,6 +258,8 @@ Validation ValidateSetting(std::string_view key, const prefs::Value& value) {
       }
       break;
     }
+    case Kind::kPalette:
+      break;  // Below.
     case Kind::kPath: {
       if (!std::holds_alternative<std::string>(value)) {
         result.error = name + ": expected a string";
@@ -268,6 +273,12 @@ Validation ValidateSetting(std::string_view key, const prefs::Value& value) {
       }
       result.ok = true;
       result.value = std::move(*dir);
+      return result;
+    }
+  }
+  if (spec->kind == Kind::kPalette) {
+    if (!std::holds_alternative<std::string>(value) || !ParsePalette(std::get<std::string>(value))) {
+      result.error = name + ": not a valid palette";
       return result;
     }
   }

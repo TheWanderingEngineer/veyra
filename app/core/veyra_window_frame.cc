@@ -24,6 +24,7 @@
 #include "app/core/bookmarks_bar_view.h"
 #include "app/core/profile_hub.h"
 #include "app/core/veyra_window.h"
+#include "app/features/settings/core/palette_spec.h"
 #include "app/services/prefs/prefs.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
@@ -32,6 +33,7 @@
 #include "include/views/cef_display.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "include/wrapper/cef_helpers.h"
+#include "veyra_build_config.h"
 
 namespace veyra {
 namespace {
@@ -279,6 +281,10 @@ void VeyraWindow::BuildChromeLayout() {
   const bool dark = theme == "dark" || (theme != "light" && platform::SystemPrefersDark());
   const std::string finish = profile_->prefs().GetString("appearance.finish");
   chrome_bg_ = FinishBgFor(finish, dark, is_private_);
+  // THM-014: a palette's own window color (the sidebar refines it at once).
+  if (!is_private_) {
+    if (auto bg = settings::PaletteBackground(profile_->prefs().GetString(settings::kPaletteKey), dark)) chrome_bg_ = *bg;
+  }
   chrome_text_ = is_private_ ? (dark ? kPrivateDarkText : kPrivateLightText)
                              : (dark ? kDarkText : kLightText);
   UpdateChromeColors();
@@ -317,8 +323,8 @@ int VeyraWindow::SidebarLayoutWidth() const {
 }
 
 int VeyraWindow::TabOverlayPx() const {
-  if (!(sidebar_collapsed_ || focus_mode_) || !sidebar_peek_ || !window_ || !ui_view_ ||
-      !ui_view_->IsVisible()) {
+  if (!(sidebar_collapsed_ || focus_mode_) || !sidebar_peek_ || !peek_over_page_ || !window_ ||
+      !ui_view_ || !ui_view_->IsVisible()) {
     return 0;
   }
   // Exactly how far the tab area moved right (same rounding as ClientRectPx).
@@ -508,7 +514,14 @@ void VeyraWindow::SetSidebarPopupOpen(bool open) {
   const int seq = ++popup_seq_;
   if (sidebar_popup_open_) {
     if ((sidebar_collapsed_ || focus_mode_) && !sidebar_peek_) {
-      SetSidebarPeek(true);
+#if defined(OS_MAC)
+      // macOS: a page view reaching left of the tab container renders only its visible part's width (the
+      // renderer got the narrower area's width while its view kept the rail's), so the page moves beside the
+      // panel there too (layout_e2e_mac.sh).
+      SetSidebarPeek(true, /*over_page=*/false);
+#else
+      SetSidebarPeek(true, /*over_page=*/true);
+#endif
       popup_peek_ = sidebar_peek_;
     }
   } else if (popup_peek_) {
@@ -604,7 +617,7 @@ void VeyraWindow::SetSidebarCollapsed(bool collapsed) {
   ApplySidebarLayout();
 }
 
-void VeyraWindow::SetSidebarPeek(bool peek) {
+void VeyraWindow::SetSidebarPeek(bool peek, bool over_page) {
   if (!sidebar_collapsed_ && !focus_mode_) peek = false;
   if (peek) {
     popup_peek_ = false;  // Asked for (hover, address field): stays open.
@@ -616,6 +629,8 @@ void VeyraWindow::SetSidebarPeek(bool peek) {
   }
   if (sidebar_peek_ == peek) return;
   sidebar_peek_ = peek;
+  // How this peek lays out the page is decided when it opens.
+  if (peek) peek_over_page_ = over_page;
   ApplySidebarLayout();
 }
 
@@ -702,6 +717,42 @@ bool VeyraWindow::HandleFrameCommand(const std::string& cmd,
     chrome_text_ = *text_color;
     chrome_colors_reported_ = true;
     UpdateChromeColors();
+#if VEYRA_TEST_HOOKS
+  } else if (cmd == "sidebar.layoutTest") {
+    // Test builds (tests/window/layout_e2e*): where the panel, the strip, the
+    // tab area and the active page's own window are, in client pixels. An
+    // optional "width" (DIP, 600..4000) first resizes a normal window.
+    if (args->GetType("width") == VTYPE_INT && window_ && !window_->IsMaximized() && !window_->IsFullscreen()) {
+      const int w = args->GetInt("width");
+      if (w >= 600 && w <= 4000) {
+        CefRect b = window_->GetBounds();
+        b.width = w;
+        window_->SetBounds(b);
+      }
+    }
+    auto rect =[](const CefRect& r) {
+      return "[" + std::to_string(r.x) + "," + std::to_string(r.y) + "," + std::to_string(r.width) + "," +
+             std::to_string(r.height) + "]";
+    };
+    CefRect page;
+    if (Tab* active = ActiveTab(); active && active->browser && tab_container_) {
+      const CefWindowHandle h = active->browser->GetHost()->GetWindowHandle();
+      const CefRect area = ClientRectPx(tab_area_);
+      const CefSize size = platform::TabWindowSize(h);
+      page = CefRect(area.x + platform::TabWindowX(h), area.y, size.width, size.height);
+    }
+    const CefRect client = window_ ? window_->GetClientAreaBoundsInScreen() : CefRect();
+    const CefRect outer = window_ ? window_->GetBounds() : CefRect();
+    const std::string json =
+        "{\"scale\":" + std::to_string(DeviceScale()) + ",\"collapsed\":" + (sidebar_collapsed_ ? "true" : "false") +
+        ",\"peek\":" + (sidebar_peek_ ? "true" : "false") + ",\"overPage\":" + (TabOverlayPx() ? "true" : "false") +
+        ",\"sidebar\":" + rect(ClientRectPx(ui_view_)) + ",\"strip\":" + rect(ClientRectPx(title_strip_)) +
+        ",\"area\":" + rect(ClientRectPx(tab_area_)) + ",\"page\":" + rect(page) + ",\"clientDip\":[" +
+        std::to_string(client.width) + "," + std::to_string(client.height) + "],\"windowDip\":[" +
+        std::to_string(outer.width) + "," + std::to_string(outer.height) + "]}";
+    callback->Success(json);
+    return true;
+#endif
   } else {
     return false;
   }

@@ -62,6 +62,28 @@ Roles, each `light-dark(light, dark)`; neutrals are Ink and Paper with a breath 
 roles. Matte, the default, is now "quiet precision" itself (flat window, lifted sheets, hairline rings, a whisper
 of grain); the others keep their character with the new radii, sheets and elevation.
 
+### Palettes (THM-014, 0.2.9)
+
+Settings → Appearance → Colors swaps the accent and the neutrals' tint; every role above keeps its job.
+`ui/src/lib/palette.ts` is the one source: it derives each token in OKLCH (in the sRGB gamut) from one accent per
+theme. Twelve presets, each with a light and a dark face: Indigo (default, the table above), Ocean, Lagoon, Forest,
+Amber, Ember, Rose, Plum, Graphite (no tint), and three gradients, Aurora, Sunset, Nebula. Custom: an accent (the
+dark face is derived), an optional 2–3 stop gradient with an angle, used on accents (primary buttons, switches,
+checks, the active tab's marker) and/or backgrounds (a light wash, 2.5–12 % of the stops), and a tint 0–100 (how
+much of the accent's hue the window and sheets carry).
+
+- **Contrast** (WCAG AA): text on the accent (and on every gradient stop used as a fill) and the accent as text on
+  the window and on sheets are at least 4.5:1, the focus ring 3:1 on the window; a color that misses is moved in
+  lightness only (hue kept), and the panel says "Adjusted for readability". Text roles (`--text-*`) never change.
+- **Plumbing**: one pref, `appearance.palette` (synced like the rest of `appearance.`). The browser writes its `p*`
+  colors on `<html>` as `data-fx-p*`, and `public/palette.css` maps them to the tokens with `attr()` +
+  `light-dark()`, so every veyra:// page, the sidebar and its menus and popups paint in the palette from the first
+  frame; the native strip and tab area use the same colors. Without a palette (Indigo) palette.css does nothing.
+- **Motion**: a change crossfades (View Transition, 280 ms) unless reduced motion is asked for.
+- **Untouched**: the Fold logo and app icon (THM-011), the New Tab live backgrounds, the private tint (THM-010,
+  still laid over the palette), forced colors.
+- The translate card follows it too (TRN-006, `cfg.look`).
+
 ## 4. Space, radius, elevation
 
 - **Space**: the 4 px grid (4 / 8 / 12 / 16 / 20 / 24). Rows 32 px with a 2 px gap (compact density, UI-008).
@@ -278,6 +300,9 @@ measured only in the first pass, before the pacing fix (8-12 % + 4-6 % at 40 dra
   private, measured in the sidebar with `tools/design/chrome_colors.mjs`. **Run that tool again whenever `--bg`,
   `--text-primary`, `--surface`, `private.css` or a finish's top color or grain changes**, or the window flashes
   the old color at startup (`window_selftest.cc` compares the same values).
+- **Palettes** (helper, 0.2.9): section 3, "Palettes"; `PaletteControls.svelte`, `lib/palette.ts`,
+  `public/palette.css`; the translate card follows the look; `tests/design/palette_e2e.ps1` / `_mac.sh` (every
+  preset light and dark, all finishes, first frame, forged values refused, screenshots).
 
 **Not done / known leftovers**: tooltips are still the system's (`title`); the sidebar's collapse and expand is
 not animated (the native view resizes at once); the palette's native window has square corners (the page cannot

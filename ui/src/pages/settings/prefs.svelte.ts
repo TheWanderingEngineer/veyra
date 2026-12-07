@@ -6,6 +6,7 @@ import { applyFinish, applyTheme, finishParamKey, isFinishName } from '../../lib
 import { paramValues } from './finishValues';
 import { say } from './say';
 
+const PALETTE = 'appearance.palette';
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 class Prefs {
@@ -27,13 +28,15 @@ class Prefs {
     next.set(key, { ...p, value });
     this.all = next;
     if (key === 'appearance.theme') applyTheme(value);
-    if (key === 'appearance.finish' || finishParamKey(key)) this.applyFinish();
+    if (key === 'appearance.finish' || key === PALETTE || finishParamKey(key)) this.applyFinish();
   }
 
-  /** THM-013: this page shows the stored finish with its parameters right away (the browser tells the others). */
+  /** THM-013: this page shows the stored finish with its parameters right away (the browser tells the others), and
+   *  THM-014 the palette's colors with them (its "p*" entries; the browser checked the string). */
   applyFinish(): void {
     const f = this.all.get('appearance.finish')?.value;
-    if (isFinishName(f)) applyFinish(f, paramValues(this.all, f));
+    const pal = Object.fromEntries(`${this.all.get(PALETTE)?.value}`.split(';').map((e) => e.split('=')).filter((e) => e[0][0] == 'p').map(([k, v]) => [k, v[0] == '#' ? v : +v]));
+    if (isFinishName(f)) applyFinish(f, { ...paramValues(this.all, f), ...pal });
   }
 
   async load(): Promise<void> {

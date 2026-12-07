@@ -11,6 +11,7 @@
   import StatePanel from '../../components/feedback/StatePanel.svelte';
   import './choice.css';
   import FinishSetting from './FinishSetting.svelte';
+  import PaletteControls from './PaletteControls.svelte';
 
   let { show }: SectionProps = $props();
 
@@ -58,6 +59,9 @@
     {#if show('finish')}<FinishSetting />{/if}
   </div>
 {/if}
+
+<!-- THM-014: the color palette (with lib/palette.ts in this lazy chunk). -->
+{#if show('palette')}<PaletteControls />{/if}
 
 {#if bookmarksBar && show('bookmarks-bar')}
   <h3>Toolbar</h3>
