@@ -112,7 +112,6 @@
 
   {#if adding}
     <YoutubeAdd small focus play {call} oncancel={() => (adding = false)} onadded={() => (adding = false)} />
-    {#if !sources.length}<p class="hint">Add the sound of a video by its link. It plays in YouTube's own player, hidden.</p>{/if}
   {/if}
 
   {#if sources.length}
@@ -452,7 +451,6 @@
     background: color-mix(in oklab, var(--danger) 10%, transparent);
     color: var(--danger);
   }
-  .hint,
   .err {
     margin: 0;
     color: var(--text-tertiary);
