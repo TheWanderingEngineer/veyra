@@ -56,7 +56,7 @@ TEST(PaletteSpec, BackgroundForTheStrip) {
 TEST(PaletteSpec, RejectsAnythingOff) {
   const std::string base = "la=#0b63b6;da=#7cc0ff;pal=#0b63b6;pad=#7cc0ff";
   EXPECT_TRUE(ParsePalette(base));
-  for (const std::string bad : {
+  for (const std::string& bad : {
            std::string("x"),
            std::string(";") + base,
            base + ";",
