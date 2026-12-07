@@ -17,6 +17,7 @@ import { createServer } from 'node:http';
 
 const [port, platform, phase = 'main', pagesPort = '0'] = process.argv.slice(2);
 const mac = platform === 'mac';
+const screenLocked = mac && process.env.VEYRA_SCREEN_LOCKED === '1';
 const MOD = mac ? 4 : 2; // CDP modifiers: Meta on macOS, Ctrl elsewhere.
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failed = 0;
@@ -216,7 +217,10 @@ if (mac) {
   await untilFn(async () => !(await titles()).includes('TP2 E'));
   const k = await call('tabs.ghostTest', { undoKey: true });
   const back = await untilFn(async () => JSON.stringify(await titles()) === JSON.stringify(before), 4000);
-  check(back, 'Cmd+Z (posted key event) undoes the close while the toast shows', `${k?.keyWindow} ${String(k?.keyFocus).slice(0, 120)}`);
+  const why = `${k?.keyWindow} ${String(k?.keyFocus).slice(0, 120)}`;
+  // A locked screen (tabsplus2_e2e_mac.sh sets VEYRA_SCREEN_LOCKED) lets no window become the key window: no keys.
+  if (!back && k?.keyWindow === false && screenLocked) info(`Cmd+Z (posted key event): not checked, the screen is locked (${why})`);
+  else check(back, 'Cmd+Z (posted key event) undoes the close while the toast shows', why);
   if (!back) await call('tabs.undo');
   await untilFn(async () => JSON.stringify(await titles()) === JSON.stringify(before));
 }
@@ -333,6 +337,9 @@ if (typeof pic?.thumb === 'string') {
   if (s?.captures) info(`picture: ${s.captures} captures, last ${s.lastMs.toFixed(1)} ms (capture + encode), ${s.lastBytes} bytes, held ${s.heldBytes} bytes`);
   c = await hover(aId);
   check(await until(`document.getElementById('tab-hover-card')?.dataset.thumb === 'yes'`, 3000), 'hover card shows the picture');
+} else if (mac && screenLocked) {
+  // ScreenCaptureKit takes no pictures while the screen is locked.
+  info(`picture: not checked, the screen is locked (${JSON.stringify(pic?.stats ?? null).slice(0, 120)})`);
 } else {
   check(false, 'the active tab has a picture', JSON.stringify(pic).slice(0, 160));
 }

@@ -24,6 +24,11 @@ mkdir -p "$profile"
 free_port() { node -e 'const s = require("net").createServer(); s.listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); })'; }
 pages=$(free_port)
 echo "Profile: $profile (pages port $pages)"
+# A locked screen: no key window (Cmd+Z) and no page pictures, so those checks are skipped (reported as INFO).
+if ioreg -n Root -d1 -a | grep -A1 CGSSessionScreenIsLocked | grep -q true; then
+  export VEYRA_SCREEN_LOCKED=1
+  echo "INFO  the screen is locked"
+fi
 
 code=0
 for phase in main restart; do

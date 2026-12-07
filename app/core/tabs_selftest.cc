@@ -792,7 +792,9 @@ void VeyraWindow::RunTabsTestStep(int step) {
             "if(x.textContent!=='Sidebar "
             "name'||!x.offsetParent||r.querySelector('[data-act=edit]'))"
             "document.documentElement.dataset.testErr='row title after rename: '+x.textContent;"
-            "if(!r.title.includes('Renamed · page: "
+            // Hover cards (TAB-008, on by default) replace the tooltip once
+            // the focus loaded the tabs pack: then there is none.
+            "if(r.title&&!r.title.includes('Renamed · page: "
             "'))document.documentElement.dataset.testErr='tooltip: '+r.title;"
             "if(document.activeElement!==r)document.documentElement.dataset.testErr='focus not "
             "back on the row';"

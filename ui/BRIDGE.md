@@ -124,6 +124,10 @@ palette id (`docs/bridge/session.md`).
 | `tabs.preview` | `{id}` | TAB-008 hover card (use `call()`): `{"ok": true, "id", "cards": boolean (pref tabs.hoverCards), "thumbnails": boolean (pictures on and possible here: Windows only), "thumb": "data:image/jpeg;base64,…" \| null, "seq": number}`. The picture is the tab's last capture (memory only, ≤ 400 × 250 px JPEG); test builds add `stats`. |
 | `tabs.thumbHint` | `{}` | The pointer entered the tab list: the tab on screen gets a fresh picture unless it has one from the last 2 s. |
 | `tabs.switchToDuplicate` | `{id, other}` | TAB-012 "Switch to it": shows tab `other` (any window of the profile and kind); tab `id` closes if it was opened for the page, else goes back. |
+| `tabs.undo` | `{}` | TAB-016: undoes this window's last tab change (the sidebar toast's "Undo", the tab menu's "Undo …"; also the command `tabs.undo`, Ctrl/Cmd+Z: in Veyra's own UI always, in a web page only while the toast shows and no editable element has the focus). Replies `{"ok": true, "undone": boolean}`. Undoable: closing tabs (one, a selection, others / above / below, duplicates, a group), moving, moving to a new window, pin/unpin, group / ungroup / add to / remove from / delete a group. A closed tab comes back in its place, group and pinned state, without its back/forward history (`docs/KNOWN_GAPS.md` #20). Per window, the last 30, this run only. Expired ghost tabs are not undoable. |
+| `tabs.undoState` | `{}` | TAB-016 (use `call()`): `{"ok": true, "canUndo": boolean, "label"?: "Undo close tab" …, "text"?: the toast text, "count"?: number, "depth": number}`. The tab menu puts "Undo …" first with it. |
+| `tabs.newGhost` | `{}` | TAB-017: a new ghost tab (new tab page, active), as Ctrl/Cmd+Alt+N and the main menu's "New ghost tab". Replies `{"ok": true, "id": number}`; `409` if no tab could open. |
+| `tabs.setGhost` | `{id, ghost: boolean, minutes?: number}` | TAB-017: makes a tab a ghost tab ("Make ghost tab") or a normal one ("Keep this tab"); `minutes` is its own time unused before it closes, one of 30, 60, 360, 720, 1440, 4320, 10080, 43200, or `0` / missing: the setting `tabs.ghostDuration` ([`docs/bridge/settings.md`](../docs/bridge/settings.md)). `400` bad args or another number, `404` unknown tab, `409` a tab of a mirrored group (SYNC-018). Ghost tabs are never synced (open tabs, mirrored groups), sent (`synctabs.send` replies `403`), written to history or kept in recently closed; they close quietly when unused for their time (checked every minute and at startup: a restored ghost past its time is dropped before it loads). Unused: not the active tab of a focused window and no sound. |
 | `tabs.focusMode` | `{on?: boolean}` | WIN-007: focus mode on/off (toggles without `on`). Per window, never saved. Replies `{"ok": true, "on": boolean}`. Also the command `window.focusMode` (Ctrl/Cmd+Shift+F). |
 | `groups.create` | `{ids, title?: string ≤ 1024 bytes, color?: GroupColor}` | New group from the tabs (unpinned first), contiguous where the first of them was. Title: control characters removed, trimmed, cut at 128 bytes; may be empty. No color: the first one no group of this window uses. Replies `{"ok": true, "id": number}` (use `call()`). |
 | `groups.update` | `{id, title?, color?, collapsed?: boolean}` | Rename, recolor, collapse/expand. Collapsing the group of the active tab activates the nearest tab outside it (a new tab page after the group if there is none); activating a hidden tab (tab search, Ctrl+Tab) expands its group. |
@@ -202,7 +206,10 @@ resubscribe in v1, so reload the page if the subscription is ever lost.
 | `tabs[].id` | Stable for the tab's lifetime, unique in the window, a safe integer. Never reuse an id within a session. The UI uses it as the list key, so a reused id would reuse a row. |
 | `tabs[].title` | What to show for the tab: its name if the user renamed it (`tabs.rename`, TAB-014), else the page title. While a new page loads, send what Chromium shows (usually the URL or host). Empty string makes the UI fall back to the host, then `New Tab`. |
 | `tabs[].renamed` | Optional, default `false` (TAB-014): `title` is a name the user gave the tab. The row's tooltip says so ("Renamed · page: …") and the tab menu offers "Reset name". |
-| `tabs[].pageTitle` | Optional, default `title`: the page's own title (differs from `title` only for a renamed tab). The name field's placeholder; new bookmarks use it. |
+| `tabs[].pageTitle` | Optional, default `title`: the page's own title (differs from `title` for a renamed tab, and for a shortened one: `short`). The name field's placeholder; new bookmarks use it; the row's tooltip and the hover card show it in full. |
+| `tabs[].short` | Optional, default `false` (TAB-018): `title` is a shorter form of the page title (on-device rules: counters, site and search-page names, separators; Arabic/RTL too), made while the setting `tabs.shortTitles` is on (default). Never for a renamed tab. |
+| `tabs[].ghost` | Optional, default `0` (TAB-017): a ghost tab: when it closes if it stays unused (wall clock, ms since 1970; the hover card says "closes in …"). `0`: a normal tab. The row gets a quiet mark (dashed outline round the icon; `aria-description="Ghost tab"`), added by the lazy `PanelChrome`. |
+| `tabs[].ghostMinutes` | Optional, with `ghost` (TAB-017): the tab's own duration in minutes, `0`: the setting's. The tab menu's "Close after…" marks it. |
 | `tabs[].url` | The tab's visible URL, used for the letter placeholder and tooltip. |
 | `tabs[].loading` | Shows the spinner in place of the favicon. |
 | `tabs[].favicon` | `data:image/...` URL (PNG, ICO, SVG, WebP, ...), or `null`. Anything else is ignored. CSP allows `img-src 'self' data:` only, so the favicon bytes must be inlined. Keep them small (16 or 32 px). Send `null` until it is available. |
@@ -274,6 +281,17 @@ Sent once after `sidebar.popup {open: true}` when the user pressed outside the s
 activation, moved or got Esc in the page (`reason`: `press`, `deactivate`, `bounds`, `escape`; informational). The
 page closes every registered menu (`ui/src/lib/dismiss.ts`); the native side has stopped watching already, so no
 `{open: false}` is needed. Delivered like a feature event (a dotted name).
+
+### 4.6 `tabs.undo`: the undo toast (TAB-016)
+
+```json
+{"event":"tabs.undo","data":{"canUndo":true,"kind":"close","count":2,"label":"Undo close 2 tabs","text":"2 tabs closed","seq":7,"toast":true,"toastMs":8000}}
+```
+
+Sent to the window's sidebar after each undoable tab change (`toast: true`) and after an undo (`toast: false`;
+`canUndo` / `label` then describe the next step, if any). `toast: true` shows the one undo toast (key `tabs.undo`: an existing one is updated, never
+stacked) with `text` and an "Undo" button (`tabs.undo`) for `toastMs` (1000..30000, else 8000); `toast: false`
+dismisses it. Handled by the lazy `PanelChrome` (`ui/src/lib/tabsPlus2.ts`). A feature event (a dotted name).
 
 ### 4.3 `extensions`: installed extensions, sent on every change
 

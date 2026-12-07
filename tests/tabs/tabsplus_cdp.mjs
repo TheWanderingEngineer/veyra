@@ -159,9 +159,12 @@ const card = () =>
 check(await until(`document.querySelectorAll('.tabs [data-key^="t"]').length >= 1`), 'sidebar shows the first tab');
 const first = (await rows())[0];
 let reply = await preview(first.id);
-const thumbs = reply?.thumbnails === true;
+// A locked Mac screen (tabsplus_e2e_mac.sh sets VEYRA_SCREEN_LOCKED): ScreenCaptureKit takes no pictures then.
+const screenLocked = mac && process.env.VEYRA_SCREEN_LOCKED === '1';
+const thumbs = reply?.thumbnails === true && !screenLocked;
 check(typeof reply === 'object' && reply.cards === true, 'tabs.preview answers (cards on by default)', JSON.stringify(reply).slice(0, 120));
-check(thumbs, `pictures on (${mac ? 'macOS: ScreenCaptureKit, own window' : 'Windows'})`, `thumbnails ${reply?.thumbnails}`);
+check(reply?.thumbnails === true, `pictures on (${mac ? 'macOS: ScreenCaptureKit, own window' : 'Windows'})`, `thumbnails ${reply?.thumbnails}`);
+if (screenLocked) info('the screen is locked: the pictures themselves are not checked');
 const opened = {};
 for (const n of ['a', 'b', 'c', 'd', 'e']) {
   const before = (await preview((await rows())[0].id))?.stats?.captures ?? 0;
@@ -193,7 +196,7 @@ let c = await card();
 check(c?.title.startsWith('TP E') && c.chips.includes('Current tab'), 'active tab: title and "Current tab"', JSON.stringify(c));
 check(c && (c.bottom <= rowE.top + 0.5 || c.top >= rowE.bottom - 0.5), 'the card never covers the hovered row', c && `card ${Math.round(c.top)}-${Math.round(c.bottom)}, row ${Math.round(rowE.top)}-${Math.round(rowE.bottom)}`);
 if (thumbs) check(c?.thumb === 'yes' && /^\d+x\d+$/.test(c.img) && !c.img.startsWith('0'), 'active tab: picture shown', c?.img);
-else check(c?.textOnly === true, 'active tab: text-only card (no pictures here)');
+else if (!screenLocked) check(c?.textOnly === true, 'active tab: text-only card (no pictures here)');
 await shot('hover-active');
 
 const rowB = await rectOf(`t${opened.b}`);

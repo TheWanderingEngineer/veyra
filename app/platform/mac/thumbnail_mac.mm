@@ -21,7 +21,11 @@
 #include <algorithm>
 #include <cmath>
 
+#include <atomic>
+#include <string>
+
 #include "include/base/cef_callback.h"
+#include "include/base/cef_logging.h"
 #include "include/cef_task.h"
 #include "include/wrapper/cef_closure_task.h"
 
@@ -34,7 +38,8 @@ NSWindow* WindowOf(CefWindowHandle handle) {
 }
 
 // 32-bit BGRX rows, top-down (the layout CapturedPixels promises).
-constexpr CGBitmapInfo kBgrx = kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little;
+constexpr CGBitmapInfo kBgrx =
+    static_cast<CGBitmapInfo>(kCGImageAlphaNoneSkipFirst) | static_cast<CGBitmapInfo>(kCGBitmapByteOrder32Little);
 
 std::shared_ptr<CapturedPixels> PixelsOf(CGImageRef image) {
   if (!image) return nullptr;
@@ -52,6 +57,14 @@ std::shared_ptr<CapturedPixels> PixelsOf(CGImageRef image) {
   CGContextDrawImage(ctx, CGRectMake(0, 0, w, h), image);
   CGContextRelease(ctx);
   return out;
+}
+
+// Why a capture failed, in the log (the first few times only).
+std::atomic<int> g_failures_logged{0};
+void LogFailure(const char* what, NSError* error) {
+  if (g_failures_logged.fetch_add(1) >= 5) return;
+  LOG(WARNING) << "TABSPLUS thumb mac: " << what
+               << (error ? std::string(" (") + error.localizedDescription.UTF8String + ")" : std::string());
 }
 
 // |done| on the UI thread with |pixels|.
@@ -76,6 +89,7 @@ void CaptureWindowRegionAsync(CefWindowHandle window, const CefRect& region_px, 
     NSWindow* w = WindowOf(window);
     if (!w || !w.visible || w.miniaturized || !w.contentView || region_px.width < 16 ||
         region_px.height < 16 || max_width <= 0 || max_height <= 0) {
+      LogFailure("window not shown", nil);
       done(nullptr);
       return;
     }
@@ -103,6 +117,7 @@ void CaptureWindowRegionAsync(CefWindowHandle window, const CefRect& region_px, 
         }
       }
       if (!target || error) {
+        LogFailure(error ? "no shareable content" : "own window not in the shareable content", error);
         Finish(done, nullptr);
         return;
       }
@@ -116,6 +131,7 @@ void CaptureWindowRegionAsync(CefWindowHandle window, const CefRect& region_px, 
       [SCScreenshotManager captureImageWithFilter:filter
                                     configuration:config
                                 completionHandler:^(CGImageRef image, NSError* capture_error) {
+                                  if (capture_error || !image) LogFailure("screenshot failed", capture_error);
                                   Finish(done, capture_error ? nullptr : PixelsOf(image));
                                 }];
     }];
