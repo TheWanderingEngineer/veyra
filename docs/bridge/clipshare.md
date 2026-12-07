@@ -39,7 +39,8 @@ Callers: `veyra://settings` only. Private windows get 403.
 |---|---|---|---|
 | `clipshare.status` | `{}` | `Status` | for Settings and the e2e |
 | `clipshare.setOtherApps` | `{on: bool}` | `Status`; 400 | pref `clipshare.otherApps` of this profile |
-| `clipshare.testCopy` | `{source?: 'veyra' \| 'other' \| 'concealed', text?: string, png?: base64, privateWindow?: bool, excluded?: bool}` | `Status`; 409 without the fake clipboard | **test builds only** (`VEYRA_TEST_HOOKS`, with `--veyra-clipboard-test`): a simulated copy into the in-memory clipboard |
+| `clipshare.testCopy` | `{source?: 'veyra' \| 'other' \| 'concealed', text?: string, png?: base64 (one request: at most 64 KiB), stagedPng?: bool, privateWindow?: bool, excluded?: bool}` | `Status`; 409 without the fake clipboard | **test builds only** (`VEYRA_TEST_HOOKS`, with `--veyra-clipboard-test`): a simulated copy into the in-memory clipboard |
+| `clipshare.testStagePng` | `{reset?: bool, data?: base64}` | `{bytes}` | **test builds only**: builds up a larger PNG in parts for `testCopy {stagedPng: true}` |
 | `clipshare.testRead` | `{}` | `{text, png (base64), pngBytes, seq, writes}` | **test builds only**: the in-memory clipboard |
 
 | Event | Data | When |

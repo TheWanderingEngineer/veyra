@@ -31,7 +31,7 @@
   const cells = $derived(
     r
       ? [
-          { id: 'cpu', label: 'CPU', value: r.hasRates ? formatPercent(r.cpu) : '–', sub: `${r.cores} cores`, line: sparkPoints(cpu, W, H, 5) },
+          { id: 'cpu', label: 'CPU', value: r.hasRates ? formatPercent(r.cpu) : '–', sub: compact ? '' : `${r.cores} cores`, line: sparkPoints(cpu, W, H, 5) },
           { id: 'mem', label: 'Memory', value: formatBytes(r.mem), sub: ofTotal(r.totalMem), line: sparkPoints(mem, W, H) },
           { id: 'down', label: 'Download', value: r.hasRates ? formatRate(r.down) : '–', sub: '', line: sparkPoints(down, W, H, netMax) },
           { id: 'up', label: 'Upload', value: r.hasRates ? formatRate(r.up) : '–', sub: '', line: sparkPoints(up, W, H, netMax) },
@@ -44,8 +44,7 @@
   {#each cells as c (c.id)}
     <div class="cell" data-meter={c.id}>
       <span class="label">{c.label}</span>
-      <span class="value">{c.value}</span>
-      {#if c.sub && !compact}<span class="sub">{c.sub}</span>{/if}
+      <span class="value">{c.value}{#if c.sub}<span class="sub">{c.sub}</span>{/if}</span>
       <svg viewBox="0 0 {W} {H}" preserveAspectRatio="none" aria-hidden="true">
         {#if c.line}<polyline points={c.line} />{/if}
       </svg>
@@ -71,6 +70,10 @@
   .sub {
     color: var(--ink-2, var(--text-secondary));
     font-size: var(--text-sm);
+    font-weight: normal;
+  }
+  .value .sub {
+    margin-left: 0.4em;
   }
   .value {
     font-size: var(--text-lg, 1.125rem);

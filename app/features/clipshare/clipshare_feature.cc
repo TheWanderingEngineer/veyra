@@ -7,6 +7,7 @@
 // encrypted, on the sync server for at most an hour.
 
 #include <string>
+#include <vector>
 
 #include "app/features/clipshare/clipshare_service.h"
 #include "app/features/feature.h"
@@ -42,7 +43,7 @@ class ClipShareFeature : public Feature {
   bool AllowCommandFromPage(std::string_view page_host, std::string_view cmd) const override {
     if (page_host != "settings") return false;
 #if VEYRA_TEST_HOOKS
-    if (cmd == "clipshare.testCopy" || cmd == "clipshare.testRead") return true;
+    if (cmd == "clipshare.testCopy" || cmd == "clipshare.testRead" || cmd == "clipshare.testStagePng") return true;
 #endif
     return cmd == "clipshare.status" || cmd == "clipshare.setOtherApps";
   }
@@ -58,6 +59,21 @@ class ClipShareFeature : public Feature {
     }
 #if VEYRA_TEST_HOOKS
     if (cmd == "clipshare.testCopy") return TestCopy(request, callback);
+    if (cmd == "clipshare.testStagePng") {
+      // A PNG larger than one bridge request (64 KiB), in base64 parts; clipshare.testCopy {stagedPng: true} uses it.
+      if (request.args->GetType("reset") == VTYPE_BOOL && request.args->GetBool("reset")) staged_png_.clear();
+      if (request.args->GetType("data") == VTYPE_STRING) {
+        CefRefPtr<CefBinaryValue> bin = CefBase64Decode(request.args->GetString("data"));
+        if (bin && bin->GetSize()) {
+          const size_t at = staged_png_.size();
+          staged_png_.resize(at + bin->GetSize());
+          bin->GetData(staged_png_.data() + at, bin->GetSize(), 0);
+        }
+      }
+      CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
+      d->SetInt("bytes", static_cast<int>(staged_png_.size()));
+      return ReplyDictionary(callback, d);
+    }
     if (cmd == "clipshare.testRead") {
       const ClipShareService::FakeView v = ClipShareService::Get().TestRead();
       CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
@@ -93,6 +109,7 @@ class ClipShareFeature : public Feature {
   void TestCopy(const BridgeRequest& request, BridgeCallback callback) {
     const CefRefPtr<CefDictionaryValue>& a = request.args;
     std::vector<uint8_t> png;
+    if (a->GetType("stagedPng") == VTYPE_BOOL && a->GetBool("stagedPng")) png.swap(staged_png_);
     if (a->GetType("png") == VTYPE_STRING) {
       CefRefPtr<CefBinaryValue> bin = CefBase64Decode(a->GetString("png"));
       if (bin && bin->GetSize()) {
@@ -111,6 +128,9 @@ class ClipShareFeature : public Feature {
   }
 #endif
 
+#if VEYRA_TEST_HOOKS
+  std::vector<uint8_t> staged_png_;
+#endif
   FeatureHost* host_ = nullptr;
   std::string data_dir_;
   std::string profile_dir_;

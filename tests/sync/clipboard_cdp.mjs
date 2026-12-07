@@ -195,6 +195,13 @@ const copy = (X, args) => X.page.call('clipshare.testCopy', { source: 'veyra', .
 const tag = () => randomBytes(4).toString('hex');
 
 /** Copies on |from| and waits for |to|'s clipboard to change; the time it took (ms) or -1. */
+/** Stages |png| on |X| in parts (one bridge request holds at most 64 KiB). */
+async function stage(X, png) {
+  const b64 = png.toString('base64');
+  let r = await X.page.call('clipshare.testStagePng', { reset: true });
+  for (let i = 0; i < b64.length; i += 40000) r = await X.page.call('clipshare.testStagePng', { data: b64.slice(i, i + 40000) });
+  return r.bytes === png.length;
+}
 async function sendAndTime(from, to, args, ms = 30000) {
   const before = (await read(to)).writes;
   const t0 = performance.now();
@@ -255,7 +262,9 @@ check(ab.every((x) => x >= 0 && x < 5000) && ba.every((x) => x >= 0 && x < 5000)
 // 640 x 400 noise: about 750 KB as PNG (chunked records), exact pixels expected.
 const noise = randomBytes(640 * 400 * 3);
 const png = makePng(640, 400, (x, y) => noise.subarray((y * 640 + x) * 3, (y * 640 + x) * 3 + 3));
-ms = await sendAndTime(A, B, { png: png.toString('base64') }, 60000);
+check(await stage(A, png), 'A: image staged');
+ms = await sendAndTime(A, B, { stagedPng: true }, 60000);
+if (ms < 0) console.log('      ' + JSON.stringify([await clip(A), await clip(B)]));
 let got = await read(B);
 let img = got.png ? readPng(Buffer.from(got.png, 'base64')) : null;
 check(ms >= 0 && img?.w === 640 && img?.h === 400, `an image (${Math.round(png.length / 1024)} KB, chunked) copied on A lands on B`, `ms=${ms} bytes=${got.pngBytes} ${img?.w}x${img?.h}`);
@@ -270,7 +279,9 @@ if (img?.rgb) {
 console.log(`LATENCY image ${Math.round(png.length / 1024)} KB A->B ms: ${ms}`);
 // 5000 x 1200 gradient: wider than 4096 px, scaled down by the sender.
 const wide = makePng(5000, 1200, (x, y) => [x % 256, y % 256, (x + y) % 256]);
-ms = await sendAndTime(B, A, { png: wide.toString('base64') }, 60000);
+check(await stage(B, wide), 'B: image staged');
+ms = await sendAndTime(B, A, { stagedPng: true }, 60000);
+if (ms < 0) console.log('      ' + JSON.stringify([await clip(B), await clip(A)]));
 got = await read(A);
 img = got.png ? readPng(Buffer.from(got.png, 'base64')) : null;
 check(ms >= 0 && img?.w === 4096 && Math.abs(img?.h - 983) <= 1, 'a 5000 x 1200 image arrives scaled to 4096 px wide', `ms=${ms} ${img?.w}x${img?.h} bytes=${got.pngBytes}`);
