@@ -40,7 +40,7 @@ globalThis.__railTest = { ui: { rail: true, layout: { width: 264 } }, sent: [] }
 const store = dataUrl(`export const ui = globalThis.__railTest.ui;
 export const send = (cmd, args) => (globalThis.__railTest.sent.push([cmd, args]), Promise.resolve(true));
 export const onFeatureEvent = () => () => {};`);
-const noop = dataUrl('export const startFrameColors = () => {}, grip = () => {}, gripKey = () => {}, hover = () => {}, focusOut = () => {}, startSidebarBasics = () => () => {}, startSyncTabs = () => () => {}, startReadingList = () => () => {};');
+const noop = dataUrl('export const startFrameColors = () => {}, grip = () => {}, gripKey = () => {}, hover = () => {}, focusOut = () => {}, startSidebarBasics = () => () => {}, startSyncTabs = () => () => {}, startReadingList = () => () => {}, startExtensionMenu = () => () => {};');
 const icons = new URL('rail-icons.mjs', dir);
 writeFileSync(icons, transpile(read('../src/lib/icons.ts')));
 const Icon = await component('../src/components/Icon.svelte', 'Icon', { '../lib/icons': icons.href });
@@ -50,6 +50,7 @@ const PanelChrome = await component('../src/components/PanelChrome.svelte', 'Pan
   './Icon.svelte': iconFile,
   './synctabs/host': noop,
   './readinglist/host': noop,
+  './extensions/hook': noop,
   '../lib/panel': noop,
   '../lib/store.svelte': store,
   '../lib/sidebarBasics': noop,

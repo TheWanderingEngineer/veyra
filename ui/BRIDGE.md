@@ -61,7 +61,11 @@ window.cefQuery({
 | `window.newPrivate` | `{}` | Open a new private window (INC-001). Same as Ctrl/Cmd+Shift+N. | none |
 | `app.quit` | `{}` | Close every window through the normal close path (unload handlers, session save); the app exits after the last one. Main menu "Exit". | none |
 | `extensions.open` | `{"id": string}` | Open the extension's action popup, anchored next to the sidebar (EXT-003, EXT-009). The page only sends it for items with `hasPopup: true`. | id is 32 chars `a-p`, installed, enabled, has a popup; else `404`/`409`. Always `409` in a private window (extensions are off there, INC-004). |
-| `extensions.manage` | `{}` | Open `chrome://extensions` in a new tab and activate it (then push `state`). | none |
+| `extensions.manage` | `{"id"?: string}` | Open `chrome://extensions` in a new tab and activate it (then push `state`); with the id of an installed extension, its details page `chrome://extensions/?id=<id>` (EXT-011). | none |
+| `extensions.options` | `{"id": string}` | The extension button's menu (EXT-011): open the extension's options page in a new tab. | `404` unknown id; `409` no options page or a private window |
+| `extensions.siteAccess` | `{"id": string}` | Replies `{access: "none"\|"click"\|"specific"\|"all", host: string, canSite: bool, onSite: bool, canRemove: bool}` for the active tab's site (`host` is `""` off http(s) pages), from Chromium's `developerPrivate` API in a hidden `chrome://extensions` page (`app/core/extension_agent.h`). | `404`; `409` private window or no extension management (macOS); `502` no answer |
+| `extensions.setSiteAccess` | `{"id": string, "access": "click"\|"site"\|"all"}` | Set the extension's host access (on click / on the active tab's site / on all sites), as Chromium's own menu does. The open page sees the change after a reload. | `400` other access; `404`; `409` (as above, or `site` on a page that is not a website); `502` |
+| `extensions.remove` | `{"id": string}` | Uninstall through `chrome.management.uninstall`: Chromium's own "Remove ...?" dialog asks first. Replies `{removed: bool}` (`false`: cancelled); the button goes away at once and a rescan does not bring it back. | `404`; `409`; `502` |
 | `extensions.refresh` | `{}` | Rescan installed extensions and push an `extensions` event (4.3). The page sends it once, right after `ui.ready`. | none |
 | `commands.run` | `{"id": string}` | Run a command of the command registry (ARC-006) in this window, e.g. from the main menu: the same code as its keyboard shortcut and its palette entry. Replies `{"ok":true,"ran":bool}` (`ran: false` when it could not act). Ids: [`docs/bridge/palette.md`](../docs/bridge/palette.md). | id is a registered command, else `404` |
 | `palette.open` | `{"mode"?: "all" \| "tabs" \| "keys"}` | Open the command palette (KEY-003) over this window: `tabs` = tab search (TAB-009), `keys` = keyboard shortcut list (KEY-007). Same as Ctrl/Cmd+Shift+P (and Ctrl/Cmd+Shift+A for `tabs`); again with the same mode closes it. Main menu "Command palette". | `mode` one of the three if present, else `400` |
@@ -295,6 +299,7 @@ page closes every registered menu (`ui/src/lib/dismiss.ts`); the native side has
 | `items[].name` | Display name, used for the tooltip and the ARIA label ("Bitwarden extension"). |
 | `items[].icon` | The action icon as a `data:image/png;base64,...` URL (CSP allows `data:` images only), or `null` for a letter placeholder. Send 32 px (shown at 16 px). |
 | `items[].hasPopup` | `false`: the button is still shown, de-emphasized, tooltip "<name> (no popup)", and clicking does nothing (no command is sent). |
+| `items[].hasOptions` | Optional (`false` if missing): the extension has an options page; its button's menu then shows "Options" (EXT-011). |
 | `items[].enabled` | Disabled extensions are not shown. |
 
 Rules:

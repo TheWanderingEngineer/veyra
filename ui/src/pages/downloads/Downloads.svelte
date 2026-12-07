@@ -1,63 +1,25 @@
 <script lang="ts">
   // veyra://downloads/ (DL-001): every download with progress, speed and time left; pause / resume / cancel /
   // retry / open / show in folder / remove; search; clear finished. Risky file types need an explicit confirmation
-  // before opening (DL-004). Data and contracts: ./api.ts and docs/bridge/downloads.md.
+  // before opening (DL-004). The list itself, with categories, sections and search (DL-008, DL-009), is a lazy
+  // chunk (DownloadList.svelte, page budget). Data and contracts: ./api.ts and docs/bridge/downloads.md.
   import { onMount, tick } from 'svelte';
   import { api, isMock } from './api';
   import { PageBridgeError } from '../../lib/page-bridge';
-  import {
-    dangerMessage,
-    fraction,
-    isActive,
-    merge,
-    statusText,
-    type Download,
-  } from '../../components/downloads/model';
+  import { dangerMessage, isActive, merge, type Download } from '../../components/downloads/model';
   import { hostOf } from '../../lib/url';
   import { toast } from '../../lib/toast';
   import StatePanel from '../../components/feedback/StatePanel.svelte';
-  import { GLYPH } from '../../components/feedback/glyphs';
 
   let query = $state('');
   let items: Download[] = $state.raw([]);
   let loading = $state(true);
   let error = $state('');
   let pendingOpen: Download | null = $state(null);
+  let List = $state.raw<typeof import('./DownloadList.svelte').default | null>(null);
 
   let searchInput: HTMLInputElement;
   let dialog: HTMLDialogElement;
-
-  const dayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
-  const startOfDay = (ms: number) => {
-    const d = new Date(ms);
-    return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  };
-  function dayLabel(start: number): string {
-    const today = startOfDay(Date.now());
-    if (start === today) return 'Today';
-    if (start === startOfDay(today - 1)) return 'Yesterday';
-    return dayFormat.format(start);
-  }
-
-  const visible = $derived.by(() => {
-    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    if (!words.length) return items;
-    return items.filter((d) => {
-      const hay = `${d.fileName} ${d.url}`.toLowerCase();
-      return words.every((w) => hay.includes(w));
-    });
-  });
-
-  const groups = $derived.by(() => {
-    const out: { start: number; label: string; items: Download[] }[] = [];
-    for (const d of visible) {
-      const start = startOfDay(d.startTime);
-      let g = out[out.length - 1];
-      if (!g || g.start !== start) out.push((g = { start, label: dayLabel(start), items: [] }));
-      g.items.push(d);
-    }
-    return out;
-  });
 
   const finishedCount = $derived(items.filter((d) => !isActive(d)).length);
 
@@ -86,6 +48,10 @@
 
   onMount(() => {
     void load();
+    import('./DownloadList.svelte').then(
+      (m) => (List = m.default),
+      (e: unknown) => (error = String(e)),
+    );
     api.onChanged((c) => {
       items = merge(items, c);
       // Private downloads are not broadcast: this window may need to list them (only private windows see them).
@@ -145,14 +111,15 @@
       e.preventDefault();
       searchInput.focus();
       searchInput.select();
+    } else if (e.key === 'ArrowDown' && e.target === searchInput) {
+      // Down from the search field: into the list (DownloadList.svelte moves on from there).
+      const row = document.querySelector<HTMLElement>('main li.row');
+      if (row) {
+        e.preventDefault();
+        row.focus();
+      }
     }
   }
-
-  const extOf = (name: string) => {
-    const dot = name.lastIndexOf('.');
-    return dot > 0 ? name.slice(dot + 1, dot + 5).toUpperCase() : 'FILE';
-  };
-  const openable = (d: Download) => d.state === 'complete' && d.fileExists !== false && d.path !== '';
 </script>
 
 <svelte:window onkeydown={onPageKeydown} />
@@ -181,85 +148,14 @@
 <main>
   {#if isMock}<p class="note">Development mock: data is fake.</p>{/if}
   <!-- UI-009: a failed refresh over downloads already shown is a note; an empty list gets a designed state. -->
-  {#if error && visible.length}<p class="note warning" role="alert">{error}</p>{/if}
+  {#if error && items.length}<p class="note warning" role="alert">{error}</p>{/if}
 
-  {#if loading}
+  {#if loading || (!List && !error)}
     <StatePanel kind="loading" title="Loading downloads…" />
-  {:else if visible.length === 0 && error}
+  {:else if items.length === 0 && error}
     <StatePanel kind="error" title="Downloads could not be loaded" text={error} action={{ label: 'Try again', run: () => load() }} />
-  {:else if visible.length === 0 && query.trim()}
-    <StatePanel glyph={GLYPH.search} title="No downloads match “{query.trim()}”" text="Search looks at file names and addresses." />
-  {:else if visible.length === 0}
-    <StatePanel glyph={GLYPH.download} title="No downloads yet" text="Files you download appear here." />
-  {:else}
-    {#each groups as g (g.start)}
-      <section class="group" aria-labelledby="day-{g.start}">
-        <h2 id="day-{g.start}">{g.label}</h2>
-        <ul class="day card">
-          {#each g.items as d (d.id)}
-            {@const host = hostOf(d.url)}
-            {@const f = fraction(d)}
-            {@const gone = d.state === 'cancelled' || d.fileExists === false}
-            <li class="row" class:active={isActive(d)} class:muted={gone} class:failed={d.state === 'interrupted'}>
-              <span class="ext" class:risky={d.danger !== 'safe'} aria-hidden="true">{extOf(d.fileName)}</span>
-              <div class="body">
-                <div class="line">
-                  {#if openable(d)}
-                    <button class="name link" type="button" title="Open {d.fileName}" onclick={() => openItem(d)}>{d.fileName}</button>
-                  {:else}
-                    <span class="name" class:struck={gone}>{d.fileName}</span>
-                  {/if}
-                  {#if d.danger === 'dangerous'}
-                    <span class="badge" title="Can run programs when opened">Program</span>
-                  {:else if d.danger === 'archive'}
-                    <span class="badge" title="May contain programs">Archive</span>
-                  {/if}
-                  {#if d.private}<span class="badge private">Private</span>{/if}
-                </div>
-                {#if isActive(d)}
-                  <div
-                    class="progress"
-                    class:paused={d.state === 'paused'}
-                    class:indeterminate={f === null}
-                    role="progressbar"
-                    aria-label="Progress of {d.fileName}"
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={f === null ? undefined : Math.round(f * 100)}
-                  >
-                    <span style:--f={f ?? 0}></span>
-                  </div>
-                {/if}
-                <span class="meta"
-                  ><span class="status">{statusText(d)}</span>{#if host}<span class="host" title={d.url}>· {host}</span>{/if}</span
-                >
-              </div>
-              <div class="actions">
-                {#if d.state === 'in_progress' && d.live}
-                  <button class="button small" type="button" onclick={() => run(() => api.pause(d.id), 'Paused')}>Pause</button>
-                {:else if (d.state === 'paused' || d.state === 'interrupted') && d.live}
-                  <button class="button small" type="button" onclick={() => run(() => api.resume(d.id), 'Resumed')}>Resume</button>
-                {/if}
-                {#if isActive(d) && d.live}
-                  <button class="button small" type="button" onclick={() => run(() => api.cancel(d.id), 'Cancelled')}>Cancel</button>
-                {/if}
-                {#if d.state === 'cancelled' || d.state === 'interrupted' || (d.state === 'complete' && d.fileExists === false)}
-                  <button class="button small" type="button" onclick={() => run(() => api.retry(d.id), 'Downloading again')}>Retry</button>
-                {/if}
-                {#if openable(d)}
-                  <button class="button small" type="button" onclick={() => run(() => api.showInFolder(d.id))}>Show in folder</button>
-                {/if}
-                {#if !isActive(d)}
-                  <button class="icon-button" type="button" aria-label="Remove {d.fileName} from the list" title="Remove from list" onclick={() => remove(d)}>
-                    <svg class="ic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7.5 7.5l9 9" /><path d="M16.5 7.5l-9 9" /></svg>
-                  </button>
-                {/if}
-              </div>
-            </li>
-          {/each}
-        </ul>
-      </section>
-    {/each}
+  {:else if List}
+    <List {items} {query} {run} {openItem} {remove} />
   {/if}
 </main>
 
@@ -316,7 +212,7 @@
     font-size: var(--text-4xl);
     line-height: 1.2;
   }
-  ul {
+  main :global(ul) {
     display: grid;
     gap: 2px;
     margin: 0;

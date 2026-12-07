@@ -116,6 +116,10 @@ class DownloadsFeature : public Feature {
   std::set<void*> taskbar_windows_;
   downloads::SaveAsRequests save_as_;  // Recent "Save ... as" menu commands.
   int64_t next_id_ = 1;
+  // DL-008: "<id>\n<path>" -> category from the file's first bytes. Used on
+  // the file thread only (downloads.list).
+  std::shared_ptr<std::map<std::string, std::string>> kind_cache_ =
+      std::make_shared<std::map<std::string, std::string>>();
 
   // Database thread only.
   std::unique_ptr<downloads::DownloadStore> store_;

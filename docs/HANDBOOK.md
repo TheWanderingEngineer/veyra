@@ -141,8 +141,9 @@ there (no LAN, no internet). Plan: move both to a rented VPS with HTTPS when fri
    signs both manifests and publishes `windows-x64/` and `macos-arm64/`. **Commit before shipping** (the Mac builds
    HEAD; ship.ps1 stops on uncommitted tracked changes). `-SkipMac` = Windows only, `-DryRun` = throwaway key, nothing
    published. If the Mac is unreachable or fails, ship.ps1 asks whether to publish Windows only.
-5. Installed copies check 6 h after start (or Settings → Updates → Check now), download in the background and
-   show **Restart to update**. Clients refuse unsigned or altered manifests/packages. Copies older than 0.2.0
+5. Installed copies check a few seconds (about 4 s) after every launch, then every 6 h (or Settings → Updates →
+   Check now), download in the background and show **Restart to update**; from 0.2.9 also a quiet **Update** pill in
+   the sidebar footer and **Update now** in Settings → Updates (one click restarts into the new version). Clients refuse unsigned or altered manifests/packages. Copies older than 0.2.0
    had no default feed: enter `http://100.74.232.97:8787/` in Settings → Updates once.
    Mac: the same, then the helper `veyra-updater` swaps `/Applications/Veyra.app` (atomic swap), keeps the old
    bundle and rolls back after 3 starts without a health mark (log `~/Library/Application Support/Veyra/Updates/updater.log`).

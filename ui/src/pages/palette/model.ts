@@ -200,34 +200,8 @@ export async function historyRows(q: string): Promise<Row[]> {
   });
 }
 
-/** Settings sections and a few rows (veyra://settings/#<id>, UI-022). */
-const SETTINGS: [id: string, title: string, words: string][] = [
-  ['profiles', 'Profiles', 'people add switch'],
-  ['appearance', 'Appearance', 'theme light dark finish matte glossy frosted satin paper aurora'],
-  ['search', 'Search engine', 'address bar default'],
-  ['startup', 'On startup', 'restore session pages'],
-  ['newtab', 'New tab page', 'shortcuts clock greeting'],
-  ['privacy', 'Privacy', 'history retention excluded sites'],
-  ['clear-history', 'Clear browsing history', 'delete privacy'],
-  ['clear-data', 'Clear cookies and cache', 'site data delete privacy'],
-  ['passwords', 'Passwords', 'saved logins sign in accounts generator import export'],
-  ['shields', 'Shields', 'ads trackers blocking filter lists'],
-  ['downloads', 'Downloads', 'folder location ask'],
-  ['about', 'About Veyra', 'version'],
-];
-
-export function settingRows(): Row[] {
-  return SETTINGS.map(([id, title, words]) => ({
-    key: `setting:${id}`,
-    kind: 'setting' as const,
-    title: `Settings: ${title}`,
-    detail: 'Settings',
-    keys: [],
-    extra: words,
-    boost: -2,
-    act: () => bridge.call('palette.openSettings', { section: id }),
-  }));
-}
+// Settings rows (veyra://settings/#<id>, UI-022): every row of the Settings page, with intent search (UI-023), in
+// the lazy ./intent.ts.
 
 export async function profileRows(): Promise<Row[]> {
   const r = await bridge.call('profiles.list').catch(() => null);

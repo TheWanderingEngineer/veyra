@@ -12,6 +12,7 @@
 
 #include "app/core/error_pages.h"
 #include "app/services/diagnostics/log_files.h"
+#include "app/core/extension_agent.h"
 #include "app/core/extension_popup.h"
 #include "app/core/find_bar.h"
 #include "app/core/internal_pages.h"
@@ -1375,6 +1376,7 @@ bool VeyraWindow::CanClose(CefRefPtr<CefWindow> window) {
     all_closed = false;
   }
   if (find_bar_ && !find_bar_->TryClose()) all_closed = false;
+  if (extension_agent_ && !extension_agent_->TryClose()) all_closed = false;
   return all_closed;
 }
 
@@ -2344,6 +2346,17 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
     } else if (cmd == "nav.reload" && page_host == kErrorPageHost) {
       // The error page's Retry button (docs/bridge/error.md).
       RetryErrorPage(calling_tab->id);
+    } else if (cmd == "commands.runPage" && page_host == "settings") {
+      // UI-023 intent search: the few commands Settings may run (they open a
+      // page or set the theme; ui/src/lib/intent/lexicon.ts SETTINGS_ACTIONS).
+      static const std::set<std::string> kSettingsActions = {
+          "downloads.open",     "history.open",       "bookmarks.manager",  "extensions.manage",
+          "vault.open",         "settings.themeDark", "settings.themeLight", "settings.themeSystem"};
+      const std::string id = string_arg("id");
+      if (!kSettingsActions.contains(id) || !RunCommand(id)) {
+        callback->Failure(404, "unknown action");
+        return true;
+      }
     } else {
       return false;  // Maybe a feature command.
     }
@@ -2460,8 +2473,10 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
       }
     }
     OpenExtensionPopup(id, button);
-  } else if (cmd == "extensions.manage") {
-    NewTab("chrome://extensions/", /*activate=*/true);
+  } else if (cmd == "extensions.manage" || cmd == "extensions.options" || cmd == "extensions.siteAccess" ||
+             cmd == "extensions.setSiteAccess" || cmd == "extensions.remove") {
+    // EXT-011 (app/core/veyra_window_extensions.cc); they reply.
+    return HandleExtensionMenuCommand(cmd, args, callback);
   } else if (cmd == "extensions.refresh") {
     RefreshExtensions(/*force=*/true);
   } else if (cmd == "commands.run" || cmd == "palette.open") {
@@ -2993,6 +3008,13 @@ void VeyraWindow::ScheduleExtensionRescan() {
 
 void VeyraWindow::OnExtensionsScanned(std::vector<ExtensionInfo> extensions) {
   extension_scan_running_ = false;
+  // EXT-011: removed here but maybe still in the profile file; forgotten once gone.
+  for (auto it = removed_extensions_.begin(); it != removed_extensions_.end();) {
+    const std::string& id = *it;
+    const size_t before = extensions.size();
+    std::erase_if(extensions, [&](const ExtensionInfo& e) { return e.id == id; });
+    it = extensions.size() == before ? removed_extensions_.erase(it) : std::next(it);
+  }
   if (extensions == extensions_) return;
   extensions_ = std::move(extensions);
   PushExtensions();
@@ -3029,6 +3051,7 @@ void VeyraWindow::PushExtensions() {
       item->SetString("icon", ext.icon_data_url);
     }
     item->SetBool("hasPopup", !ext.popup_url.empty());
+    item->SetBool("hasOptions", !ext.options_url.empty());
     item->SetBool("enabled", ext.enabled);
     items->SetDictionary(i++, item);
   }

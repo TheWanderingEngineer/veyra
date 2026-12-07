@@ -15,7 +15,6 @@
     profileRows,
     sendRows,
     rankRows,
-    settingRows,
     shortcutGroups,
     splitQuery,
     tabRows,
@@ -40,6 +39,8 @@
   let sel = $state(0);
   let input: HTMLInputElement | undefined = $state();
   let root: HTMLDivElement | undefined = $state();
+  // Settings rows and intent search (UI-023), a lazy chunk loaded when the palette opens.
+  let intent = $state.raw<typeof import('./intent') | null>(null);
 
   const parsed = $derived(splitQuery(text));
 
@@ -64,13 +65,14 @@
         out = rankRows(remote, q);
         break;
       case '/':
-        out = rankRows(settingRows(), q);
+        out = rankRows(intent?.settings ?? [], q);
         break;
       case '?':
         return [info('ai', 'Ask AI is not available yet', 'The AI assistant is not part of Veyra yet')];
       default:
-        out = q ? rankRows([...commands, ...sends, ...tabRows(listing.tabs), ...settingRows(), ...profiles, ...remote], q) : rankRows(commands, '');
+        out = q ? rankRows([...commands, ...sends, ...tabRows(listing.tabs), ...(intent?.settings ?? []), ...profiles, ...remote], q) : rankRows(commands, '');
     }
+    if (intent && q) out = intent.withIntents(out, [...commands, ...intent.settings], listing, prefix, q);
     return out.length ? out : [info('none', q ? 'No results' : 'Nothing here yet')];
   });
 
@@ -103,6 +105,7 @@
 
   onMount(() => {
     input?.focus();
+    void import('./intent').then((m) => (intent = m));
     loadListing().then(
       (l) => (listing = l),
       (e: unknown) => (status = `Could not load commands: ${e instanceof Error ? e.message : String(e)}`),

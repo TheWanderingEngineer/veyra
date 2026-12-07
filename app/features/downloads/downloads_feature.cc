@@ -4,12 +4,14 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <iterator>
 #include <mutex>
 #include <utility>
 
 #include "app/features/downloads/core/danger.h"
 #include "app/features/downloads/core/download_store.h"
+#include "app/features/downloads/core/file_kind.h"
 #include "app/features/downloads/core/file_names.h"
 #include "app/features/downloads/core/save_as.h"
 #include "app/features/downloads/download_platform.h"
@@ -117,8 +119,24 @@ bool IsWebUrl(const std::string& url) {
   return url.rfind("https://", 0) == 0 || url.rfind("http://", 0) == 0;
 }
 
+// DL-008: the first bytes of a finished file, for its category (file_kind.h).
+// File thread. Empty when it cannot be read.
+std::string ReadHead(const std::string& path) {
+  std::string head;
+  if (path.empty()) return head;
+  std::ifstream in(ToPath(path), std::ios::binary);
+  if (!in) return head;
+  head.resize(downloads::kSignatureBytes);
+  in.read(head.data(), static_cast<std::streamsize>(head.size()));
+  head.resize(static_cast<size_t>(std::max<std::streamsize>(0, in.gcount())));
+  return head;
+}
+
+// |file_kind|: the category from the file's own bytes (downloads.list only,
+// DL-008); every item also carries "kind" from its name and MIME type.
 CefRefPtr<CefDictionaryValue> ItemJson(const DownloadRecord& r, bool controllable,
-                                       const bool* file_exists = nullptr) {
+                                       const bool* file_exists = nullptr,
+                                       const std::string* file_kind = nullptr) {
   CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
   d->SetDouble("id", static_cast<double>(r.id));
   d->SetString("url", r.url);
@@ -136,6 +154,8 @@ CefRefPtr<CefDictionaryValue> ItemJson(const DownloadRecord& r, bool controllabl
   d->SetBool("live", controllable);
   d->SetString("error", r.state == State::kInterrupted ? ErrorCategory(r.interrupt_reason) : "");
   if (file_exists) d->SetBool("fileExists", *file_exists);
+  d->SetString("kind", std::string(downloads::KindName(downloads::DetectKind(r.file_name, r.mime))));
+  if (file_kind && !file_kind->empty()) d->SetString("fileKind", *file_kind);
   return d;
 }
 
@@ -854,15 +874,38 @@ void DownloadsFeature::HandleCommand(const BridgeRequest& request, BridgeCallbac
       }
     }
     // Finished files may have been moved or deleted since: check on disk.
-    PostToFileThread([rows, callback] {
+    // DL-008: and their category from their first bytes (cached per id and
+    // path on the file thread: each file is read once).
+    PostToFileThread([rows, callback, cache = kind_cache_] {
       auto exists = std::make_shared<std::vector<bool>>();
-      for (const Row& row : *rows) exists->push_back(row.rec.state == State::kComplete && Exists(row.rec.path));
-      PostToUi([rows, exists, callback] {
+      auto kinds = std::make_shared<std::vector<std::string>>();
+      for (const Row& row : *rows) {
+        const bool here = row.rec.state == State::kComplete && Exists(row.rec.path);
+        exists->push_back(here);
+        std::string kind;
+        if (here) {
+          const std::string key = std::to_string(row.rec.id) + "\n" + row.rec.path;
+          auto it = cache->find(key);
+          if (it == cache->end()) {
+            const std::string head = ReadHead(row.rec.path);
+            kind = head.empty() ? std::string()
+                                : std::string(downloads::KindName(
+                                      downloads::DetectKind(row.rec.file_name, row.rec.mime, head)));
+            if (cache->size() > 4 * downloads::kMaxStoredDownloads) cache->clear();
+            (*cache)[key] = kind;
+          } else {
+            kind = it->second;
+          }
+        }
+        kinds->push_back(std::move(kind));
+      }
+      PostToUi([rows, exists, kinds, callback] {
         CefRefPtr<CefListValue> items = CefListValue::Create();
         for (size_t i = 0; i < rows->size(); ++i) {
           const bool file_exists = (*exists)[i];
           const bool complete = (*rows)[i].rec.state == State::kComplete;
-          items->SetDictionary(i, ItemJson((*rows)[i].rec, (*rows)[i].live, complete ? &file_exists : nullptr));
+          items->SetDictionary(i, ItemJson((*rows)[i].rec, (*rows)[i].live, complete ? &file_exists : nullptr,
+                                           &(*kinds)[i]));
         }
         CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
         out->SetList("items", items);

@@ -17,7 +17,9 @@
   let query = $state('');
   const words = $derived(searchWords(query));
   const searching = $derived(words.length > 0);
-  const matched = $derived(matchIds(words));
+  let plus = $state.raw<typeof import('./searchPlus') | null>(null);
+  const hits = $derived(plus?.hits(query) ?? []);
+  const matched = $derived(plus ? plus.union(matchIds(words), hits) : matchIds(words));
   const results = $derived(SECTIONS.filter((s) => matched.has(s.id)));
   /** Passed to every section: rows of entries that do not match the search are hidden. */
   const show = (id: string) => !searching || matched.has(id);
@@ -104,47 +106,23 @@
     });
   });
 
-  // ------------------------------------------------------------------ search highlight
+  // ------------------------------------------------------------------ search extras
 
-  // Matched words in the visible text, with the CSS Custom Highlight API (no DOM changes in the sections).
+  // Loaded on the first search (./searchPlus.ts, lazy): matched words highlighted in the visible text, and intent
+  // search (UI-023): "Best matches" on top, their rows among the results.
   $effect(() => {
-    const list = words.filter((w) => w.length > 1);
-    const registry = typeof CSS !== 'undefined' ? CSS.highlights : undefined;
-    if (!registry || !main) return;
-    if (list.length === 0) {
-      registry.delete('st-match');
-      return;
-    }
     const root = main;
-    let frame = 0;
-    const paint = () => {
-      frame = 0;
-      const ranges: Range[] = [];
-      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-        acceptNode: (n) =>
-          n.parentElement?.closest('option, textarea, script, style, .results-head') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
-      });
-      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-        const text = (n.nodeValue ?? '').toLowerCase();
-        for (const w of list) {
-          for (let i = text.indexOf(w); i >= 0; i = text.indexOf(w, i + w.length)) {
-            const r = new Range();
-            r.setStart(n, i);
-            r.setEnd(n, i + w.length);
-            ranges.push(r);
-          }
-        }
-      }
-      registry.set('st-match', new Highlight(...ranges));
-    };
-    paint();
-    // Sections load and fill in after the search started.
-    const observer = new MutationObserver(() => (frame ||= requestAnimationFrame(paint)));
-    observer.observe(root, { childList: true, subtree: true, characterData: true });
+    const list = words;
+    if (!root || !searching) return;
+    let stop: (() => void) | undefined;
+    let gone = false;
+    void import('./searchPlus').then((m) => {
+      plus = m;
+      if (!gone) stop = m.highlight(root, list);
+    });
     return () => {
-      observer.disconnect();
-      cancelAnimationFrame(frame);
-      registry.delete('st-match');
+      gone = true;
+      stop?.();
     };
   });
 
@@ -169,7 +147,7 @@
     } else if ((e.key === 'Enter' || e.key === 'ArrowDown') && searching && results.length) {
       // Into the results: their first control.
       e.preventDefault();
-      main?.querySelector<HTMLElement>('.result :is(input, select, button, a[href], textarea):not(:disabled)')?.focus();
+      main?.querySelector<HTMLElement>('.hit, .result :is(input, select, button, a[href], textarea):not(:disabled)')?.focus();
     }
   }
 
@@ -310,6 +288,7 @@
             </p>
           </div>
         </header>
+        {#if plus}<plus.Best {hits} onJump={() => (query = '')} />{/if}
         {#if results.length === 0}
           <div class="card">
             <StatePanel glyph="M11 5a6 6 0 1 0 0 12a6 6 0 1 0 0-12zM15.5 15.5L20 20" title="No settings match “{query.trim()}”" text="Try another word, such as theme, cookies or downloads." />

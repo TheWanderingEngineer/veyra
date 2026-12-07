@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Veyra Menu Fixture",
-  "description": "Test fixture (EXT-010): an extension with a popup, an options page and site access to one host, for the extension button's right-click menu (tests/tools/tools_e2e.ps1).",
+  "description": "Test fixture (EXT-011): an extension with a popup, an options page and site access to one host, for the extension button's right-click menu (tests/tools/tools_e2e.ps1).",
   "version": "1.0",
   "icons": { "32": "icon32.png" },
   "options_page": "options.html",

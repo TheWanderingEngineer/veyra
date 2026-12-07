@@ -12,6 +12,7 @@ HIS-003 (partial). Search engines, keywords and suggestions (`search.*` prefs) b
 | `settings.reset` | `{key: string ≤ 128}` | `{key, value}` (the default) | sidebar, `veyra://settings` |
 | `settings.getTheme` | `{}` | `{theme: "system" \| "light" \| "dark", finish: Finish, params: {[param]: 0..100}, groupTitleSize: string, groupTitleWeight: string, stickyNewTab: boolean}` (the active finish's parameters; the tab group name style and whether the sidebar's "New tab" row stays in view, the stored values as they are: the sidebar falls back to the defaults for anything unknown) | sidebar, every internal page |
 | `settings.clearBrowsingData` | `{cookies?: boolean, cache?: boolean}` (at least one true) | `{ok: true, cookiesDeleted?: number}` | sidebar, `veyra://settings` |
+| `commands.runPage` | `{id: string}`: one of `downloads.open`, `history.open`, `bookmarks.manager`, `extensions.manage`, `vault.open`, `settings.themeDark`, `settings.themeLight`, `settings.themeSystem` | `{ok: true}` | `veyra://settings` only (core, `app/core/veyra_window.cc`): the actions intent search (UI-023) offers under "Best matches". `404` for any other id or when the command could not act |
 
 | Event | Data | When |
 |---|---|---|

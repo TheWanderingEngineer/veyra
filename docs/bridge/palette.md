@@ -22,6 +22,11 @@ command `palette.open`. The page URL carries what the first paint needs in its f
 | `palette.openSettings` | `{section: string}` (`[a-z0-9-]{0,40}`) | `{ok: true}` | Opens `veyra://settings/#<section>` (UI-022 deep link) in a new tab of the opener; `""` opens the settings page |
 | `palette.resize` | `{height: integer}` | `{ok: true}` | The window follows the page's height, clamped to 56..520 px (DIP) |
 | `palette.close` | `{}` | `{ok: true}` | Closes the palette |
+
+Intent search (UI-023, page side only, no command): plain phrases ("make text bigger", "dark mode", "أين التنزيلات")
+rank the registry's commands and every Settings row through `ui/src/lib/intent/` (a curated synonym index with
+stemming and fuzzy matching, built from `palette.list` and `ui/src/pages/settings/sections.ts`); strong matches come
+first. Settings rows open with `palette.openSettings`. On-device: no network, no AI.
 | `settings.getTheme` | | | as in `docs/bridge/settings.md` (every internal page) |
 | `bookmarks.search` | | | read only, as in `docs/bridge/bookmarks.md` (`*` prefix and plain queries) |
 | `history.search` | | | read only, as in `docs/bridge/history.md` (`#` prefix and plain queries; private windows see the profile's history, like Chrome's incognito omnibox) |

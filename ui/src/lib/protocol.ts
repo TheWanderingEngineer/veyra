@@ -116,7 +116,7 @@ function parseExtensions(v: unknown): Extension[] | null {
     if (typeof id !== 'string' || !EXT_ID.test(id) || seen.has(id) || typeof name !== 'string') return null;
     if ((icon !== null && typeof icon !== 'string') || typeof hasPopup !== 'boolean' || typeof enabled !== 'boolean') return null;
     seen.add(id);
-    items.push({ id, name, icon, hasPopup, enabled });
+    items.push({ id, name, icon, hasPopup, enabled, hasOptions: x.hasOptions === true });
   }
   return items;
 }

@@ -11,6 +11,8 @@ set(VEYRA_CORE_SRCS
   core/devtools_call.h
   core/error_pages.cc
   core/error_pages.h
+  core/extension_agent.cc
+  core/extension_agent.h
   core/extension_popup.cc
   core/extension_popup.h
   core/extension_registry.cc
@@ -74,6 +76,7 @@ set(VEYRA_CORE_SRCS
   core/veyra_window_commands.cc
   core/veyra_window_errors.cc
   core/veyra_window_find.cc
+  core/veyra_window_extensions.cc
   core/veyra_window_frame.cc
   core/veyra_window_links.cc
   core/veyra_window_nav.cc

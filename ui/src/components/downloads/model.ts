@@ -23,7 +23,17 @@ export interface Download {
   error: string;
   /** Only from downloads.list, for complete downloads. */
   fileExists?: boolean;
+  /** MIME type the server sent ("" if none). */
+  mime: string;
+  /** Category from the name and MIME type (DL-008; every item). */
+  kind: Kind;
+  /** Category from the file's first bytes (downloads.list only, finished files on disk); wins over |kind|. */
+  fileKind?: Kind;
 }
+
+/** DL-008 categories (app/features/downloads/core/file_kind.h). */
+export type Kind = 'documents' | 'images' | 'video' | 'audio' | 'archives' | 'apps' | 'code' | 'other';
+export const KINDS: Kind[] = ['documents', 'images', 'video', 'audio', 'archives', 'apps', 'code', 'other'];
 
 export interface Changed {
   items: Download[];
@@ -59,7 +69,11 @@ export function parseDownload(v: unknown): Download | null {
     private: v.private === true,
     live: v.live === true,
     error: str(v.error, 32),
+    mime: str(v.mime, 128),
+    kind: KINDS.find((k) => k === v.kind) ?? 'other',
   };
+  const fileKind = KINDS.find((k) => k === v.fileKind);
+  if (fileKind) d.fileKind = fileKind;
   if (typeof v.fileExists === 'boolean' && state === 'complete') d.fileExists = v.fileExists;
   return d;
 }
@@ -80,13 +94,18 @@ export function parseChanged(data: Record<string, unknown>): Changed {
   };
 }
 
-/** Applies an event to a list (newest first). Events do not carry fileExists: the previous value is kept. */
+/** Applies an event to a list (newest first). Events do not carry fileExists or fileKind: the previous values are kept. */
 export function merge(list: Download[], c: Changed): Download[] {
   const byId = new Map(list.map((d) => [d.id, d]));
   for (const id of c.removed) byId.delete(id);
   for (const d of c.items) {
     const old = byId.get(d.id);
-    byId.set(d.id, d.fileExists === undefined && old?.fileExists !== undefined && d.state === 'complete' ? { ...d, fileExists: old.fileExists } : d);
+    const exists = d.fileExists === undefined && old?.fileExists !== undefined && d.state === 'complete';
+    const kind = !d.fileKind && d.state === 'complete' && old?.path === d.path ? old?.fileKind : undefined;
+    byId.set(
+      d.id,
+      exists || kind ? { ...d, ...(exists ? { fileExists: old?.fileExists } : {}), ...(kind ? { fileKind: kind } : {}) } : d,
+    );
   }
   return [...byId.values()].sort((a, b) => b.id - a.id);
 }

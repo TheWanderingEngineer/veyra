@@ -11,6 +11,7 @@
   import Icon from './Icon.svelte';
   import { startSyncTabs } from './synctabs/host';
   import { startReadingList } from './readinglist/host';
+  import { startExtensionMenu } from './extensions/hook';
   import { focusOut, grip, gripKey, hover, startFrameColors } from '../lib/panel';
   import { onFeatureEvent, send, ui } from '../lib/store.svelte';
   import { startSidebarBasics } from '../lib/sidebarBasics';
@@ -52,6 +53,7 @@
     const stopBasics = startSidebarBasics(aside);
     const stopSyncTabs = startSyncTabs(aside);
     const stopReadingList = startReadingList(aside);
+    const stopExtensionMenu = startExtensionMenu(aside); // EXT-011: the extension buttons' menu.
     // TRN-001/004: the translate button of the navigation row, its own lazy chunk (translate/control.svelte.ts).
     let stopTranslate: (() => void) | undefined;
     let gone = false;
@@ -62,6 +64,7 @@
       stopBasics();
       stopSyncTabs();
       stopReadingList();
+      stopExtensionMenu();
       gone = true;
       stopTranslate?.();
       aside.removeEventListener('pointerenter', enter);
