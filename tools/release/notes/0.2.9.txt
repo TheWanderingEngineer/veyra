@@ -1,0 +1,50 @@
+Changes
+- Colors: Settings → Appearance → Colors. 12 ready-made color sets (Aurora, Sunset and Nebula are gradients) for
+  every theme and finish, or your own: accent color, 2–3 color gradients with an angle, and a tint. Text stays
+  readable; the sidebar, menus, pop-ups and all of Veyra's pages change together, smoothly. Syncs to your devices.
+- Translation card: the big word on top is now the word's own meaning (for example "write" → يكتب), and the
+  sentence below highlights the word you selected. The card follows your theme and colors.
+- Ad blocking: stops the pop-up and new-tab ads that open wherever you click on movie and streaming sites
+  (click-anywhere pop-ups, invisible full-page layers, swapped links, the page jumping to an ad behind your back).
+  Links you really click still open. The Shields button shows how many were blocked, with "Allow on this site".
+  Add your own filter lists by address in Settings → Shields → Lists you added (updated daily).
+- Hide element: after you hide something, a striped box shows for a few seconds where it was, with Undo.
+- Undo tab changes: Ctrl/Cmd+Z brings back closed tabs and undoes moving, pinning and grouping tabs (also "Undo…"
+  in the tab menu and on the small notice).
+- Ghost tabs: Ctrl/Cmd+Alt+N or the main menu. A ghost tab closes itself after a time without use (1 day by
+  default, from 30 minutes to 1 month in Settings → Tabs) and never syncs or goes into history.
+- Shorter tab titles: Veyra trims long titles to the meaningful part (Settings → Tabs, on by default; a name you
+  give a tab always wins).
+- Tab preview cards on the Mac now show a picture of the page.
+- Settings → Tabs: all tab settings in one place.
+- Universal clipboard: copy in Veyra on one computer, paste on your other computers signed in to Veyra Sync
+  (text and pictures, end-to-end encrypted, gone after 1 hour). Never from password fields or private windows.
+  Settings → Sync; "also share copies from other apps" is off unless you turn it on.
+- Live CPU, memory and network meters in Settings → Memory, and as a new tab widget (Customize; off by default).
+- Your reading list on the new tab page (the newest unread pages).
+- Extensions: right-click an extension button for its options, site access, Manage and Remove (Windows).
+- Downloads page: sorted by type (documents, pictures, videos, music, archives, programs…) with counts, by day or
+  by site, and search. Your files are not moved.
+- Settings search understands what you describe ("make text bigger", "block popup ads", "temporary tab") and also
+  finds browser actions in the command palette.
+- Updates: Veyra checks for a new version every time it starts; an Update button appears in the sidebar when one
+  is ready.
+- YouTube and other pages are no longer cut off on the left when the collapsed sidebar opens on hover.
+- Ambient sounds panel: less text.
+
+Security fixes
+- None.
+
+Known gaps
+- The extension menu and extensions are Windows only (the Mac has no extensions yet).
+- The word card headline uses rules, not a full dictionary: rarer words and broken plurals may keep their form.
+- Tested by scripts on Windows and the Mac (opened windows, test profiles). Not yet tried by hand: real mouse and
+  keyboard use of the new features, pop-up blocking on real movie sites, the universal clipboard on an unlocked
+  Mac, Mac tab pictures and Cmd+Z (the Mac screen was locked during tests), real extensions.
+
+Status changes
+- New: color palettes THM-014; undo tab changes TAB-016; ghost tabs TAB-017; shorter titles TAB-018; pop-up guard
+  SEC-023; universal clipboard SYNC-019; usage meters MEM-008; reading list widget NTP-004; extension menu
+  EXT-011; smart downloads DL-008/009; intent search UI-023.
+- Updated: word card TRN-006; filter lists by address SHLD-002; hide element SHLD-007; update check UPD-001;
+  sidebar peek layout VT-002.
