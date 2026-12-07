@@ -25,6 +25,7 @@
 #include "app/features/session/core/session_sync_access.h"
 #include "app/features/sync/collection_adapter.h"
 #include "app/features/sync/collections/core/bookmarks_sync.h"
+#include "app/features/sync/collections/core/clipboard_sync.h"
 #include "app/features/sync/collections/core/history_sync.h"
 #include "app/features/sync/collections/core/passwords_sync.h"
 #include "app/features/sync/collections/core/profiles_sync.h"
@@ -141,6 +142,8 @@ std::vector<std::unique_ptr<CollectionAdapter>> CreateProfileAdapters(FeatureHos
                                           [profile_dir] { return SyncIdForProfileDir(profile_dir); }));
   out.push_back(
       CreateReadingListAdapter([data_dir] { return readinglist::FindReadingListSyncAccess(data_dir); }, env));
+  // Universal clipboard (SYNC-019): the process-wide clipshare service decides what reaches the system clipboard.
+  out.push_back(CreateClipboardAdapter(profile_dir, [] { return clipshare::ClipSyncAccessInstance(); }, env));
   return out;
 }
 

@@ -53,6 +53,8 @@
     if (ghosts.size) void import('../styles/ghost.css');
     markGhosts();
   });
+  // SYNC-019: the first item another device put on the clipboard (once per profile; docs/bridge/clipshare.md).
+  onFeatureEvent('clipshare.received', (d) => void import('../lib/toast').then((m) => m.toast(`Copied on your ${String(d.from).slice(0, 40)}: ready to paste here`)));
 
   onMount(() => {
     startFrameColors();

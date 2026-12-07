@@ -67,6 +67,8 @@
   const isPrivate = document.documentElement.hasAttribute('data-private');
   let PrivateIntro = $state.raw<typeof import('./PrivateIntro.svelte').default | null>(null);
   if (isPrivate) import('./PrivateIntro.svelte').then((m) => (PrivateIntro = m.default));
+  // The reading list and usage meters widgets (NTP-004, MEM-008): a chunk that mounts itself (extras.ts).
+  else import('./extras');
 
   // ------------------------------------------------------------------------------------------------------
   // Loading

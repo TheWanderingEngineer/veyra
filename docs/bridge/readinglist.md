@@ -5,7 +5,7 @@ per profile); store `readinglist.db` in the profile folder (`core/reading_list_s
 `app/features/sync/collections/core/readinglist_sync.*` (collection `readinglist_<sync id>`, SYNC_PROTOCOL 13 / 13.1).
 
 Callers: the sidebar (everything), `veyra://reader` (the reader commands below), `veyra://newtab` and
-`veyra://palette` (`list`, `open`). **Private windows**: the reader works (`prefs`, `setPrefs`, `article` with a token,
+`veyra://palette` (`list`, `open`; the new tab's widget also `showPanel`). **Private windows**: the reader works (`prefs`, `setPrefs`, `article` with a token,
 `openLink`, `exit`, `toggleReader`, `tabState`); everything that reads or writes the list answers 403 there, and no
 offline copy is ever made from a private tab. URLs, titles and article text are never logged.
 
@@ -28,6 +28,7 @@ Commands (Win/Mac shortcuts): `readinglist.add` "Add page to reading list" (Ctrl
 | `readinglist.saveReader` | `{t}` | `Item & {created}`; 404 | "Save" in a live-page reader (not private) |
 | `readinglist.openLink` | `{url: http(s), disposition?: 'current' \| 'tab' \| 'background' \| 'window'}` | `{ok: true}`; 400 | links in the article |
 | `readinglist.exit` | `{}` | `{ok: true}`; 404 | the calling reader tab goes back to the page |
+| `readinglist.showPanel` | `{}` | `{ok: true}` | the new tab widget's "Show all": sends `readinglist.showPanel` `{open: true}` to the calling window |
 | `readinglist.prefs` | `{}` | `Prefs` | |
 | `readinglist.setPrefs` | any part of `Prefs` | `Prefs` | out-of-range values are clamped or ignored; broadcasts `readinglist.prefs` |
 
@@ -36,7 +37,7 @@ Commands (Win/Mac shortcuts): `readinglist.add` "Add page to reading list" (Ctrl
 | `readinglist.changed` | `{}` | the list changed (here or from sync) |
 | `readinglist.tab` | `TabState` | a tab of that window loaded, was activated or its saved / readerable state changed |
 | `readinglist.added` | `Item & {created, windowId}` | saved from that window's context menu, shortcut or tab menu: the sidebar shows a toast |
-| `readinglist.showPanel` | `{}` | `readinglist.show`: that window's sidebar opens or closes the sheet |
+| `readinglist.showPanel` | `{open?: bool}` | `readinglist.show`: that window's sidebar opens or closes the sheet; with `open` (command `readinglist.showPanel`) it only opens it |
 | `readinglist.prefs` | `Prefs` | reader look changed: every open reader follows |
 
 Types:

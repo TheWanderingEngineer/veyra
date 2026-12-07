@@ -35,7 +35,8 @@ namespace veyra::sync {
 inline constexpr const char* kProfileTypes[] = {"bookmarks", "history", "tabs", "settings",
                                                 "passwords",
                                                 "sharedgroups",  // mirrored tab groups
-                                                "readinglist"};
+                                                "readinglist",
+                                                "clipboard"};  // universal clipboard (SYNC-019)
 
 struct EngineConfig {
   std::string db_path = ":memory:";

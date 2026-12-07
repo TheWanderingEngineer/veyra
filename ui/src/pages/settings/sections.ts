@@ -279,6 +279,7 @@ export const SECTIONS: SettingsSection[] = [
     icon: 'M8 6h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM10 10h4v4h-4zM9.5 3v3M14.5 3v3M9.5 18v3M14.5 18v3M3 9.5h3M3 14.5h3M18 9.5h3M18 14.5h3',
     load: () => import('./MemorySection.svelte'),
     entries: [
+      { id: 'memory-usage', text: 'Usage meters live CPU memory RAM network download upload speed processes' },
       { id: 'memory-sleep', text: 'Sleeping tabs RAM put inactive tabs to sleep discard' },
       { id: 'memory-pinned', text: 'Sleeping tabs pinned' },
       { id: 'memory-sites', text: 'Sleeping tabs sites that never sleep exceptions' },

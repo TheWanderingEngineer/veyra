@@ -155,6 +155,8 @@ const std::vector<ConfigKeySpec>& ConfigSpec() {
       Bool("tiles.labels", true),
       Bool("widgets.focus", false),
       Bool("widgets.quote", false),
+      Bool("widgets.readingList", true),  // NTP-004: newest unread reading list items
+      Bool("widgets.meters", false),       // MEM-008: live usage meters
       Text("focus.text", 80),
       Bool("focus.done", false),
       Int("focus.day", 0, 0, 99991231),

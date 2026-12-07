@@ -60,7 +60,7 @@ test('parseConfig: a full valid reply round-trips', () => {
     layout: { align: 'center', searchBox: 'glass' },
     backdrop: { dim: 35, blur: 12, brightness: 80, motion: 'slow', text: 'dark', imageTone: 'light' },
     tiles: { shape: 'circle', labels: false },
-    widgets: { focus: true, quote: true },
+    widgets: { focus: true, quote: true, readingList: false, meters: true },
     focus: { text: 'Ship it', done: true, day: 20261123 },
   };
   assert.deepEqual(parseConfig(full), full);
@@ -77,7 +77,7 @@ test('parseConfig: invalid values fall back per key, valid neighbours are kept',
     layout: { align: 'bottom', searchBox: 'outline' },
     backdrop: { dim: 81, blur: -1, brightness: 49, motion: 'fast', text: 'auto', imageTone: 'grey' },
     tiles: { shape: 'hexagon', labels: 'no' },
-    widgets: { focus: 'yes', quote: true },
+    widgets: { focus: 'yes', quote: true, readingList: 0, meters: 'on' },
     focus: { text: 42, done: true, day: 100_000_000 },
   });
   assert.equal(c.style, d.style);
@@ -93,7 +93,7 @@ test('parseConfig: invalid values fall back per key, valid neighbours are kept',
   assert.deepEqual(c.layout, { align: 'top', searchBox: 'outline' });
   assert.deepEqual(c.backdrop, { dim: 0, blur: 0, brightness: 100, motion: 'normal', text: 'auto', imageTone: 'dark' });
   assert.deepEqual(c.tiles, { shape: 'rounded', labels: true });
-  assert.deepEqual(c.widgets, { focus: false, quote: true });
+  assert.deepEqual(c.widgets, { focus: false, quote: true, readingList: true, meters: false });
   assert.deepEqual(c.focus, { text: '', done: true, day: 0 });
 });
 

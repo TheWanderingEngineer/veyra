@@ -163,6 +163,20 @@
     }
   }
 
+  // SYNC-019: the universal clipboard also shares copies made in other apps (pref clipshare.otherApps,
+  // docs/bridge/clipshare.md).
+  const otherAppsPref = $derived(prefs.get('clipshare.otherApps'));
+  async function setOtherApps(input: HTMLInputElement): Promise<void> {
+    const on = input.checked;
+    try {
+      await api.call('clipshare.setOtherApps', { on });
+      prefs.apply('clipshare.otherApps', on);
+    } catch (e) {
+      input.checked = !on;
+      say(`Could not change the setting: ${reason(e)}`, true);
+    }
+  }
+
   function toggleType(p: SyncProfile, type: string, on: boolean, input: HTMLInputElement): void {
     const types = on ? [...new Set([...p.types, type])] : p.types.filter((t) => t !== type);
     void setProfile(p, p.enabled, types, () => (input.checked = !on));
@@ -329,6 +343,10 @@
           {#if p.current && p.types.includes('tabs') && sidebarPref}
             <label class="radio" id="sync-tabs-sidebar"><Checkbox checked={sidebarPref.value === true} disabled={busy}
               onchange={(e) => setSidebar(e.currentTarget)} /> Show other devices' open tabs in the sidebar</label>
+          {/if}
+          {#if p.current && p.types.includes('clipboard') && otherAppsPref}
+            <label class="radio" id="sync-clipboard-apps"><Checkbox checked={otherAppsPref.value === true} disabled={busy}
+              onchange={(e) => setOtherApps(e.currentTarget)} /> Also share copies from other apps while Veyra is open</label>
           {/if}
         {/if}
       </div>

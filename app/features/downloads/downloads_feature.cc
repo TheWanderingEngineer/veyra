@@ -13,6 +13,7 @@
 #include "app/features/downloads/core/file_names.h"
 #include "app/features/downloads/core/save_as.h"
 #include "app/features/downloads/download_platform.h"
+#include "app/features/meters/core/meters_math.h"
 #include "app/services/prefs/prefs.h"
 #include "app/services/util/utf8_path.h"
 #include "include/base/cef_callback.h"
@@ -226,6 +227,12 @@ class DownloadHandler : public CefDownloadHandler {
   void OnDownloadUpdated(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDownloadItem> item,
                          CefRefPtr<CefDownloadItemCallback> callback) override {
     CEF_REQUIRE_UI_THREAD();
+    // Live usage meters (MEM-008): download bytes count as Veyra's network traffic while they arrive.
+    meters::NetCounters::Get().DownloadProgress(item->GetId(),
+                                                static_cast<uint64_t>(std::max<int64_t>(0, item->GetReceivedBytes())));
+    if (item->IsComplete() || item->IsCanceled() || item->IsInterrupted()) {
+      meters::NetCounters::Get().DownloadDone(item->GetId());
+    }
     if (shared_->alive && shared_->feature) shared_->feature->DownloadUpdated(browser, item, callback);
   }
 

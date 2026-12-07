@@ -934,6 +934,13 @@ void Engine::Pump() {
   while (!dirty_.empty()) {
     // "profiles" first: the per-profile collections are named after the sync IDs it assigns.
     auto first = dirty_.count("profiles") ? dirty_.find("profiles") : dirty_.begin();
+    // Then the universal clipboard (SYNC-019): a copy should reach the other devices within seconds, not after a
+    // history or bookmarks cycle that happens to be due at the same time.
+    if (*first != "profiles") {
+      auto clip = std::find_if(dirty_.begin(), dirty_.end(),
+                               [](const std::string& w) { return w.rfind("clipboard_", 0) == 0; });
+      if (clip != dirty_.end()) first = clip;
+    }
     const std::string wire = *first;
     dirty_.erase(first);
     Slot* slot = FindSlot(wire);

@@ -23,6 +23,7 @@ message PlainRecord {
     SyncProfile profile = 17;
     SharedGroupItem shared_group = 18;
     ReadingListItem reading_list = 19;  // collection "readinglist_<sync id>" (client 0.2.8)
+    ClipboardItem clipboard = 20;       // collection "clipboard_<sync id>" (client 0.2.9)
   }
 }
 
@@ -239,4 +240,27 @@ message ReadingListProgress {
   uint32 permille = 1;  // how far the reader got, 0..1000
   uint64 hlc = 2;
   string device_id = 3;
+}
+
+// ---- universal clipboard (collection "clipboard_<sync id>", client 0.2.9; SYNC_PROTOCOL 13, 13.1) ----
+
+// The latest copy of one device, split into a head record (natural ID "clip:<device id>") and, when the data does not
+// fit into one record, chunk records ("clip:<device id>:<n>", n = 1..parts). Every device writes only its own records
+// (overwritten by its next copy) with ttl_seconds = 3600; PlainRecord.hlc orders them (last writer wins). A receiver
+// uses a head once every chunk with the same item_id is there and the data matches size and digest.
+message ClipboardItem {
+  string item_id = 1;      // 32 lowercase hex, random per copy (the head and its chunks share it)
+  uint32 part = 2;         // 0: the head; 1..parts: one chunk of the data
+  uint32 kind = 3;         // head: 1 text, 2 link (data = the URL), 3 image
+  bytes data = 4;          // head: the whole data when parts = 0; chunk: its slice (at most 160 KiB)
+  uint32 parts = 5;        // head: number of chunk records (0: data inline)
+  uint64 size = 6;         // head: total data bytes (text and links: UTF-8; at most 2 MiB)
+  bytes digest = 7;        // head: SHA-256 of the data
+  string mime = 8;         // head, images: "image/png" or "image/jpeg" (re-encoded by the sender)
+  uint32 width = 9;        // head, images: pixels
+  uint32 height = 10;
+  string title = 11;       // head, links: the page title if known
+  int64 created_ms = 12;   // head: when it was copied (sender's clock)
+  string device_name = 13; // head: the sender's device name ("From Mac" hint)
+  string platform = 14;    // head: "windows" | "macos" | "linux"
 }

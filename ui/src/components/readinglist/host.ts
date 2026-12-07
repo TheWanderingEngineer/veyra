@@ -63,7 +63,7 @@ export function startReadingList(el: HTMLElement): () => void {
       states.set(s.tabId, s);
       if (!chip && (s.reader || s.readerable || s.canSave)) void mountChip();
     }),
-    onFeatureEvent('readinglist.showPanel', () => void togglePanel()),
+    onFeatureEvent('readinglist.showPanel', (d) => void (d.open && panel ? 0 : togglePanel())),
     onFeatureEvent('readinglist.added', (d) => {
       if (!windowId || d.windowId !== windowId || ui.private) return;
       toast(d.created === false ? 'Already in your reading list' : 'Added to reading list', {
