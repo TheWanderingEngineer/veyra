@@ -58,10 +58,12 @@ async function connect(port, name, pick) {
       msg.error ? p.rej(new Error(JSON.stringify(msg.error))) : p.res(msg.result);
     }
   };
+  // A call that never answers (e.g. its tab was put to sleep) fails after 45 s instead of hanging the run.
   const send = (method, params = {}) =>
     new Promise((res, rej) => {
       const id = ++seq;
-      pending.set(id, { res, rej });
+      const timer = setTimeout(() => pending.delete(id) && rej(new Error(`${name}: ${method} timed out`)), 45000);
+      pending.set(id, { res: (v) => (clearTimeout(timer), res(v)), rej: (e) => (clearTimeout(timer), rej(e)) });
       ws.send(JSON.stringify({ id, method, params }));
     });
   const js = async (expression, userGesture = false) => {
@@ -94,6 +96,8 @@ const device = async (port, name) => ({
 const P = await device(portP, 'P');
 const M = await device(portM, 'M');
 const pw = 'linen harbor 64 owls';
+// Tab sleeping off in both test profiles: under memory pressure the Settings tab used for bridge calls is a candidate.
+for (const X of [P, M]) check(!(await X.page.call('memory.setSettings', { sleepAfter: 'off' })).error, `${X.name}: tab sleeping off`);
 
 const status = (X) => X.page.call('sync.status');
 async function flowDone(X, what, ms = 90000) {
@@ -128,6 +132,9 @@ const macActivate = async () => {
   execFileSync('ssh', ['-o', 'BatchMode=yes', macSsh, `open -a '${macApp}'`]);
   await sleep(1500);
 };
+// The Mac's front app (lsappinfo, read only): loginwindow while its screen is locked, when no app is active and a
+// copy in Veyra cannot be told from another app's; the run then turns on "Also share copies from other apps" there.
+const macFront = () => execFileSync('ssh', ['-o', 'BatchMode=yes', macSsh, 'lsappinfo info -only name $(lsappinfo front)'], { encoding: 'utf8' }).trim();
 const macInfo = () => execFileSync('ssh', ['-o', 'BatchMode=yes', macSsh, "osascript -e 'clipboard info'"], { encoding: 'utf8' }).trim();
 
 // Each device gets a web tab to copy from (the Settings tab stays for the bridge calls).
@@ -168,6 +175,12 @@ check((await clip(P)).watching && (await clip(M)).watching, 'both watch their sy
 const pt = await webTab(P, `${base}/healthz`);
 const mt = await webTab(M, `${base}/healthz`);
 await macActivate();
+const front = macFront();
+if (!/Veyra/.test(front)) {
+  console.log(`NOTE  the Mac's front app is ${front} (screen locked?): Mac copies are shared with "other apps" on`);
+  await M.page.call('clipshare.setOtherApps', { on: true });
+  check((await clip(M)).otherApps === true, 'M: "Also share copies from other apps" on');
+} else check(true, `the Mac's front app is Veyra (${front})`);
 
 // ---------------------------------------------------------------------------------------------------- text
 const t1 = `from the PC ${tag()} — مرحبا`;

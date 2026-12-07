@@ -53,7 +53,8 @@ $code = 1
 try {
   Assert-VeyraProfileIsolated -Launch $run -ProfileRoot $root
   if (-not (Wait-VeyraWindow -Launch $run -TimeoutSec 60)) { throw 'PC: no window' }
-  $out = ($macStart -replace "`r", '') | & ssh -o BatchMode=yes $MacSsh 'bash -s'
+  # Windows PowerShell starts piped text with a UTF-8 BOM: the Mac drops it before bash reads the script.
+  $out = ($macStart -replace "`r", '') | & ssh -o BatchMode=yes $MacSsh "tr -d '\357\273\277' | bash -s"
   $macProfile, $macServer = ("$out".Trim() -split ' ')
   if (-not $macProfile.StartsWith('/tmp/veyra-clipx.')) { throw "Mac start failed: $out" }
   $tunnel = Start-Process -FilePath 'ssh' -PassThru -WindowStyle Hidden -ArgumentList @('-N', '-o', 'BatchMode=yes',
