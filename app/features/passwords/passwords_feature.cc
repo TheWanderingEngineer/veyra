@@ -9,6 +9,7 @@
 #include <thread>
 #include <utility>
 
+#include "app/features/clipshare/clip_exclusions.h"
 #include "app/features/passwords/core/csv.h"
 #include "app/features/passwords/core/generator.h"
 #include "app/features/passwords/core/messages.h"
@@ -991,6 +992,8 @@ void PasswordsFeature::CopyText(const std::string& text, bool sensitive) {
 #endif
   {
     token = passwords::CopyToClipboard(text, sensitive);
+    // Never shared by the universal clipboard (SYNC-019), sensitive or not.
+    clipshare::ExcludeClipboardSequence(token);
   }
   if (token && sensitive) {
     PostDelayedToUi([token, clear] { clear(token); }, clear_ms);

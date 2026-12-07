@@ -650,6 +650,47 @@ bool Dec(std::string_view d, ReadingListItem* m, int depth) {
   });
 }
 
+std::string Enc(const ClipboardItem& m) {
+  Writer w;
+  w.Str(1, m.item_id);
+  w.U32(2, m.part);
+  w.U32(3, m.kind);
+  w.Str(4, m.data);
+  w.U32(5, m.parts);
+  w.U64(6, m.size);
+  w.Str(7, m.digest);
+  w.Str(8, m.mime);
+  w.U32(9, m.width);
+  w.U32(10, m.height);
+  w.Str(11, m.title);
+  w.I64(12, m.created_ms);
+  w.Str(13, m.device_name);
+  w.Str(14, m.platform);
+  w.Raw(m.unknown);
+  return w.Take();
+}
+bool Dec(std::string_view d, ClipboardItem* m, int depth) {
+  return ParseFields(d, depth, &m->unknown, [&](int f, int wt, const Value& v) {
+    switch (f) {
+      case 1: return SetStr(wt, v, &m->item_id);
+      case 2: return SetU32(wt, v, &m->part);
+      case 3: return SetU32(wt, v, &m->kind);
+      case 4: return SetStr(wt, v, &m->data);
+      case 5: return SetU32(wt, v, &m->parts);
+      case 6: return SetU64(wt, v, &m->size);
+      case 7: return SetStr(wt, v, &m->digest);
+      case 8: return SetStr(wt, v, &m->mime);
+      case 9: return SetU32(wt, v, &m->width);
+      case 10: return SetU32(wt, v, &m->height);
+      case 11: return SetStr(wt, v, &m->title);
+      case 12: return SetI64(wt, v, &m->created_ms);
+      case 13: return SetStr(wt, v, &m->device_name);
+      case 14: return SetStr(wt, v, &m->platform);
+      default: return Field::kUnknown;
+    }
+  });
+}
+
 // A oneof member: a different member set before is cleared first.
 template <typename T, typename DecodeFn>
 Field SetBody(PlainRecord* r, std::optional<T>* member, int wt, const Value& v, DecodeFn decode) {
@@ -674,6 +715,7 @@ void PlainRecord::ClearBody() {
   profile.reset();
   shared_group.reset();
   reading_list.reset();
+  clipboard.reset();
 }
 
 std::string EncodeToString(const PlainRecord& m) {
@@ -692,6 +734,7 @@ std::string EncodeToString(const PlainRecord& m) {
   if (m.profile) w.Bytes(17, Enc(*m.profile));
   if (m.shared_group) w.Bytes(18, Enc(*m.shared_group));
   if (m.reading_list) w.Bytes(19, Enc(*m.reading_list));
+  if (m.clipboard) w.Bytes(20, Enc(*m.clipboard));
   w.Raw(m.unknown);
   return w.Take();
 }
@@ -720,6 +763,7 @@ bool Decode(std::string_view data, PlainRecord* out) {
       case 17: return SetBody(r, &r->profile, wt, v, [](std::string_view b, SyncProfile* o, int d) { return Dec(b, o, d); });
       case 18: return SetBody(r, &r->shared_group, wt, v, [](std::string_view b, SharedGroupItem* o, int d) { return Dec(b, o, d); });
       case 19: return SetBody(r, &r->reading_list, wt, v, [](std::string_view b, ReadingListItem* o, int d) { return Dec(b, o, d); });
+      case 20: return SetBody(r, &r->clipboard, wt, v, [](std::string_view b, ClipboardItem* o, int d) { return Dec(b, o, d); });
       default: return Field::kUnknown;
     }
   });

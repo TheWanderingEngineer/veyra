@@ -129,6 +129,11 @@ class VeyraWindow : public CefWindowDelegate,
   // the macOS menu bar (main_mac.mm).
   static bool RunCommandInActiveWindow(const std::string& id);
   static bool HasActiveWindow();
+  // The most recently active window of any profile (universal clipboard,
+  // SYNC-019: copies made in a private window are never shared): whether it
+  // is private and its profile's data directory (FeatureHost::DataDir()).
+  // False if there is none.
+  static bool ActiveWindowInfo(bool* is_private, std::string* data_dir);
   // Opens URLs that came from outside Veyra (its command line, a link from
   // another app, a second launch; app/features/defaultbrowser/
   // launch_handler.cc) for |profile_id|: as tabs of the profile's most

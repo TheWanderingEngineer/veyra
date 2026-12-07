@@ -379,6 +379,15 @@ bool VeyraWindow::HasActiveWindow() {
 }
 
 // static
+bool VeyraWindow::ActiveWindowInfo(bool* is_private, std::string* data_dir) {
+  CEF_REQUIRE_UI_THREAD();
+  if (!HasActiveWindow()) return false;
+  if (is_private) *is_private = g_active_window->is_private_;
+  if (data_dir) *data_dir = g_active_window->profile_ ? g_active_window->profile_->data_dir() : std::string();
+  return true;
+}
+
+// static
 bool VeyraWindow::RunCommandInActiveWindow(const std::string& id) {
   CEF_REQUIRE_UI_THREAD();
   if (!HasActiveWindow()) return false;

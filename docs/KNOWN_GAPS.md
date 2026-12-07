@@ -87,7 +87,18 @@ The collection adapters (`app/features/sync/collections`) run in the Windows syn
 | Mirrored tab groups: the tab the user is on | Never navigated or closed by another device: a new URL waits until the user leaves the tab; a remote close takes it out of the group (it stays open) | The two devices can differ for that tab until the user switches tabs | SYNC-018 |
 | Mirrored tab groups: windows and quitting | Closing a window or quitting is not a close: the group stays in the account (it opens again in another window, or at the next start from the session); to remove it everywhere close its tabs or "Close group" | A closed window does not close the group on other devices | SYNC-018 |
 | Mirrored tab groups: "Stop mirroring" on two devices at once | Both stop; if one chose "close on other devices" and the other "keep", `keep_open` wins (tombstones merge with OR) | Nothing is closed that one of the devices chose to keep | SYNC-018 |
+| Universal clipboard: which copies are Veyra's on the Mac | macOS has no clipboard owner: the pasteboard is polled every 500 ms while sharing is on, and a change counts as Veyra's when Veyra was the active app at this and the previous poll | A copy made within about half a second of switching from another app to Veyra (or the other way) can be missed or shared; "Also share copies from other apps" shares them all | SYNC-019 |
+| Universal clipboard: what is not shared | Files, rich text / HTML (the plain text goes), several items at once, copies in private windows, copies from password fields or the password manager, anything when Veyra is not running; only the newest item (older ones are overwritten), gone after an hour. Images over 2 MiB after re-encoding (at most 4096 px a side, then smaller) are not shared. Apps that copy passwords without the OS concealed markers cannot be told apart (only matters with "Also share copies from other apps") | Copy again on the other device; turn the type off in Settings → Sync | SYNC-019 |
+| Universal clipboard: speed | Push through the server's change notification (SSE): about the 300 ms upload debounce plus two round trips; when the notification stream is down, the 60 s polling fallback applies | A copy can take up to a minute to arrive after a network change | SYNC-019, SYNC-003 |
 | Profile names that clash locally | The local copy gets " (2)"; the account keeps the original name | The same profile may show different names on two devices | PRF-003 |
+
+## Live usage meters (MEM-008)
+
+| Item | Status | Impact | Related IDs |
+|---|---|---|---|
+| Network down / up | Counted inside Veyra without permissions: completed requests of normal windows (response bytes as received, upload bodies) and download progress | WebSocket, WebRTC and long streams (until they complete), private windows, extensions' own requests, compression overhead and headers are not counted; the rate shows when a request completes, so a long download shows through its progress but a long streamed video in bursts | MEM-008 |
+| CPU and memory | Veyra's process and two generations of children (the Chromium helpers and what they start); Windows memory = private commit, Mac = phys footprint | Numbers differ a little from Task Manager / Activity Monitor (they use other memory measures); a process that ends between two samples is not counted for that second | MEM-008 |
+| Per-tab breakdown | Not shown (MEM-007, task manager, is planned) | Only Veyra as a whole | MEM-007 |
 
 ## Maintenance
 

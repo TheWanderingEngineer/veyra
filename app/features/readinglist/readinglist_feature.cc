@@ -369,7 +369,9 @@ class ReadingListFeature : public Feature {
              cmd == "readinglist.setRead" || cmd == "readinglist.prefs" || cmd == "readinglist.setPrefs" ||
              cmd == "readinglist.openLink" || cmd == "readinglist.exit" || cmd == "readinglist.saveReader";
     }
-    if (page_host == "newtab") return cmd == "readinglist.list" || cmd == "readinglist.open";
+    if (page_host == "newtab") {
+      return cmd == "readinglist.list" || cmd == "readinglist.open" || cmd == "readinglist.showPanel";
+    }
     if (page_host == "palette") return cmd == "readinglist.list" || cmd == "readinglist.open";
     return false;
   }
@@ -397,6 +399,15 @@ class ReadingListFeature : public Feature {
       return ReplyDictionary(callback, TabStateDict(*tab));
     }
     if (request.is_private) return ReplyError(callback, 403, "not in private windows");
+    if (cmd == "readinglist.showPanel") {
+      // The new tab widget's "Show all": the calling window's sidebar opens the sheet (open: never closes it).
+      if (host_ && request.window_id) {
+        CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
+        d->SetBool("open", true);
+        host_->SendToWindow(request.window_id, "readinglist.showPanel", d);
+      }
+      return ReplyOk(callback);
+    }
     if (!worker_) return ReplyError(callback, 503, "reading list unavailable");
 
     if (cmd == "readinglist.list") {

@@ -1,14 +1,15 @@
 <script lang="ts">
   // Memory section of veyra://settings/#memory (MEM-001, MEM-002, PERF-044): when background tabs go to sleep, whether
-  // pinned tabs may, and the sites that never do. A lazy chunk (sections.ts). memory.changed arrives through
+  // pinned tabs may, and the sites that never do; MEM-008: Veyra's own usage, live (meters.sample once a second while shown). A lazy chunk (sections.ts). memory.changed arrives through
   // onPageEvent. Data layer: ./memoryApi.ts.
   import { onMount } from 'svelte';
   import Select from '../../lib/controls/Select.svelte';
   import Switch from '../../lib/controls/Switch.svelte';
   import type { SectionProps } from './sections';
-  import { onPageEvent } from './api';
+  import { api, onPageEvent } from './api';
   import { duration, memory, parseMemory, SITE_MAX, SLEEP_AFTER, type MemorySettings, type SleepAfter } from './memoryApi';
   import StatePanel from '../../components/feedback/StatePanel.svelte';
+  import Meters from '../../components/meters/Meters.svelte';
 
   let { say, show }: SectionProps = $props();
 
@@ -72,6 +73,18 @@
     }
   }
 </script>
+
+{#if show('memory-usage')}
+  <div class="card">
+    <div class="row column" id="memory-usage">
+      <div class="text">
+        <span class="label">Veyra's usage right now</span>
+        <span class="hint">All of Veyra's processes together: tabs, extensions and the browser itself.</span>
+      </div>
+      <Meters sample={() => api.call('meters.sample')} />
+    </div>
+  </div>
+{/if}
 
 {#if failed}
   <div class="card"><div class="row"><StatePanel compact kind="error" title="Memory settings are not available." action={{ label: 'Try again', run: load }} /></div></div>

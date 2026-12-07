@@ -493,6 +493,7 @@ veyra/
 | **MEM-005** | P1 | Background tab throttling (Chromium's timer throttling) MUST remain enabled; Windows EcoQoS / efficiency mode for background renderers where Chromium supports it. |
 | **MEM-006** | P0 | Session restore loads only the active tab per window; others load lazily on activation. |
 | **MEM-007** | P1 | `veyra://task-manager` (Shift+Esc on Windows): per-tab/extension/process memory and CPU, with "End process" action. |
+| **MEM-008** | P1 | Live usage meters: Veyra's own CPU, memory and network down / up (all its processes) with the machine's totals for context, updated once a second only while shown (Settings → Memory; optional new tab widget, off by default). No permissions, near-zero cost. |
 
 ### 7.7 Workspaces & Split View
 
@@ -930,6 +931,7 @@ Device-local settings (never synced): window sizes, download folder path, hardwa
 | **SYNC-014** | P1 | Sync respects metered connections (Windows) / Low Data Mode (macOS): defer history bulk sync, keep tabs/bookmarks sync. |
 | **SYNC-015** | P1 | Synced history retention limit separate from local retention (default 90 days synced). |
 | **SYNC-018** | P1 | **Mirrored tab groups**: a tab group can be marked "Mirror on all devices"; its tabs open, close, move and navigate (and the group is renamed / recolored) on every device of the account that syncs the profile, end to end encrypted; all other tabs stay local. Remote changes never take the focus or reload the tab the user is on; remote tabs open asleep. Opt-in per group, per-type switch in Settings → Sync, never in private windows. |
+| **SYNC-019** | P1 | **Universal clipboard**: text, links and images copied in Veyra can be pasted on the user's other devices within seconds, end to end encrypted (per-profile sync type, on by default when the profile syncs; optional "Also share copies from other apps while Veyra is open", off by default). Never shares copies from password fields, Veyra's password manager or private windows. Only the newest item matters: it expires after an hour and never overwrites something copied locally after it. |
 
 ### 18.4 End-to-End Encryption
 

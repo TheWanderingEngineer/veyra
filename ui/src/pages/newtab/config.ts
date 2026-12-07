@@ -107,7 +107,7 @@ export interface Config {
     imageTone: 'dark' | 'light'; // measured when the image was chosen
   };
   tiles: { shape: TileShape; labels: boolean };
-  widgets: { focus: boolean; quote: boolean };
+  widgets: { focus: boolean; quote: boolean; readingList: boolean; meters: boolean };
   focus: { text: string; done: boolean; day: number }; // day = yyyymmdd it was set (0 = never)
 }
 
@@ -131,7 +131,7 @@ export function defaultConfig(): Config {
     layout: { align: 'top', searchBox: 'solid' },
     backdrop: { dim: 0, blur: 0, brightness: 100, motion: 'normal', text: 'auto', imageTone: 'dark' },
     tiles: { shape: 'rounded', labels: true },
-    widgets: { focus: false, quote: false },
+    widgets: { focus: false, quote: false, readingList: true, meters: false },
     focus: { text: '', done: false, day: 0 },
   };
 }

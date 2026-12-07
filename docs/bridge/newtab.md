@@ -57,7 +57,9 @@ interface Config {
               frame), text: 'auto' | 'light' | 'dark' ('auto': text color over the background),
               imageTone: 'dark' | 'light' ('dark'; measured by the page when the image is chosen) };
   tiles:    { shape: 'rounded' | 'square' | 'circle' ('rounded'), labels: boolean (true) };
-  widgets:  { focus: boolean (false), quote: boolean (false) };      // NTP-004, both local only
+  widgets:  { focus: boolean (false), quote: boolean (false),        // NTP-004, all local only
+              readingList: boolean (true),                        // newest unread items (readinglist.list); not in private windows
+              meters: boolean (false) };                          // Veyra's own usage (meters.sample, docs/bridge/meters.md)
   focus:    { text: string (≤ 80, cleaned like greetingName, ''), done: boolean (false),
               day: 0..99991231 (0; yyyymmdd it was set, the page treats another day as unset) };
 }

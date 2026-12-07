@@ -239,6 +239,27 @@ struct ReadingListItem {
   bool operator==(const ReadingListItem&) const = default;
 };
 
+// Universal clipboard (PlainRecord.clipboard = 20, client 0.2.9, collection "clipboard_<sync id>"): a device's latest
+// copy, as a head record (part 0) and chunk records (part 1..parts). clipboard_sync.h has the rules.
+struct ClipboardItem {
+  std::string item_id;      // 1
+  uint32_t part = 0;        // 2
+  uint32_t kind = 0;        // 3 (1 text, 2 link, 3 image)
+  std::string data;         // 4 (bytes)
+  uint32_t parts = 0;       // 5
+  uint64_t size = 0;        // 6
+  std::string digest;       // 7 (bytes, SHA-256)
+  std::string mime;         // 8
+  uint32_t width = 0;       // 9
+  uint32_t height = 0;      // 10
+  std::string title;        // 11
+  int64_t created_ms = 0;   // 12
+  std::string device_name;  // 13
+  std::string platform;     // 14
+  UnknownFields unknown;
+  bool operator==(const ClipboardItem&) const = default;
+};
+
 struct PlainRecord {
   uint32_t schema = 0;    // 1
   bool deleted = false;   // 2
@@ -255,6 +276,7 @@ struct PlainRecord {
   std::optional<SyncProfile> profile;               // 17
   std::optional<SharedGroupItem> shared_group;      // 18
   std::optional<ReadingListItem> reading_list;      // 19
+  std::optional<ClipboardItem> clipboard;           // 20
   UnknownFields unknown;
   bool operator==(const PlainRecord&) const = default;
 

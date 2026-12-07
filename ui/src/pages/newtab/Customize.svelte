@@ -92,6 +92,11 @@
 
   const tweak = (patch: Record<string, unknown>) => onChange({ [style]: patch } as ConfigPatch);
   const pick = (bg: Background) => tweak({ background: bg });
+  // The reading list and meters widgets (Extras.svelte, their own chunk) take a switch at once.
+  const extra = (w: { readingList?: boolean; meters?: boolean }) => {
+    onChange({ widgets: w });
+    dispatchEvent(new CustomEvent('veyra:widgets', { detail: w }));
+  };
   // A live clip may be chosen later (once downloaded): the change is made now, for the style shown now.
   function pickFor(bg: Background) {
     const patch = { [style]: { background: bg } } as ConfigPatch;
@@ -485,6 +490,10 @@
           {/if}
           {@render toggle('Today’s focus', config.widgets.focus, (v) => onChange({ widgets: { focus: v } }))}
           {@render toggle('Quote of the day', config.widgets.quote, (v) => onChange({ widgets: { quote: v } }))}
+          {#if !isPrivate}
+            {@render toggle('Reading list', config.widgets.readingList, (v) => extra({ readingList: v }))}
+            {@render toggle('Usage meters', config.widgets.meters, (v) => extra({ meters: v }))}
+          {/if}
         </div>
         <p class="note">Everything here runs on this device; nothing is fetched.</p>
       </section>

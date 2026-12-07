@@ -32,6 +32,8 @@
   });
   // TAB-012: "Already open in another tab" (the tabs pack chunk, lib/tabsPlus.svelte.ts).
   onFeatureEvent('tabs.duplicate', (d) => void import('../lib/tabsPlus.svelte').then((m) => m.showDuplicate(d)));
+  // SYNC-019: the first item another device put on the clipboard (once per profile; docs/bridge/clipshare.md).
+  onFeatureEvent('clipshare.received', (d) => void import('../lib/toast').then((m) => m.toast(`Copied on your ${String(d.from).slice(0, 40)}: ready to paste here`)));
 
   onMount(() => {
     startFrameColors();

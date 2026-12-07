@@ -679,7 +679,7 @@ All payloads are `PlainRecord` (`records.proto`) with `schema` (per-collection s
 
 Wire names (4): `profiles` and `send_tab` are account-wide; every other type below is per profile and is
 sent as `<type>_<sync id>` (`bookmarks_k7q29xmd`, `history_k7q29xmd`, `history_deletes_k7q29xmd`,
-`tabs_k7q29xmd`, `settings_k7q29xmd`, `passwords_k7q29xmd`, `sharedgroups_k7q29xmd`, `readinglist_k7q29xmd`). Keys and record IDs are derived from the full
+`tabs_k7q29xmd`, `settings_k7q29xmd`, `passwords_k7q29xmd`, `sharedgroups_k7q29xmd`, `readinglist_k7q29xmd`, `clipboard_k7q29xmd`). Keys and record IDs are derived from the full
 wire name (3.1, 3.3); the passwords collections use the vault key.
 
 | Collection | Natural ID (input of 3.3) | Body | Merge rule |
@@ -694,6 +694,7 @@ wire name (3.1, 3.3); the passwords collections use the vault key.
 | `passwords` | `entry_id` (16 random bytes as 32 lowercase hex characters) | `PasswordEntry`: `origin`, `username` (both fixed for the life of the entry: editing either = delete the entry + add a new one), `password`, `notes` (per-field `LwwString`), `history` (previous passwords), `entry_id = 6`, `created_ms = 7` | per-field LWW by HLC for password and notes; a replaced password goes to `history`; keys from the vault key (PWD-004) |
 | `sharedgroups` (SYNC-018) | `g` + group ID, or `t` + tab ID (IDs: 16 random bytes as 32 lowercase hex) | `SharedGroupItem` (`PlainRecord.shared_group = 18`): a group (`group_id`, `title`, `color`, `created_ms`) or a tab (`tab_id`, `url`, `title`, `favicon`, `placement` = group ID + fractional position, `created_ms`); tombstones: the ID and `keep_open = 9` | per-field LWW by HLC, `placement` one LWW unit, deletes final; see 13.1 "Mirrored tab groups" |
 | `readinglist` (client 0.2.8) | `item_id` = 32 lowercase hex: the first 16 bytes of SHA-256(`"readinglist:"` + normalized URL) | `ReadingListItem` (`PlainRecord.reading_list = 19`): `url` (`LwwString`; its stamp is the (re)add), `info` (title, site, excerpt, lead image, minutes, lang, dir), `state` (read), `progress` (permille 0..1000), each with its own `hlc` + `device_id`; `deleted_hlc` / `deleted_device` | per-unit LWW by (HLC, device); the delete stamp keeps the larger; units older than it are dropped and the item exists while `url` is left (an add after a delete revives it). Offline copies are never synced (13.1) |
+| `clipboard` (client 0.2.9, SYNC-019) | head: `clip:` + the writer's device ID; chunk n: `clip:<device id>:<n>` | `ClipboardItem` (`PlainRecord.clipboard = 20`): the head (`part` 0) carries `item_id` (random per copy), `kind` (1 text, 2 link, 3 image), `size`, `digest` (SHA-256), `created_ms`, `device_name`, `platform`, images `mime`/`width`/`height`, and either the data inline (`parts` 0) or the number of chunk records (`part` 1..n, 160 KiB each, same `item_id`) | one live item per device, overwritten by each copy; all records written with `ttl_seconds = 3600`; LWW by (HLC, device); receivers use only the newest item (13.1) |
 
 P1 types (search engines, Shields exceptions, themes, tab groups, ambient mixes) follow the
 same pattern (per-entry LWW records); they get their own collection names and body messages when built.
@@ -793,6 +794,20 @@ associative and idempotent, checked by `tests/unit/sync_plain_record_test.cc` an
   ≤ 128, minutes ≤ 999, permille ≤ 1000. A device writes `progress` only after a move of 5 ‰ or more; reading to
   98.5 % marks the item read. Local only: the offline copies of articles (per profile, size-capped, never made in
   private windows) and the reader's look (theme, font, size, width, spacing, alignment). Tombstones are kept 120 days.
+- **Universal clipboard** (SYNC-019, `clipboard_sync.cc`, rules in `app/features/clipshare/core/clip_rules.cc`). Each
+  device keeps one live item: a copy overwrites its head record (and writes its chunks first, then the head), every
+  record with `ttl_seconds = 3600`, so the server forgets it within the hour; nothing is ever deleted explicitly.
+  Text and links: clean UTF-8 up to 1 MiB (links: one `http(s)` URL up to 4096 bytes, title up to 512 bytes).
+  Images: decoded and re-encoded by the sender (PNG, or JPEG quality 85 when PNG is too big; at most 4096 px a side,
+  smaller until it fits) to at most 2 MiB, so up to 13 chunk records (at most 16 accepted). A receiver puts an item on
+  the system clipboard only when all of these hold: another device wrote it; it is less than an hour old by
+  `created_ms` (and at most 5 minutes in the future); it is newer than the last item applied; nothing was copied
+  locally after it was made; it was made after the receiver started (minus 60 s); its chunks are complete and match
+  `size` and `digest`. Records that fail validation are ignored. Never shared: copies from password fields or
+  from Veyra's password manager (the OS concealed / transient clipboard markers, and the manager's own copies), copies
+  made in private windows, copies from other apps unless the profile turned that on. The engine sends a dirty
+  `clipboard_*` collection right after `profiles` (latency: the 300 ms upload debounce plus one round trip,
+  then the server's change notification to the other devices).
 - **Send tab.** Only `http(s)` URLs up to 2048 bytes; titles cut to 256 bytes. Only the device named in
   `target_device_id` shows a message (the sender's own and other devices' messages are ignored). Opening or dismissing
   it writes a tombstone (`deleted`, `send_tab` with only `message_id`; no URL, title or devices) with `ttl_seconds` =
