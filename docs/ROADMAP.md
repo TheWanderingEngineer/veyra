@@ -27,6 +27,14 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
    Picture in picture and Copy image added 2026-12-01); Mac 1080p is AV1 in software (YouTube's choice, as in Chrome). (Windows
    YouTube 1440p60/4K60 measured 2026-12-01: 3/1199 and 0/1200 dropped, like Chrome: PERF_REFERENCE.)
 
+## 0.2.8 follow-ups (shipped 2026-12-07)
+
+- **Hand checks**: real mouse/keyboard on hover cards, multi-select, focus mode keys and the element picker; translation
+  and reader view on live sites; reading list syncing PC ↔ Mac; AI translation with a real Anthropic/OpenAI key.
+- **Translation**: more languages (each pair is ~37 MB of Firefox Translations models on the feed); owner decisions:
+  AI before on-device when a key is set? word card automatic or button mode?
+- **Tabs**: page pictures in Mac hover cards (KNOWN_GAPS #18).
+- **Reading list**: a new tab page widget (newtab budget); **Shields**: user-added filter list URLs.
 ## Veyra Vault next steps
 
 - **Server 0.3.0 deployed 2026-11-28** (backup first, downtime ~1 s); use the Vault for real and watch the first days.
@@ -62,8 +70,7 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
 ## Later (from requirements, not started)
 
 - AI assistant panel (Section 20; providers, page context, safety rules AI-040..046).
-- Veyra Translation (local Bergamot / LLM, Section 21).
-- Reading list, send-tab history, history page sync views.
+- Send-tab history, history page sync views.
 - Profiles: open link in another profile (PRF-005), guest window (PRF-006), per-site routing (PRF-008).
 - Passkeys polish (PWD-007), payment card autofill (PWD-009).
 - CI (`.github/workflows/windows.yml` written, never run) and a macOS CI runner.
