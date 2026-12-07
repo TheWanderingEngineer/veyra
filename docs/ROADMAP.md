@@ -31,6 +31,11 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
 
 - **Hand checks**: real mouse/keyboard on hover cards, multi-select, focus mode keys and the element picker; translation
   and reader view on live sites; reading list syncing PC ↔ Mac; AI translation with a real Anthropic/OpenAI key.
+- **Translation word card (owner report 2026-12-07, fix in 0.2.9)**: the big word is the piece of the *sentence*
+  translation aligned to the selection, so it carries the sentence's grammar ("write" → "والكتابة" = "and the
+  writing", "understanding" → "فهمك" = "your understanding"); the plain meaning only shows as the small chip
+  ("اكتب", "الفهم"). Fix: headline = the word's own meaning (word alone, base form, part of speech from context),
+  sentence form only highlighted in the example.
 - **Translation**: more languages (each pair is ~37 MB of Firefox Translations models on the feed); owner decisions:
   AI before on-device when a key is set? word card automatic or button mode?
 - **Tabs**: page pictures in Mac hover cards (KNOWN_GAPS #18).
