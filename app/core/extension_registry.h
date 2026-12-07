@@ -14,6 +14,9 @@ struct ExtensionInfo {
   std::string name;           // Localized display name.
   std::string popup_url;      // chrome-extension://<id>/<popup> or empty.
   std::string icon_data_url;  // data:image/png;base64,... or empty.
+  // chrome-extension://<id>/<options page> (options_ui.page or options_page)
+  // or empty (EXT-011: the button's menu offers "Options" only then).
+  std::string options_url;
   bool enabled = true;
 
   bool operator==(const ExtensionInfo&) const = default;

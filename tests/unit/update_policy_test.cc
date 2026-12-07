@@ -1,4 +1,4 @@
-// Covers: UPD-001 (6 h checks, first check a few minutes after startup,
+// Covers: UPD-001 (6 h checks, a check a few seconds after every launch,
 // background schedule), UPD-005 (quiet failure with backoff, retry later),
 // UPD-006 (channel setting), privacy rule: no feed URL = updates off.
 
@@ -22,6 +22,35 @@ TEST(UpdatePolicy, FirstCheckWaitsAfterStartup) {
   // Even if the last check is long overdue.
   s.last_check = s.last_attempt = kStart - 30 * kHour;
   EXPECT_EQ(NextCheckDelay(s, sch, kStart, kStart), sch.first_delay);
+}
+
+TEST(UpdatePolicy, EveryLaunchChecksAfterAFewSeconds) {
+  Schedule sch;
+  // 0.2.9: within ~3-5 s of every launch.
+  EXPECT_GE(sch.first_delay, 3 * 1000);
+  EXPECT_LE(sch.first_delay, 5 * 1000);
+  ClientState s;
+  // The previous run checked a minute before this launch (well inside the 6 h
+  // interval): this launch still checks once, first_delay after startup.
+  s.last_check = s.last_attempt = kStart - kMinute;
+  EXPECT_EQ(NextCheckDelay(s, sch, kStart, kStart), sch.first_delay);
+  EXPECT_EQ(NextCheckDelay(s, sch, kStart + 2 * 1000, kStart), sch.first_delay - 2 * 1000);
+  EXPECT_EQ(NextCheckDelay(s, sch, kStart + sch.first_delay, kStart), 0);
+  // Failures of the previous run do not hold the launch check back either.
+  s.failures = 4;
+  s.last_attempt = kStart - kMinute;
+  EXPECT_EQ(NextCheckDelay(s, sch, kStart, kStart), sch.first_delay);
+  // Once this run has checked, the normal schedule applies.
+  s.failures = 0;
+  s.last_check = s.last_attempt = kStart + sch.first_delay;
+  EXPECT_EQ(NextCheckDelay(s, sch, kStart + sch.first_delay, kStart), sch.interval);
+  // A failed launch check backs off from that attempt.
+  s.failures = 1;
+  s.last_check = kStart - kMinute;
+  EXPECT_EQ(NextCheckDelay(s, sch, kStart + sch.first_delay, kStart), 15 * kMinute);
+  // The next launch checks again.
+  const int64_t next_start = kStart + 30 * kMinute;
+  EXPECT_EQ(NextCheckDelay(s, sch, next_start, next_start), sch.first_delay);
 }
 
 TEST(UpdatePolicy, EverySixHours) {

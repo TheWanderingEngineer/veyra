@@ -11,6 +11,7 @@
   import Icon from './Icon.svelte';
   import { startSyncTabs } from './synctabs/host';
   import { startReadingList } from './readinglist/host';
+  import { startExtensionMenu } from './extensions/hook';
   import { focusOut, grip, gripKey, hover, startFrameColors } from '../lib/panel';
   import { onFeatureEvent, send, ui } from '../lib/store.svelte';
   import { startSidebarBasics } from '../lib/sidebarBasics';
@@ -78,6 +79,7 @@
     // TAB-017: rows the tab list creates later (a group expanded, a tab moved) get their ghost mark too.
     const rows = new MutationObserver(markGhosts);
     rows.observe(aside, { childList: true, subtree: true });
+    const stopExtensionMenu = startExtensionMenu(aside); // EXT-011: the extension buttons' menu.
     // TRN-001/004: the translate button of the navigation row, its own lazy chunk (translate/control.svelte.ts).
     let stopTranslate: (() => void) | undefined;
     let gone = false;
@@ -89,6 +91,7 @@
       stopSyncTabs();
       stopReadingList();
       rows.disconnect();
+      stopExtensionMenu();
       gone = true;
       stopTranslate?.();
       aside.removeEventListener('pointerenter', enter);

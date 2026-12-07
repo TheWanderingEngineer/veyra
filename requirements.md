@@ -616,6 +616,8 @@ veyra/
 | **DL-005** | P1 | Download bubble/toolbar indicator with recent downloads; downloads panel in sidebar. |
 | **DL-006** | P1 | Taskbar (Windows) and Dock (macOS) download progress indication. |
 | **DL-007** | P1 | Optional Safe Browsing download checks (SAFE-001, Section 16.4). |
+| **DL-008** | P1 | Smart Downloads: every download has a category (Documents, Images, Video, Audio, Archives, Apps & installers, Code & data, Other) from its MIME type, its name and, once finished, its first bytes (file signature); `veyra://downloads` filters by category with chips that show counts. Files are never moved or renamed. |
+| **DL-009** | P1 | `veyra://downloads` groups the list by date (Today, Yesterday, This week, Earlier) or by site, searches names, sites, addresses, types and categories (Arabic included) as you type, and is keyboard navigable (arrows, Home/End, Enter opens, Delete removes from the list). |
 
 ### 10.4 Reading List
 
@@ -727,6 +729,7 @@ A built-in, calm background player for focus: nature/ambient sounds or your own 
 | **EXT-006** | P1 | Extensions update automatically from their source; updates are disabled for unpacked extensions. |
 | **EXT-007** | P1 | Extensions run with Chromium's extension process isolation; Veyra MUST NOT grant extensions privileges beyond what Chromium grants (no access to `veyra://` pages, the UI bridge, sync keys or AI keys). |
 | **EXT-008** | — | Note: Manifest V2 is removed upstream in Chromium; full uBlock Origin (MV2) is not available. Veyra's built-in Shields (Section 16) replace it. |
+| **EXT-011** | P1 | Each extension button has a menu (right-click, the context-menu key or Shift+F10): the extension's name, "Options" when it has an options page, site access (on click / on this site / on all sites) where Chromium allows it, "Manage extension" (its details page) and "Remove from Veyra…" (Chromium's own confirmation and uninstall). Keyboard accessible. |
 
 ---
 
@@ -1217,6 +1220,7 @@ Device-local settings (never synced): window sizes, download folder path, hardwa
 | **UI-020** | P0 | Settings apply immediately (no "Save" button) except where a restart is required, which is clearly labeled. |
 | **UI-021** | P1 | Settings import/export (JSON, excluding secrets). |
 | **UI-022** | P1 | Every setting has a deep link (`veyra://settings/privacy#third-party-cookies`) used by the palette and AI help. |
+| **UI-023** | P1 | Intent search: the Settings search box and the command palette understand plain phrases in English and Arabic ("make text bigger", "stop sites tracking me", "الوضع الليلي") and offer the best settings rows (jump and highlight) and browser actions (run). On-device only: a curated synonym index with fuzzy and stemmed ranking, built from the settings sections and the command registry; no network, no AI. |
 
 ### 22.9 Notifications, Prompts & Dialogs
 

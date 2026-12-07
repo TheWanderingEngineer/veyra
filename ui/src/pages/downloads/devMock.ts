@@ -42,6 +42,13 @@ let rows: Row[] = [
   },
 ];
 
+// The browser process sends each item's category (file_kind.h); a rough stand-in by extension.
+const mockKind = (name: string) => {
+  const ext = name.slice(name.lastIndexOf('.') + 1).toLowerCase();
+  const table: Record<string, string> = { zip: 'archives', iso: 'archives', mp4: 'video', exe: 'apps', pdf: 'documents', xlsx: 'documents', txt: 'documents' };
+  return table[ext] ?? 'other';
+};
+
 const delay = () => new Promise((r) => setTimeout(r, 60));
 const find = (args: Record<string, unknown>) => {
   const row = rows.find((r) => r.id === args.id);
@@ -56,7 +63,7 @@ export async function devMock(cmd: string, args: Record<string, unknown>): Promi
       for (const r of rows) {
         if (r.state === 'in_progress') r.receivedBytes = Math.min(Number(r.totalBytes), Number(r.receivedBytes) + 1_200_000);
       }
-      return { items: rows.map((r) => ({ ...r })) };
+      return { items: rows.map((r) => ({ kind: mockKind(String(r.fileName)), ...r })) };
     case 'downloads.pause':
       find(args).state = 'paused';
       return { ok: true };

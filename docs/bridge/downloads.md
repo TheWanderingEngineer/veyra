@@ -28,6 +28,8 @@ get 404.
 - `items` never contains private-window downloads: for those the event only carries `privateChanged: true`, and
   a UI in a private window calls `downloads.list` again (only callers in a private window see private items).
 - `fileExists` is never part of an event; keep the last value from `downloads.list`.
+- `fileKind` (DL-008) is never part of an event either: `downloads.list` reads the first 64 bytes of each finished
+  file once (cached per item and path) and the UI keeps the value while the item's path stays the same.
 
 Types:
 
@@ -49,7 +51,11 @@ Download = {
   live: boolean,              // pause/resume/cancel possible in this session
   error: '' | 'network' | 'file' | 'server' | 'shutdown' | 'crash',  // interrupted only; '' = Veyra quit
   fileExists?: boolean,       // downloads.list, complete items only
+  // DL-008 category (app/features/downloads/core/file_kind.h); the UI uses fileKind when present, else kind.
+  kind: Kind,                 // from the file name and MIME type (every item)
+  fileKind?: Kind,            // downloads.list only, complete files on disk: from their first bytes (signature)
 }
+Kind = 'documents' | 'images' | 'video' | 'audio' | 'archives' | 'apps' | 'code' | 'other'
 ```
 
 ## Behaviour

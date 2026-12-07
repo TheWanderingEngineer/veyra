@@ -189,11 +189,19 @@
         {:else if st.state === 'error' && st.error}
           <span class="hint error">{st.error}</span>
         {:else if st.state === 'ready' && st.ready}
-          <span class="hint">Version {st.ready.version} is installed when Veyra restarts.</span>
+          <span class="hint">Version {st.ready.version} is downloaded. Update now restarts Veyra to install it.</span>
         {/if}
       </div>
       {#if st.ready}
-        <button class="button primary" class:critical={st.ready.critical} type="button" disabled={restarting} onclick={restart}>Restart to update</button>
+        <button
+          class="button primary"
+          class:critical={st.ready.critical}
+          type="button"
+          data-update-now
+          title="Restarts Veyra and installs version {st.ready.version}"
+          disabled={restarting}
+          onclick={restart}>Update now</button
+        >
       {/if}
     </div>
 
@@ -250,7 +258,7 @@
     <div class="row">
       <div class="text">
         <label class="label" for="update-auto">Check for updates automatically</label>
-        <span class="hint">About every 6 hours. A new version downloads in the background and is installed when Veyra restarts.</span>
+        <span class="hint">A few seconds after Veyra starts, then about every 6 hours. A new version downloads in the background; then an Update button appears.</span>
       </div>
       <Switch id="update-auto" checked={st.autoCheck} onchange={(e) => setAutoCheck(e.currentTarget)} />
     </div>

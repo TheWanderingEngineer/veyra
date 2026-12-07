@@ -89,6 +89,8 @@ export interface Extension {
   icon: string | null;
   /** false: the button is shown de-emphasized and does not send `extensions.open`. */
   hasPopup: boolean;
+  /** It has an options page (EXT-011: "Options" in its menu). */
+  hasOptions?: boolean;
   enabled: boolean;
 }
 
@@ -182,7 +184,8 @@ export interface CommandArgs {
   'app.quit': NoArgs;
   /** anchor: the button's rect (CSS px in the sidebar); the popup floats next to it (EXT-009). */
   'extensions.open': { id: string; anchor?: { x: number; y: number; width: number; height: number } };
-  'extensions.manage': NoArgs;
+  /** chrome://extensions, or with |id| that extension's details page (EXT-011). */
+  'extensions.manage': { id?: string };
   'extensions.refresh': NoArgs;
   /** Opens the command palette over this window (KEY-003): "tabs" = tab search (TAB-009), "keys" = shortcut list. */
   'palette.open': { mode?: 'all' | 'tabs' | 'keys' };

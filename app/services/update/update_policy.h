@@ -20,10 +20,13 @@ inline constexpr int64_t kMinute = 60 * 1000;
 inline constexpr int64_t kHour = 60 * kMinute;
 
 struct Schedule {
-  // First automatic check this long after startup: keeps startup light. Short,
-  // so a copy that only runs for a few minutes at a time still updates (the Mac
-  // stayed on 0.2.3 with 3 minutes). Build-folder copies never check.
-  int64_t first_delay = 20 * 1000;
+  // Every launch checks once this long after startup (0.2.9: the owner wants
+  // a check after each launch; before, a launch within 6 h of the last check
+  // waited for the 6 h interval). A few seconds keep the first paint and the
+  // session restore free of it, yet a copy that runs only for a minute still
+  // finds the update (the Mac stayed on 0.2.3 with 3 minutes). Build-folder
+  // copies never check.
+  int64_t first_delay = 4 * 1000;
   int64_t interval = 6 * kHour;     // UPD-001: default every 6 h.
   int64_t retry_base = 15 * kMinute;  // After a failure: 15 min, 30, 60, ...
   int64_t retry_max = 6 * kHour;
@@ -48,7 +51,10 @@ int64_t RetryDelay(const Schedule& schedule, int failures);
 
 // Milliseconds until the next automatic check (>= 0), or -1 when automatic
 // checks are off. |startup| is when the process started; the first check is
-// never earlier than startup + first_delay.
+// never earlier than startup + first_delay. Each run checks once at
+// startup + first_delay whatever the last run did (no attempt between
+// |startup| and |now| yet: the launch check), then every interval after the
+// last check, or after the backoff delay while checks fail.
 int64_t NextCheckDelay(const ClientState& state, const Schedule& schedule, int64_t now,
                        int64_t startup);
 

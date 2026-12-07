@@ -66,6 +66,7 @@ namespace veyra {
 
 class BookmarksBarView;
 class BrowserProfile;
+class ExtensionAgent;
 class FindBar;
 namespace platform {
 struct CapturedPixels;  // app/platform/thumbnail.h
@@ -679,6 +680,8 @@ class VeyraWindow : public CefWindowDelegate,
   void CloseFindBar(bool focus_page);
   // The bar's browser is gone.
   void OnFindBarClosed();
+  // The hidden extension management page (extension_agent.h) is gone.
+  void OnExtensionAgentClosed();
 
  private:
   // A command the window itself runs. To add one, add one line to the table
@@ -1115,6 +1118,12 @@ class VeyraWindow : public CefWindowDelegate,
   // One forced rescan ~12 s later (after Chromium flushed its prefs).
   void ScheduleExtensionRescan();
   void PushExtensions();
+  // The extension button's right-click menu (EXT-011,
+  // veyra_window_extensions.cc): extensions.options / .manage / .siteAccess /
+  // .setSiteAccess / .remove. Replies (later for the last three).
+  bool HandleExtensionMenuCommand(const std::string& cmd, CefRefPtr<CefDictionaryValue> args,
+                                  CefRefPtr<Callback> callback);
+  void OnExtensionRemoved(const std::string& id);
   // |button| is the extension button's rect in sidebar (CSS px = DIP)
   // coordinates; none: the row's usual place (test hook).
   void OpenExtensionPopup(const std::string& id, std::optional<CefRect> button = {});
@@ -1243,6 +1252,11 @@ class VeyraWindow : public CefWindowDelegate,
   std::vector<ExtensionInfo> extensions_;
   int64_t last_extension_scan_ms_ = 0;
   bool extension_scan_running_ = false;
+  // EXT-011: Chromium's extension management (created on first use), and
+  // extensions removed through it that the profile file may still list
+  // until Chromium writes it (a scan drops them; forgotten once gone).
+  CefRefPtr<ExtensionAgent> extension_agent_;
+  std::set<std::string> removed_extensions_;
 
   // Persistent "events.subscribe" query from the sidebar.
   CefRefPtr<Callback> events_callback_;

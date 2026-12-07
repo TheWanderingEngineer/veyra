@@ -196,6 +196,9 @@ std::vector<ExtensionInfo> ScanInstalledExtensions(const std::string& profile_di
       info.popup_url = "chrome-extension://" + id + "/" + popup;
     }
     info.icon_data_url = IconDataUrl(ext_dir, PickIconPath(manifest));
+    std::string options = StripLeadingSlash(GetString(GetDict(manifest, "options_ui"), "page"));
+    if (options.empty()) options = StripLeadingSlash(GetString(manifest, "options_page"));
+    if (IsSafeRelative(options)) info.options_url = "chrome-extension://" + id + "/" + options;
 
     if (entry->GetType("disable_reasons") == VTYPE_LIST) {
       info.enabled = entry->GetList("disable_reasons")->GetSize() == 0;

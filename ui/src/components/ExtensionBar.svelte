@@ -1,5 +1,6 @@
 <script lang="ts">
   // Extension action buttons (EXT-003), under the address field. The native side places the popup next to the clicked button.
+  // Their right-click menu (EXT-011) is extensions/hook.ts (started by the lazy PanelChrome: no bytes here).
   import Favicon from './Favicon.svelte';
   import Icon from './Icon.svelte';
   import { onFeatureEvent, send, ui } from '../lib/store.svelte';

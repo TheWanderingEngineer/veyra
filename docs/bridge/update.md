@@ -36,7 +36,7 @@ type UpdateStatus = {
   channel: 'stable' | 'dev';
   feedUrl: string;      // '' = none
   feedLocked: boolean;  // feed URL given on the command line (tests): read-only in settings
-  autoCheck: boolean;   // check every 6 h (first check a few minutes after start)
+  autoCheck: boolean;   // check about 4 s after every launch, then every 6 h
   lastCheck: number;    // ms since epoch of the last successful check, 0 = never
   error: string;        // last failure ('' when the last check worked)
   progress: number;     // 0..1 while downloading, else 0
