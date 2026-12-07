@@ -82,7 +82,10 @@ int64_t NextCheckDelay(const ClientState& state, const Schedule& schedule, int64
   if (!state.auto_check) return -1;
   const int64_t earliest = startup + schedule.first_delay;
   int64_t due;
-  if (state.last_attempt <= 0) {
+  // The launch check: nothing tried in this run yet (an attempt "after now" is
+  // a clock set back, not one of this run's).
+  const bool tried_this_run = state.last_attempt >= startup && state.last_attempt <= now;
+  if (state.last_attempt <= 0 || !tried_this_run) {
     due = earliest;
   } else if (state.failures > 0) {
     due = state.last_attempt + RetryDelay(schedule, state.failures);
