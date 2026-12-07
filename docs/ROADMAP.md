@@ -1,6 +1,6 @@
 # Veyra roadmap
 
-What's next, in rough priority order, as of 2026-11-26 (version 0.2.1). The owner decides the order; this list
+What's next, in rough priority order, as of 2026-12-08 (version 0.2.9). The owner decides the order; this list
 is the starting point for a new chat. Requirement IDs refer to `requirements.md` / `docs/STATUS.md`. When an
 item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATUS/KNOWN_GAPS.
 
@@ -27,19 +27,22 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
    Picture in picture and Copy image added 2026-12-01); Mac 1080p is AV1 in software (YouTube's choice, as in Chrome). (Windows
    YouTube 1440p60/4K60 measured 2026-12-01: 3/1199 and 0/1200 dropped, like Chrome: PERF_REFERENCE.)
 
-## 0.2.8 follow-ups (shipped 2026-12-07)
+## 0.2.9 follow-ups (shipped 2026-12-08)
 
-- **Hand checks**: real mouse/keyboard on hover cards, multi-select, focus mode keys and the element picker; translation
-  and reader view on live sites; reading list syncing PC ↔ Mac; AI translation with a real Anthropic/OpenAI key.
-- **Translation word card (owner report 2026-12-07, fix in 0.2.9)**: the big word is the piece of the *sentence*
-  translation aligned to the selection, so it carries the sentence's grammar ("write" → "والكتابة" = "and the
-  writing", "understanding" → "فهمك" = "your understanding"); the plain meaning only shows as the small chip
-  ("اكتب", "الفهم"). Fix: headline = the word's own meaning (word alone, base form, part of speech from context),
-  sentence form only highlighted in the example.
-- **Translation**: more languages (each pair is ~37 MB of Firefox Translations models on the feed); owner decisions:
-  AI before on-device when a key is set? word card automatic or button mode?
-- **Tabs**: page pictures in Mac hover cards (KNOWN_GAPS #18).
-- **Reading list**: a new tab page widget (newtab budget); **Shields**: user-added filter list URLs.
+- **Hand checks (Mac screen was locked in every test run)**: Mac hover pictures (and whether a capture indicator
+  shows), Mac Cmd+Z undo, universal clipboard copying in Veyra on an unlocked Mac → paste on the PC; pop-up guard on
+  real ad-heavy movie sites and real OAuth pop-ups (Google, PayPal); extension menu with real extensions; palettes
+  and the word card by eye; YouTube with the sidebar peeking.
+- **Owner decisions**: ghost tab shortcut Ctrl/Cmd+Alt+N (AltGr+N on some layouts); Ctrl/Cmd+Z in web pages only 8 s
+  after a tab change; the 5 suggested filter lists (uBO Badware, uBO Annoyances, AdGuard Base, Liste AR, Fanboy
+  Social); sidebar peeks now push the page aside (page reflows) instead of covering it.
+- **Known limits**: pop-ups from page-wide click handlers to unknown sites are blocked (fix: "Allow on this site",
+  then reload); no pop-up icon in the address field; word card headline is rules-based (broken plurals stay);
+  extension menu Windows only (Mac has no extensions, KNOWN_GAPS #14/#21); downloads page stops updating live if its
+  own tab navigates (older issue).
+- **From 0.2.8**: translation and reader view on live sites; reading list syncing PC ↔ Mac by hand; AI translation
+  with a real key; more translation languages (~37 MB per pair); owner decisions: AI before on-device when a key is
+  set? word card automatic or button mode?
 ## Veyra Vault next steps
 
 - **Server 0.3.0 deployed 2026-11-28** (backup first, downtime ~1 s); use the Vault for real and watch the first days.
