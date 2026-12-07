@@ -1107,6 +1107,7 @@ Device-local settings (never synced): window sizes, download folder path, hardwa
 | **THM-009** | P2 | Optional "force dark mode for web contents" (Chromium auto dark mode) with per-site exceptions. |
 | **THM-010** | P0 | Private windows always apply the private tint over any theme (INC-003). |
 | **THM-013** | P1 | **Finish: Matte (default) / Glossy**, combined with the light/dark theme and applied live to everything Veyra draws (sidebar, native title strip / bookmarks bar / notice bar, internal pages). Matte: flat, quiet surfaces. Glossy: lit glass, sheen and depth (translucent blurred overlays, top-edge highlights, soft gradients, a glowing active tab); text contrast, focus rings, reduced transparency and forced colors respected; no idle CPU cost. Settings → Appearance with previews, palette commands. |
+| **THM-014** | P1 | **Color palettes** (0.2.9): 8–12 preset sets, each with light and dark variants (some with gradients), and a custom one (accent, an optional 2–3 stop gradient with an angle for accents and/or backgrounds, a tint intensity). Every token derived in OKLCH; text on the accent meets WCAG AA, adjusted automatically and the UI says so. Works with System/Light/Dark, every finish and its sliders; applies to the sidebar, the window frame, every Veyra page, menus and popups, before the first paint, with a crossfade on change (reduced motion respected); the New Tab live backgrounds and the logo (THM-011) are untouched; syncs with the appearance settings. |
 
 ### 22.3 Layout, Toolbar & Sidebar
 

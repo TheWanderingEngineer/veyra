@@ -366,6 +366,55 @@ std::string Trim(std::string_view s) {
   return Join(words);
 }
 
+// The English word stands where an adjective does: right before a noun ("Quiet hours") or after a copula or an
+// intensifier ("is quiet", "very big"); not with a noun's own ending ("operation room").
+bool EnglishAdjectivePlace(const HeadwordInput& in) {
+  const std::vector<std::u32string> word = Words(in.word);
+  if (word.size() != 1) return false;
+  const std::string w = Lower(Encode(word[0]));
+  for (std::string_view end : {"ity", "ment", "tion", "sion", "ness", "ance", "ence", "ship", "ism", "hood", "er", "or"}) {
+    if (w.size() > end.size() + 2 && w.compare(w.size() - end.size(), end.size(), end) == 0) return false;
+  }
+  const std::vector<std::u32string> prev = Words(in.before);
+  const std::string p1 = prev.empty() ? "" : Lower(Encode(prev.back()));
+  if (In(p1, {"is", "are", "was", "were", "be", "been", "being", "am", "seems", "seem", "looks", "look", "feels",
+              "feel", "became", "become", "becomes", "very", "so", "too", "quite", "really", "more", "most", "less",
+              "least", "rather", "extremely"})) {
+    return true;
+  }
+  const std::u32string after = Decode(in.after);
+  size_t i = 0;
+  while (i < after.size() && IsSpace(after[i])) ++i;
+  if (i == 0 || i == after.size() || IsPunct(after[i])) return false;  // Not one space and a word.
+  const std::vector<std::u32string> next = Words(in.after);
+  const std::string n = Lower(Encode(next.front()));
+  return !EnglishFunctionLead(n) && !EnglishObjectTail(n) &&
+         !In(n, {"of", "will", "would", "can", "could", "should", "must", "has", "have", "had", "do", "does", "did"});
+}
+
+// A feminine adjective (agreeing with a feminine or a non-human plural noun: "ساعات هادئة"), as its masculine
+// dictionary form: فاعلة, فعيلة, مفعولة and the nisba ـية; empty when |w| is not one. Common nouns of these shapes
+// keep their ة.
+std::u32string MasculineAdjective(std::u32string_view w) {
+  static const std::u32string kNouns[] = {
+      U("جامعة"), U("قائمة"), U("عائلة"), U("عاصمة"), U("فائدة"), U("قاعدة"), U("دائرة"), U("طاولة"), U("حادثة"),
+      U("ثانية"), U("فاكهة"), U("خاتمة"), U("رابطة"), U("ناحية"), U("زاوية"), U("ضاحية"), U("حاوية"), U("خارطة"),
+      U("مدينة"), U("حديقة"), U("جزيرة"), U("سفينة"), U("قصيدة"), U("صحيفة"), U("حقيبة"), U("دقيقة"), U("وظيفة"),
+      U("طريقة"), U("حقيقة"), U("نتيجة"), U("وسيلة"), U("قبيلة"), U("خريطة"), U("شريحة"), U("عقيدة"), U("فضيلة"),
+      U("كنيسة"), U("مجموعة"), U("موسوعة"), U("معلومة"), U("منظومة"), U("عملية"), U("أهمية"), U("ميزانية"),
+      U("اتفاقية"), U("مسؤولية"), U("نظرية"), U("أغنية"), U("أمنية"), U("أولوية"), U("عضوية"), U("إمكانية"),
+      U("جنسية"), U("غالبية"), U("أقلية"), U("كمية"), U("نوعية")};
+  if (w.size() < 5 || w.back() != kTaMarbuta) return {};
+  if (std::find(std::begin(kNouns), std::end(kNouns), w) != std::end(kNouns)) return {};
+  const std::u32string s(w.substr(0, w.size() - 1));
+  const bool faail = s.size() == 4 && s[1] == kAlif;                      // هادئة, كاتبة
+  const bool faiil = s.size() == 4 && s[2] == kYa;                        // كبيرة, جميلة
+  const bool mafuul = s.size() == 5 && s[0] == 0x0645 && s[3] == 0x0648;  // مشهورة
+  // عربية, رسمية; not فعاية / فعالية nouns (بداية, فعالية).
+  const bool nisba = s.size() >= 4 && s.back() == kYa && s[s.size() - 2] != kAlif && s[s.size() - 2] != 0x0648;
+  return faail || faiil || mafuul || nisba ? s : std::u32string();
+}
+
 void AddAlternative(Headword& h, const std::string& alt) {
   const std::string a = Trim(alt);
   if (a.empty() || SameIgnoringCase(a, h.headline) || h.alternatives.size() >= 2) return;
@@ -380,14 +429,23 @@ Headword ToArabic(const HeadwordInput& in) {
   const std::u32string a = ArabicPhraseBase(in.alone, Hints{}, {});
   const std::u32string c = ArabicPhraseBase(in.context, hints, a);
   const bool single_word = Words(in.word).size() == 1;
-  const std::u32string a_head = single_word && ImperativeShaped(a) ? Decode(ImperativeToPresent(Encode(a))) : a;
+  std::u32string a_head = single_word && ImperativeShaped(a) ? Decode(ImperativeToPresent(Encode(a))) : a;
+  // An adjective translated feminine (the engine agrees it with a noun even for the word alone): masculine.
+  const bool adjective = EnglishAdjectivePlace(in);
+  if (adjective) {
+    if (std::u32string m = MasculineAdjective(a_head); !m.empty()) {
+      a_head = m;
+      if (c == a) return Headword{Encode(m), {}};
+    }
+  }
   Headword h;
   if (c.empty()) {
     h.headline = Encode(a_head);
     return h;
   }
   if (a.empty()) {
-    h.headline = Encode(c);
+    const std::u32string m = adjective ? MasculineAdjective(c) : std::u32string();
+    h.headline = Encode(m.empty() ? c : m);
     return h;
   }
   if (c == a || c == a_head) {

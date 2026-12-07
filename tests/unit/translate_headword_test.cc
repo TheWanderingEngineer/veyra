@@ -86,6 +86,20 @@ TEST(TranslateHeadword, EnglishToArabicCases) {
       {"a ", "quiet", " room", "هادئ", "هادئة", "هادئ", {}},
       {"the ", "teachers", " left", "معلم", "المعلمون", "معلم", {}},
       {"", "Beautiful", " gardens", "جميل", "الجميلة", "جميل", {}},
+      // The engine gives the feminine for the word alone too: an adjective's place makes it masculine.
+      {"", "Quiet", " hours start at ten.", "هادئة", "هادئة", "هادئ", {}},
+      {"The room is ", "quiet", ".", "هادئة", "الهادئة", "هادئ", {}},
+      {"a ", "big", " city", "كبيرة", "كبيرة", "كبير", {}},
+      {"the ", "official", " language", "رسمية", "الرسمية", "رسمي", {}},
+      {"a ", "famous", " song", "مشهورة", "", "مشهور", {}},
+      {"a ", "famous", " song", "", "مشهورة", "مشهور", {}},
+      // Nouns of those shapes keep their ة; no adjective's place, no change.
+      {"the ", "university", " library", "جامعة", "الجامعة", "جامعة", {}},
+      {"in the ", "city", " center", "مدينة", "المدينة", "مدينة", {}},
+      {"a ", "budget", " plan", "ميزانية", "ميزانية", "ميزانية", {}},
+      {"I speak ", "Arabic", ".", "العربية", "العربية", "عربية", {}},
+      {"the ", "beginning", " of the film", "بداية", "بداية", "بداية", {}},
+      {"She is a ", "writer", ".", "كاتبة", "كاتبة", "كاتبة", {}},
       // Another form of the same root: the dictionary form leads.
       {"Books for ", "students", "", "طالب", "للطلاب", "طالب", {"طلاب"}},
       {"", "Write", " your name", "اكتب", "اكتب", "يكتب", {}},

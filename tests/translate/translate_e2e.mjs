@@ -369,7 +369,7 @@ check(r.b?.state === 'done' && r.b?.byClass.mean?.[0] === 'aidict', `Anthropic (
 check(r.b?.byClass.pos?.[0] === 'noun', `with its part of speech (${r.b?.byClass.pos?.[0]})`);
 check((r.b?.byClass.alt || [])[0] === '[AI] الخبز', `the in-sentence meaning becomes the first alternative (${JSON.stringify(r.b?.byClass.alt)})`);
 check((r.b?.byClass.alt || []).length === 2, 'with up to two alternatives');
-check((r.b?.byClass.mark || []).includes('[AI] الخبز'), 'the in-sentence meaning stays marked in the sentence');
+check((r.b?.byClass.tr?.[0] || '').startsWith('[AI] ') && /الطازج/.test(r.b?.byClass.tr?.[0] || ''), `the sentence's translation stays below the headline (${r.b?.byClass.tr?.[0]})`);
 check(/claude/i.test((r.b?.byClass.badge || []).join(' ')) && !!r.b?.byClass.remote, `badge names the provider and says the text left the device (${(r.b?.byClass.badge || []).join(' ')})`);
 check(last.auth === 'x-api-key' && last.keyOk && last.version === '2026-10-21' && last.model === 'claude-sonnet-5-5' && last.format === 'json_schema' && !last.cookie,
   `request: x-api-key, anthropic-version ${last.version}, model ${last.model}, structured output, no cookies`);
