@@ -430,6 +430,11 @@ CefSize TabWindowSize(CefWindowHandle browser_window) {
   return view ? PixelSize(view) : CefSize();
 }
 
+int TabWindowX(CefWindowHandle browser_window) {
+  NSView* view = FindTabView(browser_window);
+  return view ? static_cast<int>(std::lround(NSMinX(view.frame) * ScaleOf(view))) : 0;
+}
+
 // Not implemented: moved tabs are reopened by URL (TAB-002 gap on macOS).
 bool CanReparentTabWindows() { return false; }
 

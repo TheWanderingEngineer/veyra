@@ -120,7 +120,9 @@ TEST(InternalPages, FinishStylesheet) {
 
 TEST(InternalPages, MarkHtmlFinish) {
   const FinishMarkup glossy{"glossy", {{"sheen", 70}, {"depth", 0}}};
-  const std::string link = "<link rel=\"stylesheet\" href=\"/finish.css\" id=\"veyra-finish\">";
+  const std::string link =
+      "<link rel=\"stylesheet\" href=\"/finish.css\" id=\"veyra-finish\">"
+      "<link rel=\"stylesheet\" href=\"/palette.css\" id=\"veyra-palette\">";
   EXPECT_EQ(MarkHtmlFinish("<!doctype html>\n<html lang=\"en\">\n<head><title>x</title></head><body>", glossy),
             "<!doctype html>\n<html data-finish=\"glossy\" data-fx-sheen=\"70\" data-fx-depth=\"0\" lang=\"en\">\n"
             "<head><title>x</title>" + link + "</head><body>");
@@ -141,6 +143,12 @@ TEST(InternalPages, MarkHtmlFinish) {
   EXPECT_EQ(MarkHtmlFinish("<htmlx><head></head>", glossy), "<htmlx><head></head>");
   EXPECT_EQ(MarkHtmlFinish("no markup", glossy), "no markup");
   EXPECT_EQ(MarkHtmlFinish("<html", glossy), "<html");
+  // THM-014: the palette's attributes after the parameters; odd values left out.
+  FinishMarkup palette{"matte", {{"grain", 30}}, {{"pal", "#0b63b6"}, {"pint", "45"}, {"pad", "#7cc0ff\" onload=\"x"}, {"P", "#000000"}}};
+  EXPECT_EQ(MarkHtmlFinish("<html>", palette),
+            "<html data-finish=\"matte\" data-fx-grain=\"30\" data-fx-pal=\"#0b63b6\" data-fx-pint=\"45\">");
+  EXPECT_EQ(InternalPageFile("settings", "palette.css"), "palette.css");
+  EXPECT_EQ(InternalPageFile("newtab", "/palette.css"), "palette.css");
 }
 
 // 2026-11-25 audit F2: web pages could load veyra:// stylesheets and scripts

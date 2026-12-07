@@ -1,6 +1,8 @@
 #include "app/features/translate/core/ai_prompt.h"
 
 #include <algorithm>
+#include <cctype>
+#include <iterator>
 
 #include "app/features/translate/core/languages.h"
 #include "app/services/update/json.h"
@@ -39,10 +41,16 @@ std::string SelectionSystem(const SelectionInput& in) {
          Lang(in.to) +
          " meaning of the selected words exactly as they are used in this sentence (a short phrase, the words a "
          "translator would choose here, not a definition). In \"alternatives\" give up to two other good " +
-         Lang(in.to) + " renderings of the selected words in this sentence, or an empty list.";
+         Lang(in.to) + " renderings of the selected words in this sentence, or an empty list. In \"dictionary\" give the " +
+         Lang(in.to) +
+         " dictionary headword for the selected words in the sense this sentence uses: the base form a dictionary "
+         "lists (for Arabic: masculine singular indefinite, without و/ف, ب/ل/ك, ال or attached pronouns; a verb in "
+         "the present tense of the third person masculine singular), never the inflected form of the sentence. In "
+         "\"pos\" give its part of speech in English (noun, verb, adjective, adverb, pronoun, preposition, "
+         "conjunction, interjection, numeral or phrase).";
   } else {
-    s += " In \"translation\" give the translation of the text. Leave \"meaning\" empty. In \"alternatives\" give "
-         "an empty list.";
+    s += " In \"translation\" give the translation of the text. Leave \"meaning\", \"dictionary\" and \"pos\" "
+         "empty. In \"alternatives\" give an empty list.";
   }
   return s;
 }
@@ -61,8 +69,9 @@ std::string SegmentsSystem(std::string_view from, std::string_view to) {
 
 const char kSelectionSchema[] =
     R"({"type":"object","properties":{"translation":{"type":"string"},"meaning":{"type":"string"},)"
-    R"("alternatives":{"type":"array","items":{"type":"string"}}},)"
-    R"("required":["translation","meaning","alternatives"],"additionalProperties":false})";
+    R"("alternatives":{"type":"array","items":{"type":"string"}},"dictionary":{"type":"string"},)"
+    R"("pos":{"type":"string"}},)"
+    R"("required":["translation","meaning","alternatives","dictionary","pos"],"additionalProperties":false})";
 const char kSegmentsSchema[] =
     R"({"type":"object","properties":{"segments":{"type":"array","items":{"type":"string"}}},)"
     R"("required":["segments"],"additionalProperties":false})";
@@ -274,6 +283,15 @@ std::optional<SelectionResult> ParseSelectionResponse(const Config& config, int 
       r.alternatives.push_back(Truncate(a.string, 200));
       if (r.alternatives.size() == 2) break;
     }
+  }
+  // Optional (older local models leave them out): the dictionary headword and its part of speech.
+  if (const Value* d = obj->Find("dictionary"); d && d->is_string()) r.dictionary = Truncate(d->string, 200);
+  if (const Value* p = obj->Find("pos"); p && p->is_string()) {
+    static constexpr std::string_view kPos[] = {"noun",        "verb",        "adjective",    "adverb",  "pronoun",
+                                                "preposition", "conjunction", "interjection", "numeral", "phrase"};
+    std::string pos;
+    for (char c : p->string) pos.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+    if (std::find(std::begin(kPos), std::end(kPos), pos) != std::end(kPos)) r.pos = pos;
   }
   return r;
 }

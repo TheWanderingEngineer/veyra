@@ -79,18 +79,26 @@ std::string InternalPageFile(std::string_view host, std::string_view path);
 // THM-013: the stylesheet of every finish (ui/public/finish.css), served at
 // the root of every veyra:// host.
 inline constexpr char kFinishStylesheet[] = "finish.css";
+// THM-014: the palette's stylesheet (ui/public/palette.css), linked after it.
+inline constexpr char kPaletteStylesheet[] = "palette.css";
 
 // The finish a page is served with: its name and its parameters' values
 // (app/features/settings/core/settings_schema.h FinishParams).
 struct FinishMarkup {
   std::string name = "matte";
   std::vector<std::pair<std::string, int>> params;
+  // THM-014: the palette's attributes (settings::PaletteAttributes: "#rrggbb"
+  // or a small integer), the same data-fx-<name> attributes; empty for the
+  // default palette.
+  std::vector<std::pair<std::string, std::string>> palette;
 };
 
 // |html| (one page of the ui bundle) with the finish applied:
 // data-finish="<name>" and data-fx-<param>="<0..100>" on the first <html>
 // tag and the stylesheet linked at the end of <head>, so the page paints in
-// its finish from the first frame (ui/src/lib/theme.ts finds both). Names
+// its finish from the first frame (ui/src/lib/theme.ts finds both). The
+// palette's attributes follow the parameters (values of [#0-9a-z] only, else
+// left out) and its stylesheet is linked after the finish's. Names
 // must be 1-16 lowercase letters (else the finish is "matte" and the
 // parameter is left out); values are clamped to 0..100. Unchanged if it is
 // already marked or has no <html> tag.

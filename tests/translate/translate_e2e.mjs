@@ -12,11 +12,22 @@
 //    the keystore, then an OpenAI-compatible server without a key; checks what was sent.
 // Prints PASS/FAIL lines and RESULT; exit code 1 on any failure.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const [port, base, serverLog, outDir] = process.argv.slice(2);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 mkdirSync(outDir, { recursive: true });
 const TEST_KEY = 'sk-test-veyra-translate-0000';
+// Palette strings as the settings page writes them (ui/src/lib/palette.ts, transpiled with ui's typescript).
+const uiDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'ui');
+const ts = createRequire(join(uiDir, 'package.json'))('typescript');
+const palJs = ts.transpileModule(readFileSync(join(uiDir, 'src', 'lib', 'palette.ts'), 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+}).outputText;
+const PAL = await import(`data:text/javascript;base64,${Buffer.from(palJs).toString('base64')}`);
+const PALETTES = Object.fromEntries(PAL.PRESETS.map((p) => [p.id, PAL.encodePalette(PAL.presetSource(p))]));
 
 let failures = 0;
 const check = (ok, what) => {
@@ -126,6 +137,7 @@ async function bubble(page) {
       if (a['data-state']) {
         out.state = a['data-state'];
         out.ms = Number(a['data-ms'] || 0);
+        out.card = { cls: a.class || '', style: a.style || '', finish: a['data-finish'] || '' };
       }
       for (const cls of (a.class || '').split(/\s+/).filter(Boolean)) (out.byClass[cls] ??= []).push(text(n));
       if (n.localName === 'mark') (out.byClass.mark ??= []).push(text(n));
@@ -229,6 +241,50 @@ for (let i = 0; i < 3; i++) {
 }
 info(`bubble times (browser, ms): ${bubbleMs.join(', ')}`);
 
+// TRN-006 (0.2.9): the headline is the word's dictionary form, without clitics; the sentence keeps the in-context
+// words marked. The owner's report: "understanding" -> "فهمك", "write" -> "والكتابة", "Quiet" -> "الهادئة".
+const HEADWORDS = [
+  ['understanding', (m) => !/ك$|كم$/.test(m), 'no "your" suffix'],
+  ['write', (m) => !/^(و|ف)?(ال|لل|بال)/.test(m) && !/^و/.test(m), 'no و / ال'],
+  ['Quiet', (m) => !/^ال/.test(m) && !/ة$/.test(m), 'masculine, indefinite'],
+];
+for (const [word, ok, what] of HEADWORDS) {
+  r = await selectAndRead(ar.page, '#hw', word);
+  const m = r.b?.byClass.mean?.[0] || '';
+  info(`"${word}" -> headline "${m}", alternatives ${JSON.stringify(r.b?.byClass.alt || [])}, marked ${JSON.stringify(r.b?.byClass.mark || [])}`);
+  check(r.b?.state === 'done' && AR.test(m) && ok(m), `"${word}": the headline is the dictionary form, ${what} (${m})`);
+  check((r.b?.byClass.mark || []).length > 0 && AR.test(r.b?.byClass.tr?.[0] || ''), `"${word}": the sentence below keeps the in-context words marked`);
+}
+await sleep(300);
+await shot(ar.page, 'bubble-headword');
+r = await selectAndRead(ar.page, '#q1', 'والفواكه');
+const fruit = r.b?.byClass.mean?.[0] || '';
+info(`"والفواكه" -> headline "${fruit}", alternatives ${JSON.stringify(r.b?.byClass.alt || [])}`);
+check(r.b?.state === 'done' && LATIN.test(fruit) && !/^(and|the|so)\b/i.test(fruit) && /fruit/i.test(fruit), `Arabic word with و + ال: the headline is the word alone (${fruit})`);
+
+// The card follows Veyra's look: the theme, the palette's accent and card color, the finish.
+const look = [
+  ['dark', 'frosted', 'ocean'],
+  ['light', 'paper', 'rose'],
+  ['dark', 'glossy', 'aurora'],
+];
+for (const [theme, finish, palette] of look) {
+  await sidebar.bridge('settings.set', { key: 'appearance.theme', value: theme });
+  await sidebar.bridge('settings.set', { key: 'appearance.finish', value: finish });
+  await sidebar.bridge('settings.set', { key: 'appearance.palette', value: PALETTES[palette] });
+  await sleep(300);
+  r = await selectAndRead(ar.page, '#sel', 'الخبز');
+  const c = r.b?.card || {};
+  const accent = (PALETTES[palette].match(new RegExp(`(?:^|;)${theme === 'dark' ? 'pad' : 'pal'}=(#[0-9a-f]{6})`)) || [])[1];
+  check(c.finish === finish && /\bdark\b/.test(c.cls) === (theme === 'dark') && !!accent && c.style.includes(accent),
+    `the card follows ${theme} + ${finish} + ${palette} (finish ${c.finish}, accent ${accent} in "${c.style.slice(0, 80)}")`);
+  await sleep(300);
+  await shot(ar.page, `bubble-look-${theme}-${finish}-${palette}`);
+}
+await sidebar.bridge('settings.set', { key: 'appearance.palette', value: '' });
+await sidebar.bridge('settings.set', { key: 'appearance.finish', value: 'matte' });
+await sidebar.bridge('settings.set', { key: 'appearance.theme', value: 'system' });
+
 // ------------------------------------------------------------------------------------------------- 3. pages
 
 async function translatePage(tab, want, rtl) {
@@ -309,8 +365,11 @@ await sidebar.bridge('translate.setConfig', { patch: { engines: { order: ['ai', 
 r = await selectAndRead(ar.page, '#sel', 'الخبز');
 let log = serverLines().filter((l) => l.path === '/anthropic/v1/messages');
 const last = log.at(-1) || {};
-check(r.b?.state === 'done' && (r.b?.byClass.mean?.[0] || '').startsWith('[AI]'), `Anthropic (mock): the bubble shows the provider's answer (${r.b?.byClass.mean?.[0]})`);
+check(r.b?.state === 'done' && r.b?.byClass.mean?.[0] === 'aidict', `Anthropic (mock): the headline is the provider's dictionary headword (${r.b?.byClass.mean?.[0]})`);
+check(r.b?.byClass.pos?.[0] === 'noun', `with its part of speech (${r.b?.byClass.pos?.[0]})`);
+check((r.b?.byClass.alt || [])[0] === '[AI] الخبز', `the in-sentence meaning becomes the first alternative (${JSON.stringify(r.b?.byClass.alt)})`);
 check((r.b?.byClass.alt || []).length === 2, 'with up to two alternatives');
+check((r.b?.byClass.mark || []).includes('[AI] الخبز'), 'the in-sentence meaning stays marked in the sentence');
 check(/claude/i.test((r.b?.byClass.badge || []).join(' ')) && !!r.b?.byClass.remote, `badge names the provider and says the text left the device (${(r.b?.byClass.badge || []).join(' ')})`);
 check(last.auth === 'x-api-key' && last.keyOk && last.version === '2026-10-21' && last.model === 'claude-sonnet-5-5' && last.format === 'json_schema' && !last.cookie,
   `request: x-api-key, anthropic-version ${last.version}, model ${last.model}, structured output, no cookies`);

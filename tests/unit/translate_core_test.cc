@@ -320,6 +320,27 @@ TEST(TranslateAi, ParsesSelectionAnswers) {
   EXPECT_EQ(r->translation, "جلست على ضفة النهر.");
   EXPECT_EQ(r->meaning, "ضفة");
   EXPECT_EQ(r->alternatives, (std::vector<std::string>{"شاطئ", "حافة"}));  // no repeat of the meaning, at most 2
+  EXPECT_TRUE(r->dictionary.empty());  // optional
+  EXPECT_TRUE(r->pos.empty());
+  // TRN-006 (0.2.9): the dictionary headword and its part of speech (an unknown part of speech is dropped).
+  auto d = ParseSelectionResponse(
+      Anthropic(), 200,
+      AnthropicAnswer(R"({"translation":"تعلمت القراءة والكتابة.","meaning":"والكتابة","alternatives":[],)"
+                      R"("dictionary":"كتابة","pos":"Noun"})"),
+      &error);
+  ASSERT_TRUE(d) << error;
+  EXPECT_EQ(d->dictionary, "كتابة");
+  EXPECT_EQ(d->pos, "noun");
+  d = ParseSelectionResponse(Anthropic(), 200,
+                             AnthropicAnswer(R"({"translation":"x","meaning":"","alternatives":[],"dictionary":"","pos":"<b>"})"),
+                             &error);
+  ASSERT_TRUE(d) << error;
+  EXPECT_TRUE(d->pos.empty());
+  // The schema and the prompt ask for both.
+  auto req = veyra::update::json::Parse(BuildSelectionRequest(Anthropic(), {"en", "ar", "I sat on the bank.", "bank"}).body);
+  ASSERT_TRUE(req);
+  EXPECT_NE(req->Find("system")->string.find("\"dictionary\""), std::string::npos);
+  EXPECT_NE(req->Find("system")->string.find("masculine singular indefinite"), std::string::npos);
   // OpenAI-compatible: code fences tolerated.
   auto o = ParseSelectionResponse(OpenAi("http://localhost:1/v1"), 200,
                                   OpenAiAnswer("```json\n{\"translation\":\"Hi\",\"meaning\":\"\",\"alternatives\":[]}\n```"),

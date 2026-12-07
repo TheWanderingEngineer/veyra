@@ -282,13 +282,24 @@ const CSS = `
 )JS",
 R"JS(.card,.fab{position:fixed;z-index:2147483647;box-sizing:border-box;font:13px/1.45 Inter,'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue','Noto Sans Arabic','Geeza Pro','Segoe UI Historic',sans-serif;
   color:var(--t1);-webkit-font-smoothing:antialiased;letter-spacing:normal;text-align:start}
-.card{--bg:#fff;--t1:#14131b;--t2:#5d5c6c;--t3:#7f7e8e;--line:rgb(19 18 26/.09);--hover:rgb(19 18 26/.05);--accent:#4b3fd1;--soft:rgb(75 63 209/.1);--mark:rgb(75 63 209/.14);--warn:#9a5b00;--sk:rgb(19 18 26/.07);
+.card{--bg:#fff;--t1:#14131b;--t2:#5d5c6c;--t3:#7f7e8e;--line:rgb(19 18 26/.09);--hover:rgb(19 18 26/.05);--accent:#4b3fd1;--soft:color-mix(in srgb,var(--accent) 10%,transparent);--mark:color-mix(in srgb,var(--accent) 15%,transparent);--warn:#9a5b00;--sk:rgb(19 18 26/.07);
   width:max-content;min-width:220px;max-width:min(380px,calc(100vw - 16px));padding:12px 12px 8px;border-radius:12px;background:var(--bg);
   box-shadow:0 0 0 .5px rgb(19 18 26/.12),0 4px 12px -2px rgb(19 18 26/.08),0 18px 44px -12px rgb(19 18 26/.2);opacity:0;transform:translateY(-3px);
   transition:opacity .14s ease,transform .14s ease}
-.card.dark{--bg:#24232f;--t1:#f1f1f6;--t2:#a3a2b3;--t3:#7d7c8c;--line:rgb(247 247 250/.08);--hover:rgb(247 247 250/.07);--accent:#a49bff;--soft:rgb(164 155 255/.16);--mark:rgb(164 155 255/.22);--warn:#e8b45c;--sk:rgb(247 247 250/.08);
+.card.dark{--bg:#24232f;--t1:#f1f1f6;--t2:#a3a2b3;--t3:#7d7c8c;--line:rgb(247 247 250/.08);--hover:rgb(247 247 250/.07);--accent:#a49bff;--soft:color-mix(in srgb,var(--accent) 16%,transparent);--mark:color-mix(in srgb,var(--accent) 24%,transparent);--warn:#e8b45c;--sk:rgb(247 247 250/.08);
   box-shadow:0 0 0 .5px rgb(0 0 0/.6),inset 0 .5px 0 rgb(255 255 255/.1),0 4px 12px -2px rgb(0 0 0/.35),0 18px 44px -12px rgb(0 0 0/.6)}
 .card.in{opacity:1;transform:none}
+.card[data-finish=glossy]{background-image:linear-gradient(180deg,rgb(255 255 255/.6),rgb(255 255 255/0) 46%);box-shadow:inset 0 1px 0 rgb(255 255 255/.9),0 0 0 .5px rgb(19 18 26/.12),0 4px 12px -2px rgb(19 18 26/.08),0 18px 44px -12px rgb(19 18 26/.22)}
+.card.dark[data-finish=glossy]{background-image:linear-gradient(180deg,rgb(255 255 255/.08),rgb(255 255 255/0) 46%);box-shadow:inset 0 1px 0 rgb(255 255 255/.16),0 0 0 .5px rgb(0 0 0/.6),0 4px 12px -2px rgb(0 0 0/.35),0 18px 44px -12px rgb(0 0 0/.6)}
+.card[data-finish=frosted]{background:color-mix(in srgb,var(--bg) 78%,transparent);-webkit-backdrop-filter:blur(22px) saturate(1.6);backdrop-filter:blur(22px) saturate(1.6)}
+.card[data-finish=satin]{background-image:linear-gradient(160deg,rgb(255 255 255/.55),rgb(255 255 255/0) 55%,color-mix(in srgb,var(--accent) 5%,transparent));border-radius:14px}
+.card.dark[data-finish=satin]{background-image:linear-gradient(160deg,rgb(255 255 255/.06),rgb(255 255 255/0) 55%,color-mix(in srgb,var(--accent) 7%,transparent))}
+.card[data-finish=paper]{background:color-mix(in oklab,var(--bg),#fbf5e8 50%);border-radius:9px;box-shadow:0 0 0 1px rgb(70 48 16/.14),0 2px 4px rgb(70 48 16/.08),0 14px 30px -12px rgb(70 48 16/.2)}
+.card.dark[data-finish=paper]{background:color-mix(in oklab,var(--bg),#36302a 50%);box-shadow:0 0 0 1px rgb(255 236 200/.09),0 2px 4px rgb(0 0 0/.3),0 14px 30px -12px rgb(0 0 0/.5)}
+.card[data-finish=aurora]{background-image:radial-gradient(120% 90% at 0 0,color-mix(in srgb,var(--accent) 11%,transparent),transparent 62%),radial-gradient(90% 70% at 100% 100%,color-mix(in srgb,var(--accent2,var(--accent)) 8%,transparent),transparent 60%)}
+.card[data-grad] .bar>i{background:linear-gradient(90deg,var(--accent),var(--accent2,var(--accent)))}
+@media (prefers-reduced-transparency:reduce){.card[data-finish=frosted]{background:var(--bg);-webkit-backdrop-filter:none;backdrop-filter:none}}
+@media (prefers-reduced-motion:reduce){.card,.bar>i{transition:none}.card{transform:none}.sk{animation:none}}
 .head{display:flex;align-items:center;gap:6px;margin:0 0 8px;color:var(--t3);font-size:11px;line-height:16px}
 .langs{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .badge{display:inline-flex;align-items:center;gap:4px;padding:0 6px;border-radius:999px;background:var(--hover);color:var(--t2);font-size:10.5px;line-height:16px}
@@ -299,6 +310,8 @@ R"JS(.card,.fab{position:fixed;z-index:2147483647;box-sizing:border-box;font:13p
 .src{color:var(--t2);font-size:13px}
 .arrow{color:var(--t3);font-size:12px}
 .mean{font-size:17px;line-height:1.35;font-weight:600;color:var(--t1)}
+.pos{align-self:center;padding:0 6px;border-radius:999px;background:var(--soft);color:var(--accent);font-size:10.5px;line-height:16px;font-style:normal}
+.sk.h{height:16px;width:45%;margin:2px 0 10px}
 .alts{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 8px}
 .alt{padding:1px 8px;border-radius:999px;background:var(--hover);color:var(--t2);font-size:12px}
 .tr{font-size:14px;line-height:1.55;color:var(--t1);white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto}
@@ -322,8 +335,8 @@ mark{background:var(--mark);color:inherit;border-radius:3px;padding:0 1px}
 .sp{flex:1}
 svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .fab{all:unset;position:fixed;z-index:2147483647;width:26px;height:26px;border-radius:999px;display:grid;place-items:center;cursor:pointer;
-  background:#fff;color:#4b3fd1;box-shadow:0 0 0 .5px rgb(19 18 26/.14),0 3px 10px -2px rgb(19 18 26/.25)}
-.fab.dark{background:#24232f;color:#a49bff;box-shadow:0 0 0 .5px rgb(0 0 0/.6),0 3px 10px -2px rgb(0 0 0/.5)}
+  background:var(--bg,#fff);color:var(--accent,#4b3fd1);box-shadow:0 0 0 .5px rgb(19 18 26/.14),0 3px 10px -2px rgb(19 18 26/.25)}
+.fab.dark{background:var(--bg,#24232f);color:var(--accent,#a49bff);box-shadow:0 0 0 .5px rgb(0 0 0/.6),0 3px 10px -2px rgb(0 0 0/.5)}
 .fab svg{width:15px;height:15px}
 @media (prefers-reduced-motion:reduce){.card{transition:none;transform:none}.sk{animation:none}}
 `;
@@ -383,6 +396,22 @@ function isDark() {
   } catch {
     return false;
   }
+}
+
+// Veyra's look (TRN-006, 0.2.9): the palette's accent and card surface for this theme, the finish's treatment. Only
+// #rrggbb values and known finish names are used (the browser sends them; nothing from the page).
+const HEX = /^#[0-9a-f]{6}$/;
+const FINISHES = ['matte', 'glossy', 'frosted', 'satin', 'paper', 'aurora'];
+function applyLook(node, dark) {
+  const look = cfg.look && typeof cfg.look === 'object' ? cfg.look : {};
+  attr(node, 'data-finish', FINISHES.includes(look.finish) ? look.finish : 'matte');
+  const set = (name, v) => {
+    if (typeof v === 'string' && HEX.test(v)) node.style.setProperty(name, v);
+  };
+  set('--accent', dark ? look.accentDark : look.accent);
+  set('--accent2', dark ? look.accent2Dark : look.accent2);
+  set('--bg', dark ? look.cardDark : look.card);
+  if (typeof look.accent2 === 'string' && HEX.test(look.accent2)) attr(node, 'data-grad', '');
 }
 
 function bubbleShown() {
@@ -464,6 +493,7 @@ function showFab(id) {
   current = pending;
   anchorRange = pending.range;
   fab = el('button', 'fab' + (isDark() ? ' dark' : ''));
+  applyLook(fab, isDark());
   attr(fab, 'type', 'button');
   attr(fab, 'aria-label', cfg.labels?.translate || 'Translate');
   attr(fab, 'title', cfg.labels?.translate || 'Translate');
@@ -471,7 +501,8 @@ function showFab(id) {
   fab.style.pointerEvents = 'auto';
   on(fab, 'click', (e) => {
     if (!trusted(e) || !current) return;
-    const s = current;
+)JS",
+R"JS(    const s = current;
     request({ range: s.range, text: s.text, before: s.before, after: s.after }, 'button');
   });
   add(shadow, fab);
@@ -557,7 +588,9 @@ function showBubble(m) {
   current = pending;
   anchorRange = pending.range;
   const L = cfg.labels || {};
-  card = el('div', 'card' + (isDark() ? ' dark' : '') + (wasIn ? ' in' : ''));
+  const dark = isDark();
+  card = el('div', 'card' + (dark ? ' dark' : '') + (wasIn ? ' in' : ''));
+  applyLook(card, dark);
   attr(card, 'role', 'dialog');
   attr(card, 'aria-label', L.title || 'Translation');
   attr(card, 'dir', 'ltr');
@@ -576,8 +609,7 @@ function showBubble(m) {
   const x = el('button', 'x');
   attr(x, 'type', 'button');
   attr(x, 'aria-label', L.close || 'Close');
-)JS",
-R"JS(  add(x, icon('close'));
+  add(x, icon('close'));
   on(x, 'click', (e) => {
     if (trusted(e)) hideBubble();
   });
@@ -586,7 +618,8 @@ R"JS(  add(x, icon('close'));
   const fromDir = m.rtlFrom ? 'rtl' : 'ltr';
   const toDir = m.rtlTo ? 'rtl' : 'ltr';
   if (m.state === 'loading') {
-    add(card, el('div', 'sk'), el('div', 'sk s'));
+    // Shaped like the answer (a headline, then the sentence): the card barely changes size when it arrives.
+    add(card, el('div', 'sk h'), el('div', 'sk'), el('div', 'sk s'));
   } else if (m.state === 'error') {
     add(card, el('div', 'msg err', m.message || 'Translation failed'));
   } else if (m.state === 'models' || m.state === 'downloading') {
@@ -609,6 +642,7 @@ R"JS(  add(x, icon('close'));
       attr(mean, 'dir', toDir);
       attr(mean, 'lang', m.to || '');
       add(w, mean);
+      if (m.pos) add(w, el('i', 'pos', String(m.pos)));
       add(card, w);
       if (m.alternatives && m.alternatives.length) {
         const alts = el('div', 'alts');
@@ -798,7 +832,8 @@ function applySegment(seg, html) {
     if (lead) fresh.unshift(R(N.createTextNode, D, [lead]));
     if (trail) fresh.push(R(N.createTextNode, D, [trail]));
     const anchor = first;
-    for (const n of fresh) R(N.insertBefore, seg.parent, [n, anchor]);
+)JS",
+R"JS(    for (const n of fresh) R(N.insertBefore, seg.parent, [n, anchor]);
     for (const n of seg.saved.nodes) if (n.parentNode === seg.parent && !fresh.includes(n)) R(N.removeChild, seg.parent, [n]);
     seg.translated = fresh;
     seg.state = 'done';
@@ -910,8 +945,7 @@ function inViewport(r) {
 
 // Batches of up to 8 segments / 3000 characters, visible ones first.
 function flush() {
-)JS",
-R"JS(  if (!page || !page.waiting.length) return;
+  if (!page || !page.waiting.length) return;
   const ids = page.waiting.splice(0);
   ids.sort((a, b) => page.segs.get(a).prio - page.segs.get(b).prio || a - b);
   let batch = [];

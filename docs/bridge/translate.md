@@ -81,9 +81,28 @@ html[]}` (≤ 8 segments / 3000 chars per batch from the script, ≤ 40 / 64 KB 
 `<span id=N>`, atoms as `<img id=N>`); `pstate {job, total, done, failed, reverted?}`.
 
 Browser -> page: `cfg {cfg}`; `probe {id, ok}`; `bubble {id, state: loading|done|error|models|downloading, from, to,
-fromName, toName, rtlFrom, rtlTo, word?, meaning?, alternatives?, parts: {text, mark}[], plain, engine, engineName,
+fromName, toName, rtlFrom, rtlTo, word?, meaning?, alternatives?, pos?, parts: {text, mark}[], plain, engine, engineName,
 remote, ms, message?, progress?, action?}`; `hide`; `menu`; `page {cmd: start {job, from, to, rtl} | revert}`;
 `done {job, batch, items | error}`; `sample`.
+
+The word card (TRN-006, 0.2.9). `meaning` is the headline: the dictionary meaning of the selected word alone, in its
+base form (`core/headword.h`): for Arabic masculine singular indefinite, without و/ف, ب/ل/ك, ال or a pronoun suffix,
+a bare-verb imperative as the present tense (`اكتب` -> `يكتب`); for English without articles, conjunctions,
+possessives or a trailing object pronoun. An Arabic selection is also translated without its proclitics (a third
+text to the engine). The sentence only picks the sense: the word alone leads when the sentence's form shares its root
+/ stem (the sentence's form, if it differs by more than gender or number, is the first alternative); another word in
+the sentence (a different sense) leads, with the word alone as the alternative. `parts` still mark the in-context
+words. With the AI engine the model also returns `dictionary` (the headword) and `pos` (noun, verb, adjective,
+adverb, pronoun, preposition, conjunction, interjection, numeral or phrase): the card shows the headword with `pos`
+as a small label and the in-sentence meaning as the first alternative; an answer without them (older local models)
+works as before.
+
+`cfg.look` (0.2.9): `{finish, accent?, accentDark?, card?, cardDark?, accent2?, accent2Dark?}`, the finish name and
+the palette's colors (`#rrggbb`, THM-014: `pal`, `pad`, `prl`, `ptd`, and the second gradient stop when the gradient
+is on accents); no colors in private windows (Veyra's own) or with the default palette. The script uses only known
+finish names and `#rrggbb` values; the card and its button follow the theme, the accent and the finish (frosted: a
+blurred translucent card unless reduced transparency is asked for; glossy, satin, paper, aurora: their light and
+tint), and the browser sends `cfg` again when the theme, finish or palette changes.
 
 The browser trusts nothing in these messages beyond "the user selected this text in this tab": the origin is the
 frame's committed URL, sizes are capped, selections are rate-limited (20 per 10 s per tab, AI 30 per minute), and a

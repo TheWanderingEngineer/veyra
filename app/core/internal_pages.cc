@@ -54,6 +54,7 @@ std::string InternalPageFile(std::string_view host, std::string_view path) {
   if (path.empty() || path == page) return page;
   if (path.rfind("assets/", 0) == 0) return std::string(path);
   if (path == kFinishStylesheet) return std::string(path);  // THM-013.
+  if (path == kPaletteStylesheet) return std::string(path);  // THM-014.
   // PERM-003: veyra://settings/site/ and veyra://settings/site/<origin> are
   // the settings page (it routes on its path). The bundle's relative asset
   // URLs resolve below the last "/" of such a path ("site/assets/x.js",
@@ -94,11 +95,20 @@ std::string MarkHtmlFinish(std::string html, const FinishMarkup& finish) {
     if (!plain_name(name)) continue;
     attrs += " data-fx-" + name + "=\"" + std::to_string(std::clamp(value, 0, 100)) + "\"";
   }
+  for (const auto& [name, value] : finish.palette) {
+    const bool plain_value = !value.empty() && value.size() <= 24 &&
+                             std::all_of(value.begin(), value.end(), [](char c) {
+                               return c == '#' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z');
+                             });
+    if (!plain_name(name) || !plain_value) continue;
+    attrs += " data-fx-" + name + "=\"" + value + "\"";
+  }
   html.insert(tag + 5, attrs);
   const size_t head_end = html.find("</head>");
   if (head_end != std::string::npos) {
     html.insert(head_end, std::string("<link rel=\"stylesheet\" href=\"/") + kFinishStylesheet +
-                              "\" id=\"veyra-finish\">");
+                              "\" id=\"veyra-finish\"><link rel=\"stylesheet\" href=\"/" + kPaletteStylesheet +
+                              "\" id=\"veyra-palette\">");
   }
   return html;
 }

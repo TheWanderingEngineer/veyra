@@ -732,7 +732,13 @@ class VeyraWindow : public CefWindowDelegate,
   CefRect ClientRectPx(CefRefPtr<CefView> view) const;
   void SetSidebarWidth(int width, bool persist);
   void SetSidebarCollapsed(bool collapsed);
-  void SetSidebarPeek(bool peek);
+  // |over_page|: the panel opens over the page (the page keeps its place and
+  // size, its left part covered) instead of the page moving over like for an
+  // expanded panel. Only menus opened from the rail use it (popup_peek_):
+  // hover and the address field lay the page out next to the panel, so the
+  // page, the title strip and the panel always agree (owner report 0.2.9:
+  // YouTube looked cut under a hover-opened panel while the strip moved).
+  void SetSidebarPeek(bool peek, bool over_page = false);
   void SetExpandOnHover(bool enabled);
   void PushLayout();  // "layout" event (ui/BRIDGE.md 4.4).
   // sidebar.* / frame.colors (ui/BRIDGE.md 3.2). True if |cmd| is one.
@@ -756,6 +762,9 @@ class VeyraWindow : public CefWindowDelegate,
   int popup_seq_ = 0;  // Cancels a pending rail return.
   int sidebar_dismissals_ = 0;            // Tests.
   std::string last_dismiss_reason_;       // Tests.
+  // The open peek covers the page (SetSidebarPeek over_page); fixed while it
+  // stays open, so the page never changes between two layouts of one peek.
+  bool peek_over_page_ = false;
   // While the collapsed panel peeks over the page: how far (px) the tab
   // window is shifted under it, and the tab window size that keeps.
   int TabOverlayPx() const;

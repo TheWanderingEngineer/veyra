@@ -110,6 +110,9 @@ bool IsTabWindowOnTop(CefWindowHandle browser_window);
 
 // Size of a tab browser's window in pixels (tests/diagnostics).
 CefSize TabWindowSize(CefWindowHandle browser_window);
+// Its left edge in pixels relative to its container (<= 0 while the panel
+// covers the page, SetTabWindowVisible's |x_offset|; tests/diagnostics).
+int TabWindowX(CefWindowHandle browser_window);
 
 // TAB-002: moves a live tab browser's window (hidden) into another window's
 // container, keeping the page as it is. CanReparentTabWindows() tells whether

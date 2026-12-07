@@ -113,7 +113,8 @@ bool IsFinishParamKey(std::string_view key);
 
 // ----------------------------------------------------------- validation
 
-enum class Kind { kBool, kInt, kEnum, kPath };
+// kPalette: appearance.palette (THM-014), checked by ParsePalette (palette_spec.h).
+enum class Kind { kBool, kInt, kEnum, kPath, kPalette };
 
 struct KeySpec {
   std::string_view key;
