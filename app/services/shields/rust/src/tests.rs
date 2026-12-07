@@ -56,6 +56,21 @@ fn scriptlet_rules_inject_veyra_functions() {
 }
 
 #[test]
+fn defuse_overlays_scriptlet() {
+    // SEC-023: Veyra's own click-catcher scriptlet, by name and alias.
+    let e = engine(&[(
+        "video.example##+js(veyra-defuse-overlays)\nother.example##+js(defuse-overlays, .catcher)\n",
+        0,
+    )]);
+    let script = scriptlets(e, "https://video.example/watch");
+    assert!(script.contains("function veyraDefuseOverlays("), "{script}");
+    assert!(script.contains("function veyraDomRun("));
+    let other = scriptlets(e, "https://other.example/");
+    assert!(other.contains("veyraDefuseOverlays(\".catcher\")"), "{other}");
+    unsafe { veyra_shields_engine_free(e) };
+}
+
+#[test]
 fn trusted_scriptlets_need_a_trusted_list() {
     let rule = "example.com##+js(trusted-set-cookie, a, b)\n";
     let untrusted = engine(&[(rule, 0)]);

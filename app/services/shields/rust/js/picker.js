@@ -10,8 +10,8 @@
 // Flow: hover highlights the element under the pointer; a click selects it (the element right-
 // clicked for the menu is preselected). The panel shows an editable CSS selector, how many elements
 // it matches, Wider / Narrower (parent / back to the child), Preview, Cancel and Hide. Hide sends
-// {t:'pick', selector} to the browser, which checks it, saves "<site>##<selector>" and hides it.
-// Esc cancels.
+// {t:'pick', selector} to the browser, which checks it, saves "<site>##<selector>" and hides it;
+// the agent then shows where it was for a few seconds, with Undo. Esc cancels.
 (function veyraPicker(api) {
   'use strict';
   const W = self;
@@ -250,6 +250,15 @@ kbd { font: 11px ui-monospace, Menlo, monospace; background: #f1f2f4; border-rad
       input.focus();
       return;
     }
+    // Where it was (page coordinates), for the placeholder the agent shows once it is hidden.
+    api.preview(null);
+    const rects = [];
+    for (let i = 0; i < m.length && rects.length < 20; i++) {
+      const r = apply(rect, m[i], []);
+      if (r.width < 1 || r.height < 1) continue;
+      rects.push({ x: r.left + W.scrollX, y: r.top + W.scrollY, w: r.width, h: r.height });
+    }
+    if (api.ghost) api.ghost(sel, rects);
     api.post({ t: 'pick', selector: sel, count: m.length });
     close('hidden');
   };

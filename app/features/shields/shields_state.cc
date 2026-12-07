@@ -45,6 +45,7 @@ bool ShieldsState::NoteCommittedNavigation(int browser_id, const std::string& ur
     if (tab.nav_url == url) return false;
     tab.nav_url = url;
     tab.count = 0;
+    tab.popups = 0;
     MarkDirtyLocked(browser_id, &call);
   }
   if (call) call();
@@ -71,6 +72,7 @@ void ShieldsState::ResetCount(int browser_id, const std::string& nav_url) {
     tab.nav_url = nav_url;
     if (tab.count == 0) return;
     tab.count = 0;
+    tab.popups = 0;
     MarkDirtyLocked(browser_id, &call);
   }
   if (call) call();
@@ -95,6 +97,41 @@ int ShieldsState::Count(int browser_id) const {
   std::lock_guard<std::mutex> lock(mutex_);
   auto it = tabs_.find(browser_id);
   return it == tabs_.end() ? 0 : it->second.count;
+}
+
+void ShieldsState::IncrementPopups(int browser_id) {
+  std::function<void()> call;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    Tab& tab = tabs_[browser_id];
+    ++tab.count;
+    ++tab.popups;
+    MarkDirtyLocked(browser_id, &call);
+  }
+  if (call) call();
+}
+
+int ShieldsState::Popups(int browser_id) const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  auto it = tabs_.find(browser_id);
+  return it == tabs_.end() ? 0 : it->second.popups;
+}
+
+void ShieldsState::ArmTabUnderGuard(int browser_id, int64_t until) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  tabs_[browser_id].tabunder_until = until;
+}
+
+void ShieldsState::SetClickedHref(int browser_id, std::string href) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  tabs_[browser_id].clicked_href = std::move(href);
+}
+
+void ShieldsState::TabUnderGuard(int browser_id, int64_t* until, std::string* clicked_href) const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  auto it = tabs_.find(browser_id);
+  *until = it == tabs_.end() ? 0 : it->second.tabunder_until;
+  *clicked_href = it == tabs_.end() ? std::string() : it->second.clicked_href;
 }
 
 std::vector<int> ShieldsState::TakeDirty() {

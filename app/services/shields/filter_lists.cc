@@ -299,4 +299,149 @@ bool ScriptletHostMatch(const std::set<std::string, std::less<>>& hosts, std::st
   }
 }
 
+// ------------------------------------------------------------- $popup
+
+namespace {
+
+bool IsCosmeticLine(std::string_view line) {
+  for (std::string_view sep : {"##", "#@#", "#?#", "#$#", "#%#", "#@?#", "#@$#", "#@%#"}) {
+    if (line.find(sep) != std::string_view::npos) return true;
+  }
+  return false;
+}
+
+// Resource-type options (uBO / ABP names), dropped from the document copy.
+bool IsTypeOption(std::string_view o) {
+  if (!o.empty() && o.front() == '~') o.remove_prefix(1);
+  static constexpr std::string_view kTypes[] = {
+      "script", "image", "stylesheet", "css", "object", "xmlhttprequest", "xhr", "subdocument",
+      "frame", "ping", "beacon", "websocket", "other", "media", "font", "document", "doc", "all",
+      "inline-script", "inline-font", "popunder", "object-subrequest", "webrtc", "elemhide", "ehide",
+      "generichide", "ghide", "specifichide", "shide"};
+  for (std::string_view t : kTypes) {
+    if (o == t) return true;
+  }
+  return false;
+}
+
+// Splits a network line at its option '$' (the last one). False if none.
+bool SplitOptions(std::string_view line, std::string_view* pattern, std::string_view* options) {
+  const size_t dollar = line.rfind('$');
+  if (dollar == std::string_view::npos || dollar + 1 >= line.size()) return false;
+  const std::string_view opts = line.substr(dollar + 1);
+  // A regex pattern ending in "$/" is not an option list.
+  if (opts.find('/') != std::string_view::npos && opts.find('=') == std::string_view::npos) return false;
+  *pattern = line.substr(0, dollar);
+  *options = opts;
+  return true;
+}
+
+std::vector<std::string_view> SplitComma(std::string_view s) {
+  std::vector<std::string_view> out;
+  while (!s.empty()) {
+    const size_t comma = s.find(',');
+    out.push_back(Trim(s.substr(0, comma)));
+    if (comma == std::string_view::npos) break;
+    s.remove_prefix(comma + 1);
+  }
+  return out;
+}
+
+}  // namespace
+
+bool IsPopupRule(std::string_view line) {
+  line = Trim(line);
+  if (line.empty() || line[0] == '!' || line[0] == '[' || IsCosmeticLine(line)) return false;
+  std::string_view pattern;
+  std::string_view options;
+  if (!SplitOptions(line, &pattern, &options)) return false;
+  for (std::string_view o : SplitComma(options)) {
+    if (o == "popup") return true;
+  }
+  return false;
+}
+
+std::string PopupRuleAsDocument(std::string_view line) {
+  line = Trim(line);
+  if (!IsPopupRule(line)) return {};
+  std::string_view pattern;
+  std::string_view options;
+  SplitOptions(line, &pattern, &options);
+  std::string out(pattern);
+  out += "$document";
+  for (std::string_view o : SplitComma(options)) {
+    if (o.empty() || o == "popup" || IsTypeOption(o)) continue;
+    out.push_back(',');
+    out.append(o);
+  }
+  return out;
+}
+
+void SplitPopupRules(std::string_view text, std::string* rest, std::string* popups) {
+  rest->reserve(rest->size() + text.size());
+  size_t pos = 0;
+  while (pos < text.size()) {
+    size_t end = text.find('\n', pos);
+    if (end == std::string_view::npos) end = text.size();
+    const std::string_view line = text.substr(pos, end - pos);
+    pos = end + 1;
+    // Cheap pre-check: almost no line mentions "popup".
+    if (line.find("popup") == std::string_view::npos || !IsPopupRule(line)) {
+      rest->append(line);
+      rest->push_back('\n');
+      continue;
+    }
+    popups->append(PopupRuleAsDocument(line));
+    popups->push_back('\n');
+    // Other resource types on the same line keep working in the main engine.
+    std::string_view pattern;
+    std::string_view options;
+    SplitOptions(Trim(line), &pattern, &options);
+    std::string without(pattern);
+    bool has_type = false;
+    char sep = '$';
+    for (std::string_view o : SplitComma(options)) {
+      if (o.empty() || o == "popup") continue;
+      if (IsTypeOption(o) && o.front() != '~') has_type = true;
+      without.push_back(sep);
+      without.append(o);
+      sep = ',';
+    }
+    if (has_type) {
+      rest->append(without);
+      rest->push_back('\n');
+    }
+  }
+}
+
+std::string ListTitle(std::string_view text) {
+  if (StartsWith(text, "\xEF\xBB\xBF")) text.remove_prefix(3);
+  size_t pos = 0;
+  for (int n = 0; n < 64 && pos < text.size(); ++n) {
+    size_t end = text.find('\n', pos);
+    if (end == std::string_view::npos) end = text.size();
+    std::string_view line = Trim(text.substr(pos, end - pos));
+    pos = end + 1;
+    if (line.empty() || line[0] != '!') continue;
+    line.remove_prefix(1);
+    line = Trim(line);
+    if (line.size() < 6) continue;
+    std::string head(line.substr(0, 6));
+    for (char& c : head) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (head != "title:") continue;
+    std::string title(Trim(line.substr(6)));
+    for (char& c : title) {
+      if (static_cast<unsigned char>(c) < 0x20) c = ' ';
+    }
+    if (title.size() > 120) {
+      title.resize(120);
+      // Do not cut a UTF-8 sequence in half.
+      while (!title.empty() && (static_cast<unsigned char>(title.back()) & 0xC0) == 0x80) title.pop_back();
+      if (!title.empty() && static_cast<unsigned char>(title.back()) >= 0xC0) title.pop_back();
+    }
+    return title;
+  }
+  return {};
+}
+
 }  // namespace veyra::shields

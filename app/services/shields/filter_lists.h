@@ -82,6 +82,26 @@ void CollectScriptletHosts(std::string_view text, std::set<std::string, std::les
 // over-match; used only to decide whether a page missed its scriptlets.
 bool ScriptletHostMatch(const std::set<std::string, std::less<>>& hosts, std::string_view host);
 
+// $popup (pop-up guard): adblock-rust 0.13.6 drops every rule with the popup
+// option. Veyra keeps them as document rules in a small engine of their own,
+// checked with request type "document" when a page opens a new tab:
+// "||ads.example^$popup,3p" -> "||ads.example^$document,3p". Network lines
+// only (not comments, cosmetic or scriptlet rules); "~popup" does not count.
+// Other resource-type options of the line are dropped from that copy.
+bool IsPopupRule(std::string_view line);
+// The document-rule form of a popup rule ("" if |line| is none).
+std::string PopupRuleAsDocument(std::string_view line);
+// Appends each line of |text| to |rest| or, as PopupRuleAsDocument, to
+// |popups| (each '\n'-ended). A popup rule that also names other resource
+// types ("$document,popup", "$popup,subdocument") also stays in |rest|
+// without the popup option.
+void SplitPopupRules(std::string_view text, std::string* rest, std::string* popups);
+
+// User-added filter lists (SHLD-002): "! Title: ..." of a list text (the
+// first 64 lines are searched; "" if none), cleaned to one line of at most
+// 120 bytes.
+std::string ListTitle(std::string_view text);
+
 // Maximum accepted size of one downloaded list.
 inline constexpr size_t kMaxListBytes = 16 * 1024 * 1024;
 

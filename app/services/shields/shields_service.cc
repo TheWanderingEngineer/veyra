@@ -20,7 +20,8 @@ namespace fs = std::filesystem;
 // Part of the engine cache key: bump when the list preprocessing or the
 // engine (crate version, redirect resources) changes.
 // v2: scriptlet rules split off into scriptlets-<kind>.dat (SHLD-006).
-constexpr char kEngineCacheVersion[] = "veyra-shields-2|adblock-0.13.6|abi-2";
+// v3: $popup rules split off into popups-<kind>.txt (pop-up guard).
+constexpr char kEngineCacheVersion[] = "veyra-shields-3|adblock-0.13.6|abi-2";
 
 fs::path U8(const std::string& p) {
   return veyra::PathFromUtf8(p);
@@ -199,6 +200,24 @@ void ShieldsService::Init(const std::string& resource_dir,
         it->second.enabled = spec.default_enabled;
       }
     }
+    // User lists (SHLD-002): drop entries without an address; a copy that
+    // disappeared is downloaded again on the next update.
+    for (auto it = state_.lists.begin(); it != state_.lists.end();) {
+      if (!IsUserListId(it->first)) {
+        ++it;
+        continue;
+      }
+      if (it->second.url.empty()) {
+        it = state_.lists.erase(it);
+        continue;
+      }
+      if (it->second.downloaded && !fs::exists(U8(data_dir_ + "/lists/" + it->first + ".txt"), ec)) {
+        it->second.downloaded = false;
+        it->second.etag.clear();
+        it->second.last_modified.clear();
+      }
+      ++it;
+    }
     (void)now;
   }
   worker_ = std::make_unique<Worker>();
@@ -285,6 +304,24 @@ Decision ShieldsService::Check(std::string_view url, std::string_view source_url
   }
   if (d.block) d.rewritten.clear();
   return d;
+}
+
+bool ShieldsService::CheckPopup(std::string_view url, std::string_view source_url, Level level) const {
+  if (level == Level::kOff) return false;
+  std::shared_ptr<const Engine> engines[4];
+  {
+    std::lock_guard<std::mutex> lock(engine_mutex_);
+    engines[0] = popup_standard_;
+    engines[1] = standard_;
+    if (level == Level::kAggressive) {
+      engines[2] = popup_aggressive_;
+      engines[3] = aggressive_;
+    }
+  }
+  for (const auto& engine : engines) {
+    if (engine && engine->Check(url, source_url, "document", false).block) return true;
+  }
+  return false;
 }
 
 std::vector<std::string> ShieldsService::CosmeticJson(std::string_view url, Level level) const {
@@ -439,6 +476,19 @@ std::vector<ListInfo> ShieldsService::Lists() const {
 }
 
 bool ShieldsService::SetListEnabled(std::string_view id, bool enabled) {
+  if (IsUserListId(id)) {
+    {
+      std::lock_guard<std::mutex> lock(state_mutex_);
+      auto it = state_.lists.find(id);
+      if (it == state_.lists.end()) return false;
+      if (it->second.enabled == enabled) return true;
+      it->second.enabled = enabled;
+      SaveStateLocked();
+    }
+    QueueLoad(Kind::kStandard, true);
+    Notify();
+    return true;
+  }
   const ListSpec* spec = FindList(id);
   if (!spec) return false;
   {
@@ -455,6 +505,137 @@ bool ShieldsService::SetListEnabled(std::string_view id, bool enabled) {
   }
   Notify();
   return true;
+}
+
+std::vector<UserListInfo> ShieldsService::UserLists() const {
+  std::lock_guard<std::mutex> lock(state_mutex_);
+  std::vector<UserListInfo> out;
+  for (const auto& [id, list] : state_.lists) {
+    if (!IsUserListId(id)) continue;
+    UserListInfo info;
+    info.id = id;
+    info.url = list.url;
+    info.title = list.title;
+    info.enabled = list.enabled;
+    info.downloaded = list.downloaded;
+    info.updated = list.downloaded ? list.updated : 0;
+    info.rules = list.rules;
+    info.error = list.error;
+    info.updating = single_fetches_.count(id) > 0 ||
+                    (updating_ && list.enabled && fetched_changed_.find(id) == fetched_changed_.end());
+    out.push_back(std::move(info));
+  }
+  // In the order they were added would need a timestamp; by address is stable.
+  std::sort(out.begin(), out.end(), [](const UserListInfo& a, const UserListInfo& b) { return a.url < b.url; });
+  return out;
+}
+
+AddListResult ShieldsService::AddUserList(std::string_view url, bool allow_http, std::string* id) {
+  const std::optional<std::string> normalized = NormalizeListUrl(url, allow_http);
+  if (!normalized) return AddListResult::kInvalidUrl;
+  const std::string list_id = UserListId(*normalized);
+  if (id) *id = list_id;
+  {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    if (state_.lists.count(list_id)) return AddListResult::kDuplicate;
+    size_t count = 0;
+    for (const auto& [k, v] : state_.lists) count += IsUserListId(k) ? 1 : 0;
+    if (count >= kMaxUserLists) return AddListResult::kTooMany;
+    ListUpdateState& list = state_.lists[list_id];
+    list.enabled = true;
+    list.url = *normalized;
+    SaveStateLocked();
+  }
+  Notify();
+  return AddListResult::kAdded;
+}
+
+bool ShieldsService::RemoveUserList(std::string_view id) {
+  if (!IsUserListId(id)) return false;
+  bool was_downloaded = false;
+  {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    auto it = state_.lists.find(id);
+    if (it == state_.lists.end()) return false;
+    was_downloaded = it->second.downloaded;
+    state_.lists.erase(it);
+    single_fetches_.erase(std::string(id));
+    SaveStateLocked();
+  }
+  const std::string path = data_dir_ + "/lists/" + std::string(id) + ".txt";
+  if (worker_) {
+    worker_->Post([path] {
+      std::error_code ec;
+      fs::remove(U8(path), ec);
+    });
+  }
+  if (was_downloaded) QueueLoad(Kind::kStandard, true);
+  Notify();
+  return true;
+}
+
+std::string ShieldsService::ListUrl(std::string_view id) const {
+  if (const ListSpec* spec = FindList(id)) return std::string(spec->url);
+  std::lock_guard<std::mutex> lock(state_mutex_);
+  auto it = state_.lists.find(id);
+  return it != state_.lists.end() && IsUserListId(id) ? it->second.url : std::string();
+}
+
+std::vector<std::string> ShieldsService::EnabledListIds() const {
+  std::lock_guard<std::mutex> lock(state_mutex_);
+  std::vector<std::string> out;
+  for (const ListSpec& spec : BuiltinLists()) {
+    auto it = state_.lists.find(spec.id);
+    if (it != state_.lists.end() && !it->second.enabled) continue;
+    out.emplace_back(spec.id);
+  }
+  for (const auto& [id, list] : state_.lists) {
+    if (IsUserListId(id) && list.enabled) out.push_back(id);
+  }
+  return out;
+}
+
+void ShieldsService::BeginListFetch(const std::string& id) {
+  {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    single_fetches_.insert(id);
+    fetched_changed_.erase(id);
+  }
+  Notify();
+}
+
+void ShieldsService::EndListFetch(const std::string& id) {
+  {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    single_fetches_.erase(id);
+    SaveStateLocked();
+  }
+  bool changed = false;
+  {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    auto it = fetched_changed_.find(id);
+    changed = it != fetched_changed_.end() && it->second;
+  }
+  // After the file write the worker already has queued (posting order).
+  if (worker_) {
+    worker_->Post([this] {
+      std::lock_guard<std::mutex> lock(state_mutex_);
+      WriteFileAtomic(data_dir_ + "/state.tsv", SerializeUpdateState(state_));
+    });
+  }
+  const ListSpec* spec = FindList(id);
+  if (changed) {
+    if (!spec || spec->level == Level::kStandard) {
+      QueueLoad(Kind::kStandard, true);
+    } else if (aggressive_requested_) {
+      QueueLoad(Kind::kAggressive, true);
+    }
+  }
+  if (worker_) {
+    worker_->Post([this] { Notify(); });
+  } else {
+    Notify();
+  }
 }
 
 bool ShieldsService::auto_update() const {
@@ -514,8 +695,11 @@ void ShieldsService::OnListFetched(const std::string& id, int status, std::strin
                                    const std::string& network_error,
                                    const std::string& etag,
                                    const std::string& last_modified, int64_t now) {
-  const FetchDecision decision = EvaluateFetch(status, body, network_error);
+  const bool user = IsUserListId(id);
+  const FetchDecision decision = user ? EvaluateUserListFetch(status, body, network_error)
+                                      : EvaluateFetch(status, body, network_error);
   std::lock_guard<std::mutex> lock(state_mutex_);
+  if (user && state_.lists.find(id) == state_.lists.end()) return;  // Removed meanwhile.
   ListUpdateState& list = state_.lists[id];
   switch (decision.outcome) {
     case FetchOutcome::kNotModified:
@@ -533,15 +717,24 @@ void ShieldsService::OnListFetched(const std::string& id, int status, std::strin
       const std::string path = data_dir_ + "/lists/" + id + ".txt";
       // Written on the worker; the state flips to "downloaded" only after the
       // file is in place, so a failed write keeps the last good copy.
-      worker_->Post([this, id, path, body = std::move(body), etag, last_modified, now] {
+      std::string title = user ? ListTitle(body) : std::string();
+      const int64_t rules = user ? static_cast<int64_t>(CountRules(body)) : 0;
+      worker_->Post([this, id, path, body = std::move(body), etag, last_modified, now,
+                     title = std::move(title), rules] {
         const bool ok = WriteFileAtomic(path, body);
         std::lock_guard<std::mutex> inner(state_mutex_);
-        ListUpdateState& l = state_.lists[id];
+        auto found = state_.lists.find(id);
+        if (found == state_.lists.end()) return;  // A user list removed meanwhile.
+        ListUpdateState& l = found->second;
         if (ok) {
           l.downloaded = true;
           l.etag = etag;
           l.last_modified = last_modified;
           l.updated = now;
+          if (IsUserListId(id)) {
+            l.title = title;
+            l.rules = rules;
+          }
         } else {
           l.error = "cannot save the list";
         }
@@ -564,6 +757,12 @@ void ShieldsService::EndUpdate(int64_t now) {
       auto it = fetched_changed_.find(spec.id);
       if (it == fetched_changed_.end() || !it->second) continue;
       (spec.level == Level::kStandard ? standard_changed : aggressive_changed) = true;
+    }
+    for (const auto& [id, list] : state_.lists) {
+      // A broken user list does not make every list retry hourly.
+      if (!IsUserListId(id) || !list.enabled) continue;
+      auto it = fetched_changed_.find(id);
+      if (it != fetched_changed_.end() && it->second) standard_changed = true;
     }
     state_.last_attempt = now;
     if (all_ok) state_.last_check = now;
@@ -600,6 +799,14 @@ void ShieldsService::LoadEngine(Kind kind, bool allow_cache) {
       if (it != state_.lists.end() && !it->second.enabled) continue;
       inputs.emplace_back(std::string(spec.id), ActiveListPath(std::string(spec.id)));
     }
+    // User-added lists (SHLD-002) join the standard engine once downloaded.
+    if (kind == Kind::kStandard) {
+      for (const auto& [id, list] : state_.lists) {
+        if (IsUserListId(id) && list.enabled && list.downloaded) {
+          inputs.emplace_back(id, data_dir_ + "/lists/" + id + ".txt");
+        }
+      }
+    }
   }
   std::string key = std::string(kEngineCacheVersion) + "|" + name;
   for (const auto& [id, path] : inputs) key += "|" + id + "=" + FileStamp(path);
@@ -608,9 +815,13 @@ void ShieldsService::LoadEngine(Kind kind, bool allow_cache) {
   }
 
   auto publish = [&](std::shared_ptr<const Engine> engine,
-                     std::vector<ScriptletSection> scriptlets) {
+                     std::vector<ScriptletSection> scriptlets, const std::string& popups) {
+    // The $popup rules (a few thousand lines) compile in a few ms.
+    std::shared_ptr<const Engine> popup;
+    if (CountRules(popups) > 0) popup = Engine::FromLists(std::vector<std::string_view>{popups});
     {
       std::lock_guard<std::mutex> lock(engine_mutex_);
+      (kind == Kind::kStandard ? popup_standard_ : popup_aggressive_) = std::move(popup);
       (kind == Kind::kStandard ? standard_ : aggressive_) = std::move(engine);
       (kind == Kind::kStandard ? scriptlets_standard_ : scriptlets_aggressive_) =
           std::move(scriptlets);
@@ -620,7 +831,7 @@ void ShieldsService::LoadEngine(Kind kind, bool allow_cache) {
   };
 
   if (inputs.empty() && (kind != Kind::kStandard || extra_rules_.empty())) {
-    publish(nullptr, {});
+    publish(nullptr, {}, {});
     Notify();
     return;
   }
@@ -629,6 +840,9 @@ void ShieldsService::LoadEngine(Kind kind, bool allow_cache) {
   const std::string key_path = data_dir_ + "/engine-" + name + ".key";
   // The scriptlet rules split off the lists (scriptlet_payload.h format).
   const std::string scriptlets_path = data_dir_ + "/scriptlets-" + name + ".dat";
+  // The $popup rules split off the lists, as document rules (plain text).
+  const std::string popups_path = data_dir_ + "/popups-" + name + ".txt";
+  std::string popups;
   EngineLoadStats stats;
   stats.kind = name;
   stats.lists = inputs.size();
@@ -639,12 +853,13 @@ void ShieldsService::LoadEngine(Kind kind, bool allow_cache) {
   std::optional<std::vector<ScriptletSection>> cached_scriptlets;
   if (allow_cache && ReadFile(key_path, &stored_key) && stored_key == key &&
       ReadFile(scriptlets_path, &scriptlet_bytes) &&
-      (cached_scriptlets = DecodeScriptletPayload(scriptlet_bytes)) && ReadFile(dat, &bytes)) {
+      (cached_scriptlets = DecodeScriptletPayload(scriptlet_bytes)) && ReadFile(popups_path, &popups) &&
+      ReadFile(dat, &bytes)) {
     if (std::unique_ptr<Engine> engine = Engine::Deserialize(bytes)) {
       stats.from_cache = true;
       stats.serialized_bytes = bytes.size();
       stats.millis = NowMs() - start;
-      publish(std::move(engine), std::move(*cached_scriptlets));
+      publish(std::move(engine), std::move(*cached_scriptlets), popups);
       Log("shields: " + name + " engine loaded from cache in " +
           std::to_string(stats.millis) + " ms (" + std::to_string(bytes.size()) +
           " bytes)");
@@ -673,14 +888,18 @@ void ShieldsService::LoadEngine(Kind kind, bool allow_cache) {
       continue;
     }
     stats.list_bytes += text.size();
-    std::string rest;
-    SplitScriptletRules(PreprocessFilterList(text), &rest,
+    std::string with_popups;
+    SplitScriptletRules(PreprocessFilterList(text), &with_popups,
                         IsTrustedList(id) ? &trusted.text : &untrusted.text);
+    std::string rest;
+    SplitPopupRules(with_popups, &rest, &popups);
     texts.push_back(std::move(rest));
   }
   if (kind == Kind::kStandard && !extra_rules_.empty()) {
+    std::string with_popups;
+    SplitScriptletRules(extra_rules_, &with_popups, &untrusted.text);
     std::string rest;
-    SplitScriptletRules(extra_rules_, &rest, &untrusted.text);
+    SplitPopupRules(with_popups, &rest, &popups);
     texts.push_back(std::move(rest));
   }
   std::vector<std::string_view> views(texts.begin(), texts.end());
@@ -698,9 +917,9 @@ void ShieldsService::LoadEngine(Kind kind, bool allow_cache) {
   bytes = engine->Serialize();
   stats.serialized_bytes = bytes.size();
   stats.millis = NowMs() - start;
-  publish(std::move(engine), std::move(scriptlets));
+  publish(std::move(engine), std::move(scriptlets), popups);
   if (!bytes.empty() && WriteFileAtomic(dat, bytes) &&
-      WriteFileAtomic(scriptlets_path, scriptlet_bytes)) {
+      WriteFileAtomic(scriptlets_path, scriptlet_bytes) && WriteFileAtomic(popups_path, popups)) {
     WriteFileAtomic(key_path, key);
   }
   Log("shields: " + name + " engine compiled from " + std::to_string(inputs.size()) +

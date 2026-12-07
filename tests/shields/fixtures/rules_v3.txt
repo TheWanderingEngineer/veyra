@@ -1,0 +1,3 @@
+! Extra standard-engine rules for tests/shields/shields_v3_e2e.ps1 / _mac.sh (--veyra-test-shields-rules).
+! SEC-023: a $popup rule (only new tabs to this host are blocked; the host itself loads in a tab).
+||x.listpop.test^$popup

@@ -1,5 +1,6 @@
 #include "app/services/shields/engine.h"
 
+#include "app/services/shields/filter_lists.h"
 #include "app/services/shields/shields_ffi.h"
 
 namespace veyra::shields {
@@ -46,7 +47,9 @@ std::string Join(const std::vector<std::string>& items) {
 RuleCheck ValidateRule(std::string_view line) {
   VeyraShieldsBytes error{};
   RuleCheck r;
-  const int32_t kind = veyra_shields_validate_rule(Str(line), &error);
+  // $popup rules (adblock-rust drops them) are checked in their document form.
+  const std::string popup = PopupRuleAsDocument(line);
+  const int32_t kind = veyra_shields_validate_rule(Str(popup.empty() ? line : std::string_view(popup)), &error);
   r.error = Take(error);
   r.kind = kind >= 0 && kind <= 7 ? static_cast<RuleKind>(kind) : RuleKind::kInvalid;
   return r;

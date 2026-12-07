@@ -11,7 +11,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace veyra {
 
@@ -25,12 +27,17 @@ class ListUpdater {
   void Stop();
   // Fetches every enabled list now (no-op if an update is running).
   void UpdateNow();
+  // Fetches one list now (a user list just added, or "Retry"), outside a
+  // full update. User lists (SHLD-002) are fetched from their own address
+  // only: no redirects are followed (a redirect is reported as an error).
+  void FetchList(const std::string& id);
 
  private:
   class Fetch;
+  static void StartFetch(const std::string& id, bool single);
   void Tick(int generation);
   void FetchNext();
-  void OnFetched(const char* id, int status, std::string_view body,
+  void OnFetched(const std::string& id, bool single, int status, std::string_view body,
                  std::string_view network_error, std::string_view etag,
                  std::string_view last_modified);
 
@@ -39,6 +46,7 @@ class ListUpdater {
   int generation_ = 0;
   int64_t startup_ = 0;
   size_t next_index_ = 0;
+  std::vector<std::string> ids_;  // The lists of the running update.
   bool running_ = false;
 };
 

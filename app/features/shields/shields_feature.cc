@@ -41,6 +41,16 @@ constexpr char kGpcKey[] = "shields.gpc";
 // Both are synced with the other settings (prefix "shields.", SHLD-010).
 constexpr char kCustomRulesKey[] = "shields.customRules";
 constexpr char kPickerRulesKey[] = "shields.pickerRules";
+// SEC-023: sites where the pop-up guard is off, one site key per line.
+constexpr char kPopupAllowKey[] = "shields.popupAllow";
+constexpr size_t kMaxPopupAllowSites = 2000;
+// SHLD-002: the user-added filter lists, JSON [{url, enabled}] (a mirror of
+// the process-wide lists, so they sync).
+constexpr char kUserListsKey[] = "shields.userLists";
+// An element hidden with the picker can be undone from the page's
+// placeholder for this long.
+constexpr int64_t kUndoPickMs = 60 * 1000;
+constexpr size_t kMaxAgentUrl = 8192;
 constexpr size_t kMaxCustomRulesBytes = 128 * 1024;
 constexpr size_t kMaxPickerRulesBytes = 64 * 1024;
 constexpr size_t kMaxSelectorBytes = 1000;
@@ -58,6 +68,8 @@ constexpr char kNoUpdateSwitch[] = "veyra-shields-no-update";
 // --veyra-test-shields-rules=<file>: extra rules (UTF-8 filter list text)
 // compiled into the standard engine (tests/shields/shields_v2_e2e.ps1).
 constexpr char kTestRulesSwitch[] = "veyra-test-shields-rules";
+// User-added lists may use http:// (the e2e test serves them on loopback).
+constexpr char kHttpListsSwitch[] = "veyra-test-shields-http-lists";
 
 // Rules compiled into the standard engine for --veyra-shields-test only.
 constexpr char kTestRules[] =
@@ -159,10 +171,13 @@ void ShieldsFeature::Start(FeatureHost& host) {
   prefs.Register(kGpcKey, true);
   prefs.Register(kCustomRulesKey, std::string());
   prefs.Register(kPickerRulesKey, std::string());
+  prefs.Register(kPopupAllowKey, std::string());
+  prefs.Register(kUserListsKey, std::string());
 
 #if VEYRA_TEST_HOOKS
   CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
   test_mode_ = cl->HasSwitch(kTestSwitch);
+  allow_http_lists_ = cl->HasSwitch(kHttpListsSwitch);
 #endif
 
   ShieldsService& service = ShieldsService::Get();
@@ -190,7 +205,9 @@ void ShieldsFeature::Start(FeatureHost& host) {
   }
   service_observer_ = service.AddObserver([alive = alive_, this] {
     PostToUi([alive, this] {
-      if (*alive) BroadcastSettings();
+      if (!*alive) return;
+      MirrorUserListsToPref();
+      BroadcastSettings();
     });
   });
 
@@ -210,9 +227,22 @@ void ShieldsFeature::Start(FeatureHost& host) {
   }
   RebuildCustom();
   RebuildPolicy();
+  // SHLD-002: lists synced from another device before this one had any are
+  // adopted; otherwise this device's lists are what the pref shows.
+  if (service.UserLists().empty() && !prefs.GetString(kUserListsKey).empty() && !test_mode_) {
+    user_lists_written_.clear();
+    ApplyUserListsPref();
+  } else {
+    user_lists_written_ = prefs.GetString(kUserListsKey);
+    MirrorUserListsToPref();
+  }
 
   prefs_observer_ = prefs.AddObserver([this](const std::string& key) {
     if (key.rfind("shields.", 0) != 0) return;
+    if (key == kUserListsKey) {
+      ApplyUserListsPref();
+      return;
+    }
     if (key == kCustomRulesKey || key == kPickerRulesKey) RebuildCustom();
     RebuildPolicy();
     BroadcastSettings();
@@ -282,6 +312,21 @@ void ShieldsFeature::RebuildPolicy() {
   policy->custom = custom_engine_;
   policy->custom_allow = custom_allow_engine_;
   policy->custom_scriptlets = custom_scriptlets_;
+  policy->custom_popup = custom_popup_engine_;
+  {
+    auto allow = std::make_shared<std::set<std::string, std::less<>>>();
+    const std::string text = prefs.GetString(kPopupAllowKey);
+    size_t pos = 0;
+    while (pos < text.size() && allow->size() < kMaxPopupAllowSites) {
+      size_t end = text.find('\n', pos);
+      if (end == std::string::npos) end = text.size();
+      if (std::optional<std::string> host = shields::NormalizeHost(text.substr(pos, end - pos), true)) {
+        allow->insert(*host);
+      }
+      pos = end + 1;
+    }
+    policy->popup_allow = std::move(allow);
+  }
   ShieldsService::Get().SetRendererGpc(policy->gpc);
   state_->SetPolicy(std::move(policy));
   ++policy_gen_;
@@ -316,6 +361,8 @@ void ShieldsFeature::OnTabClosed(const TabInfo& info, bool window_closing) {
   state_->ForgetBrowser(info.browser_id);
   browsers_.erase(info.browser_id);
   pickers_.erase(info.browser_id);
+  popup_guards_.erase(info.browser_id);
+  recent_picks_.erase(info.browser_id);
   if (info.is_private && private_tabs_.erase(info.tab_id) && private_tabs_.empty() &&
       private_sites_) {
     private_sites_.reset();  // INC-002: forgotten with the last private tab.
@@ -454,6 +501,18 @@ bool ShieldsFeature::OnFrameMessage(const TabInfo& info, CefRefPtr<CefFrame> fra
 #if VEYRA_TEST_HOOKS
     if (test_mode_) LOG(WARNING) << "SHIELDSTEST picker closed " << m->GetString("reason").ToString();
 #endif
+  } else if (t == "click") {
+    OnAgentClick(info, frame, m);
+  } else if (t == "open") {
+    OnAgentOpen(info, frame, m);
+  } else if (t == "overlay") {
+    // The agent defused an invisible click-catcher (a pop-up trap).
+    if (FrameLevel(info, frame) != Level::kOff &&
+        !state_->policy()->PopupsAllowed(shields::SiteKeyForUrl(info.url))) {
+      state_->IncrementPopups(info.browser_id);
+    }
+  } else if (t == "undoPick") {
+    OnUndoPick(info, frame, m);
   } else if (t == "perf") {
     last_perf_ = json;
 #if VEYRA_TEST_HOOKS
@@ -506,6 +565,10 @@ void ShieldsFeature::OnAgentHello(const TabInfo& info, CefRefPtr<CefFrame> frame
   if (level == Level::kOff) {
     SendToAgent(frame, R"({"t":"off"})");
     return;
+  }
+  // SEC-023: pop-ups allowed on this site: the agent leaves overlays alone.
+  if (state_->policy()->PopupsAllowed(shields::SiteKeyForUrl(frame->IsMain() ? frame->GetURL().ToString() : info.url))) {
+    SendToAgent(frame, R"({"t":"popups","on":false})");
   }
   // The renderer had no scriptlet rules at all (the engines were still
   // loading when the tab was created, e.g. the first start): load it again
@@ -651,6 +714,8 @@ void ShieldsFeature::OnPick(const TabInfo& info, CefRefPtr<CefFrame> frame,
     prefs.Set(kPickerRulesKey, rules);  // Observer: RebuildCustom + RebuildPolicy.
   }
   CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
+  // Undo from the page's placeholder (SHLD-007): only this rule, for a while.
+  if (!present) recent_picks_[info.browser_id] = {rule, WallNow()};
   d->SetString("t", "addHide");
   d->SetString("selector", selector);
   CefRefPtr<CefValue> v = CefValue::Create();
@@ -679,6 +744,17 @@ void ShieldsFeature::RebuildCustom() {
   shields::SplitScriptletRules(capped(kCustomRulesKey, kMaxCustomRulesBytes), &rest, &scriptlets);
   shields::SplitScriptletRules(capped(kPickerRulesKey, kMaxPickerRulesBytes), &rest, &scriptlets);
   custom_scriptlets_ = std::move(scriptlets);
+  // Their $popup rules (pop-up guard) as document rules of their own engine.
+  {
+    std::string without_popups;
+    std::string popups;
+    shields::SplitPopupRules(rest, &without_popups, &popups);
+    rest = std::move(without_popups);
+    custom_popup_engine_.reset();
+    if (shields::CountRules(popups) > 0) {
+      custom_popup_engine_ = shields::Engine::FromLists(std::vector<std::string_view>{popups});
+    }
+  }
   // The user's network exceptions (@@...) must also beat the lists' rules.
   // adblock-rust reports an exception only together with a matching block
   // rule, so they get their own engine with a rule that matches every URL.
@@ -752,7 +828,13 @@ void ShieldsFeature::SetCustomRules(const BridgeRequest& request, BridgeCallback
 void ShieldsFeature::RemovePickerRule(const BridgeRequest& request, BridgeCallback callback) {
   if (request.is_private) return ReplyError(callback, 403, "not available in private windows");
   if (request.args->GetType("rule") != VTYPE_STRING) return ReplyError(callback, 400, "rule required");
-  const std::string rule = request.args->GetString("rule").ToString();
+  if (!RemovePickerRuleText(request.args->GetString("rule").ToString())) {
+    return ReplyError(callback, 404, "no such rule");
+  }
+  ReplyDictionary(callback, RulesDict());
+}
+
+bool ShieldsFeature::RemovePickerRuleText(const std::string& rule) {
   prefs::Prefs& prefs = host_->Prefs();
   const std::string rules = prefs.GetString(kPickerRulesKey);
   std::string kept;
@@ -770,7 +852,7 @@ void ShieldsFeature::RemovePickerRule(const BridgeRequest& request, BridgeCallba
     }
     kept += line + "\n";
   }
-  if (!removed) return ReplyError(callback, 404, "no such rule");
+  if (!removed) return false;
   prefs.Set(kPickerRulesKey, kept);
   // Undo at once in open tabs of that site.
   const size_t sep = rule.find("##");
@@ -794,7 +876,7 @@ void ShieldsFeature::RemovePickerRule(const BridgeRequest& request, BridgeCallba
     }
   }
   host_->Broadcast("shields.rulesChanged", RulesDict());
-  ReplyDictionary(callback, RulesDict());
+  return true;
 }
 
 // ------------------------------------------------------------------ events
@@ -817,6 +899,10 @@ CefRefPtr<CefDictionaryValue> ShieldsFeature::TabDict(const TabInfo& info) const
                             applicable ? policy->LevelFor(site, info.is_private) : Level::kOff)));
   d->SetString("globalLevel", std::string(shields::LevelName(policy->global)));
   d->SetBool("private", info.is_private);
+  // SEC-023: pop-ups blocked on this page (also in |blocked|) and whether
+  // the guard is off for the site.
+  d->SetInt("popups", state_->Popups(info.browser_id));
+  d->SetBool("popupsAllowed", applicable && policy->PopupsAllowed(site));
   return d;
 }
 
@@ -864,6 +950,24 @@ CefRefPtr<CefDictionaryValue> ShieldsFeature::SettingsDict() const {
     lists->SetDictionary(i++, l);
   }
   d->SetList("lists", lists);
+  // SHLD-002: user-added lists.
+  CefRefPtr<CefListValue> user = CefListValue::Create();
+  i = 0;
+  for (const shields::UserListInfo& info : service.UserLists()) {
+    CefRefPtr<CefDictionaryValue> l = CefDictionaryValue::Create();
+    l->SetString("id", info.id);
+    l->SetString("url", info.url);
+    l->SetString("title", info.title);
+    l->SetBool("enabled", info.enabled);
+    l->SetDouble("updated", Ms(info.updated));
+    l->SetDouble("rules", static_cast<double>(info.rules));
+    l->SetString("status", info.updating ? "updating" : (info.error.empty() ? "ok" : "error"));
+    l->SetString("error", info.error);
+    user->SetDictionary(i++, l);
+  }
+  d->SetList("userLists", user);
+  d->SetInt("maxUserLists", static_cast<int>(shields::kMaxUserLists));
+  if (policy->popup_allow) d->SetList("popupAllow", ToList(*policy->popup_allow));
   d->SetList("allowlist", ToList(sites_.allow));
   d->SetList("blocklist", ToList(sites_.block));
   d->SetList("siteLevels", SiteLevelsList(sites_));
@@ -884,7 +988,9 @@ bool ShieldsFeature::AllowCommandFromPage(std::string_view page_host,
          cmd == "shields.setSiteList" || cmd == "shields.setSite" ||
          cmd == "shields.export" || cmd == "shields.import" ||
          cmd == "shields.getRules" || cmd == "shields.setCustomRules" ||
-         cmd == "shields.validateRules" || cmd == "shields.removePickerRule";
+         cmd == "shields.validateRules" || cmd == "shields.removePickerRule" ||
+         cmd == "shields.addList" || cmd == "shields.removeList" || cmd == "shields.refreshList" ||
+         cmd == "shields.setPopups";
 }
 
 bool ShieldsFeature::ResolveTab(const BridgeRequest& request, TabInfo* out) const {
@@ -959,6 +1065,21 @@ void ShieldsFeature::HandleCommand(const BridgeRequest& request, BridgeCallback 
   }
   if (cmd == "shields.setCustomRules") return SetCustomRules(request, callback);
   if (cmd == "shields.removePickerRule") return RemovePickerRule(request, callback);
+  // ---- pop-up guard (SEC-023) and user-added lists (SHLD-002) ----
+  if (cmd == "shields.setPopups") return SetPopups(request, callback);
+  if (cmd == "shields.addList") return AddList(request, callback);
+  if (cmd == "shields.removeList" || cmd == "shields.refreshList") {
+    if (request.args->GetType("id") != VTYPE_STRING) return ReplyError(callback, 400, "id required");
+    const std::string id = request.args->GetString("id").ToString();
+    if (cmd == "shields.removeList") {
+      if (!ShieldsService::Get().RemoveUserList(id)) return ReplyError(callback, 404, "unknown list");
+    } else {
+      if (ShieldsService::Get().ListUrl(id).empty()) return ReplyError(callback, 404, "unknown list");
+      ListUpdater::Get().FetchList(id);
+    }
+    MirrorUserListsToPref();
+    return ReplyDictionary(callback, SettingsDict());
+  }
 #if VEYRA_TEST_HOOKS
   // Test builds: asks the active tab's content agent for its timings and
   // replies with the last report received (call twice).
@@ -972,6 +1093,23 @@ void ShieldsFeature::HandleCommand(const BridgeRequest& request, BridgeCallback 
     }
     CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
     d->SetString("perf", last_perf_);
+    return ReplyDictionary(callback, d);
+  }
+  // Test builds: the pop-up guard's last decisions.
+  if (cmd == "shields.testPopups") {
+    CefRefPtr<CefListValue> list = CefListValue::Create();
+    size_t n = 0;
+    for (const PopupLogEntry& e : popup_log_) {
+      CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
+      d->SetInt("tabId", e.tab_id);
+      d->SetString("url", e.url);
+      d->SetString("reason", e.reason);
+      d->SetBool("blocked", e.blocked);
+      list->SetDictionary(n++, d);
+    }
+    if (request.args->GetType("clear") == VTYPE_BOOL && request.args->GetBool("clear")) popup_log_.clear();
+    CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
+    d->SetList("decisions", list);
     return ReplyDictionary(callback, d);
   }
 #endif
@@ -1167,6 +1305,263 @@ void ShieldsFeature::Import(const BridgeRequest& request, BridgeCallback callbac
   counts->SetInt("sites", imported_sites);
   reply->SetDictionary("imported", counts);
   ReplyDictionary(callback, reply);
+}
+
+// ------------------------------------------------- pop-up guard (SEC-023)
+
+namespace {
+
+// An agent-reported URL: http(s) only, bounded ("" otherwise).
+std::string AgentUrl(CefRefPtr<CefDictionaryValue> m, const char* key) {
+  if (m->GetType(key) != VTYPE_STRING) return {};
+  std::string url = m->GetString(key).ToString();
+  if (url.size() > kMaxAgentUrl) return {};
+  if (url.rfind("http://", 0) != 0 && url.rfind("https://", 0) != 0) return {};
+  return url;
+}
+
+double AgentNumber(CefRefPtr<CefDictionaryValue> m, const char* key) {
+  if (m->GetType(key) == VTYPE_DOUBLE) return m->GetDouble(key);
+  if (m->GetType(key) == VTYPE_INT) return m->GetInt(key);
+  return 0;
+}
+
+}  // namespace
+
+bool ShieldsFeature::BlockPopup(const TabInfo& opener, CefRefPtr<CefFrame> frame, const std::string& url,
+                                bool user_gesture, std::string* open_instead) {
+  CEF_REQUIRE_UI_THREAD();
+  const std::shared_ptr<const ShieldsPolicy> policy = state_->policy();
+  const std::string site = shields::SiteKeyForUrl(opener.url);
+  if (site.empty()) return false;  // Veyra's own and non-web pages.
+  const Level level = policy->LevelFor(site, opener.is_private);
+  if (level == Level::kOff || policy->PopupsAllowed(site)) return false;
+
+  shields::PopupRequest r;
+  r.url = url;
+  r.top_url = opener.url;
+  r.frame_url = frame && frame->IsValid() ? frame->GetURL().ToString() : opener.url;
+  r.frame_id = frame && frame->IsValid() ? frame->GetIdentifier().ToString() : std::string();
+  r.main_frame = !frame || !frame->IsValid() || frame->IsMain();
+  r.user_gesture = user_gesture;
+  r.now = shields::PopupClockMs();
+  if (url.rfind("http://", 0) == 0 || url.rfind("https://", 0) == 0) {
+    r.list_match = ShieldsService::Get().CheckPopup(url, opener.url, level) ||
+                   (policy->custom_popup && policy->custom_popup->Check(url, opener.url, "document", false).block);
+  }
+  shields::PopupGuard& guard = popup_guards_[opener.browser_id];
+  const shields::ClickKind clicked = guard.RecentClick(r.now) ? guard.RecentClick(r.now)->kind
+                                                              : shields::ClickKind::kNone;
+  const std::string click_frame = guard.RecentClick(r.now) ? guard.RecentClick(r.now)->frame_id : "";
+  const shields::PopupVerdict v = guard.Decide(r);
+  // Whatever the answer, the opener sending itself elsewhere right now is a
+  // tab-under (popup_guard.h).
+  state_->ArmTabUnderGuard(opener.browser_id, r.now + shields::kTabUnderWindowMs);
+  if (popup_log_.size() >= 50) popup_log_.erase(popup_log_.begin());
+  popup_log_.push_back({opener.tab_id, url.substr(0, 300), std::string(v.reason), v.block});
+  if (!v.block) return false;
+  LOG(INFO) << "shields: pop-up blocked (" << v.reason << ")";
+#if VEYRA_TEST_HOOKS
+  LOG(WARNING) << "SHIELDSTEST popup blocked " << v.reason << " " << url.substr(0, 200)
+               << " click=" << shields::ClickKindName(clicked);
+#endif
+  state_->IncrementPopups(opener.browser_id);
+  if (open_instead) *open_instead = v.open_instead;
+  // An invisible overlay caught the click: it must not catch the next one.
+  if (clicked == shields::ClickKind::kOverlay && !click_frame.empty()) {
+    auto it = browsers_.find(opener.browser_id);
+    if (it != browsers_.end() && it->second && it->second->IsValid()) {
+      if (CefRefPtr<CefFrame> f = it->second->GetFrameByIdentifier(click_frame)) {
+        SendToAgent(f, R"({"t":"defuse"})");
+      }
+    }
+  }
+  return true;
+}
+
+void ShieldsFeature::OnAgentClick(const TabInfo& info, CefRefPtr<CefFrame> frame,
+                                  CefRefPtr<CefDictionaryValue> m) {
+  shields::ClickReport c;
+  c.time = shields::PopupClockMs();
+  c.seq = AgentNumber(m, "seq");
+  c.frame_id = frame->GetIdentifier().ToString();
+  c.frame_url = frame->GetURL().ToString();
+  c.main_frame = frame->IsMain();
+  c.kind = shields::ParseClickKind(m->GetString("kind").ToString());
+  c.href = AgentUrl(m, "href");
+  c.href_press = AgentUrl(m, "hrefPress");
+  c.new_tab = m->GetType("newTab") == VTYPE_BOOL && m->GetBool("newTab");
+  if (c.kind == shields::ClickKind::kNone) return;
+  // The link a tab-under check must let through (a same-tab link).
+  state_->SetClickedHref(info.browser_id, c.kind == shields::ClickKind::kLink ? c.href : std::string());
+  shields::PopupGuard& guard = popup_guards_[info.browser_id];
+  // A new press after a pop-up: the user acts on the page again, so its own
+  // navigations are no tab-under (e.g. Ctrl+click on a link, then a click).
+  const shields::ClickReport* current = guard.RecentClick(c.time);
+  if (!current || current->seq != c.seq || current->frame_id != c.frame_id) {
+    state_->ArmTabUnderGuard(info.browser_id, 0);
+  }
+  guard.NoteClick(std::move(c));
+}
+
+void ShieldsFeature::OnAgentOpen(const TabInfo& info, CefRefPtr<CefFrame> frame,
+                                 CefRefPtr<CefDictionaryValue> m) {
+  shields::OpenReport o;
+  o.time = shields::PopupClockMs();
+  o.frame_id = frame->GetIdentifier().ToString();
+  o.url = AgentUrl(m, "url");
+  o.delegated = m->GetType("delegated") == VTYPE_BOOL && m->GetBool("delegated");
+  if (o.url.empty()) return;
+  popup_guards_[info.browser_id].NoteOpen(std::move(o));
+}
+
+void ShieldsFeature::OnUndoPick(const TabInfo& info, CefRefPtr<CefFrame> frame,
+                                CefRefPtr<CefDictionaryValue> m) {
+  // Only the rule this tab's picker just added (the page cannot remove other
+  // rules through its renderer).
+  auto it = recent_picks_.find(info.browser_id);
+  if (it == recent_picks_.end() || info.is_private || !frame->IsMain()) return;
+  const std::string rule = it->second.first;
+  const bool fresh = WallNow() - it->second.second <= kUndoPickMs;
+  recent_picks_.erase(it);
+  const size_t sep = rule.find("##");
+  if (!fresh || sep == std::string::npos || m->GetString("selector").ToString() != rule.substr(sep + 2)) return;
+  if (shields::SiteKeyForUrl(frame->GetURL().ToString()) != rule.substr(0, sep)) return;
+  RemovePickerRuleText(rule);
+#if VEYRA_TEST_HOOKS
+  LOG(WARNING) << "SHIELDSTEST picker undo " << rule;
+#endif
+}
+
+void ShieldsFeature::SetPopups(const BridgeRequest& request, BridgeCallback callback) {
+  const CefRefPtr<CefDictionaryValue>& args = request.args;
+  if (args->GetType("allow") != VTYPE_BOOL) return ReplyError(callback, 400, "allow required");
+  if (request.is_private) return ReplyError(callback, 403, "not available in private windows");
+  TabInfo tab;
+  bool for_tab = false;
+  std::string site;
+  if (args->GetType("host") == VTYPE_STRING) {
+    std::optional<std::string> host = shields::NormalizeHost(args->GetString("host").ToString(), true);
+    if (!host) return ReplyError(callback, 400, "invalid host");
+    site = *host;
+  } else {
+    if (!ResolveTab(request, &tab)) return ReplyError(callback, 404, "no such tab");
+    site = shields::SiteKeyForUrl(tab.url);
+    if (site.empty()) return ReplyError(callback, 409, "Shields do not apply to this page");
+    for_tab = true;
+  }
+  const bool allow = args->GetBool("allow");
+  std::set<std::string, std::less<>> sites;
+  if (const auto current = state_->policy()->popup_allow) sites = *current;
+  if (allow) {
+    if (sites.size() >= kMaxPopupAllowSites) return ReplyError(callback, 409, "too many sites");
+    sites.insert(site);
+  } else {
+    // The site and every parent domain that covers it.
+    for (std::string_view key = site;;) {
+      sites.erase(std::string(key));
+      const size_t dot = key.find('.');
+      if (dot == std::string_view::npos) break;
+      key.remove_prefix(dot + 1);
+    }
+  }
+  std::string text;
+  for (const std::string& s : sites) text += s + "\n";
+  host_->Prefs().Set(kPopupAllowKey, text);  // Observer: RebuildPolicy + broadcasts.
+  if (for_tab) {
+    TabInfo fresh;
+    if (!host_->FindTabByBrowserId(tab.browser_id, &fresh)) fresh = tab;
+    return ReplyDictionary(callback, TabDict(fresh));
+  }
+  ReplyDictionary(callback, SettingsDict());
+}
+
+// ------------------------------------------- user-added lists (SHLD-002)
+
+void ShieldsFeature::AddList(const BridgeRequest& request, BridgeCallback callback) {
+  if (request.is_private) return ReplyError(callback, 403, "not available in private windows");
+  if (request.args->GetType("url") != VTYPE_STRING) return ReplyError(callback, 400, "url required");
+  std::string id;
+  switch (ShieldsService::Get().AddUserList(request.args->GetString("url").ToString(), allow_http_lists_, &id)) {
+    case shields::AddListResult::kInvalidUrl:
+      return ReplyError(callback, 400, "Use the https:// address of a filter list");
+    case shields::AddListResult::kDuplicate:
+      return ReplyError(callback, 409, "This list is already added");
+    case shields::AddListResult::kTooMany:
+      return ReplyError(callback, 409, "At most 20 lists can be added");
+    case shields::AddListResult::kAdded:
+      break;
+  }
+  ListUpdater::Get().FetchList(id);
+  MirrorUserListsToPref();
+  CefRefPtr<CefDictionaryValue> reply = SettingsDict();
+  reply->SetString("added", id);
+  ReplyDictionary(callback, reply);
+}
+
+std::string ShieldsFeature::UserListsJson() const {
+  CefRefPtr<CefListValue> list = CefListValue::Create();
+  size_t i = 0;
+  for (const shields::UserListInfo& info : ShieldsService::Get().UserLists()) {
+    CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
+    d->SetString("url", info.url);
+    d->SetBool("enabled", info.enabled);
+    list->SetDictionary(i++, d);
+  }
+  if (i == 0) return {};
+  CefRefPtr<CefValue> v = CefValue::Create();
+  v->SetList(list);
+  return CefWriteJSON(v, JSON_WRITER_DEFAULT).ToString();
+}
+
+void ShieldsFeature::MirrorUserListsToPref() {
+  if (!host_ || test_mode_) return;
+  const std::string json = UserListsJson();
+  if (json == host_->Prefs().GetString(kUserListsKey)) {
+    user_lists_written_ = json;
+    return;
+  }
+  user_lists_written_ = json;
+  host_->Prefs().Set(kUserListsKey, json);
+}
+
+void ShieldsFeature::ApplyUserListsPref() {
+  if (!host_) return;
+  const std::string json = host_->Prefs().GetString(kUserListsKey);
+  if (json == user_lists_written_) return;  // Our own write.
+  user_lists_written_ = json;
+  // A change from sync: the pref's lists become the lists.
+  std::map<std::string, bool> wanted;  // normalized url -> enabled
+  if (!json.empty()) {
+    CefRefPtr<CefValue> v = CefParseJSON(json, JSON_PARSER_RFC);
+    if (!v || v->GetType() != VTYPE_LIST) return;
+    CefRefPtr<CefListValue> list = v->GetList();
+    for (size_t i = 0; i < list->GetSize() && wanted.size() < shields::kMaxUserLists; ++i) {
+      if (list->GetType(i) != VTYPE_DICTIONARY) continue;
+      CefRefPtr<CefDictionaryValue> d = list->GetDictionary(i);
+      const std::optional<std::string> url =
+          shields::NormalizeListUrl(d->GetString("url").ToString(), allow_http_lists_);
+      if (!url) continue;
+      wanted[*url] = !(d->GetType("enabled") == VTYPE_BOOL && !d->GetBool("enabled"));
+    }
+  }
+  ShieldsService& service = ShieldsService::Get();
+  for (const shields::UserListInfo& info : service.UserLists()) {
+    auto it = wanted.find(info.url);
+    if (it == wanted.end()) {
+      service.RemoveUserList(info.id);
+      continue;
+    }
+    if (info.enabled != it->second) service.SetListEnabled(info.id, it->second);
+    wanted.erase(it);
+  }
+  for (const auto& [url, enabled] : wanted) {
+    std::string id;
+    if (service.AddUserList(url, allow_http_lists_, &id) != shields::AddListResult::kAdded) continue;
+    if (!enabled) service.SetListEnabled(id, false);
+    if (enabled) ListUpdater::Get().FetchList(id);
+  }
+  BroadcastSettings();
 }
 
 // -------------------------------------------------------- end-to-end test

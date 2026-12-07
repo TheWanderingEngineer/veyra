@@ -281,6 +281,37 @@ function disableNewtabLinks() {
   }, true]);
 }
 
+// @resource veyra-defuse-overlays.js aliases=defuse-overlays.js deps=veyra-safe.fn,veyra-domrun.fn
+function veyraDefuseOverlays(selector = '', behavior = 'stay') {
+  // Click-catchers (SEC-023): the elements matching |selector| (or, without one, invisible layers over
+  // at least half of the window: nothing drawn, or opacity under 0.1) stop taking clicks.
+  const big = (e) => {
+    const r = e.getBoundingClientRect();
+    const w = Math.min(r.right, innerWidth) - Math.max(r.left, 0);
+    const h = Math.min(r.bottom, innerHeight) - Math.max(r.top, 0);
+    return w > 0 && h > 0 && w * h >= 0.5 * innerWidth * innerHeight;
+  };
+  const invisible = (e) => {
+    const s = getComputedStyle(e);
+    if (Number(s.opacity) < 0.1) return true;
+    const clear = s.backgroundColor === 'transparent' || /rgba\([^)]*,\s*0\)$/.test(s.backgroundColor);
+    return clear && s.backgroundImage === 'none' && e.textContent.trim() === '' &&
+      !e.querySelector('img,video,canvas,svg,picture,object,embed');
+  };
+  veyraDomRun(() => {
+    const list = selector !== '' ? document.querySelectorAll(selector)
+      : document.querySelectorAll('body a[href], body iframe, body div, body span');
+    for (const e of list) {
+      if (e.style.getPropertyValue('pointer-events') === 'none') continue;
+      if (selector === '') {
+        const pos = getComputedStyle(e).position;
+        if ((pos !== 'fixed' && pos !== 'absolute') || !big(e) || !invisible(e)) continue;
+      }
+      e.style.setProperty('pointer-events', 'none', 'important');
+    }
+  }, behavior);
+}
+
 // @resource refresh-defuser.js aliases=prevent-refresh.js deps=veyra-safe.fn
 function refreshDefuser(delay = '') {
   const c = veyraSafe();

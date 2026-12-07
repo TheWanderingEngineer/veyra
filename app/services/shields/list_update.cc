@@ -1,6 +1,7 @@
 #include "app/services/shields/list_update.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 
 #include "app/services/shields/filter_lists.h"
@@ -9,7 +10,7 @@ namespace veyra::shields {
 namespace {
 
 std::string Clean(std::string_view value) {
-  std::string out(value.substr(0, 1024));
+  std::string out(value.substr(0, 4096));
   for (char& c : out) {
     if (c == '\t' || c == '\r' || c == '\n') c = ' ';
   }
@@ -77,6 +78,98 @@ FetchDecision EvaluateFetch(int status, std::string_view body,
   return d;
 }
 
+bool IsUserListId(std::string_view id) {
+  return id.substr(0, sizeof(kUserListPrefix) - 1) == kUserListPrefix;
+}
+
+FetchDecision EvaluateUserListFetch(int status, std::string_view body,
+                                    std::string_view network_error) {
+  FetchDecision d;
+  if (!network_error.empty() || status == 0) {
+    d.error = network_error.empty() ? std::string("network error")
+                                    : std::string(network_error.substr(0, 200));
+    return d;
+  }
+  if (status == 304) {
+    d.outcome = FetchOutcome::kNotModified;
+    return d;
+  }
+  if (status != 200) {
+    d.error = "HTTP " + std::to_string(status);
+    return d;
+  }
+  if (body.size() > kMaxUserListBytes) {
+    d.error = "list too large (the limit is 10 MB)";
+    return d;
+  }
+  if (!LooksLikeFilterList(body, 1)) {
+    d.error = "not a filter list";
+    return d;
+  }
+  if (CountRules(body) > kMaxUserListRules) {
+    d.error = "too many rules (the limit is 300,000)";
+    return d;
+  }
+  d.outcome = FetchOutcome::kUpdated;
+  return d;
+}
+
+std::optional<std::string> NormalizeListUrl(std::string_view url, bool allow_http) {
+  while (!url.empty() && (url.front() == ' ' || url.front() == '\t')) url.remove_prefix(1);
+  while (!url.empty() && (url.back() == ' ' || url.back() == '\t' || url.back() == '\r' ||
+                          url.back() == '\n')) {
+    url.remove_suffix(1);
+  }
+  if (url.empty() || url.size() > 2048) return std::nullopt;
+  for (char c : url) {
+    const unsigned char u = static_cast<unsigned char>(c);
+    if (u <= 0x20 || u == 0x7f || c == '\\') return std::nullopt;
+  }
+  std::string lower_scheme;
+  size_t colon = url.find("://");
+  if (colon == std::string_view::npos) return std::nullopt;
+  for (char c : url.substr(0, colon)) {
+    lower_scheme.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+  }
+  if (lower_scheme != "https" && !(allow_http && lower_scheme == "http")) return std::nullopt;
+  std::string_view rest = url.substr(colon + 3);
+  const size_t hash = rest.find('#');
+  if (hash != std::string_view::npos) rest = rest.substr(0, hash);
+  const size_t path = rest.find_first_of("/?");
+  std::string_view authority = rest.substr(0, path);
+  if (authority.empty() || authority.find('@') != std::string_view::npos) return std::nullopt;
+  std::string host;
+  for (char c : authority) host.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+  // Host and optional port: letters, digits, '-', '.', ':' and IPv6 brackets.
+  for (char c : host) {
+    if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '.' || c == ':' ||
+          c == '[' || c == ']')) {
+      return std::nullopt;
+    }
+  }
+  if (host.front() == '.' || host.front() == ':') return std::nullopt;
+  std::string out = lower_scheme + "://" + host;
+  if (path == std::string_view::npos) {
+    out.push_back('/');
+  } else {
+    if (rest[path] == '?') out.push_back('/');
+    out.append(rest.substr(path));
+  }
+  return out;
+}
+
+std::string UserListId(std::string_view normalized_url) {
+  uint64_t h = 1469598103934665603ull;
+  for (unsigned char c : normalized_url) {
+    h ^= c;
+    h *= 1099511628211ull;
+  }
+  static constexpr char kHex[] = "0123456789abcdef";
+  std::string out(kUserListPrefix);
+  for (int i = 15; i >= 0; --i) out.push_back(kHex[(h >> (i * 4)) & 15]);
+  return out;
+}
+
 std::string SerializeUpdateState(const UpdateState& state) {
   std::string out = "# Veyra Shields list state (process-wide)\n";
   auto line = [&](std::string_view key, std::string_view value) {
@@ -96,6 +189,9 @@ std::string SerializeUpdateState(const UpdateState& state) {
     if (!list.last_modified.empty()) line(p + "lastModified", list.last_modified);
     line(p + "updated", std::to_string(list.updated));
     if (!list.error.empty()) line(p + "error", list.error);
+    if (!list.url.empty()) line(p + "url", list.url);
+    if (!list.title.empty()) line(p + "title", list.title);
+    if (list.rules > 0) line(p + "rules", std::to_string(list.rules));
   }
   return out;
 }
@@ -139,6 +235,12 @@ UpdateState ParseUpdateState(std::string_view text) {
         list.updated = ToInt(value);
       } else if (field == "error") {
         list.error = std::string(value);
+      } else if (field == "url") {
+        list.url = std::string(value);
+      } else if (field == "title") {
+        list.title = std::string(value);
+      } else if (field == "rules") {
+        list.rules = ToInt(value);
       }
     }
   }

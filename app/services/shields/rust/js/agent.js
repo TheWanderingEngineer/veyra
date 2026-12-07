@@ -14,10 +14,14 @@
 //   off       {}                           Shields are off here: stop
 //   addHide / removeHide {selector}       picker rules added or undone
 //   perf      {}                           report timing stats (tests)
+//   defuse    {}                           a blocked pop-up came from the last press's overlay
+//   popups    {on: false}                  pop-ups are allowed on this site: no pop-up guard
 // Agent -> browser:
 //   hello     {}                           at start: asks for the frame's cosmetic data
 //   ids       {classes:[...], ids:[...], exceptions:[...]}   new classes/ids seen in the DOM
 //   perf      {...}
+//   click / open / overlay                 pop-up guard reports (SEC-023, see below)
+//   undoPick  {selector}                   Undo on the "Hidden" placeholder (SHLD-007)
 (function veyraShieldsAgent(send) {
   'use strict';
   const W = self;
@@ -550,6 +554,14 @@
           apply(setAdd, hidden, [m.selector]);
           addCss(hideCss(m.selector));
         }
+        if (typeof m.selector === 'string') picker.ghostFor(m.selector);
+        break;
+      case 'defuse':
+        // The browser blocked a pop-up the last press caused, which hit a click-catcher.
+        if (press && press.c.overlay) defuse(press.c.overlay.el);
+        break;
+      case 'popups':
+        popupsOn = m.on !== false;
         break;
       case 'removeHide':
         if (typeof m.selector === 'string' && apply(setHas, hidden, [m.selector])) {
@@ -632,6 +644,463 @@
     })(),
     hidden: () => ArrayFrom(hidden),
   };
+
+  // ---- pop-up guard (SEC-023) ----------------------------------------------------------------
+  // The browser decides every new tab a page asks for (app/features/shields/core/popup_guard.h).
+  // This part tells it what the user really pressed and what the page called:
+  //   click  {seq, kind: link|control|plain|overlay, href, hrefPress, newTab}  on every trusted press,
+  //          click and key activation (same seq for a press and its click)
+  //   open   {url, delegated}  window.open() or a scripted click on a target=_blank link; delegated:
+  //          the call came from a listener on window / document / <html> / <body>
+  //   overlay {}  an invisible click-catcher (link or iframe over much of the page) was defused
+  // and defuses invisible click-catchers: their click never reaches the page, and they stop taking
+  // clicks (pointer-events: none).
+  let popupsOn = true;
+  const elementsFromPoint = D.elementsFromPoint;
+  const getBCR = E.getBoundingClientRect;
+  const anchorHrefGet = getter(W.HTMLAnchorElement.prototype, 'href');
+  const areaHrefGet = getter(W.HTMLAreaElement.prototype, 'href');
+  const tagNameGet = getter(E, 'tagName');
+  const eventGet = getter(W, 'event');
+  const currentTargetGet = getter(W.Event.prototype, 'currentTarget');
+  const typeGet = getter(W.Event.prototype, 'type');
+  const bodyGet = getter(D, 'body');
+  const activeElementGet = getter(D, 'activeElement');
+  const URLCtor = W.URL;
+  const ProxyCtor = W.Proxy;
+  const defineProperty = O.defineProperty;
+  const parseFloatFn = W.parseFloat;
+  const createElement = D.createElement;
+  const appendChild = N.appendChild;
+  const attachShadow = E.attachShadow;
+  const clientWidthGet = getter(E, 'clientWidth');
+  const clientHeightGet = getter(E, 'clientHeight');
+  const top = W === W.top;
+  const noclick = marker + 'p';
+  let noclickCss = false;
+
+  const trusted = (e) => {
+    try {
+      return e.isTrusted === true;
+    } catch (x) {
+      return false;
+    }
+  };
+  const tag = (el) => {
+    try {
+      return apply(tagNameGet, el, []);
+    } catch (e) {
+      return '';
+    }
+  };
+  const parentOf = (el) => {
+    try {
+      return apply(parentElementGet, el, []);
+    } catch (e) {
+      return null;
+    }
+  };
+  const closest = (el, sel) => {
+    try {
+      return apply(elClosest, el, [sel]);
+    } catch (e) {
+      return null;
+    }
+  };
+  const style = (el) => {
+    try {
+      return apply(getComputedStyle, W, [el]);
+    } catch (e) {
+      return null;
+    }
+  };
+  const prop = (st, name) => (st ? apply(getPropertyValue, st, [name]) : '');
+  const hrefOf = (a) => {
+    try {
+      return tag(a) === 'AREA' ? apply(areaHrefGet, a, []) : apply(anchorHrefGet, a, []);
+    } catch (e) {
+      return '';
+    }
+  };
+  const resolve = (u) => {
+    try {
+      return new URLCtor(String(u), loc.href).href;
+    } catch (e) {
+      return '';
+    }
+  };
+  const siteOf = (u) => {
+    try {
+      const h = new URLCtor(u).hostname.split('.');
+      return h.slice(-2).join('.');
+    } catch (e) {
+      return '';
+    }
+  };
+  const view = () => {
+    const de = apply(documentElementGet, doc, []);
+    return {
+      w: (de && apply(clientWidthGet, de, [])) || W.innerWidth || 0,
+      h: (de && apply(clientHeightGet, de, [])) || W.innerHeight || 0,
+    };
+  };
+  const coverage = (el) => {
+    let r;
+    try {
+      r = apply(getBCR, el, []);
+    } catch (e) {
+      return 0;
+    }
+    const v = view();
+    if (!v.w || !v.h) return 0;
+    const w = Math.max(0, Math.min(r.right, v.w) - Math.max(r.left, 0));
+    const h = Math.max(0, Math.min(r.bottom, v.h) - Math.max(r.top, 0));
+    return (w * h) / (v.w * v.h);
+  };
+  const opacity = (el) => {
+    let o = 1;
+    for (let n = el, i = 0; n && i < 40; n = parentOf(n), i++) {
+      const v = parseFloatFn(prop(style(n), 'opacity'));
+      if (v >= 0) o *= v;
+      if (o < 0.1) break;
+    }
+    return o;
+  };
+  // Nothing to see: no background, no text, no media.
+  const looksEmpty = (el) => {
+    const st = style(el);
+    if (!st) return false;
+    const bg = prop(st, 'background-color');
+    if (!(bg === 'transparent' || test(/rgba\([^)]*,\s*0\)$/, bg))) return false;
+    if (prop(st, 'background-image') !== 'none') return false;
+    if (prop(st, 'border-top-style') !== 'none' && parseFloatFn(prop(st, 'border-top-width')) > 0) return false;
+    let text = '';
+    try {
+      text = apply(textContentGet, el, []) || '';
+    } catch (e) {}
+    if (apply(strTrim, text, []) !== '') return false;
+    try {
+      if (apply(elQsa, el, ['img,video,canvas,svg,picture,iframe,object,embed']).length) return false;
+    } catch (e) {}
+    return true;
+  };
+  // An invisible click-catcher at |el| (or up to 3 ancestors): {el, swallow}. swallow: an invisible
+  // iframe or a link to another site over at least 30% of the page (never a real control); the
+  // rest (an invisible fixed layer over 60%: also menu backdrops) only marks the click for the
+  // browser, which blocks a pop-up it causes and then asks to defuse it.
+  const overlayAt = (el) => {
+    for (let n = el, i = 0; n && i < 4; n = parentOf(n), i++) {
+      const t = tag(n);
+      if (t === 'HTML' || t === 'BODY') break;
+      const cov = coverage(n);
+      if (cov < 0.3) continue;
+      const st = style(n);
+      const pos = prop(st, 'position');
+      if (pos !== 'fixed' && pos !== 'absolute') continue;
+      const faint = opacity(n) < 0.1;
+      if (t === 'IFRAME') {
+        if (faint) return { el: n, swallow: true };
+        continue;
+      }
+      if (!faint && !looksEmpty(n)) continue;
+      const link = t === 'A' || t === 'AREA' ? n : closest(n, 'a[href]');
+      if (link) {
+        const href = hrefOf(link);
+        if (href && siteOf(href) !== siteOf(loc.href)) return { el: n, swallow: true };
+      }
+      if (pos === 'fixed' && cov >= 0.6) return { el: n, swallow: false };
+    }
+    return null;
+  };
+  const defuse = (el) => {
+    if (!el) return;
+    if (!noclickCss) {
+      noclickCss = true;
+      addCss('[' + noclick + ']{pointer-events:none!important}');
+    }
+    try {
+      apply(setAttribute, el, [noclick, '']);
+    } catch (e) {}
+  };
+  const CONTROL = 'button,input:not([type=hidden]),select,textarea,summary,label,option,video[controls],' +
+    'audio[controls],[role=button],[role=link],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],' +
+    '[role=tab],[role=checkbox],[role=switch],[role=option],[role=radio],[role=combobox],[onclick],' +
+    '[contenteditable]:not([contenteditable=false])';
+  const isControl = (el) => {
+    if (closest(el, CONTROL)) return true;
+    for (let n = el, i = 0; n && i < 4; n = parentOf(n), i++) {
+      if (prop(style(n), 'cursor') === 'pointer') return true;
+    }
+    return false;
+  };
+  const newTabLink = (a, e) => {
+    const target = apply(getAttribute, a, ['target']) || '';
+    if (target && !test(/^_(self|top|parent)$/i, target)) return true;
+    return !!(e && (e.ctrlKey || e.metaKey || e.shiftKey || e.button === 1));
+  };
+  // What a press at |el| hit.
+  const classify = (el, e) => {
+    const o = overlayAt(el);
+    if (o) return { kind: 'overlay', overlay: o };
+    const a = closest(el, 'a[href],area[href]');
+    if (a) return { kind: 'link', href: hrefOf(a), newTab: newTabLink(a, e) };
+    return { kind: isControl(el) ? 'control' : 'plain' };
+  };
+
+  let seq = 0;
+  let press = null;  // {seq, time, c, swallow}
+  const report = (c, s, hrefPress) => {
+    post({ t: 'click', seq: s, kind: c.kind, href: c.href || '', hrefPress: hrefPress || '', newTab: !!c.newTab });
+  };
+  const swallow = (e) => {
+    apply(stopImmediatePropagation, e, []);
+    if (e.cancelable) apply(preventDefault, e, []);
+  };
+  const onPress = (e) => {
+    if (!popupsOn || off || gate || !trusted(e)) return;
+    const path = apply(composedPath, e, []);
+    const el = path && path[0];
+    if (!el || apply(nodeTypeGet, el, []) !== 1) return;
+    if (press && press.time > now() - 50 && e.type !== 'pointerdown') {
+      if (press.swallow) swallow(e);  // mousedown after pointerdown: same press.
+      return;
+    }
+    const c = classify(el, e);
+    press = { seq: ++seq, time: now(), c, swallow: !!(c.overlay && c.overlay.swallow) };
+    report(c, press.seq, c.href);
+    if (press.swallow) {
+      swallow(e);
+      defuse(c.overlay.el);
+      post({ t: 'overlay' });
+    }
+  };
+  const onClick = (e) => {
+    if (!popupsOn || off || gate || !trusted(e)) return;
+    const path = apply(composedPath, e, []);
+    const el = path && path[0];
+    const samePress = press && e.detail !== 0 && now() - press.time < 3000;
+    if (samePress && press.swallow) {
+      swallow(e);
+      return;
+    }
+    if (!el || apply(nodeTypeGet, el, []) !== 1) return;
+    const c = samePress && press.c.kind === 'overlay' ? press.c : classify(el, e);
+    const s = samePress ? press.seq : ++seq;
+    report(c, s, samePress ? press.c.href : c.href);
+    if (!samePress) press = { seq: s, time: now(), c, swallow: false };
+  };
+  let lastKey = -1e9;
+  const onKey = (e) => {
+    if (!popupsOn || off || gate || !trusted(e) || e.repeat) return;
+    const k = e.key;
+    let el = null;
+    try {
+      el = apply(activeElementGet, doc, []);
+    } catch (x) {}
+    const editable = el && (closest(el, 'input,textarea,select,[contenteditable]:not([contenteditable=false])') !== null);
+    if (k !== 'Enter' && k !== ' ' && (editable || now() - lastKey < 300)) return;
+    lastKey = now();
+    const c = el && apply(nodeTypeGet, el, []) === 1 && (k === 'Enter' || k === ' ') ? classify(el, e) : { kind: 'plain' };
+    if (c.kind === 'overlay') c.kind = 'plain';
+    press = { seq: ++seq, time: now(), c, swallow: false };
+    report(c, press.seq, c.href);
+  };
+  apply(addEventListener, W, ['pointerdown', onPress, true]);
+  apply(addEventListener, W, ['mousedown', onPress, true]);
+  apply(addEventListener, W, ['click', onClick, true]);
+  apply(addEventListener, W, ['auxclick', onClick, true]);
+  apply(addEventListener, W, ['keydown', onKey, true]);
+
+  // window.open and scripted clicks on new-tab links: where did the call come from?
+  const delegatedNow = () => {
+    let ev = null;
+    try {
+      ev = eventGet ? apply(eventGet, W, []) : null;
+    } catch (e) {}
+    if (!ev || !trusted(ev)) return false;
+    let ct = null;
+    try {
+      ct = apply(currentTargetGet, ev, []);
+    } catch (e) {}
+    return ct === W || ct === doc || ct === apply(documentElementGet, doc, []) || ct === apply(bodyGet, doc, []);
+  };
+  const hook = (owner, name, before) => {
+    const orig = owner[name];
+    if (typeof orig !== 'function') return;
+    const d = gopd(owner, name);
+    try {
+      apply(defineProperty, O, [owner, name, {
+        value: new ProxyCtor(orig, {
+          apply(target, thisArg, args) {
+            if (popupsOn && !off) {
+              try {
+                before(thisArg, args);
+              } catch (e) {}
+            }
+            return apply(target, thisArg, args);
+          },
+        }),
+        writable: d ? d.writable : true,
+        enumerable: d ? d.enumerable : false,
+        configurable: d ? d.configurable : true,
+      }]);
+    } catch (e) {}
+  };
+  hook(W, 'open', (thisArg, args) => {
+    post({ t: 'open', url: resolve(args.length && args[0] !== undefined ? args[0] : ''), delegated: delegatedNow() });
+  });
+  const anchorOpen = (el) => {
+    if (tag(el) !== 'A') return;
+    const target = apply(getAttribute, el, ['target']) || '';
+    if (!target || test(/^_(self|top|parent)$/i, target)) return;
+    post({ t: 'open', url: hrefOf(el), delegated: delegatedNow() });
+  };
+  hook(W.HTMLElement.prototype, 'click', (thisArg) => anchorOpen(thisArg));
+  hook(W.EventTarget.prototype, 'dispatchEvent', (thisArg, args) => {
+    const ev = args[0];
+    if (ev && apply(typeGet, ev, []) === 'click') anchorOpen(thisArg);
+  });
+
+  // Invisible iframes and links over the page, before anyone clicks them (top frame, after load and
+  // after page changes, at most once a second).
+  let lastScan = -1e9;
+  let scanTimer = 0;
+  const scan = () => {
+    scanTimer = 0;
+    if (!popupsOn || off || !top) return;
+    lastScan = now();
+    const v = view();
+    if (!v.w || !v.h) return;
+    for (const [fx, fy] of [[0.5, 0.5], [0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]]) {
+      let list;
+      try {
+        list = apply(elementsFromPoint, doc, [v.w * fx, v.h * fy]);
+      } catch (e) {
+        return;
+      }
+      const el = list && list[0];
+      if (!el) continue;
+      const o = overlayAt(el);
+      if (o && o.swallow && !apply(hasAttribute, o.el, [noclick])) {
+        defuse(o.el);
+        post({ t: 'overlay' });
+      }
+    }
+  };
+  const scheduleScan = () => {
+    if (scanTimer || !top || !popupsOn || off) return;
+    const wait = lastScan + 1000 - now();
+    scanTimer = apply(setTimeout, W, [scan, wait > 0 ? wait : 0]);
+  };
+  apply(addEventListener, W, ['load', scheduleScan]);
+  const scanObserver = new MO(() => scheduleScan());
+  try {
+    apply(moObserve, scanObserver, [doc, { childList: true, subtree: true }]);
+  } catch (e) {}
+
+  // ---- hidden by the picker: a placeholder where it was, with Undo (SHLD-007) ---------------
+  let pendingGhost = null;  // {selector, rects, time} from picker.js, shown once the browser hid it
+  const unhide = (selector) => {
+    if (!apply(setHas, hidden, [selector])) return;
+    hidden.delete(selector);
+    sheetText = sheetText.split(hideCss(selector) + '\n').join('').split(hideCss(selector)).join('');
+    rebuildSheet();
+  };
+  const showGhost = (selector, rects) => {
+    const de = apply(documentElementGet, doc, []);
+    if (!de || !rects.length) return;
+    const host = apply(createElement, doc, ['veyra-hidden']);
+    apply(setAttribute, host, ['style', 'all:initial!important;position:absolute!important;left:0!important;' +
+      'top:0!important;width:0!important;height:0!important;overflow:visible!important;' +
+      'z-index:2147483647!important;pointer-events:none!important;display:block!important;']);
+    const root = apply(attachShadow, host, [{ mode: 'closed' }]);
+    const rtl = prop(style(de), 'direction') === 'rtl';
+    const n = (x) => (Number.isFinite(x) ? Math.round(x) : 0);
+    let boxes = '';
+    for (const r of rects.slice(0, 20)) {
+      boxes += `<div class="g" style="left:${n(r.x)}px;top:${n(r.y)}px;width:${n(r.w)}px;height:${n(r.h)}px"></div>`;
+    }
+    const first = rects[0];
+    const chipTop = Math.max(n(first.y) - 38, n(W.scrollY) + 8);
+    const chipLeft = rtl ? n(first.x) : n(first.x + first.w);
+    root.innerHTML = `<style>
+:host { all: initial; }
+.wrap { position: absolute; inset: 0 auto auto 0; opacity: 0; transition: opacity .18s ease-out; }
+.wrap.in { opacity: 1; }
+.wrap.out { opacity: 0; transition-duration: .35s; }
+.g { position: absolute; box-sizing: border-box; border: 1.5px dashed rgba(61,123,253,.8); border-radius: 6px;
+  background: repeating-linear-gradient(135deg, rgba(61,123,253,.12) 0 6px, rgba(61,123,253,.03) 6px 12px); }
+.chip { position: absolute; display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 12px;
+  border-radius: 999px; background: #1c1d21; color: #f4f5f7; pointer-events: auto; white-space: nowrap;
+  font: 500 12.5px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif; box-shadow: 0 6px 20px rgba(0,0,0,.22);
+  transform: translateX(${rtl ? '0' : '-100%'}); }
+.dot { opacity: .5; }
+button { font: inherit; font-weight: 600; color: #fff; background: rgba(255,255,255,.14); border: 0;
+  border-radius: 999px; padding: 5px 11px; cursor: pointer; }
+button:hover { background: rgba(255,255,255,.24); }
+button:focus-visible { outline: 2px solid #7aa5ff; outline-offset: 1px; }
+@media (prefers-color-scheme: dark) {
+  .chip { background: #f4f5f7; color: #1c1d21; box-shadow: 0 6px 20px rgba(0,0,0,.5); }
+  button { color: #1c1d21; background: rgba(0,0,0,.08); }
+  button:hover { background: rgba(0,0,0,.14); }
+  button:focus-visible { outline-color: #3d7bfd; }
+}
+@media (prefers-reduced-motion: reduce) { .wrap, .wrap.out { transition: none; } }
+</style><div class="wrap">${boxes}<div class="chip" role="status" style="left:${chipLeft}px;top:${chipTop}px">` +
+      '<span>Hidden</span><span class="dot" aria-hidden="true">&middot;</span>' +
+      '<button type="button" aria-label="Undo: show the hidden element again">Undo</button></div></div>';
+    const wrap = root.querySelector('.wrap');
+    const button = root.querySelector('button');
+    let timer = 0;
+    let gone = false;
+    const remove = () => {
+      if (gone) return;
+      gone = true;
+      wrap.classList.add('out');
+      apply(setTimeout, W, [() => {
+        try {
+          host.remove();
+        } catch (e) {}
+      }, 400]);
+    };
+    const arm = (ms) => {
+      clearTimeout(timer);
+      timer = apply(setTimeout, W, [remove, ms]);
+    };
+    button.addEventListener('click', (e) => {
+      e.stopPropagation();
+      unhide(selector);
+      post({ t: 'undoPick', selector });
+      remove();
+    });
+    root.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        remove();
+      }
+    });
+    const chip = root.querySelector('.chip');
+    chip.addEventListener('mouseenter', () => clearTimeout(timer));
+    chip.addEventListener('mouseleave', () => arm(2000));
+    chip.addEventListener('focusin', () => clearTimeout(timer));
+    chip.addEventListener('focusout', () => arm(2000));
+    apply(appendChild, de, [host]);
+    W.requestAnimationFrame(() => wrap.classList.add('in'));
+    try {
+      button.focus({ preventScroll: true });
+    } catch (e) {}
+    arm(4500);
+  };
+  picker.ghost = (selector, rects) => {
+    pendingGhost = { selector, rects, time: now() };
+  };
+  picker.ghostFor = (selector) => {
+    if (!pendingGhost || pendingGhost.selector !== selector || now() - pendingGhost.time > 5000) return;
+    const g = pendingGhost;
+    pendingGhost = null;
+    showGhost(g.selector, g.rects);
+  };
+  picker.unhide = unhide;
 
   startObserving();
   post({ t: 'hello' });

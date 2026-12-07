@@ -17,6 +17,18 @@ export interface FilterList {
   error: string;
 }
 
+/** A filter list the user added by address (SHLD-002). */
+export interface UserList {
+  id: string;
+  url: string;
+  title: string;
+  enabled: boolean;
+  updated: number;
+  rules: number;
+  status: 'ok' | 'updating' | 'error';
+  error: string;
+}
+
 export interface ShieldsSettings {
   level: Level;
   stripTrackingParams: boolean;
@@ -28,6 +40,10 @@ export interface ShieldsSettings {
   allowlist: string[];
   blocklist: string[];
   siteLevels: { host: string; level: 'standard' | 'aggressive' }[];
+  userLists: UserList[];
+  maxUserLists: number;
+  /** SEC-023: sites where pages may open pop-ups. */
+  popupAllow: string[];
 }
 
 export type Toggle = 'stripTrackingParams' | 'gpc' | 'autoUpdate';
@@ -56,6 +72,22 @@ function parseList(v: unknown): FilterList | null {
   };
 }
 
+function parseUserList(v: unknown): UserList | null {
+  if (!isObj(v) || typeof v.id !== 'string' || !/^user-[0-9a-f]{16}$/.test(v.id)) return null;
+  const url = str(v.url, 2048);
+  if (!/^https?:\/\//.test(url)) return null;
+  return {
+    id: v.id,
+    url,
+    title: str(v.title, 120),
+    enabled: v.enabled !== false,
+    updated: time(v.updated),
+    rules: typeof v.rules === 'number' && v.rules > 0 ? Math.floor(v.rules) : 0,
+    status: v.status === 'updating' || v.status === 'error' ? v.status : 'ok',
+    error: str(v.error, 500),
+  };
+}
+
 export function parseSettings(v: unknown): ShieldsSettings {
   if (!isObj(v) || !Array.isArray(v.lists)) throw new Error('malformed shields settings');
   const lists: FilterList[] = [];
@@ -78,6 +110,11 @@ export function parseSettings(v: unknown): ShieldsSettings {
     allowlist: hosts(v.allowlist),
     blocklist: hosts(v.blocklist),
     siteLevels,
+    userLists: (Array.isArray(v.userLists) ? v.userLists.slice(0, 50) : [])
+      .map(parseUserList)
+      .filter((l, i, all): l is UserList => l !== null && all.findIndex((x) => x?.id === l.id) === i),
+    maxUserLists: typeof v.maxUserLists === 'number' && v.maxUserLists > 0 ? Math.floor(v.maxUserLists) : 20,
+    popupAllow: hosts(v.popupAllow),
   };
 }
 
@@ -162,6 +199,15 @@ export const shields = {
   },
   /** Site settings by host: `enabled: true` removes it from the allowlist, `level: 'default'` its own level. */
   setSite: (host: string, change: { enabled?: boolean; level?: 'default' }) => settings('shields.setSite', { host, ...change }),
+  /** SHLD-002: adds a list by its address; the browser downloads it right away (progress: shields.settingsChanged). */
+  async addList(url: string) {
+    const reply = await api.call('shields.addList', { url });
+    return { settings: parseSettings(reply), added: isObj(reply) ? str(reply.added, 64) : '' };
+  },
+  removeList: (id: string) => settings('shields.removeList', { id }),
+  refreshList: (id: string) => settings('shields.refreshList', { id }),
+  /** SEC-023: pop-ups on a site allowed (or blocked again). */
+  setPopups: (host: string, allow: boolean) => settings('shields.setPopups', { host, allow }),
   async exportText(): Promise<string> {
     const reply = await api.call('shields.export');
     if (!isObj(reply) || typeof reply.text !== 'string') throw new Error('malformed shields.export reply');

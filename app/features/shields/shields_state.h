@@ -39,6 +39,14 @@ struct ShieldsPolicy {
   std::shared_ptr<const shields::Engine> custom_allow;
   // Their +js lines (run in the renderer, untrusted scriptlets only).
   std::string custom_scriptlets;
+  // Their $popup rules as document rules (pop-up guard; null if none).
+  std::shared_ptr<const shields::Engine> custom_popup;
+  // Sites where the pop-up guard is off (pref shields.popupAllow, SEC-023).
+  std::shared_ptr<const std::set<std::string, std::less<>>> popup_allow;
+
+  bool PopupsAllowed(std::string_view site_key) const {
+    return popup_allow && !site_key.empty() && shields::HostMatches(*popup_allow, site_key);
+  }
 
   const shields::SiteSettings& Sites(bool is_private) const {
     return is_private && private_overlay ? *private_overlay : *normal;
@@ -71,6 +79,17 @@ class ShieldsState {
   void Increment(int browser_id);
 
   int Count(int browser_id) const;
+
+  // ---- pop-up guard (SEC-023; UI writes, IO reads) ----
+  // A pop-up blocked in this tab: counts in Count() too.
+  void IncrementPopups(int browser_id);
+  int Popups(int browser_id) const;
+  // Tab-unders (popup_guard.h IsTabUnder): navigations of the tab's page to
+  // another site are suspicious until |until| (steady ms); |clicked_href| is
+  // the link the user last clicked there.
+  void ArmTabUnderGuard(int browser_id, int64_t until);
+  void SetClickedHref(int browser_id, std::string href);
+  void TabUnderGuard(int browser_id, int64_t* until, std::string* clicked_href) const;
   // Browser ids whose counter changed since the last call (UI flush).
   std::vector<int> TakeDirty();
   // Called once when the first change after a TakeDirty() happens (any thread).
@@ -85,6 +104,9 @@ class ShieldsState {
   struct Tab {
     int tab_id = 0;
     int count = 0;
+    int popups = 0;
+    int64_t tabunder_until = 0;
+    std::string clicked_href;
     int8_t is_private = -1;  // -1 unknown
     std::string nav_url;
   };

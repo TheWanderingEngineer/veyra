@@ -36,6 +36,18 @@
 // built-ins captured before page scripts run; it exposes nothing to the page
 // and only sends JSON messages the browser checks field by field.
 //
+// Pop-up guard (SEC-023, core/popup_guard.h): BlockPopup decides every new
+// tab a page asks for, with the content agent's click and window.open
+// reports; tab-unders are cancelled by the request handler. Blocked pop-ups
+// count in the tab's Shields counter (TabShields.popups); "Allow on this
+// site" stores the site in the pref shields.popupAllow (synced).
+//
+// User-added filter lists (SHLD-002): shields.addList / removeList /
+// refreshList; the lists are process-wide like the built-in ones
+// (ShieldsService), mirrored into the pref shields.userLists (JSON
+// [{url, enabled}], synced): a change of that pref coming from sync adds,
+// removes or switches lists.
+//
 // --veyra-shields-test: offline end-to-end check in a real tab (custom
 // blocklist, engine rule, redirect resource, first-party policy, cosmetic
 // rule, GPC header and JS, parameter stripping); logs "SHIELDSTEST RESULT
@@ -51,6 +63,7 @@
 #include <string_view>
 
 #include "app/features/feature.h"
+#include "app/features/shields/core/popup_guard.h"
 #include "app/features/shields/core/site_policy.h"
 #include "app/features/shields/request_handler.h"
 #include "app/features/shields/shields_state.h"
@@ -83,6 +96,8 @@ class ShieldsFeature : public Feature {
   void HandleCommand(const BridgeRequest& request, BridgeCallback callback) override;
 
   CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler() override;
+  bool BlockPopup(const TabInfo& opener, CefRefPtr<CefFrame> frame, const std::string& url,
+                  bool user_gesture, std::string* open_instead) override;
 
  private:
   // ---- v2: renderer data, content agent, picker, custom rules ----
@@ -106,6 +121,31 @@ class ShieldsFeature : public Feature {
   CefRefPtr<CefDictionaryValue> RulesDict() const;
   void SetCustomRules(const BridgeRequest& request, BridgeCallback callback);
   void RemovePickerRule(const BridgeRequest& request, BridgeCallback callback);
+  // Removes one picker rule and shows the element again in open tabs.
+  bool RemovePickerRuleText(const std::string& rule);
+
+  // ---- pop-up guard (SEC-023) ----
+  void OnAgentClick(const TabInfo& info, CefRefPtr<CefFrame> frame, CefRefPtr<CefDictionaryValue> m);
+  void OnAgentOpen(const TabInfo& info, CefRefPtr<CefFrame> frame, CefRefPtr<CefDictionaryValue> m);
+  void OnUndoPick(const TabInfo& info, CefRefPtr<CefFrame> frame, CefRefPtr<CefDictionaryValue> m);
+  void SetPopups(const BridgeRequest& request, BridgeCallback callback);
+  struct PopupLogEntry {
+    int tab_id = 0;
+    std::string url;
+    std::string reason;
+    bool blocked = false;
+  };
+  std::map<int, shields::PopupGuard> popup_guards_;  // By browser id.
+  std::vector<PopupLogEntry> popup_log_;             // The last 50 decisions (tests).
+  std::map<int, std::pair<std::string, int64_t>> recent_picks_;  // browser -> (rule, time)
+
+  // ---- user-added lists (SHLD-002) ----
+  void AddList(const BridgeRequest& request, BridgeCallback callback);
+  std::string UserListsJson() const;
+  void MirrorUserListsToPref();
+  void ApplyUserListsPref();
+  std::string user_lists_written_;  // The pref value this instance wrote last.
+  bool allow_http_lists_ = false;   // Test builds: --veyra-test-shields-http-lists.
 
   std::map<int, CefRefPtr<CefBrowser>> browsers_;  // Tabs whose frames talked to us.
   std::map<int, PickerSession> pickers_;           // By browser id.
@@ -113,6 +153,7 @@ class ShieldsFeature : public Feature {
   double policy_gen_ = 1;
   std::shared_ptr<const shields::Engine> custom_engine_;
   std::shared_ptr<const shields::Engine> custom_allow_engine_;
+  std::shared_ptr<const shields::Engine> custom_popup_engine_;
   std::string custom_scriptlets_;
   std::string last_perf_;  // Test runs: the agent's last timing report.
 
