@@ -40,7 +40,7 @@ profile=`$(mktemp -d /tmp/veyra-clipx.XXXXXX)
 open -n '$MacApp' --args "--veyra-user-data-dir=`$profile" --use-mock-keychain --veyra-test-file-keystore \
   --veyra-test-remote-debugging-port=$MacPort --disable-backgrounding-occluded-windows --veyra-start-url=veyra://settings/
 eval "`$(/opt/homebrew/bin/brew shellenv)"
-nohup node -e 'require("http").createServer((q,s)=>{s.writeHead(200,{"content-type":"text/html"});s.end("<!doctype html><title>clip</title><canvas id=c width=320 height=200></canvas><script>const g=document.getElementById(\"c\").getContext(\"2d\");for(let i=0;i<20;i++){g.fillStyle=\"hsl(\"+i*18+\" 70% 55%)\";g.fillRect(i*16,0,16,200)}</script>")}).listen($MacPagePort,"127.0.0.1")' >/dev/null 2>&1 &
+nohup node -e 'require("http").createServer((q,s)=>{s.writeHead(200,{"content-type":"text/html"});s.end("<!doctype html><title>clip</title><canvas id=c width=240 height=160></canvas><script>const g=document.getElementById(\"c\").getContext(\"2d\");for(let i=0;i<20;i++){g.fillStyle=\"hsl(\"+i*18+\" 60% 45%)\";g.fillRect(i*12,0,12,160)}</script>")}).listen($MacPagePort,"127.0.0.1")' >/dev/null 2>&1 &
 echo "`$profile `$!"
 "@
 $root = New-VeyraTempDir -Prefix 'clipx'

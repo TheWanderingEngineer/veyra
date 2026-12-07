@@ -208,7 +208,7 @@ const ml = await webTab(M, macUrl);
 await macActivate();
 r = await timed(M, P, () => copyImage(ml), 30000);
 check(r.ms >= 0, 'Mac → PC: an image', r.why);
-check(pcImage() === '320x200', 'the PC\'s clipboard holds the 320 x 200 image', pcImage());
+check(pcImage() === '240x160', 'the PC\'s clipboard holds the Mac\'s 240 x 160 image', pcImage());
 console.log(`LATENCY image Mac->PC ms: ${r.ms}`);
 
 // ---------------------------------------------------------------------------------------------------- clean up
