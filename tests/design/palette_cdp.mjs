@@ -176,11 +176,17 @@ for (const c of CASES) {
       });
       check(!!live, `${c.name}, ${theme}, ${f}: the sidebar follows`, live ? live.accent : (await sb.js(PROBE)).accent);
       const first = await firstFrame();
-      check(
-        !!first && first.accent === want && first.theme === theme && first.finish === f,
-        `${c.name}, ${theme}, ${f}: a page's first frame is already in the palette`,
-        first ? `${first.accent}, want ${want}` : 'no frame',
-      );
+      // macOS (Alloy tabs): prefers-color-scheme is the system's, not Veyra's theme (SetChromeColorScheme does not
+      // reach them), so a page's first frame can be in the other scheme until theme.ts sets data-theme: either face
+      // of the palette is right there, and the settled page must have the theme's.
+      const faces = spec ? [attrs.pal, attrs.pad].map(rgb) : [DEFAULT.light, DEFAULT.dark];
+      const firstOk = !!first && first.finish === f && (mac && first.theme !== theme ? faces.includes(first.accent) : first.accent === want && first.theme === theme);
+      check(firstOk, `${c.name}, ${theme}, ${f}: a page's first frame is already in the palette`,
+        first ? `${first.accent}, want ${want} (scheme ${first.theme})` : 'no frame');
+      if (mac && first && first.theme !== theme) {
+        const settled = await until(async () => (await page.js(PROBE)).accent === want, 3000);
+        check(settled, `${c.name}, ${theme}, ${f}: macOS: the page settles in the theme's face (its first frame had the system's ${first.theme} scheme)`);
+      }
       const gradient = !!spec && attrs.pgx === 1;
       if (first) check(/gradient/.test(first.image) === gradient, `${c.name}, ${theme}, ${f}: accent fills ${gradient ? 'take' : 'do not take'} the gradient`, first.image.slice(0, 60));
     }

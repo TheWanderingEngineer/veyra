@@ -514,7 +514,14 @@ void VeyraWindow::SetSidebarPopupOpen(bool open) {
   const int seq = ++popup_seq_;
   if (sidebar_popup_open_) {
     if ((sidebar_collapsed_ || focus_mode_) && !sidebar_peek_) {
+#if defined(OS_MAC)
+      // macOS: a page view reaching left of the tab container renders only its visible part's width (the
+      // renderer got the narrower area's width while its view kept the rail's), so the page moves beside the
+      // panel there too (layout_e2e_mac.sh).
+      SetSidebarPeek(true, /*over_page=*/false);
+#else
       SetSidebarPeek(true, /*over_page=*/true);
+#endif
       popup_peek_ = sidebar_peek_;
     }
   } else if (popup_peek_) {

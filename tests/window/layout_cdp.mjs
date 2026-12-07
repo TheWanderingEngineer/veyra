@@ -270,12 +270,21 @@ if (ids.length >= 2) {
 
 // ---------------------------------------------------------------- page full screen and back
 const railBefore = await call('sidebar.layoutTest');
-await page.js(`document.documentElement.requestFullscreen().then(() => true, (e) => String(e))`, true);
-const fsOk = await until(async () => {
-  const l = await call('sidebar.layoutTest');
-  return l.page[2] >= l.clientDip[0] * l.scale - 2 && (await page.js('!!document.fullscreenElement'));
-}, 6000);
-check(fsOk, 'page full screen: the page covers the window');
+const fsRequest = await page.js(`document.documentElement.requestFullscreen().then(() => true, (e) => String(e))`, true);
+if (fsRequest !== true && mac) {
+  // macOS Alloy tabs refuse a DevTools-made request ("not granted"); a real click is OS input, which tests never send.
+  info(`page full screen not checked on macOS: requestFullscreen ${fsRequest}`);
+} else {
+  if (fsRequest !== true) info(`requestFullscreen: ${fsRequest}`);
+  let fsState = '';
+  const fsOk = await until(async () => {
+    const l = await call('sidebar.layoutTest');
+    const el = await page.js('!!document.fullscreenElement');
+    fsState = `page ${l.page}, client ${l.clientDip} x ${l.scale}, window ${l.windowDip}, fullscreenElement ${el}`;
+    return l.page[2] >= l.clientDip[0] * l.scale - 2 && el;
+  }, 8000);
+  check(fsOk, 'page full screen: the page covers the window', fsState);
+}
 shot('layout-06-fullscreen');
 await page.js(`document.exitFullscreen().then(() => true, (e) => String(e))`, true);
 const back = await expectLayout('full screen left: the page is back next to the rail', { peek: false, collapsed: true });
@@ -295,9 +304,14 @@ await expectLayout('SPA back: the page keeps the area', { peek: false });
 // ---------------------------------------------------------------- a menu opened from the rail covers the page
 const beforeMenu = await call('sidebar.layoutTest');
 await call('sidebar.popup', { open: true });
-const over = await expectLayout('a rail menu opens the panel over the page (the page keeps its place and size)', { overPage: true, peek: true });
-check(right(over.page) === right(beforeMenu.page) && over.page[2] === beforeMenu.page[2], 'the page under a rail menu: same size',
-  `${beforeMenu.page} -> ${over.page}`);
+if (mac) {
+  // macOS: the page moves beside the panel (a page view reaching under the panel renders only its visible width).
+  await expectLayout('a rail menu opens the panel; the page moves beside it (macOS)', { peek: true });
+} else {
+  const over = await expectLayout('a rail menu opens the panel over the page (the page keeps its place and size)', { overPage: true, peek: true });
+  check(right(over.page) === right(beforeMenu.page) && over.page[2] === beforeMenu.page[2], 'the page under a rail menu: same size',
+    `${beforeMenu.page} -> ${over.page}`);
+}
 shot('layout-07-rail-menu');
 await call('sidebar.popup', { open: false });
 const afterMenu = await expectLayout('the menu closed: the rail and the page exactly as before', { peek: false });

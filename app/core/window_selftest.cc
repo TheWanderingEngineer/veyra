@@ -536,8 +536,9 @@ void VeyraWindow::RunWindowTestStep(int step) {
         t.tab_size_before_peek = platform::TabWindowSize(h);
         frame_cmd("sidebar.peek", bool_args("open", true));
         const CefSize peek_size = platform::TabWindowSize(h);
-        Check("panel-peek", ui_width() == 320 && TabOverlayPx() > 0 &&
-                                peek_size.width == t.tab_size_before_peek.width &&
+        // 0.2.9: a peek moves the page beside the panel (narrower, same height); only rail menus cover it.
+        Check("panel-peek", ui_width() == 320 && TabOverlayPx() == 0 &&
+                                peek_size.width < t.tab_size_before_peek.width &&
                                 peek_size.height == t.tab_size_before_peek.height,
               "width=" + std::to_string(ui_width()) + " overlay=" + std::to_string(TabOverlayPx()) +
                   " page=" + std::to_string(peek_size.width) + " before=" +
@@ -548,8 +549,13 @@ void VeyraWindow::RunWindowTestStep(int step) {
         // close asked for meanwhile (the pointer left) waits for the menu; the
         // rail comes back shortly after the menu closes.
         frame_cmd("sidebar.popup", bool_args("open", true));
-        Check("rail-menu-peeks", sidebar_peek_ && popup_peek_ && ui_width() == 320,
-              "width=" + std::to_string(ui_width()));
+#if defined(OS_MAC)
+        const bool menu_layout_ok = TabOverlayPx() == 0;  // macOS: beside the panel (SetSidebarPopupOpen).
+#else
+        const bool menu_layout_ok = TabOverlayPx() > 0;
+#endif
+        Check("rail-menu-peeks", sidebar_peek_ && popup_peek_ && ui_width() == 320 && menu_layout_ok,
+              "width=" + std::to_string(ui_width()) + " overlay=" + std::to_string(TabOverlayPx()));
         frame_cmd("sidebar.peek", bool_args("open", false));
         Check("rail-menu-keeps-peek", sidebar_peek_ && ui_width() == 320);
         frame_cmd("sidebar.popup", bool_args("open", false));
