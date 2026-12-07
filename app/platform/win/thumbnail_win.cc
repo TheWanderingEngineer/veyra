@@ -99,6 +99,13 @@ bool CaptureWindowRegion(CefWindowHandle window, const CefRect& region_px, Captu
   return printed != FALSE;
 }
 
+void CaptureWindowRegionAsync(CefWindowHandle window, const CefRect& region_px, int, int,
+                              CaptureDone done) {
+  auto pixels = std::make_shared<CapturedPixels>();
+  if (!CaptureWindowRegion(window, region_px, pixels.get())) pixels.reset();
+  done(std::move(pixels));
+}
+
 std::string EncodeThumbnailJpeg(const CapturedPixels& pixels, int max_width, int max_height,
                                 int quality) {
   const int w = pixels.width;

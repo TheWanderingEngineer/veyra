@@ -461,7 +461,23 @@ void VeyraApp::OnBrowserCreated(CefRefPtr<CefBrowser> browser,
 
 void VeyraApp::OnBrowserDestroyed(CefRefPtr<CefBrowser> browser) {
   popup_tabs_.erase(browser->GetIdentifier());
+  edit_focus_.erase(browser->GetIdentifier());
   ShieldsBrowserDestroyed(browser);
+}
+
+void VeyraApp::OnFocusedNodeChanged(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
+                                    CefRefPtr<CefDOMNode> node) {
+  // TAB-016: Ctrl/Cmd+Z undoes a tab action only while no text field (or
+  // other editable element) has the keys; only changes are sent.
+  const bool editable = node && node->IsEditable();
+  const int id = browser->GetIdentifier();
+  if (auto it = edit_focus_.find(id); it != edit_focus_.end() && it->second == editable) return;
+  edit_focus_[id] = editable;
+  CefRefPtr<CefFrame> target = frame ? frame : browser->GetMainFrame();
+  if (!target) return;
+  CefRefPtr<CefProcessMessage> message = CefProcessMessage::Create(tabs::kEditFocusMessage);
+  message->GetArgumentList()->SetBool(0, editable);
+  target->SendProcessMessage(PID_BROWSER, message);
 }
 
 void VeyraApp::OnContextCreated(CefRefPtr<CefBrowser> browser,

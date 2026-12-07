@@ -210,6 +210,16 @@ const std::vector<VeyraWindow::WindowCommand>& VeyraWindow::WindowCommands() {
       {{.id = "tab.sleepOthers", .title = "Sleep other tabs", .category = "Tabs",
         .keywords = "memory discard suspend unload free ram"},
        [](W& w) { return w.SleepOtherTabs(w.active_tab_id_) > 0; }},
+      // Tabs pack 2 (app/core/veyra_window_undo.cc, veyra_window_ghost.cc).
+      // TAB-016: the page sees Ctrl/Cmd+Z first; it undoes from a page only
+      // while the undo toast shows and no text field has the keys.
+      {{.id = "tab.undo", .title = "Undo tab action", .category = "Tabs",
+        .keywords = "undo reopen close move group pin restore", .keys = {"Mod+Z"}, .page_first = true},
+       [](W& w) { return (!w.key_browser_ || w.UndoKeyAllowed()) && w.Undo(); }},
+      // TAB-017: a temporary tab that closes itself after a while unused.
+      {{.id = "tab.newGhost", .title = "New ghost tab", .category = "Tabs",
+        .keywords = "temporary disposable auto close expire", .keys = {"Mod+Alt+N"}},
+       [](W& w) { return w.NewGhostTab() != 0; }},
 
       // Address bar, palette, sidebar.
       {{.id = "location.focus", .title = "Focus address bar", .category = "Navigation",
@@ -404,7 +414,12 @@ const commands::Registry& VeyraWindow::CommandRegistry() {
 
 bool VeyraWindow::RunCommand(std::string_view id) {
   for (const WindowCommand& c : WindowCommands()) {
-    if (c.spec.id == id) return c.run(*this);
+    if (c.spec.id != id) continue;
+    // TAB-016: tab actions can be undone (Pin or unpin: which one).
+    UndoScope undo_scope(this, tabs::UndoKindForCommand(
+                                   id, id == "tab.togglePin" ? std::optional<bool>(!IsTabPinned(active_tab_id_))
+                                                             : std::nullopt));
+    return c.run(*this);
   }
   const commands::Command* command = CommandRegistry().Find(id);
   if (!command) return false;
@@ -426,6 +441,8 @@ bool VeyraWindow::HandleShortcut(const CefKeyEvent& event, bool pre,
                                  bool* is_keyboard_shortcut) {
   if (event.type != KEYEVENT_RAWKEYDOWN) return false;
   const uint32_t m = event.modifiers;
+  // AltGr (Ctrl+Alt on Windows) types characters (Polish ń = AltGr+N): never a shortcut.
+  if (m & EVENTFLAG_ALTGR_DOWN) return false;
   const bool ctrl = (m & EVENTFLAG_CONTROL_DOWN) != 0;
   const bool shift = (m & EVENTFLAG_SHIFT_DOWN) != 0;
   const bool alt = (m & EVENTFLAG_ALT_DOWN) != 0;
@@ -483,7 +500,10 @@ bool VeyraWindow::OnKeyEvent(CefRefPtr<CefBrowser> browser, const CefKeyEvent& e
   if (VeyraWindow* owner = MovedTabOwner(browser)) {
     return owner->OnKeyEvent(browser, event, os_event);
   }
-  return HandleShortcut(event, /*pre=*/false, nullptr);
+  key_browser_ = browser;  // TAB-016: Ctrl/Cmd+Z depends on where the key came from.
+  const bool handled = HandleShortcut(event, /*pre=*/false, nullptr);
+  key_browser_ = nullptr;
+  return handled;
 }
 
 // ---------------------------------------------------------------------------

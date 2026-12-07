@@ -27,6 +27,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
@@ -86,6 +87,13 @@ struct TabInfo {
   // Mirrored tab groups (app/features/sharedgroups): the tab's ID in the
   // account's mirrored group, or empty.
   std::string mirror_id;
+  // TAB-017: a ghost tab closes by itself after |ghost_minutes| (0: the
+  // profile's setting) without use and never leaves the device: features
+  // must not sync it, list it on other devices or record it in history.
+  // |ghost_last_used_ms|: when it was last used (wall clock ms; session).
+  bool ghost = false;
+  int ghost_minutes = 0;
+  int64_t ghost_last_used_ms = 0;
 
   const std::string& display_title() const { return custom_title.empty() ? title : custom_title; }
 };
@@ -113,6 +121,11 @@ struct RestoredTab {
   bool pinned = false;
   int group_id = 0;     // A RestoredWindow::groups id, 0: none.
   std::string mirror_id;  // TabInfo::mirror_id.
+  // TAB-017 (TabInfo::ghost): restored still a ghost, idle since
+  // |ghost_last_used_ms| (wall ms; the session drops expired ones).
+  bool ghost = false;
+  int ghost_minutes = 0;
+  int64_t ghost_last_used_ms = 0;
 };
 
 // Where a window is on screen (WIN-004): its normal (restored) bounds in
@@ -449,6 +462,9 @@ class Feature {
   // unpinned tab was closed while pinned tabs remain. Those pinned tabs must
   // outlive the window (the session keeps them for the next start).
   virtual void OnWindowClosingKeepsPinnedTabs(int window_id) {}
+  // TAB-016: an undo reopened tabs that were closed in |window_id| (their
+  // addresses): they are open again, so a recently-closed list drops them.
+  virtual void OnClosedTabsReopened(int window_id, const std::vector<std::string>& urls) {}
   // A normal (not private) window was created, moved, resized, maximized,
   // restored or entered/left full screen (WIN-004). Sent once when the
   // window opens and then on every change (a drag sends many).

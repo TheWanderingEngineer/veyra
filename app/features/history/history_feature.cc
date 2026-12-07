@@ -242,6 +242,7 @@ void HistoryFeature::PruneNow() {
 
 void HistoryFeature::OnTabNavigated(const TabInfo& info, NavigationKind kind) {
   if (info.is_private) return;  // Private windows are never recorded (INC-001).
+  if (info.ghost) return;       // Nor ghost tabs (TAB-017).
   if (kind == NavigationKind::kReload || !history::ShouldRecordUrl(info.url)) return;
   history::Transition transition = history::Transition::kOther;
   switch (kind) {
@@ -261,6 +262,7 @@ void HistoryFeature::OnTabNavigated(const TabInfo& info, NavigationKind kind) {
 
 void HistoryFeature::OnTabTitleChanged(const TabInfo& info) {
   if (info.is_private) return;  // Private windows are never recorded (INC-001).
+  if (info.ghost) return;       // Nor ghost tabs (TAB-017).
   if (info.title.empty() || !history::ShouldRecordUrl(info.url)) return;
   std::shared_ptr<Shared> shared = shared_;
   Post([shared, url = info.url, title = info.title](HistoryStore& store) {

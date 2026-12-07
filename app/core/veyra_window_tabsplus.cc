@@ -296,15 +296,28 @@ void VeyraWindow::CaptureThumbnail(int tab_id, int64_t min_age_ms) {
   const tabs::CropRect crop = tabs::ThumbnailCrop(area.width, area.height);
   if (crop.width <= 0) return;
   const auto started = std::chrono::steady_clock::now();
-  auto pixels = std::make_shared<platform::CapturedPixels>();
-  if (!platform::CaptureWindowRegion(window_->GetWindowHandle(),
-                                     CefRect(area.x + crop.x, area.y + crop.y, crop.width, crop.height),
-                                     pixels.get())) {
-    return;
-  }
-  const double capture_ms = ElapsedMs(started);
-  tab->thumb_ms = now;  // No second capture while this one is encoded.
+  const int64_t last_ms = tab->thumb_ms;
+  tab->thumb_ms = now;  // No second capture while this one runs.
   const std::string url = tab->url;
+  CefRefPtr<VeyraWindow> self(this);
+  // Windows answers at once, macOS later (both on this thread).
+  platform::CaptureWindowRegionAsync(
+      window_->GetWindowHandle(), CefRect(area.x + crop.x, area.y + crop.y, crop.width, crop.height),
+      tabs::kThumbnailMaxWidth, tabs::kThumbnailMaxHeight,
+      [self, tab_id, url, started, now, last_ms](std::shared_ptr<platform::CapturedPixels> pixels) {
+        // Not captured, or (macOS answers later) another tab shown by now:
+        // the tab may try again as if this never ran.
+        if (!pixels || self->active_tab_id_ != tab_id) {
+          Tab* tab = self->FindTabById(tab_id);
+          if (tab && tab->thumb_ms == now) tab->thumb_ms = last_ms;
+          return;
+        }
+        self->EncodeThumbnail(std::move(pixels), tab_id, url, ElapsedMs(started));
+      });
+}
+
+void VeyraWindow::EncodeThumbnail(std::shared_ptr<platform::CapturedPixels> pixels, int tab_id,
+                                  const std::string& url, double capture_ms) {
   // Scaling and JPEG off the UI thread; the result comes back here.
   CefRefPtr<VeyraWindow> self(this);
   CefPostTask(

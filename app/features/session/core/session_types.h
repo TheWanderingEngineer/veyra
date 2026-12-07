@@ -27,6 +27,10 @@ struct TabState {
   std::string favicon;  // data:image/png;base64,... or empty.
   std::string custom_title;  // TAB-014: the tab's name, or empty.
   std::string mirror_id;     // Mirrored tab groups (veyra::TabInfo::mirror_id).
+  // TAB-017 ghost tab (veyra::TabInfo::ghost*).
+  bool ghost = false;
+  int ghost_minutes = 0;
+  int64_t ghost_last_used_ms = 0;
 };
 
 // A tab group as the window code reports it (mirror of veyra::TabGroupInfo).
@@ -65,6 +69,12 @@ struct SavedTab {
   // Mirrored tab groups (schema v6): the tab's ID in its mirrored group;
   // snapshot only, like SavedGroup::mirror_id.
   std::string mirror_id;
+  // TAB-017 (schema v7): a ghost tab, its own duration (minutes, 0: the
+  // profile's) and when it was last used (wall ms). Snapshot only: ghost
+  // tabs are never listed as recently closed and never synced.
+  bool ghost = false;
+  int ghost_minutes = 0;
+  int64_t ghost_last_used_ms = 0;
 
   // What lists show for the tab (recently closed): its name, else |title|.
   const std::string& display_title() const { return custom_title.empty() ? title : custom_title; }
@@ -177,6 +187,10 @@ void NormalizeGroups(SavedWindow& window);
 // Clears every mirror ID: recently closed items reopen as normal groups and
 // tabs (the mirrored group itself lives on in the sync account).
 void ClearMirrorIds(SavedWindow& window);
+// TAB-017: |window| without its ghost tabs (active index remapped, unused
+// groups dropped); for recently closed and for sync.
+void DropGhostTabs(SavedWindow& window);
+void DropGhostTabs(SessionData& session);
 // Keeps a placement only if it is plausible (positive size, coordinates and
 // size within kMaxPlacementExtent, known state); else resets it to unknown.
 SavedPlacement SanitizePlacement(const SavedPlacement& placement);

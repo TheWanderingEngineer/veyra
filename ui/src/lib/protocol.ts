@@ -7,6 +7,9 @@ export { PROTOCOL_VERSION } from './protocol-version';
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isId = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v);
+/** A positive id or count (pos: else 0). */
+const isPos = (v: unknown): v is number => isId(v) && v > 0;
+const pos = (v: unknown): number => (isPos(v) ? v : 0);
 
 function parseTab(v: unknown): Tab | null {
   if (!isObj(v)) return null;
@@ -21,14 +24,16 @@ function parseTab(v: unknown): Tab | null {
     favicon: favicon ?? null,
     // Added with the tab strip, optional like `private`: anything but `true` / a positive id is "no".
     pinned: v.pinned === true,
-    group: isId(group) && group > 0 ? group : null,
+    group: pos(group) || null,
     audible: v.audible === true,
     muted: v.muted === true,
     sleeping: v.sleeping === true,
     renamed: v.renamed === true,
     pageTitle: typeof v.pageTitle === 'string' ? v.pageTitle : title,
     // TAB-008: the number of the tab's hover card picture (0: none).
-    thumb: isId(v.thumb) && v.thumb > 0 ? v.thumb : 0,
+    thumb: pos(v.thumb),
+    // TAB-017: when a ghost tab closes (wall ms; 0: not a ghost).
+    ghost: pos(v.ghost),
   };
 }
 
@@ -36,7 +41,7 @@ function parseTab(v: unknown): Tab | null {
 function parseGroups(v: unknown): TabGroup[] {
   const out: TabGroup[] = [];
   for (const g of Array.isArray(v) ? v : []) {
-    if (!isObj(g) || !isId(g.id) || g.id <= 0 || typeof g.title !== 'string' || typeof g.color !== 'string') continue;
+    if (!isObj(g) || !isPos(g.id) || typeof g.title !== 'string' || typeof g.color !== 'string') continue;
     const group: TabGroup = { id: g.id, title: g.title, color: g.color, collapsed: g.collapsed === true };
     if (g.mirrored === true) group.mirrored = true;  // docs/bridge/sharedgroups.md
     out.push(group);
@@ -63,7 +68,7 @@ function parseNav(v: unknown): NavState | null {
 function parseProfile(v: unknown): ProfileInfo | null {
   if (!isObj(v)) return null;
   const { id, name, color, avatar, picture } = v;
-  if (!isId(id) || id <= 0 || typeof name !== 'string' || typeof color !== 'string' || typeof avatar !== 'string') return null;
+  if (!isPos(id) || typeof name !== 'string' || typeof color !== 'string' || typeof avatar !== 'string') return null;
   // PRF-003: the picture (a data URL) is checked where it is shown (Avatar.svelte pictureSrc); absent before 0.2.6.
   return { id, name, color, avatar, picture: typeof picture === 'string' ? picture : '' };
 }
@@ -81,7 +86,7 @@ function parseState(v: unknown): StateSnapshot | null {
   const groups = parseGroups(v.groups);
   // A tab of an unknown group is shown ungrouped.
   const groupIds = new Set(groups.map((g) => g.id));
-  for (const t of tabs) if (t.group !== null && !groupIds.has(t.group)) t.group = null;
+  for (const t of tabs) if (!groupIds.has(t.group!)) t.group = null;
   const activeId = v.activeId;
   if (activeId !== null && !isId(activeId)) return null;
   const nav = parseNav(v.nav);

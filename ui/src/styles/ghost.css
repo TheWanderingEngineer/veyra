@@ -1,0 +1,13 @@
+/* Ghost tabs (TAB-017), lazy: PanelChrome loads it once a tab of the window is a ghost. The mark is quiet: a dashed
+   ring around the icon (rows and pinned tiles alike), so it reads as "temporary" without a new badge; the hover card
+   says when the tab closes. Forced colors: the ring keeps the system text color. */
+.tabs .tab[data-ghost] > .favicon {
+  outline: 1.5px dashed color-mix(in oklab, var(--text-secondary) 75%, transparent);
+  outline-offset: 2px;
+  border-radius: 5px;
+}
+@media (forced-colors: active) {
+  .tabs .tab[data-ghost] > .favicon {
+    outline-color: CanvasText;
+  }
+}

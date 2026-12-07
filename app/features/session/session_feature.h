@@ -47,6 +47,7 @@ class SessionFeature : public Feature {
                          const std::vector<TabGroupInfo>& groups) override;
   void OnWindowClosed(int window_id, bool last_window) override;
   void OnWindowClosingKeepsPinnedTabs(int window_id) override;
+  void OnClosedTabsReopened(int window_id, const std::vector<std::string>& urls) override;
   void OnWindowPlacementChanged(int window_id,
                                 const WindowPlacement& placement) override;
 

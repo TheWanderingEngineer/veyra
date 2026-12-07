@@ -137,14 +137,15 @@ std::vector<VeyraWindow*>& VeyraWindow::LiveWindows() {
 }
 
 // static
-void VeyraWindow::CreateRestored(const RestoredWindow& window, bool is_private,
-                                 int64_t profile_id) {
+int VeyraWindow::CreateRestored(const RestoredWindow& window, bool is_private,
+                                int64_t profile_id, int moved_from_window) {
   CEF_REQUIRE_UI_THREAD();
   CefRefPtr<VeyraWindow> w =
       new VeyraWindow({}, window.active_index, is_private, profile_id);
   w->initial_tabs_ = window.tabs;
   w->initial_groups_ = window.groups;
   w->lazy_restore_ = true;
+  w->moved_from_window_ = moved_from_window;  // TAB-016.
   // WIN-004: where it was (moved onto a monitor if that one is gone).
   const WindowPlacement& p = window.placement;
   if (p.valid()) {
@@ -153,7 +154,11 @@ void VeyraWindow::CreateRestored(const RestoredWindow& window, bool is_private,
         window::ShowStateFromInt(p.state).value_or(window::ShowState::kNormal)};
   }
   CefWindow::CreateTopLevelWindow(w);
+  return w->window_id_;
 }
+
+// static
+int VeyraWindow::AllocateGroupId() { return g_next_group_id++; }  // TAB-016.
 
 // ---------------------------------------------------------------------------
 // Strip bookkeeping
@@ -178,6 +183,8 @@ int VeyraWindow::InsertNewTab(const std::string& url,
   const bool lazy = options.lazy || (!options.activate && !options.batch && IsNewTabPageUrl(url));
   tab->lazy = lazy;
   tab->dup_check = tab->dup_fresh = options.check_duplicate;  // TAB-012.
+  if (options.ghost) StartGhost(*tab, options.ghost_minutes, options.ghost_idle_ms);  // TAB-017.
+  tab->moved_from_window = moved_from_window_;  // TAB-016 (a window opened for a move).
   const int id = tab->id;
   tabs_.push_back(std::move(tab));
   strip_.Insert(id, options.index, options.pinned, options.group);
@@ -226,6 +233,7 @@ void VeyraWindow::OpenInitialTabs() {
     }
   }
   initial_urls_.clear();
+  DropExpiredRestoredGhosts();  // TAB-017.
   if (initial_tabs_.empty()) return;
   // Window-local group ids of the session -> new process-wide ids.
   std::map<int, int> group_ids;
@@ -256,11 +264,15 @@ void VeyraWindow::OpenInitialTabs() {
     options.custom_title = t.custom_title;
     options.favicon = t.favicon;
     if (!is_private_) options.mirror_id = t.mirror_id;
+    options.ghost = t.ghost;  // TAB-017: idle since it was last used.
+    options.ghost_minutes = t.ghost_minutes;
+    options.ghost_idle_ms = t.ghost ? tabs::RestoredIdleMs(t.ghost_last_used_ms, GhostWallMs()) : 0;
     const bool internal = t.url.empty() || IsUiUrl(t.url);
     InsertNewTab(internal ? std::string(kNewTabPageUrl) : t.url, options);
   }
   initial_tabs_.clear();
   initial_groups_.clear();
+  moved_from_window_ = 0;
   if (active_tab_id_ == 0 && !tabs_.empty()) active_tab_id_ = tabs_.front()->id;
   EnsureActiveTabVisible();
   NotifyStripChanged();
@@ -400,6 +412,7 @@ void VeyraWindow::CloseTab(int id) {
       ActivateTab(next_id);
     }
   }
+  NoteUndoClose(*tab);  // TAB-016: an undo reopens it.
   tab->closing = true;
   // Leaves the strip now (its group may go away); the features hear about
   // it in EraseTab (OnTabClosed), not as a strip change.
@@ -801,9 +814,11 @@ bool VeyraWindow::MoveTabsToNewWindow(const std::vector<int>& ids) {
       t.pinned = e->pinned;
       t.group_id = e->group ? local[group_map[e->group]] : 0;
       t.mirror_id = tab->mirror_id;
+      t.ghost = tab->ghost;  // TAB-017: stays a ghost (idle time starts again).
+      t.ghost_minutes = tab->ghost_minutes;
       spec.tabs.push_back(std::move(t));
     }
-    CreateRestored(spec, is_private_, profile_->id());
+    NoteUndoMove(CreateRestored(spec, is_private_, profile_->id(), window_id_), order);  // TAB-016.
     CloseTabs(order);
     return true;
   }
@@ -836,6 +851,7 @@ bool VeyraWindow::MoveTabsToNewWindow(const std::vector<int>& ids) {
       target->page_subscriptions_[id] = sub->second;
       page_subscriptions_.erase(sub);
     }
+    tab->moved_from_window = window_id_;  // TAB-016.
     target->tabs_.push_back(std::move(tab));
     target->strip_.Insert(id, -1, entry.pinned,
                           entry.group ? group_map[entry.group] : 0);
@@ -845,6 +861,7 @@ bool VeyraWindow::MoveTabsToNewWindow(const std::vector<int>& ids) {
   // The new window adopts the tabs in OnWindowCreated (OpenInitialTabs) and
   // tells the features first, so the session moves them instead of seeing
   // them leave this window.
+  NoteUndoMove(target->window_id_, order);  // TAB-016.
   CefWindow::CreateTopLevelWindow(target);
   NotifyStripChanged();
   UpdateWindowTitle();
@@ -972,6 +989,7 @@ void VeyraWindow::FillTabState(CefRefPtr<CefDictionaryValue> out,
   out->SetBool("sleeping", tab.lazy && !tab.browser && !IsNewTabPageUrl(tab.url));
   // TAB-008: the hover card picture's number (0: none; tabs.preview).
   out->SetInt("thumb", tab.thumb.empty() ? 0 : tab.thumb_seq);
+  FillTabsPlus2State(out, tab);  // TAB-017/018: ghost, shorter title.
 }
 
 CefRefPtr<CefListValue> VeyraWindow::GroupsState() const {

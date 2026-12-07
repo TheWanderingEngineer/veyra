@@ -63,7 +63,10 @@ Behavior:
   current monitor are moved onto one; sessions saved before v3 (no placement) open like new windows (cascade).
 - Saved per tab (schema v2): URL, title, pinned state (PIN-002), group, and the favicon as a small PNG data URL (for
   the placeholder); since schema v5 also the name the user gave the tab (TAB-014, `tabs.rename` in `ui/BRIDGE.md`;
-  empty: not renamed; sessions saved before v5 have none). Restored tabs, reopened closed tabs and windows, and the
+  empty: not renamed; sessions saved before v5 have none); since schema v7 whether it is a ghost tab (TAB-017), its
+  own duration in minutes (0: the setting's) and when it was last used (wall clock ms). Ghost tabs are saved for
+  "continue where you left off" only: they never enter recently closed (a closed ghost is gone; a closed window keeps
+  only its normal tabs), and a restored ghost past its time is dropped before it loads. Restored tabs, reopened closed tabs and windows, and the
   pinned tabs reopened at startup keep their names; a `ClosedEntry.title` is the name of a renamed tab; per window: its groups with name, color (a palette id or a custom "#rrggbb") and collapsed state
   (GRP-001; a color the build does not know is restored as the default). The window code reports
   order, pinned state, groups and favicons through `Feature::OnTabStripChanged`; a tab moved to another window keeps

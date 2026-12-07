@@ -32,6 +32,27 @@
   });
   // TAB-012: "Already open in another tab" (the tabs pack chunk, lib/tabsPlus.svelte.ts).
   onFeatureEvent('tabs.duplicate', (d) => void import('../lib/tabsPlus.svelte').then((m) => m.showDuplicate(d)));
+  // TAB-016: the undo notice (lib/tabsPlus2.ts). TAB-017: ghost tabs' rows get data-ghost (styles/ghost.css, loaded
+  // with the first ghost) and say so to assistive technology; kept here so the tab list's startup code stays as is.
+  onFeatureEvent('tabs.undo', (d) => void import('../lib/tabsPlus2').then((m) => m.showUndo(d)));
+  let ghosts = new Set<string>();
+  let marked = false;
+  function markGhosts(): void {
+    if (!ghosts.size && !marked) return;
+    marked = ghosts.size > 0;
+    for (const row of document.querySelectorAll<HTMLElement>('.tabs .tab[data-key]')) {
+      const on = ghosts.has(row.dataset.key ?? '');
+      if (on === row.hasAttribute('data-ghost')) continue;
+      row.toggleAttribute('data-ghost', on);
+      if (on) row.setAttribute('aria-description', 'Ghost tab');
+      else row.removeAttribute('aria-description');
+    }
+  }
+  $effect(() => {
+    ghosts = new Set(ui.tabs.filter((t) => t.ghost).map((t) => `t${t.id}`));
+    if (ghosts.size) void import('../styles/ghost.css');
+    markGhosts();
+  });
 
   onMount(() => {
     startFrameColors();
@@ -52,6 +73,9 @@
     const stopBasics = startSidebarBasics(aside);
     const stopSyncTabs = startSyncTabs(aside);
     const stopReadingList = startReadingList(aside);
+    // TAB-017: rows the tab list creates later (a group expanded, a tab moved) get their ghost mark too.
+    const rows = new MutationObserver(markGhosts);
+    rows.observe(aside, { childList: true, subtree: true });
     // TRN-001/004: the translate button of the navigation row, its own lazy chunk (translate/control.svelte.ts).
     let stopTranslate: (() => void) | undefined;
     let gone = false;
@@ -62,6 +86,7 @@
       stopBasics();
       stopSyncTabs();
       stopReadingList();
+      rows.disconnect();
       gone = true;
       stopTranslate?.();
       aside.removeEventListener('pointerenter', enter);

@@ -5,7 +5,7 @@
   // The sidebar cannot draw over the page, so the card stays inside the sidebar: under the row, or above it near the
   // bottom; it never covers the row itself and never takes the pointer (pointer-events: none), so the rows under it
   // stay usable. The picture is the tab's last capture (a sleeping tab keeps it); without one, a tile with the site's
-  // icon; where pictures are off or not available (macOS), the card is just the text. Fades and slides in a little;
+  // icon; where pictures are off or not available (macOS before 14.4), the card is just the text. Fades and slides in a little;
   // reduced motion: a plain fade.
   import { fade } from 'svelte/transition';
   import Favicon from './Favicon.svelte';
@@ -14,6 +14,7 @@
   import { colorName } from '../lib/groupColor';
   import { hostOf } from '../lib/url';
   import type { HoverCardState } from '../lib/tabsPlus.svelte';
+  import { ghostLine } from './ghostModel';
 
   let { card }: { card: HoverCardState } = $props();
 
@@ -39,6 +40,9 @@
     else if (tab.audible) out.push('Playing sound');
     if (tab.pinned) out.push('Pinned');
     if (group) out.push(group.title || `${colorName(group.color)} group`);
+    // TAB-017: when a ghost tab closes if it stays unused.
+    const ghost = ghostLine(tab.ghost, Date.now());
+    if (ghost) out.push(ghost);
     return out;
   });
 
@@ -83,7 +87,8 @@
       </div>
     {/if}
     <div class="text">
-      <p class="title">{tab.title.trim() || origin(tab.url) || 'New Tab'}</p>
+      <!-- TAB-018: the full page title, also when the row shows a shorter one (a name the user gave wins). -->
+      <p class="title">{(!tab.renamed && tab.pageTitle?.trim()) || tab.title.trim() || origin(tab.url) || 'New Tab'}</p>
       <p class="meta">
         {#if !card.thumbs}<Favicon {tab} />{/if}
         <span class="origin">{origin(tab.url)}</span>

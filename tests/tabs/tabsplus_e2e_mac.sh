@@ -23,6 +23,11 @@ profile="$run/profile"
 mkdir -p "$profile"
 port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')
 echo "Profile: $profile (CDP port $port)"
+# A locked screen: no page pictures (ScreenCaptureKit), so those checks are skipped (reported as INFO).
+if ioreg -n Root -d1 -a | grep -A1 CGSSessionScreenIsLocked | grep -q true; then
+  export VEYRA_SCREEN_LOCKED=1
+  echo "INFO  the screen is locked"
+fi
 open -n "$app" --args "--veyra-user-data-dir=$profile" --use-mock-keychain --veyra-test-file-keystore \
   "--veyra-test-remote-debugging-port=$port" --veyra-shields-no-update --disable-backgrounding-occluded-windows
 pid=""

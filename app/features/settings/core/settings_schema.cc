@@ -166,6 +166,8 @@ const std::vector<KeySpec>& EditableKeys() {
     out.push_back({kHoverCardsKey, Kind::kBool});
     out.push_back({kHoverThumbnailsKey, Kind::kBool});
     out.push_back({kDuplicateNoticeKey, Kind::kBool});
+    out.push_back({kGhostDurationKey, Kind::kEnum, {std::begin(kGhostDurationIds), std::end(kGhostDurationIds)}});
+    out.push_back({kShortTitlesKey, Kind::kBool});
     out.push_back({kDownloadsDirectoryKey, Kind::kPath, {}, 0, 0, 1024});
     out.push_back({kDownloadsAskWhereKey, Kind::kBool});
     out.push_back({kBookmarksBarKey, Kind::kBool});

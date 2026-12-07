@@ -41,6 +41,9 @@
 #include "app/core/tabs/tab_audio.h"
 #include "app/core/tabs/tab_sleep.h"
 #include "app/core/tabs/tab_strip_model.h"
+#include "app/core/tabs/ghost_tabs.h"
+#include "app/core/tabs/smart_title.h"
+#include "app/core/tabs/tab_undo.h"
 #include "app/core/window_layout.h"
 #include "app/features/feature.h"
 #include "app/platform/tab_host.h"
@@ -64,6 +67,9 @@ namespace veyra {
 class BookmarksBarView;
 class BrowserProfile;
 class FindBar;
+namespace platform {
+struct CapturedPixels;  // app/platform/thumbnail.h
+}
 
 class VeyraWindow : public CefWindowDelegate,
                     public CefClient,
@@ -100,8 +106,10 @@ class VeyraWindow : public CefWindowDelegate,
   // A window with these tabs, pinned state and groups (session restore,
   // reopened closed windows). Only the active tab's browser is created; the
   // others are placeholders that load when first activated (MEM-006).
-  static void CreateRestored(const RestoredWindow& window, bool is_private,
-                             int64_t profile_id);
+  // Returns its window id. |moved_from_window|: tabs moved here from that
+  // window (TAB-002 without reparenting; an undo moves them back).
+  static int CreateRestored(const RestoredWindow& window, bool is_private,
+                            int64_t profile_id, int moved_from_window = 0);
   // The FeatureHost of one profile (app/features/feature.h), scoped to that
   // profile's windows. Called by ProfileHub when the profile loads.
   static std::unique_ptr<FeatureHost> CreateFeatureHost(BrowserProfile* profile);
@@ -838,6 +846,11 @@ class VeyraWindow : public CefWindowDelegate,
     // TAB-012: the tab's first page is checked for duplicates (a new
     // foreground tab the user opened; not Duplicate, restores, moves).
     bool check_duplicate = false;
+    // TAB-017: a ghost tab (its own duration in minutes, 0: the profile's),
+    // unused for |ghost_idle_ms| already (restored, undo).
+    bool ghost = false;
+    int ghost_minutes = 0;
+    int64_t ghost_idle_ms = 0;
   };
 
   struct Tab {
@@ -925,6 +938,17 @@ class VeyraWindow : public CefWindowDelegate,
     // the tab was opened for it (Switch closes it instead of going back).
     bool dup_check = false;
     bool dup_fresh = false;
+    // Tabs pack 2 (app/core/veyra_window_ghost.cc). TAB-017: a ghost tab,
+    // its own duration (0: the profile's) and when it was last used.
+    bool ghost = false;
+    int ghost_minutes = 0;
+    tabs::GhostClock ghost_clock;
+    // TAB-018: the shorter title of |title| at |url| (computed once per
+    // title and address).
+    mutable std::string short_for;
+    mutable tabs::SmartTitle short_title;
+    // TAB-016: moved here from that window (TAB-002); an undo moves it back.
+    int moved_from_window = 0;
 
     const std::string& display_title() const { return custom_title.empty() ? title : custom_title; }
   };
@@ -1295,6 +1319,10 @@ class VeyraWindow : public CefWindowDelegate,
   // older than |min_age_ms| (tabs::ThumbnailWanted).
   void ScheduleThumbnail(int tab_id, int delay_ms);
   void CaptureThumbnail(int tab_id, int64_t min_age_ms);
+  // The captured pixels scaled and encoded off the UI thread, then kept with
+  // the tab (wherever it is by then) if it still shows |url|.
+  void EncodeThumbnail(std::shared_ptr<platform::CapturedPixels> pixels, int tab_id, const std::string& url,
+                       double capture_ms);
   bool ThumbnailsEnabled() const;
   // The settings changed: pictures dropped when they are turned off.
   void OnHoverPrefsChanged();
@@ -1324,6 +1352,82 @@ class VeyraWindow : public CefWindowDelegate,
   // room stays; per window, never saved. Esc or the shortcut leaves.
   void SetFocusMode(bool on);
   bool focus_mode_ = false;
+
+  // ---- Tabs pack 2: undo (TAB-016, app/core/veyra_window_undo.cc), ghost
+  // tabs (TAB-017, app/core/veyra_window_ghost.cc) and shorter tab titles
+  // (TAB-018). Bridge: ui/BRIDGE.md 3.2.
+  // tabs.undo / tabs.undoState / tabs.newGhost / tabs.setGhost (+ test
+  // hooks). True if |cmd| is one (it replied).
+  bool HandleTabsPlus2Command(const std::string& cmd, CefRefPtr<CefDictionaryValue> args,
+                              CefRefPtr<Callback> callback);
+  // Records the undoable action that runs while it lives (a nested scope
+  // joins the outer one). No kind: nothing is recorded.
+  struct UndoScope {
+    UndoScope(VeyraWindow* window, std::optional<tabs::UndoKind> kind);
+    ~UndoScope();
+    UndoScope(const UndoScope&) = delete;
+    UndoScope& operator=(const UndoScope&) = delete;
+    VeyraWindow* window;
+    bool started = false;
+  };
+  // The undo kind of a sidebar command (its arguments say pin or unpin).
+  std::optional<tabs::UndoKind> UndoKindOf(const std::string& cmd,
+                                           CefRefPtr<CefDictionaryValue> args) const;
+  void EndUndo();
+  // CloseTab: a tab the recorded action closes (an undo reopens it).
+  void NoteUndoClose(const Tab& tab);
+  // MoveTabsToNewWindow: the window the tabs went to.
+  void NoteUndoMove(int window_id, const std::vector<int>& ids);
+  // Undoes the newest action; false if there is none.
+  bool Undo();
+  bool UndoMoveToWindow(tabs::UndoEntry& entry);
+  // |ids| of window |from| come back here (UndoMoveToWindow).
+  void AdoptTabsFrom(VeyraWindow* from, const std::vector<int>& ids);
+  // The "tabs.undo" event: the newest action's toast (|toast|) and menu label.
+  void PushUndoState(bool toast);
+  // Ctrl/Cmd+Z (tab.undo): in the sidebar unless one of its text fields has
+  // the keys; in a page only while the undo toast shows and no editable
+  // element of the page has the focus.
+  bool UndoKeyAllowed() const;
+  // A group id for a group an undo creates again (its old one if free).
+  int UndoGroupId(int old_id) const;
+  static int AllocateGroupId();
+  struct UndoRecording {
+    tabs::UndoEntry entry;
+    int depth = 0;
+  };
+  std::optional<UndoRecording> undo_rec_;
+  tabs::UndoStack undo_;
+  int64_t undo_toast_until_ms_ = 0;     // Steady ms: the toast shows until.
+  CefRefPtr<CefBrowser> key_browser_;   // OnKeyEvent: where the key came from.
+  std::map<int, bool> editable_focus_;  // Browser id -> an editable element has the focus.
+  int undo_runs_ = 0;                   // Tests.
+  // The renderer reports whether an editable element has the focus.
+  void OnEditableFocus(CefRefPtr<CefBrowser> browser, bool editable);
+  // Ghost tabs (TAB-017).
+  bool SetGhost(int id, bool ghost, int minutes);
+  int NewGhostTab();
+  int ProfileGhostMinutes() const;
+  // Every minute (and when the window gains or loses the focus): the tabs in
+  // use are touched, the expired ones close quietly.
+  void CheckGhostTabs();
+  void ScheduleGhostCheck();
+  void TouchGhostTab(int id);
+  void NoteGhostFocus(bool focused);
+  // Drops expired ghost tabs from the tabs a restored window opens with.
+  void DropExpiredRestoredGhosts();
+  void StartGhost(Tab& tab, int minutes, int64_t idle_ms);
+  // Clocks of the ghost tabs (moved forward by the test hook).
+  static int64_t GhostSteadyMs();
+  static int64_t GhostWallMs();
+  int moved_from_window_ = 0;  // CreateRestored for a move (Tab::moved_from_window).
+  bool window_focused_ = false;
+  bool ghost_timer_ = false;
+  int64_t ghost_notified_ms_ = 0;  // Last strip notification for the session.
+  int ghosts_expired_ = 0;         // Tests.
+  // TAB-018: the shorter title the sidebar shows (setting tabs.shortTitles).
+  void FillTabsPlus2State(CefRefPtr<CefDictionaryValue> out, const Tab& tab) const;
+  bool ShortTitlesEnabled() const;
 
   IMPLEMENT_REFCOUNTING(VeyraWindow);
 };

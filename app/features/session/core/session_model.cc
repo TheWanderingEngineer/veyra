@@ -31,7 +31,8 @@ bool SessionModel::TabCreated(const TabState& tab) {
     const int index =
         std::clamp(tab.index, 0, static_cast<int>(w.tabs.size()));
     w.tabs.insert(w.tabs.begin() + index, Tab{tab.tab_id, tab.url, tab.title, tab.pinned,
-                                              tab.group_id, tab.favicon, tab.custom_title, tab.mirror_id});
+                                              tab.group_id, tab.favicon, tab.custom_title, tab.mirror_id,
+                                              tab.ghost, tab.ghost_minutes, tab.ghost_last_used_ms});
   }
   if (tab.active || w.active_tab_id == 0) w.active_tab_id = tab.tab_id;
   return true;
@@ -65,7 +66,9 @@ bool SessionModel::TabClosed(const TabState& tab, bool window_closing,
   if (w->active_tab_id == closed.tab_id) {
     w->active_tab_id = w->tabs.empty() ? 0 : w->tabs.front().tab_id;
   }
-  if (IsMeaningfulUrl(closed.url)) {
+  // TAB-017: a ghost tab leaves no trace (not listed, not reopened).
+  if (IsMeaningfulUrl(closed.url) && !closed.ghost &&
+      !TakePendingForget(tab.window_id, closed.url, now_ms)) {
     ClosedItem item;
     item.kind = ClosedKind::kTab;
     item.closed_at_ms = now_ms;
@@ -151,6 +154,9 @@ bool SessionModel::StripChanged(int window_id, const std::vector<TabState>& tabs
     t.favicon = s.favicon;
     t.custom_title = s.custom_title;
     t.mirror_id = s.mirror_id;
+    t.ghost = s.ghost;
+    t.ghost_minutes = s.ghost_minutes;
+    t.ghost_last_used_ms = s.ghost_last_used_ms;
     if (s.active) active = s.tab_id;
     next.push_back(std::move(t));
   }
@@ -213,6 +219,7 @@ bool SessionModel::WindowClosed(int window_id, bool last_window,
   }
   SavedWindow saved = ToSaved(*it);
   ClearMirrorIds(saved);  // A reopened window has normal groups (sharedgroups reopens the group elsewhere).
+  DropGhostTabs(saved);   // TAB-017: ghost tabs are not reopened.
   windows_.erase(it);
   if (HasMeaningfulTab(saved)) {
     ClosedItem item;
@@ -249,6 +256,9 @@ SavedTab SessionModel::ToSavedTab(const Tab& t) {
   out.group = t.pinned ? 0 : t.group_id;
   if (IsSavableFavicon(t.favicon)) out.favicon = t.favicon;
   out.mirror_id = t.mirror_id;
+  out.ghost = t.ghost;
+  out.ghost_minutes = t.ghost ? std::max(0, t.ghost_minutes) : 0;
+  out.ghost_last_used_ms = t.ghost ? t.ghost_last_used_ms : 0;
   return out;
 }
 
@@ -338,6 +348,31 @@ bool SessionModel::UndoRemoveClosed(int64_t id) {
   closed_.insert(at, std::move(item));
   while (closed_.size() > kMaxClosedItems) closed_.pop_back();
   ++closed_version_;
+  return true;
+}
+
+void SessionModel::ForgetClosedTabs(int window_id, const std::vector<std::string>& urls, int64_t now_ms) {
+  for (const std::string& url : urls) {
+    auto it = std::find_if(closed_.begin(), closed_.end(), [&](const ClosedItem& c) {
+      return c.kind == ClosedKind::kTab && c.window_id == window_id && c.window.tabs.size() == 1 &&
+             c.window.tabs.front().url == url;
+    });
+    if (it != closed_.end()) {
+      closed_.erase(it);
+      ++closed_version_;
+    } else {
+      forget_pending_.push_back({window_id, url, now_ms + kForgetPendingMs});
+    }
+  }
+}
+
+bool SessionModel::TakePendingForget(int window_id, const std::string& url, int64_t now_ms) {
+  std::erase_if(forget_pending_, [now_ms](const PendingForget& p) { return p.until_ms < now_ms; });
+  auto it = std::find_if(forget_pending_.begin(), forget_pending_.end(), [&](const PendingForget& p) {
+    return p.window_id == window_id && p.url == url;
+  });
+  if (it == forget_pending_.end()) return false;
+  forget_pending_.erase(it);
   return true;
 }
 

@@ -37,6 +37,8 @@ Types:
 | `appearance.theme` | string | `system`, `light`, `dark` | `system` (THM-001) | settings |
 | `bookmarks.showBar` | boolean | | `false` (TB-004: the bookmarks bar above the page; also Ctrl/Cmd+Shift+B) | bookmarks |
 | `tabs.linkClick` | string | `new-tab`, `same-tab`, `other-sites` | `new-tab` (TAB-015: what a plain click on a link does, see Behavior) | settings |
+| `tabs.ghostDuration` | string | `30m`, `1h`, `6h`, `12h`, `1d`, `3d`, `1w`, `1mo` | `1d` (TAB-017: how long a ghost tab may stay unused before it closes; a tab's own choice, `tabs.setGhost {minutes}`, wins) | settings |
+| `tabs.shortTitles` | boolean | | `true` (TAB-018: shorter tab titles in the sidebar; the full one in the tooltip and hover card) | settings |
 | `downloads.directory` | string | `""` (OS default) or an absolute folder path ≤ 1024 bytes: `C:\…`, `\\server\share\…` or `/…`; no control characters, no `..` component; trailing separators removed | `""` | downloads |
 | `downloads.askWhere` | boolean | | (downloads) | downloads |
 
@@ -92,7 +94,7 @@ Finish parameters, `appearance.<finish>.<param>` (defaults in parentheses; `Fini
   - the command palette gets it in its URL (`finish=`, `fx=`, [palette.md](palette.md)); palette commands
     `settings.finishMatte`, `settings.finishGlossy`, `settings.finishFrosted`, `settings.finishSatin`,
     `settings.finishPaper`, `settings.finishAurora`.
-- **Link clicks** (TAB-015, `app/core/link_open_rules.h`, `app/core/veyra_window_links.cc`). Appearance -> Links,
+- **Link clicks** (TAB-015, `app/core/link_open_rules.h`, `app/core/veyra_window_links.cc`). Tabs (moved from Appearance -> Links in 0.2.9),
   "When you click a link": `new-tab` (default) opens the link in a new tab right after the current one (in its group;
   after the pinned tabs for a pinned tab) and switches to it; `same-tab` navigates in place; `other-sites` keeps links
   within the same site (registrable domain; the exact host for IP addresses and localhost) in the tab. Only a plain,

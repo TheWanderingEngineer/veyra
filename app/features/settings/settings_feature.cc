@@ -196,6 +196,9 @@ void SettingsFeature::Start(FeatureHost& host) {
   prefs.Register(settings::kHoverCardsKey, true);
   prefs.Register(settings::kHoverThumbnailsKey, true);
   prefs.Register(settings::kDuplicateNoticeKey, true);
+  // TAB-017 / TAB-018: ghost tab duration, shorter tab titles (VeyraWindow).
+  prefs.Register(settings::kGhostDurationKey, std::string(settings::kDefaultGhostDuration));
+  prefs.Register(settings::kShortTitlesKey, true);
   // Applied before the first window opens: pages paint in the right theme.
   // (The search engine is the search feature's, app/features/search.)
   ApplyTheme(host.RequestContext(), prefs.GetString(settings::kThemeKey));

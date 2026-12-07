@@ -8,6 +8,8 @@
 // so the menu keeps its shape. "Reset name" (TAB-014) is there only for a renamed tab, like "Remove from group".
 // "Send to device…" (SYNC-012) is there only while the sync account has another device (|canSend|), after "Copy
 // link"; disabled for pages that are not http(s). "Add to reading list" (RL-001) follows it outside private windows.
+// Ghost tabs (TAB-017): "Make ghost tab" (disabled in a mirrored group, which refuses ghosts) or, on a ghost tab,
+// "Keep this tab" and "Close after…" (its own duration); "Send to device…" is disabled for a ghost tab.
 
 /** The group menu's "Delete group" (GRP-005) asks first when it would close more than this many tabs. */
 export const DELETE_ASK_ABOVE = 3;
@@ -35,6 +37,8 @@ export type TabAction =
   | 'copyLink'
   | 'sendToDevice'
   | 'readingList'
+  | 'ghost'
+  | 'ghostTime'
   | 'close'
   | 'closeOthers'
   | 'closeAbove'
@@ -57,6 +61,8 @@ export interface MenuTab {
   group: number | null;
   /** TAB-014: has a custom name. */
   renamed?: boolean;
+  /** TAB-017: a ghost tab (when it closes; 0 / absent: not one). */
+  ghost?: number;
 }
 
 /** The page's favorites state from bookmarks.lookup; null while unknown. */
@@ -110,6 +116,8 @@ export function tabMenu(
   canSend = false,
   /** RL-001: "Add to reading list" after "Copy link" (not in private windows). */
   canSaveToList = false,
+  /** TAB-017: the tab may become a ghost (not in a mirrored group). */
+  canGhost = true,
 ): (TabMenuEntry | null)[] {
   const single = tabs.length < 2;
   const isFavorite = !!favorite?.ids.length;
@@ -128,12 +136,19 @@ export function tabMenu(
     // MEM-004: frees the tab's memory; it reloads when selected again.
     sleep: { action: 'sleep', label: 'Sleep tab', disabled: t.sleeping || single },
     copy: { action: 'copyLink', label: 'Copy link', disabled: !t.url },
-    send: { action: 'sendToDevice', label: 'Send to device…', disabled: !/^https?:\/\//i.test(t.url) },
+    send: { action: 'sendToDevice', label: 'Send to device…', disabled: !!t.ghost || !/^https?:\/\//i.test(t.url) },
     close: { action: 'close', label: 'Close' },
     readingList: { action: 'readingList', label: 'Add to reading list', disabled: !/^https?:\/\//i.test(t.url) },
   } satisfies Record<string, TabMenuEntry>;
   // TAB-014: after "Rename tab…", only while the tab has a name.
   const named: TabMenuEntry[] = [common.rename, ...(t.renamed ? [{ action: 'resetName', label: 'Reset name' } as const] : [])];
+  // TAB-017: after the sleep entries.
+  const ghost: TabMenuEntry[] = t.ghost
+    ? [
+        { action: 'ghost', label: 'Keep this tab' },
+        { action: 'ghostTime', label: 'Close after…' },
+      ]
+    : [{ action: 'ghost', label: 'Make ghost tab', disabled: !canGhost }];
 
   if (t.pinned) {
     return [
@@ -145,6 +160,7 @@ export function tabMenu(
       null,
       common.move,
       common.sleep,
+      ...ghost,
       null,
       fav,
       common.copy,
@@ -173,6 +189,7 @@ export function tabMenu(
     common.sleep,
     // tabs.sleepOthers skips pinned tabs.
     { action: 'sleepOthers', label: 'Sleep other tabs', disabled: !others.some((x) => !x.sleeping) },
+    ...ghost,
     null,
     fav,
     common.copy,

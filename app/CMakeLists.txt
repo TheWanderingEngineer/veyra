@@ -57,6 +57,12 @@ set(VEYRA_CORE_SRCS
   core/tabs/tab_sleep.h
   core/tabs/tab_preview.cc
   core/tabs/tab_preview.h
+  core/tabs/tab_undo.cc
+  core/tabs/tab_undo.h
+  core/tabs/ghost_tabs.cc
+  core/tabs/ghost_tabs.h
+  core/tabs/smart_title.cc
+  core/tabs/smart_title.h
   core/tab_audio_renderer.cc
   core/tab_audio_renderer.h
   core/test_hooks.cc
@@ -83,6 +89,8 @@ set(VEYRA_CORE_SRCS
   core/veyra_window_notices.cc
   core/veyra_window_tabs.cc
   core/veyra_window_tabsplus.cc
+  core/veyra_window_undo.cc
+  core/veyra_window_ghost.cc
   core/window_layout.cc
   core/window_layout.h
   platform/memory_pressure.h
@@ -322,7 +330,8 @@ if(OS_MAC)
   # (app/services/crypto/keystore_mac.mm, Keychain).
   set(VEYRA_MAC_LIBS veyra_core_objects ${CEF_STANDARD_LIBS} "-framework Cocoa" "-framework AudioToolbox"
     "-framework CoreAudio" "-framework Network" "-framework QuartzCore" "-framework Security"
-    "-framework LocalAuthentication")  # Password re-authentication (features/passwords/os_auth_mac.mm).
+    "-framework LocalAuthentication"  # Password re-authentication (features/passwords/os_auth_mac.mm).
+    "-framework ScreenCaptureKit" "-framework ImageIO")  # Hover card pictures (platform/mac/thumbnail_mac.mm).
 
   add_executable(${CEF_TARGET} MACOSX_BUNDLE ${VEYRA_MAC_RESOURCES} main_mac.mm)
   SET_EXECUTABLE_TARGET_PROPERTIES(${CEF_TARGET})
