@@ -7,7 +7,8 @@ PRIV-017, INC-007). The engine is Brave's adblock-rust (ADR-0005) behind a C ABI
 
 Callers: the sidebar (`veyra://ui/`) may call everything; `veyra://settings/` may call `shields.getSettings`,
 `shields.setSettings`, `shields.setList`, `shields.updateLists`, `shields.setSiteList`, `shields.setSite` (with
-`host`), `shields.export` and `shields.import`.
+`host`), `shields.export`, `shields.import`, `shields.addList`, `shields.removeList`, `shields.refreshList` and
+`shields.setPopups` (with `host`).
 
 | Command | Args | Reply | Callers |
 |---|---|---|---|
@@ -25,7 +26,12 @@ Callers: the sidebar (`veyra://ui/`) may call everything; `veyra://settings/` ma
 | `shields.validateRules` | `{text: string}` (≤ 128 KB) | `{errors: RuleError[]}` | sidebar, settings |
 | `shields.setCustomRules` | `{text: string}` (≤ 128 KB, replaces the custom rules; invalid lines are kept and ignored) | `Rules`; 403 from private windows | sidebar, settings |
 | `shields.removePickerRule` | `{rule: string}` (a `pickerRules[].rule`) | `Rules`; open tabs of the site show the element again at once; 404 unknown rule, 403 private | sidebar, settings |
+| `shields.addList` | `{url: string}` (https; ≤ 2048 chars) | `Settings` plus `added: string` (the new `UserList.id`); the download starts at once (progress: `shields.settingsChanged`). 400 not an https address, 409 already added or 20 lists, 403 private | sidebar, settings |
+| `shields.removeList` | `{id: string}` (a `UserList.id`) | `Settings`; 404 unknown | sidebar, settings |
+| `shields.refreshList` | `{id: string}` | `Settings`; downloads that list now (conditional request) | sidebar, settings |
+| `shields.setPopups` | `{tabId?: number, host?: string, allow: boolean}` | `TabShields` for a tab, else `Settings`; SEC-023 "Allow on this site" (`allow: false` also removes parent domains that cover the site); 403 private | sidebar, settings (`host` only) |
 | `shields.testPerf` | `{tabId?: number}` | `{perf: string}` (the content agent's last timing report, JSON; asks the tab for a new one) | test builds only |
+| `shields.testPopups` | `{clear?: boolean}` | `{decisions: {tabId, url, reason, blocked}[]}` (the last 50 pop-up decisions) | test builds only |
 
 `shields.setSite`: `enabled: false` turns Shields off for the site (adds it to the allowlist), `enabled: true`
 removes it from the allowlist. `level: "default"` removes the per-site level. Without `tabId` and `host`, the
@@ -55,6 +61,8 @@ TabShields = {
   level: Level,            // effective level for this tab ('off' when siteEnabled is false)
   globalLevel: Level,
   private: boolean,        // private window: at least 'standard' (INC-007), site changes memory-only
+  popups: number,          // SEC-023: pop-ups / new tabs blocked on this page (also counted in blocked)
+  popupsAllowed: boolean,  // the pop-up guard is off for this site ("Allow on this site")
 }
 
 Settings = {
@@ -68,6 +76,20 @@ Settings = {
   allowlist: string[],            // sites with Shields off (sorted)
   blocklist: string[],            // hosts always blocked (sorted); subdomains included
   siteLevels: {host: string, level: 'standard' | 'aggressive'}[],
+  userLists: UserList[],          // SHLD-002: lists the user added by address (≤ maxUserLists)
+  maxUserLists: number,           // 20
+  popupAllow?: string[],          // SEC-023: sites that may open pop-ups (pref shields.popupAllow)
+}
+
+UserList = {
+  id: string,                     // 'user-' + 16 hex digits (a hash of the address)
+  url: string,
+  title: string,                  // the list's "! Title:" ('' if none)
+  enabled: boolean,
+  updated: number,                // ms of the active copy's download (0: not downloaded yet)
+  rules: number,                  // rule lines of the active copy
+  status: 'ok' | 'updating' | 'error',
+  error: string,                  // last download error ('' if none); the last good copy stays in use
 }
 
 List = {
@@ -149,8 +171,36 @@ See ADR-0005 and `app/features/shields/shields_feature.h` for the full descripti
   sees the picker's mouse and keyboard events (the agent's capture listeners run first); its UI lives in a closed
   shadow root. Hide stores `<site>##<selector>` in the pref `shields.pickerRules` (≤ 64 KB); the browser checks
   the selector and the site itself, never trusting the page.
-- **Sync (SHLD-010):** `shields.customRules`, `shields.pickerRules` and the level prefs sync with the other
-  settings (the `shields.` prefix); the per-site lists in `shields.db` do not sync yet.
+  After Hide, the agent shows a translucent striped placeholder where the element was with a "Hidden · Undo"
+  chip for about 4.5 s (hover or focus keeps it; Esc dismisses; no animation with reduced motion; the chip sits at
+  the element's inline end, so on the left in RTL pages). Undo (focused, so Enter works) shows the element at once
+  and sends `{t: 'undoPick', selector}`; the browser removes the rule only if it is the one this tab's picker just
+  added (≤ 60 s, same site, main frame).
+- **Pop-up guard (SEC-023, `core/popup_guard.h`).** Veyra cancels every native pop-up and opens allowed ones as
+  tabs; before that the guard decides. Blocked: `$popup` list / custom rules (kept as document rules in an engine
+  of their own: adblock-rust drops them); about:blank / javascript: targets; no user gesture; more than one tab
+  per click; clicks on an invisible full-page overlay; a link whose address changed between press and click to
+  another site (the original link opens instead); script pop-ups to another site from a page-wide click handler
+  (window / document / html / body), from a click on plain page content, or from an ad iframe nobody clicked.
+  Allowed: the link the user clicked, middle / Ctrl / Cmd clicks, the site's own button handlers, known sign-in,
+  payment and share pages. A tab-under (the page sends itself to another site within 1.5 s of a pop-up, not to
+  the link clicked) is cancelled. The content agent reports presses and clicks (`click`), `window.open` /
+  scripted link clicks (`open`) and defuses invisible click-catchers (an invisible iframe or link to another site
+  over ≥ 30% of the page: the click is swallowed and the overlay gets `pointer-events: none`; other invisible
+  layers only after the browser blocked a pop-up they caused). Each blocked pop-up counts in `blocked` and
+  `popups`. `shields.setPopups` turns the guard off per site (pref `shields.popupAllow`, synced); reload to apply
+  to open pages. The scriptlet `veyra-defuse-overlays.js` (`defuse-overlays.js`) does the same for lists.
+- **Lists added by address (SHLD-002).** `shields.addList` takes an https address (redirects are not followed:
+  the error names the new address). Only that address is fetched, at once and then with the daily update
+  (ETag / If-Modified-Since); ≤ 10 MB and ≤ 300,000 rules, ≥ 1 rule; a failed download keeps the last good copy.
+  They join the standard engine (all levels except off). Process-wide like the built-in lists; the list of
+  addresses (with on/off) is mirrored to the pref `shields.userLists` and so syncs; a device with none adopts the
+  synced ones at start or when they change.
+- **Sync (SHLD-010):** `shields.customRules`, `shields.pickerRules`, `shields.userLists`, `shields.popupAllow` and
+  the level prefs sync with the other settings (the `shields.` prefix); the per-site lists in `shields.db` do not
+  sync yet.
 - **Switches (tests):** `--veyra-shields-test[=keep]` runs the offline end-to-end check
   (`tests/shields/shields_e2e.ps1`); `--veyra-shields-no-update` disables automatic list updates;
-  `--veyra-test-shields-rules=<file>` adds rules to the standard engine (`tests/shields/shields_v2_e2e.ps1`).
+  `--veyra-test-shields-rules=<file>` adds rules to the standard engine (`tests/shields/shields_v2_e2e.ps1`);
+  `--veyra-test-shields-http-lists` (test builds) lets `shields.addList` take http:// addresses for a local list
+  server (`tests/shields/shields_v3_e2e.ps1`).

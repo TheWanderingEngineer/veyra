@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstring>
 
+#include "app/features/shields/core/popup_guard.h"
 #include "app/features/shields/core/site_policy.h"
 #include "app/features/shields/core/tracking_params.h"
 #include "app/services/shields/shields_service.h"
@@ -171,6 +172,29 @@ CefResourceRequestHandler::ReturnValue ShieldsRequestHandler::OnBeforeResourceLo
   if (policy->gpc) request->SetHeaderByName("Sec-GPC", "1", /*overwrite=*/true);
 
   if (type == RT_MAIN_FRAME) {
+    // SEC-023 pop-up guard: a tab-under (the page sends itself to another
+    // site right after opening, or trying to open, a new tab) is cancelled;
+    // the page stays. Never typed, reloaded, back/forward or form loads.
+    {
+      int64_t until = 0;
+      std::string clicked;
+      state_->TabUnderGuard(browser_id, &until, &clicked);
+      if (until > 0) {
+        const unsigned tt = static_cast<unsigned>(request->GetTransitionType());
+        const bool link = (tt & TT_SOURCE_MASK) == TT_LINK && !(tt & TT_FORWARD_BACK_FLAG);
+        CefRefPtr<CefFrame> main = browser->GetMainFrame();
+        const std::string page = main ? main->GetURL().ToString() : std::string();
+        const std::string page_site = shields::SiteKeyForUrl(page);
+        if (!page_site.empty() && policy->LevelFor(page_site, is_private) != Level::kOff &&
+            !policy->PopupsAllowed(page_site) &&
+            shields::IsTabUnder(url, page, clicked, until, shields::PopupClockMs(), link)) {
+          if (test_mode_) LOG(WARNING) << "SHIELDSTEST io tab-under blocked " << url;
+          LOG(INFO) << "shields: tab-under navigation cancelled";
+          state_->IncrementPopups(browser_id);
+          return RV_CANCEL;
+        }
+      }
+    }
     // Never blocked (v1). PRIV-012: strip tracking parameters unless Shields
     // are off for the destination site.
     std::string final_url = url;

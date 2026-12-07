@@ -636,6 +636,18 @@ bool VeyraWindow::OnOpenURLFromTab(CefRefPtr<CefBrowser> browser,
   BasicsTest().routed.push_back(std::string(TargetName(target)) + "|" + url);
 #endif
   using page_basics::LinkTarget;
+  // SEC-023: the Shields pop-up guard (a page script can ask for a new tab
+  // this way too; real middle / modifier clicks on links pass).
+  if (const Tab* opener = FindTabByBrowser(browser);
+      opener && !opener->closing && target != LinkTarget::kPrivateWindow) {
+    const TabInfo info = MakeTabInfo(*opener);
+    bool blocked = false;
+    std::string instead;
+    NotifyFeatures([&](Feature& f) {
+      if (!blocked) blocked = f.BlockPopup(info, frame, url, user_gesture, &instead);
+    });
+    if (blocked) return true;
+  }
   switch (target) {
     case LinkTarget::kForegroundTab:
     case LinkTarget::kBackgroundTab:

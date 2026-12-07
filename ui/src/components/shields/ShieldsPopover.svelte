@@ -87,6 +87,22 @@
     }
   }
 
+  /** SEC-023: the pop-up guard off (or on again) for this site; pages already open keep their guard until reloaded. */
+  async function popups(allow: boolean): Promise<void> {
+    busy = true;
+    message = '';
+    try {
+      const next = parseTab(await call('shields.setPopups', { tabId: data.tabId, allow }));
+      if (!next) throw new Error('unexpected reply');
+      onchange(next);
+      needsReload = true;
+    } catch (e) {
+      message = `Could not change pop-ups (${String(e)})`;
+    } finally {
+      busy = false;
+    }
+  }
+
   function settings(): void {
     void send('tabs.new', { url: 'veyra://settings/#shields' });
     onclose();
@@ -119,6 +135,18 @@
       <Select small labelledby="shields-level" value={data.siteLevel} options={levels} disabled={busy || !data.siteEnabled} onchange={setLevel} />
     </div>
   </div>
+  {#if (data.popups > 0 || data.popupsAllowed) && data.siteEnabled && data.level !== 'off' && !data.private}
+    <p class="pops">
+      {#if data.popupsAllowed}
+        <span>Pop-ups allowed on this site</span>
+        <button type="button" class="inline" disabled={busy} onclick={() => popups(false)}>Block again</button>
+      {:else}
+        <span>Pop-ups blocked: <strong>{data.popups}</strong></span>
+        <span class="dot" aria-hidden="true">·</span>
+        <button type="button" class="inline" disabled={busy} onclick={() => popups(true)}>Allow on this site</button>
+      {/if}
+    </p>
+  {/if}
   {#if needsReload}
     <button type="button" class="reload" onclick={reload}>
       <svg class="icon" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66L20 8.5" /><path d="M20 3.5v5h-5" /></svg>
@@ -239,6 +267,33 @@
   }
   .note {
     padding: 0 2px;
+  }
+  /* SEC-023: one quiet line, only when the guard did something here (or is off for the site). */
+  .pops {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px var(--space-1);
+    margin: 0;
+    padding: 0 2px;
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
+  }
+  .pops strong {
+    color: var(--text-primary);
+    font-weight: var(--weight-semibold);
+    font-variant-numeric: tabular-nums;
+  }
+  .pops .dot {
+    color: var(--text-tertiary);
+  }
+  .pops .inline {
+    min-height: 24px;
+    margin-inline-start: -4px;
+    padding: 0 6px;
+    color: var(--accent);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
   }
   .warn {
     color: var(--danger);

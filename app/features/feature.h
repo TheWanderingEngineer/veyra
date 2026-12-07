@@ -541,6 +541,16 @@ class Feature {
   // profile.
   virtual void OnSaveAsCommand(int browser_id, const std::string& url) {}
 
+  // SEC-023 pop-up guard (Shields): a web page in |opener| asks for a new tab
+  // or window for |url| (window.open, a target=_blank link or form, a
+  // middle / modifier click; |frame| is the frame that asked). True blocks
+  // it; |*open_instead| (optional) is opened in its place. UI thread; the
+  // first feature that blocks wins.
+  virtual bool BlockPopup(const TabInfo& opener, CefRefPtr<CefFrame> frame, const std::string& url,
+                          bool user_gesture, std::string* open_instead) {
+    return false;
+  }
+
   // A handler returned here sees every resource request of every tab
   // (Shields, SHLD-001; privacy, PRIV-014/SEC-024): main frame, subframes and
   // subresources. Asked once per window when it is created; every non-null

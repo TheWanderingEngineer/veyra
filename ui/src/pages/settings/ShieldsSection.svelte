@@ -1,7 +1,7 @@
 <script lang="ts">
   // The Shields section of veyra://settings/ (SHLD-001..SHLD-005, PRIV-012, PRIV-013): global level, tracking
   // parameters, GPC, filter lists, site lists and import/export. Lazily loaded (sections.ts); Settings.svelte draws
-  // the <section> and its heading; SHLD-007: custom rules and the elements hidden with the element picker; events arrive through onPageEvent. Data layer: ./shieldsApi.ts.
+  // the <section> and its heading; SHLD-007: custom rules and the elements hidden with the element picker; events arrive through onPageEvent; SHLD-002 lists added by address; SEC-023 sites allowed to open pop-ups. Data layer: ./shieldsApi.ts.
   import { onMount } from 'svelte';
   import Radio from '../../lib/controls/Radio.svelte';
   import Switch from '../../lib/controls/Switch.svelte';
@@ -258,6 +258,40 @@
     }
   }
 
+  // SHLD-002: lists added by address, and a few well-known ones (official addresses; nothing is bundled).
+  const SUGGESTED = [
+    { name: 'uBlock filters – Badware risks', hint: 'sites that push malware or scams', url: 'https://ublockorigin.github.io/uAssets/filters/badware.txt' },
+    { name: 'uBlock filters – Annoyances', hint: 'pop-overs, newsletters, sticky banners', url: 'https://ublockorigin.github.io/uAssets/filters/annoyances-others.txt' },
+    { name: 'AdGuard Base', hint: 'ads EasyList misses', url: 'https://filters.adtidy.org/extension/ublock/filters/2_without_easylist.txt' },
+    { name: 'Liste AR', hint: 'ads on Arabic sites', url: 'https://easylist-downloads.adblockplus.org/liste_ar.txt' },
+    { name: "Fanboy's Social Blocking List", hint: 'social media buttons and widgets', url: 'https://easylist.to/easylist/fanboy-social.txt' },
+  ];
+  let listUrl = $state('');
+  let addingList = $state(false);
+  const suggestions = $derived(SUGGESTED.filter((sg) => !s?.userLists.some((l) => l.url === sg.url)));
+  const hostOf = (url: string) => {
+    try {
+      return new URL(url).hostname;
+    } catch {
+      return url;
+    }
+  };
+
+  async function addList(e: SubmitEvent | null, url = listUrl.trim()): Promise<void> {
+    e?.preventDefault();
+    if (!url) return;
+    addingList = true;
+    try {
+      s = (await shields.addList(url)).settings;
+      if (url === listUrl.trim()) listUrl = '';
+      say('List added; downloading it');
+    } catch (err) {
+      say(`Could not add the list: ${message(err)}`, true);
+    } finally {
+      addingList = false;
+    }
+  }
+
   function when(ms: number): string {
     if (!ms) return 'never';
     const d = Date.now() - ms;
@@ -354,6 +388,66 @@
     </div>
   </div>
 
+  <h3 id="shields-userlists">Lists you added</h3>
+  <div class="card">
+    {#each st.userLists as l (l.id)}
+      <div class="row">
+        <div class="text">
+          <span class="label"><label for="sh-ul-{l.id}">{l.title || hostOf(l.url)}</label></span>
+          <span class="hint mono clip" title={l.url}>{l.url}</span>
+          <span class="hint">
+            {#if l.status === 'updating'}
+              Downloading…
+            {:else if l.updated}
+              {l.rules.toLocaleString()} {l.rules === 1 ? 'rule' : 'rules'} · updated {when(l.updated)}
+            {:else}
+              Not downloaded yet
+            {/if}
+          </span>
+          {#if l.status === 'error' && l.error}
+            <span class="hint error">Download failed: {l.error}{l.updated ? ' (the last good copy stays in use)' : ''}</span>
+          {/if}
+          <span class="add">
+            <button class="link-button" type="button" disabled={l.status === 'updating'} aria-label="Update {l.title || l.url} now" onclick={() => apply(() => shields.refreshList(l.id), 'Could not update the list')}>Update</button>
+            <button class="link-button" type="button" aria-label="Remove {l.title || l.url}" onclick={() => apply(() => shields.removeList(l.id), 'Could not remove the list')}>Remove</button>
+          </span>
+        </div>
+        <Switch
+          id="sh-ul-{l.id}"
+          checked={l.enabled}
+          onchange={(e) => toggle(e.currentTarget, (on) => shields.setList(l.id, on), 'Could not change the list')}
+        />
+      </div>
+    {/each}
+    <form class="row column" onsubmit={addList}>
+      <div class="text">
+        <label class="label" for="sh-ul-add">Add a filter list</label>
+        <span class="hint">
+          The https:// address of a list in Adblock Plus / uBlock Origin format. Veyra downloads it from that address only,
+          then once a day. Only add lists you trust: a list can block or hide anything.
+        </span>
+      </div>
+      <div class="add">
+        <input class="field" id="sh-ul-add" type="url" bind:value={listUrl} placeholder="https://example.com/filters.txt" spellcheck="false" autocomplete="off" disabled={st.userLists.length >= st.maxUserLists} />
+        <button class="button" type="submit" disabled={!listUrl.trim() || addingList || st.userLists.length >= st.maxUserLists}>Add list</button>
+      </div>
+      {#if st.userLists.length >= st.maxUserLists}<p class="hint">At most {st.maxUserLists} lists can be added.</p>{/if}
+      {#if suggestions.length > 0 && st.userLists.length < st.maxUserLists}
+        <div class="text">
+          <span class="hint">Well-known lists (from their official addresses):</span>
+        </div>
+        <ul class="list">
+          {#each suggestions as sg (sg.url)}
+            <li>
+              <span class="text"><span>{sg.name}</span> <span class="hint">{sg.hint}</span></span>
+              <button class="link-button" type="button" disabled={addingList} aria-label="Add {sg.name}" onclick={() => addList(null, sg.url)}>Add</button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </form>
+  </div>
+
   <h3 id="shields-sites">Sites</h3>
   <div class="card">
     {#each SITE_LISTS as sl (sl.id)}
@@ -398,6 +492,24 @@
                 aria-label="Use the default level for {sl.host}"
                 onclick={() => apply(() => shields.setSite(sl.host, { level: 'default' }), 'Could not reset the site level')}>Use default</button
               >
+            </li>
+          {/each}
+        </ul>
+      {:else}
+        <p class="hint">None.</p>
+      {/if}
+    </div>
+    <div class="row column" id="shields-popups">
+      <div class="text">
+        <span class="label">Sites that may open pop-ups</span>
+        <span class="hint">Shields block pop-ups and new tabs you did not ask for. Allow a site from the Shields button in the sidebar.</span>
+      </div>
+      {#if st.popupAllow.length > 0}
+        <ul class="list">
+          {#each st.popupAllow as host (host)}
+            <li>
+              <span class="mono">{host}</span>
+              <button class="link-button" type="button" aria-label="Block pop-ups on {host} again" onclick={() => apply(() => shields.setPopups(host, false), 'Could not change the site')}>Remove</button>
             </li>
           {/each}
         </ul>

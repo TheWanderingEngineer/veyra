@@ -1789,7 +1789,21 @@ bool VeyraWindow::OnBeforePopup(CefRefPtr<CefBrowser> browser,
                                 client, settings, extra_info,
                                 no_javascript_access);
   }
-  const std::string url = target_url.ToString();
+  std::string url = target_url.ToString();
+  // SEC-023: the Shields pop-up guard may block it (or open the link the
+  // user really clicked instead).
+  if (const Tab* opener = FindTabByBrowser(browser); opener && !opener->closing) {
+    const TabInfo info = MakeTabInfo(*opener);
+    bool blocked = false;
+    std::string instead;
+    NotifyFeatures([&](Feature& f) {
+      if (!blocked) blocked = f.BlockPopup(info, frame, url, user_gesture, &instead);
+    });
+    if (blocked) {
+      if (instead.empty()) return true;
+      url = instead;
+    }
+  }
   if (!url.empty() && !IsVeyraUrl(url)) {
     const bool background =
         target_disposition == CEF_WOD_NEW_BACKGROUND_TAB;

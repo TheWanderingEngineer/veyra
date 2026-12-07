@@ -13,9 +13,12 @@ export interface TabShields {
   level: Level;
   globalLevel: Level;
   private: boolean;
+  popups: number; // SEC-023: pop-ups blocked on this page (also in blocked)
+  popupsAllowed: boolean;
 }
 
 const level = (v: unknown): Level => (v === 'off' || v === 'aggressive' ? v : 'standard');
+const count = (v: unknown): number => (typeof v === 'number' && v > 0 ? v : 0);
 
 /** A `shields.get` / `shields.setSite` reply, or a `shields.changed` event applied to `old`. */
 export function parseTab(v: unknown, old?: TabShields): TabShields | null {
@@ -25,11 +28,13 @@ export function parseTab(v: unknown, old?: TabShields): TabShields | null {
     tabId: o.tabId as number,
     host: o.host,
     applicable: o.applicable === true,
-    blocked: typeof o.blocked === 'number' && o.blocked > 0 ? o.blocked : 0,
+    blocked: count(o.blocked),
     siteEnabled: o.siteEnabled !== false,
     siteLevel: o.siteLevel === 'standard' || o.siteLevel === 'aggressive' ? o.siteLevel : 'default',
     level: level(o.level),
     globalLevel: level(o.globalLevel),
     private: o.private === true,
+    popups: count(o.popups),
+    popupsAllowed: o.popupsAllowed === true,
   };
 }

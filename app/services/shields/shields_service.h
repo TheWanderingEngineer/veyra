@@ -58,6 +58,22 @@ struct ListInfo {
   std::string error;
 };
 
+// A user-added filter list (SHLD-002), compiled into the standard engine
+// once downloaded. Process-wide like the built-in lists.
+struct UserListInfo {
+  std::string id;        // "user-<hash>"
+  std::string url;
+  std::string title;     // "! Title:" of the list ("" if none or not downloaded yet)
+  bool enabled = true;
+  bool downloaded = false;
+  int64_t updated = 0;   // ms: when the copy in use was downloaded (0: never)
+  int64_t rules = 0;
+  bool updating = false;
+  std::string error;
+};
+
+enum class AddListResult { kAdded, kInvalidUrl, kDuplicate, kTooMany };
+
 // The network decision for one request at one level.
 struct Decision {
   bool block = false;        // Cancel (or redirect) the request.
@@ -129,6 +145,10 @@ class ShieldsService {
   // $csp directives for a document / sub_frame ("" if none).
   std::string Csp(std::string_view url, std::string_view source_url, std::string_view type,
                   Level level) const;
+  // Pop-up guard: whether a new tab/window for |url| opened by a page at
+  // |source_url| is blocked by a list's $popup rule (filter_lists.h
+  // SplitPopupRules) or a $document/$all rule. Party does not matter.
+  bool CheckPopup(std::string_view url, std::string_view source_url, Level level) const;
   // Scriptlet rules for renderer processes (SHLD-006).
   ScriptletPayloadInfo scriptlet_payload() const;
   // Whether some scriptlet rule (of the engines loaded) may apply to |host|
@@ -137,8 +157,26 @@ class ShieldsService {
 
   // ---- lists ----
   std::vector<ListInfo> Lists() const;
-  // False for an unknown id. Rebuilds the affected engine in the background.
+  // False for an unknown id (built-in or user list). Rebuilds the affected
+  // engine in the background.
   bool SetListEnabled(std::string_view id, bool enabled);
+
+  // ---- user-added lists (SHLD-002) ----
+  std::vector<UserListInfo> UserLists() const;
+  // Adds a list by address (NormalizeListUrl; |allow_http| test builds
+  // only). |*id| receives its id (also for kDuplicate). The caller fetches
+  // it (ListUpdater::FetchList); it joins the engine once downloaded.
+  AddListResult AddUserList(std::string_view url, bool allow_http, std::string* id);
+  // Removes it and its downloaded copy. False for an unknown id.
+  bool RemoveUserList(std::string_view id);
+  // The address to fetch a list from (built-in or user), "" if unknown.
+  std::string ListUrl(std::string_view id) const;
+  // Ids of every enabled list (built-in first), for an update run.
+  std::vector<std::string> EnabledListIds() const;
+  // A single list fetch outside a full update (a list just added, "Retry"):
+  // marks it updating; EndListFetch rebuilds the engine if it changed.
+  void BeginListFetch(const std::string& id);
+  void EndListFetch(const std::string& id);
   bool auto_update() const;
   void SetAutoUpdate(bool enabled);
   int64_t last_check() const;
@@ -191,6 +229,10 @@ class ShieldsService {
   mutable std::mutex engine_mutex_;
   std::shared_ptr<const Engine> standard_;
   std::shared_ptr<const Engine> aggressive_;
+  // $popup rules of each engine's lists, as document rules (null if none).
+  std::shared_ptr<const Engine> popup_standard_;
+  std::shared_ptr<const Engine> popup_aggressive_;
+  std::set<std::string, std::less<>> single_fetches_;  // state_mutex_
   // Scriptlet rules split off each engine's lists (SHLD-006).
   std::vector<ScriptletSection> scriptlets_standard_;
   std::vector<ScriptletSection> scriptlets_aggressive_;
