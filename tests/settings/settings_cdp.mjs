@@ -155,6 +155,7 @@ await js(`(() => { const i = document.getElementById('settings-search'); i.focus
 check(
   await until(`[...document.querySelectorAll('main section.result')].map((s) => s.id).join() === 'result-system' && !!document.getElementById('system-gpu') && !document.getElementById('system-backups')`),
   'search "hardware" shows only the hardware acceleration row',
+  await js(`JSON.stringify({ results: [...document.querySelectorAll('main section.result')].map((s) => s.id), gpu: !!document.getElementById('system-gpu'), backups: !!document.getElementById('system-backups') })`),
 );
 check(await until(`(CSS.highlights.get('st-match')?.size ?? 0) > 0`), 'search matches are highlighted');
 await shot('search-hardware');

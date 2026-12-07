@@ -54,6 +54,8 @@ export function concepts(text: string): string[] {
 const FIELD = { label: 1, keywords: 0.8, text: 0.6 };
 const NEAR = 0.75; // A prefix or one-typo match.
 const MIN_SCORE = 0.45;
+/** A hit must reach this share of the best hit's score. */
+const RELATIVE_MIN = 0.25;
 
 interface Entry {
   doc: Doc;
@@ -137,8 +139,10 @@ export function searchIntents(index: Index, query: string, limit = 8): Hit[] {
       scores.set(e, Math.max(scores.get(e) ?? 0, 0) + boost - i * 0.05);
     });
   }
+  // Hits far below the best one are noise next to it ("hardware": the other System rows), not matches.
+  const top = Math.max(0, ...scores.values());
   return [...scores]
-    .filter(([, s]) => s >= MIN_SCORE)
+    .filter(([, s]) => s >= MIN_SCORE && s >= top * RELATIVE_MIN)
     .sort((a, b) => b[1] - a[1] || a[0].doc.label.length - b[0].doc.label.length)
     .slice(0, limit)
     .map(([e, score]) => ({ target: e.doc.target, label: e.doc.label, detail: e.doc.detail, score }));
