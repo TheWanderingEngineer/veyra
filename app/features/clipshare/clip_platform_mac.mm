@@ -64,8 +64,10 @@ void Poll(int generation) {
       } else if (Concealed(pb)) {
         change.source = Source::kConcealed;
       } else {
-        // Veyra's own copy only if Veyra was the active app over the whole interval.
-        change.source = active && g_was_active ? Source::kVeyra : Source::kOtherApp;
+        // Veyra's own copy: Veyra was the active app over the whole interval, or it is active now and the copy
+        // carries Chromium's source-URL type (copies from web content; a copy made right after switching to Veyra).
+        const bool chromium = [pb.types containsObject:@"org.chromium.source-url"];
+        change.source = active && (g_was_active || chromium) ? Source::kVeyra : Source::kOtherApp;
       }
       if (Callback()) {
         auto cb = Callback();

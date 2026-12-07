@@ -30,8 +30,10 @@ encrypted and expire after an hour (`ttl_seconds = 3600`).
 
 **Which copies are Veyra's**: Windows: the clipboard owner window belongs to the Veyra process
 (`GetClipboardOwner`, notified by `AddClipboardFormatListener`). macOS: the pasteboard's change count is polled every
-500 ms while sharing is on; a change counts as Veyra's when Veyra was the active app at this and the previous poll
-(KNOWN_GAPS: a copy made within half a second of switching apps can be misattributed).
+500 ms while sharing is on; a change counts as Veyra's when Veyra is the active app and either was at the previous
+poll too or the copy carries Chromium's `org.chromium.source-url` type (a copy from web content made right after
+switching to Veyra). KNOWN_GAPS: a copy made in another Chromium browser just before switching to Veyra can be
+shared; a copy from Veyra's own UI right after switching to it can be missed.
 
 Callers: `veyra://settings` only. Private windows get 403.
 
