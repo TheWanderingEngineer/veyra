@@ -1,5 +1,6 @@
 // Board interactions (a lazy chunk, loaded when the page is idle: the page budget): pointer drag and drop of cards
-// and columns, and the keyboard (arrows move the focus, Alt+arrows move the card, Enter / F2 / Delete).
+// and columns, and the keyboard (arrows move the focus, Shift+arrows move the card, Enter / F2 / Delete). Not
+// Alt+arrows: Alt+Left / Right are the browser's Back / Forward and never reach the page on Windows.
 //
 // Cards: the pressed card lifts into a ghost that follows the pointer; a slot of its height opens where it would land
 // (the column under the pointer, between the midpoints of the other cards there) and the other cards glide aside
@@ -215,7 +216,7 @@ const ARROWS: Record<string, [number, number]> = { ArrowUp: [0, -1], ArrowDown: 
 export function cardKey(h: Host, e: KeyboardEvent, id: string): boolean {
   const a = ARROWS[e.key];
   if (a) {
-    if (e.altKey) void moveBy(h, id, a[0], a[1]);
+    if (e.shiftKey || e.altKey) void moveBy(h, id, a[0], a[1]);
     else focusNear(h, id, a[0], a[1]);
   } else if (e.key === 'Enter' || e.key === ' ') h.details(id);
   else if (e.key === 'F2') h.edit(id);
@@ -240,7 +241,7 @@ function focusNear(h: Host, id: string, dx: number, dy: number) {
   if (target) h.focusCard(target);
 }
 
-/** Alt+arrows: one place up / down, or to the next open column at the same height. */
+/** Shift+arrows (or Alt+Up / Down): one place up / down, or to the next open column at the same height. */
 async function moveBy(h: Host, id: string, dx: number, dy: number) {
   const cols = h.board.columns.filter((c) => !c.collapsed);
   const ci = cols.findIndex((c) => c.cards.includes(id));

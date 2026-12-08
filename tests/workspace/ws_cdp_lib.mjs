@@ -39,7 +39,7 @@ export function cdp(port, mac) {
     let seq = 0;
     const pending = new Map();
     const errors = [];
-    const downloads = [];
+    const logs = [];
     ws.onmessage = (m) => {
       const msg = JSON.parse(m.data);
       if (msg.id && pending.has(msg.id)) {
@@ -48,6 +48,8 @@ export function cdp(port, mac) {
         msg.error ? p.rej(new Error(JSON.stringify(msg.error))) : p.res(msg.result);
       } else if (msg.method === 'Runtime.exceptionThrown') {
         errors.push(msg.params.exceptionDetails?.exception?.description ?? msg.params.exceptionDetails?.text);
+      } else if (msg.method === 'Runtime.consoleAPICalled') {
+        logs.push(`${msg.params.type}: ${msg.params.args.map((a) => a.value ?? a.description ?? '').join(' ')}`);
       }
     };
     const send = (method, params = {}) =>
@@ -101,7 +103,7 @@ export function cdp(port, mac) {
       js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const r = e.getBoundingClientRect();
         return { x: r.left + r.width / 2, y: r.top + r.height / 2, left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }; })()`);
     const close = () => ws.close();
-    return { ws, send, js, call, mouse, click, drag, key, type, rect, close, errors, downloads };
+    return { ws, send, js, call, mouse, click, drag, key, type, rect, close, errors, logs };
   }
 
   return { targets, pageTargets, connect };

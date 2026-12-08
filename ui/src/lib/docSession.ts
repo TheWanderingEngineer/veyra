@@ -94,7 +94,7 @@ export async function openDoc<T>(opts: DocOptions<T>): Promise<LoadResult<T>> {
       return;
     }
     // Restored (in another tab or the sidebar) while this page shows the deleted state.
-    if (gone) return location.reload();
+    if (gone) return reload();
     const rev = typeof e.data.rev === 'number' ? e.data.rev : 0;
     if (rev && rev <= saver.rev) return;
     void pull();
@@ -130,9 +130,19 @@ export async function openDoc<T>(opts: DocOptions<T>): Promise<LoadResult<T>> {
   return { ok: true, session };
 }
 
+/**
+ * Reloads the page through the browser (nav.reload on its own tab). A reload started by the page itself
+ * (location.reload) loses the new page's event subscription in the browser: no workspace.changed afterwards.
+ */
+export const reload = (): void => void workspace.call('nav.reload').catch(() => location.reload());
+
+/** Opens another document in this tab (through the browser, as reload). */
+export const openHere = (kind: Kind, id: string): void =>
+  void workspace.call('nav.go', { text: `veyra://${kind}/?id=${id}` }).catch(() => location.replace(`?id=${id}`));
+
 /** A page opened on a deleted document reloads when it is restored elsewhere. */
 function reloadOnRestore(id: string): void {
   workspace.subscribe((e) => {
-    if (e.event === 'workspace.changed' && e.data.id === id && e.data.deleted === false) location.reload();
+    if (e.event === 'workspace.changed' && e.data.id === id && e.data.deleted === false) reload();
   });
 }

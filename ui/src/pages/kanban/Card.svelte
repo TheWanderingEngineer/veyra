@@ -27,7 +27,7 @@
   const due = $derived(dueState(card.due));
 </script>
 
-<!-- svelte-ignore a11y_no_noninteractive_tabindex (a card takes focus: arrows, Alt+arrows, Enter; Kanban.svelte) -->
+<!-- svelte-ignore a11y_no_noninteractive_tabindex (a card takes focus: arrows, Shift+arrows, Enter; Kanban.svelte) -->
 <li
   class="card {tone.cls}"
   class:editing

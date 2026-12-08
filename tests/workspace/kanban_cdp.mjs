@@ -4,7 +4,7 @@
 // Input is DevTools Input events into the page and bridge commands (never OS input). Covers:
 //  - a new board: three columns (To do, Doing, Done), the tab title and tab icon;
 //  - quick add with Enter, inline title edit (F2), dragging a card to another column with the mouse (a real
-//    pointer gesture), Alt+Arrow moves a card, the card's color, undo / redo (keys), board name;
+//    pointer gesture), Shift+Arrow moves a card, the card's color, undo / redo (keys), board name;
 //  - every change is saved (workspace.get) and survives a reload; two tabs of one board follow each other;
 //  - deleted in the sidebar: the page shows Restore, which brings it back; bad stored data never breaks the page;
 //  - a 320-card board renders and still drags (time and frame gaps printed);
@@ -103,10 +103,10 @@ if (phase === 'main') {
   check(await until(async () => same(await cardsIn(p, 1), ['Alpha']), 2000), `${mac ? 'Cmd' : 'Ctrl'}+Shift+Z redoes`);
   check(await until(async () => same((await saved(p, id))?.cols[1], ['Alpha']), 3000), 'undo and redo are saved');
 
-  // Keyboard: Alt+ArrowRight moves the focused card to the next column; F2 edits its title.
+  // Keyboard: Shift+ArrowRight moves the focused card to the next column; F2 edits its title.
   await p.js(`document.querySelector(${JSON.stringify(await cardSel(p, 'Alpha'))}).focus(); 1`);
-  await p.key('ArrowRight', 'alt');
-  check(await until(async () => same(await cardsIn(p, 2), ['Alpha']), 2000), 'Alt+ArrowRight moves the card to Done');
+  await p.key('ArrowRight', 'shift');
+  check(await until(async () => same(await cardsIn(p, 2), ['Alpha']), 2000), 'Shift+ArrowRight moves the card to Done');
   check(await until(() => p.js(`document.activeElement?.matches('.card[data-id]') && document.activeElement.textContent.includes('Alpha')`), 2000), 'the moved card keeps the focus');
   await p.key('F2');
   if (await until(() => p.js(`document.activeElement?.tagName === 'TEXTAREA'`), 3000)) {
@@ -124,7 +124,8 @@ if (phase === 'main') {
     if (sw) await p.click(sw.x, sw.y);
     await p.key('Escape');
     await until(() => p.js(`!document.querySelector('dialog.sheet[open]')`), 2000);
-    check(await until(() => p.js(`document.querySelector(${JSON.stringify(await cardSel(p, 'Beta'))})?.classList.contains('tone-pink')`), 2000), 'the card takes its own color (pink sticky note)');
+    const beta = await cardSel(p, 'Beta');
+    check(await until(() => p.js(`document.querySelector(${JSON.stringify(beta)})?.classList.contains('tone-pink')`), 2000),'the card takes its own color (pink sticky note)');
     check(await until(async () => {
       const s = await saved(p, id);
       return Object.values(s.data.cards).find((c) => c.title === 'Beta')?.color === 'pink';
@@ -140,7 +141,7 @@ if (phase === 'main') {
 
   // ---------------------------------------------------------------- reload
   const before = await columns(p);
-  await p.js('location.reload(); 1');
+  await sb.call('nav.reload'); // The browser's Reload (a page's own location.reload loses its event subscription: reported).
   await sleep(300);
   await until(() => p.js(`!!document.querySelector('.board .col[data-col] .card')`), 10000);
   check(same(await columns(p), before), 'everything is there after a reload', JSON.stringify(await columns(p)));
@@ -172,8 +173,9 @@ if (phase === 'main') {
   // ---------------------------------------------------------------- deleted, then restored
   check((await sb.call('workspace.delete', { id }))?.ok === true, 'the sidebar deletes the board');
   check(await until(() => p.js(`!!document.querySelector('.gone') && [...document.querySelectorAll('.gone button')].some((b) => b.textContent.trim() === 'Restore')`), 4000), 'the open page shows "deleted" with Restore');
-  const restore = await p.js(`(() => { const b = [...document.querySelectorAll('.gone button')].find((b) => b.textContent.trim() === 'Restore'); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-  await p.click(restore.x, restore.y);
+  const restore = await p.js(`(() => { const b = [...document.querySelectorAll('.gone button')].find((b) => b.textContent.trim() === 'Restore'); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  if (restore) await p.click(restore.x, restore.y);
+  else await sb.call('workspace.restore', { id });
   await sleep(500);
   check(await until(async () => (await cardsIn(p, 0)).length === 3, 8000), 'Restore brings the board back with its cards');
 

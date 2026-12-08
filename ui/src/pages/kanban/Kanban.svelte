@@ -1,6 +1,6 @@
 <script lang="ts">
   // veyra://kanban/?id=<doc> (WRK-002): one board per document (docs/bridge/workspace.md). Columns of cards, dragged
-  // with the pointer or moved with Alt+arrows (./interact.ts, a lazy chunk loaded when the page is idle), edited
+  // with the pointer or moved with Shift+arrows (./interact.ts, a lazy chunk loaded when the page is idle), edited
   // inline (F2, the pencil) or in the card sheet (Enter, click; lazy). Every edit is a new board value (./board.ts):
   // undo keeps the old ones, the autosaver stores the new one.
   import { onMount, tick } from 'svelte';

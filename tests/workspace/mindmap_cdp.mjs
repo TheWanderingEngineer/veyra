@@ -88,8 +88,12 @@ if (phase === 'main') {
   check(await typeTopic(p, 'Leaf'), 'Tab on Branch A adds Leaf');
   await p.key('Tab');
   check(await typeTopic(p, 'فكرة'), 'a right-to-left topic');
-  const s1 = await saved(p, id);
-  check(same(s1?.tree['Mind map'], ['Branch A', 'Branch B']) && same(s1?.tree['Branch A'], ['Leaf']) && same(s1?.tree.Leaf, ['فكرة']), 'the topics are saved', JSON.stringify(s1?.tree));
+  let s1;
+  const topicsSaved = await until(async () => {
+    s1 = await saved(p, id);
+    return same(s1?.tree['Mind map'], ['Branch A', 'Branch B']) && same(s1?.tree['Branch A'], ['Leaf']) && same(s1?.tree.Leaf, ['فكرة']);
+  }, 3000);
+  check(topicsSaved, 'the topics are saved', JSON.stringify(s1?.tree));
   await sleep(600); // Layout transitions.
   const root = await byText(p, 'Mind map');
   const a = await byText(p, 'Branch A');
@@ -184,7 +188,7 @@ if (phase === 'main') {
   // ---------------------------------------------------------------- reload
   const shape = async () => (await nodes(p)).map((n) => `${n.level}:${n.text}`).sort();
   const was = await shape();
-  await p.js('location.reload(); 1');
+  await sb.call('nav.reload'); // The browser's Reload (a page's own location.reload loses its event subscription: reported).
   await sleep(400);
   await until(async () => (await nodes(p)).length === was.length, 10000);
   check(same(await shape(), was), 'every topic is there after a reload', JSON.stringify(await shape()));

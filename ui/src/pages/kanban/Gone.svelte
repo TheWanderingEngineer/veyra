@@ -1,6 +1,7 @@
 <script lang="ts">
   // A workspace page whose document is missing (docs/bridge/workspace.md "Page rules"): never a blank page.
   import { workspace, type Kind } from '../../lib/workspace';
+  import { openHere, reload } from '../../lib/docSession';
 
   let { kind, id, noun, error = '', restorable = false }: { kind: Kind; id: string; noun: string; error?: string; restorable?: boolean } = $props();
   let failed = $state('');
@@ -8,12 +9,12 @@
   /** "New board": a fresh document in this tab. */
   async function replaceWithNew() {
     const m = await workspace.create(kind);
-    location.replace(`?id=${m.id}`);
+    openHere(kind, m.id);
   }
 
   async function restoreAndReload() {
     await workspace.restore(id);
-    location.reload();
+    reload();
   }
 
   async function run(fn: () => Promise<void>) {
