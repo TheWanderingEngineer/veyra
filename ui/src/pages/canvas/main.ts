@@ -5,13 +5,18 @@ import '../../styles/page.css';
 import '../../styles/kit.css';
 import './canvas.css';
 import { initPageTheme } from '../../lib/theme';
-import { autosaver, docIdFromUrl, isMissing, workspace, type Doc } from '../../lib/workspace';
+import { autosaver, docIdFromUrl, isMissing, isRestorable, workspace, type Doc } from '../../lib/workspace';
+import { setKindFavicon } from '../../lib/workspaceFavicon';
 import { Editor } from './editor';
 import { lazy } from './load';
 import { merge, parseData, toData, MAX_DATA_BYTES, type Obj } from './model';
 import { mountUi } from './ui';
 
 initPageTheme();
+// The tab icon: the canvas line icon in the accent, drawn again when the theme or palette changes (<html> attributes).
+setKindFavicon('canvas');
+let iconFrame = 0;
+new MutationObserver(() => (iconFrame ||= requestAnimationFrame(() => ((iconFrame = 0), setKindFavicon('canvas'))))).observe(document.documentElement, { attributes: true });
 const app = document.getElementById('app')!;
 const id = docIdFromUrl();
 
@@ -72,7 +77,7 @@ async function boot(): Promise<void> {
   try {
     doc = await workspace.get(id);
   } catch (e) {
-    return showState(isMissing(e) ? 'deleted' : 'error');
+    return showState(isRestorable(e) ? 'deleted' : isMissing(e) ? 'none' : 'error');
   }
   start(doc);
 }
@@ -173,8 +178,10 @@ function start(doc: Doc): void {
   }
   workspace.subscribe((e) => {
     if (e.event !== 'workspace.changed' || e.data.id !== id) return;
+    // Restored in another tab while this one shows "deleted": open it again.
+    if (app.querySelector('.state')) return void (e.data.deleted ? undefined : location.reload());
     workspace.get(id).then(applyRemote, (err) => {
-      if (isMissing(err)) showState('deleted');
+      if (isMissing(err)) showState(isRestorable(err) ? 'deleted' : 'none');
     });
   });
 
