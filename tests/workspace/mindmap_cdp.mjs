@@ -48,7 +48,7 @@ async function openPage(id) {
   await until(async () => (t = (await pageTargets(`veyra://mindmap/?id=${id}`))[0]), 10000);
   if (!t) return null;
   const p = await connect(t);
-  await until(() => p.js(`!!document.querySelector('.stage .node[data-id]') || !!document.querySelector('.gone')`), 10000);
+  await until(() => p.js(`!!document.querySelector('.page:not(.loading) .stage .node[data-id]') || !!document.querySelector('.gone')`), 10000);
   return p;
 }
 async function clickNode(p, text) {
@@ -207,7 +207,7 @@ if (phase === 'main') {
     return false;
   }, 8000);
   if (check(!!p2, 'a second tab opens the same map')) {
-    await until(() => p2.js(`!!document.querySelector('.stage .node[data-id]')`), 8000);
+    await until(() => p2.js(`!!document.querySelector('.page:not(.loading) .stage .node[data-id]')`), 8000);
     await sleep(500);
     await clickNode(p2, 'Mind map');
     await p2.key('Tab');
