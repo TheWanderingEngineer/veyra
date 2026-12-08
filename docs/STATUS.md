@@ -1044,7 +1044,7 @@
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
 | WRK-001 | P1 | Workspace tabs core + sidebar "new" menu | In Progress | Win, Mac | tests/unit/workspace_test.cc, internal_pages_test.cc, history_url_test.cc; ui/tests/workspace-menu.test.mjs, intent.test.mjs; tests/workspace/workspace_e2e.ps1 | app/features/workspace (workspace.db, workspace.* commands, 30-day recently deleted, daily purge, busy/alarm keep the tab awake: sleep outcome busy-page); hosts kanban/canvas/mindmap/dashboard/pomodoro (strict CSP, error page when the html is missing, 9 MiB queries, history with the page title, never synced); sidebar right-click menu (lazy chunk) with Customize (pref appearance.workspaceMenu, synced); 5 palette commands + intent phrases |
-| WRK-006 | P1 | Pomodoro page | In Progress | Win, Mac | — | ui/pomodoro.html + ui/src/pages/pomodoro/ |
+| WRK-006 | P1 | Pomodoro page | In Progress | Win, Mac | ui/tests/pomodoro.test.mjs; tests/workspace/workspace_e2e.ps1 | ui/pomodoro.html + ui/src/pages/pomodoro/: timer from wall-clock timestamps with a progress ring, focus/short/long with lengths and "long break every N", auto-start, task label, today's day strip with totals, WebAudio chimes per moment + volume + your own sound (≤ 2 MB, base64 in the document, decodeAudioData), ticking and ambience (off by default), 5 color moods, tab title "12:34 · Focus" and a progress tab icon, keys Space/S/R/1-3; rings from the browser's alarm in a background tab; the tab never sleeps while it runs. Sounds and settings sheet are lazy chunks (page 69.15/70 KB JS). Limits: KNOWN_GAPS #24 |
 
 ## Withdrawn / Deferred
 

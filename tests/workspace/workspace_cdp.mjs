@@ -50,6 +50,11 @@ async function connect(target) {
       errors.push(msg.params.exceptionDetails?.exception?.description ?? msg.params.exceptionDetails?.text);
     }
   };
+  // A target that goes away (its tab closed) ends what was waiting on it.
+  ws.onclose = () => {
+    for (const p of pending.values()) p.rej(new Error('target closed'));
+    pending.clear();
+  };
   const send = (method, params = {}) =>
     new Promise((res, rej) => {
       const id = ++seq;
@@ -61,7 +66,10 @@ async function connect(target) {
     if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails).slice(0, 300));
     return r.result.value;
   };
+  // A command whose reply never comes (the window closed under it) gives up after 15 s.
   const call = (cmd, args = {}) =>
+    Promise.race([sleep(15000).then(() => 'timeout'), callNow(cmd, args)]);
+  const callNow = (cmd, args) =>
     js(`new Promise((res) => window.cefQuery({ request: JSON.stringify({ v: 1, cmd: ${JSON.stringify(cmd)}, args: ${JSON.stringify(args)} }),
       persistent: false, onSuccess: (r) => { try { res(JSON.parse(r)); } catch { res(r); } }, onFailure: (c, m) => res(c + ' ' + m) }))`);
   const close = () => ws.close();
@@ -86,8 +94,8 @@ if (!sidebarTarget) {
   console.log('FAIL  sidebar target');
   process.exit(1);
 }
-const sb = await connect(sidebarTarget);
-const { js, send, call } = sb;
+let sb = await connect(sidebarTarget);
+let { js, send, call } = sb;
 const jsUntil = (expr, ms) => until(() => js(expr), ms);
 await jsUntil(`!!document.querySelector('.tabs .new-tab')`, 20000);
 
@@ -347,7 +355,7 @@ if (phase === 'main') {
   }
   // Pomodoro: checks of its own page (WRK-006) when this build has it.
   const pomo = opened.pomodoro;
-  if (pomo?.kindPage) await pomodoroChecks(pomo);
+  if (pomo?.kindPage) await pomodoroChecks(pomo, kb.tab);
   else info('pomodoro: no page in this build (WRK-006 checks skipped)');
 
   const exceptions = Object.values(opened).flatMap((o) => o.page.errors);
@@ -366,6 +374,17 @@ if (phase === 'main') {
 // ---------------------------------------------------------------- restart
 if (phase === 'restart') {
   const ids = JSON.parse(process.env.VEYRA_WS_IDS ?? '{}');
+  // The session may bring back more than one window: use the one with the restored workspace tabs.
+  await sleep(3000);
+  for (const t of await pageTargets('veyra://ui/')) {
+    const other = t.id === sidebarTarget.id ? sb : await connect(t);
+    const n = await other.js(`document.querySelectorAll('.tabs .tab[data-key^="t"]').length`).catch(() => 0);
+    info(`window with ${n} tab(s)`);
+    if (n >= 4) {
+      sb = other;
+      ({ js, send, call } = sb);
+    }
+  }
   await until(async () => (await rows()).length >= 4, 15000);
   const list = await rows();
   info(`restored rows: ${list.map((r) => `${r.pinned ? 'p:' : ''}${r.title}${r.sleeping ? ' (asleep)' : ''}`).join(' | ')}`);
@@ -387,49 +406,75 @@ if (phase === 'restart') {
 }
 
 // ---------------------------------------------------------------- Pomodoro (WRK-006)
-async function pomodoroChecks(pomo) {
+async function pomodoroChecks(pomo, otherTab) {
   const p = pomo.page;
+  const space = async () => {
+    await p.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+    await p.send('Input.dispatchKeyEvent', { type: 'char', text: ' ', key: ' ', code: 'Space' });
+    await p.send('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+  };
+  const html = (k) => p.js(`document.documentElement.dataset.${k} ?? ''`);
   await call('tabs.activate', { id: pomo.tab });
   check(await until(() => p.js(`!!document.querySelector('[data-pomo-time]')`), 6000), 'pomodoro: the timer shows');
-  check(await p.js(`/^Pomodoro$|Pomodoro/.test(document.title)`), `pomodoro: the tab title is the document's ("${await p.js('document.title')}")`);
-  check(await p.js(`!!document.querySelector('link[rel="icon"]')?.href.startsWith('data:image/png')`), 'pomodoro: the tab icon is the kind\'s icon');
+  check((await p.js(`document.querySelector('[data-pomo-time]').textContent.trim()`)) === '25:00', 'pomodoro: 25:00 to start with');
+  check((await p.js('document.title')) === 'Pomodoro', `pomodoro: the tab title is the document's ("${await p.js('document.title')}")`);
+  check(await p.js(`!!document.querySelector('link[rel="icon"]')?.href.startsWith('data:image/png')`), "pomodoro: the tab icon is the kind's icon");
   // Space starts.
-  await p.js(`document.body.focus(); 1`);
-  await p.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
-  await p.send('Input.dispatchKeyEvent', { type: 'char', text: ' ', key: ' ', code: 'Space' });
-  await p.send('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
-  check(await until(() => p.js(`document.documentElement.dataset.pomoState === 'running'`), 3000), 'pomodoro: Space starts the focus session');
+  await p.js(`document.activeElement?.blur(); 1`);
+  await space();
+  check(await until(async () => (await html('pomoState')) === 'running', 3000), 'pomodoro: Space starts the focus session');
   check(await until(() => p.js(`/^\\d{1,2}:\\d{2} · Focus$/.test(document.title)`), 3000), `pomodoro: the title counts down ("${await p.js('document.title')}")`);
   const t1 = await p.js('document.title');
   await sleep(2100);
-  check((await p.js('document.title')) !== t1, 'pomodoro: …and keeps counting');
-  await call('tabs.activate', { id: pomo.tab === undefined ? 0 : (await rows()).find((r) => !r.active && r.id !== pomo.tab)?.id });
+  check((await p.js('document.title')) !== t1, `pomodoro: …and keeps counting ("${await p.js('document.title')}")`);
+  await sleep(600); // The autosave.
+  const doc = await call('workspace.get', { id: pomo.id });
+  check(doc?.data?.run?.state === 'running' && typeof doc?.data?.run?.endMs === 'number', 'pomodoro: the running timer is in the document', JSON.stringify(doc?.data?.run));
+  // In the background now: the running timer keeps its tab awake.
+  await call('tabs.activate', { id: otherTab });
   await sleep(300);
   await call('tabs.sleep', { id: pomo.tab });
   await sleep(600);
-  check(!(await rows()).find((r) => r.id === pomo.tab)?.sleeping, 'pomodoro: a running timer keeps its tab awake (in the background)');
-  // A session that ends in 3 s (its document says it started 25 min - 3 s ago), with the tab in the background.
-  const doc = await call('workspace.get', { id: pomo.id });
-  const d = doc.data;
-  check(d?.run?.state === 'running' && typeof d?.run?.endMs === 'number', 'pomodoro: the running state is in the document', JSON.stringify(d?.run));
+  check(!(await rows()).find((r) => r.id === pomo.tab)?.sleeping, 'pomodoro: a running timer keeps its tab awake');
+  // Another tab (here the sidebar) changes the document: the session ends in 3 s. The hidden page follows the change
+  // and rings on time from the browser's alarm.
   const end = Date.now() + 3000;
-  await p.js(`window.__pomoTest?.endIn?.(3000); 1`);
-  const rang = await until(() => p.js(`Number(document.documentElement.dataset.rang || 0) >= 1`), 8000);
-  const rangAt = await p.js(`Number(document.documentElement.dataset.rangAt || 0)`);
+  const changed = { ...doc.data, run: { ...doc.data.run, startMs: end - 25 * 60_000, endMs: end } };
+  const saved = await call('workspace.save', { id: pomo.id, rev: doc.rev, data: changed, instance: 'e2e' });
+  check(typeof saved?.rev === 'number', 'pomodoro: the document is changed from outside', JSON.stringify(saved));
+  check(await until(() => p.js(`document.querySelector('[data-pomo-time]').textContent.trim().startsWith('0:0')`), 2000), 'pomodoro: the page follows the change');
+  check(await p.js('document.hidden'), 'pomodoro: the page is in the background');
+  const rang = await until(async () => Number(await html('rang')) >= 1, 8000);
+  const rangAt = Number(await html('rangAt'));
   check(rang, `pomodoro: the end rings in a background tab (${rang ? rangAt - end : '?'} ms after the end)`);
-  check(rang && Math.abs(rangAt - end) < 1200, 'pomodoro: …on time');
-  check(await until(() => p.js(`document.documentElement.dataset.pomoPhase === 'short'`), 3000), 'pomodoro: then a short break');
+  check(rang && rangAt >= end && rangAt - end < 1000, 'pomodoro: …on time (not early, under a second late)');
+  check(await until(async () => (await html('pomoPhase')) === 'short' && (await html('pomoState')) === 'running', 3000), 'pomodoro: then the short break starts on its own');
   check(await until(() => p.js(`document.querySelectorAll('[data-pomo-block="focus"]').length >= 1`), 3000), 'pomodoro: the timeline shows the focus session');
-  const saved = await call('workspace.get', { id: pomo.id });
-  check(Array.isArray(saved?.data?.log) && saved.data.log.some((s) => s.kind === 'focus'), 'pomodoro: the session is in the document\'s log');
-  // Pause, then a reload resumes paused with the same remaining time.
+  await sleep(800);
+  const after = await call('workspace.get', { id: pomo.id });
+  check(Array.isArray(after?.data?.log) && after.data.log.some((s) => s.kind === 'focus' && s.full), "pomodoro: the session is in the document's log");
+  const h = await call('history.search', { query: '' });
+  const hp = h?.items?.find((v) => String(v.url).includes(pomo.id));
+  check(hp?.title === 'Pomodoro', `pomodoro: history keeps the name, not the countdown ("${hp?.title}")`);
+  // Pause with Space, then a reload resumes paused with the same time left.
   await call('tabs.activate', { id: pomo.tab });
-  await p.js(`window.__pomoTest?.toggle?.(); 1`);
-  await until(() => p.js(`document.documentElement.dataset.pomoState !== 'running'`), 2000);
+  await until(() => p.js('!document.hidden'), 3000);
+  await p.js(`document.activeElement?.blur(); 1`);
+  await space();
+  check(await until(async () => (await html('pomoState')) === 'paused', 2000), 'pomodoro: Space pauses');
   const left = await p.js(`document.querySelector('[data-pomo-time]').textContent.trim()`);
+  await sleep(700); // The autosave.
   await p.js('location.reload(); 1');
   await sleep(1500);
-  check(await until(() => p.js(`document.querySelector('[data-pomo-time]')?.textContent.trim() === ${JSON.stringify(left)}`), 6000), `pomodoro: after a reload it shows the same time (${left})`);
+  check(await until(() => p.js(`document.querySelector('[data-pomo-time]')?.textContent.trim() === ${JSON.stringify(left)}`), 6000), `pomodoro: after a reload it shows the same time (${left}), paused`);
+  check((await p.js('document.title')) === `${left} · Paused`, `pomodoro: the paused title ("${await p.js('document.title')}")`);
+  // The settings sheet opens (a lazy part) and closes with Esc.
+  await p.js(`document.querySelector('button[aria-label="Timer settings"]').click(); 1`);
+  check(await until(() => p.js(`!!document.querySelector('[role="dialog"] input[type="number"]')`), 3000), 'pomodoro: the settings open');
+  await p.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await p.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  check(await until(() => p.js(`!document.querySelector('[role="dialog"]')`), 2000), 'pomodoro: Esc closes them');
+  await call('tabs.activate', { id: otherTab });
 }
 
 async function pomodoroRestartChecks(id, row) {

@@ -264,6 +264,7 @@ void HistoryFeature::OnTabTitleChanged(const TabInfo& info) {
   if (info.is_private) return;  // Private windows are never recorded (INC-001).
   if (info.ghost) return;       // Nor ghost tabs (TAB-017).
   if (info.title.empty() || !history::ShouldRecordUrl(info.url)) return;
+  if (history::IsLiveTitle(info.url, info.title)) return;  // A running timer's countdown (WRK-006).
   std::shared_ptr<Shared> shared = shared_;
   Post([shared, url = info.url, title = info.title](HistoryStore& store) {
     if (store.SetTitle(url, title)) PostToUi([shared] { NotifyChanged(shared); });

@@ -1,0 +1,41 @@
+/* The Pomodoro page's moods (WRK-006): <html data-mood data-phase> picks --tone, the color of the ring, the main
+   button, the timeline and the tab icon. Focus has the mood's warm color, the breaks its calm one. --tone is a
+   registered property, so a phase change fades the page's colors instead of switching them. */
+@property --tone {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #d4533a;
+}
+
+:root {
+  --focus-tone: light-dark(#d4533a, #ff8f70);
+  --break-tone: light-dark(#2b8a75, #7fd6bf);
+  --tone: var(--focus-tone);
+  --tone-soft: color-mix(in oklab, var(--tone) 14%, transparent);
+  --tone-on: light-dark(#ffffff, #15131a);
+  transition: --tone 700ms var(--ease-standard);
+}
+:root[data-mood='forest'] {
+  --focus-tone: light-dark(#2e7d4f, #7fcf98);
+  --break-tone: light-dark(#8a6a24, #e2c37f);
+}
+:root[data-mood='ocean'] {
+  --focus-tone: light-dark(#1f6fb8, #7db8f2);
+  --break-tone: light-dark(#23807f, #7fd8d2);
+}
+:root[data-mood='dusk'] {
+  --focus-tone: light-dark(#6f45c9, #b89bff);
+  --break-tone: light-dark(#b2477f, #f2a0c8);
+}
+:root[data-mood='sand'] {
+  --focus-tone: light-dark(#9c5c22, #e9b07a);
+  --break-tone: light-dark(#55707f, #a9c3d1);
+}
+:root:is([data-phase='short'], [data-phase='long']) {
+  --tone: var(--break-tone);
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    transition: none;
+  }
+}

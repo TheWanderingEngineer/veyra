@@ -69,6 +69,25 @@ std::string HostOf(std::string_view url) {
   return ToLower(authority.substr(0, authority.find(':')));
 }
 
+bool IsLiveTitle(std::string_view url, std::string_view title) {
+  if (!IsWorkspaceDocUrl(url)) return false;
+  // [h:]m:ss followed by " · " (U+00B7).
+  size_t i = 0;
+  int groups = 0;
+  while (true) {
+    const size_t start = i;
+    while (i < title.size() && title[i] >= '0' && title[i] <= '9') ++i;
+    if (i == start || i - start > 2) return false;
+    ++groups;
+    if (i < title.size() && title[i] == ':' && groups < 3) {
+      ++i;
+      continue;
+    }
+    break;
+  }
+  return groups >= 2 && title.substr(i).starts_with(" \xC2\xB7 ");
+}
+
 bool ShouldRecordUrl(std::string_view url) {
   if (url.empty() || url.size() > kMaxUrlBytes) return false;
   // WRK-001: workspace documents (veyra://kanban/?id=...) are kept with their title, like pages.
