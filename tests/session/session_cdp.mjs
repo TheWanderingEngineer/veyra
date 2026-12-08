@@ -171,7 +171,10 @@ async function checkRestored(label, extra = {}) {
   check(tabBy(w1.s, 'SES B')?.muted === true && tabBy(w1.s, 'SES A')?.muted === false, `${label}: the muted tab is muted`);
   const e = tabBy(w1.s, 'My E');
   check(e?.renamed === true && e?.pageTitle === 'SES E', `${label}: the renamed tab keeps its name`, JSON.stringify(e ?? null));
-  check(tabBy(w1.s, 'SES D')?.ghost === true, `${label}: the ghost tab is still a ghost`);
+  // A ghost tab's "ghost" is when it closes (wall ms); its own duration was set to 30 days.
+  const d = tabBy(w1.s, 'SES D');
+  check(typeof d?.ghost === 'number' && d.ghost > Date.now() && d.ghostMinutes === 43200, `${label}: the ghost tab is still a ghost`,
+    JSON.stringify({ ghost: d?.ghost, ghostMinutes: d?.ghostMinutes }));
   const active1 = tabsOf(w1.s).find((t) => t.id === w1.s.state.activeId);
   check(active1?.title === 'SES B', `${label}: window 1's active tab`, active1?.title);
   check(Math.abs(w1.s.bounds[2] - 1111) <= 2, `${label}: window 1's width`, JSON.stringify(w1.s.bounds));
@@ -179,7 +182,8 @@ async function checkRestored(label, extra = {}) {
   check(JSON.stringify(titlesOf(w2.s)) === JSON.stringify(want2), `${label}: window 2 tab order`, titlesOf(w2.s).join(', '));
   const active2 = tabsOf(w2.s).find((t) => t.id === w2.s.state.activeId);
   check(active2?.title === 'SES G', `${label}: window 2's active tab`, active2?.title);
-  check(w2.s.sidebarHidden === true && w1.s.sidebarHidden === false, `${label}: window 2's tab panel stays hidden`);
+  check(w2.s.sidebarHidden === true && w1.s.sidebarHidden === false, `${label}: window 2's tab panel stays hidden`,
+    `w1 ${w1.s.sidebarHidden}, w2 ${w2.s.sidebarHidden}`);
   return { w1, w2 };
 }
 

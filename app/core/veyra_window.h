@@ -1238,6 +1238,13 @@ class VeyraWindow : public CefWindowDelegate,
   // would steal the keys from the address field; OnAfterCreated and the
   // first load end give the focus back. Cleared by any other focus change.
   int focus_address_for_tab_ = 0;
+  // TAB-014: a text field in the sidebar that is not the address field is
+  // being edited (a tab's name field, `ui.focus {field: true}` .. `{field:
+  // false}`). A double-click on another tab's title activates that tab first,
+  // and its page takes the keys (FocusActiveTab, a lazy tab's browser being
+  // created, its first load): while this is set they stay in the sidebar.
+  // Cleared by the field, a sidebar reload and typing into a page.
+  bool sidebar_field_open_ = false;
   // Gives the keyboard to the sidebar: OS focus to this window, then the
   // sidebar view (a tab's child window may hold the OS focus otherwise).
   void FocusSidebar();

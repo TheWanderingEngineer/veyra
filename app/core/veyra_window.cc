@@ -590,7 +590,14 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
       pos = end + 1;
     }
   }
-  FocusAddressField();
+  // SES-001: a window restored with its tab panel hidden or in Veyra's full
+  // screen keeps the panel hidden (the address field would show it again):
+  // the page gets the keys there.
+  if (sidebar_hidden_ || fullscreen_) {
+    FocusActiveTab();
+  } else {
+    FocusAddressField();
+  }
 #if VEYRA_TEST_HOOKS
   if (cl->HasSwitch("veyra-self-test")) {
     LOG(WARNING) << "SELFTEST start";
@@ -1593,6 +1600,12 @@ void VeyraWindow::RefocusAddressLater(int tab_id) {
 
 void VeyraWindow::FocusActiveTab() {
   focus_address_for_tab_ = 0;  // The page gets the keys now.
+  if (sidebar_field_open_) {
+    // TAB-014: the tab's name field is open (a double-click activated this
+    // tab on its way): the keys stay in the sidebar until the field closes.
+    FocusSidebar();
+    return;
+  }
   Tab* tab = ActiveTab();
   if (tab && tab->browser && window_ && window_->IsVisible()) {
     tab->browser->GetHost()->SetFocus(true);
@@ -2029,6 +2042,8 @@ void VeyraWindow::OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
       FocusAddressField();          // The first load committed: take the keys back,
       focus_address_for_tab_ = tab->id;
       RefocusAddressLater(tab->id);  // and once more right after.
+    } else if (!is_loading && sidebar_field_open_ && tab->id == active_tab_id_) {
+      FocusSidebar();  // TAB-014: a name field is open; the first load must not take the keys.
     }
     tab->can_go_back = can_go_back;
     tab->can_go_forward = can_go_forward;
@@ -2059,6 +2074,7 @@ bool VeyraWindow::OnPreKeyEvent(CefRefPtr<CefBrowser> browser,
   // Typing into the page itself: the user chose the page, so a late load end
   // must not move the keys back to the address field.
   if (focus_address_for_tab_ != 0 && !IsUiBrowser(browser)) focus_address_for_tab_ = 0;
+  if (sidebar_field_open_ && !IsUiBrowser(browser)) sidebar_field_open_ = false;
   // Esc while the page has the keys and a sidebar menu is still open closes
   // the menu (and only that, like a menu that holds the focus).
   if (sidebar_popup_open_ && !IsUiBrowser(browser) && event.type == KEYEVENT_RAWKEYDOWN &&
@@ -2419,6 +2435,7 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
   UndoScope undo_scope(this, UndoKindOf(cmd, args));
   Tab* active = ActiveTab();
   if (cmd == "ui.ready") {
+    sidebar_field_open_ = false;  // A reloaded sidebar has no open field.
     PushState();
     NotifyFeatures([this](Feature& f) { f.OnSidebarReady(window_id_); });
     // A "focusAddress" sent before the sidebar was listening (a new window
@@ -2430,7 +2447,10 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
     // The user clicked the sidebar or focused one of its fields: make sure the
     // keys really go there (a tab's child window may still hold the OS focus,
     // which a click on the sidebar's view does not take away).
-    FocusSidebar();
+    // {field: true}: a tab's name field opened and keeps the keys until
+    // {field: false} (TAB-014, sidebar_field_open_).
+    if (args->GetType("field") == VTYPE_BOOL) sidebar_field_open_ = args->GetBool("field");
+    if (args->GetType("field") != VTYPE_BOOL || sidebar_field_open_) FocusSidebar();
   } else if (cmd == "nav.go") {
     const std::string text = string_arg("text");
     if (text.size() > 8192) {

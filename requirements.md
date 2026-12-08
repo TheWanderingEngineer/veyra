@@ -664,7 +664,7 @@ veyra/
 
 | ID | Pri | Requirement |
 |---|---|---|
-| **SES-001** | P0 | Session state (windows, bounds, tabs, order, groups, pinned state, active tab, per-tab navigation history and scroll position) is saved continuously: debounced writes after changes, at most **every 5 seconds**, plus on clean shutdown. |
+| **SES-001** | P0 | Session state (windows, bounds, maximized / full screen, tabs, order, groups, pinned state, names, muted state, active tab, the tab panel's visibility, per-tab navigation history and scroll position) is saved continuously: debounced writes after changes, at most **every 5 seconds**, plus on every way of quitting (Quit / Cmd+Q, closing the last window, an update restart, OS shutdown or logoff). "Continue where you left off" is the default startup mode; a profile's own choice is kept. |
 | **SES-002** | P0 | Session writes are **atomic** (write-temp → fsync → rename, or SQLite transaction). A crash mid-write never corrupts the previous session. Keep the last 3 session snapshots. |
 | **SES-003** | P0 | After an unclean exit (crash, power loss, forced kill), the next launch offers "Restore session" automatically (or restores silently if "continue where you left off" is on). Maximum data loss window: 5 seconds of tab changes. |
 | **SES-004** | P0 | Renderer crash → "This page crashed" tab with Reload; other tabs unaffected. |
@@ -1362,6 +1362,7 @@ Budgets are measured on the developer's two **reference machines** (also recorde
 | **REL-007** | P0 | Local logging: structured, rotated (max 50 MB total), levels configurable, **no URLs, page content, or secrets at default level**; "Export diagnostics" produces a redacted bundle. |
 | **REL-008** | P1 | Watchdog for UI-thread hangs (> 2 s) records a diagnostic dump locally. |
 | **REL-009** | P0 | Disk-full handling: writes fail gracefully with a user notice; no corrupted state. |
+| **REL-011** | P0 | Crash notice with an exportable report: on the next start after Veyra itself crashed, a notice "Veyra closed unexpectedly" with **Save report…** (once); GPU and page crashes only listed. Settings → System lists recent crashes, each with Save report. The report is a zip saved through the native Save dialog (Downloads by default): versions, OS, time, process type, the minidump, the last ~300 log lines with URLs redacted, a few settings and the module build ids. Nothing is uploaded. |
 
 ---
 
