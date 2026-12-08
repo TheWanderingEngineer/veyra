@@ -1610,6 +1610,14 @@ stored end-to-end encrypted by the owner's `veyra-sync` server. v1 = P1 rows bel
 | **STH-010** | P1 | Ctrl/Cmd+Shift+S (command "Open Stash", also in the palette) opens the Stash popover. |
 | **STH-011** | P1 | Not available in private windows. |
 
+## 34. Workspace tabs
+
+Internal tab pages, one workspace document each (`veyra://<kind>/?id=<docId>`, bridge `docs/bridge/workspace.md`).
+
+| ID | Pri | Requirement |
+|---|---|---|
+| **WRK-003** | P1 | Canvas (`veyra://canvas/`): an infinite whiteboard for brainstorming and diagrams. Smooth pan (hand tool, Space-drag, middle button, trackpad scroll) and zoom (Ctrl/Cmd+wheel, pinch, zoom to fit, zoom %), subtle dot grid; tools: select, hand, text, sticky note, rectangle / ellipse / diamond, arrow and line connectors that stick to shapes and follow them, freehand pen with smoothing, eraser. Select, marquee, Shift multi-select, move, resize, duplicate, delete, z-order, align / distribute, snap guides, group; copy / paste inside the page, plain text pastes as a text box, pasted pictures fit the 8 MiB document. Rich text in text boxes, notes and shapes (bold, italic, underline, strikethrough, size, sans / serif / mono / handwriting fonts, H1–H3, bulleted and numbered lists, text color, highlight, alignment) with a floating format bar and the usual shortcuts, stored as a sanitized JSON model (never raw HTML). Colors follow the theme and palette. Undo / redo for every change; PNG / SVG export of the selection or everything; smooth at 1,000+ objects; keyboard and screen reader basics, RTL, reduced motion; the title is the document's; `data.v` validated, never crashes on bad data. |
+
 ---
 
 *End of document. Changes to scope are made here first, then reflected in ADRs, `docs/STATUS.md`, and code.*
