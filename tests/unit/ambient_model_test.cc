@@ -253,9 +253,18 @@ TEST(AmbientStore, SchemaStoresNoListeningHistory) {
   std::string columns;
   while (stmt->Step()) columns += stmt->ColumnText(0) + ",";
   EXPECT_EQ(columns, "id,name,spec,created_at,updated_at,");
-  auto tables = db->Prepare("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%';");
+  // mixes, yt_sources, and the sync of mixes (AMB-011): sync_items holds each mix's / source's synced record (the
+  // same values as the rows) and sync_meta the account's profile id. Nothing about playback.
+  auto tables = db->Prepare(
+      "SELECT group_concat(name, ',') FROM (SELECT name FROM sqlite_master WHERE type = 'table' AND "
+      "name NOT LIKE 'sqlite_%' ORDER BY name);");
   ASSERT_TRUE(tables && tables->Step());
-  EXPECT_EQ(tables->ColumnInt(0), 2);
+  EXPECT_EQ(tables->ColumnText(0), "mixes,sync_items,sync_meta,yt_sources");
+  auto sync_columns = db->Prepare("SELECT name FROM pragma_table_info('sync_items') ORDER BY cid;");
+  ASSERT_TRUE(sync_columns);
+  columns.clear();
+  while (sync_columns->Step()) columns += sync_columns->ColumnText(0) + ",";
+  EXPECT_EQ(columns, "item_id,record,local_id,base,");
 }
 
 }  // namespace

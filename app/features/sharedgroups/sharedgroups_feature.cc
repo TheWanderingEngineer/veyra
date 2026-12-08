@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "app/features/feature.h"
+#include "app/features/sync/collections/core/pinned_tabs_sync.h"
 #include "app/features/sync/collections/core/shared_groups_sync.h"
 #include "app/features/sync/collections/core/sync_meta_store.h"
 #include "app/services/db/db_worker.h"
@@ -169,6 +170,7 @@ class SharedGroupsFeature : public Feature, public sync::SharedGroupsLocal {
     }
     for (const TabInfo& t : host_->AllTabs()) {
       if (t.is_private || t.ghost) continue;  // TAB-017: ghost tabs are never mirrored.
+      if (sync::IsPinnedMirrorId(t.mirror_id)) continue;  // a pinned tab in sync (SYNC-050, app/features/pinsync)
       sync::LocalMirrorTab tab{t.tab_id, t.mirror_id, t.url, t.title, t.favicon, t.active, t.sleeping};
       auto g = t.group_id ? mirrored.find(t.group_id) : mirrored.end();
       if (g != mirrored.end()) {
@@ -358,7 +360,10 @@ class SharedGroupsFeature : public Feature, public sync::SharedGroupsLocal {
 #endif
 
   void UserClosed(const TabInfo& info) {
-    if (info.is_private || info.mirror_id.empty() || own_closes_.count(info.tab_id) || !model_ || quitting_) return;
+    if (info.is_private || info.mirror_id.empty() || sync::IsPinnedMirrorId(info.mirror_id) ||
+        own_closes_.count(info.tab_id) || !model_ || quitting_) {
+      return;
+    }
     model_->TabsClosedByUser({info.mirror_id});
     Schedule(kStripQuietMs);
   }

@@ -238,12 +238,14 @@ if (ms < 0) {
   await diag(B);
 }
 const bs = await clip(B);
-check(bs.lastApply === 'apply' && bs.lastFrom === 'PC', 'B: applied, from "PC"', JSON.stringify(bs));
-check(await B.side.until(async () => B.side.js(`document.body.innerText.includes('Copied on your PC')`), 8000, 250), 'B: the first-time hint shows in the sidebar');
+// Both instances run on this machine: the sender's name is this platform's ("PC" on Windows, "Mac" on macOS).
+const here = process.platform === 'darwin' ? 'Mac' : 'PC';
+check(bs.lastApply === 'apply' && bs.lastFrom === here, `B: applied, from "${here}"`, JSON.stringify(bs));
+check(await B.side.until(async () => B.side.js(`document.body.innerText.includes('Copied on your ${here}')`), 8000, 250), 'B: the first-time hint shows in the sidebar');
 const link = `https://example.com/path?q=${tag()}`;
 ms = await sendAndTime(B, A, { text: link });
 check(ms >= 0 && (await read(A)).text === link, 'a link copied on B lands on A', `ms=${ms}`);
-check((await clip(A)).lastFrom === 'PC', 'A: from "PC"');
+check((await clip(A)).lastFrom === here, `A: from "${here}"`);
 
 // Latency, five copies each way.
 const ab = [];

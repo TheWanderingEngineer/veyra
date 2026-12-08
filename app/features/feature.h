@@ -380,6 +380,17 @@ class FeatureHost {
   // Closes a tab like CloseTab, but a window's last tab first gets a new tab
   // page next to it, so the window stays open.
   virtual void CloseTabKeepWindow(int tab_id) { CloseTab(tab_id); }
+
+  // ---- Pinned tabs in sync (SYNC-050, app/features/pinsync). Normal
+  // windows only; none of these activates a tab or takes the focus.
+  // A pinned sleeping placeholder (MEM-006) in the profile's most recently
+  // active normal window at |index| among its pinned tabs (clamped). Returns
+  // the tab id, 0 if there is no window.
+  virtual int OpenPinnedTab(int index, const RestoredTab& tab) { return 0; }
+  // Moves a pinned tab to |index| among the pinned tabs of its own window.
+  virtual bool MovePinnedTab(int tab_id, int index) { return false; }
+  // Pins or unpins a tab of a normal window (PIN-001).
+  virtual bool SetTabPinned(int tab_id, bool pinned) { return false; }
 };
 
 class Feature {

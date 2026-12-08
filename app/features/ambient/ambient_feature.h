@@ -30,12 +30,19 @@
 //   --veyra-ambient-yt-test[=<url>] the YouTube sources end to end, needs the
 //                                   network (ambient_youtube_selftest.cc)
 //
-// Covers: AMB-001, AMB-002, AMB-004, AMB-006, AMB-007, AMB-008, AMB-010, AMB-012
+// Sync (AMB-011): the saved mixes, the YouTube sources and the default mix
+// sync end-to-end encrypted through the "ambient" collection
+// (app/features/sync/collections/core/ambient_sync.h); this feature gives the
+// adapter its DB thread and refreshes the library after sync changed it.
+//
+// Covers: AMB-001, AMB-002, AMB-004, AMB-006, AMB-007, AMB-008, AMB-010, AMB-011, AMB-012
 
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -43,6 +50,7 @@
 
 #include "app/features/ambient/core/ambient_model.h"
 #include "app/features/ambient/core/ambient_store.h"
+#include "app/features/ambient/core/ambient_sync_access.h"
 #include "app/features/ambient/ambient_youtube.h"
 #include "app/features/ambient/core/player.h"
 #include "app/features/feature.h"
@@ -124,7 +132,19 @@ class AmbientFeature : public Feature {
   // The cache of the saved sources changed: tell the players and the UI.
   void OnSourcesChanged(std::vector<ambient::YtSource> sources);
 
+  // Sync of the mixes (AMB-011, app/features/sync/collections/core/ambient_sync.h).
+  class SyncAccess;
+  friend class SyncAccess;
+  // A mix, a source or the default mix changed here: the sync adapter looks.
+  void NotifySyncChange();
+  // Sync changed ambient.db (|library|) and / or the default mix (local form).
+  void OnSyncChanged(bool library, const std::optional<std::string>& default_mix);
+
   FeatureHost* host_ = nullptr;
+  std::unique_ptr<ambient::AmbientSyncAccess> sync_access_;
+  std::string sync_data_dir_;
+  std::function<void()> sync_observer_;
+  bool applying_sync_ = false;  // a pref change made by sync (not a local change)
   std::unique_ptr<db::DbWorker> worker_;
   std::unique_ptr<ambient::Player> player_;
   std::unique_ptr<AmbientYoutube> youtube_;

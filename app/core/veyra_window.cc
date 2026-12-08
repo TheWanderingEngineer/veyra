@@ -2931,6 +2931,24 @@ class WindowFeatureHost : public FeatureHost {
     }
   }
 
+  // ---- Pinned tabs in sync (SYNC-050, app/core/veyra_window_mirror.cc).
+  int OpenPinnedTab(int index, const RestoredTab& tab) override {
+    VeyraWindow* win = VeyraWindow::NormalWindowOf(profile_);
+    return win && win->window_ && !win->closing_ ? win->OpenPinnedMirrorTab(index, tab) : 0;
+  }
+  bool MovePinnedTab(int tab_id, int index) override {
+    for (VeyraWindow* win : MirrorWindows()) {
+      if (win->FindTabById(tab_id)) return win->MovePinnedMirrorTab(tab_id, index);
+    }
+    return false;
+  }
+  bool SetTabPinned(int tab_id, bool pinned) override {
+    for (VeyraWindow* win : MirrorWindows()) {
+      if (win->FindTabById(tab_id)) return win->PinTab(tab_id, pinned);
+    }
+    return false;
+  }
+
  private:
   // Normal windows of this profile that are open (mirrored groups never live
   // in private windows).

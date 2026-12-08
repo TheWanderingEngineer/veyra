@@ -58,6 +58,9 @@ out of it.
   navigated since) gives one tab; every device decides the same from the record stamps.
 - **Not mirrored:** the collapsed state (local UI, and syncing it would move things under the user), custom tab names,
   pinned state (pinned tabs cannot be in a group), muted / zoom, the tab's history.
+- **Pinned tabs** sync on their own (SYNC-050, `docs/bridge/pinnedtabs.md`) with the same model in another collection;
+  their tabs carry a mirror id starting with `p`, which this feature never touches (a tab that is still in a mirrored
+  group when it is pinned keeps the group's id until this feature cleared it).
 - **Settings → Sync → "Mirrored tab groups"** (type `sharedgroups`, on by default for every profile; mirroring itself
   is opt-in per group). Off: mirrored groups stay as they are here, nothing goes out or comes in, the mark shows paused;
   changes made meanwhile go out when it is on again.
