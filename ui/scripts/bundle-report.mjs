@@ -71,5 +71,5 @@ const report = {
   },
 };
 
-// The sidebar has its own build (vite.config.ts, mode 'sidebar'); it adds to dist/ like the second half of npm run build.
-await build({ root, configFile: `${root}vite.config.ts`, mode: page === 'index' ? 'sidebar' : 'production', logLevel: 'warn', plugins: [report] });
+// The sidebar, vault and canvas pages have their own builds (vite.config.ts, OWN_BUILD); they add to dist/.
+await build({ root, configFile: `${root}vite.config.ts`, mode: page === 'index' ? 'sidebar' : page === 'vault' || page === 'canvas' ? page : 'production', logLevel: 'warn', plugins: [report] });

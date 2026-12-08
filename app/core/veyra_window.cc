@@ -53,6 +53,7 @@ namespace veyra {
 namespace {
 
 constexpr size_t kMaxQueryBytes = 64 * 1024;
+constexpr size_t kMaxWorkspaceQueryBytes = 9 * 1024 * 1024;
 constexpr const char* kNewTabUrl = kNewTabPageUrl;
 
 int g_window_count = 0;
@@ -2291,7 +2292,8 @@ bool VeyraWindow::OnQuery(CefRefPtr<CefBrowser> browser,
     return true;
   }
   const std::string raw = request.ToString();
-  if (raw.size() > kMaxQueryBytes) {
+  // WRK-001: a workspace document (up to 8 MiB of JSON, docs/bridge/workspace.md) is saved in one query.
+  if (raw.size() > (IsWorkspaceHost(page_host) ? kMaxWorkspaceQueryBytes : kMaxQueryBytes)) {
     callback->Failure(413, "request too large");
     return true;
   }
@@ -2392,7 +2394,8 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
       // Navigates the calling tab (e.g. the new tab page's search box).
       const std::string text = string_arg("text");
       const std::string url = text.size() <= 8192 ? Resolve(text) : std::string();
-      if (url.empty() || IsVeyraUrl(url) || !calling_tab->browser) {
+      // A workspace document (WRK-001) is the one internal page a page may open here (history entries).
+      if (url.empty() || (IsVeyraUrl(url) && !IsWorkspaceDocUrl(url)) || !calling_tab->browser) {
         callback->Failure(400, "invalid url");
         return true;
       }
@@ -2410,6 +2413,9 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
     } else if (cmd == "nav.reload" && page_host == kErrorPageHost) {
       // The error page's Retry button (docs/bridge/error.md).
       RetryErrorPage(calling_tab->id);
+    } else if (cmd == "nav.reload" && IsWorkspaceHost(page_host)) {
+      // The error page standing in for a workspace page this bundle lacks (app/core/ui_scheme.cc): Retry.
+      if (calling_tab->browser) calling_tab->browser->Reload();
     } else if (cmd == "commands.runPage" && page_host == "settings") {
       // UI-023 intent search: the few commands Settings may run (they open a
       // page or set the theme; ui/src/lib/intent/lexicon.ts SETTINGS_ACTIONS).
@@ -2606,6 +2612,18 @@ void VeyraWindow::BroadcastEvent(const std::string& name,
   }
 }
 
+void VeyraWindow::SendEventToTab(int tab_id, const std::string& name,
+                                 CefRefPtr<CefDictionaryValue> data) {
+  auto it = page_subscriptions_.find(tab_id);
+  if (it == page_subscriptions_.end() || !it->second.callback) return;
+  CefRefPtr<CefDictionaryValue> event = CefDictionaryValue::Create();
+  event->SetString("event", name);
+  event->SetDictionary("data", data ? data->Copy(false) : CefDictionaryValue::Create());
+  CefRefPtr<CefValue> value = CefValue::Create();
+  value->SetDictionary(event);
+  it->second.callback->Success(CefWriteJSON(value, JSON_WRITER_DEFAULT));
+}
+
 TabInfo VeyraWindow::MakeTabInfo(const Tab& tab) const {
   TabInfo info;
   info.window_id = window_id_;
@@ -2723,6 +2741,17 @@ class WindowFeatureHost : public FeatureHost {
     CEF_REQUIRE_UI_THREAD();
     for (VeyraWindow* win : Windows()) {
       if (win->window_id_ == window_id) win->BroadcastEvent(event, data);
+    }
+  }
+
+  void SendToTab(int tab_id, const std::string& event,
+                 CefRefPtr<CefDictionaryValue> data) override {
+    CEF_REQUIRE_UI_THREAD();
+    for (VeyraWindow* win : Windows()) {
+      if (win->FindTabById(tab_id)) {
+        win->SendEventToTab(tab_id, event, data);
+        return;
+      }
     }
   }
 

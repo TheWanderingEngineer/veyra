@@ -60,6 +60,8 @@ export const isMock = bridge.mock;
 /** A save based on an old rev (409): the page reloads and re-applies. */
 export const isConflict = (e: unknown) => e instanceof PageBridgeError && e.code === 409;
 export const isMissing = (e: unknown) => e instanceof PageBridgeError && e.code === 404;
+/** A 404 for a document in "recently deleted" (30 days): the page offers Restore. */
+export const isRestorable = (e: unknown) => isMissing(e) && (e as Error).message.endsWith(': deleted');
 
 export const workspace = {
   call: (cmd: string, args: Record<string, unknown> = {}) => bridge.call(cmd, args),
@@ -84,6 +86,14 @@ export const workspace = {
     return isObj(r) && Array.isArray(r.docs) ? r.docs.map(parseMeta).filter((m): m is DocMeta => m !== null) : [];
   },
   open: (kind: Kind) => bridge.call('workspace.open', { kind }),
+  /** Keeps this tab awake (no tab sleeping, MEM-001) while true: a save in flight (autosaver does it) or work running. */
+  busy: (busy: boolean) => bridge.call('workspace.busy', { busy }),
+  /**
+   * A browser-side alarm at |at| (wall-clock ms; 0 cancels): `workspace.alarm` arrives then, and with |tick| a
+   * `workspace.tick` every second until it does, however long the tab is hidden (Chromium throttles hidden pages'
+   * timers). The tab never sleeps while one is set. One per page; setting it again replaces it.
+   */
+  alarm: (at: number, tick = false) => bridge.call('workspace.alarm', { at: Math.round(at), tick }),
   remove: (id: string) => bridge.call('workspace.delete', { id }),
   restore: (id: string) => bridge.call('workspace.restore', { id }),
   duplicate: async (id: string) => parseMeta(await bridge.call('workspace.duplicate', { id })),
@@ -108,6 +118,13 @@ export function autosaver(id: string, initialRev: number, onConflict: (current: 
   let timer: ReturnType<typeof setTimeout> | undefined;
   let saving: Promise<void> | null = null;
   let failures = 0;
+  // The tab stays awake while a change is not saved yet (workspace.busy; reported on changes of state only).
+  let reported = false;
+  const report = (busy: boolean) => {
+    if (busy === reported) return;
+    reported = busy;
+    workspace.busy(busy).catch(() => {});
+  };
   const flush = async (): Promise<void> => {
     clearTimeout(timer);
     if (saving) await saving;
@@ -130,6 +147,7 @@ export function autosaver(id: string, initialRev: number, onConflict: (current: 
     })();
     await saving;
     saving = null;
+    if (!pending) report(false);
   };
   const onHide = () => {
     if (document.visibilityState === 'hidden') void flush();
@@ -146,6 +164,7 @@ export function autosaver(id: string, initialRev: number, onConflict: (current: 
     },
     schedule(change: { data?: Record<string, unknown>; title?: string }) {
       pending = { ...(pending ?? {}), ...change };
+      report(true);
       clearTimeout(timer);
       timer = setTimeout(() => void flush(), delay);
     },

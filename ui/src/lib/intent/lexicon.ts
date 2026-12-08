@@ -197,6 +197,12 @@ export const INTENTS: { q: string[]; t: string[] }[] = [
   { q: ['open links in new tab', 'links new tab'], t: ['setting:link-click'] },
   { q: ['restore backup', 'database health', 'damaged data'], t: ['setting:system-backups'] },
   { q: ['cloud files', 'vault', 'الخزنه'], t: ['cmd:vault.open'] },
+  // WRK-001: the workspace tabs (app/features/workspace: the palette's "New …" commands).
+  { q: ['kanban', 'kanban board', 'task board', 'todo board', 'لوحه مهام', 'كانبان'], t: ['cmd:workspace.newKanban'] },
+  { q: ['whiteboard', 'drawing board', 'sketch', 'سبوره', 'لوحه رسم'], t: ['cmd:workspace.newCanvas'] },
+  { q: ['mind map', 'mindmap', 'brainstorm', 'خريطه ذهنيه'], t: ['cmd:workspace.newMindmap'] },
+  { q: ['dashboard', 'widgets', 'لوحه معلومات'], t: ['cmd:workspace.newDashboard'] },
+  { q: ['pomodoro', 'pomodoro timer', 'focus timer', 'work timer', 'study timer', 'مؤقت التركيز', 'بومودورو'], t: ['cmd:workspace.newPomodoro'] },
 ];
 
 /** Labels of the settings rows (section ids or row ids). A row without one gets a label made from its section. */

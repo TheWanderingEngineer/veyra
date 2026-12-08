@@ -32,9 +32,23 @@ inline constexpr char kNewTabPageUrl[] = "veyra://newtab/";
 // IsOverlayOnlyPage). "sync-internals" is the sync diagnostics page (SYNC-010).
 // "findbar" is the find bar of Alloy-style tabs (PG-002, macOS): it only runs
 // in its overlay over the page area (app/core/find_bar.h), never in a tab.
+// The five workspace tab pages (WRK-001..006, docs/bridge/workspace.md): one
+// document each, veyra://<kind>/?id=<doc id>.
 inline constexpr std::string_view kInternalPageHosts[] = {
     "newtab", "history", "bookmarks", "settings", "downloads", "error", "profiles",
-    "palette", "sync-internals", "vault", "findbar", "reader"};
+    "palette", "sync-internals", "vault", "findbar", "reader",
+    "kanban", "canvas", "mindmap", "dashboard", "pomodoro"};
+
+// Hosts of the workspace tab pages (WRK-001), a subset of kInternalPageHosts.
+// Their page may be missing from an older ui bundle: the host then serves the
+// themed error page instead (app/core/ui_scheme.cc).
+inline constexpr std::string_view kWorkspaceHosts[] = {"kanban", "canvas", "mindmap", "dashboard",
+                                                       "pomodoro"};
+bool IsWorkspaceHost(std::string_view host);
+// True for veyra://<workspace host>/?id=<16 lowercase hex> (nothing else in
+// the query, an optional fragment): a workspace document's address. History
+// records these (with the document's title); other veyra:// pages it skips.
+bool IsWorkspaceDocUrl(std::string_view url);
 
 // Veyra Vault's file viewer origin (VAULT_SPEC 11.5): veyra://vault-file/... serves decrypted files to tabs. It
 // is NOT an internal page: no bridge, not in kInternalPageHosts. Only Veyra navigates to it (trusted

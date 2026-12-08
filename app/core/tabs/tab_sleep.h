@@ -92,6 +92,7 @@ enum class SleepOutcome {
   kUnsavedInput,     // Edited form field or beforeunload handler (MEM-002).
   kDevTools,         // DevTools are open for it.
   kProbeFailed,      // The page check did not answer in time.
+  kBusyPage,         // An internal page asked to stay awake (Feature::KeepTabAwake).
 };
 
 std::string_view SleepOutcomeName(SleepOutcome outcome);

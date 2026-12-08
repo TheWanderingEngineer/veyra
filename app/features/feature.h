@@ -289,6 +289,11 @@ class FeatureHost {
                             CefRefPtr<CefDictionaryValue> data) {
     Broadcast(event, data);
   }
+  // The same for one tab's internal page only (its event subscription), e.g.
+  // a workspace page's timer (WRK-006). Unknown ids and pages without a
+  // subscription are ignored.
+  virtual void SendToTab(int tab_id, const std::string& event,
+                         CefRefPtr<CefDictionaryValue> data) {}
   // Opens |url| (already a URL, not address-bar text). With a non-zero
   // |tab_id| it acts relative to that tab's window: kCurrentTab loads it in
   // that tab, the tab dispositions add a tab to that window, kNewWindow opens
@@ -566,6 +571,12 @@ class Feature {
                           bool shift, bool alt) {
     return false;
   }
+
+  // MEM-001/MEM-002: may |tab| (a background tab about to sleep) not sleep
+  // now? True keeps it awake (SleepOutcome::kBusyPage), e.g. a workspace page
+  // with a running timer or a save in flight (WRK-001/006). Asked for every
+  // sleep, the user's own included; answer from memory.
+  virtual bool KeepTabAwake(const TabInfo& tab) const { return false; }
 
   // May internal page |page_host| call |cmd| (one of this feature's own
   // commands)? The sidebar may call every command; pages only what is

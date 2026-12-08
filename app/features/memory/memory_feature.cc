@@ -73,6 +73,7 @@ bool IsPageRefusal(tabs::SleepOutcome outcome) {
     case tabs::SleepOutcome::kProbeFailed:
     case tabs::SleepOutcome::kDevTools:
     case tabs::SleepOutcome::kCapturing:
+    case tabs::SleepOutcome::kBusyPage:
       return true;
     default:
       return false;

@@ -94,6 +94,7 @@ std::string DatabaseLabel(std::string_view stem) {
       {"shields", "Shields site settings"},
       {"downloads", "downloads list"},
       {"profiles", "profile list"},
+      {"workspace", "workspace boards and timers"},
   };
   for (const auto& l : kLabels) {
     if (stem == l.stem) return l.label;

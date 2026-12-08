@@ -1,0 +1,769 @@
+/* veyra://canvas/ (WRK-003). Object colors are palette tokens resolved here, so a canvas follows the theme, the
+   finish and the color palette live: --cv-* lines and text, --fl-* shape fills, --st-* sticky notes, --hl-*
+   highlights, --cf-* fonts (system fonts only besides the bundled Inter: nothing loads from the network). */
+:root {
+  --cv-ink: var(--text-primary);
+  --cv-grey: light-dark(#6e6d7b, #a3a2b3);
+  --cv-red: light-dark(#d4321f, #ff8a7e);
+  --cv-orange: light-dark(#d9690b, #ffb36b);
+  --cv-yellow: light-dark(#b88a00, #f7d154);
+  --cv-green: light-dark(#1f8a3f, #7fd394);
+  --cv-teal: light-dark(#00857a, #5fd8c8);
+  --cv-blue: light-dark(#1f6fe0, #8bb8ff);
+  --cv-purple: light-dark(#7c3bd6, #c39bff);
+  --cv-pink: light-dark(#cc2a86, #ff8fcd);
+  --cv-accent: var(--accent);
+  --fl-ink: color-mix(in oklab, var(--text-primary) 9%, var(--surface));
+  --fl-grey: color-mix(in oklab, var(--cv-grey) 16%, var(--surface));
+  --fl-red: color-mix(in oklab, var(--cv-red) 16%, var(--surface));
+  --fl-orange: color-mix(in oklab, var(--cv-orange) 18%, var(--surface));
+  --fl-yellow: color-mix(in oklab, var(--cv-yellow) 22%, var(--surface));
+  --fl-green: color-mix(in oklab, var(--cv-green) 16%, var(--surface));
+  --fl-teal: color-mix(in oklab, var(--cv-teal) 16%, var(--surface));
+  --fl-blue: color-mix(in oklab, var(--cv-blue) 16%, var(--surface));
+  --fl-purple: color-mix(in oklab, var(--cv-purple) 16%, var(--surface));
+  --fl-pink: color-mix(in oklab, var(--cv-pink) 16%, var(--surface));
+  --fl-accent: color-mix(in oklab, var(--accent) 14%, var(--surface));
+  --st-ink: var(--surface-raised);
+  --st-grey: light-dark(#ececf1, #34343e);
+  --st-red: light-dark(#ffd6d0, #52282a);
+  --st-orange: light-dark(#ffdcb8, #523822);
+  --st-yellow: light-dark(#fff0a6, #4f4522);
+  --st-green: light-dark(#d5f1cf, #24412b);
+  --st-teal: light-dark(#c9efe8, #1d403c);
+  --st-blue: light-dark(#d3e5ff, #213651);
+  --st-purple: light-dark(#e6d9ff, #3a2f55);
+  --st-pink: light-dark(#ffd6ea, #50293c);
+  --st-accent: color-mix(in oklab, var(--accent) 24%, var(--surface));
+  --hl-ink: color-mix(in oklab, var(--text-primary) 14%, transparent);
+  --hl-grey: color-mix(in oklab, var(--cv-grey) 28%, transparent);
+  --hl-red: color-mix(in oklab, var(--cv-red) 30%, transparent);
+  --hl-orange: color-mix(in oklab, var(--cv-orange) 32%, transparent);
+  --hl-yellow: light-dark(#ffeb70, rgb(247 209 84 / 0.38));
+  --hl-green: color-mix(in oklab, var(--cv-green) 28%, transparent);
+  --hl-teal: color-mix(in oklab, var(--cv-teal) 28%, transparent);
+  --hl-blue: color-mix(in oklab, var(--cv-blue) 28%, transparent);
+  --hl-purple: color-mix(in oklab, var(--cv-purple) 28%, transparent);
+  --hl-pink: color-mix(in oklab, var(--cv-pink) 28%, transparent);
+  --hl-accent: color-mix(in oklab, var(--accent) 28%, transparent);
+  --cf-sans: var(--font-ui);
+  --cf-serif: ui-serif, 'Iowan Old Style', Charter, 'Sitka Text', Georgia, Cambria, serif;
+  --cf-mono: var(--font-mono);
+  --cf-hand: 'Ink Free', 'Segoe Print', 'Bradley Hand', Noteworthy, 'Chalkboard SE', cursive;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+/* ------------------------------------------------------------------ the canvas */
+.vp {
+  --grid: color-mix(in oklab, var(--text-primary) calc(var(--ga, 1) * 16%), transparent);
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  background-color: var(--bg);
+  background-image: var(--palette-wash, none), radial-gradient(circle at 1px 1px, var(--grid) 0.9px, transparent 1.3px);
+  background-size: auto, var(--gs, 24px) var(--gs, 24px);
+  background-position: 0 0, var(--gx, 0) var(--gy, 0);
+  cursor: default;
+  outline: none;
+}
+
+.vp[data-cursor='grab'] {
+  cursor: grab;
+}
+.vp[data-cursor='grabbing'] {
+  cursor: grabbing;
+}
+.vp[data-cursor='move'] {
+  cursor: move;
+}
+.vp[data-cursor='crosshair'] {
+  cursor: crosshair;
+}
+.vp[data-cursor='text'] {
+  cursor: text;
+}
+.vp[data-cursor='cell'] {
+  cursor: cell;
+}
+.world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+
+.o {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-micro) var(--ease-standard);
+}
+.o.erasing {
+  opacity: 0.22;
+}
+.o svg {
+  overflow: visible;
+}
+
+/* Rich text: the same rules for every object (and, with resolved values, for SVG export: export.ts). */
+.rt {
+  color: var(--text-primary);
+  font-family: var(--cf-sans);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  outline: none;
+  white-space: pre-wrap;
+}
+.rt :is(p, h1, h2, h3, ul, ol) {
+  margin: 0;
+}
+.rt :is(h1, h2, h3) {
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+.rt h1 {
+  font-size: 1.9em;
+  line-height: 1.2;
+}
+.rt h2 {
+  font-size: 1.5em;
+  line-height: 1.25;
+}
+.rt h3 {
+  font-size: 1.25em;
+}
+.rt :is(ul, ol) {
+  padding-inline-start: 1.4em;
+}
+.rt li::marker {
+  color: var(--text-secondary);
+}
+.rt[contenteditable] {
+  pointer-events: auto;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+  caret-color: var(--accent);
+}
+.rt[contenteditable] ::selection {
+  background: color-mix(in oklab, var(--accent) 30%, transparent);
+}
+
+.o.text {
+  min-width: 8px;
+  font-size: 20px;
+}
+.o.text:not(.wrap) .rt {
+  white-space: pre;
+}
+.o.sticky {
+  padding: 16px;
+  font-size: 17px;
+  border-radius: 4px 4px 4px 4px;
+  background: var(--f);
+  box-shadow:
+    0 0.5px 1px light-dark(rgb(19 18 26 / 0.12), rgb(0 0 0 / 0.5)),
+    0 10px 24px -10px light-dark(rgb(19 18 26 / 0.28), rgb(0 0 0 / 0.6));
+}
+.o.sticky .rt {
+  min-height: 1.4em;
+}
+.o:is(.rect, .ellipse, .diamond) {
+  font-size: 16px;
+}
+.o:is(.rect, .ellipse, .diamond) .shape {
+  position: absolute;
+  inset: 0;
+  fill: var(--f);
+  stroke: var(--s);
+  stroke-linejoin: round;
+}
+.o:is(.rect, .ellipse, .diamond) .rt {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 8px 10px;
+  text-align: center;
+}
+/* Centered text: list markers move in with it. */
+.o:is(.rect, .ellipse, .diamond) .rt :is(ul, ol) {
+  padding-inline-start: 0;
+  list-style-position: inside;
+}
+.o:is(.rect, .ellipse, .diamond) .rt li :is(ul, ol) {
+  padding-inline-start: 1.2em;
+}
+.o.line {
+  fill: none;
+  stroke: var(--s);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.o.line .dot {
+  fill: var(--s);
+  stroke: none;
+}
+.o.pen path {
+  fill: none;
+  stroke: var(--s);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.o.pen.preview {
+  width: 1px;
+  height: 1px;
+}
+.o.image img {
+  width: 100%;
+  height: 100%;
+  border-radius: 4px;
+}
+
+/* ------------------------------------------------------------------ selection overlay (screen space) */
+.ov {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+  fill: none;
+}
+.ov :is(.box, .member, .hover, .editing, .bind, .marquee) {
+  stroke: var(--accent);
+  vector-effect: non-scaling-stroke;
+}
+.ov .box {
+  stroke-width: 1.5;
+}
+.ov .member {
+  stroke-width: 1;
+  stroke-opacity: 0.6;
+}
+.ov .hover {
+  stroke-width: 1.5;
+  stroke-opacity: 0.45;
+}
+.ov .editing {
+  stroke-width: 1;
+  stroke-opacity: 0.45;
+  stroke-dasharray: 4 3;
+}
+.ov .bind {
+  stroke-width: 2;
+  fill: color-mix(in oklab, var(--accent) 7%, transparent);
+}
+.ov .marquee {
+  stroke-width: 1;
+  fill: color-mix(in oklab, var(--accent) 8%, transparent);
+}
+.ov .guide {
+  stroke: var(--cv-pink);
+  stroke-width: 1;
+}
+.ov .handle {
+  fill: var(--surface);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  pointer-events: all;
+  cursor: grab;
+}
+.ov .handle.bend {
+  fill: var(--accent);
+  stroke: var(--surface);
+}
+.ov :is(.h-nw, .h-se) {
+  cursor: nwse-resize;
+}
+.ov :is(.h-ne, .h-sw) {
+  cursor: nesw-resize;
+}
+.ov :is(.h-n, .h-s) {
+  cursor: ns-resize;
+}
+.ov :is(.h-e, .h-w) {
+  cursor: ew-resize;
+}
+
+/* ------------------------------------------------------------------ controls */
+.chrome {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+.bar {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: var(--radius-xl);
+  background-color: var(--glass, var(--surface-raised));
+  background-image: var(--sheen, none);
+  backdrop-filter: var(--glass-blur, none);
+  box-shadow: var(--edge-highlight, 0 0 #0000), var(--shadow-popover);
+  pointer-events: auto;
+  user-select: none;
+}
+.bar[hidden] {
+  display: none;
+}
+.top {
+  left: 12px;
+  top: 12px;
+}
+.tools {
+  left: 50%;
+  bottom: 16px;
+  translate: -50% 0;
+}
+.hist {
+  left: 12px;
+  bottom: 16px;
+}
+.zoom {
+  right: 12px;
+  bottom: 16px;
+}
+.ctx {
+  left: 0;
+  top: 0;
+  transition: opacity var(--motion-micro) var(--ease-out);
+  @starting-style {
+    opacity: 0;
+  }
+}
+.b {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition:
+    background-color var(--motion-micro) var(--ease-standard),
+    color var(--motion-micro) var(--ease-standard),
+    scale var(--motion-standard) var(--ease-spring);
+}
+.b:hover:not(:disabled) {
+  background-color: var(--surface-hover);
+  color: var(--text-primary);
+  transition-duration: var(--motion-instant);
+}
+.b:active:not(:disabled) {
+  scale: 0.94;
+}
+.b[aria-pressed='true'] {
+  background-color: var(--accent-soft);
+  color: var(--accent);
+}
+.tools .b[aria-pressed='true'] {
+  background-color: var(--accent);
+  background-image: var(--accent-image, none);
+  color: var(--accent-text);
+}
+.b:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.b svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.sep {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: var(--border-strong);
+}
+.logo {
+  display: inline-flex;
+  padding: 0 2px 0 6px;
+  color: var(--accent);
+}
+.logo svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.title {
+  field-sizing: content;
+  min-width: 6ch;
+  max-width: min(40ch, 50vw);
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: none;
+  font-weight: var(--weight-semibold);
+  text-overflow: ellipsis;
+}
+.title:hover {
+  background: var(--surface-hover);
+}
+.title:focus-visible,
+.title:focus {
+  outline: none;
+  background: var(--surface);
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+.pct {
+  padding: 0 6px;
+  min-width: 52px;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.drop {
+  padding: 0 8px 0 10px;
+  font-size: var(--text-md);
+  color: var(--text-primary);
+}
+.drop::after {
+  content: '';
+  width: 5px;
+  height: 5px;
+  margin: -3px 0 0 4px;
+  border: solid currentColor;
+  border-width: 0 1.4px 1.4px 0;
+  rotate: 45deg;
+  opacity: 0.6;
+}
+.drop.wide {
+  min-width: 64px;
+  justify-content: space-between;
+}
+.drop.num {
+  min-width: 48px;
+  font-variant-numeric: tabular-nums;
+}
+.mk {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.mk-i {
+  font-family: var(--cf-serif);
+  font-style: italic;
+}
+.mk-u {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.mk-s {
+  text-decoration: line-through;
+}
+.color {
+  flex-direction: column;
+  gap: 2px;
+  color: var(--text-primary);
+}
+.color .a {
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1;
+}
+.color .cb {
+  width: 16px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--c);
+  box-shadow: inset 0 0 0 0.5px var(--border-strong);
+}
+.color.hl svg {
+  width: 15px;
+  height: 15px;
+}
+.chip .dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--c);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.chip.ring .dot {
+  background: none;
+  box-shadow:
+    inset 0 0 0 3.5px var(--c),
+    inset 0 0 0 4.5px var(--border);
+}
+
+/* Popovers and menus. */
+.pop {
+  position: fixed;
+  z-index: 10;
+  padding: 6px;
+  min-width: 128px;
+  border-radius: var(--radius-xl);
+  background: var(--surface-raised);
+  box-shadow: var(--rim), var(--shadow-popover);
+  pointer-events: auto;
+}
+.mi {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-primary);
+  font-size: var(--text-md);
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mi:hover,
+.mi:focus-visible {
+  background: var(--surface-hover);
+  outline: none;
+}
+.mi[aria-pressed='true'] {
+  color: var(--accent);
+  font-weight: var(--weight-semibold);
+}
+.mi kbd {
+  font: var(--text-xs) var(--font-ui);
+  color: var(--text-tertiary);
+}
+.pop > .sep {
+  width: auto;
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border);
+}
+.sw {
+  display: grid;
+  grid-template-columns: repeat(6, 24px);
+  gap: 7px;
+  padding: 5px;
+}
+.s {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--sc);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  cursor: pointer;
+  transition: scale var(--motion-standard) var(--ease-spring);
+}
+.s:hover {
+  scale: 1.12;
+}
+.s[aria-pressed='true'] {
+  box-shadow:
+    0 0 0 2px var(--surface-raised),
+    0 0 0 3.5px var(--accent);
+}
+.s-none {
+  background: linear-gradient(135deg, transparent 46%, var(--cv-red) 46% 54%, transparent 54%), var(--surface);
+}
+.widths {
+  display: flex;
+  gap: 2px;
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.widths .w {
+  width: 40px;
+  justify-content: center;
+  padding: 0;
+}
+.ln {
+  display: block;
+  width: 22px;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.ln.dash {
+  background: repeating-linear-gradient(90deg, currentColor 0 5px, transparent 5px 9px);
+}
+.sizes {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+}
+.sizes .mi {
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+.row {
+  display: flex;
+  gap: 2px;
+}
+.f-serif {
+  font-family: var(--cf-serif);
+}
+.f-mono {
+  font-family: var(--cf-mono);
+}
+.f-hand {
+  font-family: var(--cf-hand);
+}
+.mi.k-h1 {
+  font-size: 17px;
+  font-weight: 650;
+}
+.mi.k-h2 {
+  font-size: 15px;
+  font-weight: 650;
+}
+.mi.k-h3 {
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 72px;
+  z-index: 20;
+  max-width: min(520px, 90vw);
+  padding: 9px 14px;
+  translate: -50% 0;
+  border-radius: var(--radius-lg);
+  background: var(--text-primary);
+  color: var(--bg);
+  font-size: var(--text-md);
+  box-shadow: var(--shadow-popover);
+  pointer-events: auto;
+}
+.toast.error {
+  background: var(--danger);
+  color: light-dark(#fff, #2a0a07);
+}
+.toast[hidden] {
+  display: none;
+}
+.banner {
+  left: 50%;
+  top: 12px;
+  translate: -50% 0;
+  padding: 8px 14px;
+  font-size: var(--text-md);
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Missing or deleted document. */
+.state {
+  max-width: 440px;
+  margin: 20vh auto 0;
+  padding: 24px;
+  text-align: center;
+}
+.state h1 {
+  margin: 0 0 8px;
+  font-size: var(--text-3xl);
+}
+.state p {
+  margin: 0;
+  color: var(--text-secondary);
+}
+.state .actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+dialog.help {
+  max-width: min(780px, 94vw);
+  padding: 22px 26px 18px;
+  border: 0;
+  border-radius: var(--radius-xl);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  box-shadow: var(--rim), var(--shadow-3);
+}
+dialog.help::backdrop {
+  background: rgb(10 10 14 / 0.32);
+}
+dialog.help h2 {
+  margin: 0 0 4px;
+  font-size: var(--text-xl);
+}
+.help .cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 4px 32px;
+}
+.help h3 {
+  margin: 14px 0 6px;
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.help dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 16px;
+  margin: 0;
+  font-size: var(--text-md);
+}
+.help dd {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+.help .close {
+  display: block;
+  margin: 18px 0 0 auto;
+  height: 30px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+}
+
+@media (max-width: 720px) {
+  .tools {
+    bottom: 64px;
+  }
+}

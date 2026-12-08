@@ -1211,6 +1211,8 @@ class VeyraWindow : public CefWindowDelegate,
   void PushEvent(const std::string& name, CefRefPtr<CefDictionaryValue> data);
   // Sends a feature event to the sidebar and every subscribed internal page.
   void BroadcastEvent(const std::string& name, CefRefPtr<CefDictionaryValue> data);
+  // The same to one tab's internal page only (FeatureHost::SendToTab).
+  void SendEventToTab(int tab_id, const std::string& name, CefRefPtr<CefDictionaryValue> data);
 
   // Feature notifications (app/features/feature.h).
   TabInfo MakeTabInfo(const Tab& tab) const;

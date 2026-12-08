@@ -24,6 +24,8 @@ const load = (): Record<string, Row> => {
 const store = (rows: Record<string, Row>) => localStorage.setItem(KEY, JSON.stringify(rows));
 const listeners: ((e: PageEvent) => void)[] = [];
 let lastCmd = '';
+let alarmTimer: ReturnType<typeof setTimeout> | undefined;
+let tickTimer: ReturnType<typeof setInterval> | undefined;
 const fail = (code: number, message: string) => new PageBridgeError(lastCmd, code, message);
 const meta = ({ data: _d, deletedMs: _x, ...m }: Row) => m;
 const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -37,7 +39,7 @@ export function workspaceDevMock(cmd: string, a: Record<string, unknown>): unkno
   const rows = load();
   const row = (id: unknown) => {
     const r = typeof id === 'string' ? rows[id] : undefined;
-    if (!r || r.deletedMs) throw fail(404, 'unknown id');
+    if (!r || r.deletedMs) throw fail(404, r ? 'deleted' : 'unknown id');
     return r;
   };
   const emit = (r: Row, by = '') => listeners.forEach((l) => l({ event: 'workspace.changed', data: { id: r.id, rev: r.rev, kind: r.kind, by } }));
@@ -93,6 +95,22 @@ export function workspaceDevMock(cmd: string, a: Record<string, unknown>): unkno
       rows[c.id] = c;
       store(rows);
       return meta(c);
+    }
+    case 'workspace.busy':
+      return { ok: true };
+    case 'workspace.alarm': {
+      clearTimeout(alarmTimer);
+      clearInterval(tickTimer);
+      const at = Number(a.at) || 0;
+      if (at > 0) {
+        const emitAll = (event: string) => listeners.forEach((l) => l({ event, data: { at, now: Date.now() } }));
+        if (a.tick) tickTimer = setInterval(() => emitAll('workspace.tick'), 1000);
+        alarmTimer = setTimeout(() => {
+          clearInterval(tickTimer);
+          emitAll('workspace.alarm');
+        }, Math.max(0, at - Date.now()));
+      }
+      return { ok: true };
     }
     default:
       throw fail(404, `mock: ${cmd}`);
