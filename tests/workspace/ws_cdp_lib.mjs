@@ -95,8 +95,8 @@ export function cdp(port, mac) {
         .filter(Boolean)
         .reduce((m, x) => m | MODS[x === 'mod' ? (mac ? 'meta' : 'ctrl') : x], 0);
       const text = k.length === 1 && !(modifiers & (MODS.ctrl | MODS.meta | MODS.alt)) ? k : k === 'Enter' ? '\r' : undefined;
-      await send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers, ...(text ? { text, unmodifiedText: text } : {}) });
-      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers });
+      await send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key: k, code, windowsVirtualKeyCode: vk, ...(mac ? {} : { nativeVirtualKeyCode: vk }), modifiers, ...(text ? { text, unmodifiedText: text } : {}) });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, ...(mac ? {} : { nativeVirtualKeyCode: vk }), modifiers });
     }
     const type = (text) => send('Input.insertText', { text });
     const rect = (sel) =>

@@ -106,7 +106,7 @@ if (phase === 'main') {
   // Keyboard: Shift+ArrowRight moves the focused card to the next column; F2 edits its title.
   await p.js(`document.querySelector(${JSON.stringify(await cardSel(p, 'Alpha'))}).focus(); 1`);
   await p.key('ArrowRight', 'shift');
-  check(await until(async () => same(await cardsIn(p, 2), ['Alpha']), 2000), 'Shift+ArrowRight moves the card to Done');
+  check(await until(async () => same(await cardsIn(p, 2), ['Alpha']), 2000), 'Shift+ArrowRight moves the card to Done', JSON.stringify(await columns(p)) + ' focus=' + (await p.js('document.activeElement?.className')));
   check(await until(() => p.js(`document.activeElement?.matches('.card[data-id]') && document.activeElement.textContent.includes('Alpha')`), 2000), 'the moved card keeps the focus');
   await p.key('F2');
   if (await until(() => p.js(`document.activeElement?.tagName === 'TEXTAREA'`), 3000)) {
@@ -177,7 +177,7 @@ if (phase === 'main') {
   if (restore) await p.click(restore.x, restore.y);
   else await sb.call('workspace.restore', { id });
   await sleep(500);
-  check(await until(async () => (await cardsIn(p, 0)).length === 3, 8000), 'Restore brings the board back with its cards');
+  check(await until(async () => (await cardsIn(p, 0)).length === 3, 8000), 'Restore brings the board back with its cards', (await p.js('location.href + " | " + document.body.innerText.slice(0, 120)').catch((e) => String(e))));
 
   // ---------------------------------------------------------------- bad data never breaks the page
   const bad = await sb.call('workspace.create', { kind: 'kanban', title: 'Bad data', data: { v: 99, columns: [{ id: 'BAD ID', title: 7, cards: 'x' }, null, { id: 'ok1', title: 'Kept', cards: ['c1', 'c1', 'nope'] }], cards: { c1: { id: 'c1', title: 'Valid card', color: 'url(x)', prio: 99, checks: 'no' } } } });
