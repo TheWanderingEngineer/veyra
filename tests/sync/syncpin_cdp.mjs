@@ -1,4 +1,4 @@
-// Driver of tests/sync/syncpin_e2e.ps1 / syncpin_e2e_mac.sh (SYNC-020 pinned tabs, AMB-011 ambient mixes): two Veyra
+// Driver of tests/sync/syncpin_e2e.ps1 / sync_pair_e2e_mac.sh syncpin (SYNC-050 pinned tabs, AMB-011 ambient mixes): two Veyra
 // instances ("devices" A and B, separate user data) and a Veyra Sync server.
 //   node syncpin_cdp.mjs main    <portA> <portB> <serverUrl> <username> [youtube]
 //   node syncpin_cdp.mjs restart <portA> <portB> <serverUrl> <username>
@@ -207,7 +207,7 @@ if (phase === 'main') {
   r = await arrives(async () => (await B.side.call('ambient.getSettings')).defaultMix === 'focus');
   check(r.ok, 'B: its default falls back to the built-in default', JSON.stringify(await B.side.call('ambient.getSettings')));
 
-  // ---------------------------------------------------------------- pinned tabs (SYNC-020)
+  // ---------------------------------------------------------------- pinned tabs (SYNC-050)
   const bActive = await activeTabId(B);
   const p1 = await openTab(A, u('one'));
   const pin1 = await A.side.call('tabs.pin', { id: p1, pinned: true });

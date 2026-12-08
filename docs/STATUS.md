@@ -8,12 +8,12 @@
 
 | Status | Rows |
 |---|---|
-| Planned | 198 |
-| In Progress | 346 |
+| Planned | 183 |
+| In Progress | 367 |
 | Implemented | 24 (PLT-001, Windows-only; SRV-001, 002, 005, 006, 007, 010–016, 018 and VLT-040, 042–046, 048–051, Server-only) |
 | Tested | 0 |
 | Experimental · Blocked · Won't Do | 2 (Blocked: UI-030, OSW-006) |
-| **Total active** | **570** |
+| **Total active** | **576** |
 
 **Rules**
 
@@ -421,7 +421,7 @@
 | AMB-008 | P1 | Auto-ducking for web audio | In Progress | Win, Mac | tests/unit/ambient_*_test.cc, tests/ambient/ambient_e2e.ps1 | Win: duck (default 20 %) / pause / ignore from the tab speaker state (TAB-005); calls without audible media not detected; Mac: not compiled |
 | AMB-009 | P1 | OS media controls integration | Planned | Win, Mac | — |  |
 | AMB-010 | P1 | Native low-memory playback budget | In Progress | Win, Mac | tests/unit/ambient_mixer_test.cc, tests/ambient/ambient_e2e.ps1 -Measure | Win: WASAPI on a dedicated audio thread, nothing while stopped; 3-sound mix 0.3-0.9 % of one i5-8600K core, +0.5 MB private; M2 not measured; Mac: CoreAudio sink is a stub, not compiled |
-| AMB-011 | P1 | Player settings and mixes sync | Planned | Win, Mac | — |  |
+| AMB-011 | P1 | Player settings and mixes sync | In Progress | Win, Mac | tests/unit/sync_ambient_test.cc, tests/unit/ambient_model_test.cc, tests/sync/syncpin_e2e.ps1, tests/sync/sync_pair_e2e_mac.sh | 2026-12-08: per-profile `ambient_<sync id>` collection (`PlainRecord.ambient = 21`, SYNC_PROTOCOL 13.1): saved mixes, YouTube sources and the default mix, whole-item LWW, deletes win over older edits, no duplicates on the first sync, a different mix with the same name arrives as "(2)"; Settings → Sync "Ambient mixes"; player prefs travel with "settings"; playback never synced. Win: two-browser e2e on the live test server (mix ~0.5 s) |
 | AMB-012 | P1 | Player makes no network requests | In Progress | Win, Mac | tests/unit/ambient_model_test.cc, tests/ambient/ambient_e2e.ps1, tests/ambient/ambient_youtube_e2e.ps1 | Win: bundled sounds make no network requests, no listening log; only named mixes, settings and YouTube sources stored; YouTube sources are the one network use, only after a user action (NETWORK_ENDPOINTS R17); Mac: not compiled |
 | AMB-013 | P2 | Animated level indicator | In Progress | Win, Mac | manual (screenshots) | Win: animated level bars on the footer button while playing, still with reduced motion; Mac: not compiled |
 
@@ -576,6 +576,7 @@
 | SYNC-015 | P1 | Separate synced history retention | Planned | Win, Mac | — |  |
 | SYNC-018 | P1 | Mirrored tab groups | In Progress | Win, Mac | tests/unit/sync_shared_groups_test.cc (incl. random interleavings on 3 devices), tests/unit/session_tabs_test.cc, ui/tests/sharedgroups.test.mjs, tests/sync/sharedgroups_e2e.ps1 | 2026-12-06: per-profile `sharedgroups_<sync id>` collection (`PlainRecord.shared_group = 18`, SYNC_PROTOCOL 13.1); group menu "Mirror on all devices" / "Stop mirroring…" (keep or close on other devices), tab menu "Add to new mirrored group", a mirror mark on the group header; remote tabs open as sleeping placeholders, the active tab is never navigated or closed remotely; mirror IDs persist in the session (schema 6); Settings → Sync "Mirrored tab groups". Limits: 10 groups, 100 tabs per group (docs/KNOWN_GAPS.md) |
 | SYNC-019 | P1 | Universal clipboard | In Progress | Win, Mac | tests/unit/clipshare_test.cc, tests/unit/sync_engine_test.cc, tests/sync/clipboard_e2e.ps1, tests/sync/clipboard_cross_e2e.ps1 | 2026-12-07: per-profile `clipboard_<sync id>` collection (`PlainRecord.clipboard = 20`, SYNC_PROTOCOL 13.1), one live item per device with a 1-hour TTL, images re-encoded (≤ 2 MiB, chunked records); Settings → Sync "Universal clipboard" + "Also share copies from other apps"; never from password fields / the password manager / private windows; first-time hint "Copied on your Mac". Mac: which copies are Veyra's is a heuristic (docs/KNOWN_GAPS.md). Real PC <-> Mac run on both system clipboards: text median 389 ms PC to Mac, 554 ms Mac to PC |
+| SYNC-050 | P1 | Pinned tabs on every device | In Progress | Win, Mac | tests/unit/sync_pinned_tabs_test.cc, tests/unit/sync_shared_groups_test.cc, tests/sync/syncpin_e2e.ps1, tests/sync/sync_pair_e2e_mac.sh | 2026-12-08: per-profile `pinnedtabs_<sync id>` collection (the mirrored-groups model with `MirrorModelOptions::pinned`, `PlainRecord.shared_group = 18`, SYNC_PROTOCOL 13.1, docs/bridge/pinnedtabs.md): pin / unpin / close / reorder / navigate follow, remote tabs open asleep without focus, first sync merges by URL, session restore keeps the id; Settings → Sync "Pinned tabs"; only http(s) pages (veyra:// incl. workspace pages and file:// stay local). Order across several windows approximate (KNOWN_GAPS). Win: two-browser e2e on the live test server (pin ~0.5 s) |
 
 ## 18.4 End-to-End Encryption
 

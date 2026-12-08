@@ -8,7 +8,7 @@
 // The pinned tabs in sync (app/features/pinsync) use the same mirror IDs and two calls of their own: a pinned
 // placeholder, and a move among a window's pinned tabs.
 //
-// Covers: SYNC-018 (mirrored tab groups, the window side), SYNC-020 (pinned tabs in sync, the window side)
+// Covers: SYNC-018 (mirrored tab groups, the window side), SYNC-050 (pinned tabs in sync, the window side)
 
 #include <algorithm>
 

@@ -381,7 +381,7 @@ class FeatureHost {
   // page next to it, so the window stays open.
   virtual void CloseTabKeepWindow(int tab_id) { CloseTab(tab_id); }
 
-  // ---- Pinned tabs in sync (SYNC-020, app/features/pinsync). Normal
+  // ---- Pinned tabs in sync (SYNC-050, app/features/pinsync). Normal
   // windows only; none of these activates a tab or takes the focus.
   // A pinned sleeping placeholder (MEM-006) in the profile's most recently
   // active normal window at |index| among its pinned tabs (clamped). Returns

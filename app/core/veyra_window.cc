@@ -2931,7 +2931,7 @@ class WindowFeatureHost : public FeatureHost {
     }
   }
 
-  // ---- Pinned tabs in sync (SYNC-020, app/core/veyra_window_mirror.cc).
+  // ---- Pinned tabs in sync (SYNC-050, app/core/veyra_window_mirror.cc).
   int OpenPinnedTab(int index, const RestoredTab& tab) override {
     VeyraWindow* win = VeyraWindow::NormalWindowOf(profile_);
     return win && win->window_ && !win->closing_ ? win->OpenPinnedMirrorTab(index, tab) : 0;

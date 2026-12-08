@@ -1,4 +1,4 @@
-// "pinsync" feature (SYNC-020, docs/bridge/pinnedtabs.md): the pinned tabs of the profile's normal windows are the
+// "pinsync" feature (SYNC-050, docs/bridge/pinnedtabs.md): the pinned tabs of the profile's normal windows are the
 // same on every device of its sync account (the "pinnedtabs" collection). Pinning, unpinning, closing, reordering
 // and navigating a pinned tab here does the same on the other devices, and the other way round.
 //

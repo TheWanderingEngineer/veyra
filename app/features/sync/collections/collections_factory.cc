@@ -150,7 +150,7 @@ std::vector<std::unique_ptr<CollectionAdapter>> CreateProfileAdapters(FeatureHos
   // Ambient mixes, YouTube sources and the default mix (AMB-011): the ambient feature's ambient.db.
   out.push_back(CreateAmbientAdapter([data_dir] { return ambient::FindAmbientSyncAccess(data_dir); },
                                      [profile_dir] { return SyncIdForProfileDir(profile_dir); }, env));
-  // Pinned tabs (SYNC-020): the model lives in app/features/pinsync (registered by data dir).
+  // Pinned tabs (SYNC-050): the model lives in app/features/pinsync (registered by data dir).
   out.push_back(CreatePinnedTabsAdapter([data_dir] { return FindPinnedTabsModel(data_dir); },
                                         [profile_dir] { return SyncIdForProfileDir(profile_dir); }));
   return out;

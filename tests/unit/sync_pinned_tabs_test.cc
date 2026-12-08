@@ -1,4 +1,4 @@
-// Covers: SYNC-020 (pinned tabs on every device): the "pinnedtabs" collection, which runs the mirrored groups model
+// Covers: SYNC-050 (pinned tabs on every device): the "pinnedtabs" collection, which runs the mirrored groups model
 // (shared_groups_sync.h) with MirrorModelOptions::pinned over one fixed group. A fake window of pinned and unpinned
 // tabs per device, synced through the in-memory server of tests/unit/sync_sim_harness.h: pin, unpin, close,
 // reorder, navigate, focus rules, the first sync of two devices that pinned the same pages, restarts, the sync

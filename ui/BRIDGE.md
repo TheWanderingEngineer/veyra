@@ -435,3 +435,6 @@ The message router processes queries from one frame in order, so the subscriptio
   mirror mark of a `mirrored` group and `TabMenu.svelte` the "Mirror on all devices" / "Stop mirroring…" / "Add to new
   mirrored group" items; both use the lazy `src/components/sharedgroups/mirror.svelte.ts` (status from
   `sharedgroups.status`, kept current by `sharedgroups.changed`). Private windows: none of it.
+- Pinned tabs sync (SYNC-050): [`docs/bridge/pinnedtabs.md`](../docs/bridge/pinnedtabs.md). No UI of its own (pinned
+  tabs from other devices arrive in the `tabs` state as ordinary pinned tabs); the Settings → Sync switch "Pinned
+  tabs" (and "Ambient mixes", AMB-011) is a type in `pages/settings/syncApi.ts`.

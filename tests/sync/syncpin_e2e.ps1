@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  End-to-end check of pinned tabs sync (SYNC-020) and ambient mixes sync (AMB-011) with two browsers.
+  End-to-end check of pinned tabs sync (SYNC-050) and ambient mixes sync (AMB-011) with two browsers.
 
 .DESCRIPTION
   Starts the build's veyra.exe twice (A and B), each on a fresh profile under %TEMP% with

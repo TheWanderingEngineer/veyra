@@ -173,7 +173,7 @@ class SharedGroupsLocal {
 
 // ------------------------------------------------------------------ the model
 
-// What a SharedGroupsModel syncs: mirrored tab groups (the default) or the pinned tabs (SYNC-020, pinned_tabs_sync.h,
+// What a SharedGroupsModel syncs: mirrored tab groups (the default) or the pinned tabs (SYNC-050, pinned_tabs_sync.h,
 // docs/bridge/pinnedtabs.md), which reuse the model with one fixed group (kPinnedTabsGroupId) holding every pinned
 // tab of the profile's normal windows.
 struct MirrorModelOptions {

@@ -170,7 +170,7 @@ class SharedGroupsFeature : public Feature, public sync::SharedGroupsLocal {
     }
     for (const TabInfo& t : host_->AllTabs()) {
       if (t.is_private || t.ghost) continue;  // TAB-017: ghost tabs are never mirrored.
-      if (sync::IsPinnedMirrorId(t.mirror_id)) continue;  // a pinned tab in sync (SYNC-020, app/features/pinsync)
+      if (sync::IsPinnedMirrorId(t.mirror_id)) continue;  // a pinned tab in sync (SYNC-050, app/features/pinsync)
       sync::LocalMirrorTab tab{t.tab_id, t.mirror_id, t.url, t.title, t.favicon, t.active, t.sleeping};
       auto g = t.group_id ? mirrored.find(t.group_id) : mirrored.end();
       if (g != mirrored.end()) {

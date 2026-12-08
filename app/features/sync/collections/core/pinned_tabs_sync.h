@@ -1,4 +1,4 @@
-// Pinned tabs on every device (SYNC-020, the "pinnedtabs" collection, docs/SYNC_PROTOCOL.md 13.2,
+// Pinned tabs on every device (SYNC-050, the "pinnedtabs" collection, docs/SYNC_PROTOCOL.md 13 and 13.1,
 // docs/bridge/pinnedtabs.md): pinning, unpinning, closing, reordering and navigating a pinned tab on one device does
 // the same on the other devices of the account (same profile mapping).
 //

@@ -8,7 +8,7 @@
 #
 #   tests/sync/sync_pair_e2e_mac.sh <suite> <serverUrl> [path/to/Veyra.app]
 #
-# suite: syncpin (pinned tabs SYNC-020 + ambient mixes AMB-011; B is restarted on its profile without a start URL to
+# suite: syncpin (pinned tabs SYNC-050 + ambient mixes AMB-011; B is restarted on its profile without a start URL to
 #        check session restore), syncpin-youtube (the same plus a YouTube source; needs the network),
 #        sharedgroups, readinglist, clipboard, tabs.
 # Needs a reachable Veyra Sync server with registration open. The account veyratest-<random> is deleted by the
