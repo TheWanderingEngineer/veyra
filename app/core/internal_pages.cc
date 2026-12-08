@@ -115,6 +115,25 @@ std::string MarkHtmlFinish(std::string html, const FinishMarkup& finish) {
 
 bool IsOverlayOnlyPage(std::string_view host) { return host == "palette" || host == "findbar"; }
 
+bool IsWorkspaceHost(std::string_view host) {
+  return std::find(std::begin(kWorkspaceHosts), std::end(kWorkspaceHosts), host) !=
+         std::end(kWorkspaceHosts);
+}
+
+bool IsWorkspaceDocUrl(std::string_view url) {
+  if (url.size() > 64 || !IsVeyraUrl(url)) return false;
+  std::string_view rest = url.substr(kVeyraPrefix.size());
+  const size_t slash = rest.find('/');
+  if (slash == std::string_view::npos || !IsWorkspaceHost(rest.substr(0, slash))) return false;
+  rest = rest.substr(slash + 1);
+  if (const size_t hash = rest.find('#'); hash != std::string_view::npos) rest = rest.substr(0, hash);
+  constexpr std::string_view kQuery = "?id=";
+  if (rest.size() != kQuery.size() + 16 || rest.substr(0, kQuery.size()) != kQuery) return false;
+  rest = rest.substr(kQuery.size());
+  return std::all_of(rest.begin(), rest.end(),
+                     [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
+}
+
 bool IsVaultFileUrl(std::string_view url) {
   static constexpr std::string_view kPrefix = "veyra://vault-file/";
   if (url.size() < kPrefix.size() || !IsVeyraUrl(url)) return false;

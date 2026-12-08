@@ -208,6 +208,14 @@ const CASES = [
   ['universal clipboard', 'setting:sync', 1],
   ['cpu usage', 'setting:memory-usage', 1],
   ['add filter list', 'setting:shields-userlists', 1],
+  // Workspace tabs (WRK-001)
+  ['kanban', 'cmd:workspace.newKanban', 1],
+  ['whiteboard', 'cmd:workspace.newCanvas', 1],
+  ['mind map', 'cmd:workspace.newMindmap', 1],
+  ['pomodoro timer', 'cmd:workspace.newPomodoro', 1],
+  ['focus timer', 'cmd:workspace.newPomodoro', 1],
+  ['new dashboard', 'cmd:workspace.newDashboard', 1],
+  ['مؤقت التركيز', 'cmd:workspace.newPomodoro', 1],
   // The Settings page: its own actions and rows only
   ['where are my downloads', 'cmd:downloads.open', 1, 'settings'],
   ['dark mode', 'setting:theme', 1, 'settings'],

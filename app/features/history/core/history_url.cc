@@ -1,5 +1,7 @@
 #include "app/features/history/core/history_url.h"
 
+#include "app/core/internal_pages.h"
+
 
 namespace veyra::history {
 namespace {
@@ -69,6 +71,8 @@ std::string HostOf(std::string_view url) {
 
 bool ShouldRecordUrl(std::string_view url) {
   if (url.empty() || url.size() > kMaxUrlBytes) return false;
+  // WRK-001: workspace documents (veyra://kanban/?id=...) are kept with their title, like pages.
+  if (IsWorkspaceDocUrl(url)) return true;
   const std::string scheme = SchemeOf(url);
   if (scheme == "file") return StartsWithNoCase(url, "file://");
   if (scheme != "http" && scheme != "https") return false;

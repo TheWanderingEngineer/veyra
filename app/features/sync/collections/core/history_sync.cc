@@ -405,7 +405,8 @@ std::vector<pb::PlainRecord> HistorySyncCore::FlushPages(const SyncStamp& st) {
   std::set<std::string> pages;
   for (const std::string& u : raw) {
     const std::string n = NormalizeHistoryUrl(u);
-    if (!n.empty()) pages.insert(n);
+    // Workspace documents (veyra://kanban/?id=..., WRK-001) live on this device only: never uploaded.
+    if (!n.empty() && n.rfind("veyra://", 0) != 0) pages.insert(n);
   }
   std::vector<pb::PlainRecord> out;
   for (const std::string& url : pages) {

@@ -1043,7 +1043,9 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
+| WRK-001 | P1 | Workspace tabs core + sidebar "new" menu | In Progress | Win, Mac | tests/unit/workspace_test.cc, internal_pages_test.cc, history_url_test.cc; ui/tests/workspace-menu.test.mjs, intent.test.mjs; tests/workspace/workspace_e2e.ps1 | app/features/workspace (workspace.db, workspace.* commands, 30-day recently deleted, daily purge, busy/alarm keep the tab awake: sleep outcome busy-page); hosts kanban/canvas/mindmap/dashboard/pomodoro (strict CSP, error page when the html is missing, 9 MiB queries, history with the page title, never synced); sidebar right-click menu (lazy chunk) with Customize (pref appearance.workspaceMenu, synced); 5 palette commands + intent phrases |
 | WRK-003 | P1 | Canvas whiteboard | In Progress | Win, Mac | ui/tests/canvas.test.mjs; tests/workspace/canvas_e2e.ps1, canvas_e2e_mac.sh | Page `ui/canvas.html` + `ui/src/pages/canvas/` (plain TypeScript, no Svelte; its own Vite build like the vault): 62 KB JS / 23 KB CSS on first load, the editing chunk (text editing, format bar, paste, 24 KB) prefetched when idle; export, help and pictures load on use. DOM objects in a transformed world layer with culling to the view; geometric hit testing; immutable objects (undo snapshots and the renderer compare by reference); three-way merge by object id when another tab saved. Rich text: JSON blocks + runs, `fromDom` sanitizer for typing and paste. Handwriting font = system fonts (Ink Free / Segoe Print / Bradley Hand / Chalkboard), only Inter is bundled. Pictures are stored inline as WebP data URLs (≤ 1600 px, ≤ 2 MB each). Not built: rotation. Built against the dev mock first; real-build checks in the e2e |
+| WRK-006 | P1 | Pomodoro page | In Progress | Win, Mac | — | ui/pomodoro.html + ui/src/pages/pomodoro/ |
 
 ## Withdrawn / Deferred
 
