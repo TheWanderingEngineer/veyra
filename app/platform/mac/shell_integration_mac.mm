@@ -113,4 +113,22 @@ bool ConfirmAndOpenExternalUrl(const std::string& title, const std::string& mess
   return true;
 }
 
+void WatchSessionEnd(std::function<void()> on_end) {
+  // Log out / restart / shut down: sent before macOS asks the app to quit
+  // (terminate:, which closes every window as Quit does). Saving here keeps
+  // the session even if the system ends Veyra before its windows closed.
+  static id observer = nil;
+  if (observer) [[NSWorkspace sharedWorkspace].notificationCenter removeObserver:observer];
+  __block std::function<void()> callback = std::move(on_end);
+  observer = [[NSWorkspace sharedWorkspace].notificationCenter
+      addObserverForName:NSWorkspaceWillPowerOffNotification
+                  object:nil
+                   queue:[NSOperationQueue mainQueue]
+              usingBlock:^(NSNotification*) {
+                std::function<void()> run = std::move(callback);
+                callback = nullptr;
+                if (run) run();
+              }];
+}
+
 }  // namespace veyra::platform

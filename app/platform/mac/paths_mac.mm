@@ -18,8 +18,10 @@ std::string UserDataRoot() {
 }
 
 std::string CrashReportsDir(const std::string& root) {
-  // CEF keeps macOS crash reports under root_cache_path.
-  return root.empty() ? std::string() : root + "/Crashpad";
+  // CEF points Crashpad's database at root_cache_path itself (DIR_CRASH_DUMPS
+  // = the user data root): reports are <root>/{new,pending,completed}/*.dmp.
+  // REL-011 reads only those subfolders (reliability::kCrashDumpFolders).
+  return root;
 }
 
 bool OpenFolder(const std::string& folder) {

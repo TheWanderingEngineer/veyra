@@ -17,7 +17,8 @@ std::string UserDataRoot();
 // veyra.exe starts (chrome_elf.dll), before Veyra code runs: the
 // BREAKPAD_DUMP_LOCATION environment variable if the parent set it (tests),
 // else <UserDataRoot()>\Crashpad, even for a --veyra-user-data-dir run.
-// macOS: <root>/Crashpad (CefSettings.root_cache_path).
+// macOS: <root> itself (CefSettings.root_cache_path), with the reports in
+// its new/, pending/ and completed/ subfolders.
 std::string CrashReportsDir(const std::string& root);
 
 // Opens |folder| in the system file manager (Explorer / Finder), or shows

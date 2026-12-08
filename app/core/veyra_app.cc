@@ -21,6 +21,7 @@
 #include "app/core/test_hooks.h"
 #include "app/core/ui_scheme.h"
 #include "app/core/veyra_window.h"
+#include "app/platform/shell_integration.h"
 #include "veyra_build_config.h"
 #if VEYRA_TEST_HOOKS
 #include "app/core/basics_selftest.h"
@@ -343,6 +344,9 @@ void VeyraApp::OnContextInitialized() {
   ProfileHub& hub = ProfileHub::Get();
   hub.Init(root);
   perf::Mark("profiles_listed");
+  // SES-001: a log off / shut down saves every open window first (the OS
+  // ends Veyra without closing them; Windows never sends WM_CLOSE).
+  platform::WatchSessionEnd([] { ProfileHub::Get().OnSessionEnding(); });
 
   // Test runs that name their start pages skip session restore.
   CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();

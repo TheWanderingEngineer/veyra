@@ -70,6 +70,7 @@ session::TabState ToState(const TabInfo& info) {
   s.ghost = info.ghost;
   s.ghost_minutes = info.ghost_minutes;
   s.ghost_last_used_ms = info.ghost_last_used_ms;
+  s.muted = info.muted;
   return s;
 }
 
@@ -117,6 +118,7 @@ RestoredTab ToRestoredTab(const session::SavedTab& t) {
   out.ghost = t.ghost;
   out.ghost_minutes = t.ghost_minutes;
   out.ghost_last_used_ms = t.ghost_last_used_ms;
+  out.muted = t.muted;
   return out;
 }
 
@@ -139,7 +141,8 @@ RestoredWindow ToRestored(const session::SavedWindow& window) {
   }
   // WIN-004: the window code moves it onto a monitor if needed.
   const session::SavedPlacement& p = window.placement;
-  out.placement = WindowPlacement{p.x, p.y, p.width, p.height, p.state};
+  out.placement = WindowPlacement{p.x, p.y, p.width, p.height, p.state, p.sidebar_hidden,
+                                  p.system_fullscreen};
   return out;
 }
 
@@ -356,6 +359,23 @@ void SessionFeature::Shutdown() {
   VLOG(1) << "session: shut down cleanly";
 }
 
+void SessionFeature::OnSessionEnding() {
+  if (shut_down_ || !worker_) return;
+  // Every open window is part of the session (none is "closed"), written now
+  // and the run marked clean: the OS ends the process right after this, and
+  // a log off is not a crash (no "previous run crashed").
+  model_.SetQuitting();
+  WriteNow();
+  debouncer_.MarkSaved(MonotonicNowMs());
+  const int64_t run = run_id_;
+  const int64_t now = WallNowMs();
+  worker_->Post([run, now](db::Database& db) {
+    if (run > 0) session::SessionStore(db).MarkCleanExit(run, now);
+  });
+  worker_->Flush();  // Synchronous: the process may not live past this call.
+  LOG(WARNING) << "session: saved for the end of the OS session";
+}
+
 // ---------------------------------------------------------------------------
 // Events
 
@@ -385,6 +405,11 @@ void SessionFeature::OnTabNavigated(const TabInfo& info, NavigationKind) {
 void SessionFeature::OnTabTitleChanged(const TabInfo& info) {
   if (info.is_private) return;
   AfterChange(model_.TabUpdated(ToState(info)));
+}
+
+void SessionFeature::OnTabAudioChanged(const TabInfo& info) {
+  if (info.is_private) return;
+  AfterChange(model_.TabUpdated(ToState(info)));  // Only |muted| matters here.
 }
 
 void SessionFeature::OnTabStripChanged(int window_id,
@@ -420,7 +445,8 @@ void SessionFeature::OnClosedTabsReopened(int window_id, const std::vector<std::
 void SessionFeature::OnWindowPlacementChanged(int window_id,
                                               const WindowPlacement& p) {
   AfterChange(model_.PlacementChanged(
-      window_id, session::SavedPlacement{p.x, p.y, p.width, p.height, p.state}));
+      window_id, session::SavedPlacement{p.x, p.y, p.width, p.height, p.state, p.sidebar_hidden,
+                                         p.system_fullscreen}));
 }
 
 void SessionFeature::AfterChange(bool session_changed) {

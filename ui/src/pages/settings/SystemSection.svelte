@@ -7,7 +7,7 @@
   import { onMount } from 'svelte';
   import type { SectionProps } from './sections';
   import { onPageEvent } from './api';
-  import { size, system, when, type DbInfo, type SystemStatus } from './systemApi';
+  import { size, system, when, type CrashItem, type DbInfo, type SystemStatus } from './systemApi';
   import StatePanel from '../../components/feedback/StatePanel.svelte';
 
   let { say, show }: SectionProps = $props();
@@ -18,11 +18,31 @@
   let open = $state(''); // File whose backups are listed.
   const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-  const load = () =>
-    system.status().then(
+  // REL-011: recent crashes, each with Save report (a zip the user may send by hand).
+  let crashes = $state.raw<CrashItem[]>([]);
+  let saving = $state('');
+  const load = () => {
+    void system.crashes().then(
+      (r) => (crashes = r),
+      () => {},
+    );
+    return system.status().then(
       (r) => ((s = r), (failed = false)),
       () => (failed = s === null),
     );
+  };
+
+  async function saveReport(c: CrashItem): Promise<void> {
+    saving = c.id;
+    try {
+      const r = await system.saveCrashReport(c.id);
+      if (!r.cancelled) say('Crash report saved');
+    } catch (e) {
+      say(`Could not save the crash report: ${message(e)}`, true);
+    } finally {
+      saving = '';
+    }
+  }
 
   onMount(() => {
     void load();
@@ -203,6 +223,21 @@
         </div>
         {#if st.crashes.enabled}<button class="link-button" type="button" onclick={() => folder('crashes')}>Open folder</button>{/if}
       </div>
+      {#if st.crashes.enabled && crashes.length}
+        <ul class="crashes rows" aria-label="Recent crashes">
+          {#each crashes as c (c.id)}
+            <li class:quiet={!c.browser}>
+              <span class="what">
+                {c.browser ? 'Veyra closed unexpectedly' : `${c.processLabel} stopped`}{#if c.isNew}<span class="tag">New</span>{/if}
+              </span>
+              <span class="hint">{when(c.timeMs)} · {size(c.sizeBytes)}</span>
+              <button class="link-button" type="button" disabled={saving !== ''} onclick={() => saveReport(c)}>
+                {saving === c.id ? 'Saving…' : 'Save report…'}
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
       <div class="row" id="system-logs">
         <div class="text">
           <span class="label">Diagnostic log</span>
@@ -250,6 +285,29 @@
   }
   .backups li > span:first-child {
     flex: 1;
+  }
+  .crashes {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .crashes li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: var(--space-4);
+    min-height: 40px;
+    padding: var(--space-1) var(--st-pad);
+  }
+  .crashes li.quiet .what {
+    color: var(--text-secondary);
+  }
+  .tag {
+    margin-left: var(--space-2);
+    padding: 0 var(--space-2);
+    border-radius: var(--st-radius-inner);
+    background: var(--st-inset);
+    font-size: 0.85em;
   }
   @media (max-width: 600px) {
     .db {

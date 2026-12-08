@@ -5,14 +5,19 @@
 //   reliability.cancelRestore {db}        -> {ok}
 //   reliability.openFolder {folder}       -> {ok}   backups | crashes | logs
 //   reliability.setHardwareAcceleration {enabled} -> {ok, restartRequired}
+//   reliability.crashes {}               -> {enabled, items: [{id, timeMs, process, processLabel,
+//                                           browser, sizeBytes, isNew}]} (REL-011, newest first)
+//   reliability.saveCrashReport {id}     -> {ok, path, sizeBytes} | {cancelled: true}
+//   reliability.crashTest {}             -> {ok}, then the browser process crashes (test builds)
 // Event: reliability.changed {} (re-read the status).
 //
 // Covers: REL-002, REL-003, REL-004, REL-005, REL-007, REL-009, SES-005,
-// SES-010, PERF-040
+// SES-010, PERF-040, REL-011
 
 #include "app/features/reliability/reliability_feature.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -21,6 +26,9 @@
 #include <system_error>
 
 #include "app/core/gpu_crashes.h"
+#include "app/features/downloads/download_platform.h"
+#include "app/features/reliability/core/crash_report.h"
+#include "app/features/reliability/core/minidump_info.h"
 #include "app/platform/paths.h"
 #include "app/services/db/database.h"
 #include "app/services/diagnostics/log_files.h"
@@ -30,6 +38,7 @@
 #include "include/cef_command_line.h"
 #include "include/cef_crash_util.h"
 #include "include/cef_task.h"
+#include "include/cef_version.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "include/wrapper/cef_helpers.h"
 #include "veyra_build_config.h"
@@ -67,6 +76,79 @@ std::string Normalize(std::string path) { return db::HealthRegistry::Normalize(p
 
 std::string FileName(const std::string& path) { return Utf8(veyra::PathFromUtf8(path).filename()); }
 
+// REL-011: the crash check runs once per app run (the first profile that
+// starts), however many profiles are open. UI thread.
+bool g_crash_check_claimed = false;
+// The seen marker as this run found it (-1: not read yet); any thread.
+std::atomic<int64_t> g_crash_seen_before_ms{-1};
+constexpr char kCrashNoticeId[] = "reliability.crashed";
+constexpr char kCrashSavedNoticeId[] = "reliability.crashSaved";
+constexpr size_t kMaxCrashItems = 20;
+constexpr uint64_t kMaxDumpBytes = 64ull * 1024 * 1024;
+
+int64_t FileTimeMs(const fs::path& path) {
+  std::error_code ec;
+  const auto t = fs::last_write_time(path, ec);
+  if (ec) return 0;
+  return std::chrono::time_point_cast<std::chrono::milliseconds>(
+             t - fs::file_time_type::clock::now() + std::chrono::system_clock::now())
+      .time_since_epoch()
+      .count();
+}
+
+// The whole file, or "" if it is missing or larger than |max_bytes|.
+std::string ReadFileBytes(const std::string& path, uint64_t max_bytes) {
+  std::error_code ec;
+  const fs::path p = veyra::PathFromUtf8(path);
+  const uint64_t size = fs::file_size(p, ec);
+  if (ec || size > max_bytes) return {};
+  std::ifstream in(p, std::ios::binary);
+  std::string data(static_cast<size_t>(size), '\0');
+  in.read(data.data(), static_cast<std::streamsize>(size));
+  data.resize(static_cast<size_t>(in.gcount()));
+  return data;
+}
+
+// The last |max_bytes| of a file (the log can be 12 MB).
+std::string ReadFileTail(const std::string& path, uint64_t max_bytes) {
+  std::error_code ec;
+  const fs::path p = veyra::PathFromUtf8(path);
+  const uint64_t size = fs::file_size(p, ec);
+  if (ec) return {};
+  std::ifstream in(p, std::ios::binary);
+  const uint64_t start = size > max_bytes ? size - max_bytes : 0;
+  in.seekg(static_cast<std::streamoff>(start));
+  std::string data(static_cast<size_t>(size - start), '\0');
+  in.read(data.data(), static_cast<std::streamsize>(data.size()));
+  data.resize(static_cast<size_t>(in.gcount()));
+  if (start > 0) {
+    const size_t nl = data.find('\n');  // Drop the partial first line.
+    data.erase(0, nl == std::string::npos ? data.size() : nl + 1);
+  }
+  return data;
+}
+
+// The user's home folder (UTF-8), cut out of the log in reports.
+std::string HomeDir() {
+#if defined(_WIN32)
+  const wchar_t* home = _wgetenv(L"USERPROFILE");
+  return home ? Utf8(fs::path(home)) : std::string();
+#else
+  const char* home = std::getenv("HOME");
+  return home ? std::string(home) : std::string();
+#endif
+}
+
+std::string HostOs() {
+#if defined(_WIN32)
+  return "Windows";
+#elif defined(__APPLE__)
+  return "macOS";
+#else
+  return "Linux";
+#endif
+}
+
 }  // namespace
 
 // Paths and per-database results used on the maintenance thread.
@@ -75,9 +157,119 @@ struct ReliabilityFeature::Shared {
   std::string profiles_db;
   std::string crash_dir;
   std::string log_path;
+  std::string seen_path;  // <root>/Veyra/crash_notice.txt (REL-011).
   // Maintenance thread only.
   std::map<std::string, std::string> check_problems;
   std::string last_backup_problem;
+  struct ParsedDump {
+    int64_t time_ms = 0;
+    uint64_t size = 0;
+    std::string process_type;
+  };
+  std::map<std::string, ParsedDump> parsed;  // By path.
+
+  // Every Crashpad dump (unparsed), newest first. Only Crashpad's own
+  // subfolders are read: on macOS its database is the user data root.
+  std::vector<CrashItem> ScanDumps() const {
+    std::vector<CrashItem> out;
+    if (crash_dir.empty()) return out;
+    for (const char* folder : reliability::kCrashDumpFolders) {
+      std::error_code ec;
+      const fs::path dir = veyra::PathFromUtf8(crash_dir) / folder;
+      for (auto it = fs::directory_iterator(dir, ec); !ec && it != fs::directory_iterator();
+           it.increment(ec)) {
+        std::error_code fec;
+        const std::string name = Utf8(it->path().filename());
+        if (!it->is_regular_file(fec) || !reliability::IsCrashDumpName(name)) continue;
+        CrashItem item;
+        item.name = name;
+        item.path = Utf8(it->path());
+        item.size = it->file_size(fec);
+        item.time_ms = FileTimeMs(it->path());
+        out.push_back(std::move(item));
+      }
+    }
+    std::sort(out.begin(), out.end(),
+              [](const CrashItem& a, const CrashItem& b) { return a.time_ms > b.time_ms; });
+    return out;
+  }
+
+  // ScanDumps with each dump's process type (parsed once per file).
+  std::vector<CrashItem> ListCrashes(size_t max_items) {
+    std::vector<CrashItem> items = ScanDumps();
+    if (items.size() > max_items) items.resize(max_items);
+    std::map<std::string, ParsedDump> keep;
+    for (CrashItem& item : items) {
+      auto it = parsed.find(item.path);
+      if (it == parsed.end() || it->second.time_ms != item.time_ms || it->second.size != item.size) {
+        reliability::MinidumpInfo info;
+        ParsedDump p{item.time_ms, item.size, {}};
+        if (reliability::ParseMinidump(ReadFileBytes(item.path, kMaxDumpBytes), &info)) {
+          p.process_type = info.process_type;
+        }
+        it = parsed.insert_or_assign(item.path, p).first;
+      }
+      item.process_type = it->second.process_type;
+      const int64_t seen = g_crash_seen_before_ms.load();
+      item.is_new = seen >= 0 && item.time_ms > seen;
+      keep.insert(*it);
+    }
+    parsed.swap(keep);
+    return items;
+  }
+
+  // The zip for dump |item|, written to |target| (through a temp file).
+  bool WriteReport(const CrashItem& item, const std::string& target, uint64_t* bytes,
+                   std::string* error) const {
+    const std::string dump = ReadFileBytes(item.path, kMaxDumpBytes);
+    if (dump.empty()) {
+      *error = "the crash dump is gone";
+      return false;
+    }
+    reliability::CrashReportInput in;
+    in.veyra_version = VEYRA_VERSION;
+    in.engine = std::string("CEF ") + CEF_VERSION;
+    in.host_os = HostOs();
+    in.dump_name = item.name;
+    in.dump_bytes = dump.size();
+    in.dump_time_ms = item.time_ms;
+    in.dump_parsed = reliability::ParseMinidump(dump, &in.dump);
+    in.notes.push_back(std::string("Hardware acceleration: ") +
+                       (gpu::HardwareAccelerationSetting() ? "on" : "off"));
+    in.notes.push_back(std::string("Build: ") + (VEYRA_TEST_HOOKS ? "development (test hooks)" : "release"));
+    // The run that crashed may have its log rotated away at this start.
+    const std::string log = ReadFileTail(diagnostics::RotatedLogPath(log_path, 1), 256 * 1024) +
+                            ReadFileTail(log_path, 512 * 1024);
+    const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                            std::chrono::system_clock::now().time_since_epoch())
+                            .count();
+    const std::string zip = reliability::BuildZip({
+        {"report.txt", reliability::CrashReportText(in), now},
+        {"log.txt", reliability::RedactedLogTail(log, HomeDir()), now},
+        {item.name, dump, item.time_ms},
+    });
+    std::error_code ec;
+    const fs::path final_path = veyra::PathFromUtf8(target);
+    const fs::path temp = veyra::PathFromUtf8(target + ".part");
+    {
+      std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+      out.write(zip.data(), static_cast<std::streamsize>(zip.size()));
+      if (!out) {
+        out.close();
+        fs::remove(temp, ec);
+        *error = "cannot write the file";
+        return false;
+      }
+    }
+    fs::rename(temp, final_path, ec);
+    if (ec) {
+      fs::remove(temp, ec);
+      *error = "cannot write the file";
+      return false;
+    }
+    *bytes = zip.size();
+    return true;
+  }
 
   std::string StatePath() const { return db::BackupDirFor(data_dir + "/x.db") + "/" + kStateFile; }
 
@@ -185,27 +377,12 @@ struct ReliabilityFeature::Shared {
       }
       status.databases.push_back(std::move(r));
     }
-    // Crashpad keeps reports as <dir>/reports/<uuid>.dmp (Windows) or
-    // completed/pending folders (macOS): count every .dmp below the folder.
-    std::error_code ec;
-    if (!crash_dir.empty()) {
-      for (auto it = fs::recursive_directory_iterator(veyra::PathFromUtf8(crash_dir), ec);
-           !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-        std::error_code fec;
-        if (!it->is_regular_file(fec) ||
-            !reliability::IsCrashDumpName(Utf8(it->path().filename()))) {
-          continue;
-        }
-        ++status.crash_reports;
-        status.crash_bytes += it->file_size(fec);
-        const auto t = fs::last_write_time(it->path(), fec);
-        if (!fec) {
-          const auto sys = std::chrono::time_point_cast<std::chrono::milliseconds>(
-              t - fs::file_time_type::clock::now() + std::chrono::system_clock::now());
-          status.newest_crash_ms =
-              std::max<int64_t>(status.newest_crash_ms, sys.time_since_epoch().count());
-        }
-      }
+    // Crashpad keeps reports as <dir>/reports/<uuid>.dmp (Windows) or in
+    // new/pending/completed (macOS, where <dir> is the user data root).
+    for (const CrashItem& item : ScanDumps()) {
+      ++status.crash_reports;
+      status.crash_bytes += item.size;
+      status.newest_crash_ms = std::max(status.newest_crash_ms, item.time_ms);
     }
     status.log_bytes = diagnostics::LogFilesSize(log_path);
     return status;
@@ -233,6 +410,11 @@ void ReliabilityFeature::Start(FeatureHost& host) {
 #if VEYRA_TEST_HOOKS  // --veyra-reliability-test (test builds only).
   CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
   test_mode_ = cl->HasSwitch("veyra-reliability-test");
+  // REL-011: Save report writes here instead of asking (no OS dialog in tests).
+  if (cl->HasSwitch("veyra-crashreport-test")) {
+    crash_save_test_path_ = cl->GetSwitchValue("veyra-crashreport-test").ToString();
+    test_mode_ = true;  // Nor a folder window after saving.
+  }
   if (cl->HasSwitch("veyra-maintenance-delay-ms")) {
     first_delay_override_ms_ =
         std::max(0, std::atoi(cl->GetSwitchValue("veyra-maintenance-delay-ms").ToString().c_str()));
@@ -244,6 +426,7 @@ void ReliabilityFeature::Start(FeatureHost& host) {
   shared_->profiles_db = profiles_db_;
   shared_->crash_dir = crash_dir_;
   shared_->log_path = log_path_;
+  shared_->seen_path = root_ + "/Veyra/crash_notice.txt";
   worker_ = std::make_unique<db::DbWorker>(":memory:", std::vector<db::Migration>{});
 
   std::weak_ptr<bool> weak_alive = alive_;
@@ -279,6 +462,121 @@ void ReliabilityFeature::Start(FeatureHost& host) {
       int64_t delay = unclean ? reliability::kUncleanStartupDelayMs : reliability::kStartupDelayMs;
       if (self->first_delay_override_ms_ >= 0) delay = self->first_delay_override_ms_;
       self->ScheduleRun(delay);
+    });
+  });
+  CheckCrashesAtStartup();
+}
+
+// ------------------------------------------------------------ crash reports (REL-011)
+
+void ReliabilityFeature::CheckCrashesAtStartup() {
+  if (crash_dir_.empty() || g_crash_check_claimed || !worker_) return;
+  g_crash_check_claimed = true;
+  std::shared_ptr<Shared> shared = shared_;
+  std::weak_ptr<bool> weak_alive = alive_;
+  ReliabilityFeature* self = this;
+  worker_->Post([shared, weak_alive, self](db::Database&) {
+    const int64_t now = WallNowMs();
+    const std::string marker = ReadFileBytes(shared->seen_path, 4096);
+    // No marker yet (first run with crash reports): what is there is old news.
+    const int64_t seen = marker.empty() ? now : reliability::ParseSeenMarker(marker);
+    g_crash_seen_before_ms = seen;
+    CrashItem crash;
+    int new_count = 0;
+    for (const CrashItem& item : shared->ListCrashes(kMaxCrashItems)) {
+      if (!item.is_new) continue;
+      ++new_count;
+      if (crash.name.empty() && reliability::IsBrowserProcessType(item.process_type)) crash = item;
+    }
+    {
+      std::error_code ec;
+      fs::create_directories(veyra::PathFromUtf8(shared->seen_path).parent_path(), ec);
+      std::ofstream out(veyra::PathFromUtf8(shared->seen_path), std::ios::binary | std::ios::trunc);
+      out << reliability::SerializeSeenMarker(now);
+    }
+    LOG(WARNING) << "reliability: " << new_count << " new crash report(s) since the last start"
+                 << (crash.name.empty() ? "" : "; Veyra itself crashed");
+    if (crash.name.empty()) return;
+    PostToUi([weak_alive, self, crash] {
+      auto alive = weak_alive.lock();
+      if (!alive || !*alive) return;
+      std::weak_ptr<bool> weak = self->alive_;
+      const std::string name = crash.name;
+      self->Notify({kCrashNoticeId,
+                    "Veyra closed unexpectedly. A crash report can help find the cause; it "
+                    "stays on this computer unless you send it.",
+                    {{"Save report\xE2\x80\xA6", [weak, self, name] {
+                        if (auto a = weak.lock(); a && *a) self->SaveCrashReport(name, 0, nullptr);
+                      }}}});
+    });
+  });
+}
+
+void ReliabilityFeature::SaveCrashReport(const std::string& name, int window_id,
+                                         BridgeCallback callback) {
+  auto fail = [callback](int code, const std::string& message) {
+    if (callback) ReplyError(callback, code, message);
+  };
+  if (!worker_ || !host_) return fail(503, "not available");
+  std::shared_ptr<Shared> shared = shared_;
+  std::weak_ptr<bool> weak_alive = alive_;
+  ReliabilityFeature* self = this;
+  worker_->Post([shared, weak_alive, self, name, window_id, callback, fail](db::Database&) {
+    CrashItem item;
+    for (const CrashItem& c : shared->ScanDumps()) {
+      if (c.name == name) item = c;
+    }
+    if (item.name.empty()) return PostToUi([fail] { fail(404, "no such crash report"); });
+    const std::string downloads = downloads::platform::DefaultDownloadsDir();
+    const std::string file = reliability::CrashReportFileName(item.time_ms);
+    const std::string suggested = downloads.empty() ? file : downloads + "/" + file;
+    PostToUi([shared, weak_alive, self, item, window_id, callback, fail, suggested] {
+      auto alive = weak_alive.lock();
+      if (!alive || !*alive || !self->worker_ || !self->host_) return fail(503, "not available");
+      auto on_path = [shared, weak_alive, self, item, callback, fail](std::string path) {
+        auto alive = weak_alive.lock();
+        if (!alive || !*alive || !self->worker_) return fail(503, "not available");
+        if (path.empty()) {
+          if (callback) {
+            CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
+            d->SetBool("cancelled", true);
+            ReplyDictionary(callback, d);
+          }
+          return;
+        }
+        const bool reveal = !self->test_mode_;
+        self->worker_->Post([shared, weak_alive, self, item, callback, path, reveal](db::Database&) {
+          uint64_t bytes = 0;
+          std::string error;
+          const bool ok = shared->WriteReport(item, path, &bytes, &error);
+          LOG(WARNING) << "reliability: crash report " << (ok ? "saved" : "not saved: " + error)
+                       << " (" << bytes << " bytes)";
+          PostToUi([weak_alive, self, callback, path, ok, bytes, error, reveal] {
+            if (callback) {
+              if (!ok) return ReplyError(callback, 500, error);
+              CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
+              d->SetBool("ok", true);
+              d->SetString("path", path);
+              d->SetDouble("sizeBytes", static_cast<double>(bytes));
+              ReplyDictionary(callback, d);
+            }
+            auto alive = weak_alive.lock();
+            if (!alive || !*alive) return;
+            if (!callback) {  // From the notice: say where it went.
+              self->Notify({kCrashSavedNoticeId,
+                            ok ? "Crash report saved as " + FileName(path) + "."
+                               : "Veyra couldn't save the crash report (" + error + ").",
+                            ok && reveal ? std::vector<NoticeAction>{{"Show in folder",
+                                                                      [path] { platform::RevealFile(path); }}}
+                                         : std::vector<NoticeAction>{}});
+            }
+          });
+        });
+      };
+#if VEYRA_TEST_HOOKS
+      if (!self->crash_save_test_path_.empty()) return on_path(self->crash_save_test_path_);
+#endif
+      self->host_->RunSaveDialog(window_id, "Save crash report", suggested, {".zip"}, on_path);
     });
   });
 }
@@ -516,7 +814,8 @@ bool ReliabilityFeature::AllowCommandFromPage(std::string_view page_host,
   return page_host == "settings" &&
          (cmd == "reliability.status" || cmd == "reliability.runNow" ||
           cmd == "reliability.restore" || cmd == "reliability.cancelRestore" ||
-          cmd == "reliability.openFolder" || cmd == "reliability.setHardwareAcceleration");
+          cmd == "reliability.openFolder" || cmd == "reliability.setHardwareAcceleration" ||
+          cmd == "reliability.crashes" || cmd == "reliability.saveCrashReport");
 }
 
 CefRefPtr<CefDictionaryValue> ReliabilityFeature::StatusToDictionary(const Status& status) const {
@@ -616,6 +915,61 @@ void ReliabilityFeature::HandleCommand(const BridgeRequest& request, BridgeCallb
     reply_status();
     return;
   }
+  if (cmd == "reliability.crashes") {
+    worker_->Post([shared, callback](db::Database&) {
+      const std::vector<CrashItem> items = shared->ListCrashes(kMaxCrashItems);
+      PostToUi([callback, items, enabled = !shared->crash_dir.empty()] {
+        CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
+        out->SetBool("enabled", enabled);
+        CefRefPtr<CefListValue> list = CefListValue::Create();
+        for (const CrashItem& item : items) {
+          CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
+          d->SetString("id", item.name);
+          d->SetDouble("timeMs", static_cast<double>(item.time_ms));
+          d->SetString("process", item.process_type);
+          d->SetString("processLabel", reliability::ProcessTypeLabel(item.process_type));
+          d->SetBool("browser", reliability::IsBrowserProcessType(item.process_type));
+          d->SetDouble("sizeBytes", static_cast<double>(item.size));
+          d->SetBool("isNew", item.is_new);
+          list->SetDictionary(list->GetSize(), d);
+        }
+        out->SetList("items", list);
+        ReplyDictionary(callback, out);
+      });
+    });
+    return;
+  }
+  if (cmd == "reliability.saveCrashReport") {
+    const std::string id = request.args->GetType("id") == VTYPE_STRING
+                               ? request.args->GetString("id").ToString()
+                               : std::string();
+    if (!reliability::IsCrashDumpName(id) || id.find_first_of("/\\") != std::string::npos ||
+        id.find("..") != std::string::npos) {
+      ReplyError(callback, 400, "id must be a crash report id");
+      return;
+    }
+    if (crash_dir_.empty()) {
+      ReplyError(callback, 409, "crash reports are off in this build");
+      return;
+    }
+    SaveCrashReport(id, request.window_id, callback);
+    return;
+  }
+#if VEYRA_TEST_HOOKS
+  if (cmd == "reliability.crashTest") {
+    // Test builds (tests/reliability/crashreport_e2e*): the browser process
+    // crashes the way a bug would (an access violation Crashpad catches).
+    ReplyOk(callback);
+    LOG(WARNING) << "reliability: crashing the browser process on purpose (test)";
+    PostDelayedToUi(
+        [] {
+          volatile int* volatile nowhere = nullptr;
+          *nowhere = 42;
+        },
+        300);
+    return;
+  }
+#endif
   if (cmd == "reliability.setHardwareAcceleration") {
     if (request.args->GetType("enabled") != VTYPE_BOOL) {
       ReplyError(callback, 400, "enabled: expected a boolean");
@@ -715,7 +1069,9 @@ void ReliabilityFeature::HandleCommand(const BridgeRequest& request, BridgeCallb
     if (folder == "backups") {
       target = db::BackupDirFor(data_dir_ + "/x.db");
     } else if (folder == "crashes") {
-      target = crash_dir_;
+      // macOS: Crashpad's database is the user data root itself; its
+      // finished reports are in completed/.
+      target = crash_dir_ == root_ ? crash_dir_ + "/completed" : crash_dir_;
       if (target.empty()) {
         ReplyError(callback, 409, "crash reports are off in this build");
         return;

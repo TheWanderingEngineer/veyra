@@ -727,6 +727,10 @@ class VeyraWindow : public CefWindowDelegate,
   // now and once more after Chromium has finished its own changes.
   void RelayoutTabWindowsSoon();
   int page_fullscreen_tab_ = 0;  // Tab whose page is in full screen (0: none).
+  // The page's full screen put the window into full screen (it was not
+  // already, by F11 / Ctrl+Cmd+F or the system's green button): only then
+  // does leaving the page's full screen take the window out of it again.
+  bool page_fullscreen_set_window_ = false;
   int refocus_page_tab_ = 0;     // Just left it: the keys go back to its page.
   // ---- Window chrome (WIN-002/003/004, VT-002, OSW-001;
   // app/core/veyra_window_frame.cc).
@@ -812,6 +816,10 @@ class VeyraWindow : public CefWindowDelegate,
   // Placement: restored windows set |initial_placement_| (else cascade);
   // |normal_bounds_| follows the restored bounds while the window lives.
   window::Placement initial_placement_;
+  // SES-001: a restored window comes back with its sidebar hidden / in the
+  // system's full screen (macOS green button) as it was.
+  bool initial_sidebar_hidden_ = false;
+  bool initial_system_fullscreen_ = false;
   bool placement_chosen_ = false;
   window::Rect normal_bounds_;
   window::ShowState placement_state_ = window::ShowState::kNormal;
@@ -868,6 +876,7 @@ class VeyraWindow : public CefWindowDelegate,
     bool ghost = false;
     int ghost_minutes = 0;
     int64_t ghost_idle_ms = 0;
+    bool muted = false;  // TAB-005: muted from the start (session restore).
   };
 
   struct Tab {
@@ -1188,6 +1197,7 @@ class VeyraWindow : public CefWindowDelegate,
 
   // Sends the full UI state snapshot to the sidebar (see ui/BRIDGE.md).
   void PushState();
+  CefRefPtr<CefDictionaryValue> StateData();  // What PushState sends.
   void PushEvent(const std::string& name, CefRefPtr<CefDictionaryValue> data);
   // Sends a feature event to the sidebar and every subscribed internal page.
   void BroadcastEvent(const std::string& name, CefRefPtr<CefDictionaryValue> data);

@@ -101,7 +101,7 @@ const prefs: Record<string, MockPref> = {
   'downloads.directory': { value: '', default: '', editable: true },
 };
 
-let startup = { mode: 'newtab', pages: ['https://example.com/'] };
+let startup = { mode: 'restore', pages: ['https://example.com/'] };
 let history = { retentionDays: 365, excludedHosts: ['bank.example'] };
 // docs/bridge/memory.md (MEM-001, MEM-002): a 16 GB machine.
 const memory = { sleepAfter: 'auto', autoMinutes: 30, ramGb: 16, sleepPinned: false, neverSleepSites: ['mail.example'] };

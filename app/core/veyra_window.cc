@@ -551,9 +551,19 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
     LOG(ERROR) << "Native tab hosting is not available on this platform yet";
   }
   OnTabAreaLayoutChanged();
-  // WIN-004: a window saved in full screen comes back in full screen.
+  // SES-001: a window saved with its sidebar hidden (Ctrl/Cmd+Shift+E).
+  if (initial_sidebar_hidden_ && !is_private_) {
+    sidebar_hidden_ = true;
+    SetSidebarVisible(false);
+  }
+  // WIN-004: a window saved in full screen comes back in full screen: the
+  // system's (macOS green button, the sidebar stays) or Veyra's own.
   if (initial_show_state_ == window::ShowState::kFullscreen && !fullscreen_) {
-    ToggleFullscreen();
+    if (initial_system_fullscreen_) {
+      window_->SetFullscreen(true);
+    } else {
+      ToggleFullscreen();
+    }
   }
 
   CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
@@ -2523,7 +2533,8 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
     RefreshExtensions(/*force=*/true);
   } else if (cmd == "commands.run" || cmd == "palette.open") {
     return HandleCommandBridge(cmd, args, callback);
-  } else if (cmd.rfind("sidebar.", 0) == 0 || cmd == "frame.colors") {
+  } else if (cmd.rfind("sidebar.", 0) == 0 || cmd == "frame.colors" || cmd == "window.stateTest" ||
+             cmd == "window.noticeTest" || cmd == "window.macInputTest") {
     // Tab panel and title area (app/core/veyra_window_frame.cc); they reply.
     return HandleFrameCommand(cmd, args, callback);
   } else if (cmd.rfind("tabs.", 0) == 0 || cmd.rfind("groups.", 0) == 0) {
@@ -2829,6 +2840,42 @@ class WindowFeatureHost : public FeatureHost {
     for (VeyraWindow* win : Windows()) win->HideNotice(id);
   }
 
+  void RunSaveDialog(int window_id, const std::string& title, const std::string& default_path,
+                     const std::vector<std::string>& accept,
+                     std::function<void(std::string)> done) override {
+    CEF_REQUIRE_UI_THREAD();
+    VeyraWindow* win = nullptr;
+    for (VeyraWindow* w : Windows()) {
+      if (w->window_id_ == window_id) win = w;
+    }
+    if (!win) win = VeyraWindow::NormalWindowOf(profile_);
+    CefRefPtr<CefBrowser> browser;
+    if (win) {
+      // The active page's browser (as the passwords export does), else the sidebar's.
+      if (VeyraWindow::Tab* tab = win->ActiveTab(); tab && tab->browser && !tab->closing) {
+        browser = tab->browser;
+      } else {
+        browser = win->ui_browser_;
+      }
+    }
+    if (!browser) return done(std::string());
+    class Callback : public CefRunFileDialogCallback {
+     public:
+      explicit Callback(std::function<void(std::string)> done) : done_(std::move(done)) {}
+      void OnFileDialogDismissed(const std::vector<CefString>& paths) override {
+        if (done_) done_(paths.empty() ? std::string() : paths[0].ToString());
+        done_ = nullptr;
+      }
+
+     private:
+      std::function<void(std::string)> done_;
+      IMPLEMENT_REFCOUNTING(Callback);
+    };
+    std::vector<CefString> filters(accept.begin(), accept.end());
+    browser->GetHost()->RunFileDialog(FILE_DIALOG_SAVE, title, default_path, filters,
+                                      new Callback(std::move(done)));
+  }
+
   int ActiveWindowId() const override {
     CEF_REQUIRE_UI_THREAD();
     VeyraWindow* win = VeyraWindow::NormalWindowOf(profile_);
@@ -2979,6 +3026,10 @@ void VeyraWindow::PushEvent(const std::string& name,
 
 void VeyraWindow::PushState() {
   if (!events_callback_) return;
+  PushEvent("state", StateData());
+}
+
+CefRefPtr<CefDictionaryValue> VeyraWindow::StateData() {
   CefRefPtr<CefListValue> list = CefListValue::Create();
   size_t i = 0;
   for (const auto& tab : tabs_) {
@@ -3023,7 +3074,7 @@ void VeyraWindow::PushState() {
     data->SetDictionary("profile", profile);
   }
   data->SetInt("profileCount", static_cast<int>(hub.store().profiles().size()));
-  PushEvent("state", data);
+  return data;
 }
 
 // ---------------------------------------------------------------------------

@@ -43,6 +43,8 @@ class SessionFeature : public Feature {
   void OnTabActivated(const TabInfo& info) override;
   void OnTabNavigated(const TabInfo& info, NavigationKind kind) override;
   void OnTabTitleChanged(const TabInfo& info) override;
+  // TAB-005: a muted tab comes back muted (SES-001).
+  void OnTabAudioChanged(const TabInfo& info) override;
   void OnTabStripChanged(int window_id, const std::vector<TabInfo>& tabs,
                          const std::vector<TabGroupInfo>& groups) override;
   void OnWindowClosed(int window_id, bool last_window) override;
@@ -54,6 +56,9 @@ class SessionFeature : public Feature {
   std::vector<commands::CommandSpec> Commands() const override;
   bool RunCommand(std::string_view id, const TabInfo& active) override;
   void OnQuitRequested() override { model_.SetQuitting(); }
+  // Windows log off / shut down: the open windows are written and the run
+  // marked clean before the process is ended (SES-001).
+  void OnSessionEnding() override;
 
   bool AllowCommandFromPage(std::string_view page_host,
                             std::string_view cmd) const override;

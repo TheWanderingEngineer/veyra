@@ -9,7 +9,11 @@
 //    could not be opened, is damaged, or the disk is full;
 //  - the "System" section of veyra://settings/: status, backups, restore
 //    (applied at the next start), crash reports and log folder, and the
-//    app-wide hardware acceleration switch (SES-005, app/core/gpu_crashes.h).
+//    app-wide hardware acceleration switch (SES-005, app/core/gpu_crashes.h);
+//  - REL-011: after Veyra itself crashed, the next start says so once
+//    ("Veyra closed unexpectedly", Save report...); the System section lists
+//    recent crashes (page / GPU crashes only there), each with Save report:
+//    a zip the user saves and may send by hand (core/crash_report.h).
 // Private windows never add anything here: they write no databases.
 // Bridge: docs/bridge/reliability.md.
 
@@ -53,6 +57,15 @@ class ReliabilityFeature : public Feature {
     bool pending_restore = false;
     std::string check_problem;  // Last quick_check failure, if any.
   };
+  // REL-011: one Crashpad minidump.
+  struct CrashItem {
+    std::string name;  // "<uuid>.dmp": the id the bridge uses.
+    std::string path;
+    int64_t time_ms = 0;  // File time.
+    uint64_t size = 0;
+    std::string process_type;  // From the dump ("browser", "renderer", ...).
+    bool is_new = false;       // Newer than what the user was told about.
+  };
   struct Status {
     std::vector<DbReport> databases;
     reliability::State state;
@@ -75,6 +88,11 @@ class ReliabilityFeature : public Feature {
   void RestoreNewest(const std::string& path);
   void BroadcastChanged();
   CefRefPtr<CefDictionaryValue> StatusToDictionary(const Status& status) const;
+  // REL-011: the "Veyra closed unexpectedly" notice, once per app run.
+  void CheckCrashesAtStartup();
+  // Asks where to save (native dialog, Downloads suggested) and writes the
+  // report zip of dump |name|. |callback| may be null (the notice's button).
+  void SaveCrashReport(const std::string& name, int window_id, BridgeCallback callback);
 
   FeatureHost* host_ = nullptr;
   std::string data_dir_;     // '/' separators.
@@ -89,6 +107,7 @@ class ReliabilityFeature : public Feature {
   int gpu_observer_ = 0;
   int schedule_seq_ = 0;
   bool test_mode_ = false;
+  std::string crash_save_test_path_;  // --veyra-crashreport-test=<zip> (test builds).
   int64_t first_delay_override_ms_ = -1;
   bool disk_full_told_ = false;
   std::set<std::string> told_;
