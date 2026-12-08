@@ -92,7 +92,15 @@ constexpr char kReaderCsp[] =
     "img-src 'self' data: https:; connect-src 'none'; "
     "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
 
+// The workspace tab pages (WRK-001..006): the strict policy. One place to widen it for them if a page needs to
+// (it must match cspFor in ui/vite.config.ts).
+constexpr char kWorkspaceCsp[] =
+    "default-src 'self'; script-src 'self'; style-src 'self'; "
+    "img-src 'self' data:; connect-src 'none'; object-src 'none'; "
+    "base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
+
 const char* CspFor(const std::string& host) {
+  if (IsWorkspaceHost(host)) return kWorkspaceCsp;
   if (host == "reader") return kReaderCsp;
   if (host == "vault") return kVaultPageCsp;
   if (host == "newtab") return kNewTabCsp;
@@ -195,7 +203,12 @@ class UiSchemeHandlerFactory : public CefSchemeHandlerFactory {
     }
     if (!IsSafeRelativePath(path) || root_.empty()) return NotFound();
 
-    const std::string file = root_ + "/" + path;
+    std::string file = root_ + "/" + path;
+    // WRK-001: a workspace host whose page this bundle does not have yet (Dashboard before its page lands) shows
+    // the themed error page, with its Retry (nav.reload), instead of a bare "Not found".
+    if (IsWorkspaceHost(host_) && path == host_ + ".html" && !std::ifstream(file, std::ios::binary)) {
+      file = root_ + "/error.html";
+    }
     const size_t dot = path.rfind('.');
     const std::string ext =
         dot == std::string::npos ? std::string() : path.substr(dot + 1);

@@ -31,6 +31,21 @@
     document.documentElement.toggleAttribute('data-zen', zen);
     if (zen) void import('../styles/zen.css');
   });
+  // WRK-001: a right-click (or the context-menu key) on the tab list's empty space or on its New tab row opens the
+  // "new" menu (components/workspace, a lazy chunk); a tab or group keeps its own menu (TabList). Here, not in the
+  // tab list, so the sidebar's startup code stays as is.
+  onMount(() => {
+    const open = (e: MouseEvent) => {
+      const t = e.target as Element;
+      if (!t.closest?.('.scroller') || t.closest('[data-key]')) return;
+      e.preventDefault();
+      void import('./workspace/open').then((m) =>
+        m.openNewMenu(e.clientX, e.clientY, document.querySelector<HTMLElement>('.scroller .new-tab')),
+      );
+    };
+    document.addEventListener('contextmenu', open);
+    return () => document.removeEventListener('contextmenu', open);
+  });
   // TAB-012: "Already open in another tab" (the tabs pack chunk, lib/tabsPlus.svelte.ts).
   onFeatureEvent('tabs.duplicate', (d) => void import('../lib/tabsPlus.svelte').then((m) => m.showDuplicate(d)));
   // TAB-016: the undo notice (lib/tabsPlus2.ts). TAB-017: ghost tabs' rows get data-ghost (styles/ghost.css, loaded

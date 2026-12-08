@@ -167,3 +167,25 @@ TEST(InternalPages, ForeignSubresourcesAreRefused) {
   EXPECT_FALSE(IsForeignInternalSubresource("veyra://error/?x", true, "https://example.com"));
   EXPECT_FALSE(IsForeignInternalSubresource("https://example.com/a.css", false, "https://example.com"));
 }
+
+// WRK-001: the workspace tab pages are internal pages of their own, and their documents' addresses are recognised
+// exactly (history records them; everything else under veyra:// it skips).
+TEST(InternalPages, WorkspaceHostsAndDocUrls) {
+  for (std::string_view host : kWorkspaceHosts) {
+    EXPECT_TRUE(IsWorkspaceHost(host)) << host;
+    EXPECT_EQ(InternalPageHost("veyra://" + std::string(host) + "/?id=0123456789abcdef"), host);
+    EXPECT_EQ(InternalPageFile(host, ""), std::string(host) + ".html");
+    EXPECT_FALSE(IsOverlayOnlyPage(host));
+  }
+  EXPECT_FALSE(IsWorkspaceHost("newtab"));
+  EXPECT_FALSE(IsWorkspaceHost("ui"));
+  EXPECT_TRUE(IsWorkspaceDocUrl("veyra://kanban/?id=0123456789abcdef"));
+  EXPECT_TRUE(IsWorkspaceDocUrl("veyra://pomodoro/?id=ffffffffffffffff#x"));
+  EXPECT_FALSE(IsWorkspaceDocUrl("veyra://kanban/"));
+  EXPECT_FALSE(IsWorkspaceDocUrl("veyra://kanban/?id=0123456789ABCDEF"));
+  EXPECT_FALSE(IsWorkspaceDocUrl("veyra://kanban/?id=0123456789abcde"));
+  EXPECT_FALSE(IsWorkspaceDocUrl("veyra://kanban/?id=0123456789abcdef&x=1"));
+  EXPECT_FALSE(IsWorkspaceDocUrl("veyra://kanban/x?id=0123456789abcdef"));
+  EXPECT_FALSE(IsWorkspaceDocUrl("veyra://settings/?id=0123456789abcdef"));
+  EXPECT_FALSE(IsWorkspaceDocUrl("https://kanban/?id=0123456789abcdef"));
+}
