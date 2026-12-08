@@ -17,6 +17,9 @@ Every command is refused for private-window callers (403): private windows write
 | `reliability.cancelRestore` | `{db: DbFile}` | `{ok: true}` | sidebar, `veyra://settings` |
 | `reliability.openFolder` | `{folder: "backups" \| "crashes" \| "logs"}` | `{ok: true}` | sidebar, `veyra://settings` |
 | `reliability.setHardwareAcceleration` | `{enabled: boolean}` | `{ok: true, restartRequired}` (500 if the file cannot be written) | `veyra://settings` |
+| `reliability.crashes` | `{}` | `{enabled, items: Crash[]}` (newest first, at most 20) | sidebar, `veyra://settings` |
+| `reliability.saveCrashReport` | `{id: string}` (a `Crash.id`) | `{ok: true, path, sizeBytes}` or `{cancelled: true}` | sidebar, `veyra://settings` |
+| `reliability.crashTest` | `{}` | `{ok: true}`, then the browser process crashes (300 ms later) | test builds only (`VEYRA_TEST_HOOKS`) |
 
 | Event | Data | When |
 |---|---|---|
@@ -39,6 +42,31 @@ Types:
   `closed`: no feature has the file open right now. `damaged` also when the last `quick_check` failed.
   `restoredFromMs > 0`: opened from a backup this run (`autoRestored`: because the file was damaged, else the
   user's restore). `pendingRestore`: a restore is scheduled for the next start.
+- `Crash = {id, timeMs, process, processLabel, browser, sizeBytes, isNew}` (REL-011): one Crashpad minidump.
+  `id` is the dump's file name (a GUID `.dmp`; anything with a slash, `..` or another pattern is 400, an unknown id
+  404). `process` is Crashpad's `ptype` annotation (`browser`, `renderer`, `gpu-process`, `utility`, ... ; empty when
+  the dump has none), `processLabel` the wording for people ("Veyra itself", "A page", "Graphics (GPU)", ...),
+  `browser` whether Veyra itself crashed (the loud kind). `isNew`: written after the last crash notice was shown.
+
+Crash reports (REL-011):
+
+- At startup (once per app run, the first profile that starts), the feature scans the Crashpad folders (Windows `<Crashpad>/reports`, macOS
+  `<user data root>/{new,pending,completed}`) for dumps newer than the marker `<user data root>/Veyra/crash_notice.txt`
+  (`seen <ms>`; on the first run with no marker, nothing older counts). If one of them is a browser-process crash it
+  shows the notice "Veyra closed unexpectedly. ..." with **Save report...** (`reliability.crashed`), once; GPU and page
+  crashes get no notice, only an entry in Settings > System > Crash reports. The marker is moved to now either way.
+- `saveCrashReport` opens the native Save dialog (title "Save crash report", default
+  `<Downloads>/Veyra crash report YYYY-MM-DD HH-MM.zip`) on the caller's window and writes a zip (stored, no
+  compression) with `report.txt` (Veyra and engine version, OS, crash time, process type, exception code and
+  address, crash keys with URLs redacted, hardware acceleration and build type, the module list with build ids),
+  `log.txt` (the last 300 lines of `veyra_debug.log` and its rotated copy, URLs and the home folder redacted) and the
+  minidump itself. Written as `<name>.part`, then renamed. Nothing is uploaded; the report holds no browsing data
+  beyond what is in the dump's memory (a minidump can hold page memory: the notice and the row say it stays on this
+  computer unless the user sends it).
+- From the notice, a saved report shows "Crash report saved as X." with **Show in folder**.
+- Test switch `--veyra-crashreport-test=<path.zip>` (`check_test_code.ps1`): Save report writes there without a
+  dialog. The `window.noticeTest` test command (VEYRA_TEST_HOOKS, `docs/bridge/session.md` tests) reads and clicks
+  the notice bar.
 
 Notes:
 

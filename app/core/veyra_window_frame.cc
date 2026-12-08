@@ -795,7 +795,9 @@ bool VeyraWindow::HandleFrameCommand(const std::string& cmd,
     auto point = [&](const char* key, CefPoint* out) {
       CefRefPtr<CefListValue> l = args->GetType(key) == VTYPE_LIST ? args->GetList(key) : nullptr;
       if (!l || l->GetSize() != 2) return false;
-      const CefRect sidebar = ClientRectPx(ui_view_);
+      // Sidebar CSS pixels, or with {inPage: true} the active page's (its tab area).
+      const bool in_page = args->GetType("inPage") == VTYPE_BOOL && args->GetBool("inPage");
+      const CefRect sidebar = in_page ? ClientRectPx(tab_area_) : ClientRectPx(ui_view_);
       const double s = DeviceScale();
       const auto num = [&](size_t i) { return l->GetType(i) == VTYPE_INT ? l->GetInt(i) : l->GetDouble(i); };
       *out = CefPoint(sidebar.x + static_cast<int>(num(0) * s), sidebar.y + static_cast<int>(num(1) * s));

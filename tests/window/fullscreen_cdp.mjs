@@ -23,7 +23,11 @@ const check = (ok, what, detail = '') => {
 
 const server = createServer((req, res) => {
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-  res.end('<!doctype html><title>FS video</title><body style="margin:0;background:#123"><div id="v" style="width:320px;height:180px;background:#c33"></div>');
+  // The whole page is the "full screen" button of a video player (a click anywhere asks for it).
+  res.end(`<!doctype html><title>FS video</title><body style="margin:0;background:#123">
+    <div id="v" style="position:fixed;inset:0;background:#c33"></div>
+    <script>document.getElementById('v').onclick = () => document.getElementById('v').requestFullscreen()
+      .then(() => (window.last = 'ok'), (e) => (window.last = String(e)));</script>`);
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const pageUrl = `http://127.0.0.1:${server.address().port}/video`;
@@ -96,7 +100,15 @@ await until(async () => {
 if (!check(!!page, 'the video page is open')) process.exit(1);
 const pg = await connect(page);
 await until(() => pg.js("document.readyState === 'complete'"), 10000);
-const enterPage = () => pg.js(`document.getElementById('v').requestFullscreen().then(() => 'ok', (e) => String(e))`, true);
+// Windows: script with a user gesture (CDP). macOS refuses a DevTools-made request (KNOWN_GAPS #23), so a real
+// click (an NSEvent posted to Veyra's own window, window.macInputTest) presses the page's button there.
+const enterPage = async () => {
+  if (!mac) return pg.js(`document.getElementById('v').requestFullscreen().then(() => 'ok', (e) => String(e))`, true);
+  await pg.js(`window.last = ''`);
+  await call('window.macInputTest', { activate: true, click: [200, 200], inPage: true });
+  await until(() => pg.js(`window.last !== ''`), 5000);
+  return pg.js(`window.last`);
+};
 const exitPage = () => pg.js(`document.fullscreenElement ? document.exitFullscreen().then(() => 'ok', (e) => String(e)) : 'none'`, true);
 // macOS full screen transitions animate (about a second); a settled state is required before the next step.
 const settle = () => sleep(mac ? 1500 : 600);
