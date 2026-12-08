@@ -17,6 +17,7 @@
 #endif
 
 #include "app/core/profile_hub.h"
+#include "app/features/ambient/core/ambient_sync_access.h"
 #include "app/features/bookmarks/core/bookmark_sync_access.h"
 #include "app/features/feature.h"
 #include "app/features/history/core/history_sync_access.h"
@@ -24,10 +25,12 @@
 #include "app/features/readinglist/core/reading_list_sync_access.h"
 #include "app/features/session/core/session_sync_access.h"
 #include "app/features/sync/collection_adapter.h"
+#include "app/features/sync/collections/core/ambient_sync.h"
 #include "app/features/sync/collections/core/bookmarks_sync.h"
 #include "app/features/sync/collections/core/clipboard_sync.h"
 #include "app/features/sync/collections/core/history_sync.h"
 #include "app/features/sync/collections/core/passwords_sync.h"
+#include "app/features/sync/collections/core/pinned_tabs_sync.h"
 #include "app/features/sync/collections/core/profiles_sync.h"
 #include "app/features/sync/collections/core/readinglist_sync.h"
 #include "app/features/sync/collections/core/send_tab_sync.h"
@@ -144,6 +147,12 @@ std::vector<std::unique_ptr<CollectionAdapter>> CreateProfileAdapters(FeatureHos
       CreateReadingListAdapter([data_dir] { return readinglist::FindReadingListSyncAccess(data_dir); }, env));
   // Universal clipboard (SYNC-019): the process-wide clipshare service decides what reaches the system clipboard.
   out.push_back(CreateClipboardAdapter(profile_dir, [] { return clipshare::ClipSyncAccessInstance(); }, env));
+  // Ambient mixes, YouTube sources and the default mix (AMB-011): the ambient feature's ambient.db.
+  out.push_back(CreateAmbientAdapter([data_dir] { return ambient::FindAmbientSyncAccess(data_dir); },
+                                     [profile_dir] { return SyncIdForProfileDir(profile_dir); }, env));
+  // Pinned tabs (SYNC-020): the model lives in app/features/pinsync (registered by data dir).
+  out.push_back(CreatePinnedTabsAdapter([data_dir] { return FindPinnedTabsModel(data_dir); },
+                                        [profile_dir] { return SyncIdForProfileDir(profile_dir); }));
   return out;
 }
 

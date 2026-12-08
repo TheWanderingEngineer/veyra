@@ -551,6 +551,12 @@ class VeyraWindow : public CefWindowDelegate,
   bool RetargetSleepingTab(int tab_id, const RestoredTab& tab);
   // Closes a tab; the window's last tab gets a new tab page first.
   void CloseTabKeepWindow(int tab_id);
+  // Pinned tabs in sync (SYNC-020, app/features/pinsync): a pinned sleeping
+  // placeholder at |index| among this window's pinned tabs (clamped).
+  // Returns its id (0: failed).
+  int OpenPinnedMirrorTab(int index, const RestoredTab& tab);
+  // Moves a pinned tab to |index| among this window's pinned tabs.
+  bool MovePinnedMirrorTab(int tab_id, int index);
 
   // ---- Sleeping tabs (MEM-001..MEM-004, app/core/veyra_window_memory.cc).
   //

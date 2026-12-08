@@ -691,6 +691,41 @@ bool Dec(std::string_view d, ClipboardItem* m, int depth) {
   });
 }
 
+std::string Enc(const AmbientItem& m) {
+  Writer w;
+  w.Str(1, m.item_id);
+  w.U32(2, m.kind);
+  w.Str(3, m.name);
+  w.Str(4, m.spec);
+  w.Str(5, m.video_id);
+  w.Str(6, m.title);
+  w.U64(7, m.duration_ms);
+  w.Str(8, m.options);
+  w.Str(9, m.thumb);
+  w.I64(10, m.created_ms);
+  w.Str(11, m.value);
+  w.Raw(m.unknown);
+  return w.Take();
+}
+bool Dec(std::string_view d, AmbientItem* m, int depth) {
+  return ParseFields(d, depth, &m->unknown, [&](int f, int wt, const Value& v) {
+    switch (f) {
+      case 1: return SetStr(wt, v, &m->item_id);
+      case 2: return SetU32(wt, v, &m->kind);
+      case 3: return SetStr(wt, v, &m->name);
+      case 4: return SetStr(wt, v, &m->spec);
+      case 5: return SetStr(wt, v, &m->video_id);
+      case 6: return SetStr(wt, v, &m->title);
+      case 7: return SetU64(wt, v, &m->duration_ms);
+      case 8: return SetStr(wt, v, &m->options);
+      case 9: return SetStr(wt, v, &m->thumb);
+      case 10: return SetI64(wt, v, &m->created_ms);
+      case 11: return SetStr(wt, v, &m->value);
+      default: return Field::kUnknown;
+    }
+  });
+}
+
 // A oneof member: a different member set before is cleared first.
 template <typename T, typename DecodeFn>
 Field SetBody(PlainRecord* r, std::optional<T>* member, int wt, const Value& v, DecodeFn decode) {
@@ -716,6 +751,7 @@ void PlainRecord::ClearBody() {
   shared_group.reset();
   reading_list.reset();
   clipboard.reset();
+  ambient.reset();
 }
 
 std::string EncodeToString(const PlainRecord& m) {
@@ -735,6 +771,7 @@ std::string EncodeToString(const PlainRecord& m) {
   if (m.shared_group) w.Bytes(18, Enc(*m.shared_group));
   if (m.reading_list) w.Bytes(19, Enc(*m.reading_list));
   if (m.clipboard) w.Bytes(20, Enc(*m.clipboard));
+  if (m.ambient) w.Bytes(21, Enc(*m.ambient));
   w.Raw(m.unknown);
   return w.Take();
 }
@@ -764,6 +801,7 @@ bool Decode(std::string_view data, PlainRecord* out) {
       case 18: return SetBody(r, &r->shared_group, wt, v, [](std::string_view b, SharedGroupItem* o, int d) { return Dec(b, o, d); });
       case 19: return SetBody(r, &r->reading_list, wt, v, [](std::string_view b, ReadingListItem* o, int d) { return Dec(b, o, d); });
       case 20: return SetBody(r, &r->clipboard, wt, v, [](std::string_view b, ClipboardItem* o, int d) { return Dec(b, o, d); });
+      case 21: return SetBody(r, &r->ambient, wt, v, [](std::string_view b, AmbientItem* o, int d) { return Dec(b, o, d); });
       default: return Field::kUnknown;
     }
   });
