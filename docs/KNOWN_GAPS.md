@@ -104,6 +104,16 @@ The collection adapters (`app/features/sync/collections`) run in the Windows syn
 | CPU and memory | Veyra's process and two generations of children (the Chromium helpers and what they start); Windows memory = private commit, Mac = phys footprint | Numbers differ a little from Task Manager / Activity Monitor (they use other memory measures); a process that ends between two samples is not counted for that second | MEM-008 |
 | Per-tab breakdown | Not shown (MEM-007, task manager, is planned) | Only Veyra as a whole | MEM-007 |
 
+## Dashboard (WRK-005)
+
+| Item | Status | Impact | Related IDs |
+|---|---|---|---|
+| Watch a page: script-built content | The browser fetches the page's HTML without running it (no cookies, no scripts) and the part is chosen on a cleaned copy of that HTML, not on the live tab | A value a site fills in with JavaScript (many shops, single-page apps) is not in the HTML: the settings say so; the site's feed or JSON address ("Live number") works instead. Pages behind a login show their logged-out version | WRK-005 |
+| Background watching | With a notice rule, the dashboard's tab stays awake (a 15-min `workspace.alarm`) and checks while hidden; without one, hidden dashboards check at most every 30 min and closed ones never | A notice needs the dashboard open in a tab (pinning it is the easy way); a slept or closed dashboard does not watch | WRK-005, MEM-001 |
+| Shields for dashboard requests | Filter lists apply (network rules, as a third-party request); per-site Shields settings, cosmetic and scriptlet rules do not (nothing runs) | A site the user allowed in Shields is still checked against the lists | WRK-005, SHLD-001 |
+| Notices | A line in the window's notice bar (with Show), not an OS notification | Seen only when a Veyra window is open | WRK-005 |
+| Not done | Pomodoro and downloads widgets, sync of dashboards (documents are local, like every workspace tab), a "pick on the live page" mode | — | WRK-005 |
+
 ## Maintenance
 
 - Add a row when a new gap is found (including extension-specific gaps — those go in `docs/EXTENSIONS_COMPAT.md`, EXT-005).

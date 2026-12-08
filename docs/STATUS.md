@@ -1044,6 +1044,7 @@
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
 | WRK-001 | P1 | Workspace tabs core + sidebar "new" menu | In Progress | Win, Mac | tests/unit/workspace_test.cc, internal_pages_test.cc, history_url_test.cc; ui/tests/workspace-menu.test.mjs, intent.test.mjs; tests/workspace/workspace_e2e.ps1 | app/features/workspace (workspace.db, workspace.* commands, 30-day recently deleted, daily purge, busy/alarm keep the tab awake: sleep outcome busy-page); hosts kanban/canvas/mindmap/dashboard/pomodoro (strict CSP, error page when the html is missing, 9 MiB queries, history with the page title, never synced); sidebar right-click menu (lazy chunk) with Customize (pref appearance.workspaceMenu, synced); 5 palette commands + intent phrases |
+| WRK-005 | P1 | Dashboard page (widgets, live data from any site) | In Progress | Win, Mac | tests/unit/dashboard_fetch_test.cc; ui/tests/dashboard.test.mjs; tests/workspace/dashboard_e2e.ps1, dashboard_e2e_mac.sh | app/features/dashboard (dashboard.fetch/open/notify, pure rules in core/dashboard_fetch.*); ui/dashboard.html + ui/src/pages/dashboard/ (14 widget kinds, each a lazy chunk; picker, settings, starters, edit controls and validation lazy too); meters.sample and readinglist.list/open/showPanel also allowed for the dashboard host. Known limits: docs/KNOWN_GAPS.md (Dashboard) |
 | WRK-006 | P1 | Pomodoro page | In Progress | Win, Mac | — | ui/pomodoro.html + ui/src/pages/pomodoro/ |
 
 ## Withdrawn / Deferred

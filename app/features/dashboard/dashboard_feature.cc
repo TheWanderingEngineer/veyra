@@ -163,6 +163,9 @@ class DashboardFeature : public Feature {
   void HandleCommand(const BridgeRequest& request, BridgeCallback callback) override {
     CEF_REQUIRE_UI_THREAD();
     if (!host_) return ReplyError(callback, 503, "not available");
+    // Only the Dashboard page (veyra://dashboard/) uses these; the sidebar (which may call any feature command)
+    // and other pages may not fetch through them.
+    if (request.page_host != "dashboard") return ReplyError(callback, 403, "only the Dashboard page may use this");
     const CefRefPtr<CefDictionaryValue>& args = request.args;
     if (request.cmd == "dashboard.fetch") return Fetch(request, callback);
     if (request.cmd == "dashboard.open") {
