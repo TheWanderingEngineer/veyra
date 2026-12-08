@@ -20,7 +20,7 @@ keep=${2:-}
 
 run=$(mktemp -d /tmp/veyra-session-XXXXXX)
 profile="$run/profile"
-zip="$run/saved/Veyra crash report.zip"
+zip="$run/saved/Veyra-crash-report.zip"  # No spaces: passed through open --args
 mkdir -p "$profile" "$run/saved"
 free_port() { node -e 'const s = require("net").createServer(); s.listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); })'; }
 pages=$(free_port)

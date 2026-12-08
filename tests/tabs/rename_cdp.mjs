@@ -111,14 +111,25 @@ check((await tabByPage('a'))?.title.length < (await tabByPage('a'))?.pageTitle.l
 if (mac) console.log('INFO  activate', JSON.stringify(await sb.call('window.macInputTest', { activate: true })));
 await sleep(500);
 
+// The list scrolls smoothly: scrolled at once, and the point is measured once it stays on the row's title.
 const rowTitleAt = (id) =>
-  sb.js(`(() => { const e = document.querySelector('[data-key="t${id}"] .title'); if (!e) return null; e.scrollIntoView({ block: 'nearest' });
-    const r = e.getBoundingClientRect(); return [r.left + Math.min(24, r.width / 2), r.top + r.height / 2]; })()`);
+  sb.js(`(async () => { const e = document.querySelector('[data-key="t${id}"] .title'); if (!e) return null;
+    e.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    let last = '';
+    for (let i = 0; i < 60; i++) {
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const r = e.getBoundingClientRect(); const p = [r.left + Math.min(24, r.width / 2), r.top + r.height / 2];
+      if (JSON.stringify(p) === last && e.contains(document.elementFromPoint(p[0], p[1]))) return p;
+      last = JSON.stringify(p);
+    }
+    return null; })()`);
 const field = () =>
   sb.js(`(() => { const f = document.querySelector('[data-act="edit"]'); return f ? { row: f.closest('[data-key]')?.dataset.key ?? 'menu',
     focused: document.activeElement === f, docFocus: document.hasFocus(), value: f.value } : null; })()`);
+// A move is a hover (no button held: a button on a move would drag a tab).
 const mouse = async (type, at, button = 'left', clickCount = 1) =>
-  sb.send('Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button, clickCount, buttons: type === 'mousePressed' ? (button === 'left' ? 1 : 2) : 0 });
+  sb.send('Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: type === 'mouseMoved' ? 'none' : button,
+    clickCount: type === 'mouseMoved' ? 0 : clickCount, buttons: type === 'mousePressed' ? (button === 'left' ? 1 : 2) : 0 });
 async function doubleClick(at) {
   if (mac) return sb.call('window.macInputTest', { doubleClick: at });
   await mouse('mouseMoved', at);
@@ -170,13 +181,19 @@ check((await stateTabs()).find((t) => t.id === ids.b)?.sleeping === false, 'tab 
 // 3. The tab menu: right-click, "Rename tab…".
 {
   const at = await rowTitleAt(ids.c);
+  const layout = () => sb.js(`[...document.querySelectorAll('.tabs [data-key], .tabs > *')].slice(0, 12).map((e) => (e.dataset.key ?? e.className.split(' ')[0]) + '@' + Math.round(e.getBoundingClientRect().top) + '+' + Math.round(e.getBoundingClientRect().height)).join(' ') + ' scroll=' + (document.querySelector('.scroller')?.scrollTop ?? '?')`);
+  const before = await layout();
+  await sb.js(`window.__ev = []; for (const e of ['contextmenu', 'pointerdown', 'pointerup', 'blur', 'focus']) window.addEventListener(e, (ev) => window.__ev.push(e + ':' + (ev.button ?? '') + ':' + (ev.target?.className?.baseVal ?? ev.target?.className ?? 'win')), true)`);
   await mouse('mouseMoved', at);
   await mouse('mousePressed', at, 'right');
   await mouse('mouseReleased', at, 'right');
   let item = null;
   await until(async () => (item = await sb.js(`(() => { const b = [...document.querySelectorAll('[role="menuitem"]')].find((e) => /^Rename tab/.test(e.textContent.trim()));
     if (!b) return null; const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`)), 4000);
-  if (check(!!item, 'tab menu: "Rename tab…" is there')) {
+  if (check(!!item, 'tab menu: "Rename tab…" is there', item ? '' : JSON.stringify(await sb.js(`({ at: ${JSON.stringify(at)}, items: [...document.querySelectorAll('[role="menuitem"]')].map((e) => e.textContent.trim().slice(0, 24)),
+      field: !!document.querySelector('[data-act="edit"]'), active: document.activeElement?.className, events: window.__ev,
+      hit: document.elementFromPoint(${at[0]}, ${at[1]})?.className, row: (() => { const r = document.querySelector('[data-key="t${ids.c}"]')?.getBoundingClientRect(); return r && [r.left, r.top, r.width, r.height]; })(),
+      inner: [innerWidth, innerHeight, devicePixelRatio, visualViewport?.scale] })`)) + ` before: ${before} after: ${await layout()}`)) {
     if (mac) await sb.call('window.macInputTest', { click: item });
     else {
       await mouse('mousePressed', item);
