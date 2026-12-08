@@ -81,6 +81,9 @@ std::string FileName(const std::string& path) { return Utf8(veyra::PathFromUtf8(
 bool g_crash_check_claimed = false;
 // The seen marker as this run found it (-1: not read yet); any thread.
 std::atomic<int64_t> g_crash_seen_before_ms{-1};
+// When this process started (before the debug log was rotated and opened):
+// which log belongs to a crash (reliability::PickCrashLog).
+const int64_t g_run_start_ms = WallNowMs();
 constexpr char kCrashNoticeId[] = "reliability.crashed";
 constexpr char kCrashSavedNoticeId[] = "reliability.crashSaved";
 constexpr size_t kMaxCrashItems = 20;
@@ -237,15 +240,31 @@ struct ReliabilityFeature::Shared {
     in.notes.push_back(std::string("Hardware acceleration: ") +
                        (gpu::HardwareAccelerationSetting() ? "on" : "off"));
     in.notes.push_back(std::string("Build: ") + (VEYRA_TEST_HOOKS ? "development (test hooks)" : "release"));
-    // The run that crashed may have its log rotated away at this start.
-    const std::string log = ReadFileTail(diagnostics::RotatedLogPath(log_path, 1), 256 * 1024) +
-                            ReadFileTail(log_path, 512 * 1024);
+    // The log of the run that crashed: rotated at every start (REL-007), so
+    // after a crash of Veyra itself it is veyra_debug.1.log.
+    std::vector<int64_t> log_times;
+    for (int i = 0; i <= diagnostics::kLogFilesKept; ++i) {
+      log_times.push_back(
+          FileTimeMs(veyra::PathFromUtf8(i == 0 ? log_path : diagnostics::RotatedLogPath(log_path, i))));
+    }
+    const int64_t crash_ms = in.dump_parsed && in.dump.time_ms > 0 ? in.dump.time_ms : item.time_ms;
+    const int log_index = reliability::PickCrashLog(
+        crash_ms, reliability::IsBrowserProcessType(in.dump.process_type), g_run_start_ms, log_times);
+    const std::string log_file =
+        log_index < 0 ? std::string()
+                      : (log_index == 0 ? log_path : diagnostics::RotatedLogPath(log_path, log_index));
+    const std::string log_text =
+        log_index < 0
+            ? std::string("(The log of the run that crashed is no longer kept: only the last ") +
+                  std::to_string(diagnostics::kLogFilesKept + 1) + " runs' logs are.)\n"
+            : "(" + FileName(log_file) + ", the run that crashed: its last lines, URLs and the home folder removed.)\n" +
+                  reliability::RedactedLogTail(ReadFileTail(log_file, 512 * 1024), HomeDir());
     const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
                             std::chrono::system_clock::now().time_since_epoch())
                             .count();
     const std::string zip = reliability::BuildZip({
         {"report.txt", reliability::CrashReportText(in), now},
-        {"log.txt", reliability::RedactedLogTail(log, HomeDir()), now},
+        {"log.txt", log_text, now},
         {item.name, dump, item.time_ms},
     });
     std::error_code ec;

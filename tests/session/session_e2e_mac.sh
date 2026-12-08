@@ -66,7 +66,8 @@ for phase in setup afterquit aftercrash; do
 done
 [ -n "$cfg_added" ] && rm -f "$cfg"
 if [ $code -eq 0 ]; then
-  n=$(grep -c 'the previous run did not exit cleanly' "$profile/veyra_debug.log" 2>/dev/null)
+  # The log is rotated at every start: this run's, the one before (.1) and the one before that (.2).
+  n=$(cat "$profile/veyra_debug.log" "$profile/veyra_debug.1.log" "$profile/veyra_debug.2.log" 2>/dev/null | grep -c 'the previous run did not exit cleanly')
   if [ "$n" = 1 ]; then echo "PASS  only the crash counted as an unclean exit"; else echo "FAIL  unclean exits in the log: $n (want 1)"; code=1; fi
 fi
 [ "$keep" = "--keep" ] || rm -rf "$run"

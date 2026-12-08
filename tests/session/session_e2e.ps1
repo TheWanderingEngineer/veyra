@@ -127,7 +127,8 @@ try {
     if ($code -ne 0) { break }
   }
   if ($codes.Count -eq 4) {
-    $lines = @(Get-Content -LiteralPath $log -ErrorAction SilentlyContinue)
+    # The log is rotated at every start: this run, the one before (.1) and the one before that (.2).
+    $lines = @(foreach ($f in @($log, ($log -replace '\.log$', '.1.log'), ($log -replace '\.log$', '.2.log'))) { Get-Content -LiteralPath $f -ErrorAction SilentlyContinue })
     $unclean = @($lines | Where-Object { $_ -match 'the previous run did not exit cleanly' }).Count
     $ended = @($lines | Where-Object { $_ -match 'saved for the end of the OS session' }).Count
     if ($unclean -eq 1) { Write-Host 'PASS  only the crash counted as an unclean exit (the end of the OS session did not)' }

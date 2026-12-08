@@ -566,6 +566,10 @@ class VeyraWindow : public CefWindowDelegate,
   // "Sleep tab" (tab menu, tab.sleep): an active tab hands the focus to its
   // neighbour first. False if there is nothing to put to sleep.
   bool SleepTabCommand(int id);
+  // "Rename tab" (TAB-014, the palette's tab.rename): shows the tab panel if
+  // it is hidden, gives it the keys and asks the sidebar to open tab |id|'s
+  // name field ("tabs.rename" event). False without such a tab or sidebar.
+  bool RenameTabCommand(int id);
   // "Sleep other tabs": every other tab of this window except pinned tabs
   // and never-sleep sites (activates |id| first). Number of tabs asked.
   int SleepOtherTabs(int id);

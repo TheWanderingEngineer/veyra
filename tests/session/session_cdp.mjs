@@ -176,7 +176,7 @@ async function checkRestored(label, extra = {}) {
   check(typeof d?.ghost === 'number' && d.ghost > Date.now() && d.ghostMinutes === 43200, `${label}: the ghost tab is still a ghost`,
     JSON.stringify({ ghost: d?.ghost, ghostMinutes: d?.ghostMinutes }));
   const active1 = tabsOf(w1.s).find((t) => t.id === w1.s.state.activeId);
-  check(active1?.title === 'SES B', `${label}: window 1's active tab`, active1?.title);
+  check(active1?.title === (extra.active1 ?? 'SES B'), `${label}: window 1's active tab`, active1?.title);
   check(Math.abs(w1.s.bounds[2] - 1111) <= 2, `${label}: window 1's width`, JSON.stringify(w1.s.bounds));
   const want2 = ['SES G', extra.h ?? 'SES H'];
   check(JSON.stringify(titlesOf(w2.s)) === JSON.stringify(want2), `${label}: window 2 tab order`, titlesOf(w2.s).join(', '));
@@ -302,9 +302,15 @@ if (phase === 'setup') {
     check(/^0x[0-9A-F]+ 0x[0-9A-F]+ \S+ [0-9A-F]{33,} /m.test(report), 'report.txt: module build ids for symbolizing');
     const log = entry('log.txt')?.body.toString('utf8') ?? '';
     check(log.length > 0 && !log.includes('127.0.0.1:') && !/https?:\/\/[^\s…]/.test(log), 'log.txt: the log tail without URLs', `${log.split('\n').length} lines`);
+    // The log of the run that crashed (rotated away at this start), not this run's.
+    check(/^\(veyra_debug\.1\.log, the run that crashed/.test(log) && log.includes('crashing the browser process on purpose'),
+      'log.txt: the crashed run\'s log', log.split('\n').slice(0, 2).join(' | '));
     const dmp = entry('.dmp');
     check(!!dmp && dmp.body.subarray(0, 4).toString('latin1') === 'MDMP', 'the minidump is in the zip');
-    check(await untilFn(async () => (await notice?.w.c.call('window.noticeTest'))?.id === 'reliability.crashSaved', 5000), 'a notice says where the report went');
+    // In the profile's most recently active window (not necessarily the first notice's).
+    const shown = async () => Promise.all([...connected.values()].map((c) => c.call('window.noticeTest')));
+    check(await untilFn(async () => (await shown()).some((n) => n?.id === 'reliability.crashSaved' && /saved as .+\.zip\./.test(n.text)), 5000),
+      'a notice says where the report went', JSON.stringify(await shown()));
     const settings = await w1.c.call('reliability.status');
     check((settings?.crashReports?.count ?? 0) >= 1, 'Settings > System counts the report', JSON.stringify(settings?.crashReports ?? null));
     if (!mac) {
@@ -320,7 +326,7 @@ if (phase === 'setup') {
     }
   }
 } else if (phase === 'afterend') {
-  const { w1 } = await checkRestored('after the OS session ended', { w1: ['SES I'], h: 'Before crash' });
+  const { w1 } = await checkRestored('after the OS session ended', { w1: ['SES I'], h: 'Before crash', active1: 'SES I' });
   if (w1) {
     check(tabBy(w1.s, 'SES I')?.muted === true, 'the change made right before the end came back (muted tab I)');
     await sleep(2500);

@@ -532,6 +532,34 @@ bool VeyraWindow::RenameTab(int id, const std::string& name) {
   return true;
 }
 
+bool VeyraWindow::RenameTabCommand(int id) {
+  Tab* tab = FindTabById(id);
+  if (!tab || tab->closing || !strip_.Contains(id) || !ui_browser_) return false;
+  ExitPageFullscreen();  // The field is in the sidebar (no-op if none).
+  // The name field is in the tab panel: show it if Ctrl/Cmd+Shift+E or full
+  // screen hid it, open a collapsed one over the page (as the address field).
+  if (sidebar_hidden_ || fullscreen_) {
+    sidebar_hidden_ = false;
+    SetSidebarVisible(true);
+  }
+  if (sidebar_collapsed_ || focus_mode_) SetSidebarPeek(true);
+  FocusSidebar();
+  CefRefPtr<CefDictionaryValue> data = CefDictionaryValue::Create();
+  data->SetInt("id", id);
+  PushEvent("tabs.rename", data);
+  // From the palette, the window just became active again and (macOS) may
+  // hand the keys back to the page a moment later: once more when the field
+  // is open (ui.focus {field: true}).
+  CefPostDelayedTask(TID_UI,
+                     base::BindOnce(
+                         [](CefRefPtr<VeyraWindow> self) {
+                           if (self->sidebar_field_open_ && !self->closing_) self->FocusSidebar();
+                         },
+                         CefRefPtr<VeyraWindow>(this)),
+                     300);
+  return true;
+}
+
 bool VeyraWindow::ReloadTab(int id) {
   Tab* tab = FindTabById(id);
   if (!tab || tab->closing) return false;

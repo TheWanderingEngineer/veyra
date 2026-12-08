@@ -341,5 +341,26 @@ TEST(CrashReport, FileNameAndSeenMarker) {
   EXPECT_EQ(ParseSeenMarker("seen 99999999999999999999999"), 0);
 }
 
+TEST(CrashReport, PicksTheLogOfTheRunThatCrashed) {
+  // Runs: R1 until 1000, R2 from 2000 until 30000, R3 from 40000 until
+  // 90000; this run started at 100000. Logs: current, .1 = R3, .2 = R2.
+  const std::vector<int64_t> logs = {120000, 90000, 30000};
+  // Veyra itself crashed (the run ended): its log's last line is at or just
+  // before the dump, maybe long before (a quiet run), a child's line just after.
+  EXPECT_EQ(PickCrashLog(30300, true, 100000, logs), 2);
+  EXPECT_EQ(PickCrashLog(29000, true, 100000, logs), 2);  // 1 s of child lines after the dump.
+  EXPECT_EQ(PickCrashLog(39000, true, 100000, logs), 2);  // Quiet for 9 s before the crash.
+  EXPECT_EQ(PickCrashLog(90500, true, 100000, logs), 1);
+  EXPECT_EQ(PickCrashLog(500, true, 100000, logs), -1);   // R1's log is gone.
+  // A page or the GPU crashed (the run went on).
+  EXPECT_EQ(PickCrashLog(5000, false, 100000, logs), 2);
+  EXPECT_EQ(PickCrashLog(50000, false, 100000, logs), 1);
+  EXPECT_EQ(PickCrashLog(500, false, 100000, logs), 2);   // Wrong but harmless: R1's log is gone.
+  // During this run.
+  EXPECT_EQ(PickCrashLog(110000, false, 100000, logs), 0);
+  EXPECT_EQ(PickCrashLog(110000, false, 100000, {0}), -1);  // No log at all.
+  EXPECT_EQ(PickCrashLog(90500, true, 100000, {120000, 0, 30000}), 2);  // A missing file is skipped.
+}
+
 }  // namespace
 }  // namespace veyra::reliability

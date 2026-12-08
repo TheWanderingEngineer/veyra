@@ -313,4 +313,24 @@ int64_t ParseSeenMarker(std::string_view text) {
 
 std::string SerializeSeenMarker(int64_t seen_ms) { return "seen " + std::to_string(seen_ms) + "\n"; }
 
+int PickCrashLog(int64_t crash_ms, bool browser, int64_t run_start_ms,
+                 const std::vector<int64_t>& log_mtimes_ms) {
+  if (crash_ms >= run_start_ms) return log_mtimes_ms.empty() || log_mtimes_ms[0] <= 0 ? -1 : 0;
+  // After Veyra itself crashed, its other processes may still log a line or
+  // two; file times have a coarse resolution on some file systems.
+  constexpr int64_t kSlackMs = 5000;
+  int best = -1;
+  for (size_t i = 1; i < log_mtimes_ms.size(); ++i) {
+    const int64_t t = log_mtimes_ms[i];
+    if (t <= 0) continue;
+    const int64_t best_t = best < 0 ? 0 : log_mtimes_ms[static_cast<size_t>(best)];
+    if (browser) {
+      if (t <= crash_ms + kSlackMs && (best < 0 || t > best_t)) best = static_cast<int>(i);
+    } else if (t >= crash_ms && (best < 0 || t < best_t)) {
+      best = static_cast<int>(i);
+    }
+  }
+  return best;
+}
+
 }  // namespace veyra::reliability

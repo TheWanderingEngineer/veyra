@@ -54,6 +54,19 @@ std::string RedactLogLine(std::string_view line, std::string_view home);
 std::string RedactedLogTail(std::string_view log, std::string_view home,
                             size_t max_lines = kReportLogLines);
 
+// Which debug log is the one of the run that crashed at |crash_ms|. The log
+// is rotated at every start (REL-007), so |log_mtimes_ms| holds the last
+// write time of veyra_debug.log (index 0: this run, which started at
+// |run_start_ms|), veyra_debug.1.log (the run before), .2 ...; 0 = missing.
+// A crash during this run: 0. A crash of Veyra itself (|browser|) ended its
+// run, so its log is the newest one last written by then (a few seconds of
+// slack: child processes log their way out); another process's crash (a
+// page, the GPU) did not, so its run's log is the oldest one still written
+// after it (the runs before ended earlier). -1: that run's log is no longer
+// kept.
+int PickCrashLog(int64_t crash_ms, bool browser, int64_t run_start_ms,
+                 const std::vector<int64_t>& log_mtimes_ms);
+
 struct CrashReportInput {
   std::string veyra_version;
   std::string engine;    // "CEF 158.0.3 / Chromium 158.0.8127.18"
