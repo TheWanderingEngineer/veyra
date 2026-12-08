@@ -458,7 +458,7 @@ if (phase === 'main') {
   console.log(`IDS ${JSON.stringify({ id, count: finalObjs.length })}`);
   info('quitting for the restart phase');
   void sb.call('app.quit').catch(() => {});
-  await sleep(500);
+  await sleep(1500); // let the quit request reach the browser before this script ends
 }
 
 // ================================================================ phase restart
@@ -482,14 +482,17 @@ if (phase === 'restart') {
     await p.click(90, Math.round(s.h / 2));
     await p.type('Again');
     await p.escape();
-    check(!!(await p.stored((x) => x.length === ids.count + 1)), 'a new note is stored');
+    check(!!(await p.stored((x) => x.length === ids.count + 1 && byType(x, 'sticky').some((s) => plain(s.text) === 'Again'))), 'a new note with its text is stored');
     await p.escape();
     await p.letter('z', MOD);
-    check(!!(await p.stored((x) => x.length === ids.count)), 'and undone');
+    check(!!(await p.stored((x) => x.length === ids.count)), 'and undone (one step for the note and its text)', JSON.stringify({
+      objects: (await p.objects()).map((x) => x.type + (x.text ? ':' + plain(x.text) : '')),
+      focus: await p.js(`document.activeElement?.className + ' ' + document.hasFocus()`),
+    }));
     check(p.errors.length === 0, 'no script errors', p.errors.join(' | '));
   }
   void sb.call('app.quit').catch(() => {});
-  await sleep(500);
+  await sleep(1500); // let the quit request reach the browser before this script ends
 }
 
 console.log(failed ? `${failed} check(s) failed` : 'all checks passed');
