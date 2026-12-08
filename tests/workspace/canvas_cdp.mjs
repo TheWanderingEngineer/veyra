@@ -422,7 +422,8 @@ if (phase === 'main') {
       : { id: `m${i}`, type: i % 3 === 1 ? 'rect' : 'ellipse', x, y, w: 150, h: 110, fill: 'accent', stroke: 'accent', sw: 2, text: [] });
   }
   for (let i = 0; i < 1199; i += 7) many.push({ id: `l${i}`, type: 'line', a: { x: 0, y: 0, id: `m${i}` }, b: { x: 0, y: 0, id: `m${i + 1}` }, ha: 'none', hb: 'arrow', stroke: 'ink', sw: 2 });
-  const big = await sb.call('workspace.create', { kind: 'canvas', title: 'Big', data: { v: 1, objects: many } });
+  // From the page (one query up to 9 MiB there; 64 KiB from the sidebar).
+  const big = await p.call('workspace.create', { kind: 'canvas', title: 'Big', data: { v: 1, objects: many } });
   if (check(typeof big?.id === 'string', `a document with ${many.length} objects is stored`, JSON.stringify(big).slice(0, 200))) {
     const t0 = Date.now();
     await sb.call('nav.go', { text: `veyra://canvas/?id=${big.id}` });

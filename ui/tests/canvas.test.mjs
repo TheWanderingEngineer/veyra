@@ -324,6 +324,14 @@ test('history: undo, redo, merging by key, limit', () => {
   assert.ok(!d.canUndo);
   d.push('a', ['sel'], '');
   assert.deepEqual(d.undo('b').meta, ['sel']);
+  // A new note (step without it) and the text typed into it (steps with it): one step.
+  const q = new H.History();
+  q.push(['old']);
+  q.push(['old', 'note']);
+  q.push(['old', 'note2']);
+  q.squashWhile((s) => s.length === 2);
+  assert.deepEqual(q.undo(['old', 'note3']).state, ['old']);
+  assert.ok(!q.canUndo);
 });
 
 // ------------------------------------------------------------------------------------------------ document

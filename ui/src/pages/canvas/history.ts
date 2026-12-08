@@ -52,6 +52,11 @@ export class History<S> {
     if (s && pred(s.state)) this.past.pop();
     this.lastKey = '';
   }
+  /** Folds the newest steps into the one before them while |pred| holds (a new object and its first text: one step). */
+  squashWhile(pred: (state: S) => boolean): void {
+    while (this.past.length > 1 && pred(this.past[this.past.length - 1]!.state)) this.past.pop();
+    this.lastKey = '';
+  }
   get canUndo(): boolean {
     return this.past.length > 0;
   }

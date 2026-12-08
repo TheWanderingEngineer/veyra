@@ -866,6 +866,9 @@ export class Editor {
       this.sel.delete(s.id);
       if (this.created === s.id) this.history.dropIf((st) => !st.some((x) => x.id === s.id));
       this.onChange();
+    } else if (o && this.created === s.id) {
+      // A new object and the text typed into it right away undo as one step.
+      this.history.squashWhile((st) => st.some((x) => x.id === s.id));
     }
     this.created = null;
     this.history.seal();
