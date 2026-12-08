@@ -254,6 +254,13 @@ void VeyraWindow::SleepTab(int id, bool manual_single, SleepDone done) {
   if (!tabs::IsSleepableUrl(tab->url)) return finish(tabs::SleepOutcome::kUnsupportedPage);
   if (tab->capturing) return finish(tabs::SleepOutcome::kCapturing);
   if (tab->browser->GetHost()->HasDevTools()) return finish(tabs::SleepOutcome::kDevTools);
+  // WRK-001/006: a page that asked to stay awake (a running timer, a save in flight).
+  {
+    const TabInfo info = MakeTabInfo(*tab);
+    bool busy = false;
+    Features().ForEach([&](Feature& f) { busy = busy || f.KeepTabAwake(info); });
+    if (busy) return finish(tabs::SleepOutcome::kBusyPage);
+  }
   // Playing media keeps it awake anyway (timeout and pressure sleeps): no
   // page check, so no DevTools client stays on the tab (see top).
   if (!manual_single && tab->audio_reports.playing()) {

@@ -21,6 +21,10 @@ TEST(HistoryUrl, RecordsOnlyWebAndFileUrls) {
   // Embedded credentials are never stored.
   EXPECT_FALSE(ShouldRecordUrl("https://user:secret@example.com/"));
   EXPECT_FALSE(ShouldRecordUrl("https://" + std::string(kMaxUrlBytes, 'a') + ".com/"));
+  // WRK-001: a workspace document is kept (with its title); other addresses on those hosts are not.
+  EXPECT_TRUE(ShouldRecordUrl("veyra://kanban/?id=0123456789abcdef"));
+  EXPECT_FALSE(ShouldRecordUrl("veyra://kanban/"));
+  EXPECT_FALSE(ShouldRecordUrl("veyra://pomodoro/?id=nothex"));
 }
 
 TEST(HistoryUrl, SchemeAndHost) {
