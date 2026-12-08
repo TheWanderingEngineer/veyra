@@ -21,6 +21,10 @@ Browser side of every workspace host (`app/core/internal_pages.h` `kWorkspaceHos
 - History records `veyra://<kind>/?id=<16 hex>` addresses with the page's `<title>` (`IsWorkspaceDocUrl`); history
   sync never uploads them (the documents are local). From a page, `nav.go` may open such an address (history
   entries); no other `veyra://` address.
+- A page may reload itself with `location.reload()` (any internal page: a navigation from the page to its own
+  address) or `nav.reload`; both keep events working (the new page subscribes again). Any other navigation a page
+  starts to a `veyra://` address is refused and leaves the page as it was, still subscribed (before 2026-12-08 the
+  refusal, which also hit `location.reload()`, silently ended the page's event subscription).
 - Sleeping tabs (MEM-001): a workspace tab sleeps like any internal page (it reloads its document when it wakes),
   except while it is busy (`workspace.busy`) or has an alarm (`workspace.alarm`): then the sleep is refused with
   the outcome `busy-page`.

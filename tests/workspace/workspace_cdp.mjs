@@ -68,7 +68,7 @@ async function connect(target) {
   };
   // A command whose reply never comes (the window closed under it) gives up after 15 s.
   const call = (cmd, args = {}) =>
-    Promise.race([sleep(15000).then(() => 'timeout'), callNow(cmd, args)]);
+    Promise.race([sleep(15000).then(() => 'timeout'), callNow(cmd, args).catch((e) => `error ${e.message}`)]);
   const callNow = (cmd, args) =>
     js(`new Promise((res) => window.cefQuery({ request: JSON.stringify({ v: 1, cmd: ${JSON.stringify(cmd)}, args: ${JSON.stringify(args)} }),
       persistent: false, onSuccess: (r) => { try { res(JSON.parse(r)); } catch { res(r); } }, onFailure: (c, m) => res(c + ' ' + m) }))`);
@@ -353,6 +353,21 @@ if (phase === 'main') {
       check(await until(async () => (await pageTargets(`veyra://dashboard/?id=${dash.id}`)).length === 1, 8000), 'reopen closed brings the same document back');
     }
   }
+  // Any internal page may reload itself with location.reload() (it used to be refused as a navigation from the page,
+  // and the refusal ended the page's event subscription).
+  await call('tabs.new', { url: 'veyra://history/' });
+  let ht;
+  await until(async () => (ht = (await pageTargets('veyra://history/'))[0]), 6000);
+  if (check(!!ht, 'history page opened')) {
+    const hp = await connect(ht);
+    await until(() => hp.js(`document.readyState === 'complete'`), 6000);
+    const hrow = await activeRow();
+    await hp.js(`window.__marker = 1; 1`);
+    await hp.js('location.reload(); 1');
+    check(await until(() => hp.js(`window.__marker === undefined && document.readyState === 'complete'`), 6000), 'history: location.reload() from the page reloads it');
+    hp.close();
+    if (hrow) await call('tabs.close', { id: hrow.id });
+  }
   // Pomodoro: checks of its own page (WRK-006) when this build has it.
   const pomo = opened.pomodoro;
   if (pomo?.kindPage) await pomodoroChecks(pomo, kb.tab);
@@ -464,8 +479,21 @@ async function pomodoroChecks(pomo, otherTab) {
   check(await until(async () => (await html('pomoState')) === 'paused', 2000), 'pomodoro: Space pauses');
   const left = await p.js(`document.querySelector('[data-pomo-time]').textContent.trim()`);
   await sleep(700); // The autosave.
+  await p.js(`window.__marker = 'before'; 1`);
   await p.js('location.reload(); 1');
   await sleep(1500);
+  check(await until(() => p.js(`window.__marker === undefined && !!document.querySelector('[data-pomo-time]')`), 6000), 'pomodoro: location.reload() from the page really reloads it');
+  // Its own event subscription works after that reload: a rename from elsewhere shows.
+  const cur = await call('workspace.get', { id: pomo.id });
+  await call('workspace.save', { id: pomo.id, rev: cur.rev, title: 'Deep work', instance: 'e2e' });
+  check(await until(() => p.js(`document.querySelector('.doc-title')?.value === 'Deep work'`), 4000), 'pomodoro: after a JS reload the page still gets workspace.changed');
+  // A navigation the browser refuses (a page may not open another internal page itself) leaves the page subscribed.
+  await p.js(`location.href = 'veyra://settings/'; 1`);
+  await sleep(800);
+  check((await p.js('location.href')).startsWith('veyra://pomodoro/'), 'pomodoro: the page may not navigate to another internal page');
+  const cur2 = await call('workspace.get', { id: pomo.id });
+  await call('workspace.save', { id: pomo.id, rev: cur2.rev, title: 'Pomodoro', instance: 'e2e' });
+  check(await until(() => p.js(`document.querySelector('.doc-title')?.value === 'Pomodoro'`), 4000), 'pomodoro: …and still gets workspace.changed after that refusal');
   check(await until(() => p.js(`document.querySelector('[data-pomo-time]')?.textContent.trim() === ${JSON.stringify(left)}`), 6000), `pomodoro: after a reload it shows the same time (${left}), paused`);
   check((await p.js('document.title')) === `${left} · Paused`, `pomodoro: the paused title ("${await p.js('document.title')}")`);
   // The settings sheet opens (a lazy part) and closes with Esc.
