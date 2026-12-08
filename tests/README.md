@@ -255,6 +255,47 @@ requires the browser process to exit by itself within `-ExitSec` (15) seconds (W
 tests/window/lasttab_e2e_mac.sh out/mac-arm64-dev/app/Release/Veyra.app
 ```
 
+### `session/session_e2e.ps1`, `session/session_e2e_mac.sh` — `session_cdp.mjs`, `--veyra-crashreport-test` (SES-001, SES-003, WIN-004, TAB-014, REL-011)
+
+Tabs always come back, and a crash says so once. One fresh profile, a loopback page server, the test-only CDP port
+(`window.stateTest`, `window.noticeTest`, `reliability.crashTest`: `VEYRA_TEST_HOOKS` only), never OS input:
+
+1. `setup`: a profile that never chose gets "continue where you left off"; two windows with a pinned, a grouped
+   (name, color, collapsed), a renamed (double-click in the row, typed, Enter), a muted and a ghost tab, a set
+   width, a hidden tab panel; then `app.quit` (Ctrl+Q / Cmd+Q).
+2. `afterquit`: all of that came back; a change, then the browser process crashes (a real crash).
+3. `aftercrash`: all of it again; the notice "Veyra closed unexpectedly" (once) and its Save report write a zip (path
+   from the test switch, no dialog) that the script checks: valid CRCs, `report.txt` (version, process, OS, module
+   build ids), `log.txt` (the crashed run's, no URLs), the minidump. Windows: a change, then `WM_QUERYENDSESSION` +
+   `WM_ENDSESSION` to Veyra's session-end window and a kill (what Windows does at shutdown).
+4. Windows `afterend`: the last change came back, the run counted as clean, no second notice.
+
+Crashpad needs `crash_reporter.cfg`: placed next to `veyra.exe` (macOS: in the bundle) for the run and removed
+again; Windows redirects the dumps into the profile (`BREAKPAD_DUMP_LOCATION`), macOS writes them there anyway. A
+crash may show macOS's own "quit unexpectedly" dialog on the Mac.
+
+```powershell
+./tests/session/session_e2e.ps1 -ExePath out\win-x64-dev\app\Release\veyra.exe -WorkDir E:\veyra_wt\tmp
+```
+```sh
+tests/session/session_e2e_mac.sh out/mac-arm64-dev/app/Release/Veyra.app
+```
+
+### `tabs/rename_e2e.ps1`, `tabs/rename_e2e_mac.sh` — `rename_cdp.mjs` (TAB-014, TAB-018)
+
+Renaming a tab every way: a double-click on the title of a loaded and of a sleeping tab that are not active, the tab
+menu, the command palette ("Rename tab"); the name field must keep the keys for 1.5 s (the 0.2.9 macOS bug: the
+activated tab's page took them), the name must win over the shortened title and survive a reload and a navigation.
+macOS: real NSEvents posted to Veyra's own window (`window.macInputTest`), and the first responder must be the
+sidebar's view; Windows: DevTools input into the sidebar page.
+
+### `window/fullscreen_e2e.ps1`, `window/fullscreen_e2e_mac.sh` — `fullscreen_cdp.mjs` (WIN-005)
+
+A video's full screen inside a full screen window: in the system full screen (`window.stateTest {setFullscreen}`,
+the green button's way) and in Veyra's own (F11 / Ctrl+Cmd+F), leaving the page's full screen keeps the window in
+full screen; a normal window goes back to normal. macOS: the page's request comes from a real posted click
+(DevTools-made requests are refused there), and full screen does not work while the screen is locked.
+
 ### `window/popupclose_e2e.ps1` — `--veyra-popupclose-test[=unguarded]` (Windows; REL crash fix 2026-11-26)
 
 Closing a tab while its page's `<datalist>` / autofill popup is shown or fading out must not crash
