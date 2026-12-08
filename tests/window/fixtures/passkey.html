@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Passkey request</title>
+<p id="state">idle</p>
+<script>
+// Asks for a passkey the way a sign-in page does after the email step (Google: "Use your passkey"). On the Mac
+// Chromium then checks Bluetooth ("use your phone as a passkey"): without NSBluetoothAlwaysUsageDescription in
+// Info.plist macOS ended Veyra on the spot (0.2.9).
+async function ask() {
+  const state = document.getElementById('state');
+  state.textContent = 'asking';
+  try {
+    await navigator.credentials.get({
+      publicKey: {
+        challenge: crypto.getRandomValues(new Uint8Array(32)),
+        rpId: location.hostname,
+        allowCredentials: [],
+        userVerification: 'preferred',
+        timeout: 20000,
+        hints: ['hybrid'],
+      },
+    });
+    state.textContent = 'resolved';
+  } catch (e) {
+    state.textContent = 'rejected: ' + e.name;
+  }
+}
+</script>
