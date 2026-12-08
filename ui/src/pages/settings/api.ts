@@ -94,7 +94,7 @@ function parseKeyValue(reply: unknown): { key: string; value: PrefValue } {
 
 function parseStartup(reply: unknown): Startup {
   if (!isObj(reply)) throw new Error('malformed session.getStartup reply');
-  const mode = reply.mode === 'restore' || reply.mode === 'pages' ? reply.mode : 'newtab';
+  const mode = reply.mode === 'newtab' || reply.mode === 'pages' ? reply.mode : 'restore'; // SES-001: restore is the default.
   const pages = Array.isArray(reply.pages)
     ? reply.pages.filter((p): p is string => typeof p === 'string' && p.length > 0 && p.length <= 2048).slice(0, 20)
     : [];

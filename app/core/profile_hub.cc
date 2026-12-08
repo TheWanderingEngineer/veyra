@@ -345,6 +345,15 @@ void ProfileHub::OnQuitRequested() {
   });
 }
 
+void ProfileHub::OnSessionEnding() {
+  CEF_REQUIRE_UI_THREAD();
+  OnQuitRequested();
+  LOG(WARNING) << "The OS session is ending: saving";
+  ForEachLoaded([](BrowserProfile& p) {
+    p.features().ForEach([](Feature& f) { f.OnSessionEnding(); });
+  });
+}
+
 void ProfileHub::Unload(BrowserProfile* profile) {
   CEF_REQUIRE_UI_THREAD();
   if (!profile || !profile->loaded_) return;

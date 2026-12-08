@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -49,6 +50,16 @@ bool UpdateJumpList(const std::string& app_id, const std::string& exe,
 // True while a Chromium process holds the singleton lock of user data root
 // |root| (its "lockfile"), i.e. another Veyra runs on this data.
 bool IsUserDataRootInUse(const std::string& root);
+
+// SES-001: |on_end| runs (on the calling thread, once) when the OS ends the
+// user's session: Windows log off / shut down / restart / an installer's
+// Restart Manager (WM_ENDSESSION to a hidden top-level window of this
+// thread, kSessionEndWindowClass; the process is ended right after it
+// returns), macOS log out / restart / shut down
+// (NSWorkspaceWillPowerOffNotification, before the app is asked to quit).
+// Call once, on the UI thread, after the message loop exists.
+void WatchSessionEnd(std::function<void()> on_end);
+inline constexpr wchar_t kSessionEndWindowClass[] = L"VeyraSessionEndWatcher";
 
 #if defined(__APPLE__)
 // macOS (privacy feature: mailto / news links, UI-032-style confirmation):

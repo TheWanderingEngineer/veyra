@@ -26,7 +26,8 @@ SavedTab ReadTab(const db::Statement& row, int first, bool with_favicon) {
   return tab;
 }
 
-// Columns from |first|: x, y, width, height, show_state (schema v3).
+// Columns from |first|: x, y, width, height, show_state (schema v3),
+// sidebar_hidden, system_fullscreen (schema v8).
 SavedPlacement ReadPlacement(const db::Statement& row, int first) {
   SavedPlacement p;
   p.x = row.ColumnInt(first);
@@ -34,6 +35,8 @@ SavedPlacement ReadPlacement(const db::Statement& row, int first) {
   p.width = row.ColumnInt(first + 2);
   p.height = row.ColumnInt(first + 3);
   p.state = row.ColumnInt(first + 4);
+  p.sidebar_hidden = row.ColumnInt(first + 5) != 0;
+  p.system_fullscreen = row.ColumnInt(first + 6) != 0;
   return SanitizePlacement(p);
 }
 
@@ -155,6 +158,17 @@ const std::vector<db::Migration>& SessionStore::Migrations() {
        "ALTER TABLE snapshot_tabs ADD COLUMN ghost INTEGER NOT NULL DEFAULT 0;"
        "ALTER TABLE snapshot_tabs ADD COLUMN ghost_minutes INTEGER NOT NULL DEFAULT 0;"
        "ALTER TABLE snapshot_tabs ADD COLUMN ghost_last_used INTEGER NOT NULL DEFAULT 0;"},
+      // SES-001 "same everything" (0.2.10): muted tabs (TAB-005) and, per
+      // window, a sidebar hidden with Ctrl/Cmd+Shift+E and the system's full
+      // screen (macOS green button: the sidebar stays). Existing rows: not
+      // muted, sidebar shown, Veyra's own full screen.
+      {8,
+       "ALTER TABLE snapshot_tabs ADD COLUMN muted INTEGER NOT NULL DEFAULT 0;"
+       "ALTER TABLE closed_tabs ADD COLUMN muted INTEGER NOT NULL DEFAULT 0;"
+       "ALTER TABLE snapshot_windows ADD COLUMN sidebar_hidden INTEGER NOT NULL DEFAULT 0;"
+       "ALTER TABLE snapshot_windows ADD COLUMN system_fullscreen INTEGER NOT NULL DEFAULT 0;"
+       "ALTER TABLE closed_items ADD COLUMN sidebar_hidden INTEGER NOT NULL DEFAULT 0;"
+       "ALTER TABLE closed_items ADD COLUMN system_fullscreen INTEGER NOT NULL DEFAULT 0;"},
   };
   return kMigrations;
 }
@@ -211,12 +225,12 @@ bool SessionStore::InsertSnapshot(int64_t run_id, const SessionData& session,
   const int64_t snapshot_id = db_.LastInsertRowId();
   auto win = db_.Prepare(
       "INSERT INTO snapshot_windows(snapshot_id, position, active_index, x, y, "
-      "width, height, show_state) VALUES (?, ?, ?, ?, ?, ?, ?, ?);");
+      "width, height, show_state, sidebar_hidden, system_fullscreen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);");
   auto tab = db_.Prepare(
       "INSERT INTO snapshot_tabs(snapshot_id, window_position, position, url, "
       "title, pinned, group_id, favicon, custom_title, mirror_id, ghost, "
-      "ghost_minutes, ghost_last_used) "
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);");
+      "ghost_minutes, ghost_last_used, muted) "
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);");
   auto group = db_.Prepare(
       "INSERT INTO snapshot_groups(snapshot_id, window_position, group_id, "
       "title, color, collapsed, mirror_id) VALUES (?, ?, ?, ?, ?, ?, ?);");
@@ -233,6 +247,8 @@ bool SessionStore::InsertSnapshot(int64_t run_id, const SessionData& session,
              .Bind(6, p.width)
              .Bind(7, p.height)
              .Bind(8, p.state)
+             .Bind(9, p.sidebar_hidden ? 1 : 0)
+             .Bind(10, p.system_fullscreen ? 1 : 0)
              .Run()) {
       return false;
     }
@@ -251,6 +267,7 @@ bool SessionStore::InsertSnapshot(int64_t run_id, const SessionData& session,
                .Bind(11, window.tabs[t].ghost ? 1 : 0)
                .Bind(12, window.tabs[t].ghost_minutes)
                .Bind(13, window.tabs[t].ghost_last_used_ms)
+               .Bind(14, window.tabs[t].muted ? 1 : 0)
                .Run()) {
         return false;
       }
@@ -276,11 +293,12 @@ bool SessionStore::ReplaceClosed(const std::vector<ClosedItem>& closed) {
   if (!Exec("DELETE FROM closed_items;")) return false;
   auto item = db_.Prepare(
       "INSERT INTO closed_items(position, kind, closed_at, window_id, "
-      "tab_index, active_index, x, y, width, height, show_state) "
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);");
+      "tab_index, active_index, x, y, width, height, show_state, sidebar_hidden, "
+      "system_fullscreen) "
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);");
   auto tab = db_.Prepare(
       "INSERT INTO closed_tabs(item_position, position, url, title, pinned, "
-      "group_id, custom_title) VALUES (?, ?, ?, ?, ?, ?, ?);");
+      "group_id, custom_title, muted) VALUES (?, ?, ?, ?, ?, ?, ?, ?);");
   auto group = db_.Prepare(
       "INSERT INTO closed_groups(item_position, group_id, title, color, "
       "collapsed) VALUES (?, ?, ?, ?, ?);");
@@ -301,6 +319,8 @@ bool SessionStore::ReplaceClosed(const std::vector<ClosedItem>& closed) {
              .Bind(9, p.width)
              .Bind(10, p.height)
              .Bind(11, p.state)
+             .Bind(12, p.sidebar_hidden ? 1 : 0)
+             .Bind(13, p.system_fullscreen ? 1 : 0)
              .Run()) {
       return false;
     }
@@ -313,6 +333,7 @@ bool SessionStore::ReplaceClosed(const std::vector<ClosedItem>& closed) {
                .Bind(5, c.window.tabs[t].pinned ? 1 : 0)
                .Bind(6, c.window.tabs[t].group)
                .Bind(7, c.window.tabs[t].custom_title)
+               .Bind(8, c.window.tabs[t].muted ? 1 : 0)
                .Run()) {
         return false;
       }
@@ -366,7 +387,8 @@ std::optional<StoredSession> SessionStore::LoadLatestSnapshot(
   out.saved_at_ms = snap->ColumnInt64(2);
 
   auto wins = db_.Prepare(
-      "SELECT position, active_index, x, y, width, height, show_state "
+      "SELECT position, active_index, x, y, width, height, show_state, "
+      "sidebar_hidden, system_fullscreen "
       "FROM snapshot_windows WHERE snapshot_id = ? ORDER BY position;");
   if (!wins) return std::nullopt;
   wins->Bind(1, snapshot_id);
@@ -380,7 +402,7 @@ std::optional<StoredSession> SessionStore::LoadLatestSnapshot(
   }
   auto tabs = db_.Prepare(
       "SELECT window_position, url, title, pinned, group_id, custom_title, "
-      "favicon, mirror_id, ghost, ghost_minutes, ghost_last_used FROM snapshot_tabs "
+      "favicon, mirror_id, ghost, ghost_minutes, ghost_last_used, muted FROM snapshot_tabs "
       "WHERE snapshot_id = ? "
       "ORDER BY window_position, position;");
   if (!tabs) return std::nullopt;
@@ -393,6 +415,7 @@ std::optional<StoredSession> SessionStore::LoadLatestSnapshot(
     tab.ghost = tabs->ColumnInt(8) != 0;
     tab.ghost_minutes = tab.ghost ? std::max(0, tabs->ColumnInt(9)) : 0;
     tab.ghost_last_used_ms = tab.ghost ? tabs->ColumnInt64(10) : 0;
+    tab.muted = tabs->ColumnInt(11) != 0;
     out.data.windows[it->second].tabs.push_back(std::move(tab));
   }
   auto groups = db_.Prepare(
@@ -430,7 +453,7 @@ std::vector<ClosedItem> SessionStore::LoadClosed() {
   std::vector<ClosedItem> out;
   auto items = db_.Prepare(
       "SELECT position, kind, closed_at, window_id, tab_index, active_index, "
-      "x, y, width, height, show_state "
+      "x, y, width, height, show_state, sidebar_hidden, system_fullscreen "
       "FROM closed_items ORDER BY position LIMIT ?;");
   if (!items) return out;
   items->Bind(1, static_cast<int>(kMaxClosedItems));
@@ -449,13 +472,15 @@ std::vector<ClosedItem> SessionStore::LoadClosed() {
     out.push_back(std::move(c));
   }
   auto tabs = db_.Prepare(
-      "SELECT item_position, url, title, pinned, group_id, custom_title "
+      "SELECT item_position, url, title, pinned, group_id, custom_title, muted "
       "FROM closed_tabs ORDER BY item_position, position;");
   if (!tabs) return {};
   while (tabs->Step()) {
     auto it = by_position.find(tabs->ColumnInt(0));
     if (it == by_position.end()) continue;
-    out[it->second].window.tabs.push_back(ReadTab(*tabs, 1, false));
+    SavedTab tab = ReadTab(*tabs, 1, false);
+    tab.muted = tabs->ColumnInt(6) != 0;
+    out[it->second].window.tabs.push_back(std::move(tab));
   }
   auto groups = db_.Prepare(
       "SELECT item_position, group_id, title, color, collapsed "
@@ -479,10 +504,12 @@ std::vector<ClosedItem> SessionStore::LoadClosed() {
 }
 
 StartupSettings SessionStore::LoadStartup() {
+  // Nothing stored: the profile never chose a mode, so it gets the default
+  // (kRestore since 0.2.10; profiles that never chose move to it too).
   StartupSettings out;
   auto mode = db_.Prepare("SELECT value FROM settings WHERE key = ?;");
   if (mode && mode->Bind(1, kStartupModeKey).Step()) {
-    out.mode = ParseStartupMode(mode->ColumnText(0)).value_or(StartupMode::kNewTab);
+    out.mode = ParseStartupMode(mode->ColumnText(0)).value_or(out.mode);
   }
   auto pages = db_.Prepare("SELECT url FROM startup_pages ORDER BY position;");
   while (pages && pages->Step()) {

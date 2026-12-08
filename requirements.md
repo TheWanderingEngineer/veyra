@@ -180,6 +180,7 @@ The goal of Phase 1 is to **de-risk** the hardest technical unknowns before buil
 | 2026-11-22 | Updater & installer (ADR-0004) | **Accepted:** custom per-user Windows updater (launcher + versioned folders + pointer); self-extracting per-user installer built from the launcher; install root `%LOCALAPPDATA%\Programs\Veyra`; healthy after 30 s, rollback after 3 failed launches, keep N-1; Monocypher (Ed25519) + miniz; one offline signing key for all channels; feed layout `<feed>/windows-x64/<channel>.json`; plain HTTP acceptable inside the tailnet (Ed25519 is the trust anchor); update settings process-wide; macOS: Sparkle 2 with the same key pair. | UPD-001..011, PLT-006, OSW-009 |
 | 2026-11-22 | Privacy & search defaults | **Accepted:** remote search suggestions **on** in normal windows, **off** in private windows (no cookies, never for typed addresses or `=` calculations); secure DNS stays Chromium's **"automatic"** (upgrades only to the current DNS provider's DoH, no new party); **third-party cookies blocked**, cross-origin referrers trimmed to the origin, WebRTC **public interface only** (no local IPs). | OMN-007, INC-005, SEC-022, PRIV-010, PRIV-014, PRIV-015 |
 | 2026-11-26 | Sync protocol v1 (ADR-0003 addendum, `docs/SYNC_PROTOCOL.md`) | **Accepted for implementation (owner approved starting Phase 3):** the server is a blind blob store with per-record compare-and-swap and per-collection sequence numbers; clients merge by HLC; tombstones kept 120 days, then `410 resync_required`; first device by setup token, further devices by pairing (code + commitment + 6-digit SAS) or recovery key; Ed25519 challenge → 1-hour tokens; Server-Sent Events instead of WebSocket (`CefURLRequest` cannot open WebSockets); one sync account per profile; daily `VACUUM INTO` backups, 30 kept. **To confirm by the owner** (ADR-0003 D1..D8): HTTP inside the tailnet until HTTPS certificates are enabled (SRV-003); HKDF-SHA256 instead of `crypto_kdf` BLAKE2b (SYNC-021); generated recovery key only, no own passphrase (SYNC-022); device names in clear on the server; backups on the same disk (SRV-014); server-side snapshots = the daily backups (SYNC-045); password vault key wrapping (PWD-004). | SYNC-003, SYNC-006..008, SYNC-020..029, SYNC-045, SYNC-048, SRV-001..018 |
+| 2026-12-08 | Startup default | **Continue where you left off** is the default startup mode (owner, after 0.2.9: "tabs always come back"); profiles that never chose a mode switch to it, an explicit choice is kept. Replaces the 2026-11-21 "clean New Tab Page" default. | STR-001, SES-001 |
 
 ---
 
@@ -573,7 +574,7 @@ veyra/
 | **NTP-003** | P1 | **Three NTP styles selectable in settings:** (1) **Search + shortcuts** (default) — centered search box and pinned/most-visited tiles on a plain background; (2) **Minimal** — subtle logo only, focus in the address bar; (3) **Clock + background** — large clock/greeting over a gradient or local image, plus shortcuts. Each style allows tile, background and density tweaks. |
 | **NTP-004** | P1 | Optional widgets: recently closed, tabs from other devices, reading list, Shields stats (all local). |
 | **NTP-005** | P2 | Option to use a custom URL as the new tab page. |
-| **STR-001** | P0 | Startup options: **open a clean New Tab Page (default)** / continue where you left off / open specific pages. With the default, the NTP shows a "Restore previous session" action for the last session (windows, tabs, groups), and pinned tabs still restore (PIN-002). |
+| **STR-001** | P0 | Startup options: **continue where you left off (default, decision 2026-12-08)** / open a clean New Tab Page / open specific pages. With the New Tab Page, it shows a "Restore previous session" action for the last session (windows, tabs, groups), and pinned tabs still restore (PIN-002). |
 | **STR-002** | P0 | Restoring "continue where you left off" restores windows, tabs, groups, pinned tabs, and active tab per window (SES-*). |
 
 ---
@@ -664,7 +665,7 @@ veyra/
 
 | ID | Pri | Requirement |
 |---|---|---|
-| **SES-001** | P0 | Session state (windows, bounds, tabs, order, groups, pinned state, active tab, per-tab navigation history and scroll position) is saved continuously: debounced writes after changes, at most **every 5 seconds**, plus on clean shutdown. |
+| **SES-001** | P0 | Session state (windows, bounds, maximized / full screen, tabs, order, groups, pinned state, names, muted state, active tab, the tab panel's visibility, per-tab navigation history and scroll position) is saved continuously: debounced writes after changes, at most **every 5 seconds**, plus on every way of quitting (Quit / Cmd+Q, closing the last window, an update restart, OS shutdown or logoff). "Continue where you left off" is the default startup mode; a profile's own choice is kept. |
 | **SES-002** | P0 | Session writes are **atomic** (write-temp → fsync → rename, or SQLite transaction). A crash mid-write never corrupts the previous session. Keep the last 3 session snapshots. |
 | **SES-003** | P0 | After an unclean exit (crash, power loss, forced kill), the next launch offers "Restore session" automatically (or restores silently if "continue where you left off" is on). Maximum data loss window: 5 seconds of tab changes. |
 | **SES-004** | P0 | Renderer crash → "This page crashed" tab with Reload; other tabs unaffected. |
@@ -1363,6 +1364,7 @@ Budgets are measured on the developer's two **reference machines** (also recorde
 | **REL-007** | P0 | Local logging: structured, rotated (max 50 MB total), levels configurable, **no URLs, page content, or secrets at default level**; "Export diagnostics" produces a redacted bundle. |
 | **REL-008** | P1 | Watchdog for UI-thread hangs (> 2 s) records a diagnostic dump locally. |
 | **REL-009** | P0 | Disk-full handling: writes fail gracefully with a user notice; no corrupted state. |
+| **REL-011** | P0 | Crash notice with an exportable report: on the next start after Veyra itself crashed, a notice "Veyra closed unexpectedly" with **Save report…** (once); GPU and page crashes only listed. Settings → System lists recent crashes, each with Save report. The report is a zip saved through the native Save dialog (Downloads by default): versions, OS, time, process type, the minidump, the last ~300 log lines with URLs redacted, a few settings and the module build ids. Nothing is uploaded. |
 
 ---
 

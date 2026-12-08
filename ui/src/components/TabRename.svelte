@@ -5,7 +5,7 @@
   // field keeps the text, Esc cancels. The text is trimmed; empty goes back to the page title (the placeholder shows
   // it), at most 100 characters (the browser cuts to the same). An unchanged page title is not a name.
   import { untrack } from 'svelte';
-  import { send } from '../lib/store.svelte';
+  import { call, send } from '../lib/store.svelte';
   import type { Tab } from '../lib/types';
 
   let {
@@ -31,8 +31,18 @@
     if (el) return untrack(() => field(el));
   });
 
+  // How long after opening a blur that took the keys out of the sidebar (another native view: the page) does not
+  // end the edit: a double-click on another tab's title activates that tab first, and its page takes the keys a
+  // moment later (macOS: after the field opened; a lazy tab's browser being created even later). ui.focus
+  // {field: true} keeps them in the sidebar from then on and Blink focuses the field again when they come back.
+  const STRAY_BLUR_MS = 1500;
+
   function field(el: HTMLInputElement) {
     let done = false;
+    let typed = false;
+    const opened = performance.now();
+    const hold = (on: boolean) => void call('ui.focus', { field: on }).catch(() => {});
+    hold(true);
     const save = (value: string) => {
       const name = value.trim();
       // Nothing changed: no rename (Enter on the page title does not freeze it as a name).
@@ -42,23 +52,30 @@
     const finish = (value: string | null, key: boolean) => {
       if (done) return;
       done = true;
+      hold(false);
       if (value !== null) save(value);
       onDone(key);
     };
     el.value = tab.renamed ? tab.title : page;
     el.focus();
     el.select();
+    el.oninput = () => (typed = true);
     el.onkeydown = (e) => {
       if (e.key !== 'Enter' && e.key !== 'Escape') return;
       e.preventDefault();
       e.stopPropagation(); // Not the menu's Esc (closes it) nor the row's keys.
       finish(e.key === 'Enter' ? el.value : null, true);
     };
-    el.onblur = () => finish(el.value, false);
+    el.onblur = () => {
+      // The page took the keys right after the field opened (see STRAY_BLUR_MS): not the user leaving the field.
+      if (!typed && !document.hasFocus() && performance.now() - opened < STRAY_BLUR_MS) return;
+      finish(el.value, false);
+    };
     // Removed while editing (the menu closed by a click elsewhere, the tab moved): keep the text like a blur.
     return () => {
       if (!done) {
         done = true;
+        hold(false);
         save(el.value);
       }
     };

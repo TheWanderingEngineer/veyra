@@ -43,9 +43,10 @@
     }
   }
 
+  // SES-001 (0.2.10): continuing where you left off is the default.
   const MODES: [StartupMode, string, string][] = [
+    ['restore', 'Continue where you left off', 'Reopens every window and tab of your last session (the default).'],
     ['newtab', 'Open the new tab page', 'A fresh start every time.'],
-    ['restore', 'Continue where you left off', 'Reopens the tabs and windows of your last session.'],
     ['pages', 'Open specific pages', 'The pages you list below.'],
   ];
 

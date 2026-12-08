@@ -145,6 +145,10 @@ class ProfileHub {
   // normal windows is recorded as open at exit, and features are told.
   void OnQuitRequested();
   bool quitting() const { return quitting_; }
+  // SES-001: the OS ends the user session (platform::WatchSessionEnd):
+  // OnQuitRequested(), then every loaded feature saves synchronously
+  // (Feature::OnSessionEnding) while the windows are still open.
+  void OnSessionEnding();
 
   // macOS only ("Keep Veyra running when its last window closes", Settings >
   // On startup; off by default): the app stays running without a window

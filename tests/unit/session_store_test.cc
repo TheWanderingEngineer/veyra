@@ -276,6 +276,22 @@ TEST(SessionStore, StartupSettingsDefaultAndRoundTrip) {
   EXPECT_EQ(store.LoadStartup().mode, StartupMode::kRestore);
 }
 
+// SES-001 (0.2.10): a profile that never chose continues where it left off;
+// an explicit choice (the new tab page included) is kept.
+TEST(SessionStore, RestoreIsTheDefaultButAChoiceIsKept) {
+  auto db = OpenMigrated();
+  SessionStore store(*db);
+  EXPECT_EQ(StartupSettings{}.mode, StartupMode::kRestore);
+  EXPECT_EQ(store.LoadStartup().mode, StartupMode::kRestore);
+  StartupSettings s;
+  s.mode = StartupMode::kNewTab;
+  ASSERT_TRUE(store.SaveStartup(s));
+  EXPECT_EQ(store.LoadStartup().mode, StartupMode::kNewTab);
+  // An unknown stored value (a newer Veyra's mode) falls back to the default.
+  ASSERT_TRUE(db->Execute("UPDATE settings SET value = 'later' WHERE key = 'startup_mode';"));
+  EXPECT_EQ(store.LoadStartup().mode, StartupMode::kRestore);
+}
+
 TEST(SessionStore, SurvivesReopeningTheFile) {
   TempFile file;
   int64_t run1 = 0;

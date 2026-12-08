@@ -306,7 +306,7 @@ export const SECTIONS: SettingsSection[] = [
     load: () => import('./SystemSection.svelte'),
     entries: [
       { id: 'system-backups', text: 'Data backups databases restore check health damaged' },
-      { id: 'system-crashes', text: 'Crash reports' },
+      { id: 'system-crashes', text: 'Crash reports save report closed unexpectedly' },
       { id: 'system-logs', text: 'Diagnostic log logs' },
       { id: 'system-gpu', text: 'Hardware acceleration graphics GPU card flicker' },
     ],

@@ -7,6 +7,10 @@
 // full screen (Element.requestFullscreen through the DevTools protocol, as a
 // user gesture) and leaves it in every way there is:
 //   page    document.exitFullscreen() (a player's button)
+//   os-on   the window in full screen through the OS first (CefWindow::
+//           SetFullscreen, not F11: the sidebar stays, like the macOS green
+//           button), then the page in and out: the window stays in full
+//           screen with its sidebar, then leaves it (SES/WIN, 0.2.10 fix)
 //   esc     Esc (DevTools key event: the window's key handling sees it)
 //   tab     another tab activated (the page leaves full screen), then back
 //   f11     F11 in page full screen: full screen ends altogether
@@ -76,7 +80,7 @@ struct Cycle {
 struct FsState {
   bool ok = true;
   size_t cycle = 0;
-  std::vector<Cycle> cycles = {{"page"}, {"esc"}, {"tab"}, {"f11"}, {"f11-on"}, {"max"}, {"private"}};
+  std::vector<Cycle> cycles = {{"page"}, {"os-on"}, {"esc"}, {"tab"}, {"f11"}, {"f11-on"}, {"max"}, {"private"}};
   int tab_a = 0, tab_b = 0;
   VeyraWindow* w = nullptr;  // The window the current cycle drives.
   Snapshot pre;
@@ -375,7 +379,7 @@ void VeyraWindow::RunFullscreenTestStep(int step) {
         // Leave.
         const std::string& mode = t.cycles[t.cycle].mode;
         CefRefPtr<CefBrowser> b = browser_of(w);
-        if (mode == "page" || mode == "max" || mode == "f11-on") {
+        if (mode == "page" || mode == "max" || mode == "f11-on" || mode == "os-on") {
           Eval(b, "document.exitFullscreen().then(() => true)", nullptr);
           next(102, 1200);
         } else if (mode == "esc" || mode == "private") {
@@ -436,9 +440,24 @@ void VeyraWindow::RunFullscreenTestStep(int step) {
           next(103, 1200);
           return;
         }
+        if (mode == "os-on") {
+          // The window stayed in the system's full screen (the macOS green
+          // button's, which keeps the sidebar); now it leaves it.
+          w->window_->SetFullscreen(false);
+          next(104, 1500);
+          return;
+        }
         ++t.cycle;
         const std::string upcoming = t.cycle < t.cycles.size() ? t.cycles[t.cycle].mode : "";
-        if (upcoming == "f11-on") {
+        if (upcoming == "os-on") {
+          // Full screen through the OS (not Veyra's F11): |fullscreen_| stays
+          // false and the sidebar stays, like the macOS green button.
+          measure(w, [w, next, &t](Snapshot n) {
+            t.normal = n;
+            w->window_->SetFullscreen(true);
+            next(100, 1500);
+          });
+        } else if (upcoming == "f11-on") {
           measure(w, [w, next, &t](Snapshot n) {
             t.normal = n;
             w->RunCommand("window.fullscreen");
@@ -471,6 +490,20 @@ void VeyraWindow::RunFullscreenTestStep(int step) {
         ++t.cycle;
         t.w->window_->Maximize();  // Next: "max".
         next(100, 1500);
+      });
+      return;
+    case 104:
+      measure(t.w, [next, &t, describe](Snapshot s) {
+        const Snapshot& n = t.normal;
+        const std::string d = describe(s) + " | before: " + describe(n);
+        // In the system's full screen the sidebar stayed (checked against
+        // |pre| in 102); leaving it restores the window as it was.
+        Check("os-on-off-restores", s.bounds == n.bounds && !s.fullscreen && s.sidebar && s.strip &&
+                                        s.container == n.container && s.tab_size == n.tab_size &&
+                                        s.inner_w == n.inner_w && s.inner_h == n.inner_h,
+              d);
+        ++t.cycle;
+        next(100, 300);  // Next: "esc".
       });
       return;
     case 120: {

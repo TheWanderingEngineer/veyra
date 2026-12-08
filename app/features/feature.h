@@ -126,17 +126,24 @@ struct RestoredTab {
   bool ghost = false;
   int ghost_minutes = 0;
   int64_t ghost_last_used_ms = 0;
+  bool muted = false;  // TAB-005: restored muted.
 };
 
 // Where a window is on screen (WIN-004): its normal (restored) bounds in
 // screen DIP and whether it is maximized or full screen. A minimized window
 // reports the state it will restore to. width/height 0: unknown.
+// SES-001: also the window's own look that a restart keeps: its sidebar
+// hidden (Ctrl/Cmd+Shift+E) and, for state 2, whether the system put it in
+// full screen (macOS green button: the sidebar stays) rather than Veyra's
+// own full screen (F11 / Ctrl+Cmd+F: sidebar and strip hidden).
 struct WindowPlacement {
   int x = 0;
   int y = 0;
   int width = 0;
   int height = 0;
   int state = 0;  // 0 normal, 1 maximized, 2 full screen.
+  bool sidebar_hidden = false;
+  bool system_fullscreen = false;
 
   bool valid() const { return width > 0 && height > 0; }
   bool operator==(const WindowPlacement&) const = default;
@@ -338,6 +345,17 @@ class FeatureHost {
   virtual bool ShowNotice(const Notice& notice) { return false; }
   // Removes the notice with |id| from every window of the profile.
   virtual void HideNotice(const std::string& id) {}
+  // REL-011: a native Save dialog over window |window_id| (0 or unknown: the
+  // profile's most recently active normal window). |default_path| is the
+  // suggested file (UTF-8, full path); |accept| lists extensions (".zip").
+  // |done| gets the chosen path, or "" when the user cancelled or there is
+  // no window. UI thread.
+  virtual void RunSaveDialog(int window_id, const std::string& title,
+                             const std::string& default_path,
+                             const std::vector<std::string>& accept,
+                             std::function<void(std::string)> done) {
+    done(std::string());
+  }
   // The id (TabInfo::window_id) of the profile's most recently active normal
   // window, 0 if it has none. For things one window should show, e.g. a tab
   // sent from another device (SYNC-012): the event names this window and
@@ -484,6 +502,12 @@ class Feature {
   // The whole app is about to quit (e.g. macOS Quit closes every window at
   // once): windows closing after this are part of the session, not "closed".
   virtual void OnQuitRequested() {}
+  // The OS is ending the session (Windows log off / shut down / restart,
+  // WM_ENDSESSION): the process is terminated right after this returns, with
+  // the windows still open and Shutdown() never called. Write what must
+  // survive now, synchronously (e.g. the session, SES-001), and mark the run
+  // as ended cleanly. UI thread; OnQuitRequested() came first.
+  virtual void OnSessionEnding() {}
   // A feature of this profile called FeatureHost::Cue (SFX-001). Must not
   // call Cue itself.
   virtual void OnCue(std::string_view cue, bool is_private) {}

@@ -44,6 +44,7 @@ window.cefQuery({
 | `cmd` | `args` | Effect | Validation the native side must do |
 |---|---|---|---|
 | `ui.ready` | `{}` | Page is mounted and subscribed. Push a full `state` snapshot now. | none |
+| `ui.focus` | `{"field"?: boolean}` | The sidebar was pressed or one of its fields got the focus: give it the OS keyboard focus (a tab's native window may hold it). `field: true`: a tab's name field opened (TAB-014); until `field: false` (or a sidebar reload, or typing into a page) the keys stay in the sidebar when a tab is activated, a lazy tab's browser is created or its first load ends (a double-click on another tab's title activates it first). `field: false` only clears that. | `field` boolean if present |
 | `nav.go` | `{"text": string, "search"?: boolean}` | Navigate the active tab. `text` is the **raw** address-field text. The native side decides URL vs. search (OMN-001, OMN-005, OMN-015), applies keywords first (`yt cats`, OMN-006, docs/bridge/search.md) and the URL policy (blocked schemes such as `javascript:`, `file:` rules). `search: true` (a picked search suggestion): always a default-engine search, even for URL-like text. | string, not blank, length cap (suggest 32 KiB; Chromium's URL limit is 2 MiB) |
 | `nav.back` | `{}` | Back in the active tab. | `canGoBack` |
 | `nav.forward` | `{}` | Forward in the active tab. | `canGoForward` |

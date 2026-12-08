@@ -380,7 +380,7 @@ TEST(SessionTabs, StoreMigratesFromSchemaVersion4) {
       &error))
       << error;
   ASSERT_TRUE(db->Migrate(all, &error)) << error;
-  EXPECT_EQ(db->SchemaVersion(), 7);  // 6: mirror ids (SYNC-018), 7: ghost tabs (TAB-017)
+  EXPECT_EQ(db->SchemaVersion(), 8);  // 6: mirror ids (SYNC-018), 7: ghost tabs (TAB-017), 8: muted + window flags
   SessionStore store(*db);
   const int64_t run = store.BeginRun(200, nullptr);
   auto loaded = store.LoadLatestSnapshot(run);
