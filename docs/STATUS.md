@@ -1044,6 +1044,8 @@
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
 | WRK-001 | P1 | Workspace tabs core + sidebar "new" menu | In Progress | Win, Mac | tests/unit/workspace_test.cc, internal_pages_test.cc, history_url_test.cc; ui/tests/workspace-menu.test.mjs, intent.test.mjs; tests/workspace/workspace_e2e.ps1 | app/features/workspace (workspace.db, workspace.* commands, 30-day recently deleted, daily purge, busy/alarm keep the tab awake: sleep outcome busy-page); hosts kanban/canvas/mindmap/dashboard/pomodoro (strict CSP, error page when the html is missing, 9 MiB queries, history with the page title, never synced); sidebar right-click menu (lazy chunk) with Customize (pref appearance.workspaceMenu, synced); 5 palette commands + intent phrases |
+| WRK-002 | P1 | Kanban board page | In Progress | Win, Mac | ui/tests/kanban.test.mjs; tests/workspace/kanban_e2e.ps1, kanban_e2e_mac.sh | ui/kanban.html + ui/src/pages/kanban/ (board.ts schema v1, schema.ts validation, ops.ts, interact.ts drag/keys: lazy chunks); per-card tones (lib/tones.ts); undo (lib/undo.ts); document session (lib/docSession.ts) |
+| WRK-004 | P1 | Mind map page | In Progress | Win, Mac | ui/tests/mindmap.test.mjs; tests/workspace/mindmap_e2e.ps1, mindmap_e2e_mac.sh | ui/mindmap.html + ui/src/pages/mindmap/ (map.ts schema v1, tree.ts validation and edits, layout.ts balanced tidy layout, keys.ts keys/drag/pan, export.ts PNG/SVG: lazy chunks) |
 | WRK-006 | P1 | Pomodoro page | In Progress | Win, Mac | — | ui/pomodoro.html + ui/src/pages/pomodoro/ |
 
 ## Withdrawn / Deferred

@@ -18,6 +18,7 @@
   let status = $state<'loading' | 'ready' | 'gone'>('loading');
   let goneId = $state('');
   let goneError = $state('');
+  let restorable = $state(false);
   let board = $state.raw<B.Board>({ v: B.VERSION, columns: [], cards: {}, labels: [], archive: [] });
   let title = $state('');
   let query = $state('');
@@ -77,12 +78,14 @@
         },
         onGone: () => {
           goneId = session?.id ?? '';
+          restorable = true;
           status = 'gone';
         },
       });
       if (!r.ok) {
         goneId = r.id;
         goneError = r.error ?? '';
+        restorable = !!r.restorable;
         status = 'gone';
         return;
       }
@@ -275,7 +278,7 @@
 <svelte:window onkeydown={onWindowKey} />
 
 {#if status === 'gone'}
-  {#await import('./Gone.svelte') then G}<G.default kind="kanban" id={goneId} noun="board" error={goneError} />{/await}
+  {#await import('./Gone.svelte') then G}<G.default kind="kanban" id={goneId} noun="board" error={goneError} {restorable} />{/await}
 {:else}
   <div class="page" class:loading={status === 'loading'}>
     <header class="top">

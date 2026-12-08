@@ -205,30 +205,3 @@ export function edgePath(p: Placed, c: Placed): string {
 
 /** Stroke width of a connector by the child's depth: thick main branches, thinner twigs. */
 export const edgeWidth = (depth: number) => (depth <= 1 ? 3 : depth === 2 ? 2 : 1.5);
-
-/** Arrow keys: the visible node in that direction (left/right follow the tree on each side, up/down the column). */
-export function neighbor(l: Layout, id: string, key: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight'): string | null {
-  const p = l.nodes.get(id);
-  if (!p) return null;
-  const dx = key === 'ArrowLeft' ? -1 : key === 'ArrowRight' ? 1 : 0;
-  if (dx) {
-    // Towards the root: the parent. Away from it: the child nearest in height.
-    if (p.dir !== 0 && dx === -p.dir) return p.parent;
-    const kids = [...l.nodes.values()].filter((c) => c.parent === id && (p.dir !== 0 || c.dir === dx));
-    kids.sort((a, b) => Math.abs(a.y - p.y) - Math.abs(b.y - p.y));
-    return kids[0]?.id ?? null;
-  }
-  const dy = key === 'ArrowUp' ? -1 : 1;
-  // Up / down: the nearest node above or below on the same side and depth, else any nearest above/below.
-  let best: Placed | null = null;
-  let score = Infinity;
-  for (const c of l.nodes.values()) {
-    if (c.id === id || Math.sign(c.y - p.y) !== dy || c.dir !== p.dir) continue;
-    const s = Math.abs(c.y - p.y) + Math.abs(c.x - p.x) * 2 + (c.depth === p.depth ? 0 : 400);
-    if (s < score) {
-      score = s;
-      best = c;
-    }
-  }
-  return best?.id ?? null;
-}

@@ -2,7 +2,7 @@
   // A topic's note (lazy chunk): a side sheet with one text field, saved as you type (one undo step per pause).
   import { onMount } from 'svelte';
   import * as M from './map';
-  import { P } from '../kanban/icons';
+  import { PX } from '../kanban/icons-more';
   import I from '../kanban/I.svelte';
 
   let { map, id, commit, onclose }: { map: M.MindMap; id: string; commit: (next: M.MindMap, key?: string) => void; onclose: () => void } = $props();
@@ -19,10 +19,11 @@
   }
 </script>
 
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions (keeps keys and drags inside the sheet) -->
 <aside class="note" aria-label="Note" onkeydown={key} onpointerdown={(e) => e.stopPropagation()}>
   <header>
     <p class="for" dir="auto">{node?.text || 'Topic'}</p>
-    <button type="button" class="x" aria-label="Close note" onclick={onclose}><I d={P.close} /></button>
+    <button type="button" class="x" aria-label="Close note" onclick={onclose}><I d={PX.close} /></button>
   </header>
   <textarea
     bind:this={area}

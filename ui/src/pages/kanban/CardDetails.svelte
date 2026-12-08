@@ -7,6 +7,7 @@
   import { TONES } from '../../lib/tones';
   import { autosize } from './fx';
   import { P } from './icons';
+  import { PX } from './icons-more';
   import I from './I.svelte';
   import Swatches from './Swatches.svelte';
 
@@ -69,7 +70,7 @@
   {#if card}
     <header class="head">
       <span class="where">{colName}</span>
-      <button type="button" class="x" aria-label="Close" onclick={() => dialog.close()}><I d={P.close} /></button>
+      <button type="button" class="x" aria-label="Close" onclick={() => dialog.close()}><I d={PX.close} /></button>
     </header>
     <textarea
       class="title display"
@@ -84,10 +85,10 @@
     ></textarea>
 
     <div class="grid">
-      <span class="k"><I d={P.drop} size={15} />Color</span>
+      <span class="k"><I d={PX.drop} size={15} />Color</span>
       <Swatches value={card.color} onpick={(t) => patch({ color: t })} label="Card color" />
 
-      <span class="k"><I d={P.tag} size={15} />Labels</span>
+      <span class="k"><I d={PX.tag} size={15} />Labels</span>
       <div class="labels">
         {#each board.labels as l (l.id)}
           <button type="button" class="label tone tone-{l.color}" aria-pressed={card.labels.includes(l.id)} onclick={() => toggleLabel(l.id)}>
@@ -116,7 +117,7 @@
       <span class="k"><I d={P.calendar} size={15} />Due</span>
       <div class="row">
         <input class="field date {B.dueState(card.due)}" type="date" aria-label="Due date" value={card.due} onchange={(e) => patch({ due: e.currentTarget.value })} />
-        {#if card.due}<button type="button" class="x" aria-label="Clear due date" onclick={() => patch({ due: '' })}><I d={P.close} size={14} /></button>{/if}
+        {#if card.due}<button type="button" class="x" aria-label="Clear due date" onclick={() => patch({ due: '' })}><I d={PX.close} size={14} /></button>{/if}
         {#if B.dueState(card.due) === 'overdue'}<span class="late">Overdue</span>{/if}
       </div>
 
@@ -159,7 +160,7 @@
               aria-label="Item"
               oninput={(e) => setChecks((l) => l.map((x) => (x.id === c.id ? { ...x, text: e.currentTarget.value } : x)), `chk:${c.id}`)}
             />
-            <button type="button" class="x" aria-label="Remove item" onclick={() => setChecks((l) => l.filter((x) => x.id !== c.id))}><I d={P.close} size={13} /></button>
+            <button type="button" class="x" aria-label="Remove item" onclick={() => setChecks((l) => l.filter((x) => x.id !== c.id))}><I d={PX.close} size={13} /></button>
           </li>
         {/each}
       </ul>

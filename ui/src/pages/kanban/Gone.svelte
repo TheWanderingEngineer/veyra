@@ -1,10 +1,20 @@
 <script lang="ts">
   // A workspace page whose document is missing (docs/bridge/workspace.md "Page rules"): never a blank page.
-  import type { Kind } from '../../lib/workspace';
-  import { replaceWithNew, restoreAndReload } from '../../lib/docSession';
+  import { workspace, type Kind } from '../../lib/workspace';
 
-  let { kind, id, noun, error = '' }: { kind: Kind; id: string; noun: string; error?: string } = $props();
+  let { kind, id, noun, error = '', restorable = false }: { kind: Kind; id: string; noun: string; error?: string; restorable?: boolean } = $props();
   let failed = $state('');
+
+  /** "New board": a fresh document in this tab. */
+  async function replaceWithNew() {
+    const m = await workspace.create(kind);
+    location.replace(`?id=${m.id}`);
+  }
+
+  async function restoreAndReload() {
+    await workspace.restore(id);
+    location.reload();
+  }
 
   async function run(fn: () => Promise<void>) {
     try {
@@ -17,11 +27,11 @@
 
 <div class="gone" role="alert">
   <svg width="40" height="40" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" /></svg>
-  <h1>{error ? `This ${noun} could not be opened` : id ? `This ${noun} was deleted` : `No ${noun} here`}</h1>
+  <h1>{error ? `This ${noun} could not be opened` : restorable ? `This ${noun} was deleted` : `No ${noun} here`}</h1>
   {#if error || failed}<p>{failed || error}</p>{/if}
   <div class="row">
-    {#if id && !error}<button type="button" class="button" onclick={() => run(() => restoreAndReload(id))}>Restore</button>{/if}
-    <button type="button" class="button primary" onclick={() => run(() => replaceWithNew(kind))}>New {noun}</button>
+    {#if restorable && !error}<button type="button" class="button" onclick={() => run(restoreAndReload)}>Restore</button>{/if}
+    <button type="button" class="button primary" onclick={() => run(replaceWithNew)}>New {noun}</button>
   </div>
 </div>
 

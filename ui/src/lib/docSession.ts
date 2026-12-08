@@ -4,7 +4,7 @@
 //
 // Conflicts (a save based on an old rev, 409): the edit made here wins: the page keeps what is on screen and saves it
 // again on top of the current rev (two tabs editing within the same 400 ms is the only way to get there).
-import { autosaver, docIdFromUrl, isMissing, workspace, type Doc, type Kind } from './workspace';
+import { autosaver, docIdFromUrl, isMissing, isRestorable, workspace, type Doc, type Kind } from './workspace';
 
 export interface DocSession<T> {
   readonly id: string;
@@ -16,7 +16,8 @@ export interface DocSession<T> {
   flush(): Promise<void>;
 }
 
-export type LoadResult<T> = { ok: true; session: DocSession<T> } | { ok: false; id: string; error?: string };
+/** Not opened: `restorable` when the document is in "recently deleted" (the page offers Restore). */
+export type LoadResult<T> = { ok: true; session: DocSession<T> } | { ok: false; id: string; restorable?: boolean; error?: string };
 
 export interface DocOptions<T> {
   kind: Kind;
@@ -27,7 +28,7 @@ export interface DocOptions<T> {
   toJson: (data: T) => Record<string, unknown>;
   /** Another tab changed the document: show this. */
   onRemote: (data: T, title: string) => void;
-  /** The document was deleted (in another tab or the sidebar). */
+  /** The document was deleted (in another tab or the sidebar); restoring it reloads the page. */
   onGone: () => void;
 }
 
@@ -40,6 +41,10 @@ export async function openDoc<T>(opts: DocOptions<T>): Promise<LoadResult<T>> {
   try {
     doc = await workspace.get(id);
   } catch (e) {
+    if (isRestorable(e)) {
+      reloadOnRestore(id);
+      return { ok: false, id, restorable: true };
+    }
     return isMissing(e) ? { ok: false, id } : { ok: false, id, error: e instanceof Error ? e.message : String(e) };
   }
   if (doc.kind !== opts.kind) return { ok: false, id, error: `This is a ${doc.kind} document.` };
@@ -72,19 +77,26 @@ export async function openDoc<T>(opts: DocOptions<T>): Promise<LoadResult<T>> {
         opts.onRemote(data, title);
       } while (again);
     } catch (err) {
-      if (isMissing(err)) opts.onGone();
+      if (isMissing(err) && !gone) {
+        gone = true;
+        opts.onGone();
+      }
     } finally {
       busy = false;
     }
   };
+  let gone = false;
   workspace.subscribe((e) => {
     if (e.event !== 'workspace.changed' || e.data.id !== id) return;
-    const rev = typeof e.data.rev === 'number' ? e.data.rev : 0;
-    // A delete or restore keeps the rev: look again whatever it says.
-    if (rev && rev <= saver.rev) {
-      void workspace.get(id).catch((err) => isMissing(err) && opts.onGone());
+    if (e.data.deleted === true) {
+      if (!gone) opts.onGone();
+      gone = true;
       return;
     }
+    // Restored (in another tab or the sidebar) while this page shows the deleted state.
+    if (gone) return location.reload();
+    const rev = typeof e.data.rev === 'number' ? e.data.rev : 0;
+    if (rev && rev <= saver.rev) return;
     void pull();
   });
   const session: DocSession<T> = {
@@ -118,14 +130,9 @@ export async function openDoc<T>(opts: DocOptions<T>): Promise<LoadResult<T>> {
   return { ok: true, session };
 }
 
-/** "New board" from the deleted state: a fresh document in this tab. */
-export async function replaceWithNew(kind: Kind): Promise<void> {
-  const m = await workspace.create(kind);
-  location.replace(`?id=${m.id}`);
-}
-
-/** "Restore" from the deleted state. */
-export async function restoreAndReload(id: string): Promise<void> {
-  await workspace.restore(id);
-  location.reload();
+/** A page opened on a deleted document reloads when it is restored elsewhere. */
+function reloadOnRestore(id: string): void {
+  workspace.subscribe((e) => {
+    if (e.event === 'workspace.changed' && e.data.id === id && e.data.deleted === false) location.reload();
+  });
 }

@@ -5,6 +5,7 @@
   import * as B from './board';
   import * as O from './ops';
   import { P } from './icons';
+  import { PX } from './icons-more';
   import I from './I.svelte';
   import Swatches from './Swatches.svelte';
 
@@ -80,11 +81,11 @@
       />
     </label>
     <hr />
-    <button type="button" role="menuitem" class="item" onclick={run(oncollapse)}><I d={P.left} size={15} />Collapse</button>
-    <button type="button" role="menuitem" class="item" disabled={index <= 0} onclick={() => onmove(-1)}><I d={P.left} size={15} />Move left</button>
-    <button type="button" role="menuitem" class="item" disabled={index >= board.columns.length - 1} onclick={() => onmove(1)}><I d={P.right} size={15} />Move right</button>
+    <button type="button" role="menuitem" class="item" onclick={run(oncollapse)}><I d={PX.left} size={15} />Collapse</button>
+    <button type="button" role="menuitem" class="item" disabled={index <= 0} onclick={() => onmove(-1)}><I d={PX.left} size={15} />Move left</button>
+    <button type="button" role="menuitem" class="item" disabled={index >= board.columns.length - 1} onclick={() => onmove(1)}><I d={PX.right} size={15} />Move right</button>
     <hr />
-    <button type="button" role="menuitem" class="item danger" onclick={run(ondelete)}><I d={P.trash} size={15} />Delete column</button>
+    <button type="button" role="menuitem" class="item danger" onclick={run(ondelete)}><I d={PX.trash} size={15} />Delete column</button>
   {/if}
 </div>
 

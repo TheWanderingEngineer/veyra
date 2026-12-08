@@ -1,4 +1,5 @@
-// Stroke icons of the workspace pages (24-unit grid, drawn by I.svelte with stroke="currentColor").
+// Stroke icons of the workspace pages (24-unit grid, drawn by I.svelte with stroke="currentColor"): the ones the
+// pages draw at once; the others are in ./icons-more.ts (lazy chunks only: the page budget).
 export const P = {
   plus: 'M12 5v14M5 12h14',
   undo: 'M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11',
@@ -11,16 +12,8 @@ export const P = {
   check: 'M5 5h14v14H5zM8.5 12l2.5 2.5 4.5-5',
   text: 'M5 7h14M5 12h14M5 17h9',
   flag: 'M6 20V4M6 5h11l-2 4 2 4H6',
-  close: 'M7.5 7.5l9 9M16.5 7.5l-9 9',
-  trash: 'M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12',
-  restore: 'M4 12a8 8 0 1 0 2.3-5.6L4 8.7M4 4v4.7h4.7',
-  left: 'M15 6l-6 6 6 6',
-  right: 'M9 6l6 6-6 6',
-  tag: 'M4 4h7l9 9-7 7-9-9zM8 8h.01',
   fit: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
   minus: 'M5 12h14',
   download: 'M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14',
   note: 'M6 4h9l4 4v12H6zM14 4v5h5M9 13h7M9 16.5h5',
-  fold: 'M8 10l4 4 4-4',
-  drop: 'M12 4c3 4 6 7 6 10a6 6 0 0 1-12 0c0-3 3-6 6-10z',
 } as const;

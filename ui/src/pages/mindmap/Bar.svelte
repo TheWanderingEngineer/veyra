@@ -2,6 +2,7 @@
   // The selection bar (lazy chunk): color of the selected topics, note, fold, add a child, delete.
   import * as M from './map';
   import { P } from '../kanban/icons';
+  import { PX } from '../kanban/icons-more';
   import I from '../kanban/I.svelte';
   import Swatches from '../kanban/Swatches.svelte';
 
@@ -35,17 +36,17 @@
 </script>
 
 {#if cur}
-  <div class="bar" role="toolbar" aria-label="Selected topic" onpointerdown={(e) => e.stopPropagation()}>
+  <div class="bar" role="toolbar" tabindex="-1" aria-label="Selected topic" onpointerdown={(e) => e.stopPropagation()}>
     <Swatches value={cur.color} onpick={paint} label="Topic color" none="Branch color" />
     <span class="sep"></span>
     <button type="button" class="tool" class:on={!!cur.note} aria-label="Note" title="Note (N)" onclick={onnote}><I d={P.note} /></button>
     {#if cur.kids.length}
       <button type="button" class="tool" aria-label={cur.fold ? 'Expand' : 'Collapse'} title={cur.fold ? 'Expand (Space)' : 'Collapse (Space)'} onclick={ontoggle}>
-        <span class="chev" class:folded={cur.fold}><I d={P.fold} /></span>
+        <span class="chev" class:folded={cur.fold}><I d={PX.fold} /></span>
       </button>
     {/if}
     <button type="button" class="tool" aria-label="Add a subtopic" title="Add a subtopic (Tab)" onclick={onadd}><I d={P.plus} /></button>
-    <button type="button" class="tool" aria-label="Delete" title="Delete" disabled={onlyRoot} onclick={ondelete}><I d={P.trash} /></button>
+    <button type="button" class="tool" aria-label="Delete" title="Delete" disabled={onlyRoot} onclick={ondelete}><I d={PX.trash} /></button>
   </div>
 {/if}
 

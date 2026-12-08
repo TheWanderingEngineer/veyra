@@ -11,7 +11,6 @@
   import { openDoc, type DocSession } from '../../lib/docSession';
   import { inTextField, undoKey, undoStack } from '../../lib/undo';
   import { isCustomTone, inkFor } from '../../lib/tones';
-  import { gesture } from '../kanban/gesture';
   import { P } from '../kanban/icons';
   import I from '../kanban/I.svelte';
   import type { Host } from './keys';
@@ -22,6 +21,7 @@
   let status = $state<'loading' | 'ready' | 'gone'>('loading');
   let goneId = $state('');
   let goneError = $state('');
+  let restorable = $state(false);
   let map = $state.raw<M.MindMap>({ v: M.VERSION, root: 'r', nodes: { r: { id: 'r', text: '', kids: [], fold: false, color: '', note: '', side: '' } } });
   let title = $state('');
   let session: DocSession<M.MindMap> | null = null;
@@ -75,10 +75,11 @@
     });
     void (async () => {
       await document.fonts.ready;
+      T = await import('./tree');
       const r = await openDoc<M.MindMap>({
         kind: 'mindmap',
         // A new map's central topic is the document's name.
-        parse: (raw, t) => M.parseMap(raw, t),
+        parse: (raw, t) => T.parseMap(raw, t),
         isNew: M.isEmptyData,
         toJson: M.toJson,
         onRemote: (data, t) => {
@@ -90,12 +91,14 @@
         },
         onGone: () => {
           goneId = session?.id ?? '';
+          restorable = true;
           status = 'gone';
         },
       });
       if (!r.ok) {
         goneId = r.id;
         goneError = r.error ?? '';
+        restorable = !!r.restorable;
         status = 'gone';
         return;
       }
@@ -110,6 +113,9 @@
     })();
     return () => ro.disconnect();
   });
+
+  /** Validation and the rarer edits (./tree.ts): loaded with the document. */
+  let T: typeof import('./tree');
 
   const syncUndo = () => {
     canUndo = history.canUndo;
@@ -171,41 +177,6 @@
     setView({ k, x: cx - size.w / 2 - wx * k, y: cy - size.h / 2 - wy * k }, animate);
   }
 
-  /** Pans just enough to show a node (after keyboard moves and new nodes). */
-  function reveal(id: string) {
-    const p = lay.nodes.get(id);
-    if (!p) return;
-    const m = 60;
-    const sx = size.w / 2 + view.x + p.x * view.k;
-    const sy = size.h / 2 + view.y + p.y * view.k;
-    const hw = (p.w * view.k) / 2 + m;
-    const hh = (p.h * view.k) / 2 + m;
-    let dx = 0;
-    let dy = 0;
-    if (sx - hw < 0) dx = hw - sx;
-    else if (sx + hw > size.w) dx = size.w - sx - hw;
-    if (sy - hh < 0) dy = hh - sy;
-    else if (sy + hh > size.h) dy = size.h - sy - hh;
-    if (dx || dy) setView({ ...view, x: view.x + dx, y: view.y + dy });
-  }
-
-  const toWorld = (clientX: number, clientY: number) => {
-    const r = stage!.getBoundingClientRect();
-    return { x: (clientX - r.left - size.w / 2 - view.x) / view.k, y: (clientY - r.top - size.h / 2 - view.y) / view.k };
-  };
-
-  function onWheel(e: WheelEvent) {
-    e.preventDefault();
-    const r = stage!.getBoundingClientRect();
-    // A pinch (ctrlKey) or a wheel zooms; a sideways trackpad swipe pans.
-    if (!e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
-      view = { ...view, x: view.x - e.deltaX, y: view.y - e.deltaY };
-      return;
-    }
-    const unit = e.deltaMode === 1 ? 33 : 1;
-    zoom(Math.exp(-e.deltaY * unit * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX - r.left, e.clientY - r.top);
-  }
-
   // ------------------------------------------------------------------ editing
 
   function select(id: string, add = false) {
@@ -219,7 +190,7 @@
     sel = [id];
     editing = id;
     await tick();
-    reveal(id);
+    kx?.reveal(host, id);
     const ta = stage?.querySelector<HTMLTextAreaElement>('textarea.edit');
     if (!ta) return;
     if (text !== undefined) {
@@ -282,22 +253,9 @@
     say(n.fold ? 'Expanded' : `Collapsed, ${hidden(id)} hidden`);
   }
 
-  function removeSel() {
-    const ids = sel.filter((id) => id !== map.root);
-    if (!ids.length) return;
-    const up = M.parents(map);
-    const first = ids[0]!;
-    const sibs = map.nodes[up.get(first)!]!.kids;
-    const i = sibs.indexOf(first);
-    commit(M.remove(map, ids));
-    const next = [sibs[i + 1], sibs[i - 1], up.get(first)].find((x) => x && map.nodes[x]) ?? map.root;
-    void tick().then(() => select(next));
-    say(ids.length > 1 ? `${ids.length} deleted` : 'Deleted');
-  }
-
   // ------------------------------------------------------------------ input (keys and node drags: ./keys.ts)
 
-  let kx: typeof import('./keys') | null = null;
+  let kx = $state.raw<typeof import('./keys') | null>(null);
   const loadKeys = () => import('./keys').then((m) => (kx = m));
   let space = false;
   let spaceUsed = false;
@@ -312,25 +270,26 @@
     get sel() {
       return sel;
     },
-    set drop(d) {
+    set drop(d: Host['drop']) {
       drop = d;
     },
     get stage() {
       return stage;
     },
-    get k() {
-      return view.k;
+    get view() {
+      return view;
     },
+    get size() {
+      return size;
+    },
+    panBy: (dx, dy) => (view = { ...view, x: view.x + dx, y: view.y + dy }),
     commit,
     select,
-    reveal,
     say,
-    toWorld,
     edit: startEdit,
     addChild,
     addSibling,
     toggle,
-    removeSel,
     zoom,
     fit,
     note: (id) => (noteFor = id),
@@ -354,29 +313,10 @@
     // The background (or anything with Space held): pan.
     e.preventDefault();
     if (editing) endEdit();
-    let last = { x: e.clientX, y: e.clientY };
-    let moved = false;
     spaceUsed = space;
-    gesture(
-      e,
-      {
-        start() {
-          moved = true;
-          stage?.classList.add('panning');
-        },
-        move(x, y) {
-          if (x === last.x && y === last.y) return;
-          view = { ...view, x: view.x + x - last.x, y: view.y + y - last.y };
-          last = { x, y };
-        },
-        end() {
-          stage?.classList.remove('panning');
-        },
-      },
-      3,
-    );
+    (kx ? Promise.resolve(kx) : loadKeys()).then((m) => m.pan(host, e));
     // A plain click on the background clears the selection.
-    addEventListener('pointerup', () => !moved && !node && (sel = []), { once: true });
+    addEventListener('pointerup', (u) => !node && Math.hypot(u.clientX - e.clientX, u.clientY - e.clientY) < 3 && (sel = []), { once: true });
   }
 
   function onKey(e: KeyboardEvent) {
@@ -421,7 +361,7 @@
 <svelte:window onkeydown={onKey} onkeyup={onKeyUp} />
 
 {#if status === 'gone'}
-  {#await import('../kanban/Gone.svelte') then G}<G.default kind="mindmap" id={goneId} noun="map" error={goneError} />{/await}
+  {#await import('../kanban/Gone.svelte') then G}<G.default kind="mindmap" id={goneId} noun="map" error={goneError} {restorable} />{/await}
 {:else}
   <div class="page" class:loading={status === 'loading'}>
     <header class="top">
@@ -448,7 +388,7 @@
     </header>
 
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="stage" use:ref onpointerdown={onPointerDown} onwheel={onWheel} ondblclick={onDblClick}>
+    <div class="stage" use:ref onpointerdown={onPointerDown} onwheel={(e) => (e.preventDefault(), kx?.wheel(host, e))} ondblclick={onDblClick}>
       <div
         class="world"
         class:easing
@@ -465,6 +405,7 @@
               {@const parent = lay.nodes.get(p.parent)!}
               <path
                 class="link {toneClass(t)}"
+                data-for={id}
                 style:--tone-fill={isCustomTone(t) ? t : null}
                 style:d="path('{edgePath(parent, p)}')"
                 style:--d0="path('{edgePath(parent, { ...p, x: parent.x + p.dir * (parent.w / 2 + 2), y: parent.y, w: 0 })}')"
@@ -535,7 +476,7 @@
 
     {#if sel.length && !editing && kx}
       {#await import('./Bar.svelte') then B}
-        <B.default {map} {sel} {commit} onnote={() => (noteFor = cur)} onadd={() => cur && addChild(cur)} ontoggle={() => cur && toggle(cur)} ondelete={removeSel} />
+        <B.default {map} {sel} {commit} onnote={() => (noteFor = cur)} onadd={() => cur && addChild(cur)} ontoggle={() => cur && toggle(cur)} ondelete={() => kx?.removeSel(host)} />
       {/await}
     {/if}
     {#if noteFor && map.nodes[noteFor]}

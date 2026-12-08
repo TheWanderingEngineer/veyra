@@ -3,7 +3,7 @@
   import { onMount } from 'svelte';
   import * as B from './board';
   import * as O from './ops';
-  import { P } from './icons';
+  import { PX } from './icons-more';
   import I from './I.svelte';
 
   let { board, edit, onclose }: { board: B.Board; edit: (fn: (b: B.Board) => B.Board) => void; onclose: () => void } = $props();
@@ -19,7 +19,7 @@
 <dialog bind:this={dialog} class="sheet" tabindex="-1" aria-labelledby="arch-h" onclose={onclose} onkeydown={(e) => e.stopPropagation()}>
   <header class="head">
     <h2 id="arch-h">Archive</h2>
-    <button type="button" class="x" aria-label="Close" onclick={() => dialog.close()}><I d={P.close} /></button>
+    <button type="button" class="x" aria-label="Close" onclick={() => dialog.close()}><I d={PX.close} /></button>
   </header>
   {#if board.archive.length}
     <ul class="list">
@@ -30,8 +30,8 @@
             <p class="t" dir="auto">{c.title}</p>
             {#if colName(c.col)}<p class="from" dir="auto">{colName(c.col)}</p>{/if}
           </div>
-          <button type="button" class="button small" onclick={() => edit((b) => O.restoreCard(b, id))}><I d={P.restore} size={14} />Restore</button>
-          <button type="button" class="x" aria-label="Delete for good" title="Delete for good" onclick={() => edit((b) => O.deleteCard(b, id))}><I d={P.trash} size={15} /></button>
+          <button type="button" class="button small" onclick={() => edit((b) => O.restoreCard(b, id))}><I d={PX.restore} size={14} />Restore</button>
+          <button type="button" class="x" aria-label="Delete for good" title="Delete for good" onclick={() => edit((b) => O.deleteCard(b, id))}><I d={PX.trash} size={15} /></button>
         </li>
       {/each}
     </ul>
