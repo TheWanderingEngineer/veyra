@@ -187,6 +187,7 @@ std::string_view SleepOutcomeName(SleepOutcome outcome) {
     case SleepOutcome::kUnsavedInput: return "unsaved-input";
     case SleepOutcome::kDevTools: return "devtools";
     case SleepOutcome::kProbeFailed: return "probe-failed";
+    case SleepOutcome::kBusyPage: return "busy-page";
   }
   return "unknown";
 }

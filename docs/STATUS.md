@@ -1039,6 +1039,13 @@
 | STH-010 | P1 | Ctrl/Cmd+Shift+S opens the Stash | In Progress | Win, Mac | — | Client: command stash.open (Mod+Shift+S, palette) sends stash.show to that window only. Not tested with real keys (no desktop input) |
 | STH-011 | P1 | Stash off in private windows | In Progress | Win, Mac | ui/tests/stash.test.mjs (private rule) | UI: no Stash button in private windows (<html data-private>); page and popover show the private state. UI built against the dev mock (ui/src/pages/vault/devMock.ts); needs the C++ bridge (helper B) for a real run |
 
+## 34. Workspace tabs
+
+| ID | Priority | Short title | Status | Platforms | Tests | Notes |
+|---|---|---|---|---|---|---|
+| WRK-001 | P1 | Workspace tabs core + sidebar "new" menu | In Progress | Win, Mac | tests/unit/workspace_test.cc, internal_pages_test.cc, history_url_test.cc; ui/tests/workspace-menu.test.mjs, intent.test.mjs; tests/workspace/workspace_e2e.ps1 | app/features/workspace (workspace.db, workspace.* commands, 30-day recently deleted, daily purge, busy/alarm keep the tab awake: sleep outcome busy-page); hosts kanban/canvas/mindmap/dashboard/pomodoro (strict CSP, error page when the html is missing, 9 MiB queries, history with the page title, never synced); sidebar right-click menu (lazy chunk) with Customize (pref appearance.workspaceMenu, synced); 5 palette commands + intent phrases |
+| WRK-006 | P1 | Pomodoro page | In Progress | Win, Mac | — | ui/pomodoro.html + ui/src/pages/pomodoro/ |
+
 ## Withdrawn / Deferred
 
 Struck IDs in requirements.md. IDs are never reused (requirements 0.2).

@@ -44,6 +44,7 @@
 31. [Licensing & Legal](#31-licensing--legal)
 32. [Glossary](#32-glossary)
 33. [Veyra Vault & Stash](#33-veyra-vault--stash)
+34. [Workspace tabs](#34-workspace-tabs)
 
 ---
 
@@ -1609,6 +1610,19 @@ stored end-to-end encrypted by the owner's `veyra-sync` server. v1 = P1 rows bel
 | **STH-009** | P1 | Limits: item ≤ 2 GB, ≤ 1000 items, ≤ 20 GB per account, with clear messages. |
 | **STH-010** | P1 | Ctrl/Cmd+Shift+S (command "Open Stash", also in the palette) opens the Stash popover. |
 | **STH-011** | P1 | Not available in private windows. |
+
+---
+
+## 34. Workspace tabs
+
+Added 2026-12-08 (owner request: "Right click the sidebar to show new tabs to open"). Bridge contract:
+`docs/bridge/workspace.md`. Each workspace tab is one local document (`veyra://<kind>/?id=<id>`, `workspace.db`)
+and behaves like any tab: pin, rename, move to another window, sleep, session restore, reopen closed, history.
+
+| ID | Pri | Requirement |
+|---|---|---|
+| **WRK-001** | P1 | Workspace tabs core and the sidebar's "new" menu: right-click on the tab list's empty space (or the New tab row, or the context-menu key there) shows "New browser tab" (Ctrl/Cmd+T), a Workspace section (Kanban Board, Canvas, Mind Map, Dashboard, Pomodoro) and a Utilities section (Vault, Stash), then "Customize menu" (hide/show, reorder; a synced pref). Each kind opens a new document in a new tab. Documents live in `workspace.db` per profile (health, backups), deleted ones are kept 30 days. The five are also commands (palette, intent search). Keyboard accessible, follows theme and palette, reduced motion, RTL. A page that is not in the build shows the error page. |
+| **WRK-006** | P1 | Pomodoro page: big timer with a progress ring; start/pause/skip/reset; focus, short and long breaks with set lengths and "long break every N"; auto-start options; a task label; today's sessions on a day strip with totals; generated chimes (start, break, end) with volume, or a local sound file (≤ 2 MB); optional ticking, off by default; rings on time when the tab is in the background; the tab title shows "12:34 · Focus" while running; color moods; state kept across reloads and restarts; keyboard (Space start/pause); the tab never sleeps while the timer runs. |
 
 ---
 
