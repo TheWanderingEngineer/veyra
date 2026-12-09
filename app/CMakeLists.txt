@@ -399,6 +399,14 @@ if(OS_MAC)
 
   COPY_MAC_RESOURCES("${VEYRA_MAC_RESOURCES}" "mac/" "${CEF_TARGET}" "${CMAKE_CURRENT_SOURCE_DIR}" "${CEF_APP}")
 
+  # The UI bundle is copied on every build, not only when the app relinks (a POST_BUILD step alone left a stale
+  # ui/ in Veyra.app after UI-only changes, 2026-12-09). The POST_BUILD copy below stays for the first build.
+  add_custom_target(veyra_mac_ui ALL
+    COMMAND ${CMAKE_COMMAND} -E rm -rf "${CEF_APP}/Contents/Resources/ui"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${VEYRA_UI_DIST}" "${CEF_APP}/Contents/Resources/ui"
+    COMMENT "Copying internal UI bundle (every build)"
+    VERBATIM)
+  add_dependencies(veyra_mac_ui ${CEF_TARGET})
   add_custom_command(TARGET ${CEF_TARGET} POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E rm -rf "${CEF_APP}/Contents/Resources/ui"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${VEYRA_UI_DIST}" "${CEF_APP}/Contents/Resources/ui"
