@@ -5,7 +5,10 @@
 // None of this takes the focus or activates a tab: new tabs are sleeping placeholders (MEM-006) that load when the
 // user selects them, so a change on another device never reloads or plays anything here in the background.
 //
-// Covers: SYNC-018 (mirrored tab groups, the window side)
+// The pinned tabs in sync (app/features/pinsync) use the same mirror IDs and two calls of their own: a pinned
+// placeholder, and a move among a window's pinned tabs.
+//
+// Covers: SYNC-018 (mirrored tab groups, the window side), SYNC-050 (pinned tabs in sync, the window side)
 
 #include <algorithm>
 
@@ -118,6 +121,36 @@ bool VeyraWindow::RetargetSleepingTab(int tab_id, const RestoredTab& tab) {
   t->restore_scroll = false;  // another page now
   ++t->favicon_seq;
   NotifyStripChanged();
+  return true;
+}
+
+int VeyraWindow::OpenPinnedMirrorTab(int index, const RestoredTab& tab) {
+  if (is_private_ || closing_) return 0;
+  int pinned = 0;
+  for (const tabs::TabEntry& e : strip_.tabs()) pinned += e.pinned ? 1 : 0;
+  NewTabOptions options;
+  options.activate = false;
+  options.batch = true;
+  options.lazy = true;
+  options.pinned = true;
+  options.index = std::clamp(index, 0, pinned);  // pinned tabs come first in the strip
+  options.title = tab.title;
+  options.custom_title = tab.custom_title;
+  options.favicon = tab.favicon;
+  options.mirror_id = tab.mirror_id;
+  const int id = InsertNewTab(tab.url, options);
+  if (id) NotifyStripChanged();
+  return id;
+}
+
+bool VeyraWindow::MovePinnedMirrorTab(int tab_id, int index) {
+  const tabs::TabEntry* e = strip_.Find(tab_id);
+  if (!e || !e->pinned) return false;
+  int pinned = 0;
+  for (const tabs::TabEntry& t : strip_.tabs()) pinned += t.pinned ? 1 : 0;
+  const int at = std::clamp(index, 0, pinned - 1);
+  if (strip_.IndexOf(tab_id) == at) return true;
+  MoveTab(tab_id, at, 0);
   return true;
 }
 

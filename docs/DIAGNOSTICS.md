@@ -59,10 +59,11 @@ Every feature keeps its own SQLite database in `<profile>/Veyra/` (ADR-0010); th
 ## 4. Logs (REL-007)
 
 - **File:** `<user data root>/veyra_debug.log` (Chromium's logging, `CefSettings.log_file`), shared by all
-  processes. Rotated at startup once it reaches 12 MB: `veyra_debug.1.log`, `veyra_debug.2.log` (2 kept), so the
-  finished logs take at most 36 MB and the running session has 14 MB left of the 50 MB budget
-  (`app/services/diagnostics/log_files.h`; a `static_assert` in `tests/unit/diagnostics_log_test.cc` keeps the
-  rotated total at or below 40 MB). A log that a running Veyra still writes to cannot be renamed and is left alone.
+  processes. Chromium's logging starts the file over at every start, so Veyra rotates it at every start (since
+  REL-011; before, only at 12 MB, and a crashed run's log was lost at the next start): `veyra_debug.1.log` is the
+  previous run's, `veyra_debug.2.log` the one before (2 kept; `app/services/diagnostics/log_files.h`). A run writes
+  a few KB to a few MB at the WARNING level. A log that a running Veyra still writes to cannot be renamed and is
+  left alone.
 - **Format:** Chromium's logging lines (`[pid:tid:date/time:LEVEL:file(line)] message`), one event per line; Veyra
   messages start with their area (`profiles:`, `reliability:`, `update:`, `shields:` ...). Not JSON.
 - **Level:** WARNING and above by default; `--log-severity=verbose|info|warning|error|fatal|disable` (a CEF
@@ -85,15 +86,24 @@ Every feature keeps its own SQLite database in `<profile>/Veyra/` (ADR-0010); th
   URLs, cookies and site data) and fails if any `veyra_debug*.log` of the run contains it. This covers Chromium's
   own messages for those pages too.
 - Gaps: Chromium's own messages are not filtered (none seen to contain URLs at WARNING in our test runs, but
-  that is not guaranteed); no "Export diagnostics" bundle yet (REL-007); a single session that writes more than
-  14 MB of warnings goes over the 50 MB budget until the next start.
+  that is not guaranteed); no "Export diagnostics" bundle yet (REL-007, the crash report is one for a crash); the logs
+  have no size cap: three runs that each write more than ~16 MB of warnings would go over the 50 MB budget.
 
 ## 5. Crash reports (SES-010)
 
 - **Crashpad, local only.** `resources/crash_reporter.cfg` next to `veyra.exe` (macOS: in the app bundle's
   `Resources`) turns Crashpad on; it has **no `ServerURL`**, `MaxUploadsPerDay=0`, and keeps at most 50 MB /
   30 days of reports. Reports of the browser, renderer and GPU processes go to `<user data root>\Crashpad\reports`
-  (Windows: `%LOCALAPPDATA%\Veyra\User Data\Crashpad`). The System section shows the count and opens the folder.
+  (Windows: `%LOCALAPPDATA%\Veyra\User Data\Crashpad`); on macOS CEF makes the user data root itself the Crashpad
+  database (`<root>/new`, `pending`, `completed`). The System section shows the count and opens the folder.
+- **Crash notice and report (REL-011):** at the next start after Veyra itself crashed, a notice "Veyra closed
+  unexpectedly" offers **Save report…** (once; GPU and page crashes are only listed). Settings > System > Crash
+  reports lists the last 20 dumps, each with Save report. The report is a zip written where the user picks in the
+  native Save dialog (Downloads by default): `report.txt` (Veyra and engine version, OS now and at crash time,
+  crash time, process type, exception code and address, crash keys with URLs cut, hardware acceleration, build type,
+  the module list with build ids for symbolizing), `log.txt` (the last 300 lines of the log of the run that crashed,
+  URLs and the home folder removed) and the minidump. Nothing is uploaded. Code: `app/features/reliability/`
+  (`core/minidump_info.*`, `core/crash_report.*`), bridge `docs/bridge/reliability.md`.
 - **Build option:** `VEYRA_CRASH_REPORTS` (CMake, default ON) installs the file; the development/test presets
   (`win-x64-dev`, debug) turn it OFF. Reason: on Windows Crashpad starts inside `chrome_elf.dll` when `veyra.exe`
   loads, before any Veyra code runs, so its folder cannot follow `--veyra-user-data-dir`; test runs would write
@@ -109,7 +119,7 @@ Every feature keeps its own SQLite database in `<profile>/Veyra/` (ADR-0010); th
   other secrets that were in memory at crash time. This does not meet ARC-022 ("never in crash dumps") as
   written; accepted for now because dumps stay local and the user decides what to share (docs/KNOWN_GAPS.md,
   "Secrets in crash dumps"). Options later: a smaller dump type, or dropping heap memory from renderer dumps.
-- `veyra://crashes` (SES-010) is not built; the System section lists count, newest time and size.
+- `veyra://crashes` (SES-010) is not built; the System section lists the crashes (REL-011).
 
 ## 6. Crashes, hangs and the GPU process
 

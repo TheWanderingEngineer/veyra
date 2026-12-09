@@ -5,12 +5,13 @@
 // Chromium's logging at WARNING and above, CefSettings.log_file) never
 // contains URLs, page titles or queries at the default level; code that
 // would log a URL logs RedactUrl(url) instead. --veyra-log-urls (tests,
-// debugging only) turns redaction off for this run. The file is rotated at
-// startup when it is large (RotateLogFile): veyra_debug.log ->
-// veyra_debug.1.log -> veyra_debug.2.log, so Veyra's logs never take more
-// than about kLogFilesKept + 1 times kLogRotateBytes (36 MB) plus one
-// session's growth, which leaves 14 MB of the 50 MB budget for the running
-// session. Documented in docs/DIAGNOSTICS.md.
+// debugging only) turns redaction off for this run. Chromium's logging
+// starts the file over at every start, so app/core/settings.cc rotates it at
+// every start (RotateLogFile with max_bytes 1): veyra_debug.log ->
+// veyra_debug.1.log -> veyra_debug.2.log, the logs of this run and the two
+// before it (a crash report needs the one of the run that crashed, REL-011).
+// A run's log grows by a few KB to MB at the WARNING level. Documented in
+// docs/DIAGNOSTICS.md.
 //
 // Covers: REL-007
 

@@ -88,8 +88,46 @@ export function parseStatus(v: unknown): SystemStatus {
   };
 }
 
+/** REL-011: one crash report (a Crashpad minidump), newest first. */
+export interface CrashItem {
+  id: string;
+  timeMs: number;
+  processLabel: string;
+  /** Veyra itself crashed (not a page or the GPU process). */
+  browser: boolean;
+  sizeBytes: number;
+  isNew: boolean;
+}
+const DUMP = /^[A-Za-z0-9_.-]{1,80}\.dmp$/;
+
+export function parseCrashes(v: unknown): CrashItem[] {
+  if (!isObj(v) || !Array.isArray(v.items)) return [];
+  return v.items
+    .flatMap((c): CrashItem[] =>
+      isObj(c) && typeof c.id === 'string' && DUMP.test(c.id) && !c.id.includes('..')
+        ? [
+            {
+              id: c.id,
+              timeMs: num(c.timeMs),
+              processLabel: str(c.processLabel, 64) || 'A Veyra process',
+              browser: c.browser === true,
+              sizeBytes: num(c.sizeBytes),
+              isNew: c.isNew === true,
+            },
+          ]
+        : [],
+    )
+    .slice(0, 20);
+}
+
 export const system = {
   status: async () => parseStatus(await api.call('reliability.status')),
+  crashes: async () => parseCrashes(await api.call('reliability.crashes')),
+  /** Native Save dialog (Downloads suggested); resolves {cancelled} when the user backed out. */
+  saveCrashReport: async (id: string): Promise<{ cancelled: boolean; path: string }> => {
+    const r = await api.call('reliability.saveCrashReport', { id });
+    return isObj(r) ? { cancelled: r.cancelled === true, path: str(r.path, 1024) } : { cancelled: true, path: '' };
+  },
   runNow: async () => parseStatus(await api.call('reliability.runNow')),
   restore: (db: string, backup: string) => api.call('reliability.restore', { db, backup }),
   cancelRestore: (db: string) => api.call('reliability.cancelRestore', { db }),

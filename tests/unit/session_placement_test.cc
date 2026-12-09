@@ -137,6 +137,64 @@ TEST(SessionPlacement, CorruptRowsAreIgnored) {
   EXPECT_FALSE(loaded->data.windows[0].placement.valid());
 }
 
+// SES-001 (0.2.10, schema v8): the hidden tab panel, the system full screen
+// (macOS green button) and muted tabs come back after a restart.
+TEST(SessionPlacement, StoreRoundTripsWindowFlagsAndMutedTabs) {
+  auto db = OpenMigrated();
+  SessionStore store(*db);
+  const int64_t run = store.BeginRun(100, nullptr);
+  SessionData data;
+  SavedWindow w;
+  w.tabs.push_back({"https://a.test/", "A"});
+  w.tabs.push_back({"https://b.test/", "B"});
+  w.tabs[1].muted = true;
+  w.placement = {0, 0, 1440, 900, 2, /*sidebar_hidden=*/true, /*system_fullscreen=*/true};
+  data.windows.push_back(w);
+  SavedWindow hidden_only;  // No bounds known, but the panel was hidden.
+  hidden_only.tabs.push_back({"https://c.test/", "C"});
+  hidden_only.placement.sidebar_hidden = true;
+  data.windows.push_back(hidden_only);
+  veyra::session::ClosedItem closed;
+  closed.kind = ClosedKind::kWindow;
+  closed.closed_at_ms = 90;
+  closed.window.tabs.push_back({"https://d.test/", "D"});
+  closed.window.tabs[0].muted = true;
+  closed.window.placement = {5, 6, 700, 500, 0, true, false};
+  veyra::session::ClosedItem closed_tab;
+  closed_tab.kind = ClosedKind::kTab;
+  closed_tab.closed_at_ms = 95;
+  closed_tab.window.tabs.push_back({"https://e.test/", "E"});
+  closed_tab.window.tabs[0].muted = true;
+  ASSERT_TRUE(store.Save(run, data, {closed_tab, closed}, 150));
+
+  const int64_t next = store.BeginRun(200, nullptr);
+  auto loaded = store.LoadLatestSnapshot(next);
+  ASSERT_TRUE(loaded);
+  ASSERT_EQ(loaded->data.windows.size(), 2u);
+  EXPECT_EQ(loaded->data.windows[0].placement, w.placement);
+  EXPECT_FALSE(loaded->data.windows[0].tabs[0].muted);
+  EXPECT_TRUE(loaded->data.windows[0].tabs[1].muted);
+  EXPECT_FALSE(loaded->data.windows[1].placement.valid());
+  EXPECT_TRUE(loaded->data.windows[1].placement.sidebar_hidden);
+  const auto items = store.LoadClosed();
+  ASSERT_EQ(items.size(), 2u);
+  for (const auto& item : items) {
+    EXPECT_TRUE(item.window.tabs[0].muted) << item.window.tabs[0].url;
+    if (item.kind == ClosedKind::kWindow) {
+      EXPECT_EQ(item.window.placement, (SavedPlacement{5, 6, 700, 500, 0, true, false}));
+    }
+  }
+}
+
+TEST(SessionPlacement, SystemFullScreenNeedsAFullScreenWindow) {
+  SessionModel model;
+  model.TabCreated(Tab(1, 10, "https://a.test/"));
+  model.PlacementChanged(1, {0, 0, 800, 600, 1, false, true});  // Maximized: not full screen.
+  EXPECT_FALSE(model.Snapshot().windows[0].placement.system_fullscreen);
+  model.PlacementChanged(1, {0, 0, 800, 600, 2, false, true});
+  EXPECT_TRUE(model.Snapshot().windows[0].placement.system_fullscreen);
+}
+
 TEST(SessionPlacement, MigrationFromV2KeepsSessionsWithoutPlacement) {
   std::string error;
   auto db = Database::Open(":memory:", &error);

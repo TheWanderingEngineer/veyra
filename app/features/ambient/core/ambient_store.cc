@@ -65,6 +65,18 @@ const std::vector<db::Migration>& Migrations() {
        "  created_at INTEGER NOT NULL,"
        "  updated_at INTEGER NOT NULL"
        ");"},
+      // Sync of mixes, sources and the default mix (AMB-011, app/features/sync/collections/core/ambient_sync.h):
+      // the merged record of every item of the account, the local row it is bound to and what that row looked
+      // like when both last agreed (a difference is a local change). In the same file, so a lost ambient.db
+      // never looks like "everything was deleted here".
+      {3,
+       "CREATE TABLE sync_items ("
+       "  item_id TEXT PRIMARY KEY,"
+       "  record TEXT NOT NULL,"
+       "  local_id INTEGER NOT NULL DEFAULT 0,"
+       "  base TEXT NOT NULL DEFAULT ''"
+       ");"
+       "CREATE TABLE sync_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);"},
   };
   return migrations;
 }
@@ -336,6 +348,79 @@ StoreError DeleteMix(db::Database& db, int64_t id) {
   auto stmt = db.Prepare("DELETE FROM mixes WHERE id = ?;");
   if (!stmt || !stmt->Bind(1, id).Run()) return StoreError::kStorage;
   return db.Changes() > 0 ? StoreError::kNone : StoreError::kNotFound;
+}
+
+// ---------------------------------------------------------------------------
+// Rows as sync sees them (AMB-011).
+
+std::vector<SyncMixRow> ListMixRows(db::Database& db) {
+  std::vector<SyncMixRow> out;
+  auto stmt = db.Prepare("SELECT id, name, spec, created_at FROM mixes ORDER BY id;");
+  if (!stmt) return out;
+  while (stmt->Step()) {
+    std::optional<Mix> mix = ParseMix(stmt->ColumnText(2));
+    if (!mix || mix->empty()) continue;
+    out.push_back({stmt->ColumnInt64(0), stmt->ColumnText(1), std::move(*mix), stmt->ColumnInt64(3)});
+  }
+  return out;
+}
+
+std::vector<SyncSourceRow> ListSourceRows(db::Database& db) {
+  std::vector<SyncSourceRow> out;
+  auto stmt = db.Prepare(std::string("SELECT ") + kYtColumns + ", created_at FROM yt_sources ORDER BY id;");
+  if (!stmt) return out;
+  while (stmt->Step()) {
+    if (std::optional<YtSource> s = ReadYtSource(*stmt)) out.push_back({std::move(*s), stmt->ColumnInt64(7)});
+  }
+  return out;
+}
+
+int64_t InsertMixRow(db::Database& db, const std::string& name, const Mix& mix, int64_t created_ms) {
+  const int64_t now = NowMs();
+  auto stmt = db.Prepare("INSERT INTO mixes (name, spec, created_at, updated_at) VALUES (?, ?, ?, ?);");
+  if (!stmt || !stmt->Bind(1, name).Bind(2, SerializeMix(mix)).Bind(3, created_ms ? created_ms : now).Bind(4, now).Run()) {
+    return 0;
+  }
+  return db.LastInsertRowId();
+}
+
+bool UpdateMixRow(db::Database& db, int64_t id, const std::string& name, const Mix& mix) {
+  auto stmt = db.Prepare("UPDATE mixes SET name = ?, spec = ?, updated_at = ? WHERE id = ?;");
+  return stmt && stmt->Bind(1, name).Bind(2, SerializeMix(mix)).Bind(3, NowMs()).Bind(4, id).Run();
+}
+
+int64_t InsertSourceRow(db::Database& db, const YtSource& s, int64_t created_ms) {
+  const int64_t now = NowMs();
+  auto stmt = db.Prepare(
+      "INSERT INTO yt_sources (video_id, name, title, duration, options, thumb, created_at, updated_at) "
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?);");
+  if (!stmt || !stmt->Bind(1, s.video_id)
+                    .Bind(2, s.name)
+                    .Bind(3, s.title)
+                    .Bind(4, s.duration_s)
+                    .Bind(5, SerializeYtOptions(s.options))
+                    .Bind(6, s.thumb)
+                    .Bind(7, created_ms ? created_ms : now)
+                    .Bind(8, now)
+                    .Run()) {
+    return 0;
+  }
+  return db.LastInsertRowId();
+}
+
+bool UpdateSourceRow(db::Database& db, const YtSource& s) {
+  auto stmt = db.Prepare(
+      "UPDATE yt_sources SET video_id = ?, name = ?, title = ?, duration = ?, options = ?, thumb = ?, "
+      "updated_at = ? WHERE id = ?;");
+  return stmt && stmt->Bind(1, s.video_id)
+                     .Bind(2, s.name)
+                     .Bind(3, s.title)
+                     .Bind(4, s.duration_s)
+                     .Bind(5, SerializeYtOptions(s.options))
+                     .Bind(6, s.thumb)
+                     .Bind(7, NowMs())
+                     .Bind(8, s.id)
+                     .Run();
 }
 
 }  // namespace veyra::ambient

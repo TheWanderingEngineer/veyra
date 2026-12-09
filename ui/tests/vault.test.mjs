@@ -356,7 +356,7 @@ test('the dev mock answers in shapes the validators accept (vault.home, list, se
 
 test('vite.config.ts: the vault page has its own build, its CSP adds veyra://vault-file, budgets unchanged', async () => {
   const config = readFileSync(new URL('../vite.config.ts', import.meta.url), 'utf8');
-  assert.match(config, /OWN_BUILD: Record<string, string> = \{ sidebar: 'index', vault: 'vault' \}/);
+  assert.match(config, /OWN_BUILD: Record<string, string> = \{ sidebar: 'index', vault: 'vault'(, [a-z]+: '[a-z]+')* \}/);
   assert.match(config, /page === 'index'\s*\?\s*\{ js: 96 \* 1024, css: 22 \* 1024 \}/);
   assert.match(config, /const BUDGET = \{ js: 70 \* 1024, css: 25 \* 1024 \}/);
   // cspFor, evaluated from the source (vite.config.ts imports vite itself).

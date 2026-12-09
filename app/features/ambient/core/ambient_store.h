@@ -73,4 +73,30 @@ YtSourceResult UpdateYtSource(db::Database& db, int64_t id, const std::string* n
 // nothing else is deleted with it).
 StoreError DeleteYtSource(db::Database& db, int64_t id);
 
+// ---------------------------------------------------------------------------
+// Rows as the sync of mixes sees them (AMB-011, app/features/sync/collections/
+// core/ambient_sync.h; table sync_items of migration 3 is its own). The
+// writers below take the values as they are (the caller cleaned them and
+// keeps names unique and the limits): no "same name replaces" rule.
+
+struct SyncMixRow {
+  int64_t id = 0;
+  std::string name;
+  Mix mix;
+  int64_t created_ms = 0;
+};
+struct SyncSourceRow {
+  YtSource source;
+  int64_t created_ms = 0;
+};
+// By id; rows that do not parse are left out (like ListMixes / ListYtSources).
+std::vector<SyncMixRow> ListMixRows(db::Database& db);
+std::vector<SyncSourceRow> ListSourceRows(db::Database& db);
+// The new row's id, 0 on error. |created_ms| 0: now.
+int64_t InsertMixRow(db::Database& db, const std::string& name, const Mix& mix, int64_t created_ms);
+bool UpdateMixRow(db::Database& db, int64_t id, const std::string& name, const Mix& mix);
+int64_t InsertSourceRow(db::Database& db, const YtSource& source, int64_t created_ms);
+// By source.id.
+bool UpdateSourceRow(db::Database& db, const YtSource& source);
+
 }  // namespace veyra::ambient

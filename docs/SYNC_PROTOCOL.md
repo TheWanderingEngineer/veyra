@@ -679,7 +679,7 @@ All payloads are `PlainRecord` (`records.proto`) with `schema` (per-collection s
 
 Wire names (4): `profiles` and `send_tab` are account-wide; every other type below is per profile and is
 sent as `<type>_<sync id>` (`bookmarks_k7q29xmd`, `history_k7q29xmd`, `history_deletes_k7q29xmd`,
-`tabs_k7q29xmd`, `settings_k7q29xmd`, `passwords_k7q29xmd`, `sharedgroups_k7q29xmd`, `readinglist_k7q29xmd`, `clipboard_k7q29xmd`). Keys and record IDs are derived from the full
+`tabs_k7q29xmd`, `settings_k7q29xmd`, `passwords_k7q29xmd`, `sharedgroups_k7q29xmd`, `readinglist_k7q29xmd`, `clipboard_k7q29xmd`, `pinnedtabs_k7q29xmd`, `ambient_k7q29xmd`). Keys and record IDs are derived from the full
 wire name (3.1, 3.3); the passwords collections use the vault key.
 
 | Collection | Natural ID (input of 3.3) | Body | Merge rule |
@@ -695,8 +695,10 @@ wire name (3.1, 3.3); the passwords collections use the vault key.
 | `sharedgroups` (SYNC-018) | `g` + group ID, or `t` + tab ID (IDs: 16 random bytes as 32 lowercase hex) | `SharedGroupItem` (`PlainRecord.shared_group = 18`): a group (`group_id`, `title`, `color`, `created_ms`) or a tab (`tab_id`, `url`, `title`, `favicon`, `placement` = group ID + fractional position, `created_ms`); tombstones: the ID and `keep_open = 9` | per-field LWW by HLC, `placement` one LWW unit, deletes final; see 13.1 "Mirrored tab groups" |
 | `readinglist` (client 0.2.8) | `item_id` = 32 lowercase hex: the first 16 bytes of SHA-256(`"readinglist:"` + normalized URL) | `ReadingListItem` (`PlainRecord.reading_list = 19`): `url` (`LwwString`; its stamp is the (re)add), `info` (title, site, excerpt, lead image, minutes, lang, dir), `state` (read), `progress` (permille 0..1000), each with its own `hlc` + `device_id`; `deleted_hlc` / `deleted_device` | per-unit LWW by (HLC, device); the delete stamp keeps the larger; units older than it are dropped and the item exists while `url` is left (an add after a delete revives it). Offline copies are never synced (13.1) |
 | `clipboard` (client 0.2.9, SYNC-019) | head: `clip:` + the writer's device ID; chunk n: `clip:<device id>:<n>` | `ClipboardItem` (`PlainRecord.clipboard = 20`): the head (`part` 0) carries `item_id` (random per copy), `kind` (1 text, 2 link, 3 image), `size`, `digest` (SHA-256), `created_ms`, `device_name`, `platform`, images `mime`/`width`/`height`, and either the data inline (`parts` 0) or the number of chunk records (`part` 1..n, 160 KiB each, same `item_id`) | one live item per device, overwritten by each copy; all records written with `ttl_seconds = 3600`; LWW by (HLC, device); receivers use only the newest item (13.1) |
+| `pinnedtabs` (client 0.2.10, SYNC-050) | as `sharedgroups`: `t` + tab ID; one group record `g` + `70696e6e656400000000000000000001` (fixed for every account) | `SharedGroupItem` (`PlainRecord.shared_group = 18`, the same body as `sharedgroups`): the fixed group and one tab record per synced pinned tab (`placement` = that group + position) | the `sharedgroups` merge; the pinned-tab rules of 13.1 "Pinned tabs" |
+| `ambient` (client 0.2.10, AMB-011) | `item_id` = 16 random bytes as 32 lowercase hex (mixes and YouTube sources); `default` for the default mix | `AmbientItem` (`PlainRecord.ambient = 21`): `kind` (1 saved mix, 2 YouTube source, 3 default mix), `name`, mix `spec` (YouTube layers named `yt:<source item_id>`), source `video_id`, `title`, `duration_ms`, `options`, `thumb`, `created_ms`; default `value` (a preset id or `mix:<item_id>`); tombstones keep `item_id` and `kind` | whole-item LWW by (HLC, device); a delete wins over older writes, a later write revives (13.1 "Ambient mixes") |
 
-P1 types (search engines, Shields exceptions, themes, tab groups, ambient mixes) follow the
+P1 types (search engines, Shields exceptions, themes, tab groups) follow the
 same pattern (per-entry LWW records); they get their own collection names and body messages when built.
 
 ### 13.1 Merge details decided by the client (round 11, `app/features/sync/collections`)
@@ -808,6 +810,32 @@ associative and idempotent, checked by `tests/unit/sync_plain_record_test.cc` an
   made in private windows, copies from other apps unless the profile turned that on. The engine sends a dirty
   `clipboard_*` collection right after `profiles` (latency: the 300 ms upload debounce plus one round trip,
   then the server's change notification to the other devices).
+- **Pinned tabs** (`pinnedtabs`, SYNC-050, `app/features/sync/collections/core/pinned_tabs_sync.h`). The pinned tabs
+  of a profile's normal windows as one mirrored group (the `sharedgroups` records, merge and view rules above) with
+  these differences (`MirrorModelOptions::pinned`): one group with the fixed ID `70696e6e656400000000000000000001`
+  that is never deleted (its last tab closing deletes only the tab); a tab **unpinned** by the user gets a `keep_open`
+  tombstone (receivers unpin it and keep it open), a tab **closed** by the user a plain one (receivers close it; the
+  tab the user is on is only unpinned); **duplicates** have no time limit: a tab whose URL (without fragment) was never
+  changed since creation and equals the URL of an earlier kept tab written by another device is hidden and bound to
+  that tab, so the first sync of a device whose pinned tabs show the same pages adds none (one device's own two tabs
+  with the same page stay two). While the type is off or the device is signed out nothing is written and local
+  pinned tabs that are not in the view are not closed or unpinned. Only `http(s)` pages sync; `veyra://` pages
+  (including the workspace pages `veyra://kanban|canvas|mindmap|dashboard|pomodoro/?id=…`, whose IDs are local) and
+  `file://` stay local pinned tabs. The local tab's ID in the session is `p` + the tab ID (so session restore never
+  duplicates). The engine sends a dirty `pinnedtabs_*` or `ambient_*` collection right after `clipboard`.
+- **Ambient mixes** (`ambient`, AMB-011, `app/features/sync/collections/core/ambient_sync.h`). Every record is one
+  LWW unit ordered by (`hlc`, writer device ID), then by encoding: an edit replaces the whole item; a tombstone wins
+  over every older write; a later write brings the item back. Validation (otherwise ignored, never uploaded back):
+  `item_id` 32 lowercase hex for kinds 1 and 2, `default` for kind 3; names clean UTF-8 up to 60 bytes; a mix `spec`
+  that parses (`master=0.80;rain=0.60;yt:<item_id>=0.50;yt:<item_id>:m=1`); an 11-character `video_id`; `thumb` empty
+  or a `data:image/` URL up to 48 KiB. A device's own rows are matched to items through a local table (item ↔ row ↔
+  last agreed content). **First sync:** a local mix or source with the same content as a downloaded item that no row
+  holds yet takes that item (no duplicate); two items with the same content (saved on two devices before either
+  synced) become one: the smaller `item_id` is kept and the device holding the other deletes it. Two different mixes
+  with the same name are both kept, the arriving one renamed `<name> (2)` on every device. A mix waits until every
+  source it names is present; items beyond 50 mixes / 50 sources wait. The default mix is written only when a user
+  picks one (a device still on the built-in default that never synced it does not overwrite the account's choice).
+  Not synced: what is playing, the current unsaved mix and its volumes, the last mix, playback positions.
 - **Send tab.** Only `http(s)` URLs up to 2048 bytes; titles cut to 256 bytes. Only the device named in
   `target_device_id` shows a message (the sender's own and other devices' messages are ignored). Opening or dismissing
   it writes a tombstone (`deleted`, `send_tab` with only `message_id`; no URL, title or devices) with `ttl_seconds` =

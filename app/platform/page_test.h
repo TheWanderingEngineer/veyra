@@ -97,6 +97,8 @@ void EndOtherKeyWindowForTest(CefWindowHandle window);
 // A left click (press and release) at |client_px| (client pixels of
 // |window|, top-left origin).
 void PostClickToOwnWindow(CefWindowHandle window, const CefPoint& client_px);
+// Two clicks at |client_px| as a double-click (click counts 1 and 2).
+void PostDoubleClickToOwnWindow(CefWindowHandle window, const CefPoint& client_px);
 // Key presses for |text| (letters, digits, space, . / : - and '\n' for
 // Return, '\x1b' for Esc), each with |modifiers| (EVENTFLAG_COMMAND_DOWN etc.).
 void PostKeysToOwnWindow(CefWindowHandle window, const std::string& text, uint32_t modifiers);

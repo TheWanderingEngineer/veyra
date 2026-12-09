@@ -38,9 +38,10 @@ Types:
   - `id` is valid for the current run only (entries kept from the previous run get new ids at startup).
   - New tab pages are never listed; a window is listed only if it had at least one other page.
 - `StartupMode = "newtab" | "restore" | "pages"`
-  - `newtab` (default, STR-001): one window with the new tab page, which offers "Restore previous session".
-  - `restore`: reopen the previous run's windows automatically (also after a crash, SES-003). If the previous
-    run left nothing worth restoring, behaves like `newtab`.
+  - `restore` (the default after 0.2.9, SES-001; 0.2.9 and earlier defaulted to `newtab`): reopen the previous run's windows automatically (also after a
+    crash, SES-003). If the previous run left nothing worth restoring, behaves like `newtab`. A profile that never
+    chose a mode (no `startup_mode` key) gets `restore`; a stored choice is kept.
+  - `newtab` (STR-001): one window with the new tab page, which offers "Restore previous session".
   - `pages`: open `pages` in one window. With an empty list, behaves like `newtab`.
 - Startup page URL: `http://` or `https://` URL, or an internal tab page (`veyra://newtab/`, `veyra://history/`,
   ...), 1..2048 characters, no spaces or control characters. The sidebar URL `veyra://ui/` is rejected.
@@ -71,6 +72,15 @@ Behavior:
   (GRP-001; a color the build does not know is restored as the default). The window code reports
   order, pinned state, groups and favicons through `Feature::OnTabStripChanged`; a tab moved to another window keeps
   its entry (it is not closed and reopened).
+- Since schema v8: per tab whether it was muted (restored muted), per window whether its tab panel (sidebar) was
+  hidden and whether it was in the system full screen (the macOS green button / Ctrl+Cmd+F) rather than only
+  Veyra's own (F11). A page's full screen (a video) is never saved as the window's.
+- When it is saved: 1 s after a change, at least every 5 s while changes keep coming (so a crash loses a few seconds
+  at most), and synchronously on every way out: the last window closed, Quit (Cmd+Q / the menu), an update restart,
+  and the end of the OS session (Windows WM_ENDSESSION on a hidden `VeyraSessionEndWatcher` window, macOS
+  `NSWorkspaceWillPowerOffNotification`; `Feature::OnSessionEnding`), which also marks the run as a clean exit.
+- Not restored: a tab's back/forward history (CEF has no API to set a browser's navigation entries; a restored tab
+  starts with one entry, KNOWN_GAPS).
 - Restored windows (`restore` mode, `restoreLast`, reopened closed windows) create only the active tab's browser;
   the other tabs are placeholders (saved title and favicon, `state.tabs[].sleeping`) that load when first activated
   (MEM-006).

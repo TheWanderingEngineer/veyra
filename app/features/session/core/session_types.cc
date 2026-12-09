@@ -191,9 +191,14 @@ SavedPlacement SanitizePlacement(const SavedPlacement& p) {
   if (p.width <= 0 || p.height <= 0 || p.width > kMaxPlacementExtent ||
       p.height > kMaxPlacementExtent || !in_range(p.x) || !in_range(p.y) ||
       p.state < 0 || p.state > 2) {
-    return SavedPlacement{};
+    SavedPlacement unknown;
+    unknown.sidebar_hidden = p.sidebar_hidden;  // Not about the bounds: kept.
+    return unknown;
   }
-  return p;
+  SavedPlacement out = p;
+  // Only a full screen window can be in the system's full screen.
+  if (out.state != 2) out.system_fullscreen = false;
+  return out;
 }
 
 }  // namespace veyra::session

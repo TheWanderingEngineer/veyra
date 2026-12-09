@@ -29,6 +29,24 @@
 	</dict>
 	<key>LSMinimumSystemVersion</key>
 	<string>13.0</string>
+	<!-- Privacy usage texts. macOS ends any app that touches one of these without its text (the Google sign-in
+	     passkey offer starts Bluetooth for "use your phone": the 0.2.9 crash). Same set as Chrome. -->
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Once Veyra has access to Bluetooth, websites can ask you for access, for example to use your phone as a passkey.</string>
+	<key>NSBluetoothPeripheralUsageDescription</key>
+	<string>Once Veyra has access to Bluetooth, websites can ask you for access, for example to use your phone as a passkey.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Once Veyra has access to the camera, websites can ask you for access.</string>
+	<key>NSCameraUseContinuityCameraDeviceType</key>
+	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Once Veyra has access to the microphone, websites can ask you for access.</string>
+	<key>NSLocationUsageDescription</key>
+	<string>Once Veyra has access to your location, websites can ask you for access.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Once Veyra has access to your location, websites can ask you for access.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Once Veyra has access to system audio, websites can ask you to share it with a screen recording.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSSupportsAutomaticGraphicsSwitching</key>
