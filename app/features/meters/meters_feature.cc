@@ -89,7 +89,8 @@ class MetersFeature : public Feature {
   }
 
   bool AllowCommandFromPage(std::string_view page_host, std::string_view cmd) const override {
-    return cmd == "meters.sample" && (page_host == "settings" || page_host == "newtab");
+    // Settings > Memory, the new tab widget and the Dashboard's widget (WRK-005).
+    return cmd == "meters.sample" && (page_host == "settings" || page_host == "newtab" || page_host == "dashboard");
   }
 
   void HandleCommand(const BridgeRequest& request, BridgeCallback callback) override {
