@@ -98,4 +98,4 @@ is the current rev; the page reloads the document and re-applies or asks), 403 c
   `data:image` icons, so files in `ui/public/` would not reach the tab). The same icons draw the sidebar menu
   (`ui/src/lib/workspaceIcons.ts`).
 - Strict CSP like every page (`connect-src 'none'`): anything from the web goes through the browser (Dashboard:
-  `dashboard.*` commands in its own section below, added by the dashboard work).
+  `dashboard.fetch`, `dashboard.open` and `dashboard.notify`: [dashboard.md](dashboard.md)).

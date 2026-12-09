@@ -27,3 +27,9 @@ pgl.yoyo.org
 # an idle profile and never at startup, so an idle capture that sees
 # www.youtube-nocookie.com, *.googlevideo.com, i.ytimg.com or the player's other
 # hosts (docs/NETWORK_ENDPOINTS.md, R17) must fail.
+
+# R19 (Implemented 2026-12-09): Dashboard widgets (WRK-005). Deliberately NOT listed:
+# contacted only while a dashboard the user made shows a widget that needs it (the
+# addresses the user typed, api.open-meteo.com, geocoding-api.open-meteo.com,
+# api.frankfurter.dev, api.coinbase.com), never by an idle fresh profile, so an idle
+# capture that sees any of them must fail.

@@ -1,0 +1,3 @@
+! Extra Shields rule for tests/workspace/dashboard_e2e (--veyra-test-shields-rules): the dashboard's requests
+! to this name are blocked like any other request on a filter list.
+||ads.dashboard.test^
