@@ -380,7 +380,7 @@ TEST(SessionTabs, StoreMigratesFromSchemaVersion4) {
       &error))
       << error;
   ASSERT_TRUE(db->Migrate(all, &error)) << error;
-  EXPECT_EQ(db->SchemaVersion(), 8);  // 6: mirror ids (SYNC-018), 7: ghost tabs (TAB-017), 8: muted + window flags
+  EXPECT_EQ(db->SchemaVersion(), 9);  // 6: mirror ids (SYNC-018), 7: ghost tabs (TAB-017), 8: muted + window flags, 9: newtab -> restore once
   SessionStore store(*db);
   const int64_t run = store.BeginRun(200, nullptr);
   auto loaded = store.LoadLatestSnapshot(run);
@@ -397,4 +397,34 @@ TEST(SessionTabs, StoreMigratesFromSchemaVersion4) {
   ASSERT_TRUE(store.Save(run, named, closed, 300));
   EXPECT_EQ(store.LoadLatestSnapshot(0)->data.windows[0].tabs[0].custom_title, "Mine");
   EXPECT_EQ(store.LoadClosed()[0].primary().custom_title, "Old C");
+}
+
+// SES-001 (0.3.1, schema v9): a stored "newtab" (the old default, saved by the Settings page with any startup edit)
+// becomes "restore" once; "pages" stays; a "newtab" chosen after the upgrade is kept.
+TEST(SessionTabs, StoreMovesStoredNewTabToRestoreOnce) {
+  using veyra::session::StartupMode;
+  using veyra::session::StartupSettings;
+  const auto& all = SessionStore::Migrations();
+  const std::vector<veyra::db::Migration> v8(all.begin(), all.begin() + 8);
+  ASSERT_EQ(v8.back().version, 8);
+  for (const char* stored : {"newtab", "pages"}) {
+    std::string error;
+    auto db = Database::Open(":memory:", &error);
+    ASSERT_TRUE(db) << error;
+    ASSERT_TRUE(db->Migrate(v8, &error)) << error;
+    ASSERT_TRUE(db->Execute(std::string("INSERT INTO settings(key, value) VALUES ('startup_mode', '") + stored + "');",
+                            &error))
+        << error;
+    ASSERT_TRUE(db->Migrate(all, &error)) << error;
+    SessionStore store(*db);
+    EXPECT_EQ(store.LoadStartup().mode,
+              std::string(stored) == "newtab" ? StartupMode::kRestore : StartupMode::kPages)
+        << stored;
+    // A later choice of the new tab page survives (the migration ran once).
+    StartupSettings chosen;
+    chosen.mode = StartupMode::kNewTab;
+    ASSERT_TRUE(store.SaveStartup(chosen));
+    ASSERT_TRUE(db->Migrate(all, &error)) << error;
+    EXPECT_EQ(SessionStore(*db).LoadStartup().mode, StartupMode::kNewTab);
+  }
 }

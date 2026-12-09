@@ -169,6 +169,10 @@ const std::vector<db::Migration>& SessionStore::Migrations() {
        "ALTER TABLE snapshot_windows ADD COLUMN system_fullscreen INTEGER NOT NULL DEFAULT 0;"
        "ALTER TABLE closed_items ADD COLUMN sidebar_hidden INTEGER NOT NULL DEFAULT 0;"
        "ALTER TABLE closed_items ADD COLUMN system_fullscreen INTEGER NOT NULL DEFAULT 0;"},
+      // SES-001 (0.3.1): tabs come back by default. Profiles that stored "newtab" (the old default, which the
+      // Settings page saved along with any startup edit, so it rarely was a real choice) move to "restore" once.
+      // "pages" stays; a later choice of "newtab" in Settings is kept (this runs only once per profile).
+      {9, "UPDATE settings SET value = 'restore' WHERE key = 'startup_mode' AND value = 'newtab';"},
   };
   return kMigrations;
 }
