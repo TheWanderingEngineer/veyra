@@ -306,7 +306,16 @@ if (phase === 'main') {
   const layout2 = JSON.stringify((await sb.call('workspace.get', { id })).data.widgets.map(({ id: i, x, y, w, h: hh }) => [i, x, y, w, hh]));
   check(layout2 === layout, 'after a reload: the same layout');
   const again = await until(async () => /88\.00/.test(await helpers(p2).widgetText('watch1')), 10000);
-  check(again, 'after a reload: it checks again (88.00)', again ? '' : `${(await helpers(p2).widgetText('watch1')).replace(/\s+/g, ' ')} | fetch now: ${await (async () => { const r = await fetchIn(p2, `${FX}/shop.html`); return typeof r === 'string' ? r : `${/id="price"[^>]*>([^<]*)/.exec(r.body)?.[1]} cached=${r.cached}`; })()}`);
+  let why = '';
+  if (!again) {
+    const stored = (await sb.call('workspace.get', { id }))?.data?.widgets?.find((w) => w.id === 'watch1')?.cache;
+    const origin = await p2.js('Math.round(performance.timeOrigin)');
+    await helpers(p2).refresh();
+    const afterRefresh = await until(async () => /88\.00/.test(await helpers(p2).widgetText('watch1')), 4000);
+    const r = await fetchIn(p2, `${FX}/shop.html`);
+    why = `${(await helpers(p2).widgetText('watch1')).replace(/\s+/g, ' ')} | checkedAt-pageStart ${stored?.checkedAt - origin} ms | after a refresh: ${afterRefresh} | fetch now: ${typeof r === 'string' ? r : `${/id="price"[^>]*>([^<]*)/.exec(r.body)?.[1]} cached=${r.cached}`}`;
+  }
+  check(again, 'after a reload: it checks again (88.00)', why);
 
   // ---------------------------------------------------------------- the rate limit (on the second dashboard: it blocks it for a minute)
   let limited = null;

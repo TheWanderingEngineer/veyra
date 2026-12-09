@@ -16,6 +16,7 @@
   const url = $derived(typeof c.url === 'string' ? c.url : '');
   const path = $derived(typeof c.path === 'string' ? c.path : '');
   const key = $derived(`${url}\n${path}`);
+  const minutes = $derived(typeof c.refreshMin === 'number' ? c.refreshMin : 10);
   const mine = $derived(widget.cache.key === key);
   const value = $derived(mine && typeof widget.cache.value === 'string' ? widget.cache.value : null);
   const prev = $derived(mine && typeof widget.cache.prev === 'string' ? widget.cache.prev : null);
@@ -49,7 +50,7 @@
 
   $effect(() => {
     void key;
-    const minutes = typeof c.refreshMin === 'number' ? c.refreshMin : 10;
+    void minutes;
     return untrack(() => every(minutes * 60_000, check));
   });
 

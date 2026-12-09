@@ -31,6 +31,9 @@
   let now = $state(Date.now());
   // The setting the cached value was read with: a new address / selector / mode starts over.
   const key = $derived(`${url}\n${selector}\n${mode}`);
+  // Plain values: the checking rhythm restarts only when they change (not when the widget is merely re-stored, as
+  // by an undo).
+  const minutes = $derived(typeof c.refreshMin === 'number' ? c.refreshMin : 15);
 
   async function check() {
     now = Date.now();
@@ -77,7 +80,7 @@
 
   $effect(() => {
     void key;
-    const minutes = typeof c.refreshMin === 'number' ? c.refreshMin : 15;
+    void minutes;
     return untrack(() => every(minutes * 60_000, check));
   });
 

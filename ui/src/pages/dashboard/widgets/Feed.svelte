@@ -16,6 +16,7 @@
   const c = $derived(widget.cfg);
   const url = $derived(typeof c.url === 'string' ? c.url : '');
   const feedUrl = $derived(typeof c.feedUrl === 'string' && c.feedUrl ? c.feedUrl : url);
+  const minutes = $derived(typeof c.refreshMin === 'number' ? c.refreshMin : 30);
   const count = $derived(typeof c.count === 'number' ? c.count : 6);
   const cached = $derived(widget.cache.src === url && Array.isArray(widget.cache.items) ? (widget.cache.items as Item[]) : null);
   const items = $derived(cached ? cached.slice(0, count) : null);
@@ -61,7 +62,7 @@
 
   $effect(() => {
     void feedUrl;
-    const minutes = typeof c.refreshMin === 'number' ? c.refreshMin : 30;
+    void minutes;
     return untrack(() => every(minutes * 60_000, load));
   });
 

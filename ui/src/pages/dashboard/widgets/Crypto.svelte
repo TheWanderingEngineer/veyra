@@ -15,6 +15,9 @@
   const c = $derived(widget.cfg);
   const coins = $derived(Array.isArray(c.coins) ? (c.coins as string[]) : []);
   const fiat = $derived(typeof c.fiat === 'string' ? c.fiat : 'USD');
+  // Plain values for the refresh effect: it restarts only when they change.
+  const coinKey = $derived(coins.join());
+  const minutes = $derived(typeof c.refreshMin === 'number' ? c.refreshMin : 5);
   const mine = $derived(widget.cache.fiat === fiat && typeof widget.cache.seen === 'object' && widget.cache.seen !== null);
   const seen = $derived(mine ? (widget.cache.seen as Record<string, Seen>) : {});
   const title = $derived(widget.title || 'Crypto');
@@ -61,9 +64,9 @@
   }
 
   $effect(() => {
-    void coins.join();
+    void coinKey;
     void fiat;
-    const minutes = typeof c.refreshMin === 'number' ? c.refreshMin : 5;
+    void minutes;
     return untrack(() => every(minutes * 60_000, load));
   });
 
