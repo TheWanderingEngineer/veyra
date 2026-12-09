@@ -1,6 +1,6 @@
 # Veyra roadmap
 
-What's next, in rough priority order, as of 2026-12-09 (version 0.3.0). The owner decides the order; this list
+What's next, in rough priority order, as of 2026-12-09 (version 0.3.1). The owner decides the order; this list
 is the starting point for a new chat. Requirement IDs refer to `requirements.md` / `docs/STATUS.md`. When an
 item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATUS/KNOWN_GAPS.
 
