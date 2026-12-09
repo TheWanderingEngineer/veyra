@@ -260,6 +260,24 @@ struct ClipboardItem {
   bool operator==(const ClipboardItem&) const = default;
 };
 
+// Ambient mixes (PlainRecord.ambient = 21, client 0.2.10, collection "ambient_<sync id>"; AMB-011): a saved mix
+// (kind 1), a YouTube source (kind 2) or the default mix (kind 3). ambient_sync.h has the rules.
+struct AmbientItem {
+  std::string item_id;       // 1
+  uint32_t kind = 0;         // 2
+  std::string name;          // 3
+  std::string spec;          // 4
+  std::string video_id;      // 5
+  std::string title;         // 6
+  uint64_t duration_ms = 0;  // 7
+  std::string options;       // 8
+  std::string thumb;         // 9
+  int64_t created_ms = 0;    // 10
+  std::string value;         // 11
+  UnknownFields unknown;
+  bool operator==(const AmbientItem&) const = default;
+};
+
 struct PlainRecord {
   uint32_t schema = 0;    // 1
   bool deleted = false;   // 2
@@ -277,6 +295,7 @@ struct PlainRecord {
   std::optional<SharedGroupItem> shared_group;      // 18
   std::optional<ReadingListItem> reading_list;      // 19
   std::optional<ClipboardItem> clipboard;           // 20
+  std::optional<AmbientItem> ambient;               // 21
   UnknownFields unknown;
   bool operator==(const PlainRecord&) const = default;
 

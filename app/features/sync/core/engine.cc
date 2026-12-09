@@ -939,6 +939,13 @@ void Engine::Pump() {
     if (*first != "profiles") {
       auto clip = std::find_if(dirty_.begin(), dirty_.end(),
                                [](const std::string& w) { return w.rfind("clipboard_", 0) == 0; });
+      // Next the small collections a person watches change on the other screen: pinned tabs (SYNC-050) and ambient
+      // mixes (AMB-011) go before history or bookmarks that happen to be due at the same time.
+      if (clip == dirty_.end()) {
+        clip = std::find_if(dirty_.begin(), dirty_.end(), [](const std::string& w) {
+          return w.rfind("pinnedtabs_", 0) == 0 || w.rfind("ambient_", 0) == 0;
+        });
+      }
       if (clip != dirty_.end()) first = clip;
     }
     const std::string wire = *first;

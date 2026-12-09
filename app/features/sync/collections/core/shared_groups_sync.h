@@ -97,8 +97,12 @@ struct SharedGroupsView {
   const MirroredGroupView* Find(std::string_view group_id) const;
 };
 
-// |records|: natural ID -> merged record.
-SharedGroupsView DeriveSharedGroupsView(const std::map<std::string, pb::PlainRecord>& records);
+// |records|: natural ID -> merged record. |pinned_rules|: the pinned tabs collection (MirrorModelOptions::pinned):
+// a fresh tab of one device that shows the same page as an earlier tab of another device is a duplicate whatever
+// the time between (the first sync of a device that has the same pinned tabs), not only within
+// kMirrorDuplicateWindowMs of another fresh tab.
+SharedGroupsView DeriveSharedGroupsView(const std::map<std::string, pb::PlainRecord>& records,
+                                        bool pinned_rules = false);
 
 // ------------------------------------------------------------------ the browser side
 
@@ -169,10 +173,26 @@ class SharedGroupsLocal {
 
 // ------------------------------------------------------------------ the model
 
+// What a SharedGroupsModel syncs: mirrored tab groups (the default) or the pinned tabs (SYNC-050, pinned_tabs_sync.h,
+// docs/bridge/pinnedtabs.md), which reuse the model with one fixed group (kPinnedTabsGroupId) holding every pinned
+// tab of the profile's normal windows.
+struct MirrorModelOptions {
+  // SyncMetaStore namespace prefix: "sg" gives "sg.rec", "sg.base", "sg.dirty", "sg.meta".
+  std::string ns = "sg";
+  // Pinned tabs:
+  // - the group is never deleted (no tab pinned anywhere is an empty group, not a deleted one);
+  // - a tab that leaves the group here (unpinned) leaves it on the other devices too and stays open there as a
+  //   normal tab (a tombstone with keep_open); a closed tab closes there;
+  // - nothing is reconciled while sync is off (records start at the first sync of the account, so the pinned tabs a
+  //   device brings to its first sync are fresh and merge by page with the same tabs of the other devices);
+  // - DeriveSharedGroupsView's pinned_rules.
+  bool pinned = false;
+};
+
 class SharedGroupsModel {
  public:
-  // |store| keeps the records and the model's own state (namespaces "sg.*").
-  SharedGroupsModel(std::shared_ptr<SyncMetaStore> store, AdapterEnv env);
+  // |store| keeps the records and the model's own state (namespaces options.ns + ".*").
+  SharedGroupsModel(std::shared_ptr<SyncMetaStore> store, AdapterEnv env, MirrorModelOptions options = {});
   ~SharedGroupsModel();
   SharedGroupsModel(const SharedGroupsModel&) = delete;
   SharedGroupsModel& operator=(const SharedGroupsModel&) = delete;
@@ -209,7 +229,7 @@ class SharedGroupsModel {
   void SetStatusObserver(std::function<void()> observer) { status_observer_ = std::move(observer); }
 
   // Tests.
-  SharedGroupsView View() const { return DeriveSharedGroupsView(records_); }
+  SharedGroupsView View() const { return DeriveSharedGroupsView(records_, options_.pinned); }
   const std::map<std::string, pb::PlainRecord>& records() const { return records_; }
   void set_close_delay_ms(int64_t ms) { close_delay_ms_ = ms; }
 
@@ -248,6 +268,8 @@ class SharedGroupsModel {
 
   std::shared_ptr<SyncMetaStore> store_;
   AdapterEnv env_;
+  MirrorModelOptions options_;
+  std::string ns_records_, ns_base_, ns_dirty_, ns_meta_;
   SharedGroupsLocal* local_ = nullptr;
   bool local_ready_ = false;
   bool loaded_ = false;
@@ -280,6 +302,10 @@ class SharedGroupsModel {
 // applied and comes again later); |sync_id| the profile's sync ID.
 std::unique_ptr<CollectionAdapter> CreateSharedGroupsAdapter(std::function<SharedGroupsModel*()> find_model,
                                                              std::function<std::string()> sync_id);
+// The same adapter for another collection |type| whose records the model keeps (pinned tabs: "pinnedtabs").
+std::unique_ptr<CollectionAdapter> CreateMirrorModelAdapter(std::string type,
+                                                            std::function<SharedGroupsModel*()> find_model,
+                                                            std::function<std::string()> sync_id);
 
 // The app's models by profile data directory (UI thread), for the adapter factory.
 void RegisterSharedGroupsModel(const std::string& data_dir, SharedGroupsModel* model);

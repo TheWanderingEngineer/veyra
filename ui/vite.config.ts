@@ -79,22 +79,22 @@ const ALL_PAGES = Object.fromEntries(
     .filter((f) => f.endsWith('.html'))
     .map((f) => [f.slice(0, -5), `${ROOT}${f}`]),
 );
-const OWN_BUILD: Record<string, string> = { sidebar: 'index', vault: 'vault' };
+const OWN_BUILD: Record<string, string> = { sidebar: 'index', vault: 'vault', canvas: 'canvas' };
 const pagesFor = (mode: string) =>
   mode === 'sidebar'
     ? { index: ALL_PAGES.index! }
-    : mode === 'vault'
-      ? { vault: ALL_PAGES.vault! }
+    : OWN_BUILD[mode]
+      ? { [OWN_BUILD[mode]]: ALL_PAGES[OWN_BUILD[mode]]! }
       : Object.fromEntries(Object.entries(ALL_PAGES).filter(([name]) => !Object.values(OWN_BUILD).includes(name)));
 
-/** After the shared pages build: the vault page's own build, adding to dist/. */
+/** After the shared pages build: the vault and canvas pages' own builds, adding to dist/. */
 function vaultBuild(mode: string): Plugin {
   return {
     name: 'veyra-vault-build',
     apply: 'build',
     async closeBundle() {
       if (OWN_BUILD[mode]) return;
-      await build({ configFile: fileURLToPath(import.meta.url), mode: 'vault', logLevel: 'warn' });
+      for (const own of ['vault', 'canvas']) await build({ configFile: fileURLToPath(import.meta.url), mode: own, logLevel: 'warn' });
     },
   };
 }

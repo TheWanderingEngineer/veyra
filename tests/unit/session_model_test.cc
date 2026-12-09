@@ -457,3 +457,21 @@ TEST(SessionModel, ForgetClosedTabsNowAndWhenReportedLater) {
               400 + SessionModel::kForgetPendingMs + 1);
   EXPECT_EQ(m.closed().size(), 2u);
 }
+
+// TAB-005 / SES-001 (0.2.10): a muted tab is saved muted, and unmuting it
+// is a change worth saving.
+TEST(SessionModel, MutedTabsAreSavedMuted) {
+  SessionModel m;
+  m.TabCreated(Tab(1, 1, 0, "https://a.test/", true));
+  TabState t = Tab(1, 2, 1, "https://b.test/", false);
+  t.muted = true;
+  m.TabCreated(t);
+  SessionData s = m.Snapshot();
+  ASSERT_EQ(s.windows[0].tabs.size(), 2u);
+  EXPECT_FALSE(s.windows[0].tabs[0].muted);
+  EXPECT_TRUE(s.windows[0].tabs[1].muted);
+  t.muted = false;
+  EXPECT_TRUE(m.TabUpdated(t));
+  EXPECT_FALSE(m.Snapshot().windows[0].tabs[1].muted);
+  EXPECT_FALSE(m.TabUpdated(t));  // Nothing changed.
+}

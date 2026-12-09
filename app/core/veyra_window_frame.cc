@@ -29,11 +29,15 @@
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_image.h"
+#include "include/cef_parser.h"
 #include "include/views/cef_box_layout.h"
 #include "include/views/cef_display.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "include/wrapper/cef_helpers.h"
 #include "veyra_build_config.h"
+#if VEYRA_TEST_HOOKS
+#include "app/platform/page_test.h"
+#endif
 
 namespace veyra {
 namespace {
@@ -752,6 +756,89 @@ bool VeyraWindow::HandleFrameCommand(const std::string& cmd,
         std::to_string(outer.width) + "," + std::to_string(outer.height) + "]}";
     callback->Success(json);
     return true;
+  } else if (cmd == "window.stateTest") {
+    // Test builds (tests/session/session_cdp.mjs, tests/window/fullscreen_cdp.mjs):
+    // this window's tabs and groups (what the sidebar gets), its full screen
+    // and panel state. {setFullscreen?: bool} first puts the window itself in
+    // or out of the OS full screen the way the macOS green button does
+    // (Veyra's own F11 mode stays off).
+    if (args->GetType("setFullscreen") == VTYPE_BOOL && window_) {
+      window_->SetFullscreen(args->GetBool("setFullscreen"));
+    }
+    CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
+    out->SetInt("windowId", window_id_);
+    out->SetDictionary("state", StateData());
+    out->SetBool("fullscreen", window_ && window_->IsFullscreen());
+    out->SetBool("veyraFullscreen", fullscreen_);
+    out->SetBool("pageFullscreen", page_fullscreen_tab_ != 0);
+    out->SetBool("pageSetWindow", page_fullscreen_set_window_);
+    out->SetBool("sidebarHidden", sidebar_hidden_);
+    out->SetBool("maximized", window_ && window_->IsMaximized());
+    CefRefPtr<CefListValue> bounds = CefListValue::Create();
+    const CefRect b = window_ ? window_->GetBounds() : CefRect();
+    bounds->SetInt(0, b.x);
+    bounds->SetInt(1, b.y);
+    bounds->SetInt(2, b.width);
+    bounds->SetInt(3, b.height);
+    out->SetList("bounds", bounds);
+    CefRefPtr<CefValue> v = CefValue::Create();
+    v->SetDictionary(out);
+    callback->Success(CefWriteJSON(v, JSON_WRITER_DEFAULT));
+    return true;
+#if defined(OS_MAC)
+  } else if (cmd == "window.macInputTest") {
+    // Test builds, macOS (tests/tabs/rename_e2e_mac.sh): real NSEvents posted
+    // to this window's own queue (never global input) at sidebar CSS pixels:
+    // {activate?: bool, doubleClick?: [x, y], click?: [x, y], keys?: string}.
+    // Replies where the keys go now.
+    const CefWindowHandle handle = window_ ? window_->GetWindowHandle() : CefWindowHandle();
+    auto point = [&](const char* key, CefPoint* out) {
+      CefRefPtr<CefListValue> l = args->GetType(key) == VTYPE_LIST ? args->GetList(key) : nullptr;
+      if (!l || l->GetSize() != 2) return false;
+      // Sidebar CSS pixels, or with {inPage: true} the active page's (its tab area).
+      const bool in_page = args->GetType("inPage") == VTYPE_BOOL && args->GetBool("inPage");
+      const CefRect sidebar = in_page ? ClientRectPx(tab_area_) : ClientRectPx(ui_view_);
+      const double s = DeviceScale();
+      const auto num = [&](size_t i) { return l->GetType(i) == VTYPE_INT ? l->GetInt(i) : l->GetDouble(i); };
+      *out = CefPoint(sidebar.x + static_cast<int>(num(0) * s), sidebar.y + static_cast<int>(num(1) * s));
+      return true;
+    };
+    bool key_window = false;
+    if (args->GetType("activate") == VTYPE_BOOL && args->GetBool("activate")) {
+      key_window = platform::ActivateOwnWindowForTest(handle);
+    }
+    CefPoint p;
+    if (point("doubleClick", &p)) platform::PostDoubleClickToOwnWindow(handle, p);
+    if (point("click", &p)) platform::PostClickToOwnWindow(handle, p);
+    if (args->GetType("keys") == VTYPE_STRING) {
+      platform::PostKeysToOwnWindow(handle, args->GetString("keys").ToString(), 0);
+    }
+    CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
+    out->SetBool("keyWindow", key_window);
+    out->SetString("focus", platform::DescribeKeyFocusForTest(handle));
+    CefRefPtr<CefValue> v = CefValue::Create();
+    v->SetDictionary(out);
+    callback->Success(CefWriteJSON(v, JSON_WRITER_DEFAULT));
+    return true;
+#endif
+  } else if (cmd == "window.noticeTest") {
+    // Test builds: the notice bar's notice ({id, text, actions}, id "" when
+    // none) and, with {click: n}, runs action n as a click would.
+    CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
+    const bool shown = notice_bar_ && notice_bar_->visible();
+    const std::string id = shown ? notice_bar_->id() : std::string();
+    out->SetString("id", id);
+    out->SetString("text", shown ? notice_bar_->text() : std::string());
+    CefRefPtr<CefListValue> actions = CefListValue::Create();
+    if (shown) {
+      for (const std::string& a : notice_bar_->actions()) actions->SetString(actions->GetSize(), a);
+    }
+    out->SetList("actions", actions);
+    CefRefPtr<CefValue> v = CefValue::Create();
+    v->SetDictionary(out);
+    callback->Success(CefWriteJSON(v, JSON_WRITER_DEFAULT));
+    if (shown && args->GetType("click") == VTYPE_INT) OnNoticeClicked(id, args->GetInt("click"));
+    return true;
 #endif
   } else {
     return false;
@@ -845,8 +932,11 @@ void VeyraWindow::ReportPlacement() {
   if (is_private_ || closing_ || !placement_chosen_) return;
   const window::Placement p = CurrentPlacement();
   if (!p.valid()) return;
+  // SES-001: the window's own look comes back too. Full screen that is not
+  // Veyra's (F11 / Ctrl+Cmd+F) is the system's (macOS green button).
+  const bool system_fullscreen = p.state == window::ShowState::kFullscreen && !fullscreen_;
   const WindowPlacement info{p.bounds.x, p.bounds.y, p.bounds.width, p.bounds.height,
-                             static_cast<int>(p.state)};
+                             static_cast<int>(p.state), sidebar_hidden_, system_fullscreen};
   if (info == reported_placement_) return;
   reported_placement_ = info;
   NotifyFeatures([&](Feature& f) { f.OnWindowPlacementChanged(window_id_, info); });

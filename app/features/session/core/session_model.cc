@@ -32,7 +32,8 @@ bool SessionModel::TabCreated(const TabState& tab) {
         std::clamp(tab.index, 0, static_cast<int>(w.tabs.size()));
     w.tabs.insert(w.tabs.begin() + index, Tab{tab.tab_id, tab.url, tab.title, tab.pinned,
                                               tab.group_id, tab.favicon, tab.custom_title, tab.mirror_id,
-                                              tab.ghost, tab.ghost_minutes, tab.ghost_last_used_ms});
+                                              tab.ghost, tab.ghost_minutes, tab.ghost_last_used_ms,
+                                              tab.muted});
   }
   if (tab.active || w.active_tab_id == 0) w.active_tab_id = tab.tab_id;
   return true;
@@ -104,12 +105,14 @@ bool SessionModel::TabUpdated(const TabState& tab) {
   if (!w) return false;
   for (Tab& t : w->tabs) {
     if (t.tab_id != tab.tab_id) continue;
-    if (t.url == tab.url && t.title == tab.title && t.custom_title == tab.custom_title) {
+    if (t.url == tab.url && t.title == tab.title && t.custom_title == tab.custom_title &&
+        t.muted == tab.muted) {
       return false;
     }
     t.url = tab.url;
     t.title = tab.title;
     t.custom_title = tab.custom_title;
+    t.muted = tab.muted;
     return true;
   }
   return false;
@@ -157,6 +160,7 @@ bool SessionModel::StripChanged(int window_id, const std::vector<TabState>& tabs
     t.ghost = s.ghost;
     t.ghost_minutes = s.ghost_minutes;
     t.ghost_last_used_ms = s.ghost_last_used_ms;
+    t.muted = s.muted;
     if (s.active) active = s.tab_id;
     next.push_back(std::move(t));
   }
@@ -259,6 +263,7 @@ SavedTab SessionModel::ToSavedTab(const Tab& t) {
   out.ghost = t.ghost;
   out.ghost_minutes = t.ghost ? std::max(0, t.ghost_minutes) : 0;
   out.ghost_last_used_ms = t.ghost ? t.ghost_last_used_ms : 0;
+  out.muted = t.muted;
   return out;
 }
 

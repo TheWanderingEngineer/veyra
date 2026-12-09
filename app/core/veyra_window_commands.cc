@@ -177,6 +177,9 @@ const std::vector<VeyraWindow::WindowCommand>& VeyraWindow::WindowCommands() {
        [](W& w) { return w.MuteTab(w.active_tab_id_, !w.IsTabMuted(w.active_tab_id_)); }},
       {{.id = "tab.duplicate", .title = "Duplicate tab", .category = "Tabs", .keywords = "copy clone"},
        [](W& w) { return w.DuplicateTab(w.active_tab_id_) != 0; }},
+      {{.id = "tab.rename", .title = "Rename tab", .category = "Tabs",
+        .keywords = "name title label custom"},
+       [](W& w) { return w.RenameTabCommand(w.active_tab_id_); }},
       {{.id = "tab.moveUp", .title = "Move tab up", .category = "Tabs", .keywords = "reorder",
         .keys = {"Mod+Shift+PageUp"}},
        [](W& w) { w.MoveTabBy(w.active_tab_id_, -1); return true; }},
@@ -252,6 +255,7 @@ const std::vector<VeyraWindow::WindowCommand>& VeyraWindow::WindowCommands() {
          const bool visible = w.ui_view_ && w.ui_view_->IsVisible();
          w.sidebar_hidden_ = visible;
          w.SetSidebarVisible(!visible);
+         w.ReportPlacement();  // SES-001: saved with the window.
          return true;
        }},
       // VT-002: Ctrl+Shift+E hides the whole sidebar (zen); this collapses
@@ -551,6 +555,7 @@ void VeyraWindow::ToggleFullscreen() {
     // F11 while a page is in full screen leaves full screen altogether
     // (like Chrome), whether or not F11 had put the window there.
     fullscreen_ = false;
+    page_fullscreen_set_window_ = true;  // The window leaves it as well.
     ExitPageFullscreen();
     return;
   }
@@ -575,6 +580,7 @@ void VeyraWindow::OnWindowFullscreenTransition(CefRefPtr<CefWindow> window,
   // macOS: the traffic lights hide in full screen; the sidebar's nav row
   // takes their room (layout event "inset").
   if (platform::SystemButtonsInset() > 0) PushLayout();
+  ReportPlacement();  // SES-001: whose full screen it is (Veyra's or the system's).
 }
 
 void VeyraWindow::OnFullscreenModeChange(CefRefPtr<CefBrowser> browser, bool fullscreen) {
@@ -606,8 +612,10 @@ void VeyraWindow::EnterPageFullscreen(int tab_id) {
   page_fullscreen_tab_ = tab_id;
   DismissSidebarPopups("fullscreen");
   // The window's own monitor; the window's state (maximized or normal
-  // bounds) comes back when it leaves. Already there with F11.
-  if (!window_->IsFullscreen()) window_->SetFullscreen(true);
+  // bounds) comes back when it leaves. Already there with F11 or in the
+  // system's full screen (macOS green button): then it stays there after.
+  page_fullscreen_set_window_ = !window_->IsFullscreen();
+  if (page_fullscreen_set_window_) window_->SetFullscreen(true);
   SetSidebarVisible(false);
   ApplyStripVisibility();  // Strip and bookmarks bar.
   UpdateNoticeBar();
@@ -629,8 +637,13 @@ void VeyraWindow::ExitPageFullscreen() {
 void VeyraWindow::RestoreFromPageFullscreen() {
   if (!page_fullscreen_tab_) return;
   page_fullscreen_tab_ = 0;  // First: the transition callbacks see it gone.
+  const bool set_window = page_fullscreen_set_window_;
+  page_fullscreen_set_window_ = false;
   if (!window_) return;
-  if (!fullscreen_ && window_->IsFullscreen()) window_->SetFullscreen(false);
+  // Only the full screen the page started ends with it: a window that was in
+  // full screen before (F11, or the macOS green button with |fullscreen_|
+  // false) stays there when a video leaves its full screen.
+  if (set_window && !fullscreen_ && window_->IsFullscreen()) window_->SetFullscreen(false);
   SetSidebarVisible(!fullscreen_ && !sidebar_hidden_);
   ApplyStripVisibility();
   UpdateNoticeBar();

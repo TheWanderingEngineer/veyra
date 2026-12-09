@@ -88,10 +88,12 @@ void ConfigureCefSettings(CefSettings& settings,
     if (!platform::IsUserDataRootInUse(root)) {
       CleanChromiumProfileFiles(root + kSep + "Default");
     }
-    // REL-007: rotated at startup once it is large; a log another running
-    // Veyra still writes to cannot be renamed and stays as it is.
+    // REL-007: rotated at every start (Chromium's logging starts the file
+    // over, so this keeps the last runs' logs: a crash report, REL-011, needs
+    // the log of the run that crashed); a log another running Veyra still
+    // writes to cannot be renamed and stays as it is.
     const std::string log = root + kSep + "veyra_debug.log";
-    diagnostics::RotateLogFile(log);
+    diagnostics::RotateLogFile(log, /*max_bytes=*/1);
     CefString(&settings.log_file) = log;
     // SES-010: Crashpad (crash_reporter.cfg next to the executable, no upload
     // URL) is already running by now; see platform::CrashReportsDir().

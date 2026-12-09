@@ -271,6 +271,38 @@ void ReplyStoreError(BridgeCallback callback, ambient::StoreError error) {
 
 }  // namespace
 
+// What the sync "ambient" adapter uses (AMB-011, ambient_sync_access.h): registered by data dir while the feature
+// runs.
+class AmbientFeature::SyncAccess : public ambient::AmbientSyncAccess {
+ public:
+  explicit SyncAccess(AmbientFeature* feature) : feature_(feature) {}
+
+  void PostDb(std::function<void(db::Database*)> task) override {
+    db::DbWorker* w = feature_->worker_.get();
+    if (!w) {
+      PostToUi([task = std::move(task)] { task(nullptr); });
+      return;
+    }
+    // The worker joins its thread on Shutdown (after this access is unregistered): the task may use it.
+    w->Post([w, task = std::move(task)](db::Database& db) { task(w->healthy() ? &db : nullptr); });
+  }
+
+  std::string DefaultMix() override {
+    return feature_->host_ ? feature_->host_->Prefs().GetString(kDefaultMixPref) : std::string("focus");
+  }
+
+  void ChangedFromSync(bool library, const std::optional<std::string>& default_mix) override {
+    feature_->OnSyncChanged(library, default_mix);
+  }
+
+  void SetLocalChangeObserver(std::function<void()> observer) override {
+    feature_->sync_observer_ = std::move(observer);
+  }
+
+ private:
+  AmbientFeature* feature_;
+};
+
 AmbientFeature::AmbientFeature() = default;
 AmbientFeature::~AmbientFeature() = default;
 
@@ -313,6 +345,8 @@ void AmbientFeature::Start(FeatureHost& host) {
 
   prefs_observer_ = prefs.AddObserver([this](const std::string& key) {
     if (key.rfind("ambient.", 0) != 0 || key == kLastMixPref || key == kLastSourcePref) return;
+    // The default mix syncs with the mixes (AMB-011), not with the settings (it names a local mix id).
+    if (key == kDefaultMixPref && !applying_sync_) NotifySyncChange();
     const ambient::Settings settings = ReadSettings();
     ApplyDuckAction(ducker_.Configure(settings.duck_mode, settings.duck_level, playing_));
     host_->Broadcast("ambient.settingsChanged", SettingsDict());
@@ -324,6 +358,11 @@ void AmbientFeature::Start(FeatureHost& host) {
       dir.empty() ? std::string(":memory:") : dir + "/ambient.db", ambient::Migrations(),
       [](const std::string& error) { LOG(ERROR) << "ambient: " << error; });
   LoadMixes();
+  if (!dir.empty()) {
+    sync_data_dir_ = dir;
+    sync_access_ = std::make_unique<SyncAccess>(this);
+    ambient::AmbientSyncAccessRegistry()[sync_data_dir_] = sync_access_.get();
+  }
 
   // The mix the button resumes (shown in the popover before anything plays).
   ResolveResumeMix(&current_mix_, &current_source_, &current_name_);
@@ -348,6 +387,12 @@ void AmbientFeature::Start(FeatureHost& host) {
 }
 
 void AmbientFeature::Shutdown() {
+  if (sync_access_) {
+    auto& registry = ambient::AmbientSyncAccessRegistry();
+    auto it = registry.find(sync_data_dir_);
+    if (it != registry.end() && it->second == sync_access_.get()) registry.erase(it);
+  }
+  sync_observer_ = nullptr;
   alive_.reset();
   ++timer_generation_;
   if (player_) player_->StopNow();  // Releases the device at once.
@@ -980,6 +1025,7 @@ void AmbientFeature::HandleSaveMix(const BridgeRequest& request, BridgeCallback 
       if (result.error != ambient::StoreError::kNone) return ReplyStoreError(callback, result.error);
       if (alive.lock()) {
         mixes_ = list;
+        NotifySyncChange();
         // The current mix is now that saved mix.
         if (result.saved.mix == current_mix_) {
           current_source_ = "mix:" + std::to_string(result.saved.id);
@@ -1013,6 +1059,7 @@ void AmbientFeature::HandleRenameMix(const BridgeRequest& request, BridgeCallbac
       if (result.error != ambient::StoreError::kNone) return ReplyStoreError(callback, result.error);
       if (alive.lock()) {
         mixes_ = list;
+        NotifySyncChange();
         if (current_source_ == "mix:" + std::to_string(result.saved.id)) {
           current_name_ = result.saved.name;
         }
@@ -1038,6 +1085,7 @@ void AmbientFeature::HandleDeleteMix(const BridgeRequest& request, BridgeCallbac
       if (error != ambient::StoreError::kNone) return ReplyStoreError(callback, error);
       if (alive.lock()) {
         mixes_ = list;
+        NotifySyncChange();
         const std::string source = "mix:" + std::to_string(id);
         if (current_source_ == source) {
           current_source_ = "custom";
@@ -1130,6 +1178,7 @@ void AmbientFeature::HandleAddYoutube(const BridgeRequest& request, BridgeCallba
           return ReplyError(callback, 500, "could not save");
         }
         if (alive.lock()) {
+          NotifySyncChange();
           OnSourcesChanged(list);
           if (play) {
             // Into the current mix, like turning a sound on.
@@ -1177,7 +1226,10 @@ void AmbientFeature::HandleUpdateYoutube(const BridgeRequest& request, BridgeCal
     PostToUi([this, alive, callback, result = std::move(result), list = std::move(list)] {
       if (result.error == ambient::StoreError::kNotFound) return ReplyError(callback, 404, "no such source");
       if (result.error != ambient::StoreError::kNone) return ReplyError(callback, 500, "could not save");
-      if (alive.lock()) OnSourcesChanged(list);
+      if (alive.lock()) {
+        NotifySyncChange();
+        OnSourcesChanged(list);
+      }
       ReplyDictionary(callback, YtSourceDict(result.source));
     });
   });
@@ -1197,6 +1249,7 @@ void AmbientFeature::HandleDeleteYoutube(const BridgeRequest& request, BridgeCal
       if (error != ambient::StoreError::kNone) return ReplyError(callback, 500, "could not delete");
       if (alive.lock()) {
         mixes_ = mixes;
+        NotifySyncChange();
         // A default mix that was deleted with its only source.
         const std::string def = host_->Prefs().GetString(kDefaultMixPref);
         if (def.rfind("mix:", 0) == 0) {
@@ -1230,6 +1283,59 @@ void AmbientFeature::LoadMixes() {
         }
         if (current_name_.empty()) current_source_ = "custom";
       }
+      BroadcastState();
+    });
+  });
+}
+
+void AmbientFeature::NotifySyncChange() {
+  if (sync_observer_) sync_observer_();
+}
+
+void AmbientFeature::OnSyncChanged(bool library, const std::optional<std::string>& default_mix) {
+  if (!host_) return;
+  if (default_mix) {
+    applying_sync_ = true;
+    if (ambient::IsValidDefaultMix(*default_mix)) {
+      host_->Prefs().Set(kDefaultMixPref, *default_mix);
+    } else {
+      host_->Prefs().Reset(kDefaultMixPref);
+    }
+    applying_sync_ = false;
+  }
+  if (!library || !worker_) return;
+  // Another device added, changed or deleted mixes or sources: the library again. What plays keeps playing; a
+  // saved mix that is not the same any more makes it "custom" (like a mix changed here).
+  std::weak_ptr<int> alive = alive_;
+  worker_->Post([this, alive](db::Database& db) {
+    std::vector<ambient::SavedMix> list = ambient::ListMixes(db);
+    std::vector<ambient::YtSource> sources = ambient::ListYtSources(db);
+    PostToUi([this, alive, list = std::move(list), sources = std::move(sources)] {
+      if (!alive.lock() || !host_) return;
+      mixes_ = list;
+      mixes_loaded_ = true;
+      OnSourcesChanged(sources);
+      if (current_source_.rfind("mix:", 0) == 0) {
+        const int64_t id = std::atoll(current_source_.c_str() + 4);
+        current_name_.clear();
+        for (const ambient::SavedMix& m : mixes_) {
+          if (m.id == id && m.mix == current_mix_) current_name_ = m.name;
+        }
+        if (current_name_.empty()) current_source_ = "custom";
+      }
+      // A default mix deleted on another device falls back to the built-in default here too.
+      const std::string def = host_->Prefs().GetString(kDefaultMixPref);
+      if (def.rfind("mix:", 0) == 0) {
+        const int64_t mix_id = std::atoll(def.c_str() + 4);
+        const bool exists = std::any_of(mixes_.begin(), mixes_.end(),
+                                        [mix_id](const ambient::SavedMix& m) { return m.id == mix_id; });
+        if (!exists) {
+          applying_sync_ = true;
+          host_->Prefs().Reset(kDefaultMixPref);
+          applying_sync_ = false;
+        }
+      }
+      host_->Broadcast("ambient.mixesChanged", LibraryDict());
       BroadcastState();
     });
   });

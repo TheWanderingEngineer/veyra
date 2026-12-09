@@ -152,6 +152,27 @@ void PostClickToOwnWindow(CefWindowHandle window, const CefPoint& client_px) {
   }
 }
 
+void PostDoubleClickToOwnWindow(CefWindowHandle window, const CefPoint& client_px) {
+  NSWindow* w = WindowOf(window);
+  if (!w) return;
+  const NSPoint loc = WindowPoint(w, client_px);
+  const NSTimeInterval now = [NSProcessInfo processInfo].systemUptime;
+  for (int clicks : {1, 2}) {
+    for (NSEventType type : {NSEventTypeLeftMouseDown, NSEventTypeLeftMouseUp}) {
+      NSEvent* e = [NSEvent mouseEventWithType:type
+                                      location:loc
+                                 modifierFlags:0
+                                     timestamp:now + (clicks - 1) * 0.12
+                                  windowNumber:w.windowNumber
+                                       context:nil
+                                   eventNumber:0
+                                    clickCount:clicks
+                                      pressure:type == NSEventTypeLeftMouseDown ? 1.0f : 0.0f];
+      if (e) [NSApp postEvent:e atStart:NO];
+    }
+  }
+}
+
 void PostKeysToOwnWindow(CefWindowHandle window, const std::string& text, uint32_t modifiers) {
   NSWindow* w = WindowOf(window);
   if (!w) return;

@@ -13,11 +13,11 @@
 namespace veyra::sync {
 namespace {
 
-// SyncMetaStore namespaces of the model.
-constexpr char kNsRecords[] = "sg.rec";   // natural ID -> hex of the merged record
-constexpr char kNsBase[] = "sg.base";     // "g"/"t" + mirror ID -> base fields
-constexpr char kNsDirty[] = "sg.dirty";   // natural ID -> "1" (written while sync was off)
-constexpr char kNsMeta[] = "sg.meta";     // device_id, sync_id, hlc
+// SyncMetaStore namespaces of the model (MirrorModelOptions::ns + these suffixes).
+constexpr char kNsRecords[] = ".rec";   // natural ID -> hex of the merged record
+constexpr char kNsBase[] = ".base";     // "g"/"t" + mirror ID -> base fields
+constexpr char kNsDirty[] = ".dirty";   // natural ID -> "1" (written while sync was off)
+constexpr char kNsMeta[] = ".meta";     // device_id, sync_id, hlc
 
 std::string TruncateUtf8(std::string_view s, size_t max) {
   if (s.size() <= max) return std::string(s);
@@ -144,7 +144,7 @@ const MirroredGroupView* SharedGroupsView::Find(std::string_view group_id) const
   return nullptr;
 }
 
-SharedGroupsView DeriveSharedGroupsView(const std::map<std::string, pb::PlainRecord>& records) {
+SharedGroupsView DeriveSharedGroupsView(const std::map<std::string, pb::PlainRecord>& records, bool pinned_rules) {
   SharedGroupsView view;
   std::vector<MirroredGroupView> groups;
   for (const auto& [nid, r] : records) {
@@ -207,9 +207,11 @@ SharedGroupsView DeriveSharedGroupsView(const std::map<std::string, pb::PlainRec
       if (c.fresh()) {
         for (size_t w : kept) {
           const Candidate& o = cands[w];
-          if (o.fresh() && o.url_device != c.url_device && PageKey(o.tab.url) == PageKey(c.tab.url) &&
-              c.created_ms - o.created_ms <= kMirrorDuplicateWindowMs &&
-              o.created_ms - c.created_ms <= kMirrorDuplicateWindowMs) {
+          if (o.url_device == c.url_device || PageKey(o.tab.url) != PageKey(c.tab.url)) continue;
+          // Pinned tabs: any earlier tab of another device with the same page (|kept| holds the earlier ones);
+          // mirrored groups: another fresh tab opened within kMirrorDuplicateWindowMs.
+          if (pinned_rules || (o.fresh() && c.created_ms - o.created_ms <= kMirrorDuplicateWindowMs &&
+                               o.created_ms - c.created_ms <= kMirrorDuplicateWindowMs)) {
             view.duplicate_of[c.tab.id] = o.tab.id;
             duplicate = true;
             break;
@@ -231,8 +233,14 @@ SharedGroupsView DeriveSharedGroupsView(const std::map<std::string, pb::PlainRec
 
 // ------------------------------------------------------------------ model
 
-SharedGroupsModel::SharedGroupsModel(std::shared_ptr<SyncMetaStore> store, AdapterEnv env)
-    : store_(std::move(store)), env_(std::move(env)) {
+SharedGroupsModel::SharedGroupsModel(std::shared_ptr<SyncMetaStore> store, AdapterEnv env, MirrorModelOptions options)
+    : store_(std::move(store)),
+      env_(std::move(env)),
+      options_(std::move(options)),
+      ns_records_(options_.ns + kNsRecords),
+      ns_base_(options_.ns + kNsBase),
+      ns_dirty_(options_.ns + kNsDirty),
+      ns_meta_(options_.ns + kNsMeta) {
   if (!store_) {
     loaded_ = true;
     return;
@@ -242,7 +250,7 @@ SharedGroupsModel::SharedGroupsModel(std::shared_ptr<SyncMetaStore> store, Adapt
   auto finish = [this, alive] {
     if (*alive && --loads_pending_ == 0) OnLoaded();
   };
-  store_->Load(kNsRecords, [this, alive, finish](std::map<std::string, std::string> values) {
+  store_->Load(ns_records_, [this, alive, finish](std::map<std::string, std::string> values) {
     if (!*alive) return;
     for (const auto& [nid, hex] : values) {
       std::string bytes;
@@ -252,7 +260,7 @@ SharedGroupsModel::SharedGroupsModel(std::shared_ptr<SyncMetaStore> store, Adapt
     }
     finish();
   });
-  store_->Load(kNsBase, [this, alive, finish](std::map<std::string, std::string> values) {
+  store_->Load(ns_base_, [this, alive, finish](std::map<std::string, std::string> values) {
     if (!*alive) return;
     for (const auto& [key, value] : values) {
       const std::vector<std::string> f = SplitFields(value);
@@ -270,12 +278,12 @@ SharedGroupsModel::SharedGroupsModel(std::shared_ptr<SyncMetaStore> store, Adapt
     saved_group_base_ = group_base_;
     finish();
   });
-  store_->Load(kNsDirty, [this, alive, finish](std::map<std::string, std::string> values) {
+  store_->Load(ns_dirty_, [this, alive, finish](std::map<std::string, std::string> values) {
     if (!*alive) return;
     for (const auto& [nid, flag] : values) dirty_.insert(nid);
     finish();
   });
-  store_->Load(kNsMeta, [this, alive, finish](std::map<std::string, std::string> values) {
+  store_->Load(ns_meta_, [this, alive, finish](std::map<std::string, std::string> values) {
     if (!*alive) return;
     device_id_ = values["device_id"];
     sync_id_ = values["sync_id"];
@@ -328,21 +336,21 @@ void SharedGroupsModel::AttachSync(SyncClock* clock, std::function<void(Outgoing
   if (!sync_id.empty() && !sync_id_.empty() && sync_id != sync_id_) ResetForNewAccount();
   if (!sync_id.empty() && sync_id != sync_id_) {
     sync_id_ = sync_id;
-    if (store_) store_->Put(kNsMeta, "sync_id", sync_id_);
+    if (store_) store_->Put(ns_meta_, "sync_id", sync_id_);
   }
   if (clock_) {
     if (last_hlc_) clock_->Observe(last_hlc_);
     const std::string device = clock_->device_id();
     if (!device.empty() && device != device_id_) {
       device_id_ = device;
-      if (store_) store_->Put(kNsMeta, "device_id", device_id_);
+      if (store_) store_->Put(ns_meta_, "device_id", device_id_);
     }
   }
   // Changes made while sync was off go out now.
   const std::set<std::string> dirty = std::move(dirty_);
   dirty_.clear();
   for (const std::string& nid : dirty) {
-    if (store_) store_->Erase(kNsDirty, nid);
+    if (store_) store_->Erase(ns_dirty_, nid);
     auto it = records_.find(nid);
     if (it != records_.end() && sink_) sink_(MakeOutgoing(nid, it->second));
   }
@@ -372,7 +380,7 @@ void SharedGroupsModel::ApplyRemote(std::vector<IncomingRecord> records, std::fu
     pb::PlainRecord merged = it == records_.end() ? r : MergeSharedGroupItem(it->second, r);
     if (it == records_.end() || !(merged == it->second)) {
       changed = true;
-      if (store_) store_->Put(kNsRecords, nid, HexEncode(pb::EncodeToString(merged)));
+      if (store_) store_->Put(ns_records_, nid, HexEncode(pb::EncodeToString(merged)));
     }
     if (pb::EncodeToString(merged) != pb::EncodeToString(r)) result.upload.push_back(MakeOutgoing(nid, merged));
     records_[nid] = std::move(merged);
@@ -390,7 +398,7 @@ void SharedGroupsModel::CollectAll(std::function<void(std::vector<OutgoingRecord
   std::vector<OutgoingRecord> out;
   for (const auto& [nid, r] : records_) out.push_back(MakeOutgoing(nid, r));
   for (const std::string& nid : dirty_) {
-    if (store_) store_->Erase(kNsDirty, nid);
+    if (store_) store_->Erase(ns_dirty_, nid);
   }
   dirty_.clear();
   done(std::move(out));
@@ -409,7 +417,7 @@ void SharedGroupsModel::TabsClosedByUser(const std::vector<std::string>& mirror_
   if (any) ScheduleReconcile(close_delay_ms_ > 0 ? close_delay_ms_ + 50 : 0);
 }
 
-size_t SharedGroupsModel::GroupCount() const { return DeriveSharedGroupsView(records_).groups.size(); }
+size_t SharedGroupsModel::GroupCount() const { return View().groups.size(); }
 
 SharedGroupsModel::MirrorResult SharedGroupsModel::MirrorGroup(int group_id) {
   if (!loaded_ || !local_ || !attached_) return MirrorResult::kUnavailable;
@@ -470,6 +478,9 @@ void SharedGroupsModel::ScheduleReconcile(int64_t delay_ms) {
 
 void SharedGroupsModel::Reconcile() {
   if (!loaded_ || !local_ || !local_ready_ || reconciling_) return;
+  // Pinned tabs: nothing is written or applied while sync is off (MirrorModelOptions::pinned); local changes made
+  // meanwhile are found against the base at the next reconcile.
+  if (options_.pinned && !attached_) return;
   reconciling_ = true;
   LocalMirrorState local = local_->Snapshot();
   LocalToRecords(&local);
@@ -519,14 +530,14 @@ bool SharedGroupsModel::LocalToRecords(LocalMirrorState* local) {
   }
   for (const LocalMirrorTab& t : local->strays) bound.insert(t.mirror_id);
 
-  auto close_tab_record = [&](const std::string& mirror_id) {
+  auto close_tab_record = [&](const std::string& mirror_id, bool keep_open) {
     const std::string nid = MirrorTabNaturalId(mirror_id);
     auto r = records_.find(nid);
     if (r == records_.end() || r->second.deleted) return;
     if (const pb::SharedGroupItem* item = ItemOf(r->second); item && item->placement) {
       emptied_groups.insert(item->placement->parent_guid);
     }
-    WriteTombstone(nid, false, st());
+    WriteTombstone(nid, keep_open, st());
   };
 
   // 1. Tabs the user closed (a while ago: a tab reopened with the same ID was moved, not closed).
@@ -535,14 +546,14 @@ bool SharedGroupsModel::LocalToRecords(LocalMirrorState* local) {
       ++it;
       continue;
     }
-    if (!bound.count(it->first)) close_tab_record(it->first);
+    if (!bound.count(it->first)) close_tab_record(it->first, false);
     it = pending_closes_.erase(it);
   }
 
   // 2. Tabs that left a mirrored group here (dragged out, pinned, ungrouped): closed on the other devices, kept
-  // here as normal tabs.
+  // here as normal tabs. Pinned tabs (unpinned here): unpinned on the other devices, kept open there too.
   for (const LocalMirrorTab& t : local->strays) {
-    if (tab_base_.count(t.mirror_id)) close_tab_record(t.mirror_id);
+    if (tab_base_.count(t.mirror_id)) close_tab_record(t.mirror_id, options_.pinned);
     local_->SetTabMirrorId(t.id, "");
     changed_local = true;
   }
@@ -730,7 +741,9 @@ bool SharedGroupsModel::LocalToRecords(LocalMirrorState* local) {
     }
   }
 
-  // 4. A group whose last tabs were closed here and that is not open here any more is deleted everywhere.
+  // 4. A group whose last tabs were closed here and that is not open here any more is deleted everywhere (never the
+  // pinned tabs' group).
+  if (options_.pinned) emptied_groups.clear();
   std::set<std::string> local_groups;
   for (const LocalMirrorGroup& g : local->groups) local_groups.insert(g.mirror_id);
   for (const std::string& gid : emptied_groups) {
@@ -747,7 +760,7 @@ bool SharedGroupsModel::LocalToRecords(LocalMirrorState* local) {
 }
 
 void SharedGroupsModel::ViewToLocal(std::set<std::string>* deferred) {
-  const SharedGroupsView view = DeriveSharedGroupsView(records_);
+  const SharedGroupsView view = View();
   LocalMirrorState local = local_->Snapshot();
 
   auto close_or_eject = [&](const LocalMirrorTab& t) {
@@ -844,6 +857,11 @@ void SharedGroupsModel::ViewToLocal(std::set<std::string>* deferred) {
       auto rec = records_.find(MirrorTabNaturalId(t.mirror_id));
       if (rec == records_.end()) continue;
       const pb::SharedGroupItem* item = ItemOf(rec->second);
+      if (rec->second.deleted && item && item->keep_open && options_.pinned) {
+        // Unpinned on another device: unpinned here too, and it stays open.
+        local_->EjectTabs({t.id}, false);
+        continue;
+      }
       if (rec->second.deleted && item && item->keep_open) {
         // Its old group stopped mirroring ("keep it") while the tab was moved into this live group: it stays here
         // and joins this group as a new tab (a new ID at the next reconcile).
@@ -929,7 +947,7 @@ void SharedGroupsModel::ViewToLocal(std::set<std::string>* deferred) {
 
 void SharedGroupsModel::UpdateBase(const LocalMirrorState& local, const std::set<std::string>& deferred) {
   std::map<std::string, std::string> view_url;
-  for (const MirroredGroupView& g : DeriveSharedGroupsView(records_).groups) {
+  for (const MirroredGroupView& g : View().groups) {
     for (const MirroredTabView& t : g.tabs) view_url[t.id] = t.url;
   }
   std::map<std::string, TabBase> tabs;
@@ -960,19 +978,19 @@ void SharedGroupsModel::PersistBase() {
   for (const auto& [id, b] : tab_base_) {
     auto s = saved_tab_base_.find(id);
     if (s != saved_tab_base_.end() && s->second == b) continue;
-    store_->Put(kNsBase, "t" + id,
+    store_->Put(ns_base_, "t" + id,
                 JoinFields({b.group, b.url, b.title, b.favicon_hash, b.seen_url, std::to_string(b.index)}));
   }
   for (const auto& [id, b] : saved_tab_base_) {
-    if (!tab_base_.count(id)) store_->Erase(kNsBase, "t" + id);
+    if (!tab_base_.count(id)) store_->Erase(ns_base_, "t" + id);
   }
   for (const auto& [id, b] : group_base_) {
     auto s = saved_group_base_.find(id);
     if (s != saved_group_base_.end() && s->second == b) continue;
-    store_->Put(kNsBase, "g" + id, JoinFields({b.title, b.color}));
+    store_->Put(ns_base_, "g" + id, JoinFields({b.title, b.color}));
   }
   for (const auto& [id, b] : saved_group_base_) {
-    if (!group_base_.count(id)) store_->Erase(kNsBase, "g" + id);
+    if (!group_base_.count(id)) store_->Erase(ns_base_, "g" + id);
   }
   saved_tab_base_ = tab_base_;
   saved_group_base_ = group_base_;
@@ -994,7 +1012,7 @@ SyncStamp SharedGroupsModel::Stamp() {
   }
   if (s.hlc > last_hlc_) {
     last_hlc_ = s.hlc;
-    if (store_) store_->Put(kNsMeta, "hlc", std::to_string(last_hlc_));
+    if (store_) store_->Put(ns_meta_, "hlc", std::to_string(last_hlc_));
   }
   return s;
 }
@@ -1002,11 +1020,11 @@ SyncStamp SharedGroupsModel::Stamp() {
 void SharedGroupsModel::Emit(const std::string& nid) {
   auto it = records_.find(nid);
   if (it == records_.end()) return;
-  if (store_) store_->Put(kNsRecords, nid, HexEncode(pb::EncodeToString(it->second)));
+  if (store_) store_->Put(ns_records_, nid, HexEncode(pb::EncodeToString(it->second)));
   if (attached_ && sink_) {
     sink_(MakeOutgoing(nid, it->second));
   } else if (dirty_.insert(nid).second && store_) {
-    store_->Put(kNsDirty, nid, "1");
+    store_->Put(ns_dirty_, nid, "1");
   }
 }
 
@@ -1031,8 +1049,8 @@ void SharedGroupsModel::PruneTombstones() {
   const int64_t now = env_.now_ms ? env_.now_ms() : 0;
   for (auto it = records_.begin(); it != records_.end();) {
     if (it->second.deleted && HlcPhysicalMs(it->second.hlc) + kTombstoneRetentionMs < now) {
-      if (store_) store_->Erase(kNsRecords, it->first);
-      if (dirty_.erase(it->first) && store_) store_->Erase(kNsDirty, it->first);
+      if (store_) store_->Erase(ns_records_, it->first);
+      if (dirty_.erase(it->first) && store_) store_->Erase(ns_dirty_, it->first);
       it = records_.erase(it);
     } else {
       ++it;
@@ -1048,10 +1066,10 @@ void SharedGroupsModel::ResetForNewAccount() {
     for (const LocalMirrorTab& t : state.strays) local_->SetTabMirrorId(t.id, "");
   }
   for (const auto& [nid, r] : records_) {
-    if (store_) store_->Erase(kNsRecords, nid);
+    if (store_) store_->Erase(ns_records_, nid);
   }
   for (const std::string& nid : dirty_) {
-    if (store_) store_->Erase(kNsDirty, nid);
+    if (store_) store_->Erase(ns_dirty_, nid);
   }
   records_.clear();
   dirty_.clear();
@@ -1067,11 +1085,12 @@ namespace {
 
 class SharedGroupsAdapter final : public CollectionAdapter {
  public:
-  SharedGroupsAdapter(std::function<SharedGroupsModel*()> find_model, std::function<std::string()> sync_id)
-      : find_model_(std::move(find_model)), sync_id_(std::move(sync_id)) {}
+  SharedGroupsAdapter(std::string type, std::function<SharedGroupsModel*()> find_model,
+                      std::function<std::string()> sync_id)
+      : type_(std::move(type)), find_model_(std::move(find_model)), sync_id_(std::move(sync_id)) {}
   ~SharedGroupsAdapter() override { Stop(); }
 
-  std::string type() const override { return "sharedgroups"; }
+  std::string type() const override { return type_; }
 
   void Start(SyncClock* clock, std::function<void(OutgoingRecord)> sink) override {
     clock_ = clock;
@@ -1128,6 +1147,7 @@ class SharedGroupsAdapter final : public CollectionAdapter {
     model->AttachSync(clock_, std::move(sink), sync_id_ ? sync_id_() : std::string());
   }
 
+  std::string type_;
   std::function<SharedGroupsModel*()> find_model_;
   std::function<std::string()> sync_id_;
   SyncClock* clock_ = nullptr;
@@ -1140,7 +1160,13 @@ class SharedGroupsAdapter final : public CollectionAdapter {
 
 std::unique_ptr<CollectionAdapter> CreateSharedGroupsAdapter(std::function<SharedGroupsModel*()> find_model,
                                                              std::function<std::string()> sync_id) {
-  return std::make_unique<SharedGroupsAdapter>(std::move(find_model), std::move(sync_id));
+  return std::make_unique<SharedGroupsAdapter>("sharedgroups", std::move(find_model), std::move(sync_id));
+}
+
+std::unique_ptr<CollectionAdapter> CreateMirrorModelAdapter(std::string type,
+                                                            std::function<SharedGroupsModel*()> find_model,
+                                                            std::function<std::string()> sync_id) {
+  return std::make_unique<SharedGroupsAdapter>(std::move(type), std::move(find_model), std::move(sync_id));
 }
 
 void RegisterSharedGroupsModel(const std::string& data_dir, SharedGroupsModel* model) {

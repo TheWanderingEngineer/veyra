@@ -1,0 +1,67 @@
+/* Tones of the workspace pages (lib/tones.ts): --tone-fill is a sticky-note paper, --tone the matching ink-strong
+   stroke (column bars, mind map branches, label pills), --tone-ink the text on the paper. Pastel paper in the light
+   theme, deep muted paper in the dark one; every --tone-ink pair meets 4.5:1 on its paper. */
+.tone {
+  --tone-ink: light-dark(#23212c, #f1f0f5);
+}
+.tone-yellow {
+  --tone-fill: light-dark(#fff1a8, #4a4120);
+  --tone: light-dark(#b08300, #f2cc4f);
+}
+.tone-orange {
+  --tone-fill: light-dark(#ffdcb5, #4e3221);
+  --tone: light-dark(#cc5f12, #ffae6e);
+}
+.tone-pink {
+  --tone-fill: light-dark(#ffd5e3, #4b2535);
+  --tone: light-dark(#cf3a76, #ff8fb8);
+}
+.tone-purple {
+  --tone-fill: light-dark(#e5dbff, #352c56);
+  --tone: light-dark(#7149dc, #b69cff);
+}
+.tone-blue {
+  --tone-fill: light-dark(#d3e6ff, #1f3551);
+  --tone: light-dark(#2a6fd6, #8ab8ff);
+}
+.tone-teal {
+  --tone-fill: light-dark(#c8efe8, #1c403c);
+  --tone: light-dark(#0f857a, #6fd8c8);
+}
+.tone-green {
+  --tone-fill: light-dark(#d8f1c8, #27402b);
+  --tone: light-dark(#38862c, #93d67f);
+}
+.tone-grey {
+  --tone-fill: light-dark(#e7e7ee, #2f2f39);
+  --tone: light-dark(#666673, #a9a9b6);
+}
+/* A custom color: the page sets --tone-fill and --tone-ink inline (CSSOM, allowed by the CSP); the stroke is the fill. */
+.tone-custom {
+  --tone: var(--tone-fill);
+}
+/* Swatch buttons of the color pickers. */
+.swatch {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--tone-fill, var(--surface));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklab, var(--tone, var(--border-strong)) 55%, transparent),
+    0 0 0 0 var(--focus-ring);
+  cursor: pointer;
+  transition:
+    scale var(--motion-standard) var(--ease-spring),
+    box-shadow var(--motion-micro) var(--ease-standard);
+}
+.swatch:hover {
+  scale: 1.12;
+}
+.swatch[aria-checked='true'] {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklab, var(--tone, var(--border-strong)) 55%, transparent),
+    0 0 0 2px var(--bg),
+    0 0 0 4px var(--tone, var(--accent));
+}

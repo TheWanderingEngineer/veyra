@@ -36,7 +36,9 @@ inline constexpr const char* kProfileTypes[] = {"bookmarks", "history", "tabs", 
                                                 "passwords",
                                                 "sharedgroups",  // mirrored tab groups
                                                 "readinglist",
-                                                "clipboard"};  // universal clipboard (SYNC-019)
+                                                "clipboard",   // universal clipboard (SYNC-019)
+                                                "ambient",     // ambient mixes (AMB-011)
+                                                "pinnedtabs"};  // pinned tabs (SYNC-050)
 
 struct EngineConfig {
   std::string db_path = ":memory:";

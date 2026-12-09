@@ -24,6 +24,7 @@ message PlainRecord {
     SharedGroupItem shared_group = 18;
     ReadingListItem reading_list = 19;  // collection "readinglist_<sync id>" (client 0.2.8)
     ClipboardItem clipboard = 20;       // collection "clipboard_<sync id>" (client 0.2.9)
+    AmbientItem ambient = 21;           // collection "ambient_<sync id>" (client 0.2.10)
   }
 }
 
@@ -263,4 +264,24 @@ message ClipboardItem {
   int64 created_ms = 12;   // head: when it was copied (sender's clock)
   string device_name = 13; // head: the sender's device name ("From Mac" hint)
   string platform = 14;    // head: "windows" | "macos" | "linux"
+}
+
+// ---- ambient mixes (collection "ambient_<sync id>", client 0.2.10; SYNC_PROTOCOL 13, 13.1; AMB-011) ----
+
+// One saved ambient mix, one custom YouTube source of the ambient player, or the profile's default mix. Every record
+// is one last-writer-wins unit ordered by (PlainRecord.hlc, PlainRecord.device_id): an edit replaces the whole item,
+// a delete is a tombstone (PlainRecord.deleted, keeping only item_id and kind) that wins over every older write, and a
+// later write brings the item back. Mixes refer to sources by their item_id, never by a device's local id.
+message AmbientItem {
+  string item_id = 1;      // 32 lowercase hex (mixes and sources); "default" for the default mix (kind 3)
+  uint32 kind = 2;         // 1 saved mix, 2 YouTube source, 3 the default mix
+  string name = 3;         // mix / source: the user's name (at most 60 bytes)
+  string spec = 4;         // mix: "master=0.80;rain=0.60;yt:<source item_id>=0.50;yt:<source item_id>:m=1"
+  string video_id = 5;     // source: the YouTube video id (11 characters)
+  string title = 6;        // source: the video title the player reported (at most 200 bytes)
+  uint64 duration_ms = 7;  // source: the video length (0: live or unknown)
+  string options = 8;      // source: "loop=all;start=0;a=0;b=0;speed=1.00;fi=1500;fo=1500;fl=1"
+  string thumb = 9;        // source: "" or a small poster as a data:image/ URL (at most 48 KiB)
+  int64 created_ms = 10;   // mix / source: when it was first saved (sources are listed oldest first)
+  string value = 11;       // default mix: a preset id ("focus") or "mix:<mix item_id>"
 }

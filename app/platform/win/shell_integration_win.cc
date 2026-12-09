@@ -224,4 +224,48 @@ bool IsUserDataRootInUse(const std::string& root) {
   return GetLastError() == ERROR_SHARING_VIOLATION;
 }
 
+namespace {
+
+std::function<void()>& SessionEndCallback() {
+  static std::function<void()> callback;
+  return callback;
+}
+
+// A hidden top-level window: only top-level windows get the broadcast
+// WM_QUERYENDSESSION / WM_ENDSESSION (a message-only window does not).
+LRESULT CALLBACK SessionEndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
+  switch (msg) {
+    case WM_QUERYENDSESSION:
+      return TRUE;  // Never block a log off; the session is saved below.
+    case WM_ENDSESSION:
+      if (wparam) {
+        // Once: the session ends for good and the process ends after this.
+        std::function<void()> callback = std::move(SessionEndCallback());
+        SessionEndCallback() = nullptr;
+        if (callback) callback();
+      }
+      return 0;
+    default:
+      return DefWindowProcW(hwnd, msg, wparam, lparam);
+  }
+}
+
+}  // namespace
+
+void WatchSessionEnd(std::function<void()> on_end) {
+  static bool created = false;
+  SessionEndCallback() = std::move(on_end);
+  if (created) return;
+  created = true;
+  WNDCLASSEXW wc = {};
+  wc.cbSize = sizeof(wc);
+  wc.lpfnWndProc = SessionEndProc;
+  wc.hInstance = GetModuleHandleW(nullptr);
+  wc.lpszClassName = kSessionEndWindowClass;
+  RegisterClassExW(&wc);
+  // Never shown, no taskbar button (WS_EX_TOOLWINDOW), zero size.
+  CreateWindowExW(WS_EX_TOOLWINDOW, kSessionEndWindowClass, L"", WS_POPUP, 0, 0, 0, 0, nullptr,
+                  nullptr, wc.hInstance, nullptr);
+}
+
 }  // namespace veyra::platform

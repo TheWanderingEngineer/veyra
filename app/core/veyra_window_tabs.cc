@@ -148,7 +148,9 @@ int VeyraWindow::CreateRestored(const RestoredWindow& window, bool is_private,
   w->moved_from_window_ = moved_from_window;  // TAB-016.
   // WIN-004: where it was (moved onto a monitor if that one is gone).
   const WindowPlacement& p = window.placement;
+  w->initial_sidebar_hidden_ = p.sidebar_hidden;  // SES-001.
   if (p.valid()) {
+    w->initial_system_fullscreen_ = p.state == 2 && p.system_fullscreen;
     w->initial_placement_ = window::Placement{
         {p.x, p.y, p.width, p.height},
         window::ShowStateFromInt(p.state).value_or(window::ShowState::kNormal)};
@@ -172,6 +174,7 @@ int VeyraWindow::InsertNewTab(const std::string& url,
   tab->title = options.title.empty() ? "New Tab" : options.title;
   tab->custom_title = tabs::SanitizeTabName(options.custom_title);
   tab->mirror_id = options.mirror_id;
+  tab->muted = options.muted;  // Applied once the browser exists.
   if (StartsWith(options.favicon, "data:image/png;base64,") &&
       options.favicon.size() <= 8 * 1024) {
     tab->favicon = options.favicon;
@@ -265,6 +268,7 @@ void VeyraWindow::OpenInitialTabs() {
     options.favicon = t.favicon;
     if (!is_private_) options.mirror_id = t.mirror_id;
     options.ghost = t.ghost;  // TAB-017: idle since it was last used.
+    options.muted = t.muted;  // TAB-005.
     options.ghost_minutes = t.ghost_minutes;
     options.ghost_idle_ms = t.ghost ? tabs::RestoredIdleMs(t.ghost_last_used_ms, GhostWallMs()) : 0;
     const bool internal = t.url.empty() || IsUiUrl(t.url);
@@ -528,6 +532,34 @@ bool VeyraWindow::RenameTab(int id, const std::string& name) {
   return true;
 }
 
+bool VeyraWindow::RenameTabCommand(int id) {
+  Tab* tab = FindTabById(id);
+  if (!tab || tab->closing || !strip_.Contains(id) || !ui_browser_) return false;
+  ExitPageFullscreen();  // The field is in the sidebar (no-op if none).
+  // The name field is in the tab panel: show it if Ctrl/Cmd+Shift+E or full
+  // screen hid it, open a collapsed one over the page (as the address field).
+  if (sidebar_hidden_ || fullscreen_) {
+    sidebar_hidden_ = false;
+    SetSidebarVisible(true);
+  }
+  if (sidebar_collapsed_ || focus_mode_) SetSidebarPeek(true);
+  FocusSidebar();
+  CefRefPtr<CefDictionaryValue> data = CefDictionaryValue::Create();
+  data->SetInt("id", id);
+  PushEvent("tabs.rename", data);
+  // From the palette, the window just became active again and (macOS) may
+  // hand the keys back to the page a moment later: once more when the field
+  // is open (ui.focus {field: true}).
+  CefPostDelayedTask(TID_UI,
+                     base::BindOnce(
+                         [](CefRefPtr<VeyraWindow> self) {
+                           if (self->sidebar_field_open_ && !self->closing_) self->FocusSidebar();
+                         },
+                         CefRefPtr<VeyraWindow>(this)),
+                     300);
+  return true;
+}
+
 bool VeyraWindow::ReloadTab(int id) {
   Tab* tab = FindTabById(id);
   if (!tab || tab->closing) return false;
@@ -734,6 +766,7 @@ void VeyraWindow::RestoreTabHere(const RestoredTab& restored,
   options.title = restored.title;
   options.custom_title = restored.custom_title;
   options.favicon = restored.favicon;
+  options.muted = restored.muted;
   if (group_id) options.index = strip_.GroupRange(group_id)->second + 1;
   const int id = InsertNewTab(url, options);
   if (id && group && !restored.pinned && !group_id) {

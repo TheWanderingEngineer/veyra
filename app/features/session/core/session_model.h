@@ -108,6 +108,7 @@ class SessionModel {
     bool ghost = false;        // TAB-017 (never recently closed).
     int ghost_minutes = 0;
     int64_t ghost_last_used_ms = 0;
+    bool muted = false;  // TAB-005.
 
     bool operator==(const Tab&) const = default;
   };

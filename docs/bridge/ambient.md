@@ -221,6 +221,32 @@ Player API's messages (play, pause, seek, volume, speed) and which reports its s
   On a Retina display the players are 320 x 200 points, so YouTube may pick a larger stream than at 100 % on Windows.
   Other platforms: a stub; sources fail with a "player" error (PLT-008).
 
+## Sync (AMB-011)
+
+Saved mixes, custom YouTube sources and the default mix are the same on every device of the account that syncs the
+profile (Veyra Sync, collection `ambient_<sync id>`, `PlainRecord.ambient = 21`, `docs/SYNC_PROTOCOL.md` 13 and 13.1
+"Ambient mixes"), end-to-end encrypted. On by default; Settings → Sync → "Ambient mixes" turns it off for the profile.
+No bridge commands of its own: a change from another device arrives as `ambient.mixesChanged` (the new library) and `ambient.changed`, like a
+local one.
+
+- **What syncs:** saving, renaming, changing and deleting a mix (its sounds, volumes and YouTube layers); adding,
+  changing (loop options, title) and deleting a YouTube source; the default mix ("Play on start"). The order is the
+  UI's (mixes by name, sources oldest first).
+- **What does not:** what is playing, the current unsaved mix and its volumes, the last mix played, playback
+  positions. The other ambient preferences travel with the "settings" collection.
+- **Conflicts:** last writer wins per mix / source (the whole item); a delete wins over older edits, a later save
+  brings it back. The same mix saved on two devices before they synced becomes one; two different mixes with the same
+  name are both kept and the one that arrives is renamed "<name> (2)" everywhere. A mix that uses a YouTube source
+  arrives with it (the source first). Limits as in the UI: 50 mixes, 50 sources.
+- **The player:** a remote change never starts, stops or changes what is playing. If the mix that is playing was
+  changed or deleted elsewhere, the mini-player shows it as a custom mix; a default mix that was deleted elsewhere goes
+  back to the built-in default.
+- Where: `app/features/sync/collections/core/ambient_sync.{h,cc}` (rules and the reconcile, one SQLite transaction on
+  `ambient.db`: tables `sync_items`, `sync_meta`, migration 3; never any playback data),
+  `app/features/ambient/core/ambient_sync_access.h` and `AmbientFeature::SyncAccess` (the feature tells the adapter
+  after every local change and reloads after a synced one). Tests: `tests/unit/sync_ambient_test.cc` (two and three
+  devices), `tests/sync/syncpin_e2e.ps1` / `tests/sync/sync_pair_e2e_mac.sh syncpin` (two browsers, live server).
+
 ## Tests
 
 - Unit (`tests/unit/ambient_dsp_test.cc`, `ambient_mixer_test.cc`, `ambient_model_test.cc`): every generator bounded,
@@ -288,8 +314,8 @@ Chromium runs the processes of pages without a visible window at idle priority u
 loaded once more after 6 s, then the source reports "did not answer in time" (adding: after 15 s, playing: after
 25 s) and can be tried again; the end-to-end test then skips or fails. Not solved: giving those processes normal
 priority while they load needs a hook CEF does not offer (only the page's own process is kept out of it).
-Local music files and folders (AMB-005), internet radio (the rest of AMB-006), OS media controls / media keys (AMB-009), sync of
-settings and mixes (AMB-011, no sync yet), button placement other than the sidebar footer (toolbar in horizontal-tab
+Local music files and folders (AMB-005), internet radio (the rest of AMB-006), OS media controls / media keys (AMB-009), a manual
+order of saved mixes (they sort by name; sync AMB-011 is done, see "Sync"), button placement other than the sidebar footer (toolbar in horizontal-tab
 mode), the right-side panel library, CC0 recordings (birds, café). macOS: switching the default output while playing (headphones) and a device
 whose rate changes were not tried by hand (the test Mac's settings were not touched); the ducking self-test opens its
 audio tab in the foreground there (a background tab on macOS is a hidden Alloy view, whose media Chromium defers until

@@ -1,7 +1,7 @@
 // Plain data types and URL rules shared by the session model, the session
 // store and the session feature. CEF-free (unit tested).
 // Covers: SES-001, SES-002, SES-003, STR-001, STR-002, PIN-002, GRP-001, MEM-006,
-// WIN-004, TAB-014
+// WIN-004, TAB-014, TAB-005 (muted tabs, schema v8)
 
 #pragma once
 
@@ -31,6 +31,7 @@ struct TabState {
   bool ghost = false;
   int ghost_minutes = 0;
   int64_t ghost_last_used_ms = 0;
+  bool muted = false;  // TAB-005 (veyra::TabInfo::muted).
 };
 
 // A tab group as the window code reports it (mirror of veyra::TabGroupInfo).
@@ -75,6 +76,8 @@ struct SavedTab {
   bool ghost = false;
   int ghost_minutes = 0;
   int64_t ghost_last_used_ms = 0;
+  // TAB-005 (schema v8): the user muted the tab; it comes back muted.
+  bool muted = false;
 
   // What lists show for the tab (recently closed): its name, else |title|.
   const std::string& display_title() const { return custom_title.empty() ? title : custom_title; }
@@ -84,12 +87,18 @@ struct SavedTab {
 // Where a window was (WIN-004, schema v3): normal bounds in screen DIP and
 // its show state (0 normal, 1 maximized, 2 full screen). width/height 0:
 // unknown (older snapshots); the window then opens like a new one.
+// Schema v8 (SES-001, "same everything"): |sidebar_hidden| (the window's
+// sidebar hidden with Ctrl/Cmd+Shift+E) and |system_fullscreen| (state 2
+// entered by the system, e.g. the macOS green button, with the sidebar
+// still shown; false: Veyra's own full screen, F11 / Ctrl+Cmd+F).
 struct SavedPlacement {
   int x = 0;
   int y = 0;
   int width = 0;
   int height = 0;
   int state = 0;
+  bool sidebar_hidden = false;
+  bool system_fullscreen = false;
 
   bool valid() const;
   bool operator==(const SavedPlacement&) const = default;
@@ -135,7 +144,9 @@ struct ClosedItem {
 enum class StartupMode { kNewTab, kRestore, kPages };
 
 struct StartupSettings {
-  StartupMode mode = StartupMode::kNewTab;  // STR-001 default.
+  // SES-001 (0.2.10): Veyra continues where it left off unless the user
+  // chose otherwise; a profile that never chose (nothing stored) gets it too.
+  StartupMode mode = StartupMode::kRestore;
   std::vector<std::string> pages;           // For kPages.
 
   bool operator==(const StartupSettings&) const = default;

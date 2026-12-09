@@ -15,7 +15,7 @@
   import { tick } from 'svelte';
   import Favicon from './Favicon.svelte';
   import Icon from './Icon.svelte';
-  import { send, ui } from '../lib/store.svelte';
+  import { onFeatureEvent, send, ui } from '../lib/store.svelte';
   import { tabFlip, tabIn, tabOut } from '../lib/motion';
   import { colorName, paintGroupColors } from '../lib/groupColor';
   import { hostOf } from '../lib/url';
@@ -168,6 +168,8 @@
 
   // TAB-014: the name field (lazy chunk) in place of a row's title; a pinned tile opens it in its menu.
   const rename = (id: number) => void import('../lib/tabExtras').then((m) => m.renameTab(scroller, id, openMenu));
+  // The palette's "Rename tab" (tab.rename): the native side names the tab.
+  $effect(() => onFeatureEvent('tabs.rename', (d) => rename(Number(d.id))));
   function closeMenu(returnFocus: boolean) {
     const key = menu && `${menu.kind[0]}${menu.id}`;
     menu = null;

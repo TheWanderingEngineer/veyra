@@ -557,6 +557,12 @@ class VeyraWindow : public CefWindowDelegate,
   bool RetargetSleepingTab(int tab_id, const RestoredTab& tab);
   // Closes a tab; the window's last tab gets a new tab page first.
   void CloseTabKeepWindow(int tab_id);
+  // Pinned tabs in sync (SYNC-050, app/features/pinsync): a pinned sleeping
+  // placeholder at |index| among this window's pinned tabs (clamped).
+  // Returns its id (0: failed).
+  int OpenPinnedMirrorTab(int index, const RestoredTab& tab);
+  // Moves a pinned tab to |index| among this window's pinned tabs.
+  bool MovePinnedMirrorTab(int tab_id, int index);
 
   // ---- Sleeping tabs (MEM-001..MEM-004, app/core/veyra_window_memory.cc).
   //
@@ -572,6 +578,10 @@ class VeyraWindow : public CefWindowDelegate,
   // "Sleep tab" (tab menu, tab.sleep): an active tab hands the focus to its
   // neighbour first. False if there is nothing to put to sleep.
   bool SleepTabCommand(int id);
+  // "Rename tab" (TAB-014, the palette's tab.rename): shows the tab panel if
+  // it is hidden, gives it the keys and asks the sidebar to open tab |id|'s
+  // name field ("tabs.rename" event). False without such a tab or sidebar.
+  bool RenameTabCommand(int id);
   // "Sleep other tabs": every other tab of this window except pinned tabs
   // and never-sleep sites (activates |id| first). Number of tabs asked.
   int SleepOtherTabs(int id);
@@ -733,6 +743,10 @@ class VeyraWindow : public CefWindowDelegate,
   // now and once more after Chromium has finished its own changes.
   void RelayoutTabWindowsSoon();
   int page_fullscreen_tab_ = 0;  // Tab whose page is in full screen (0: none).
+  // The page's full screen put the window into full screen (it was not
+  // already, by F11 / Ctrl+Cmd+F or the system's green button): only then
+  // does leaving the page's full screen take the window out of it again.
+  bool page_fullscreen_set_window_ = false;
   int refocus_page_tab_ = 0;     // Just left it: the keys go back to its page.
   // ---- Window chrome (WIN-002/003/004, VT-002, OSW-001;
   // app/core/veyra_window_frame.cc).
@@ -818,6 +832,10 @@ class VeyraWindow : public CefWindowDelegate,
   // Placement: restored windows set |initial_placement_| (else cascade);
   // |normal_bounds_| follows the restored bounds while the window lives.
   window::Placement initial_placement_;
+  // SES-001: a restored window comes back with its sidebar hidden / in the
+  // system's full screen (macOS green button) as it was.
+  bool initial_sidebar_hidden_ = false;
+  bool initial_system_fullscreen_ = false;
   bool placement_chosen_ = false;
   window::Rect normal_bounds_;
   window::ShowState placement_state_ = window::ShowState::kNormal;
@@ -874,6 +892,7 @@ class VeyraWindow : public CefWindowDelegate,
     bool ghost = false;
     int ghost_minutes = 0;
     int64_t ghost_idle_ms = 0;
+    bool muted = false;  // TAB-005: muted from the start (session restore).
   };
 
   struct Tab {
@@ -1194,6 +1213,7 @@ class VeyraWindow : public CefWindowDelegate,
 
   // Sends the full UI state snapshot to the sidebar (see ui/BRIDGE.md).
   void PushState();
+  CefRefPtr<CefDictionaryValue> StateData();  // What PushState sends.
   void PushEvent(const std::string& name, CefRefPtr<CefDictionaryValue> data);
   // Sends a feature event to the sidebar and every subscribed internal page.
   void BroadcastEvent(const std::string& name, CefRefPtr<CefDictionaryValue> data);
@@ -1236,6 +1256,13 @@ class VeyraWindow : public CefWindowDelegate,
   // would steal the keys from the address field; OnAfterCreated and the
   // first load end give the focus back. Cleared by any other focus change.
   int focus_address_for_tab_ = 0;
+  // TAB-014: a text field in the sidebar that is not the address field is
+  // being edited (a tab's name field, `ui.focus {field: true}` .. `{field:
+  // false}`). A double-click on another tab's title activates that tab first,
+  // and its page takes the keys (FocusActiveTab, a lazy tab's browser being
+  // created, its first load): while this is set they stay in the sidebar.
+  // Cleared by the field, a sidebar reload and typing into a page.
+  bool sidebar_field_open_ = false;
   // Gives the keyboard to the sidebar: OS focus to this window, then the
   // sidebar view (a tab's child window may hold the OS focus otherwise).
   void FocusSidebar();
