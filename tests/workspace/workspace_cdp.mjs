@@ -344,7 +344,8 @@ if (phase === 'main') {
     md.page.close();
     const slept = await call('tabs.sleep', { id: md.tab });
     check(await until(async () => (await rows()).find((r) => r.id === md.tab)?.sleeping, 4000), 'then it sleeps like any tab', JSON.stringify(slept));
-    check(!(await pageTargets(`veyra://mindmap/?id=${md.id}`)).length, 'its page is gone while it sleeps');
+    check(await until(async () => !(await pageTargets(`veyra://mindmap/?id=${md.id}`)).length, 4000), 'its page is gone while it sleeps',
+      JSON.stringify((await pageTargets(`veyra://mindmap/?id=${md.id}`)).map((t) => t.url)));
     await call('tabs.activate', { id: md.tab });
     check(await until(async () => (await pageTargets(`veyra://mindmap/?id=${md.id}`)).length === 1, 8000), 'activated, it wakes on the same document');
     await call('tabs.activate', { id: kb.tab });
