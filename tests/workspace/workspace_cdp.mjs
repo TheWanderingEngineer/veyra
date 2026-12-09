@@ -103,6 +103,9 @@ let sb = await connect(sidebarTarget);
 let { js, send, call } = sb;
 const jsUntil = (expr, ms) => until(() => js(expr), ms);
 await jsUntil(`!!document.querySelector('.tabs .new-tab')`, 20000);
+// Let startup settle (the first tab's page loads and the window moves the focus) before the menus are tried.
+await until(async () => (await targets()).some((t) => t.type === 'page' && !t.url.startsWith('veyra://ui/') && t.url !== 'about:blank'), 10000);
+await sleep(1500);
 
 const rows = () =>
   js(`[...document.querySelectorAll('.tabs .tab[data-key^="t"]')].map((e) => ({ id: Number(e.dataset.key.slice(1)),
@@ -166,9 +169,11 @@ if (phase === 'main') {
   await clickAt(fr.x, fr.y, 'right');
   check(await until(() => js(`!!document.querySelector('.menu[role="menu"]') && !document.querySelector('.ws-menu')`), 3000), 'right-click on a tab still opens the tab menu');
   // The menu takes the focus a moment after it shows (at once with the press on macOS, where the menu opens on it).
-  await until(() => js(`!!document.activeElement?.closest('.menu[role="menu"]')`), 2000);
+  const menuFocused = await until(() => js(`!!document.activeElement?.closest('.menu[role="menu"]')`), 2000);
+  await js(`window.__keys = []; document.addEventListener('keydown', (e) => window.__keys.push(e.key + '@' + (e.target.className || e.target.tagName)), { capture: true }); 1`);
   await key('Escape', 'Escape', 27);
-  check(await until(() => js(`!document.querySelector('.menu')`), 2000), 'Esc closes the tab menu');
+  check(await until(() => js(`!document.querySelector('.menu')`), 2000), 'Esc closes the tab menu',
+    `focus in menu ${menuFocused}, keys ${await js('JSON.stringify(window.__keys)')}, focus ${await js(`(document.activeElement?.outerHTML ?? '').slice(0, 90)`)}, menus ${await js(`document.querySelectorAll('.menu').length`)}`);
   // On the New tab row (right-click, and the context-menu key with the focus there).
   const nt = await rect('.tabs .new-tab');
   // The pointer comes from the first tab: wait until its hover card (macOS) no longer covers the row.
