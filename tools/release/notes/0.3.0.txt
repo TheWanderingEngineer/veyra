@@ -1,0 +1,47 @@
+Changes
+- Workspace tabs: right-click the sidebar's empty space for a "New" menu with Kanban board, Canvas, Mind map,
+  Dashboard and Pomodoro (plus New browser tab, Vault and Stash). Each one opens as a normal tab you can pin,
+  rename, move, close and reopen; your boards are saved on this device. "Customize menu" hides or reorders items.
+  - Kanban board: columns and cards with smooth drag and drop, sticky-note colors per card, details, checklists,
+    labels, due dates, priority, filter, archive, undo.
+  - Canvas: an infinite whiteboard with text, sticky notes, shapes, arrows that follow shapes, a pen, and rich text
+    (bold, sizes, fonts, headings, lists, colors); export as PNG or SVG.
+  - Mind map: ideas around a central topic (Tab adds a child, Enter a sibling), tidy automatic layout, colors,
+    collapse, drag to move, export.
+  - Dashboard: a grid of widgets you arrange: clocks, calendar, countdown, notes, to-do, quick links, weather,
+    currency and crypto prices (display only), RSS feeds, a value from any web page or JSON address that you watch
+    for changes, Veyra's usage meters and reading list. Web data is fetched by Veyra without your cookies.
+  - Pomodoro: a big, calm focus timer with a ring, focus and break lengths, today's timeline, chimes for start, break
+    and end, your own sounds, and it rings on time even in a background tab.
+- Your tabs now come back automatically when you start Veyra: every window, in the same order, with pins, groups,
+  names and muted tabs (Settings → On startup still lets you choose otherwise).
+- If Veyra closes unexpectedly, the next start says so with "Save report…": a zip you can send (version, system,
+  the crash file and a log with web addresses removed). Nothing is uploaded. Also in Settings → System → Crash
+  reports.
+- My mixes sync: adding, changing or deleting an ambient mix (YouTube mixes too) shows on your other devices in
+  about a second.
+- Pinned tabs sync: pinning, unpinning, closing, reordering or navigating a pinned tab follows on your other
+  devices (Settings → Sync → Pinned tabs).
+- Fixed: Google sign-in on the Mac closed Veyra after entering an email that has a passkey. The Mac may now ask
+  once whether Veyra may use Bluetooth (for "use your phone as a passkey").
+- Fixed: renaming a tab did not stick on tabs that were not selected or still asleep (common after a restart).
+  Also "Rename tab" in the command palette.
+- Fixed: leaving a video's full screen on the Mac also took the whole window out of full screen.
+- Fixed: Veyra's own pages could not reload themselves ("Try again" buttons did nothing).
+
+Security fixes
+- Mac: privacy usage texts for Bluetooth, camera, microphone and location; without them macOS ended Veyra when a
+  site asked for one of these.
+
+Known gaps
+- Workspace boards are saved on this device only (not synced yet). Dashboard can watch only what a page has
+  without running scripts.
+- Tab history (Back/Forward) of restored tabs does not come back (an engine limit).
+- Tested by scripts on Windows and the Mac with test profiles. Not yet tried by hand: the look and feel of the new
+  pages with a real mouse and trackpad, Pomodoro sounds, the real Save dialog, Mac full screen (the Mac screen was
+  locked during tests), real OS shutdown.
+
+Status changes
+- New: workspace tabs WRK-001, Kanban WRK-002, Canvas WRK-003, Mind map WRK-004, Dashboard WRK-005, Pomodoro
+  WRK-006; ambient mixes sync AMB-011; pinned tabs sync SYNC-050; crash notice and report REL-011.
+- Updated: session restore by default SES-001 / STR-001; tab rename; page full screen.
