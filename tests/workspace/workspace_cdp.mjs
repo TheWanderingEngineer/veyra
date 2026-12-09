@@ -169,8 +169,13 @@ if (phase === 'main') {
   await until(() => js(`!document.querySelector('.menu')`), 2000);
   // On the New tab row (right-click, and the context-menu key with the focus there).
   const nt = await rect('.tabs .new-tab');
+  // The pointer comes from the first tab: wait until its hover card (macOS) no longer covers the row.
+  await mouse('mouseMoved', nt.x, nt.y);
+  const atPoint = `document.elementFromPoint(${nt.x}, ${nt.y})`;
+  await until(() => js(`!!${atPoint}?.closest('.new-tab')`), 3000);
   await clickAt(nt.x, nt.y, 'right');
-  check(await until(menuOpen, 3000), 'right-click on the New tab row opens it too');
+  check(await until(menuOpen, 3000), 'right-click on the New tab row opens it too',
+    await js(`(${atPoint}?.outerHTML ?? 'nothing').slice(0, 120)`));
   await key('Escape', 'Escape', 27);
   await until(async () => !(await menuOpen()), 2000);
   await js(`document.querySelector('.tabs .new-tab').focus(); 1`);
@@ -217,34 +222,37 @@ if (phase === 'main') {
 
   // ---------------------------------------------------------------- documents
   const kb = opened.kanban;
-  const g1 = await call('workspace.get', { id: kb.id });
+  // The store checks use a document no page has open: a kind's own page may save its starter content as it opens.
+  const sd = await call('workspace.create', { kind: 'kanban' });
+  check(/^[0-9a-f]{16}$/.test(sd?.id ?? '') && sd?.rev === 1, 'workspace.create makes a document without a tab', JSON.stringify(sd));
+  const g1 = await call('workspace.get', { id: sd.id });
   check(g1?.rev === 1 && g1?.title === 'Kanban board' && typeof g1?.data === 'object', 'workspace.get: rev 1, default title, data {}', JSON.stringify(g1));
   const big = { v: 1, cards: Array.from({ length: 4000 }, (_, i) => ({ id: i, text: `Card ${i} `.repeat(20) })) };
-  const s1 = await kb.page.call('workspace.save', { id: kb.id, rev: 1, data: big, instance: 'e2etest' });
+  const s1 = await kb.page.call('workspace.save', { id: sd.id, rev: 1, data: big, instance: 'e2etest' });
   check(s1?.rev === 2, `workspace.save of ${(JSON.stringify(big).length / 1048576).toFixed(1)} MiB: rev 2`, JSON.stringify(s1).slice(0, 120));
-  const s2 = await call('workspace.save', { id: kb.id, rev: 1, data: { v: 9 } });
+  const s2 = await call('workspace.save', { id: sd.id, rev: 1, data: { v: 9 } });
   check(s2 === '409 2', 'a save based on an old rev: 409 with the current rev', String(s2));
-  const g2 = await call('workspace.get', { id: kb.id });
+  const g2 = await call('workspace.get', { id: sd.id });
   check(g2?.data?.cards?.length === 4000 && g2.data.cards[3999].id === 3999, 'the saved data comes back');
-  const tooBig = await kb.page.call('workspace.save', { id: kb.id, rev: 2, data: { s: 'x'.repeat(8.5 * 1048576) } });
+  const tooBig = await kb.page.call('workspace.save', { id: sd.id, rev: 2, data: { s: 'x'.repeat(8.5 * 1048576) } });
   check(/^(400|413)/.test(String(tooBig)), 'data over 8 MiB is refused', String(tooBig).slice(0, 60));
-  check(String(await call('workspace.save', { id: kb.id, rev: 2, data: [1] })).startsWith('400'), 'data that is not an object is refused');
+  check(String(await call('workspace.save', { id: sd.id, rev: 2, data: [1] })).startsWith('400'), 'data that is not an object is refused');
   check(String(await call('workspace.get', { id: 'nothex' })).startsWith('400'), 'a bad id is refused');
   check(String(await call('workspace.open', { kind: 'notes' })).startsWith('400'), 'an unknown kind is refused');
-  const r1 = await call('workspace.save', { id: kb.id, rev: 2, title: '  Launch plan  ' });
-  check(r1?.rev === 3 && (await call('workspace.get', { id: kb.id }))?.title === 'Launch plan', 'renaming the document (title only) keeps its data');
-  check(String(await call('workspace.save', { id: kb.id, rev: 3, title: '   ' })).startsWith('400'), 'an empty title is refused');
+  const r1 = await call('workspace.save', { id: sd.id, rev: 2, title: '  Launch plan  ' });
+  check(r1?.rev === 3 && (await call('workspace.get', { id: sd.id }))?.title === 'Launch plan', 'renaming the document (title only) keeps its data');
+  check(String(await call('workspace.save', { id: sd.id, rev: 3, title: '   ' })).startsWith('400'), 'an empty title is refused');
   // A page hears workspace.changed for another page's save.
   const cv = opened.canvas;
   if (cv) {
     await cv.page.js(`window.__changes = []; window.cefQuery({ request: JSON.stringify({ v: 1, cmd: 'events.subscribe', args: {} }), persistent: true,
       onSuccess: (r) => { try { const m = JSON.parse(r); if (m.event === 'workspace.changed') window.__changes.push(m.data); } catch {} }, onFailure: () => {} }); 1`);
-    await call('workspace.save', { id: kb.id, rev: 3, data: { v: 1, cards: [] }, instance: 'abc123' });
-    check(await until(() => cv.page.js(`window.__changes.some((d) => d.id === ${JSON.stringify(kb.id)} && d.rev === 4 && d.by === 'abc123' && d.kind === 'kanban')`), 3000), 'other pages get workspace.changed {id, rev, kind, by}');
+    await call('workspace.save', { id: sd.id, rev: 3, data: { v: 1, cards: [] }, instance: 'abc123' });
+    check(await until(() => cv.page.js(`window.__changes.some((d) => d.id === ${JSON.stringify(sd.id)} && d.rev === 4 && d.by === 'abc123' && d.kind === 'kanban')`), 3000), 'other pages get workspace.changed {id, rev, kind, by}');
   }
   // Delete and restore (a page asks; the 404 says "deleted"), duplicate.
-  const dup = await call('workspace.duplicate', { id: kb.id });
-  check(dup?.title === 'Launch plan copy' && dup?.rev === 1 && dup.id !== kb.id, 'workspace.duplicate: "… copy", rev 1');
+  const dup = await call('workspace.duplicate', { id: sd.id });
+  check(dup?.title === 'Launch plan copy' && dup?.rev === 1 && dup.id !== sd.id, 'workspace.duplicate: "… copy", rev 1');
   check((await call('workspace.delete', { id: dup.id }))?.ok === true, 'workspace.delete');
   check(String(await call('workspace.get', { id: dup.id })) === '404 deleted', 'a deleted document: 404 "deleted"');
   check(!(await call('workspace.list', {})).docs.some((d) => d.id === dup.id), 'it leaves the list');
@@ -397,6 +405,7 @@ if (phase === 'main') {
   check((await call('session.setStartup', { mode: 'restore' }))?.ok === true, 'startup: continue where you left off');
   await sleep(6000); // The session writes at most every 5 s.
   const ids = Object.fromEntries(Object.entries(opened).map(([k, o]) => [k, o.id]));
+  ids.store = sd.id;
   console.log(`IDS ${JSON.stringify(ids)}`);
   info('quitting for the restart phase');
   void call('app.quit').catch(() => {});
@@ -427,8 +436,8 @@ if (phase === 'restart') {
     if (ids[k]) check(list.some((r) => r.title === NAMES[k]), `${k}'s tab is back with its name`);
   }
   if (ids.kanban) {
-    const g = await call('workspace.get', { id: ids.kanban });
-    check(g?.title === 'Launch plan' && Array.isArray(g?.data?.cards), 'its document kept its title and data');
+    const g = await call('workspace.get', { id: ids.store });
+    check(g?.title === 'Launch plan' && Array.isArray(g?.data?.cards), 'a document kept its title and data', JSON.stringify(g).slice(0, 160));
     await call('tabs.activate', { id: kbRow.id });
     check(await until(async () => (await pageTargets(`veyra://kanban/?id=${ids.kanban}`)).length === 1, 8000), 'activated, the restored tab loads its document');
   }
