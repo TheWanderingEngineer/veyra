@@ -1,0 +1,13 @@
+Changes
+- Your tabs now really come back when you start Veyra. On computers where Settings → On startup was saved as
+  "Open the new tab page" (often saved without you choosing it), 0.3.1 switches it once to "Continue where you left
+  off". If you choose the new tab page again later, Veyra keeps your choice.
+
+Security fixes
+- None.
+
+Known gaps
+- Tab history (Back/Forward) of restored tabs still does not come back (an engine limit).
+
+Status changes
+- Updated: SES-001 / STR-001 (stored "newtab" moves to "restore" once, session schema v9).
