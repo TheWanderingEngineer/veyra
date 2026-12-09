@@ -258,6 +258,9 @@ if (phase === 'main') {
   const colStep = await p.js(`(() => { const g = document.querySelector('.grid').clientWidth; const col = (g - 14 * 11) / 12; return col + 14; })()`);
   await h.drag(card.x, card.top + 20, card.x + colStep * 2, card.top + 20);
   check(await until(async () => (await sb.call('workspace.get', { id })).data.widgets.find((w) => w.id === 'json1')?.x === before.x + 2, 4000), 'dragging a card two columns moves it two columns');
+  // The card in the middle of the window: near its edges a drag scrolls the page along (and grows by more).
+  await p.js(`document.querySelector('[data-id="json1"]').scrollIntoView({ block: 'center' }); 1`);
+  await sleep(300);
   const corner = await h.rect('[data-id="json1"] .resize');
   // It now ends at the grid's right edge: one column narrower, one row (72 px + 14 px gap) taller.
   await h.drag(corner.x, corner.y, corner.x - colStep, corner.y + 86);
@@ -291,15 +294,19 @@ if (phase === 'main') {
   // ---------------------------------------------------------------- reload: everything at once
   const layout = JSON.stringify((await sb.call('workspace.get', { id })).data.widgets.map(({ id: i, x, y, w, h: hh }) => [i, x, y, w, hh]));
   await fx('/set?price=%2488.00');
-  await p.js('location.reload(); 1');
+  // The browser's Reload (as the toolbar button; a page's own location.reload does not reload an internal page).
+  await p.js('window.__beforeReload = true; 1');
+  await sb.call('tabs.activate', { id: tab });
+  await sb.call('nav.reload');
   await sleep(300);
   const p2 = await dashPage(id);
-  check(await until(() => p2.js(`document.querySelectorAll('.cell').length === 6`), 6000), 'after a reload: the same widgets');
+  check(await until(() => p2.js(`!window.__beforeReload && document.querySelectorAll('.cell').length === 6`), 8000), 'after a reload: the same widgets');
   const shownAt = await p2.js(`/99\\.00|88\\.00/.test(document.querySelector('[data-id="watch1"]')?.innerText ?? '')`);
   check(shownAt, 'after a reload: the last value shows at once (from the document)');
   const layout2 = JSON.stringify((await sb.call('workspace.get', { id })).data.widgets.map(({ id: i, x, y, w, h: hh }) => [i, x, y, w, hh]));
   check(layout2 === layout, 'after a reload: the same layout');
-  check(await until(async () => /88\.00/.test(await helpers(p2).widgetText('watch1')), 10000), 'after a reload: it checks again (88.00)');
+  const again = await until(async () => /88\.00/.test(await helpers(p2).widgetText('watch1')), 10000);
+  check(again, 'after a reload: it checks again (88.00)', again ? '' : `${(await helpers(p2).widgetText('watch1')).replace(/\s+/g, ' ')} | fetch now: ${await (async () => { const r = await fetchIn(p2, `${FX}/shop.html`); return typeof r === 'string' ? r : `${/id="price"[^>]*>([^<]*)/.exec(r.body)?.[1]} cached=${r.cached}`; })()}`);
 
   // ---------------------------------------------------------------- the rate limit (on the second dashboard: it blocks it for a minute)
   let limited = null;
