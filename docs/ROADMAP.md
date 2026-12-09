@@ -1,6 +1,6 @@
 # Veyra roadmap
 
-What's next, in rough priority order, as of 2026-12-08 (version 0.2.9). The owner decides the order; this list
+What's next, in rough priority order, as of 2026-12-09 (version 0.3.0). The owner decides the order; this list
 is the starting point for a new chat. Requirement IDs refer to `requirements.md` / `docs/STATUS.md`. When an
 item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATUS/KNOWN_GAPS.
 
@@ -26,6 +26,19 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
 7. **Small follow-ups from round 15** (2026-11-29): the Mac (Alloy) menu lacks copy video frame (Loop, Show controls,
    Picture in picture and Copy image added 2026-12-01); Mac 1080p is AV1 in software (YouTube's choice, as in Chrome). (Windows
    YouTube 1440p60/4K60 measured 2026-12-01: 3/1199 and 0/1200 dropped, like Chrome: PERF_REFERENCE.)
+
+## 0.3.0 follow-ups (shipped 2026-12-09)
+
+- **Hand checks**: the five workspace pages (Kanban, Canvas, Mind map, Dashboard, Pomodoro) by eye with a real mouse
+  and trackpad, Pomodoro chimes and custom sounds, the sidebar right-click menu; the real Save dialog of "Save
+  report…"; Google sign-in with a passkey account on the Mac (expect one Bluetooth prompt); Mac rename and page full
+  screen by hand; a real OS shutdown/logoff restoring the session; mixes and pinned tabs syncing PC ↔ Mac in real use.
+- **Known limits**: workspace boards are local (not synced); Dashboard watches only script-free page content and keeps
+  its tab awake while watching; restored tabs have no Back/Forward history (CEF, KNOWN_GAPS #24); Kanban drag at 300+
+  cards is not 60 fps on Windows (one long frame at the drop); Canvas has no rotation; iCloud Keychain passkeys on the
+  Mac need an Apple entitlement (phone/security key still work).
+- **Flaky tests seen in the 0.3.0 run** (passed on rerun): Win tabs_e2e (pin from the tab menu), Mac tabsplus (drag
+  of two selected tabs), Mac layout (full screen left), Mac shields_v2/$removeparam and shields_v3 (one run each).
 
 ## 0.2.9 follow-ups (shipped 2026-12-08)
 
