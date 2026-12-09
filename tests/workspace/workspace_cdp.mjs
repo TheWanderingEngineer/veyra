@@ -50,18 +50,31 @@ async function connect(target) {
       errors.push(msg.params.exceptionDetails?.exception?.description ?? msg.params.exceptionDetails?.text);
     }
   };
+  // A target that goes away (its tab closed) ends what was waiting on it.
+  ws.onclose = () => {
+    for (const p of pending.values()) p.rej(new Error('target closed'));
+    pending.clear();
+  };
   const send = (method, params = {}) =>
     new Promise((res, rej) => {
       const id = ++seq;
       pending.set(id, { res, rej });
       ws.send(JSON.stringify({ id, method, params }));
     });
-  const js = async (expression) => {
-    const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+  // A page that never answers (stuck, or gone without its socket closing) fails the step instead of hanging the run.
+  const js = async (expression, ms = 20000) => {
+    let timer;
+    const r = await Promise.race([
+      send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }),
+      new Promise((_, rej) => (timer = setTimeout(() => rej(new Error(`no answer in ${ms} ms`)), ms))),
+    ]).finally(() => clearTimeout(timer));
     if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails).slice(0, 300));
     return r.result.value;
   };
+  // A command whose reply never comes (the window closed under it) gives up after 15 s.
   const call = (cmd, args = {}) =>
+    Promise.race([sleep(15000).then(() => 'timeout'), callNow(cmd, args).catch((e) => `error ${e.message}`)]);
+  const callNow = (cmd, args) =>
     js(`new Promise((res) => window.cefQuery({ request: JSON.stringify({ v: 1, cmd: ${JSON.stringify(cmd)}, args: ${JSON.stringify(args)} }),
       persistent: false, onSuccess: (r) => { try { res(JSON.parse(r)); } catch { res(r); } }, onFailure: (c, m) => res(c + ' ' + m) }))`);
   const close = () => ws.close();
@@ -86,10 +99,13 @@ if (!sidebarTarget) {
   console.log('FAIL  sidebar target');
   process.exit(1);
 }
-const sb = await connect(sidebarTarget);
-const { js, send, call } = sb;
+let sb = await connect(sidebarTarget);
+let { js, send, call } = sb;
 const jsUntil = (expr, ms) => until(() => js(expr), ms);
 await jsUntil(`!!document.querySelector('.tabs .new-tab')`, 20000);
+// Let startup settle (the first tab's page loads and the window moves the focus) before the menus are tried.
+await until(async () => (await targets()).some((t) => t.type === 'page' && !t.url.startsWith('veyra://ui/') && t.url !== 'about:blank'), 10000);
+await sleep(1500);
 
 const rows = () =>
   js(`[...document.querySelectorAll('.tabs .tab[data-key^="t"]')].map((e) => ({ id: Number(e.dataset.key.slice(1)),
@@ -152,12 +168,21 @@ if (phase === 'main') {
   const fr = await rect(`.tabs .tab[data-key="t${firstRow.id}"]`);
   await clickAt(fr.x, fr.y, 'right');
   check(await until(() => js(`!!document.querySelector('.menu[role="menu"]') && !document.querySelector('.ws-menu')`), 3000), 'right-click on a tab still opens the tab menu');
+  // The menu takes the focus a moment after it shows (at once with the press on macOS, where the menu opens on it).
+  const menuFocused = await until(() => js(`!!document.activeElement?.closest('.menu[role="menu"]')`), 2000);
+  await js(`window.__keys = []; document.addEventListener('keydown', (e) => window.__keys.push(e.key + '@' + (e.target.className || e.target.tagName)), { capture: true }); 1`);
   await key('Escape', 'Escape', 27);
-  await until(() => js(`!document.querySelector('.menu')`), 2000);
+  check(await until(() => js(`!document.querySelector('.menu')`), 2000), 'Esc closes the tab menu',
+    `focus in menu ${menuFocused}, keys ${await js('JSON.stringify(window.__keys)')}, focus ${await js(`(document.activeElement?.outerHTML ?? '').slice(0, 90)`)}, menus ${await js(`document.querySelectorAll('.menu').length`)}`);
   // On the New tab row (right-click, and the context-menu key with the focus there).
   const nt = await rect('.tabs .new-tab');
+  // The pointer comes from the first tab: wait until its hover card (macOS) no longer covers the row.
+  await mouse('mouseMoved', nt.x, nt.y);
+  const atPoint = `document.elementFromPoint(${nt.x}, ${nt.y})`;
+  await until(() => js(`!!${atPoint}?.closest('.new-tab')`), 3000);
   await clickAt(nt.x, nt.y, 'right');
-  check(await until(menuOpen, 3000), 'right-click on the New tab row opens it too');
+  check(await until(menuOpen, 3000), 'right-click on the New tab row opens it too',
+    await js(`(${atPoint}?.outerHTML ?? 'nothing').slice(0, 120)`));
   await key('Escape', 'Escape', 27);
   await until(async () => !(await menuOpen()), 2000);
   await js(`document.querySelector('.tabs .new-tab').focus(); 1`);
@@ -204,34 +229,37 @@ if (phase === 'main') {
 
   // ---------------------------------------------------------------- documents
   const kb = opened.kanban;
-  const g1 = await call('workspace.get', { id: kb.id });
+  // The store checks use a document no page has open: a kind's own page may save its starter content as it opens.
+  const sd = await call('workspace.create', { kind: 'kanban' });
+  check(/^[0-9a-f]{16}$/.test(sd?.id ?? '') && sd?.rev === 1, 'workspace.create makes a document without a tab', JSON.stringify(sd));
+  const g1 = await call('workspace.get', { id: sd.id });
   check(g1?.rev === 1 && g1?.title === 'Kanban board' && typeof g1?.data === 'object', 'workspace.get: rev 1, default title, data {}', JSON.stringify(g1));
   const big = { v: 1, cards: Array.from({ length: 4000 }, (_, i) => ({ id: i, text: `Card ${i} `.repeat(20) })) };
-  const s1 = await kb.page.call('workspace.save', { id: kb.id, rev: 1, data: big, instance: 'e2etest' });
+  const s1 = await kb.page.call('workspace.save', { id: sd.id, rev: 1, data: big, instance: 'e2etest' });
   check(s1?.rev === 2, `workspace.save of ${(JSON.stringify(big).length / 1048576).toFixed(1)} MiB: rev 2`, JSON.stringify(s1).slice(0, 120));
-  const s2 = await call('workspace.save', { id: kb.id, rev: 1, data: { v: 9 } });
+  const s2 = await call('workspace.save', { id: sd.id, rev: 1, data: { v: 9 } });
   check(s2 === '409 2', 'a save based on an old rev: 409 with the current rev', String(s2));
-  const g2 = await call('workspace.get', { id: kb.id });
+  const g2 = await call('workspace.get', { id: sd.id });
   check(g2?.data?.cards?.length === 4000 && g2.data.cards[3999].id === 3999, 'the saved data comes back');
-  const tooBig = await kb.page.call('workspace.save', { id: kb.id, rev: 2, data: { s: 'x'.repeat(8.5 * 1048576) } });
+  const tooBig = await kb.page.call('workspace.save', { id: sd.id, rev: 2, data: { s: 'x'.repeat(8.5 * 1048576) } });
   check(/^(400|413)/.test(String(tooBig)), 'data over 8 MiB is refused', String(tooBig).slice(0, 60));
-  check(String(await call('workspace.save', { id: kb.id, rev: 2, data: [1] })).startsWith('400'), 'data that is not an object is refused');
+  check(String(await call('workspace.save', { id: sd.id, rev: 2, data: [1] })).startsWith('400'), 'data that is not an object is refused');
   check(String(await call('workspace.get', { id: 'nothex' })).startsWith('400'), 'a bad id is refused');
   check(String(await call('workspace.open', { kind: 'notes' })).startsWith('400'), 'an unknown kind is refused');
-  const r1 = await call('workspace.save', { id: kb.id, rev: 2, title: '  Launch plan  ' });
-  check(r1?.rev === 3 && (await call('workspace.get', { id: kb.id }))?.title === 'Launch plan', 'renaming the document (title only) keeps its data');
-  check(String(await call('workspace.save', { id: kb.id, rev: 3, title: '   ' })).startsWith('400'), 'an empty title is refused');
+  const r1 = await call('workspace.save', { id: sd.id, rev: 2, title: '  Launch plan  ' });
+  check(r1?.rev === 3 && (await call('workspace.get', { id: sd.id }))?.title === 'Launch plan', 'renaming the document (title only) keeps its data');
+  check(String(await call('workspace.save', { id: sd.id, rev: 3, title: '   ' })).startsWith('400'), 'an empty title is refused');
   // A page hears workspace.changed for another page's save.
   const cv = opened.canvas;
   if (cv) {
     await cv.page.js(`window.__changes = []; window.cefQuery({ request: JSON.stringify({ v: 1, cmd: 'events.subscribe', args: {} }), persistent: true,
       onSuccess: (r) => { try { const m = JSON.parse(r); if (m.event === 'workspace.changed') window.__changes.push(m.data); } catch {} }, onFailure: () => {} }); 1`);
-    await call('workspace.save', { id: kb.id, rev: 3, data: { v: 1, cards: [] }, instance: 'abc123' });
-    check(await until(() => cv.page.js(`window.__changes.some((d) => d.id === ${JSON.stringify(kb.id)} && d.rev === 4 && d.by === 'abc123' && d.kind === 'kanban')`), 3000), 'other pages get workspace.changed {id, rev, kind, by}');
+    await call('workspace.save', { id: sd.id, rev: 3, data: { v: 1, cards: [] }, instance: 'abc123' });
+    check(await until(() => cv.page.js(`window.__changes.some((d) => d.id === ${JSON.stringify(sd.id)} && d.rev === 4 && d.by === 'abc123' && d.kind === 'kanban')`), 3000), 'other pages get workspace.changed {id, rev, kind, by}');
   }
   // Delete and restore (a page asks; the 404 says "deleted"), duplicate.
-  const dup = await call('workspace.duplicate', { id: kb.id });
-  check(dup?.title === 'Launch plan copy' && dup?.rev === 1 && dup.id !== kb.id, 'workspace.duplicate: "… copy", rev 1');
+  const dup = await call('workspace.duplicate', { id: sd.id });
+  check(dup?.title === 'Launch plan copy' && dup?.rev === 1 && dup.id !== sd.id, 'workspace.duplicate: "… copy", rev 1');
   check((await call('workspace.delete', { id: dup.id }))?.ok === true, 'workspace.delete');
   check(String(await call('workspace.get', { id: dup.id })) === '404 deleted', 'a deleted document: 404 "deleted"');
   check(!(await call('workspace.list', {})).docs.some((d) => d.id === dup.id), 'it leaves the list');
@@ -316,24 +344,38 @@ if (phase === 'main') {
     md.page.close();
     const slept = await call('tabs.sleep', { id: md.tab });
     check(await until(async () => (await rows()).find((r) => r.id === md.tab)?.sleeping, 4000), 'then it sleeps like any tab', JSON.stringify(slept));
-    check(!(await pageTargets(`veyra://mindmap/?id=${md.id}`)).length, 'its page is gone while it sleeps');
+    check(await until(async () => !(await pageTargets(`veyra://mindmap/?id=${md.id}`)).length, 4000), 'its page is gone while it sleeps',
+      JSON.stringify((await pageTargets(`veyra://mindmap/?id=${md.id}`)).map((t) => t.url)));
     await call('tabs.activate', { id: md.tab });
     check(await until(async () => (await pageTargets(`veyra://mindmap/?id=${md.id}`)).length === 1, 8000), 'activated, it wakes on the same document');
     await call('tabs.activate', { id: kb.tab });
   }
-  // Move to a new window: the page keeps running (not reloaded).
+  // Move to a new window. Windows reparents the tab, so the page keeps running (not reloaded); macOS reopens it by
+  // its address in the new window (veyra_window_tabs.cc), so there the same document must come back.
   const dash = opened.dashboard;
   if (dash) {
     await dash.page.js(`window.__marker = 'kept'; 1`);
     const windowsBefore = (await pageTargets('veyra://ui/')).length;
     await call('tabs.moveToNewWindow', { ids: [dash.tab] });
     check(await until(async () => (await pageTargets('veyra://ui/')).length === windowsBefore + 1, 6000), 'move to a new window opens one');
-    check(await until(() => dash.page.js(`window.__marker === 'kept'`), 3000), 'the page moved without reloading');
+    if (mac) {
+      check(await until(async () => (await pageTargets(`veyra://dashboard/?id=${dash.id}`)).length === 1, 8000),
+        'the new window shows the same document (reopened by its address on macOS)');
+    } else {
+      check(await until(() => dash.page.js(`window.__marker === 'kept'`, 2000), 3000), 'the page moved without reloading');
+    }
     // Close that window's tab (and window), then reopen it from recently closed.
     const sb2t = (await pageTargets('veyra://ui/')).find((t) => t.id !== sidebarTarget.id);
     const sb2 = await connect(sb2t);
     await jsUntil(`true`, 1000);
-    await sb2.call('tabs.close', { id: dash.tab });
+    // The moved tab's id in the new window (macOS gives the reopened tab a new one).
+    let movedId = dash.tab;
+    await until(async () => {
+      const ids = await sb2.js(`[...document.querySelectorAll('.tabs .tab[data-key^="t"]')].map((e) => Number(e.dataset.key.slice(1)))`);
+      if (ids.length === 1) movedId = ids[0];
+      return ids.length === 1;
+    }, 4000);
+    await sb2.call('tabs.close', { id: movedId });
     dash.page.close();
     await until(async () => !(await pageTargets(`veyra://dashboard/?id=${dash.id}`)).length, 6000);
     await sleep(800);
@@ -345,9 +387,24 @@ if (phase === 'main') {
       check(await until(async () => (await pageTargets(`veyra://dashboard/?id=${dash.id}`)).length === 1, 8000), 'reopen closed brings the same document back');
     }
   }
+  // Any internal page may reload itself with location.reload() (it used to be refused as a navigation from the page,
+  // and the refusal ended the page's event subscription).
+  await call('tabs.new', { url: 'veyra://history/' });
+  let ht;
+  await until(async () => (ht = (await pageTargets('veyra://history/'))[0]), 6000);
+  if (check(!!ht, 'history page opened')) {
+    const hp = await connect(ht);
+    await until(() => hp.js(`document.readyState === 'complete'`), 6000);
+    const hrow = await activeRow();
+    await hp.js(`window.__marker = 1; 1`);
+    await hp.js('location.reload(); 1');
+    check(await until(() => hp.js(`window.__marker === undefined && document.readyState === 'complete'`), 6000), 'history: location.reload() from the page reloads it');
+    hp.close();
+    if (hrow) await call('tabs.close', { id: hrow.id });
+  }
   // Pomodoro: checks of its own page (WRK-006) when this build has it.
   const pomo = opened.pomodoro;
-  if (pomo?.kindPage) await pomodoroChecks(pomo);
+  if (pomo?.kindPage) await pomodoroChecks(pomo, kb.tab);
   else info('pomodoro: no page in this build (WRK-006 checks skipped)');
 
   const exceptions = Object.values(opened).flatMap((o) => o.page.errors);
@@ -356,6 +413,7 @@ if (phase === 'main') {
   check((await call('session.setStartup', { mode: 'restore' }))?.ok === true, 'startup: continue where you left off');
   await sleep(6000); // The session writes at most every 5 s.
   const ids = Object.fromEntries(Object.entries(opened).map(([k, o]) => [k, o.id]));
+  ids.store = sd.id;
   console.log(`IDS ${JSON.stringify(ids)}`);
   info('quitting for the restart phase');
   void call('app.quit').catch(() => {});
@@ -366,6 +424,17 @@ if (phase === 'main') {
 // ---------------------------------------------------------------- restart
 if (phase === 'restart') {
   const ids = JSON.parse(process.env.VEYRA_WS_IDS ?? '{}');
+  // The session may bring back more than one window: use the one with the restored workspace tabs.
+  await sleep(3000);
+  for (const t of await pageTargets('veyra://ui/')) {
+    const other = t.id === sidebarTarget.id ? sb : await connect(t);
+    const n = await other.js(`document.querySelectorAll('.tabs .tab[data-key^="t"]').length`).catch(() => 0);
+    info(`window with ${n} tab(s)`);
+    if (n >= 4) {
+      sb = other;
+      ({ js, send, call } = sb);
+    }
+  }
   await until(async () => (await rows()).length >= 4, 15000);
   const list = await rows();
   info(`restored rows: ${list.map((r) => `${r.pinned ? 'p:' : ''}${r.title}${r.sleeping ? ' (asleep)' : ''}`).join(' | ')}`);
@@ -375,8 +444,8 @@ if (phase === 'restart') {
     if (ids[k]) check(list.some((r) => r.title === NAMES[k]), `${k}'s tab is back with its name`);
   }
   if (ids.kanban) {
-    const g = await call('workspace.get', { id: ids.kanban });
-    check(g?.title === 'Launch plan' && Array.isArray(g?.data?.cards), 'its document kept its title and data');
+    const g = await call('workspace.get', { id: ids.store });
+    check(g?.title === 'Launch plan' && Array.isArray(g?.data?.cards), 'a document kept its title and data', JSON.stringify(g).slice(0, 160));
     await call('tabs.activate', { id: kbRow.id });
     check(await until(async () => (await pageTargets(`veyra://kanban/?id=${ids.kanban}`)).length === 1, 8000), 'activated, the restored tab loads its document');
   }
@@ -387,49 +456,88 @@ if (phase === 'restart') {
 }
 
 // ---------------------------------------------------------------- Pomodoro (WRK-006)
-async function pomodoroChecks(pomo) {
+async function pomodoroChecks(pomo, otherTab) {
   const p = pomo.page;
+  const space = async () => {
+    await p.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+    await p.send('Input.dispatchKeyEvent', { type: 'char', text: ' ', key: ' ', code: 'Space' });
+    await p.send('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+  };
+  const html = (k) => p.js(`document.documentElement.dataset.${k} ?? ''`);
   await call('tabs.activate', { id: pomo.tab });
   check(await until(() => p.js(`!!document.querySelector('[data-pomo-time]')`), 6000), 'pomodoro: the timer shows');
-  check(await p.js(`/^Pomodoro$|Pomodoro/.test(document.title)`), `pomodoro: the tab title is the document's ("${await p.js('document.title')}")`);
-  check(await p.js(`!!document.querySelector('link[rel="icon"]')?.href.startsWith('data:image/png')`), 'pomodoro: the tab icon is the kind\'s icon');
+  check((await p.js(`document.querySelector('[data-pomo-time]').textContent.trim()`)) === '25:00', 'pomodoro: 25:00 to start with');
+  check((await p.js('document.title')) === 'Pomodoro', `pomodoro: the tab title is the document's ("${await p.js('document.title')}")`);
+  check(await p.js(`!!document.querySelector('link[rel="icon"]')?.href.startsWith('data:image/png')`), "pomodoro: the tab icon is the kind's icon");
   // Space starts.
-  await p.js(`document.body.focus(); 1`);
-  await p.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
-  await p.send('Input.dispatchKeyEvent', { type: 'char', text: ' ', key: ' ', code: 'Space' });
-  await p.send('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
-  check(await until(() => p.js(`document.documentElement.dataset.pomoState === 'running'`), 3000), 'pomodoro: Space starts the focus session');
+  await p.js(`document.activeElement?.blur(); 1`);
+  await space();
+  check(await until(async () => (await html('pomoState')) === 'running', 3000), 'pomodoro: Space starts the focus session');
   check(await until(() => p.js(`/^\\d{1,2}:\\d{2} · Focus$/.test(document.title)`), 3000), `pomodoro: the title counts down ("${await p.js('document.title')}")`);
   const t1 = await p.js('document.title');
   await sleep(2100);
-  check((await p.js('document.title')) !== t1, 'pomodoro: …and keeps counting');
-  await call('tabs.activate', { id: pomo.tab === undefined ? 0 : (await rows()).find((r) => !r.active && r.id !== pomo.tab)?.id });
+  check((await p.js('document.title')) !== t1, `pomodoro: …and keeps counting ("${await p.js('document.title')}")`);
+  await sleep(600); // The autosave.
+  const doc = await call('workspace.get', { id: pomo.id });
+  check(doc?.data?.run?.state === 'running' && typeof doc?.data?.run?.endMs === 'number', 'pomodoro: the running timer is in the document', JSON.stringify(doc?.data?.run));
+  // In the background now: the running timer keeps its tab awake.
+  await call('tabs.activate', { id: otherTab });
   await sleep(300);
   await call('tabs.sleep', { id: pomo.tab });
   await sleep(600);
-  check(!(await rows()).find((r) => r.id === pomo.tab)?.sleeping, 'pomodoro: a running timer keeps its tab awake (in the background)');
-  // A session that ends in 3 s (its document says it started 25 min - 3 s ago), with the tab in the background.
-  const doc = await call('workspace.get', { id: pomo.id });
-  const d = doc.data;
-  check(d?.run?.state === 'running' && typeof d?.run?.endMs === 'number', 'pomodoro: the running state is in the document', JSON.stringify(d?.run));
+  check(!(await rows()).find((r) => r.id === pomo.tab)?.sleeping, 'pomodoro: a running timer keeps its tab awake');
+  // Another tab (here the sidebar) changes the document: the session ends in 3 s. The hidden page follows the change
+  // and rings on time from the browser's alarm.
   const end = Date.now() + 3000;
-  await p.js(`window.__pomoTest?.endIn?.(3000); 1`);
-  const rang = await until(() => p.js(`Number(document.documentElement.dataset.rang || 0) >= 1`), 8000);
-  const rangAt = await p.js(`Number(document.documentElement.dataset.rangAt || 0)`);
+  const changed = { ...doc.data, run: { ...doc.data.run, startMs: end - 25 * 60_000, endMs: end } };
+  const saved = await call('workspace.save', { id: pomo.id, rev: doc.rev, data: changed, instance: 'e2e' });
+  check(typeof saved?.rev === 'number', 'pomodoro: the document is changed from outside', JSON.stringify(saved));
+  check(await until(() => p.js(`document.querySelector('[data-pomo-time]').textContent.trim().startsWith('0:0')`), 2000), 'pomodoro: the page follows the change');
+  check(await p.js('document.hidden'), 'pomodoro: the page is in the background');
+  const rang = await until(async () => Number(await html('rang')) >= 1, 8000);
+  const rangAt = Number(await html('rangAt'));
   check(rang, `pomodoro: the end rings in a background tab (${rang ? rangAt - end : '?'} ms after the end)`);
-  check(rang && Math.abs(rangAt - end) < 1200, 'pomodoro: …on time');
-  check(await until(() => p.js(`document.documentElement.dataset.pomoPhase === 'short'`), 3000), 'pomodoro: then a short break');
+  check(rang && rangAt >= end && rangAt - end < 1000, 'pomodoro: …on time (not early, under a second late)');
+  check(await until(async () => (await html('pomoPhase')) === 'short' && (await html('pomoState')) === 'running', 3000), 'pomodoro: then the short break starts on its own');
   check(await until(() => p.js(`document.querySelectorAll('[data-pomo-block="focus"]').length >= 1`), 3000), 'pomodoro: the timeline shows the focus session');
-  const saved = await call('workspace.get', { id: pomo.id });
-  check(Array.isArray(saved?.data?.log) && saved.data.log.some((s) => s.kind === 'focus'), 'pomodoro: the session is in the document\'s log');
-  // Pause, then a reload resumes paused with the same remaining time.
+  await sleep(800);
+  const after = await call('workspace.get', { id: pomo.id });
+  check(Array.isArray(after?.data?.log) && after.data.log.some((s) => s.kind === 'focus' && s.full), "pomodoro: the session is in the document's log");
+  const h = await call('history.search', { query: '' });
+  const hp = h?.items?.find((v) => String(v.url).includes(pomo.id));
+  check(hp?.title === 'Pomodoro', `pomodoro: history keeps the name, not the countdown ("${hp?.title}")`);
+  // Pause with Space, then a reload resumes paused with the same time left.
   await call('tabs.activate', { id: pomo.tab });
-  await p.js(`window.__pomoTest?.toggle?.(); 1`);
-  await until(() => p.js(`document.documentElement.dataset.pomoState !== 'running'`), 2000);
+  await until(() => p.js('!document.hidden'), 3000);
+  await p.js(`document.activeElement?.blur(); 1`);
+  await space();
+  check(await until(async () => (await html('pomoState')) === 'paused', 2000), 'pomodoro: Space pauses');
   const left = await p.js(`document.querySelector('[data-pomo-time]').textContent.trim()`);
+  await sleep(700); // The autosave.
+  await p.js(`window.__marker = 'before'; 1`);
   await p.js('location.reload(); 1');
   await sleep(1500);
-  check(await until(() => p.js(`document.querySelector('[data-pomo-time]')?.textContent.trim() === ${JSON.stringify(left)}`), 6000), `pomodoro: after a reload it shows the same time (${left})`);
+  check(await until(() => p.js(`window.__marker === undefined && !!document.querySelector('[data-pomo-time]')`), 6000), 'pomodoro: location.reload() from the page really reloads it');
+  // Its own event subscription works after that reload: a rename from elsewhere shows.
+  const cur = await call('workspace.get', { id: pomo.id });
+  await call('workspace.save', { id: pomo.id, rev: cur.rev, title: 'Deep work', instance: 'e2e' });
+  check(await until(() => p.js(`document.querySelector('.doc-title')?.value === 'Deep work'`), 4000), 'pomodoro: after a JS reload the page still gets workspace.changed');
+  // A navigation the browser refuses (a page may not open another internal page itself) leaves the page subscribed.
+  await p.js(`location.href = 'veyra://settings/'; 1`);
+  await sleep(800);
+  check((await p.js('location.href')).startsWith('veyra://pomodoro/'), 'pomodoro: the page may not navigate to another internal page');
+  const cur2 = await call('workspace.get', { id: pomo.id });
+  await call('workspace.save', { id: pomo.id, rev: cur2.rev, title: 'Pomodoro', instance: 'e2e' });
+  check(await until(() => p.js(`document.querySelector('.doc-title')?.value === 'Pomodoro'`), 4000), 'pomodoro: …and still gets workspace.changed after that refusal');
+  check(await until(() => p.js(`document.querySelector('[data-pomo-time]')?.textContent.trim() === ${JSON.stringify(left)}`), 6000), `pomodoro: after a reload it shows the same time (${left}), paused`);
+  check((await p.js('document.title')) === `${left} · Paused`, `pomodoro: the paused title ("${await p.js('document.title')}")`);
+  // The settings sheet opens (a lazy part) and closes with Esc.
+  await p.js(`document.querySelector('button[aria-label="Timer settings"]').click(); 1`);
+  check(await until(() => p.js(`!!document.querySelector('[role="dialog"] input[type="number"]')`), 3000), 'pomodoro: the settings open');
+  await p.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await p.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  check(await until(() => p.js(`!document.querySelector('[role="dialog"]')`), 2000), 'pomodoro: Esc closes them');
+  await call('tabs.activate', { id: otherTab });
 }
 
 async function pomodoroRestartChecks(id, row) {

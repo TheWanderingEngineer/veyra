@@ -131,8 +131,9 @@ export async function openDoc<T>(opts: DocOptions<T>): Promise<LoadResult<T>> {
 }
 
 /**
- * Reloads the page through the browser (nav.reload on its own tab). A reload started by the page itself
- * (location.reload) loses the new page's event subscription in the browser: no workspace.changed afterwards.
+ * Reloads the page through the browser (nav.reload on its own tab). location.reload() works as well since the
+ * browser allows a page to load its own address again (it used to be refused, and the refusal ended the page's
+ * event subscription); nav.reload stays the first choice.
  */
 export const reload = (): void => void workspace.call('nav.reload').catch(() => location.reload());
 

@@ -23,6 +23,10 @@ inline constexpr size_t kMaxQueryBytes = 512;
 // longer than kMaxUrlBytes.
 bool ShouldRecordUrl(std::string_view url);
 
+// True if |title| of |url| is a live state rather than the page's name and is not stored: a workspace document's
+// countdown ("12:34 · Focus", "1:05:00 · Paused": the Pomodoro page, WRK-006), which changes every second.
+bool IsLiveTitle(std::string_view url, std::string_view title);
+
 // Lowercase scheme without ':' ("https"), or "" if |url| has none.
 std::string SchemeOf(std::string_view url);
 

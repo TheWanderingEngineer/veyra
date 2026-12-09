@@ -275,6 +275,12 @@ class VeyraWindow : public CefWindowDelegate,
                       CefRefPtr<CefRequest> request,
                       bool user_gesture,
                       bool is_redirect) override;
+  // OnBeforeBrowse's decision (true = cancel the navigation), before the bridge queries of the frame are ended.
+  bool BeforeBrowseCancels(CefRefPtr<CefBrowser> browser,
+                           CefRefPtr<CefFrame> frame,
+                           CefRefPtr<CefRequest> request,
+                           bool user_gesture,
+                           bool is_redirect);
   void OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser,
                                  TerminationStatus status,
                                  int error_code,

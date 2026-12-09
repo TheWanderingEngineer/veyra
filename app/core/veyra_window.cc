@@ -2093,7 +2093,19 @@ bool VeyraWindow::OnBeforeBrowse(CefRefPtr<CefBrowser> browser,
                                  CefRefPtr<CefRequest> request,
                                  bool user_gesture,
                                  bool is_redirect) {
-  router_->OnBeforeBrowse(browser, frame);
+  const bool cancel = BeforeBrowseCancels(browser, frame, request, user_gesture, is_redirect);
+  // The frame's open bridge queries (an internal page's event subscription) end with its document, so only when
+  // it really navigates: a refused navigation leaves the page as it was, still subscribed. Ending them first made
+  // a page that asked for a blocked navigation deaf to every event (no error on its side).
+  if (!cancel) router_->OnBeforeBrowse(browser, frame);
+  return cancel;
+}
+
+bool VeyraWindow::BeforeBrowseCancels(CefRefPtr<CefBrowser> browser,
+                                      CefRefPtr<CefFrame> frame,
+                                      CefRefPtr<CefRequest> request,
+                                      bool user_gesture,
+                                      bool is_redirect) {
   if (VeyraWindow* owner = MovedTabOwner(browser)) {
     return owner->OnBeforeBrowse(browser, frame, request, user_gesture,
                                  is_redirect);
@@ -2141,6 +2153,12 @@ bool VeyraWindow::OnBeforeBrowse(CefRefPtr<CefBrowser> browser,
     const std::string host = InternalPageHost(url);
     if (frame->IsMain() && !is_redirect && !host.empty() && !IsOverlayOnlyPage(host) &&
         !IsErrorPageUrl(url) && IsTrustedInternalNavigation(tt)) {
+      return false;
+    }
+    // An internal page reloading itself (location.reload(): reported as a client redirect from the page) loads its
+    // own address again, nothing a web page can reach: the document asking is that very veyra:// page.
+    if (frame->IsMain() && !is_redirect && !host.empty() && !IsOverlayOnlyPage(host) && !IsErrorPageUrl(url) &&
+        frame->GetURL().ToString() == url) {
       return false;
     }
     // Veyra Vault's file viewer (veyra://vault-file/, VAULT_SPEC 11.5): opened by Veyra only (vault.open).

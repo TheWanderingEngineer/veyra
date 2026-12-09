@@ -27,6 +27,18 @@ TEST(HistoryUrl, RecordsOnlyWebAndFileUrls) {
   EXPECT_FALSE(ShouldRecordUrl("veyra://pomodoro/?id=nothex"));
 }
 
+TEST(HistoryUrl, LiveTitlesOfWorkspaceDocsAreNotStored) {
+  const std::string doc = "veyra://pomodoro/?id=0123456789abcdef";
+  EXPECT_TRUE(IsLiveTitle(doc, "12:34 \xC2\xB7 Focus"));
+  EXPECT_TRUE(IsLiveTitle(doc, "0:05 \xC2\xB7 Short break"));
+  EXPECT_TRUE(IsLiveTitle(doc, "1:30:00 \xC2\xB7 Paused"));
+  EXPECT_FALSE(IsLiveTitle(doc, "Pomodoro"));
+  EXPECT_FALSE(IsLiveTitle(doc, "12:34 Focus"));
+  EXPECT_FALSE(IsLiveTitle(doc, "12 \xC2\xB7 Focus"));
+  EXPECT_FALSE(IsLiveTitle(doc, "123:45 \xC2\xB7 Focus"));
+  EXPECT_FALSE(IsLiveTitle("https://example.com/", "12:34 \xC2\xB7 Focus"));
+}
+
 TEST(HistoryUrl, SchemeAndHost) {
   EXPECT_EQ(SchemeOf("HTTPS://x"), "https");
   EXPECT_EQ(SchemeOf("chrome-extension://abc"), "chrome-extension");
