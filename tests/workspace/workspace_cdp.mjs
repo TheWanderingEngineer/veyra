@@ -61,8 +61,13 @@ async function connect(target) {
       pending.set(id, { res, rej });
       ws.send(JSON.stringify({ id, method, params }));
     });
-  const js = async (expression) => {
-    const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+  // A page that never answers (stuck, or gone without its socket closing) fails the step instead of hanging the run.
+  const js = async (expression, ms = 20000) => {
+    let timer;
+    const r = await Promise.race([
+      send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }),
+      new Promise((_, rej) => (timer = setTimeout(() => rej(new Error(`no answer in ${ms} ms`)), ms))),
+    ]).finally(() => clearTimeout(timer));
     if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails).slice(0, 300));
     return r.result.value;
   };
