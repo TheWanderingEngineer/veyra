@@ -133,6 +133,9 @@ test('arrange: drags, arrow keys (also right to left) and the announcement', () 
   assert.equal(arrange.keyLayout(boxes, 'b', 'Enter', false, false, {}, 12), null);
   assert.deepEqual(arrange.settle(right, boxes, 'b', 'move')?.text, 'Column 6, row 1');
   assert.equal(arrange.settle(boxes, boxes, 'b', 'move'), null, 'nothing changed');
+  const down = arrange.settle(arrange.keyLayout(boxes, 'b', 'ArrowDown', false, false, {}, 12), boxes, 'b', 'move');
+  assert.equal(at(down?.layout ?? [], 'b'), '4,1 4x2', 'Down moves into free space (it does not float back up)');
+  assert.equal(at(down?.layout ?? [], 'a'), '0,0 4x2');
   assert.ok(arrange.sameLayout(boxes, [B('b', 4, 0, 4, 2), B('a', 0, 0, 4, 2)]));
 });
 

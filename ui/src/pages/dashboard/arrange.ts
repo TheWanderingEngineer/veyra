@@ -1,6 +1,7 @@
 // Arranging the Dashboard grid (WRK-005): moves, resizes and the float-up that keeps it free of holes and overlaps.
 // Edit mode only (a lazy chunk loaded when Edit is pressed). A move or resize puts the box where asked and pushes
-// the boxes it covers down, then everything floats up as far as it can, so the grid never overlaps and never jumps.
+// the boxes it covers down, then the others float up as far as they can (the box put stays where it was put), so
+// the grid never overlaps and nothing jumps when the drag ends.
 // Pure (unit tested in tests/dashboard.test.mjs).
 import { collides, COLS, MAX_ROWS, type Box, type Limits, type Metrics } from './grid';
 
@@ -140,9 +141,12 @@ export function keyLayout(boxes: readonly Box[], id: string, key: string, shift:
   return shift ? resizeBox(boxes, id, b.w + x, b.h + step[1], limits, cols) : moveBox(boxes, id, b.x + x, b.y + step[1], cols);
 }
 
-/** |next| floated up, and what to announce; null when it is the layout |before|. */
+/**
+ * |next| with the others floated up, and what to announce; null when it is the layout |before|. The box moved stays
+ * where it was put (where the drag's outline showed it), so it can also go down into free space.
+ */
 export function settle(next: readonly Box[], before: readonly Box[], id: string, mode: 'move' | 'resize'): { layout: Box[]; text: string } | null {
-  const layout = compact(next);
+  const layout = compact(next, id);
   if (sameLayout(layout, before)) return null;
   const b = layout.find((x) => x.id === id)!;
   return { layout, text: mode === 'move' ? `Column ${b.x + 1}, row ${b.y + 1}` : `${b.w} by ${b.h}` };

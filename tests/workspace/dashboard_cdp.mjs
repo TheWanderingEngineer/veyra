@@ -154,38 +154,43 @@ if (phase === 'main') {
   check(await p.js(`!!document.querySelector('link[rel="icon"]')?.href.startsWith('data:image/png')`), "the tab icon is the dashboard's icon");
 
   // ---------------------------------------------------------------- dashboard.fetch rules
+  // On a second dashboard: the requests count against its own budget (30 a minute per dashboard), so the widgets of
+  // the first one are not held up by these checks.
+  const rulesDoc = await sb.call('workspace.open', { kind: 'dashboard' });
+  const pr = await dashPage(rulesDoc?.id ?? '');
+  if (!check(!!pr, 'a second dashboard loads (for the fetch rules)')) process.exit(1);
   for (const bad of ['file:///C:/Windows/win.ini', 'veyra://settings/', 'javascript:alert(1)', 'data:text/html,hi', 'chrome://version/', 'ftp://example.com/']) {
-    const r = await fetchIn(p, bad);
+    const r = await fetchIn(pr, bad);
     check(code(r) === 400, `dashboard.fetch refuses ${bad.split(':')[0]}: addresses`, String(r).slice(0, 80));
   }
-  check(code(await fetchIn(p, `${FX}/data.json`, 'video')) === 400, 'an unknown kind is refused');
+  check(code(await fetchIn(pr, `${FX}/data.json`, 'video')) === 400, 'an unknown kind is refused');
   const sbTry = await sb.call('dashboard.fetch', { url: `${FX}/data.json`, kind: 'json' });
   check(code(sbTry) === 403, 'only the Dashboard page may use dashboard.fetch (the sidebar may not)', String(sbTry));
-  const j = await fetchIn(p, `${FX}/data.json`, 'json');
+  const j = await fetchIn(pr, `${FX}/data.json`, 'json');
   check(j?.status === 200 && JSON.parse(j.body)?.data?.count === 5 && j.cached === false, 'a JSON answer comes back', JSON.stringify(j).slice(0, 120));
-  const j2 = await fetchIn(p, `${FX}/data.json`, 'json');
+  const j2 = await fetchIn(pr, `${FX}/data.json`, 'json');
   check(j2?.cached === true && j2.fetchedMs === j.fetchedMs, 'asked again at once: the same answer is reused (no new request)');
-  const big = await fetchIn(p, `${FX}/big.txt`);
+  const big = await fetchIn(pr, `${FX}/big.txt`);
   check(code(big) === 413, 'an answer over 2 MiB is refused (413)', String(big).slice(0, 80));
-  check(code(await fetchIn(p, `${FX}/binary`)) === 415, 'a binary answer is refused (415)');
-  const pic = await fetchIn(p, `${FX}/pic.png`, 'image');
+  check(code(await fetchIn(pr, `${FX}/binary`)) === 415, 'a binary answer is refused (415)');
+  const pic = await fetchIn(pr, `${FX}/pic.png`, 'image');
   check(typeof pic?.body === 'string' && pic.body.startsWith('data:image/png;base64,'), 'a picture comes back as a data: URL');
-  check(code(await fetchIn(p, `${FX}/shop.html`, 'image')) === 415, 'a page asked for as a picture is refused');
-  const red = await fetchIn(p, `${FX}/redirect`, 'json');
+  check(code(await fetchIn(pr, `${FX}/shop.html`, 'image')) === 415, 'a page asked for as a picture is refused');
+  const red = await fetchIn(pr, `${FX}/redirect`, 'json');
   check(red?.url === `${FX}/data.json` && red.status === 200, 'a redirect is followed (the final address is reported)', JSON.stringify(red).slice(0, 120));
-  check(code(await fetchIn(p, `${FX}/loop`)) === 508, 'a redirect loop stops (508)');
-  const toLocal = await fetchIn(p, `${PUB}/to-local`, 'json');
+  check(code(await fetchIn(pr, `${FX}/loop`)) === 508, 'a redirect loop stops (508)');
+  const toLocal = await fetchIn(pr, `${PUB}/to-local`, 'json');
   check(code(toLocal) === 403 && /local/.test(String(toLocal)), 'a public site may not redirect to a local address', String(toLocal));
-  const blocked = await fetchIn(p, `${ADS}/data.json`, 'json');
+  const blocked = await fetchIn(pr, `${ADS}/data.json`, 'json');
   check(code(blocked) === 403 && /Shields/.test(String(blocked)), "Shields' filter lists apply to the dashboard's requests", String(blocked));
-  check(code(await fetchIn(p, `${FX}/nothing`)) === 502, 'a 404 from the site is a clear error (502 "the site answered 404")');
+  check(code(await fetchIn(pr, `${FX}/nothing`)) === 502, 'a 404 from the site is a clear error (502 "the site answered 404")');
   // Cookies: a Set-Cookie is not kept and none is sent.
-  await fetchIn(p, `${FX}/cookie`);
+  await fetchIn(pr, `${FX}/cookie`);
   await sleep(1100);
-  const echo = await fetchIn(p, `${FX}/echo`, 'json');
+  const echo = await fetchIn(pr, `${FX}/echo`, 'json');
   check(echo?.status === 200 && JSON.parse(echo.body).cookie === '', 'no cookies: one the site set is neither kept nor sent', echo?.body);
   const t0 = Date.now();
-  const slow = await fetchIn(p, `${FX}/slow`);
+  const slow = await fetchIn(pr, `${FX}/slow`);
   const took = Date.now() - t0;
   check(code(slow) === 504 && took < 19000, `a site that does not answer times out (${(took / 1000).toFixed(1)} s, 504)`, String(slow));
 
@@ -231,8 +236,13 @@ if (phase === 'main') {
   check(await until(() => p.js(`document.querySelectorAll('[data-id="feed1"] .dot').length === 2`), 3000), 'feed: the two new posts carry a dot', String(await p.js(`document.querySelectorAll('[data-id="feed1"] .dot').length`)));
   check(await until(async () => /\b7\b/.test(await h.widgetText('json1')), 10000), 'json: the new value');
   check(await p.js(`!!document.querySelector('[data-id="json1"] .dir.up')`), 'json: an arrow up');
-  const cached = (await sb.call('workspace.get', { id }))?.data?.widgets?.find((w) => w.id === 'watch1')?.cache;
-  check(cached?.value === '99.00' && cached?.prev === '120.00', 'what the widgets show is kept with the document', JSON.stringify(cached));
+  // The page saves about 400 ms after a change.
+  let cached = null;
+  const keptOk = await until(async () => {
+    cached = (await sb.call('workspace.get', { id }))?.data?.widgets?.find((w) => w.id === 'watch1')?.cache;
+    return cached?.value === '99.00' && cached?.prev === '120.00';
+  }, 4000);
+  check(keptOk, 'what the widgets show is kept with the document', JSON.stringify(cached));
   await h.click('[data-id="watch1"] .change .link-button');
   check(await until(() => p.js(`!document.querySelector('[data-id="watch1"] .watch.changed')`), 3000), 'watch: Seen clears the mark');
   const n1 = await p.call('dashboard.notify', { widget: 'watch1', title: 'Kettle', text: '99.00 (was 120.00)' });
@@ -249,11 +259,12 @@ if (phase === 'main') {
   await h.drag(card.x, card.top + 20, card.x + colStep * 2, card.top + 20);
   check(await until(async () => (await sb.call('workspace.get', { id })).data.widgets.find((w) => w.id === 'json1')?.x === before.x + 2, 4000), 'dragging a card two columns moves it two columns');
   const corner = await h.rect('[data-id="json1"] .resize');
-  await h.drag(corner.x, corner.y, corner.x + colStep, corner.y + 86);
+  // It now ends at the grid's right edge: one column narrower, one row (72 px + 14 px gap) taller.
+  await h.drag(corner.x, corner.y, corner.x - colStep, corner.y + 86);
   check(await until(async () => {
     const w = (await sb.call('workspace.get', { id })).data.widgets.find((x) => x.id === 'json1');
-    return w?.w === before.w + 1 && w?.h === before.h + 1;
-  }, 4000), 'dragging its corner resizes it by a cell each way');
+    return w?.w === before.w - 1 && w?.h === before.h + 1;
+  }, 4000), 'dragging its corner resizes it by a cell each way', JSON.stringify((await sb.call('workspace.get', { id })).data.widgets.find((x) => x.id === 'json1')));
   const layoutValid = (ws) => ws.every((a, i) => a.x >= 0 && a.x + a.w <= 12 && !ws.slice(i + 1).some((b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h));
   check(layoutValid((await sb.call('workspace.get', { id })).data.widgets), 'no two widgets overlap');
   // Keyboard: focus a card, Down moves it a row.
@@ -290,18 +301,18 @@ if (phase === 'main') {
   check(layout2 === layout, 'after a reload: the same layout');
   check(await until(async () => /88\.00/.test(await helpers(p2).widgetText('watch1')), 10000), 'after a reload: it checks again (88.00)');
 
-  // ---------------------------------------------------------------- the rate limit (last: it blocks this dashboard for a minute)
+  // ---------------------------------------------------------------- the rate limit (on the second dashboard: it blocks it for a minute)
   let limited = null;
   for (let i = 0; i < 40 && !limited; i++) {
-    const r = await fetchIn(p2, `${FX}/data.json?n=${i}`, 'json');
+    const r = await fetchIn(pr, `${FX}/data.json?n=${i}`, 'json');
     if (code(r) === 429) limited = { i, r };
   }
   check(!!limited && limited.i <= 30, `at most 30 new requests a minute per dashboard (429 after ${limited?.i ?? '?'})`, String(limited?.r ?? ''));
-  check(code(await fetchIn(p2, `${FX}/data.json?n=1`, 'json')) === 200, '…while answers already fetched are still reused');
+  check(code(await fetchIn(pr, `${FX}/data.json?n=1`, 'json')) === 200, '…while answers already fetched are still reused');
 
   // ---------------------------------------------------------------- no requests carry cookies; the server saw only these hosts
   info(`requests seen by the fixture server: ${(await fx('/set')).length ? 'ok' : '?'}`);
-  const exceptions = [...p.errors, ...p2.errors];
+  const exceptions = [...p.errors, ...p2.errors, ...pr.errors];
   check(exceptions.length === 0, 'no script errors in the page', exceptions.slice(0, 3).join(' | '));
 
   // ---------------------------------------------------------------- optional: the real services

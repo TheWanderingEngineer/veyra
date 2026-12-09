@@ -239,7 +239,8 @@ class DashboardFeature : public Feature {
                            [](std::weak_ptr<bool> alive, DashboardFeature* self, std::weak_ptr<Job> weak) {
                              std::shared_ptr<Job> j = weak.lock();
                              if (alive.expired() || !*alive.lock() || !j || j->done) return;
-                             if (j->request) j->request->Cancel();
+                             // Finish marks the job done before it cancels the request: the cancel's own
+                             // completion (a network error) is then ignored.
                              self->Finish(j, 504, "the site did not answer within 15 s", nullptr);
                            },
                            alive, this, weak),
