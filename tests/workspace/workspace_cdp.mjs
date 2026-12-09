@@ -334,19 +334,32 @@ if (phase === 'main') {
     check(await until(async () => (await pageTargets(`veyra://mindmap/?id=${md.id}`)).length === 1, 8000), 'activated, it wakes on the same document');
     await call('tabs.activate', { id: kb.tab });
   }
-  // Move to a new window: the page keeps running (not reloaded).
+  // Move to a new window. Windows reparents the tab, so the page keeps running (not reloaded); macOS reopens it by
+  // its address in the new window (veyra_window_tabs.cc), so there the same document must come back.
   const dash = opened.dashboard;
   if (dash) {
     await dash.page.js(`window.__marker = 'kept'; 1`);
     const windowsBefore = (await pageTargets('veyra://ui/')).length;
     await call('tabs.moveToNewWindow', { ids: [dash.tab] });
     check(await until(async () => (await pageTargets('veyra://ui/')).length === windowsBefore + 1, 6000), 'move to a new window opens one');
-    check(await until(() => dash.page.js(`window.__marker === 'kept'`), 3000), 'the page moved without reloading');
+    if (mac) {
+      check(await until(async () => (await pageTargets(`veyra://dashboard/?id=${dash.id}`)).length === 1, 8000),
+        'the new window shows the same document (reopened by its address on macOS)');
+    } else {
+      check(await until(() => dash.page.js(`window.__marker === 'kept'`, 2000), 3000), 'the page moved without reloading');
+    }
     // Close that window's tab (and window), then reopen it from recently closed.
     const sb2t = (await pageTargets('veyra://ui/')).find((t) => t.id !== sidebarTarget.id);
     const sb2 = await connect(sb2t);
     await jsUntil(`true`, 1000);
-    await sb2.call('tabs.close', { id: dash.tab });
+    // The moved tab's id in the new window (macOS gives the reopened tab a new one).
+    let movedId = dash.tab;
+    await until(async () => {
+      const ids = await sb2.js(`[...document.querySelectorAll('.tabs .tab[data-key^="t"]')].map((e) => Number(e.dataset.key.slice(1)))`);
+      if (ids.length === 1) movedId = ids[0];
+      return ids.length === 1;
+    }, 4000);
+    await sb2.call('tabs.close', { id: movedId });
     dash.page.close();
     await until(async () => !(await pageTargets(`veyra://dashboard/?id=${dash.id}`)).length, 6000);
     await sleep(800);
