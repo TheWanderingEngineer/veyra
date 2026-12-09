@@ -165,8 +165,10 @@ if (phase === 'main') {
   const fr = await rect(`.tabs .tab[data-key="t${firstRow.id}"]`);
   await clickAt(fr.x, fr.y, 'right');
   check(await until(() => js(`!!document.querySelector('.menu[role="menu"]') && !document.querySelector('.ws-menu')`), 3000), 'right-click on a tab still opens the tab menu');
+  // The menu takes the focus a moment after it shows (at once with the press on macOS, where the menu opens on it).
+  await until(() => js(`!!document.activeElement?.closest('.menu[role="menu"]')`), 2000);
   await key('Escape', 'Escape', 27);
-  await until(() => js(`!document.querySelector('.menu')`), 2000);
+  check(await until(() => js(`!document.querySelector('.menu')`), 2000), 'Esc closes the tab menu');
   // On the New tab row (right-click, and the context-menu key with the focus there).
   const nt = await rect('.tabs .new-tab');
   // The pointer comes from the first tab: wait until its hover card (macOS) no longer covers the row.
