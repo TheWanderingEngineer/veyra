@@ -202,6 +202,15 @@ void ClearMirrorIds(SavedWindow& window);
 // groups dropped); for recently closed and for sync.
 void DropGhostTabs(SavedWindow& window);
 void DropGhostTabs(SessionData& session);
+// SES-007/SES-012, the restore after a crash loop: |window| with its
+// unpinned new tab pages dropped and one new tab page added at the end as
+// the active tab, so every saved tab comes back asleep (none loads by
+// itself). Empty (no tabs) if nothing but new tab pages was left.
+SavedWindow AsleepWindow(const SavedWindow& window);
+// A short name of |tab| for a notice: the name the user gave it, else the
+// host of a web address ("www." dropped), else its title, else the address
+// (at most 60 characters, never a cut UTF-8 sequence).
+std::string PageNameForNotice(const SavedTab& tab);
 // Keeps a placement only if it is plausible (positive size, coordinates and
 // size within kMaxPlacementExtent, known state); else resets it to unknown.
 SavedPlacement SanitizePlacement(const SavedPlacement& placement);

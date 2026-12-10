@@ -6,7 +6,7 @@
 // Model:
 //  - runs: one row per browser start. clean_exit is set by MarkCleanExit()
 //    in the feature's Shutdown(); a run left at 0 crashed or was killed
-//    (SES-003).
+//    (SES-003). wrote is set by its first Save() (schema v10, SES-012).
 //  - snapshots: the session of a run (windows -> tabs). Every save replaces
 //    that run's snapshot in one transaction (a crash mid-write keeps the
 //    previous one, SES-002). Only snapshots with something worth restoring
@@ -17,7 +17,8 @@
 // Covers: SES-001, SES-002, SES-003, STR-001, PIN-002, GRP-001, MEM-006,
 // WIN-004 (window placement, schema v3), SES-007 (crash loops, schema v4),
 // TAB-014 (tab names, schema v5), TAB-005 / sidebar / system full screen
-// (schema v8)
+// (schema v8), SES-012 (the restore source survives runs that never wrote,
+// schema v10)
 
 #pragma once
 
@@ -74,6 +75,10 @@ class SessionStore {
 
   // Newest snapshot of any run other than |exclude_run_id|.
   std::optional<StoredSession> LoadLatestSnapshot(int64_t exclude_run_id);
+  // SES-012: is the snapshot of |snapshot_run_id| (the newest, LoadLatestSnapshot) still the session to restore?
+  // True unless a later run other than |current_run_id| wrote its session (Save, empty or not). A run that
+  // crashed or was killed before its first write leaves it in place, so quick restarts and crashes never lose it.
+  bool IsRestoreSource(int64_t snapshot_run_id, int64_t current_run_id);
   int SnapshotCount();
 
   // Recently closed, newest first (ids are 0: the model assigns them).
