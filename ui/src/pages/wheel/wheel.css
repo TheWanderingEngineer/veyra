@@ -1,0 +1,304 @@
+/* The Quick Wheel's ring (UI-060, main.ts). Colors are the theme's tokens (tokens.css, palette.css, the finish's
+   --glass), so it follows the theme, palette and finish of the profile that opened it. The page itself is fully
+   transparent: only the ring paints (the overlay window shows the page under it). No CSS filters (software
+   rendering at 60 fps): the shadow and the glows are gradients. */
+
+html,
+body,
+:root[data-finish] body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent !important;
+  user-select: none;
+  cursor: default;
+}
+/* finish.css draws the window background and grain as body layers: never here. */
+:root[data-finish] body::before,
+:root[data-finish] body::after,
+body::before,
+body::after {
+  content: none !important;
+}
+
+.wheel {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-ui);
+  font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+  --w-glass: color-mix(in oklab, var(--glass, var(--surface-raised)) 84%, transparent);
+  --w-hub: color-mix(in oklab, var(--surface-raised) 94%, transparent);
+  --w-ink: light-dark(rgb(20 19 27 / 0.86), rgb(241 241 246 / 0.92));
+  --w-label: light-dark(rgb(20 19 27 / 0.66), rgb(241 241 246 / 0.7));
+  --w-sheen-top: light-dark(rgb(255 255 255 / 0.62), rgb(255 255 255 / 0.1));
+  --w-sheen-mid: light-dark(rgb(255 255 255 / 0.08), rgb(255 255 255 / 0.015));
+  --w-rim-top: light-dark(rgb(255 255 255 / 0.95), rgb(255 255 255 / 0.2));
+  --w-rim-end: light-dark(rgb(255 255 255 / 0.3), rgb(255 255 255 / 0.04));
+  --w-edge: light-dark(rgb(19 18 26 / 0.13), rgb(0 0 0 / 0.55));
+  --w-plate: light-dark(rgb(19 18 26 / 0.035), rgb(255 255 255 / 0.035));
+  --w-shadow: light-dark(rgb(19 18 40 / 0.26), rgb(0 0 0 / 0.5));
+  --w-accent-top: color-mix(in oklab, var(--accent), white 22%);
+}
+
+.ring {
+  position: relative;
+  opacity: 0;
+  transform-origin: 50% 50%;
+  will-change: transform, opacity;
+}
+.ring svg {
+  display: block;
+  overflow: visible;
+}
+/* Opening: an ease-out expansion with a slight overshoot; closing: a short fade (shorter than the entrance). */
+.ring.open {
+  animation: wheel-open 160ms cubic-bezier(0.3, 1.45, 0.55, 1) both;
+}
+.ring.open.swap {
+  animation: wheel-swap 150ms cubic-bezier(0.25, 1.3, 0.5, 1) both;
+}
+.ring.open.closing {
+  animation: wheel-close 120ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+@keyframes wheel-open {
+  0% {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+  55% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes wheel-swap {
+  0% {
+    opacity: 0.2;
+    transform: scale(0.9) rotate(-8deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0);
+  }
+}
+@keyframes wheel-close {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+}
+
+/* ------------------------------------------------------------------ glass */
+.shadow-in {
+  stop-color: var(--w-shadow);
+}
+.shadow-out {
+  stop-color: transparent;
+}
+.body {
+  fill: var(--w-glass);
+  stroke: var(--w-edge);
+  stroke-width: 1;
+}
+.sheen-top {
+  stop-color: var(--w-sheen-top);
+}
+.sheen-mid {
+  stop-color: var(--w-sheen-mid);
+}
+.sheen-end {
+  stop-color: transparent;
+}
+.sheen {
+  pointer-events: none;
+}
+.rim-top {
+  stop-color: var(--w-rim-top);
+}
+.rim-end {
+  stop-color: var(--w-rim-end);
+}
+.rim,
+.hub-rim {
+  fill: none;
+  stroke-width: 1;
+}
+.plate {
+  fill: var(--w-plate);
+}
+
+/* ------------------------------------------------------------------ highlight */
+.hl {
+  opacity: 0;
+  transform-box: view-box;
+  transform-origin: 0 0;
+  /* Friction: the highlight glides to the new wedge and settles, never snaps. */
+  transition:
+    transform 170ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 110ms ease-out;
+}
+.hl.jump {
+  transition: opacity 110ms ease-out;
+}
+.hl.on {
+  opacity: 1;
+}
+.hl-top {
+  stop-color: var(--w-accent-top);
+}
+.hl-end {
+  stop-color: var(--accent);
+}
+.hl-glow {
+  fill: var(--accent);
+  opacity: 0.2;
+}
+.hl-gloss {
+  fill: rgb(255 255 255 / 0.2);
+}
+.hl.chosen .hl-fill {
+  fill: var(--w-accent-top);
+  transition: fill 60ms ease-out;
+}
+.hl.chosen .hl-glow {
+  opacity: 0.34;
+}
+
+/* ------------------------------------------------------------------ items */
+.item {
+  color: var(--w-ink);
+  transition: color 110ms ease-out;
+}
+.icon path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.label {
+  fill: var(--w-label);
+  font-size: 11px;
+  font-weight: var(--weight-medium);
+  letter-spacing: 0.01em;
+  text-anchor: middle;
+  dominant-baseline: middle;
+  transition: fill 110ms ease-out;
+}
+:root[data-compact] .label {
+  font-size: 10px;
+}
+.item.on {
+  color: var(--accent-text);
+}
+.item.on .label {
+  fill: var(--accent-text);
+  font-weight: var(--weight-semibold);
+}
+
+/* ------------------------------------------------------------------ hub */
+.glow-in {
+  stop-color: color-mix(in oklab, var(--accent) 34%, transparent);
+}
+.glow-out {
+  stop-color: transparent;
+}
+.hub-body {
+  fill: var(--w-hub);
+  stroke: var(--w-edge);
+  stroke-width: 1;
+}
+.hub-sheen {
+  opacity: 0.9;
+}
+.fold-front {
+  fill: var(--fold-front);
+}
+.fold-back {
+  fill: var(--fold-back);
+}
+.fold {
+  transition: opacity 110ms ease-out;
+}
+.fold.dim {
+  opacity: 0;
+}
+.hub-label {
+  fill: var(--text-primary);
+  font-size: 11px;
+  font-weight: var(--weight-semibold);
+  text-anchor: middle;
+  dominant-baseline: middle;
+  opacity: 0;
+  transition: opacity 110ms ease-out;
+}
+:root[data-compact] .hub-label {
+  font-size: 10px;
+}
+.hub-label.on {
+  opacity: 1;
+}
+
+/* Reduced motion: short fades only (no scale, no gliding highlight). */
+@media (prefers-reduced-motion: reduce) {
+  .ring.open,
+  .ring.open.swap {
+    animation: wheel-fade 90ms linear both;
+  }
+  .ring.open.closing {
+    animation: wheel-fade-out 90ms linear both;
+  }
+  .hl {
+    transition: opacity 90ms linear;
+  }
+}
+@keyframes wheel-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes wheel-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* Reduced transparency: an opaque ring. */
+@media (prefers-reduced-transparency: reduce) {
+  .wheel {
+    --w-glass: var(--surface-raised);
+    --w-hub: var(--surface-raised);
+  }
+}
+@media (forced-colors: active) {
+  .body,
+  .hub-body {
+    fill: Canvas;
+    stroke: CanvasText;
+  }
+  .hl-fill {
+    fill: Highlight;
+  }
+  .item {
+    color: CanvasText;
+  }
+  .item.on {
+    color: HighlightText;
+  }
+}
