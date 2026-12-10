@@ -32,6 +32,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "app/core/page_basics.h"
@@ -146,5 +147,9 @@ MediaAction MediaActionFor(int command, const MediaState& state);
 // "none" (no element) or "frame" (the point is in a frame the top document
 // cannot reach).
 std::string MediaScript(const MediaAction& action, double css_x, double css_y, const std::string& source_url);
+// The same for an |act| by name: "loop", "controls", "pip" (|on| as above), and for the Quick Wheel (UI-060)
+// "speed" (the next playback rate of 1, 1.25, 1.5, 2, 0.75: "speed=<rate>") and "time" (the current position in
+// whole seconds: "time=<s>"). |act| must be one of these literals.
+std::string MediaScriptFor(std::string_view act, bool on, double css_x, double css_y, const std::string& source_url);
 
 }  // namespace veyra::alloy_menu

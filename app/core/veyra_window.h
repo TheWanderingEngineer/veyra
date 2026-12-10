@@ -61,6 +61,7 @@
 #include "include/views/cef_panel.h"
 #include "include/views/cef_window.h"
 #include "include/wrapper/cef_message_router.h"
+#include "veyra_build_config.h"
 
 namespace veyra {
 
@@ -71,6 +72,7 @@ class FindBar;
 namespace platform {
 struct CapturedPixels;  // app/platform/thumbnail.h
 }
+struct WheelTarget;  // app/core/veyra_window_wheel.cc
 
 class VeyraWindow : public CefWindowDelegate,
                     public CefClient,
@@ -356,6 +358,22 @@ class VeyraWindow : public CefWindowDelegate,
                             CefRefPtr<CefContextMenuParams> params,
                             int command_id,
                             EventFlags event_flags) override;
+  // Quick Wheel (UI-060, app/core/veyra_window_wheel.cc): from RunContextMenu,
+  // opens the wheel instead of the menu when the right button was held
+  // (true: the menu must not show). EnsureWheelInput starts the hold
+  // detection (Windows; once per process).
+  bool MaybeOpenWheel(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
+                      CefRefPtr<CefContextMenuParams> params);
+  static void EnsureWheelInput();
+  bool WheelActionAvailable(const std::string& id, const WheelTarget& target,
+                            CefRefPtr<CefBrowser> browser);
+  void RunWheelAction(const std::string& id, const WheelTarget& target);
+#if VEYRA_TEST_HOOKS
+  bool HandleWheelTestCommand(const std::string& cmd, CefRefPtr<CefDictionaryValue> args,
+                              CefRefPtr<Callback> callback);
+  // --veyra-wheel-test: a normal menu is counted and cancelled (true) instead of shown.
+  static bool WheelTestRecordsMenus();
+#endif
   // CefRequestHandler: links opened in a special way (middle click, Shift+
   // click, Chromium's "Open link in ..." items) go to the right kind of
   // Veyra window instead of a Chrome window.

@@ -118,6 +118,21 @@ export const SECTIONS: SettingsSection[] = [
     ],
   },
   {
+    id: 'wheel',
+    title: 'Quick Wheel',
+    description: 'Hold the right mouse button for a ring of quick actions.',
+    icon: 'M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6zM12 3v6M12 15v6M3 12h6M15 12h6',
+    load: () => import('./QuickWheelSection.svelte'),
+    entries: [
+      { id: 'wheel-enabled', text: 'Quick Wheel radial pie menu hold right mouse button click gesture on off context menu' },
+      { id: 'wheel-hold', text: 'Hold time delay long press milliseconds seconds right button wheel' },
+      { id: 'wheel-activation', text: 'Choose action release click activate select wedge wheel' },
+      { id: 'wheel-look', text: 'Labels icons only compact comfortable size wheel look' },
+      { id: 'wheel-actions', text: 'Wheel actions order reorder drag customize page link image text selection video veyra pages reset defaults' },
+      { id: 'wheel-sync', text: 'Sync Quick Wheel settings devices wheel' },
+    ],
+  },
+  {
     id: 'search',
     title: 'Search',
     description: 'The search engine of the address bar, keywords and suggestions.',

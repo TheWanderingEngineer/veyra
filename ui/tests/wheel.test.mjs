@@ -1,0 +1,104 @@
+// Covers: UI-060 (the Quick Wheel's drawing geometry, every action has an icon, the settings data layer validates
+// replies)
+//
+// Run with `npm test` (the TypeScript source is transpiled in memory with the typescript package).
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import ts from 'typescript';
+
+const load = async (path, replace = (s) => s) => {
+  const source = replace(readFileSync(new URL(path, import.meta.url), 'utf8'));
+  const js = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  return import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
+};
+
+const G = await load('../src/pages/wheel/geometry.ts');
+const { WHEEL_ICONS } = await load('../src/pages/wheel/icons.ts');
+// The data layer without the page bridge (only its pure helpers are tested).
+const A = await load('../src/pages/settings/wheelApi.ts', (s) =>
+  s.replace("import { api } from './api';", 'const api = { call: async () => ({}) };'));
+
+const near = (a, b, eps = 1e-6) => Math.abs(a - b) < eps;
+
+test('polar: 0 degrees is up, 90 is right (y grows downwards)', () => {
+  const up = G.polar(10, 0);
+  assert.ok(near(up.x, 0) && near(up.y, -10));
+  const right = G.polar(10, 90);
+  assert.ok(near(right.x, 10) && near(right.y, 0));
+});
+
+test('wedges are centred clockwise from the top and leave a gap between neighbours', () => {
+  assert.equal(G.wedgeCenter(0, 8), 0);
+  assert.equal(G.wedgeCenter(2, 8), 90);
+  assert.equal(G.wedgeCenter(6, 8), 270);
+  const [a0, a1] = G.wedgeSpan(0, 8, 3, 100);
+  assert.ok(a0 > -22.5 && a1 < 22.5 && near(a0, -a1));
+  const [b0] = G.wedgeSpan(1, 8, 3, 100);
+  assert.ok(b0 > a1, 'neighbours do not touch');
+  assert.deepEqual(G.wedgeSpan(0, 1, 3, 100), [0, 360]);
+});
+
+test('the highlight turns the short way round', () => {
+  assert.equal(G.nearestRotation(0, 90), 90);
+  assert.equal(G.nearestRotation(0, 315), -45);
+  assert.equal(G.nearestRotation(-45, 0), 0);
+  assert.equal(G.nearestRotation(350, 0), 360);
+  assert.equal(G.nearestRotation(720, 45), 765);
+});
+
+test('sector paths are closed and finite, with and without rounded corners; a full ring is a donut', () => {
+  for (const corner of [0, 7]) {
+    const d = G.sectorPath(50, 140, -20, 20, corner);
+    assert.match(d, /^M/);
+    assert.match(d, /Z$/);
+    assert.doesNotMatch(d, /NaN|Infinity/);
+  }
+  const donut = G.sectorPath(50, 140, 0, 360);
+  assert.equal(donut.split('Z').length - 1, 2);
+});
+
+test('icons sit nearer the centre than labels, both inside the ring', () => {
+  for (const count of [2, 3, 5, 8]) {
+    for (let i = 0; i < count; i++) {
+      const p = G.itemPosition(i, count, 51, 146, true);
+      const ri = Math.hypot(p.icon.x, p.icon.y);
+      const rl = Math.hypot(p.label.x, p.label.y);
+      assert.ok(ri > 51 && ri < 146 && rl > 51 && rl < 146, `${i}/${count}`);
+    }
+  }
+  const top = G.itemPosition(0, 8, 51, 146, true);
+  assert.ok(top.icon.y < top.label.y, 'icon above the label');
+});
+
+test('every action of the catalog has an icon (app/features/wheel/core/wheel_model.cc)', () => {
+  const model = readFileSync(new URL('../../app/features/wheel/core/wheel_model.cc', import.meta.url), 'utf8');
+  const icons = [...model.matchAll(/\{"[a-zA-Z]+", "[^"]+", "([a-z]+)",/g)].map((m) => m[1]);
+  assert.ok(icons.length >= 40, `catalog read (${icons.length})`);
+  for (const name of icons) assert.ok(WHEEL_ICONS[name], `icon ${name}`);
+});
+
+test('settings data layer: replies are validated, labels and moves', () => {
+  const s = A.parseWheel({
+    enabled: true,
+    holdMs: 500,
+    activation: 'bogus',
+    size: 'compact',
+    contexts: { page: { actions: [{ id: 'newTab', on: true, label: 'New tab', icon: 'plus' }, { id: 'newTab', on: false }, { id: '<x>', on: true }], defaults: ['newTab'] } },
+  });
+  assert.equal(s.activation, 'release');
+  assert.equal(s.size, 'compact');
+  assert.equal(s.contexts.page.actions.length, 1, 'repeated and malformed ids dropped');
+  assert.deepEqual(s.contexts.link.actions, []);
+  assert.deepEqual(s.holdChoices, [250, 500, 700, 1000, 1500, 2000]);
+  assert.throws(() => A.parseWheel(null));
+  assert.equal(A.holdLabel(250), '250 ms');
+  assert.equal(A.holdLabel(1000), '1 s');
+  assert.equal(A.holdLabel(1500), '1.5 s');
+  assert.deepEqual(A.moveItem(['a', 'b', 'c', 'd'], 0, 2), ['b', 'c', 'a', 'd']);
+  assert.deepEqual(A.moveItem(['a', 'b', 'c'], 2, 0), ['c', 'a', 'b']);
+  assert.deepEqual(A.moveItem(['a', 'b'], 5, 0), ['a', 'b']);
+  assert.equal(A.enabledCount([{ on: true }, { on: false }, { on: true }]), 2);
+});

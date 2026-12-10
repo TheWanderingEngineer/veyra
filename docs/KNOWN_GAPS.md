@@ -132,6 +132,18 @@ The collection adapters (`app/features/sync/collections`) run in the Windows syn
 - **The crash sweep uses live sites** (tests/stability/sweep_e2e.ps1 / sweep_e2e_mac.sh): signed out, so pages
   behind a sign-in (Gmail, Docs, Outlook, Notion) are only tested up to their sign-in page.
 
+## Quick Wheel (UI-060)
+
+| Item | Status | Impact | Related IDs |
+|---|---|---|---|
+| Windows: the page sees the release early | To get the right-click context (link, image, selection) at the hold time, Veyra posts the right release to the page then (Chromium only raises its menu on the release); the user's real release goes to the wheel | A page's own `mouseup` / `contextmenu` handlers run at the hold time, not at the real release. Pages that cancel `contextmenu` keep their own behaviour (no wheel) | UI-060 |
+| macOS: the normal menu waits for the release | The menu decision waits up to the hold time (an event tracking loop) | A quick right-click's menu shows at the release instead of the press; a press held still longer than the hold time opens the wheel instead | UI-060 |
+| macOS: a hold over text selects a word | macOS selects the word (or link) under a right press, as its normal menu does; the wheel then shows the text ring (Search, Translate, Copy, plus New tab / Back / Command) for that word | Over article text the Mac shows the text ring where Windows shows the page ring; over a link both show the link ring (a link always wins over selected text: CEF gives no link text to tell the Mac's link selection from a user's selection around a link) | UI-060 |
+| Test Mac: lost first press after a tab switch | On the Mac test machine (display asleep, so windows count as occluded) the first posted right press after a tab switch sometimes never produced a context menu request, with the wheel on or off; the e2e retries such a press (7 of ~40 presses) | Not seen on Windows; worth one check by hand on a Mac with the display on (switch tabs, then right-click at once) | UI-060 |
+| Sites' own players | YouTube and other players that replace the right-click menu over their video cancel `contextmenu`: they keep their own menu, no wheel there | Video actions (PiP, speed, link at time) work on plain `<video>` elements and players that keep the browser menu | UI-060 |
+| Not done | "Ask AI" (no AI feature yet), search image, annotate, create a task, add to a note, Pomodoro skip (needs the Pomodoro page's control command); the wheel on Veyra's own UI (sidebar, popovers) | — | UI-060 |
+| Human checks | Driven in tests by events posted to Veyra's own windows / event queue: the feel with a real mouse or trackpad (Mac two-finger click is a right press: a held two-finger click opens the wheel), multi-display and mixed-DPI placement, and the Windows capture loss case (another app taking focus mid-hold) were not tried by hand | — | UI-060 |
+
 ## Maintenance
 
 - Add a row when a new gap is found (including extension-specific gaps — those go in `docs/EXTENSIONS_COMPAT.md`, EXT-005).
