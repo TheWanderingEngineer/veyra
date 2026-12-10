@@ -11,14 +11,14 @@
 //   verify: the settings survived the restart and the wheel uses them (hold time, click mode, the reordered ring).
 // Prints "PASS|FAIL <what>" / "INFO" lines; exits 1 on any failure.
 import { createServer } from 'node:http';
-import { execFileSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 
 const [port, platform, phase = 'main', shotsDir] = process.argv.slice(2);
 const mac = platform === 'mac';
-const here = dirname(fileURLToPath(import.meta.url));
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failed = 0;
 const check = (ok, what, detail = '') => {
@@ -48,7 +48,10 @@ const PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>Wheel fixt
 <p id="txt">Some selectable words for the Quick Wheel: hold the right button on a selection to search or copy it.</p>
 <canvas id="cv" width="64" height="36" hidden></canvas>
 <script>{const c=document.getElementById('cv'),g=c.getContext('2d');let n=0;setInterval(()=>{g.fillStyle='hsl('+(n++*9%360)+' 60% 45%)';g.fillRect(0,0,64,36);},50);
-const v=document.getElementById('vid');v.srcObject=c.captureStream(20);v.play().catch(()=>{});}</script>
+// A real file (a playback rate applies; a live stream always plays at 1x): one second of the canvas, recorded.
+const v=document.getElementById('vid');const rec=new MediaRecorder(c.captureStream(20),{mimeType:'video/webm'});const parts=[];
+rec.ondataavailable=(e)=>parts.push(e.data);rec.onstop=()=>{v.src=URL.createObjectURL(new Blob(parts,{type:'video/webm'}));v.loop=true;
+v.oncanplay=()=>{window.__vidReady=true;};v.play().catch(()=>{});};rec.start();setTimeout(()=>rec.stop(),1000);}</script>
 <script>window.__ev=[];for(const t of ['contextmenu','mousedown','mouseup'])addEventListener(t,(e)=>__ev.push(t+e.button));</script>
 </body></html>`;
 const CANCEL = `<!doctype html><html><head><title>Cancels</title></head><body style="margin:0;height:100vh;background:#eef">
@@ -181,17 +184,27 @@ const closeOtherTabs = async (keepId) => {
   await call('tabs.activate', { id: keepId });
   await sleep(300);
 };
-async function shot(name, s) {
-  if (!shotsDir || !s) return;
-  const side = s.surface + 40;
-  const scale = s.scale || 1;
-  const box = [Math.round((s.cx - side / 2) * scale), Math.round((s.cy - side / 2) * scale), Math.round(side * scale), Math.round(side * scale)];
+// A picture of the wheel over the page: the overlay's own last frame (wheel.testFrame) drawn over a DevTools capture
+// of the page under it, composed in the page's canvas. No screen capture: it works with the window behind others.
+async function shot(name, s, pg) {
+  if (!shotsDir || !s || !pg) return;
   try {
-    if (mac) {
-      execFileSync('screencapture', ['-x', `-R${Math.round(s.cx - side / 2)},${Math.round(s.cy - side / 2)},${side},${side}`, join(shotsDir, `${name}.png`)]);
-    } else {
-      execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(here, 'wheel_shot.ps1'), ...box.map(String), join(shotsDir, `${name}.png`)]);
-    }
+    const frame = await call('wheel.testFrame');
+    if (!frame.png) return info(`screenshot ${name}: no frame`);
+    const o = await toScreen(0, 0);
+    const z = ((await toScreen(100, 0)).x - o.x) / 100 || 1;
+    const side = s.surface;
+    const clip = { x: (s.cx - side / 2 - o.x) / z, y: (s.cy - side / 2 - o.y) / z, width: side / z, height: side / z, scale: (s.scale || 1) * z };
+    const under = await pg.send('Page.captureScreenshot', { format: 'png', clip });
+    const url = await pg.js(`(async () => {
+      const load = (src) => new Promise((r, j) => { const i = new Image(); i.onload = () => r(i); i.onerror = j; i.src = src; });
+      const a = await load('data:image/png;base64,${under.data}');
+      const b = await load('data:image/png;base64,${frame.png}');
+      const c = document.createElement('canvas'); c.width = b.width; c.height = b.height;
+      const g = c.getContext('2d'); g.drawImage(a, 0, 0, c.width, c.height); g.drawImage(b, 0, 0);
+      return c.toDataURL('image/png');
+    })()`);
+    writeFileSync(join(shotsDir, `${name}.png`), Buffer.from(url.split(',')[1], 'base64'));
     info(`screenshot ${name}.png`);
   } catch (e) {
     info(`screenshot ${name} failed: ${String(e).slice(0, 160)}`);
@@ -402,7 +415,6 @@ await ringRun(blank, 'commandCenter', 'page: Command center', async () => {
   const s = await hold(p);
   if (s) {
     check(s.wedges[0] === 'openLinkTab', 'link ring: up = open in a new tab', s.wedges.join(','));
-    await shot(`wheel-link-${(await call('settings.getTheme')).theme || 'theme'}`, s);
     await mouse('up', { x: s.cx, y: s.cy });
     await sleep(400);
   }
@@ -428,6 +440,7 @@ await ringRun(blank, 'commandCenter', 'page: Command center', async () => {
 
 // 7. Video.
 {
+  check(!!(await until(async () => page.js('!!window.__vidReady'), 6000)), 'video: the recorded clip plays');
   const p = await center(page, '#vid');
   await ringRun(p, 'speed', 'video: Speed', async () => {
     const r = await until(async () => (await state()).reports.find((x) => x.startsWith('speed=')) || null, 3000);
@@ -508,26 +521,51 @@ await ringRun(blank, 'commandCenter', 'page: Command center', async () => {
   }
 }
 
-// 12. Screenshots, light and dark (the link ring above used the current theme).
+// 12. Screenshots, light and dark (the theme is set through the settings page, in a background tab), with the
+// labels on and in the compact size.
+const settings = await settingsPage();
+check(!!settings, 'settings page open');
+const settingsTab = (await activeTab()).id;
+const shotPoints = [['page', blank], ['link', await center(page, '#lnk')], ['image', await center(page, '#img')]];
 for (const theme of ['light', 'dark']) {
-  await call('settings.set', { key: 'appearance.theme', value: theme });
-  await sleep(500);
-  const s = await hold(blank);
-  if (s) {
+  if (!settings) break;
+  await wheelCall(settings, 'settings.set', { key: 'appearance.theme', value: theme });
+  await call('tabs.activate', { id: fixtureTab });
+  await sleep(600);
+  for (const [what, p] of shotPoints) {
+    const s = await hold(p);
+    if (!s) continue;
     await mouse('move', wedgePoint(s, 1));
-    await sleep(350);
-    await shot(`wheel-page-${theme}`, s);
+    await sleep(400);
+    await shot(`wheel-${what}-${theme}`, s, page);
     await mouse('move', { x: s.cx, y: s.cy });
     await mouse('up', { x: s.cx, y: s.cy });
-    await sleep(400);
+    await sleep(450);
   }
+  await call('tabs.activate', { id: settingsTab });
+  await sleep(200);
 }
-await call('settings.set', { key: 'appearance.theme', value: 'system' });
+if (settings) {
+  await wheelCall(settings, 'wheel.set', { size: 'compact', labels: false });
+  await call('tabs.activate', { id: fixtureTab });
+  await sleep(400);
+  const s = await hold(blank);
+  if (s) {
+    check(s.surface < firstOpen.surface, 'the compact size gives a smaller ring', `${s.surface} vs ${firstOpen.surface}`);
+    await mouse('move', wedgePoint(s, 2));
+    await sleep(400);
+    await shot('wheel-page-dark-compact-nolabels', s, page);
+    await mouse('move', { x: s.cx, y: s.cy });
+    await mouse('up', { x: s.cx, y: s.cy });
+    await sleep(450);
+  }
+  await call('tabs.activate', { id: settingsTab });
+  await wheelCall(settings, 'wheel.set', { size: 'comfortable', labels: true });
+  await wheelCall(settings, 'settings.set', { key: 'appearance.theme', value: 'system' });
+}
 
 // 13. Settings through the settings page: validation, then values the verify phase checks after a restart.
 {
-  const settings = await settingsPage();
-  check(!!settings, 'settings page open');
   if (settings) {
     const bad = await wheelCall(settings, 'wheel.set', { holdMs: 333 });
     check(bad && bad.error === 400, 'wheel.set refuses a hold time that is not offered');

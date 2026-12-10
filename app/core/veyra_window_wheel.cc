@@ -613,6 +613,11 @@ bool VeyraWindow::HandleWheelTestCommand(const std::string& cmd, CefRefPtr<CefDi
     reply(d);
     return true;
   }
+  if (cmd == "wheel.testFrame") {  // The overlay's last frame (PNG, base64): screenshots without screen capture.
+    d->SetString("png", wheel::Overlay::Get().LastFramePngForTests());
+    reply(d);
+    return true;
+  }
   return false;
 }
 

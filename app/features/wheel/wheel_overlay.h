@@ -112,6 +112,8 @@ class Overlay {
   TestState GetTestState() const;
   void SetPerfForTests(bool on) { perf_ = on; }
   CefRefPtr<CefBrowser> BrowserForTests() const;
+  // The last frame painted while open (test mode only), as a base64 PNG with transparency; empty if none.
+  std::string LastFramePngForTests() const;
 #endif
 
   // Internal (the off-screen client).
@@ -156,6 +158,8 @@ class Overlay {
   int64_t open_started_ms_ = 0;
 #if VEYRA_TEST_HOOKS
   TestState test_;
+  std::vector<unsigned char> test_frame_;
+  int test_frame_w_ = 0, test_frame_h_ = 0;
 #endif
 };
 

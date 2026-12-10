@@ -11,6 +11,7 @@
 #include "include/base/cef_logging.h"
 #include "include/cef_browser.h"
 #include "include/cef_client.h"
+#include "include/cef_image.h"
 #include "include/cef_parser.h"
 #include "include/cef_request_context.h"
 #include "include/wrapper/cef_closure_task.h"
@@ -450,6 +451,12 @@ void Overlay::OnPaint(const void* bgra, int width, int height) {
   }
 #if VEYRA_TEST_HOOKS
   ++test_.paints;
+  if (input::TestMode() && width > 0 && height > 0) {
+    const auto* p = static_cast<const unsigned char*>(bgra);
+    test_frame_.assign(p, p + static_cast<size_t>(width) * height * 4);
+    test_frame_w_ = width;
+    test_frame_h_ = height;
+  }
 #endif
 }
 
@@ -497,6 +504,21 @@ Overlay::TestState Overlay::GetTestState() const {
 }
 
 CefRefPtr<CefBrowser> Overlay::BrowserForTests() const { return page_ ? page_->browser() : nullptr; }
+
+std::string Overlay::LastFramePngForTests() const {
+  if (test_frame_.empty()) return std::string();
+  CefRefPtr<CefImage> image = CefImage::CreateImage();
+  if (!image->AddBitmap(1.0f, test_frame_w_, test_frame_h_, CEF_COLOR_TYPE_BGRA_8888, CEF_ALPHA_TYPE_PREMULTIPLIED,
+                        test_frame_.data(), test_frame_.size())) {
+    return std::string();
+  }
+  int w = 0, h = 0;
+  CefRefPtr<CefBinaryValue> png = image->GetAsPNG(1.0f, /*with_transparency=*/true, w, h);
+  if (!png || !png->GetSize()) return std::string();
+  std::vector<unsigned char> bytes(png->GetSize());
+  png->GetData(bytes.data(), bytes.size(), 0);
+  return CefBase64Encode(bytes.data(), bytes.size()).ToString();
+}
 #endif
 
 }  // namespace veyra::wheel
