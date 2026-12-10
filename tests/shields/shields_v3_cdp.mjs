@@ -224,7 +224,8 @@ async function clickAndWatch(c, sel, { button = 'left', modifiers = 0, wait = 15
   const p = await center(c, sel);
   await c.click(p.x, p.y, button, modifiers);
   await sleep(wait);
-  return (await list()).filter((t) => t.type === 'page' && !before.has(t.id));
+  // The Quick Wheel's overlay page (veyra://wheel/, UI-060) loads in the background about 2.5 s after start: not a pop-up.
+  return (await list()).filter((t) => t.type === 'page' && !before.has(t.id) && !t.url.startsWith('veyra://wheel'));
 }
 const decisions = async () => (await side.q('shields.testPopups', { clear: true })).decisions;
 const describe = (d) => d.map((x) => `${x.blocked ? 'blocked' : 'allowed'}:${x.reason}:${x.url}`).join(', ');
