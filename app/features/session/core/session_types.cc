@@ -182,6 +182,49 @@ void DropGhostTabs(SessionData& session) {
   std::erase_if(session.windows, [](const SavedWindow& w) { return w.tabs.empty(); });
 }
 
+SavedWindow AsleepWindow(const SavedWindow& window) {
+  SavedWindow out;
+  out.groups = window.groups;
+  out.placement = window.placement;
+  for (const SavedTab& t : window.tabs) {
+    if (!t.pinned && IsNewTabPageUrl(t.url)) continue;
+    out.tabs.push_back(t);
+  }
+  if (out.tabs.empty()) return SavedWindow{};
+  SavedTab ntp;
+  ntp.url = "veyra://newtab/";
+  ntp.title = "New Tab";
+  out.tabs.push_back(std::move(ntp));
+  out.active_index = static_cast<int>(out.tabs.size()) - 1;
+  NormalizeGroups(out);
+  return out;
+}
+
+std::string PageNameForNotice(const SavedTab& tab) {
+  constexpr size_t kMaxChars = 60;
+  std::string name = tab.custom_title;
+  if (name.empty()) {
+    std::string_view url = tab.url;
+    for (std::string_view scheme : {"https://", "http://"}) {
+      if (!StartsWithNoCase(url, scheme)) continue;
+      std::string_view host = url.substr(scheme.size());
+      host = host.substr(0, host.find_first_of("/?#"));
+      if (const size_t at = host.rfind('@'); at != std::string_view::npos) host = host.substr(at + 1);
+      if (StartsWithNoCase(host, "www.")) host = host.substr(4);
+      name = std::string(host);
+      break;
+    }
+  }
+  if (name.empty()) name = tab.title;
+  if (name.empty()) name = tab.url;
+  if (name.size() > kMaxChars) {
+    size_t end = kMaxChars;
+    while (end > 0 && (static_cast<unsigned char>(name[end]) & 0xC0) == 0x80) --end;
+    name = name.substr(0, end) + "\xE2\x80\xA6";  // Ellipsis.
+  }
+  return name;
+}
+
 bool SavedPlacement::valid() const { return width > 0 && height > 0; }
 
 SavedPlacement SanitizePlacement(const SavedPlacement& p) {

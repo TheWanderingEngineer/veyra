@@ -207,6 +207,21 @@ void VeyraWindow::ApplyPageDefaults(CefRefPtr<CefRequestContext> context) {
       !context->SetPreference("spellcheck.use_spelling_service", no, error)) {
     LOG(ERROR) << "Cannot set spellcheck.use_spelling_service: " << error.ToString();
   }
+#if defined(OS_MAC)
+  // REL-012: the FedCM API (navigator.credentials.get({identity}), e.g.
+  // Google's one-tap "Sign in with Google" on reddit.com) is blocked on
+  // macOS. Tabs there are Alloy style, which have no FedCM account chooser:
+  // once the identity provider answered with accounts, Chromium dereferenced
+  // the missing chooser and the browser process crashed (0.3.1, EXC_BAD_ACCESS
+  // at 0x8 in a posted task). Blocked, the page gets a refusal before anything
+  // is fetched, and sites fall back to their normal sign-in page or popup.
+  // Checked by tests/stability/fedcm_cdp.mjs.
+  if (context->GetContentSetting("", "", CEF_CONTENT_SETTING_TYPE_FEDERATED_IDENTITY_API) !=
+      CEF_CONTENT_SETTING_VALUE_BLOCK) {
+    context->SetContentSetting("", "", CEF_CONTENT_SETTING_TYPE_FEDERATED_IDENTITY_API,
+                               CEF_CONTENT_SETTING_VALUE_BLOCK);
+  }
+#endif
 }
 
 // ---------------------------------------------------------------------------

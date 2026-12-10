@@ -70,3 +70,35 @@ test('dragging places an item at an index of its section', () => {
   assert.equal(ids(m.placeEntry(e, 'stash', 0)), 'kanban,canvas,mindmap,dashboard,pomodoro,stash,vault');
   assert.equal(ids(m.placeEntry(e, 'mindmap', 2)), ids(e));
 });
+
+test('Recent and Recently deleted (WRK-007): workspace.list replies become rows, bad entries dropped', () => {
+  const reply = {
+    docs: [
+      { id: '0123456789abcdef', kind: 'kanban', title: '  Board  ', modifiedMs: 5000, deletedMs: 9000 },
+      { id: 'nope', kind: 'kanban', title: 'x', modifiedMs: 1 },
+      { id: 'fedcba9876543210', kind: 'spreadsheet', title: 'x', modifiedMs: 1 },
+      { id: '00000000000000aa', kind: 'mindmap', title: '', modifiedMs: 'x' },
+    ],
+  };
+  assert.deepEqual(m.parseDocList(reply, false), [
+    { id: '0123456789abcdef', kind: 'kanban', title: 'Board', at: 5000 },
+    { id: '00000000000000aa', kind: 'mindmap', title: 'Mind map', at: 0 },
+  ]);
+  assert.equal(m.parseDocList(reply, true)[0].at, 9000);
+  assert.equal(m.parseDocList(reply, false, 1).length, 1);
+  assert.deepEqual(m.parseDocList(null, false), []);
+  assert.deepEqual(m.parseDocList({ docs: 'x' }, false), []);
+});
+
+test('times are said simply', () => {
+  const now = Date.UTC(2026, 11, 10, 12);
+  assert.equal(m.timeAgo(0, now), '');
+  assert.equal(m.timeAgo(now - 20_000, now), 'Just now');
+  assert.equal(m.timeAgo(now + 5_000, now), 'Just now');
+  assert.equal(m.timeAgo(now - 5 * 60_000, now), '5 min ago');
+  assert.equal(m.timeAgo(now - 3 * 3_600_000, now), '3 h ago');
+  assert.equal(m.timeAgo(now - 30 * 3_600_000, now), 'Yesterday');
+  assert.equal(m.timeAgo(now - 4 * 86_400_000, now), '4 days ago');
+  assert.match(m.timeAgo(now - 20 * 86_400_000, now, 'en-US'), /^Nov 20$/);
+  assert.match(m.timeAgo(Date.UTC(2025, 2, 4, 12), now, 'en-US'), /^Mar 4, 2025$/);
+});

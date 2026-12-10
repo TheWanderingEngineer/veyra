@@ -94,6 +94,9 @@ class WorkspaceStore {
                   int64_t now_ms);
   // Live documents, newest modified first (then id), at most |limit|; all kinds when |kind| is nullopt.
   std::vector<DocMeta> List(std::optional<Kind> kind, size_t limit = kMaxList);
+  // "Recently deleted" (WRK-007): documents deleted less than kDeletedRetentionMs before |now_ms| (Restore still
+  // works), newest deleted first, at most |limit|.
+  std::vector<DocMeta> ListDeleted(int64_t now_ms, size_t limit = kMaxList);
   // Moves a live document to "recently deleted". False if there is none.
   bool Delete(const std::string& id, int64_t now_ms);
   // Brings back a document deleted less than kDeletedRetentionMs before |now_ms| (rev + 1). False otherwise; true

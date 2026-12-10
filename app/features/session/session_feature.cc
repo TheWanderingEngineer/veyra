@@ -224,6 +224,7 @@ void SessionFeature::Start(FeatureHost& host) {
     // count (SES-007).
     boot->run_id = store.BeginRun(now, &boot->previous);
     boot->last = store.LoadLatestSnapshot(boot->run_id);
+    boot->last_is_source = boot->last && store.IsRestoreSource(boot->last->run_id, boot->run_id);
     boot->closed = store.LoadClosed();
     boot->startup = store.LoadStartup();
     // Writes after startup are rare (at most every 5 s): pay for fsync on
@@ -258,39 +259,46 @@ void SessionFeature::ApplyBoot(const BootData& boot) {
   run_id_ = boot.run_id;
   previous_crashed_ = boot.previous.run_id != 0 && boot.previous.crashed;
   last_session_ = boot.last;
-  last_is_previous_run_ =
-      last_session_ && last_session_->run_id == boot.previous.run_id;
+  last_is_source_ = last_session_ && boot.last_is_source;
   startup_ = boot.startup;
   model_.AppendLoadedClosed(boot.closed);
   broadcast_closed_version_ = model_.closed_version();
   if (previous_crashed_) {
     LOG(WARNING) << "session: the previous run did not exit cleanly";
   }
-  crash_loop_ = boot.previous.startup_crashes >= session::kStartupCrashLimit;
+  startup_crashes_ = boot.previous.startup_crashes;
+  crash_loop_ = startup_crashes_ >= session::kStartupCrashLimit;
   if (crash_loop_) {
-    LOG(WARNING) << "session: " << boot.previous.startup_crashes
-                 << " startup crashes in a row; not restoring automatically (SES-007)";
+    LOG(WARNING) << "session: " << startup_crashes_
+                 << " startup crashes in a row; the tabs come back asleep (SES-007)";
+  }
+  if (last_session_ && !last_is_source_) {
+    VLOG(1) << "session: a later run replaced the newest saved session; not restoring it automatically";
   }
   VLOG(1) << "session: run " << run_id_ << ", startup mode "
           << session::StartupModeName(startup_.mode) << ", previous session "
           << (last_session_ ? last_session_->data.windows.size() : 0)
           << " windows / "
           << (last_session_ ? last_session_->data.TabCount() : 0) << " tabs"
-          << (last_session_ && !last_is_previous_run_ ? " (older run)" : "")
+          << (last_session_ && !last_is_source_ ? " (replaced)" : "")
           << ", "
           << model_.closed().size() << " recently closed";
 }
 
 bool SessionFeature::OpenStartupWindows(FeatureHost& host) {
   host_ = &host;
-  // SES-007: a session that crashes Veyra at every start must not reopen by
-  // itself (pinned tabs included). The new tab page still offers to restore.
-  if (crash_loop_) return false;
+  const bool can_restore = last_session_ && last_is_source_ && !last_session_used_;
   switch (startup_.mode) {
     case StartupMode::kRestore:
       // Also covers SES-003: after a crash, restore silently in this mode.
-      if (last_session_ && last_is_previous_run_ && !last_session_used_ &&
-          OpenSession(last_session_->data) > 0) {
+      // SES-007/SES-012: after a crash loop the tabs still come back, asleep,
+      // so the page that kept crashing Veyra does not load by itself.
+      if (can_restore && crash_loop_ && OpenSessionAsleep(last_session_->data) > 0) {
+        last_session_used_ = true;
+        LOG(WARNING) << "session: restored the previous session asleep after a crash loop";
+        return true;
+      }
+      if (can_restore && !crash_loop_ && OpenSession(last_session_->data) > 0) {
         last_session_used_ = true;
         VLOG(1) << "session: restored the previous session at startup";
         return true;
@@ -303,15 +311,19 @@ bool SessionFeature::OpenStartupWindows(FeatureHost& host) {
   // PIN-002: pinned tabs come back even without "restore": in the first
   // window, before the startup pages or the new tab page (which offers to
   // restore the rest).
+  // Pinned tabs never load by themselves here (the new tab page or a startup
+  // page is in front), so they come back after a crash loop too.
   RestoredWindow window;
-  if (last_session_ && last_is_previous_run_ && !last_session_used_) {
+  if (can_restore) {
     for (const session::SavedWindow& w : last_session_->data.windows) {
       for (const session::SavedTab& t : w.tabs) {
         if (t.pinned && CanReopen(t)) window.tabs.push_back(ToRestoredTab(t));
       }
     }
   }
-  const bool pages = startup_.mode == StartupMode::kPages && !startup_.pages.empty();
+  // SES-007: after a crash loop the startup pages wait (one of them may be
+  // what crashes); the new tab page opens instead.
+  const bool pages = startup_.mode == StartupMode::kPages && !startup_.pages.empty() && !crash_loop_;
   if (window.tabs.empty() && !pages) {
     return false;  // Veyra opens the new tab page, which offers the restore.
   }
@@ -521,6 +533,70 @@ int SessionFeature::OpenSession(const SessionData& data) {
     ++opened;
   }
   return opened;
+}
+
+int SessionFeature::OpenSessionAsleep(const SessionData& data) {
+  if (!host_) return 0;
+  std::vector<session::SavedTab> suspects;
+  int opened = 0;
+  for (const session::SavedWindow& window : data.windows) {
+    session::SavedWindow asleep = session::AsleepWindow(window);
+    if (asleep.tabs.empty()) continue;
+    // The tab that was in front: it loaded at every start that crashed.
+    const session::SavedTab* was_active =
+        window.active_index >= 0 && window.active_index < static_cast<int>(window.tabs.size())
+            ? &window.tabs[static_cast<size_t>(window.active_index)]
+            : nullptr;
+    if (was_active && session::IsMeaningfulUrl(was_active->url) && CanReopen(*was_active)) {
+      suspects.push_back(*was_active);
+    }
+    RestoredWindow restored = ToRestored(asleep);
+    if (restored.tabs.empty()) continue;
+    host_->RestoreWindow(restored);
+    ++opened;
+  }
+  if (opened > 0) ShowCrashLoopNotice(suspects);
+  return opened;
+}
+
+void SessionFeature::ShowCrashLoopNotice(const std::vector<session::SavedTab>& suspects) {
+  if (!host_) return;
+  Notice notice;
+  notice.id = "session.crashLoop";
+  const std::string times = std::to_string(std::max(startup_crashes_, session::kStartupCrashLimit));
+  if (suspects.empty()) {
+    notice.text = "Veyra closed unexpectedly " + times +
+                  " times in a row while starting. Your tabs are back, asleep: each one loads when you open it.";
+    host_->ShowNotice(notice);
+    return;
+  }
+  std::string name = session::PageNameForNotice(suspects.front());
+  if (suspects.size() > 1) name += " and " + std::to_string(suspects.size() - 1) + " more";
+  notice.text = "Veyra closed unexpectedly " + times + " times in a row while opening " + name +
+                ". Your tabs are back, asleep: each one loads when you open it.";
+  // The restored tabs of those pages, by address (the window code gave them new ids).
+  std::vector<int> tab_ids;
+  std::vector<TabInfo> all = host_->AllTabs();
+  for (const session::SavedTab& t : suspects) {
+    for (const TabInfo& info : all) {
+      if (info.is_private || info.url != t.url) continue;
+      if (std::find(tab_ids.begin(), tab_ids.end(), info.tab_id) != tab_ids.end()) continue;
+      tab_ids.push_back(info.tab_id);
+      break;
+    }
+  }
+  if (!tab_ids.empty()) {
+    std::weak_ptr<SessionFeature*> weak = self_;
+    notice.actions.push_back(NoticeAction{"Load it anyway", [weak, tab_ids]() {
+                                            auto self = weak.lock();
+                                            if (!self || (*self)->shut_down_ || !(*self)->host_) return;
+                                            // Each one in its window; the first one ends in front.
+                                            for (auto it = tab_ids.rbegin(); it != tab_ids.rend(); ++it) {
+                                              (*self)->host_->ActivateTab(*it);
+                                            }
+                                          }});
+  }
+  host_->ShowNotice(notice);
 }
 
 SessionData SessionFeature::SessionToRestore() const {

@@ -184,7 +184,8 @@ std::string JsonString(std::string_view s) {
 std::string MetaJson(const DocMeta& m) {
   return "{\"id\":" + JsonString(m.id) + ",\"kind\":" + JsonString(KindName(m.kind)) + ",\"title\":" +
          JsonString(m.title) + ",\"createdMs\":" + std::to_string(m.created_ms) +
-         ",\"modifiedMs\":" + std::to_string(m.modified_ms) + ",\"rev\":" + std::to_string(m.rev) + "}";
+         ",\"modifiedMs\":" + std::to_string(m.modified_ms) + ",\"rev\":" + std::to_string(m.rev) +
+         (m.deleted_ms ? ",\"deletedMs\":" + std::to_string(m.deleted_ms) : std::string()) + "}";
 }
 
 std::string DocJson(const Doc& d) {
@@ -273,6 +274,19 @@ std::vector<DocMeta> WorkspaceStore::List(std::optional<Kind> kind, size_t limit
   // A std::string, never a default string_view: its null data() would bind SQL NULL, and NULL = '' is not true.
   const std::string kind_name(kind ? KindName(*kind) : std::string_view(""));
   s->Bind(1, kind_name).Bind(2, static_cast<int64_t>(limit));
+  while (s->Step()) {
+    if (std::optional<DocMeta> m = ReadMeta(*s)) out.push_back(std::move(*m));
+  }
+  return out;
+}
+
+std::vector<DocMeta> WorkspaceStore::ListDeleted(int64_t now_ms, size_t limit) {
+  std::vector<DocMeta> out;
+  auto s = db_.Prepare(std::string("SELECT ") + kMetaColumns +
+                       " FROM docs WHERE deleted_ms > 0 AND deleted_ms > ?1"
+                       " ORDER BY deleted_ms DESC, id LIMIT ?2;");
+  if (!s) return out;
+  s->Bind(1, now_ms - kDeletedRetentionMs).Bind(2, static_cast<int64_t>(limit));
   while (s->Step()) {
     if (std::optional<DocMeta> m = ReadMeta(*s)) out.push_back(std::move(*m));
   }

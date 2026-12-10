@@ -87,7 +87,17 @@ Behavior:
 - Pinned tabs come back at every start (PIN-002): in `newtab` and `pages` mode the previous run's pinned tabs (of
   every window, in order) open first in the startup window, before the new tab page / startup pages, which is
   active. Then `lastSession` and `restoreLast` leave those pinned tabs out (they are open already); a previous
-  session with nothing else is not offered. Only the run right before this one counts (not an older snapshot).
+  session with nothing else is not offered.
+- Which session is restored (SES-012, schema v10): the newest snapshot, as long as no later run wrote one of its own
+  (`runs.wrote`, set by a run's first save). A run that crashed, was killed or quit before its first save (1 s after
+  the first change) therefore never replaces the last good session: the start after it restores from that one. Only
+  a run that saved (that is, showed its tabs and lived a second) becomes the new restore source.
+- Crash loop (SES-007: three startup crashes in a row, a kill counting as one): the session still comes back, asleep.
+  Every window opens with its tabs as placeholders (none loads by itself) and a new tab page in front; the notice
+  `session.crashLoop` says "Veyra closed unexpectedly 3 times in a row while opening <page>. Your tabs are back,
+  asleep: each one loads when you open it." with **Load it anyway**, which brings the tabs that were in front each
+  time to the front (they load). <page> is the tab's custom name, else its host (`www.` dropped), else its title.
+  In `newtab` / `pages` mode only the pinned tabs come back (as always) and startup pages are skipped.
 - Recently closed tabs keep their pinned state and group: `reopen` / Ctrl+Shift+T reopens a pinned tab pinned, and
   a grouped tab into a group of the same name and color in the target window (a new one if there is none).
 
