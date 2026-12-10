@@ -193,6 +193,13 @@ TEST(TabSleepTest, ExemptionsForAutomaticSleep) {
   t.capturing = true;
   EXPECT_EQ(AutomaticExemption(t, policy, now), SleepOutcome::kCapturing);
   t.capturing = false;
+  // MEM-009: "Never sleep this tab", also for a pinned tab when pinned tabs may sleep.
+  t.keep_awake = true;
+  t.pinned = true;
+  EXPECT_EQ(AutomaticExemption(t, policy, now), SleepOutcome::kKeptAwake);
+  EXPECT_TRUE(veyra::tabs::DueForSleep({t}, policy, now + 60 * kMin).empty());
+  t.keep_awake = false;
+  t.pinned = false;
   t.url = "https://app.keep.test/x";
   EXPECT_EQ(AutomaticExemption(t, policy, now), SleepOutcome::kNeverSleepSite);
   t.url = "chrome://version/";

@@ -61,6 +61,27 @@ inline constexpr char kGhostDurationKey[] = "tabs.ghostDuration";
 inline constexpr char kDefaultGhostDuration[] = "1d";
 inline constexpr std::string_view kGhostDurationIds[] = {"30m", "1h", "6h", "12h", "1d", "3d", "1w", "1mo"};
 inline constexpr char kShortTitlesKey[] = "tabs.shortTitles";
+// TAB-019: which tab shows when the active tab closes: the one used before
+// it ("recent", the default) or the one next to it ("next").
+inline constexpr char kAfterCloseKey[] = "tabs.afterClose";
+inline constexpr char kDefaultAfterClose[] = "recent";
+inline constexpr std::string_view kAfterCloseModes[] = {"recent", "next"};
+// VT-006: the tab panel hides until the pointer reaches the window's left
+// edge, then slides in over the page (app/core/veyra_window_autohide.cc).
+// Off by default. How soon it comes ("instant" 0 ms, "quick" 120 ms,
+// "normal" 300 ms, "relaxed" 600 ms at the edge), how wide the edge is
+// (pixels, 1..16) and how long it stays after the pointer left (ms).
+inline constexpr char kAutoHideSidebarKey[] = "appearance.autoHideSidebar";
+inline constexpr char kAutoHideRevealKey[] = "appearance.autoHideReveal";
+inline constexpr char kDefaultAutoHideReveal[] = "quick";
+inline constexpr std::string_view kAutoHideReveals[] = {"instant", "quick", "normal", "relaxed"};
+inline constexpr char kAutoHideEdgeKey[] = "appearance.autoHideEdge";
+inline constexpr int kDefaultAutoHideEdge = 4;
+inline constexpr int kMinAutoHideEdge = 1;
+inline constexpr int kMaxAutoHideEdge = 16;
+inline constexpr char kAutoHideLingerKey[] = "appearance.autoHideLinger";
+inline constexpr char kDefaultAutoHideLinger[] = "300";
+inline constexpr std::string_view kAutoHideLingers[] = {"150", "300", "600", "1000"};
 // Registered by the downloads feature; editable here once it exists.
 inline constexpr char kDownloadsDirectoryKey[] = "downloads.directory";
 inline constexpr char kDownloadsAskWhereKey[] = "downloads.askWhere";

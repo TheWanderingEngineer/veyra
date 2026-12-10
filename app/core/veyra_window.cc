@@ -1517,6 +1517,7 @@ void VeyraWindow::ActivateTab(int id) {
   target->activated_once = true;
   if (active_tab_id_ != id) TouchGhostTab(active_tab_id_);  // TAB-017: used until now.
   active_tab_id_ = id;
+  NoteTabShown(id);  // TAB-019: the order a close goes back in.
   TouchGhostTab(id);
   NoteLinkActivation(id);  // TAB-015: another tab forgets the link opener.
   ApplyTabVisibility();
@@ -1626,6 +1627,7 @@ void VeyraWindow::EraseTab(int id) {
   }
   page_subscriptions_.erase(id);
   dialog_guards_.erase(id);
+  std::erase(recent_tabs_, id);  // TAB-019.
   find_.Erase(id);  // PG-002: the tab's find state goes with it.
   strip_.Remove(id);
   tabs_.erase(std::remove_if(tabs_.begin(), tabs_.end(),
@@ -1953,14 +1955,23 @@ void VeyraWindow::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
       LOG(ERROR) << "Unexpected close of tab " << tab->id << " (" << diagnostics::RedactUrl(tab->url)
                  << ")";
     }
-    EraseTab(tab->id);
-    PushState();
+    const int gone = tab->id;
+    const bool was_active = gone == active_tab_id_ && !tab->closing;
     // The page closed itself (window.close()) or its browser went away on
-    // its own while it was the last tab: the window closes too, never
-    // staying open without a tab (TAB-001).
+    // its own: the tab used before it is shown (TAB-019), and the last tab
+    // leaves a new tab page, never an empty window (TAB-001).
+    if (was_active && !closing_ && window_) {
+      if (const int next = CloseSuccessor(gone, {})) {
+        ActivateTab(next);
+      } else {
+        KeepWindowOpenFor({gone});
+      }
+    }
+    EraseTab(gone);
+    PushState();
     if (!closing_ && window_ && strip_.empty() &&
         std::none_of(tabs_.begin(), tabs_.end(), [](const auto& t) { return !t->closing; })) {
-      window_->Close();
+      NewTab(kNewTabPageUrl, /*activate=*/true);
     }
   }
   if (closing_) {
@@ -2659,6 +2670,7 @@ TabInfo VeyraWindow::MakeTabInfo(const Tab& tab) const {
   info.capturing = tab.capturing;
   info.audible = tab.audible.shown();
   info.muted = tab.muted;
+  info.keep_awake = tab.keep_awake;  // MEM-009.
   info.mirror_id = tab.mirror_id;
   info.ghost = tab.ghost;  // TAB-017.
   info.ghost_minutes = tab.ghost_minutes;

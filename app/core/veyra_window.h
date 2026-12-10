@@ -586,6 +586,10 @@ class VeyraWindow : public CefWindowDelegate,
   // and never-sleep sites (activates |id| first). Number of tabs asked.
   int SleepOtherTabs(int id);
   bool IsTabSleeping(int id) const;
+  // MEM-009: "Never sleep this tab" (tab menu, tabs.keepAwake): the memory
+  // saver, memory pressure and "Sleep other tabs" leave it awake (an explicit
+  // "Sleep tab" on it still works). Saved in the session. False if no tab.
+  bool SetTabKeepAwake(int id, bool keep);
   // --veyra-memory-test[=<base url>]: sleeping tabs end to end
   // ("MEMTEST" lines; exit code 0 only on pass; app/core/memory_selftest.cc).
   void RunMemoryTestStep(int step);
@@ -893,6 +897,7 @@ class VeyraWindow : public CefWindowDelegate,
     int ghost_minutes = 0;
     int64_t ghost_idle_ms = 0;
     bool muted = false;  // TAB-005: muted from the start (session restore).
+    bool keep_awake = false;  // MEM-009: never sleeps (session restore).
   };
 
   struct Tab {
@@ -929,6 +934,7 @@ class VeyraWindow : public CefWindowDelegate,
     int favicon_seq = 0;              // Invalidates pending downloads.
     bool favicon_seen = false;        // Icon URLs reported for this page.
     bool muted = false;               // TAB-005 (applied once created).
+    bool keep_awake = false;          // MEM-009: "Never sleep this tab".
     // TAB-005: which frames play audible media (reports of the renderer-side
     // watch, app/core/veyra_window_audio.cc) and the speaker shown for it.
     tabs::TabAudioReports audio_reports;
@@ -1028,14 +1034,24 @@ class VeyraWindow : public CefWindowDelegate,
   void EnsureActiveTabVisible();
   // Lazy tab: create its browser now.
   void EnsureTabCreated(Tab* tab);
-  // Closes the window because its last tab, or its last unpinned tab, was
-  // closed (TAB-001); its pinned tabs outlive it in the session (PIN-002).
-  void CloseWindowForLastTab(const std::vector<int>& closing_ids);
+  // TAB-001 (0.3.2): closing the last tab never closes the window; a new tab
+  // page opens in its place first (pinned tabs count as tabs). Called with
+  // the tabs about to close; true if it opened one.
+  bool KeepWindowOpenFor(const std::vector<int>& closing_ids);
   // Before ActivateTab shows |tab|: expand its group, create its browser.
   void PrepareActivation(Tab* tab);
   // Tab to activate when |id| (the active tab) goes away: the next visible
   // tab, else the previous one, else any other; 0 if none.
   int NeighbourOf(int id, const std::set<int>& leaving) const;
+  // TAB-019: the tab to show when the active tab |id| closes (with
+  // |leaving|): the most recently used other tab of this window (setting
+  // tabs.afterClose "recent", the default; a visible one before one in a
+  // collapsed group), else NeighbourOf. "next": NeighbourOf only.
+  int CloseSuccessor(int id, const std::set<int>& leaving) const;
+  // TAB-019: tab ids of this window in the order they were last shown (most
+  // recent last); EraseTab and moves drop them.
+  std::vector<int> recent_tabs_;
+  void NoteTabShown(int id);
   void CloseTabs(const std::vector<int>& ids);
   std::vector<TabGroupInfo> GroupInfos() const;
   // A new tab with |tab|'s URL in |group| (same name/color) or pinned.

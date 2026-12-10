@@ -173,6 +173,9 @@ const std::vector<db::Migration>& SessionStore::Migrations() {
       // Settings page saved along with any startup edit, so it rarely was a real choice) move to "restore" once.
       // "pages" stays; a later choice of "newtab" in Settings is kept (this runs only once per profile).
       {9, "UPDATE settings SET value = 'restore' WHERE key = 'startup_mode' AND value = 'newtab';"},
+      // MEM-009 (0.3.2): "Never sleep this tab" (1). Snapshot only. Version 11, not 10: another change of the
+      // same release takes 10 (versions may have gaps; Database::Migrate runs the newer ones in order).
+      {11, "ALTER TABLE snapshot_tabs ADD COLUMN keep_awake INTEGER NOT NULL DEFAULT 0;"},
   };
   return kMigrations;
 }
@@ -233,8 +236,8 @@ bool SessionStore::InsertSnapshot(int64_t run_id, const SessionData& session,
   auto tab = db_.Prepare(
       "INSERT INTO snapshot_tabs(snapshot_id, window_position, position, url, "
       "title, pinned, group_id, favicon, custom_title, mirror_id, ghost, "
-      "ghost_minutes, ghost_last_used, muted) "
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);");
+      "ghost_minutes, ghost_last_used, muted, keep_awake) "
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);");
   auto group = db_.Prepare(
       "INSERT INTO snapshot_groups(snapshot_id, window_position, group_id, "
       "title, color, collapsed, mirror_id) VALUES (?, ?, ?, ?, ?, ?, ?);");
@@ -272,6 +275,7 @@ bool SessionStore::InsertSnapshot(int64_t run_id, const SessionData& session,
                .Bind(12, window.tabs[t].ghost_minutes)
                .Bind(13, window.tabs[t].ghost_last_used_ms)
                .Bind(14, window.tabs[t].muted ? 1 : 0)
+               .Bind(15, window.tabs[t].keep_awake ? 1 : 0)
                .Run()) {
         return false;
       }
@@ -406,7 +410,7 @@ std::optional<StoredSession> SessionStore::LoadLatestSnapshot(
   }
   auto tabs = db_.Prepare(
       "SELECT window_position, url, title, pinned, group_id, custom_title, "
-      "favicon, mirror_id, ghost, ghost_minutes, ghost_last_used, muted FROM snapshot_tabs "
+      "favicon, mirror_id, ghost, ghost_minutes, ghost_last_used, muted, keep_awake FROM snapshot_tabs "
       "WHERE snapshot_id = ? "
       "ORDER BY window_position, position;");
   if (!tabs) return std::nullopt;
@@ -420,6 +424,7 @@ std::optional<StoredSession> SessionStore::LoadLatestSnapshot(
     tab.ghost_minutes = tab.ghost ? std::max(0, tabs->ColumnInt(9)) : 0;
     tab.ghost_last_used_ms = tab.ghost ? tabs->ColumnInt64(10) : 0;
     tab.muted = tabs->ColumnInt(11) != 0;
+    tab.keep_awake = tabs->ColumnInt(12) != 0;  // MEM-009 (v11).
     out.data.windows[it->second].tabs.push_back(std::move(tab));
   }
   auto groups = db_.Prepare(

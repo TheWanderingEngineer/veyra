@@ -138,6 +138,7 @@ void VeyraWindow::NoteUndoClose(const Tab& tab) {
   r.custom_title = tab.custom_title;
   r.favicon = tab.favicon;
   r.muted = tab.muted;
+  r.keep_awake = tab.keep_awake;
   r.ghost = tab.ghost;
   r.ghost_minutes = tab.ghost_minutes;
   r.ghost_idle_ms = tab.ghost ? tab.ghost_clock.IdleMs(GhostSteadyMs()) : 0;
@@ -202,7 +203,10 @@ bool VeyraWindow::Undo() {
         const bool internal = r.url.empty() || IsUiUrl(r.url);
         const int id = InsertNewTab(internal ? std::string(kNewTabPageUrl) : r.url, options);
         if (!id) break;
-        if (Tab* tab = FindTabById(id)) tab->muted = r.muted;
+        if (Tab* tab = FindTabById(id)) {
+          tab->muted = r.muted;
+          tab->keep_awake = r.keep_awake;  // MEM-009.
+        }
         if (!internal) reopened_urls.push_back(r.url);
         entry->before = tabs::RemapTabId(entry->before, r.id, id);
         undo_.RemapTab(r.id, id);
@@ -287,7 +291,10 @@ bool VeyraWindow::UndoMoveToWindow(tabs::UndoEntry& entry) {
     if (!new_id) break;
     if (!internal) urls.push_back(tab->url);
     if (n < entry.moved_ids.size()) entry.before = tabs::RemapTabId(entry.before, entry.moved_ids[n], new_id);
-    if (Tab* created = FindTabById(new_id)) created->muted = tab->muted;
+    if (Tab* created = FindTabById(new_id)) {
+      created->muted = tab->muted;
+      created->keep_awake = tab->keep_awake;  // MEM-009.
+    }
   }
   // Closed there as single tabs (nothing for recently closed: open here).
   NotifyFeatures([&](Feature& f) { f.OnClosedTabsReopened(other->window_id_, urls); });

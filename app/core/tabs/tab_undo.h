@@ -69,6 +69,7 @@ struct ClosedTabRecord {
   std::string custom_title;
   std::string favicon;
   bool muted = false;
+  bool keep_awake = false;  // MEM-009.
   // Ghost tabs (TAB-017): it stays one, with its own duration, and the time
   // it had been unused when it closed.
   bool ghost = false;

@@ -184,6 +184,28 @@ TEST(SmartTitle, LongTitles) {
   for (const Case& c : cases) Check(c);
 }
 
+// The owner's tab (0.3.1): a place list kept "Unayzah, Al-Qassim, Saudi Arabia…". Places keep their first name and
+// what the page is about; a headline with commas is not a place list; long sentences end at a clause.
+TEST(SmartTitle, PlacesAndSentences) {
+  const Case cases[] = {
+      {"Unayzah, Al-Qassim, Saudi Arabia Weather Forecast | AccuWeather",
+       "https://www.accuweather.com/en/sa/unayzah/1-299893_1_al/weather-forecast/1-299893_1_al",
+       "Unayzah Weather Forecast"},
+      {"Unayzah, Al-Qassim, Saudi Arabia 10-Day Weather Forecast - The Weather Channel | Weather.com",
+       "https://weather.com/weather/tenday/l/x", "Unayzah 10-Day Weather Forecast"},
+      {"Weather for Unayzah, Al Qassim, Saudi Arabia", "https://www.timeanddate.com/weather/saudi-arabia/unayzah",
+       "Weather for Unayzah, Al Qassim"},
+      {"Paris, Île-de-France, France Hourly Weather | AccuWeather", "https://www.accuweather.com/en/fr/paris/x",
+       "Paris Hourly Weather"},
+      {"Trump, Putin, Xi meet in Beijing to discuss trade and tariffs today", "https://news.example.org/a",
+       "Trump, Putin, Xi meet in Beijing…"},
+      {"After a long night of talks, leaders agreed on a new climate deal in Dubai", "https://news.example.org/b",
+       "After a long night of talks…"},
+      {"Riyadh, Saudi Arabia", "https://example.org/place", "Riyadh, Saudi Arabia"},
+  };
+  for (const Case& c : cases) Check(c);
+}
+
 TEST(SmartTitle, LeavesAloneWhatItShould) {
   const Case cases[] = {
       {"", "https://example.org/", ""},

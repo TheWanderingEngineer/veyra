@@ -170,6 +170,11 @@ const std::vector<KeySpec>& EditableKeys() {
     out.push_back({kDuplicateNoticeKey, Kind::kBool});
     out.push_back({kGhostDurationKey, Kind::kEnum, {std::begin(kGhostDurationIds), std::end(kGhostDurationIds)}});
     out.push_back({kShortTitlesKey, Kind::kBool});
+    out.push_back({kAfterCloseKey, Kind::kEnum, {std::begin(kAfterCloseModes), std::end(kAfterCloseModes)}});
+    out.push_back({kAutoHideSidebarKey, Kind::kBool});
+    out.push_back({kAutoHideRevealKey, Kind::kEnum, {std::begin(kAutoHideReveals), std::end(kAutoHideReveals)}});
+    out.push_back({kAutoHideEdgeKey, Kind::kInt, {}, kMinAutoHideEdge, kMaxAutoHideEdge});
+    out.push_back({kAutoHideLingerKey, Kind::kEnum, {std::begin(kAutoHideLingers), std::end(kAutoHideLingers)}});
     out.push_back({kDownloadsDirectoryKey, Kind::kPath, {}, 0, 0, 1024});
     out.push_back({kPaletteKey, Kind::kPalette, {}, 0, 0, kPaletteMaxBytes});  // THM-014
     out.push_back({kDownloadsAskWhereKey, Kind::kBool});

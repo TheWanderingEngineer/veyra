@@ -84,6 +84,9 @@ struct TabInfo {
   // unmuted media, kept for 2 s after it stops) and whether the user muted it.
   bool audible = false;
   bool muted = false;
+  // MEM-009: the user chose "Never sleep this tab": automatic sleeping,
+  // memory pressure and "Sleep other tabs" leave it awake (session: kept).
+  bool keep_awake = false;
   // Mirrored tab groups (app/features/sharedgroups): the tab's ID in the
   // account's mirrored group, or empty.
   std::string mirror_id;
@@ -127,6 +130,7 @@ struct RestoredTab {
   int ghost_minutes = 0;
   int64_t ghost_last_used_ms = 0;
   bool muted = false;  // TAB-005: restored muted.
+  bool keep_awake = false;  // MEM-009: restored "Never sleep this tab".
 };
 
 // Where a window is on screen (WIN-004): its normal (restored) bounds in
