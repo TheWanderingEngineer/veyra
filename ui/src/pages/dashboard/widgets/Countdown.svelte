@@ -102,6 +102,9 @@
     color: var(--text-tertiary);
     font-size: var(--text-sm);
     font-variant-numeric: tabular-nums;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
   .past .n:not(.done) {
     color: var(--text-secondary);
