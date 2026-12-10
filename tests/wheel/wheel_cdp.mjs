@@ -46,6 +46,9 @@ const PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>Wheel fixt
 <img id="img" src="/img.png" alt="test image">
 <video id="vid" muted playsinline></video>
 <p id="txt">Some selectable words for the Quick Wheel: hold the right button on a selection to search or copy it.</p>
+<canvas id="cv" width="64" height="36" hidden></canvas>
+<script>{const c=document.getElementById('cv'),g=c.getContext('2d');let n=0;setInterval(()=>{g.fillStyle='hsl('+(n++*9%360)+' 60% 45%)';g.fillRect(0,0,64,36);},50);
+const v=document.getElementById('vid');v.srcObject=c.captureStream(20);v.play().catch(()=>{});}</script>
 <script>window.__ev=[];for(const t of ['contextmenu','mousedown','mouseup'])addEventListener(t,(e)=>__ev.push(t+e.button));</script>
 </body></html>`;
 const CANCEL = `<!doctype html><html><head><title>Cancels</title></head><body style="margin:0;height:100vh;background:#eef">
@@ -251,8 +254,13 @@ if (phase === 'verify') {
 }
 
 // ---------------------------------------------------------------- main phase
-check(!!(await go(`${base}/`)), 'fixture page open');
+// A tab of its own (no back history), the start tab closed.
+const startTab = (await activeTab()).id;
+await call('tabs.new', { url: `${base}/` });
+check(!!(await until(async () => (await activeTab())?.url.startsWith(`${base}/`), 10000, 100)), 'fixture page open');
 const fixtureTab = (await activeTab()).id;
+if (startTab !== fixtureTab) await call('tabs.close', { id: startTab });
+await sleep(300);
 const page = await pageTarget(`${base}/`);
 check(!!page, 'fixture page target');
 await until(async () => (await page.js('document.readyState')) === 'complete', 5000);
@@ -361,9 +369,14 @@ await ringRun(blank, 'newTab', 'page: New tab', async () => {
   check(st.tabs.length === 2 && !st.tabs.find((t) => t.active).url.startsWith(base), 'page: New tab opens and shows a new tab', st.tabs.map((t) => t.url).join(' '));
   await closeOtherTabs(fixtureTab);
 });
+// A closed web page (a closed new tab page is not kept for reopening).
+await call('tabs.new', { url: `${base}/target` });
+await until(async () => (await state()).tabs.some((t) => t.url.startsWith(`${base}/target`)), 4000);
+await sleep(300);
+await closeOtherTabs(fixtureTab);
 await ringRun(blank, 'reopenClosed', 'page: Reopen closed tab', async () => {
   const st = await state();
-  check(st.tabs.length === 2, 'page: Reopen brings the closed tab back', st.tabs.map((t) => t.url).join(' '));
+  check(st.tabs.some((t) => t.url.startsWith(`${base}/target`)), 'page: Reopen brings the closed tab back', st.tabs.map((t) => t.url).join(' '));
   await closeOtherTabs(fixtureTab);
 });
 await ringRun(blank, 'commandCenter', 'page: Command center', async () => {

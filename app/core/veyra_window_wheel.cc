@@ -160,6 +160,7 @@ void VeyraWindow::EnsureWheelInput() {
         if (!prefs.GetBool(wheel::kPrefEnabled)) return false;
         *browser_id = tab->browser->GetIdentifier();
         *hold_ms = wheel::NormalizeHoldMs(prefs.GetInt(wheel::kPrefHoldMs));
+        wheel::Overlay::Get().Wake();
         return true;
       }
     }
@@ -185,6 +186,7 @@ bool VeyraWindow::MaybeOpenWheel(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFra
   if (!wheel::input::TakeHold(browser->GetIdentifier(), &press_x, &press_y)) return false;
 #else
   const int hold_ms = wheel::NormalizeHoldMs(prefs.GetInt(wheel::kPrefHoldMs));
+  wheel::Overlay::Get().Wake();
   if (wheel::input::TrackHold(hold_ms, 6, &press_x, &press_y) != wheel::input::HoldResult::kHeld) return false;
 #endif
   auto give_up = [] {

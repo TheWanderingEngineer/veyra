@@ -58,13 +58,16 @@ class Selector {
   int current_ = -1;
 };
 
+// Outside HoldGesture: clang refuses a nested struct with member initializers as a default argument of its class.
+struct HoldConfig {
+  int hold_ms = 250;
+  double tolerance = 6;  // DIPs the pointer may move before the hold counts as a drag.
+};
+
 class HoldGesture {
  public:
   enum class Result { kNone, kNormal, kHold };
-  struct Config {
-    int hold_ms = 250;
-    double tolerance = 6;  // DIPs the pointer may move before the hold counts as a drag.
-  };
+  using Config = HoldConfig;
 
   explicit HoldGesture(Config config = {}) : config_(config) {}
   void set_config(Config config) { config_ = config; }

@@ -407,6 +407,18 @@ void Overlay::HideSoon() {
         kHideAfterMs);
 }
 
+void Overlay::Wake() {
+  if (open_ || showing_ || !page_ready_ || !page_ || !page_->browser()) return;
+  page_->browser()->GetHost()->WasHidden(false);
+  const int wake = ++wake_seq_;
+  Later(base::BindOnce([](int w) { Overlay::Get().SleepIfIdle(w); }, wake), 3000);
+}
+
+void Overlay::SleepIfIdle(int wake) {
+  if (wake != wake_seq_ || open_ || showing_) return;
+  if (page_ && page_->browser()) page_->browser()->GetHost()->WasHidden(true);
+}
+
 void Overlay::HideNow() {
   showing_ = false;
   awaiting_frame_ = false;

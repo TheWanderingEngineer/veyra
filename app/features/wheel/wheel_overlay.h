@@ -67,6 +67,9 @@ class Overlay {
 
   // Creates the off-screen browser and loads the page if not done yet.
   void Prewarm();
+  // A right press that may become a hold: lets the hidden page's renderer wake up now, so the first frame of an
+  // opening is one frame away instead of a renderer wake-up (~150 ms) away. Hidden again after 3 s without an opening.
+  void Wake();
   // Closes the browser (quit).
   void Shutdown();
 
@@ -129,6 +132,7 @@ class Overlay {
   bool EnsureSurface();
   void Watch(int seq);
   void HideNow();
+  void SleepIfIdle(int wake);
 
   CefRefPtr<Page> page_;
   std::unique_ptr<platform::Surface> surface_;
@@ -144,6 +148,7 @@ class Overlay {
   bool right_held_ = false;   // Release mode, until the right button comes up.
   bool showing_ = false;      // The surface is up (open, or fading out).
   int seq_ = 0;
+  int wake_seq_ = 0;
   int page_retries_ = 0;
   double cx_ = 0, cy_ = 0;
   float scale_ = 1;
