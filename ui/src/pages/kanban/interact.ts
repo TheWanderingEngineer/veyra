@@ -60,7 +60,7 @@ export function pointerDown(h: Host, e: PointerEvent): void {
   if (head && !h.renaming) dragColumn(h, e, head.closest<HTMLElement>('.col')!);
 }
 
-function makeGhost(h: Host, el: HTMLElement, r: DOMRect, extra = ''): HTMLElement {
+function makeGhost(el: HTMLElement, r: DOMRect, extra = ''): HTMLElement {
   const g = el.cloneNode(true) as HTMLElement;
   g.removeAttribute('data-id');
   g.removeAttribute('data-col');
@@ -110,7 +110,7 @@ function dragCard(h: Host, e: PointerEvent, el: HTMLElement): void {
       if (!at) return;
       const col = h.board.columns[at.col]!;
       home = { col: col.id, slot: h.shownOf(col).indexOf(id) };
-      g = makeGhost(h, el, r);
+      g = makeGhost(el, r);
       h.drag = { kind: 'card', id, col: col.id, slot: home.slot, h: r.height, w: r.width };
       h.say('Picked up. Drop it in its new place, or press Escape.');
     },
@@ -178,7 +178,7 @@ function dragColumn(h: Host, e: PointerEvent, el: HTMLElement): void {
   gesture(e, {
     start() {
       home = h.board.columns.findIndex((c) => c.id === id);
-      g = makeGhost(h, el, r, 'col-ghost');
+      g = makeGhost(el, r, 'col-ghost');
       h.drag = { kind: 'col', id, col: '', slot: home, h: r.height, w: r.width };
     },
     move(x, y) {

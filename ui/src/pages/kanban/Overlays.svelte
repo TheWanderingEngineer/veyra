@@ -30,7 +30,7 @@
   // Every overlay of the board in one lazy chunk (the page budget): the card sheet, the archive, the keyboard
   // shortcuts, the column menu, the card menu and the filter. Loaded when the page is idle, before the first use.
   import '../../styles/kit.css';
-  import type { Component } from 'svelte';
+  import { untrack, type Component } from 'svelte';
   import CardDetails from './CardDetails.svelte';
   import Archive from './Archive.svelte';
   import Help from './Help.svelte';
@@ -45,10 +45,12 @@
     Checklist,
     api,
   }: { overlay: Overlay; board: Board; filter: Filter; Checklist: Component<{ card: Card; inSheet?: boolean }> | null; api: OverlayApi } = $props();
+  // The overlay this instance shows (Kanban.svelte keys it: a new overlay is a new instance). Not the live prop: a
+  // closing menu or sheet reports on itself after the board moved on (to null or to the next overlay).
+  const o = untrack(() => overlay);
 </script>
 
-{#if overlay.kind === 'details'}
-  {@const o = overlay}
+{#if o.kind === 'details'}
   {#if board.cards[o.id]}
     <CardDetails
       {board}
@@ -65,14 +67,11 @@
       }}
     />
   {/if}
-{:else if overlay.kind === 'archive'}
-  {@const o = overlay}
+{:else if o.kind === 'archive'}
   <Archive {board} edit={api.edit} onclose={() => api.closed(o)} />
-{:else if overlay.kind === 'help'}
-  {@const o = overlay}
+{:else if o.kind === 'help'}
   <Help onclose={() => api.closed(o)} />
-{:else if overlay.kind === 'col'}
-  {@const o = overlay}
+{:else if o.kind === 'col'}
   <ColumnMenu
     {board}
     colId={o.col}
@@ -85,8 +84,7 @@
     oncollapse={() => api.collapse(o.col)}
     onclose={() => api.closed(o)}
   />
-{:else if overlay.kind === 'card'}
-  {@const o = overlay}
+{:else if o.kind === 'card'}
   {#if board.cards[o.id]}
     <CardMenu
       {board}
@@ -105,7 +103,6 @@
       }}
     />
   {/if}
-{:else if overlay.kind === 'filter'}
-  {@const o = overlay}
+{:else if o.kind === 'filter'}
   <FilterMenu {board} {filter} x={o.x} y={o.y} onchange={api.setFilter} onclose={() => api.closed(o)} />
 {/if}

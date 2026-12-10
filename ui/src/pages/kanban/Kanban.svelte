@@ -561,7 +561,7 @@
   </div>
 
   {#if overlay}
-    {#await import('./Overlays.svelte') then M}<M.default {overlay} {board} {filter} {Checklist} {api} />{/await}
+    {#await import('./Overlays.svelte') then M}{#key overlay}<M.default {overlay} {board} {filter} {Checklist} {api} />{/key}{/await}
   {/if}
 {/if}
 <div class="sr" aria-live="polite">{live}</div>
