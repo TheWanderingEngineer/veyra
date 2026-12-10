@@ -121,7 +121,7 @@
   <span>Page address</span>
   <div class="pair">
     <input class="field grow" placeholder="example.com/product" aria-label="Page address" bind:value={address} />
-    <button type="submit" class="button" disabled={loading}>{loading ? 'Loadingâ€¦' : doc ? 'Reload' : 'Load'}</button>
+    <button type="submit" class="button" disabled={loading}>{loading ? 'Loading…' : doc ? 'Reload' : 'Load'}</button>
   </div>
   {#if error}<small class="error" role="alert">{error}</small>{/if}
   {#if doc}<small class="quiet">Loaded {hostOf(base)} ({Math.round(size / 1024)} KB), as Veyra sees it without running the page's scripts.</small>{/if}
@@ -139,7 +139,7 @@
 
   {#if how === 'text'}
     <label class="row">
-      <span>Text you see on the page (a price, a titleâ€¦)</span>
+      <span>Text you see on the page (a price, a title…)</span>
       <input class="field" placeholder="19.99" bind:value={findText} dir="auto" />
     </label>
     {#if hits.length}

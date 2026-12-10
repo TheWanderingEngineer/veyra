@@ -1,6 +1,7 @@
 // The table of the Dashboard's widget chunks (WRK-005; widgets.ts loads it on first use) and which kinds still need
 // their settings before they can show anything.
 import type { Component } from 'svelte';
+import './icons-more';
 import type { Widget, WidgetType } from './model';
 import type { WidgetProps } from './widgets';
 

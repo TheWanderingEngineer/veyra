@@ -60,12 +60,12 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <section class="cal" aria-label={title} onkeydown={onKey}>
-  <header>
+  <div class="calhead head">
     <h2 aria-live="polite">{title}</h2>
     {#if offset !== 0}<button type="button" class="now" onclick={() => (offset = 0)}>Today</button>{/if}
     <button type="button" class="nav" aria-label="Previous month" onclick={() => offset--}><WIcon name="back" size={16} /></button>
     <button type="button" class="nav next" aria-label="Next month" onclick={() => offset++}><WIcon name="back" size={16} /></button>
-  </header>
+  </div>
   <div class="grid" role="grid" aria-readonly="true">
     <div class="row" role="row">
       {#each weekdays as w (w.long)}<span class="wd" role="columnheader" aria-label={w.long}>{w.short}</span>{/each}
@@ -73,7 +73,7 @@
     <div class="days" role="row">
       {#each Array.from({ length: cells.lead }, (_, i) => i) as i (`lead${i}`)}<span class="pad"></span>{/each}
       {#each cells.out as c (c.day)}
-        <span class="day" class:today={c.today} class:weekend={c.weekend} role="gridcell" aria-label={full.format(c.date)} aria-current={c.today ? 'date' : undefined}>{c.day}</span>
+        <span class="dn" class:today={c.today} class:weekend={c.weekend} role="gridcell" aria-label={full.format(c.date)} aria-current={c.today ? 'date' : undefined}>{c.day}</span>
       {/each}
     </div>
   </div>
@@ -85,16 +85,22 @@
     flex: 1;
     flex-direction: column;
     min-height: 0;
-    padding: 12px 14px 14px;
+    padding: 8px 14px 14px;
   }
-  header {
+  /* The header row ends where the card's options button begins (--tools, Frame.svelte). */
+  .calhead {
     display: flex;
     align-items: center;
-    gap: 4px;
-    padding-inline-start: 4px;
+    gap: 2px;
+    min-height: 28px;
+    padding-inline: 2px calc(var(--tools, 8px) - 6px);
   }
   h2 {
     flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
     margin: 0;
     font-size: var(--text-md);
     font-weight: var(--weight-semibold);
@@ -150,7 +156,7 @@
     font-weight: var(--weight-medium);
     text-align: center;
   }
-  .day {
+  .dn {
     display: grid;
     place-items: center;
     min-height: 22px;
@@ -160,12 +166,12 @@
   .weekend {
     color: var(--text-secondary);
   }
-  .day.today {
+  .dn.today {
     position: relative;
     color: var(--accent-text);
     font-weight: var(--weight-semibold);
   }
-  .day.today::before {
+  .dn.today::before {
     content: '';
     position: absolute;
     z-index: -1;
@@ -174,7 +180,7 @@
     border-radius: 50%;
     background: var(--accent);
   }
-  .day.today {
+  .dn.today {
     isolation: isolate;
   }
 </style>

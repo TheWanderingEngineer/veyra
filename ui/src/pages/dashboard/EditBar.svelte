@@ -2,6 +2,7 @@
   // A widget's controls in edit mode (WRK-005): the grip, its name, Settings, Remove and the resize corner. A lazy
   // chunk, loaded with edit mode.
   import WIcon from './WIcon.svelte';
+  import './icons-more';
 
   let {
     label,
@@ -32,11 +33,12 @@
     display: flex;
     align-items: center;
     gap: var(--space-1);
-    padding-block: 6px;
-    padding-inline: 10px 6px;
-    background: linear-gradient(to bottom, var(--surface) 55%, transparent);
+    min-height: 44px;
+    padding-block: 8px;
+    padding-inline: 12px 8px;
   }
   .grip {
+    display: grid;
     color: var(--text-tertiary);
   }
   .name {

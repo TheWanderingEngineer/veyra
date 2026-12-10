@@ -67,7 +67,7 @@
     void coinKey;
     void fiat;
     void minutes;
-    return untrack(() => every(minutes * 60_000, load));
+    return untrack(() => every(minutes * 60_000, load, widget.id));
   });
 
   const price = (n: number) => {

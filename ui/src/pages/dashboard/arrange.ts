@@ -151,3 +151,24 @@ export function settle(next: readonly Box[], before: readonly Box[], id: string,
   const b = layout.find((x) => x.id === id)!;
   return { layout, text: mode === 'move' ? `Column ${b.x + 1}, row ${b.y + 1}` : `${b.w} by ${b.h}` };
 }
+
+/**
+ * A key on a focused card in edit mode (Grid.svelte): arrows move it (Shift: resize; not on a narrow window),
+ * Delete or Backspace remove it, Enter opens its settings (|known| kinds). Prevents the key's default when it acts.
+ */
+export function cardKey(
+  e: KeyboardEvent,
+  boxes: readonly Box[],
+  id: string,
+  narrow: boolean,
+  rtl: boolean,
+  limits: Partial<Limits>,
+  cols: number,
+  known: boolean,
+): { layout: Box[]; text: string } | 'remove' | 'settings' | null {
+  const next = narrow ? null : keyLayout(boxes, id, e.key, e.shiftKey, rtl, limits, cols);
+  const k = e.key;
+  const act = next ? settle(next, boxes, id, e.shiftKey ? 'resize' : 'move') : k === 'Delete' || k === 'Backspace' ? 'remove' : k === 'Enter' && known ? 'settings' : null;
+  if (next || act) e.preventDefault();
+  return act;
+}

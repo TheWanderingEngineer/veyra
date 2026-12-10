@@ -290,6 +290,30 @@ export function choose(d: PomoData, phase: Phase, now: number): PomoData {
   return { ...r, run: { ...r.run, phase } };
 }
 
+/**
+ * What the browser may do to a timer from outside its page (docs/bridge/workspace.md "Pomodoro from the browser", e.g.
+ * a sidebar Quick Wheel): read the document, apply this, save it back. The open page follows (workspace.changed),
+ * re-arms its alarm and rings at the end. 'start' and 'pause' do nothing when already so; 'skip' only while a phase
+ * runs or is paused; unknown actions change nothing.
+ */
+export type RemoteAction = 'toggle' | 'start' | 'pause' | 'skip' | 'reset';
+export function applyAction(d: PomoData, action: RemoteAction | string, now: number): PomoData {
+  switch (action) {
+    case 'toggle':
+      return toggle(d, now);
+    case 'start':
+      return start(d, now);
+    case 'pause':
+      return pause(d, now);
+    case 'skip':
+      return d.run.state === 'idle' ? d : advance(d, now, false);
+    case 'reset':
+      return d.run.state === 'idle' ? d : reset(d, now);
+    default:
+      return d;
+  }
+}
+
 /** The running phase has ended at |now| (|grace|: the browser's alarm, whose clock may differ by a few ms). */
 export const isDue = (d: PomoData, now: number, grace = 0) => d.run.state === 'running' && now >= d.run.endMs - grace;
 

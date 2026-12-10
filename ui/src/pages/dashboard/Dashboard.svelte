@@ -35,6 +35,7 @@
   const loadSettings = () => import('./Settings.svelte').then((m) => (Settings = m.default));
 
   // ---------------------------------------------------------------- document
+  const HINT = 'Drag a widget to move it, its corner to resize. Keys: arrows move, Shift+arrows resize, Delete removes.';
   const today = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
   let dateLine = $state(today.format(new Date()));
 
@@ -52,6 +53,8 @@
       // The document and its validation (schema.ts, a lazy chunk) load side by side.
       const [doc, s] = await Promise.all([workspace.get(id), schema]);
       S = s;
+      // An edit was made (or saved) while this copy was on its way: it is older than the page, keep the page.
+      if (saver && status === 'ready' && (saver.dirty || doc.rev <= saver.rev)) return;
       data = s.normalizeData(doc.data);
       title = doc.title;
       setDocTitle(title);
@@ -147,13 +150,30 @@
   }
 
   let removed = $state<string | null>(null);
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  /** Removes a widget (edit bar, widget menu, settings sheet, Delete): it shrinks away, then the others close up. */
   function onremove(wid: string) {
     const w = data.widgets.find((x) => x.id === wid);
     if (!w) return;
-    commit(data.widgets.filter((x) => x.id !== wid));
-    removed = wid;
-    showToast(`${w.title || SPECS[w.type as WidgetType]?.name || 'Widget'} removed`, true);
-    say('Widget removed. Press Control Z to undo.');
+    const cell = document.querySelector<HTMLElement>(`.cell[data-id="${wid}"]`);
+    if (cell?.classList.contains('leaving')) return;
+    // Removed with the keyboard: the focus goes on to the next card.
+    const cells = [...document.querySelectorAll<HTMLElement>('.cell')];
+    const at = cell ? cells.indexOf(cell) : -1;
+    const next = cells[at + 1] ?? cells[at - 1];
+    const hadFocus = !!cell?.contains(document.activeElement);
+    const name = w.title || SPECS[w.type as WidgetType]?.name || 'Widget';
+    const go = () => {
+      commit(data.widgets.filter((x) => x.id !== wid));
+      removed = wid;
+      showToast(`${name} removed`, true);
+      say(`${name} removed. Press ${/Mac/.test(navigator.platform) ? 'Command' : 'Control'} Z to undo.`);
+      if (hadFocus) requestAnimationFrame(() => next?.querySelector<HTMLElement>(editing ? '.frame' : '[data-action="widget-menu"]')?.focus());
+    };
+    if (cell && !reduced.matches) {
+      cell.classList.add('leaving');
+      setTimeout(go, 170);
+    } else go();
   }
 
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -182,6 +202,12 @@
   function applyStarter(widgets: Widget[]) {
     commit(widgets);
     say('Layout added');
+  }
+
+  /** The settings sheet's Remove: close the sheet first (its widget is gone after), then remove by id. */
+  function removeFromSettings(wid: string) {
+    settingsId = null;
+    onremove(wid);
   }
 
   function openSettings(wid: string) {
@@ -264,7 +290,9 @@
     workspace.subscribe((e) => {
       if (e.event === 'workspace.changed' && e.data.id === id) {
         if (e.data.deleted === true) status = 'restorable';
-        else if (!saver?.dirty) void load();
+        // Only another tab's change: our own save's echo (a rev we already have) would reload an older copy over
+        // an edit made meanwhile.
+        else if (status !== 'ready' || (!saver?.dirty && Number(e.data.rev) > saver!.rev)) void load();
       } else if (e.event === 'workspace.alarm') {
         refreshAll();
         if (watching) void workspace.alarm(Date.now() + WATCH_MS).catch(() => {});
@@ -300,7 +328,7 @@
 
 <main class="page" class:editing>
   {#if status === 'ready'}
-    <header class="top">
+    <div class="top">
       <div class="heading">
         <input
           class="title"
@@ -314,11 +342,12 @@
           onblur={onTitleDone}
           onkeydown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()}
         />
-        <p class="date">{dateLine}</p>
+        <!-- Edit mode explains itself in the date's place (nothing below moves). -->
+        <p class="date" class:hint={editing} title={editing ? HINT : undefined}>{editing ? HINT : dateLine}</p>
       </div>
       <div class="actions">
         {#if offline}<span class="pill" role="status"><WIcon name="offline" size={14} /> Offline</span>{/if}
-        {#if hasLive && !editing}
+        {#if hasLive}
           <button type="button" class="button ghost square" title="Refresh live widgets" aria-label="Refresh live widgets" onclick={refreshAll}>
             <WIcon name="refresh" size={17} />
           </button>
@@ -333,11 +362,7 @@
           </button>
         {/if}
       </div>
-    </header>
-    {#if editing}
-      <p class="hint">Drag a widget to move it, its corner to resize. With the keyboard: arrow keys move, Shift and arrow keys resize, Delete removes.</p>
-    {/if}
-
+    </div>
     {#if data.widgets.length}
       <Grid
         widgets={data.widgets}
@@ -365,7 +390,7 @@
 {#if Settings && settingsId}
   {@const w = data.widgets.find((x) => x.id === settingsId)}
   {#if w}
-    <Settings widget={w} update={(patch: Cfg, undoable?: boolean) => onupdate(w.id, patch, undoable)} rename={(name: string) => onrename(w.id, name)} onremove={() => { settingsId = null; onremove(w.id); }} onclose={() => (settingsId = null)} />
+    <Settings widget={w} update={(patch: Cfg, undoable?: boolean) => onupdate(w.id, patch, undoable)} rename={(name: string) => onrename(w.id, name)} onremove={() => removeFromSettings(w.id)} onclose={() => (settingsId = null)} />
   {/if}
 {/if}
 
@@ -383,33 +408,39 @@
   .page {
     max-width: 1480px;
     margin: 0 auto;
-    padding: 36px clamp(16px, 4vw, 48px) 64px;
+    padding: 40px clamp(20px, 4vw, 48px) 72px;
   }
+  /* The page's header: a plain row on the window (no bar behind it): the name, the date under it, the actions at the
+     end. */
   .top {
     display: flex;
     flex-wrap: wrap;
     align-items: flex-end;
     justify-content: space-between;
-    gap: var(--space-3) var(--space-5);
-    margin-bottom: 22px;
+    gap: var(--space-4) var(--space-6);
+    margin-bottom: 28px;
   }
   .heading {
-    flex: 1 1 280px;
+    flex: 1 1 320px;
     min-width: 0;
   }
+  /* The name is a field that looks like a title: its hover and focus box keeps 10 px around the text. */
   .title {
-    width: 100%;
-    margin: 0 0 0 -6px;
-    padding: 2px 6px;
+    display: block;
+    width: calc(100% + 20px);
+    max-width: 760px;
+    margin: 0;
+    margin-inline-start: -10px;
+    padding: 3px 10px;
     border: 0;
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-lg);
     background: transparent;
     color: var(--text-primary);
-    font-size: var(--text-3xl);
+    font-size: 28px;
     font-weight: var(--weight-semibold);
     font-feature-settings: var(--font-display-features);
-    letter-spacing: -0.02em;
-    line-height: 1.2;
+    letter-spacing: -0.025em;
+    line-height: 1.25;
     text-overflow: ellipsis;
     transition: background-color var(--motion-micro) var(--ease-standard);
   }
@@ -422,9 +453,15 @@
     box-shadow: inset 0 0 0 1.5px var(--focus-ring);
   }
   .date {
-    margin: 2px 0 0;
+    margin: 4px 0 0;
+    overflow: hidden;
     color: var(--text-secondary);
-    font-size: var(--text-md);
+    font-size: var(--text-base);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .date.hint {
+    color: color-mix(in oklab, var(--accent) 70%, var(--text-secondary));
   }
   .actions {
     display: flex;
@@ -440,28 +477,38 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    height: 26px;
-    padding: 0 10px;
+    height: 28px;
+    padding: 0 12px 0 10px;
     border-radius: var(--radius-full);
     background: color-mix(in oklab, var(--warning) 14%, transparent);
     color: var(--text-primary);
     font-size: var(--text-sm);
   }
-  .hint {
-    margin: -8px 0 18px;
-    color: var(--text-secondary);
-    font-size: var(--text-sm);
-  }
+  /* Loading: the shape of a dashboard (three cards), shimmering. */
   .loading {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     gap: 14px;
-    margin-top: 90px;
+    margin-top: 96px;
   }
   .loading span {
-    height: 160px;
+    height: 172px;
     border-radius: var(--radius-xl);
-    background: var(--skeleton);
+    background: linear-gradient(90deg, var(--skeleton) 30%, color-mix(in oklab, var(--skeleton), var(--text-primary) 4%) 50%, var(--skeleton) 70%) 0 0 / 300% 100%;
+    animation: shimmer 1.6s linear infinite;
+  }
+  .loading span:first-child {
+    grid-column: span 2;
+  }
+  @keyframes shimmer {
+    to {
+      background-position: -150% 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .loading span {
+      animation: none;
+    }
   }
   .toast {
     position: fixed;

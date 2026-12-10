@@ -102,3 +102,18 @@ is the current rev; the page reloads the document and re-applies or asks), 403 c
   (`ui/src/lib/workspaceIcons.ts`).
 - Strict CSP like every page (`connect-src 'none'`): anything from the web goes through the browser (Dashboard:
   `dashboard.fetch`, `dashboard.open` and `dashboard.notify`: [dashboard.md](dashboard.md)).
+
+## Pomodoro from the browser (start, pause, skip an open timer)
+
+There is no separate command: the timer is its document. From `veyra://ui/` (the sidebar, the Quick Wheel):
+
+1. `workspace.list({kind: 'pomodoro'})` (or a known id), then `workspace.get({id})`.
+2. `applyAction(parseData(doc.data), action, Date.now())` from `ui/src/pages/pomodoro/model.ts` (import it lazily:
+   the sidebar bundle is at its budget). `action` is `toggle`, `start`, `pause`, `skip` or `reset`. `start` while
+   running, `pause` while not running, and `skip`/`reset` while idle change nothing (the same object comes back, so
+   compare to skip the save); an unknown action changes nothing.
+3. `workspace.save({id, rev: doc.rev, data})`; on 409 get it again and repeat from 2.
+
+An open Pomodoro tab gets `workspace.changed`, takes the new state and moves (or cancels) its alarm. Nothing rings
+when no Pomodoro tab is open: the page rings the end of a phase, and when it opens later it moves past the phases
+that ended meanwhile without a sound. Unit test: `ui/tests/pomodoro.test.mjs` ("actions from outside the page").

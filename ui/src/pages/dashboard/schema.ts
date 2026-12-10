@@ -109,7 +109,7 @@ export function normalizeCfg(type: WidgetType, cfg: unknown): Cfg {
         url: webUrl(c.url),
         path: line(c.path, 200),
         prefix: line(c.prefix, 12),
-        suffix: line(c.suffix, 12),
+        suffix: line(c.suffix, 24),
         decimals: int(c.decimals, -1, 8, -1),
         refreshMin: int(c.refreshMin, 1, 1440, 10),
       };

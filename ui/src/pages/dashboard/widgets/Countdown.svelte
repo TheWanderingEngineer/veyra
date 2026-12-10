@@ -3,6 +3,7 @@
   // it, how long ago. Without a date it asks for one.
   import { onMount } from 'svelte';
   import Setup from './Setup.svelte';
+  import Head from './Head.svelte';
   import type { WidgetProps } from '../widgets';
 
   let { widget, openSettings }: WidgetProps = $props();
@@ -39,11 +40,11 @@
   const pad = (n: number) => String(n).padStart(2, '0');
 </script>
 
+<Head title={label} meta={diff < 0 && target ? 'Passed' : ''} />
 {#if !target}
   <Setup icon="countdown" text="Count down to a date: a trip, a launch, a birthday." action="Choose a date" onclick={openSettings} />
 {:else}
   <div class="cd" class:past={diff < 0}>
-    <div class="label" dir="auto">{label}</div>
     {#if diff >= 0}
       {#if parts.d > 0}
         <div class="big"><span class="n">{parts.d}</span><span class="u">{parts.d === 1 ? 'day' : 'days'}</span></div>
@@ -70,17 +71,9 @@
     flex: 1;
     flex-direction: column;
     justify-content: center;
-    gap: 4px;
+    gap: 6px;
     min-height: 0;
-    padding: 14px 18px;
-  }
-  .label {
-    overflow: hidden;
-    color: var(--text-secondary);
-    font-size: var(--text-sm);
-    font-weight: var(--weight-medium);
-    white-space: nowrap;
-    text-overflow: ellipsis;
+    padding: 4px 16px 14px;
   }
   .big {
     display: flex;
@@ -109,6 +102,9 @@
     color: var(--text-tertiary);
     font-size: var(--text-sm);
     font-variant-numeric: tabular-nums;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
   .past .n:not(.done) {
     color: var(--text-secondary);

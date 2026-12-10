@@ -5,6 +5,7 @@
   // picking what to watch).
   import { onMount, type Component } from 'svelte';
   import WIcon from './WIcon.svelte';
+  import './icons-more';
   import KIcon from './KIcon.svelte';
   import { newId, SPECS, type Cfg, type Widget, type WidgetType } from './model';
   import { webUrl, timeZone } from './schema';
@@ -193,11 +194,11 @@
 
 <dialog bind:this={dialog} class="sheet" aria-labelledby="settings-title" onclose={onclose} onclick={(e) => e.target === dialog && dialog.close()}>
   <div class="inner">
-    <header>
+    <div class="shead">
       <span class="ic"><KIcon name={type} size={18} /></span>
       <h1 id="settings-title">{spec.name}</h1>
       <button type="button" class="button ghost square" aria-label="Close" onclick={() => dialog.close()}><WIcon name="close" size={18} /></button>
-    </header>
+    </div>
 
     <div class="scroll">
       <label class="row">
@@ -351,7 +352,7 @@
         </div>
         <div class="pair">
           <label class="row"><span>Before</span><input class="field narrow" value={s(c.prefix)} maxlength="12" placeholder="$" onchange={(e) => update({ prefix: val(e) })} /></label>
-          <label class="row"><span>After</span><input class="field narrow" value={s(c.suffix)} maxlength="12" placeholder="stars" onchange={(e) => update({ suffix: val(e) })} /></label>
+          <label class="row"><span>After</span><input class="field narrow" value={s(c.suffix)} maxlength="24" placeholder="stars" onchange={(e) => update({ suffix: val(e) })} /></label>
           <label class="row">
             <span>Decimals</span>
             <select class="field" value={n(c.decimals, -1)} onchange={(e) => update({ decimals: Number(val(e)) })}>
@@ -464,10 +465,10 @@
       {/if}
     </div>
 
-    <footer>
+    <div class="sfoot">
       <button type="button" class="button ghost danger-text" onclick={onremove}><WIcon name="trash" size={16} /> Remove widget</button>
       <button type="button" class="button primary" onclick={() => dialog.close()}>Done</button>
-    </footer>
+    </div>
   </div>
 </dialog>
 
@@ -486,18 +487,18 @@
     flex-direction: column;
     height: 100%;
   }
-  header,
-  footer {
+  .shead,
+  .sfoot {
     display: flex;
     flex: none;
     align-items: center;
     gap: var(--space-3);
     padding: 14px 14px 14px 20px;
   }
-  header {
+  .shead {
     border-bottom: var(--border-w) solid var(--border);
   }
-  footer {
+  .sfoot {
     justify-content: space-between;
     border-top: var(--border-w) solid var(--border);
   }

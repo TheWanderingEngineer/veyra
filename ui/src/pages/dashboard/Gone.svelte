@@ -2,6 +2,7 @@
   // A dashboard that cannot be shown (WRK-005): deleted (Restore, within 30 days), missing, or storage unreadable.
   // A lazy chunk: almost never needed.
   import WIcon from './WIcon.svelte';
+  import './icons-more';
   import { workspace } from '../../lib/workspace';
 
   let { status, onrestore }: { status: 'missing' | 'restorable' | 'error'; onrestore: () => void } = $props();

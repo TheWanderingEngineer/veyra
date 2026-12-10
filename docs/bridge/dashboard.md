@@ -100,8 +100,20 @@ http(s) only, overlapping widgets moved below. Kinds and their `cfg`:
 
 Live widgets check when the page loads, then every `refreshMin` while the dashboard is **visible**; while hidden at
 most every 30 min (Chromium also throttles hidden pages); at once when it becomes visible again if a check is due,
-when the network comes back, and on the toolbar's Refresh. The browser's 60 s reuse and the rate limit cap what any
-setting can ask for.
+when the network comes back, on the toolbar's Refresh (all of them) and on a widget's own "Refresh now" (that one:
+the page's `dash:refresh` DOM event carries the widget id; no id means all). The browser's 60 s reuse and the
+rate limit cap what any setting can ask for.
+
+## Removing and arranging (the page, no bridge)
+
+Every card has an options button in its top corner (shown on hover or focus, always on touch screens; the header
+row keeps that corner free, so it never covers a title): Settings, Refresh now (live widgets) and Remove. Delete on
+the focused button removes the card too. In edit mode each card has a bar with its name, Settings and Remove; arrow
+keys move the focused card, Shift+arrows resize it, Delete removes it, Enter opens its settings. Every remove can
+be undone from the notice or with Ctrl/Cmd+Z (also after leaving edit mode). The settings sheet has "Remove widget".
+`tests/workspace/dashboard_cdp.mjs` checks each path, and its `look` phase walks every visible text on both pages
+(light and dark) with `tests/workspace/layout_check.mjs`: no text nearer than 8 px to the side of its background
+box, under a control, or over other text.
 
 **Background watching**: when a "Watch a page" widget has a notice rule, the page sets `workspace.alarm` every 15 min:
 the alarm keeps the tab awake (it is never put to sleep) and refreshes the widgets, so a price drop can send a

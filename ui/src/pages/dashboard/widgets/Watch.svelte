@@ -81,7 +81,7 @@
   $effect(() => {
     void key;
     void minutes;
-    return untrack(() => every(minutes * 60_000, check));
+    return untrack(() => every(minutes * 60_000, check, widget.id));
   });
 
   // Pictures: the browser fetches them too (as data: URLs).
@@ -102,6 +102,7 @@
 </script>
 
 {#if !url || !selector}
+  <Head {title} />
   <Setup icon="watch" text="Watch a price, a new chapter or a stock status on any page." action="Choose a page" onclick={openSettings} />
 {:else}
   <div class="watch" class:changed>

@@ -56,11 +56,17 @@
   const rows = $derived(bottom(shown) + (drag ? 4 : 0));
   const height = $derived(rows ? rows * (m.rowH + m.gap) - m.gap : 0);
 
+  // Cards that arrive after the first paint (added, undone, a layout picked) grow in (CSS @starting-style on .ready).
+  let ready = $state(false);
   onMount(() => {
     const ro = new ResizeObserver(() => (width = el.clientWidth));
     ro.observe(el);
     width = el.clientWidth;
-    return () => ro.disconnect();
+    const raf = requestAnimationFrame(() => requestAnimationFrame(() => (ready = true)));
+    return () => {
+      ro.disconnect();
+      cancelAnimationFrame(raf);
+    };
   });
 
   const limits = (w: Widget) => (isWidgetType(w.type) ? SPECS[w.type] : { minW: 1, minH: 1, maxW: COLS, maxH: 12 });
@@ -113,26 +119,19 @@
 
   function key(e: KeyboardEvent, w: Widget) {
     if (!editing || !A || e.target !== e.currentTarget) return;
-    const next = narrow ? null : A.keyLayout(boxes, w.id, e.key, e.shiftKey, rtl, limits(w), cols);
-    if (next) {
-      e.preventDefault();
-      const done = A.settle(next, boxes, w.id, e.shiftKey ? 'resize' : 'move');
-      if (done) {
-        onlayout(done.layout);
-        onannounce(done.text);
-      }
-    } else if (e.key === 'Delete' || e.key === 'Backspace') {
-      e.preventDefault();
-      onremove(w.id);
-    } else if (e.key === 'Enter' && isWidgetType(w.type)) {
-      e.preventDefault();
-      onsettings(w.id);
+    const r = A.cardKey(e, boxes, w.id, narrow, rtl, limits(w), cols, isWidgetType(w.type));
+    if (r === 'remove') onremove(w.id);
+    else if (r === 'settings') onsettings(w.id);
+    else if (r) {
+      onlayout(r.layout);
+      onannounce(r.text);
     }
   }
 </script>
 
 <div
   class="grid"
+  class:ready
   class:editing
   class:dragging={!!drag}
   bind:this={el}
@@ -150,7 +149,7 @@
     {/if}
   {/if}
   {#each widgets as w (w.id)}
-    {@const b = byId.get(w.id)}
+    {@const b = byId.get(w.id) ?? w}
     {#if b}
       {@const p = toPixels(drag?.id === w.id && drag.mode === 'move' ? drag.box : b, m)}
       {@const own = drag?.id === w.id}
@@ -194,7 +193,40 @@
     transition:
       transform var(--motion-emphasis) var(--ease-glide),
       width var(--motion-emphasis) var(--ease-glide),
-      height var(--motion-emphasis) var(--ease-glide);
+      height var(--motion-emphasis) var(--ease-glide),
+      opacity var(--motion-emphasis) var(--ease-out),
+      scale var(--motion-emphasis) var(--ease-spring);
+  }
+  /* The lifted card's shadow (Frame.svelte lifts the card itself): outside the card, which clips its content. */
+  .cell::before {
+    content: '';
+    position: absolute;
+    inset: 4px 2px 0;
+    border-radius: var(--radius-xl);
+    box-shadow: 0 14px 34px -14px light-dark(rgb(19 18 26 / 0.28), rgb(0 0 0 / 0.75));
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--motion-standard) var(--ease-standard);
+  }
+  .grid:not(.editing) .cell:is(:hover, :has(:global(.menu-open)))::before {
+    opacity: 1;
+  }
+  .cell:has(:global(.menu-open)) {
+    z-index: 2;
+  }
+  /* A new card grows in from its place; a removed one shrinks away (Dashboard.svelte marks it .leaving). */
+  .ready .cell {
+    @starting-style {
+      opacity: 0;
+      scale: 0.94;
+    }
+  }
+  .cell:global(.leaving) {
+    opacity: 0;
+    scale: 0.94;
+    pointer-events: none;
+    transition-duration: var(--motion-emphasis), var(--motion-emphasis), var(--motion-emphasis), var(--motion-standard), var(--motion-standard);
+    transition-timing-function: var(--ease-glide), var(--ease-glide), var(--ease-glide), var(--ease-exit), var(--ease-exit);
   }
   .cell.own {
     z-index: 3;

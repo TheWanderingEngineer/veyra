@@ -9,6 +9,10 @@
 # to 127.0.0.1; input is bridge commands and DevTools Input events, never OS input. Two runs: "main", then
 # "restart". Prints PASS / FAIL / INFO lines; exit code 0 = pass. VEYRA_DASH_LIVE=1 adds the real web services.
 #
+# A third run, "look", checks the layout of the Dashboard and the Pomodoro page in the light and dark themes (no text
+# near an edge of its background, under a control or over other text); VEYRA_SHOTS=<dir> keeps its screenshots.
+# VEYRA_DASH_PHASES="look" runs only some phases.
+#
 #   tests/workspace/dashboard_e2e_mac.sh [path/to/Veyra.app] [--keep]
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
@@ -33,7 +37,8 @@ fport=$(cat "$run/port.txt")
 code=0
 VEYRA_WS_IDS='{}'
 export VEYRA_WS_IDS
-for phase in main restart; do
+phases=${VEYRA_DASH_PHASES:-"main restart look"}
+for phase in $phases; do
   port=$(free_port)
   echo "--- phase $phase (CDP port $port, fixtures on $fport)"
   open -n "$app" --args "--veyra-user-data-dir=$profile" --use-mock-keychain --veyra-test-file-keystore \

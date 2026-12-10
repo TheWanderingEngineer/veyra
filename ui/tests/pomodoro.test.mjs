@@ -164,3 +164,23 @@ test('today: sessions, totals and the day strip', () => {
   // The log keeps 14 days.
   assert.equal(m.trimLog([{ ...yesterday, start: T0 - 20 * 86_400_000, end: T0 - 20 * 86_400_000 + 1 }, ...log], T0).length, 4);
 });
+
+test('actions from outside the page (applyAction, for the browser)', () => {
+  const d = m.defaultData();
+  const running = m.applyAction(d, 'start', T0);
+  assert.equal(running.run.state, 'running');
+  assert.equal(running.run.endMs, T0 + 25 * MIN);
+  assert.equal(m.applyAction(running, 'start', T0 + MIN), running, 'start while running changes nothing');
+  const paused = m.applyAction(running, 'pause', T0 + 5 * MIN);
+  assert.equal(paused.run.state, 'paused');
+  assert.equal(paused.run.leftMs, 20 * MIN);
+  assert.equal(m.applyAction(paused, 'pause', T0 + 6 * MIN), paused, 'pause while paused changes nothing');
+  assert.equal(m.applyAction(paused, 'toggle', T0 + 6 * MIN).run.endMs, T0 + 26 * MIN, 'toggle resumes');
+  const skipped = m.applyAction(running, 'skip', T0 + 10 * MIN);
+  assert.equal(skipped.run.phase, 'short');
+  assert.equal(skipped.run.state, 'idle');
+  assert.equal(skipped.log.length, 1, 'a skip after ten minutes is logged');
+  assert.equal(m.applyAction(d, 'skip', T0), d, 'skip does nothing while idle');
+  assert.equal(m.applyAction(running, 'reset', T0 + 2 * MIN).run.state, 'idle');
+  assert.equal(m.applyAction(running, 'explode', T0), running, 'unknown actions change nothing');
+});

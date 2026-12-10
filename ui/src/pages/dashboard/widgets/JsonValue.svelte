@@ -51,7 +51,7 @@
   $effect(() => {
     void key;
     void minutes;
-    return untrack(() => every(minutes * 60_000, check));
+    return untrack(() => every(minutes * 60_000, check, widget.id));
   });
 
   const asNumber = $derived(value !== null && /^-?\d+(\.\d+)?(e[-+]?\d+)?$/i.test(value) ? Number(value) : null);
@@ -63,10 +63,10 @@
   const meta = $derived(offline ? 'Offline' : error && value !== null ? 'Could not update' : typeof widget.cache.checkedAt === 'number' ? ago(widget.cache.checkedAt as number, now) : '');
 </script>
 
+<Head {title} {meta} tone={error && value !== null ? 'warn' : ''} />
 {#if !url}
   <Setup icon="json" text="One number or word from any JSON address: a count, a status, a price." action="Set address" onclick={openSettings} />
 {:else}
-  <Head {title} {meta} tone={error && value !== null ? 'warn' : ''} />
   {#if value === null}
     {#if error || offline}
       <Problem text={error} {offline} onretry={check} />
@@ -94,7 +94,12 @@
     min-height: 0;
     padding: 4px 16px 14px;
   }
+  /* The number stays on one line; a prefix or suffix that does not fit beside it goes to the next line. */
   output {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 0.15em;
     min-width: 0;
     overflow: hidden;
     font-size: clamp(22px, min(22cqh, 13cqw), 56px);
@@ -102,6 +107,10 @@
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.02em;
     line-height: 1.1;
+  }
+  .v {
+    min-width: 0;
+    overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
   }
@@ -120,11 +129,9 @@
     font-size: 0.6em;
     font-weight: var(--weight-medium);
   }
-  .fix:first-child {
-    margin-inline-end: 0.15em;
-  }
-  .v + .fix {
-    margin-inline-start: 0.15em;
+  .fix {
+    letter-spacing: 0;
+    white-space: nowrap;
   }
   .dir {
     display: grid;
