@@ -102,6 +102,7 @@
 </script>
 
 {#if !url || !selector}
+  <Head {title} />
   <Setup icon="watch" text="Watch a price, a new chapter or a stock status on any page." action="Choose a page" onclick={openSettings} />
 {:else}
   <div class="watch" class:changed>

@@ -83,7 +83,7 @@
 <div
   bind:this={el}
   popover="auto"
-  class="menu wmenu"
+  class="wmenu"
   role="menu"
   tabindex="-1"
   aria-label="Options for {label}"
@@ -117,9 +117,20 @@
     padding: 5px;
     border: 0;
     border-radius: var(--radius-lg);
+    /* Opaque (not the finishes' glass): it opens over a widget's numbers, which must not show through. */
     background: var(--surface-raised);
-    box-shadow: var(--rim), var(--shadow-popover);
+    box-shadow: var(--rim), inset 0 0 0 var(--border-w) var(--border), var(--shadow-popover);
     color: var(--text-primary);
+    transform-origin: 100% 0;
+    transition:
+      opacity var(--motion-micro) var(--ease-out),
+      scale var(--motion-standard) var(--ease-spring),
+      translate var(--motion-standard) var(--ease-spring);
+    @starting-style {
+      opacity: 0;
+      scale: 0.96;
+      translate: 0 -4px;
+    }
   }
   .item {
     display: flex;

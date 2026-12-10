@@ -46,7 +46,9 @@ export function layoutCheck(opts = {}) {
     for (let e = el; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
       const s = cs(e);
       const bg = alpha(s.backgroundColor) > 0.04 || (s.backgroundImage !== 'none' && !/^url\(/.test(s.backgroundImage) && e !== el.ownerDocument.body);
-      const border = ['Top', 'Right', 'Bottom', 'Left'].some((k) => parseFloat(s[`border${k}Width`]) > 0 && alpha(s[`border${k}Color`]) > 0.04);
+      // A border makes a box only on both sides (a hairline above or below a row is a divider, not a background).
+      const side = (k) => parseFloat(s[`border${k}Width`]) > 0 && alpha(s[`border${k}Color`]) > 0.04;
+      const border = side('Left') && side('Right');
       if (bg || border) return e;
     }
     return null;
@@ -161,6 +163,9 @@ export function layoutCheck(opts = {}) {
       const w = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left);
       const h = Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top);
       if (w > 2 && h > 2) say('collide', a.el, `with "${(b.el.innerText || '').trim().slice(0, 30)}" (${w.toFixed(0)}x${h.toFixed(0)} px)`);
+      // On one line with no room between them (one runs into the next: "32 GB0 KB/s").
+      else if (h > 0.5 * Math.min(a.box.bottom - a.box.top, b.box.bottom - b.box.top) && w > -2.5)
+        say('crowd', a.el, `runs into "${(b.el.innerText || '').trim().slice(0, 30)}" (${(-w).toFixed(1)} px apart)`);
     }
   }
   return out;

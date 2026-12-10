@@ -36,8 +36,19 @@
   const known = $derived(isWidgetType(widget.type));
   const name = $derived(isWidgetType(widget.type) ? SPECS[widget.type].name : 'Widget');
   const live = $derived(isWidgetType(widget.type) && SPECS[widget.type].live);
-  const label = $derived(widget.title || name);
   let View = $state.raw<Component<WidgetProps> | null>(null);
+  // The name the card shows in its own header (a countdown's label, a feed's site), so edit mode and the menu use
+  // the same words; the calendar's header is the month, so it keeps its kind's name.
+  let body = $state<HTMLElement>();
+  let shown = $state('');
+  $effect(() => {
+    void widget.cfg;
+    void widget.cache;
+    void View;
+    void editing;
+    shown = widget.type === 'calendar' ? '' : (body?.querySelector('.head h2')?.textContent?.trim() ?? '');
+  });
+  const label = $derived(widget.title || shown || name);
   let failed = $state(false);
 
   $effect(() => {
@@ -110,7 +121,7 @@
   onkeydown={onkey}
   onpointerenter={() => !editing && !Menu && void loadMenu()}
 >
-  <div class="body" inert={editing}>
+  <div class="body" inert={editing} bind:this={body}>
     {#if !known}
       <div class="note">This widget needs a newer version of Veyra.</div>
     {:else if failed}

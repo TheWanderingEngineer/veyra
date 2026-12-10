@@ -352,7 +352,7 @@
         </div>
         <div class="pair">
           <label class="row"><span>Before</span><input class="field narrow" value={s(c.prefix)} maxlength="12" placeholder="$" onchange={(e) => update({ prefix: val(e) })} /></label>
-          <label class="row"><span>After</span><input class="field narrow" value={s(c.suffix)} maxlength="12" placeholder="stars" onchange={(e) => update({ suffix: val(e) })} /></label>
+          <label class="row"><span>After</span><input class="field narrow" value={s(c.suffix)} maxlength="24" placeholder="stars" onchange={(e) => update({ suffix: val(e) })} /></label>
           <label class="row">
             <span>Decimals</span>
             <select class="field" value={n(c.decimals, -1)} onchange={(e) => update({ decimals: Number(val(e)) })}>

@@ -72,10 +72,10 @@
   const meta = $derived(offline ? 'Offline' : error && f ? 'Could not update' : stale ? ago(widget.cache.checkedAt as number, now) : '');
 </script>
 
+<Head {title} {meta} tone={(error && f) || stale ? 'warn' : ''} />
 {#if !place}
   <Setup icon="weather" text="Today and the coming days for a place you choose." action="Choose a place" onclick={openSettings} />
 {:else}
-  <Head {title} {meta} tone={(error && f) || stale ? 'warn' : ''} />
   {#if !f}
     {#if error || offline}
       <Problem text={error} {offline} onretry={load} />

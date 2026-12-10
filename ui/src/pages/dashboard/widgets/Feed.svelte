@@ -101,10 +101,10 @@
   const meta = $derived(offline ? 'Offline' : error && items ? 'Could not update' : typeof widget.cache.checkedAt === 'number' ? ago(widget.cache.checkedAt as number, now) : '');
 </script>
 
+<Head {title} {meta} tone={error && items ? 'warn' : ''} />
 {#if !url}
   <Setup icon="feed" text="Headlines from a site, a blog, a subreddit or a YouTube channel." action="Choose a source" onclick={openSettings} />
 {:else}
-  <Head {title} {meta} tone={error && items ? 'warn' : ''} />
   {#if !items}
     {#if error || offline}
       <Problem text={error} {offline} onretry={load} />

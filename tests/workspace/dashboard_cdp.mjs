@@ -453,7 +453,8 @@ if (phase === 'look') {
     await clean(p, `${t}: a card under the pointer`);
     await h.click('[data-id="watch1"] .more');
     check(await until(() => p.js(`!!document.querySelector('.wmenu:popover-open')`), 3000), `look: ${t}: the options button opens the widget menu`);
-    await clean(p, `${t}: the widget menu`);
+    await sleep(400);
+    await clean(p, `${t}: the widget menu`, { root: '.wmenu:popover-open' });
     await shot(p, `dashboard-${t}-menu`);
     await h.key('Escape', 'Escape', 27);
     await until(() => p.js(`!document.querySelector('.wmenu')`), 2000);

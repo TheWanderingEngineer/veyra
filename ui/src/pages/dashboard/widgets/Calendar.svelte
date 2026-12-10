@@ -73,7 +73,7 @@
     <div class="days" role="row">
       {#each Array.from({ length: cells.lead }, (_, i) => i) as i (`lead${i}`)}<span class="pad"></span>{/each}
       {#each cells.out as c (c.day)}
-        <span class="day" class:today={c.today} class:weekend={c.weekend} role="gridcell" aria-label={full.format(c.date)} aria-current={c.today ? 'date' : undefined}>{c.day}</span>
+        <span class="dn" class:today={c.today} class:weekend={c.weekend} role="gridcell" aria-label={full.format(c.date)} aria-current={c.today ? 'date' : undefined}>{c.day}</span>
       {/each}
     </div>
   </div>
@@ -156,7 +156,7 @@
     font-weight: var(--weight-medium);
     text-align: center;
   }
-  .day {
+  .dn {
     display: grid;
     place-items: center;
     min-height: 22px;
@@ -166,12 +166,12 @@
   .weekend {
     color: var(--text-secondary);
   }
-  .day.today {
+  .dn.today {
     position: relative;
     color: var(--accent-text);
     font-weight: var(--weight-semibold);
   }
-  .day.today::before {
+  .dn.today::before {
     content: '';
     position: absolute;
     z-index: -1;
@@ -180,7 +180,7 @@
     border-radius: 50%;
     background: var(--accent);
   }
-  .day.today {
+  .dn.today {
     isolation: isolate;
   }
 </style>

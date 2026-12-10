@@ -343,7 +343,7 @@
       </div>
       <div class="actions">
         {#if offline}<span class="pill" role="status"><WIcon name="offline" size={14} /> Offline</span>{/if}
-        {#if hasLive && !editing}
+        {#if hasLive}
           <button type="button" class="button ghost square" title="Refresh live widgets" aria-label="Refresh live widgets" onclick={refreshAll}>
             <WIcon name="refresh" size={17} />
           </button>
