@@ -424,14 +424,21 @@ if (phase === 'main') {
       await pl.click(40, s.h / 2);
       /** A new text box at (x, y) with |text| typed; returns its stored blocks after Escape. */
       const textBox = async (x, y, keys) => {
+        const had = byType(await pl.objects(), 'text').length;
         await pl.letter('t');
         await pl.click(x, y);
         await until(() => pl.js(`document.activeElement?.classList.contains('rt')`), 3000);
         await keys();
         await pl.escape();
-        await sleep(300);
-        const all = byType(await pl.objects(), 'text');
-        return all[all.length - 1];
+        // Saving is debounced: wait until the new box is stored with the text it shows.
+        let last;
+        await until(async () => {
+          const all = byType(await pl.objects(), 'text');
+          last = all.length > had ? all[all.length - 1] : undefined;
+          const shown = last && (await pl.js(`document.querySelector('.world .o[data-id="${last.id}"] .rt')?.textContent ?? ''`));
+          return !!last && shown === plain(last.text).replace(/\n/g, '');
+        }, 6000);
+        return last;
       };
       // Every trigger, as its space is typed.
       let row = 0;
