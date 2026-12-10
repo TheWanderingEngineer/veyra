@@ -604,6 +604,10 @@ class VeyraWindow : public CefWindowDelegate,
   // and never-sleep sites (activates |id| first). Number of tabs asked.
   int SleepOtherTabs(int id);
   bool IsTabSleeping(int id) const;
+  // MEM-009: "Never sleep this tab" (tab menu, tabs.keepAwake): the memory
+  // saver, memory pressure and "Sleep other tabs" leave it awake (an explicit
+  // "Sleep tab" on it still works). Saved in the session. False if no tab.
+  bool SetTabKeepAwake(int id, bool keep);
   // --veyra-memory-test[=<base url>]: sleeping tabs end to end
   // ("MEMTEST" lines; exit code 0 only on pass; app/core/memory_selftest.cc).
   void RunMemoryTestStep(int step);
@@ -911,6 +915,7 @@ class VeyraWindow : public CefWindowDelegate,
     int ghost_minutes = 0;
     int64_t ghost_idle_ms = 0;
     bool muted = false;  // TAB-005: muted from the start (session restore).
+    bool keep_awake = false;  // MEM-009: never sleeps (session restore).
   };
 
   struct Tab {
@@ -947,6 +952,7 @@ class VeyraWindow : public CefWindowDelegate,
     int favicon_seq = 0;              // Invalidates pending downloads.
     bool favicon_seen = false;        // Icon URLs reported for this page.
     bool muted = false;               // TAB-005 (applied once created).
+    bool keep_awake = false;          // MEM-009: "Never sleep this tab".
     // TAB-005: which frames play audible media (reports of the renderer-side
     // watch, app/core/veyra_window_audio.cc) and the speaker shown for it.
     tabs::TabAudioReports audio_reports;
@@ -1046,14 +1052,24 @@ class VeyraWindow : public CefWindowDelegate,
   void EnsureActiveTabVisible();
   // Lazy tab: create its browser now.
   void EnsureTabCreated(Tab* tab);
-  // Closes the window because its last tab, or its last unpinned tab, was
-  // closed (TAB-001); its pinned tabs outlive it in the session (PIN-002).
-  void CloseWindowForLastTab(const std::vector<int>& closing_ids);
+  // TAB-001 (0.3.2): closing the last tab never closes the window; a new tab
+  // page opens in its place first (pinned tabs count as tabs). Called with
+  // the tabs about to close; true if it opened one.
+  bool KeepWindowOpenFor(const std::vector<int>& closing_ids);
   // Before ActivateTab shows |tab|: expand its group, create its browser.
   void PrepareActivation(Tab* tab);
   // Tab to activate when |id| (the active tab) goes away: the next visible
   // tab, else the previous one, else any other; 0 if none.
   int NeighbourOf(int id, const std::set<int>& leaving) const;
+  // TAB-019: the tab to show when the active tab |id| closes (with
+  // |leaving|): the most recently used other tab of this window (setting
+  // tabs.afterClose "recent", the default; a visible one before one in a
+  // collapsed group), else NeighbourOf. "next": NeighbourOf only.
+  int CloseSuccessor(int id, const std::set<int>& leaving) const;
+  // TAB-019: tab ids of this window in the order they were last shown (most
+  // recent last); EraseTab and moves drop them.
+  std::vector<int> recent_tabs_;
+  void NoteTabShown(int id);
   void CloseTabs(const std::vector<int>& ids);
   std::vector<TabGroupInfo> GroupInfos() const;
   // A new tab with |tab|'s URL in |group| (same name/color) or pinned.
@@ -1433,6 +1449,44 @@ class VeyraWindow : public CefWindowDelegate,
   // room stays; per window, never saved. Esc or the shortcut leaves.
   void SetFocusMode(bool on);
   bool focus_mode_ = false;
+
+  // ---- VT-006 auto-hiding sidebar (app/core/veyra_window_autohide.cc): with
+  // the profile's appearance.autoHideSidebar on, the panel is a 1 DIP edge;
+  // the pointer resting at the window's left edge (polled natively, so it
+  // works over the page) slides it in over the page (no page reflow on
+  // Windows: the TabOverlayPx trick), and it slides out once the pointer has
+  // left it for the hide delay, unless a menu, a field, a press or a hold
+  // (sidebar.autoHideHold: the sidebar has the focus) keeps it.
+  bool AutoHideActive() const;
+  // Re-reads the prefs (on, reveal delay, edge, hide delay) and lays out.
+  void ApplyAutoHidePrefs();
+  // Slides the panel in (|show|) or out; |hold_ms| keeps it at least that long.
+  void AutoHideShow(bool show, int hold_ms = 0);
+  void AutoHideTick(int seq);
+  void ScheduleAutoHideTick(int delay_ms);
+  int AutoHideWidth() const;  // Current panel width, DIP.
+  // sidebar.autoHideHold (+ test builds' sidebar.autoHideTest). True if |cmd| is one.
+  bool HandleAutoHideCommand(const std::string& cmd, CefRefPtr<CefDictionaryValue> args,
+                             CefRefPtr<Callback> callback);
+  bool auto_hide_ = false;
+  bool autohide_shown_ = false;     // Target: in (true) or out.
+  double autohide_progress_ = 0;    // 0 out .. 1 in (linear time).
+  double autohide_from_ = 0;        // Progress when the slide started.
+  int64_t autohide_anim_start_ = 0; // ms; 0: not animating.
+  int64_t autohide_edge_since_ = 0; // ms the pointer reached the edge; 0: not there.
+  int64_t autohide_last_inside_ = 0;
+  int64_t autohide_hold_until_ = 0;
+  bool autohide_hold_ = false;      // sidebar.autoHideHold (the sidebar has the focus).
+  int autohide_seq_ = 0;
+  int autohide_reveal_ms_ = 120;
+  int autohide_edge_ = 4;
+  int autohide_linger_ms_ = 300;
+  // Test builds' sidebar.autoHideTest (always declared, so the class has one
+  // layout): a pointer position (client DIP) used instead of the real one,
+  // so tests need no desktop input, and the window counts as active.
+  bool autohide_test_pointer_ = false;
+  CefPoint autohide_test_point_;
+  bool autohide_test_pressed_ = false;
 
   // ---- Tabs pack 2: undo (TAB-016, app/core/veyra_window_undo.cc), ghost
   // tabs (TAB-017, app/core/veyra_window_ghost.cc) and shorter tab titles

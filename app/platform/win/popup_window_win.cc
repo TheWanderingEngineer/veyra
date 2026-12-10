@@ -5,6 +5,7 @@
 #include <windows.h>
 
 #include <dwmapi.h>
+#include <timeapi.h>
 
 #include <algorithm>
 #include <cmath>
@@ -12,6 +13,7 @@
 #include <cstdio>
 
 #pragma comment(lib, "dwmapi.lib")
+#pragma comment(lib, "winmm.lib")
 
 namespace veyra::platform {
 namespace {
@@ -280,6 +282,15 @@ bool CursorScreenPointPx(CefPoint* out) {
   if (!out || !GetCursorPos(&p)) return false;
   *out = CefPoint(p.x, p.y);
   return true;
+}
+
+void SetPreciseTimers(bool on) {
+  // 1 ms timer ticks only while asked (an animation); the default 15.6 ms ones otherwise.
+  static bool active = false;
+  if (on == active) return;
+  active = on;
+  if (on) timeBeginPeriod(1);
+  else timeEndPeriod(1);
 }
 
 bool PrimaryMouseButtonDown() {

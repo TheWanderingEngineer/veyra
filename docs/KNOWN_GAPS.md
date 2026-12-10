@@ -144,6 +144,16 @@ The collection adapters (`app/features/sync/collections`) run in the Windows syn
 | Not done | "Ask AI" (no AI feature yet), search image, annotate, create a task, add to a note, Pomodoro skip (needs the Pomodoro page's control command); the wheel on Veyra's own UI (sidebar, popovers) | — | UI-060 |
 | Human checks | Driven in tests by events posted to Veyra's own windows / event queue: the feel with a real mouse or trackpad (Mac two-finger click is a right press: a held two-finger click opens the wheel), multi-display and mixed-DPI placement, and the Windows capture loss case (another app taking focus mid-hold) were not tried by hand | — | UI-060 |
 
+## Auto-hiding sidebar, never-sleep tabs, names (VT-006, MEM-009, TAB-014; 0.3.2)
+
+| Item | Status | Impact | Related IDs |
+|---|---|---|---|
+| Shadow over the page | The page is a native window (Windows: a child HWND; macOS: the page's view) that the sidebar cannot draw on, so the sliding panel has a stronger hairline edge, not a shadow falling on the page | Flatter look than a true overlay | VT-006 |
+| macOS: the page under the sliding panel not seen by a person | On macOS the page stays under the panel as on Windows (its view keeps its size; the renderer keeps the full width, checked over CDP), but SSH test runs cannot see the screen, and a rail menu's peek (which also resizes the page view) once showed only the visible part there | If a Mac shows a cut page while the panel is in, return to the page moving beside the panel (`TabOverlayPx`, one line) | VT-006 |
+| The 1 DIP edge | Out, the panel stays a 1 DIP line at the window's left (CEF ignores a 0-wide view); the page still has the window's whole width (it runs under the edge) | A hairline at the edge | VT-006 |
+| Left edge vs. window resizing | A normal (not maximized) window's left resize border is at the same place as the edge; pressing the button never brings the panel, but resting there for the reveal delay does | Choose "Normal"/"Relaxed" or a thin edge if it gets in the way | VT-006 |
+| Never-sleep and pinned tab sync | "Never sleep this tab" and a tab's custom name stay on this device: pinned tab sync (SYNC-050) carries neither | A pinned tab synced to another device sleeps there as usual and shows the page title | MEM-009, TAB-014, SYNC-050 |
+
 ## Maintenance
 
 - Add a row when a new gap is found (including extension-specific gaps — those go in `docs/EXTENSIONS_COMPAT.md`, EXT-005).

@@ -93,6 +93,7 @@ enum class SleepOutcome {
   kDevTools,         // DevTools are open for it.
   kProbeFailed,      // The page check did not answer in time.
   kBusyPage,         // An internal page asked to stay awake (Feature::KeepTabAwake).
+  kKeptAwake,        // The user chose "Never sleep this tab" (MEM-009).
 };
 
 std::string_view SleepOutcomeName(SleepOutcome outcome);
@@ -145,6 +146,7 @@ struct SleepCandidate {
   bool pinned = false;
   bool sleeping = false;   // No browser (asleep or not loaded yet).
   bool capturing = false;  // Camera / microphone / screen capture.
+  bool keep_awake = false;  // "Never sleep this tab" (MEM-009).
   std::string url;
   int64_t inactive_since_ms = 0;  // When it last stopped being active.
   int64_t retry_after_ms = 0;     // After a refusal (page check): not before.

@@ -380,7 +380,10 @@ TEST(SessionTabs, StoreMigratesFromSchemaVersion4) {
       &error))
       << error;
   ASSERT_TRUE(db->Migrate(all, &error)) << error;
-  EXPECT_EQ(db->SchemaVersion(), 10);  // 6: mirror ids (SYNC-018), 7: ghost tabs (TAB-017), 8: muted + window flags, 9: newtab -> restore once, 10: runs.wrote (SES-012)
+  // 6: mirror ids (SYNC-018), 7: ghost tabs (TAB-017), 8: muted + window flags, 9: newtab -> restore once,
+  // 10: runs.wrote (SES-012), 11: keep awake (MEM-009).
+  EXPECT_EQ(db->SchemaVersion(), 11);
+  EXPECT_EQ(all.back().version, 11);
   SessionStore store(*db);
   const int64_t run = store.BeginRun(200, nullptr);
   auto loaded = store.LoadLatestSnapshot(run);
@@ -427,4 +430,54 @@ TEST(SessionTabs, StoreMovesStoredNewTabToRestoreOnce) {
     ASSERT_TRUE(db->Migrate(all, &error)) << error;
     EXPECT_EQ(SessionStore(*db).LoadStartup().mode, StartupMode::kNewTab);
   }
+}
+
+// MEM-009 (schema v11): "Never sleep this tab" goes through the model (strip changes and updates) into the
+// snapshot and back; the tabs of a v9 database come back without it.
+TEST(SessionTabs, KeepAwakeIsSavedAndRestored) {
+  SessionModel m;
+  m.TabCreated(Tab(1, 1, "https://a.test/", false, 0, true));
+  m.TabCreated(Tab(1, 2, "https://b.test/", true));
+  TabState b = Tab(1, 2, "https://b.test/", true);
+  b.keep_awake = true;
+  EXPECT_TRUE(m.StripChanged(1, {Tab(1, 1, "https://a.test/", false, 0, true), b}, {}));
+  EXPECT_FALSE(m.TabUpdated(b));  // No change.
+  const SessionData s = m.Snapshot();
+  ASSERT_EQ(s.windows.size(), 1u);
+  ASSERT_EQ(s.windows[0].tabs.size(), 2u);
+  EXPECT_FALSE(s.windows[0].tabs[0].keep_awake);
+  EXPECT_TRUE(s.windows[0].tabs[1].keep_awake);
+
+  std::string error;
+  auto db = Database::Open(":memory:", &error);
+  ASSERT_TRUE(db) << error;
+  const auto& all = SessionStore::Migrations();
+  const std::vector<veyra::db::Migration> v9(all.begin(), all.begin() + 9);
+  ASSERT_EQ(v9.back().version, 9);
+  ASSERT_TRUE(db->Migrate(v9, &error)) << error;
+  ASSERT_TRUE(db->Execute(
+      "INSERT INTO runs(id, started_at, clean_exit) VALUES (1, 100, 1);"
+      "INSERT INTO snapshots(id, run_id, saved_at) VALUES (1, 1, 150);"
+      "INSERT INTO snapshot_windows(snapshot_id, position, active_index) VALUES (1, 0, 0);"
+      "INSERT INTO snapshot_tabs(snapshot_id, window_position, position, url, title) "
+      "VALUES (1, 0, 0, 'https://old.test/', 'Old');",
+      &error))
+      << error;
+  ASSERT_TRUE(db->Migrate(all, &error)) << error;
+  SessionStore store(*db);
+  const int64_t run = store.BeginRun(200, nullptr);
+  auto old = store.LoadLatestSnapshot(run);
+  ASSERT_TRUE(old);
+  EXPECT_FALSE(old->data.windows[0].tabs[0].keep_awake);
+  ASSERT_TRUE(store.Save(run, s, {}, 300));
+  auto loaded = store.LoadLatestSnapshot(0);
+  ASSERT_TRUE(loaded);
+  ASSERT_EQ(loaded->data.windows[0].tabs.size(), 2u);
+  EXPECT_FALSE(loaded->data.windows[0].tabs[0].keep_awake);
+  EXPECT_TRUE(loaded->data.windows[0].tabs[1].keep_awake);
+
+  // Turned off again: saved off.
+  b.keep_awake = false;
+  EXPECT_TRUE(m.TabUpdated(b));
+  EXPECT_FALSE(m.Snapshot().windows[0].tabs[1].keep_awake);
 }

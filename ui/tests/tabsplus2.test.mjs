@@ -82,14 +82,14 @@ test('the tab menu offers ghost entries; a ghost tab is not sent to another devi
   assert.equal(entry(menu, 'ghost').label, 'Keep this tab');
   assert.equal(entry(menu, 'ghostTime').label, 'Close after…');
   assert.equal(entry(menu, 'sendToDevice').disabled, true);
-  // Right after the sleep entries.
+  // Right after the sleep entries (and "Never sleep this tab", MEM-009).
   const at = menu.findIndex((e) => e?.action === 'sleepOthers');
-  assert.equal(menu[at + 1].action, 'ghost');
+  assert.deepEqual([menu[at + 1].action, menu[at + 2].action], ['keepAwake', 'ghost']);
   // A pinned ghost tab: after "Sleep tab".
   const pin = tab(4, { pinned: true, ghost: 5 });
   menu = tabMenu(pin, [pin, plain], 0, null);
   const s = menu.findIndex((e) => e?.action === 'sleep');
-  assert.deepEqual([menu[s + 1].action, menu[s + 2].action], ['ghost', 'ghostTime']);
+  assert.deepEqual([menu[s + 1].action, menu[s + 2].action, menu[s + 3].action], ['keepAwake', 'ghost', 'ghostTime']);
 });
 
 test('the state event carries the ghost closing time and the full page title', () => {

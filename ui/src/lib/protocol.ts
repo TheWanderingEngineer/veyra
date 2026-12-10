@@ -34,6 +34,8 @@ function parseTab(v: unknown): Tab | null {
     thumb: pos(v.thumb),
     // TAB-017: when a ghost tab closes (wall ms; 0: not a ghost).
     ghost: pos(v.ghost),
+    // MEM-009: never sleeps.
+    keepAwake: v.keepAwake === true,
   };
 }
 
@@ -132,8 +134,8 @@ function parseLayout(v: unknown): PanelLayout | null {
   const { collapsed, peek, expandOnHover, width, inset } = v;
   if (typeof collapsed !== 'boolean' || typeof peek !== 'boolean' || typeof expandOnHover !== 'boolean') return null;
   if (!isId(width) || !isId(inset)) return null;
-  // WIN-007 focus mode: optional, anything but `true` is off.
-  return { collapsed, peek, expandOnHover, width, inset, zen: v.zen === true };
+  // WIN-007 focus mode, VT-006 auto-hide: optional, anything but `true` is off.
+  return { collapsed, peek, expandOnHover, width, inset, zen: v.zen === true, autoHide: v.autoHide === true, autoHideShown: v.autoHideShown === true };
 }
 
 export function parseEvent(raw: string): BridgeEvent | null {

@@ -207,6 +207,13 @@ void SettingsFeature::Start(FeatureHost& host) {
   // TAB-017 / TAB-018: ghost tab duration, shorter tab titles (VeyraWindow).
   prefs.Register(settings::kGhostDurationKey, std::string(settings::kDefaultGhostDuration));
   prefs.Register(settings::kShortTitlesKey, true);
+  // TAB-019: after closing the active tab (VeyraWindow::CloseSuccessor).
+  prefs.Register(settings::kAfterCloseKey, std::string(settings::kDefaultAfterClose));
+  // VT-006: the hidden tab panel (app/core/veyra_window_autohide.cc).
+  prefs.Register(settings::kAutoHideSidebarKey, false);
+  prefs.Register(settings::kAutoHideRevealKey, std::string(settings::kDefaultAutoHideReveal));
+  prefs.Register(settings::kAutoHideEdgeKey, int64_t{settings::kDefaultAutoHideEdge});
+  prefs.Register(settings::kAutoHideLingerKey, std::string(settings::kDefaultAutoHideLinger));
   // Applied before the first window opens: pages paint in the right theme.
   // (The search engine is the search feature's, app/features/search.)
   ApplyTheme(host.RequestContext(), prefs.GetString(settings::kThemeKey));

@@ -502,6 +502,15 @@ std::u32string CutAtWord(std::u32string s, size_t max) {
   size_t cut = limit;
   const size_t space = s.rfind(' ', limit);
   if (space != std::u32string::npos && space >= limit / 2) cut = space;
+  // A sentence: at the end of a clause (", " or "; ") when one ends in the
+  // last part of what fits, rather than in the middle of the next clause.
+  for (const char32_t mark : {U',', U';', char32_t{0x060C}}) {
+    const size_t at = s.rfind(mark, limit - 1);
+    if (at != std::u32string::npos && at + 1 < s.size() && s[at + 1] == ' ' && at >= (limit * 3) / 5) {
+      cut = at;
+      break;
+    }
+  }
   s.erase(cut);
   for (bool again = true; again;) {
     again = false;
@@ -535,6 +544,103 @@ bool DropTrailingBrackets(std::u32string& s) {
   return true;
 }
 
+// Words that name what a page about a place is (the end of "Unayzah,
+// Al-Qassim, Saudi Arabia Weather Forecast"), lower case.
+constexpr std::u32string_view kTopicWords[] = {
+    U"weather",  U"forecast", U"forecasts", U"hourly",   U"daily",      U"weekly",   U"monthly",  U"radar",
+    U"map",      U"maps",     U"local",     U"current",  U"conditions", U"today",    U"tomorrow", U"tonight",
+    U"time",     U"news",     U"hotels",    U"hotel",    U"restaurants", U"things",  U"to",       U"do",
+    U"attractions", U"travel", U"guide",    U"temperature", U"air",     U"quality",  U"report",   U"sunrise",
+    U"sunset",   U"prayer",   U"times",     U"flights",  U"events",     U"and",      U"&",        U"homes",
+    U"for",      U"sale",     U"rent",      U"jobs",     U"climate",    U"rain",     U"snow",     U"wind",
+    U"طقس",      U"الطقس",    U"حالة",      U"توقعات",   U"مواقيت",     U"الصلاة",   U"أخبار",    U"خريطة"};
+// At least one of these (or a word containing it: "10-Day") makes the end of
+// a title a topic.
+constexpr std::u32string_view kStrongTopicWords[] = {
+    U"weather", U"forecast", U"radar", U"map", U"hotel", U"restaurant", U"attraction", U"things", U"temperature",
+    U"prayer", U"sunrise", U"sunset", U"flights", U"air", U"climate", U"-day", U"-hour", U"طقس", U"توقعات",
+    U"مواقيت", U"خريطة"};
+// Words a topic must not start with ("to Do" alone, "for Sale").
+constexpr std::u32string_view kTopicJoiners[] = {U"to", U"for", U"and", U"&", U"do"};
+
+bool IsTopicWord(std::u32string w) {
+  for (char32_t& c : w) c = Lower(c);
+  while (!w.empty() && (w.back() == '.' || w.back() == ',' || w.back() == ':')) w.pop_back();
+  // "10-Day", "14-day", "48-Hour".
+  size_t digits = 0;
+  while (digits < w.size() && IsAsciiDigit(w[digits])) ++digits;
+  if (digits > 0 && digits < w.size() && w[digits] == '-') {
+    const std::u32string unit = w.substr(digits + 1);
+    if (unit == U"day" || unit == U"days" || unit == U"hour" || unit == U"hours" || unit == U"week") return true;
+  }
+  return std::find(std::begin(kTopicWords), std::end(kTopicWords), w) != std::end(kTopicWords);
+}
+
+std::vector<std::u32string> SplitWords(const std::u32string& s) {
+  std::vector<std::u32string> out;
+  size_t start = 0;
+  while (start <= s.size()) {
+    const size_t end = std::min(s.find(' ', start), s.size());
+    if (end > start) out.push_back(s.substr(start, end - start));
+    start = end + 1;
+  }
+  return out;
+}
+
+// A title that starts with a list of places ("Unayzah, Al-Qassim, Saudi
+// Arabia Weather Forecast", "Weather for Unayzah, Al Qassim, Saudi Arabia")
+// keeps its first place and what the page is about ("Unayzah Weather
+// Forecast"), else the places that fit ("Weather for Unayzah, Al Qassim").
+// nullopt when |s| is not such a list.
+std::optional<std::u32string> ShortenPlaceList(const std::u32string& s, size_t max) {
+  std::vector<std::u32string> parts;
+  size_t start = 0;
+  for (size_t at = s.find(U", "); at != std::u32string::npos; at = s.find(U", ", start)) {
+    parts.push_back(s.substr(start, at - start));
+    start = at + 2;
+  }
+  parts.push_back(s.substr(start));
+  if (parts.size() < 3) return std::nullopt;  // "City, Region, Country" at least.
+  for (size_t i = 0; i + 1 < parts.size(); ++i) {
+    const std::u32string& p = parts[i];
+    // Places are short names, not clauses.
+    if (p.empty() || Words(p) > 3 || p.size() > 28 || IsAsciiDigit(p.front())) return std::nullopt;
+  }
+  const std::vector<std::u32string> last = SplitWords(parts.back());
+  size_t topic = last.size();
+  while (topic > 0 && IsTopicWord(last[topic - 1])) --topic;
+  while (topic < last.size()) {
+    std::u32string w = last[topic];
+    for (char32_t& c : w) c = Lower(c);
+    if (std::find(std::begin(kTopicJoiners), std::end(kTopicJoiners), w) == std::end(kTopicJoiners)) break;
+    ++topic;
+  }
+  // The last part is a place name too (at most 3 words) before its topic:
+  // a headline with commas is not a list of places.
+  if (topic == 0 || topic > 3) return std::nullopt;
+  if (topic < last.size()) {
+    // A real topic, not only "today" or "news" (a headline's last words).
+    bool strong = false;
+    for (size_t i = topic; i < last.size(); ++i) {
+      std::u32string w = last[i];
+      for (char32_t& c : w) c = Lower(c);
+      for (std::u32string_view k : kStrongTopicWords) strong = strong || w.find(k) != std::u32string::npos;
+    }
+    if (!strong) return std::nullopt;
+    std::u32string out = parts.front();
+    for (size_t i = topic; i < last.size(); ++i) out += U" " + last[i];
+    if (out.size() <= max) return out;
+  }
+  std::u32string out = parts.front();
+  if (out.size() > max) return std::nullopt;
+  for (size_t i = 1; i < parts.size(); ++i) {
+    const std::u32string next = out + U", " + parts[i];
+    if (next.size() > max) break;
+    out = next;
+  }
+  return out;
+}
+
 std::u32string Shorten(const std::vector<Segment>& segs, size_t max) {
   std::u32string joined = Join(segs);
   if (joined.size() <= max) return joined;
@@ -548,6 +654,9 @@ std::u32string Shorten(const std::vector<Segment>& segs, size_t max) {
   }
   if (!kept.empty() && Join(kept).size() >= 12) return Join(kept);
   std::u32string s = segs.size() > 1 && segs.front().text.size() >= 12 ? segs.front().text : joined;
+  if (s.size() > max) {
+    if (std::optional<std::u32string> places = ShortenPlaceList(s, max)) return *places;
+  }
   // "Head: subtitle" keeps its head.
   if (s.size() > max) {
     const size_t colon = s.find(U": ");

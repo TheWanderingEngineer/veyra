@@ -1,13 +1,14 @@
 #!/bin/sh
-# macOS: closing the last tab closes the window, closing the last window quits Veyra (unless "Keep Veyra running
-# when its last window closes" is on), session restore and recently closed afterwards (app/core/lasttab_selftest.cc).
+# macOS: closing the last tab keeps the window with a new tab page (TAB-001 since 0.3.2), closing the last window
+# quits Veyra (unless "Keep Veyra running when its last window closes" is on), session restore and recently closed
+# afterwards (app/core/lasttab_selftest.cc).
 # Covers: TAB-001, WIN-001, TAB-003, STR-002, INC-001, PIN-001, PIN-002
 #
 # Runs Veyra.app --veyra-lasttab-test=<phase> on fresh profiles under /tmp (--use-mock-keychain
 # --veyra-test-file-keystore: nothing touches the login keychain): close, restore, pinned and pinnedverify on one
 # profile, keeprunning on its own. No input is posted at all (the self-test closes tabs through Veyra's own
 # commands); Veyra windows appear for about two minutes. Each phase must log "LASTTABTEST RESULT PASS" and the browser process must then exit by
-# itself within EXIT_SEC seconds of the last tab (keeprunning: of Quit) being closed.
+# itself within EXIT_SEC seconds of the last window (keeprunning: of Quit) being closed.
 # Prints the "LASTTABTEST ..." lines. Exit code 0 = pass.
 #
 #   tests/window/lasttab_e2e_mac.sh [path/to/Veyra.app] [--keep]

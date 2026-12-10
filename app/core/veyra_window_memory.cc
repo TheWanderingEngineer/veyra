@@ -252,6 +252,8 @@ void VeyraWindow::SleepTab(int id, bool manual_single, SleepDone done) {
     return finish(tabs::SleepOutcome::kNotLoaded);
   }
   if (!tabs::IsSleepableUrl(tab->url)) return finish(tabs::SleepOutcome::kUnsupportedPage);
+  // MEM-009: only the user's own "Sleep tab" on this very tab puts it to sleep.
+  if (tab->keep_awake && !manual_single) return finish(tabs::SleepOutcome::kKeptAwake);
   if (tab->capturing) return finish(tabs::SleepOutcome::kCapturing);
   if (tab->browser->GetHost()->HasDevTools()) return finish(tabs::SleepOutcome::kDevTools);
   // WRK-001/006: a page that asked to stay awake (a running timer, a save in flight).
@@ -409,8 +411,8 @@ bool VeyraWindow::SleepTabCommand(int id) {
   Tab* tab = FindTabById(id);
   if (!tab || tab->closing || !strip_.Contains(id) || !tab->browser || tab->lazy) return false;
   if (id == active_tab_id_) {
-    // The active tab never sleeps: its neighbour takes over first.
-    const int next = NeighbourOf(id, {});
+    // The active tab never sleeps: the tab used before it takes over first.
+    const int next = CloseSuccessor(id, {});
     if (!next) return false;
     ActivateTab(next);
   }
@@ -429,11 +431,22 @@ int VeyraWindow::SleepOtherTabs(int id) {
   for (const tabs::TabEntry& e : strip_.tabs()) {
     if (e.id == id || e.pinned) continue;
     const Tab* t = FindTabById(e.id);
-    if (!t || !t->browser || t->lazy || tabs::SiteListMatches(t->url, sites)) continue;
+    if (!t || !t->browser || t->lazy || t->keep_awake || tabs::SiteListMatches(t->url, sites)) continue;
     ids.push_back(e.id);
   }
   for (int other : ids) SleepTab(other, /*manual_single=*/false);
   return static_cast<int>(ids.size());
+}
+
+bool VeyraWindow::SetTabKeepAwake(int id, bool keep) {
+  Tab* tab = FindTabById(id);
+  if (!tab || tab->closing || !strip_.Contains(id)) return false;
+  if (tab->keep_awake == keep) return true;
+  tab->keep_awake = keep;
+  // No URL (REL-007).
+  LOG(INFO) << "Tab " << id << " keep awake " << (keep ? "on" : "off");
+  NotifyStripChanged();  // The sidebar (menu, mark), the memory feature and the session.
+  return true;
 }
 
 }  // namespace veyra

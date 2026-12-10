@@ -35,6 +35,7 @@ test('a pinned tab has its own menu without list, group and bulk-close entries',
     '—',
     'Move to new window',
     'Sleep tab',
+    'Never sleep this tab',
     'Make ghost tab',
     '—',
     'Add to favorites',
@@ -63,6 +64,7 @@ test('a regular tab: full menu, group entries only when they apply', () => {
     '—',
     'Sleep tab',
     'Sleep other tabs',
+    'Never sleep this tab',
     'Make ghost tab',
     '—',
     'Add to favorites',
@@ -107,6 +109,21 @@ test('entries that would do nothing are disabled', () => {
   assert.equal(entry(m3, 'moveToNewWindow').disabled, true);
   assert.equal(entry(m3, 'sleep').disabled, true);
   assert.equal(entry(tabMenu(tab(2, { sleeping: true }), two, 0, null), 'sleep').disabled, true);
+});
+
+test('"Never sleep this tab" is a toggle; "Sleep other tabs" counts only tabs that may sleep (MEM-009)', () => {
+  const t = tab(1);
+  const awake = tab(2, { keepAwake: true });
+  let menu = tabMenu(t, [t, awake], 0, null);
+  assert.equal(entry(menu, 'keepAwake').checked, false);
+  assert.equal(entry(menu, 'sleepOthers').disabled, true); // The only other tab never sleeps.
+  menu = tabMenu(awake, [t, awake], 0, null);
+  assert.equal(entry(menu, 'keepAwake').checked, true);
+  assert.equal(entry(menu, 'keepAwake').label, 'Never sleep this tab');
+  assert.equal(entry(menu, 'sleep').disabled, false); // An explicit "Sleep tab" still works.
+  // Pinned tabs have it too.
+  const pin = tab(3, { pinned: true, keepAwake: true });
+  assert.equal(entry(tabMenu(pin, [pin, t], 0, null), 'keepAwake').checked, true);
 });
 
 test('labels follow the tab state', () => {

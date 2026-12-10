@@ -266,6 +266,7 @@ class MemoryFeature : public Feature {
       c.pinned = info.pinned;
       c.sleeping = info.sleeping;
       c.capturing = info.capturing;
+      c.keep_awake = info.keep_awake;  // MEM-009.
       c.url = info.url;
       auto since = inactive_since_.find(info.tab_id);
       c.inactive_since_ms = since == inactive_since_.end() ? now : since->second;

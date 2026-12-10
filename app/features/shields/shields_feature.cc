@@ -1575,7 +1575,7 @@ void ShieldsFeature::TestStep(int attempt) {
       LOG(WARNING) << "SHIELDSTEST engine not ready";
       LOG(WARNING) << "SHIELDSTEST RESULT FAIL";
       test_done_ = true;
-      for (const TabInfo& t : host_->AllTabs()) host_->CloseTab(t.tab_id);
+      host_->CloseAllWindows();
       return;
     }
     PostDelayedToUi(
@@ -1600,7 +1600,7 @@ void ShieldsFeature::TestStep(int attempt) {
         LOG(WARNING) << "SHIELDSTEST timeout";
         LOG(WARNING) << "SHIELDSTEST RESULT FAIL";
         test_done_ = true;
-        for (const TabInfo& t : host_->AllTabs()) host_->CloseTab(t.tab_id);
+        host_->CloseAllWindows();
       },
       60000);
 }
@@ -1628,7 +1628,7 @@ void ShieldsFeature::FinishTest(const TabInfo& info) {
   PostDelayedToUi(
       [alive = alive_, this] {
         if (!*alive || !host_) return;
-        for (const TabInfo& t : host_->AllTabs()) host_->CloseTab(t.tab_id);
+        host_->CloseAllWindows();
       },
       500);
 }

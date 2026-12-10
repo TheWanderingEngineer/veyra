@@ -1341,7 +1341,7 @@ void PasswordsFeature::TestFinish() {
   std::shared_ptr<Shared> shared = shared_;
   Later([shared] {
     if (!shared->alive || !shared->feature->host_) return;
-    for (const TabInfo& t : shared->feature->host_->AllTabs()) shared->feature->host_->CloseTab(t.tab_id);
+    shared->feature->host_->CloseAllWindows();
   }, 500);
 }
 

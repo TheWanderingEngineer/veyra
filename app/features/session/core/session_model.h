@@ -109,6 +109,7 @@ class SessionModel {
     int ghost_minutes = 0;
     int64_t ghost_last_used_ms = 0;
     bool muted = false;  // TAB-005.
+    bool keep_awake = false;  // MEM-009.
 
     bool operator==(const Tab&) const = default;
   };

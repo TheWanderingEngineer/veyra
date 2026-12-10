@@ -188,6 +188,7 @@ std::string_view SleepOutcomeName(SleepOutcome outcome) {
     case SleepOutcome::kDevTools: return "devtools";
     case SleepOutcome::kProbeFailed: return "probe-failed";
     case SleepOutcome::kBusyPage: return "busy-page";
+    case SleepOutcome::kKeptAwake: return "kept-awake";
   }
   return "unknown";
 }
@@ -274,6 +275,7 @@ std::optional<SleepOutcome> AutomaticExemption(const SleepCandidate& tab,
   if (tab.sleeping) return SleepOutcome::kNotLoaded;
   if (tab.active) return SleepOutcome::kActive;
   if (!IsSleepableUrl(tab.url)) return SleepOutcome::kUnsupportedPage;
+  if (tab.keep_awake) return SleepOutcome::kKeptAwake;
   if (tab.pinned && !policy.sleep_pinned) return SleepOutcome::kPinned;
   if (SiteListMatches(tab.url, policy.never_sleep_sites)) return SleepOutcome::kNeverSleepSite;
   if (tab.capturing) return SleepOutcome::kCapturing;

@@ -27,6 +27,17 @@
   const weightOptions = GROUP_TITLE_WEIGHTS.map((v) => [v, WEIGHT_LABELS[v]] as const);
   const gtSize = $derived(prefs.get('appearance.groupTitleSize'));
   const gtWeight = $derived(prefs.get('appearance.groupTitleWeight'));
+
+  // VT-006: the auto-hiding sidebar and how eager it is.
+  const autoHide = $derived(prefs.get('appearance.autoHideSidebar'));
+  const ahReveal = $derived(prefs.get('appearance.autoHideReveal'));
+  const ahEdge = $derived(prefs.get('appearance.autoHideEdge'));
+  const ahLinger = $derived(prefs.get('appearance.autoHideLinger'));
+  const REVEAL = [['instant', 'Instant'], ['quick', 'Quick'], ['normal', 'Normal'], ['relaxed', 'Relaxed']] as const;
+  const EDGES = [['2', 'Thin'], ['4', 'Normal'], ['8', 'Wide']] as const;
+  const LINGER = [['150', 'Soon'], ['300', 'Short'], ['600', 'Medium'], ['1000', 'Long']] as const;
+  const edgeName = 'left';
+  const hideKeys = /mac/i.test(navigator.platform) ? '⌃⌘S' : 'Ctrl+Shift+H';
 </script>
 
 {#if show('theme') || show('finish')}
@@ -74,6 +85,48 @@
       </div>
       <Switch id="bm-bar" checked={bookmarksBar.value === true} disabled={!bookmarksBar.editable} onchange={(e) => prefs.set('bookmarks.showBar', e.currentTarget.checked)} />
     </div>
+  </div>
+{/if}
+
+{#if autoHide && (show('auto-hide-sidebar') || show('auto-hide-reveal') || show('auto-hide-edge') || show('auto-hide-linger'))}
+  {@const on = autoHide.value === true}
+  <h3>Sidebar</h3>
+  <div class="card">
+    <!-- VT-006: the sidebar hides; the page gets the whole window and the sidebar slides in over it at the edge. -->
+    <div class="row" id="auto-hide-sidebar">
+      <div class="text">
+        <label class="label" for="auto-hide">Hide the sidebar automatically</label>
+        <span class="hint">Pages use the whole window. Move the pointer to the {edgeName} edge and the sidebar slides in over the page; {hideKeys} shows or hides it.</span>
+      </div>
+      <Switch id="auto-hide" checked={on} disabled={!autoHide.editable} onchange={(e) => prefs.set('appearance.autoHideSidebar', e.currentTarget.checked)} />
+    </div>
+    {#if on && ahReveal && show('auto-hide-reveal')}
+      <div class="row" id="auto-hide-reveal">
+        <div class="text">
+          <span class="label" id="ahr-label">Show after</span>
+          <span class="hint">How long the pointer rests at the edge before the sidebar comes out.</span>
+        </div>
+        <Segmented name="auto-hide-reveal" options={REVEAL} value={String(ahReveal.value)} disabled={!ahReveal.editable} labelledby="ahr-label" onchange={(v) => prefs.set('appearance.autoHideReveal', v)} />
+      </div>
+    {/if}
+    {#if on && ahEdge && show('auto-hide-edge')}
+      <div class="row" id="auto-hide-edge">
+        <div class="text">
+          <span class="label" id="ahe-label">Edge size</span>
+          <span class="hint">How close to the edge the pointer has to be.</span>
+        </div>
+        <Segmented name="auto-hide-edge" options={EDGES} value={String(ahEdge.value)} disabled={!ahEdge.editable} labelledby="ahe-label" onchange={(v) => prefs.set('appearance.autoHideEdge', Number(v))} />
+      </div>
+    {/if}
+    {#if on && ahLinger && show('auto-hide-linger')}
+      <div class="row" id="auto-hide-linger">
+        <div class="text">
+          <span class="label" id="ahl-label">Hide after</span>
+          <span class="hint">How long the sidebar stays once the pointer leaves it. It stays while a menu, a rename or the address field is open.</span>
+        </div>
+        <Segmented name="auto-hide-linger" options={LINGER} value={String(ahLinger.value)} disabled={!ahLinger.editable} labelledby="ahl-label" onchange={(v) => prefs.set('appearance.autoHideLinger', v)} />
+      </div>
+    {/if}
   </div>
 {/if}
 

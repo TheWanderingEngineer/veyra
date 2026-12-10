@@ -33,6 +33,7 @@ export type TabAction =
   | 'moveToNewWindow'
   | 'sleep'
   | 'sleepOthers'
+  | 'keepAwake'
   | 'favorite'
   | 'copyLink'
   | 'sendToDevice'
@@ -49,6 +50,8 @@ export interface TabMenuEntry {
   action: TabAction;
   label: string;
   disabled?: boolean;
+  /** A toggle (menuitemcheckbox): on when true, off when false; absent for plain entries. */
+  checked?: boolean;
 }
 
 /** What the menu needs of a tab. */
@@ -63,6 +66,8 @@ export interface MenuTab {
   renamed?: boolean;
   /** TAB-017: a ghost tab (when it closes; 0 / absent: not one). */
   ghost?: number;
+  /** MEM-009: "Never sleep this tab" is on. */
+  keepAwake?: boolean;
 }
 
 /** The page's favorites state from bookmarks.lookup; null while unknown. */
@@ -135,6 +140,8 @@ export function tabMenu(
     move: { action: 'moveToNewWindow', label: 'Move to new window', disabled: single },
     // MEM-004: frees the tab's memory; it reloads when selected again.
     sleep: { action: 'sleep', label: 'Sleep tab', disabled: t.sleeping || single },
+    // MEM-009: a toggle; automatic sleeping and "Sleep other tabs" leave the tab awake ("Sleep tab" still works).
+    keepAwake: { action: 'keepAwake', label: 'Never sleep this tab', checked: !!t.keepAwake },
     copy: { action: 'copyLink', label: 'Copy link', disabled: !t.url },
     send: { action: 'sendToDevice', label: 'Send to device…', disabled: !!t.ghost || !/^https?:\/\//i.test(t.url) },
     close: { action: 'close', label: 'Close' },
@@ -160,6 +167,7 @@ export function tabMenu(
       null,
       common.move,
       common.sleep,
+      common.keepAwake,
       ...ghost,
       null,
       fav,
@@ -187,8 +195,9 @@ export function tabMenu(
     common.move,
     null,
     common.sleep,
-    // tabs.sleepOthers skips pinned tabs.
-    { action: 'sleepOthers', label: 'Sleep other tabs', disabled: !others.some((x) => !x.sleeping) },
+    // tabs.sleepOthers skips pinned tabs and tabs that never sleep (MEM-009).
+    { action: 'sleepOthers', label: 'Sleep other tabs', disabled: !others.some((x) => !x.sleeping && !x.keepAwake) },
+    common.keepAwake,
     ...ghost,
     null,
     fav,

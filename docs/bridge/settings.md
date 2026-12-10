@@ -36,11 +36,16 @@ Types:
 | `appearance.groupTitleSize` | string | `small` (12 px), `default` (13 px), `large` (14 px), `larger` (15 px) | `default` (GRP-001: tab group names in the sidebar) | settings |
 | `appearance.groupTitleWeight` | string | `regular`, `semibold`, `bold` | `semibold` (GRP-001) | settings |
 | `appearance.stickyNewTab` | boolean | | `true` (VT-001: the sidebar's "New tab" row stays at the top while the tab list scrolls) | settings |
+| `appearance.autoHideSidebar` | boolean | | `false` (VT-006: the sidebar hides and slides in over the page at the window's left edge; Ctrl+Shift+H / Ctrl+Cmd+S) | settings |
+| `appearance.autoHideReveal` | string | `instant`, `quick`, `normal`, `relaxed` | `quick` (VT-006: how long the pointer rests at the edge first: 0, 120, 300, 600 ms) | settings |
+| `appearance.autoHideEdge` | integer | 1..16 | `4` (VT-006: the edge's width in DIP; the settings page offers 2, 4, 8) | settings |
+| `appearance.autoHideLinger` | string | `150`, `300`, `600`, `1000` | `300` (VT-006: ms the panel stays after the pointer left it) | settings |
 | `appearance.theme` | string | `system`, `light`, `dark` | `system` (THM-001) | settings |
 | `bookmarks.showBar` | boolean | | `false` (TB-004: the bookmarks bar above the page; also Ctrl/Cmd+Shift+B) | bookmarks |
 | `tabs.linkClick` | string | `new-tab`, `same-tab`, `other-sites` | `new-tab` (TAB-015: what a plain click on a link does, see Behavior) | settings |
 | `tabs.ghostDuration` | string | `30m`, `1h`, `6h`, `12h`, `1d`, `3d`, `1w`, `1mo` | `1d` (TAB-017: how long a ghost tab may stay unused before it closes; a tab's own choice, `tabs.setGhost {minutes}`, wins) | settings |
 | `tabs.shortTitles` | boolean | | `true` (TAB-018: shorter tab titles in the sidebar; the full one in the tooltip and hover card) | settings |
+| `tabs.afterClose` | string | `recent`, `next` | `recent` (TAB-019: closing the active tab shows the tab used before it, or the one next to it) | settings |
 | `downloads.directory` | string | `""` (OS default) or an absolute folder path ≤ 1024 bytes: `C:\…`, `\\server\share\…` or `/…`; no control characters, no `..` component; trailing separators removed | `""` | downloads |
 | `downloads.askWhere` | boolean | | (downloads) | downloads |
 

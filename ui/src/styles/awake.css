@@ -1,0 +1,25 @@
+/* Tabs that never sleep (MEM-009, "Never sleep this tab" in the tab menu), lazy: PanelChrome loads it once a tab of
+   the window has it. The mark is quiet, like the ghost tab's ring: a small "awake" dot on the icon's lower right
+   corner (rows and pinned tiles alike), cut out of the icon by a ring of the sidebar's own color so it stays legible on
+   any favicon. Forced colors: the dot takes the system highlight. */
+.tabs .tab[data-awake] > .favicon {
+  position: relative;
+}
+.tabs .tab[data-awake] > .favicon::after {
+  content: '';
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1.5px var(--bg);
+  pointer-events: none;
+}
+@media (forced-colors: active) {
+  .tabs .tab[data-awake] > .favicon::after {
+    background: Highlight;
+    box-shadow: none;
+  }
+}

@@ -32,6 +32,7 @@ struct TabState {
   int ghost_minutes = 0;
   int64_t ghost_last_used_ms = 0;
   bool muted = false;  // TAB-005 (veyra::TabInfo::muted).
+  bool keep_awake = false;  // MEM-009 (veyra::TabInfo::keep_awake).
 };
 
 // A tab group as the window code reports it (mirror of veyra::TabGroupInfo).
@@ -78,6 +79,9 @@ struct SavedTab {
   int64_t ghost_last_used_ms = 0;
   // TAB-005 (schema v8): the user muted the tab; it comes back muted.
   bool muted = false;
+  // MEM-009 (schema v11): "Never sleep this tab". Saved in the snapshot only
+  // (recently closed tabs are stored without it).
+  bool keep_awake = false;
 
   // What lists show for the tab (recently closed): its name, else |title|.
   const std::string& display_title() const { return custom_title.empty() ? title : custom_title; }

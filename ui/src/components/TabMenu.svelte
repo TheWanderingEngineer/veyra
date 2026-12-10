@@ -58,6 +58,8 @@
     danger?: boolean;
     /** A chevron: "more" opens a list, "back" returns from one. */
     icon?: 'more' | 'back';
+    /** A toggle: shows a check while on (menuitemcheckbox). */
+    checked?: boolean;
   }
 
   let menu: HTMLDivElement | undefined = $state();
@@ -213,6 +215,7 @@
       moveToNewWindow: () => send('tabs.moveToNewWindow', { ids: [id] }),
       sleep: () => send('tabs.sleep', { id }),
       sleepOthers: () => send('tabs.sleepOthers', { id }),
+      keepAwake: () => send('tabs.keepAwake', { id, on: !t.keepAwake }),
       favorite: () => toggleFavorite(t),
       copyLink: () => copyLink(t.url),
       sendToDevice: () => (view = 'devices'),
@@ -414,7 +417,7 @@
     paintGroupColors(menu);
   });
 
-  const items = () => [...(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])') ?? [])];
+  const items = () => [...(menu?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not([aria-disabled="true"])') ?? [])];
   /** Where a view's focus starts: its first item ("Cancel", the last one, when asking before a delete). */
   const first = () => (view === 'confirm' || view === 'stopask' ? items().at(-1) : items()[0]);
 
@@ -602,15 +605,22 @@
     {#if entry}
       <button
         type="button"
-        role="menuitem"
+        role={entry.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
         tabindex="-1"
         aria-disabled={entry.disabled ? 'true' : undefined}
+        aria-checked={entry.checked === undefined ? undefined : entry.checked}
         class:disabled={entry.disabled}
         class:danger={entry.danger}
         onclick={() => choose(entry)}
         >{#if entry.icon === 'back'}<svg class="icon chev" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>{/if}<span
           >{entry.label}</span
-        >{#if entry.icon === 'more'}<svg class="icon chev" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>{/if}</button
+        >{#if entry.icon === 'more'}<svg class="icon chev" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>{/if}{#if entry.checked}<svg
+            class="icon check"
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg
+          >{/if}</button
       >
     {:else}
       <hr />
@@ -641,7 +651,7 @@
     outline: none;
   }
   /* A long label wraps (narrow sidebar) instead of running into the next item. */
-  button[role='menuitem'] {
+  button[role^='menuitem'] {
     display: flex;
     align-items: center;
     gap: var(--space-2);
@@ -656,20 +666,20 @@
       background-color var(--motion-micro) var(--ease-standard),
       scale var(--motion-standard) var(--ease-spring);
   }
-  button[role='menuitem'] > span {
+  button[role^='menuitem'] > span {
     flex: 1;
     min-width: 0;
   }
-  button[role='menuitem']:hover,
-  button[role='menuitem']:focus-visible {
+  button[role^='menuitem']:hover,
+  button[role^='menuitem']:focus-visible {
     background: var(--surface-hover);
     transition-duration: var(--motion-instant), var(--motion-standard);
   }
-  button[role='menuitem']:active:not(.disabled) {
+  button[role^='menuitem']:active:not(.disabled) {
     background: var(--surface-pressed);
     scale: 0.985;
   }
-  button[role='menuitem']:focus-visible {
+  button[role^='menuitem']:focus-visible {
     outline: none;
     box-shadow: inset 0 0 0 var(--focus-w) var(--focus-ring);
   }
@@ -692,6 +702,13 @@
   }
   button:is(:hover, :focus-visible) .chev {
     color: var(--text-secondary);
+  }
+  /* A toggle that is on (MEM-009 "Never sleep this tab"): a check at the end, in the accent color. */
+  .check {
+    flex: none;
+    margin: 0 -2px;
+    color: var(--accent);
+    stroke-width: 2.25;
   }
   hr {
     height: 1px;
@@ -737,8 +754,8 @@
     overflow-wrap: anywhere;
   }
   @media (forced-colors: active) {
-    button[role='menuitem']:hover,
-    button[role='menuitem']:focus-visible {
+    button[role^='menuitem']:hover,
+    button[role^='menuitem']:focus-visible {
       outline: 2px solid Highlight;
     }
     input:focus-visible {

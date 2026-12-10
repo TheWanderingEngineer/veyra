@@ -494,7 +494,7 @@ void PrivacyFeature::AutoplayTestFinish() {
   Later(
       [alive, this] {
         if (!*alive || !host_) return;
-        for (const TabInfo& t : host_->AllTabs()) host_->CloseTab(t.tab_id);
+        host_->CloseAllWindows();
       },
       500);
 }

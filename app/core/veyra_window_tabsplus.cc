@@ -286,7 +286,7 @@ void VeyraWindow::CaptureThumbnail(int tab_id, int64_t min_age_ms) {
   state.enabled = ThumbnailsEnabled();
   // What the window shows is the page alone: not minimized, no panel over
   // it (peek), no page in full screen.
-  state.visible = window_->IsVisible() && !window_->IsMinimized() && TabOverlayPx() == 0 &&
+  state.visible = window_->IsVisible() && !window_->IsMinimized() && (TabOverlayPx() == 0 || (AutoHideActive() && !autohide_shown_ && !autohide_anim_start_)) &&
                   !page_fullscreen_tab_;
   state.loading = tab->loading;
   state.last_ms = tab->thumb_ms;

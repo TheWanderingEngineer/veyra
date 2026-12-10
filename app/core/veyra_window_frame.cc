@@ -320,6 +320,8 @@ bool VeyraWindow::GetTitlebarHeight(CefRefPtr<CefWindow> window,
 }
 
 int VeyraWindow::SidebarLayoutWidth() const {
+  // VT-006: an edge that slides the panel in (veyra_window_autohide.cc).
+  if (AutoHideActive()) return AutoHideWidth();
   // WIN-007: focus mode leaves a thin edge that peeks the panel on hover.
   if (focus_mode_ && !sidebar_peek_) return window::kFocusEdgeWidth;
   if (sidebar_collapsed_ && !sidebar_peek_) return window::kRailWidth;
@@ -327,6 +329,10 @@ int VeyraWindow::SidebarLayoutWidth() const {
 }
 
 int VeyraWindow::TabOverlayPx() const {
+  // VT-006: the page keeps the whole window; the panel (and its edge) covers its left part. Unlike a rail menu's
+  // peek, the page view never changes size here (only its place in the moved container), which macOS renders
+  // whole too (innerWidth and the page's frame stay full width: tests/tabs/tabs3_cdp.mjs).
+  if (AutoHideActive() && window_) return static_cast<int>(std::lround(AutoHideWidth() * DeviceScale()));
   if (!(sidebar_collapsed_ || focus_mode_) || !sidebar_peek_ || !peek_over_page_ || !window_ ||
       !ui_view_ || !ui_view_->IsVisible()) {
     return 0;
@@ -646,8 +652,12 @@ void VeyraWindow::SetExpandOnHover(bool enabled) {
 
 void VeyraWindow::PushLayout() {
   CefRefPtr<CefDictionaryValue> data = CefDictionaryValue::Create();
-  data->SetBool("collapsed", sidebar_collapsed_);
+  // VT-006: the auto-hiding panel always comes in whole (never the icon rail).
+  const bool auto_hide = AutoHideActive();
+  data->SetBool("collapsed", sidebar_collapsed_ && !auto_hide);
   data->SetBool("peek", sidebar_peek_);
+  if (auto_hide) data->SetBool("autoHide", true);
+  if (auto_hide) data->SetBool("autoHideShown", autohide_shown_);
   data->SetBool("expandOnHover", expand_on_hover_);
   data->SetBool("zen", focus_mode_);  // WIN-007 (veyra_window_tabsplus.cc).
   data->SetInt("width", sidebar_width_);
@@ -665,6 +675,7 @@ bool VeyraWindow::HandleFrameCommand(const std::string& cmd,
     *out = args->GetBool(key);
     return true;
   };
+  if (HandleAutoHideCommand(cmd, args, callback)) return true;
   if (cmd == "sidebar.setWidth") {
     // Integers only (JSON numbers without a fraction arrive as INT).
     if (args->GetType("width") != VTYPE_INT ||

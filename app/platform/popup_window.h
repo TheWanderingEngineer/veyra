@@ -46,6 +46,10 @@ bool SystemPrefersReducedMotion();
 bool CursorScreenPointPx(CefPoint* out);
 // The primary mouse button is down right now.
 bool PrimaryMouseButtonDown();
+// Windows: 1 ms timer resolution while |on| (a short native animation,
+// VT-006), so 16 ms delayed tasks run at 60 fps instead of on 15.6 ms ticks;
+// off again right after. macOS: nothing to do.
+void SetPreciseTimers(bool on);
 
 // Whether |window| is the active (foreground-input) window of this process.
 bool IsActiveWindow(CefWindowHandle window);

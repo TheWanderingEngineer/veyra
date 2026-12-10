@@ -84,6 +84,9 @@ struct TabInfo {
   // unmuted media, kept for 2 s after it stops) and whether the user muted it.
   bool audible = false;
   bool muted = false;
+  // MEM-009: the user chose "Never sleep this tab": automatic sleeping,
+  // memory pressure and "Sleep other tabs" leave it awake (session: kept).
+  bool keep_awake = false;
   // Mirrored tab groups (app/features/sharedgroups): the tab's ID in the
   // account's mirrored group, or empty.
   std::string mirror_id;
@@ -127,6 +130,7 @@ struct RestoredTab {
   int ghost_minutes = 0;
   int64_t ghost_last_used_ms = 0;
   bool muted = false;  // TAB-005: restored muted.
+  bool keep_awake = false;  // MEM-009: restored "Never sleep this tab".
 };
 
 // Where a window is on screen (WIN-004): its normal (restored) bounds in
@@ -403,6 +407,9 @@ class FeatureHost {
   // Closes a tab like CloseTab, but a window's last tab first gets a new tab
   // page next to it, so the window stays open.
   virtual void CloseTabKeepWindow(int tab_id) { CloseTab(tab_id); }
+  // Closes every window, so the app quits (self-tests finishing: since the
+  // last tab keeps its window, TAB-001, closing every tab no longer quits).
+  virtual void CloseAllWindows() {}
 
   // ---- Pinned tabs in sync (SYNC-050, app/features/pinsync). Normal
   // windows only; none of these activates a tab or takes the focus.

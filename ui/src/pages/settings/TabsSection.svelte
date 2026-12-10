@@ -23,6 +23,13 @@
   const listRows = $derived((stickyNewTab && show('sticky-new-tab')) || (shortTitles && show('short-titles')));
   const cardRows = $derived((hoverCards && show('hover-cards')) || (hoverThumbs && show('hover-thumbnails')) || (dupNotice && show('duplicate-notice')));
 
+  // TAB-019: which tab takes over when the active one closes.
+  const afterClose = $derived(prefs.get('tabs.afterClose'));
+  const CLOSE_MODES: [string, string, string][] = [
+    ['recent', 'The tab you used last', 'Like going back: Veyra returns to the tab you were on before.'],
+    ['next', 'The tab next to it', 'The tab below the closed one (or above, at the end of the list).'],
+  ];
+
   // TAB-015: what a plain click on a link does (Ctrl/Cmd, Shift and middle clicks keep their meaning).
   const linkClick = $derived(prefs.get('tabs.linkClick'));
   const LINK_MODES: [string, string, string][] = [
@@ -137,6 +144,27 @@
   </div>
 {/if}
 
+{#if afterClose && show('after-close')}
+  {@const ac = afterClose}
+  <h3>Closing tabs</h3>
+  <div class="card">
+    <div class="row column" id="after-close">
+      <fieldset disabled={!ac.editable}>
+        <legend>After closing a tab, go to</legend>
+        {#each CLOSE_MODES as [mode, label, hint] (mode)}
+          <label class="choice">
+            <Radio name="after-close" value={mode} checked={ac.value === mode} onchange={() => prefs.set('tabs.afterClose', mode)} />
+            <span class="text">
+              <span class="label">{label}</span>
+              <span class="hint">{hint}</span>
+            </span>
+          </label>
+        {/each}
+      </fieldset>
+      <p class="hint">Closing the last tab opens a new tab page; the window stays open.</p>
+    </div>
+  </div>
+{/if}
 {#if linkClick && show('link-click')}
   {@const lc = linkClick}
   <h3>Links</h3>

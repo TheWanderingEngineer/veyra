@@ -43,6 +43,8 @@
 #include "app/core/profile_hub.h"
 #include "app/core/ui_scheme.h"
 #include "app/core/veyra_window.h"
+#include "app/features/settings/core/settings_schema.h"
+#include "app/services/prefs/prefs.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_image.h"
@@ -175,6 +177,7 @@ int VeyraWindow::InsertNewTab(const std::string& url,
   tab->custom_title = tabs::SanitizeTabName(options.custom_title);
   tab->mirror_id = options.mirror_id;
   tab->muted = options.muted;  // Applied once the browser exists.
+  tab->keep_awake = options.keep_awake;  // MEM-009.
   if (StartsWith(options.favicon, "data:image/png;base64,") &&
       options.favicon.size() <= 8 * 1024) {
     tab->favicon = options.favicon;
@@ -269,6 +272,7 @@ void VeyraWindow::OpenInitialTabs() {
     if (!is_private_) options.mirror_id = t.mirror_id;
     options.ghost = t.ghost;  // TAB-017: idle since it was last used.
     options.muted = t.muted;  // TAB-005.
+    options.keep_awake = t.keep_awake;  // MEM-009.
     options.ghost_minutes = t.ghost_minutes;
     options.ghost_idle_ms = t.ghost ? tabs::RestoredIdleMs(t.ghost_last_used_ms, GhostWallMs()) : 0;
     const bool internal = t.url.empty() || IsUiUrl(t.url);
@@ -375,44 +379,75 @@ int VeyraWindow::NeighbourOf(int id, const std::set<int>& leaving) const {
   return 0;
 }
 
-void VeyraWindow::CloseWindowForLastTab(const std::vector<int>& closing_ids) {
-  if (!window_ || closing_) return;
-  // TAB-001, like Chrome: the tabs close with the window (window_closing),
-  // so the session keeps them: the profile's last window stays in the saved
-  // session (restored at the next start), any other window goes to recently
-  // closed. Pinned tabs left alone in the window do not keep it open; they
-  // outlive it in the session (PIN-002: reopened at the next start in every
-  // startup mode, also when this window goes to recently closed). The app
-  // quits after its last window (macOS: unless "Keep Veyra running").
-  if (!is_private_ && strip_.LeavesOnlyPinned(closing_ids)) {
-    NotifyFeatures([&](Feature& f) { f.OnWindowClosingKeepsPinnedTabs(window_id_); });
+bool VeyraWindow::KeepWindowOpenFor(const std::vector<int>& closing_ids) {
+  if (!window_ || closing_) return false;
+  const std::set<int> leaving(closing_ids.begin(), closing_ids.end());
+  for (const auto& t : tabs_) {
+    if (!t->closing && !leaving.count(t->id)) return false;  // Another tab stays (pinned ones too).
   }
-  window_->Close();
+  // TAB-001 (0.3.2, the owner: "closing all tabs does NOT close the
+  // browser"): the last tab never takes the window with it, on every path
+  // (Ctrl/Cmd+W, the row's X, middle click, the tab menu, "Close other
+  // tabs", "Delete group", tabs.close, a page closing itself). A new tab
+  // page takes its place and is shown; closing the window itself (its close
+  // button, Alt+F4, Ctrl/Cmd+Shift+W) still closes it.
+  NewTabOptions options;
+  options.activate = true;
+  return InsertNewTab(kNewTabPageUrl, options) != 0;
+}
+
+int VeyraWindow::CloseSuccessor(int id, const std::set<int>& leaving) const {
+  prefs::Prefs& prefs = profile_->prefs();
+  const bool recent = !prefs.IsRegistered(settings::kAfterCloseKey) ||
+                      prefs.GetString(settings::kAfterCloseKey) != "next";
+  if (recent) {
+    // TAB-019: the tab used before this one; one in a collapsed group only
+    // if no visible one was used.
+    for (bool visible_only : {true, false}) {
+      for (auto it = recent_tabs_.rbegin(); it != recent_tabs_.rend(); ++it) {
+        const int other = *it;
+        if (other == id || leaving.count(other) || !strip_.Contains(other)) continue;
+        const auto t = std::find_if(tabs_.begin(), tabs_.end(),
+                                    [other](const auto& tab) { return tab->id == other; });
+        if (t == tabs_.end() || (*t)->closing) continue;
+        if (visible_only && strip_.IsHidden(other)) continue;
+        return other;
+      }
+    }
+  }
+  return NeighbourOf(id, leaving);
+}
+
+void VeyraWindow::NoteTabShown(int id) {
+  std::erase(recent_tabs_, id);
+  recent_tabs_.push_back(id);
+  // Bounded (a window rarely has more): the oldest entries go first.
+  constexpr size_t kMaxRecent = 512;
+  if (recent_tabs_.size() > kMaxRecent) recent_tabs_.erase(recent_tabs_.begin());
 }
 
 void VeyraWindow::CloseTab(int id) {
   Tab* tab = FindTabById(id);
   if (!tab || tab->closing) return;
-  int open_tabs = 0;
-  for (const auto& t : tabs_) open_tabs += t->closing ? 0 : 1;
-  if (open_tabs <= 1 || strip_.ClosingClosesWindow({id})) {
-    // Closing the last tab, or the last unpinned tab while only pinned tabs
-    // remain, closes the window (TAB-001), on every path: Ctrl/Cmd+W, the
-    // row's X, middle click, the tab menu, tabs.close.
-    CloseWindowForLastTab({id});
-    return;
+  if (IsNewTabPageUrl(tab->url) && !tab->can_go_back && !tab->ghost && !tab->pinned &&
+      std::none_of(tabs_.begin(), tabs_.end(),
+                   [&](const auto& t) { return t->id != id && !t->closing; })) {
+    return;  // The only tab is a fresh new tab page: it would be replaced by one.
   }
+  KeepWindowOpenFor({id});  // The last tab: a new tab page first (TAB-001).
+  tab = FindTabById(id);    // (InsertNewTab may have moved tabs_ around.)
+  if (!tab || tab->closing) return;
   {
     const TabInfo info = MakeTabInfo(*tab);
     NotifyFeatures([&](Feature& f) { f.OnTabClosing(info); });
   }
   if (id == active_tab_id_) {
     // A tab a link click opened goes back to its opener (TAB-015, unless the
-    // user switched tabs since); else the next visible tab, else the previous
-    // one (not closing).
+    // user switched tabs since); else the tab used before it (TAB-019), else
+    // the next visible tab, else the previous one (not closing).
     if (const int opener_id = LinkCloseSuccessor(id)) {
       ActivateTab(opener_id);
-    } else if (const int next_id = NeighbourOf(id, {})) {
+    } else if (const int next_id = CloseSuccessor(id, {})) {
       ActivateTab(next_id);
     }
   }
@@ -459,15 +494,10 @@ void VeyraWindow::CloseTabBrowser(int id, int waited_ms) {
 
 void VeyraWindow::CloseTabs(const std::vector<int>& ids) {
   if (ids.empty()) return;
-  if (strip_.ClosingClosesWindow(ids) && window_ && !closing_) {
-    // Every tab, or every unpinned tab, goes (e.g. "Delete group" on a
-    // window that is one group, "Close other tabs" on a pinned tab): the
-    // window closes as a whole, like closing its last tab, so it stays in
-    // the session (or in recently closed) with all of its tabs instead of
-    // leaving them one by one as closed tabs.
-    CloseWindowForLastTab(ids);
-    return;
-  }
+  // Every tab goes (e.g. "Delete group" on a window that is one group): a
+  // new tab page stays and is shown (TAB-001); pinned tabs that stay keep
+  // the window as it is.
+  KeepWindowOpenFor(ids);
   const std::set<int> leaving(ids.begin(), ids.end());
   if (leaving.count(active_tab_id_)) {
     // Before the hand-over (CloseTab tells the others).
@@ -475,7 +505,7 @@ void VeyraWindow::CloseTabs(const std::vector<int>& ids) {
       const TabInfo info = MakeTabInfo(*tab);
       NotifyFeatures([&](Feature& f) { f.OnTabClosing(info); });
     }
-    if (const int next = NeighbourOf(active_tab_id_, leaving)) ActivateTab(next);
+    if (const int next = CloseSuccessor(active_tab_id_, leaving)) ActivateTab(next);
   }
   for (int id : ids) CloseTab(id);
 }
@@ -715,11 +745,7 @@ bool VeyraWindow::UngroupTabs(int group_id) {
 bool VeyraWindow::CloseGroup(int group_id) {
   const std::vector<int> ids = strip_.GroupTabs(group_id);
   if (ids.empty()) return false;
-  if (static_cast<int>(ids.size()) >= strip_.count()) {
-    if (window_) window_->Close();  // Every tab: the window closes.
-    return true;
-  }
-  CloseTabs(ids);
+  CloseTabs(ids);  // Every tab of the window: a new tab page stays (TAB-001).
   return true;
 }
 
@@ -767,6 +793,7 @@ void VeyraWindow::RestoreTabHere(const RestoredTab& restored,
   options.custom_title = restored.custom_title;
   options.favicon = restored.favicon;
   options.muted = restored.muted;
+  options.keep_awake = restored.keep_awake;  // MEM-009.
   if (group_id) options.index = strip_.GroupRange(group_id)->second + 1;
   const int id = InsertNewTab(url, options);
   if (id && group && !restored.pinned && !group_id) {
@@ -824,7 +851,7 @@ bool VeyraWindow::MoveTabsToNewWindow(const std::vector<int>& ids) {
       wanted.count(active_tab_id_) ? active_tab_id_ : order.front();
   if (wanted.count(active_tab_id_)) {
     std::set<int> leaving(order.begin(), order.end());
-    if (const int next = NeighbourOf(active_tab_id_, leaving)) ActivateTab(next);
+    if (const int next = CloseSuccessor(active_tab_id_, leaving)) ActivateTab(next);
   }
 
   if (!platform::CanReparentTabWindows()) {
@@ -849,6 +876,7 @@ bool VeyraWindow::MoveTabsToNewWindow(const std::vector<int>& ids) {
       t.mirror_id = tab->mirror_id;
       t.ghost = tab->ghost;  // TAB-017: stays a ghost (idle time starts again).
       t.ghost_minutes = tab->ghost_minutes;
+      t.keep_awake = tab->keep_awake;  // MEM-009.
       spec.tabs.push_back(std::move(t));
     }
     NoteUndoMove(CreateRestored(spec, is_private_, profile_->id(), window_id_), order);  // TAB-016.
@@ -1017,6 +1045,7 @@ void VeyraWindow::FillTabState(CefRefPtr<CefDictionaryValue> out,
   }
   out->SetBool("audible", tab.audible.shown());  // TAB-005 (see top).
   out->SetBool("muted", tab.muted);
+  if (tab.keep_awake) out->SetBool("keepAwake", true);  // MEM-009 (tab menu, indicator).
   // A new tab page without a browser (opened in the background, restored)
   // has nothing to wake: it does not look asleep.
   out->SetBool("sleeping", tab.lazy && !tab.browser && !IsNewTabPageUrl(tab.url));
@@ -1155,6 +1184,13 @@ bool VeyraWindow::HandleTabStripCommand(const std::string& cmd,
     }
     callback->Success("{\"ok\":true,\"count\":" + std::to_string(SleepOtherTabs(id)) + "}");
     return true;
+  }
+  if (cmd == "tabs.keepAwake") {
+    // MEM-009 {id, on: boolean}: "Never sleep this tab".
+    const std::optional<bool> on = BoolArg(args, "on");
+    if (!tab_arg("id", &id) || !on) return fail(400, "expected {id, on: boolean}");
+    if (!SetTabKeepAwake(id, *on)) return fail(404, "unknown tab");
+    return ok();
   }
   if (cmd == "tabs.move") {
     // {id, index, group?: id | 0 | null, pinned?: boolean}

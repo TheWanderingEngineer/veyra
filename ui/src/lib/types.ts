@@ -26,6 +26,8 @@ export interface Tab {
   thumb?: number;
   /** TAB-017 ghost tab: when it closes if it stays unused (wall ms); 0 or absent: not a ghost. */
   ghost?: number;
+  /** MEM-009: "Never sleep this tab" (tabs.keepAwake); absent: may sleep. */
+  keepAwake?: boolean;
 }
 
 /** Group colors (GRP-001): --group-<id> tokens in styles/tokens.css. A group may also have a custom color, "#rrggbb"
@@ -108,6 +110,10 @@ export interface PanelLayout {
   inset: number;
   /** WIN-007 focus mode: the panel is a thin edge (peek opens it over the page). Absent means false. */
   zen?: boolean;
+  /** VT-006 auto-hiding panel: it slides in at the window's edge (natively); absent means off. */
+  autoHide?: boolean;
+  /** VT-006: the auto-hiding panel is in (or sliding in). */
+  autoHideShown?: boolean;
 }
 
 export type BridgeEvent =
@@ -151,6 +157,7 @@ export interface CommandArgs {
   'tabs.sleep': { id: number };
   /** MEM-004: every other tab of the window except pinned tabs and never-sleep sites. */
   'tabs.sleepOthers': { id: number };
+  'tabs.keepAwake': { id: number; on: boolean };
   // Tabs pack (ui/BRIDGE.md 3.1): several selected tabs (TAB-011), "Close tabs above", hover card pictures
   // (TAB-008; tabs.preview is a call()), the duplicate notice's Switch (TAB-012), focus mode (WIN-007).
   'tabs.closeMany': { ids: number[] };
@@ -199,6 +206,7 @@ export interface CommandArgs {
   'sidebar.peek': { open: boolean; focus?: boolean };
   /** A sidebar menu or popover is open (lib/dismiss.ts): presses outside the sidebar then send `sidebar.dismiss`. */
   'sidebar.popup': { open: boolean };
+  'sidebar.autoHideHold': { on: boolean };
   /** The sidebar's computed background and text colors, for the native title strip. */
   'frame.colors': { background: string; text: string };
 }

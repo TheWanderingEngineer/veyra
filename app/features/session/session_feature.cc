@@ -71,6 +71,7 @@ session::TabState ToState(const TabInfo& info) {
   s.ghost_minutes = info.ghost_minutes;
   s.ghost_last_used_ms = info.ghost_last_used_ms;
   s.muted = info.muted;
+  s.keep_awake = info.keep_awake;  // MEM-009.
   return s;
 }
 
@@ -119,6 +120,7 @@ RestoredTab ToRestoredTab(const session::SavedTab& t) {
   out.ghost_minutes = t.ghost_minutes;
   out.ghost_last_used_ms = t.ghost_last_used_ms;
   out.muted = t.muted;
+  out.keep_awake = t.keep_awake;  // MEM-009.
   return out;
 }
 

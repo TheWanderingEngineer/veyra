@@ -1,0 +1,18 @@
+/* The auto-hiding panel (VT-006), lazy: PanelChrome loads it with the first "layout" event that has autoHide. The
+   browser process slides the panel in by growing its width (app/core/veyra_window_autohide.cc); here the content keeps
+   the full width (--autohide-w, the panel's width) and sits at the right edge of what is visible, so it moves in with
+   the edge instead of reflowing at every step. Out, the panel is a 1 DIP edge: its hairline, a little stronger so the
+   edge reads as a handle. No motion of its own (the native slide follows reduced motion). */
+:root[data-autohide] body {
+  width: var(--autohide-w);
+  min-width: var(--autohide-w);
+  margin-left: min(0px, calc(100vw - var(--autohide-w)));
+}
+:root[data-autohide] .sidebar::after {
+  background: var(--border-strong);
+}
+@media (forced-colors: active) {
+  :root[data-autohide] .sidebar::after {
+    background: CanvasText;
+  }
+}

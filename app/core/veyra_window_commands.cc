@@ -19,6 +19,7 @@
 #include "app/core/profile_hub.h"
 #include "app/core/ui_scheme.h"
 #include "app/core/veyra_window.h"
+#include "app/features/settings/core/settings_schema.h"
 #include "app/services/commands/recent_commands.h"
 #include "app/services/prefs/prefs.h"
 #include "include/base/cef_callback.h"
@@ -232,6 +233,8 @@ const std::vector<VeyraWindow::WindowCommand>& VeyraWindow::WindowCommands() {
          // VT-002: a collapsed tab panel opens over the page while the address
          // field has the focus (the sidebar closes it again on blur).
          if (w.sidebar_collapsed_ || w.focus_mode_) w.SetSidebarPeek(true);
+         // VT-006: the auto-hiding panel comes in (the field's focus then keeps it).
+         w.AutoHideShow(true, 1500);
          w.FocusAddressField();
          return true;
        }},
@@ -256,6 +259,19 @@ const std::vector<VeyraWindow::WindowCommand>& VeyraWindow::WindowCommands() {
          w.sidebar_hidden_ = visible;
          w.SetSidebarVisible(!visible);
          w.ReportPlacement();  // SES-001: saved with the window.
+         return true;
+       }},
+      // VT-006: turns the auto-hiding panel on or off (the profile's setting,
+      // every window). Ctrl+Cmd+S is the usual macOS "sidebar" key.
+      {{.id = "sidebar.autoHide", .title = "Hide sidebar automatically", .category = "Window",
+        .keywords = "auto hide autohide invisible sidebar overlay edge reveal slide full width",
+        .win_keys = {"Ctrl+Shift+H"}, .mac_keys = {"Ctrl+Cmd+S"}},
+       [](W& w) {
+         prefs::Prefs& p = w.profile_->prefs();
+         const bool on = !p.GetBool(settings::kAutoHideSidebarKey);
+         if (!p.Set(settings::kAutoHideSidebarKey, on)) return false;
+         // Turned on with the pointer away from the edge: the panel slides out
+         // (it was in); off: back to the panel as it was.
          return true;
        }},
       // VT-002: Ctrl+Shift+E hides the whole sidebar (zen); this collapses

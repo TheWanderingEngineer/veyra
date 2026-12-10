@@ -31,6 +31,18 @@
     document.documentElement.toggleAttribute('data-zen', zen);
     if (zen) void import('../styles/zen.css');
   });
+  // VT-006: the auto-hiding panel slides in natively (its width grows); <html data-autohide> pins the content to the
+  // full width at the right edge meanwhile (lazy styles/autohide.css), so it slides instead of reflowing.
+  $effect(() => {
+    const on = !!ui.layout.autoHide;
+    const root = document.documentElement;
+    root.toggleAttribute('data-autohide', on);
+    root.toggleAttribute('data-autohide-out', on && !ui.layout.autoHideShown);
+    if (on) {
+      root.style.setProperty('--autohide-w', `${ui.layout.width}px`);
+      void import('../styles/autohide.css');
+    }
+  });
   // WRK-001: a right-click (or the context-menu key) on the tab list's empty space or on its New tab row opens the
   // "new" menu (components/workspace, a lazy chunk); a tab or group keeps its own menu (TabList). Here, not in the
   // tab list, so the sidebar's startup code stays as is.
@@ -51,22 +63,30 @@
   // TAB-016: the undo notice (lib/tabsPlus2.ts). TAB-017: ghost tabs' rows get data-ghost (styles/ghost.css, loaded
   // with the first ghost) and say so to assistive technology; kept here so the tab list's startup code stays as is.
   onFeatureEvent('tabs.undo', (d) => void import('../lib/tabsPlus2').then((m) => m.showUndo(d)));
+  // MEM-009: tabs that never sleep get data-awake (styles/awake.css, loaded with the first one) the same way.
   let ghosts = new Set<string>();
+  let awake = new Set<string>();
   let marked = false;
   function markGhosts(): void {
-    if (!ghosts.size && !marked) return;
-    marked = ghosts.size > 0;
+    if (!ghosts.size && !awake.size && !marked) return;
+    marked = ghosts.size + awake.size > 0;
     for (const row of document.querySelectorAll<HTMLElement>('.tabs .tab[data-key]')) {
-      const on = ghosts.has(row.dataset.key ?? '');
-      if (on === row.hasAttribute('data-ghost')) continue;
+      const key = row.dataset.key ?? '';
+      const on = ghosts.has(key);
+      const keep = awake.has(key);
+      if (on === row.hasAttribute('data-ghost') && keep === row.hasAttribute('data-awake')) continue;
       row.toggleAttribute('data-ghost', on);
-      if (on) row.setAttribute('aria-description', 'Ghost tab');
+      row.toggleAttribute('data-awake', keep);
+      const say = [on && 'Ghost tab', keep && 'Never sleeps'].filter(Boolean).join(', ');
+      if (say) row.setAttribute('aria-description', say);
       else row.removeAttribute('aria-description');
     }
   }
   $effect(() => {
     ghosts = new Set(ui.tabs.filter((t) => t.ghost).map((t) => `t${t.id}`));
+    awake = new Set(ui.tabs.filter((t) => t.keepAwake).map((t) => `t${t.id}`));
     if (ghosts.size) void import('../styles/ghost.css');
+    if (awake.size) void import('../styles/awake.css');
     markGhosts();
   });
   // SYNC-019: the first item another device put on the clipboard (once per profile; docs/bridge/clipshare.md).
@@ -78,7 +98,24 @@
     if (!aside) return;
     const enter = () => hover(true);
     const leave = () => hover(false);
-    const out = (e: FocusEvent) => focusOut(e, aside);
+    // VT-006: the auto-hiding panel stays in while it has the keyboard focus: a text field (the address field, a
+    // tab's name), a dialog, or anything reached with the keyboard. A click on a tab row only focuses it in passing
+    // (the panel still slides out once the pointer leaves).
+    let holding = false;
+    const hold = (on: boolean) => {
+      if (on === holding || (on && !ui.layout.autoHide)) return;
+      holding = on;
+      void send('sidebar.autoHideHold', { on });
+    };
+    const focusIn = (e: FocusEvent) => {
+      const t = e.target as Element;
+      hold(!!t.closest?.('input, textarea, [contenteditable="true"], [role="dialog"]') || !!t.matches?.(':focus-visible'));
+    };
+    const out = (e: FocusEvent) => {
+      focusOut(e, aside);
+      if (!aside.contains(e.relatedTarget as Node | null)) hold(false);
+    };
+    aside.addEventListener('focusin', focusIn);
     // A double-click on the rail's empty space (not on a control, a tab or the window's drag area) expands it.
     const dbl = (e: MouseEvent) => {
       if (ui.rail && !(e.target as Element).closest('button, input, a, [data-key], [role="menu"], [role="dialog"], .spacer, .lights')) void expand();
@@ -112,6 +149,7 @@
       aside.removeEventListener('pointerenter', enter);
       aside.removeEventListener('pointerleave', leave);
       aside.removeEventListener('focusout', out);
+      aside.removeEventListener('focusin', focusIn);
       aside.removeEventListener('dblclick', dbl);
     };
   });
