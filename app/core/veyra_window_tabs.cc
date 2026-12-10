@@ -745,11 +745,7 @@ bool VeyraWindow::UngroupTabs(int group_id) {
 bool VeyraWindow::CloseGroup(int group_id) {
   const std::vector<int> ids = strip_.GroupTabs(group_id);
   if (ids.empty()) return false;
-  if (static_cast<int>(ids.size()) >= strip_.count()) {
-    if (window_) window_->Close();  // Every tab: the window closes.
-    return true;
-  }
-  CloseTabs(ids);
+  CloseTabs(ids);  // Every tab of the window: a new tab page stays (TAB-001).
   return true;
 }
 

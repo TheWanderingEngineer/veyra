@@ -1,58 +1,58 @@
-// --veyra-lasttab-test=<phase>: closing the last tab (or the last unpinned
-// tab, only pinned tabs left) closes the window and closing the last window
-// quits Veyra (TAB-001, WIN-001), like Chrome. A
-// VeyraWindow member, kept out of veyra_window.cc. tests/window/
-// lasttab_e2e.ps1 (Windows) and tests/window/lasttab_e2e_mac.sh (macOS) run
-// the phases on one user data directory and check that the process exits
-// by itself after the last tab closed:
+// --veyra-lasttab-test=<phase>: closing the last tab never closes the window
+// or the app (TAB-001 since 0.3.2, the owner: "closing all tabs does NOT
+// close the browser"); a new tab page takes its place, and pinned tabs count
+// as tabs. Closing the window itself (its close button, Alt+F4,
+// Ctrl/Cmd+Shift+W: the window.close command) still closes it, and closing
+// the last window quits Veyra (WIN-001). A VeyraWindow member, kept out of
+// veyra_window.cc. tests/window/lasttab_e2e.ps1 (Windows) and
+// tests/window/lasttab_e2e_mac.sh (macOS) run the phases on one user data
+// directory and check that the process exits by itself after the last
+// window closed:
 //
 //   close        startup mode "restore". A second window: "Close other tabs"
-//                keeps it open, closing its last tab with the Close tab
-//                command (Ctrl/Cmd+W) closes it and the first window stays.
-//                A third window closes when all of its tabs close together
-//                (CloseTabs: "Delete group" of a one-group window) and is
-//                listed in recently closed as one window with both tabs. A
-//                private window closes with its only tab. The macOS setting
-//                is answered (Windows: not supported, setting it is refused
-//                with 409). Then the first window's tabs are closed one by one
-//                (the last with Ctrl/Cmd+W): the window closes, the app quits.
-//   restore      the next start: the first window comes back with the tab it
-//                had when its last tab was closed (the saved session is not
-//                emptied by that close); the tabs closed before it are in
-//                recently closed, the closed windows (still listed) and the
-//                private window do not come back. With a pinned tab and two
-//                unpinned ones, closing one unpinned tab keeps the window;
-//                startup mode "new tab page"; closing the last unpinned tab
-//                closes the window (only the pinned tab is left) and quits.
-//   pinned       the next start ("new tab page", continue where you left off
-//                off): the pinned tab is back before the new tab page. Another
-//                tab is pinned; a second window with a pinned and an unpinned
-//                tab closes when its unpinned tab closes (Ctrl/Cmd+W), the
-//                first window is untouched. Closing the new tab page closes
-//                the window and quits.
-//   pinnedverify the next start: all three pinned tabs are back (the closed
-//                second window's one too, kept in the session) before a new
-//                tab page; closing it quits.
+//                keeps it, closing its last tab with the Close tab command
+//                (Ctrl/Cmd+W) leaves it open with a new tab page, and Ctrl/Cmd+W
+//                on that fresh new tab page does nothing; then the window
+//                itself is closed (window.close) and the first one stays. A
+//                third window keeps a new tab page when all of its tabs close
+//                together (CloseTabs: "Delete group" of a one-group window);
+//                its tabs are in recently closed. A private window keeps a new
+//                tab page after its only tab closed. The macOS setting is
+//                answered (Windows: not supported, setting it is refused with
+//                409). Then the first window's tabs are closed one by one (the
+//                last with Ctrl/Cmd+W): a new tab page is left; the window is
+//                closed and the app quits.
+//   restore      the next start: one window, no private one; the tabs closed
+//                before are in recently closed. A pinned and an unpinned tab:
+//                closing every unpinned tab leaves the pinned tab alone in the
+//                window (no new tab page: it counts as a tab). Startup mode
+//                "new tab page"; the window is closed, the app quits.
+//   pinned       the next start: the pinned tab is back before the new tab
+//                page. Closing the new tab page leaves the pinned tab; closing
+//                the pinned tab (the last tab) opens a new tab page.
+//   pinnedverify the next start: no pinned tab is left (it was closed).
 //   keeprunning  macOS: with "Keep Veyra running when its last window closes"
-//                on, closing the last tab closes the window but the app keeps
-//                running without one; a new window opens (what a click on the
-//                Dock icon does); its last tab closes too, and Quit with no
-//                window open (CloseAll, what Cmd+Q runs) quits. Windows: the
-//                setting is refused and closing the last tab quits as usual.
+//                on, closing the last tab keeps the window (a new tab page);
+//                closing the window keeps the app running without one; a new
+//                window opens (what a click on the Dock icon does) and closes
+//                too, and Quit with no window open (CloseAll, what Cmd+Q runs)
+//                quits. Windows: the setting is refused; closing the window
+//                quits as usual.
 //
 // "LASTTABTEST <check> PASS|FAIL" lines and "LASTTABTEST RESULT PASS|FAIL"
-// in the debug log. RESULT is logged just before the last tab closes; the
+// in the debug log. RESULT is logged just before the window closes; the
 // scripts then check that the process exits within seconds. Exit code 0
 // only on pass.
 //
-// Covers: TAB-001 (closing the last tab), WIN-001, TAB-003 (recently closed
-// window), STR-002 (restore after the last tab closed), INC-001 (private
-// window), PIN-001, PIN-002 (pinned tabs outlive the window)
+// Covers: TAB-001 (closing the last tab), WIN-001, TAB-003 (recently
+// closed), STR-002 (restore), INC-001 (private window), PIN-001, PIN-002
+// (pinned tabs come back)
 
 #include <algorithm>
 #include <string>
 #include <vector>
 
+#include "app/core/internal_pages.h"
 #include "app/core/profile_hub.h"
 #include "app/core/ui_scheme.h"
 #include "app/core/veyra_app.h"
@@ -154,12 +154,6 @@ std::string Join(const std::vector<std::string>& entries) {
   return out;
 }
 
-// The third window is listed as one window with both tabs (titled after its
-// active tab), not as two closed tabs.
-bool ThirdWindowListed(const std::vector<std::string>& entries) {
-  return Listed(entries, "window:2:Third C") || Listed(entries, "window:2:Third D");
-}
-
 }  // namespace
 
 void VeyraWindow::RunLastTabTestStep(int step) {
@@ -210,22 +204,21 @@ void VeyraWindow::RunLastTabTestStep(int step) {
     }
     return out;
   };
-  // Logs the result, then closes this window's tabs one by one, the last one
-  // with the Close tab command (Ctrl/Cmd+W): the window closes, and with it
-  // the app (the scripts check the exit).
-  auto finish_by_closing_tabs = [this]() {
-    LogResult();
-    LOG(WARNING) << "LASTTABTEST closing the last tabs";
-    const std::vector<int> ids = TabIdsInOrder();
-    for (size_t i = 0; i + 1 < ids.size(); ++i) CloseTab(ids[i]);
-    if (!RunCommand("tab.close")) CloseTab(ids.back());
+  // The window's only tab is a new tab page.
+  auto only_ntp = [&](VeyraWindow* w) {
+    if (!w || !usable(w) || open_tabs(w) != 1) return false;
+    const Tab* tab = w->FindTabById(w->active_tab_id_);
+    return tab && !tab->closing && !tab->pinned && IsNewTabPageUrl(tab->url);
   };
-  // The same with pinned tabs: the unpinned tabs close one by one, the last
-  // one with Ctrl/Cmd+W; only pinned tabs remain, so the window closes (and
-  // the app quits), the pinned tabs stay in the session.
-  auto finish_by_closing_unpinned = [this]() {
+  // Logs the result, then closes this window the way its close button does:
+  // it is the last one, so the app quits (the scripts check the exit).
+  auto finish_by_closing_window = [this]() {
     LogResult();
-    LOG(WARNING) << "LASTTABTEST closing the last tabs (pinned tabs stay)";
+    LOG(WARNING) << "LASTTABTEST closing the last tabs (window close)";
+    if (!RunCommand("window.close") && window_) window_->Close();
+  };
+  // Closes the unpinned tabs one by one, the last one (active) with Ctrl/Cmd+W.
+  auto close_unpinned = [this]() {
     std::vector<int> unpinned;
     for (int id : TabIdsInOrder()) {
       if (!IsTabPinned(id)) unpinned.push_back(id);
@@ -253,15 +246,12 @@ void VeyraWindow::RunLastTabTestStep(int step) {
   // ---------------------------------------------------------------- close
   if (t.phase == "close") {
     switch (step) {
-      case 0: {
-        CefRefPtr<CefDictionaryValue> args = CefDictionaryValue::Create();
-        args->SetString("mode", "restore");
-        FeatureCommand(Features(), "session.setStartup", args);
+      case 0:
+        set_startup("restore");
         NewTab(Page("Keep A"), false);
         NewTab(Page("Keep B"), true);
         next(1, 3000);
         return;
-      }
       case 1:
         Check("first-window-tabs", open_tabs(this) == 3, titles(this));
         Create({Page("Second A"), Page("Second B")});
@@ -273,7 +263,6 @@ void VeyraWindow::RunLastTabTestStep(int step) {
               second ? titles(second) : "<none>");
         if (second) {
           const std::vector<int> ids = second->TabIdsInOrder();
-          // "Close other tabs" never closes the window.
           Check("close-others-keeps-window", second->CloseOtherTabs(ids.back()) == 1 &&
                                                  usable(second) && open_tabs(second) == 1);
           second->ActivateTab(ids.back());
@@ -282,13 +271,30 @@ void VeyraWindow::RunLastTabTestStep(int step) {
         next(3, 2500);
         return;
       }
-      case 3:
-        Check("second-window-closed", windows(false) == 1 && usable(this) && open_tabs(this) == 3,
+      case 3: {
+        VeyraWindow* second = other(false);
+        Check("last-tab-keeps-window", windows(false) == 2 && only_ntp(second),
+              second ? titles(second) : "<none>");
+        // Ctrl/Cmd+W on that fresh new tab page: nothing happens.
+        if (second) second->RunCommand("tab.close");
+        next(4, 1500);
+        return;
+      }
+      case 4: {
+        VeyraWindow* second = other(false);
+        Check("fresh-ntp-close-noop", windows(false) == 2 && only_ntp(second),
+              second ? titles(second) : "<none>");
+        if (second) second->RunCommand("window.close");  // Closing the window still closes it.
+        next(5, 2500);
+        return;
+      }
+      case 5:
+        Check("window-close-closes", windows(false) == 1 && usable(this) && open_tabs(this) == 3,
               std::to_string(windows(false)) + " normal windows");
         Create({Page("Third C"), Page("Third D")});
-        next(4, 3500);
+        next(6, 3500);
         return;
-      case 4: {
+      case 6: {
         VeyraWindow* third = other(false);
         Check("third-window-open", third && open_tabs(third) == 2);
         if (third) {
@@ -296,36 +302,54 @@ void VeyraWindow::RunLastTabTestStep(int step) {
           third->CreateGroup(third->TabIdsInOrder(), "All", "green");
           third->CloseTabs(third->TabIdsInOrder());
         }
-        next(5, 2500);
+        next(7, 2500);
         return;
       }
-      case 5:
-        Check("third-window-closed", windows(false) == 1 && open_tabs(this) == 3);
-        FeatureCommand(Features(), "session.recentlyClosed");
-        next(6, 800);
-        return;
-      case 6:
-        Check("recently-closed-window", ThirdWindowListed(ClosedEntries(t.reply)),
-              Join(ClosedEntries(t.reply)));
-        Create({}, 0, /*is_private=*/true);
-        next(7, 3500);
-        return;
       case 7: {
-        VeyraWindow* priv = other(true);
-        Check("private-window-open", priv && open_tabs(priv) == 1);
-        if (priv) priv->CloseTab(priv->TabIdsInOrder().front());
+        VeyraWindow* third = other(false);
+        Check("delete-group-keeps-window", windows(false) == 2 && only_ntp(third),
+              third ? titles(third) : "<none>");
+        if (third) third->RunCommand("window.close");
         next(8, 2500);
         return;
       }
       case 8:
+        Check("third-window-closed", windows(false) == 1 && open_tabs(this) == 3);
+        FeatureCommand(Features(), "session.recentlyClosed");
+        next(9, 800);
+        return;
+      case 9: {
+        const std::string closed = Join(ClosedEntries(t.reply));
+        Check("recently-closed-third", closed.find("Third") != std::string::npos, closed);
+        Create({}, 0, /*is_private=*/true);
+        next(10, 3500);
+        return;
+      }
+      case 10: {
+        VeyraWindow* priv = other(true);
+        Check("private-window-open", priv && open_tabs(priv) == 1);
+        if (priv) priv->CloseTab(priv->TabIdsInOrder().front());
+        next(11, 2500);
+        return;
+      }
+      case 11: {
+        // Its only tab was a fresh new tab page: closing it changes nothing.
+        VeyraWindow* priv = other(true);
+        Check("private-window-kept", windows(true) == 1 && only_ntp(priv),
+              priv ? titles(priv) : "<none>");
+        if (priv) priv->RunCommand("window.close");
+        next(12, 2500);
+        return;
+      }
+      case 12:
         Check("private-window-closed", windows(true) == 0 && windows(false) == 1 &&
                                            usable(this) && open_tabs(this) == 3);
         t.reply.clear();
         ProfileHub::Get().HandleCommand("profiles.getKeepRunning", CefDictionaryValue::Create(),
                                         profile_, new ReplyCatcher());
-        next(9, 300);
+        next(13, 300);
         return;
-      case 9:
+      case 13:
 #if defined(OS_MAC)
         Check("keep-running-off-by-default",
               t.reply.find("\"supported\":true") != std::string::npos &&
@@ -336,16 +360,26 @@ void VeyraWindow::RunLastTabTestStep(int step) {
               t.reply.find("\"supported\":false") != std::string::npos, t.reply);
         SetKeepRunning(profile_, true);
 #endif
-        next(10, 300);
+        next(14, 300);
         return;
-      case 10:
+      case 14: {
 #if !defined(OS_MAC)
         Check("keep-running-refused", t.reply == "error 409", t.reply);
 #endif
-        next(11, 2000);
+        // Every tab of the first window, one by one, the last with Ctrl/Cmd+W.
+        const std::vector<int> ids = TabIdsInOrder();
+        for (size_t i = 0; i + 1 < ids.size(); ++i) CloseTab(ids[i]);
+        ActivateTab(ids.back());
+        if (!RunCommand("tab.close")) CloseTab(ids.back());
+        next(15, 2500);
+        return;
+      }
+      case 15:
+        Check("all-tabs-closed-keeps-window", windows(false) == 1 && only_ntp(this), titles(this));
+        next(16, 1500);
         return;
       default:
-        finish_by_closing_tabs();
+        finish_by_closing_window();
         return;
     }
   }
@@ -353,47 +387,38 @@ void VeyraWindow::RunLastTabTestStep(int step) {
   // ---------------------------------------------------------------- restore
   if (t.phase == "restore") {
     switch (step) {
-      case 0: {
+      case 0:
         Check("restored-one-window", windows(false) == 1 && windows(true) == 0,
               std::to_string(windows(false)) + " windows");
-        // The tab that was open when the last tab was closed comes back; the
-        // ones closed before it, the other windows and the private one do not.
-        const bool only_b = tabs_.size() == 1 && tabs_.front()->url == Page("Keep B");
-        Check("restored-last-tab", only_b, titles(this));
         FeatureCommand(Features(), "session.recentlyClosed");
         next(1, 800);
         return;
-      }
       case 1: {
         const std::vector<std::string> closed = ClosedEntries(t.reply);
-        Check("recently-closed-kept", ThirdWindowListed(closed) && Listed(closed, "tab:1:Keep A"),
+        Check("recently-closed-kept", Listed(closed, "tab:1:Keep A") && Listed(closed, "tab:1:Keep B"),
               Join(closed));
-        // Keep B pinned, two unpinned tabs: closing one of them (or the
-        // pinned tab's neighbours) keeps the window while an unpinned tab
-        // is left.
-        PinTab(TabIdsInOrder().front(), true);
-        NewTab(Page("Keep C"), false);
-        NewTab(Page("Keep D"), true);
+        NewTab(Page("Pin P"), false);
+        NewTab(Page("Free Q"), true);
         next(2, 2500);
         return;
       }
       case 2:
-        CloseTab(TabIdsInOrder().back());  // Keep D.
-        next(3, 1500);
+        for (int id : TabIdsInOrder()) {
+          if (const Tab* tab = FindTabById(id); tab && tab->url == Page("Pin P")) PinTab(id, true);
+        }
+        close_unpinned();
+        next(3, 2500);
         return;
       case 3:
-        Check("unpinned-tab-left-keeps-window", usable(this) && open_tabs(this) == 2 &&
-                                                    IsTabPinned(TabIdsInOrder().front()),
+        // The pinned tab is a tab: no new tab page joins it.
+        Check("pinned-only-keeps-window", usable(this) && open_tabs(this) == 1 &&
+                                              IsTabPinned(active_tab_id_) && pinned_titles() == "*Pin P",
               titles(this));
-        // The next start opens the new tab page, not the session: the pinned
-        // tab must still come back (PIN-002).
         set_startup("newtab");
         next(4, 1500);
         return;
       default:
-        // Keep C is the last unpinned tab: only the pinned tab remains, so
-        // the window closes and the app quits.
-        finish_by_closing_unpinned();
+        finish_by_closing_window();
         return;
     }
   }
@@ -404,42 +429,24 @@ void VeyraWindow::RunLastTabTestStep(int step) {
     switch (step) {
       case 0:
         Check("pinned-back-with-newtab-start",
-              windows(false) == 1 && pinned_titles() == "*Keep B" && open_tabs(this) == 2 &&
+              windows(false) == 1 && pinned_titles() == "*Pin P" && open_tabs(this) == 2 &&
                   !IsTabPinned(active_tab_id_),
               titles(this));
-        NewTab(Page("Pin E"), false);
-        next(1, 2500);
+        RunCommand("tab.close");  // The new tab page: the pinned tab is left.
+        next(1, 2000);
         return;
       case 1:
-        PinTab(TabIdsInOrder().back(), true);
-        // A second window with a pinned tab and an unpinned one.
-        Create({Page("Pin F"), Page("Free G")});
-        next(2, 3500);
+        Check("ntp-closed-pinned-left", usable(this) && open_tabs(this) == 1 && IsTabPinned(active_tab_id_),
+              titles(this));
+        RunCommand("tab.close");  // The pinned tab, now the last tab: a new tab page.
+        next(2, 2500);
         return;
-      case 2: {
-        VeyraWindow* second = other(false);
-        Check("second-window-open", second && open_tabs(second) == 2,
-              second ? titles(second) : "<none>");
-        if (second) {
-          const std::vector<int> ids = second->TabIdsInOrder();
-          second->PinTab(ids.front(), true);
-          second->ActivateTab(ids.back());
-          // Its last unpinned tab, Ctrl/Cmd+W: only the pinned tab remains,
-          // so the window closes (not the last one: recently closed; its
-          // pinned tab stays in the session).
-          second->RunCommand("tab.close");
-        }
-        next(3, 2500);
-        return;
-      }
-      case 3:
-        Check("pinned-only-window-closed", windows(false) == 1 && usable(this),
-              std::to_string(windows(false)) + " windows");
-        Check("first-window-untouched", pinned_titles() == "*Keep B *Pin E", titles(this));
-        next(4, 1500);
+      case 2:
+        Check("last-pinned-closed-ntp", only_ntp(this), titles(this));
+        next(3, 1000);
         return;
       default:
-        finish_by_closing_unpinned();  // The new tab page: window and app close.
+        finish_by_closing_window();
         return;
     }
   }
@@ -447,15 +454,12 @@ void VeyraWindow::RunLastTabTestStep(int step) {
   // ---------------------------------------------------------------- pinnedverify
   if (t.phase == "pinnedverify") {
     if (step == 0) {
-      // Every pinned tab is back, the closed window's one too (carried over
-      // in the session), before an active new tab page; nothing else.
-      Check("all-pinned-back", windows(false) == 1 && pinned_titles() == "*Keep B *Pin E *Pin F" &&
-                                   open_tabs(this) == 4 && !IsTabPinned(active_tab_id_),
+      Check("pinned-tab-gone", windows(false) == 1 && pinned_titles().empty() && open_tabs(this) >= 1,
             titles(this));
       next(1, 1500);
       return;
     }
-    finish_by_closing_unpinned();
+    finish_by_closing_window();
     return;
   }
 
@@ -465,14 +469,22 @@ void VeyraWindow::RunLastTabTestStep(int step) {
     switch (step) {
       case 0:
         SetKeepRunning(profile_, true);
-        next(1, 500);
+        NewTab(Page("Keep R"), true);
+        next(1, 1500);
         return;
       case 1:
         Check("keep-running-set", t.reply == "{\"ok\":true}" &&
                                       ProfileHub::Get().KeepRunningWithoutWindows(),
               t.reply);
-        LOG(WARNING) << "LASTTABTEST closing the last tab (keep running)";
-        RunCommand("tab.close");
+        // The last tab of the window: it stays with a new tab page.
+        close_unpinned();
+        next(2, 2000);
+        return;
+      case 2:
+        Check("last-tab-keeps-window", ProfileHub::Get().TotalWindowCount() == 1 && only_ntp(this),
+              titles(this));
+        LOG(WARNING) << "LASTTABTEST closing the window (keep running)";
+        RunCommand("window.close");
         // No window is left to run the next step: a free task does.
         CefPostDelayedTask(TID_UI, base::BindOnce([] {
                              const int n = ProfileHub::Get().TotalWindowCount();
@@ -484,10 +496,10 @@ void VeyraWindow::RunLastTabTestStep(int step) {
                            4000);
         return;
       case 100:
-        // The reopened window (a new tab page). Its last tab closes too.
+        // The reopened window (a new tab page). It closes too.
         Check("window-reopened", ProfileHub::Get().TotalWindowCount() == 1 && open_tabs(this) == 1,
               titles(this));
-        RunCommand("tab.close");
+        RunCommand("window.close");
         CefPostDelayedTask(TID_UI, base::BindOnce([] {
                              const int n = ProfileHub::Get().TotalWindowCount();
                              Check("still-running-without-window", n == 0, std::to_string(n));
@@ -501,7 +513,7 @@ void VeyraWindow::RunLastTabTestStep(int step) {
         return;
     }
 #else
-    // Windows: there is no such setting; closing the last tab quits as usual.
+    // Windows: there is no such setting; closing the window quits as usual.
     if (step == 0) {
       SetKeepRunning(profile_, true);
       next(1, 500);
@@ -510,7 +522,7 @@ void VeyraWindow::RunLastTabTestStep(int step) {
     Check("keep-running-refused", t.reply == "error 409" &&
                                       !ProfileHub::Get().KeepRunningWithoutWindows(),
           t.reply);
-    finish_by_closing_tabs();
+    finish_by_closing_window();
     return;
 #endif
   }

@@ -20,6 +20,8 @@ interface MockTab {
   muted?: boolean;
   /** MEM-001: put to sleep (tabs.sleep); woken by tabs.activate. */
   sleeping?: boolean;
+  /** MEM-009: tabs.keepAwake. */
+  keepAwake?: boolean;
   /** TAB-014: tabs.rename ("" = none). */
   name?: string;
   /** TAB-017: when the ghost tab closes (0 / absent: not a ghost). */
@@ -166,6 +168,7 @@ export function createMockCefQuery(): CefQueryFn {
           audible: false,
           muted: !!t.muted,
           sleeping: t.sleeping === true,
+          ...(t.keepAwake ? { keepAwake: true } : {}),
           ghost: t.ghost ?? 0,
         }),
       ),
@@ -338,6 +341,7 @@ export function createMockCefQuery(): CefQueryFn {
       case 'tabs.closeBelow':
       case 'tabs.sleep':
       case 'tabs.sleepOthers':
+      case 'tabs.keepAwake':
       case 'tabs.closeDuplicates':
       case 'tabs.move':
       case 'tabs.moveToNewWindow': {
@@ -368,11 +372,13 @@ export function createMockCefQuery(): CefQueryFn {
           activeId = tabs.some((x) => x.id === activeId) ? activeId : t.id;
         } else if (cmd === 'tabs.sleep' || cmd === 'tabs.sleepOthers') {
           for (const x of tabs) {
-            if (cmd === 'tabs.sleep' ? x === t : x !== t && !x.pinned) x.sleeping = true;
+            if (cmd === 'tabs.sleep' ? x === t : x !== t && !x.pinned && !x.keepAwake) x.sleeping = true;
           }
           if (cmd === 'tabs.sleepOthers') activeId = t.id;
           else if (activeId === t.id) activeId = (tabs[i + 1] ?? tabs[i - 1])?.id ?? t.id;
           if (activeId !== null) byId(activeId)!.sleeping = false;
+        } else if (cmd === 'tabs.keepAwake') {
+          t.keepAwake = args.on === true;
         } else if (cmd === 'tabs.closeDuplicates') {
           tabs = tabs.filter((x, k) => x === t || x.pinned || tabs.findIndex((y) => urlOf(y) === urlOf(x)) === k);
         } else {
@@ -486,6 +492,8 @@ export function createMockCefQuery(): CefQueryFn {
         setPeek(args.open);
         if (args.open && args.focus) emit({ event: 'focusAddress', data: {} });
         return null;
+      case 'sidebar.autoHideHold':
+        return typeof args.on === 'boolean' ? null : 'on must be a boolean';
       case 'sidebar.popup':
         if (typeof args.open !== 'boolean') return 'open must be a boolean';
         setPopup(args.open);

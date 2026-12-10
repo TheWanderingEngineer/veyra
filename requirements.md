@@ -439,7 +439,7 @@ veyra/
 
 | ID | Pri | Requirement |
 |---|---|---|
-| **TAB-001** | P0 | Open, close, reorder (drag), duplicate, reload, and switch tabs. |
+| **TAB-001** | P0 | Open, close, reorder (drag), duplicate, reload, and switch tabs. Closing the last tab never closes the window or the app: a new tab page takes its place (pinned tabs count as tabs); closing the window itself still does. |
 | **TAB-002** | P0 | Drag a tab out of the strip to create a new window; drag a tab into another window's strip to move it (keeps page state, no reload). |
 | **TAB-003** | P0 | Reopen closed tabs (Ctrl/⌘+Shift+T) in reverse order, including whole closed windows, with back/forward history preserved. "Recently closed" list keeps at least 25 entries. |
 | **TAB-004** | P0 | Tab indicators: loading spinner, favicon, title, audio playing, muted, camera/mic/screen-share in use, crashed, unread title change (optional). |
@@ -457,6 +457,7 @@ veyra/
 | **TAB-016** | P1 | Undo for tab changes (per window, the last ~30, this session only): close (one, others, above/below, duplicates, a group), move/reorder, move to a new window, group, ungroup, add to / remove from a group, delete a group, pin/unpin. A closed tab comes back at its place, in its group, pinned or not (its back/forward history is not restored: CEF limit). After each one a single toast with "Undo" (updated, never stacked); Ctrl/Cmd+Z in Veyra's own UI, and in a page only while the toast shows and no text field has the focus; "Undo <action>" in the tab menu. |
 | **TAB-017** | P1 | Ghost tabs: temporary tabs that close by themselves after a time without use (default 1 day; 30 min, 1 h, 6 h, 12 h, 1 day, 3 days, 1 week, 1 month; a profile setting and a per-tab choice). Opened from the main menu, Ctrl/Cmd+Alt+N, or "Make ghost tab" in the tab menu ("Keep this tab" undoes it). Unused = not the active tab of a focused window and no sound. Checked on a timer and at startup (restored ghosts keep their last use; expired ones are dropped before they load); they close quietly. Never synced or sent, refused by mirrored groups, not in recently closed, their pages not in history. A quiet mark; the hover card says when it closes. |
 | **TAB-018** | P1 | Shorter tab titles (setting, on by default): on-device rules only (no network, no AI) drop unread counters, site and search-page names and clutter, and cut long titles to about 32-40 characters, Arabic/RTL included; the full title stays in the hover card and the tooltip; a name the user gave (TAB-014) wins. |
+| **TAB-019** | P1 | Closing the active tab shows the tab used before it (most recently used, per window) on every close path; closing another tab keeps the active one; a link-opened tab still goes back to its opener (TAB-015). Setting "After closing a tab": the tab used before (default) or the one next to it. |
 
 ### 7.3 Pinned Tabs
 
@@ -486,6 +487,7 @@ veyra/
 | **VT-003** | P0 | Pinned tabs appear as an icon grid at the top; groups appear as collapsible sections. |
 | **VT-004** | P1 | When vertical tabs are active, the title bar area is reclaimed (toolbar moves up), maximizing content height. |
 | **VT-005** | P3 | Tree-style tabs (child tabs nested under the opener). |
+| **VT-006** | P1 | Auto-hiding sidebar (setting, off by default): the page uses the whole window and the sidebar slides in over it (no page reflow, ease-out) when the pointer rests at the window's edge, over the page too; it slides out after a hide delay, and stays while a menu, a rename, a drag, the address field or other sidebar focus keeps it. Settings: reveal delay (instant / quick / normal / relaxed), edge size, hide delay; a shortcut turns it on and off; works in OS full screen; reduced motion; never fights the traffic lights or caption buttons. |
 
 ### 7.6 Tab Memory Management (critical for RAM goals)
 
@@ -499,6 +501,7 @@ veyra/
 | **MEM-006** | P0 | Session restore loads only the active tab per window; others load lazily on activation. |
 | **MEM-007** | P1 | `veyra://task-manager` (Shift+Esc on Windows): per-tab/extension/process memory and CPU, with "End process" action. |
 | **MEM-008** | P1 | Live usage meters: Veyra's own CPU, memory and network down / up (all its processes) with the machine's totals for context, updated once a second only while shown (Settings → Memory; optional new tab widget, off by default). No permissions, near-zero cost. |
+| **MEM-009** | P1 | "Never sleep this tab" (tab menu toggle with a small mark on the row): the memory saver, the inactivity timer, memory pressure and "Sleep other tabs" leave it awake; saved with the session (pinned tabs too). |
 
 ### 7.7 Workspaces & Split View
 

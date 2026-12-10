@@ -407,6 +407,9 @@ class FeatureHost {
   // Closes a tab like CloseTab, but a window's last tab first gets a new tab
   // page next to it, so the window stays open.
   virtual void CloseTabKeepWindow(int tab_id) { CloseTab(tab_id); }
+  // Closes every window, so the app quits (self-tests finishing: since the
+  // last tab keeps its window, TAB-001, closing every tab no longer quits).
+  virtual void CloseAllWindows() {}
 
   // ---- Pinned tabs in sync (SYNC-050, app/features/pinsync). Normal
   // windows only; none of these activates a tab or takes the focus.

@@ -84,6 +84,7 @@ set(VEYRA_CORE_SRCS
   core/veyra_window_find.cc
   core/veyra_window_extensions.cc
   core/veyra_window_frame.cc
+  core/veyra_window_autohide.cc
   core/veyra_window_links.cc
   core/veyra_window_nav.cc
   core/veyra_window_memory.cc

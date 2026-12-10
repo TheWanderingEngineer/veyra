@@ -531,6 +531,7 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
   tab_area_ = CefPanel::CreatePanel(new TabAreaDelegate(this));
   // Sidebar | (title strip / tab area), WIN-002 / VT-002.
   BuildChromeLayout();
+  ApplyAutoHidePrefs();  // VT-006: before the first paint.
   // Veyra's own title area before the first paint where the handle exists
   // already (else right after showing).
   InstallFrame();
@@ -2087,6 +2088,7 @@ bool VeyraWindow::OnPreKeyEvent(CefRefPtr<CefBrowser> browser,
   // must not move the keys back to the address field.
   if (focus_address_for_tab_ != 0 && !IsUiBrowser(browser)) focus_address_for_tab_ = 0;
   if (sidebar_field_open_ && !IsUiBrowser(browser)) sidebar_field_open_ = false;
+  if (autohide_hold_ && !IsUiBrowser(browser)) autohide_hold_ = false;  // VT-006: the page has the keys.
   // Esc while the page has the keys and a sidebar menu is still open closes
   // the menu (and only that, like a menu that holds the focus).
   if (sidebar_popup_open_ && !IsUiBrowser(browser) && event.type == KEYEVENT_RAWKEYDOWN &&
@@ -2700,6 +2702,11 @@ class WindowFeatureHost : public FeatureHost {
         for (VeyraWindow* w : Windows()) w->OnHoverPrefsChanged();
         return;
       }
+      // VT-006: the auto-hiding panel and its timings, in every window.
+      if (key.rfind("appearance.autoHide", 0) == 0) {
+        for (VeyraWindow* w : Windows()) w->ApplyAutoHidePrefs();
+        return;
+      }
       // TAB-017 / TAB-018: the tab list shows the new titles / closing times.
       if (key == settings::kShortTitlesKey || key == settings::kGhostDurationKey) {
         for (VeyraWindow* w : Windows()) w->PushState();
@@ -2866,6 +2873,11 @@ class WindowFeatureHost : public FeatureHost {
       return;
     }
     win->RestoreTabHere(tab, group);
+  }
+
+  void CloseAllWindows() override {
+    CEF_REQUIRE_UI_THREAD();
+    VeyraWindow::CloseAll();
   }
 
   void CloseTab(int tab_id) override {

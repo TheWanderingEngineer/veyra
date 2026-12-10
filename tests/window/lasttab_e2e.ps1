@@ -1,23 +1,24 @@
 <#
 .SYNOPSIS
-  Closing the last tab closes the window, and closing the last window quits Veyra (TAB-001, WIN-001), like Chrome.
+  Closing the last tab keeps the window with a new tab page (TAB-001 since 0.3.2); closing the last window quits
+  Veyra (WIN-001).
 
 .DESCRIPTION
   Runs veyra.exe --veyra-lasttab-test=<phase> (app/core/lasttab_selftest.cc) on fresh, isolated profiles:
-    close        one profile: startup mode "restore"; a second window closes with its last tab (Ctrl+W), the first
-                 one stays; a third window closes when all of its tabs close together and is listed in recently
-                 closed as a window; a private window closes with its only tab; the macOS-only "keep running"
-                 setting is refused on Windows. Then the first window's tabs are closed one by one.
-    restore      the same profile again: the window comes back with the tab it had when its last tab closed, the
-                 tabs closed before are in recently closed, the closed windows and the private one do not come
-                 back; with a pinned tab, closing the last unpinned tab closes the window and quits.
-    pinned       startup mode "new tab page": the pinned tab is back; a second window closes when its last unpinned
-                 tab closes (its pinned tab stays in the session); closing the new tab page quits.
-    pinnedverify every pinned tab is back, the closed second window's one too; closing the new tab page quits.
-    keeprunning  a profile of its own: on Windows the setting is refused and closing the last tab quits.
+    close        one profile: startup mode "restore"; a second window keeps a new tab page after its last tab closed
+                 (Ctrl+W) and closes only through window.close; a third window keeps a new tab page when all of its
+                 tabs close together; a private window keeps its new tab page; the macOS-only "keep running"
+                 setting is refused on Windows. Then the first window's tabs are closed one by one (a new tab page is
+                 left) and the window is closed.
+    restore      the same profile again: the tabs closed before are in recently closed; with a pinned tab, closing
+                 every unpinned tab leaves the pinned tab alone (no new tab page); the window is closed.
+    pinned       startup mode "new tab page": the pinned tab is back; closing the new tab page leaves it, closing the
+                 pinned tab (the last tab) opens a new tab page; the window is closed.
+    pinnedverify the closed pinned tab does not come back; the window is closed.
+    keeprunning  a profile of its own: on Windows the setting is refused and closing the window quits.
   Each phase must log "LASTTABTEST RESULT PASS" and then the browser process must exit by itself, with exit code 0,
-  within -ExitSec seconds of the last tab being closed (the self-test never quits the app itself: closing the
-  tab does). Prints the "LASTTABTEST" lines and how long the exit took. Exit code 0 = pass.
+  within -ExitSec seconds of the last window being closed. Prints the "LASTTABTEST" lines and how long the exit
+  took. Exit code 0 = pass.
 
 .EXAMPLE
   ./tests/window/lasttab_e2e.ps1 -ExePath out\win-x64-dev\app\Release\veyra.exe
@@ -61,7 +62,7 @@ function Invoke-Phase([string] $phase, [string] $profileRoot) {
   }
   $lines | ForEach-Object { Write-Host ('  ' + $_.Substring($_.IndexOf('LASTTABTEST '))) }
   $pass = [bool]($lines | Where-Object { $_ -match 'LASTTABTEST RESULT PASS$' })
-  # How long the app took to exit after the last tab was closed.
+  # How long the app took to exit after the last window was closed.
   $exitOk = $false
   $closing = $lines | Where-Object { $_ -match 'LASTTABTEST closing the last tab' } | Select-Object -Last 1
   if (-not $timedOut -and $closing) {
@@ -69,7 +70,7 @@ function Invoke-Phase([string] $phase, [string] $profileRoot) {
     $exitedAt = $launch.Process.ExitTime
     if ($closedAt) {
       $secs = ($exitedAt.TimeOfDay - $closedAt.TimeOfDay).TotalSeconds
-      Write-Host ("  exited {0:N1} s after the last tab was closed" -f $secs)
+      Write-Host ("  exited {0:N1} s after the last window was closed" -f $secs)
       $exitOk = $secs -ge 0 -and $secs -le $ExitSec
     }
   }

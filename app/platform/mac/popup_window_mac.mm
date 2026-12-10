@@ -91,6 +91,8 @@ bool CursorScreenPointPx(CefPoint* out) {
 
 bool PrimaryMouseButtonDown() { return ([NSEvent pressedMouseButtons] & 1) != 0; }
 
+void SetPreciseTimers(bool) {}  // macOS timers are precise already.
+
 bool IsActiveWindow(CefWindowHandle window) {
   NSView* view = (__bridge NSView*)window;
   return view && view.window && view.window.isKeyWindow;

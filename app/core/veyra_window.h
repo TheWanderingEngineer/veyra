@@ -1432,6 +1432,44 @@ class VeyraWindow : public CefWindowDelegate,
   void SetFocusMode(bool on);
   bool focus_mode_ = false;
 
+  // ---- VT-006 auto-hiding sidebar (app/core/veyra_window_autohide.cc): with
+  // the profile's appearance.autoHideSidebar on, the panel is a 1 DIP edge;
+  // the pointer resting at the window's left edge (polled natively, so it
+  // works over the page) slides it in over the page (no page reflow on
+  // Windows: the TabOverlayPx trick), and it slides out once the pointer has
+  // left it for the hide delay, unless a menu, a field, a press or a hold
+  // (sidebar.autoHideHold: the sidebar has the focus) keeps it.
+  bool AutoHideActive() const;
+  // Re-reads the prefs (on, reveal delay, edge, hide delay) and lays out.
+  void ApplyAutoHidePrefs();
+  // Slides the panel in (|show|) or out; |hold_ms| keeps it at least that long.
+  void AutoHideShow(bool show, int hold_ms = 0);
+  void AutoHideTick(int seq);
+  void ScheduleAutoHideTick(int delay_ms);
+  int AutoHideWidth() const;  // Current panel width, DIP.
+  // sidebar.autoHideHold (+ test builds' sidebar.autoHideTest). True if |cmd| is one.
+  bool HandleAutoHideCommand(const std::string& cmd, CefRefPtr<CefDictionaryValue> args,
+                             CefRefPtr<Callback> callback);
+  bool auto_hide_ = false;
+  bool autohide_shown_ = false;     // Target: in (true) or out.
+  double autohide_progress_ = 0;    // 0 out .. 1 in (linear time).
+  double autohide_from_ = 0;        // Progress when the slide started.
+  int64_t autohide_anim_start_ = 0; // ms; 0: not animating.
+  int64_t autohide_edge_since_ = 0; // ms the pointer reached the edge; 0: not there.
+  int64_t autohide_last_inside_ = 0;
+  int64_t autohide_hold_until_ = 0;
+  bool autohide_hold_ = false;      // sidebar.autoHideHold (the sidebar has the focus).
+  int autohide_seq_ = 0;
+  int autohide_reveal_ms_ = 120;
+  int autohide_edge_ = 4;
+  int autohide_linger_ms_ = 300;
+  // Test builds' sidebar.autoHideTest (always declared, so the class has one
+  // layout): a pointer position (client DIP) used instead of the real one,
+  // so tests need no desktop input, and the window counts as active.
+  bool autohide_test_pointer_ = false;
+  CefPoint autohide_test_point_;
+  bool autohide_test_pressed_ = false;
+
   // ---- Tabs pack 2: undo (TAB-016, app/core/veyra_window_undo.cc), ghost
   // tabs (TAB-017, app/core/veyra_window_ghost.cc) and shorter tab titles
   // (TAB-018). Bridge: ui/BRIDGE.md 3.2.

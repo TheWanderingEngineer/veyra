@@ -120,6 +120,16 @@ The collection adapters (`app/features/sync/collections`) run in the Windows syn
 | Notices | A line in the window's notice bar (with Show), not an OS notification | Seen only when a Veyra window is open | WRK-005 |
 | Not done | Pomodoro and downloads widgets, sync of dashboards (documents are local, like every workspace tab), a "pick on the live page" mode | — | WRK-005 |
 
+## Auto-hiding sidebar, never-sleep tabs, names (VT-006, MEM-009, TAB-014; 0.3.2)
+
+| Item | Status | Impact | Related IDs |
+|---|---|---|---|
+| Shadow over the page | The page is a native window (Windows: a child HWND; macOS: the page's view) that the sidebar cannot draw on, so the sliding panel has a stronger hairline edge, not a shadow falling on the page | Flatter look than a true overlay | VT-006 |
+| macOS: the page moves while the panel is in | macOS cannot leave the page under the panel (a page view reaching left of its container renders only its visible part, see SetSidebarPopupOpen), so the page moves beside the panel as it slides in and reflows (Windows keeps its place and size) | Pages reflow on the Mac when the panel comes and goes | VT-006 |
+| The 1 DIP edge | Out, the panel stays a 1 DIP line at the window's left (CEF ignores a 0-wide view); on Windows the page still has the window's whole width (it runs under the edge) | A hairline at the edge | VT-006 |
+| Left edge vs. window resizing | A normal (not maximized) window's left resize border is at the same place as the edge; pressing the button never brings the panel, but resting there for the reveal delay does | Choose "Normal"/"Relaxed" or a thin edge if it gets in the way | VT-006 |
+| Never-sleep and pinned tab sync | "Never sleep this tab" and a tab's custom name stay on this device: pinned tab sync (SYNC-050) carries neither | A pinned tab synced to another device sleeps there as usual and shows the page title | MEM-009, TAB-014, SYNC-050 |
+
 ## Maintenance
 
 - Add a row when a new gap is found (including extension-specific gaps — those go in `docs/EXTENSIONS_COMPAT.md`, EXT-005).

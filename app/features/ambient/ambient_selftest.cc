@@ -231,8 +231,8 @@ void AmbientSelfTest::Finish(AmbientFeature* f) {
   LOG(WARNING) << "AMBTEST RESULT " << (t.ok ? "PASS" : "FAIL");
   SetBrowserExitCode(t.ok ? 0 : 1);
   if (f->player_) f->player_->StopNow();
-  // Closing every tab closes the windows; the last one quits.
-  for (const TabInfo& tab : f->host_->AllTabs()) f->host_->CloseTab(tab.tab_id);
+  // Closing every window quits.
+  f->host_->CloseAllWindows();
 }
 
 void AmbientSelfTest::Step(AmbientFeature* f, int step) {

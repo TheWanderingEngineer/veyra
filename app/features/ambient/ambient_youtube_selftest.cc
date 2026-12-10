@@ -219,9 +219,9 @@ void AmbientYoutubeSelfTest::Finish(AmbientFeature* f, bool skipped) {
   SetBrowserExitCode(t.ok ? 0 : 1);
   Call(f, "ambient.pause");
   if (f->player_) f->player_->StopNow();
-  // Closing every tab closes the windows; the last one quits (after the
+  // Closing every window quits (after the
   // hidden browser has closed).
-  for (const TabInfo& tab : f->host_->AllTabs()) f->host_->CloseTab(tab.tab_id);
+  f->host_->CloseAllWindows();
 }
 
 void AmbientYoutubeSelfTest::Step(AmbientFeature* f, int step) {
