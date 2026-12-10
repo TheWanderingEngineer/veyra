@@ -283,19 +283,20 @@ bool VeyraWindow::MaybeOpenWheel(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFra
   }
 
   // The ring: the context's enabled actions that can run now.
-  const std::vector<std::string> enabled =
-      wheel::EnabledActions(prefs.GetString(wheel::ActionsPrefKey(target->context)), target->context);
+  // Every configured slot stays in its direction; the ones that cannot run now are dimmed (wheel::RingSlots).
+  const std::vector<wheel::Slot> slots =
+      wheel::RingSlots(prefs.GetString(wheel::ActionsPrefKey(target->context)), target->context,
+                       [&](const std::string& id) { return WheelActionAvailable(id, *target, browser); });
   std::vector<wheel::WedgeView> wedges;
-  for (const std::string& id : enabled) {
-    if (!WheelActionAvailable(id, *target, browser)) continue;
-    const wheel::ActionInfo* info = wheel::FindAction(id);
+  for (const wheel::Slot& slot : slots) {
+    const wheel::ActionInfo* info = wheel::FindAction(slot.id);
     if (!info) continue;
-    wedges.push_back({id, std::string(info->label), std::string(info->icon)});
+    wedges.push_back({slot.id, std::string(info->label), std::string(info->icon), slot.available});
   }
 #if VEYRA_TEST_HOOKS
   WheelTest().last_context = std::string(wheel::ContextName(target->context));
 #endif
-  if (wedges.size() < static_cast<size_t>(wheel::kMinWedges)) {
+  if (!wheel::RingCanOpen(slots)) {
     Trace("too-few");
     return give_up();
   }
@@ -346,10 +347,12 @@ bool VeyraWindow::WheelActionAvailable(const std::string& id, const WheelTarget&
   const bool web_page = IsWebUrl(t.page_url);
   if (id == "back") return browser->CanGoBack();
   if (id == "forward") return browser->CanGoForward();
-  if (id == "vaultPage" || id == "stashPage") return web_page && !is_private_ && UsableVault();
-  if (id == "vaultLink" || id == "stashLink") return !is_private_ && IsWebUrl(t.link_url) && UsableVault();
-  if (id == "vaultImage" || id == "stashImage") return !is_private_ && t.image_copyable && UsableVault();
-  if (id == "vaultQuote" || id == "stashText") return !is_private_ && UsableVault();
+  // Vault / Stash: also while not signed in to Veyra Sync (the Vault lives in the account); running one then opens
+  // the Vault or Stash, which offers the sign-in (RunWheelAction). Never in private windows.
+  if (id == "vaultPage" || id == "stashPage") return web_page && !is_private_;
+  if (id == "vaultLink" || id == "stashLink") return !is_private_ && IsWebUrl(t.link_url);
+  if (id == "vaultImage" || id == "stashImage") return !is_private_ && t.image_copyable;
+  if (id == "vaultQuote" || id == "stashText") return !is_private_;
   if (id == "openVault" || id == "openStash") return true;
   if (id == "sendPage") return web_page && !t.send_page_devices.empty();
   if (id == "sendLink") return !t.send_link_devices.empty();
@@ -403,6 +406,15 @@ void VeyraWindow::RunWheelAction(const std::string& id, const WheelTarget& t) {
       report(std::string(id) + (RunCommand(command) ? "" : " (did nothing)"));
       return;
     }
+  }
+  // Vault / Stash without a usable Vault (not signed in to Veyra Sync yet): open it, it explains and offers the
+  // sign-in, instead of the action silently doing nothing.
+  const bool to_vault = id == "vaultPage" || id == "vaultLink" || id == "vaultQuote" || id == "vaultImage";
+  const bool to_stash = id == "stashPage" || id == "stashLink" || id == "stashText" || id == "stashImage";
+  if ((to_vault || to_stash) && !UsableVault()) {
+    if (tab && active_tab_id_ != tab->id) ActivateTab(tab->id);
+    report(std::string(to_stash ? "stash" : "vault") + "=sign-in" + (RunCommand(to_stash ? "stash.open" : "vault.open") ? "" : " (did nothing)"));
+    return;
   }
   if (!browser) return;
   if (id == "back") {
@@ -576,6 +588,9 @@ bool VeyraWindow::HandleWheelTestCommand(const std::string& cmd, CefRefPtr<CefDi
     CefRefPtr<CefListValue> wedges = CefListValue::Create();
     for (const std::string& w : s.wedges) wedges->SetString(wedges->GetSize(), w);
     d->SetList("wedges", wedges);
+    CefRefPtr<CefListValue> off = CefListValue::Create();
+    for (const std::string& w : s.off) off->SetString(off->GetSize(), w);
+    d->SetList("off", off);
     d->SetDouble("cx", s.cx);
     d->SetDouble("cy", s.cy);
     d->SetDouble("radius", s.radius);

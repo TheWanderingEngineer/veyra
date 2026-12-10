@@ -35,6 +35,9 @@ struct WedgeView {
   std::string id;
   std::string label;
   std::string icon;
+  // False: the action cannot run here (no history for Back, a private window for Vault...). It keeps its slot, so
+  // every action is always in the same direction (muscle memory), drawn dimmed and never selectable.
+  bool enabled = true;
 };
 
 struct Look {
@@ -97,7 +100,8 @@ class Overlay {
     bool surface_visible = false;
     bool click_mode = false;
     int selected = -1;
-    std::vector<std::string> wedges;
+    std::vector<std::string> wedges;   // Every slot, in ring order.
+    std::vector<std::string> off;      // The slots that cannot run (dimmed).
     double cx = 0, cy = 0;             // The ring's centre (screen DIPs).
     double radius = 0;
     double scale = 1;                  // The display's device scale factor.
@@ -129,6 +133,8 @@ class Overlay {
  private:
   Overlay();
   void Close(int chosen);
+  // i if that slot can be chosen, else -1 (out of range or a dimmed slot).
+  int Usable(int i) const;
   void HideSoon();
   void Push(const std::string& script);
   std::string StateJson() const;

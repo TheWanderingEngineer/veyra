@@ -143,6 +143,13 @@ body::after {
 .plate {
   fill: var(--w-plate);
 }
+/* A slot whose action cannot run here keeps its place (muscle memory): no plate, its icon and label faded. */
+.plate.off {
+  fill: transparent;
+}
+.item.off {
+  opacity: 0.3;
+}
 
 /* ------------------------------------------------------------------ highlight */
 .hl {

@@ -358,11 +358,16 @@ let firstOpen = null;
     info(`open latency: Open() -> first frame ${s.openMs} ms; page "shown" ${s.shownMs} ms`);
     check(s.openMs >= 0 && s.openMs < 120, 'the first frame is up within 120 ms of the decision', `${s.openMs} ms`);
     check(s.context === 'page', 'context: page', s.context);
-    check(s.wedges.length >= 2 && s.wedges.length <= 8, 'the page ring has 2..8 wedges', s.wedges.join(','));
-    check(s.wedges[0] === 'newTab', 'up = New tab', s.wedges[0]);
-    check(!s.wedges.includes('vaultPage') && !s.wedges.includes('stashPage') && !s.wedges.includes('sendPage'),
-      'Vault / Stash / Send are left out while signed out');
-    check(!s.wedges.includes('back'), 'Back is left out with no history');
+    // Muscle memory: all 8 configured slots, every action in its fixed direction, also those that cannot run.
+    check(s.wedges.length === 8, 'the page ring keeps all 8 slots', s.wedges.join(','));
+    const deg = (id) => (s.wedges.indexOf(id) * 360) / s.wedges.length;
+    check(deg('newTab') === 0, 'New tab is up (0°)', String(deg('newTab')));
+    check(deg('vaultPage') === 90, 'Vault is right (90°)', String(deg('vaultPage')));
+    check(deg('stashPage') === 180, 'Stash is down (180°)', String(deg('stashPage')));
+    check(deg('back') === 270, 'Back is left (270°)', String(deg('back')));
+    check(s.off.includes('back'), 'Back is dimmed with no history (its slot stays)', s.off.join(','));
+    check(s.off.includes('sendPage'), 'Send is dimmed with no other device', s.off.join(','));
+    check(!s.off.includes('vaultPage') && !s.off.includes('stashPage'), 'Vault and Stash can run while signed out (they offer the sign-in)', s.off.join(','));
     check(Math.abs(s.cx - blank.x) < 2 && Math.abs(s.cy - blank.y) < 2, 'the ring is centred at the press',
       `${s.cx.toFixed(0)},${s.cy.toFixed(0)} vs ${blank.x.toFixed(0)},${blank.y.toFixed(0)}`);
     await mouse('move', wedgePoint(s, 0));
@@ -371,12 +376,18 @@ let firstOpen = null;
     check(!!(await until(async () => (await state()).selected === 1, 1500)), 'pointing at the next wedge moves the selection');
     await mouse('move', { x: s.cx + 3, y: s.cy - 2 });
     check(!!(await until(async () => (await state()).selected === -1, 1500)), 'the centre dead zone selects nothing');
-    await mouse('up', { x: s.cx + 3, y: s.cy - 2 });
+    // The dimmed Back slot: pointing at it selects nothing, releasing there runs nothing.
+    const backAt = wedgePoint(s, s.wedges.indexOf('back'));
+    await mouse('move', { x: (s.cx + backAt.x) / 2, y: (s.cy + backAt.y) / 2 });
+    await mouse('move', backAt);
+    await sleep(250);
+    check((await state()).selected === -1, 'pointing at a dimmed slot selects nothing');
+    await mouse('up', backAt);
     const after = await until(async () => {
       const x = await state();
       return !x.open ? x : null;
     }, 2000);
-    check(!!after && after.lastRan === '', 'releasing in the centre cancels (nothing runs)');
+    check(!!after && after.lastRan === '', 'releasing over a dimmed slot cancels (nothing runs)');
     const hidden = await until(async () => !(await state()).visible, 1500);
     check(!!hidden, 'the overlay hides after the fade');
   }
@@ -410,10 +421,10 @@ let firstOpen = null;
 async function ringRun(p, id, what, verify) {
   const s = await hold(p);
   if (!s) return check(false, `${what}: wheel opened`);
-  if (!s.wedges.includes(id)) {
+  if (!s.wedges.includes(id) || s.off.includes(id)) {
     await mouse('up', { x: s.cx, y: s.cy });
     await sleep(350);
-    return check(false, `${what}: "${id}" is in the ring`, s.wedges.join(','));
+    return check(false, `${what}: "${id}" is in the ring and can run`, `${s.wedges.join(',')} off ${s.off.join(',')}`);
   }
   const after = await runWedge(s, id);
   check(!!after, `${what}: release over "${id}" runs it`, after ? '' : JSON.stringify((await state()).ran));
@@ -442,6 +453,17 @@ await ringRun(blank, 'reopenClosed', 'page: Reopen closed tab', async () => {
   const st = await state();
   check(st.tabs.some((t) => t.url.startsWith(`${base}/target`)), 'page: Reopen brings the closed tab back', st.tabs.map((t) => t.url).join(' '));
   await closeOtherTabs(fixtureTab);
+});
+// Signed out of Veyra Sync: Save to Vault / Move to Stash open the Vault / Stash, which offer the sign-in.
+await ringRun(blank, 'vaultPage', 'page: Save to Vault (signed out)', async () => {
+  check((await lastReport('vault=')) === 'vault=sign-in', 'page: Save to Vault while signed out opens the Vault', await lastReport('vault='));
+  const st = await state();
+  check(st.tabs.some((t) => t.active && t.url.startsWith('veyra://vault')), 'page: the Vault page is shown (sign-in offer)', st.tabs.map((t) => t.url).join(' '));
+  await closeOtherTabs(fixtureTab);
+});
+await ringRun(blank, 'stashPage', 'page: Move to Stash (signed out)', async () => {
+  check((await lastReport('stash=')) === 'stash=sign-in', 'page: Move to Stash while signed out opens the Stash', await lastReport('stash='));
+  await sleep(300);
 });
 await ringRun(blank, 'commandCenter', 'page: Command center', async () => {
   const pal = await until(async () => (await targets()).find((x) => x.url.startsWith('veyra://palette')), 3000);
@@ -564,7 +586,8 @@ await ringRun(blank, 'commandCenter', 'page: Command center', async () => {
 // 11. Back appears once there is history; Veyra pages get their own ring.
 {
   const s = await hold(blank);
-  check(!!s && s.wedges.includes('back'), 'Back is offered once the tab has history', s && s.wedges.join(','));
+  check(!!s && !s.off.includes('back') && s.wedges.indexOf('back') * 360 / s.wedges.length === 270,
+    'Back can run once the tab has history, in the same place (270°)', s && `${s.wedges.join(',')} off ${s.off.join(',')}`);
   if (s) {
     await mouse('up', { x: s.cx, y: s.cy });
     await sleep(400);

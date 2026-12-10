@@ -297,6 +297,14 @@ std::vector<std::string> EnabledActions(std::string_view stored, Context c) {
   return out;
 }
 
+bool RingCanOpen(const std::vector<Slot>& slots) {
+  if (slots.size() < static_cast<size_t>(kMinWedges)) return false;
+  for (const Slot& s : slots) {
+    if (s.available) return true;
+  }
+  return false;
+}
+
 bool SupportsLinkAtTime(std::string_view page_url) { return !YouTubeId(page_url).empty(); }
 
 std::string LinkAtTime(std::string_view page_url, double seconds) {

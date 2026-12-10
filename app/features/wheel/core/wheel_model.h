@@ -95,6 +95,25 @@ std::string NormalizeActions(std::string_view stored, Context c);
 // The enabled actions in ring order (at most kMaxWedges).
 std::vector<std::string> EnabledActions(std::string_view stored, Context c);
 
+// The ring's slots: every enabled action in ring order, each marked whether it can run in this moment. An action that
+// cannot run keeps its slot (dimmed, not selectable), so slot i is always at i * 360 / count degrees: Back stays at
+// the left whether or not the tab has history (muscle memory).
+struct Slot {
+  std::string id;
+  bool available = true;
+};
+template <typename CanRun>
+std::vector<Slot> RingSlots(std::string_view stored, Context c, CanRun&& can_run) {
+  std::vector<Slot> out;
+  for (std::string& id : EnabledActions(stored, c)) {
+    const bool ok = can_run(id);
+    out.push_back({std::move(id), ok});
+  }
+  return out;
+}
+// A ring is worth showing with at least kMinWedges slots and one that can run.
+bool RingCanOpen(const std::vector<Slot>& slots);
+
 // "Copy link at current time": the page's address with the time, for YouTube watch / shorts / youtu.be pages
 // ("https://youtu.be/<id>?t=<seconds>"); "" for any other page (the action is then not offered).
 std::string LinkAtTime(std::string_view page_url, double seconds);
