@@ -2,8 +2,10 @@
 .SYNOPSIS
   The Kanban board page (WRK-002) end to end on a fresh, isolated profile, fully offline: a new board, cards added
   with Enter, a mouse drag between columns and inside one, Alt+Arrow, F2, the card's color, undo / redo, the board
-  name, saved and kept across a reload, two tabs of one board in step, deleted then restored, bad stored data, a
-  320-card board, and the board back after a restart.
+  name, saved and kept across a reload, two tabs of one board in step, deleted then restored, bad stored data,
+  checklists inside cards, colors under every theme / finish / palette, priority labels, the card menu
+  (kanban_looks.mjs), a 320-card board with no slow frame, and the board back after a restart.
+  $env:VEYRA_KB_SHOTS = <folder> saves light and dark screenshots.
 
 .DESCRIPTION
   Two runs of veyra.exe with the test-only CDP port on one profile, driven by kanban_cdp.mjs (bridge commands and

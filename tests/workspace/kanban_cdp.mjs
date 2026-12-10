@@ -7,10 +7,14 @@
 //    pointer gesture), Shift+Arrow moves a card, the card's color, undo / redo (keys), board name;
 //  - every change is saved (workspace.get) and survives a reload; two tabs of one board follow each other;
 //  - deleted in the sidebar: the page shows Restore, which brings it back; bad stored data never breaks the page;
-//  - a 320-card board renders and still drags (time and frame gaps printed);
+//  - a checklist added with the keyboard (C) opens inside its card and stays open across the restart;
+//  - looks and card features on a demo board (./kanban_looks.mjs): colors under every theme, finish and two palettes,
+//    priority labels, checklists opening with no overlap, the card menu;
+//  - a 320-card board renders and drags with no slow frame (frame gaps checked);
 //  - across a restart (phase "restart"): the board's tab comes back with its cards.
 // Prints "PASS|FAIL <what>" and "INFO <what>" lines; exits 1 on any failure.
 import { cdp, check, failures, info, sleep, until } from './ws_cdp_lib.mjs';
+import { looks } from './kanban_looks.mjs';
 
 const [port, platform, phase = 'main'] = process.argv.slice(2);
 const mac = platform === 'mac';
@@ -28,7 +32,7 @@ await until(() => sb.js(`!!document.querySelector('.tabs .new-tab')`), 20000);
 /** The columns and card titles on screen. */
 const columns = (p) =>
   p.js(`[...document.querySelectorAll('.board .col[data-col]')].map((c) => ({ id: c.dataset.col, title: c.querySelector('.col-title')?.textContent.trim() ?? '',
-    cards: [...c.querySelectorAll('.card[data-id] .title')].map((t) => t.textContent.trim()) }))`);
+    cards: [...c.querySelectorAll('.kc[data-id] .title')].map((t) => t.textContent.trim()) }))`);
 const cardsIn = async (p, i) => (await columns(p))[i]?.cards ?? [];
 const saved = async (p, id) => {
   const d = await p.call('workspace.get', { id });
@@ -36,8 +40,8 @@ const saved = async (p, id) => {
 };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const cardSel = (p, title) =>
-  p.js(`(() => { const t = [...document.querySelectorAll('.card[data-id] .title')].find((e) => e.textContent.trim() === ${JSON.stringify(title)});
-    return t ? '.card[data-id="' + t.closest('.card').dataset.id + '"]' : null; })()`);
+  p.js(`(() => { const t = [...document.querySelectorAll('.kc[data-id] .title')].find((e) => e.textContent.trim() === ${JSON.stringify(title)});
+    return t ? '.kc[data-id="' + t.closest('.kc').dataset.id + '"]' : null; })()`);
 async function openPage(id) {
   let t;
   await until(async () => (t = (await pageTargets(`veyra://kanban/?id=${id}`))[0]), 10000);
@@ -77,7 +81,7 @@ if (phase === 'main') {
   check(await addCards(p, 0, ['Alpha', 'Beta', 'Gamma', 'مهمة عربية']), 'the composer takes titles with Enter');
   check(same(await cardsIn(p, 0), ['Alpha', 'Beta', 'Gamma', 'مهمة عربية']), 'four cards in To do (one right-to-left)', JSON.stringify(await cardsIn(p, 0)));
   check(await until(async () => (await saved(p, id))?.cols[0].length === 4, 3000), 'the cards are saved');
-  check(await p.js(`getComputedStyle([...document.querySelectorAll('.card .title')].at(-1)).direction === 'rtl'`), 'Arabic text runs right to left');
+  check(await p.js(`getComputedStyle([...document.querySelectorAll('.kc .title')].at(-1)).direction === 'rtl'`), 'Arabic text runs right to left');
 
   // Drag Alpha into Doing with the mouse.
   await sleep(400); // The interactions chunk (preloaded at 200 ms).
@@ -107,7 +111,7 @@ if (phase === 'main') {
   await p.js(`document.querySelector(${JSON.stringify(await cardSel(p, 'Alpha'))}).focus(); 1`);
   await p.key('ArrowRight', 'shift');
   check(await until(async () => same(await cardsIn(p, 2), ['Alpha']), 2000), 'Shift+ArrowRight moves the card to Done', JSON.stringify(await columns(p)) + ' focus=' + (await p.js('document.activeElement?.className')));
-  check(await until(() => p.js(`document.activeElement?.matches('.card[data-id]') && document.activeElement.textContent.includes('Alpha')`), 2000), 'the moved card keeps the focus');
+  check(await until(() => p.js(`document.activeElement?.matches('.kc[data-id]') && document.activeElement.textContent.includes('Alpha')`), 2000), 'the moved card keeps the focus');
   await p.key('F2');
   if (await until(() => p.js(`document.activeElement?.tagName === 'TEXTAREA'`), 3000)) {
     await p.js(`document.activeElement.select(); 1`);
@@ -139,11 +143,37 @@ if (phase === 'main') {
   check(await until(() => p.js(`document.title === 'Launch plan'`), 2000), 'renaming the board renames the tab');
   check(await until(async () => (await saved(p, id))?.title === 'Launch plan', 3000), 'the name is saved');
 
+  // A checklist from the keyboard: C on Beta opens it with the add field focused.
+  await p.js(`document.querySelector(${JSON.stringify(await cardSel(p, 'Beta'))}).focus(); 1`);
+  await p.key('c');
+  if (check(await until(() => p.js(`!!document.activeElement?.matches('.kc .cl .add')`), 3000), 'C opens a checklist with the add field focused')) {
+    await p.type('Step one');
+    await p.key('Enter');
+    await p.type('Step two');
+    await p.key('Enter');
+    await p.key('Escape');
+    check(await until(async () => {
+      const s = await saved(p, id);
+      const beta = Object.values(s.data.cards).find((c) => c.title === 'Beta');
+      return beta?.open === true && beta.checks.map((c) => c.text).join() === 'Step one,Step two';
+    }, 3000), 'the items and the open checklist are saved');
+    const [betaSel, gammaSel] = [await cardSel(p, 'Beta'), await cardSel(p, 'Gamma')];
+    const gap = await p.js(`document.querySelector(${JSON.stringify(gammaSel)}).getBoundingClientRect().top - document.querySelector(${JSON.stringify(betaSel)}).getBoundingClientRect().bottom`);
+    check(gap > 0, `the open checklist does not overlap the card below (gap ${gap} px)`);
+  }
+
+  await looks({ sb, pageTargets, connect, mac });
+  // Back to the board's tab (closing the demo tab may have activated another one).
+  const rows = await sb.js(`[...document.querySelectorAll('.tabs .tab[data-key^="t"]')].map((e) => ({ id: Number(e.dataset.key.slice(1)), title: e.querySelector('.title')?.textContent.trim() ?? '' }))`);
+  const mine = rows.find((r) => r.title.startsWith('Launch plan'));
+  if (mine) await sb.call('tabs.activate', { id: mine.id });
+  await sleep(300);
+
   // ---------------------------------------------------------------- reload
   const before = await columns(p);
   await sb.call('nav.reload'); // The browser's Reload (a page's own location.reload loses its event subscription: reported).
   await sleep(300);
-  await until(() => p.js(`!!document.querySelector('.board .col[data-col] .card')`), 10000);
+  await until(() => p.js(`!!document.querySelector('.board .col[data-col] .kc')`), 10000);
   check(same(await columns(p), before), 'everything is there after a reload', JSON.stringify(await columns(p)));
   check(p.errors.length === 0, 'no page errors', p.errors.join(' | ').slice(0, 300));
 
@@ -161,7 +191,7 @@ if (phase === 'main') {
     return false;
   }, 8000);
   if (check(!!p2, 'a second tab opens the same board')) {
-    await until(() => p2.js(`!!document.querySelector('.board .card')`), 8000);
+    await until(() => p2.js(`!!document.querySelector('.board .kc')`), 8000);
     await addCards(p2, 1, ['From tab two']);
     check(await until(async () => (await cardsIn(p, 1)).includes('From tab two'), 4000), 'a card added in one tab shows in the other');
     p2.close();
@@ -191,7 +221,7 @@ if (phase === 'main') {
   } else check(false, 'workspace.create with bad data', JSON.stringify(bad));
 
   // ---------------------------------------------------------------- a big board
-  const big = { v: 1, columns: [], cards: {}, labels: [{ id: 'l1', name: 'Bug', color: 'pink' }], archive: [] };
+  const big = { v: 2, columns: [], cards: {}, labels: [{ id: 'l1', name: 'Bug', color: 'pink' }], archive: [] };
   const tones = ['', 'yellow', 'blue', 'green', 'pink', 'purple'];
   for (let c = 0; c < 4; c++) {
     const col = { id: `c${c}`, title: `Column ${c + 1}`, color: '', wip: 0, collapsed: false, cards: [] };
@@ -207,8 +237,8 @@ if (phase === 'main') {
     const t0 = Date.now();
     await sb.call('tabs.new', { url: `veyra://kanban/?id=${bigDoc.id}` });
     const pg = await openPage(bigDoc.id);
-    await until(() => pg.js(`document.querySelectorAll('.card[data-id]').length === 320`), 10000);
-    const n = await pg.js(`document.querySelectorAll('.card[data-id]').length`);
+    await until(() => pg.js(`document.querySelectorAll('.kc[data-id]').length === 320`), 10000);
+    const n = await pg.js(`document.querySelectorAll('.kc[data-id]').length`);
     check(n === 320, `a 320-card board renders (${n} cards, ${Date.now() - t0} ms from opening the tab)`);
     await sleep(500);
     // Frame gaps while dragging a card across the board.
@@ -222,6 +252,8 @@ if (phase === 'main') {
     const sorted = [...gaps].sort((x, y) => x - y);
     const p95 = sorted[Math.floor(sorted.length * 0.95)] ?? 0;
     info(`320 cards, during the drag: ${gaps.length} frames, median ${sorted[Math.floor(sorted.length / 2)]?.toFixed(1)} ms, p95 ${p95.toFixed(1)} ms, max ${sorted.at(-1)?.toFixed(1)} ms`);
+    // Up to 0.3.1 each pick-up and drop cost a 240-350 ms frame here (a layout per card in the glide).
+    check(sorted.at(-1) < 100, `320 cards: no slow frame while dragging (max ${sorted.at(-1)?.toFixed(1)} ms, limit 100)`);
     check(pg.errors.length === 0, 'big board: no page errors', pg.errors.join(' | ').slice(0, 300));
     pg.close();
   } else check(false, 'workspace.create big board', JSON.stringify(bigDoc).slice(0, 200));
@@ -252,6 +284,8 @@ if (phase === 'restart') {
   if (check(!!p, 'the restored tab loads the board')) {
     const cols = await columns(p);
     check(cols[0]?.cards.length === 3 && cols[2]?.cards[0] === 'Alpha done', 'the cards survived the restart', JSON.stringify(cols));
+    const beta = await cardSel(p, 'Beta');
+    check(!!beta && (await until(() => p.js(`document.querySelectorAll(${JSON.stringify(beta + '.expanded .cl .row')}).length === 2`), 4000)), 'the open checklist (two items) survived the restart');
     check((await p.js('document.title')) === 'Launch plan', 'the name survived the restart');
   }
   void sb.call('app.quit').catch(() => {});

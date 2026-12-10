@@ -1,7 +1,7 @@
 // Board edits used by the lazy chunks only (drag and drop, archive, column menu, card sheet; WRK-002): the page
 // budget. Pure, like ./board.ts.
 import { parseTone } from '../../lib/tones';
-import { LIMITS, PRIORITIES, locate, newId, taken, mapCol, type Board, type Card } from './board';
+import { LIMITS, NO_FILTER, PRIORITIES, daysTo, filterCount, locate, newId, taken, mapCol, type Board, type Card, type Filter } from './board';
 
 /** Deletes a column; its cards go to the archive (restorable). */
 export function deleteColumn(b: Board, colId: string): Board {
@@ -110,12 +110,44 @@ export function fullIndex(list: readonly string[], shown: readonly string[], slo
   return rest.indexOf(vis[vis.length - 1]!) + 1;
 }
 
-/** Search: every word must appear in the title, description, checklist or a label name (case-insensitive). */
-export function matcher(b: Board, query: string): ((c: Card) => boolean) | null {
+/** 'YYYY-MM-DD' of today + days (local time). */
+export function isoDay(days = 0, now = new Date()): string {
+  const t = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days);
+  return [t.getFullYear(), String(t.getMonth() + 1).padStart(2, '0'), String(t.getDate()).padStart(2, '0')].join('-');
+}
+
+/** A copy of a card right below it (same content, new ids). */
+export function duplicateCard(b: Board, cardId: string, now = Date.now()): [Board, string] {
+  const at = locate(b, cardId);
+  if (!at || Object.keys(b.cards).length >= LIMITS.cards) return [b, ''];
+  const id = newId(taken(b));
+  const src = b.cards[cardId]!;
+  const checks = src.checks.map((k) => ({ ...k, id: newId() }));
+  const next = mapCol(b, b.columns[at.col]!.id, (c) => {
+    const list = [...c.cards];
+    list.splice(at.index + 1, 0, id);
+    return { ...c, cards: list };
+  });
+  return [{ ...next, cards: { ...b.cards, [id]: { ...src, id, checks, created: now } } }, id];
+}
+
+/** Search and filter (null when neither is set): every word must appear in the title, description, checklist or a
+ *  label name, or be the priority's name (case-insensitive), and the card must pass the filter. */
+export function matcher(b: Board, query: string, f: Filter = NO_FILTER, now = new Date()): ((c: Card) => boolean) | null {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return null;
+  if (!words.length && !filterCount(f)) return null;
   const names = new Map(b.labels.map((l) => [l.id, l.name.toLowerCase()]));
+  const prios = new Set(f.prio);
+  const inDue = (due: string) => {
+    if (!f.due) return true;
+    if (f.due === 'none') return !due;
+    if (!due) return false;
+    const d = daysTo(due, now);
+    return f.due === 'overdue' ? d < 0 : d >= 0 && d <= 7;
+  };
   return (c) => {
+    if ((prios.size && !prios.has(c.prio)) || (f.labels.length && !c.labels.some((l) => f.labels.includes(l))) || !inDue(c.due)) return false;
+    if (!words.length) return true;
     const hay = [c.title, c.desc, ...c.checks.map((x) => x.text)].join('\n').toLowerCase() + '\n' + c.labels.map((l) => names.get(l) ?? '').join('\n');
     const prio = PRIORITIES[c.prio]!.toLowerCase();
     return words.every((w) => hay.includes(w) || (c.prio > 0 && w === prio));

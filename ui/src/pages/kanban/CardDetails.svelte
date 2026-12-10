@@ -1,7 +1,8 @@
 <script lang="ts">
-  // The card sheet (lazy chunk): title, look (tone), labels, due date, priority, description and checklist. Every
-  // change is saved at once through `edit` (one undo step each; typing in one field merges into one step).
-  import { onMount } from 'svelte';
+  // The card sheet (lazy chunk): title, priority, due date, labels, color, description and checklist (the same
+  // ./Checklist.svelte as on the board). Every change is saved at once through `edit` (one undo step each; typing in
+  // one field merges into one step).
+  import { onMount, type Component } from 'svelte';
   import * as B from './board';
   import * as O from './ops';
   import { TONES } from '../../lib/tones';
@@ -15,16 +16,29 @@
     board,
     id,
     edit,
+    Checklist,
     onarchive,
     onclose,
-  }: { board: B.Board; id: string; edit: (fn: (b: B.Board) => B.Board, key?: string) => void; onarchive: (id: string) => void; onclose: () => void } = $props();
+  }: {
+    board: B.Board;
+    id: string;
+    edit: (fn: (b: B.Board) => B.Board, key?: string) => void;
+    Checklist: Component<{ card: B.Card; inSheet?: boolean }> | null;
+    onarchive: (id: string) => void;
+    onclose: () => void;
+  } = $props();
 
   let dialog: HTMLDialogElement;
   let newLabel = $state('');
   let addingLabel = $state(false);
   const card = $derived(board.cards[id]);
   const prog = $derived(card ? B.progress(card) : { done: 0, total: 0 });
-  const colName = $derived(board.columns.find((c) => c.cards.includes(id))?.title ?? '');
+  const col = $derived(board.columns.find((c) => c.cards.includes(id)));
+  const DUES = [
+    ['Today', 0],
+    ['Tomorrow', 1],
+    ['Next week', 7],
+  ] as const;
 
   onMount(() => {
     dialog.showModal();
@@ -32,14 +46,6 @@
   });
 
   const patch = (p: Partial<B.Card>, key = '') => edit((b) => B.updateCard(b, id, p), key);
-  const setChecks = (fn: (c: B.Check[]) => B.Check[], key = '') => card && patch({ checks: fn(card.checks) }, key);
-
-  function addCheck(input: HTMLInputElement) {
-    const t = input.value.trim();
-    if (!t || !card || card.checks.length >= B.LIMITS.checks) return;
-    setChecks((c) => [...c, { id: B.newId(), text: t.slice(0, B.LIMITS.title), done: false }]);
-    input.value = '';
-  }
 
   function toggleLabel(l: string) {
     if (!card) return;
@@ -48,6 +54,8 @@
 
   function createLabel() {
     const name = newLabel.trim();
+    addingLabel = false;
+    newLabel = '';
     if (!name) return;
     const used = new Set(board.labels.map((l) => l.color));
     const color = TONES.find((t) => !used.has(t)) ?? TONES[board.labels.length % TONES.length]!;
@@ -56,8 +64,6 @@
       const c = next.cards[id];
       return lid && c && !c.labels.includes(lid) ? B.updateCard(next, id, { labels: [...c.labels, lid] }) : next;
     });
-    newLabel = '';
-    addingLabel = false;
   }
 
   function key(e: KeyboardEvent) {
@@ -69,11 +75,11 @@
 <dialog bind:this={dialog} class="sheet" tabindex="-1" aria-label="Card details" onclose={onclose} onkeydown={key}>
   {#if card}
     <header class="head">
-      <span class="where">{colName}</span>
-      <button type="button" class="x" aria-label="Close" onclick={() => dialog.close()}><I d={PX.close} /></button>
+      {#if col}<span class="where" dir="auto"><span class="dot tone tone-{col.color || 'grey'}"></span>{col.title || 'Column'}</span>{/if}
+      <button type="button" class="x" aria-label="Close" title="Close (Esc)" onclick={() => dialog.close()}><I d={PX.close} /></button>
     </header>
     <textarea
-      class="title display"
+      class="title"
       dir="auto"
       rows="1"
       aria-label="Title"
@@ -85,21 +91,34 @@
     ></textarea>
 
     <div class="grid">
-      <span class="k"><I d={PX.drop} size={15} />Color</span>
-      <Swatches value={card.color} onpick={(t) => patch({ color: t })} label="Card color" />
+      <span class="k"><I d={P.flag} size={15} />Priority</span>
+      <div class="row" role="radiogroup" aria-label="Priority">
+        {#each B.PRIORITIES as name, p (p)}
+          <button type="button" role="radio" class="pill pr p{p}" aria-checked={card.prio === p} onclick={() => patch({ prio: p })}><span class="pdot"></span>{name}</button>
+        {/each}
+      </div>
+
+      <span class="k"><I d={P.calendar} size={15} />Due</span>
+      <div class="row">
+        {#each DUES as [name, days] (name)}
+          {@const v = O.isoDay(days)}
+          <button type="button" class="pill" aria-pressed={card.due === v} onclick={() => patch({ due: card.due === v ? '' : v })}>{name}</button>
+        {/each}
+        <input class="pill date {B.dueState(card.due)}" type="date" aria-label="Due date" value={card.due} onchange={(e) => patch({ due: e.currentTarget.value })} />
+        {#if card.due}<button type="button" class="pill icon" aria-label="Clear the due date" title="Clear" onclick={() => patch({ due: '' })}><I d={PX.close} size={13} /></button>{/if}
+        {#if B.dueState(card.due) === 'overdue'}<span class="late">Overdue</span>{/if}
+      </div>
 
       <span class="k"><I d={PX.tag} size={15} />Labels</span>
-      <div class="labels">
+      <div class="row">
         {#each board.labels as l (l.id)}
-          <button type="button" class="label tone tone-{l.color}" aria-pressed={card.labels.includes(l.id)} onclick={() => toggleLabel(l.id)}>
-            {l.name}
-          </button>
+          <button type="button" class="pill label tone-{l.color}" aria-pressed={card.labels.includes(l.id)} onclick={() => toggleLabel(l.id)} dir="auto"><span class="ldot"></span>{l.name}</button>
         {/each}
         {#if addingLabel}
           <input
-            class="label-new"
+            class="pill label-new"
             dir="auto"
-            placeholder="Label"
+            placeholder="Label name"
             aria-label="New label"
             maxlength={B.LIMITS.label}
             bind:value={newLabel}
@@ -108,34 +127,22 @@
               else if (e.key === 'Escape') (e.stopPropagation(), e.preventDefault(), (addingLabel = false));
             }}
             onblur={createLabel}
+            use:focusNow
           />
         {:else}
-          <button type="button" class="label add" aria-label="New label" title="New label" onclick={() => (addingLabel = true)}><I d={P.plus} size={13} /></button>
+          <button type="button" class="pill icon" aria-label="New label" title="New label" onclick={() => (addingLabel = true)}><I d={P.plus} size={13} /></button>
         {/if}
       </div>
 
-      <span class="k"><I d={P.calendar} size={15} />Due</span>
-      <div class="row">
-        <input class="field date {B.dueState(card.due)}" type="date" aria-label="Due date" value={card.due} onchange={(e) => patch({ due: e.currentTarget.value })} />
-        {#if card.due}<button type="button" class="x" aria-label="Clear due date" onclick={() => patch({ due: '' })}><I d={PX.close} size={14} /></button>{/if}
-        {#if B.dueState(card.due) === 'overdue'}<span class="late">Overdue</span>{/if}
-      </div>
-
-      <span class="k"><I d={P.flag} size={15} />Priority</span>
-      <div class="prios" role="radiogroup" aria-label="Priority">
-        {#each B.PRIORITIES as name, p (p)}
-          <button type="button" role="radio" class="prio p{p}" aria-checked={card.prio === p} title={name} onclick={() => patch({ prio: p })}>
-            {#if p}<I d={P.flag} size={13} />{/if}{name}
-          </button>
-        {/each}
-      </div>
+      <span class="k"><I d={PX.drop} size={15} />Color</span>
+      <Swatches value={card.color} onpick={(t) => patch({ color: t })} label="Card color" />
     </div>
 
     <textarea
       class="desc"
       dir="auto"
       rows="3"
-      placeholder="Description"
+      placeholder="Add a description"
       aria-label="Description"
       maxlength={B.LIMITS.desc}
       value={card.desc}
@@ -144,27 +151,16 @@
     ></textarea>
 
     <section class="checks" aria-label="Checklist">
+      <div class="checks-head">
+        <span class="k"><I d={P.check} size={15} />Checklist</span>
+        {#if prog.total}<span class="n">{prog.done} of {prog.total}</span>{/if}
+      </div>
       {#if prog.total}
         <div class="bar" role="progressbar" aria-label="Checklist" aria-valuemin="0" aria-valuemax={prog.total} aria-valuenow={prog.done}>
           <span style:scale="{prog.done / prog.total} 1"></span>
         </div>
       {/if}
-      <ul>
-        {#each card.checks as c (c.id)}
-          <li class:done={c.done}>
-            <input type="checkbox" checked={c.done} aria-label="Done" onchange={(e) => setChecks((l) => l.map((x) => (x.id === c.id ? { ...x, done: e.currentTarget.checked } : x)))} />
-            <input
-              class="check-text"
-              dir="auto"
-              value={c.text}
-              aria-label="Item"
-              oninput={(e) => setChecks((l) => l.map((x) => (x.id === c.id ? { ...x, text: e.currentTarget.value } : x)), `chk:${c.id}`)}
-            />
-            <button type="button" class="x" aria-label="Remove item" onclick={() => setChecks((l) => l.filter((x) => x.id !== c.id))}><I d={PX.close} size={13} /></button>
-          </li>
-        {/each}
-      </ul>
-      <input class="check-add" dir="auto" placeholder="Add an item" aria-label="Add a checklist item" onkeydown={(e) => e.key === 'Enter' && addCheck(e.currentTarget)} />
+      {#if Checklist}<Checklist {card} inSheet />{/if}
     </section>
 
     <footer class="foot">
@@ -174,34 +170,77 @@
   {/if}
 </dialog>
 
+<script lang="ts" module>
+  function focusNow(el: HTMLInputElement) {
+    queueMicrotask(() => el.focus());
+  }
+</script>
+
 <style>
   .sheet:focus-visible {
     outline: none;
   }
   .sheet {
-    width: min(560px, calc(100vw - 32px));
+    width: min(600px, calc(100vw - 32px));
     max-height: calc(100vh - 48px);
-    padding: var(--space-4) var(--space-6) var(--space-4);
+    padding: var(--space-4) 28px var(--space-4);
     border: 0;
     overflow: auto;
+  }
+  .sheet[open] {
+    animation: rise var(--motion-emphasis) var(--ease-spring);
+  }
+  .sheet[open]::backdrop {
+    animation: fade var(--motion-standard) var(--ease-out);
+  }
+  @keyframes rise {
+    from {
+      opacity: 0;
+      translate: 0 10px;
+      scale: 0.985;
+    }
+  }
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .sheet[open],
+    .sheet[open]::backdrop {
+      animation: none;
+    }
   }
   .head {
     display: flex;
     align-items: center;
-    margin-bottom: 2px;
+    min-height: 28px;
+    margin-bottom: 4px;
   }
   .where {
-    color: var(--text-tertiary);
-    font-size: var(--text-xs);
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    max-width: 70%;
+    overflow: hidden;
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
     font-weight: var(--weight-medium);
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--tone);
   }
   .x {
     display: inline-grid;
     place-items: center;
-    width: 26px;
-    height: 26px;
+    width: 28px;
+    height: 28px;
     margin-inline-start: auto;
     padding: 0;
     border: 0;
@@ -216,17 +255,23 @@
   }
   .title {
     width: 100%;
-    margin: 0 -6px var(--space-3);
-    padding: 2px 6px;
+    margin: 0 -8px var(--space-4);
+    padding: 4px 8px;
     border: 0;
     border-radius: var(--radius-md);
     outline: none;
     background: transparent;
-    font-size: var(--text-3xl);
+    font-size: 22px;
+    font-weight: var(--weight-semibold);
+    font-feature-settings: var(--font-display-features);
+    letter-spacing: -0.012em;
     line-height: 1.3;
     resize: none;
     overflow: hidden;
     box-sizing: content-box;
+  }
+  .title:hover {
+    background: var(--surface-hover);
   }
   .title:focus-visible,
   .desc:focus-visible {
@@ -234,65 +279,109 @@
   }
   .grid {
     display: grid;
-    grid-template-columns: 96px 1fr;
+    grid-template-columns: 100px 1fr;
     align-items: center;
-    gap: 12px var(--space-3);
+    gap: 14px var(--space-3);
   }
   .k {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 7px;
     color: var(--text-secondary);
     font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
   }
-  .labels,
-  .row,
-  .prios {
+  .row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
   }
-  .label {
-    height: 24px;
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    height: 26px;
     padding: 0 10px;
     border: 0;
     border-radius: var(--radius-full);
-    background: color-mix(in oklab, var(--tone, var(--text-tertiary)) 14%, transparent);
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--border-strong);
     color: var(--text-secondary);
+    font: inherit;
     font-size: var(--text-sm);
+    white-space: nowrap;
     cursor: pointer;
     transition:
       background-color var(--motion-micro) var(--ease-standard),
+      box-shadow var(--motion-micro) var(--ease-standard),
       scale var(--motion-standard) var(--ease-spring);
   }
-  .label[aria-pressed='true'] {
-    background: var(--tone);
-    color: light-dark(#fff, #14131b);
-    font-weight: var(--weight-medium);
+  .pill:hover {
+    background: var(--surface-hover);
+    color: var(--text-primary);
   }
-  .label:active {
-    scale: 0.95;
+  .pill:active {
+    scale: 0.96;
   }
-  .label.add {
-    display: inline-grid;
-    place-items: center;
-    width: 24px;
+  .pill:focus-visible {
+    outline: var(--focus-w) solid var(--focus-ring);
+    outline-offset: 1px;
+  }
+  .pill.icon {
+    width: 26px;
+    justify-content: center;
     padding: 0;
   }
+  .pill[aria-pressed='true'] {
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1.5px var(--accent);
+    color: var(--text-primary);
+  }
+  .pdot,
+  .ldot {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--c, var(--text-disabled));
+  }
+  .ldot {
+    background: var(--tone);
+  }
+  .p1 {
+    --c: light-dark(#5b6478, #a3acc2);
+  }
+  .p2 {
+    --c: light-dark(#946200, #f0c35a);
+  }
+  .p3 {
+    --c: light-dark(#c2410c, #ffa86b);
+  }
+  .p4 {
+    --c: var(--danger);
+  }
+  .pr[aria-checked='true'] {
+    background: color-mix(in oklab, var(--c, var(--text-tertiary)) 14%, transparent);
+    box-shadow: inset 0 0 0 1.5px var(--c, var(--text-tertiary));
+    color: var(--text-primary);
+    font-weight: var(--weight-medium);
+  }
+  .label[aria-pressed='true'] {
+    background: color-mix(in oklab, var(--tone) 16%, transparent);
+    box-shadow: inset 0 0 0 1.5px var(--tone);
+  }
   .label-new {
-    width: 120px;
-    height: 24px;
-    padding: 0 10px;
-    border: 0;
-    border-radius: var(--radius-full);
+    width: 130px;
     outline: none;
     background: var(--surface);
     box-shadow: inset 0 0 0 1.5px var(--focus-ring);
-    font-size: var(--text-sm);
+    color: var(--text-primary);
+    cursor: text;
   }
   .date {
-    height: 30px;
+    padding: 0 8px;
     color-scheme: inherit;
   }
   .date.overdue {
@@ -301,56 +390,35 @@
   .late {
     color: var(--danger);
     font-size: var(--text-sm);
-  }
-  .prio {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    height: 26px;
-    padding: 0 9px;
-    border: 0;
-    border-radius: var(--radius-full);
-    background: transparent;
-    box-shadow: inset 0 0 0 1px var(--border);
-    color: var(--text-secondary);
-    font-size: var(--text-sm);
-    cursor: pointer;
-  }
-  .prio[aria-checked='true'] {
-    background: var(--accent-soft);
-    box-shadow: inset 0 0 0 1.5px var(--accent);
-    color: var(--text-primary);
-  }
-  .prio.p2 :global(svg) {
-    color: light-dark(#2a6fd6, #8ab8ff);
-  }
-  .prio.p3 :global(svg) {
-    color: light-dark(#cc5f12, #ffae6e);
-  }
-  .prio.p4 :global(svg) {
-    color: var(--danger);
+    font-weight: var(--weight-medium);
   }
   .desc {
     width: 100%;
-    min-height: 72px;
-    margin: var(--space-4) 0 var(--space-2);
-    padding: 10px 12px;
+    min-height: 84px;
+    margin: var(--space-5) 0 var(--space-4);
+    padding: 12px 14px;
     border: 0;
     border-radius: var(--radius-lg);
     outline: none;
     background: var(--surface-hover);
-    line-height: 1.55;
+    line-height: 1.6;
     resize: none;
     overflow: hidden;
   }
-  .checks ul {
-    margin: 0;
-    padding: 0;
-    list-style: none;
+  .checks-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+  }
+  .n {
+    color: var(--text-tertiary);
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
   }
   .bar {
     height: 4px;
-    margin: var(--space-2) 0;
+    margin-bottom: 8px;
     overflow: hidden;
     border-radius: var(--radius-full);
     background: var(--surface-hover);
@@ -358,52 +426,10 @@
   .bar span {
     display: block;
     height: 100%;
+    border-radius: inherit;
     background: var(--success);
     transform-origin: 0 50%;
     transition: scale var(--motion-emphasis) var(--ease-spring);
-  }
-  .checks li {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 32px;
-  }
-  .checks li .x {
-    opacity: 0;
-  }
-  .checks li:hover .x,
-  .checks li:focus-within .x {
-    opacity: 1;
-  }
-  input[type='checkbox'] {
-    width: 16px;
-    height: 16px;
-    margin: 0;
-    accent-color: var(--accent);
-  }
-  .check-text,
-  .check-add {
-    flex: 1;
-    min-width: 0;
-    height: 28px;
-    padding: 0 6px;
-    border: 0;
-    border-radius: var(--radius-sm);
-    outline: none;
-    background: transparent;
-  }
-  .check-text:focus-visible,
-  .check-add:focus-visible {
-    background: var(--surface-hover);
-  }
-  .done .check-text {
-    color: var(--text-tertiary);
-    text-decoration: line-through;
-  }
-  .check-add {
-    width: 100%;
-    margin-top: 2px;
-    padding-inline-start: 30px;
   }
   .foot {
     display: flex;
