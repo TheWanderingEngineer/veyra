@@ -68,9 +68,14 @@ The context comes from Chromium's context menu data, first match wins: link, sel
 | video | Pop out (PiP) | Speed | Vault | Send | Stash | Link at time (YouTube) | Back | Mute tab |
 | veyra | New tab | Reopen | Open Vault | Downloads | Open Stash | History | Back | Command |
 
-An action that cannot run in the moment is left out of that ring (Back without history, Vault / Stash while signed
-out or in private windows, Send with no other device, Link at time off YouTube, Copy image for an image without
-pixels). Send with several devices opens a second ring of device names (click to choose).
+**Slots never move (muscle memory).** The ring always has the context's configured number of slots (8 by default),
+slot i at i × 360 / count degrees clockwise from the top. An action that cannot run in the moment keeps its slot,
+drawn dimmed (no plate, faded icon and label) and never selectable: pointing at it highlights nothing, releasing or
+clicking there runs nothing (`wheel::RingSlots`, `WedgeView::enabled`, state `wedges[i].off`). Cannot run: Back
+without history, Vault / Stash in private windows, Send with no other device, Link at time off YouTube, Copy image
+for an image without pixels. The ring opens when at least one slot can run. Vault / Stash while not signed in to
+Veyra Sync stay available: running one opens the Vault page / the Stash panel, which offer the sign-in. Send with
+several devices opens a second ring of device names (click to choose).
 
 ## Test commands (`--veyra-wheel-test`, test builds only, from the sidebar)
 

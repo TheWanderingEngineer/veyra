@@ -205,6 +205,7 @@ std::string Overlay::StateJson() const {
     item->SetString("id", w.id);
     item->SetString("label", w.label);
     item->SetString("icon", w.icon);
+    if (!w.enabled) item->SetBool("off", true);
     wedges->SetDictionary(wedges->GetSize(), item);
   }
   d->SetList("wedges", wedges);
@@ -335,10 +336,16 @@ void Overlay::Replace(std::vector<WedgeView> wedges, std::function<void(const st
   Push("veyraWheel.replace(" + StateJson() + ")");
 }
 
+int Overlay::Usable(int i) const {
+  return i >= 0 && i < static_cast<int>(request_.wedges.size()) && request_.wedges[static_cast<size_t>(i)].enabled
+             ? i
+             : -1;
+}
+
 void Overlay::PointerMoved(double x, double y) {
   if (!open_) return;
-  const int before = selector_.current();
-  const int now = selector_.Update(x - cx_, y - cy_);
+  const int before = Usable(selector_.current());
+  const int now = Usable(selector_.Update(x - cx_, y - cy_));
   if (now != before) Push("veyraWheel.select(" + std::to_string(now) + ")");
 }
 
@@ -351,14 +358,16 @@ void Overlay::RightReleased(double x, double y) {
     if (surface_) surface_->SetClickMode(true);
     return;
   }
-  Close(selector_.current());
+  Close(Usable(selector_.current()));  // Over a dimmed slot: nothing runs.
 }
 
 void Overlay::Clicked(double x, double y) {
   if (!open_) return;
   if (right_held_) return;  // Release mode decides on the release.
-  Close(WedgeAt(x - cx_, y - cy_, static_cast<int>(request_.wedges.size()), metrics_.dead_zone,
-                metrics_.outer_radius + 12));
+  const int at = WedgeAt(x - cx_, y - cy_, static_cast<int>(request_.wedges.size()), metrics_.dead_zone,
+                         metrics_.outer_radius + 12);
+  if (at >= 0 && Usable(at) < 0) return;  // A click on a dimmed slot: the ring stays open.
+  Close(at);
 }
 
 void Overlay::Dismissed() {
@@ -512,9 +521,13 @@ Overlay::TestState Overlay::GetTestState() const {
   s.open = open_;
   s.surface_visible = surface_ && surface_->visible();
   s.click_mode = click_mode_;
-  s.selected = selector_.current();
+  s.selected = Usable(selector_.current());
   s.wedges.clear();
-  for (const WedgeView& w : request_.wedges) s.wedges.push_back(w.id);
+  s.off.clear();
+  for (const WedgeView& w : request_.wedges) {
+    s.wedges.push_back(w.id);
+    if (!w.enabled) s.off.push_back(w.id);
+  }
   s.cx = cx_;
   s.cy = cy_;
   s.radius = metrics_.outer_radius;

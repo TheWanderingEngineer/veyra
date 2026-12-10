@@ -18,6 +18,8 @@ interface Wedge {
   id: string;
   label: string;
   icon: string;
+  /** The action cannot run here: the slot keeps its direction, dimmed and never selected. */
+  off?: boolean;
 }
 
 interface WheelState {
@@ -120,7 +122,7 @@ function build(s: WheelState): HTMLDivElement {
   const plates = el('g', { class: 'plates' }, svg);
   for (let i = 0; i < count; i++) {
     const [a0, a1] = wedgeSpan(i, count, 3, (r0 + r1) / 2);
-    el('path', { class: 'plate', d: sectorPath(r0 + 3, r1 - 4, a0, a1, 7) }, plates);
+    el('path', { class: s.wedges[i]!.off ? 'plate off' : 'plate', d: sectorPath(r0 + 3, r1 - 4, a0, a1, 7) }, plates);
   }
   // The highlight: one wedge shape, rotated to the selected wedge.
   highlight = el('g', { class: 'hl' }, svg);
@@ -137,7 +139,7 @@ function build(s: WheelState): HTMLDivElement {
   for (let i = 0; i < count; i++) {
     const w = s.wedges[i]!;
     const pos = itemPosition(i, count, r0, r1, withLabel);
-    const g = el('g', { class: 'item', 'data-id': w.id }, svg);
+    const g = el('g', { class: w.off ? 'item off' : 'item', 'data-id': w.id }, svg);
     const ig = el('g', { class: 'icon', transform: `translate(${pos.icon.x - iconSize / 2} ${pos.icon.y - iconSize / 2}) scale(${iconSize / 24})` }, g);
     for (const d of iconPaths(w.icon)) el('path', { d }, ig);
     if (withLabel) {
@@ -176,7 +178,7 @@ function fitLabels(s: WheelState): void {
 function setSelected(i: number, instant = false): void {
   if (!state || !highlight) return;
   const count = state.wedges.length;
-  const next = i >= 0 && i < count ? i : -1;
+  const next = i >= 0 && i < count && !state.wedges[i]!.off ? i : -1;
   if (next === selected && !instant) return;
   if (next >= 0) {
     const target = wedgeCenter(next, count);

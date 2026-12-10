@@ -270,7 +270,7 @@
           </ul>
         </div>
         <div class="foot">
-          <span class="hint">Actions that cannot work in the moment (Back with no history, Vault while signed out) are left out of that ring.</span>
+          <span class="hint">Every action keeps its direction. One that cannot work in the moment (Back with no history, Send with no other device) stays in its place, dimmed.</span>
           <button class="button" type="button" disabled={isDefault} onclick={reset}>Reset to defaults</button>
         </div>
       </div>

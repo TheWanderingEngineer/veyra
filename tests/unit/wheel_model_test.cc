@@ -165,5 +165,42 @@ TEST(WheelModel, QuoteNote) {
   EXPECT_EQ(arabic, "\xD9\x85\xD8\xB1\xD8\xAD\xE2\x80\xA6");
 }
 
+// The muscle-memory rule: actions that cannot run keep their slot, so no action ever moves.
+TEST(WheelModel, SlotsKeepTheirDirectionWhenActionsCannotRun) {
+  const std::string pref = DefaultActionsPref(Context::kPage);
+  const auto all = RingSlots(pref, Context::kPage, [](const std::string&) { return true; });
+  // A new tab with no history, signed out, no other device: Back, Send unavailable.
+  const auto some = RingSlots(pref, Context::kPage, [](const std::string& id) {
+    return id != "back" && id != "sendPage" && id != "screenshot";
+  });
+  ASSERT_EQ(all.size(), 8u);
+  ASSERT_EQ(some.size(), all.size());
+  for (size_t i = 0; i < all.size(); ++i) EXPECT_EQ(some[i].id, all[i].id) << i;
+  const auto at = [&](const std::string& id) {
+    for (size_t i = 0; i < some.size(); ++i) {
+      if (some[i].id == id) return static_cast<int>(i) * 360 / static_cast<int>(some.size());
+    }
+    return -1;
+  };
+  EXPECT_EQ(at("newTab"), 0);      // up
+  EXPECT_EQ(at("vaultPage"), 90);  // right
+  EXPECT_EQ(at("stashPage"), 180); // down
+  EXPECT_EQ(at("back"), 270);      // left, also when it cannot run
+  EXPECT_FALSE(some[6].available);
+  EXPECT_TRUE(some[0].available);
+  EXPECT_TRUE(RingCanOpen(some));
+
+  // A user's own 5-slot list keeps 5 slots (72 degrees each) whatever can run.
+  const std::string five = "newTab,reload,back,commandCenter,reopenClosed";
+  const auto mine = RingSlots(five, Context::kPage, [](const std::string& id) { return id != "back"; });
+  ASSERT_EQ(mine.size(), 5u);
+  EXPECT_EQ(mine[2].id, "back");
+  EXPECT_FALSE(mine[2].available);
+
+  // Nothing can run: no ring (the normal menu instead); one slot: no ring.
+  EXPECT_FALSE(RingCanOpen(RingSlots(pref, Context::kPage, [](const std::string&) { return false; })));
+  EXPECT_FALSE(RingCanOpen({{"newTab", true}}));
+}
+
 }  // namespace
 }  // namespace veyra::wheel
