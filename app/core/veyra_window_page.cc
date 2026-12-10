@@ -370,9 +370,21 @@ bool VeyraWindow::RunContextMenu(CefRefPtr<CefBrowser> browser,
                                  CefRefPtr<CefContextMenuParams> params,
                                  CefRefPtr<CefMenuModel> model,
                                  CefRefPtr<CefRunContextMenuCallback> callback) {
+  if (VeyraWindow* owner = MovedTabOwner(browser)) {
+    return owner->RunContextMenu(browser, frame, params, model, callback);
+  }
+  // UI-060: a held right button opens the Quick Wheel instead.
+  if (MaybeOpenWheel(browser, frame, params)) {
+    callback->Cancel();
+    return true;
+  }
   // Chromium shows its native menu (themed by the OS, keyboard navigable:
   // CTX-004). Only the test picks an item programmatically instead.
 #if VEYRA_TEST_HOOKS
+  if (!IsUiBrowser(browser) && WheelTestRecordsMenus()) {
+    callback->Cancel();
+    return true;
+  }
   BasicsTestHooks& test = BasicsTest();
   if (!test.active || test.menu_command == 0 || IsUiBrowser(browser)) return false;
   if (test.menu_command > 0 && test.menu_delay_ms > 0) {

@@ -26,6 +26,7 @@
 
 #include "include/cef_base.h"
 #include "include/internal/cef_types_wrappers.h"
+#include "veyra_build_config.h"
 
 namespace veyra::wheel::platform {
 
@@ -61,6 +62,8 @@ bool PointerPosition(double* x, double* y);
 float ScaleAt(double x, double y, CefRect* work_area);
 // True while the right mouse button is physically held (the release check behind the surface's own events).
 bool RightButtonHeld();
+// True if native window |inner| is |outer| or inside it (Windows; false elsewhere).
+bool WindowContains(CefWindowHandle outer, CefWindowHandle inner);
 
 }  // namespace veyra::wheel::platform
 

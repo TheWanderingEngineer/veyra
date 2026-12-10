@@ -5,6 +5,8 @@
 #include <cmath>
 
 #include "app/core/internal_pages.h"
+#include "app/core/veyra_app.h"
+#include "app/features/wheel/core/wheel_model.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_browser.h"
@@ -95,6 +97,7 @@ class Overlay::Page : public CefClient,
   }
   void OnAfterCreated(CefRefPtr<CefBrowser> browser) override {
     browser_ = browser;
+    BackgroundBrowserOpened();  // Quit waits for it (veyra_app.h).
     if (closing_) {
       browser->GetHost()->CloseBrowser(true);
       return;
@@ -103,6 +106,7 @@ class Overlay::Page : public CefClient,
   }
   void OnBeforeClose(CefRefPtr<CefBrowser> browser) override {
     if (browser_ && browser_->IsSame(browser)) browser_ = nullptr;
+    BackgroundBrowserClosed();
   }
 
   // CefDisplayHandler
@@ -475,6 +479,8 @@ Overlay::TestState Overlay::GetTestState() const {
   s.cx = cx_;
   s.cy = cy_;
   s.radius = metrics_.outer_radius;
+  s.scale = scale_;
+  s.surface = metrics_.surface;
   return s;
 }
 

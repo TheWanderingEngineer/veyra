@@ -141,6 +141,7 @@ export async function devMock(cmd: string, args: Record<string, unknown>): Promi
   if (cmd.startsWith('update.')) return (await import('../../lib/updateMock')).updateMock(cmd, args);
   if (cmd.startsWith('search.')) return searchMock(cmd, args);
   if (cmd.startsWith('memory.')) return memoryMock(cmd, args);
+  if (cmd.startsWith('wheel.')) return (await import('./wheelMock')).wheelMock(cmd, args);
   // docs/bridge/passwords.md; forTab / fill / fillGenerated are sidebar-only (403 here, like the browser).
   if (cmd.startsWith('passwords.')) {
     if (cmd === 'passwords.forTab' || cmd === 'passwords.fill' || cmd === 'passwords.fillGenerated') throw fail(403, 'sidebar only');

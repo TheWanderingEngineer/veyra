@@ -25,7 +25,9 @@
 #include "app/features/wheel/core/wheel_gesture.h"
 #include "app/features/wheel/wheel_platform.h"
 #include "include/cef_base.h"
+#include "include/cef_browser.h"
 #include "include/internal/cef_types_wrappers.h"
+#include "veyra_build_config.h"
 
 namespace veyra::wheel {
 
@@ -95,6 +97,8 @@ class Overlay {
     std::vector<std::string> wedges;
     double cx = 0, cy = 0;             // The ring's centre (screen DIPs).
     double radius = 0;
+    double scale = 1;                  // The display's device scale factor.
+    int surface = 0;                   // The overlay window's side, DIPs.
     int opens = 0;
     int64_t last_open_ms = 0;           // Open() called -> first painted frame, ms.
     int64_t last_shown_ms = 0;          // The page's own "shown" (open -> first animation frame).

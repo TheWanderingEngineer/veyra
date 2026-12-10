@@ -33,11 +33,12 @@ inline constexpr char kNewTabPageUrl[] = "veyra://newtab/";
 // "findbar" is the find bar of Alloy-style tabs (PG-002, macOS): it only runs
 // in its overlay over the page area (app/core/find_bar.h), never in a tab.
 // The five workspace tab pages (WRK-001..006, docs/bridge/workspace.md): one
-// document each, veyra://<kind>/?id=<doc id>.
+// document each, veyra://<kind>/?id=<doc id>. "wheel" is the Quick Wheel's ring
+// (UI-060): only in its off-screen overlay (app/features/wheel/wheel_overlay.h).
 inline constexpr std::string_view kInternalPageHosts[] = {
     "newtab", "history", "bookmarks", "settings", "downloads", "error", "profiles",
     "palette", "sync-internals", "vault", "findbar", "reader",
-    "kanban", "canvas", "mindmap", "dashboard", "pomodoro"};
+    "kanban", "canvas", "mindmap", "dashboard", "pomodoro", "wheel"};
 
 // Hosts of the workspace tab pages (WRK-001), a subset of kInternalPageHosts.
 // Their page may be missing from an older ui bundle: the host then serves the
