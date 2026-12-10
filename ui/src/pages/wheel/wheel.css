@@ -30,7 +30,13 @@ body::after {
   font-family: var(--font-ui);
   font-optical-sizing: auto;
   -webkit-font-smoothing: antialiased;
-  --w-glass: color-mix(in oklab, var(--glass, var(--surface-raised)) 84%, transparent);
+  /* Nearly opaque: nothing can blur the page behind an overlay window, and page text showing through the dark ring
+     hurt the labels (seen on the Mac shots). The finish's glass still tints it. */
+  --w-glass: color-mix(
+    in oklab,
+    color-mix(in oklab, var(--glass, var(--surface-raised)) 55%, var(--surface-raised)) 95%,
+    transparent
+  );
   --w-hub: color-mix(in oklab, var(--surface-raised) 94%, transparent);
   --w-ink: light-dark(rgb(20 19 27 / 0.86), rgb(241 241 246 / 0.92));
   --w-label: light-dark(rgb(20 19 27 / 0.66), rgb(241 241 246 / 0.7));
