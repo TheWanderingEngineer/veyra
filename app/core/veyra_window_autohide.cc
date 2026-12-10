@@ -222,7 +222,10 @@ void VeyraWindow::AutoHideTick(int seq) {
   } else {
     autohide_edge_since_ = 0;
   }
-  ScheduleAutoHideTick(autohide_anim_start_ ? kFrameMs : kPollMs);
+  // Frames on a 16 ms grid from the slide's start (the layout work of a frame does not push the next one back).
+  ScheduleAutoHideTick(autohide_anim_start_
+                           ? std::max<int>(2, kFrameMs - static_cast<int>((NowMs() - autohide_anim_start_) % kFrameMs))
+                           : kPollMs);
 }
 
 bool VeyraWindow::HandleAutoHideCommand(const std::string& cmd, CefRefPtr<CefDictionaryValue> args,
