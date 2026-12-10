@@ -1,5 +1,5 @@
 // Covers: WRK-001 (workspace documents: kinds, ids, titles, create / get / save with revisions and conflicts / list /
-// delete / restore within 30 days / duplicate / purge after 30 days, the bridge's JSON replies; the sidebar menu pref)
+// delete / restore within 30 days / the recently deleted list (WRK-007) / duplicate / purge after 30 days, the bridge's JSON replies; the sidebar menu pref)
 
 #include <memory>
 #include <set>
@@ -157,6 +157,34 @@ TEST_F(WorkspaceStoreTest, DeleteRestoreAndPurge) {
   EXPECT_FALSE(store_->Get(kB, true));
   EXPECT_TRUE(store_->Get(kA));
   EXPECT_FALSE(store_->Restore(kC, 40 * kDay));
+}
+
+TEST_F(WorkspaceStoreTest, RecentlyDeletedList) {
+  // WRK-007: the sidebar menu's "Recently deleted": newest deleted first, only what Restore can still bring back.
+  constexpr int64_t kDay = 24LL * 60 * 60 * 1000;
+  store_->Create(kA, Kind::kKanban, "Board", "{}", 1000);
+  store_->Create(kB, Kind::kCanvas, "Sketch", "{}", 1000);
+  store_->Create(kC, Kind::kMindmap, "Live", "{}", 1000);
+  EXPECT_TRUE(store_->ListDeleted(5 * kDay).empty());
+  ASSERT_TRUE(store_->Delete(kA, 1 * kDay));
+  ASSERT_TRUE(store_->Delete(kB, 2 * kDay));
+  auto gone = store_->ListDeleted(5 * kDay);
+  ASSERT_EQ(gone.size(), 2u);
+  EXPECT_EQ(gone[0].id, kB);
+  EXPECT_EQ(gone[1].id, kA);
+  EXPECT_EQ(gone[1].deleted_ms, 1 * kDay);
+  EXPECT_NE(MetaJson(gone[1]).find("\"deletedMs\":" + std::to_string(1 * kDay)), std::string::npos);
+  EXPECT_EQ(MetaJson(*store_->GetMeta(kC)).find("deletedMs"), std::string::npos);  // Live: no deletedMs.
+  EXPECT_EQ(store_->ListDeleted(5 * kDay, 1).size(), 1u);
+  // 30 days after its delete a document is not restorable any more, so not listed (the purge removes it).
+  gone = store_->ListDeleted(31 * kDay);
+  ASSERT_EQ(gone.size(), 1u);
+  EXPECT_EQ(gone[0].id, kB);
+  EXPECT_FALSE(store_->Restore(kA, 31 * kDay));
+  // Restored: back in the live list, out of this one.
+  EXPECT_TRUE(store_->Restore(kB, 31 * kDay));
+  EXPECT_TRUE(store_->ListDeleted(31 * kDay).empty());
+  EXPECT_EQ(store_->List(std::nullopt).size(), 2u);
 }
 
 TEST_F(WorkspaceStoreTest, Duplicate) {

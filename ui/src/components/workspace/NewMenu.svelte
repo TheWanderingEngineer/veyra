@@ -6,6 +6,9 @@
   // WAI-ARIA menu like the tab menu: Up/Down/Home/End move, Enter/Space activate, Esc closes (or leaves Customize),
   // Tab or a click elsewhere closes. In Customize, Space shows/hides an item and Alt+Up/Down moves it; rows can be
   // dragged by their grip too. A live region says what changed.
+  // WRK-007: "Recent" lists the documents of every kind, last changed first (one opens in its tab, or a new one), and
+  // "Recently deleted" the ones deleted in the last 30 days (one is restored and opens). Closing a workspace tab never
+  // deletes its document: these lists are how one gets back to it.
   import { onMount, tick } from 'svelte';
   import { flip } from 'svelte/animate';
   import { dismissible } from '../../lib/dismiss';
@@ -21,7 +24,10 @@
     SECTION_LABEL,
     sectionEntries,
     toggleEntry,
+    parseDocList,
+    timeAgo,
     DEFAULT_MENU,
+    type DocRow,
     type MenuEntry,
     type MenuItemId,
     type Section,
@@ -37,12 +43,19 @@
     $props();
 
   const mac = /Mac/i.test(navigator.platform);
+  const VIEW_LABEL = { customize: 'Customize menu', recent: 'Recent', deleted: 'Recently deleted' } as const;
+  const CLOCK = ['M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z', 'M12 7.5V12l3 2'];
+  const TRASH = ['M4.5 6.5h15', 'M9.5 6.5V4.5h5v2', 'M6.5 6.5l1 13h9l1-13', 'M10.5 10.5v5.5', 'M13.5 10.5v5.5'];
   const keys = newTabKeys(mac);
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // svelte-ignore state_referenced_locally
   let entries = $state<MenuEntry[]>(parseMenuPref(initial));
-  let view = $state<'menu' | 'customize'>('menu');
+  let view = $state<'menu' | 'customize' | 'recent' | 'deleted'>('menu');
+  // Recent / Recently deleted: null while workspace.list answers.
+  let docs = $state<DocRow[] | null>(null);
+  let docsFailed = $state(false);
+  let now = $state(Date.now());
   let menu: HTMLDivElement | undefined = $state();
   let announce = $state('');
   const sections: Section[] = ['workspace', 'utilities'];
@@ -51,10 +64,31 @@
   const available = (id: MenuItemId) => !(id === 'stash' && ui.private);
   const shownIn = (s: Section) => sectionEntries(entries, s).filter((e) => e.shown && available(e.id));
 
-  function run(id: MenuItemId | 'tab' | 'customize') {
-    if (id === 'customize') {
-      view = 'customize';
-      void tick().then(() => (place(), first()?.focus()));
+  function show(next: typeof view) {
+    view = next;
+    void tick().then(() => (place(), first()?.focus()));
+  }
+
+  function run(id: MenuItemId | 'tab' | 'customize' | 'recent' | 'deleted') {
+    if (id === 'customize') return show('customize');
+    if (id === 'recent' || id === 'deleted') {
+      const deleted = id === 'deleted';
+      docs = null;
+      docsFailed = false;
+      now = Date.now();
+      show(id);
+      call('workspace.list', deleted ? { deleted: true } : {}).then(
+        (r) => {
+          if (view !== id) return;
+          docs = parseDocList(r, deleted);
+          void tick().then(() => (place(), first()?.focus()));
+        },
+        () => {
+          if (view !== id) return;
+          docs = [];
+          docsFailed = true;
+        },
+      );
       return;
     }
     onClose(false);
@@ -88,6 +122,13 @@
     menu?.querySelector<HTMLElement>(`[data-item="${id}"]`)?.focus();
   }
   const reset = () => commit(parseMenuPref(DEFAULT_MENU), 'Menu reset');
+
+  function openDoc(d: DocRow, restore: boolean) {
+    onClose(false);
+    call('workspace.openDoc', { id: d.id, ...(restore ? { restore: true } : {}) }).catch((e: unknown) =>
+      console.warn('[veyra] workspace.openDoc', e),
+    );
+  }
 
   // Dragging a row by its grip: the list reorders as the pointer passes the middle of a neighbour.
   let dragging: MenuItemId | null = $state(null);
@@ -161,9 +202,8 @@
         break;
       case 'Escape':
         e.preventDefault();
-        if (view === 'customize') {
-          view = 'menu';
-          void tick().then(() => (place(), first()?.focus()));
+        if (view !== 'menu') {
+          show('menu');
           return;
         }
         onClose(true);
@@ -207,6 +247,15 @@
 
 <svelte:window onpointerdown={onPointerDown} onblur={() => onClose(false)} onresize={place} />
 
+{#snippet glyph(paths: readonly string[])}
+  <svg class="icon glyph" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    {#each paths as d (d)}<path {d} />{/each}
+  </svg>
+{/snippet}
+{#snippet more()}
+  <svg class="icon chev more" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+{/snippet}
+
 {#snippet icon(name: WsIconName)}
   <svg class="icon glyph" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
     {#each WS_ICONS[name] as d (d)}<path {d} />{/each}
@@ -219,7 +268,7 @@
   class="menu ws-menu"
   role="menu"
   tabindex="-1"
-  aria-label={view === 'menu' ? 'New' : 'Customize menu'}
+  aria-label={view === 'menu' ? 'New' : VIEW_LABEL[view]}
   data-view={view}
   onkeydown={onKeydown}
 >
@@ -241,26 +290,59 @@
       {/if}
     {/each}
     <hr />
+    <button type="button" role="menuitem" tabindex="-1" data-run="recent" onclick={() => run('recent')}>
+      {@render glyph(CLOCK)}<span class="label">Recent</span>{@render more()}
+    </button>
+    <button type="button" role="menuitem" tabindex="-1" data-run="deleted" onclick={() => run('deleted')}>
+      {@render glyph(TRASH)}<span class="label">Recently deleted</span>{@render more()}
+    </button>
+    <hr />
     <button type="button" role="menuitem" tabindex="-1" data-run="customize" class="quiet" onclick={() => run('customize')}>
       {@render icon('customize')}<span class="label">Customize menu</span>
     </button>
   {:else}
     <div class="top">
-      <button
-        type="button"
-        role="menuitem"
-        tabindex="-1"
-        class="back"
-        aria-label="Back"
-        onclick={() => {
-          view = 'menu';
-          void tick().then(() => (place(), first()?.focus()));
-        }}
-      >
+      <button type="button" role="menuitem" tabindex="-1" class="back" aria-label="Back" onclick={() => show('menu')}>
         <svg class="icon chev" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
-        <span class="label">Customize menu</span>
+        <span class="label">{VIEW_LABEL[view]}</span>
       </button>
     </div>
+  {/if}
+  {#if view === 'recent' || view === 'deleted'}
+    {@const deleted = view === 'deleted'}
+    {#if docs === null}
+      <p class="empty" aria-live="polite">Loading…</p>
+    {:else if docs.length === 0}
+      <p class="empty" role="status">
+        {docsFailed ? 'Could not load the list' : deleted ? 'Nothing deleted in the last 30 days' : 'No documents yet'}
+      </p>
+    {:else}
+      <div class="group docs" role="group" aria-label={VIEW_LABEL[view]}>
+        {#each docs as d (d.id)}
+          {@const when = timeAgo(d.at, now)}
+          <button
+            type="button"
+            role="menuitem"
+            tabindex="-1"
+            class="doc"
+            data-doc={d.id}
+            aria-label={deleted
+              ? `Restore ${d.title}, deleted ${when.toLowerCase()}`
+              : `${d.title}, ${itemDef(d.kind).label}, edited ${when.toLowerCase()}`}
+            onclick={() => openDoc(d, deleted)}
+          >
+            {@render icon(itemDef(d.kind).icon)}
+            <span class="text">
+              <span class="label">{d.title}</span>
+              <span class="sub">{itemDef(d.kind).label} · {when}</span>
+            </span>
+            {#if deleted}<span class="restore" aria-hidden="true">Restore</span>{/if}
+          </button>
+        {/each}
+      </div>
+      {#if deleted}<p class="note">Kept for 30 days, then removed for good.</p>{/if}
+    {/if}
+  {:else if view === 'customize'}
     {#each sections as s (s)}
       <div class="group" role="group" aria-label={SECTION_LABEL[s]} data-section={s}>
         <p class="heading" aria-hidden="true">{SECTION_LABEL[s]}</p>
@@ -446,6 +528,61 @@
   }
   .crow.dragging .grip {
     cursor: grabbing;
+  }
+  /* Recent / Recently deleted. */
+  .more {
+    margin-inline-end: -3px;
+  }
+  .chev:dir(rtl) {
+    scale: -1 1;
+  }
+  .doc {
+    min-height: 40px;
+    padding-block: 4px;
+  }
+  .text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .sub {
+    overflow: hidden;
+    color: var(--text-tertiary);
+    font-size: var(--text-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .restore {
+    flex: none;
+    padding: 2px 8px;
+    border-radius: var(--radius-full);
+    background: var(--surface-hover);
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    transition:
+      background-color var(--motion-micro) var(--ease-standard),
+      color var(--motion-micro) var(--ease-standard);
+  }
+  .doc:is(:hover, :focus-visible) .restore {
+    background: var(--accent);
+    color: var(--accent-text);
+  }
+  .empty,
+  .note {
+    margin: 6px 10px 8px;
+    color: var(--text-tertiary);
+    font-size: var(--text-xs);
+    line-height: 1.4;
+  }
+  .empty {
+    padding-block: 6px;
+    color: var(--text-secondary);
+    font-size: inherit;
+  }
+  .note {
+    margin-top: 4px;
   }
   .eye {
     display: grid;
