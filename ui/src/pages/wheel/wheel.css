@@ -34,7 +34,8 @@ body::after {
      hurt the labels (seen on the Mac shots). The finish's glass still tints it. */
   --w-glass: color-mix(
     in oklab,
-    color-mix(in oklab, var(--glass, var(--surface-raised)) 55%, var(--surface-raised)) 95%,
+    color-mix(in oklab, rgb(from var(--glass, var(--surface-raised)) r g b / 1) 55%,
+      rgb(from var(--surface-raised) r g b / 1)) 95%,
     transparent
   );
   --w-hub: color-mix(in oklab, var(--surface-raised) 94%, transparent);
