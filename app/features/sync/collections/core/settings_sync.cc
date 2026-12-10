@@ -106,8 +106,20 @@ class SettingsAdapter final : public CollectionAdapter {
       std::map<std::string, pb::PlainRecord> upload;
       for (pb::PlainRecord& r : Flush(false)) upload[r.setting->key] = std::move(r);
       for (const pb::PlainRecord& in : *decoded) {
-        if (!in.setting || in.deleted || !Allowed(in.setting->key)) continue;
+        if (!in.setting || in.deleted || !IsSyncedSettingKey(in.setting->key)) continue;
         const std::string key = in.setting->key;
+        if (!Allowed(key)) {
+          // UI-060: a Quick Wheel key while this device's wheel sync is off. Kept, not applied (pending): when the
+          // switch is turned on again, Flush applies it, so the account's newer values win over this device's
+          // older ones; keys nobody else changed meanwhile upload this device's value.
+          Shadow& held = shadow_[key];
+          held.record = held.record.setting ? MergeWholeRecord(held.record, in) : in;
+          held.record.schema = std::max<uint32_t>(held.record.schema, kRecordSchema);
+          held.pending = true;
+          Save(key, held);
+          upload.erase(key);
+          continue;
+        }
         pb::PlainRecord remote = in;
         remote.schema = std::max<uint32_t>(remote.schema, kRecordSchema);
         auto it = shadow_.find(key);

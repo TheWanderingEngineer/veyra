@@ -283,10 +283,10 @@ const blank = await toScreen(Math.min(vp.w - 120, 760), Math.min(vp.h - 100, 520
 
 // 1. A quick click shows the normal menu.
 {
+  // Press and release queued together (separate bridge calls could not reach a Mac window while its menu decision
+  // waits in an event tracking loop: the release would only come after the hold time).
   const s0 = await state();
-  await mouse('down', blank);
-  await sleep(40);
-  await mouse('up', blank);
+  await mouse('click', blank);
   const s1 = await until(async () => {
     const s = await state();
     return s.menus > s0.menus ? s : null;
@@ -294,6 +294,7 @@ const blank = await toScreen(Math.min(vp.w - 120, 760), Math.min(vp.h - 100, 520
   check(!!s1, 'quick click: the normal context menu comes', s1 ? `menus ${s1.menus}` : 'no menu');
   await sleep(400);
   check((await state()).opens === s0.opens, 'quick click: no wheel');
+  info(`hold trace: ${(await state()).trace.join(' ')}`);
 }
 
 // 2. A hold opens the wheel; releasing in the centre cancels.
@@ -600,6 +601,7 @@ if (settings) {
   }
 }
 
+info(`hold trace (last 40): ${(await state()).trace.join(' ')}`);
 page?.close();
 server.close();
 console.log(failed ? `FAILED ${failed}` : 'ALL PASSED');

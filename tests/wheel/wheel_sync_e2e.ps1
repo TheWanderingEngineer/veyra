@@ -53,9 +53,10 @@ try {
   if (-not (Wait-VeyraWindow -Launch $a -TimeoutSec 60)) { throw 'A: no window' }
   if (-not (Wait-VeyraWindow -Launch $b -TimeoutSec 60)) { throw 'B: no window' }
   Write-Host "== Quick Wheel settings sync: $user on $Server"
-  & node @nodeArgs --no-warnings $driver main $portA $portB $Server $user
+  $lines = & node @nodeArgs --no-warnings $driver main $portA $portB $Server $user
   $code = $LASTEXITCODE
-  if ($code -ne 0) {
+  $lines | ForEach-Object { Write-Host $_ }
+  if (-not ($lines -contains 'ACCOUNT_DELETED')) {
     Write-Host "== cleanup: A deletes the test account $user"
     & node @nodeArgs --no-warnings $driver cleanup $portA $portB $Server $user
     if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: the test account $user may be left on the server" }

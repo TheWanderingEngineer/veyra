@@ -114,12 +114,23 @@ struct WheelTestState {
   std::string last_context;   // Context of the last opening.
   std::vector<std::string> ran;
   std::vector<std::string> reports;
+  std::vector<std::string> trace;  // Hold decisions, newest last (at most 40).
 };
 WheelTestState& WheelTest() {
   static WheelTestState s;
   return s;
 }
 #endif
+void Trace(const std::string& what) {
+#if VEYRA_TEST_HOOKS
+  if (!WheelTest().active) return;
+  std::vector<std::string>& t = WheelTest().trace;
+  t.push_back(what);
+  if (t.size() > 40) t.erase(t.begin());
+#else
+  (void)what;
+#endif
+}
 
 // The clipboard (test runs record instead of touching the desktop's clipboard).
 bool ClipText(const std::string& text) {
@@ -176,18 +187,27 @@ bool VeyraWindow::MaybeOpenWheel(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFra
   CEF_REQUIRE_UI_THREAD();
   if (!browser || IsUiBrowser(browser) || !window_ || closing_) return false;
   Tab* tab = FindTabByBrowser(browser);
+  Trace(tab ? "menu-request" : "menu-request-no-tab");
   if (!tab) return false;
   prefs::Prefs& prefs = profile_->prefs();
-  if (!prefs.GetBool(wheel::kPrefEnabled)) return false;
+  if (!prefs.GetBool(wheel::kPrefEnabled)) {
+    Trace("off");
+    return false;
+  }
 
   // Was it a hold?
   double press_x = 0, press_y = 0;
 #if defined(_WIN32)
-  if (!wheel::input::TakeHold(browser->GetIdentifier(), &press_x, &press_y)) return false;
+  if (!wheel::input::TakeHold(browser->GetIdentifier(), &press_x, &press_y)) {
+    Trace("no-hold");
+    return false;
+  }
 #else
   const int hold_ms = wheel::NormalizeHoldMs(prefs.GetInt(wheel::kPrefHoldMs));
   wheel::Overlay::Get().Wake();
-  if (wheel::input::TrackHold(hold_ms, 6, &press_x, &press_y) != wheel::input::HoldResult::kHeld) return false;
+  const wheel::input::HoldResult held = wheel::input::TrackHold(hold_ms, 6, &press_x, &press_y);
+  Trace(held == wheel::input::HoldResult::kHeld ? "held" : held == wheel::input::HoldResult::kMoved ? "moved" : "released");
+  if (held != wheel::input::HoldResult::kHeld) return false;
 #endif
   auto give_up = [] {
     wheel::input::HoldHandled(false);
@@ -216,7 +236,18 @@ bool VeyraWindow::MaybeOpenWheel(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFra
   const auto media_type = params->GetMediaType();
   target->image_copyable = media_type == CM_MEDIATYPE_IMAGE && params->HasImageContents() &&
                            alloy_menu::IsCopyableImageUrl(target->media_url);
-  if (!target->selection.empty()) {
+  // macOS selects the word or link under a right press (as its normal menu does): a selection that is only (part of)
+  // the link's own text is the link, not text.
+  auto trimmed = [](std::string s) {
+    const size_t a = s.find_first_not_of(" \t\r\n");
+    if (a == std::string::npos) return std::string();
+    return s.substr(a, s.find_last_not_of(" \t\r\n") - a + 1);
+  };
+  const std::string sel = trimmed(target->selection);
+  const bool link_selection =
+      !target->link_url.empty() && (sel.empty() || trimmed(target->link_text).find(sel) != std::string::npos ||
+                                    sel == target->link_url);
+  if (!sel.empty() && !link_selection) {
     target->context = wheel::Context::kSelection;
   } else if (!target->link_url.empty()) {
     target->context = wheel::Context::kLink;
@@ -559,6 +590,9 @@ bool VeyraWindow::HandleWheelTestCommand(const std::string& cmd, CefRefPtr<CefDi
     CefRefPtr<CefListValue> reports = CefListValue::Create();
     for (const std::string& r : WheelTest().reports) reports->SetString(reports->GetSize(), r);
     d->SetList("reports", reports);
+    CefRefPtr<CefListValue> trace = CefListValue::Create();
+    for (const std::string& r : WheelTest().trace) trace->SetString(trace->GetSize(), r);
+    d->SetList("trace", trace);
     d->SetInt("windowId", window_id_);
     CefRefPtr<CefListValue> tabs = CefListValue::Create();
     for (const auto& tab : tabs_) {
@@ -596,7 +630,12 @@ bool VeyraWindow::HandleWheelTestCommand(const std::string& cmd, CefRefPtr<CefDi
     const std::string type = args->GetType("type") == VTYPE_STRING ? args->GetString("type").ToString() : "";
     Tab* tab = ActiveTab();
     CefWindowHandle target = tab && tab->browser ? tab->browser->GetHost()->GetWindowHandle() : kNullWindowHandle;
-    wheel::input::PostTestMouse(target, type.c_str(), number("x"), number("y"));
+    if (type == "click") {  // A quick right click: press and release queued together, as a real click arrives.
+      wheel::input::PostTestMouse(target, "down", number("x"), number("y"));
+      wheel::input::PostTestMouse(target, "up", number("x"), number("y"));
+    } else {
+      wheel::input::PostTestMouse(target, type.c_str(), number("x"), number("y"));
+    }
     d->SetBool("ok", true);
     reply(d);
     return true;
@@ -625,6 +664,7 @@ bool VeyraWindow::HandleWheelTestCommand(const std::string& cmd, CefRefPtr<CefDi
 bool VeyraWindow::WheelTestRecordsMenus() {
   if (!WheelTest().active) return false;
   ++WheelTest().menus;
+  Trace("menu");
   return true;
 }
 #endif

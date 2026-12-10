@@ -155,12 +155,14 @@ check((await A.call('wheel.get')).size === 'comfortable', 'A: B\'s local size ch
 await B.call('wheel.set', { sync: true });
 const back = await arrives(B, (w) => w.holdMs === 1000, 60000);
 check(back.ok, 'B (wheel sync on again): the account\'s hold time arrives', `${back.ms} ms`);
-const bNow = await B.call('wheel.get');
-console.log(`INFO  B after re-enabling: holdMs ${bNow.holdMs}, size ${bNow.size}`);
+check(await idle(B), 'B: synced after re-enabling');
+const aSize = await arrives(A, (w) => w.size === 'compact', 45000);
+check(aSize.ok, 'A: B\'s size (changed while off, nobody else changed it) arrives once B is on again', `${aSize.ms} ms`);
 
-// Clean up: delete the account.
+// Clean up: delete the account (the wrapper runs phase "cleanup" only if this line did not pass).
 const del = await A.call('sync.deleteAccount', { password: pw });
 check(!del.error, 'A: delete accepted', del.message);
 await flowDone(A, 'A: account deleted');
+if (!del.error) console.log('ACCOUNT_DELETED');
 console.log(failed ? `FAILED ${failed}` : 'ALL PASSED');
 process.exit(failed ? 1 : 0);
