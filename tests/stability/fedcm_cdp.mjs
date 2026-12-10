@@ -82,10 +82,11 @@ if (page) {
   await untilFn(async () => {
     state = await page.js('window.__fedcm');
     return state && state !== 'pending';
-  }, 12000);
+  }, mac ? 45000 : 12000); // Chromium delays a refusal by a random time (it must not tell why).
 }
 // The crash came right after the accounts arrived (the account chooser): give it time either way.
 await sleep(4000);
+if (page && state === 'pending') state = await page.js('window.__fedcm').catch(() => state);
 r.info(`FedCM request: ${state || '(no answer)'}; accounts endpoint fetched ${accountsFetched} time(s)`);
 r.check(await alive(port), 'the browser process is still running after the FedCM request');
 if (mac) r.check(accountsFetched === 0, 'the FedCM request never reached the identity provider (the API is blocked)', `${accountsFetched}`);
