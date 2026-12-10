@@ -1,6 +1,8 @@
 // Covers: WRK-004 (veyra://mindmap/): the map schema and its validation (bad data never crashes, cycles and
 // unreachable nodes are dropped), every edit (add child / sibling, rename, fold, delete, re-parent, reorder), the
-// balanced tidy layout (no overlaps, both sides used), word wrap, the arrow-key neighbors and the SVG export.
+// balanced tidy layout (no overlaps, both sides used), every tree shape / connector / topic style (no overlaps, no
+// connector through a topic, one path structure to animate between), free placement and clearance, fixed widths that
+// rewrap, word wrap, the arrow-key neighbors and the SVG export.
 //
 // Run with `npm test` (TypeScript transpiled in memory, tests/vault-load.mjs).
 import assert from 'node:assert/strict';
@@ -165,6 +167,164 @@ test('layout: the root at the center, branches on both sides, no two topics over
     assert.ok(p.x - p.w / 2 >= l.bounds.x - 0.01 && p.x + p.w / 2 <= l.bounds.x + l.bounds.w + 0.01);
     assert.ok(p.y - p.h / 2 >= l.bounds.y - 0.01 && p.y + p.h / 2 <= l.bounds.y + l.bounds.h + 0.01);
   }
+});
+
+/** A deeper map with long, wrapping topics, for the shape tests. */
+function bigSample() {
+  let { m, ids } = sample();
+  for (let i = 0; i < 5; i++) [m] = M.addChild(m, ids.c, `c${i} with a longer name to wrap around the line`);
+  let d1;
+  [m, d1] = M.addChild(m, ids.d, 'd1');
+  for (let i = 0; i < 3; i++) [m] = M.addChild(m, d1, `deep ${i}`);
+  return { m, ids };
+}
+const overlaps = (l) => {
+  const all = [...l.nodes.values()];
+  const bad = [];
+  for (let i = 0; i < all.length; i++)
+    for (let j = i + 1; j < all.length; j++) {
+      const a = all[i], b = all[j];
+      if (Math.abs(a.x - b.x) < (a.w + b.w) / 2 - 0.01 && Math.abs(a.y - b.y) < (a.h + b.h) / 2 - 0.01) bad.push(`${a.id}/${b.id}`);
+    }
+  return bad;
+};
+/** Points along a connector (its path: "M x y" then cubic "C" segments). */
+function samples(d) {
+  const v = d.match(/-?[\d.]+(e-?\d+)?/g).map(Number);
+  const out = [];
+  for (let s = 2; s + 6 <= v.length; s += 6)
+    for (let t = 0; t <= 1; t += 0.05) {
+      const u = 1 - t;
+      out.push([u * u * u * v[s - 2] + 3 * u * u * t * v[s] + 3 * u * t * t * v[s + 2] + t * t * t * v[s + 4], u * u * u * v[s - 1] + 3 * u * u * t * v[s + 1] + 3 * u * t * t * v[s + 3] + t * t * t * v[s + 5]]);
+    }
+  return out;
+}
+/** Connectors that run through a topic other than their own two. */
+const crossings = (l) => {
+  const bad = [];
+  for (const p of l.nodes.values()) {
+    if (!p.parent) continue;
+    for (const [x, y] of samples(p.edge))
+      for (const q of l.nodes.values())
+        if (q.id !== p.id && q.id !== p.parent && Math.abs(x - q.x) < q.w / 2 - 2 && Math.abs(y - q.y) < q.h / 2 - 2) bad.push(`${p.id} through ${q.id}`);
+  }
+  return [...new Set(bad)];
+};
+
+test('every tree shape, connector and topic style: no overlaps, no connector through a topic, same path structure', () => {
+  const { m } = bigSample();
+  let structure = null;
+  for (const kind of L.KINDS)
+    for (const edge of L.EDGES)
+      for (const style of L.NODE_STYLES) {
+        const l = L.layout(m, (n, depth) => L.boxFor(n, depth, width), kind, edge, style);
+        const what = `${kind}/${edge}/${style}`;
+        assert.equal(l.nodes.size, Object.keys(m.nodes).length, what);
+        assert.deepEqual(overlaps(l), [], `${what}: overlaps`);
+        assert.deepEqual(crossings(l), [], `${what}: crossings`);
+        for (const p of l.nodes.values()) {
+          if (!p.parent) continue;
+          // Every connector has the same commands (M + 9 C), so a shape change can animate between any two.
+          const s = p.edge.replace(/-?[\d.]+(e-?\d+)?/g, '#');
+          structure ??= s;
+          assert.equal(s, structure, `${what}: path structure of ${p.id}`);
+          assert.ok(!/NaN|Infinity/.test(p.edge), `${what}: ${p.edge}`);
+        }
+      }
+  // The checks themselves catch a clash (a topic put on another's connector).
+  const ctl = lay(m, 'map');
+  const [p0, q0] = [...ctl.nodes.values()].filter((p) => p.depth === 2);
+  const [mx, my] = samples(p0.edge)[40];
+  ctl.nodes.set(q0.id, { ...q0, x: mx, y: my });
+  assert.ok(crossings(ctl).length > 0 && overlaps(ctl).length >= 0);
+  // Down / up: children below / above their parents; right: everything right of the root.
+  const down = lay(m, 'down');
+  const up = lay(m, 'up');
+  const right = lay(m, 'right');
+  for (const p of down.nodes.values()) if (p.parent) assert.ok(p.y > down.nodes.get(p.parent).y, 'down');
+  for (const p of up.nodes.values()) if (p.parent) assert.ok(p.y < up.nodes.get(p.parent).y, 'up');
+  for (const p of right.nodes.values()) if (p.parent) assert.ok(p.x > right.nodes.get(p.parent).x, 'right');
+  // Timeline: main topics alternate above and below the line.
+  const tl = lay(m, 'timeline');
+  const mains = m.nodes[m.root].kids.map((k) => tl.nodes.get(k));
+  assert.ok(mains.some((p) => p.y < 0) && mains.some((p) => p.y > 0), 'timeline uses both sides');
+  for (let i = 1; i < mains.length; i++) assert.ok(mains[i].x > mains[i - 1].x, 'timeline runs left to right');
+});
+
+test('free layout: stored places are kept, new topics placed by their parent, clearance pushes a dropped branch clear', () => {
+  const { m, ids } = bigSample();
+  const auto = lay(m, 'map');
+  const places = new Map([...auto.nodes.values()].map((p) => [p.id, { x: p.x, y: p.y }]));
+  places.set(ids.a, { x: 900, y: -400 });
+  let f = { ...M.place(m, places), layout: 'free' };
+  let l = lay(f);
+  assert.deepEqual([l.nodes.get(ids.a).x, l.nodes.get(ids.a).y], [900, -400]);
+  assert.equal(l.nodes.get(ids.b).x, auto.nodes.get(ids.b).x);
+  // A topic without a place goes next to its parent, not on top of anything.
+  let k;
+  [f, k] = M.addChild(f, ids.a, 'new one');
+  l = lay(f);
+  assert.ok(l.nodes.get(k).x > 900, 'beside its parent');
+  assert.deepEqual(overlaps(l), []);
+  // Dropped right on top of b: clearance moves it off.
+  const b = l.nodes.get(ids.b);
+  const moved = new Map([[ids.d, { x: b.x + 5, y: b.y + 3 }]]);
+  const g = { ...M.place(f, moved), layout: 'free' };
+  const lg = lay(g);
+  const c = L.clearance(lg, M.branch(g, ids.d));
+  assert.ok(Math.hypot(c.dx, c.dy) > 0, 'a push');
+  const branch = M.branch(g, ids.d);
+  const shifted = new Map([...branch].map((id) => [id, { x: lg.nodes.get(id).x + c.dx, y: lg.nodes.get(id).y + c.dy }]));
+  const after = lay({ ...M.place(g, shifted), layout: 'free' });
+  const dn = after.nodes.get(ids.d);
+  for (const q of after.nodes.values()) {
+    if (branch.has(q.id)) continue;
+    assert.ok(Math.abs(dn.x - q.x) >= (dn.w + q.w) / 2 || Math.abs(dn.y - q.y) >= (dn.h + q.h) / 2, `d clear of ${q.id}`);
+  }
+  // shifted() moves a branch live and keeps the others where they are.
+  const live = L.shifted(l, M.branch(f, ids.a), 30, 40, 'curve', 'rounded');
+  assert.equal(live.nodes.get(ids.a).x, l.nodes.get(ids.a).x + 30);
+  assert.equal(live.nodes.get(k).y, l.nodes.get(k).y + 40);
+  assert.equal(live.nodes.get(ids.b).x, l.nodes.get(ids.b).x);
+});
+
+test('a fixed width rewraps the text; font size scales the box', () => {
+  const text = 'a topic with enough words to wrap onto several lines';
+  const free = L.boxFor({ text }, 2, width);
+  const narrow = L.boxFor({ text, w: 120 }, 2, width);
+  assert.equal(narrow.w, 120);
+  assert.ok(narrow.lines.length > free.lines.length, 'more lines when narrower');
+  assert.ok(narrow.h > free.h);
+  for (const line of narrow.lines) assert.ok(width(line) <= 120, line);
+  const big = L.boxFor({ text: 'Big', fs: 1.6 }, 1, (s) => s.length * 8);
+  assert.ok(big.h > L.boxFor({ text: 'Big' }, 1, (s) => s.length * 8).h);
+});
+
+test('parseMap keeps valid shape fields and drops bad ones', () => {
+  const { m, ids } = sample();
+  const raw = JSON.parse(JSON.stringify(m));
+  raw.layout = 'down';
+  raw.edge = 'elbow';
+  raw.style = 'pill';
+  Object.assign(raw.nodes[ids.a], { w: 200, fs: 1.25, x: 10, y: -20 });
+  Object.assign(raw.nodes[ids.b], { w: 9999, fs: 'x', x: 5 });
+  const p = M.parseMap(raw);
+  assert.deepEqual([p.layout, p.edge, p.style], ['down', 'elbow', 'pill']);
+  assert.deepEqual([p.nodes[ids.a].w, p.nodes[ids.a].fs, p.nodes[ids.a].x, p.nodes[ids.a].y], [200, 1.25, 10, -20]);
+  assert.ok(p.nodes[ids.b].w === undefined || p.nodes[ids.b].w <= L.MAX_W, 'width clamped or dropped');
+  assert.equal(p.nodes[ids.b].fs, undefined);
+  assert.equal(p.nodes[ids.b].x, undefined, 'x without y is dropped');
+  const junk = M.parseMap({ ...raw, layout: 'spiral', edge: 7, style: null });
+  assert.deepEqual([junk.layout, junk.edge, junk.style], [undefined, undefined, undefined]);
+});
+
+test('arrow keys follow a top-down tree', () => {
+  const { m, ids } = sample();
+  const l = lay(m, 'down');
+  assert.ok([ids.a, ids.b, ids.c, ids.d].includes(L.neighbor(l, m.root, 'ArrowDown')));
+  assert.equal(L.neighbor(l, ids.a, 'ArrowUp'), m.root);
+  const row = [ids.a, ids.b, ids.c, ids.d].map((id) => l.nodes.get(id)).sort((a, b) => a.x - b.x);
+  assert.equal(L.neighbor(l, row[0].id, 'ArrowRight'), row[1].id);
 });
 
 test('layout is fast enough for a big map', () => {

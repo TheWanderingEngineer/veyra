@@ -15,7 +15,9 @@
 //  - two tabs on one document stay in step both ways;
 //  - bad stored data never breaks the page (damaged objects left out, a newer version opens read-only);
 //  - 1,200 objects: culling keeps the DOM small, panning stays smooth;
-//  - export: PNG and SVG files are made (the download itself is intercepted, nothing is written to disk).
+//  - export: PNG and SVG files are made (the download itself is intercepted, nothing is written to disk);
+//  - list shortcuts ("- ", "* ", "• ", "1. ", "1) ", "1- "), Enter continuing and ending a list, Enter after "1- milk",
+//    one undo taking a shortcut back; a text box resized by its side handle (rewraps), also while editing; a note by its corner.
 // Prints "PASS|FAIL <what>" and "INFO <what>" lines; exits 1 on any failure.
 const [port, platform, phase = 'main'] = process.argv.slice(2);
 const mac = platform === 'mac';
@@ -137,7 +139,7 @@ async function page(id, skip = new Set()) {
   c.type = async (text) => {
     for (const ch of text) {
       const code = ch === ' ' ? 'Space' : ch === '-' ? 'Minus' : /[a-z]/i.test(ch) ? `Key${ch.toUpperCase()}` : '';
-      const vk = ch === ' ' ? 32 : ch === '-' ? 189 : ch.toUpperCase().charCodeAt(0);
+      const vk = ch === ' ' ? 32 : ch === '-' ? 189 : ch === '.' ? 190 : /[a-z0-9]/i.test(ch) ? ch.toUpperCase().charCodeAt(0) : 0;
       await c.send('Input.dispatchKeyEvent', { type: 'keyDown', key: ch, code, windowsVirtualKeyCode: vk, text: ch, unmodifiedText: ch });
       await c.send('Input.dispatchKeyEvent', { type: 'keyUp', key: ch, code, windowsVirtualKeyCode: vk });
     }
@@ -409,6 +411,96 @@ if (phase === 'main') {
       const fd = await pf.doc();
       check(fd?.rev === future.rev && fd?.data?.v === 9, 'and is never overwritten', JSON.stringify({ rev: fd?.rev, v: fd?.data?.v }));
       pf.close();
+    }
+  }
+
+  // --- lists typed in a text box, and resizing text boxes and notes
+  const lists = await sb.call('workspace.create', { kind: 'canvas', title: 'Lists', data: { v: 1, objects: [] } });
+  if (typeof lists?.id === 'string') {
+    await sb.call('nav.go', { text: `veyra://canvas/?id=${lists.id}` });
+    const pl = await page(lists.id);
+    if (check(!!pl, 'a canvas for the list checks opens')) {
+      const s = await pl.size();
+      await pl.click(40, s.h / 2);
+      /** A new text box at (x, y) with |text| typed; returns its stored blocks after Escape. */
+      const textBox = async (x, y, keys) => {
+        await pl.letter('t');
+        await pl.click(x, y);
+        await until(() => pl.js(`document.activeElement?.classList.contains('rt')`), 3000);
+        await keys();
+        await pl.escape();
+        await sleep(300);
+        const all = byType(await pl.objects(), 'text');
+        return all[all.length - 1];
+      };
+      // Every trigger, as its space is typed.
+      let row = 0;
+      for (const [m, k] of [['- ', 'ul'], ['* ', 'ul'], ['• ', 'ul'], ['1. ', 'ol'], ['1) ', 'ol'], ['1- ', 'ol']]) {
+        const t = await textBox(80 + (row % 3) * 220, 80 + Math.floor(row / 3) * 90, () => pl.type(`${m}x`));
+        row++;
+        check(t?.text?.[0]?.k === k && plain(t.text) === 'x', `"${m.trim()} " at the start of a line makes a ${k === 'ol' ? 'numbered' : 'bulleted'} list`, JSON.stringify(t?.text));
+      }
+      // Enter continues the list (the next number), Enter on an empty item ends it.
+      let t = await textBox(80, 280, async () => {
+        await pl.type('1. milk');
+        await pl.enter();
+        await pl.type('eggs');
+        await pl.enter();
+        await pl.enter();
+        await pl.type('done');
+      });
+      check(JSON.stringify(t?.text?.map((b) => b.k)) === '["ol","ol","p"]' && plain(t.text) === 'milk\neggs\ndone', 'Enter continues the numbered list; Enter on an empty item ends it', JSON.stringify(t?.text));
+      check(await pl.js(`[...document.querySelectorAll('.world .o.text ol')].some((o) => o.children.length === 2 && getComputedStyle(o.children[1]).display === 'list-item')`), 'the list shows with two numbered items');
+      // A marker typed before its text ("1- milk" with the space last does not run the shortcut): Enter makes it a list.
+      t = await textBox(320, 280, async () => {
+        await pl.type('1-milk');
+        for (let i = 0; i < 4; i++) await pl.key('ArrowLeft', 'ArrowLeft', 37, 0, ['moveLeft']);
+        await pl.type(' ');
+        await pl.key('End', 'End', 35, 0, ['moveToEndOfLine']);
+        await pl.enter();
+        await pl.type('bread');
+      });
+      check(JSON.stringify(t?.text?.map((b) => b.k)) === '["ol","ol"]' && plain(t.text) === 'milk\nbread', 'Enter after "1- milk" turns the line into a list and continues it', JSON.stringify(t?.text));
+      // One undo takes the shortcut back and keeps the typed marker.
+      t = await textBox(560, 280, async () => {
+        await pl.type('1. ');
+        await pl.letter('z', MOD);
+        await sleep(150);
+        await pl.type('x');
+      });
+      check(t?.text?.[0]?.k === 'p' && plain(t.text) === '1. x', 'one undo turns the list back into the typed "1. "', JSON.stringify(t?.text));
+      // Resize a text box by its side handle: the width is kept and the text wraps onto more lines.
+      t = await textBox(80, 400, () => pl.type('A text box with a longer sentence in it that will wrap'));
+      const box0 = await pl.rect(`.world .o[data-id="${t.id}"]`);
+      await pl.click(box0.x, box0.y);
+      const he = await until(() => pl.rect('.ov .handle.h-e'), 2000);
+      check(!!he && he.height >= 12, 'a selected text box shows its side handles', JSON.stringify(he));
+      if (he) await pl.drag(he.x, he.y, he.x - box0.width / 2, he.y);
+      const tw = await pl.stored((o) => { const x = o.find((y) => y.id === t.id); return x && x.wrap && Math.abs(x.w - box0.width / 2) < 30; });
+      const box1 = await pl.rect(`.world .o[data-id="${t.id}"]`);
+      check(!!tw && box1.height > box0.height + 10, 'dragging the side handle narrows the box and the text wraps', JSON.stringify({ box0, box1 }));
+      check(await pl.js(`(() => { const e = document.querySelector('.world .o[data-id="${t.id}"] .rt'); return e.scrollWidth <= e.clientWidth + 1; })()`), 'no text sticks out of the box');
+      // While editing: the handles stay and resizing keeps the caret in the text.
+      await pl.key('Enter', 'Enter', 13);
+      await until(() => pl.js(`document.activeElement?.classList.contains('rt')`), 2000);
+      const he2 = await until(() => pl.rect('.ov .handle.h-e'), 2000);
+      check(!!he2, 'the box being edited shows its side handles');
+      if (he2) await pl.drag(he2.x, he2.y, he2.x + 60, he2.y);
+      const w2 = await pl.stored((o) => { const x = o.find((y) => y.id === t.id); return x && x.w > box0.width / 2 + 40; });
+      check(!!w2 && (await pl.js(`document.activeElement?.classList.contains('rt')`)), 'resizing while editing widens it and keeps editing');
+      await pl.escape();
+      // A sticky note by its corner.
+      await pl.letter('n');
+      await pl.click(560, 420);
+      await until(() => pl.js(`document.activeElement?.classList.contains('rt')`), 3000);
+      await pl.type('Note');
+      await pl.escape();
+      const st0 = byType((await pl.stored((o) => byType(o, 'sticky').some((x) => plain(x.text) === 'Note'))) || [], 'sticky')[0] ?? { w: 1e9, h: 1e9 };
+      const hse = await until(() => pl.rect('.ov .handle.h-se'), 2000);
+      if (hse) await pl.drag(hse.x, hse.y, hse.x + 80, hse.y + 50);
+      check(!!(await pl.stored((o) => { const x = byType(o, 'sticky')[0]; return x && x.w > st0.w + 60 && x.h > st0.h + 30; })), 'a sticky note resizes by its corner handle', JSON.stringify({ st0, hse, now: byType(await pl.objects(), 'sticky')[0] }));
+      check(pl.errors.length === 0, 'no script errors on the list canvas', pl.errors.join(' | '));
+      pl.close();
     }
   }
 

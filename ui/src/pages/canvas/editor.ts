@@ -380,7 +380,7 @@ export class Editor {
       const r = this.scene.boundsOf(editing, this.get);
       rect(expand(r, 6 / v.z), 'editing');
       // The box being edited can be resized too (the caret stays in it).
-      if (!this.readOnly && isBox(editing)) handles(r, editing.type === 'text');
+      if (!this.readOnly && isBox(editing)) handles(expand(r, 6 / v.z), editing.type === 'text');
     } else if (sel.length) {
       const moving = this.g?.k === 'move' && this.g.moved;
       if (sel.length > 1) for (const o of sel) outline(o, 'member');
@@ -398,8 +398,10 @@ export class Editor {
         }
       } else {
         const r = this.selectionBounds()!;
-        rect(expand(r, 1 / v.z), 'box');
-        if (!moving && !this.readOnly) handles(r, single?.type === 'text');
+        // A text box's frame and handles stand off its text a little (the text itself has no padding).
+        const pad = single?.type === 'text' ? 5 : 1;
+        rect(expand(r, pad / v.z), 'box');
+        if (!moving && !this.readOnly) handles(expand(r, (pad - 1) / v.z), single?.type === 'text');
       }
     }
     if (this.marquee) rect(this.marquee, 'marquee');
