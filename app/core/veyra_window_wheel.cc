@@ -217,7 +217,10 @@ bool VeyraWindow::MaybeOpenWheel(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFra
   // What was under the pointer.
   auto target = std::make_shared<WheelTarget>();
   const int flags = params->GetTypeFlags();
-  if (flags & CM_TYPEFLAG_EDITABLE) return give_up();  // A text field keeps its edit menu.
+  if (flags & CM_TYPEFLAG_EDITABLE) {  // A text field keeps its edit menu.
+    Trace("editable");
+    return give_up();
+  }
   target->tab_id = tab->id;
   target->browser_id = browser->GetIdentifier();
   target->page_url = tab->url;
@@ -236,21 +239,12 @@ bool VeyraWindow::MaybeOpenWheel(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFra
   const auto media_type = params->GetMediaType();
   target->image_copyable = media_type == CM_MEDIATYPE_IMAGE && params->HasImageContents() &&
                            alloy_menu::IsCopyableImageUrl(target->media_url);
-  // macOS selects the word or link under a right press (as its normal menu does): a selection that is only (part of)
-  // the link's own text is the link, not text.
-  auto trimmed = [](std::string s) {
-    const size_t a = s.find_first_not_of(" \t\r\n");
-    if (a == std::string::npos) return std::string();
-    return s.substr(a, s.find_last_not_of(" \t\r\n") - a + 1);
-  };
-  const std::string sel = trimmed(target->selection);
-  const bool link_selection =
-      !target->link_url.empty() && (sel.empty() || trimmed(target->link_text).find(sel) != std::string::npos ||
-                                    sel == target->link_url);
-  if (!sel.empty() && !link_selection) {
-    target->context = wheel::Context::kSelection;
-  } else if (!target->link_url.empty()) {
+  // A link wins over selected text: macOS selects the link under a right press (as its normal menu does), and CEF
+  // gives no link text to tell that apart from a selection the user made around the link.
+  if (!target->link_url.empty()) {
     target->context = wheel::Context::kLink;
+  } else if (target->selection.find_first_not_of(" \t\r\n") != std::string::npos) {
+    target->context = wheel::Context::kSelection;
   } else if (media_type == CM_MEDIATYPE_IMAGE && !target->media_url.empty()) {
     target->context = wheel::Context::kImage;
   } else if (media_type == CM_MEDIATYPE_VIDEO) {
@@ -297,7 +291,10 @@ bool VeyraWindow::MaybeOpenWheel(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFra
 #if VEYRA_TEST_HOOKS
   WheelTest().last_context = std::string(wheel::ContextName(target->context));
 #endif
-  if (wedges.size() < static_cast<size_t>(wheel::kMinWedges)) return give_up();
+  if (wedges.size() < static_cast<size_t>(wheel::kMinWedges)) {
+    Trace("too-few");
+    return give_up();
+  }
 
   wheel::OpenRequest request;
   request.window_id = window_id_;
@@ -331,7 +328,11 @@ bool VeyraWindow::MaybeOpenWheel(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFra
     };
     return out;
   };
-  if (!wheel::Overlay::Get().Open(std::move(request))) return give_up();
+  if (!wheel::Overlay::Get().Open(std::move(request))) {
+    Trace("open-failed");
+    return give_up();
+  }
+  Trace(std::string("open-") + std::string(wheel::ContextName(target->context)));
   wheel::input::HoldHandled(true);
   return true;
 }
@@ -582,6 +583,7 @@ bool VeyraWindow::HandleWheelTestCommand(const std::string& cmd, CefRefPtr<CefDi
     d->SetInt("paints", s.paints);
     d->SetString("frames", s.frames);
     d->SetString("lastRan", s.last_ran);
+    d->SetString("closeReason", s.close_reason);
     d->SetInt("menus", WheelTest().menus);
     d->SetString("context", WheelTest().last_context);
     CefRefPtr<CefListValue> ran = CefListValue::Create();
@@ -633,6 +635,9 @@ bool VeyraWindow::HandleWheelTestCommand(const std::string& cmd, CefRefPtr<CefDi
     if (type == "click") {  // A quick right click: press and release queued together, as a real click arrives.
       wheel::input::PostTestMouse(target, "down", number("x"), number("y"));
       wheel::input::PostTestMouse(target, "up", number("x"), number("y"));
+    } else if (type == "drag") {  // A right press and a move to (toX, toY) queued together (a page's right drag).
+      wheel::input::PostTestMouse(target, "down", number("x"), number("y"));
+      wheel::input::PostTestMouse(target, "move", number("toX"), number("toY"));
     } else {
       wheel::input::PostTestMouse(target, type.c_str(), number("x"), number("y"));
     }

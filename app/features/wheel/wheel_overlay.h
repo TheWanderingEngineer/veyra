@@ -106,6 +106,7 @@ class Overlay {
     int64_t last_open_ms = 0;           // Open() called -> first painted frame, ms.
     int64_t last_shown_ms = 0;          // The page's own "shown" (open -> first animation frame).
     std::string last_ran;               // Last wedge run.
+    std::string close_reason;           // Why the last opening closed (or failed to open).
     std::string frames;                 // The page's last frame report.
     int paints = 0;
   };

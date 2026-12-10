@@ -163,6 +163,12 @@ async function hold(p, waitMs = 2500) {
     const st = await state();
     return st.opens > before && st.open && st.visible ? st : null;
   }, waitMs);
+  if (!s) {
+    const st = await state();
+    info(`no wheel: trace ${st.trace.slice(-6).join(' ')}; close ${st.closeReason}; open ${st.open} visible ${st.visible}`);
+    await mouse('up', p);  // The button state back to up for the next step.
+    await sleep(300);
+  }
   return s || null;
 }
 // Runs wedge |id| of the open wheel (move there, release). Returns the state after.
@@ -484,8 +490,7 @@ await ringRun(blank, 'commandCenter', 'page: Command center', async () => {
   await page.js('getSelection().removeAllRanges()');
 
   const s1 = await state();
-  await mouse('down', blank);
-  await mouse('move', { x: blank.x + 40, y: blank.y + 6 });
+  await call('wheel.testMouse', { type: 'drag', x: blank.x, y: blank.y, toX: blank.x + 40, toY: blank.y + 6 });
   await sleep(700);
   check((await state()).opens === s1.opens, 'a right drag (moved before the hold time) never opens the wheel');
   await mouse('up', { x: blank.x + 40, y: blank.y + 6 });

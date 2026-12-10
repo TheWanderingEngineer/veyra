@@ -237,13 +237,24 @@ void Overlay::Push(const std::string& script) {
 
 bool Overlay::Open(OpenRequest request) {
   CEF_REQUIRE_UI_THREAD();
-  if (shutting_down_ || request.wedges.size() < 2 || !request.owner) return false;
+  if (shutting_down_ || request.wedges.size() < 2 || !request.owner) {
+#if VEYRA_TEST_HOOKS
+    test_.close_reason = "open-refused";
+#endif
+    return false;
+  }
   if (request.wedges.size() > static_cast<size_t>(kMaxWedges)) request.wedges.resize(kMaxWedges);
   Prewarm();
   if (!page_ || !page_->browser() || !page_ready_ || !EnsureSurface()) {
     LOG(WARNING) << "Quick Wheel: the overlay is not ready yet; showing the normal menu";
+#if VEYRA_TEST_HOOKS
+    test_.close_reason = "not-ready";
+#endif
     return false;
   }
+#if VEYRA_TEST_HOOKS
+  test_.close_reason.clear();
+#endif
   if (open_) Close(-1);
   request_ = std::move(request);
   metrics_ = MetricsFor(request_.look.compact);
@@ -351,14 +362,23 @@ void Overlay::Clicked(double x, double y) {
 }
 
 void Overlay::Dismissed() {
+#if VEYRA_TEST_HOOKS
+  if (open_) test_.close_reason = "dismissed";
+#endif
   if (open_) Close(-1);
 }
 
 void Overlay::Cancel() {
+#if VEYRA_TEST_HOOKS
+  if (open_) test_.close_reason = "cancel";
+#endif
   if (open_) Close(-1);
 }
 
 void Overlay::CancelForWindow(int window_id) {
+#if VEYRA_TEST_HOOKS
+  if (open_ && request_.window_id == window_id) test_.close_reason = "window";
+#endif
   if (open_ && request_.window_id == window_id) Close(-1);
 }
 
