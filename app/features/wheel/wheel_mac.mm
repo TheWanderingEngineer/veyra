@@ -43,6 +43,7 @@ bool g_test_left_down = false;   // Test mode: the posted left button's state.
 id __strong g_press_monitor = nil;
 NSPoint g_press_point = NSZeroPoint;
 NSTimeInterval g_press_time = 0;
+double g_press_travel = 0;  // Points the pointer went from g_press_point while pressed (the monitor's view).
 
 }  // namespace
 
@@ -280,13 +281,22 @@ namespace input {
 
 void Install(Resolver) {
   if (g_press_monitor) return;
-  // Only remembers where and when the last right press was (RunContextMenu comes a little later).
-  g_press_monitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskRightMouseDown
-                                                          handler:^NSEvent*(NSEvent* e) {
-                                                            g_press_point = ScreenPointOf(e);
-                                                            g_press_time = e.timestamp;
-                                                            return e;
-                                                          }];
+  // Only remembers where and when the last right press was and how far the pointer went since (RunContextMenu comes
+  // a renderer round trip later: moves dispatched before it are seen here, not by TrackHold's loop).
+  g_press_monitor = [NSEvent
+      addLocalMonitorForEventsMatchingMask:NSEventMaskRightMouseDown | NSEventMaskRightMouseDragged
+                                   handler:^NSEvent*(NSEvent* e) {
+                                     const NSPoint p = ScreenPointOf(e);
+                                     if (e.type == NSEventTypeRightMouseDown) {
+                                       g_press_point = p;
+                                       g_press_time = e.timestamp;
+                                       g_press_travel = 0;
+                                     } else {
+                                       g_press_travel = std::max(
+                                           g_press_travel, std::hypot(p.x - g_press_point.x, p.y - g_press_point.y));
+                                     }
+                                     return e;
+                                   }];
 }
 
 void Uninstall() {
@@ -308,6 +318,7 @@ HoldResult TrackHold(int hold_ms, double tolerance_dip, double* x, double* y) {
   if (g_press_time > 0 && now - g_press_time < 2.0) {
     start = g_press_point;
     pressed_at = g_press_time;
+    if (g_press_travel > tolerance_dip) return HoldResult::kMoved;  // Moved before the menu request came.
   }
   CocoaToCef(start, x, y);
   const double wait = std::max(0.0, hold_ms / 1000.0 - (now - pressed_at));

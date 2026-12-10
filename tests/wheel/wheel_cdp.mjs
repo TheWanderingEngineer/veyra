@@ -155,10 +155,25 @@ const wedgePoint = (s, i, dist = s.radius * 0.66) => {
   const a = ((i * 360) / s.wedges.length) * (Math.PI / 180);
   return { x: s.cx + Math.sin(a) * dist, y: s.cy - Math.cos(a) * dist };
 };
+// A right press at |p| that reaches the page: on the Mac test machine (display asleep, so the window counts as
+// occluded) the first press after a tab switch sometimes never reaches Chromium (no context menu request, with or
+// without the wheel); such a press is released and tried once more, and counted.
+let lostPresses = 0;
+async function press(p) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const r0 = (await state()).requests;
+    await mouse('down', p);
+    if (await until(async () => (await state()).requests > r0, 1500)) return true;
+    lostPresses++;
+    await mouse('up', p);
+    await sleep(400);
+  }
+  return false;
+}
 // Opens the wheel with a hold at |p|; returns its state (or null).
 async function hold(p, waitMs = 2500) {
   const before = (await state()).opens;
-  await mouse('down', p);
+  await press(p);
   const s = await until(async () => {
     const st = await state();
     return st.opens > before && st.open && st.visible ? st : null;
@@ -241,7 +256,8 @@ if (phase === 'verify') {
   const page = await pageTarget(`${base}/`);
   const p = await toScreen(560, 470);
   // 500 ms: still nothing at 300 ms.
-  await mouse('down', p);
+  if (mac) await press(p);  // The Mac's menu request comes on the press, Windows' at the hold time.
+  else await mouse('down', p);
   await sleep(300);
   check(!(await state()).open, 'the longer hold time is used (no wheel at 300 ms)');
   const s = await until(async () => {
@@ -593,7 +609,8 @@ if (settings) {
     await call('tabs.activate', { id: fixtureTab });
     await sleep(400);
     const s0 = await state();
-    await mouse('down', blank);
+    if (mac) await press(blank);
+    else await mouse('down', blank);
     await sleep(900);
     await mouse('up', blank);
     const s1 = await until(async () => {
@@ -607,6 +624,7 @@ if (settings) {
 }
 
 info(`hold trace (last 40): ${(await state()).trace.join(' ')}`);
+info(`presses that never reached the page (retried): ${lostPresses}`);
 page?.close();
 server.close();
 console.log(failed ? `FAILED ${failed}` : 'ALL PASSED');

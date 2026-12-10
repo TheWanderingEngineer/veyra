@@ -115,6 +115,7 @@ struct WheelTestState {
   std::vector<std::string> ran;
   std::vector<std::string> reports;
   std::vector<std::string> trace;  // Hold decisions, newest last (at most 40).
+  int requests = 0;                // Context menu requests of tab pages seen.
 };
 WheelTestState& WheelTest() {
   static WheelTestState s;
@@ -188,6 +189,9 @@ bool VeyraWindow::MaybeOpenWheel(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFra
   if (!browser || IsUiBrowser(browser) || !window_ || closing_) return false;
   Tab* tab = FindTabByBrowser(browser);
   Trace(tab ? "menu-request" : "menu-request-no-tab");
+#if VEYRA_TEST_HOOKS
+  ++WheelTest().requests;
+#endif
   if (!tab) return false;
   prefs::Prefs& prefs = profile_->prefs();
   if (!prefs.GetBool(wheel::kPrefEnabled)) {
@@ -585,6 +589,7 @@ bool VeyraWindow::HandleWheelTestCommand(const std::string& cmd, CefRefPtr<CefDi
     d->SetString("lastRan", s.last_ran);
     d->SetString("closeReason", s.close_reason);
     d->SetInt("menus", WheelTest().menus);
+    d->SetInt("requests", WheelTest().requests);
     d->SetString("context", WheelTest().last_context);
     CefRefPtr<CefListValue> ran = CefListValue::Create();
     for (const std::string& r : WheelTest().ran) ran->SetString(ran->GetSize(), r);
