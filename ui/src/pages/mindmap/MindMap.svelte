@@ -1,13 +1,15 @@
 <script lang="ts">
   // veyra://mindmap/?id=<doc> (WRK-004): one mind map per document (docs/bridge/workspace.md). The tree is laid out
-  // by ./layout.ts (balanced left / right, measured with a canvas so the page knows every size before it paints) and
-  // drawn as HTML nodes over one SVG of curved connectors; positions and connector shapes are CSS transitions with
-  // the spring curve, so every change (add, fold, move, undo) settles smoothly. Pan by dragging the background (or
-  // Space+drag), zoom with the wheel or a pinch. Keys and node dragging: ./keys.ts; the selection bar, notes and
-  // export are lazy chunks too (the page budget).
+  // by ./layout.ts in the shape the map keeps (balanced map, tree, org chart, timeline or free; measured with a
+  // canvas so the page knows every size before it paints) and drawn as HTML nodes over one SVG of connectors;
+  // positions and connector shapes are CSS transitions with the spring curve, so every change (add, fold, move,
+  // undo, a new shape) settles smoothly. Pan by dragging the background (or Space+drag), zoom with the wheel or a
+  // pinch. Editing a topic: double-click it, click it again once selected, F2, Enter, or just type. Keys, node
+  // dragging and resizing: ./keys.ts; the layout code, the selection bar, the shape menu, notes and export are lazy
+  // chunks (the page budget).
   import { onMount, tick } from 'svelte';
   import * as M from './map';
-  import { boxFor, edgePath, edgeWidth, layout, PLACEHOLDER, type Layout, type Placed } from './layout';
+  import type { Layout, Placed } from './layout';
   import { openDoc, type DocSession } from '../../lib/docSession';
   import { inTextField, undoKey, undoStack } from '../../lib/undo';
   import { isCustomTone, inkFor } from '../../lib/tones';
@@ -17,12 +19,15 @@
 
   /** Main branch colors, in order around the map. */
   const BRANCH = ['blue', 'purple', 'pink', 'orange', 'teal', 'green', 'yellow'];
+  /** The tree-shape icon of the toolbar. */
+  const SHAPE_ICON = 'M4 10h4v4H4zM16 4h4v4h-4zM16 16h4v4h-4zM8 12h3M11 6v12M11 6h5M11 18h5';
+  const EMPTY: Layout = { nodes: new Map(), order: [], bounds: { x: 0, y: 0, w: 1, h: 1 }, kind: 'map' };
 
   let status = $state<'loading' | 'ready' | 'gone'>('loading');
   let goneId = $state('');
   let goneError = $state('');
   let restorable = $state(false);
-  let map = $state.raw<M.MindMap>({ v: M.VERSION, root: 'r', nodes: { r: { id: 'r', text: '', kids: [], fold: false, color: '', note: '', side: '' } } });
+  let map = $state.raw<M.MindMap>({ v: M.VERSION, root: 'r', nodes: { r: M.node('r', '') } });
   let title = $state('');
   let session: DocSession<M.MindMap> | null = null;
   const history = undoStack<M.MindMap>();
@@ -32,7 +37,12 @@
   let editing = $state<string | null>(null);
   let noteFor = $state<string | null>(null);
   let exportOpen = $state(false);
+  let shapeOpen = $state(false);
   let drop = $state.raw<{ id: string; target: string; mode: 'in' | 'before' | 'after' } | null>(null);
+  /** A branch being dragged: its topics follow the pointer by (dx, dy). */
+  let drag = $state.raw<{ ids: Set<string>; dx: number; dy: number } | null>(null);
+  /** A topic being resized: its width (and place, in the free shape) while the handle moves. */
+  let sizing = $state.raw<{ id: string; w: number; x?: number } | null>(null);
   let view = $state({ x: 0, y: 0, k: 1 });
   let easing = $state(false);
   let size = $state({ w: 800, h: 600 });
@@ -42,6 +52,8 @@
 
   // ------------------------------------------------------------------ measuring and layout
 
+  /** The layout code (./layout.ts): loaded with the document. */
+  let L = $state.raw<typeof import('./layout') | null>(null);
   const ctx = document.createElement('canvas').getContext('2d')!;
   let widths = new Map<string, number>();
   const width = (s: string, font: string) => {
@@ -53,16 +65,24 @@
     }
     return w;
   };
-  const lay: Layout = $derived.by(() => {
+  const measure = (n: M.MNode, depth: number) => L!.boxFor(n, depth, width);
+  /** The layout of the map (with the width being dragged), before any drag offset. */
+  const base: Layout = $derived.by(() => {
     void fonts;
-    return layout(map, (n, depth) => boxFor(n.text, depth, width));
+    if (!L) return EMPTY;
+    const m = sizing ? M.setNode(map, sizing.id, sizing.x === undefined ? { w: sizing.w } : { w: sizing.w, x: sizing.x }) : map;
+    return L.layout(m, measure);
   });
+  /** What is drawn: the dragged branch moved along with the pointer. */
+  const lay: Layout = $derived(drag && L ? L.shifted(base, drag.ids, drag.dx, drag.dy, map.edge ?? 'curve', map.style ?? 'rounded') : base);
   const cur = $derived(sel.length ? sel[sel.length - 1]! : null);
 
   /** The tone of a placed node: its own or its branch's color; the root's default is the accent. */
   const toneOf = (p: Placed) => p.tone || (p.branch >= 0 ? BRANCH[p.branch % BRANCH.length]! : '');
   const toneClass = (t: string) => (!t ? '' : isCustomTone(t) ? 'tone tone-custom' : `tone tone-${t}`);
   const hidden = (id: string): number => map.nodes[id]!.kids.reduce((n, k) => n + 1 + hidden(k), 0);
+  /** Which side of a topic its children grow from (the fold button and the resize handle sit there). */
+  const sideOf = (p: Placed) => (p.axis === 'v' && p.depth > 0 ? (p.dir < 0 ? 'up' : 'down') : p.dir < 0 ? 'left' : '');
 
   // ------------------------------------------------------------------ document
 
@@ -74,6 +94,7 @@
       fonts++;
     });
     void (async () => {
+      const lmod = import('./layout');
       await document.fonts.ready;
       T = await import('./tree');
       const r = await openDoc<M.MindMap>({
@@ -102,6 +123,7 @@
         status = 'gone';
         return;
       }
+      L = await lmod;
       session = r.session;
       title = session.title;
       map = session.data;
@@ -159,8 +181,8 @@
   /** Shows the whole map (at most at 100 %). */
   function fit(animate = true) {
     const b = lay.bounds;
-    const k = clampK(Math.min(1, (size.w - 120) / b.w, (size.h - 140) / b.h));
-    setView({ k, x: -(b.x + b.w / 2) * k, y: -(b.y + b.h / 2) * k + 10 }, animate);
+    const k = clampK(Math.min(1, (size.w - 120) / b.w, (size.h - 160) / b.h));
+    setView({ k, x: -(b.x + b.w / 2) * k, y: -(b.y + b.h / 2) * k + 12 }, animate);
   }
 
   function setView(v: { x: number; y: number; k: number }, animate = true) {
@@ -185,7 +207,9 @@
   }
 
   let fresh = '';
-  async function startEdit(id: string, isNew = false, text?: string) {
+  /** Opens a topic's text for typing: all of it selected, the caret at the end, or replaced by `text`. */
+  async function startEdit(id: string, isNew = false, text?: string, caret: 'all' | 'end' = 'all') {
+    if (!map.nodes[id] || status !== 'ready') return;
     fresh = isNew ? id : '';
     sel = [id];
     editing = id;
@@ -197,8 +221,9 @@
       ta.value = text;
       commit(M.setNode(map, id, { text }), `text:${id}`);
     }
-    ta.focus();
-    if (text === undefined) ta.select();
+    ta.focus({ preventScroll: true });
+    if (text === undefined && caret === 'all') ta.select();
+    else ta.setSelectionRange(ta.value.length, ta.value.length);
   }
 
   function endEdit(keep = true) {
@@ -218,7 +243,9 @@
   function editKey(e: KeyboardEvent) {
     e.stopPropagation();
     const id = editing!;
+    if (e.isComposing) return;
     if (e.key === 'Enter' && !e.shiftKey) {
+      // Enter: done (Shift+Enter: a new line in the topic).
       e.preventDefault();
       endEdit();
     } else if (e.key === 'Escape') {
@@ -229,20 +256,36 @@
       e.preventDefault();
       endEdit();
       addChild(id);
+    } else {
+      const u = undoKey(e);
+      if (u && !(e.target as HTMLTextAreaElement).value.length) {
+        e.preventDefault();
+        step(u);
+      }
     }
+  }
+
+  /** In the free shape a new topic gets a place of its own, clear of the others. */
+  function placed(next: M.MindMap, kid: string): M.MindMap {
+    if (next.layout !== 'free' || !L) return next;
+    const l = L.layout(next, measure);
+    const p = l.nodes.get(kid);
+    if (!p) return next;
+    const c = L.clearance(l, new Set([kid]));
+    return T.place(next, new Map([[kid, { x: p.x + c.dx, y: p.y + c.dy }]]));
   }
 
   function addChild(id: string) {
     const [next, kid] = M.addChild(map, id);
     if (!kid) return;
-    commit(next);
+    commit(placed(next, kid));
     void startEdit(kid, true);
   }
 
   function addSibling(id: string) {
     const [next, kid] = M.addSibling(map, id);
     if (!kid) return;
-    commit(next);
+    commit(placed(next, kid));
     void startEdit(kid, true);
   }
 
@@ -253,10 +296,19 @@
     say(n.fold ? 'Expanded' : `Collapsed, ${hidden(id)} hidden`);
   }
 
-  // ------------------------------------------------------------------ input (keys and node drags: ./keys.ts)
+  /** A new tree shape, connector style or topic style. Into the free shape every topic keeps where it is now. */
+  function reshape(patch: Pick<M.MindMap, 'layout' | 'edge' | 'style'>) {
+    let next: M.MindMap = { ...map, ...patch };
+    if (patch.layout === 'free' && map.layout !== 'free') next = T.place(next, new Map([...lay.nodes.values()].map((p) => [p.id, { x: p.x, y: p.y }])));
+    commit(next);
+    if (patch.layout) setTimeout(() => fit(), 60);
+  }
+
+  // ------------------------------------------------------------------ input (keys, node drags and resizing: ./keys.ts)
 
   let kx = $state.raw<typeof import('./keys') | null>(null);
   const loadKeys = () => import('./keys').then((m) => (kx = m));
+  const withKeys = (f: (m: typeof import('./keys')) => void) => void (kx ? Promise.resolve(kx) : loadKeys()).then(f);
   let space = false;
   let spaceUsed = false;
 
@@ -265,13 +317,19 @@
       return map;
     },
     get lay() {
-      return lay;
+      return base;
     },
     get sel() {
       return sel;
     },
     set drop(d: Host['drop']) {
       drop = d;
+    },
+    set drag(d: Host['drag']) {
+      drag = d;
+    },
+    set sizing(s: Host['sizing']) {
+      sizing = s;
     },
     get stage() {
       return stage;
@@ -282,6 +340,7 @@
     get size() {
       return size;
     },
+    measure,
     panBy: (dx, dy) => (view = { ...view, x: view.x + dx, y: view.y + dy }),
     commit,
     select,
@@ -298,29 +357,47 @@
   function onPointerDown(e: PointerEvent) {
     if (status !== 'ready' || e.button !== 0) return;
     const t = e.target as HTMLElement;
-    if (t.closest('button, textarea, input, .bar, .note')) return;
     const node = t.closest<HTMLElement>('.node[data-id]');
+    if (node && t.closest('[data-grip]')) {
+      // The resize handle of the selected topic.
+      e.preventDefault();
+      if (editing) endEdit();
+      const id = node.dataset.id!;
+      withKeys((m) => m.resizeNode(host, e, id));
+      return;
+    }
+    if (t.closest('button, textarea, input, .bar, .note, .shape-menu')) return;
     if (node && !space) {
       const id = node.dataset.id!;
       if (editing && editing !== id) endEdit();
-      if (id !== editing) {
-        e.preventDefault();
-        select(id, e.shiftKey || e.ctrlKey || e.metaKey);
-        if (id !== map.root) (kx ? Promise.resolve(kx) : loadKeys()).then((m) => m.dragNode(host, e, id));
-      }
+      if (id === editing) return;
+      e.preventDefault();
+      const multi = e.shiftKey || e.ctrlKey || e.metaKey;
+      // A click on the topic that is already the selected one opens it for typing.
+      const again = !multi && sel.length === 1 && sel[0] === id;
+      select(id, multi);
+      if (again)
+        addEventListener(
+          'pointerup',
+          (u) => {
+            if (Math.hypot(u.clientX - e.clientX, u.clientY - e.clientY) < 4 && !drag && sel.length === 1 && sel[0] === id && !editing) void startEdit(id, false, undefined, 'end');
+          },
+          { once: true },
+        );
+      if (!multi) withKeys((m) => m.dragNode(host, e, id));
       return;
     }
     // The background (or anything with Space held): pan.
     e.preventDefault();
     if (editing) endEdit();
     spaceUsed = space;
-    (kx ? Promise.resolve(kx) : loadKeys()).then((m) => m.pan(host, e));
+    withKeys((m) => m.pan(host, e));
     // A plain click on the background clears the selection.
     addEventListener('pointerup', (u) => !node && Math.hypot(u.clientX - e.clientX, u.clientY - e.clientY) < 3 && (sel = []), { once: true });
   }
 
   function onKey(e: KeyboardEvent) {
-    if (status !== 'ready' || editing || noteFor || exportOpen) return;
+    if (status !== 'ready' || editing || noteFor || exportOpen || shapeOpen) return;
     if (e.key === ' ' && !inTextField(e.target)) {
       e.preventDefault();
       if (!e.repeat) {
@@ -336,6 +413,11 @@
       e.preventDefault();
       step(u);
     } else if (kx?.key(host, e)) e.preventDefault();
+    else if (!kx && cur && (e.key === 'Enter' || e.key === 'F2')) {
+      // The keys chunk is still loading: editing works already.
+      e.preventDefault();
+      void startEdit(cur, false, undefined, 'end');
+    }
   }
 
   function onKeyUp(e: KeyboardEvent) {
@@ -347,9 +429,15 @@
   }
 
   function onDblClick(e: MouseEvent) {
-    const node = (e.target as HTMLElement).closest<HTMLElement>('.node[data-id]');
-    if (node && !(e.target as HTMLElement).closest('button')) void startEdit(node.dataset.id!);
-    else if (!node) fit();
+    const t = e.target as HTMLElement;
+    const node = t.closest<HTMLElement>('.node[data-id]');
+    if (t.closest('[data-grip]') && node) {
+      // Double-click the resize handle: back to the automatic width.
+      const id = node.dataset.id!;
+      const n = map.nodes[id];
+      if (n?.w) commit(M.setNode(map, id, { w: undefined }));
+    } else if (node && !t.closest('button, textarea')) void startEdit(node.dataset.id!);
+    else if (!node && !t.closest('.bar, .note, .shape-menu, button')) fit();
   }
 
   const ref = (el: HTMLElement) => {
@@ -363,7 +451,7 @@
 {#if status === 'gone'}
   {#await import('../kanban/Gone.svelte') then G}<G.default kind="mindmap" id={goneId} noun="map" error={goneError} {restorable} />{/await}
 {:else}
-  <div class="page" class:loading={status === 'loading'}>
+  <div class="page s-{map.style ?? 'rounded'}" class:loading={status === 'loading'}>
     <header class="top">
       <input
         class="map-title display"
@@ -377,6 +465,8 @@
       <div class="tools">
         <button type="button" class="tool" aria-label="Undo" title="Undo" disabled={!canUndo} onclick={() => step('undo')}><I d={P.undo} /></button>
         <button type="button" class="tool" aria-label="Redo" title="Redo" disabled={!canRedo} onclick={() => step('redo')}><I d={P.redo} /></button>
+        <span class="sep"></span>
+        <button type="button" class="tool" aria-label="Shape and style" title="Shape and style" aria-haspopup="dialog" aria-expanded={shapeOpen} data-shape onclick={() => (shapeOpen = !shapeOpen)}><I d={SHAPE_ICON} /></button>
         <span class="sep"></span>
         <button type="button" class="tool" aria-label="Zoom out" title="Zoom out" onclick={() => zoom(1 / 1.25, undefined, undefined, true)}><I d={P.minus} /></button>
         <button type="button" class="tool pct" aria-label="Zoom {pct}%, fit to screen" title="Fit to screen" onclick={() => fit()}>{pct}%</button>
@@ -400,16 +490,17 @@
         <svg class="links" width="1" height="1" aria-hidden="true">
           {#each lay.order as id (id)}
             {@const p = lay.nodes.get(id)!}
-            {#if p.parent}
+            {#if p.parent && L}
               {@const t = toneOf(p)}
-              {@const parent = lay.nodes.get(p.parent)!}
+              {@const s = L.pathStart(p.edge)}
               <path
                 class="link {toneClass(t)}"
+                class:live={drag?.ids.has(id)}
                 data-for={id}
                 style:--tone-fill={isCustomTone(t) ? t : null}
-                style:d="path('{edgePath(parent, p)}')"
-                style:--d0="path('{edgePath(parent, { ...p, x: parent.x + p.dir * (parent.w / 2 + 2), y: parent.y, w: 0 })}')"
-                stroke-width={edgeWidth(p.depth)}
+                style:d="path('{p.edge}')"
+                style:--d0="path('{L.pointPath(s.x, s.y)}')"
+                stroke-width={L.edgeWidth(p.depth)}
               />
             {/if}
           {/each}
@@ -419,14 +510,17 @@
           {@const n = map.nodes[id]!}
           {@const t = toneOf(p)}
           {@const parent = p.parent ? lay.nodes.get(p.parent) : null}
+          {@const mt = p.fs !== 1 && L ? L.metrics(p.depth, p.fs) : null}
           <div
-            class="node d{Math.min(p.depth, 2)} {toneClass(t)}"
+            class="node d{Math.min(p.depth, 2)} {toneClass(t)} {sideOf(p)}"
             class:sel={sel.includes(id)}
+            class:editing={editing === id}
             class:drop-in={drop?.target === id && drop.mode === 'in'}
             class:drop-before={drop?.target === id && drop.mode === 'before'}
             class:drop-after={drop?.target === id && drop.mode === 'after'}
-            class:dragged={drop?.id === id}
-            class:left={p.dir < 0}
+            class:across={p.axis === 'v' && p.depth > 0}
+            class:dragged={drag?.ids.has(id)}
+            class:live={drag?.ids.has(id) || sizing?.id === id}
             data-id={id}
             role="treeitem"
             aria-level={p.depth + 1}
@@ -436,6 +530,8 @@
             style:translate="{p.x - p.w / 2}px {p.y - p.h / 2}px"
             style:width="{p.w}px"
             style:height="{p.h}px"
+            style:font-size={mt ? `${mt.size}px` : null}
+            style:line-height={mt ? `${mt.lh}px` : null}
             style:--fx="{(parent?.x ?? 0) - p.w / 2}px"
             style:--fy="{(parent?.y ?? 0) - p.h / 2}px"
             style:--tone-fill={isCustomTone(t) ? t : null}
@@ -447,14 +543,14 @@
                 dir="auto"
                 aria-label="Topic"
                 value={n.text}
-                placeholder={PLACEHOLDER}
+                placeholder={M.PLACEHOLDER}
                 spellcheck="false"
                 oninput={(e) => commit(M.setNode(map, id, { text: e.currentTarget.value }), `text:${id}`)}
                 onkeydown={editKey}
                 onblur={() => editing === id && endEdit()}
               ></textarea>
             {:else}
-              <span class="txt" class:empty={!n.text} dir="auto">{n.text ? p.lines.join('\n') : PLACEHOLDER}</span>
+              <span class="txt" class:empty={!n.text} dir="auto">{n.text ? p.lines.join('\n') : M.PLACEHOLDER}</span>
             {/if}
             {#if n.note}
               <button type="button" class="note-dot" tabindex="-1" aria-label="Note" title={n.note.slice(0, 200)} onclick={() => (noteFor = id)}><I d={P.note} size={12} /></button>
@@ -469,6 +565,9 @@
                 onclick={() => toggle(id)}>{n.fold ? hidden(id) : ''}</button
               >
             {/if}
+            {#if sel.length === 1 && sel[0] === id && !drag}
+              <span class="grip" data-grip title="Drag to resize; double-click for the automatic width"></span>
+            {/if}
           </div>
         {/each}
       </div>
@@ -476,7 +575,7 @@
 
     {#if sel.length && !editing && kx}
       {#await import('./Bar.svelte') then B}
-        <B.default {map} {sel} {commit} onnote={() => (noteFor = cur)} onadd={() => cur && addChild(cur)} ontoggle={() => cur && toggle(cur)} ondelete={() => kx?.removeSel(host)} />
+        <B.default {map} {sel} {commit} onnote={() => (noteFor = cur)} onadd={() => cur && addChild(cur)} onsibling={() => cur && addSibling(cur)} onedit={() => cur && startEdit(cur, false, undefined, 'end')} ontoggle={() => cur && toggle(cur)} ondelete={() => kx?.removeSel(host)} />
       {/await}
     {/if}
     {#if noteFor && map.nodes[noteFor]}
@@ -491,6 +590,11 @@
     {#if exportOpen}
       {#await import('./ExportMenu.svelte') then X}
         <X.default {map} {lay} {title} stage={stage!} onclose={() => (exportOpen = false)} />
+      {/await}
+    {/if}
+    {#if shapeOpen}
+      {#await import('./Shape.svelte') then S}
+        <S.default {map} onpick={reshape} onclose={() => (shapeOpen = false)} />
       {/await}
     {/if}
   </div>
@@ -528,15 +632,15 @@
   .map-title {
     min-width: 0;
     max-width: min(560px, 50vw);
-    height: 36px;
-    margin-inline-start: -8px;
-    padding: 0 8px;
+    height: 38px;
+    padding: 0 12px;
     border: 0;
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-lg);
     background: transparent;
     font-size: var(--text-3xl);
     field-sizing: content;
     text-overflow: ellipsis;
+    transition: background-color var(--motion-micro) var(--ease-standard);
   }
   .map-title:hover {
     background: var(--surface-hover);
@@ -551,8 +655,8 @@
     align-items: center;
     gap: 2px;
     margin-inline-start: auto;
-    padding: 3px;
-    border-radius: var(--radius-lg);
+    padding: 4px;
+    border-radius: var(--radius-xl);
     background-color: var(--glass, color-mix(in oklab, var(--surface) 88%, transparent));
     backdrop-filter: var(--glass-blur, blur(12px));
     box-shadow: var(--rim), var(--shadow-1);
@@ -560,17 +664,17 @@
   .sep {
     width: 1px;
     height: 18px;
-    margin: 0 3px;
+    margin: 0 4px;
     background: var(--border);
   }
   .tool {
     display: inline-grid;
     place-items: center;
-    min-width: 30px;
-    height: 30px;
-    padding: 0 4px;
+    min-width: 32px;
+    height: 32px;
+    padding: 0 6px;
     border: 0;
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-lg);
     background: transparent;
     color: var(--text-secondary);
     cursor: pointer;
@@ -578,7 +682,8 @@
       background-color var(--motion-micro) var(--ease-standard),
       scale var(--motion-standard) var(--ease-spring);
   }
-  .tool:hover:not(:disabled) {
+  .tool:hover:not(:disabled),
+  .tool[aria-expanded='true'] {
     background: var(--surface-hover);
     color: var(--text-primary);
   }
@@ -590,7 +695,7 @@
     cursor: default;
   }
   .pct {
-    min-width: 48px;
+    min-width: 52px;
     font-size: var(--text-sm);
     font-variant-numeric: tabular-nums;
   }
@@ -630,11 +735,16 @@
     fill: none;
     stroke: var(--tone, var(--accent));
     stroke-linecap: round;
+    stroke-linejoin: round;
     opacity: 0.85;
-    transition: d 460ms var(--ease-spring);
+    transition: d 520ms var(--ease-spring);
     @starting-style {
       d: var(--d0);
     }
+  }
+  .link.live,
+  .node.live {
+    transition: none;
   }
 
   .node {
@@ -653,9 +763,11 @@
     color: var(--text-primary);
     cursor: default;
     transition:
-      translate 460ms var(--ease-spring),
+      translate 520ms var(--ease-spring),
       width var(--motion-standard) var(--ease-glide),
       height var(--motion-standard) var(--ease-glide),
+      border-radius var(--motion-standard) var(--ease-glide),
+      background-color var(--motion-standard) var(--ease-standard),
       box-shadow var(--motion-micro) var(--ease-standard),
       opacity var(--motion-standard) var(--ease-out),
       scale var(--motion-emphasis) var(--ease-spring);
@@ -664,6 +776,12 @@
       scale: 0.5;
       opacity: 0;
     }
+  }
+  .node:not(.d0):hover:not(.sel) {
+    box-shadow:
+      var(--rim),
+      inset 0 0 0 1.5px color-mix(in oklab, var(--tone, var(--accent)) 70%, transparent),
+      0 8px 20px -8px light-dark(rgb(19 18 26 / 0.22), rgb(0 0 0 / 0.55));
   }
   .node:focus-visible {
     outline: none;
@@ -674,6 +792,9 @@
     font: inherit;
     line-height: inherit;
     white-space: pre;
+  }
+  .txt {
+    overflow: hidden;
   }
   .txt.empty {
     color: var(--text-tertiary);
@@ -714,10 +835,29 @@
     line-height: 21px;
   }
   .d2 {
-    padding: 5px 10px;
+    padding: 6px 11px;
     border-radius: 8px;
     font-size: 14px;
     line-height: 19px;
+  }
+  /* Topic styles: pills, or text on an underline in the branch color (the central topic stays a card). */
+  .s-pill .node:not(.d0) {
+    border-radius: 999px;
+  }
+  .s-pill .d0 {
+    border-radius: 999px;
+  }
+  :where(.s-line) .node:not(.d0) {
+    border-radius: 4px 4px 0 0;
+    background: transparent;
+    box-shadow: inset 0 -2px 0 var(--tone, var(--accent));
+  }
+  :where(.s-line) .node.d1 {
+    box-shadow: inset 0 -3px 0 var(--tone, var(--accent));
+  }
+  .s-line .node:not(.d0):hover:not(.sel) {
+    background: color-mix(in oklab, var(--tone, var(--accent)) 10%, transparent);
+    box-shadow: inset 0 -2px 0 var(--tone, var(--accent));
   }
   .node.sel {
     box-shadow:
@@ -725,8 +865,18 @@
       0 0 0 4px var(--focus-ring),
       0 10px 24px -10px light-dark(rgb(19 18 26 / 0.3), rgb(0 0 0 / 0.6));
   }
+  .s-line .node.sel:not(.d0) {
+    background: color-mix(in oklab, var(--tone, var(--accent)) 12%, transparent);
+  }
+  .node.editing {
+    cursor: text;
+  }
   .node.dragged {
-    opacity: 0.35;
+    z-index: 3;
+    scale: 1.03;
+    box-shadow:
+      var(--rim),
+      0 18px 36px -12px light-dark(rgb(19 18 26 / 0.35), rgb(0 0 0 / 0.7));
   }
   .node.drop-in {
     scale: 1.06;
@@ -745,10 +895,26 @@
     background: var(--accent);
   }
   .node.drop-before::after {
-    top: -7px;
+    top: -8px;
   }
   .node.drop-after::after {
-    bottom: -7px;
+    bottom: -8px;
+  }
+  .node.across.drop-before::after,
+  .node.across.drop-after::after {
+    inset-inline: auto;
+    inset-block: 4px;
+    width: 3px;
+    height: auto;
+  }
+  .node.across.drop-before::after {
+    top: 4px;
+    left: -8px;
+  }
+  .node.across.drop-after::after {
+    top: 4px;
+    right: -8px;
+    bottom: 4px;
   }
   .edit {
     height: 100%;
@@ -761,6 +927,7 @@
     resize: none;
     overflow: hidden;
     white-space: pre-wrap;
+    overflow-wrap: anywhere;
     caret-color: currentColor;
   }
   .fold {
@@ -804,6 +971,18 @@
     right: auto;
     left: -9px;
   }
+  .node.down .fold,
+  .node.up .fold {
+    top: auto;
+    right: auto;
+    bottom: -9px;
+    left: 50%;
+    margin: 0 0 0 -9px;
+  }
+  .node.up .fold {
+    top: -9px;
+    bottom: auto;
+  }
   .d0 .fold {
     display: none;
   }
@@ -812,6 +991,47 @@
   .fold.folded {
     opacity: 1;
     scale: 1;
+  }
+  /* The resize handle: a slim bar on the side away from the parent (the right side for stacked shapes). */
+  .grip {
+    position: absolute;
+    top: 50%;
+    right: -4px;
+    width: 8px;
+    height: min(24px, calc(100% - 8px));
+    translate: 0 -50%;
+    border-radius: 4px;
+    background: var(--surface-raised);
+    box-shadow:
+      inset 0 0 0 1.5px var(--focus-ring),
+      0 1px 3px rgb(0 0 0 / 0.25);
+    cursor: ew-resize;
+    touch-action: none;
+    transition: scale var(--motion-standard) var(--ease-spring);
+    @starting-style {
+      scale: 0.4;
+    }
+  }
+  .grip::before {
+    content: '';
+    position: absolute;
+    inset: -6px -7px;
+  }
+  .grip:hover {
+    scale: 1.15;
+  }
+  .node.left .grip {
+    right: auto;
+    left: -4px;
+  }
+  .node:not(.left):has(.grip) .grip {
+    right: -4px;
+  }
+  .node:has(.grip):not(.down):not(.up):not(.left) .fold {
+    right: -26px;
+  }
+  .node.left:has(.grip) .fold {
+    left: -26px;
   }
   .note-dot {
     position: absolute;
@@ -833,21 +1053,6 @@
     right: auto;
     left: -7px;
   }
-  /* The lifted copy of a dragged node (in <body>, ./keys.ts), at the map's zoom. */
-  :global(.node.mm-ghost) {
-    position: fixed;
-    z-index: 100;
-    pointer-events: none;
-    transform-origin: 0 0;
-    scale: var(--k);
-    transition: none;
-  }
-  :global(.node.mm-ghost.lifted) {
-    rotate: 2deg;
-    box-shadow:
-      0 0 0 0.5px rgb(0 0 0 / 0.08),
-      0 14px 30px -8px light-dark(rgb(19 18 26 / 0.32), rgb(0 0 0 / 0.7));
-  }
   .sr {
     position: absolute;
     width: 1px;
@@ -855,5 +1060,11 @@
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .node,
+    .link {
+      transition-duration: 1ms;
+    }
   }
 </style>

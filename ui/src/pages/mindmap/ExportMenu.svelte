@@ -20,7 +20,7 @@
 
   async function run(kind: 'png' | 'svg') {
     try {
-      const s = sceneFromPage(lay, (id) => !map.nodes[id]?.text, stage);
+      const s = sceneFromPage(lay, (id) => !map.nodes[id]?.text, stage, map.style ?? 'rounded');
       const name = fileName(title, kind);
       if (kind === 'svg') save(new Blob([toSvg(s, title)], { type: 'image/svg+xml' }), name);
       else save(await toPng(s), name);
