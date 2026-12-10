@@ -4,7 +4,8 @@
 // Which prefs sync is an allow-list (IsSyncedSettingKey): appearance, search, Shields, privacy,
 // tab sleeping, sound effects and ambient preferences, the bookmarks bar, "ask where to save",
 // what a link click does (tabs.linkClick) and the new tab page's background (newtab.background, a JSON mirror
-// of the background keys of newtab.db; app/features/newtab/core/background_sync.h).
+// of the background keys of newtab.db; app/features/newtab/core/background_sync.h), and the Quick Wheel's settings
+// (wheel.*, UI-060) while this device's own switch wheel.sync (never synced) is on.
 // Everything else stays on the device, in particular window sizes and sidebar state, paths
 // (downloads.directory), volumes (sounds.volume, sounds.level.*), state that is not a preference
 // (ambient.lastMix/lastSource, palette.recentCommands), references to device-local libraries

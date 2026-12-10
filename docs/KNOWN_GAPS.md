@@ -120,6 +120,16 @@ The collection adapters (`app/features/sync/collections`) run in the Windows syn
 | Notices | A line in the window's notice bar (with Show), not an OS notification | Seen only when a Veyra window is open | WRK-005 |
 | Not done | Pomodoro and downloads widgets, sync of dashboards (documents are local, like every workspace tab), a "pick on the live page" mode | — | WRK-005 |
 
+## Quick Wheel (UI-060)
+
+| Item | Status | Impact | Related IDs |
+|---|---|---|---|
+| Windows: the page sees the release early | To get the right-click context (link, image, selection) at the hold time, Veyra posts the right release to the page then (Chromium only raises its menu on the release); the user's real release goes to the wheel | A page's own `mouseup` / `contextmenu` handlers run at the hold time, not at the real release. Pages that cancel `contextmenu` keep their own behaviour (no wheel) | UI-060 |
+| macOS: the normal menu waits for the release | The menu decision waits up to the hold time (an event tracking loop) | A quick right-click's menu shows at the release instead of the press; a press held still longer than the hold time opens the wheel instead | UI-060 |
+| Sites' own players | YouTube and other players that replace the right-click menu over their video cancel `contextmenu`: they keep their own menu, no wheel there | Video actions (PiP, speed, link at time) work on plain `<video>` elements and players that keep the browser menu | UI-060 |
+| Not done | "Ask AI" (no AI feature yet), search image, annotate, create a task, add to a note, Pomodoro skip (needs the Pomodoro page's control command); the wheel on Veyra's own UI (sidebar, popovers) | — | UI-060 |
+| Human checks | Driven in tests by events posted to Veyra's own windows / event queue: the feel with a real mouse or trackpad (Mac two-finger click is a right press: a held two-finger click opens the wheel), multi-display and mixed-DPI placement, and the Windows capture loss case (another app taking focus mid-hold) were not tried by hand | — | UI-060 |
+
 ## Maintenance
 
 - Add a row when a new gap is found (including extension-specific gaps — those go in `docs/EXTENSIONS_COMPAT.md`, EXT-005).
