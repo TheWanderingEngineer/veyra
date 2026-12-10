@@ -2,7 +2,7 @@
 // the page shows right now (read from the rendered nodes and connectors, so the theme, finish and palette carry
 // over). Both are drawn from one scene: the PNG with Canvas2D (the page's Inter font is loaded there), the SVG as
 // plain shapes and text (the font falls back to the viewer's sans-serif when Inter is not installed).
-import { edgePath, edgeWidth, styleOf, type Layout } from './layout';
+import { edgeWidth, metrics, type Layout, type NodeStyle } from './layout';
 
 const PAD = 48;
 
@@ -25,6 +25,8 @@ export interface SceneNode {
   py: number;
   lh: number;
   rtl: boolean;
+  /** Underline style: the line's color (no box). */
+  under: string;
 }
 export interface SceneLink {
   d: string;
@@ -43,45 +45,46 @@ const RTL = /^[^A-Za-zÀ-ɏ]*[֐-ࣿיִ-﷿ﹰ-﻿]/;
 const RADIUS = [16, 10, 8];
 
 /** The scene of a layout, in pixels from the top left of the image (map units, padded). */
-export function scene(lay: Layout, empty: (id: string) => boolean, colors: (id: string) => { fill: string; ink: string; link: string }, bg: string): Scene {
+export function scene(lay: Layout, empty: (id: string) => boolean, colors: (id: string) => { fill: string; ink: string; link: string }, bg: string, style: NodeStyle = 'rounded'): Scene {
   const b = lay.bounds;
   const ox = PAD - b.x;
   const oy = PAD - b.y;
   const links: SceneLink[] = [];
   const nodes: SceneNode[] = [];
-  const shift = <T extends { x: number; y: number }>(p: T): T => ({ ...p, x: p.x + ox, y: p.y + oy });
   for (const id of lay.order) {
     const p = lay.nodes.get(id)!;
     const c = colors(id);
-    if (p.parent) links.push({ d: edgePath(shift(lay.nodes.get(p.parent)!), shift(p)), color: c.link, width: edgeWidth(p.depth) });
-    const s = styleOf(p.depth);
+    if (p.parent) links.push({ d: movePath(p.edge, ox, oy), color: c.link, width: edgeWidth(p.depth) });
+    const s = metrics(p.depth, p.fs);
     const d = Math.min(p.depth, 2);
+    const under = style === 'line' && d > 0;
     nodes.push({
       x: p.x + ox - p.w / 2,
       y: p.y + oy - p.h / 2,
       w: p.w,
       h: p.h,
-      r: RADIUS[d]!,
-      fill: c.fill,
-      stroke: d === 0 ? '' : c.link,
+      r: style === 'pill' ? p.h / 2 : under ? 0 : RADIUS[d]!,
+      fill: under ? 'transparent' : c.fill,
+      stroke: d === 0 || under ? '' : c.link,
       strokeWidth: d === 1 ? 1.5 : 1,
       ink: c.ink,
       faded: empty(id),
       lines: p.lines,
       font: s.font,
       size: s.size,
-      weight: d === 0 ? 600 : d === 1 ? 500 : 400,
+      weight: s.weight,
       px: s.px,
       py: s.py,
       lh: s.lh,
       rtl: RTL.test(p.lines.join(' ')),
+      under: under ? c.link : '',
     });
   }
   return { w: Math.ceil(b.w + PAD * 2), h: Math.ceil(b.h + PAD * 2), bg, links, nodes };
 }
 
 /** The scene with the colors of the rendered page (`stage` holds the nodes and connectors). */
-export function sceneFromPage(lay: Layout, empty: (id: string) => boolean, stage: HTMLElement): Scene {
+export function sceneFromPage(lay: Layout, empty: (id: string) => boolean, stage: HTMLElement, style: NodeStyle = 'rounded'): Scene {
   const css = (el: Element | null, prop: 'backgroundColor' | 'color' | 'stroke') => (el ? getComputedStyle(el)[prop] : '');
   const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#4f7cff';
   const opaque = (c: string) => !!c && c !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(c);
@@ -98,8 +101,15 @@ export function sceneFromPage(lay: Layout, empty: (id: string) => boolean, stage
       };
     },
     bg,
+    style,
   );
 }
+
+/** A path of absolute coordinate pairs (layout.ts toPath) moved by (dx, dy). */
+export const movePath = (d: string, dx: number, dy: number) => {
+  let i = 0;
+  return d.replace(/-?[\d.]+/g, (n) => String(Math.round((Number(n) + (i++ % 2 ? dy : dx)) * 10) / 10));
+};
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&${{ '&': 'amp', '<': 'lt', '>': 'gt', '"': 'quot' }[c]};`);
 
@@ -116,6 +126,7 @@ export function toSvg(s: Scene, title: string): string {
   for (const n of s.nodes) {
     const stroke = n.stroke ? ` stroke="${n.stroke}" stroke-width="${n.strokeWidth}" stroke-opacity="${n.strokeWidth > 1 ? 0.75 : 0.4}"` : '';
     out.push(`<rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="${n.r}" fill="${n.fill}"${stroke}/>`);
+    if (n.under) out.push(`<line x1="${n.x}" y1="${n.y + n.h - 1}" x2="${n.x + n.w}" y2="${n.y + n.h - 1}" stroke="${n.under}" stroke-width="2"/>`);
     const tx = n.rtl ? n.x + n.w - n.px : n.x + n.px;
     const anchor = n.rtl ? ' text-anchor="end" direction="rtl"' : '';
     const op = n.faded ? ' fill-opacity="0.5"' : '';
@@ -158,6 +169,11 @@ export function toPng(s: Scene, ratio = 2): Promise<Blob> {
       ctx.strokeStyle = n.stroke;
       ctx.lineWidth = n.strokeWidth;
       ctx.stroke();
+    }
+    if (n.under) {
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = n.under;
+      ctx.fillRect(n.x, n.y + n.h - 2, n.w, 2);
     }
     ctx.globalAlpha = n.faded ? 0.5 : 1;
     ctx.fillStyle = n.ink;

@@ -245,6 +245,35 @@ export function snapRect(r: Rect, targets: readonly Rect[], tol: number): Snap {
   return { dx, dy, vx, hy };
 }
 
+/** Resizing by handle |h|: the sides it moves snap to the targets' edges and centers within |tol|; guides to show. */
+export function snapEdges(r: Rect, h: Handle, targets: readonly Rect[], tol: number): Snap & { r: Rect } {
+  let x0 = r.x;
+  let x1 = r.x + r.w;
+  let y0 = r.y;
+  let y1 = r.y + r.h;
+  const xs = (t: Rect) => [t.x, t.x + t.w / 2, t.x + t.w];
+  const ys = (t: Rect) => [t.y, t.y + t.h / 2, t.y + t.h];
+  const near = (v: number, of: (t: Rect) => number[]) => {
+    let d: number | null = null;
+    for (const t of targets) for (const c of of(t)) if (Math.abs(c - v) <= tol && (d === null || Math.abs(c - v) < Math.abs(d))) d = c - v;
+    return d ?? 0;
+  };
+  if (h.includes('e')) x1 += near(x1, xs);
+  else if (h.includes('w')) x0 += near(x0, xs);
+  if (h.includes('s')) y1 += near(y1, ys);
+  else if (h.includes('n')) y0 += near(y0, ys);
+  const out = { x: x0, y: y0, w: Math.max(4, x1 - x0), h: Math.max(4, y1 - y0) };
+  const vx: Snap['vx'] = [];
+  const hy: Snap['hy'] = [];
+  const ax = h.includes('e') ? x1 : h.includes('w') ? x0 : null;
+  const ay = h.includes('s') ? y1 : h.includes('n') ? y0 : null;
+  for (const t of targets) {
+    if (ax !== null && xs(t).some((x) => Math.abs(x - ax) < 0.01)) vx.push({ at: ax, from: Math.min(t.y, out.y), to: Math.max(t.y + t.h, out.y + out.h) });
+    if (ay !== null && ys(t).some((y) => Math.abs(y - ay) < 0.01)) hy.push({ at: ay, from: Math.min(t.x, out.x), to: Math.max(t.x + t.w, out.x + out.w) });
+  }
+  return { r: out, dx: 0, dy: 0, vx, hy };
+}
+
 // ------------------------------------------------------------------------------------------------ freehand
 
 /** Ramer-Douglas-Peucker on a flat [x0, y0, x1, y1, ...] list: drops points within |eps| of the simplified line. */

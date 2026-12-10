@@ -102,6 +102,16 @@ test('snapping: edges and centers within tolerance, with guides', () => {
   assert.ok(s.vx.length > 0 && s.hy.length > 0);
   const none = G.snapRect({ x: 300, y: 300, w: 10, h: 10 }, targets, 6);
   assert.deepEqual([none.dx, none.dy, none.vx.length, none.hy.length], [0, 0, 0, 0]);
+  // Resizing: only the dragged side snaps (here the right side to the target's right edge), with a guide there.
+  const e = G.snapEdges({ x: 20, y: 150, w: 76, h: 30 }, 'e', targets, 6);
+  assert.deepEqual(e.r, { x: 20, y: 150, w: 80, h: 30 });
+  assert.equal(e.vx.length, 1);
+  assert.equal(e.vx[0].at, 100);
+  assert.equal(e.hy.length, 0);
+  const w = G.snapEdges({ x: 47, y: 150, w: 60, h: 30 }, 'w', targets, 6);
+  assert.equal(w.r.x, 50, 'the left side to the center');
+  assert.equal(w.r.x + w.r.w, 107, 'the other side stays');
+  assert.deepEqual(G.snapEdges({ x: 300, y: 300, w: 10, h: 10 }, 'se', targets, 6).r, { x: 300, y: 300, w: 10, h: 10 });
 });
 
 test('resize: handles, minimum size, aspect ratio', () => {
@@ -181,8 +191,12 @@ test('rich ops: blocks, lists, enter, backspace, indent, markdown shortcuts', ()
   r = O.splitBlock([P('item', 'ul')], { b: 0, o: 2 });
   assert.deepEqual(r.rich, [P('it', 'ul'), P('em', 'ul')]);
   assert.deepEqual(r.pos, { b: 1, o: 0 });
-  r = O.splitBlock([P('x', 'ul'), P('', 'ul', { l: 1 })], { b: 1, o: 0 });
-  assert.deepEqual(r.rich[1], P('', 'p'), 'enter on an empty item leaves the list');
+  r = O.splitBlock([P('x', 'ul'), P('', 'ul', { l: 2 })], { b: 1, o: 0 });
+  assert.deepEqual(r.rich[1], P('', 'ul', { l: 1 }), 'enter on an empty nested item moves it out one level');
+  r = O.splitBlock(r.rich, { b: 1, o: 0 });
+  assert.deepEqual(r.rich[1], P('', 'ul'), 'and out to the top level');
+  r = O.splitBlock(r.rich, { b: 1, o: 0 });
+  assert.deepEqual(r.rich[1], P('', 'p'), 'enter on an empty top-level item leaves the list');
   // Backspace at a block start.
   r = O.joinBackward([P('ab'), P('cd', 'ul')], 1);
   assert.equal(r.rich[1].k, 'p', 'first the list item becomes a paragraph');
@@ -199,6 +213,22 @@ test('rich ops: blocks, lists, enter, backspace, indent, markdown shortcuts', ()
   assert.equal(O.autoFormat([P('1. rest')], { b: 0, o: 3 }).rich[0].k, 'ol');
   assert.equal(O.autoFormat([P('## ')], { b: 0, o: 3 }).rich[0].k, 'h2');
   assert.equal(O.autoFormat([P('x - ')], { b: 0, o: 4 }), null);
+  // Every list trigger as the space is typed.
+  for (const m of ['- ', '* ', '+ ', '• ', '– ']) assert.equal(O.autoFormat([P(m)], { b: 0, o: 2 })?.rich[0].k, 'ul', JSON.stringify(m));
+  for (const m of ['1. ', '1) ', '1- ']) assert.deepEqual(O.autoFormat([P(m)], { b: 0, o: 3 }), { rich: [P('', 'ol')], pos: { b: 0, o: 0 } }, JSON.stringify(m));
+  assert.equal(O.autoFormat([P('3. ')], { b: 0, o: 3 }), null, 'a number other than 1 does not start a list');
+  assert.equal(O.autoFormat([P('a', 'ol'), P('2. ')], { b: 1, o: 3 })?.rich[1].k, 'ol', 'but continues one');
+  assert.equal(O.autoFormat([P('a', 'ul', { l: 1 }), P('- ')], { b: 1, o: 2 })?.rich[1].l, 1, 'a new item takes the level of the one above');
+  assert.equal(O.autoFormat([P('-x ')], { b: 0, o: 3 }), null);
+  assert.equal(O.autoFormat([P('12- ')], { b: 0, o: 4 }), null);
+  // Enter after a line typed with a marker (the shortcut did not run): it becomes an item and the list continues.
+  r = O.listOnEnter([P('1- milk')], { b: 0, o: 7 });
+  assert.deepEqual(r, { rich: [P('milk', 'ol'), P('', 'ol')], pos: { b: 1, o: 0 } });
+  assert.deepEqual(O.listOnEnter([P('- eggs')], { b: 0, o: 6 }).rich.map((b) => b.k), ['ul', 'ul']);
+  assert.equal(O.listOnEnter([P('- eggs')], { b: 0, o: 3 }), null, 'only at the end of the line');
+  assert.equal(O.listOnEnter([P('-eggs')], { b: 0, o: 5 }), null);
+  assert.equal(O.listOnEnter([P('5. later')], { b: 0, o: 8 }), null);
+  assert.equal(O.listOnEnter([P('x', 'ul')], { b: 0, o: 1 }), null, 'a list item already');
 });
 
 test('rich ops: delete and insert ranges, fragments, plain text', () => {

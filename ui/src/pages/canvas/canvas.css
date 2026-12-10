@@ -281,6 +281,13 @@ body,
   pointer-events: all;
   cursor: grab;
 }
+.ov .hit {
+  fill: transparent;
+  pointer-events: all;
+}
+.ov .handle:hover {
+  fill: var(--accent);
+}
 .ov .handle.bend {
   fill: var(--accent);
   stroke: var(--surface);

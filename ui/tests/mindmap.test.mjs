@@ -13,7 +13,7 @@ const X = await load('../src/pages/mindmap/export.ts');
 
 // Every character 8 units wide: predictable sizes without a canvas.
 const width = (s) => s.length * 8;
-const lay = (m) => L.layout(m, (n, depth) => L.boxFor(n.text, depth, width));
+const lay = (m, kind) => L.layout(m, (n, depth) => L.boxFor(n, depth, width), kind);
 
 function sample() {
   let m = M.newMap('Plan');

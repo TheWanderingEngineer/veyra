@@ -4,7 +4,7 @@
 import type { FormatOp } from './format';
 import {
   bounds, center, clampZ, containsRect, distSeg, expand, fitView, HANDLES, intersects, lineEnds, linePoints, mapRect, rectFrom,
-  resizeRect, simplify, smoothPath, smoothPoints, snapRect, toScreen, toWorld, topHit, union, viewRect, zoomAt,
+  resizeRect, simplify, smoothPath, smoothPoints, snapEdges, snapRect, toScreen, toWorld, topHit, union, viewRect, zoomAt,
   type Handle, type Pt, type Rect, type Snap, type View,
 } from './geom';
 import { History } from './history';
@@ -39,7 +39,7 @@ export interface Defaults {
 type Gesture =
   | { k: 'pan'; sx: number; sy: number; v: View }
   | { k: 'move'; start: Pt; sx: number; sy: number; before: Obj[]; orig: Map<string, Obj>; box: Rect; targets: Rect[]; moved: boolean; alt: boolean }
-  | { k: 'resize'; h: Handle; start: Pt; before: Obj[]; orig: Map<string, Obj>; box: Rect }
+  | { k: 'resize'; h: Handle; start: Pt; before: Obj[]; orig: Map<string, Obj>; box: Rect; targets: Rect[] }
   | { k: 'end'; id: string; which: 'a' | 'b'; before: Obj[] }
   | { k: 'bend'; id: string; before: Obj[] }
   | { k: 'marquee'; start: Pt; base: Set<string> }
@@ -352,10 +352,36 @@ export class Editor {
       const b = this.byId.get(this.bindHint);
       if (b) rect(expand(this.scene.boundsOf(b, this.get), 4 / v.z), 'bind');
     }
+    /**
+     * Resize handles around |r|: a strip along every side (grab the edge anywhere) and the visible handles on top.
+     * A text box only has its side bars (its height follows its text), always shown, however small it is drawn.
+     */
+    const handles = (r: Rect, textOnly: boolean) => {
+      const a = S(r.x, r.y);
+      const b = S(r.x + r.w, r.y + r.h);
+      const strips: [Handle, number, number, number, number][] = [
+        ['e', b.x - 5, a.y, 10, b.y - a.y], ['w', a.x - 5, a.y, 10, b.y - a.y],
+        ...(textOnly ? [] : ([['n', a.x, a.y - 5, b.x - a.x, 10], ['s', a.x, b.y - 5, b.x - a.x, 10]] as [Handle, number, number, number, number][])),
+      ];
+      for (const [hd, x, y, w, h] of strips) parts.push(`<rect class="hit h-${hd}" data-h="${hd}" x="${x}" y="${y}" width="${w}" height="${Math.max(0, h)}"/>`);
+      for (const hd of HANDLES) {
+        if (textOnly && hd !== 'e' && hd !== 'w') continue;
+        if (!textOnly && (b.x - a.x < 28 || b.y - a.y < 28) && hd.length === 1) continue;
+        const s = S(r.x + (hd.includes('w') ? 0 : hd.includes('e') ? r.w : r.w / 2), r.y + (hd.includes('n') ? 0 : hd.includes('s') ? r.h : r.h / 2));
+        if (textOnly) {
+          const h = Math.min(22, Math.max(12, (b.y - a.y) * 0.6));
+          parts.push(`<rect class="handle bar h-${hd}" data-h="${hd}" x="${s.x - 3}" y="${s.y - h / 2}" width="6" height="${h}" rx="3"/>`);
+        } else parts.push(`<rect class="handle h-${hd}" data-h="${hd}" x="${s.x - 4.5}" y="${s.y - 4.5}" width="9" height="9" rx="2.5"/>`);
+      }
+    };
     const sel = this.selected();
     const editing = this.session ? this.byId.get(this.session.id) : undefined;
-    if (editing) rect(expand(this.scene.boundsOf(editing, this.get), 6 / v.z), 'editing');
-    else if (sel.length) {
+    if (editing) {
+      const r = this.scene.boundsOf(editing, this.get);
+      rect(expand(r, 6 / v.z), 'editing');
+      // The box being edited can be resized too (the caret stays in it).
+      if (!this.readOnly && isBox(editing)) handles(r, editing.type === 'text');
+    } else if (sel.length) {
       const moving = this.g?.k === 'move' && this.g.moved;
       if (sel.length > 1) for (const o of sel) outline(o, 'member');
       const single = sel.length === 1 ? sel[0]! : null;
@@ -373,17 +399,7 @@ export class Editor {
       } else {
         const r = this.selectionBounds()!;
         rect(expand(r, 1 / v.z), 'box');
-        if (!moving && !this.readOnly) {
-          const textOnly = single?.type === 'text';
-          for (const hd of HANDLES) {
-            if (textOnly && hd !== 'e' && hd !== 'w') continue;
-            if ((r.w * v.z < 28 || r.h * v.z < 28) && hd.length === 1) continue;
-            const x = r.x + (hd.includes('w') ? 0 : hd.includes('e') ? r.w : r.w / 2);
-            const y = r.y + (hd.includes('n') ? 0 : hd.includes('s') ? r.h : r.h / 2);
-            const s = S(x, y);
-            parts.push(`<rect class="handle h-${hd}" data-h="${hd}" x="${s.x - 4.5}" y="${s.y - 4.5}" width="9" height="9" rx="2.5"/>`);
-          }
-        }
+        if (!moving && !this.readOnly) handles(r, single?.type === 'text');
       }
     }
     if (this.marquee) rect(this.marquee, 'marquee');
@@ -435,6 +451,16 @@ export class Editor {
     const target = e.target as Element;
     if (this.session && this.session.rt.contains(target)) return;
     if (target.closest('.ui')) return;
+    const handle = e.button === 0 && this.tool === 'select' && !this.readOnly && !this.space ? target.closest?.('[data-h]')?.getAttribute('data-h') : null;
+    if (handle && this.session && !'ab'.includes(handle) && handle !== 'bend') {
+      // A resize handle of the box being edited: resize it and keep the caret in its text.
+      e.preventDefault();
+      const o = this.byId.get(this.session.id);
+      if (!o) return;
+      this.capture(e);
+      this.g = { k: 'resize', h: handle as Handle, start: this.worldAt(e), before: this.objects, orig: new Map([[o.id, o]]), box: this.scene.boundsOf(o, this.get), targets: this.snapTargets(new Set([o.id])) };
+      return;
+    }
     this.vp.focus({ preventScroll: true });
     const s = this.local(e);
     const p = toWorld(this.view, s.x, s.y);
@@ -448,13 +474,12 @@ export class Editor {
     if (e.button !== 0) return;
     if (this.session) this.endEdit();
     if (this.readOnly && this.tool !== 'select') return;
-    const handle = (target as Element).closest?.('[data-h]')?.getAttribute('data-h');
-    if (handle && this.tool === 'select' && !this.readOnly) {
+    if (handle) {
       this.capture(e);
       const sel = this.selected();
       if (handle === 'a' || handle === 'b') this.g = { k: 'end', id: sel[0]!.id, which: handle, before: this.objects };
       else if (handle === 'bend') this.g = { k: 'bend', id: sel[0]!.id, before: this.objects };
-      else this.g = { k: 'resize', h: handle as Handle, start: p, before: this.objects, orig: new Map(sel.map((o) => [o.id, o])), box: this.selectionBounds()! };
+      else this.g = { k: 'resize', h: handle as Handle, start: p, before: this.objects, orig: new Map(sel.map((o) => [o.id, o])), box: this.selectionBounds()!, targets: this.snapTargets(this.sel) };
       return;
     }
     switch (this.tool) {
@@ -509,15 +534,20 @@ export class Editor {
     }
   }
 
-  private startMove(p: Pt, e: PointerEvent, alt: boolean): void {
-    const sel = this.selected();
+  /** What a moved or resized box snaps to: the shown boxes other than |skip| (at most 400). */
+  private snapTargets(skip: ReadonlySet<string>): Rect[] {
     const targets: Rect[] = [];
     for (const [id] of this.scene.mounted) {
-      if (this.sel.has(id)) continue;
+      if (skip.has(id)) continue;
       const o = this.byId.get(id);
       if (o && o.type !== 'line' && targets.length < 400) targets.push(this.scene.boundsOf(o, this.get));
     }
-    this.g = { k: 'move', start: p, sx: e.clientX, sy: e.clientY, before: this.objects, orig: new Map(sel.map((o) => [o.id, o])), box: this.selectionBounds()!, targets, moved: false, alt };
+    return targets;
+  }
+
+  private startMove(p: Pt, e: PointerEvent, alt: boolean): void {
+    const sel = this.selected();
+    this.g = { k: 'move', start: p, sx: e.clientX, sy: e.clientY, before: this.objects, orig: new Map(sel.map((o) => [o.id, o])), box: this.selectionBounds()!, targets: this.snapTargets(this.sel), moved: false, alt };
   }
 
   private move(e: PointerEvent): void {
@@ -568,7 +598,15 @@ export class Editor {
         return this.request();
       }
       case 'resize': {
-        const nb = resizeRect(g.box, g.h, p.x - g.start.x, p.y - g.start.y, e.shiftKey || (g.orig.size === 1 && [...g.orig.values()][0]!.type === 'image'), 4);
+        const aspect = e.shiftKey || (g.orig.size === 1 && [...g.orig.values()][0]!.type === 'image');
+        let nb = resizeRect(g.box, g.h, p.x - g.start.x, p.y - g.start.y, aspect, 4);
+        // The moving sides snap to the other boxes' edges and centers (Alt: no snapping).
+        this.guides = null;
+        if (!e.altKey && !aspect) {
+          const sn = snapEdges(nb, g.h, g.targets, 6 / this.view.z);
+          nb = sn.r;
+          if (sn.vx.length || sn.hy.length) this.guides = sn;
+        }
         const map = new Map<string, Obj>();
         for (const [id, o] of g.orig) map.set(id, resizeObj(o, g.box, nb, g.h, this.get));
         this.objects = Editor.patch(this.objects, map);
@@ -778,6 +816,13 @@ export class Editor {
   private dblclick(e: MouseEvent): void {
     if (this.readOnly || this.tool !== 'select' || (this.session && this.session.rt.contains(e.target as Node))) return;
     if ((e.target as Element).closest('.ui')) return;
+    const hd = (e.target as Element).closest?.('[data-h]')?.getAttribute('data-h');
+    if (hd === 'e' || hd === 'w') {
+      // Double-click a text box's side: back to its natural width (it grows with its longest line).
+      const t = this.session ? this.byId.get(this.session.id) : this.selected()[0];
+      if (t?.type === 'text' && t.wrap) this.update([t.id], (x) => (x.type === 'text' ? { ...x, wrap: false } : x));
+      return;
+    }
     const p = this.worldAt(e);
     const o = topHit(this.objects, p, this.tol(), this.get);
     if (o && hasText(o)) {

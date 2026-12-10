@@ -81,8 +81,10 @@ export function insertText(rich: Rich, p: Pos, text: string, marks: Marks = {}):
 export function splitBlock(rich: Rich, p: Pos): { rich: Rich; pos: Pos } {
   const cur = rich[p.b]!;
   if (isList(cur.k) && blockLen(cur) === 0) {
-    const { l: _l, ...rest } = cur;
-    return { rich: [...rich.slice(0, p.b), { ...rest, k: 'p' }, ...rich.slice(p.b + 1)], pos: p };
+    // Enter on an empty item: out one level; at the top level the list ends.
+    const { l, ...rest } = cur;
+    const out: Block = l ? (l > 1 ? { ...rest, l: l - 1 } : rest) : { ...rest, k: 'p' };
+    return { rich: [...rich.slice(0, p.b), out, ...rich.slice(p.b + 1)], pos: p };
   }
   const [left, right] = splitRuns(cur.r, p.o);
   const nextKind: BlockKind = cur.k.startsWith('h') && !right.length ? 'p' : cur.k;
@@ -195,12 +197,47 @@ export function indent(rich: Rich, bs: number, be: number, d: 1 | -1): Rich | nu
 export function autoFormat(rich: Rich, p: Pos): { rich: Rich; pos: Pos } | null {
   const b = rich[p.b]!;
   if (b.k !== 'p') return null;
-  const text = blockText(b).slice(0, p.o);
-  const m = /^(?:([-*•])|(1[.)])|(#{1,3})) $/.exec(text);
-  if (!m) return null;
-  const k: BlockKind = m[1] ? 'ul' : m[2] ? 'ol' : (`h${m[3]!.length}` as BlockKind);
+  const k = listMarker(rich, p.b, blockText(b).slice(0, p.o), true);
+  if (!k) return null;
   const [, rest] = splitRuns(b.r, p.o);
-  return { rich: rich.map((x, i) => (i === p.b ? withRuns({ ...x, k }, rest) : x)), pos: { b: p.b, o: 0 } };
+  return { rich: rich.map((x, i) => (i === p.b ? withRuns(asKind(x, k, rich[p.b - 1]), rest) : x)), pos: { b: p.b, o: 0 } };
+}
+
+/**
+ * The kind a typed start of a line asks for: "- ", "* ", "+ ", "• ", "– " a bullet; "1. ", "1) ", "1- " a number
+ * ("2. " and on only right after a numbered item, which it continues); "# " to "### " a heading. `whole`: the text is
+ * exactly the marker and its space; otherwise the marker starts the text and more follows (the Enter shortcut).
+ */
+export function listMarker(rich: Rich, b: number, text: string, whole: boolean): BlockKind | null {
+  const m = (whole ? /^(?:([-*+•–])|(\d{1,3})[.)-]|(#{1,3})) $/ : /^(?:([-*+•–])|(\d{1,3})[.)-]) +\S/).exec(text);
+  if (!m) return null;
+  if (m[2] && m[2] !== '1' && rich[b - 1]?.k !== 'ol') return null;
+  return m[1] ? 'ul' : m[2] ? 'ol' : (`h${m[3]!.length}` as BlockKind);
+}
+
+/** Block |x| as kind |k|; a list item takes the nesting level of a list item of the same kind just above it. */
+function asKind(x: Block, k: BlockKind, above: Block | undefined): Block {
+  const n: Block = { ...x, k };
+  delete n.l;
+  if (isList(k) && above && isList(above.k) && above.l) n.l = above.l;
+  return n;
+}
+
+/**
+ * Enter at the end of a paragraph that starts with a list marker typed without the shortcut ("1- milk", "- eggs":
+ * the space came first, or the text was pasted): it becomes a list item and the new line continues the list.
+ */
+export function listOnEnter(rich: Rich, p: Pos): { rich: Rich; pos: Pos } | null {
+  const b = rich[p.b]!;
+  if (b.k !== 'p' || p.o !== blockLen(b)) return null;
+  const text = blockText(b);
+  const k = listMarker(rich, p.b, text, false);
+  if (!k) return null;
+  const cut = /^\S+ +/.exec(text)![0].length;
+  const [, rest] = splitRuns(b.r, cut);
+  const item = withRuns(asKind(b, k, rich[p.b - 1]), rest);
+  const next: Block = { ...item, r: [] };
+  return { rich: [...rich.slice(0, p.b), item, next, ...rich.slice(p.b + 1)], pos: { b: p.b + 1, o: 0 } };
 }
 
 /** Plain text to blocks: lines starting with "- ", "* " or "• " become bullets, "1. " numbers. */

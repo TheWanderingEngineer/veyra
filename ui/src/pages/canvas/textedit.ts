@@ -3,9 +3,9 @@
 // fromDom: the sanitizer). Line breaks, joining blocks, formatting, paste and undo go through the model and render
 // again, with the caret put back from model positions, so the stored text never contains HTML.
 import { applyFormat, type FormatOp } from './format';
-import { blockLen, cmpPos, ordered, type Marks, type Pos, type Rich } from './rich';
+import { blockLen, clampPos, cmpPos, ordered, type Marks, type Pos, type Rich } from './rich';
 import {
-  autoFormat, deleteRange, fromDom, fromPlain, insertFragment, insertText, joinBackward, marksIn, splitBlock, type DomPoint,
+  autoFormat, deleteRange, fromDom, fromPlain, insertFragment, insertText, joinBackward, listOnEnter, marksIn, splitBlock, type DomPoint,
 } from './richops';
 import { renderRich, selectRange, type RichIndex } from './richdom';
 
@@ -28,6 +28,10 @@ export class TextSession {
   private pendingAt: Pos = { b: 0, o: 0 };
   private saved: DomPoint[] | null = null;
   private composing = false;
+  /** Where the caret was when a typed "- " / "1. " became a list (undo puts the literal text and caret back). */
+  private auto: Pos | null = null;
+  /** The block whose list shortcut was undone: no shortcut there again until a new line. */
+  private declined = -1;
   private readonly ac = new AbortController();
 
   constructor(
@@ -110,13 +114,22 @@ export class TextSession {
 
   /** Replaces the text (undo, another tab) and puts the caret at |caret| (default: the end). */
   setRich(rich: Rich, caret?: Pos): void {
+    let c = caret;
+    if (!c && this.auto && rich[this.auto.b]?.k === 'p') {
+      // The list shortcut undone: the typed marker is back, the caret after it, and the shortcut stays off there.
+      c = this.auto;
+      this.declined = this.auto.b;
+    } else if (!c && document.activeElement === this.rt) c = this.selection()[1];
+    this.auto = null;
     this.rich = rich;
     this.index = renderRich(this.rt, rich);
-    const c = caret ?? this.end();
+    c = c ? clampPos(rich, c) : this.end();
     if (document.activeElement === this.rt) this.select(c, c);
   }
 
   private commit(rich: Rich, s: Pos, e: Pos, key: string): void {
+    this.auto = null;
+    if (key === 'enter') this.declined = -1;
     this.rich = rich;
     this.index = renderRich(this.rt, rich);
     this.select(s, e);
@@ -159,7 +172,9 @@ export class TextSession {
         const [a, f] = this.selection();
         const [s, en] = ordered(a, f);
         const del = deleteRange(this.rich, s, en);
-        const r = splitBlock(del.rich, del.pos);
+        // "1- milk" + Enter: a list item, and the new line the next one.
+        const list = cmpPos(s, en) === 0 && s.b !== this.declined ? listOnEnter(del.rich, del.pos) : null;
+        const r = list ?? splitBlock(del.rich, del.pos);
         return this.commit(r.rich, r.pos, r.pos, 'enter');
       }
       case 'deleteContentBackward': {
@@ -206,11 +221,16 @@ export class TextSession {
     const pts: DomPoint[] = sel?.rangeCount ? [{ node: sel.focusNode, offset: sel.focusOffset }] : [];
     const r = fromDom(this.rt, { points: pts });
     const caret = r.pos[0] ?? this.end();
-    const auto = autoFormat(r.rich, caret);
-    if (auto) return this.commit(auto.rich, auto.pos, auto.pos, 'format');
+    const auto = caret.b !== this.declined ? autoFormat(r.rich, caret) : null;
     this.rich = r.rich;
     this.pending = null;
+    this.auto = null;
+    // The typing first (its own step), then the list shortcut as a step of its own: one undo takes the shortcut back.
     this.host.change(r.rich, `type:${this.id}`);
+    if (auto) {
+      this.commit(auto.rich, auto.pos, auto.pos, 'auto');
+      this.auto = caret;
+    }
   }
 
   private keydown(e: KeyboardEvent): void {
