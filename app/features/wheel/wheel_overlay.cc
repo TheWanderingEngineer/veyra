@@ -524,8 +524,10 @@ Overlay::TestState Overlay::GetTestState() const {
   s.selected = Usable(selector_.current());
   s.wedges.clear();
   s.off.clear();
+  s.labels.clear();
   for (const WedgeView& w : request_.wedges) {
     s.wedges.push_back(w.id);
+    s.labels.push_back(w.label);
     if (!w.enabled) s.off.push_back(w.id);
   }
   s.cx = cx_;

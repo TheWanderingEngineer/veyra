@@ -23,6 +23,7 @@
 #include "app/core/veyra_window.h"
 #include "app/features/vault/clipboard.h"
 #include "app/features/vault/vault_service.h"
+#include "app/features/workspace/core/pomodoro_remote.h"
 #include "app/features/wheel/core/wheel_model.h"
 #include "app/features/wheel/wheel_overlay.h"
 #include "app/features/wheel/wheel_platform.h"
@@ -56,6 +57,9 @@ struct WheelTarget {
   alloy_menu::MediaState media;
   // Send to device (SYNC-012), the page's and the link's: the devices and what sends to one.
   std::vector<std::string> send_page_devices, send_link_devices;
+  // The Pomodoro the Focus / Skip slots act on (workspace feature, core/pomodoro_remote.h): its run state and
+  // phase; pomodoro_state "" when there is no Pomodoro (or a private window).
+  std::string pomodoro_state, pomodoro_phase;
   std::function<void(size_t)> send_page, send_link;
   std::function<void()> reading_list_link;
 };
@@ -274,6 +278,9 @@ bool VeyraWindow::MaybeOpenWheel(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFra
           target->send_link_devices = lm.items;
           target->send_link = lm.run;
         }
+      } else if (f.name() == "workspace") {
+        workspace::ParsePomodoroStateText(f.BrowserUiState("pomodoro"), &target->pomodoro_state,
+                                          &target->pomodoro_phase);
       } else if (f.name() == "readinglist" && !target->link_url.empty()) {
         std::vector<PageMenuItem> items;
         f.PageContextItems(info, target->link_url, &items);
@@ -291,7 +298,12 @@ bool VeyraWindow::MaybeOpenWheel(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFra
   for (const wheel::Slot& slot : slots) {
     const wheel::ActionInfo* info = wheel::FindAction(slot.id);
     if (!info) continue;
-    wedges.push_back({slot.id, std::string(info->label), std::string(info->icon), slot.available});
+    std::string label(info->label);
+    // Focus says what it will do: Start focus / Start break / Pause / Resume.
+    if (slot.id == "pomodoroToggle" && slot.available) {
+      label = workspace::PomodoroToggleLabel(target->pomodoro_state, target->pomodoro_phase);
+    }
+    wedges.push_back({slot.id, std::move(label), std::string(info->icon), slot.available});
   }
 #if VEYRA_TEST_HOOKS
   WheelTest().last_context = std::string(wheel::ContextName(target->context));
@@ -367,7 +379,10 @@ bool VeyraWindow::WheelActionAvailable(const std::string& id, const WheelTarget&
   }
   if (id == "saveImage") return page_basics::IsOpenableLinkUrl(t.media_url);
   if (id == "pip") return !t.media.in_error;
-  if (id == "pomodoroSkip") return false;  // Needs the Pomodoro page's control event (not there yet).
+  // Focus / Skip: a Pomodoro exists (the most recently used one, its open tab first); Skip while one runs or is
+  // paused (an idle timer has nothing to skip).
+  if (id == "pomodoroToggle") return !t.pomodoro_state.empty();
+  if (id == "pomodoroSkip") return !t.pomodoro_state.empty() && t.pomodoro_state != "idle";
   if (id == "openLinkPrivate") return !t.link_url.empty();
   return true;
 }
@@ -526,18 +541,20 @@ void VeyraWindow::RunWheelAction(const std::string& id, const WheelTarget& t) {
                          }
                          report(r);
                        });
-  } else if (id == "pomodoroToggle") {
-    // The window's Pomodoro tab (opened if there is none): shown, and asked to start or pause.
-    for (const auto& other : tabs_) {
-      if (InternalPageHost(other->url) == "pomodoro") {
-        ActivateTab(other->id);
-        CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
-        d->SetString("action", "toggle");
-        SendEventToTab(other->id, "workspace.control", d);
-        return;
-      }
-    }
-    RunCommand("workspace.newPomodoro");
+  } else if (id == "pomodoroToggle" || id == "pomodoroSkip") {
+    // The workspace feature picks the timer and hands the action to its page, which applies and saves it; the tab
+    // stays where it is (in the background too). core/pomodoro_remote.h.
+    const char* command = id == "pomodoroToggle" ? "workspace.pomodoroToggle" : "workspace.pomodoroSkip";
+    TabInfo info;
+    info.window_id = window_id_;
+    info.is_private = is_private_;
+    if (const Tab* active = ActiveTab()) info = MakeTabInfo(*active);
+    bool done = false;
+    Features().ForEach([&](Feature& f) {
+      if (!done && f.name() == "workspace") done = f.RunCommand(command, info);
+    });
+    report(std::string("pomodoro=") + (id == "pomodoroToggle" ? "toggle" : "skip") + (done ? "" : " (no timer)"));
+    return;
   } else {
     LOG(WARNING) << "Quick Wheel: no action " << id.substr(0, 40);
     return;
@@ -591,6 +608,9 @@ bool VeyraWindow::HandleWheelTestCommand(const std::string& cmd, CefRefPtr<CefDi
     CefRefPtr<CefListValue> off = CefListValue::Create();
     for (const std::string& w : s.off) off->SetString(off->GetSize(), w);
     d->SetList("off", off);
+    CefRefPtr<CefListValue> labels = CefListValue::Create();
+    for (const std::string& w : s.labels) labels->SetString(labels->GetSize(), w);
+    d->SetList("labels", labels);
     d->SetDouble("cx", s.cx);
     d->SetDouble("cy", s.cy);
     d->SetDouble("radius", s.radius);

@@ -546,6 +546,10 @@ class Feature {
   virtual bool RunCommand(std::string_view id, const TabInfo& active) {
     return false;
   }
+  // A short state for the browser's own UI, answered from memory on the UI
+  // thread (no I/O): the Quick Wheel asks the workspace feature "pomodoro"
+  // for its Focus / Skip slots. "" when unknown.
+  virtual std::string BrowserUiState(std::string_view what) const { return {}; }
 
   // A context menu of |tab| is opening, for the page or (|link_url| not
   // empty, an openable http(s)/ftp/file link) for a link: fill |menu| and
