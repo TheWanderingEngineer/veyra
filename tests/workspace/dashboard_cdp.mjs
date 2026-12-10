@@ -332,7 +332,11 @@ if (phase === 'main') {
   await sb.call('nav.reload');
   await sleep(300);
   const p2 = await dashPage(id);
-  check(await until(() => p2.js(`!window.__beforeReload && document.querySelectorAll('.cell').length === 6`), 8000), 'after a reload: the same widgets');
+  check(
+    await until(() => p2.js(`!window.__beforeReload && document.querySelectorAll('.cell').length === 6`), 8000),
+    'after a reload: the same widgets',
+    await p2.js(`JSON.stringify({ old: !!window.__beforeReload, cells: [...document.querySelectorAll('.cell')].map((c) => c.dataset.id), age: Math.round(performance.now()), open: [...document.querySelectorAll('dialog[open], :popover-open')].map((x) => x.className) })`),
+  );
   const shownAt = await p2.js(`/99\\.00|88\\.00/.test(document.querySelector('[data-id="watch1"]')?.innerText ?? '')`);
   check(shownAt, 'after a reload: the last value shows at once (from the document)');
   const layout2 = JSON.stringify((await sb.call('workspace.get', { id })).data.widgets.map(({ id: i, x, y, w, h: hh }) => [i, x, y, w, hh]));

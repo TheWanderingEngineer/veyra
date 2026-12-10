@@ -129,6 +129,7 @@
     try {
       const doc = await workspace.get(id);
       if (saver?.dirty) return; // Our own change is on its way; its save will meet the new rev (409) and adopt.
+      if (saver && doc.rev < saver.rev) return; // Older than what this page saved meanwhile.
       saver?.reset(doc.rev);
       adopt(doc);
     } catch (e) {

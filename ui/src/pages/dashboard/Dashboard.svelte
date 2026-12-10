@@ -53,6 +53,8 @@
       // The document and its validation (schema.ts, a lazy chunk) load side by side.
       const [doc, s] = await Promise.all([workspace.get(id), schema]);
       S = s;
+      // An edit was made (or saved) while this copy was on its way: it is older than the page, keep the page.
+      if (saver && status === 'ready' && (saver.dirty || doc.rev <= saver.rev)) return;
       data = s.normalizeData(doc.data);
       title = doc.title;
       setDocTitle(title);
@@ -288,7 +290,9 @@
     workspace.subscribe((e) => {
       if (e.event === 'workspace.changed' && e.data.id === id) {
         if (e.data.deleted === true) status = 'restorable';
-        else if (!saver?.dirty) void load();
+        // Only another tab's change: our own save's echo (a rev we already have) would reload an older copy over
+        // an edit made meanwhile.
+        else if (status !== 'ready' || (!saver?.dirty && Number(e.data.rev) > saver!.rev)) void load();
       } else if (e.event === 'workspace.alarm') {
         refreshAll();
         if (watching) void workspace.alarm(Date.now() + WATCH_MS).catch(() => {});

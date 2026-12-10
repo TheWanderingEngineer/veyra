@@ -119,20 +119,12 @@
 
   function key(e: KeyboardEvent, w: Widget) {
     if (!editing || !A || e.target !== e.currentTarget) return;
-    const next = narrow ? null : A.keyLayout(boxes, w.id, e.key, e.shiftKey, rtl, limits(w), cols);
-    if (next) {
-      e.preventDefault();
-      const done = A.settle(next, boxes, w.id, e.shiftKey ? 'resize' : 'move');
-      if (done) {
-        onlayout(done.layout);
-        onannounce(done.text);
-      }
-    } else if (e.key === 'Delete' || e.key === 'Backspace') {
-      e.preventDefault();
-      onremove(w.id);
-    } else if (e.key === 'Enter' && isWidgetType(w.type)) {
-      e.preventDefault();
-      onsettings(w.id);
+    const r = A.cardKey(e, boxes, w.id, narrow, rtl, limits(w), cols, isWidgetType(w.type));
+    if (r === 'remove') onremove(w.id);
+    else if (r === 'settings') onsettings(w.id);
+    else if (r) {
+      onlayout(r.layout);
+      onannounce(r.text);
     }
   }
 </script>
