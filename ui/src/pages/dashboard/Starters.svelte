@@ -2,6 +2,7 @@
   // An empty dashboard (WRK-005): three ready-made layouts drawn as small maps of their widgets, each naming the web
   // services it would talk to, or start from scratch with "Add a widget".
   import WIcon from './WIcon.svelte';
+  import './icons-more';
   import KIcon from './KIcon.svelte';
   import { SPECS, type Widget } from './model';
   import { starterHosts, starters, starterWidgets } from './starters';

@@ -81,7 +81,7 @@
   $effect(() => {
     void key;
     void minutes;
-    return untrack(() => every(minutes * 60_000, check));
+    return untrack(() => every(minutes * 60_000, check, widget.id));
   });
 
   // Pictures: the browser fetches them too (as data: URLs).

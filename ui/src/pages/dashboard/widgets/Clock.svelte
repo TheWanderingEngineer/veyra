@@ -2,6 +2,7 @@
   // Clock (WRK-005): the time (digital or analog) and date of this computer or a chosen time zone, and up to eight
   // other places with their time and whether it is already tomorrow there. Ticks each second only when seconds show.
   import { onMount } from 'svelte';
+  import Head from './Head.svelte';
   import type { WidgetProps } from '../widgets';
 
   let { widget }: WidgetProps = $props();
@@ -54,6 +55,7 @@
   }
 </script>
 
+<Head title={widget.title || 'Clock'} meta={zoneName} />
 <div class="clock" class:analog class:with-zones={zones.length > 0}>
   {#if analog}
     <svg class="face" viewBox="0 0 100 100" role="img" aria-label="{main} {period}">
@@ -68,12 +70,11 @@
     </svg>
     <div class="side">
       <div class="date">{dateLine}</div>
-      {#if zoneName}<div class="zone">{zoneName}</div>{/if}
     </div>
   {:else}
     <div class="now">
       <time class="time" datetime={now.toISOString()}>{main}{#if secs}<span class="secs">:{secs}</span>{/if}{#if period}<span class="period">{period}</span>{/if}</time>
-      <div class="date">{dateLine}{zoneName ? ` · ${zoneName}` : ''}</div>
+      <div class="date">{dateLine}</div>
     </div>
   {/if}
   {#if zones.length}
@@ -98,7 +99,7 @@
     justify-content: center;
     gap: 10px;
     min-height: 0;
-    padding: 14px 18px;
+    padding: 4px 16px 14px;
   }
   .now {
     display: grid;
@@ -129,10 +130,6 @@
   .date {
     color: var(--text-secondary);
     font-size: var(--text-md);
-  }
-  .zone {
-    color: var(--text-tertiary);
-    font-size: var(--text-sm);
   }
   .analog {
     flex-direction: row;

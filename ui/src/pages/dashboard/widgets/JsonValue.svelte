@@ -51,7 +51,7 @@
   $effect(() => {
     void key;
     void minutes;
-    return untrack(() => every(minutes * 60_000, check));
+    return untrack(() => every(minutes * 60_000, check, widget.id));
   });
 
   const asNumber = $derived(value !== null && /^-?\d+(\.\d+)?(e[-+]?\d+)?$/i.test(value) ? Number(value) : null);

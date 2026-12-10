@@ -3,6 +3,7 @@
   // ideas. Widgets that talk to a fixed web service name it on the card. A modal dialog (Esc closes, focus stays in).
   import { onMount } from 'svelte';
   import WIcon from './WIcon.svelte';
+  import './icons-more';
   import KIcon from './KIcon.svelte';
   import { SPECS, TYPES, type Cfg, type WidgetType } from './model';
   import { ABOUT, type Category } from './about';
@@ -39,14 +40,14 @@
 
 <dialog bind:this={dialog} class="picker" aria-labelledby="picker-title" onclose={onclose} onclick={(e) => e.target === dialog && dialog.close()}>
   <div class="inner">
-    <header>
+    <div class="phead">
       <h1 id="picker-title">Add a widget</h1>
       <label class="search">
         <WIcon name="search" size={16} />
         <input class="field" type="search" placeholder="Search widgets" aria-label="Search widgets" bind:value={query} />
       </label>
       <button type="button" class="button ghost square" aria-label="Close" onclick={() => dialog.close()}><WIcon name="close" size={18} /></button>
-    </header>
+    </div>
     <div class="scroll">
       {#each GROUPS as g (g.id)}
         {@const items = visible.filter((t) => ABOUT[t].category === g.id)}
@@ -108,7 +109,7 @@
     flex-direction: column;
     max-height: min(760px, calc(100vh - 48px));
   }
-  header {
+  .phead {
     display: flex;
     align-items: center;
     gap: var(--space-3);

@@ -126,12 +126,12 @@
 <div class="scrim" onclick={close}></div>
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div bind:this={sheet} class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" tabindex="-1" onkeydown={onKey}>
-  <header>
+  <div class="shead">
     <h2 id="sheet-title">Timer</h2>
     <button class="close" type="button" aria-label="Close" onclick={close}>
       <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
     </button>
-  </header>
+  </div>
 
   <div class="lengths">
     {#each lengths as [k, label] (k)}
@@ -224,9 +224,9 @@
     position: fixed;
     inset-block: 10px;
     inset-inline-end: 10px;
-    width: min(340px, calc(100vw - 20px));
+    width: min(360px, calc(100vw - 20px));
     overflow-y: auto;
-    padding: 16px 18px 22px;
+    padding: 18px 22px 26px;
     box-sizing: border-box;
     border-radius: var(--radius-xl);
     background: var(--surface-raised);
@@ -249,16 +249,21 @@
       opacity: 0;
     }
   }
-  header {
+  /* The sheet's title row sits on the sheet itself (no bar behind it), aligned with the content below. */
+  .shead {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 12px;
+    gap: var(--space-3);
+    min-height: 32px;
+    margin: 0 -6px 16px 0;
   }
   h2 {
     margin: 0;
-    font-size: var(--text-xl);
+    font-size: var(--text-2xl);
     font-weight: var(--weight-semibold);
+    font-feature-settings: var(--font-display-features);
+    letter-spacing: -0.015em;
   }
   h3 {
     margin: 20px 0 8px;
@@ -277,8 +282,8 @@
   .close {
     display: grid;
     place-items: center;
-    width: 28px;
-    height: 28px;
+    width: 32px;
+    height: 32px;
     border: none;
     border-radius: var(--radius-md);
     background: none;
@@ -307,9 +312,9 @@
     gap: 6px;
   }
   .num input {
-    width: 72px;
+    width: 76px;
     height: 32px;
-    padding: 0 8px;
+    padding: 0 10px;
     font-variant-numeric: tabular-nums;
   }
   .num small {

@@ -55,7 +55,7 @@
   $effect(() => {
     void src;
     // The rates change once a working day: every 2 hours is plenty.
-    return untrack(() => every(2 * 3600_000, load));
+    return untrack(() => every(2 * 3600_000, load, widget.id));
   });
 
   let names: Intl.DisplayNames | null = null;

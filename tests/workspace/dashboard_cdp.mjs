@@ -15,6 +15,8 @@
 //  - everything kept: a reload and (phase "restart") a restart bring the layout and the last values back at once.
 // Optional live check (VEYRA_DASH_LIVE=1): the real Open-Meteo, Frankfurter and Coinbase answers parse.
 // Prints "PASS|FAIL <what>" and "INFO <what>" lines; exits 1 on any failure.
+import { layoutProblems } from './layout_check.mjs';
+
 const [port, fport, platform, phase = 'main'] = process.argv.slice(2);
 const mac = platform === 'mac';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -283,8 +285,38 @@ if (phase === 'main') {
   check(await until(() => p.js(`!document.querySelector('[data-id="links1"]') && !!document.querySelector('.toast')`), 3000), 'Remove takes the card away and offers Undo');
   await h.click('.toast .link-button');
   check(await until(() => p.js(`!!document.querySelector('[data-id="links1"]')`), 3000), 'Undo brings it back');
+  const stored = async (wid) => !!(await sb.call('workspace.get', { id })).data.widgets.find((w) => w.id === wid);
+  // Delete on the focused card (edit mode), Ctrl/Cmd+Z brings it back.
+  await p.js(`document.querySelector('[data-id="json1"] .frame').focus(); 1`);
+  await h.key('Delete', 'Delete', 46);
+  check(await until(async () => !(await p.js(`!!document.querySelector('[data-id="json1"]')`)) && !(await stored('json1')), 3000), 'edit mode: Delete removes the focused card (and the document drops it)');
+  await h.key('z', 'KeyZ', 90, MOD);
+  check(await until(async () => (await p.js(`!!document.querySelector('[data-id="json1"]')`)) && (await stored('json1')), 3000), `…and ${mac ? 'Cmd' : 'Ctrl'}+Z brings it back`);
   await h.click('[data-action="edit"]');
   check(await until(() => p.js(`!document.querySelector('.frame.editing')`), 3000), 'Done leaves edit mode');
+
+  // ---------------------------------------------------------------- removing in view mode (the widget menu, the settings sheet, Delete)
+  await h.click('[data-id="links1"] [data-action="widget-menu"]');
+  check(await until(() => p.js(`!!document.querySelector('.wmenu:popover-open [data-item="remove"]')`), 3000), "view mode: a card's options button opens its menu (Settings, Remove)");
+  await h.click('.wmenu [data-item="remove"]');
+  check(await until(async () => !(await p.js(`!!document.querySelector('[data-id="links1"]')`)) && !(await stored('links1')), 3000), "the menu's Remove takes the card away");
+  await h.click('.toast .link-button');
+  check(await until(async () => (await p.js(`!!document.querySelector('[data-id="links1"]')`)) && (await stored('links1')), 3000), "…and the notice's Undo brings it back");
+  await h.click('[data-id="links1"] [data-action="widget-menu"]');
+  await until(() => p.js(`!!document.querySelector('.wmenu:popover-open [data-item="settings"]')`), 3000);
+  await h.click('.wmenu [data-item="settings"]');
+  check(await until(() => p.js(`!!document.querySelector('dialog.sheet[open]')`), 4000), "the menu's Settings opens the widget's settings");
+  const errorsBefore = p.errors.length;
+  await h.click('dialog.sheet[open] .sfoot .danger-text');
+  check(await until(async () => !(await p.js(`!!document.querySelector('[data-id="links1"]') || !!document.querySelector('dialog[open]')`)) && !(await stored('links1')), 3000), "the settings sheet's Remove widget closes the sheet and removes the card");
+  check(p.errors.length === errorsBefore, '…without a script error (it used to fail here)', p.errors.slice(errorsBefore).join(' | '));
+  await h.key('z', 'KeyZ', 90, MOD);
+  check(await until(async () => (await p.js(`!!document.querySelector('[data-id="links1"]')`)) && (await stored('links1')), 3000), `${mac ? 'Cmd' : 'Ctrl'}+Z brings it back`);
+  await p.js(`document.querySelector('[data-id="links1"] [data-action="widget-menu"]').focus(); 1`);
+  await h.key('Delete', 'Delete', 46);
+  check(await until(async () => !(await p.js(`!!document.querySelector('[data-id="links1"]')`)) && !(await stored('links1')), 3000), "Delete on a card's options button removes the card");
+  await h.key('z', 'KeyZ', 90, MOD);
+  check(await until(async () => (await p.js(`!!document.querySelector('[data-id="links1"]')`)) && (await stored('links1')), 3000), '…and undo brings it back once more');
 
   // ---------------------------------------------------------------- the name
   await p.js(`(() => { const t = document.querySelector('input.title'); t.value = 'Morning board'; t.dispatchEvent(new Event('input', { bubbles: true })); t.blur(); })(); 1`);
@@ -347,6 +379,152 @@ if (phase === 'main') {
   await sleep(6000); // The session writes at most every 5 s.
   console.log(`IDS ${JSON.stringify({ dashboard: id })}`);
   info('quitting for the restart phase');
+  void sb.call('app.quit').catch(() => {});
+  await sleep(500);
+  process.exit(failed ? 1 : 0);
+}
+
+// ---------------------------------------------------------------- look (Dashboard and Pomodoro, light and dark)
+// Every widget kind on one dashboard, its menus, edit mode, a settings sheet, the picker, the starter layouts, and the
+// Pomodoro page with its settings sheet: the layout check (layout_check.mjs: no text closer than 8 px to the edge of its
+// background, none under a control or over other text) in the light and the dark theme, and screenshots into
+// VEYRA_SHOTS when set (look at them).
+if (phase === 'look') {
+  const shots = process.env.VEYRA_SHOTS || '';
+  const { writeFileSync, mkdirSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  if (shots) mkdirSync(shots, { recursive: true });
+  const W = (id, type, x, y, w, hh, cfg = {}, title = '') => ({ id, type, x, y, w, h: hh, title, cfg, cache: {} });
+  const soon = new Date(Date.now() + 9 * 86_400_000 + 5 * 3_600_000).toISOString().slice(0, 16);
+  const ALL = [
+    W('clock1', 'clock', 0, 0, 3, 2, { zones: [] }),
+    W('count1', 'countdown', 3, 0, 3, 2, { label: 'Trip to Lisbon with a long name', target: soon }),
+    W('json1', 'json', 6, 0, 3, 2, { url: `${FX}/data.json`, path: 'data.count', suffix: ' in the queue' }, 'Queue length'),
+    W('watch1', 'watch', 9, 0, 3, 2, { url: `${FX}/shop.html`, selector: '#price', mode: 'number', notify: 'below', threshold: '100' }, 'Kettle at the shop down the road'),
+    W('cal1', 'calendar', 0, 2, 3, 4),
+    W('notes1', 'notes', 3, 2, 4, 4, { html: '<p><b>Today</b></p><ul><li>Call the bank about the card</li><li>Book the train</li></ul><p>A longer paragraph that wraps over a few lines to see how the text sits in the card.</p>' }),
+    W('todo1', 'todo', 7, 2, 3, 4, { items: [{ id: 'a', text: 'Water the plants', done: false }, { id: 'b', text: 'Send the invoice to the client before Friday noon', done: false }, { id: 'c', text: 'Buy coffee beans', done: true }] }),
+    W('links1', 'links', 10, 2, 2, 2, { items: [{ id: 'l1', url: `${FX}/shop.html`, title: 'Shop' }, { id: 'l2', url: `${FX}/blog.html`, title: 'Blog' }] }),
+    W('weather1', 'weather', 0, 6, 4, 3, { place: { name: 'Lisbon', region: 'Portugal', lat: 38.72, lon: -9.14 } }),
+    W('cur1', 'currency', 4, 6, 3, 3, { base: 'EUR', targets: ['USD', 'GBP', 'JPY'], amount: 1 }),
+    W('crypto1', 'crypto', 7, 6, 3, 3, { coins: ['BTC', 'ETH'], fiat: 'EUR' }),
+    W('feed1', 'feed', 0, 9, 4, 4, { url: `${FX}/blog.html` }),
+    W('rl1', 'readinglist', 4, 9, 4, 4),
+    W('meters1', 'meters', 8, 9, 4, 2),
+  ];
+  await sb.send('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
+  const opened = await sb.call('workspace.open', { kind: 'dashboard' });
+  const id = opened.id;
+  const p = await dashPage(id);
+  if (!check(!!p, 'look: the dashboard loads')) process.exit(1);
+  const h = helpers(p);
+  const doc = await sb.call('workspace.get', { id });
+  await sb.call('workspace.save', { id, rev: doc.rev, title: 'Morning board', data: { v: 1, widgets: ALL }, instance: 'e2e' });
+  check(await until(() => p.js(`document.querySelectorAll('.cell').length === ${ALL.length}`), 8000), `look: ${ALL.length} widgets, one of every kind`);
+  await p.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1500, deviceScaleFactor: 1, mobile: false });
+  const shot = async (page, name) => {
+    if (!shots) return;
+    const r = await page.send('Page.captureScreenshot', { format: 'png' });
+    writeFileSync(join(shots, `${platform}-${name}.png`), Buffer.from(r.data, 'base64'));
+  };
+  const clean = async (page, what, opts = {}) => {
+    const probs = await layoutProblems(page, opts);
+    check(probs.length === 0, `look: ${what}: no text near an edge, under a control or over other text`, probs.slice(0, 6).map((x) => `${x.kind} "${x.text}" ${x.detail} [${x.where}]`).join(' | '));
+  };
+  const theme = async (t) => {
+    await sb.call('settings.set', { key: 'appearance.theme', value: t });
+    await sleep(700);
+  };
+  for (const t of ['light', 'dark']) {
+    await theme(t);
+    await sb.call('tabs.activate', { id: await activeTabId() });
+    // The live widgets settle (fixture pages answer at once; the weather, currency and crypto services may not be
+    // reachable: their error state is checked as it is).
+    await until(() => p.js(`!document.querySelector('.frame .skeleton')`), 8000);
+    await sleep(2500);
+    await p.js('scrollTo(0, 0); 1');
+    await clean(p, `${t}: every widget`);
+    await shot(p, `dashboard-${t}`);
+    // Hover a card: the options button shows in the corner kept free.
+    const card = await h.rect('[data-id="watch1"] .frame');
+    await h.mouse('mouseMoved', card.x, card.y);
+    await sleep(300);
+    check(await p.js(`getComputedStyle(document.querySelector('[data-id="watch1"] .more')).opacity === '1'`), `look: ${t}: hovering a card shows its options button`);
+    await clean(p, `${t}: a card under the pointer`);
+    await h.click('[data-id="watch1"] .more');
+    check(await until(() => p.js(`!!document.querySelector('.wmenu:popover-open')`), 3000), `look: ${t}: the options button opens the widget menu`);
+    await clean(p, `${t}: the widget menu`);
+    await shot(p, `dashboard-${t}-menu`);
+    await h.key('Escape', 'Escape', 27);
+    await until(() => p.js(`!document.querySelector('.wmenu')`), 2000);
+    // Edit mode.
+    await h.click('[data-action="edit"]');
+    await until(() => p.js(`document.querySelectorAll('.frame.editing .bar').length === ${ALL.length}`), 4000);
+    await sleep(400);
+    await clean(p, `${t}: edit mode`);
+    await shot(p, `dashboard-${t}-edit`);
+    await h.click('[data-action="edit"]');
+    await until(() => p.js(`!document.querySelector('.frame.editing')`), 3000);
+    // A settings sheet (the weather's: a place search and units) and the picker.
+    for (const wid of ['weather1', 'watch1', 'clock1']) {
+      await h.click(`[data-id="${wid}"] .more`);
+      await until(() => p.js(`!!document.querySelector('.wmenu:popover-open')`), 3000);
+      await h.click('.wmenu [data-item="settings"]');
+      await until(() => p.js(`!!document.querySelector('dialog.sheet[open]')`), 4000);
+      await sleep(500);
+      await clean(p, `${t}: the ${wid.replace(/\d$/, '')} settings sheet`, { root: 'dialog.sheet[open]' });
+      await shot(p, `dashboard-${t}-settings-${wid}`);
+      await h.key('Escape', 'Escape', 27);
+      await until(() => p.js(`!document.querySelector('dialog[open]')`), 3000);
+    }
+    await h.click('[data-action="add"]');
+    await until(() => p.js(`!!document.querySelector('dialog.picker[open]')`), 4000);
+    await sleep(400);
+    await clean(p, `${t}: the widget picker`, { root: 'dialog.picker[open]' });
+    await shot(p, `dashboard-${t}-picker`);
+    await h.key('Escape', 'Escape', 27);
+    await until(() => p.js(`!document.querySelector('dialog[open]')`), 3000);
+  }
+  // An empty dashboard: the starter layouts.
+  const empty = await sb.call('workspace.open', { kind: 'dashboard' });
+  const pe = await dashPage(empty.id);
+  await pe.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+  for (const t of ['light', 'dark']) {
+    await theme(t);
+    await until(() => pe.js(`document.querySelectorAll('[data-starter]').length === 3`), 6000);
+    await clean(pe, `${t}: the starter layouts`);
+    await shot(pe, `dashboard-${t}-empty`);
+  }
+
+  // Pomodoro.
+  const pomo = await sb.call('workspace.open', { kind: 'pomodoro' });
+  let pt;
+  await until(async () => (pt = (await targets()).find((x) => x.type === 'page' && x.url.startsWith(`veyra://pomodoro/?id=${pomo.id}`))), 10000);
+  const pp = await connect(pt);
+  await until(() => pp.js(`!!document.querySelector('[data-pomo-time]') && !!document.querySelector('.timeline')`), 8000);
+  await pp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  const ph = helpers(pp);
+  for (const t of ['light', 'dark']) {
+    await theme(t);
+    await clean(pp, `${t}: the Pomodoro page`);
+    await shot(pp, `pomodoro-${t}`);
+    await ph.click('button.primary');
+    await sleep(1600);
+    await clean(pp, `${t}: the Pomodoro page while it runs`);
+    await shot(pp, `pomodoro-${t}-running`);
+    await ph.click('button.primary');
+    await ph.click('.top .icon-button');
+    await until(() => pp.js(`!!document.querySelector('.sheet[role="dialog"]')`), 4000);
+    await sleep(500);
+    await clean(pp, `${t}: the Pomodoro settings sheet`, { root: '.sheet[role="dialog"]' });
+    await shot(pp, `pomodoro-${t}-settings`);
+    await ph.key('Escape', 'Escape', 27);
+    await until(() => pp.js(`!document.querySelector('.sheet[role="dialog"]')`), 3000);
+    await ph.key('r', 'KeyR', 82);
+  }
+  const errs = [...p.errors, ...pe.errors, ...pp.errors];
+  check(errs.length === 0, 'look: no script errors', errs.slice(0, 3).join(' | '));
+  await sb.call('settings.set', { key: 'appearance.theme', value: 'system' });
   void sb.call('app.quit').catch(() => {});
   await sleep(500);
   process.exit(failed ? 1 : 0);

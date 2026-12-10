@@ -45,7 +45,7 @@
 
   $effect(() => {
     void src;
-    return untrack(() => every(30 * 60_000, load));
+    return untrack(() => every(30 * 60_000, load, widget.id));
   });
 
   const deg = (t: number) => (Number.isFinite(t) ? `${Math.round(t)}°` : '–');

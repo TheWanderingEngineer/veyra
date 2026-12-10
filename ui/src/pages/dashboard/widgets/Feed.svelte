@@ -63,7 +63,7 @@
   $effect(() => {
     void feedUrl;
     void minutes;
-    return untrack(() => every(minutes * 60_000, load));
+    return untrack(() => every(minutes * 60_000, load, widget.id));
   });
 
   // Items above the one you last saw are new; looking at the widget (the page visible) marks them seen after a while.

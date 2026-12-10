@@ -98,10 +98,11 @@ export const HIDDEN_MS = 30 * 60 * 1000;
 
 /**
  * Runs |run| now and then every |intervalMs| while the page is visible, every max(interval, 30 min) while it is
- * hidden, at once when it becomes visible again if a run is due, on REFRESH_EVENT, and when the network comes back.
+ * hidden, at once when it becomes visible again if a run is due, on REFRESH_EVENT (all widgets, or only widget |id|
+ * when the event's detail names one: the widget menu's Refresh), and when the network comes back.
  * Returns the stop function.
  */
-export function every(intervalMs: number, run: () => Promise<void> | void): () => void {
+export function every(intervalMs: number, run: () => Promise<void> | void, id = ''): () => void {
   let last = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let running = false;
@@ -130,15 +131,19 @@ export function every(intervalMs: number, run: () => Promise<void> | void): () =
     else plan();
   };
   const now = () => void tick();
+  const onRefresh = (e: Event) => {
+    const only = (e as CustomEvent<string | undefined>).detail;
+    if (!only || only === id) void tick();
+  };
   document.addEventListener('visibilitychange', onVisible);
-  addEventListener(REFRESH_EVENT, now);
+  addEventListener(REFRESH_EVENT, onRefresh);
   addEventListener('online', now);
   void tick();
   return () => {
     stopped = true;
     clearTimeout(timer);
     document.removeEventListener('visibilitychange', onVisible);
-    removeEventListener(REFRESH_EVENT, now);
+    removeEventListener(REFRESH_EVENT, onRefresh);
     removeEventListener('online', now);
   };
 }

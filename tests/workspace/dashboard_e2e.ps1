@@ -12,6 +12,9 @@
   dashboard_cdp.mjs (bridge commands and DevTools Input events, never OS input):
     main     everything above; ends by setting the startup mode to "continue" and quitting.
     restart  the dashboard's tab comes back with its widgets and their last values.
+    look     the layout check (layout_check.mjs) of the Dashboard (every widget kind, the widget menu, edit mode,
+             settings sheets, the picker, the starter layouts) and the Pomodoro page (idle, running, its settings
+             sheet) in the light and dark themes; -ShotsDir keeps the screenshots.
   -Live also checks the real Open-Meteo, Frankfurter and Coinbase answers (needs the internet).
   -WorkDir puts the profile there instead of %TEMP%.
 
@@ -23,7 +26,10 @@ param(
   [string] $ExePath = '',
   [string] $WorkDir = '',
   [switch] $Live,
-  [switch] $KeepProfile
+  [switch] $KeepProfile,
+  # The look phase's screenshots (Dashboard and Pomodoro, light and dark) go here when given.
+  [string] $ShotsDir = '',
+  [string[]] $Phases = @('main', 'restart', 'look')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -61,7 +67,8 @@ if ($Live) { $env:VEYRA_DASH_LIVE = '1' } else { Remove-Item Env:VEYRA_DASH_LIVE
 $codes = @()
 $ids = '{}'
 try {
-  foreach ($phase in @('main', 'restart')) {
+  if ($ShotsDir) { $env:VEYRA_SHOTS = $ShotsDir } else { Remove-Item Env:VEYRA_SHOTS -ErrorAction SilentlyContinue }
+  foreach ($phase in $Phases) {
     $port = Get-FreePort
     $extra = @("--veyra-test-remote-debugging-port=$port", '--disable-features=CalculateNativeWinOcclusion',
       '--veyra-test-dashboard-fast', "--veyra-test-shields-rules=$rules", '--veyra-shields-no-update',
@@ -100,6 +107,6 @@ try {
   Remove-Item Env:VEYRA_DASH_LIVE -ErrorAction SilentlyContinue
 }
 if (-not $KeepProfile) { [void](Remove-VeyraTempDir $profileRoot) }
-$ok = ($codes.Count -eq 2) -and -not ($codes | Where-Object { $_ -ne 0 })
+$ok = ($codes.Count -eq $Phases.Count) -and -not ($codes | Where-Object { $_ -ne 0 })
 Write-Host ("Dashboard end-to-end check: " + $(if ($ok) { 'PASS' } else { 'FAIL' }))
 exit $(if ($ok) { 0 } else { 1 })

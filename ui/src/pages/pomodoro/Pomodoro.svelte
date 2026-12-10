@@ -37,8 +37,13 @@
     type CustomSound,
     cleanTask,
   } from './model';
-  import Timeline from './Timeline.svelte';
+  import type TimelineType from './Timeline.svelte';
   import type SettingsSheetType from './SettingsSheet.svelte';
+
+  // Today's strip is a lazy chunk (the page's JS budget), fetched at once beside the document: a placeholder of the
+  // same height holds its place for the few milliseconds it may take, so nothing moves.
+  let Timeline = $state.raw<typeof TimelineType | null>(null);
+  void import('./Timeline.svelte').then((m) => (Timeline = m.default));
 
   const id = docIdFromUrl();
   const root = document.documentElement;
@@ -69,8 +74,16 @@
   const today = $derived(todaySessions(data.log, now));
   const sums = $derived(totals(today));
   const strip = $derived(dayStrip(today, now, liveSession(data, now)));
-  const R = 108;
+  const R = 104;
   const C = 2 * Math.PI * R;
+  // A minute dial outside the ring: 60 marks, every fifth longer; the elapsed ones take the phase's tone.
+  const TICKS = Array.from({ length: 60 }, (_, i) => {
+    const a = (i / 60) * 2 * Math.PI - Math.PI / 2;
+    const r0 = i % 5 === 0 ? 113 : 114.5;
+    const r1 = 118;
+    const p = (r: number) => [120 + r * Math.cos(a), 120 + r * Math.sin(a)].map((v) => Math.round(v * 100) / 100);
+    return [...p(r0), ...p(r1)] as [number, number, number, number];
+  });
   const knob = $derived.by(() => {
     const a = done * 2 * Math.PI - Math.PI / 2;
     return { x: 120 + R * Math.cos(a), y: 120 + R * Math.sin(a) };
@@ -331,8 +344,8 @@
 <svelte:window onkeydown={onKey} />
 
 {#if status === 'ready'}
-  <main class:ringing>
-    <header>
+  <main class:ringing class:running={run.state === 'running'}>
+    <div class="top">
       <input
         bind:this={titleField}
         class="doc-title"
@@ -354,7 +367,7 @@
           <path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" />
         </svg>
       </button>
-    </header>
+    </div>
 
     <div class="phases" role="radiogroup" aria-label="Phase">
       {#each PHASES as p, i (p)}
@@ -380,6 +393,7 @@
 
     <section class="dial" aria-label="Timer">
       <svg class="ring" viewBox="0 0 240 240" aria-hidden="true">
+        {#each TICKS as t, i (i)}<line class="tick" class:major={i % 5 === 0} class:lit={run.state !== 'idle' && i / 60 < done} x1={t[0]} y1={t[1]} x2={t[2]} y2={t[3]} />{/each}
         <circle class="track" cx="120" cy="120" r={R} />
         <circle class="arc" cx="120" cy="120" r={R} stroke-dasharray={C} stroke-dashoffset={C * (1 - done)} transform="rotate(-90 120 120)" />
         {#if run.state !== 'idle'}<circle class="knob" cx={knob.x} cy={knob.y} r="7" />{/if}
@@ -422,7 +436,7 @@
       <button class="chip" type="button" onclick={() => ((soundBlocked = false), void audio().then((m) => (m.unlock(), applySound())))}>Click to allow sound</button>
     {/if}
 
-    <Timeline {strip} {sums} />
+    {#if Timeline}<Timeline {strip} {sums} />{:else}<div class="tl-wait" aria-hidden="true"></div>{/if}
   </main>
 
   {#if settingsOpen && Sheet}
@@ -456,32 +470,36 @@
     flex-direction: column;
     align-items: center;
     gap: 22px;
-    max-width: 760px;
+    max-width: 780px;
     margin: 0 auto;
-    padding: 20px 28px 28px;
+    padding: 24px 32px 32px;
     min-height: 100vh;
     box-sizing: border-box;
   }
-  header {
+  /* The header: a plain row (no bar behind it), the timer's name and the settings button. */
+  .top {
     display: flex;
     align-items: center;
     gap: var(--space-2);
     align-self: stretch;
+    min-height: 40px;
   }
   .doc-title {
     flex: 1;
     min-width: 0;
-    padding: 6px 8px;
-    margin-inline-start: -8px;
+    padding: 5px 10px;
+    margin-inline-start: -10px;
     border: 1px solid transparent;
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-lg);
     background: none;
     color: var(--text-primary);
     font: inherit;
-    font-size: var(--text-xl);
+    font-size: var(--text-2xl);
     font-weight: var(--weight-semibold);
-    letter-spacing: -0.01em;
+    font-feature-settings: var(--font-display-features);
+    letter-spacing: -0.015em;
     text-overflow: ellipsis;
+    transition: background-color var(--motion-micro) var(--ease-standard);
   }
   .doc-title:hover {
     background: var(--surface-hover);
@@ -513,9 +531,10 @@
       scale var(--motion-standard) var(--ease-spring);
   }
   .icon-button {
-    width: 34px;
-    height: 34px;
-    border-radius: var(--radius-md);
+    flex: none;
+    width: 36px;
+    height: 36px;
+    border-radius: var(--radius-lg);
     background: none;
   }
   .icon-button:hover,
@@ -539,7 +558,8 @@
       var(--rim);
   }
   .phases button {
-    padding: 6px 14px;
+    height: 30px;
+    padding: 0 16px;
     border: none;
     border-radius: var(--radius-full);
     background: none;
@@ -560,25 +580,59 @@
     color: var(--tone);
   }
 
+  /* The dial: a soft halo of the phase's tone behind it (it breathes slowly while the timer runs), the minute marks,
+     the ring and the big time. */
   .dial {
     position: relative;
-    width: min(320px, 74vw);
+    width: min(340px, 76vw);
     aspect-ratio: 1;
-    margin-top: 4px;
+    margin-top: 2px;
+  }
+  .dial::before {
+    content: '';
+    position: absolute;
+    inset: 6%;
+    border-radius: 50%;
+    background: radial-gradient(closest-side, color-mix(in oklab, var(--tone) 16%, transparent), transparent);
+    opacity: 0.55;
+    transition: opacity var(--motion-emphasis) var(--ease-standard);
+  }
+  .running .dial::before {
+    animation: breathe 6s ease-in-out infinite;
+  }
+  @keyframes breathe {
+    50% {
+      opacity: 1;
+      scale: 1.05;
+    }
   }
   .ring {
+    position: relative;
     width: 100%;
     height: 100%;
     overflow: visible;
   }
+  .tick {
+    stroke: color-mix(in oklab, var(--text-tertiary) 30%, transparent);
+    stroke-width: 1;
+    transition: stroke var(--motion-emphasis) var(--ease-standard);
+  }
+  .tick.major {
+    stroke: color-mix(in oklab, var(--text-tertiary) 60%, transparent);
+    stroke-width: 1.4;
+  }
+  .tick.lit {
+    stroke: color-mix(in oklab, var(--tone) 75%, transparent);
+  }
   .track {
-    stroke: color-mix(in oklab, var(--tone) 14%, var(--border));
-    stroke-width: 8;
+    stroke: color-mix(in oklab, var(--tone) 13%, var(--border));
+    stroke-width: 7;
   }
   .arc {
     stroke: var(--tone);
-    stroke-width: 8;
-    filter: drop-shadow(0 0 10px color-mix(in oklab, var(--tone) 45%, transparent));
+    stroke-width: 7;
+    stroke-linecap: round;
+    filter: drop-shadow(0 0 8px color-mix(in oklab, var(--tone) 40%, transparent));
     transition: stroke-dashoffset 260ms linear;
   }
   .knob {
@@ -596,29 +650,29 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 6px;
+    gap: 8px;
   }
   .phase-name {
     color: var(--tone);
     font-size: var(--text-xs);
     font-weight: var(--weight-semibold);
-    letter-spacing: 0.14em;
+    letter-spacing: 0.16em;
     text-transform: uppercase;
   }
   .time {
     color: var(--text-primary);
-    font-size: clamp(54px, 13vw, 80px);
-    font-weight: 300;
+    font-size: clamp(56px, 14vw, 88px);
+    font-weight: 260;
     font-variant-numeric: tabular-nums;
     font-feature-settings: var(--font-display-features), 'tnum';
-    letter-spacing: -0.035em;
+    letter-spacing: -0.04em;
     line-height: 1;
   }
   .dots {
     display: flex;
-    gap: 6px;
+    gap: 7px;
     min-height: 6px;
-    margin-top: 6px;
+    margin-top: 4px;
   }
   .dots i {
     width: 6px;
@@ -653,15 +707,16 @@
   }
 
   .task {
-    width: min(360px, 90%);
-    padding: 8px 12px;
+    width: min(380px, 90%);
+    padding: 8px 14px;
     border: 1px solid transparent;
     border-radius: var(--radius-lg);
     background: none;
     color: var(--text-primary);
     font: inherit;
-    font-size: var(--text-base);
+    font-size: var(--text-lg);
     text-align: center;
+    text-overflow: ellipsis;
   }
   .task::placeholder {
     color: var(--text-tertiary);
@@ -673,11 +728,11 @@
   .controls {
     display: flex;
     align-items: center;
-    gap: 18px;
+    gap: 20px;
   }
   .round {
-    width: 46px;
-    height: 46px;
+    width: 48px;
+    height: 48px;
     border-radius: 50%;
     background: color-mix(in oklab, var(--surface) 80%, transparent);
     box-shadow:
@@ -696,10 +751,10 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 8px;
-    min-width: 148px;
-    height: 54px;
-    padding: 0 26px;
+    gap: 10px;
+    min-width: 156px;
+    height: 56px;
+    padding: 0 28px;
     border: none;
     border-radius: var(--radius-full);
     background: var(--tone);
@@ -709,8 +764,8 @@
     font-weight: var(--weight-semibold);
     cursor: pointer;
     box-shadow:
-      0 8px 24px -8px color-mix(in oklab, var(--tone) 70%, transparent),
-      inset 0 1px 0 rgb(255 255 255 / 0.18);
+      0 10px 28px -10px color-mix(in oklab, var(--tone) 75%, transparent),
+      inset 0 1px 0 rgb(255 255 255 / 0.2);
     transition:
       filter var(--motion-micro) var(--ease-standard),
       scale var(--motion-standard) var(--ease-spring),
@@ -728,7 +783,7 @@
     stroke-width: 2.6;
   }
   .chip {
-    padding: 5px 12px;
+    padding: 5px 14px;
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-full);
     background: var(--surface);
@@ -736,6 +791,12 @@
     font: inherit;
     font-size: var(--text-sm);
     cursor: pointer;
+  }
+  /* Holds the place of today's strip while its chunk loads (the same height). */
+  .tl-wait {
+    align-self: stretch;
+    height: 112px;
+    margin-top: auto;
   }
 
   .gone {
@@ -757,20 +818,27 @@
   @media (prefers-reduced-motion: reduce) {
     .arc,
     .knob,
+    .tick,
     .dots i,
     .phases button,
     .primary,
     .round {
       transition: none;
     }
+    .running .dial::before {
+      animation: none;
+    }
   }
-  @media (max-height: 780px) {
+  @media (max-height: 800px) {
     main {
       gap: 14px;
-      padding-top: 12px;
+      padding-top: 16px;
     }
     .dial {
-      width: min(270px, 42vh, 74vw);
+      width: min(280px, 42vh, 76vw);
+    }
+    .time {
+      font-size: clamp(48px, 9vh, 76px);
     }
   }
 </style>
