@@ -1,4 +1,4 @@
-// Regression check for the 0.3.1 macOS browser crash on reddit.com (STAB-001): a page asking for a FedCM sign-in
+// Regression check for the 0.3.1 macOS browser crash on reddit.com (REL-012): a page asking for a FedCM sign-in
 // ("Sign in with Google" one-tap, navigator.credentials.get({identity})) crashed the browser process on macOS
 // (Alloy-style tabs have no FedCM account chooser; Chromium dereferenced the missing one). Veyra blocks the FedCM API
 // on macOS (every profile; the third-party sign-in prompt is off there): the request is refused, the browser lives.

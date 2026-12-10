@@ -135,7 +135,7 @@ class PrivateContextHandler : public CefRequestContextHandler {
   void OnRequestContextInitialized(
       CefRefPtr<CefRequestContext> context) override {
     if (context->IsSame(g_private_context)) SyncPrivateColorScheme();
-    // CTX-002 / STAB-001: the same page defaults as every profile.
+    // CTX-002 / REL-012: the same page defaults as every profile.
     VeyraWindow::ApplyPageDefaults(context);
     // INC-007: third-party cookies are always blocked in private windows.
     // Chromium's default (2) already does that for off-the-record profiles;

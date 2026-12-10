@@ -120,6 +120,18 @@ The collection adapters (`app/features/sync/collections`) run in the Windows syn
 | Notices | A line in the window's notice bar (with Show), not an OS notification | Seen only when a Veyra window is open | WRK-005 |
 | Not done | Pomodoro and downloads widgets, sync of dashboards (documents are local, like every workspace tab), a "pick on the live page" mode | — | WRK-005 |
 
+## Stability (REL-012, SES-012)
+
+- **macOS: FedCM sign-in is off.** Veyra's Mac tabs are Alloy style, which have no FedCM account chooser; a page
+  asking for a FedCM sign-in (`navigator.credentials.get({identity})`, e.g. reddit.com's "Sign in with Google")
+  crashed the browser in 0.3.1. The API is blocked on the Mac (pages get a rejection and use their own sign-in
+  button or redirect). Windows keeps it.
+- **Crash-loop restore is not a Safe Mode.** After three startup crashes the tabs come back asleep with a notice
+  (SES-007/012), but extensions stay on and the theme is not reset. A crash that is not caused by a page (an
+  extension, a bad GPU driver) can still repeat once a tab is woken.
+- **The crash sweep uses live sites** (tests/stability/sweep_e2e.ps1 / sweep_e2e_mac.sh): signed out, so pages
+  behind a sign-in (Gmail, Docs, Outlook, Notion) are only tested up to their sign-in page.
+
 ## Maintenance
 
 - Add a row when a new gap is found (including extension-specific gaps — those go in `docs/EXTENSIONS_COMPAT.md`, EXT-005).

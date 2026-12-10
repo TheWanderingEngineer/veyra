@@ -57,12 +57,13 @@ From the five workspace hosts (all below except `workspace.menu`/`setMenu`) and 
 | `workspace.create` | `{kind: Kind, title?: string, data?: object}` | `DocMeta` (does not open a tab) |
 | `workspace.get` | `{id}` | `Doc` |
 | `workspace.save` | `{id, rev: number, data?: object, title?: string, instance?: string}` | `{rev}` (the new rev) |
-| `workspace.list` | `{kind?: Kind}` | `{docs: DocMeta[]}` (newest modified first, at most 500) |
+| `workspace.list` | `{kind?: Kind, deleted?: boolean}` | `{docs: DocMeta[]}` (newest modified first, at most 500). With `deleted: true` the "recently deleted" documents instead (WRK-007): deleted less than 30 days ago (still restorable), newest deleted first, each with `deletedMs` |
 | `workspace.delete` | `{id, instance?}` | `{ok: true}` (moves it to the "recently deleted" state for 30 days; `workspace.restore {id}` brings it back; after 30 days the daily purge removes it) |
 | `workspace.restore` | `{id, instance?}` | `{ok: true}` |
 | `workspace.duplicate` | `{id}` | `DocMeta` (title + " copy", cut to 120 characters) |
 | `workspace.busy` | `{busy: boolean}` | `{ok: true}`: while true the calling tab is not put to sleep. `autosaver()` in `ui/src/lib/workspace.ts` sets it while a change is unsaved |
 | `workspace.alarm` | `{at: number, tick?: boolean}` | `{ok: true}`: one browser-side alarm per tab at `at` (wall-clock ms, at most 24 h ahead; `0` cancels). The `workspace.alarm` event arrives then; with `tick` a `workspace.tick` event every second until it does. The tab does not sleep while one is set. Navigating or closing the tab cancels it |
+| `workspace.openDoc` | `{id, restore?: boolean}` | `{tab: "existing" \| "new"}` (sidebar only; WRK-007, the menu's Recent and Recently deleted): brings the document to the front, its open tab if there is one (not in a private window), else a new tab after the window's active tab. With `restore` a deleted document is restored first; 404 when it is deleted (without `restore`) or unknown |
 | `workspace.menu` | `{}` | `{items: string}`: the sidebar menu's order and hidden items (sidebar only) |
 | `workspace.setMenu` | `{items: string}` | `{items}` normalized (sidebar only) |
 
