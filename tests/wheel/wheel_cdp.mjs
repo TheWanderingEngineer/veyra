@@ -217,14 +217,23 @@ async function shot(name, s, pg) {
     const side = s.surface;
     const clip = { x: (s.cx - side / 2 - o.x) / z, y: (s.cy - side / 2 - o.y) / z, width: side / z, height: side / z, scale: (s.scale || 1) * z };
     const under = await pg.send('Page.captureScreenshot', { format: 'png', clip });
-    const url = await pg.js(`(async () => {
+    const out = await pg.js(`(async () => {
       const load = (src) => new Promise((r, j) => { const i = new Image(); i.onload = () => r(i); i.onerror = j; i.src = src; });
       const a = await load('data:image/png;base64,${under.data}');
       const b = await load('data:image/png;base64,${frame.png}');
       const c = document.createElement('canvas'); c.width = b.width; c.height = b.height;
-      const g = c.getContext('2d'); g.drawImage(a, 0, 0, c.width, c.height); g.drawImage(b, 0, 0);
-      return c.toDataURL('image/png');
+      const g = c.getContext('2d');
+      // The ring's own opacity in the middle of the left wedge (the page must not show through).
+      g.drawImage(b, 0, 0);
+      const alpha = g.getImageData(Math.round(c.width / 2 - ${s.radius * 0.66 * (s.scale || 1)}), Math.round(c.height / 2), 1, 1).data[3];
+      g.clearRect(0, 0, c.width, c.height);
+      g.drawImage(a, 0, 0, c.width, c.height); g.drawImage(b, 0, 0);
+      return { url: c.toDataURL('image/png'), alpha };
     })()`);
+    const url = out.url;
+    if (name.includes('-dark') || name.includes('-light')) {
+      check(out.alpha >= 235, `screenshot ${name}: the ring is opaque enough over the page`, `alpha ${out.alpha}`);
+    }
     writeFileSync(join(shotsDir, `${name}.png`), Buffer.from(url.split(',')[1], 'base64'));
     info(`screenshot ${name}.png`);
   } catch (e) {
