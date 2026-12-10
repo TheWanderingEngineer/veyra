@@ -255,16 +255,27 @@ if (phase === 'verify') {
   await sleep(500);
   const page = await pageTarget(`${base}/`);
   const p = await toScreen(560, 470);
-  // 500 ms: still nothing at 300 ms.
-  if (mac) await press(p);  // The Mac's menu request comes on the press, Windows' at the hold time.
-  else await mouse('down', p);
-  await sleep(300);
-  check(!(await state()).open, 'the longer hold time is used (no wheel at 300 ms)');
-  const s = await until(async () => {
-    const st = await state();
-    return st.open && st.visible ? st : null;
-  }, 2500);
-  check(!!s && s.wedges[0] === 'reload', 'the wheel opens after 500 ms with the reordered ring', s && s.wedges.join(','));
+  // 500 ms: the wheel cannot be there sooner. (Measured from the press: on the Mac the bridge does not answer while
+  // the menu decision waits in its event tracking loop, so "not open yet at 300 ms" cannot be asked there.)
+  let s = null;
+  let took = 0;
+  for (let attempt = 0; attempt < 2 && !s; attempt++) {
+    const st0 = await state();
+    const t0 = Date.now();
+    await mouse('down', p);
+    s = await until(async () => {
+      const st = await state();
+      return st.opens > st0.opens && st.open && st.visible ? st : null;
+    }, 3000, 20);
+    took = Date.now() - t0;
+    if (!s && (await state()).requests === st0.requests) {
+      info('press lost (no menu request), retried');
+      await mouse('up', p);
+      await sleep(400);
+    }
+  }
+  check(!!s && took >= 480, 'the longer hold time is used (the wheel opens 500 ms or more after the press)', `${took} ms`);
+  check(!!s && s.wedges[0] === 'reload', 'the wheel opens with the reordered ring', s && s.wedges.join(','));
   if (s) {
     await mouse('up', p);
     await sleep(250);
