@@ -117,3 +117,19 @@ There is no separate command: the timer is its document. From `veyra://ui/` (the
 An open Pomodoro tab gets `workspace.changed`, takes the new state and moves (or cancels) its alarm. Nothing rings
 when no Pomodoro tab is open: the page rings the end of a phase, and when it opens later it moves past the phases
 that ended meanwhile without a sound. Unit test: `ui/tests/pomodoro.test.mjs` ("actions from outside the page").
+
+**What the browser itself does (the Quick Wheel's Focus / Skip, `app/features/workspace/core/pomodoro_remote.h`).**
+The page owns the transition; the browser only picks the timer and hands it the action:
+
+- The timer: the most recently used Pomodoro that has an open tab (an awake tab before a sleeping one), else the
+  most recently used Pomodoro. The workspace feature keeps every Pomodoro's `run.state` / `run.phase` in memory
+  (read again after each change of a Pomodoro), so the wheel labels its slots without I/O: Focus reads "Start
+  focus", "Start break", "Pause" or "Resume"; Skip can run only while a phase runs or is paused. Both are dimmed
+  when there is no Pomodoro (and in private windows).
+- An awake tab of it: the event **`workspace.control {action}`** to that tab (background or not). The page applies it
+  like its own button (`toggle`/`start`/`pause` through its main button, with the start sound; `skip`/`reset`
+  through `applyAction`) and saves; before its document is loaded it keeps the action for after loading.
+- No awake tab: the document opens in a background tab at
+  `veyra://pomodoro/?id=<id>&run=<start|pause|skip|reset>&at=<ms>` (a toggle becomes start or pause from the known
+  state). The page applies `run` once, only within 30 s of `at` (a restored or reloaded address never repeats it),
+  and takes it out of its address (`history.replaceState`). A sleeping tab of that timer stays as it is.

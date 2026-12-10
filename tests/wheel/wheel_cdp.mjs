@@ -637,6 +637,124 @@ if (settings) {
   await wheelCall(settings, 'settings.set', { key: 'appearance.theme', value: 'system' });
 }
 
+// 12b. Pomodoro from the wheel (Focus / Skip): dimmed while there is no timer; the timer's tab follows when it is in
+// the background and when it is the page under the wheel; with no tab open the timer opens in a background tab and
+// applies the action itself.
+if (settings) {
+  const w0 = await wheelCall(settings, 'wheel.get');
+  const ringWith = (ctx, first) => {
+    const list = w0.contexts[ctx].actions;
+    const on = [...first, ...list.filter((a) => a.on && !first.includes(a.id)).map((a) => a.id)].slice(0, 8);
+    return [...on.map((id) => ({ id, on: true })), ...list.filter((a) => !on.includes(a.id)).map((a) => ({ id: a.id, on: false }))];
+  };
+  const savedPage = w0.contexts.page.actions.map((a) => ({ id: a.id, on: a.on }));
+  const savedVeyra = w0.contexts.veyra.actions.map((a) => ({ id: a.id, on: a.on }));
+  const pageRing = ['newTab', 'pomodoroToggle', 'vaultPage', 'sendPage', 'stashPage', 'pomodoroSkip', 'back', 'commandCenter'];
+  const r1 = await wheelCall(settings, 'wheel.setActions', { context: 'page', actions: ringWith('page', pageRing) });
+  const r2 = await wheelCall(settings, 'wheel.setActions', { context: 'veyra', actions: ringWith('veyra', ['pomodoroToggle', 'pomodoroSkip']) });
+  check(r1?.contexts?.page.actions[1].id === 'pomodoroToggle' && r2?.contexts?.veyra.actions[0].id === 'pomodoroToggle',
+    'pomodoro: Focus and Skip put in the page and Veyra-page rings');
+  await call('tabs.activate', { id: fixtureTab });
+  await sleep(400);
+
+  const lbl = (s) => s.labels[s.wedges.indexOf('pomodoroToggle')];
+  const cancel = async (s) => {
+    await mouse('move', { x: s.cx, y: s.cy });
+    await mouse('up', { x: s.cx, y: s.cy });
+    await sleep(400);
+  };
+  // Holds at |p|, checks the Focus label and whether Skip can run, runs |id|; returns the state after.
+  const wheelPomo = async (p, what, id, label, skipOn) => {
+    const s = await hold(p);
+    if (!check(!!s, `${what}: wheel opened`)) return null;
+    check(lbl(s) === label && !s.off.includes('pomodoroToggle'), `${what}: Focus reads "${label}"`, `${lbl(s)} off ${s.off.join(',')}`);
+    check(s.off.includes('pomodoroSkip') === !skipOn, `${what}: Skip ${skipOn ? 'can run' : 'is dimmed (idle timer)'}`, s.off.join(','));
+    if (s.off.includes(id)) return cancel(s).then(() => null);
+    const after = await runWedge(s, id);
+    check(!!after, `${what}: release over "${id}" runs it`);
+    return after;
+  };
+  const pomoOf = (pg) => pg.js(`({ state: document.documentElement.dataset.pomoState, phase: document.documentElement.dataset.pomoPhase, url: location.href })`);
+  const pomoIs = async (pg, state, phase) =>
+    until(async () => {
+      const x = await pomoOf(pg);
+      return x.state === state && (!phase || x.phase === phase) ? x : null;
+    }, 4000, 100);
+  // The browser reads the timer again after the page's save (~0.4 s): wait for it before the next hold.
+  const docIs = async (docId, state, phase) =>
+    until(async () => {
+      const d = await call('workspace.get', { id: docId });
+      return d?.data?.run?.state === state && (!phase || d.data.run.phase === phase) ? d : null;
+    }, 4000, 100).then(async (d) => (await sleep(500), d));
+
+  // No Pomodoro yet: both dimmed, in their slots.
+  {
+    const s = await hold(blank);
+    check(!!s && s.off.includes('pomodoroToggle') && s.off.includes('pomodoroSkip') && s.wedges.indexOf('pomodoroToggle') === 1 && s.wedges.indexOf('pomodoroSkip') === 5,
+      'pomodoro: with no timer, Focus and Skip are dimmed in their slots', s && `${s.wedges.join(',')} off ${s.off.join(',')}`);
+    if (s) await cancel(s);
+  }
+
+  // A timer in a background tab.
+  const created = await call('workspace.create', { kind: 'pomodoro', title: 'Wheel test' });
+  const docId = created?.id;
+  check(/^[0-9a-f]{16}$/.test(docId || ''), 'pomodoro: a timer document is created', JSON.stringify(created).slice(0, 80));
+  await call('tabs.new', { url: `veyra://pomodoro/?id=${docId}` });
+  const pomoTarget = await until(async () => (await targets()).find((x) => x.type === 'page' && x.url.startsWith('veyra://pomodoro/')), 8000, 100);
+  const pomo = pomoTarget ? await connect(pomoTarget) : null;
+  check(!!pomo && !!(await pomoIs(pomo, 'idle', 'focus')), 'pomodoro: the timer page is open (idle, focus)');
+  const pomoTab = (await activeTab()).id;
+  await call('tabs.activate', { id: fixtureTab });
+  await sleep(800);
+  if (pomo) {
+    await wheelPomo(blank, 'pomodoro (background tab): start', 'pomodoroToggle', 'Start focus', false);
+    check(!!(await pomoIs(pomo, 'running', 'focus')), 'pomodoro (background tab): the page shows running', JSON.stringify(await pomoOf(pomo)));
+    check((await lastReport('pomodoro=')) === 'pomodoro=toggle', 'pomodoro: the wheel reports the toggle', await lastReport('pomodoro='));
+    check((await activeTab()).id === fixtureTab, 'pomodoro (background tab): the timer tab stays in the background');
+    await docIs(docId, 'running');
+    await wheelPomo(blank, 'pomodoro (background tab): pause', 'pomodoroToggle', 'Pause', true);
+    check(!!(await pomoIs(pomo, 'paused', 'focus')), 'pomodoro (background tab): the page shows paused', JSON.stringify(await pomoOf(pomo)));
+    await docIs(docId, 'paused');
+    await wheelPomo(blank, 'pomodoro (background tab): skip', 'pomodoroSkip', 'Resume', true);
+    check(!!(await pomoIs(pomo, 'idle', 'short')), 'pomodoro (background tab): skip moves to the next phase (short break)', JSON.stringify(await pomoOf(pomo)));
+    check(!!(await docIs(docId, 'idle', 'short')), 'pomodoro: the document holds the new phase');
+
+    // The timer's own page under the wheel (the Veyra-page ring).
+    await call('tabs.activate', { id: pomoTab });
+    await sleep(700);
+    const pvp = await pomo.js('({ w: innerWidth, h: innerHeight })');
+    const onPomo = await toScreen(40, pvp.h - 40);
+    await wheelPomo(onPomo, 'pomodoro (its own tab): start', 'pomodoroToggle', 'Start break', false);
+    check(!!(await pomoIs(pomo, 'running', 'short')), 'pomodoro (its own tab): the page shows running', JSON.stringify(await pomoOf(pomo)));
+    await docIs(docId, 'running');
+    await wheelPomo(onPomo, 'pomodoro (its own tab): pause', 'pomodoroToggle', 'Pause', true);
+    check(!!(await pomoIs(pomo, 'paused', 'short')), 'pomodoro (its own tab): the page shows paused', JSON.stringify(await pomoOf(pomo)));
+    await docIs(docId, 'paused');
+    await wheelPomo(onPomo, 'pomodoro (its own tab): skip', 'pomodoroSkip', 'Resume', true);
+    check(!!(await pomoIs(pomo, 'idle', 'focus')), 'pomodoro (its own tab): skip moves to the next phase (focus)', JSON.stringify(await pomoOf(pomo)));
+    await docIs(docId, 'idle', 'focus');
+
+    // No tab open: the timer opens in a background tab and starts.
+    pomo.close();
+    await call('tabs.activate', { id: fixtureTab });
+    await call('tabs.close', { id: pomoTab });
+    await sleep(800);
+    await wheelPomo(blank, 'pomodoro (no tab): start', 'pomodoroToggle', 'Start focus', false);
+    const reopened = await until(async () => (await state()).tabs.find((t) => t.url.startsWith(`veyra://pomodoro/?id=${docId}`)), 5000, 100);
+    check(!!reopened && !reopened.active && (await activeTab()).id === fixtureTab, 'pomodoro (no tab): the timer opens in a background tab', reopened && reopened.url);
+    const t2 = await until(async () => (await targets()).find((x) => x.type === 'page' && x.url.startsWith('veyra://pomodoro/')), 5000, 100);
+    const pomo2 = t2 ? await connect(t2) : null;
+    const run2 = pomo2 ? await pomoIs(pomo2, 'running', 'focus') : null;
+    check(!!run2, 'pomodoro (no tab): the opened timer is running', pomo2 ? JSON.stringify(await pomoOf(pomo2)) : 'no page');
+    check(!!run2 && !run2.url.includes('run='), 'pomodoro (no tab): the action is taken out of the address', run2 && run2.url);
+    pomo2?.close();
+    if (reopened) await call('tabs.close', { id: reopened.id });
+  }
+  await call('tabs.activate', { id: settingsTab });
+  await wheelCall(settings, 'wheel.setActions', { context: 'page', actions: savedPage });
+  await wheelCall(settings, 'wheel.setActions', { context: 'veyra', actions: savedVeyra });
+}
+
 // 13. Settings through the settings page: validation, then values the verify phase checks after a restart.
 {
   if (settings) {

@@ -102,6 +102,7 @@ class Overlay {
     int selected = -1;
     std::vector<std::string> wedges;   // Every slot, in ring order.
     std::vector<std::string> off;      // The slots that cannot run (dimmed).
+    std::vector<std::string> labels;   // Each slot's label, in ring order.
     double cx = 0, cy = 0;             // The ring's centre (screen DIPs).
     double radius = 0;
     double scale = 1;                  // The display's device scale factor.

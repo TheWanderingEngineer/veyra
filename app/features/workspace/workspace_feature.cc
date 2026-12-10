@@ -30,6 +30,7 @@
 #include "app/core/internal_pages.h"
 #include "app/features/feature.h"
 #include "app/features/workspace/core/workspace_menu.h"
+#include "app/features/workspace/core/pomodoro_remote.h"
 #include "app/features/workspace/core/workspace_store.h"
 #include "app/services/db/db_worker.h"
 #include "app/services/prefs/prefs.h"
@@ -50,6 +51,8 @@ using workspace::WorkspaceStore;
 
 constexpr int64_t kDayMs = 24LL * 60 * 60 * 1000;
 constexpr int64_t kTickMs = 1000;
+// The Pomodoro documents the Quick Wheel chooses from (the most recently used ones).
+constexpr size_t kMaxPomodoros = 20;
 // An alarm further away than this is refused (a Pomodoro session is at most a few hours).
 constexpr int64_t kMaxAlarmAheadMs = kDayMs;
 
@@ -120,6 +123,7 @@ class WorkspaceFeature : public Feature {
     worker_ = std::make_unique<db::DbWorker>(dir + "/workspace.db", WorkspaceStore::Migrations(),
                                              [](const std::string& error) { LOG(ERROR) << "workspace: " << error; });
     Purge();
+    RefreshPomodoros();
   }
 
   void Shutdown() override {
@@ -160,6 +164,9 @@ class WorkspaceFeature : public Feature {
   }
 
   bool RunCommand(std::string_view id, const TabInfo& active) override {
+    // The Quick Wheel's Focus / Skip (not palette commands: asked directly by the wheel).
+    if (id == "workspace.pomodoroToggle") return PomodoroControl("toggle", active);
+    if (id == "workspace.pomodoroSkip") return PomodoroControl("skip", active);
     static constexpr std::pair<std::string_view, Kind> kIds[] = {
         {"workspace.newKanban", Kind::kKanban},       {"workspace.newCanvas", Kind::kCanvas},
         {"workspace.newMindmap", Kind::kMindmap},     {"workspace.newDashboard", Kind::kDashboard},
@@ -172,6 +179,12 @@ class WorkspaceFeature : public Feature {
       }
     }
     return false;
+  }
+
+  // "pomodoro": "<state>:<phase>" of the timer the wheel's Focus / Skip would act on, "" when there is none.
+  std::string BrowserUiState(std::string_view what) const override {
+    if (what == "pomodoro") return workspace::PomodoroStateText(PomodoroTargetNow());
+    return {};
   }
 
   // ------------------------------------------------------------------ Bridge
@@ -232,6 +245,7 @@ class WorkspaceFeature : public Feature {
         const std::optional<DocMeta> m = store.Create(id, kind, title, data, now);
         if (!m) return reply.Error(500, "storage error");
         reply.Json(workspace::MetaJson(*m));
+        reply.pomodoros = m->kind == Kind::kPomodoro;
       });
     }
 
@@ -330,6 +344,7 @@ class WorkspaceFeature : public Feature {
         const std::optional<DocMeta> m = store.Duplicate(id, new_id, now);
         if (!m) return reply.Error(404, "unknown id");
         reply.Json(workspace::MetaJson(*m));
+        reply.pomodoros = m->kind == Kind::kPomodoro;
       });
     }
     ReplyError(callback, 404, "unknown command");
@@ -342,6 +357,7 @@ class WorkspaceFeature : public Feature {
     std::string text;
     std::optional<DocMeta> changed;
     std::string by;
+    bool pomodoros = false;  // A Pomodoro was created: the Quick Wheel's list is read again.
     void Json(std::string json) { text = std::move(json); }
     void Error(int c, std::string message) {
       code = c;
@@ -375,6 +391,7 @@ class WorkspaceFeature : public Feature {
         }
         const std::shared_ptr<bool> live = alive.lock();
         if (live && *live && reply->changed) self->NotifyChanged(*reply->changed, reply->by);
+        if (live && *live && reply->pomodoros) self->RefreshPomodoros();
       });
     });
   }
@@ -388,6 +405,96 @@ class WorkspaceFeature : public Feature {
     d->SetString("by", by);
     d->SetBool("deleted", m.deleted_ms != 0);
     host_->Broadcast("workspace.changed", d);
+    if (m.kind == Kind::kPomodoro) RefreshPomodoros();
+  }
+
+  // ------------------------------------------------------------------ Pomodoro from the browser
+  // (core/pomodoro_remote.h; the Quick Wheel's Focus / Skip slots.) The Pomodoro documents' run state, read again
+  // after every change of one, so the wheel can label and enable its slots without I/O when it opens.
+
+  void RefreshPomodoros() {
+    if (!worker_) return;
+    const int generation = ++pomodoro_generation_;
+    db::DbWorker* worker = worker_.get();
+    std::weak_ptr<bool> alive = alive_;
+    WorkspaceFeature* self = this;
+    worker->Post([worker, alive, self, generation](db::Database& db) {
+      auto docs = std::make_shared<std::vector<workspace::PomodoroDoc>>();
+      if (worker->healthy()) {
+        WorkspaceStore store(db);
+        for (const DocMeta& m : store.List(Kind::kPomodoro, kMaxPomodoros)) {
+          workspace::PomodoroDoc p;
+          p.id = m.id;
+          p.modified_ms = m.modified_ms;
+          if (std::optional<Doc> d = store.Get(m.id)) ReadRun(d->data, &p);
+          docs->push_back(std::move(p));
+        }
+      }
+      PostToUi([docs, alive, self, generation] {
+        const std::shared_ptr<bool> live = alive.lock();
+        if (!live || !*live || generation != self->pomodoro_generation_) return;
+        self->pomodoros_ = std::move(*docs);
+      });
+    });
+  }
+
+  // run.state / run.phase of a Pomodoro document's data (the page's parseData rules: anything else is idle / focus).
+  static void ReadRun(const std::string& json, workspace::PomodoroDoc* p) {
+    CefRefPtr<CefValue> v = CefParseJSON(json, JSON_PARSER_RFC);
+    if (!v || v->GetType() != VTYPE_DICTIONARY) return;
+    CefRefPtr<CefDictionaryValue> run = v->GetDictionary()->GetDictionary("run");
+    if (!run) return;
+    std::string state;
+    std::string phase;
+    if (!workspace::ParsePomodoroStateText(
+            run->GetString("state").ToString() + ":" + run->GetString("phase").ToString(), &state, &phase)) {
+      const std::string ph = run->GetString("phase").ToString();
+      if (ph == "short" || ph == "long") p->phase = ph;
+      return;
+    }
+    // A running timer without its end or a paused one without its time left is idle (parseData). Whole numbers
+    // arrive as ints (GetDouble reads 0 for them).
+    const auto number = [&](const char* key) {
+      const cef_value_type_t type = run->GetType(key);
+      return type == VTYPE_INT ? static_cast<double>(run->GetInt(key)) : type == VTYPE_DOUBLE ? run->GetDouble(key) : 0.0;
+    };
+    if ((state == "running" && !(number("endMs") > 0)) || (state == "paused" && !(number("leftMs") > 0))) {
+      state = "idle";
+    }
+    p->state = state;
+    p->phase = phase;
+  }
+
+  workspace::PomodoroTarget PomodoroTargetNow() const {
+    if (!host_) return {};
+    std::vector<workspace::PomodoroTab> tabs;
+    for (const TabInfo& t : host_->AllTabs()) {
+      if (t.is_private) continue;
+      std::string id = workspace::PomodoroIdFromUrl(t.url);
+      if (!id.empty()) tabs.push_back({t.tab_id, std::move(id), t.sleeping});
+    }
+    return workspace::PickPomodoro(pomodoros_, tabs);
+  }
+
+  // |action| (toggle, skip, ...) for the timer PickPomodoro chooses; false if there is none.
+  bool PomodoroControl(std::string_view action, const TabInfo& active) {
+    if (!host_ || active.is_private) return false;
+    const workspace::PomodoroTarget t = PomodoroTargetNow();
+    if (t.doc_id.empty()) return false;
+    if (t.tab_id && !t.sleeping) {
+      // The open page applies it (applyAction) and saves; also in a background tab.
+      CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
+      d->SetString("action", std::string(action));
+      host_->SendToTab(t.tab_id, "workspace.control", d);
+      return true;
+    }
+    const std::string act = workspace::AddressAction(action, t.state);
+    if (act.empty()) return false;
+    // No awake tab: the timer opens in a background tab and applies the action itself (a sleeping tab of it stays;
+    // the awake one is chosen from then on).
+    host_->OpenUrl(workspace::PomodoroRunUrl(t.doc_id, act, NowMs()), OpenDisposition::kBackgroundTab,
+                   t.tab_id ? t.tab_id : active.tab_id);
+    return true;
   }
 
   // A new document of |kind| in a new tab next to |tab_id| (0: the profile's active window).
@@ -415,6 +522,7 @@ class WorkspaceFeature : public Feature {
           return;
         }
         if (live && *live && self->host_) {
+          if (kind == Kind::kPomodoro) self->RefreshPomodoros();
           self->host_->OpenUrl(workspace::DocUrl(kind, id),
                                background ? OpenDisposition::kBackgroundTab : OpenDisposition::kForegroundTab,
                                tab_id);
@@ -568,6 +676,8 @@ class WorkspaceFeature : public Feature {
   std::set<int> busy_;              // Tabs with a save in flight (workspace.busy).
   std::map<int, Alarm> alarms_;     // Tabs with a running timer (workspace.alarm).
   bool ticking_ = false;
+  std::vector<workspace::PomodoroDoc> pomodoros_;  // RefreshPomodoros, newest modified first.
+  int pomodoro_generation_ = 0;
 };
 
 VEYRA_REGISTER_FEATURE(WorkspaceFeature);

@@ -14,6 +14,7 @@
   import { iconDataUrl, setFavicon } from '../../lib/workspaceFavicon';
   import {
     advance,
+    applyAction,
     choose,
     defaultData,
     dayStrip,
@@ -46,6 +47,11 @@
   void import('./Timeline.svelte').then((m) => (Timeline = m.default));
 
   const id = docIdFromUrl();
+  // From the browser (the Quick Wheel), when this timer was not open: "&run=<action>&at=<ms>", applied once after
+  // loading (only if fresh, so a restored or reloaded address never repeats it) and taken out of the address.
+  const query = new URLSearchParams(location.search);
+  let queued = query.get('run') && Math.abs(Date.now() - Number(query.get('at'))) < 30_000 ? query.get('run') : null;
+  if (query.has('run') && id) history.replaceState(null, '', `?id=${id}`);
   const root = document.documentElement;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -120,6 +126,7 @@
       });
       adopt(doc);
       status = 'ready';
+      if (queued) control(queued);
     } catch (e) {
       status = isRestorable(e) ? 'deleted' : 'missing';
     }
@@ -262,6 +269,20 @@
     soundBlocked = false;
   }
   const skip = () => commit(advance(data, Date.now(), false));
+  // An action from the browser (workspace.control, docs/bridge/workspace.md): Start / Pause like the main button
+  // (its start sound), the others through applyAction; before the document is here, kept for after loading.
+  function control(action: unknown) {
+    if (typeof action !== 'string') return;
+    if (status !== 'ready') {
+      queued = action;
+      return;
+    }
+    queued = null;
+    const running = data.run.state === 'running';
+    if (action === 'toggle' || (action === 'start' && !running) || (action === 'pause' && running)) return main();
+    const next = applyAction(data, action, Date.now());
+    if (next !== data) commit(next);
+  }
   const restart = () => commit(reset(data, Date.now()));
   const pickPhase = (p: Phase) => p !== data.run.phase && commit(choose(data, p, Date.now()));
   const setTask = (task: string) => commit({ ...data, run: { ...data.run, task: cleanTask(task) } });
@@ -314,6 +335,7 @@
       if (e.event === 'workspace.alarm') due(20);
       else if (e.event === 'workspace.tick') frame();
       else if (e.event === 'workspace.changed' && e.data.id === id) void reload();
+      else if (e.event === 'workspace.control') control(e.data.action);
     });
     const timer = setInterval(frame, 250);
     const onPress = () => {

@@ -68,6 +68,12 @@ The context comes from Chromium's context menu data, first match wins: link, sel
 | video | Pop out (PiP) | Speed | Vault | Send | Stash | Link at time (YouTube) | Back | Mute tab |
 | veyra | New tab | Reopen | Open Vault | Downloads | Open Stash | History | Back | Command |
 
+**Pomodoro (Focus, Skip; any context, not in the default rings).** They act on the most recently used Pomodoro with
+an open tab, else the most recently used Pomodoro, without bringing its tab forward: Focus reads "Start focus",
+"Start break", "Pause" or "Resume"; Skip can run while a phase runs or is paused; both are dimmed when there is no
+Pomodoro. The page applies the action itself (docs/bridge/workspace.md "Pomodoro from the browser"); with no tab
+open the timer opens in a background tab. Reported as `pomodoro=toggle` / `pomodoro=skip`.
+
 **Slots never move (muscle memory).** The ring always has the context's configured number of slots (8 by default),
 slot i at i × 360 / count degrees clockwise from the top. An action that cannot run in the moment keeps its slot,
 drawn dimmed (no plate, faded icon and label) and never selectable: pointing at it highlights nothing, releasing or
