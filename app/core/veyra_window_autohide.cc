@@ -13,10 +13,9 @@
 //   - the window not being the active one (the palette or another app in front): nothing changes then.
 //
 // The slide is native: the panel's width goes 1 -> width over kShowMs (ease-out), the tab container follows it, and
-// on Windows the page keeps its place and size the way the icon rail's peek does (TabOverlayPx: the container moves
-// right and the page window moves left inside it by as much), so the page does not reflow. macOS cannot do that (a
-// page view reaching left of its container renders only its visible part, see SetSidebarPopupOpen), so there the
-// page moves beside the panel. The sidebar page itself pins its content to the full width at the panel's right edge
+// the page keeps its place and size the way the icon rail's peek does on Windows (TabOverlayPx: the container moves
+// right and the page window moves left inside it by as much), so the page does not reflow, on macOS too (the page
+// view keeps its size, only its place changes, see TabOverlayPx). The sidebar page itself pins its content to the full width at the panel's right edge
 // while it slides (<html data-autohide>, styles/autohide.css), so the content moves in instead of reflowing.
 // Reduced motion: no slide.
 //

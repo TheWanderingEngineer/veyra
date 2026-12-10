@@ -9,7 +9,7 @@
 //        TAB-018 a long place title is shortened cleanly;
 //        VT-006 the auto-hiding panel: out, the page has the window's width; the pointer (simulated through
 //        sidebar.autoHideTest: no OS input) resting over the page does nothing, at the edge it slides the panel in
-//        (frames measured; Windows: the page keeps its place and size), it stays while the pointer is over it, a
+//        (frames measured; the page keeps its place and size), it stays while the pointer is over it, a
 //        menu is open, the sidebar holds the focus or the button is down, then slides out; the reveal and hide
 //        delays and the edge follow the settings; Ctrl/Cmd+L brings it; the shortcut command turns it off.
 //        Then the window is closed (window.close) so the session is saved.
@@ -287,8 +287,7 @@ if (phase === 'one') {
   await sleep(600);
   let st = await ah({ pointer: [400, 300] });
   const clientPx = Math.round(st.clientDip[0] * st.scale);
-  if (mac) check(st.page[2] >= clientPx - Math.ceil(st.scale) - 1, 'out: the page has the window\'s width (but the edge)', JSON.stringify(st.page));
-  else check(st.page[0] <= 0 && st.page[2] >= clientPx - 1, 'out: the page has the window\'s whole width', `page ${JSON.stringify(st.page)} client ${clientPx}px`);
+  check(st.page[0] <= 0 && st.page[2] >= clientPx - 1, 'out: the page has the window\'s whole width', `page ${JSON.stringify(st.page)} client ${clientPx}px`);
   check(await until(() => sb.js(`document.documentElement.hasAttribute('data-autohide')`), 2000), 'the sidebar knows (data-autohide)');
   await sleep(700);
   check(!(await ah()).shown, 'the pointer over the page does not bring the panel');
@@ -310,8 +309,7 @@ if (phase === 'one') {
   check(distinct >= 5 && done - firstMove >= 120 && done - firstMove <= 450, 'it slides over several frames (about 200 ms)',
     `${distinct} widths, ${firstMove} -> ${done} ms`);
   info(`slide frames: ${frames.map((x) => x.join(':')).join(' ')}`);
-  if (!mac) check(JSON.stringify(st.page) === JSON.stringify(pageOut), 'Windows: the page keeps its place and size (no reflow)', `${JSON.stringify(pageOut)} -> ${JSON.stringify(st.page)}`);
-  else info(`macOS page out ${JSON.stringify(pageOut)} in ${JSON.stringify(st.page)}`);
+  check(JSON.stringify(st.page) === JSON.stringify(pageOut), 'the page keeps its place and size (no reflow)', `${JSON.stringify(pageOut)} -> ${JSON.stringify(st.page)}`);
   await shot('autohide-in-dark');
   await setPref('appearance.theme', 'light');
   await sleep(700);

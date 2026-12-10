@@ -329,11 +329,10 @@ int VeyraWindow::SidebarLayoutWidth() const {
 }
 
 int VeyraWindow::TabOverlayPx() const {
-#if !defined(OS_MAC)
-  // VT-006: the page keeps the whole window; the panel (and its edge) covers its left part. macOS: the page moves
-  // beside the panel (see SetSidebarPopupOpen).
+  // VT-006: the page keeps the whole window; the panel (and its edge) covers its left part. Unlike a rail menu's
+  // peek, the page view never changes size here (only its place in the moved container), which macOS renders
+  // whole too (innerWidth and the page's frame stay full width: tests/tabs/tabs3_cdp.mjs).
   if (AutoHideActive() && window_) return static_cast<int>(std::lround(AutoHideWidth() * DeviceScale()));
-#endif
   if (!(sidebar_collapsed_ || focus_mode_) || !sidebar_peek_ || !peek_over_page_ || !window_ ||
       !ui_view_ || !ui_view_->IsVisible()) {
     return 0;
