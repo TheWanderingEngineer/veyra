@@ -1,0 +1,40 @@
+Changes
+- Quick Wheel: hold the right mouse button (250 ms by default) for a round action menu at the pointer; a quick
+  right-click still opens the normal menu. Point at an action and let go to run it, let go in the middle to cancel.
+  Actions change with what is under the pointer (page, link, image, selected text, video, Veyra pages) and always
+  sit in the same place: New tab up, Vault right, Stash down, Back left. Includes Screenshot, Save to Vault, Move to
+  Stash, Copy link, Send to device, Command center, Reopen closed tab, open link in a new or background tab, image
+  and video actions, and Pomodoro start/pause and skip. Settings → Quick Wheel: hold time (250 ms to 2 s), hover or
+  click to choose, labels, size, the actions for each kind of target, and syncing these settings.
+- Invisible sidebar (off by default, Settings → Tabs): the sidebar hides and slides in when the pointer reaches the
+  left edge of the screen; set how quickly it shows, the edge size and how quickly it hides. Ctrl+Shift+H on
+  Windows, Ctrl+Cmd+S on the Mac.
+- Closing a tab now takes you back to the tab you used last (Settings → Tabs → Closing tabs).
+- Closing the last tab never closes the window or the app; a new tab page takes its place.
+- "Never sleep this tab" in a tab's right-click menu; a small dot on the tab shows it.
+- Tabs are only ever removed when you close them. After several crashes in a row your tabs still come back, asleep,
+  with a note naming the site that kept crashing and "Load it anyway". Pinned tabs always come back.
+- Sidebar "New" menu: Recent (reopen any board, map, canvas, dashboard or timer) and Recently deleted (restore).
+- Kanban: colors work; checklists open inside the card with smooth motion; priority shows its name (Urgent, High,
+  Medium, Low); a cleaner design, card menu, filter, search, due-date chips and smooth dragging on big boards.
+- Mind map: edit a topic with Enter, F2, double-click, a click on the selected topic or by typing; tree shapes (map,
+  tree, org chart, upward, timeline, free) with curved, elbow or straight lines; drag whole branches; a width handle;
+  long text wraps inside its topic.
+- Canvas: lines starting with "1-", "1.", "-", "*" and similar turn into lists, Enter continues them; text boxes
+  resize from any side.
+- Dashboard: remove a widget from its menu, in edit mode or with Delete (with undo); cleaner headers and cards, no
+  text under the settings button; widget fixes. Pomodoro: a calmer, bigger timer and a cleaner settings panel.
+- Long tab titles are shortened more cleanly when "Shorter tab titles" is on.
+- Fixed: Veyra on the Mac closed when a site offered "Sign in with Google" in the browser's own window (reddit.com).
+  On the Mac those sites now use their own sign-in button.
+- Fixed: after a crash, the Mac could show a hidden "reopen windows?" question that kept Veyra from opening or
+  quitting.
+- Fixed: a Dashboard or Pomodoro edit made while the previous one was saving could be undone on screen.
+
+Known gaps
+- Workspace boards are saved on this device only (not synced yet). A tab's custom name and "never sleep" do not
+  sync to pinned tabs on other devices.
+- Quick Wheel: not on the sidebar itself; no image search, annotate, create task or add to note yet. On the Mac a
+  quick right-click's menu opens when the button is released.
+- Tested by scripts on Windows and the Mac with test profiles. Not yet tried by hand: the feel of the Quick Wheel,
+  the invisible sidebar and the Kanban and Mind map drags with a real mouse or trackpad.
