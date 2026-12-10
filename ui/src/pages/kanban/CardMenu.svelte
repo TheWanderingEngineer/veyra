@@ -54,7 +54,7 @@
     const r = el.getBoundingClientRect();
     left = Math.max(8, Math.min(x, innerWidth - r.width - 8));
     top = y + r.height > innerHeight - 8 ? Math.max(8, y - r.height - 40) : y;
-    el.querySelector<HTMLElement>('[aria-checked="true"], button')?.focus();
+    (el.querySelector<HTMLElement>('[aria-pressed="true"]') ?? el.querySelector<HTMLElement>('button'))?.focus();
   });
   const run = (fn: () => void) => () => {
     el.hidePopover();
@@ -80,11 +80,14 @@
   {#if card}
     <div class="sec">
       <span class="k">Priority</span>
-      <div class="prios" role="radiogroup" aria-label="Priority">
+      <!-- Four on one line; the chosen one again clears it (as key 0 does). -->
+      <div class="prios" role="group" aria-label="Priority">
         {#each B.PRIORITIES as name, p (p)}
-          <button type="button" role="radio" class="pr p{p}" aria-checked={card.prio === p} title="{name} ({p})" onclick={() => patch({ prio: p })}>
-            <span class="dot"></span>{name}
-          </button>
+          {#if p}
+            <button type="button" class="pr p{p}" aria-pressed={card.prio === p} title={card.prio === p ? `${name}: click to clear (0)` : `${name} (${p})`} onclick={() => patch({ prio: card.prio === p ? 0 : p })}>
+              <span class="dot"></span>{name}
+            </button>
+          {/if}
         {/each}
       </div>
     </div>
@@ -166,7 +169,10 @@
     font-weight: var(--weight-medium);
     letter-spacing: 0.02em;
   }
-  .prios,
+  .prios {
+    display: flex;
+    gap: 4px;
+  }
   .dues,
   .cols {
     display: flex;
@@ -220,7 +226,7 @@
   .p4 {
     --c: var(--danger);
   }
-  .pr[aria-checked='true'] {
+  .pr[aria-pressed='true'] {
     background: color-mix(in oklab, var(--c, var(--text-tertiary)) 14%, transparent);
     box-shadow: inset 0 0 0 1.5px var(--c, var(--text-tertiary));
     color: var(--text-primary);

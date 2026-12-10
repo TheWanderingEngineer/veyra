@@ -1046,8 +1046,10 @@
     color: var(--text-primary);
   }
 
-  /* The lifted copy that follows the pointer (outside the board, in <body>). */
-  :global(.kb-ghost) {
+  /* The lifted copy that follows the pointer (outside the board, in <body>). It is a copy of a card or column, so its
+     own rules (.kc.svelte-x: position: relative, a spring transition on translate) must lose: hence the doubled
+     class. Before, the copy sat below the page, out of sight, and would have trailed the pointer. */
+  :global(body > .kb-ghost.kb-ghost) {
     position: fixed;
     z-index: 100;
     margin: 0;
@@ -1059,10 +1061,10 @@
       scale var(--motion-emphasis) var(--ease-spring),
       box-shadow var(--motion-standard) var(--ease-out);
   }
-  :global(.kb-ghost *) {
+  :global(body > .kb-ghost.kb-ghost *) {
     pointer-events: none;
   }
-  :global(.kb-ghost.lifted) {
+  :global(body > .kb-ghost.kb-ghost.lifted) {
     rotate: 2.5deg;
     scale: 1.035;
     box-shadow:
@@ -1070,7 +1072,7 @@
       0 12px 28px -8px light-dark(rgb(19 18 26 / 0.3), rgb(0 0 0 / 0.7)),
       0 30px 60px -20px light-dark(rgb(19 18 26 / 0.3), rgb(0 0 0 / 0.6)) !important;
   }
-  :global(.kb-ghost.col-ghost.lifted) {
+  :global(body > .kb-ghost.kb-ghost.col-ghost.lifted) {
     rotate: 1deg;
     scale: 1.01;
     overflow: hidden;
@@ -1084,7 +1086,7 @@
     white-space: nowrap;
   }
   @media (prefers-reduced-motion: reduce) {
-    :global(.kb-ghost.lifted) {
+    :global(body > .kb-ghost.kb-ghost.lifted) {
       rotate: 0deg;
     }
   }

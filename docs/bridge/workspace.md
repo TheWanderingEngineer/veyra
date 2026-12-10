@@ -42,7 +42,9 @@ interface Doc extends DocMeta { data: unknown }  // data: the page's own JSON va
   default "Kanban board", "Canvas", "Mind map", "Dashboard", "Pomodoro"). The tab shows the page's `<title>`, which
   the page sets from `title`. Renaming the tab (tab menu → Rename) only renames the tab, like any page; the page's
   own title field renames the document.
-- `data`: at most 8 MiB of JSON (serialized). The page owns the schema and its versioning (`data.v`).
+- `data`: at most 8 MiB of JSON (serialized). The page owns the schema and its versioning (`data.v`). Kanban:
+  `v: 2` adds `cards[id].open` (the card's checklist is expanded on the board); a `v: 1` board reads with every
+  checklist closed and is written back as `v: 2` (`ui/src/pages/kanban/board.ts`, `schema.ts`).
 - `rev`: increases by one on every successful save (and on delete and restore). A save names the `rev` it was
   based on.
 

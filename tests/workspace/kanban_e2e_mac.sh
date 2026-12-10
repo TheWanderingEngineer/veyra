@@ -1,7 +1,8 @@
 #!/bin/sh
 # macOS: the Kanban board page end to end (tests/workspace/kanban_cdp.mjs, as kanban_e2e.ps1 on Windows): a new
 # board, cards, mouse drags, keys, colors, undo / redo, reload, two tabs in step, deleted then restored, bad data,
-# a 320-card board, back after a restart.
+# checklists inside cards, colors under every theme / finish / palette, priority labels, the card menu (kanban_looks.mjs),
+# a 320-card board with no slow frame, back after a restart. VEYRA_KB_SHOTS=<folder> saves light and dark screenshots.
 # Covers: WRK-002
 #
 # One fresh profile under /tmp (--use-mock-keychain --veyra-test-file-keystore: nothing touches the login keychain),

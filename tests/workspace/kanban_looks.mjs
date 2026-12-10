@@ -187,6 +187,16 @@ export async function looks({ sb, pageTargets, connect, mac }) {
     if (box) await p.click(box.x, box.y);
     check(await until(async () => (await saved())?.cards.i.checks.filter((c) => c.done).length === 2, 3000), 'clicking a box checks the item (saved)');
     check(await until(() => p.js(`document.querySelector('.kc[data-id="i"] .chip.prog').textContent.includes('2/3')`), 2000), 'the progress chip says 2/3');
+    // Reorder: Alt+ArrowUp on the last item, then drag the first item's grip below the others.
+    const order = async () => (await saved())?.cards.i.checks.map((c) => c.text).join(' | ');
+    await p.js(`[...document.querySelectorAll('.kc[data-id="i"] .cl .tx')].at(-1).focus(); 1`);
+    await p.key('ArrowUp', 'alt');
+    check(await until(async () => (await order()) === 'Collect ideas | Write the plan | Sort them by impact', 3000), 'Alt+ArrowUp moves an item up (saved)', await order());
+    const grip = await p.rect('.kc[data-id="i"] .cl .row:first-child .grip');
+    const last = await p.rect('.kc[data-id="i"] .cl .row:last-child');
+    if (grip && last) await p.drag(grip, { x: grip.x, y: last.bottom - 2 }, 12, 20);
+    check(await until(async () => (await order()) === 'Write the plan | Sort them by impact | Collect ideas', 3000), 'dragging the grip reorders items (saved)', await order());
+    check(await p.js(`document.querySelectorAll('.kc[data-id="i"] .cl .row').length === 3 && !document.querySelector('.kc[data-id="i"] .cl .row.dragging')`), 'after the drag: three rows, none left lifted');
   }
   const close = await watchPair(p, 'i', 'b', 600, async () => {
     const r = await p.rect('.kc[data-id="i"] .chip.prog');
@@ -196,6 +206,26 @@ export async function looks({ sb, pageTargets, connect, mac }) {
   check(close.length > 8 && Math.min(...cg) >= Math.max(...cg) - 1 && Math.min(...cg) > 0, `closing: no overlap in any frame (gap ${Math.min(...cg)}..${Math.max(...cg)} px)`);
   check(Math.abs(close.at(-1)[1] - h0) < 2, `closed, the card is its old height again (${close.at(-1)[1]} px)`);
   check(await until(async () => (await saved())?.cards.i.open === false, 3000), 'the closed checklist is saved');
+
+  // ---------------------------------------------------------------- the lifted card follows the pointer
+  {
+    const a = await p.rect('.kc[data-id="e"]');
+    const to = { x: a.x + 260, y: a.y + 40 };
+    await p.mouse('mouseMoved', a.x, a.y);
+    await p.mouse('mousePressed', a.x, a.y, { button: 'left', clickCount: 1, buttons: 1 });
+    for (let i = 1; i <= 12; i++) {
+      await p.mouse('mouseMoved', a.x + (to.x - a.x) * (i / 12), a.y + (to.y - a.y) * (i / 12), { button: 'left', buttons: 1 });
+      await sleep(16);
+    }
+    await sleep(250);
+    const g = await p.js(`(() => { const g = document.querySelector('.kb-ghost'); if (!g) return null; const r = g.getBoundingClientRect(); const s = getComputedStyle(g);
+      return { pos: s.position, left: r.left, right: r.right, top: r.top, bottom: r.bottom, ph: !!document.querySelector('.ph') }; })()`);
+    const under = g && g.pos === 'fixed' && g.left <= to.x && to.x <= g.right && g.top <= to.y && to.y <= g.bottom;
+    check(!!under && g.ph, 'mid-drag: the lifted card is on screen under the pointer, a placeholder marks the slot', JSON.stringify(g));
+    await p.key('Escape');
+    await p.mouse('mouseReleased', to.x, to.y, { button: 'left', clickCount: 1 });
+    check(await until(() => p.js(`!document.querySelector('.kb-ghost') && document.querySelector('.col[data-col="c2"] .kc[data-id="e"]') !== null`), 2000), 'Escape cancels the drag: the card stays');
+  }
 
   // ---------------------------------------------------------------- the card menu from the keyboard
   await p.js(`document.querySelector('.kc[data-id="g"]').focus(); 1`);

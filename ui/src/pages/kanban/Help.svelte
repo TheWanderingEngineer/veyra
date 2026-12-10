@@ -27,7 +27,7 @@
 </script>
 
 <dialog bind:this={dialog} class="help" aria-label="Keyboard shortcuts" onclose={onclose} onkeydown={(e) => e.stopPropagation()}>
-  <header>
+  <header class="head">
     <h2>Keyboard shortcuts</h2>
     <button type="button" class="x" aria-label="Close" onclick={() => dialog.close()}><I d={PX.close} /></button>
   </header>
