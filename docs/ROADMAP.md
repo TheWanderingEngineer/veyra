@@ -1,6 +1,6 @@
 # Veyra roadmap
 
-What's next, in rough priority order, as of 2026-12-09 (version 0.3.1). The owner decides the order; this list
+What's next, in rough priority order, as of 2026-12-11 (version 0.3.2). The owner decides the order; this list
 is the starting point for a new chat. Requirement IDs refer to `requirements.md` / `docs/STATUS.md`. When an
 item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATUS/KNOWN_GAPS.
 
@@ -26,6 +26,21 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
 7. **Small follow-ups from round 15** (2026-11-29): the Mac (Alloy) menu lacks copy video frame (Loop, Show controls,
    Picture in picture and Copy image added 2026-12-01); Mac 1080p is AV1 in software (YouTube's choice, as in Chrome). (Windows
    YouTube 1440p60/4K60 measured 2026-12-01: 3/1199 and 0/1200 dropped, like Chrome: PERF_REFERENCE.)
+
+## 0.3.2 follow-ups (shipped 2026-12-11)
+
+- **Hand checks**: Quick Wheel feel with a real mouse/trackpad on both machines (hold time, flick selection, the Mac
+  menu opening on release, multi-display placement); invisible sidebar slide and the Mac page under the panel; Kanban
+  checklist/drag, Mind map drag/width handle, Canvas list shortcuts with a real keyboard (IME too); Dashboard and
+  Pomodoro look; the crash-loop notice ("Load it anyway") after real crashes; reddit sign-in on the real Mac; Recent /
+  Recently deleted with the owner's real boards; Mac full screen suite on an unlocked screen.
+- **Not done yet**: Quick Wheel image search, annotate, create task, add to note, wheel on the sidebar; custom tab
+  names and never-sleep not carried by pinned-tab sync; Quick Wheel settings sync tested PC↔PC only; Mind map minimap,
+  org-chart connector bunching, free-layout shared trunks; Dashboard and Kanban page budgets nearly full (lazy-split
+  the next feature); sidebar index bundle 95.93/96 KB.
+- **Owner decisions**: invisible-sidebar shortcut (Ctrl+Shift+H Win, Ctrl+Cmd+S Mac); FedCM ("Sign in with Google"
+  one-tap) is off on the Mac until Alloy tabs get an account chooser; the 8 default wedges per context.
+- **Owner's earlier question still open**: extensions on the Mac need Chrome-style tabs (KNOWN_GAPS #14/#21).
 
 ## 0.3.0 follow-ups (shipped 2026-12-09)
 

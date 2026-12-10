@@ -2,7 +2,7 @@
 
 Veyra is the owner's personal privacy browser on CEF 158 (Chrome runtime): C++20 + CMake/Ninja, Svelte 5 UI
 (`ui/`), SQLite, Rust (Shields), Go (sync server). Windows 11 x64 is primary; macOS (Apple Silicon) works.
-Current version: **0.3.1** (shipped 2026-12-09). Everything an agent needs to work here is in
+Current version: **0.3.2** (shipped 2026-12-11). Everything an agent needs to work here is in
 **[`docs/HANDBOOK.md`](docs/HANDBOOK.md)**: the machines and how to reach them, build/test/release
 commands, the update and sync systems, history and how the owner likes to work. Future work is in
 **[`docs/ROADMAP.md`](docs/ROADMAP.md)**. Requirements: `requirements.md`; status per requirement:
