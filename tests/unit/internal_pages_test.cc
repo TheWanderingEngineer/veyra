@@ -90,6 +90,14 @@ TEST(InternalPages, FindBarIsAnOverlayOnlyPage) {
   EXPECT_TRUE(IsOverlayOnlyPage("findbar"));
 }
 
+// Covers: UI-060, SEC-006 (the Quick Wheel's ring exists only in its off-screen overlay)
+TEST(InternalPages, WheelIsAnOverlayOnlyPage) {
+  EXPECT_EQ(InternalPageHost("veyra://wheel/"), "wheel");
+  EXPECT_EQ(InternalPageFile("wheel", ""), "wheel.html");
+  EXPECT_EQ(InternalPageFile("wheel", "/settings.html"), "");
+  EXPECT_TRUE(IsOverlayOnlyPage("wheel"));
+}
+
 // Covers: PERM-003 (veyra://settings/site/<origin> is the settings page; its relative assets resolve)
 TEST(InternalPages, SiteSettingsPaths) {
   EXPECT_EQ(InternalPageFile("settings", "/site"), "settings.html");

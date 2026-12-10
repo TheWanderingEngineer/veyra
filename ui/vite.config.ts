@@ -50,6 +50,12 @@ const BUDGET = { js: 70 * 1024, css: 25 * 1024 };
 // New tab 70 -> 72 KB JS on 2026-12-05 with live (video) backgrounds and background sync: the page was at 69.85 KB;
 // the player, catalog and download states are a lazy chunk (live/), the eager part is the hook that loads it, the
 // live: value check, the progress event relay and the clip's tone for the text color (about 0.7 KB).
+// Kanban 70 -> 77 KB JS on 2026-12-10 with the board redesign the owner asked for (WRK-002: "much more professional,
+// premium"): the page was at 69.63 KB. What must be on the first frame grew: the header with the board's counts, the
+// filter and shortcut buttons, labeled priority chips, the checklist progress and its expand toggle on every card,
+// empty-column states, the scroll fade edges and the card menu / checklist triggers (about 6.5 KB). Everything else
+// is lazy: the checklist, the card menu, the filter, the shortcuts, the card sheet, the archive and the column menu
+// (one overlays chunk), the interactions; and styles/kit.css left the eager CSS (it comes with the overlays).
 const budgetFor = (page: string) =>
   page === 'index'
     ? { js: 96 * 1024, css: 22 * 1024 }
@@ -57,7 +63,9 @@ const budgetFor = (page: string) =>
       ? { js: 80 * 1024, css: BUDGET.css }
       : page === 'newtab'
         ? { js: 72 * 1024, css: BUDGET.css }
-        : BUDGET;
+        : page === 'kanban'
+          ? { js: 77 * 1024, css: BUDGET.css }
+          : BUDGET;
 
 /**
  * Every top-level *.html is one page: index.html is the sidebar (veyra://ui/), <host>.html an internal tab page

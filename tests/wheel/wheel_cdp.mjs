@@ -1,0 +1,682 @@
+// Quick Wheel (UI-060) end to end, for tests/wheel/wheel_e2e.ps1 (Windows) and wheel_e2e_mac.sh:
+//   node wheel_cdp.mjs <port> <win|mac> <phase: main|verify> [shotsDir]
+// Drives a Veyra test build (--veyra-wheel-test) over its test-only CDP port: bridge commands from the sidebar page
+// (wheel.test*: mouse events posted to Veyra's own window queue, never OS input), the settings page's wheel.*
+// commands, and a local fixture page (a link, an image, a video, text; a page that cancels its context menu).
+// In test mode the normal context menu is counted and cancelled instead of shown, and copies are recorded instead of
+// touching the desktop's clipboard.
+//   main:   quick click = normal menu; hold = wheel; centre release cancels; each context's ring and actions; drags,
+//           text-selection drags and pages that cancel the menu never open it; open latency and frame timings;
+//           light / dark screenshots; settings changed through the settings page (then the wrapper restarts Veyra).
+//   verify: the settings survived the restart and the wheel uses them (hold time, click mode, the reordered ring).
+// Prints "PASS|FAIL <what>" / "INFO" lines; exits 1 on any failure.
+import { createServer } from 'node:http';
+
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+
+const [port, platform, phase = 'main', shotsDir] = process.argv.slice(2);
+const mac = platform === 'mac';
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let failed = 0;
+const check = (ok, what, detail = '') => {
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}${detail ? ` (${detail})` : ''}`);
+  if (!ok) failed++;
+  return ok;
+};
+const info = (what) => console.log(`INFO  ${what}`);
+if (shotsDir) mkdirSync(shotsDir, { recursive: true });
+
+// ---------------------------------------------------------------- fixture pages
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+  'base64',
+);
+const PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>Wheel fixture</title><style>
+  html,body{margin:0;height:100%;font:18px system-ui,sans-serif;background:linear-gradient(135deg,#e9e4ff,#fef6e8 60%,#e3f4ff)}
+  h1{position:absolute;left:48px;top:24px;margin:0;font-size:28px;color:#2b2540}
+  #lnk{position:absolute;left:48px;top:110px;font-size:22px}
+  #img{position:absolute;left:48px;top:170px;width:160px;height:120px;image-rendering:pixelated}
+  #vid{position:absolute;left:260px;top:170px;width:240px;height:135px;background:#123}
+  #txt{position:absolute;left:48px;top:330px;width:460px;margin:0;line-height:1.5;color:#333}
+</style></head><body><h1>Quick Wheel fixture</h1>
+<a id="lnk" href="/target">A link to another page</a>
+<img id="img" src="/img.png" alt="test image">
+<video id="vid" muted playsinline></video>
+<p id="txt">Some selectable words for the Quick Wheel: hold the right button on a selection to search or copy it.</p>
+<canvas id="cv" width="64" height="36" hidden></canvas>
+<script>{const c=document.getElementById('cv'),g=c.getContext('2d');let n=0;setInterval(()=>{g.fillStyle='hsl('+(n++*9%360)+' 60% 45%)';g.fillRect(0,0,64,36);},50);
+// A real file (a playback rate applies; a live stream always plays at 1x): one second of the canvas, recorded.
+const v=document.getElementById('vid');const rec=new MediaRecorder(c.captureStream(20),{mimeType:'video/webm'});const parts=[];
+rec.ondataavailable=(e)=>parts.push(e.data);rec.onstop=()=>{v.src=URL.createObjectURL(new Blob(parts,{type:'video/webm'}));v.loop=true;
+v.oncanplay=()=>{window.__vidReady=true;};v.play().catch(()=>{});};rec.start();setTimeout(()=>rec.stop(),1000);}</script>
+<script>window.__ev=[];for(const t of ['contextmenu','mousedown','mouseup'])addEventListener(t,(e)=>__ev.push(t+e.button));</script>
+</body></html>`;
+const CANCEL = `<!doctype html><html><head><title>Cancels</title></head><body style="margin:0;height:100vh;background:#eef">
+<p>This page cancels its context menu.</p><script>addEventListener('contextmenu',(e)=>e.preventDefault());</script></body></html>`;
+const server = createServer((req, res) => {
+  if (req.url === '/img.png') {
+    res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'max-age=600' });
+    return res.end(PNG);
+  }
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+  res.end(req.url.startsWith('/cancel') ? CANCEL : req.url.startsWith('/target') ? '<title>Target</title><p>Target page' : PAGE);
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const base = `http://127.0.0.1:${server.address().port}`;
+
+// ---------------------------------------------------------------- CDP
+async function targets() {
+  try {
+    return await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+  } catch {
+    return [];
+  }
+}
+async function connect(target) {
+  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((res, rej) => ((ws.onopen = res), (ws.onerror = rej)));
+  let seq = 0;
+  const pending = new Map();
+  ws.onmessage = (m) => {
+    const msg = JSON.parse(m.data);
+    if (msg.id && pending.has(msg.id)) {
+      const p = pending.get(msg.id);
+      pending.delete(msg.id);
+      msg.error ? p.rej(new Error(JSON.stringify(msg.error))) : p.res(msg.result);
+    }
+  };
+  const send = (method, params = {}) =>
+    new Promise((res, rej) => {
+      const id = ++seq;
+      pending.set(id, { res, rej });
+      ws.send(JSON.stringify({ id, method, params }));
+    });
+  const js = async (expression) => {
+    const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails).slice(0, 300));
+    return r.result.value;
+  };
+  return { ws, send, js, close: () => ws.close() };
+}
+const until = async (fn, ms = 6000, step = 50) => {
+  for (let waited = 0; waited < ms; waited += step) {
+    try {
+      const v = await fn();
+      if (v) return v;
+    } catch {
+      /* Navigating. */
+    }
+    await sleep(step);
+  }
+  return false;
+};
+const queryJs = (cmd, args) => `new Promise((res) => window.cefQuery({ request: JSON.stringify({ v: 1, cmd: ${JSON.stringify(cmd)}, args: ${JSON.stringify(args)} }),
+    persistent: false, onSuccess: (r) => { try { res(JSON.parse(r)); } catch { res(r); } }, onFailure: (c, m) => res({ error: c, message: m }) }))`;
+
+let sidebarTarget;
+for (let i = 0; i < 150 && !sidebarTarget; i++) {
+  sidebarTarget = (await targets()).find((x) => x.type === 'page' && x.url.startsWith('veyra://ui/'));
+  if (!sidebarTarget) await sleep(300);
+}
+if (!sidebarTarget) {
+  console.log('FAIL  sidebar target');
+  process.exit(1);
+}
+const sb = await connect(sidebarTarget);
+const call = (cmd, args = {}) => sb.js(queryJs(cmd, args));
+await until(async () => typeof (await call('settings.getTheme')) === 'object', 15000, 200);
+
+const setup = await call('wheel.testSetup');
+if (!check(setup && setup.ok === true, 'test mode on (--veyra-wheel-test)', JSON.stringify(setup).slice(0, 120))) process.exit(1);
+const state = () => call('wheel.testState');
+check(!!(await until(async () => (await state()).pageReady, 15000, 200)), 'the wheel page is pre-warmed (ready before the first hold)');
+
+const activeTab = async () => (await state()).tabs.find((t) => t.active);
+async function go(url) {
+  await call('nav.go', { text: url });
+  return until(async () => (await activeTab())?.url.startsWith(url), 10000, 100);
+}
+async function pageTarget(prefix) {
+  let t = null;
+  await until(async () => (t = (await targets()).find((x) => x.type === 'page' && x.url.startsWith(prefix))), 8000, 100);
+  return t ? connect(t) : null;
+}
+const mouse = (type, p) => call('wheel.testMouse', { type, x: p.x, y: p.y });
+const toScreen = async (x, y) => call('wheel.testTabPoint', { x, y });
+async function center(page, sel) {
+  const r = await page.js(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  return toScreen(r.x, r.y);
+}
+// The point of wedge |i| of |n| at |dist| DIPs from the ring's centre (wedge 0 at the top, clockwise).
+const wedgePoint = (s, i, dist = s.radius * 0.66) => {
+  const a = ((i * 360) / s.wedges.length) * (Math.PI / 180);
+  return { x: s.cx + Math.sin(a) * dist, y: s.cy - Math.cos(a) * dist };
+};
+// A right press at |p| that reaches the page: on the Mac test machine (display asleep, so the window counts as
+// occluded) the first press after a tab switch sometimes never reaches Chromium (no context menu request, with or
+// without the wheel); such a press is released and tried once more, and counted.
+let lostPresses = 0;
+async function press(p) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const r0 = (await state()).requests;
+    await mouse('down', p);
+    if (await until(async () => (await state()).requests > r0, 1500)) return true;
+    lostPresses++;
+    await mouse('up', p);
+    await sleep(400);
+  }
+  return false;
+}
+// Opens the wheel with a hold at |p|; returns its state (or null).
+async function hold(p, waitMs = 2500) {
+  const before = (await state()).opens;
+  await press(p);
+  const s = await until(async () => {
+    const st = await state();
+    return st.opens > before && st.open && st.visible ? st : null;
+  }, waitMs);
+  if (!s) {
+    const st = await state();
+    info(`no wheel: trace ${st.trace.slice(-6).join(' ')}; close ${st.closeReason}; open ${st.open} visible ${st.visible}`);
+    await mouse('up', p);  // The button state back to up for the next step.
+    await sleep(300);
+  }
+  return s || null;
+}
+// Runs wedge |id| of the open wheel (move there, release). Returns the state after.
+async function runWedge(s, id) {
+  const i = s.wedges.indexOf(id);
+  if (i < 0) return null;
+  const p = wedgePoint(s, i);
+  await mouse('move', { x: (s.cx + p.x) / 2, y: (s.cy + p.y) / 2 });
+  await mouse('move', p);
+  await until(async () => (await state()).selected === i, 1500);
+  await mouse('up', p);
+  return until(async () => {
+    const st = await state();
+    return !st.open && st.ran.includes(id) ? st : null;
+  }, 3000);
+}
+const closeOtherTabs = async (keepId) => {
+  for (const t of (await state()).tabs) if (t.id !== keepId) await call('tabs.close', { id: t.id });
+  await call('tabs.activate', { id: keepId });
+  await sleep(300);
+};
+// A picture of the wheel over the page: the overlay's own last frame (wheel.testFrame) drawn over a DevTools capture
+// of the page under it, composed in the page's canvas. No screen capture: it works with the window behind others.
+async function shot(name, s, pg) {
+  if (!shotsDir || !s || !pg) return;
+  try {
+    const frame = await call('wheel.testFrame');
+    if (!frame.png) return info(`screenshot ${name}: no frame`);
+    const o = await toScreen(0, 0);
+    const z = ((await toScreen(100, 0)).x - o.x) / 100 || 1;
+    const side = s.surface;
+    const clip = { x: (s.cx - side / 2 - o.x) / z, y: (s.cy - side / 2 - o.y) / z, width: side / z, height: side / z, scale: (s.scale || 1) * z };
+    const under = await pg.send('Page.captureScreenshot', { format: 'png', clip });
+    const out = await pg.js(`(async () => {
+      const load = (src) => new Promise((r, j) => { const i = new Image(); i.onload = () => r(i); i.onerror = j; i.src = src; });
+      const a = await load('data:image/png;base64,${under.data}');
+      const b = await load('data:image/png;base64,${frame.png}');
+      const c = document.createElement('canvas'); c.width = b.width; c.height = b.height;
+      const g = c.getContext('2d');
+      // The ring's own opacity in the middle of the left wedge (the page must not show through).
+      g.drawImage(b, 0, 0);
+      // The lowest alpha over the wedges' area (every 10 degrees, at 55 / 70 / 85 % of the radius).
+      const R = ${s.radius * (s.scale || 1)};
+      const px = g.getImageData(0, 0, c.width, c.height).data;
+      let alpha = 255;
+      for (let deg = 0; deg < 360; deg += 10) for (const f of [0.55, 0.7, 0.85]) {
+        const x = Math.round(c.width / 2 + Math.sin(deg * Math.PI / 180) * R * f);
+        const y = Math.round(c.height / 2 - Math.cos(deg * Math.PI / 180) * R * f);
+        alpha = Math.min(alpha, px[(y * c.width + x) * 4 + 3]);
+      }
+      g.clearRect(0, 0, c.width, c.height);
+      g.drawImage(a, 0, 0, c.width, c.height); g.drawImage(b, 0, 0);
+      return { url: c.toDataURL('image/png'), alpha };
+    })()`);
+    const url = out.url;
+    if (name.includes('-dark') || name.includes('-light')) {
+      check(out.alpha >= 235, `screenshot ${name}: the ring is opaque enough over the page`, `alpha ${out.alpha}`);
+    }
+    writeFileSync(join(shotsDir, `${name}.png`), Buffer.from(url.split(',')[1], 'base64'));
+    info(`screenshot ${name}.png`);
+  } catch (e) {
+    info(`screenshot ${name} failed: ${String(e).slice(0, 160)}`);
+  }
+}
+
+// ---------------------------------------------------------------- the settings page (wheel.* commands)
+async function settingsPage() {
+  await call('tabs.new', { url: 'veyra://settings/#wheel' });
+  const page = await pageTarget('veyra://settings');
+  if (!page) return null;
+  await until(async () => (await page.js(queryJs('wheel.get', {}))).holdMs > 0, 10000, 200);
+  return page;
+}
+const wheelCall = (page, cmd, args = {}) => page.js(queryJs(cmd, args));
+
+if (phase === 'verify') {
+  // ---------------------------------------------------------------- after the restart
+  const settings = await settingsPage();
+  const w = settings ? await wheelCall(settings, 'wheel.get') : null;
+  check(w && w.holdMs === 500, 'hold time kept across the restart', w && String(w.holdMs));
+  check(w && w.activation === 'click', 'click mode kept across the restart', w && w.activation);
+  const pageRing = w ? w.contexts.page.actions.filter((a) => a.on).map((a) => a.id) : [];
+  check(pageRing[0] === 'reload' && pageRing.includes('newTab'), 'the reordered page ring kept across the restart', pageRing.join(','));
+  settings?.close();
+  await go(`${base}/`);  // The settings tab becomes the fixture page.
+  await sleep(500);
+  const page = await pageTarget(`${base}/`);
+  const p = await toScreen(560, 470);
+  // 500 ms: the wheel cannot be there sooner. (Measured from the press: on the Mac the bridge does not answer while
+  // the menu decision waits in its event tracking loop, so "not open yet at 300 ms" cannot be asked there.)
+  let s = null;
+  let took = 0;
+  for (let attempt = 0; attempt < 2 && !s; attempt++) {
+    const st0 = await state();
+    const t0 = Date.now();
+    await mouse('down', p);
+    s = await until(async () => {
+      const st = await state();
+      return st.opens > st0.opens && st.open && st.visible ? st : null;
+    }, 3000, 20);
+    took = Date.now() - t0;
+    if (!s && (await state()).requests === st0.requests) {
+      info('press lost (no menu request), retried');
+      await mouse('up', p);
+      await sleep(400);
+    }
+  }
+  check(!!s && took >= 480, 'the longer hold time is used (the wheel opens 500 ms or more after the press)', `${took} ms`);
+  check(!!s && s.wedges[0] === 'reload', 'the wheel opens with the reordered ring', s && s.wedges.join(','));
+  if (s) {
+    await mouse('up', p);
+    await sleep(250);
+    const st = await state();
+    check(st.open && st.clickMode, 'click mode: the wheel stays open after the release');
+    // A click on the top wedge (reload).
+    const q = wedgePoint(st, 0);
+    await mouse('move', q);
+    await mouse('ldown', q);
+    await mouse('lup', q);
+    const after = await until(async () => {
+      const x = await state();
+      return !x.open ? x : null;
+    }, 2000);
+    check(!!after && after.lastRan === 'reload', 'click mode: a click on a wedge runs it', after && after.lastRan);
+  }
+  page?.close();
+  // Back to the defaults (the profile is thrown away anyway).
+  server.close();
+  console.log(failed ? `FAILED ${failed}` : 'ALL PASSED');
+  process.exit(failed ? 1 : 0);
+}
+
+// ---------------------------------------------------------------- main phase
+// A tab of its own (no back history), the start tab closed.
+const startTab = (await activeTab()).id;
+await call('tabs.new', { url: `${base}/` });
+check(!!(await until(async () => (await activeTab())?.url.startsWith(`${base}/`), 10000, 100)), 'fixture page open');
+const fixtureTab = (await activeTab()).id;
+if (startTab !== fixtureTab) await call('tabs.close', { id: startTab });
+await sleep(300);
+const page = await pageTarget(`${base}/`);
+check(!!page, 'fixture page target');
+await until(async () => (await page.js('document.readyState')) === 'complete', 5000);
+const vp = await page.js('({ w: innerWidth, h: innerHeight })');
+info(`viewport ${vp.w}x${vp.h}`);
+const blank = await toScreen(Math.min(vp.w - 120, 760), Math.min(vp.h - 100, 520));
+
+// 1. A quick click shows the normal menu.
+{
+  // Press and release queued together (separate bridge calls could not reach a Mac window while its menu decision
+  // waits in an event tracking loop: the release would only come after the hold time).
+  const s0 = await state();
+  await mouse('click', blank);
+  const s1 = await until(async () => {
+    const s = await state();
+    return s.menus > s0.menus ? s : null;
+  }, 3000);
+  check(!!s1, 'quick click: the normal context menu comes', s1 ? `menus ${s1.menus}` : 'no menu');
+  await sleep(400);
+  check((await state()).opens === s0.opens, 'quick click: no wheel');
+  info(`hold trace: ${(await state()).trace.join(' ')}`);
+}
+
+// 2. A hold opens the wheel; releasing in the centre cancels.
+let firstOpen = null;
+{
+  const t0 = Date.now();
+  const s = await hold(blank);
+  firstOpen = s;
+  check(!!s, 'hold: the wheel opens', s ? `${Date.now() - t0} ms after the press (hold 250 ms)` : 'not open');
+  if (s) {
+    info(`open latency: Open() -> first frame ${s.openMs} ms; page "shown" ${s.shownMs} ms`);
+    check(s.openMs >= 0 && s.openMs < 120, 'the first frame is up within 120 ms of the decision', `${s.openMs} ms`);
+    check(s.context === 'page', 'context: page', s.context);
+    // Muscle memory: all 8 configured slots, every action in its fixed direction, also those that cannot run.
+    check(s.wedges.length === 8, 'the page ring keeps all 8 slots', s.wedges.join(','));
+    const deg = (id) => (s.wedges.indexOf(id) * 360) / s.wedges.length;
+    check(deg('newTab') === 0, 'New tab is up (0°)', String(deg('newTab')));
+    check(deg('vaultPage') === 90, 'Vault is right (90°)', String(deg('vaultPage')));
+    check(deg('stashPage') === 180, 'Stash is down (180°)', String(deg('stashPage')));
+    check(deg('back') === 270, 'Back is left (270°)', String(deg('back')));
+    check(s.off.includes('back'), 'Back is dimmed with no history (its slot stays)', s.off.join(','));
+    check(s.off.includes('sendPage'), 'Send is dimmed with no other device', s.off.join(','));
+    check(!s.off.includes('vaultPage') && !s.off.includes('stashPage'), 'Vault and Stash can run while signed out (they offer the sign-in)', s.off.join(','));
+    check(Math.abs(s.cx - blank.x) < 2 && Math.abs(s.cy - blank.y) < 2, 'the ring is centred at the press',
+      `${s.cx.toFixed(0)},${s.cy.toFixed(0)} vs ${blank.x.toFixed(0)},${blank.y.toFixed(0)}`);
+    await mouse('move', wedgePoint(s, 0));
+    check(!!(await until(async () => (await state()).selected === 0, 1500)), 'pointing up selects the top wedge');
+    await mouse('move', wedgePoint(s, 1));
+    check(!!(await until(async () => (await state()).selected === 1, 1500)), 'pointing at the next wedge moves the selection');
+    await mouse('move', { x: s.cx + 3, y: s.cy - 2 });
+    check(!!(await until(async () => (await state()).selected === -1, 1500)), 'the centre dead zone selects nothing');
+    // The dimmed Back slot: pointing at it selects nothing, releasing there runs nothing.
+    const backAt = wedgePoint(s, s.wedges.indexOf('back'));
+    await mouse('move', { x: (s.cx + backAt.x) / 2, y: (s.cy + backAt.y) / 2 });
+    await mouse('move', backAt);
+    await sleep(250);
+    check((await state()).selected === -1, 'pointing at a dimmed slot selects nothing');
+    await mouse('up', backAt);
+    const after = await until(async () => {
+      const x = await state();
+      return !x.open ? x : null;
+    }, 2000);
+    check(!!after && after.lastRan === '', 'releasing over a dimmed slot cancels (nothing runs)');
+    const hidden = await until(async () => !(await state()).visible, 1500);
+    check(!!hidden, 'the overlay hides after the fade');
+  }
+}
+
+// 3. Frame timings while the wheel follows the pointer (60 fps target).
+{
+  await call('wheel.testPerf', { on: true });
+  const s = await hold(blank);
+  if (s) {
+    for (let k = 0; k < 60; k++) {
+      const a = (k / 60) * Math.PI * 4;
+      await mouse('move', { x: s.cx + Math.sin(a) * 90, y: s.cy - Math.cos(a) * 90 });
+      await sleep(16);
+    }
+    await mouse('move', { x: s.cx, y: s.cy });
+    await mouse('up', { x: s.cx, y: s.cy });
+    const r = await until(async () => {
+      const x = await state();
+      return x.frames ? x : null;
+    }, 3000);
+    info(`frame timings while open: ${r ? r.frames : 'none reported'}`);
+    const p95 = r ? Number(/p95=([\d.]+)/.exec(r.frames)?.[1]) : NaN;
+    check(Number.isFinite(p95) && p95 <= 34, 'frame interval p95 <= 34 ms while the selection moves', r ? r.frames : '');
+  } else check(false, 'perf: wheel opened');
+  await call('wheel.testPerf', { on: false });
+  await sleep(400);
+}
+
+// 4. The page ring's actions run (release over the wedge).
+async function ringRun(p, id, what, verify) {
+  const s = await hold(p);
+  if (!s) return check(false, `${what}: wheel opened`);
+  if (!s.wedges.includes(id) || s.off.includes(id)) {
+    await mouse('up', { x: s.cx, y: s.cy });
+    await sleep(350);
+    return check(false, `${what}: "${id}" is in the ring and can run`, `${s.wedges.join(',')} off ${s.off.join(',')}`);
+  }
+  const after = await runWedge(s, id);
+  check(!!after, `${what}: release over "${id}" runs it`, after ? '' : JSON.stringify((await state()).ran));
+  await sleep(500);
+  if (verify) await verify(after);
+  await sleep(350);
+  return after;
+}
+const lastReport = async (prefix) => (await state()).reports.filter((r) => r.startsWith(prefix)).pop() || '';
+
+await ringRun(blank, 'screenshot', 'page: Screenshot', async () => {
+  const r = await until(async () => (await lastReport('clipboard-image=')) || null, 4000);
+  check(!!r && Number(r.split('=')[1]) > 1000, 'page: Screenshot puts a PNG on the clipboard', r);
+});
+await ringRun(blank, 'newTab', 'page: New tab', async () => {
+  const st = await state();
+  check(st.tabs.length === 2 && !st.tabs.find((t) => t.active).url.startsWith(base), 'page: New tab opens and shows a new tab', st.tabs.map((t) => t.url).join(' '));
+  await closeOtherTabs(fixtureTab);
+});
+// A closed web page (a closed new tab page is not kept for reopening).
+await call('tabs.new', { url: `${base}/target` });
+await until(async () => (await state()).tabs.some((t) => t.url.startsWith(`${base}/target`)), 4000);
+await sleep(300);
+await closeOtherTabs(fixtureTab);
+await ringRun(blank, 'reopenClosed', 'page: Reopen closed tab', async () => {
+  const st = await state();
+  check(st.tabs.some((t) => t.url.startsWith(`${base}/target`)), 'page: Reopen brings the closed tab back', st.tabs.map((t) => t.url).join(' '));
+  await closeOtherTabs(fixtureTab);
+});
+// Signed out of Veyra Sync: Save to Vault / Move to Stash open the Vault / Stash, which offer the sign-in.
+await ringRun(blank, 'vaultPage', 'page: Save to Vault (signed out)', async () => {
+  check((await lastReport('vault=')) === 'vault=sign-in', 'page: Save to Vault while signed out opens the Vault', await lastReport('vault='));
+  const st = await state();
+  check(st.tabs.some((t) => t.active && t.url.startsWith('veyra://vault')), 'page: the Vault page is shown (sign-in offer)', st.tabs.map((t) => t.url).join(' '));
+  await closeOtherTabs(fixtureTab);
+});
+await ringRun(blank, 'stashPage', 'page: Move to Stash (signed out)', async () => {
+  check((await lastReport('stash=')) === 'stash=sign-in', 'page: Move to Stash while signed out opens the Stash', await lastReport('stash='));
+  await sleep(300);
+});
+await ringRun(blank, 'commandCenter', 'page: Command center', async () => {
+  const pal = await until(async () => (await targets()).find((x) => x.url.startsWith('veyra://palette')), 3000);
+  check(!!pal, 'page: Command center opens the palette');
+  await call('palette.open', {});
+  await sleep(400);
+});
+
+// 5. Link.
+{
+  const p = await center(page, '#lnk');
+  await ringRun(p, 'copyLink', 'link: Copy link', async () => {
+    check((await lastReport('clipboard-text=')) === `clipboard-text=${base}/target`, 'link: the link address is copied');
+  });
+  check((await state()).context === 'link', 'context: link');
+  await ringRun(p, 'openLinkBackground', 'link: Open in background tab', async () => {
+    const st = await state();
+    const opened = st.tabs.find((t) => t.url.startsWith(`${base}/target`));
+    check(!!opened && !opened.active && st.tabs.find((t) => t.active).id === fixtureTab, 'link: opens in a background tab', st.tabs.map((t) => t.url).join(' '));
+    await closeOtherTabs(fixtureTab);
+  });
+  const s = await hold(p);
+  if (s) {
+    check(s.wedges[0] === 'openLinkTab', 'link ring: up = open in a new tab', s.wedges.join(','));
+    await mouse('up', { x: s.cx, y: s.cy });
+    await sleep(400);
+  }
+}
+
+// 6. Image.
+{
+  const p = await center(page, '#img');
+  await ringRun(p, 'copyImageAddress', 'image: Copy image address', async () => {
+    check((await lastReport('clipboard-text=')) === `clipboard-text=${base}/img.png`, 'image: the image address is copied');
+  });
+  check((await state()).context === 'image', 'context: image');
+  await ringRun(p, 'copyImage', 'image: Copy image', async () => {
+    const r = await until(async () => (await lastReport('clipboard-image=')) || null, 4000);
+    check(!!r && Number(r.split('=')[1]) > 50, 'image: the image is copied as PNG', r);
+  });
+  await ringRun(p, 'openImage', 'image: Open image', async () => {
+    const st = await state();
+    check(st.tabs.some((t) => t.url.startsWith(`${base}/img.png`)), 'image: opens in a new tab');
+    await closeOtherTabs(fixtureTab);
+  });
+}
+
+// 7. Video.
+{
+  check(!!(await until(async () => page.js('!!window.__vidReady'), 6000)), 'video: the recorded clip plays');
+  const p = await center(page, '#vid');
+  await ringRun(p, 'speed', 'video: Speed', async () => {
+    const r = await until(async () => (await state()).reports.find((x) => x.startsWith('speed=')) || null, 3000);
+    check(r === 'speed=1.25', 'video: the playback speed steps to 1.25x', r || 'no report');
+    check((await page.js("document.getElementById('vid').playbackRate")) === 1.25, 'video: the page sees the new rate');
+  });
+  check((await state()).context === 'video', 'context: video');
+}
+
+// 8. Selected text.
+{
+  await page.js("(() => { const r = document.createRange(); r.selectNodeContents(document.getElementById('txt')); const s = getSelection(); s.removeAllRanges(); s.addRange(r); })()");
+  const p = await center(page, '#txt');
+  await ringRun(p, 'copyText', 'text: Copy', async () => {
+    check((await lastReport('clipboard-text=')).startsWith('clipboard-text=Some selectable words'), 'text: the selection is copied');
+  });
+  check((await state()).context === 'selection', 'context: selection');
+  await ringRun(p, 'searchText', 'text: Search', async () => {
+    const st = await state();
+    const t = st.tabs.find((x) => x.active);
+    check(st.tabs.length === 2 && t.id !== fixtureTab && /selectable/.test(decodeURIComponent(t.url)), 'text: a search for the selection opens', t.url.slice(0, 120));
+    await closeOtherTabs(fixtureTab);
+  });
+  await page.js('getSelection().removeAllRanges()');
+}
+
+// 9. Never during a left-button drag (text selection), never after a move (a page's right drag).
+{
+  const s0 = await state();
+  const a = await toScreen(60, 345);
+  const b = await toScreen(300, 352);
+  await mouse('ldown', a);
+  await mouse('move', b);
+  await mouse('down', b);
+  await sleep(700);
+  check(!(await state()).open && (await state()).opens === s0.opens, 'a right press during a text-selection drag never opens the wheel');
+  await mouse('up', b);
+  await mouse('lup', b);
+  await sleep(300);
+  await page.js('getSelection().removeAllRanges()');
+
+  const s1 = await state();
+  await call('wheel.testMouse', { type: 'drag', x: blank.x, y: blank.y, toX: blank.x + 40, toY: blank.y + 6 });
+  await sleep(700);
+  check((await state()).opens === s1.opens, 'a right drag (moved before the hold time) never opens the wheel');
+  await mouse('up', { x: blank.x + 40, y: blank.y + 6 });
+  const s2 = await until(async () => {
+    const s = await state();
+    return s.menus > s1.menus ? s : null;
+  }, 2000);
+  check(!!s2, 'after a right drag the normal menu comes on the release');
+}
+
+// 10. A page that cancels its context menu keeps its own behaviour.
+{
+  await go(`${base}/cancel`);
+  await sleep(500);
+  const s0 = await state();
+  const p = await toScreen(300, 300);
+  await mouse('down', p);
+  await sleep(900);
+  const s1 = await state();
+  check(!s1.open && s1.opens === s0.opens && s1.menus === s0.menus, 'a page that cancels contextmenu: no wheel, no menu');
+  await mouse('up', p);
+  await sleep(300);
+  await go(`${base}/`);
+  await sleep(400);
+}
+
+// 11. Back appears once there is history; Veyra pages get their own ring.
+{
+  const s = await hold(blank);
+  check(!!s && !s.off.includes('back') && s.wedges.indexOf('back') * 360 / s.wedges.length === 270,
+    'Back can run once the tab has history, in the same place (270°)', s && `${s.wedges.join(',')} off ${s.off.join(',')}`);
+  if (s) {
+    await mouse('up', { x: s.cx, y: s.cy });
+    await sleep(400);
+  }
+}
+
+// 12. Screenshots, light and dark (the theme is set through the settings page, in a background tab), with the
+// labels on and in the compact size.
+const settings = await settingsPage();
+check(!!settings, 'settings page open');
+const settingsTab = (await activeTab()).id;
+const shotPoints = [['page', blank], ['link', await center(page, '#lnk')], ['image', await center(page, '#img')]];
+for (const theme of ['light', 'dark']) {
+  if (!settings) break;
+  await wheelCall(settings, 'settings.set', { key: 'appearance.theme', value: theme });
+  await call('tabs.activate', { id: fixtureTab });
+  await sleep(600);
+  for (const [what, p] of shotPoints) {
+    const s = await hold(p);
+    if (!s) continue;
+    await mouse('move', wedgePoint(s, 1));
+    await sleep(400);
+    await shot(`wheel-${what}-${theme}`, s, page);
+    await mouse('move', { x: s.cx, y: s.cy });
+    await mouse('up', { x: s.cx, y: s.cy });
+    await sleep(450);
+  }
+  await call('tabs.activate', { id: settingsTab });
+  await sleep(200);
+}
+if (settings) {
+  await wheelCall(settings, 'wheel.set', { size: 'compact', labels: false });
+  await call('tabs.activate', { id: fixtureTab });
+  await sleep(400);
+  const s = await hold(blank);
+  if (s) {
+    check(s.surface < firstOpen.surface, 'the compact size gives a smaller ring', `${s.surface} vs ${firstOpen.surface}`);
+    await mouse('move', wedgePoint(s, 2));
+    await sleep(400);
+    await shot('wheel-page-dark-compact-nolabels', s, page);
+    await mouse('move', { x: s.cx, y: s.cy });
+    await mouse('up', { x: s.cx, y: s.cy });
+    await sleep(450);
+  }
+  await call('tabs.activate', { id: settingsTab });
+  await wheelCall(settings, 'wheel.set', { size: 'comfortable', labels: true });
+  await wheelCall(settings, 'settings.set', { key: 'appearance.theme', value: 'system' });
+}
+
+// 13. Settings through the settings page: validation, then values the verify phase checks after a restart.
+{
+  if (settings) {
+    const bad = await wheelCall(settings, 'wheel.set', { holdMs: 333 });
+    check(bad && bad.error === 400, 'wheel.set refuses a hold time that is not offered');
+    const bad2 = await wheelCall(settings, 'wheel.setActions', { context: 'page', actions: [{ id: 'copyLink', on: true }, { id: 'newTab', on: true }] });
+    check(bad2 && bad2.error === 400, 'wheel.setActions refuses an action of another context');
+    const w = await wheelCall(settings, 'wheel.get');
+    const list = w.contexts.page.actions;
+    const reload = list.find((a) => a.id === 'reload');
+    const next = [{ ...reload, on: true }, ...list.filter((a) => a.id !== 'reload' && a.on).slice(0, 7), ...list.filter((a) => a.id !== 'reload' && !a.on)];
+    const r1 = await wheelCall(settings, 'wheel.setActions', { context: 'page', actions: next.map((a) => ({ id: a.id, on: a.on })) });
+    check(r1 && r1.contexts && r1.contexts.page.actions[0].id === 'reload', 'wheel.setActions stores the new order');
+    const nine = list.map((a) => ({ id: a.id, on: true }));
+    const r2 = await wheelCall(settings, 'wheel.setActions', { context: 'page', actions: nine });
+    check(r2 && r2.error === 400, 'more than 8 actions are refused');
+    const r3 = await wheelCall(settings, 'wheel.set', { holdMs: 500, activation: 'click' });
+    check(r3 && r3.holdMs === 500 && r3.activation === 'click', 'wheel.set stores hold time and click mode');
+    // Turned off: a hold gives the normal menu.
+    await wheelCall(settings, 'wheel.set', { enabled: false });
+    await call('tabs.activate', { id: fixtureTab });
+    await sleep(400);
+    const s0 = await state();
+    if (mac) await press(blank);
+    else await mouse('down', blank);
+    await sleep(900);
+    await mouse('up', blank);
+    const s1 = await until(async () => {
+      const s = await state();
+      return s.menus > s0.menus ? s : null;
+    }, 2000);
+    check(!!s1 && s1.opens === s0.opens, 'switched off: a hold shows the normal menu');
+    await wheelCall(settings, 'wheel.set', { enabled: true });
+    settings.close();
+  }
+}
+
+info(`hold trace (last 40): ${(await state()).trace.join(' ')}`);
+info(`presses that never reached the page (retried): ${lostPresses}`);
+page?.close();
+server.close();
+console.log(failed ? `FAILED ${failed}` : 'ALL PASSED');
+process.exit(failed ? 1 : 0);

@@ -3,9 +3,12 @@
 //   node mindmap_cdp.mjs <port> <win|mac> <main|restart> [download dir]
 // Input is DevTools Input events into the page and bridge commands (never OS input). Covers:
 //  - a new map: the central topic is the document's name, the tab title and tab icon;
-//  - Tab adds a child, Enter a sibling, typing names them; main branches balance left and right;
+//  - Tab adds a child, Shift+Enter a sibling, typing names them; main branches balance left and right;
 //  - Space folds and unfolds a branch; dragging a topic onto another re-parents it (a real pointer gesture);
 //    undo / redo (keys); arrows move the selection; Delete removes a branch; N opens its note;
+//  - editing a topic: Enter, F2, double-click, a click on the selected topic, typing over it; long text wraps inside the
+//    topic and the width handle rewraps it; every tree shape (right, down, up, timeline, free, map) with no overlapping
+//    topics and no connector through a topic;
 //  - wheel zoom and F (fit); export as PNG and SVG through the normal download path (files in [download dir]);
 //  - every change is saved (workspace.get) and survives a reload; two tabs of one map follow each other;
 //  - across a restart (phase "restart"): the map's tab comes back with its topics.
@@ -30,7 +33,7 @@ await until(() => sb.js(`!!document.querySelector('.tabs .new-tab')`), 20000);
 /** The topics on screen: text, depth, side, position. */
 const nodes = (p) =>
   p.js(`[...document.querySelectorAll('.stage .node[data-id]')].map((e) => { const r = e.getBoundingClientRect();
-    return { id: e.dataset.id, text: e.querySelector('.txt')?.textContent ?? e.querySelector('textarea')?.value ?? '', level: Number(e.getAttribute('aria-level')),
+    return { id: e.dataset.id, text: (e.querySelector('.txt')?.textContent ?? e.querySelector('textarea')?.value ?? '').replace(/\\s+/g, ' '), level: Number(e.getAttribute('aria-level')),
       selected: e.getAttribute('aria-selected') === 'true', x: r.left + r.width / 2, y: r.top + r.height / 2, folded: !!e.querySelector('.fold.folded') }; })`);
 const byText = async (p, t) => (await nodes(p)).find((n) => n.text === t);
 /** The saved tree as { text: [kid texts] } plus the raw document. */
@@ -81,8 +84,8 @@ if (phase === 'main') {
   // ---------------------------------------------------------------- add topics with the keys
   await p.key('Tab');
   check(await typeTopic(p, 'Branch A'), 'Tab adds a child and opens it for typing');
-  await p.key('Enter');
-  check(await typeTopic(p, 'Branch B'), 'Enter adds a sibling');
+  await p.key('Enter', 'shift');
+  check(await typeTopic(p, 'Branch B'), 'Shift+Enter adds a sibling');
   check(await clickNode(p, 'Branch A'), 'a click selects a topic');
   await p.key('Tab');
   check(await typeTopic(p, 'Leaf'), 'Tab on Branch A adds Leaf');
@@ -140,6 +143,120 @@ if (phase === 'main') {
     check(await until(async () => (await saved(p, id))?.nodes[a.id]?.note === 'Remember this', 3000), 'the note is saved');
     check(await until(() => p.js(`!!document.querySelector('.node[data-id="${a.id}"] .note-dot')`), 2000), 'the topic shows it has a note');
   }
+
+  // ---------------------------------------------------------------- editing a topic's text
+  const editing = () => p.js(`document.activeElement?.matches('textarea.edit') ? document.activeElement.value : null`);
+  const editsTo = (v) => until(async () => (await editing()) === v, 2000);
+  const finish = async () => {
+    await p.key('Enter');
+    await until(() => p.js(`!document.querySelector('textarea.edit')`), 2000);
+  };
+  await clickNode(p, 'Branch B');
+  await p.key('Tab');
+  await typeTopic(p, 'Edit me');
+  await p.key('Enter');
+  check(await editsTo('Edit me'), 'Enter on a selected topic opens its text for editing (not a new topic)', String(await editing()));
+  await p.type(' now');
+  await finish();
+  check(await until(async () => !!(await saved(p, id))?.tree['Edit me now'], 3000), 'the caret starts at the end: the typed words are added and saved');
+  await p.key('F2');
+  check(await editsTo('Edit me now'), 'F2 edits it');
+  await p.key('Escape');
+  await clickNode(p, 'Mind map');
+  let n = await byText(p, 'Edit me now');
+  await p.click(n.x, n.y, 1);
+  await p.click(n.x, n.y, 2);
+  check(await editsTo('Edit me now'), 'a double-click edits it');
+  await p.key('Escape');
+  await until(() => p.js(`!document.querySelector('textarea.edit')`), 2000);
+  await p.click(n.x, n.y);
+  check(await editsTo('Edit me now'), 'a click on the selected topic edits it');
+  await p.key('Escape');
+  await until(() => p.js(`!document.querySelector('textarea.edit')`), 2000);
+  await p.key('R');
+  await p.type('enamed with a much longer sentence that has to wrap onto more lines inside its topic');
+  await finish();
+  const long = 'Renamed with a much longer sentence that has to wrap onto more lines inside its topic';
+  check(await until(async () => !!(await saved(p, id))?.tree[long], 3000), 'typing on a selected topic replaces its text');
+  await sleep(500);
+  const overflow = () => p.js(`[...document.querySelectorAll('.stage .node .txt')].filter((t) => t.scrollWidth > t.clientWidth + 1 || t.scrollHeight > t.clientHeight + 1).length`);
+  const lines = (t) => p.js(`(() => { const e = [...document.querySelectorAll('.stage .node .txt')].find((x) => x.textContent.replace(/\\s+/g, ' ') === ${JSON.stringify(t)}); return e ? Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)) : 0; })()`);
+  const l0 = await lines(long);
+  check(l0 >= 2 && (await overflow()) === 0, `a long topic wraps inside its box (${l0} lines, nothing sticks out)`);
+
+  // ---------------------------------------------------------------- the width handle
+  n = await byText(p, long);
+  await clickNode(p, long);
+  await until(() => p.rect('.node.sel .grip'), 2000);
+  const grip = await p.rect('.node.sel .grip');
+  if (check(!!grip, 'a selected topic shows its width handle')) {
+    const sign = grip.x > n.x ? -1 : 1;
+    await p.drag({ x: grip.x, y: grip.y }, { x: grip.x + sign * 80, y: grip.y }, 12, 16);
+    await until(async () => (await saved(p, id))?.nodes[n.id]?.w, 3000);
+    const w = (await saved(p, id))?.nodes[n.id]?.w;
+    await sleep(500);
+    const l1 = await lines(long);
+    check(!!w && l1 > l0 && (await overflow()) === 0, `dragging it narrows the topic (width ${w}) and the text rewraps (${l0} -> ${l1} lines)`);
+  }
+
+  // ---------------------------------------------------------------- tree shapes: no overlaps, no connector through a topic
+  const parents = async () => {
+    const s = await saved(p, id);
+    const par = {};
+    for (const [pid, v] of Object.entries(s.nodes)) for (const k of v.kids) par[k] = pid;
+    return par;
+  };
+  /** Topic boxes that overlap, and connectors that run through a topic other than their own two. */
+  const clashes = async () => {
+    const par = await parents();
+    return p.js(`(() => {
+      const par = ${JSON.stringify(par)};
+      const R = new Map([...document.querySelectorAll('.stage .node[data-id]')].map((e) => [e.dataset.id, e.getBoundingClientRect()]));
+      const ids = [...R.keys()];
+      let overlaps = 0;
+      for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) {
+        const a = R.get(ids[i]), b = R.get(ids[j]);
+        if (a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) overlaps++;
+      }
+      const svg = document.querySelector('.stage svg.links');
+      const M = svg.getScreenCTM();
+      let crossings = 0;
+      let parsed = 0;
+      for (const path of svg.querySelectorAll('path[data-for]')) {
+        const d = /path\\(["']([^"']*)["']\\)/.exec(path.getAttribute('style') ?? '')?.[1] ?? '';
+        const v = d.match(/-?[\\d.]+(e-?\\d+)?/g)?.map(Number) ?? [];
+        const own = [path.dataset.for, par[path.dataset.for]];
+        if (v.length >= 8) parsed++;
+        let hit = false;
+        for (let s = 2; s + 6 <= v.length && !hit; s += 6) {
+          const [x0, y0] = [v[s - 2], v[s - 1]];
+          for (let t = 0; t <= 1 && !hit; t += 0.05) {
+            const u = 1 - t;
+            const x = u * u * u * x0 + 3 * u * u * t * v[s] + 3 * u * t * t * v[s + 2] + t * t * t * v[s + 4];
+            const y = u * u * u * y0 + 3 * u * u * t * v[s + 1] + 3 * u * t * t * v[s + 3] + t * t * t * v[s + 5];
+            const px = M.a * x + M.c * y + M.e, py = M.b * x + M.d * y + M.f;
+            for (const [k, r] of R) if (!own.includes(k) && px > r.left + 3 && px < r.right - 3 && py > r.top + 3 && py < r.bottom - 3) hit = true;
+          }
+        }
+        if (hit) crossings++;
+      }
+      return { overlaps, crossings, parsed, nodes: ids.length, links: svg.querySelectorAll('path[data-for]').length };
+    })()`);
+  };
+  const shapeBtn = await p.rect('[data-shape]');
+  for (const kind of ['right', 'down', 'up', 'timeline', 'free', 'map']) {
+    await p.click(shapeBtn.x, shapeBtn.y);
+    await until(() => p.rect(`[data-kind="${kind}"]`), 2000);
+    const opt = await p.rect(`[data-kind="${kind}"]`);
+    if (!check(!!opt, `the shape menu offers "${kind}"`)) continue;
+    await p.click(opt.x, opt.y);
+    await p.key('Escape');
+    await sleep(1000); // The shape change animates.
+    const c = await clashes();
+    info(`shape ${kind}: ${JSON.stringify(c)}`);
+    check(c.overlaps === 0 && c.crossings === 0 && c.links === c.nodes - 1 && c.parsed === c.links, `shape "${kind}": no topics overlap, no connector crosses a topic`, JSON.stringify(c));
+  }
+  check((await overflow()) === 0, 'after every shape no text sticks out of a topic');
 
   // ---------------------------------------------------------------- zoom and fit
   const pct = () => p.js(`parseInt(document.querySelector('.pct').textContent)`);

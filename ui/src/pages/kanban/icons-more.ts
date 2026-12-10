@@ -8,4 +8,5 @@ export const PX = {
   tag: 'M4 4h7l9 9-7 7-9-9zM8 8h.01',
   fold: 'M8 10l4 4 4-4',
   drop: 'M12 4c3 4 6 7 6 10a6 6 0 0 1-12 0c0-3 3-6 6-10z',
+  copy: 'M9 9h10v10H9zM5 15V5h10',
 } as const;

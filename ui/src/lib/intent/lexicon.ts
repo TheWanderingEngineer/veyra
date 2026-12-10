@@ -203,6 +203,13 @@ export const INTENTS: { q: string[]; t: string[] }[] = [
   { q: ['mind map', 'mindmap', 'brainstorm', 'خريطه ذهنيه'], t: ['cmd:workspace.newMindmap'] },
   { q: ['dashboard', 'widgets', 'لوحه معلومات'], t: ['cmd:workspace.newDashboard'] },
   { q: ['pomodoro', 'pomodoro timer', 'focus timer', 'work timer', 'study timer', 'مؤقت التركيز', 'بومودورو'], t: ['cmd:workspace.newPomodoro'] },
+  // UI-060: the Quick Wheel.
+  {
+    q: ['radial menu', 'pie menu', 'gesture menu', 'mouse gestures', 'hold right click', 'long press right click', 'right click wheel', 'action wheel', 'القائمه الدائريه', 'عجله الاوامر'],
+    t: ['setting:wheel-enabled', 'setting:wheel-actions'],
+  },
+  { q: ['wheel delay', 'wheel hold time', 'right click delay'], t: ['setting:wheel-hold'] },
+  { q: ['customize wheel', 'wheel actions', 'reorder wheel'], t: ['setting:wheel-actions'] },
 ];
 
 /** Labels of the settings rows (section ids or row ids). A row without one gets a label made from its section. */
@@ -281,6 +288,12 @@ export const LABELS: Record<string, string> = {
   'system-gpu': 'Hardware acceleration',
   version: 'Version',
   credits: 'Live background credits',
+  'wheel-enabled': 'Quick Wheel',
+  'wheel-hold': 'Quick Wheel hold time',
+  'wheel-activation': 'Quick Wheel: choosing an action',
+  'wheel-look': 'Quick Wheel look',
+  'wheel-actions': 'Quick Wheel actions',
+  'wheel-sync': 'Sync Quick Wheel settings',
 };
 
 /**

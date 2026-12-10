@@ -24,12 +24,46 @@ export function parseMap(raw: unknown, title?: string): MindMap {
       note: typeof v.note === 'string' ? v.note.slice(0, LIMITS.note) : '',
       side: v.side === 'l' || v.side === 'r' ? v.side : '',
     };
+    if (num(v.w) && (v.w as number) > 0) n.w = Math.round(Math.min(640, Math.max(56, v.w as number)));
+    if (num(v.fs) && v.fs !== 1) n.fs = Math.min(2, Math.max(0.6, v.fs as number));
+    if (num(v.x) && num(v.y)) {
+      n.x = Math.max(-1e6, Math.min(1e6, v.x as number));
+      n.y = Math.max(-1e6, Math.min(1e6, v.y as number));
+    }
     nodes[id] = n;
     if (Array.isArray(v.kids)) for (const k of v.kids) if (typeof k === 'string' && ID.test(k) && walk(k, depth + 1)) n.kids.push(k);
     return true;
   };
   walk(rootId, 0);
-  return { v: VERSION, root: rootId, nodes };
+  const out: MindMap = { v: VERSION, root: rootId, nodes };
+  if (typeof raw.layout === 'string' && ['right', 'down', 'up', 'timeline', 'free'].includes(raw.layout)) out.layout = raw.layout as MindMap['layout'];
+  if (raw.edge === 'elbow' || raw.edge === 'straight') out.edge = raw.edge;
+  if (raw.style === 'pill' || raw.style === 'line') out.style = raw.style;
+  return out;
+}
+
+const num = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v);
+
+/** Moves topics in the free layout: `places` maps id -> new center. */
+export function place(m: MindMap, places: ReadonlyMap<string, { x: number; y: number }>): MindMap {
+  const changed: MNode[] = [];
+  for (const [id, p] of places) {
+    const n = m.nodes[id];
+    if (n && (n.x !== p.x || n.y !== p.y)) changed.push({ ...n, x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 });
+  }
+  return changed.length ? put(m, ...changed) : m;
+}
+
+/** The ids of a topic and everything under it (visible or folded). */
+export function branch(m: MindMap, id: string): Set<string> {
+  const out = new Set<string>();
+  const walk = (k: string) => {
+    if (out.has(k) || !m.nodes[k]) return;
+    out.add(k);
+    m.nodes[k]!.kids.forEach(walk);
+  };
+  walk(id);
+  return out;
 }
 
 export function isInside(m: MindMap, id: string, ancestor: string): boolean {

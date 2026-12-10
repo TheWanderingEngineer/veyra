@@ -381,8 +381,9 @@ TEST(SessionTabs, StoreMigratesFromSchemaVersion4) {
       << error;
   ASSERT_TRUE(db->Migrate(all, &error)) << error;
   // 6: mirror ids (SYNC-018), 7: ghost tabs (TAB-017), 8: muted + window flags, 9: newtab -> restore once,
-  // 11: keep awake (MEM-009).
-  EXPECT_EQ(db->SchemaVersion(), all.back().version);
+  // 10: runs.wrote (SES-012), 11: keep awake (MEM-009).
+  EXPECT_EQ(db->SchemaVersion(), 11);
+  EXPECT_EQ(all.back().version, 11);
   SessionStore store(*db);
   const int64_t run = store.BeginRun(200, nullptr);
   auto loaded = store.LoadLatestSnapshot(run);

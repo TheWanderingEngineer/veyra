@@ -173,8 +173,11 @@ const std::vector<db::Migration>& SessionStore::Migrations() {
       // Settings page saved along with any startup edit, so it rarely was a real choice) move to "restore" once.
       // "pages" stays; a later choice of "newtab" in Settings is kept (this runs only once per profile).
       {9, "UPDATE settings SET value = 'restore' WHERE key = 'startup_mode' AND value = 'newtab';"},
-      // MEM-009 (0.3.2): "Never sleep this tab" (1). Snapshot only. Version 11, not 10: another change of the
-      // same release takes 10 (versions may have gaps; Database::Migrate runs the newer ones in order).
+      // SES-012 (0.3.2): tabs are only ever removed by the user. 1 = the run wrote its session at least once
+      // (Save, also an empty one: the user closed every tab); a run that crashed or was killed before its first
+      // write never replaces the session before it as the one to restore. Existing rows count as written.
+      {10, "ALTER TABLE runs ADD COLUMN wrote INTEGER NOT NULL DEFAULT 1;"},
+      // MEM-009 (0.3.2): "Never sleep this tab" (1). Snapshot only.
       {11, "ALTER TABLE snapshot_tabs ADD COLUMN keep_awake INTEGER NOT NULL DEFAULT 0;"},
   };
   return kMigrations;
@@ -207,7 +210,7 @@ int64_t SessionStore::BeginRun(int64_t now_ms, PreviousRun* previous) {
     }
   }
   auto insert =
-      db_.Prepare("INSERT INTO runs(started_at, clean_exit) VALUES (?, 0);");
+      db_.Prepare("INSERT INTO runs(started_at, clean_exit, wrote) VALUES (?, 0, 0);");
   if (!insert || !insert->Bind(1, now_ms).Run()) return 0;
   return db_.LastInsertRowId();
 }
@@ -368,6 +371,8 @@ bool SessionStore::Save(int64_t run_id, const SessionData& session,
   if (!tx.active()) return false;
   auto drop = db_.Prepare("DELETE FROM snapshots WHERE run_id = ?;");
   if (!drop || !drop->Bind(1, run_id).Run()) return false;
+  auto wrote = db_.Prepare("UPDATE runs SET wrote = 1 WHERE id = ? AND wrote = 0;");
+  if (!wrote || !wrote->Bind(1, run_id).Run()) return false;
   if (HasMeaningfulTab(session) && !InsertSnapshot(run_id, session, now_ms)) {
     return false;
   }
@@ -451,6 +456,13 @@ std::optional<StoredSession> SessionStore::LoadLatestSnapshot(
   }
   if (out.data.windows.empty()) return std::nullopt;
   return out;
+}
+
+bool SessionStore::IsRestoreSource(int64_t snapshot_run_id, int64_t current_run_id) {
+  // A later run that wrote anything (its own snapshot, or an empty session because the user closed every tab)
+  // replaced it. Runs that crashed or were killed before their first write did not (SES-012).
+  auto stmt = db_.Prepare("SELECT COUNT(*) FROM runs WHERE id > ? AND id <> ? AND wrote <> 0;");
+  return stmt && stmt->Bind(1, snapshot_run_id).Bind(2, current_run_id).Step() && stmt->ColumnInt(0) == 0;
 }
 
 int SessionStore::SnapshotCount() {

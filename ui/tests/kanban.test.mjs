@@ -7,7 +7,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { load } from './vault-load.mjs';
 
-const B = { ...(await load('../src/pages/kanban/board.ts')), ...(await load('../src/pages/kanban/ops.ts')), ...(await load('../src/pages/kanban/schema.ts')) };
+const B = {
+  ...(await load('../src/pages/kanban/board.ts')),
+  ...(await load('../src/pages/kanban/ops.ts')),
+  ...(await load('../src/pages/kanban/schema.ts')),
+  ...(await load('../src/pages/kanban/checks.ts')),
+};
 const U = await load('../src/lib/undo.ts');
 const T = await load('../src/lib/tones.ts');
 
@@ -27,7 +32,7 @@ test('a new board has To do / Doing / Done and validates to itself', () => {
     b.columns.map((c) => c.title),
     ['To do', 'Doing', 'Done'],
   );
-  assert.equal(b.v, 1);
+  assert.equal(b.v, 2);
   assert.deepEqual(B.parseBoard(JSON.parse(JSON.stringify(b))), b);
   assert.equal(B.isEmptyData({}), true);
   assert.equal(B.parseBoard({}).columns.length, 3);

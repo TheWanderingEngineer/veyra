@@ -90,6 +90,7 @@ set(VEYRA_CORE_SRCS
   core/veyra_window_memory.cc
   core/veyra_window_mirror.cc
   core/veyra_window_page.cc
+  core/veyra_window_wheel.cc
   core/veyra_window_notices.cc
   core/veyra_window_tabs.cc
   core/veyra_window_tabsplus.cc

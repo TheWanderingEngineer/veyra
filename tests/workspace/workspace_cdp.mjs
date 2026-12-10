@@ -7,6 +7,8 @@
 //    new document in a new tab (a page that is not in this build: the host shows the error page, no crash),
 //    Customize (hide, move with Alt+Arrow, kept in the pref, Reset);
 //  - documents: workspace.list / get / save (rev, 409 conflict), delete and restore, duplicate, workspace.changed;
+//  - WRK-007 the menu's Recent and Recently deleted: closing a document's tab keeps the document; Recent reopens it
+//    (a new tab, then its open tab rather than a second one); Recently deleted restores one and opens it;
 //  - the tabs behave like tabs: rename, pin, history entry with the page's title, sleep and wake (and no sleep
 //    while the page is busy or has an alarm), move to a new window (the page keeps running), close + reopen closed;
 //  - across a restart (phase "restart"): the session brings the documents' tabs back (pinned, names) and their
@@ -153,8 +155,8 @@ if (phase === 'main') {
   // ---------------------------------------------------------------- the menu
   check(await openMenuOnEmpty(), 'right-click on the tab list\'s empty space opens the "new" menu');
   const labels = await menuLabels();
-  const want = ['New browser tab', 'Workspace', 'Kanban Board', 'Canvas', 'Mind Map', 'Dashboard', 'Pomodoro', 'Utilities', 'Vault', 'Stash', 'Customize menu'];
-  check(want.every((w, i) => labels[i]?.startsWith(w)), 'the menu: New browser tab, Workspace (5 kinds), Utilities (Vault, Stash), Customize menu', labels.join(' | '));
+  const want = ['New browser tab', 'Workspace', 'Kanban Board', 'Canvas', 'Mind Map', 'Dashboard', 'Pomodoro', 'Utilities', 'Vault', 'Stash', 'Recent', 'Recently deleted', 'Customize menu'];
+  check(want.every((w, i) => labels[i]?.startsWith(w)), 'the menu: New browser tab, Workspace (5 kinds), Utilities (Vault, Stash), Recent, Recently deleted, Customize menu', labels.join(' | '));
   check(await js(`document.querySelector('.ws-menu kbd')?.textContent === ${JSON.stringify(mac ? '⌘T' : 'Ctrl+T')}`), `"New browser tab" shows ${mac ? '⌘T' : 'Ctrl+T'}`);
   check(await js(`document.activeElement?.dataset.run === 'tab'`), 'the first item has the focus');
   await key('ArrowDown', 'ArrowDown', 40);
@@ -287,7 +289,7 @@ if (phase === 'main') {
   await until(async () => !(await menuOpen()), 2000);
   await openMenuOnEmpty();
   const order = await js(`[...document.querySelectorAll('.ws-menu [data-run]')].map((e) => e.dataset.run).join()`);
-  check(order === 'tab,kanban,mindmap,dashboard,pomodoro,vault,stash,customize', 'reopened: the new order, Canvas hidden', order);
+  check(order === 'tab,kanban,mindmap,dashboard,pomodoro,vault,stash,recent,deleted,customize', 'reopened: the new order, Canvas hidden', order);
   await chooseMenu('customize');
   await until(() => js(`document.querySelector('.ws-menu')?.dataset.view === 'customize'`), 2000);
   const reset = await js(`[...document.querySelectorAll('.ws-menu [role="menuitem"]')].find((e) => e.textContent.includes('Reset'))?.getBoundingClientRect().toJSON()`);
@@ -297,6 +299,69 @@ if (phase === 'main') {
   await key('Escape', 'Escape', 27);
   await key('Escape', 'Escape', 27);
   await until(async () => !(await menuOpen()), 2000);
+
+  // ---------------------------------------------------------------- WRK-007: Recent and Recently deleted
+  {
+    const tabsNow = async () => (await call('window.stateTest'))?.state?.tabs ?? [];
+    const activeNow = async () => {
+      const st = (await call('window.stateTest'))?.state;
+      return st?.tabs?.find((t) => t.id === st.activeId);
+    };
+    const opened = await call('workspace.open', { kind: 'kanban' });
+    const kid = opened?.id;
+    const kurl = `veyra://kanban/?id=${kid}`;
+    check(await until(async () => (await tabsNow()).some((t) => t.url === kurl), 6000), 'WRK-007: a new board opens in a tab');
+    await call('workspace.save', { id: kid, rev: 1, title: 'Recent board' });
+    const ktab = (await tabsNow()).find((t) => t.url === kurl);
+    await call('tabs.close', { id: ktab.id });
+    check(await until(async () => !(await tabsNow()).some((t) => t.url === kurl), 4000), 'WRK-007: its tab closes');
+    await sleep(300);
+    check((await call('workspace.list', {}))?.docs?.some((d) => d.id === kid) && (await call('workspace.get', { id: kid }))?.title === 'Recent board',
+      'closing a document\'s tab keeps the document');
+    // Recent: the board is listed first (last changed) and opens in a new tab.
+    await openMenuOnEmpty();
+    await chooseMenu('recent');
+    check(await until(() => js(`document.querySelector('.ws-menu')?.dataset.view === 'recent' && !!document.querySelector('.ws-menu [data-doc]')`), 4000), 'Recent lists the documents');
+    const firstDoc = await js(`document.querySelector('.ws-menu [data-doc]')?.dataset.doc`);
+    check(firstDoc === kid, 'the last changed document is first', firstDoc);
+    const recentText = await js(`document.querySelector('.ws-menu [data-doc]')?.textContent.replace(/\\s+/g, ' ').trim()`);
+    check(/^Recent board Kanban Board · (Just now|\d+ min ago)$/.test(recentText), 'a row: title, kind and when', recentText);
+    check(await js(`document.activeElement?.closest('.ws-menu') !== null`), 'the list has the keyboard focus');
+    const count = (await tabsNow()).length;
+    let box = await rect(`.ws-menu [data-doc="${kid}"]`);
+    await clickAt(box.x, box.y);
+    check(await until(async () => (await activeNow())?.url === kurl, 6000), 'choosing it opens it in a tab, in front');
+    check((await tabsNow()).length === count + 1, 'one new tab');
+    await sleep(500);
+    // Again from another tab: its open tab comes to the front, no second tab.
+    await call('tabs.activate', { id: (await tabsNow())[0].id });
+    await sleep(300);
+    await openMenuOnEmpty();
+    await chooseMenu('recent');
+    await until(() => js(`!!document.querySelector('.ws-menu [data-doc="${kid}"]')`), 4000);
+    box = await rect(`.ws-menu [data-doc="${kid}"]`);
+    await clickAt(box.x, box.y);
+    check(await until(async () => (await activeNow())?.url === kurl, 6000) && (await tabsNow()).filter((t) => t.url === kurl).length === 1,
+      'chosen again: its open tab comes to the front (no second tab)');
+    // Recently deleted: the deleted copy is listed with Restore; choosing it restores it and opens it.
+    check((await call('workspace.delete', { id: dup.id }))?.ok === true, 'the copy is deleted again');
+    const gone = await call('workspace.list', { deleted: true });
+    check(gone?.docs?.[0]?.id === dup.id && gone.docs[0].deletedMs > 0, 'workspace.list {deleted: true}: newest deleted first, with deletedMs', JSON.stringify(gone).slice(0, 160));
+    check(String(await kb.page.call('workspace.openDoc', { id: kid })).startsWith('403'), 'a page may not use workspace.openDoc (403)');
+    await openMenuOnEmpty();
+    await chooseMenu('deleted');
+    check(await until(() => js(`document.querySelector('.ws-menu')?.dataset.view === 'deleted' && !!document.querySelector('.ws-menu [data-doc="${dup.id}"] .restore')`), 4000), 'Recently deleted lists it with Restore');
+    check(await js(`/30 days/.test(document.querySelector('.ws-menu .note')?.textContent ?? '')`), 'it says how long deleted documents are kept');
+    box = await rect(`.ws-menu [data-doc="${dup.id}"]`);
+    await clickAt(box.x, box.y);
+    const durl = `veyra://kanban/?id=${dup.id}`;
+    check(await until(async () => (await activeNow())?.url === durl, 6000), 'choosing it restores it and opens it in front');
+    check((await call('workspace.get', { id: dup.id }))?.title === 'Launch plan copy', 'the restored document is back');
+    check(!(await call('workspace.list', { deleted: true }))?.docs?.some((d) => d.id === dup.id), 'and leaves Recently deleted');
+    // Back to the tabs this test had.
+    for (const t of await tabsNow()) if (t.url === kurl || t.url === durl) await call('tabs.close', { id: t.id });
+    await sleep(800);
+  }
 
   // ---------------------------------------------------------------- tabs like tabs
   for (const kind of KINDS) {

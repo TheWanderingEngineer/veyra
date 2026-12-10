@@ -1,6 +1,6 @@
 import { mount } from 'svelte';
 import '../../styles/page.css';
-import '../../styles/kit.css';
+// styles/kit.css (buttons, dialogs) comes with the lazy overlays and the deleted-board page: the CSS budget.
 import '../../styles/tones.css';
 import { initPageTheme } from '../../lib/theme';
 import Kanban from './Kanban.svelte';

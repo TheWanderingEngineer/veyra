@@ -1,28 +1,36 @@
-// Mind map keyboard and node dragging (a lazy chunk, loaded when the page is idle: the page budget).
+// Mind map keyboard, node dragging and resizing (a lazy chunk, loaded when the page is idle: the page budget).
 //
-// Keys on the selected node: arrows move the selection along the tree, Tab adds a child, Enter a sibling, F2 (or
-// typing) edits, Delete removes the branch, Space folds (in MindMap.svelte), Alt+Up / Alt+Down reorder, Shift+Tab
-// selects the parent, N opens the note, F fits the map, + / - zoom, Escape clears the selection.
-// Dragging a node: drop it on another node to make it a child (middle), or above / below it to make it a sibling
-// before / after; drop a main branch on the other side of the center to move it there.
+// Keys on the selected node: Enter or F2 (or just typing) edits its text, Tab adds a child, Shift+Enter a topic
+// beside it, arrows move the selection along the tree, Delete removes the branch, Space folds (in MindMap.svelte),
+// Alt+Up / Alt+Down reorder (Alt+arrows move it in the free shape), Shift+Tab selects the parent, N opens the note,
+// F fits the map, + / - zoom, Escape selects the central topic.
+// Dragging a node moves its whole branch with the pointer: drop it on another node to make it a child (middle), or
+// before / after it to make it a sibling; a main branch dropped on the other side of the center moves there. In the
+// free shape the branch stays where it is dropped (pushed clear of the others), and dropping it on a node re-parents
+// it. The handle on the selected node's side sets its width (its text rewraps).
 import { gesture } from '../kanban/gesture';
 import * as M from './map';
 import * as T from './tree';
-import type { Layout, Placed } from './layout';
+import { clearance, layout, MAX_W, MIN_W, type Box, type Layout, type Placed } from './layout';
 
+type Mode = 'in' | 'before' | 'after';
 export interface Host {
   readonly map: M.MindMap;
+  /** The layout without any drag offset. */
   readonly lay: Layout;
   readonly sel: string[];
-  drop: { id: string; target: string; mode: 'in' | 'before' | 'after' } | null;
+  drop: { id: string; target: string; mode: Mode } | null;
+  drag: { ids: Set<string>; dx: number; dy: number } | null;
+  sizing: { id: string; w: number; x?: number } | null;
   readonly stage: HTMLElement | undefined;
   readonly view: { x: number; y: number; k: number };
   readonly size: { w: number; h: number };
+  measure(n: M.MNode, depth: number): Box;
   commit(next: M.MindMap): void;
   select(id: string, add?: boolean): void;
   say(text: string): void;
   panBy(dx: number, dy: number): void;
-  edit(id: string, isNew?: boolean, text?: string): void;
+  edit(id: string, isNew?: boolean, text?: string, caret?: 'all' | 'end'): void;
   addChild(id: string): void;
   addSibling(id: string): void;
   toggle(id: string): void;
@@ -55,7 +63,7 @@ export function key(h: Host, e: KeyboardEvent): boolean {
       return true;
   }
   if (!id) {
-    if (e.key.startsWith('Arrow')) {
+    if (e.key.startsWith('Arrow') || e.key === 'Enter' || e.key === 'F2') {
       h.select(h.map.root);
       return true;
     }
@@ -69,10 +77,11 @@ export function key(h: Host, e: KeyboardEvent): boolean {
       } else h.addChild(id);
       return true;
     case 'Enter':
-      h.addSibling(id);
+      if (e.shiftKey) h.addSibling(id);
+      else h.edit(id, false, undefined, 'end');
       return true;
     case 'F2':
-      h.edit(id);
+      h.edit(id, false, undefined, 'end');
       return true;
     case 'Delete':
     case 'Backspace':
@@ -80,12 +89,20 @@ export function key(h: Host, e: KeyboardEvent): boolean {
       return true;
     case 'n':
     case 'N':
+      if (e.shiftKey) break;
       h.note(id);
       return true;
     case 'ArrowUp':
     case 'ArrowDown':
     case 'ArrowLeft':
     case 'ArrowRight': {
+      if (e.altKey && h.map.layout === 'free') {
+        // Alt+arrows in the free shape: move the branch (10 units; Shift: 1).
+        const s = e.shiftKey ? 1 : 10;
+        const d = { ArrowUp: [0, -s], ArrowDown: [0, s], ArrowLeft: [-s, 0], ArrowRight: [s, 0] }[e.key]!;
+        h.commit(moveBranch(h, id, d[0]!, d[1]!));
+        return true;
+      }
       if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
         h.commit(T.nudge(h.map, id, e.key === 'ArrowUp' ? -1 : 1));
         return true;
@@ -93,7 +110,7 @@ export function key(h: Host, e: KeyboardEvent): boolean {
       const next = neighbor(h.lay, id, e.key);
       // Into a folded branch: unfold it first.
       const n = h.map.nodes[id]!;
-      if (!next && n.fold && n.kids.length && e.key === (h.lay.nodes.get(id)!.dir < 0 ? 'ArrowLeft' : 'ArrowRight')) h.toggle(id);
+      if (!next && n.fold && n.kids.length) h.toggle(id);
       if (next) {
         h.select(next, e.shiftKey);
         reveal(h, next);
@@ -178,97 +195,162 @@ export function pan(h: Host, e: PointerEvent): void {
   );
 }
 
-/** Drags node `id` (pointerdown `e`): a ghost follows, the node under the pointer shows where it will go. */
+/** The visible topics of a branch (its node and everything shown under it). */
+const shown = (h: Host, id: string) => new Set([...T.branch(h.map, id)].filter((k) => h.lay.nodes.has(k)));
+
+/** The map with a branch moved by (dx, dy) in the free shape (every topic of it, shown or folded, that has a place). */
+function moveBranch(h: Host, id: string, dx: number, dy: number, m = h.map): M.MindMap {
+  const places = new Map<string, { x: number; y: number }>();
+  for (const k of T.branch(m, id)) {
+    const p = h.lay.nodes.get(k);
+    const n = m.nodes[k]!;
+    if (p) places.set(k, { x: p.x + dx, y: p.y + dy });
+    else if (typeof n.x === 'number' && typeof n.y === 'number') places.set(k, { x: n.x + dx, y: n.y + dy });
+  }
+  return T.place(m, places);
+}
+
+/** Drags node `id` (pointerdown `e`): its branch follows the pointer, the node under it shows where it will go. */
 export function dragNode(h: Host, e: PointerEvent, id: string): void {
-  const el = h.stage?.querySelector<HTMLElement>(`.node[data-id="${id}"]`);
-  if (!el) return;
-  let g: HTMLElement | null = null;
-  const r = el.getBoundingClientRect();
-  const ox = e.clientX - r.left;
-  const oy = e.clientY - r.top;
-  let target: { target: string; mode: 'in' | 'before' | 'after'; side: M.MNode['side'] } | null = null;
+  if (id === h.map.root && h.map.layout !== 'free') return;
+  const start = toWorld(h, e.clientX, e.clientY);
+  const free = h.map.layout === 'free';
+  let target: { target: string; mode: Mode; side: M.MNode['side'] } | null = null;
   let side: M.MNode['side'] = '';
+  let ids = new Set<string>();
+  let dx = 0;
+  let dy = 0;
   gesture(e, {
     start() {
-      g = el.cloneNode(true) as HTMLElement;
-      g.removeAttribute('data-id');
-      g.classList.add('mm-ghost');
-      g.classList.remove('sel');
-      Object.assign(g.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width / h.view.k}px`, height: `${r.height / h.view.k}px`, translate: "0 0" });
-      g.style.setProperty('--k', String(h.view.k));
-      document.body.append(g);
-      requestAnimationFrame(() => g?.classList.add('lifted'));
+      ids = shown(h, id);
+      h.drag = { ids, dx: 0, dy: 0 };
       h.drop = { id, target: '', mode: 'in' };
     },
     move(x, y) {
-      if (!g) return;
-      g.style.translate = `${x - ox - r.left}px ${y - oy - r.top}px`;
       const w = toWorld(h, x, y);
-      target = hit(h, id, w.x, w.y);
+      dx = w.x - start.x;
+      dy = w.y - start.y;
+      h.drag = { ids, dx, dy };
+      target = id === h.map.root ? null : hit(h, ids, w.x, w.y, free);
       const root = h.lay.nodes.get(h.map.root)!;
       side = w.x < root.x ? 'l' : 'r';
       h.drop = target ? { id, target: target.target, mode: target.mode } : { id, target: '', mode: 'in' };
     },
     end(cancelled) {
-      g?.remove();
       h.drop = null;
-      if (cancelled) return;
       const m = h.map;
-      const up = M.parents(m);
       let next = m;
-      if (target) {
+      if (!cancelled && free) {
+        if (target?.mode === 'in') next = T.move(m, id, target.target);
+        next = moveBranch(h, id, dx, dy, next);
+        // Pushed clear of the other topics.
+        const l = layout(next, h.measure);
+        const c = clearance(l, new Set([...ids].filter((k) => l.nodes.has(k))));
+        if (c.dx || c.dy) next = T.place(next, new Map([...ids].flatMap((k) => (l.nodes.has(k) ? [[k, { x: l.nodes.get(k)!.x + c.dx, y: l.nodes.get(k)!.y + c.dy }] as const] : []))));
+      } else if (!cancelled && target) {
+        const up = M.parents(m);
         if (target.mode === 'in') next = T.move(m, id, target.target, Infinity, target.side);
         else {
           const parent = up.get(target.target)!;
           const at = m.nodes[parent]!.kids.indexOf(target.target) + (target.mode === 'after' ? 1 : 0);
           next = T.move(m, id, parent, at, parent === m.root ? m.nodes[target.target]!.side || target.side : '');
         }
-      } else if (up.get(id) === m.root && (h.lay.nodes.get(id)!.dir < 0 ? 'l' : 'r') !== side) {
+      } else if (!cancelled && M.parents(m).get(id) === m.root && (m.layout ?? 'map') === 'map' && (h.lay.nodes.get(id)!.dir < 0 ? 'l' : 'r') !== side) {
         // A main branch dropped on the other side of the center.
         next = M.setNode(m, id, { side });
       }
+      // The branch springs from where it was dropped to its place (the drag offset ends with the new map).
       if (next !== m) {
         h.commit(next);
-        h.say('Moved');
+        h.say(target?.mode === 'in' ? 'Moved into ' + (m.nodes[target.target]!.text || 'topic') : 'Moved');
       }
+      h.drag = null;
       h.select(id);
     },
   });
 }
 
-/** The node under a world point (not the dragged branch) and where on it: the top / bottom quarter or the middle. */
-function hit(h: Host, id: string, x: number, y: number): { target: string; mode: 'in' | 'before' | 'after'; side: M.MNode['side'] } | null {
-  const pad = 6;
+/**
+ * The node under a world point (not in the dragged branch) and where on it: the leading / trailing quarter (top /
+ * bottom when siblings stack vertically, left / right in the down and up shapes) or the middle. Near a node (in the
+ * gap beside it), before / after it. In the free shape only "into" a node counts.
+ */
+function hit(h: Host, skip: ReadonlySet<string>, x: number, y: number, free: boolean): { target: string; mode: Mode; side: M.MNode['side'] } | null {
+  const root = h.lay.nodes.get(h.map.root)!;
+  let best: { p: Placed; d: number } | null = null;
   for (const p of h.lay.nodes.values()) {
-    if (x < p.x - p.w / 2 - pad || x > p.x + p.w / 2 + pad || y < p.y - p.h / 2 - pad || y > p.y + p.h / 2 + pad) continue;
-    if (p.id === id || T.isInside(h.map, p.id, id)) return null;
-    const f = (y - (p.y - p.h / 2)) / p.h;
-    const mode = p.depth === 0 ? 'in' : f < 0.28 ? 'before' : f > 0.72 ? 'after' : 'in';
-    const root = h.lay.nodes.get(h.map.root)!;
-    return { target: p.id, mode, side: p.depth === 0 ? (x < root.x ? 'l' : 'r') : p.dir < 0 ? 'l' : 'r' };
+    if (skip.has(p.id)) continue;
+    const ox = Math.abs(x - p.x) - p.w / 2;
+    const oy = Math.abs(y - p.y) - p.h / 2;
+    const d = Math.max(ox, oy);
+    const reach = free || p.depth === 0 ? 6 : 14;
+    if (d <= reach && (!best || d < best.d)) best = { p, d };
   }
-  return null;
+  if (!best) return null;
+  const p = best.p;
+  const across = p.axis === 'v' && p.depth > 0;
+  const f = across ? (x - (p.x - p.w / 2)) / p.w : (y - (p.y - p.h / 2)) / p.h;
+  const mode: Mode = free || p.depth === 0 ? 'in' : f < 0.28 ? 'before' : f > 0.72 ? 'after' : 'in';
+  return { target: p.id, mode, side: p.depth === 0 ? (x < root.x ? 'l' : 'r') : p.dir < 0 ? 'l' : 'r' };
 }
 
-/** Arrow keys: the visible node in that direction (left/right follow the tree on each side, up/down the column). */
+/** Drags the resize handle of node `id`: its width follows the pointer (its text rewraps), saved on release. */
+export function resizeNode(h: Host, e: PointerEvent, id: string): void {
+  const p = h.lay.nodes.get(id);
+  if (!p) return;
+  const free = h.map.layout === 'free';
+  // Which way the handle grows the node, and how fast: centered nodes grow on both sides (twice the pointer).
+  const sign = p.dir < 0 && p.axis === 'h' ? -1 : 1;
+  const both = !free && (p.depth === 0 || p.axis === 'v');
+  const startX = toWorld(h, e.clientX, e.clientY).x;
+  const w0 = p.w;
+  let w = w0;
+  gesture(
+    e,
+    {
+      start() {
+        h.stage?.classList.add('sizing');
+      },
+      move(x) {
+        const dx = (toWorld(h, x, 0).x - startX) * sign;
+        w = Math.round(Math.min(MAX_W, Math.max(MIN_W, w0 + dx * (both ? 2 : 1))));
+        // Free shape: the far edge from the handle stays put.
+        h.sizing = free ? { id, w, x: p.x + (sign * (w - w0)) / 2 } : { id, w };
+      },
+      end(cancelled) {
+        h.stage?.classList.remove('sizing');
+        const s = free ? p.x + (sign * (w - w0)) / 2 : undefined;
+        h.sizing = null;
+        if (cancelled || Math.abs(w - w0) < 1) return;
+        h.commit(M.setNode(h.map, id, s === undefined ? { w } : { w, x: Math.round(s * 10) / 10, y: p.y }));
+        h.say(`Width ${w}`);
+      },
+    },
+    1,
+  );
+}
+
+/**
+ * Arrow keys: along the tree where the key follows a connector's axis (towards the parent, or to the child nearest
+ * in line), else the nearest visible node that way (same depth first).
+ */
 export function neighbor(l: Layout, id: string, key: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight'): string | null {
   const p = l.nodes.get(id);
   if (!p) return null;
-  const dx = key === 'ArrowLeft' ? -1 : key === 'ArrowRight' ? 1 : 0;
-  if (dx) {
-    // Towards the root: the parent. Away from it: the child nearest in height.
-    if (p.dir !== 0 && dx === -p.dir) return p.parent;
-    const kids = [...l.nodes.values()].filter((c) => c.parent === id && (p.dir !== 0 || c.dir === dx));
-    kids.sort((a, b) => Math.abs(a.y - p.y) - Math.abs(b.y - p.y));
-    return kids[0]?.id ?? null;
-  }
-  const dy = key === 'ArrowUp' ? -1 : 1;
-  // Up / down: the nearest node above or below on the same side and depth, else any nearest above/below.
+  const [vx, vy] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[key] as [number, number];
+  const along = (q: Placed) => (q.x - p.x) * vx + (q.y - p.y) * vy;
+  const across = (q: Placed) => Math.abs((q.x - p.x) * vy) + Math.abs((q.y - p.y) * vx);
+  /** Does the key run along the connector into `c` (side to side for 'h', up and down for 'v')? */
+  const onAxis = (c: Placed) => (c.axis === 'h' ? vx !== 0 : vy !== 0);
+  const par = p.parent ? l.nodes.get(p.parent) : undefined;
+  if (par && onAxis(p) && along(par) > 0) return par.id;
+  const kids = [...l.nodes.values()].filter((c) => c.parent === id && onAxis(c) && along(c) > 0);
+  if (kids.length) return kids.sort((a, b) => across(a) - across(b))[0]!.id;
   let best: Placed | null = null;
   let score = Infinity;
   for (const c of l.nodes.values()) {
-    if (c.id === id || Math.sign(c.y - p.y) !== dy || c.dir !== p.dir) continue;
-    const s = Math.abs(c.y - p.y) + Math.abs(c.x - p.x) * 2 + (c.depth === p.depth ? 0 : 400);
+    if (c.id === id || along(c) <= 0.5) continue;
+    const s = along(c) + across(c) * 2 + (c.depth === p.depth ? 0 : 400);
     if (s < score) {
       score = s;
       best = c;

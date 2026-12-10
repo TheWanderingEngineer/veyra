@@ -17,6 +17,7 @@
 #include "app/core/find_bar.h"
 #include "app/core/internal_pages.h"
 #include "app/core/palette_window.h"
+#include "app/features/wheel/wheel_overlay.h"
 #include "app/core/perf_markers.h"
 #include "app/core/private_browsing.h"
 #include "app/core/profile_hub.h"
@@ -135,6 +136,8 @@ class PrivateContextHandler : public CefRequestContextHandler {
   void OnRequestContextInitialized(
       CefRefPtr<CefRequestContext> context) override {
     if (context->IsSame(g_private_context)) SyncPrivateColorScheme();
+    // CTX-002 / REL-012: the same page defaults as every profile.
+    VeyraWindow::ApplyPageDefaults(context);
     // INC-007: third-party cookies are always blocked in private windows.
     // Chromium's default (2) already does that for off-the-record profiles;
     // only an explicit "allow all" is overridden, on this context only.
@@ -319,6 +322,7 @@ void VeyraWindow::QuitIfIdle() {
   hub.Shutdown();
   // A feature's hidden browser (veyra_app.h) is still closing: its
   // OnBeforeClose calls back here. CEF must not shut down with it alive.
+  wheel::Overlay::Get().Shutdown();  // Its off-screen browser closes too (UI-060).
   if (WaitForBackgroundBrowsers()) return;
 #if VEYRA_TEST_HOOKS
   test_fixtures::Stop();  // The test-only loopback server, if any (TST-004).
@@ -440,6 +444,7 @@ void VeyraWindow::OnWindowActivationChanged(CefRefPtr<CefWindow> window,
     // Another window got the focus. (--veyra-sidebarnav-test sends its own
     // deactivation; the desktop's come at random during a test run.)
     DismissSidebarPopups("deactivate");
+    wheel::Overlay::Get().CancelForWindow(window_id_);
   }
   UpdateChromeColors();  // Inactive windows dim their caption.
   NoteGhostFocus(active);  // TAB-017: its active tab is in use while focused.
@@ -515,6 +520,7 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
   AllWindows().push_back(this);
   OpenWindows().push_back(window);
   UpdateWindowTitle();
+  EnsureWheelInput();  // UI-060 (Windows: the hold detection).
   // Fold mark for the title bar (16 px) and taskbar / Alt+Tab (32+ px).
   if (auto icon = LoadIcon({{1.0f, "icon-16.png"}, {2.0f, "icon-32.png"}})) {
     window_->SetWindowIcon(icon);
@@ -1393,6 +1399,7 @@ bool VeyraWindow::CanClose(CefRefPtr<CefWindow> window) {
   closing_ = true;
   ExtensionPopup::CloseForOpener(window_id_);
   PaletteWindow::CloseForOpener(window_id_);
+  wheel::Overlay::Get().CancelForWindow(window_id_);
   pending_tab_ids_.clear();
   bool all_closed = creating_tab_id_ == 0;  // Wait for an in-flight creation.
   // Browsers of tabs put to sleep that are still closing (MEM-001).
@@ -2400,6 +2407,13 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
     return args->GetType(key) == VTYPE_STRING ? args->GetString(key).ToString()
                                               : std::string();
   };
+
+#if VEYRA_TEST_HOOKS
+  // --veyra-wheel-test (UI-060): the Quick Wheel's test commands, sidebar only.
+  if (page_host == "ui" && cmd.rfind("wheel.test", 0) == 0 && HandleWheelTestCommand(cmd, args, callback)) {
+    return true;
+  }
+#endif
 
   if (cmd == "events.subscribe") {
     if (!persistent) {

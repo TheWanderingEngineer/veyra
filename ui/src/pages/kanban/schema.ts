@@ -1,6 +1,7 @@
 // The board's schema check (WRK-002; a chunk loaded with the document, beside the bridge call: the page budget):
 // any stored value becomes a valid board, never an exception. Unknown or broken parts are dropped; cards in no list
-// go to the archive; text is cut to the limits.
+// go to the archive; text is cut to the limits. Schema versions: v1 (0.3.0) has no card.open, read as closed; v2 adds
+// it (./board.ts). A newer version than this one is read the same way (unknown fields are dropped).
 import { parseTone } from '../../lib/tones';
 import { DUE, LIMITS, VERSION, newId, type Board, type Card, type Check, type Column, type Label } from './board';
 
@@ -32,6 +33,8 @@ function parseCard(v: unknown, id: string): Card | null {
     due: typeof v.due === 'string' && DUE.test(v.due) ? v.due : '',
     prio,
     checks,
+    // v2: the expanded checklist (v1 boards: closed).
+    open: v.open === true && checks.length > 0,
     created: typeof v.created === 'number' && Number.isFinite(v.created) ? v.created : 0,
     ...(typeof v.col === 'string' && ID.test(v.col) ? { col: v.col } : {}),
   };

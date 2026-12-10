@@ -295,6 +295,8 @@ if(!el){
 if(!el)return 'none';
 if(act==='loop'){el.loop=on;return 'loop='+el.loop;}
 if(act==='controls'){el.controls=on;return 'controls='+el.controls;}
+if(act==='speed'){const s=[1,1.25,1.5,2,0.75];el.playbackRate=s[(s.indexOf(el.playbackRate)+1)%s.length];return 'speed='+el.playbackRate;}
+if(act==='time')return 'time='+Math.floor(el.currentTime||0);
 const d=el.ownerDocument;
 if(!on)return d.pictureInPictureElement?d.exitPictureInPicture().then(()=>'pip=exit',(e)=>'pip-failed:'+e):'pip=exit';
 return el.requestPictureInPicture().then(()=>'pip=enter',(e)=>'pip-failed:'+e);
@@ -307,7 +309,11 @@ std::string MediaScript(const MediaAction& action, double css_x, double css_y, c
                     : action.command == kMediaShowControls   ? "controls"
                     : action.command == kMediaPictureInPicture ? "pip"
                                                                : "";
-  return std::string("(()=>{const act='") + act + "',on=" + (action.on ? "true" : "false") +
+  return MediaScriptFor(act, action.on, css_x, css_y, source_url);
+}
+
+std::string MediaScriptFor(std::string_view act, bool on, double css_x, double css_y, const std::string& source_url) {
+  return std::string("(()=>{const act='") + std::string(act) + "',on=" + (on ? "true" : "false") +
          ",src=" + JsString(source_url) + ";let x=" + JsNumber(css_x) + ",y=" + JsNumber(css_y) + ";" +
          kMediaScriptBody;
 }

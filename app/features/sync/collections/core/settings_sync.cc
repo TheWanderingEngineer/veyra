@@ -9,6 +9,7 @@
 #include "app/features/sync/collections/core/merge.h"
 #include "app/features/sync/collections/core/sync_meta_store.h"
 #include "app/features/sync/collections/core/sync_util.h"
+#include "app/features/wheel/core/wheel_model.h"
 #include "app/services/prefs/prefs.h"
 
 namespace veyra::sync {
@@ -36,6 +37,7 @@ bool IsSyncedSettingKey(std::string_view key) {
   for (std::string_view p : kPrefixes) {
     if (StartsWith(key, p)) return true;
   }
+  if (wheel::IsSyncedWheelKey(key)) return true;  // UI-060 Quick Wheel (unless wheel.sync is off: the adapter)
   return key == "bookmarks.showBar" || key == "downloads.askWhere" || key == "window.sidebarExpandOnHover" ||
          key == "tabs.linkClick" ||  // TAB-015
          key == "newtab.background";  // NTP-003: the new tab background (newtab/core/background_sync.h)
@@ -82,7 +84,8 @@ class SettingsAdapter final : public CollectionAdapter {
     if (prefs_ && observer_id_ == 0) {
       auto alive = alive_;
       observer_id_ = prefs_->AddObserver([this, alive](const std::string& key) {
-        if (!*alive || applying_ || !IsSyncedSettingKey(key)) return;
+        // UI-060: turning "Sync Quick Wheel settings" back on uploads this device's wheel settings.
+        if (!*alive || applying_ || (!IsSyncedSettingKey(key) && key != wheel::kPrefSync)) return;
         ScheduleFlush();
       });
     }
@@ -105,6 +108,18 @@ class SettingsAdapter final : public CollectionAdapter {
       for (const pb::PlainRecord& in : *decoded) {
         if (!in.setting || in.deleted || !IsSyncedSettingKey(in.setting->key)) continue;
         const std::string key = in.setting->key;
+        if (!Allowed(key)) {
+          // UI-060: a Quick Wheel key while this device's wheel sync is off. Kept, not applied (pending): when the
+          // switch is turned on again, Flush applies it, so the account's newer values win over this device's
+          // older ones; keys nobody else changed meanwhile upload this device's value.
+          Shadow& held = shadow_[key];
+          held.record = held.record.setting ? MergeWholeRecord(held.record, in) : in;
+          held.record.schema = std::max<uint32_t>(held.record.schema, kRecordSchema);
+          held.pending = true;
+          Save(key, held);
+          upload.erase(key);
+          continue;
+        }
         pb::PlainRecord remote = in;
         remote.schema = std::max<uint32_t>(remote.schema, kRecordSchema);
         auto it = shadow_.find(key);
@@ -145,6 +160,16 @@ class SettingsAdapter final : public CollectionAdapter {
   }
 
  private:
+  // IsSyncedSettingKey, minus the Quick Wheel's keys while this device's wheel.sync switch is off (UI-060).
+  bool Allowed(const std::string& key) const {
+    if (!IsSyncedSettingKey(key)) return false;
+    if (prefs_ && wheel::IsSyncedWheelKey(key)) {
+      const prefs::Value* on = prefs_->Find(wheel::kPrefSync);
+      if (on && std::holds_alternative<bool>(*on) && !std::get<bool>(*on)) return false;
+    }
+    return true;
+  }
+
   void WhenLoaded(std::function<void()> task) {
     if (loaded_) {
       task();
@@ -211,7 +236,7 @@ class SettingsAdapter final : public CollectionAdapter {
     if (!prefs_) return out;
     const SyncStamp st = MakeStamp(clock_, env_);
     for (const auto& [key, value] : prefs_->All()) {
-      if (!IsSyncedSettingKey(key)) continue;
+      if (!Allowed(key)) continue;
       const std::string json = ValueToJson(value);
       auto it = shadow_.find(key);
       if (it != shadow_.end() && it->second.pending) {

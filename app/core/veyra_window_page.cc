@@ -207,6 +207,21 @@ void VeyraWindow::ApplyPageDefaults(CefRefPtr<CefRequestContext> context) {
       !context->SetPreference("spellcheck.use_spelling_service", no, error)) {
     LOG(ERROR) << "Cannot set spellcheck.use_spelling_service: " << error.ToString();
   }
+#if defined(OS_MAC)
+  // REL-012: the FedCM API (navigator.credentials.get({identity}), e.g.
+  // Google's one-tap "Sign in with Google" on reddit.com) is blocked on
+  // macOS. Tabs there are Alloy style, which have no FedCM account chooser:
+  // once the identity provider answered with accounts, Chromium dereferenced
+  // the missing chooser and the browser process crashed (0.3.1, EXC_BAD_ACCESS
+  // at 0x8 in a posted task). Blocked, the page gets a refusal before anything
+  // is fetched, and sites fall back to their normal sign-in page or popup.
+  // Checked by tests/stability/fedcm_cdp.mjs.
+  if (context->GetContentSetting("", "", CEF_CONTENT_SETTING_TYPE_FEDERATED_IDENTITY_API) !=
+      CEF_CONTENT_SETTING_VALUE_BLOCK) {
+    context->SetContentSetting("", "", CEF_CONTENT_SETTING_TYPE_FEDERATED_IDENTITY_API,
+                               CEF_CONTENT_SETTING_VALUE_BLOCK);
+  }
+#endif
 }
 
 // ---------------------------------------------------------------------------
@@ -370,9 +385,21 @@ bool VeyraWindow::RunContextMenu(CefRefPtr<CefBrowser> browser,
                                  CefRefPtr<CefContextMenuParams> params,
                                  CefRefPtr<CefMenuModel> model,
                                  CefRefPtr<CefRunContextMenuCallback> callback) {
+  if (VeyraWindow* owner = MovedTabOwner(browser)) {
+    return owner->RunContextMenu(browser, frame, params, model, callback);
+  }
+  // UI-060: a held right button opens the Quick Wheel instead.
+  if (MaybeOpenWheel(browser, frame, params)) {
+    callback->Cancel();
+    return true;
+  }
   // Chromium shows its native menu (themed by the OS, keyboard navigable:
   // CTX-004). Only the test picks an item programmatically instead.
 #if VEYRA_TEST_HOOKS
+  if (!IsUiBrowser(browser) && WheelTestRecordsMenus()) {
+    callback->Cancel();
+    return true;
+  }
   BasicsTestHooks& test = BasicsTest();
   if (!test.active || test.menu_command == 0 || IsUiBrowser(browser)) return false;
   if (test.menu_command > 0 && test.menu_delay_ms > 0) {

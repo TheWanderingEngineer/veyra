@@ -71,6 +71,8 @@ class SessionFeature : public Feature {
     int64_t run_id = 0;
     session::PreviousRun previous;
     std::optional<session::StoredSession> last;
+    // SES-012: |last| is still the session to restore (no later run wrote).
+    bool last_is_source = false;
     std::vector<session::ClosedItem> closed;
     session::StartupSettings startup;
   };
@@ -86,6 +88,12 @@ class SessionFeature : public Feature {
   // Opens the windows of |session| (skipping sidebar URLs). Returns the
   // number of windows opened.
   int OpenSession(const session::SessionData& session);
+  // SES-007/SES-012 after a crash loop: every window of |session| comes back
+  // with all of its tabs asleep and a new tab page in front (so the page that
+  // kept crashing does not load by itself), then a quiet notice names that
+  // page with "Load it anyway". Returns the number of windows opened.
+  int OpenSessionAsleep(const session::SessionData& session);
+  void ShowCrashLoopNotice(const std::vector<session::SavedTab>& suspects);
   void Reopen(const session::ClosedItem& item);
   // Reopen() in a posted task.
   void ReopenLater(session::ClosedItem item);
@@ -114,13 +122,17 @@ class SessionFeature : public Feature {
 
   int64_t run_id_ = 0;
   bool previous_crashed_ = false;
-  // SES-007: too many startup crashes in a row; no automatic restore.
+  // SES-007: too many startup crashes in a row: the session comes back
+  // asleep (OpenSessionAsleep), startup pages are not opened.
   bool crash_loop_ = false;
+  int startup_crashes_ = 0;
   // The previous run's session ("Restore previous session").
   std::optional<session::StoredSession> last_session_;
-  // last_session_ is the session of the run right before this one (not an
-  // older one): only then does "restore" mode reopen it automatically.
-  bool last_is_previous_run_ = false;
+  // SES-012: last_session_ is still the session to restore: no run after it
+  // wrote its own session (runs that crashed or were killed before their
+  // first write do not count). Only then does "restore" mode reopen it
+  // automatically, and are its pinned tabs reopened in the other modes.
+  bool last_is_source_ = false;
   bool last_session_used_ = false;
   session::StartupSettings startup_;
   // The previous run's pinned tabs were reopened at startup (PIN-002).

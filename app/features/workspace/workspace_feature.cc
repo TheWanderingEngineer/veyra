@@ -283,10 +283,14 @@ class WorkspaceFeature : public Feature {
         kind = workspace::ParseKind(StringArg(args, "kind", 16));
         if (!kind) return ReplyError(callback, 400, "bad kind");
       }
-      return Run(callback, [kind](WorkspaceStore& store, Reply& reply) {
+      // WRK-007: {deleted: true} lists "recently deleted" instead (newest deleted first, with deletedMs).
+      const bool deleted = BoolArg(args, "deleted");
+      return Run(callback, [kind, deleted, now](WorkspaceStore& store, Reply& reply) {
         std::string json = "{\"docs\":[";
         bool first = true;
-        for (const DocMeta& m : store.List(kind)) {
+        std::vector<DocMeta> docs = deleted ? store.ListDeleted(now) : store.List(kind);
+        if (deleted && kind) std::erase_if(docs, [&](const DocMeta& m) { return m.kind != *kind; });
+        for (const DocMeta& m : docs) {
           if (!first) json += ',';
           first = false;
           json += workspace::MetaJson(m);
@@ -307,6 +311,18 @@ class WorkspaceFeature : public Feature {
         reply.Json("{\"ok\":true}");
         if (std::optional<DocMeta> m = store.GetMeta(id)) reply.Changed(*m, by);
       });
+    }
+    if (cmd == "workspace.openDoc") {
+      // WRK-007, the sidebar menu's Recent and Recently deleted lists: brings an existing document to the front,
+      // its tab if one is open, else a new tab next to the window's active tab ({restore: true} first takes it out
+      // of "recently deleted").
+      if (!workspace::IsDocId(id)) return ReplyError(callback, 400, "bad id");
+      if (!host_) return ReplyError(callback, 500, "not available");
+      int tab_id = 0;
+      for (const TabInfo& t : host_->AllTabs()) {
+        if (t.window_id == request.window_id && t.active) tab_id = t.tab_id;
+      }
+      return OpenDoc(id, BoolArg(args, "restore"), tab_id, by, callback);
     }
     if (cmd == "workspace.duplicate") {
       const std::string new_id = workspace::NewDocId();
@@ -404,6 +420,38 @@ class WorkspaceFeature : public Feature {
                                tab_id);
         }
         if (callback) callback->Success("{\"id\":\"" + id + "\"}");
+      });
+    });
+  }
+
+  // workspace.openDoc: |id| (restored first if |restore|) in its open tab or a new one next to |tab_id|.
+  void OpenDoc(const std::string& id, bool restore, int tab_id, const std::string& by, BridgeCallback callback) {
+    db::DbWorker* worker = worker_.get();
+    std::weak_ptr<bool> alive = alive_;
+    WorkspaceFeature* self = this;
+    const int64_t now = NowMs();
+    worker->Post([worker, id, restore, now, alive, self, tab_id, by, callback](db::Database& db) {
+      std::optional<DocMeta> m;
+      bool restored = false;
+      if (worker->healthy()) {
+        WorkspaceStore store(db);
+        const std::optional<DocMeta> before = store.GetMeta(id, /*include_deleted=*/true);
+        if (restore && before && before->deleted_ms != 0) restored = store.Restore(id, now);
+        m = store.GetMeta(id);  // Live only.
+      }
+      PostToUi([m, restored, alive, self, tab_id, by, callback] {
+        if (!m) return ReplyError(callback, 404, "unknown id");
+        const std::shared_ptr<bool> live = alive.lock();
+        if (!live || !*live || !self->host_) return ReplyError(callback, 500, "not available");
+        if (restored) self->NotifyChanged(*m, by);
+        const std::string url = workspace::DocUrl(m->kind, m->id);
+        for (const TabInfo& t : self->host_->AllTabs()) {
+          if (t.is_private || t.url != url) continue;
+          self->host_->ActivateTab(t.tab_id);
+          return callback->Success("{\"tab\":\"existing\"}");
+        }
+        self->host_->OpenUrl(url, OpenDisposition::kForegroundTab, tab_id);
+        callback->Success("{\"tab\":\"new\"}");
       });
     });
   }

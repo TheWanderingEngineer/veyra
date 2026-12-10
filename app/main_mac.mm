@@ -270,7 +270,16 @@ void ScheduleTestKeys(const std::string& list) {
 - (void)createApplication:(id)object {
   // No "Enter Full Screen" or window-tab items added by AppKit: Veyra has
   // its own full screen item and its own tabs.
-  [[NSUserDefaults standardUserDefaults] registerDefaults:@{@"NSFullScreenMenuItemEverywhere" : @NO}];
+  // REL-012: no AppKit window restoration either. Veyra restores its own
+  // session (SES-001/012); after Veyra had crashed, AppKit's restoration
+  // asked "reopen windows?" in a modal alert at the next launch, which held
+  // the app (no quit, no window) until someone answered it. Registration
+  // defaults live in memory only: nothing is written to the user's defaults.
+  [[NSUserDefaults standardUserDefaults] registerDefaults:@{
+    @"NSFullScreenMenuItemEverywhere" : @NO,
+    @"ApplePersistenceIgnoreState" : @YES,
+    @"NSQuitAlwaysKeepsWindows" : @NO,
+  }];
   NSWindow.allowsAutomaticWindowTabbing = NO;
   BuildMainMenu(self);
   [[NSApplication sharedApplication] setDelegate:self];

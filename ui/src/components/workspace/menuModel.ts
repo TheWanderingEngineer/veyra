@@ -97,3 +97,54 @@ export const toggleEntry = (entries: readonly MenuEntry[], id: MenuItemId): Menu
 export function newTabKeys(mac: boolean): { text: string; aria: string } {
   return mac ? { text: '⌘T', aria: 'Meta+T' } : { text: 'Ctrl+T', aria: 'Control+T' };
 }
+
+// ---- Recent and Recently deleted (WRK-007): documents of every kind, from workspace.list ({deleted: true}).
+export type DocKind = Extract<MenuItemId, 'kanban' | 'canvas' | 'mindmap' | 'dashboard' | 'pomodoro'>;
+const DOC_KINDS: readonly string[] = ['kanban', 'canvas', 'mindmap', 'dashboard', 'pomodoro'];
+const DOC_DEFAULT_TITLE: Record<DocKind, string> = {
+  kanban: 'Kanban board',
+  canvas: 'Canvas',
+  mindmap: 'Mind map',
+  dashboard: 'Dashboard',
+  pomodoro: 'Pomodoro',
+};
+
+export interface DocRow {
+  id: string;
+  kind: DocKind;
+  title: string;
+  /** Last change, or when it was deleted (Recently deleted). */
+  at: number;
+}
+
+/** A workspace.list reply as rows (bad entries dropped), at most |max|. */
+export function parseDocList(reply: unknown, deleted: boolean, max = 12): DocRow[] {
+  const docs = (reply as { docs?: unknown } | null)?.docs;
+  if (!Array.isArray(docs)) return [];
+  const out: DocRow[] = [];
+  for (const d of docs as Record<string, unknown>[]) {
+    if (!d || typeof d !== 'object' || typeof d.id !== 'string' || !/^[0-9a-f]{16}$/.test(d.id)) continue;
+    if (typeof d.kind !== 'string' || !DOC_KINDS.includes(d.kind)) continue;
+    const kind = d.kind as DocKind;
+    const title = typeof d.title === 'string' && d.title.trim() ? d.title.trim().slice(0, 120) : DOC_DEFAULT_TITLE[kind];
+    const at = Number(deleted ? d.deletedMs : d.modifiedMs);
+    out.push({ id: d.id, kind, title, at: Number.isFinite(at) ? at : 0 });
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+/** "Just now", "5 min ago", "3 h ago", "Yesterday", "4 days ago", then the date ("Mar 4", "Mar 4, 2025"). */
+export function timeAgo(ms: number, now: number, locale?: string): string {
+  if (!ms) return '';
+  const s = Math.max(0, Math.round((now - ms) / 1000));
+  if (s < 60) return 'Just now';
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  const days = Math.floor(s / 86400);
+  if (days === 1) return 'Yesterday';
+  if (days < 7) return `${days} days ago`;
+  const date = new Date(ms);
+  const sameYear = date.getFullYear() === new Date(now).getFullYear();
+  return date.toLocaleDateString(locale, sameYear ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' });
+}

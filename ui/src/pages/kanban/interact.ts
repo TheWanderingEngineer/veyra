@@ -28,6 +28,10 @@ export interface Host {
   details(id: string): void;
   edit(id: string): void;
   archive(id: string): void;
+  prio(id: string, prio: number): void;
+  menu(id: string): void;
+  toggle(id: string): void;
+  compose(colId: string): void;
 }
 
 // ------------------------------------------------------------------ pointer
@@ -49,8 +53,8 @@ let settling = false;
 export function pointerDown(h: Host, e: PointerEvent): void {
   if (e.button !== 0 || settling || h.drag) return;
   const t = e.target as HTMLElement;
-  if (t.closest('button, input, textarea, a, .composer')) return;
-  const card = t.closest<HTMLElement>('.card[data-id]');
+  if (t.closest('button, input, textarea, a, .composer, .cl')) return;
+  const card = t.closest<HTMLElement>('.kc[data-id]');
   if (card && card.dataset.id !== h.editing) return dragCard(h, e, card);
   const head = t.closest<HTMLElement>('.col-head');
   if (head && !h.renaming) dragColumn(h, e, head.closest<HTMLElement>('.col')!);
@@ -65,7 +69,8 @@ function makeGhost(el: HTMLElement, r: DOMRect, extra = ''): HTMLElement {
   g.setAttribute('aria-hidden', 'true');
   Object.assign(g.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
   document.body.append(g);
-  document.documentElement.classList.add('grabbing');
+  // The ghost takes the pointer (cursor, no hover on the cards it passes): a class on the board or the page would
+  // restyle every card twice per drag (13 ms each at 320 cards).
   requestAnimationFrame(() => g.classList.add('lifted'));
   return g;
 }
@@ -88,7 +93,6 @@ async function settle(h: Host, g: HTMLElement, r: DOMRect, land: () => void): Pr
   h.drag = null;
   await tick();
   g.remove();
-  document.documentElement.classList.remove('grabbing');
   settling = false;
 }
 
@@ -118,10 +122,12 @@ function dragCard(h: Host, e: PointerEvent, el: HTMLElement): void {
       const t = busy ? null : cardTarget(root, x, y);
       if (t && (t.col !== h.drag.col || t.slot !== h.drag.slot)) {
         busy = true;
-        const before = capture(root, '.card', 'id');
+        // Only the cards of the columns it leaves and enters move: measure those, not the whole board.
+        const sel = [...new Set([h.drag.col, t.col])].map((c) => `.col[data-col="${c}"] .kc`).join(',');
+        const before = capture(root, sel, 'id');
         h.drag = { ...h.drag, ...t };
         void tick().then(() => {
-          play(root, '.card', 'id', before, 200);
+          play(root, sel, 'id', before, 200);
           busy = false;
         });
       }
@@ -159,7 +165,7 @@ function cardTarget(root: HTMLElement, x: number, y: number): { col: string; slo
   if (!list) return null;
   edgeScroll(list, x, y, 'y', 40);
   const top = list.getBoundingClientRect().top - list.scrollTop;
-  const mids = [...list.querySelectorAll<HTMLElement>(':scope > .card')].map((c) => top + c.offsetTop + c.offsetHeight / 2);
+  const mids = [...list.querySelectorAll<HTMLElement>(':scope > .kc')].map((c) => top + c.offsetTop + c.offsetHeight / 2);
   return { col: cols[i]!.dataset.col!, slot: O.dropIndex(mids, y) };
 }
 
@@ -200,11 +206,11 @@ function dragColumn(h: Host, e: PointerEvent, el: HTMLElement): void {
 
 /** Runs a change and glides every card and column that moved because of it. */
 export async function glide(root: HTMLElement, change: () => void): Promise<void> {
-  const cards = capture(root, '.card', 'id');
+  const cards = capture(root, '.kc', 'id');
   const cols = capture(root, '.col', 'col');
   change();
   await tick();
-  play(root, '.card', 'id', cards);
+  play(root, '.kc', 'id', cards);
   play(root, '.col', 'col', cols);
 }
 
@@ -218,10 +224,17 @@ export function cardKey(h: Host, e: KeyboardEvent, id: string): boolean {
   if (a) {
     if (e.shiftKey || e.altKey) void moveBy(h, id, a[0], a[1]);
     else focusNear(h, id, a[0], a[1]);
-  } else if (e.key === 'Enter' || e.key === ' ') h.details(id);
+  } else if (e.ctrlKey || e.metaKey || e.altKey) return false;
+  else if (e.key === 'Enter' || e.key === ' ') h.details(id);
   else if (e.key === 'F2') h.edit(id);
   else if (e.key === 'Delete' || e.key === 'Backspace') h.archive(id);
-  else return false;
+  else if (/^[0-4]$/.test(e.key)) h.prio(id, Number(e.key));
+  else if (e.key === 'm' || e.key === 'M' || e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) h.menu(id);
+  else if (e.key === 'c' || e.key === 'C') h.toggle(id);
+  else if (e.key === 'n' || e.key === 'N') {
+    const col = h.board.columns.find((c) => c.cards.includes(id));
+    if (col) h.compose(col.id);
+  } else return false;
   return true;
 }
 
