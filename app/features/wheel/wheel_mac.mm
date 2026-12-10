@@ -99,7 +99,9 @@ class SurfaceMac : public Surface {
     CFDataRef data = CFDataCreate(nullptr, static_cast<const UInt8*>(bgra), static_cast<CFIndex>(width) * height * 4);
     CGDataProviderRef provider = CGDataProviderCreateWithCFData(data);
     CGImageRef image = CGImageCreate(width, height, 8, 32, static_cast<size_t>(width) * 4, space,
-                                     kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little, provider,
+                                     static_cast<CGBitmapInfo>(static_cast<uint32_t>(kCGImageAlphaPremultipliedFirst) |
+                                                               static_cast<uint32_t>(kCGBitmapByteOrder32Little)),
+                                     provider,
                                      nullptr, false, kCGRenderingIntentDefault);
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
