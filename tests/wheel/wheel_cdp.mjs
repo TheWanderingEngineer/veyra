@@ -225,7 +225,15 @@ async function shot(name, s, pg) {
       const g = c.getContext('2d');
       // The ring's own opacity in the middle of the left wedge (the page must not show through).
       g.drawImage(b, 0, 0);
-      const alpha = g.getImageData(Math.round(c.width / 2 - ${s.radius * 0.66 * (s.scale || 1)}), Math.round(c.height / 2), 1, 1).data[3];
+      // The lowest alpha over the wedges' area (every 10 degrees, at 55 / 70 / 85 % of the radius).
+      const R = ${s.radius * (s.scale || 1)};
+      const px = g.getImageData(0, 0, c.width, c.height).data;
+      let alpha = 255;
+      for (let deg = 0; deg < 360; deg += 10) for (const f of [0.55, 0.7, 0.85]) {
+        const x = Math.round(c.width / 2 + Math.sin(deg * Math.PI / 180) * R * f);
+        const y = Math.round(c.height / 2 - Math.cos(deg * Math.PI / 180) * R * f);
+        alpha = Math.min(alpha, px[(y * c.width + x) * 4 + 3]);
+      }
       g.clearRect(0, 0, c.width, c.height);
       g.drawImage(a, 0, 0, c.width, c.height); g.drawImage(b, 0, 0);
       return { url: c.toDataURL('image/png'), alpha };
