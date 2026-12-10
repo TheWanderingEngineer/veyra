@@ -334,7 +334,7 @@
             {@render icon(itemDef(d.kind).icon)}
             <span class="text">
               <span class="label">{d.title}</span>
-              <span class="sub">{itemDef(d.kind).label} · {when}</span>
+              <span class="sub">{deleted ? `Deleted ${when.toLowerCase()}` : `${itemDef(d.kind).label} · ${when}`}</span>
             </span>
             {#if deleted}<span class="restore" aria-hidden="true">Restore</span>{/if}
           </button>
@@ -530,6 +530,9 @@
     cursor: grabbing;
   }
   /* Recent / Recently deleted. */
+  .ws-menu:is([data-view='recent'], [data-view='deleted']) {
+    width: min(264px, calc(100vw - 8px));
+  }
   .more {
     margin-inline-end: -3px;
   }
