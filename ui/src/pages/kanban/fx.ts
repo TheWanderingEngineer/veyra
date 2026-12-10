@@ -23,17 +23,26 @@ export function capture(root: ParentNode, selector: string, key: string): Map<st
 export function play(root: ParentNode, selector: string, key: string, before: Map<string, DOMRect>, ms = 240): void {
   if (reduced()) return;
   const easing = ease('glide');
-  for (const el of root.querySelectorAll<HTMLElement>(selector)) {
-    const was = before.get(el.dataset[key] ?? '');
-    if (!was) continue;
+  const els = [...root.querySelectorAll<HTMLElement>(selector)].filter((el) => before.has(el.dataset[key] ?? ''));
+  // Reads first, then writes: one layout for all of them (a read after each animate() costs a layout each: with a few
+  // hundred cards that was most of a slow frame). A glide still running stops; the new one starts where the element
+  // was seen (`before` includes the running transform).
+  for (const el of els) for (const a of el.getAnimations()) if (a.id === 'flip') a.cancel();
+  const vh = innerHeight;
+  const vw = innerWidth;
+  const moves: [HTMLElement, number, number][] = [];
+  for (const el of els) {
+    const was = before.get(el.dataset[key]!)!;
     const now = el.getBoundingClientRect();
     const dx = was.left - now.left;
     const dy = was.top - now.top;
     if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
-    // A glide still running stops here; the new one starts where the element is seen now.
-    for (const a of el.getAnimations()) if (a.id === 'flip') a.cancel();
-    el.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }], { duration: ms, easing, id: 'flip' });
+    // Off screen before and after: nothing to see.
+    const off = (r: DOMRect) => r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw;
+    if (off(was) && off(now)) continue;
+    moves.push([el, dx, dy]);
   }
+  for (const [el, dx, dy] of moves) el.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }], { duration: ms, easing, id: 'flip' });
 }
 
 /** Svelte action: focus (and select) the element once it is in the page. */

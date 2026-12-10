@@ -69,9 +69,8 @@ function makeGhost(h: Host, el: HTMLElement, r: DOMRect, extra = ''): HTMLElemen
   g.setAttribute('aria-hidden', 'true');
   Object.assign(g.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
   document.body.append(g);
-  document.documentElement.classList.add('grabbing');
-  // Nothing under the pointer reacts while it drags (no hover restyles on the way).
-  h.root?.classList.add('dragging');
+  // The ghost takes the pointer (cursor, no hover on the cards it passes): a class on the board or the page would
+  // restyle every card twice per drag (13 ms each at 320 cards).
   requestAnimationFrame(() => g.classList.add('lifted'));
   return g;
 }
@@ -94,8 +93,6 @@ async function settle(h: Host, g: HTMLElement, r: DOMRect, land: () => void): Pr
   h.drag = null;
   await tick();
   g.remove();
-  document.documentElement.classList.remove('grabbing');
-  h.root?.classList.remove('dragging');
   settling = false;
 }
 

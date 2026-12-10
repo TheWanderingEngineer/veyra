@@ -51,7 +51,13 @@
   $effect(() => {
     if ((query || filters) && !ops) void import('./ops').then((m) => (ops = m));
   });
-  const labelMap = $derived(new Map(board.labels.map((l) => [l.id, l])));
+  // The same Map while the labels are the same array: a card move must not re-render every card's labels.
+  let labelSrc: B.Label[] | null = null;
+  let labelMemo = new Map<string, B.Label>();
+  const labelMap = $derived.by(() => {
+    if (board.labels !== labelSrc) labelMemo = new Map((labelSrc = board.labels).map((l) => [l.id, l]));
+    return labelMemo;
+  });
   const stats = $derived.by(() => {
     let cards = 0;
     let overdue = 0;
@@ -565,13 +571,6 @@
     height: 100%;
     overflow: hidden;
   }
-  :global(html.grabbing) {
-    cursor: grabbing;
-  }
-  /* While dragging, nothing on the page reacts to the pointer (one class on the board, not a rule on every element). */
-  .board:global(.dragging) {
-    pointer-events: none;
-  }
   .page {
     display: flex;
     flex-direction: column;
@@ -1052,13 +1051,16 @@
     position: fixed;
     z-index: 100;
     margin: 0;
-    pointer-events: none;
+    cursor: grabbing;
     content-visibility: visible !important;
     will-change: translate;
     transition:
       rotate var(--motion-emphasis) var(--ease-spring),
       scale var(--motion-emphasis) var(--ease-spring),
       box-shadow var(--motion-standard) var(--ease-out);
+  }
+  :global(.kb-ghost *) {
+    pointer-events: none;
   }
   :global(.kb-ghost.lifted) {
     rotate: 2.5deg;
