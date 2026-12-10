@@ -235,7 +235,11 @@ if (phase === 'one') {
     await mouse('mouseReleased', at, 'right');
     const item = await until(() => sb.js(`[...document.querySelectorAll('[role="menuitemcheckbox"]')].some((x) => /Never sleep this tab/.test(x.textContent) && x.getAttribute('aria-checked') === 'true')`), 3000);
     check(item, 'the tab menu shows "Never sleep this tab" checked');
-    await shot('keep-awake-menu');
+    await shot('keep-awake-menu-dark');
+    await setPref('appearance.theme', 'light');
+    await sleep(700);
+    await shot('keep-awake-menu-light');
+    await setPref('appearance.theme', 'dark');
     await sb.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await sb.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await sleep(400);
@@ -308,7 +312,11 @@ if (phase === 'one') {
   info(`slide frames: ${frames.map((x) => x.join(':')).join(' ')}`);
   if (!mac) check(JSON.stringify(st.page) === JSON.stringify(pageOut), 'Windows: the page keeps its place and size (no reflow)', `${JSON.stringify(pageOut)} -> ${JSON.stringify(st.page)}`);
   else info(`macOS page out ${JSON.stringify(pageOut)} in ${JSON.stringify(st.page)}`);
-  await shot('autohide-in');
+  await shot('autohide-in-dark');
+  await setPref('appearance.theme', 'light');
+  await sleep(700);
+  await shot('autohide-in-light');
+  await setPref('appearance.theme', 'dark');
   await ah({ pointer: [120, 300] });
   await sleep(900);
   check((await ah()).shown, 'it stays while the pointer is over it');
