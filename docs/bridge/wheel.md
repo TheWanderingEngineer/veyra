@@ -56,6 +56,9 @@ off, at most 8 on), all synced with the settings collection (`settings_sync.cc`)
 
 ## Default rings (clockwise from the top)
 
+The context comes from Chromium's context menu data, first match wins: link, selected text, image, video, a
+`veyra://` page, page. (A link wins over selected text: macOS selects the link under a right press.)
+
 | Context | Up | | Right | | Down | | Left | |
 |---|---|---|---|---|---|---|---|---|
 | page | New tab | Screenshot | Vault | Send | Stash | Reopen | Back | Command |
@@ -71,7 +74,10 @@ pixels). Send with several devices opens a second ring of device names (click to
 
 ## Test commands (`--veyra-wheel-test`, test builds only, from the sidebar)
 
-`wheel.testSetup`, `wheel.testState`, `wheel.testTabPoint {x, y}`, `wheel.testMouse {type: down|move|up|ldown|lup, x,
-y}` (posted to Veyra's own window), `wheel.testCancel`, `wheel.testPerf {on}`. In test mode the normal menu is counted
+`wheel.testSetup`, `wheel.testState` (overlay state, menus, menu requests, decision trace, close reason, tabs),
+`wheel.testTabPoint {x, y}`, `wheel.testMouse {type: down|move|up|ldown|lup|click|drag, x, y, toX?, toY?}` (posted to
+Veyra's own window; `click` and `drag` queue the press with its release / move, as real input arrives),
+`wheel.testCancel`, `wheel.testPerf {on}`, `wheel.testFrame` (the overlay's last frame as a base64 PNG: the e2e draws
+it over a DevTools capture of the page for its screenshots, no screen capture). In test mode the normal menu is counted
 and cancelled, and copies are recorded instead of written to the clipboard. `tests/wheel/wheel_e2e.ps1`,
 `tests/wheel/wheel_e2e_mac.sh`.
