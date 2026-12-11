@@ -291,7 +291,8 @@ bool Connector::ResolveTab(const ToolCall& call, TabInfo* out, std::string* erro
     if (error) *error = "No tab with tab_id " + std::to_string(id) + ". Call list_tabs for the current ids.";
     return false;
   }
-  // The agent's working tab: the agent window's active tab ("own"), or its latest tab ("current").
+  // The agent's working tab: its latest tab ("current"), or the agent window's active tab ("own").
+  if (browsing_ == "current" && last_agent_tab_ && FindTab(last_agent_tab_, out)) return true;
   if (const int window = AgentWindowId()) {
     for (TabInfo& t : VisibleTabs()) {
       if (t.window_id == window && t.active) {
@@ -300,7 +301,6 @@ bool Connector::ResolveTab(const ToolCall& call, TabInfo* out, std::string* erro
       }
     }
   }
-  if (browsing_ == "current" && last_agent_tab_ && FindTab(last_agent_tab_, out)) return true;
   if (error) {
     *error = browsing_ == "own"
                  ? "Claude has no working tab yet. Call navigate with a url (it opens Claude's own Veyra window), "

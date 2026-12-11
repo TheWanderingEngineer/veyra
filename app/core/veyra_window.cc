@@ -514,8 +514,11 @@ std::string VeyraWindow::Resolve(std::string_view text, bool force_search) const
 
 void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
   window_ = window;
-  g_active_window = this;
-  last_active_seq_ = ++g_activation_seq;
+  // AGT: a window opened behind the user's window is not the one they use (until they activate it).
+  if (!in_background_) {
+    g_active_window = this;
+    last_active_seq_ = ++g_activation_seq;
+  }
   ++g_window_count;
   AllWindows().push_back(this);
   OpenWindows().push_back(window);
@@ -542,7 +545,9 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
   // already (else right after showing).
   InstallFrame();
 
+  if (in_background_) platform::SetShowWithoutActivating(window_->GetWindowHandle(), true);
   window_->Show();
+  if (in_background_) platform::SetShowWithoutActivating(window_->GetWindowHandle(), false);
   perf::Mark("window_shown");  // PERF-001 milestone (only with --veyra-perf-markers).
   InstallFrame();
   window_->Layout();
@@ -1617,6 +1622,8 @@ void VeyraWindow::FocusActiveTab() {
     return;
   }
   Tab* tab = ActiveTab();
+  // AGT: a window opened for an agent behind the user's window: focusing its page would activate it.
+  if (in_background_ && window_ && !window_->IsActive()) return;
   if (tab && tab->browser && window_ && window_->IsVisible()) {
     tab->browser->GetHost()->SetFocus(true);
   }
@@ -1697,6 +1704,8 @@ void VeyraWindow::FocusSidebar() {
   // clicked into the page). Moving focus between views does not change that,
   // so the window itself takes the OS focus first; then the sidebar view.
   refocus_page_tab_ = 0;  // Not back to a page that just left full screen.
+  // AGT: a window opened for an agent behind the user's window: taking the focus would activate it.
+  if (in_background_ && window_ && !window_->IsActive()) return;
   if (window_) platform::FocusNativeWindow(window_->GetWindowHandle());
   if (ui_view_) ui_view_->RequestFocus();
   if (ui_browser_) ui_browser_->GetHost()->SetFocus(true);
@@ -3135,9 +3144,29 @@ class WindowFeatureHost : public FeatureHost {
     RestoredTab tab;
     tab.url = url;
     window.tabs.push_back(tab);
-    const int id = VeyraWindow::CreateRestored(window, /*is_private=*/false, profile_->id());
-    // CEF shows (and activates) a new window; the owner's window goes back in front.
-    if (front && front->window_ && !front->closing_) front->window_->Activate();
+    const int id = VeyraWindow::CreateRestored(window, /*is_private=*/false, profile_->id(), 0,
+                                               /*in_background=*/keep_focus);
+    // The new window is shown without taking the focus (Windows: in_background). Where the OS activates it
+    // anyway (macOS), the owner's window goes back in front, also once the new one has shown (activation arrives
+    // asynchronously). Only then: Veyra never pulls itself in front of another app here.
+    if (front && front->window_ && !front->closing_) {
+      const int front_id = front->window_id_;
+      BrowserProfile* profile = profile_;
+      for (int delay : {0, 150, 600, 1500}) {
+        CefPostDelayedTask(TID_UI,
+                           base::BindOnce(
+                               [](int front_id, int new_id, BrowserProfile* profile) {
+                                 VeyraWindow* f = VeyraWindow::FromId(front_id);
+                                 VeyraWindow* active = VeyraWindow::NormalWindowOf(profile);
+                                 if (!f || !f->window_ || f->closing_ || !active || active->window_id_ != new_id) {
+                                   return;
+                                 }
+                                 f->window_->Activate();
+                               },
+                               front_id, id, profile),
+                           delay);
+      }
+    }
     return id;
   }
   int OpenTabInWindow(int window_id, const std::string& url, bool activate) override {

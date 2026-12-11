@@ -604,4 +604,11 @@ std::string DescribeDpiAwareness(CefWindowHandle window) {
   return out;
 }
 
+void SetShowWithoutActivating(CefWindowHandle window, bool on) {
+  HWND hwnd = window;
+  if (!hwnd || !IsWindow(hwnd)) return;
+  const LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+  SetWindowLongPtrW(hwnd, GWL_EXSTYLE, on ? (ex | WS_EX_NOACTIVATE) : (ex & ~static_cast<LONG_PTR>(WS_EX_NOACTIVATE)));
+}
+
 }  // namespace veyra::platform

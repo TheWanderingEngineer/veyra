@@ -140,7 +140,8 @@ std::vector<VeyraWindow*>& VeyraWindow::LiveWindows() {
 
 // static
 int VeyraWindow::CreateRestored(const RestoredWindow& window, bool is_private,
-                                int64_t profile_id, int moved_from_window) {
+                                int64_t profile_id, int moved_from_window,
+                                bool in_background) {
   CEF_REQUIRE_UI_THREAD();
   CefRefPtr<VeyraWindow> w =
       new VeyraWindow({}, window.active_index, is_private, profile_id);
@@ -148,6 +149,7 @@ int VeyraWindow::CreateRestored(const RestoredWindow& window, bool is_private,
   w->initial_groups_ = window.groups;
   w->lazy_restore_ = true;
   w->moved_from_window_ = moved_from_window;  // TAB-016.
+  w->in_background_ = in_background;
   // WIN-004: where it was (moved onto a monitor if that one is gone).
   const WindowPlacement& p = window.placement;
   w->initial_sidebar_hidden_ = p.sidebar_hidden;  // SES-001.

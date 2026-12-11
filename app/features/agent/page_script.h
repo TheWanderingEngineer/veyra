@@ -71,12 +71,23 @@ const labelled = e => {
   }
   return '';
 };
+// A label's own words, without the text of the controls inside it (a <select>'s options, a field's value).
+const labelText = l => {
+  let out = '';
+  const go = n => {
+    if (n.nodeType === 3) { out += n.data + ' '; return; }
+    if (n.nodeType !== 1 || /^(SELECT|INPUT|TEXTAREA|BUTTON|SCRIPT|STYLE|OPTION)$/.test(n.tagName)) return;
+    for (const c of n.childNodes) go(c);
+  };
+  go(l);
+  return out;
+};
 const name = (e, r) => {
   const l = labelled(e);
   if (l) return l;
   const t = e.tagName;
   if (e.labels && e.labels.length && t !== 'BUTTON') {
-    const s = clean(Array.from(e.labels).map(x => x.innerText || x.textContent).join(' '), 120);
+    const s = clean(Array.from(e.labels).map(labelText).join(' '), 120);
     if (s) return s;
   }
   if (t === 'IMG' || (t === 'INPUT' && e.type === 'image') || t === 'AREA') return clean(e.getAttribute('alt') || e.title, 120);
