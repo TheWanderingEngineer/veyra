@@ -765,6 +765,8 @@ if (settings) {
 // runs. Scroll events with the trackpad's phases are posted to Veyra's own queue (NSEvents made from CGEvents, never
 // posted to the system); they reach the page like real ones, so a normal scroll is checked to still scroll it.
 if (mac) {
+  await call('tabs.activate', { id: fixtureTab });
+  await sleep(300);
   await go(`${base}/scroll`);
   const sp = await pageTarget(`${base}/scroll`);
   check(!!sp, 'trackpad: scroll fixture page');
@@ -865,7 +867,7 @@ if (mac) {
         await fingers('flickEnd', fp);
         await sleep(400);
         const st = await state();
-        check(st.tabs.length === 2 && !st.tabs.find((t) => t.active).url.startsWith(base), 'trackpad: New tab opened', st.tabs.map((t) => t.url).join(' '));
+        check(st.tabs.length === 3 && !st.tabs.find((t) => t.active).url.startsWith(base), 'trackpad: New tab opened', st.tabs.map((t) => t.url).join(' '));
         await keepTabs();
         check((await scrollY()) === 0, 'trackpad: the momentum after a lift does not scroll the page');
       }
