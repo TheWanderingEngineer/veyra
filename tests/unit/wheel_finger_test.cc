@@ -1,10 +1,14 @@
 // Covers: UI-060 (Quick Wheel on the Mac trackpad: two fingers resting for the hold time open the wheel; a scroll
 // that begins first, a lift, a press, a key, a third finger or a running flick never open it; the fingers' movement
-// moves the selection (clamped), the lift runs it, and the scroll / momentum of a taken gesture is swallowed)
+// moves the selection (clamped), the lift runs it, and the scroll / momentum of a taken gesture is swallowed; what is
+// under the fingers is read from the page with a bounded, validated hit test)
 
 #include <cmath>
+#include <limits>
+#include <string>
 
 #include "app/features/wheel/core/finger_hold.h"
+#include "app/features/wheel/core/wheel_hit_test.h"
 #include "app/features/wheel/core/wheel_gesture.h"
 #include "tests/gtest/include/gtest/gtest.h"
 
@@ -274,6 +278,48 @@ TEST(WheelFingers, ANewContactWithoutAnEndRestarts) {
   EXPECT_EQ(f.state(), S::kArming);
   f.Reset();
   EXPECT_EQ(f.state(), S::kIdle);
+}
+
+TEST(WheelHitTest, ScriptHasThePoint) {
+  const std::string js = HitTestScript(120.5, 33);
+  EXPECT_NE(js.find("const X = 120.50, Y = 33.00"), std::string::npos);
+  EXPECT_NE(js.find("elementFromPoint(X, Y)"), std::string::npos);
+  EXPECT_NE(js.find("JSON.stringify(r)"), std::string::npos);
+  // Never a NaN / Infinity in the script.
+  EXPECT_NE(HitTestScript(std::nan(""), std::numeric_limits<double>::infinity()).find("const X = 0.00, Y = 0.00"), std::string::npos);
+}
+
+TEST(WheelHitTest, RepliesAreValidated) {
+  HitTest h;
+  ASSERT_TRUE(ParseHitTest(R"({"link":"https://a.test/x","text":"A link","media":"image","src":"https://a.test/i.png","pixels":true})", &h));
+  EXPECT_EQ(h.link, "https://a.test/x");
+  EXPECT_EQ(h.link_text, "A link");
+  EXPECT_TRUE(h.image);
+  EXPECT_FALSE(h.video);
+  EXPECT_TRUE(h.image_pixels);
+  EXPECT_EQ(h.src, "https://a.test/i.png");
+  EXPECT_FALSE(h.editable);
+  ASSERT_TRUE(ParseHitTest(R"({"media":"video","src":"blob:x","error":true,"pixels":true})", &h));
+  EXPECT_TRUE(h.video);
+  EXPECT_TRUE(h.media_error);
+  EXPECT_FALSE(h.image_pixels);
+  ASSERT_TRUE(ParseHitTest(R"({"editable":true,"selection":"words"})", &h));
+  EXPECT_TRUE(h.editable);
+  EXPECT_EQ(h.selection, "words");
+  ASSERT_TRUE(ParseHitTest("{}", &h));
+  EXPECT_TRUE(h.link.empty() && !h.image && !h.video && h.selection.empty());
+  // Wrong types are ignored; anything but an object is refused.
+  ASSERT_TRUE(ParseHitTest(R"({"link":5,"editable":"yes","media":["image"]})", &h));
+  EXPECT_TRUE(h.link.empty());
+  EXPECT_FALSE(h.editable);
+  EXPECT_FALSE(h.image);
+  EXPECT_FALSE(ParseHitTest("[]", &h));
+  EXPECT_FALSE(ParseHitTest("not json", &h));
+  EXPECT_FALSE(ParseHitTest("", &h));
+  // Bounded: an oversized address is dropped, an oversized reply refused.
+  ASSERT_TRUE(ParseHitTest("{\"link\":\"" + std::string(9000, 'a') + "\"}", &h));
+  EXPECT_TRUE(h.link.empty());
+  EXPECT_FALSE(ParseHitTest("{\"selection\":\"" + std::string(100000, 'a') + "\"}", &h));
 }
 
 }  // namespace
