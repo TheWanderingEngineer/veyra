@@ -436,6 +436,12 @@ void HoldHandled(bool wheel_opened) {
 
 HoldResult TrackHold(int, double, double*, double*) { return HoldResult::kReleased; }
 
+// The trackpad gesture is the Mac's (wheel_mac.mm).
+void InstallFingers(FingerHooks) {}
+bool FingersPending(int) { return false; }
+void FingersOpened(int, bool) {}
+void FingersClosed() {}
+
 #if VEYRA_TEST_HOOKS
 void SetTestMode(bool on) { g_test_mode = on; }
 bool TestMode() { return g_test_mode; }
@@ -485,6 +491,8 @@ void PostTestMouse(CefWindowHandle window, const char* type, double x, double y)
     PostMessageW(target, WM_LBUTTONUP, held & ~static_cast<WPARAM>(MK_LBUTTON), lp);
   }
 }
+bool PostTestFingers(CefWindowHandle, const char*, double, double, double, double) { return false; }
+std::string FingerStateForTests() { return std::string(); }
 #endif
 
 }  // namespace input

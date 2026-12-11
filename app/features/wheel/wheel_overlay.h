@@ -56,6 +56,9 @@ struct OpenRequest {
   std::vector<WedgeView> wedges;
   Look look;
   bool click_mode = false;
+  // Opened by two fingers resting on the Mac trackpad (wheel_platform.h FingerHooks): no button is held; the
+  // selection follows FingersMoved and FingersLifted is the release.
+  bool fingers = false;
   // Runs wedge |id| (UI thread, as the ring fades). Never called for a cancel.
   std::function<void(const std::string& id)> run;
   // Optional: a second ring for wedge |id| instead of running it (e.g. "Send" with several devices). Returns its
@@ -92,6 +95,9 @@ class Overlay {
   void RightReleased(double x, double y);
   void Clicked(double x, double y);
   void Dismissed();
+  // Opened by fingers: the virtual pointer's offset from the centre (DIPs), and the lift.
+  void FingersMoved(double dx, double dy);
+  void FingersLifted();
 
 #if VEYRA_TEST_HOOKS
   struct TestState {
@@ -155,7 +161,7 @@ class Overlay {
   bool awaiting_frame_ = false;
   bool perf_ = false;
   bool shutting_down_ = false;
-  bool right_held_ = false;   // Release mode, until the right button comes up.
+  bool right_held_ = false;   // Release mode, until the right button comes up (or the fingers lift).
   bool showing_ = false;      // The surface is up (open, or fading out).
   int seq_ = 0;
   int wake_seq_ = 0;

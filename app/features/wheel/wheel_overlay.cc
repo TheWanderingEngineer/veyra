@@ -286,20 +286,22 @@ bool Overlay::Open(OpenRequest request) {
   host->WasHidden(false);
   Push("veyraWheel.open(" + StateJson() + ")");
   host->Invalidate(PET_VIEW);
-  surface_->TrackRightButton(true);
+  if (!request_.fingers) surface_->TrackRightButton(true);
 #if VEYRA_TEST_HOOKS
   ++test_.opens;
   test_.last_ran.clear();
 #endif
   // The pointer may already have moved a little since the press.
   double px = 0, py = 0;
+  if (!request_.fingers) {
 #if VEYRA_TEST_HOOKS
-  if (!input::TestMode())
+    if (!input::TestMode())
 #endif
-    if (platform::PointerPosition(&px, &py)) PointerMoved(px, py);
+      if (platform::PointerPosition(&px, &py)) PointerMoved(px, py);
+  }
   Later(base::BindOnce([](int seq) { Overlay::Get().Watch(seq); }, seq_), kWatchMs);
   LOG(INFO) << "Quick Wheel: open with " << request_.wedges.size() << " wedges at " << cx_ << "," << cy_
-            << (click_mode_ ? " (click mode)" : "");
+            << (click_mode_ ? " (click mode)" : "") << (request_.fingers ? " (trackpad)" : "");
   return true;
 }
 
@@ -311,7 +313,7 @@ void Overlay::Watch(int seq) {
 #else
   const bool check = true;
 #endif
-  if (check && right_held_ && !platform::RightButtonHeld()) {
+  if (check && right_held_ && !request_.fingers && !platform::RightButtonHeld()) {
     double x = cx_, y = cy_;
     platform::PointerPosition(&x, &y);
     RightReleased(x, y);
@@ -361,6 +363,24 @@ void Overlay::RightReleased(double x, double y) {
   Close(Usable(selector_.current()));  // Over a dimmed slot: nothing runs.
 }
 
+void Overlay::FingersMoved(double dx, double dy) {
+  if (!open_ || !right_held_ || !request_.fingers) return;
+  const int before = Usable(selector_.current());
+  const int now = Usable(selector_.Update(dx, dy));
+  if (now != before) Push("veyraWheel.select(" + std::to_string(now) + ")");
+}
+
+void Overlay::FingersLifted() {
+  if (!open_ || !right_held_ || !request_.fingers) return;
+  right_held_ = false;
+  if (click_mode_) {
+    // The ring stays: the pointer (one finger) and a click or tap choose, as after a right release.
+    if (surface_) surface_->SetClickMode(true);
+    return;
+  }
+  Close(Usable(selector_.current()));
+}
+
 void Overlay::Clicked(double x, double y) {
   if (!open_) return;
   if (right_held_) return;  // Release mode decides on the release.
@@ -406,6 +426,7 @@ void Overlay::Close(int chosen) {
   }
   open_ = false;
   right_held_ = false;
+  if (request_.fingers) input::FingersClosed();  // The rest of that contact never scrolls the page.
   if (surface_) {
     surface_->TrackRightButton(false);
     surface_->SetClickMode(false);
