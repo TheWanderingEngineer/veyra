@@ -1,0 +1,20 @@
+Changes
+- Claude can use Veyra (Settings → Claude & agents, off until you turn it on): Veyra offers Claude Code and the
+  Claude app a set of tools (MCP) on your own computer only, guarded by a secret key. Copy the setup command from
+  Settings, run it once, then ask Claude in plain words ("pin my YouTube tab", "save this page to my Vault", "add a
+  Kanban card"). About 120 tools:
+  - pages: open, read, look at buttons and fields, click, type, scroll, screenshot;
+  - tabs and windows: list, open, close, pin, rename, mute, sleep or wake, never-sleep, groups, reopen;
+  - favorites, history, downloads, reading list, Vault, Stash, Kanban, Mind map, Dashboard, Pomodoro, Shields, sync;
+  - settings: Claude can read every setting and its current value (changing one asks you first).
+- By default Claude browses in its own window of your profile, opened behind yours, marked "Claude ·", with a soft
+  glow and a "Claude is using Veyra" badge with Stop. Settings → "Where Claude browses" (or ask Claude) switches to
+  your current window.
+- Veyra asks you before anything risky (deleting, changing a setting, turning Shields off, sending a tab to a device,
+  sending forms, sign-ins, payments, downloads): Allow once, Allow for this session or Deny, in the sidebar.
+- Private windows are invisible to Claude; passwords, card and one-time-code fields, cookies and keys are never
+  shown or filled. Every action is in the activity log (Settings → Claude & agents).
+
+Known gaps
+- Tested with scripts and the official MCP client on Windows and the Mac, not yet with real Claude Code on live
+  sites. Forms sent by a page's script are not recognized as risky; frames from other sites can't be read.
