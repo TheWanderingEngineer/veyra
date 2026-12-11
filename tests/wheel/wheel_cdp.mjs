@@ -833,7 +833,7 @@ if (mac) {
       check(!!s, 'trackpad: two fingers resting open the wheel (no press)', s ? `${took} ms after the touch (hold 250 ms)` : (await state()).trace.slice(-5).join(' '));
       if (s) {
         check(took >= 240, 'trackpad: not before the hold time', `${took} ms`);
-        check(s.fingers === 'open' && s.context === 'page', 'trackpad: the page ring, held by the fingers', `${s.fingers} ${s.context}`);
+        check(s.fingers.startsWith('open') && s.context === 'page', 'trackpad: the page ring, held by the fingers', `${s.fingers} ${s.context}`);
         check(Math.abs(s.cx - fp.x) < 2 && Math.abs(s.cy - fp.y) < 2, 'trackpad: the ring is centred at the pointer',
           `${s.cx.toFixed(0)},${s.cy.toFixed(0)} vs ${fp.x.toFixed(0)},${fp.y.toFixed(0)}`);
         check(s.openMs >= 0 && s.openMs < 120, 'trackpad: the first frame is up within 120 ms of the decision', `${s.openMs} ms`);

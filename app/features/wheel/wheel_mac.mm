@@ -390,6 +390,7 @@ bool g_test_scrolled = false;  // Test posting: this contact has begun scrolling
 bool g_test_flicking = false;  // Test posting: momentum began.
 int g_monitor_events = 0;      // Events the monitor handled, and the slowest (µs).
 int g_monitor_max_us = 0;
+std::string g_test_note;  // The last arming decision (tests).
 #endif
 
 int64_t UptimeMs() { return static_cast<int64_t>([NSProcessInfo processInfo].systemUptime * 1000.0); }
@@ -501,6 +502,10 @@ NSEvent* HandleFingers(NSEvent* e) {
             }
           }
         }
+#if VEYRA_TEST_HOOKS
+        g_test_note = "arm window=" + std::to_string(e.window ? 1 : 0) + " num=" + std::to_string(e.windowNumber) +
+                      " key=" + std::to_string(KeyWindowEvent(e) ? 1 : 0) + " hold=" + std::to_string(hold);
+#endif
         f.Arm(now, hold);
         if (f.state() == FingerHold::State::kArming) {
           g_finger_warmed = false;
@@ -683,7 +688,7 @@ bool PostTestFingers(CefWindowHandle window, const char* type, double x, double 
   return true;
 }
 
-std::string FingerStateForTests() { return StateName(Fingers().state()); }
+std::string FingerStateForTests() { return std::string(StateName(Fingers().state())) + "|" + g_test_note; }
 void FingerStatsForTests(int* events, int* max_us) {
   *events = g_monitor_events;
   *max_us = g_monitor_max_us;
