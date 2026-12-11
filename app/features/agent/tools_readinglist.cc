@@ -153,6 +153,24 @@ void RegisterReadingListTools(ToolRegistry& r) {
             return ApprovalAsk{"Remove from the reading list",
                                "Removes reading list item " + c.String("item_id") + " (on every synced device)."};
           },
+      .prepare =
+          [](std::shared_ptr<ToolCall> call, std::function<void(ApprovalAsk)> ready) {
+            const std::string id = call->String("item_id");
+            tools::BridgeAll(call, {{"readinglist.list", "{}"}}, [id, ready](std::vector<BridgeResult> r) {
+              const Value v = tools::ValueOf(r.front());
+              if (const Value* list = tools::Get(v, "items"); list && list->type == Value::Type::kArray) {
+                for (const Value& i : list->array) {
+                  if (tools::GetString(i, "id") != id) continue;
+                  return ready(ApprovalAsk{"Remove from the reading list",
+                                           "Removes " + tools::CardName(tools::GetString(i, "title")) + " (" +
+                                               tools::GetString(i, "url") +
+                                               ") from the reading list on every synced device.",
+                                           tools::HostOf(tools::GetString(i, "url"))});
+                }
+              }
+              ready(ApprovalAsk{});
+            });
+          },
       .run =
           [](std::shared_ptr<ToolCall> call) {
             CefRefPtr<CefDictionaryValue> a = CefDictionaryValue::Create();

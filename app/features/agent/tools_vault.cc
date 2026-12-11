@@ -245,15 +245,18 @@ void RegisterVaultTools(ToolRegistry& r) {
       .description =
           "Saves into the user's Vault (end-to-end encrypted, on every device): kind \"page\" = a link to an open "
           "page (tab_id; default your working tab), \"link\" = url (+ title), \"note\" = a note with title and text "
-          "(e.g. text you read from a page or the user dictated). folder_id: where (default the top level; "
-          "list_vault_folders). Works offline (queued). Returns the new item.",
+          "(e.g. text you read from a page or the user dictated), or selection: true = a note of the text the user "
+          "selected in a page (tab_id; default your working tab; the note ends with the page's address). folder_id: "
+          "where (default the top level; list_vault_folders). Works offline (queued). Returns the new item.",
       .input_schema = std::string(R"({"type":"object","properties":{
           "kind":{"type":"string","enum":["page","link","note"]},
           "folder_id":)") + kVaultId + R"(,
           "tab_id":{"type":"integer","minimum":1},
           "url":{"type":"string","minLength":1,"maxLength":8192},
           "title":{"type":"string","maxLength":1024},
-          "text":{"type":"string","maxLength":4000000}},"required":["kind"]})",
+          "text":{"type":"string","maxLength":4000000},
+          "selection":{"type":"boolean","description":"kind note: use the user's selected text instead of text."}},
+          "required":["kind"]})",
       .risk = Risk::kAct,
       .group = "vault",
       .run =
@@ -261,9 +264,33 @@ void RegisterVaultTools(ToolRegistry& r) {
             const std::string kind = call->String("kind");
             CefRefPtr<CefDictionaryValue> a = CefDictionaryValue::Create();
             a->SetString("parentId", call->String("folder_id"));
+            // Creates the item; |untrusted|: the page the content came from (selection mode).
+            auto create = [call](const std::string& cmd, CefRefPtr<CefDictionaryValue> args, std::string untrusted) {
+              call->Bridge(cmd, args, [call, untrusted](BridgeResult res) {
+                if (!res.ok) return FailWith(call, "Saving to the Vault", res);
+                const Value v = tools::ValueOf(res);
+                const Value* item = tools::Get(v, "item");
+                ToolResult out = tools::JsonResult(item ? ItemView(*item) : v);
+                if (!untrusted.empty()) out.MarkUntrusted(untrusted);
+                call->Reply(std::move(out));
+              });
+            };
+            if (kind == "note" && call->Bool("selection")) {
+              TabInfo tab;
+              if (!tools::TabFor(call, &tab)) return;
+              call->ctx()->GetSelection(tab.tab_id, [call, a, tab, create](std::string text, std::string error) {
+                if (!call->alive()) return;
+                if (!error.empty()) return call->Fail("Could not read the selection: " + error);
+                if (text.empty()) return call->Fail("Nothing is selected in that tab: ask the user to select text first.");
+                a->SetString("title", call->Has("title") ? call->String("title") : "From " + tab.title);
+                a->SetString("text", text + "\n\n" + tab.url);
+                create("vault.createNote", a, tab.url);
+              });
+              return;
+            }
             std::string cmd = "vault.createLink";
             if (kind == "note") {
-              if (!call->Has("text")) return call->Fail("A note needs text.");
+              if (!call->Has("text")) return call->Fail("A note needs text (or selection: true).");
               cmd = "vault.createNote";
               a->SetString("title", call->String("title"));
               a->SetString("text", call->String("text"));
@@ -281,12 +308,7 @@ void RegisterVaultTools(ToolRegistry& r) {
               a->SetString("url", tab.url);
               a->SetString("title", call->Has("title") ? call->String("title") : tab.title);
             }
-            call->Bridge(cmd, a, [call](BridgeResult res) {
-              if (!res.ok) return FailWith(call, "Saving to the Vault", res);
-              const Value v = tools::ValueOf(res);
-              const Value* item = tools::Get(v, "item");
-              call->Reply(tools::JsonResult(item ? ItemView(*item) : v));
-            });
+            create(cmd, a, {});
           },
   });
 
@@ -393,6 +415,32 @@ void RegisterVaultTools(ToolRegistry& r) {
                                "Moves " + std::to_string(n) +
                                    " Vault item(s) to the Trash on every device (restorable for 30 days)."};
           },
+      .prepare =
+          [](std::shared_ptr<ToolCall> call, std::function<void(ApprovalAsk)> ready) {
+            const std::vector<std::string> ids = call->StringList("item_ids");
+            std::vector<std::pair<std::string, std::string>> asks;
+            for (size_t i = 0; i < ids.size() && i < 10; ++i) {
+              asks.emplace_back("vault.get", "{\"id\":" + json::Quote(ids[i]) + "}");
+            }
+            tools::BridgeAll(call, std::move(asks), [ids, ready](std::vector<BridgeResult> results) {
+              std::vector<std::string> names;
+              for (size_t i = 0; i < ids.size(); ++i) {
+                std::string name = ids[i];
+                if (i < results.size() && results[i].ok) {
+                  const Value v = tools::ValueOf(results[i]);
+                  if (const Value* item = tools::Get(v, "item"); item && item->is_object()) {
+                    name = tools::CardName(tools::GetString(*item, "name"));
+                    if (tools::GetString(*item, "kind") == "folder") name = "folder " + name + " (and everything in it)";
+                  }
+                }
+                names.push_back(name);
+              }
+              ready(ApprovalAsk{ids.size() == 1 ? "Delete a Vault item"
+                                                : "Delete " + std::to_string(ids.size()) + " Vault items",
+                                "Moves " + tools::ListText(names, 10) +
+                                    " to the Vault's Trash on every device (restorable for 30 days)."});
+            });
+          },
       .run =
           [](std::shared_ptr<ToolCall> call) {
             call->Bridge("vault.trash", tools::ArgsFromJson("{\"ids\":" + IdsJson(call, "item_ids") + "}"),
@@ -484,16 +532,41 @@ void RegisterStashTools(ToolRegistry& r) {
           "kind":{"type":"string","enum":["page","link","text"]},
           "tab_id":{"type":"integer","minimum":1},
           "url":{"type":"string","minLength":1,"maxLength":8192},
-          "text":{"type":"string","minLength":1,"maxLength":4000000}},"required":["kind"]})",
+          "text":{"type":"string","minLength":1,"maxLength":4000000},
+          "selection":{"type":"boolean","description":"kind text: use the user's selected text instead of text."}},
+          "required":["kind"]})",
       .risk = Risk::kAct,
       .group = "stash",
       .run =
           [](std::shared_ptr<ToolCall> call) {
             const std::string kind = call->String("kind");
+            auto add = [call](const std::string& text, const std::string& untrusted) {
+              CefRefPtr<CefDictionaryValue> a = CefDictionaryValue::Create();
+              a->SetString("text", text);
+              call->Bridge("stash.addText", a, [call, untrusted](BridgeResult res) {
+                if (!res.ok) return FailWith(call, "Adding to the Stash", res);
+                const Value v = tools::ValueOf(res);
+                const Value* item = tools::Get(v, "item");
+                ToolResult out = tools::JsonResult(item ? StashView(*item) : v);
+                if (!untrusted.empty()) out.MarkUntrusted(untrusted);
+                call->Reply(std::move(out));
+              });
+            };
+            if (kind == "text" && call->Bool("selection")) {
+              TabInfo tab;
+              if (!tools::TabFor(call, &tab)) return;
+              call->ctx()->GetSelection(tab.tab_id, [call, tab, add](std::string text, std::string error) {
+                if (!call->alive()) return;
+                if (!error.empty()) return call->Fail("Could not read the selection: " + error);
+                if (text.empty()) return call->Fail("Nothing is selected in that tab: ask the user to select text first.");
+                add(text, tab.url);
+              });
+              return;
+            }
             std::string text;
             if (kind == "text") {
               text = call->String("text");
-              if (text.empty()) return call->Fail("kind \"text\" needs text.");
+              if (text.empty()) return call->Fail("kind \"text\" needs text (or selection: true).");
             } else if (kind == "link") {
               text = call->String("url");
               if (text.rfind("http://", 0) != 0 && text.rfind("https://", 0) != 0) {
@@ -508,14 +581,7 @@ void RegisterStashTools(ToolRegistry& r) {
               }
               text = tab.url;
             }
-            CefRefPtr<CefDictionaryValue> a = CefDictionaryValue::Create();
-            a->SetString("text", text);
-            call->Bridge("stash.addText", a, [call](BridgeResult res) {
-              if (!res.ok) return FailWith(call, "Adding to the Stash", res);
-              const Value v = tools::ValueOf(res);
-              const Value* item = tools::Get(v, "item");
-              call->Reply(tools::JsonResult(item ? StashView(*item) : v));
-            });
+            add(text, {});
           },
   });
 
@@ -573,6 +639,26 @@ void RegisterStashTools(ToolRegistry& r) {
           [](const ToolCall& c) {
             return ApprovalAsk{"Remove a Stash item",
                                "Deletes Stash item " + c.String("item_id") + " on every device."};
+          },
+      .prepare =
+          [](std::shared_ptr<ToolCall> call, std::function<void(ApprovalAsk)> ready) {
+            const std::string id = call->String("item_id");
+            tools::BridgeAll(call, {{"stash.list", "{}"}}, [id, ready](std::vector<BridgeResult> r) {
+              const Value v = tools::ValueOf(r.front());
+              if (const Value* list = tools::Get(v, "items"); list && list->type == Value::Type::kArray) {
+                for (const Value& i : list->array) {
+                  if (tools::GetString(i, "id") != id) continue;
+                  std::string what = tools::GetString(i, "title");
+                  if (what.empty()) what = tools::GetString(i, "name");
+                  if (what.empty()) what = tools::GetString(i, "url");
+                  if (what.empty()) what = tools::GetString(i, "text");
+                  return ready(ApprovalAsk{"Remove a Stash item",
+                                           "Deletes the Stash " + tools::GetString(i, "kind") + " " +
+                                               tools::CardName(what) + " on every device."});
+                }
+              }
+              ready(ApprovalAsk{});
+            });
           },
       .run =
           [](std::shared_ptr<ToolCall> call) {

@@ -114,4 +114,52 @@ std::string StringArrayJson(const std::vector<std::string>& items) {
   return out + "]";
 }
 
+void BridgeAll(const std::shared_ptr<ToolCall>& call, std::vector<std::pair<std::string, std::string>> requests,
+               std::function<void(std::vector<BridgeResult>)> done) {
+  struct State {
+    std::vector<BridgeResult> results;
+    size_t left = 0;
+    std::function<void(std::vector<BridgeResult>)> done;
+  };
+  auto state = std::make_shared<State>();
+  state->results.resize(requests.size());
+  state->left = requests.size();
+  state->done = std::move(done);
+  if (requests.empty()) return state->done({});
+  for (size_t i = 0; i < requests.size(); ++i) {
+    call->Bridge(requests[i].first, ArgsFromJson(requests[i].second), [state, i](BridgeResult r) {
+      state->results[i] = std::move(r);
+      if (--state->left == 0) state->done(std::move(state->results));
+    });
+  }
+}
+
+std::string HostOf(const std::string& url) {
+  size_t start = 0;
+  if (url.rfind("https://", 0) == 0) {
+    start = 8;
+  } else if (url.rfind("http://", 0) == 0) {
+    start = 7;
+  } else {
+    return {};
+  }
+  const size_t end = url.find_first_of("/?#", start);
+  std::string host = url.substr(start, end == std::string::npos ? std::string::npos : end - start);
+  if (const size_t at = host.rfind('@'); at != std::string::npos) host = host.substr(at + 1);
+  if (!host.empty() && host.front() != '[') {
+    if (const size_t colon = host.find(':'); colon != std::string::npos) host.resize(colon);
+  }
+  return host;
+}
+
+std::string CardName(const std::string& name) {
+  std::string one;
+  for (char c : name) one.push_back(c == '\n' || c == '\r' || c == '\t' ? ' ' : c);
+  if (one.size() > 80) {
+    json::TruncateUtf8(&one, 77);
+    one += "...";
+  }
+  return "\"" + one + "\"";
+}
+
 }  // namespace veyra::agent::tools

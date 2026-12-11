@@ -3,9 +3,11 @@
 
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "app/features/agent/agent_tool.h"
@@ -48,5 +50,16 @@ std::string ListText(const std::vector<std::string>& items, size_t max = 5);
 // A JSON array of ints from a tool argument list.
 std::string IntArrayJson(const std::vector<int>& ids);
 std::string StringArrayJson(const std::vector<std::string>& items);
+
+// Runs bridge commands in parallel (cmd, JSON args) and gives every result, in order, once all replied. Used by
+// ToolSpec::prepare to look up the names an approval card shows.
+void BridgeAll(const std::shared_ptr<ToolCall>& call, std::vector<std::pair<std::string, std::string>> requests,
+               std::function<void(std::vector<BridgeResult>)> done);
+
+// The host of an http(s) address ("" otherwise), for ApprovalAsk::site.
+std::string HostOf(const std::string& url);
+
+// A page-authored name for an approval card: quoted, one line, at most 80 characters.
+std::string CardName(const std::string& name);
 
 }  // namespace veyra::agent::tools

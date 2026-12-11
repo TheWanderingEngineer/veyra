@@ -303,6 +303,23 @@ void RegisterDownloadTools(ToolRegistry& r) {
                                "Downloads item #" + std::to_string(c.Int("download_id")) +
                                    " of the downloads list again from its address."};
           },
+      .prepare =
+          [](std::shared_ptr<ToolCall> call, std::function<void(ApprovalAsk)> ready) {
+            const int id = call->Int("download_id");
+            tools::BridgeAll(call, {{"downloads.list", "{\"limit\":1000}"}}, [id, ready](std::vector<BridgeResult> r) {
+              const Value v = tools::ValueOf(r.front());
+              if (const Value* list = tools::Get(v, "items"); list && list->type == Value::Type::kArray) {
+                for (const Value& d : list->array) {
+                  if (static_cast<int>(tools::GetNumber(d, "id")) != id || tools::GetBool(d, "private")) continue;
+                  return ready(ApprovalAsk{"Download a file again",
+                                           "Downloads " + tools::CardName(tools::GetString(d, "fileName")) +
+                                               " again from " + tools::GetString(d, "url") + ".",
+                                           tools::HostOf(tools::GetString(d, "url"))});
+                }
+              }
+              ready(ApprovalAsk{});  // Unknown id: the plain card (run then reports the error).
+            });
+          },
       .run =
           [](std::shared_ptr<ToolCall> call) {
             CefRefPtr<CefDictionaryValue> a = CefDictionaryValue::Create();

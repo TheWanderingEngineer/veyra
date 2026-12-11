@@ -274,6 +274,38 @@ void RegisterBookmarkTools(ToolRegistry& r) {
                                "Moves favorites " + tools::ListText(names, 10) +
                                    " (and anything inside folders) to Recently deleted, kept 30 days."};
           },
+      // The card names what goes: titles (and item counts of folders) of up to 10 of them.
+      .prepare =
+          [](std::shared_ptr<ToolCall> call, std::function<void(ApprovalAsk)> ready) {
+            const std::vector<int> ids = call->IntList("bookmark_ids");
+            std::vector<std::pair<std::string, std::string>> asks;
+            for (size_t i = 0; i < ids.size() && i < 10; ++i) {
+              asks.emplace_back("bookmarks.tree", "{\"root\":" + std::to_string(ids[i]) + ",\"depth\":1}");
+            }
+            tools::BridgeAll(call, std::move(asks), [ids, ready](std::vector<BridgeResult> results) {
+              std::vector<std::string> names;
+              for (size_t i = 0; i < ids.size(); ++i) {
+                std::string name = "#" + std::to_string(ids[i]);
+                if (i < results.size() && results[i].ok) {
+                  const Value v = tools::ValueOf(results[i]);
+                  const Value* roots = tools::Get(v, "roots");
+                  if (roots && roots->type == Value::Type::kArray && !roots->array.empty()) {
+                    const Value& n = roots->array.front();
+                    name = tools::CardName(tools::GetString(n, "title"));
+                    if (tools::GetString(n, "type") == "folder") {
+                      name = "folder " + name + " (" +
+                             std::to_string(static_cast<int64_t>(tools::GetNumber(n, "childCount"))) + " items)";
+                    }
+                  }
+                }
+                names.push_back(name);
+              }
+              ready(ApprovalAsk{ids.size() == 1 ? "Delete a favorite"
+                                                : "Delete " + std::to_string(ids.size()) + " favorites",
+                                "Moves " + tools::ListText(names, 10) +
+                                    " to Recently deleted (kept 30 days, can be restored)."});
+            });
+          },
       .run =
           [](std::shared_ptr<ToolCall> call) {
             const std::string a = "{\"ids\":" + tools::IntArrayJson(call->IntList("bookmark_ids")) + "}";
