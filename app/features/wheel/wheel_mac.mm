@@ -388,6 +388,8 @@ double g_finger_x = 0, g_finger_y = 0;  // Where the contact armed (screen DIPs)
 #if VEYRA_TEST_HOOKS
 bool g_test_scrolled = false;  // Test posting: this contact has begun scrolling.
 bool g_test_flicking = false;  // Test posting: momentum began.
+int g_monitor_events = 0;      // Events the monitor handled, and the slowest (µs).
+int g_monitor_max_us = 0;
 #endif
 
 int64_t UptimeMs() { return static_cast<int64_t>([NSProcessInfo processInfo].systemUptime * 1000.0); }
@@ -554,7 +556,18 @@ void InstallFingers(FingerHooks hooks) {
                            NSEventMaskOtherMouseDown | NSEventMaskKeyDown;
   g_finger_monitor = [NSEvent addLocalMonitorForEventsMatchingMask:mask
                                                            handler:^NSEvent*(NSEvent* e) {
-                                                             return e ? HandleFingers(e) : e;
+                                                             if (!e) return e;
+#if VEYRA_TEST_HOOKS
+                                                             const CFTimeInterval t0 = CACurrentMediaTime();
+                                                             NSEvent* r = HandleFingers(e);
+                                                             const int us = static_cast<int>(
+                                                                 (CACurrentMediaTime() - t0) * 1e6);
+                                                             ++g_monitor_events;
+                                                             g_monitor_max_us = std::max(g_monitor_max_us, us);
+                                                             return r;
+#else
+                                                             return HandleFingers(e);
+#endif
                                                            }];
 }
 
@@ -671,6 +684,10 @@ bool PostTestFingers(CefWindowHandle window, const char* type, double x, double 
 }
 
 std::string FingerStateForTests() { return StateName(Fingers().state()); }
+void FingerStatsForTests(int* events, int* max_us) {
+  *events = g_monitor_events;
+  *max_us = g_monitor_max_us;
+}
 #endif
 
 }  // namespace input

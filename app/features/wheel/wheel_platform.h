@@ -127,6 +127,8 @@ void PostTestMouse(CefWindowHandle window, const char* type, double x, double y)
 bool PostTestFingers(CefWindowHandle window, const char* type, double x, double y, double dx, double dy);
 // The recognizer's state ("idle", "arming", "held", "open", "draining", "ignored"; "" on Windows).
 std::string FingerStateForTests();
+// How many events the trackpad monitor saw and the slowest one's handling time (µs).
+void FingerStatsForTests(int* events, int* max_us);
 #endif
 
 }  // namespace veyra::wheel::input

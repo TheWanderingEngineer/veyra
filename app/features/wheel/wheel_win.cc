@@ -493,6 +493,7 @@ void PostTestMouse(CefWindowHandle window, const char* type, double x, double y)
 }
 bool PostTestFingers(CefWindowHandle, const char*, double, double, double, double) { return false; }
 std::string FingerStateForTests() { return std::string(); }
+void FingerStatsForTests(int* events, int* max_us) { *events = *max_us = 0; }
 #endif
 
 }  // namespace input

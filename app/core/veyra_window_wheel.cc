@@ -757,6 +757,10 @@ bool VeyraWindow::HandleWheelTestCommand(const std::string& cmd, CefRefPtr<CefDi
     d->SetInt("requests", WheelTest().requests);
     d->SetString("context", WheelTest().last_context);
     d->SetString("fingers", wheel::input::FingerStateForTests());
+    int finger_events = 0, finger_max_us = 0;
+    wheel::input::FingerStatsForTests(&finger_events, &finger_max_us);
+    d->SetInt("fingersEvents", finger_events);
+    d->SetInt("fingersMaxUs", finger_max_us);
     CefRefPtr<CefListValue> ran = CefListValue::Create();
     for (const std::string& r : WheelTest().ran) ran->SetString(ran->GetSize(), r);
     d->SetList("ran", ran);

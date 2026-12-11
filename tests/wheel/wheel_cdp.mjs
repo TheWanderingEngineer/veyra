@@ -56,13 +56,19 @@ v.oncanplay=()=>{window.__vidReady=true;};v.play().catch(()=>{});};rec.start();s
 </body></html>`;
 const CANCEL = `<!doctype html><html><head><title>Cancels</title></head><body style="margin:0;height:100vh;background:#eef">
 <p>This page cancels its context menu.</p><script>addEventListener('contextmenu',(e)=>e.preventDefault());</script></body></html>`;
+// A tall page for the trackpad checks (Mac): a link and a text field near the top.
+const SCROLL = `<!doctype html><html><head><meta charset="utf-8"><title>Scroll</title></head>
+<body style="margin:0;height:5000px;background:linear-gradient(#eef3ff,#fff1e8)">
+<a id="lnk" href="/target" style="position:absolute;left:40px;top:60px;font:22px system-ui">A link to another page</a>
+<input id="field" style="position:absolute;left:40px;top:130px;width:220px;font:18px system-ui" placeholder="A text field">
+</body></html>`;
 const server = createServer((req, res) => {
   if (req.url === '/img.png') {
     res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'max-age=600' });
     return res.end(PNG);
   }
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-  res.end(req.url.startsWith('/cancel') ? CANCEL : req.url.startsWith('/target') ? '<title>Target</title><p>Target page' : PAGE);
+  res.end(req.url.startsWith('/cancel') ? CANCEL : req.url.startsWith('/scroll') ? SCROLL : req.url.startsWith('/target') ? '<title>Target</title><p>Target page' : PAGE);
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -753,6 +759,196 @@ if (settings) {
   await call('tabs.activate', { id: settingsTab });
   await wheelCall(settings, 'wheel.setActions', { context: 'page', actions: savedPage });
   await wheelCall(settings, 'wheel.setActions', { context: 'veyra', actions: savedVeyra });
+}
+
+// 12c. Mac trackpad: two fingers resting (no press) for the hold time open the wheel; sliding them picks; lifting
+// runs. Scroll events with the trackpad's phases are posted to Veyra's own queue (NSEvents made from CGEvents, never
+// posted to the system); they reach the page like real ones, so a normal scroll is checked to still scroll it.
+if (mac) {
+  await go(`${base}/scroll`);
+  const sp = await pageTarget(`${base}/scroll`);
+  check(!!sp, 'trackpad: scroll fixture page');
+  if (sp) {
+    await until(async () => (await sp.js('document.readyState')) === 'complete', 5000);
+    const scrollY = () => sp.js('Math.round(scrollY)');
+    const top = async () => {
+      await sp.js('scrollTo(0, 0)');
+      await until(async () => (await scrollY()) === 0, 2000);
+    };
+    const fingers = async (type, p, dx = 0, dy = 0) => {
+      const r = await call('wheel.testFingers', { type, x: p.x, y: p.y, dx, dy });
+      return !!(r && r.ok);
+    };
+    const opened = async (opens0, ms = 2000) =>
+      until(async () => {
+        const st = await state();
+        return st.opens > opens0 && st.open && st.visible ? st : null;
+      }, ms, 20);
+    const settle = async () => {
+      await sleep(350);
+      return state();
+    };
+    const fp = await toScreen(420, 320);
+    const ringIndex = (s, id) => s.wedges.indexOf(id);
+
+    // A normal two-finger scroll: the fingers move at once. The page scrolls; no wheel.
+    {
+      const s0 = await state();
+      check(await fingers('down', fp), 'trackpad: a "fingers down" event can be posted');
+      for (let k = 0; k < 6; k++) await fingers('move', fp, 0, -40);
+      await fingers('up', fp);
+      // Its flick goes on scrolling (momentum passes through).
+      const y1 = await until(async () => (await scrollY()) > 0 ? scrollY() : null, 2000);
+      check(!!y1 && y1 > 0, 'trackpad: a two-finger scroll still scrolls the page', `scrollY ${y1}`);
+      for (let k = 0; k < 3; k++) await fingers('flick', fp, 0, -30);
+      await fingers('flickEnd', fp);
+      const y2 = await until(async () => ((await scrollY()) > y1 ? scrollY() : null), 2000);
+      check(!!y2, 'trackpad: the momentum of a normal scroll still scrolls the page', `scrollY ${y1} -> ${y2}`);
+      await sleep(500);
+      const s1 = await state();
+      check(s1.opens === s0.opens, 'trackpad: a scroll that moves first never opens the wheel', s1.fingers);
+      info(`trackpad monitor: ${s1.fingersEvents} events, slowest ${s1.fingersMaxUs} µs (it returns every event at once)`);
+      check(s1.fingersMaxUs >= 0 && s1.fingersMaxUs < 2000, 'trackpad: the event monitor never holds an event up (< 2 ms each)', `${s1.fingersMaxUs} µs`);
+    }
+
+    // Lifted before the hold time (a two-finger tap's touch): nothing.
+    {
+      await top();
+      const s0 = await state();
+      await fingers('down', fp);
+      await sleep(100);
+      await fingers('up', fp);
+      await sleep(500);
+      check((await state()).opens === s0.opens && (await scrollY()) === 0, 'trackpad: lifting before the hold time does nothing');
+    }
+
+    // Resting: the wheel opens after the hold time, centred at the pointer; sliding picks; lifting runs.
+    {
+      await top();
+      const s0 = await state();
+      const t0 = Date.now();
+      await fingers('down', fp);
+      const s = await opened(s0.opens);
+      const took = Date.now() - t0;
+      check(!!s, 'trackpad: two fingers resting open the wheel (no press)', s ? `${took} ms after the touch (hold 250 ms)` : (await state()).trace.slice(-5).join(' '));
+      if (s) {
+        check(took >= 240, 'trackpad: not before the hold time', `${took} ms`);
+        check(s.fingers === 'open' && s.context === 'page', 'trackpad: the page ring, held by the fingers', `${s.fingers} ${s.context}`);
+        check(Math.abs(s.cx - fp.x) < 2 && Math.abs(s.cy - fp.y) < 2, 'trackpad: the ring is centred at the pointer',
+          `${s.cx.toFixed(0)},${s.cy.toFixed(0)} vs ${fp.x.toFixed(0)},${fp.y.toFixed(0)}`);
+        check(s.openMs >= 0 && s.openMs < 120, 'trackpad: the first frame is up within 120 ms of the decision', `${s.openMs} ms`);
+        info(`trackpad open: ${s.trace.filter((x) => x.startsWith('fingers')).slice(-3).join(' ')}`);
+        await fingers('move', fp, 0, -30);
+        await fingers('move', fp, 0, -30);
+        check(!!(await until(async () => (await state()).selected === ringIndex(s, 'newTab'), 1500)), 'trackpad: sliding up selects the top wedge (New tab)');
+        await fingers('move', fp, 300, 0);
+        check(!!(await until(async () => (await state()).selected === ringIndex(s, 'vaultPage'), 1500)), 'trackpad: sliding right selects the right wedge (Vault)');
+        await fingers('move', fp, -94, -200);
+        check(!!(await until(async () => (await state()).selected === ringIndex(s, 'newTab'), 1500)), 'trackpad: sliding back up selects New tab again (the reach is clamped)');
+        check((await scrollY()) === 0, 'trackpad: the page does not scroll under the open wheel');
+        await fingers('up', fp);
+        const after = await until(async () => {
+          const x = await state();
+          return !x.open && x.ran.includes('newTab') ? x : null;
+        }, 3000);
+        check(!!after && after.lastRan === 'newTab', 'trackpad: lifting the fingers runs the selected action (New tab)', after ? after.lastRan : (await state()).lastRan);
+        // The flick after the lift is swallowed too.
+        for (let k = 0; k < 3; k++) await fingers('flick', fp, 0, -30);
+        await fingers('flickEnd', fp);
+        await sleep(400);
+        const st = await state();
+        check(st.tabs.length === 2 && !st.tabs.find((t) => t.active).url.startsWith(base), 'trackpad: New tab opened', st.tabs.map((t) => t.url).join(' '));
+        await closeOtherTabs(fixtureTab);
+        await sleep(300);
+        check((await scrollY()) === 0, 'trackpad: the momentum after a lift does not scroll the page');
+      }
+    }
+
+    // Lifting in the centre cancels (nothing runs); a press while open closes it and the fingers' scroll stays away.
+    {
+      await top();
+      let s0 = await state();
+      await fingers('down', fp);
+      let s = await opened(s0.opens);
+      if (check(!!s, 'trackpad: opens again')) {
+        await fingers('move', fp, 0, -60);
+        await fingers('move', fp, 0, 60);
+        await until(async () => (await state()).selected === -1, 1000);
+        await fingers('up', fp);
+        const after = await until(async () => ((x) => (!x.open ? x : null))(await state()), 2000);
+        check(!!after && after.lastRan === '', 'trackpad: lifting in the centre runs nothing');
+        await settle();
+      }
+      s0 = await state();
+      await fingers('down', fp);
+      s = await opened(s0.opens);
+      if (s) {
+        await mouse('ldown', fp);
+        await mouse('lup', fp);
+        const after = await until(async () => ((x) => (!x.open ? x : null))(await state()), 2000);
+        check(!!after && after.closeReason === 'dismissed' && after.lastRan === '', 'trackpad: a click while the fingers hold the wheel closes it', after && after.closeReason);
+        await fingers('move', fp, 0, -60);
+        await fingers('move', fp, 0, -60);
+        await sleep(300);
+        check((await scrollY()) === 0, 'trackpad: the rest of that touch does not scroll the page');
+        await fingers('up', fp);
+        await settle();
+      } else check(false, 'trackpad: opened for the click test');
+    }
+
+    // A press while arming (a two-finger click comes as a right press; here a left click) cancels the gesture.
+    {
+      const s0 = await state();
+      await fingers('down', fp);
+      await mouse('ldown', fp);
+      await mouse('lup', fp);
+      await sleep(600);
+      check((await state()).opens === s0.opens, 'trackpad: a press while the fingers rest cancels the gesture');
+      await fingers('up', fp);
+      await settle();
+    }
+
+    // What is under the pointer: a link gives the link ring; a text field never opens it.
+    {
+      const lp = await center(sp, '#lnk');
+      const s0 = await state();
+      await fingers('down', lp);
+      const s = await opened(s0.opens);
+      check(!!s && s.context === 'link' && s.wedges[0] === 'openLinkTab', 'trackpad: over a link, the link ring', s && `${s.context} ${s.wedges.join(',')}`);
+      if (s) {
+        await fingers('up', lp);
+        await settle();
+        const r = await ringRun(lp, 'copyLink', 'trackpad link: Copy link (mouse hold on the same link)');
+        if (r) check((await lastReport('clipboard-text=')) === `clipboard-text=${base}/target`, 'trackpad link: the address is right');
+      }
+      const ip = await center(sp, '#field');
+      const s1 = await state();
+      await fingers('down', ip);
+      await sleep(700);
+      const s2 = await state();
+      check(s2.opens === s1.opens && s2.trace.includes('fingers-editable'), 'trackpad: never over a text field', s2.trace.slice(-3).join(' '));
+      await fingers('up', ip);
+      await settle();
+    }
+
+    // The setting: off, resting fingers do nothing (the mouse hold still works).
+    if (settings) {
+      const off = await wheelCall(settings, 'wheel.set', { fingers: false });
+      check(off && off.fingers === false, 'trackpad: wheel.set {fingers: false} is stored');
+      const s0 = await state();
+      await fingers('down', fp);
+      await sleep(700);
+      check((await state()).opens === s0.opens, 'trackpad: switched off, resting fingers do nothing');
+      await fingers('up', fp);
+      const back = await wheelCall(settings, 'wheel.set', { fingers: true });
+      check(back && back.fingers === true, 'trackpad: back on');
+      const bad = await wheelCall(settings, 'wheel.set', { fingers: 'yes' });
+      check(bad && bad.error === 400, 'trackpad: wheel.set refuses a non-boolean fingers');
+    }
+    sp.close();
+  }
+  await go(`${base}/`);
+  await sleep(400);
 }
 
 // 13. Settings through the settings page: validation, then values the verify phase checks after a restart.
