@@ -14,11 +14,13 @@
 
 #include <cstdlib>
 #include <string>
+#include <vector>
 
 #include "app/core/perf_markers.h"
 #include "app/core/settings.h"
 #include "app/core/veyra_app.h"
 #include "app/core/veyra_window.h"
+#include "app/features/agent/agent_stdio.h"
 #include "app/platform/update_platform.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
@@ -337,6 +339,11 @@ void ScheduleTestKeys(const std::string& list) {
 @end
 
 int main(int argc, char* argv[]) {
+  // AGT-001: "Veyra --mcp-stdio" relays an MCP client's stdio to the running Veyra; no CEF, no window.
+  {
+    std::vector<std::string> args(argv, argv + argc);
+    if (veyra::agent::IsStdioShim(args)) return veyra::agent::RunStdioShim(args);
+  }
   // The macOS sandbox requires loading the framework at runtime.
   CefScopedLibraryLoader library_loader;
   if (!library_loader.LoadInMain()) return 1;

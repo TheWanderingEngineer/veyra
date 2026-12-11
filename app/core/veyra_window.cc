@@ -3101,6 +3101,59 @@ class WindowFeatureHost : public FeatureHost {
     return false;
   }
 
+  // ---- Agent connector (AGT-004, app/features/agent).
+  Feature* FeatureForCommand(std::string_view cmd) const override {
+    CEF_REQUIRE_UI_THREAD();
+    return profile_->features().FindForCommand(cmd);
+  }
+  bool RunWindowCommand(int window_id, const std::string& cmd, CefRefPtr<CefDictionaryValue> args,
+                        BridgeCallback callback) override {
+    CEF_REQUIRE_UI_THREAD();
+    for (VeyraWindow* win : MirrorWindows()) {  // Open normal windows only (never private ones).
+      if (win->window_id_ != window_id) continue;
+      // As the sidebar (no calling tab); the agent feature allowed |cmd| already.
+      if (!win->HandleCoreCommand(cmd, args ? args : CefDictionaryValue::Create(), "agent", nullptr, 0,
+                                  /*persistent=*/false, callback)) {
+        callback->Failure(404, "unknown command");
+      }
+      return true;
+    }
+    return false;
+  }
+  CefRefPtr<CefBrowser> TabBrowser(int tab_id) const override {
+    CEF_REQUIRE_UI_THREAD();
+    for (VeyraWindow* win : MirrorWindows()) {
+      if (VeyraWindow::Tab* tab = win->FindTabById(tab_id); tab && !tab->closing) return tab->browser;
+    }
+    return nullptr;
+  }
+  int OpenBackgroundWindow(const std::string& url, bool keep_focus) override {
+    CEF_REQUIRE_UI_THREAD();
+    if (url.empty() || IsUiUrl(url)) return 0;
+    VeyraWindow* front = keep_focus ? VeyraWindow::NormalWindowOf(profile_) : nullptr;
+    RestoredWindow window;
+    RestoredTab tab;
+    tab.url = url;
+    window.tabs.push_back(tab);
+    const int id = VeyraWindow::CreateRestored(window, /*is_private=*/false, profile_->id());
+    // CEF shows (and activates) a new window; the owner's window goes back in front.
+    if (front && front->window_ && !front->closing_) front->window_->Activate();
+    return id;
+  }
+  int OpenTabInWindow(int window_id, const std::string& url, bool activate) override {
+    CEF_REQUIRE_UI_THREAD();
+    if (url.empty() || IsUiUrl(url)) return 0;
+    for (VeyraWindow* win : MirrorWindows()) {
+      if (win->window_id_ != window_id) continue;
+      VeyraWindow::NewTabOptions options;  // At the end.
+      options.activate = activate;
+      const int id = win->InsertNewTab(url, options);
+      win->PushState();
+      return id;
+    }
+    return 0;
+  }
+
  private:
   // Normal windows of this profile that are open (mirrored groups never live
   // in private windows).

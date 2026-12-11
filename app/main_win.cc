@@ -2,10 +2,15 @@
 // renamed), which provides Chromium sandbox support (SEC-001).
 
 #include <windows.h>
+#include <shellapi.h>
+
+#include <string>
+#include <vector>
 
 #include "app/core/perf_markers.h"
 #include "app/core/settings.h"
 #include "app/core/veyra_app.h"
+#include "app/features/agent/agent_stdio.h"
 #include "app/features/defaultbrowser/defaultbrowser.h"
 #include "app/platform/shell_integration.h"
 #include "app/services/shell/shell_registration.h"
@@ -15,7 +20,27 @@
 
 namespace {
 
+// The process's arguments as UTF-8 (for checks that run before CEF).
+std::vector<std::string> Utf8Args() {
+  std::vector<std::string> out;
+  int argc = 0;
+  LPWSTR* argv = ::CommandLineToArgvW(::GetCommandLineW(), &argc);
+  if (!argv) return out;
+  for (int i = 0; i < argc; ++i) {
+    const int n = ::WideCharToMultiByte(CP_UTF8, 0, argv[i], -1, nullptr, 0, nullptr, nullptr);
+    std::string s(n > 0 ? n - 1 : 0, '\0');
+    if (n > 1) ::WideCharToMultiByte(CP_UTF8, 0, argv[i], -1, s.data(), n, nullptr, nullptr);
+    out.push_back(std::move(s));
+  }
+  ::LocalFree(argv);
+  return out;
+}
+
 int RunMain(HINSTANCE instance, void* sandbox_info) {
+  // AGT-001: "veyra.exe --mcp-stdio" relays an MCP client's stdio to the running Veyra; no CEF, no window.
+  if (const std::vector<std::string> args = Utf8Args(); veyra::agent::IsStdioShim(args)) {
+    return veyra::agent::RunStdioShim(args);
+  }
   CefMainArgs main_args(instance);
   CefRefPtr<veyra::VeyraApp> app(new veyra::VeyraApp);
 
