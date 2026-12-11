@@ -908,8 +908,9 @@ Value CanvasView(const Value& data, size_t max_texts) {
       const Value* rich = CMember(o, "text");
       if (!rich || rich->type != T::kArray || texts.array.size() >= max_texts) continue;
       std::string text;
-      for (const Value& block : rich->array) {
-        if (!text.empty()) text += "\n";
+      for (size_t bi = 0; bi < rich->array.size(); ++bi) {
+        const Value& block = rich->array[bi];
+        if (bi) text += "\n";
         if (const Value* runs = CMember(block, "r"); runs && runs->type == T::kArray) {
           for (const Value& r : runs->array) text += StrOf(CMember(r, "t"));
         }
