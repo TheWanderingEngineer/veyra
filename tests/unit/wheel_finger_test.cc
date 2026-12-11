@@ -243,6 +243,18 @@ TEST(WheelFingers, APressWhileOpenDismissesAndTheRestOfTheContactIsSwallowed) {
   EXPECT_TRUE(g.Touches(3).dismissed);
 }
 
+TEST(WheelFingers, ALostEndNeverBlocksScrollingForLong) {
+  FingerHold f;
+  Down(f, 0);
+  f.Tick(250);
+  f.Opened(true);
+  f.Scroll(300, P::kChanged, M::kNone, 0, 10);
+  f.Closed();  // Focus lost; the fingers' end never reaches Veyra.
+  EXPECT_FALSE(f.Scroll(2800, P::kChanged, M::kNone, 0, 10).pass);  // Still that touch.
+  EXPECT_TRUE(f.Scroll(6000, P::kBegan, M::kNone, 0, 10).pass);     // Silent for 3 s: a new scroll, the page's.
+  EXPECT_EQ(f.state(), S::kIgnored);
+}
+
 TEST(WheelFingers, ClosedElsewhereSwallowsTheRest) {
   FingerHold f;
   Down(f, 0);

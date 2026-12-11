@@ -39,6 +39,7 @@ struct FingerConfig {
   int momentum_quiet_ms = 150;  // A "may begin" this soon after a momentum event stops a flick: never arms.
   int typing_quiet_ms = 600;    // Nor this soon after a key (fingers resting on the trackpad while typing).
   int drain_ms = 2500;          // Momentum after a taken gesture is swallowed for at most this long.
+  int stale_ms = 3000;          // A dismissed contact silent this long (its end lost?): the next scroll is the page's.
 };
 
 class FingerHold {
@@ -105,6 +106,8 @@ class FingerHold {
   int hold_ms_ = 0;
   int64_t last_momentum_ms_ = -1000000;
   int64_t last_key_ms_ = -1000000;
+  int64_t last_seen_ms_ = 0;   // The last scroll event (any).
+  int64_t last_event_ms_ = 0;  // The last scroll event of the taken contact.
   bool pending_arm_ = false;  // Out::arm was asked; Arm() answers.
   bool momentum_running_ = false;
   int64_t drain_until_ = 0;

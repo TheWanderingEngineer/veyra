@@ -41,6 +41,8 @@ void FingerHold::Clamp() {
 
 FingerHold::Out FingerHold::Scroll(int64_t t_ms, ScrollPhase phase, MomentumPhase momentum, double dx, double dy) {
   Out out;
+  last_seen_ms_ = t_ms;
+  if (state_ == State::kOpen) last_event_ms_ = t_ms;
   // Momentum (the scroll that goes on after a flick): never a contact of its own.
   if (momentum != MomentumPhase::kNone) {
     last_momentum_ms_ = t_ms;
@@ -48,7 +50,7 @@ FingerHold::Out FingerHold::Scroll(int64_t t_ms, ScrollPhase phase, MomentumPhas
     if (state_ == State::kOpen) {
       out.pass = false;
     } else if (state_ == State::kDraining) {
-      if (t_ms <= drain_until_ || !contact_ended_) {
+      if (contact_ended_ ? t_ms <= drain_until_ : t_ms - last_event_ms_ <= config_.stale_ms) {
         out.pass = false;
         if (momentum == MomentumPhase::kEnded && contact_ended_) state_ = State::kIdle;
       } else {
@@ -93,10 +95,13 @@ FingerHold::Out FingerHold::Scroll(int64_t t_ms, ScrollPhase phase, MomentumPhas
           }
           return out;
         case State::kDraining:
-          if (!contact_ended_) {
+          if (!contact_ended_ && t_ms - last_event_ms_ <= config_.stale_ms) {
             out.pass = false;  // The fingers of a dismissed ring are still down.
+            last_event_ms_ = t_ms;
           } else {
-            state_ = State::kIgnored;  // A scroll whose "may begin" never came: not ours.
+            // A scroll whose "may begin" never came, or long after the dismissed contact went quiet (its end was
+            // lost): not ours.
+            state_ = State::kIgnored;
           }
           return out;
         case State::kIdle:
@@ -176,6 +181,7 @@ FingerHold::Out FingerHold::Interrupt() {
       out.pass = false;
       state_ = State::kDraining;
       contact_ended_ = false;
+      last_event_ms_ = last_seen_ms_;
       break;
     default:
       break;
@@ -197,6 +203,7 @@ void FingerHold::Closed() {
   if (state_ == State::kOpen) {
     state_ = State::kDraining;
     contact_ended_ = false;
+    last_event_ms_ = last_seen_ms_;
   } else if (state_ == State::kHeld) {
     state_ = State::kIgnored;
   }
