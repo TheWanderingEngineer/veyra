@@ -163,7 +163,7 @@
             <span class="label" id="wheel-activation-label">Choosing an action</span>
             <span class="hint">
               {s.activation === 'release'
-                ? 'Move toward an action and let go of the button. Letting go in the middle closes the wheel.'
+                ? `Move toward an action and let go of the button${isMac && s.fingers ? ' (or lift the fingers)' : ''}. Letting go in the middle closes the wheel.`
                 : 'The wheel stays open when you let go; click an action. Esc or a click outside closes it.'}
             </span>
           </div>
