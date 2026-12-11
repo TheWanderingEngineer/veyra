@@ -93,6 +93,8 @@ test('settings data layer: replies are validated, labels and moves', () => {
   assert.equal(s.contexts.page.actions.length, 1, 'repeated and malformed ids dropped');
   assert.deepEqual(s.contexts.link.actions, []);
   assert.deepEqual(s.holdChoices, [250, 500, 700, 1000, 1500, 2000]);
+  assert.equal(s.fingers, true, 'the trackpad gesture is on unless the reply says false');
+  assert.equal(A.parseWheel({ fingers: false }).fingers, false);
   assert.throws(() => A.parseWheel(null));
   assert.equal(A.holdLabel(250), '250 ms');
   assert.equal(A.holdLabel(1000), '1 s');

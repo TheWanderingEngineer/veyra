@@ -1,7 +1,7 @@
 <script lang="ts">
-  // Quick Wheel section of veyra://settings/#wheel (UI-060): on/off, hold time, how a wedge is chosen, the look, the
-  // ring of each context (drag or Alt+Up/Down to reorder, switch actions on and off, reset), and this device's
-  // "Sync Quick Wheel settings" switch. A lazy chunk (sections.ts). Contract: docs/bridge/wheel.md.
+  // Quick Wheel section of veyra://settings/#wheel (UI-060): on/off, hold time, the Mac trackpad gesture, how a wedge
+  // is chosen, the look, the ring of each context (drag or Alt+Up/Down to reorder, switch actions on and off, reset),
+  // and this device's "Sync Quick Wheel settings" switch. A lazy chunk (sections.ts). Contract: docs/bridge/wheel.md.
   import { onMount } from 'svelte';
   import type { SectionProps } from './sections';
   import { onPageEvent } from './api';
@@ -128,7 +128,7 @@
 {:else if !s}
   <div class="card"><div class="row"><StatePanel compact kind="loading" /></div></div>
 {:else}
-  {#if show('wheel-enabled') || show('wheel-hold') || show('wheel-activation') || show('wheel-look')}
+  {#if show('wheel-enabled') || show('wheel-hold') || (isMac && show('wheel-fingers')) || show('wheel-activation') || show('wheel-look')}
     <div class="card">
       {#if show('wheel-enabled')}
         <div class="row" id="wheel-enabled">
@@ -143,9 +143,18 @@
         <div class="row" id="wheel-hold">
           <div class="text">
             <span class="label" id="wheel-hold-label">Hold time</span>
-            <span class="hint">How long to hold the button before the wheel opens instead of the menu.</span>
+            <span class="hint">How long to hold the button{isMac && s.fingers ? ' (or rest two fingers)' : ''} before the wheel opens.</span>
           </div>
           <Select value={s.holdMs} options={holdOptions} labelledby="wheel-hold-label" disabled={!s.enabled} onchange={(v) => update({ holdMs: v })} />
+        </div>
+      {/if}
+      {#if isMac && show('wheel-fingers')}
+        <div class="row" id="wheel-fingers">
+          <div class="text">
+            <label class="label" for="wheel-fingers-switch">Trackpad: hold two fingers</label>
+            <span class="hint">Rest two fingers on the trackpad without pressing for the hold time. Slide them toward an action and lift them to run it.</span>
+          </div>
+          <Switch id="wheel-fingers-switch" checked={s.fingers} disabled={!s.enabled} onchange={(e) => update({ fingers: e.currentTarget.checked })} />
         </div>
       {/if}
       {#if show('wheel-activation')}

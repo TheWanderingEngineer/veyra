@@ -209,6 +209,7 @@ export const INTENTS: { q: string[]; t: string[] }[] = [
     t: ['setting:wheel-enabled', 'setting:wheel-actions'],
   },
   { q: ['wheel delay', 'wheel hold time', 'right click delay'], t: ['setting:wheel-hold'] },
+  { q: ['trackpad wheel', 'two finger wheel', 'two fingers hold', 'trackpad gesture'], t: ['setting:wheel-fingers'] },
   { q: ['customize wheel', 'wheel actions', 'reorder wheel'], t: ['setting:wheel-actions'] },
 ];
 
@@ -290,6 +291,7 @@ export const LABELS: Record<string, string> = {
   credits: 'Live background credits',
   'wheel-enabled': 'Quick Wheel',
   'wheel-hold': 'Quick Wheel hold time',
+  'wheel-fingers': 'Quick Wheel: hold two fingers on the trackpad',
   'wheel-activation': 'Quick Wheel: choosing an action',
   'wheel-look': 'Quick Wheel look',
   'wheel-actions': 'Quick Wheel actions',

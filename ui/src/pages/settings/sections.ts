@@ -131,6 +131,8 @@ export const SECTIONS: SettingsSection[] = [
     entries: [
       { id: 'wheel-enabled', text: 'Quick Wheel radial pie menu hold right mouse button click gesture on off context menu' },
       { id: 'wheel-hold', text: 'Hold time delay long press milliseconds seconds right button wheel' },
+      // macOS only (the row is hidden elsewhere).
+      { id: 'wheel-fingers', text: 'Trackpad two fingers rest hold touch no press Mac wheel gesture' },
       { id: 'wheel-activation', text: 'Choose action release click activate select wedge wheel' },
       { id: 'wheel-look', text: 'Labels icons only compact comfortable size wheel look' },
       { id: 'wheel-actions', text: 'Wheel actions order reorder drag customize page link image text selection video veyra pages reset defaults' },

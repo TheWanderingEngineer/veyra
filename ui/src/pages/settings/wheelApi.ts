@@ -28,6 +28,8 @@ export interface WheelSettings {
   labels: boolean;
   size: 'comfortable' | 'compact';
   sync: boolean;
+  /** Mac trackpad: two fingers resting (no press) for the hold time open the wheel. */
+  fingers: boolean;
   holdChoices: number[];
   contexts: Record<WheelContext, { actions: WheelAction[]; defaults: string[] }>;
 }
@@ -65,6 +67,7 @@ export function parseWheel(v: unknown): WheelSettings {
     labels: v.labels !== false,
     size: v.size === 'compact' ? 'compact' : 'comfortable',
     sync: v.sync !== false,
+    fingers: v.fingers !== false,
     holdChoices: holdChoices.length ? holdChoices : [250, 500, 700, 1000, 1500, 2000],
     contexts,
   };
@@ -88,7 +91,7 @@ export const enabledCount = (actions: readonly WheelAction[]): number => actions
 
 export const wheelApi = {
   get: async () => parseWheel(await api.call('wheel.get')),
-  set: async (patch: Partial<Pick<WheelSettings, 'enabled' | 'holdMs' | 'activation' | 'labels' | 'size' | 'sync'>>) =>
+  set: async (patch: Partial<Pick<WheelSettings, 'enabled' | 'holdMs' | 'activation' | 'labels' | 'size' | 'sync' | 'fingers'>>) =>
     parseWheel(await api.call('wheel.set', patch)),
   setActions: async (context: WheelContext, actions: readonly WheelAction[]) =>
     parseWheel(await api.call('wheel.setActions', { context, actions: actions.map((a) => ({ id: a.id, on: a.on })) })),

@@ -202,7 +202,7 @@ bool IsValidSize(std::string_view v) { return v == "comfortable" || v == "compac
 bool IsSyncedWheelKey(std::string_view key) {
   if (key.rfind("wheel.", 0) != 0 || key == kPrefSync) return false;
   if (key == kPrefEnabled || key == kPrefHoldMs || key == kPrefActivation || key == kPrefLabels ||
-      key == kPrefSize) {
+      key == kPrefSize || key == kPrefFingers) {
     return true;
   }
   if (key.rfind(kPrefActionsPrefix, 0) == 0) {
