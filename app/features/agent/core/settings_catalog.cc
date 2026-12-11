@@ -227,7 +227,7 @@ std::vector<Def> Build() {
   ADD(B("wheel.labels", "wheel", "Quick Wheel labels", "Show text labels under the icons.")
           .Bool()
           .Set("wheel.set", "{\"labels\":$v}"));
-  ADD(B("wheel.size", "wheel", "Quick Wheel size", "Ring size.")
+  ADD(B("wheel.size", "wheel", "Quick Wheel size", "How big the ring is drawn: comfortable (default) or compact.")
           .Choice({"comfortable", "compact"})
           .Set("wheel.set", "{\"size\":$v}"));
   ADD(B("wheel.sync", "wheel", "Sync Quick Wheel settings",

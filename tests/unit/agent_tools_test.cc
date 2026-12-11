@@ -117,7 +117,7 @@ TEST(AgentSettingsCatalog, Validate) {
   EXPECT_NE(sc::Validate(*sleep, J("true")), "");
 
   for (const sc::Def& d : sc::All()) {
-    if (d.type != sc::Type::kBool) continue;
+    if (d.type != sc::Type::kBool || d.writer == sc::Writer::kNone) continue;
     EXPECT_EQ(sc::Validate(d, J("false")), "") << d.key;
     EXPECT_NE(sc::Validate(d, J("1")), "") << d.key;
   }

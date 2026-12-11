@@ -1,6 +1,8 @@
 // Agent tools: favorites (bookmarks) and the favorites bar (docs/bridge/bookmarks.md). Veyra's UI calls bookmarks
 // "favorites"; the roots are 1 Favorites bar, 2 Other favorites, 3 Mobile favorites.
 
+#include <functional>
+#include <map>
 #include <string>
 
 #include "app/features/agent/agent_tool.h"
@@ -278,24 +280,27 @@ void RegisterBookmarkTools(ToolRegistry& r) {
       .prepare =
           [](std::shared_ptr<ToolCall> call, std::function<void(ApprovalAsk)> ready) {
             const std::vector<int> ids = call->IntList("bookmark_ids");
-            std::vector<std::pair<std::string, std::string>> asks;
-            for (size_t i = 0; i < ids.size() && i < 10; ++i) {
-              asks.emplace_back("bookmarks.tree", "{\"root\":" + std::to_string(ids[i]) + ",\"depth\":1}");
-            }
-            tools::BridgeAll(call, std::move(asks), [ids, ready](std::vector<BridgeResult> results) {
+            // One walk of the whole tree (bookmarks.tree with a root lists folders only).
+            tools::BridgeAll(call, {{"bookmarks.tree", "{\"depth\":0}"}}, [ids, ready](std::vector<BridgeResult> results) {
+              std::map<int, const Value*> found;
+              const Value tree = tools::ValueOf(results.front());
+              std::function<void(const Value&)> walk = [&](const Value& list) {
+                if (list.type != Value::Type::kArray) return;
+                for (const Value& n : list.array) {
+                  found[static_cast<int>(tools::GetNumber(n, "id"))] = &n;
+                  if (const Value* kids = tools::Get(n, "children")) walk(*kids);
+                }
+              };
+              if (const Value* roots = tools::Get(tree, "roots")) walk(*roots);
               std::vector<std::string> names;
               for (size_t i = 0; i < ids.size(); ++i) {
                 std::string name = "#" + std::to_string(ids[i]);
-                if (i < results.size() && results[i].ok) {
-                  const Value v = tools::ValueOf(results[i]);
-                  const Value* roots = tools::Get(v, "roots");
-                  if (roots && roots->type == Value::Type::kArray && !roots->array.empty()) {
-                    const Value& n = roots->array.front();
-                    name = tools::CardName(tools::GetString(n, "title"));
-                    if (tools::GetString(n, "type") == "folder") {
-                      name = "folder " + name + " (" +
-                             std::to_string(static_cast<int64_t>(tools::GetNumber(n, "childCount"))) + " items)";
-                    }
+                if (auto it = found.find(ids[i]); it != found.end()) {
+                  const Value& n = *it->second;
+                  name = tools::CardName(tools::GetString(n, "title"));
+                  if (tools::GetString(n, "type") == "folder") {
+                    name = "folder " + name + " (" +
+                           std::to_string(static_cast<int64_t>(tools::GetNumber(n, "childCount"))) + " items)";
                   }
                 }
                 names.push_back(name);

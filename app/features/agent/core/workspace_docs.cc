@@ -187,19 +187,6 @@ std::string ApplyCard(Value* board, Value* card, const CardFields& f, const IdFn
 
 Value* Nodes(Value* map) { return Member(map, "nodes"); }
 
-std::string ParentOf(const Value& map, std::string_view id) {
-  const Value* nodes = CMember(map, "nodes");
-  if (!nodes || !nodes->is_object()) return {};
-  for (const auto& [key, n] : nodes->object) {
-    const Value* kids = CMember(n, "kids");
-    if (!kids || kids->type != T::kArray) continue;
-    for (const Value& k : kids->array) {
-      if (k.is_string() && k.string == id) return key;
-    }
-  }
-  return {};
-}
-
 void MapViewInto(const Value& nodes, const std::string& id, Value* out, size_t* budget, int depth,
                  std::set<std::string>* seen) {
   const Value* n = nodes.Find(id);
