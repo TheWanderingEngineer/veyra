@@ -1661,6 +1661,19 @@ threat model: ADR-0014.
 | **AGT-013** | P1 | Tab and window tools: list_tabs, list_windows, open_tab, close_tabs (several = sensitive), activate_tab, move_tab, pin_tab, rename_tab, mute_tab, sleep_tab, wake_tab, set_never_sleep, duplicate_tab, reopen_closed_tab, group_tabs, ungroup_tabs, set_group, new_window. |
 | **AGT-014** | P1 | Tests: Node e2e with the official MCP TypeScript SDKs (1.x and 2.x) on Windows and macOS (`tests/agent/`), unit tests of the CEF-free core; no Claude account or credits needed. |
 
+### 35b. Agent Connector: Veyra-feature tools
+
+Added 2026-12-11 (spec item 5: tools for every Veyra feature an agent can use through the connector). Contract:
+`docs/bridge/agent.md` ("Veyra-feature tools"). IDs AGT-030..AGT-034 (AGT-001..029 are the connector core's).
+
+| ID | Pri | Requirement |
+|---|---|---|
+| **AGT-030** | P1 | Favorites (list, tree, search, lookup, add from an address or a tab, folders, rename, move, delete to Recently deleted, restore, open), history (search, recent, top sites, delete by visit, address, site or time range), downloads (list, pause, resume, cancel, remove, retry) and reading list (list, add, mark read, open, remove) tools. Deletes, retrying a download and removing from the reading list are sensitive and their approval card names the items. Private windows and their downloads are never shown. |
+| **AGT-031** | P1 | Vault and Stash tools: status, list, search, folders, item details with note text, save a page, a link, a note or the user's selected text, create folder, rename, move, tag, delete to the Vault Trash (sensitive, card names the items), restore, open; Stash list, add page / link / text / selection, open, keep in the Vault, remove (sensitive). Never keys. Signed out: every call tells the user to sign in to Sync in Veyra. Selected text is marked untrusted page content. |
+| **AGT-032** | P1 | Workspace tools: list documents of every kind (and recently deleted), read a document as structured JSON (Kanban, mind map, dashboard, Pomodoro, Canvas texts), open, create, delete (sensitive), restore; Kanban add / update / move / archive a card, checklist items, priority, due date, labels; mind map add a topic; dashboard add a widget (notes, to-dos, quick links, countdown, others unconfigured); Pomodoro status and start / pause / toggle / skip / reset through the documented route. Edits are the pages' own (limits, ids) and an open page shows them. |
+| **AGT-033** | P1 | Settings tools: get every user-facing setting (key, section, label, description, current value, allowed values, synced or not, read-only reason), search settings by words, change one (sensitive; validated like the Settings page and written through the same bridge command; the card shows current and new value and warns when a protection goes down). Never secrets, never the connector's own settings; password settings read-only. |
+| **AGT-034** | P1 | Shields (tab status and counts, settings and lists, per-site on/off and level: sensitive, a filter list off: sensitive), sync and devices (status without keys or sign-in flow data, devices, other devices' tabs, send a tab: sensitive), translation (translate / show original, state), reader view, ambient sounds (status, play a preset or mix with a sleep timer, pause), the Quick Wheel's configuration, and an allow-list of command palette commands. |
+
 ---
 
 *End of document. Changes to scope are made here first, then reflected in ADRs, `docs/STATUS.md`, and code.*

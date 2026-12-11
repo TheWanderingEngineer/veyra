@@ -171,3 +171,42 @@ timeoutMs}]}`. `active` turns false a minute after the last request.
   `tests/agent/agent_e2e.ps1 -ExePath <veyra.exe> [-ShotsDir <dir>]`, Mac
   `sh tests/agent/agent_e2e_mac.sh <Veyra.app> [shots dir]`. Fixture pages: `tests/agent/agent_server.mjs`. No
   Claude account or credits are used.
+
+## Veyra-feature tools (AGT-030..AGT-034)
+
+One file per group (`app/features/agent/tools_<group>.cc`), shared helpers in `tools_util.*`, CEF-free logic in
+`core/settings_catalog.*` (the settings an agent may see and change), `core/workspace_docs.*` (document edits done
+the way the pages do them) and `core/tool_json.*` (a JSON reader for Veyra's own data: depth 64, no size caps,
+unlike the update manifest reader). Unit tests: `tests/unit/agent_tools_test.cc`; end to end:
+`tests/agent/agent_tools_e2e.ps1` / `agent_tools_e2e_mac.sh` (`agent_tools_cdp.mjs`: an MCP client over HTTP).
+Risk: R read, A act, S sensitive (an approval card first; `prepare` puts names in the card).
+
+| Group (order) | Tools |
+|---|---|
+| bookmarks (110) | R `list_bookmarks`, `search_bookmarks`, `find_bookmark_for_url`, `list_deleted_bookmarks`; A `add_bookmark`, `create_bookmark_folder`, `edit_bookmark`, `move_bookmarks`, `restore_bookmarks`, `open_bookmarks`; S `delete_bookmarks` (card: titles, folder item counts) |
+| history (120) | R `search_history`, `recent_history`, `top_sites`; S `delete_history` (exactly one of visit_ids, url, host, time range; other calls fail without a card) |
+| downloads (130) | R `list_downloads` (private-window downloads left out); A `pause_download`, `resume_download`, `cancel_download`, `remove_download`; S `retry_download` (card: file name, address) |
+| reading_list (140) | R `list_reading_list`; A `add_to_reading_list`, `mark_reading_list_item`, `open_reading_list_item`; S `remove_from_reading_list` (card: title, address) |
+| vault (150) | R `vault_status`, `list_vault`, `search_vault`, `list_vault_folders`, `get_vault_item` (note text); A `save_to_vault` (page, link, note, or `selection: true`: the user's selected text as a note, result marked untrusted), `create_vault_folder`, `rename_vault_item`, `move_vault_items`, `tag_vault_items`, `restore_vault_items`, `open_vault_item`; S `delete_vault_items` (card: names). Never keys. Signed out: every call says to sign in to Sync in Veyra |
+| stash (160) | R `list_stash`; A `add_to_stash` (page, link, text, or `selection: true`), `open_stash_item`, `move_stash_item_to_vault`; S `remove_stash_item` (card: what it is) |
+| workspace (170) | R `list_documents`, `read_document` (Kanban columns/cards, mind map tree, dashboard widgets, Pomodoro state, Canvas texts), `pomodoro_status`; A `open_document`, `create_document`, `restore_document`, `kanban_add_card`, `kanban_update_card`, `kanban_move_card`, `kanban_archive_card`, `kanban_add_checklist_item`, `kanban_check_item`, `mindmap_add_topic`, `dashboard_add_widget`, `pomodoro_control`; S `delete_document` (card: kind and title) |
+| settings (180) | R `get_settings`, `search_settings`; S `set_setting` (card: section > label: current -> new, a warning when it lowers a protection, "synced" when it follows the account; refused calls fail without a card) |
+| shields (190) | R `shields_status`, `shields_settings`; S `shields_set_site`; A/S `shields_set_list` (turning a list off is S) |
+| sync (200) | R `sync_status` (plain fields only), `list_devices`, `list_other_devices_tabs`; S `send_tab_to_device` (card: address and device name) |
+| other (210) | R `translation_state`, `ambient_status`, `quick_wheel_config`, `list_palette_commands`; A `translate_page`, `reader_view`, `play_ambient`, `pause_ambient`, `run_palette_command` (an enum of 30 safe palette commands; never quit, close window, private window, devtools, extensions or setting changes) |
+
+Rules these follow:
+
+- **Workspace edits**: `workspace.get` -> edit the data like the page (`core/workspace_docs.*`, the pages' limits
+  and id formats) -> `workspace.save {id, rev, data, instance: "agent"}`; a 409 (the page saved meanwhile) is
+  retried on the fresh document up to 3 times. An open tab of the document reloads on `workspace.changed`.
+  Pomodoro start / pause / skip follow "Pomodoro from the browser" in [workspace.md](workspace.md): the event
+  `workspace.control` to an awake tab of that timer, else the timer opens in a background tab of the active window
+  with `?run=`.
+- **Settings**: every write goes through the bridge command the Settings page uses (`settings.set`,
+  `memory.setSettings`, `privacy.setDns`, ...), so the feature validates it as for the page; the catalog checks
+  type, choices and ranges first. Getter replies (`sync.status`, `translate.getConfig`, ...) are read only at the
+  catalog's path: a raw reply never reaches the agent. Not in the catalog: the connector's own settings, secrets
+  (sync recovery data, translation API keys), the update feed, profiles; password settings are read-only.
+- **Approval text**: sensitive tools have `describe` (ids and arguments) and `prepare` (looks up names: favorite
+  titles, Vault item names, the reading list title, the device name, the setting's current value).
