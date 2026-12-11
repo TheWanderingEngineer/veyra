@@ -530,6 +530,9 @@ if (!server || !settingsPage) {
   check(sl.json?.items?.length >= 3, 'list_stash', sl.text.slice(0, 300));
   const rm = await approved('remove_stash_item', { item_id: sText.json?.id }, 'once', ['Agent stash text']);
   check(!rm.isError, 'remove_stash_item (the card names it)', rm.text);
+  // A just-added item is on its way to the server (state pending): moving it needs it there.
+  check(await until(async () => (await tool('list_stash')).json?.items?.find((i) => i.id === sPage.json?.id)?.state === 'ready', 20000),
+        'the page in the Stash reaches the server (state ready)');
   const keep = await tool('move_stash_item_to_vault', { item_id: sPage.json?.id, folder_id: fid });
   check(!keep.isError, 'move_stash_item_to_vault', keep.text);
   const dev = await tool('list_devices');

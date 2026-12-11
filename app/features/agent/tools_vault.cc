@@ -610,7 +610,7 @@ void RegisterStashTools(ToolRegistry& r) {
       .name = "move_stash_item_to_vault",
       .title = "Keep a Stash item in the Vault",
       .description = "Moves a Stash item into the Vault for good (folder_id; default the folder used last). It "
-                     "leaves the Stash on every device.",
+                     "leaves the Stash on every device. An item still on its way (state pending or uploading) cannot move yet: wait until list_stash shows it ready.",
       .input_schema = std::string(R"({"type":"object","properties":{"item_id":{"type":"string","minLength":1,"maxLength":64},
           "folder_id":)") + kVaultId + R"(},"required":["item_id"]})",
       .risk = Risk::kAct,
