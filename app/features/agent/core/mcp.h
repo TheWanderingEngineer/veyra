@@ -122,4 +122,9 @@ class Server {
   std::map<std::string, Session> sessions_;
 };
 
+// One message of the stdio transport: newline-delimited JSON, so a message must not contain a raw line break.
+// Raw CR / LF in valid JSON can only be whitespace between tokens (inside strings they are escaped), so they become
+// spaces. The stdio shim (agent_stdio.cc) writes every reply through this.
+std::string StdioLine(std::string_view json);
+
 }  // namespace veyra::agent::mcp

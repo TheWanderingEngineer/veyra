@@ -365,5 +365,16 @@ TEST(AgentMcp, DecodeHeaderValue) {
   EXPECT_FALSE(mcp::DecodeHeaderValue("=?base64?QQ==QQ?="));
 }
 
+
+// The stdio transport is one JSON message per line: line breaks a reply carries as whitespace (a tool schema written
+// over several lines) must not split it (the Mac e2e's stdio client waited for an answer it could not parse).
+TEST(AgentMcp, StdioLineIsOneLine) {
+  EXPECT_EQ(mcp::StdioLine("{\"a\":\n  {\"b\": 1},\r\n \"c\":\"x\\ny\"}\n"), "{\"a\":   {\"b\": 1},   \"c\":\"x\\ny\"}");
+  const std::string line = mcp::StdioLine("{\"jsonrpc\":\"2.0\",\n\"id\":1}\n\n");
+  EXPECT_EQ(line.find('\n'), std::string::npos);
+  EXPECT_EQ(line.find('\r'), std::string::npos);
+  EXPECT_TRUE(json::Parse(line).has_value());
+}
+
 }  // namespace
 }  // namespace veyra::agent

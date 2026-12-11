@@ -8,6 +8,7 @@
 #include <windows.h>
 #else
 #include <arpa/inet.h>
+#include <signal.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <sys/time.h>
@@ -27,6 +28,7 @@
 
 #include "app/features/agent/agent_token.h"
 #include "app/features/agent/core/json_write.h"
+#include "app/features/agent/core/mcp.h"
 #include "app/platform/paths.h"
 #include "app/services/crypto/crypto.h"
 #include "app/services/util/utf8_path.h"
@@ -61,9 +63,11 @@ std::string SwitchValue(const std::vector<std::string>& args, const std::string&
 
 std::mutex g_out_mutex;
 
+// One message to the client. Always exactly one line (mcp::StdioLine): a raw line break inside a message would split
+// it into lines the client cannot parse, and the client would wait for an answer that never comes.
 void WriteLine(const std::string& line) {
   std::lock_guard<std::mutex> lock(g_out_mutex);
-  const std::string data = line + "\n";
+  const std::string data = mcp::StdioLine(line) + "\n";
 #if defined(_WIN32)
   HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
   DWORD written = 0;
@@ -80,6 +84,18 @@ void WriteLine(const std::string& line) {
     if (n <= 0) break;
     off += static_cast<size_t>(n);
   }
+#endif
+}
+
+// A line for the client's log (MCP clients show the server's stderr, e.g. Claude's "MCP logs").
+void LogLine(const std::string& message) {
+  const std::string data = "veyra --mcp-stdio: " + message + "\n";
+#if defined(_WIN32)
+  DWORD written = 0;
+  WriteFile(GetStdHandle(STD_ERROR_HANDLE), data.data(), static_cast<DWORD>(data.size()), &written, nullptr);
+#else
+  const ssize_t n = write(2, data.data(), data.size());
+  (void)n;
 #endif
 }
 
@@ -143,14 +159,18 @@ std::optional<Target> FindTarget(const std::string& root, const std::string& pro
 
 struct HttpResult {
   bool connected = false;
+  bool timed_out = false;  // connected, but no complete answer in time
   int status = 0;
   std::string session_id;
   std::string body;
 };
 
 // |method| / |name|: the Mcp-Method / Mcp-Name headers of a modern (2026-07-28) request ("" for none).
+// |timeout_s|: how long to wait for the answer. Tool calls may wait for the user's answer to an approval card
+// (2 minutes; Veyra itself gives up after 3), everything else answers at once.
 HttpResult Post(const Target& t, const std::string& body, const std::string& session_id,
-                const std::string& protocol, const std::string& method = {}, const std::string& mcp_name = {}) {
+                const std::string& protocol, const std::string& method = {}, const std::string& mcp_name = {},
+                int timeout_s = 15) {
   HttpResult r;
   Socket s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
   if (s == kNoSocket) return r;
@@ -164,10 +184,10 @@ HttpResult Post(const Target& t, const std::string& body, const std::string& ses
   }
   r.connected = true;
 #if defined(_WIN32)
-  DWORD timeout = 200000;
+  DWORD timeout = static_cast<DWORD>(timeout_s) * 1000;
   setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout), sizeof(timeout));
 #else
-  timeval timeout = {200, 0};
+  timeval timeout = {timeout_s, 0};
   setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
 #endif
   std::string req = "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(t.port) +
@@ -190,13 +210,17 @@ HttpResult Post(const Target& t, const std::string& body, const std::string& ses
   char buf[65536];
   for (;;) {
     const int n = static_cast<int>(recv(s, buf, sizeof(buf), 0));
+    if (n < 0) r.timed_out = true;  // SO_RCVTIMEO (or a reset): no complete answer
     if (n <= 0) break;
     resp.append(buf, static_cast<size_t>(n));
     if (resp.size() > 64 * 1024 * 1024) break;
   }
   CloseSocket(s);
   const size_t head_end = resp.find("\r\n\r\n");
-  if (head_end == std::string::npos || resp.rfind("HTTP/1.", 0) != 0) return r;
+  if (head_end == std::string::npos || resp.rfind("HTTP/1.", 0) != 0) {
+    r.timed_out = true;
+    return r;
+  }
   r.status = std::atoi(resp.c_str() + 9);
   std::istringstream head(resp.substr(0, head_end));
   std::string line;
@@ -217,6 +241,14 @@ HttpResult Post(const Target& t, const std::string& body, const std::string& ses
 
 // ---- The relay
 
+// Seconds to wait for Veyra's answer: tool calls may wait for the user's answer to an approval card.
+int TimeoutFor(const std::string& method) { return method == "tools/call" ? 200 : 15; }
+
+std::string NoAnswer(const std::string& method) {
+  return "Veyra did not answer " + (method.empty() ? std::string("the request") : method) + " within " +
+         std::to_string(TimeoutFor(method)) + " s. It may be busy or stuck: try again, or restart Veyra.";
+}
+
 struct Shim {
   std::string root;
   std::string profile;
@@ -225,10 +257,14 @@ struct Shim {
   std::string protocol;
   std::string init_body;  // the client's initialize request, replayed after Veyra restarts
   std::atomic<int> running{0};
+  // initialize failed (Veyra not running, connector off, key refused): the shim exits, so the client reports the
+  // server as failed at once instead of keeping a session that can never work.
+  std::atomic<bool> fatal{false};
 
   std::optional<Target> TargetNow() { return FindTarget(root, profile); }
 
   void Error(const std::string& id_json, int code, const std::string& message) {
+    LogLine(message);
     WriteLine("{\"jsonrpc\":\"2.0\",\"id\":" + id_json + ",\"error\":{\"code\":" + std::to_string(code) +
               ",\"message\":" + json::Quote(message) + "}}");
   }
@@ -292,9 +328,11 @@ struct Shim {
         return;
       }
       const std::string name = method == "tools/call" ? (header_safe(tool_name) ? tool_name : std::string()) : "";
-      HttpResult r = Post(*t, line, {}, modern_version, method, name);
+      HttpResult r = Post(*t, line, {}, modern_version, method, name, TimeoutFor(method));
       if (!r.connected) {
         if (is_request) Error(id_json, -32000, kNotRunning);
+      } else if (r.timed_out) {
+        if (is_request) Error(id_json, -32000, NoAnswer(method));
       } else if (r.status != 202 && is_request) {
         if (!r.body.empty() && r.body.front() == '{') {
           WriteLine(r.body);
@@ -312,6 +350,7 @@ struct Shim {
     for (int attempt = 0; attempt < 2; ++attempt) {
       std::optional<Target> t = TargetNow();
       if (!t) {
+        if (method == "initialize") fatal = true;
         if (is_request) Error(id_json, -32000, kNotRunning);
         return;
       }
@@ -321,9 +360,15 @@ struct Shim {
         sid = method == "initialize" ? std::string() : session_id;
         proto = method == "initialize" ? std::string() : protocol;
       }
-      HttpResult r = Post(*t, line, sid, proto);
+      HttpResult r = Post(*t, line, sid, proto, {}, {}, TimeoutFor(method));
       if (!r.connected) {
+        if (method == "initialize") fatal = true;
         if (is_request) Error(id_json, -32000, kNotRunning);
+        return;
+      }
+      if (r.timed_out) {
+        if (method == "initialize") fatal = true;
+        if (is_request) Error(id_json, -32000, NoAnswer(method));
         return;
       }
       if (method == "initialize" && r.status == 200) {
@@ -339,6 +384,7 @@ struct Shim {
       }
       if (r.status == 202) return;
       if (r.status == 401) {
+        if (method == "initialize") fatal = true;
         if (is_request) Error(id_json, -32001, "Veyra refused the connector token. Turn the connector off and on.");
         return;
       }
@@ -346,6 +392,7 @@ struct Shim {
         if (is_request) WriteLine(r.body);
         return;
       }
+      if (method == "initialize") fatal = true;
       if (is_request) {
         Error(id_json, -32000, "Veyra answered HTTP " + std::to_string(r.status) + ": " + r.body.substr(0, 200));
       }
@@ -367,6 +414,10 @@ int RunStdioShim(const std::vector<std::string>& args) {
 #if defined(_WIN32)
   WSADATA data;
   if (WSAStartup(MAKEWORD(2, 2), &data) != 0) return 1;
+#endif
+#if !defined(_WIN32)
+  // A closed pipe or socket is an error code here, not a signal that kills the shim mid-answer.
+  signal(SIGPIPE, SIG_IGN);
 #endif
   auto shim = std::make_shared<Shim>();
   shim->root = SwitchValue(args, "veyra-user-data-dir");
@@ -394,6 +445,10 @@ int RunStdioShim(const std::vector<std::string>& args) {
       if (line.find("\"initialize\"") != std::string::npos) {
         while (shim->running.load() > 0) std::this_thread::sleep_for(std::chrono::milliseconds(5));
         shim->Handle(line);
+        if (shim->fatal.load()) {
+          LogLine("exiting: the client can start this server again once Veyra's connector is on.");
+          return 1;
+        }
         continue;
       }
       while (shim->running.load() >= 8) std::this_thread::sleep_for(std::chrono::milliseconds(5));

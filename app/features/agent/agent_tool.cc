@@ -287,6 +287,9 @@ void ToolRegistry::Add(ToolSpec spec) {
   std::string error;
   std::unique_ptr<Schema> schema = Schema::Compile(spec.input_schema, &error);
   if (!schema) return reject(error);
+  // tools/list carries the schema as written: compact it (one line, smaller lists; schemas written over several
+  // lines in the source broke the stdio transport's line framing before agent_stdio.cc wrote through StdioLine).
+  if (std::optional<json::Value> v = json::Parse(spec.input_schema)) spec.input_schema = json::Write(*v);
   schemas_[spec.name] = std::move(schema);
   tools_.push_back(std::make_shared<const ToolSpec>(std::move(spec)));
 }
