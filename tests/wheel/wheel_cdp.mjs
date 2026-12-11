@@ -315,6 +315,34 @@ if (phase === 'verify') {
     }, 2000);
     check(!!after && after.lastRan === 'reload', 'click mode: a click on a wedge runs it', after && after.lastRan);
   }
+  // Mac trackpad with the kept settings: two fingers rest 500 ms; lifting keeps the ring (click mode); a click runs.
+  if (mac) {
+    await sleep(800);
+    const fingers = (type, dx = 0, dy = 0) => call('wheel.testFingers', { type, x: p.x, y: p.y, dx, dy });
+    const st0 = await state();
+    const t0 = Date.now();
+    await fingers('down');
+    const f = await until(async () => {
+      const st = await state();
+      return st.opens > st0.opens && st.open && st.visible ? st : null;
+    }, 3000, 20);
+    const ms = Date.now() - t0;
+    check(!!f && ms >= 480, 'trackpad: the longer hold time is used (500 ms)', `${ms} ms`);
+    if (f) {
+      await fingers('move', 0, -70);
+      check(!!(await until(async () => (await state()).selected === 0, 1500)), 'trackpad (click mode): sliding up selects the top wedge');
+      await fingers('up');
+      await sleep(300);
+      const st = await state();
+      check(st.open && st.clickMode, 'trackpad (click mode): lifting the fingers keeps the ring open', `open ${st.open}`);
+      const q = wedgePoint(st, 0);
+      await mouse('move', q);
+      await mouse('ldown', q);
+      await mouse('lup', q);
+      const after = await until(async () => ((x) => (!x.open ? x : null))(await state()), 2000);
+      check(!!after && after.lastRan === 'reload', 'trackpad (click mode): a click on a wedge runs it', after && after.lastRan);
+    }
+  }
   page?.close();
   // Back to the defaults (the profile is thrown away anyway).
   server.close();
