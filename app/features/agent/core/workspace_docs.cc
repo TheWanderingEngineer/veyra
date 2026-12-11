@@ -891,6 +891,43 @@ std::string NotesHtml(std::string_view text) {
   return out;
 }
 
+// ------------------------------------------------------------------ Canvas
+
+Value CanvasView(const Value& data, size_t max_texts) {
+  Value out = Obj();
+  Value by_type = Obj();
+  Value texts = Arr();
+  int64_t count = 0;
+  if (const Value* objs = CMember(data, "objects"); objs && objs->type == T::kArray) {
+    for (const Value& o : objs->array) {
+      const std::string type = StrOf(CMember(o, "type"));
+      if (type.empty()) continue;
+      ++count;
+      Value* n = Member(&by_type, type);
+      SetMember(&by_type, type, Num(n ? IntOf(n) + 1 : 1));
+      const Value* rich = CMember(o, "text");
+      if (!rich || rich->type != T::kArray || texts.array.size() >= max_texts) continue;
+      std::string text;
+      for (const Value& block : rich->array) {
+        if (!text.empty()) text += "\n";
+        if (const Value* runs = CMember(block, "r"); runs && runs->type == T::kArray) {
+          for (const Value& r : runs->array) text += StrOf(CMember(r, "t"));
+        }
+      }
+      if (Trim(text).empty()) continue;
+      Value t = Obj();
+      SetMember(&t, "id", Str(StrOf(CMember(o, "id"))));
+      SetMember(&t, "type", Str(type));
+      SetMember(&t, "text", Str(text));
+      texts.array.push_back(std::move(t));
+    }
+  }
+  SetMember(&out, "objects", Num(count));
+  SetMember(&out, "by_type", std::move(by_type));
+  SetMember(&out, "texts", std::move(texts));
+  return out;
+}
+
 // ------------------------------------------------------------------ Pomodoro
 
 Value PomodoroView(const Value& data, int64_t now_ms, int64_t day_start_ms) {

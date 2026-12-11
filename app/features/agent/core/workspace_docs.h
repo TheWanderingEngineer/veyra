@@ -105,6 +105,10 @@ std::string NotesHtml(std::string_view text);
 
 // {phase, state, remaining_seconds, phase_minutes, task, cycle, settings: {focus, short, long, every},
 //  today: {focus_sessions, focus_minutes}}.
+// Canvas (ui/src/pages/canvas/model.ts): read only. {objects, by_type: {text: n, ...}, texts: [{id, type, text}]}
+// (the plain text of text boxes, stickies and shapes, at most |max_texts|).
+Value CanvasView(const Value& data, size_t max_texts = 500);
+
 Value PomodoroView(const Value& data, int64_t now_ms, int64_t day_start_ms);
 
 }  // namespace veyra::agent::workspace_docs

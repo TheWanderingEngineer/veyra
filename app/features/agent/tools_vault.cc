@@ -526,8 +526,9 @@ void RegisterStashTools(ToolRegistry& r) {
       .name = "add_to_stash",
       .title = "Add to the Stash",
       .description = "Puts something in the Stash so the user has it on their other devices: kind \"page\" = an open "
-                     "page's address (tab_id; default your working tab), \"link\" = url, \"text\" = text. Returns the "
-                     "item.",
+                     "page's address (tab_id; default your working tab), \"link\" = url, \"text\" = text, or with "
+                     "selection: true the text the user selected in a page (tab_id; default your working tab). "
+                     "Returns the item.",
       .input_schema = R"({"type":"object","properties":{
           "kind":{"type":"string","enum":["page","link","text"]},
           "tab_id":{"type":"integer","minimum":1},
