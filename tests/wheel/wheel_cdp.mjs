@@ -789,18 +789,24 @@ if (mac) {
       return state();
     };
     const fp = await toScreen(420, 320);
+    // Made events say "natural scrolling" is off: fingers moving down (dy > 0) scroll the page down.
+    const keepTabs = async () => {
+      for (const t of (await state()).tabs) if (t.id !== fixtureTab && t.id !== settingsTab) await call('tabs.close', { id: t.id });
+      await call('tabs.activate', { id: fixtureTab });
+      await sleep(300);
+    };
     const ringIndex = (s, id) => s.wedges.indexOf(id);
 
     // A normal two-finger scroll: the fingers move at once. The page scrolls; no wheel.
     {
       const s0 = await state();
       check(await fingers('down', fp), 'trackpad: a "fingers down" event can be posted');
-      for (let k = 0; k < 6; k++) await fingers('move', fp, 0, -40);
+      for (let k = 0; k < 6; k++) await fingers('move', fp, 0, 40);
       await fingers('up', fp);
       // Its flick goes on scrolling (momentum passes through).
       const y1 = await until(async () => (await scrollY()) > 0 ? scrollY() : null, 2000);
       check(!!y1 && y1 > 0, 'trackpad: a two-finger scroll still scrolls the page', `scrollY ${y1}`);
-      for (let k = 0; k < 3; k++) await fingers('flick', fp, 0, -30);
+      for (let k = 0; k < 3; k++) await fingers('flick', fp, 0, 30);
       await fingers('flickEnd', fp);
       const y2 = await until(async () => ((await scrollY()) > y1 ? scrollY() : null), 2000);
       check(!!y2, 'trackpad: the momentum of a normal scroll still scrolls the page', `scrollY ${y1} -> ${y2}`);
@@ -838,8 +844,10 @@ if (mac) {
           `${s.cx.toFixed(0)},${s.cy.toFixed(0)} vs ${fp.x.toFixed(0)},${fp.y.toFixed(0)}`);
         check(s.openMs >= 0 && s.openMs < 120, 'trackpad: the first frame is up within 120 ms of the decision', `${s.openMs} ms`);
         info(`trackpad open: ${s.trace.filter((x) => x.startsWith('fingers')).slice(-3).join(' ')}`);
-        await fingers('move', fp, 0, -30);
-        await fingers('move', fp, 0, -30);
+        await fingers('move', fp, 0, 30);
+        await fingers('move', fp, 0, 30);
+        check(!!(await until(async () => (await state()).selected === ringIndex(s, 'stashPage'), 1500)), 'trackpad: sliding down selects the bottom wedge (Stash)');
+        await fingers('move', fp, 0, -120);
         check(!!(await until(async () => (await state()).selected === ringIndex(s, 'newTab'), 1500)), 'trackpad: sliding up selects the top wedge (New tab)');
         await fingers('move', fp, 300, 0);
         check(!!(await until(async () => (await state()).selected === ringIndex(s, 'vaultPage'), 1500)), 'trackpad: sliding right selects the right wedge (Vault)');
@@ -853,13 +861,12 @@ if (mac) {
         }, 3000);
         check(!!after && after.lastRan === 'newTab', 'trackpad: lifting the fingers runs the selected action (New tab)', after ? after.lastRan : (await state()).lastRan);
         // The flick after the lift is swallowed too.
-        for (let k = 0; k < 3; k++) await fingers('flick', fp, 0, -30);
+        for (let k = 0; k < 3; k++) await fingers('flick', fp, 0, 30);
         await fingers('flickEnd', fp);
         await sleep(400);
         const st = await state();
         check(st.tabs.length === 2 && !st.tabs.find((t) => t.active).url.startsWith(base), 'trackpad: New tab opened', st.tabs.map((t) => t.url).join(' '));
-        await closeOtherTabs(fixtureTab);
-        await sleep(300);
+        await keepTabs();
         check((await scrollY()) === 0, 'trackpad: the momentum after a lift does not scroll the page');
       }
     }
@@ -871,8 +878,8 @@ if (mac) {
       await fingers('down', fp);
       let s = await opened(s0.opens);
       if (check(!!s, 'trackpad: opens again')) {
-        await fingers('move', fp, 0, -60);
         await fingers('move', fp, 0, 60);
+        await fingers('move', fp, 0, -60);
         await until(async () => (await state()).selected === -1, 1000);
         await fingers('up', fp);
         const after = await until(async () => ((x) => (!x.open ? x : null))(await state()), 2000);
@@ -887,8 +894,8 @@ if (mac) {
         await mouse('lup', fp);
         const after = await until(async () => ((x) => (!x.open ? x : null))(await state()), 2000);
         check(!!after && after.closeReason === 'dismissed' && after.lastRan === '', 'trackpad: a click while the fingers hold the wheel closes it', after && after.closeReason);
-        await fingers('move', fp, 0, -60);
-        await fingers('move', fp, 0, -60);
+        await fingers('move', fp, 0, 60);
+        await fingers('move', fp, 0, 60);
         await sleep(300);
         check((await scrollY()) === 0, 'trackpad: the rest of that touch does not scroll the page');
         await fingers('up', fp);
