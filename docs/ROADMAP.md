@@ -1,6 +1,6 @@
 # Veyra roadmap
 
-What's next, in rough priority order, as of 2026-12-11 (version 0.3.3). The owner decides the order; this list
+What's next, in rough priority order, as of 2026-12-11 (version 0.3.4). The owner decides the order; this list
 is the starting point for a new chat. Requirement IDs refer to `requirements.md` / `docs/STATUS.md`. When an
 item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATUS/KNOWN_GAPS.
 
@@ -26,6 +26,12 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
 7. **Small follow-ups from round 15** (2026-11-29): the Mac (Alloy) menu lacks copy video frame (Loop, Show controls,
    Picture in picture and Copy image added 2026-12-01); Mac 1080p is AV1 in software (YouTube's choice, as in Chrome). (Windows
    YouTube 1440p60/4K60 measured 2026-12-01: 3/1199 and 0/1200 dropped, like Chrome: PERF_REFERENCE.)
+
+## 0.3.4 follow-ups (Agent Connector)
+
+- **First real use**: connect real Claude Code (`claude mcp add` from Settings) and the Claude desktop app (`--mcp-stdio`) on both machines and try live sites; look at the approval cards, glow, pill and the Mac window flash by eye; press Copy, Show key and New key.
+- Known gaps (KNOWN_GAPS): forms sent by page script are not seen as risky; cross-site frames unreadable; tabs a page opens after a Claude click in "current" mode are not marked; a sidebar toast can cover the pill.
+- Untested tools: open_bookmarks, open_vault_item, open_stash_item, open_reading_list_item, retry/cancel/resume/remove_download, translate_page, send_tab_to_device to a real second device.
 
 ## 0.3.2 follow-ups (shipped 2026-12-11)
 
