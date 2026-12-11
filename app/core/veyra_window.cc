@@ -1549,6 +1549,9 @@ void VeyraWindow::UpdateWindowTitle() {
   const Tab* tab = ActiveTab();
   // TAB-014: a renamed tab gives the window (taskbar) its name too.
   std::string title = WindowTitle(tab ? tab->display_title() : std::string(), is_private_);
+  // AGT: the agent's window says so ("Claude · page - Veyra").
+  const std::string badge = window_badge_.empty() ? std::string() : window_badge_ + " \xC2\xB7 ";
+  title = badge + title;
   // PRF-003: which profile the window belongs to, once there are several.
   const profiles::Profile* entry = profile_->entry();
   if (entry && ProfileHub::Get().store().profiles().size() > 1) {
@@ -1556,7 +1559,7 @@ void VeyraWindow::UpdateWindowTitle() {
   }
   window_->SetTitle(title);
   // The strip shows the page title only (the taskbar has the full title).
-  SetStripTitle(tab ? tab->display_title() : std::string());
+  SetStripTitle(badge + (tab ? tab->display_title() : std::string()));
 }
 
 void VeyraWindow::ZoomActiveTab(int delta) {
@@ -3192,6 +3195,14 @@ class WindowFeatureHost : public FeatureHost {
       return true;
     }
     return false;
+  }
+  void SetWindowBadge(int window_id, const std::string& badge) override {
+    CEF_REQUIRE_UI_THREAD();
+    for (VeyraWindow* win : MirrorWindows()) {
+      if (win->window_id_ != window_id || win->window_badge_ == badge) continue;
+      win->window_badge_ = badge;
+      win->UpdateWindowTitle();
+    }
   }
   bool NavigateTab(int tab_id, const std::string& url) override {
     CEF_REQUIRE_UI_THREAD();

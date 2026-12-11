@@ -1567,6 +1567,8 @@ class VeyraWindow : public CefWindowDelegate,
   // AGT: opened for an agent behind the user's window (CreateRestored |in_background|): shown without taking
   // the focus, and its page never takes the keyboard focus while the window is inactive.
   bool in_background_ = false;
+  // AGT: a mark before the title (FeatureHost::SetWindowBadge): "Claude" on the agent's window.
+  std::string window_badge_;
   bool window_focused_ = false;
   bool ghost_timer_ = false;
   int64_t ghost_notified_ms_ = 0;  // Last strip notification for the session.

@@ -65,6 +65,11 @@ class Connector : public ToolContext, public std::enable_shared_from_this<Connec
   // "Allow for this session".
   void CancelAll(const std::string& why);
   int in_flight() const { return static_cast<int>(calls_.size()); }
+  // Stop / off: the agent window stays open as an ordinary window (its "Claude" mark goes); the next session
+  // opens a new one. Agent tabs are no longer marked.
+  void ReleaseAgentWindow();
+  // Tabs the agent opened that are still open (the sidebar marks them).
+  std::vector<int> AgentTabs();
 
   // Called after anything the UI shows changed (approvals, activity, calls in flight). Set by the feature.
   std::function<void()> on_change;

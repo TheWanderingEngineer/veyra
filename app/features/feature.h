@@ -450,6 +450,9 @@ class FeatureHost {
   // Loads |url| (http(s) / about:blank, checked by the caller) in a tab of a normal window, waking it if it
   // sleeps. False if the tab is unknown, private or closing.
   virtual bool NavigateTab(int tab_id, const std::string& url) { return false; }
+  // A short mark shown before the window's title (title strip and taskbar), e.g. "Claude" for the agent's
+  // window; "" removes it. Unknown or private windows are ignored.
+  virtual void SetWindowBadge(int window_id, const std::string& badge) {}
 };
 
 class Feature {

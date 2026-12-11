@@ -245,6 +245,27 @@ void Connector::ScheduleExpiry() {
                      500);
 }
 
+void Connector::ReleaseAgentWindow() {
+  if (agent_window_id_) host_.SetWindowBadge(agent_window_id_, "");
+  agent_window_id_ = 0;
+  pending_agent_window_ = false;
+  agent_tabs_.clear();
+  last_agent_tab_ = 0;
+  Changed();
+}
+
+std::vector<int> Connector::AgentTabs() {
+  std::vector<int> out;
+  for (auto it = agent_tabs_.begin(); it != agent_tabs_.end();) {
+    if (FindTab(*it, nullptr)) {
+      out.push_back(*it++);
+    } else {
+      it = agent_tabs_.erase(it);  // Closed.
+    }
+  }
+  return out;
+}
+
 void Connector::CancelAll(const std::string& why) {
   std::map<int64_t, InFlight> calls;
   calls.swap(calls_);
@@ -356,6 +377,7 @@ void Connector::FinishOpenAgentTab(int tab_id, int window_id, int attempt,
           self->pending_agent_window_ = false;
         }
         if (!id) return done(0, "Veyra could not open a tab for Claude.");
+        if (window_id && window_id == self->agent_window_id_) self->host_.SetWindowBadge(window_id, "Claude");
         self->agent_tabs_.insert(id);
         self->last_agent_tab_ = id;
         self->Changed();

@@ -105,6 +105,82 @@ async function approvalsAnswer(answer, ms = 15000) {
   return null;
 }
 
+// ---- The sidebars (veyra://ui) of every window: approval cards, pill, glow, marked rows (the real UI).
+// Connects to one sidebar target by id.
+async function sidebarById(id) {
+  const list = await (await fetch(`http://127.0.0.1:${cdpPort}/json/list`)).json();
+  const t = list.find((x) => x.id === id);
+  const ws = new WebSocket(t.webSocketDebuggerUrl);
+  await new Promise((res, rej) => ((ws.onopen = res), (ws.onerror = rej)));
+  let seq = 0;
+  const pending = new Map();
+  ws.onmessage = (m) => {
+    const msg = JSON.parse(m.data);
+    const p = msg.id && pending.get(msg.id);
+    if (p) (pending.delete(msg.id), msg.error ? p.rej(new Error(JSON.stringify(msg.error))) : p.res(msg.result));
+  };
+  const send = (method, params = {}) =>
+    new Promise((res, rej) => {
+      const i = ++seq;
+      pending.set(i, { res, rej });
+      ws.send(JSON.stringify({ id: i, method, params }));
+    });
+  const js = async (expression) => {
+    const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails).slice(0, 300));
+    return r.result.value;
+  };
+  return { id, send, js, close: () => ws.close() };
+}
+async function allSidebars() {
+  const list = await (await fetch(`http://127.0.0.1:${cdpPort}/json/list`)).json();
+  return Promise.all(list.filter((x) => x.type === 'page' && /^veyra:\/\/ui\//.test(x.url)).map((x) => sidebarById(x.id)));
+}
+const OVERLAY = `(() => ({
+  cards: [...document.querySelectorAll('.agent-card')].map((c) => ({ title: c.querySelector('h2')?.textContent, detail: c.querySelector('.detail')?.textContent })),
+  pill: document.querySelector('.agent-pill .text')?.textContent || '',
+  glow: !!document.querySelector('.agent-glow'),
+  marked: document.querySelectorAll('.tab[data-agent]').length,
+  tabs: document.querySelectorAll('.tabs .tab[data-key]').length,
+}))()`;
+async function setTheme(theme) {
+  await settings.call('settings.set', { key: 'appearance.theme', value: theme });
+  await sleep(700);
+}
+async function shoot(page, name) {
+  if (!shotsDir) return;
+  const img = await page.send('Page.captureScreenshot', { format: 'png' }).catch(() => null);
+  if (img) writeFileSync(join(shotsDir, `${os}-${name}.png`), Buffer.from(img.data, 'base64'));
+}
+// Waits for an approval card in the sidebars, checks and photographs the overlay, then presses |button| on the
+// card in Claude's window (a DOM click in Veyra's own page: the same handler as the owner's click).
+async function uiAnswer(button, shotName, ms = 15000) {
+  for (let waited = 0; waited < ms; waited += 300) {
+    const bars = await allSidebars();
+    try {
+      const states = await Promise.all(bars.map((b) => b.js(OVERLAY).catch(() => null)));
+      const withCard = states.map((st, i) => [st, bars[i]]).filter(([st]) => st && st.cards.length);
+      if (withCard.length) {
+        const agentBar = withCard.find(([st]) => st.pill) || withCard[0];
+        const others = withCard.filter((x) => x !== agentBar);
+        if (shotName) {
+          for (const theme of ['light', 'dark']) {
+            await setTheme(theme);
+            await shoot(agentBar[1], `${shotName}-${theme}`);
+          }
+          await setTheme('system');
+        }
+        const clicked = await agentBar[1].js(`(() => { const b = [...document.querySelectorAll('.agent-card button')].find((x) => x.textContent.trim() === ${JSON.stringify(button)}); if (!b) return false; b.click(); return true; })()`);
+        return { ...agentBar[0].cards[0], state: agentBar[0], clicked, otherWindows: others.length };
+      }
+    } finally {
+      bars.forEach((b) => b.close());
+    }
+    await sleep(300);
+  }
+  return null;
+}
+
 async function main() {
   settings = await target((u) => u.startsWith('veyra://settings'));
   await settings.js('new Promise((r) => (document.readyState === "complete" ? r() : addEventListener("load", r)))');
@@ -317,8 +393,12 @@ async function main() {
   check(!r.isError, 'move_tab', text(r));
   const dups = JSON.parse(text(await c('list_tabs'))).tabs.filter((t) => t.in_agent_window && t.tab_id !== tabId).map((t) => t.tab_id);
   pending = c('close_tabs', { tab_ids: dups });
-  card = await approvalsAnswer('once');
+  card = await uiAnswer('Allow once', 'sidebar-approval');
   r = await pending;
+  check(card?.clicked, 'the approval card in the sidebar answers (Allow once)', JSON.stringify(card));
+  check(card?.state.glow && /is using Veyra/.test(card.state.pill), "Claude's window: glow and \"is using Veyra\" pill while busy", JSON.stringify(card?.state));
+  check(card?.state.marked >= 1, "Claude's tabs are marked in its window's tab list", JSON.stringify(card?.state));
+  check(card?.otherWindows >= 1, "the owner's window shows the card too");
   check(card && /Close 2 tabs/.test(card.title) && /Second page/.test(card.detail), 'closing several tabs asks first, with their titles', JSON.stringify(card));
   check(!r.isError && /Closed 2 tabs/.test(text(r)), 'close_tabs', text(r));
   r = await c('reopen_closed_tab');
@@ -385,7 +465,7 @@ async function main() {
   // ---- stdio shim (Claude desktop): the same profile's token from the keystore.
   try {
     const stdio = new LegacyClient({ name: 'veyra-e2e-stdio', version: '1.0.0' });
-    await stdio.connect(new LegacyStdio({ command: exePath, args: ['--mcp-stdio', `--veyra-user-data-dir=${profileRoot}`], stderr: 'pipe' }));
+    await stdio.connect(new LegacyStdio({ command: exePath, args: ['--mcp-stdio', `--veyra-user-data-dir=${profileRoot}`, ...(os === 'mac' ? ['--use-mock-keychain', '--veyra-test-file-keystore'] : [])], stderr: 'pipe' }));
     const st = await stdio.listTools();
     check(st.tools.length === tools.length, `stdio shim: tools/list (${st.tools.length})`);
     r = await stdio.callTool({ name: 'get_browser_info', arguments: {} });
@@ -396,12 +476,39 @@ async function main() {
   }
 
   // ---- Stop ends everything; disabled refuses.
-  if (shotsDir) {
-    // The Settings page as left: the connector on, the session, the log.
-    await settings.send('Page.navigate', { url: 'veyra://settings/agent' }).catch(() => {});
+  // ---- Settings -> Claude & agents (the lazy section).
+  await settings.js("location.hash = '#agent'");
+  let page = '';
+  for (let i = 0; i < 40 && !/claude mcp add --scope user/.test(page); i++) {
+    await sleep(250);
+    page = await settings.js("document.querySelector('#agent')?.closest('section')?.innerText || document.body.innerText");
   }
-  const stop = await settings.call('agent.stop');
-  check(!stop.error, 'Stop', JSON.stringify(stop));
+  check(/claude mcp add --scope user --transport http veyra http:\/\/127\.0\.0\.1:\d+\/mcp --header "Authorization: Bearer/.test(page), 'Settings shows the Claude Code command (--scope user)', page.slice(0, 300));
+  check(/run \/mcp in Claude Code/.test(page) && /--mcp-stdio/.test(page), 'Settings: the /mcp check hint and the desktop app configuration');
+  check(!page.includes(token), 'Settings does not show the access key until asked');
+  check(/Its own window/.test(page) && /What needs your yes/.test(page) && /Activity/.test(page), 'Settings: browsing mode, permissions, activity');
+  await settings.js("document.querySelector('#agent')?.scrollIntoView({ block: 'start' })");
+  await setTheme('light');
+  await shoot(settings, 'settings-agent-top-light');
+  await settings.js("document.querySelector('#agent-setup')?.scrollIntoView({ block: 'start' })");
+  for (const theme of ['light', 'dark']) {
+    await setTheme(theme);
+    await shoot(settings, `settings-agent-${theme}`);
+  }
+  await settings.js("document.querySelector('#agent-activity')?.scrollIntoView({ block: 'start' })");
+  await setTheme('dark');
+  await shoot(settings, 'settings-agent-activity-dark');
+  await setTheme('system');
+
+  // ---- Stop from the pill in Claude's window.
+  const bars = await allSidebars();
+  let pressed = false;
+  for (const b of bars) {
+    if (!pressed) pressed = await b.js("(() => { const s = document.querySelector('.agent-pill .stop'); if (!s) return false; s.click(); return true; })()").catch(() => false);
+    b.close();
+  }
+  check(pressed, "Stop on the pill in Claude's window");
+  await sleep(500);
   s = await settings.call('agent.get');
   check(s.enabled === false && !s.listening, 'Stop turns the connector off');
   try {

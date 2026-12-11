@@ -21,6 +21,7 @@
 #include "app/services/util/utf8_path.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
+#include "include/cef_command_line.h"
 #include "include/cef_task.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "include/wrapper/cef_helpers.h"
@@ -86,7 +87,14 @@ class AgentFeature : public Feature {
   }
 
   // The agent world of a closed tab goes (page_access.cc).
-  void OnTabClosed(const TabInfo& info, bool window_closing) override { agent::ForgetPage(info.tab_id); }
+  void OnTabClosed(const TabInfo& info, bool window_closing) override {
+    agent::ForgetPage(info.tab_id);
+    if (connector_ && connector_->AgentWindowId()) ScheduleStateEvent();
+  }
+  // The agent window's sidebar finds itself by its tabs (agentWindowTabs): new tabs there change the state.
+  void OnTabCreated(const TabInfo& info) override {
+    if (connector_ && !info.is_private && info.window_id == connector_->AgentWindowId()) ScheduleStateEvent();
+  }
 
   bool AllowCommandFromPage(std::string_view page_host, std::string_view cmd) const override {
     // Settings -> Claude & agents. The sidebar ("ui") may call every command (approval cards, Stop).
@@ -217,6 +225,7 @@ class AgentFeature : public Feature {
     endpoint_->EndSessions();
     connector_->CancelAll(why);
     connector_->Note("", "stop", why);
+    connector_->ReleaseAgentWindow();
     host_->Prefs().Set(agent::kPrefEnabled, false);  // ApplyEnabled via the observer.
   }
 
@@ -231,6 +240,7 @@ class AgentFeature : public Feature {
         endpoint_->Stop();
         connector_->CancelAll("the connector was turned off");
         connector_->Note("", "off", "connector turned off");
+        connector_->ReleaseAgentWindow();
       }
       RemoveEndpointFile();
       error_.clear();
@@ -296,8 +306,26 @@ class AgentFeature : public Feature {
     d->SetInt("port", static_cast<int>(prefs.GetInt(agent::kPrefPort)));
     d->SetInt("defaultPort", agent::kDefaultPort);
     d->SetString("profileDir", profile_dir_);
+    // For the Claude desktop app's setup snippet (the stdio shim is this executable with --mcp-stdio).
+    if (CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine()) {
+      d->SetString("exePath", cl->GetProgram().ToString());
+      if (cl->HasSwitch("veyra-user-data-dir")) {
+        d->SetString("userDataDir", cl->GetSwitchValue("veyra-user-data-dir").ToString());
+      }
+    }
     d->SetString("browsing", connector_->browsing());
     d->SetInt("agentWindowId", connector_->AgentWindowId());
+    CefRefPtr<CefListValue> agent_tabs = CefListValue::Create();
+    for (int id : connector_->AgentTabs()) agent_tabs->SetInt(agent_tabs->GetSize(), id);
+    d->SetList("agentTabs", agent_tabs);
+    // The sidebar of the agent window knows itself by its tabs (sidebars do not know their window id).
+    CefRefPtr<CefListValue> window_tabs = CefListValue::Create();
+    if (const int agent_window = connector_->AgentWindowId()) {
+      for (const TabInfo& t : connector_->VisibleTabs()) {
+        if (t.window_id == agent_window) window_tabs->SetInt(window_tabs->GetSize(), t.tab_id);
+      }
+    }
+    d->SetList("agentWindowTabs", window_tabs);
     CefRefPtr<CefDictionaryValue> policy = CefDictionaryValue::Create();
     const agent::Policy& p = connector_->policy();
     policy->SetString("read", std::string(agent::DecisionName(p.read)));
