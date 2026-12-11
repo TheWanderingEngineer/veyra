@@ -285,8 +285,30 @@ void RegisterTabTools(ToolRegistry& r) {
           [](std::shared_ptr<ToolCall> call) {
             std::vector<TabInfo> tabs;
             if (!TabsArg(call, /*one_window=*/false, &tabs)) return;
-            for (const TabInfo& t : tabs) call->ctx()->host().CloseTab(t.tab_id);
-            call->Reply(ToolResult::Text("Closed " + std::to_string(tabs.size()) + (tabs.size() == 1 ? " tab." : " tabs.")));
+            std::vector<int> ids;
+            for (const TabInfo& t : tabs) {
+              ids.push_back(t.tab_id);
+              call->ctx()->host().CloseTab(t.tab_id);
+            }
+            // Closing is asynchronous (the page's unload runs first): answer once the tabs are gone, so a following
+            // list_tabs or reopen_closed_tab already sees the result. Polled up to 5 s.
+            auto poll = std::make_shared<std::function<void(int)>>();
+            *poll = [call, ids, poll](int left) {
+              if (!call->alive()) return void(*poll = nullptr);
+              int open = 0;
+              for (int id : ids) open += call->ctx()->FindTab(id, nullptr) ? 1 : 0;
+              if (open == 0 || left <= 0) {
+                const size_t closed = ids.size() - static_cast<size_t>(open);
+                std::string text = "Closed " + std::to_string(closed) + (closed == 1 ? " tab." : " tabs.");
+                if (open > 0) text += " " + std::to_string(open) + " still closing (a page may be asking to stay).";
+                call->Reply(ToolResult::Text(text));
+                *poll = nullptr;
+                return;
+              }
+              auto again = *poll;
+              PostDelayed([again, left] { again(left - 1); }, 100);
+            };
+            (*poll)(50);
           },
   });
 

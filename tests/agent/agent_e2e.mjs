@@ -404,6 +404,8 @@ async function main() {
   check(card?.otherWindows >= 1, "the owner's window shows the card too");
   check(card && /Close 2 tabs/.test(card.title) && /Second page/.test(card.detail), 'closing several tabs asks first, with their titles', JSON.stringify(card));
   check(!r.isError && /Closed 2 tabs/.test(text(r)), 'close_tabs', text(r));
+  const left = JSON.parse(text(await c('list_tabs'))).tabs.filter((t) => dups.includes(t.tab_id));
+  check(left.length === 0, 'close_tabs answers once the tabs are gone', JSON.stringify(left));
   r = await c('reopen_closed_tab');
   const closed = JSON.parse(text(r)).items || [];
   check(closed.length >= 1, 'reopen_closed_tab lists closed tabs', text(r).slice(0, 200));
@@ -471,11 +473,36 @@ async function main() {
     await stdio.connect(new LegacyStdio({ command: exePath, args: ['--mcp-stdio', `--veyra-user-data-dir=${profileRoot}`, ...(os === 'mac' ? ['--use-mock-keychain', '--veyra-test-file-keystore'] : [])], stderr: 'pipe' }));
     const st = await stdio.listTools();
     check(st.tools.length === tools.length, `stdio shim: tools/list (${st.tools.length})`);
+    // Every tool through stdio exactly as over HTTP (a schema with raw line breaks once split the stdio answer).
+    const same = JSON.stringify(st.tools.map((t) => [t.name, t.inputSchema])) === JSON.stringify(tools.map((t) => [t.name, t.inputSchema]));
+    check(same, 'stdio shim: the same tools and schemas as HTTP');
     r = await stdio.callTool({ name: 'get_browser_info', arguments: {} });
     check(!r.isError, 'stdio shim: tools/call', text(r).slice(0, 100));
     await stdio.close();
   } catch (e) {
     check(false, 'stdio shim', String(e));
+  }
+
+  // ---- stdio shim with no Veyra behind it: a clear error at once, then it exits (a client must never hang).
+  {
+    const empty = join(profileRoot, 'no-veyra-here');
+    mkdirSync(empty, { recursive: true });
+    const started = Date.now();
+    const p = spawn(exePath, ['--mcp-stdio', `--veyra-user-data-dir=${empty}`, ...(os === 'mac' ? ['--use-mock-keychain', '--veyra-test-file-keystore'] : [])], { stdio: ['pipe', 'pipe', 'pipe'] });
+    let out = '';
+    let err = '';
+    p.stdout.on('data', (d) => (out += d));
+    p.stderr.on('data', (d) => (err += d));
+    const exited = new Promise((res) => p.on('exit', (code) => res(code)));
+    p.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } } }) + '\n');
+    const code = await Promise.race([exited, sleep(5000).then(() => 'hung')]);
+    if (code === 'hung') p.kill();
+    let answer = null;
+    try {
+      answer = JSON.parse(out.trim().split('\n')[0]);
+    } catch {}
+    check(code !== 'hung' && code !== 0 && answer?.id === 1 && /not running/.test(answer?.error?.message ?? '') && /not running/.test(err),
+      `stdio shim without Veyra: an error and exit in ${Date.now() - started} ms`, JSON.stringify({ code, out: out.slice(0, 200), err: err.slice(0, 200) }));
   }
 
   // ---- Stop ends everything; disabled refuses.

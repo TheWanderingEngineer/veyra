@@ -357,4 +357,13 @@ void Server::EndAll() {
   for (auto& [id, s] : sessions) backend_->OnSessionEnded(s);
 }
 
+std::string StdioLine(std::string_view json) {
+  std::string out(json);
+  for (char& c : out) {
+    if (c == '\n' || c == '\r') c = ' ';
+  }
+  while (!out.empty() && out.back() == ' ') out.pop_back();
+  return out;
+}
+
 }  // namespace veyra::agent::mcp
