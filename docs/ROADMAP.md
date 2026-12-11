@@ -1,6 +1,6 @@
 # Veyra roadmap
 
-What's next, in rough priority order, as of 2026-12-11 (version 0.3.2). The owner decides the order; this list
+What's next, in rough priority order, as of 2026-12-11 (version 0.3.3). The owner decides the order; this list
 is the starting point for a new chat. Requirement IDs refer to `requirements.md` / `docs/STATUS.md`. When an
 item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATUS/KNOWN_GAPS.
 
@@ -29,6 +29,7 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
 
 ## 0.3.2 follow-ups (shipped 2026-12-11)
 
+- **0.3.3 (same day)**: hand-check the Mac two-finger hold on the real trackpad (sliding speed, accidental opens when resting before a scroll); the Mac wheel_e2e trackpad scroll checks need an unlocked screen.
 - **Hand checks**: Quick Wheel feel with a real mouse/trackpad on both machines (hold time, flick selection, the Mac
   menu opening on release, multi-display placement); invisible sidebar slide and the Mac page under the panel; Kanban
   checklist/drag, Mind map drag/width handle, Canvas list shortcuts with a real keyboard (IME too); Dashboard and
