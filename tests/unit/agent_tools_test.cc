@@ -1,4 +1,4 @@
-// Covers: AGT-020..AGT-024 (the Veyra-feature agent tools: settings catalog and validation, workspace document
+// Covers: AGT-030..AGT-034 (the Veyra-feature agent tools: settings catalog and validation, workspace document
 // edits, the tools' JSON reader).
 
 #include <set>

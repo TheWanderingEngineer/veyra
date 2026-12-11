@@ -157,6 +157,13 @@ void RegisterHistoryTools(ToolRegistry& r) {
           "to_ms":{"type":"number","minimum":0}}})",
       .risk = Risk::kSensitive,
       .group = "history",
+      // A call run will refuse (not exactly one mode) fails without a card.
+      .risk_of =
+          [](const ToolCall& c) {
+            const int modes = (c.Has("visit_ids") ? 1 : 0) + (c.Has("url") ? 1 : 0) + (c.Has("host") ? 1 : 0) +
+                              (c.Has("from_ms") || c.Has("to_ms") ? 1 : 0);
+            return modes == 1 ? Risk::kSensitive : Risk::kRead;
+          },
       .describe =
           [](const ToolCall& c) {
             ApprovalAsk ask{"Delete history", ""};

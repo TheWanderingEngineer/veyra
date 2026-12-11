@@ -279,6 +279,12 @@ void RegisterSettingsTools(ToolRegistry& r) {
           "value":{"type":["boolean","integer","string"],"maxLength":4096}},"required":["key","value"]})",
       .risk = Risk::kSensitive,
       .group = "settings",
+      // A call that will be refused (unknown key, read-only, bad value) fails in run without asking the user.
+      .risk_of =
+          [](const ToolCall& c) {
+            std::string error;
+            return SettableDef(c, &error) ? Risk::kSensitive : Risk::kRead;
+          },
       .describe =
           [](const ToolCall& c) {
             std::string error;
