@@ -446,6 +446,8 @@ uint32_t CurrentEventModifiers() {
   return flags;
 }
 
+void SetShowWithoutActivating(CefWindowHandle window, bool on) {}
+
 std::string DescribeDpiAwareness(CefWindowHandle window) {
   NSView* view = (__bridge NSView*)window;
   const CGFloat scale = view.window ? view.window.backingScaleFactor : NSScreen.mainScreen.backingScaleFactor;

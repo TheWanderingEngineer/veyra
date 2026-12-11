@@ -311,6 +311,20 @@ export const SECTIONS: SettingsSection[] = [
     ],
   },
   {
+    id: 'agent',
+    title: 'Claude & agents',
+    description: 'Let Claude use this browser for you: pages, tabs and Veyra features, with your yes for anything sensitive.',
+    icon: 'M12 3.5l1.9 5.1l5.1 1.9l-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9zM18.5 16l.8 2.2l2.2.8l-2.2.8l-.8 2.2l-.8-2.2l-2.2-.8l2.2-.8z',
+    load: () => import('./AgentSection.svelte'),
+    entries: [
+      { id: 'agent-enabled', text: 'Claude AI agent MCP connector on off stop' },
+      { id: 'agent-setup', text: 'Claude Code desktop app setup command access key token port' },
+      { id: 'agent-browsing', text: 'Claude window own current' },
+      { id: 'agent-policy', text: 'Claude permissions ask allow approve sensitive' },
+      { id: 'agent-activity', text: 'Claude activity log clear' },
+    ],
+  },
+  {
     id: 'updates',
     title: 'Updates',
     description: 'New versions of Veyra, downloaded in the background.',

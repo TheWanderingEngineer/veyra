@@ -112,7 +112,8 @@ class VeyraWindow : public CefWindowDelegate,
   // Returns its window id. |moved_from_window|: tabs moved here from that
   // window (TAB-002 without reparenting; an undo moves them back).
   static int CreateRestored(const RestoredWindow& window, bool is_private,
-                            int64_t profile_id, int moved_from_window = 0);
+                            int64_t profile_id, int moved_from_window = 0,
+                            bool in_background = false);
   // The FeatureHost of one profile (app/features/feature.h), scoped to that
   // profile's windows. Called by ProfileHub when the profile loads.
   static std::unique_ptr<FeatureHost> CreateFeatureHost(BrowserProfile* profile);
@@ -1563,6 +1564,11 @@ class VeyraWindow : public CefWindowDelegate,
   static int64_t GhostSteadyMs();
   static int64_t GhostWallMs();
   int moved_from_window_ = 0;  // CreateRestored for a move (Tab::moved_from_window).
+  // AGT: opened for an agent behind the user's window (CreateRestored |in_background|): shown without taking
+  // the focus, and its page never takes the keyboard focus while the window is inactive.
+  bool in_background_ = false;
+  // AGT: a mark before the title (FeatureHost::SetWindowBadge): "Claude" on the agent's window.
+  std::string window_badge_;
   bool window_focused_ = false;
   bool ghost_timer_ = false;
   int64_t ghost_notified_ms_ = 0;  // Last strip notification for the session.

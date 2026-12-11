@@ -38,6 +38,7 @@
 #include "app/core/url_input.h"
 #include "app/core/tabs/tab_sleep.h"
 #include "app/services/commands/command_registry.h"
+#include "include/cef_browser.h"
 #include "include/cef_download_handler.h"
 #include "include/cef_drag_data.h"
 #include "include/cef_frame.h"
@@ -52,6 +53,8 @@ namespace veyra {
 namespace prefs {
 class Prefs;
 }
+
+class Feature;
 
 struct TabInfo {
   int window_id = 0;  // Unique per window for the process lifetime.
@@ -421,6 +424,35 @@ class FeatureHost {
   virtual bool MovePinnedTab(int tab_id, int index) { return false; }
   // Pins or unpins a tab of a normal window (PIN-001).
   virtual bool SetTabPinned(int tab_id, bool pinned) { return false; }
+
+  // ---- Agent connector (AGT-004, app/features/agent). In-process bridge calls on behalf of a local MCP
+  // client; the agent feature checks its allowlist first (app/features/agent/core/allowlist.h).
+  // The feature of this profile that handles |cmd| ("history.search" -> history), or null.
+  virtual Feature* FeatureForCommand(std::string_view cmd) const { return nullptr; }
+  // Runs a window's own bridge command (tabs.*, groups.*, nav.*, window.*, commands.run) in normal window
+  // |window_id| as its sidebar would, replying through |callback|. False (and no reply) if the window is
+  // unknown, closing or private. A command the window does not know replies 404.
+  virtual bool RunWindowCommand(int window_id, const std::string& cmd, CefRefPtr<CefDictionaryValue> args,
+                                BridgeCallback callback) {
+    return false;
+  }
+  // The browser of a tab of a normal window (null for unknown, closing, sleeping or private tabs).
+  virtual CefRefPtr<CefBrowser> TabBrowser(int tab_id) const { return nullptr; }
+  // A new normal window of this profile showing |url|; with |keep_focus| the window that was active stays in
+  // front (the new one opens behind it). Returns the new window's id (0 on failure).
+  virtual int OpenBackgroundWindow(const std::string& url, bool keep_focus) { return 0; }
+  // A new tab at the end of normal window |window_id| showing |url|, activated or not. Returns its tab id (0 if
+  // the window is unknown, closing or private).
+  virtual int OpenTabInWindow(int window_id, const std::string& url, bool activate) { return 0; }
+  // Creates the browser of a sleeping (placeholder) tab without activating it. False if the tab is unknown,
+  // private or closing; true if it is awake already or now waking (its browser comes later).
+  virtual bool WakeTab(int tab_id) { return false; }
+  // Loads |url| (http(s) / about:blank, checked by the caller) in a tab of a normal window, waking it if it
+  // sleeps. False if the tab is unknown, private or closing.
+  virtual bool NavigateTab(int tab_id, const std::string& url) { return false; }
+  // A short mark shown before the window's title (title strip and taskbar), e.g. "Claude" for the agent's
+  // window; "" removes it. Unknown or private windows are ignored.
+  virtual void SetWindowBadge(int window_id, const std::string& badge) {}
 };
 
 class Feature {

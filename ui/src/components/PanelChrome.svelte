@@ -11,6 +11,7 @@
   import Icon from './Icon.svelte';
   import { startSyncTabs } from './synctabs/host';
   import { startReadingList } from './readinglist/host';
+  import { startAgent } from './agent/host.svelte';
   import { startExtensionMenu } from './extensions/hook';
   import { focusOut, grip, gripKey, hover, startFrameColors } from '../lib/panel';
   import { onFeatureEvent, send, ui } from '../lib/store.svelte';
@@ -128,6 +129,8 @@
     const stopBasics = startSidebarBasics(aside);
     const stopSyncTabs = startSyncTabs(aside);
     const stopReadingList = startReadingList(aside);
+    // AGT-004/005: Claude's approval cards, the glow and pill with Stop (agent/host.svelte.ts, overlay lazy).
+    const stopAgent = startAgent(aside);
     // TAB-017: rows the tab list creates later (a group expanded, a tab moved) get their ghost mark too.
     const rows = new MutationObserver(markGhosts);
     rows.observe(aside, { childList: true, subtree: true });
@@ -142,6 +145,7 @@
       stopBasics();
       stopSyncTabs();
       stopReadingList();
+      stopAgent();
       rows.disconnect();
       stopExtensionMenu();
       gone = true;

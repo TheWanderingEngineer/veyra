@@ -1,0 +1,10 @@
+{
+  "name": "veyra-agent-e2e",
+  "private": true,
+  "description": "Dev-only: the official MCP TypeScript clients for tests/agent (AGT-*). Never shipped.",
+  "type": "module",
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.4.0",
+    "@modelcontextprotocol/sdk": "1.32.2"
+  }
+}

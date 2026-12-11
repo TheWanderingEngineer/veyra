@@ -514,8 +514,11 @@ std::string VeyraWindow::Resolve(std::string_view text, bool force_search) const
 
 void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
   window_ = window;
-  g_active_window = this;
-  last_active_seq_ = ++g_activation_seq;
+  // AGT: a window opened behind the user's window is not the one they use (until they activate it).
+  if (!in_background_) {
+    g_active_window = this;
+    last_active_seq_ = ++g_activation_seq;
+  }
   ++g_window_count;
   AllWindows().push_back(this);
   OpenWindows().push_back(window);
@@ -542,7 +545,9 @@ void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
   // already (else right after showing).
   InstallFrame();
 
+  if (in_background_) platform::SetShowWithoutActivating(window_->GetWindowHandle(), true);
   window_->Show();
+  if (in_background_) platform::SetShowWithoutActivating(window_->GetWindowHandle(), false);
   perf::Mark("window_shown");  // PERF-001 milestone (only with --veyra-perf-markers).
   InstallFrame();
   window_->Layout();
@@ -1544,6 +1549,9 @@ void VeyraWindow::UpdateWindowTitle() {
   const Tab* tab = ActiveTab();
   // TAB-014: a renamed tab gives the window (taskbar) its name too.
   std::string title = WindowTitle(tab ? tab->display_title() : std::string(), is_private_);
+  // AGT: the agent's window says so ("Claude · page - Veyra").
+  const std::string badge = window_badge_.empty() ? std::string() : window_badge_ + " \xC2\xB7 ";
+  title = badge + title;
   // PRF-003: which profile the window belongs to, once there are several.
   const profiles::Profile* entry = profile_->entry();
   if (entry && ProfileHub::Get().store().profiles().size() > 1) {
@@ -1551,7 +1559,7 @@ void VeyraWindow::UpdateWindowTitle() {
   }
   window_->SetTitle(title);
   // The strip shows the page title only (the taskbar has the full title).
-  SetStripTitle(tab ? tab->display_title() : std::string());
+  SetStripTitle(badge + (tab ? tab->display_title() : std::string()));
 }
 
 void VeyraWindow::ZoomActiveTab(int delta) {
@@ -1617,6 +1625,8 @@ void VeyraWindow::FocusActiveTab() {
     return;
   }
   Tab* tab = ActiveTab();
+  // AGT: a window opened for an agent behind the user's window: focusing its page would activate it.
+  if (in_background_ && window_ && !window_->IsActive()) return;
   if (tab && tab->browser && window_ && window_->IsVisible()) {
     tab->browser->GetHost()->SetFocus(true);
   }
@@ -1697,6 +1707,8 @@ void VeyraWindow::FocusSidebar() {
   // clicked into the page). Moving focus between views does not change that,
   // so the window itself takes the OS focus first; then the sidebar view.
   refocus_page_tab_ = 0;  // Not back to a page that just left full screen.
+  // AGT: a window opened for an agent behind the user's window: taking the focus would activate it.
+  if (in_background_ && window_ && !window_->IsActive()) return;
   if (window_) platform::FocusNativeWindow(window_->GetWindowHandle());
   if (ui_view_) ui_view_->RequestFocus();
   if (ui_browser_) ui_browser_->GetHost()->SetFocus(true);
@@ -3097,6 +3109,116 @@ class WindowFeatureHost : public FeatureHost {
   bool SetTabPinned(int tab_id, bool pinned) override {
     for (VeyraWindow* win : MirrorWindows()) {
       if (win->FindTabById(tab_id)) return win->PinTab(tab_id, pinned);
+    }
+    return false;
+  }
+
+  // ---- Agent connector (AGT-004, app/features/agent).
+  Feature* FeatureForCommand(std::string_view cmd) const override {
+    CEF_REQUIRE_UI_THREAD();
+    return profile_->features().FindForCommand(cmd);
+  }
+  bool RunWindowCommand(int window_id, const std::string& cmd, CefRefPtr<CefDictionaryValue> args,
+                        BridgeCallback callback) override {
+    CEF_REQUIRE_UI_THREAD();
+    for (VeyraWindow* win : MirrorWindows()) {  // Open normal windows only (never private ones).
+      if (win->window_id_ != window_id) continue;
+      // As the sidebar (no calling tab); the agent feature allowed |cmd| already.
+      if (!win->HandleCoreCommand(cmd, args ? args : CefDictionaryValue::Create(), "agent", nullptr, 0,
+                                  /*persistent=*/false, callback)) {
+        callback->Failure(404, "unknown command");
+      }
+      return true;
+    }
+    return false;
+  }
+  CefRefPtr<CefBrowser> TabBrowser(int tab_id) const override {
+    CEF_REQUIRE_UI_THREAD();
+    for (VeyraWindow* win : MirrorWindows()) {
+      if (VeyraWindow::Tab* tab = win->FindTabById(tab_id); tab && !tab->closing) return tab->browser;
+    }
+    return nullptr;
+  }
+  int OpenBackgroundWindow(const std::string& url, bool keep_focus) override {
+    CEF_REQUIRE_UI_THREAD();
+    if (url.empty() || IsUiUrl(url)) return 0;
+    VeyraWindow* front = keep_focus ? VeyraWindow::NormalWindowOf(profile_) : nullptr;
+    RestoredWindow window;
+    RestoredTab tab;
+    tab.url = url;
+    window.tabs.push_back(tab);
+    const int id = VeyraWindow::CreateRestored(window, /*is_private=*/false, profile_->id(), 0,
+                                               /*in_background=*/keep_focus);
+    // The new window is shown without taking the focus (Windows: in_background). Where the OS activates it
+    // anyway (macOS), the owner's window goes back in front, also once the new one has shown (activation arrives
+    // asynchronously). Only then: Veyra never pulls itself in front of another app here.
+    if (front && front->window_ && !front->closing_) {
+      const int front_id = front->window_id_;
+      BrowserProfile* profile = profile_;
+      for (int delay : {0, 150, 600, 1500}) {
+        CefPostDelayedTask(TID_UI,
+                           base::BindOnce(
+                               [](int front_id, int new_id, BrowserProfile* profile) {
+                                 VeyraWindow* f = VeyraWindow::FromId(front_id);
+                                 VeyraWindow* active = VeyraWindow::NormalWindowOf(profile);
+                                 if (!f || !f->window_ || f->closing_ || !active || active->window_id_ != new_id) {
+                                   return;
+                                 }
+                                 f->window_->Activate();
+                               },
+                               front_id, id, profile),
+                           delay);
+      }
+    }
+    return id;
+  }
+  int OpenTabInWindow(int window_id, const std::string& url, bool activate) override {
+    CEF_REQUIRE_UI_THREAD();
+    if (url.empty() || IsUiUrl(url)) return 0;
+    for (VeyraWindow* win : MirrorWindows()) {
+      if (win->window_id_ != window_id) continue;
+      VeyraWindow::NewTabOptions options;  // At the end.
+      options.activate = activate;
+      const int id = win->InsertNewTab(url, options);
+      win->PushState();
+      return id;
+    }
+    return 0;
+  }
+  bool WakeTab(int tab_id) override {
+    CEF_REQUIRE_UI_THREAD();
+    for (VeyraWindow* win : MirrorWindows()) {
+      VeyraWindow::Tab* tab = win->FindTabById(tab_id);
+      if (!tab) continue;
+      if (tab->closing) return false;
+      win->EnsureTabCreated(tab);  // No-op when it is awake.
+      return true;
+    }
+    return false;
+  }
+  void SetWindowBadge(int window_id, const std::string& badge) override {
+    CEF_REQUIRE_UI_THREAD();
+    for (VeyraWindow* win : MirrorWindows()) {
+      if (win->window_id_ != window_id || win->window_badge_ == badge) continue;
+      win->window_badge_ = badge;
+      win->UpdateWindowTitle();
+    }
+  }
+  bool NavigateTab(int tab_id, const std::string& url) override {
+    CEF_REQUIRE_UI_THREAD();
+    if (url.empty() || IsUiUrl(url)) return false;
+    for (VeyraWindow* win : MirrorWindows()) {
+      VeyraWindow::Tab* tab = win->FindTabById(tab_id);
+      if (!tab) continue;
+      if (tab->closing) return false;
+      tab->url = url;
+      if (tab->browser) {
+        tab->browser->GetMainFrame()->LoadURL(url);
+      } else {
+        win->EnsureTabCreated(tab);  // A sleeping tab wakes on |url|.
+      }
+      win->PushState();
+      return true;
     }
     return false;
   }

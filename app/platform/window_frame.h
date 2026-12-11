@@ -139,6 +139,10 @@ window::TitleDoubleClick SystemTitleDoubleClick();
 // EVENTFLAG_* bits (Ctrl, Shift, Alt, Command): a bookmarks bar click with
 // Ctrl opens a background tab (TB-004).
 uint32_t CurrentEventModifiers();
+// AGT: a window shown while this is on does not take the focus (Windows: WS_EX_NOACTIVATE, so Chromium shows
+// it with SW_SHOWNOACTIVATE); turned off again right after showing, so clicks activate it as usual. macOS: no-op
+// (the caller re-activates the previous window).
+void SetShowWithoutActivating(CefWindowHandle window, bool on);
 // PLT-007: how the process is DPI aware ("per-monitor-v2", ...), for tests.
 std::string DescribeDpiAwareness(CefWindowHandle window);
 

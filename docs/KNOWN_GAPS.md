@@ -158,6 +158,17 @@ The collection adapters (`app/features/sync/collections`) run in the Windows syn
 | Left edge vs. window resizing | A normal (not maximized) window's left resize border is at the same place as the edge; pressing the button never brings the panel, but resting there for the reveal delay does | Choose "Normal"/"Relaxed" or a thin edge if it gets in the way | VT-006 |
 | Never-sleep and pinned tab sync | "Never sleep this tab" and a tab's custom name stay on this device: pinned tab sync (SYNC-050) carries neither | A pinned tab synced to another device sleeps there as usual and shows the page title | MEM-009, TAB-014, SYNC-050 |
 
+## Veyra Agent Connector (AGT-*)
+
+| Item | Status | Impact | Related IDs |
+|---|---|---|---|
+| Forms sent by JavaScript | A click is checked for risk by what it is (submit button of a POST or sign-in form, payment words, payment pages); a plain button whose script posts data is not recognized | Such a click runs without a card under the default policy | AGT-012 |
+| Frames from other sites | Not readable (snapshots say so); the agent can click into them by coordinates, keys are refused there; clicks ask only on payment pages / payment-provider frames | Embedded widgets (comments, maps) are hard to use | AGT-011, AGT-012 |
+| Links opened by the page in "current" mode | Tabs a page opens from an agent click are not marked as Claude's | The owner sees them unmarked | AGT-005, AGT-009 |
+| Screenshots of pages that are not drawn | A tab in a minimized or fully hidden window may not paint; screenshot then fails after 10 s with a message | Agent gets an error, can activate the tab | AGT-011 |
+| Agent window on macOS | macOS shows the new window in front; Veyra puts the owner's window back right away (a short flash). Windows shows it behind without a flash | Brief flash on the Mac | AGT-009 |
+| Toasts over the pill | A sidebar toast (e.g. "Tab moved") can cover the pill for a few seconds | Stop is also in Settings | AGT-005 |
+
 ## Maintenance
 
 - Add a row when a new gap is found (including extension-specific gaps — those go in `docs/EXTENSIONS_COMPAT.md`, EXT-005).

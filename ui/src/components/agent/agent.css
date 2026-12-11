@@ -1,0 +1,289 @@
+/* The agent overlay (AgentOverlay.svelte, lazy): glow, pill, approval cards, and the marked rows of the agent's
+   tabs. Theme tokens only (styles/tokens.css), so theme, finish and palette changes follow live. Logical
+   properties for right-to-left layouts. */
+
+.agent-glow {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 70%, transparent),
+    inset 0 0 22px color-mix(in srgb, var(--accent) 28%, transparent);
+  animation: agent-breathe 3.2s var(--ease-standard) infinite alternate;
+}
+@keyframes agent-breathe {
+  from {
+    opacity: 0.55;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.agent-stack {
+  position: fixed;
+  inset-inline: var(--space-2);
+  inset-block-end: 52px;
+  z-index: 61;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-block-size: calc(100% - 120px);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.agent-stack:empty {
+  display: none;
+}
+
+.agent-pill {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: 32px;
+  padding-block: 4px;
+  padding-inline: var(--space-3) 4px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--surface-raised) 88%, var(--accent));
+  border: var(--border-w) solid color-mix(in srgb, var(--accent) 35%, var(--border));
+  box-shadow: var(--shadow-1);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  animation: agent-in var(--motion-standard) var(--ease-out);
+}
+.agent-pill.live {
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.agent-pill .text {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--weight-medium);
+}
+.agent-pill .stop {
+  block-size: 24px;
+  padding-inline: var(--space-3);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  color: var(--danger);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+.agent-pill .stop:hover {
+  background: color-mix(in srgb, var(--danger) 24%, transparent);
+}
+
+.agent-stack .dot,
+.agent-rail .dot {
+  inline-size: 8px;
+  block-size: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--text-tertiary);
+}
+.agent-stack .dot.live,
+.agent-rail .dot.live {
+  background: var(--accent);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 50%, transparent);
+  animation: agent-ping 1.8s var(--ease-out) infinite;
+}
+@keyframes agent-ping {
+  to {
+    box-shadow: 0 0 0 7px transparent;
+  }
+}
+
+.agent-card {
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  border: var(--border-w) solid color-mix(in srgb, var(--accent) 40%, var(--border));
+  box-shadow: var(--shadow-popover);
+  color: var(--text-primary);
+  animation: agent-in var(--motion-standard) var(--ease-spring);
+}
+.agent-card .head {
+  display: flex;
+  gap: 4px;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+.agent-card .who {
+  font-weight: var(--weight-semibold);
+  color: var(--accent);
+}
+.agent-card h2 {
+  margin-block: 2px 4px;
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.agent-card .detail {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 6;
+  line-clamp: 6;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.agent-card .site {
+  margin: 4px 0 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  overflow-wrap: anywhere;
+}
+.agent-card .timer {
+  position: relative;
+  block-size: 3px;
+  margin-block: var(--space-3) var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--surface-pressed);
+  overflow: hidden;
+}
+.agent-card .timer .bar {
+  position: absolute;
+  inset: 0;
+  background: var(--accent);
+  transform-origin: left center;
+  transform: scaleX(var(--start, 1));
+  animation: agent-countdown linear forwards;
+}
+:dir(rtl) .agent-card .timer .bar {
+  transform-origin: right center;
+}
+@keyframes agent-countdown {
+  to {
+    transform: scaleX(0);
+  }
+}
+.agent-card .sr {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.agent-card .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.agent-card .actions button {
+  flex: 1 1 auto;
+  min-block-size: 28px;
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-md);
+  border: var(--border-w) solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.agent-card .actions button:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+.agent-card .actions .primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: var(--weight-semibold);
+}
+.agent-card .actions .primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 88%, black);
+}
+.agent-card .actions .deny {
+  color: var(--danger);
+}
+.agent-card .actions button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.agent-stack button:focus-visible,
+.agent-rail:focus-visible {
+  outline: var(--focus-w) solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.agent-error {
+  margin: 0;
+  padding-inline: var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--danger);
+}
+
+.agent-rail {
+  position: fixed;
+  inset-block-end: 56px;
+  inset-inline-start: 50%;
+  translate: -50% 0;
+  z-index: 61;
+  display: grid;
+  place-items: center;
+  inline-size: 32px;
+  block-size: 32px;
+  border-radius: 50%;
+  border: var(--border-w) solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-1);
+  cursor: pointer;
+}
+.agent-rail.ask {
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface-raised));
+}
+.agent-rail.ask .dot {
+  background: var(--accent);
+}
+
+/* Rows of tabs the agent opened: a small accent mark at the row's start edge. */
+.tabs .tab[data-agent] {
+  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent) 75%, transparent);
+}
+:dir(rtl) .tabs .tab[data-agent] {
+  box-shadow: inset -2px 0 0 color-mix(in srgb, var(--accent) 75%, transparent);
+}
+
+@keyframes agent-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-glow,
+  .agent-stack .dot.live,
+  .agent-rail .dot.live,
+  .agent-pill,
+  .agent-card {
+    animation: none;
+  }
+  .agent-glow {
+    opacity: 0.85;
+  }
+  .agent-card .timer {
+    display: none;
+  }
+  .agent-card .sr {
+    position: static;
+    inline-size: auto;
+    block-size: auto;
+    clip-path: none;
+    white-space: normal;
+    font-size: var(--text-xs);
+    color: var(--text-tertiary);
+  }
+}
