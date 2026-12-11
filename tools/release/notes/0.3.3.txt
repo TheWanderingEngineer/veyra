@@ -1,0 +1,11 @@
+Changes
+- Mac trackpad: rest two fingers on the trackpad (no press) for the hold time (250 ms by default) and the Quick Wheel
+  opens at the pointer. Slide both fingers toward an action to choose it and lift them to run it; lift without
+  sliding to close it. Normal two-finger scrolling is unchanged: fingers that move first scroll as always, and the
+  page never scrolls while the wheel is open. Turn it off in Settings → Quick Wheel → "Trackpad: hold two fingers".
+  The two-finger click-and-hold keeps working too.
+
+Known gaps
+- Tested by scripts with made-up trackpad events on the Mac, not yet with a real trackpad: the sliding speed may need
+  tuning by feel. Fingers resting still for the full hold time before a scroll open the wheel; a 500 ms hold time
+  helps if that happens often. Inside frames on a page the plain page actions show.
