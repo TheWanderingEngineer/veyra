@@ -13,6 +13,8 @@
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/QuartzCore.h>
 
+#include <dlfcn.h>
+
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -663,12 +665,21 @@ bool PostTestFingers(CefWindowHandle window, const char* type, double x, double 
   }
   // The content deltas a trackpad reports for that finger movement (see HandleFingers): with "natural scrolling"
   // they follow the fingers, without it they are reversed. The flag of a made event is read from a first one.
+  using SetWindowLocation = void (*)(CGEventRef, CGPoint);
+  static const SetWindowLocation set_window_location =
+      reinterpret_cast<SetWindowLocation>(dlsym(RTLD_DEFAULT, "CGEventSetWindowLocation"));
   auto make = [&](int32_t content_y, int32_t content_x) -> CGEventRef {
     CGEventRef cg = CGEventCreateScrollWheelEvent2(nullptr, kCGScrollEventUnitPixel, 2, content_y, content_x, 0);
     if (!cg) return nullptr;
     CGEventSetLocation(cg, CGPointMake(x, y));  // Global display coordinates: top-left origin, as CEF's.
-    CGEventSetIntegerValueField(cg, kCGMouseEventWindowUnderMousePointer, w.windowNumber);
-    CGEventSetIntegerValueField(cg, kCGMouseEventWindowUnderMousePointerThatCanHandleThisEvent, w.windowNumber);
+    // NSEvent takes an event's window from a field the public API does not name (51, the event record's window)
+    // and its location in the window from the record's window location (CoreGraphics SPI): without both a made
+    // scroll event has no window and AppKit never dispatches it to the page. Test builds only.
+    CGEventSetIntegerValueField(cg, static_cast<CGEventField>(51), w.windowNumber);
+    if (set_window_location) {
+      const NSPoint in_window = [w convertPointFromScreen:CefToCocoa(x, y)];
+      set_window_location(cg, CGPointMake(in_window.x, NSHeight(w.frame) - in_window.y));
+    }
     CGEventSetIntegerValueField(cg, kCGScrollWheelEventIsContinuous, 1);
     CGEventSetIntegerValueField(cg, kCGScrollWheelEventScrollPhase, phase);
     CGEventSetIntegerValueField(cg, kCGScrollWheelEventMomentumPhase, momentum);
