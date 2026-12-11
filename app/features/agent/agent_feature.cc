@@ -13,6 +13,7 @@
 
 #include "app/features/agent/agent_connector.h"
 #include "app/features/agent/agent_endpoint.h"
+#include "app/features/agent/page_access.h"
 #include "app/features/agent/agent_token.h"
 #include "app/features/agent/core/policy.h"
 #include "app/features/feature.h"
@@ -83,6 +84,9 @@ class AgentFeature : public Feature {
     *alive_ = false;
     host_ = nullptr;
   }
+
+  // The agent world of a closed tab goes (page_access.cc).
+  void OnTabClosed(const TabInfo& info, bool window_closing) override { agent::ForgetPage(info.tab_id); }
 
   bool AllowCommandFromPage(std::string_view page_host, std::string_view cmd) const override {
     // Settings -> Claude & agents. The sidebar ("ui") may call every command (approval cards, Stop).

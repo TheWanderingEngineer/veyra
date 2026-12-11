@@ -148,6 +148,12 @@ class ToolContext {
   // calls whose risk is kSensitive before |run|; don't ask twice. |done(true)| = allowed. Respects the
   // policy and "Allow for this session" like the framework does.
   virtual void Approve(const ToolCall& call, const ApprovalAsk& ask, std::function<void(bool allowed)> done) = 0;
+
+  // The text the user selected in a visible tab's page (never private windows / ghost tabs), at most 64 KB
+  // (cut at a UTF-8 boundary). Empty text when nothing is selected; |error| when the tab is unknown, sleeping
+  // without a page, or not a web page (Veyra's own pages are off limits). The text is web content: the
+  // caller marks results built from it untrusted (ToolResult::MarkUntrusted). Later, on the UI thread.
+  virtual void GetSelection(int tab_id, std::function<void(std::string text, std::string error)> done) = 0;
 };
 
 // ---------------------------------------------------------------------------
@@ -168,6 +174,12 @@ struct ToolSpec {
   std::function<Risk(const ToolCall&)> risk_of;
   // For kSensitive calls: the approval card's text. Default: title + a summary of the arguments.
   std::function<ApprovalAsk(const ToolCall&)> describe;
+  // Optional, for approval text that needs a lookup (titles of the bookmarks / history entries / Vault items
+  // a call would delete, not just their ids): runs before the approval card and gives the card's text through
+  // its second argument, once. When set it wins over |describe| (which then only serves as the fallback if
+  // prepare does not answer within 10 s or answers an empty ask). Only runs when a card will be shown. It must
+  // not change anything.
+  std::function<void(std::shared_ptr<ToolCall> call, std::function<void(ApprovalAsk ask)> ready)> prepare;
   ToolHandler run;
   // MCP hints (annotations). Defaults derive from |risk|.
   bool idempotent = false;
@@ -268,6 +280,8 @@ void RegisterAllTools(ToolRegistry& registry);
 // ---------------------------------------------------------------------------
 // Small helpers for handlers.
 
+// Runs |task| on the UI thread after |delay_ms| (0: next task).
+void PostDelayed(std::function<void()> task, int64_t delay_ms);
 // A CefDictionaryValue from JSON text (empty dictionary if invalid).
 CefRefPtr<CefDictionaryValue> DictFromJson(const std::string& json);
 // JSON text of a value / dictionary / list.

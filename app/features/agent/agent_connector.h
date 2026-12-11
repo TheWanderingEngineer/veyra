@@ -81,9 +81,14 @@ class Connector : public ToolContext, public std::enable_shared_from_this<Connec
   void OpenAgentTab(const std::string& url, std::function<void(int tab_id, std::string error)> done) override;
   int AgentWindowId() override;
   bool IsAgentTab(int tab_id) override;
+  void GetSelection(int tab_id, std::function<void(std::string text, std::string error)> done) override;
 
  private:
+  void FinishOpenAgentTab(int tab_id, int window_id, int attempt,
+                          std::function<void(int tab_id, std::string error)> done);
   void Run(std::shared_ptr<ToolCall> call, int64_t call_id);
+  // Shows the approval card for |call|, then runs it (allowed) or answers it (denied / timed out).
+  void AskThenRun(std::shared_ptr<ToolCall> call, int64_t id, ApprovalAsk ask);
   void ScheduleExpiry();
   void Changed();
 
@@ -102,6 +107,7 @@ class Connector : public ToolContext, public std::enable_shared_from_this<Connec
   std::map<int64_t, InFlight> calls_;
   bool expiry_scheduled_ = false;
   std::string browsing_ = "own";
+  bool pending_agent_window_ = false;  // The agent window was asked for; its first tab is not there yet
   int agent_window_id_ = 0;      // "own" mode: the agent window (0 until first needed / after it closed)
   std::set<int> agent_tabs_;     // tabs the agent opened (marked while it uses them)
   int last_agent_tab_ = 0;       // "current" mode: the working tab
