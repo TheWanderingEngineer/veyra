@@ -80,7 +80,12 @@ const byName = Object.fromEntries(listed.map((t) => [t.name, t]));
 
 /** tools/call; {isError, text, json} (json: the first JSON object in the text, untrusted wrapper or not). */
 async function tool(name, args = {}) {
-  const r = await rpc('tools/call', { name, arguments: args });
+  let r = await rpc('tools/call', { name, arguments: args });
+  // Back off like a real client when the connector's rate limit (about 20 calls per second) answers.
+  for (let i = 0; i < 10 && /Too many calls/.test(JSON.stringify(r)); i++) {
+    await sleep(1000);
+    r = await rpc('tools/call', { name, arguments: args });
+  }
   if (r.error) return { isError: true, text: r.error.message, json: null, rpcError: r.error };
   const res = r.result ?? {};
   const text = (res.content ?? []).filter((c) => c.type === 'text').map((c) => c.text).join('\n');
