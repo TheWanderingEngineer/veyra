@@ -18,6 +18,7 @@ Major technical decisions for Veyra are recorded here (requirements 0.6 rule 8).
 | [0011](0011-profiles.md) | Multiple profiles | **Accepted** | (decided 2026-11-22) |
 | [0012](0012-custom-window-frame.md) | Custom window frame (title area, caption buttons, Snap Layouts) | Proposed (implemented for Windows) | Phase 2 |
 | [0013](0013-veyra-vault.md) | Veyra Vault and Stash (storage on the owner's server) | Proposed (design 2026-11-27, `docs/VAULT_SPEC.md`) | Before the Vault round |
+| [0014](0014-agent-connector.md) | Veyra Agent Connector (local MCP server for Claude), threat model | Accepted (2026-12-11) | Agent connector round |
 
 ADR numbers match the `ADR-NNN` IDs in requirements Section 30.1 (ADR-001 = `0001-…`).
 

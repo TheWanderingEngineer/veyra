@@ -1059,6 +1059,25 @@
 | WRK-006 | P1 | Pomodoro page | In Progress | Win, Mac | ui/tests/pomodoro.test.mjs; tests/workspace/workspace_e2e.ps1 and workspace_e2e_mac.sh (its Pomodoro checks: runs, rings on time in a background tab, reload, restart; Win 114/114 and Mac 114/114, 2026-12-11) and dashboard_e2e's look phase (the page idle, running and its settings sheet, light and dark) | ui/pomodoro.html + ui/src/pages/pomodoro/: timer from wall-clock timestamps with a progress ring, focus/short/long with lengths and "long break every N", auto-start, task label, today's day strip with totals, WebAudio chimes per moment + volume + your own sound (≤ 2 MB, base64 in the document, decodeAudioData), ticking and ambience (off by default), 5 color moods, tab title "12:34 · Focus" and a progress tab icon, keys Space/S/R/1-3; rings from the browser's alarm in a background tab; the tab never sleeps while it runs. Sounds, settings sheet and the day strip are lazy chunks (page 67.33/70 KB JS); a dial with minute ticks and a breathing halo while it runs, no dark header bars. The browser can start/pause/skip an open timer through its document (docs/bridge/workspace.md, "Pomodoro from the browser"; nothing uses it yet). Limits: KNOWN_GAPS #25. Not heard by a human yet: the chimes, ticking and ambience (tests check the timing, not the sound) |
 | WRK-007 | P1 | Recent and Recently deleted documents | In Progress | Win, Mac | tests/unit/workspace_test.cc (RecentlyDeletedList); ui/tests/workspace-menu.test.mjs; tests/workspace/workspace_e2e.ps1 and workspace_e2e_mac.sh (WRK-007 checks), 2026-12-10 | workspace.list {deleted: true}, workspace.openDoc {id, restore?} (sidebar only); the menu's two lists live in its lazy chunk. Closing a tab only forgets the tab (the document stays) |
 
+## 35. Veyra Agent Connector (Claude)
+
+| ID | Priority | Short title | Status | Platforms | Tests | Notes |
+|---|---|---|---|---|---|---|
+| AGT-001 | P1 | MCP server (HTTP + stdio shim), both MCP eras | In Progress | Win, Mac | tests/unit/agent_transport_test.cc; tests/agent/agent_e2e.ps1 (95/95 Windows, 2026-12-11) | app/features/agent (agent_server, agent_endpoint, core/mcp, agent_stdio); legacy SDK 1.32.2 and modern SDK 2.4.0 (pinned 2026-07-28 and auto) pass |
+| AGT-002 | P1 | Token, Origin/Host checks, limits | In Progress | Win, Mac | tests/unit/agent_transport_test.cc; tests/agent/agent_e2e.ps1 (95/95 Windows, 2026-12-11) | 401/403/415/405/413 checked live; token in the OS keystore |
+| AGT-003 | P1 | Settings → Claude & agents | In Progress | Win, Mac | e2e (section text, light/dark screenshots viewed) | ui/src/pages/settings/AgentSection.svelte (lazy); copy buttons not clicked by a human (clipboard) |
+| AGT-004 | P1 | Approval cards | In Progress | Win, Mac | e2e (card clicked in the sidebar; deny/allow via the bridge) | ui/src/components/agent (lazy via PanelChrome); 2 min timeout = deny (unit) |
+| AGT-005 | P1 | Glow, pill with Stop, marked tabs, title mark | In Progress | Win, Mac | e2e (glow/pill/marks present; light/dark screenshots viewed) | Not seen by a human on a real screen |
+| AGT-006 | P1 | Policy classes; no self-escalation | In Progress | Win, Mac | tests/unit/agent_core_test.cc; tests/agent/agent_e2e.ps1 (95/95 Windows, 2026-12-11) | Allowlist + bridge guard for agent.* prefs |
+| AGT-007 | P1 | Stop | In Progress | Win, Mac | tests/agent/agent_e2e.ps1 (95/95 Windows, 2026-12-11) | Pill Stop clicked in the e2e |
+| AGT-008 | P1 | Activity log | In Progress | Win, Mac | tests/agent/agent_e2e.ps1 (95/95 Windows, 2026-12-11) | Typed text never logged |
+| AGT-009 | P1 | Where Claude browses (own window / current window) | In Progress | Win, Mac | tests/agent/agent_e2e.ps1 (95/95 Windows, 2026-12-11) | Windows: shown without activation (WS_EX_NOACTIVATE); Mac: owner window re-activated |
+| AGT-010 | P1 | Private windows invisible | In Progress | Win, Mac | tests/agent/agent_e2e.ps1 (95/95 Windows, 2026-12-11) |  |
+| AGT-011 | P1 | Page tools via CDP | In Progress | Win, Mac | tests/unit/agent_page_rules_test.cc; tests/agent/agent_e2e.ps1 (95/95 Windows, 2026-12-11) | Fixture pages only; not tried on live sites |
+| AGT-012 | P1 | Page safety rules | In Progress | Win, Mac | tests/agent/agent_e2e.ps1 (95/95 Windows, 2026-12-11) | JS-submitted forms not detected (KNOWN_GAPS) |
+| AGT-013 | P1 | Tab and window tools | In Progress | Win, Mac | tests/agent/agent_e2e.ps1 (95/95 Windows, 2026-12-11) | new_window and wake_tab not driven by the e2e |
+| AGT-014 | P1 | Tests | In Progress | Win, Mac | tests/agent/agent_e2e.ps1 (95/95 Windows, 2026-12-11) | Mac: see the latest report |
+
 ## Withdrawn / Deferred
 
 Struck IDs in requirements.md. IDs are never reused (requirements 0.2).

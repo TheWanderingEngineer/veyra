@@ -1638,6 +1638,29 @@ and behaves like any tab: pin, rename, move to another window, sleep, session re
 | **WRK-007** | P1 | Workspace documents never vanish: closing a document's tab never deletes the document. The sidebar's "new" menu has **Recent** (documents of every kind, last changed first; one opens in its tab if it is open, else in a new tab) and **Recently deleted** (deleted in the last 30 days, newest first; choosing one restores it and opens it). |
 | **WRK-006** | P1 | Pomodoro page: big timer with a progress ring; start/pause/skip/reset; focus, short and long breaks with set lengths and "long break every N"; auto-start options; a task label; today's sessions on a day strip with totals; generated chimes (start, break, end) with volume, or a local sound file (≤ 2 MB); optional ticking, off by default; rings on time when the tab is in the background; the tab title shows "12:34 · Focus" while running; color moods; state kept across reloads and restarts; keyboard (Space start/pause); the tab never sleeps while the timer runs. |
 
+
+## 35. Veyra Agent Connector (Claude)
+
+Added 2026-12-11 (owner request: let Claude use Veyra). Bridge contract and tool authoring: `docs/bridge/agent.md`;
+threat model: ADR-0014.
+
+| ID | Pri | Requirement |
+|---|---|---|
+| **AGT-001** | P1 | A local MCP server inside Veyra, off by default, per profile: HTTP on 127.0.0.1 only (port 47615, changeable), MCP Streamable HTTP for both the initialize-based protocol (2025-11-25 and older) and the stateless 2026-07-28 protocol (`server/discover`); `veyra --mcp-stdio` relays stdio clients (Claude desktop) to the running Veyra. Server instructions tell the agent how to use Veyra safely. |
+| **AGT-002** | P1 | Access: a 256-bit token in the OS keystore, sent as `Authorization: Bearer`; 401 without it. Any `Origin` → 403, `Host` other than 127.0.0.1/localhost:<port> → 403 (DNS rebinding), JSON only (415), POST only (405), body ≤ 1 MiB (413), ≤ 16 connections, about 20 calls/s. New key from Settings signs every client out. |
+| **AGT-003** | P1 | Settings → Claude & agents (lazy section): on/off and status, connected clients, Stop; the Claude Code command `claude mcp add --scope user --transport http veyra http://127.0.0.1:<port>/mcp --header "Authorization: Bearer <key>"` (Copy; key hidden until Show) with the hint "run /mcp in Claude Code; veyra should show connected"; the Claude desktop JSON (`--mcp-stdio`); access key show / new; port; where Claude browses; per-class policy; activity log. Theme, finish and palette live; keyboard; RTL. |
+| **AGT-004** | P1 | Approval cards in the sidebar for calls that need the owner's yes: what exactly will happen (names, site), Allow once / Allow for this session / Deny; no answer within 2 minutes = Deny; a denied call is not retried silently. |
+| **AGT-005** | P1 | Visible use: Claude's window says "Claude ·" in its title, its sidebar shows an accent glow and a "Claude is using Veyra" pill with Stop while a session is active; tabs Claude opened are marked; reduced motion respected. |
+| **AGT-006** | P1 | Policy per class: read, act (small, undoable), sensitive (forms with data, sign-ins, payments, downloads, deleting, closing several tabs, settings, anything reaching other devices). Default: read and act allowed, sensitive asks. The agent can never change the connector's own settings, answer cards or reach passwords, profiles, extensions or keys. |
+| **AGT-007** | P1 | Stop (pill or Settings) ends every session, cancels calls in flight and pending cards, and turns the connector off until the owner turns it on. |
+| **AGT-008** | P1 | Activity log: the last 500 calls (time, client, tool, short arguments without typed text, outcome) in Settings, with Clear. |
+| **AGT-009** | P1 | Where Claude browses: "Its own window" (default; a window of the same profile opened behind the owner's window without taking the focus, reused, recreated after it is closed; page tools without tab_id act there) or "My current window" (background tabs in the owner's active window, marked). Tools `get_agent_settings`, `set_browsing_mode`. Explicit tab ids reach all normal tabs. |
+| **AGT-010** | P1 | Private windows are invisible to agents: never listed, read, counted or changed. |
+| **AGT-011** | P1 | Page tools through DevTools only (isolated world, CDP input), never OS input: navigate, back/forward, reload, read_page, page_snapshot (refs), find, find_in_page, get_page_info, click, hover, type, press_key, scroll, select_option, wait_for, screenshot. Only http(s) pages; never Veyra's own pages or files. |
+| **AGT-012** | P1 | Page safety: page content is marked untrusted; password, card and one-time-code fields are never filled or shown; keys into frames from other sites refused; clicks / Enter that submit sign-ins, POST forms or payments, downloads and non-web links ask or are refused; browser shortcuts, paste and copy unavailable. |
+| **AGT-013** | P1 | Tab and window tools: list_tabs, list_windows, open_tab, close_tabs (several = sensitive), activate_tab, move_tab, pin_tab, rename_tab, mute_tab, sleep_tab, wake_tab, set_never_sleep, duplicate_tab, reopen_closed_tab, group_tabs, ungroup_tabs, set_group, new_window. |
+| **AGT-014** | P1 | Tests: Node e2e with the official MCP TypeScript SDKs (1.x and 2.x) on Windows and macOS (`tests/agent/`), unit tests of the CEF-free core; no Claude account or credits needed. |
+
 ---
 
 *End of document. Changes to scope are made here first, then reflected in ADRs, `docs/STATUS.md`, and code.*

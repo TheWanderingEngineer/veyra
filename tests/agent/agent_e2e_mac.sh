@@ -13,6 +13,7 @@ root=$(cd "$here/../.." && pwd)
 app=${1:-"$root/out/mac-arm64-dev/app/Release/Veyra.app"}
 shots=${2:-}
 [ -x "$app/Contents/MacOS/Veyra" ] || { echo "Veyra.app not found: $app"; exit 2; }
+app="$(cd "$(dirname "$app")" && pwd)/$(basename "$app")"  # Absolute: the driver runs in tests/agent.
 [ -d "$here/node_modules/@modelcontextprotocol/sdk" ] || { echo 'Run "npm ci" in tests/agent first'; exit 2; }
 node=$(command -v node || echo /opt/homebrew/bin/node)
 

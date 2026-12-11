@@ -112,3 +112,62 @@ Setting `agent.browsing` (Settings → Claude & agents; tool `set_browsing_mode`
 
 Either way the agent can read and manage every normal tab and window when it passes explicit ids; `list_tabs`
 marks the agent window.
+
+## More for tool authors
+
+- `prepare` (optional, async): builds the approval card's text when it needs data first (titles of the tabs to
+  close, a bookmark's name). It gets the call and a `ready(ApprovalAsk)` callback; it wins over `describe`. If it
+  does not answer within 10 s (or answers an empty title), the card falls back to `describe` / the default text.
+  Exactly one card is shown either way.
+- `ctx()->GetSelection(tab_id, done(text, error))`: the selected text of a visible web tab (a selection inside a
+  text field counts; never protected fields), at most 64 KB. Mark it untrusted when you return it.
+- `ctx()->OpenAgentTab(url, done(tab_id, error))`: opens where Claude browses (see below).
+- Page tools (`tools_page.cc`) go through `page_access.h`: `EvalInPage` runs the page library (`page_script.h`,
+  `globalThis.__va`) in an isolated world named `veyra-agent`; every expression first checks a per-process random
+  token, so a stale context id can never run agent code in the page's own world. Refs (`ref_N`) live in that world
+  and die with the document. Input is CDP `Input.dispatchMouseEvent` / `dispatchKeyEvent` / `insertText`.
+  Loaded tabs navigate with `Page.navigate` (LoadURL would raise the window).
+
+## Settings and sidebar commands (`agent.*`)
+
+Only `veyra://settings` (and the sidebar) may call these; agents never can (forbidden prefix).
+
+| Command | Args | Reply |
+|---|---|---|
+| `agent.get` | — | the state (below) |
+| `agent.set` | any of `enabled` (bool), `port` (1024..65535), `browsing` ("own"\|"current"), `policy` {`read`?, `act`?, `sensitive`?: "allow"\|"ask"} | the state; all checked before anything changes |
+| `agent.answer` | `{id, answer: "once"\|"session"\|"deny"}` | ok; 404 for an unknown or ended card |
+| `agent.stop` | — | ok: sessions end, calls and cards cancel, the connector turns off |
+| `agent.log` | `{limit?: 1..500}` | `{entries: [{id, time, client, tool, args, outcome, durationMs}]}` (newest first; typed text never logged) |
+| `agent.clearLog` | — | ok |
+| `agent.token` | — | `{token}` (settings / sidebar only: for Copy and Show; never in events) |
+| `agent.regenerateToken` | — | ok; every client must use the new key |
+
+Event **`agent.state`** (every window and internal page; one per burst of changes) and the `agent.get` reply:
+`{enabled, listening, error?, port, defaultPort, profileDir, exePath, userDataDir?, browsing, agentWindowId,
+agentTabs: [tab ids], agentWindowTabs: [tab ids], policy {read, act, sensitive}, tools, inFlight, active,
+sessions: [{client, version, since, lastSeen}], approvals: [{id, tool, title, detail, site?, client, remainingMs,
+timeoutMs}]}`. `active` turns false a minute after the last request.
+
+## UI
+
+- Settings → Claude & agents: `ui/src/pages/settings/AgentSection.svelte` (lazy). The Claude Code command is
+  `claude mcp add --scope user --transport http veyra http://127.0.0.1:<port>/mcp --header "Authorization: Bearer
+  <key>"` (the key is fetched only for Copy / Show); check with `/mcp` in Claude Code. Claude desktop:
+  `{"mcpServers": {"veyra": {"command": "<Veyra executable>", "args": ["--mcp-stdio", "--veyra-profile=<dir>"]}}}`.
+- Sidebar: `ui/src/components/agent/host.svelte.ts` (started by the lazy PanelChrome chunk) follows `agent.state`
+  and mounts `AgentOverlay.svelte` (lazy): approval cards in every normal window; the glow and the pill with Stop in
+  Claude's window (it knows itself by `agentWindowTabs`), or in "current" mode the window holding `agentTabs`; rows
+  of the agent's tabs get `data-agent`. Private windows show nothing.
+- Native: Claude's window gets the title mark "Claude ·" (`FeatureHost::SetWindowBadge`); it is shown without
+  activation (Windows `WS_EX_NOACTIVATE` around `Show()`; macOS re-activates the owner's window) and its page and
+  sidebar never take the keyboard focus while the window is inactive.
+
+## Tests
+
+- Unit: `tests/unit/agent_core_test.cc`, `agent_transport_test.cc`, `agent_page_rules_test.cc`
+  (`--gtest_filter=Agent*`).
+- End to end (official MCP SDKs, dev-only `npm ci` in `tests/agent`): Windows
+  `tests/agent/agent_e2e.ps1 -ExePath <veyra.exe> [-ShotsDir <dir>]`, Mac
+  `sh tests/agent/agent_e2e_mac.sh <Veyra.app> [shots dir]`. Fixture pages: `tests/agent/agent_server.mjs`. No
+  Claude account or credits are used.

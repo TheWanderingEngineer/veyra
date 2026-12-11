@@ -205,6 +205,21 @@ ciphertext + routing metadata (usernames, device names, record counts/sizes and 
 - **UI**: `veyra://vault/` (`ui/src/pages/vault`, its own Vite build, 70 KB budget nearly full), Stash button + popover in the sidebar footer (`ui/src/components/stash`, lazy), Settings → Vault & Stash. Dev mock: `?vault=<preset>`.
 - **Known limits v1**: Chrome-style tabs get no native drop events (the vault page uploads drops in slices); sharing links are v1.5; Mac clipboard images (TIFF) not pasted.
 
+## 6b. Connecting Claude (Agent Connector)
+
+Veyra can be driven by Claude through MCP (`docs/bridge/agent.md`, ADR-0014, AGT-*). Off by default.
+
+1. Veyra → Settings → **Claude & agents** → turn on "Let Claude use Veyra".
+2. Claude Code: press **Copy command** and run it once in a terminal (it is
+   `claude mcp add --scope user --transport http veyra http://127.0.0.1:47615/mcp --header "Authorization: Bearer <key>"`).
+   Check with `/mcp` in Claude Code: veyra should show connected. Claude desktop app: **Copy configuration** into
+   its MCP config (it runs `Veyra --mcp-stdio`, no key needed).
+3. By default Claude works in its own window (title "Claude ·", glow, pill with **Stop**) behind yours; sensitive
+   steps show a card in the sidebar. Stop (pill or Settings) ends everything and turns the connector off.
+
+New key (Settings) signs every client out: copy the command again. Tests never use a Claude account: they use the
+official MCP SDKs (`tests/agent`).
+
 ## 7. Passwords
 
 `app/features/passwords`: per-profile vault `passwords.db` (password/notes/history sealed under the vault key
