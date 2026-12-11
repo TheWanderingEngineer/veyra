@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "app/features/agent/agent_bridge.h"
+#include "app/features/agent/page_access.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_task.h"
@@ -137,37 +138,67 @@ void Connector::CallTool(const std::string& name, const json::Value& args, const
 
   const Risk risk = spec->risk_of ? spec->risk_of(*call) : spec->risk;
   if (policy_.For(risk) == Decision::kAsk && !approvals_.AllowedForSession(name)) {
-    ApprovalAsk ask;
+    ApprovalAsk fallback;
     if (spec->describe) {
-      ask = spec->describe(*call);
+      fallback = spec->describe(*call);
     } else {
-      ask.title = spec->title;
-      ask.detail = summary.empty() ? spec->description.substr(0, spec->description.find('.') + 1) : summary;
+      fallback.title = spec->title;
+      fallback.detail = summary.empty() ? spec->description.substr(0, spec->description.find('.') + 1) : summary;
     }
-    if (ask.title.empty()) ask.title = spec->title;
-    PendingApproval card;
-    card.tool = name;
-    card.title = ask.title;
-    card.detail = ask.detail;
-    card.site = ask.site;
-    card.client = client;
-    approvals_.Add(std::move(card), NowSteadyMs(), [weak, call, id](agent::Answer answer) {
+    if (!spec->prepare) {
+      AskThenRun(call, id, std::move(fallback));
+      return;
+    }
+    // The tool looks up what the card should say (titles, not ids) first; one card either way. If it does not
+    // answer within 10 s, the card shows the plain description.
+    auto shown = std::make_shared<bool>(false);
+    PostDelayed(
+        [weak, call, id, shown, fallback]() {
+          std::shared_ptr<Connector> self = weak.lock();
+          if (!self || *shown || !call->alive()) return;
+          *shown = true;
+          self->AskThenRun(call, id, fallback);
+        },
+        10000);
+    spec->prepare(call, [weak, call, id, shown, fallback](ApprovalAsk ask) {
       std::shared_ptr<Connector> self = weak.lock();
-      if (!self || !call->alive()) return;
-      if (!IsAllowed(answer)) {
-        call->Reply(ToolResult::Error(answer == Answer::kTimeout
-                                          ? "Not done: nobody answered the approval card in Veyra in time."
-                                          : "Not done: the user denied this action in Veyra. Do not retry it "
-                                            "unless the user asks."));
-        return;
-      }
-      self->Run(call, id);
+      if (!self || *shown || !call->alive()) return;
+      *shown = true;
+      if (ask.title.empty() && ask.detail.empty()) ask = fallback;
+      // Called synchronously from prepare: show the card from a fresh task all the same.
+      PostToUi([weak, call, id, ask]() {
+        if (std::shared_ptr<Connector> s = weak.lock(); s && call->alive()) s->AskThenRun(call, id, ask);
+      });
     });
-    ScheduleExpiry();
-    Changed();
     return;
   }
   Run(call, id);
+}
+
+void Connector::AskThenRun(std::shared_ptr<ToolCall> call, int64_t id, ApprovalAsk ask) {
+  const ToolSpec& spec = call->spec();
+  if (ask.title.empty()) ask.title = spec.title;
+  PendingApproval card;
+  card.tool = spec.name;
+  card.title = ask.title;
+  card.detail = ask.detail;
+  card.site = ask.site;
+  card.client = call->client_name();
+  std::weak_ptr<Connector> weak = weak_from_this();
+  approvals_.Add(std::move(card), NowSteadyMs(), [weak, call, id](agent::Answer answer) {
+    std::shared_ptr<Connector> self = weak.lock();
+    if (!self || !call->alive()) return;
+    if (!IsAllowed(answer)) {
+      call->Reply(ToolResult::Error(answer == Answer::kTimeout
+                                        ? "Not done: nobody answered the approval card in Veyra in time."
+                                        : "Not done: the user denied this action in Veyra. Do not retry it "
+                                          "unless the user asks."));
+      return;
+    }
+    self->Run(call, id);
+  });
+  ScheduleExpiry();
+  Changed();
 }
 
 void Connector::Run(std::shared_ptr<ToolCall> call, int64_t call_id) {
@@ -303,27 +334,39 @@ void Connector::OpenAgentTab(const std::string& url, std::function<void(int tab_
     }
     if (window) tab_id = host_.OpenTabInWindow(window, url, /*activate=*/false);
   }
+  if (!tab_id && !window_id) return done(0, "Veyra could not open a tab for Claude (no normal window is open).");
+  if (window_id) pending_agent_window_ = true;
+  FinishOpenAgentTab(tab_id, window_id, 0, std::move(done));
+}
+
+// The new window's first tab exists once the window has been created (later): look it up then, for up to ~5 s.
+void Connector::FinishOpenAgentTab(int tab_id, int window_id, int attempt,
+                                   std::function<void(int tab_id, std::string error)> done) {
   std::weak_ptr<Connector> weak = weak_from_this();
-  // The new window's first tab exists once the window has been created (later): look it up then.
-  PostToUi([weak, tab_id, window_id, done = std::move(done)]() {
-    std::shared_ptr<Connector> self = weak.lock();
-    if (!self) return;
-    int id = tab_id;
-    if (!id && window_id) {
-      for (const TabInfo& t : self->VisibleTabs()) {
-        if (t.window_id == window_id) id = t.tab_id;
-      }
-    }
-    if (!id) return done(0, "Veyra could not open a tab for Claude (no normal window?).");
-    self->agent_tabs_.insert(id);
-    self->last_agent_tab_ = id;
-    self->Changed();
-    done(id, {});
-  });
+  PostDelayed(
+      [weak, tab_id, window_id, attempt, done = std::move(done)]() mutable {
+        std::shared_ptr<Connector> self = weak.lock();
+        if (!self) return;
+        int id = tab_id;
+        if (!id && window_id) {
+          for (const TabInfo& t : self->VisibleTabs()) {
+            if (t.window_id == window_id) id = t.tab_id;
+          }
+          if (!id && attempt < 50) return self->FinishOpenAgentTab(tab_id, window_id, attempt + 1, std::move(done));
+          self->pending_agent_window_ = false;
+        }
+        if (!id) return done(0, "Veyra could not open a tab for Claude.");
+        self->agent_tabs_.insert(id);
+        self->last_agent_tab_ = id;
+        self->Changed();
+        done(id, {});
+      },
+      attempt == 0 ? 0 : 100);
 }
 
 int Connector::AgentWindowId() {
   if (!agent_window_id_) return 0;
+  if (pending_agent_window_) return agent_window_id_;  // Being created: its first tab comes soon.
   for (const TabInfo& t : VisibleTabs()) {
     if (t.window_id == agent_window_id_) return agent_window_id_;
   }
@@ -339,5 +382,26 @@ CefRefPtr<CefBrowser> Connector::BrowserOf(int tab_id) {
 }
 
 int Connector::ActiveWindowId() { return host_.ActiveWindowId(); }
+
+void Connector::GetSelection(int tab_id, std::function<void(std::string text, std::string error)> done) {
+  TabInfo tab;
+  if (!FindTab(tab_id, &tab)) {
+    PostToUi([done, tab_id]() {
+      done({}, "No tab with tab_id " + std::to_string(tab_id) + ". Call list_tabs for the current ids.");
+    });
+    return;
+  }
+  CefRefPtr<CefBrowser> browser = host_.TabBrowser(tab_id);
+  const std::string url = browser ? browser->GetMainFrame()->GetURL().ToString() : tab.url;
+  if (!IsAgentWebUrl(url) || !IsAgentWebUrl(tab.url)) {
+    PostToUi([done]() { done({}, "That tab does not show a web page (Veyra's own pages are off limits to agents)."); });
+    return;
+  }
+  if (!browser) {
+    PostToUi([done]() { done({}, "That tab is asleep (no page loaded), so nothing is selected in it."); });
+    return;
+  }
+  SelectionOf(browser, tab_id, 64 * 1024, std::move(done));
+}
 
 }  // namespace veyra::agent

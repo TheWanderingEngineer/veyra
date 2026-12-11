@@ -5,8 +5,11 @@
 
 #include "app/features/agent/core/allowlist.h"
 #include "app/features/agent/core/json_write.h"
+#include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_parser.h"
+#include "include/cef_task.h"
+#include "include/wrapper/cef_closure_task.h"
 
 namespace veyra::agent {
 
@@ -371,6 +374,10 @@ void RegisterAllTools(ToolRegistry& registry) {
 
 // ---------------------------------------------------------------------------
 // Helpers
+
+void PostDelayed(std::function<void()> task, int64_t delay_ms) {
+  CefPostDelayedTask(TID_UI, base::BindOnce([](std::function<void()> t) { t(); }, std::move(task)), delay_ms);
+}
 
 CefRefPtr<CefDictionaryValue> DictFromJson(const std::string& json) {
   CefRefPtr<CefValue> v = CefParseJSON(json, JSON_PARSER_RFC);

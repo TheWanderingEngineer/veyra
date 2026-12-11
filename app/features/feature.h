@@ -444,6 +444,12 @@ class FeatureHost {
   // A new tab at the end of normal window |window_id| showing |url|, activated or not. Returns its tab id (0 if
   // the window is unknown, closing or private).
   virtual int OpenTabInWindow(int window_id, const std::string& url, bool activate) { return 0; }
+  // Creates the browser of a sleeping (placeholder) tab without activating it. False if the tab is unknown,
+  // private or closing; true if it is awake already or now waking (its browser comes later).
+  virtual bool WakeTab(int tab_id) { return false; }
+  // Loads |url| (http(s) / about:blank, checked by the caller) in a tab of a normal window, waking it if it
+  // sleeps. False if the tab is unknown, private or closing.
+  virtual bool NavigateTab(int tab_id, const std::string& url) { return false; }
 };
 
 class Feature {

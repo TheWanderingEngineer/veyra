@@ -3153,6 +3153,35 @@ class WindowFeatureHost : public FeatureHost {
     }
     return 0;
   }
+  bool WakeTab(int tab_id) override {
+    CEF_REQUIRE_UI_THREAD();
+    for (VeyraWindow* win : MirrorWindows()) {
+      VeyraWindow::Tab* tab = win->FindTabById(tab_id);
+      if (!tab) continue;
+      if (tab->closing) return false;
+      win->EnsureTabCreated(tab);  // No-op when it is awake.
+      return true;
+    }
+    return false;
+  }
+  bool NavigateTab(int tab_id, const std::string& url) override {
+    CEF_REQUIRE_UI_THREAD();
+    if (url.empty() || IsUiUrl(url)) return false;
+    for (VeyraWindow* win : MirrorWindows()) {
+      VeyraWindow::Tab* tab = win->FindTabById(tab_id);
+      if (!tab) continue;
+      if (tab->closing) return false;
+      tab->url = url;
+      if (tab->browser) {
+        tab->browser->GetMainFrame()->LoadURL(url);
+      } else {
+        win->EnsureTabCreated(tab);  // A sleeping tab wakes on |url|.
+      }
+      win->PushState();
+      return true;
+    }
+    return false;
+  }
 
  private:
   // Normal windows of this profile that are open (mirrored groups never live
