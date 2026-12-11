@@ -382,6 +382,14 @@ const risk = e => {
   if (submit && form && (form.getAttribute('method') || 'get').toLowerCase() === 'post') return 'Submit a form on ' + location.host + ' (' + q(label) + ')';
   return '';
 };
+// A frame from another site (not readable): payment widgets (card fields, pay buttons) live in such frames.
+const xframe = e => e && e.tagName === 'IFRAME' && !frameDoc(e);
+const frameRisk = e => {
+  const src = (e.getAttribute('src') || '') + ' ' + (e.title || '') + ' ' + (e.name || '');
+  const pay = /stripe|paypal|braintree|adyen|checkout|klarna|square|apple ?pay|google ?pay|payment|card/i.test(src) ||
+    /checkout|payment|\/pay(\/|\b)|billing|purchase/i.test(location.pathname + location.search);
+  return pay ? 'Act inside a payment frame from another site on ' + location.host : '';
+};
 const active = () => { let a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
   while (a && a.tagName === 'IFRAME') { const d = frameDoc(a); if (!d || !d.activeElement) break; a = d.activeElement; } return a; };
 const editable = e => e && ((e.tagName === 'INPUT' && !INPUT_ROLE.hasOwnProperty((e.getAttribute('type') || 'text').toLowerCase())) ||
@@ -400,11 +408,11 @@ globalThis.__va = {
       const x = b.x + b.w / 2, y = b.y + b.h / 2;
       const top = deepAt(x, y);
       const covered = top && !holds(e, top) && !holds(top, e) ? describe(top) : '';
-      return { x, y, what: describe(e), covered, risk: opt.check_risk ? risk(e) : '' };
+      return { x, y, what: describe(e), covered, risk: opt.check_risk ? (xframe(e) ? frameRisk(e) : risk(e)) : '' };
     }
     e = deepAt(opt.x, opt.y);
     if (!e) return { error: 'Nothing at ' + opt.x + ',' + opt.y + ' (outside the viewport ' + innerWidth + 'x' + innerHeight + '?)' };
-    return { x: opt.x, y: opt.y, what: describe(e), covered: '', risk: opt.check_risk ? risk(e) : '' };
+    return { x: opt.x, y: opt.y, what: describe(e), covered: '', risk: opt.check_risk ? (xframe(e) ? frameRisk(e) : risk(e)) : '' };
   },
   // Focuses the field for typing (ref, or the focused element); refuses password / card / code fields.
   focus: opt => {
@@ -428,7 +436,10 @@ globalThis.__va = {
   // After typing: the field's value length (never the value of a protected field).
   typed: opt => { const e = opt.ref ? el(opt.ref) : active(); if (!e) return {}; const v = 'value' in e ? e.value : e.innerText || ''; return { length: v.length, what: describe(e), kind: fieldKind(e) }; },
   // The focused element (before keys): its kind and what Enter would do.
-  focused: () => { const e = active(); if (!e || e === document.body) return { what: 'the page' }; return { what: describe(e), kind: fieldKind(e),
+  focused: () => { const e = active(); if (!e || e === document.body) return { what: 'the page' };
+    // Keys typed into a frame from another site land in a field Veyra cannot see: refused (it may be a card field).
+    if (xframe(e)) return { what: describe(e), kind: 'frame from another site', risk_enter: frameRisk(e) || 'Press Enter inside a frame from another site on ' + location.host };
+    return { what: describe(e), kind: fieldKind(e),
     risk_enter: (e.form ? risk(e.form.querySelector('[type=submit],button:not([type])') || e) : '') || ((e.tagName === 'BUTTON' || e.tagName === 'A') ? risk(e) : '') }; },
   select: opt => {
     const e = el(opt.ref);

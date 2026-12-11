@@ -64,6 +64,11 @@ void DispatchBridge(FeatureHost& host, const std::string& cmd, CefRefPtr<CefDict
   CEF_REQUIRE_UI_THREAD();
   if (!IsBridgeCommandAllowed(cmd)) return FailLater(std::move(done), 403, "not available to agents: " + cmd);
   if (!args) args = CefDictionaryValue::Create();
+  // The connector's own prefs (agent.*: on/off, policy, port) never change through a generic settings command:
+  // an agent must not widen its own permissions (AGT-006).
+  if (args->GetType("key") == VTYPE_STRING && args->GetString("key").ToString().rfind("agent.", 0) == 0) {
+    return FailLater(std::move(done), 403, "the connector's own settings are the user's to change");
+  }
   if (!window_id) window_id = host.ActiveWindowId();
   if (IsWindowCommand(cmd)) {
     if (!window_id) return FailLater(std::move(done), 409, "no open window");

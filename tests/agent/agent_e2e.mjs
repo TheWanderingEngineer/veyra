@@ -57,6 +57,8 @@ async function target(pick, ms = 45000) {
       const id = ++seq;
       pending.set(id, { res, rej });
       ws.send(JSON.stringify({ id, method, params }));
+      // A page that stops answering (a screenshot of a page that is not drawn) fails the step instead of hanging.
+      setTimeout(() => pending.has(id) && (pending.delete(id), rej(new Error(`CDP ${method}: no answer in 20 s`))), 20000);
     });
   const js = async (expression) => {
     const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
@@ -124,6 +126,7 @@ async function sidebarById(id) {
       const i = ++seq;
       pending.set(i, { res, rej });
       ws.send(JSON.stringify({ id: i, method, params }));
+      setTimeout(() => pending.has(i) && (pending.delete(i), rej(new Error(`CDP ${method}: no answer in 20 s`))), 20000);
     });
   const js = async (expression) => {
     const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
@@ -149,7 +152,7 @@ async function setTheme(theme) {
 }
 async function shoot(page, name) {
   if (!shotsDir) return;
-  const img = await page.send('Page.captureScreenshot', { format: 'png' }).catch(() => null);
+  const img = await page.send('Page.captureScreenshot', { format: 'png' }).catch((e) => (console.log(`NOTE  screenshot ${name}: ${e.message}`), null));
   if (img) writeFileSync(join(shotsDir, `${os}-${name}.png`), Buffer.from(img.data, 'base64'));
 }
 // Waits for an approval card in the sidebars, checks and photographs the overlay, then presses |button| on the
@@ -476,6 +479,13 @@ async function main() {
   }
 
   // ---- Stop ends everything; disabled refuses.
+  // ---- activate_tab brings the owner's Settings tab (and its window, behind the private window now) to the front.
+  const owner = JSON.parse(text(await c('list_tabs'))).tabs.find((t) => /^veyra:\/\/settings/.test(t.url));
+  r = await c('activate_tab', { tab_id: owner?.tab_id ?? 0 });
+  await sleep(800);
+  const lt = JSON.parse(text(await c('list_tabs')));
+  check(!r.isError && lt.active_window_id === owner?.window_id, 'activate_tab shows the tab and brings its window to the front', text(r));
+
   // ---- Settings -> Claude & agents (the lazy section).
   await settings.js("location.hash = '#agent'");
   let page = '';

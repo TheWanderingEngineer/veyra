@@ -117,7 +117,7 @@
 }
 .agent-card .who {
   font-weight: var(--weight-semibold);
-  color: var(--accent-text);
+  color: var(--accent);
 }
 .agent-card h2 {
   margin-block: 2px 4px;
@@ -200,7 +200,7 @@
 .agent-card .actions .primary {
   border-color: transparent;
   background: var(--accent);
-  color: var(--group-on, #fff);
+  color: var(--accent-text);
   font-weight: var(--weight-semibold);
 }
 .agent-card .actions .primary:hover:not(:disabled) {
