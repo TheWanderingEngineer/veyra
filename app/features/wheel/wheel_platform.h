@@ -23,6 +23,7 @@
 
 #include <functional>
 #include <memory>
+#include <string>
 
 #include "include/cef_base.h"
 #include "include/internal/cef_types_wrappers.h"
@@ -84,6 +85,34 @@ void HoldHandled(bool wheel_opened);
 enum class HoldResult { kReleased, kMoved, kHeld };
 HoldResult TrackHold(int hold_ms, double tolerance_dip, double* x, double* y);
 
+// macOS trackpad (core/finger_hold.h): two fingers resting on the trackpad, no press, for the hold time open the
+// wheel at the pointer; sliding them picks a wedge; lifting them runs it. A local monitor of Veyra's own scroll /
+// gesture / button / key events (it returns every event at once; only the scroll of an open ring and the momentum
+// after it are swallowed). Windows: no-ops.
+struct FingerHooks {
+  // Two fingers came down with the pointer at (x, y) (screen DIPs) over native view |view| (the deepest view under
+  // the pointer) of the key window: the hold time in ms, or 0 to leave this contact alone.
+  std::function<int(CefWindowHandle view, double x, double y)> arm;
+  // A little before the hold time ends (the fingers are still resting): wake the overlay page.
+  std::function<void()> warm;
+  // The hold time passed: open the wheel at (x, y), then answer with FingersOpened(gesture, ...).
+  std::function<void(int gesture, double x, double y)> open;
+  // While the ring is open: the virtual pointer's offset from its centre (DIPs, y down).
+  std::function<void(double dx, double dy)> moved;
+  // The fingers lifted with the ring open (run the selection; click mode keeps the ring).
+  std::function<void()> lifted;
+  // A press, a key, a third finger while the ring is open: close it, run nothing.
+  std::function<void()> dismissed;
+};
+void InstallFingers(FingerHooks hooks);
+// True while gesture |gesture| waits for its ring (false: the fingers moved or lifted meanwhile).
+bool FingersPending(int gesture);
+// The window's answer to FingerHooks::open.
+void FingersOpened(int gesture, bool opened);
+// A ring opened by the fingers was closed by other means (Esc, a click, focus lost): the rest of the contact is
+// swallowed (no page scroll from those fingers).
+void FingersClosed();
+
 #if VEYRA_TEST_HOOKS
 // Tests: posted input instead of the OS state (no physical button checks; TrackHold does not look at the
 // hardware button). Posts a right press / move / release at |x|, |y| (screen DIPs) to Veyra's own window under
@@ -91,6 +120,15 @@ HoldResult TrackHold(int hold_ms, double tolerance_dip, double* x, double* y);
 void SetTestMode(bool on);
 bool TestMode();
 void PostTestMouse(CefWindowHandle window, const char* type, double x, double y);
+// macOS: posts a trackpad scroll event to Veyra's own queue (an NSEvent made from a CGEvent, never posted to the
+// system) at (x, y) to |window|: "down" (two fingers touch: phase may-begin), "move" (the fingers moved by dx, dy
+// points: began / changed), "up" (ended / cancelled), "flick" (momentum began / changed by dx, dy), "flickEnd",
+// "wheel" (a mouse wheel: no phases). False on Windows.
+bool PostTestFingers(CefWindowHandle window, const char* type, double x, double y, double dx, double dy);
+// The recognizer's state ("idle", "arming", "held", "open", "draining", "ignored"; "" on Windows).
+std::string FingerStateForTests();
+// How many events the trackpad monitor saw and the slowest one's handling time (µs).
+void FingerStatsForTests(int* events, int* max_us);
 #endif
 
 }  // namespace veyra::wheel::input

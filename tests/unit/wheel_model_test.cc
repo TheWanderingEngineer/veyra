@@ -130,6 +130,7 @@ TEST(WheelModel, SyncedKeys) {
   EXPECT_TRUE(IsSyncedWheelKey("wheel.activation"));
   EXPECT_TRUE(IsSyncedWheelKey("wheel.labels"));
   EXPECT_TRUE(IsSyncedWheelKey("wheel.size"));
+  EXPECT_TRUE(IsSyncedWheelKey("wheel.fingers"));  // Read by Macs only; harmless elsewhere.
   EXPECT_TRUE(IsSyncedWheelKey("wheel.actions.video"));
   EXPECT_FALSE(IsSyncedWheelKey("wheel.actions.nope"));
   EXPECT_FALSE(IsSyncedWheelKey("wheel.sync"));  // this device's switch

@@ -17,6 +17,8 @@
 //   wheel.activation  string  "release" (hover, then release; default) | "click" (the ring stays; click one)
 //   wheel.labels      bool    icon and label (default true) / icon only
 //   wheel.size        string  "comfortable" (default) | "compact"
+//   wheel.fingers     bool    macOS trackpad: two fingers resting (no press) for the hold time open the wheel
+//                     (default true; synced, Windows ignores it; core/finger_hold.h)
 //   wheel.actions.<context>   the context's actions in ring order, comma-separated, a disabled one prefixed with
 //                     "!" ("newTab,!history,vault,..."); always the complete list of the actions that context
 //                     allows (NormalizeActions adds missing ones disabled at the end).
@@ -50,6 +52,7 @@ inline constexpr char kPrefHoldMs[] = "wheel.holdMs";
 inline constexpr char kPrefActivation[] = "wheel.activation";
 inline constexpr char kPrefLabels[] = "wheel.labels";
 inline constexpr char kPrefSize[] = "wheel.size";
+inline constexpr char kPrefFingers[] = "wheel.fingers";
 inline constexpr char kPrefSync[] = "wheel.sync";
 inline constexpr char kPrefActionsPrefix[] = "wheel.actions.";
 std::string ActionsPrefKey(Context c);

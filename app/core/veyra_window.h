@@ -365,6 +365,13 @@ class VeyraWindow : public CefWindowDelegate,
   bool MaybeOpenWheel(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
                       CefRefPtr<CefContextMenuParams> params);
   static void EnsureWheelInput();
+  // Builds the ring for |target| (its tab_id / browser_id set) and opens it at (x, y) (screen DIPs); |fingers|:
+  // opened by two fingers resting on the Mac trackpad. False if it cannot open (too few actions, not ready).
+  bool OpenWheelFor(const std::shared_ptr<WheelTarget>& target, CefRefPtr<CefBrowser> browser, double x, double y,
+                    bool fingers);
+  // macOS trackpad (wheel_platform.h FingerHooks::open): looks up what is under (x, y) on tab |tab_id|'s page,
+  // then opens the wheel and answers wheel::input::FingersOpened(gesture, ...).
+  void OpenWheelByFingers(int gesture, int tab_id, double x, double y);
   bool WheelActionAvailable(const std::string& id, const WheelTarget& target,
                             CefRefPtr<CefBrowser> browser);
   void RunWheelAction(const std::string& id, const WheelTarget& target);

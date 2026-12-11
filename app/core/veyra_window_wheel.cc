@@ -8,6 +8,7 @@
 // Windows: it sees the right release at the hold time), the wheel switched off, or fewer than 2 actions able to run.
 // Each of these shows (or not) the normal menu exactly as before.
 
+#include <chrono>
 #include <cmath>
 #include <memory>
 #include <string>
@@ -24,6 +25,7 @@
 #include "app/features/vault/clipboard.h"
 #include "app/features/vault/vault_service.h"
 #include "app/features/workspace/core/pomodoro_remote.h"
+#include "app/features/wheel/core/wheel_hit_test.h"
 #include "app/features/wheel/core/wheel_model.h"
 #include "app/features/wheel/wheel_overlay.h"
 #include "app/features/wheel/wheel_platform.h"
@@ -67,6 +69,25 @@ struct WheelTarget {
 namespace {
 
 bool IsWebUrl(const std::string& url) { return url.rfind("http://", 0) == 0 || url.rfind("https://", 0) == 0; }
+
+// The ring for what was under the pointer, first match wins. A link wins over selected text: macOS selects the link
+// under a right press (as its normal menu does), and CEF gives no link text to tell that apart from a selection the
+// user made around the link.
+void PickContext(WheelTarget* t, bool image, bool video) {
+  if (!t->link_url.empty()) {
+    t->context = wheel::Context::kLink;
+  } else if (t->selection.find_first_not_of(" \t\r\n") != std::string::npos) {
+    t->context = wheel::Context::kSelection;
+  } else if (image && !t->media_url.empty()) {
+    t->context = wheel::Context::kImage;
+  } else if (video) {
+    t->context = wheel::Context::kVideo;
+  } else if (IsVeyraUrl(t->page_url)) {
+    t->context = wheel::Context::kVeyra;
+  } else {
+    t->context = wheel::Context::kPage;
+  }
+}
 
 vault::VaultEngine* UsableVault() {
   vault::VaultEngine* engine = vault::VaultService::Get().engine();
@@ -137,6 +158,17 @@ void Trace(const std::string& what) {
 #endif
 }
 
+int64_t NowMsForWheel() {
+  using namespace std::chrono;
+  return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+}
+
+#if defined(__APPLE__)
+// The window and tab the current trackpad contact armed over (FingerHooks::arm), for FingerHooks::open.
+int g_finger_window_id = 0;
+int g_finger_tab_id = 0;
+#endif
+
 // The clipboard (test runs record instead of touching the desktop's clipboard).
 bool ClipText(const std::string& text) {
 #if VEYRA_TEST_HOOKS
@@ -184,7 +216,106 @@ void VeyraWindow::EnsureWheelInput() {
   });
 #else
   wheel::input::Install(nullptr);  // macOS: remembers the last right press (TrackHold).
+  // macOS trackpad: two fingers resting for the hold time (wheel_platform.h FingerHooks).
+  static bool fingers_installed = false;
+  if (fingers_installed) return;
+  fingers_installed = true;
+  wheel::input::FingerHooks hooks;
+  hooks.arm = [](CefWindowHandle view, double x, double y) -> int {
+    if (wheel::Overlay::Get().IsOpen()) return 0;
+    for (VeyraWindow* w : LiveWindows()) {
+      if (!w->window_ || w->closing_ || !w->tab_area_) continue;
+      for (const auto& tab : w->tabs_) {
+        if (!tab->browser) continue;
+        CefWindowHandle h = tab->browser->GetHost()->GetWindowHandle();
+        if (!h || !wheel::platform::WindowContains(h, view)) continue;
+        // A tab's page (never the sidebar or other Veyra UI), not in page full screen (a video), the switches on.
+        prefs::Prefs& prefs = w->profile_->prefs();
+        if (!prefs.GetBool(wheel::kPrefEnabled) || !prefs.GetBool(wheel::kPrefFingers)) return 0;
+        if (w->page_fullscreen_tab_ != 0) return 0;
+        const CefRect area = w->tab_area_->GetBoundsInScreen();
+        if (!area.Contains(static_cast<int>(x), static_cast<int>(y))) return 0;
+        g_finger_window_id = w->window_id_;
+        g_finger_tab_id = tab->id;
+        Trace("fingers-armed");
+        return wheel::NormalizeHoldMs(prefs.GetInt(wheel::kPrefHoldMs));
+      }
+    }
+    return 0;
+  };
+  hooks.warm = [] { wheel::Overlay::Get().Wake(); };
+  hooks.open = [](int gesture, double x, double y) {
+    VeyraWindow* w = FromId(g_finger_window_id);
+    if (!w) return wheel::input::FingersOpened(gesture, false);
+    w->OpenWheelByFingers(gesture, g_finger_tab_id, x, y);
+  };
+  hooks.moved = [](double dx, double dy) { wheel::Overlay::Get().FingersMoved(dx, dy); };
+  hooks.lifted = [] { wheel::Overlay::Get().FingersLifted(); };
+  hooks.dismissed = [] {
+    Trace("fingers-dismissed");
+    wheel::Overlay::Get().Dismissed();
+  };
+  wheel::input::InstallFingers(std::move(hooks));
 #endif
+}
+
+void VeyraWindow::OpenWheelByFingers(int gesture, int tab_id, double x, double y) {
+  CEF_REQUIRE_UI_THREAD();
+  Tab* tab = FindTabById(tab_id);
+  CefRefPtr<CefBrowser> browser = tab ? tab->browser : nullptr;
+  if (!browser || !window_ || closing_ || !tab_area_) {
+    wheel::input::FingersOpened(gesture, false);
+    return;
+  }
+  wheel::Overlay::Get().Wake();
+  // What is under the pointer, asked of the page (no context menu comes with fingers): one DevTools evaluation in
+  // the page's main frame, about a frame's time. No event reaches the page.
+  const CefRect area = tab_area_->GetBoundsInScreen();
+  double zoom = std::pow(1.2, browser->GetHost()->GetZoomLevel());
+  if (!(zoom > 0)) zoom = 1;
+  const double css_x = (x - area.x) / zoom;
+  const double css_y = (y - area.y) / zoom;
+  const int window_id = window_id_;
+  const int64_t asked = NowMsForWheel();
+  devtools::Evaluate(
+      browser, wheel::HitTestScript(css_x, css_y), /*user_gesture=*/false,
+      [window_id, tab_id, gesture, x, y, css_x, css_y, asked](CefRefPtr<CefValue> value, const std::string&) {
+        VeyraWindow* w = FromId(window_id);
+        Tab* t = w ? w->FindTabById(tab_id) : nullptr;
+        if (!t || !t->browser || !wheel::input::FingersPending(gesture)) {
+          Trace(t ? "fingers-moved-first" : "fingers-no-tab");
+          wheel::input::FingersOpened(gesture, false);
+          return;
+        }
+        wheel::HitTest hit;
+        if (!value || value->GetType() != VTYPE_STRING || !wheel::ParseHitTest(value->GetString().ToString(), &hit)) {
+          hit = wheel::HitTest();  // The page could not be asked (still loading, a PDF...): its page ring.
+        }
+        if (hit.editable) {  // A text field: not a place for the ring.
+          Trace("fingers-editable");
+          wheel::input::FingersOpened(gesture, false);
+          return;
+        }
+        auto target = std::make_shared<WheelTarget>();
+        target->tab_id = t->id;
+        target->browser_id = t->browser->GetIdentifier();
+        target->page_url = t->url;
+        target->page_title = t->title;
+        target->css_x = css_x;
+        target->css_y = css_y;
+        target->selection = hit.selection;
+        if (page_basics::IsOpenableLinkUrl(hit.link)) {
+          target->link_url = hit.link;
+          target->link_text = hit.link_text;
+        }
+        target->media_url = hit.src;
+        target->media.in_error = hit.media_error;
+        target->image_copyable = hit.image && hit.image_pixels && alloy_menu::IsCopyableImageUrl(hit.src);
+        PickContext(target.get(), hit.image, hit.video);
+        const bool opened = w->OpenWheelFor(target, t->browser, x, y, /*fingers=*/true);
+        Trace(std::string("fingers-lookup-ms=") + std::to_string(NowMsForWheel() - asked));
+        wheel::input::FingersOpened(gesture, opened);
+      });
 }
 
 bool VeyraWindow::MaybeOpenWheel(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
@@ -247,21 +378,18 @@ bool VeyraWindow::MaybeOpenWheel(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFra
   const auto media_type = params->GetMediaType();
   target->image_copyable = media_type == CM_MEDIATYPE_IMAGE && params->HasImageContents() &&
                            alloy_menu::IsCopyableImageUrl(target->media_url);
-  // A link wins over selected text: macOS selects the link under a right press (as its normal menu does), and CEF
-  // gives no link text to tell that apart from a selection the user made around the link.
-  if (!target->link_url.empty()) {
-    target->context = wheel::Context::kLink;
-  } else if (target->selection.find_first_not_of(" \t\r\n") != std::string::npos) {
-    target->context = wheel::Context::kSelection;
-  } else if (media_type == CM_MEDIATYPE_IMAGE && !target->media_url.empty()) {
-    target->context = wheel::Context::kImage;
-  } else if (media_type == CM_MEDIATYPE_VIDEO) {
-    target->context = wheel::Context::kVideo;
-  } else if (IsVeyraUrl(target->page_url)) {
-    target->context = wheel::Context::kVeyra;
-  } else {
-    target->context = wheel::Context::kPage;
-  }
+  PickContext(target.get(), media_type == CM_MEDIATYPE_IMAGE, media_type == CM_MEDIATYPE_VIDEO);
+  if (!OpenWheelFor(target, browser, press_x, press_y, /*fingers=*/false)) return give_up();
+  wheel::input::HoldHandled(true);
+  return true;
+}
+
+bool VeyraWindow::OpenWheelFor(const std::shared_ptr<WheelTarget>& target, CefRefPtr<CefBrowser> browser, double x,
+                               double y, bool fingers) {
+  CEF_REQUIRE_UI_THREAD();
+  Tab* tab = FindTabById(target->tab_id);
+  if (!tab || !browser || !window_ || closing_) return false;
+  prefs::Prefs& prefs = profile_->prefs();
   // Send to device and reading list items of the features (never in private windows).
   if (!is_private_) {
     const TabInfo info = MakeTabInfo(*tab);
@@ -310,14 +438,15 @@ bool VeyraWindow::MaybeOpenWheel(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFra
 #endif
   if (!wheel::RingCanOpen(slots)) {
     Trace("too-few");
-    return give_up();
+    return false;
   }
 
   wheel::OpenRequest request;
   request.window_id = window_id_;
   request.owner = window_->GetWindowHandle();
-  request.x = press_x;
-  request.y = press_y;
+  request.x = x;
+  request.y = y;
+  request.fingers = fingers;
   if (tab_area_) request.area = tab_area_->GetBoundsInScreen();
   request.wedges = std::move(wedges);
   request.look.theme = prefs.GetString("appearance.theme");
@@ -347,10 +476,9 @@ bool VeyraWindow::MaybeOpenWheel(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFra
   };
   if (!wheel::Overlay::Get().Open(std::move(request))) {
     Trace("open-failed");
-    return give_up();
+    return false;
   }
-  Trace(std::string("open-") + std::string(wheel::ContextName(target->context)));
-  wheel::input::HoldHandled(true);
+  Trace(std::string(fingers ? "open-fingers-" : "open-") + std::string(wheel::ContextName(target->context)));
   return true;
 }
 
@@ -568,6 +696,8 @@ void VeyraWindow::RunWheelAction(const std::string& id, const WheelTarget& t) {
 //   wheel.testState {}                 the overlay's state, the menus seen, the actions run and their reports
 //   wheel.testTabPoint {x, y}          screen DIPs of the active tab's CSS point (x, y)
 //   wheel.testMouse {type, x, y}       posts down | move | up | ldown | lup at screen DIPs (Veyra's own window)
+//   wheel.testFingers {type, x, y, dx?, dy?}  macOS: a trackpad scroll event (down | move | up | flick | flickEnd |
+//                                      wheel) posted to Veyra's own queue at screen DIPs (wheel_platform.h)
 //   wheel.testCancel {}                closes the wheel
 //   wheel.testPerf {on}                frame timing reports
 bool VeyraWindow::HandleWheelTestCommand(const std::string& cmd, CefRefPtr<CefDictionaryValue> args,
@@ -626,6 +756,11 @@ bool VeyraWindow::HandleWheelTestCommand(const std::string& cmd, CefRefPtr<CefDi
     d->SetInt("menus", WheelTest().menus);
     d->SetInt("requests", WheelTest().requests);
     d->SetString("context", WheelTest().last_context);
+    d->SetString("fingers", wheel::input::FingerStateForTests());
+    int finger_events = 0, finger_max_us = 0;
+    wheel::input::FingerStatsForTests(&finger_events, &finger_max_us);
+    d->SetInt("fingersEvents", finger_events);
+    d->SetInt("fingersMaxUs", finger_max_us);
     CefRefPtr<CefListValue> ran = CefListValue::Create();
     for (const std::string& r : WheelTest().ran) ran->SetString(ran->GetSize(), r);
     d->SetList("ran", ran);
@@ -682,6 +817,15 @@ bool VeyraWindow::HandleWheelTestCommand(const std::string& cmd, CefRefPtr<CefDi
       wheel::input::PostTestMouse(target, type.c_str(), number("x"), number("y"));
     }
     d->SetBool("ok", true);
+    reply(d);
+    return true;
+  }
+  if (cmd == "wheel.testFingers") {
+    const std::string type = args->GetType("type") == VTYPE_STRING ? args->GetString("type").ToString() : "";
+    Tab* tab = ActiveTab();
+    CefWindowHandle target = tab && tab->browser ? tab->browser->GetHost()->GetWindowHandle() : kNullWindowHandle;
+    d->SetBool("ok", wheel::input::PostTestFingers(target, type.c_str(), number("x"), number("y"), number("dx"),
+                                                    number("dy")));
     reply(d);
     return true;
   }

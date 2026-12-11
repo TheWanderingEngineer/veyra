@@ -42,6 +42,7 @@ class WheelFeature : public Feature {
       prefs.Register(wheel::kPrefLabels, true);
       prefs.Register(wheel::kPrefSize, std::string("comfortable"));
       prefs.Register(wheel::kPrefSync, true);
+      prefs.Register(wheel::kPrefFingers, true);
       for (int i = 0; i < wheel::kContextCount; ++i) {
         const Context c = static_cast<Context>(i);
         prefs.Register(wheel::ActionsPrefKey(c), wheel::DefaultActionsPref(c));
@@ -87,10 +88,14 @@ class WheelFeature : public Feature {
     prefs::Prefs& prefs = host_->Prefs();
     if (cmd == "wheel.get") return ReplyDictionary(callback, StateDict());
     if (cmd == "wheel.set") {
-      // Any of: enabled, holdMs, activation, labels, size, sync. Everything is checked before anything changes.
+      // Any of: enabled, holdMs, activation, labels, size, sync, fingers. Everything is checked before anything
+      // changes.
       if (args->HasKey("enabled") && args->GetType("enabled") != VTYPE_BOOL) return ReplyError(callback, 400, "bad enabled");
       if (args->HasKey("labels") && args->GetType("labels") != VTYPE_BOOL) return ReplyError(callback, 400, "bad labels");
       if (args->HasKey("sync") && args->GetType("sync") != VTYPE_BOOL) return ReplyError(callback, 400, "bad sync");
+      if (args->HasKey("fingers") && args->GetType("fingers") != VTYPE_BOOL) {
+        return ReplyError(callback, 400, "bad fingers");
+      }
       int hold = 0;
       if (args->HasKey("holdMs")) {
         if (args->GetType("holdMs") != VTYPE_INT) return ReplyError(callback, 400, "bad holdMs");
@@ -109,6 +114,7 @@ class WheelFeature : public Feature {
       if (args->HasKey("enabled")) prefs.Set(wheel::kPrefEnabled, args->GetBool("enabled"));
       if (args->HasKey("labels")) prefs.Set(wheel::kPrefLabels, args->GetBool("labels"));
       if (args->HasKey("sync")) prefs.Set(wheel::kPrefSync, args->GetBool("sync"));
+      if (args->HasKey("fingers")) prefs.Set(wheel::kPrefFingers, args->GetBool("fingers"));
       if (hold) prefs.Set(wheel::kPrefHoldMs, int64_t{hold});
       if (!activation.empty()) prefs.Set(wheel::kPrefActivation, activation);
       if (!size.empty()) prefs.Set(wheel::kPrefSize, size);
@@ -146,7 +152,7 @@ class WheelFeature : public Feature {
       // {context}: that ring back to its defaults; {all: true}: every wheel setting but this device's sync switch.
       if (args->GetType("all") == VTYPE_BOOL && args->GetBool("all")) {
         for (const char* key : {wheel::kPrefEnabled, wheel::kPrefHoldMs, wheel::kPrefActivation, wheel::kPrefLabels,
-                                wheel::kPrefSize}) {
+                                wheel::kPrefSize, wheel::kPrefFingers}) {
           prefs.Reset(key);
         }
         for (int i = 0; i < wheel::kContextCount; ++i) prefs.Reset(wheel::ActionsPrefKey(static_cast<Context>(i)));
@@ -175,6 +181,7 @@ class WheelFeature : public Feature {
     const std::string size = prefs.GetString(wheel::kPrefSize);
     d->SetString("size", wheel::IsValidSize(size) ? size : "comfortable");
     d->SetBool("sync", prefs.GetBool(wheel::kPrefSync));
+    d->SetBool("fingers", prefs.GetBool(wheel::kPrefFingers));
     CefRefPtr<CefListValue> holds = CefListValue::Create();
     for (int ms : wheel::kHoldChoicesMs) holds->SetInt(holds->GetSize(), ms);
     d->SetList("holdChoices", holds);

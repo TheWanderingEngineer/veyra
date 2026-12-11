@@ -16,6 +16,7 @@ const state = {
   labels: true,
   size: 'comfortable',
   sync: true,
+  fingers: true,
   order: [...PAGE, ...Object.keys(LABELS).filter((k) => !PAGE.includes(k))],
   on: new Set(PAGE),
 };
@@ -30,6 +31,7 @@ function reply(): unknown {
     labels: state.labels,
     size: state.size,
     sync: state.sync,
+    fingers: state.fingers,
     holdChoices: [250, 500, 700, 1000, 1500, 2000],
     contexts: { page: ctx, link: ctx, image: ctx, selection: ctx, video: ctx, veyra: ctx },
   };
