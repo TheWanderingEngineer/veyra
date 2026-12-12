@@ -221,7 +221,9 @@ class DashboardFeature : public Feature {
     if (!u.ok) return ReplyError(callback, 400, u.error);
     const int64_t now = WallMs();
     const int64_t reuse = *kind == FetchKind::kImage ? std::max(reuse_ms_, dashboard::kImageReuseMs) : reuse_ms_;
-    const std::string key = dashboard::ReplyCache::Key(*kind, u.url);
+    // Private windows fetch through their own context: never share replies or jobs with normal windows
+    // (security audit 2026-12-12, S12).
+    const std::string key = dashboard::ReplyCache::Key(*kind, u.url) + (request.is_private ? " private" : "");
     if (const CachedReply* hit = cache_.Get(key, now, reuse)) return ReplyWith(callback, *hit, true, reuse);
     if (auto it = jobs_.find(key); it != jobs_.end()) {
       it->second->waiters.push_back(callback);
