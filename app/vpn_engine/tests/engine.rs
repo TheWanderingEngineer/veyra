@@ -6,11 +6,27 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc;
+use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use veyra_vpn::testpeer::{self, Control, Options};
+
+/// Tests run in parallel and start processes. On macOS a pipe made for one child is marked close-on-exec only after
+/// it exists, so a child started at that moment by another test inherits it: the engine then sees no EOF on stdin
+/// until that unrelated process ends. All process starts in this file go through this lock. (Veyra itself starts
+/// the engine with POSIX_SPAWN_CLOEXEC_DEFAULT, see docs/bridge/vpn_engine.md.)
+static SPAWN: Mutex<()> = Mutex::new(());
+
+fn spawn(cmd: &mut Command) -> Child {
+    let _g = SPAWN.lock().unwrap_or_else(|e| e.into_inner());
+    cmd.spawn().unwrap()
+}
+
+fn output(cmd: &mut Command) -> std::process::Output {
+    let child = spawn(cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()));
+    child.wait_with_output().unwrap()
+}
 
 struct Engine {
     child: Child,
@@ -20,12 +36,10 @@ struct Engine {
 
 impl Engine {
     fn start() -> Engine {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_veyra-vpn"))
+        let mut child = spawn(Command::new(env!("CARGO_BIN_EXE_veyra-vpn"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .spawn()
-            .unwrap();
+            .stderr(Stdio::inherit()));
         let out = child.stdout.take().unwrap();
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
@@ -327,10 +341,7 @@ fn other_processes_may_not_use_the_proxy() {
     let proxy = e.up(&peer.client_config);
     e.wait("handshake", 10);
     // A different program (a sibling of the engine, but not Veyra's executable) tries to use the proxy.
-    let out = Command::new(env!("CARGO_BIN_EXE_veyra-vpn-testpeer"))
-        .args(["probe", &proxy.to_string()])
-        .output()
-        .unwrap();
+    let out = output(Command::new(env!("CARGO_BIN_EXE_veyra-vpn-testpeer")).args(["probe", &proxy.to_string()]));
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(text.contains("refused"), "probe output: {text}");
     let r = e.wait("client_rejected", 5);
@@ -378,11 +389,11 @@ fn children_of_the_browser_process_may_use_the_proxy() {
     let mut e = Engine::start();
     let proxy = e.up(&peer.client_config);
     e.wait("handshake", 10);
-    let out = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "child_client", "--ignored", "--nocapture", "--test-threads", "1"])
-        .env("VEYRA_VPN_TEST_PROXY", proxy.to_string())
-        .output()
-        .unwrap();
+    let out = output(
+        Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "child_client", "--ignored", "--nocapture", "--test-threads", "1"])
+            .env("VEYRA_VPN_TEST_PROXY", proxy.to_string()),
+    );
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(text.contains("CHILD_OK 10.77.0.2"), "{text}");
 }
@@ -398,10 +409,10 @@ fn child_client() {
 
 fn process_alive(pid: u32) -> bool {
     if cfg!(windows) {
-        let out = Command::new("tasklist").args(["/FI", &format!("PID eq {pid}"), "/NH"]).output().unwrap();
+        let out = output(Command::new("tasklist").args(["/FI", &format!("PID eq {pid}"), "/NH"]));
         String::from_utf8_lossy(&out.stdout).contains("veyra-vpn")
     } else {
-        Command::new("kill").args(["-0", &pid.to_string()]).status().map(|s| s.success()).unwrap_or(false)
+        output(Command::new("kill").args(["-0", &pid.to_string()])).status.success()
     }
 }
 
@@ -409,13 +420,13 @@ fn process_alive(pid: u32) -> bool {
 /// starts the engine with the test's own pipe as its stdin, then is killed; the pipe stays open, the engine must go.
 #[test]
 fn the_engine_exits_when_its_parent_dies() {
-    let mut helper = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "engine_parent", "--ignored", "--nocapture", "--test-threads", "1"])
-        .env("VEYRA_VPN_TEST_PARENT", "1")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut helper = spawn(
+        Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "engine_parent", "--ignored", "--nocapture", "--test-threads", "1"])
+            .env("VEYRA_VPN_TEST_PARENT", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped()),
+    );
     let mut lines = BufReader::new(helper.stdout.take().unwrap()).lines();
     let pid: u32 = loop {
         let l = lines.next().expect("helper ended").unwrap();
