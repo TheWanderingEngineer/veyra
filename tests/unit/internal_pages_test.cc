@@ -232,6 +232,8 @@ TEST(InternalPages, PageEventsOnlyForTheirOwnFeatures) {
   EXPECT_EQ(PageEventDeliveryFor("vault", "stash.changed"), D::kFull);
   EXPECT_EQ(PageEventDeliveryFor("reader", "readinglist.prefs"), D::kFull);
   EXPECT_EQ(PageEventDeliveryFor("reader", "history.changed"), D::kNone);
+  EXPECT_EQ(PageEventDeliveryFor("error", "vpn.changed"), D::kFull);  // VPN-004 kill switch page
+  EXPECT_EQ(PageEventDeliveryFor("newtab", "vpn.changed"), D::kNone);
   for (const char* host : {"kanban", "canvas", "mindmap", "dashboard", "pomodoro"}) {
     EXPECT_EQ(PageEventDeliveryFor(host, "workspace.changed"), D::kFull) << host;
     EXPECT_EQ(PageEventDeliveryFor(host, "workspace.alarm"), D::kFull) << host;

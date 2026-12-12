@@ -192,6 +192,9 @@ PageEventDelivery PageEventDeliveryFor(std::string_view page_host, std::string_v
       {"vault", "vault.", PageEventDelivery::kFull},
       {"vault", "stash.", PageEventDelivery::kFull},
       {"reader", "readinglist.", PageEventDelivery::kFull},
+      // The kill switch page (VPN-004) reloads its address once the VPN is back: vpn.changed holds the same
+      // status it may already read with vpn.status (no keys or configs).
+      {"error", "vpn.", PageEventDelivery::kFull},
       // Diagnostics: it reloads with sync.status / sync.devices, which hold no secrets for it.
       {"sync-internals", "sync.", PageEventDelivery::kSignal},
   };
