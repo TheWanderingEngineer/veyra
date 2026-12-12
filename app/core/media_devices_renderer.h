@@ -33,9 +33,8 @@ namespace veyra {
 void InstallMediaDevicesGuard(CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context);
 // The renderer-side CefLoadHandler::OnLoadStart (a document committed; no
 // script of it has run yet). Covers every committed web document, frames
-// included. Not covered: a frame's initial empty document (a new iframe or
-// window.open() before it navigates), which never commits; a same-origin
-// parent can read that one's devices (docs/KNOWN_GAPS.md).
+// included, and a new iframe's initial about:blank (Blink commits it
+// synchronously; tested). window.open() gives pages no window in Veyra.
 void GuardMediaDevicesOnLoadStart(CefRefPtr<CefFrame> frame);
 // CefRenderProcessHandler::OnContextReleased.
 void ReleaseMediaDevicesGuard(CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context);

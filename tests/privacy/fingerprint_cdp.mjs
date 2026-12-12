@@ -223,7 +223,8 @@ const probe = await js(`(async () => {
       /\\[native code\\]/.test(Function.prototype.toString.call(MediaDevices.prototype.enumerateDevices));
   } catch (e) { out.mediaDevices = String(e); out.mediaBare = false; }
   out.enumerateDevicesFn = Function.prototype.toString.call(MediaDevices.prototype.enumerateDevices).slice(0, 80);
-  // The same in a committed same-origin frame, and (known gap, INFO) in a new frame's initial empty document.
+  // The same in a committed same-origin frame and in a new frame's initial empty document (Blink commits
+  // that one synchronously, so the guard is there too).
   const bare = (list) => list.every((d) => d.label === '' && d.deviceId === '');
   const frameDevices = async (src) => {
     const f = document.createElement('iframe');
@@ -234,6 +235,18 @@ const probe = await js(`(async () => {
     catch (e) { return String(e); } finally { f.remove(); }
   };
   out.mediaFrameBare = await frameDevices('/frame.html');
+  // A replaced enumerateDevices must still look like Chromium's: no prototype, length 0, and a wrong receiver
+  // gives a rejected promise (not a synchronous throw) with Blink's message.
+  {
+    const f = MediaDevices.prototype.enumerateDevices;
+    let shape = f.name + '/' + f.length + '/' + ('prototype' in f);
+    try {
+      const r = f.call(5);
+      shape += ' returned ' + (r instanceof Promise);
+      try { await r; shape += ' resolved'; } catch (e) { shape += ' rejected ' + e.name + ': ' + e.message; }
+    } catch (e) { shape += ' threw ' + e; }
+    out.mediaFnShape = shape;
+  }
   out.mediaInitialDocBare = await frameDevices('');
   out.permissions = {};
   for (const name of ['camera', 'microphone', 'geolocation', 'notifications']) {
@@ -287,8 +300,9 @@ check(probe.customElements.length === 0, 'no Veyra custom elements registered in
 check(probe.nonNative.length === 0, 'common built-ins stay native (toString)', probe.nonNative.join(','));
 check(!/veyra|cef/i.test(JSON.stringify(probe.navigator)), 'navigator values name no Veyra/CEF');
 check(probe.mediaBare === true, 'PRIV-023 media devices without permission: no names or ids, one per kind', JSON.stringify(probe.mediaDevices));
+check(probe.mediaFnShape === "enumerateDevices/0/false returned true rejected TypeError: Failed to execute 'enumerateDevices' on 'MediaDevices': Illegal invocation", 'enumerateDevices behaves like Chromium\'s for a wrong receiver', probe.mediaFnShape);
 check(probe.mediaFrameBare === true, 'PRIV-023 ... also in a same-origin frame', String(probe.mediaFrameBare));
-info('media devices in a new frame\'s initial empty document carry no names (known gap on macOS if false)', probe.mediaInitialDocBare);
+check(probe.mediaInitialDocBare === true, 'PRIV-023 ... also in a new frame\'s initial empty document', String(probe.mediaInitialDocBare));
 info('navigator.globalPrivacyControl getter is native', probe.gpcGetterNative);
 info('navigator', probe.navigator);
 info('high-entropy client hints', probe.highEntropy);

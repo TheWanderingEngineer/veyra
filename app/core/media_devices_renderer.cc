@@ -7,9 +7,10 @@ namespace veyra {
 namespace {
 
 // Runs in the page's main world when its context is created (before page
-// scripts). Returns [original enumerateDevices, Promise.prototype.then, the
-// filter, install(fn)], or null where there is nothing to guard (insecure
-// contexts have no MediaDevices). Everything the filter uses is captured here,
+// scripts). Returns [call(receiver, args), install(fn)], or null where there
+// is nothing to guard (insecure contexts have no MediaDevices). call() runs the
+// original (so a wrong receiver gives the original's rejected promise and
+// message) and filters what it resolves to. Everything the filter uses is captured here,
 // so a page that later replaces Object.create or Array methods cannot change
 // what it does. The filter keeps the first device of each kind and gives it
 // Chrome's no-permission face: empty deviceId, label and groupId (own,
@@ -56,7 +57,9 @@ constexpr char kGuardScript[] = R"JS((() => {
            { value: fn, writable: desc.writable, enumerable: desc.enumerable, configurable: true });
     return true;
   };
-  return [desc.value, Promise.prototype.then, filter, install];
+  const original = desc.value, then = Promise.prototype.then;
+  const call = (receiver, args) => apply(then, apply(original, receiver, args), [filter]);
+  return [call, install];
 })())JS";
 
 bool IsWebFrameUrl(const std::string& url) {
@@ -82,17 +85,13 @@ class MediaDevicesGuard : public CefV8Handler {
     CefRefPtr<CefV8Value> list;
     CefRefPtr<CefV8Exception> exception;
     if (!context_->Eval(kGuardScript, CefString(), 0, list, exception) || !list || !list->IsArray() ||
-        list->GetArrayLength() != 4) {
+        list->GetArrayLength() != 2) {
       return false;
     }
-    original_ = list->GetValue(0);
-    then_ = list->GetValue(1);
-    filter_ = list->GetValue(2);
-    CefRefPtr<CefV8Value> install = list->GetValue(3);
-    if (!original_ || !original_->IsFunction() || !then_ || !then_->IsFunction() || !filter_ ||
-        !filter_->IsFunction() || !install || !install->IsFunction()) {
-      return false;
-    }
+    call_ = list->GetValue(0);
+    CefRefPtr<CefV8Value> install = list->GetValue(1);
+    if (!call_ || !call_->IsFunction() || !install || !install->IsFunction()) return false;
+    call_->SetRethrowException(true);  // The page gets the original exception object.
     CefRefPtr<CefV8Value> fn = CefV8Value::CreateFunction("enumerateDevices", this);
     CefRefPtr<CefV8Value> ok = fn ? install->ExecuteFunctionWithContext(context_, nullptr, {fn}) : nullptr;
     return ok && ok->IsBool() && ok->GetBoolValue();
@@ -103,35 +102,36 @@ class MediaDevicesGuard : public CefV8Handler {
   // The document goes away: drop the references (the page's function keeps
   // this object; this breaks the cycle).
   void Detach() {
-    original_ = then_ = filter_ = nullptr;
+    call_ = nullptr;
     context_ = nullptr;
   }
 
   bool Execute(const CefString& name, CefRefPtr<CefV8Value> object, const CefV8ValueList& arguments,
                CefRefPtr<CefV8Value>& retval, CefString& exception) override {
-    if (!context_ || !original_) {
+    // Never the unfiltered answer: without the guard's function the call fails.
+    if (!context_ || !call_) {
       exception = "Illegal invocation";
       return true;
     }
-    // The original checks its receiver (a TypeError for anything but a
-    // MediaDevices) and answers with a promise.
-    CefRefPtr<CefV8Value> promise = original_->ExecuteFunctionWithContext(context_, object, arguments);
-    if (!promise) {
-      CefRefPtr<CefV8Exception> e = original_->GetException();
-      exception = e ? e->GetMessage() : CefString("Illegal invocation");
-      original_->ClearException();
+    CefRefPtr<CefV8Value> args = CefV8Value::CreateArray(static_cast<int>(arguments.size()));
+    for (size_t i = 0; args && i < arguments.size(); ++i) args->SetValue(static_cast<int>(i), arguments[i]);
+    CefRefPtr<CefV8Value> receiver = object ? object : CefV8Value::CreateUndefined();
+    CefRefPtr<CefV8Value> result =
+        args ? call_->ExecuteFunctionWithContext(context_, nullptr, {receiver, args}) : nullptr;
+    if (!result) {  // Thrown (and rethrown to the page), or not run at all.
+      if (call_->HasException()) {
+        exception = call_->GetException()->GetMessage();
+        call_->ClearException();
+      }
       return true;
     }
-    CefRefPtr<CefV8Value> filtered = then_->ExecuteFunctionWithContext(context_, promise, {filter_});
-    retval = filtered ? filtered : promise;
+    retval = result;
     return true;
   }
 
  private:
   CefRefPtr<CefV8Context> context_;
-  CefRefPtr<CefV8Value> original_;
-  CefRefPtr<CefV8Value> then_;
-  CefRefPtr<CefV8Value> filter_;
+  CefRefPtr<CefV8Value> call_;  // The script's call(receiver, args).
   IMPLEMENT_REFCOUNTING(MediaDevicesGuard);
 };
 
