@@ -24,6 +24,7 @@ use tokio::net::{TcpStream, UdpSocket};
 use tokio::sync::Notify;
 
 use crate::config::Cidr;
+use crate::zerowin::ZeroWindows;
 
 /// Per-connection buffers. The receive buffer bounds the TCP window (1 MiB: ~170 Mbit/s per connection at 50 ms
 /// RTT, several connections in parallel for a page). Memory is committed lazily as a connection uses it.
@@ -108,6 +109,7 @@ pub struct WgDevice {
     out: Box<[u8]>,
     ipbuf: Box<[u8]>,
     mtu: usize,
+    pub zw: ZeroWindows,
 }
 
 impl WgDevice {
@@ -123,6 +125,7 @@ impl WgDevice {
             out: vec![0u8; BUF_LEN].into_boxed_slice(),
             ipbuf: vec![0u8; BUF_LEN].into_boxed_slice(),
             mtu,
+            zw: ZeroWindows::default(),
         }
     }
 
@@ -189,6 +192,7 @@ impl WgDevice {
                 syns.push(s);
             }
         }
+        self.zw.inbound(pkt);
         self.counters.rx_packets += 1;
         let mut v = self.pool.pop().unwrap_or_default();
         v.clear();
@@ -268,16 +272,28 @@ pub struct TxTok<'a> {
     counters: &'a mut Counters,
     out: &'a mut [u8],
     ipbuf: &'a mut [u8],
+    zw: &'a mut ZeroWindows,
+}
+
+fn send_one(tunn: &mut Tunn, link: &Link, counters: &mut Counters, out: &mut [u8], pkt: &[u8]) {
+    match tunn.encapsulate(pkt, out) {
+        TunnResult::WriteToNetwork(p) => link.send(counters, p),
+        TunnResult::Err(_) => counters.tx_dropped += 1,
+        _ => {}
+    }
 }
 
 impl smoltcp::phy::TxToken for TxTok<'_> {
     fn consume<R, F: FnOnce(&mut [u8]) -> R>(self, len: usize, f: F) -> R {
         let pkt = &mut self.ipbuf[..len];
         let r = f(pkt);
-        match self.tunn.encapsulate(pkt, self.out) {
-            TunnResult::WriteToNetwork(p) => self.link.send(self.counters, p),
-            TunnResult::Err(_) => self.counters.tx_dropped += 1,
-            _ => {}
+        match self.zw.outbound(pkt) {
+            None => send_one(self.tunn, self.link, self.counters, self.out, pkt),
+            Some(pkts) => {
+                for p in &pkts {
+                    send_one(self.tunn, self.link, self.counters, self.out, p);
+                }
+            }
         }
         r
     }
@@ -289,13 +305,13 @@ impl Device for WgDevice {
 
     fn receive(&mut self, _ts: SInstant) -> Option<(RxTok<'_>, TxTok<'_>)> {
         let buf = self.rx.pop_front()?;
-        let WgDevice { tunn, link, counters, pool, out, ipbuf, .. } = self;
-        Some((RxTok { buf, pool }, TxTok { tunn, link, counters, out, ipbuf }))
+        let WgDevice { tunn, link, counters, pool, out, ipbuf, zw, .. } = self;
+        Some((RxTok { buf, pool }, TxTok { tunn, link, counters, out, ipbuf, zw }))
     }
 
     fn transmit(&mut self, _ts: SInstant) -> Option<TxTok<'_>> {
-        let WgDevice { tunn, link, counters, out, ipbuf, .. } = self;
-        Some(TxTok { tunn, link, counters, out, ipbuf })
+        let WgDevice { tunn, link, counters, out, ipbuf, zw, .. } = self;
+        Some(TxTok { tunn, link, counters, out, ipbuf, zw })
     }
 
     fn capabilities(&self) -> DeviceCapabilities {
@@ -779,3 +795,4 @@ mod tests {
         assert!(tcp_syn_endpoints(&[]).is_none());
     }
 }
+
