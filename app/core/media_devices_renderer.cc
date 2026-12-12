@@ -91,7 +91,6 @@ class MediaDevicesGuard : public CefV8Handler {
     call_ = list->GetValue(0);
     CefRefPtr<CefV8Value> install = list->GetValue(1);
     if (!call_ || !call_->IsFunction() || !install || !install->IsFunction()) return false;
-    call_->SetRethrowException(true);  // The page gets the original exception object.
     CefRefPtr<CefV8Value> fn = CefV8Value::CreateFunction("enumerateDevices", this);
     CefRefPtr<CefV8Value> ok = fn ? install->ExecuteFunctionWithContext(context_, nullptr, {fn}) : nullptr;
     return ok && ok->IsBool() && ok->GetBoolValue();
@@ -118,7 +117,7 @@ class MediaDevicesGuard : public CefV8Handler {
     CefRefPtr<CefV8Value> receiver = object ? object : CefV8Value::CreateUndefined();
     CefRefPtr<CefV8Value> result =
         args ? call_->ExecuteFunctionWithContext(context_, nullptr, {receiver, args}) : nullptr;
-    if (!result) {  // Thrown (and rethrown to the page), or not run at all.
+    if (!result) {  // Thrown (rare: Blink rejects the promise instead), or not run.
       if (call_->HasException()) {
         exception = call_->GetException()->GetMessage();
         call_->ClearException();
