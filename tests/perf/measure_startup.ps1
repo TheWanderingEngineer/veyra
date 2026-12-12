@@ -47,7 +47,7 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path (Split-Path -Parent $PSScriptRoot) 'security\VeyraTestCommon.psm1') -Force
 $exe = Resolve-VeyraExe $ExePath
 $occlusionArgs = if ($AllowOcclusion) { @() } else { @('--disable-backgrounding-occluded-windows') }
-$markNames = @('main_entered', 'cef_initialized', 'window_shown', 'ui_ready', 'ui_first_paint', 'ntp_first_paint', 'omnibox_focusable')
+$markNames = @('main_entered', 'cef_initialized', 'prefs_loaded', 'startup_windows_created', 'window_shown', 'ui_ready', 'ui_first_paint', 'ntp_first_paint', 'omnibox_focusable')
 
 function Read-SharedText([string] $path) {
   if (-not (Test-Path -LiteralPath $path)) { return '' }
@@ -77,8 +77,14 @@ function Invoke-Launch([string] $root, [string[]] $extra, [bool] $countRenderers
       }
     }
     Start-Sleep -Seconds 2  # Late paint marks.
-    foreach ($m in [regex]::Matches((Read-SharedText $log), 'PERFMARK (\S+) ([0-9.]+)')) {
+    $text = Read-SharedText $log
+    foreach ($m in [regex]::Matches($text, 'PERFMARK (\S+) ([0-9.]+)')) {
       $marks[$m.Groups[1].Value] = [double]$m.Groups[2].Value
+    }
+    # Feature start costs (app/features/feature.cc); the last line per feature is this run's.
+    $steps = @{}
+    foreach ($m in [regex]::Matches($text, 'PERFSTEP feature (\S+) ([0-9.]+)')) {
+      $steps[$m.Groups[1].Value] = [double]$m.Groups[2].Value
     }
     $renderers = $null
     if ($countRenderers) {
@@ -91,6 +97,7 @@ function Invoke-Launch([string] $root, [string[]] $extra, [bool] $countRenderers
   $row = [ordered]@{}
   foreach ($n in $markNames) { $row[$n] = $(if ($marks.ContainsKey($n)) { [Math]::Round($marks[$n] - $startMs, 0) } else { $null }) }
   $row['renderers'] = $renderers
+  $row['steps'] = $steps
   return [pscustomobject]$row
 }
 
@@ -130,14 +137,23 @@ try {
 }
 
 Write-Host ''
-$rows | Format-Table run, main_entered, cef_initialized, window_shown, ui_ready, ui_first_paint, ntp_first_paint, omnibox_focusable, renderers -AutoSize | Out-String -Width 200 | Write-Host
+$rows | Format-Table run, main_entered, cef_initialized, prefs_loaded, startup_windows_created, window_shown, ui_ready, ui_first_paint, ntp_first_paint, omnibox_focusable, renderers -AutoSize | Out-String -Width 220 | Write-Host
 $focus = @($rows | Where-Object { $null -ne $_.omnibox_focusable })
 if ($Scenario -eq 'Startup') {
   $first = $rows[0].omnibox_focusable
-  $warm = @($focus | Where-Object { $_.run -ge 3 } | ForEach-Object { [double]$_.omnibox_focusable })
+  $warmRows = @($focus | Where-Object { $_.run -ge 3 })
+  $warm = @($warmRows | ForEach-Object { [double]$_.omnibox_focusable })
   Write-Host ("First launch (fresh profile; PERF-001 only if the file cache was cold): {0} ms (budget 1000)" -f $first)
   if ($warm.Count) {
-    Write-Host ("Warm relaunch (PERF-002, runs 3..{0}): median {1} ms, max {2} ms (budget 500)" -f $Runs, (Get-Median $warm), ($warm | Measure-Object -Maximum).Maximum)
+    $afterMain = @($warmRows | Where-Object { $null -ne $_.main_entered } | ForEach-Object { [double]$_.omnibox_focusable - [double]$_.main_entered })
+    Write-Host ("Warm relaunch (PERF-002, runs 3..{0}): median {1} ms, max {2} ms (budget 500); median {3} ms after main_entered" -f $Runs, (Get-Median $warm), ($warm | Measure-Object -Maximum).Maximum, (Get-Median $afterMain))
+    # Feature start costs over the warm runs, slowest first (PERFSTEP lines).
+    $names = @($warmRows | ForEach-Object { $_.steps.Keys } | Sort-Object -Unique)
+    $med = @($names | ForEach-Object { $n = $_; [pscustomobject]@{ feature = $n; ms = (Get-Median @($warmRows | Where-Object { $_.steps.ContainsKey($n) } | ForEach-Object { $_.steps[$n] })) } } | Sort-Object ms -Descending)
+    if ($med.Count) {
+      Write-Host ("Feature start, median over the warm runs (sum {0:N1} ms):" -f (($med | Measure-Object ms -Sum).Sum))
+      $med | Select-Object -First 12 | ForEach-Object { Write-Host ("  {0,-14} {1,7:N2}" -f $_.feature, $_.ms) }
+    }
   }
 } else {
   $v = @($focus | ForEach-Object { [double]$_.omnibox_focusable })
