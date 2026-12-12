@@ -18,6 +18,11 @@ const shotsDir = shotsArg === '-' ? '' : shotsArg;
 const real = mode === 'real';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failed = 0;
+// A crash or hang of Veyra must end the run, not stall it.
+setTimeout(() => {
+  console.log('FAIL  the whole run took over 8 minutes (Veyra hung or exited)');
+  process.exit(1);
+}, 8 * 60 * 1000).unref();
 const leaks = [];
 const check = (ok, what, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}${detail ? ` (${String(detail).slice(0, 300)})` : ''}`);
@@ -61,6 +66,10 @@ async function connect(wsUrl) {
   await new Promise((res, rej) => ((ws.onopen = res), (ws.onerror = rej)));
   let seq = 0;
   const pending = new Map();
+  ws.onclose = () => {
+    for (const p of pending.values()) p.rej(new Error('CDP connection closed (Veyra exited?)'));
+    pending.clear();
+  };
   ws.onmessage = (m) => {
     const msg = JSON.parse(m.data);
     if (msg.id && pending.has(msg.id)) {
@@ -72,7 +81,12 @@ async function connect(wsUrl) {
   const send = (method, params = {}) =>
     new Promise((res, rej) => {
       const id = ++seq;
-      pending.set(id, { res, rej });
+      if (ws.readyState !== WebSocket.OPEN) return rej(new Error('CDP connection closed (Veyra exited?)'));
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        rej(new Error(`${method}: no answer in 30 s`));
+      }, 30000);
+      pending.set(id, { res: (v) => (clearTimeout(timer), res(v)), rej: (e) => (clearTimeout(timer), rej(e)) });
       ws.send(JSON.stringify({ id, method, params }));
     });
   const js = async (expression) => {
@@ -137,7 +151,9 @@ async function tabTarget() {
 async function openTab(url) {
   const before = new Set((await tabTarget()).map((t) => t.id));
   await call('tabs.new', { url });
-  const t = await until(async () => (await tabTarget()).find((x) => !before.has(x.id)), 15000);
+  // Match the address too: Veyra creates some pages of its own lazily (veyra://wheel/).
+  const want = url.split('#')[0];
+  const t = await until(async () => (await tabTarget()).find((x) => !before.has(x.id) && x.url.startsWith(want)), 15000);
   return t?.id ?? null;
 }
 async function inTab(id, expr) {
@@ -337,7 +353,7 @@ if (privSidebarT) {
   check(ps.here === 'private' && ps.private.on === true, 'private window sees its own target', JSON.stringify(ps.private));
   const before = new Set((await tabTarget()).map((t) => t.id));
   await call('tabs.new', { url: `http://${siteHost}:${P}/?private=1` }, priv);
-  const pt = await until(async () => (await tabTarget()).find((x) => !before.has(x.id)), 15000);
+  const pt = await until(async () => (await tabTarget()).find((x) => !before.has(x.id) && x.url.includes('private=1')), 15000);
   leak(!!pt && !!(await loaded(pt.id, `VPN-OK host=${siteHost}`)), 'a private tab goes through the tunnel');
   priv.close();
 }

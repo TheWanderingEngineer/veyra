@@ -200,6 +200,14 @@ class RefusedHandler : public CefResourceHandler {
   IMPLEMENT_REFCOUNTING(RefusedHandler);
 };
 
+// CEF binds the callback's OnComplete without a null check: CloseAllConnections(nullptr) crashes the browser
+// process (macOS: SIGSEGV on the UI thread; Windows: the UI thread hung) right after the VPN turned on. Always pass one.
+class NoopCompletion : public CefCompletionCallback {
+ public:
+  void OnComplete() override {}
+  IMPLEMENT_REFCOUNTING(NoopCompletion);
+};
+
 struct GateState {
   std::atomic<bool> normal_blocked{false};
   std::mutex mutex;
@@ -654,7 +662,7 @@ class VpnFeature : public Feature {
     // Direct -> VPN, or one engine -> another: drop every open connection (keep-alive, HTTP/2, WebSockets) so
     // nothing keeps using the old route. The refuser -> engine step has nothing open to drop.
     if (ok && before != after && !after.empty() && !(before == refuser)) {
-      context->CloseAllConnections(nullptr);
+      context->CloseAllConnections(new NoopCompletion());
     }
     return ok;
   }
