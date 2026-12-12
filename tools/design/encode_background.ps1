@@ -14,7 +14,8 @@
     source stays 24/25 (no duplicated frames, no judder).
   - Video: VP9 (default, decoded in hardware on most GPUs) or AV1, two-pass, constant quality (-Crf), no audio
     track. Aim: 5 to 25 MB; the script warns outside that range and refuses more than 40 MB (raise -Crf to shrink,
-    lower it to improve, or give -TargetMB for a fixed size).
+    lower it to improve, or give -TargetMB for a fixed size). A clip under 5 MB at the default quality is encoded
+    again 6 CRF steps finer (smooth scenes otherwise lose their snow, grain and thin lines).
   - Poster: the loop's first frame as WebP, at most 1920 px wide (shown at once, before the video plays, and as the
     still frame with "Still" motion or reduced motion). Must stay under 1 MiB.
   - Preview: the loop's first -PreviewSeconds (+0.5 s faded into its own start, so it loops too) at most 640x360,
@@ -157,18 +158,27 @@ if ($PreviewOnly) {
     if (-not $Crf) { $Crf = 36 }
     $codecArgs = @('-c:v', 'libaom-av1', '-row-mt', '1', '-tiles', '2x1', '-cpu-used', '4')
   }
-  if ($TargetMB -gt 0) {
-    $kbps = [int]($TargetMB * 8 * 1024 / $loopLength)
-    $rateArgs = @('-b:v', "${kbps}k", '-maxrate', "$([int]($kbps * 1.5))k", '-bufsize', "$($kbps * 2)k")
-  } else {
-    $rateArgs = @('-crf', "$Crf", '-b:v', '0')
+  function Get-Common([int] $crf) {
+    if ($TargetMB -gt 0) {
+      $kbps = [int]($TargetMB * 8 * 1024 / $loopLength)
+      $rateArgs = @('-b:v', "${kbps}k", '-maxrate', "$([int]($kbps * 1.5))k", '-bufsize', "$($kbps * 2)k")
+    } else {
+      $rateArgs = @('-crf', "$crf", '-b:v', '0')
+    }
+    return @('-hide_banner', '-loglevel', 'error', '-y', '-i', $Source, '-filter_complex', $graph, '-map', '[out]', '-an', '-sn', '-dn') +
+      $codecArgs + $rateArgs + @('-g', "$([int]($rateNum * 8))", '-pix_fmt', 'yuv420p', '-passlogfile', $passlog)
   }
-  $common = @('-hide_banner', '-loglevel', 'error', '-y', '-i', $Source, '-filter_complex', $graph, '-map', '[out]', '-an', '-sn', '-dn') +
-    $codecArgs + $rateArgs + @('-g', "$([int]($rateNum * 8))", '-pix_fmt', 'yuv420p', '-passlogfile', $passlog)
 
-  Write-Host "Encoding $base ($Codec, $(Num $loopLength) s loop at $(Num $rateNum) fps)..."
-  Invoke-Tool ffmpeg ($common + @('-pass', '1', '-f', 'webm', 'NUL'))
-  Invoke-Tool ffmpeg ($common + @('-pass', '2', '-map_metadata', '-1', '-metadata', "title=$Name", $webm))
+  Write-Host "Encoding $base ($Codec, CRF $Crf, $(Num $loopLength) s loop at $(Num $rateNum) fps)..."
+  Invoke-Tool ffmpeg ((Get-Common $Crf) + @('-pass', '1', '-f', 'webm', 'NUL'))
+  Invoke-Tool ffmpeg ((Get-Common $Crf) + @('-pass', '2', '-map_metadata', '-1', '-metadata', "title=$Name", $webm))
+  # Smooth scenes come out very small at the default quality, and their fine detail (snow, grain, thin lines) goes
+  # soft. Under 5 MB there is room: encode again with more detail (the first pass's statistics are reused).
+  if (-not $PSBoundParameters.ContainsKey('Crf') -and $TargetMB -le 0 -and (Get-Item $webm).Length -lt 5MB) {
+    $Crf -= 6
+    Write-Host ("Only {0:N1} MB: encoding again at CRF $Crf for more detail..." -f ((Get-Item $webm).Length / 1MB))
+    Invoke-Tool ffmpeg ((Get-Common $Crf) + @('-pass', '2', '-map_metadata', '-1', '-metadata', "title=$Name", $webm))
+  }
   Remove-Item "$passlog*" -ErrorAction SilentlyContinue
 
   # Poster: the loop's first frame (what the video starts on, so the fade-in is invisible), at most 1920 px wide.
