@@ -28,6 +28,13 @@
   const target = $derived(isPrivate ? status.private : status.normal);
   const on = $derived(status.enabled && target.on);
   const covered = $derived(isPrivate ? status.scope !== 'normal' : status.scope !== 'private');
+  const lineText = $derived.by(() => {
+    if (!on) return status.enabled && !covered ? `Not used in ${isPrivate ? 'private' : 'normal'} windows` : 'Off';
+    const bits = [stateText(target)];
+    if (target.country || target.name) bits.push(placeText(target.country, target.city, target.name, countryName));
+    if (target.state === 'connected' && target.rtt) bits.push(`${target.rtt} ms`);
+    return bits.join(' · ');
+  });
   const current = $derived(
     isPrivate ? (list?.privateLocation || list?.location || '') : (list?.location ?? ''),
   );
@@ -115,13 +122,7 @@
       <h2 id="vpn-pop-title">VPN{isPrivate ? ' · private windows' : ''}</h2>
       <p class="line" aria-live="polite">
         <i class="dot" aria-hidden="true"></i>
-        {#if on}
-          {stateText(target)}{#if target.country || target.name} · {placeText(target.country, target.city, target.name, countryName)}{/if}{#if target.state === 'connected' && target.rtt} · {target.rtt} ms{/if}
-        {:else if status.enabled && !covered}
-          Not used in {isPrivate ? 'private' : 'normal'} windows
-        {:else}
-          Off
-        {/if}
+        <span class="txt" title={lineText}>{lineText}</span>
       </p>
     </div>
     <Switch small checked={status.enabled} disabled={busy} label="Use the VPN" onchange={(v) => void run({ enabled: v })} />
@@ -229,6 +230,11 @@
     color: var(--text-secondary);
     font-size: var(--text-xs);
     white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .txt {
+    min-width: 0;
+    overflow: hidden;
     text-overflow: ellipsis;
   }
   .dot {

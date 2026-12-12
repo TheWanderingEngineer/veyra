@@ -343,7 +343,7 @@
               <div class="text">
                 <span class="label">{l.name}</span>
                 <span class="hint">
-                  {place(l.country, l.city, '') || 'Country not set'}{#if l.rtt} · {l.rtt} ms{/if}
+                  {place(l.country, l.city, '') || 'Country not set'}{l.rtt ? ` · ${l.rtt} ms` : ''}
                 </span>
               </div>
               <button
