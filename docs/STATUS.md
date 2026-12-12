@@ -8,12 +8,12 @@
 
 | Status | Rows |
 |---|---|
-| Planned | 183 |
-| In Progress | 367 |
+| Planned | 189 |
+| In Progress | 412 |
 | Implemented | 24 (PLT-001, Windows-only; SRV-001, 002, 005, 006, 007, 010–016, 018 and VLT-040, 042–046, 048–051, Server-only) |
 | Tested | 0 |
 | Experimental · Blocked · Won't Do | 2 (Blocked: UI-030, OSW-006) |
-| **Total active** | **576** |
+| **Total active** | **627** |
 
 **Rules**
 
@@ -96,6 +96,7 @@
 - [33.1 Vault — client and UI](#331-vault--client-and-ui) (25)
 - [33.2 Vault — server](#332-vault--server) (12)
 - [33.3 Stash](#333-stash) (11)
+- [36. Built-in VPN (Veyra only)](#36-built-in-vpn-veyra-only) (12)
 - [Withdrawn / Deferred](#withdrawn--deferred)
 
 ## 4. Target Platforms
@@ -1082,6 +1083,23 @@
 | AGT-012 | P1 | Page safety rules | In Progress | Win, Mac | tests/agent/agent_e2e.ps1 (95/95 Windows), agent_e2e_mac.sh (95/95 macOS), 2026-12-11 | JS-submitted forms not detected (KNOWN_GAPS) |
 | AGT-013 | P1 | Tab and window tools | In Progress | Win, Mac | tests/agent/agent_e2e.ps1 (95/95 Windows), agent_e2e_mac.sh (95/95 macOS), 2026-12-11 | new_window and wake_tab not driven by the e2e |
 | AGT-014 | P1 | Tests | In Progress | Win, Mac | tests/agent/agent_e2e.ps1 (95/95 Windows), agent_e2e_mac.sh (95/95 macOS), 2026-12-11 | Windows and macOS e2e, light/dark screenshots viewed on both |
+
+## 36. Built-in VPN (Veyra only)
+
+| ID | Priority | Short title | Status | Platforms | Tests | Notes |
+|---|---|---|---|---|---|---|
+| VPN-001 | P1 | Import .conf / .zip / paste; keys only in the keystore | In Progress | Win, Mac | tests/unit/vpn_config_test.cc, vpn_store_test.cc; ui/tests/vpn.test.mjs; tests/vpn/vpn_e2e.ps1, vpn_e2e_mac.sh | Import, broken file, duplicate, no key in replies checked by the e2e; drag and drop and the zip picker not driven by a human |
+| VPN-002 | P1 | Country and city from the file name | In Progress | Win, Mac | tests/unit/vpn_config_test.cc; tests/vpn/vpn_e2e.ps1, vpn_e2e_mac.sh | Mullvad, Proton (Secure Core), IVPN, AirVPN, Windscribe names; real provider files not tried |
+| VPN-003 | P1 | Engine program, SOCKS5 for this Veyra only, restart, recovery | In Progress | Win, Mac | tests/unit/vpn_store_test.cc; tests/vpn/vpn_e2e.ps1, vpn_e2e_mac.sh | Real engine (vpn-engine bca9534) and test peer on 127.0.0.1; network_changed on address change / wake not driven by a test |
+| VPN-004 | P1 | Kill switch and its page, reload when back | In Progress | Win, Mac | tests/vpn/vpn_e2e.ps1, vpn_e2e_mac.sh | Engine killed (stub) / peer paused (real); nothing reached the site; page screenshots viewed |
+| VPN-005 | P1 | Scope: normal / private / both; private location | In Progress | Win, Mac | tests/vpn/vpn_e2e.ps1, vpn_e2e_mac.sh | Private windows of all profiles follow the Default profile (KNOWN_GAPS) |
+| VPN-006 | P1 | No leaks (DNS, WebRTC, QUIC, IPv6, old connections) | In Progress | Win, Mac | tests/vpn/vpn_e2e.ps1, vpn_e2e_mac.sh | Leak checks: remote DNS, tunnel IP, DNS in the tunnel, WebRTC candidates, refuser port, private context; QUIC not tested (Chromium uses none through SOCKS) |
+| VPN-007 | P1 | Always direct: local, Tailscale, own list | In Progress | Win, Mac | tests/unit/vpn_config_test.cc; tests/vpn/vpn_e2e.ps1, vpn_e2e_mac.sh | Loopback and an own entry checked; LAN/Tailscale only by unit tests |
+| VPN-008 | P1 | Agents cannot use the VPN | In Progress | Win, Mac | tests/unit/agent_core_test.cc | vpn.* forbidden; prefs outside the settings schema |
+| VPN-009 | P1 | Address-bar badge and popover with the picker | In Progress | Win, Mac | tests/vpn/vpn_e2e.ps1, vpn_e2e_mac.sh (light/dark screenshots viewed) | Lazy chunk via PanelChrome; no badge in the rail (KNOWN_GAPS); not used by a human yet |
+| VPN-010 | P1 | Settings → VPN | In Progress | Win, Mac | ui/tests/vpn.test.mjs; tests/vpn/vpn_e2e.ps1, vpn_e2e_mac.sh (light/dark screenshots viewed) | Lazy section; RTL and reduced motion by code review only |
+| VPN-011 | P2 | Performance | In Progress | Win, Mac | manual (engine bench, docs/bridge/vpn_engine.md) | Engine: 1.7 Gbit/s Mac, 300-840 Mbit/s on the busy PC (local test peer); page-load overhead not measured |
+| VPN-012 | P1 | Tests | In Progress | Win, Mac | tests/unit/vpn_*_test.cc; ui/tests/vpn.test.mjs; tests/vpn/ | Unit + e2e on Windows and macOS with the stub and the real engine |
 
 ## Withdrawn / Deferred
 
