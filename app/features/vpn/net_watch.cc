@@ -89,7 +89,7 @@ int g_generation = 0;      // UI thread only: which watch a posted task belongs 
 void Run(Watch* w, int generation) {
   using namespace std::chrono;
   constexpr auto kInterval = seconds(2);
-  std::string last = Fingerprint();
+  std::string seen = Fingerprint();
   auto steady = steady_clock::now();
   auto wall = system_clock::now();
   std::unique_lock<std::mutex> lock(w->mutex);
@@ -102,8 +102,8 @@ void Run(Watch* w, int generation) {
     // clock does not.
     const auto gap = duration_cast<seconds>((wall_now - wall) - (steady_now - steady));
     const bool woke = gap > seconds(10);
-    const bool changed = !now.empty() && !last.empty() && now != last;
-    if (!now.empty()) last = now;
+    const bool changed = !now.empty() && !seen.empty() && now != seen;
+    if (!now.empty()) seen = now;
     steady = steady_now;
     wall = wall_now;
     if (woke || changed) {
