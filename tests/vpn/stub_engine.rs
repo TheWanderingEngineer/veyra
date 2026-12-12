@@ -7,6 +7,8 @@
 //                        "UP <endpoint>" per up command (never keys).
 //   VEYRA_VPN_STUB_MODE  "ok" (default): ready, then a handshake; "nohandshake": ready only; "fail": exit 3
 //                        right after the up command.
+//   VEYRA_VPN_STUB_CTL   a file read at every up command: if it says "fail", the engine exits 3 (a dead engine that
+//                        keeps dying: the kill switch test), whatever the mode.
 // Host names ending in ".vpntest" resolve to 127.0.0.1 here (and nowhere else): a page that loads one proved
 // that the name went to the proxy unresolved (no DNS leak).
 
@@ -124,6 +126,7 @@ fn socks(mut c: TcpStream) -> std::io::Result<()> {
 fn main() {
     let out = Arc::new(Mutex::new(std::io::stdout()));
     let mode = std::env::var("VEYRA_VPN_STUB_MODE").unwrap_or_else(|_| "ok".into());
+    emit(&out, "{\"ev\":\"hello\",\"version\":\"stub\",\"protocol\":1}");
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let port = listener.local_addr().unwrap().port();
     thread::spawn(move || {
@@ -149,7 +152,8 @@ fn main() {
         match json_str(&line, "cmd").as_deref() {
             Some("up") => {
                 log_line(&format!("UP {}", json_str(&line, "endpoint").unwrap_or_default()));
-                if mode == "fail" {
+                let ctl = std::env::var("VEYRA_VPN_STUB_CTL").ok().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+                if mode == "fail" || ctl.contains("fail") {
                     std::process::exit(3);
                 }
                 emit(&out, &format!("{{\"ev\":\"ready\",\"socks\":\"127.0.0.1:{}\"}}", port));
@@ -160,7 +164,7 @@ fn main() {
             }
             Some("stats") => STATS.store(line.contains("\"on\":true"), Ordering::Relaxed),
             Some("down") => {
-                emit(&out, "{\"ev\":\"down\",\"reason\":\"asked\"}");
+                emit(&out, "{\"ev\":\"down\",\"reason\":\"requested\"}");
                 break;
             }
             _ => {}
