@@ -454,10 +454,10 @@
 | SEC-003 | P0 | No dangerous switches in release | In Progress | Win, Mac | tests/security/scan_forbidden_switches.ps1 + check_sandbox.ps1 + check_remote_debugging.ps1 | Win: static scan + runtime checks pass; --remote-debugging-* stripped from the command line in every build; scan runs in CI |
 | SEC-004 | P0 | Chromium certificate verification only | In Progress | Win, Mac | tests/unit/error_pages_test.cc | Win: OnCertificateError not overridden; Chromium verifier and interstitial used. Mac: not compiled |
 | SEC-005 | P0 | Chromium-style certificate interstitials | In Progress | Win, Mac | tests/unit/error_pages_test.cc; manual | Win: OnCertificateError is not overridden; Veyra's error pages skip every certificate/pinning error, so Chromium's interstitial stays (verified with self-signed.badssl.com). HSTS no-bypass not yet verified |
-| SEC-006 | P0 | Web/extensions cannot reach Veyra internals | In Progress | Win, Mac | tests/unit/internal_pages_test.cc; tests/unit/error_pages_test.cc; tests/security/scheme_isolation_e2e.ps1 | Win: web content cannot navigate to veyra:// (links, redirects, popups, subframes) or load veyra:// subresources (audit 2026-11-25 F2); extension popups refuse every veyra:// URL; bridge only for UI/internal pages |
+| SEC-006 | P0 | Web/extensions cannot reach Veyra internals | In Progress | Win, Mac | tests/unit/internal_pages_test.cc; tests/unit/error_pages_test.cc; tests/security/scheme_isolation_e2e.ps1 | Win: web content cannot navigate to veyra:// (links, redirects, popups, subframes) or load veyra:// subresources (audit 2026-11-25 F2); extension popups refuse every veyra:// URL; bridge only for UI/internal pages. 2026-12-12 (audit S1/S4): each internal page gets only its own features' events (the sync recovery key no longer reaches other pages); tab pages cannot open devtools:, the Vault file viewer or sidebar/overlay hosts |
 | SEC-007 | P0 | Strict CSP on internal pages | In Progress | Win, Mac | — | Win: CSP header on veyra:// responses (app/core/ui_scheme.cc); no automated check |
 | SEC-008 | P0 | No remote code execution paths | In Progress | Win, Mac | tests/unit/shields_filter_lists_test.cc | Filter lists are data (adblock-rust, sanity checks); no update/code-download path exists yet |
-| SEC-009 | P0 | Untrusted handling of all IPC messages | In Progress | Win, Mac | tests/unit/internal_pages_test.cc | Win: bridge checks sender, origin, size and per-command argument types/ranges, fails closed; no fuzzing |
+| SEC-009 | P0 | Untrusted handling of all IPC messages | In Progress | Win, Mac | tests/unit/internal_pages_test.cc; tests/unit/parser_robustness_test.cc | Win: bridge checks sender, origin, size and per-command argument types/ranges, fails closed; randomized robustness test of the parsers behind it (SEC-040, 2026-12-12) |
 
 ## 15.2 Secure Navigation & Web Security
 
@@ -489,7 +489,7 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| SEC-040 | P1 | libFuzzer fuzz targets | Planned | Win, Mac | — |  |
+| SEC-040 | P1 | libFuzzer fuzz targets | In Progress | Win, Mac | tests/unit/parser_robustness_test.cc | 2026-12-12 (audit S5): randomized mutation tests (fixed seeds, VEYRA_FUZZ_ITERATIONS) of the parsers of untrusted input (agent HTTP/JSON-RPC/schemas, update manifests and archive paths, sync/Vault protobufs and SSE, search suggestions, Range headers, translation markup, dashboard URLs, bookmark HTML, password CSV, minidumps), run in every unit test run and once under AddressSanitizer; no coverage-guided libFuzzer targets yet |
 | SEC-041 | P1 | SBOM per release | Planned | Win, Mac | — |  |
 | SEC-042 | P0 | Security checklist on sensitive PRs | Planned | Win, Mac | — |  |
 | SEC-043 | P0 | Chromium security update SLA | Planned | Win, Mac | — |  |

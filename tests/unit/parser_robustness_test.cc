@@ -273,7 +273,7 @@ TEST(ParserRobustness, SyncProtobufAndEvents) {
     vault::pb::DecodePrefs(b);
     vault::pb::DecodeVaultInfo(b);
     vault::pb::DecodeVersionedBlob(b);
-    { vault::pb::ContentRef c; vault::pb::DecodeContentRef(b, &c); }
+    { vault::ContentRef c; vault::pb::DecodeContentRef(b, &c); }
     sync::SseParser sse;
     bool keepalive = false;
     for (size_t at = 0; at < input.size(); at += 37) sse.Feed(std::string_view(input).substr(at, 37), &keepalive);
