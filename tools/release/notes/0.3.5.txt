@@ -5,7 +5,7 @@ Changes
   you rest on a card, keyboard (arrows, Enter, / to search, Esc). Every camera is still: only the scene moves.
 - Light on your computer: only the background you use is downloaded; switching removes the old one (unless another
   profile uses it). Pictures load only when you scroll to them. The installer does not grow.
-- VPN, built in (Settings → VPN, and the VPN button in the sidebar): add your provider's WireGuard files (Mullvad,
+- VPN, built in (Settings → VPN, and the VPN badge by the address field for a quick switch): add your provider's WireGuard files (Mullvad,
   Proton, IVPN, AirVPN, Windscribe…), pick a country, one click on/off. Only Veyra's traffic goes through it; your
   system and other apps are untouched. Kill switch (pages wait instead of using your real connection), lookups and
   WebRTC go through the tunnel, a dead server is noticed in about 10 s, your home network and sync server stay
