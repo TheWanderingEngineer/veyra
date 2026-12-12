@@ -15,7 +15,11 @@ shots=${3:-}
 [ -x "$app/Contents/MacOS/Veyra" ] || { echo "Veyra.app not found: $app"; exit 2; }
 app="$(cd "$(dirname "$app")" && pwd)/$(basename "$app")"
 node=$(command -v node || echo /opt/homebrew/bin/node)
-rustc=$(command -v rustc || echo "$HOME/.cargo/bin/rustc")
+rustc=$(command -v rustc || true)
+for c in "$HOME/.cargo/bin/rustc" /opt/homebrew/opt/rustup/bin/rustc /opt/homebrew/bin/rustc; do
+  [ -n "$rustc" ] && break
+  [ -x "$c" ] && rustc=$c
+done
 [ "$modes" = both ] && modes="stub real"
 
 all=1
