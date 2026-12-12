@@ -296,8 +296,10 @@ Found FromName(std::string_view raw) {
   size_t first = 0;
   while (first < words.size() && IsNoise(words[first])) ++first;
   std::vector<std::string> w(words.begin() + static_cast<long>(first), words.end());
-  for (const std::string& x : w) {
-    if (AllDigits(x) && f.number.empty()) f.number = x;
+  for (size_t i = 0; i < w.size() && f.number.empty(); ++i) {
+    // "UDP-1637" (AirVPN) is a port, not a server number.
+    const bool port = i > 0 && (w[i - 1] == "udp" || w[i - 1] == "tcp");
+    if (AllDigits(w[i]) && !port) f.number = w[i];
   }
   if (w.empty()) return f;
 
