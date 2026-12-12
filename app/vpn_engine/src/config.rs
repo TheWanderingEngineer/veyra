@@ -154,9 +154,6 @@ pub struct WirePeer {
 
 /// Default MTU of WireGuard tunnels (and of every provider config seen so far).
 pub const DEFAULT_MTU: u16 = 1420;
-/// Persistent keepalive used when the config has none: keeps NAT mappings open and makes the engine notice a dead
-/// tunnel within one rekey interval even when the browser is idle.
-pub const DEFAULT_KEEPALIVE: u16 = 25;
 
 /// A validated tunnel configuration.
 pub struct TunnelConfig {
@@ -169,7 +166,9 @@ pub struct TunnelConfig {
     pub addr_v6: Option<Ipv6Addr>,
     pub dns: Vec<IpAddr>,
     pub allowed_ips: Vec<Cidr>,
-    pub keepalive: u16,
+    /// PersistentKeepalive in seconds, only when the config asks for one (an idle tunnel then sends nothing; a dead
+    /// server is noticed from requests that get no answer, see engine.rs).
+    pub keepalive: Option<u16>,
     pub mtu: u16,
 }
 
@@ -258,8 +257,8 @@ impl TunnelConfig {
             return Err(format!("mtu: {mtu} is outside 1280..1500"));
         }
         let keepalive = match w.peer.keepalive {
-            Some(0) | None => DEFAULT_KEEPALIVE,
-            Some(k) => k.clamp(10, 3600),
+            Some(0) | None => None,
+            Some(k) => Some(k.clamp(10, 3600)),
         };
 
         Ok(TunnelConfig {
@@ -324,7 +323,7 @@ mod tests {
         assert_eq!(c.addr_v6, Some("fc00:bbbb::2".parse().unwrap()));
         assert_eq!(c.endpoint, Endpoint::Ip("198.51.100.7:51820".parse().unwrap()));
         assert_eq!(c.mtu, DEFAULT_MTU);
-        assert_eq!(c.keepalive, DEFAULT_KEEPALIVE);
+        assert_eq!(c.keepalive, None);
         assert_eq!(c.private_key.0, [1; 32]);
         assert!(c.preshared_key.is_none());
     }
@@ -415,7 +414,13 @@ mod tests {
         j["peer"]["keepalive"] = 5.into();
         j["mtu"] = 1280.into();
         let c = wire(j).unwrap();
-        assert_eq!(c.keepalive, 10);
+        assert_eq!(c.keepalive, Some(10));
+        let mut j = base();
+        j["peer"]["keepalive"] = 25.into();
+        assert_eq!(wire(j).unwrap().keepalive, Some(25));
+        let mut j = base();
+        j["peer"]["keepalive"] = 0.into();
+        assert_eq!(wire(j).unwrap().keepalive, None);
         assert_eq!(c.mtu, 1280);
         let mut j = base();
         j["mtu"] = 9000.into();

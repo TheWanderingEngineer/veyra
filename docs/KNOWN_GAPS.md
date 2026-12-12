@@ -178,7 +178,7 @@ The collection adapters (`app/features/sync/collections`) run in the Windows syn
 | One thread per engine | WireGuard + TCP stack run on one core | Local test tunnel: ~1.7 Gbit/s down / 2.7 up on the M2 Mac, 300-800 Mbit/s on the busy PC; real servers are slower than that anyway | VPN |
 | Both directions full at once | A smoltcp zero-window behaviour is worked around (src/zerowin.rs); recovery can still take a few seconds | Rare short stall on a connection that uploads and downloads at full speed at the same time | VPN |
 | Real WireGuard servers | Tested against the BoringTun-based test peer only (the same protocol code Cloudflare WARP uses), not yet against a commercial server or kernel WireGuard | First live test with a provider's .conf needs a human | VPN |
-| Network changes | The engine notices sleep/wake itself; a Wi-Fi/Ethernet switch while awake is noticed by WireGuard's keepalive (25 s) unless the browser sends network_changed | Up to ~25 s of failing requests after a network switch if the browser does not tell the engine | VPN |
+| Network changes | The engine notices sleep/wake itself; a Wi-Fi/Ethernet switch while awake, or a server that went away, is noticed when requests get no answer (handshake after 5 s, `down` after ~10 s) unless the browser sends network_changed | Up to ~10 s of failing requests after a network switch if the browser does not tell the engine | VPN |
 
 ## Maintenance
 

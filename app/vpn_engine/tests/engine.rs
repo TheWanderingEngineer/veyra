@@ -255,6 +255,37 @@ fn open_connections_survive_a_network_change() {
 }
 
 #[test]
+fn a_dead_server_is_noticed_without_a_network_change() {
+    // The server stops answering while the network stays the same (no network_changed): a request into the tunnel
+    // must lead to a handshake and to `down` within 15 s, not at the next rekey (2 min).
+    let peer = testpeer::start(Options::default()).unwrap();
+    let mut e = Engine::start();
+    let proxy = e.up(&peer.client_config);
+    e.wait("handshake", 10);
+    assert!(get(socks(proxy, &ip4([10, 77, 0, 1], 80)).unwrap(), "/ip").contains("10.77.0.2"));
+
+    peer.control.send(Control::Pause).unwrap();
+    std::thread::sleep(Duration::from_millis(300)); // The peer applies it within 50 ms.
+    let t = Instant::now();
+    let request = std::thread::spawn(move || socks(proxy, &ip4([10, 77, 0, 1], 80)).err());
+    let d = e.wait("down", 15);
+    assert_eq!(d["reason"], "no_handshake");
+    let took = t.elapsed();
+    assert!(took < Duration::from_secs(15), "down after {took:?}");
+    assert!(request.join().unwrap().is_some(), "the request into the dead tunnel failed");
+    // Down: new requests fail at once.
+    let t = Instant::now();
+    assert_eq!(socks(proxy, &ip4([10, 77, 0, 1], 80)).err(), Some(1));
+    assert!(t.elapsed() < Duration::from_secs(2));
+
+    peer.control.send(Control::Resume).unwrap();
+    let hs = e.wait("handshake", 20);
+    assert_eq!(hs["first"], false);
+    assert!(get(socks(proxy, &ip4([10, 77, 0, 1], 80)).unwrap(), "/ip").contains("10.77.0.2"));
+    eprintln!("dead server noticed after {took:?}");
+}
+
+#[test]
 fn switching_location_keeps_the_proxy_port() {
     let a = testpeer::start(Options::default()).unwrap();
     let b = testpeer::start(Options::default()).unwrap();
