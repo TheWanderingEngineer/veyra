@@ -167,24 +167,129 @@ bool IsLatinCharset(std::string_view cs) {
          cs == "iso8859-1" || cs == "iso_8859-1";
 }
 
-// "a.b.c.d" -> its four numbers (decimal only), else false.
+// A host as Chromium (WHATWG URL) reads an IPv4 address: 1 to 4 dot-separated numbers, each decimal, octal
+// ("0177") or hex ("0x7f"), the last one filling the remaining bytes ("127.1", "2130706433", "0x7f.0.0.1"
+// are all 127.0.0.1). False if |s| is not such an address. 2026-12-12 security audit S3: the old parser knew only
+// "a.b.c.d", so "127.1" passed as a public name while the network stack connected to 127.0.0.1.
 bool ParseIpv4(std::string_view s, std::array<int, 4>* out) {
-  int part = 0;
-  size_t digits = 0;
-  int value = 0;
-  for (size_t i = 0; i <= s.size(); ++i) {
-    if (i == s.size() || s[i] == '.') {
-      if (!digits || part > 3) return false;
-      (*out)[part++] = value;
-      value = 0;
-      digits = 0;
-      continue;
+  if (s.empty() || s.size() > 64) return false;
+  std::vector<uint64_t> parts;
+  size_t start = 0;
+  while (true) {
+    const size_t dot = s.find('.', start);
+    std::string_view p = s.substr(start, dot == std::string_view::npos ? std::string_view::npos : dot - start);
+    if (p.empty()) return false;
+    int base = 10;
+    if (p.size() >= 2 && p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
+      base = 16;
+      p.remove_prefix(2);
+    } else if (p.size() >= 2 && p[0] == '0') {
+      base = 8;
+      p.remove_prefix(1);
     }
-    if (s[i] < '0' || s[i] > '9' || ++digits > 3) return false;
-    value = value * 10 + (s[i] - '0');
-    if (value > 255) return false;
+    uint64_t v = 0;
+    for (char ch : p) {
+      int d = -1;
+      if (ch >= '0' && ch <= '9') d = ch - '0';
+      else if (ch >= 'a' && ch <= 'f') d = ch - 'a' + 10;
+      else if (ch >= 'A' && ch <= 'F') d = ch - 'A' + 10;
+      if (d < 0 || d >= base) return false;
+      v = v * static_cast<uint64_t>(base) + static_cast<uint64_t>(d);
+      if (v > 0xFFFFFFFFull) return false;
+    }
+    parts.push_back(v);
+    if (parts.size() > 4) return false;
+    if (dot == std::string_view::npos) break;
+    start = dot + 1;
   }
-  return part == 4;
+  uint32_t addr = 0;
+  for (size_t i = 0; i + 1 < parts.size(); ++i) {
+    if (parts[i] > 255) return false;
+    addr |= static_cast<uint32_t>(parts[i]) << (8 * (3 - i));
+  }
+  const size_t rest_bytes = 5 - parts.size();  // Bytes the last number fills.
+  if (rest_bytes < 4 && parts.back() >= (uint64_t{1} << (8 * rest_bytes))) return false;
+  addr |= static_cast<uint32_t>(parts.back());
+  for (int i = 0; i < 4; ++i) (*out)[i] = static_cast<int>((addr >> (8 * (3 - i))) & 0xFF);
+  return true;
+}
+
+// An IPv6 address (no brackets, no zone) -> its 16 bytes, "::" and a trailing dotted IPv4 part included.
+bool ParseIpv6(std::string_view s, std::array<uint8_t, 16>* out) {
+  if (s.empty() || s.size() > 64) return false;
+  std::array<uint16_t, 8> words{};
+  int count = 0;
+  int gap = -1;  // Index in |words| where "::" stands.
+  size_t i = 0;
+  if (StartsWith(s, "::")) {
+    gap = 0;
+    i = 2;
+    if (s.size() == 2) {
+      out->fill(0);
+      return true;
+    }
+  } else if (s[0] == ':') {
+    return false;
+  }
+  while (i < s.size()) {
+    if (count >= 8) return false;
+    // A dotted IPv4 tail fills two words.
+    const size_t next_colon = s.find(':', i);
+    const std::string_view piece = s.substr(i, next_colon == std::string_view::npos ? std::string_view::npos
+                                                                                     : next_colon - i);
+    if (next_colon == std::string_view::npos && piece.find('.') != std::string_view::npos) {
+      std::array<int, 4> v4{};
+      // Only the plain dotted form is allowed inside IPv6.
+      int dots = 0;
+      for (char ch : piece) {
+        if (ch == '.') ++dots;
+        else if (ch < '0' || ch > '9') return false;
+      }
+      if (dots != 3 || !ParseIpv4(piece, &v4) || count > 6) return false;
+      words[count++] = static_cast<uint16_t>((v4[0] << 8) | v4[1]);
+      words[count++] = static_cast<uint16_t>((v4[2] << 8) | v4[3]);
+      i = s.size();
+      break;
+    }
+    if (piece.empty() || piece.size() > 4) return false;
+    uint32_t w = 0;
+    for (char ch : piece) {
+      int d = -1;
+      if (ch >= '0' && ch <= '9') d = ch - '0';
+      else if (ch >= 'a' && ch <= 'f') d = ch - 'a' + 10;
+      else if (ch >= 'A' && ch <= 'F') d = ch - 'A' + 10;
+      if (d < 0) return false;
+      w = w * 16 + static_cast<uint32_t>(d);
+    }
+    words[count++] = static_cast<uint16_t>(w);
+    if (next_colon == std::string_view::npos) {
+      i = s.size();
+      break;
+    }
+    i = next_colon + 1;
+    if (i < s.size() && s[i] == ':') {
+      if (gap >= 0) return false;  // Two "::".
+      gap = count;
+      ++i;
+    } else if (i == s.size()) {
+      return false;  // Trailing single ':'.
+    }
+  }
+  std::array<uint16_t, 8> full{};
+  if (gap >= 0) {
+    if (count > 7) return false;
+    const int tail = count - gap;
+    for (int k = 0; k < gap; ++k) full[k] = words[k];
+    for (int k = 0; k < tail; ++k) full[8 - tail + k] = words[gap + k];
+  } else {
+    if (count != 8) return false;
+    full = words;
+  }
+  for (int k = 0; k < 8; ++k) {
+    (*out)[2 * k] = static_cast<uint8_t>(full[k] >> 8);
+    (*out)[2 * k + 1] = static_cast<uint8_t>(full[k] & 0xFF);
+  }
+  return true;
 }
 
 bool IsLocalIpv4(const std::array<int, 4>& a) {
@@ -365,14 +470,20 @@ bool IsLocalHost(std::string_view raw) {
   std::array<int, 4> v4{};
   if (ParseIpv4(host, &v4)) return IsLocalIpv4(v4);
   if (host.find(':') != std::string::npos) {
-    if (host == "::1" || host == "::") return true;
-    if (StartsWith(host, "fc") || StartsWith(host, "fd")) return true;
-    if (StartsWith(host, "fe8") || StartsWith(host, "fe9") || StartsWith(host, "fea") || StartsWith(host, "feb")) {
-      return true;
-    }
-    // IPv4-mapped (::ffff:a.b.c.d).
-    const size_t last = host.rfind(':');
-    if (StartsWith(host, "::ffff:") && ParseIpv4(host.substr(last + 1), &v4)) return IsLocalIpv4(v4);
+    const size_t zone = host.find('%');
+    if (zone != std::string::npos) host.resize(zone);
+    std::array<uint8_t, 16> a{};
+    if (!ParseIpv6(host, &a)) return true;  // Not an address Veyra understands: treated as local (refused).
+    bool zero10 = true;
+    for (int k = 0; k < 10; ++k) zero10 = zero10 && a[k] == 0;
+    const std::array<int, 4> tail = {a[12], a[13], a[14], a[15]};
+    // ::, ::1 and the IPv4-compatible ::a.b.c.d; IPv4-mapped ::ffff:a.b.c.d; NAT64 64:ff9b::a.b.c.d.
+    if (zero10 && a[10] == 0 && a[11] == 0) return true;
+    if (zero10 && a[10] == 0xFF && a[11] == 0xFF) return IsLocalIpv4(tail);
+    if (a[0] == 0x00 && a[1] == 0x64 && a[2] == 0xFF && a[3] == 0x9B) return IsLocalIpv4(tail);
+    if ((a[0] & 0xFE) == 0xFC) return true;                   // fc00::/7 unique local.
+    if (a[0] == 0xFE && (a[1] & 0xC0) == 0x80) return true;   // fe80::/10 link local.
+    if (a[0] == 0xFE && (a[1] & 0xC0) == 0xC0) return true;   // fec0::/10 old site local.
     return false;
   }
   // A single-label name ("router", "nas") is a local network name.

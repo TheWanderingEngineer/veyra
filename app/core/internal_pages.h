@@ -136,4 +136,24 @@ inline constexpr unsigned kTransitionClientRedirectFlag = 0x40000000;
 // no for link clicks, form posts, script/meta redirects and subframes.
 bool IsTrustedInternalNavigation(unsigned transition_type);
 
+// Feature events (FeatureHost::Broadcast) reach the sidebar and every internal
+// tab page that subscribed (events.subscribe). A tab page gets only the events
+// of the features it shows (2026-12-12 security audit S1: before, every page got
+// every event, e.g. the sync status with the recovery key of a running sign-up
+// went to the new tab, reader and workspace pages too):
+//  - kFull: the event with its data;
+//  - kSignal: the event name with empty data (the page only reloads through its
+//    own allowed commands, e.g. veyra://sync-internals on sync.changed);
+//  - kNone: not sent.
+// "settings.changed" (theme and appearance, THM-013) goes to every page.
+// veyra://settings is the privileged settings page and gets every event.
+// May an internal tab page open |url| (a resolved address) with tabs.new / nav.go? Not DevTools (its front end
+// has privileged bindings and would follow a ws= address from the URL), not the Vault file viewer, not the
+// sidebar, overlay-only or unknown veyra:// hosts (2026-12-12 security audit S4). Web addresses, file:, chrome:
+// and the known internal tab pages stay allowed (history and new tab entries).
+bool IsTabPageOpenableUrl(std::string_view url);
+
+enum class PageEventDelivery { kNone, kSignal, kFull };
+PageEventDelivery PageEventDeliveryFor(std::string_view page_host, std::string_view event);
+
 }  // namespace veyra

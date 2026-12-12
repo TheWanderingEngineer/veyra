@@ -197,3 +197,61 @@ TEST(InternalPages, WorkspaceHostsAndDocUrls) {
   EXPECT_FALSE(IsWorkspaceDocUrl("veyra://settings/?id=0123456789abcdef"));
   EXPECT_FALSE(IsWorkspaceDocUrl("https://kanban/?id=0123456789abcdef"));
 }
+
+// 2026-12-12 security audit S1: feature events reach only the pages that show that feature.
+TEST(InternalPages, PageEventsOnlyForTheirOwnFeatures) {
+  using D = PageEventDelivery;
+  // Appearance reaches every page; veyra://settings gets everything.
+  EXPECT_EQ(PageEventDeliveryFor("reader", "settings.changed"), D::kFull);
+  EXPECT_EQ(PageEventDeliveryFor("error", "settings.changed"), D::kFull);
+  EXPECT_EQ(PageEventDeliveryFor("settings", "sync.changed"), D::kFull);
+  EXPECT_EQ(PageEventDeliveryFor("settings", "agent.state"), D::kFull);
+  // The sync status (it can hold a recovery key during sign-up) never reaches other pages.
+  for (const char* host : {"newtab", "history", "bookmarks", "downloads", "reader", "vault", "kanban",
+                           "dashboard", "error", "profiles", "unknown", ""}) {
+    EXPECT_EQ(PageEventDeliveryFor(host, "sync.changed"), D::kNone) << host;
+    EXPECT_EQ(PageEventDeliveryFor(host, "agent.state"), D::kNone) << host;
+    EXPECT_EQ(PageEventDeliveryFor(host, "passwords.changed"), D::kNone) << host;
+    EXPECT_EQ(PageEventDeliveryFor(host, "shields.changed"), D::kNone) << host;
+  }
+  // sync-internals: only a signal to reload.
+  EXPECT_EQ(PageEventDeliveryFor("sync-internals", "sync.changed"), D::kSignal);
+  EXPECT_EQ(PageEventDeliveryFor("sync-internals", "sync.devicesChanged"), D::kSignal);
+  EXPECT_EQ(PageEventDeliveryFor("sync-internals", "history.changed"), D::kNone);
+  // What each page listens for (ui/src/pages/<host>/).
+  EXPECT_EQ(PageEventDeliveryFor("newtab", "newtab.changed"), D::kFull);
+  EXPECT_EQ(PageEventDeliveryFor("newtab", "newtab.live"), D::kFull);
+  EXPECT_EQ(PageEventDeliveryFor("newtab", "history.changed"), D::kFull);
+  EXPECT_EQ(PageEventDeliveryFor("newtab", "session.changed"), D::kFull);
+  EXPECT_EQ(PageEventDeliveryFor("history", "history.changed"), D::kFull);
+  EXPECT_EQ(PageEventDeliveryFor("history", "bookmarks.changed"), D::kNone);
+  EXPECT_EQ(PageEventDeliveryFor("bookmarks", "bookmarks.changed"), D::kFull);
+  EXPECT_EQ(PageEventDeliveryFor("downloads", "downloads.changed"), D::kFull);
+  EXPECT_EQ(PageEventDeliveryFor("profiles", "profiles.changed"), D::kFull);
+  EXPECT_EQ(PageEventDeliveryFor("vault", "vault.transfers"), D::kFull);
+  EXPECT_EQ(PageEventDeliveryFor("vault", "stash.changed"), D::kFull);
+  EXPECT_EQ(PageEventDeliveryFor("reader", "readinglist.prefs"), D::kFull);
+  EXPECT_EQ(PageEventDeliveryFor("reader", "history.changed"), D::kNone);
+  for (const char* host : {"kanban", "canvas", "mindmap", "dashboard", "pomodoro"}) {
+    EXPECT_EQ(PageEventDeliveryFor(host, "workspace.changed"), D::kFull) << host;
+    EXPECT_EQ(PageEventDeliveryFor(host, "workspace.alarm"), D::kFull) << host;
+    EXPECT_EQ(PageEventDeliveryFor(host, "history.changed"), D::kNone) << host;
+  }
+  // A prefix needs its dot: "historyX.y" is not a history event.
+  EXPECT_EQ(PageEventDeliveryFor("history", "historyX.changed"), D::kNone);
+  EXPECT_EQ(PageEventDeliveryFor("kanban", "workspaceX.changed"), D::kNone);
+}
+
+// 2026-12-12 security audit S4: what an internal tab page may open with tabs.new / nav.go.
+TEST(InternalPages, TabPagesOpenOnlyOrdinaryAddresses) {
+  for (const char* url : {"https://example.com/", "http://127.0.0.1:8080/", "file:///C:/x.pdf", "chrome://gpu/",
+                          "about:blank", "veyra://settings/", "veyra://history/", "veyra://kanban/?id=0123456789abcdef",
+                          "veyra://newtab/"}) {
+    EXPECT_TRUE(IsTabPageOpenableUrl(url)) << url;
+  }
+  for (const char* url : {"", "devtools://devtools/bundled/inspector.html?ws=evil.example/x",
+                          "DevTools://devtools/bundled/devtools_app.html", "veyra://ui/", "veyra://vault-file/abc",
+                          "veyra://palette/", "veyra://findbar/", "veyra://wheel/", "veyra://nope/"}) {
+    EXPECT_FALSE(IsTabPageOpenableUrl(url)) << url;
+  }
+}

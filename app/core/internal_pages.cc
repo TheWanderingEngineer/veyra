@@ -157,4 +157,51 @@ bool IsTrustedInternalNavigation(unsigned transition_type) {
   }
 }
 
+bool IsTabPageOpenableUrl(std::string_view url) {
+  if (url.empty()) return false;
+  std::string scheme;
+  const size_t colon = url.find(':');
+  if (colon != std::string_view::npos) {
+    for (char c : url.substr(0, colon)) scheme.push_back(c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c);
+  }
+  if (scheme == "devtools") return false;
+  if (IsVeyraUrl(url)) {
+    const std::string host = InternalPageHost(url);
+    return !host.empty() && !IsOverlayOnlyPage(host);
+  }
+  return true;
+}
+
+PageEventDelivery PageEventDeliveryFor(std::string_view page_host, std::string_view event) {
+  if (event == "settings.changed") return PageEventDelivery::kFull;
+  if (page_host == "settings") return PageEventDelivery::kFull;
+  struct Rule {
+    std::string_view host;
+    std::string_view prefix;  // Event name prefix, with its dot.
+    PageEventDelivery delivery;
+  };
+  // What each page's code listens for (ui/src/pages/<host>/): keep in step with it.
+  static constexpr Rule kRules[] = {
+      {"newtab", "newtab.", PageEventDelivery::kFull},
+      {"newtab", "history.", PageEventDelivery::kFull},
+      {"newtab", "session.", PageEventDelivery::kFull},
+      {"history", "history.", PageEventDelivery::kFull},
+      {"bookmarks", "bookmarks.", PageEventDelivery::kFull},
+      {"downloads", "downloads.", PageEventDelivery::kFull},
+      {"profiles", "profiles.", PageEventDelivery::kFull},
+      {"vault", "vault.", PageEventDelivery::kFull},
+      {"vault", "stash.", PageEventDelivery::kFull},
+      {"reader", "readinglist.", PageEventDelivery::kFull},
+      // Diagnostics: it reloads with sync.status / sync.devices, which hold no secrets for it.
+      {"sync-internals", "sync.", PageEventDelivery::kSignal},
+  };
+  if (IsWorkspaceHost(page_host)) {
+    return event.substr(0, 10) == "workspace." ? PageEventDelivery::kFull : PageEventDelivery::kNone;
+  }
+  for (const Rule& r : kRules) {
+    if (r.host == page_host && event.substr(0, r.prefix.size()) == r.prefix) return r.delivery;
+  }
+  return PageEventDelivery::kNone;
+}
+
 }  // namespace veyra

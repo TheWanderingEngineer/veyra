@@ -2433,7 +2433,7 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
       return true;
     }
     if (calling_tab) {
-      page_subscriptions_[calling_tab->id] = {callback, query_id};
+      page_subscriptions_[calling_tab->id] = {callback, query_id, page_host};
       return true;  // Kept open; feature events only.
     }
     events_callback_ = callback;
@@ -2452,7 +2452,8 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
       const std::string text = string_arg("text");
       const std::string url = text.size() <= 8192 ? Resolve(text) : std::string();
       // A workspace document (WRK-001) is the one internal page a page may open here (history entries).
-      if (url.empty() || (IsVeyraUrl(url) && !IsWorkspaceDocUrl(url)) || !calling_tab->browser) {
+      if (url.empty() || !IsTabPageOpenableUrl(url) || (IsVeyraUrl(url) && !IsWorkspaceDocUrl(url)) ||
+          !calling_tab->browser) {
         callback->Failure(400, "invalid url");
         return true;
       }
@@ -2461,7 +2462,7 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
       PushState();
     } else if (cmd == "tabs.new") {
       const std::string url = Resolve(string_arg("url"));
-      if (url.empty() || IsUiUrl(url)) {
+      if (url.empty() || IsUiUrl(url) || !IsTabPageOpenableUrl(url)) {
         callback->Failure(400, "invalid url");
         return true;
       }
@@ -2664,8 +2665,28 @@ void VeyraWindow::BroadcastEvent(const std::string& name,
   value->SetDictionary(event);
   const std::string json = CefWriteJSON(value, JSON_WRITER_DEFAULT);
   if (events_callback_) events_callback_->Success(json);
+  // Tab pages get only their own features' events (internal_pages.h, PageEventDeliveryFor).
+  std::string signal_json;
   for (const auto& [tab_id, sub] : page_subscriptions_) {
-    if (sub.callback) sub.callback->Success(json);
+    if (!sub.callback) continue;
+    switch (PageEventDeliveryFor(sub.page_host, name)) {
+      case PageEventDelivery::kFull:
+        sub.callback->Success(json);
+        break;
+      case PageEventDelivery::kSignal:
+        if (signal_json.empty()) {
+          CefRefPtr<CefDictionaryValue> signal = CefDictionaryValue::Create();
+          signal->SetString("event", name);
+          signal->SetDictionary("data", CefDictionaryValue::Create());
+          CefRefPtr<CefValue> signal_value = CefValue::Create();
+          signal_value->SetDictionary(signal);
+          signal_json = CefWriteJSON(signal_value, JSON_WRITER_DEFAULT);
+        }
+        sub.callback->Success(signal_json);
+        break;
+      case PageEventDelivery::kNone:
+        break;
+    }
   }
 }
 
