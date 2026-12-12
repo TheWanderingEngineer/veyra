@@ -2,7 +2,7 @@
 // new tab page calls. Loaded lazily and only when window.cefQuery is missing, so it never ships in the page
 // budget. Query switches: ?mock=crashed (crash restore card), ?mock=fail (history/session commands answer
 // 404, as before those features exist), ?mock=empty (no shortcuts, no history, no session). Live backgrounds: a
-// two-clip catalog without files (no posters, nothing plays); a download runs a fake progress (newtab.live events,
+// small catalog without files (no posters, nothing plays); a download runs a fake progress (newtab.live events,
 // sent the way NewTab.svelte relays them), and ?mock=live-fail makes it fail.
 import { PageBridgeError } from '../../lib/page-bridge';
 
@@ -108,10 +108,26 @@ function normalize(cmd: string, raw: unknown): string {
 
 const list = () => ({ items: shortcuts.map((s, position) => ({ ...s, position })), max: 24 });
 
+const liveCollections = [
+  ['cozy-rooms', 'Cozy rooms', 'Bedrooms, living rooms, cafes and fireplaces'],
+  ['rainy-days', 'Rainy days', 'Rain on windows, streets and roofs'],
+  ['snow-winter', 'Snow and winter', 'Snowfall, cabins and frosty nights'],
+  ['night-lights', 'Night and city lights', 'Streets, trains, neon and night skies over towns'],
+  ['pixel-art', 'Pixel art', 'Pixel scenes'],
+].map(([id, name, description]) => ({ id, name, description }));
 const liveItems: Args[] = [
-  { id: 'rainy-window', name: 'Rainy window', category: 'rain', bytes: 18_400_000, width: 2560, height: 1440, tone: 'dark' },
-  { id: 'night-city', name: 'Night city', category: 'city', bytes: 12_100_000, width: 1920, height: 1080, tone: 'dark' },
-].map((x) => ({ ...x, poster: null, posterState: 'none', video: null, state: 'none', received: 0, error: '' }));
+  ['rainy-window', 'Cat at a rainy window', 'rainy-days', 'cat rain window night anime'],
+  ['rain-on-glass', 'Rain on glass', 'rainy-days', 'rain glass blue'],
+  ['fireplace', 'Fireplace', 'cozy-rooms', 'fireplace fire warm night'],
+  ['morning-book', 'Book by the morning window', 'cozy-rooms', 'book coffee morning window'],
+  ['snowy-coffee-shop', 'Snowy coffee shop', 'snow-winter', 'snow coffee shop night'],
+  ['night-city', 'Night city', 'night-lights', 'city neon night street'],
+  ['pixel-town', 'Pixel sunny town', 'pixel-art', 'pixel town sun day'],
+].map(([id, name, collection, tags], i) => ({
+  id, name, collection, tags, bytes: 6_000_000 + i * 2_300_000, posterBytes: 90_000, previewBytes: 240_000, seconds: 12 + i * 3,
+  width: 2560, height: 1440, tone: 'dark', poster: null, posterState: 'none', preview: null, previewState: 'none',
+  video: null, state: 'none', received: 0, error: '',
+}));
 
 function liveDownload(cmd: string, id: unknown) {
   const item = liveItems.find((x) => x.id === id) ?? fail(cmd, 404, 'unknown background');
@@ -165,7 +181,11 @@ export async function devMock(cmd: string, args: Args): Promise<unknown> {
     case 'newtab.listShortcuts':
       return list();
     case 'newtab.liveList':
-      return { available: true, items: structuredClone(liveItems) };
+      return { available: true, collections: liveCollections, items: structuredClone(liveItems) };
+    case 'newtab.livePosters':
+      return { queued: 0 };
+    case 'newtab.livePreview':
+      return structuredClone(liveItems.find((x) => x.id === args.id) ?? fail(cmd, 404, 'unknown background'));
     case 'newtab.liveDownload':
       return structuredClone(liveDownload(cmd, args.id));
     case 'newtab.liveRemove': {

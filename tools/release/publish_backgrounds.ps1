@@ -1,13 +1,14 @@
 <#
 .SYNOPSIS
-  Copies live background files (NTP-003) to the update feed host, where browsers download them from
+  Copies live background files (NTP-003, NTP-006) to the update feed host, where browsers download them from
   <feed>/backgrounds/<file>. The owner runs this; it changes nothing until -Yes is given.
 
 .DESCRIPTION
-  For every clip id given: <id>-v*.webm and its .webp poster from -Dir (the output of
-  tools/design/encode_background.ps1), checked against the compiled-in catalog
-  (app/features/newtab/core/live_catalog_entries.inc): only files the catalog names, with its exact size and
-  SHA-256, are copied. Browsers refuse anything else anyway; this catches a wrong file before it is published.
+  For every clip id given (or -All): its video (.webm), its poster (.webp) and its library hover preview (.webm,
+  when the clip has one) from -Dir (the output of tools/design/encode_background.ps1), checked against the
+  compiled-in catalog (app/features/newtab/core/live_catalog_entries.inc): only files the catalog names, with its
+  exact size and SHA-256, are copied. Browsers refuse anything else anyway; this catches a wrong file before it is
+  published. A catalog line this script does not understand stops it (a changed line format must be taught here).
 
   Each file goes to a temporary name first and is renamed on the host once complete, so a client never downloads
   half a file. A file already on the host with the same SHA-256 is skipped; one with different bytes is never
@@ -22,11 +23,16 @@
 .EXAMPLE
   ./tools/release/publish_backgrounds.ps1 -Id rainy-window,night-city
   ./tools/release/publish_backgrounds.ps1 -Id rainy-window,night-city -Yes
+  ./tools/release/publish_backgrounds.ps1 -All -Yes
 #>
 param(
-  [Parameter(Mandatory = $true)] [string[]] $Id,
+  [string[]] $Id = @(),
+  # Every clip of the catalog (what is already on the host with the same SHA-256 is skipped).
+  [switch] $All,
   [string] $Dir = 'E:\veyra_wt\backgrounds',
   [string] $Target = 'root@192.168.100.98:/mnt/data/veyra-feed/backgrounds',   # user@host:/path
+  # Another catalog file (tests).
+  [string] $CatalogFile = '',
   [switch] $Yes
 )
 
@@ -36,22 +42,35 @@ if ($Target -notmatch '^([^:]+):(/.+)$') { throw 'Target must look like user@hos
 $sshHost = $Matches[1]
 $remote = $Matches[2].TrimEnd('/')
 
-# The compiled-in catalog: {"id", "name", "category", "file", bytes, "sha", "poster", bytes, "sha", w, h, "tone"},
-$inc = Get-Content -Raw (Join-Path $root 'app/features/newtab/core/live_catalog_entries.inc')
-$entry = '^\s*\{\s*"([a-z0-9-]+)",\s*"[^"]*",\s*"[a-z]+",\s*"([a-z0-9-]+\.webm)",\s*(\d+),\s*"([0-9a-f]{64})",\s*"([a-z0-9-]+\.webp)",\s*(\d+),\s*"([0-9a-f]{64})"'
-$catalog = @{}
+# The compiled-in catalog, one clip per line:
+#   {"id", "Name", "collection", "tags", "file.webm", bytes, "sha", "poster.webp", bytes, "sha",
+#    "preview.webm", bytes, "sha", width, height, "tone", seconds},          (no preview: "", 0, "")
+if (-not $CatalogFile) { $CatalogFile = Join-Path $root 'app/features/newtab/core/live_catalog_entries.inc' }
+$inc = Get-Content -Raw $CatalogFile
+$entry = '^\s*\{\s*"([a-z0-9-]+)",\s*"[^"]*",\s*"[a-z0-9-]+",\s*"[a-z0-9 -]*",' +
+  '\s*"([a-z0-9-]+\.webm)",\s*(\d+),\s*"([0-9a-f]{64})",' +
+  '\s*"([a-z0-9-]+\.webp)",\s*(\d+),\s*"([0-9a-f]{64})",' +
+  '\s*"((?:[a-z0-9-]+\.webm)?)",\s*(\d+),\s*"((?:[0-9a-f]{64})?)",' +
+  '\s*\d+,\s*\d+,\s*"(?:dark|light)",\s*\d+\s*\},\s*$'
+$catalog = [ordered]@{}
 foreach ($line in $inc -split "`n") {
-  if ($line -match $entry) {
-    $catalog[$Matches[1]] = @(
-      @{ Name = $Matches[2]; Bytes = [long]$Matches[3]; Sha = $Matches[4] },
-      @{ Name = $Matches[5]; Bytes = [long]$Matches[6]; Sha = $Matches[7] }
-    )
-  }
+  if ($line -notmatch '^\s*\{"') { continue }
+  if ($line -notmatch $entry) { throw "Catalog line not understood (a new format?):`n$line" }
+  $clip = @(
+    @{ Name = $Matches[2]; Bytes = [long]$Matches[3]; Sha = $Matches[4] },
+    @{ Name = $Matches[5]; Bytes = [long]$Matches[6]; Sha = $Matches[7] }
+  )
+  if ($Matches[8]) { $clip += @{ Name = $Matches[8]; Bytes = [long]$Matches[9]; Sha = $Matches[10] } }
+  $catalog[$Matches[1]] = $clip
 }
+if (-not $catalog.Count) { throw "No catalog lines in $CatalogFile" }
+if ($All) { $Id = @($catalog.Keys) }
+if (-not $Id.Count) { throw 'Give -Id <clip ids> or -All' }
+Write-Host ("Catalog: {0} clips, {1} with a preview" -f $catalog.Count, @($catalog.Values | Where-Object { $_.Count -eq 3 }).Count)
 
 $files = @()
 foreach ($i in $Id) {
-  if (-not $catalog.ContainsKey($i)) { throw "'$i' is not in live_catalog_entries.inc (paste its catalog line first)" }
+  if (-not $catalog.Contains($i)) { throw "'$i' is not in live_catalog_entries.inc (paste its catalog line first)" }
   foreach ($f in $catalog[$i]) {
     $path = Join-Path $Dir $f.Name
     if (-not (Test-Path -LiteralPath $path)) { throw "Missing $path" }

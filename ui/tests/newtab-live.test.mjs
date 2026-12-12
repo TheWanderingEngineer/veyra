@@ -1,4 +1,4 @@
-// Covers: NTP-003 (live backgrounds): the page's checks of the browser's catalog and download states
+// Covers: NTP-003 (live backgrounds), NTP-006 (library fields: collection, tags, preview, seconds): the page's checks of the browser's catalog and download states
 // (newtab.liveList replies and newtab.live events) in src/pages/newtab/live/parse.ts: only veyra://livebg/ file URLs
 // of the right kind reach the DOM, malformed items are dropped, sizes and progress stay in range.
 //
@@ -16,20 +16,26 @@ const load = async (path) => {
   return import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
 };
 
-const { formatBytes, isBusy, liveUrl, parseLiveItem, parseLiveList, progressOf } = await load(
+const { bytesOnDevice, formatBytes, formatSeconds, isBusy, liveUrl, parseLiveItem, parseLiveList, progressOf } = await load(
   '../src/pages/newtab/live/parse.ts',
 );
 
 const item = (over = {}) => ({
   id: 'rainy-window',
   name: 'Rainy window',
-  category: 'rain',
+  collection: 'rainy-days',
+  tags: 'rain window night',
   bytes: 1000,
+  posterBytes: 100,
+  previewBytes: 50,
+  seconds: 24,
   width: 2560,
   height: 1440,
   tone: 'dark',
   poster: 'veyra://livebg/rainy-window-v1.webp',
   posterState: 'ready',
+  preview: 'veyra://livebg/rainy-window-p1.webm',
+  previewState: 'ready',
   video: 'veyra://livebg/rainy-window-v1.webm',
   state: 'ready',
   received: 1000,
@@ -85,7 +91,7 @@ test('states, numbers and texts are kept in range', () => {
   assert.equal(parseLiveItem(item({ tone: 'light' })).tone, 'light');
 });
 
-test('lists: malformed and repeated items dropped, at most 64', () => {
+test('lists: malformed and repeated items dropped, at most 256', () => {
   assert.equal(parseLiveList(null), null);
   assert.equal(parseLiveList({ items: 'x' }), null);
   const list = parseLiveList({ available: true, items: [item(), item(), { id: 'Bad' }, item({ id: 'snow' })] });
@@ -95,8 +101,35 @@ test('lists: malformed and repeated items dropped, at most 64', () => {
     ['rainy-window', 'snow'],
   );
   assert.equal(parseLiveList({ items: [] }).available, false, 'available only when the browser says so');
-  const many = Array.from({ length: 80 }, (_, i) => item({ id: `clip-${i}` }));
-  assert.equal(parseLiveList({ available: true, items: many }).items.length, 64);
+  const many = Array.from({ length: 300 }, (_, i) => item({ id: `clip-${i}` }));
+  assert.equal(parseLiveList({ available: true, items: many }).items.length, 256);
+});
+
+test('collections and library fields are checked', () => {
+  const list = parseLiveList({
+    available: true,
+    collections: [
+      { id: 'cozy-rooms', name: 'Cozy rooms', description: 'Bedrooms' },
+      { id: 'cozy-rooms', name: 'Again' },
+      { id: 'Bad id', name: 'x' },
+      { id: 'pixel-art', name: '', description: 3 },
+      'x',
+    ],
+    items: [item()],
+  });
+  assert.deepEqual(list.collections, [
+    { id: 'cozy-rooms', name: 'Cozy rooms', description: 'Bedrooms' },
+    { id: 'pixel-art', name: 'pixel-art', description: '' },
+  ]);
+  assert.deepEqual(parseLiveList({ items: [] }).collections, [], 'no collections: an empty list');
+  const c = parseLiveItem(item({ collection: '../x', tags: '<b>rain</b>', seconds: 99999, previewBytes: -4, preview: 'veyra://livebg/a.webp' }));
+  assert.equal(c.collection, '');
+  assert.equal(c.tags, '', 'tags with markup are dropped');
+  assert.equal(c.seconds, 0);
+  assert.equal(c.previewBytes, 0);
+  assert.equal(c.preview, null, 'a preview must be a .webm from veyra://livebg/');
+  assert.equal(parseLiveItem(item({ tags: 'Rain Window' })).tags, 'rain window');
+  assert.equal(parseLiveItem(item({ previewState: '??' })).previewState, 'none');
 });
 
 test('progress, busy states and sizes', () => {
@@ -108,4 +141,11 @@ test('progress, busy states and sizes', () => {
   assert.equal(formatBytes(1.5 * 1024 * 1024), '1.5 MB');
   assert.equal(formatBytes(940 * 1024), '940 KB');
   assert.equal(formatBytes(10), '1 KB');
+  assert.equal(formatSeconds(24), '24 s');
+  assert.equal(formatSeconds(0), '1 s');
+  assert.equal(formatSeconds(77), '1 min 17 s');
+  assert.equal(formatSeconds(120), '2 min');
+  assert.equal(bytesOnDevice(parseLiveItem(item())), 1150);
+  assert.equal(bytesOnDevice(parseLiveItem(item({ video: null, preview: null }))), 100);
+  assert.equal(bytesOnDevice(parseLiveItem(item({ video: null, preview: null, poster: null }))), 0);
 });

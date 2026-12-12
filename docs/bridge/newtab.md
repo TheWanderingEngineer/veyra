@@ -16,8 +16,10 @@ NTP-001, NTP-003, NTP-004.
 | `newtab.getWallpaper` | `{}` | `{image: string \| null, bytes: integer}` (`image` is `data:image/<jpeg\|png\|webp>;base64,...`) | `veyra://newtab` |
 | `newtab.setWallpaper` | `{token: string, part: integer, parts: integer, data: string}` (one base64 chunk, see below) | `{ok: true, complete: boolean, bytes?: integer}` | `veyra://newtab` (403 from private windows) |
 | `newtab.clearWallpaper` | `{}` | `{ok: true}` | `veyra://newtab` (403 from private windows) |
-| `newtab.liveList` | `{posters?: boolean}` | `{available: boolean, items: LiveItem[]}` (with `posters`: missing posters are fetched) | `veyra://newtab` |
-| `newtab.liveDownload` | `{id: string}` | `LiveItem` (poster and video queued) | `veyra://newtab` (403 from private windows) |
+| `newtab.liveList` | `{}` | `{available: boolean, collections: LiveCollection[], items: LiveItem[]}` (fetches nothing) | `veyra://newtab` |
+| `newtab.livePosters` | `{ids: string[]}` (at most 256; unknown ids skipped) | `{queued: integer}` (posters not on this device yet, queued) | `veyra://newtab` (`{queued: 0}` in private windows) |
+| `newtab.livePreview` | `{id: string}` | `LiveItem` (its hover preview queued ahead of posters) | `veyra://newtab` (403 from private windows; 404 unknown id; 409 no preview or no update server) |
+| `newtab.liveDownload` | `{id: string}` | `LiveItem` (poster and video queued; the page applies the clip once it is ready) | `veyra://newtab` (403 from private windows) |
 | `newtab.liveRemove` | `{id: string}` | `LiveItem` (the video deleted from this device) | `veyra://newtab` (403 from private windows) |
 
 | Event | Data | When |
@@ -71,11 +73,19 @@ interface Shortcut {
   position: number;  // 0-based, contiguous
 }
 
+interface LiveCollection { id: string; name: string; description: string }   // in display order
 interface LiveItem {
-  id: string; name: string; category: string; bytes: number; width: number; height: number;
+  id: string; name: string;
+  collection: string;                 // a LiveCollection id
+  tags: string;                       // lowercase words, space separated (search)
+  bytes: number; posterBytes: number; previewBytes: number;   // previewBytes 0: no preview
+  width: number; height: number;
+  seconds: number;                    // loop length
   tone: 'dark' | 'light';             // for the text color in "auto" mode
   poster: string | null;              // veyra://livebg/<poster>.webp once on this device and verified
   posterState: LiveState;
+  preview: string | null;             // veyra://livebg/<preview>.webm (library hover loop) once on this device
+  previewState: LiveState;
   video: string | null;               // veyra://livebg/<file>.webm once on this device and verified
   state: LiveState;                   // of the video
   received: number;                   // bytes of the video so far
@@ -122,33 +132,61 @@ from this device's image), `style` and everything else, and the image itself.
 
 ## Live backgrounds
 
-Downloadable video loops (NTP-003). The catalog is compiled into the browser
-(`app/features/newtab/core/live_catalog_entries.inc`): id, name, category (`anime`, `cozy`, `rain`, `nature`,
-`pixel`, `city`, `space`), video file (WebM, VP9 or AV1, no audio, at most 64 MiB, at most 3840x2160; made at most
-2560x1440), poster (WebP, at most 1 MiB), the exact size and SHA-256 of both, width, height and tone. The Customize
-panel lists the catalog once it has entries.
+Downloadable video loops (NTP-003) in a library (NTP-006); only the clips in use stay on the device (NTP-007). The
+catalog is compiled into the browser: `app/features/newtab/core/live_catalog_entries.inc`, one line per clip:
 
+```
+{"<id>", "<Name>", "<collection>", "<tags>", "<file>.webm", <bytes>, "<sha256>", "<poster>.webp", <poster bytes>,
+ "<poster sha256>", "<preview>.webm", <preview bytes>, "<preview sha256>", <width>, <height>, "<dark|light>", <seconds>},
+```
+
+(on one line; no preview: `"", 0, ""`). Collections (moods) are `live_collections.inc`: `cozy-rooms`,
+`rainy-days`, `snow-winter`, `night-lights`, `nature-water`, `sky-stars`, `characters`, `pixel-art`, with a
+name and a one-line description each. Limits: video WebM (VP9 or AV1, no audio) at most 64 MiB and 3840x2160;
+poster WebP at most 1 MiB; preview WebM at most 1 MiB; tags at most 160 characters of `a-z 0-9 -` and spaces;
+seconds 1..3600; ids, files unique; at most 256 clips.
+
+- **Library.** Customize shows the current clip (poster, name, state) and "Open library". The library is its own
+  lazily loaded chunk: a large sheet with a search (name, tags and collection; every word must match, typo-tolerant
+  from 4 letters, prefix matches), filter chips (All, Downloaded, the collections, with counts that follow the
+  search), a grid of 16:9 poster cards (sections per collection when nothing is filtered) and a footer "On this
+  device: N clips, X MB". Hover or focus on a card for 220 ms plays its muted preview (none with reduced motion).
+  Click or Enter chooses the clip: on the device, it applies at once; otherwise it downloads with a progress ring
+  on the card and applies when ready (choosing another meanwhile cancels that download unless another style shows
+  it). Keys: arrows move between cards (mirrored right to left), Enter chooses, `/` goes to the search, Escape clears
+  the search, then closes.
+- **What is fetched.** Nothing until a page asks: `livePosters` for library cards as they come near the view
+  (batched), `livePreview` on hover or focus, `liveDownload` for a chosen or synced clip. Two transfers at most:
+  one for videos, one for posters and previews (newest request first, so the posters in view come before ones
+  scrolled past).
+- **What stays.** Once a clip is applied (a profile's config shows it and its video is on this device) every
+  other downloaded video that no profile on this device shows is deleted (3 s later; the cleanup reads every
+  profile's `newtab.db` read-only and does nothing if any cannot be read; videos verified in the last 10 s and
+  transfers in flight are kept). The same runs once shortly after start. Posters stay (small). Previews are a
+  cache of at most 32 MB, least recently used deleted first. `liveRemove` still deletes one clip's video.
 - Files come from the update server: `<feed>/backgrounds/<file>` (Settings > Updates > Update server; no server, no
-  downloads: `available` is false and `liveDownload` fails with 409). Fetched by the browser process without
-  cookies or credentials, no redirects, one at a time, posters first. A cut transfer resumes with a Range request;
+  downloads: `available` is false and `liveDownload`/`livePreview` fail with 409). Fetched by the browser process
+  without cookies or credentials, no redirects, no HTTP cache. A cut transfer resumes with a Range request;
   network and 5xx errors are retried twice (after 2 s and 8 s). A file is kept only when its size and SHA-256
   match the catalog (otherwise `failed`, "the download did not match the expected file", and deleted).
 - Stored once per browser (shared by all profiles) in `<user data>/Veyra/backgrounds/`. Files no longer in the
-  catalog (and partial downloads of them) are deleted at start. `liveRemove` deletes a clip's video (Customize:
-  "Remove unused downloads"; the poster stays, it is small).
+  catalog (and partial downloads of them) are deleted at start.
 - Served to new tab pages only at `veyra://livebg/<file>`: verified files only, byte ranges (206/416), `nosniff`,
   `no-store`, a sandboxing CSP; any other page or a top-level load gets 404. The new tab page's CSP adds
   `media-src veyra://livebg` and `img-src veyra://livebg` and nothing else.
 - The page shows the poster at once and fades the muted loop in when it plays; it plays only while the page is
   visible, at half speed with motion "slow", and not at all (poster only) with "off" or the system's reduced-motion
-  setting. Dim, blur and brightness apply to it as to scenes.
-- Adding a clip: `tools/design/encode_background.ps1` (makes the loop, the poster and prints the catalog line),
-  paste the line into `live_catalog_entries.inc`, commit, `tools/release/publish_backgrounds.ps1 -Id <id> -Yes`
-  (the owner; copies the files to the feed host), ship a release. A changed clip gets a new version (a new file
-  name); clients clean up the old file themselves.
+  setting. Dim, blur and brightness apply to it as to scenes. Sync carries only the choice (`live:<id>`); a device
+  that does not have the clip downloads it.
+- Adding a clip: `tools/design/encode_background.ps1` (makes the loop, the poster and the preview and prints the
+  catalog line), paste the line into `live_catalog_entries.inc`, commit, `tools/release/publish_backgrounds.ps1 -Id
+  <id> -Yes` (the owner; copies the video, poster and preview to the feed host; `-All` for the whole catalog), ship
+  a release. A changed clip gets a new version (a new file name); clients clean up the old file themselves.
 - Test builds only: `--veyra-livebg-catalog-test=<catalog.json>` (`{"items": [...]}` with the keys `id`, `name`,
-  `category`, `file`, `bytes`, `sha256`, `poster`, `posterBytes`, `posterSha256`, `width`, `height`, `tone`)
-  and `--veyra-livebg-base-test=<http://127.0.0.1:port/>` (`tests/newtab/livebg_e2e.ps1`).
+  `collection`, `tags`, `file`, `bytes`, `sha256`, `poster`, `posterBytes`, `posterSha256`, `preview`,
+  `previewBytes`, `previewSha256`, `width`, `height`, `tone`, `seconds`; `tags` and the preview keys may be left
+  out) and `--veyra-livebg-base-test=<http://127.0.0.1:port/>` (`tests/newtab/livebg_e2e.ps1`, fixture
+  `tests/newtab/livebg_fixture.mjs`, 70 clips). `liveList {posters: true}` fetches every missing poster (tests).
 
 ## Validation
 
