@@ -110,7 +110,8 @@
   let hoverTimer = 0;
   function rest(id: string) {
     clearTimeout(hoverTimer);
-    if (reduced) return;
+    // The query itself: its change event comes only with the next frame.
+    if (reducedQuery.matches) return;
     hoverTimer = window.setTimeout(() => {
       hoverId = id;
       requestPreview(id);

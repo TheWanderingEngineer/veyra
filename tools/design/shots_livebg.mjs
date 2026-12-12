@@ -289,6 +289,9 @@ await shot('customize-row', panelBox);
 
 const lib = (expr) => ntp.js(`(() => { const d = document.querySelector('dialog.library[open]'); if (!d) return null; return ${expr}; })()`);
 const cardIds = () => lib(`[...d.querySelectorAll('button.tile')].map((b) => b.dataset.id)`);
+// The machine's real pointer may rest over the test window: its hovers would fetch previews of their own. The page
+// ignores real input until the keyboard checks (the hovers below are dispatched to the cards directly).
+await ntp.send('Input.setIgnoreInputEvents', { ignore: true });
 const webpBefore = requested(/\.webp$/).length;
 await ntp.js(`document.querySelector('dialog.panel .live button.open').click()`);
 const opened = await until(async () => (await cardIds())?.length === catalog.length, 8000);
@@ -365,11 +368,15 @@ await shot('library-preview', cardBox);
 await hover(target, false);
 check(!!(await until(() => lib(`!d.querySelector('button.tile[data-id="${target}"] video')`), 3000)), 'leaving the card stops the preview (no video element)');
 await ntp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
-const other = 'rain-on-glass';
+// Only requests made from now on count.
+const other = 'pixel-night-city';
+const rmBefore = requested(/pixel-night-city-p1\.webm$/).length;
 await hover(other);
 await sleep(1200);
-check(!(await lib(`!!d.querySelector('button.tile[data-id="${other}"] video')`)) && requested(/rain-on-glass-p1\.webm$/).length === 0,
-  'reduced motion: no preview (poster only, nothing fetched)');
+const rmVideo = await lib(`!!d.querySelector('button.tile[data-id="${other}"] video')`);
+const rmFetched = requested(/pixel-night-city-p1\.webm$/).length - rmBefore;
+const rmMedia = await ntp.js(`matchMedia('(prefers-reduced-motion: reduce)').matches`);
+check(!rmVideo && rmFetched === 0, `reduced motion: no preview (video element ${rmVideo}, preview requests ${rmFetched}, media query ${rmMedia})`);
 await hover(other, false);
 await ntp.send('Emulation.setEmulatedMedia', { features: [] });
 
@@ -408,6 +415,7 @@ const kept = (await item('koi-pond'))?.state === 'ready';
 check(!!neonGone && kept, `another style's clip is kept (koi-pond ${kept ? 'kept' : 'deleted'}), the replaced one deleted (${pick} ${neonGone ? 'deleted' : 'kept'})`);
 await ntp.bridge('newtab.setConfig', { clock: { background: 'none' } });
 
+await ntp.send('Input.setIgnoreInputEvents', { ignore: false });
 // Keyboard: arrows move between cards, "/" goes to the search, Escape closes.
 const key = async (k, code = k, text = '') => {
   for (const type of ['keyDown', 'keyUp']) {
