@@ -106,6 +106,11 @@ void SetSendTimeout(Socket s, int ms) {
 // How long a connection may idle between requests, and how long a request may take to arrive.
 constexpr int kIdleMs = 30000;
 constexpr int kRequestMs = 10000;
+// How long the accept loop sleeps between looks at its stop flag while nobody connects. PERF-014 (at most one
+// wakeup per second from Veyra code at idle): the loop ran every 500 ms (2 wakeups/s for as long as the connector is
+// on, i.e. all day). A new connection still wakes it at once; turning the connector off closes the socket right away
+// (the port is free at once), so this only bounds how long the idle thread lingers before it ends.
+constexpr int kAcceptWaitMs = 10000;
 
 }  // namespace
 
@@ -186,7 +191,7 @@ struct AgentServer::Impl {
 
   void AcceptLoop(Socket listen_socket, int port, std::shared_ptr<std::atomic<bool>> stop) {
     while (!stop->load()) {
-      if (!WaitReadable(listen_socket, 500)) continue;
+      if (!WaitReadable(listen_socket, kAcceptWaitMs)) continue;
       if (stop->load()) break;
       sockaddr_in peer = {};
 #if defined(_WIN32)
