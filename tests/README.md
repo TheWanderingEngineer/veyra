@@ -4,7 +4,7 @@
 |---|---|---|
 | `unit/` | GoogleTest unit tests (CMake target, run by `ctest`) | `tools/build.ps1`, CI |
 | `security/` | Sandbox / dangerous-switch checks (SEC-001..003), remote-debugging rules (SEC-003, TST-003), no test code in release builds (`check_test_code.ps1`, R16), release hardening flags (BLD-007) | static scan + hardening + test-code check: CI; runtime checks: CI + local |
-| `privacy/` | Offline self-tests with NetLog check `selftest_offline.ps1` (TST-004); idle outbound traffic via NetLog (PRIV-003, partial); private-window disk diff `private_disk_diff.ps1` (INC-001/002, drives `--veyra-private-test`); privacy and security defaults `privacy_e2e.ps1` (PRIV-010/014/015, SEC-021..025, PERM-003/006/007; drives `--veyra-privacy-test`, local node fixture); autoplay policy `autoplay_e2e.ps1` (MED-005; drives `--veyra-autoplay-test`, same fixture) | local / self-hosted runner |
+| `privacy/` | Offline self-tests with NetLog check `selftest_offline.ps1` (TST-004); idle outbound traffic via NetLog (PRIV-003, partial); private-window disk diff `private_disk_diff.ps1` (INC-001/002, drives `--veyra-private-test`); what a page can learn or make Veyra send `fingerprint_e2e.ps1` / `fingerprint_e2e_mac.sh` (PRIV-010/013/018/021/023, CDP test port); privacy and security defaults `privacy_e2e.ps1` (PRIV-010/014/015, SEC-021..025, PERM-003/006/007; drives `--veyra-privacy-test`, local node fixture); autoplay policy `autoplay_e2e.ps1` (MED-005; drives `--veyra-autoplay-test`, same fixture) | local / self-hosted runner |
 | `perf/` | Startup milestones (PERF-001/002/003), new tab / tab switch latency (PERF-004/005), memory and CPU vs Chrome and cefsimple incl. the local 20-tab corpus (PERF-010..014), video smoothness (`measure_video.ps1`) | local / self-hosted runner |
 | `shields/` | Shields end-to-end check in a real tab, offline (SHLD-001/004/005/011, PRIV-012/013) | local |
 | `extensions/` | Extension action popups with an unpacked MV3 fixture extension (`fixtures/extensions/popup_size`, loaded with `--load-extension`): size follows the page, placement next to the sidebar button, frame, dismissal, light and dark screenshots (EXT-001/003/009); drives `--veyra-extpopup-test` | local (shows popup windows) |
@@ -465,6 +465,23 @@ Chromium's "Open <app>?" dialog and Veyra's mailto confirmation (test mode never
 
 ```powershell
 ./tests/privacy/privacy_e2e.ps1 -ExePath out\win-x64-dev\app\Release\veyra.exe -WorkDir D:\VeyraCache\t [-Private]
+```
+
+### `privacy/fingerprint_e2e.ps1` / `fingerprint_e2e_mac.sh` (PRIV-010, PRIV-013, PRIV-018 survey, PRIV-021, PRIV-023)
+
+What a web page can learn about Veyra, or make it send. Starts Veyra on a fresh profile with the test-only CDP port
+and `--veyra-start-url=about:blank`; `privacy/fingerprint_cdp.mjs` serves its own pages on `127.0.0.1` (the site) and
+`localhost` (a second site) and drives the tab with `Page.navigate`/`Runtime.evaluate` (no desktop input, no outside
+host). PASS/FAIL: `Sec-GPC` and `navigator.globalPrivacyControl`; no `X-Client-Data`; UA and client hints name no
+Veyra/CEF; `navigator.webdriver` false; no page-visible global, DOM marker or custom element of Veyra; common
+built-ins native; media devices without permission carry no names/ids (one per kind); an `<a ping>` click sends no
+ping; a third-party frame's localStorage is partitioned. INFO lines: headers, navigator, high-entropy hints, screen,
+time zone, canvas/audio stability, WebGL renderer, detectable fonts, battery, voices, Privacy Sandbox APIs, adopted
+style sheets, permission states. Optional JSON report.
+
+```powershell
+./tests/privacy/fingerprint_e2e.ps1 -ExePath E:\veyra_wt\<name>\app\Release\veyra.exe [-ReportJson out.json]
+# macOS: sh tests/privacy/fingerprint_e2e_mac.sh [path/to/Veyra.app] [report.json]
 ```
 
 ### `privacy/autoplay_e2e.ps1` — `veyra.exe --veyra-autoplay-test=<port>[:verify|:private]` (MED-005)

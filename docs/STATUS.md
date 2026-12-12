@@ -502,16 +502,16 @@
 | PRIV-001 | P0 | No analytics or telemetry | In Progress | Win, Mac | tests/privacy/netlog_idle.ps1 | Win: no Veyra telemetry; Chromium sync, component updater, segmentation platform, domain reliability off; idle NetLog clean. Mac: not compiled |
 | PRIV-002 | P0 | Outbound endpoint register maintained | In Progress | Win, Mac | tests/privacy/netlog_idle.ps1 (allowed_hosts.txt) | docs/NETWORK_ENDPOINTS.md lists R3 (filter lists) and R17 (YouTube embed for ambient sources, 2026-11-25; not on the idle allow-list); idle allow-list check is local only |
 | PRIV-003 | P0 | Automated idle-traffic privacy test | In Progress | Win, Mac | tests/privacy/netlog_idle.ps1 | Phase 1 (Win): NetLog idle capture works. Idle phase PASSES at 120 s and 600 s. Local CEF build (2026-11-25): new tab page 180 s idle PASS, two site runs contacted only the sites' own hosts. Settings step not done; not in CI yet |
-| PRIV-004 | P0 | Disable/replace Google background services | In Progress | Win, Mac | tests/privacy/netlog_idle.ps1 | Phase 1 (Win): component updater, component downloads, network time, AI-Mode eligibility (folae) and search-engine preconnect disabled; no idle Google contacts left. Autofill server query (content-autofill.googleapis.com) still sent on page loads |
+| PRIV-004 | P0 | Disable/replace Google background services | In Progress | Win, Mac | tests/privacy/netlog_idle.ps1 | Phase 1 (Win): component updater, component downloads, network time, AI-Mode eligibility (folae) and search-engine preconnect disabled; no idle Google contacts left. 2026-12-12: a google.com search (90 s NetLog) sent no content-autofill, Safe Browsing, optimization-guide, update or X-Client-Data traffic; idle 400 s PASS |
 
 ## 16.2 Anti-Tracking
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| PRIV-010 | P0 | Block third-party cookies; partitioning | In Progress | Win, Mac | tests/privacy/privacy_e2e.ps1; tests/unit/privacy_policy_test.cc | Win: cookie_controls_mode=1 per profile, tested with a cross-site fixture; storage partitioning and CHIPS as Chromium ships them (not separately tested) |
+| PRIV-010 | P0 | Block third-party cookies; partitioning | In Progress | Win, Mac | tests/privacy/privacy_e2e.ps1; tests/unit/privacy_policy_test.cc | Win: cookie_controls_mode=1 per profile, tested with a cross-site fixture. Storage partitioning checked on Win and Mac by tests/privacy/fingerprint_e2e (2026-12-12: an embedded third-party localStorage write is invisible to that site at top level); CHIPS as Chromium ships it |
 | PRIV-011 | P0 | Network-level tracker blocking | In Progress | Win, Mac | tests/shields/shields_e2e.ps1; tests/unit/shields_engine_test.cc | Win: EasyPrivacy, uBO privacy and Peter Lowe lists in Shields. Mac: not built |
 | PRIV-012 | P0 | Strip tracking URL parameters | In Progress | Win, Mac | tests/unit/shields_tracking_params_test.cc; tests/shields/shields_e2e.ps1 | Win: tracking parameters stripped on navigation (setting). Mac: not built |
-| PRIV-013 | P0 | Send Global Privacy Control | In Progress | Win, Mac | tests/shields/shields_e2e.ps1 | Win: Sec-GPC + navigator.globalPrivacyControl, on by default, setting. Mac: not built |
+| PRIV-013 | P0 | Send Global Privacy Control | In Progress | Win, Mac | tests/shields/shields_e2e.ps1; tests/privacy/fingerprint_e2e.ps1; tests/privacy/fingerprint_e2e_mac.sh | Win + Mac: Sec-GPC + navigator.globalPrivacyControl, on by default, setting (both checked 2026-12-12) |
 | PRIV-014 | P0 | Strict referrer policy default | In Progress | Win, Mac | tests/privacy/privacy_e2e.ps1; tests/unit/privacy_policy_test.cc | Win: cross-origin referrer capped to the origin even when the page asks for unsafe-url (default "trim"; "strict", "chromium" settings) |
 | PRIV-015 | P0 | WebRTC local IP protection | In Progress | Win, Mac | tests/privacy/privacy_e2e.ps1; tests/unit/privacy_policy_test.cc | Win: webrtc.ip_handling_policy=default_public_interface_only by default (setting); no address in ICE candidates (tested) |
 | PRIV-016 | P1 | Bounce-tracking mitigation | Planned | Win, Mac | — |  |
@@ -519,6 +519,9 @@
 | PRIV-018 | P2 | Non-breaking fingerprinting mitigations | Planned | Win, Mac | — |  |
 | PRIV-019 | P1 | Local privacy report | Planned | Win, Mac | — |  |
 | PRIV-020 | P1 | Forget this site | Planned | Win, Mac | — |  |
+| PRIV-021 | P1 | No hyperlink-auditing pings | Done | Win, Mac | tests/privacy/fingerprint_e2e.ps1; tests/privacy/fingerprint_e2e_mac.sh; tests/privacy/privacy_e2e.ps1 | 2026-12-12: enable_a_ping=false in the global, profile and private contexts (ApplyPageDefaults); `<a ping>` click sends no ping on Win and Mac; pref read back in the privacy self-test |
+| PRIV-022 | P1 | Chromium copies of browsing records removed | Done | Win, Mac | tests/unit/profile_files_test.cc | 2026-12-12: Favicons (kept full page URLs incl. search queries) and Sessions_Encrypted added to the startup clean-up (app/core/profile_files.cc); the files exist again during a session and go at the next start |
+| PRIV-023 | P1 | No camera/mic/speaker names for pages | Done | Win, Mac | tests/privacy/fingerprint_e2e.ps1; tests/privacy/fingerprint_e2e_mac.sh | Win: Chromium hides them (Chrome-style tabs). Mac (Alloy tabs, CEF answered "allowed" for every site): a main-world guard installed at commit gives one entry per kind, no names or ids (app/core/media_devices_renderer.cc). Checked in the page, a same-origin frame and a new iframe's empty document; the function keeps Chromium's shape |
 
 ## 16.3 Ad & Tracker Blocking Engine (Shields)
 

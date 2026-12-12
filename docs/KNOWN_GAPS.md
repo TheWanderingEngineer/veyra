@@ -47,6 +47,16 @@ Status of every gap below: **expected** (nothing is implemented yet, CEF `158.0.
 | Crash reporting to Google | Local Crashpad reports only, never uploaded (docs/DIAGNOSTICS.md) | Crashes are not reported upstream; the user can share a dump from the Crashpad folder by hand. No `veyra://crashes` page yet (count in Settings → System) | SES-010, PRIV-001 |
 | "Page unresponsive" dialog | Replaced by a tab-scoped notice bar (Wait / Close page) | Same choices, non-blocking; only for the tab that hangs | SES-006 |
 
+## Privacy hardening limits (2026-12-12 audit, docs/audits/2026-12-12-privacy.md)
+
+| Item | Status in Veyra | Impact | Related IDs |
+|---|---|---|---|
+| Fingerprinting surface | Same as plain Chromium 158: canvas, WebGL and audio readouts are not randomized, the WebGL renderer names the GPU, `hardwareConcurrency`/`deviceMemory` are real, the Battery API answers, system fonts are detectable; client-hint brands say "Chromium" (no Veyra/CEF anywhere a page can read, checked by `tests/privacy/fingerprint_e2e`) | A Veyra user is as identifiable as a Chromium user (Brave adds per-site noise); owner decision | PRIV-018 |
+| Page-visible traces of Veyra's helpers | Shields' cosmetic filter and the dark-theme canvas fallback add constructed style sheets to `document.adoptedStyleSheets`; the GPC getter is a script function, not native; the guard below shows only a native function | A page script can tell an ad blocker / a Veyra-like browser is present (as with gap 5) | SHLD-006, PRIV-013 |
+| Camera / microphone / speaker names on macOS (PRIV-023) | Guarded: Alloy tabs (all Mac tabs, gap 14) get "allowed" from CEF's media-device check for every site, so Veyra replaces `enumerateDevices` in each committed web document before its scripts run (one entry per kind, no names or ids) | Covers frames and a new iframe's first empty document (tested). Limits: a page sees one device per kind even if Veyra later lets it use the camera (Mac tabs deny camera/microphone today), and a page can tell the function was replaced only by timing-level tricks (it is native code). Windows tabs are Chrome style and not affected | PRIV-023 |
+| Data "Clear browsing data" does not reach | Clears cookies and cache; Veyra's history deletes clear Veyra's DBs (and Chromium's copies at the next start, PRIV-022). Chromium's `Network Persistent State` (hosts contacted, HTTP/3 hints, the machine's public IPv6 address), `Reporting and NEL`, `TransportSecurity` (hashed HSTS hosts), `Shared Dictionary` and `DIPS` stay | Someone with the disk can see hosts visited after a clear; nothing is sent | PRIV-020, PRIV-022 |
+| Chromium favicons and sessions during a run | Chromium writes `Favicons` and `Sessions_Encrypted` while Veyra runs; removed at the next start (PRIV-022) | Until then the files hold the open tabs' and visited pages' addresses | PRIV-022 |
+
 ## Privacy and security UI (vs. Chrome's own UI, which Veyra hides)
 
 Chromium's protections run unchanged (verified by `tests/privacy/privacy_e2e.ps1`), but some of Chrome's UI around
