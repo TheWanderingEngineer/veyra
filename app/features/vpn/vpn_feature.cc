@@ -149,11 +149,13 @@ std::string ProxyServerOf(CefRefPtr<CefRequestContext> context) {
   return d->GetString("server").ToString();
 }
 
+#if VEYRA_TEST_HOOKS  // Only vpn.status's test-build debug block reads it.
 std::string ProxyModeOf(CefRefPtr<CefRequestContext> context) {
   CefRefPtr<CefValue> v = context ? context->GetPreference(kProxyPref) : nullptr;
   if (!v || v->GetType() != VTYPE_DICTIONARY) return {};
   return v->GetDictionary()->GetString("mode").ToString();
 }
+#endif
 
 // Sets |name| unless it already has |value| (null: back to the default). False if the context refused (not ready).
 bool SetPref(CefRefPtr<CefRequestContext> context, const char* name, CefRefPtr<CefValue> value) {
