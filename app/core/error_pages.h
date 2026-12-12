@@ -39,9 +39,10 @@ enum class ErrorPageKind {
   kSsl,         // TLS protocol failure that is not a certificate error.
   kGeneric,     // Anything else.
   kCrashed,     // The tab's renderer process ended unexpectedly.
+  kVpn,         // VPN-004: the VPN is on and its tunnel is not up (kill switch); app/features/vpn decides.
 };
 
-// "offline", "dns", "connection", "timeout", "ssl", "generic", "crashed".
+// "offline", "dns", "connection", "timeout", "ssl", "generic", "crashed", "vpn".
 std::string_view ErrorPageKindName(ErrorPageKind kind);
 // Inverse of ErrorPageKindName; false for unknown names.
 bool ParseErrorPageKind(std::string_view name, ErrorPageKind* out);

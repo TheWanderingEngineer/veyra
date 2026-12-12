@@ -135,6 +135,7 @@ std::string_view ErrorPageKindName(ErrorPageKind kind) {
     case ErrorPageKind::kSsl: return "ssl";
     case ErrorPageKind::kGeneric: return "generic";
     case ErrorPageKind::kCrashed: return "crashed";
+    case ErrorPageKind::kVpn: return "vpn";
   }
   return "generic";
 }
@@ -143,7 +144,8 @@ bool ParseErrorPageKind(std::string_view name, ErrorPageKind* out) {
   static constexpr ErrorPageKind kAll[] = {
       ErrorPageKind::kOffline, ErrorPageKind::kDns,
       ErrorPageKind::kConnection, ErrorPageKind::kTimeout,
-      ErrorPageKind::kSsl, ErrorPageKind::kGeneric, ErrorPageKind::kCrashed};
+      ErrorPageKind::kSsl, ErrorPageKind::kGeneric, ErrorPageKind::kCrashed,
+      ErrorPageKind::kVpn};
   for (ErrorPageKind kind : kAll) {
     if (ErrorPageKindName(kind) == name) {
       *out = kind;

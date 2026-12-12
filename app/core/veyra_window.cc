@@ -138,6 +138,8 @@ class PrivateContextHandler : public CefRequestContextHandler {
     if (context->IsSame(g_private_context)) SyncPrivateColorScheme();
     // CTX-002 / REL-012: the same page defaults as every profile.
     VeyraWindow::ApplyPageDefaults(context);
+    // VPN-003: features' settings for private windows (the VPN's proxy), before the first page loads.
+    RunPrivateContextHooks(context);
     // INC-007: third-party cookies are always blocked in private windows.
     // Chromium's default (2) already does that for off-the-record profiles;
     // only an explicit "allow all" is overridden, on this context only.

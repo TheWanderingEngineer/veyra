@@ -79,9 +79,10 @@ std::string Lower(std::string_view s) {
 
 bool IsForbiddenCommand(std::string_view cmd) {
   // Whole areas: the password manager, the profile list (process-wide), the connector itself (an agent must
-  // never approve, enable or configure itself), extensions management, quitting.
-  static constexpr std::array<std::string_view, 7> kForbiddenPrefixes = {
-      "passwords.", "profiles.", "agent.", "extensions.", "app.", "events.", "ui.",
+  // never approve, enable or configure itself), extensions management, quitting, the VPN (VPN-008: keys, and an
+  // agent must not switch the owner's VPN or see its locations; a read-only status tool may come later).
+  static constexpr std::array<std::string_view, 8> kForbiddenPrefixes = {
+      "passwords.", "profiles.", "agent.", "extensions.", "app.", "events.", "ui.", "vpn.",
   };
   for (std::string_view p : kForbiddenPrefixes) {
     if (StartsWith(cmd, p)) return true;

@@ -209,4 +209,28 @@ CefRefPtr<CefResourceRequestHandler> CombineResourceRequestHandlers(
   return new ChainedResourceRequestHandler(std::move(handlers));
 }
 
+namespace {
+std::vector<std::pair<int, std::function<void(CefRefPtr<CefRequestContext>)>>>& PrivateContextHooks() {
+  static auto* hooks = new std::vector<std::pair<int, std::function<void(CefRefPtr<CefRequestContext>)>>>();
+  return *hooks;
+}
+}  // namespace
+
+int AddPrivateContextHook(std::function<void(CefRefPtr<CefRequestContext>)> hook) {
+  static int next_id = 0;
+  PrivateContextHooks().emplace_back(++next_id, std::move(hook));
+  return next_id;
+}
+
+void RemovePrivateContextHook(int id) {
+  auto& hooks = PrivateContextHooks();
+  hooks.erase(std::remove_if(hooks.begin(), hooks.end(), [id](const auto& h) { return h.first == id; }), hooks.end());
+}
+
+void RunPrivateContextHooks(CefRefPtr<CefRequestContext> context) {
+  // A copy: a hook may add or remove hooks.
+  const auto hooks = PrivateContextHooks();
+  for (const auto& h : hooks) h.second(context);
+}
+
 }  // namespace veyra

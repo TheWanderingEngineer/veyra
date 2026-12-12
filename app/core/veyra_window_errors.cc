@@ -113,6 +113,13 @@ void VeyraWindow::OnLoadError(CefRefPtr<CefBrowser> browser,
 
   ErrorPageParams params;
   params.kind = ErrorKindForNetError(code);
+  // VPN-004 kill switch: a proxy error while the VPN covers this tab but its tunnel is not up gets the VPN page
+  // ("VPN is reconnecting") instead of a connection error. The vpn feature decides (BrowserUiState).
+  if (Feature* vpn = Features().FindForCommand("vpn.status")) {
+    const std::string ask = std::string(is_private_ ? "killswitch private " : "killswitch normal ") +
+                            std::to_string(code);
+    if (vpn->BrowserUiState(ask) == "on") params.kind = ErrorPageKind::kVpn;
+  }
   params.code = code;
   params.code_name = SanitizeErrorCodeName(errorText.ToString());
   params.url = url;
