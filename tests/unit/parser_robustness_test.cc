@@ -290,7 +290,7 @@ TEST(ParserRobustness, SyncProtobufAndEvents) {
 
 TEST(ParserRobustness, WebResponsesAndHeaders) {
   const std::vector<std::string> seeds = {
-      R"(["veyra",["veyra browser","veyra sync","‮evil"],[],{"google:suggesttype":["QUERY"]}])",
+      "[\"veyra\",[\"veyra browser\",\"veyra sync\",\"\\u202eevil\"],[],{\"google:suggesttype\":[\"QUERY\"]}]",
       "bytes=0-99", "bytes=-500", "bytes=100-", "bytes=0-0,5-9",
       "Hello <b>world</b> &amp; &#x41;&#65;&nbsp;<span data-x=\"1\">x</span><br/>&unknown;",
       "https://a.example/dir/page.html?x=1", "//c.example/y", "../up/x", "http://[::ffff:7f00:1]:80/",
