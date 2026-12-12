@@ -57,7 +57,7 @@ settings schema, so `settings.set` cannot change them either.
 
 | Command | Args | Reply |
 |---|---|---|
-| `vpn.status` | – | `{enabled, scope, available, defaultProfile, count, normal: Target, private: Target, here}`; `here` = `"normal"` or `"private"` (the caller's window). Test builds add `debug` (the contexts' real proxy and WebRTC prefs, engine pids and ports). |
+| `vpn.status` | – | `{enabled, scope, available, defaultProfile, count, normal: Target, private: Target, here}`; `here` = `"normal"` or `"private"` (the caller's window). Test builds add `debug` (the contexts' real proxy and WebRTC prefs, engine pids and ports, `rejected_<id>`: local programs the engine refused). |
 | `vpn.list` | – | `{locations: [Location], location, privateLocation, scope, enabled, bypass: [..], builtinBypass: [..], defaultProfile}` |
 | `vpn.import` | `{files: [{name, text}]}` (1..50; text ≤ 64 KB; zips are opened by the page) | `{added, results: [{file, ok, error?, location?, ignored?}]}`. Country and city come from the file name (Mullvad `se-sto-wg-001`, Proton `NL-FREE#12` / Secure Core `IS-DE#1`, IVPN `nl1`, AirVPN `AirVPN_Germany_UDP-…`, Windscribe `Windscribe-Amsterdam-…`), else from `# Country:` / `# City:` / `# Name:` comments, else the endpoint's host name; else `country` is `""` and the owner picks. Duplicates (same peer, addresses and endpoint) are refused. The first import also becomes `location`. `ignored`: keys of the file Veyra reads past (`PostUp`, `Table`, ...). |
 | `vpn.replace` | `{id, text}` | the updated `Location` (new keys in the keystore; name, country, city, favorite kept; a running tunnel restarts) |
@@ -67,6 +67,7 @@ settings schema, so `settings.set` cannot change them either.
 | `vpn.setBypass` | `{entries: [..]}` (the whole list; ≤ 50) | `{entries, rejected: [{entry, error}]}`. Entries: `example.com`, `*.example.com` (`.example.com`), an IP, `[v6]`, a CIDR. |
 | `vpn.watch` | – | `{ok:true}`; asks the engines for `vpn.stats` every 2 s for the next 12 s (call every ~10 s while a page shows the numbers). |
 | `vpn.reconnect` | – | `vpn.status`; restarts the engines that are not connected (backoff reset). |
+| `vpn.testNetworkChanged` | – | **Test builds only** (`VEYRA_TEST_HOOKS`): `{ok:true}` after sending `network_changed` to every running engine, the path `net_watch.cc` takes when the interface addresses change or the machine wakes. |
 
 Errors: 400 (bad arguments), 404 (unknown location), 409, 422 (`vpn.replace`: the file's problem, in plain words),
 500 (keystore), 503 (the profile closed meanwhile).
