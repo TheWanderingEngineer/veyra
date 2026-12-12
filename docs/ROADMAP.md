@@ -1,6 +1,6 @@
 # Veyra roadmap
 
-What's next, in rough priority order, as of 2026-12-11 (version 0.3.4). The owner decides the order; this list
+What's next, in rough priority order, as of 2026-12-12 (version 0.3.5). The owner decides the order; this list
 is the starting point for a new chat. Requirement IDs refer to `requirements.md` / `docs/STATUS.md`. When an
 item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATUS/KNOWN_GAPS.
 
@@ -26,6 +26,14 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
 7. **Small follow-ups from round 15** (2026-11-29): the Mac (Alloy) menu lacks copy video frame (Loop, Show controls,
    Picture in picture and Copy image added 2026-12-01); Mac 1080p is AV1 in software (YouTube's choice, as in Chrome). (Windows
    YouTube 1440p60/4K60 measured 2026-12-01: 3/1199 and 0/1200 dropped, like Chrome: PERF_REFERENCE.)
+
+## 0.3.5 follow-ups (backgrounds library, VPN, hardening round)
+
+- **First real use**: import a real provider's WireGuard files (Mullvad / Proton / IVPN…) and try it on both machines; a real Wi-Fi switch and sleep/wake with the VPN on; watch the new background loops by eye (review page `E:\veyra_wt\tmp\livebg_review\index.html`).
+- **Owner decisions (from the audits, `E:\veyra_wt\tmp\*_findings.md`, `docs/audits/2026-12-12-*.md`)**: fingerprint protection like Brave (canvas/WebGL/audio noise, 3–5 days); Secure DNS default; Clear browsing data also clears Chromium's visited-host lists; client-hint brand; Claude reading Vault/Stash text asks first (S6); dangerous file types saved without a prompt (S7); `--disable-component-update` stops CRLSet/CT updates (S8); update manifest expiry (S9); workspace kind isolation (S11); perf: delta updates, fewer locales, Mac framework size, Quick Wheel hidden browser, clipboard polling.
+- **Backgrounds questions**: borderline camera motion (Appa and the frog/starfield rejected; halo-angel and misty-moon-tree kept), franchise name guesses, the "2023 PIXEL JEFF" signature in pixel-game-room.
+- **VPN gaps**: no badge in rail mode; private windows follow the Default profile's VPN; idle silence and the 10 s dead-server timing checked against the local test peer only.
+- **Flaky Mac tests**: shields_v2 on a fresh profile's first start (the page gets the corrective "stale Shields data" reload while the test reads it) and the tabsplus multi-tab drag; both pass on some runs. Make the tests wait for the reload / retry the drag.
 
 ## 0.3.4 follow-ups (Agent Connector)
 
