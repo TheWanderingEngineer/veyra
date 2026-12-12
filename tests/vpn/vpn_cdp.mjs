@@ -303,9 +303,10 @@ if (real) {
   // The engine calls the tunnel down once a handshake has been outstanding for 10 s. Without a reason to handshake
   // that can take up to a rekey interval (~2 min); a network change makes it handshake at once. This runs the path
   // net_watch takes on a Wi-Fi switch or wake (network_changed to every engine).
+  await sleep(1000); // the peer reads its stdin on its own schedule: make sure it drops packets first
   await call('vpn.testNetworkChanged');
   const down = await until(async () => ((await status()).normal.state === 'reconnecting' ? true : null), 30000, 500);
-  check(!!down, 'network_changed sent: the dead tunnel is noticed within 30 s (reconnecting)');
+  check(!!down, 'network_changed sent: the dead tunnel is noticed within 30 s (reconnecting)', down ? '' : JSON.stringify((await status()).normal));
 } else {
   writeFileSync(stubCtl, 'fail');
   const pid = (await status()).debug?.[`pid_${loc.id}`];
