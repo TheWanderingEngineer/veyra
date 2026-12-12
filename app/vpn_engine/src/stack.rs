@@ -50,6 +50,10 @@ pub struct Counters {
     pub rx_rejected: u64,
     /// A handshake message was handled since the driver last looked (it then runs the tick hook at once).
     pub handshake_seen: bool,
+    /// When we first sent a packet that the far side answers (TCP data, SYN or FIN; UDP, i.e. DNS) with nothing at all
+    /// received from the peer since (None: everything sent was answered, or nothing was sent). The engine starts a
+    /// handshake when this gets old (a dead server is noticed without waiting for the 2-minute rekey).
+    pub unanswered_since: Option<Instant>,
 }
 
 /// The UDP side of the tunnel.
@@ -158,6 +162,7 @@ impl WgDevice {
                     }
                 }
                 self.counters.last_rx = Some(Instant::now());
+                self.counters.unanswered_since = None;
                 return;
             }
             TunnResult::WriteToTunnelV4(p, src) => (p, IpAddr::V4(src)),
@@ -165,6 +170,7 @@ impl WgDevice {
             TunnResult::Done => {
                 // A keepalive or a handshake message that needed no answer.
                 self.counters.last_rx = Some(Instant::now());
+                self.counters.unanswered_since = None;
                 if !self.link.connected {
                     self.link.peer = Some(from);
                 }
@@ -179,6 +185,7 @@ impl WgDevice {
             self.link.peer = Some(from);
         }
         self.counters.last_rx = Some(Instant::now());
+        self.counters.unanswered_since = None;
         if !self.allowed_src.iter().any(|c| c.contains(src)) {
             self.counters.rx_rejected += 1;
             return;
@@ -217,6 +224,25 @@ impl WgDevice {
 
     pub fn queued(&self) -> usize {
         self.rx.len()
+    }
+}
+
+/// Whether the far side answers this packet: TCP with data, SYN or FIN (a pure ACK gets no answer), or UDP (DNS).
+fn expects_answer(p: &[u8]) -> bool {
+    let (proto, l4) = match p.first().map(|b| b >> 4) {
+        Some(4) if p.len() >= 20 => (p[9], ((p[0] & 0x0F) as usize) * 4),
+        Some(6) if p.len() >= 40 => (p[6], 40),
+        _ => return false,
+    };
+    match proto {
+        17 => true,
+        6 if p.len() >= l4 + 20 => {
+            let flags = p[l4 + 13];
+            let data_at = l4 + ((p[l4 + 12] >> 4) as usize) * 4;
+            let total = if p[0] >> 4 == 4 { u16::from_be_bytes([p[2], p[3]]) as usize } else { 40 + u16::from_be_bytes([p[4], p[5]]) as usize };
+            (flags & 0x03 != 0 && flags & 0x04 == 0) || total > data_at
+        }
+        _ => false,
     }
 }
 
@@ -287,6 +313,9 @@ impl smoltcp::phy::TxToken for TxTok<'_> {
     fn consume<R, F: FnOnce(&mut [u8]) -> R>(self, len: usize, f: F) -> R {
         let pkt = &mut self.ipbuf[..len];
         let r = f(pkt);
+        if self.counters.unanswered_since.is_none() && expects_answer(pkt) {
+            self.counters.unanswered_since = Some(Instant::now());
+        }
         match self.zw.outbound(pkt) {
             None => send_one(self.tunn, self.link, self.counters, self.out, pkt),
             Some(pkts) => {
@@ -543,6 +572,12 @@ pub async fn drive(ns: NetRef, hooks: &mut dyn Hooks) {
 /// Creates the UDP socket of a tunnel: bigger kernel buffers (bursts at high rates), Windows' "connection reset"
 /// reports for UDP turned off, connected to |peer| when given (client).
 pub fn udp_socket(bind: SocketAddr, peer: Option<SocketAddr>) -> io::Result<UdpSocket> {
+    UdpSocket::from_std(udp_socket_std(bind, peer)?)
+}
+
+/// The same, as a plain (non-blocking) socket: usable before a Tokio runtime exists, e.g. bound on one thread and
+/// handed to another (the test peer), so the port is never released in between.
+pub fn udp_socket_std(bind: SocketAddr, peer: Option<SocketAddr>) -> io::Result<std::net::UdpSocket> {
     use socket2::{Domain, Protocol, Socket, Type};
     let s = Socket::new(Domain::for_address(bind), Type::DGRAM, Some(Protocol::UDP))?;
     let _ = s.set_recv_buffer_size(8 << 20);
@@ -554,7 +589,7 @@ pub fn udp_socket(bind: SocketAddr, peer: Option<SocketAddr>) -> io::Result<UdpS
         s.connect(&p.into())?;
     }
     s.set_nonblocking(true)?;
-    UdpSocket::from_std(s.into())
+    Ok(s.into())
 }
 
 // ----------------------------------------------------------------------------- async helpers on smoltcp sockets

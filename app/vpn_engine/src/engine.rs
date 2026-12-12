@@ -24,6 +24,8 @@ use crate::stack::{self, ConnectError, Hooks, Link, Net, NetShared, WgDevice};
 
 /// A tunnel without a completed handshake for this long is reported `down` (and requests fail fast).
 const DOWN_AFTER: Duration = Duration::from_secs(10);
+/// Requests without any answer from the server for this long start a handshake (WireGuard's REKEY_TIMEOUT).
+const NO_ANSWER_HANDSHAKE: Duration = Duration::from_secs(5);
 /// Most simultaneous proxied connections.
 const MAX_CONNS: usize = 2048;
 const SOCKS_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -94,9 +96,21 @@ impl Hooks for ClientHooks {
                 self.ev.send(protocol::ev_handshake(rtt, first));
             }
         }
+        // Requests sent, nothing at all back for 5 s (WireGuard's REKEY_TIMEOUT): the server may be gone. Ask for a
+        // handshake now instead of waiting for BoringTun (15 s) or the next rekey (2 min); an idle tunnel sends nothing.
+        let unanswered = net.dev.counters.unanswered_since;
+        if let Some(u) = unanswered {
+            if now.duration_since(u) >= NO_ANSWER_HANDSHAKE && net.dev.counters.handshake_pending_since.is_none() {
+                self.last_retry = now;
+                net.dev.force_handshake();
+            }
+        }
         if let Some(t) = net.dev.counters.handshake_pending_since {
             let waited = now.duration_since(t);
-            if waited > DOWN_AFTER && self.status.state.get() != State::Down {
+            // Down once a handshake is outstanding and nothing has come back for 10 s (counted from the first
+            // unanswered request, so a dead server shows within ~10 s of the browser using the tunnel).
+            let silent = now.duration_since(unanswered.map_or(t, |u| u.min(t)));
+            if silent > DOWN_AFTER && self.status.state.get() != State::Down {
                 self.status.state.set(State::Down);
                 self.ev.send(protocol::ev_down(&None, "no_handshake"));
             }
@@ -195,7 +209,7 @@ async fn build_tunnel(cfg: TunnelConfig, ev: &EventSink) -> Result<Rc<Tunnel>, (
     let mut idx = [0u8; 4];
     rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut idx);
     let index = u32::from_ne_bytes(idx) >> 8; // BoringTun shifts it left by 8.
-    let tunn = boringtun::noise::Tunn::new(secret, public, psk, Some(cfg.keepalive), index, None);
+    let tunn = boringtun::noise::Tunn::new(secret, public, psk, cfg.keepalive, index, None);
 
     let link = Link { udp: Some(Rc::new(udp)), peer: Some(peer), connected: true, paused: false };
     let dev = WgDevice::new(tunn, link, cfg.allowed_ips.clone(), cfg.mtu as usize);

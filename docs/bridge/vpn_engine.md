@@ -68,8 +68,9 @@ engine may add some); the engine rejects unknown commands and unknown `config` f
   tunnel starts and on `network_changed` (the only lookup the engine ever makes outside the tunnel).
 - `allowed_ips`: what may go through the tunnel. Destinations outside it are refused (never sent directly).
   Decrypted packets whose source is outside it are dropped.
-- `keepalive`: WireGuard `PersistentKeepalive`; missing or 0 means **25 s** (keeps NAT mappings and makes a dead
-  tunnel show up within one rekey interval even when idle); clamped to 10..3600.
+- `keepalive`: WireGuard `PersistentKeepalive`, clamped to 10..3600. Missing or 0: none, so an idle tunnel sends
+  nothing (no radio wake-ups). A dead server is noticed from use instead: when requests get no answer at all from
+  the server for 5 s the engine starts a handshake, and `down` follows about 10 s after the first unanswered request.
 - `mtu`: 1280..1500, default 1420.
 
 ### Events (engine -> browser, stdout)
@@ -79,7 +80,7 @@ engine may add some); the engine rejects unknown commands and unknown `config` f
 | `{"ev":"hello","version":"0.1.0","protocol":1}` | First line after start. |
 | `{"ev":"ready","id":1,"socks":"127.0.0.1:53211"}` | The proxy listens (typically < 20 ms after `up`). Point the profile's proxy at `socks5://<socks>` **now**: requests wait for the first handshake by themselves, and nothing ever leaves outside the tunnel. The port stays the same for the engine's life across `up` (location switches) until `down`. |
 | `{"ev":"handshake","rtt_ms":21,"first":true}` | A WireGuard handshake completed: the tunnel is up. `first` only for the first one after `up`; later ones come with rekeying (about every 2 min) and after an outage (then the state is back to up). `rtt_ms` = handshake round trip (latency to the server; may be `null`). |
-| `{"ev":"down","reason":"no_handshake"}` | The tunnel is down: a handshake has been outstanding for 10 s (server unreachable, network gone, keys refused). While down, **SOCKS requests fail at once** (reply 1, general failure): show "VPN is reconnecting…". The engine keeps retrying (every 5 s for a minute, then every 15 s) and sends `handshake` when it is back. |
+| `{"ev":"down","reason":"no_handshake"}` | The tunnel is down: a handshake has been outstanding for 10 s, or requests got no answer at all from the server for 10 s (server unreachable or gone, network gone, keys refused). An idle tunnel is only checked when it is used. While down, **SOCKS requests fail at once** (reply 1, general failure): show "VPN is reconnecting…". The engine keeps retrying (every 5 s for a minute, then every 15 s) and sends `handshake` when it is back. |
 | `{"ev":"down","id":2,"reason":"requested"}` | Reply to `down`. |
 | `{"ev":"stats","state":"up","rx":123,"tx":456,"last_handshake_s":12,"rtt_ms":21,"conns":7,"connects":40,"connect_failures":1,"dns_queries":55,"rejected_clients":0}` | `state`: `off`, `connecting` (before the first handshake), `up`, `down`. `rx`/`tx`: bytes through the tunnel (inner packets). |
 | `{"ev":"error","id":1,"code":"bad_config","message":"..."}` | `code`: `bad_command`, `bad_config`, `endpoint` (host name lookup failed), `socket`, `listen`, `peer_check_unavailable`. After a failed `up` there is no tunnel; an existing proxy port stays open and refuses everything (kill switch) until the next `up` or `down`. Messages never contain key material or other config values. |
