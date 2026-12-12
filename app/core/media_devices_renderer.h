@@ -15,7 +15,8 @@
 // main world, before any page script runs (at commit: the renderer's
 // OnLoadStart; at OnContextCreated MediaDevices does not exist yet, Blink adds
 // secure-context interfaces after it), with a native function (CefV8Handler:
-// toString() reads "[native code]" like the original) that calls the captured
+// toString() reads "[native code]" like the original; unlike it, it has a
+// `prototype` property, as every CEF-made function has) that calls the captured
 // original and filters its answer with a function the page cannot reach.
 // Installed only on macOS (every web tab there is Alloy style); Windows tabs
 // are Chrome style, where Chromium hides the names itself.

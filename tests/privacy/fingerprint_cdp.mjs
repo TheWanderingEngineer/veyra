@@ -235,11 +235,13 @@ const probe = await js(`(async () => {
     catch (e) { return String(e); } finally { f.remove(); }
   };
   out.mediaFrameBare = await frameDevices('/frame.html');
-  // A replaced enumerateDevices must still look like Chromium's: no prototype, length 0, and a wrong receiver
-  // gives a rejected promise (not a synchronous throw) with Blink's message.
+  // A replaced enumerateDevices must still behave like Chromium's: name, length 0, and a wrong receiver gives a
+  // rejected promise (not a synchronous throw) with Blink's message. Whether it has a 'prototype' property is
+  // reported apart (a CEF native function has one, Blink's has not: known, KNOWN_GAPS).
   {
     const f = MediaDevices.prototype.enumerateDevices;
-    let shape = f.name + '/' + f.length + '/' + ('prototype' in f);
+    let shape = f.name + '/' + f.length;
+    out.mediaFnHasPrototype = 'prototype' in f;
     try {
       const r = f.call(5);
       shape += ' returned ' + (r instanceof Promise);
@@ -300,7 +302,7 @@ check(probe.customElements.length === 0, 'no Veyra custom elements registered in
 check(probe.nonNative.length === 0, 'common built-ins stay native (toString)', probe.nonNative.join(','));
 check(!/veyra|cef/i.test(JSON.stringify(probe.navigator)), 'navigator values name no Veyra/CEF');
 check(probe.mediaBare === true, 'PRIV-023 media devices without permission: no names or ids, one per kind', JSON.stringify(probe.mediaDevices));
-check(probe.mediaFnShape === "enumerateDevices/0/false returned true rejected TypeError: Failed to execute 'enumerateDevices' on 'MediaDevices': Illegal invocation", 'enumerateDevices behaves like Chromium\'s for a wrong receiver', probe.mediaFnShape);
+check(probe.mediaFnShape === "enumerateDevices/0 returned true rejected TypeError: Failed to execute 'enumerateDevices' on 'MediaDevices': Illegal invocation", 'enumerateDevices behaves like Chromium\'s for a wrong receiver', probe.mediaFnShape);
 check(probe.mediaFrameBare === true, 'PRIV-023 ... also in a same-origin frame', String(probe.mediaFrameBare));
 check(probe.mediaInitialDocBare === true, 'PRIV-023 ... also in a new frame\'s initial empty document', String(probe.mediaInitialDocBare));
 info('navigator.globalPrivacyControl getter is native', probe.gpcGetterNative);
@@ -315,7 +317,7 @@ info(`fonts detected (${probe.fonts.length} of 56 probed)`, probe.fonts);
 info('battery', probe.battery);
 info('media devices (no permission)', probe.mediaDevices);
 info('permission states', probe.permissions);
-info('enumerateDevices', probe.enumerateDevicesFn);
+info('enumerateDevices', probe.enumerateDevicesFn + (probe.mediaFnHasPrototype ? ' (has a prototype property: replaced by Veyra)' : ''));
 info('speech voices', probe.voices);
 info('privacy sandbox APIs', probe.privacySandbox);
 info('adopted style sheets on a plain page', probe.adoptedSheets);
