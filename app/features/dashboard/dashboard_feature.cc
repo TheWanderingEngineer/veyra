@@ -72,6 +72,16 @@ std::string AcceptFor(FetchKind kind) {
   return "*/*";
 }
 
+// True if |url| (checked by CheckFetchUrl, host |host|) names this device or the local network, as Veyra's own
+// rules read the host and as Chromium will (CefParseURL: IDNA mapping such as full-width digits, numeric IPv4
+// forms, IPv6 spelling). 2026-12-12 security audit S3.
+bool IsLocalTarget(const std::string& url, const std::string& host) {
+  if (dashboard::IsLocalHost(host)) return true;
+  CefURLParts parts;
+  if (!CefParseURL(url, parts)) return true;  // Chromium cannot read it: never treated as public.
+  return dashboard::IsLocalHost(CefString(&parts.host).ToString());
+}
+
 class DashboardFeature;
 
 // One request (all its redirect hops), shared by every page that asked for the same thing meanwhile.
@@ -228,7 +238,7 @@ class DashboardFeature : public Feature {
     job->kind = *kind;
     job->key = key;
     job->url = u.url;
-    job->start_local = dashboard::IsLocalHost(u.host);
+    job->start_local = IsLocalTarget(u.url, u.host);
     job->is_private = request.is_private;
     job->waiters.push_back(callback);
     jobs_[key] = job;
@@ -296,7 +306,7 @@ class DashboardFeature : public Feature {
       if (++job->hops > dashboard::kMaxRedirects) return Finish(job, 508, "too many redirects", nullptr);
       const dashboard::UrlCheck next = dashboard::CheckFetchUrl(dashboard::ResolveUrl(job->url, location));
       if (!next.ok) return Finish(job, 403, "the site redirected to an address that is not fetched", nullptr);
-      if (!job->start_local && dashboard::IsLocalHost(next.host)) {
+      if (!job->start_local && IsLocalTarget(next.url, next.host)) {
         return Finish(job, 403, "the site redirected to a local address", nullptr);
       }
       job->url = next.url;

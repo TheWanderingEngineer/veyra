@@ -58,6 +58,23 @@ TEST(DashboardFetch, LocalHosts) {
   }
 }
 
+// 2026-12-12 security audit S3: every spelling Chromium reads as a local address is local here too.
+TEST(DashboardFetch, LocalHostsInEverySpelling) {
+  for (const char* h : {"127.1", "127.0.1", "2130706433", "0x7f000001", "0x7f.0.0.1", "0177.0.0.1", "0177.1",
+                        "0x7F.1", "0", "0x0", "10.1", "167772161", "192.168.257", "3232235777",
+                        "0300.0250.1.1", "[::ffff:7f00:1]", "::ffff:7f00:1", "0:0:0:0:0:0:0:1",
+                        "[0:0:0:0:0:0:0:1]", "0000::0001", "::", "::127.0.0.1", "::ffff:c0a8:101",
+                        "64:ff9b::7f00:1", "64:ff9b::10.0.0.1", "FC00::1", "febf::1", "fec0::1", "fe80::1%eth0",
+                        "::ffff:0a00:0001", "1::2::3", ":::", "1:2:3:4:5:6:7:8:9", "[::1]"}) {
+    EXPECT_TRUE(IsLocalHost(h)) << h;
+  }
+  for (const char* h : {"8.8.8.8", "134744072", "0x08080808", "8.8.2056", "010.010.010.010",
+                        "::ffff:808:808", "[::ffff:8.8.8.8]", "2001:4860:4860::8888", "64:ff9b::808:808",
+                        "2606:4700:4700:0:0:0:0:1111", "example.123x", "1.1.1.1.example"}) {
+    EXPECT_FALSE(IsLocalHost(h)) << h;
+  }
+}
+
 TEST(DashboardFetch, ResolvesRedirects) {
   const std::string base = "https://a.example/dir/page.html?x=1";
   EXPECT_EQ(ResolveUrl(base, "https://b.example/z"), "https://b.example/z");
