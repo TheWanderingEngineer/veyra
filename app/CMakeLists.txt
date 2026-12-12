@@ -43,6 +43,8 @@ set(VEYRA_CORE_SRCS
   core/perf_markers.h
   core/private_browsing.cc
   core/private_browsing.h
+  core/profile_files.cc
+  core/profile_files.h
   core/profile_hub.cc
   core/profile_hub.h
   core/profile_picker.cc

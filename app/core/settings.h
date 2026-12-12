@@ -22,10 +22,4 @@ void ConfigureCefSettings(CefSettings& settings,
 // none. Read before CEF starts (app/core/gpu_crashes.h).
 const std::string& RunUserDataRoot();
 
-// Removes the Chromium files Veyra replaces (its session restore files and
-// its history databases) from one profile directory. Called for the Default
-// profile at startup and for every other profile before its request context
-// is created.
-void CleanChromiumProfileFiles(const std::string& profile_dir);
-
 }  // namespace veyra
