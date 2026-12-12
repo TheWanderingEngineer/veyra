@@ -455,6 +455,13 @@ class VpnFeature : public Feature {
         if (t.state != TunnelState::kConnected) RestartTunnel(id);
       }
       ReplyDictionary(callback, StatusDict());
+#if VEYRA_TEST_HOOKS
+    } else if (cmd == "vpn.testNetworkChanged") {
+      // Test builds only (tests/vpn/vpn_cdp.mjs): what net_watch does on a network change or wake, for every
+      // profile's engines.
+      for (VpnFeature* f : GetHub().instances) f->NotifyNetworkChanged();
+      ReplyOk(callback);
+#endif
     } else {
       ReplyError(callback, 404, "unknown command");
     }

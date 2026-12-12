@@ -118,6 +118,8 @@ if (!sidebarT) {
   process.exit(1);
 }
 const sidebar = await connect(sidebarT.webSocketDebuggerUrl);
+// The bridge appears once the sidebar's page has loaded.
+for (let i = 0; i < 100 && !(await sidebar.js(`typeof window.cefQuery === 'function'`).catch(() => false)); i++) await sleep(200);
 async function call(cmd, args = {}, via = sidebar) {
   const r = await via.js(bridgeExpr(cmd, args));
   if (!r.ok) throw new Error(`${cmd}: ${r.c} ${r.m}`);
@@ -298,11 +300,12 @@ await call('vpn.setBypass', { entries: [] });
 // Kill switch.
 if (real) {
   peer.stdin.write('{"cmd":"pause"}\n');
-  // The engine calls the tunnel down after a handshake has been outstanding for 10 s; traffic makes it try sooner
-  // than the next keepalive.
-  await navigate(tab, `http://${siteHost}:${P}/?pause=1`);
-  const down = await until(async () => ((await status()).normal.state === 'reconnecting' ? true : null), 75000, 500);
-  check(!!down, 'tunnel down noticed (reconnecting)');
+  // The engine calls the tunnel down once a handshake has been outstanding for 10 s. Without a reason to handshake
+  // that can take up to a rekey interval (~2 min); a network change makes it handshake at once. This runs the path
+  // net_watch takes on a Wi-Fi switch or wake (network_changed to every engine).
+  await call('vpn.testNetworkChanged');
+  const down = await until(async () => ((await status()).normal.state === 'reconnecting' ? true : null), 30000, 500);
+  check(!!down, 'network_changed sent: the dead tunnel is noticed within 30 s (reconnecting)');
 } else {
   writeFileSync(stubCtl, 'fail');
   const pid = (await status()).debug?.[`pid_${loc.id}`];
