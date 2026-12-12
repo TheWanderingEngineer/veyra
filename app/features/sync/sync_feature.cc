@@ -34,6 +34,41 @@ bool Str(const CefRefPtr<CefDictionaryValue>& args, const char* key, std::string
   return out->size() <= max;
 }
 
+// The secrets of a running sign-up, recovery or pairing (recovery key, recovery kit, pairing code and its
+// comparison digits) are for Settings and the sidebar of a normal window only. Other callers (veyra://sync-internals,
+// private windows, the agent connector) get the same replies without them (2026-12-12 security audit S2).
+bool MayReadFlowSecrets(const BridgeRequest& request) {
+  return !request.is_private && (request.page_host == "settings" || request.page_host == "ui");
+}
+
+class FlowSecretsFilter : public CefMessageRouterBrowserSide::Callback {
+ public:
+  explicit FlowSecretsFilter(BridgeCallback inner) : inner_(std::move(inner)) {}
+  void Success(const CefString& response) override { inner_->Success(Strip(response)); }
+  void Success(const void* data, size_t size) override {
+    inner_->Success(Strip(std::string(static_cast<const char*>(data), size)));
+  }
+  void Failure(int error_code, const CefString& error_message) override {
+    inner_->Failure(error_code, error_message);
+  }
+
+ private:
+  static CefString Strip(const CefString& response) {
+    CefRefPtr<CefValue> v = CefParseJSON(response, JSON_PARSER_RFC);
+    if (!v || v->GetType() != VTYPE_DICTIONARY) return response;
+    CefRefPtr<CefDictionaryValue> d = v->GetDictionary();
+    if (d->GetType("flow") != VTYPE_DICTIONARY) return response;
+    CefRefPtr<CefDictionaryValue> flow = d->GetDictionary("flow");
+    for (const char* key : {"recoveryKey", "kitText", "code", "sas"}) {
+      if (flow->HasKey(key)) flow->SetString(key, "");
+    }
+    return CefWriteJSON(v, JSON_WRITER_DEFAULT);
+  }
+
+  BridgeCallback inner_;
+  IMPLEMENT_REFCOUNTING(FlowSecretsFilter);
+};
+
 class SyncFeature : public Feature, public SyncService::Listener {
  public:
   std::string_view name() const override { return "sync"; }
@@ -268,6 +303,7 @@ CefRefPtr<CefDictionaryValue> SyncFeature::Internals(bool redacted) {
 }
 
 void SyncFeature::HandleCommand(const BridgeRequest& request, BridgeCallback callback) {
+  if (!MayReadFlowSecrets(request)) callback = new FlowSecretsFilter(callback);
   Engine* e = SyncService::Get().engine();
   const std::string& cmd = request.cmd;
   const CefRefPtr<CefDictionaryValue>& a = request.args;
