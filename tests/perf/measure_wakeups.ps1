@@ -23,6 +23,8 @@ param(
   [int] $SettleSec = 45,
   [int] $SampleSec = 60,
   [switch] $AgentOn,
+  # Open the new tab page instead of veyra://settings/ (PERF-010: 1 window + NTP); not with -AgentOn.
+  [switch] $NewTabPage,
   [string] $OutFile = ''
 )
 
@@ -55,8 +57,9 @@ $rows = @()
 for ($r = 1; $r -le $Runs; $r++) {
   $root = New-VeyraTempDir -Prefix 'wakeups'
   $cdp = Get-FreePort
-  $launch = Start-VeyraIsolated -ExePath $exe -ProfileRoot $root -ExtraArgs @(
-    "--veyra-test-remote-debugging-port=$cdp", '--veyra-shields-no-update', '--veyra-start-url=veyra://settings/')
+  $startArgs = if ($NewTabPage -and -not $AgentOn) { @() } else { @('--veyra-start-url=veyra://settings/') }
+  $launch = Start-VeyraIsolated -ExePath $exe -ProfileRoot $root -ExtraArgs (@(
+    "--veyra-test-remote-debugging-port=$cdp", '--veyra-shields-no-update') + $startArgs)
   try {
     Assert-VeyraProfileIsolated -Launch $launch -ProfileRoot $root
     $preAgent = @{}
@@ -92,11 +95,13 @@ for ($r = 1; $r -le $Runs; $r++) {
       treeCpuPctMachine = [Math]::Round(100.0 * $cpu / ($secs * 1e7 * $cores), 3)
       treeCpuPctCore = [Math]::Round(100.0 * $cpu / ($secs * 1e7), 3)
       processes      = $tree.Count
+      totalPrivateMB = [Math]::Round((($tree | Measure-Object PrivateBytes -Sum).Sum) / 1MB, 1)
+      browserPrivateMB = [Math]::Round((($tree | Where-Object { $_.Kind -eq 'browser' } | Measure-Object PrivateBytes -Sum).Sum) / 1MB, 1)
       agentThreadsCsPerSec = [Math]::Round((($agentThreads | Measure-Object PerSec -Sum).Sum), 2)
       agentThreads   = (($agentThreads | ForEach-Object { '{0}:{1:N2}' -f $_.Tid, $_.PerSec }) -join ' ')
     }
     $rows += $row
-    Write-Host ("  run {0}: browser process {1} switches/s over {2} threads; tree CPU {3} % of machine ({4} % of a core), {5} processes" -f $r, $row.browserCsPerSec, $row.threads, $row.treeCpuPctMachine, $row.treeCpuPctCore, $row.processes)
+    Write-Host ("  run {0}: browser process {1} switches/s over {2} threads; tree CPU {3} % of machine ({4} % of a core), {5} processes, {6} MB private (browser {7} MB)" -f $r, $row.browserCsPerSec, $row.threads, $row.treeCpuPctMachine, $row.treeCpuPctCore, $row.processes, $row.totalPrivateMB, $row.browserPrivateMB)
     Write-Host ("    busiest threads (tid:switches/s): {0}" -f $row.top)
     if ($AgentOn) { Write-Host ("    threads started with the connector: {0} switches/s ({1})" -f $row.agentThreadsCsPerSec, $row.agentThreads) }
   } finally {
@@ -105,10 +110,11 @@ for ($r = 1; $r -le $Runs; $r++) {
   }
 }
 Write-Host ''
-Write-Host ("Median over {0} runs{1}: browser process {2} switches/s, tree CPU {3} % of machine ({4} % of one core)" -f $Runs,
+Write-Host ("Median over {0} runs{1}: browser process {2} switches/s, tree CPU {3} % of machine ({4} % of one core), {5} MB private (browser {6} MB)" -f $Runs,
   $(if ($AgentOn) { ' (connector on)' } else { '' }),
   (Get-Median @($rows | ForEach-Object { $_.browserCsPerSec })), (Get-Median @($rows | ForEach-Object { $_.treeCpuPctMachine })),
-  (Get-Median @($rows | ForEach-Object { $_.treeCpuPctCore })))
+  (Get-Median @($rows | ForEach-Object { $_.treeCpuPctCore })), (Get-Median @($rows | ForEach-Object { $_.totalPrivateMB })),
+  (Get-Median @($rows | ForEach-Object { $_.browserPrivateMB })))
 if ($AgentOn) { Write-Host ("Threads started with the connector: median {0} switches/s" -f (Get-Median @($rows | ForEach-Object { $_.agentThreadsCsPerSec }))) }
 if ($OutFile) {
   [pscustomobject]@{ Date = (Get-Date).ToString('s'); Exe = $exe; AgentOn = [bool]$AgentOn; Runs = $rows } |

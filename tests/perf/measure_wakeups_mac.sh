@@ -17,6 +17,8 @@ runs=${2:-3}
 mode=${3:-}
 SETTLE=${SETTLE:-45}
 SAMPLE=${SAMPLE:-60}
+# START=ntp: open the new tab page instead of veyra://settings/ (PERF-010 memory: 1 window + NTP; no connector).
+START=${START:-settings}
 [ -x "$app/Contents/MacOS/Veyra" ] || { echo "Veyra.app not found: $app"; exit 2; }
 node=$(command -v node || echo /opt/homebrew/bin/node)
 results=$(mktemp /tmp/veyra-wakeups-XXXXXX)
@@ -28,7 +30,7 @@ while [ "$i" -le "$runs" ]; do
   mkdir -p "$profile"
   cdp=$((20000 + ($$ + i * 37) % 15000))
   open -n "$app" --args "--veyra-user-data-dir=$profile" --use-mock-keychain --veyra-test-file-keystore \
-    --veyra-shields-no-update "--veyra-test-remote-debugging-port=$cdp" --veyra-start-url=veyra://settings/
+    --veyra-shields-no-update "--veyra-test-remote-debugging-port=$cdp" $( [ "$START" = ntp ] || echo --veyra-start-url=veyra://settings/ )
   pid=""
   n=0
   while [ $n -lt 300 ]; do
@@ -56,8 +58,16 @@ while [ "$i" -le "$runs" ]; do
     idlew=$(echo "scale=2; ($w1 - $w0) / $SAMPLE" | bc)
     csw=$(echo "scale=2; ($c1 - $c0) / $SAMPLE" | bc)
     cpu=$(echo "scale=3; 100 * ($t1 - $t0) / $SAMPLE" | bc)
-    echo "  run $i: browser process idle wakeups ${idlew}/s, context switches ${csw}/s; all processes CPU ${cpu} % of one core"
-    echo "$cpu $idlew $csw" >> "$results"
+    # Memory (PERF-010/012/013): physical footprint per process of this instance, MB.
+    mem=$(for p in $(pgrep -f -- "$profile"); do
+            footprint -p "$p" 2>/dev/null | awk -v p="$p" '/Footprint:/ { for (k = 1; k <= NF; k++) if ($k == "Footprint:") { v = $(k+1); u = $(k+2) } }
+              END { if (u == "KB") v /= 1024; if (u == "GB") v *= 1024; print p, v }'
+          done)
+    total=$(echo "$mem" | awk '{ s += $2 } END { printf "%.1f", s }')
+    browser=$(echo "$mem" | awk -v b="$pid" '$1 == b { printf "%.1f", $2 }')
+    nproc=$(echo "$mem" | grep -c .)
+    echo "  run $i: browser process idle wakeups ${idlew}/s, context switches ${csw}/s; all processes CPU ${cpu} % of one core; footprint ${total} MB in ${nproc} processes (browser ${browser} MB)"
+    echo "$cpu $idlew $csw $total $browser" >> "$results"
     kill -TERM "$pid" 2>/dev/null
     n=0
     while kill -0 "$pid" 2>/dev/null && [ $n -lt 150 ]; do sleep 0.1; n=$((n + 1)); done
@@ -70,10 +80,10 @@ while [ "$i" -le "$runs" ]; do
   i=$((i + 1))
 done
 perl -e '
-  my ($f, $sample) = @ARGV; open(my $h, "<", $f) or die; my (@c, @w, @k);
-  while (<$h>) { my @x = split; push @c, $x[0]; push @w, $x[1]; push @k, $x[2]; }
+  my ($f, $sample) = @ARGV; open(my $h, "<", $f) or die; my (@c, @w, @k, @m, @b);
+  while (<$h>) { my @x = split; push @c, $x[0]; push @w, $x[1]; push @k, $x[2]; push @m, $x[3]; push @b, $x[4]; }
   sub med { my @s = sort { $a <=> $b } @_; my $n = @s; return 0 unless $n; return $n % 2 ? $s[($n-1)/2] : ($s[$n/2-1] + $s[$n/2]) / 2; }
-  printf "Median over %d runs: browser process idle wakeups %.2f/s, context switches %.2f/s; all processes CPU %.3f %% of one core\n", scalar(@c), med(@w), med(@k), med(@c);
+  printf "Median over %d runs: browser process idle wakeups %.2f/s, context switches %.2f/s; all processes CPU %.3f %% of one core; footprint %.1f MB (browser %.1f MB)\n", scalar(@c), med(@w), med(@k), med(@c), med(@m), med(@b);
 ' "$results"
 rm -f "$results"
 exit 0
