@@ -365,7 +365,10 @@ void InstallScriptletsAndAgent(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame
     RunScript(context, custom->Scriptlets(url), "veyra://shields-scriptlets-custom");
   }
 #if VEYRA_TEST_HOOKS
-  LOG(WARNING) << "SHIELDSTEST renderer " << url << " policy gen=" << policy.gen
+  // Without the query: private-window test URLs carry a token the offline
+  // self-test (TST-004) must not find in the log.
+  LOG(WARNING) << "SHIELDSTEST renderer " << url.substr(0, url.find_first_of("?#"))
+               << " policy gen=" << policy.gen
                << " custom=" << policy.custom_scriptlets.size() << " payload gen=" << s.payload_gen;
 #endif
 
