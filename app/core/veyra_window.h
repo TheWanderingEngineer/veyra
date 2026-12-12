@@ -1351,6 +1351,8 @@ class VeyraWindow : public CefWindowDelegate,
   struct PageSubscription {
     CefRefPtr<Callback> callback;
     int64_t query_id = 0;
+    // The internal page that subscribed: decides which feature events it gets (PageEventDeliveryFor).
+    std::string page_host;
   };
   std::map<int, PageSubscription> page_subscriptions_;
 
