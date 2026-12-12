@@ -78,7 +78,6 @@ constexpr char kWebRtcProxied[] = "disable_non_proxied_udp";
 constexpr size_t kMaxImportFiles = 50;
 constexpr int64_t kWatchLeaseMs = 12000;
 constexpr int kReadyTimeoutMs = 10000;      // engine started, no "ready"
-constexpr int kHandshakeTimeoutMs = 25000;  // ready or down, no handshake: restart the engine
 
 int64_t NowMs() {
   return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
@@ -455,7 +454,11 @@ class VpnFeature : public Feature {
     const std::string id = is_private ? PrivateLocation() : NormalLocation();
     if (id.empty()) return false;
     auto it = tunnels_.find(id);
-    return it == tunnels_.end() || it->second.state != TunnelState::kConnected;
+    if (it == tunnels_.end()) return true;
+    // Once the engine listens, requests may go to it: it holds them until the first handshake and refuses them
+    // while the tunnel is down (docs/bridge/vpn_engine.md). Before that, and while it is down, the gate holds.
+    const Tunnel& t = it->second;
+    return !(t.state == TunnelState::kConnected || (t.state == TunnelState::kConnecting && t.port > 0));
   }
 
   CefRefPtr<CefDictionaryValue> TargetDict(bool is_private) const {
@@ -625,8 +628,9 @@ class VpnFeature : public Feature {
 
   int PortFor(const std::string& id) const {
     auto it = tunnels_.find(id);
-    if (it != tunnels_.end() && it->second.port > 0 &&
-        (it->second.state == TunnelState::kConnecting || it->second.state == TunnelState::kConnected)) {
+    // A running engine's port, also while its tunnel is down (it refuses by itself, and its connections survive a
+    // short outage); the refuser port while no engine listens.
+    if (it != tunnels_.end() && it->second.port > 0 && it->second.process && it->second.state != TunnelState::kFailed) {
       return it->second.port;
     }
     return vpn::RefuserPort();
@@ -803,7 +807,6 @@ class VpnFeature : public Feature {
         t.port = ev->socks_port;
         if (t.state != TunnelState::kConnected) t.state = TunnelState::kConnecting;
         ApplyContexts(0);
-        WatchHandshake(id, gen);
         Changed();
         break;
       case vpn::EngineEvent::Type::kHandshake: {
@@ -837,35 +840,35 @@ class VpnFeature : public Feature {
         }
         break;
       case vpn::EngineEvent::Type::kDown:
+        if (ev->text == "requested") break;  // our own down (the engine is being stopped)
+        // The engine keeps retrying by itself and sends a handshake when the server answers again.
         LOG(WARNING) << "vpn: tunnel down: " << ev->text;
         t.state = TunnelState::kReconnecting;
-        t.error = ev->text.empty() ? "The connection to the VPN server dropped." : ev->text;
-        ApplyContexts(0);
-        WatchHandshake(id, gen);
+        t.since_ms = 0;
+        t.error = ev->text == "no_handshake" ? "The VPN server does not answer." : "The connection to the VPN server dropped.";
         Changed();
         break;
       case vpn::EngineEvent::Type::kError:
-        LOG(WARNING) << "vpn: engine error: " << ev->text;
-        t.error = ev->text;
-        Changed();
+        LOG(WARNING) << "vpn: engine error " << ev->code << ": " << ev->text;
+        if (ev->code == "bad_config" || ev->code == "bad_command") {
+          // The engine refused this location's configuration: retrying cannot help.
+          Fail(id, "The VPN engine refused this location's file" + (ev->text.empty() ? std::string(".") : ": " + ev->text) +
+                       " Replace the file in Settings.");
+        } else if (ev->code == "endpoint") {
+          t.error = "The VPN server's name could not be found. Trying again.";
+          RestartTunnel(id);
+        } else if (t.port == 0) {
+          // The up failed (socket, listen, ...): no tunnel. Start again with the backoff.
+          t.error = "The VPN could not start. Trying again.";
+          RestartTunnel(id);
+        } else {
+          t.error = ev->text;
+          Changed();
+        }
         break;
       default:
         break;
     }
-  }
-
-  void WatchHandshake(const std::string& id, int gen) {
-    PostDelayedToUi(
-        [alive = alive_, this, id, gen] {
-          if (!*alive) return;
-          auto i = tunnels_.find(id);
-          if (i == tunnels_.end() || i->second.generation != gen) return;
-          if (i->second.state == TunnelState::kConnected) return;
-          LOG(WARNING) << "vpn: no handshake in time; restarting the engine";
-          if (i->second.error.empty()) i->second.error = "The VPN server does not answer.";
-          RestartTunnel(id);
-        },
-        kHandshakeTimeoutMs);
   }
 
   void OnEngineExit(const std::string& id, int gen, int code) {

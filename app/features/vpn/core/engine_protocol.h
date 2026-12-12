@@ -38,6 +38,7 @@ struct EngineEvent {
   int rtt_ms = 0;           // kHandshake
   int64_t rx = 0, tx = 0;   // kStats
   std::string text;         // kDown reason / kError message (<= 200 bytes, control characters removed)
+  std::string code;         // kError: bad_config, bad_command, endpoint, socket, listen, ... (docs/bridge/vpn_engine.md)
 };
 
 // nullopt for a line that is not a JSON object with "ev" (logged and ignored by the caller), or a ready event

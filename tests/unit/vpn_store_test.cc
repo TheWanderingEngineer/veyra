@@ -133,6 +133,12 @@ TEST(VpnEngineProtocol, UpCommand) {
   EXPECT_EQ(p->Find("endpoint")->string, "[2a03::5]:51820");
   EXPECT_EQ(p->Find("allowed_ips")->array[0].string, "0.0.0.0/0");
   EXPECT_EQ(*p->Find("keepalive")->integer, 25);
+  // MTU outside the engine's 1280..1500 is brought into range.
+  Location big = l;
+  big.mtu = 9000;
+  EXPECT_NE(UpCommand(1, big, *SecretFromConfig(cfg)).find("\"mtu\":1500"), std::string::npos);
+  big.mtu = 600;
+  EXPECT_NE(UpCommand(1, big, *SecretFromConfig(cfg)).find("\"mtu\":1280"), std::string::npos);
   EXPECT_EQ(DownCommand(), "{\"cmd\":\"down\"}\n");
   EXPECT_EQ(StatsCommand(true), "{\"cmd\":\"stats\",\"on\":true}\n");
 }
@@ -156,10 +162,22 @@ TEST(VpnEngineProtocol, Events) {
   ASSERT_TRUE(down);
   EXPECT_EQ(down->type, EngineEvent::Type::kDown);
   EXPECT_EQ(down->text, "handshaketimeout");
-  auto err = ParseEngineEvent("{\"ev\":\"error\",\"message\":\"bad key\"}");
+  auto err = ParseEngineEvent("{\"ev\":\"error\",\"id\":1,\"code\":\"bad_config\",\"message\":\"bad key\"}");
   ASSERT_TRUE(err);
   EXPECT_EQ(err->type, EngineEvent::Type::kError);
   EXPECT_EQ(err->text, "bad key");
+  EXPECT_EQ(err->code, "bad_config");
+  // The real engine's extras (docs/bridge/vpn_engine.md): hello first, null rtt, pong, client_rejected.
+  auto hello = ParseEngineEvent("{\"ev\":\"hello\",\"version\":\"0.1.0\",\"protocol\":1}");
+  ASSERT_TRUE(hello);
+  EXPECT_EQ(hello->type, EngineEvent::Type::kUnknown);
+  auto nullrtt = ParseEngineEvent("{\"ev\":\"handshake\",\"rtt_ms\":null,\"first\":true}");
+  ASSERT_TRUE(nullrtt);
+  EXPECT_EQ(nullrtt->type, EngineEvent::Type::kHandshake);
+  EXPECT_EQ(nullrtt->rtt_ms, 0);
+  auto ready_id = ParseEngineEvent("{\"ev\":\"ready\",\"id\":3,\"socks\":\"127.0.0.1:53211\"}");
+  ASSERT_TRUE(ready_id);
+  EXPECT_EQ(ready_id->socks_port, 53211);
   auto other = ParseEngineEvent("{\"ev\":\"log\",\"x\":1}");
   ASSERT_TRUE(other);
   EXPECT_EQ(other->type, EngineEvent::Type::kUnknown);

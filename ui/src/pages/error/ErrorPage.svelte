@@ -14,7 +14,7 @@
   let retrying = $state(false);
   let retryButton: HTMLButtonElement;
 
-  document.title = copy.title;
+  document.title = base.title;
 
   function retry() {
     if (retrying) return;

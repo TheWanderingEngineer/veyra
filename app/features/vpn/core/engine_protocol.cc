@@ -47,7 +47,8 @@ std::string UpCommand(int id, const Location& location, const KeySecret& secret)
   AppendList(&out, location.addresses);
   out += ",\"dns\":";
   AppendList(&out, location.dns);
-  if (location.mtu > 0) out += ",\"mtu\":" + std::to_string(location.mtu);
+  // The engine takes 1280..1500 (docs/bridge/vpn_engine.md); a file's larger or smaller MTU is brought into range.
+  if (location.mtu > 0) out += ",\"mtu\":" + std::to_string(std::clamp(location.mtu, 1280, 1500));
   out += ",\"peer\":{\"public_key\":" + json::Quote(location.peer_public_key);
   if (!secret.preshared_key.empty()) {
     out += ",\"preshared_key\":" +
@@ -95,6 +96,8 @@ std::optional<EngineEvent> ParseEngineEvent(std::string_view line) {
     out.type = name == "down" ? EngineEvent::Type::kDown : EngineEvent::Type::kError;
     const json::Value* text = v->Find(name == "down" ? "reason" : "message");
     if (text && text->is_string()) out.text = CleanText(text->string);
+    const json::Value* code = v->Find("code");
+    if (code && code->is_string()) out.code = CleanText(code->string).substr(0, 40);
   } else {
     out.type = EngineEvent::Type::kUnknown;
   }
