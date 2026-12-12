@@ -34,6 +34,12 @@ bool IsPlainName(std::string_view s) {
   return CleanText(s, 40) == s;  // no control characters, bidi overrides or stray whitespace
 }
 
+// Adds the file names of |e| to |files|; false if one is taken already.
+bool ClaimFiles(const LiveBackground& e, std::set<std::string>& files) {
+  if (!files.insert(e.file).second || !files.insert(e.poster).second) return false;
+  return e.preview.empty() || files.insert(e.preview).second;
+}
+
 std::vector<LiveBackground> ValidBuiltIns() {
   static const LiveBackground kEntries[] = {
       {},  // keeps the array non-empty while the table is empty; skipped below (invalid)
@@ -42,11 +48,25 @@ std::vector<LiveBackground> ValidBuiltIns() {
   std::vector<LiveBackground> out;
   std::set<std::string> ids, files;
   for (const LiveBackground& e : kEntries) {
-    if (!IsValidLiveEntry(e) || !ids.insert(e.id).second || !files.insert(e.file).second ||
-        !files.insert(e.poster).second) {
+    if (out.size() >= kMaxLiveItems || !IsValidLiveEntry(e) || !ids.insert(e.id).second || !ClaimFiles(e, files)) {
       continue;
     }
     out.push_back(e);
+  }
+  return out;
+}
+
+std::vector<LiveCollection> ValidCollections() {
+  static const LiveCollection kCollections[] = {
+#include "app/features/newtab/core/live_collections.inc"
+  };
+  std::vector<LiveCollection> out;
+  std::set<std::string_view> ids;
+  for (const LiveCollection& c : kCollections) {
+    if (!IsValidLiveId(c.id) || !IsPlainName(c.name) || c.description.size() > 120 || !ids.insert(c.id).second) {
+      continue;
+    }
+    out.push_back(c);
   }
   return out;
 }
@@ -56,6 +76,27 @@ std::vector<LiveBackground> ValidBuiltIns() {
 const std::vector<LiveBackground>& BuiltInLiveCatalog() {
   static const std::vector<LiveBackground> catalog = ValidBuiltIns();
   return catalog;
+}
+
+const std::vector<LiveCollection>& LiveCollections() {
+  static const std::vector<LiveCollection> collections = ValidCollections();
+  return collections;
+}
+
+bool IsLiveCollection(std::string_view id) {
+  for (const LiveCollection& c : LiveCollections()) {
+    if (c.id == id) return true;
+  }
+  return false;
+}
+
+bool IsValidLiveTags(std::string_view tags) {
+  if (tags.size() > kMaxLiveTagChars) return false;
+  if (tags.empty()) return true;
+  if (tags.front() == ' ' || tags.back() == ' ' || tags.find("  ") != std::string_view::npos) return false;
+  return std::all_of(tags.begin(), tags.end(), [](char c) {
+    return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == ' ';
+  });
 }
 
 bool IsValidLiveId(std::string_view id) {
@@ -73,17 +114,24 @@ bool IsValidLiveEntry(const LiveBackground& e, std::string* why) {
   };
   if (!IsValidLiveId(e.id)) return fail("invalid id");
   if (!IsPlainName(e.name)) return fail("invalid name");
-  if (std::find(std::begin(kLiveCategories), std::end(kLiveCategories), e.category) == std::end(kLiveCategories)) {
-    return fail("unknown category");
-  }
+  if (!IsLiveCollection(e.collection)) return fail("unknown collection");
+  if (!IsValidLiveTags(e.tags)) return fail("invalid tags");
   if (!IsFileName(e.file, "webm")) return fail("invalid file name");
   if (e.bytes == 0 || e.bytes > kMaxLiveVideoBytes) return fail("invalid size");
   if (!IsSha256Hex(e.sha256)) return fail("invalid sha256");
   if (!IsFileName(e.poster, "webp")) return fail("invalid poster name");
   if (e.poster_bytes == 0 || e.poster_bytes > kMaxLivePosterBytes) return fail("invalid poster size");
   if (!IsSha256Hex(e.poster_sha256)) return fail("invalid poster sha256");
+  if (e.preview.empty()) {
+    if (e.preview_bytes != 0 || !e.preview_sha256.empty()) return fail("preview size or sha256 without a preview");
+  } else {
+    if (!IsFileName(e.preview, "webm")) return fail("invalid preview name");
+    if (e.preview_bytes == 0 || e.preview_bytes > kMaxLivePreviewBytes) return fail("invalid preview size");
+    if (!IsSha256Hex(e.preview_sha256)) return fail("invalid preview sha256");
+  }
   if (e.width < 320 || e.width > 3840 || e.height < 180 || e.height > 2160) return fail("invalid dimensions");
   if (e.tone != "dark" && e.tone != "light") return fail("invalid tone");
+  if (e.seconds < 1 || e.seconds > kMaxLiveSeconds) return fail("invalid seconds");
   return true;
 }
 
@@ -92,13 +140,13 @@ std::optional<std::vector<LiveBackground>> ParseLiveCatalog(std::string_view jso
     if (error) *error = why;
     return std::nullopt;
   };
-  if (json.size() > 256 * 1024) return fail("catalog too large");
+  if (json.size() > 1024 * 1024) return fail("catalog too large");
   std::string parse_error;
   const std::optional<update::json::Value> doc = update::json::Parse(json, &parse_error);
   if (!doc || !doc->is_object()) return fail("not a JSON object: " + parse_error);
   const update::json::Value* items = doc->Find("items");
   if (!items || items->type != update::json::Value::Type::kArray) return fail("items missing");
-  if (items->array.size() > 64) return fail("too many items");
+  if (items->array.size() > kMaxLiveItems) return fail("too many items");
   std::vector<LiveBackground> out;
   std::set<std::string> ids, files;
   for (const update::json::Value& v : items->array) {
@@ -114,22 +162,28 @@ std::optional<std::vector<LiveBackground>> ParseLiveCatalog(std::string_view jso
     LiveBackground e;
     e.id = text("id");
     e.name = text("name");
-    e.category = text("category");
+    e.collection = text("collection");
+    e.tags = text("tags");
     e.file = text("file");
     e.sha256 = text("sha256");
     e.poster = text("poster");
     e.poster_sha256 = text("posterSha256");
+    e.preview = text("preview");
+    e.preview_sha256 = text("previewSha256");
     e.tone = text("tone");
-    const int64_t bytes = number("bytes"), poster_bytes = number("posterBytes");
+    const int64_t bytes = number("bytes"), poster_bytes = number("posterBytes"), preview_bytes = number("previewBytes");
+    const int64_t seconds = number("seconds");
     const int64_t width = number("width"), height = number("height");
     e.bytes = bytes > 0 ? static_cast<uint64_t>(bytes) : 0;
     e.poster_bytes = poster_bytes > 0 ? static_cast<uint64_t>(poster_bytes) : 0;
+    e.preview_bytes = preview_bytes > 0 ? static_cast<uint64_t>(preview_bytes) : 0;
+    e.seconds = seconds > 0 && seconds <= kMaxLiveSeconds ? static_cast<int>(seconds) : 0;
     e.width = width > 0 && width < 100000 ? static_cast<int>(width) : 0;
     e.height = height > 0 && height < 100000 ? static_cast<int>(height) : 0;
     std::string why;
     if (!IsValidLiveEntry(e, &why)) return fail(why);
     if (!ids.insert(e.id).second) return fail(e.id + ": repeated id");
-    if (!files.insert(e.file).second || !files.insert(e.poster).second) return fail(e.id + ": repeated file name");
+    if (!ClaimFiles(e, files)) return fail(e.id + ": repeated file name");
     out.push_back(std::move(e));
   }
   return out;
@@ -144,8 +198,9 @@ const LiveBackground* FindLive(const std::vector<LiveBackground>& catalog, std::
 
 std::optional<LiveFile> FindLiveFile(const std::vector<LiveBackground>& catalog, std::string_view name) {
   for (const LiveBackground& e : catalog) {
-    if (e.file == name) return LiveFile{&e, false};
-    if (e.poster == name) return LiveFile{&e, true};
+    if (e.file == name) return LiveFile{&e, LiveFileKind::kVideo};
+    if (e.poster == name) return LiveFile{&e, LiveFileKind::kPoster};
+    if (!e.preview.empty() && e.preview == name) return LiveFile{&e, LiveFileKind::kPreview};
   }
   return std::nullopt;
 }
@@ -166,6 +221,41 @@ std::vector<std::string> StaleLiveFiles(const std::vector<LiveBackground>& catal
     const std::optional<LiveFile> known = FindLiveFile(catalog, name);
     const bool keep = known && (part ? f.size < known->bytes() : f.size == known->bytes());
     if (!keep) out.push_back(f.name);
+  }
+  return out;
+}
+
+std::set<std::string> LiveIdsInUse(const std::vector<std::string>& backgrounds) {
+  std::set<std::string> out;
+  for (const std::string& value : backgrounds) {
+    if (IsLiveBackgroundValue(value)) out.insert(value.substr(kLivePrefix.size()));
+  }
+  return out;
+}
+
+std::vector<std::string> UnusedLiveVideos(const std::vector<LiveBackground>& catalog,
+                                          const std::set<std::string>& downloaded,
+                                          const std::set<std::string>& in_use, const std::set<std::string>& keep) {
+  std::vector<std::string> out;
+  for (const std::string& id : downloaded) {
+    if (FindLive(catalog, id) && !in_use.count(id) && !keep.count(id)) out.push_back(id);
+  }
+  return out;
+}
+
+std::vector<std::string> PreviewsToEvict(std::vector<PreviewUse> previews, uint64_t cap, std::string_view keep) {
+  uint64_t total = 0;
+  for (const PreviewUse& p : previews) total += p.size;
+  // Oldest use first (ties: by name, so the choice is stable).
+  std::sort(previews.begin(), previews.end(), [](const PreviewUse& a, const PreviewUse& b) {
+    return a.last_used != b.last_used ? a.last_used < b.last_used : a.name < b.name;
+  });
+  std::vector<std::string> out;
+  for (const PreviewUse& p : previews) {
+    if (total <= cap) break;
+    if (p.name == keep) continue;
+    out.push_back(p.name);
+    total -= p.size;
   }
   return out;
 }

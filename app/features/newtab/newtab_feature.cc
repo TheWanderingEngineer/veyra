@@ -36,7 +36,8 @@ bool IsPageCommand(std::string_view cmd) {
          cmd == "newtab.updateShortcut" || cmd == "newtab.removeShortcut" ||
          cmd == "newtab.moveShortcut" || cmd == "newtab.getWallpaper" ||
          cmd == "newtab.setWallpaper" || cmd == "newtab.clearWallpaper" || cmd == "newtab.liveList" ||
-         cmd == "newtab.liveDownload" || cmd == "newtab.liveRemove";
+         cmd == "newtab.liveDownload" || cmd == "newtab.liveRemove" || cmd == "newtab.livePosters" ||
+         cmd == "newtab.livePreview";
 }
 
 CefRefPtr<CefDictionaryValue> ConfigToDict(const Config& config) {
@@ -292,6 +293,10 @@ void NewtabFeature::HandleCommand(const BridgeRequest& request,
     LiveDownload(request, callback);
   } else if (cmd == "newtab.liveRemove") {
     LiveRemove(request, callback);
+  } else if (cmd == "newtab.livePosters") {
+    LivePosters(request, callback);
+  } else if (cmd == "newtab.livePreview") {
+    LivePreview(request, callback);
   } else {
     ReplyError(callback, 404, "unknown command");
   }
@@ -566,6 +571,7 @@ void NewtabFeature::WriteSyncedBackground(const std::string& json) {
 
 void NewtabFeature::AfterConfigSaved(const ConfigPatch& patch, const Config& before, const Config& after) {
   if (!host_) return;
+  LiveApplied(patch);
   auto sync_on = [](const Config& c) {
     auto it = c.find(newtab::kSyncBackgroundKey);
     return it != c.end() && std::get<bool>(it->second);
@@ -606,8 +612,10 @@ void NewtabFeature::ApplySyncedBackground(bool adopt) {
     const ConfigPatch apply = adopt ? newtab::AdoptBackground(pref, local, known)
                                     : newtab::IncomingBackground(seen, pref, local, known);
     const bool ok = apply.empty() || newtab::SaveConfig(db, apply);
-    PostToUi([this, alive, ok, pref, changed = !apply.empty()] {
+    PostToUi([this, alive, ok, pref, apply] {
       if (alive.expired() || !host_ || !ok) return;
+      const bool changed = !apply.empty();
+      LiveApplied(apply);
       // Seen only if the pref is still the one applied (another change may have arrived meanwhile).
       if (host_->Prefs().GetString(newtab::kBackgroundPref) == pref) {
         host_->Prefs().Set(newtab::kBackgroundSeenPref, pref);
@@ -629,7 +637,16 @@ void NewtabFeature::OnLiveChanged(const std::string& id) {
   host_->Broadcast("newtab.live", data);
 }
 
-// {posters?: boolean} -> {available, items}. With posters, missing posters are downloaded (not for private
+// A saved change that shows a live clip: once its video is on disk, the clips no profile uses are deleted.
+void NewtabFeature::LiveApplied(const ConfigPatch& patch) {
+  for (const auto& [key, value] : patch) {
+    const std::string* s = std::get_if<std::string>(&value);
+    if (!s || key.size() < 11 || key.compare(key.size() - 11, 11, ".background") != 0) continue;
+    if (newtab::IsLiveBackgroundValue(*s)) LiveBackgrounds::Get().Applied(s->substr(newtab::kLivePrefix.size()));
+  }
+}
+
+// {posters?: boolean} -> {available, collections, items}. With posters, missing posters are downloaded (not for private
 // windows: nothing is fetched on their behalf).
 void NewtabFeature::LiveList(const BridgeRequest& request, BridgeCallback callback) {
   const bool posters = request.args->GetType("posters") == VTYPE_BOOL && request.args->GetBool("posters");
@@ -668,6 +685,49 @@ void NewtabFeature::LiveRemove(const BridgeRequest& request, BridgeCallback call
   std::string why;
   if (!newtab::IsValidLiveId(id) || !LiveBackgrounds::Get().Remove(id, &why)) {
     ReplyError(callback, 404, "unknown live background");
+    return;
+  }
+  ReplyDictionary(callback, LiveBackgrounds::Get().Item(id));
+}
+
+// {ids: string[]} -> {queued}: the posters of the library cards in view (not for private windows: nothing is
+// fetched on their behalf; they show the posters already on this device).
+void NewtabFeature::LivePosters(const BridgeRequest& request, BridgeCallback callback) {
+  CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
+  if (request.args->GetType("ids") != VTYPE_LIST) {
+    ReplyError(callback, 400, "expected {ids: string[]}");
+    return;
+  }
+  CefRefPtr<CefListValue> list = request.args->GetList("ids");
+  if (list->GetSize() > newtab::kMaxLiveItems) {
+    ReplyError(callback, 400, "too many ids");
+    return;
+  }
+  std::vector<std::string> ids;
+  for (size_t i = 0; i < list->GetSize(); ++i) {
+    if (list->GetType(i) != VTYPE_STRING) continue;
+    const std::string id = list->GetString(i).ToString();
+    if (newtab::IsValidLiveId(id)) ids.push_back(id);
+  }
+  out->SetInt("queued", request.is_private ? 0 : LiveBackgrounds::Get().Posters(ids));
+  ReplyDictionary(callback, out);
+}
+
+// {id} -> LiveItem: the hover preview of |id| (queued ahead of other small files).
+void NewtabFeature::LivePreview(const BridgeRequest& request, BridgeCallback callback) {
+  if (request.is_private) {
+    ReplyError(callback, 403, "not available in private windows");
+    return;
+  }
+  if (request.args->GetType("id") != VTYPE_STRING) {
+    ReplyError(callback, 400, "expected {id: string}");
+    return;
+  }
+  const std::string id = request.args->GetString("id").ToString();
+  std::string why;
+  if (!newtab::IsValidLiveId(id) || !LiveBackgrounds::Get().Preview(id, &why)) {
+    const bool no_server = why == "no update server is configured" || why == "no preview";
+    ReplyError(callback, no_server ? 409 : 404, no_server ? why : std::string("unknown live background"));
     return;
   }
   ReplyDictionary(callback, LiveBackgrounds::Get().Item(id));

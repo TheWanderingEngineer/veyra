@@ -9,12 +9,13 @@
 //   clearWallpaper                          veyra://newtab (set/clear: not
 //                                           from private windows)
 //   newtab.liveList / liveDownload /
-//   liveRemove                              veyra://newtab (download/remove: not from private windows)
+//   liveRemove / livePosters / livePreview  veyra://newtab (download/remove/preview: not from private windows;
+//                                           posters: nothing fetched for private windows)
 //   event newtab.changed {what: "config"|"shortcuts"|"wallpaper"}
 //   event newtab.live {item}                a live background's download state changed
 // The background is mirrored into the synced pref "newtab.background" (core/background_sync.h); live
 // backgrounds are downloaded by the process-wide LiveBackgrounds and served at veyra://livebg/ (live_scheme.h).
-// Covers: NTP-001 (local data only), NTP-003, NTP-004 (widget toggles)
+// Covers: NTP-001 (local data only), NTP-003, NTP-004 (widget toggles), NTP-006 (live background library), NTP-007 (only the clip in use on disk)
 
 #pragma once
 
@@ -57,6 +58,9 @@ class NewtabFeature : public Feature, public LiveBackgrounds::Listener {
   void LiveList(const BridgeRequest& request, BridgeCallback callback);
   void LiveDownload(const BridgeRequest& request, BridgeCallback callback);
   void LiveRemove(const BridgeRequest& request, BridgeCallback callback);
+  void LivePosters(const BridgeRequest& request, BridgeCallback callback);
+  void LivePreview(const BridgeRequest& request, BridgeCallback callback);
+  void LiveApplied(const newtab::ConfigPatch& patch);
   // Broadcasts newtab.changed {what} (UI thread).
   void NotifyChanged(const char* what);
   // LiveBackgrounds::Listener: broadcasts newtab.live.
