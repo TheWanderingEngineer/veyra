@@ -35,6 +35,7 @@
 #include "app/core/profile_hub.h"
 #include "app/core/url_input.h"
 #include "app/core/veyra_window.h"
+#include "app/features/privacy/core/privacy_policy.h"
 #include "app/features/vault/clipboard.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
@@ -206,6 +207,14 @@ void VeyraWindow::ApplyPageDefaults(CefRefPtr<CefRequestContext> context) {
   if (!context->CanSetPreference("spellcheck.use_spelling_service") ||
       !context->SetPreference("spellcheck.use_spelling_service", no, error)) {
     LOG(ERROR) << "Cannot set spellcheck.use_spelling_service: " << error.ToString();
+  }
+  // PRIV-021: no hyperlink-auditing pings. Chromium (like Chrome) honors
+  // <a ping="...">: a click on such a link also POSTs to every listed address,
+  // usually a click tracker on another site. Firefox and Brave send none; the
+  // link itself works the same. Checked by tests/privacy/fingerprint_e2e.ps1.
+  if (!context->CanSetPreference(privacy::kHyperlinkAuditingPref) ||
+      !context->SetPreference(privacy::kHyperlinkAuditingPref, no, error)) {
+    LOG(ERROR) << "Cannot set " << privacy::kHyperlinkAuditingPref << ": " << error.ToString();
   }
 #if defined(OS_MAC)
   // REL-012: the FedCM API (navigator.credentials.get({identity}), e.g.
