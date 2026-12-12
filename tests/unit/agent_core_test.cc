@@ -116,7 +116,8 @@ TEST(AgentAllowlist, ForbiddenAreasStayClosed) {
   for (const char* cmd : {"passwords.list", "passwords.reveal", "profiles.create", "agent.answer", "agent.set",
                           "extensions.remove", "app.quit", "events.subscribe", "ui.ready", "sync.recoveryKit",
                           "sync.exportSecret", "vault.testReset", "wheel.testHold", "bookmarks.export",
-                          "settings.import", "sync.pairingCode", "privacy.clearCookies", "sync.deviceToken"}) {
+                          "settings.import", "sync.pairingCode", "privacy.clearCookies", "sync.deviceToken", "vpn.set",
+                          "vpn.status", "vpn.list", "vpn.import"}) {
     EXPECT_TRUE(IsForbiddenCommand(cmd)) << cmd;
     EXPECT_FALSE(IsBridgeCommandAllowed(cmd)) << cmd;
   }

@@ -231,7 +231,7 @@ Veyra is successful when it can **reliably replace the developer's everyday brow
 - Public distribution, multi-tenant sync hosting, monetization, or an extension store.
 - Guaranteed parity with every Chrome extension or Chrome-only feature.
 - Autonomous AI agents that click, type or submit on websites (v1). The AI is read-and-assist only.
-- Built-in VPN, Tor, or crypto wallet.
+- Tor or a crypto wallet. (A built-in VPN was a non-goal until 2026-12-12; it is now Section 36, Veyra only.)
 
 ---
 
@@ -1678,6 +1678,26 @@ Added 2026-12-11 (spec item 5: tools for every Veyra feature an agent can use th
 | **AGT-032** | P1 | Workspace tools: list documents of every kind (and recently deleted), read a document as structured JSON (Kanban, mind map, dashboard, Pomodoro, Canvas texts), open, create, delete (sensitive), restore; Kanban add / update / move / archive a card, checklist items, priority, due date, labels; mind map add a topic; dashboard add a widget (notes, to-dos, quick links, countdown, others unconfigured); Pomodoro status and start / pause / toggle / skip / reset through the documented route. Edits are the pages' own (limits, ids) and an open page shows them. |
 | **AGT-033** | P1 | Settings tools: get every user-facing setting (key, section, label, description, current value, allowed values, synced or not, read-only reason), search settings by words, change one (sensitive; validated like the Settings page and written through the same bridge command; the card shows current and new value and warns when a protection goes down). Never secrets, never the connector's own settings; password settings read-only. |
 | **AGT-034** | P1 | Shields (tab status and counts, settings and lists, per-site on/off and level: sensitive, a filter list off: sensitive), sync and devices (status without keys or sign-in flow data, devices, other devices' tabs, send a tab: sensitive), translation (translate / show original, state), reader view, ambient sounds (status, play a preset or mix with a sleep timer, pause), the Quick Wheel's configuration, and an allow-list of command palette commands. |
+
+## 36. Built-in VPN (Veyra only)
+
+Added 2026-12-12 (owner request: Veyra's browsing through his own WireGuard VPN; it left the non-goals). Decision and
+threat model: ADR-0015; contracts: `docs/bridge/vpn.md` (browser side and UI), `docs/bridge/vpn_engine.md` (engine).
+
+| ID | Pri | Requirement |
+|---|---|---|
+| **VPN-001** | P1 | Import WireGuard `.conf` files (several at once, drag and drop, paste, `.zip` archives) into the profile's locations; clear errors with line numbers; scripts and routing keys are read past and listed. The keys go only into the OS keystore (never logged, synced, shown again, sent to a page); the rest is stored in the profile. Replace a location's file; remove a location (its keys deleted). |
+| **VPN-002** | P1 | Country and city from the file name (Mullvad, Proton VPN incl. Secure Core, IVPN, AirVPN, Windscribe), else `# Country:` / `# City:` / `# Name:` comments, else the endpoint name; else the owner picks. Names, country, city editable; favorites. |
+| **VPN-003** | P1 | The tunnel runs in a separate engine program (`veyra-vpn`) started by Veyra, offering SOCKS5 on 127.0.0.1 to that Veyra only; nothing of the system changes (no driver, adapter, route, admin right, registry). The engine is restarted with a backoff when it dies; a tunnel outage recovers by itself. |
+| **VPN-004** | P1 | Kill switch, always on: while the VPN is on for a window and its tunnel is not up, nothing of it loads outside the VPN; the tab shows "VPN is reconnecting…" (or why it can't connect) and reloads by itself when connected. |
+| **VPN-005** | P1 | Scope per profile: normal windows (default), private windows, or both; private windows may use their own location. Private windows of every profile follow the Default profile. |
+| **VPN-006** | P1 | No leaks: names resolved only inside the tunnel; WebRTC only through the proxy (`disable_non_proxied_udp`) while on; no QUIC outside it; IPv6 only through the tunnel (or not at all); connections opened before a switch are closed; prefetch off; extensions, service workers and downloads of covered windows use it too. |
+| **VPN-007** | P1 | Always direct: this device, the local network (RFC 1918, link-local, ULA, `.local`, `.home.arpa`, plain host names), Tailscale (100.64.0.0/10, `*.ts.net`), plus the owner's own sites and ranges (up to 50). |
+| **VPN-008** | P1 | Agents (ADR-0014) cannot use, read or change the VPN: `vpn.*` forbidden, prefs outside the settings schema. |
+| **VPN-009** | P1 | Sidebar: a badge at the end of the address field (flag and country code with a state dot; a quiet shield when off; red when it can't connect) opening a popover with on/off, the state and latency, and a location picker (favorites, recent, all by country, search). Lazy chunks only. |
+| **VPN-010** | P1 | Settings → VPN (lazy section): on/off with the state, traffic and time connected; locations (import, edit, replace, remove); where it is used; always-direct list; locally drawn flags. Theme, finish and palette live; keyboard; RTL; reduced motion. |
+| **VPN-011** | P2 | Performance: at least 300 Mbit/s through the tunnel on the reference PC, under 3 % page-load overhead beyond the tunnel's own latency, pages flowing within 1 s of the handshake. |
+| **VPN-012** | P1 | Tests: unit tests of the parser, location guess, bypass rules, store and engine protocol; e2e on Windows and macOS with a stub engine and with the real engine and its test peer (pages through the tunnel, DNS in the tunnel, WebRTC, kill switch, bypass, private windows). |
 
 ---
 

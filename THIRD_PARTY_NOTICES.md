@@ -179,3 +179,31 @@ Mozilla's files unmodified, and every file is pinned by size and SHA-256 in
 | Firefox Translations models, Arabic -> English and English -> Arabic (model, lexical shortlist, SentencePiece vocabulary) | 2.2 (base-memory) | MPL-2.0 | Mozilla Remote Settings `translations-models`; https://github.com/mozilla/translations |
 
 MPL-2.0 is file-level copyleft: the files are distributed unmodified, and their source is at the addresses above.
+
+## VPN engine: BoringTun, smoltcp and their Rust dependencies
+
+Linked statically into the VPN engine `veyra-vpn` (Windows `veyra-vpn.exe` next to `veyra.exe`; macOS
+`Veyra.app/Contents/MacOS/veyra-vpn`), built from `app/vpn_engine/` (docs/bridge/vpn_engine.md). Versions are pinned
+by `app/vpn_engine/Cargo.lock`; sources are the crates.io packages of these versions, unmodified. Some crates apply
+only to one platform (windows-sys on Windows, libc/nix on macOS) or only to the build (cc, proc-macro2, quote, syn,
+serde_derive and other *-derive / *-macros crates, rustc_version, semver, shlex, find-msvc-tools, version_check).
+
+| Crate | Version | License | Notes |
+|---|---|---|---|
+| boringtun (Cloudflare's WireGuard implementation, https://github.com/cloudflare/boringtun) | 0.7.1 | BSD-3-Clause | Copyright (c) 2019 Cloudflare, Inc. WireGuard is a registered trademark of Jason A. Donenfeld. |
+| smoltcp (https://github.com/smoltcp-rs/smoltcp), managed | 0.14.0, 0.8.0 | 0BSD | Userspace TCP/IP stack. Copyright (C) smoltcp contributors. |
+| ring (https://github.com/briansmith/ring) | 0.17.14 | Apache-2.0 AND ISC | ChaCha20-Poly1305 for WireGuard data packets; includes code derived from BoringSSL and OpenSSL under ISC-style terms (the crate's LICENSE, LICENSE-BoringSSL, LICENSE-other-bits). |
+| untrusted | 0.9.0 | ISC | Copyright 2015-2016 Brian Smith. |
+| x25519-dalek, curve25519-dalek | 2.0.1, 4.1.3 | BSD-3-Clause | Copyright (c) 2016-2021 isis agora lovecruft, Henry de Valence; (c) 2019-2021 DebugSteven. |
+| subtle | 2.6.1 | BSD-3-Clause | Copyright (c) 2016-2024 Isis Agora Lovecruft, Henry de Valence. |
+| ip_network, ip_network_table | 0.4.1, 0.2.0 | BSD-2-Clause | Copyright (c) 2017, 2018 Jakub Onderka. |
+| ip_network_table-deps-treebitmap | 0.5.0 | MIT | |
+| fiat-crypto | 0.2.9 | MIT OR Apache-2.0 OR BSD-1-Clause | |
+| tokio, tokio-macros, mio, bytes | 1.54.2, 2.7.2, 1.2.6, 1.12.2 | MIT | |
+| tracing, tracing-core, tracing-attributes | 0.1.44, 0.1.37, 0.1.32 | MIT | |
+| generic-array, cfg_aliases, nix, redox_syscall, zmij | 0.14.7, 0.2.2, 0.31.4, 0.5.18, 1.0.23 | MIT | |
+| chacha20, chacha20poly1305, poly1305, pin-project-lite, portable-atomic, zeroize, zeroize_derive | 0.9.1, 0.10.1, 0.8.0, 0.2.19, 1.15.0, 1.9.2, 1.5.0 | Apache-2.0 OR MIT | |
+| byteorder, memchr | 1.5.1, 2.8.4 | Unlicense OR MIT | |
+| unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | Build only. |
+| wasi | 0.11.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Not used on Windows/macOS (lock file entry). |
+| aead, base64, bitflags (1.3.2, 2.13.2), blake2, block-buffer, cc, cfg-if, cipher, cpufeatures, crypto-common, curve25519-dalek-derive, defmt, defmt-macros, defmt-parser, digest, find-msvc-tools, getrandom, hash32, heapless, hex, hmac, inout, itoa, libc, lock_api, opaque-debug, parking_lot, parking_lot_core, proc-macro2, quote, rand_core, rustc_version, scopeguard, semver, serde, serde_core, serde_derive, serde_json, shlex, smallvec, socket2, stable_deref_trait, syn (2, 3), thiserror, thiserror-impl, typenum, universal-hash, version_check, windows-link, windows-sys (0.52, 0.61), windows-targets and windows_* 0.52.6 | as in `Cargo.lock` | MIT OR Apache-2.0 | |

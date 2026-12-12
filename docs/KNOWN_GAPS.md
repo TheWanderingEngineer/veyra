@@ -180,6 +180,30 @@ The collection adapters (`app/features/sync/collections`) run in the Windows syn
 | Agent window on macOS | macOS shows the new window in front; Veyra puts the owner's window back right away (a short flash). Windows shows it behind without a flash | Brief flash on the Mac | AGT-009 |
 | Toasts over the pill | A sidebar toast (e.g. "Tab moved") can cover the pill for a few seconds | Stop is also in Settings | AGT-005 |
 
+## Built-in VPN (VPN-*)
+
+| Item | Status | Impact | Related IDs |
+|---|---|---|---|
+| Private windows of other profiles | Private windows share one in-memory context in the whole app, so they follow the Default profile's VPN (its scope and private location), whichever profile opened them | Another profile's VPN choice does not reach its private windows | VPN-005 |
+| Background requests | Sync, updates, filter lists and translation files use the Default profile's context: they follow its normal-window VPN choice (bypasses included: the sync/update server is on Tailscale) | With the Default profile's VPN off, they go direct even if another profile's is on | VPN-006 |
+| Network change / wake hint | Veyra sends the engine `network_changed` when the machine's interface addresses change or it wakes from sleep, checked every 2 s while an engine runs (app/features/vpn/net_watch.cc); a change that keeps the same addresses (e.g. the router's upstream) is not seen | Up to ~2 s of failing requests after a switch; not tested on a real Wi-Fi switch or sleep | VPN-003 |
+| Server gone while the network stays | The engine calls a tunnel down only after a handshake has been outstanding for 10 s; with no network change it starts one at the next rekey (about 2 min) or when sent data stays unanswered | Pages can wait up to ~2 min before the "VPN is reconnecting" page shows; nothing leaks meanwhile | VPN-004 |
+| Location switch | A switch starts a new engine and closes all open connections of the profile (WebSockets, WebRTC calls and downloads in flight drop once) | Running calls drop on a switch | VPN-006 |
+| Proxy left in place at quit | The profile's proxy pref keeps the last engine's port after quit (fail closed); the next start points it at the new engine, or resets it when the VPN is off | None while Veyra runs; another browser does not read Veyra's profile | VPN-004 |
+| Rail (collapsed sidebar) | The VPN badge lives in the address field, which the rail replaces with a search button: no VPN badge in the rail | Open the panel to see or switch the VPN | VPN-009 |
+| QUIC and WebRTC under the VPN | Chromium does not use QUIC through a SOCKS proxy, and WebRTC only over TCP relays (TURN/TCP): calls that need UDP may fail or fall back | Some video calls may not connect while the VPN is on | VPN-006 |
+
+## VPN engine (veyra-vpn, docs/bridge/vpn_engine.md)
+
+| Item | Status | Impact | Related IDs |
+|---|---|---|---|
+| UDP through the VPN | The proxy is SOCKS5 CONNECT only (Chromium's SOCKS5 client has no UDP). QUIC/HTTP3 falls back to TCP; WebRTC goes over TURN/TCP or not at all | Slightly slower first loads on QUIC sites; some calls need TURN/TCP | VPN |
+| DNS answers larger than one UDP packet | Asked over UDP inside the tunnel; a truncated answer is not retried over TCP | Such a name fails to resolve (rare: huge TXT/record sets, not normal web names) | VPN |
+| One thread per engine | WireGuard + TCP stack run on one core | Local test tunnel: ~1.7 Gbit/s down / 2.7 up on the M2 Mac, 300-800 Mbit/s on the busy PC; real servers are slower than that anyway | VPN |
+| Both directions full at once | A smoltcp zero-window behaviour is worked around (src/zerowin.rs); recovery can still take a few seconds | Rare short stall on a connection that uploads and downloads at full speed at the same time | VPN |
+| Real WireGuard servers | Tested against the BoringTun-based test peer only (the same protocol code Cloudflare WARP uses), not yet against a commercial server or kernel WireGuard | First live test with a provider's .conf needs a human | VPN |
+| Network changes | The engine notices sleep/wake itself; a Wi-Fi/Ethernet switch while awake is noticed by WireGuard's keepalive (25 s) unless the browser sends network_changed | Up to ~25 s of failing requests after a network switch if the browser does not tell the engine | VPN |
+
 ## Maintenance
 
 - Add a row when a new gap is found (including extension-specific gaps — those go in `docs/EXTENSIONS_COMPAT.md`, EXT-005).

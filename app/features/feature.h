@@ -726,4 +726,11 @@ class FeatureRegistry {
 CefRefPtr<CefResourceRequestHandler> CombineResourceRequestHandlers(
     std::vector<CefRefPtr<CefResourceRequestHandler>> handlers);
 
+// Process-wide hooks for the private windows' in-memory request context (shared by every profile, INC-001): each
+// runs on the UI thread right after a new private context is initialized, before its first page loads (the VPN's
+// proxy for private windows, app/features/vpn). The window code calls RunPrivateContextHooks. Remove with the id.
+int AddPrivateContextHook(std::function<void(CefRefPtr<CefRequestContext>)> hook);
+void RemovePrivateContextHook(int id);
+void RunPrivateContextHooks(CefRefPtr<CefRequestContext> context);
+
 }  // namespace veyra

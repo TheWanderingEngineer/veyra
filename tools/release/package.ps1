@@ -37,7 +37,8 @@ if (-not $OutDir) { $OutDir = Join-Path $root 'dist' }
 $BuildDir = (Resolve-Path $BuildDir).Path
 $tool = Join-Path $BuildDir 'veyra_release_tool.exe'
 $launcher = Join-Path $BuildDir 'veyra_launcher.exe'
-foreach ($f in @($tool, $launcher, (Join-Path $BuildDir 'veyra.exe'), (Join-Path $BuildDir 'veyra.dll'))) {
+foreach ($f in @($tool, $launcher, (Join-Path $BuildDir 'veyra.exe'), (Join-Path $BuildDir 'veyra.dll'),
+    (Join-Path $BuildDir 'veyra-vpn.exe'))) {
   if (-not (Test-Path $f)) { throw "Missing $f - build Veyra first (tools/build.ps1)." }
 }
 
@@ -75,7 +76,12 @@ New-Item -ItemType Directory -Force $stage | Out-Null
 # veyra_brand_paks.exe rewrites the locale packs at build time (tools/brand_paks.cc); nothing runs it after that
 # (PERF-032: it shipped in every package up to 0.3.4, 0.35 MB).
 $exclude = @('*.pdb', '*.lib', '*.exp', '*.ilk', '*.log', 'veyra_set_icon.exe', 'veyra_launcher.exe',
+<<<<<<< HEAD
   'veyra_release_tool.exe', 'veyra_brand_paks.exe', 'veyra-version-override', 'veyra-test-crash-at-start')
+=======
+  'veyra_release_tool.exe', 'veyra-version-override', 'veyra-test-crash-at-start',
+  'veyra-vpn-testpeer.exe')  # Test-only WireGuard peer (VEYRA_TEST_HOOKS builds; docs/bridge/vpn_engine.md).
+>>>>>>> vpn-ui
 Get-ChildItem -Path $BuildDir -Force | Where-Object {
   $name = $_.Name
   -not ($exclude | Where-Object { $name -like $_ })

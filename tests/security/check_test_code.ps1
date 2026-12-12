@@ -160,6 +160,28 @@ if ($BinDir) {
     }
     Write-Host ("INFO  test build: {0} of {1} test switch names present" -f $found.Count, $names.Count)
   }
+
+  # The VPN engine (app/vpn_engine, docs/bridge/vpn_engine.md): its test peer (a WireGuard server + benchmark) is
+  # built only with VEYRA_TEST_HOOKS, as its own program that never goes into the bundle or a package.
+  $vpnExe = if ($mac) { Join-Path $BinDir 'Veyra.app/Contents/MacOS/veyra-vpn' } else { Join-Path $BinDir 'veyra-vpn.exe' }
+  $peerExe = if ($mac) { Join-Path $BinDir 'veyra-vpn-testpeer' } else { Join-Path $BinDir 'veyra-vpn-testpeer.exe' }
+  $peerInBundle = $mac -and (Test-Path -LiteralPath (Join-Path $BinDir 'Veyra.app/Contents/MacOS/veyra-vpn-testpeer'))
+  if ($peerInBundle) { Add-Failure "Veyra.app contains veyra-vpn-testpeer" }
+  if (Test-Path -LiteralPath $vpnExe) {
+    $vtext = [System.Text.Encoding]::GetEncoding(28591).GetString([System.IO.File]::ReadAllBytes($vpnExe))
+    if ($TestHooks -eq 'Off') {
+      $bad = $false
+      if ($vtext.Contains('Veyra VPN test peer')) { Add-Failure "release veyra-vpn contains the test peer"; $bad = $true }
+      if (Test-Path -LiteralPath $peerExe) { Add-Failure "release build contains veyra-vpn-testpeer"; $bad = $true }
+      if (-not $bad) { Write-Host 'PASS  veyra-vpn has no test peer, and no test peer program is in the build' }
+    } elseif (-not (Test-Path -LiteralPath $peerExe)) {
+      Add-Failure "test build lacks veyra-vpn-testpeer next to veyra-vpn"
+    } else {
+      Write-Host 'INFO  test build: veyra-vpn + veyra-vpn-testpeer present'
+    }
+  } else {
+    Write-Host "INFO  no VPN engine in $BinDir"
+  }
 }
 
 if ($failures.Count -gt 0) {

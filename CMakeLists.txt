@@ -62,6 +62,8 @@ include(cmake/PublicSuffixList.cmake)
 # --- Rust: Shields engine (adblock-rust, ADR-0005) ---------------------------
 # Pinned toolchain + Cargo.lock; static target veyra_shields_rust.
 include(cmake/Rust.cmake)
+# Browser-only VPN engine (Rust, WireGuard; docs/bridge/vpn_engine.md): veyra_vpn_engine_build.
+include(cmake/VpnEngine.cmake)
 
 # --- Veyra -----------------------------------------------------------------
 add_subdirectory(app)
@@ -73,4 +75,5 @@ if(VEYRA_BUILD_TESTS)
   enable_testing()
   add_subdirectory("${CEF_ROOT}/tests/gtest" cef_gtest)
   add_subdirectory(tests/unit)
+  veyra_vpn_engine_add_tests()
 endif()

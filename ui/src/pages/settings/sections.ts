@@ -225,6 +225,19 @@ export const SECTIONS: SettingsSection[] = [
     ],
   },
   {
+    id: 'vpn',
+    title: 'VPN',
+    description: "Veyra's own WireGuard VPN, with your provider's or your own servers.",
+    icon: 'M12 3.5 5.5 6v5.2c0 4 2.7 7.6 6.5 9.3c3.8-1.7 6.5-5.3 6.5-9.3V6zM9 12h6M12 9v6',
+    load: () => import('./VpnSection.svelte'),
+    entries: [
+      { id: 'vpn-on', text: 'VPN on off connect WireGuard country location kill switch' },
+      { id: 'vpn-locations', text: 'VPN import conf zip file Mullvad Proton IVPN AirVPN Windscribe' },
+      { id: 'vpn-scope', text: 'VPN private windows' },
+      { id: 'vpn-bypass', text: 'VPN bypass direct split tunnel local network Tailscale' },
+    ],
+  },
+  {
     id: 'shields',
     title: 'Shields',
     description: 'Blocks ads, trackers and cookie banners on every site.',
