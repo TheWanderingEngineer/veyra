@@ -28,8 +28,8 @@
 
 namespace veyra {
 
-// CefRenderProcessHandler::OnContextCreated / OnContextReleased (web frames:
-// http(s), about:blank, about:srcdoc; main world only).
+// Installs the guard in a web frame's (http(s), about:blank, about:srcdoc)
+// main-world context; a no-op where MediaDevices does not exist (yet).
 void InstallMediaDevicesGuard(CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context);
 // The renderer-side CefLoadHandler::OnLoadStart (a document committed; no
 // script of it has run yet). Covers every committed web document, frames
@@ -37,6 +37,7 @@ void InstallMediaDevicesGuard(CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context>
 // window.open() before it navigates), which never commits; a same-origin
 // parent can read that one's devices (docs/KNOWN_GAPS.md).
 void GuardMediaDevicesOnLoadStart(CefRefPtr<CefFrame> frame);
+// CefRenderProcessHandler::OnContextReleased.
 void ReleaseMediaDevicesGuard(CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context);
 
 }  // namespace veyra

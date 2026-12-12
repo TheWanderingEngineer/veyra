@@ -69,7 +69,16 @@ class MediaDevicesGuard : public CefV8Handler {
  public:
   explicit MediaDevicesGuard(CefRefPtr<CefV8Context> context) : context_(context) {}
 
+  // From OnLoadStart no context is entered; CEF's value calls (array reads,
+  // CreateFunction) need one.
   bool Install() {
+    if (!context_->Enter()) return false;
+    const bool ok = InstallInContext();
+    context_->Exit();
+    return ok;
+  }
+
+  bool InstallInContext() {
     CefRefPtr<CefV8Value> list;
     CefRefPtr<CefV8Exception> exception;
     if (!context_->Eval(kGuardScript, CefString(), 0, list, exception) || !list || !list->IsArray() ||

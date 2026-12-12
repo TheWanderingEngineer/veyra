@@ -530,11 +530,6 @@ void VeyraApp::OnContextCreated(CefRefPtr<CefBrowser> browser,
   InstallPasswordWatch(frame, context);         // PWD-002, http(s) frames only
   InstallLinkClickWatch(frame, context);        // TAB-015, http(s) top frames only
   InstallTranslateWatch(frame, context);        // TRN-004/006, http(s) top frames only
-#if defined(OS_MAC)
-  // PRIV-023: Alloy-style tabs would show every site the names of all
-  // cameras, microphones and speakers (app/core/media_devices_renderer.h).
-  InstallMediaDevicesGuard(frame, context);     // web frames only
-#endif
   // Only the internal UI origin gets the bridge function. The browser process
   // re-checks the origin of every query (SEC-006, SEC-009).
   if (renderer_router_ && frame->IsMain() &&

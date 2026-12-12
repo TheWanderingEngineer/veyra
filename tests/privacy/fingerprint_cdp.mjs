@@ -58,7 +58,7 @@ const server = createServer((req, res) => {
       <iframe name="sink" src="about:blank" width="10" height="10"></iframe>
       <a id="pinglink" href="/landing.html" ping="/ping ${OTHER}/ping" target="sink">link with ping</a>
       <iframe id="third" src="${OTHER}/store.html" width="10" height="10"></iframe>`));
-  } else if (url.pathname === '/landing.html') {
+  } else if (url.pathname === '/landing.html' || url.pathname === '/frame.html') {
     res.writeHead(200, html).end(page('landing'));
   } else if (url.pathname === '/store.html') {
     // Embedded under 127.0.0.1: writes a value; opened at the top level: reads it back.
@@ -223,6 +223,18 @@ const probe = await js(`(async () => {
       /\\[native code\\]/.test(Function.prototype.toString.call(MediaDevices.prototype.enumerateDevices));
   } catch (e) { out.mediaDevices = String(e); out.mediaBare = false; }
   out.enumerateDevicesFn = Function.prototype.toString.call(MediaDevices.prototype.enumerateDevices).slice(0, 80);
+  // The same in a committed same-origin frame, and (known gap, INFO) in a new frame's initial empty document.
+  const bare = (list) => list.every((d) => d.label === '' && d.deviceId === '');
+  const frameDevices = async (src) => {
+    const f = document.createElement('iframe');
+    if (src) f.src = src;
+    document.body.appendChild(f);
+    if (src) await new Promise((r) => { f.onload = r; setTimeout(r, 4000); });
+    try { return bare(await f.contentWindow.navigator.mediaDevices.enumerateDevices()); }
+    catch (e) { return String(e); } finally { f.remove(); }
+  };
+  out.mediaFrameBare = await frameDevices('/frame.html');
+  out.mediaInitialDocBare = await frameDevices('');
   out.permissions = {};
   for (const name of ['camera', 'microphone', 'geolocation', 'notifications']) {
     try { out.permissions[name] = (await n.permissions.query({ name })).state; } catch (e) { out.permissions[name] = 'error'; }
@@ -275,6 +287,8 @@ check(probe.customElements.length === 0, 'no Veyra custom elements registered in
 check(probe.nonNative.length === 0, 'common built-ins stay native (toString)', probe.nonNative.join(','));
 check(!/veyra|cef/i.test(JSON.stringify(probe.navigator)), 'navigator values name no Veyra/CEF');
 check(probe.mediaBare === true, 'PRIV-023 media devices without permission: no names or ids, one per kind', JSON.stringify(probe.mediaDevices));
+check(probe.mediaFrameBare === true, 'PRIV-023 ... also in a same-origin frame', String(probe.mediaFrameBare));
+info('media devices in a new frame\'s initial empty document carry no names (known gap on macOS if false)', probe.mediaInitialDocBare);
 info('navigator.globalPrivacyControl getter is native', probe.gpcGetterNative);
 info('navigator', probe.navigator);
 info('high-entropy client hints', probe.highEntropy);
