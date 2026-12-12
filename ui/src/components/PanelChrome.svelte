@@ -6,7 +6,7 @@
   // It also starts lib/sidebarBasics.ts (sidebar text drops, active tab kept in view) and synctabs/host.ts
   // (tabs from other devices, tabs sent to this device: SYNC-011, SYNC-012) and readinglist/host.ts (reading list
   // sheet and the address field's reader buttons: RL-001, PG-006) and the translate button (translate/control.svelte.ts:
-  // TRN-001, TRN-004).
+  // TRN-001, TRN-004) and the VPN badge (vpn/control.svelte.ts: VPN-009).
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import { startSyncTabs } from './synctabs/host';
@@ -141,6 +141,11 @@
     void import('./translate/control.svelte').then((m) => {
       if (!gone) stopTranslate = m.install(aside);
     });
+    // VPN-009: the address field's VPN badge and quick switch, its own lazy chunk (vpn/control.svelte.ts).
+    let stopVpn: (() => void) | undefined;
+    void import('./vpn/control.svelte').then((m) => {
+      if (!gone) stopVpn = m.install(aside);
+    });
     return () => {
       stopBasics();
       stopSyncTabs();
@@ -150,6 +155,7 @@
       stopExtensionMenu();
       gone = true;
       stopTranslate?.();
+      stopVpn?.();
       aside.removeEventListener('pointerenter', enter);
       aside.removeEventListener('pointerleave', leave);
       aside.removeEventListener('focusout', out);

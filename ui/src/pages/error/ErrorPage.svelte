@@ -4,11 +4,12 @@
   // (nav.reload, docs/bridge/error.md) to load that URL again. Everything taken from the page URL is text only.
   import { onMount } from 'svelte';
   import { connectPage } from '../../lib/page-bridge';
-  import { copyFor, explanationParts, parseErrorInfo } from './model';
+  import { copyFor, explanationParts, parseErrorInfo, vpnFailedCopy } from './model';
 
   const info = parseErrorInfo(location.search);
-  const copy = copyFor(info);
-  const parts = explanationParts(copy, info);
+  const base = copyFor(info);
+  let copy = $state(base);
+  const parts = $derived(explanationParts(copy, info));
   const bridge = connectPage(() => ({ ok: true }));
   let retrying = $state(false);
   let retryButton: HTMLButtonElement;
@@ -27,10 +28,30 @@
     );
   }
 
-  onMount(() => retryButton.focus());
+  // VPN-004: the kill switch's page loads the address again by itself once this tab's VPN is connected (or off).
+  function checkVpn() {
+    bridge.call('vpn.status').then((reply) => {
+      const status = reply as Record<string, Record<string, unknown> | string>;
+      const target = (status.here === 'private' ? status.private : status.normal) as Record<string, unknown> | undefined;
+      if (!target || target.on !== true || target.state === 'connected') {
+        retry();
+        return;
+      }
+      copy = target.state === 'failed' ? vpnFailedCopy(base, String(target.error ?? '')) : base;
+    }, () => {});
+  }
+
+  onMount(() => {
+    retryButton.focus();
+    if (info.kind !== 'vpn') return;
+    bridge.subscribe((e) => {
+      if (e.event === 'vpn.changed') checkVpn();
+    });
+    checkVpn();
+  });
 </script>
 
-<main class:crashed={info.kind === 'crashed'}>
+<main class:crashed={info.kind === 'crashed'} class:vpn={info.kind === 'vpn'}>
   <div class="icon" aria-hidden="true">
     <svg viewBox="0 0 24 24" width="28" height="28">
       {#if info.kind === 'offline'}
@@ -41,6 +62,8 @@
         <circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2.5M9 2h6" />
       {:else if info.kind === 'ssl'}
         <rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 7.5-2M12 15v2" />
+      {:else if info.kind === 'vpn'}
+        <path d="M12 3 5 6v5c0 4.4 3 8.3 7 10 4-1.7 7-5.6 7-10V6l-7-3Z" /><path d="M9.5 12.5a2.5 2.5 0 1 0 2.5-2.5h-1M11 8.5 12.5 10 11 11.5" />
       {:else if info.kind === 'crashed'}
         <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18M9 13l2 2M11 13l-2 2M15 13l-2 2M13 13l2 2M9.5 18h5" />
       {:else}
@@ -158,6 +181,9 @@
     }
     .crashed .icon {
       color: var(--warning);
+    }
+    .vpn .icon {
+      color: var(--accent);
     }
     .explanation {
       font-size: var(--text-lg);

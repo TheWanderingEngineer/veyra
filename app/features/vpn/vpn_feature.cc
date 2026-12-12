@@ -415,7 +415,10 @@ class VpnFeature : public Feature {
   void HandleCommand(const BridgeRequest& request, BridgeCallback callback) override {
     const std::string& cmd = request.cmd;
     if (cmd == "vpn.status") {
-      ReplyDictionary(callback, StatusDict());
+      CefRefPtr<CefDictionaryValue> status = StatusDict();
+      // Which target the calling page belongs to (the VPN error page waits for that one).
+      status->SetString("here", request.is_private ? "private" : "normal");
+      ReplyDictionary(callback, status);
     } else if (cmd == "vpn.list") {
       ReplyDictionary(callback, ListDict());
     } else if (cmd == "vpn.import") {

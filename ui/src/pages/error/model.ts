@@ -2,9 +2,9 @@
 // page's URL (app/core/error_pages.h builds it). Everything here ends up as plain text in the page; nothing is
 // ever inserted as HTML or used as a link.
 
-export type ErrorKind = 'offline' | 'dns' | 'connection' | 'timeout' | 'ssl' | 'generic' | 'crashed';
+export type ErrorKind = 'offline' | 'dns' | 'connection' | 'timeout' | 'ssl' | 'generic' | 'crashed' | 'vpn';
 
-const KINDS: readonly ErrorKind[] = ['offline', 'dns', 'connection', 'timeout', 'ssl', 'generic', 'crashed'];
+const KINDS: readonly ErrorKind[] = ['offline', 'dns', 'connection', 'timeout', 'ssl', 'generic', 'crashed', 'vpn'];
 
 export interface ErrorInfo {
   kind: ErrorKind;
@@ -96,7 +96,23 @@ const COPY: Record<ErrorKind, Omit<ErrorCopy, 'title'>> = {
     hint: 'Reload to try again. If it keeps crashing, the page may be using too much memory.',
     action: 'Reload',
   },
+  // VPN-004: the kill switch held the page back while the tunnel is not up (the page retries by itself).
+  vpn: {
+    heading: 'VPN is reconnecting…',
+    explanation: 'Veyra is holding {host} back so it never loads outside your VPN.',
+    hint: 'The page opens by itself as soon as the VPN is connected again. To browse without it, turn the VPN off.',
+    action: 'Retry',
+  },
 };
+
+/** The VPN page's wording when the VPN cannot connect at all (a missing engine or keys): the reason from vpn.status. */
+export function vpnFailedCopy(copy: ErrorCopy, reason: string): ErrorCopy {
+  return {
+    ...copy,
+    heading: "VPN can't connect",
+    hint: (reason ? reason + ' ' : '') + 'Nothing loads outside the VPN while it is on.',
+  };
+}
 
 export function copyFor(info: ErrorInfo): ErrorCopy {
   const copy = COPY[info.kind];
