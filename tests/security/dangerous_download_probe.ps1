@@ -17,6 +17,7 @@
 param(
   [string] $ExePath = '',
   [int] $Port = 18933,
+  [string] $First = 'probe.library-ms',
   [int] $TimeoutSec = 40
 )
 
@@ -32,7 +33,7 @@ $server = $null
 $launch = $null
 $exitCode = 1
 try {
-  $server = Start-Process node -ArgumentList ('"{0}" {1}' -f (Join-Path $PSScriptRoot 'dangerous_download_server.js'), $Port) -PassThru -WindowStyle Hidden
+  $server = Start-Process node -ArgumentList (('"{0}" {1} {2}' -f (Join-Path $PSScriptRoot 'dangerous_download_server.js'), $Port, $First)) -PassThru -WindowStyle Hidden
   Start-Sleep -Milliseconds 800
   $launch = Start-VeyraIsolated -ExePath $exe -ProfileRoot $profileRoot -ExtraArgs @("--veyra-start-url=http://127.0.0.1:$Port/", "--veyra-download-dir=$downloads")
   if ($null -eq (Wait-VeyraWindow -Launch $launch -TimeoutSec 30)) { throw 'No window' }

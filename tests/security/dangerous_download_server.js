@@ -1,6 +1,6 @@
 // Loopback page for tests/security/dangerous_download_probe.ps1: a web page that starts downloads of file
 // types that are dangerous to keep on disk (security audit 2026-12-12, S7), without any user action.
-// Usage: node dangerous_download_server.js <port>
+// Usage: node dangerous_download_server.js <port> [first file name]
 'use strict';
 const http = require('http');
 
@@ -21,7 +21,10 @@ const files = {
   'probe.txt': ['text/plain', 'control file'],
 };
 
-const names = Object.keys(files);
+// The file named second on the command line goes first (Chromium lets a page start one download without a
+// user gesture; later ones may be held as "multiple downloads").
+const first = process.argv[3];
+const names = Object.keys(files).sort((a, b) => (b === first) - (a === first));
 const page = `<!doctype html><meta charset="utf-8"><title>DL-PROBE</title>
 <script>
 const names = ${JSON.stringify(names)};
