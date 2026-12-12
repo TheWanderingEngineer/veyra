@@ -57,5 +57,7 @@ no DNS outside it, no WebRTC address leak, and the keys must stay as safe as the
 - One engine per location in use (normal windows and private windows may use two). A location switch starts a new
   engine and closes existing connections (WebSockets and WebRTC calls drop once).
 - Known gaps (KNOWN_GAPS): private windows of every profile follow the Default profile; extensions' own requests use
-  their profile's proxy like pages; the OS network change hint (`network_changed`) is not sent yet: the engine notices
-  an outage within one keepalive and recovers by itself.
+  their profile's proxy like pages. Veyra sends `network_changed` when the interface addresses change or the machine
+  wakes (a 2 s check while an engine runs, `net_watch.cc`); a change that keeps the same addresses is noticed by the
+  engine's keepalive only. No UDP through the engine: Chromium never uses QUIC through a SOCKS5 proxy, so HTTP/3 falls
+  back to TCP while the VPN covers a window; bypassed (direct) sites may still use QUIC, outside the tunnel by design.

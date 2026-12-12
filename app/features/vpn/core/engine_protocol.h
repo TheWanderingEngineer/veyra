@@ -30,13 +30,16 @@ namespace veyra::vpn {
 std::string UpCommand(int id, const Location& location, const KeySecret& secret);
 std::string StatsCommand(bool on);
 std::string DownCommand();
+// The OS network changed or the machine woke: the engine opens a new socket and handshakes now.
+std::string NetworkChangedCommand();
 
 struct EngineEvent {
-  enum class Type { kReady, kHandshake, kStats, kDown, kError, kUnknown };
+  enum class Type { kReady, kHandshake, kStats, kDown, kError, kClientRejected, kUnknown };
   Type type = Type::kUnknown;
   int socks_port = 0;       // kReady (loopback only)
   int rtt_ms = 0;           // kHandshake
   int64_t rx = 0, tx = 0;   // kStats
+  int64_t count = 0;        // kClientRejected: refused local programs so far
   std::string text;         // kDown reason / kError message (<= 200 bytes, control characters removed)
   std::string code;         // kError: bad_config, bad_command, endpoint, socket, listen, ... (docs/bridge/vpn_engine.md)
 };

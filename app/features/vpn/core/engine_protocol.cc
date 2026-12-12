@@ -69,6 +69,8 @@ std::string StatsCommand(bool on) { return std::string("{\"cmd\":\"stats\",\"on\
 
 std::string DownCommand() { return "{\"cmd\":\"down\"}\n"; }
 
+std::string NetworkChangedCommand() { return "{\"cmd\":\"network_changed\"}\n"; }
+
 std::optional<EngineEvent> ParseEngineEvent(std::string_view line) {
   while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.remove_suffix(1);
   if (line.empty() || line.size() > 16 * 1024) return std::nullopt;
@@ -98,6 +100,11 @@ std::optional<EngineEvent> ParseEngineEvent(std::string_view line) {
     if (text && text->is_string()) out.text = CleanText(text->string);
     const json::Value* code = v->Find("code");
     if (code && code->is_string()) out.code = CleanText(code->string).substr(0, 40);
+  } else if (name == "client_rejected") {
+    out.type = EngineEvent::Type::kClientRejected;
+    out.count = std::max<int64_t>(0, IntField(*v, "count"));
+    const json::Value* reason = v->Find("reason");
+    if (reason && reason->is_string()) out.text = CleanText(reason->string);
   } else {
     out.type = EngineEvent::Type::kUnknown;
   }

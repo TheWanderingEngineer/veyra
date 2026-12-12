@@ -264,6 +264,13 @@ if (real) {
   leak(!!dns, 'DNS questions were asked inside the tunnel (test peer dns-log)');
 }
 
+// The engine accepts only Veyra (its parent and the parent's same-exe / same-.app children). Pages above went through
+// Chromium's network service process, so it was accepted; the engine never reported a refused local program.
+if (real) {
+  s = await status();
+  leak(s.debug?.[`rejected_${loc.id}`] === 0, 'the engine accepted Chromium\'s network service (no client_rejected)');
+}
+
 // Bypass: loopback stays direct.
 const beforeLoop = connects('127.0.0.1');
 const loopHits = hits.length;
@@ -291,7 +298,10 @@ await call('vpn.setBypass', { entries: [] });
 // Kill switch.
 if (real) {
   peer.stdin.write('{"cmd":"pause"}\n');
-  const down = await until(async () => ((await status()).normal.state === 'reconnecting' ? true : null), 30000, 500);
+  // The engine calls the tunnel down after a handshake has been outstanding for 10 s; traffic makes it try sooner
+  // than the next keepalive.
+  await navigate(tab, `http://${siteHost}:${P}/?pause=1`);
+  const down = await until(async () => ((await status()).normal.state === 'reconnecting' ? true : null), 75000, 500);
   check(!!down, 'tunnel down noticed (reconnecting)');
 } else {
   writeFileSync(stubCtl, 'fail');

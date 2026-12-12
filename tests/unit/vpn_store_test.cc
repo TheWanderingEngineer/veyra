@@ -140,6 +140,7 @@ TEST(VpnEngineProtocol, UpCommand) {
   big.mtu = 600;
   EXPECT_NE(UpCommand(1, big, *SecretFromConfig(cfg)).find("\"mtu\":1280"), std::string::npos);
   EXPECT_EQ(DownCommand(), "{\"cmd\":\"down\"}\n");
+  EXPECT_EQ(NetworkChangedCommand(), "{\"cmd\":\"network_changed\"}\n");
   EXPECT_EQ(StatsCommand(true), "{\"cmd\":\"stats\",\"on\":true}\n");
 }
 
@@ -178,6 +179,13 @@ TEST(VpnEngineProtocol, Events) {
   auto ready_id = ParseEngineEvent("{\"ev\":\"ready\",\"id\":3,\"socks\":\"127.0.0.1:53211\"}");
   ASSERT_TRUE(ready_id);
   EXPECT_EQ(ready_id->socks_port, 53211);
+  auto rejected = ParseEngineEvent("{\"ev\":\"client_rejected\",\"reason\":\"not this Veyra\",\"count\":3}");
+  ASSERT_TRUE(rejected);
+  EXPECT_EQ(rejected->type, EngineEvent::Type::kClientRejected);
+  EXPECT_EQ(rejected->count, 3);
+  auto pong = ParseEngineEvent("{\"ev\":\"pong\",\"id\":4}");
+  ASSERT_TRUE(pong);
+  EXPECT_EQ(pong->type, EngineEvent::Type::kUnknown);
   auto other = ParseEngineEvent("{\"ev\":\"log\",\"x\":1}");
   ASSERT_TRUE(other);
   EXPECT_EQ(other->type, EngineEvent::Type::kUnknown);

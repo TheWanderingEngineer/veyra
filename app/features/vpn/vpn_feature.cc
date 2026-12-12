@@ -47,6 +47,7 @@
 #include "app/features/vpn/core/vpn_store.h"
 #include "app/features/vpn/core/wg_config.h"
 #include "app/features/vpn/engine_process.h"
+#include "app/features/vpn/net_watch.h"
 #include "app/features/vpn/refuser.h"
 #include "app/services/crypto/crypto.h"
 #include "app/services/prefs/prefs.h"
@@ -276,6 +277,7 @@ struct Tunnel {
   int64_t since_ms = 0;  // connected since (wall ms)
   std::string error;
   bool stats_on = false;
+  int64_t rejected = 0;  // local programs the engine refused (client_rejected count)
   bool ever_connected = false;
 };
 
@@ -300,6 +302,8 @@ void StopProcess(std::unique_ptr<vpn::EngineProcess> process) {
     p.reset();
   }).detach();
 }
+
+void UpdateNetWatch();
 
 class VpnFeature : public Feature {
  public:
@@ -367,6 +371,7 @@ class VpnFeature : public Feature {
     private_hook_ = 0;
     for (auto& [id, t] : tunnels_) StopProcess(std::move(t.process));
     tunnels_.clear();
+    UpdateNetWatch();
     Hub& hub = GetHub();
     hub.instances.erase(std::remove(hub.instances.begin(), hub.instances.end(), this), hub.instances.end());
     if (hub.default_instance == this) {
@@ -535,6 +540,7 @@ class VpnFeature : public Feature {
     for (const auto& [id, t] : tunnels_) {
       if (t.process) prefs_now->SetInt("pid_" + id, t.process->pid());
       prefs_now->SetInt("port_" + id, t.port);
+      prefs_now->SetInt("rejected_" + id, static_cast<int>(t.rejected));
     }
     out->SetDictionary("debug", prefs_now);
 #endif
@@ -620,6 +626,7 @@ class VpnFeature : public Feature {
   }
 
   void Changed() {
+    UpdateNetWatch();
     UpdateGate();
     BroadcastStatus();
     if (is_default_) {
@@ -874,11 +881,32 @@ class VpnFeature : public Feature {
           Changed();
         }
         break;
+      case vpn::EngineEvent::Type::kClientRejected:
+        // Another local program tried this engine's proxy (or, if Chromium's own network process ever were, pages
+        // would fail: the e2e checks the count stays 0).
+        LOG(WARNING) << "vpn: the engine refused a local program (" << ev->count << " so far): " << ev->text;
+        t.rejected = ev->count;
+        break;
       default:
         break;
     }
   }
 
+ public:
+  // The network changed or the machine woke: every running engine handshakes again now (docs/bridge/vpn_engine.md).
+  void NotifyNetworkChanged() {
+    for (auto& [id, t] : tunnels_) {
+      if (t.process) t.process->Write(vpn::NetworkChangedCommand());
+    }
+  }
+  bool HasEngines() const {
+    for (const auto& [id, t] : tunnels_) {
+      if (t.process) return true;
+    }
+    return false;
+  }
+
+ private:
   void OnEngineExit(const std::string& id, int gen, int code) {
     auto it = tunnels_.find(id);
     if (it == tunnels_.end() || it->second.generation != gen) return;
@@ -1369,6 +1397,20 @@ class VpnFeature : public Feature {
   int64_t watch_until_ms_ = 0;
   bool stats_timer_ = false;
 };
+
+// The network watch runs while any profile has an engine (UI thread).
+void UpdateNetWatch() {
+  bool any = false;
+  for (VpnFeature* f : GetHub().instances) any = any || f->HasEngines();
+  if (any) {
+    vpn::StartNetWatch([] {
+      LOG(INFO) << "vpn: network changed or woke: engines handshake again";
+      for (VpnFeature* f : GetHub().instances) f->NotifyNetworkChanged();
+    });
+  } else {
+    vpn::StopNetWatch();
+  }
+}
 
 }  // namespace
 
