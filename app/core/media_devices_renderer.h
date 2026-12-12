@@ -1,0 +1,34 @@
+// Camera / microphone / speaker names, renderer side (PRIV-023; macOS tabs).
+//
+// macOS tabs are Alloy style (docs/KNOWN_GAPS.md #14). CEF answers Chromium's
+// "may this page see the media devices?" check for Alloy-style browsers with
+// "yes" for every site (libcef media_access_query.cc CheckMediaAccessPermission:
+// "Always allowed here"), so navigator.mediaDevices.enumerateDevices() gave
+// every web page the name of each camera, microphone and speaker ("<owner>'s
+// iPhone Microphone", "AirPods Pro") with a stable per-site device id: a
+// fingerprint and personal data, although Veyra denies every camera or
+// microphone request in those tabs (VeyraWindow::OnRequestMediaAccessPermission).
+//
+// The guard gives pages what Chrome gives a site without camera/microphone
+// permission: at most one device per kind, with empty label, deviceId and
+// groupId. It replaces MediaDevices.prototype.enumerateDevices in the page's
+// main world, before any page script runs, with a native function (CefV8Handler:
+// toString() reads "[native code]" like the original) that calls the captured
+// original and filters its answer with a function the page cannot reach.
+// Installed only on macOS (every web tab there is Alloy style); Windows tabs
+// are Chrome style, where Chromium hides the names itself.
+// Checked by tests/privacy/fingerprint_e2e_mac.sh.
+
+#pragma once
+
+#include "include/cef_frame.h"
+#include "include/cef_v8.h"
+
+namespace veyra {
+
+// CefRenderProcessHandler::OnContextCreated / OnContextReleased (web frames:
+// http(s), about:blank, about:srcdoc; main world only).
+void InstallMediaDevicesGuard(CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context);
+void ReleaseMediaDevicesGuard(CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context);
+
+}  // namespace veyra

@@ -214,8 +214,18 @@ const probe = await js(`(async () => {
   out.fonts = fonts.filter((f) => ['monospace', 'sans-serif', 'serif'].some((g, i) => w('"' + f + '",' + g) !== base[i]));
   try { const b = n.getBattery ? await n.getBattery() : null; out.battery = b ? { charging: b.charging, level: b.level } : 'absent'; }
   catch (e) { out.battery = String(e); }
-  try { out.mediaDevices = (await n.mediaDevices.enumerateDevices()).map((d) => d.kind + (d.label ? ':labelled' : '')); }
-  catch (e) { out.mediaDevices = String(e); }
+  try {
+    const list = await n.mediaDevices.enumerateDevices();
+    out.mediaDevices = list.map((d) => d.kind + (d.label ? ':labelled' : '') + (d.deviceId ? ':id' : ''));
+    const kinds = list.map((d) => d.kind);
+    out.mediaBare = list.every((d) => d.label === '' && d.deviceId === '' && d.groupId === '') &&
+      new Set(kinds).size === kinds.length && JSON.stringify(list).indexOf('"label":""') !== -1 === (list.length > 0) &&
+      /\\[native code\\]/.test(Function.prototype.toString.call(MediaDevices.prototype.enumerateDevices));
+  } catch (e) { out.mediaDevices = String(e); out.mediaBare = false; }
+  out.permissions = {};
+  for (const name of ['camera', 'microphone', 'geolocation', 'notifications']) {
+    try { out.permissions[name] = (await n.permissions.query({ name })).state; } catch (e) { out.permissions[name] = 'error'; }
+  }
   out.voices = (speechSynthesis.getVoices() || []).length;
   // Privacy Sandbox / ad APIs a page can see.
   const ps = {};
@@ -263,6 +273,7 @@ check(probe.domNames === 'no', 'the page DOM carries no Veyra/CEF marker');
 check(probe.customElements.length === 0, 'no Veyra custom elements registered in the page', probe.customElements.join(','));
 check(probe.nonNative.length === 0, 'common built-ins stay native (toString)', probe.nonNative.join(','));
 check(!/veyra|cef/i.test(JSON.stringify(probe.navigator)), 'navigator values name no Veyra/CEF');
+check(probe.mediaBare === true, 'PRIV-023 media devices without permission: no names or ids, one per kind', JSON.stringify(probe.mediaDevices));
 info('navigator.globalPrivacyControl getter is native', probe.gpcGetterNative);
 info('navigator', probe.navigator);
 info('high-entropy client hints', probe.highEntropy);
@@ -274,6 +285,7 @@ info('audio sums (equal = not randomized)', probe.audio);
 info(`fonts detected (${probe.fonts.length} of 56 probed)`, probe.fonts);
 info('battery', probe.battery);
 info('media devices (no permission)', probe.mediaDevices);
+info('permission states', probe.permissions);
 info('speech voices', probe.voices);
 info('privacy sandbox APIs', probe.privacySandbox);
 info('adopted style sheets on a plain page', probe.adoptedSheets);

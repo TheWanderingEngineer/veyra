@@ -17,6 +17,7 @@
 #include "app/core/perf_markers.h"
 #include "app/core/profile_picker.h"
 #include "app/core/link_click_renderer.h"
+#include "app/core/media_devices_renderer.h"
 #include "app/core/tab_audio_renderer.h"
 #include "app/core/test_hooks.h"
 #include "app/core/ui_scheme.h"
@@ -511,6 +512,11 @@ void VeyraApp::OnContextCreated(CefRefPtr<CefBrowser> browser,
   InstallPasswordWatch(frame, context);         // PWD-002, http(s) frames only
   InstallLinkClickWatch(frame, context);        // TAB-015, http(s) top frames only
   InstallTranslateWatch(frame, context);        // TRN-004/006, http(s) top frames only
+#if defined(OS_MAC)
+  // PRIV-023: Alloy-style tabs would show every site the names of all
+  // cameras, microphones and speakers (app/core/media_devices_renderer.h).
+  InstallMediaDevicesGuard(frame, context);     // web frames only
+#endif
   // Only the internal UI origin gets the bridge function. The browser process
   // re-checks the origin of every query (SEC-006, SEC-009).
   if (renderer_router_ && frame->IsMain() &&
@@ -526,6 +532,9 @@ void VeyraApp::OnContextReleased(CefRefPtr<CefBrowser> browser,
   ReleasePasswordWatch(frame, context);  // PWD-002
   ReleaseLinkClickWatch(frame, context);  // TAB-015
   ReleaseTranslateWatch(frame, context);  // TRN-004/006
+#if defined(OS_MAC)
+  ReleaseMediaDevicesGuard(frame, context);  // PRIV-023
+#endif
   ReleaseShieldsRendererHooks(frame, context);  // SHLD-006
   if (renderer_router_) {
     renderer_router_->OnContextReleased(browser, frame, context);

@@ -31,6 +31,8 @@ set(VEYRA_CORE_SRCS
   core/link_open_rules.h
   core/media_commands.cc
   core/media_commands.h
+  core/media_devices_renderer.cc
+  core/media_devices_renderer.h
   core/notice_bar.cc
   core/notice_bar.h
   core/page_basics.cc
