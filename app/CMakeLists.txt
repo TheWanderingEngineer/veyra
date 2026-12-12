@@ -273,6 +273,16 @@ if(OS_WINDOWS)
   add_custom_target(veyra_shields_copy ALL DEPENDS "${_shields_stamp}")
   add_dependencies(veyra_shields_copy ${CEF_TARGET})
 
+  # Browser-only VPN engine (docs/bridge/vpn_engine.md) next to veyra.exe, packaged with it; the test peer +
+  # benchmark only in test builds (tools/release/package.ps1 excludes it anyway). copy_if_different on every
+  # build: an engine-only change reaches the output without relinking veyra.dll.
+  set(_vpn_copy COMMAND ${CMAKE_COMMAND} -E copy_if_different "${VEYRA_VPN_ENGINE_BIN}" "${CEF_TARGET_OUT_DIR}/veyra-vpn.exe")
+  if(VEYRA_VPN_TESTPEER_BIN)
+    list(APPEND _vpn_copy COMMAND ${CMAKE_COMMAND} -E copy_if_different "${VEYRA_VPN_TESTPEER_BIN}" "${CEF_TARGET_OUT_DIR}/veyra-vpn-testpeer.exe")
+  endif()
+  add_custom_target(veyra_vpn_copy ALL ${_vpn_copy} COMMENT "Copying the VPN engine" VERBATIM)
+  add_dependencies(veyra_vpn_copy veyra_vpn_engine_build ${CEF_TARGET})
+
   add_custom_command(TARGET ${CEF_TARGET} POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory "${CEF_TARGET_OUT_DIR}/resources/icons"
     COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/branding/png/icon-fold-small-16.png" "${CEF_TARGET_OUT_DIR}/resources/icons/icon-16.png"
@@ -363,6 +373,15 @@ if(OS_MAC)
     COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:veyra_updater>" "${CEF_APP}/Contents/MacOS/veyra-updater"
     COMMENT "Copying the updater helper"
     VERBATIM)
+
+  # Browser-only VPN engine (docs/bridge/vpn_engine.md) in Contents/MacOS, signed with the bundle
+  # (tools/release/mac_sign.sh). The test peer (test builds only) stays outside the bundle.
+  set(_vpn_copy COMMAND ${CMAKE_COMMAND} -E copy_if_different "${VEYRA_VPN_ENGINE_BIN}" "${CEF_APP}/Contents/MacOS/veyra-vpn")
+  if(VEYRA_VPN_TESTPEER_BIN)
+    list(APPEND _vpn_copy COMMAND ${CMAKE_COMMAND} -E copy_if_different "${VEYRA_VPN_TESTPEER_BIN}" "${CEF_TARGET_OUT_DIR}/veyra-vpn-testpeer")
+  endif()
+  add_custom_target(veyra_vpn_copy ALL ${_vpn_copy} COMMENT "Copying the VPN engine" VERBATIM)
+  add_dependencies(veyra_vpn_copy veyra_vpn_engine_build ${CEF_TARGET})
 
   foreach(_suffix_list ${CEF_HELPER_APP_SUFFIXES})
     string(REPLACE ":" ";" _suffix_list ${_suffix_list})

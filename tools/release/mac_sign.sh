@@ -36,7 +36,7 @@ rm -f "$APP.sign.log"
 # every build, signed or not.)
 codesign --verify --deep "$APP"
 fingerprint=$(openssl x509 -in "$DIR/cert.pem" -noout -fingerprint -sha1 | sed 's/.*=//; s/://g' | tr 'A-F' 'a-f')
-for piece in "$APP" "$APP/Contents/MacOS/veyra-updater" "$APP"/Contents/Frameworks/*.app; do
+for piece in "$APP" "$APP/Contents/MacOS/veyra-updater" "$APP/Contents/MacOS/veyra-vpn" "$APP"/Contents/Frameworks/*.app; do
   codesign -d -r- "$piece" 2>&1 | grep -q "certificate root = H\"$fingerprint\"" || {
     echo "unexpected designated requirement: $piece"; exit 1; }
 done

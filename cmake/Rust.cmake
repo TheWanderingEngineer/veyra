@@ -108,6 +108,9 @@ else()
   set(_native_libs pthread dl m)
 endif()
 set(VEYRA_SHIELDS_RUST_LIB "${VEYRA_RUST_TARGET_DIR}/${_triple}/release/${_libname}")
+# For other crates built with the same toolchain (cmake/VpnEngine.cmake).
+set(VEYRA_RUST_TRIPLE "${_triple}")
+set(VEYRA_RUSTUP_TOOLCHAIN_USED "${_toolchain}")
 
 set(_cargo_env RUSTUP_AUTO_INSTALL=0 "CARGO_TARGET_DIR=${VEYRA_RUST_TARGET_DIR}")
 if(_toolchain)
