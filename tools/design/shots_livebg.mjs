@@ -1,14 +1,20 @@
-// Live backgrounds end to end (NTP-003): run by tests/newtab/livebg_e2e.ps1 through tools/design/shots.ps1
-// (-Script shots_livebg.mjs -Cpu), against a test build started with a test catalog and a loopback feed
-// (--veyra-livebg-catalog-test, --veyra-livebg-base-test):
+// Live backgrounds end to end (NTP-003, the library NTP-006, only the clip in use on disk NTP-007): run by
+// tests/newtab/livebg_e2e.ps1 through tools/design/shots.ps1 (-Script shots_livebg.mjs -Cpu), or by
+// tests/newtab/livebg_e2e_mac.sh, against a test build started with the fixture catalog of
+// tests/newtab/livebg_fixture.mjs (70 clips) and a loopback feed (--veyra-livebg-catalog-test, --veyra-livebg-base-test):
 //   node shots_livebg.mjs <cdp port> <demo base url> <out dir> <tag> <sets: ignored> <server log> <catalog json>
-// Checks, each printed as PASS/FAIL: the catalog and posters, download progress events, the retry with a Range
-// request after a cut connection, a file with the wrong SHA-256 refused (and not served), playback (playing,
-// paused while hidden, half speed for "Slow", poster only for "Still" and for reduced motion), a synced choice of a
-// clip that is not downloaded yet (fetched on its own, with the note), the clip's tone for the text, and the
-// Customize panel (thumbnails, progress ring, pick-when-ready, remove unused). Saves screenshots and prints
-// MEASURE START/END lines around the cost measurements (shots.ps1 -Cpu prints the CPU use of each process kind).
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+// The profile folder comes from the environment (VEYRA_SHOTS_PROFILE) for the checks of the cache folder on disk.
+// Checks, each printed as PASS/FAIL: nothing fetched at start; download progress events, the retry with a Range
+// request after a cut connection, a file with the wrong SHA-256 refused (and not served); playback (playing, paused
+// while hidden, half speed for "Slow", poster only for "Still" and for reduced motion); a synced choice of a clip that
+// is not downloaded yet (fetched on its own, with the note) and the old clip deleted once it plays; the clip's tone
+// for the text; the Customize row; the library (70 cards in 8 mood sections, posters fetched only for cards in view,
+// search with typos, collection and Downloaded filters, hover preview fetched on demand and none with reduced motion,
+// choosing downloads only that clip and deletes the one it replaced, a clip another style shows is kept, keyboard,
+// the footer's storage line). Saves screenshots (dark and light, right to left, narrow) and prints MEASURE START/END
+// lines around the cost measurements (shots.ps1 -Cpu prints the CPU use of each process kind).
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const [port, base, outDir, tag = 'livebg', , serverLog, catalogPath] = process.argv.slice(2);
 const catalog = JSON.parse(readFileSync(catalogPath, 'utf8')).items;
@@ -96,15 +102,39 @@ const setBg = (bg, extra = {}) => ntp.bridge('newtab.setConfig', { style: 'searc
 // Record the newtab.live events as the page's live chunk sees them (NewTab.svelte relays them as veyra:live).
 await ntp.js(`(() => { window.__live = []; addEventListener('veyra:live', (e) => window.__live.push(e.detail.item)); return 1; })()`);
 
-// ---------------------------------------------------------------------------------------------------------
-// Catalog and posters
+const profile = process.env.VEYRA_SHOTS_PROFILE || '';
+const cacheDir = profile ? join(profile, 'Veyra', 'backgrounds') : '';
+const onDisk = (file) => (cacheDir ? existsSync(join(cacheDir, file)) : null);
+const requested = (re) => serverRequests().filter((r) => re.test(r.path));
 
-const first = await ntp.bridge('newtab.liveList', { posters: true });
+// ---------------------------------------------------------------------------------------------------------
+// Catalog: nothing fetched until asked
+
+const first = await ntp.bridge('newtab.liveList', {});
 check(first.available === true && first.items?.length === catalog.length, `catalog: ${first.items?.length} clips, available ${first.available}`);
-const postersReady = await until(async () => { const l = await list(); return l.items?.length > 0 && l.items.every((x) => x.posterState === 'ready' && x.poster); });
-check(!!postersReady, 'every poster downloaded and verified (posterState ready, veyra://livebg/ URL)');
+const collections = first.collections ?? [];
+check(collections.length === 8 && collections[0]?.id === 'cozy-rooms', `collections: ${collections.map((c) => c.id).join(', ')}`);
+const sample = first.items?.find((x) => x.id === 'cat-at-a-rainy-window');
+check(!!sample && sample.collection === 'rainy-days' && sample.tags.includes('cat') && sample.seconds > 0 && sample.previewBytes > 0,
+  `items carry collection, tags, seconds, preview size (${JSON.stringify(sample && { c: sample.collection, s: sample.seconds, p: sample.previewBytes })})`);
+await sleep(1500);
+check(serverRequests().length === 0, `nothing fetched at start (${serverRequests().length} requests)`);
+await ntp.bridge('newtab.livePosters', { ids: ['test-clip', 'test-gradient', 'bad-clip'] });
+const postersReady = await until(async () => {
+  const l = await list();
+  return ['test-clip', 'test-gradient', 'bad-clip'].every((id) => l.items.find((x) => x.id === id)?.posterState === 'ready');
+});
+check(!!postersReady, 'livePosters: the asked posters downloaded and verified');
+check(requested(/\.webp$/).length === 3, `only those posters fetched (${requested(/\.webp$/).length} .webp requests)`);
 const unknownDl = await ntp.bridge('newtab.liveDownload', { id: 'not-in-catalog' });
 check(typeof unknownDl === 'string' && unknownDl.startsWith('404'), `unknown clip refused (${unknownDl})`);
+
+// Cost: no background first (the reference).
+await setBg('none');
+await sleep(1500);
+console.log('MEASURE START none');
+await sleep(6000);
+console.log('MEASURE END none');
 
 // ---------------------------------------------------------------------------------------------------------
 // Download with progress, a cut connection and the resume
@@ -113,6 +143,8 @@ const clip = entry('test-clip');
 await ntp.bridge('newtab.liveDownload', { id: 'test-clip' });
 const ready = await until(async () => (await item('test-clip'))?.state === 'ready', 60000, 200);
 check(!!ready, 'test-clip downloaded, verified and ready');
+// Shown at once (as the page does when a picked clip is ready): this style uses it from now on.
+await setBg('live:test-clip', { backdrop: { motion: 'normal', dim: 0, blur: 0, brightness: 100, text: 'auto' } });
 const events = (await ntp.js('window.__live')).filter((x) => x.id === 'test-clip');
 const partial = events.filter((x) => x.state === 'downloading' && x.received > 0 && x.received < clip.bytes);
 check(partial.length >= 2, `progress events while downloading: ${partial.length} (${partial.map((x) => Math.round((100 * x.received) / clip.bytes) + '%').join(' ')})`);
@@ -121,6 +153,7 @@ const reqs = serverRequests().filter((r) => r.path === `/backgrounds/${clip.file
 check(reqs.length >= 2 && reqs[0].cut && /^bytes=\d+-$/.test(reqs[1].range ?? '') && reqs[1].status === 206,
   `cut connection retried with a Range request (${reqs.map((r) => `${r.status}${r.range ? ' ' + r.range : ''}${r.cut ? ' cut' : ''}`).join(', ')})`);
 check(serverRequests().every((r) => !r.cookie && !r.authorization), 'no cookies or credentials sent to the feed');
+if (cacheDir) check(onDisk(clip.file) === true, `the video is in the cache folder (${cacheDir})`);
 
 // ---------------------------------------------------------------------------------------------------------
 // Wrong SHA-256: refused, never served
@@ -137,15 +170,6 @@ const mediaLoads = (url) =>
 check((await mediaLoads(`veyra://livebg/${entry('bad-clip').file}`)) === 'error', 'the refused file is not served at veyra://livebg/');
 check((await mediaLoads(`veyra://livebg/${clip.file}`)) === 'loads', 'the verified file plays from veyra://livebg/ (CSP media-src allows it)');
 check((await mediaLoads(`${base}docs/`)) !== 'loads', 'CSP blocks any other media source on the page');
-
-// ---------------------------------------------------------------------------------------------------------
-// Cost: no background first (the reference)
-
-await setBg('none');
-await sleep(1500);
-console.log('MEASURE START none');
-await sleep(6000);
-console.log('MEASURE END none');
 
 // ---------------------------------------------------------------------------------------------------------
 // Playback
@@ -214,8 +238,10 @@ check(/blur\(12px\)/.test(filter), `blur applies to the video layer (${filter})`
 await shot('blur-dim');
 await ntp.bridge('newtab.setConfig', { backdrop: { blur: 0, dim: 0 } });
 
+
 // ---------------------------------------------------------------------------------------------------------
-// A synced choice of a clip that is not on this device yet: fetched on its own, poster and a note meanwhile.
+// A synced choice of a clip that is not on this device yet: fetched on its own, poster and a note meanwhile; the
+// clip it replaced is deleted once it is ready (no style uses it any more).
 
 const grad = entry('test-gradient');
 await setBg('live:test-gradient');
@@ -230,6 +256,13 @@ const ink = await ntp.js(`[...document.querySelector('main').classList].find((c)
 check(ink === `ink-${grad.tone === 'light' ? 'dark' : 'light'}`, `text color follows the clip's tone (${grad.tone} clip -> ${ink})`);
 await sleep(800);
 await shot('light-clip');
+const cleaned = await until(async () => (await item('test-clip'))?.state === 'none', 15000, 250);
+check(!!cleaned, 'the replaced clip (test-clip) is deleted once the new one is shown');
+if (cacheDir) {
+  await sleep(500);
+  check(onDisk(clip.file) === false && onDisk(grad.file) === true, `on disk: ${clip.file} ${onDisk(clip.file) ? 'still there' : 'gone'}, ${grad.file} ${onDisk(grad.file) ? 'kept' : 'missing'}`);
+  check(onDisk(clip.poster) === true, 'its poster stays (small; the library shows it)');
+}
 
 // An unknown clip (a newer catalog on another device): the plain dark backdrop, no errors.
 await setBg('live:from-the-future');
@@ -238,42 +271,189 @@ const unknown = await ntp.js(`({ video: !!document.querySelector('.backdrop vide
 check(!unknown.video && !unknown.note, `unknown clip: no video, no note (media layer ${unknown.media})`);
 
 // ---------------------------------------------------------------------------------------------------------
-// Customize panel: thumbnails, ring, pick when ready, remove unused
+// Customize: the compact row
 
 await setBg('live:test-gradient');
-await ntp.bridge('newtab.liveRemove', { id: 'test-clip' });
-check((await item('test-clip'))?.state === 'none', 'liveRemove: test-clip back to not downloaded');
-await ntp.js(`document.querySelector('button.customize').click()`);
-const panel = await until(() => ntp.js(`!!document.querySelector('dialog.panel [aria-label="Live backgrounds"]')`), 8000);
-check(!!panel, 'Customize shows the Live group');
-await ntp.js(`document.querySelector('[aria-label="Live backgrounds"]').scrollIntoView({ block: 'center' })`);
-await sleep(600);
-const panelBox = await ntp.js(`(() => { const r = document.querySelector('dialog.panel').getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, scale: 1 }; })()`);
-await shot('customize');
-const tiles = await ntp.js(`[...document.querySelectorAll('[aria-label="Live backgrounds"] button')].map((b) => ({ name: b.querySelector('.cap').textContent, size: b.querySelector('.size').textContent.trim(), pressed: b.getAttribute('aria-pressed') }))`);
-console.log(`info  tiles: ${tiles.map((t) => `${t.name} [${t.size}]${t.pressed === 'true' ? ' (chosen)' : ''}`).join(', ')}`);
-check(tiles.some((t) => /Failed/.test(t.size)), 'the refused clip shows "Failed · Retry"');
-// Pick test-clip (not downloaded): ring, then chosen once ready.
-await ntp.js(`[...document.querySelectorAll('[aria-label="Live backgrounds"] button')].find((b) => b.querySelector('.cap').textContent === ${JSON.stringify(clip.name)}).click()`);
-const ring = await until(() => ntp.js(`!!document.querySelector('[aria-label="Live backgrounds"] .ring')`), 5000, 50);
-check(!!ring, 'progress ring while the picked clip downloads');
-await sleep(900);
-await shot('customize-ring', panelBox);
-const picked = await until(async () => (await ntp.bridge('newtab.getConfig', {})).search?.background === 'live:test-clip', 60000, 200);
-check(!!picked, 'picked clip chosen once ready (search.background = live:test-clip)');
-await sleep(1200);
-const unusedLink = await ntp.js(`[...document.querySelectorAll('dialog.panel button.link')].find((b) => b.textContent.includes('Remove unused'))?.textContent.trim() || ''`);
-check(/Remove unused downloads/.test(unusedLink), `offers "${unusedLink}"`);
-await shot('customize-ready', panelBox);
-await ntp.js(`[...document.querySelectorAll('dialog.panel button.link')].find((b) => b.textContent.includes('Remove unused')).click()`);
-const removed = await until(async () => (await item('test-gradient'))?.state === 'none', 8000);
-check(!!removed && (await item('test-clip'))?.state === 'ready', 'remove unused: the gradient removed, the chosen clip kept');
-const syncToggle = await ntp.js(`[...document.querySelectorAll('dialog.panel label.check')].some((l) => l.textContent.includes('Sync background across devices'))`);
-check(syncToggle, 'Customize has the "Sync background across devices" switch');
-await ntp.js(`document.querySelector('.sync').scrollIntoView({ block: 'center' })`);
 await sleep(500);
-await shot('customize-sync', panelBox);
-await ntp.js(`document.querySelector('dialog.panel').close()`);
+await ntp.js(`document.querySelector('button.customize').click()`);
+const row = await until(() => ntp.js(`(() => { const r = document.querySelector('dialog.panel .live'); return r ? r.textContent.replace(/\\s+/g, ' ').trim() : ''; })()`), 8000);
+check(!!row && row.includes(grad.name) && row.includes('Open library'), `Customize shows the current clip and "Open library" ("${row}")`);
+check(!(await ntp.js(`!!document.querySelector('dialog.panel [aria-label="Live backgrounds"]')`)), 'the long inline list is gone');
+await ntp.js(`document.querySelector('dialog.panel .live').scrollIntoView({ block: 'center' })`);
+await sleep(500);
+const panelBox = await ntp.js(`(() => { const r = document.querySelector('dialog.panel').getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, scale: 1 }; })()`);
+await shot('customize-row', panelBox);
+
+// ---------------------------------------------------------------------------------------------------------
+// The library
+
+const lib = (expr) => ntp.js(`(() => { const d = document.querySelector('dialog.library[open]'); if (!d) return null; return ${expr}; })()`);
+const cardIds = () => lib(`[...d.querySelectorAll('button.card')].map((b) => b.dataset.id)`);
+const webpBefore = requested(/\.webp$/).length;
+await ntp.js(`document.querySelector('dialog.panel .live button.open').click()`);
+const opened = await until(async () => (await cardIds())?.length === catalog.length, 8000);
+check(!!opened, `the library opens with every clip (${(await cardIds())?.length} cards)`);
+const heads = await lib(`[...d.querySelectorAll('.sec-head h3')].map((h) => h.textContent)`);
+check(heads?.length === 8 && heads[0] === 'Cozy rooms', `sections by mood: ${heads?.join(', ')}`);
+await sleep(2000);
+const lazy = requested(/\.webp$/).length - webpBefore;
+check(lazy > 3 && lazy < catalog.length - 10, `posters fetched only for cards in view: ${lazy} of ${catalog.length}`);
+const firstPosters = await lib(`[...d.querySelectorAll('button.card')].slice(0, 4).every((b) => b.querySelector('img')?.complete && b.querySelector('img').naturalWidth > 0)`);
+check(!!firstPosters, 'the first cards show their posters');
+check(requested(/-p1\.webm$/).length === 0, 'no hover preview fetched without hovering');
+const sheetBox = await lib(`(() => { const r = d.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, scale: 1 }; })()`);
+await shot('library-dark');
+// Scrolling loads the rest (smooth enough to measure: frames while scrolling).
+const scrollFrames = await lib(`new Promise((res) => { const s = d.querySelector('.scroller'); let frames = 0, last = performance.now(), worst = 0;
+  const end = performance.now() + 1500; const step = () => { const now = performance.now(); worst = Math.max(worst, now - last); last = now; frames++;
+  s.scrollTop += 40; if (now < end) requestAnimationFrame(step); else res({ frames, worst: Math.round(worst) }); }; requestAnimationFrame(step); })`);
+console.log(`info  scrolling the grid: ${scrollFrames?.frames} frames in 1.5 s, longest frame ${scrollFrames?.worst} ms`);
+await lib(`d.querySelector('.scroller').scrollTop = 1e6`);
+const lastPoster = await until(() => lib(`(() => { const b = [...d.querySelectorAll('button.card')].at(-1); return !!b.querySelector('img')?.complete; })()`), 15000, 200);
+check(!!lastPoster, `scrolled to the end: the last cards' posters load (${requested(/\.webp$/).length - webpBefore} posters so far)`);
+await lib(`d.querySelector('.scroller').scrollTop = 0`);
+
+// Search: names, tags, collections; typos.
+const search = async (text) => {
+  await lib(`(() => { const i = d.querySelector('.search input'); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+  await sleep(250);
+  return cardIds();
+};
+let ids = await search('rain cat');
+check(ids?.[0] === 'cat-at-a-rainy-window' && ids.length <= 3, `"rain cat": ${ids?.join(', ')}`);
+ids = await search('fireplcae');
+check(['cat-by-the-fireplace', 'stone-lodge-fireplace', 'rainy-porch-fireplace'].every((x) => ids?.includes(x)), `typo "fireplcae": ${ids?.join(', ')}`);
+ids = await search('nier');
+check(ids?.length === 1 && ids[0] === '2b-in-winter-snow', `a franchise word from the tags ("nier"): ${ids?.join(', ')}`);
+ids = await search('pixel');
+check(ids?.length === 8, `a collection name ("pixel"): ${ids?.length} clips`);
+await search('snow');
+const counts = await lib(`Object.fromEntries([...d.querySelectorAll('.chip')].map((c) => [c.querySelector('.chip-name').textContent, Number(c.querySelector('.count').textContent)]))`);
+check(counts?.All > 0 && counts['Snow and winter'] >= 8 && counts['Rainy days'] === 0, `counts follow the search ("snow": ${JSON.stringify(counts)})`);
+await shot('library-search');
+ids = await search('zzzz');
+const empty = await lib(`d.querySelector('.empty')?.textContent.trim() || ''`);
+check(ids?.length === 0 && empty.includes('Nothing matches'), `no match: "${empty}"`);
+await search('');
+
+// Filters.
+const chip = (name) => lib(`[...d.querySelectorAll('.chip')].find((c) => c.querySelector('.chip-name').textContent === ${JSON.stringify(name)}).click()`);
+await chip('Pixel art');
+await sleep(200);
+ids = await cardIds();
+check(ids?.length === 8 && ids.every((x) => entry(x).collection === 'pixel-art'), `"Pixel art": ${ids?.length} clips`);
+await chip('Downloaded');
+await sleep(200);
+ids = await cardIds();
+check(ids?.length === 1 && ids[0] === 'test-gradient', `"Downloaded": ${ids?.join(', ')}`);
+await shot('library-downloaded');
+await chip('All');
+await sleep(300);
+
+// Hover preview: fetched on demand, plays muted in the card; none with reduced motion.
+const hover = (id, on = true) =>
+  lib(`(() => { const b = d.querySelector('button.card[data-id=${JSON.stringify(id)}]'); b.scrollIntoView({ block: 'center' });
+    b.dispatchEvent(new PointerEvent(${on ? "'pointerenter'" : "'pointerleave'"}, { bubbles: false })); return 1; })()`);
+const target = 'cat-at-a-rainy-window';
+await hover(target);
+const previewing = await until(() => lib(`(() => { const v = d.querySelector('button.card[data-id="${target}"] video'); return !!v && !v.paused && v.currentTime > 0.1 && v.muted; })()`), 15000, 100);
+check(!!previewing, 'hover: the preview loop plays muted in the card');
+const previewReqs = requested(/-p1\.webm$/);
+check(previewReqs.length === 1 && previewReqs[0].path.endsWith(entry(target).preview), `only that preview fetched (${previewReqs.map((r) => r.path).join(', ')})`);
+await sleep(600);
+const cardBox = await lib(`(() => { const r = d.querySelector('button.card[data-id="${target}"]').getBoundingClientRect(); return { x: r.x - 12, y: r.y - 12, width: r.width + 24, height: r.height + 24, scale: 1 }; })()`);
+await shot('library-preview', cardBox);
+await hover(target, false);
+check(!!(await until(() => lib(`!d.querySelector('button.card[data-id="${target}"] video')`), 3000)), 'leaving the card stops the preview (no video element)');
+await ntp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+const other = 'rain-on-glass';
+await hover(other);
+await sleep(1200);
+check(!(await lib(`!!d.querySelector('button.card[data-id="${other}"] video')`)) && requested(/rain-on-glass-p1\.webm$/).length === 0,
+  'reduced motion: no preview (poster only, nothing fetched)');
+await hover(other, false);
+await ntp.send('Emulation.setEmulatedMedia', { features: [] });
+
+// Choosing: only that clip is downloaded, applied once ready, and the one it replaced is deleted.
+const videosBefore = requested(/-v1\.webm$/).map((r) => r.path);
+const pick = 'neon-alley';
+await lib(`d.querySelector('button.card[data-id="${pick}"]').click()`);
+const ring = await until(() => lib(`!!d.querySelector('button.card[data-id="${pick}"] .ring')`), 5000, 50);
+check(!!ring, 'a progress ring on the card while it downloads');
+await shot('library-ring', sheetBox);
+const applied = await until(async () => (await ntp.bridge('newtab.getConfig', {})).search?.background === `live:${pick}`, 60000, 200);
+check(!!applied, `chosen once ready (search.background = live:${pick})`);
+const newVideos = requested(/-v1\.webm$/).map((r) => r.path).filter((p) => !videosBefore.includes(p));
+check(newVideos.length >= 1 && newVideos.every((p) => p.endsWith(entry(pick).file)), `only that video downloaded (${[...new Set(newVideos)].join(', ')})`);
+const gone = await until(async () => (await item('test-gradient'))?.state === 'none', 15000, 250);
+check(!!gone, 'the clip it replaced (test-gradient) is deleted');
+if (cacheDir) {
+  await sleep(500);
+  check(onDisk(entry(pick).file) === true && onDisk(grad.file) === false, `on disk: ${entry(pick).file} kept, ${grad.file} ${onDisk(grad.file) ? 'still there' : 'gone'}`);
+}
+const inUse = await lib(`d.querySelector('button.card[data-id="${pick}"]').getAttribute('aria-pressed') === 'true' && !!d.querySelector('button.card[data-id="${pick}"] .in-use')`);
+check(!!inUse, 'the chosen card is marked "In use"');
+await sleep(400);
+const foot = await lib(`d.querySelector('.foot .device').textContent.replace(/\\s+/g, ' ').trim()`);
+check(/^On this device: 1 clip, [\d.]+ (KB|MB)$/.test(foot ?? ''), `footer: "${foot}"`);
+
+// A clip another style shows is kept: the clock style shows koi-pond; choosing moonlit-lake for this style keeps it.
+await ntp.bridge('newtab.liveDownload', { id: 'koi-pond' });
+await until(async () => (await item('koi-pond'))?.state === 'ready', 30000, 200);
+await ntp.bridge('newtab.setConfig', { clock: { background: 'live:koi-pond' } });
+await lib(`d.querySelector('button.card[data-id="moonlit-lake"]').click()`);
+await until(async () => (await ntp.bridge('newtab.getConfig', {})).search?.background === 'live:moonlit-lake', 30000, 200);
+const neonGone = await until(async () => (await item(pick))?.state === 'none', 15000, 250);
+const kept = (await item('koi-pond'))?.state === 'ready';
+check(!!neonGone && kept, `another style's clip is kept (koi-pond ${kept ? 'kept' : 'deleted'}), the replaced one deleted (${pick} ${neonGone ? 'deleted' : 'kept'})`);
+await ntp.bridge('newtab.setConfig', { clock: { background: 'none' } });
+
+// Keyboard: arrows move between cards, "/" goes to the search, Escape closes.
+const key = async (k, code = k, text = '') => {
+  for (const type of ['keyDown', 'keyUp']) {
+    await ntp.send('Input.dispatchKeyEvent', { type: type === 'keyDown' && text ? 'keyDown' : type, key: k, code, windowsVirtualKeyCode: { ArrowRight: 39, ArrowDown: 40, ArrowLeft: 37, ArrowUp: 38, Escape: 27, '/': 191 }[k] ?? 0, text: type === 'keyDown' ? text : undefined });
+  }
+  await sleep(250);
+};
+const active = () => lib(`document.activeElement?.dataset?.id || document.activeElement?.tagName`);
+await lib(`d.querySelector('.scroller').scrollTop = 0`);
+await lib(`d.querySelector('button.card').focus()`);
+const k0 = await active();
+await key('ArrowRight');
+const k1 = await active();
+await key('ArrowDown');
+const k2 = await active();
+const cols = await lib(`(() => { const b = [...d.querySelectorAll('button.card')]; const top = b[0].offsetTop; return b.filter((x) => x.offsetTop === top).length; })()`);
+const all = await cardIds();
+check(k1 === all[1] && k2 === all[1 + cols], `arrows: ${k0} -> ${k1} -> ${k2} (${cols} columns)`);
+await key('/', 'Slash', '/');
+check((await active()) === 'INPUT', '"/" focuses the search');
+await key('Escape');
+check(!(await ntp.js(`!!document.querySelector('dialog.library[open]')`)), 'Escape closes the library');
+
+// Screenshots: light theme, right to left, a narrow window.
+const reopen = async () => {
+  await ntp.js(`document.querySelector('dialog.panel .live button.open').click()`);
+  await until(async () => (await cardIds())?.length === catalog.length, 8000);
+  await sleep(1200);
+};
+await sidebar.bridge('settings.set', { key: 'appearance.theme', value: 'light' });
+await reopen();
+await shot('library-light');
+await search('coffee');
+await shot('library-light-search');
+await search('');
+await ntp.js(`document.documentElement.dir = 'rtl'`);
+await sleep(600);
+await shot('library-rtl');
+await ntp.js(`document.documentElement.dir = ''`);
+await ntp.send('Emulation.setDeviceMetricsOverride', { width: 720, height: 800, deviceScaleFactor: 1, mobile: false });
+await sleep(900);
+await shot('library-narrow');
+await ntp.send('Emulation.clearDeviceMetricsOverride', {});
+await sidebar.bridge('settings.set', { key: 'appearance.theme', value: 'dark' });
+await lib(`d.close()`);
+await ntp.js(`document.querySelector('dialog.panel')?.close()`);
 
 await setBg('none');
 sidebar.close();

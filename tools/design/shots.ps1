@@ -65,6 +65,8 @@ try {
   $major = [int]((& node --version).TrimStart('v').Split('.')[0])
   $nodeArgs = @()
   if ($major -lt 22) { $nodeArgs += '--experimental-websocket' }
+  # The driver may look at the profile on disk (e.g. the live backgrounds cache folder).
+  $env:VEYRA_SHOTS_PROFILE = $root
   $all = $nodeArgs + @('--no-warnings', (Join-Path $PSScriptRoot $Script), $Port, $base, $OutDir, $Tag, $Sets) + $ScriptArgs
   if (-not $Cpu) {
     & node @all
