@@ -2,8 +2,8 @@
   // Customize panel (NTP-003 styles and tweaks, NTP-004 widgets). A modal side sheet with a clear backdrop so every
   // change shows live on the page behind it; each change is saved at once (newtab.setConfig), sliders on release
   // (they preview while dragging). Loaded on first use with its own stylesheet; the animated thumbnails come from
-  // the scenes chunk (one small WebGL context draws them all; the hovered one animates). The Live group (video loops,
-  // live/LiveSection.svelte) lists the browser's catalog of downloadable clips.
+  // the scenes chunk (one small WebGL context draws them all; the hovered one animates). The live backgrounds row
+  // (live/LiveSection.svelte) shows the clip in use and opens the library of downloadable video loops (NTP-006).
   import {
     ANIMATED_BACKGROUNDS,
     BLUR_MAX,

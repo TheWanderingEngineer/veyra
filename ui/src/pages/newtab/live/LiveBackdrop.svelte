@@ -35,7 +35,7 @@
     const onReduced = () => (reduced = reducedQuery.matches);
     document.addEventListener('visibilitychange', onVisibility);
     reducedQuery.addEventListener('change', onReduced);
-    if (!live.loaded) void loadLive(false);
+    if (!live.loaded) void loadLive();
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
       reducedQuery.removeEventListener('change', onReduced);
