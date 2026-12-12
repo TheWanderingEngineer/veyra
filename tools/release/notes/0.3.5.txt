@@ -1,0 +1,23 @@
+Changes
+- Live backgrounds library: Customize → Live backgrounds → Open library. 63 video backgrounds (33 new) in 8 moods
+  (Cozy rooms, Rainy days, Snow and winter, Night and city lights, Nature and water, Sky and stars, Characters,
+  Pixel art), instant search by name or word ("cat", "snow", "coffee"), a "Downloaded" filter, a tiny preview when
+  you rest on a card, keyboard (arrows, Enter, / to search, Esc). Every camera is still: only the scene moves.
+- Light on your computer: only the background you use is downloaded; switching removes the old one (unless another
+  profile uses it). Pictures load only when you scroll to them. The installer does not grow.
+- VPN, built in (Settings → VPN, and the VPN button in the sidebar): add your provider's WireGuard files (Mullvad,
+  Proton, IVPN, AirVPN, Windscribe…), pick a country, one click on/off. Only Veyra's traffic goes through it; your
+  system and other apps are untouched. Kill switch (pages wait instead of using your real connection), lookups and
+  WebRTC go through the tunnel, a dead server is noticed in about 10 s, your home network and sync server stay
+  direct, keys live only in the system key store. Normal windows, private windows or both.
+- Privacy: links can no longer send hidden "ping" tracking requests; Chromium's leftover favicon and tab-session
+  files (which kept visited addresses) are cleaned at start; on the Mac, sites no longer see your camera and
+  microphone names.
+- Security: internal pages only receive their own events (sync secrets stay in Settings), stricter checks against
+  disguised local addresses, internal pages can't open devtools or other internal views, new stress tests for every
+  parser that reads web data.
+- Speed: the Claude connector no longer wakes the CPU while idle; a build-only tool is no longer in the installer.
+
+Known gaps
+- The VPN was tested with a local test server only; the first try with a real provider is yours.
+- Fingerprint protection (canvas/WebGL noise) is not in yet; it is a separate decision.
