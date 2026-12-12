@@ -140,7 +140,7 @@
   // Keyboard
 
   function cards(): HTMLButtonElement[] {
-    return scroller ? [...scroller.querySelectorAll<HTMLButtonElement>('button.card')] : [];
+    return scroller ? [...scroller.querySelectorAll<HTMLButtonElement>('button.tile')] : [];
   }
   function focusCard(el: HTMLButtonElement | undefined) {
     if (!el) return;
@@ -171,7 +171,12 @@
 
   function dialogKeys(event: KeyboardEvent) {
     const typing = event.target instanceof HTMLInputElement;
-    if (event.key === '/' && !typing && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    if (event.key === 'Escape' && !event.defaultPrevented) {
+      // Closed here rather than by the browser: Chromium may close a dialog opened without a click together with the
+      // one under it (Customize) on a single Escape.
+      event.preventDefault();
+      dialog?.close();
+    } else if (event.key === '/' && !typing && !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.preventDefault();
       search?.focus();
       search?.select();
@@ -310,7 +315,7 @@
                 {@const previewing = hoverId === item.id && !!item.preview && !reduced}
                 <button
                   type="button"
-                  class="card"
+                  class="tile"
                   class:selected
                   class:waiting
                   class:off
@@ -370,7 +375,7 @@
                   <span class="cap">
                     <span class="name" dir="auto">{item.name}</span>
                     <span class="meta" class:warn={item.state === 'failed'}>
-                      {#if searching || filter !== 'all'}{collectionName(item.collection)} · {/if}{stateText(item, selected, waiting)}
+                      {searching || filter !== 'all' ? `${collectionName(item.collection)} · ` : ''}{stateText(item, selected, waiting)}
                     </span>
                   </span>
                 </button>
@@ -428,7 +433,9 @@
     }
   }
   .library::backdrop {
-    background: rgb(8 8 12 / 0.42);
+    /* Darker and softened: Customize stays open under it, out of the way. */
+    background: light-dark(rgb(19 18 26 / 0.36), rgb(6 6 10 / 0.58));
+    backdrop-filter: blur(6px);
     transition: opacity var(--motion-standard) var(--ease-out);
     @starting-style {
       opacity: 0;
@@ -648,7 +655,7 @@
   }
 
   /* A card: the 16:9 poster (preview loop over it on hover), then name and one line of state. */
-  .card {
+  .tile {
     display: grid;
     gap: var(--space-2);
     min-width: 0;
@@ -663,7 +670,7 @@
     content-visibility: auto;
     contain-intrinsic-size: auto 190px;
   }
-  .card.off {
+  .tile.off {
     cursor: default;
   }
   .pic {
@@ -689,28 +696,28 @@
     box-shadow: inset 0 0 0 var(--border-w) light-dark(rgb(19 18 26 / 0.1), rgb(255 255 255 / 0.07));
     pointer-events: none;
   }
-  .card:hover:not(.off) .pic {
+  .tile:hover:not(.off) .pic {
     translate: 0 -2px;
     box-shadow: 0 8px 22px -10px rgb(0 0 0 / 0.45);
   }
-  .card:active:not(.off) .pic {
+  .tile:active:not(.off) .pic {
     translate: 0;
     scale: 0.985;
   }
-  .card.selected .pic {
+  .tile.selected .pic {
     outline-color: var(--accent);
   }
-  .card.waiting .pic {
+  .tile.waiting .pic {
     outline: 2px dashed var(--accent);
   }
-  .card:focus-visible {
+  .tile:focus-visible {
     outline: none;
   }
-  .card:focus-visible .pic {
+  .tile:focus-visible .pic {
     outline-color: var(--focus-ring);
     box-shadow: 0 0 0 6px color-mix(in oklab, var(--focus-ring) 22%, transparent);
   }
-  .card.off .pic {
+  .tile.off .pic {
     opacity: 0.6;
   }
   img,
@@ -816,8 +823,8 @@
       opacity var(--motion-micro) var(--ease-standard),
       translate var(--motion-standard) var(--ease-out);
   }
-  .card:hover .hover-meta,
-  .card:focus-visible .hover-meta {
+  .tile:hover .hover-meta,
+  .tile:focus-visible .hover-meta {
     opacity: 1;
     translate: 0;
   }
@@ -842,7 +849,7 @@
     font-size: var(--text-sm);
     font-variant-numeric: tabular-nums;
   }
-  .card.selected .meta {
+  .tile.selected .meta {
     color: var(--accent);
   }
   .meta.warn {

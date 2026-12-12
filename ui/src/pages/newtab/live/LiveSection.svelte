@@ -60,6 +60,7 @@
 </script>
 
 {#if live.items.length}
+  <p class="title">Live backgrounds</p>
   <div class="live">
     <span class="pic" aria-hidden="true">
       {#if item?.poster}
@@ -74,8 +75,8 @@
         <span class="name" dir="auto">{item.name}</span>
         <span class="state" class:warn={item.state === 'failed'}>{status()}</span>
       {:else}
-        <span class="name">Live backgrounds</span>
-        <span class="state">{live.items.length} video loops in {live.collections.length} moods</span>
+        <span class="name">Video loops</span>
+        <span class="state">{live.items.length} in {live.collections.length} moods · a still camera</span>
       {/if}
     </span>
     <button type="button" class="open" onclick={openLibrary} aria-haspopup="dialog">Open library</button>
@@ -91,6 +92,12 @@
 
 <style>
   /* One quiet well like the panel's other groups: a 16:9 thumbnail, two lines of text, the button at the end. */
+  /* As Customize's group titles. */
+  .title {
+    margin: var(--space-2) 0 0;
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
+  }
   .live {
     display: grid;
     grid-template-columns: 84px minmax(0, 1fr) auto;

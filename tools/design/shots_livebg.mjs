@@ -288,7 +288,7 @@ await shot('customize-row', panelBox);
 // The library
 
 const lib = (expr) => ntp.js(`(() => { const d = document.querySelector('dialog.library[open]'); if (!d) return null; return ${expr}; })()`);
-const cardIds = () => lib(`[...d.querySelectorAll('button.card')].map((b) => b.dataset.id)`);
+const cardIds = () => lib(`[...d.querySelectorAll('button.tile')].map((b) => b.dataset.id)`);
 const webpBefore = requested(/\.webp$/).length;
 await ntp.js(`document.querySelector('dialog.panel .live button.open').click()`);
 const opened = await until(async () => (await cardIds())?.length === catalog.length, 8000);
@@ -298,18 +298,17 @@ check(heads?.length === 8 && heads[0] === 'Cozy rooms', `sections by mood: ${hea
 await sleep(2000);
 const lazy = requested(/\.webp$/).length - webpBefore;
 check(lazy > 3 && lazy < catalog.length - 10, `posters fetched only for cards in view: ${lazy} of ${catalog.length}`);
-const firstPosters = await lib(`[...d.querySelectorAll('button.card')].slice(0, 4).every((b) => b.querySelector('img')?.complete && b.querySelector('img').naturalWidth > 0)`);
+const firstPosters = await lib(`[...d.querySelectorAll('button.tile')].slice(0, 4).every((b) => b.querySelector('img')?.complete && b.querySelector('img').naturalWidth > 0)`);
 check(!!firstPosters, 'the first cards show their posters');
 check(requested(/-p1\.webm$/).length === 0, 'no hover preview fetched without hovering');
-const sheetBox = await lib(`(() => { const r = d.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, scale: 1 }; })()`);
 await shot('library-dark');
 // Scrolling loads the rest (smooth enough to measure: frames while scrolling).
 const scrollFrames = await lib(`new Promise((res) => { const s = d.querySelector('.scroller'); let frames = 0, last = performance.now(), worst = 0;
-  const end = performance.now() + 1500; const step = () => { const now = performance.now(); worst = Math.max(worst, now - last); last = now; frames++;
-  s.scrollTop += 40; if (now < end) requestAnimationFrame(step); else res({ frames, worst: Math.round(worst) }); }; requestAnimationFrame(step); })`);
-console.log(`info  scrolling the grid: ${scrollFrames?.frames} frames in 1.5 s, longest frame ${scrollFrames?.worst} ms`);
+  const end = performance.now() + 1500; let long = 0; const step = () => { const now = performance.now(); const dt = now - last; worst = Math.max(worst, dt); if (dt > 34) long++; last = now; frames++;
+  s.scrollTop += 40; if (now < end) requestAnimationFrame(step); else res({ frames, worst: Math.round(worst), long }); }; requestAnimationFrame(step); })`);
+console.log(`info  scrolling the grid: ${scrollFrames?.frames} frames in 1.5 s, ${scrollFrames?.long} longer than 34 ms, longest ${scrollFrames?.worst} ms`);
 await lib(`d.querySelector('.scroller').scrollTop = 1e6`);
-const lastPoster = await until(() => lib(`(() => { const b = [...d.querySelectorAll('button.card')].at(-1); return !!b.querySelector('img')?.complete; })()`), 15000, 200);
+const lastPoster = await until(() => lib(`(() => { const b = [...d.querySelectorAll('button.tile')].at(-1); return !!b.querySelector('img')?.complete; })()`), 15000, 200);
 check(!!lastPoster, `scrolled to the end: the last cards' posters load (${requested(/\.webp$/).length - webpBefore} posters so far)`);
 await lib(`d.querySelector('.scroller').scrollTop = 0`);
 
@@ -352,24 +351,24 @@ await sleep(300);
 
 // Hover preview: fetched on demand, plays muted in the card; none with reduced motion.
 const hover = (id, on = true) =>
-  lib(`(() => { const b = d.querySelector('button.card[data-id=${JSON.stringify(id)}]'); b.scrollIntoView({ block: 'center' });
+  lib(`(() => { const b = d.querySelector('button.tile[data-id=${JSON.stringify(id)}]'); b.scrollIntoView({ block: 'center' });
     b.dispatchEvent(new PointerEvent(${on ? "'pointerenter'" : "'pointerleave'"}, { bubbles: false })); return 1; })()`);
 const target = 'cat-at-a-rainy-window';
 await hover(target);
-const previewing = await until(() => lib(`(() => { const v = d.querySelector('button.card[data-id="${target}"] video'); return !!v && !v.paused && v.currentTime > 0.1 && v.muted; })()`), 15000, 100);
+const previewing = await until(() => lib(`(() => { const v = d.querySelector('button.tile[data-id="${target}"] video'); return !!v && !v.paused && v.currentTime > 0.1 && v.muted; })()`), 15000, 100);
 check(!!previewing, 'hover: the preview loop plays muted in the card');
 const previewReqs = requested(/-p1\.webm$/);
 check(previewReqs.length === 1 && previewReqs[0].path.endsWith(entry(target).preview), `only that preview fetched (${previewReqs.map((r) => r.path).join(', ')})`);
 await sleep(600);
-const cardBox = await lib(`(() => { const r = d.querySelector('button.card[data-id="${target}"]').getBoundingClientRect(); return { x: r.x - 12, y: r.y - 12, width: r.width + 24, height: r.height + 24, scale: 1 }; })()`);
+const cardBox = await lib(`(() => { const r = d.querySelector('button.tile[data-id="${target}"]').getBoundingClientRect(); return { x: r.x - 12, y: r.y - 12, width: r.width + 24, height: r.height + 24, scale: 1 }; })()`);
 await shot('library-preview', cardBox);
 await hover(target, false);
-check(!!(await until(() => lib(`!d.querySelector('button.card[data-id="${target}"] video')`), 3000)), 'leaving the card stops the preview (no video element)');
+check(!!(await until(() => lib(`!d.querySelector('button.tile[data-id="${target}"] video')`), 3000)), 'leaving the card stops the preview (no video element)');
 await ntp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
 const other = 'rain-on-glass';
 await hover(other);
 await sleep(1200);
-check(!(await lib(`!!d.querySelector('button.card[data-id="${other}"] video')`)) && requested(/rain-on-glass-p1\.webm$/).length === 0,
+check(!(await lib(`!!d.querySelector('button.tile[data-id="${other}"] video')`)) && requested(/rain-on-glass-p1\.webm$/).length === 0,
   'reduced motion: no preview (poster only, nothing fetched)');
 await hover(other, false);
 await ntp.send('Emulation.setEmulatedMedia', { features: [] });
@@ -377,10 +376,11 @@ await ntp.send('Emulation.setEmulatedMedia', { features: [] });
 // Choosing: only that clip is downloaded, applied once ready, and the one it replaced is deleted.
 const videosBefore = requested(/-v1\.webm$/).map((r) => r.path);
 const pick = 'neon-alley';
-await lib(`d.querySelector('button.card[data-id="${pick}"]').click()`);
-const ring = await until(() => lib(`!!d.querySelector('button.card[data-id="${pick}"] .ring')`), 5000, 50);
+await lib(`(() => { const b = d.querySelector('button.tile[data-id="${pick}"]'); b.scrollIntoView({ block: 'center' }); b.click(); return 1; })()`);
+const ring = await until(() => lib(`!!d.querySelector('button.tile[data-id="${pick}"] .ring')`), 5000, 50);
 check(!!ring, 'a progress ring on the card while it downloads');
-await shot('library-ring', sheetBox);
+const pickBox = await lib(`(() => { const r = d.querySelector('button.tile[data-id="${pick}"]').getBoundingClientRect(); return { x: r.x - 12, y: r.y - 12, width: r.width + 24, height: r.height + 24, scale: 1 }; })()`);
+await shot('library-ring', pickBox);
 const applied = await until(async () => (await ntp.bridge('newtab.getConfig', {})).search?.background === `live:${pick}`, 60000, 200);
 check(!!applied, `chosen once ready (search.background = live:${pick})`);
 const newVideos = requested(/-v1\.webm$/).map((r) => r.path).filter((p) => !videosBefore.includes(p));
@@ -391,7 +391,7 @@ if (cacheDir) {
   await sleep(500);
   check(onDisk(entry(pick).file) === true && onDisk(grad.file) === false, `on disk: ${entry(pick).file} kept, ${grad.file} ${onDisk(grad.file) ? 'still there' : 'gone'}`);
 }
-const inUse = await lib(`d.querySelector('button.card[data-id="${pick}"]').getAttribute('aria-pressed') === 'true' && !!d.querySelector('button.card[data-id="${pick}"] .in-use')`);
+const inUse = await lib(`d.querySelector('button.tile[data-id="${pick}"]').getAttribute('aria-pressed') === 'true' && !!d.querySelector('button.tile[data-id="${pick}"] .in-use')`);
 check(!!inUse, 'the chosen card is marked "In use"');
 await sleep(400);
 const foot = await lib(`d.querySelector('.foot .device').textContent.replace(/\\s+/g, ' ').trim()`);
@@ -401,7 +401,7 @@ check(/^On this device: 1 clip, [\d.]+ (KB|MB)$/.test(foot ?? ''), `footer: "${f
 await ntp.bridge('newtab.liveDownload', { id: 'koi-pond' });
 await until(async () => (await item('koi-pond'))?.state === 'ready', 30000, 200);
 await ntp.bridge('newtab.setConfig', { clock: { background: 'live:koi-pond' } });
-await lib(`d.querySelector('button.card[data-id="moonlit-lake"]').click()`);
+await lib(`d.querySelector('button.tile[data-id="moonlit-lake"]').click()`);
 await until(async () => (await ntp.bridge('newtab.getConfig', {})).search?.background === 'live:moonlit-lake', 30000, 200);
 const neonGone = await until(async () => (await item(pick))?.state === 'none', 15000, 250);
 const kept = (await item('koi-pond'))?.state === 'ready';
@@ -417,19 +417,20 @@ const key = async (k, code = k, text = '') => {
 };
 const active = () => lib(`document.activeElement?.dataset?.id || document.activeElement?.tagName`);
 await lib(`d.querySelector('.scroller').scrollTop = 0`);
-await lib(`d.querySelector('button.card').focus()`);
+await lib(`d.querySelector('button.tile').focus()`);
 const k0 = await active();
 await key('ArrowRight');
 const k1 = await active();
 await key('ArrowDown');
 const k2 = await active();
-const cols = await lib(`(() => { const b = [...d.querySelectorAll('button.card')]; const top = b[0].offsetTop; return b.filter((x) => x.offsetTop === top).length; })()`);
+const cols = await lib(`(() => { const b = [...d.querySelectorAll('button.tile')]; const top = b[0].offsetTop; return b.filter((x) => x.offsetTop === top).length; })()`);
 const all = await cardIds();
 check(k1 === all[1] && k2 === all[1 + cols], `arrows: ${k0} -> ${k1} -> ${k2} (${cols} columns)`);
 await key('/', 'Slash', '/');
 check((await active()) === 'INPUT', '"/" focuses the search');
 await key('Escape');
-check(!(await ntp.js(`!!document.querySelector('dialog.library[open]')`)), 'Escape closes the library');
+check(!(await ntp.js(`!!document.querySelector('dialog.library[open]')`)) && (await ntp.js(`!!document.querySelector('dialog.panel[open]')`)),
+  'Escape closes the library (Customize under it stays open)');
 
 // Screenshots: light theme, right to left, a narrow window.
 const reopen = async () => {

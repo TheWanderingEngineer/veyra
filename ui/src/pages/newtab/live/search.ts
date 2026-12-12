@@ -3,7 +3,8 @@
 //
 // Search: every word typed must match a word of the clip's name, its tags or its collection's name (any order). A
 // word matches exactly, as a prefix ("cof" -> coffee), as a plural or "-y" form of a shorter word ("cats" -> cat,
-// "rainy" -> rain), or with one typo (from 4 letters on; two from 6 on: "fireplcae", "coffe", "snwo"). Name words count more
+// "rainy" -> rain), or with one typo (from 4 letters on; two from 6 on: "fireplcae", "snwo"), but only when no clip has that
+// word as typed ("nier" finds the NieR clip, not a pier through a typo). Name words count more
 // than tags, tags more than the collection; the whole query inside the name counts most. Results keep the catalog
 // order among equal scores (best first within a collection).
 import type { LiveCollection, LiveItem } from './parse';
@@ -102,8 +103,32 @@ function clipWords(item: LiveItem, collectionName: string): ClipWords {
   return w;
 }
 
-/** Score of |item| for |query| (0: no match). An empty query matches everything with score 1. */
-export function scoreClip(item: LiveItem, query: string | string[], collectionName = ''): number {
+/**
+ * The words of |q| that some clip matches without a typo: for those, typos do not count (a typo match is a guess,
+ * only made when nothing matches the word as typed).
+ */
+export function typedWords(items: readonly LiveItem[], collections: readonly LiveCollection[], q: string[]): Set<string> {
+  const names = new Map(collections.map((c) => [c.id, c.name]));
+  const out = new Set<string>();
+  for (const word of q) {
+    if (word.length < 4) continue; // no typos below 4 letters anyway
+    for (const item of items) {
+      const w = clipWords(item, names.get(item.collection) ?? '');
+      const lists = [w.name, w.tags, w.collection];
+      if (lists.some((list) => list.some((x) => memoScore(word, x) > 4))) {
+        out.add(word);
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Score of |item| for |query| (0: no match). An empty query matches everything with score 1. |exact|: query words
+ * whose typo matches do not count (typedWords).
+ */
+export function scoreClip(item: LiveItem, query: string | string[], collectionName = '', exact?: ReadonlySet<string>): number {
   const q = typeof query === 'string' ? words(query) : query;
   if (!q.length) return 1;
   const w = clipWords(item, collectionName);
@@ -115,8 +140,12 @@ export function scoreClip(item: LiveItem, query: string | string[], collectionNa
   let total = 0;
   for (const word of q) {
     let best = 0;
+    const typo = !exact?.has(word);
     for (const [list, weight] of fields) {
-      for (const x of list) best = Math.max(best, memoScore(word, x) * weight);
+      for (const x of list) {
+        const v = memoScore(word, x);
+        if (v > 4 || typo) best = Math.max(best, v * weight);
+      }
     }
     if (!best) return 0;
     total += best;
@@ -135,10 +164,11 @@ export function filterClips(
 ): LiveItem[] {
   const names = new Map(collections.map((c) => [c.id, c.name]));
   const q = words(query);
+  const exact = typedWords(items, collections, q);
   const scored: { item: LiveItem; score: number; index: number }[] = [];
   items.forEach((item, index) => {
     if (filter === 'downloaded' ? !item.video : filter !== 'all' && item.collection !== filter) return;
-    const score = scoreClip(item, q, names.get(item.collection) ?? '');
+    const score = scoreClip(item, q, names.get(item.collection) ?? '', exact);
     if (score > 0) scored.push({ item, score, index });
   });
   scored.sort((a, b) => b.score - a.score || a.index - b.index);
@@ -153,10 +183,11 @@ export function countClips(
 ): Record<string, number> {
   const names = new Map(collections.map((c) => [c.id, c.name]));
   const q = words(query);
+  const exact = typedWords(items, collections, q);
   const counts: Record<string, number> = { all: 0, downloaded: 0 };
   for (const c of collections) counts[c.id] = 0;
   for (const item of items) {
-    if (!scoreClip(item, q, names.get(item.collection) ?? '')) continue;
+    if (!scoreClip(item, q, names.get(item.collection) ?? '', exact)) continue;
     counts.all++;
     if (item.video) counts.downloaded++;
     if (item.collection in counts) counts[item.collection]++;
