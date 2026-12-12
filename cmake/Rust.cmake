@@ -30,6 +30,12 @@ if(NOT VEYRA_CARGO)
     "or point the CARGO environment variable at cargo.")
 endif()
 get_filename_component(_cargo_dir "${VEYRA_CARGO}" DIRECTORY)
+# The rustc next to cargo (the rustup proxy), passed to every cargo run as RUSTC: rustup only puts ~/.cargo/bin on
+# the child's PATH, so with Homebrew's rustup (Mac) cargo could not find rustc when the build's PATH lacks it.
+find_program(VEYRA_RUSTC NAMES rustc HINTS "${_cargo_dir}" NO_DEFAULT_PATH)
+if(NOT VEYRA_RUSTC)
+  find_program(VEYRA_RUSTC NAMES rustc)
+endif()
 
 file(STRINGS "${VEYRA_SHIELDS_CRATE_DIR}/rust-toolchain.toml" _channel_line REGEX "^channel *= *\"")
 string(REGEX REPLACE "^channel *= *\"([^\"]+)\".*" "\\1" VEYRA_RUST_VERSION "${_channel_line}")
@@ -113,6 +119,9 @@ set(VEYRA_RUST_TRIPLE "${_triple}")
 set(VEYRA_RUSTUP_TOOLCHAIN_USED "${_toolchain}")
 
 set(_cargo_env RUSTUP_AUTO_INSTALL=0 "CARGO_TARGET_DIR=${VEYRA_RUST_TARGET_DIR}")
+if(VEYRA_RUSTC)
+  list(APPEND _cargo_env "RUSTC=${VEYRA_RUSTC}")
+endif()
 if(_toolchain)
   list(APPEND _cargo_env "RUSTUP_TOOLCHAIN=${_toolchain}")
 endif()

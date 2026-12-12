@@ -35,6 +35,9 @@ else()
 endif()
 
 set(_vpn_env RUSTUP_AUTO_INSTALL=0 "CARGO_TARGET_DIR=${VEYRA_VPN_TARGET_DIR}")
+if(VEYRA_RUSTC)
+  list(APPEND _vpn_env "RUSTC=${VEYRA_RUSTC}")  # cmake/Rust.cmake: cargo must find rustc whatever the PATH
+endif()
 if(VEYRA_RUSTUP_TOOLCHAIN_USED)
   list(APPEND _vpn_env "RUSTUP_TOOLCHAIN=${VEYRA_RUSTUP_TOOLCHAIN_USED}")
 endif()
