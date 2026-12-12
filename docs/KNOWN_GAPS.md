@@ -169,6 +169,18 @@ The collection adapters (`app/features/sync/collections`) run in the Windows syn
 | Agent window on macOS | macOS shows the new window in front; Veyra puts the owner's window back right away (a short flash). Windows shows it behind without a flash | Brief flash on the Mac | AGT-009 |
 | Toasts over the pill | A sidebar toast (e.g. "Tab moved") can cover the pill for a few seconds | Stop is also in Settings | AGT-005 |
 
+## Built-in VPN (VPN-*)
+
+| Item | Status | Impact | Related IDs |
+|---|---|---|---|
+| Private windows of other profiles | Private windows share one in-memory context in the whole app, so they follow the Default profile's VPN (its scope and private location), whichever profile opened them | Another profile's VPN choice does not reach its private windows | VPN-005 |
+| Background requests | Sync, updates, filter lists and translation files use the Default profile's context: they follow its normal-window VPN choice (bypasses included: the sync/update server is on Tailscale) | With the Default profile's VPN off, they go direct even if another profile's is on | VPN-006 |
+| Network change / wake hint | The engine's `network_changed` command is not sent yet; after sleep or a Wi-Fi change the engine notices within one keepalive (about 25 s) and recovers by itself | Pages wait a little longer after wake | VPN-003 |
+| Location switch | A switch starts a new engine and closes all open connections of the profile (WebSockets, WebRTC calls and downloads in flight drop once) | Running calls drop on a switch | VPN-006 |
+| Proxy left in place at quit | The profile's proxy pref keeps the last engine's port after quit (fail closed); the next start points it at the new engine, or resets it when the VPN is off | None while Veyra runs; another browser does not read Veyra's profile | VPN-004 |
+| Rail (collapsed sidebar) | The VPN badge lives in the address field, which the rail replaces with a search button: no VPN badge in the rail | Open the panel to see or switch the VPN | VPN-009 |
+| QUIC and WebRTC under the VPN | Chromium does not use QUIC through a SOCKS proxy, and WebRTC only over TCP relays (TURN/TCP): calls that need UDP may fail or fall back | Some video calls may not connect while the VPN is on | VPN-006 |
+
 ## Maintenance
 
 - Add a row when a new gap is found (including extension-specific gaps — those go in `docs/EXTENSIONS_COMPAT.md`, EXT-005).
