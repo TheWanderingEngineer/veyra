@@ -364,3 +364,60 @@ fn child_client() {
     let body = get(socks(proxy, &ip4([10, 77, 0, 1], 80)).unwrap(), "/ip");
     println!("CHILD_OK {}", if body.contains("10.77.0.2") { "10.77.0.2" } else { "?" });
 }
+
+fn process_alive(pid: u32) -> bool {
+    if cfg!(windows) {
+        let out = Command::new("tasklist").args(["/FI", &format!("PID eq {pid}"), "/NH"]).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).contains("veyra-vpn")
+    } else {
+        Command::new("kill").args(["-0", &pid.to_string()]).status().map(|s| s.success()).unwrap_or(false)
+    }
+}
+
+/// No orphans even when stdin stays open: the engine watches the process that started it. Here a helper process
+/// starts the engine with the test's own pipe as its stdin, then is killed; the pipe stays open, the engine must go.
+#[test]
+fn the_engine_exits_when_its_parent_dies() {
+    let mut helper = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "engine_parent", "--ignored", "--nocapture", "--test-threads", "1"])
+        .env("VEYRA_VPN_TEST_PARENT", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(helper.stdout.take().unwrap()).lines();
+    let pid: u32 = loop {
+        let l = lines.next().expect("helper ended").unwrap();
+        // libtest may print "test engine_parent ... " in front of it on the same line.
+        if let Some(i) = l.find("ENGINE_PID ") {
+            break l[i + 11..].trim().parse().unwrap();
+        }
+    };
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(process_alive(pid));
+    helper.kill().unwrap();
+    helper.wait().unwrap();
+    let t = Instant::now();
+    while process_alive(pid) {
+        assert!(t.elapsed() < Duration::from_secs(5), "engine {pid} outlived its parent");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    drop(helper.stdin.take()); // The pipe stayed open until here.
+}
+
+#[test]
+#[ignore]
+fn engine_parent() {
+    if std::env::var_os("VEYRA_VPN_TEST_PARENT").is_none() {
+        return;
+    }
+    let c = Command::new(env!("CARGO_BIN_EXE_veyra-vpn"))
+        .stdin(Stdio::inherit())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    println!("ENGINE_PID {}", c.id());
+    std::io::stdout().flush().unwrap();
+    std::thread::sleep(Duration::from_secs(60));
+}
