@@ -12,7 +12,9 @@
 // The guard gives pages what Chrome gives a site without camera/microphone
 // permission: at most one device per kind, with empty label, deviceId and
 // groupId. It replaces MediaDevices.prototype.enumerateDevices in the page's
-// main world, before any page script runs, with a native function (CefV8Handler:
+// main world, before any page script runs (at commit: the renderer's
+// OnLoadStart; at OnContextCreated MediaDevices does not exist yet, Blink adds
+// secure-context interfaces after it), with a native function (CefV8Handler:
 // toString() reads "[native code]" like the original) that calls the captured
 // original and filters its answer with a function the page cannot reach.
 // Installed only on macOS (every web tab there is Alloy style); Windows tabs
@@ -29,6 +31,12 @@ namespace veyra {
 // CefRenderProcessHandler::OnContextCreated / OnContextReleased (web frames:
 // http(s), about:blank, about:srcdoc; main world only).
 void InstallMediaDevicesGuard(CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context);
+// The renderer-side CefLoadHandler::OnLoadStart (a document committed; no
+// script of it has run yet). Covers every committed web document, frames
+// included. Not covered: a frame's initial empty document (a new iframe or
+// window.open() before it navigates), which never commits; a same-origin
+// parent can read that one's devices (docs/KNOWN_GAPS.md).
+void GuardMediaDevicesOnLoadStart(CefRefPtr<CefFrame> frame);
 void ReleaseMediaDevicesGuard(CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context);
 
 }  // namespace veyra

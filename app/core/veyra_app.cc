@@ -451,7 +451,25 @@ void VeyraApp::OnWebKitInitialized() {
 }
 
 CefRefPtr<CefLoadHandler> VeyraApp::GetLoadHandler() {
+#if defined(OS_MAC)
+  // TAB-005's handler, plus PRIV-023's guard at commit (media_devices_renderer.h).
+  class Handler : public CefLoadHandler {
+   public:
+    explicit Handler(CefRefPtr<CefLoadHandler> tab_audio) : tab_audio_(tab_audio) {}
+    void OnLoadStart(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
+                     TransitionType transition_type) override {
+      GuardMediaDevicesOnLoadStart(frame);
+      tab_audio_->OnLoadStart(browser, frame, transition_type);
+    }
+
+   private:
+    CefRefPtr<CefLoadHandler> tab_audio_;
+    IMPLEMENT_REFCOUNTING(Handler);
+  };
+  if (!renderer_load_handler_) renderer_load_handler_ = new Handler(CreateTabAudioLoadHandler());
+#else
   if (!renderer_load_handler_) renderer_load_handler_ = CreateTabAudioLoadHandler();
+#endif
   return renderer_load_handler_;
 }
 

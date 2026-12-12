@@ -222,6 +222,7 @@ const probe = await js(`(async () => {
       new Set(kinds).size === kinds.length && JSON.stringify(list).indexOf('"label":""') !== -1 === (list.length > 0) &&
       /\\[native code\\]/.test(Function.prototype.toString.call(MediaDevices.prototype.enumerateDevices));
   } catch (e) { out.mediaDevices = String(e); out.mediaBare = false; }
+  out.enumerateDevicesFn = Function.prototype.toString.call(MediaDevices.prototype.enumerateDevices).slice(0, 80);
   out.permissions = {};
   for (const name of ['camera', 'microphone', 'geolocation', 'notifications']) {
     try { out.permissions[name] = (await n.permissions.query({ name })).state; } catch (e) { out.permissions[name] = 'error'; }
@@ -286,6 +287,7 @@ info(`fonts detected (${probe.fonts.length} of 56 probed)`, probe.fonts);
 info('battery', probe.battery);
 info('media devices (no permission)', probe.mediaDevices);
 info('permission states', probe.permissions);
+info('enumerateDevices', probe.enumerateDevicesFn);
 info('speech voices', probe.voices);
 info('privacy sandbox APIs', probe.privacySandbox);
 info('adopted style sheets on a plain page', probe.adoptedSheets);

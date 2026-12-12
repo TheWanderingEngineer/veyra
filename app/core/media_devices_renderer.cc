@@ -142,6 +142,7 @@ void InstallMediaDevicesGuard(CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context>
   const std::string id = frame->GetIdentifier().ToString();
   auto& guards = Guards();
   if (auto it = guards.find(id); it != guards.end()) {
+    if (it->second->IsFor(context)) return;  // Already guarded.
     it->second->Detach();  // The frame's previous document.
     guards.erase(it);
   }
@@ -151,6 +152,14 @@ void InstallMediaDevicesGuard(CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context>
   } else {
     guard->Detach();
   }
+}
+
+void GuardMediaDevicesOnLoadStart(CefRefPtr<CefFrame> frame) {
+  if (!frame || !IsWebFrameUrl(frame->GetURL().ToString())) return;
+  // Returns the document's context, or creates it now (with its secure-context
+  // interfaces), before the document's first script.
+  CefRefPtr<CefV8Context> context = frame->GetV8Context();
+  if (context && context->IsValid()) InstallMediaDevicesGuard(frame, context);
 }
 
 void ReleaseMediaDevicesGuard(CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context) {
