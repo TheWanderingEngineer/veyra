@@ -1,0 +1,5 @@
+# Pinned Rust toolchain for the Shields engine (ADR-0005, ADR-0009).
+# cmake/Rust.cmake checks that the rustc it uses reports this version.
+[toolchain]
+channel = "1.100.0"
+profile = "minimal"

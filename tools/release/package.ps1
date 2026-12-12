@@ -37,7 +37,8 @@ if (-not $OutDir) { $OutDir = Join-Path $root 'dist' }
 $BuildDir = (Resolve-Path $BuildDir).Path
 $tool = Join-Path $BuildDir 'veyra_release_tool.exe'
 $launcher = Join-Path $BuildDir 'veyra_launcher.exe'
-foreach ($f in @($tool, $launcher, (Join-Path $BuildDir 'veyra.exe'), (Join-Path $BuildDir 'veyra.dll'))) {
+foreach ($f in @($tool, $launcher, (Join-Path $BuildDir 'veyra.exe'), (Join-Path $BuildDir 'veyra.dll'),
+    (Join-Path $BuildDir 'veyra-vpn.exe'))) {
   if (-not (Test-Path $f)) { throw "Missing $f - build Veyra first (tools/build.ps1)." }
 }
 
@@ -73,7 +74,8 @@ if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force $stage | Out-Null
 # Build-only files never ship; the launcher goes to the install root, not into the version folder.
 $exclude = @('*.pdb', '*.lib', '*.exp', '*.ilk', '*.log', 'veyra_set_icon.exe', 'veyra_launcher.exe',
-  'veyra_release_tool.exe', 'veyra-version-override', 'veyra-test-crash-at-start')
+  'veyra_release_tool.exe', 'veyra-version-override', 'veyra-test-crash-at-start',
+  'veyra-vpn-testpeer.exe')  # Test-only WireGuard peer (VEYRA_TEST_HOOKS builds; docs/bridge/vpn_engine.md).
 Get-ChildItem -Path $BuildDir -Force | Where-Object {
   $name = $_.Name
   -not ($exclude | Where-Object { $name -like $_ })

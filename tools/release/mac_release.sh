@@ -66,6 +66,7 @@ grep -q "version=$VERSION" <<<"$info" || { echo "build is not $VERSION"; exit 1;
 grep -q 'test_hooks=0' <<<"$info" || { echo "release build has update test hooks"; exit 1; }
 if grep -q 'embedded_keys=0' <<<"$info"; then echo "release build has no update public key"; exit 1; fi
 [ -x "$BUILD/Veyra.app/Contents/MacOS/veyra-updater" ] || { echo "Veyra.app lacks the updater helper"; exit 1; }
+[ -x "$BUILD/Veyra.app/Contents/MacOS/veyra-vpn" ] || { echo "Veyra.app lacks the VPN engine"; exit 1; }
 
 # 3. Package.
 step "package"
