@@ -10,6 +10,7 @@ pub mod resolver;
 pub mod socks;
 pub mod stack;
 pub mod sys;
+pub mod zerowin;
 
 #[cfg(feature = "test-peer")]
 pub mod testpeer;

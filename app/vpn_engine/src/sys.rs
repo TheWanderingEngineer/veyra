@@ -428,9 +428,26 @@ pub mod mac {
     #[cfg(test)]
     mod tests {
         #[test]
-        fn struct_sizes_match_the_sdk() {
-            // sizeof(struct socket_fdinfo) on macOS 10.6+ (64-bit) is 792.
-            assert_eq!(std::mem::size_of::<super::SocketFdInfo>(), 792);
+        fn struct_layouts_match_the_sdk() {
+            // Values printed by a C program against the macOS 26 SDK (<sys/proc_info.h>, arm64).
+            use super::*;
+            use std::mem::{offset_of, size_of};
+            assert_eq!(size_of::<SocketFdInfo>(), 792);
+            assert_eq!(size_of::<ProcFileInfo>(), 24);
+            assert_eq!(size_of::<SocketInfo>(), 768);
+            assert_eq!(offset_of!(SocketInfo, soi_kind), 232);
+            assert_eq!(offset_of!(SocketInfo, soi_proto), 240);
+            assert_eq!(size_of::<VinfoStat>(), 136);
+            assert_eq!(size_of::<SockbufInfo>(), 24);
+            assert_eq!(size_of::<InSockInfo>(), 80);
+            assert_eq!(offset_of!(InSockInfo, insi_lport), 4);
+            assert_eq!(offset_of!(InSockInfo, insi_vflag), 24);
+            assert_eq!(offset_of!(InSockInfo, insi_faddr), 32);
+            assert_eq!(offset_of!(InSockInfo, insi_laddr), 48);
+            assert_eq!(offset_of!(InSockInfo, insi_v4), 64);
+            assert_eq!(offset_of!(InSockInfo, insi_v6), 68);
+            assert_eq!(size_of::<TcpSockInfo>(), 120);
+            assert_eq!(size_of::<ProcFdInfo>(), 8);
         }
     }
 }

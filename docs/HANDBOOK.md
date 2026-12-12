@@ -26,6 +26,10 @@ updates · 6 Veyra Sync · 7 Passwords · 8 macOS specifics · 9 How we work · 
     ambient, sounds, session, settings, …): `Feature` + bridge commands (`docs/bridge/*.md`, `ui/BRIDGE.md`),
     CEF-free logic in `core/` (unit tested).
   - `app/services/` shared services (crypto + OS keystore, db, prefs, profiles, branding, audio, update).
+  - `app/vpn_engine/` the browser-only VPN engine `veyra-vpn` (Rust: BoringTun WireGuard + smoltcp, SOCKS5 on
+    127.0.0.1 for its parent Veyra only; `docs/bridge/vpn_engine.md`). Standalone: `cargo test --release --features test-peer`
+    in that folder (same pinned Rust as Shields; set `CARGO_TARGET_DIR` to a folder on E:);
+    `veyra-vpn-testpeer serve|bench` is the local WireGuard server for e2e tests and the benchmark (test builds only).
   - `ui/` Svelte 5 internal pages (sidebar = `index`, settings, newtab, history, bookmarks, downloads, palette,
     profiles, sync-internals, error). Size budgets in `ui/vite.config.ts` (sidebar JS 96 KB, CSS 22 KB, both nearly full:
     new sidebar UI must be lazy chunks; settings 80 KB; other pages 70 KB; page CSS 25 KB). Look and feel: `docs/design/REDESIGN.md` (design v2: tokens, the bundled Inter typeface, motion, sound, scenes; screenshots with `tools/design/shots.ps1`).

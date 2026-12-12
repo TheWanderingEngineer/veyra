@@ -129,8 +129,19 @@ are never logged or echoed (errors name fields, never values). The engine makes 
 
 ## Performance (local test tunnel, test peer on the same machine)
 
-Measured with `veyra-vpn-testpeer bench --engine <veyra-vpn>`; numbers in the ADR and the report of the round that
-built it. The engine runs on one thread (smoltcp + BoringTun, ChaCha20-Poly1305 from `ring` with SIMD); the proxy
+Measured with `veyra-vpn-testpeer bench --engine <veyra-vpn> --seconds 5 --streams 1|4` (release builds, test peer and
+engine on the same machine, so both share the CPU):
+
+| | M2 MacBook Air (8 GB, macOS 26.5) | Windows 11 PC (other builds running, CPU at 100 %) |
+|---|---|---|
+| Download, 1 stream / 4 streams | 1700 / 1720 Mbit/s | 300-840 / 260-800 Mbit/s |
+| Upload, 1 stream / 4 streams | 2770 / 2760 Mbit/s | 130-560 / 90-560 Mbit/s |
+| `up` -> `ready` | < 1 ms | 60-200 ms (process start included) |
+| Handshake after `ready` (local) | 1-2 ms | 60-230 ms |
+| First request through the tunnel / by name | 0.7 / 0.6 ms | 2-4 / 1.5-2 ms |
+| Exit after stdin closes | 12-15 ms | 10-145 ms |
+
+The engine runs on one thread (smoltcp + BoringTun, ChaCha20-Poly1305 from `ring` with SIMD); the proxy
 reads and writes straight into the TCP stack's buffers (no extra copy). Per-connection receive window 1 MiB.
 
 ## Testing

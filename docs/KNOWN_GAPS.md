@@ -181,6 +181,17 @@ The collection adapters (`app/features/sync/collections`) run in the Windows syn
 | Rail (collapsed sidebar) | The VPN badge lives in the address field, which the rail replaces with a search button: no VPN badge in the rail | Open the panel to see or switch the VPN | VPN-009 |
 | QUIC and WebRTC under the VPN | Chromium does not use QUIC through a SOCKS proxy, and WebRTC only over TCP relays (TURN/TCP): calls that need UDP may fail or fall back | Some video calls may not connect while the VPN is on | VPN-006 |
 
+## VPN engine (veyra-vpn, docs/bridge/vpn_engine.md)
+
+| Item | Status | Impact | Related IDs |
+|---|---|---|---|
+| UDP through the VPN | The proxy is SOCKS5 CONNECT only (Chromium's SOCKS5 client has no UDP). QUIC/HTTP3 falls back to TCP; WebRTC goes over TURN/TCP or not at all | Slightly slower first loads on QUIC sites; some calls need TURN/TCP | VPN |
+| DNS answers larger than one UDP packet | Asked over UDP inside the tunnel; a truncated answer is not retried over TCP | Such a name fails to resolve (rare: huge TXT/record sets, not normal web names) | VPN |
+| One thread per engine | WireGuard + TCP stack run on one core | Local test tunnel: ~1.7 Gbit/s down / 2.7 up on the M2 Mac, 300-800 Mbit/s on the busy PC; real servers are slower than that anyway | VPN |
+| Both directions full at once | A smoltcp zero-window behaviour is worked around (src/zerowin.rs); recovery can still take a few seconds | Rare short stall on a connection that uploads and downloads at full speed at the same time | VPN |
+| Real WireGuard servers | Tested against the BoringTun-based test peer only (the same protocol code Cloudflare WARP uses), not yet against a commercial server or kernel WireGuard | First live test with a provider's .conf needs a human | VPN |
+| Network changes | The engine notices sleep/wake itself; a Wi-Fi/Ethernet switch while awake is noticed by WireGuard's keepalive (25 s) unless the browser sends network_changed | Up to ~25 s of failing requests after a network switch if the browser does not tell the engine | VPN |
+
 ## Maintenance
 
 - Add a row when a new gap is found (including extension-specific gaps — those go in `docs/EXTENSIONS_COMPAT.md`, EXT-005).

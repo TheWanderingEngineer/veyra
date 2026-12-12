@@ -230,6 +230,31 @@ fn kill_switch_while_the_tunnel_is_dead_and_recovery() {
 }
 
 #[test]
+fn open_connections_survive_a_network_change() {
+    // network_changed: new UDP socket (new local port, like a new Wi-Fi), new handshake; the server roams to it.
+    let peer = testpeer::start(Options::default()).unwrap();
+    let mut e = Engine::start();
+    let proxy = e.up(&peer.client_config);
+    e.wait("handshake", 10);
+    let mut s = socks(proxy, &ip4([10, 77, 0, 1], 7)).unwrap();
+    let mut buf = [0u8; 5];
+    s.write_all(b"hello").unwrap();
+    s.read_exact(&mut buf).unwrap();
+    assert_eq!(&buf, b"hello");
+    for round in 0..3 {
+        e.send(json!({"cmd": "network_changed", "id": round}));
+        e.wait("pong", 5);
+        let t = Instant::now();
+        s.write_all(b"again").unwrap();
+        s.read_exact(&mut buf).unwrap();
+        assert_eq!(&buf, b"again");
+        assert!(t.elapsed() < Duration::from_secs(3), "took {:?}", t.elapsed());
+    }
+    // New connections work too.
+    assert!(get(socks(proxy, &ip4([10, 77, 0, 1], 80)).unwrap(), "/ip").contains("10.77.0.2"));
+}
+
+#[test]
 fn switching_location_keeps_the_proxy_port() {
     let a = testpeer::start(Options::default()).unwrap();
     let b = testpeer::start(Options::default()).unwrap();
@@ -311,4 +336,88 @@ fn echo_stress() {
         writer.join().unwrap();
         assert!(back == data);
     }
+}
+
+/// Chromium's network service is a child process of the browser running the same executable (Windows) or a helper
+/// inside the same app bundle (macOS): such a child may use the proxy. Here the test process (the engine's parent)
+/// starts itself again as that child.
+#[test]
+fn children_of_the_browser_process_may_use_the_proxy() {
+    let peer = testpeer::start(Options::default()).unwrap();
+    let mut e = Engine::start();
+    let proxy = e.up(&peer.client_config);
+    e.wait("handshake", 10);
+    let out = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "child_client", "--ignored", "--nocapture", "--test-threads", "1"])
+        .env("VEYRA_VPN_TEST_PROXY", proxy.to_string())
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("CHILD_OK 10.77.0.2"), "{text}");
+}
+
+#[test]
+#[ignore]
+fn child_client() {
+    let Ok(p) = std::env::var("VEYRA_VPN_TEST_PROXY") else { return };
+    let proxy: SocketAddr = p.parse().unwrap();
+    let body = get(socks(proxy, &ip4([10, 77, 0, 1], 80)).unwrap(), "/ip");
+    println!("CHILD_OK {}", if body.contains("10.77.0.2") { "10.77.0.2" } else { "?" });
+}
+
+fn process_alive(pid: u32) -> bool {
+    if cfg!(windows) {
+        let out = Command::new("tasklist").args(["/FI", &format!("PID eq {pid}"), "/NH"]).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).contains("veyra-vpn")
+    } else {
+        Command::new("kill").args(["-0", &pid.to_string()]).status().map(|s| s.success()).unwrap_or(false)
+    }
+}
+
+/// No orphans even when stdin stays open: the engine watches the process that started it. Here a helper process
+/// starts the engine with the test's own pipe as its stdin, then is killed; the pipe stays open, the engine must go.
+#[test]
+fn the_engine_exits_when_its_parent_dies() {
+    let mut helper = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "engine_parent", "--ignored", "--nocapture", "--test-threads", "1"])
+        .env("VEYRA_VPN_TEST_PARENT", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(helper.stdout.take().unwrap()).lines();
+    let pid: u32 = loop {
+        let l = lines.next().expect("helper ended").unwrap();
+        // libtest may print "test engine_parent ... " in front of it on the same line.
+        if let Some(i) = l.find("ENGINE_PID ") {
+            break l[i + 11..].trim().parse().unwrap();
+        }
+    };
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(process_alive(pid));
+    helper.kill().unwrap();
+    helper.wait().unwrap();
+    let t = Instant::now();
+    while process_alive(pid) {
+        assert!(t.elapsed() < Duration::from_secs(5), "engine {pid} outlived its parent");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    drop(helper.stdin.take()); // The pipe stayed open until here.
+}
+
+#[test]
+#[ignore]
+fn engine_parent() {
+    if std::env::var_os("VEYRA_VPN_TEST_PARENT").is_none() {
+        return;
+    }
+    let c = Command::new(env!("CARGO_BIN_EXE_veyra-vpn"))
+        .stdin(Stdio::inherit())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    println!("ENGINE_PID {}", c.id());
+    std::io::stdout().flush().unwrap();
+    std::thread::sleep(Duration::from_secs(60));
 }
