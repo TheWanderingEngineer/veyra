@@ -100,10 +100,10 @@ pub fn start(opts: Options) -> std::io::Result<Peer> {
     let server_public = x25519_dalek::PublicKey::from(&server_secret);
     let client_public = x25519_dalek::PublicKey::from(&client_secret);
 
-    let std_udp = std::net::UdpSocket::bind(opts.listen)?;
+    // Bound here and handed to the peer's thread as it is: releasing the port and binding it again there let a test
+    // running in parallel take it in between ("address already in use").
+    let std_udp = stack::udp_socket_std(opts.listen, None)?;
     let endpoint = std_udp.local_addr()?;
-    drop(std_udp);
-    // Re-bound on the peer's thread (a Tokio socket belongs to its runtime); the port is ours now.
     let mut address = vec![format!("{CLIENT_V4}/32")];
     let mut allowed = vec!["0.0.0.0/0".to_string()];
     let mut dns_servers = vec![SERVER_V4.to_string()];
@@ -141,7 +141,7 @@ pub fn start(opts: Options) -> std::io::Result<Peer> {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         let local = tokio::task::LocalSet::new();
         local.block_on(&rt, async move {
-            let udp = match stack::udp_socket(endpoint, None) {
+            let udp = match tokio::net::UdpSocket::from_std(std_udp) {
                 Ok(u) => u,
                 Err(e) => {
                     let _ = ready_tx.send(Err(e));

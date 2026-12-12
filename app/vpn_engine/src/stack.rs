@@ -543,6 +543,12 @@ pub async fn drive(ns: NetRef, hooks: &mut dyn Hooks) {
 /// Creates the UDP socket of a tunnel: bigger kernel buffers (bursts at high rates), Windows' "connection reset"
 /// reports for UDP turned off, connected to |peer| when given (client).
 pub fn udp_socket(bind: SocketAddr, peer: Option<SocketAddr>) -> io::Result<UdpSocket> {
+    UdpSocket::from_std(udp_socket_std(bind, peer)?)
+}
+
+/// The same, as a plain (non-blocking) socket: usable before a Tokio runtime exists, e.g. bound on one thread and
+/// handed to another (the test peer), so the port is never released in between.
+pub fn udp_socket_std(bind: SocketAddr, peer: Option<SocketAddr>) -> io::Result<std::net::UdpSocket> {
     use socket2::{Domain, Protocol, Socket, Type};
     let s = Socket::new(Domain::for_address(bind), Type::DGRAM, Some(Protocol::UDP))?;
     let _ = s.set_recv_buffer_size(8 << 20);
@@ -554,7 +560,7 @@ pub fn udp_socket(bind: SocketAddr, peer: Option<SocketAddr>) -> io::Result<UdpS
         s.connect(&p.into())?;
     }
     s.set_nonblocking(true)?;
-    UdpSocket::from_std(s.into())
+    Ok(s.into())
 }
 
 // ----------------------------------------------------------------------------- async helpers on smoltcp sockets
