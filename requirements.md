@@ -850,6 +850,9 @@ A built-in, calm background player for focus: nature/ambient sounds or your own 
 | **PRIV-018** | P2 | Fingerprinting mitigations that do not break sites (e.g., reduce entropy of rarely-needed APIs); each mitigation togglable and tested for breakage. Aggressive mode is Experimental. |
 | **PRIV-019** | P1 | Privacy report (`veyra://privacy-report`): trackers/ads blocked over time, top blocked domains, per-site counts — computed and stored locally only. |
 | **PRIV-020** | P1 | "Forget this site": one action removes history, cookies, storage, permissions, cache for a site. |
+| **PRIV-021** | P1 | No hyperlink-auditing pings: clicking a link with a `ping` attribute sends nothing besides the navigation (`enable_a_ping` off in every profile and private windows). |
+| **PRIV-022** | P1 | Chromium's own copies of browsing records (History, Top Sites, Shortcuts, Network Action Predictor, **Favicons**, Sessions and **Sessions_Encrypted**) are removed at startup, so records deleted in Veyra do not survive there. |
+| **PRIV-023** | P1 | Web pages without camera/microphone permission never learn the names or ids of cameras, microphones and speakers (`enumerateDevices` answers like Chrome without permission: one entry per kind, empty label and ids), on every platform. |
 
 ### 16.3 Ad & Tracker Blocking Engine (Shields)
 

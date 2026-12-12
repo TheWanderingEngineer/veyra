@@ -88,6 +88,20 @@ network time, Safe Browsing, autofill predictions, translate, DoH, the Shields l
 5 min). The two site runs ended with a forced close (the window did not close within the script's wait); their
 NetLog files were nevertheless complete (no repair needed).
 
+### 2026-12-12 captures (privacy hardening, dev build of 0.3.4 code, local CEF)
+
+`tests/privacy/netlog_idle.ps1 -ReportOnly`, fresh profile each run (details: `docs/audits/2026-12-12-privacy.md`):
+
+| Run | Contacted hosts (besides the page's own) | Result |
+|---|---|---|
+| New tab page, 400 s idle (Windows) | R3 Shields list hosts after 5 min (`easylist.to`, `secure.fanboy.co.nz`, `ublockorigin.github.io`, `pgl.yoyo.org`); the IPv6 reachability probe | PASS |
+| `https://www.google.com/search?q=weather`, 90 s (Windows) | only hosts the page requested (`www.google.com`, `www.gstatic.com`, `ogads-pa.clients6.google.com`, `play.google.com/log`) | no `X-Client-Data`, Safe Browsing, optimization guide, autofill server, update or `folae` request; `Sec-GPC: 1` on every request |
+| New tab page, idle (macOS) | see the audit | see the audit |
+
+Pages cannot reach loopback silently: a `fetch`/`<img>` from `https://example.com` to `http://127.0.0.1:<port>` never
+reached the local server (Chromium's Local Network Access; SEC-027). Hyperlink-auditing pings (`<a ping>`) are off
+(PRIV-021).
+
 ## 2. Build-time downloads (developer machines and CI)
 
 Not shipped to users, but recorded for supply-chain review (Section 15.4, SEC-041). Every download is pinned and hash-verified (BLD-004, BLD-005).

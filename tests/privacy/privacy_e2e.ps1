@@ -93,7 +93,11 @@ function Invoke-Run([string] $label, [string[]] $extra) {
         $line.Substring($at)
       })
     # The next run appends to the same log: keep this run's copy.
-    Move-Item -LiteralPath $log -Destination (Join-Path $runDir "debug-$label.log") -Force
+    # A helper process of the run may still hold the log for a moment.
+    for ($try = 0; $try -lt 10 -and (Test-Path -LiteralPath $log); $try++) {
+      try { Move-Item -LiteralPath $log -Destination (Join-Path $runDir "debug-$label.log") -Force -ErrorAction Stop }
+      catch { Start-Sleep -Milliseconds 500 }
+    }
   }
   Write-Host "--- $label"
   $lines | ForEach-Object { Write-Host $_ }
@@ -105,7 +109,9 @@ function Invoke-Run([string] $label, [string[]] $extra) {
 
 $ok = $false
 try {
-  $common = @("--veyra-privacy-test-file=$fileUrl", '--veyra-shields-no-update')
+  # A busy desktop covers the test window: without these Chromium throttles it and phases time out.
+  $common = @("--veyra-privacy-test-file=$fileUrl", '--veyra-shields-no-update',
+    '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding')
   if ($Private) {
     $ok = Invoke-Run 'private' (@("--veyra-privacy-test=$port", '--veyra-private-window') + $common)
   } else {

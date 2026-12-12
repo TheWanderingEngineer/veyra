@@ -221,6 +221,10 @@ void PrivacyFeature::TestStep(int step) {
                                          ? webrtc->GetString().ToString()
                                          : std::string("?");
     TEST_CHECK("pref-webrtc", webrtc_value == "default_public_interface_only", webrtc_value);
+    // PRIV-021: no <a ping> hyperlink auditing (behaviour: fingerprint_e2e.ps1).
+    CefRefPtr<CefValue> ping = context->GetPreference(privacy::kHyperlinkAuditingPref);
+    TEST_CHECK("pref-hyperlink-auditing-off", ping && ping->GetType() == VTYPE_BOOL && !ping->GetBool(),
+               ping && ping->GetType() == VTYPE_BOOL ? (ping->GetBool() ? "true" : "false") : "?");
     // SEC-023 / SEC-021: Chromium's defaults, read back.
     TEST_CHECK("default-popups-blocked",
                context->GetContentSetting("", "", CEF_CONTENT_SETTING_TYPE_POPUPS) ==

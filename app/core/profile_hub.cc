@@ -8,6 +8,7 @@
 #include <system_error>
 
 #include "app/core/perf_markers.h"
+#include "app/core/profile_files.h"
 #include "app/core/profile_picker.h"
 #include "app/core/settings.h"
 #include "app/core/ui_scheme.h"

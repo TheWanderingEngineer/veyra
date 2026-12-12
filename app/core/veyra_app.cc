@@ -17,6 +17,7 @@
 #include "app/core/perf_markers.h"
 #include "app/core/profile_picker.h"
 #include "app/core/link_click_renderer.h"
+#include "app/core/media_devices_renderer.h"
 #include "app/core/tab_audio_renderer.h"
 #include "app/core/test_hooks.h"
 #include "app/core/ui_scheme.h"
@@ -450,7 +451,25 @@ void VeyraApp::OnWebKitInitialized() {
 }
 
 CefRefPtr<CefLoadHandler> VeyraApp::GetLoadHandler() {
+#if defined(OS_MAC)
+  // TAB-005's handler, plus PRIV-023's guard at commit (media_devices_renderer.h).
+  class Handler : public CefLoadHandler {
+   public:
+    explicit Handler(CefRefPtr<CefLoadHandler> tab_audio) : tab_audio_(tab_audio) {}
+    void OnLoadStart(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
+                     TransitionType transition_type) override {
+      GuardMediaDevicesOnLoadStart(frame);
+      tab_audio_->OnLoadStart(browser, frame, transition_type);
+    }
+
+   private:
+    CefRefPtr<CefLoadHandler> tab_audio_;
+    IMPLEMENT_REFCOUNTING(Handler);
+  };
+  if (!renderer_load_handler_) renderer_load_handler_ = new Handler(CreateTabAudioLoadHandler());
+#else
   if (!renderer_load_handler_) renderer_load_handler_ = CreateTabAudioLoadHandler();
+#endif
   return renderer_load_handler_;
 }
 
@@ -526,6 +545,9 @@ void VeyraApp::OnContextReleased(CefRefPtr<CefBrowser> browser,
   ReleasePasswordWatch(frame, context);  // PWD-002
   ReleaseLinkClickWatch(frame, context);  // TAB-015
   ReleaseTranslateWatch(frame, context);  // TRN-004/006
+#if defined(OS_MAC)
+  ReleaseMediaDevicesGuard(frame, context);  // PRIV-023
+#endif
   ReleaseShieldsRendererHooks(frame, context);  // SHLD-006
   if (renderer_router_) {
     renderer_router_->OnContextReleased(browser, frame, context);

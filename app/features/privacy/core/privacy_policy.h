@@ -25,6 +25,9 @@ inline constexpr char kWebRtcPolicyKey[] = "privacy.webrtcIpPolicy";
 inline constexpr char kCookieControlsModePref[] = "profile.cookie_controls_mode";
 inline constexpr char kWebRtcIpHandlingPref[] = "webrtc.ip_handling_policy";
 inline constexpr char kCookieExceptionsPref[] = "profile.content_settings.exceptions.cookies";
+// PRIV-021: Chromium's hyperlink auditing (<a ping>); Veyra keeps it false in
+// every context (VeyraWindow::ApplyPageDefaults). No setting.
+inline constexpr char kHyperlinkAuditingPref[] = "enable_a_ping";
 
 // PRIV-010: on by default.
 inline constexpr bool kDefaultBlockThirdPartyCookies = true;
