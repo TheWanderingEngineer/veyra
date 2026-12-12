@@ -883,17 +883,17 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| PERF-001 | P0 | Cold start budget | In Progress | Win, Mac | tests/perf/measure_startup.ps1 | Win (2026-11-23, round 7): first launch of a fresh profile on the NVMe drive ≈ 0.8 s warm cache (the earlier 2.18 s was a hard-disk work folder); cold-cache run needs a reboot. Mac not measured |
-| PERF-002 | P0 | Warm start budget | In Progress | Win, Mac | tests/perf/measure_startup.ps1 | Win (2026-11-23, round 7, to omnibox focusable): A/B median 0.56 s (was 0.64 s), NTP painted 0.66 s (was 1.28 s, Graphite off); still over 0.5 s on a busy machine. Mac not measured |
+| PERF-001 | P0 | Cold start budget | In Progress | Win, Mac | tests/perf/measure_startup.ps1, tests/perf/measure_startup_mac.sh | Win (2026-11-23, round 7): first launch of a fresh profile on the NVMe drive ≈ 0.8 s warm cache (the earlier 2.18 s was a hard-disk work folder); cold-cache run needs a reboot. Mac (2026-12-12, M2): fresh profile 0.36-0.74 s after `open` (warm file cache); the very first launch of a newly built app 3.7 s (macOS checks the new bundle before `main` runs) |
+| PERF-002 | P0 | Warm start budget | In Progress | Win, Mac | tests/perf/measure_startup.ps1 | Win (2026-11-23, round 7, to omnibox focusable): A/B median 0.56 s (was 0.64 s), NTP painted 0.66 s (was 1.28 s, Graphite off); still over 0.5 s on a busy machine (2026-12-12 at 100 % CPU from parallel builds: median 2.1 s; the sidebar renderer start dominates). Mac (2026-12-12, M2): 0.50-0.64 s after `open`, 0.22-0.23 s after `main_entered` (`measure_startup_mac.sh`) |
 | PERF-003 | P0 | Startup with 100 restored tabs | In Progress | Win, Mac | tests/perf/measure_startup.ps1 -Scenario Restore100 | Win: median 0.96 s, max 1.45 s (3 windows, local fixtures), pass; only active tabs load. Mac not measured |
 | PERF-004 | P0 | New tab latency | In Progress | Win, Mac | tests/perf/measure_latency.ps1 | Win (round 7): field focused p95 ≈ 65 ms (pass); NTP first paint p50 ≈ 144 / p95 ≈ 155–163 ms (just over at p95; per-tab renderer start); OS input not included. Mac not measured |
 | PERF-005 | P0 | Tab switch latency | In Progress | Win, Mac | tests/perf/measure_latency.ps1 | Win: p95 6.7 ms to the target page's first frame (pass; DWM present not included). Mac not measured |
 | PERF-006 | P0 | UI animation frame times | Planned | Win, Mac | — | 2026-11-29: the sidebar's endless indicators (loading spinner, ambient level bars, download arc) are stepped: smooth ones made the sidebar draw at every refresh and doubled the GPU process CPU next to a playing video on Windows (docs/PERF_REFERENCE.md, video playback; `ui/tests/sidebar-motion.test.mjs`). Frame-time budget itself not measured yet |
-| PERF-010 | P0 | Memory: 1 window + NTP vs Chrome | In Progress | Win, Mac | tests/perf/compare_browsers.ps1 | Win (2026-11-22): 240 MB vs Chrome 283 MB (−15 %), pass (Phase 1: 202 MB). Mac not measured |
+| PERF-010 | P0 | Memory: 1 window + NTP vs Chrome | In Progress | Win, Mac | tests/perf/compare_browsers.ps1 | Win (2026-11-22): 240 MB vs Chrome 283 MB (−15 %), pass (Phase 1: 202 MB). 2026-12-12 (no Chrome run): Win 248-268 MB private in 8 processes; Mac 328-333 MB footprint in 8 processes (`measure_wakeups*`, NTP) |
 | PERF-011 | P0 | Memory: 20-tab corpus vs Chrome | In Progress | Win, Mac | tests/perf/compare_browsers.ps1 -Scenarios corpus | Win, local corpus, 10 min: 898 vs Chrome 865 MB (+3.8 %), fail (budget −15 %); browser process 146 vs 123 MB. Public corpus and Mac not run |
-| PERF-012 | P0 | Browser-process overhead vs cefclient | In Progress | Win, Mac | tests/perf/compare_browsers.ps1 | Win (2026-11-22): 50.5 MB vs cefsimple 39.7 MB (+10.8), pass (Phase 1: 33.6 MB). Mac not measured |
+| PERF-012 | P0 | Browser-process overhead vs cefclient | In Progress | Win, Mac | tests/perf/compare_browsers.ps1 | Win (2026-11-22): 50.5 MB vs cefsimple 39.7 MB (+10.8), pass (Phase 1: 33.6 MB). 2026-12-12 (0.3.4 code, no comparison run): Win 53-63 MB private; Mac 71-79 MB footprint |
 | PERF-013 | P0 | Browser UI memory overhead | In Progress | Win, Mac | tests/perf/measure_baseline.ps1 | Win (Phase 1 build): about 19 MB UI renderer, 1st window (ADR-0001); per extra window and M2 not measured |
-| PERF-014 | P0 | Idle CPU and wakeups | In Progress | Win, Mac | tests/perf/compare_browsers.ps1 | Win (2026-11-22): 0.052 % idle CPU (Chrome 0.117 %), pass; wakeups and Mac not measured |
+| PERF-014 | P0 | Idle CPU and wakeups | In Progress | Win, Mac | tests/perf/compare_browsers.ps1, tests/perf/measure_wakeups.ps1, tests/perf/measure_wakeups_mac.sh | Win (2026-11-22): 0.052 % idle CPU (Chrome 0.117 %), pass. 2026-12-12: the Agent Connector's accept thread woke 2-2.7 times/s all day while on; now 0.1/s (Win, measured per thread). Idle with veyra://settings/ open: Win 0.26-0.59 % of one core (0.04-0.10 % of the machine), Mac 0.22-0.42 % of one core; the browser UI thread 5-11 switches/s, mostly Chromium. With the new tab page open (live background animating): Win UI thread 77-88 switches/s, ~0.9 % of one core; Mac ~3 % of one core |
 | PERF-015 | P0 | 8 GB Mac memory-pressure test | Planned | Mac | — |  |
 | PERF-020 | P0 | Omnibox local suggestion latency | In Progress | Win, Mac | tests/unit/history_store_test.cc (50k-URL timing) | Store-level timing only; 200k seed and keystroke-to-render not measured |
 | PERF-021 | P1 | History search on 200k entries | Planned | Win, Mac | — |  |
@@ -901,13 +901,13 @@
 | PERF-023 | P0 | Sync outbox write latency | Planned | Win, Mac | — |  |
 | PERF-030 | P1 | Benchmarks within 3% of Chrome | Planned | Win, Mac | — |  |
 | PERF-031 | P1 | Energy on M2 Mac vs Chrome | Planned | Mac | — |  |
-| PERF-032 | P0 | Track app install size | In Progress | Win, Mac | — | Win (Phase 1): about 420 MB unpacked incl. all locales; Shields adds 3.1 MiB code + 9.1 MB lists |
+| PERF-032 | P0 | Track app install size | In Progress | Win, Mac | tests/perf/measure_package.ps1 | Win (Phase 1): about 420 MB unpacked incl. all locales; Shields adds 3.1 MiB code + 9.1 MB lists. 0.3.4: Win 469 MB unpacked / 206.8 MB update zip, Mac 479 MB / 197.8 MB (locales 50 MB each; Mac: Veyra code 6 x 18.6 MB). 2026-12-12: the build tool veyra_brand_paks.exe no longer ships (package check fails on build-only files) |
 
 ## 24.3 Efficiency Requirements
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| PERF-040 | P0 | No polling; coalesced timers | In Progress | Win, Mac | manual (audit, docs/PERF_REFERENCE.md §7) | Win: timer audit 2026-11-22: repeating timers only for daily/6-hourly jobs and update ticks; open items: update tick when updates are off, downloads button 60 s interval. Mac: not compiled |
+| PERF-040 | P0 | No polling; coalesced timers | In Progress | Win, Mac | manual (audit, docs/PERF_REFERENCE.md §7) | Win: timer audit 2026-11-22: repeating timers only for daily/6-hourly jobs and update ticks; open items: update tick when updates are off, downloads button 60 s interval. 2026-12-12: the Agent Connector accept loop waits up to 10 s instead of 500 ms (was 2-2.5 wakeups/s all day while on); Mac universal clipboard polls every 500 ms while on (no change notification; open item) |
 | PERF-041 | P0 | Lazy service initialization | Planned | Win, Mac | — |  |
 | PERF-042 | P0 | Size-limited favicon/thumbnail caches | In Progress | Win, Mac | manual (audit, docs/PERF_REFERENCE.md §8) | Win: favicons only in memory and session.db (≤ 8 KB each, bounded by open tabs × 3 snapshots); no thumbnails. No dedup/LRU. Mac: not compiled |
 | PERF-043 | P1 | Automated perf tests in CI | Planned | Win, Mac | — |  |

@@ -45,6 +45,16 @@ Record for every measurement run: date, Veyra commit, build preset (always `*-re
 
 Startup markers (implemented, `app/core/perf_markers.h`, only with `--veyra-perf-markers` or `--veyra-perf-test`): `PERFMARK <name> <unix epoch ms>` lines in `veyra_debug.log` for `main_entered`, `cef_initialized`, `window_shown`, `ui_ready`, `ui_first_paint` (sidebar first contentful paint), `ntp_first_paint` (new tab page first contentful paint) and `omnibox_focusable` (first animation frame on which the address field is the focused element). Paint and focus times are taken inside the pages (`performance.timeOrigin` + paint timing / `requestAnimationFrame`, wall clock). Process start time comes from the OS (process creation time), not from our own code; `tests/perf/measure_startup.ps1` subtracts it. New tab and tab switch latency: `--veyra-perf-test=newtab|switch` (`tests/perf/measure_latency.ps1`; a self-test, so test builds only since 2026-11-25: measure on `win-x64-dev`, the same Release configuration plus the test code. `--veyra-perf-markers` stays in release builds).
 
+Scripts added 2026-12-12 (hardening round): `tests/perf/measure_startup_mac.sh` (the Mac counterpart of
+`measure_startup.ps1`: times after `open` and after `main_entered`, since `open` itself varies by ~0.25 s; both now also
+print the median `PERFSTEP feature` cost per feature), `tests/perf/measure_wakeups.ps1` / `measure_wakeups_mac.sh`
+(idle context switches per thread of the browser process: Windows raw thread counters, Mac `top` IDLEW/CSW; idle CPU of
+all processes; memory; `-AgentOn` / `agent` turns the Agent Connector on through veyra://settings and reports the
+threads it started; `-NewTabPage` / `START=ntp` for PERF-010), `tests/perf/trace_idle.mjs` (a "toplevel" trace over
+the test CDP port: tasks per second by thread and posting location, to find what wakes an idle browser; tracing adds
+its own tasks, read those away) and `tests/perf/measure_package.ps1` (PERF-032: packages a build with a throwaway key,
+prints compressed/unpacked size per group, fails when build-only files are in the package).
+
 ## 4. Methodology per budget
 
 | ID | Budget | Procedure | Metric reported |
@@ -327,20 +337,45 @@ page opened in the background gets no browser until it is first shown (it is loc
 lazily restored tab; `tests/tabs/tabs_e2e.ps1` (bgopen) checks it. Hidden web pages (middle click) still load at
 idle priority, as in Chrome.
 
+#### Hardening round (2026-12-12, 0.3.4 code, both machines)
+
+`win-x64-dev` / `mac-arm64-dev` builds of main `b3f4f9a` ("before", kept as copies) and of branch `harden-perf`
+("after"). **The PC ran at 100 % CPU the whole time** (three other helpers building): Windows timings are 2-4x the
+quiet numbers above and only per-thread counts and memory are compared. Full list of findings and proposals:
+`E:\veyra_wt\tmp\perf_findings.md` (hardening report).
+
+| Measurement | Windows | Mac (M2) |
+|---|---|---|
+| Warm start to address field focusable | median 1.23-2.1 s (load); 1.06-1.73 s after `main_entered` | 0.50-0.64 s after `open`; **0.22-0.23 s after `main_entered`** |
+| Feature `Start()` on the UI thread before the first window (median, warm) | 96-179 ms under load: shields 53-72, session 23-54, downloads 10-43 | ~9 ms: session 2-8, sync 1.7, downloads 1.4, shields 1.0-1.8 |
+| ... of which waiting for the feature's database thread (temporary marks, not committed) | shields DB load 10-61 ms, session boot flush 10-76 ms per run | shields 1.1-1.8 ms, session 2.2-8.4 ms |
+| Agent Connector accept thread, connector on, idle | **0.09-0.14 context switches/s (was 1.99-2.69)** | browser process 4.6/s median (was 8.9/s; mostly Chromium) |
+| Idle, settings page open, 60 s | 0.26-0.59 % of one core (all processes); browser 15-60 switches/s | 0.22-0.42 % of one core; browser 0-0.26 idle wakeups/s |
+| Idle, new tab page open (live background), 30 s | browser UI thread 77-88 switches/s, ~0.9 % of one core | ~3.0 % of one core (GPU ~1.1 %) |
+| Memory at idle, 1 window | 245-268 MB private, 8 processes (browser 53-63) | 326-338 MB footprint, 8 processes (browser 71-81) |
+| Command palette, `palette.open` -> first contentful paint (`palette_latency.mjs`, 12 runs) | p50 124 ms, p95 181 ms (load) | not run |
+| Update package | 206.8 MB zip (0.3.4); build tool `veyra_brand_paks.exe` (0.35 MB) no longer packaged | 197.8 MB zip (0.3.4) |
+
+The startup database waits (shields, session, downloads run one after the other) are scheduling-bound under load and
+1-8 ms on the Mac: overlapping them would save ~10-20 ms on a quiet PC, not changed. Chromium starts its on-device AI
+model probe ~3 min after the first start of each CEF version (Windows: the service cannot start from the build
+folder, "Sandbox cannot access executable"; Mac: a 22 MB `OnDeviceModelService` process); the result is cached in
+Local State, so later starts skip it.
+
 ### macOS reference (M2 / 8 GB)
 
 | Metric | Budget | Veyra | cefclient | Chrome 158 | Pass? | Date / commit |
 |---|---|---|---|---|---|---|
-| PERF-001 cold start (s) | ≤ 0.8 | | | | | |
-| PERF-002 warm start (s) | ≤ 0.5 | | | | | |
-| PERF-010 total memory, 1 window + NTP (MB) | ≤ Chrome +10% | | | | | |
-| PERF-012 browser-process memory (MB) | ≤ cefclient +30 | | | — | | |
+| PERF-001 cold start (s) | ≤ 0.8 | 0.36-0.74 after `open` (fresh profile, warm file cache); 3.7 at the very first launch of a newly built app (3.2 s before `main_entered`: macOS checks the new bundle) | | | partly | 2026-12-12, dev build of b3f4f9a, `measure_startup_mac.sh` |
+| PERF-002 warm start (s) | ≤ 0.5 | 0.50-0.64 after `open` (medians of 3 batches; `open` itself varies 0.15-0.42); **0.22-0.23 after `main_entered`** to address field focusable | | | Veyra's part yes | 2026-12-12, `measure_startup_mac.sh` |
+| PERF-010 total memory, 1 window (MB) | ≤ Chrome +10% | 326-338 physical footprint, 8 processes (settings page, connector on) | | not measured | — | 2026-12-12, `measure_wakeups_mac.sh` |
+| PERF-012 browser-process memory (MB) | ≤ cefclient +30 | 71-77 physical footprint | | — | — | 2026-12-12 |
 | PERF-013 UI overhead, 1st window (MB) | ≤ 80 | | — | — | | |
 | PERF-013 UI overhead, per extra window (MB) | ≤ 15 | | — | — | | |
-| PERF-014 idle CPU (%) / wakeups/s | ≤ 0.5 / ≤ 1 | | | | | |
-| Process count at idle (1 window + NTP) | record | | | | — | |
+| PERF-014 idle CPU (%) / wakeups/s | ≤ 0.5 / ≤ 1 | 0.22-0.42 % of one core (all processes, 60 s, 12 runs); browser process 0-0.26 idle wakeups/s, 4-12 context switches/s (mostly Chromium) | | | yes | 2026-12-12, `measure_wakeups_mac.sh` |
+| Process count at idle (1 window) | record | 8 (browser, GPU, network, storage, 4 renderers: sidebar, page, start page, Quick Wheel); a 9th, Chromium's on-device model service (~22 MB), from ~3 min after the first start of each CEF version | | | — | 2026-12-12 |
 | SHLD-009 interception overhead (ms per page / %) | record | | — | — | — | |
-| PERF-032 app bundle size (MB) | record | | — | | — | |
+| PERF-032 app bundle size (MB) | record | 478.8 unpacked (CEF framework 245.6; Veyra's code 18.6 MB six times: app + 5 helpers; locales 50.1); update zip 197.8 | — | | — | 0.3.4 release |
 
 Raw data (scripts output, traces, screenshots) goes under `tests/perf/results/<date>-<platform>/` and is linked from the row.
 
@@ -359,6 +394,9 @@ next due time. Test-only timers (`--veyra-*-test`, `--veyra-*-demo`, `--veyra-op
 | `app/features/shields/list_updater.cc` `Tick` | ≤ 10 min (one per process) | Same for the daily filter-list update. **Changed:** no longer ticks when automatic updates are off. |
 | `ui/src/components/downloads/DownloadsButton.svelte` | 60 s `setInterval` | Expires the "recent download" state of the toolbar button. Open item: could be a one-shot timer at the expiry time. |
 | `ui/src/pages/newtab/Clock.svelte` | 1 s / 60 s | The clock, only while the new tab page is visible. |
+| `app/features/agent/agent_server.cc` `AcceptLoop` | blocks up to 10 s (while the Agent Connector is on) | Looks at its stop flag between waits; a connection wakes it at once. **Changed 2026-12-12:** it woke every 500 ms (2.0-2.5 context switches/s measured, all day while the connector is on, PERF-014). |
+| `app/features/clipshare/clip_platform_mac.mm` | 500 ms (macOS, while universal clipboard SYNC-019 is on) | NSPasteboard has no change notification. Open item: a slower poll while Veyra is in the background (owner decision: later sharing of copies made in other apps). |
+| `app/features/wheel/wheel_feature.cc` prewarm | one-shot 2.5 s after start | Creates the Quick Wheel's hidden off-screen browser (one renderer for the whole session, ~7 MB private on Windows) so the wheel opens instantly. |
 
 **Only while something is pending:** session save debounce (1 s quiet, ≥ 5 s apart), session "settled" mark
 (one-shot 60 s after start, SES-007), `db::DbWorker` disk-full retry (30 s, only while a write waits for space,
