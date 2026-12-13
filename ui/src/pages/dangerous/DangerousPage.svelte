@@ -1,4 +1,4 @@
-<script lang="ts">
+﻿<script lang="ts">
   // veyra://dangerous/ (SAFE-003): shown instead of a site that is on one of the local phishing / malware lists
   // (app/features/safebrowsing/). "Go back" is the main action; "Continue anyway" asks the browser
   // (safebrowsing.proceed, docs/bridge/safebrowsing.md) to load the address and remember the site for this
@@ -12,7 +12,6 @@
   const parts = explanationParts(copy, info);
   const bridge = connectPage(() => ({ ok: true }));
   let busy = $state(false);
-  let backButton: HTMLButtonElement;
 
   document.title = copy.title;
 
@@ -34,7 +33,7 @@
     bridge.call('safebrowsing.proceed').finally(() => setTimeout(() => (busy = false), 1500));
   }
 
-  onMount(() => backButton.focus());
+  onMount(() => document.getElementById('go-back')?.focus());
 </script>
 
 <main>
@@ -46,13 +45,13 @@
 
   <h1>{copy.heading}</h1>
   <p class="explanation">
-    {parts.before}{#if parts.host}<strong class="host">{parts.host}</strong>{/if}{parts.after}
+    {parts.before}<strong class="host">{parts.host}</strong>{parts.after}
   </p>
   <p class="hint">{copy.hint}</p>
   <p class="hint">Veyra checked the address against lists kept on this computer and stopped before opening it.</p>
 
   <div class="actions">
-    <button class="button primary" type="button" id="go-back" bind:this={backButton} onclick={goBack} disabled={busy}>
+    <button class="button primary" type="button" id="go-back" onclick={goBack} disabled={busy}>
       Go back (recommended)
     </button>
   </div>
@@ -63,14 +62,12 @@
     <span class="hint">Lists can be wrong. Veyra will not warn about this site again until you restart it.</span>
   </p>
 
-  {#if info.url}
-    <details>
-      <summary>Details</summary>
-      <div class="card more">
-        <p class="mono url">{info.url}</p>
-      </div>
-    </details>
-  {/if}
+  <details hidden={!info.url}>
+    <summary>Details</summary>
+    <div class="card more">
+      <p class="mono url">{info.url}</p>
+    </div>
+  </details>
 </main>
 
 <style>

@@ -50,7 +50,9 @@ std::string InternalPageFile(std::string_view host, std::string_view path) {
                                host) != std::end(kInternalPageHosts);
   if (!known) return {};
   if (!path.empty() && path.front() == '/') path.remove_prefix(1);
-  const std::string page = std::string(host) + ".html";
+  // SAFE-003: the dangerous-site warning is part of the error page bundle (a page bundle of its own
+  // would split the shared UI chunks and push other pages over their size budgets).
+  const std::string page = host == "dangerous" ? std::string("error.html") : std::string(host) + ".html";
   if (path.empty() || path == page) return page;
   if (path.rfind("assets/", 0) == 0) return std::string(path);
   if (path == kFinishStylesheet) return std::string(path);  // THM-013.
