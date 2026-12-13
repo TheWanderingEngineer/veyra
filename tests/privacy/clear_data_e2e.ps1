@@ -179,7 +179,7 @@ try {
   # 2: the lists survive a plain restart (no marker); clear through the dialog (a second tab stays open on a site).
   Invoke-Phase 'clear' {
     if ($sites.Count) { Check ((Get-ListedHosts).Count -gt 0) 'without a clear the lists survive a restart (control)' }
-  } @('--veyra-start-urls=about:blank#keep')
+  } @("--veyra-start-urls=http://127.0.0.1:$fixture/keep.html")
   Check (Test-Path -LiteralPath $marker) 'the clear left the marker for the next start'
   Check (Test-Path -LiteralPath $siteMarker) 'the cookies clear left the site data marker for the next start'
 

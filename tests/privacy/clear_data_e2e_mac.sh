@@ -107,7 +107,7 @@ fi
 phase store
 w=$(web_idb); [ -n "$w" ]; check $? 'control: website IndexedDB folders exist before the clear'
 [ ! -e "$site_marker" ]; check $? 'no site data clear requested yet'
-extra=(--veyra-start-urls=about:blank#keep)
+extra=("--veyra-start-urls=http://127.0.0.1:$fixture/keep.html")
 phase clear
 extra=()
 [ -e "$marker" ]; check $? 'the clear left the marker for the next start'

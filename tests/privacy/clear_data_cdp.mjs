@@ -106,11 +106,12 @@ const targets = async () => {
     return [];
   }
 };
-// The tab to drive: the first page that is not Veyra's own UI (nor the clear phase's second tab, "#keep").
-const isTab = (x) => x.type === 'page' && !x.url.startsWith('veyra://ui') && !x.url.startsWith('devtools:');
+// The tab to drive: the first tab, opened on about:blank (--veyra-start-url). Veyra's own pages (its UI, the
+// windowless wheel overlay) are not tabs; the clear phase's second tab starts on the fixture (/keep.html).
+const isTab = (x) => x.type === 'page' && !x.url.startsWith('veyra://') && !x.url.startsWith('devtools:');
 let target = null;
 for (let waited = 0; waited < 60000 && !target; waited += 300) {
-  target = (await targets()).find((x) => isTab(x) && !x.url.includes('#keep'));
+  target = (await targets()).find((x) => isTab(x) && x.url === 'about:blank');
   if (!target) await sleep(300);
 }
 if (!target) {
@@ -239,7 +240,7 @@ if (phase === 'browse') {
 } else if (phase === 'clear') {
   check((await readCookie()) === 'cleartest=1', 'the cookie survived the restart (control)');
   // A page of SITE stays open in the second tab during the clear, with an IndexedDB connection.
-  // The second tab (--veyra-start-urls=about:blank#keep): created after the first; its URL may show without "#keep".
+  // The second tab (--veyra-start-urls=<SITE>/keep.html, an error page until this script serves the fixture).
   let keepTarget = null;
   for (let waited = 0; waited < 15000 && !keepTarget; waited += 300) {
     keepTarget = (await targets()).find((x) => isTab(x) && x.id !== target.id);
@@ -249,7 +250,7 @@ if (phase === 'browse') {
   if (!keepTarget) info(`tabs: ${(await targets()).map((x) => `${x.type} ${x.url}`).join(', ')}`);
   if (check(!!keepTarget, 'a second tab for a page left open during the clear')) {
     keep = await attach(keepTarget.webSocketDebuggerUrl);
-    await keep.send('Page.navigate', { url: `${SITE}/open.html#keep` });
+    await keep.send('Page.navigate', { url: `${SITE}/open.html` });
     check(await until(async () => (await keep.js('document.title')) === 'open', 15000), 'the open page holds an IndexedDB connection');
     check((await keep.js("localStorage.getItem('veyrast')")) === 'v1', 'the open page reads its localStorage before the clear');
   }
