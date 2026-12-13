@@ -25,6 +25,9 @@ param(
   [string] $WorkDir = '',
   [int] $TimeoutSec = 210,
   [switch] $Private,
+  # Optional: a NetLog of run 1 into this folder (<label>.netlog.json), e.g. to analyse with
+  # netlog_idle.ps1 -AnalyzeNetLog <file> -ReportOnly (which hosts the secure DNS checks contacted).
+  [string] $NetLogDir = '',
   [switch] $KeepProfile
 )
 
@@ -77,6 +80,10 @@ $port = (Get-Content $portFile).Trim()
 Write-Host "Fixture server: http://127.0.0.1:$port (second site http://localhost:$port)"
 
 function Invoke-Run([string] $label, [string[]] $extra) {
+  if ($NetLogDir) {
+    New-Item -ItemType Directory -Path $NetLogDir -Force | Out-Null
+    $extra = $extra + @("--log-net-log=$(Join-Path $NetLogDir "$label.netlog.json")", '--net-log-capture-mode=Default')
+  }
   $launch = Start-VeyraIsolated -ExePath $exe -ProfileRoot $profileRoot -ExtraArgs $extra
   Assert-VeyraProfileIsolated -Launch $launch -ProfileRoot $profileRoot
   if (-not $launch.Process.WaitForExit($TimeoutSec * 1000)) {
