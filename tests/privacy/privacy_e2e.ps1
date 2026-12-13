@@ -122,8 +122,10 @@ try {
   if ($Private) {
     $ok = Invoke-Run 'private' (@("--veyra-privacy-test=$port", '--veyra-private-window') + $common)
   } else {
-    $ok = Invoke-Run 'run1' (@("--veyra-privacy-test=$port") + $common)
-    if ($ok) { $ok = Invoke-Run 'verify' (@("--veyra-privacy-test=${port}:verify") + $common) }
+    # The verify run always runs: its persistence checks do not depend on run 1's other results.
+    $ok1 = Invoke-Run 'run1' (@("--veyra-privacy-test=$port") + $common)
+    $ok2 = Invoke-Run 'verify' (@("--veyra-privacy-test=${port}:verify") + $common)
+    $ok = $ok1 -and $ok2
   }
 } finally {
   New-Item -ItemType File -Path ($portFile + '.stop') -Force | Out-Null
