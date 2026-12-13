@@ -11,7 +11,7 @@
 //     installed under <user data root>/<component dir>/, GETs the named file
 //     from the same folder, checks size and SHA-256 against the index, then
 //     the CRX3 signature of the component's pinned Google key, and unpacks
-//     the ZIP (CefZipReader, safe names only) into <dir>/.veyra-staging,
+//     the ZIP (core/install.cc: miniz, safe names only) into <dir>/.veyra-staging,
 //     which it renames to <dir>/<version> once manifest.json says that
 //     version. Chromium loads the highest version at the next start.
 // No feed, auto-check off, or no user data root: no request at all.

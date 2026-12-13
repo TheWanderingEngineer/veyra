@@ -10,15 +10,19 @@
 
 #include "app/features/certdata/core/certdata.h"
 #include "app/features/certdata/core/crx3.h"
+#include "app/features/certdata/core/install.h"
 #include "app/features/certdata/core/rsa_verify.h"
 
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "app/services/update/sha256.h"
 #include "app/services/util/utf8_path.h"
+#include "miniz.h"
 #include "tests/gtest/include/gtest/gtest.h"
 
 using namespace veyra::certdata;
@@ -293,4 +297,135 @@ TEST(CertData, FolderUrl) {
   EXPECT_EQ(FolderUrl("http://100.74.232.97:8787/"), "http://100.74.232.97:8787/certdata/");
   EXPECT_EQ(FolderUrl("http://127.0.0.1:5000"), "http://127.0.0.1:5000/certdata/");
   EXPECT_EQ(FolderUrl("https://feed.example/veyra//"), "https://feed.example/veyra/certdata/");
+}
+
+namespace {
+
+// A stored (uncompressed) ZIP of |entries| (name, bytes), made by hand so names
+// a ZIP writer would refuse can be tested. |unix_mode| != 0 marks entries as
+// made on Unix with that st_mode.
+std::string MakeZip(const std::vector<std::pair<std::string, std::string>>& entries,
+                    uint32_t unix_mode = 0) {
+  std::string out, central;
+  auto le16 = [](std::string& s, uint16_t v) { s += static_cast<char>(v); s += static_cast<char>(v >> 8); };
+  auto le32 = [&](std::string& s, uint32_t v) { le16(s, static_cast<uint16_t>(v)); le16(s, static_cast<uint16_t>(v >> 16)); };
+  for (const auto& [name, data] : entries) {
+    const uint32_t crc = static_cast<uint32_t>(
+        mz_crc32(MZ_CRC32_INIT, reinterpret_cast<const unsigned char*>(data.data()), data.size()));
+    const uint32_t offset = static_cast<uint32_t>(out.size());
+    le32(out, 0x04034b50); le16(out, 20); le16(out, 0); le16(out, 0); le16(out, 0); le16(out, 0);
+    le32(out, crc); le32(out, static_cast<uint32_t>(data.size())); le32(out, static_cast<uint32_t>(data.size()));
+    le16(out, static_cast<uint16_t>(name.size())); le16(out, 0);
+    out += name;
+    out += data;
+    le32(central, 0x02014b50); le16(central, static_cast<uint16_t>(unix_mode ? (3 << 8) | 20 : 20)); le16(central, 20);
+    le16(central, 0); le16(central, 0); le16(central, 0); le16(central, 0);
+    le32(central, crc); le32(central, static_cast<uint32_t>(data.size())); le32(central, static_cast<uint32_t>(data.size()));
+    le16(central, static_cast<uint16_t>(name.size())); le16(central, 0); le16(central, 0); le16(central, 0); le16(central, 0);
+    le32(central, unix_mode << 16); le32(central, offset);
+    central += name;
+  }
+  const uint32_t cd_offset = static_cast<uint32_t>(out.size());
+  out += central;
+  le32(out, 0x06054b50); le16(out, 0); le16(out, 0);
+  le16(out, static_cast<uint16_t>(entries.size())); le16(out, static_cast<uint16_t>(entries.size()));
+  le32(out, static_cast<uint32_t>(central.size())); le32(out, cd_offset); le16(out, 0);
+  return out;
+}
+
+struct TempRoot {
+  TempRoot() {
+    path = fs::temp_directory_path() / "veyra_certdata_install_test";
+    std::error_code ec;
+    fs::remove_all(path, ec);
+    fs::create_directories(path);
+  }
+  ~TempRoot() {
+    std::error_code ec;
+    fs::remove_all(path, ec);
+  }
+  fs::path path;
+};
+
+std::string Slurp(const fs::path& p) {
+  std::ifstream f(p, std::ios::binary);
+  return std::string(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+}
+
+}  // namespace
+
+TEST(CertData, InstallsGenuineFilesWhereChromiumLooks) {
+  TempRoot root;
+  EXPECT_EQ(InstallComponent(root.path, Crl(), "10990", ReadFixture(kCrlSetFile)), "");
+  EXPECT_EQ(InstallComponent(root.path, Pki(), "1863", ReadFixture(kPkiFile)), "");
+  const fs::path crl = root.path / "CertificateRevocation" / "10990";
+  EXPECT_EQ(Slurp(crl / "crl-set").size(), 33572u);
+  EXPECT_EQ(ManifestVersion(Slurp(crl / "manifest.json")), "10990");
+  EXPECT_TRUE(fs::is_regular_file(crl / "_metadata" / "verified_contents.json"));
+  const fs::path pki = root.path / "PKIMetadata" / "1863";
+  for (const char* f : {"ct_config.pb", "crs.pb", "kp_pinslist.pb", "manifest.json"}) {
+    EXPECT_TRUE(fs::is_regular_file(pki / f)) << f;
+  }
+  EXPECT_FALSE(fs::exists(root.path / "CertificateRevocation" / kStagingDir));
+  EXPECT_EQ(HighestInstalledVersion(root.path / "CertificateRevocation", "crl-set"), "10990");
+  EXPECT_EQ(HighestInstalledVersion(root.path / "PKIMetadata", ""), "1863");
+}
+
+TEST(CertData, InstallRefusesAndLeavesNothing) {
+  TempRoot root;
+  const std::string crl = ReadFixture(kCrlSetFile);
+  std::string bad = crl;
+  bad[bad.size() - 100] ^= 1;
+  EXPECT_EQ(InstallComponent(root.path, Crl(), "10990", bad), "not signed by the component's key (bad signature)");
+  EXPECT_EQ(InstallComponent(root.path, Pki(), "10990", crl),
+            "not signed by the component's key (signed for another component)");
+  // The index promised another version than the signed file holds.
+  EXPECT_EQ(InstallComponent(root.path, Crl(), "10991", crl), "the file holds another version");
+  EXPECT_EQ(InstallComponent(root.path, Crl(), "../x", crl), "bad version");
+  EXPECT_FALSE(HighestInstalledVersion(root.path / "CertificateRevocation", "crl-set"));
+  EXPECT_FALSE(fs::exists(root.path / "CertificateRevocation" / "10991"));
+  EXPECT_FALSE(fs::exists(root.path / "CertificateRevocation" / kStagingDir));
+  EXPECT_FALSE(fs::exists(root.path / "PKIMetadata" / "10990"));
+}
+
+TEST(CertData, InstallReplacesABrokenLeftover) {
+  TempRoot root;
+  const fs::path broken = root.path / "CertificateRevocation" / "10990";
+  fs::create_directories(broken);
+  std::ofstream(broken / "junk") << "x";
+  EXPECT_FALSE(HighestInstalledVersion(root.path / "CertificateRevocation", "crl-set"));
+  EXPECT_EQ(InstallComponent(root.path, Crl(), "10990", ReadFixture(kCrlSetFile)), "");
+  EXPECT_FALSE(fs::exists(broken / "junk"));
+  EXPECT_TRUE(fs::is_regular_file(broken / "crl-set"));
+}
+
+TEST(CertData, UnpackOnlySafeArchives) {
+  TempRoot root;
+  auto unpack = [&](const std::string& zip, int64_t max = 1 << 20) {
+    const fs::path dest = root.path / "dest";
+    std::error_code ec;
+    fs::remove_all(dest, ec);
+    fs::create_directories(dest);
+    return UnpackArchive(zip, dest, max);
+  };
+  EXPECT_EQ(unpack(MakeZip({{"manifest.json", "{}"}, {"sub/", ""}, {"sub/a.pb", "abc"}})), "");
+  EXPECT_EQ(Slurp(root.path / "dest" / "sub" / "a.pb"), "abc");
+  EXPECT_EQ(unpack(MakeZip({{"../evil", "x"}})), "unsafe file name in the archive");
+  EXPECT_FALSE(fs::exists(root.path / "evil"));
+  EXPECT_EQ(unpack(MakeZip({{"a/../../evil", "x"}})), "unsafe file name in the archive");
+  EXPECT_EQ(unpack(MakeZip({{"/abs", "x"}})), "unsafe file name in the archive");
+  EXPECT_EQ(unpack(MakeZip({{"a\\b", "x"}})), "unsafe file name in the archive");
+  EXPECT_EQ(unpack(MakeZip({{"C:/x", "x"}})), "unsafe file name in the archive");
+  EXPECT_EQ(unpack(MakeZip({{"dup", "1"}, {"dup", "2"}})), "cannot create a file");
+  EXPECT_EQ(unpack(MakeZip({{"link", "/etc/passwd"}}, 0120777)), "archive entry is not a file");
+  EXPECT_EQ(unpack(MakeZip({{"file", "x"}}, 0100644)), "");
+  EXPECT_EQ(unpack(MakeZip({{"big", std::string(2000, 'x')}}), 1000), "archive too large");
+  EXPECT_EQ(unpack(""), "not a ZIP archive");
+  EXPECT_EQ(unpack("PK\x03\x04garbage"), "not a ZIP archive");
+  std::string bad_crc = MakeZip({{"f", "hello"}});
+  bad_crc[30 + 1 + 1] ^= 1;  // A byte of the data (after the 30-byte header and the 1-byte name).
+  EXPECT_EQ(unpack(bad_crc), "cannot unpack the archive");
+  std::vector<std::pair<std::string, std::string>> many;
+  for (int i = 0; i < 65; ++i) many.emplace_back("f" + std::to_string(i), "x");
+  EXPECT_EQ(unpack(MakeZip(many)), "bad number of files in the archive");
 }

@@ -3,15 +3,13 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
-#include <filesystem>
-#include <fstream>
 #include <functional>
-#include <iterator>
 #include <optional>
 #include <system_error>
 #include <utility>
 
 #include "app/core/settings.h"
+#include "app/features/certdata/core/install.h"
 #include "app/features/update/update_client.h"
 #include "app/services/update/sha256.h"
 #include "app/services/util/utf8_path.h"
@@ -19,10 +17,8 @@
 #include "include/base/cef_logging.h"
 #include "include/cef_command_line.h"
 #include "include/cef_component_updater.h"
-#include "include/cef_stream.h"
 #include "include/cef_task.h"
 #include "include/cef_urlrequest.h"
-#include "include/cef_zip_reader.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "include/wrapper/cef_helpers.h"
 #include "veyra_build_config.h"  // VEYRA_TEST_HOOKS
@@ -30,96 +26,16 @@
 namespace veyra {
 namespace {
 
-namespace fs = std::filesystem;
-
 constexpr int64_t kMinute = 60 * 1000;
 constexpr int64_t kInterval = 6 * 60 * kMinute;
 constexpr int64_t kRetryBase = 30 * kMinute;
 // Re-evaluates the settings this often while off (a feed may be set later).
 constexpr int64_t kOffRecheck = 10 * kMinute;
-constexpr int kMaxEntries = 64;
 
 int64_t WallNow() {
   return std::chrono::duration_cast<std::chrono::milliseconds>(
              std::chrono::system_clock::now().time_since_epoch())
       .count();
-}
-
-// Unpacks the signed |archive| into |staging| (file thread). "" or an error.
-std::string Unzip(const std::string& archive, const fs::path& staging, int64_t max_total) {
-  CefRefPtr<CefStreamReader> stream =
-      CefStreamReader::CreateForData(const_cast<char*>(archive.data()), archive.size());
-  CefRefPtr<CefZipReader> zip = stream ? CefZipReader::Create(stream) : nullptr;
-  if (!zip || !zip->MoveToFirstFile()) return "not a ZIP archive";
-  std::error_code ec;
-  int64_t total = 0;
-  int entries = 0;
-  std::string buffer(64 * 1024, '\0');
-  do {
-    if (++entries > kMaxEntries) return "too many files in the archive";
-    const std::string name = zip->GetFileName().ToString();
-    if (!certdata::IsSafeEntryName(name)) return "unsafe file name in the archive";
-    const fs::path out = staging / PathFromUtf8(name);
-    if (name.back() == '/') {
-      fs::create_directories(out, ec);
-      if (ec) return "cannot create a folder";
-      continue;
-    }
-    const int64_t size = zip->GetFileSize();
-    if (size < 0 || size > max_total - total) return "archive too large";
-    total += size;
-    fs::create_directories(out.parent_path(), ec);
-    if (ec || fs::exists(out, ec)) return "cannot create a file";
-    if (!zip->OpenFile(CefString())) return "cannot read the archive";
-    std::ofstream file(out, std::ios::binary | std::ios::trunc);
-    int64_t got = 0;
-    int n = 0;
-    while ((n = zip->ReadFile(buffer.data(), buffer.size())) > 0) {
-      got += n;
-      if (got > size) break;
-      file.write(buffer.data(), n);
-    }
-    const bool closed = zip->CloseFile();  // false on a CRC mismatch.
-    file.close();
-    if (n < 0 || got != size || !closed || !file) return "cannot unpack the archive";
-  } while (zip->MoveToNextFile());
-  return "";
-}
-
-// Checks |crx| and installs it as <root>/<spec.dir>/<version> (file thread).
-// "" or an error.
-std::string Install(const std::string& root, const certdata::ComponentSpec& spec,
-                    const std::string& version, const std::string& crx) {
-  const certdata::CrxCheck check = certdata::VerifyCrx3(crx, spec.key_hash);
-  if (!check.ok) return "not signed by the component's key (" + check.error + ")";
-  std::error_code ec;
-  const fs::path dir = PathFromUtf8(root) / spec.dir;
-  const fs::path staging = dir / certdata::kStagingDir;
-  fs::remove_all(staging, ec);
-  fs::create_directories(staging, ec);
-  if (ec) return "cannot create " + std::string(spec.dir);
-  std::string error = Unzip(std::string(check.archive), staging, spec.max_size * 4);
-  if (error.empty()) {
-    std::ifstream f(staging / "manifest.json", std::ios::binary);
-    const std::string manifest((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-    const std::optional<std::string> v = certdata::ManifestVersion(manifest);
-    if (!v || *v != version) {
-      error = "the file holds another version";
-    } else if (*spec.required_file &&
-               !fs::is_regular_file(staging / PathFromUtf8(spec.required_file), ec)) {
-      error = std::string("the file has no ") + spec.required_file;
-    }
-  }
-  if (error.empty()) {
-    // A leftover folder of this version is not a valid install (or the
-    // version would not have been downloaded): replace it.
-    const fs::path target = dir / PathFromUtf8(version);
-    fs::remove_all(target, ec);
-    fs::rename(staging, target, ec);
-    if (ec) error = "cannot move the new version into place";
-  }
-  if (!error.empty()) fs::remove_all(staging, ec);
-  return error;
 }
 
 }  // namespace
@@ -315,7 +231,8 @@ void CertDataUpdater::OnFile(const std::string& body, const std::string& error) 
               base::BindOnce(
                   [](int gen, std::string root, const certdata::ComponentSpec* spec,
                      std::string version, std::string crx) {
-                    std::string result = Install(root, *spec, version, crx);
+                    std::string result =
+                        certdata::InstallComponent(PathFromUtf8(root), *spec, version, crx);
                     CefPostTask(TID_UI, base::BindOnce(
                                             [](int gen, std::string id, std::string version,
                                                std::string result) {
