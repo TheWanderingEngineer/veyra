@@ -279,16 +279,16 @@ void PrivacyFeature::TestStep(int step) {
       return;
     }
     // SEC-022: secure DNS through the bridge, read back from Local State,
-    // then back to the default. No lookup happens in between.
+    // then back to "automatic" (the user's choice from here on). No lookup happens in between.
     {
       // Veyra's default on a fresh profile: secure, Quad9, decided once.
-      const std::string mode = GlobalString(privacy::kDohModePref);
+      const std::string dns_mode = GlobalString(privacy::kDohModePref);
       const std::string templates = GlobalString(privacy::kDohTemplatesPref);
       const int marker = GlobalInt(privacy::kDnsDefaultVersionPref);
       TEST_CHECK("dns-default-secure-quad9",
-                 mode == "secure" && templates == "https://dns.quad9.net/dns-query" &&
+                 dns_mode == "secure" && templates == "https://dns.quad9.net/dns-query" &&
                      marker == privacy::kDnsDefaultVersion,
-                 mode + " " + templates + " marker=" + std::to_string(marker));
+                 dns_mode + " " + templates + " marker=" + std::to_string(marker));
       // ECH (hides site names in TLS; needs DNS HTTPS records, i.e. secure DNS) is on.
       CefRefPtr<CefPreferenceManager> global = CefPreferenceManager::GetGlobalPreferenceManager();
       CefRefPtr<CefValue> ech = global->GetPreference("ssl.ech_enabled");
