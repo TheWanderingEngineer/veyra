@@ -1,11 +1,13 @@
 #include "app/features/newtab/newtab_feature.h"
 
+#include <chrono>
 #include <optional>
 #include <set>
 #include <string>
 #include <vector>
 
 #include "app/features/newtab/core/background_sync.h"
+#include "app/features/newtab/core/live_favorites.h"
 #include "app/features/newtab/core/newtab_config.h"
 #include "app/features/newtab/core/newtab_store.h"
 #include "app/features/newtab/core/shortcut_url.h"
@@ -28,7 +30,7 @@ constexpr size_t kMaxTitleArgBytes = 1024;
 constexpr size_t kMaxUrlArgBytes = newtab::kMaxShortcutUrlBytes + 256;
 constexpr size_t kMaxPatchKeys = 64;
 constexpr size_t kMaxKeyBytes = 64;
-constexpr size_t kMaxConfigStringBytes = 1024;
+constexpr size_t kMaxConfigStringBytes = 2048;  // agenda.note: 400 code points
 
 bool IsPageCommand(std::string_view cmd) {
   return cmd == "newtab.getConfig" || cmd == "newtab.setConfig" ||
@@ -37,7 +39,7 @@ bool IsPageCommand(std::string_view cmd) {
          cmd == "newtab.moveShortcut" || cmd == "newtab.getWallpaper" ||
          cmd == "newtab.setWallpaper" || cmd == "newtab.clearWallpaper" || cmd == "newtab.liveList" ||
          cmd == "newtab.liveDownload" || cmd == "newtab.liveRemove" || cmd == "newtab.livePosters" ||
-         cmd == "newtab.livePreview";
+         cmd == "newtab.livePreview" || cmd == "newtab.liveFavorite";
 }
 
 CefRefPtr<CefDictionaryValue> ConfigToDict(const Config& config) {
@@ -223,10 +225,18 @@ void NewtabFeature::Start(FeatureHost& host) {
   prefs.Register(newtab::kBackgroundPref, std::string());
   prefs.Register(newtab::kBackgroundSeenPref, std::string());
   std::weak_ptr<int> alive = alive_;
+  // Favorite live backgrounds (core/live_favorites.h): this device's marks and the synced copy.
+  prefs.Register(newtab::kLiveFavoritesPref, std::string());
+  prefs.Register(newtab::kLiveFavoritesLocalPref, std::string());
   prefs_observer_ = prefs.AddObserver([this, alive](const std::string& key) {
-    if (alive.expired() || writing_pref_ || key != newtab::kBackgroundPref) return;
-    ApplySyncedBackground(false);
+    if (alive.expired() || writing_pref_) return;
+    if (key == newtab::kBackgroundPref) {
+      ApplySyncedBackground(false);
+    } else if (key == newtab::kLiveFavoritesPref) {
+      MergeSyncedFavorites();
+    }
   });
+  MergeSyncedFavorites();
   if (prefs.GetString(newtab::kBackgroundPref) != prefs.GetString(newtab::kBackgroundSeenPref) &&
       !prefs.GetString(newtab::kBackgroundPref).empty()) {
     ApplySyncedBackground(false);
@@ -297,6 +307,8 @@ void NewtabFeature::HandleCommand(const BridgeRequest& request,
     LivePosters(request, callback);
   } else if (cmd == "newtab.livePreview") {
     LivePreview(request, callback);
+  } else if (cmd == "newtab.liveFavorite") {
+    LiveFavorite(request, callback);
   } else {
     ReplyError(callback, 404, "unknown command");
   }
@@ -650,7 +662,82 @@ void NewtabFeature::LiveApplied(const ConfigPatch& patch) {
 // windows: nothing is fetched on their behalf).
 void NewtabFeature::LiveList(const BridgeRequest& request, BridgeCallback callback) {
   const bool posters = request.args->GetType("posters") == VTYPE_BOOL && request.args->GetBool("posters");
-  ReplyDictionary(callback, LiveBackgrounds::Get().List(posters && !request.is_private));
+  CefRefPtr<CefDictionaryValue> out = LiveBackgrounds::Get().List(posters && !request.is_private);
+  if (out) out->SetList("favorites", FavoritesList());
+  ReplyDictionary(callback, out);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Favorite live backgrounds (core/live_favorites.h)
+
+CefRefPtr<CefListValue> NewtabFeature::FavoritesList() const {
+  CefRefPtr<CefListValue> list = CefListValue::Create();
+  if (!host_) return list;
+  const std::vector<std::string> ids =
+      newtab::FavoriteIds(newtab::ParseFavorites(host_->Prefs().GetString(newtab::kLiveFavoritesLocalPref)));
+  for (size_t i = 0; i < ids.size(); ++i) list->SetString(i, ids[i]);
+  return list;
+}
+
+void NewtabFeature::BroadcastFavorites() {
+  if (!host_) return;
+  CefRefPtr<CefDictionaryValue> data = CefDictionaryValue::Create();
+  data->SetList("favorites", FavoritesList());
+  host_->Broadcast("newtab.live", data);
+}
+
+void NewtabFeature::WriteFavorites(const std::string& local, const std::string& synced) {
+  prefs::Prefs& prefs = host_->Prefs();
+  writing_pref_ = true;
+  if (prefs.GetString(newtab::kLiveFavoritesLocalPref) != local) prefs.Set(newtab::kLiveFavoritesLocalPref, local);
+  if (prefs.GetString(newtab::kLiveFavoritesPref) != synced) {
+    prefs.Set(newtab::kLiveFavoritesPref, synced);  // the settings collection uploads it
+  }
+  writing_pref_ = false;
+}
+
+void NewtabFeature::MergeSyncedFavorites() {
+  if (!host_) return;
+  prefs::Prefs& prefs = host_->Prefs();
+  const std::string local_text = prefs.GetString(newtab::kLiveFavoritesLocalPref);
+  const std::string synced_text = prefs.GetString(newtab::kLiveFavoritesPref);
+  if (local_text == synced_text) return;
+  const newtab::FavoriteMarks local = newtab::ParseFavorites(local_text);
+  const std::string merged = newtab::EncodeFavorites(
+      newtab::MergeFavorites(local, newtab::ParseFavorites(synced_text)));
+  // The synced copy is written back only if this device adds something to it (and never while both are empty).
+  WriteFavorites(merged, merged.empty() ? synced_text : merged);
+  if (newtab::FavoriteIds(local) != newtab::FavoriteIds(newtab::ParseFavorites(merged))) BroadcastFavorites();
+}
+
+// {id, on} -> {favorites: string[]}: marks a clip of the catalog as a favorite (or not). Allowed in private windows
+// too: it is a library preference, not browsing data.
+void NewtabFeature::LiveFavorite(const BridgeRequest& request, BridgeCallback callback) {
+  if (request.args->GetType("id") != VTYPE_STRING || request.args->GetType("on") != VTYPE_BOOL) {
+    ReplyError(callback, 400, "expected {id: string, on: boolean}");
+    return;
+  }
+  const std::string id = request.args->GetString("id").ToString();
+  const bool on = request.args->GetBool("on");
+  if (!newtab::IsValidLiveId(id) || !LiveBackgrounds::Get().KnownIds().count(id)) {
+    ReplyError(callback, 404, "unknown live background");
+    return;
+  }
+  newtab::FavoriteMarks marks = newtab::ParseFavorites(host_->Prefs().GetString(newtab::kLiveFavoritesLocalPref));
+  const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                          std::chrono::system_clock::now().time_since_epoch())
+                          .count();
+  const bool changed = newtab::SetFavorite(marks, id, on, now);
+  if (changed) {
+    // The synced copy too: what arrives later is merged mark by mark, so nothing is lost either way.
+    const std::string merged = newtab::EncodeFavorites(
+        newtab::MergeFavorites(marks, newtab::ParseFavorites(host_->Prefs().GetString(newtab::kLiveFavoritesPref))));
+    WriteFavorites(merged, merged);
+  }
+  CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
+  out->SetList("favorites", FavoritesList());
+  ReplyDictionary(callback, out);
+  if (changed) BroadcastFavorites();
 }
 
 void NewtabFeature::LiveDownload(const BridgeRequest& request, BridgeCallback callback) {

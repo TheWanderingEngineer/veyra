@@ -4,8 +4,9 @@
 // The background lives in newtab.db with the rest of the page's configuration, which is device-local. What is
 // shared is mirrored into one pref, "newtab.background", that the settings collection syncs like any other
 // (per-key last-writer-wins; settings_sync.h allow-list): a small JSON object of these config keys:
-//   search.background, minimal.background, clock.background   the choice for each layout (presets, scenes,
-//                                                              "live:<id>"; never "image")
+//   search.background, minimal.background, clock.background,  the choice for each layout (presets, scenes,
+//   pomodoro.background, dashboard.background, zen.background,  "live:<id>"; never "image"; the last six since
+//   split.background, agenda.background, cinema.background      round 37, NTP-008: older builds ignore them)
 //   backdrop.dim, backdrop.blur, backdrop.brightness, backdrop.text   the adjustments that go with it
 // Device-local on purpose: the layout itself ("style"), "backdrop.motion" (an animated scene or a video costs
 // power; a laptop may want them still while the desktop plays them), "backdrop.imageTone" and the user's own

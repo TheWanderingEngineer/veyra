@@ -737,11 +737,9 @@ void LiveBackgrounds::RunCleanup(const std::string& keep) {
         break;
       }
       const newtab::Config config = newtab::LoadConfig(*conn);
-      for (const char* key : {"search.background", "minimal.background", "clock.background"}) {
-        auto it = config.find(key);
-        if (it != config.end()) {
-          if (const std::string* s = std::get_if<std::string>(&it->second)) backgrounds.push_back(*s);
-        }
+      for (const auto& [key, value] : config) {  // every layout's background
+        if (!newtab::IsBackgroundKey(key)) continue;
+        if (const std::string* s = std::get_if<std::string>(&value)) backgrounds.push_back(*s);
       }
     }
     std::set<std::string> in_use = newtab::LiveIdsInUse(backgrounds);

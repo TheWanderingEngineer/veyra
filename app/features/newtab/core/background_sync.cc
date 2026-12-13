@@ -9,13 +9,14 @@ namespace veyra::newtab {
 namespace {
 
 constexpr std::string_view kSyncedKeys[] = {
-    "backdrop.blur",     "backdrop.brightness", "backdrop.dim",     "backdrop.text",
+    "backdrop.blur",     "backdrop.brightness", "backdrop.dim",         "backdrop.text",
     "clock.background",  "minimal.background",  "search.background",
+    // The layouts of round 37 (NTP-008). Older builds drop these keys from the pref (not theirs to apply).
+    "agenda.background", "cinema.background",   "dashboard.background", "pomodoro.background",
+    "split.background",  "zen.background",
 };
 
-bool IsBackgroundChoice(std::string_view key) {
-  return key == "search.background" || key == "minimal.background" || key == "clock.background";
-}
+bool IsBackgroundChoice(std::string_view key) { return IsBackgroundKey(key); }
 
 bool IsImage(const ConfigValue& v) {
   const std::string* s = std::get_if<std::string>(&v);
