@@ -177,8 +177,9 @@ try {
   Check ($log -match 'update: running .* from an installed layout; updates off: Update server not configured') 'no feed: "Update server not configured"'
   Check ((Get-FeedRequests).Count -eq 0) 'no feed: the feed server saw no request'
   $nl = if (Test-Path $netlog) { [IO.File]::ReadAllText($netlog) } else { '' }
-  # Except Chromium's component-updater checks, which go to the refused port 9 on loopback (no socket; ADR-0016).
-  Check ($nl.Length -gt 0 -and -not ($nl -match '"url":"https?://(?!127\.0\.0\.1:9/)')) 'no feed: NetLog has no http(s) request at all (besides the refused component-updater checks)'
+  # Except Chromium's component-updater checks, which go to the refused port 9 on loopback (no socket; ADR-0017), and
+  # Chromium's secure DNS queries to the default provider, Quad9 (SEC-022).
+  Check ($nl.Length -gt 0 -and -not ($nl -match '"url":"https?://(?!127\.0\.0\.1:9/|dns\.quad9\.net/)')) 'no feed: NetLog has no http(s) request at all (besides the refused component-updater checks and secure DNS)'
   Check (Test-Path (Join-Path $install "health\$baseVersion")) "$baseVersion marked healthy (clean exit)"
 
   # --- 2. Unsigned manifest --------------------------------------------------------------------------

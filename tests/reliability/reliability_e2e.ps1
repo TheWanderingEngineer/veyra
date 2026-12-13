@@ -127,11 +127,11 @@ try {
     $ok = (-not $timedOut) -and $exitCode -eq 0 -and [bool]($lines | Where-Object { $_ -eq 'RELTEST RESULT PASS' })
 
     if ($phase -eq 'main') {
-      # SES-010 / PRIV-001: nothing may leave the machine (no crash upload, nothing else either).
+      # SES-010 / PRIV-001: nothing may leave the machine (no crash upload, nothing else either). Secure DNS to the default provider (Quad9, SEC-022) is the DNS setting.
       if (Test-Path -LiteralPath $netlog) {
         $text = Get-Content -LiteralPath $netlog -Raw
         $remote = @([regex]::Matches($text, '"url":"(https?|wss?)://([^/":]+)') | ForEach-Object { $_.Groups[2].Value } |
-            Where-Object { $_ -notin @('127.0.0.1', 'localhost', '[::1]') } | Sort-Object -Unique)
+            Where-Object { $_ -notin @('127.0.0.1', 'localhost', '[::1]', 'dns.quad9.net') } | Sort-Object -Unique)
         $netOk = $remote.Count -eq 0
         Write-Host ("  netlog: {0}" -f $(if ($netOk) { 'no remote requests PASS' } else { 'remote hosts FAIL: ' + ($remote -join ', ') }))
         $ok = $ok -and $netOk
