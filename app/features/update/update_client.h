@@ -70,6 +70,9 @@ class UpdateClient {
   // The feed URL in use ("" = none): --veyra-update-feed or the saved one. The new tab page's live backgrounds
   // are downloaded from the same server (app/features/newtab/live_backgrounds.h).
   std::string FeedUrl();
+  // "Check for updates automatically" (Settings → Updates). The certificate data
+  // fetcher (app/features/certdata) follows it too.
+  bool AutoCheck();
 
  private:
   enum class Phase { kIdle, kChecking, kDownloading, kVerifying, kReady, kError };

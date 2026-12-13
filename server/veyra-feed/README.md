@@ -24,3 +24,44 @@ Static files served by nginx in Docker on the developer's mini PC (UPD-005, `doc
   packages.
 - Tested 2026-11-25: a throwaway-key test release published with `publish.ps1` was served correctly (manifest and
   package), then removed; LAN access returns nothing.
+
+## Certificate data job (`certdata/`, PRIV-004)
+
+Veyra never lets Chromium contact Google's component updater, so Chromium's two certificate safety components come
+from this feed instead (ADR-0017 in the Veyra repo): the **CRLSet** (revoked certificates) and **PKI Metadata**
+(Certificate Transparency log list, key pins, Chrome Root Store updates). Without fresh data Chromium stops
+enforcing Certificate Transparency about 10 weeks after its build date and knows only the revocations built in.
+
+- `certdata/fetch-certdata.mjs` downloads the current CRX file of each component from Google's update server
+  (`clients2.google.com/service/update2/crx`, redirected to `dl.google.com`), checks it as Veyra does (CRX3
+  signature of the component's pinned Google key, signed component ID, manifest version, never older than the
+  published one) and publishes `/mnt/data/veyra/feed/certdata/<id>_<version>.crx3` + `index.json` (written last).
+  A failed download or check keeps the previous files. Browsers fetch `http://100.74.232.97:8787/certdata/index.json`
+  and the files it names; they check Google's signature themselves, so this box cannot forge or alter the data
+  (it could only withhold updates).
+- It runs as a one-shot `node:22-alpine` container (read-only, no capabilities, user 65532) from
+  `veyra-certdata.service`, every 6 hours via `veyra-certdata.timer`. Google sees the mini PC's address and the
+  Chromium version (`--prodversion`, default `158.0.8127.18`: update it with the CEF version), not the browsers'.
+- Tests (offline, Google's genuine files from `tests/fixtures/certdata`): `node --test server/veyra-feed/certdata/`.
+
+Install (once, as root on the mini PC; the lead does this after review):
+
+```sh
+# 1. The job file next to the feed stack (this repo's server/veyra-feed/certdata/).
+mkdir -p /opt/veyra/feed/certdata
+cp fetch-certdata.mjs veyra-certdata.service veyra-certdata.timer /opt/veyra/feed/certdata/
+# 2. The output folder: owned by the container user, readable by nginx.
+install -d -o 65532 -g 65532 -m 755 /mnt/data/veyra/feed/certdata
+# 3. A first run by hand, then the timer.
+docker pull node:22-alpine
+cp /opt/veyra/feed/certdata/veyra-certdata.{service,timer} /etc/systemd/system/
+systemctl daemon-reload
+systemctl start veyra-certdata.service; journalctl -u veyra-certdata.service -n 20 --no-pager
+curl -s http://100.74.232.97:8787/certdata/index.json
+systemctl enable --now veyra-certdata.timer
+```
+
+Check later: `systemctl list-timers veyra-certdata.timer`, `journalctl -u veyra-certdata.service -n 20`.
+Undo: `systemctl disable --now veyra-certdata.timer`, remove the two units and `/mnt/data/veyra/feed/certdata`
+(browsers then keep the data they have and check again every 6 hours). `publish.ps1` copies only the platform
+folders, so releases leave `certdata/` alone. nginx needs no change (`*.json` is served with `no-cache`).

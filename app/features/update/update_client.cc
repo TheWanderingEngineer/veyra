@@ -668,6 +668,12 @@ std::string UpdateClient::FeedUrl() {
   return feed_override_.empty() ? state_.feed_url : feed_override_;
 }
 
+bool UpdateClient::AutoCheck() {
+  CEF_REQUIRE_UI_THREAD();
+  if (!initialized_) Init();
+  return state_.auto_check;
+}
+
 bool UpdateClient::SetFeedUrl(const std::string& url, std::string* why) {
   if (!initialized_) Init();
   if (!feed_override_.empty()) {

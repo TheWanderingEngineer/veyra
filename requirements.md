@@ -827,7 +827,7 @@ A built-in, calm background player for focus: nature/ambient sounds or your own 
 | Google Translate | Google | **Disabled**, replaced by Veyra Translation |
 | Spell-check dictionary download | Google | **Replaced** by OS native spell checker |
 | Safe Browsing | Google | **Optional** (Section 16.4) |
-| Component updater | Google | **Disabled**, except CRLSet (security) and Widevine (if enabled); each listed and toggleable. Mirroring via own server is P2. |
+| Component updater | Google | **Disabled**, except CRLSet (security) and Widevine (if enabled); each listed and toggleable. Mirroring via own server is P2. *Implemented 2026-12-13 (ADR-0017): Chromium's updater can reach nobody (`url-source` = refused loopback port); CRLSet and PKI Metadata (CT log list) come from the user's update feed (R9), Google-signed files relayed by the owner's server; Widevine stays off.* |
 | Search suggestions | Chosen search engine | On (normal), off (private); toggleable |
 | Network prediction / preloading | Visited sites | "Standard" preloading toggleable (default on in normal windows, off in private); "Extended" disabled |
 | Privacy Sandbox (Topics, Protected Audience, Attribution Reporting, Shared Storage) | — | **Disabled** |

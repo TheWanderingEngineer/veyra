@@ -47,7 +47,9 @@ target_compile_definitions(veyra_unit_tests PRIVATE
   # Sync protocol test vectors of the Go reference (tests/unit/sync_protocol_crypto_test.cc).
   "VEYRA_SYNC_VECTORS=\"${CMAKE_SOURCE_DIR}/server/veyra-sync/synccrypto/testdata/vectors.json\""
   # Veyra Vault test vectors of the Go reference (tests/unit/vault_crypto_test.cc; skipped while absent).
-  "VEYRA_VAULT_VECTORS=\"${CMAKE_SOURCE_DIR}/server/veyra-sync/vaultcrypto/testdata/vectors.json\"")
+  "VEYRA_VAULT_VECTORS=\"${CMAKE_SOURCE_DIR}/server/veyra-sync/vaultcrypto/testdata/vectors.json\""
+  # Google's genuine CRLSet / PKI Metadata component files (tests/unit/certdata_test.cc).
+  "VEYRA_CERTDATA_FIXTURES=\"${CMAKE_SOURCE_DIR}/tests/fixtures/certdata\"")
 if(OS_WINDOWS)
   # Console test runner (CEF's defaults target the GUI subsystem).
   set_target_properties(veyra_unit_tests PROPERTIES WIN32_EXECUTABLE FALSE)
