@@ -97,8 +97,8 @@ function Write-Survey([string] $label) {
 }
 # The lists Veyra clears (app/core/profile_files.cc ChromiumHostListFiles) must not name a real site.
 $lists = @('Network\Network Persistent State', 'Network\Reporting and NEL', 'Network\SCT Auditing Pending Reports',
-  'Network\Trust Tokens', 'Shared Dictionary', 'DIPS', 'PersistentOriginTrials',
-  'Site Characteristics Database', 'heavy_ad_intervention_opt_out.db', 'BudgetDatabase')
+  'Network\Trust Tokens', 'Network Persistent State', 'Reporting and NEL', 'Trust Tokens', 'Shared Dictionary', 'DIPS',
+  'PersistentOriginTrials', 'Site Characteristics Database', 'heavy_ad_intervention_opt_out.db', 'BudgetDatabase')
 function Get-ListedHosts { return @($lists | ForEach-Object { $h = Get-HostsIn $_; if ($h.Count) { "$_ -> $($h -join ',')" } }) }
 
 function Invoke-Phase([string] $phase, [scriptblock] $whileRunning = $null) {

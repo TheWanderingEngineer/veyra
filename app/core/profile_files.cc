@@ -54,12 +54,18 @@ const std::vector<std::string_view>& ChromiumProfileFilesToRemove() {
 
 const std::vector<std::string_view>& ChromiumHostListFiles() {
   static const std::vector<std::string_view> names = {
-      // Network service (one folder per profile since Chromium 96).
+      // Network service: in a "Network" folder on Windows (moved there for the
+      // network sandbox), in the profile folder itself on macOS.
       "Network/Network Persistent State",
       "Network/Reporting and NEL",
       "Network/TransportSecurity",
       "Network/SCT Auditing Pending Reports",
       "Network/Trust Tokens",
+      "Network Persistent State",
+      "Reporting and NEL",
+      "TransportSecurity",
+      "SCT Auditing Pending Reports",
+      "Trust Tokens",
       // Profile folder.
       "Shared Dictionary",
       "DIPS",

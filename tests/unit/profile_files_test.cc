@@ -187,3 +187,18 @@ TEST(ProfileFiles, ProfileDirOfDataDir) {
   EXPECT_EQ(ProfileDirOfDataDir(""), "");
   EXPECT_EQ(ProfileDirOfDataDir("Veyra"), "");
 }
+
+TEST(ProfileFiles, ClearRequestCoversTheMacLayout) {
+  // macOS keeps the network service's files in the profile folder itself.
+  TempDir dir;
+  const std::string profile = PathToUtf8(dir.path());
+  const char* lists[] = {"Network Persistent State", "Reporting and NEL", "Reporting and NEL-journal",
+                         "TransportSecurity", "SCT Auditing Pending Reports", "Trust Tokens", "DIPS"};
+  const char* keep[] = {"Cookies", "Cookies-journal", "Device Bound Sessions", "Preferences", "Login Data"};
+  for (const char* f : lists) dir.Write(f);
+  for (const char* f : keep) dir.Write(f);
+  ASSERT_TRUE(RequestHostListsClear(profile, 2));
+  EXPECT_TRUE(CleanChromiumProfile(profile, true).host_lists_cleared);
+  for (const char* f : lists) EXPECT_FALSE(dir.Exists(f)) << f;
+  for (const char* f : keep) EXPECT_TRUE(dir.Exists(f)) << f;
+}

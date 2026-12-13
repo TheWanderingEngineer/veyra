@@ -26,7 +26,8 @@ const std::vector<std::string_view>& ChromiumProfileFilesToRemove();
 
 // Chromium's hidden lists of the sites a profile visited (PRIV-022, privacy
 // audit P4), relative to the profile directory ("/" between a folder and its
-// entry). Chrome empties them with "Clear browsing data"; Veyra cannot reach
+// entry; the network files are in "Network" on Windows and in the profile
+// folder itself on macOS, both names are listed). Chrome empties them with "Clear browsing data"; Veyra cannot reach
 // them while the profile runs (CEF has no API for them and Chromium keeps the
 // files open), so a clear leaves a marker and they go at the next start
 // (RequestHostListsClear):

@@ -1,0 +1,89 @@
+#!/bin/bash
+# macOS version of tests/privacy/clear_data_e2e.ps1 (PRIV-022, privacy audit P4; HIS-003): "Clear browsing data" and
+# the history time-range delete also clear Chromium's hidden lists of visited sites at the next start. On macOS the
+# network service keeps its files in the profile folder itself (Windows: <profile>/Network).
+# Veyra.app (test build: mac-arm64-dev) on a fresh profile under /tmp with --use-mock-keychain
+# --veyra-test-file-keystore (no Keychain prompt), driven by clear_data_cdp.mjs over its test-only CDP port (no
+# desktop input). Five runs: browse, clear (Settings dialog), verify, browse + history (veyra://history dialog), start.
+#   tests/privacy/clear_data_e2e_mac.sh [path/to/Veyra.app] [real sites, comma separated, or -]
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+app=${1:-$here/../../out/mac-arm64-dev/app/Release/Veyra.app}
+sites=${2:-https://en.wikipedia.org/wiki/Main_Page,https://www.cloudflare.com/}
+[ -x "$app/Contents/MacOS/Veyra" ] || { echo "Veyra.app not found: $app"; exit 2; }
+command -v node >/dev/null || { echo "node not found (brew install node)"; exit 2; }
+node_args=(--no-warnings)
+[ "$(node -p 'process.versions.node.split(".")[0]')" -lt 22 ] && node_args+=(--experimental-websocket)
+
+root=$(mktemp -d /tmp/veyra-cleardata.XXXXXX)
+prof="$root/Default"
+marker="$prof/Veyra/clear-host-lists.pending"
+fails=0
+check() { if [ "$1" = 0 ]; then echo "PASS  $2"; else echo "FAIL  $2"; fails=$((fails + 1)); fi; }
+free_port() { node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})'; }
+needles=()
+if [ "$sites" != - ]; then
+  IFS=',' read -ra list <<<"$sites"
+  for u in "${list[@]}"; do h=${u#*://}; h=${h%%/*}; needles+=("$(echo "$h" | awk -F. '{print $(NF-1)"."$NF}')"); done
+fi
+lists=("Network Persistent State" "Reporting and NEL" "SCT Auditing Pending Reports" "Trust Tokens" "Shared Dictionary" DIPS
+  PersistentOriginTrials "Site Characteristics Database" heavy_ad_intervention_opt_out.db BudgetDatabase
+  "Network/Network Persistent State" "Network/Reporting and NEL" "Network/Trust Tokens")
+# Prints "<list> -> <host>" for every list that names a visited real site.
+listed() {
+  for f in "${lists[@]}"; do
+    [ -e "$prof/$f" ] || continue
+    for n in ${needles[@]+"${needles[@]}"}; do grep -rqa -- "$n" "$prof/$f" && echo "$f -> $n"; done
+  done
+}
+pid=
+stop() {
+  [ -n "$pid" ] || return
+  kill -TERM "$pid" 2>/dev/null
+  for _ in $(seq 1 40); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+  kill -0 "$pid" 2>/dev/null && kill -KILL "$pid" 2>/dev/null
+  sleep 1
+  pkill -f -- "--veyra-user-data-dir=$root" 2>/dev/null
+  pid=
+}
+trap 'stop; rm -rf "$root"' EXIT
+start() {
+  port=$(free_port); fixture=$(free_port)
+  open -n "$app" --args "--veyra-user-data-dir=$root" --use-mock-keychain --veyra-test-file-keystore \
+    "--veyra-test-remote-debugging-port=$port" --disable-backgrounding-occluded-windows --veyra-shields-no-update \
+    --veyra-start-url=about:blank
+  for _ in $(seq 1 60); do pid=$(pgrep -f -- "--veyra-user-data-dir=$root" | head -1); [ -n "$pid" ] && [ -d "$prof" ] && break; sleep 0.5; done
+  [ -n "$pid" ] || { echo "FAIL  Veyra did not start"; exit 1; }
+}
+phase() { # phase <name>: one run driven by clear_data_cdp.mjs; extra checks while it runs come from $1-specific code
+  start
+  if [ "$1" = verify ]; then
+    [ ! -e "$marker" ]; check $? 'the start carried out the marker (gone)'
+    l=$(listed); [ -z "$l" ]; check $? "no visited https site in Chromium's lists after the restart ${l//$'\n'/; }"
+  fi
+  if [ "$1" = start ]; then sleep 4; else
+    node "${node_args[@]}" "$here/clear_data_cdp.mjs" "$port" "$fixture" "$1" "$sites" || fails=$((fails + 1))
+  fi
+  stop
+}
+
+phase browse
+if [ ${#needles[@]} -gt 0 ]; then
+  l=$(listed); [ -n "$l" ]; check $? "control: Chromium's lists name the visited https sites before a clear"
+  echo "${l}" | sed 's/^/INFO  listed: /'
+fi
+[ ! -e "$marker" ]; check $? 'no clear requested yet: no marker'
+phase clear
+[ -e "$marker" ]; check $? 'the clear left the marker for the next start'
+phase verify
+l=$(listed); [ -z "$l" ]; check $? "still none after a session with loopback pages only ${l//$'\n'/; }"
+[ ${#needles[@]} -gt 0 ] && phase browse
+phase history
+[ -e "$marker" ]; check $? 'the history time-range delete left the marker'
+phase start
+[ ! -e "$marker" ]; check $? 'the next start carried it out'
+l=$(listed); [ -z "$l" ]; check $? "no visited https site in the lists after the history delete and a restart ${l//$'\n'/; }"
+
+if [ "$fails" = 0 ]; then echo "Clear browsing data (host lists) end-to-end (macOS): PASS"; exit 0; fi
+echo "Clear browsing data (host lists) end-to-end (macOS): FAIL ($fails)"
+exit 1
