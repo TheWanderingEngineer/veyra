@@ -646,14 +646,18 @@ class Feature {
   // where to save). UI thread; called on every feature of the window's
   // profile.
   virtual void OnSaveAsCommand(int browser_id, const std::string& url) {}
-  // A frame of a tab (|browser_id|) starts a navigation that goes ahead
-  // (OnBeforeBrowse, not cancelled; |is_redirect| for each server redirect).
+  // A frame of a tab (|browser_id|) starts a navigation (OnBeforeBrowse, not
+  // cancelled by the window; |is_redirect| for each server redirect).
   // |user_gesture| is Chromium's bit for it; |transition| the
   // cef_transition_type_t. DL-010 uses it to tell downloads the user asked
-  // for from drive-by downloads. UI thread; called on every feature of the
-  // window's profile; answer from memory.
-  virtual void OnNavigationStarting(int browser_id, bool main_frame, const std::string& url, bool user_gesture,
-                                    uint32_t transition, bool is_redirect) {}
+  // for from drive-by downloads. Return true to cancel the navigation
+  // (SAFE-001: a dangerous site; the feature shows its own page instead):
+  // the features after it (name order) are then not told. UI thread;
+  // answer from memory.
+  virtual bool OnNavigationStarting(int browser_id, bool main_frame, const std::string& url, bool user_gesture,
+                                    uint32_t transition, bool is_redirect) {
+    return false;
+  }
   // A page of tab |tab| asks for a permission (CefPermissionHandler::
   // OnShowPermissionPrompt: |permissions| is a cef_permission_request_types_t
   // mask). Return true to answer it (now or later, exactly once, through

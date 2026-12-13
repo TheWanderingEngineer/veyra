@@ -182,6 +182,7 @@ The goal of Phase 1 is to **de-risk** the hardest technical unknowns before buil
 | 2026-11-22 | Privacy & search defaults | **Accepted:** remote search suggestions **on** in normal windows, **off** in private windows (no cookies, never for typed addresses or `=` calculations); secure DNS stays Chromium's **"automatic"** (upgrades only to the current DNS provider's DoH, no new party); **third-party cookies blocked**, cross-origin referrers trimmed to the origin, WebRTC **public interface only** (no local IPs). | OMN-007, INC-005, SEC-022, PRIV-010, PRIV-014, PRIV-015 |
 | 2026-11-26 | Sync protocol v1 (ADR-0003 addendum, `docs/SYNC_PROTOCOL.md`) | **Accepted for implementation (owner approved starting Phase 3):** the server is a blind blob store with per-record compare-and-swap and per-collection sequence numbers; clients merge by HLC; tombstones kept 120 days, then `410 resync_required`; first device by setup token, further devices by pairing (code + commitment + 6-digit SAS) or recovery key; Ed25519 challenge → 1-hour tokens; Server-Sent Events instead of WebSocket (`CefURLRequest` cannot open WebSockets); one sync account per profile; daily `VACUUM INTO` backups, 30 kept. **To confirm by the owner** (ADR-0003 D1..D8): HTTP inside the tailnet until HTTPS certificates are enabled (SRV-003); HKDF-SHA256 instead of `crypto_kdf` BLAKE2b (SYNC-021); generated recovery key only, no own passphrase (SYNC-022); device names in clear on the server; backups on the same disk (SRV-014); server-side snapshots = the daily backups (SYNC-045); password vault key wrapping (PWD-004). | SYNC-003, SYNC-006..008, SYNC-020..029, SYNC-045, SYNC-048, SRV-001..018 |
 | 2026-12-08 | Startup default | **Continue where you left off** is the default startup mode (owner, after 0.2.9: "tabs always come back"); profiles that never chose a mode switch to it, an explicit choice is kept. Replaces the 2026-11-21 "clean New Tab Page" default. | STR-001, SES-001 |
+| 2026-12-13 | Safe Browsing source | **Local lists only** (owner, round 0.3.7): Veyra checks navigations against downloaded public phishing / malware lists (malware-filter project) on the computer; no Google Safe Browsing, no API key, no lookups. On by default. ADR-0016 supersedes ADR-0008. | SAFE-001..003, DL-007 |
 
 ---
 
@@ -875,9 +876,9 @@ A built-in, calm background player for focus: nature/ambient sounds or your own 
 
 | ID | Pri | Requirement |
 |---|---|---|
-| **SAFE-001** | P1 | Optional Safe Browsing using the **privacy-preserving local-list mode** (hash-prefix lists downloaded; only hash prefixes sent on a local match), with the developer's own API key. Never "Enhanced Protection" (which sends URLs). |
-| **SAFE-002** | P1 | The choice is presented at first run with a clear explanation; default **on** when an API key is configured. |
-| **SAFE-003** | P1 | Warning interstitials for malware/phishing/unwanted software with "Back to safety" as the primary action. |
+| **SAFE-001** | P1 | Phishing and malware protection from **local lists** (ADR-0016; Google Safe Browsing is not used, ADR-0008 superseded): Veyra downloads public lists of known phishing and malware addresses (malware-filter "phishing-filter" and "urlhaus-filter" online, every 12 h, no redirects, last good copy kept), keeps them on the computer and checks every http(s) navigation of a tab (main frame and subframes, redirects included, normal and private windows) against them locally. Nothing about the visited address ever leaves the computer. Host entries cover subdomains; address entries match only that address; big shared hosts (public suffixes, hosting roots, google.com, github.com, blogspot.com, ...) are never flagged wholesale. Never "Enhanced Protection"-style lookups. |
+| **SAFE-002** | P1 | **On by default**, per profile: Settings → Privacy and security → Dangerous sites turns it off and shows the lists (name, size, last update, "Update now"). No first-run question: only two list downloads a day leave the computer (docs/NETWORK_ENDPOINTS.md R21). |
+| **SAFE-003** | P1 | A listed site is never loaded: the tab shows a full-page warning (`veyra://dangerous/`, red, UI-041) "Dangerous site: <host> is on a list of phishing / malware sites" with **"Go back (recommended)"** as the main action and a small "Continue anyway" (remembered for that host for the session, in memory only). A listed subframe is blocked quietly. |
 
 ---
 
@@ -1491,7 +1492,7 @@ Budgets are measured on the developer's two **reference machines** (also recorde
 | **ADR-005** | Content-blocking engine & interception path | `adblock-rust` via `cxx`; measure interception overhead | Phase 2 |
 | **ADR-006** | Proprietary codecs / custom CEF build | Scripted source build for release builds once Phase 2 is stable | Phase 6 |
 | **ADR-007** | UI framework for WebUI (if ADR-001 = WebUI) | Svelte or Lit (small runtime) + Vite | Phase 1 |
-| **ADR-008** | Safe Browsing mode | Local-list mode with own API key, optional | Phase 6 |
+| **ADR-008** | Safe Browsing mode | Superseded by ADR-016 (local phishing / malware lists, no Google) | Decided 2026-12-13 |
 | **ADR-009** | C++ dependency management | vcpkg manifest mode | Phase 1 |
 
 ### 30.2 Questions for the Developer

@@ -649,12 +649,13 @@ bool DownloadsFeature::CanDownload(CefRefPtr<CefBrowser> browser, const std::str
   return true;
 }
 
-void DownloadsFeature::OnNavigationStarting(int browser_id, bool main_frame, const std::string& url,
+bool DownloadsFeature::OnNavigationStarting(int browser_id, bool main_frame, const std::string& url,
                                             bool user_gesture, uint32_t transition, bool is_redirect) {
   const bool user = user_gesture || downloads::IsBrowserInitiatedTransition(transition);
   VLOG(1) << "Navigation " << browser_id << (main_frame ? " main" : " sub") << " gesture=" << user_gesture
           << " transition=0x" << std::hex << transition << std::dec << (is_redirect ? " redirect" : "");
   gesture_.NoteNavigation(browser_id, main_frame, url, user, is_redirect, SteadyMs());
+  return false;
 }
 
 void DownloadsFeature::AskUserActivation(CefRefPtr<CefBrowser> browser,

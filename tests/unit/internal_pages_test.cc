@@ -98,6 +98,17 @@ TEST(InternalPages, WheelIsAnOverlayOnlyPage) {
   EXPECT_TRUE(IsOverlayOnlyPage("wheel"));
 }
 
+// Covers: SAFE-003 (the dangerous-site warning is a tab page; it listens to no events)
+TEST(InternalPages, DangerousSitePage) {
+  EXPECT_EQ(InternalPageHost("veyra://dangerous/?url=https%3A%2F%2Fevil.example%2F&threat=phishing"), "dangerous");
+  EXPECT_EQ(InternalPageFile("dangerous", ""), "dangerous.html");
+  EXPECT_EQ(InternalPageFile("dangerous", "/error.html"), "");
+  EXPECT_FALSE(IsOverlayOnlyPage("dangerous"));
+  EXPECT_TRUE(IsTabPageOpenableUrl("veyra://dangerous/"));
+  EXPECT_EQ(PageEventDeliveryFor("dangerous", "safebrowsing.changed"), PageEventDelivery::kNone);
+  EXPECT_EQ(PageEventDeliveryFor("dangerous", "settings.changed"), PageEventDelivery::kFull);
+}
+
 // Covers: PERM-003 (veyra://settings/site/<origin> is the settings page; its relative assets resolve)
 TEST(InternalPages, SiteSettingsPaths) {
   EXPECT_EQ(InternalPageFile("settings", "/site"), "settings.html");

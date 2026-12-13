@@ -11,6 +11,7 @@
   import { api, onPageEvent, type HistorySettings } from './api';
   import { go, privacy, type DnsMode, type PrivacySettings, type ReferrerPolicy, type WebRtcPolicy } from './privacyApi';
   import StatePanel from '../../components/feedback/StatePanel.svelte';
+  import SafeBrowsingCard from './SafeBrowsingCard.svelte';
 
   let { say, show }: SectionProps = $props();
 
@@ -367,6 +368,10 @@
       </form>
     {/if}
   </div>
+{/if}
+
+{#if show('safe-browsing')}
+  <SafeBrowsingCard {say} />
 {/if}
 
 {#if ClearDialog && pending}

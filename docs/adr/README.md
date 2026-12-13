@@ -13,13 +13,14 @@ Major technical decisions for Veyra are recorded here (requirements 0.6 rule 8).
 | [0005](0005-content-blocking-engine.md) | Content-blocking engine & interception path | Accepted (adblock-rust, 2026-11-22) | Phase 2 |
 | [0006](0006-proprietary-codecs-custom-cef-build.md) | Proprietary codecs / custom CEF build | Accepted | Windows build done 2026-11-25 |
 | [0007](0007-webui-framework.md) | UI framework for WebUI | Proposed (conditional on 0001) | Phase 1 |
-| [0008](0008-safe-browsing-mode.md) | Safe Browsing mode | Proposed | Phase 6 |
+| [0008](0008-safe-browsing-mode.md) | Safe Browsing mode | Superseded by 0016 | — |
 | [0009](0009-cpp-dependency-management.md) | C++ dependency management | Proposed | Phase 1 |
 | [0011](0011-profiles.md) | Multiple profiles | **Accepted** | (decided 2026-11-22) |
 | [0012](0012-custom-window-frame.md) | Custom window frame (title area, caption buttons, Snap Layouts) | Proposed (implemented for Windows) | Phase 2 |
 | [0013](0013-veyra-vault.md) | Veyra Vault and Stash (storage on the owner's server) | Proposed (design 2026-11-27, `docs/VAULT_SPEC.md`) | Before the Vault round |
 | [0014](0014-agent-connector.md) | Veyra Agent Connector (local MCP server for Claude), threat model | Accepted (2026-12-11) | Agent connector round |
 | [0015](0015-browser-vpn.md) | A VPN for Veyra only: WireGuard engine (veyra-vpn) + per-profile SOCKS5 proxy, kill switch, leak protection | Accepted (2026-12-12) | VPN round |
+| [0016](0016-local-safe-browsing-lists.md) | Dangerous-site warnings from local phishing / malware lists (no Google Safe Browsing) | Proposed (implemented 2026-12-13) | Owner review |
 
 ADR numbers match the `ADR-NNN` IDs in requirements Section 30.1 (ADR-001 = `0001-…`).
 

@@ -1,6 +1,6 @@
 # ADR-0008: Safe Browsing mode
 
-- **Status:** Proposed (decide in Phase 6)
+- **Status:** Superseded by [ADR-0016](0016-local-safe-browsing-lists.md) (2026-12-13: local lists, no Google)
 - **Date:** 2026-11-21 (created)
 - **Deciders:** developer (owner)
 - **Related requirements:** SB-001, SB-002, SB-003, DL-007, PRIV-002, PRIV-004, UI-041, SC-4

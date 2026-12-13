@@ -2127,13 +2127,9 @@ bool VeyraWindow::OnBeforeBrowse(CefRefPtr<CefBrowser> browser,
                                  CefRefPtr<CefRequest> request,
                                  bool user_gesture,
                                  bool is_redirect) {
-  const bool cancel = BeforeBrowseCancels(browser, frame, request, user_gesture, is_redirect);
-  // The frame's open bridge queries (an internal page's event subscription) end with its document, so only when
-  // it really navigates: a refused navigation leaves the page as it was, still subscribed. Ending them first made
-  // a page that asked for a blocked navigation deaf to every event (no error on its side).
-  if (!cancel) router_->OnBeforeBrowse(browser, frame);
-  // DL-010: the downloads feature tells downloads the user asked for from drive-by downloads (tabs only; a moved
-  // tab belongs to its new window).
+  bool cancel = BeforeBrowseCancels(browser, frame, request, user_gesture, is_redirect);
+  // DL-010: the downloads feature tells downloads the user asked for from drive-by downloads; SAFE-001: the
+  // safebrowsing feature cancels dangerous sites (tabs only; a moved tab belongs to its new window).
   VeyraWindow* nav_owner = MovedTabOwner(browser);
   if (!nav_owner) nav_owner = this;
   if (!cancel && !IsUiBrowser(browser) && nav_owner->FindTabByBrowser(browser)) {
@@ -2142,9 +2138,13 @@ bool VeyraWindow::OnBeforeBrowse(CefRefPtr<CefBrowser> browser,
     const bool main_frame = frame->IsMain();
     const uint32_t transition = static_cast<uint32_t>(request->GetTransitionType());
     nav_owner->Features().ForEach([&](Feature& f) {
-      f.OnNavigationStarting(browser_id, main_frame, url, user_gesture, transition, is_redirect);
+      if (!cancel) cancel = f.OnNavigationStarting(browser_id, main_frame, url, user_gesture, transition, is_redirect);
     });
   }
+  // The frame's open bridge queries (an internal page's event subscription) end with its document, so only when
+  // it really navigates: a refused navigation leaves the page as it was, still subscribed. Ending them first made
+  // a page that asked for a blocked navigation deaf to every event (no error on its side).
+  if (!cancel) router_->OnBeforeBrowse(browser, frame);
   return cancel;
 }
 

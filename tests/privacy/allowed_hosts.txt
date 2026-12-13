@@ -33,3 +33,8 @@ pgl.yoyo.org
 # addresses the user typed, api.open-meteo.com, geocoding-api.open-meteo.com,
 # api.frankfurter.dev, api.coinbase.com), never by an idle fresh profile, so an idle
 # capture that sees any of them must fail.
+
+# R21 (Implemented 2026-12-13): dangerous-site lists (SAFE-001, ADR-0016), every 12 h
+# (+ up to 30 min jitter), first check >= 5 min after startup (a 120 s idle capture sees
+# none; a 600 s capture may). Disable: Settings -> Privacy and security -> Dangerous sites.
+malware-filter.gitlab.io
