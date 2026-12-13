@@ -76,7 +76,14 @@ if (!existsSync(certPath)) {
 }
 const listen = (server, port) => new Promise((r) => server.listen(Number(port), '127.0.0.1', r));
 await listen(createServer(handler('http')), httpPort);
-await listen(createServer(handler('plain')), plainPort);
+// The plain server gets the https attempts as TLS bytes it cannot parse: counted, so the test sees each attempt.
+let tlsAttempts = 0;
+const plainServer = createServer(handler('plain'));
+plainServer.on('clientError', (_err, socket) => {
+  tlsAttempts++;
+  socket.destroy();
+});
+await listen(plainServer, plainPort);
 await listen(createHttpsServer({ key: readFileSync(keyPath), cert: readFileSync(certPath) }, handler('https')), httpsPort);
 
 const SECURE = `http://secure.example:${httpPort}`;
@@ -253,6 +260,7 @@ try {
         text.includes(`plain.example:${plainPort}`), 'the warning names the site and says what the risk is', text.slice(0, 200));
   check((await inTab(id, 'document.title')) === 'Not secure', 'tab title "Not secure"');
   check(!requested(`plain GET plain.example:${plainPort}/p`), 'nothing was loaded over http before the user chose');
+  check(tlsAttempts > 0, 'Veyra tried https:// first (the http-only port saw a TLS handshake)', `${tlsAttempts}`);
   // "Go back" with nothing to go back to: the new tab page.
   await inTab(id, "document.getElementById('go-back').click(), true");
   url = await waitUrl(id, (u) => u.startsWith('veyra://newtab'));
@@ -277,10 +285,11 @@ try {
   const hist = await inTab(id, 'history.length');
   info(`history length after continuing: ${hist}`);
   await closeTab(id);
+  const attemptsBefore = tlsAttempts;
   id = await openTab(`${PLAIN}/again`);
   url = await waitUrl(id, (u) => u === `${PLAIN}/again` || u.startsWith(WARN));
   check(url === `${PLAIN}/again`, 'the choice is remembered: the same host loads without a warning', url);
-  check(!requested(`plain HEAD plain.example:${plainPort}/again`), 'no https attempt for a remembered host');
+  check(tlsAttempts === attemptsBefore, 'no https attempt for a remembered host', `${tlsAttempts - attemptsBefore}`);
   await closeTab(id);
   // ...for that host only.
   id = await openTab(`${PLAIN2}/other`);

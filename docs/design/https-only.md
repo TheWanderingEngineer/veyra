@@ -61,7 +61,9 @@ Checked on 2026-12-13 with the CEF 158 Windows build (`E:\veyra_wt\main_dev`, pr
   "Continue to site" / "Go back", "Learn more about this warning" (a Google help link). A dialog cannot be driven or
   read over CDP, so it could not be tested end to end. With `--disable-features=HttpsFirstDialogUi` the older full
   page interstitial appears ("Site is not secure", the same two buttons, Safe Browsing / enhanced-protection links).
-- **macOS (Alloy-style tabs)**: see "Mac" below.
+- **macOS (Alloy-style tabs)**, same check with the Mac dev build: the tab shows a blank page with the default
+  dialog UI (whether Chromium's native dialog appears over an Alloy tab could not be seen: SSH has no screen
+  recording); with `--disable-features=HttpsFirstDialogUi` the full page interstitial shows there too.
 - Strict mode (`https_only_mode_enabled`) warns on private IPs, CGNAT (Tailscale) addresses, single-label names and
   non-default ports too (it exempts only localhost); its allowlist (enterprise policy `HttpAllowlist`) takes host
   patterns, not address ranges. Balanced mode (`https_first_balanced_mode`) exempts those but also skips non-default
@@ -76,8 +78,10 @@ still upgrade `http://` silently when the setting is off).
 
 ## Mac
 
-Filled in after the Mac run (see the helper's report): whether Chromium's mode shows anything in Alloy-style tabs,
-and the result of `tests/security/https_only_e2e_mac.sh`.
+The same code runs on both platforms (the hold is in `OnBeforeBrowse`, which Alloy-style tabs get too);
+`tests/security/https_only_e2e_mac.sh` checks it there. Found on the Mac first: cancelling the https check
+(`CefURLRequest::Cancel`) from inside its own completion callback crashed CEF; the check now only cancels requests
+still in flight.
 
 ## Limits and risks
 
