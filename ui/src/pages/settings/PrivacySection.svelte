@@ -366,7 +366,7 @@
         {/if}
         {#if s && s.dns.mode === 'secure' && s.dns.providerName}
           <p class="hint" id="secure-dns-status">
-            On: site names are looked up encrypted through {s.dns.providerName}{s.dns.provider === 'quad9' ? ' (Veyra's default)' : ''}. If a
+            On: site names are looked up encrypted through {s.dns.providerName}{s.dns.provider === 'quad9' ? " (Veyra's default)" : ''}. If a
             Wi-Fi sign-in page or a name on your home network or Tailscale doesn't open, choose Automatic for a moment.
           </p>
         {/if}
