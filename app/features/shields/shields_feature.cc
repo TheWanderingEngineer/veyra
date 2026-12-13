@@ -16,6 +16,7 @@
 #include "app/services/shields/engine.h"
 #include "app/services/shields/filter_lists.h"
 #include "include/cef_process_message.h"
+#include "include/cef_request_context.h"
 #include "app/services/crypto/crypto.h"
 #include "app/services/prefs/prefs.h"
 #include "app/services/shields/shields_service.h"
@@ -1395,6 +1396,19 @@ bool ShieldsFeature::BlockPopup(const TabInfo& opener, CefRefPtr<CefFrame> frame
   if (site.empty()) return false;  // Veyra's own and non-web pages.
   const Level level = policy->LevelFor(site, opener.is_private);
   if (level == Level::kOff || policy->PopupsAllowed(site)) return false;
+  // Site settings > Pop-ups "Allow" for this site (Chromium's content setting, privacy.setSitePermission) is the
+  // person's explicit choice too: the guard must not block it (it did since SEC-023; privacy self-test
+  // popup-exception-opens).
+  if (frame && frame->IsValid()) {
+    if (CefRefPtr<CefBrowser> b = frame->GetBrowser()) {
+      if (CefRefPtr<CefRequestContext> rc = b->GetHost()->GetRequestContext()) {
+        if (rc->GetContentSetting(opener.url, opener.url, CEF_CONTENT_SETTING_TYPE_POPUPS) ==
+            CEF_CONTENT_SETTING_VALUE_ALLOW) {
+          return false;
+        }
+      }
+    }
+  }
 
   shields::PopupRequest r;
   r.url = url;
