@@ -107,8 +107,10 @@ const targets = async () => {
   }
 };
 // The tab to drive: the first tab, opened on about:blank (--veyra-start-url). Veyra's own pages (its UI, the
-// windowless wheel overlay) are not tabs; the clear phase's second tab starts on the fixture (/keep.html).
-const isTab = (x) => x.type === 'page' && !x.url.startsWith('veyra://') && !x.url.startsWith('devtools:');
+// windowless wheel overlay) are not tabs; the clear phase's second tab starts on the fixture (/keep.html; Veyra's
+// error page, veyra://error/, until this script serves the fixture).
+const isTab = (x) =>
+  x.type === 'page' && !x.url.startsWith('veyra://ui') && !x.url.startsWith('veyra://wheel') && !x.url.startsWith('devtools:');
 let target = null;
 for (let waited = 0; waited < 60000 && !target; waited += 300) {
   target = (await targets()).find((x) => isTab(x) && x.url === 'about:blank');
