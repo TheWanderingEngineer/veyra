@@ -185,6 +185,7 @@ async function waitUrl(id, want, ms = 15000) {
       c.close();
     }
   }, ms);
+  if (!ok) info(`tabs now: ${(await pageTargets()).map((t) => `${t.id.slice(0, 6)} ${t.url}`).join(' | ')} (waited for ${id.slice(0, 6)})`);
   return ok ? last : `(still ${last || 'nothing'})`;
 }
 async function inTab(id, expr) {

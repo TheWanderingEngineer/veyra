@@ -127,6 +127,8 @@ class ProbeClient : public CefURLRequestClient {
     // Any HTTP answer (a redirect too, which is not followed) means the site speaks https.
     CefRefPtr<CefResponse> response = request->GetResponse();
     const int status = response ? response->GetStatus() : 0;
+    // The request is complete: never Cancel() it from its own completion (that crashed CEF on macOS).
+    probe_->request = nullptr;
     Finish(state_, probe_, status > 0, status > 0 ? "ok" : "error");
   }
   void OnUploadProgress(CefRefPtr<CefURLRequest>, int64_t, int64_t) override {}
