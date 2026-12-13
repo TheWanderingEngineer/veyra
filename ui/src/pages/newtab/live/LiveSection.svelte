@@ -4,6 +4,7 @@
   // the catalog is empty (no clips compiled into this build). Only the shown clip's poster is fetched here.
   import { onMount } from 'svelte';
   import type { LiveBackground } from '../config';
+  import Heart from './Heart.svelte';
   import { formatBytes, formatSeconds, isBusy, progressOf } from './parse';
   import { findLive, live, loadLive, requestPosters } from './store.svelte';
 
@@ -62,12 +63,13 @@
 {#if live.items.length}
   <p class="title">Live backgrounds</p>
   <div class="live">
-    <span class="pic" aria-hidden="true">
+    <span class="pic">
       {#if item?.poster}
-        <img src={item.poster} alt="" decoding="async" />
+        <img src={item.poster} alt="" decoding="async" aria-hidden="true" />
       {:else}
-        <span class="stack"><i></i><i></i><i></i></span>
+        <span class="stack" aria-hidden="true"><i></i><i></i><i></i></span>
       {/if}
+      {#if item}<span class="fav-slot"><Heart id={item.id} name={item.name} size={12} /></span>{/if}
       {#if item && isBusy(item)}<span class="bar" style:inline-size="{Math.round(progressOf(item) * 100)}%"></span>{/if}
     </span>
     <span class="text">
@@ -114,6 +116,17 @@
     overflow: hidden;
     border-radius: var(--radius-md);
     background: light-dark(#e6e5ee, #15141c);
+  }
+  /* The heart over the thumbnail: the clip shown here can be made a favorite without opening the library. */
+  .fav-slot {
+    position: absolute;
+    z-index: 1;
+    top: 3px;
+    inset-inline-start: 3px;
+  }
+  .fav-slot :global(.heart) {
+    width: 22px;
+    height: 22px;
   }
   .pic::after {
     content: '';

@@ -1,7 +1,8 @@
 // Covers: NTP-003 (new tab styles, backgrounds and appearance options), NTP-004 (widget toggles): the page's parsing
 // and validation of newtab.getConfig replies in src/pages/newtab/config.ts, patches, the text-color choice over
 // backgrounds and the wallpaper data: URL check. Live (video) backgrounds as config values and the background sync
-// switch (NTP-003).
+// switch (NTP-003). The layouts of NTP-008 and the clock faces of NTP-009: their keys, defaults and how a reply from an
+// older or newer browser is read.
 //
 // Run with `npm test` (the TypeScript source is transpiled in memory with the typescript package).
 import assert from 'node:assert/strict';
@@ -21,7 +22,12 @@ const cfg = await load('../src/pages/newtab/config.ts');
 const {
   ANIMATED_BACKGROUNDS,
   BACKGROUNDS,
+  CLOCK_FACES,
+  DIGITAL_FACES,
+  ANALOG_FACES,
   STATIC_BACKGROUNDS,
+  STYLES,
+  TIMER_EPOCH,
   applyPatch,
   dayStamp,
   defaultConfig,
@@ -62,8 +68,68 @@ test('parseConfig: a full valid reply round-trips', () => {
     tiles: { shape: 'circle', labels: false },
     widgets: { focus: true, quote: true, readingList: false, meters: true },
     focus: { text: 'Ship it', done: true, day: 20261123 },
+    clockFace: 'railway',
+    clockDate: false,
+    pomodoro: { background: 'live:rainy-window', minutes: 50, breakMinutes: 10, until: 1_000_000, phase: 'break' },
+    dashboard: { background: 'none', shortcuts: false, topSites: false, greeting: false },
+    zen: { background: 'image', time: false, search: false, shortcuts: true },
+    split: { background: 'rain', rows: 1, density: 'compact', shortcuts: false, topSites: false, greeting: false },
+    agenda: { background: 'mist', week: false, sites: false, note: 'Call Ada\nBuy milk' },
+    cinema: { background: 'live:night-city', bar: 'top', time: false, search: false },
   };
   assert.deepEqual(parseConfig(full), full);
+});
+
+test('layouts and clock faces: the lists, and an older reply gets the new keys as defaults', () => {
+  assert.deepEqual(STYLES, ['search', 'minimal', 'clock', 'pomodoro', 'dashboard', 'zen', 'split', 'agenda', 'cinema']);
+  assert.deepEqual(CLOCK_FACES, [...DIGITAL_FACES, ...ANALOG_FACES]);
+  assert.equal(DIGITAL_FACES.length, 6);
+  assert.equal(ANALOG_FACES.length, 5);
+  assert.equal(new Set(CLOCK_FACES).size, 11);
+  for (const style of STYLES) assert.equal(parseConfig({ style }).style, style);
+  for (const face of CLOCK_FACES) assert.equal(parseConfig({ clockFace: face }).clockFace, face);
+  // A 0.3.6 browser replies without them: every new key is its default, the rest is kept.
+  const d = defaultConfig();
+  const old = parseConfig({ style: 'clock', clock: { weight: 'bold' }, search: { background: 'aurora' } });
+  assert.equal(old.style, 'clock');
+  assert.equal(old.clock.weight, 'bold');
+  assert.equal(old.clockFace, 'default');
+  assert.equal(old.clockDate, true);
+  for (const group of ['pomodoro', 'dashboard', 'zen', 'split', 'agenda', 'cinema']) assert.deepEqual(old[group], d[group], group);
+  // A newer browser's layout or face this page does not know: the defaults, not a blank page.
+  assert.equal(parseConfig({ style: 'kiosk' }).style, 'search');
+  assert.equal(parseConfig({ clockFace: 'sundial' }).clockFace, 'default');
+});
+
+test('layout options: defaults, ranges and choices', () => {
+  const d = defaultConfig();
+  assert.deepEqual(d.pomodoro, { background: 'midnight', minutes: 25, breakMinutes: 5, until: 0, phase: 'focus' });
+  assert.deepEqual(d.zen, { background: 'clouds', time: true, search: true, shortcuts: false });
+  assert.deepEqual(d.cinema, { background: 'aurora', bar: 'bottom', time: true, search: true });
+  assert.equal(d.split.rows, 3);
+  assert.equal(d.agenda.note, '');
+  const c = parseConfig({
+    pomodoro: { minutes: 4, breakMinutes: 61, until: -1, phase: 'nap' },
+    split: { rows: 5, density: 'tight' },
+    cinema: { bar: 'left', time: 'yes' },
+    agenda: { note: 7, week: 1 },
+    zen: { background: 'url(x)' },
+  });
+  assert.deepEqual(c.pomodoro, d.pomodoro);
+  assert.equal(c.split.rows, 3);
+  assert.equal(c.split.density, 'comfortable');
+  assert.deepEqual(c.cinema, d.cinema);
+  assert.equal(c.agenda.note, '');
+  assert.equal(c.agenda.week, true);
+  assert.equal(c.zen.background, 'clouds');
+  assert.equal(parseConfig({ pomodoro: { minutes: 120, breakMinutes: 1 } }).pomodoro.minutes, 120);
+  assert.equal(parseConfig({ pomodoro: { until: 2_147_483_647 } }).pomodoro.until, 2_147_483_647);
+  assert.equal(parseConfig({ pomodoro: { until: 2_147_483_648 } }).pomodoro.until, 0);
+  // The note keeps its line breaks and is capped at 400 characters.
+  assert.equal(parseConfig({ agenda: { note: 'a\nb' } }).agenda.note, 'a\nb');
+  assert.equal(parseConfig({ agenda: { note: 'n'.repeat(500) } }).agenda.note.length, 400);
+  // Seconds since 2026-01-01T00:00Z fit a 32-bit integer for 68 years.
+  assert.equal(TIMER_EPOCH, Date.UTC(2026, 0, 1) / 1000);
 });
 
 test('parseConfig: invalid values fall back per key, valid neighbours are kept', () => {
@@ -120,10 +186,8 @@ test('parseConfig: range edges, text caps and unknown keys', () => {
 test('every background id is accepted for every style, and only those', () => {
   assert.equal(BACKGROUNDS.length, 1 + STATIC_BACKGROUNDS.length + ANIMATED_BACKGROUNDS.length + 1);
   for (const bg of BACKGROUNDS) {
-    const c = parseConfig({ search: { background: bg }, minimal: { background: bg }, clock: { background: bg } });
-    assert.equal(c.search.background, bg);
-    assert.equal(c.minimal.background, bg);
-    assert.equal(c.clock.background, bg);
+    const c = parseConfig(Object.fromEntries(STYLES.map((s) => [s, { background: bg }])));
+    for (const s of STYLES) assert.equal(c[s].background, bg, `${s} ${bg}`);
   }
   assert.equal(new Set(BACKGROUNDS).size, BACKGROUNDS.length);
   for (const bg of ANIMATED_BACKGROUNDS) assert.equal(isAnimated(bg), true);
@@ -172,6 +236,13 @@ test('the page and the browser agree on keys, choices and ranges', () => {
   assert.match(spec, /Int\("backdrop\.blur", 0, 0, 30\)/);
   assert.match(spec, /Int\("backdrop\.brightness", 100, 50, 150\)/);
   assert.match(spec, /Text\("focus\.text", 80\)/);
+  for (const style of STYLES) assert.match(spec, new RegExp(`"${style}"`), `layout ${style}`);
+  for (const face of CLOCK_FACES) assert.match(spec, new RegExp(`"${face}"`), `clock face ${face}`);
+  assert.match(spec, /Int\("pomodoro\.minutes", 25, 5, 120\)/);
+  assert.match(spec, /Int\("pomodoro\.breakMinutes", 5, 1, 60\)/);
+  assert.match(spec, /Note\("agenda\.note", 400\)/);
+  const header = readFileSync(new URL('../../app/features/newtab/core/newtab_config.h', import.meta.url), 'utf8');
+  assert.match(header, new RegExp(`kTimerEpochSeconds = ${TIMER_EPOCH}`), 'timer epoch');
 });
 
 test('applyPatch merges nested groups and leaves the rest alone', () => {

@@ -9,11 +9,11 @@
 // order among equal scores (best first within a collection).
 import type { LiveCollection, LiveItem } from './parse';
 
-/** 'all', 'downloaded' (the clips on this device) or a collection id. */
+/** 'all', 'downloaded' (the clips on this device), 'favorites' (NTP-010, on this device or not) or a collection id. */
 export type LibraryFilter = string;
 
 export interface LibrarySection {
-  /** Collection id, 'results' (a search over everything) or 'downloaded'. */
+  /** Collection id, 'results' (a search over everything), 'downloaded' or 'favorites'. */
   id: string;
   name: string;
   description: string;
@@ -161,13 +161,22 @@ export function filterClips(
   collections: readonly LiveCollection[],
   query: string,
   filter: LibraryFilter,
+  favorites: ReadonlySet<string> = new Set(),
 ): LiveItem[] {
   const names = new Map(collections.map((c) => [c.id, c.name]));
   const q = words(query);
   const exact = typedWords(items, collections, q);
   const scored: { item: LiveItem; score: number; index: number }[] = [];
   items.forEach((item, index) => {
-    if (filter === 'downloaded' ? !item.video : filter !== 'all' && item.collection !== filter) return;
+    if (
+      filter === 'downloaded'
+        ? !item.video
+        : filter === 'favorites'
+          ? !favorites.has(item.id)
+          : filter !== 'all' && item.collection !== filter
+    ) {
+      return;
+    }
     const score = scoreClip(item, q, names.get(item.collection) ?? '', exact);
     if (score > 0) scored.push({ item, score, index });
   });
@@ -175,21 +184,23 @@ export function filterClips(
   return scored.map((x) => x.item);
 }
 
-/** Matches of |query| per filter, for the counts next to "All", "Downloaded" and each collection. */
+/** Matches of |query| per filter, for the counts next to "All", "Downloaded", "Favorites" and each collection. */
 export function countClips(
   items: readonly LiveItem[],
   collections: readonly LiveCollection[],
   query: string,
+  favorites: ReadonlySet<string> = new Set(),
 ): Record<string, number> {
   const names = new Map(collections.map((c) => [c.id, c.name]));
   const q = words(query);
   const exact = typedWords(items, collections, q);
-  const counts: Record<string, number> = { all: 0, downloaded: 0 };
+  const counts: Record<string, number> = { all: 0, downloaded: 0, favorites: 0 };
   for (const c of collections) counts[c.id] = 0;
   for (const item of items) {
     if (!scoreClip(item, q, names.get(item.collection) ?? '', exact)) continue;
     counts.all++;
     if (item.video) counts.downloaded++;
+    if (favorites.has(item.id)) counts.favorites++;
     if (item.collection in counts) counts[item.collection]++;
   }
   return counts;
@@ -204,8 +215,9 @@ export function librarySections(
   collections: readonly LiveCollection[],
   query: string,
   filter: LibraryFilter,
+  favorites: ReadonlySet<string> = new Set(),
 ): LibrarySection[] {
-  const matches = filterClips(items, collections, query, filter);
+  const matches = filterClips(items, collections, query, filter, favorites);
   if (filter === 'all' && !words(query).length) {
     const out: LibrarySection[] = [];
     const known = new Set(collections.map((c) => c.id));
@@ -221,6 +233,9 @@ export function librarySections(
   if (c) return [{ id: c.id, name: c.name, description: c.description, items: matches }];
   if (filter === 'downloaded') {
     return [{ id: 'downloaded', name: 'Downloaded', description: 'On this device', items: matches }];
+  }
+  if (filter === 'favorites') {
+    return [{ id: 'favorites', name: 'Favorites', description: 'Downloaded or not', items: matches }];
   }
   return [{ id: 'results', name: 'Results', description: '', items: matches }];
 }

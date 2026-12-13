@@ -129,6 +129,8 @@ const liveItems: Args[] = [
   video: null, state: 'none', received: 0, error: '',
 }));
 
+let liveFavorites = ['fireplace', 'night-city'];
+
 function liveDownload(cmd: string, id: unknown) {
   const item = liveItems.find((x) => x.id === id) ?? fail(cmd, 404, 'unknown background');
   if (item.state === 'ready' || item.state === 'downloading') return item;
@@ -181,7 +183,13 @@ export async function devMock(cmd: string, args: Args): Promise<unknown> {
     case 'newtab.listShortcuts':
       return list();
     case 'newtab.liveList':
-      return { available: true, collections: liveCollections, items: structuredClone(liveItems) };
+      return { available: true, collections: liveCollections, items: structuredClone(liveItems), favorites: [...liveFavorites] };
+    case 'newtab.liveFavorite': {
+      if (!liveItems.some((x) => x.id === args.id)) fail(cmd, 404, 'unknown background');
+      liveFavorites = liveFavorites.filter((x) => x !== args.id);
+      if (args.on === true) liveFavorites.push(String(args.id));
+      return { favorites: [...liveFavorites] };
+    }
     case 'newtab.livePosters':
       return { queued: 0 };
     case 'newtab.livePreview':

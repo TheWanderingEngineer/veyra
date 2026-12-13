@@ -4,13 +4,15 @@
 // when a live background is shown or the panel opens. Nothing is fetched at load: posters are asked for per card
 // as it comes into view (requestPosters), a hover preview per card on hover or focus (requestPreview).
 import { call } from '../api';
-import { parseLiveItem, parseLiveList, type LiveCollection, type LiveItem } from './parse';
+import { parseFavorites, parseLiveItem, parseLiveList, type LiveCollection, type LiveItem } from './parse';
 
 export const live = $state({
   loaded: false,
   available: false,
   collections: [] as LiveCollection[],
   items: [] as LiveItem[],
+  /** Favorite clip ids (NTP-010): kept by the browser in prefs (and synced), whether the clip is downloaded or not. */
+  favorites: [] as string[],
   /** A clip the user picked before it was downloaded: chosen once it is ready (pick runs then). */
   pending: null as { id: string; pick: () => void } | null,
 });
@@ -35,6 +37,10 @@ function listen() {
   listening = true;
   addEventListener('veyra:live', (e) => {
     const detail = (e as CustomEvent<unknown>).detail;
+    if (detail && typeof detail === 'object' && Array.isArray((detail as Record<string, unknown>).favorites)) {
+      live.favorites = parseFavorites((detail as Record<string, unknown>).favorites);
+      return;
+    }
     upsert(parseLiveItem(detail && typeof detail === 'object' ? (detail as Record<string, unknown>).item : null));
   });
 }
@@ -50,6 +56,7 @@ export function loadLive(): Promise<void> {
       live.available = list.available;
       live.collections = list.collections;
       live.items = list.items;
+      live.favorites = list.favorites;
     } catch {
       /* No live backgrounds in this browser (404) or not available: the section stays hidden. */
     } finally {
@@ -66,6 +73,24 @@ export async function downloadLive(id: string): Promise<void> {
 export async function removeLive(id: string): Promise<void> {
   upsert(parseLiveItem(await call('newtab.liveRemove', { id })));
 }
+
+/**
+ * Marks |id| as a favorite or not: shown at once, then the browser's list (it also tells other new tab pages, and
+ * syncs it). On failure the old list comes back and this throws.
+ */
+export async function setFavorite(id: string, on: boolean): Promise<void> {
+  const before = live.favorites;
+  live.favorites = on ? [...before.filter((x) => x !== id), id] : before.filter((x) => x !== id);
+  try {
+    const reply = await call('newtab.liveFavorite', { id, on });
+    if (reply && typeof reply === 'object') live.favorites = parseFavorites((reply as Record<string, unknown>).favorites);
+  } catch (e) {
+    live.favorites = before;
+    throw e;
+  }
+}
+
+export const isFavorite = (id: string): boolean => live.favorites.includes(id);
 
 export const findLive = (id: string): LiveItem | null => live.items.find((x) => x.id === id) ?? null;
 

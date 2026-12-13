@@ -5,21 +5,27 @@
   // the scenes chunk (one small WebGL context draws them all; the hovered one animates). The live backgrounds row
   // (live/LiveSection.svelte) shows the clip in use and opens the library of downloadable video loops (NTP-006).
   import {
+    ANALOG_FACES,
     ANIMATED_BACKGROUNDS,
     BLUR_MAX,
     BRIGHTNESS_MAX,
     BRIGHTNESS_MIN,
+    DIGITAL_FACES,
     DIM_MAX,
     STATIC_BACKGROUNDS,
+    STYLES,
     defaultConfig,
     isAnimated,
     isLive,
     type AnimatedBackground,
     type Background,
+    type ClockFace,
     type Config,
     type ConfigPatch,
     type Style,
   } from './config';
+  import Face from './clock/Face.svelte';
+  import { previewTime } from './clock/model';
   import Glyph from './Glyph.svelte';
   import Segmented from '../../lib/controls/Segmented.svelte';
   import Slider from '../../lib/controls/Slider.svelte';
@@ -55,7 +61,33 @@
     dialog?.showModal();
   });
 
-  const STYLE_LABELS: Record<Style, string> = { search: 'Search', minimal: 'Minimal', clock: 'Clock' };
+  const STYLE_LABELS: Record<Style, string> = {
+    search: 'Search',
+    minimal: 'Minimal',
+    clock: 'Clock',
+    pomodoro: 'Focus',
+    dashboard: 'Dashboard',
+    zen: 'Zen',
+    split: 'Split',
+    agenda: 'Agenda',
+    cinema: 'Cinema',
+  };
+  // Pieces of each layout's little drawing (CSS below).
+  const PREVIEW_PARTS: Record<Style, number> = { search: 3, minimal: 3, clock: 3, pomodoro: 3, dashboard: 4, zen: 2, split: 4, agenda: 4, cinema: 1 };
+  const FACE_LABELS: Record<ClockFace, string> = {
+    default: 'Classic',
+    stack: 'Stacked',
+    bold: 'Bold',
+    flip: 'Flip',
+    terminal: 'Terminal',
+    soft: 'Soft',
+    minimal: 'Minimal',
+    classic: 'Numerals',
+    railway: 'Railway',
+    ring: 'Neon ring',
+    glass: 'Glass',
+  };
+  const sample = previewTime();
   const LABELS: Record<Exclude<Background, 'image'>, string> = {
     none: 'None',
     dusk: 'Dusk',
@@ -84,7 +116,23 @@
   };
 
   const style = $derived(config.style);
-  const tiles = $derived(style === 'clock' ? config.clock : config.search);
+  // Layouts with the full set of tile tweaks; the Dashboard has the two switches only.
+  const fullTiles = $derived(style === 'search' || style === 'clock' || style === 'split');
+  const tiles = $derived(
+    style === 'clock' || style === 'split'
+      ? config[style]
+      : style === 'dashboard'
+        ? { ...config.search, shortcuts: config.dashboard.shortcuts, topSites: config.dashboard.topSites }
+        : config.search,
+  );
+  const showsTiles = $derived(fullTiles || style === 'dashboard');
+  // Layouts that show a clock, the ones whose clock size can change, the ones with a greeting, the ones with widgets.
+  const hasClock = $derived(
+    style === 'clock' || style === 'pomodoro' || style === 'dashboard' || style === 'split' || (style === 'zen' && config.zen.time),
+  );
+  const sized = $derived(style === 'clock' || style === 'pomodoro' || style === 'split');
+  const greetingOf = $derived(style === 'clock' || style === 'dashboard' || style === 'split' ? config[style].greeting : null);
+  const widgetsOn = $derived(style !== 'minimal' && style !== 'pomodoro' && style !== 'zen' && style !== 'cinema');
   const background = $derived(config[style].background);
   // Scenes and live videos (both move: blur and motion apply).
   const animated = $derived(isAnimated(background) || isLive(background));
@@ -203,7 +251,7 @@
       await (await import('./wallpaper')).removeImage();
       onWallpaper(null);
       const patch: ConfigPatch = {};
-      for (const s of ['search', 'minimal', 'clock'] as const) {
+      for (const s of STYLES) {
         if (config[s].background === 'image') (patch as Record<string, unknown>)[s] = { background: 'none' };
       }
       if (Object.keys(patch).length) onChange(patch);
@@ -221,6 +269,7 @@
       backdrop: { ...d.backdrop, imageTone: config.backdrop.imageTone },
       tiles: d.tiles,
       clock: { weight: d.clock.weight, size: d.clock.size },
+      clockFace: d.clockFace,
     });
   }
 
@@ -273,16 +322,15 @@
     <section aria-labelledby="sec-layout">
       <h3 id="sec-layout">Layout</h3>
       <div class="styles" role="radiogroup" aria-label="Style">
-        {#each Object.keys(STYLE_LABELS) as s (s)}
-          {@const value = s as Style}
+        {#each STYLES as value (value)}
           <label class="style-card">
             <input type="radio" name="style" {value} checked={style === value} onchange={() => onChange({ style: value })} />
-            <span class="preview p-{value}" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="preview p-{value}" aria-hidden="true">{#each { length: PREVIEW_PARTS[value] } as _, i (i)}<i></i>{/each}</span>
             <span>{STYLE_LABELS[value]}</span>
           </label>
         {/each}
       </div>
-      {#if style !== 'minimal'}
+      {#if style === 'search' || style === 'clock'}
         <div class="group">
           {@render segmented('Position', 'align', [['top', 'Top'], ['center', 'Center']] as const, config.layout.align, (v) =>
             onChange({ layout: { align: v } }),
@@ -296,6 +344,36 @@
               (v) => onChange({ layout: { searchBox: v } }),
             )}
           {/if}
+        </div>
+      {:else if style === 'pomodoro'}
+        <div class="group">
+          {@render segmented('Focus', 'pomo-min', [[15, '15 min'], [25, '25'], [45, '45'], [60, '60']] as const, config.pomodoro.minutes, (v) =>
+            tweak({ minutes: v }),
+          )}
+          {@render segmented('Break', 'pomo-break', [[5, '5 min'], [10, '10'], [15, '15']] as const, config.pomodoro.breakMinutes, (v) =>
+            tweak({ breakMinutes: v }),
+          )}
+        </div>
+        <p class="note">Today’s focus and the timer show in every new tab; the timer keeps running when Veyra restarts.</p>
+      {:else if style === 'zen'}
+        <div class="group">
+          {@render toggle('Show the time', config.zen.time, (v) => tweak({ time: v }))}
+          {@render toggle('Search on mouse move', config.zen.search, (v) => tweak({ search: v }))}
+          {@render toggle('Shortcuts on mouse move', config.zen.shortcuts, (v) => tweak({ shortcuts: v }))}
+        </div>
+      {:else if style === 'agenda'}
+        <div class="group">
+          {@render toggle('Week strip', config.agenda.week, (v) => tweak({ week: v }))}
+          {@render toggle('Most visited sites', config.agenda.sites, (v) => tweak({ sites: v }))}
+        </div>
+        <p class="note">Your note stays on this device.</p>
+      {:else if style === 'cinema'}
+        <div class="group">
+          {@render segmented('Bar', 'cine-bar', [['bottom', 'Bottom'], ['top', 'Top']] as const, config.cinema.bar, (v) =>
+            tweak({ bar: v }),
+          )}
+          {@render toggle('Show the time', config.cinema.time, (v) => tweak({ time: v }))}
+          {@render toggle('Show the search', config.cinema.search, (v) => tweak({ search: v }))}
         </div>
       {/if}
     </section>
@@ -369,7 +447,7 @@
 
       <LiveSection
         {background}
-        inUse={[config.search.background, config.minimal.background, config.clock.background]}
+        inUse={STYLES.map((s) => config[s].background)}
         {isPrivate}
         {pickFor}
       />
@@ -413,7 +491,7 @@
       </section>
     {/if}
 
-    {#if style !== 'minimal'}
+    {#if showsTiles}
       <section aria-labelledby="sec-tiles">
         <h3 id="sec-tiles">Shortcuts</h3>
         <div class="group">
@@ -421,6 +499,7 @@
           {@render toggle('Fill with most visited sites', tiles.topSites, (v) => tweak({ topSites: v }), !tiles.shortcuts)}
           {@render toggle('Show names', config.tiles.labels, (v) => onChange({ tiles: { labels: v } }), !tiles.shortcuts)}
         </div>
+        {#if fullTiles}
         <div class="group">
           {@render segmented('Rows', 'rows', [[1, '1'], [2, '2'], [3, '3'], [4, '4']] as const, tiles.rows, (v) => tweak({ rows: v }), !tiles.shortcuts)}
           {@render segmented(
@@ -431,6 +510,9 @@
             (v) => tweak({ density: v }),
             !tiles.shortcuts,
           )}
+        </div>
+        {/if}
+        <div class="group">
           {@render segmented(
             'Shape',
             'shape',
@@ -443,45 +525,72 @@
       </section>
     {/if}
 
-    {#if style === 'clock'}
+    {#if hasClock}
       <section aria-labelledby="sec-clock">
         <h3 id="sec-clock">Clock</h3>
+        <!-- The faces as small live drawings at 10:09 (nothing animates here). -->
+        {#each [['Digital', DIGITAL_FACES], ['Analog', ANALOG_FACES]] as const as [title, faces] (title)}
+          <div class="group-title"><span>{title}</span></div>
+          <div class="faces" role="radiogroup" aria-label="{title} clock styles">
+            {#each faces as f (f)}
+              <label class="thumb face-card">
+                <input type="radio" name="clockface" value={f} checked={config.clockFace === f} onchange={() => onChange({ clockFace: f })} />
+                <span class="pic fpic ink-light" aria-hidden="true">
+                  {#if f === 'default'}
+                    <span class="fdefault">10:09</span>
+                  {:else}
+                    <Face face={f} now={sample} h24={true} seconds={f === 'railway' || f === 'classic'} size="thumb" still />
+                  {/if}
+                  <span class="tick"><Glyph name="check" size={14} /></span>
+                </span>
+                <span class="cap">{FACE_LABELS[f]}</span>
+              </label>
+            {/each}
+          </div>
+        {/each}
         <div class="group">
           {@render toggle('24-hour time', config.clock24h, (v) => onChange({ clock24h: v }))}
-          {@render toggle('Show seconds', config.clock.seconds, (v) => tweak({ seconds: v }))}
-          {@render segmented(
-            'Weight',
-            'weight',
-            [['thin', 'Thin'], ['light', 'Light'], ['regular', 'Regular'], ['bold', 'Bold']] as const,
-            config.clock.weight,
-            (v) => tweak({ weight: v }),
-          )}
-          {@render segmented(
-            'Size',
-            'size',
-            [['small', 'S'], ['medium', 'M'], ['large', 'L']] as const,
-            config.clock.size,
-            (v) => tweak({ size: v }),
-          )}
+          {@render toggle('Show seconds', config.clock.seconds, (v) => onChange({ clock: { seconds: v } }))}
+          {@render toggle('Show the date', config.clockDate, (v) => onChange({ clockDate: v }))}
+          {#if config.clockFace === 'default'}
+            {@render segmented(
+              'Weight',
+              'weight',
+              [['thin', 'Thin'], ['light', 'Light'], ['regular', 'Regular'], ['bold', 'Bold']] as const,
+              config.clock.weight,
+              (v) => onChange({ clock: { weight: v } }),
+            )}
+          {/if}
+          {#if sized}
+            {@render segmented(
+              'Size',
+              'size',
+              [['small', 'S'], ['medium', 'M'], ['large', 'L']] as const,
+              config.clock.size,
+              (v) => onChange({ clock: { size: v } }),
+            )}
+          {/if}
         </div>
-        <div class="group">
-          {@render toggle('Show greeting', config.clock.greeting, (v) => tweak({ greeting: v }))}
-          <label class="text">
-            <span>Your name (optional)</span>
-            <input
-              type="text"
-              value={config.greetingName}
-              maxlength="40"
-              autocomplete="off"
-              disabled={!config.clock.greeting}
-              oninput={nameInput}
-            />
-          </label>
-        </div>
+        {#if greetingOf !== null}
+          <div class="group">
+            {@render toggle('Show greeting', greetingOf, (v) => tweak({ greeting: v }))}
+            <label class="text">
+              <span>Your name (optional)</span>
+              <input
+                type="text"
+                value={config.greetingName}
+                maxlength="40"
+                autocomplete="off"
+                disabled={!greetingOf}
+                oninput={nameInput}
+              />
+            </label>
+          </div>
+        {/if}
       </section>
     {/if}
 
-    {#if style !== 'minimal'}
+    {#if widgetsOn}
       <section aria-labelledby="sec-widgets">
         <h3 id="sec-widgets">Widgets</h3>
         <div class="group">
@@ -796,6 +905,173 @@
     height: 7px;
     margin-top: 3px;
     background: repeating-linear-gradient(90deg, rgb(255 255 255 / 0.4) 0 7px, transparent 7px 11px);
+  }
+  /* Focus: the clock, the day's line, the timer pill. */
+  .p-pomodoro {
+    background: linear-gradient(160deg, #15142b, #2b2560 70%, #3d2f7a);
+  }
+  .p-pomodoro i:nth-child(1) {
+    width: 30px;
+    height: 10px;
+    border-radius: 3px;
+    background: rgb(255 255 255 / 0.9);
+  }
+  .p-pomodoro i:nth-child(2) {
+    width: 36px;
+    height: 3px;
+    background: rgb(255 255 255 / 0.45);
+  }
+  .p-pomodoro i:nth-child(3) {
+    width: 28px;
+    height: 8px;
+    margin-top: 3px;
+    border-radius: 4px;
+    background: rgb(255 255 255 / 0.2);
+    box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.45);
+  }
+  /* Dashboard: frosted cards in a grid. */
+  .p-dashboard {
+    grid-template-columns: 1fr 1.6fr;
+    grid-template-rows: 1fr 1fr 0.55fr;
+    place-content: stretch;
+    padding: 13% 12%;
+    background: linear-gradient(160deg, #2e2f36, #18191d);
+  }
+  .p-dashboard i {
+    border-radius: 3px;
+    background: rgb(255 255 255 / 0.14);
+    box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.2);
+  }
+  .p-dashboard i:nth-child(1) {
+    grid-row: span 2;
+  }
+  .p-dashboard i:nth-child(4) {
+    grid-column: span 2;
+  }
+  /* Zen: a quiet time over soft clouds. */
+  .p-zen {
+    background: linear-gradient(170deg, #31405f, #7d7598 55%, #d6a593);
+  }
+  .p-zen i:nth-child(1) {
+    width: 24px;
+    height: 8px;
+    border-radius: 3px;
+    background: rgb(255 255 255 / 0.85);
+  }
+  .p-zen i:nth-child(2) {
+    width: 14px;
+    height: 3px;
+    background: rgb(255 255 255 / 0.45);
+  }
+  /* Split: the time on the left, search and tiles on the right. */
+  .p-split {
+    grid-template-columns: 1fr auto 1.2fr;
+    align-items: center;
+    column-gap: 7px;
+    row-gap: 4px;
+    place-content: center stretch;
+    padding: 0 9%;
+    background: linear-gradient(160deg, #2a1838, #5b2b6e);
+  }
+  .p-split i:nth-child(1) {
+    grid-row: 1 / 3;
+    justify-self: end;
+    width: 24px;
+    height: 10px;
+    border-radius: 3px;
+    background: rgb(255 255 255 / 0.9);
+  }
+  .p-split i:nth-child(2) {
+    grid-row: 1 / 3;
+    width: 1px;
+    height: 32px;
+    background: rgb(255 255 255 / 0.3);
+  }
+  .p-split i:nth-child(3) {
+    justify-self: start;
+    width: 34px;
+    height: 7px;
+    border-radius: 3px;
+    background: rgb(255 255 255 / 0.85);
+  }
+  .p-split i:nth-child(4) {
+    justify-self: start;
+    width: 31px;
+    height: 6px;
+    background: repeating-linear-gradient(90deg, rgb(255 255 255 / 0.45) 0 6px, transparent 6px 8.4px);
+  }
+  /* Agenda: the day in large type, the week, three columns, on linen. */
+  .p-agenda {
+    place-content: center start;
+    justify-items: start;
+    gap: 3px;
+    padding-left: 15%;
+    background: linear-gradient(160deg, #f4efe6, #e4dacb);
+  }
+  .p-agenda i:nth-child(1) {
+    width: 42px;
+    height: 10px;
+    border-radius: 2px;
+    background: #2a2630;
+  }
+  .p-agenda i:nth-child(2) {
+    width: 24px;
+    height: 4px;
+    background: rgb(42 38 48 / 0.5);
+  }
+  .p-agenda i:nth-child(3) {
+    width: 52px;
+    height: 5px;
+    margin: 2px 0;
+    background: repeating-linear-gradient(90deg, rgb(42 38 48 / 0.28) 0 5px, transparent 5px 7.8px);
+  }
+  .p-agenda i:nth-child(4) {
+    width: 66px;
+    height: 17px;
+    background: linear-gradient(
+      90deg,
+      rgb(42 38 48 / 0.1) 0 30%,
+      transparent 0 35%,
+      rgb(42 38 48 / 0.1) 0 65%,
+      transparent 0 70%,
+      rgb(42 38 48 / 0.1) 0
+    );
+  }
+  /* Cinema: the picture, one glass pill. */
+  .p-cinema {
+    place-content: end center;
+    padding-bottom: 11%;
+    background: linear-gradient(150deg, #0c2233, #1f6f62 45%, #5a47c7);
+  }
+  .p-cinema i {
+    width: 54px;
+    height: 9px;
+    border-radius: 5px;
+    background: rgb(255 255 255 / 0.22);
+    box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.5);
+  }
+  /* Clock styles: each face drawn small at 10:09 on a deep violet card. */
+  .faces {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: var(--space-3) var(--space-2);
+  }
+  .fpic {
+    display: grid;
+    place-items: center;
+    background: linear-gradient(160deg, #1d1a3a, #372d83 65%, #5a45b6);
+    color: #fff;
+    --ink: #ffffff;
+    --ink-2: rgb(255 255 255 / 0.72);
+    --field-bg: rgb(255 255 255 / 0.14);
+    --field-border: rgb(255 255 255 / 0.24);
+  }
+  .fdefault {
+    font-size: 24px;
+    font-weight: 300;
+    font-feature-settings: var(--font-display-features);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.04em;
   }
   .style-card input:checked ~ span:last-child,
   .thumb input:checked ~ .cap {

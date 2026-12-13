@@ -6,7 +6,7 @@
   import Switch from '../../lib/controls/Switch.svelte';
   import { onMount } from 'svelte';
   import type { SectionProps } from './sections';
-  import { api, onPageEvent, type NtpConfig } from './api';
+  import { api, isNtpTileStyle, onPageEvent, type NtpConfig } from './api';
   import StatePanel from '../../components/feedback/StatePanel.svelte';
 
   let { say, show }: SectionProps = $props();
@@ -60,13 +60,14 @@
   </div>
 {:else}
   {@const style = ntp.style}
-  {#if show('ntp-style') || (show('ntp-tiles') && style !== 'minimal')}
+  {@const tileStyle = isNtpTileStyle(style) ? style : null}
+  {#if show('ntp-style') || (show('ntp-tiles') && tileStyle)}
     <div class="card">
       {#if show('ntp-style')}
         <div class="row" id="ntp-style">
           <div class="text">
             <label class="label" for="ntp-style-select">Layout</label>
-            <span class="hint">What a new tab shows first: a search field, a large clock, or just the Veyra mark.</span>
+            <span class="hint">What a new tab shows first. Customize on the new tab page has every layout's options.</span>
           </div>
           <Select
             id="ntp-style-select"
@@ -75,25 +76,31 @@
               { value: 'search', label: 'Search' },
               { value: 'minimal', label: 'Minimal' },
               { value: 'clock', label: 'Clock' },
+              { value: 'pomodoro', label: 'Focus' },
+              { value: 'dashboard', label: 'Dashboard' },
+              { value: 'zen', label: 'Zen' },
+              { value: 'split', label: 'Split' },
+              { value: 'agenda', label: 'Agenda' },
+              { value: 'cinema', label: 'Cinema' },
             ]}
             onchange={(v) => set({ style: v })}
           />
         </div>
       {/if}
-      {#if show('ntp-tiles') && style !== 'minimal'}
+      {#if show('ntp-tiles') && tileStyle}
         <div class="row" id="ntp-tiles">
           <div class="text">
             <label class="label" for="ntp-shortcuts">Show shortcuts</label>
-            <span class="hint">For the {style === 'clock' ? 'Clock' : 'Search'} layout.</span>
+            <span class="hint">For the {tileStyle[0].toUpperCase() + tileStyle.slice(1)} layout.</span>
           </div>
-          <Switch id="ntp-shortcuts" checked={ntp.tiles[style].shortcuts} onchange={(e) => set({ [style]: { shortcuts: e.currentTarget.checked } })} />
+          <Switch id="ntp-shortcuts" checked={ntp.tiles[tileStyle].shortcuts} onchange={(e) => set({ [tileStyle]: { shortcuts: e.currentTarget.checked } })} />
         </div>
         <div class="row">
           <div class="text">
             <label class="label" for="ntp-topsites">Fill free tiles with most visited sites</label>
             <span class="hint">Sites you visit often.</span>
           </div>
-          <Switch id="ntp-topsites" checked={ntp.tiles[style].topSites} onchange={(e) => set({ [style]: { topSites: e.currentTarget.checked } })} />
+          <Switch id="ntp-topsites" checked={ntp.tiles[tileStyle].topSites} onchange={(e) => set({ [tileStyle]: { topSites: e.currentTarget.checked } })} />
         </div>
       {/if}
     </div>

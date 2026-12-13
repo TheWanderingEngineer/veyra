@@ -3,9 +3,15 @@
 // well (app/features/newtab/core/newtab_config.cc); this is the page's own guard against a malformed reply.
 // Contract: docs/bridge/newtab.md.
 
-export type Style = 'search' | 'minimal' | 'clock';
 export type Density = 'comfortable' | 'compact';
-export const STYLES: readonly Style[] = ['search', 'minimal', 'clock'];
+/** The layouts (NTP-003; the last six NTP-008, drawn by the layouts/ chunk). "pomodoro" is the Focus layout. */
+export const STYLES = ['search', 'minimal', 'clock', 'pomodoro', 'dashboard', 'zen', 'split', 'agenda', 'cinema'] as const;
+export type Style = (typeof STYLES)[number];
+/** Clock faces (NTP-009): digital, then analog; every face but "default" is the clock/ chunk. */
+export const DIGITAL_FACES = ['default', 'stack', 'bold', 'flip', 'terminal', 'soft'] as const;
+export const ANALOG_FACES = ['minimal', 'classic', 'railway', 'ring', 'glass'] as const;
+export const CLOCK_FACES = [...DIGITAL_FACES, ...ANALOG_FACES] as const;
+export type ClockFace = (typeof CLOCK_FACES)[number];
 
 /** Static gradients and patterns (CSS in newtab.css, class bg-<id>). */
 export const STATIC_BACKGROUNDS = [
@@ -91,6 +97,8 @@ export interface TileTweaks {
 export interface Config {
   style: Style;
   clock24h: boolean;
+  clockFace: ClockFace;
+  clockDate: boolean;
   greetingName: string;
   recentlyClosed: boolean;
   syncBackground: boolean; // this device follows the account's background (and shares its own)
@@ -109,7 +117,17 @@ export interface Config {
   tiles: { shape: TileShape; labels: boolean };
   widgets: { focus: boolean; quote: boolean; readingList: boolean; meters: boolean };
   focus: { text: string; done: boolean; day: number }; // day = yyyymmdd it was set (0 = never)
+  // NTP-008 (layouts/). pomodoro.until: the running phase ends, seconds from TIMER_EPOCH (0 = idle).
+  pomodoro: { background: Background; minutes: number; breakMinutes: number; until: number; phase: 'focus' | 'break' };
+  dashboard: { background: Background; shortcuts: boolean; topSites: boolean; greeting: boolean };
+  zen: { background: Background; time: boolean; search: boolean; shortcuts: boolean };
+  split: TileTweaks & { greeting: boolean };
+  agenda: { background: Background; week: boolean; sites: boolean; note: string };
+  cinema: { background: Background; bar: 'bottom' | 'top'; time: boolean; search: boolean };
 }
+
+/** pomodoro.until counts seconds from 2026-01-01 00:00 UTC (newtab_config.h kTimerEpochSeconds). */
+export const TIMER_EPOCH = 1_767_225_600;
 
 export function defaultConfig(): Config {
   const tiles = (rows: number, background: Background): TileTweaks => ({
@@ -122,6 +140,8 @@ export function defaultConfig(): Config {
   return {
     style: 'search',
     clock24h: true,
+    clockFace: 'default',
+    clockDate: true,
     greetingName: '',
     recentlyClosed: false,
     syncBackground: true,
@@ -133,6 +153,12 @@ export function defaultConfig(): Config {
     tiles: { shape: 'rounded', labels: true },
     widgets: { focus: false, quote: false, readingList: true, meters: false },
     focus: { text: '', done: false, day: 0 },
+    pomodoro: { background: 'midnight', minutes: 25, breakMinutes: 5, until: 0, phase: 'focus' },
+    dashboard: { background: 'graphite', shortcuts: true, topSites: true, greeting: true },
+    zen: { background: 'clouds', time: true, search: true, shortcuts: false },
+    split: { ...tiles(3, 'plum'), greeting: true },
+    agenda: { background: 'linen', week: true, sites: true, note: '' },
+    cinema: { background: 'aurora', bar: 'bottom', time: true, search: true },
   };
 }
 
@@ -156,11 +182,8 @@ const RULES: Record<string, readonly string[] | readonly [number, number] | numb
   greetingName: 40,
   'search.rows': [1, 4],
   'search.density': DENSITIES,
-  'search.background': BACKGROUNDS,
-  'minimal.background': BACKGROUNDS,
   'clock.rows': [1, 4],
   'clock.density': DENSITIES,
-  'clock.background': BACKGROUNDS,
   'clock.weight': CLOCK_WEIGHTS,
   'clock.size': CLOCK_SIZES,
   'layout.align': ALIGNS,
@@ -174,12 +197,22 @@ const RULES: Record<string, readonly string[] | readonly [number, number] | numb
   'tiles.shape': TILE_SHAPES,
   'focus.text': 80,
   'focus.day': [0, 99_991_231],
+  clockFace: CLOCK_FACES,
+  'pomodoro.minutes': [5, 120],
+  'pomodoro.breakMinutes': [1, 60],
+  'pomodoro.until': [0, 2_147_483_647],
+  'pomodoro.phase': ['focus', 'break'],
+  'split.rows': [1, 4],
+  'split.density': DENSITIES,
+  'agenda.note': 400,
+  'cinema.bar': ['bottom', 'top'],
 };
 
 /** |v| if valid for |key| (whose default is |def|), else |def|. */
 function valid(key: string, def: unknown, v: unknown): unknown {
   if (typeof def === 'boolean') return typeof v === 'boolean' ? v : def;
-  const rule = RULES[key];
+  // Every layout's background ("<layout>.background") takes the same values.
+  const rule = key.endsWith('.background') ? BACKGROUNDS : RULES[key];
   if (typeof def === 'number') return int(v, ...(rule as [number, number])) ?? def;
   if (typeof rule === 'number') return str(v, rule) ?? def;
   if (rule === BACKGROUNDS && typeof v === 'string' && /^live:[a-z0-9][a-z0-9-]{0,31}$/.test(v)) return v;

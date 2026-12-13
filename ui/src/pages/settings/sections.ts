@@ -179,7 +179,7 @@ export const SECTIONS: SettingsSection[] = [
     icon: 'M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM12 9v6M9 12h6',
     load: () => import('./NewTabSection.svelte'),
     entries: [
-      { id: 'ntp-style', text: 'Layout style search minimal clock' },
+      { id: 'ntp-style', text: 'Layout style search minimal clock focus pomodoro dashboard zen split agenda cinema' },
       { id: 'ntp-tiles', text: 'Shortcuts most visited sites tiles' },
       { id: 'ntp-clock', text: '24-hour clock time format' },
       { id: 'ntp-greeting', text: 'Greeting name' },

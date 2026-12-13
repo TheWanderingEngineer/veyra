@@ -30,7 +30,12 @@ export interface HistorySettings {
   excludedHosts: string[];
 }
 
-export type NtpStyle = 'search' | 'minimal' | 'clock';
+/** The new tab layouts (NTP-001, NTP-008; "pomodoro" is the Focus layout). */
+export const NTP_STYLES = ['search', 'minimal', 'clock', 'pomodoro', 'dashboard', 'zen', 'split', 'agenda', 'cinema'] as const;
+export type NtpStyle = (typeof NTP_STYLES)[number];
+/** The layouts with shortcut tiles of their own. */
+export type NtpTileStyle = 'search' | 'clock' | 'split' | 'dashboard';
+export const isNtpTileStyle = (s: NtpStyle): s is NtpTileStyle => s === 'search' || s === 'clock' || s === 'split' || s === 'dashboard';
 
 /** The new tab page options this page edits (newtab.getConfig has more). */
 export interface NtpConfig {
@@ -40,8 +45,8 @@ export interface NtpConfig {
   recentlyClosed: boolean;
   /** This device shares and follows the account's new tab background (device-local switch). */
   syncBackground: boolean;
-  /** shortcuts/topSites of the "search" and "clock" styles. */
-  tiles: Record<'search' | 'clock', { shortcuts: boolean; topSites: boolean }>;
+  /** shortcuts/topSites of the layouts with tiles. */
+  tiles: Record<NtpTileStyle, { shortcuts: boolean; topSites: boolean }>;
 }
 
 export interface Version {
@@ -130,12 +135,17 @@ function parseNtp(reply: unknown): NtpConfig {
     return { shortcuts: bool(o.shortcuts, fallback), topSites: bool(o.topSites, fallback) };
   };
   return {
-    style: reply.style === 'minimal' || reply.style === 'clock' ? reply.style : 'search',
+    style: (NTP_STYLES as readonly unknown[]).includes(reply.style) ? (reply.style as NtpStyle) : 'search',
     clock24h: bool(reply.clock24h, true),
     greetingName: str(reply.greetingName, 40),
     recentlyClosed: bool(reply.recentlyClosed, false),
     syncBackground: bool(reply.syncBackground, true),
-    tiles: { search: tiles(reply.search, true), clock: tiles(reply.clock, true) },
+    tiles: {
+      search: tiles(reply.search, true),
+      clock: tiles(reply.clock, true),
+      split: tiles(reply.split, true),
+      dashboard: tiles(reply.dashboard, true),
+    },
   };
 }
 
