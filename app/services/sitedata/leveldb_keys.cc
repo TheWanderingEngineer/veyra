@@ -193,7 +193,7 @@ bool SnappyUncompress(std::string_view in, std::string* out) {
       case 1:  // Copy, 1-byte offset: 4..11 bytes, 11-bit offset.
         if (in.empty()) return false;
         len = 4 + ((tag >> 2) & 7u);
-        offset = (size_t{tag >> 5} << 8) | static_cast<unsigned char>(in[0]);
+        offset = (static_cast<size_t>(tag >> 5) << 8) | static_cast<unsigned char>(in[0]);
         in.remove_prefix(1);
         break;
       case 2:  // Copy, 2-byte offset.

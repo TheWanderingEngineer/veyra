@@ -133,9 +133,10 @@ function Write-StoreSurvey([string] $label) {
   Write-Host ("INFO  {0}: site storage folders: {1}" -f $label, ($have -join ', '))
 }
 
+# One fixture port for every run: site storage belongs to an origin (port included), so the sites stay the same.
+$fixture = Get-FreePort
 function Invoke-Phase([string] $phase, [scriptblock] $whileRunning = $null, [string[]] $extra = @()) {
   $cdp = Get-FreePort
-  $fixture = Get-FreePort
   $run = Start-VeyraIsolated -ExePath $exe -ProfileRoot $root -ExtraArgs (@("--veyra-test-remote-debugging-port=$cdp",
     '--disable-backgrounding-occluded-windows', '--veyra-shields-no-update', '--veyra-start-url=about:blank') + $extra)
   $code = 1

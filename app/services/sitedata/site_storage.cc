@@ -1,6 +1,7 @@
 #include "app/services/sitedata/site_storage.h"
 
 #include <cctype>
+#include <fstream>
 #include <system_error>
 
 #include "app/services/sitedata/leveldb_keys.h"
@@ -218,7 +219,17 @@ StoreKeys QuotaKeys(const fs::path& profile, const fs::path& scratch) {
   if (!scratch.empty()) {
     fs::create_directories(scratch, ec);
     db_path = scratch / "QuotaManager.copy";
-    if (!fs::copy_file(source, db_path, fs::copy_options::overwrite_existing, ec)) return keys;
+    // Streams, not copy_file: Windows' CopyFile refuses a file another
+    // process has open for writing; a stream shares read and write.
+    std::ifstream in(source, std::ios::binary);
+    std::ofstream out(db_path, std::ios::binary | std::ios::trunc);
+    if (!in || !out) return keys;
+    out << in.rdbuf();
+    out.close();
+    if (in.bad() || !out) {
+      fs::remove(db_path, ec);
+      return keys;
+    }
   }
   sqlite3* db = nullptr;
   bool ok = sqlite3_open_v2(PathToUtf8(db_path).c_str(), &db, SQLITE_OPEN_READONLY, nullptr) == SQLITE_OK;

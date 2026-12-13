@@ -239,8 +239,14 @@ if (phase === 'browse') {
 } else if (phase === 'clear') {
   check((await readCookie()) === 'cleartest=1', 'the cookie survived the restart (control)');
   // A page of SITE stays open in the second tab during the clear, with an IndexedDB connection.
-  const keepTarget = (await targets()).find((x) => isTab(x) && x.url.includes('#keep'));
+  // The second tab (--veyra-start-urls=about:blank#keep): created after the first; its URL may show without "#keep".
+  let keepTarget = null;
+  for (let waited = 0; waited < 15000 && !keepTarget; waited += 300) {
+    keepTarget = (await targets()).find((x) => isTab(x) && x.id !== target.id);
+    if (!keepTarget) await sleep(300);
+  }
   let keep = null;
+  if (!keepTarget) info(`tabs: ${(await targets()).map((x) => `${x.type} ${x.url}`).join(', ')}`);
   if (check(!!keepTarget, 'a second tab for a page left open during the clear')) {
     keep = await attach(keepTarget.webSocketDebuggerUrl);
     await keep.send('Page.navigate', { url: `${SITE}/open.html#keep` });
