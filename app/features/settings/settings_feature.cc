@@ -6,21 +6,32 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
+#include <system_error>
+#include <utility>
+#include <vector>
 
 #include "app/core/internal_pages.h"
 #include "app/core/profile_files.h"
 #include "app/core/ui_scheme.h"
 #include "app/features/settings/core/palette_spec.h"
 #include "app/features/settings/core/settings_schema.h"
+#include "app/features/settings/site_data_clear.h"
 #include "app/services/prefs/prefs.h"
+#include "app/services/sitedata/site_storage.h"
+#include "app/services/util/utf8_path.h"
+#include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_callback.h"
 #include "include/cef_cookie.h"
 #include "include/cef_request_context.h"
+#include "include/cef_task.h"
+#include "include/wrapper/cef_closure_task.h"
 #include "include/wrapper/cef_helpers.h"
 
 namespace veyra {
@@ -183,6 +194,21 @@ class CompletionCallback : public CefCompletionCallback {
   std::function<void()> done_;
   IMPLEMENT_REFCOUNTING(CompletionCallback);
 };
+
+// Resets Chromium profile prefs to their defaults (the per-site lists in
+// sitedata::VisitRecordPrefs / SiteStatePrefs: empty). Chromium's content
+// settings follow the pref at once (HostContentSettingsMap observes it).
+void ClearPrefs(CefRefPtr<CefRequestContext> context, const std::vector<std::string_view>& names) {
+  if (!context) return;
+  for (std::string_view name : names) {
+    // Types a build does not register (no such pref) have nothing to clear.
+    if (!context->HasPreference(std::string(name))) continue;
+    CefString error;
+    if (!context->SetPreference(std::string(name), nullptr, error)) {
+      LOG(WARNING) << "settings: cannot clear " << name << ": " << error.ToString();
+    }
+  }
+}
 
 }  // namespace
 
@@ -457,8 +483,55 @@ void SettingsFeature::Reset(const BridgeRequest& request,
   ReplyDictionary(callback, KeyValue(host_->Prefs(), key));
 }
 
+// PRIV-022 follow-up (privacy audit P4): the live part of a "Cookies" clear
+// for site storage. The stores' indexes are read on a background thread
+// (app/services/sitedata/site_storage.h; the storage buckets database is
+// copied to <profile>/Veyra/sitedata-scan first and the copy removed), the
+// profile's open tabs add their sites, and Chromium clears each site through
+// the Settings page that asked (site_data_clear.h). Without that page's
+// browser only the next start clears site storage.
+void SettingsFeature::ClearSiteDataNow(int tab_id, const std::string& profile_dir,
+                                       std::shared_ptr<SiteDataResult> result, std::function<void()> done) {
+  CefRefPtr<CefBrowser> browser = host_ ? host_->TabBrowser(tab_id) : nullptr;
+  // Only a page of this profile's own context reaches its storage (a private
+  // window's Settings page would clear the private, in-memory one).
+  CefRefPtr<CefRequestContext> page_context = browser ? browser->GetHost()->GetRequestContext() : nullptr;
+  if (!browser || profile_dir.empty() || !page_context || !host_->RequestContext() ||
+      !page_context->IsSharingWith(host_->RequestContext())) {
+    result->complete = false;
+    done();
+    return;
+  }
+  std::vector<std::string> tab_sites;
+  for (const TabInfo& tab : host_->AllTabs()) {
+    if (tab.is_private) continue;
+    if (std::string origin = sitedata::WebOriginOfUrl(tab.url); !origin.empty()) tab_sites.push_back(std::move(origin));
+  }
+  auto scan = [browser, profile_dir, tab_sites, result, done] {
+    const std::filesystem::path profile = PathFromUtf8(profile_dir);
+    bool complete = true;
+    std::set<std::string> keys = sitedata::CollectWebStorageKeys(profile, profile / "Veyra" / "sitedata-scan", &complete);
+    std::error_code ec;
+    std::filesystem::remove_all(profile / "Veyra" / "sitedata-scan", ec);
+    keys.insert(tab_sites.begin(), tab_sites.end());
+    PostToUi([browser, keys = std::vector<std::string>(keys.begin(), keys.end()), complete, result, done] {
+      ClearSiteStorage(browser, keys, [result, complete, done](int cleared, int failed) {
+        result->cleared = cleared;
+        result->complete = complete && failed == 0;
+        if (failed > 0) LOG(WARNING) << "settings: site data of " << failed << " sites waits for the next start";
+        done();
+      });
+    });
+  };
+  CefPostTask(TID_FILE_USER_BLOCKING, base::BindOnce([](std::function<void()> task) { task(); }, std::function<void()>(scan)));
+}
+
 // HIS-003 (partial): cookies and the HTTP cache of this profile (its own
 // request context). Private windows keep their own in-memory data.
+// PRIV-022 follow-up: "Cookies" also takes site storage (now through
+// ClearSiteDataNow, and what is left at the next start: RequestSiteDataClear,
+// app/core/profile_files.h) and the per-site state sites set in Preferences
+// (sitedata::SiteStatePrefs, live).
 // PRIV-022: either one also asks the next start to remove Chromium's hidden
 // lists of visited sites (app/core/profile_files.h: HTTP/3 hints, NEL, HSTS,
 // DIPS, ...), which CEF cannot clear while the profile runs; the reply says
@@ -497,12 +570,18 @@ void SettingsFeature::ClearBrowsingData(const BridgeRequest& request,
   const bool restart_pending = RequestHostListsClear(profile_dir, now_ms);
   if (!restart_pending) LOG(WARNING) << "settings: cannot ask for the host lists clear";
   auto deleted = std::make_shared<int>(0);
+  auto site = std::make_shared<SiteDataResult>();
   auto barrier = std::make_shared<Barrier>(
-      (cookies ? 1 : 0) + (cache ? 1 : 0), [callback, deleted, cookies, restart_pending] {
+      (cookies ? 2 : 0) + (cache ? 1 : 0), [callback, deleted, site, cookies, restart_pending] {
         CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
         out->SetBool("ok", true);
         out->SetBool("restartPending", restart_pending);
-        if (cookies) out->SetInt("cookiesDeleted", *deleted);
+        if (cookies) {
+          out->SetInt("cookiesDeleted", *deleted);
+          // Sites whose storage Chromium cleared now; the rest goes at the next start.
+          out->SetInt("siteDataCleared", site->cleared);
+          out->SetBool("siteDataComplete", site->complete);
+        }
         ReplyDictionary(callback, out);
       });
   if (cookies) {
@@ -516,6 +595,9 @@ void SettingsFeature::ClearBrowsingData(const BridgeRequest& request,
       barrier->Done();
     }
     context->ClearHttpAuthCredentials(new NoopCompletion());
+    if (!RequestSiteDataClear(profile_dir, now_ms)) LOG(WARNING) << "settings: cannot ask for the site data clear";
+    ClearPrefs(context, sitedata::SiteStatePrefs());
+    ClearSiteDataNow(request.tab_id, profile_dir, site, [barrier] { barrier->Done(); });
   }
   if (cache) {
     context->ClearHttpCache(new CompletionCallback([barrier] { barrier->Done(); }));

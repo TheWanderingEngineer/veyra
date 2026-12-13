@@ -1,7 +1,8 @@
 <script lang="ts">
   // Confirmation dialogs of the Privacy section: clear browsing history (time range) and clear cookies / cache /
   // saved passwords (passwords.clearAll, unchecked by default). Clearing history (any range), cookies or cache also
-  // removes Chromium's hidden lists of visited sites at the next start (PRIV-022); the hints say so.
+  // removes Chromium's hidden lists of visited sites at the next start (PRIV-022); "Cookies" also clears site data
+  // (storage), now and at the next start; History also clears Chromium's site visit scores. The hints say so.
   // Loaded on first use, with its styles (./dialog.css).
   import { onMount } from 'svelte';
   import Checkbox from '../../lib/controls/Checkbox.svelte';
@@ -60,7 +61,7 @@
     if (cookies || cache) {
       try {
         await api.clearBrowsingData({ cookies, cache });
-        parts.push(cookies && cache ? 'Cookies and cache cleared' : cookies ? 'Cookies cleared' : 'Cache cleared');
+        parts.push(cookies && cache ? 'Cookies, site data and cache cleared' : cookies ? 'Cookies and site data cleared' : 'Cache cleared');
       } catch (e) {
         parts.push(failed(e));
         error = true;
@@ -102,7 +103,7 @@
           <label class="radio"><Radio name="range" checked={range === r.id} onchange={() => (range = r.id)} /> {r.label}</label>
         {/each}
       </fieldset>
-      <p class="hint">Cookies and cache stay. Some hidden lists of visited sites are removed in full (whatever the range) the next time Veyra starts.</p>
+      <p class="hint">Cookies and cache stay. Site visit scores are cleared now; some hidden lists of visited sites are removed the next time Veyra starts. Both in full, whatever the range.</p>
     {:else}
       <fieldset>
         <legend>Clear, for all time</legend>
@@ -111,7 +112,9 @@
         <label class="radio"><Checkbox checked={savedPasswords} onchange={(e) => (savedPasswords = e.currentTarget.checked)} /> Passwords</label>
       </fieldset>
       <p class="hint">
-        {cookies || cache ? 'Some hidden lists of visited sites are removed the next time Veyra starts. ' : ''}{savedPasswords
+        {cookies
+          ? '"Cookies" also clears site data (local storage, databases, service workers): now for the sites Veyra finds, the rest the next time Veyra starts. '
+          : ''}{cookies || cache ? 'Some hidden lists of visited sites are removed the next time Veyra starts. ' : ''}{savedPasswords
           ? 'Every saved password is deleted from this profile; the sites you never save passwords for stay. '
           : ''}Private windows are not affected.
       </p>

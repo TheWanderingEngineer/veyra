@@ -4,7 +4,9 @@
 #include <filesystem>
 #include <fstream>
 #include <system_error>
+#include <utility>
 
+#include "app/services/sitedata/site_storage.h"
 #include "app/services/util/utf8_path.h"
 
 namespace veyra {
@@ -12,8 +14,29 @@ namespace {
 
 constexpr std::string_view kDataFolder = "Veyra";
 
-std::filesystem::path MarkerPath(const std::string& profile_dir) {
-  return PathFromUtf8(profile_dir) / PathFromUtf8(kDataFolder) / PathFromUtf8(kHostListsClearMarker);
+std::filesystem::path MarkerPath(const std::string& profile_dir,
+                                 std::string_view name = kHostListsClearMarker) {
+  return PathFromUtf8(profile_dir) / PathFromUtf8(kDataFolder) / PathFromUtf8(name);
+}
+
+bool WriteMarker(const std::string& profile_dir, std::string_view name, int64_t now_ms) {
+  if (profile_dir.empty()) return false;
+  const std::filesystem::path marker = MarkerPath(profile_dir, name);
+  std::error_code ec;
+  std::filesystem::create_directories(marker.parent_path(), ec);
+  {
+    std::ofstream out(marker, std::ios::binary | std::ios::trunc);
+    if (!out) return false;
+    out << "requested " << now_ms << "\n";
+    if (!out.good()) return false;
+  }
+  return std::filesystem::is_regular_file(marker, ec);
+}
+
+bool MarkerPending(const std::string& profile_dir, std::string_view name) {
+  if (profile_dir.empty()) return false;
+  std::error_code ec;
+  return std::filesystem::is_regular_file(MarkerPath(profile_dir, name), ec);
 }
 
 bool Exists(const std::filesystem::path& path) {
@@ -78,17 +101,15 @@ const std::vector<std::string_view>& ChromiumHostListFiles() {
 }
 
 bool RequestHostListsClear(const std::string& profile_dir, int64_t now_ms) {
-  if (profile_dir.empty()) return false;
-  const std::filesystem::path marker = MarkerPath(profile_dir);
-  std::error_code ec;
-  std::filesystem::create_directories(marker.parent_path(), ec);
-  {
-    std::ofstream out(marker, std::ios::binary | std::ios::trunc);
-    if (!out) return false;
-    out << "requested " << now_ms << "\n";
-    if (!out.good()) return false;
-  }
-  return std::filesystem::is_regular_file(marker, ec);
+  return WriteMarker(profile_dir, kHostListsClearMarker, now_ms);
+}
+
+bool RequestSiteDataClear(const std::string& profile_dir, int64_t now_ms) {
+  return WriteMarker(profile_dir, kSiteDataClearMarker, now_ms);
+}
+
+bool SiteDataClearPending(const std::string& profile_dir) {
+  return MarkerPending(profile_dir, kSiteDataClearMarker);
 }
 
 std::string ProfileDirOfDataDir(const std::string& data_dir) {
@@ -100,9 +121,7 @@ std::string ProfileDirOfDataDir(const std::string& data_dir) {
 }
 
 bool HostListsClearPending(const std::string& profile_dir) {
-  if (profile_dir.empty()) return false;
-  std::error_code ec;
-  return std::filesystem::is_regular_file(MarkerPath(profile_dir), ec);
+  return MarkerPending(profile_dir, kHostListsClearMarker);
 }
 
 ProfileCleanResult CleanChromiumProfile(const std::string& profile_dir, bool host_lists_allowed) {
@@ -112,15 +131,29 @@ ProfileCleanResult CleanChromiumProfile(const std::string& profile_dir, bool hos
   for (std::string_view name : ChromiumProfileFilesToRemove()) {
     RemoveWithSideFiles(dir, name, &result.removed);
   }
-  if (!host_lists_allowed || !HostListsClearPending(profile_dir)) return result;
-  bool all_gone = true;
-  for (std::string_view name : ChromiumHostListFiles()) {
-    all_gone = RemoveWithSideFiles(dir, name, &result.removed) && all_gone;
+  if (!host_lists_allowed) return result;
+  if (HostListsClearPending(profile_dir)) {
+    bool all_gone = true;
+    for (std::string_view name : ChromiumHostListFiles()) {
+      all_gone = RemoveWithSideFiles(dir, name, &result.removed) && all_gone;
+    }
+    if (all_gone) {
+      std::error_code ec;
+      std::filesystem::remove(MarkerPath(profile_dir), ec);
+      result.host_lists_cleared = !HostListsClearPending(profile_dir);
+    }
   }
-  if (all_gone) {
-    std::error_code ec;
-    std::filesystem::remove(MarkerPath(profile_dir), ec);
-    result.host_lists_cleared = !HostListsClearPending(profile_dir);
+  if (SiteDataClearPending(profile_dir)) {
+    sitedata::SiteDataRemoval removal = sitedata::RemoveSiteData(dir);
+    result.removed += removal.removed;
+    result.site_data_kept = std::move(removal.kept);
+    // Shared stores kept whole are not a failure: the live clear took their
+    // website entries.
+    if (removal.all_gone) {
+      std::error_code ec;
+      std::filesystem::remove(MarkerPath(profile_dir, kSiteDataClearMarker), ec);
+      result.site_data_cleared = !SiteDataClearPending(profile_dir);
+    }
   }
   return result;
 }

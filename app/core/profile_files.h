@@ -44,8 +44,9 @@ const std::vector<std::string_view>& ChromiumProfileFilesToRemove();
 //     "heavy_ad_intervention_opt_out.db", "BudgetDatabase": per-origin site
 //     data of web platform features.
 // Kept: "Network/Device Bound Sessions" (sign-ins bound to cookies that a
-// history clear keeps), the cookie jar and site storage, and the per-site
-// content settings in "Preferences" (site/media engagement, client hints).
+// history clear keeps), the cookie jar and site storage (a "Cookies" clear
+// takes site storage: RequestSiteDataClear), and "Preferences" (its per-site
+// visit records are cleared live: app/services/sitedata/site_storage.h).
 // Every one is rebuilt empty by Chromium when it starts.
 const std::vector<std::string_view>& ChromiumHostListFiles();
 
@@ -68,10 +69,19 @@ std::string ProfileDirOfDataDir(const std::string& data_dir);
 // True while a clear of the host lists waits for the next start.
 bool HostListsClearPending(const std::string& profile_dir);
 
+// The "Cookies" clear's part for the next start: site storage
+// (sitedata::RemoveSiteData; the live part runs at the clear). Marker
+// <profile>/Veyra/<name>, written like RequestHostListsClear's.
+inline constexpr std::string_view kSiteDataClearMarker = "clear-site-data.pending";
+bool RequestSiteDataClear(const std::string& profile_dir, int64_t now_ms);
+bool SiteDataClearPending(const std::string& profile_dir);
+
 // What CleanChromiumProfileFiles did.
 struct ProfileCleanResult {
-  int removed = 0;            // files or folders removed (both lists)
+  int removed = 0;            // files or folders removed (all lists)
   bool host_lists_cleared = false;  // a pending marker was carried out
+  bool site_data_cleared = false;   // the site data marker was carried out
+  std::vector<std::string> site_data_kept;  // shared stores kept whole
 };
 
 // Removes every entry of ChromiumProfileFilesToRemove() (with SQLite's
@@ -79,8 +89,9 @@ struct ProfileCleanResult {
 // pending marker and |host_lists_allowed| (Chromium does not have the profile
 // open: before the context is created for the first time in this run), also
 // every entry of ChromiumHostListFiles(); the marker goes once none of them
-// is left (a file still in use keeps it for the next start). Never follows a
-// name outside the folder.
+// is left (a file still in use keeps it for the next start). The same for
+// the site data marker and sitedata::RemoveSiteData. Never follows a name
+// outside the folder.
 ProfileCleanResult CleanChromiumProfile(const std::string& profile_dir, bool host_lists_allowed);
 
 // CleanChromiumProfile(profile_dir, true).removed.

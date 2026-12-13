@@ -17,12 +17,17 @@
 //   settings.getTheme {theme, finish, params, groupTitleSize,
 //                      groupTitleWeight, stickyNewTab}  sidebar, every
 //                      internal page
+//   settings.clearBrowsingData {cookies, cache}  veyra://settings (HIS-003;
+//                      "Cookies" also clears site storage, PRIV-022)
 //   event settings.changed {key, value}  after every change of any pref
 //
 // Validation and the engine list live in core/settings_schema.h (CEF-free).
 
 #pragma once
 
+#include <functional>
+#include <memory>
+#include <string>
 #include <string_view>
 
 #include "app/features/feature.h"
@@ -50,6 +55,13 @@ class SettingsFeature : public Feature {
   void Set(const BridgeRequest& request, BridgeCallback callback);
   void Reset(const BridgeRequest& request, BridgeCallback callback);
   void ClearBrowsingData(const BridgeRequest& request, BridgeCallback callback);
+  // The live part of a "Cookies" clear for site storage (settings_feature.cc).
+  struct SiteDataResult {
+    int cleared = 0;        // Sites Chromium cleared now.
+    bool complete = true;   // Every store read and every site cleared.
+  };
+  void ClearSiteDataNow(int tab_id, const std::string& profile_dir, std::shared_ptr<SiteDataResult> result,
+                        std::function<void()> done);
   // Prefs observer: applies the owned settings and broadcasts the change.
   void OnPrefChanged(const std::string& key);
 

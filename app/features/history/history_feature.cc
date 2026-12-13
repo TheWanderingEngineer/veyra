@@ -11,6 +11,7 @@
 #include "app/features/history/core/history_sync_access.h"
 #include "app/features/history/core/history_url.h"
 #include "app/services/db/recovery.h"
+#include "app/services/sitedata/site_storage.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_request_context.h"
@@ -47,7 +48,12 @@ class NoopCompletion : public CefCompletionCallback {
 // sites. The certificate warnings the user clicked through (in memory) go now,
 // as in Chrome; the hidden host lists (app/core/profile_files.h: HTTP/3
 // hints, NEL, HSTS, DIPS, ...) go in full at the next start, whatever the
-// range (the dialogs say so).
+// range (the dialogs say so). Chromium's per-site visit records in the
+// profile Preferences (site and media engagement, ...: sitedata::
+// VisitRecordPrefs) go now, also whole: they are lists of visited sites, so
+// they belong to History (Chromium 158 files engagement under "site data";
+// Veyra keeps them with the history they summarize, and a cookies-only clear
+// keeps the history they mirror).
 void ClearSiteRecords(FeatureHost* host) {
   if (!host) return;
   const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -59,6 +65,13 @@ void ClearSiteRecords(FeatureHost* host) {
   // CEF calls OnComplete without a null check: always pass one.
   if (CefRefPtr<CefRequestContext> context = host->RequestContext()) {
     context->ClearCertificateExceptions(new NoopCompletion());
+    for (std::string_view name : sitedata::VisitRecordPrefs()) {
+      if (!context->HasPreference(std::string(name))) continue;
+      CefString error;
+      if (!context->SetPreference(std::string(name), nullptr, error)) {
+        LOG(WARNING) << "history: cannot clear " << name << ": " << error.ToString();
+      }
+    }
   }
 }
 

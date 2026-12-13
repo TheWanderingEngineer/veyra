@@ -4,7 +4,10 @@
 # network service keeps its files in the profile folder itself (Windows: <profile>/Network).
 # Veyra.app (test build: mac-arm64-dev) on a fresh profile under /tmp with --use-mock-keychain
 # --veyra-test-file-keystore (no Keychain prompt), driven by clear_data_cdp.mjs over its test-only CDP port (no
-# desktop input). Five runs: browse, clear (Settings dialog), verify, browse + history (veyra://history dialog), start.
+# desktop input). Runs: browse, store, clear (Settings dialog), verify, browse + history (veyra://history dialog), start.
+# PRIV-022 follow-up: "Cookies" also clears site storage (localStorage, IndexedDB, Cache Storage, service workers) at
+# once and what is left at the next start (marker Veyra/clear-site-data.pending); Veyra's own page storage, bookmarks,
+# passwords and history stay; a page left open during the clear keeps running (see clear_data_cdp.mjs).
 #   tests/privacy/clear_data_e2e_mac.sh [path/to/Veyra.app] [real sites, comma separated, or -]
 set -u
 command -v node >/dev/null || { [ -x /opt/homebrew/bin/brew ] && eval "$(/opt/homebrew/bin/brew shellenv)"; }
@@ -19,6 +22,10 @@ node_args=(--no-warnings)
 root=$(mktemp -d /tmp/veyra-cleardata.XXXXXX)
 prof="$root/Default"
 marker="$prof/Veyra/clear-host-lists.pending"
+site_marker="$prof/Veyra/clear-site-data.pending"
+extra=()
+# Website IndexedDB folders (http_/https_) left in the profile.
+web_idb() { ls "$prof/IndexedDB" 2>/dev/null | grep -E '^https?_'; }
 fails=0
 check() { if [ "$1" = 0 ]; then echo "PASS  $2"; else echo "FAIL  $2"; fails=$((fails + 1)); fi; }
 free_port() { node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})'; }
@@ -62,7 +69,7 @@ start() {
   port=$(free_port); fixture=$(free_port)
   open -n "$app" --args "--veyra-user-data-dir=$root" --use-mock-keychain --veyra-test-file-keystore \
     "--veyra-test-remote-debugging-port=$port" --disable-backgrounding-occluded-windows --veyra-shields-no-update \
-    --veyra-start-url=about:blank
+    --veyra-start-url=about:blank ${extra[@]+"${extra[@]}"}
   for _ in $(seq 1 60); do pid=$(pgrep -f -- "--veyra-user-data-dir=$root" | head -1); [ -n "$pid" ] && [ -d "$prof" ] && break; sleep 0.5; done
   [ -n "$pid" ] || { echo "FAIL  Veyra did not start"; exit 1; }
   # Up (the start-up clean-up has run) once the CDP port answers.
@@ -73,6 +80,9 @@ phase() { # phase <name>: one run driven by clear_data_cdp.mjs; extra checks whi
   if [ "$1" = verify ]; then
     [ ! -e "$marker" ]; check $? 'the start carried out the marker (gone)'
     l=$(listed); [ -z "$l" ]; check $? "no visited https site in Chromium's lists after the restart ${l//$'\n'/; }"
+    [ ! -e "$site_marker" ]; check $? 'the start carried out the site data marker (gone)'
+    w=$(web_idb); [ -z "$w" ]; check $? "no website IndexedDB folder after the restart $w"
+    echo "INFO  after the restart: $(cd "$prof" && ls -d 'Local Storage' 'Session Storage' IndexedDB 'Service Worker' 'File System' WebStorage 2>/dev/null | tr '\n' ',')"
   fi
   if [ "$1" = start ]; then sleep 4; else
     node "${node_args[@]}" "$here/clear_data_cdp.mjs" "$port" "$fixture" "$1" "$sites" || fails=$((fails + 1))
@@ -86,13 +96,20 @@ if [ ${#needles[@]} -gt 0 ]; then
   echo "${l}" | sed 's/^/INFO  listed: /'
 fi
 [ ! -e "$marker" ]; check $? 'no clear requested yet: no marker'
+phase store
+w=$(web_idb); [ -n "$w" ]; check $? 'control: website IndexedDB folders exist before the clear'
+[ ! -e "$site_marker" ]; check $? 'no site data clear requested yet'
+extra=(--veyra-start-urls=about:blank#keep)
 phase clear
+extra=()
 [ -e "$marker" ]; check $? 'the clear left the marker for the next start'
+[ -e "$site_marker" ]; check $? 'the cookies clear left the site data marker for the next start'
 phase verify
 l=$(listed); [ -z "$l" ]; check $? "still none after a session with loopback pages only ${l//$'\n'/; }"
 [ ${#needles[@]} -gt 0 ] && phase browse
 phase history
 [ -e "$marker" ]; check $? 'the history time-range delete left the marker'
+[ ! -e "$site_marker" ]; check $? 'a history delete does not ask for a site data clear'
 phase start
 [ ! -e "$marker" ]; check $? 'the next start carried it out'
 l=$(listed); [ -z "$l" ]; check $? "no visited https site in the lists after the history delete and a restart ${l//$'\n'/; }"
