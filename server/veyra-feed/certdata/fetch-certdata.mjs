@@ -1,6 +1,6 @@
 // Refreshes the certificate safety data in Veyra's update feed (PRIV-004, security audit S8;
 // docs/adr/0017-certificate-data-via-own-feed.md in the Veyra repo). Runs on the mini PC as a one-shot container
-// (veyra-certdata.service / .timer in this folder), never in the browser.
+// (the certdata service of the veyra-feed docker-compose.yml, every 6 h), never in the browser.
 //
 //   node fetch-certdata.mjs --out <feed>/certdata [--prodversion 158.0.8127.18] [--upstream <url template>]
 //

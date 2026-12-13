@@ -39,29 +39,22 @@ enforcing Certificate Transparency about 10 weeks after its build date and knows
   A failed download or check keeps the previous files. Browsers fetch `http://100.74.232.97:8787/certdata/index.json`
   and the files it names; they check Google's signature themselves, so this box cannot forge or alter the data
   (it could only withhold updates).
-- It runs as a one-shot `node:22-alpine` container (read-only, no capabilities, user 65532) from
-  `veyra-certdata.service`, every 6 hours via `veyra-certdata.timer`. Google sees the mini PC's address and the
+- It runs in the feed stack as the `certdata` service (`veyra-certdata` container, `node:22-alpine`, read-only, no
+  capabilities, user 65532): once at start, then every 6 hours. No host systemd units (the mini PC rules: only the
+  veyra stacks and their folders). Google sees the mini PC's address and the
   Chromium version (`--prodversion`, default `158.0.8127.18`: update it with the CEF version), not the browsers'.
 - Tests (offline, Google's genuine files from `tests/fixtures/certdata`): `node --test server/veyra-feed/certdata/`.
 
-Install (once, as root on the mini PC; the lead does this after review):
+Install (once, as root on the mini PC):
 
 ```sh
-# 1. The job file next to the feed stack (this repo's server/veyra-feed/certdata/).
-mkdir -p /opt/veyra/feed/certdata
-cp fetch-certdata.mjs veyra-certdata.service veyra-certdata.timer /opt/veyra/feed/certdata/
-# 2. The output folder: owned by the container user, readable by nginx.
+mkdir -p /opt/veyra/feed/certdata && cp fetch-certdata.mjs /opt/veyra/feed/certdata/   # and the new docker-compose.yml
 install -d -o 65532 -g 65532 -m 755 /mnt/data/veyra/feed/certdata
-# 3. A first run by hand, then the timer.
-docker pull node:22-alpine
-cp /opt/veyra/feed/certdata/veyra-certdata.{service,timer} /etc/systemd/system/
-systemctl daemon-reload
-systemctl start veyra-certdata.service; journalctl -u veyra-certdata.service -n 20 --no-pager
+cd /opt/veyra/feed && docker compose up -d certdata && docker logs --tail 20 veyra-certdata
 curl -s http://100.74.232.97:8787/certdata/index.json
-systemctl enable --now veyra-certdata.timer
 ```
 
-Check later: `systemctl list-timers veyra-certdata.timer`, `journalctl -u veyra-certdata.service -n 20`.
-Undo: `systemctl disable --now veyra-certdata.timer`, remove the two units and `/mnt/data/veyra/feed/certdata`
+Check later: `docker logs --tail 20 veyra-certdata`.
+Undo: `docker compose stop certdata && docker compose rm -f certdata`, remove `/mnt/data/veyra/feed/certdata`
 (browsers then keep the data they have and check again every 6 hours). `publish.ps1` copies only the platform
 folders, so releases leave `certdata/` alone. nginx needs no change (`*.json` is served with `no-cache`).

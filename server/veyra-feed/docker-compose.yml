@@ -20,3 +20,27 @@ services:
       com.veyra.description: "Veyra update feed (signed manifests + packages, static nginx)"
       com.veyra.docs: /opt/veyra/README.md
       com.veyra.data: /mnt/data/veyra/feed
+  # PRIV-004 (ADR-0017): refreshes the CRLSet and PKI Metadata (CT log list) in the feed every 6 hours.
+  # Read-only, no capabilities, an unprivileged user that owns only /mnt/data/veyra/feed/certdata.
+  certdata:
+    image: node:22-alpine
+    container_name: veyra-certdata
+    restart: unless-stopped
+    init: true
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 64
+    tmpfs: [/tmp]
+    volumes:
+      - ./certdata/fetch-certdata.mjs:/job/fetch-certdata.mjs:ro
+      - /mnt/data/veyra/feed/certdata:/out
+    command: ["sh", "-c", "while true; do node /job/fetch-certdata.mjs --out /out; sleep 21600; done"]
+    labels:
+      com.veyra.project: veyra
+      com.veyra.service: certdata
+      com.veyra.description: "Veyra feed: CRLSet + PKI Metadata refresh every 6 h (Google's signed files, unmodified)"
+      com.veyra.docs: /opt/veyra/README.md
+      com.veyra.data: /mnt/data/veyra/feed/certdata
