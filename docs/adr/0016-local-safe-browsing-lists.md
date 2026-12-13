@@ -66,10 +66,10 @@ are never listed as whole hosts, only by exact address.
 
 | # | Check | Method | Target | Result | Date / platform |
 |---|---|---|---|---|---|
-| 1 | Check time | `SafeBrowsingLists.LargeListPerformance` (synthetic 230 000 entries) and `RealListsIfAvailable` (both real lists of 2026-12-13) | < 50 µs | 0.54 µs per check (real lists), 0.55 µs (synthetic); parse of both real lists (22.5 MB of text) 191-198 ms on a file thread | 2026-12-13, Mac mini M-series, dev build; Windows: WINDOWS_RESULT |
+| 1 | Check time | `SafeBrowsingLists.LargeListPerformance` (synthetic 230 000 entries) and `RealListsIfAvailable` (both real lists of 2026-12-13) | < 50 µs | 0.54 µs per check (real lists), 0.55 µs (synthetic); parse of both real lists (22.5 MB of text) 191-198 ms on a file thread | 2026-12-13, Mac mini M-series, dev build; Windows 11 (Release with test hooks, PC busy with other builds): 1.40 µs per check, parse 668 ms, 1.89 MB |
 | 2 | Memory of the loaded lists | same | < 4 MB | 1.89 MB for both real lists (8 bytes per entry, sorted hashes) | same |
 | 3 | What the real lists hold, and big shared sites never flagged | `RealListsIfAvailable` (google.com, docs/drive.google.com, github.com, raw.githubusercontent.com, youtube.com, microsoft.com, outlook.live.com, web.app, pages.dev, wikipedia.org, amazon.com, paypal.com, dropbox.com) | none flagged | none flagged. phishing: 16 110 sites + 23 780 addresses kept, 7 host entries dropped as shared, 32 lines skipped (IPv6, malformed); malware: 2 198 sites + 205 538 addresses, 2 dropped | same |
-| 4 | End to end | `tests/safebrowsing/safebrowsing_e2e.ps1` / `_mac.sh` (lists and sites from a loopback server) | all pass | Mac: all pass; Windows: WINDOWS_E2E | 2026-12-13 |
+| 4 | End to end | `tests/safebrowsing/safebrowsing_e2e.ps1` / `_mac.sh` (lists and sites from a loopback server) | all pass | 55 of 55 pass on Mac and Windows (also with HTTPS-only on: the listed http:// site gets this warning) | 2026-12-13 |
 
 ## Consequences
 
