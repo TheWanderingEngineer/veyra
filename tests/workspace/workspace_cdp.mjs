@@ -9,6 +9,10 @@
 //  - documents: workspace.list / get / save (rev, 409 conflict), delete and restore, duplicate, workspace.changed;
 //  - WRK-007 the menu's Recent and Recently deleted: closing a document's tab keeps the document; Recent reopens it
 //    (a new tab, then its open tab rather than a second one); Recently deleted restores one and opens it;
+//  - UI-052 both are submenus: resting the pointer on one opens its flyout without a click (not at once: after the
+//    open delay), next to or (a narrow sidebar) under its item, inside the sidebar; another item closes it; Right
+//    opens it with the focus inside, Left closes it back to its item; a click still opens it; "Customize menu" has the
+//    normal item color;
 //  - the tabs behave like tabs: rename, pin, history entry with the page's title, sleep and wake (and no sleep
 //    while the page is busy or has an alarm), move to a new window (the page keeps running), close + reopen closed;
 //  - across a restart (phase "restart"): the session brings the documents' tabs back (pinned, names) and their
@@ -17,7 +21,12 @@
 //    ("mm:ss · Focus"), the browser alarm keeps the tab awake, a session that ends rings on time (data-rang), the
 //    timeline records it, settings persist, the state resumes after a reload.
 // Prints "PASS|FAIL <what>" and "INFO <what>" lines; exits 1 on any failure.
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 const [port, platform, phase = 'main'] = process.argv.slice(2);
+// Pictures of the sidebar (the submenu flyouts) go here when set (workspace_e2e.ps1 -ShotsDir).
+const shotsDir = process.env.VEYRA_SHOTS_DIR || '';
 const mac = platform === 'mac';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failed = 0;
@@ -139,6 +148,26 @@ async function openMenuOnEmpty() {
   await clickAt(box.x, box.y, 'right');
   return until(menuOpen, 4000);
 }
+/** A picture of the sidebar (DevTools capture of its own page: no screen capture). */
+async function shot(name) {
+  try {
+    mkdirSync(shotsDir, { recursive: true });
+    const r = await send('Page.captureScreenshot', { format: 'png' });
+    writeFileSync(join(shotsDir, `${name}-${platform}.png`), Buffer.from(r.data, 'base64'));
+    info(`screenshot ${name}-${platform}.png`);
+  } catch (e) {
+    info(`screenshot ${name} failed: ${String(e).slice(0, 120)}`);
+  }
+}
+/** Moves the pointer onto a menu row (two moves, as a real pointer arrives) without pressing. */
+async function hoverMenu(run) {
+  const r = await rect(`.ws-menu [data-run="${run}"]`);
+  if (!r) return null;
+  await mouse('mouseMoved', r.x - 24, r.y - 3);
+  await mouse('mouseMoved', r.x, r.y);
+  return r;
+}
+const flyoutOpen = (sub) => js(`!!document.querySelector('.ws-flyout .sub-list[data-sub="${sub}"]') && document.querySelector('.ws-menu [data-run="${sub}"]')?.getAttribute('aria-expanded') === 'true'`);
 async function chooseMenu(run) {
   const r = await rect(`.ws-menu [data-run="${run}"]`);
   if (!r) return false;
@@ -159,6 +188,9 @@ if (phase === 'main') {
   check(want.every((w, i) => labels[i]?.startsWith(w)), 'the menu: New browser tab, Workspace (5 kinds), Utilities (Vault, Stash), Recent, Recently deleted, Customize menu', labels.join(' | '));
   check(await js(`document.querySelector('.ws-menu kbd')?.textContent === ${JSON.stringify(mac ? '⌘T' : 'Ctrl+T')}`), `"New browser tab" shows ${mac ? '⌘T' : 'Ctrl+T'}`);
   check(await js(`document.activeElement?.dataset.run === 'tab'`), 'the first item has the focus');
+  // The owner's report: "Customize menu" looked dimmed like a disabled item. It has the items' own color now.
+  const colors = await js(`(() => { const c = (r) => getComputedStyle(document.querySelector('.ws-menu [data-run="' + r + '"]')).color; return [c('customize'), c('kanban'), c('recent')]; })()`);
+  check(colors[0] === colors[1] && colors[1] === colors[2], '"Customize menu" has the same text color as the other items', colors.join(' / '));
   await key('ArrowDown', 'ArrowDown', 40);
   check(await js(`document.activeElement?.dataset.run === 'kanban'`), 'ArrowDown moves to Kanban Board');
   await key('End', 'End', 35);
@@ -318,17 +350,39 @@ if (phase === 'main') {
     await sleep(300);
     check((await call('workspace.list', {}))?.docs?.some((d) => d.id === kid) && (await call('workspace.get', { id: kid }))?.title === 'Recent board',
       'closing a document\'s tab keeps the document');
-    // Recent: the board is listed first (last changed) and opens in a new tab.
+    // Recent (UI-052): the pointer resting on it opens its list as a flyout, no click; the board is listed first (last
+    // changed) and opens in a new tab.
     await openMenuOnEmpty();
-    await chooseMenu('recent');
-    check(await until(() => js(`document.querySelector('.ws-menu')?.dataset.view === 'recent' && !!document.querySelector('.ws-menu [data-doc]')`), 4000), 'Recent lists the documents');
-    const firstDoc = await js(`document.querySelector('.ws-menu [data-doc]')?.dataset.doc`);
+    await hoverMenu('recent');
+    await sleep(60);
+    check(!(await flyoutOpen('recent')), 'hover: the flyout waits for the open delay (not at once)');
+    check(await until(() => flyoutOpen('recent'), 1500), 'hover: resting the pointer on "Recent" opens its flyout without a click');
+    check(await until(() => js(`!!document.querySelector('.ws-flyout [data-doc]')`), 4000), 'Recent lists the documents');
+    const fly = await js(`(() => { const f = document.querySelector('.ws-flyout').getBoundingClientRect(), m = document.querySelector('.ws-menu').getBoundingClientRect(),
+      i = document.querySelector('.ws-menu [data-run="recent"]').getBoundingClientRect();
+      return { side: document.querySelector('.ws-flyout').dataset.side, f: [f.left, f.top, f.right, f.bottom], m: [m.left, m.right], i: [i.top, i.bottom], w: innerWidth, h: innerHeight,
+        menu: document.querySelector('.ws-menu').dataset.view, role: document.querySelector('.ws-flyout').getAttribute('role') }; })()`);
+    const inside = fly.f[0] >= 0 && fly.f[2] <= fly.w + 0.5 && fly.f[1] >= 0 && fly.f[3] <= fly.h + 0.5;
+    const placed = fly.side === 'over' ? fly.f[1] >= fly.i[1] - 4 && fly.f[0] > fly.m[0] + 40 : fly.side === 'right' ? fly.f[0] >= fly.m[1] - 6 : fly.f[2] <= fly.m[0] + 6;
+    check(inside && placed && fly.menu === 'menu' && fly.role === 'menu', `the flyout is a menu beside its menu (${fly.side === 'over' ? 'narrow sidebar: under its item, the rows\' start in sight' : fly.side}), inside the sidebar; the menu stays`, JSON.stringify(fly));
+    const firstDoc = await js(`document.querySelector('.ws-flyout [data-doc]')?.dataset.doc`);
     check(firstDoc === kid, 'the last changed document is first', firstDoc);
-    const recentText = await js(`document.querySelector('.ws-menu [data-doc]')?.textContent.replace(/\\s+/g, ' ').trim()`);
+    const recentText = await js(`document.querySelector('.ws-flyout [data-doc]')?.textContent.replace(/\\s+/g, ' ').trim()`);
     check(/^Recent board Kanban Board · (Just now|\d+ min ago)$/.test(recentText), 'a row: title, kind and when', recentText);
-    check(await js(`document.activeElement?.closest('.ws-menu') !== null`), 'the list has the keyboard focus');
+    // Another item closes it (resting on Kanban Board).
+    await hoverMenu('kanban');
+    check(await until(async () => !(await js(`!!document.querySelector('.ws-flyout')`)), 1500), 'hovering another item closes the flyout');
+    // Keys: Right opens it with the focus inside, Left closes it back to its item.
+    await js(`document.querySelector('.ws-menu [data-run="recent"]').focus(); 1`);
+    await key('ArrowRight', 'ArrowRight', 39);
+    check(await until(() => js(`!!document.activeElement?.closest('.ws-flyout') && document.activeElement?.dataset.doc === ${JSON.stringify(kid)}`), 3000), 'Right opens it with the focus on its first document');
+    await key('ArrowLeft', 'ArrowLeft', 37);
+    check(await until(() => js(`!document.querySelector('.ws-flyout') && document.activeElement?.dataset.run === 'recent' && !!document.querySelector('.ws-menu')`), 2000), 'Left closes it, the focus back on "Recent", the menu open');
+    await chooseMenu('recent');
+    check(await until(() => js(`!!document.querySelector('.ws-flyout [data-doc="${kid}"]')`), 4000), 'a click still opens it');
+    if (shotsDir) await shot('submenu-new-recent');
     const count = (await tabsNow()).length;
-    let box = await rect(`.ws-menu [data-doc="${kid}"]`);
+    let box = await rect(`.ws-flyout [data-doc="${kid}"]`);
     await clickAt(box.x, box.y);
     check(await until(async () => (await activeNow())?.url === kurl, 6000), 'choosing it opens it in a tab, in front');
     check((await tabsNow()).length === count + 1, 'one new tab');
@@ -338,8 +392,8 @@ if (phase === 'main') {
     await sleep(300);
     await openMenuOnEmpty();
     await chooseMenu('recent');
-    await until(() => js(`!!document.querySelector('.ws-menu [data-doc="${kid}"]')`), 4000);
-    box = await rect(`.ws-menu [data-doc="${kid}"]`);
+    await until(() => js(`!!document.querySelector('.ws-flyout [data-doc="${kid}"]')`), 4000);
+    box = await rect(`.ws-flyout [data-doc="${kid}"]`);
     await clickAt(box.x, box.y);
     check(await until(async () => (await activeNow())?.url === kurl, 6000) && (await tabsNow()).filter((t) => t.url === kurl).length === 1,
       'chosen again: its open tab comes to the front (no second tab)');
@@ -349,10 +403,10 @@ if (phase === 'main') {
     check(gone?.docs?.[0]?.id === dup.id && gone.docs[0].deletedMs > 0, 'workspace.list {deleted: true}: newest deleted first, with deletedMs', JSON.stringify(gone).slice(0, 160));
     check(String(await kb.page.call('workspace.openDoc', { id: kid })).startsWith('403'), 'a page may not use workspace.openDoc (403)');
     await openMenuOnEmpty();
-    await chooseMenu('deleted');
-    check(await until(() => js(`document.querySelector('.ws-menu')?.dataset.view === 'deleted' && !!document.querySelector('.ws-menu [data-doc="${dup.id}"] .restore')`), 4000), 'Recently deleted lists it with Restore');
-    check(await js(`/30 days/.test(document.querySelector('.ws-menu .note')?.textContent ?? '')`), 'it says how long deleted documents are kept');
-    box = await rect(`.ws-menu [data-doc="${dup.id}"]`);
+    await hoverMenu('deleted');
+    check(await until(() => js(`!!document.querySelector('.ws-flyout [data-doc="${dup.id}"] .restore')`), 4000), 'Recently deleted (hovered) lists it with Restore');
+    check(await js(`/30 days/.test(document.querySelector('.ws-flyout .note')?.textContent ?? '')`), 'it says how long deleted documents are kept');
+    box = await rect(`.ws-flyout [data-doc="${dup.id}"]`);
     await clickAt(box.x, box.y);
     const durl = `veyra://kanban/?id=${dup.id}`;
     check(await until(async () => (await activeNow())?.url === durl, 6000), 'choosing it restores it and opens it in front');

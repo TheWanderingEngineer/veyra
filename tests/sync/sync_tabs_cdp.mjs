@@ -256,10 +256,12 @@ const sendItem = await B.side.until(async () => B.side.js(`[...document.querySel
 check(sendItem, 'B: the tab menu offers "Send to device…"');
 if (sendItem) {
   await B.side.js(`[...document.querySelectorAll('[role=menuitem]')].find((b) => b.textContent.trim() === 'Send to device…').click()`);
-  const listed = await B.side.until(async () => B.side.js(`[...document.querySelectorAll('[role=menuitem]')].some((b) => b.textContent.trim() === 'Back')`), 5000);
-  check(listed, 'B: "Send to device…" lists the devices');
+  // A submenu (UI-052): the devices in a flyout next to (or, in a narrow sidebar, under) the item.
+  const listed = await B.side.until(async () => B.side.js(`document.querySelectorAll('.tab-flyout [role=menuitem]').length > 0`), 5000);
+  check(listed, 'B: "Send to device…" lists the devices (its flyout)');
   await B.side.shot('synctabs-send-menu-light.png');
-  await B.side.js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await B.side.js(`document.querySelector('.tab-flyout')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await B.side.js(`document.querySelector('[role=menu]')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
   await B.side.js(`document.querySelector('[role=menu]')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
 }
 
