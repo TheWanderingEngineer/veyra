@@ -762,7 +762,7 @@ A built-in, calm background player for focus: nature/ambient sounds or your own 
 
 | ID | Pri | Requirement |
 |---|---|---|
-| **SEC-020** | P0 | **HTTPS-First** by default: try HTTPS upgrade for typed/navigated HTTP URLs, fall back with a warning page. Optional **HTTPS-Only** mode (strict). Exceptions for `localhost` and private network addresses. |
+| **SEC-020** | P0 | **HTTPS-First** by default: try HTTPS upgrade for typed/navigated HTTP URLs, fall back with a warning page. Optional **HTTPS-Only** mode (strict). Exceptions for `localhost` and private network addresses. Built (0.3.7): typed public hosts default to https:// (url_input); Chromium's HTTPS-Upgrades try https and fall back silently; the opt-in setting **"Always use secure connections"** (`security.httpsOnly`, default off; `app/features/httpsonly`, `docs/design/https-only.md`) holds every plain http:// main-frame navigation to a public host, tries its https:// address and otherwise shows the warning page `veyra://insecure-site/` ("Continue to site", remembered per host for the session, at most 24 h; "Go back"). Exempt: localhost/loopback, private and link-local addresses, 100.64.0.0/10 and `*.ts.net` (Tailscale), `.local`/`.internal`/`.test`/`.lan`/`.home.arpa` and single-label names. |
 | **SEC-021** | P0 | Mixed content: block active mixed content, auto-upgrade passive mixed content (Chromium defaults). |
 | **SEC-022** | P0 | **Secure DNS (DNS-over-HTTPS)** configurable: off / automatic (use provider of the OS resolver if supported) / custom provider (Cloudflare, Quad9, NextDNS, custom URL). |
 | **SEC-023** | P0 | Pop-up blocking (Chromium default) with an omnibox indicator and per-site exceptions. |
