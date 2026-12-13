@@ -1,0 +1,21 @@
+Changes
+- Fingerprint protection, on by default (Settings → Shields → Protections; a switch per site in the Shields panel):
+  sites get slightly changed canvas, WebGL and audio readings, a general graphics card name and a lower CPU and
+  memory count. The values differ per site and change every time Veyra starts, so they can't be used to follow you;
+  pages look and sound the same.
+- Clear browsing data goes deeper: clearing cookies, cache or history now also removes Chromium's hidden lists of
+  sites you visited (connection hints, error-report lists, HSTS, bounce-tracking data and more). They are in use
+  while Veyra runs, so they go the next time Veyra starts; the dialog says so. Clearing cookies also signs out of
+  sites that used a browser login box.
+- Claude and your Vault: new setting in Settings → Claude & agents, "Reading Vault and Stash content" (Ask me by
+  default). Claude still sees names and folders; reading a note's or Stash item's text asks you first.
+- Risky downloads: Veyra now stops only files that are really suspicious and asks Keep or Discard: files that leak
+  your Windows login just by sitting in a folder, programs a site started downloading without your click, programs
+  over plain http, fake names like "invoice.pdf.exe", and a site starting many downloads in a row. Installers you
+  click, zips, PDFs and documents download as before. Downloads your antivirus removes now say so. Switch:
+  Settings → Downloads → "Warn about risky downloads".
+
+Known gaps
+- Fingerprint protection doesn't cover installed fonts or background workers yet.
+- "Clear cookies" still doesn't clear sites' local storage.
+- Not yet tried by hand: fingerprint protection on real sign-in and captcha pages, the download notice bar.
