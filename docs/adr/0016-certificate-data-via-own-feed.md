@@ -107,6 +107,18 @@ browser making **no request to Google or anyone else** but the owner's own feed 
 - The release flow needs no change. When CEF is updated, update `--prodversion` of the job (README) and re-check the
   two installer policies (key hashes, folder names, required files) in the new Chromium.
 
-## Evidence (2026-12-13)
+## Evidence (2026-12-13, CEF 158.0.3 / Chromium 158.0.8127.18; dev builds with test hooks)
 
-Filled in with the test runs of the implementation (see the bottom of this file).
+| Check | Windows 11 (custom CEF build) | macOS arm64 (stock CEF) |
+|---|---|---|
+| Unit tests `CertData.*` (CRX3 with Google's genuine files, RSA by the OS, index, versions, install, unpack safety) | 18/18; all 1416 pass | 18/18; all 1412 pass (1 skipped as before: Keychain) |
+| `tests/update/certdata_e2e.ps1` / `_mac.sh`: off, unreachable, install (+75 s hold), current (restart), tampered | PASS (73 checks) | PASS (70 checks) |
+| Chromium loaded the feed's versions at the next start (`CefComponentUpdater`, as `chrome://components`) | CRLSet 10990, PKI Metadata 1863 | same |
+| Altered CRLSet byte / another component's file under the PKI ID | refused: "bad signature" / "signed for another component"; nothing on disk | same |
+| NetLog of every run: hosts other than loopback | none (only the IPv6 reachability probe, a UDP connect without data, and Windows' `wpad` proxy auto-detection lookup) | none (only the IPv6 probe) |
+| Chromium component-updater requests per run | 1-2, all `http://127.0.0.1:9/?cup2key=…`, all `ERR_UNSAFE_PORT` | same |
+| Feed job `node --test server/veyra-feed/certdata/` (offline) | 7/7 | — |
+| Feed job live against Google (PC, into a temp folder) | CRLSet 10990 + PKI Metadata 1863 downloaded, verified, index written | — |
+
+Not tested: the job on the mini PC (not deployed), a real feed over Tailscale, a full 6 h cycle, a CRLSet that actually
+revokes a certificate a page uses, release (test-hooks-off) builds.
