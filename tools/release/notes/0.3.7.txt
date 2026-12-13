@@ -1,0 +1,30 @@
+Changes
+- Secure DNS is on by default, with Quad9: the sites you look up go to Quad9 over an encrypted connection instead
+  of your internet provider, and known malware domains don't resolve. If you chose a DNS setting before, it is
+  kept. Settings → Privacy and security → Secure DNS. If a DNS server stops answering, the error page says so.
+- Dangerous-site warnings: Veyra downloads public lists of phishing and malware sites and checks every page on your
+  computer (nothing is sent anywhere). A listed site shows a red warning page instead; you can go back or continue
+  once. Settings → Privacy and security → Dangerous sites (on by default).
+- HTTPS-Only setting (off by default; Settings → Privacy and security): http:// pages are switched to https://, and
+  a site without https shows a warning first. Home network addresses and Tailscale names are left alone.
+- "Clear cookies" now also clears what sites saved on your computer (local storage, databases, offline caches).
+- Certificate safety data (the list of revoked certificates and the Certificate Transparency log list) now stays
+  fresh: it comes from Veyra's own update server, signed by Google and checked by Veyra, so Veyra still never talks
+  to Google for it.
+- New tab: six more layouts (Focus with a Pomodoro timer, Dashboard, Zen, Split, Agenda, Cinema) and eleven clock
+  styles (digital: Classic, Stacked, Bold, Flip, Terminal, Soft; analog: Minimal, Numerals, Railway, Neon ring,
+  Glass). Customize → Layout / Clock.
+- Live backgrounds: a heart marks a favorite, and the library has a Favorites section that keeps them even after you
+  delete the download, so you can get them back with one click. Favorites sync between your devices.
+- Quick Wheel: a glowing beam now joins the centre and the item you point at.
+- Menus: items with › (Recent, Recently deleted, Send to device…) open their list when you hover, and long lists
+  scroll. "Customize menu" no longer looks greyed out.
+- Browser sounds are now off by default (turn them on in Settings → Sound effects).
+- Fixed: a Mac crash when Claude read page details.
+- Fixed: Site settings → Pop-ups → Allow now really lets that site open pop-ups.
+
+Known gaps
+- YouTube live streams still don't play on the Mac (the Mac engine has no H.264 yet).
+- Submenus at the normal sidebar width open under their item, not beside the menu.
+- Not yet tried by hand: favorites syncing between two devices, the dangerous-site page on a real phishing site,
+  HTTPS-Only on everyday sites.
