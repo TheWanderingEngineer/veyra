@@ -431,6 +431,54 @@ let kanbanId = '';
   check(quit.isError, 'run_palette_command refuses app.quit', quit.text);
 }
 
+// ---------------------------------------------------------------- Vault and Stash content (security audit S6)
+// Works signed out too: the card comes before the tool runs (allowed, the tool then fails on its own).
+{
+  const quick = (p, ms = 10000) => Promise.race([p, sleep(ms).then(() => null)]);
+  const noCards = async () => !((await ui.call('agent.get')).approvals ?? []).length;
+  const st = await ui.call('agent.get');
+  check(st.policy?.vaultContent === 'ask', 'Vault and Stash content reads ask by default (agent.get)', JSON.stringify(st.policy));
+  const as = await tool('get_agent_settings');
+  check(as.json?.policy?.vault_content === 'ask', 'get_agent_settings tells Claude: vault_content ask', as.text.slice(0, 300));
+  check(/approv/i.test(byName.get_vault_item?.description ?? '') && /approv|ask/i.test(byName.list_stash?.description ?? '') &&
+        /ask/i.test(byName.search_vault?.description ?? ''), 'the tool descriptions say that reading content may need approval');
+  const fakeId = 'AAAAAAAAAAAAAAAAAAAAAA';
+  const denied = await approved('get_vault_item', { item_id: fakeId }, 'deny', ['Vault']);
+  check(denied.isError && /denied/i.test(denied.text), 'get_vault_item asks first; Deny -> a tool error', denied.text);
+  const once = await approved('get_vault_item', { item_id: fakeId }, 'once', ['Vault']);
+  check(once.isError && !/denied|answered/i.test(once.text), 'get_vault_item: Allow once -> it runs (then fails on its own: signed out / no such item)', once.text);
+  const stashText = await approved('list_stash', { include_text: true }, 'deny', ['Stash']);
+  check(stashText.isError && /denied/i.test(stashText.text), 'list_stash include_text asks first; Deny -> a tool error', stashText.text);
+  const noteSearch = await approved('search_vault', { query: 'pin code', search_note_text: true }, 'deny', ['pin code']);
+  check(noteSearch.isError && /denied/i.test(noteSearch.text), 'search_vault search_note_text asks first (the card names the query)', noteSearch.text);
+  // Names and details only: plain reads, no card.
+  for (const [name, args] of [['list_vault', {}], ['list_stash', {}], ['search_vault', { query: 'pin' }], ['list_vault_folders', {}]]) {
+    const r = await quick(tool(name, args));
+    check(r && !/denied|answered/i.test(r.text) && (await noCards()), `${name} (names and details) needs no card`, r?.text?.slice(0, 200));
+  }
+  // Claude cannot change the setting itself.
+  const self = await tool('set_setting', { key: 'agent.policy.vaultContent', value: 'allow' });
+  check(self.isError && (await noCards()), 'set_setting cannot change agent.policy.vaultContent', self.text);
+  const selfGet = await tool('get_settings', { keys: ['agent.policy.vaultContent'] });
+  check(selfGet.json?.unknown_keys?.[0] === 'agent.policy.vaultContent', 'get_settings does not offer it either', selfGet.text.slice(0, 200));
+  check((await ui.call('agent.get')).policy?.vaultContent === 'ask', 'the setting is unchanged');
+  const bad = await ui.call('agent.set', { policy: { vaultContent: 'maybe' } });
+  check(!!bad?.error, 'agent.set refuses a bad vaultContent value', JSON.stringify(bad).slice(0, 200));
+  // "Allow": no card.
+  const allow = await ui.call('agent.set', { policy: { vaultContent: 'allow' } });
+  check(allow.policy?.vaultContent === 'allow' && (await tool('get_agent_settings')).json?.policy?.vault_content === 'allow',
+        'Settings can set it to Allow', JSON.stringify(allow.policy));
+  const free = await quick(tool('get_vault_item', { item_id: fakeId }));
+  check(free && !/denied|answered/i.test(free.text) && (await noCards()), 'with Allow, get_vault_item runs without a card', free?.text);
+  const freeStash = await quick(tool('list_stash', { include_text: true }));
+  check(freeStash && (await noCards()), 'with Allow, list_stash include_text runs without a card', freeStash?.text);
+  // "Sensitive actions: Allow" does not open Vault content (the stricter setting wins).
+  await ui.call('agent.set', { policy: { vaultContent: 'ask', sensitive: 'allow' } });
+  const strict = await approved('get_vault_item', { item_id: fakeId }, 'deny', ['Vault']);
+  check(strict.isError && /denied/i.test(strict.text), 'sensitive Allow + Vault content Ask: still asks', strict.text);
+  await ui.call('agent.set', { policy: { sensitive: 'ask' } });
+}
+
 // ---------------------------------------------------------------- sync, Vault, Stash
 const sel = async () =>
   page.js(`(() => { const r = document.createRange(); r.selectNodeContents(document.getElementById('sel'));
@@ -497,13 +545,18 @@ if (!server || !settingsPage) {
   await sel();
   const selNote = await tool('save_to_vault', { kind: 'note', selection: true, tab_id: pageTab, folder_id: fid });
   check(!selNote.isError && selNote.text.includes('untrusted_page_content'), 'save_to_vault selection: saved, marked untrusted', selNote.text.slice(0, 300));
-  const selItem = await tool('get_vault_item', { item_id: selNote.json?.id });
+  const selItem = await approved('get_vault_item', { item_id: selNote.json?.id }, 'once', ['From Agenttools Page']);
   check(selItem.json?.note_text?.includes('Selected agent text about lighthouses') && selItem.json?.note_text?.includes(pageUrl),
         'the selection note holds the selected text and the page address', selItem.text.slice(0, 300));
   const list = await tool('list_vault', { folder_id: fid });
   check(list.json?.items?.length === 2, 'list_vault shows the folder\'s two items', list.text.slice(0, 300));
-  const found = await tool('search_vault', { query: 'lighthouses' });
-  check(found.json?.items?.some((i) => i.id === selNote.json?.id), 'search_vault finds the note text', found.text.slice(0, 200));
+  check(!list.json?.items?.some((i) => 'note_preview' in i) && !list.text.includes('lighthouses'), 'list_vault: no note previews while content reads ask', list.text.slice(0, 300));
+  const byTitle = await tool('search_vault', { query: 'from agenttools' });
+  check(byTitle.json?.items?.some((i) => i.id === selNote.json?.id) && byTitle.json?.note_text_searched === false, 'search_vault finds a note by its name (no card)', byTitle.text.slice(0, 300));
+  const notText = await tool('search_vault', { query: 'lighthouses' });
+  check(!notText.json?.items?.some((i) => i.id === selNote.json?.id) && notText.json?.total === notText.json?.items?.length, 'search_vault does not match note text while content reads ask', notText.text.slice(0, 300));
+  const found = await approved('search_vault', { query: 'lighthouses', search_note_text: true }, 'once', ['lighthouses']);
+  check(found.json?.items?.some((i) => i.id === selNote.json?.id) && found.json?.note_text_searched === true, 'search_vault search_note_text (approved) finds the note text', found.text.slice(0, 200));
   const folders = await tool('list_vault_folders');
   check(folders.json?.folders?.some((f) => f.id === fid), 'list_vault_folders');
   const ren = await tool('rename_vault_item', { item_id: note.json?.id, name: 'Agent note renamed' });
@@ -528,6 +581,9 @@ if (!server || !settingsPage) {
   check(!sPage.isError, 'add_to_stash page', sPage.text);
   const sl = await tool('list_stash');
   check(sl.json?.items?.length >= 3, 'list_stash', sl.text.slice(0, 300));
+  check(!sl.text.includes('Agent stash text') && !sl.text.includes('lighthouses'), 'list_stash: no Stash text while content reads ask', sl.text.slice(0, 300));
+  const slText = await approved('list_stash', { include_text: true }, 'once', ['Stash']);
+  check(slText.text.includes('Agent stash text'), 'list_stash include_text (approved) has the text', slText.text.slice(0, 300));
   const rm = await approved('remove_stash_item', { item_id: sText.json?.id }, 'once', ['Agent stash text']);
   check(!rm.isError, 'remove_stash_item (the card names it)', rm.text);
   // A just-added item is on its way to the server (state pending): moving it needs it there.

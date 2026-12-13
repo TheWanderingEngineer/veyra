@@ -7,6 +7,7 @@
 #include "app/features/agent/core/allowlist.h"
 #include "app/features/agent/core/settings_catalog.h"
 #include "app/features/agent/core/tool_json.h"
+#include "app/features/agent/core/vault_content.h"
 #include "app/features/agent/core/workspace_docs.h"
 #include "tests/gtest/include/gtest/gtest.h"
 
@@ -96,6 +97,7 @@ TEST(AgentSettingsCatalog, EntriesAreWellFormed) {
   EXPECT_GT(sc::All().size(), 100u);
   EXPECT_NE(sc::Find("appearance.theme"), nullptr);
   EXPECT_EQ(sc::Find("agent.enabled"), nullptr);
+  EXPECT_EQ(sc::Find("agent.policy.vaultContent"), nullptr);
   EXPECT_EQ(sc::Find("nope"), nullptr);
 }
 
@@ -361,6 +363,54 @@ TEST(AgentWorkspaceDocs, CanvasView) {
   EXPECT_EQ(*v.Find("by_type")->Find("sticky")->integer, 1);
   ASSERT_EQ(v.Find("texts")->array.size(), 1u);
   EXPECT_EQ(v.Find("texts")->array[0].Find("text")->string, "Buy milk\ntoday");
+}
+
+// ---- Vault and Stash content while the user asks before content reads (security audit S6)
+
+namespace vc = vault_content;
+
+TEST(AgentVaultContent, StripsNotePreviewsAndStashText) {
+  Value note = J(R"({"id":"n","kind":"note","name":"Bank","note_preview":"PIN 1234","tags":["x"]})");
+  vc::StripItem(note);
+  EXPECT_EQ(note.Find("note_preview"), nullptr);
+  EXPECT_NE(note.Find("name"), nullptr);
+  EXPECT_NE(note.Find("tags"), nullptr);
+
+  Value text = J(R"({"id":"s","kind":"text","title":"PIN 1234","text":"PIN 1234\nmore","state":"ready"})");
+  vc::StripStashItem(text);
+  EXPECT_EQ(text.Find("text"), nullptr);
+  EXPECT_EQ(text.Find("title"), nullptr);  // A text item's title is its first line.
+  EXPECT_NE(text.Find("state"), nullptr);
+
+  Value link = J(R"({"id":"l","kind":"link","title":"Example","url":"https://example.com/"})");
+  vc::StripStashItem(link);
+  EXPECT_NE(link.Find("title"), nullptr);  // A link's title is the page's title: metadata.
+  EXPECT_NE(link.Find("url"), nullptr);
+}
+
+TEST(AgentVaultContent, TextWordsLeaveFiltersOut) {
+  EXPECT_EQ(vc::TextWords(R"(Bank  "pin code" #money type:note ext:pdf type:bogus a:b)"),
+            (std::vector<std::string>{"bank", "pin", "code", "type:bogus", "a:b"}));
+  EXPECT_TRUE(vc::TextWords("  ").empty());
+}
+
+TEST(AgentVaultContent, SearchHitsWithoutNoteText) {
+  const Value note = J(R"({"kind":"note","name":"Bank details","tags":["Money"]})");
+  EXPECT_TRUE(vc::ItemMatchesWithoutNoteText(note, vc::TextWords("bank")));
+  EXPECT_TRUE(vc::ItemMatchesWithoutNoteText(note, vc::TextWords("DET mon")));  // Word prefixes, any case.
+  EXPECT_TRUE(vc::ItemMatchesWithoutNoteText(note, vc::TextWords("#money type:note")));  // Only filters.
+  // A note that matched only on its text drops out: no prefix oracle over note text.
+  EXPECT_FALSE(vc::ItemMatchesWithoutNoteText(note, vc::TextWords("1234")));
+  EXPECT_FALSE(vc::ItemMatchesWithoutNoteText(note, vc::TextWords("ank")));  // Not a word start.
+  EXPECT_FALSE(vc::ItemMatchesWithoutNoteText(note, vc::TextWords("bank 1234")));
+  // Files, links and folders keep their hits (their searchable text is metadata).
+  EXPECT_TRUE(vc::ItemMatchesWithoutNoteText(J(R"({"kind":"link","name":"x"})"), vc::TextWords("zzz")));
+
+  EXPECT_FALSE(vc::StashMatchesWithoutText(J(R"({"kind":"text","title":"pin"})"), vc::TextWords("pin")));
+  const Value link = J(R"({"kind":"link","title":"Docs","url":"https://example.com/a"})");
+  EXPECT_TRUE(vc::StashMatchesWithoutText(link, vc::TextWords("example")));
+  EXPECT_FALSE(vc::StashMatchesWithoutText(link, vc::TextWords("secret")));
+  EXPECT_TRUE(vc::StashMatchesWithoutText(J(R"({"kind":"file","name":"Report.pdf"})"), vc::TextWords("report")));
 }
 
 }  // namespace

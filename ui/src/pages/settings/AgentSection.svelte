@@ -28,7 +28,7 @@
     exePath: string;
     userDataDir: string;
     browsing: 'own' | 'current';
-    policy: { read: Decision; act: Decision; sensitive: Decision };
+    policy: { read: Decision; act: Decision; sensitive: Decision; vaultContent: Decision };
     tools: number;
     sessions: Session[];
   }
@@ -59,7 +59,7 @@
       exePath: str(d.exePath, 1000),
       userDataDir: str(d.userDataDir, 1000),
       browsing: d.browsing === 'current' ? 'current' : 'own',
-      policy: { read: dec(p.read), act: dec(p.act), sensitive: dec(p.sensitive) },
+      policy: { read: dec(p.read), act: dec(p.act), sensitive: dec(p.sensitive), vaultContent: dec(p.vaultContent) },
       tools: num(d.tools),
       sessions: Array.isArray(d.sessions)
         ? d.sessions.filter(isObj).map((x) => ({ client: str(x.client, 80) || 'MCP client', version: str(x.version, 40), since: num(x.since) }))
@@ -347,11 +347,11 @@
   {#if show('agent-policy')}
     <h3 id="agent-policy">What needs your yes</h3>
     <div class="card">
-      {#each [['read', 'Reading', 'Tab lists, page text, screenshots, your settings.'], ['act', 'Small actions', 'Opening pages, clicking, typing, arranging tabs.'], ['sensitive', 'Sensitive actions', 'Sign-in and other forms, payments, downloads, deleting things, closing several tabs, changing settings.']] as const as [key, title, hint] (key)}
+      {#each [['read', 'Reading', 'Tab lists, page text, screenshots, your settings.'], ['act', 'Small actions', 'Opening pages, clicking, typing, arranging tabs.'], ['sensitive', 'Sensitive actions', 'Sign-in and other forms, payments, downloads, deleting things, closing several tabs, changing settings.'], ['vaultContent', 'Reading Vault and Stash content', 'The text of your Vault notes and Stash items. Names and lists count as Reading. Separate from sensitive actions: allowing those does not let Claude read your notes.']] as const as [key, title, hint] (key)}
         <div class="row">
           <div class="text">
             <span class="label" id="agent-policy-{key}">{title}</span>
-            <span class="hint">{hint}{key === 'sensitive' && s.policy.sensitive === 'allow' ? ' Claude does these without asking.' : ''}</span>
+            <span class="hint">{hint}{key === 'sensitive' && s.policy.sensitive === 'allow' ? ' Claude does these without asking.' : ''}{key === 'vaultContent' && s.policy.vaultContent === 'allow' ? ' Claude reads them without asking.' : ''}</span>
           </div>
           <Segmented
             name="agent-policy-{key}"

@@ -137,7 +137,8 @@ void Connector::CallTool(const std::string& name, const json::Value& args, const
   Changed();
 
   const Risk risk = spec->risk_of ? spec->risk_of(*call) : spec->risk;
-  if (policy_.For(risk) == Decision::kAsk && !approvals_.AllowedForSession(name)) {
+  const bool reads_content = spec->reads_vault_content && spec->reads_vault_content(*call);
+  if (policy_.Decide(risk, reads_content) == Decision::kAsk && !approvals_.AllowedForSession(name)) {
     ApprovalAsk fallback;
     if (spec->describe) {
       fallback = spec->describe(*call);

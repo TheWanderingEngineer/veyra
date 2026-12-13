@@ -575,9 +575,10 @@ void RegisterTabTools(ToolRegistry& r) {
       .title = "Connector settings",
       .description =
           "How the Veyra connector is set up for you: browsing_mode (\"own\": pages you open go to your own "
-          "Veyra window; \"current\": they open as background tabs in the user's window), agent_window_id, and "
+          "Veyra window; \"current\": they open as background tabs in the user's window), agent_window_id, "
           "the approval policy per risk class (read / act / sensitive: \"allow\" or \"ask\": ask means the user "
-          "confirms in Veyra first).",
+          "confirms in Veyra first), and vault_content: whether reading the text of Vault notes and Stash items "
+          "asks the user first (\"ask\", the default) or not.",
       .input_schema = R"({"type":"object","properties":{}})",
       .risk = Risk::kRead,
       .group = "tabs",
@@ -592,6 +593,7 @@ void RegisterTabTools(ToolRegistry& r) {
             policy->SetString("read", prefs.GetString(kPrefPolicyRead));
             policy->SetString("act", prefs.GetString(kPrefPolicyAct));
             policy->SetString("sensitive", prefs.GetString(kPrefPolicySensitive));
+            policy->SetString("vault_content", prefs.GetString(kPrefPolicyVaultContent));
             d->SetDictionary("policy", policy);
             call->Reply(ToolResult::Json(d));
           },

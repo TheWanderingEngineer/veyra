@@ -135,7 +135,7 @@ Only `veyra://settings` (and the sidebar) may call these; agents never can (forb
 | Command | Args | Reply |
 |---|---|---|
 | `agent.get` | — | the state (below) |
-| `agent.set` | any of `enabled` (bool), `port` (1024..65535), `browsing` ("own"\|"current"), `policy` {`read`?, `act`?, `sensitive`?: "allow"\|"ask"} | the state; all checked before anything changes |
+| `agent.set` | any of `enabled` (bool), `port` (1024..65535), `browsing` ("own"\|"current"), `policy` {`read`?, `act`?, `sensitive`?, `vaultContent`?: "allow"\|"ask"} | the state; all checked before anything changes |
 | `agent.answer` | `{id, answer: "once"\|"session"\|"deny"}` | ok; 404 for an unknown or ended card |
 | `agent.stop` | — | ok: sessions end, calls and cards cancel, the connector turns off |
 | `agent.log` | `{limit?: 1..500}` | `{entries: [{id, time, client, tool, args, outcome, durationMs}]}` (newest first; typed text never logged) |
@@ -145,7 +145,7 @@ Only `veyra://settings` (and the sidebar) may call these; agents never can (forb
 
 Event **`agent.state`** (every window and internal page; one per burst of changes) and the `agent.get` reply:
 `{enabled, listening, error?, port, defaultPort, profileDir, exePath, userDataDir?, browsing, agentWindowId,
-agentTabs: [tab ids], agentWindowTabs: [tab ids], policy {read, act, sensitive}, tools, inFlight, active,
+agentTabs: [tab ids], agentWindowTabs: [tab ids], policy {read, act, sensitive, vaultContent}, tools, inFlight, active,
 sessions: [{client, version, since, lastSeen}], approvals: [{id, tool, title, detail, site?, client, remainingMs,
 timeoutMs}]}`. `active` turns false a minute after the last request.
 
@@ -179,7 +179,20 @@ One file per group (`app/features/agent/tools_<group>.cc`), shared helpers in `t
 the way the pages do them) and `core/tool_json.*` (a JSON reader for Veyra's own data: depth 64, no size caps,
 unlike the update manifest reader). Unit tests: `tests/unit/agent_tools_test.cc`; end to end:
 `tests/agent/agent_tools_e2e.ps1` / `agent_tools_e2e_mac.sh` (`agent_tools_cdp.mjs`: an MCP client over HTTP).
-Risk: R read, A act, S sensitive (an approval card first; `prepare` puts names in the card).
+Risk: R read, A act, S sensitive (an approval card first; `prepare` puts names in the card). C: reads Vault/Stash
+content (`reads_vault_content`, below).
+
+**Vault and Stash content (security audit S6).** Setting "Reading Vault and Stash content" (pref
+`agent.policy.vaultContent`, "ask" by default, device-local, `agent.set` `policy.vaultContent`; like every `agent.*`
+pref the agent cannot change it). A call whose `ToolSpec::reads_vault_content` says so (`get_vault_item`,
+`list_stash` with `include_text`, `search_vault` with `search_note_text`) follows `Policy::Decide`: it asks unless
+both its class and this setting allow (the stricter wins; "Sensitive actions: Allow" does not open notes). While the
+setting asks, plain reads carry no content (`core/vault_content.h`): `list_vault`/`search_vault` drop
+`note_preview`, `list_stash`/Stash search hits drop the text (and a text item's title, its first line), a Vault
+search keeps only notes whose name or tags match (a word-prefix search over note text would leak it a prefix at a
+time) and reports `note_text_searched: false`, `move_stash_item_to_vault` drops the new note's preview.
+`open_vault_item` / `open_stash_item` stay act: they show the item to the user in a `veyra://` tab, which page tools
+cannot read.
 
 | Group (order) | Tools |
 |---|---|
@@ -187,8 +200,8 @@ Risk: R read, A act, S sensitive (an approval card first; `prepare` puts names i
 | history (120) | R `search_history`, `recent_history`, `top_sites`; S `delete_history` (exactly one of visit_ids, url, host, time range; other calls fail without a card) |
 | downloads (130) | R `list_downloads` (private-window downloads left out); A `pause_download`, `resume_download`, `cancel_download`, `remove_download`; S `retry_download` (card: file name, address) |
 | reading_list (140) | R `list_reading_list`; A `add_to_reading_list`, `mark_reading_list_item`, `open_reading_list_item`; S `remove_from_reading_list` (card: title, address) |
-| vault (150) | R `vault_status`, `list_vault`, `search_vault`, `list_vault_folders`, `get_vault_item` (note text); A `save_to_vault` (page, link, note, or `selection: true`: the user's selected text as a note, result marked untrusted), `create_vault_folder`, `rename_vault_item`, `move_vault_items`, `tag_vault_items`, `restore_vault_items`, `open_vault_item`; S `delete_vault_items` (card: names). Never keys. Signed out: every call says to sign in to Sync in Veyra |
-| stash (160) | R `list_stash`; A `add_to_stash` (page, link, text, or `selection: true`), `open_stash_item`, `move_stash_item_to_vault`; S `remove_stash_item` (card: what it is) |
+| vault (150) | R `vault_status`, `list_vault`, `search_vault` (`search_note_text`: C), `list_vault_folders`, C `get_vault_item` (note text; card: the note's name); A `save_to_vault` (page, link, note, or `selection: true`: the user's selected text as a note, result marked untrusted), `create_vault_folder`, `rename_vault_item`, `move_vault_items`, `tag_vault_items`, `restore_vault_items`, `open_vault_item`; S `delete_vault_items` (card: names). Never keys. Signed out: every call says to sign in to Sync in Veyra |
+| stash (160) | R `list_stash` (`include_text`: C); A `add_to_stash` (page, link, text, or `selection: true`), `open_stash_item`, `move_stash_item_to_vault`; S `remove_stash_item` (card: what it is) |
 | workspace (170) | R `list_documents`, `read_document` (Kanban columns/cards, mind map tree, dashboard widgets, Pomodoro state, Canvas texts), `pomodoro_status`; A `open_document`, `create_document`, `restore_document`, `kanban_add_card`, `kanban_update_card`, `kanban_move_card`, `kanban_archive_card`, `kanban_add_checklist_item`, `kanban_check_item`, `mindmap_add_topic`, `dashboard_add_widget`, `pomodoro_control`; S `delete_document` (card: kind and title) |
 | settings (180) | R `get_settings`, `search_settings`; S `set_setting` (card: section > label: current -> new, a warning when it lowers a protection, "synced" when it follows the account; refused calls fail without a card) |
 | shields (190) | R `shields_status`, `shields_settings`; S `shields_set_site`; A/S `shields_set_list` (turning a list off is S) |
