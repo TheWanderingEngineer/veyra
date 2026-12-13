@@ -934,6 +934,8 @@
     grid-template-columns: 1fr 1.6fr;
     grid-template-rows: 1fr 1fr 0.55fr;
     place-content: stretch;
+    place-items: stretch;
+    gap: 3px;
     padding: 13% 12%;
     background: linear-gradient(160deg, #2e2f36, #18191d);
   }
@@ -1056,7 +1058,8 @@
     grid-template-columns: repeat(3, 1fr);
     gap: var(--space-3) var(--space-2);
   }
-  .fpic {
+  /* .pic.fpic: over .pic's display: block further down. */
+  .pic.fpic {
     display: grid;
     place-items: center;
     background: linear-gradient(160deg, #1d1a3a, #372d83 65%, #5a45b6);

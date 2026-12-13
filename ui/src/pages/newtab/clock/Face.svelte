@@ -7,7 +7,7 @@
   // digital face). Analog hands are separate layers turned with the CSS rotate property: the hour and minute hands
   // move once a minute, the sweeping second hand is a CSS animation (60 s, or the railway clock's 58.5 s sweep and
   // 1.5 s stop at 12) that the compositor runs without the page's script. Flip cards and the terminal cursor animate
-  // transforms or opacity only. While the page is hidden the animations are paused; on return the sweep restarts in
+  // transforms or opacity only, the sweep in ten steps a second, the cursor for a few seconds after each minute. While the page is hidden the animations are paused; on return the sweep restarts in
   // step with the wall clock. Reduced motion: the second hand steps once a second, cards change without flipping, the
   // cursor stays lit. |still| (Customize thumbnails): no animation at all.
   import { onMount } from 'svelte';
@@ -122,7 +122,7 @@
     {#if p.period}<span class="ap">{p.period}</span>{/if}
   {:else if face === 'terminal'}
     <span class="prompt">veyra ~ % time</span>
-    <span class="line">{p.hh}:{p.mm}{#if seconds}<span class="ss">:{p.ss}</span>{/if}{#if p.period}<span class="ap">{p.period}</span>{/if}<span class="cursor"></span></span>
+    <span class="line">{p.hh}:{p.mm}{#if seconds}<span class="ss">:{p.ss}</span>{/if}{#if p.period}<span class="ap">{p.period}</span>{/if}{#key p.mm}<span class="cursor"></span>{/key}</span>
   {:else if face === 'soft'}
     <span class="pill">{p.hh}</span><span class="dots"><i></i><i></i></span><span class="pill">{p.mm}</span>
     {#if seconds}<span class="pill small">{p.ss}</span>{/if}
@@ -359,8 +359,10 @@
     background: var(--neon);
     box-shadow: 0 0 0.3em var(--glow);
   }
+  /* Blinks for about 11 s after each new minute, then rests lit (a cursor blinking for hours costs a few percent of
+     a core in the GPU process: measured). */
   .motion .cursor {
-    animation: blink 1.1s steps(1) infinite;
+    animation: blink 1.1s steps(1) 10;
   }
   @keyframes blink {
     50% {
@@ -437,8 +439,10 @@
   .hand.smooth {
     transition: rotate 0.45s cubic-bezier(0.3, 1.5, 0.5, 1);
   }
+  /* Ten steps a second: the tip moves under 2 px a step (it reads as a sweep), and the compositor draws 10 frames a
+     second instead of 60 (measured: GPU process about 18 % of a core with a linear sweep, see the e2e CPU lines). */
   .sweep {
-    animation: sweep 60s linear infinite both;
+    animation: sweep 60s steps(600, end) infinite both;
   }
   .paused .sweep,
   .paused .cursor {
@@ -551,6 +555,7 @@
   }
   .face-railway .sweep {
     animation-name: railway;
+    animation-timing-function: steps(585, end);
   }
   @keyframes railway {
     from {

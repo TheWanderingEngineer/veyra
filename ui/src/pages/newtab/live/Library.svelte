@@ -172,7 +172,8 @@
     let top = -Infinity;
     let column = 0;
     for (const el of list) {
-      const y = el.offsetTop;
+      // The card's top on screen (offsetTop would be its place in its cell, which holds the heart too).
+      const y = el.getBoundingClientRect().top;
       column = Math.abs(y - top) > 4 ? 0 : column + 1;
       top = Math.abs(y - top) > 4 ? y : top;
       columns.push(column);

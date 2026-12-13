@@ -49,7 +49,8 @@
   const shownSites = $derived((sites ?? []).slice(0, 8));
 </script>
 
-<header class="ag-head">
+<!-- A div, not a header: finish.css tints every page header (the toolbar finishes). -->
+<div class="ag-head">
   <p class="ag-eyebrow"><span>Week {lines.week}</span><span aria-hidden="true">·</span><time>{time}</time></p>
   <h1 class="ag-day">{lines.weekday}</h1>
   <p class="ag-date">{lines.date}</p>
@@ -62,7 +63,7 @@
       {/each}
     </ol>
   {/if}
-</header>
+</div>
 {@render focus()}
 {@render intro()}
 {#if config.agenda.sites && shownSites.length}
