@@ -358,6 +358,8 @@ if (phase === 'main') {
     check(!(await flyoutOpen('recent')), 'hover: the flyout waits for the open delay (not at once)');
     check(await until(() => flyoutOpen('recent'), 1500), 'hover: resting the pointer on "Recent" opens its flyout without a click');
     check(await until(() => js(`!!document.querySelector('.ws-flyout [data-doc]')`), 4000), 'Recent lists the documents');
+    // Its entrance (a short slide) has ended before it is measured.
+    await until(() => js(`document.querySelector('.ws-flyout')?.getAnimations().length === 0`), 2000);
     const fly = await js(`(() => { const f = document.querySelector('.ws-flyout').getBoundingClientRect(), m = document.querySelector('.ws-menu').getBoundingClientRect(),
       i = document.querySelector('.ws-menu [data-run="recent"]').getBoundingClientRect();
       return { side: document.querySelector('.ws-flyout').dataset.side, f: [f.left, f.top, f.right, f.bottom], m: [m.left, m.right], i: [i.top, i.bottom], w: innerWidth, h: innerHeight,
