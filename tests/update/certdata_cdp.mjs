@@ -38,7 +38,8 @@ let target = null;
 for (let waited = 0; waited < 60000 && !target; waited += 300) {
   try {
     const list = await (await fetch(`http://127.0.0.1:${cdpPort}/json/list`)).json();
-    target = list.find((x) => x.type === 'page' && !x.url.startsWith('veyra://ui') && !x.url.startsWith('devtools:'));
+    // The tab (about:blank); not the window's UI, DevTools or the Quick Wheel's hidden windowless page.
+    target = list.find((x) => x.type === 'page' && !/^(veyra:\/\/(ui|wheel)|devtools:)/.test(x.url));
   } catch {
     /* Not up yet. */
   }
