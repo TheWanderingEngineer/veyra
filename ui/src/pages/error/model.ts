@@ -133,3 +133,48 @@ export function explanationParts(copy: ErrorCopy, info: ErrorInfo): { before: st
   const word = before ? fallback : fallback.charAt(0).toUpperCase() + fallback.slice(1);
   return { before: before + word + after, host: '', after: '' };
 }
+
+// SEC-022: secure DNS ("secure" mode, Quad9 by default) never falls back to plain DNS. For a "site can't be found"
+// page the browser says whether secure DNS explains it (privacy.dnsCheck, docs/bridge/privacy.md).
+
+export type DnsHint = 'none' | 'unreachable' | 'privateName';
+
+export interface DnsCheck {
+  hint: DnsHint;
+  /** Short provider name ("Quad9", or a custom server's host); text only. */
+  provider: string;
+}
+
+/** Validates a privacy.dnsCheck reply; anything unexpected means "nothing to add". */
+export function parseDnsCheck(v: unknown): DnsCheck {
+  const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
+  const hint: DnsHint = o.hint === 'unreachable' || o.hint === 'privateName' ? o.hint : 'none';
+  const raw = typeof o.provider === 'string' ? o.provider : '';
+  const provider = raw.length <= 64 && !/[\u0000-\u001f\u007f]/.test(raw) && raw ? raw : 'your DNS provider';
+  return { hint: o.mode === 'secure' ? hint : 'none', provider };
+}
+
+/** The "dns" page's wording when secure DNS explains the failure (null: keep the normal wording). */
+export function secureDnsCopy(copy: ErrorCopy, check: DnsCheck): ErrorCopy | null {
+  if (check.hint === 'unreachable') {
+    return {
+      ...copy,
+      heading: `Secure DNS (${check.provider}) could not be reached`,
+      explanation: "Veyra couldn't look up {host} because your secure DNS provider didn't answer.",
+      hint:
+        'This often happens on Wi-Fi that needs a sign-in page (hotels, trains, cafés) or on a network that blocks ' +
+        'secure DNS. Veyra never switches to unprotected DNS by itself: to sign in to such a Wi-Fi, set Secure DNS ' +
+        'to Automatic for a moment, or choose another provider.',
+    };
+  }
+  if (check.hint === 'privateName') {
+    return {
+      ...copy,
+      explanation: '{host} looks like a name that only your home network or Tailscale knows.',
+      hint:
+        `Secure DNS asks ${check.provider}, which only knows public names. Use the device's IP address instead, ` +
+        'or set Secure DNS to Automatic.',
+    };
+  }
+  return null;
+}

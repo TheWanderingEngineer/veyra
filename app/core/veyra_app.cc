@@ -6,6 +6,7 @@
 #include "app/features/defaultbrowser/defaultbrowser.h"
 #include "app/features/feature.h"
 #include "app/features/passwords/password_renderer.h"
+#include "app/features/privacy/secure_dns_startup.h"
 #include "app/features/shields/fingerprint_renderer.h"
 #include "app/features/shields/shields_renderer.h"
 #include "app/features/translate/translate_renderer.h"
@@ -326,8 +327,18 @@ void VeyraApp::OnRegisterCustomSchemes(
   RegisterUiScheme(registrar);
 }
 
+void VeyraApp::OnRegisterCustomPreferences(
+    cef_preferences_type_t type,
+    CefRawPtr<CefPreferenceRegistrar> registrar) {
+  // SEC-022: the marker of Veyra's one-time secure DNS default (Local State).
+  if (type == CEF_PREFERENCES_TYPE_GLOBAL) privacy::RegisterSecureDnsPrefs(registrar);
+}
+
 void VeyraApp::OnContextInitialized() {
   CEF_REQUIRE_UI_THREAD();
+  // SEC-022: secure DNS (Quad9) by default, before any window or request
+  // exists (Local State: every profile and private windows).
+  privacy::ApplySecureDnsDefault();
   perf::Mark("cef_initialized");  // Perf runs only (--veyra-perf-markers).
   perf::LoggingReady();
   RegisterUiSchemeHandler();

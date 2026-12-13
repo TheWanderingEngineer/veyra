@@ -11,7 +11,10 @@
 //                        (PrivacyRequestHandler), configurable.
 //   PRIV-015             WebRTC IP handling (webrtc.ip_handling_policy).
 //   SEC-022              Secure DNS: Chromium's dns_over_https.* prefs in
-//                        Local State (installation-wide).
+//                        Local State (installation-wide); Veyra's default is
+//                        "secure" with Quad9 (secure_dns_startup.h), and
+//                        veyra://error explains lookups it made fail
+//                        (privacy.dnsCheck).
 //   SEC-023 / PERM-003   per-site permissions (pop-ups, camera, ...) and
 //                        their defaults through CEF's content settings API.
 //   SEC-024              external protocols (PrivacyRequestHandler).
@@ -88,6 +91,10 @@ class PrivacyFeature : public Feature {
   CefRefPtr<CefDictionaryValue> SettingsDict() const;
   void SetSettings(const BridgeRequest& request, BridgeCallback callback);
   void SetDns(const BridgeRequest& request, BridgeCallback callback);
+  // privacy.dnsCheck {host}: what secure DNS has to do with a failed lookup
+  // of |host| (DnsFailureHint); checks that the provider answers by resolving
+  // its own host name through secure DNS (never |host| itself).
+  void DnsCheck(const BridgeRequest& request, BridgeCallback callback);
   void ListSites(BridgeCallback callback);
   void GetSite(const BridgeRequest& request, BridgeCallback callback);
   void SetSitePermission(const BridgeRequest& request, BridgeCallback callback);

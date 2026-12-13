@@ -23,7 +23,7 @@
 param(
   [string] $ExePath = '',
   [string] $WorkDir = '',
-  [int] $TimeoutSec = 150,
+  [int] $TimeoutSec = 210,
   [switch] $Private,
   [switch] $KeepProfile
 )

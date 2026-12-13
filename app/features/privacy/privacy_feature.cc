@@ -7,6 +7,7 @@
 #include "app/features/privacy/core/privacy_policy.h"
 #include "app/features/privacy/core/secure_dns.h"
 #include "app/features/privacy/core/site_keys.h"
+#include "app/features/privacy/secure_dns_startup.h"
 #include "app/services/prefs/prefs.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
@@ -514,6 +515,9 @@ CefRefPtr<CefBrowser> PrivacyFeature::BrowserFor(int tab_id) const {
 
 bool PrivacyFeature::AllowCommandFromPage(std::string_view page_host,
                                           std::string_view cmd) const {
+  // veyra://error (a "site can't be found" page, SEC-022): whether secure DNS
+  // explains the failure, and a way to its setting. Nothing else.
+  if (page_host == "error") return cmd == "privacy.dnsCheck" || cmd == "privacy.openDnsSettings";
   // veyra://settings/ (Privacy section and veyra://settings/site/...): all
   // but openSiteSettings, which acts on the sidebar's window.
   return page_host == "settings" && cmd != "privacy.openSiteSettings";
@@ -542,6 +546,11 @@ void PrivacyFeature::HandleCommand(const BridgeRequest& request, BridgeCallback 
     SetSettings(request, callback);
   } else if (cmd == "privacy.setDns") {
     SetDns(request, callback);
+  } else if (cmd == "privacy.dnsCheck") {
+    DnsCheck(request, callback);
+  } else if (cmd == "privacy.openDnsSettings") {
+    host_->OpenUrl("veyra://settings/#secure-dns", OpenDisposition::kForegroundTab, request.tab_id);
+    ReplyOk(callback);
   } else if (cmd == "privacy.listSites") {
     ListSites(callback);
   } else if (cmd == "privacy.getSite") {
@@ -595,6 +604,7 @@ CefRefPtr<CefDictionaryValue> PrivacyFeature::SettingsDict() const {
   dns->SetString("mode", ParseDnsMode(mode) ? mode : std::string("automatic"));
   dns->SetString("provider", provider);
   dns->SetString("custom", custom);
+  dns->SetString("providerName", templates.empty() ? std::string() : DohProviderShortName(templates));
   dns->SetBool("editable", global && global->CanSetPreference(kDohModePref) &&
                                global->CanSetPreference(kDohTemplatesPref));
   out->SetDictionary("dns", dns);
@@ -690,8 +700,73 @@ void PrivacyFeature::SetDns(const BridgeRequest& request, BridgeCallback callbac
     return;
   }
   LOG(WARNING) << "privacy: secure DNS mode " << DnsModeName(*mode);
+  RecordSecureDnsChoice();  // Veyra's default never replaces a choice (secure_dns_startup.h).
   Broadcast("settings");
   ReplyDictionary(callback, SettingsDict());
+}
+
+namespace {
+
+// One ResolveHost probe with a time limit; |done| runs once on the UI thread.
+class DnsProbe : public CefResolveCallback {
+ public:
+  using Done = std::function<void(bool answered)>;
+  explicit DnsProbe(Done done) : done_(std::move(done)) {}
+  void OnResolveCompleted(cef_errorcode_t result, const std::vector<CefString>& ips) override {
+    Finish(result == ERR_NONE && !ips.empty());
+  }
+  void Finish(bool answered) {
+    if (!done_) return;
+    Done done = std::move(done_);
+    done_ = nullptr;
+    done(answered);
+  }
+
+ private:
+  Done done_;
+  IMPLEMENT_REFCOUNTING(DnsProbe);
+};
+
+// A secure DNS lookup that has not answered in this time counts as failed.
+constexpr int kDnsProbeTimeoutMs = 8000;
+
+}  // namespace
+
+void PrivacyFeature::DnsCheck(const BridgeRequest& request, BridgeCallback callback) {
+  std::string host;
+  if (request.args->GetType("host") == VTYPE_STRING) host = request.args->GetString("host").ToString();
+  if (host.size() > 253) {
+    ReplyError(callback, 400, "expected {host: string}");
+    return;
+  }
+  CefRefPtr<CefPreferenceManager> global = CefPreferenceManager::GetGlobalPreferenceManager();
+  const std::string mode_name = GetStringPref(global, kDohModePref);
+  const std::string templates = GetStringPref(global, kDohTemplatesPref);
+  const DnsMode mode = ParseDnsMode(mode_name).value_or(DnsMode::kAutomatic);
+  auto reply = [callback, mode, templates](DnsHint hint) {
+    CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
+    out->SetString("mode", std::string(DnsModeName(mode)));
+    out->SetString("provider", templates.empty() ? std::string() : DohProviderShortName(templates));
+    out->SetString("hint", std::string(DnsHintName(hint)));
+    ReplyDictionary(callback, out);
+  };
+  // Decided without a lookup when possible (not secure, or a LAN name).
+  const DnsHint quick = DnsFailureHint(mode, host, std::nullopt);
+  const std::string probe_host = DohTemplateHost(templates);
+  CefRefPtr<CefRequestContext> context = host_->RequestContext();
+  if (mode != DnsMode::kSecure || quick != DnsHint::kNone || probe_host.empty() || !context) {
+    reply(quick);
+    return;
+  }
+  // Does the provider answer at all? Ask it for its own name: no other party
+  // learns anything, and the failed site name is not looked up again.
+  CefRefPtr<DnsProbe> probe = new DnsProbe([reply, mode, host](bool answered) {
+    const DnsHint hint = DnsFailureHint(mode, host, answered);
+    LOG(WARNING) << "privacy: secure DNS check: provider " << (answered ? "answered" : "did not answer");
+    reply(hint);
+  });
+  context->ResolveHost("https://" + probe_host + "/", probe);
+  PostDelayedToUi([probe] { probe->Finish(false); }, kDnsProbeTimeoutMs);
 }
 
 // ------------------------------------------------------------- cookie rules

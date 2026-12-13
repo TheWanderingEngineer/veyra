@@ -21,7 +21,8 @@ export interface PrivacySettings {
   referrerPolicy: ReferrerPolicy;
   webrtcPolicy: WebRtcPolicy;
   thirdPartyAllowed: string[];
-  dns: { mode: DnsMode; provider: string; custom: string; editable: boolean };
+  /** providerName: short name of the stored server ("Quad9", a custom host); "" if none. */
+  dns: { mode: DnsMode; provider: string; providerName: string; custom: string; editable: boolean };
   dnsProviders: DnsProvider[];
 }
 
@@ -88,6 +89,7 @@ export function parseSettings(v: unknown): PrivacySettings {
     dns: {
       mode: oneOf(dns.mode, ['off', 'automatic', 'secure'] as const, 'automatic'),
       provider: str(dns.provider, 32),
+      providerName: str(dns.providerName, 64),
       custom: str(dns.custom, 512),
       editable: dns.editable === true,
     },

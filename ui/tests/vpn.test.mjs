@@ -1,5 +1,5 @@
 // Covers: VPN-001 (zip import in the page, reply validation), VPN-009/VPN-010 (flags, country names, state text),
-// VPN-004 (the error page's "vpn" kind).
+// VPN-004 (the error page's "vpn" kind), SEC-022 (the "dns" page's secure DNS hints).
 //
 // Run with `npm test`.
 import assert from 'node:assert/strict';
@@ -139,4 +139,26 @@ test('the error page knows the VPN kind', () => {
   const failed = errors.vpnFailedCopy(copy, 'The keys are missing.');
   assert.match(failed.heading, /can't connect/);
   assert.match(failed.hint, /^The keys are missing\. /);
+});
+
+// SEC-022: the "dns" page's secure DNS explanations (privacy.dnsCheck).
+test('error page: secure DNS hints', () => {
+  const info = errors.parseErrorInfo('?kind=dns&code=-105&name=ERR_NAME_NOT_RESOLVED&url=https%3A%2F%2Fexample.com%2F');
+  const base = errors.copyFor(info);
+  assert.deepEqual(errors.parseDnsCheck({ mode: 'secure', provider: 'Quad9', hint: 'unreachable' }),
+    { hint: 'unreachable', provider: 'Quad9' });
+  // Not secure mode, junk or missing replies: nothing to add.
+  assert.equal(errors.parseDnsCheck({ mode: 'automatic', provider: 'Quad9', hint: 'unreachable' }).hint, 'none');
+  assert.equal(errors.parseDnsCheck(null).hint, 'none');
+  assert.equal(errors.parseDnsCheck({ mode: 'secure', hint: '<b>' }).hint, 'none');
+  assert.equal(errors.parseDnsCheck({ mode: 'secure', hint: 'none', provider: 'x\u0000' }).provider, 'your DNS provider');
+  const down = errors.secureDnsCopy(base, { hint: 'unreachable', provider: 'Quad9' });
+  assert.equal(down.heading, 'Secure DNS (Quad9) could not be reached');
+  assert.match(down.hint, /sign-in page/);
+  assert.match(down.hint, /never switches to unprotected DNS/);
+  assert.deepEqual(errors.explanationParts(down, info).host, 'example.com');
+  const lan = errors.secureDnsCopy(base, { hint: 'privateName', provider: 'Quad9' });
+  assert.equal(lan.heading, base.heading);
+  assert.match(lan.hint, /IP address/);
+  assert.equal(errors.secureDnsCopy(base, { hint: 'none', provider: 'Quad9' }), null);
 });

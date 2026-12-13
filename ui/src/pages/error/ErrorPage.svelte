@@ -4,7 +4,7 @@
   // (nav.reload, docs/bridge/error.md) to load that URL again. Everything taken from the page URL is text only.
   import { onMount } from 'svelte';
   import { connectPage } from '../../lib/page-bridge';
-  import { copyFor, explanationParts, parseErrorInfo, vpnFailedCopy } from './model';
+  import { copyFor, explanationParts, parseDnsCheck, parseErrorInfo, secureDnsCopy, vpnFailedCopy } from './model';
 
   const info = parseErrorInfo(location.search);
   const base = copyFor(info);
@@ -13,6 +13,8 @@
   const bridge = connectPage(() => ({ ok: true }));
   let retrying = $state(false);
   let retryButton: HTMLButtonElement;
+  /** SEC-022: secure DNS explains this "can't be found" page; offers its setting. */
+  let dnsSettings = $state(false);
 
   document.title = base.title;
 
@@ -41,8 +43,37 @@
     }, () => {});
   }
 
+  // SEC-022: does secure DNS explain a "can't be found" page? Not while this tab's VPN is on (names are looked up
+  // by the VPN then, not by the secure DNS provider).
+  async function checkSecureDns() {
+    let vpnOn = false;
+    try {
+      const status = (await bridge.call('vpn.status')) as Record<string, Record<string, unknown> | string>;
+      const target = (status.here === 'private' ? status.private : status.normal) as Record<string, unknown> | undefined;
+      vpnOn = target?.on === true;
+    } catch {
+      /* No VPN feature: off. */
+    }
+    if (vpnOn) return;
+    try {
+      const check = parseDnsCheck(await bridge.call('privacy.dnsCheck', { host: info.host }));
+      const dns = secureDnsCopy(base, check);
+      if (dns) {
+        copy = dns;
+        dnsSettings = true;
+      }
+    } catch {
+      /* Keep the normal wording. */
+    }
+  }
+
+  function openDnsSettings() {
+    bridge.call('privacy.openDnsSettings').catch(() => {});
+  }
+
   onMount(() => {
     retryButton.focus();
+    if (info.kind === 'dns') void checkSecureDns();
     if (info.kind !== 'vpn') return;
     bridge.subscribe((e) => {
       if (e.event === 'vpn.changed') checkVpn();
@@ -82,6 +113,9 @@
     <button class="button primary" type="button" bind:this={retryButton} onclick={retry} disabled={retrying}>
       {retrying ? (info.kind === 'crashed' ? 'Reloading…' : 'Retrying…') : copy.action}
     </button>
+    {#if dnsSettings}
+      <button class="button" type="button" onclick={openDnsSettings}>Secure DNS settings</button>
+    {/if}
   </div>
 
   <details>
