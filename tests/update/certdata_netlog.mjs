@@ -94,7 +94,15 @@ for (const e of log.events) {
   if (u && e.params && typeof e.params.net_error === 'number') updaterUrls.get(u).push(e.params.net_error);
 }
 
+// Secure DNS is on by default with Quad9 (SEC-022, 0.3.7): Chromium's DoH probe and lookups go to the provider. That
+// is the DNS setting, not certificate data; tests/privacy/allowed_hosts.txt lists it for the idle check too.
+const secureDns = new Set(['dns.quad9.net', '9.9.9.9', '149.112.112.112', '2620:fe::fe', '2620:fe::9']);
 for (const [h, types] of outsideTypes) {
+  if (secureDns.has(h)) {
+    console.log(`INFO  ${label}: ${h}: secure DNS provider (Quad9, the default DNS-over-HTTPS server)`);
+    outside.delete(h);
+    continue;
+  }
   if (h === 'wpad' && [...types].every((t) => t.startsWith('HOST_RESOLVER'))) {
     console.log(`INFO  ${label}: wpad: proxy auto-detection lookup on the local network (Windows "Automatically detect settings"; no Veyra or Google host)`);
     outside.delete(h);
