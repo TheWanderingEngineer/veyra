@@ -133,12 +133,12 @@
   ];
   const DNS_MODES: { id: DnsMode; label: string }[] = [
     { id: 'automatic', label: 'Automatic: use your DNS provider securely when it supports it' },
-    { id: 'secure', label: 'Always secure, with a provider you choose' },
+    { id: 'secure', label: 'Always secure, with a provider you choose (default: Quad9)' },
     { id: 'off', label: 'Off: use your system DNS' },
   ];
 
   // Secure DNS form (applied with Save in "secure" mode, immediately otherwise).
-  let dnsProvider = $state('cloudflare');
+  let dnsProvider = $state('quad9'); // Veyra's default provider (SEC-022).
   let dnsCustom = $state('');
   let dnsSecure = $state(false);
   $effect(() => {
@@ -338,7 +338,8 @@
       <form class="row column" id="secure-dns" onsubmit={saveDns}>
         <div class="text">
           <label class="label" for="pv-dns">Secure DNS</label>
-          <span class="hint">Encrypts the lookups of site addresses (DNS over HTTPS). Applies to every profile.</span>
+          <span class="hint">Encrypts the lookups of site addresses (DNS over HTTPS), so your internet provider can't see which
+            sites you open. Applies to every profile.</span>
         </div>
         <Select
           id="pv-dns"
@@ -362,6 +363,12 @@
             {/if}
             <button class="button" type="submit" disabled={needsCustom && !dnsCustom.trim()}>Save</button>
           </div>
+        {/if}
+        {#if s && s.dns.mode === 'secure' && s.dns.providerName}
+          <p class="hint" id="secure-dns-status">
+            On: site names are looked up encrypted through {s.dns.providerName}{s.dns.provider === 'quad9' ? " (Veyra's default)" : ''}. If a
+            Wi-Fi sign-in page or a name on your home network or Tailscale doesn't open, choose Automatic for a moment.
+          </p>
         {/if}
         {#if s && !s.dns.editable}<p class="hint">Managed by a policy on this computer.</p>{/if}
       </form>

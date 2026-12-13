@@ -764,7 +764,7 @@ A built-in, calm background player for focus: nature/ambient sounds or your own 
 |---|---|---|
 | **SEC-020** | P0 | **HTTPS-First** by default: try HTTPS upgrade for typed/navigated HTTP URLs, fall back with a warning page. Optional **HTTPS-Only** mode (strict). Exceptions for `localhost` and private network addresses. |
 | **SEC-021** | P0 | Mixed content: block active mixed content, auto-upgrade passive mixed content (Chromium defaults). |
-| **SEC-022** | P0 | **Secure DNS (DNS-over-HTTPS)** configurable: off / automatic (use provider of the OS resolver if supported) / custom provider (Cloudflare, Quad9, NextDNS, custom URL). |
+| **SEC-022** | P0 | **Secure DNS (DNS-over-HTTPS)** configurable: off / automatic (use provider of the OS resolver if supported) / secure with a chosen provider (Cloudflare, Quad9, Mullvad, NextDNS, custom URL). **Default: secure with Quad9** (privacy audit P7, 2026-12-13): applied once to fresh installs and to installs whose user never chose; a user's choice and policy-managed settings are never overwritten. Secure mode never falls back to plain DNS: when the provider cannot be reached (captive Wi-Fi, a network blocking DoH) or a name is only known on the local network / Tailscale, the error page says so and links to the setting. |
 | **SEC-023** | P0 | Pop-up blocking (Chromium default) with an omnibox indicator and per-site exceptions. |
 | **SEC-024** | P0 | External protocol handlers (e.g., `zoommtg://`, `vscode://`) prompt before launching, with "always allow for this site" option. |
 | **SEC-025** | P0 | File URLs: `file://` access cannot be granted to web origins; downloads open via OS with MOTW/quarantine. |

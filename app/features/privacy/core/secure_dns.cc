@@ -142,4 +142,76 @@ std::string ProviderForTemplate(std::string_view templates, std::string* custom_
   return "custom";
 }
 
+std::string DohTemplateHost(std::string_view templates) {
+  templates = Trim(templates);
+  // The first template (Chromium accepts several, separated by whitespace).
+  size_t end = 0;
+  while (end < templates.size() && !std::isspace(static_cast<unsigned char>(templates[end]))) ++end;
+  const std::optional<std::string> first = ValidateDohTemplate(templates.substr(0, end));
+  if (!first) return {};
+  std::string_view rest = std::string_view(*first).substr(sizeof("https://") - 1);
+  rest = rest.substr(0, rest.find('/'));
+  return std::string(rest.substr(0, rest.find(':')));
+}
+
+std::string DohProviderShortName(std::string_view templates) {
+  std::string custom;
+  const std::string id = ProviderForTemplate(templates, &custom);
+  if (id != "custom") {
+    const DohProvider* p = FindDohProvider(id);
+    std::string_view name = p ? p->name : std::string_view(id);
+    if (const size_t paren = name.find(" ("); paren != std::string_view::npos) name = name.substr(0, paren);
+    return std::string(name);
+  }
+  std::string host = DohTemplateHost(templates);
+  return host.empty() ? std::string("your DNS provider") : host;
+}
+
+DnsDefaultAction DecideDnsDefault(const DnsDefaultInput& in) {
+  // A policy decides; if it goes away later and the user never chose, the
+  // default still applies then (no marker written now).
+  if (in.managed) return DnsDefaultAction::kNone;
+  if (in.decided_version >= kDnsDefaultVersion) return DnsDefaultAction::kNone;
+  // Any valid mode the user wrote (off, automatic or secure) is their choice.
+  // An unknown value is not a choice Chromium honours: the default replaces it.
+  if (in.mode_user_set && ParseDnsMode(in.user_mode)) return DnsDefaultAction::kKeepUserMode;
+  return DnsDefaultAction::kApplyDefault;
+}
+
+bool IsPrivateDnsName(std::string_view host) {
+  while (!host.empty() && host.back() == '.') host.remove_suffix(1);
+  // IPv6 addresses (with or without brackets) and IPv4 addresses are never looked up.
+  if (host.empty() || host.find(':') != std::string_view::npos || IsIpLiteral(host)) return false;
+  std::string lower;
+  lower.reserve(host.size());
+  for (char c : host) lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+  if (lower == "localhost") return false;  // Never looked up (loopback).
+  if (lower.find('.') == std::string::npos) return true;
+  for (std::string_view suffix : {".lan", ".home", ".internal", ".intranet", ".corp", ".localdomain",
+                                  ".home.arpa", ".ts.net"}) {
+    if (lower.size() > suffix.size() && lower.compare(lower.size() - suffix.size(), suffix.size(), suffix) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+DnsHint DnsFailureHint(DnsMode mode, std::string_view host, std::optional<bool> provider_answered) {
+  if (mode != DnsMode::kSecure) return DnsHint::kNone;
+  if (IsPrivateDnsName(host)) return DnsHint::kPrivateName;
+  if (provider_answered.has_value() && !*provider_answered) return DnsHint::kUnreachable;
+  return DnsHint::kNone;
+}
+
+std::string_view DnsHintName(DnsHint hint) {
+  switch (hint) {
+    case DnsHint::kUnreachable:
+      return "unreachable";
+    case DnsHint::kPrivateName:
+      return "privateName";
+    default:
+      return "none";
+  }
+}
+
 }  // namespace veyra::privacy

@@ -13,7 +13,8 @@ scheme handler serves `settings.html` for `/site/...` and the shared assets belo
 (`InternalPageFile`, `app/core/internal_pages.cc`); the page switches routes with `history.pushState` (pages cannot
 navigate to `veyra://` URLs). Data layer: `ui/src/pages/settings/privacyApi.ts`.
 
-Callers: the sidebar may call every command; `veyra://settings/` every command except `privacy.openSiteSettings`.
+Callers: the sidebar may call every command; `veyra://settings/` every command except `privacy.openSiteSettings`;
+`veyra://error/` only `privacy.dnsCheck` and `privacy.openDnsSettings`.
 **Private windows:** the site commands (`listSites`, `getSite`, `setSitePermission`, `setSiteCookies`, `resetSite`,
 `clearSiteData`, `clearAllSiteData`, `setDefault`) answer 403 for a caller in a private window: they read and change
 the normal profile's data (INC-001). `getSettings` / `setSettings` / `setDns` work there (profile-wide settings).
@@ -23,6 +24,8 @@ the normal profile's data (INC-001). `getSettings` / `setSettings` / `setDns` wo
 | `privacy.getSettings` | `{}` | `Settings` |
 | `privacy.setSettings` | `{blockThirdPartyCookies?: boolean, referrerPolicy?: 'chromium' \| 'trim' \| 'strict', webrtcPolicy?: 'default' \| 'public-only' \| 'proxy-only'}` (at least one) | `Settings` |
 | `privacy.setDns` | `{mode: 'off' \| 'automatic' \| 'secure', provider?: string, custom?: string ≤ 512}`; `provider` required for `secure` (`cloudflare`, `quad9`, `mullvad`, `nextdns` with `custom` = configuration ID, `custom` with `custom` = https URI template) | `Settings`; 400 invalid provider/template, 409 managed by policy |
+| `privacy.dnsCheck` | `{host?: string ≤ 253}` (the host of a page that failed with a DNS error) | `{mode, provider /* short name, e.g. 'Quad9'; '' if none */, hint: 'none' \| 'unreachable' \| 'privateName'}` (see Behavior: Secure DNS) |
+| `privacy.openDnsSettings` | `{}` | `{ok: true}`; opens `veyra://settings/#secure-dns` in a new foreground tab of the caller's window |
 | `privacy.listSites` | `{}` | `{sites: SiteSummary[], totalCookies: number}` |
 | `privacy.getSite` | `{origin: string ≤ 2048}` (`https://example.com`, `http://127.0.0.1:8080`, or a host: https assumed) | `SiteDetails` |
 | `privacy.setSitePermission` | `{origin, name: Permission, value: 'default' \| 'allow' \| 'block' \| 'ask'}` (`ask` only where `canAsk`) | `{name, value, effective}` |
@@ -47,7 +50,8 @@ Settings = {
   webrtcPolicy: 'default' | 'public-only' | 'proxy-only',  // PRIV-015, default 'public-only'
   referrerPolicies: string[], webrtcPolicies: string[],
   thirdPartyAllowed: string[],            // sites with the cookie rule 'allow'
-  dns: { mode: 'off' | 'automatic' | 'secure', provider: string /* '' = none */, custom: string, editable: boolean },
+  dns: { mode: 'off' | 'automatic' | 'secure', provider: string /* '' = none */, providerName: string /* 'Quad9', a custom host */,
+         custom: string, editable: boolean },
   dnsProviders: { id, name, template }[],
 }
 SiteSummary = { site, origin /* to open its page */, cookies: number, cookieRule: CookieRule, permissions: number }
@@ -85,9 +89,49 @@ CookieRule = 'default' | 'allow' /* third-party cookies allowed while on this si
   mDNS hiding is switched off), `default` → `default` (mDNS names), `proxy-only` → `disable_non_proxied_udp`.
   Private windows read the Default profile's value (Chromium reads incognito prefs through).
 - **Secure DNS (SEC-022).** Chromium's `dns_over_https.mode` / `dns_over_https.templates` in Local State (global
-  preference manager), so the setting is installation-wide. Default: Chromium's `automatic` (see
-  `docs/NETWORK_ENDPOINTS.md` R12 for why). Templates are validated (`ValidateDohTemplate`: https, a host name, a
-  path, only `{?dns}`) before they are stored; off/automatic clear the templates.
+  preference manager), so the setting is installation-wide (every profile and private windows). Templates are
+  validated (`ValidateDohTemplate`: https, a host name, a path, only `{?dns}`) before they are stored; off/automatic
+  clear the templates.
+  - **Default: `secure` with Quad9** (`https://dns.quad9.net/dns-query`; privacy audit P7, decided 2026-12-13):
+    the ISP no longer sees site names. `privacy::ApplySecureDnsDefault` (`secure_dns_startup.h`) runs first in
+    `VeyraApp::OnContextInitialized`, after Local State is loaded and before any window, tab or Veyra request, so the
+    first navigation already uses it. It writes templates then mode once, for fresh installs and for installs whose
+    user never chose (no user value of `dns_over_https.mode` in Local State), and records the decision in Veyra's own
+    Local State pref `veyra.secure_dns.default_version` (registered in `OnRegisterCustomPreferences`). A user value
+    (`off`, `automatic`, `secure`) is kept; `privacy.setDns` sets the marker too, so a later "automatic" or "off"
+    is never overwritten. A policy-managed setting is left alone (no marker: the default applies if the policy
+    goes away and the user never chose). Decision: `DecideDnsDefault` (unit tested). Deleting Local State resets
+    both the setting and the marker together (= a fresh install).
+  - **No fallback.** `secure` never falls back to plain DNS: when the provider cannot be reached (Wi-Fi with a
+    sign-in page, a network that blocks DNS over HTTPS) every name fails. Veyra's error page (`veyra://error`,
+    kind `dns`) then asks `privacy.dnsCheck` (unless this tab's VPN is on: names are looked up by the VPN then).
+    The check resolves the provider's **own** host name (e.g. `dns.quad9.net`) through secure DNS with the
+    profile's resolver (`CefRequestContext::ResolveHost`, 8 s limit); the failed site name is never looked up
+    again. Hints (`DnsFailureHint`): `unreachable` (the provider did not answer: "Secure DNS (Quad9) could not be
+    reached", a "Secure DNS settings" button) or `privateName` (single-label names, `.lan`, `.home`,
+    `.internal`, `.intranet`, `.corp`, `.localdomain`, `.home.arpa`, `.ts.net`: names only a home network or
+    Tailscale MagicDNS knows, which a public DoH provider cannot answer; `.local` still works, Chromium sends mDNS
+    names to the system resolver even in secure mode). A cached answer for the provider's name can hide a fresh
+    outage for its TTL: then the page keeps the plain "can't be found" wording (never a false claim).
+  - **Captive portals.** Chromium's own captive-portal handling (`CaptivePortalTabReloader`: after a secure DNS
+    network error it probes `http://connectivitycheck.gstatic.com/generate_204` with plain DNS and would open a login
+    tab with secure DNS off) and its DNS probe after lookup errors (`NetErrorTabHelper`, resolves `google.com`) both
+    run only while the profile pref `alternate_error_pages.enabled` is on. Measured on Windows (NetLog of the privacy
+    e2e, 2026-12-13): with it on, one failed secure lookup made Chromium contact `connectivitycheck.gstatic.com`.
+    Veyra now keeps it **off** in every profile (`kAlternateErrorPagesPref`, read back by the privacy e2e; PRIV-004),
+    so no Google endpoint is contacted and Chromium's login tab is not used (not tested in Veyra's tab model). The
+    error page tells the user to choose Automatic for a moment instead.
+  - **VPN (VPN-003).** Chromium's DoH requests bypass proxies (`LOAD_BYPASS_PROXY` in `net/dns/dns_http_attempt.cc`),
+    but nothing a VPN-covered tab loads is looked up locally: SOCKS5 gets host names and the engine resolves them
+    inside the tunnel, and Chromium skips DNS pre-resolution under a fixed proxy. What still uses secure DNS while the
+    VPN is on: the VPN's always-direct names (LAN, `*.ts.net`), uncovered windows, and Chromium's DoH probe (below),
+    all directly to the provider, encrypted.
+  - **Probes.** In secure mode Chromium sends a DoH probe query for `www.gstatic.com` to the provider about 5 s after
+    start and after network changes or failures (`DohProbeRequest`, `net/dns/dns_transaction.cc`); only the
+    provider sees it (no contact to gstatic).
+  - **ECH.** Chromium's Encrypted Client Hello is on (`ssl.ech_enabled`, default true; not in Veyra's
+    `--disable-features` list) and needs DNS HTTPS records, which Chromium asks for over secure DNS: with the default,
+    sites that publish ECH keys (e.g. Cloudflare's) no longer show their name in the TLS handshake either.
 - **Site permissions (PERM-003, SEC-023).** `CefRequestContext::GetContentSetting` / `SetContentSetting` with the
   origin as requesting and top-level URL (Chromium's default scope for each type); `value` is `default` unless an
   exception in `profile.content_settings.exceptions.<type>` matches the origin. Pop-ups: Chromium's blocker (default
@@ -129,7 +173,7 @@ CookieRule = 'default' | 'allow' /* third-party cookies allowed while on this si
 | Third-party cookies | Blocked (`cookie_controls_mode = 1`) | PRIV-010 / PERM-006; Chromium only blocks them in incognito by default | Off (= Chromium's "incognito only", so private windows keep blocking, INC-007); per-site "allow" rule |
 | Referrer | `trim` | Same as Chromium's strict-origin-when-cross-origin for well-behaved pages, but a page can no longer opt into leaking full URLs to other origins (`unsafe-url`, `no-referrer-when-downgrade`); very rarely breaks anything | `strict` (may break sites that check the Referer of cross-origin form posts), `chromium` |
 | WebRTC | `public-only` (`default_public_interface_only`) | Chromium's default hides host addresses with mDNS only until a site gets camera/mic access; public-only never exposes a local address. Cost: no host candidates, so LAN-only peer-to-peer goes through the public address | `default`, `proxy-only` (also hides the public address without a proxy, breaks most calls) |
-| Secure DNS | `automatic` (Chromium's default, left unchanged) | Never adds a new party: it only upgrades to the DoH endpoint of the provider the OS already uses, falls back to plain DNS, and adds no idle traffic where the OS resolver is not a known DoH provider (measured with `netlog_idle.ps1`, see NETWORK_ENDPOINTS R12). Forcing one provider ("secure") would send every lookup to a third party the user did not choose | `off`, `secure` with Cloudflare / Quad9 / Mullvad / NextDNS / custom template |
+| Secure DNS | `secure` with Quad9 (since 2026-12-13, P7; before: Chromium's `automatic`) | With `automatic` and an ISP resolver every site name went to the ISP in clear text. Quad9: non-profit, no IP logging, blocks known malware domains. Cost: one more party sees every name (Quad9 instead of the ISP), Wi-Fi sign-in pages and home-network / Tailscale names need `automatic` (the error page says so) | `off`, `automatic`, `secure` with Cloudflare / Mullvad / NextDNS / custom template |
 | Pop-ups, mixed content, file://, permissions | Chromium's defaults (pop-ups blocked, active mixed content blocked, `file://` not reachable from web pages and unique-origin, permissions ask) | Verified by the e2e test or read back; Veyra adds per-site exceptions and defaults UI only | per-site and default values on `veyra://settings/site/` |
 | External protocols | Internal/abused schemes blocked, others behind Chromium's dialog, mailto/news behind Veyra's confirmation | SEC-024: never launch silently | — |
 

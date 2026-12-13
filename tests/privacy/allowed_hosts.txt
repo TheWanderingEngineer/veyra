@@ -33,3 +33,9 @@ pgl.yoyo.org
 # addresses the user typed, api.open-meteo.com, geocoding-api.open-meteo.com,
 # api.frankfurter.dev, api.coinbase.com), never by an idle fresh profile, so an idle
 # capture that sees any of them must fail.
+
+# R12 (default since 2026-12-13, SEC-022 / privacy audit P7): secure DNS with Quad9. Every lookup goes here over
+# HTTPS, and in an idle fresh profile Chromium sends its DoH probe (one query for www.gstatic.com, asked of Quad9
+# only; gstatic is not contacted) ~5 s after start and after network changes. Disable: Settings -> Privacy and
+# security -> Secure DNS (automatic / off / another provider).
+dns.quad9.net
