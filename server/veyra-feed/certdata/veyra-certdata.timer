@@ -1,0 +1,14 @@
+# Runs veyra-certdata.service 10 minutes after boot and every 6 hours (00:20, 06:20, 12:20, 18:20 plus up to
+# 15 minutes; Chrome checks its components about every 5 hours, the CRLSet changes a few times a day).
+# Persistent: a run missed while the box was off happens at the next boot.
+[Unit]
+Description=Veyra feed: refresh certificate safety data every 6 hours
+
+[Timer]
+OnBootSec=10min
+OnCalendar=*-*-* 00/6:20:00
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

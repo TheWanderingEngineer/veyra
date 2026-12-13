@@ -101,9 +101,16 @@ TEST(CertData, FileOfAnotherComponentIsRefused) {
 TEST(CertData, AnyChangedByteIsRefused) {
   const std::string crl = ReadFixture(kCrlSetFile);
   ASSERT_TRUE(VerifyCrx3(crl, Crl().key_hash).ok);
-  // Archive bytes (start, middle, end), the signed header, a signature byte, the magic.
-  for (size_t at : {crl.size() - 1, crl.size() - 20000, crl.size() - 37277, size_t{0}, size_t{4},
-                    size_t{8}, size_t{100}, size_t{1300}}) {
+  // Archive bytes (end, middle, start), the signed component ID, a byte of the component key's
+  // signature (it follows the key's SubjectPublicKeyInfo), the magic, version and header size. The
+  // publisher proofs Google adds are not part of the check: changing them changes nothing installed.
+  const std::string spki = ComponentSpki(crl, Crl().key_hash);
+  const size_t key_at = crl.find(spki);
+  const size_t id_at = crl.find(std::string(reinterpret_cast<const char*>(Crl().key_hash.data()), 16));
+  ASSERT_NE(key_at, std::string::npos);
+  ASSERT_NE(id_at, std::string::npos);
+  for (size_t at : {crl.size() - 1, crl.size() - 20000, crl.size() - 37277, id_at + 3,
+                    key_at + spki.size() + 20, size_t{0}, size_t{4}, size_t{8}}) {
     std::string bad = crl;
     bad[at] = static_cast<char>(bad[at] ^ 0x01);
     EXPECT_FALSE(VerifyCrx3(bad, Crl().key_hash).ok) << "byte " << at;
