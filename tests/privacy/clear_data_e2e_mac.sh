@@ -7,6 +7,7 @@
 # desktop input). Five runs: browse, clear (Settings dialog), verify, browse + history (veyra://history dialog), start.
 #   tests/privacy/clear_data_e2e_mac.sh [path/to/Veyra.app] [real sites, comma separated, or -]
 set -u
+command -v node >/dev/null || { [ -x /opt/homebrew/bin/brew ] && eval "$(/opt/homebrew/bin/brew shellenv)"; }
 here=$(cd "$(dirname "$0")" && pwd)
 app=${1:-$here/../../out/mac-arm64-dev/app/Release/Veyra.app}
 sites=${2:-https://en.wikipedia.org/wiki/Main_Page,https://www.cloudflare.com/}
@@ -39,6 +40,16 @@ listed() {
 pid=
 stop() {
   [ -n "$pid" ] || return
+  # Graceful first (CDP Browser.close: Chromium writes its files and cookies as on a normal quit), then SIGTERM.
+  node "${node_args[@]}" -e '(async () => {
+    try {
+      const v = await (await fetch(`http://127.0.0.1:${process.argv[1]}/json/version`)).json();
+      const ws = new WebSocket(v.webSocketDebuggerUrl);
+      ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: "Browser.close" }));
+      setTimeout(() => process.exit(0), 3000);
+    } catch { process.exit(0); }
+  })()' "$port" 2>/dev/null
+  for _ in $(seq 1 30); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
   kill -TERM "$pid" 2>/dev/null
   for _ in $(seq 1 40); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
   kill -0 "$pid" 2>/dev/null && kill -KILL "$pid" 2>/dev/null
@@ -54,6 +65,8 @@ start() {
     --veyra-start-url=about:blank
   for _ in $(seq 1 60); do pid=$(pgrep -f -- "--veyra-user-data-dir=$root" | head -1); [ -n "$pid" ] && [ -d "$prof" ] && break; sleep 0.5; done
   [ -n "$pid" ] || { echo "FAIL  Veyra did not start"; exit 1; }
+  # Up (the start-up clean-up has run) once the CDP port answers.
+  for _ in $(seq 1 60); do curl -fs "http://127.0.0.1:$port/json/version" >/dev/null && break; sleep 0.5; done
 }
 phase() { # phase <name>: one run driven by clear_data_cdp.mjs; extra checks while it runs come from $1-specific code
   start
