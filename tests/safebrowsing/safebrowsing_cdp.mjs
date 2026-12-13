@@ -27,7 +27,8 @@ frame-phish.localhost
 redir-phish.localhost
 off-phish.localhost
 private-phish.localhost
-||good.localhost/bad.html^$all
+! Address entries carry the port of the address (the test server is not on port 80).
+||good.localhost:${listPort}/bad.html^$all
 ! Shared hosts: never flagged as a whole, only by address.
 github.io
 docs.google.com
@@ -37,7 +38,7 @@ blogspot.com
 const PHISHING_V2 = PHISHING_V1 + 'newphish.localhost\n';
 const MALWARE = `! Title: Veyra test malware list
 malware.localhost
-||files.localhost/payload.zip^$all
+||files.localhost:${listPort}/payload.zip^$all
 `;
 let phishing = PHISHING_V1;
 const etagOf = (s) => `"${s.length}"`;
@@ -199,6 +200,7 @@ const cases = [
   [site('good.localhost', '/bad.html'), true, 'phishing'],
   [site('good.localhost', '/bad.html?q=1'), true, 'phishing'],
   [site('good.localhost', '/bad.htm'), false],
+  ['http://good.localhost/bad.html', false], // another port: another address
   [site('malware.localhost'), true, 'malware'],
   [site('files.localhost', '/payload.zip'), true, 'malware'],
   ['https://someone.github.io/', false],

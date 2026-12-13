@@ -59,6 +59,7 @@ bool SplitAuthority(std::string_view authority, std::string_view* host, std::str
                          }))) {
     return false;
   }
+  if (!port->empty() && std::stoi(std::string(*port)) > 65535) return false;
   return true;
 }
 
