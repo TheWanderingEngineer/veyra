@@ -2,7 +2,7 @@
 
 Warnings about phishing and malware sites from lists kept on the computer (ADR-0016,
 `app/features/safebrowsing/`). Pref `safebrowsing.enabled` (bool, default true, per profile). The lists are
-process-wide (`<user data root>/SafeBrowsing/`).
+process-wide (`<user data root>/DangerousSites/`).
 
 | Command | Args | Reply | Callers |
 |---|---|---|---|

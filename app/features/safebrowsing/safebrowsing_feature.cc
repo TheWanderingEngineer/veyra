@@ -74,10 +74,11 @@ class SafeBrowsingFeature : public Feature {
     CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
     if (cl && cl->HasSwitch(kTestListsSwitch)) test_base = cl->GetSwitchValue(kTestListsSwitch).ToString();
 #endif
-    // Process-wide folder next to the profiles: <user data root>/SafeBrowsing (like Shields' lists).
+    // Process-wide folder next to the profiles: <user data root>/DangerousSites (like Shields' lists; the
+    // "Safe Browsing" folder there is Chromium's own).
     std::string data_dir;
     if (!host.DataDir().empty()) {
-      data_dir = PathToUtf8(PathFromUtf8(host.DataDir()).parent_path().parent_path() / "SafeBrowsing");
+      data_dir = PathToUtf8(PathFromUtf8(host.DataDir()).parent_path().parent_path() / "DangerousSites");
     }
     Service& service = Service::Get();
     service.Start(this, data_dir, std::move(test_base));

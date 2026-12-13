@@ -36,8 +36,8 @@ if [ -n "$pid" ]; then
   i=0
   while kill -0 "$pid" 2>/dev/null && [ $i -lt 150 ]; do sleep 0.1; i=$((i + 1)); done
   if kill -0 "$pid" 2>/dev/null; then echo "INFO  Veyra did not quit within 15 s: killed"; kill -9 "$pid"; fi
-  if [ -f "$profile/SafeBrowsing/phishing.txt" ]; then echo "PASS  lists stored in the run's user data folder"
-  else echo "FAIL  no stored list under $profile/SafeBrowsing"; code=1; fi
+  if [ -f "$profile/DangerousSites/phishing.txt" ]; then echo "PASS  lists stored in the run's user data folder"
+  else echo "FAIL  no stored list under $profile/DangerousSites"; code=1; fi
 else
   echo "FAIL  Veyra did not start"
 fi

@@ -45,8 +45,8 @@ try {
   $code = $LASTEXITCODE
 } finally {
   [void](Stop-VeyraIsolated -Launch $launch)
-  # The lists are stored next to the profiles (<user data root>/SafeBrowsing): inside the run folder.
-  $lists = Join-Path $profileRoot 'SafeBrowsing'
+  # The lists are stored next to the profiles (<user data root>/DangerousSites): inside the run folder.
+  $lists = Join-Path $profileRoot 'DangerousSites'
   if (Test-Path -LiteralPath (Join-Path $lists 'phishing.txt')) { Write-Host "PASS  lists stored in the run's user data folder" }
   else { Write-Host "FAIL  no stored list under $lists"; $code = 1 }
   if (-not $KeepProfile) { [void](Remove-VeyraTempDir $root) }

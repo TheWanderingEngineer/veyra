@@ -1,8 +1,8 @@
 // The dangerous-site lists of the whole process (SAFE-001, docs/adr/0016-local-safe-browsing-lists.md):
 // every profile checks against the same lists, like Shields' filter lists, so they are kept once.
 //
-//   <user data root>/SafeBrowsing/<id>.txt     the last good copy of each list (atomic replace)
-//   <user data root>/SafeBrowsing/lists.state  update state (Shields' state file format)
+//   <user data root>/DangerousSites/<id>.txt     the last good copy of each list (atomic replace)
+//   <user data root>/DangerousSites/lists.state  update state (Shields' state file format)
 //
 // Loading and parsing run on a file thread; the parsed lists (core/safe_lists.h Matcher) are swapped in on
 // the UI thread, where every check runs. Updates: each list is fetched over https from its fixed address

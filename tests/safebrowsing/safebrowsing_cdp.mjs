@@ -220,6 +220,10 @@ check(wrong.length === 0, 'matching: hosts with subdomains, exact addresses, sha
 // ---------------------------------------------------------------- 2. warning, Go back
 const tab = await openTab(ui, site('good.localhost', '/start'));
 check(!!tab && (await tab.until((u) => u === site('good.localhost', '/start'))), 'unlisted site loads');
+// On a fresh profile's first page Shields may reload the frame once ("stale Shields data", a known first-start
+// race of the test profile): let that happen before the page is sent anywhere, or the reload cancels the navigation.
+await sleep(2000);
+await tab.until((u) => u === site('good.localhost', '/start'));
 await tab.js(`location.href = ${JSON.stringify(site('phish.localhost', '/login'))}`);
 check(await tab.until(isWarning('phish.localhost')), 'listed site: the tab shows the warning page', await tab.url());
 const text = () => tab.js('document.body.innerText');
