@@ -159,14 +159,29 @@ async function shot(name) {
     info(`screenshot ${name} failed: ${String(e).slice(0, 120)}`);
   }
 }
-/** Moves the pointer onto a menu row (two moves, as a real pointer arrives) without pressing. */
-async function hoverMenu(run) {
-  const r = await rect(`.ws-menu [data-run="${run}"]`);
+/** Moves the pointer onto a menu row (two moves, as a real pointer arrives) without pressing; |lead|: onto the row's
+ *  start (its icon), which an open flyout over the menu leaves in sight. */
+async function hoverMenu(run, lead = false) {
+  // The menu may still move into place (it is moved up to fit, its entrance slides): the row's place once still.
+  let r = null;
+  for (let i = 0; i < 20; i++) {
+    const was = r;
+    r = await rect(`.ws-menu [data-run="${run}"]`);
+    if (r && was && r.x === was.x && r.y === was.y) break;
+    await sleep(60);
+  }
   if (!r) return null;
-  await mouse('mouseMoved', r.x - 24, r.y - 3);
-  await mouse('mouseMoved', r.x, r.y);
-  return r;
+  const x = lead ? r.left + 18 : r.x;
+  await mouse('mouseMoved', x + 12, r.y - 3);
+  await mouse('mouseMoved', x, r.y);
+  return { ...r, x };
 }
+/** What is under a point, and the state of the submenus (for failure details). */
+const hoverState = (p) =>
+  js(`JSON.stringify({ at: (document.elementFromPoint(${p?.x}, ${p?.y})?.closest('[data-run], .flyout')?.dataset.run ?? document.elementFromPoint(${p?.x}, ${p?.y})?.className ?? 'none'),
+    expanded: [...document.querySelectorAll('.ws-menu [data-sub]')].map((e) => e.dataset.run + ':' + e.getAttribute('aria-expanded')),
+    flyout: document.querySelector('.ws-flyout .sub-list')?.dataset.sub ?? null, docs: document.querySelectorAll('.ws-flyout [data-doc]').length,
+    text: (document.querySelector('.ws-flyout')?.textContent ?? '').replace(/\\s+/g, ' ').slice(0, 80) })`);
 const flyoutOpen = (sub) => js(`!!document.querySelector('.ws-flyout .sub-list[data-sub="${sub}"]') && document.querySelector('.ws-menu [data-run="${sub}"]')?.getAttribute('aria-expanded') === 'true'`);
 async function chooseMenu(run) {
   const r = await rect(`.ws-menu [data-run="${run}"]`);
@@ -365,15 +380,16 @@ if (phase === 'main') {
       return { side: document.querySelector('.ws-flyout').dataset.side, f: [f.left, f.top, f.right, f.bottom], m: [m.left, m.right], i: [i.top, i.bottom], w: innerWidth, h: innerHeight,
         menu: document.querySelector('.ws-menu').dataset.view, role: document.querySelector('.ws-flyout').getAttribute('role') }; })()`);
     const inside = fly.f[0] >= 0 && fly.f[2] <= fly.w + 0.5 && fly.f[1] >= 0 && fly.f[3] <= fly.h + 0.5;
-    const placed = fly.side === 'over' ? fly.f[1] >= fly.i[1] - 4 && fly.f[0] > fly.m[0] + 40 : fly.side === 'right' ? fly.f[0] >= fly.m[1] - 6 : fly.f[2] <= fly.m[0] + 6;
-    check(inside && placed && fly.menu === 'menu' && fly.role === 'menu', `the flyout is a menu beside its menu (${fly.side === 'over' ? 'narrow sidebar: under its item, the rows\' start in sight' : fly.side}), inside the sidebar; the menu stays`, JSON.stringify(fly));
+    // Over the menu (a narrow sidebar): under its item, or above it when there is no room under it.
+    const placed = fly.side === 'over' ? (fly.f[1] >= fly.i[1] - 4 || fly.f[3] <= fly.i[0] + 4) && fly.f[0] > fly.m[0] + 40 : fly.side === 'right' ? fly.f[0] >= fly.m[1] - 6 : fly.f[2] <= fly.m[0] + 6;
+    check(inside && placed && fly.menu === 'menu' && fly.role === 'menu', `the flyout is a menu beside its menu (${fly.side === 'over' ? 'narrow sidebar: under or above its item, the rows\' start in sight' : fly.side}), inside the sidebar; the menu stays`, JSON.stringify(fly));
     const firstDoc = await js(`document.querySelector('.ws-flyout [data-doc]')?.dataset.doc`);
     check(firstDoc === kid, 'the last changed document is first', firstDoc);
     const recentText = await js(`document.querySelector('.ws-flyout [data-doc]')?.textContent.replace(/\\s+/g, ' ').trim()`);
     check(/^Recent board Kanban Board · (Just now|\d+ min ago)$/.test(recentText), 'a row: title, kind and when', recentText);
-    // Another item closes it (resting on Kanban Board).
-    await hoverMenu('kanban');
-    check(await until(async () => !(await js(`!!document.querySelector('.ws-flyout')`)), 1500), 'hovering another item closes the flyout');
+    // Another item closes it (resting on Kanban Board, at its start: the flyout may cover the rest of the row).
+    const kbRow = await hoverMenu('kanban', true);
+    check(await until(async () => !(await js(`!!document.querySelector('.ws-flyout')`)), 1500), 'hovering another item closes the flyout', await hoverState(kbRow));
     // Keys: Right opens it with the focus inside, Left closes it back to its item.
     await js(`document.querySelector('.ws-menu [data-run="recent"]').focus(); 1`);
     await key('ArrowRight', 'ArrowRight', 39);
@@ -406,11 +422,11 @@ if (phase === 'main') {
     check(gone?.docs?.[0]?.id === dup.id && gone.docs[0].deletedMs > 0, 'workspace.list {deleted: true}: newest deleted first, with deletedMs', JSON.stringify(gone).slice(0, 160));
     check(String(await kb.page.call('workspace.openDoc', { id: kid })).startsWith('403'), 'a page may not use workspace.openDoc (403)');
     await openMenuOnEmpty();
-    await hoverMenu('deleted');
-    check(await until(() => js(`!!document.querySelector('.ws-flyout [data-doc="${dup.id}"] .restore')`), 4000), 'Recently deleted (hovered) lists it with Restore');
+    const dl = await hoverMenu('deleted', true);
+    check(await until(() => js(`!!document.querySelector('.ws-flyout [data-doc="${dup.id}"] .restore')`), 4000), 'Recently deleted (hovered) lists it with Restore', await hoverState(dl));
     check(await js(`/30 days/.test(document.querySelector('.ws-flyout .note')?.textContent ?? '')`), 'it says how long deleted documents are kept');
     box = await rect(`.ws-flyout [data-doc="${dup.id}"]`);
-    await clickAt(box.x, box.y);
+    if (box) await clickAt(box.x, box.y);
     const durl = `veyra://kanban/?id=${dup.id}`;
     check(await until(async () => (await activeNow())?.url === durl, 6000), 'choosing it restores it and opens it in front');
     check((await call('workspace.get', { id: dup.id }))?.title === 'Launch plan copy', 'the restored document is back');

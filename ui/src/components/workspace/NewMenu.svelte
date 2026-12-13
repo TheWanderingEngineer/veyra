@@ -59,6 +59,8 @@
   let view = $state<'menu' | 'customize'>('menu');
   // The open submenu (Recent / Recently deleted), its item, and whether the keyboard opened it.
   let sub = $state<Sub | null>(null);
+  // Counts submenu openings: a list that answers after another opening (or a close) is dropped.
+  let opening = 0;
   let subAnchor = $state<HTMLElement | null>(null);
   let subFocus = $state(false);
   let flyout: HTMLDivElement | undefined = $state();
@@ -85,6 +87,7 @@
   const intent = new SubmenuIntent({
     onOpen: (i, by) => openSub(items()[i], by),
     onClose: () => {
+      opening++;
       sub = null;
       subAnchor = null;
     },
@@ -101,22 +104,33 @@
       if (by === 'key') flyout?.querySelector<HTMLElement>('[role^="menuitem"]')?.focus();
       return;
     }
-    sub = id;
-    subAnchor = item;
+    // Shown with its list (placed once, at its full size: it does not jump when the list comes), or after a moment
+    // with "Loading" when the list is slow.
+    const token = ++opening;
+    const reveal = () => {
+      if (token !== opening || sub === id) return;
+      sub = id;
+      subAnchor = item;
+    };
     const deleted = id === 'deleted';
     docs = null;
     docsFailed = false;
     now = Date.now();
+    sub = null;
+    subAnchor = null;
+    setTimeout(reveal, 150);
     call('workspace.list', deleted ? { deleted: true } : {}).then(
       (r) => {
-        if (sub !== id) return;
+        if (token !== opening) return;
         docs = parseDocList(r, deleted);
+        reveal();
         if (subFocus) void tick().then(() => flyout?.querySelector<HTMLElement>('[role^="menuitem"]')?.focus());
       },
       () => {
-        if (sub !== id) return;
+        if (token !== opening) return;
         docs = [];
         docsFailed = true;
+        reveal();
       },
     );
   }
