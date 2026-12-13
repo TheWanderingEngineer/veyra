@@ -11,7 +11,7 @@ HIS-003 (partial). Search engines, keywords and suggestions (`search.*` prefs) b
 | `settings.set` | `{key: string ≤ 128, value: boolean \| integer \| string}` | `{key, value}` (the stored value) | sidebar, `veyra://settings` |
 | `settings.reset` | `{key: string ≤ 128}` | `{key, value}` (the default) | sidebar, `veyra://settings` |
 | `settings.getTheme` | `{}` | `{theme: "system" \| "light" \| "dark", finish: Finish, params: {[param]: 0..100}, groupTitleSize: string, groupTitleWeight: string, stickyNewTab: boolean}` (the active finish's parameters and the palette's `p*` entries, `#rrggbb` or integers, THM-014; the tab group name style and whether the sidebar's "New tab" row stays in view, the stored values as they are: the sidebar falls back to the defaults for anything unknown) | sidebar, every internal page |
-| `settings.clearBrowsingData` | `{cookies?: boolean, cache?: boolean}` (at least one true) | `{ok: true, cookiesDeleted?: number}` | sidebar, `veyra://settings` |
+| `settings.clearBrowsingData` | `{cookies?: boolean, cache?: boolean}` (at least one true) | `{ok: true, cookiesDeleted?: number, restartPending: boolean}` | sidebar, `veyra://settings` |
 | `commands.runPage` | `{id: string}`: one of `downloads.open`, `history.open`, `bookmarks.manager`, `extensions.manage`, `vault.open`, `settings.themeDark`, `settings.themeLight`, `settings.themeSystem` | `{ok: true}` | `veyra://settings` only (core, `app/core/veyra_window.cc`): the actions intent search (UI-023) offers under "Best matches". `404` for any other id or when the command could not act |
 
 | Event | Data | When |
@@ -119,6 +119,11 @@ Finish parameters, `appearance.<finish>.<param>` (defaults in parentheses; `Fini
 - **Clear browsing data.** `cookies` deletes every cookie of the calling window's profile (`CefCookieManager::DeleteCookies`),
   `cache` clears the HTTP cache (`CefRequestContext::ClearHttpCache`). Other site data (local storage, IndexedDB,
   service workers) is not covered yet. History is cleared with `history.clearAll` / `history.deleteRange`.
+  Either flag also leaves a marker (`<profile>/Veyra/clear-host-lists.pending`, PRIV-022): at the next start, before
+  Chromium opens the profile, its hidden lists of visited sites are deleted in full (`app/core/profile_files.h`
+  `ChromiumHostListFiles`: `Network/Network Persistent State`, `Network/Reporting and NEL`, `Network/TransportSecurity`,
+  `DIPS`, `Shared Dictionary`, ...). `restartPending` is true when the marker was written. `cookies` also clears the
+  HTTP auth logins (`ClearHttpAuthCredentials`).
 
 ## Commands the settings page uses from other features
 

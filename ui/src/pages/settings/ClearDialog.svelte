@@ -1,6 +1,7 @@
 <script lang="ts">
   // Confirmation dialogs of the Privacy section: clear browsing history (time range) and clear cookies / cache /
-  // saved passwords (passwords.clearAll, unchecked by default).
+  // saved passwords (passwords.clearAll, unchecked by default). Clearing history (any range), cookies or cache also
+  // removes Chromium's hidden lists of visited sites at the next start (PRIV-022); the hints say so.
   // Loaded on first use, with its styles (./dialog.css).
   import { onMount } from 'svelte';
   import Checkbox from '../../lib/controls/Checkbox.svelte';
@@ -101,7 +102,7 @@
           <label class="radio"><Radio name="range" checked={range === r.id} onchange={() => (range = r.id)} /> {r.label}</label>
         {/each}
       </fieldset>
-      <p class="hint">Only the history list is deleted; cookies and cache stay.</p>
+      <p class="hint">Cookies and cache stay. Some hidden lists of visited sites are removed in full (whatever the range) the next time Veyra starts.</p>
     {:else}
       <fieldset>
         <legend>Clear, for all time</legend>
@@ -110,8 +111,9 @@
         <label class="radio"><Checkbox checked={savedPasswords} onchange={(e) => (savedPasswords = e.currentTarget.checked)} /> Passwords</label>
       </fieldset>
       <p class="hint">
-        {savedPasswords ? 'Every saved password is deleted from this profile; the sites you never save passwords for stay. ' : ''}Private
-        windows are not affected.
+        {cookies || cache ? 'Some hidden lists of visited sites are removed the next time Veyra starts. ' : ''}{savedPasswords
+          ? 'Every saved password is deleted from this profile; the sites you never save passwords for stay. '
+          : ''}Private windows are not affected.
       </p>
     {/if}
     <div class="actions">

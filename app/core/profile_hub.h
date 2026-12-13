@@ -201,6 +201,10 @@ class ProfileHub {
   std::string root_;
   profiles::ProfileStore store_;
   std::map<int64_t, std::unique_ptr<BrowserProfile>> profiles_;
+  // Profile folders whose request context was created in this run: Chromium
+  // may still hold their files after an unload, so a pending clear of their
+  // host lists (profile_files.h) waits for the next start.
+  std::vector<std::string> contexts_created_;
 };
 
 }  // namespace veyra

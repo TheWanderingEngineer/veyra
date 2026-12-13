@@ -1,16 +1,19 @@
 #include "app/features/history/history_feature.h"
 
+#include <chrono>
 #include <cmath>
 #include <limits>
 #include <string>
 #include <vector>
 
+#include "app/core/profile_files.h"
 #include "app/features/history/core/history_store.h"
 #include "app/features/history/core/history_sync_access.h"
 #include "app/features/history/core/history_url.h"
 #include "app/services/db/recovery.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
+#include "include/cef_request_context.h"
 #include "include/cef_task.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "include/wrapper/cef_helpers.h"
@@ -32,6 +35,31 @@ constexpr int64_t kMaintenanceIntervalMs = 6 * 3600 * 1000;
 void PostDelayedToUi(std::function<void()> task, int64_t delay_ms) {
   CefPostDelayedTask(TID_UI, base::BindOnce([](std::function<void()> t) { t(); }, std::move(task)),
                      delay_ms);
+}
+
+class NoopCompletion : public CefCompletionCallback {
+ public:
+  void OnComplete() override {}
+  IMPLEMENT_REFCOUNTING(NoopCompletion);
+};
+
+// PRIV-022: a history clear also reaches Chromium's own records of visited
+// sites. The certificate warnings the user clicked through (in memory) go now,
+// as in Chrome; the hidden host lists (app/core/profile_files.h: HTTP/3
+// hints, NEL, HSTS, DIPS, ...) go in full at the next start, whatever the
+// range (the dialogs say so).
+void ClearSiteRecords(FeatureHost* host) {
+  if (!host) return;
+  const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                             std::chrono::system_clock::now().time_since_epoch())
+                             .count();
+  if (!RequestHostListsClear(ProfileDirOfDataDir(host->DataDir()), now_ms)) {
+    LOG(WARNING) << "history: cannot ask for the host lists clear";
+  }
+  // CEF calls OnComplete without a null check: always pass one.
+  if (CefRefPtr<CefRequestContext> context = host->RequestContext()) {
+    context->ClearCertificateExceptions(new NoopCompletion());
+  }
 }
 
 // ------------------------------------------------------------ argument checks
@@ -472,6 +500,14 @@ void HistoryFeature::HandleCommand(const BridgeRequest& request, BridgeCallback 
       ReplyError(callback, 400, "from must not be after to");
       return;
     }
+    // hostLists: the time-range dialogs (not "Remove day") also clear the
+    // host lists (ClearSiteRecords).
+    const cef_value_type_t lists = request.args->GetType("hostLists");
+    if (lists != VTYPE_INVALID && lists != VTYPE_NULL && lists != VTYPE_BOOL) {
+      ReplyError(callback, 400, "hostLists must be a boolean");
+      return;
+    }
+    if (lists == VTYPE_BOOL && request.args->GetBool("hostLists")) ClearSiteRecords(shared->host);
     write([from, to](HistoryStore& store) { return store.DeleteRange(from, to); }, true);
     return;
   }
@@ -495,6 +531,7 @@ void HistoryFeature::HandleCommand(const BridgeRequest& request, BridgeCallback 
   }
 
   if (cmd == "history.clearAll") {
+    ClearSiteRecords(shared->host);
     write([](HistoryStore& store) { return store.ClearAll(); }, true);
     return;
   }
