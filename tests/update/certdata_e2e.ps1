@@ -61,8 +61,14 @@ function Invoke-Run([string] $phase, [string] $profileRoot, [string] $feedMode, 
   Set-Content -LiteralPath $requests -Value '' -NoNewline
   $feed = $null
   if ($feedMode) {
-    $feed = Start-Process -FilePath 'node' -ArgumentList @((Join-Path $PSScriptRoot 'certdata_feed.mjs'), $feedPort, $feedMode, "`"$requests`"") -PassThru -WindowStyle Hidden
-    Start-Sleep -Milliseconds 700
+    $feed = Start-Process -FilePath 'node' -ArgumentList @("`"$(Join-Path $PSScriptRoot 'certdata_feed.mjs')`"", $feedPort, $feedMode, "`"$requests`"") -PassThru -WindowStyle Hidden
+    # (Windows PowerShell does not quote arguments with spaces itself.) Up once it answers.
+    $up = $false
+    for ($i = 0; $i -lt 40 -and -not $up; $i++) {
+      Start-Sleep -Milliseconds 250
+      try { $c = [System.Net.Sockets.TcpClient]::new('127.0.0.1', $feedPort); $c.Close(); $up = $true } catch { }
+    }
+    Check $up "$phase`: feed stand-in listens on 127.0.0.1:$feedPort"
   }
   $extra = @("--veyra-test-remote-debugging-port=$cdp", '--disable-backgrounding-occluded-windows', '--veyra-shields-no-update',
     '--veyra-start-url=about:blank', '--veyra-certdata-test-first-check=2', "--log-net-log=$netlog", '--net-log-capture-mode=Default')
@@ -111,8 +117,8 @@ try {
   Check (Test-Path -LiteralPath (Join-Path $profileA 'CertificateRevocation\10990\manifest.json') -PathType Leaf) 'install: CRLSet manifest.json on disk'
   Check (Test-Path -LiteralPath (Join-Path $profileA 'PKIMetadata\1863\ct_config.pb') -PathType Leaf) 'install: <root>\PKIMetadata\1863\ct_config.pb on disk'
   Check (-not (Test-Path -LiteralPath (Join-Path $profileA 'CertificateRevocation\.veyra-staging'))) 'install: no staging folder left'
-  $crlBytes = [System.IO.File]::ReadAllBytes((Join-Path $profileA 'CertificateRevocation\10990\crl-set'))
-  Check ($crlBytes.Length -eq 33572) 'install: crl-set is the signed file (33572 bytes)' "$($crlBytes.Length)"
+  $crl = Get-Item -LiteralPath (Join-Path $profileA 'CertificateRevocation\10990\crl-set') -ErrorAction SilentlyContinue
+  Check ($crl -and $crl.Length -eq 33572) 'install: crl-set is the signed file (33572 bytes)' "$(if ($crl) { $crl.Length })"
 
   # 4: restart: Chromium loads them; nothing downloaded again.
   $req = Invoke-Run 'current' $profileA 'good'

@@ -4,7 +4,8 @@
 //   - every URL, DNS lookup and socket in it is loopback (127.0.0.1, ::1, localhost): no Google host
 //     (update.googleapis.com, *.gvt1.com, dl.google.com, clients2.google.com, ...) and nobody else. Allowed, as in
 //     tests/privacy/netlog_idle.ps1: an IP address only ever UDP-"connected" without a byte sent (Chromium's IPv6
-//     reachability probe to 2001:4860:4860::8888 picks a route; no packet leaves);
+//     reachability probe to 2001:4860:4860::8888 picks a route; no packet leaves), and on Windows the name
+//     lookup of "wpad" (proxy auto-detection of the OS setting, local network only);
 //   - every request of Chromium's component updater (its URLs carry "cup2key=") went to http://127.0.0.1:9/
 //     and ended with ERR_UNSAFE_PORT (-312): refused before a socket, no update for any component;
 //   - with minComponentChecks > 0: at least that many such requests (proves the updater ran and was
@@ -74,7 +75,7 @@ for (const e of log.events) {
     const h = hostOf(v);
     if (loopbackHost(h)) continue;
     note(h, type);
-    if (key === 'address' && type === 'UDP_CONNECT') {
+    if (key === 'address' && (type === 'UDP_CONNECT' || type === 'SOCKET_CONNECT')) {
       if (!udpSources.has(h)) udpSources.set(h, new Set());
       udpSources.get(h).add(e.source.id);
     }
@@ -94,7 +95,12 @@ for (const e of log.events) {
 }
 
 for (const [h, types] of outsideTypes) {
-  const probe = [...types].every((t) => t === 'UDP_CONNECT') &&
+  if (h === 'wpad' && [...types].every((t) => t.startsWith('HOST_RESOLVER'))) {
+    console.log(`INFO  ${label}: wpad: proxy auto-detection lookup on the local network (Windows "Automatically detect settings"; no Veyra or Google host)`);
+    outside.delete(h);
+    continue;
+  }
+  const probe = [...types].every((t) => t === 'UDP_CONNECT' || t === 'SOCKET_CONNECT') &&
     [...(udpSources.get(h) || [])].every((src) => !sentSources.has(src));
   if (probe) {
     console.log(`INFO  ${label}: ${h}: UDP connect without data (IPv6 reachability probe, no packet sent)`);
