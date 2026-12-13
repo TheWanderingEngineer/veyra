@@ -249,6 +249,10 @@ void PrivacyFeature::TestStep(int step) {
     CefRefPtr<CefValue> ping = context->GetPreference(privacy::kHyperlinkAuditingPref);
     TEST_CHECK("pref-hyperlink-auditing-off", ping && ping->GetType() == VTYPE_BOOL && !ping->GetBool(),
                ping && ping->GetType() == VTYPE_BOOL ? (ping->GetBool() ? "true" : "false") : "?");
+    // PRIV-004 / SEC-022: no captive-portal check or DNS probe to Google after a failed load.
+    CefRefPtr<CefValue> help = context->GetPreference(privacy::kAlternateErrorPagesPref);
+    TEST_CHECK("pref-error-help-off", help && help->GetType() == VTYPE_BOOL && !help->GetBool(),
+               help && help->GetType() == VTYPE_BOOL ? (help->GetBool() ? "true" : "false") : "?");
     // SEC-023 / SEC-021: Chromium's defaults, read back.
     TEST_CHECK("default-popups-blocked",
                context->GetContentSetting("", "", CEF_CONTENT_SETTING_TYPE_POPUPS) ==

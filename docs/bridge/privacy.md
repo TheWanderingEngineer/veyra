@@ -113,9 +113,14 @@ CookieRule = 'default' | 'allow' /* third-party cookies allowed while on this si
     Tailscale MagicDNS knows, which a public DoH provider cannot answer; `.local` still works, Chromium sends mDNS
     names to the system resolver even in secure mode). A cached answer for the provider's name can hide a fresh
     outage for its TTL: then the page keeps the plain "can't be found" wording (never a false claim).
-  - **Captive portals.** Chromium's own captive-portal handling (`CaptivePortalTabReloader`, which opens a login
-    tab with secure DNS off) needs Chrome's tab helpers and probes `http://www.gstatic.com/generate_204` (a Google
-    endpoint, PRIV-004); Veyra does not rely on it. The error page tells the user to choose Automatic for a moment.
+  - **Captive portals.** Chromium's own captive-portal handling (`CaptivePortalTabReloader`: after a secure DNS
+    network error it probes `http://connectivitycheck.gstatic.com/generate_204` with plain DNS and would open a login
+    tab with secure DNS off) and its DNS probe after lookup errors (`NetErrorTabHelper`, resolves `google.com`) both
+    run only while the profile pref `alternate_error_pages.enabled` is on. Measured on Windows (NetLog of the privacy
+    e2e, 2026-12-13): with it on, one failed secure lookup made Chromium contact `connectivitycheck.gstatic.com`.
+    Veyra now keeps it **off** in every profile (`kAlternateErrorPagesPref`, read back by the privacy e2e; PRIV-004),
+    so no Google endpoint is contacted and Chromium's login tab is not used (not tested in Veyra's tab model). The
+    error page tells the user to choose Automatic for a moment instead.
   - **VPN (VPN-003).** Chromium's DoH requests bypass proxies (`LOAD_BYPASS_PROXY` in `net/dns/dns_http_attempt.cc`),
     but nothing a VPN-covered tab loads is looked up locally: SOCKS5 gets host names and the engine resolves them
     inside the tunnel, and Chromium skips DNS pre-resolution under a fixed proxy. What still uses secure DNS while the

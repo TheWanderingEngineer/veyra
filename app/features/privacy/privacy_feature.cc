@@ -395,9 +395,11 @@ void PrivacyFeature::ApplyChromiumPrefs(int attempt) {
   const bool webrtc = SetChromiumPref(
       context, kWebRtcIpHandlingPref,
       StringValue(ChromiumWebRtcPolicy(prefs.GetString(kWebRtcPolicyKey))));
+  // PRIV-004 / SEC-022: no Google-backed help for failed loads (captive-portal check, DNS probe).
+  const bool error_help = SetChromiumPref(context, kAlternateErrorPagesPref, BoolValue(false));
   // MED-005: autoplay default and per-site allowlist.
   const bool autoplay = ApplyAutoplay(context);
-  if (cookies && webrtc && autoplay) {
+  if (cookies && webrtc && error_help && autoplay) {
     if (!setting_registration_) {
       setting_registration_ = context->AddSettingObserver(new AutoplaySettingObserver(
           [alive = alive_, this] {
