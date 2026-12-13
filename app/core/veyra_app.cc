@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <system_error>
 
+#include "app/features/certdata/core/certdata.h"
 #include "app/features/defaultbrowser/defaultbrowser.h"
 #include "app/features/feature.h"
 #include "app/features/passwords/password_renderer.h"
@@ -233,9 +234,17 @@ void VeyraApp::OnBeforeCommandLineProcessing(
   command_line->AppendSwitch("disable-background-networking");
   command_line->AppendSwitch("no-default-browser-check");
   command_line->AppendSwitch("no-first-run");
-  // update.googleapis.com + edgedl.me.gvt1.com component downloads. Re-enable
-  // selectively later for CRLSet/Widevine via our own mirror (PRIV-004).
-  command_line->AppendSwitch("disable-component-update");
+  // PRIV-004 / ADR-0016: Chromium's component updater stays on so it loads
+  // the CRLSet and PKI Metadata (CT log list) that app/features/certdata
+  // fetches from the user's own update feed, but its update checks and pings
+  // (update.googleapis.com, downloads from edgedl.me.gvt1.com) go to a
+  // loopback port Chromium refuses: no component is ever downloaded by
+  // Chromium itself. --disable-component-update on the command line still
+  // turns every component off.
+  if (!command_line->HasSwitch("disable-component-update")) {
+    command_line->AppendSwitchWithValue(certdata::kComponentUpdaterSwitch,
+                                        certdata::kComponentUpdaterSwitchValue);
+  }
   command_line->AppendSwitch("disable-domain-reliability");
   command_line->AppendSwitch("disable-sync");
   // EXT-010: skips Chromium's default external extension providers, i.e. the

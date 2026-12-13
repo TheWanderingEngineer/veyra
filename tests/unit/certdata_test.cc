@@ -281,3 +281,9 @@ TEST(CertData, ComponentUpdaterNeverReachesAServer) {
   EXPECT_NE(v.find(",disable-background-downloads"), std::string::npos);
   EXPECT_EQ(v.find("google"), std::string::npos);
 }
+
+TEST(CertData, FolderUrl) {
+  EXPECT_EQ(FolderUrl("http://100.74.232.97:8787/"), "http://100.74.232.97:8787/certdata/");
+  EXPECT_EQ(FolderUrl("http://127.0.0.1:5000"), "http://127.0.0.1:5000/certdata/");
+  EXPECT_EQ(FolderUrl("https://feed.example/veyra//"), "https://feed.example/veyra/certdata/");
+}

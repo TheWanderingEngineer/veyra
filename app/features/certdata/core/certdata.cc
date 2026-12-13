@@ -127,6 +127,12 @@ std::optional<std::vector<IndexEntry>> ParseIndex(std::string_view text, std::st
   return out;
 }
 
+std::string FolderUrl(std::string_view feed) {
+  std::string base(feed);
+  while (!base.empty() && base.back() == '/') base.pop_back();
+  return base + "/certdata/";
+}
+
 std::optional<std::string> ManifestVersion(std::string_view manifest_json) {
   if (manifest_json.size() > 64 * 1024) return std::nullopt;
   const std::optional<update::json::Value> doc = update::json::Parse(manifest_json);

@@ -91,6 +91,9 @@ bool IsSafeEntryName(std::string_view name);
 std::optional<std::string> HighestInstalledVersion(const std::filesystem::path& component_dir,
                                                    std::string_view required_file);
 
+// <feed>/certdata/ (the feed URL with or without its trailing slash).
+std::string FolderUrl(std::string_view feed);
+
 // Folder Veyra unpacks into before renaming it to the version. Not a version,
 // so Chromium's installer neither selects nor deletes it.
 inline constexpr char kStagingDir[] = ".veyra-staging";
