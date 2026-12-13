@@ -44,8 +44,12 @@ export interface ShieldsSettings {
   maxUserLists: number;
   /** SEC-023: sites where pages may open pop-ups. */
   popupAllow: string[];
+  /** PRIV-018: fingerprint protection and the sites excepted from it. */
+  fingerprinting: FingerprintLevel;
+  fingerprintAllow: string[];
 }
 
+export type FingerprintLevel = 'standard' | 'off';
 export type Toggle = 'stripTrackingParams' | 'gpc' | 'autoUpdate';
 
 type Obj = Record<string, unknown>;
@@ -115,6 +119,8 @@ export function parseSettings(v: unknown): ShieldsSettings {
       .filter((l, i, all): l is UserList => l !== null && all.findIndex((x) => x?.id === l.id) === i),
     maxUserLists: typeof v.maxUserLists === 'number' && v.maxUserLists > 0 ? Math.floor(v.maxUserLists) : 20,
     popupAllow: hosts(v.popupAllow),
+    fingerprinting: v.fingerprinting === 'off' ? 'off' : 'standard',
+    fingerprintAllow: hosts(v.fingerprintAllow),
   };
 }
 
@@ -208,6 +214,9 @@ export const shields = {
   refreshList: (id: string) => settings('shields.refreshList', { id }),
   /** SEC-023: pop-ups on a site allowed (or blocked again). */
   setPopups: (host: string, allow: boolean) => settings('shields.setPopups', { host, allow }),
+  /** PRIV-018: fingerprint protection (Standard or Off), and a site taken out of it (or back in). */
+  setFingerprinting: (fingerprinting: FingerprintLevel) => settings('shields.setSettings', { fingerprinting }),
+  setFingerprintSite: (host: string, protect: boolean) => settings('shields.setFingerprint', { host, protect }),
   async exportText(): Promise<string> {
     const reply = await api.call('shields.export');
     if (!isObj(reply) || typeof reply.text !== 'string') throw new Error('malformed shields.export reply');

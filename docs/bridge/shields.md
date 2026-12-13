@@ -1,21 +1,21 @@
 # shields bridge
 
 Feature: `app/features/shields/` (SHLD-001..SHLD-005, SHLD-008, SHLD-011, PRIV-011, PRIV-012, PRIV-013,
-PRIV-017, INC-007). The engine is Brave's adblock-rust (ADR-0005) behind a C ABI
+PRIV-017, PRIV-018, INC-007). The engine is Brave's adblock-rust (ADR-0005) behind a C ABI
 (`app/services/shields/rust/`), wrapped by the CEF-free service `app/services/shields/`. The feature is the
 `CefResourceRequestHandler` of every window (`Feature::GetResourceRequestHandler`).
 
 Callers: the sidebar (`veyra://ui/`) may call everything; `veyra://settings/` may call `shields.getSettings`,
 `shields.setSettings`, `shields.setList`, `shields.updateLists`, `shields.setSiteList`, `shields.setSite` (with
 `host`), `shields.export`, `shields.import`, `shields.addList`, `shields.removeList`, `shields.refreshList` and
-`shields.setPopups` (with `host`).
+`shields.setPopups` and `shields.setFingerprint` (with `host`).
 
 | Command | Args | Reply | Callers |
 |---|---|---|---|
 | `shields.get` | `{tabId?: number}` (default: the caller window's active tab) | `TabShields` | sidebar |
 | `shields.setSite` | `{tabId?: number, host?: string, enabled?: boolean, level?: SiteLevel}` | `TabShields` when called for a tab, else `Settings` | sidebar, settings (`host` only) |
 | `shields.getSettings` | `{}` | `Settings` | sidebar, settings |
-| `shields.setSettings` | `{level?: Level, stripTrackingParams?: boolean, gpc?: boolean, autoUpdate?: boolean}` | `Settings` | sidebar, settings |
+| `shields.setSettings` | `{level?: Level, stripTrackingParams?: boolean, gpc?: boolean, autoUpdate?: boolean, fingerprinting?: "standard" \| "off"}` | `Settings` | sidebar, settings |
 | `shields.setList` | `{id: string, enabled: boolean}` | `Settings` | sidebar, settings |
 | `shields.updateLists` | `{}` | `{ok: true}`; progress arrives as `shields.settingsChanged` | sidebar, settings |
 | `shields.setSiteList` | `{list: "allow" \| "block", hosts: string[]}` (≤ 5000 entries, replaces the list) | `Settings` plus `rejected: string[]` (entries that are not host names) | sidebar, settings |
@@ -30,6 +30,7 @@ Callers: the sidebar (`veyra://ui/`) may call everything; `veyra://settings/` ma
 | `shields.removeList` | `{id: string}` (a `UserList.id`) | `Settings`; 404 unknown | sidebar, settings |
 | `shields.refreshList` | `{id: string}` | `Settings`; downloads that list now (conditional request) | sidebar, settings |
 | `shields.setPopups` | `{tabId?: number, host?: string, allow: boolean}` | `TabShields` for a tab, else `Settings`; SEC-023 "Allow on this site" (`allow: false` also removes parent domains that cover the site); 403 private | sidebar, settings (`host` only) |
+| `shields.setFingerprint` | `{tabId?: number, host?: string, protect: boolean}` | `TabShields` for a tab, else `Settings`; PRIV-018 per-site fingerprint protection (`protect: false` adds the site to `fingerprintAllow`, `protect: true` removes it and parent domains that cover it); reload to apply; 403 private | sidebar, settings (`host` only) |
 | `shields.testPerf` | `{tabId?: number}` | `{perf: string}` (the content agent's last timing report, JSON; asks the tab for a new one) | test builds only |
 | `shields.testPopups` | `{clear?: boolean}` | `{decisions: {tabId, url, reason, blocked}[]}` (the last 50 pop-up decisions) | test builds only |
 
@@ -63,6 +64,8 @@ TabShields = {
   private: boolean,        // private window: at least 'standard' (INC-007), site changes memory-only
   popups: number,          // SEC-023: pop-ups / new tabs blocked on this page (also counted in blocked)
   popupsAllowed: boolean,  // the pop-up guard is off for this site ("Allow on this site")
+  fingerprint: number,     // PRIV-018 panel switch: 0 none (setting Off / not a web page), 1 protected, 2 site excepted
+  fingerprintOn: boolean,  // protection applies to this site now (setting on, Shields not off for it, no exception)
 }
 
 Settings = {
@@ -79,6 +82,8 @@ Settings = {
   userLists: UserList[],          // SHLD-002: lists the user added by address (≤ maxUserLists)
   maxUserLists: number,           // 20
   popupAllow?: string[],          // SEC-023: sites that may open pop-ups (pref shields.popupAllow)
+  fingerprinting?: "standard" | "off", // PRIV-018, default "standard" (pref shields.fingerprinting)
+  fingerprintAllow?: string[],    // PRIV-018: sites with fingerprint protection off (pref shields.fingerprintAllow)
 }
 
 UserList = {
@@ -190,14 +195,35 @@ See ADR-0005 and `app/features/shields/shields_feature.h` for the full descripti
   layers only after the browser blocked a pop-up they caused). Each blocked pop-up counts in `blocked` and
   `popups`. `shields.setPopups` turns the guard off per site (pref `shields.popupAllow`, synced); reload to apply
   to open pages. The scriptlet `veyra-defuse-overlays.js` (`defuse-overlays.js`) does the same for lists.
+- **Fingerprint protection (PRIV-018, `core/fingerprint.h`, `fingerprint_renderer.cc`).** Brave-style "farbling":
+  the browser makes a random 32-byte session key at start (one for the profile, one for private windows, made new
+  when the last private window closes; never stored) and sends it with the renderer policy (`fp`, `fpKey`,
+  `fpAllow`). Each frame's seed is SipHash(key, eTLD+1 of the top-level page), so iframes of any origin use the
+  top site's values. At `OnLoadStart` (before any page script, every frame, about:blank / srcdoc / data: / blob:
+  included) native CEF functions replace: canvas `toDataURL` / `toBlob` / 2D `getImageData`, `OffscreenCanvas`
+  `convertToBlob` / its 2D `getImageData` (a noised copy is read; the canvas itself is untouched), WebGL / WebGL2
+  `readPixels` (RGBA / UNSIGNED_BYTE) and `getParameter` (UNMASKED_VENDOR / UNMASKED_RENDERER generalized to the
+  GPU maker, e.g. "ANGLE (NVIDIA, NVIDIA Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)"), `AudioBuffer`
+  `getChannelData` / `copyFromChannel` and the four `AnalyserNode` get*Data methods, `navigator.hardwareConcurrency`
+  (2/4/6/8, never above the real count) and `deviceMemory` (4 or 8, never above the real value; below 4 unchanged), and the
+  `BatteryManager` getters (a desktop on mains: charging, level 1). Noise: the low bit of a colour channel of
+  about 8 + pixels/2048 opaque pixels (never alpha), audio samples scaled by 1 ± 2^-20, analyser bytes ±1; the
+  noise depends on the seed and on the content, so re-reading the same content gives the same values. Applies when
+  `shields.fingerprinting` is not "off", Shields are not off for the site, and the site is not in
+  `shields.fingerprintAllow`; independent of the Shields level. The decision reaches the browser in the agent's
+  hello (arg 4); a renderer that started on stale data is reloaded once. Install failures keep the original
+  functions (test builds log `FPTEST`). Cost (Windows, measured by `tests/privacy/fingerprint_e2e`): each replaced call
+  crosses into native code and back, about 6 µs (a WebGL `getParameter` 6 µs instead of 0.14 µs); a 1000×1000
+  `getImageData` 3.1 ms instead of 2.4 ms. Gaps (workers, worklets, fonts): `docs/KNOWN_GAPS.md`.
 - **Lists added by address (SHLD-002).** `shields.addList` takes an https address (redirects are not followed:
   the error names the new address). Only that address is fetched, at once and then with the daily update
   (ETag / If-Modified-Since); ≤ 10 MB and ≤ 300,000 rules, ≥ 1 rule; a failed download keeps the last good copy.
   They join the standard engine (all levels except off). Process-wide like the built-in lists; the list of
   addresses (with on/off) is mirrored to the pref `shields.userLists` and so syncs; a device with none adopts the
   synced ones at start or when they change.
-- **Sync (SHLD-010):** `shields.customRules`, `shields.pickerRules`, `shields.userLists`, `shields.popupAllow` and
-  the level prefs sync with the other settings (the `shields.` prefix); the per-site lists in `shields.db` do not
+- **Sync (SHLD-010):** `shields.customRules`, `shields.pickerRules`, `shields.userLists`, `shields.popupAllow`,
+  `shields.fingerprinting`, `shields.fingerprintAllow` and the level prefs sync with the other settings (the
+  `shields.` prefix); the per-site lists in `shields.db` do not
   sync yet.
 - **Switches (tests):** `--veyra-shields-test[=keep]` runs the offline end-to-end check
   (`tests/shields/shields_e2e.ps1`); `--veyra-shields-no-update` disables automatic list updates;

@@ -9,12 +9,14 @@
 #include <vector>
 
 #include "app/core/ui_scheme.h"
+#include "app/features/shields/core/fingerprint.h"
 #include "app/features/shields/core/tracking_params.h"
 #include "app/features/shields/list_updater.h"
 #include "app/features/shields/shields_renderer.h"
 #include "app/services/shields/engine.h"
 #include "app/services/shields/filter_lists.h"
 #include "include/cef_process_message.h"
+#include "app/services/crypto/crypto.h"
 #include "app/services/prefs/prefs.h"
 #include "app/services/shields/shields_service.h"
 #include "app/services/util/utf8_path.h"
@@ -44,6 +46,11 @@ constexpr char kPickerRulesKey[] = "shields.pickerRules";
 // SEC-023: sites where the pop-up guard is off, one site key per line.
 constexpr char kPopupAllowKey[] = "shields.popupAllow";
 constexpr size_t kMaxPopupAllowSites = 2000;
+// PRIV-018: fingerprint protection ("standard" | "off") and the sites excepted
+// from it, one site key per line (both synced).
+constexpr char kFingerprintKey[] = "shields.fingerprinting";
+constexpr char kFingerprintAllowKey[] = "shields.fingerprintAllow";
+constexpr size_t kMaxFingerprintAllowSites = 2000;
 // SHLD-002: the user-added filter lists, JSON [{url, enabled}] (a mirror of
 // the process-wide lists, so they sync).
 constexpr char kUserListsKey[] = "shields.userLists";
@@ -126,6 +133,30 @@ double Ms(int64_t v) {
   return static_cast<double>(v);  // JSON numbers (exact below 2^53).
 }
 
+// Site keys from a pref holding one per line (invalid lines skipped).
+std::shared_ptr<std::set<std::string, std::less<>>> SiteLines(const std::string& text, size_t max) {
+  auto sites = std::make_shared<std::set<std::string, std::less<>>>();
+  size_t pos = 0;
+  while (pos < text.size() && sites->size() < max) {
+    size_t end = text.find('\n', pos);
+    if (end == std::string::npos) end = text.size();
+    if (std::optional<std::string> host = shields::NormalizeHost(text.substr(pos, end - pos), true)) {
+      sites->insert(*host);
+    }
+    pos = end + 1;
+  }
+  return sites;
+}
+
+// A new random session key for fingerprint protection (hex).
+std::string NewFingerprintKey() {
+  const crypto::Bytes bytes = crypto::RandomBytes(32);
+  fingerprint::SessionKey key{};
+  if (bytes.size() != key.size()) return {};  // No randomness: no protection (never a fixed key).
+  for (size_t i = 0; i < key.size(); ++i) key[i] = bytes[i];
+  return fingerprint::KeyToHex(key);
+}
+
 // Per-line problems of a custom rules text: [{line, text, message}] (at most
 // 200). Comments and empty lines are fine.
 CefRefPtr<CefListValue> RuleErrors(const std::string& text) {
@@ -173,6 +204,10 @@ void ShieldsFeature::Start(FeatureHost& host) {
   prefs.Register(kPickerRulesKey, std::string());
   prefs.Register(kPopupAllowKey, std::string());
   prefs.Register(kUserListsKey, std::string());
+  prefs.Register(kFingerprintKey, std::string("standard"));
+  prefs.Register(kFingerprintAllowKey, std::string());
+  fp_key_ = NewFingerprintKey();
+  fp_private_key_ = NewFingerprintKey();
 
 #if VEYRA_TEST_HOOKS
   CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
@@ -313,20 +348,9 @@ void ShieldsFeature::RebuildPolicy() {
   policy->custom_allow = custom_allow_engine_;
   policy->custom_scriptlets = custom_scriptlets_;
   policy->custom_popup = custom_popup_engine_;
-  {
-    auto allow = std::make_shared<std::set<std::string, std::less<>>>();
-    const std::string text = prefs.GetString(kPopupAllowKey);
-    size_t pos = 0;
-    while (pos < text.size() && allow->size() < kMaxPopupAllowSites) {
-      size_t end = text.find('\n', pos);
-      if (end == std::string::npos) end = text.size();
-      if (std::optional<std::string> host = shields::NormalizeHost(text.substr(pos, end - pos), true)) {
-        allow->insert(*host);
-      }
-      pos = end + 1;
-    }
-    policy->popup_allow = std::move(allow);
-  }
+  policy->popup_allow = SiteLines(prefs.GetString(kPopupAllowKey), kMaxPopupAllowSites);
+  policy->fingerprinting = prefs.GetString(kFingerprintKey) != "off";
+  policy->fingerprint_allow = SiteLines(prefs.GetString(kFingerprintAllowKey), kMaxFingerprintAllowSites);
   ShieldsService::Get().SetRendererGpc(policy->gpc);
   state_->SetPolicy(std::move(policy));
   ++policy_gen_;
@@ -363,8 +387,9 @@ void ShieldsFeature::OnTabClosed(const TabInfo& info, bool window_closing) {
   pickers_.erase(info.browser_id);
   popup_guards_.erase(info.browser_id);
   recent_picks_.erase(info.browser_id);
-  if (info.is_private && private_tabs_.erase(info.tab_id) && private_tabs_.empty() &&
-      private_sites_) {
+  if (info.is_private && private_tabs_.erase(info.tab_id) && private_tabs_.empty()) {
+    // PRIV-018: the next private window is another session for fingerprinting.
+    fp_private_key_ = NewFingerprintKey();
     private_sites_.reset();  // INC-002: forgotten with the last private tab.
     RebuildPolicy();
   }
@@ -412,7 +437,20 @@ CefRefPtr<CefDictionaryValue> ShieldsFeature::RendererPolicy(bool is_private) co
   }
   d->SetDictionary("levels", levels);
   d->SetString("customScriptlets", policy->custom_scriptlets);
+  // PRIV-018 (fingerprint_renderer.h). No key (no randomness): no protection.
+  const std::string& key = is_private ? fp_private_key_ : fp_key_;
+  d->SetBool("fp", policy->fingerprinting && !key.empty());
+  d->SetString("fpKey", key);
+  d->SetList("fpAllow", policy->fingerprint_allow ? ToList(*policy->fingerprint_allow) : CefListValue::Create());
   return d;
+}
+
+bool ShieldsFeature::FingerprintFor(const std::string& site_key, bool is_private) const {
+  const std::shared_ptr<const ShieldsPolicy> policy = state_->policy();
+  const std::set<std::string, std::less<>> none;
+  return !(is_private ? fp_private_key_ : fp_key_).empty() &&
+         fingerprint::ProtectionApplies(policy->fingerprinting, policy->Sites(is_private),
+                                        policy->fingerprint_allow ? *policy->fingerprint_allow : none, site_key);
 }
 
 void ShieldsFeature::AddTabExtraInfo(bool is_private, CefRefPtr<CefDictionaryValue> extra_info) {
@@ -487,8 +525,9 @@ bool ShieldsFeature::OnFrameMessage(const TabInfo& info, CefRefPtr<CefFrame> fra
   if (t == "hello") {
     const std::string custom_hash =
         args->GetSize() > 3 && args->GetType(3) == VTYPE_STRING ? args->GetString(3).ToString() : "";
+    const bool fingerprint = args->GetSize() > 4 && args->GetType(4) == VTYPE_BOOL && args->GetBool(4);
     OnAgentHello(info, frame, m->GetType("off") == VTYPE_BOOL && m->GetBool("off"), payload_gen,
-                 policy_gen, custom_hash);
+                 policy_gen, custom_hash, fingerprint);
   } else if (t == "ids") {
     OnAgentIds(info, frame, m);
   } else if (t == "pick") {
@@ -524,7 +563,7 @@ bool ShieldsFeature::OnFrameMessage(const TabInfo& info, CefRefPtr<CefFrame> fra
 
 void ShieldsFeature::OnAgentHello(const TabInfo& info, CefRefPtr<CefFrame> frame, bool off,
                                   double payload_gen, double policy_gen,
-                                  const std::string& custom_hash) {
+                                  const std::string& custom_hash, bool fingerprint) {
   const Level level = FrameLevel(info, frame);
   const std::string frame_id = frame->GetIdentifier().ToString();
   auto reload_once = [&](const char* why) {
@@ -559,6 +598,12 @@ void ShieldsFeature::OnAgentHello(const TabInfo& info, CefRefPtr<CefFrame> frame
       }
     }
     if (off != (level == Level::kOff) && reload_once("policy")) return;
+    // PRIV-018: the same for fingerprint protection (on or off for the page).
+    const std::string page_url = frame->IsMain() ? frame->GetURL().ToString() : info.url;
+    if (fingerprint != FingerprintFor(shields::SiteKeyForUrl(page_url), info.is_private) &&
+        reload_once("fingerprint protection")) {
+      return;
+    }
   }
   PushPayloadIfStale(frame, payload_gen);
   if (off) return;
@@ -903,6 +948,12 @@ CefRefPtr<CefDictionaryValue> ShieldsFeature::TabDict(const TabInfo& info) const
   // the guard is off for the site.
   d->SetInt("popups", state_->Popups(info.browser_id));
   d->SetBool("popupsAllowed", applicable && policy->PopupsAllowed(site));
+  // PRIV-018: the panel's switch (0: none, the setting is Off or the page is
+  // not a web page; 1: protected; 2: the site is excepted) and what applies.
+  d->SetInt("fingerprint", !applicable || !policy->fingerprinting ? 0
+                           : policy->FingerprintExcepted(site)  ? 2
+                                                                : 1);
+  d->SetBool("fingerprintOn", applicable && FingerprintFor(site, info.is_private));
   return d;
 }
 
@@ -968,6 +1019,8 @@ CefRefPtr<CefDictionaryValue> ShieldsFeature::SettingsDict() const {
   d->SetList("userLists", user);
   d->SetInt("maxUserLists", static_cast<int>(shields::kMaxUserLists));
   if (policy->popup_allow) d->SetList("popupAllow", ToList(*policy->popup_allow));
+  d->SetString("fingerprinting", policy->fingerprinting ? "standard" : "off");
+  if (policy->fingerprint_allow) d->SetList("fingerprintAllow", ToList(*policy->fingerprint_allow));
   d->SetList("allowlist", ToList(sites_.allow));
   d->SetList("blocklist", ToList(sites_.block));
   d->SetList("siteLevels", SiteLevelsList(sites_));
@@ -990,7 +1043,7 @@ bool ShieldsFeature::AllowCommandFromPage(std::string_view page_host,
          cmd == "shields.getRules" || cmd == "shields.setCustomRules" ||
          cmd == "shields.validateRules" || cmd == "shields.removePickerRule" ||
          cmd == "shields.addList" || cmd == "shields.removeList" || cmd == "shields.refreshList" ||
-         cmd == "shields.setPopups";
+         cmd == "shields.setPopups" || cmd == "shields.setFingerprint";
 }
 
 bool ShieldsFeature::ResolveTab(const BridgeRequest& request, TabInfo* out) const {
@@ -1067,6 +1120,7 @@ void ShieldsFeature::HandleCommand(const BridgeRequest& request, BridgeCallback 
   if (cmd == "shields.removePickerRule") return RemovePickerRule(request, callback);
   // ---- pop-up guard (SEC-023) and user-added lists (SHLD-002) ----
   if (cmd == "shields.setPopups") return SetPopups(request, callback);
+  if (cmd == "shields.setFingerprint") return SetFingerprint(request, callback);
   if (cmd == "shields.addList") return AddList(request, callback);
   if (cmd == "shields.removeList" || cmd == "shields.refreshList") {
     if (request.args->GetType("id") != VTYPE_STRING) return ReplyError(callback, 400, "id required");
@@ -1196,11 +1250,16 @@ void ShieldsFeature::SetSettings(const BridgeRequest& request, BridgeCallback ca
       return ReplyError(callback, 400, std::string(key) + " must be a boolean");
     }
   }
+  if (args->HasKey("fingerprinting")) {
+    const std::string v = args->GetType("fingerprinting") == VTYPE_STRING ? args->GetString("fingerprinting").ToString() : "";
+    if (v != "standard" && v != "off") return ReplyError(callback, 400, "fingerprinting must be \"standard\" or \"off\"");
+  }
   if (args->HasKey("level")) prefs.Set(kLevelKey, args->GetString("level").ToString());
   if (args->HasKey("stripTrackingParams")) {
     prefs.Set(kStripKey, args->GetBool("stripTrackingParams"));
   }
   if (args->HasKey("gpc")) prefs.Set(kGpcKey, args->GetBool("gpc"));
+  if (args->HasKey("fingerprinting")) prefs.Set(kFingerprintKey, args->GetString("fingerprinting").ToString());
   if (args->HasKey("autoUpdate")) ShieldsService::Get().SetAutoUpdate(args->GetBool("autoUpdate"));
   ReplyDictionary(callback, SettingsDict());
 }
@@ -1468,6 +1527,52 @@ void ShieldsFeature::SetPopups(const BridgeRequest& request, BridgeCallback call
   std::string text;
   for (const std::string& s : sites) text += s + "\n";
   host_->Prefs().Set(kPopupAllowKey, text);  // Observer: RebuildPolicy + broadcasts.
+  if (for_tab) {
+    TabInfo fresh;
+    if (!host_->FindTabByBrowserId(tab.browser_id, &fresh)) fresh = tab;
+    return ReplyDictionary(callback, TabDict(fresh));
+  }
+  ReplyDictionary(callback, SettingsDict());
+}
+
+// ------------------------------------- fingerprint protection (PRIV-018)
+
+// {tabId, protect} (the Shields panel) or {host, protect} (Settings): the
+// site out of (protect false) or back into (true) fingerprint protection.
+void ShieldsFeature::SetFingerprint(const BridgeRequest& request, BridgeCallback callback) {
+  const CefRefPtr<CefDictionaryValue>& args = request.args;
+  if (args->GetType("protect") != VTYPE_BOOL) return ReplyError(callback, 400, "protect required");
+  if (request.is_private) return ReplyError(callback, 403, "not available in private windows");
+  TabInfo tab;
+  bool for_tab = false;
+  std::string site;
+  if (args->GetType("host") == VTYPE_STRING) {
+    std::optional<std::string> host = shields::NormalizeHost(args->GetString("host").ToString(), true);
+    if (!host) return ReplyError(callback, 400, "invalid host");
+    site = *host;
+  } else {
+    if (!ResolveTab(request, &tab)) return ReplyError(callback, 404, "no such tab");
+    site = shields::SiteKeyForUrl(tab.url);
+    if (site.empty()) return ReplyError(callback, 409, "Shields do not apply to this page");
+    for_tab = true;
+  }
+  std::set<std::string, std::less<>> sites;
+  if (const auto current = state_->policy()->fingerprint_allow) sites = *current;
+  if (!args->GetBool("protect")) {
+    if (sites.size() >= kMaxFingerprintAllowSites) return ReplyError(callback, 409, "too many sites");
+    sites.insert(site);
+  } else {
+    // The site and every parent domain that covers it.
+    for (std::string_view key = site;;) {
+      sites.erase(std::string(key));
+      const size_t dot = key.find('.');
+      if (dot == std::string_view::npos) break;
+      key.remove_prefix(dot + 1);
+    }
+  }
+  std::string text;
+  for (const std::string& s : sites) text += s + "\n";
+  host_->Prefs().Set(kFingerprintAllowKey, text);  // Observer: RebuildPolicy + broadcasts.
   if (for_tab) {
     TabInfo fresh;
     if (!host_->FindTabByBrowserId(tab.browser_id, &fresh)) fresh = tab;

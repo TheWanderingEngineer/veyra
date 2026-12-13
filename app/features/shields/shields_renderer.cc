@@ -3,10 +3,12 @@
 #include <chrono>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "app/features/shields/core/fingerprint.h"
 #include "app/features/shields/core/site_policy.h"
 #include "app/services/shields/engine.h"
 #include "app/services/shields/filter_lists.h"
@@ -56,6 +58,10 @@ struct Policy {
   bool is_private = false;
   shields::SiteSettings sites;  // allow + levels (no blocklist: browser only)
   std::string custom_scriptlets;
+  // PRIV-018 fingerprint protection.
+  bool fp = false;
+  std::string fp_key;  // 64 hex chars
+  std::set<std::string, std::less<>> fp_allow;
 };
 
 std::shared_ptr<const Policy> ParsePolicy(CefRefPtr<CefDictionaryValue> d) {
@@ -81,6 +87,14 @@ std::shared_ptr<const Policy> ParsePolicy(CefRefPtr<CefDictionaryValue> d) {
     }
   }
   p->custom_scriptlets = d->GetString("customScriptlets").ToString();
+  p->fp = d->GetType("fp") == VTYPE_BOOL && d->GetBool("fp");
+  p->fp_key = d->GetString("fpKey").ToString();
+  if (!fingerprint::KeyFromHex(p->fp_key)) p->fp = false;
+  if (CefRefPtr<CefListValue> l = d->GetType("fpAllow") == VTYPE_LIST ? d->GetList("fpAllow") : nullptr) {
+    for (size_t i = 0; i < l->GetSize(); ++i) {
+      if (l->GetType(i) == VTYPE_STRING) p->fp_allow.insert(l->GetString(i).ToString());
+    }
+  }
   return p;
 }
 
@@ -194,18 +208,23 @@ const shields::Engine* CustomEngine(const std::string& text) {
   return it->second.get();
 }
 
-// The top-level page URL of |frame| (its own URL for the main frame, else
-// the last of location.ancestorOrigins, read before the frame's scripts).
 std::string TopUrl(CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context) {
-  if (frame->IsMain()) return frame->GetURL().ToString();
-  CefRefPtr<CefV8Value> v;
-  CefRefPtr<CefV8Exception> e;
-  if (context->Eval("(() => { try { const a = location.ancestorOrigins; return a.length ? a[a.length - 1] : ''; } catch (e) { return ''; } })()",
-                    CefString(), 0, v, e) &&
-      v && v->IsString()) {
-    return v->GetStringValue().ToString() + "/";
-  }
-  return {};
+  return ShieldsTopUrl(frame, context);
+}
+
+// The policy of |browser_id|'s tab; else the newest one this process has (a
+// renderer process serves one profile; a browser without extra_info is one
+// Chromium made by itself).
+std::shared_ptr<const Policy> PolicyFor(int browser_id) {
+  Store& s = S();
+  auto it = s.policies.find(browser_id);
+  if (it != s.policies.end() && it->second) return it->second;
+  return s.latest[0] ? s.latest[0] : s.latest[1];
+}
+
+// PRIV-018: fingerprint protection for a page whose top-level page is |top|.
+bool FingerprintOn(const Policy& policy, const std::string& top) {
+  return policy.fp && fingerprint::ProtectionApplies(true, policy.sites, policy.fp_allow, shields::SiteKeyForUrl(top));
 }
 
 void RunScript(CefRefPtr<CefV8Context> context, const std::string& script, const char* label) {
@@ -225,8 +244,12 @@ void RunScript(CefRefPtr<CefV8Context> context, const std::string& script, const
 class Agent : public CefV8Handler {
  public:
   Agent(CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context, double policy_gen,
-        std::string custom_hash)
-      : frame_(frame), context_(context), policy_gen_(policy_gen), custom_hash_(std::move(custom_hash)) {}
+        std::string custom_hash, bool fingerprint)
+      : frame_(frame),
+        context_(context),
+        policy_gen_(policy_gen),
+        custom_hash_(std::move(custom_hash)),
+        fingerprint_(fingerprint) {}
 
   bool Install() {
     const std::string_view js = shields::AgentScript();
@@ -275,6 +298,7 @@ class Agent : public CefV8Handler {
     args->SetDouble(1, S().payload_gen);
     args->SetDouble(2, policy_gen_);
     args->SetString(3, custom_hash_);
+    args->SetBool(4, fingerprint_);
     frame_->SendProcessMessage(PID_BROWSER, m);
     return true;
   }
@@ -313,6 +337,7 @@ class Agent : public CefV8Handler {
   CefRefPtr<CefV8Context> context_;
   double policy_gen_;
   std::string custom_hash_;
+  bool fingerprint_;
   CefRefPtr<CefV8Value> send_;
   CefRefPtr<CefV8Value> api_;
   CefRefPtr<CefV8Value> receive_;
@@ -339,6 +364,7 @@ void InstallScriptletsAndAgent(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame
   const std::string top = TopUrl(frame, context);
   const Level level = shields::EffectiveLevel(policy.global, policy.sites,
                                               shields::SiteKeyForUrl(top), policy.is_private);
+  const bool fingerprint = FingerprintOn(policy, top);
   if (level == Level::kOff) {
     // No agent here; still tell the browser which data this was decided
     // with (it corrects a decision made with stale settings).
@@ -347,6 +373,7 @@ void InstallScriptletsAndAgent(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame
     m->GetArgumentList()->SetDouble(1, s.payload_gen);
     m->GetArgumentList()->SetDouble(2, policy.gen);
     m->GetArgumentList()->SetString(3, ShieldsTextHash(policy.custom_scriptlets));
+    m->GetArgumentList()->SetBool(4, fingerprint);
     frame->SendProcessMessage(PID_BROWSER, m);
     return;
   }
@@ -378,7 +405,7 @@ void InstallScriptletsAndAgent(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame
     old->second->Detach();
     agents.erase(old);
   }
-  CefRefPtr<Agent> agent = new Agent(frame, context, policy.gen, ShieldsTextHash(policy.custom_scriptlets));
+  CefRefPtr<Agent> agent = new Agent(frame, context, policy.gen, ShieldsTextHash(policy.custom_scriptlets), fingerprint);
   if (agent->Install()) {
     agents[id] = agent;
   } else {
@@ -459,6 +486,27 @@ bool HandleShieldsRendererMessage(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFr
     return true;
   }
   return false;
+}
+
+std::string ShieldsTopUrl(CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context) {
+  if (!frame) return {};
+  if (frame->IsMain()) return frame->GetURL().ToString();
+  if (!context) return {};
+  CefRefPtr<CefV8Value> v;
+  CefRefPtr<CefV8Exception> e;
+  if (context->Eval("(() => { try { const a = location.ancestorOrigins; return a.length ? a[a.length - 1] : ''; } catch (e) { return ''; } })()",
+                    CefString(), 0, v, e) &&
+      v && v->IsString()) {
+    return v->GetStringValue().ToString() + "/";
+  }
+  return {};
+}
+
+bool ShieldsFingerprintKey(int browser_id, const std::string& top_url, std::string* key_hex) {
+  const std::shared_ptr<const Policy> policy = PolicyFor(browser_id);
+  if (!policy || !FingerprintOn(*policy, top_url)) return false;
+  if (key_hex) *key_hex = policy->fp_key;
+  return true;
 }
 
 }  // namespace veyra

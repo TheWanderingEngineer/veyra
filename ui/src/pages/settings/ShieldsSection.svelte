@@ -4,6 +4,7 @@
   // the <section> and its heading; SHLD-007: custom rules and the elements hidden with the element picker; events arrive through onPageEvent; SHLD-002 lists added by address; SEC-023 sites allowed to open pop-ups. Data layer: ./shieldsApi.ts.
   import { onMount } from 'svelte';
   import Radio from '../../lib/controls/Radio.svelte';
+  import Select from '../../lib/controls/Select.svelte';
   import Switch from '../../lib/controls/Switch.svelte';
   import { onPageEvent } from './api';
   import {
@@ -16,6 +17,7 @@
     type RuleError,
     type ShieldsRules,
     type ShieldsSettings,
+    type FingerprintLevel,
     type Toggle,
   } from './shieldsApi';
   import { toast } from '../../lib/toast';
@@ -35,6 +37,12 @@
     { key: 'gpc', label: 'Send Global Privacy Control signal', hint: 'Tells websites not to sell or share your data.' },
     { key: 'autoUpdate', label: 'Update filter lists automatically', hint: 'Applies to every profile.' },
   ];
+  // PRIV-018.
+  const FINGERPRINTING: { value: FingerprintLevel; label: string }[] = [
+    { value: 'standard', label: 'Standard' },
+    { value: 'off', label: 'Off' },
+  ];
+
   const SITE_LISTS = [
     { id: 'allow', title: 'Sites with Shields off', hint: 'Nothing is blocked on these sites.', add: 'Turn off for site' },
     { id: 'block', title: 'Always blocked', hint: 'Requests to these hosts and their subdomains are always blocked.', add: 'Block host' },
@@ -348,6 +356,45 @@
         />
       </div>
     {/each}
+    <div class="row" id="shields-fingerprint">
+      <div class="text">
+        <label class="label" for="sh-fingerprint">Fingerprint protection</label>
+        <span class="hint">
+          Sites get slightly different canvas, WebGL and audio readouts and fewer hardware details, different for each
+          site and each time Veyra starts, so they cannot recognize you by your device. Turn it off for one site from
+          the Shields button if the site misbehaves.
+        </span>
+      </div>
+      <Select
+        id="sh-fingerprint"
+        value={st.fingerprinting}
+        options={FINGERPRINTING}
+        onchange={async (v) => {
+          try {
+            s = await shields.setFingerprinting(v);
+            return true;
+          } catch (e) {
+            say(`Could not change fingerprint protection: ${message(e)}`, true);
+            return false;
+          }
+        }}
+      />
+    </div>
+    {#if st.fingerprintAllow.length > 0}
+      <div class="row column">
+        <div class="text">
+          <span class="label">Sites without fingerprint protection</span>
+        </div>
+        <ul class="list">
+          {#each st.fingerprintAllow as host (host)}
+            <li>
+              <span class="mono">{host}</span>
+              <button class="link-button" type="button" aria-label="Protect {host} again" onclick={() => apply(() => shields.setFingerprintSite(host, true), 'Could not change the site')}>Remove</button>
+            </li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
   </div>
 
   <h3 id="shields-lists">Filter lists</h3>

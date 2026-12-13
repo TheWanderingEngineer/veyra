@@ -26,6 +26,12 @@
 // class/id filtering) with a native send() function; its messages go to the
 // browser as kAgentMessage and the browser's replies come back the same
 // way. kPickerMessage starts the element picker in that frame.
+//
+// Fingerprint protection (PRIV-018, fingerprint_renderer.h) travels with the
+// policy: "fp" (the setting), "fpKey" (the profile's session key for this
+// kind of window, 64 hex chars) and "fpAllow" (sites excepted). The agent's
+// messages carry, as [4], whether the frame runs with the protection, so the
+// browser can correct a frame that decided with stale settings.
 
 #pragma once
 
@@ -47,8 +53,9 @@ inline constexpr char kShieldsPayloadKey[] = "shields.payload";
 inline constexpr char kShieldsPayloadGenKey[] = "shields.payloadGen";
 
 // renderer <-> browser: [0] JSON string; renderer -> browser also [1] the
-// renderer's payload generation and [2] its policy generation (doubles) and
-// [3] ShieldsTextHash of the custom scriptlet rules the frame ran with.
+// renderer's payload generation and [2] its policy generation (doubles),
+// [3] ShieldsTextHash of the custom scriptlet rules the frame ran with and
+// [4] whether fingerprint protection applies in the frame (bool, PRIV-018).
 inline constexpr char kShieldsAgentMessage[] = "veyra.shields.agent";
 
 // FNV-1a 64 of |text| as hex (the same in every process and platform).
@@ -87,5 +94,15 @@ void ReleaseShieldsRendererHooks(CefRefPtr<CefFrame> frame,
 bool HandleShieldsRendererMessage(CefRefPtr<CefBrowser> browser,
                                   CefRefPtr<CefFrame> frame,
                                   CefRefPtr<CefProcessMessage> message);
+
+// The top-level page URL of |frame|: its own URL for the main frame, else
+// the last of location.ancestorOrigins + "/" (read before the frame's own
+// scripts run; |context| is the frame's main world). "" if unknown.
+std::string ShieldsTopUrl(CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context);
+// PRIV-018: true (and the session key, 64 hex chars) if fingerprint
+// protection applies to a frame of |browser_id| whose top-level page is
+// |top_url|; false where it is off (the setting, a site exception, Shields
+// off for the site) or the process has no Shields data.
+bool ShieldsFingerprintKey(int browser_id, const std::string& top_url, std::string* key_hex);
 
 }  // namespace veyra
