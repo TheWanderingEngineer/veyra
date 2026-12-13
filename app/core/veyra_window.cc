@@ -2129,7 +2129,7 @@ bool VeyraWindow::OnBeforeBrowse(CefRefPtr<CefBrowser> browser,
                                  bool is_redirect) {
   bool cancel = BeforeBrowseCancels(browser, frame, request, user_gesture, is_redirect);
   // DL-010: the downloads feature tells downloads the user asked for from drive-by downloads; SAFE-001: the
-  // safebrowsing feature cancels dangerous sites (tabs only; a moved tab belongs to its new window).
+  // safebrowsing feature cancels frames of dangerous sites (tabs only; a moved tab belongs to its new window).
   VeyraWindow* nav_owner = MovedTabOwner(browser);
   if (!nav_owner) nav_owner = this;
   if (!cancel && !IsUiBrowser(browser) && nav_owner->FindTabByBrowser(browser)) {
@@ -2190,6 +2190,18 @@ bool VeyraWindow::BeforeBrowseCancels(CefRefPtr<CefBrowser> browser,
       // TAB-015: a plain link click may open in a new tab instead
       // (app/core/veyra_window_links.cc).
       if (MaybeOpenLinkInNewTab(tab, frame, request, user_gesture, is_redirect)) return true;
+      // SEC-020: a feature may hold the navigation (app/features/httpsonly: https first, else its warning page).
+      if (!IsVeyraUrl(url)) {
+        const TabInfo info = MakeTabInfo(*tab);
+        // InterceptOrder first (SAFE-001: the dangerous-site warning before HTTPS-only), then name order.
+        std::vector<Feature*> order;
+        Features().ForEach([&](Feature& f) { order.push_back(&f); });
+        std::stable_sort(order.begin(), order.end(),
+                         [](const Feature* a, const Feature* b) { return a->InterceptOrder() < b->InterceptOrder(); });
+        for (Feature* f : order) {
+          if (f->InterceptMainFrameNavigation(info, browser, request, is_redirect)) return true;
+        }
+      }
     }
   }
   // Web content may never load internal pages (SEC-006): only Veyra-initiated

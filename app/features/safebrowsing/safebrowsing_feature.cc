@@ -3,9 +3,10 @@
 // (safebrowsing_service.h); this per-profile part checks each navigation of the profile's tabs (normal and
 // private windows) and shows the warning page.
 //
-// What is checked (Feature::OnNavigationStarting, from VeyraWindow::OnBeforeBrowse): every http(s)
-// navigation of a tab's main frame and of its subframes, each server redirect included, before any
-// request goes out.
+// What is checked (from VeyraWindow::OnBeforeBrowse, before any request goes out): every http(s) navigation
+// of a tab's main frame (Feature::InterceptMainFrameNavigation, asked before every other feature: InterceptOrder
+// -100, so a listed http:// site shows this warning rather than HTTPS-only's upgrade or page) and of its
+// subframes (Feature::OnNavigationStarting), each server redirect included.
 //   - Main frame on a list: the navigation is cancelled and the tab shows veyra://dangerous/ ("Dangerous
 //     site: <host> is on a list of phishing / malware sites") instead. "Go back (recommended)" returns to
 //     the page before (or a new tab page); "Continue anyway" loads the address and remembers the host for
@@ -99,29 +100,40 @@ class SafeBrowsingFeature : public Feature {
     host_ = nullptr;
   }
 
-  bool OnNavigationStarting(int browser_id, bool main_frame, const std::string& url, bool /*user_gesture*/,
-                            uint32_t /*transition*/, bool is_redirect) override {
-    if (!host_ || !host_->Prefs().GetBool(kEnabledKey)) return false;
-    const safebrowsing::Match match = Service::Get().Check(url);
+  // Main frames (asked before HTTPS-only: a listed http:// site shows this warning, not the https upgrade).
+  int InterceptOrder() const override { return -100; }
+
+  bool InterceptMainFrameNavigation(const TabInfo& tab, CefRefPtr<CefBrowser> /*browser*/,
+                                    CefRefPtr<CefRequest> request, bool is_redirect) override {
+    const std::string url = request->GetURL().ToString();
+    const safebrowsing::Match match = Listed(tab, url);
     if (!match) return false;
+    LOG(WARNING) << "safebrowsing: blocked " << diagnostics::RedactUrl(url) << " ("
+                 << safebrowsing::ThreatName(match.threat) << (match.by_url ? " list, address" : " list, site")
+                 << (is_redirect ? ", redirect" : "") << ")";
+    safebrowsing::WarningInfo info;
+    info.url = url;
+    info.threat = match.threat;
+    info.by_url = match.by_url;
+    const std::string page = safebrowsing::BuildWarningPageUrl(info);
+    const int tab_id = tab.tab_id;
+    // After OnBeforeBrowse returned (the cancelled navigation ends first).
+    PostToUi([this, alive = alive_, page, tab_id] {
+      if (*alive && host_) host_->OpenUrl(page, OpenDisposition::kCurrentTab, tab_id);
+    });
+    return true;
+  }
+
+  // Subframes: cancelled quietly (see the file comment).
+  bool OnNavigationStarting(int browser_id, bool main_frame, const std::string& url, bool /*user_gesture*/,
+                            uint32_t /*transition*/, bool /*is_redirect*/) override {
+    if (main_frame || !host_) return false;
     TabInfo tab;
     if (!host_->FindTabByBrowserId(browser_id, &tab)) return false;
-    if (Allowed(tab.is_private).contains(match.host)) return false;
-    LOG(WARNING) << "safebrowsing: " << (main_frame ? "blocked " : "blocked a frame of ")
-                 << diagnostics::RedactUrl(url) << " (" << safebrowsing::ThreatName(match.threat)
-                 << (match.by_url ? " list, address" : " list, site") << (is_redirect ? ", redirect" : "") << ")";
-    if (main_frame) {
-      safebrowsing::WarningInfo info;
-      info.url = url;
-      info.threat = match.threat;
-      info.by_url = match.by_url;
-      const std::string page = safebrowsing::BuildWarningPageUrl(info);
-      const int tab_id = tab.tab_id;
-      // After OnBeforeBrowse returned (the cancelled navigation ends first).
-      PostToUi([this, alive = alive_, page, tab_id] {
-        if (*alive && host_) host_->OpenUrl(page, OpenDisposition::kCurrentTab, tab_id);
-      });
-    }
+    const safebrowsing::Match match = Listed(tab, url);
+    if (!match) return false;
+    LOG(WARNING) << "safebrowsing: blocked a frame of " << diagnostics::RedactUrl(url) << " ("
+                 << safebrowsing::ThreatName(match.threat) << " list)";
     return true;
   }
 
@@ -186,6 +198,14 @@ class SafeBrowsingFeature : public Feature {
 
  private:
   std::set<std::string>& Allowed(bool is_private) { return is_private ? allowed_private_ : allowed_; }
+
+  // The list entry for |url| in |tab|, unless the protection is off or the user continued to the host.
+  safebrowsing::Match Listed(const TabInfo& tab, const std::string& url) {
+    if (!host_ || !host_->Prefs().GetBool(kEnabledKey)) return {};
+    safebrowsing::Match match = Service::Get().Check(url);
+    if (match && Allowed(tab.is_private).contains(match.host)) return {};
+    return match;
+  }
 
   CefRefPtr<CefDictionaryValue> Status() const {
     const Service& s = Service::Get();

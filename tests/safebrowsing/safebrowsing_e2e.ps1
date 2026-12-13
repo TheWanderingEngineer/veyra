@@ -8,7 +8,8 @@
   *.localhost test sites). Checks: lists download on request only, a listed site shows the warning and is never
   contacted, Go back, Continue anyway (remembered per host for the session, normal and private windows apart),
   address entries, redirects, frames, the setting, a list update, a bad download keeping the last good copy,
-  the settings row. No OS input.
+  the settings row, and that a listed http:// site shows this warning even with HTTPS-only on (*.example hosts
+  mapped to 127.0.0.1). No OS input.
 
 .EXAMPLE
   ./tests/safebrowsing/safebrowsing_e2e.ps1 -ExePath E:\veyra_wt\safeb37\app\Release\veyra.exe
@@ -34,7 +35,8 @@ $profileRoot = Join-Path $root 'profile'
 New-Item -ItemType Directory -Path $profileRoot -Force | Out-Null
 Write-Host "Run folder: $root"
 $extra = @("--veyra-test-remote-debugging-port=$Port", "--veyra-safebrowsing-lists-test=http://127.0.0.1:$ListPort/lists/",
-  '--veyra-shields-no-update', '--disable-features=CalculateNativeWinOcclusion') + $ExtraArgs
+  '--veyra-shields-no-update', '--host-resolver-rules=MAP *.example 127.0.0.1',
+  '--disable-features=CalculateNativeWinOcclusion') + $ExtraArgs
 $launch = Start-VeyraIsolated -ExePath $exe -ProfileRoot $profileRoot -ExtraArgs $extra
 $code = 1
 try {

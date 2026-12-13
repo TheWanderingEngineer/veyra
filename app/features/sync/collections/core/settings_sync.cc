@@ -26,7 +26,7 @@ bool IsSyncedSettingKey(std::string_view key) {
   static constexpr std::string_view kDeviceLocal[] = {
       "sounds.volume",   "ambient.lastMix", "ambient.lastSource", "ambient.defaultMix",
       "downloads.directory", "window.sidebarWidth", "window.sidebarCollapsed", "window.lastPlacement",
-      "palette.recentCommands",
+      "palette.recentCommands", "sounds.defaultOffApplied",  // a one-time local switch-off (sounds_feature.cc)
   };
   for (std::string_view k : kDeviceLocal) {
     if (key == k) return false;

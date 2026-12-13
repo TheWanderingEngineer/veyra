@@ -28,6 +28,11 @@ inline constexpr char kCookieExceptionsPref[] = "profile.content_settings.except
 // PRIV-021: Chromium's hyperlink auditing (<a ping>); Veyra keeps it false in
 // every context (VeyraWindow::ApplyPageDefaults). No setting.
 inline constexpr char kHyperlinkAuditingPref[] = "enable_a_ping";
+// PRIV-004 / SEC-022: Chromium's "Use a web service to help resolve navigation errors". While on, a failed
+// lookup (e.g. secure DNS that cannot reach its provider) makes Chromium probe Google: its captive-portal check
+// (http://connectivitycheck.gstatic.com/generate_204, with plain DNS) and its DNS probe (google.com). Veyra keeps
+// it false in every profile (privacy feature); its own error page explains secure DNS failures. No setting.
+inline constexpr char kAlternateErrorPagesPref[] = "alternate_error_pages.enabled";
 
 // PRIV-010: on by default.
 inline constexpr bool kDefaultBlockThirdPartyCookies = true;

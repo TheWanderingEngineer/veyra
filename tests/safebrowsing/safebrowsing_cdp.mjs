@@ -27,6 +27,7 @@ frame-phish.localhost
 redir-phish.localhost
 off-phish.localhost
 private-phish.localhost
+http-phish.example
 ! Address entries carry the port of the address (the test server is not on port 80).
 ||good.localhost:${listPort}/bad.html^$all
 ! Shared hosts: never flagged as a whole, only by address.
@@ -187,7 +188,7 @@ await untilFn(async () => {
   s = await status();
   return listOf(s, 'phishing').present && listOf(s, 'malware').present && !s.updating;
 }, 15000);
-check(listOf(s, 'phishing').entries === 7 && listOf(s, 'malware').entries === 2,
+check(listOf(s, 'phishing').entries === 8 && listOf(s, 'malware').entries === 2,
   'both lists downloaded and loaded (shared hosts dropped)', `phishing ${listOf(s, 'phishing').entries}, malware ${listOf(s, 'malware').entries}`);
 check(s.lastCheck > 0 && !listOf(s, 'phishing').error, 'last check time set, no error');
 
@@ -302,6 +303,20 @@ check(await tab.until((u) => u === site('off-phish.localhost', '/')), 'with the 
 s = await ui.call('safebrowsing.set', { enabled: true });
 check(s.enabled === true, 'setting turned on again');
 
+// ---------------------------------------------------------------- 7b. HTTPS-only on: the dangerous-site warning wins
+// *.example maps to 127.0.0.1 (--host-resolver-rules); HTTPS-only handles public http:// hosts such as these.
+const httpsOnly = async (on) => (await ui.call('settings.set', { key: 'security.httpsOnly', value: on }))?.value === on;
+if (check(await httpsOnly(true), 'HTTPS-only turned on')) {
+  await tab.js(`location.href = ${JSON.stringify(site('plain.example', '/'))}`);
+  check(await tab.until((u) => u.startsWith('veyra://insecure-site/') || u.startsWith('https://plain.example'), 15000),
+    'control: an unlisted http:// site goes to HTTPS-only', await tab.url());
+  await tab.js(`location.href = ${JSON.stringify(site('http-phish.example', '/login'))}`);
+  await tab.until((u) => u.startsWith('veyra://') && !u.startsWith('veyra://insecure-site/') || u.startsWith('https://'), 15000);
+  check(isWarning('http-phish.example')(await tab.url()), 'a listed http:// site shows the dangerous-site warning, not HTTPS-only', await tab.url());
+  check(!contacted('http-phish.example'), 'the listed http:// site was never contacted');
+  await httpsOnly(false);
+}
+
 // ---------------------------------------------------------------- 8. a list update is picked up
 await tab.js(`location.href = ${JSON.stringify(site('newphish.localhost', '/'))}`);
 check(await tab.until((u) => u === site('newphish.localhost', '/')), 'a site not yet on the list loads');
@@ -310,9 +325,9 @@ const logBefore = log.length;
 await ui.call('safebrowsing.update');
 await untilFn(async () => {
   s = await status();
-  return !s.updating && listOf(s, 'phishing').entries === 8;
+  return !s.updating && listOf(s, 'phishing').entries === 9;
 }, 15000);
-check(listOf(s, 'phishing').entries === 8, 'updated phishing list loaded', `${listOf(s, 'phishing').entries}`);
+check(listOf(s, 'phishing').entries === 9, 'updated phishing list loaded', `${listOf(s, 'phishing').entries}`);
 check(log.slice(logBefore).includes('304 /lists/malware.txt'), 'unchanged list: conditional request answered 304');
 check(listOf(s, 'malware').present && listOf(s, 'malware').entries === 2, 'the unchanged list stays loaded');
 await tab.js(`location.href = ${JSON.stringify(site('good.localhost', '/start'))}`);
@@ -325,7 +340,7 @@ phishing = '<!doctype html><html><body>Sign in to continue</body></html>\n'.repe
 await ui.call('safebrowsing.update');
 await sleep(500);
 await untilFn(async () => !(s = await status()).updating, 10000);
-check(listOf(s, 'phishing').entries === 8 && !!listOf(s, 'phishing').error, 'an HTML page instead of a list is refused; the last good copy stays',
+check(listOf(s, 'phishing').entries === 9 && !!listOf(s, 'phishing').error, 'an HTML page instead of a list is refused; the last good copy stays',
   `${listOf(s, 'phishing').entries}, ${listOf(s, 'phishing').error}`);
 
 // ---------------------------------------------------------------- 10. settings row
@@ -333,7 +348,7 @@ const settings = await openTab(ui, 'veyra://settings/#safe-browsing', (u) => u.s
 if (check(!!settings, 'settings page opened')) {
   const ok = await untilFn(async () => {
     const t = await settings.js('document.body.innerText');
-    return /Warn about dangerous sites/.test(t) && /Phishing sites/.test(t) && /8 entries/.test(t) && /Malware sites/.test(t);
+    return /Warn about dangerous sites/.test(t) && /Phishing sites/.test(t) && /9 entries/.test(t) && /Malware sites/.test(t);
   }, 10000);
   check(ok, 'settings: switch and both lists with their size', ok ? '' : (await settings.js('document.body.innerText')).slice(0, 300));
   check(await settings.js(`document.getElementById('sb-enabled')?.checked === true`), 'settings: switch is on');

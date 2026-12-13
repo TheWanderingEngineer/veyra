@@ -9,8 +9,9 @@
 // PERM-003, PERM-007, INC-007 (with --veyra-private-window).
 //
 // Run 1 (fresh profile):
-//   0  Chromium pref read-backs; Secure DNS set/read-back/restore through the
-//      bridge; then the fixture page in a tab (phase 1).
+//   0  Chromium pref read-backs; Veyra's secure DNS default (secure + Quad9,
+//      marker set) and ECH on; Secure DNS set/read-back/restore to
+//      "automatic" through the bridge; then the fixture page in a tab (phase 1).
 //   1  phase 1 page results (title "PRIVACYTEST1 k=v ..."): first-party cookie
 //      works, third-party cookies blocked (document.cookie, Set-Cookie and the
 //      Cookie header), cross-origin referrer capped to the origin even with
@@ -25,8 +26,15 @@
 //   4  cookie viewer: both sites listed with cookies, "clear site data" of
 //      localhost deletes its cookies, the site page reports the origin's
 //      permissions and storage usage; camera blocked for the origin.
+//   5  SEC-022 failure hint: secure DNS with a provider that cannot be reached
+//      (a custom template on doh.veyra-test.invalid, which never resolves), a
+//      tab on a name that needs DNS: Veyra's error page says "Secure DNS
+//      (...) could not be reached" and its "Secure DNS settings" button opens
+//      veyra://settings/#secure-dns; privacy.dnsCheck calls a LAN name a
+//      private name; then back to "automatic".
 // Run 2 (":verify", same profile): the camera block, pop-up exception and
-// cookie rule are still there after a restart.
+// cookie rule are still there after a restart, and the user's "automatic"
+// secure DNS choice was not replaced by Veyra's default.
 // "PRIVACYTEST RESULT PASS|FAIL" in the debug log; the browser quits itself.
 
 #include <set>
@@ -59,6 +67,8 @@ struct PrivacyFeature::TestState {
   bool done = false;
   bool private_tab = false;
   bool file_frame = false;  // A file: frame committed inside the web page.
+  int dns_tab_id = 0;       // Phase 5: the tab on a name secure DNS cannot look up.
+  int dns_polls = 0;
 };
 
 namespace {
@@ -124,6 +134,20 @@ CefRefPtr<CefDictionaryValue> FindSite(CefRefPtr<CefDictionaryValue> reply, cons
   return nullptr;
 }
 
+std::string GlobalString(const char* name) {
+  CefRefPtr<CefPreferenceManager> global = CefPreferenceManager::GetGlobalPreferenceManager();
+  CefRefPtr<CefValue> v = global ? global->GetPreference(name) : nullptr;
+  return v && v->GetType() == VTYPE_STRING ? v->GetString().ToString() : std::string("?");
+}
+
+int GlobalInt(const char* name) {
+  CefRefPtr<CefPreferenceManager> global = CefPreferenceManager::GetGlobalPreferenceManager();
+  CefRefPtr<CefValue> v = global ? global->GetPreference(name) : nullptr;
+  return v && v->GetType() == VTYPE_INT ? v->GetInt() : -1;
+}
+
+constexpr char kDnsFailHost[] = "veyra-dns-test.example";
+
 std::string PermValue(CefRefPtr<CefDictionaryValue> site_reply, const std::string& name) {
   CefRefPtr<CefListValue> list = site_reply ? site_reply->GetList("permissions") : nullptr;
   for (size_t i = 0; list && i < list->GetSize(); ++i) {
@@ -173,7 +197,7 @@ void PrivacyFeature::TestStart() {
         test_->ok = false;
         TestFinish();
       },
-      90000);
+      150000);
 }
 
 void PrivacyFeature::TestCommand(const std::string& cmd, CefRefPtr<CefDictionaryValue> args,
@@ -225,6 +249,10 @@ void PrivacyFeature::TestStep(int step) {
     CefRefPtr<CefValue> ping = context->GetPreference(privacy::kHyperlinkAuditingPref);
     TEST_CHECK("pref-hyperlink-auditing-off", ping && ping->GetType() == VTYPE_BOOL && !ping->GetBool(),
                ping && ping->GetType() == VTYPE_BOOL ? (ping->GetBool() ? "true" : "false") : "?");
+    // PRIV-004 / SEC-022: no captive-portal check or DNS probe to Google after a failed load.
+    CefRefPtr<CefValue> help = context->GetPreference(privacy::kAlternateErrorPagesPref);
+    TEST_CHECK("pref-error-help-off", help && help->GetType() == VTYPE_BOOL && !help->GetBool(),
+               help && help->GetType() == VTYPE_BOOL ? (help->GetBool() ? "true" : "false") : "?");
     // SEC-023 / SEC-021: Chromium's defaults, read back.
     TEST_CHECK("default-popups-blocked",
                context->GetContentSetting("", "", CEF_CONTENT_SETTING_TYPE_POPUPS) ==
@@ -246,17 +274,30 @@ void PrivacyFeature::TestStep(int step) {
                     TEST_CHECK("persist-cookie-rule",
                                ok && site->GetString("cookieRule").ToString() == "allow",
                                ok ? site->GetString("cookieRule").ToString() : "");
+                    // SEC-022: run 1 left "automatic" (the user's choice): the default never replaces it.
+                    const std::string mode = GlobalString(privacy::kDohModePref);
+                    TEST_CHECK("dns-user-choice-kept", mode == "automatic",
+                               mode + " marker=" + std::to_string(GlobalInt(privacy::kDnsDefaultVersionPref)));
                     TestFinish();
                   });
       return;
     }
     // SEC-022: secure DNS through the bridge, read back from Local State,
-    // then back to the default. No lookup happens in between.
+    // then back to "automatic" (the user's choice from here on). No lookup happens in between.
     {
+      // Veyra's default on a fresh profile: secure, Quad9, decided once.
+      const std::string dns_mode = GlobalString(privacy::kDohModePref);
+      const std::string templates = GlobalString(privacy::kDohTemplatesPref);
+      const int marker = GlobalInt(privacy::kDnsDefaultVersionPref);
+      TEST_CHECK("dns-default-secure-quad9",
+                 dns_mode == "secure" && templates == "https://dns.quad9.net/dns-query" &&
+                     marker == privacy::kDnsDefaultVersion,
+                 dns_mode + " " + templates + " marker=" + std::to_string(marker));
+      // ECH (hides site names in TLS; needs DNS HTTPS records, i.e. secure DNS) is on.
       CefRefPtr<CefPreferenceManager> global = CefPreferenceManager::GetGlobalPreferenceManager();
-      CefRefPtr<CefValue> m = global->GetPreference(privacy::kDohModePref);
-      LOG(WARNING) << "PRIVACYTEST info initial dns_over_https.mode="
-                   << (m && m->GetType() == VTYPE_STRING ? m->GetString().ToString() : "?");
+      CefRefPtr<CefValue> ech = global->GetPreference("ssl.ech_enabled");
+      TEST_CHECK("ech-enabled", ech && ech->GetType() == VTYPE_BOOL && ech->GetBool(),
+                 ech && ech->GetType() == VTYPE_BOOL ? (ech->GetBool() ? "true" : "false") : "?");
     }
     TestCommand(
         "privacy.setDns", Args({{"mode", "secure"}, {"provider", "quad9"}}),
@@ -290,6 +331,77 @@ void PrivacyFeature::TestStep(int step) {
                     });
               });
         });
+    return;
+  }
+  if (step == 5) {  // SEC-022: the failure hint on Veyra's error page.
+    TestCommand(
+        "privacy.setDns",
+        Args({{"mode", "secure"}, {"provider", "custom"}, {"custom", "https://doh.veyra-test.invalid/dns-query"}}),
+        [alive, this, again](bool ok, CefRefPtr<CefDictionaryValue>) {
+          if (!*alive || !test_) return;
+          TEST_CHECK("dns-unreachable-provider-set", ok, "");
+          test_->phase = 5;
+          test_->dns_polls = 0;
+          host_->OpenUrl(std::string("http://") + kDnsFailHost + "/", OpenDisposition::kForegroundTab);
+          again(6, 3000);
+        });
+    return;
+  }
+  if (step == 6) {  // Poll the error page until its secure DNS wording shows (or give up).
+    if (test_->phase != 5) return;  // Done.
+    std::string title;
+    for (const TabInfo& t : host_->AllTabs()) {
+      if (!test_->dns_tab_id && t.url.find(kDnsFailHost) != std::string::npos) test_->dns_tab_id = t.tab_id;
+      if (t.tab_id == test_->dns_tab_id) title = t.title;
+    }
+    // The page reported itself through its title (set by the script below; error page titles are kept by the
+    // tab but not passed to features, so they are read here).
+    if (title.rfind("PRIVACYTEST5 ", 0) == 0 && DnsPageChecked(title.substr(13))) return;
+    CefRefPtr<CefBrowser> browser = test_->dns_tab_id ? host_->TabBrowser(test_->dns_tab_id) : nullptr;
+    if (!browser) browser = BrowserFor(test_->dns_tab_id);
+    if (++test_->dns_polls > 25) {
+      TEST_CHECK("dns-error-page-hint", false,
+                 "no secure DNS wording (tab=" + std::to_string(test_->dns_tab_id) + " last title: " + title + ")");
+      test_->phase = -1;
+      TestStep(8);
+      return;
+    }
+    if (browser) {
+      // Test-only: the page reports its address, heading and buttons through its title.
+      browser->GetMainFrame()->ExecuteJavaScript(
+          "(() => { const h = document.querySelector('h1'); const b = [...document.querySelectorAll('button')]"
+          ".map((x) => x.textContent.trim()).join('|'); document.title = 'PRIVACYTEST5 n=" +
+              std::to_string(test_->dns_polls) +
+              " url=' + encodeURIComponent(location.href.slice(0, 40)) + ' h=' + encodeURIComponent(h ? "
+              "h.textContent.trim() : '') + ' b=' + encodeURIComponent(b); })();",
+          "", 0);
+    }
+    again(6, 1000);
+    return;
+  }
+  if (step == 7) {  // The "Secure DNS settings" button opened the setting.
+    bool opened = false;
+    for (const TabInfo& t : host_->AllTabs()) {
+      if (t.url == "veyra://settings/#secure-dns") opened = true;
+    }
+    TEST_CHECK("dns-error-page-opens-setting", opened, "");
+    TestStep(8);
+    return;
+  }
+  if (step == 8) {  // A LAN name: explained without any lookup; then back to "automatic".
+    TestCommand("privacy.dnsCheck", Args({{"host", "veyra-nas"}}),
+                [alive, this](bool ok, CefRefPtr<CefDictionaryValue> reply) {
+                  if (!*alive || !test_) return;
+                  const std::string hint = ok ? reply->GetString("hint").ToString() : "";
+                  TEST_CHECK("dns-check-private-name", hint == "privateName", hint);
+                  TestCommand("privacy.setDns", Args({{"mode", "automatic"}}),
+                              [alive, this](bool ok, CefRefPtr<CefDictionaryValue>) {
+                                if (!*alive || !test_) return;
+                                TEST_CHECK("dns-automatic-restored-2",
+                                           ok && GlobalString(privacy::kDohModePref) == "automatic", "");
+                                TestFinish();
+                              });
+                });
     return;
   }
   if (step == 4) {  // Cookie viewer and site page (normal profile only).
@@ -335,13 +447,38 @@ void PrivacyFeature::TestStep(int step) {
                                   const double usage = ok ? site->GetDouble("storageUsage") : -1;
                                   TEST_CHECK("site-storage-usage", usage >= 0,
                                              "usage=" + std::to_string(static_cast<long long>(usage)));
-                                  TestFinish();
+                                  TestStep(5);
                                 });
                   });
             });
           });
     });
   }
+}
+
+bool PrivacyFeature::DnsPageChecked(const std::string& r) {
+  auto decode = [](const std::string& s) {
+    CefString out = CefURIDecode(s, true, static_cast<cef_uri_unescape_rule_t>(
+                                              UU_SPACES | UU_PATH_SEPARATORS | UU_URL_SPECIAL_CHARS_EXCEPT_PATH_SEPARATORS));
+    return out.ToString();
+  };
+  const std::string heading = decode(Field(r, "h"));
+  const std::string buttons = decode(Field(r, "b"));
+  const bool error_page = decode(Field(r, "url")).rfind("veyra://error/", 0) == 0;
+  if (!(error_page && heading.find("could not be reached") != std::string::npos)) return false;  // Not (yet).
+  test_->phase = -1;
+  TEST_CHECK("dns-error-page-hint", heading == "Secure DNS (doh.veyra-test.invalid) could not be reached", heading);
+  TEST_CHECK("dns-error-page-settings-button", buttons.find("Secure DNS settings") != std::string::npos, buttons);
+  // Press it (a script click: the bridge needs no user gesture).
+  if (CefRefPtr<CefBrowser> b = host_->TabBrowser(test_->dns_tab_id)) {
+    b->GetMainFrame()->ExecuteJavaScript(
+        "[...document.querySelectorAll('button')].find((x) => x.textContent.trim() === "
+        "'Secure DNS settings')?.click();",
+        "", 0);
+  }
+  auto alive = alive_;
+  PostDelayed([alive, this] { if (*alive) TestStep(7); }, 2000);
+  return true;
 }
 
 void PrivacyFeature::TestOnTitle(const TabInfo& info) {

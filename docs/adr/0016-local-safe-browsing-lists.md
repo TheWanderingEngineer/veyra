@@ -51,8 +51,10 @@ are never listed as whole hosts, only by exact address.
    `githubusercontent.com`, Microsoft, Apple, Amazon, Dropbox, social networks, ...). On those only address
    entries apply. User subdomains of hosting roots (`someone.github.io`) stay host entries.
 3. **What is checked:** every http(s) navigation of a tab (normal and private windows), main frame and
-   subframes, each server redirect included, in `Feature::OnNavigationStarting` (called from
-   `VeyraWindow::OnBeforeBrowse`, before the request starts; the hook can now cancel). A listed main frame is
+   subframes, each server redirect included, from `VeyraWindow::OnBeforeBrowse` before the request starts: main
+   frames through `Feature::InterceptMainFrameNavigation` (the hook HTTPS-only uses; safebrowsing is asked first,
+   `InterceptOrder` -100, so a listed http:// site gets this warning, not the https upgrade or
+   `veyra://insecure-site/`), subframes through `Feature::OnNavigationStarting` (which can now cancel). A listed main frame is
    cancelled and the tab shows `veyra://dangerous/` (red, UI-041): "Go back (recommended)" as the main action,
    a small "Continue anyway" that remembers the host for the session (in memory; normal and private windows
    apart). A listed **subframe is cancelled quietly**: a full-page warning would blame the site the user opened

@@ -23,8 +23,11 @@
 param(
   [string] $ExePath = '',
   [string] $WorkDir = '',
-  [int] $TimeoutSec = 150,
+  [int] $TimeoutSec = 210,
   [switch] $Private,
+  # Optional: a NetLog of run 1 into this folder (<label>.netlog.json), e.g. to analyse with
+  # netlog_idle.ps1 -AnalyzeNetLog <file> -ReportOnly (which hosts the secure DNS checks contacted).
+  [string] $NetLogDir = '',
   [switch] $KeepProfile
 )
 
@@ -77,6 +80,10 @@ $port = (Get-Content $portFile).Trim()
 Write-Host "Fixture server: http://127.0.0.1:$port (second site http://localhost:$port)"
 
 function Invoke-Run([string] $label, [string[]] $extra) {
+  if ($NetLogDir) {
+    New-Item -ItemType Directory -Path $NetLogDir -Force | Out-Null
+    $extra = $extra + @("--log-net-log=$(Join-Path $NetLogDir "$label.netlog.json")", '--net-log-capture-mode=Default')
+  }
   $launch = Start-VeyraIsolated -ExePath $exe -ProfileRoot $profileRoot -ExtraArgs $extra
   Assert-VeyraProfileIsolated -Launch $launch -ProfileRoot $profileRoot
   if (-not $launch.Process.WaitForExit($TimeoutSec * 1000)) {
@@ -115,8 +122,10 @@ try {
   if ($Private) {
     $ok = Invoke-Run 'private' (@("--veyra-privacy-test=$port", '--veyra-private-window') + $common)
   } else {
-    $ok = Invoke-Run 'run1' (@("--veyra-privacy-test=$port") + $common)
-    if ($ok) { $ok = Invoke-Run 'verify' (@("--veyra-privacy-test=${port}:verify") + $common) }
+    # The verify run always runs: its persistence checks do not depend on run 1's other results.
+    $ok1 = Invoke-Run 'run1' (@("--veyra-privacy-test=$port") + $common)
+    $ok2 = Invoke-Run 'verify' (@("--veyra-privacy-test=${port}:verify") + $common)
+    $ok = $ok1 -and $ok2
   }
 } finally {
   New-Item -ItemType File -Path ($portFile + '.stop') -Force | Out-Null

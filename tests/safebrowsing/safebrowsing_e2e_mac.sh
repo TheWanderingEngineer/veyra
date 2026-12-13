@@ -20,7 +20,7 @@ port=$(free_port)
 lport=$(free_port)
 open -n "$app" --args "--veyra-user-data-dir=$profile" --use-mock-keychain --veyra-test-file-keystore \
   "--veyra-test-remote-debugging-port=$port" "--veyra-safebrowsing-lists-test=http://127.0.0.1:$lport/lists/" \
-  --veyra-shields-no-update --disable-backgrounding-occluded-windows
+  --veyra-shields-no-update '--host-resolver-rules=MAP *.example 127.0.0.1' --disable-backgrounding-occluded-windows
 pid=""
 i=0
 while [ $i -lt 600 ]; do

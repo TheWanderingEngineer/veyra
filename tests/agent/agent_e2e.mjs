@@ -289,6 +289,11 @@ async function main() {
   check(!r.isError, 'click a button', text(r));
   r = await c('find_in_page', { text: 'Clicked 1 times' });
   check(/appears 1 time/.test(text(r)), 'the click reached the page', text(r));
+  // get_page_info keeps the first answer across a second page call (0.3.6 crashed the browser here on the Mac).
+  r = await c('get_page_info');
+  let info = null;
+  try { info = JSON.parse(text(r).replace(/^[\s\S]*?(\{[\s\S]*\})[\s\S]*$/, '$1')); } catch {}
+  check(!r.isError && info && info.tab_id === tabId && typeof info.loading === 'boolean' && info.viewport, 'get_page_info answers (and Veyra keeps running)', text(r).slice(0, 400));
   r = await c('select_option', { ref: color, values: ['Green'] });
   check(!r.isError && /Green/.test(text(r)), 'select_option', text(r));
   r = await c('click', { ref: agree });

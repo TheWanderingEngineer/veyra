@@ -540,6 +540,7 @@ void RegisterPageTools(ToolRegistry& r) {
                 if (!info) return FailPage(call, p.url, "The page did not answer.");
                 Eval(call, p, "scrollInfo", nullptr, [call, p, info](CefRefPtr<CefValue> sv) {
                   CefRefPtr<CefDictionaryValue> d = info->Copy(false);
+                  if (!d) return FailPage(call, p.url, "The page did not answer.");
                   d->SetInt("tab_id", p.tab_id);
                   d->SetBool("loading", p.browser->IsLoading());
                   d->SetBool("can_go_back", p.browser->CanGoBack());

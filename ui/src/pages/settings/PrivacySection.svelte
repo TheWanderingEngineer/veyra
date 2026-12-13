@@ -11,9 +11,12 @@
   import { api, onPageEvent, type HistorySettings } from './api';
   import { go, privacy, type DnsMode, type PrivacySettings, type ReferrerPolicy, type WebRtcPolicy } from './privacyApi';
   import StatePanel from '../../components/feedback/StatePanel.svelte';
+  import { prefs } from './prefs.svelte';
   import SafeBrowsingCard from './SafeBrowsingCard.svelte';
 
   let { say, show }: SectionProps = $props();
+  // SEC-020: "Always use secure connections" (a profile pref of app/features/httpsonly).
+  const httpsOnly = $derived(prefs.get('security.httpsOnly'));
 
   const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -134,12 +137,12 @@
   ];
   const DNS_MODES: { id: DnsMode; label: string }[] = [
     { id: 'automatic', label: 'Automatic: use your DNS provider securely when it supports it' },
-    { id: 'secure', label: 'Always secure, with a provider you choose' },
+    { id: 'secure', label: 'Always secure, with a provider you choose (default: Quad9)' },
     { id: 'off', label: 'Off: use your system DNS' },
   ];
 
   // Secure DNS form (applied with Save in "secure" mode, immediately otherwise).
-  let dnsProvider = $state('cloudflare');
+  let dnsProvider = $state('quad9'); // Veyra's default provider (SEC-022).
   let dnsCustom = $state('');
   let dnsSecure = $state(false);
   $effect(() => {
@@ -302,9 +305,21 @@
   </div>
 {/if}
 
-{#if show('referrer') || show('webrtc') || show('secure-dns')}
+{#if show('https-only') || show('referrer') || show('webrtc') || show('secure-dns')}
   <h3>Security</h3>
   <div class="card">
+    {#if httpsOnly && show('https-only')}
+      <div class="row" id="https-only">
+        <div class="text">
+          <label class="label" for="pv-https-only">Always use secure connections</label>
+          <span class="hint"
+            >Opens sites over https. If a site has no secure version, Veyra warns you first: on plain http, your
+            internet provider or others on the network can see and change the page.</span
+          >
+        </div>
+        <Switch id="pv-https-only" checked={httpsOnly.value === true} disabled={!httpsOnly.editable} onchange={(e) => prefs.set('security.httpsOnly', e.currentTarget.checked)} />
+      </div>
+    {/if}
     {#if show('referrer')}
       <div class="row" id="referrer">
         <div class="text">
@@ -339,7 +354,8 @@
       <form class="row column" id="secure-dns" onsubmit={saveDns}>
         <div class="text">
           <label class="label" for="pv-dns">Secure DNS</label>
-          <span class="hint">Encrypts the lookups of site addresses (DNS over HTTPS). Applies to every profile.</span>
+          <span class="hint">Encrypts the lookups of site addresses (DNS over HTTPS), so your internet provider can't see which
+            sites you open. Applies to every profile.</span>
         </div>
         <Select
           id="pv-dns"
@@ -363,6 +379,12 @@
             {/if}
             <button class="button" type="submit" disabled={needsCustom && !dnsCustom.trim()}>Save</button>
           </div>
+        {/if}
+        {#if s && s.dns.mode === 'secure' && s.dns.providerName}
+          <p class="hint" id="secure-dns-status">
+            On: site names are looked up encrypted through {s.dns.providerName}{s.dns.provider === 'quad9' ? " (Veyra's default)" : ''}. If a
+            Wi-Fi sign-in page or a name on your home network or Tailscale doesn't open, choose Automatic for a moment.
+          </p>
         {/if}
         {#if s && !s.dns.editable}<p class="hint">Managed by a policy on this computer.</p>{/if}
       </form>

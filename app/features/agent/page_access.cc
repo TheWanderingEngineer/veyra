@@ -76,7 +76,11 @@ void EvaluateIn(CefRefPtr<CefBrowser> browser, int context_id, const std::string
     CefRefPtr<CefValue> value;
     if (r->GetType("result") == VTYPE_DICTIONARY) {
       CefRefPtr<CefDictionaryValue> res = r->GetDictionary("result");
-      if (res->HasKey("value")) value = res->GetValue("value");
+      // A copy: GetValue gives a reference into |r|, which dies when this callback returns; callers keep the value
+      // across later CDP calls (get_page_info crashed on the Mac in 0.3.6 using a dead reference).
+      if (res->HasKey("value")) {
+        if (CefRefPtr<CefValue> ref = res->GetValue("value")) value = ref->Copy();
+      }
     }
     done(value, {}, false);
   });
