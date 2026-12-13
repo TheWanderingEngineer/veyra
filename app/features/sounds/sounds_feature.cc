@@ -104,6 +104,14 @@ void SoundsFeature::Start(FeatureHost& host) {
   }
   // Values another build wrote that are not valid here.
   if (!sounds::ParsePack(prefs.GetString(sounds::kPackPref))) prefs.Reset(sounds::kPackPref);
+  // 0.3.7: the owner wants sound effects off by default everywhere. New profiles already start off; profiles that
+  // had them on are switched off once (a later "on" by the person stays on).
+  constexpr char kDefaultOffApplied[] = "sounds.defaultOffApplied";
+  prefs.Register(kDefaultOffApplied, false);
+  if (!prefs.GetBool(kDefaultOffApplied)) {
+    if (prefs.GetBool(sounds::kEnabledPref)) prefs.Set(sounds::kEnabledPref, false);
+    prefs.Set(kDefaultOffApplied, true);
+  }
 
   settings_ = ReadSettings();
   prefs_observer_ = prefs.AddObserver([this](const std::string& key) {
