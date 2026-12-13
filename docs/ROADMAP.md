@@ -27,6 +27,27 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
    Picture in picture and Copy image added 2026-12-01); Mac 1080p is AV1 in software (YouTube's choice, as in Chrome). (Windows
    YouTube 1440p60/4K60 measured 2026-12-01: 3/1199 and 0/1200 dropped, like Chrome: PERF_REFERENCE.)
 
+## 0.3.6 follow-ups (owner decisions of 2026-12-13: fingerprinting, deeper clear, Vault reads, risky downloads)
+
+- **Owner decided 2026-12-13**: fingerprint protection "do it" (PRIV-018, done: Standard by default); Clear browsing data
+  also clears Chromium's host lists "yes" (PRIV-022, done); Claude reading Vault/Stash content "configurable in settings"
+  (AGT-031, done: Ask by default); risky download warnings "only if detection is good, not constant false alarms"
+  (DL-010, done: Explorer-read types always, programs only with a real signal). Backgrounds questions: owner checks later.
+- **Hand checks**: fingerprint protection on real sites (Google sign-in, captchas, Maps/Figma-style WebGL, banking);
+  the Shields panel switch and Settings row by eye; the held-download notice bar, Keep/Discard and the multiple-downloads
+  prompt by hand; real installers from real download sites (the 60 s allowance on countdown pages); the new Vault card
+  with real Claude.
+- **Gaps left**: fingerprinting does not cover fonts, workers / service workers / worklets, WebGPU, VideoFrame,
+  captureStream (KNOWN_GAPS); a page error caught by the page still reaches `window.onerror` when it passes a replaced
+  function; "Cookies" in Clear data does not clear Local Storage / IndexedDB (tracking IDs can survive there) and
+  site/media engagement stays in `Preferences`; on the Mac a SIGTERM while a download is held leaves a hidden temp file;
+  a Mac profile that once answered Chromium's multiple-downloads question keeps that BLOCK (Settings site exceptions).
+- **Owner questions**: wipe HTTP/3 hints and error-report lists at every start (slightly slower first loads) or only
+  after a clear (current)? Fingerprint protection as one switch (current) or one switch per mitigation (PRIV-018 text)?
+- **Still open from the audits**: Secure DNS default; client-hint brand; S8 component updates; S9 manifest expiry;
+  S11 workspace isolation; perf items (delta updates, fewer locales, Mac framework size, Quick Wheel hidden browser,
+  clipboard polling).
+
 ## 0.3.5 follow-ups (backgrounds library, VPN, hardening round)
 
 - **First real use**: import a real provider's WireGuard files (Mullvad / Proton / IVPN…) and try it on both machines; a real Wi-Fi switch and sleep/wake with the VPN on; watch the new background loops by eye (review page `E:\veyra_wt\tmp\livebg_review\index.html`).
