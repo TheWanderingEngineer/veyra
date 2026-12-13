@@ -73,7 +73,10 @@ run() {  # run <label> <switch value>
   echo "$lines" | grep -qx 'PRIVACYTEST RESULT PASS'
 }
 
+# The verify run always runs (persistence checks are independent of run 1's other results).
 ok=1
-run run1 "$port" && run verify "$port:verify" && ok=0
+run run1 "$port"; r1=$?
+run verify "$port:verify"; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] && ok=0
 echo "Privacy end-to-end check (macOS): $([ $ok -eq 0 ] && echo PASS || echo FAIL)"
 exit $ok
