@@ -100,12 +100,12 @@ void Service::Start(void* instance, const std::string& data_dir, std::string tes
     std::error_code ec;
     fs::create_directories(PathFromUtf8(dir), ec);
     auto state = std::make_shared<shields::UpdateState>(shields::ParseUpdateState(ReadFile(dir + "/" + kStateFile)));
-    auto indexes = std::make_shared<std::map<std::string, ListIndex, std::less<>>>();
+    auto indexes = std::make_shared<std::map<std::string, std::shared_ptr<const ListIndex>, std::less<>>>();
     for (const ListSpec& spec : BuiltinLists()) {
       const std::string text = ReadFile(ListPath(dir, spec.id));
       if (text.empty()) continue;
       ParseStats st;
-      (*indexes)[std::string(spec.id)] = ParseList(text, &st);
+      (*indexes)[std::string(spec.id)] = std::make_shared<const ListIndex>(ParseList(text, &st));
       LOG(WARNING) << "safebrowsing: loaded " << spec.id << " (" << st.hosts << " sites, " << st.urls
                    << " addresses, " << st.shared << " shared hosts skipped)";
     }
@@ -225,7 +225,7 @@ void Service::OnFetched(int generation, const std::string& id, int status, std::
   PostToFile([generation, id, path, text, etag, last_modified] {
     const bool written = WriteFileAtomic(path, *text);
     ParseStats st;
-    auto index = std::make_shared<ListIndex>(ParseList(*text, &st));
+    auto index = std::make_shared<const ListIndex>(ParseList(*text, &st));
     text->clear();
     text->shrink_to_fit();
     LOG(WARNING) << "safebrowsing: " << id << " updated (" << st.hosts << " sites, " << st.urls << " addresses, "
@@ -240,7 +240,7 @@ void Service::OnFetched(int generation, const std::string& id, int status, std::
       l.updated = WallNow();
       l.error.clear();
       l.rules = static_cast<int64_t>(index->entries());
-      s.indexes_[id] = std::move(*index);
+      s.indexes_[id] = index;
       s.Rebuild();
       s.Notify();
       s.FetchNext(generation);
@@ -282,7 +282,7 @@ std::vector<ListStatus> Service::Lists() const {
     s.spec = &spec;
     auto idx = indexes_.find(spec.id);
     s.present = idx != indexes_.end();
-    s.entries = s.present ? idx->second.entries() : 0;
+    s.entries = s.present ? idx->second->entries() : 0;
     auto st = state_.lists.find(spec.id);
     if (st != state_.lists.end()) {
       s.updated = s.present ? st->second.updated : 0;

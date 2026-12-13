@@ -90,7 +90,7 @@ class Service {
   bool all_ok_ = true;
   size_t next_index_ = 0;
   shields::UpdateState state_;
-  std::map<std::string, ListIndex, std::less<>> indexes_;
+  std::map<std::string, std::shared_ptr<const ListIndex>, std::less<>> indexes_;
   std::shared_ptr<const Matcher> matcher_;
   std::map<int, std::function<void()>> observers_;
   int next_observer_ = 1;

@@ -369,7 +369,8 @@ ListIndex ParseList(std::string_view text, ParseStats* stats) {
   return index;
 }
 
-void Matcher::Add(Threat threat, ListIndex index) {
+void Matcher::Add(Threat threat, std::shared_ptr<const ListIndex> index) {
+  if (!index) return;
   lists_.push_back({threat, std::move(index)});
   std::stable_sort(lists_.begin(), lists_.end(),
                    [](const Entry& a, const Entry& b) { return a.threat < b.threat; });
@@ -400,10 +401,10 @@ Match Matcher::Check(std::string_view url) const {
   for (const Entry& list : lists_) {
     bool hit = false;
     bool by_url = false;
-    if (Has(list.index.urls, full) || Has(list.index.urls, no_query)) {
+    if (Has(list.index->urls, full) || Has(list.index->urls, no_query)) {
       hit = by_url = true;
     } else {
-      for (size_t i = 0; i < host_count && !hit; ++i) hit = Has(list.index.hosts, host_hashes[i]);
+      for (size_t i = 0; i < host_count && !hit; ++i) hit = Has(list.index->hosts, host_hashes[i]);
     }
     if (hit) {
       match.threat = list.threat;
@@ -417,13 +418,13 @@ Match Matcher::Check(std::string_view url) const {
 
 size_t Matcher::entries() const {
   size_t n = 0;
-  for (const Entry& e : lists_) n += e.index.entries();
+  for (const Entry& e : lists_) n += e.index->entries();
   return n;
 }
 
 size_t Matcher::MemoryBytes() const {
   size_t n = sizeof(*this) + lists_.capacity() * sizeof(Entry);
-  for (const Entry& e : lists_) n += e.index.MemoryBytes();
+  for (const Entry& e : lists_) n += e.index->MemoryBytes();
   return n;
 }
 

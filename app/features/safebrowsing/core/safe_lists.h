@@ -30,6 +30,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <utility>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -112,7 +113,9 @@ struct Match {
 // Every loaded list. Immutable once built: the service swaps a whole new Matcher in after an update.
 class Matcher {
  public:
-  void Add(Threat threat, ListIndex index);
+  // The index is shared, not copied (the service keeps the same lists per id).
+  void Add(Threat threat, std::shared_ptr<const ListIndex> index);
+  void Add(Threat threat, ListIndex index) { Add(threat, std::make_shared<const ListIndex>(std::move(index))); }
   // The first list (phishing before malware) that names |url|. kNone for anything else, including
   // non-http(s) addresses.
   Match Check(std::string_view url) const;
@@ -123,7 +126,7 @@ class Matcher {
  private:
   struct Entry {
     Threat threat;
-    ListIndex index;
+    std::shared_ptr<const ListIndex> index;
   };
   std::vector<Entry> lists_;
 };
