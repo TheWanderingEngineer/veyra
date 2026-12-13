@@ -39,9 +39,9 @@ if [ -n "$pid" ]; then
   kill -0 "$pid" 2>/dev/null && kill -9 "$pid"
   if [ "$phase" = e2e ] || [ "$phase" = heldquit ]; then
     # A download still held at the quit is cancelled: Chromium deletes its temporary file (POSIX: a hidden
-    # ".org.chromium.Chromium.XXXXXX" / ".com.google.Chrome.XXXXXX" file in the download folder).
+    # ".<bundle id>.XXXXXX" file in the download folder, ".app.veyra.browser.XXXXXX" for Veyra).
     sleep 0.5
-    left=$(ls -A "$downloads" | grep -E "^\\.(org|com)\\.|\\.tmp\$" || true)
+    left=$(ls -A "$downloads" | grep -E "^\\.|\\.tmp\$" || true)
     if [ -z "$left" ]; then echo "PASS  held-at-quit: no temporary file left after the quit"
     else echo "FAIL  held-at-quit: temporary file left after the quit: $left"; code=1; fi
   fi

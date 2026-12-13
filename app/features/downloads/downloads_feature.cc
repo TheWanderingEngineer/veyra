@@ -372,7 +372,14 @@ void DownloadsFeature::Shutdown() {
       // never became a download (dropping |pending| cancels it).
       if (!e.rec.is_private) unchosen.push_back(id);
       e.control = nullptr;
+      const bool held = static_cast<bool>(e.pending);
       e.pending = nullptr;
+      // Chromium deletes the temporary file of a cancelled download, but on
+      // the Mac the process may end first: never leave a held file behind.
+      if (held && !e.temp_path.empty() && downloads::BaseName(e.temp_path) != e.rec.file_name) {
+        std::error_code ec;
+        std::filesystem::remove(ToPath(e.temp_path), ec);  // Still open on Windows: Chromium does it there.
+      }
       continue;
     }
     if (e.live && downloads::IsActive(e.rec.state)) {
