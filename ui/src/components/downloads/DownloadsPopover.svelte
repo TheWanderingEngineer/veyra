@@ -1,10 +1,11 @@
 <script lang="ts">
   // The downloads indicator's popover (lazily loaded by DownloadsButton): the latest downloads with open / show in
-  // folder, and "All downloads" (veyra://downloads/ in a new tab). Risky file types need a confirmation (DL-004).
+  // folder, and "All downloads" (veyra://downloads/ in a new tab). Risky file types need a confirmation (DL-004);
+  // a held download (DL-010) says why and offers Keep / Discard.
   import { onMount } from 'svelte';
   import { dismissible } from '../../lib/dismiss';
   import { call, onFeatureEvent, send } from '../../lib/store.svelte';
-  import { fraction, merge, parseChanged, parseList, statusText, type Download } from './model';
+  import { fraction, heldMessage, merge, parseChanged, parseList, statusText, type Download } from './model';
 
   let { onclose }: { onclose: () => void } = $props();
 
@@ -39,10 +40,10 @@
     }),
   );
 
-  async function act(cmd: string, d: Download, extra: Record<string, unknown> = {}): Promise<void> {
+  async function act(cmd: string, d: Download, extra: Record<string, unknown> = {}, close = true): Promise<void> {
     try {
       await call(cmd, { id: d.id, ...extra });
-      onclose();
+      if (close) onclose();
     } catch (e) {
       const code = typeof e === 'object' && e !== null && 'code' in e ? (e as { code: unknown }).code : 0;
       message = code === 410 ? `${d.fileName} was moved or deleted` : `Could not do that (${String(e)})`;
@@ -72,7 +73,7 @@
     {#each items as d (d.id)}
       {@const f = fraction(d)}
       {@const running = d.state === 'in_progress' || d.state === 'paused'}
-      <li class:running>
+      <li class:running class:held={!!d.held}>
         <span class="file" aria-hidden="true">
           <svg class="icon" width="16" height="16" viewBox="0 0 24 24"><path d="M7 3.5h6.5L18 8v11.5a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1z" /><path d="M13.5 3.5V8H18" /></svg>
           <span class="ext">{(d.fileName.match(/\.([a-z0-9]{1,4})$/i)?.[1] ?? '').toUpperCase()}</span>
@@ -83,7 +84,13 @@
             <span class="bar"><span style:width={f === null ? '100%' : `${f * 100}%`} class:unknown={f === null}></span></span>
           {/if}
           <span class="status">{statusText(d)}</span>
-          {#if confirming === d.id}
+          {#if d.held}
+            <span class="warn">{heldMessage(d)}</span>
+            <span class="row">
+              <button type="button" class="primary" onclick={() => act('downloads.discard', d, {}, false)}>Discard</button>
+              <button type="button" onclick={() => act('downloads.keep', d, {}, false)}>Keep</button>
+            </span>
+          {:else if confirming === d.id}
             <span class="warn">{d.danger === 'dangerous' ? 'This file can run programs.' : 'This archive may contain programs.'} Open only if you trust it.</span>
             <span class="row">
               <button type="button" onclick={() => (confirming = null)}>Cancel</button>
@@ -178,6 +185,9 @@
   }
   .running .file {
     color: var(--accent);
+  }
+  .held .file {
+    color: var(--warning);
   }
   .ext {
     position: absolute;

@@ -2132,6 +2132,19 @@ bool VeyraWindow::OnBeforeBrowse(CefRefPtr<CefBrowser> browser,
   // it really navigates: a refused navigation leaves the page as it was, still subscribed. Ending them first made
   // a page that asked for a blocked navigation deaf to every event (no error on its side).
   if (!cancel) router_->OnBeforeBrowse(browser, frame);
+  // DL-010: the downloads feature tells downloads the user asked for from drive-by downloads (tabs only; a moved
+  // tab belongs to its new window).
+  VeyraWindow* nav_owner = MovedTabOwner(browser);
+  if (!nav_owner) nav_owner = this;
+  if (!cancel && !IsUiBrowser(browser) && nav_owner->FindTabByBrowser(browser)) {
+    const std::string url = request->GetURL().ToString();
+    const int browser_id = browser->GetIdentifier();
+    const bool main_frame = frame->IsMain();
+    const uint32_t transition = static_cast<uint32_t>(request->GetTransitionType());
+    nav_owner->Features().ForEach([&](Feature& f) {
+      f.OnNavigationStarting(browser_id, main_frame, url, user_gesture, transition, is_redirect);
+    });
+  }
   return cancel;
 }
 
@@ -2303,6 +2316,19 @@ bool VeyraWindow::OnShowPermissionPrompt(
     return true;
   }
 #endif
+  // A feature may answer it (DL-010: "download multiple files"), in both tab styles (a moved tab belongs to its
+  // new window).
+  VeyraWindow* prompt_owner = MovedTabOwner(browser);
+  if (!prompt_owner) prompt_owner = this;
+  if (Tab* tab = prompt_owner->FindTabByBrowser(browser)) {
+    const TabInfo info = prompt_owner->MakeTabInfo(*tab);
+    const std::string origin = requesting_origin.ToString();
+    bool handled = false;
+    prompt_owner->Features().ForEach([&](Feature& f) {
+      if (!handled) handled = f.OnPermissionPrompt(info, origin, requested_permissions, callback);
+    });
+    if (handled) return true;
+  }
   if (!alloy_tabs_) return false;  // Chrome-style tabs: Chrome's bubble.
   LOG(WARNING) << "Denied permission request 0x" << std::hex
                << requested_permissions << " for "

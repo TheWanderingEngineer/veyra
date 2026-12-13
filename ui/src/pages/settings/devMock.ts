@@ -102,6 +102,7 @@ const prefs: Record<string, MockPref> = {
   'tabs.hoverThumbnails': { value: true, default: true, editable: true },
   'tabs.duplicateNotice': { value: true, default: true, editable: true },
   'downloads.askWhere': { value: false, default: false, editable: true },
+  'downloads.warnRisky': { value: true, default: true, editable: true },
   'bookmarks.showBar': { value: false, default: false, editable: true },
   'downloads.directory': { value: '', default: '', editable: true },
 };

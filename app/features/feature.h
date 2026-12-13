@@ -42,6 +42,7 @@
 #include "include/cef_download_handler.h"
 #include "include/cef_drag_data.h"
 #include "include/cef_frame.h"
+#include "include/cef_permission_handler.h"
 #include "include/cef_process_message.h"
 #include "include/cef_request_context.h"
 #include "include/cef_resource_request_handler.h"
@@ -645,6 +646,23 @@ class Feature {
   // where to save). UI thread; called on every feature of the window's
   // profile.
   virtual void OnSaveAsCommand(int browser_id, const std::string& url) {}
+  // A frame of a tab (|browser_id|) starts a navigation that goes ahead
+  // (OnBeforeBrowse, not cancelled; |is_redirect| for each server redirect).
+  // |user_gesture| is Chromium's bit for it; |transition| the
+  // cef_transition_type_t. DL-010 uses it to tell downloads the user asked
+  // for from drive-by downloads. UI thread; called on every feature of the
+  // window's profile; answer from memory.
+  virtual void OnNavigationStarting(int browser_id, bool main_frame, const std::string& url, bool user_gesture,
+                                    uint32_t transition, bool is_redirect) {}
+  // A page of tab |tab| asks for a permission (CefPermissionHandler::
+  // OnShowPermissionPrompt: |permissions| is a cef_permission_request_types_t
+  // mask). Return true to answer it (now or later, exactly once, through
+  // |callback|); the first feature that does wins. Otherwise the window's
+  // default applies. DL-010: the "download multiple files" prompt. UI thread.
+  virtual bool OnPermissionPrompt(const TabInfo& tab, const std::string& requesting_origin, uint32_t permissions,
+                                  CefRefPtr<CefPermissionPromptCallback> callback) {
+    return false;
+  }
 
   // SEC-023 pop-up guard (Shields): a web page in |opener| asks for a new tab
   // or window for |url| (window.open, a target=_blank link or form, a

@@ -9,6 +9,7 @@
 #include <mutex>
 #include <utility>
 
+#include "app/core/devtools_call.h"
 #include "app/features/downloads/core/danger.h"
 #include "app/features/downloads/core/download_store.h"
 #include "app/features/downloads/core/file_kind.h"
@@ -45,6 +46,23 @@ constexpr char kAskWherePref[] = "downloads.askWhere";
 // next time it shows (like Chrome). Device-local (not synced), never set by
 // private windows.
 constexpr char kLastSaveDirPref[] = "downloads.lastSaveDir";
+// DL-010: hold risky downloads before saving (Settings, Downloads).
+constexpr char kWarnRiskyPref[] = "downloads.warnRisky";
+constexpr char kHeldNoticeId[] = "downloads.held";
+constexpr char kMultipleNoticeId[] = "downloads.multiple";
+// How long the page may take to say whether the user interacted with it.
+constexpr int64_t kActivationTimeoutMs = 2000;
+// An unanswered "download multiple files" prompt is dismissed after this.
+constexpr int64_t kMultiplePromptMs = 120000;
+// A download whose tab closed and whose file stopped growing this long is
+// given up as interrupted.
+constexpr int64_t kOrphanStallMs = 10 * 60 * 1000;
+// DL-010: Veyra's own interrupt reason (stored like Chromium's): every byte
+// arrived, then the file was gone or locked before Chromium could finish it.
+// Windows Defender does that to a detected file as soon as Chromium closes
+// it (seen with EICAR), so Chromium only reports FILE_FAILED (its quarantine
+// step finds the file missing) instead of FILE_VIRUS_INFECTED.
+constexpr int kRemovedAfterDownload = 1007;
 // Tests: this folder instead of downloads.directory, and downloads.askWhere
 // counts as off (keeps automated runs hermetic). "Save ... as" still asks:
 // the test answers the dialog itself (app/core/basics_selftest.cc).
@@ -108,6 +126,12 @@ State StateOf(CefRefPtr<CefDownloadItem> item) {
 
 // Coarse reason for the UI (cef_download_interrupt_reason_t ranges).
 const char* ErrorCategory(int reason) {
+  // DL-010: the antivirus (Windows: Defender through IAttachmentExecute,
+  // when Chromium marks the file) removed it or a policy blocked it.
+  if (reason == 7) return "virus";     // FILE_VIRUS_INFECTED
+  if (reason == 11) return "blocked";  // FILE_BLOCKED
+  if (reason == 12) return "security"; // FILE_SECURITY_CHECK_FAILED
+  if (reason == kRemovedAfterDownload) return "removed";
   if (reason >= 1 && reason < 20) return "file";
   if (reason >= 20 && reason < 30) return "network";
   if (reason >= 30 && reason < 40) return "server";
@@ -119,6 +143,30 @@ const char* ErrorCategory(int reason) {
 bool IsWebUrl(const std::string& url) {
   return url.rfind("https://", 0) == 0 || url.rfind("http://", 0) == 0;
 }
+
+// DL-010: the notice bar's words for a held download (the list says the same:
+// ui/src/components/downloads/model.ts heldMessage).
+std::string HeldText(const std::string& reason, const std::string& file_name) {
+  const std::string name = "\"" + file_name + "\"";
+  if (reason == "shell-file") {
+    return name + " is a Windows shortcut-type file that can leak your Windows sign-in just by being shown in a "
+                  "folder. Sites almost never need to send it.";
+  }
+  if (reason == "disguised") return name + " is a program made to look like a document or picture.";
+  if (reason == "insecure") {
+    return name + " is a program sent over an unsecured connection (http): it could have been swapped on the way.";
+  }
+  if (reason == "data-url") return name + " is a program the page made up itself, not a file from its server.";
+  if (reason == "foreign-blob") return name + " is a program made by another site than the one you are on.";
+  if (reason == "no-gesture") return "This site started downloading the program " + name + " without a click from you.";
+  return name + " looks risky.";
+}
+
+// Chromium's user-activation state of the page, read in an isolated world
+// (out of the page's reach: it cannot fake it). Answers kYes / kNo, or
+// kUnknown if the page is not a web page or does not answer.
+constexpr char kActivationExpr[] =
+    "[location.protocol, !!(navigator.userActivation && navigator.userActivation.hasBeenActive)]";
 
 // DL-008: the first bytes of a finished file, for its category (file_kind.h).
 // File thread. Empty when it cannot be read.
@@ -153,6 +201,8 @@ CefRefPtr<CefDictionaryValue> ItemJson(const DownloadRecord& r, bool controllabl
   d->SetDouble("endTime", static_cast<double>(r.end_time));
   d->SetBool("private", r.is_private);
   d->SetBool("live", controllable);
+  // DL-010: why it waits for Keep / Discard (download_risk.h RiskReasonName), "" if it does not.
+  d->SetString("held", r.held);
   d->SetString("error", r.state == State::kInterrupted ? ErrorCategory(r.interrupt_reason) : "");
   if (file_exists) d->SetBool("fileExists", *file_exists);
   d->SetString("kind", std::string(downloads::KindName(downloads::DetectKind(r.file_name, r.mime))));
@@ -236,6 +286,16 @@ class DownloadHandler : public CefDownloadHandler {
   explicit DownloadHandler(std::shared_ptr<DownloadsFeature::Shared> shared)
       : shared_(std::move(shared)) {}
 
+  // Every download a web page starts (never Veyra's own: StartDownload).
+  // Never refuses: Chromium's own limiter handles many downloads in a row
+  // (its prompt is answered in OnPermissionPrompt).
+  bool CanDownload(CefRefPtr<CefBrowser> browser, const CefString& url,
+                   const CefString& request_method) override {
+    CEF_REQUIRE_UI_THREAD();
+    if (shared_->alive && shared_->feature) shared_->feature->CanDownload(browser, url.ToString());
+    return true;
+  }
+
   bool OnBeforeDownload(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDownloadItem> item,
                         const CefString& suggested_name,
                         CefRefPtr<CefBeforeDownloadCallback> callback) override {
@@ -277,6 +337,7 @@ void DownloadsFeature::Start(FeatureHost& host) {
   prefs.Register(kDirectoryPref, std::string());
   prefs.Register(kAskWherePref, false);
   prefs.Register(kLastSaveDirPref, std::string());
+  prefs.Register(kWarnRiskyPref, true);
 
   handler_ = new DownloadHandler(shared_);
 
@@ -306,10 +367,12 @@ void DownloadsFeature::Shutdown() {
   const int64_t now = NowMs();
   std::vector<int64_t> unchosen;
   for (auto& [id, e] : entries_) {
-    if (e.choosing) {
-      // Quit while its save dialog was open: never became a download.
+    if (e.choosing || e.pending) {
+      // Quit while its save dialog was open, or while it was held (DL-010):
+      // never became a download (dropping |pending| cancels it).
       if (!e.rec.is_private) unchosen.push_back(id);
       e.control = nullptr;
+      e.pending = nullptr;
       continue;
     }
     if (e.live && downloads::IsActive(e.rec.state)) {
@@ -328,6 +391,10 @@ void DownloadsFeature::Shutdown() {
   }
   taskbar_windows_.clear();
   platform::ShutdownTaskbar();
+  if (multiple_prompt_) {
+    multiple_prompt_->Continue(CEF_PERMISSION_RESULT_DISMISS);
+    multiple_prompt_ = nullptr;
+  }
   browsers_.clear();
   shared_->alive = false;
   shared_->feature = nullptr;
@@ -416,48 +483,99 @@ bool DownloadsFeature::BeforeDownload(CefRefPtr<CefBrowser> browser, CefRefPtr<C
   e->rec.file_name = name;
   e->rec.danger = downloads::ClassifyDanger(name, e->rec.mime);
 
-  std::string dir;
-  bool ask = false;
+  Target t;
+  t.name = name;
   if (shared_->host) {
-    dir = shared_->host->Prefs().GetString(kDirectoryPref);
-    ask = shared_->host->Prefs().GetBool(kAskWherePref);
+    t.dir = shared_->host->Prefs().GetString(kDirectoryPref);
+    t.ask = shared_->host->Prefs().GetBool(kAskWherePref);
   }
 #if VEYRA_TEST_HOOKS
   CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
   if (cl->HasSwitch(kDownloadDirSwitch)) {
-    dir = cl->GetSwitchValue(kDownloadDirSwitch).ToString();
-    ask = false;
+    t.dir = cl->GetSwitchValue(kDownloadDirSwitch).ToString();
+    t.ask = false;
   }
 #endif
   // DL-002: a download started by "Save link / image / video as" always
   // asks, like Chrome (how it is recognized: core/save_as.h); the test
   // switch above only turns downloads.askWhere off.
-  if (browser && item->IsValid() &&
+  const bool save_as =
+      browser && item->IsValid() &&
       save_as_.Take(browser->GetIdentifier(), item->GetOriginalUrl().ToString(), item->GetURL().ToString(),
-                    SteadyMs())) {
-    ask = true;
-  }
+                    SteadyMs());
+  if (save_as) t.ask = true;
   // Asked: the dialog proposes the folder last saved to through it, else the
   // download folder.
-  std::string last_dir;
-  if (ask && shared_->host) last_dir = shared_->host->Prefs().GetString(kLastSaveDirPref);
+  if (t.ask && shared_->host) t.last_dir = shared_->host->Prefs().GetString(kLastSaveDirPref);
+  e->target = t;
+  e->pending = callback;
+  const int64_t id = e->rec.id;
+
+  // DL-010: a few risky downloads wait for Keep / Discard (core/download_risk.h).
+  // "Save ... as" is the user's own choice of file: never held.
+  if (save_as || !WarnRisky()) {
+    ChooseTarget(id);
+    return true;
+  }
+  downloads::RiskInput in;
+  in.file_name = name;
+  in.raw_name = suggested_name;
+  in.url = item->GetURL().ToString();
+  in.original_url = item->GetOriginalUrl().ToString();
+  in.page_url = e->referrer;
+  in.platform = downloads::CurrentRiskPlatform();
+  if (!downloads::NeedsGesture(in)) {
+    Decide(id, in);
+    return true;
+  }
+  // A program with nothing else against it: held only if no user action is
+  // behind it (download_gesture.h).
+  const int browser_id = browser ? browser->GetIdentifier() : 0;
+  if (gesture_.Lookup(browser_id, in.original_url, in.url, SteadyMs()) == downloads::GestureTracker::Answer::kUser) {
+    in.gesture = downloads::Gesture::kYes;
+    Decide(id, in);
+    return true;
+  }
+  if (!browser || !IsWebUrl(in.page_url)) {
+    // No web page of its own (a new tab, a pop-up, an internal page): nothing
+    // to ask; never a false alarm.
+    Decide(id, in);
+    return true;
+  }
+  e->assessing = true;  // Not listed until decided (a moment).
+  std::shared_ptr<Shared> shared = shared_;
+  AskUserActivation(browser, [shared, id, in](downloads::Gesture gesture) mutable {
+    if (!shared->alive || !shared->feature) return;
+    in.gesture = gesture;
+    shared->feature->Decide(id, in);
+  });
+  return true;
+}
+
+void DownloadsFeature::ChooseTarget(int64_t id) {
+  auto it = entries_.find(id);
+  if (it == entries_.end() || !it->second.pending) return;
+  Entry& e = it->second;
+  CefRefPtr<CefBeforeDownloadCallback> callback = e.pending;
+  e.pending = nullptr;
+  const Target t = e.target;
+  const bool ask = t.ask && !e.orphan;  // No window left to show the dialog in: the download folder.
   // Until the user picks a file the download is not listed (Chrome shows it
   // only afterwards); a cancelled dialog leaves nothing behind
   // (DownloadUpdated).
-  e->choosing = ask;
+  e.choosing = ask;
 
-  const int64_t id = e->rec.id;
   std::shared_ptr<Shared> shared = shared_;
-  PostToFileThread([shared, id, dir, last_dir, name, ask, callback] {
+  PostToFileThread([shared, id, t, ask, callback] {
     // The folder last saved to (asked downloads, if it still exists), the
     // configured folder if usable, else the OS Downloads folder.
     std::string target_dir;
     std::error_code ec;
-    if (!last_dir.empty() && ToPath(last_dir).is_absolute() &&
-        std::filesystem::is_directory(ToPath(last_dir), ec)) {
-      target_dir = last_dir;
+    if (!t.last_dir.empty() && ToPath(t.last_dir).is_absolute() &&
+        std::filesystem::is_directory(ToPath(t.last_dir), ec)) {
+      target_dir = t.last_dir;
     }
-    for (const std::string& candidate : {dir, std::string()}) {
+    for (const std::string& candidate : {t.dir, std::string()}) {
       if (!target_dir.empty()) break;
       const std::string d = candidate.empty() ? platform::DefaultDownloadsDir() : candidate;
       if (d.empty() || !ToPath(d).is_absolute()) continue;  // Relative: no defined base.
@@ -472,7 +590,7 @@ bool DownloadsFeature::BeforeDownload(CefRefPtr<CefBrowser> browser, CefRefPtr<C
     std::string path;
     if (!target_dir.empty()) {
       std::lock_guard<std::mutex> lock(shared->reserve_mutex);
-      path = downloads::UniquePath(target_dir, name, [&](const std::string& p) {
+      path = downloads::UniquePath(target_dir, t.name, [&](const std::string& p) {
         return shared->reserved.count(Fold(p)) > 0 || Exists(p);
       });
 #if defined(_WIN32)
@@ -493,7 +611,377 @@ bool DownloadsFeature::BeforeDownload(CefRefPtr<CefBrowser> browser, CefRefPtr<C
       callback->Continue(path, ask);
     });
   });
+}
+
+// ------------------------------------------------------------ DL-010 risk
+
+bool DownloadsFeature::WarnRisky() const {
+  return !shared_->host || shared_->host->Prefs().GetBool(kWarnRiskyPref);
+}
+
+bool DownloadsFeature::CanDownload(CefRefPtr<CefBrowser> browser, const std::string& url) {
+#if VEYRA_TEST_HOOKS
+  // Tests: Chromium's own download folder is the test folder too: a download
+  // waiting for its target (held, DL-010) is written to a temporary file
+  // there, never in the user's Downloads folder.
+  CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
+  if (browser && cl->HasSwitch(kDownloadDirSwitch)) {
+    CefRefPtr<CefRequestContext> context = browser->GetHost()->GetRequestContext();
+    const char kChromiumDirPref[] = "download.default_directory";
+    if (context && context->CanSetPreference(kChromiumDirPref)) {
+      CefRefPtr<CefValue> value = CefValue::Create();
+      value->SetString(cl->GetSwitchValue(kDownloadDirSwitch));
+      CefString error;
+      if (!context->SetPreference(kChromiumDirPref, value, error)) {
+        LOG(WARNING) << "Cannot set the test download folder: " << error.ToString();
+      }
+    }
+  }
+#endif
+  gesture_.NoteWebDownload(url, SteadyMs());
   return true;
+}
+
+void DownloadsFeature::OnNavigationStarting(int browser_id, bool main_frame, const std::string& url,
+                                            bool user_gesture, uint32_t transition, bool is_redirect) {
+  const bool user = user_gesture || downloads::IsBrowserInitiatedTransition(transition);
+  VLOG(1) << "Navigation " << browser_id << (main_frame ? " main" : " sub") << " gesture=" << user_gesture
+          << " transition=0x" << std::hex << transition << std::dec << (is_redirect ? " redirect" : "");
+  gesture_.NoteNavigation(browser_id, main_frame, url, user, is_redirect, SteadyMs());
+}
+
+void DownloadsFeature::AskUserActivation(CefRefPtr<CefBrowser> browser,
+                                         std::function<void(downloads::Gesture)> done) {
+  using downloads::Gesture;
+  auto fired = std::make_shared<bool>(false);
+  auto finish = [fired, done](Gesture g) {
+    if (*fired) return;
+    *fired = true;
+    done(g);
+  };
+  PostDelayedToUi([finish] { finish(Gesture::kUnknown); }, kActivationTimeoutMs);
+  devtools::Call(browser, "Page.getFrameTree", CefDictionaryValue::Create(), [browser, finish](
+                                                                                 CefRefPtr<CefDictionaryValue> tree) {
+    std::string frame_id;
+    if (tree && tree->GetType("frameTree") == VTYPE_DICTIONARY) {
+      CefRefPtr<CefDictionaryValue> ft = tree->GetDictionary("frameTree");
+      if (ft->GetType("frame") == VTYPE_DICTIONARY) frame_id = ft->GetDictionary("frame")->GetString("id");
+    }
+    if (frame_id.empty()) return finish(Gesture::kUnknown);
+    CefRefPtr<CefDictionaryValue> p = CefDictionaryValue::Create();
+    p->SetString("frameId", frame_id);
+    p->SetString("worldName", "veyra-downloads");
+    p->SetBool("grantUniveralAccess", false);  // (sic: the protocol's spelling)
+    devtools::Call(browser, "Page.createIsolatedWorld", p, [browser, finish](CefRefPtr<CefDictionaryValue> r) {
+      const int context_id =
+          r && r->GetType("executionContextId") == VTYPE_INT ? r->GetInt("executionContextId") : 0;
+      if (!context_id) return finish(Gesture::kUnknown);
+      CefRefPtr<CefDictionaryValue> e = CefDictionaryValue::Create();
+      e->SetString("expression", kActivationExpr);
+      e->SetInt("contextId", context_id);
+      e->SetBool("returnByValue", true);
+      devtools::Call(browser, "Runtime.evaluate", e, [finish](CefRefPtr<CefDictionaryValue> v) {
+        if (!v || v->GetType("result") != VTYPE_DICTIONARY) return finish(Gesture::kUnknown);
+        CefRefPtr<CefDictionaryValue> res = v->GetDictionary("result");
+        if (res->GetType("value") != VTYPE_LIST) return finish(Gesture::kUnknown);
+        CefRefPtr<CefListValue> list = res->GetList("value");
+        if (list->GetSize() != 2 || list->GetType(0) != VTYPE_STRING || list->GetType(1) != VTYPE_BOOL) {
+          return finish(Gesture::kUnknown);
+        }
+        const std::string protocol = list->GetString(0);
+        if (protocol != "https:" && protocol != "http:") return finish(Gesture::kUnknown);
+        finish(list->GetBool(1) ? Gesture::kYes : Gesture::kNo);
+      });
+    });
+  });
+}
+
+void DownloadsFeature::Decide(int64_t id, const downloads::RiskInput& input) {
+  auto it = entries_.find(id);
+  if (it == entries_.end()) return;
+  Entry& e = it->second;
+  const bool was_assessing = e.assessing;
+  e.assessing = false;
+  if (!e.pending) {
+    if (was_assessing) Emit(id, true);
+    return;
+  }
+  const downloads::RiskReason reason = downloads::AssessDownload(input);
+  if (reason != downloads::RiskReason::kNone) {
+    Hold(id, reason);
+    return;
+  }
+  if (was_assessing) Emit(id, true);
+  ChooseTarget(id);
+}
+
+void DownloadsFeature::Hold(int64_t id, downloads::RiskReason reason) {
+  auto it = entries_.find(id);
+  if (it == entries_.end()) return;
+  Entry& e = it->second;
+  e.rec.held = std::string(downloads::RiskReasonName(reason));
+  // REL-007: no URL or file name in the log.
+  LOG(INFO) << "Download " << id << " held before saving: " << e.rec.held;
+  Emit(id, true);
+  ShowHeldNotice();
+}
+
+void DownloadsFeature::ShowHeldNotice() {
+  if (!shared_->host) return;
+  // The newest held download of a normal window (private ones only show in
+  // their own list: the notice goes to a normal window).
+  const Entry* newest = nullptr;
+  for (const auto& [id, e] : entries_) {
+    if (!e.rec.held.empty() && e.pending && !e.rec.is_private) newest = &e;
+  }
+  if (!newest) {
+    shared_->host->HideNotice(kHeldNoticeId);
+    return;
+  }
+  const int64_t id = newest->rec.id;
+  std::shared_ptr<Shared> shared = shared_;
+  Notice notice;
+  notice.id = kHeldNoticeId;
+  notice.text = "Veyra stopped a download. " + HeldText(newest->rec.held, newest->rec.file_name);
+  notice.actions.push_back({"Discard", [shared, id] {
+                              if (shared->alive && shared->feature) shared->feature->Discard(id);
+                            }});
+  notice.actions.push_back({"Keep", [shared, id] {
+                              if (shared->alive && shared->feature) shared->feature->Keep(id);
+                            }});
+  shared_->host->ShowNotice(notice);
+}
+
+void DownloadsFeature::Keep(int64_t id) {
+  auto it = entries_.find(id);
+  if (it == entries_.end() || it->second.rec.held.empty()) return;
+  Entry& e = it->second;
+  LOG(INFO) << "Download " << id << " kept (" << e.rec.held << ")";
+  e.rec.held.clear();
+  Emit(id, true);
+  ChooseTarget(id);
+  ShowHeldNotice();  // The next held one, or none.
+}
+
+void DownloadsFeature::Discard(int64_t id) {
+  auto it = entries_.find(id);
+  if (it == entries_.end()) return;
+  Entry& e = it->second;
+  LOG(INFO) << "Download " << id << " discarded";
+  // Dropping the target callback cancels the download: Chromium deletes the
+  // temporary file it wrote meanwhile.
+  e.pending = nullptr;
+  if (e.live && e.control && downloads::IsActive(e.rec.state)) e.control->Cancel();
+  RemoveEntries({id});
+  ShowHeldNotice();
+}
+
+// ----------------------------------------------- DL-010 multiple downloads
+
+// Chromium remembers an answer to "download multiple files" for good (a site
+// setting, Settings > Privacy); Veyra only for the session: the setting goes
+// back to "ask" once Chromium wrote it.
+static void ForgetMultipleSetting(std::shared_ptr<DownloadsFeature::Shared> shared, const std::string& site,
+                                  int tab_id) {
+  PostDelayedToUi(
+      [shared, site, tab_id] {
+        if (!shared->alive || !shared->host) return;
+        CefRefPtr<CefBrowser> browser = shared->host->TabBrowser(tab_id);
+        CefRefPtr<CefRequestContext> context =
+            browser ? browser->GetHost()->GetRequestContext() : shared->host->RequestContext();
+        if (context) {
+          context->SetContentSetting(site + "/", CefString(), CEF_CONTENT_SETTING_TYPE_AUTOMATIC_DOWNLOADS,
+                                     CEF_CONTENT_SETTING_VALUE_DEFAULT);
+        }
+      },
+      500);
+}
+
+bool DownloadsFeature::OnPermissionPrompt(const TabInfo& tab, const std::string& requesting_origin,
+                                          uint32_t permissions, CefRefPtr<CefPermissionPromptCallback> callback) {
+  CEF_REQUIRE_UI_THREAD();
+  // Only the "download multiple files" prompt alone, of normal windows
+  // (private windows: the notice would show in a normal window).
+  if (permissions != CEF_PERMISSION_TYPE_MULTIPLE_DOWNLOADS || tab.is_private || !shared_->host) return false;
+  const std::string site = downloads::WebOrigin(requesting_origin);
+  if (site.empty()) return false;
+  std::shared_ptr<Shared> shared = shared_;
+  if (auto it = multiple_decisions_.find(site); it != multiple_decisions_.end()) {
+    callback->Continue(it->second ? CEF_PERMISSION_RESULT_ACCEPT : CEF_PERMISSION_RESULT_DENY);
+    ForgetMultipleSetting(shared_, site, tab.tab_id);
+    return true;
+  }
+  if (multiple_prompt_) multiple_prompt_->Continue(CEF_PERMISSION_RESULT_DISMISS);
+  multiple_prompt_ = callback;
+  multiple_origin_ = site;
+  multiple_tab_ = tab.tab_id;
+  LOG(INFO) << "A site asks to download multiple files";
+  std::string host = site.substr(site.find("://") + 3);
+  Notice notice;
+  notice.id = kMultipleNoticeId;
+  notice.text = host + " wants to download several files.";
+  notice.actions.push_back({"Block", [shared] {
+                              if (shared->alive && shared->feature) shared->feature->AnswerMultiple(false);
+                            }});
+  notice.actions.push_back({"Allow", [shared] {
+                              if (shared->alive && shared->feature) shared->feature->AnswerMultiple(true);
+                            }});
+  shared_->host->ShowNotice(notice);
+  // Not answered (the notice was closed): the waiting download is dropped, the
+  // site may ask again.
+  CefRefPtr<CefPermissionPromptCallback> asked = callback;
+  PostDelayedToUi(
+      [shared, asked] {
+        if (!shared->alive || !shared->feature || shared->feature->multiple_prompt_ != asked) return;
+        shared->feature->multiple_prompt_ = nullptr;
+        asked->Continue(CEF_PERMISSION_RESULT_DISMISS);
+        if (shared->host) shared->host->HideNotice(kMultipleNoticeId);
+      },
+      kMultiplePromptMs);
+  return true;
+}
+
+void DownloadsFeature::AnswerMultiple(bool allow) {
+  if (!multiple_prompt_) return;
+  CefRefPtr<CefPermissionPromptCallback> callback = multiple_prompt_;
+  multiple_prompt_ = nullptr;
+  const std::string site = multiple_origin_;
+  multiple_decisions_[site] = allow;
+  LOG(INFO) << "Multiple downloads " << (allow ? "allowed" : "blocked") << " for a site (this session)";
+  callback->Continue(allow ? CEF_PERMISSION_RESULT_ACCEPT : CEF_PERMISSION_RESULT_DENY);
+  if (shared_->host) shared_->host->HideNotice(kMultipleNoticeId);
+  ForgetMultipleSetting(shared_, site, multiple_tab_);
+}
+
+void DownloadsFeature::OnTabClosed(const TabInfo& info, bool window_closing) {
+  gesture_.Forget(info.browser_id);
+  // Its downloads go on without reports from CEF: follow their files.
+  ScheduleOrphanCheck(1500);
+}
+
+// ------------------------------------------------ downloads of closed tabs
+
+void DownloadsFeature::ScheduleOrphanCheck(int64_t delay_ms) {
+  if (orphan_check_scheduled_) return;
+  orphan_check_scheduled_ = true;
+  std::shared_ptr<Shared> shared = shared_;
+  PostDelayedToUi(
+      [shared] {
+        if (shared->alive && shared->feature) shared->feature->CheckOrphans();
+      },
+      delay_ms);
+}
+
+void DownloadsFeature::CheckOrphans() {
+  orphan_check_scheduled_ = false;
+  auto probes = std::make_shared<std::vector<std::pair<int64_t, std::string>>>();
+  for (auto& [id, e] : entries_) {
+    if (!e.live || e.pending || e.choosing || !downloads::IsActive(e.rec.state) || e.rec.path.empty()) continue;
+    if (!e.orphan) {
+      auto b = browsers_.find(e.browser_id);
+      const bool gone = b == browsers_.end() || !b->second.browser || !b->second.browser->IsValid();
+      if (!gone) continue;
+      // CEF stops reporting a download once its browser is gone (it goes on
+      // silently): Chromium writes straight to the final name, so its file
+      // tells how far it is; the Mark-of-the-Web / quarantine that Chromium
+      // adds at the end says it is complete.
+      e.orphan = true;
+      e.orphan_change_ms = SteadyMs();
+      LOG(INFO) << "Download " << id << ": its tab closed, following its file";
+    }
+    probes->emplace_back(id, e.rec.path);
+  }
+  if (probes->empty()) return;
+  std::shared_ptr<Shared> shared = shared_;
+  PostToFileThread([shared, probes] {
+    auto seen = std::make_shared<std::vector<OrphanSeen>>();
+    for (const auto& [id, path] : *probes) {
+      OrphanSeen s;
+      s.id = id;
+      std::error_code ec;
+      const auto size = std::filesystem::file_size(ToPath(path), ec);
+      s.size = ec ? -1 : static_cast<int64_t>(size);
+      s.marked = !ec && platform::HasSourceMark(path);
+      seen->push_back(s);
+    }
+    PostToUi([shared, seen] {
+      if (shared->alive && shared->feature) shared->feature->OnOrphansSeen(*seen);
+    });
+  });
+}
+
+void DownloadsFeature::OnOrphansSeen(const std::vector<OrphanSeen>& seen) {
+  bool again = false;
+  const int64_t now = SteadyMs();
+  for (const OrphanSeen& s : seen) {
+    auto it = entries_.find(s.id);
+    if (it == entries_.end()) continue;
+    Entry& e = it->second;
+    DownloadRecord& r = e.rec;
+    if (!e.orphan || !downloads::IsActive(r.state)) continue;
+    State state = r.state;
+    if (s.size < 0) {
+      state = State::kInterrupted;  // Removed (by the antivirus, or by hand).
+      r.interrupt_reason = r.total_bytes > 0 && r.received_bytes >= r.total_bytes ? kRemovedAfterDownload
+                                                                                   : 1;  // FILE_FAILED
+    } else if (s.marked && (r.total_bytes <= 0 || s.size >= r.total_bytes)) {
+      state = State::kComplete;
+      r.received_bytes = s.size;
+      r.total_bytes = s.size;
+    } else {
+      if (s.size != r.received_bytes) {
+        r.received_bytes = s.size;
+        e.orphan_change_ms = now;
+        Emit(r.id, false);
+      }
+      if (r.state == State::kInProgress && now - e.orphan_change_ms > kOrphanStallMs) {
+        state = State::kInterrupted;
+        r.interrupt_reason = 0;
+      }
+    }
+    if (state == r.state) {
+      again = true;
+      continue;
+    }
+    r.state = state;
+    r.speed = 0;
+    r.end_time = NowMs();
+    e.control = nullptr;
+    ReleaseReservation(e);
+    if (state == State::kComplete) {
+      RepairMotw(e);
+      if (shared_->host) shared_->host->Cue("download", r.is_private);
+    }
+    Persist(r);
+    Emit(r.id, true);
+  }
+  if (again) ScheduleOrphanCheck(1000);
+}
+
+void DownloadsFeature::RepairMotw(const Entry& e) {
+  // DL-003: Chromium writes Mark-of-the-Web itself (verified on CEF 158:
+  // ZoneId=3 + HostUrl). Repair it if missing; strip URLs for private
+  // downloads.
+  const DownloadRecord& r = e.rec;
+  if (r.path.empty()) return;
+  const std::string path = r.path;
+  const std::string contents = downloads::BuildZoneIdentifier(r.url, e.referrer, r.is_private);
+  const bool strip = r.is_private;
+  PostToFileThread([path, contents, strip] {
+    switch (platform::EnsureZoneIdentifier(path, contents, strip)) {
+      case platform::ZoneResult::kAlreadyPresent:
+        VLOG(1) << "Mark-of-the-Web present";
+        break;
+      case platform::ZoneResult::kWritten:
+        LOG(INFO) << "Mark-of-the-Web written by Veyra";
+        break;
+      case platform::ZoneResult::kFailed:
+        LOG(WARNING) << "Cannot write Mark-of-the-Web for a download";
+        break;
+      case platform::ZoneResult::kUnsupported:
+        break;
+    }
+  });
 }
 
 void DownloadsFeature::OnSaveAsCommand(int browser_id, const std::string& url) {
@@ -524,6 +1012,10 @@ void DownloadsFeature::OnTargetChosen(int64_t id, const std::string& path, bool 
     Persist(e.rec);
     Emit(id, true);
   }
+  // Its tab already closed (a link tab that showed no page, or the user closed
+  // it while the download was held): CEF reports nothing (CheckOrphans).
+  auto b = browsers_.find(e.browser_id);
+  if (b == browsers_.end() || !b->second.browser || !b->second.browser->IsValid()) ScheduleOrphanCheck(1000);
 }
 
 void DownloadsFeature::ReleaseReservation(Entry& e) {
@@ -543,6 +1035,20 @@ void DownloadsFeature::DownloadUpdated(CefRefPtr<CefBrowser> browser, CefRefPtr<
   const DownloadRecord before = r;
 
   const std::string full = item->GetFullPath().ToString();
+  e->orphan = false;  // CEF reports it (again).
+  // DL-010: while its target is not chosen (held, or being assessed) Chromium
+  // writes to a temporary file: that is not the download's path.
+  bool held_ended = false;
+  if (e->pending) {
+    if (!full.empty()) e->temp_path = full;
+    if (!item->IsInProgress()) {  // Cancelled or failed while it waited.
+      e->pending = nullptr;
+      e->assessing = false;
+      held_ended = !r.held.empty();
+      r.held.clear();
+    }
+  }
+  const bool has_path = !full.empty() && full != e->temp_path;
   if (e->choosing) {
     if (item->IsCanceled()) {
       // DL-002: the save dialog was cancelled (CEF then cancels the
@@ -550,7 +1056,7 @@ void DownloadsFeature::DownloadUpdated(CefRefPtr<CefBrowser> browser, CefRefPtr<
       RemoveEntries({r.id});
       return;
     }
-    if (!full.empty()) {
+    if (has_path) {
       // The user picked a file: listed from now on. Its folder is proposed
       // next time (not for private windows: INC-006).
       e->choosing = false;
@@ -562,7 +1068,7 @@ void DownloadsFeature::DownloadUpdated(CefRefPtr<CefBrowser> browser, CefRefPtr<
       e->choosing = false;  // Failed before a file was picked: show why.
     }
   }
-  if (!full.empty() && full != r.path) {
+  if (has_path && full != r.path) {
     r.path = full;
     r.file_name = downloads::BaseName(full);
   }
@@ -588,33 +1094,19 @@ void DownloadsFeature::DownloadUpdated(CefRefPtr<CefBrowser> browser, CefRefPtr<
   }
   r.interrupt_reason = state == State::kInterrupted ? item->GetInterruptReason() : 0;
   if (state == State::kInterrupted) e->control = callback;  // Resume may still work.
+  // FILE_FAILED / ACCESS_DENIED / SECURITY_CHECK_FAILED after the last byte: removed by the antivirus.
+  if (state_changed && state == State::kInterrupted &&
+      (r.interrupt_reason == 1 || r.interrupt_reason == 2 || r.interrupt_reason == 12) && before.total_bytes > 0 &&
+      before.received_bytes >= before.total_bytes) {
+    LOG(INFO) << "Download " << r.id << " removed right after it arrived (reason " << r.interrupt_reason
+              << "): most likely the antivirus";
+    r.interrupt_reason = kRemovedAfterDownload;
+  }
 
   if (state_changed) {
     if (state == State::kComplete) {
       if (r.received_bytes > 0) r.total_bytes = r.received_bytes;
-      // DL-003: Chromium writes Mark-of-the-Web itself (verified on CEF 158:
-      // ZoneId=3 + HostUrl). Repair it if missing; strip URLs for private
-      // downloads.
-      if (!r.path.empty()) {
-        const std::string path = r.path;
-        const std::string contents = downloads::BuildZoneIdentifier(r.url, e->referrer, r.is_private);
-        const bool strip = r.is_private;
-        PostToFileThread([path, contents, strip] {
-          switch (platform::EnsureZoneIdentifier(path, contents, strip)) {
-            case platform::ZoneResult::kAlreadyPresent:
-              VLOG(1) << "Mark-of-the-Web present";
-              break;
-            case platform::ZoneResult::kWritten:
-              LOG(INFO) << "Mark-of-the-Web written by Veyra";
-              break;
-            case platform::ZoneResult::kFailed:
-              LOG(WARNING) << "Cannot write Mark-of-the-Web for a download";
-              break;
-            case platform::ZoneResult::kUnsupported:
-              break;
-          }
-        });
-      }
+      RepairMotw(*e);  // DL-003
     }
     if (!downloads::IsActive(state)) {
       ReleaseReservation(*e);
@@ -624,7 +1116,7 @@ void DownloadsFeature::DownloadUpdated(CefRefPtr<CefBrowser> browser, CefRefPtr<
     // a quit or a crash).
     if (shared_->host && state == State::kComplete) shared_->host->Cue("download", r.is_private);
     if (shared_->host && state == State::kInterrupted && *ErrorCategory(r.interrupt_reason) != '\0' &&
-        r.interrupt_reason < 40) {
+        (r.interrupt_reason < 40 || r.interrupt_reason == kRemovedAfterDownload)) {
       shared_->host->Cue("error", r.is_private);
     }
   }
@@ -637,6 +1129,10 @@ void DownloadsFeature::DownloadUpdated(CefRefPtr<CefBrowser> browser, CefRefPtr<
     Emit(r.id, true);
   } else if (progress_changed) {
     Emit(r.id, false);
+  }
+  if (held_ended) {
+    Emit(r.id, true);
+    ShowHeldNotice();
   }
 }
 
@@ -667,7 +1163,8 @@ void DownloadsFeature::BroadcastItems(const std::vector<int64_t>& ids) {
   bool private_changed = false;
   for (int64_t id : ids) {
     auto it = entries_.find(id);
-    if (it == entries_.end() || it->second.choosing) continue;  // Save dialog open: not listed yet.
+    // Save dialog open, or being assessed (DL-010): not listed yet.
+    if (it == entries_.end() || it->second.choosing || it->second.assessing) continue;
     // Private downloads are never sent to every window: private windows ask
     // again with downloads.list (which shows them only to private windows).
     if (it->second.rec.is_private) {
@@ -739,7 +1236,7 @@ void DownloadsFeature::UpdateTaskbar() {
   };
   std::map<void*, Progress> windows;
   for (const auto& [id, e] : entries_) {
-    if (!e.live || e.choosing || !downloads::IsActive(e.rec.state)) continue;
+    if (!e.live || e.choosing || e.pending || !downloads::IsActive(e.rec.state)) continue;
     auto b = browsers_.find(e.browser_id);
     if (b == browsers_.end() || !b->second.browser || !b->second.browser->IsValid()) continue;
     void* root = platform::RootWindowOf(
@@ -922,9 +1419,28 @@ void DownloadsFeature::HandleCommand(const BridgeRequest& request, BridgeCallbac
     return;
   }
 
+  // DL-010: a held download is saved (through the normal save, the save
+  // dialog included when downloads.askWhere is on) or thrown away.
+  if (cmd == "downloads.keep" || cmd == "downloads.discard") {
+    Entry* e = target();
+    if (!e) return;
+    if (e->rec.held.empty() || !e->pending) {
+      ReplyError(callback, 409, "download is not held");
+      return;
+    }
+    cmd == "downloads.keep" ? Keep(e->rec.id) : Discard(e->rec.id);
+    ReplyOk(callback);
+    return;
+  }
+
   if (cmd == "downloads.pause" || cmd == "downloads.resume" || cmd == "downloads.cancel") {
     Entry* e = target();
     if (!e) return;
+    if (e->pending && cmd == "downloads.cancel") {  // Held (DL-010).
+      Discard(e->rec.id);
+      ReplyOk(callback);
+      return;
+    }
     if (!e->live || !e->control) {
       ReplyError(callback, 409, "download is not running in this session");
       return;
@@ -939,6 +1455,21 @@ void DownloadsFeature::HandleCommand(const BridgeRequest& request, BridgeCallbac
     } else {
       ReplyError(callback, 409, "not possible in state " + std::string(downloads::StateName(s)));
       return;
+    }
+    if (e->orphan) {
+      // Its tab is gone, so CEF will not report the change: show it now.
+      e->rec.state = cmd == "downloads.pause"    ? State::kPaused
+                     : cmd == "downloads.resume" ? State::kInProgress
+                                                 : State::kCancelled;
+      if (e->rec.state == State::kCancelled) {
+        e->rec.end_time = NowMs();
+        e->control = nullptr;
+        ReleaseReservation(*e);
+      }
+      e->orphan_change_ms = SteadyMs();
+      Persist(e->rec);
+      Emit(e->rec.id, true);
+      if (downloads::IsActive(e->rec.state)) ScheduleOrphanCheck(1000);
     }
     ReplyOk(callback);
     return;
@@ -1018,6 +1549,11 @@ void DownloadsFeature::HandleCommand(const BridgeRequest& request, BridgeCallbac
   if (cmd == "downloads.remove") {
     Entry* e = target();
     if (!e) return;
+    if (e->pending) {  // Held (DL-010).
+      Discard(e->rec.id);
+      ReplyOk(callback);
+      return;
+    }
     if (e->live && e->control && downloads::IsActive(e->rec.state)) e->control->Cancel();
     RemoveEntries({e->rec.id});
     ReplyOk(callback);

@@ -308,6 +308,7 @@ export const SECTIONS: SettingsSection[] = [
     entries: [
       { id: 'download-folder', text: 'Download location folder directory save' },
       { id: 'download-ask', text: 'Ask where to save each file' },
+      { id: 'download-warn', text: 'Warn about risky downloads programs installers unsafe dangerous malware keep discard' },
     ],
   },
   {

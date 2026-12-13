@@ -19,6 +19,7 @@
 #else
 #include <spawn.h>
 #include <sys/wait.h>
+#include <sys/xattr.h>
 #include <cstdlib>
 extern char** environ;
 #endif
@@ -133,6 +134,8 @@ std::string ReadZoneIdentifier(const std::string& path) {
   return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
 }
 
+bool HasSourceMark(const std::string& path) { return !ReadZoneIdentifier(path).empty(); }
+
 ZoneResult EnsureZoneIdentifier(const std::string& path, const std::string& contents,
                                 bool strip_urls) {
   const std::wstring stream = NativePath(path) + L":Zone.Identifier";
@@ -220,6 +223,13 @@ bool OpenFile(const std::string& path) { return SpawnOpen("", path); }
 bool ShowInFolder(const std::string& path) { return SpawnOpen("-R", path); }
 
 std::string ReadZoneIdentifier(const std::string&) { return {}; }
+#if defined(__APPLE__)
+bool HasSourceMark(const std::string& path) {
+  return getxattr(path.c_str(), "com.apple.quarantine", nullptr, 0, 0, XATTR_NOFOLLOW) >= 0;
+}
+#else
+bool HasSourceMark(const std::string&) { return false; }
+#endif
 ZoneResult EnsureZoneIdentifier(const std::string&, const std::string&, bool) {
   return ZoneResult::kUnsupported;
 }

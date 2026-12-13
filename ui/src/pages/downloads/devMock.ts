@@ -7,6 +7,11 @@ type Row = Record<string, unknown> & { id: number; state: string };
 
 let rows: Row[] = [
   {
+    id: 8, url: 'http://files.example.net/get/Setup.exe', fileName: 'Setup.exe', path: '', totalBytes: 3_100_000,
+    receivedBytes: 3_100_000, speed: 0, state: 'in_progress', danger: 'dangerous', startTime: now - 0.1 * MIN, endTime: 0,
+    live: true, held: 'insecure',
+  },
+  {
     id: 7, url: 'https://releases.example.org/tool/tool-2.4.1-x64.zip', fileName: 'tool-2.4.1-x64.zip',
     path: 'C:\\Users\\dev\\Downloads\\tool-2.4.1-x64.zip', totalBytes: 48_300_000, receivedBytes: 19_100_000,
     speed: 2_400_000, state: 'in_progress', danger: 'archive', startTime: now - 0.2 * MIN, endTime: 0, live: true,
@@ -30,6 +35,11 @@ let rows: Row[] = [
     id: 3, url: 'https://mirror.example.edu/iso/distro-24.10.iso', fileName: 'distro-24.10.iso',
     path: 'C:\\Users\\dev\\Downloads\\distro-24.10.iso', totalBytes: 5_900_000_000, receivedBytes: 1_100_000_000, speed: 0,
     state: 'interrupted', error: 'network', danger: 'archive', startTime: now - 26 * 60 * MIN, endTime: now - 25 * 60 * MIN, live: false,
+  },
+  {
+    id: 9, url: 'https://example.com/tools/crack.zip', fileName: 'crack.zip', path: 'C:\\Users\\dev\\Downloads\\crack.zip',
+    totalBytes: 68, receivedBytes: 0, speed: 0, state: 'interrupted', error: 'virus', danger: 'archive',
+    startTime: now - 26 * 60 * MIN, endTime: now - 26 * 60 * MIN, live: true,
   },
   {
     id: 2, url: 'https://example.com/report-q3.xlsx', fileName: 'report-q3.xlsx', path: '', totalBytes: -1, receivedBytes: 0,
@@ -75,6 +85,12 @@ export async function devMock(cmd: string, args: Record<string, unknown>): Promi
       return { ok: true };
     case 'downloads.retry':
       Object.assign(find(args), { state: 'in_progress', receivedBytes: 0, speed: 900_000, live: true });
+      return { ok: true };
+    case 'downloads.keep':
+      Object.assign(find(args), { held: '', path: 'C:\\Users\\dev\\Downloads\\Setup.exe', state: 'complete', endTime: Date.now(), fileExists: true });
+      return { ok: true };
+    case 'downloads.discard':
+      rows = rows.filter((r) => r.id !== args.id);
       return { ok: true };
     case 'downloads.remove':
       rows = rows.filter((r) => r.id !== args.id);
