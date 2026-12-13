@@ -1,7 +1,8 @@
 <script lang="ts">
   // The Shields indicator's popover (lazily loaded by ShieldsButton, SHLD-008/SHLD-011): Shields on/off and the
   // level for the active tab's site, its blocked count, a one-click "site broken" escape hatch and a link to the
-  // settings. Changes go through shields.setSite (docs/bridge/shields.md); the button keeps the returned state.
+  // settings, and the site's fingerprint protection switch (PRIV-018). Changes go through shields.setSite and
+  // shields.setFingerprint (docs/bridge/shields.md); the button keeps the returned state.
   import { onMount } from 'svelte';
   import { dismissible } from '../../lib/dismiss';
   import Select from '../../lib/controls/Select.svelte';
@@ -103,6 +104,24 @@
     }
   }
 
+  /** PRIV-018: fingerprint protection off (or on again) for this site; the page reloads so its readouts change now. */
+  async function fingerprint(input: HTMLInputElement): Promise<void> {
+    busy = true;
+    message = '';
+    try {
+      const next = parseTab(await call('shields.setFingerprint', { tabId: data.tabId, protect: input.checked }));
+      if (!next) throw new Error('unexpected reply');
+      onchange(next);
+      needsReload = false;
+      void send('nav.reload', {});
+    } catch (e) {
+      input.checked = data.fingerprint === 1;
+      message = `Could not change fingerprint protection (${String(e)})`;
+    } finally {
+      busy = false;
+    }
+  }
+
   function settings(): void {
     void send('tabs.new', { url: 'veyra://settings/#shields' });
     onclose();
@@ -134,6 +153,12 @@
       <span id="shields-level">Level</span>
       <Select small labelledby="shields-level" value={data.siteLevel} options={levels} disabled={busy || !data.siteEnabled} onchange={setLevel} />
     </div>
+    {#if data.fingerprint && data.siteEnabled && !data.private}
+      <label class="line">
+        <span>Fingerprint protection</span>
+        <Switch small checked={data.fingerprint === 1} disabled={busy} onchange={(e) => fingerprint(e.currentTarget)} />
+      </label>
+    {/if}
   </div>
   {#if (data.popups > 0 || data.popupsAllowed) && data.siteEnabled && data.level !== 'off' && !data.private}
     <p class="pops">

@@ -15,6 +15,7 @@ export interface TabShields {
   private: boolean;
   popups: number; // SEC-023: pop-ups blocked on this page (also in blocked)
   popupsAllowed: boolean;
+  fingerprint: number; // PRIV-018 panel switch: 0 none (setting Off), 1 protected, 2 the site is excepted
 }
 
 const level = (v: unknown): Level => (v === 'off' || v === 'aggressive' ? v : 'standard');
@@ -36,5 +37,6 @@ export function parseTab(v: unknown, old?: TabShields): TabShields | null {
     private: o.private === true,
     popups: count(o.popups),
     popupsAllowed: o.popupsAllowed === true,
+    fingerprint: count(o.fingerprint),
   };
 }

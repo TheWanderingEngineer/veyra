@@ -6,6 +6,7 @@
 #include "app/features/defaultbrowser/defaultbrowser.h"
 #include "app/features/feature.h"
 #include "app/features/passwords/password_renderer.h"
+#include "app/features/shields/fingerprint_renderer.h"
 #include "app/features/shields/shields_renderer.h"
 #include "app/features/translate/translate_renderer.h"
 #include "app/services/diagnostics/log_files.h"
@@ -451,14 +452,18 @@ void VeyraApp::OnWebKitInitialized() {
 }
 
 CefRefPtr<CefLoadHandler> VeyraApp::GetLoadHandler() {
-#if defined(OS_MAC)
-  // TAB-005's handler, plus PRIV-023's guard at commit (media_devices_renderer.h).
+  // TAB-005's handler, plus at commit PRIV-018's fingerprint protection
+  // (fingerprint_renderer.h) and, on macOS, PRIV-023's media-devices guard
+  // (media_devices_renderer.h).
   class Handler : public CefLoadHandler {
    public:
     explicit Handler(CefRefPtr<CefLoadHandler> tab_audio) : tab_audio_(tab_audio) {}
     void OnLoadStart(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
                      TransitionType transition_type) override {
+      FingerprintOnLoadStart(browser, frame);
+#if defined(OS_MAC)
       GuardMediaDevicesOnLoadStart(frame);
+#endif
       tab_audio_->OnLoadStart(browser, frame, transition_type);
     }
 
@@ -467,9 +472,6 @@ CefRefPtr<CefLoadHandler> VeyraApp::GetLoadHandler() {
     IMPLEMENT_REFCOUNTING(Handler);
   };
   if (!renderer_load_handler_) renderer_load_handler_ = new Handler(CreateTabAudioLoadHandler());
-#else
-  if (!renderer_load_handler_) renderer_load_handler_ = CreateTabAudioLoadHandler();
-#endif
   return renderer_load_handler_;
 }
 
@@ -545,6 +547,7 @@ void VeyraApp::OnContextReleased(CefRefPtr<CefBrowser> browser,
   ReleasePasswordWatch(frame, context);  // PWD-002
   ReleaseLinkClickWatch(frame, context);  // TAB-015
   ReleaseTranslateWatch(frame, context);  // TRN-004/006
+  ReleaseFingerprintGuard(frame, context);  // PRIV-018
 #if defined(OS_MAC)
   ReleaseMediaDevicesGuard(frame, context);  // PRIV-023
 #endif

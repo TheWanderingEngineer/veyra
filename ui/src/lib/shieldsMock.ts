@@ -14,6 +14,7 @@ const state = {
   stripTrackingParams: true,
   gpc: true,
   autoUpdate: true,
+  fingerprinting: 'standard',
   updating: false,
   lastCheck: Date.now() - 3 * 3_600_000,
   lists: [
@@ -73,6 +74,8 @@ function tab(t: MockTabInfo) {
     level: siteEnabled ? level : 'off',
     globalLevel: state.level,
     private: t.private,
+    fingerprint: state.fingerprinting === 'off' || !host ? 0 : 1,
+    fingerprintOn: state.fingerprinting !== 'off' && siteEnabled && host !== '',
   };
 }
 
@@ -101,7 +104,7 @@ export function shieldsMock(cmd: string, args: Record<string, unknown>, active: 
     case 'shields.getSettings':
       return settings();
     case 'shields.setSettings':
-      for (const k of ['level', 'stripTrackingParams', 'gpc', 'autoUpdate'] as const) {
+      for (const k of ['level', 'stripTrackingParams', 'gpc', 'autoUpdate', 'fingerprinting'] as const) {
         if (args[k] !== undefined) (state as Record<string, unknown>)[k] = args[k];
       }
       return changed();

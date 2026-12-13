@@ -44,8 +44,17 @@ struct ShieldsPolicy {
   // Sites where the pop-up guard is off (pref shields.popupAllow, SEC-023).
   std::shared_ptr<const std::set<std::string, std::less<>>> popup_allow;
 
+  // PRIV-018: fingerprint protection (pref shields.fingerprinting) and the
+  // sites excepted from it (pref shields.fingerprintAllow); null = none.
+  bool fingerprinting = true;
+  std::shared_ptr<const std::set<std::string, std::less<>>> fingerprint_allow;
+
   bool PopupsAllowed(std::string_view site_key) const {
     return popup_allow && !site_key.empty() && shields::HostMatches(*popup_allow, site_key);
+  }
+  // True if the site itself is excepted from fingerprint protection.
+  bool FingerprintExcepted(std::string_view site_key) const {
+    return fingerprint_allow && !site_key.empty() && shields::HostMatches(*fingerprint_allow, site_key);
   }
 
   const shields::SiteSettings& Sites(bool is_private) const {

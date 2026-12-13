@@ -42,6 +42,14 @@
 // count in the tab's Shields counter (TabShields.popups); "Allow on this
 // site" stores the site in the pref shields.popupAllow (synced).
 //
+// Fingerprint protection (PRIV-018, fingerprint_renderer.h): pref
+// shields.fingerprinting ("standard" | "off", default "standard") and the sites
+// excepted from it, shields.fingerprintAllow (one site key per line); both
+// sync. Each instance makes a random session key at start (and one for its
+// private windows, new after the last private tab closes); the renderer
+// seeds its noise with the key and the top-level site. The key, the setting
+// and the exceptions travel with the renderer policy.
+//
 // User-added filter lists (SHLD-002): shields.addList / removeList /
 // refreshList; the lists are process-wide like the built-in ones
 // (ShieldsService), mirrored into the pref shields.userLists (JSON
@@ -111,7 +119,8 @@ class ShieldsFeature : public Feature {
   void PushPayloadIfStale(CefRefPtr<CefFrame> frame, double renderer_gen);
   void SendToAgent(CefRefPtr<CefFrame> frame, const std::string& json);
   void OnAgentHello(const TabInfo& info, CefRefPtr<CefFrame> frame, bool off,
-                    double payload_gen, double policy_gen, const std::string& custom_hash);
+                    double payload_gen, double policy_gen, const std::string& custom_hash,
+                    bool fingerprint);
   void OnAgentIds(const TabInfo& info, CefRefPtr<CefFrame> frame,
                   CefRefPtr<CefDictionaryValue> m);
   void OnPick(const TabInfo& info, CefRefPtr<CefFrame> frame, CefRefPtr<CefDictionaryValue> m);
@@ -129,6 +138,11 @@ class ShieldsFeature : public Feature {
   void OnAgentOpen(const TabInfo& info, CefRefPtr<CefFrame> frame, CefRefPtr<CefDictionaryValue> m);
   void OnUndoPick(const TabInfo& info, CefRefPtr<CefFrame> frame, CefRefPtr<CefDictionaryValue> m);
   void SetPopups(const BridgeRequest& request, BridgeCallback callback);
+  // ---- fingerprint protection (PRIV-018) ----
+  void SetFingerprint(const BridgeRequest& request, BridgeCallback callback);
+  bool FingerprintFor(const std::string& site_key, bool is_private) const;
+  std::string fp_key_;          // Session key (hex), normal windows.
+  std::string fp_private_key_;  // Private windows.
   struct PopupLogEntry {
     int tab_id = 0;
     std::string url;
