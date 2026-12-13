@@ -1,8 +1,9 @@
 <script lang="ts">
   // Tab context menu (TAB-006) and group menu with its name/color editor (GRP-001, GRP-005), loaded on first use
   // (lazy chunk). The entries come from tabMenuModel.ts (a pinned tab has its own, shorter menu). WAI-ARIA menu
-  // pattern like the main menu: Up/Down/Home/End move, Enter/Space activate, Esc closes (or leaves the "Add to
-  // group" list), Tab or a click elsewhere closes. Every action is a core bridge command (ui/BRIDGE.md 3.1); the
+  // pattern like the main menu: Up/Down/Home/End move, Enter/Space activate, Esc closes, Tab or a click elsewhere
+  // closes. "Add to group", "Send to device" and "Close after" are submenus (UI-052): their list opens as a flyout on
+  // hover (lib/submenu.ts, menu/Flyout.svelte), on a click, or with Right / Enter / Space (Left / Esc close it). Every action is a core bridge command (ui/BRIDGE.md 3.1); the
   // favorites entry uses bookmarks.lookup/.add/.remove/.restore (docs/bridge/bookmarks.md). "Copy link" and the
   // favorites entry confirm with a toast (UI-031; favorites with Undo). "Delete group" (groups.close) asks first in
   // the menu itself when it would close many tabs or the window (tabMenuModel.ts deleteGroupAsks).
@@ -22,6 +23,8 @@
   import { mirrorGroup, mirrorStatus, stopMirroring } from './sharedgroups/mirror.svelte';
   import { canMirror } from './sharedgroups/model';
   import { GHOST_DURATIONS } from './ghostModel';
+  import { SubmenuIntent, type OpenedBy } from '../lib/submenu';
+  import Flyout from './menu/Flyout.svelte';
 
   let {
     kind,
@@ -56,16 +59,16 @@
     keep?: boolean;
     /** Drawn in the danger color (deletes something). */
     danger?: boolean;
-    /** A chevron: "more" opens a list, "back" returns from one. */
-    icon?: 'more' | 'back';
+    /** A submenu: its list, shown as a flyout (the item shows a chevron). */
+    sub?: () => (Entry | null)[];
     /** A toggle: shows a check while on (menuitemcheckbox). */
     checked?: boolean;
   }
 
   let menu: HTMLDivElement | undefined = $state();
-  /** "groups": the "Add to group" list; "group": the group menu of |groupId|; "confirm": its "Delete group?";
+  /** "group": the group menu of |groupId|; "confirm": its "Delete group?";
    *  "rename": a pinned tile's name field (TAB-014; a row edits its name in place). */
-  let view = $state<'tab' | 'groups' | 'group' | 'confirm' | 'rename' | 'devices' | 'stopask' | 'ghostTime'>('tab');
+  let view = $state<'tab' | 'group' | 'confirm' | 'rename' | 'stopask'>('tab');
   let groupId = $state(0);
   // The first view; again when TabList points an open menu at another tab or group.
   $effect.pre(() => {
@@ -210,7 +213,7 @@
       pin: () => send('tabs.pin', { id, pinned: !t.pinned }),
       mute: () => send('tabs.mute', { id, muted: !t.muted }),
       newGroup: () => addToNewGroup(),
-      addToGroup: () => (view = 'groups'),
+      addToGroup: () => {},
       removeFromGroup: () => send('groups.removeTabs', { ids: [id] }),
       moveToNewWindow: () => send('tabs.moveToNewWindow', { ids: [id] }),
       sleep: () => send('tabs.sleep', { id }),
@@ -218,15 +221,20 @@
       keepAwake: () => send('tabs.keepAwake', { id, on: !t.keepAwake }),
       favorite: () => toggleFavorite(t),
       copyLink: () => copyLink(t.url),
-      sendToDevice: () => (view = 'devices'),
+      sendToDevice: () => {},
       readingList: () => saveToList(t),
       ghost: () => send('tabs.setGhost', { id, ghost: !t.ghost }),
-      ghostTime: () => (view = 'ghostTime'),
+      ghostTime: () => {},
       close: () => send('tabs.close', { id }),
       closeOthers: () => send('tabs.closeOthers', { id }),
       closeAbove: () => send('tabs.closeAbove', { id }),
       closeBelow: () => send('tabs.closeBelow', { id }),
       closeDuplicates: () => send('tabs.closeDuplicates', { id }),
+    };
+    const subs: Partial<Record<TabAction, () => (Entry | null)[]>> = {
+      addToGroup: () => groupList(t),
+      sendToDevice: () => deviceList(t),
+      ghostTime: ghostTimes,
     };
     const others = ui.groups.filter((g) => g.id !== t.group).length;
     const mirrored = !!ui.groups.find((g) => g.id === t.group)?.mirrored;
@@ -236,13 +244,8 @@
             {
               ...e,
               run: run[e.action],
-              keep:
-                e.action === 'newGroup' ||
-                e.action === 'addToGroup' ||
-                e.action === 'sendToDevice' ||
-                e.action === 'ghostTime' ||
-                (e.action === 'rename' && (t.pinned || !onRename)),
-              icon: e.action === 'addToGroup' || e.action === 'sendToDevice' || e.action === 'ghostTime' ? ('more' as const) : undefined,
+              keep: e.action === 'newGroup' || (e.action === 'rename' && (t.pinned || !onRename)),
+              sub: subs[e.action],
             },
             // Mirrored tab groups (docs/bridge/sharedgroups.md): right after "Add to new group", while they sync.
             ...(e.action === 'newGroup' && mirrorOffer
@@ -285,7 +288,7 @@
       pinMany: () => send('tabs.pinMany', { ids: all, pinned: list.some((t) => !t.pinned) }),
       muteMany: () => send('tabs.muteMany', { ids: all, muted: list.some((t) => !t.muted) }),
       newGroupMany: () => addToNewGroup(),
-      addToGroupMany: () => (view = 'groups'),
+      addToGroupMany: () => {},
       removeFromGroupMany: () => send('groups.removeTabs', { ids: list.filter((t) => t.group !== null).map((t) => t.id) }),
       moveManyToNewWindow: () => send('tabs.moveToNewWindow', { ids: all }),
       sleepMany: () => send('tabs.sleepMany', { ids: all }),
@@ -298,8 +301,8 @@
         ? {
             ...e,
             run: run[e.action],
-            keep: e.action === 'newGroupMany' || e.action === 'addToGroupMany',
-            icon: e.action === 'addToGroupMany' ? ('more' as const) : undefined,
+            keep: e.action === 'newGroupMany',
+            sub: e.action === 'addToGroupMany' ? () => groupList(list[0]!) : undefined,
           }
         : null,
     );
@@ -357,9 +360,14 @@
     ];
   }
 
-  const back = () => {
-    view = 'tab';
-  };
+  /** "Add to group": the groups (all of them for a selection, else the others). */
+  const groupList = (t: Tab): (Entry | null)[] =>
+    ui.groups
+      .filter((g) => many || g.id !== t.group)
+      .map((g) => ({ label: groupName(g), run: () => send('groups.addTabs', { id: g.id, ids: groupIds }) }));
+
+  /** "Send to device": the sync account's other devices. */
+  const deviceList = (t: Tab): (Entry | null)[] => (targets ?? []).map((d) => ({ label: d.name, run: () => sendTo(t, d) }));
 
   // TAB-016: "Undo <last tab change>" first in the tab, selection and group menus while there is one.
   let undoLabel = $state('');
@@ -380,30 +388,12 @@
     { label: 'As set in Settings', run: () => send('tabs.setGhost', { id, ghost: true, minutes: 0 }) },
     null,
     ...GHOST_DURATIONS.map((d) => ({ label: d.label, run: () => send('tabs.setGhost', { id, ghost: true, minutes: d.minutes }) })),
-    null,
-    { label: 'Back', run: back, keep: true, icon: 'back' as const },
   ];
 
   const entries: (Entry | null)[] = $derived(
-    view === 'ghostTime' && tab
-      ? ghostTimes()
-      : view === 'tab' && tab
+    view === 'tab' && tab
       ? undoFirst(many ? selectionEntries(many) : tabEntries(tab))
-      : view === 'groups' && tab
-        ? [
-            ...ui.groups
-              .filter((g) => many || g.id !== tab.group)
-              .map((g) => ({ label: groupName(g), run: () => send('groups.addTabs', { id: g.id, ids: groupIds }) })),
-            null,
-            { label: 'Back', run: back, keep: true, icon: 'back' as const },
-          ]
-        : view === 'devices' && tab
-          ? [
-              ...(targets ?? []).map((d) => ({ label: d.name, run: () => sendTo(tab, d) })),
-              null,
-              { label: 'Back', run: back, keep: true, icon: 'back' as const },
-            ]
-        : view === 'group' && group
+      : view === 'group' && group
           ? undoFirst(groupEntries(group))
           : view === 'confirm' && group
             ? confirmEntries(group)
@@ -476,6 +466,60 @@
     else void tick().then(() => first()?.focus());
   }
 
+  // ---- Submenus (UI-052). The hover intent numbers every row of the menu (rows(), disabled ones too); a row with a
+  // submenu carries data-entry, its index in |entries|.
+  const rows = () => [...(menu?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])];
+  let subIdx = $state(-1);
+  let subAnchor = $state<HTMLElement | null>(null);
+  let subFocus = $state(false);
+  let flyout: HTMLDivElement | undefined = $state();
+  const intent = new SubmenuIntent({
+    onOpen: (i, by) => openSub(rows()[i], by),
+    onClose: () => {
+      subIdx = -1;
+      subAnchor = null;
+    },
+    subRect: () => flyout?.getBoundingClientRect() ?? null,
+  });
+  $effect(() => () => intent.dispose());
+  const subEntry = $derived(subIdx >= 0 ? entries[subIdx] : null);
+  const subList = $derived(subEntry?.sub ? subEntry.sub() : null);
+  // The menu changed under an open submenu (another view, the tab went away, its item left the list): closed.
+  $effect(() => {
+    if (subIdx >= 0 && (!subEntry?.sub || subEntry.disabled || !subAnchor?.isConnected)) intent.close();
+  });
+  $effect(() => {
+    void view;
+    intent.close();
+  });
+
+  function openSub(row: HTMLElement | undefined, by: OpenedBy) {
+    const at = Number(row?.dataset.entry ?? -1);
+    if (!row || !entries[at]?.sub || entries[at]?.disabled) return intent.close();
+    subFocus = by === 'key';
+    if (subIdx === at) {
+      if (by === 'key') flyout?.querySelector<HTMLElement>('[role^="menuitem"]:not([aria-disabled="true"])')?.focus();
+      return;
+    }
+    subIdx = at;
+    subAnchor = row;
+  }
+
+  /** The pointer over the menu: which row (and whether it has a submenu), for the hover intent. */
+  function onMenuPointer(e: PointerEvent) {
+    const row = (e.target as Element | null)?.closest<HTMLElement>('[role^="menuitem"]');
+    const i = row && menu?.contains(row) ? rows().indexOf(row) : -1;
+    if (i < 0) return intent.leave();
+    const entry = entries[Number(row!.dataset.entry ?? -1)];
+    intent.pointer(i, !!entry?.sub && !entry.disabled, { x: e.clientX, y: e.clientY });
+  }
+
+  /** A click (or Enter / Space) on a row with a submenu: opened at once; the keys move the focus into it. */
+  function clickSub(e: MouseEvent, entry: Entry) {
+    if (entry.disabled) return;
+    intent.openNow(rows().indexOf(e.currentTarget as HTMLElement), e.detail === 0 ? 'key' : 'click');
+  }
+
   function onKeydown(e: KeyboardEvent) {
     const inField = e.target instanceof HTMLInputElement;
     const all = items();
@@ -483,23 +527,39 @@
     let next = -1;
     switch (e.key) {
       case 'ArrowDown':
+        intent.close();
         next = (i + 1) % all.length;
         break;
       case 'ArrowUp':
+        intent.close();
         next = (i - 1 + all.length) % all.length;
         break;
       case 'Home':
         if (inField) return;
+        intent.close();
         next = 0;
         break;
       case 'End':
         if (inField) return;
+        intent.close();
         next = all.length - 1;
         break;
+      case 'ArrowRight': {
+        if (inField || i < 0) return;
+        const entry = entries[Number(all[i]!.dataset.entry ?? -1)];
+        if (!entry?.sub) return;
+        e.preventDefault();
+        intent.openNow(rows().indexOf(all[i]!), 'key');
+        return;
+      }
       case 'Escape':
         e.preventDefault();
-        if (view === 'groups' || view === 'confirm' || view === 'devices' || view === 'stopask' || view === 'ghostTime') {
-          view = view === 'confirm' || view === 'stopask' ? 'group' : 'tab';
+        if (subIdx >= 0) {
+          intent.close();
+          return;
+        }
+        if (view === 'confirm' || view === 'stopask') {
+          view = 'group';
           return;
         }
         onClose(true);
@@ -523,7 +583,7 @@
   }
 
   function onPointerDown(e: PointerEvent) {
-    if (!menu?.contains(e.target as Node)) onClose(false);
+    if (!menu?.contains(e.target as Node) && !flyout?.contains(e.target as Node)) onClose(false);
   }
   // Presses in the page, on the frame, in other windows (lib/dismiss.ts).
   onMount(() => dismissible(() => onClose(false)));
@@ -548,10 +608,6 @@
     ? `Delete group ${group ? groupName(group) : ''}?`
     : view === 'stopask'
     ? `Stop mirroring ${group ? groupName(group) : ''}?`
-    : view === 'devices' && tab
-      ? `Send ${label(tab)} to device`
-    : view === 'ghostTime' && tab
-      ? `Close ${label(tab)} after`
     : view === 'group'
       ? `Group ${group ? groupName(group) : ''}`
       : many
@@ -561,6 +617,9 @@
         : 'Tab'}
   aria-describedby={view === 'confirm' || view === 'stopask' ? 'tab-menu-ask' : undefined}
   onkeydown={onKeydown}
+  onpointermove={onMenuPointer}
+  onpointerover={onMenuPointer}
+  onpointerleave={() => intent.leave()}
 >
   {#if view === 'rename' && tab}
     <div class="editor">
@@ -600,33 +659,62 @@
   {:else if view === 'group'}
     <p class="wait">Creating group…</p>
   {/if}
-  <!-- Device names ("Send to device…") may repeat: there the position is part of the key. -->
-  {#each entries as entry, i (entry ? (view === 'devices' ? `${i}:${entry.label}` : entry.label) : `sep${i}`)}
+  {#each entries as entry, i (entry ? entry.label : `sep${i}`)}
     {#if entry}
-      <button
-        type="button"
-        role={entry.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
-        tabindex="-1"
-        aria-disabled={entry.disabled ? 'true' : undefined}
-        aria-checked={entry.checked === undefined ? undefined : entry.checked}
-        class:disabled={entry.disabled}
-        class:danger={entry.danger}
-        onclick={() => choose(entry)}
-        >{#if entry.icon === 'back'}<svg class="icon chev" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>{/if}<span
-          >{entry.label}</span
-        >{#if entry.icon === 'more'}<svg class="icon chev" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>{/if}{#if entry.checked}<svg
-            class="icon check"
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg
-          >{/if}</button
-      >
+      {@render row(entry, i, false)}
     {:else}
       <hr />
     {/if}
   {/each}
 </div>
+
+{#snippet row(entry: Entry, i: number, inFlyout: boolean)}
+  {@const sub = !inFlyout && !!entry.sub}
+  <button
+    type="button"
+    role={entry.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+    tabindex="-1"
+    data-entry={inFlyout ? undefined : i}
+    aria-disabled={entry.disabled ? 'true' : undefined}
+    aria-checked={entry.checked === undefined ? undefined : entry.checked}
+    aria-haspopup={sub ? 'menu' : undefined}
+    aria-expanded={sub ? subIdx === i : undefined}
+    aria-controls={sub && subIdx === i ? 'tab-flyout' : undefined}
+    class:disabled={entry.disabled}
+    class:danger={entry.danger}
+    onclick={(e) => (sub ? clickSub(e, entry) : choose(entry))}
+    ><span>{entry.label}</span>{#if sub}<svg class="icon chev" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"
+        ><path d="M9 6l6 6-6 6" /></svg
+      >{/if}{#if entry.checked}<svg class="icon check" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"
+        ><path d="M5 12.5l4.5 4.5L19 7.5" /></svg
+      >{/if}</button
+  >
+{/snippet}
+
+<!-- A submenu's list (UI-052). Device names ("Send to device…") may repeat: the position is part of the key. -->
+{#if subEntry && subList && subAnchor && menu}
+  <Flyout
+    onElement={(el, on) => (flyout = on ? el : flyout === el ? undefined : flyout)}
+    id="tab-flyout"
+    class="tab-flyout"
+    anchor={subAnchor}
+    {menu}
+    label={subEntry.label.replace(/…$/, '')}
+    focus={subFocus}
+    onClose={() => intent.close()}
+    onTab={() => onClose(false)}
+    onEnter={() => intent.enterSub()}
+  >
+    {#each subList as entry, i (entry ? `${i}:${entry.label}` : `sep${i}`)}
+      {#if entry}
+        {@render row(entry, i, true)}
+      {:else}
+        <hr />
+      {/if}
+    {/each}
+    {#if !subList.length}<p class="wait">Nothing to show</p>{/if}
+  </Flyout>
+{/if}
 
 <style>
   /* A raised sheet like the main menu (docs/design/REDESIGN.md, "Menus"), placed at the pointer and growing from it
@@ -694,6 +782,13 @@
   }
   button.danger:is(:hover, :focus-visible) {
     background: color-mix(in oklab, var(--danger) 10%, transparent);
+  }
+  /* A row whose submenu is open stays lit while the pointer is in the flyout. */
+  button[aria-expanded='true'] {
+    background: var(--surface-hover);
+  }
+  button[aria-expanded='true'] .chev {
+    color: var(--text-secondary);
   }
   .chev {
     flex: none;

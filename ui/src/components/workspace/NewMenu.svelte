@@ -8,12 +8,15 @@
   // dragged by their grip too. A live region says what changed.
   // WRK-007: "Recent" lists the documents of every kind, last changed first (one opens in its tab, or a new one), and
   // "Recently deleted" the ones deleted in the last 30 days (one is restored and opens). Closing a workspace tab never
-  // deletes its document: these lists are how one gets back to it.
+  // deletes its document: these lists are how one gets back to it. Both are submenus (UI-052): their list opens as a
+  // flyout on hover (lib/submenu.ts, menu/Flyout.svelte), on a click, or with Right / Enter (Left / Esc close it).
   import { onMount, tick } from 'svelte';
   import { flip } from 'svelte/animate';
   import { dismissible } from '../../lib/dismiss';
   import { call, send, ui } from '../../lib/store.svelte';
   import { WS_ICONS, type WsIconName } from '../../lib/workspaceIcons';
+  import { SubmenuIntent, type OpenedBy } from '../../lib/submenu';
+  import Flyout from '../menu/Flyout.svelte';
   import {
     itemDef,
     menuPrefText,
@@ -43,7 +46,9 @@
     $props();
 
   const mac = /Mac/i.test(navigator.platform);
-  const VIEW_LABEL = { customize: 'Customize menu', recent: 'Recent', deleted: 'Recently deleted' } as const;
+  const VIEW_LABEL = { customize: 'Customize menu' } as const;
+  const SUB_LABEL = { recent: 'Recent', deleted: 'Recently deleted' } as const;
+  type Sub = keyof typeof SUB_LABEL;
   const CLOCK = ['M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z', 'M12 7.5V12l3 2'];
   const TRASH = ['M4.5 6.5h15', 'M9.5 6.5V4.5h5v2', 'M6.5 6.5l1 13h9l1-13', 'M10.5 10.5v5.5', 'M13.5 10.5v5.5'];
   const keys = newTabKeys(mac);
@@ -51,8 +56,15 @@
 
   // svelte-ignore state_referenced_locally
   let entries = $state<MenuEntry[]>(parseMenuPref(initial));
-  let view = $state<'menu' | 'customize' | 'recent' | 'deleted'>('menu');
-  // Recent / Recently deleted: null while workspace.list answers.
+  let view = $state<'menu' | 'customize'>('menu');
+  // The open submenu (Recent / Recently deleted), its item, and whether the keyboard opened it.
+  let sub = $state<Sub | null>(null);
+  // Counts submenu openings: a list that answers after another opening (or a close) is dropped.
+  let opening = 0;
+  let subAnchor = $state<HTMLElement | null>(null);
+  let subFocus = $state(false);
+  let flyout: HTMLDivElement | undefined = $state();
+  // Its documents: null while workspace.list answers.
   let docs = $state<DocRow[] | null>(null);
   let docsFailed = $state(false);
   let now = $state(Date.now());
@@ -65,32 +77,75 @@
   const shownIn = (s: Section) => sectionEntries(entries, s).filter((e) => e.shown && available(e.id));
 
   function show(next: typeof view) {
+    intent.close();
     view = next;
     void tick().then(() => (place(), first()?.focus()));
   }
 
-  function run(id: MenuItemId | 'tab' | 'customize' | 'recent' | 'deleted') {
-    if (id === 'customize') return show('customize');
-    if (id === 'recent' || id === 'deleted') {
-      const deleted = id === 'deleted';
-      docs = null;
-      docsFailed = false;
-      now = Date.now();
-      show(id);
-      call('workspace.list', deleted ? { deleted: true } : {}).then(
-        (r) => {
-          if (view !== id) return;
-          docs = parseDocList(r, deleted);
-          void tick().then(() => (place(), first()?.focus()));
-        },
-        () => {
-          if (view !== id) return;
-          docs = [];
-          docsFailed = true;
-        },
-      );
+  // ---- Submenus: the hover intent numbers the menu's items in order (items()); Recent and Recently deleted carry
+  // data-sub.
+  const intent = new SubmenuIntent({
+    onOpen: (i, by) => openSub(items()[i], by),
+    onClose: () => {
+      opening++;
+      sub = null;
+      subAnchor = null;
+    },
+    subRect: () => flyout?.getBoundingClientRect() ?? null,
+  });
+  $effect(() => () => intent.dispose());
+
+  function openSub(item: HTMLElement | undefined, by: OpenedBy) {
+    const id = item?.dataset.sub as Sub | undefined;
+    if (!item || !id) return intent.close();
+    subFocus = by === 'key';
+    if (sub === id) {
+      // Open already (hovered): a key moves the focus into it.
+      if (by === 'key') flyout?.querySelector<HTMLElement>('[role^="menuitem"]')?.focus();
       return;
     }
+    // Shown with its list (placed once, at its full size: it does not jump when the list comes), or after a moment
+    // with "Loading" when the list is slow.
+    const token = ++opening;
+    const reveal = () => {
+      if (token !== opening || sub === id) return;
+      sub = id;
+      subAnchor = item;
+    };
+    const deleted = id === 'deleted';
+    docs = null;
+    docsFailed = false;
+    now = Date.now();
+    sub = null;
+    subAnchor = null;
+    setTimeout(reveal, 150);
+    call('workspace.list', deleted ? { deleted: true } : {}).then(
+      (r) => {
+        if (token !== opening) return;
+        docs = parseDocList(r, deleted);
+        reveal();
+        if (subFocus) void tick().then(() => flyout?.querySelector<HTMLElement>('[role^="menuitem"]')?.focus());
+      },
+      () => {
+        if (token !== opening) return;
+        docs = [];
+        docsFailed = true;
+        reveal();
+      },
+    );
+  }
+
+  /** The pointer over the menu: which item (and whether it has a submenu), for the hover intent. */
+  function onMenuPointer(e: PointerEvent) {
+    if (view !== 'menu') return;
+    const item = (e.target as Element | null)?.closest<HTMLElement>('[role^="menuitem"]');
+    const i = item && menu?.contains(item) ? items().indexOf(item) : -1;
+    if (i < 0) return intent.leave();
+    intent.pointer(i, !!item!.dataset.sub, { x: e.clientX, y: e.clientY });
+  }
+
+  function run(id: MenuItemId | 'tab' | 'customize') {
+    if (id === 'customize') return show('customize');
     onClose(false);
     if (id === 'tab') void send('tabs.new', {});
     else if (id === 'vault') void send('commands.run', { id: 'vault.open' });
@@ -192,16 +247,29 @@
           void move(row, e.key === 'ArrowUp' ? -1 : 1);
           return;
         }
+        intent.close();
         next = e.key === 'ArrowDown' ? (i + 1) % all.length : (i - 1 + all.length) % all.length;
         break;
       case 'Home':
+        intent.close();
         next = 0;
         break;
       case 'End':
+        intent.close();
         next = all.length - 1;
         break;
+      case 'ArrowRight':
+        if (i >= 0 && all[i]!.dataset.sub) {
+          e.preventDefault();
+          intent.openNow(i, 'key');
+        }
+        return;
       case 'Escape':
         e.preventDefault();
+        if (sub) {
+          intent.close();
+          return;
+        }
         if (view !== 'menu') {
           show('menu');
           return;
@@ -219,7 +287,7 @@
   }
 
   function onPointerDown(e: PointerEvent) {
-    if (!menu?.contains(e.target as Node)) onClose(false);
+    if (!menu?.contains(e.target as Node) && !flyout?.contains(e.target as Node)) onClose(false);
   }
 
   onMount(() => {
@@ -271,6 +339,9 @@
   aria-label={view === 'menu' ? 'New' : VIEW_LABEL[view]}
   data-view={view}
   onkeydown={onKeydown}
+  onpointermove={onMenuPointer}
+  onpointerover={onMenuPointer}
+  onpointerleave={() => intent.leave()}
 >
   {#if view === 'menu'}
     <button type="button" role="menuitem" tabindex="-1" data-run="tab" aria-keyshortcuts={keys.aria} onclick={() => run('tab')}>
@@ -290,14 +361,23 @@
       {/if}
     {/each}
     <hr />
-    <button type="button" role="menuitem" tabindex="-1" data-run="recent" onclick={() => run('recent')}>
-      {@render glyph(CLOCK)}<span class="label">Recent</span>{@render more()}
-    </button>
-    <button type="button" role="menuitem" tabindex="-1" data-run="deleted" onclick={() => run('deleted')}>
-      {@render glyph(TRASH)}<span class="label">Recently deleted</span>{@render more()}
-    </button>
+    {#each ['recent', 'deleted'] as const as id (id)}
+      <button
+        type="button"
+        role="menuitem"
+        tabindex="-1"
+        data-run={id}
+        data-sub={id}
+        aria-haspopup="menu"
+        aria-expanded={sub === id}
+        aria-controls={sub === id ? 'ws-flyout' : undefined}
+        onclick={(e) => intent.openNow(items().indexOf(e.currentTarget), e.detail === 0 ? 'key' : 'click')}
+      >
+        {@render glyph(id === 'recent' ? CLOCK : TRASH)}<span class="label">{SUB_LABEL[id]}</span>{@render more()}
+      </button>
+    {/each}
     <hr />
-    <button type="button" role="menuitem" tabindex="-1" data-run="customize" class="quiet" onclick={() => run('customize')}>
+    <button type="button" role="menuitem" tabindex="-1" data-run="customize" class="foot" onclick={() => run('customize')}>
       {@render icon('customize')}<span class="label">Customize menu</span>
     </button>
   {:else}
@@ -308,41 +388,7 @@
       </button>
     </div>
   {/if}
-  {#if view === 'recent' || view === 'deleted'}
-    {@const deleted = view === 'deleted'}
-    {#if docs === null}
-      <p class="empty" aria-live="polite">Loading…</p>
-    {:else if docs.length === 0}
-      <p class="empty" role="status">
-        {docsFailed ? 'Could not load the list' : deleted ? 'Nothing deleted in the last 30 days' : 'No documents yet'}
-      </p>
-    {:else}
-      <div class="group docs" role="group" aria-label={VIEW_LABEL[view]}>
-        {#each docs as d (d.id)}
-          {@const when = timeAgo(d.at, now)}
-          <button
-            type="button"
-            role="menuitem"
-            tabindex="-1"
-            class="doc"
-            data-doc={d.id}
-            aria-label={deleted
-              ? `Restore ${d.title}, deleted ${when.toLowerCase()}`
-              : `${d.title}, ${itemDef(d.kind).label}, edited ${when.toLowerCase()}`}
-            onclick={() => openDoc(d, deleted)}
-          >
-            {@render icon(itemDef(d.kind).icon)}
-            <span class="text">
-              <span class="label">{d.title}</span>
-              <span class="sub">{deleted ? `Deleted ${when.toLowerCase()}` : `${itemDef(d.kind).label} · ${when}`}</span>
-            </span>
-            {#if deleted}<span class="restore" aria-hidden="true">Restore</span>{/if}
-          </button>
-        {/each}
-      </div>
-      {#if deleted}<p class="note">Kept for 30 days, then removed for good.</p>{/if}
-    {/if}
-  {:else if view === 'customize'}
+  {#if view === 'customize'}
     {#each sections as s (s)}
       <div class="group" role="group" aria-label={SECTION_LABEL[s]} data-section={s}>
         <p class="heading" aria-hidden="true">{SECTION_LABEL[s]}</p>
@@ -379,13 +425,64 @@
       </div>
     {/each}
     <hr />
-    <button type="button" role="menuitem" tabindex="-1" class="quiet" onclick={reset}>
+    <button type="button" role="menuitem" tabindex="-1" class="foot" onclick={reset}>
       <span class="label">Reset to default</span>
     </button>
   {/if}
   {#if view === 'customize'}<p class="sr-only" id="ws-menu-hint">Space shows or hides an item; Alt+Up and Alt+Down move it.</p>{/if}
   <p class="sr-only" aria-live="polite">{announce}</p>
 </div>
+
+{#if sub && subAnchor && menu}
+  {@const deleted = sub === 'deleted'}
+  <Flyout
+    onElement={(el, on) => (flyout = on ? el : flyout === el ? undefined : flyout)}
+    id="ws-flyout"
+    class="ws-flyout"
+    anchor={subAnchor}
+    {menu}
+    label={SUB_LABEL[sub]}
+    focus={subFocus}
+    onClose={() => intent.close()}
+    onTab={() => onClose(false)}
+    onEnter={() => intent.enterSub()}
+  >
+    <div class="sub-list" data-sub={sub}>
+      {#if docs === null}
+        <p class="empty" aria-live="polite">Loading…</p>
+      {:else if docs.length === 0}
+        <p class="empty" role="status">
+          {docsFailed ? 'Could not load the list' : deleted ? 'Nothing deleted in the last 30 days' : 'No documents yet'}
+        </p>
+      {:else}
+        <div class="group docs" role="group" aria-label={SUB_LABEL[sub]}>
+          {#each docs as d (d.id)}
+            {@const when = timeAgo(d.at, now)}
+            <button
+              type="button"
+              role="menuitem"
+              tabindex="-1"
+              class="doc"
+              data-doc={d.id}
+              aria-label={deleted
+                ? `Restore ${d.title}, deleted ${when.toLowerCase()}`
+                : `${d.title}, ${itemDef(d.kind).label}, edited ${when.toLowerCase()}`}
+              onclick={() => openDoc(d, deleted)}
+            >
+              {@render icon(itemDef(d.kind).icon)}
+              <span class="text">
+                <span class="label">{d.title}</span>
+                <span class="sub">{deleted ? `Deleted ${when.toLowerCase()}` : `${itemDef(d.kind).label} · ${when}`}</span>
+              </span>
+              {#if deleted}<span class="restore" aria-hidden="true">Restore</span>{/if}
+            </button>
+          {/each}
+        </div>
+        {#if deleted}<p class="note">Kept for 30 days, then removed for good.</p>{/if}
+      {/if}
+    </div>
+  </Flyout>
+{/if}
 
 <style>
   .ws-menu {
@@ -467,8 +564,10 @@
     text-transform: uppercase;
     user-select: none;
   }
-  .quiet {
-    color: var(--text-secondary);
+  /* The menu's last row ("Customize menu", "Reset to default"): a normal item (never dimmed like a disabled one),
+     set apart by the separator above it; its icon stays quiet until hovered like every icon here. */
+  .foot {
+    color: var(--text-primary);
   }
   hr {
     height: 1px;
@@ -529,9 +628,19 @@
   .crow.dragging .grip {
     cursor: grabbing;
   }
-  /* Recent / Recently deleted. */
-  .ws-menu:is([data-view='recent'], [data-view='deleted']) {
-    width: min(264px, calc(100vw - 8px));
+  /* Recent / Recently deleted: their flyout (menu/Flyout.svelte) and the open item. */
+  [role='menuitem'][aria-expanded='true'] {
+    background: var(--surface-hover);
+  }
+  [role='menuitem'][aria-expanded='true'] .glyph {
+    color: var(--accent);
+  }
+  [role='menuitem'][aria-expanded='true'] .chev {
+    color: var(--text-secondary);
+  }
+  .sub-list {
+    width: 216px;
+    max-width: 100%;
   }
   .more {
     margin-inline-end: -3px;

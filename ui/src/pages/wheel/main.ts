@@ -7,12 +7,14 @@
 //
 // The look: a glass ring (a translucent surface fill, a top sheen, a hairline rim) with a soft shadow under it, one
 // wedge per action with a heavier line icon and an optional label, the Fold mark glowing softly in the centre. The
-// hovered wedge gets a glassy accent highlight that glides to it (a short eased rotation: "friction"). Opening
+// hovered wedge gets a glassy accent highlight that glides to it (a short eased rotation: "friction"), and a light links
+// it to the hub: a beam that starts thin inside the hub, lights the facing stretch of the hub's rim and flares into the
+// wedge, gliding with the highlight (one rotated group each, so the move is a single transform: no layout). Opening
 // expands with a slight overshoot (~150 ms), closing fades (~120 ms); reduced motion keeps only short fades.
 import '../../styles/tokens.css';
 import './wheel.css';
 import { FALLBACK_ICON, WHEEL_ICONS } from './icons';
-import { itemPosition, nearestRotation, sectorPath, wedgeCenter, wedgeSpan } from './geometry';
+import { itemPosition, linkShape, nearestRotation, sectorPath, wedgeCenter, wedgeSpan } from './geometry';
 
 interface Wedge {
   id: string;
@@ -50,6 +52,8 @@ let openSeq = 0;
 let closing = 0;
 let ring: HTMLDivElement | null = null;
 let highlight: SVGGElement | null = null;
+/** The hub-to-wedge link (beam, lit rim arc), rotated with the highlight. */
+let link: SVGGElement | null = null;
 let items: SVGGElement[] = [];
 let hubLabel: SVGTextElement | null = null;
 let fold: SVGGElement | null = null;
@@ -112,6 +116,16 @@ function build(s: WheelState): HTMLDivElement {
   const glow = el('radialGradient', { id: 'glow' }, defs);
   el('stop', { offset: '0', class: 'glow-in' }, glow);
   el('stop', { offset: '1', class: 'glow-out' }, glow);
+  // The link's light: none at the beam's tip inside the hub, brightening through the rim to the wedge's fill. With the
+  // labels off the hub shows the label: the beam starts further out, clear of the text.
+  const [, half] = wedgeSpan(0, count, 3, (r0 + r1) / 2);
+  const shape = linkShape(s.inner, r0 + 3, half, 7, s.labels === false ? 0.66 : 0.38);
+  const reach = shape.end;
+  const beam = el('radialGradient', { id: 'link', cx: 0, cy: 0, r: reach, gradientUnits: 'userSpaceOnUse' }, defs);
+  el('stop', { offset: (shape.apex / reach).toFixed(3), class: 'link-0' }, beam);
+  el('stop', { offset: ((s.inner * 0.8) / reach).toFixed(3), class: 'link-1' }, beam);
+  el('stop', { offset: (s.inner / reach).toFixed(3), class: 'link-2' }, beam);
+  el('stop', { offset: '1', class: 'link-3' }, beam);
 
   // The shadow under the ring (a soft gradient, cheaper than a filter at 60 fps), a little lower than the ring.
   el('ellipse', { class: 'shadow', cx: 0, cy: 10, rx: r1 + 30, ry: r1 + 26, fill: 'url(#shadow)' }, svg);
@@ -153,6 +167,11 @@ function build(s: WheelState): HTMLDivElement {
   el('circle', { class: 'hub-glow', r: s.inner + 18, fill: 'url(#glow)' }, hub);
   el('circle', { class: 'hub-body', r: s.inner }, hub);
   el('circle', { class: 'hub-sheen', r: s.inner, fill: 'url(#sheen)' }, hub);
+  // Over the hub's glass, under its rim and the mark: the beam, the rim arc's glow, the arc.
+  link = el('g', { class: 'link' }, hub);
+  el('path', { class: 'link-beam', d: shape.beam, fill: 'url(#link)' }, link);
+  el('path', { class: 'link-glow', d: shape.arc }, link);
+  el('path', { class: 'link-arc', d: shape.arc }, link);
   el('circle', { class: 'hub-rim', r: s.inner - 0.5, stroke: 'url(#rim)' }, hub);
   const mark = s.compact ? 26 : 30;
   fold = el('g', { class: 'fold', transform: `translate(${-mark / 2} ${-mark / 2}) scale(${mark / 502.33}) translate(-260.84 -272.84)` }, hub);
@@ -185,12 +204,19 @@ function setSelected(i: number, instant = false): void {
     // From nothing: appear in place (no spin from the last wedge).
     const jump = selected < 0 || instant;
     rotation = jump ? target : nearestRotation(rotation, target);
-    highlight.classList.toggle('jump', jump);
-    highlight.style.transform = `rotate(${rotation}deg)`;
+    for (const g of [highlight, link]) {
+      if (!g) continue;
+      g.classList.toggle('jump', jump);
+      g.style.transform = `rotate(${rotation}deg)`;
+    }
     if (jump) void highlight.getBoundingClientRect();
     highlight.classList.remove('jump');
+    link?.classList.remove('jump');
   }
   highlight.classList.toggle('on', next >= 0);
+  link?.classList.toggle('on', next >= 0);
+  // Tests and tools: which wedge is lit (the DOM is the page's only state).
+  host.dataset.selected = String(next);
   items.forEach((g, k) => g.classList.toggle('on', k === next));
   selected = next;
   if (hubLabel) {
@@ -259,6 +285,7 @@ function close(chosen = -1): void {
     setSelected(chosen);
     items[chosen]!.classList.add('chosen');
     highlight?.classList.add('chosen');
+    link?.classList.add('chosen');
   }
   // A short beat on the chosen wedge, then the fade.
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -273,6 +300,7 @@ function close(chosen = -1): void {
       host.replaceChildren();
       ring = null;
       state = null;
+      delete host.dataset.selected;
       log('closed');
     };
     r.addEventListener('animationend', finish, { once: true });

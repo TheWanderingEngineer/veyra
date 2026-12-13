@@ -12,6 +12,10 @@
 //  - TAB-018 shorter titles: the row's short title, the full one in the hover card, the setting off and on.
 //  - TAB-008 on macOS too: the active tab's hover card picture is the page (its color), its size and cost.
 //  - Settings > Tabs: the section and its rows.
+//  - UI-052 submenus in the tab menu: resting the pointer on "Close after…" opens its list as a flyout without a
+//    click (after the open delay), inside the sidebar, a duration from it applies; another item closes it; Right opens
+//    it with the focus inside, Esc closes only the flyout, a click still opens it. -ShotsDir / VEYRA_SHOTS_DIR saves a
+//    picture of it.
 // Prints "PASS|FAIL <what>" and "INFO <what>" lines; exits 1 on any failure.
 import { createServer } from 'node:http';
 
@@ -361,6 +365,51 @@ await clickAt(r.x, r.y, 'right');
 await until(`!!document.querySelector('.menu')`, 3000);
 const gm = await js(`[...document.querySelectorAll('.menu [role="menuitem"]')].map((e) => e.textContent.trim())`);
 check(gm.includes('Keep this tab') && gm.includes('Close after…'), 'ghost tab menu: "Keep this tab", "Close after…"', gm.join(' / '));
+// UI-052: "Close after…" is a submenu. The pointer resting on it opens its list (no click), after the open delay.
+{
+  const row = (label) => `[...document.querySelectorAll('.menu [role="menuitem"]')].find((e) => e.textContent.trim() === ${JSON.stringify(label)})`;
+  const at = async (label) => js(`(() => { const r = ${row(label)}?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; })()`);
+  const flyout = () => js(`(() => { const f = document.querySelector('.tab-flyout'); if (!f) return null; const r = f.getBoundingClientRect();
+    return { items: [...f.querySelectorAll('[role="menuitem"]')].map((e) => e.textContent.trim()), side: f.dataset.side, r: [r.left, r.top, r.right, r.bottom],
+      w: innerWidth, h: innerHeight, expanded: ${row('Close after…')}?.getAttribute('aria-expanded'), focusIn: !!document.activeElement?.closest('.tab-flyout') }; })()`);
+  const ca = await at('Close after…');
+  await mouse('mouseMoved', ca.x - 30, ca.y - 4);
+  await mouse('mouseMoved', ca.x, ca.y);
+  await sleep(60);
+  check(!(await flyout()), 'submenu: not open at once on hover (open delay)');
+  const f = (await untilFn(flyout, 1500)) ? await flyout() : null;
+  check(!!f && f.items.includes('As set in Settings') && f.items.length >= 4 && f.expanded === 'true', 'submenu: resting on "Close after…" opens its list without a click', JSON.stringify(f));
+  check(!!f && f.r[0] >= 0 && f.r[2] <= f.w + 0.5 && f.r[1] >= 0 && f.r[3] <= f.h + 0.5, `submenu: the flyout fits inside the sidebar (${f?.side})`, JSON.stringify(f?.r));
+  if (process.env.VEYRA_SHOTS_DIR) {
+    await until(`document.querySelector('.tab-flyout')?.getAnimations().length === 0`, 2000);
+    const { mkdirSync, writeFileSync } = await import('node:fs');
+    mkdirSync(process.env.VEYRA_SHOTS_DIR, { recursive: true });
+    const pic = await send('Page.captureScreenshot', { format: 'png' });
+    writeFileSync(`${process.env.VEYRA_SHOTS_DIR}/submenu-tab-closeafter-${platform}.png`, Buffer.from(pic.data, 'base64'));
+    info(`screenshot submenu-tab-closeafter-${platform}.png`);
+  }
+  // Another item takes over (straight up, away from the flyout).
+  const keep = await at('Keep this tab');
+  await mouse('mouseMoved', keep.x, keep.y);
+  check(await untilFn(async () => !(await flyout()), 1500), 'submenu: hovering another item closes it');
+  // Keys: Right opens it with the focus inside; Esc closes only the flyout (the menu stays, the focus on its item).
+  await js(`${row('Close after…')}.focus(); 1`);
+  await key('ArrowRight', 'ArrowRight', 39);
+  check(!!(await untilFn(async () => (await flyout())?.focusIn, 2000)), 'submenu: Right opens it with the focus inside');
+  await key('Escape', 'Escape', 27);
+  check(await untilFn(async () => !(await flyout()) && (await js(`!!document.querySelector('.menu') && document.activeElement === ${row('Close after…')}`)), 2000),
+    'submenu: Esc closes the flyout only, the focus back on its item');
+  // A click still opens it, and a duration from it applies.
+  await clickAt(ca.x, ca.y);
+  check(!!(await untilFn(flyout, 1500)), 'submenu: a click opens it too');
+  const two = await js(`(() => { const e = [...document.querySelectorAll('.tab-flyout [role="menuitem"]')].find((x) => x.textContent.trim() !== 'As set in Settings'); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, label: e.textContent.trim() }; })()`);
+  await mouse('mouseMoved', two.x, two.y);
+  await clickAt(two.x, two.y);
+  check(await until(`!document.querySelector('.menu') && !document.querySelector('.tab-flyout')`, 2000), `submenu: choosing "${two.label}" closes the menu`);
+}
+r = await rectOf(`[data-key="t${gId}"]`);
+await clickAt(r.x, r.y, 'right');
+await until(`!!document.querySelector('.menu')`, 3000);
 await key('Escape', 'Escape', 27);
 await until(`!document.querySelector('.menu')`, 2000);
 r = await rectOf(`[data-key="t${aId}"]`);

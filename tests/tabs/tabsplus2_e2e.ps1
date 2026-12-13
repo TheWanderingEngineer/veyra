@@ -15,6 +15,8 @@
              the 1-day ghost is dropped before it loads, the 1-month ghost comes back as a ghost.
   -WorkDir puts the profile there instead of %TEMP%.
 
+  -ShotsDir saves a picture of the tab menu's "Close after" flyout (UI-052).
+
 .EXAMPLE
   ./tests/tabs/tabsplus2_e2e.ps1 -ExePath E:\veyra_wt\tabs\app\Release\veyra.exe -WorkDir E:\veyra_wt\tmp
 #>
@@ -22,6 +24,7 @@
 param(
   [string] $ExePath = '',
   [string] $WorkDir = '',
+  [string] $ShotsDir = '',
   [switch] $KeepProfile
 )
 
@@ -55,6 +58,7 @@ foreach ($phase in @('main', 'restart')) {
   $code = 1
   try {
     if ($phase -eq 'main') { Assert-VeyraProfileIsolated -Launch $launch -ProfileRoot $profileRoot }
+    $env:VEYRA_SHOTS_DIR = $ShotsDir
     & node @nodeArgs --no-warnings (Join-Path $PSScriptRoot 'tabsplus2_cdp.mjs') $port win $phase $pagesPort
     $code = $LASTEXITCODE
     if ($phase -eq 'main') {

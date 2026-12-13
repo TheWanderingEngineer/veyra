@@ -188,6 +188,60 @@ body::after {
   opacity: 0.34;
 }
 
+/* ------------------------------------------------------------------ link (hub to the selected wedge)
+   Rotated with the highlight (same transition), so beam, rim arc and wedge move as one lit shape. The beam's light
+   starts at nothing inside the hub (the Fold mark and a centred label stay clear) and reaches the fill's own accent
+   where it meets the wedge; the arc lights the stretch of the hub's rim that faces it. */
+.link {
+  opacity: 0;
+  transform-box: view-box;
+  transform-origin: 0 0;
+  transition:
+    transform 170ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 110ms ease-out;
+  pointer-events: none;
+}
+.link.jump {
+  transition: opacity 110ms ease-out;
+}
+.link.on {
+  opacity: 1;
+}
+.link-0 {
+  stop-color: var(--accent);
+  stop-opacity: 0;
+}
+.link-1 {
+  stop-color: var(--accent);
+  stop-opacity: 0.32;
+}
+.link-2 {
+  stop-color: var(--w-accent-top);
+  stop-opacity: 0.78;
+}
+.link-3 {
+  stop-color: var(--accent);
+  stop-opacity: 1;
+}
+.link-glow,
+.link-arc {
+  fill: none;
+  stroke-linecap: round;
+}
+.link-glow {
+  stroke: var(--accent);
+  stroke-width: 6;
+  opacity: 0.28;
+}
+.link-arc {
+  stroke: var(--w-accent-top);
+  stroke-width: 2;
+}
+.link.chosen .link-glow {
+  opacity: 0.36;
+  transition: opacity 60ms ease-out;
+}
+
 /* ------------------------------------------------------------------ items */
 .item {
   color: var(--w-ink);
@@ -272,7 +326,8 @@ body::after {
   .ring.open.closing {
     animation: wheel-fade-out 90ms linear both;
   }
-  .hl {
+  .hl,
+  .link {
     transition: opacity 90ms linear;
   }
 }
@@ -308,6 +363,13 @@ body::after {
   }
   .hl-fill {
     fill: Highlight;
+  }
+  .link-beam,
+  .link-glow {
+    display: none;
+  }
+  .link-arc {
+    stroke: Highlight;
   }
   .item {
     color: CanvasText;
