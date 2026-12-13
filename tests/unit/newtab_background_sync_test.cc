@@ -32,6 +32,14 @@ TEST(NewtabBackgroundSync, KeysAndPolicy) {
   EXPECT_TRUE(IsSyncedBackgroundKey("search.background"));
   EXPECT_TRUE(IsSyncedBackgroundKey("backdrop.dim"));
   EXPECT_TRUE(IsSyncedBackgroundKey("backdrop.text"));
+  // Every layout's background (NTP-008), none of its other options.
+  for (const char* k : {"minimal.background", "clock.background", "pomodoro.background", "dashboard.background",
+                        "zen.background", "split.background", "agenda.background", "cinema.background"}) {
+    EXPECT_TRUE(IsSyncedBackgroundKey(k)) << k;
+  }
+  EXPECT_FALSE(IsSyncedBackgroundKey("pomodoro.until"));
+  EXPECT_FALSE(IsSyncedBackgroundKey("agenda.note"));
+  EXPECT_FALSE(IsSyncedBackgroundKey("clockFace"));
   EXPECT_FALSE(IsSyncedBackgroundKey("backdrop.motion"));     // device power choice
   EXPECT_FALSE(IsSyncedBackgroundKey("backdrop.imageTone"));  // goes with the local picture
   EXPECT_FALSE(IsSyncedBackgroundKey("style"));
@@ -45,8 +53,10 @@ TEST(NewtabBackgroundSync, EncodesCanonicallyAndDecodesDefensively) {
   const ConfigPatch fields = SyncedFieldsOf(With({{"search.background", S("rain")}, {"backdrop.dim", int64_t{20}}}));
   const std::string json = EncodeSyncedBackground(fields);
   EXPECT_EQ(json,
-            "{\"backdrop.blur\":0,\"backdrop.brightness\":100,\"backdrop.dim\":20,\"backdrop.text\":\"auto\","
-            "\"clock.background\":\"dusk\",\"minimal.background\":\"none\",\"search.background\":\"rain\",\"v\":1}");
+            "{\"agenda.background\":\"linen\",\"backdrop.blur\":0,\"backdrop.brightness\":100,\"backdrop.dim\":20,"
+            "\"backdrop.text\":\"auto\",\"cinema.background\":\"aurora\",\"clock.background\":\"dusk\","
+            "\"dashboard.background\":\"graphite\",\"minimal.background\":\"none\",\"pomodoro.background\":\"midnight\","
+            "\"search.background\":\"rain\",\"split.background\":\"plum\",\"zen.background\":\"clouds\",\"v\":1}");
   EXPECT_EQ(DecodeSyncedBackground(json), fields);
   // Image choices are never part of it.
   EXPECT_EQ(SyncedFieldsOf(With({{"clock.background", S("image")}})).count("clock.background"), 0u);

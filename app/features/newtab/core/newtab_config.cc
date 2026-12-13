@@ -41,6 +41,17 @@ ConfigKeySpec Text(std::string_view key, size_t max_chars) {
   s.max_chars = max_chars;
   return s;
 }
+ConfigKeySpec Note(std::string_view key, size_t max_chars) {
+  ConfigKeySpec s = Text(key, max_chars);
+  s.multiline = true;
+  return s;
+}
+
+const std::vector<std::string_view> kLayouts = {"search", "minimal", "clock",  "pomodoro", "dashboard",
+                                                "zen",    "split",   "agenda", "cinema"};
+// Digital faces first ("default" is the original clock), then the analog ones (clock/Face.svelte).
+const std::vector<std::string_view> kClockFaces = {"default", "stack",   "bold",    "flip", "terminal", "soft",
+                                                   "minimal", "classic", "railway", "ring", "glass"};
 
 // Decodes one UTF-8 code point at |i|; returns false (and advances by one
 // byte) for invalid or overlong sequences and surrogates.
@@ -123,8 +134,10 @@ void AppendUtf8(std::string& out, char32_t cp) {
 
 const std::vector<ConfigKeySpec>& ConfigSpec() {
   static const std::vector<ConfigKeySpec> spec = {
-      Choice("style", "search", {"search", "minimal", "clock"}),
+      Choice("style", "search", kLayouts),
       Bool("clock24h", true),
+      Choice("clockFace", "default", kClockFaces),  // NTP-009: every layout that shows a clock
+      Bool("clockDate", true),                      // the date under the clock
       Text("greetingName", 40),
       Bool("recentlyClosed", false),
       Bool("syncBackground", true),
@@ -160,8 +173,43 @@ const std::vector<ConfigKeySpec>& ConfigSpec() {
       Text("focus.text", 80),
       Bool("focus.done", false),
       Int("focus.day", 0, 0, 99991231),
+      // NTP-008: the layouts of round 37. "pomodoro" is the Focus layout (the "focus" group is today's focus note).
+      Background("pomodoro.background", "midnight"),
+      Int("pomodoro.minutes", 25, 5, 120),
+      Int("pomodoro.breakMinutes", 5, 1, 60),
+      Int("pomodoro.until", 0, 0, 2147483647),  // the running phase ends (seconds from kTimerEpochSeconds); 0 idle
+      Choice("pomodoro.phase", "focus", {"focus", "break"}),
+      Background("dashboard.background", "graphite"),
+      Bool("dashboard.shortcuts", true),
+      Bool("dashboard.topSites", true),
+      Bool("dashboard.greeting", true),
+      Background("zen.background", "clouds"),
+      Bool("zen.time", true),
+      Bool("zen.search", true),
+      Bool("zen.shortcuts", false),
+      Int("split.rows", 3, 1, 4),
+      Choice("split.density", "comfortable", kDensities),
+      Bool("split.shortcuts", true),
+      Bool("split.topSites", true),
+      Background("split.background", "plum"),
+      Bool("split.greeting", true),
+      Background("agenda.background", "linen"),
+      Bool("agenda.week", true),
+      Bool("agenda.sites", true),
+      Note("agenda.note", 400),
+      Background("cinema.background", "aurora"),
+      Choice("cinema.bar", "bottom", {"bottom", "top"}),
+      Bool("cinema.time", true),
+      Bool("cinema.search", true),
   };
   return spec;
+}
+
+const std::vector<std::string_view>& LayoutIds() { return kLayouts; }
+
+bool IsBackgroundKey(std::string_view key) {
+  const ConfigKeySpec* spec = FindConfigKey(key);
+  return spec && spec->allow_live;
 }
 
 const ConfigKeySpec* FindConfigKey(std::string_view key) {
@@ -211,7 +259,7 @@ std::optional<ConfigValue> ValidateConfigValue(std::string_view key,
       const auto& v = std::get<std::string>(value);
       // Reject absurd input outright; clean and cap the rest.
       if (v.size() > spec->max_chars * 4 + 64) return fail("too long");
-      return ConfigValue(CleanText(v, spec->max_chars));
+      return ConfigValue(spec->multiline ? CleanNote(v, spec->max_chars) : CleanText(v, spec->max_chars));
     }
   }
   return fail("unsupported");
@@ -291,6 +339,60 @@ std::string CleanText(std::string_view text, size_t max_chars) {
   }
   // A trailing space can only come from truncation right after a space.
   while (!out.empty() && out.back() == ' ') out.pop_back();
+  return out;
+}
+
+std::string CleanNote(std::string_view text, size_t max_chars) {
+  // Line by line: each line cleaned of controls (tabs become spaces) and trailing spaces; blank lines collapse to one.
+  std::vector<std::string> lines;
+  std::string line;
+  auto end_line = [&] {
+    while (!line.empty() && line.back() == ' ') line.pop_back();
+    lines.push_back(std::move(line));
+    line.clear();
+  };
+  size_t i = 0;
+  while (i < text.size()) {
+    char32_t cp = 0;
+    if (!NextCodePoint(text, i, cp)) continue;
+    if (cp == '\n' || cp == 0x2028 || cp == 0x2029) {
+      end_line();
+    } else if (cp == '\r') {
+      if (i < text.size() && text[i] == '\n') continue;  // "\r\n": the "\n" ends the line
+      end_line();
+    } else if (IsSpace(cp)) {
+      line.push_back(' ');
+    } else if (!IsDropped(cp)) {
+      AppendUtf8(line, cp);
+    }
+  }
+  end_line();
+  std::string out;
+  size_t count = 0;
+  bool blank = false;  // an empty line is pending
+  for (const std::string& l : lines) {
+    if (l.empty()) {
+      blank = !out.empty();
+      continue;
+    }
+    if (!out.empty()) {
+      const size_t breaks = blank ? 2 : 1;
+      if (count + breaks >= max_chars) break;
+      out.append(breaks, '\n');
+      count += breaks;
+    }
+    blank = false;
+    size_t j = 0;
+    while (j < l.size() && count < max_chars) {
+      const size_t from = j;
+      char32_t cp = 0;
+      NextCodePoint(l, j, cp);
+      out.append(l, from, j - from);
+      ++count;
+    }
+    if (count >= max_chars) break;
+  }
+  while (!out.empty() && (out.back() == ' ' || out.back() == '\n')) out.pop_back();
   return out;
 }
 

@@ -47,6 +47,8 @@ export interface LiveList {
   available: boolean;
   collections: LiveCollection[];
   items: LiveItem[];
+  /** The clips marked as favorites (NTP-010), whether downloaded or not. */
+  favorites: string[];
 }
 
 /** Most clips a catalog has (live_catalog.h kMaxLiveItems). */
@@ -115,7 +117,20 @@ export function parseLiveList(raw: unknown): LiveList | null {
       items.push(item);
     }
   }
-  return { available: raw.available === true, collections: parseLiveCollections(raw.collections), items };
+  return {
+    available: raw.available === true,
+    collections: parseLiveCollections(raw.collections),
+    items,
+    favorites: parseFavorites(raw.favorites),
+  };
+}
+
+/** Favorite ids from a reply or a newtab.live event: well-formed ids, no repeats, at most MAX_LIVE_ITEMS * 2. */
+export function parseFavorites(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out = new Set<string>();
+  for (const v of raw.slice(0, MAX_LIVE_ITEMS * 2)) if (typeof v === 'string' && LIVE_ID.test(v)) out.add(v);
+  return [...out];
 }
 
 /** 0..1 of the video downloaded (a busy state without size reads as 0). */

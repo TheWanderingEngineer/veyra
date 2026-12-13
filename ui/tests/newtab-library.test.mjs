@@ -1,6 +1,6 @@
 // Covers: NTP-006 (the live background library): search over names, tags and collections (prefix, plural and typo
 // tolerant), the collection and "Downloaded" filters with their counts, the sections of the grid, and the arrow key
-// moves in the grid (src/pages/newtab/live/search.ts).
+// moves in the grid (src/pages/newtab/live/search.ts). NTP-010: the "Favorites" filter, its count and section.
 //
 // Run with `npm test` (the TypeScript source is transpiled in memory with the typescript package).
 import assert from 'node:assert/strict';
@@ -121,6 +121,24 @@ test('filters: a collection, Downloaded, combined with the search', () => {
   assert.deepEqual(ids(filterClips(items, collections, 'cat', 'rainy-days')), ['rainy-window-cat']);
   assert.deepEqual(ids(filterClips(items, collections, 'cat', 'pixel-art')), []);
   assert.deepEqual(ids(filterClips(items, collections, '', 'no-such-collection')), []);
+});
+
+test('favorites: a filter of their own, downloaded or not, with the search and a count', () => {
+  const favorites = new Set(['cat-fireplace', 'pixel-snow-cabin', 'no-longer-in-catalog']);
+  // Catalog order; a downloaded favorite and one not on this device both show; an id the catalog lacks does not.
+  assert.deepEqual(ids(filterClips(items, collections, '', 'favorites', favorites)), ['cat-fireplace', 'pixel-snow-cabin']);
+  assert.deepEqual(ids(filterClips(items, collections, 'snow', 'favorites', favorites)), ['pixel-snow-cabin']);
+  assert.deepEqual(ids(filterClips(items, collections, '', 'favorites')), [], 'no favorites: an empty list');
+  assert.equal(countClips(items, collections, '', favorites).favorites, 2);
+  assert.equal(countClips(items, collections, 'cat', favorites).favorites, 1);
+  assert.equal(countClips(items, collections, '').favorites, 0);
+  const sections = librarySections(items, collections, '', 'favorites', favorites);
+  assert.equal(sections.length, 1);
+  assert.equal(sections[0].id, 'favorites');
+  assert.equal(sections[0].name, 'Favorites');
+  assert.deepEqual(ids(sections[0].items), ['cat-fireplace', 'pixel-snow-cabin']);
+  // The other filters do not care about favorites.
+  assert.deepEqual(ids(filterClips(items, collections, '', 'downloaded', favorites)), ['morning-book', 'pixel-snow-cabin']);
 });
 
 test('counts follow the search', () => {

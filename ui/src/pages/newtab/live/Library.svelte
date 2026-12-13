@@ -16,7 +16,8 @@
   import Glyph from '../Glyph.svelte';
   import { bytesOnDevice, formatBytes, formatSeconds, isBusy, progressOf, type LiveItem } from './parse';
   import { countClips, librarySections, moveInGrid, words, type LibraryFilter } from './search';
-  import { chooseLive, live, loadLive, requestPosters, requestPreview } from './store.svelte';
+  import Heart from './Heart.svelte';
+  import { chooseLive, isFavorite, live, loadLive, requestPosters, requestPreview, setFavorite } from './store.svelte';
 
   let {
     background,
@@ -51,9 +52,10 @@
   const currentId = $derived(background.startsWith('live:') ? background.slice(5) : '');
   const collectionName = (id: string) => live.collections.find((c) => c.id === id)?.name ?? '';
   const searching = $derived(words(query).length > 0);
-  const sections = $derived(librarySections(live.items, live.collections, query, filter));
+  const favorites = $derived(new Set(live.favorites));
+  const sections = $derived(librarySections(live.items, live.collections, query, filter, favorites));
   const shown = $derived(sections.flatMap((s) => s.items));
-  const counts = $derived(countClips(live.items, live.collections, query));
+  const counts = $derived(countClips(live.items, live.collections, query, favorites));
   const onDevice = $derived(live.items.filter((x) => x.video));
   const deviceBytes = $derived(live.items.reduce((n, x) => n + bytesOnDevice(x), 0));
   // The card that takes Tab: the one focused last, else the clip in use, else the first.
@@ -151,6 +153,15 @@
   }
 
   function gridKeys(event: KeyboardEvent) {
+    // F on a card: favorite it or not (the heart on the card does the same for the mouse).
+    if ((event.key === 'f' || event.key === 'F') && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      const card = (event.target as HTMLElement).closest<HTMLButtonElement>('button.tile');
+      const item = card && live.items.find((x) => x.id === card.dataset.id);
+      if (!item) return;
+      event.preventDefault();
+      setFavorite(item.id, !isFavorite(item.id)).catch(() => (error = `Could not change the favorites.`));
+      return;
+    }
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
     const list = cards();
     const from = list.indexOf(document.activeElement as HTMLButtonElement);
@@ -161,7 +172,8 @@
     let top = -Infinity;
     let column = 0;
     for (const el of list) {
-      const y = el.offsetTop;
+      // The card's top on screen (offsetTop would be its place in its cell, which holds the heart too).
+      const y = el.getBoundingClientRect().top;
       column = Math.abs(y - top) > 4 ? 0 : column + 1;
       top = Math.abs(y - top) > 4 ? y : top;
       columns.push(column);
@@ -273,6 +285,7 @@
       {/snippet}
       {@render chip('all', 'All')}
       {@render chip('downloaded', 'Downloaded', 'Clips on this device')}
+      {@render chip('favorites', 'Favorites', 'Your favorite clips, downloaded or not')}
       <span class="rule" aria-hidden="true"></span>
       {#each live.collections as c (c.id)}
         {#if live.items.some((x) => x.collection === c.id)}{@render chip(c.id, c.name, c.description)}{/if}
@@ -286,8 +299,10 @@
         <div class="empty">
           {#if filter === 'downloaded' && !searching}
             <p>No clips on this device yet. Choose one and it downloads.</p>
+          {:else if filter === 'favorites' && !searching}
+            <p>No favorites yet. Tap the heart on a clip (or press F on it) to keep it here, downloaded or not.</p>
           {:else if searching}
-            <p>Nothing matches “{query.trim()}”{filter !== 'all' ? ` in ${filter === 'downloaded' ? 'Downloaded' : collectionName(filter)}` : ''}.</p>
+            <p>Nothing matches “{query.trim()}”{filter !== 'all' ? ` in ${filter === 'downloaded' ? 'Downloaded' : filter === 'favorites' ? 'Favorites' : collectionName(filter)}` : ''}.</p>
             {#if filter !== 'all' && counts.all}
               <button type="button" class="link" onclick={() => (filter = 'all')}>Search all collections ({counts.all})</button>
             {/if}
@@ -314,6 +329,7 @@
                 {@const busy = isBusy(item)}
                 {@const off = !item.video && !canDownload}
                 {@const previewing = hoverId === item.id && !!item.preview && !reduced}
+                <div class="cell" class:fav={favorites.has(item.id)}>
                 <button
                   type="button"
                   class="tile"
@@ -324,7 +340,8 @@
                   tabindex={item.id === tabId ? 0 : -1}
                   aria-pressed={selected}
                   aria-disabled={off}
-                  aria-label={`${item.name}, ${collectionName(item.collection)}, ${formatSeconds(item.seconds)} loop, ${stateText(item, selected, waiting)}`}
+                  aria-label={`${item.name}, ${collectionName(item.collection)}, ${formatSeconds(item.seconds)} loop, ${stateText(item, selected, waiting)}${favorites.has(item.id) ? ', favorite' : ''}`}
+                  aria-keyshortcuts="F"
                   use:seen={item.id}
                   onclick={() => choose(item)}
                   onpointerenter={() => rest(item.id)}
@@ -380,6 +397,8 @@
                     </span>
                   </span>
                 </button>
+                <span class="fav-slot"><Heart id={item.id} name={item.name} tabindex={-1} onError={(t) => (error = t)} /></span>
+                </div>
               {/each}
             </div>
           </section>
@@ -655,6 +674,32 @@
     gap: var(--space-5) var(--space-4);
   }
 
+  /* A card and its heart (a sibling: buttons do not nest). Off screen: no layout, no paint (70+ cards scroll at
+     60 fps). */
+  .cell {
+    position: relative;
+    min-width: 0;
+    content-visibility: auto;
+    contain-intrinsic-size: auto 190px;
+  }
+  .fav-slot {
+    position: absolute;
+    top: var(--space-2);
+    inset-inline-start: var(--space-2);
+    opacity: 0;
+    translate: 0 -2px;
+    transition:
+      opacity var(--motion-micro) var(--ease-standard),
+      translate var(--motion-standard) var(--ease-spring);
+  }
+  .cell:hover .fav-slot,
+  .cell:focus-within .fav-slot,
+  .cell.fav .fav-slot {
+    opacity: 1;
+  }
+  .cell:not(:hover) .fav-slot {
+    translate: 0;
+  }
   /* A card: the 16:9 poster (preview loop over it on hover), then name and one line of state. */
   .tile {
     display: grid;
@@ -667,9 +712,6 @@
     font: inherit;
     text-align: start;
     cursor: pointer;
-    /* Off screen: no layout, no paint (70+ cards scroll at 60 fps). */
-    content-visibility: auto;
-    contain-intrinsic-size: auto 190px;
   }
   .tile.off {
     cursor: default;

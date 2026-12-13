@@ -16,16 +16,17 @@ NTP-001, NTP-003, NTP-004.
 | `newtab.getWallpaper` | `{}` | `{image: string \| null, bytes: integer}` (`image` is `data:image/<jpeg\|png\|webp>;base64,...`) | `veyra://newtab` |
 | `newtab.setWallpaper` | `{token: string, part: integer, parts: integer, data: string}` (one base64 chunk, see below) | `{ok: true, complete: boolean, bytes?: integer}` | `veyra://newtab` (403 from private windows) |
 | `newtab.clearWallpaper` | `{}` | `{ok: true}` | `veyra://newtab` (403 from private windows) |
-| `newtab.liveList` | `{}` | `{available: boolean, collections: LiveCollection[], items: LiveItem[]}` (fetches nothing) | `veyra://newtab` |
+| `newtab.liveList` | `{}` | `{available: boolean, collections: LiveCollection[], items: LiveItem[], favorites: string[]}` (fetches nothing) | `veyra://newtab` |
 | `newtab.livePosters` | `{ids: string[]}` (at most 256; unknown ids skipped) | `{queued: integer}` (posters not on this device yet, queued) | `veyra://newtab` (`{queued: 0}` in private windows) |
 | `newtab.livePreview` | `{id: string}` | `LiveItem` (its hover preview queued ahead of posters) | `veyra://newtab` (403 from private windows; 404 unknown id; 409 no preview or no update server) |
 | `newtab.liveDownload` | `{id: string}` | `LiveItem` (poster and video queued; the page applies the clip once it is ready) | `veyra://newtab` (403 from private windows) |
 | `newtab.liveRemove` | `{id: string}` | `LiveItem` (the video deleted from this device) | `veyra://newtab` (403 from private windows) |
+| `newtab.liveFavorite` | `{id: string, on: boolean}` | `{favorites: string[]}` (the favorite ids after the change; see "Favorites") | `veyra://newtab` (also in private windows; 400 bad args; 404 unknown id) |
 
 | Event | Data | When |
 |---|---|---|
 | `newtab.changed` | `{what: "config" \| "shortcuts" \| "wallpaper"}` | after any successful write (from any window or page); `wallpaper` after the image is stored or removed; `config` also when a synced background arrives |
-| `newtab.live` | `{item: LiveItem}` | a live background's download state changed (progress at most every 250 ms); new tab pages only |
+| `newtab.live` | `{item: LiveItem}` or `{favorites: string[]}` | a live background's download state changed (progress at most every 250 ms); or the favorites changed (here, on another page or from sync); new tab pages only |
 
 ## Types
 
@@ -41,7 +42,10 @@ type Background =
 type Density = 'comfortable' | 'compact';
 
 interface Config {
-  style: 'search' | 'minimal' | 'clock';   // default 'search' (NTP-003)
+  style: 'search' | 'minimal' | 'clock'   // default 'search' (NTP-003)
+       | 'pomodoro' | 'dashboard' | 'zen' | 'split' | 'agenda' | 'cinema';   // NTP-008 ('pomodoro' is shown as "Focus")
+  clockFace: ClockFace;                    // default 'default' (NTP-009); every layout with a clock
+  clockDate: boolean;                      // the date under the clock, default true
   clock24h: boolean;                       // default true
   greetingName: string;                    // ≤ 40 characters, default '' (cleaned: control chars removed, trimmed)
   recentlyClosed: boolean;                 // "Recently closed" widget (NTP-004), default false
@@ -64,7 +68,21 @@ interface Config {
               meters: boolean (false) };                          // Veyra's own usage (meters.sample, docs/bridge/meters.md)
   focus:    { text: string (≤ 80, cleaned like greetingName, ''), done: boolean (false),
               day: 0..99991231 (0; yyyymmdd it was set, the page treats another day as unset) };
+  // The layouts of NTP-008 (the clock's weight, size and seconds are clock.*, shared by every layout with a clock):
+  pomodoro:  { background ('midnight'), minutes: 5..120 (25), breakMinutes: 1..60 (5),
+               until: 0..2147483647 (0; end of the running phase in seconds since 2026-01-01T00:00Z, 0 = idle),
+               phase: 'focus' | 'break' ('focus') };
+  dashboard: { background ('graphite'), shortcuts (true), topSites (true), greeting (true) };
+  zen:       { background ('clouds'), time (true), search (true), shortcuts (false) };   // search/shortcuts on mouse move
+  split:     { background ('plum'), rows: 1..4 (3), density ('comfortable'), shortcuts (true), topSites (true),
+               greeting (true) };
+  agenda:    { background ('linen'), week (true), sites (true),
+               note: string (≤ 400 characters, ''; line breaks kept, cleaned per line; device-local like the rest) };
+  cinema:    { background ('aurora'), bar: 'bottom' | 'top' ('bottom'), time (true), search (true) };
 }
+// Digital: default (the original), stack, bold, flip, terminal, soft. Analog: minimal, classic, railway, ring, glass.
+type ClockFace = 'default' | 'stack' | 'bold' | 'flip' | 'terminal' | 'soft'
+               | 'minimal' | 'classic' | 'railway' | 'ring' | 'glass';
 
 interface Shortcut {
   id: number;        // positive integer
@@ -111,7 +129,7 @@ store or remove it (403). Deleting the profile deletes it.
 ## Background sync
 
 The background follows the user across devices signed in to sync (settings sync, `docs/bridge/sync.md`), unless
-`syncBackground` is off on a device. What counts as "the background": the three styles' `background` values and
+`syncBackground` is off on a device. What counts as "the background": every layout's `background` value and
 the backdrop adjustments that belong to them, `backdrop.dim`, `backdrop.blur`, `backdrop.brightness` and
 `backdrop.text`. Device-local: `backdrop.motion` (a power choice for each machine), `backdrop.imageTone` (measured
 from this device's image), `style` and everything else, and the image itself.
@@ -187,6 +205,21 @@ seconds 1..3600; ids, files unique; at most 256 clips.
   `previewBytes`, `previewSha256`, `width`, `height`, `tone`, `seconds`; `tags` and the preview keys may be left
   out) and `--veyra-livebg-base-test=<http://127.0.0.1:port/>` (`tests/newtab/livebg_e2e.ps1`, fixture
   `tests/newtab/livebg_fixture.mjs`, 70 clips). `liveList {posters: true}` fetches every missing poster (tests).
+
+## Favorites (NTP-010)
+
+Any clip of the catalog can be marked as a favorite, downloaded or not; the library lists them under "Favorites"
+(choosing one there downloads it). A favorite is a mark, not a file: removing a clip from the device (choosing
+another one) keeps it a favorite.
+
+- Kept in two prefs: `newtab.liveFavoritesLocal` (device-local, what this device shows) and `newtab.liveFavorites`
+  (synced through settings sync, like `newtab.background`). Both hold the same text: `+id@ms` (a favorite since)
+  and `-id@ms` (removed at), space separated, sorted by id, at most 512 marks (the oldest removals go first).
+- Merged per clip, so two devices that change different clips both keep their change: for each id the later mark
+  wins (a tie keeps the favorite). On start and whenever the synced pref changes the device merges both and writes
+  the result back to both when it differs. Removals stay as marks (tombstones) so a removal syncs too.
+- Independent of `syncBackground` (a list, not the look of the page). Works in private windows (it is not
+  browsing data).
 
 ## Validation
 

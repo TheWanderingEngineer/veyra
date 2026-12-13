@@ -1,7 +1,9 @@
 <script lang="ts">
-  // Large local clock with date and greeting (NTP-003 style 3). Ticks once a minute (or second), aligned to
-  // the wall clock, and stops while the tab is hidden: idle means idle.
-  import type { ClockSize, ClockWeight } from './config';
+  // Local clock with date and greeting (NTP-003 style 3; every layout that shows a clock, NTP-008). The "default"
+  // face is drawn here; the others (NTP-009: digital and analog, clock/Face.svelte) are a lazy chunk. Ticks once a
+  // minute, aligned to the wall clock (once a second for seconds on a digital face, or an analog one with reduced
+  // motion: a sweeping second hand is a CSS animation), and stops while the tab is hidden: idle means idle.
+  import { ANALOG_FACES, type ClockFace, type ClockSize, type ClockWeight } from './config';
 
   let {
     h24,
@@ -10,10 +12,25 @@
     name,
     weight = 'light',
     size = 'large',
-  }: { h24: boolean; seconds: boolean; greeting: boolean; name: string; weight?: ClockWeight; size?: ClockSize } =
-    $props();
+    face = 'default',
+    date: showDate = true,
+  }: {
+    h24: boolean;
+    seconds: boolean;
+    greeting: boolean;
+    name: string;
+    weight?: ClockWeight;
+    size?: ClockSize;
+    face?: ClockFace;
+    date?: boolean;
+  } = $props();
 
   let now = $state(new Date());
+  let Face = $state.raw<typeof import('./clock/Face.svelte').default | null>(null);
+  $effect(() => {
+    if (face !== 'default' && !Face) import('./clock/Face.svelte').then((m) => (Face = m.default));
+  });
+  const analog = $derived((ANALOG_FACES as readonly string[]).includes(face));
 
   const timeParts = $derived(
     new Intl.DateTimeFormat(undefined, {
@@ -41,7 +58,7 @@
   });
 
   $effect(() => {
-    const step = seconds ? 1000 : 60_000;
+    const step = seconds && (!analog || matchMedia('(prefers-reduced-motion: reduce)').matches) ? 1000 : 60_000;
     let timer = 0;
     const tick = () => {
       now = new Date();
@@ -58,11 +75,15 @@
   });
 </script>
 
-<div class="clock w-{weight} s-{size}">
-  <p class="time">
-    <time datetime={now.toISOString()}>{time}</time>{#if period}<span class="period">{period}</span>{/if}
-  </p>
-  <p class="date">{date}</p>
+<div class="clock w-{weight} s-{size}" class:wait={face !== 'default' && !Face} data-face={face}>
+  {#if face === 'default'}
+    <p class="time">
+      <time datetime={now.toISOString()}>{time}</time>{#if period}<span class="period">{period}</span>{/if}
+    </p>
+  {:else if Face}
+    <Face {face} {now} {h24} {seconds} {size} />
+  {/if}
+  {#if showDate}<p class="date">{date}</p>{/if}
   {#if greeting}<p class="hello">{hello}</p>{/if}
 </div>
 
@@ -74,6 +95,9 @@
     display: grid;
     justify-items: center;
     text-align: center;
+  }
+  .wait {
+    visibility: hidden;
   }
   .s-small {
     --clock-size: clamp(52px, 7vw, 88px);

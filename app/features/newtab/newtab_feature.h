@@ -11,11 +11,14 @@
 //   newtab.liveList / liveDownload /
 //   liveRemove / livePosters / livePreview  veyra://newtab (download/remove/preview: not from private windows;
 //                                           posters: nothing fetched for private windows)
+//   newtab.liveFavorite                     veyra://newtab (NTP-010: a favorite clip, kept in prefs and synced)
 //   event newtab.changed {what: "config"|"shortcuts"|"wallpaper"}
 //   event newtab.live {item}                a live background's download state changed
+//   event newtab.live {favorites}           the favorite clips changed (here, in another window or by sync)
 // The background is mirrored into the synced pref "newtab.background" (core/background_sync.h); live
 // backgrounds are downloaded by the process-wide LiveBackgrounds and served at veyra://livebg/ (live_scheme.h).
-// Covers: NTP-001 (local data only), NTP-003, NTP-004 (widget toggles), NTP-006 (live background library), NTP-007 (only the clip in use on disk)
+// Covers: NTP-001 (local data only), NTP-003, NTP-004 (widget toggles), NTP-006 (live background library), NTP-007 (only the clip in use on disk),
+// NTP-008 (more layouts: config only), NTP-010 (favorite live backgrounds)
 
 #pragma once
 
@@ -60,7 +63,14 @@ class NewtabFeature : public Feature, public LiveBackgrounds::Listener {
   void LiveRemove(const BridgeRequest& request, BridgeCallback callback);
   void LivePosters(const BridgeRequest& request, BridgeCallback callback);
   void LivePreview(const BridgeRequest& request, BridgeCallback callback);
+  void LiveFavorite(const BridgeRequest& request, BridgeCallback callback);
   void LiveApplied(const newtab::ConfigPatch& patch);
+  // Favorite live backgrounds (core/live_favorites.h): the favorite ids of this profile; broadcast to new tab pages as
+  // newtab.live {favorites}; both prefs written (the observer ignores the write); the synced copy merged in.
+  CefRefPtr<CefListValue> FavoritesList() const;
+  void BroadcastFavorites();
+  void WriteFavorites(const std::string& local, const std::string& synced);
+  void MergeSyncedFavorites();
   // Broadcasts newtab.changed {what} (UI thread).
   void NotifyChanged(const char* what);
   // LiveBackgrounds::Listener: broadcasts newtab.live.

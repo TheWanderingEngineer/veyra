@@ -11,7 +11,9 @@
 // for the text; the Customize row; the library (70 cards in 8 mood sections, posters fetched only for cards in view,
 // search with typos, collection and Downloaded filters, hover preview fetched on demand and none with reduced motion,
 // choosing downloads only that clip and deletes the one it replaced, a clip another style shows is kept, keyboard,
-// the footer's storage line). Saves screenshots (dark and light, right to left, narrow) and prints MEASURE START/END
+// the footer's storage line); favorites (NTP-010: the heart on a card that is not downloaded, the Favorites filter
+// and its count, choosing from there downloads the clip, a favorite stays one after its file is deleted, F on a
+// focused card). Saves screenshots (dark and light, right to left, narrow) and prints MEASURE START/END
 // lines around the cost measurements (shots.ps1 -Cpu prints the CPU use of each process kind).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -415,6 +417,40 @@ const kept = (await item('koi-pond'))?.state === 'ready';
 check(!!neonGone && kept, `another style's clip is kept (koi-pond ${kept ? 'kept' : 'deleted'}), the replaced one deleted (${pick} ${neonGone ? 'deleted' : 'kept'})`);
 await ntp.bridge('newtab.setConfig', { clock: { background: 'none' } });
 
+// Favorites (NTP-010): the heart on a card that is not downloaded; the Favorites filter lists it with its count, and
+// choosing it there downloads it.
+const fav = 'cat-by-the-fireplace';
+const chipCount = (name) => lib(`Number([...d.querySelectorAll('.chip')].find((c) => c.querySelector('.chip-name').textContent === ${JSON.stringify(name)})?.querySelector('.count').textContent ?? -1)`);
+const heart = (id) => `d.querySelector('button.tile[data-id="${id}"]')?.parentElement.querySelector('.heart')`;
+const favorites = async () => (await list()).favorites ?? [];
+check((await favorites()).length === 0 && (await chipCount('Favorites')) === 0, 'favorites: none at first, the Favorites filter counts 0');
+check((await item(fav))?.state === 'none', `${fav} is not downloaded`);
+await lib(`(() => { ${heart(fav)}.scrollIntoView({ block: 'center' }); ${heart(fav)}.click(); return 1; })()`);
+const favored = await until(async () => (await favorites()).includes(fav), 5000, 100);
+const pressed = await lib(`${heart(fav)}.getAttribute('aria-pressed')`);
+check(!!favored && pressed === 'true', `the heart makes it a favorite (liveList favorites ${JSON.stringify(await favorites())}, aria-pressed ${pressed})`);
+check(!!(await until(async () => (await chipCount('Favorites')) === 1, 3000)), `the Favorites filter counts it (${await chipCount('Favorites')})`);
+const favBox = await lib(`(() => { const r = d.querySelector('button.tile[data-id="${fav}"]').parentElement.getBoundingClientRect(); return { x: r.x - 12, y: r.y - 12, width: r.width + 24, height: r.height + 24, scale: 1 }; })()`);
+await shot('library-heart', favBox);
+await chip('Favorites');
+await sleep(300);
+ids = await cardIds();
+check(ids?.length === 1 && ids[0] === fav, `"Favorites": ${ids?.join(', ')}`);
+await shot('library-favorites');
+await lib(`d.querySelector('button.tile[data-id="${fav}"]').click()`);
+const favApplied = await until(async () => (await ntp.bridge('newtab.getConfig', {})).search?.background === `live:${fav}`, 60000, 200);
+check(!!favApplied && (await item(fav))?.state === 'ready', `choosing it from Favorites downloads and applies it (${(await item(fav))?.state})`);
+// A favorite is a mark, not a file: removed from the device, it stays a favorite and is listed to download again.
+await ntp.bridge('newtab.setConfig', { search: { background: 'none' } });
+await ntp.bridge('newtab.liveRemove', { id: fav });
+const removed = await until(async () => (await item(fav))?.state === 'none', 10000, 200);
+await sleep(300);
+ids = await cardIds();
+check(!!removed && (await favorites()).includes(fav) && ids?.length === 1 && ids[0] === fav,
+  `a favorite stays one when its file is deleted (${fav}: ${(await item(fav))?.state}, listed: ${ids?.join(', ')})`);
+await chip('All');
+await sleep(300);
+
 await ntp.send('Input.setIgnoreInputEvents', { ignore: false });
 // Keyboard: arrows move between cards, "/" goes to the search, Escape closes.
 const key = async (k, code = k, text = '') => {
@@ -431,9 +467,20 @@ await key('ArrowRight');
 const k1 = await active();
 await key('ArrowDown');
 const k2 = await active();
-const cols = await lib(`(() => { const b = [...d.querySelectorAll('button.tile')]; const top = b[0].offsetTop; return b.filter((x) => x.offsetTop === top).length; })()`);
+const cols = await lib(`(() => { const b = [...d.querySelectorAll('button.tile')]; const top = b[0].getBoundingClientRect().top; return b.filter((x) => Math.abs(x.getBoundingClientRect().top - top) < 2).length; })()`);
 const all = await cardIds();
 check(k1 === all[1] && k2 === all[1 + cols], `arrows: ${k0} -> ${k1} -> ${k2} (${cols} columns)`);
+// F on a focused card: a favorite, F again: not.
+const fKey = async () => {
+  await ntp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'f', code: 'KeyF', windowsVirtualKeyCode: 70, text: 'f' });
+  await ntp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'f', code: 'KeyF', windowsVirtualKeyCode: 70 });
+  await sleep(400);
+};
+await fKey();
+const fOn = (await favorites()).includes(k2);
+await fKey();
+const fOff = !(await favorites()).includes(k2);
+check(fOn && fOff && (await active()) === k2, `F on a focused card toggles the favorite (${k2}: on ${fOn}, off ${fOff})`);
 await key('/', 'Slash', '/');
 check((await active()) === 'INPUT', '"/" focuses the search');
 await key('Escape');
@@ -461,6 +508,16 @@ await sleep(900);
 await shot('library-narrow');
 await ntp.send('Emulation.clearDeviceMetricsOverride', {});
 await sidebar.bridge('settings.set', { key: 'appearance.theme', value: 'dark' });
+// Removing the last favorite: the filter's empty state.
+await chip('Favorites');
+await sleep(300);
+await lib(`${heart(fav)}.click()`);
+const emptied = await until(async () => (await favorites()).length === 0, 5000, 100);
+await sleep(300);
+const favEmpty = await lib(`d.querySelector('.empty')?.textContent.trim() || ''`);
+check(!!emptied && favEmpty.startsWith('No favorites yet'), `unfavorited: the list is empty ("${favEmpty}")`);
+await shot('library-favorites-empty');
+await chip('All');
 await lib(`d.close()`);
 await ntp.js(`document.querySelector('dialog.panel')?.close()`);
 

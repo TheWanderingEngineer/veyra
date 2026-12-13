@@ -22,6 +22,7 @@
     parseSites,
     sameSite,
     subscribe,
+    type ClockSize,
     type ClosedItem,
     type Config,
     type ConfigPatch,
@@ -54,6 +55,9 @@
   let ClosedWidget = $state.raw<typeof import('./RecentlyClosed.svelte').default | null>(null);
   let FocusWidget = $state.raw<typeof import('./FocusNote.svelte').default | null>(null);
   let QuoteWidget = $state.raw<typeof import('./Quote.svelte').default | null>(null);
+  // The layouts of NTP-008 (Focus, Dashboard, Zen, Split, Agenda, Cinema): one lazy chunk that arranges the page's
+  // own pieces (the snippets below), loaded when one of them is shown.
+  let Layout = $state.raw<typeof import('./layouts/Layout.svelte').default | null>(null);
   // The user's own background image (newtab.getWallpaper), loaded only while a style uses it.
   let wallpaper = $state<string | null>(null);
   let wallpaperState: 'idle' | 'loading' | 'done' = 'idle';
@@ -133,7 +137,7 @@
 
   let closedChunk: Promise<unknown> | null = null;
   $effect(() => {
-    if (!config.recentlyClosed || isPrivate) return;
+    if (!config.recentlyClosed || isPrivate || !widgetsOn) return;
     loadClosed();
     closedChunk ??= import('./RecentlyClosed.svelte').then((m) => (ClosedWidget = m.default));
   });
@@ -144,8 +148,11 @@
   let focusChunk: Promise<unknown> | null = null;
   let quoteChunk: Promise<unknown> | null = null;
   $effect(() => {
-    if (style === 'minimal') return;
-    if (config.widgets.focus) focusChunk ??= import('./FocusNote.svelte').then((m) => (FocusWidget = m.default));
+    if (extended && !Layout) import('./layouts/Layout.svelte').then((m) => (Layout = m.default));
+  });
+  $effect(() => {
+    if (!widgetsOn && style !== 'pomodoro') return;
+    if (config.widgets.focus || style === 'pomodoro') focusChunk ??= import('./FocusNote.svelte').then((m) => (FocusWidget = m.default));
     if (config.widgets.quote) quoteChunk ??= import('./Quote.svelte').then((m) => (QuoteWidget = m.default));
   });
 
@@ -183,13 +190,21 @@
   // Derived layout
 
   const style = $derived(config.style);
-  const tweaks = $derived(style === 'clock' ? config.clock : config.search);
+  // One of the layouts drawn by the layouts/ chunk; layouts that show the widgets (recently closed, focus, quote).
+  const extended = $derived(style !== 'search' && style !== 'minimal' && style !== 'clock');
+  const widgetsOn = $derived(style !== 'minimal' && style !== 'pomodoro' && style !== 'zen' && style !== 'cinema');
+  const tweaks = $derived.by(() => {
+    if (style === 'clock' || style === 'search' || style === 'split') return config[style];
+    const t = { ...config.search, rows: 2, density: 'compact' as const, topSites: true, shortcuts: false };
+    if (style === 'dashboard') return { ...t, shortcuts: config.dashboard.shortcuts, topSites: config.dashboard.topSites };
+    return style === 'zen' ? { ...t, rows: 1, shortcuts: config.zen.shortcuts } : t;
+  });
   // Private: no background gradient over the private tint.
   const background = $derived(isPrivate ? 'none' : config[style].background);
   // What is drawn: an image background without a stored image shows the page's normal colors.
   const shown = $derived(background === 'image' && !wallpaper ? 'none' : background);
   const perRow = $derived(tweaks.density === 'compact' ? 8 : 6);
-  const showTiles = $derived(style !== 'minimal' && tweaks.shortcuts);
+  const showTiles = $derived(tweaks.shortcuts);
   // Text color over the background (auto from the background's tone, dim and brightness, or forced).
   const ink = $derived(inkFor(shown, config.backdrop, !!wallpaper, liveTone));
   // Detailed backgrounds (an image, a scene or a video) get a soft shadow under the text and a light scrim.
@@ -211,7 +226,7 @@
     return out;
   });
 
-  const showClosed = $derived(style !== 'minimal' && config.recentlyClosed && sessionFeature && !!closed?.length);
+  const showClosed = $derived(widgetsOn && config.recentlyClosed && sessionFeature && !!closed?.length);
   const showSession = $derived(!!session && !sessionDismissed);
 
   // ------------------------------------------------------------------------------------------------------
@@ -299,11 +314,60 @@
   }
 </script>
 
-<!-- A private page stays hidden until its tint (in the PrivateIntro chunk) has loaded. -->
+<!-- The page's pieces, placed by the three original layouts here and by the others in layouts/Layout.svelte. -->
+{#snippet clockView(size: ClockSize, greeting: boolean)}
+  <Clock
+    h24={config.clock24h}
+    seconds={config.clock.seconds}
+    {greeting}
+    name={config.greetingName}
+    weight={config.clock.weight}
+    {size}
+    face={config.clockFace}
+    date={config.clockDate}
+  />
+{/snippet}
+{#snippet searchView()}<SearchBox variant={config.layout.searchBox} />{/snippet}
+{#snippet focusView()}
+  {#if FocusWidget && (config.widgets.focus || style === 'pomodoro')}
+    <FocusWidget focus={config.focus} onChange={(focus) => save({ focus })} />
+  {/if}
+{/snippet}
+{#snippet introView()}
+  {#if PrivateIntro}<PrivateIntro />{/if}
+  {#if showSession && session && RestoreAction}
+    <RestoreAction {session} onRestore={restoreSession} onDismiss={() => (sessionDismissed = true)} />
+  {/if}
+{/snippet}
+{#snippet tilesView()}
+  {#if showTiles && tiles.length}
+    <Tiles
+      {tiles}
+      density={tweaks.density}
+      shape={config.tiles.shape}
+      labels={config.tiles.labels}
+      shortcutCount={shortcuts?.length ?? 0}
+      onOpen={open}
+      onAdd={() => openEditor(null)}
+      onEdit={openEditor}
+      onRemove={remove}
+      onMove={move}
+      onPin={pin}
+    />
+  {/if}
+{/snippet}
+{#snippet closedView()}
+  {#if showClosed && closed && ClosedWidget}<ClosedWidget items={closed} onReopen={reopen} />{/if}
+{/snippet}
+{#snippet quoteView()}
+  {#if QuoteWidget && config.widgets.quote && widgetsOn}<QuoteWidget />{/if}
+{/snippet}
+
+<!-- A private page stays hidden until its tint (in the PrivateIntro chunk) has loaded, a layout until its chunk has. -->
 <main
   class="page ink-{ink} align-{config.layout.align}"
   class:busy
-  class:ready={ready && (!isPrivate || !!PrivateIntro)}
+  class:ready={ready && (!isPrivate || !!PrivateIntro) && (!extended || !!Layout)}
 >
   <Backdrop background={shown} backdrop={config.backdrop} image={wallpaper} onTone={(t) => (liveTone = t)} />
 
@@ -311,53 +375,34 @@
     {#if style === 'minimal'}
       <div class="mark"><FoldMark size={72} /></div>
     {:else if style === 'clock'}
-      <Clock
-        h24={config.clock24h}
-        seconds={config.clock.seconds}
-        greeting={config.clock.greeting}
-        name={config.greetingName}
-        weight={config.clock.weight}
-        size={config.clock.size}
-      />
-    {:else}
+      {@render clockView(config.clock.size, config.clock.greeting)}
+    {:else if style === 'search'}
       <h1 class="sr-only">New Tab</h1>
-      <SearchBox variant={config.layout.searchBox} />
-    {/if}
-
-    {#if FocusWidget && config.widgets.focus && style !== 'minimal'}
-      <FocusWidget focus={config.focus} onChange={(focus) => save({ focus })} />
-    {/if}
-
-    {#if PrivateIntro}
-      <PrivateIntro />
-    {/if}
-
-    {#if showSession && session && RestoreAction}
-      <RestoreAction {session} onRestore={restoreSession} onDismiss={() => (sessionDismissed = true)} />
-    {/if}
-
-    {#if showTiles && tiles.length}
-      <Tiles
-        {tiles}
-        density={tweaks.density}
-        shape={config.tiles.shape}
-        labels={config.tiles.labels}
-        shortcutCount={shortcuts?.length ?? 0}
+      {@render searchView()}
+    {:else if Layout}
+      <Layout
+        {style}
+        {config}
+        {sites}
+        {isPrivate}
+        onChange={save}
         onOpen={open}
-        onAdd={() => openEditor(null)}
-        onEdit={openEditor}
-        onRemove={remove}
-        onMove={move}
-        onPin={pin}
+        clock={clockView}
+        search={searchView}
+        tiles={tilesView}
+        focus={focusView}
+        closed={closedView}
+        quote={quoteView}
+        intro={introView}
       />
     {/if}
 
-    {#if showClosed && closed && ClosedWidget}
-      <ClosedWidget items={closed} onReopen={reopen} />
-    {/if}
-
-    {#if QuoteWidget && config.widgets.quote && style !== 'minimal'}
-      <QuoteWidget />
+    {#if !extended}
+      {#if style !== 'minimal'}{@render focusView()}{/if}
+      {@render introView()}
+      {@render tilesView()}
+      {@render closedView()}
+      {@render quoteView()}
     {/if}
   </div>
 

@@ -1,6 +1,6 @@
 <script lang="ts">
   // Optional new tab widgets in one lazy chunk (extras.ts mounts it at the end of the stage; never in private windows;
-  // hidden in the Minimal style by CSS). It reads the page's config itself (newtab.getConfig), again whenever the page
+  // hidden in the Minimal, Focus, Zen and Cinema layouts by CSS). It reads the page's config itself (newtab.getConfig), again whenever the page
   // becomes visible, and takes the Customize switches at once (Customize.svelte sends a veyra:widgets window event):
   //  - Reading list (NTP-004, RL-001; on by default): the newest unread items with site, reading time and progress.
   //    A click opens the item in the reader (Ctrl/Cmd or middle click: a background tab); "Show all" opens the
@@ -109,8 +109,8 @@
   .nt-extra {
     width: min(616px, 100%);
   }
-  /* The Minimal style shows no widgets. */
-  :global(.style-minimal) > .nt-extra {
+  /* The Minimal, Focus, Zen and Cinema layouts show no widgets (the others place them: layouts/). */
+  :global(:is(.style-minimal, .style-pomodoro, .style-zen, .style-cinema)) > .nt-extra {
     display: none;
   }
   .head {

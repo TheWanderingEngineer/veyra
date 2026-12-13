@@ -16,7 +16,7 @@ const load = async (path) => {
   return import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
 };
 
-const { bytesOnDevice, formatBytes, formatSeconds, isBusy, liveUrl, parseLiveItem, parseLiveList, progressOf } = await load(
+const { bytesOnDevice, formatBytes, formatSeconds, isBusy, liveUrl, parseFavorites, parseLiveItem, parseLiveList, progressOf } = await load(
   '../src/pages/newtab/live/parse.ts',
 );
 
@@ -103,6 +103,15 @@ test('lists: malformed and repeated items dropped, at most 256', () => {
   assert.equal(parseLiveList({ items: [] }).available, false, 'available only when the browser says so');
   const many = Array.from({ length: 300 }, (_, i) => item({ id: `clip-${i}` }));
   assert.equal(parseLiveList({ available: true, items: many }).items.length, 256);
+});
+
+test('favorites (NTP-010): well-formed ids only, no repeats, an empty list when missing', () => {
+  assert.deepEqual(parseLiveList({ items: [] }).favorites, []);
+  assert.deepEqual(parseLiveList({ items: [], favorites: ['rain', 'snow'] }).favorites, ['rain', 'snow']);
+  assert.deepEqual(parseFavorites(['rain', 'rain', 'Bad', '../x', 7, null, 'a'.repeat(33), 'snow-2']), ['rain', 'snow-2']);
+  assert.deepEqual(parseFavorites('rain'), []);
+  assert.deepEqual(parseFavorites(undefined), []);
+  assert.equal(parseFavorites(Array.from({ length: 2000 }, (_, i) => `c${i}`)).length, 512);
 });
 
 test('collections and library fields are checked', () => {

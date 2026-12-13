@@ -50,6 +50,11 @@ const BUDGET = { js: 70 * 1024, css: 25 * 1024 };
 // New tab 70 -> 72 KB JS on 2026-12-05 with live (video) backgrounds and background sync: the page was at 69.85 KB;
 // the player, catalog and download states are a lazy chunk (live/), the eager part is the hook that loads it, the
 // live: value check, the progress event relay and the clip's tone for the text color (about 0.7 KB).
+// New tab 72 -> 75 KB JS on 2026-12-14 with six more layouts (NTP-008), eleven clock faces (NTP-009) and favorite
+// live backgrounds (NTP-010): the page was at 70.80 KB and is at about 73.7 KB. What grew on the first frame: the
+// configuration of the new layouts and faces (defaults and validation, which every page load parses), the page's pieces
+// handed to a layout as snippets, and the hooks that load the rest (about 2.9 KB). The layouts (layouts/, about 12.7 KB),
+// the clock faces (clock/, about 11.4 KB), Customize and the library stay lazy chunks; the default clock loads nothing.
 // Kanban 70 -> 77 KB JS on 2026-12-10 with the board redesign the owner asked for (WRK-002: "much more professional,
 // premium"): the page was at 69.63 KB. What must be on the first frame grew: the header with the board's counts, the
 // filter and shortcut buttons, labeled priority chips, the checklist progress and its expand toggle on every card,
@@ -62,7 +67,7 @@ const budgetFor = (page: string) =>
     : page === 'settings'
       ? { js: 80 * 1024, css: BUDGET.css }
       : page === 'newtab'
-        ? { js: 72 * 1024, css: BUDGET.css }
+        ? { js: 75 * 1024, css: BUDGET.css }
         : page === 'kanban'
           ? { js: 77 * 1024, css: BUDGET.css }
           : BUDGET;
