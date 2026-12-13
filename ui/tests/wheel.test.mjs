@@ -60,6 +60,39 @@ test('sector paths are closed and finite, with and without rounded corners; a fu
   assert.equal(donut.split('Z').length - 1, 2);
 });
 
+test('the link from the hub to the selected wedge: a closed beam from inside the hub into the wedge, a rim arc', () => {
+  // The comfortable ring: hub 47, wedges' fill from 54 (main.ts: inner + 4 + 3), 8 wedges.
+  const [, half] = G.wedgeSpan(0, 8, 3, (51 + 146) / 2);
+  const l = G.linkShape(47, 54, half, 7);
+  assert.match(l.beam, /^M/);
+  assert.match(l.beam, /Z$/);
+  assert.doesNotMatch(l.beam + l.arc, /NaN|Infinity/);
+  assert.ok(l.apex > 10 && l.apex < 47, 'the beam starts inside the hub');
+  assert.ok(l.end > 54 && l.end < 60, 'it ends a little under the wedge fill (seamless join)');
+  assert.ok(l.spread < half && l.spread > half * 0.7, 'it flares to (nearly) the wedge\'s whole inner edge');
+  assert.ok(l.root < l.spread && l.rim >= l.root, 'narrower at the hub, the lit arc around its root');
+  // Drawn pointing up: every point of beam and arc lies above the centre, between the wedge's edges.
+  // Points of a path: each command's coordinates (an arc's only its end point, after radii and flags).
+  const points = (d) =>
+    [...d.matchAll(/([MCLA])([^MCLAZ]*)/g)].flatMap(([, cmd, args]) => {
+      const n = args.trim().split(/[\s,]+/).map(Number);
+      const xy = cmd === 'A' ? n.slice(5) : n;
+      const out = [];
+      for (let i = 0; i + 1 < xy.length; i += 2) out.push([xy[i], xy[i + 1]]);
+      return out;
+    });
+  for (const d of [l.beam, l.arc]) {
+    for (const [x, y] of points(d)) {
+      assert.ok(y < 0, `point ${x},${y} lies above the centre`);
+      assert.ok(Math.abs(Math.atan2(x, -y)) * (180 / Math.PI) <= half, `point ${x},${y} within the wedge's span`);
+    }
+  }
+  // Two wide wedges keep a slender beam; the labels-off hub (its label in the middle) starts it further out.
+  const [, wide] = G.wedgeSpan(0, 2, 3, 100);
+  assert.ok(G.linkShape(47, 54, wide, 7).spread <= 28, 'capped spread');
+  assert.ok(G.linkShape(47, 54, half, 7, 0.66).apex > l.apex + 10, 'tip further out with the label in the hub');
+});
+
 test('icons sit nearer the centre than labels, both inside the ring', () => {
   for (const count of [2, 3, 5, 8]) {
     for (let i = 0; i < count; i++) {

@@ -84,3 +84,48 @@ export function itemPosition(i: number, count: number, r0: number, r1: number, w
   // Stack them vertically around the middle point whatever the angle: icon above, label below.
   return { icon: { x: icon.x, y: icon.y - 8 }, label: { x: label.x, y: label.y + 13 } };
 }
+
+/**
+ * The link from the hub to the selected wedge, drawn for the wedge pointing up (0 degrees; the page rotates it with
+ * the highlight). |hub| is the hub's radius, |wedgeInner| the radius where the wedge's fill starts, |half| the
+ * wedge's half span (degrees, wedgeSpan's a1) and |corner| the fill's corner radius.
+ *  - beam: a light that starts thin inside the hub (clear of the Fold mark), widens to the hub's rim and flares out
+ *    across the gap into the wedge's whole inner edge (ending a little under the fill, so the join is seamless):
+ *    hub and wedge read as one lit shape;
+ *  - arc: the stretch of the hub's rim around the beam's root.
+ * Wide wedges (few actions) keep a slender beam: its spread is capped. |tipAt| is where the beam starts, as a part
+ * of the hub's radius (further out when the hub shows the wedge's label).
+ */
+export function linkShape(hub: number, wedgeInner: number, half: number, corner: number, tipAt = 0.38): {
+  beam: string;
+  arc: string;
+  apex: number;
+  end: number;
+  spread: number;
+  root: number;
+  rim: number;
+} {
+  const end = wedgeInner + 2;
+  // The wedge's inner edge, reaching into its rounded corners (capped for wide wedges).
+  const spread = Math.max(4, Math.min(half - (corner / wedgeInner / RAD) * 0.35, 28));
+  // The beam's root on the hub's rim, and the lit arc around it.
+  const root = Math.min(spread * 0.6, 16);
+  const rim = Math.min(root * 1.3, spread);
+  const apex = hub * Math.max(0.2, Math.min(tipAt, 0.8));
+  const tip = Math.min(1.5 / apex / RAD, root / 3);
+  const gap = end - hub;
+  // One side of the beam, from the tip out (k = -1: left) or back in (the same curves reversed).
+  const out = (k: number) =>
+    `C${pt(polar(apex + (hub - apex) * 0.45, k * tip * 1.4))} ${pt(polar(hub - 5, k * root * 0.8))} ${pt(polar(hub, k * root))}` +
+    `C${pt(polar(hub + gap * 0.6, k * root * 1.02))} ${pt(polar(end - gap * 0.15, k * spread * 0.86))} ${pt(polar(end, k * spread))}`;
+  const back = (k: number) =>
+    `C${pt(polar(end - gap * 0.15, k * spread * 0.86))} ${pt(polar(hub + gap * 0.6, k * root * 1.02))} ${pt(polar(hub, k * root))}` +
+    `C${pt(polar(hub - 5, k * root * 0.8))} ${pt(polar(apex + (hub - apex) * 0.45, k * tip * 1.4))} ${pt(polar(apex, k * tip))}`;
+  const beam =
+    `M${pt(polar(apex, -tip))}${out(-1)}` +
+    `A${f(end)} ${f(end)} 0 0 1 ${pt(polar(end, spread))}${back(1)}` +
+    `A${f(apex)} ${f(apex)} 0 0 0 ${pt(polar(apex, -tip))}Z`;
+  const ra = hub - 0.75;
+  const arc = `M${pt(polar(ra, -rim))}A${f(ra)} ${f(ra)} 0 0 1 ${pt(polar(ra, rim))}`;
+  return { beam, arc, apex, end, spread, root, rim };
+}

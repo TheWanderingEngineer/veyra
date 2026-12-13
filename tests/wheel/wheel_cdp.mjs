@@ -206,6 +206,57 @@ async function runWedge(s, id) {
     return !st.open && st.ran.includes(id) ? st : null;
   }, 3000);
 }
+// The link from the hub to the selected wedge (ui/src/pages/wheel: the beam and the rim arc, rotated with the
+// highlight). Two ways: the page's DOM over DevTools when the overlay's off-screen page is listed (which wedge is lit,
+// the link's angle once its glide settled), and always the pixels of the overlay's last frame (wheel.testFrame): in
+// the gap between the hub and the wedges, the accent shows toward the selected wedge and nowhere else.
+let wheelPage = null;
+async function checkLink(s, i) {
+  const n = s.wedges.length;
+  if (wheelPage === null) {
+    const t = (await targets()).find((x) => x.type === 'page' && x.url.startsWith('veyra://wheel/'));
+    wheelPage = t ? await connect(t).catch(() => false) : false;
+    if (!wheelPage) info('the wheel page is not listed over DevTools: the link is checked on its pixels only');
+  }
+  if (wheelPage) {
+    const want = (360 * i) / n;
+    const dom = await until(async () => {
+      const d = await wheelPage.js(`(() => { const l = document.querySelector('.link'); if (!l) return null;
+        const m = /rotate\\((-?[\\d.]+)deg\\)/.exec(l.style.transform); const t = getComputedStyle(l).transform;
+        return { selected: document.getElementById('wheel').dataset.selected, on: l.classList.contains('on'),
+          angle: m ? Number(m[1]) : null, settled: !l.getAnimations().length, beam: !!l.querySelector('.link-beam')?.getAttribute('d'),
+          arc: !!l.querySelector('.link-arc')?.getAttribute('d'), opacity: Number(getComputedStyle(l).opacity) }; })()`);
+      return d && d.selected === String(i) && d.settled ? d : null;
+    }, 1500);
+    if (i >= 0) {
+      const a = dom ? ((dom.angle % 360) + 360) % 360 : NaN;
+      check(!!dom && dom.on && dom.beam && dom.arc && dom.opacity > 0.9 && Math.abs(a - want) < 0.5,
+        `the wheel links the hub to the selected wedge (${i}: beam and rim arc at ${want}°)`, JSON.stringify(dom));
+    } else {
+      check(!!dom && !dom.on && dom.opacity < 0.05, 'no wedge selected: no link', JSON.stringify(dom));
+    }
+  }
+  // The pixels: wedge i's direction vs the opposite one, in the gap between the hub (47) and the wedges' fill (54) of
+  // the comfortable ring (outer radius 146).
+  if (s.radius < 140) return;
+  await sleep(250);
+  const frame = await call('wheel.testFrame');
+  if (!frame?.png) return info('link pixels: no frame');
+  const px = await sb.js(`(async () => {
+    const img = await new Promise((r, j) => { const m = new Image(); m.onload = () => r(m); m.onerror = j; m.src = 'data:image/png;base64,${frame.png}'; });
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+    const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+    const k = ${s.scale || 1}, R = 50.5 * k;
+    const at = (deg) => { const x = Math.round(c.width / 2 + Math.sin(deg * Math.PI / 180) * R), y = Math.round(c.height / 2 - Math.cos(deg * Math.PI / 180) * R);
+      const d = g.getImageData(x, y, 1, 1).data; return { r: d[0], g: d[1], b: d[2], a: d[3] }; };
+    const out = []; for (let w = 0; w < ${n}; w++) out.push(at(w * 360 / ${n})); return out; })()`).catch((e) => String(e));
+  if (!Array.isArray(px)) return info(`link pixels: ${px}`);
+  // Violet: blue well above green (the accent), on an opaque pixel.
+  const violet = px.map((p) => p.a > 200 && p.b - p.g > 45);
+  const lit = violet.map((v, w) => (v ? w : -1)).filter((w) => w >= 0);
+  check(i >= 0 ? lit.length === 1 && lit[0] === i : lit.length === 0,
+    i >= 0 ? `the frame shows the link toward wedge ${i} only` : 'the frame shows no link', JSON.stringify(px.map((p) => `${p.r},${p.g},${p.b},${p.a}`)));
+}
 const closeOtherTabs = async (keepId) => {
   for (const t of (await state()).tabs) if (t.id !== keepId) await call('tabs.close', { id: t.id });
   await call('tabs.activate', { id: keepId });
@@ -408,8 +459,10 @@ let firstOpen = null;
     check(!!(await until(async () => (await state()).selected === 0, 1500)), 'pointing up selects the top wedge');
     await mouse('move', wedgePoint(s, 1));
     check(!!(await until(async () => (await state()).selected === 1, 1500)), 'pointing at the next wedge moves the selection');
+    await checkLink(s, 1);
     await mouse('move', { x: s.cx + 3, y: s.cy - 2 });
     check(!!(await until(async () => (await state()).selected === -1, 1500)), 'the centre dead zone selects nothing');
+    await checkLink(s, -1);
     // The dimmed Back slot: pointing at it selects nothing, releasing there runs nothing.
     const backAt = wedgePoint(s, s.wedges.indexOf('back'));
     await mouse('move', { x: (s.cx + backAt.x) / 2, y: (s.cy + backAt.y) / 2 });
