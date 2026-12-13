@@ -48,7 +48,14 @@ try {
   & node @nodeArgs --no-warnings (Join-Path $PSScriptRoot 'dlrisk_cdp.mjs') $Port win $Phase $downloads
   $code = $LASTEXITCODE
 } finally {
-  [void](Stop-VeyraIsolated -Launch $launch)
+  $stopped = Stop-VeyraIsolated -Launch $launch
+  if ($Phase -in @('e2e', 'heldquit')) {
+    # A download still held at the quit is cancelled: Chromium deletes its temporary file.
+    Start-Sleep -Milliseconds 500
+    $left = @(Get-ChildItem -LiteralPath $downloads -Filter *.tmp -ErrorAction SilentlyContinue)
+    if ($left.Count -eq 0) { Write-Host "PASS  held-at-quit: no temporary file left after the quit ($stopped)" }
+    else { Write-Host "FAIL  held-at-quit: temporary file left after the quit: $($left.Name -join ', ') ($stopped)"; $code = 1 }
+  }
   if (-not $KeepProfile) { [void](Remove-VeyraTempDir $root) }
 }
 Write-Host ("Risky downloads ({0}): {1}" -f $Phase, $(if ($code -eq 0) { 'PASS' } else { 'FAIL' }))

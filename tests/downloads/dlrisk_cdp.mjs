@@ -9,6 +9,7 @@
 //   probe  facts only (Step 1 of the task): for every type, script-started and clicked: saved? Mark-of-the-Web /
 //          com.apple.quarantine? state in the downloads list? Prints INFO lines, never fails.
 //   e2e    the checks (see the PASS/FAIL lines).
+//   heldquit  one download held when Veyra quits (also the end of e2e): no temporary file may stay.
 //   eicar  Windows: the EICAR test file is shown as blocked by the antivirus (needs a download folder Defender
 //          scans: not under %TEMP% on the owner's PC).
 // Prints "PASS|FAIL <what>" and "INFO <what>" lines; exits 1 on any failure.
@@ -476,6 +477,16 @@ try {
   if (phase === 'probe') await probe();
   if (phase === 'e2e') await e2e();
   if (phase === 'eicar') await eicarCase();
+  if (phase === 'e2e' || phase === 'heldquit') {
+    // Leave one download held: quitting Veyra must not leave its temporary file behind (the script checks the
+    // download folder after the quit).
+    const since = await newestId();
+    const page = pageUrl('held-at-quit', [`7~${PROGRAM}`], true);
+    await openTab(hopUrl(page), page);
+    const d = await waitItem(PROGRAM, since);
+    check(d && d.held === 'no-gesture', 'held-at-quit: held', d ? `${d.state} held=${d.held}` : 'no entry');
+    info(`held-at-quit: files while held: ${files().join(', ')}`);
+  }
   if (phase.startsWith('one:')) await one(phase.split(':')[1], phase.split(':').slice(2).join(':'));
 } catch (e) {
   check(false, 'no exception', String(e?.stack ?? e).slice(0, 400));
