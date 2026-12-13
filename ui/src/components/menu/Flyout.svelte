@@ -13,7 +13,7 @@
     label,
     id,
     focus = false,
-    element = $bindable(),
+    onElement,
     onClose,
     onTab,
     onEnter,
@@ -28,7 +28,9 @@
     id: string;
     /** Opened with the keyboard: the focus goes to the first item. */
     focus?: boolean;
-    element?: HTMLDivElement;
+    /** Its element: shown (|on|), then gone. A callback rather than a bindable prop, whose runtime support would land
+     *  in the sidebar's eager bundle. */
+    onElement: (el: HTMLDivElement, on: boolean) => void;
     /** Left / Esc: close, the focus back on |anchor|. */
     onClose: () => void;
     /** Tab: the whole menu closes. */
@@ -39,6 +41,7 @@
     children: Snippet;
   } = $props();
 
+  let element: HTMLDivElement | undefined;
   let side = $state<Placement['side']>('right');
   /** Placed: the entrance runs from its side (an animation started after placing, so it knows the side). */
   let shown = $state(false);
@@ -71,6 +74,7 @@
 
   onMount(() => {
     const el = element!;
+    onElement(el, true);
     place();
     if (focus) void tick().then(() => items()[0]?.focus({ preventScroll: true }));
     // The list can change while open (loading, then the documents): placed again.
@@ -78,6 +82,7 @@
     ro.observe(el);
     return () => {
       ro.disconnect();
+      onElement(el, false);
       // Closed by the pointer while the keyboard focus was inside: the focus goes back to the item, so the menu's
       // keys keep working.
       if (el.contains(document.activeElement)) anchor.focus({ preventScroll: true });

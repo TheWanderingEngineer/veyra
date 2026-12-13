@@ -694,7 +694,7 @@
 <!-- A submenu's list (UI-052). Device names ("Send to device…") may repeat: the position is part of the key. -->
 {#if subEntry && subList && subAnchor && menu}
   <Flyout
-    bind:element={flyout}
+    onElement={(el, on) => (flyout = on ? el : flyout === el ? undefined : flyout)}
     id="tab-flyout"
     class="tab-flyout"
     anchor={subAnchor}

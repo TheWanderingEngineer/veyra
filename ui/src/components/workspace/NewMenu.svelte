@@ -422,7 +422,7 @@
 {#if sub && subAnchor && menu}
   {@const deleted = sub === 'deleted'}
   <Flyout
-    bind:element={flyout}
+    onElement={(el, on) => (flyout = on ? el : flyout === el ? undefined : flyout)}
     id="ws-flyout"
     class="ws-flyout"
     anchor={subAnchor}
