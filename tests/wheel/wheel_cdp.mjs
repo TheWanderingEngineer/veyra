@@ -210,14 +210,12 @@ async function runWedge(s, id) {
 // highlight). Two ways: the page's DOM over DevTools when the overlay's off-screen page is listed (which wedge is lit,
 // the link's angle once its glide settled), and always the pixels of the overlay's last frame (wheel.testFrame): in
 // the gap between the hub and the wedges, the accent shows toward the selected wedge and nowhere else.
-let wheelPage = null;
 async function checkLink(s, i) {
   const n = s.wedges.length;
-  if (wheelPage === null) {
-    const t = (await targets()).find((x) => x.type === 'page' && x.url.startsWith('veyra://wheel/'));
-    wheelPage = t ? await connect(t).catch(() => false) : false;
-    if (!wheelPage) info('the wheel page is not listed over DevTools: the link is checked on its pixels only');
-  }
+  // Connected for this check only (no DevTools session stays on the overlay's page for the rest of the run).
+  const t = (await targets()).find((x) => x.type === 'page' && x.url.startsWith('veyra://wheel/'));
+  const wheelPage = t ? await connect(t).catch(() => null) : null;
+  if (!wheelPage) info('the wheel page is not listed over DevTools: the link is checked on its pixels only');
   if (wheelPage) {
     const want = (360 * i) / n;
     const dom = await until(async () => {
@@ -235,6 +233,7 @@ async function checkLink(s, i) {
     } else {
       check(!!dom && !dom.on && dom.opacity < 0.05, 'no wedge selected: no link', JSON.stringify(dom));
     }
+    wheelPage.close();
   }
   // The pixels: wedge i's direction vs the opposite one, in the gap between the hub (47) and the wedges' fill (54) of
   // the comfortable ring (outer radius 146).
