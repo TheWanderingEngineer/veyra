@@ -57,4 +57,5 @@ try {
   [void](Remove-VeyraTempDir $root)
   [void](Remove-VeyraTempDir $work)
 }
+if ($code -eq 0) { Write-Host 'Always use secure connections (Windows): PASS' } else { Write-Host 'Always use secure connections (Windows): FAIL' }
 exit $code
