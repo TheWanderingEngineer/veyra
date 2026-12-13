@@ -646,22 +646,29 @@ class Feature {
   // where to save). UI thread; called on every feature of the window's
   // profile.
   virtual void OnSaveAsCommand(int browser_id, const std::string& url) {}
-  // A frame of a tab (|browser_id|) starts a navigation that goes ahead
-  // (OnBeforeBrowse, not cancelled; |is_redirect| for each server redirect).
+  // A frame of a tab (|browser_id|) starts a navigation (OnBeforeBrowse, not
+  // cancelled by the window; |is_redirect| for each server redirect).
   // |user_gesture| is Chromium's bit for it; |transition| the
   // cef_transition_type_t. DL-010 uses it to tell downloads the user asked
-  // for from drive-by downloads. UI thread; called on every feature of the
-  // window's profile; answer from memory.
-  virtual void OnNavigationStarting(int browser_id, bool main_frame, const std::string& url, bool user_gesture,
-                                    uint32_t transition, bool is_redirect) {}
+  // for from drive-by downloads. Return true to cancel the navigation (SAFE-001: a subframe on a dangerous-site
+  // list; main frames are held through InterceptMainFrameNavigation instead): the features after it (name order)
+  // are then not told. UI thread; answer from memory.
+  virtual bool OnNavigationStarting(int browser_id, bool main_frame, const std::string& url, bool user_gesture,
+                                    uint32_t transition, bool is_redirect) {
+    return false;
+  }
   // SEC-020: a main-frame navigation of |tab| is about to start (OnBeforeBrowse, after Veyra's own rules let it
   // through; |is_redirect| for each server redirect). Return true to cancel it; the feature then loads what the tab
   // shows instead itself (posted, through |browser|'s main frame), e.g. app/features/httpsonly: the https:// address
-  // first, or its warning page. The first feature that returns true wins. UI thread; answer from memory.
+  // first, or its warning page. The first feature that returns true wins, asked in InterceptOrder() order (then
+  // name order). UI thread; answer from memory.
   virtual bool InterceptMainFrameNavigation(const TabInfo& tab, CefRefPtr<CefBrowser> browser,
                                             CefRefPtr<CefRequest> request, bool is_redirect) {
     return false;
   }
+  // Lower is asked first by InterceptMainFrameNavigation. SAFE-001: the dangerous-site warning (-100) wins over
+  // HTTPS-only's upgrade or warning page (0): a listed http:// site shows the dangerous-site warning.
+  virtual int InterceptOrder() const { return 0; }
   // A page of tab |tab| asks for a permission (CefPermissionHandler::
   // OnShowPermissionPrompt: |permissions| is a cef_permission_request_types_t
   // mask). Return true to answer it (now or later, exactly once, through

@@ -207,6 +207,7 @@ export const SECTIONS: SettingsSection[] = [
       { id: 'webrtc', text: 'WebRTC IP address local network leak' },
       { id: 'https-only', text: 'Always use secure connections HTTPS-Only https only mode http not secure warning' },
       { id: 'secure-dns', text: 'Secure DNS over HTTPS DoH Cloudflare Quad9 Mullvad NextDNS' },
+      { id: 'safe-browsing', text: 'Dangerous sites warning phishing malware scam safe browsing lists update' },
     ],
   },
   {

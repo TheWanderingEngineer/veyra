@@ -33,7 +33,6 @@ class ListUpdater {
   void FetchList(const std::string& id);
 
  private:
-  class Fetch;
   static void StartFetch(const std::string& id, bool single);
   void Tick(int generation);
   void FetchNext();

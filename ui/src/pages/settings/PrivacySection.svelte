@@ -12,6 +12,7 @@
   import { go, privacy, type DnsMode, type PrivacySettings, type ReferrerPolicy, type WebRtcPolicy } from './privacyApi';
   import StatePanel from '../../components/feedback/StatePanel.svelte';
   import { prefs } from './prefs.svelte';
+  import SafeBrowsingCard from './SafeBrowsingCard.svelte';
 
   let { say, show }: SectionProps = $props();
   // SEC-020: "Always use secure connections" (a profile pref of app/features/httpsonly).
@@ -389,6 +390,10 @@
       </form>
     {/if}
   </div>
+{/if}
+
+{#if show('safe-browsing')}
+  <SafeBrowsingCard {say} />
 {/if}
 
 {#if ClearDialog && pending}

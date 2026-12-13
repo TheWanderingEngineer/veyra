@@ -5,13 +5,13 @@
 #include <string>
 #include <string_view>
 
+#include "app/features/shields/list_download.h"
 #include "app/services/shields/filter_lists.h"
 #include "app/services/shields/list_update.h"
 #include "app/services/shields/shields_service.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_task.h"
-#include "include/cef_urlrequest.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "include/wrapper/cef_helpers.h"
 #include "veyra_build_config.h"
@@ -53,61 +53,6 @@ int64_t WallNow() {
 }
 
 }  // namespace
-
-// One list download.
-class ListUpdater::Fetch : public CefURLRequestClient {
- public:
-  Fetch(std::string id, bool single, size_t max_bytes, bool user)
-      : id_(std::move(id)), single_(single), max_bytes_(max_bytes), user_(user) {}
-
-  void OnRequestComplete(CefRefPtr<CefURLRequest> request) override {
-    CefRefPtr<CefResponse> response = request->GetResponse();
-    const int status = response ? response->GetStatus() : 0;
-    std::string error;
-    if (too_large_) {
-      error = user_ ? "list too large (the limit is 10 MB)" : "list too large";
-    } else if (user_ && status >= 300 && status < 400 && status != 304) {
-      // Only the address the user gave is fetched (no redirects).
-      std::string to = response ? response->GetHeaderByName("Location").ToString() : "";
-      if (to.size() > 300) to = to.substr(0, 300) + "...";
-      error = to.empty() ? "the address redirects elsewhere"
-                         : "the address redirects to " + to + " (add that address instead)";
-    } else if (request->GetRequestStatus() != UR_SUCCESS) {
-      error = "network error " + std::to_string(static_cast<int>(request->GetRequestError()));
-    }
-    const std::string etag = response ? response->GetHeaderByName("ETag").ToString() : "";
-    const std::string last_modified =
-        response ? response->GetHeaderByName("Last-Modified").ToString() : "";
-    ListUpdater::Get().OnFetched(id_, single_, error.empty() ? status : 0, body_, error, etag,
-                                 last_modified);
-  }
-  void OnUploadProgress(CefRefPtr<CefURLRequest>, int64_t, int64_t) override {}
-  void OnDownloadProgress(CefRefPtr<CefURLRequest>, int64_t, int64_t) override {}
-  void OnDownloadData(CefRefPtr<CefURLRequest> request, const void* data,
-                      size_t data_length) override {
-    if (too_large_) return;
-    if (body_.size() + data_length > max_bytes_) {
-      too_large_ = true;
-      body_.clear();
-      request->Cancel();
-      return;
-    }
-    body_.append(static_cast<const char*>(data), data_length);
-  }
-  bool GetAuthCredentials(bool, const CefString&, int, const CefString&,
-                          const CefString&, CefRefPtr<CefAuthCallback>) override {
-    return false;
-  }
-
- private:
-  const std::string id_;
-  const bool single_;
-  const size_t max_bytes_;
-  const bool user_;
-  std::string body_;
-  bool too_large_ = false;
-  IMPLEMENT_REFCOUNTING(Fetch);
-};
 
 // static
 ListUpdater& ListUpdater::Get() {
@@ -165,26 +110,23 @@ void ListUpdater::StartFetch(const std::string& id, bool single) {
   const shields::UpdateState state = shields::ShieldsService::Get().update_state();
   auto it = state.lists.find(id);
   const bool user = shields::IsUserListId(id);
-  CefRefPtr<CefRequest> request = CefRequest::Create();
   const std::string test_url = user ? std::string() : TestListUrl(id);
-  request->SetURL(test_url.empty() ? shields::ShieldsService::Get().ListUrl(id) : test_url);
-  request->SetMethod("GET");
-  CefRequest::HeaderMap headers;
-  if (it != state.lists.end()) {
-    for (const auto& [name, value] : shields::ConditionalHeaders(it->second)) {
-      headers.emplace(name, value);
+  ListDownloadRequest request;  // app/features/shields/list_download.h: no cookies, no HTTP cache.
+  request.url = test_url.empty() ? shields::ShieldsService::Get().ListUrl(id) : test_url;
+  if (it != state.lists.end()) request.headers = shields::ConditionalHeaders(it->second);
+  request.max_bytes = user ? shields::kMaxUserListBytes : shields::kMaxListBytes;
+  // User lists: only the address the user gave is fetched (no redirects).
+  request.stop_on_redirect = user;
+  DownloadList(std::move(request), [id, single, user](ListDownloadResult r) {
+    std::string error = std::move(r.error);
+    if (r.too_large && user) {
+      error = "list too large (the limit is 10 MB)";
+    } else if (r.redirected) {
+      error = r.location.empty() ? "the address redirects elsewhere"
+                                 : "the address redirects to " + r.location + " (add that address instead)";
     }
-  }
-  request->SetHeaderMap(headers);
-  // No cookies / stored credentials (no UR_FLAG_ALLOW_STORED_CREDENTIALS),
-  // no HTTP cache (the conditional headers are ours). User lists: no
-  // redirects either.
-  int flags = UR_FLAG_DISABLE_CACHE | UR_FLAG_NO_RETRY_ON_5XX;
-  if (user) flags |= UR_FLAG_STOP_ON_REDIRECT;
-  request->SetFlags(flags);
-  CefURLRequest::Create(
-      request, new Fetch(id, single, user ? shields::kMaxUserListBytes : shields::kMaxListBytes, user),
-      nullptr);
+    ListUpdater::Get().OnFetched(id, single, r.status, r.body, error, r.etag, r.last_modified);
+  });
 }
 
 void ListUpdater::FetchNext() {

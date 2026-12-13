@@ -61,7 +61,7 @@ class DownloadsFeature : public Feature {
 
   CefRefPtr<CefDownloadHandler> GetDownloadHandler() override;
   void OnSaveAsCommand(int browser_id, const std::string& url) override;
-  void OnNavigationStarting(int browser_id, bool main_frame, const std::string& url, bool user_gesture,
+  bool OnNavigationStarting(int browser_id, bool main_frame, const std::string& url, bool user_gesture,
                             uint32_t transition, bool is_redirect) override;
   bool OnPermissionPrompt(const TabInfo& tab, const std::string& requesting_origin, uint32_t permissions,
                           CefRefPtr<CefPermissionPromptCallback> callback) override;

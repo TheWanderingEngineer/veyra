@@ -39,3 +39,8 @@ pgl.yoyo.org
 # only; gstatic is not contacted) ~5 s after start and after network changes. Disable: Settings -> Privacy and
 # security -> Secure DNS (automatic / off / another provider).
 dns.quad9.net
+
+# R21 (Implemented 2026-12-13): dangerous-site lists (SAFE-001, ADR-0016), every 12 h
+# (+ up to 30 min jitter), first check >= 5 min after startup (a 120 s idle capture sees
+# none; a 600 s capture may). Disable: Settings -> Privacy and security -> Dangerous sites.
+malware-filter.gitlab.io
