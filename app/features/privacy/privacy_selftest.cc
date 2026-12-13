@@ -333,7 +333,7 @@ void PrivacyFeature::TestStep(int step) {
     TestCommand(
         "privacy.setDns",
         Args({{"mode", "secure"}, {"provider", "custom"}, {"custom", "https://doh.veyra-test.invalid/dns-query"}}),
-        [alive, this](bool ok, CefRefPtr<CefDictionaryValue>) {
+        [alive, this, again](bool ok, CefRefPtr<CefDictionaryValue>) {
           if (!*alive || !test_) return;
           TEST_CHECK("dns-unreachable-provider-set", ok, "");
           test_->phase = 5;
