@@ -118,6 +118,10 @@ browser making **no request to Google or anyone else** but the owner's own feed 
 | NetLog of every run: hosts other than loopback | none (only the IPv6 reachability probe, a UDP connect without data, and Windows' `wpad` proxy auto-detection lookup) | none (only the IPv6 probe) |
 | Chromium component-updater requests per run | 1-2, all `http://127.0.0.1:9/?cup2key=…`, all `ERR_UNSAFE_PORT` | same |
 | Feed job `node --test server/veyra-feed/certdata/` (offline) | 7/7 | — |
+| `tests/privacy/netlog_idle.ps1`, 150 s idle, fresh profile | PASS (only the IPv6 probe; the updater's loopback checks are not contacts) | — |
+| `tests/update/update_e2e.ps1` (the "no feed: no http(s) request" check now ignores the refused `127.0.0.1:9` checks) | all checks passed | — |
+| `tests/privacy/selftest_offline.ps1` (idle PC) | self, profile, palette PASS; private: disk-diff FAIL on `Default/Veyra/newtab.db-wal`, identical with `--disable-component-update` (not caused by this change); network PASS in all four | — |
+| Browser-process CPU in the first 20 s after start, with vs. without registered components (3 runs each) | 1.7-2.4 s vs. 2.2-2.3 s (no measurable cost) | — |
 | Feed job live against Google (PC, into a temp folder) | CRLSet 10990 + PKI Metadata 1863 downloaded, verified, index written | — |
 
 Not tested: the job on the mini PC (not deployed), a real feed over Tailscale, a full 6 h cycle, a CRLSet that actually
