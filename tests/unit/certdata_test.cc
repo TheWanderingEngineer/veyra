@@ -160,8 +160,11 @@ TEST(CertData, RsaKeyParsing) {
   other_alg[16] = '\x02';  // OID ...1.1.2: not rsaEncryption.
   EXPECT_FALSE(ParseRsaSpki(other_alg));
   // An ECDSA P-256 key (the publisher proof in the same files) is not RSA.
-  const std::string ec("\x30\x59\x30\x13\x06\x07\x2a\x86\x48\xce\x3d\x02\x01\x06\x08\x2a\x86\x48\xce\x3d"
-                       "\x03\x01\x07\x03\x42\x00\x04" + std::string(64, '\x11'), 91);
+  const std::string ec = std::string("\x30\x59\x30\x13\x06\x07\x2a\x86\x48\xce\x3d\x02\x01\x06\x08"
+                                     "\x2a\x86\x48\xce\x3d\x03\x01\x07\x03\x42\x00\x04",
+                                     27) +
+                         std::string(64, '\x11');
+  ASSERT_EQ(ec.size(), 91u);
   EXPECT_FALSE(ParseRsaSpki(ec));
 }
 

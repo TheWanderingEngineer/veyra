@@ -2,7 +2,9 @@
 //   node certdata_netlog.mjs <netlog.json> <label> [minComponentChecks]
 // Reads a Chromium NetLog (finished or cut off) and checks:
 //   - every URL, DNS lookup and socket in it is loopback (127.0.0.1, ::1, localhost): no Google host
-//     (update.googleapis.com, *.gvt1.com, dl.google.com, clients2.google.com, ...) and nobody else;
+//     (update.googleapis.com, *.gvt1.com, dl.google.com, clients2.google.com, ...) and nobody else. Allowed, as in
+//     tests/privacy/netlog_idle.ps1: an IP address only ever UDP-"connected" without a byte sent (Chromium's IPv6
+//     reachability probe to 2001:4860:4860::8888 picks a route; no packet leaves);
 //   - every request of Chromium's component updater (its URLs carry "cup2key=") went to http://127.0.0.1:9/
 //     and ended with ERR_UNSAFE_PORT (-312): refused before a socket, no update for any component;
 //   - with minComponentChecks > 0: at least that many such requests (proves the updater ran and was
@@ -48,6 +50,14 @@ const hostOf = (value) => {
 const internal = /^(veyra|chrome|chrome-extension|about|data|blob|devtools|file|javascript|filesystem|chrome-untrusted):/i;
 
 const outside = new Map();
+const outsideTypes = new Map(); // host -> Set of event types it was seen in
+const udpSources = new Map(); // host -> Set of source ids of UDP connects to it
+const sentSources = new Set(); // sources that sent bytes
+const note = (h, type) => {
+  outside.set(h, (outside.get(h) || 0) + 1);
+  if (!outsideTypes.has(h)) outsideTypes.set(h, new Set());
+  outsideTypes.get(h).add(type);
+};
 // Chromium's component updater: its update checks carry "cup2key=" (CUP) and go to /service/update2 on Google's
 // servers, or to the url-source Veyra sets. Keyed by URL (a request shows up under several NetLog sources).
 const isUpdater = (u) => u.includes('cup2key=') && (u.startsWith('http://127.0.0.1:9/') || u.includes('/service/update2'));
@@ -62,10 +72,16 @@ for (const e of log.events) {
     const v = p[key];
     if (typeof v !== 'string' || !v || internal.test(v)) continue;
     const h = hostOf(v);
-    if (!loopbackHost(h)) outside.set(h, (outside.get(h) || 0) + 1);
+    if (loopbackHost(h)) continue;
+    note(h, type);
+    if (key === 'address' && type === 'UDP_CONNECT') {
+      if (!udpSources.has(h)) udpSources.set(h, new Set());
+      udpSources.get(h).add(e.source.id);
+    }
   }
+  if (/BYTES_SENT/.test(type)) sentSources.add(e.source.id);
   if (Array.isArray(p.address_list)) {
-    for (const a of p.address_list) if (typeof a === 'string' && !loopbackHost(hostOf(a))) outside.set(hostOf(a), 1);
+    for (const a of p.address_list) if (typeof a === 'string' && !loopbackHost(hostOf(a))) note(hostOf(a), type);
   }
   if (typeof p.url === 'string' && isUpdater(p.url)) {
     if (!updaterUrls.has(p.url)) updaterUrls.set(p.url, []);
@@ -77,6 +93,14 @@ for (const e of log.events) {
   if (u && e.params && typeof e.params.net_error === 'number') updaterUrls.get(u).push(e.params.net_error);
 }
 
+for (const [h, types] of outsideTypes) {
+  const probe = [...types].every((t) => t === 'UDP_CONNECT') &&
+    [...(udpSources.get(h) || [])].every((src) => !sentSources.has(src));
+  if (probe) {
+    console.log(`INFO  ${label}: ${h}: UDP connect without data (IPv6 reachability probe, no packet sent)`);
+    outside.delete(h);
+  }
+}
 check(outside.size === 0, 'no request, lookup or connection to any non-loopback host',
   [...outside.keys()].slice(0, 12).join(', '));
 const updater = [...updaterUrls].map(([url, errors]) => ({ url, errors }));
