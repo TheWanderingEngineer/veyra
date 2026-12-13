@@ -124,6 +124,8 @@ class PrivacyFeature : public Feature {
   void TestStart();
   void TestStep(int step);
   void TestOnTitle(const TabInfo& info);
+  // SEC-022 phase: the error page's report (title fields) checked; false while not there yet.
+  bool DnsPageChecked(const std::string& report);
   void TestOnFrame(const TabInfo& info, CefRefPtr<CefFrame> frame);
   void TestCommand(const std::string& cmd, CefRefPtr<CefDictionaryValue> args,
                    std::function<void(bool ok, CefRefPtr<CefDictionaryValue> reply)> done);

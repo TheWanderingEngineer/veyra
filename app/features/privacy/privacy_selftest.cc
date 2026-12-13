@@ -344,27 +344,36 @@ void PrivacyFeature::TestStep(int step) {
     return;
   }
   if (step == 6) {  // Poll the error page until its secure DNS wording shows (or give up).
-    if (!test_->dns_tab_id) {
-      for (const TabInfo& t : host_->AllTabs()) {
-        if (t.url.find(kDnsFailHost) != std::string::npos) test_->dns_tab_id = t.tab_id;
-      }
+    if (test_->phase != 5) return;  // Done.
+    std::string title;
+    for (const TabInfo& t : host_->AllTabs()) {
+      if (!test_->dns_tab_id && t.url.find(kDnsFailHost) != std::string::npos) test_->dns_tab_id = t.tab_id;
+      if (t.tab_id == test_->dns_tab_id) title = t.title;
     }
+    // The page reported itself through its title (set by the script below; error page titles are kept by the
+    // tab but not passed to features, so they are read here).
+    if (title.rfind("PRIVACYTEST5 ", 0) == 0 && DnsPageChecked(title.substr(13))) return;
     CefRefPtr<CefBrowser> browser = test_->dns_tab_id ? host_->TabBrowser(test_->dns_tab_id) : nullptr;
     if (!browser) browser = BrowserFor(test_->dns_tab_id);
-    if (!browser || ++test_->dns_polls > 25) {
-      TEST_CHECK("dns-error-page-hint", false, "no error page (polls=" + std::to_string(test_->dns_polls) + ")");
+    if (++test_->dns_polls > 25) {
+      TEST_CHECK("dns-error-page-hint", false,
+                 "no secure DNS wording (tab=" + std::to_string(test_->dns_tab_id) + " last title: " + title + ")");
+      test_->phase = -1;
       TestStep(8);
       return;
     }
-    // Test-only: the page reports its heading and buttons through its title.
-    browser->GetMainFrame()->ExecuteJavaScript(
-        "(() => { const h = document.querySelector('h1'); const b = [...document.querySelectorAll('button')]"
-        ".map((x) => x.textContent.trim()).join('|'); document.title = 'PRIVACYTEST5 n=" +
-            std::to_string(test_->dns_polls) +
-            " url=' + encodeURIComponent(location.href.slice(0, 40)) + ' h=' + encodeURIComponent(h ? "
-            "h.textContent.trim() : '') + ' b=' + encodeURIComponent(b); })();",
-        "", 0);
-    return;  // TestOnTitle continues.
+    if (browser) {
+      // Test-only: the page reports its address, heading and buttons through its title.
+      browser->GetMainFrame()->ExecuteJavaScript(
+          "(() => { const h = document.querySelector('h1'); const b = [...document.querySelectorAll('button')]"
+          ".map((x) => x.textContent.trim()).join('|'); document.title = 'PRIVACYTEST5 n=" +
+              std::to_string(test_->dns_polls) +
+              " url=' + encodeURIComponent(location.href.slice(0, 40)) + ' h=' + encodeURIComponent(h ? "
+              "h.textContent.trim() : '') + ' b=' + encodeURIComponent(b); })();",
+          "", 0);
+    }
+    again(6, 1000);
+    return;
   }
   if (step == 7) {  // The "Secure DNS settings" button opened the setting.
     bool opened = false;
@@ -443,38 +452,33 @@ void PrivacyFeature::TestStep(int step) {
   }
 }
 
+bool PrivacyFeature::DnsPageChecked(const std::string& r) {
+  auto decode = [](const std::string& s) {
+    CefString out = CefURIDecode(s, true, static_cast<cef_uri_unescape_rule_t>(
+                                              UU_SPACES | UU_PATH_SEPARATORS | UU_URL_SPECIAL_CHARS_EXCEPT_PATH_SEPARATORS));
+    return out.ToString();
+  };
+  const std::string heading = decode(Field(r, "h"));
+  const std::string buttons = decode(Field(r, "b"));
+  const bool error_page = decode(Field(r, "url")).rfind("veyra://error/", 0) == 0;
+  if (!(error_page && heading.find("could not be reached") != std::string::npos)) return false;  // Not (yet).
+  test_->phase = -1;
+  TEST_CHECK("dns-error-page-hint", heading == "Secure DNS (doh.veyra-test.invalid) could not be reached", heading);
+  TEST_CHECK("dns-error-page-settings-button", buttons.find("Secure DNS settings") != std::string::npos, buttons);
+  // Press it (a script click: the bridge needs no user gesture).
+  if (CefRefPtr<CefBrowser> b = host_->TabBrowser(test_->dns_tab_id)) {
+    b->GetMainFrame()->ExecuteJavaScript(
+        "[...document.querySelectorAll('button')].find((x) => x.textContent.trim() === "
+        "'Secure DNS settings')?.click();",
+        "", 0);
+  }
+  auto alive = alive_;
+  PostDelayed([alive, this] { if (*alive) TestStep(7); }, 2000);
+  return true;
+}
+
 void PrivacyFeature::TestOnTitle(const TabInfo& info) {
   if (!test_ || test_->done || test_->verify) return;
-  if (test_->phase == 5) {
-    if (info.title.rfind("PRIVACYTEST5 ", 0) != 0) return;
-    const std::string r = info.title.substr(13);
-    auto decode = [](const std::string& s) {
-      CefString out = CefURIDecode(s, true, static_cast<cef_uri_unescape_rule_t>(
-                                                UU_SPACES | UU_PATH_SEPARATORS | UU_URL_SPECIAL_CHARS_EXCEPT_PATH_SEPARATORS));
-      return out.ToString();
-    };
-    const std::string heading = decode(Field(r, "h"));
-    const std::string buttons = decode(Field(r, "b"));
-    const bool error_page = decode(Field(r, "url")).rfind("veyra://error/", 0) == 0;
-    auto alive = alive_;
-    if (!(error_page && heading.find("could not be reached") != std::string::npos)) {
-      PostDelayed([alive, this] { if (*alive) TestStep(6); }, 1000);  // Not (yet) there.
-      return;
-    }
-    test_->phase = -1;
-    TEST_CHECK("dns-error-page-hint", heading == "Secure DNS (doh.veyra-test.invalid) could not be reached",
-               heading);
-    TEST_CHECK("dns-error-page-settings-button", buttons.find("Secure DNS settings") != std::string::npos, buttons);
-    // Press it (a script click: the bridge needs no user gesture).
-    if (CefRefPtr<CefBrowser> b = host_->TabBrowser(info.tab_id)) {
-      b->GetMainFrame()->ExecuteJavaScript(
-          "[...document.querySelectorAll('button')].find((x) => x.textContent.trim() === "
-          "'Secure DNS settings')?.click();",
-          "", 0);
-    }
-    PostDelayed([alive, this] { if (*alive) TestStep(7); }, 2000);
-    return;
-  }
   const std::string prefix = "PRIVACYTEST" + std::to_string(test_->phase) + " ";
   if (info.title.rfind(prefix, 0) != 0) return;
   const std::string r = info.title.substr(prefix.size());
