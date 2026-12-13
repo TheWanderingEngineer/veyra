@@ -88,7 +88,8 @@ enum class Action {
 struct Navigation {
   std::string url;
   std::string method = "GET";
-  bool is_redirect = false;
+  bool is_redirect = false;      // A server redirect.
+  bool client_redirect = false;  // A script or meta-refresh redirect (the transition's client-redirect bit).
   bool is_private = false;
 };
 
@@ -96,11 +97,17 @@ struct Navigation {
 struct TabUpgrade {
   std::string host;
   int64_t at_ms = 0;
+  int count = 0;  // Upgrades of |host| in a row, each within kLoopWindowMs of the one before.
 };
+// This many upgrades of one host in a row, each within kLoopWindowMs of the one before (a page that keeps sending
+// itself to http://), and the next one warns. Slower than a person clicks links on an old site with http:// links.
+inline constexpr int kMaxUpgradesInRow = 3;
+inline constexpr int64_t kLoopWindowMs = 3000;
 
-// The decision (setting on). Exempt and allowed hosts: kAllow. Other http:// navigations: kUpgrade, except a redirect
-// back to http:// of the host the tab just upgraded (|last|, kDowngradeWindowMs) and anything but GET / HEAD (a form
-// posted over http: its body cannot be sent again to https): kWarn.
+// The decision (setting on). Exempt and allowed hosts: kAllow. Other http:// navigations: kUpgrade, except: a server or
+// script redirect back to http:// of the host the tab just upgraded (|last|, within kDowngradeWindowMs), or one more
+// upgrade of that host after kMaxUpgradesInRow quick ones (a loop); anything but GET / HEAD (a form posted over http: its
+// body cannot be sent again to https): kWarn. A link click to http:// on an upgraded site is upgraded again.
 Action Decide(const Navigation& nav, const Allowlist& allowed, const TabUpgrade& last, int64_t now_ms);
 
 const char* ActionName(Action action);

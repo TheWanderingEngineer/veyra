@@ -2190,6 +2190,15 @@ bool VeyraWindow::BeforeBrowseCancels(CefRefPtr<CefBrowser> browser,
       // TAB-015: a plain link click may open in a new tab instead
       // (app/core/veyra_window_links.cc).
       if (MaybeOpenLinkInNewTab(tab, frame, request, user_gesture, is_redirect)) return true;
+      // SEC-020: a feature may hold the navigation (app/features/httpsonly: https first, else its warning page).
+      if (!IsVeyraUrl(url)) {
+        const TabInfo info = MakeTabInfo(*tab);
+        bool held = false;
+        Features().ForEach([&](Feature& f) {
+          if (!held) held = f.InterceptMainFrameNavigation(info, browser, request, is_redirect);
+        });
+        if (held) return true;
+      }
     }
   }
   // Web content may never load internal pages (SEC-006): only Veyra-initiated

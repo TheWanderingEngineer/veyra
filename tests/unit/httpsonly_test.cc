@@ -151,6 +151,19 @@ TEST(HttpsOnly, Decide) {
   EXPECT_EQ(decide("http://other.example/", true, "GET", just), Action::kUpgrade);
   const TabUpgrade old{"example.com", kNow - kDowngradeWindowMs - 1};
   EXPECT_EQ(decide("http://example.com/", true, "GET", old), Action::kUpgrade);
+  // A script / meta-refresh redirect back to http: also a downgrade; a page that keeps going back: a loop.
+  {
+    Navigation n;
+    n.url = "http://example.com/";
+    n.client_redirect = true;
+    EXPECT_EQ(Decide(n, allowed, just, kNow), Action::kWarn);
+    n.client_redirect = false;
+    EXPECT_EQ(Decide(n, allowed, TabUpgrade{"example.com", kNow - 1000, kMaxUpgradesInRow}, kNow), Action::kWarn);
+    EXPECT_EQ(Decide(n, allowed, TabUpgrade{"example.com", kNow - 1000, kMaxUpgradesInRow - 1}, kNow), Action::kUpgrade);
+    // Someone clicking http:// links on an old site is slower than a loop: upgraded again.
+    EXPECT_EQ(Decide(n, allowed, TabUpgrade{"example.com", kNow - kLoopWindowMs - 1, kMaxUpgradesInRow}, kNow),
+              Action::kUpgrade);
+  }
   // "Continue to site": the host loads over http, in that kind of window only.
   allowed.Allow("example.com", false, kNow);
   EXPECT_EQ(decide("http://example.com/any"), Action::kAllow);

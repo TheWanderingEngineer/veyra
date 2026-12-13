@@ -654,6 +654,14 @@ class Feature {
   // window's profile; answer from memory.
   virtual void OnNavigationStarting(int browser_id, bool main_frame, const std::string& url, bool user_gesture,
                                     uint32_t transition, bool is_redirect) {}
+  // SEC-020: a main-frame navigation of |tab| is about to start (OnBeforeBrowse, after Veyra's own rules let it
+  // through; |is_redirect| for each server redirect). Return true to cancel it; the feature then loads what the tab
+  // shows instead itself (posted, through |browser|'s main frame), e.g. app/features/httpsonly: the https:// address
+  // first, or its warning page. The first feature that returns true wins. UI thread; answer from memory.
+  virtual bool InterceptMainFrameNavigation(const TabInfo& tab, CefRefPtr<CefBrowser> browser,
+                                            CefRefPtr<CefRequest> request, bool is_redirect) {
+    return false;
+  }
   // A page of tab |tab| asks for a permission (CefPermissionHandler::
   // OnShowPermissionPrompt: |permissions| is a cef_permission_request_types_t
   // mask). Return true to answer it (now or later, exactly once, through

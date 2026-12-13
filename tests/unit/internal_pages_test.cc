@@ -257,3 +257,15 @@ TEST(InternalPages, TabPagesOpenOnlyOrdinaryAddresses) {
     EXPECT_FALSE(IsTabPageOpenableUrl(url)) << url;
   }
 }
+
+// Covers: SEC-020 (the "Always use secure connections" warning page is a tab page that listens to no feature event)
+TEST(InternalPages, InsecureSiteWarningPage) {
+  EXPECT_EQ(InternalPageHost("veyra://insecure-site/?url=http%3A%2F%2Fexample.com%2F"), "insecure-site");
+  EXPECT_EQ(InternalPageFile("insecure-site", ""), "insecure-site.html");
+  EXPECT_EQ(InternalPageFile("insecure-site", "/error.html"), "");
+  EXPECT_FALSE(IsOverlayOnlyPage("insecure-site"));
+  EXPECT_TRUE(IsTabPageOpenableUrl("veyra://insecure-site/"));
+  EXPECT_EQ(PageEventDeliveryFor("insecure-site", "settings.changed"), PageEventDelivery::kFull);  // Appearance.
+  EXPECT_EQ(PageEventDeliveryFor("insecure-site", "history.changed"), PageEventDelivery::kNone);
+  EXPECT_EQ(PageEventDeliveryFor("insecure-site", "vpn.changed"), PageEventDelivery::kNone);
+}

@@ -232,9 +232,9 @@ Action Decide(const Navigation& nav, const Allowlist& allowed, const TabUpgrade&
   if (!ParseUrl(nav.url, &p) || p.scheme != "http") return Action::kAllow;
   if (IsExemptHost(p.host)) return Action::kAllow;
   if (allowed.IsAllowed(p.host, nav.is_private, now_ms)) return Action::kAllow;
-  if (nav.is_redirect && !last.host.empty() && last.host == p.host && now_ms - last.at_ms <= kDowngradeWindowMs) {
-    return Action::kWarn;
-  }
+  const bool recent = !last.host.empty() && last.host == p.host && now_ms - last.at_ms <= kDowngradeWindowMs;
+  if (recent && (nav.is_redirect || nav.client_redirect)) return Action::kWarn;
+  if (recent && last.count >= kMaxUpgradesInRow && now_ms - last.at_ms <= kLoopWindowMs) return Action::kWarn;
   if (nav.method != "GET" && nav.method != "HEAD") return Action::kWarn;
   return Action::kUpgrade;
 }
