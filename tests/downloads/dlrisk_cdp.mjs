@@ -9,7 +9,7 @@
 //   probe  facts only (Step 1 of the task): for every type, script-started and clicked: saved? Mark-of-the-Web /
 //          com.apple.quarantine? state in the downloads list? Prints INFO lines, never fails.
 //   e2e    the checks (see the PASS/FAIL lines).
-//   heldquit  one download held when Veyra quits (also the end of e2e): no temporary file may stay.
+//   heldquit  one download held when Veyra quits through app.quit (also the end of e2e): no temporary file may stay.
 //   eicar  Windows: the EICAR test file is shown as blocked by the antivirus (needs a download folder Defender
 //          scans: not under %TEMP% on the owner's PC).
 // Prints "PASS|FAIL <what>" and "INFO <what>" lines; exits 1 on any failure.
@@ -485,7 +485,10 @@ try {
     await openTab(hopUrl(page), page);
     const d = await waitItem(PROGRAM, since);
     check(d && d.held === 'no-gesture', 'held-at-quit: held', d ? `${d.state} held=${d.held}` : 'no entry');
-    info(`held-at-quit: files while held: ${files().join(', ')}`);
+    info(`held-at-quit: received ${d?.receivedBytes} B; files while held: ${files().join(', ')}`);
+    // Quit the way the user does (File > Exit / Cmd+Q: app.quit), with the download still held.
+    void ui.call('app.quit').catch(() => {});
+    await sleep(1000);
   }
   if (phase.startsWith('one:')) await one(phase.split(':')[1], phase.split(':').slice(2).join(':'));
 } catch (e) {

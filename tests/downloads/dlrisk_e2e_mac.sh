@@ -36,7 +36,7 @@ if [ -n "$pid" ]; then
   kill "$pid" 2>/dev/null
   i=0
   while kill -0 "$pid" 2>/dev/null && [ $i -lt 150 ]; do sleep 0.1; i=$((i + 1)); done
-  kill -0 "$pid" 2>/dev/null && kill -9 "$pid"
+  if kill -0 "$pid" 2>/dev/null; then echo "INFO  Veyra did not quit within 15 s: killed"; kill -9 "$pid"; fi
   if [ "$phase" = e2e ] || [ "$phase" = heldquit ]; then
     # A download still held at the quit is cancelled: Chromium deletes its temporary file (POSIX: a hidden
     # ".<bundle id>.XXXXXX" file in the download folder, ".app.veyra.browser.XXXXXX" for Veyra).

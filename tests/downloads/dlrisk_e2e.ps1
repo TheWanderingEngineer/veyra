@@ -48,6 +48,8 @@ try {
   & node @nodeArgs --no-warnings (Join-Path $PSScriptRoot 'dlrisk_cdp.mjs') $Port win $Phase $downloads
   $code = $LASTEXITCODE
 } finally {
+  # e2e and heldquit end with app.quit: let Veyra finish quitting on its own first.
+  if ($Phase -in @('e2e', 'heldquit')) { [void]$launch.Process.WaitForExit(20000) }
   $stopped = Stop-VeyraIsolated -Launch $launch
   if ($Phase -in @('e2e', 'heldquit')) {
     # A download still held at the quit is cancelled: Chromium deletes its temporary file.
