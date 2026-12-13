@@ -67,11 +67,11 @@ bool SplitAuthority(std::string_view authority, std::string_view* host, std::str
 // entry for any of them would flag everyone's pages. Only address entries apply there.
 constexpr std::string_view kSharedTrees[] = {
     "google.com", "googleusercontent.com", "googleapis.com", "gstatic.com", "goo.gl", "g.page",
-    "youtube.com", "youtu.be", "blogspot.com", "blogger.com", "appspot.com",
+    "youtube.com", "youtu.be", "blogspot.com", "blogger.com",
     "github.com", "githubusercontent.com", "gitlab.com", "bitbucket.org", "sourceforge.net",
     "microsoft.com", "live.com", "office.com", "office.net", "microsoftonline.com", "sharepoint.com",
-    "onedrive.com", "1drv.ms", "outlook.com", "windows.net", "azureedge.net", "msn.com", "bing.com",
-    "apple.com", "icloud.com", "amazon.com", "amazonaws.com", "cloudfront.net", "dropbox.com",
+    "onedrive.com", "1drv.ms", "outlook.com", "windows.net", "msn.com", "bing.com",
+    "apple.com", "icloud.com", "amazon.com", "dropbox.com",
     "dropboxusercontent.com", "box.com", "mediafire.com", "mega.nz", "wetransfer.com",
     "facebook.com", "fbcdn.net", "instagram.com", "whatsapp.com", "whatsapp.net", "messenger.com",
     "x.com", "twitter.com", "t.co", "linkedin.com", "reddit.com", "discord.com", "discordapp.com",
@@ -93,6 +93,9 @@ constexpr std::string_view kSharedRoots[] = {
     "ngrok-free.app", "ngrok.app", "trycloudflare.com", "surge.sh", "000webhostapp.com", "jimdosite.com",
     "carrd.co", "typedream.app", "teachable.com", "jetadmin.io", "supabase.co", "s3.amazonaws.com",
     "blob.core.windows.net", "web.core.windows.net", "storage.googleapis.com", "firebasestorage.app",
+    // Per-customer hosts of cloud services (buckets, instances, distributions; Public Suffix List entries under
+    // amazonaws.com cover the rest of AWS: s3.<region>.amazonaws.com, *.compute.amazonaws.com, ...).
+    "appspot.com", "cloudfront.net", "azureedge.net",
 };
 
 bool Contains(const std::string_view* begin, const std::string_view* end, std::string_view host) {
@@ -208,7 +211,16 @@ bool IsSharedRoot(std::string_view host) {
   return Contains(std::begin(kSharedRoots), std::end(kSharedRoots), host);
 }
 
+bool BelowSharedRoot(std::string_view host) {
+  for (std::string_view root : kSharedRoots) {
+    if (host.size() > root.size() && EndsWith(host, root) && host[host.size() - root.size() - 1] == '.') return true;
+  }
+  return false;
+}
+
 bool IsSharedTree(std::string_view host) {
+  // A user subdomain of a hosting root is that user's site, even inside a big service (bucket.storage.googleapis.com).
+  if (BelowSharedRoot(host)) return false;
   for (std::string_view root : kSharedTrees) {
     if (host == root) return true;
     if (host.size() > root.size() && EndsWith(host, root) && host[host.size() - root.size() - 1] == '.') {

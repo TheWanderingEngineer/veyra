@@ -172,6 +172,18 @@ TEST(SafeBrowsingLists, SharedHostsAreNeverFlaggedWholesale) {
   EXPECT_FALSE(IsTooBroadForHostEntry("1.2.3.4"));
   EXPECT_FALSE(IsTooBroadForHostEntry("googlecom.example"));
   EXPECT_FALSE(IsTooBroadForHostEntry("notgoogle.com"));
+  // Per-customer hosts of cloud services are one site each; the services' own hosts are not.
+  EXPECT_FALSE(IsTooBroadForHostEntry("phish-bucket.s3.eu-west-1.amazonaws.com"));
+  EXPECT_FALSE(IsTooBroadForHostEntry("ec2-44-243-189-40.us-west-2.compute.amazonaws.com"));
+  EXPECT_FALSE(IsTooBroadForHostEntry("bucket.storage.googleapis.com"));
+  EXPECT_FALSE(IsTooBroadForHostEntry("evil.blob.core.windows.net"));
+  EXPECT_FALSE(IsTooBroadForHostEntry("d111111abcdef8.cloudfront.net"));
+  EXPECT_TRUE(IsTooBroadForHostEntry("s3.eu-west-1.amazonaws.com"));
+  EXPECT_TRUE(IsTooBroadForHostEntry("s3.amazonaws.com"));
+  EXPECT_TRUE(IsTooBroadForHostEntry("storage.googleapis.com"));
+  EXPECT_TRUE(IsTooBroadForHostEntry("www.googleapis.com"));
+  EXPECT_TRUE(IsTooBroadForHostEntry("cloudfront.net"));
+  EXPECT_TRUE(IsTooBroadForHostEntry("login.microsoftonline.com"));
 }
 
 TEST(SafeBrowsingLists, PhishingIsReportedBeforeMalware) {

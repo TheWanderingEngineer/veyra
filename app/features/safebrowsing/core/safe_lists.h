@@ -78,6 +78,7 @@ bool IsIpHost(std::string_view host);
 // Shared hosts (see the file comment). |host| lowercase, no trailing dot.
 bool IsSharedRoot(std::string_view host);   // Exactly a hosting root such as github.io.
 bool IsSharedTree(std::string_view host);   // google.com or any subdomain of it, ...
+bool BelowSharedRoot(std::string_view host); // A user site on a hosting root (someone.github.io).
 // What the parser applies to a host entry: IsSharedRoot, IsSharedTree, or a public suffix.
 bool IsTooBroadForHostEntry(std::string_view host);
 
