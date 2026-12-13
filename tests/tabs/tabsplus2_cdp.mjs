@@ -381,6 +381,7 @@ check(gm.includes('Keep this tab') && gm.includes('Close after…'), 'ghost tab 
   check(!!f && f.items.includes('As set in Settings') && f.items.length >= 4 && f.expanded === 'true', 'submenu: resting on "Close after…" opens its list without a click', JSON.stringify(f));
   check(!!f && f.r[0] >= 0 && f.r[2] <= f.w + 0.5 && f.r[1] >= 0 && f.r[3] <= f.h + 0.5, `submenu: the flyout fits inside the sidebar (${f?.side})`, JSON.stringify(f?.r));
   if (process.env.VEYRA_SHOTS_DIR) {
+    await until(`document.querySelector('.tab-flyout')?.getAnimations().length === 0`, 2000);
     const { mkdirSync, writeFileSync } = await import('node:fs');
     mkdirSync(process.env.VEYRA_SHOTS_DIR, { recursive: true });
     const pic = await send('Page.captureScreenshot', { format: 'png' });

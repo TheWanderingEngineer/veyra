@@ -382,6 +382,7 @@ if (phase === 'main') {
     check(await until(() => js(`!document.querySelector('.ws-flyout') && document.activeElement?.dataset.run === 'recent' && !!document.querySelector('.ws-menu')`), 2000), 'Left closes it, the focus back on "Recent", the menu open');
     await chooseMenu('recent');
     check(await until(() => js(`!!document.querySelector('.ws-flyout [data-doc="${kid}"]')`), 4000), 'a click still opens it');
+    await until(() => js(`document.querySelector('.ws-flyout')?.getAnimations().length === 0`), 2000);
     if (shotsDir) await shot('submenu-new-recent');
     const count = (await tabsNow()).length;
     let box = await rect(`.ws-flyout [data-doc="${kid}"]`);
