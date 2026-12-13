@@ -86,6 +86,14 @@ struct State {
   int test_https_port = 0;
 };
 
+// Ends a held navigation without loading anything (superseded, tab closed, shutdown). Moving the request out also
+// breaks the request -> client -> probe -> request cycle.
+void Drop(Probe& probe) {
+  probe.done = true;
+  CefRefPtr<CefURLRequest> request = std::move(probe.request);
+  if (request) request->Cancel();
+}
+
 void Finish(const std::weak_ptr<State>& weak_state, const std::shared_ptr<Probe>& probe, bool https_works,
             const char* why) {
   std::shared_ptr<State> state = weak_state.lock();
@@ -159,10 +167,7 @@ class HttpsOnlyFeature : public Feature {
 
   void Shutdown() override {
     if (!state_) return;
-    for (auto& [id, probe] : state_->probes) {
-      probe->done = true;
-      if (probe->request) probe->request->Cancel();
-    }
+    for (auto& [id, probe] : state_->probes) Drop(*probe);
     state_.reset();
   }
 
@@ -174,8 +179,7 @@ class HttpsOnlyFeature : public Feature {
     if (auto it = state_->probes.find(id); it != state_->probes.end()) {
       std::shared_ptr<Probe> old = it->second;
       state_->probes.erase(it);
-      old->done = true;
-      if (old->request) old->request->Cancel();
+      Drop(*old);
     }
     if (!state_->host->Prefs().GetBool(kPrefKey)) return false;
     Navigation nav;
@@ -212,8 +216,7 @@ class HttpsOnlyFeature : public Feature {
     if (!state_) return;
     const int id = info.browser_id;
     if (auto it = state_->probes.find(id); it != state_->probes.end()) {
-      it->second->done = true;
-      if (it->second->request) it->second->request->Cancel();
+      Drop(*it->second);
       state_->probes.erase(it);
     }
     state_->upgrades.erase(id);
