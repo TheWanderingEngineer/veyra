@@ -148,6 +148,9 @@ class ToolContext {
   // calls whose risk is kSensitive before |run|; don't ask twice. |done(true)| = allowed. Respects the
   // policy and "Allow for this session" like the framework does.
   virtual void Approve(const ToolCall& call, const ApprovalAsk& ask, std::function<void(bool allowed)> done) = 0;
+  // True when the user lets Claude read Vault and Stash content without asking (Policy::vault_content and the
+  // read class both "allow"). List and search tools leave content out of their results otherwise.
+  virtual bool VaultContentAllowed() = 0;
 
   // The text the user selected in a visible tab's page (never private windows / ghost tabs), at most 64 KB
   // (cut at a UTF-8 boundary). Empty text when nothing is selected; |error| when the tab is unknown, sleeping
@@ -172,6 +175,11 @@ struct ToolSpec {
   std::string group;
   // Optional: the risk of this call (never lower than |risk| is not required, but be honest).
   std::function<Risk(const ToolCall&)> risk_of;
+  // Optional: true when this call would hand Claude the content of the user's Vault notes or Stash items (note
+  // text, Stash text, a note-text search; security audit S6). Such a call follows Policy::Decide: it asks first
+  // unless both its class and "Reading Vault and Stash content" allow it. Lists of names and metadata are not
+  // content (they strip content while the setting asks: ToolContext::VaultContentAllowed, core/vault_content.h).
+  std::function<bool(const ToolCall&)> reads_vault_content;
   // For kSensitive calls: the approval card's text. Default: title + a summary of the arguments.
   std::function<ApprovalAsk(const ToolCall&)> describe;
   // Optional, for approval text that needs a lookup (titles of the bookmarks / history entries / Vault items

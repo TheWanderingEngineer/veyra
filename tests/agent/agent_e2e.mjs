@@ -192,6 +192,7 @@ async function main() {
   let s = await settings.call('agent.get');
   check(s && s.enabled === false, 'connector is off by default', JSON.stringify(s));
   check(s.browsing === 'own' && s.policy?.sensitive === 'ask' && s.policy?.read === 'allow', 'defaults: own window, sensitive = ask');
+  check(s.policy?.vaultContent === 'ask', 'defaults: reading Vault and Stash content asks (S6)', JSON.stringify(s.policy));
   const off = await raw('POST', { Host: `127.0.0.1:${mcpPort}`, 'Content-Type': 'application/json' }, '{}');
   check(off.status === 0, 'disabled: nothing listens on the port', JSON.stringify(off));
 
@@ -237,6 +238,7 @@ async function main() {
   await legacy.connect(new LegacyHttp(url, { requestInit: { headers: auth } }));
   check(/Veyra/.test(legacy.getServerVersion()?.title || legacy.getServerVersion()?.name || ''), 'legacy SDK: connected', JSON.stringify(legacy.getServerVersion()));
   check(/untrusted|Private windows/i.test(legacy.getInstructions() || ''), 'legacy SDK: server instructions');
+  check(/Vault and Stash content[^\n]*approves/.test(legacy.getInstructions() || ''), 'server instructions: Vault and Stash content reads need the user\'s approval');
   const tools = (await legacy.listTools()).tools;
   const names = new Set(tools.map((t) => t.name));
   const want = ['navigate', 'go_back', 'go_forward', 'reload', 'read_page', 'page_snapshot', 'find', 'click', 'type', 'press_key', 'scroll', 'hover', 'select_option', 'wait_for', 'screenshot', 'get_page_info', 'find_in_page', 'list_tabs', 'get_agent_settings', 'set_browsing_mode'];
@@ -524,6 +526,9 @@ async function main() {
   check(/run \/mcp in Claude Code/.test(page) && /--mcp-stdio/.test(page), 'Settings: the /mcp check hint and the desktop app configuration');
   check(!page.includes(token), 'Settings does not show the access key until asked');
   check(/Its own window/.test(page) && /What needs your yes/.test(page) && /Activity/.test(page), 'Settings: browsing mode, permissions, activity');
+  check(/Reading Vault and Stash content/.test(page) && /allowing those does not let Claude read your notes/.test(page), 'Settings: the Vault and Stash content row and how it combines');
+  await settings.js("document.querySelector('#agent-policy')?.scrollIntoView({ block: 'start' })");
+  await shoot(settings, 'settings-agent-policy');
   await settings.js("document.querySelector('#agent')?.scrollIntoView({ block: 'start' })");
   await setTheme('light');
   await shoot(settings, 'settings-agent-top-light');

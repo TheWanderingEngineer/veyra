@@ -39,6 +39,44 @@ TEST(AgentPolicy, DefaultsAskOnlyForSensitive) {
   EXPECT_EQ(p.For(Risk::kSensitive), Decision::kAsk);
 }
 
+// Security audit S6: reading Vault / Stash content asks by default, and the stricter of the call's class and the
+// Vault content setting wins.
+TEST(AgentPolicy, VaultContentAsksByDefault) {
+  Policy p;
+  EXPECT_EQ(p.vault_content, Decision::kAsk);
+  EXPECT_EQ(p.Decide(Risk::kRead, true), Decision::kAsk);
+  EXPECT_EQ(p.Decide(Risk::kRead, false), Decision::kAllow);  // Lists and metadata stay plain reads.
+  EXPECT_EQ(p.Decide(Risk::kAct, false), Decision::kAllow);
+  EXPECT_EQ(p.Decide(Risk::kSensitive, false), Decision::kAsk);
+}
+
+TEST(AgentPolicy, VaultContentCombinesStricterWins) {
+  Policy p;
+  // "Sensitive actions: Allow" does not open Vault content.
+  p.sensitive = Decision::kAllow;
+  EXPECT_EQ(p.Decide(Risk::kRead, true), Decision::kAsk);
+  EXPECT_EQ(p.Decide(Risk::kSensitive, true), Decision::kAsk);
+  EXPECT_EQ(p.Decide(Risk::kSensitive, false), Decision::kAllow);
+  // "Vault content: Allow" lets content reads through without a card...
+  p.vault_content = Decision::kAllow;
+  EXPECT_EQ(p.Decide(Risk::kRead, true), Decision::kAllow);
+  // ...but opens nothing else, and a class that asks still asks.
+  p.sensitive = Decision::kAsk;
+  EXPECT_EQ(p.Decide(Risk::kSensitive, true), Decision::kAsk);
+  EXPECT_EQ(p.Decide(Risk::kSensitive, false), Decision::kAsk);
+  p.read = Decision::kAsk;
+  EXPECT_EQ(p.Decide(Risk::kRead, true), Decision::kAsk);
+  EXPECT_EQ(p.Decide(Risk::kRead, false), Decision::kAsk);
+}
+
+TEST(AgentPolicy, VaultContentPrefIsTheConnectorsOwn) {
+  // Every agent.* pref is refused to generic settings commands (agent_bridge.cc) and missing from the settings
+  // catalog the agent sees (agent_tools_test.cc), so Claude cannot widen this one itself.
+  EXPECT_EQ(std::string(kPrefPolicyVaultContent).rfind("agent.", 0), 0u);
+  EXPECT_EQ(std::string(kPrefPolicyVaultContent), "agent.policy.vaultContent");
+  EXPECT_FALSE(IsBridgeCommandAllowed("agent.set"));
+}
+
 TEST(AgentPolicy, NamesRoundTrip) {
   for (Risk r : {Risk::kRead, Risk::kAct, Risk::kSensitive}) EXPECT_EQ(ParseRisk(RiskName(r)), r);
   for (Decision d : {Decision::kAllow, Decision::kAsk}) EXPECT_EQ(ParseDecision(DecisionName(d)), d);

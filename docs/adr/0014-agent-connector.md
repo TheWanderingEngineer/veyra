@@ -66,3 +66,15 @@ owner's secrets (out of scope: it could read the profile directly).
 - The sidebar shows the connector's state through a lazy chunk (the eager sidebar bundle is at its budget).
 - Revisit when MCP authorization (OAuth) for local servers becomes common in clients, or when the agent should work
   in a separate profile.
+
+## Addendum (2026-12-13): Vault and Stash content asks first (security audit S6)
+
+A page Claude reads could prompt-inject it into reading a private Vault note (a plain read, allowed by default) and
+then navigating to a URL that carries it (an act, also allowed). Owner decision: configurable, asking by default.
+Settings → Claude & agents → What needs your yes → **Reading Vault and Stash content**: Ask me (default) / Allowed
+(pref `agent.policy.vaultContent`, device-local, refused to the agent like every `agent.*` pref). Content reads
+(`get_vault_item`, `list_stash include_text`, `search_vault search_note_text`) show an approval card naming the note
+("Claude wants to read the Vault note …", never its text); while the setting asks, lists and searches return names
+and metadata only, and a Vault search does not match note text (that would be an oracle, a word prefix at a time).
+The two settings combine by "the stricter wins": a content read asks if its class or this setting asks, so
+"Sensitive actions: Allowed" never opens notes. Details: `docs/bridge/agent.md` ("Vault and Stash content").

@@ -5,6 +5,7 @@
 #include <string>
 
 #include "app/features/agent/agent_tool.h"
+#include "app/features/agent/core/vault_content.h"
 #include "app/features/agent/tools_util.h"
 
 namespace veyra::agent {
@@ -29,11 +30,18 @@ Value ItemView(const Value& i) {
   return v;
 }
 
-Value ItemsView(const Value& reply, const char* key) {
+// |content|: keep note previews (the user lets Claude read Vault content, or approved this call; S6).
+Value ItemView(const Value& i, bool content) {
+  Value v = ItemView(i);
+  if (!content) vault_content::StripItem(v);
+  return v;
+}
+
+Value ItemsView(const Value& reply, const char* key, bool content) {
   Value out;
   out.type = Value::Type::kArray;
   if (const Value* list = tools::Get(reply, key); list && list->type == Value::Type::kArray) {
-    for (const Value& i : list->array) out.array.push_back(ItemView(i));
+    for (const Value& i : list->array) out.array.push_back(ItemView(i, content));
   }
   return out;
 }
@@ -47,6 +55,25 @@ Value StashView(const Value& i) {
   if (const double t = tools::GetNumber(i, "expiresMs"); t > 0) v.object.emplace_back("expires", Str(tools::IsoTime(t)));
   return v;
 }
+
+Value StashView(const Value& i, bool content) {
+  Value v = StashView(i);
+  if (!content) vault_content::StripStashItem(v);
+  return v;
+}
+
+// Does this call see Vault/Stash content? Only while the user allows it without asking, or when the call itself
+// asked (reads_vault_content) and was allowed.
+bool ContentAllowed(const std::shared_ptr<ToolCall>& call, bool approved = false) {
+  if (approved) return true;
+  ToolContext* ctx = call->ctx();
+  return ctx && ctx->VaultContentAllowed();
+}
+
+constexpr char kContentHidden[] =
+    "Note text and Stash text are left out: the user asked to approve each time you read Vault or Stash content. "
+    "Use get_vault_item for a note, list_stash with include_text, or search_vault with search_note_text (each "
+    "asks the user in Veyra first).";
 
 Value Crumbs(const Value& reply) {
   Value out;
@@ -100,8 +127,9 @@ void RegisterVaultTools(ToolRegistry& r) {
       .title = "List a Vault folder",
       .description =
           "The items of a Vault folder (folder_id \"\" = the top level), folders first: id, folder_id, kind (folder "
-          "| file | note | link), name, category, size, child_count, tags, pinned, url (links), note_preview, "
-          "state, modified. trash: true lists the Trash instead. Also total and path (breadcrumbs). Page with "
+          "| file | note | link), name, category, size, child_count, tags, pinned, url (links), state, modified, "
+          "and note_preview (the first 200 characters of a note) only if the user lets you read Vault content "
+          "without asking. trash: true lists the Trash instead. Also total and path (breadcrumbs). Page with "
           "offset/limit.",
       .input_schema = std::string(R"({"type":"object","properties":{"folder_id":)") + kVaultId + R"(,
           "trash":{"type":"boolean"},
@@ -125,7 +153,7 @@ void RegisterVaultTools(ToolRegistry& r) {
               const Value v = tools::ValueOf(res);
               Value out;
               out.type = Value::Type::kObject;
-              out.object.emplace_back("items", ItemsView(v, "items"));
+              out.object.emplace_back("items", ItemsView(v, "items", ContentAllowed(call)));
               if (const Value* t = tools::Get(v, "total")) out.object.emplace_back("total", *t);
               out.object.emplace_back("path", Crumbs(v));
               call->Reply(tools::JsonResult(out));
@@ -138,18 +166,29 @@ void RegisterVaultTools(ToolRegistry& r) {
       .name = "search_vault",
       .title = "Search the Vault",
       .description =
-          "Finds Vault items: words match names, note text and link addresses; #tag, type:image|video|audio|"
+          "Finds Vault items: words match names, tags and link addresses; #tag, type:image|video|audio|"
           "document|archive|code|note|link|folder, ext:pdf and \"quoted phrases\" work too. Optional folder_id "
-          "limits it to a folder; include_stash also searches the Stash. Returns items (as list_vault) and total.",
+          "limits it to a folder; include_stash also searches the Stash. Note text (and Stash text) is searched "
+          "only if the user lets you read Vault content without asking, or with search_note_text: true, which "
+          "asks the user in Veyra first. Returns items (as list_vault), total and note_text_searched.",
       .input_schema = std::string(R"({"type":"object","properties":{
           "query":{"type":"string","maxLength":512},
           "folder_id":)") + kVaultId + R"(,
           "tags":{"type":"array","items":{"type":"string","maxLength":64},"maxItems":10},
           "include_trash":{"type":"boolean"},
           "include_stash":{"type":"boolean"},
+          "search_note_text":{"type":"boolean","description":"Also match note text and Stash text (may ask the user first)."},
           "limit":{"type":"integer","minimum":1,"maximum":500}},"required":["query"]})",
       .risk = Risk::kRead,
       .group = "vault",
+      .reads_vault_content = [](const ToolCall& c) { return c.Bool("search_note_text"); },
+      .describe =
+          [](const ToolCall& c) {
+            return ApprovalAsk{"Search the text of your Vault notes",
+                               "Claude wants to search the text of your Vault notes" +
+                                   std::string(c.Bool("include_stash") ? " and Stash" : "") + " for " +
+                                   tools::CardName(c.String("query")) + " and see what matches."};
+          },
       .run =
           [](std::shared_ptr<ToolCall> call) {
             std::string a = "{\"query\":" + json::Quote(call->String("query")) +
@@ -161,16 +200,49 @@ void RegisterVaultTools(ToolRegistry& r) {
             call->Bridge("vault.search", tools::ArgsFromJson(a + "}"), [call](BridgeResult res) {
               if (!res.ok) return FailWith(call, "Searching the Vault", res);
               const Value v = tools::ValueOf(res);
+              // Without content access the hits are cut to what names, tags and addresses match: a search over
+              // note text would tell Claude what a note says, a word prefix at a time (S6).
+              const bool content = ContentAllowed(call, call->Bool("search_note_text"));
+              const std::vector<std::string> words = vault_content::TextWords(call->String("query"));
+              Value items;
+              items.type = Value::Type::kArray;
+              if (const Value* list = tools::Get(v, "items"); list && list->type == Value::Type::kArray) {
+                for (const Value& i : list->array) {
+                  Value item = ItemView(i, content);
+                  if (content || vault_content::ItemMatchesWithoutNoteText(item, words)) {
+                    items.array.push_back(std::move(item));
+                  }
+                }
+              }
               Value out;
               out.type = Value::Type::kObject;
-              out.object.emplace_back("items", ItemsView(v, "items"));
-              if (const Value* t = tools::Get(v, "total")) out.object.emplace_back("total", *t);
+              const size_t shown = items.array.size();
+              out.object.emplace_back("items", std::move(items));
+              if (const Value* t = tools::Get(v, "total"); t && content) {
+                out.object.emplace_back("total", *t);
+              } else {
+                Value n;
+                n.type = Value::Type::kNumber;
+                n.number = static_cast<double>(shown);
+                n.integer = static_cast<int64_t>(shown);
+                out.object.emplace_back("total", std::move(n));
+              }
+              Value searched;
+              searched.type = Value::Type::kBool;
+              searched.boolean = content;
+              out.object.emplace_back("note_text_searched", std::move(searched));
               Value stash;
               stash.type = Value::Type::kArray;
               if (const Value* s = tools::Get(v, "stash"); s && s->type == Value::Type::kArray) {
-                for (const Value& i : s->array) stash.array.push_back(StashView(i));
+                for (const Value& i : s->array) {
+                  Value item = StashView(i, content);
+                  if (content || vault_content::StashMatchesWithoutText(StashView(i), words)) {
+                    stash.array.push_back(std::move(item));
+                  }
+                }
               }
               if (!stash.array.empty()) out.object.emplace_back("stash", std::move(stash));
+              if (!content) out.object.emplace_back("note", Str(kContentHidden));
               call->Reply(tools::JsonResult(out));
             });
           },
@@ -193,7 +265,7 @@ void RegisterVaultTools(ToolRegistry& r) {
               if (!res.ok) return FailWith(call, "Listing Vault folders", res);
               Value out;
               out.type = Value::Type::kObject;
-              out.object.emplace_back("folders", ItemsView(tools::ValueOf(res), "folders"));
+              out.object.emplace_back("folders", ItemsView(tools::ValueOf(res), "folders", false));
               call->Reply(tools::JsonResult(out));
             });
           },
@@ -204,10 +276,37 @@ void RegisterVaultTools(ToolRegistry& r) {
       .name = "get_vault_item",
       .title = "Vault item details",
       .description = "One Vault item with its location (path); for a note also its full text (when cached or "
-                     "online).",
+                     "online). Reading an item may need the user's approval in Veyra first (their setting "
+                     "\"Reading Vault and Stash content\"): for names and other details only, use list_vault or "
+                     "search_vault instead.",
       .input_schema = R"({"type":"object","properties":{"item_id":{"type":"string","minLength":22,"maxLength":22}},"required":["item_id"]})",
       .risk = Risk::kRead,
       .group = "vault",
+      .reads_vault_content = [](const ToolCall&) { return true; },
+      .describe =
+          [](const ToolCall& c) {
+            return ApprovalAsk{"Read a Vault note",
+                               "Claude wants to read the Vault item " + c.String("item_id") +
+                                   " (for a note: its text)."};
+          },
+      .prepare =
+          [](std::shared_ptr<ToolCall> call, std::function<void(ApprovalAsk)> ready) {
+            const std::string id = call->String("item_id");
+            tools::BridgeAll(call, {{"vault.get", "{\"id\":" + json::Quote(id) + "}"}},
+                             [ready](std::vector<BridgeResult> r) {
+                               const Value v = tools::ValueOf(r.front());
+                               const Value* item = r.front().ok ? tools::Get(v, "item") : nullptr;
+                               if (!item || !item->is_object()) return ready(ApprovalAsk{});
+                               const std::string name = tools::CardName(tools::GetString(*item, "name"));
+                               if (tools::GetString(*item, "kind") == "note") {
+                                 return ready(ApprovalAsk{"Read a Vault note",
+                                                          "Claude wants to read the Vault note " + name + "."});
+                               }
+                               ready(ApprovalAsk{"Read a Vault item",
+                                                 "Claude wants to see the details of the Vault " +
+                                                     tools::GetString(*item, "kind") + " " + name + "."});
+                             });
+          },
       .run =
           [](std::shared_ptr<ToolCall> call) {
             CefRefPtr<CefDictionaryValue> a = CefDictionaryValue::Create();
@@ -497,25 +596,34 @@ void RegisterStashTools(ToolRegistry& r) {
       .title = "List the Stash",
       .description =
           "The Stash: a short-lived inbox shared by the user's devices (items expire, default after 24 h). Items "
-          "newest first: id, kind (text | link | image | file), title, text, url, name, size, from_device, added, "
-          "expires. Needs the user's Sync account.",
-      .input_schema = R"({"type":"object","properties":{}})",
+          "newest first: id, kind (text | link | image | file), title, url, name, size, from_device, added, "
+          "expires. The text of text items (and their title, its first line) is included only if the user lets "
+          "you read Stash content without asking, or with include_text: true, which may ask the user in Veyra "
+          "first. Needs the user's Sync account.",
+      .input_schema = R"({"type":"object","properties":{"include_text":{"type":"boolean","description":"Include the text of text items (may ask the user first)."}}})",
       .risk = Risk::kRead,
       .group = "stash",
+      .reads_vault_content = [](const ToolCall& c) { return c.Bool("include_text"); },
+      .describe =
+          [](const ToolCall&) {
+            return ApprovalAsk{"Read your Stash text", "Claude wants to read the text items in your Stash."};
+          },
       .run =
           [](std::shared_ptr<ToolCall> call) {
             call->Bridge("stash.list", CefDictionaryValue::Create(), [call](BridgeResult res) {
               if (!res.ok) return FailWith(call, "Listing the Stash", res);
               const Value v = tools::ValueOf(res);
+              const bool content = ContentAllowed(call, call->Bool("include_text"));
               Value items;
               items.type = Value::Type::kArray;
               if (const Value* list = tools::Get(v, "items"); list && list->type == Value::Type::kArray) {
-                for (const Value& i : list->array) items.array.push_back(StashView(i));
+                for (const Value& i : list->array) items.array.push_back(StashView(i, content));
               }
               Value out;
               out.type = Value::Type::kObject;
               out.object.emplace_back("items", std::move(items));
               if (const Value* t = tools::Get(v, "ttlSeconds")) out.object.emplace_back("lifetime_seconds", *t);
+              if (!content) out.object.emplace_back("note", Str(kContentHidden));
               call->Reply(tools::JsonResult(out));
             });
           },
@@ -624,7 +732,9 @@ void RegisterStashTools(ToolRegistry& r) {
               if (!res.ok) return FailWith(call, "Moving to the Vault", res);
               const Value v = tools::ValueOf(res);
               const Value* item = tools::Get(v, "item");
-              call->Reply(tools::JsonResult(item ? ItemView(*item) : v));
+              // A Stash text becomes a note: its preview is Stash content.
+              if (!item) return call->Reply(ToolResult::Text("Moved to the Vault."));
+              call->Reply(tools::JsonResult(ItemView(*item, ContentAllowed(call))));
             });
           },
   });

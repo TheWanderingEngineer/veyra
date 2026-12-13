@@ -50,6 +50,9 @@ class AgentFeature : public Feature {
       prefs.Register(agent::kPrefPolicySensitive, std::string("ask"));
       prefs.Register(agent::kPrefBrowsing, std::string("own"));
     }
+    if (!prefs.IsRegistered(agent::kPrefPolicyVaultContent)) {
+      prefs.Register(agent::kPrefPolicyVaultContent, std::string("ask"));
+    }
     profile_dir_ = agent::ProfileDirOf(host.DataDir());
     connector_ = std::make_shared<Connector>(host);
     connector_->set_policy(PolicyFromPrefs());
@@ -183,7 +186,7 @@ class AgentFeature : public Feature {
 
  private:
   void Set(CefRefPtr<CefDictionaryValue> args, BridgeCallback callback) {
-    // Any of: enabled (bool), port (int), browsing ("own"|"current"), policy {read?, act?, sensitive?}
+    // Any of: enabled (bool), port (int), browsing ("own"|"current"), policy {read?, act?, sensitive?, vaultContent?}
     // ("allow"|"ask"). Everything is checked before anything changes.
     prefs::Prefs& prefs = host_->Prefs();
     if (args->HasKey("enabled") && args->GetType("enabled") != VTYPE_BOOL) {
@@ -206,7 +209,8 @@ class AgentFeature : public Feature {
       CefRefPtr<CefDictionaryValue> p = args->GetDictionary("policy");
       static constexpr std::pair<const char*, const char*> kKeys[] = {{"read", agent::kPrefPolicyRead},
                                                                       {"act", agent::kPrefPolicyAct},
-                                                                      {"sensitive", agent::kPrefPolicySensitive}};
+                                                                      {"sensitive", agent::kPrefPolicySensitive},
+                                                                      {"vaultContent", agent::kPrefPolicyVaultContent}};
       for (const auto& [name, pref] : kKeys) {
         if (!p->HasKey(name)) continue;
         const std::string v = p->GetType(name) == VTYPE_STRING ? p->GetString(name).ToString() : "";
@@ -292,6 +296,7 @@ class AgentFeature : public Feature {
     p.read = read(agent::kPrefPolicyRead, agent::Decision::kAllow);
     p.act = read(agent::kPrefPolicyAct, agent::Decision::kAllow);
     p.sensitive = read(agent::kPrefPolicySensitive, agent::Decision::kAsk);
+    p.vault_content = read(agent::kPrefPolicyVaultContent, agent::Decision::kAsk);
     return p;
   }
 
@@ -331,6 +336,7 @@ class AgentFeature : public Feature {
     policy->SetString("read", std::string(agent::DecisionName(p.read)));
     policy->SetString("act", std::string(agent::DecisionName(p.act)));
     policy->SetString("sensitive", std::string(agent::DecisionName(p.sensitive)));
+    policy->SetString("vaultContent", std::string(agent::DecisionName(p.vault_content)));
     d->SetDictionary("policy", policy);
     d->SetInt("tools", static_cast<int>(connector_->registry().tools().size()));
     d->SetInt("inFlight", connector_->in_flight());

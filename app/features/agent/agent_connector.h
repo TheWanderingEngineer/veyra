@@ -83,6 +83,7 @@ class Connector : public ToolContext, public std::enable_shared_from_this<Connec
   CefRefPtr<CefBrowser> BrowserOf(int tab_id) override;
   int ActiveWindowId() override;
   void Approve(const ToolCall& call, const ApprovalAsk& ask, std::function<void(bool allowed)> done) override;
+  bool VaultContentAllowed() override { return policy_.Decide(Risk::kRead, true) == Decision::kAllow; }
   void OpenAgentTab(const std::string& url, std::function<void(int tab_id, std::string error)> done) override;
   int AgentWindowId() override;
   bool IsAgentTab(int tab_id) override;

@@ -333,7 +333,7 @@ export const SECTIONS: SettingsSection[] = [
       { id: 'agent-enabled', text: 'Claude AI agent MCP connector on off stop' },
       { id: 'agent-setup', text: 'Claude Code desktop app setup command access key token port' },
       { id: 'agent-browsing', text: 'Claude window own current' },
-      { id: 'agent-policy', text: 'Claude permissions ask allow approve sensitive' },
+      { id: 'agent-policy', text: 'Claude permissions ask allow approve sensitive Vault Stash notes content' },
       { id: 'agent-activity', text: 'Claude activity log clear' },
     ],
   },
