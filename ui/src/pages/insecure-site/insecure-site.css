@@ -1,0 +1,67 @@
+/* veyra://insecure-site/ (SEC-020): the error page's calm layout, a warning-colored icon. */
+main {
+  max-width: 540px;
+  margin: 0 auto;
+  padding: 20vh var(--space-5) var(--space-6);
+}
+svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+h1 {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-4xl);
+  line-height: 1.25;
+}
+p {
+  margin: 0 0 var(--space-2);
+}
+.icon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: var(--space-6);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  box-shadow: var(--rim), var(--shadow-1);
+  color: var(--warning);
+}
+.site {
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+.explanation {
+  font-size: var(--text-lg);
+}
+.hint {
+  color: var(--text-secondary);
+}
+.actions {
+  display: flex;
+  gap: var(--space-3);
+  margin: var(--space-6) 0 var(--space-5);
+}
+.actions .button {
+  min-width: 104px;
+  height: 36px;
+  padding: 0 var(--space-5);
+  font-weight: var(--weight-medium);
+}
+/* Kit fix-up: page.css's `button { color: inherit }` outranks kit.css's :where() rules. */
+.primary {
+  color: var(--accent-text);
+}
+.mono {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+.url {
+  overflow-wrap: anywhere;
+  max-height: 7.5em;
+  overflow: auto;
+}
