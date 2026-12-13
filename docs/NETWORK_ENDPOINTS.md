@@ -6,7 +6,7 @@ All Veyra-originated runtime HTTP goes through Chromium's network stack (ARC-007
 
 **Status legend:** *Planned* = specified, not implemented · *Implemented* · *Disabled* = Chromium/Google service that must be verified off.
 
-Last updated: 2026-11-26 (R1: the Windows sync client contacts the configured sync server only while signed in or during an account action; B14/B15: libsodium and zstd for the client). Before, the same day: R1 server deployed on the mini PC, tailnet only; B7/B8 in use. Before: 2026-11-25 (NetLog captures on the locally built CEF with proprietary codecs, below; B10 now in use). Implemented runtime endpoints: **R17** (YouTube's embedded player, only while the user adds or plays an ambient source made from a YouTube link; never when idle), **R2** (update feed: only when installed and an update server is configured; off by default), **R3** (Shields filter-list updates) and **R4** (search suggestions while typing in the address field; never when idle). Nothing else is contacted by Veyra code. **R12** (secure DNS) is Chromium's own DoH, now configurable in Settings; it stays on Chromium's default "automatic" (no new party; the 120 s idle NetLog run of 2026-11-22 with the privacy defaults showed no DoH or other contact).
+Last updated: 2026-12-13 (R12: secure DNS is **on by default with Quad9**, so an idle fresh profile now contacts `dns.quad9.net` (Chromium's DoH probe) and every lookup goes there over HTTPS; Chromium's Google-backed error help (captive-portal check to `connectivitycheck.gstatic.com`, DNS probe) is now off, see the 2026-12-13 captures). Before: 2026-11-26 (R1: the Windows sync client contacts the configured sync server only while signed in or during an account action; B14/B15: libsodium and zstd for the client). Before, the same day: R1 server deployed on the mini PC, tailnet only; B7/B8 in use. Before: 2026-11-25 (NetLog captures on the locally built CEF with proprietary codecs, below; B10 now in use). Implemented runtime endpoints: **R17** (YouTube's embedded player, only while the user adds or plays an ambient source made from a YouTube link; never when idle), **R2** (update feed: only when installed and an update server is configured; off by default), **R3** (Shields filter-list updates) and **R4** (search suggestions while typing in the address field; never when idle). Nothing else is contacted by Veyra code. **R12** (secure DNS) is Chromium's own DoH, now configurable in Settings; it stays on Chromium's default "automatic" (no new party; the 120 s idle NetLog run of 2026-11-22 with the privacy defaults showed no DoH or other contact).
 
 ## 1. Runtime endpoints (Veyra client)
 
@@ -102,6 +102,13 @@ NetLog files were nevertheless complete (no repair needed).
 Pages cannot reach loopback silently: a `fetch`/`<img>` from `https://example.com` to `http://127.0.0.1:<port>` never
 reached the local server (Chromium's Local Network Access; SEC-027). Hyperlink-auditing pings (`<a ping>`) are off
 (PRIV-021).
+
+### 2026-12-13 captures (secure DNS on by default, SEC-022 / P7; dev build, local CEF, Windows)
+
+| Run | Contacted hosts | Result |
+|---|---|---|
+| Fresh profile, 120 s idle (`netlog_idle.ps1`) | `dns.quad9.net` only (Chromium's DoH probe: one `POST https://dns.quad9.net/dns-query`; its bootstrap lookup of `dns.quad9.net` through the system resolver) and the IPv6 reachability probe | PASS with `dns.quad9.net` in `tests/privacy/allowed_hosts.txt` |
+| Privacy e2e run 1 (`privacy_e2e.ps1 -NetLogDir`), provider unreachable on purpose | before the fix: `http://connectivitycheck.gstatic.com/generate_204` (Chromium's captive-portal check after a secure DNS failure, plain DNS) and a DNS probe for `google.com`; after `alternate_error_pages.enabled = false` (privacy feature): only the fixture, the unreachable test provider and the test name | fixed: no Google contact |
 
 ## 2. Build-time downloads (developer machines and CI)
 
