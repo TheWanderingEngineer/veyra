@@ -2,10 +2,11 @@
   // The list of veyra://downloads/ (DL-001, DL-008, DL-009), a lazy chunk of the page (Downloads.svelte keeps the
   // header, the data and the open-risky-file dialog): category chips with counts, date sections (Today, Yesterday,
   // This week, Earlier) or one section per site, search over name, site, address, type and category (./organize.ts),
-  // and keyboard moves between rows: Up/Down/Home/End, Enter opens, Delete removes from the list.
+  // and keyboard moves between rows: Up/Down/Home/End, Enter opens, Delete removes from the list. A held download
+  // (DL-010) says why and offers Keep / Discard; one the antivirus blocked is not offered again.
   import { api } from './api';
   import { byDate, bySite, countKinds, KIND_LABEL, KINDS, kindOf, ofKind, search, type Section } from './organize';
-  import { fraction, isActive, statusText, type Download, type Kind } from '../../components/downloads/model';
+  import { fraction, heldMessage, isActive, isBlocked, statusText, type Download, type Kind } from '../../components/downloads/model';
   import StatePanel from '../../components/feedback/StatePanel.svelte';
   import { GLYPH } from '../../components/feedback/glyphs';
   import { hostOf } from '../../lib/url';
@@ -148,6 +149,7 @@
             class:active={isActive(d)}
             class:muted={gone}
             class:failed={d.state === 'interrupted'}
+            class:held={!!d.held}
             tabindex="-1"
             data-id={d.id}
             data-kind={k}
@@ -168,7 +170,9 @@
                 {/if}
                 {#if d.private}<span class="badge private">Private</span>{/if}
               </div>
-              {#if isActive(d)}
+              {#if d.held}
+                <p class="held-why" role="alert">{heldMessage(d)}</p>
+              {:else if isActive(d)}
                 <div
                   class="progress"
                   class:paused={d.state === 'paused'}
@@ -189,15 +193,18 @@
               >
             </div>
             <div class="actions">
-              {#if d.state === 'in_progress' && d.live}
+              {#if d.held}
+                <button class="button small" type="button" onclick={() => run(() => api.discard(d.id), 'Discarded')}>Discard</button>
+                <button class="button small" type="button" onclick={() => run(() => api.keep(d.id), 'Saving')}>Keep</button>
+              {:else if d.state === 'in_progress' && d.live}
                 <button class="button small" type="button" onclick={() => run(() => api.pause(d.id), 'Paused')}>Pause</button>
-              {:else if (d.state === 'paused' || d.state === 'interrupted') && d.live}
+              {:else if (d.state === 'paused' || d.state === 'interrupted') && d.live && !isBlocked(d)}
                 <button class="button small" type="button" onclick={() => run(() => api.resume(d.id), 'Resumed')}>Resume</button>
               {/if}
-              {#if isActive(d) && d.live}
+              {#if isActive(d) && d.live && !d.held}
                 <button class="button small" type="button" onclick={() => run(() => api.cancel(d.id), 'Cancelled')}>Cancel</button>
               {/if}
-              {#if d.state === 'cancelled' || d.state === 'interrupted' || (d.state === 'complete' && d.fileExists === false)}
+              {#if d.state === 'cancelled' || (d.state === 'interrupted' && !isBlocked(d)) || (d.state === 'complete' && d.fileExists === false)}
                 <button class="button small" type="button" onclick={() => run(() => api.retry(d.id), 'Downloading again')}>Retry</button>
               {/if}
               {#if openable(d)}
@@ -284,6 +291,12 @@
   }
   .kind {
     flex: none;
+  }
+  /* DL-010: why a held download waits (warning colour, wraps under the name). */
+  .held-why {
+    margin: 2px 0 0;
+    color: var(--warning);
+    font-size: var(--text-sm);
   }
   .sr {
     position: absolute;

@@ -141,6 +141,8 @@ TEST(SettingsSchema, BoolValidation) {
   EXPECT_TRUE(ValidateSetting(kDownloadsAskWhereKey, false).ok);
   EXPECT_FALSE(ValidateSetting(kDownloadsAskWhereKey, int64_t{1}).ok);
   EXPECT_FALSE(ValidateSetting(kDownloadsAskWhereKey, std::string("true")).ok);
+  EXPECT_TRUE(ValidateSetting(kDownloadsWarnRiskyKey, false).ok);  // DL-010
+  EXPECT_FALSE(ValidateSetting(kDownloadsWarnRiskyKey, int64_t{0}).ok);
 }
 
 TEST(SettingsSchema, DirectoryValidation) {

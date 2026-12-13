@@ -1,4 +1,4 @@
-// Covers: DL-008, DL-009 (Smart Downloads: categories, sections, search; src/pages/downloads/organize.ts and the
+// Covers: DL-008, DL-009, DL-010 (held downloads and antivirus blocks: the held/error fields of model.ts) (Smart Downloads: categories, sections, search; src/pages/downloads/organize.ts and the
 // kind fields of src/components/downloads/model.ts), EXT-011 (extension menu model, src/components/extensions/model.ts)
 //
 // Run with `npm test` (the TypeScript sources are transpiled in memory with the typescript package).
@@ -170,4 +170,27 @@ test('extension menu: site access reply parsing and choices', () => {
   assert.equal(ext.parseSiteAccess({ access: 'click' }).canRemove, true);
   assert.equal(ext.choiceLabel('site', 'example.com'), 'On example.com');
   assert.equal(ext.choiceLabel('click', ''), 'When you click it');
+});
+
+test('DL-010: held downloads and antivirus blocks', () => {
+  const base = { id: 1, url: 'http://example.com/setup.exe', fileName: 'setup.exe', state: 'in_progress', danger: 'dangerous' };
+  const held = model.parseDownload({ ...base, held: 'insecure' });
+  assert.equal(held.held, 'insecure');
+  assert.equal(model.statusText(held), 'Waiting for you: keep or discard?');
+  assert.match(model.heldMessage(held), /unsecured connection \(http\)/);
+  // A reason this UI does not know still shows as held; a missing or wrong-typed one is not held.
+  assert.equal(model.parseDownload({ ...base, held: 'future-reason' }).held, 'risky');
+  assert.equal(model.parseDownload({ ...base, held: 7 }).held, '');
+  assert.equal(model.parseDownload(base).held, '');
+  for (const reason of ['shell-file', 'disguised', 'data-url', 'foreign-blob', 'no-gesture']) {
+    assert.ok(model.heldMessage(model.parseDownload({ ...base, held: reason })).includes('setup.exe'), reason);
+  }
+  const virus = model.parseDownload({ ...base, state: 'interrupted', error: 'virus' });
+  assert.ok(model.isBlocked(virus));
+  assert.equal(model.statusText(virus), 'Failed · Blocked: your antivirus found a threat and removed it');
+  assert.ok(!model.isBlocked(model.parseDownload({ ...base, state: 'interrupted', error: 'network' })));
+  const removed = model.parseDownload({ ...base, state: 'interrupted', error: 'removed' });
+  assert.ok(model.isBlocked(removed));
+  assert.match(model.statusText(removed), /antivirus/);
+  assert.ok(!model.isBlocked(model.parseDownload({ ...base, state: 'complete', error: 'virus' })));
 });

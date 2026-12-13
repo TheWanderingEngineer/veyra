@@ -85,6 +85,8 @@ inline constexpr std::string_view kAutoHideLingers[] = {"150", "300", "600", "10
 // Registered by the downloads feature; editable here once it exists.
 inline constexpr char kDownloadsDirectoryKey[] = "downloads.directory";
 inline constexpr char kDownloadsAskWhereKey[] = "downloads.askWhere";
+// DL-010: hold risky downloads before saving (default on).
+inline constexpr char kDownloadsWarnRiskyKey[] = "downloads.warnRisky";
 // Registered by the bookmarks feature (TB-004, app/core/bookmarks_bar.h
 // kShowBarPref): the bookmarks bar above the page.
 inline constexpr char kBookmarksBarKey[] = "bookmarks.showBar";

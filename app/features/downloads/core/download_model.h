@@ -57,6 +57,9 @@ struct DownloadRecord {
   int64_t end_time = 0;      // 0 while active.
   int interrupt_reason = 0;  // cef_download_interrupt_reason_t, 0 = none.
   bool is_private = false;   // Private window (INC-006): never persisted.
+  // DL-010: why the download is held before it is saved (RiskReasonName in
+  // download_risk.h), "" when it is not. Never persisted.
+  std::string held;
 };
 
 // Last path component of a '/' or '\' separated path.

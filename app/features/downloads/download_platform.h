@@ -34,6 +34,10 @@ ZoneResult EnsureZoneIdentifier(const std::string& path, const std::string& cont
                                 bool strip_urls);
 // Current Zone.Identifier contents ("" if none). Blocking.
 std::string ReadZoneIdentifier(const std::string& path);
+// True when Chromium marked |path| as downloaded from the internet
+// (Windows: a Zone.Identifier stream; macOS: com.apple.quarantine). Chromium
+// does that when the download completes. Blocking.
+bool HasSourceMark(const std::string& path);
 
 // Taskbar progress of the top-level window that contains |child| (a native
 // browser window handle). UI thread only.

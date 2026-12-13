@@ -19,7 +19,7 @@ export interface Download {
   private: boolean;
   /** Controllable in this session (pause/resume/cancel). */
   live: boolean;
-  /** "network" | "file" | "server" | "shutdown" | "crash" | "" for interrupted downloads. */
+  /** "network" | "file" | "server" | "shutdown" | "crash" | "virus" | "blocked" | "security" | "removed" | "" for interrupted downloads. */
   error: string;
   /** Only from downloads.list, for complete downloads. */
   fileExists?: boolean;
@@ -29,7 +29,13 @@ export interface Download {
   kind: Kind;
   /** Category from the file's first bytes (downloads.list only, finished files on disk); wins over |kind|. */
   fileKind?: Kind;
+  /** DL-010: why it waits for Keep / Discard before it is saved ("" = not held). */
+  held: HeldReason | '';
 }
+
+/** DL-010 (app/features/downloads/core/download_risk.h RiskReasonName). */
+export type HeldReason = 'shell-file' | 'disguised' | 'insecure' | 'data-url' | 'foreign-blob' | 'no-gesture' | 'risky';
+const HELD: HeldReason[] = ['shell-file', 'disguised', 'insecure', 'data-url', 'foreign-blob', 'no-gesture'];
 
 /** DL-008 categories (app/features/downloads/core/file_kind.h). */
 export type Kind = 'documents' | 'images' | 'video' | 'audio' | 'archives' | 'apps' | 'code' | 'other';
@@ -71,6 +77,8 @@ export function parseDownload(v: unknown): Download | null {
     error: str(v.error, 32),
     mime: str(v.mime, 128),
     kind: KINDS.find((k) => k === v.kind) ?? 'other',
+    // An unknown reason still shows Keep / Discard (a newer browser's reason).
+    held: typeof v.held === 'string' && v.held ? (HELD.find((h) => h === v.held) ?? 'risky') : '',
   };
   const fileKind = KINDS.find((k) => k === v.fileKind);
   if (fileKind) d.fileKind = fileKind;
@@ -138,13 +146,22 @@ const ERRORS: Record<string, string> = {
   server: 'Server error',
   shutdown: 'Veyra was closed',
   crash: 'Veyra stopped',
+  virus: 'Blocked: your antivirus found a threat and removed it',
+  blocked: 'Blocked by your computer’s security settings',
+  security: 'Blocked: the security check failed',
+  removed: 'Removed right after downloading, most likely by your antivirus',
 };
+
+/** The antivirus or a policy stopped it: never offered again (no Retry / Resume). */
+export const isBlocked = (d: Download): boolean =>
+  d.state === 'interrupted' && (d.error === 'virus' || d.error === 'blocked' || d.error === 'security' || d.error === 'removed');
 
 /** One-line status: progress, result or failure reason. */
 export function statusText(d: Download): string {
   const size = d.totalBytes > 0 ? `${formatBytes(d.receivedBytes)} of ${formatBytes(d.totalBytes)}` : formatBytes(d.receivedBytes);
   switch (d.state) {
     case 'in_progress': {
+      if (d.held) return 'Waiting for you: keep or discard?';
       const left = timeLeft(d);
       return [size, d.speed > 0 ? `${formatBytes(d.speed)}/s` : '', left ? `${left} left` : ''].filter(Boolean).join(' · ');
     }
@@ -169,4 +186,25 @@ export function dangerMessage(d: Download): string {
   return d.danger === 'dangerous'
     ? `“${d.fileName}” can run programs or change your computer. Open it only if you trust where it came from.`
     : `“${d.fileName}” is an archive or disk image that may contain programs. Open it only if you trust where it came from.`;
+}
+
+/** DL-010: why a held download waits, in plain words (the notice bar says the same: downloads_feature.cc HeldText). */
+export function heldMessage(d: Download): string {
+  const name = `“${d.fileName}”`;
+  switch (d.held) {
+    case 'shell-file':
+      return `${name} is a Windows shortcut-type file that can leak your Windows sign-in just by being shown in a folder. Sites almost never need to send it.`;
+    case 'disguised':
+      return `${name} is a program made to look like a document or picture.`;
+    case 'insecure':
+      return `${name} is a program sent over an unsecured connection (http): it could have been swapped on the way.`;
+    case 'data-url':
+      return `${name} is a program the page made up itself, not a file from its server.`;
+    case 'foreign-blob':
+      return `${name} is a program made by another site than the one you are on.`;
+    case 'no-gesture':
+      return `This site started downloading the program ${name} without a click from you.`;
+    default:
+      return `${name} looks risky.`;
+  }
 }
