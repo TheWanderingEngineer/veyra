@@ -90,6 +90,8 @@ inline constexpr char kDownloadsWarnRiskyKey[] = "downloads.warnRisky";
 // Registered by the bookmarks feature (TB-004, app/core/bookmarks_bar.h
 // kShowBarPref): the bookmarks bar above the page.
 inline constexpr char kBookmarksBarKey[] = "bookmarks.showBar";
+// SEC-020: "Always use secure connections" (HTTPS-Only), registered by app/features/httpsonly (default off).
+inline constexpr char kHttpsOnlyKey[] = "security.httpsOnly";
 
 // ---------------------------------------------------------------- theme
 

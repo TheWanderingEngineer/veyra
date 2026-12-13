@@ -48,6 +48,7 @@ Types:
 | `tabs.afterClose` | string | `recent`, `next` | `recent` (TAB-019: closing the active tab shows the tab used before it, or the one next to it) | settings |
 | `downloads.directory` | string | `""` (OS default) or an absolute folder path ≤ 1024 bytes: `C:\…`, `\\server\share\…` or `/…`; no control characters, no `..` component; trailing separators removed | `""` | downloads |
 | `downloads.askWhere` | boolean | | (downloads) | downloads |
+| `security.httpsOnly` | boolean | | `false` (SEC-020: "Always use secure connections", docs/bridge/httpsonly.md) | httpsonly |
 
 Any other key, or a listed key that no feature registered, fails with 400 `unknown setting`. A value of the wrong
 JSON type or outside the choices fails with 400 and a message such as `appearance.theme: not one of the choices`.

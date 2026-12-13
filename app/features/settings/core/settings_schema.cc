@@ -180,6 +180,7 @@ const std::vector<KeySpec>& EditableKeys() {
     out.push_back({kDownloadsAskWhereKey, Kind::kBool});
     out.push_back({kDownloadsWarnRiskyKey, Kind::kBool});  // DL-010
     out.push_back({kBookmarksBarKey, Kind::kBool});
+    out.push_back({kHttpsOnlyKey, Kind::kBool});  // SEC-020
     std::sort(out.begin(), out.end(),
               [](const KeySpec& a, const KeySpec& b) { return a.key < b.key; });
     return out;

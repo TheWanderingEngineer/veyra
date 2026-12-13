@@ -11,8 +11,11 @@
   import { api, onPageEvent, type HistorySettings } from './api';
   import { go, privacy, type DnsMode, type PrivacySettings, type ReferrerPolicy, type WebRtcPolicy } from './privacyApi';
   import StatePanel from '../../components/feedback/StatePanel.svelte';
+  import { prefs } from './prefs.svelte';
 
   let { say, show }: SectionProps = $props();
+  // SEC-020: "Always use secure connections" (a profile pref of app/features/httpsonly).
+  const httpsOnly = $derived(prefs.get('security.httpsOnly'));
 
   const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -301,9 +304,21 @@
   </div>
 {/if}
 
-{#if show('referrer') || show('webrtc') || show('secure-dns')}
+{#if show('https-only') || show('referrer') || show('webrtc') || show('secure-dns')}
   <h3>Security</h3>
   <div class="card">
+    {#if httpsOnly && show('https-only')}
+      <div class="row" id="https-only">
+        <div class="text">
+          <label class="label" for="pv-https-only">Always use secure connections</label>
+          <span class="hint"
+            >Opens sites over https. If a site has no secure version, Veyra warns you first: on plain http, your
+            internet provider or others on the network can see and change the page.</span
+          >
+        </div>
+        <Switch id="pv-https-only" checked={httpsOnly.value === true} disabled={!httpsOnly.editable} onchange={(e) => prefs.set('security.httpsOnly', e.currentTarget.checked)} />
+      </div>
+    {/if}
     {#if show('referrer')}
       <div class="row" id="referrer">
         <div class="text">

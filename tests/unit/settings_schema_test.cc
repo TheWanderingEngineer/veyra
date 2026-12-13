@@ -143,6 +143,8 @@ TEST(SettingsSchema, BoolValidation) {
   EXPECT_FALSE(ValidateSetting(kDownloadsAskWhereKey, std::string("true")).ok);
   EXPECT_TRUE(ValidateSetting(kDownloadsWarnRiskyKey, false).ok);  // DL-010
   EXPECT_FALSE(ValidateSetting(kDownloadsWarnRiskyKey, int64_t{0}).ok);
+  EXPECT_TRUE(ValidateSetting(kHttpsOnlyKey, true).ok);  // SEC-020
+  EXPECT_FALSE(ValidateSetting(kHttpsOnlyKey, std::string("on")).ok);
 }
 
 TEST(SettingsSchema, DirectoryValidation) {
