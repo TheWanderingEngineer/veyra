@@ -10,7 +10,7 @@
     2. opens a private window on a page of the built-in loopback fixture server
        (http://127.0.0.1:<port>/page?...&veyra_private_test=<token>, app/core/test_fixtures.cc; its response
        sets a cookie and is cacheable) and writes a cookie, localStorage, sessionStorage, IndexedDB and Cache
-       Storage entry named after the token;
+       Storage entry named after the token and registers a service worker (its script URL names the token);
     3. checks the cookie exists in the private (in-memory) cookie store, that the private tab uses the
        private context, that third-party cookies are blocked and that veyra://newtab/ loads in the private
        window with its private marker;

@@ -1172,6 +1172,8 @@ void VeyraWindow::RunPrivateTestStep(int step) {
           "x.objectStore('s').put('" + k + "','k');};}catch(e){}"
           "try{caches.open('vpt_" + k + "').then(c=>c.put('/vpt_" + k +
           "',new Response('" + k + "')));}catch(e){}"
+          // A service worker registration (in memory in a private window).
+          "try{navigator.serviceWorker.register('/sw.js?vpt_" + k + "=1');}catch(e){}"
           "document.title='vpt-done';";
       tab->browser->GetMainFrame()->ExecuteJavaScript(js, tab->url, 0);
       // The new tab page in the same private window (scheme handlers on the

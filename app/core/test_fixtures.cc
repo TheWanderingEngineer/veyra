@@ -249,6 +249,13 @@ class FixtureHandler : public CefServerHandler {
     } else if (path == "/link/empty") {
       server->SendHttpResponse(connection_id, 204, "text/plain", 0, headers);
       return;
+    } else if (path == "/sw.js") {
+      // A service worker (the private test registers one: INC-001).
+      body = "self.addEventListener('fetch',()=>{});";
+      headers.insert({"Cache-Control", "no-store"});
+      server->SendHttpResponse(connection_id, 200, "text/javascript", static_cast<int64_t>(body.size()), headers);
+      server->SendRawData(connection_id, body.data(), body.size());
+      return;
     } else if (path.rfind("/corpus/", 0) == 0) {
       const std::string n = HtmlEscape(path.substr(8));
       body = "<!doctype html><html><head><meta charset=utf-8><title>Corpus " + n +

@@ -394,7 +394,7 @@
             <label class="radio"><Radio name="range" checked={rangeChoice === r.id} onchange={() => (rangeChoice = r.id)} /> {r.label}</label>
           {/each}
         </fieldset>
-        <p class="hint">Cookies and cache stay. Some hidden lists of visited sites are removed in full (whatever the range) the next time Veyra starts.</p>
+        <p class="hint">Cookies and cache stay. Site visit scores are cleared now; some hidden lists of visited sites are removed the next time Veyra starts. Both in full, whatever the range.</p>
       {:else}
         <p>{pending.message}</p>
       {/if}
