@@ -249,7 +249,12 @@ BrowserProfile* ProfileHub::EnsureLoaded(int64_t id) {
     p->cache_path_ = root_ + kSep + entry->dir;
     std::error_code ec;
     std::filesystem::create_directories(veyra::PathFromUtf8(p->cache_path_), ec);
-    CleanChromiumProfileFiles(p->cache_path_);
+    const bool first_open =
+        std::find(contexts_created_.begin(), contexts_created_.end(), entry->dir) == contexts_created_.end();
+    if (CleanChromiumProfile(p->cache_path_, first_open).host_lists_cleared) {
+      VLOG(1) << "profiles: cleared the host lists of " << entry->dir;
+    }
+    if (first_open) contexts_created_.push_back(entry->dir);
     CefRequestContextSettings settings;
     CefString(&settings.cache_path) = p->cache_path_;
     settings.persist_session_cookies = true;

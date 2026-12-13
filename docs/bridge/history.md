@@ -12,9 +12,9 @@ keys are ignored.
 | `history.topSites` | `{limit: 1..24}` (required) | `{items: TopSite[]}` | sidebar, `veyra://newtab` |
 | `history.delete` | `{url: string 1..8192}` | `{ok: true}` | sidebar, `veyra://history` |
 | `history.deleteVisits` | `{ids: integer[] (1..500 items, each ≥ 1)}` | `{ok: true}` | sidebar, `veyra://history` |
-| `history.deleteRange` | `{from: number 0..1e15, to: number 0..1e15}`, `from ≤ to`, both inclusive | `{ok: true}` | sidebar, `veyra://history`, `veyra://settings` |
+| `history.deleteRange` | `{from: number 0..1e15, to: number 0..1e15, hostLists?: boolean}`, `from ≤ to`, both inclusive; `hostLists: true` (the time-range dialogs) also clears Chromium's host lists at the next start and the certificate-warning exceptions now (PRIV-022, [settings.md](settings.md) "Clear browsing data") | `{ok: true}` | sidebar, `veyra://history`, `veyra://settings` |
 | `history.deleteHost` | `{host: string}` (host or URL; normalized, see below) | `{ok: true}` | sidebar, `veyra://history` |
-| `history.clearAll` | `{}` | `{ok: true}` | sidebar, `veyra://history`, `veyra://settings` |
+| `history.clearAll` | `{}` (also clears Chromium's host lists at the next start and the certificate-warning exceptions now (PRIV-022, [settings.md](settings.md) "Clear browsing data")) | `{ok: true}` | sidebar, `veyra://history`, `veyra://settings` |
 | `history.getSettings` | `{}` | `{retentionDays: number, excludedHosts: string[]}` | sidebar, `veyra://history`, `veyra://settings` |
 | `history.setRetention` | `{days: 0..36500}` (0 = keep forever) | `{ok: true}` (prunes right away) | sidebar, `veyra://settings` |
 | `history.addExcludedHost` | `{host: string}` | `{ok: true}` | sidebar, `veyra://history`, `veyra://settings` |

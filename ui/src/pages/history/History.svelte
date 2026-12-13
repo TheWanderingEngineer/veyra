@@ -167,7 +167,7 @@
     const ms = RANGES.find((r) => r.id === rangeChoice)?.ms;
     if (ms === undefined) return Promise.resolve();
     const now = Date.now();
-    return ms === null ? api.clearAll() : api.deleteRange(Math.max(0, now - ms), now);
+    return ms === null ? api.clearAll() : api.deleteRange(Math.max(0, now - ms), now, true);
   }
 
   function open(e: MouseEvent, v: Visit): void {
@@ -394,7 +394,7 @@
             <label class="radio"><Radio name="range" checked={rangeChoice === r.id} onchange={() => (rangeChoice = r.id)} /> {r.label}</label>
           {/each}
         </fieldset>
-        <p class="hint">Only the history list is deleted; cookies and cache stay.</p>
+        <p class="hint">Cookies and cache stay. Some hidden lists of visited sites are removed in full (whatever the range) the next time Veyra starts.</p>
       {:else}
         <p>{pending.message}</p>
       {/if}

@@ -68,7 +68,10 @@ export const api = {
   },
   deleteVisits: (ids: number[]) => bridge.call('history.deleteVisits', { ids }),
   deleteUrl: (url: string) => bridge.call('history.delete', { url }),
-  deleteRange: (from: number, to: number) => bridge.call('history.deleteRange', { from, to }),
+  /** hostLists (the time-range dialog, not "Remove day"): Chromium's hidden lists of visited sites go too, at the
+   *  next start (PRIV-022). */
+  deleteRange: (from: number, to: number, hostLists = false) =>
+    bridge.call('history.deleteRange', hostLists ? { from, to, hostLists } : { from, to }),
   deleteHost: (host: string) => bridge.call('history.deleteHost', { host }),
   clearAll: () => bridge.call('history.clearAll'),
   excludeHost: (host: string) => bridge.call('history.addExcludedHost', { host }),

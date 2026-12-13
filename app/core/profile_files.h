@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -23,9 +24,65 @@ namespace veyra {
 //     saving off; Veyra never reads it (its favicons come from the tabs).
 const std::vector<std::string_view>& ChromiumProfileFilesToRemove();
 
+// Chromium's hidden lists of the sites a profile visited (PRIV-022, privacy
+// audit P4), relative to the profile directory ("/" between a folder and its
+// entry). Chrome empties them with "Clear browsing data"; Veyra cannot reach
+// them while the profile runs (CEF has no API for them and Chromium keeps the
+// files open), so a clear leaves a marker and they go at the next start
+// (RequestHostListsClear):
+//   - "Network/Network Persistent State": HTTP/2 + HTTP/3 hints per server
+//     (every host contacted) and the computer's own public address;
+//   - "Network/Reporting and NEL": reporting endpoints of visited sites;
+//   - "Network/TransportSecurity": HSTS entries learned from sites (hashed
+//     hosts; the built-in preload list is not in it);
+//   - "Network/SCT Auditing Pending Reports": certificate reports per site;
+//   - "Shared Dictionary": compression dictionaries sites stored (cache);
+//   - "DIPS": sites with storage / user interaction (bounce tracking data);
+//   - "Network/Trust Tokens" (private state tokens per issuer site),
+//     "PersistentOriginTrials", "Site Characteristics Database",
+//     "heavy_ad_intervention_opt_out.db", "BudgetDatabase": per-origin site
+//     data of web platform features.
+// Kept: "Network/Device Bound Sessions" (sign-ins bound to cookies that a
+// history clear keeps), the cookie jar and site storage, and the per-site
+// content settings in "Preferences" (site/media engagement, client hints).
+// Every one is rebuilt empty by Chromium when it starts.
+const std::vector<std::string_view>& ChromiumHostListFiles();
+
+// Name of the marker file in the profile's Veyra data folder
+// (<profile>/Veyra/<name>) that asks the next start to remove
+// ChromiumHostListFiles().
+inline constexpr std::string_view kHostListsClearMarker = "clear-host-lists.pending";
+
+// Leaves the marker in <profile_dir>/Veyra (created if missing) with the time
+// of the request (ms since the epoch, informational). The whole lists go at
+// the next start whatever time range was cleared: they hold no per-visit
+// times worth keeping (Chrome itself clears most of them in full). False if
+// the marker cannot be written.
+bool RequestHostListsClear(const std::string& profile_dir, int64_t now_ms);
+
+// The profile directory of a feature's data folder (FeatureHost::DataDir(),
+// "<profile>/Veyra"); empty if |data_dir| is not such a folder.
+std::string ProfileDirOfDataDir(const std::string& data_dir);
+
+// True while a clear of the host lists waits for the next start.
+bool HostListsClearPending(const std::string& profile_dir);
+
+// What CleanChromiumProfileFiles did.
+struct ProfileCleanResult {
+  int removed = 0;            // files or folders removed (both lists)
+  bool host_lists_cleared = false;  // a pending marker was carried out
+};
+
 // Removes every entry of ChromiumProfileFilesToRemove() (with SQLite's
-// "-journal" / "-wal" / "-shm" files) from |profile_dir| (UTF-8). Returns how
-// many files or folders were removed. Never follows a name outside the folder.
+// "-journal" / "-wal" / "-shm" files) from |profile_dir| (UTF-8). With a
+// pending marker and |host_lists_allowed| (Chromium does not have the profile
+// open: before the context is created for the first time in this run), also
+// every entry of ChromiumHostListFiles(); the marker goes once none of them
+// is left (a file still in use keeps it for the next start). Never follows a
+// name outside the folder.
+ProfileCleanResult CleanChromiumProfile(const std::string& profile_dir, bool host_lists_allowed);
+
+// CleanChromiumProfile(profile_dir, true).removed.
 int CleanChromiumProfileFiles(const std::string& profile_dir);
 
 }  // namespace veyra

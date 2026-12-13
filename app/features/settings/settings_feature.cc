@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -11,6 +12,7 @@
 #include <string>
 
 #include "app/core/internal_pages.h"
+#include "app/core/profile_files.h"
 #include "app/core/ui_scheme.h"
 #include "app/features/settings/core/palette_spec.h"
 #include "app/features/settings/core/settings_schema.h"
@@ -161,6 +163,14 @@ class DeleteCookiesCallback : public CefDeleteCookiesCallback {
  private:
   std::function<void(int)> done_;
   IMPLEMENT_REFCOUNTING(DeleteCookiesCallback);
+};
+
+// For CEF calls whose result nobody waits for (CEF calls OnComplete without a
+// null check: always pass one).
+class NoopCompletion : public CefCompletionCallback {
+ public:
+  void OnComplete() override {}
+  IMPLEMENT_REFCOUNTING(NoopCompletion);
 };
 
 class CompletionCallback : public CefCompletionCallback {
@@ -449,6 +459,11 @@ void SettingsFeature::Reset(const BridgeRequest& request,
 
 // HIS-003 (partial): cookies and the HTTP cache of this profile (its own
 // request context). Private windows keep their own in-memory data.
+// PRIV-022: either one also asks the next start to remove Chromium's hidden
+// lists of visited sites (app/core/profile_files.h: HTTP/3 hints, NEL, HSTS,
+// DIPS, ...), which CEF cannot clear while the profile runs; the reply says
+// so ("restartPending"). Cookies also take the HTTP auth logins (Chrome
+// clears them with cookies).
 void SettingsFeature::ClearBrowsingData(const BridgeRequest& request,
                                         BridgeCallback callback) {
   auto flag = [&](const char* name, bool* out) {
@@ -475,11 +490,18 @@ void SettingsFeature::ClearBrowsingData(const BridgeRequest& request,
     ReplyError(callback, 503, "not available");
     return;
   }
+  const std::string profile_dir = ProfileDirOfDataDir(host_->DataDir());
+  const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                             std::chrono::system_clock::now().time_since_epoch())
+                             .count();
+  const bool restart_pending = RequestHostListsClear(profile_dir, now_ms);
+  if (!restart_pending) LOG(WARNING) << "settings: cannot ask for the host lists clear";
   auto deleted = std::make_shared<int>(0);
   auto barrier = std::make_shared<Barrier>(
-      (cookies ? 1 : 0) + (cache ? 1 : 0), [callback, deleted, cookies] {
+      (cookies ? 1 : 0) + (cache ? 1 : 0), [callback, deleted, cookies, restart_pending] {
         CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
         out->SetBool("ok", true);
+        out->SetBool("restartPending", restart_pending);
         if (cookies) out->SetInt("cookiesDeleted", *deleted);
         ReplyDictionary(callback, out);
       });
@@ -493,6 +515,7 @@ void SettingsFeature::ClearBrowsingData(const BridgeRequest& request,
       LOG(WARNING) << "DeleteCookies failed";
       barrier->Done();
     }
+    context->ClearHttpAuthCredentials(new NoopCompletion());
   }
   if (cache) {
     context->ClearHttpCache(new CompletionCallback([barrier] { barrier->Done(); }));

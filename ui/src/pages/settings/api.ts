@@ -169,7 +169,8 @@ export const api = {
   excludeHost: (host: string) => bridge.call('history.addExcludedHost', { host }),
   includeHost: (host: string) => bridge.call('history.removeExcludedHost', { host }),
   clearHistory: () => bridge.call('history.clearAll'),
-  deleteHistoryRange: (from: number, to: number) => bridge.call('history.deleteRange', { from, to }),
+  /** hostLists: Chromium's hidden lists of visited sites go too, at the next start (PRIV-022). */
+  deleteHistoryRange: (from: number, to: number) => bridge.call('history.deleteRange', { from, to, hostLists: true }),
 
   newtab: async () => parseNtp(await bridge.call('newtab.getConfig')),
   setNewtab: async (partial: Record<string, unknown>) => parseNtp(await bridge.call('newtab.setConfig', partial)),
