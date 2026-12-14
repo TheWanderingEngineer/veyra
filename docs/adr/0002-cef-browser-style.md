@@ -134,6 +134,18 @@ Memory, 10 tabs (RSS of the process tree): spike 1943 MB own windows vs 1898 MB 
 Veyra results (`tests/window/mac_chrome_tabs_e2e_mac.sh`, Veyra's own test hooks, posted NSEvents, CDP on a test
 port): 26/26 in three runs on the final build with the app not in front (the key/hover checks then skip as INFO); with the app in front, run 1 passed every input check (typing, key look, hover, click back) and a later run lost the first click into the page (see KNOWN_GAPS #14). Full Mac suite (`tools/test/run_all_mac.sh`, screen locked at the start) against the same day's Alloy baseline: equal or better everywhere except page full screen in a normal window (fullscreen, layout, clipguard: open, KNOWN_GAPS #14) and tabsplus's two-tab drag; FedCM now works with Chrome-style tabs (`tests/stability/fedcm_e2e_mac.sh`: the request reaches the identity provider, no crash; still blocked for Alloy tabs).
 
+Follow-up (2026-12-14, evening; the Mac screen stayed locked throughout, so Veyra could never become the active app):
+page full screen in a normal window was the blocker. Chromium makes the browser's own window full screen for a page
+(`BrowserView::ProcessFullscreen` on the tab window's widget, then a posted `-toggleFullScreen:`), which AppKit refuses
+for a child window, and Chromium gave the page's full screen up. The tab windows now answer that toggle themselves
+(`KeepTabWindowsOutOfFullScreen`: AppKit's will/did delegate calls, the window stays where it is) while Veyra takes the
+browser window to full screen as for Alloy tabs; not seen working yet, since with the screen locked no window can
+enter full screen at all (`fullscreen_e2e_mac.sh`: even the system full screen case fails). So **Alloy stays the
+default and Chrome-style tabs are an opt-in, `--veyra-chrome-tabs`** (release builds too). With the opt-in:
+`mac_chrome_tabs_e2e_mac.sh` 26/26 (memory 2213 vs 2183 MB), `fedcm_e2e_mac.sh` 11/11, `tabsplus` 10/10 after main's
+`tabDrag.ts` lazy-module fix (the two-tab drag failure was that race). Default (Alloy) full Mac suite: 40 of 43 suites
+pass; clipguard and fullscreen need the app in front, wheel fails the same 2 trackpad checks as main.
+
 Learned on the way: Chromium shows a background tab's hidden window by itself when that tab asks for a permission,
 without attaching it to the parent (it appeared over the active page and did not follow the window); the platform now
 hides it again and re-attaches shown ones (`ReconcileOwnWindow`). Child windows lose their `parentWindow` while
