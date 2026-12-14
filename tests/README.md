@@ -27,6 +27,14 @@ All scripts are Windows PowerShell 5.1 compatible (they also run under PowerShel
 
 Shared helpers live in `security/VeyraTestCommon.psm1`.
 
+**Run everything (Windows)**: `tools\test\run_all_win.ps1` runs every e2e suite one after another (one window at a
+time) and writes `<suite>.log` (UTF-8) plus `summary.txt` (exit code per suite) to `-LogDir`. Parameters: `-ExePath`
+(default main's dev build `E:\veyra_wt\main_dev`), `-LogDir`, `-TmpRoot`, `-Only a,b`, `-UserPrefix veyratest-<name>`
+(names the sync test accounts), `-TestServer` (the throwaway sync server `agent_tools_srv` needs, default
+`http://100.74.232.97:8791/`: without one answering `/healthz` that suite is reported `SKIPPED` with how to start it).
+Suites on the live sync server are spaced 70 s apart (its rate limit). Example for a helper's build:
+`powershell -File tools\test\run_all_win.ps1 -ExePath E:\veyra_wt\<name>\app\Release\veyra.exe -LogDir E:\veyra_wt\e2e_<name> -UserPrefix veyratest-<name>`.
+
 ## Local fixtures (TST-004)
 
 No test depends on an external website. The script-driven suites start their own node fixture servers

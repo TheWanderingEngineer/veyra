@@ -1360,6 +1360,10 @@ class VeyraWindow : public CefWindowDelegate,
   // to the tab that requested it.
   std::deque<int> pending_tab_ids_;
   int creating_tab_id_ = 0;
+  // Feature::ReadyForTabCreation wait (StartNextTabCreation): time waited so
+  // far (the limit once the features were ready), and a poll is posted.
+  int tab_creation_waited_ms_ = 0;
+  bool tab_creation_wait_posted_ = false;
 
   // Installed extensions (EXT-003), from the profile's own data.
   std::string profile_dir_;

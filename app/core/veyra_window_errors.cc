@@ -272,8 +272,14 @@ void VeyraWindow::ShowCrashedPage(Tab* tab, TerminationStatus status,
 //  3. History: page A -> failure -> Back shows A, Forward shows the error page.
 //  4. A renderer crash (chrome://crash) shows the crashed page with the old
 //     title; Retry goes back to the crashed page.
+// Each check waits for its state (polled every 250 ms, up to 20 s) instead of
+// a fixed delay: on a busy machine a new renderer (the crashed page needs one)
+// took more than 4 s to start, and the check used to run first.
 void VeyraWindow::RunErrorPageSelfTestStep(int step, int next_step) {
   if (!window_) return;
+  static int polls = 0;
+  constexpr int kPollMs = 250;
+  constexpr int kMaxPolls = 80;
   static constexpr char kFailUrl[] = "http://127.0.0.1:1/";
   static constexpr char kBeforeUrl[] = "data:text/html,before";
   static constexpr char kCrashUrl[] = "data:text/html,crashtest";
@@ -303,41 +309,62 @@ void VeyraWindow::RunErrorPageSelfTestStep(int step, int next_step) {
   const bool fail_shown = tab && on_error && params.url == kFailUrl &&
                           tab->url == kFailUrl &&
                           tab->last_failed_url == kFailUrl;
+  // True when step |step| may report: its state is there, or the wait is over
+  // (then it reports FAIL). Otherwise the same step runs again shortly.
+  auto ready = [&](bool ok) {
+    if (ok || polls >= kMaxPolls) {
+      polls = 0;
+      return true;
+    }
+    ++polls;
+    CefPostDelayedTask(TID_UI,
+                       base::BindOnce(&VeyraWindow::RunErrorPageSelfTestStep,
+                                      CefRefPtr<VeyraWindow>(this), step, next_step),
+                       kPollMs);
+    return false;
+  };
   switch (step) {
     case 0:
       NewTab(kFailUrl, /*activate=*/true);
       self_test_error_tab_id_ = tabs_.back()->id;
       break;
     case 1:
+      if (!ready(fail_shown && entries == 1)) return;
       report("error-page", fail_shown && entries == 1);
       if (browser) {
         self_test_error_count_ = tab->error_pages_shown;
         browser->Reload();  // Same path as F5 / the sidebar's Reload.
       }
       break;
-    case 2:
-      report("error-retry", fail_shown && entries == 1 &&
-                                tab->error_pages_shown ==
-                                    self_test_error_count_ + 1);
+    case 2: {
+      const bool ok = fail_shown && entries == 1 &&
+                      tab->error_pages_shown == self_test_error_count_ + 1;
+      if (!ready(ok)) return;
+      report("error-retry", ok);
       if (browser) browser->GetMainFrame()->LoadURL(kBeforeUrl);
       delay_ms = 2500;
       break;
+    }
     case 3:
       if (browser) browser->GetMainFrame()->LoadURL(kFailUrl);
       break;
     case 4:
+      if (!ready(fail_shown && entries == 3)) return;
       report("error-history-new", fail_shown && entries == 3);
       if (browser) browser->GoBack();
       delay_ms = 2500;
       break;
-    case 5:
-      report("error-history-back",
-             tab && frame_url == kBeforeUrl && tab->url == kBeforeUrl &&
-                 tab->can_go_forward);
+    case 5: {
+      const bool ok = tab && frame_url == kBeforeUrl && tab->url == kBeforeUrl &&
+                      tab->can_go_forward;
+      if (!ready(ok)) return;
+      report("error-history-back", ok);
       if (browser) browser->GoForward();
       delay_ms = 3000;
       break;
+    }
     case 6:
+      if (!ready(fail_shown && entries == 3)) return;
       report("error-history-forward", fail_shown && entries == 3);
       NewTab(kCrashUrl, /*activate=*/true);
       self_test_crash_tab_id_ = tabs_.back()->id;
@@ -346,16 +373,18 @@ void VeyraWindow::RunErrorPageSelfTestStep(int step, int next_step) {
     case 7:
       if (browser) browser->GetMainFrame()->LoadURL("chrome://crash");
       break;
-    case 8:
-      report("crashed-page", tab && on_error &&
-                                 params.kind == ErrorPageKind::kCrashed &&
-                                 tab->url == kCrashUrl &&
-                                 tab->title ==
-                                     "Page crashed - reload to try again");
+    case 8: {
+      const bool ok = tab && on_error && params.kind == ErrorPageKind::kCrashed &&
+                      tab->url == kCrashUrl &&
+                      tab->title == "Page crashed - reload to try again";
+      if (!ready(ok)) return;
+      report("crashed-page", ok);
       if (tab) RetryErrorPage(tab->id);
       delay_ms = 3000;
       break;
+    }
     case 9:
+      if (!ready(tab && frame_url == kCrashUrl && tab->url == kCrashUrl)) return;
       report("crashed-retry", tab && frame_url == kCrashUrl &&
                                   tab->url == kCrashUrl);
       CefPostDelayedTask(TID_UI,

@@ -1516,6 +1516,37 @@ int VeyraWindow::AllocateTabId() { return g_next_tab_id++; }
 
 void VeyraWindow::StartNextTabCreation() {
   if (creating_tab_id_ != 0 || !tab_container_) return;
+  // Feature::ReadyForTabCreation: data every tab gets at creation is still
+  // loading (Shields' engine on a fresh profile's first start). A tab created
+  // now would lack it for its whole life (each site it visits would load
+  // once more for Shields), so wait for it, polling, at most
+  // kTabCreationWaitMs per window.
+  constexpr int kTabCreationWaitMs = 2000;
+  constexpr int kTabCreationPollMs = 20;
+  if (!pending_tab_ids_.empty() && tab_creation_waited_ms_ < kTabCreationWaitMs) {
+    bool ready = true;
+    Features().ForEach([&](Feature& f) { ready = ready && f.ReadyForTabCreation(); });
+    if (!ready) {
+      if (!tab_creation_wait_posted_) {
+        tab_creation_wait_posted_ = true;
+        CefPostDelayedTask(TID_UI,
+                           base::BindOnce(
+                               [](CefRefPtr<VeyraWindow> self) {
+                                 self->tab_creation_wait_posted_ = false;
+                                 self->tab_creation_waited_ms_ += kTabCreationPollMs;
+                                 self->StartNextTabCreation();
+                               },
+                               CefRefPtr<VeyraWindow>(this)),
+                           kTabCreationPollMs);
+      }
+      return;
+    }
+    if (tab_creation_waited_ms_ > 0) {
+      LOG(WARNING) << "window: tab creation waited " << tab_creation_waited_ms_
+                   << " ms for tab data (Shields engine)";
+    }
+    tab_creation_waited_ms_ = kTabCreationWaitMs;  // Ready: no more checks here.
+  }
   while (!pending_tab_ids_.empty()) {
     const int id = pending_tab_ids_.front();
     pending_tab_ids_.pop_front();

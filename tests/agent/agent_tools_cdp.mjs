@@ -6,9 +6,10 @@
 //   3. calls every tool group against the profile and checks results, side effects (through the features' own
 //      bridge commands and pages), approval cards (their text, Allow / Deny) and that secrets never show.
 // Optional: a THROWAWAY veyra-sync server (argv[4]) for the Vault, Stash and sync success paths: a veyratest-*
-// account is registered and deleted at the end. Without it those tools must say "sign in".
+// account is registered (argv[5] names it, default veyratest-<random>) and deleted at the end. Without it those tools
+// must say "sign in".
 //
-//   node agent_tools_cdp.mjs <cdpPort> <win|mac> [syncServer]
+//   node agent_tools_cdp.mjs <cdpPort> <win|mac> [syncServer [username]]
 import http from 'node:http';
 import { cdp, check, failures, info, sleep, until } from '../workspace/ws_cdp_lib.mjs';
 
@@ -496,7 +497,7 @@ if (server) {
   settingsPage = st ? await C.connect(st) : null;
   check(!!settingsPage, 'the settings page is up (account setup)');
 }
-const username = 'veyratest-' + Math.random().toString(36).slice(2, 10);
+const username = process.argv[5] || 'veyratest-' + Math.random().toString(36).slice(2, 10);
 const pw = 'quiet harbor 74 glows';
 async function flowDone(what, ms = 120000) {
   let last = null;

@@ -16,7 +16,9 @@
 param(
   [string] $ExePath = '',
   [Parameter(Mandatory)] [string] $Server,
-  [string] $WorkDir = ''
+  [string] $WorkDir = '',
+  # The test account name (default veyratest-<random>).
+  [string] $User = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -34,7 +36,7 @@ function New-Root([string] $prefix) {
 }
 $portA = Get-FreePort
 $portB = Get-FreePort
-$user = 'veyratest-' + -join ((1..8) | ForEach-Object { [char[]]'abcdefghijkmnpqrstuvwxyz23456789' | Get-Random })
+$user = if ($User) { $User } else { 'veyratest-' + -join ((1..8) | ForEach-Object { [char[]]'abcdefghijkmnpqrstuvwxyz23456789' | Get-Random }) }
 $major = [int]((& node --version).TrimStart('v').Split('.')[0])
 $nodeArgs = @()
 if ($major -lt 22) { $nodeArgs += '--experimental-websocket' }

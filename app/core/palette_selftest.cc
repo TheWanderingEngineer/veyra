@@ -236,7 +236,10 @@ void VeyraWindow::RunPaletteTestStep(int step) {
       }
       std::string titles;
       for (const TabInfo& info : profile_->host().AllTabs()) {
-        titles += " [" + std::to_string(info.window_id) + "] " + info.title;
+        // The browser id (0: no browser yet) and whether it sleeps tell a tab that never loaded from one
+        // that loaded something else.
+        titles += " [" + std::to_string(info.window_id) + "] " + info.title + " (browser " +
+                  std::to_string(info.browser_id) + (info.sleeping ? ", sleeping)" : ")");
       }
       Check("second-window-tabs", loaded, "polls=" + std::to_string(t.polls) + titles);
       window_->Activate();

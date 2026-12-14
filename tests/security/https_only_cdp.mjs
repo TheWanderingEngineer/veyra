@@ -164,7 +164,16 @@ if (!ui) {
   process.exit(1);
 }
 
-const pageTargets = async () => (await targets()).filter((x) => x.type === 'page' && !x.url.startsWith('veyra://ui/'));
+// Tabs only: not the sidebar, not the Quick Wheel's hidden page (created shortly after start, it could be taken
+// for the tab openTab just opened) and not DevTools.
+const pageTargets = async () =>
+  (await targets()).filter(
+    (x) =>
+      x.type === 'page' &&
+      !x.url.startsWith('veyra://ui/') &&
+      !x.url.startsWith('veyra://wheel') &&
+      !x.url.startsWith('devtools:'),
+  );
 /** Opens |url| in a new foreground tab; resolves with the target id of the new tab (by its first URL change). */
 async function openTab(url) {
   const before = new Set((await pageTargets()).map((t) => t.id));
