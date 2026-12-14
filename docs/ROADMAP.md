@@ -13,9 +13,11 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
    without Gatekeeper warnings. Owner decision (cost).
 3. **Mac: Chrome-style tabs** (KNOWN_GAPS #14): built 2026-12-14 (ADR-0002 "macOS"): each tab is its own
    frameless Chrome-style window over the tab area, so permission bubbles, print preview, the PDF viewer and
-   extensions work as on Windows. Left: the owner's hand checks (trackpad, Mission Control/Spaces with two windows,
-   a real camera prompt, a Web Store extension, IME); FedCM sign-in could be turned back on for the Mac (REL-012,
-   needs its own check); the Alloy-only code (Veyra's find bar and page menus) now only serves --veyra-alloy-tabs.
+   extensions work as on Windows; FedCM is on again for them (REL-012 stays blocked for Alloy tabs). **Open before
+   shipping it** (KNOWN_GAPS #14): a page's full screen in a normal window (fails), tabsplus's two-tab drag under
+   DevTools input, a lost first click right after activation (seen twice). Then the owner's hand checks (video full
+   screen, tab drag, trackpad, Mission Control/Spaces with two windows, a real camera prompt, a Web Store extension,
+   IME); the Alloy-only code (Veyra's find bar and page menus) now only serves --veyra-alloy-tabs.
 4. **Hand checks the owner should do** (never seen by a person yet): Windows Hello / Windows password prompt before
    showing a saved password; Mac LocalAuthentication prompt; Mac Keychain behavior on the installed app; live
    Google/Microsoft/Apple/Amazon two-step sign-ins; drag-select, right-click menus and hover on the Mac.
