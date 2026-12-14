@@ -4,6 +4,10 @@ The new tab page (`veyra://newtab/`) configuration and the user's pinned shortcu
 `<profile>/Veyra/newtab.db` (`app/features/newtab/`), including the user's own background image. Requirements:
 NTP-001, NTP-003, NTP-004.
 
+Private windows (owner's decision, 2026-12-14): `setConfig` and the shortcut commands work there too and are saved
+like in a normal window (each is an explicit user action, like bookmarking in a private window); the wallpaper and
+live background downloads/previews are refused (403), as below.
+
 | Command | Args | Reply | Callers |
 |---|---|---|---|
 | `newtab.getConfig` | `{}` | `Config` | sidebar, `veyra://newtab`, `veyra://settings` |

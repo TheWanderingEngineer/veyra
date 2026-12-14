@@ -47,9 +47,15 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
   there must be a lazy chunk.
 - **YouTube live on the Mac** needs H.264/AAC: custom CEF build for macOS on a rented cloud Mac (owner: not now,
   2026-12-14; see "Soon").
-- **Test debts** (pre-existing, not from 0.3.7): `tests/privacy/private_disk_diff` reports `Default/Veyra/newtab.db-wal
-  modified` after a private window (new tab code writes during private use? look); (Mac shields_v2 first start: fixed in
-  0.3.9, see the 0.3.5 follow-ups). Mac full screen + wheel trackpad suites need the Mac unlocked.
+- **Test debts** (pre-existing, not from 0.3.7): (Mac shields_v2 first start: fixed in 0.3.9, see the 0.3.5
+  follow-ups). Mac full screen + wheel trackpad suites need the Mac unlocked.
+  Done in 0.3.9 (lead): `private_disk_diff`'s `newtab.db-wal modified` was the test, not a private-window write: the
+  file's own write time never changed; the snapshot read Windows' folder-listing copy, which the live background
+  cleanup's read-only open 20 s after start refreshed. The snapshot now stats each file (3/3 PASS).
+  Owner decided 2026-12-14: the new tab page in a private window keeps saving its settings, shortcuts and today's
+  focus (explicit user actions, like bookmarking there); only the wallpaper and live downloads are refused.
+  Seen while fixing the wheel test: right after the Pomodoro starts or stops, the Quick Wheel can show the old
+  Focus label for a moment (it labels from a copy the browser re-reads after the page's save).
   Done in 0.3.9 (testdebt): self-test error-page checks wait for their state (crashed page was slow under load);
   palette check passes when no build runs (its hidden second-window tab stalls at 100 % CPU); Quick Wheel pomodoro
   checks wait for the real state; `SoundsPlayer.*` without wall-clock limits; `sync_tabs` run live (61/0);
@@ -166,8 +172,8 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
   push devices already at the head into a resync; CollectAll has no "store unavailable" flag; two rare
   convergence cases found with 10× simulation seeds (history clock skew, empty "Recovered items" folder);
   old-epoch leftovers after rotation stay on the server; zstd compressor + metered code not exercised on Mac.
-- **Housekeeping**: remove merged helper worktrees (`.claude\worktrees`) and old build folders in `E:\veyra_wt`
-  (many GB); Mac: old clones `~/veyra-frame`, `~/veyra-audio`, helper clones; mini PC Docker build cache (~6 GB,
+- **Housekeeping**: remove merged helper worktrees (`.claude\worktrees`) (the 92 old build folders in `E:\veyra_wt`
+  were deleted 2026-12-14 with the owner's OK when E: was full: 168 GB free after); Mac: old clones `~/veyra-frame`, `~/veyra-audio`, helper clones; mini PC Docker build cache (~6 GB,
   owner decision); regenerate `server/veyra-sync/syncpb` for SendTab fields 6/7 (`buf generate` in Docker).
 
 ## Later (from requirements, not started)
