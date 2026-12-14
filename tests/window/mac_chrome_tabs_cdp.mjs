@@ -183,7 +183,7 @@ if (mode === 'probe') {
   await openTab(u);
   await sleep(1500);
   const pg = await connect(await pageTarget(u));
-  const brief = (x) => JSON.stringify({ tw: (x.tabWindows ?? []).map((w) => [w.title, w.visible, w.children.length]), others: (x.others ?? []).map((o) => [o.cls, o.title, o.width, o.height, o.x, o.parent]), own: x.ownTabWindows });
+  const brief = (x) => JSON.stringify({ active: x.activeView, tw: (x.tabWindows ?? []).map((w) => [w.view, w.visible, w.children.length]), others: (x.others ?? []).map((o) => [o.cls, o.view, o.width, o.height, o.x, o.parent]), own: x.ownTabWindows });
   const first = (await stateTabs()).find((t) => t.active)?.id;
   await openTab(`${origin}/multi`);
   let n = null;

@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 #include "app/core/bookmarks_bar_view.h"
 #include "app/core/profile_hub.h"
@@ -847,6 +848,9 @@ bool VeyraWindow::HandleFrameCommand(const std::string& cmd,
       const cef_runtime_style_t style = tab->browser->GetHost()->GetRuntimeStyle();
       out->SetString("activeStyle", style == CEF_RUNTIME_STYLE_CHROME ? "chrome" : "alloy");
       out->SetBool("activeVisible", platform::IsTabWindowVisible(tab->browser->GetHost()->GetWindowHandle()));
+      char view[32];
+      std::snprintf(view, sizeof(view), "%p", tab->browser->GetHost()->GetWindowHandle());
+      out->SetString("activeView", view);
       out->SetBool("activeOnTop", platform::IsTabWindowOnTop(tab->browser->GetHost()->GetWindowHandle()));
     }
     out->SetBool("windowActive", WindowIsActive());
