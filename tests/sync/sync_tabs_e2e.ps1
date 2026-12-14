@@ -23,7 +23,9 @@ param(
   [string] $ShotsDir = '',
   # Test-only CDP ports (0: any free port), e.g. when several test runs share the machine.
   [int] $PortA = 0,
-  [int] $PortB = 0
+  [int] $PortB = 0,
+  # The test account name (default veyratest-<random>), e.g. veyratest-<helper>-<random> from run_all_win.ps1.
+  [string] $User = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -36,7 +38,7 @@ function Get-FreePort {
 }
 $portA = if ($PortA) { $PortA } else { Get-FreePort }
 $portB = if ($PortB) { $PortB } else { Get-FreePort }
-$user = 'veyratest-' + -join ((1..8) | ForEach-Object { [char[]]'abcdefghijkmnpqrstuvwxyz23456789' | Get-Random })
+$user = if ($User) { $User } else { 'veyratest-' + -join ((1..8) | ForEach-Object { [char[]]'abcdefghijkmnpqrstuvwxyz23456789' | Get-Random }) }
 
 $rootA = New-VeyraTempDir -Prefix 'tabsA'
 $rootB = New-VeyraTempDir -Prefix 'tabsB'
