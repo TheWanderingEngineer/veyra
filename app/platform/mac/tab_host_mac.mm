@@ -91,6 +91,7 @@ struct OwnTabWindow {
   CefRefPtr<CefWindow> cef;
   bool shown = false;  // What Veyra wants (SetTabWindowVisible).
   int page_offset = 0;  // DIP of the page hidden left of the window (under the panel).
+  bool had_keys = false;  // The page had the keys when another window took them (WatchKeyWindows).
   id __strong observer = nil;  // NSWindowDidChangeOcclusionStateNotification.
 };
 
@@ -234,6 +235,58 @@ void ShowOwnWindowInactive(const OwnTabWindow& o) {
   }
   [w orderWindow:NSWindowAbove relativeTo:parent.windowNumber];
   if (w.parentWindow != parent) [parent addChildWindow:w ordered:NSWindowAbove];
+}
+
+// The keys go back to the page. A browser window's page lives in its own tab
+// window; when a window outside the family (another Veyra window, a dialog)
+// gives up the keys, AppKit often makes the browser window key, not the tab
+// window that had them, and the keys went to the sidebar. Views restores its
+// focus inside one window only, so the family does it here: the browser
+// window becoming key from outside its family, not by a click into it, hands
+// the keys to the shown tab window that had them last.
+NSWindow* __weak g_last_key_window = nil;
+
+void WatchKeyWindows() {
+  static bool watching = false;
+  if (watching) return;
+  watching = true;
+  [[NSNotificationCenter defaultCenter]
+      addObserverForName:NSWindowDidBecomeKeyNotification
+                  object:nil
+                   queue:nil
+              usingBlock:^(NSNotification* note) {
+                NSWindow* now = note.object;
+                NSWindow* before = g_last_key_window;
+                g_last_key_window = now;
+                if (OwnTabWindow* own = OwnWindowOf(now)) {
+                  own->had_keys = true;
+                  return;
+                }
+                const OwnTabWindow* before_own = OwnWindowOf(before);
+                NSView* before_container = before_own ? before_own->container : nil;
+                const bool from_family = before && (before == now || before.parentWindow == now ||
+                                                    (before_own && before_container.window == now));
+                NSEvent* event = NSApp.currentEvent;
+                const NSEventType type = event ? event.type : NSEventTypeApplicationDefined;
+                const bool by_click = event && event.window == now &&
+                                      (type == NSEventTypeLeftMouseDown || type == NSEventTypeRightMouseDown ||
+                                       type == NSEventTypeOtherMouseDown);
+                for (OwnTabWindow& o : OwnWindows()) {
+                  NSView* container = o.container;
+                  NSWindow* w = o.window;
+                  if (!w || container.window != now || !o.had_keys) continue;
+                  o.had_keys = false;
+                  if (from_family || by_click || !o.shown || !w.visible) continue;
+                  NSWindow* __weak weak_tab = w;
+                  NSWindow* __weak weak_parent = now;
+                  dispatch_async(dispatch_get_main_queue(), ^{
+                    NSWindow* tab = weak_tab;
+                    NSWindow* parent = weak_parent;
+                    const OwnTabWindow* still = OwnWindowOf(tab);
+                    if (still && still->shown && tab.visible && parent.keyWindow) [tab makeKeyWindow];
+                  });
+                }
+              }];
 }
 
 void PlaceShownOwnWindows(NSView* container) {
@@ -600,6 +653,7 @@ void AdoptTabWindow(CefWindowHandle container, CefRefPtr<CefWindow> tab_window) 
   // window's corners (UpdateCorners). An almost clear background (as Views
   // uses for translucent windows: a fully clear one makes AppKit redraw the
   // window all the time) shows nothing in the rounded-off corners.
+  WatchKeyWindows();
   w.hasShadow = NO;
   w.excludedFromWindowsMenu = YES;
   w.opaque = NO;
