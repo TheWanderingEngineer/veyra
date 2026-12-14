@@ -16,7 +16,7 @@
 #
 # MODE=find: the find bar of Alloy tabs only (--veyra-mac-input-test=find --veyra-alloy-tabs, PG-002: Cmd+F, typing,
 # Enter / Shift+Enter / Cmd+G / Cmd+Shift+G, a click on the bar, Esc, tab switches, 0/0; about 30 s, Veyra in front).
-# Chrome-style tabs (the default since 2026-12-14) use Chrome's own find bar.
+# Chrome-style tabs (--veyra-chrome-tabs) use Chrome's own find bar.
 #
 #   [MODE=menu|find] tests/window/mac_input_e2e_mac.sh [path/to/Veyra.app] [--keep]
 set -u

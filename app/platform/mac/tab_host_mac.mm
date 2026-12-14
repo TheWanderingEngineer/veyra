@@ -5,7 +5,7 @@
 // CEF adds its own host view as a subview. Only the active tab's view is
 // shown.
 //
-// Chrome-style tabs (the default; ADR-0002 "macOS"): CEF creates Alloy-style
+// Chrome-style tabs (opt-in with --veyra-chrome-tabs, ChromeTabsChosen; ADR-0002 "macOS"): CEF creates Alloy-style
 // browsers whenever a parent view is given (cef_types_mac.h,
 // cef_window_info_t::runtime_style), so a Chrome-style tab is its own
 // frameless Chrome-style CefWindow (app/core/tab_browser.h), a Views child
@@ -16,7 +16,7 @@
 // container move, and when the window comes back from the Dock or changes
 // full screen. Their handle (the browser's GetWindowHandle()) is the tab
 // window's content view. The container stays as the background of the tab
-// area. Alloy-style tabs (--veyra-alloy-tabs) are hosted as below.
+// area. Alloy-style tabs (the default) are hosted as below.
 //
 // Differences from Windows (tab_host_win.cc), Alloy-style tabs:
 // - Geometry: the window code works in client-relative pixels (PLT-007);
@@ -39,6 +39,8 @@
 
 #include "app/platform/tab_host.h"
 
+#include "include/cef_command_line.h"
+#include "veyra_build_config.h"
 #include "include/views/cef_box_layout.h"
 #include "include/views/cef_fill_layout.h"
 
@@ -695,9 +697,24 @@ std::unique_ptr<TabContainer> TabContainer::Create(CefWindowHandle top_level) {
   return std::make_unique<TabContainerMac>(view);
 }
 
-bool TabWindowsCanBeChromeStyle() { return true; }
+// --veyra-chrome-tabs (release builds too): Chrome-style tabs in their own
+// windows. Without it macOS tabs stay Alloy style, as up to 0.3.8, until the
+// owner has tried them by hand (ADR-0002 "macOS", KNOWN_GAPS #14). Test
+// builds: --veyra-alloy-tabs wins.
+namespace {
+bool ChromeTabsChosen() {
+  CefRefPtr<CefCommandLine> command_line = CefCommandLine::GetGlobalCommandLine();
+  if (!command_line || !command_line->HasSwitch("veyra-chrome-tabs")) return false;
+#if VEYRA_TEST_HOOKS
+  if (command_line->HasSwitch("veyra-alloy-tabs")) return false;
+#endif
+  return true;
+}
+}  // namespace
 
-bool TabsAreOwnWindows() { return true; }
+bool TabWindowsCanBeChromeStyle() { return ChromeTabsChosen(); }
+
+bool TabsAreOwnWindows() { return ChromeTabsChosen(); }
 
 void AdoptTabWindow(CefWindowHandle container, CefRefPtr<CefWindow> tab_window) {
   NSView* view = ViewOf(container);

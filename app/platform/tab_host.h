@@ -83,9 +83,9 @@ class PageOverlay {
 };
 
 // Whether tab browsers inside the container can be Chrome style (ADR-0002).
-// Windows: yes (native child windows). macOS: yes, as their own windows
-// (TabsAreOwnWindows), since CEF always creates Alloy-style browsers for a
-// native parent view (cef_types_mac.h).
+// Windows: yes (native child windows). macOS: only as their own windows
+// (TabsAreOwnWindows, opt-in with --veyra-chrome-tabs), since CEF always
+// creates Alloy-style browsers for a native parent view (cef_types_mac.h).
 bool TabWindowsCanBeChromeStyle();
 
 // macOS (ADR-0002, "macOS" section): a Chrome-style tab browser cannot be a
@@ -94,7 +94,8 @@ bool TabWindowsCanBeChromeStyle();
 // the browser window (an NSWindow child window) that the platform keeps
 // exactly over the container. This is what CEF itself does for SetAsChild on
 // Windows (one Views widget per child browser), done by Veyra on macOS.
-// Windows: false (CreateBrowser + ConfigureTabWindow).
+// macOS: true with --veyra-chrome-tabs (release builds too; without it tabs
+// stay Alloy style, as up to 0.3.8). Windows: false (CreateBrowser + ConfigureTabWindow).
 bool TabsAreOwnWindows();
 
 // Registers |tab_window| (made for one Chrome-style tab browser) with the live

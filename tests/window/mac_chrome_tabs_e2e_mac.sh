@@ -3,7 +3,7 @@
 # mac_chrome_tabs_cdp.mjs): Chrome style, typing and clicks (NSEvents posted to Veyra's own queue), hover, Veyra's
 # permission policy then Chrome's bubble, print preview, the PDF viewer, an unpacked extension and its popup,
 # switching and closing many tabs, quitting while tabs load; then the memory of 10 tabs, Chrome-style tabs against
-# Alloy-style ones (--veyra-alloy-tabs).
+# Alloy-style ones (the default). Chrome-style runs pass --veyra-chrome-tabs (the opt-in, ADR-0002 "macOS").
 # Covers: KNOWN_GAPS #14, #21, PLT-002, EXT-001, EXT-003
 #
 # Three runs of Veyra, one at a time, each on a fresh profile under /tmp (--use-mock-keychain
@@ -63,7 +63,7 @@ rss_mb() {
 }
 
 # 1. The checks.
-start main "--load-extension=$ext"
+start main --veyra-chrome-tabs "--load-extension=$ext"
 if [ -n "$pid" ]; then
   node --no-warnings "$here/mac_chrome_tabs_cdp.mjs" "$port" "$ext_id" || ok=0
   # The test quit Veyra while four tabs were loading: it must end by itself.
@@ -82,7 +82,7 @@ fi
 
 # 2. Memory of 10 tabs: Chrome-style (own windows) against Alloy-style tabs.
 for style in chrome alloy; do
-  if [ "$style" = alloy ]; then start "mem-$style" --veyra-alloy-tabs; else start "mem-$style"; fi
+  if [ "$style" = alloy ]; then start "mem-$style"; else start "mem-$style" --veyra-chrome-tabs; fi
   if [ -z "$pid" ]; then echo "FAIL  Veyra did not start ($style)"; ok=0; continue; fi
   node --no-warnings "$here/mac_chrome_tabs_cdp.mjs" "$port" "$ext_id" memory > "$run/mem-$style.log" 2>&1 &
   node_pid=$!

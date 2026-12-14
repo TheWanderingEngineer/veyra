@@ -1,8 +1,8 @@
 // Regression check for the 0.3.1 macOS browser crash on reddit.com (REL-012): a page asking for a FedCM sign-in
 // ("Sign in with Google" one-tap, navigator.credentials.get({identity})) crashed the browser process on macOS
 // (Alloy-style tabs have no FedCM account chooser; Chromium dereferenced the missing one). Veyra blocks the FedCM API
-// for Alloy-style tabs (macOS --veyra-alloy-tabs, mode "mac"): the request is refused, the browser lives. Chrome-style
-// tabs (Windows, mode "win"; macOS since 2026-12-14, mode "chrome") have Chromium's own account chooser and keep
+// for Alloy-style tabs (the macOS default, mode "mac"): the request is refused, the browser lives. Chrome-style
+// tabs (Windows, mode "win"; macOS with --veyra-chrome-tabs, mode "chrome") have Chromium's own account chooser and keep
 // FedCM on: the browser lives (and on the Mac, the request reached the identity provider's accounts).
 //
 //   node fedcm_cdp.mjs <cdpPort> <mac|chrome|win>

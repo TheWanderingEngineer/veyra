@@ -1,7 +1,7 @@
 #!/bin/sh
 # macOS regression check for the 0.3.1 browser crash on reddit.com (REL-012; tests/stability/fedcm_cdp.mjs). Two runs:
-# Chrome-style tabs (the default since 2026-12-14, ADR-0002 "macOS"): a FedCM sign-in request reaches the identity
-# provider (Chromium's account chooser, as on Windows) and the browser lives; Alloy-style tabs (--veyra-alloy-tabs,
+# Chrome-style tabs (--veyra-chrome-tabs, ADR-0002 "macOS"): a FedCM sign-in request reaches the identity
+# provider (Chromium's account chooser, as on Windows) and the browser lives; Alloy-style tabs (the default,
 # which have no chooser): the request is refused and the browser lives. Fresh profile under /tmp each
 # (--use-mock-keychain --veyra-test-file-keystore), the test-only CDP port, loopback servers only, never OS input.
 #
@@ -41,8 +41,8 @@ run_one() {
   while pgrep -f -- "--user-data-dir=$profile" >/dev/null && [ $j -lt 100 ]; do sleep 0.1; j=$((j + 1)); done
   if [ $code -eq 0 ]; then rm -rf "$run"; else ok=0; echo "(profile kept: $run)"; fi
 }
-run_one chrome
-run_one mac --veyra-alloy-tabs
+run_one chrome --veyra-chrome-tabs
+run_one mac
 if [ $ok -eq 1 ]; then echo "FedCM regression check (macOS): PASS"; exit 0; fi
 echo "FedCM regression check (macOS): FAIL"
 exit 1
