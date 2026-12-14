@@ -54,6 +54,10 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
   cleanup's read-only open 20 s after start refreshed. The snapshot now stats each file (3/3 PASS).
   Owner decided 2026-12-14: the new tab page in a private window keeps saving its settings, shortcuts and today's
   focus (explicit user actions, like bookmarking there); only the wallpaper and live downloads are refused.
+  Window suite, FSTEST `minimize-maximized-views-page-never-resized`: passed in the afternoon run, then failed 3/3
+  late on 2026-12-14 on two different builds (also the one that had passed): one resize to the SAME size
+  (`1656x1000`) while a maximized window is minimized. Environment-dependent (display idle/asleep?), not a code
+  change; check whether a same-size resize should count.
   Seen while fixing the wheel test: right after the Pomodoro starts or stops, the Quick Wheel can show the old
   Focus label for a moment (it labels from a copy the browser re-reads after the page's save).
   Done in 0.3.9 (testdebt): self-test error-page checks wait for their state (crashed page was slow under load);
