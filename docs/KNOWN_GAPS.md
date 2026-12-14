@@ -133,10 +133,12 @@ The collection adapters (`app/features/sync/collections`) run in the Windows syn
 
 ## Stability (REL-012, SES-012)
 
-- **macOS: FedCM sign-in is off.** Veyra's Mac tabs are Alloy style, which have no FedCM account chooser; a page
+- **macOS: FedCM sign-in is off for Alloy-style tabs only.** Alloy tabs have no FedCM account chooser; a page
   asking for a FedCM sign-in (`navigator.credentials.get({identity})`, e.g. reddit.com's "Sign in with Google")
-  crashed the browser in 0.3.1. The API is blocked on the Mac (pages get a rejection and use their own sign-in
-  button or redirect). Windows keeps it.
+  crashed the browser in 0.3.1, so the API was blocked on the Mac. Since Mac tabs are Chrome style (2026-12-14,
+  KNOWN_GAPS #14) FedCM is on again there (the request reaches the identity provider, no crash:
+  `tests/stability/fedcm_e2e_mac.sh`; Chromium's account chooser not seen by a person); it stays blocked with
+  `--veyra-alloy-tabs`. Windows keeps it.
 - **Crash-loop restore is not a Safe Mode.** After three startup crashes the tabs come back asleep with a notice
   (SES-007/012), but extensions stay on and the theme is not reset. A crash that is not caused by a page (an
   extension, a bad GPU driver) can still repeat once a tab is woken.
