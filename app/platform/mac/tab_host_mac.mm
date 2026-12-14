@@ -40,6 +40,7 @@
 #include "app/platform/tab_host.h"
 
 #include "include/views/cef_box_layout.h"
+#include "include/views/cef_fill_layout.h"
 
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
