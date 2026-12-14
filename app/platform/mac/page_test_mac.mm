@@ -322,6 +322,10 @@ std::string DescribeTabWindowsForTest(CefWindowHandle window, CefWindowHandle co
     if (o.parentWindow.parentWindow == w) parent = @"tab-window";
     [others addObject:@{
       @"cls" : NSStringFromClass([o class]),
+      @"x" : @(NSMinX(o.frame)),
+      @"y" : @(NSMinY(o.frame)),
+      @"level" : @(o.level),
+      @"key" : @(o.keyWindow),
       @"width" : @(NSWidth(o.frame)),
       @"height" : @(NSHeight(o.frame)),
       @"parent" : parent

@@ -1,12 +1,13 @@
 #!/bin/bash
 # macOS runner of the 0.2.9 tools check (the counterpart of tools_e2e.ps1).
-# Covers: EXT-011 (macOS: no extensions, the menu's commands refuse; KNOWN_GAPS 14, 21), UI-023 (intent search in
+# Covers: EXT-011 (the extension button menu; Chrome-style tabs since 2026-12-14, ADR-0002), UI-023 (intent search in
 # Settings and the palette), DL-008, DL-009 (Smart Downloads), UPD-001 (the check a few seconds after launch and the
 # Update pill).
 #
 # Run 1: Veyra.app on a fresh profile under /tmp (--use-mock-keychain --veyra-test-file-keystore: nothing reaches the
-# login keychain), the test-only CDP port, downloads into a temp folder, tools_server.mjs on 127.0.0.1; tools_cdp.mjs
-# runs the phases noext, intent, downloads. Run 2 (skip with SKIP_UPDATE=1; needs update test hooks): like
+# login keychain), the test-only CDP port, downloads into a temp folder, tools_server.mjs on 127.0.0.1 (www.example.com
+# mapped to it), tests/fixtures/extensions/menu_options loaded unpacked; tools_cdp.mjs runs the phases ext, intent,
+# downloads (PHASES=noext,... for a build with Alloy-style tabs). Run 2 (skip with SKIP_UPDATE=1; needs update test hooks): like
 # tests/update/update_e2e_mac.sh, a throwaway key, a copy of the app as 0.90.0 under ~/VeyraBuilds.noindex and a local
 # feed offering 0.90.1; started WITHOUT a first-check override, so the launch check stages 0.90.1 and the pill shows;
 # a click on the pill restarts into 0.90.1 through the updater helper. Only processes started here are stopped; the
@@ -74,8 +75,9 @@ cdp=$(free_port)
 echo "== run 1: $app (fixtures $base)"
 open -n "$app" --args "--veyra-user-data-dir=$profile" --use-mock-keychain --veyra-test-file-keystore \
   "--veyra-test-remote-debugging-port=$cdp" "--veyra-download-dir=$downloads" --veyra-start-url=veyra://newtab/ \
+  "--load-extension=$root/tests/fixtures/extensions/menu_options" "--host-resolver-rules=MAP www.example.com 127.0.0.1" \
   --veyra-shields-no-update --disable-backgrounding-occluded-windows --mute-audio
-"$NODE" --no-warnings "$here/tools_cdp.mjs" "$cdp" "$base" 0 "$shots" "${PHASES:-noext,intent,downloads}" || results=1
+"$NODE" --no-warnings "$here/tools_cdp.mjs" "$cdp" "$base" 0 "$shots" "${PHASES:-ext,intent,downloads}" || results=1
 # DL-008: files are never moved or renamed.
 missing=0
 for n in report.pdf 'تقرير سنوي.docx' notes.txt photo.png mystery.bin song.mp3 clip.mp4 archive.zip data.json; do

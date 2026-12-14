@@ -3,7 +3,8 @@
 //   ext        EXT-011: the extension button's menu with tests/fixtures/extensions/menu_options (header, Options,
 //              Manage extension, site access on www.example.com, keyboard, Remove: Cancel then Remove in Chromium's
 //              own dialog, answered by confirm_dialog.ps1 through the dialog's own message queue)
-//   noext      macOS: no extension row, the menu's commands answer 404/409 (KNOWN_GAPS #14)
+//              (macOS: Remove is not checked, Chromium's dialog there is not answered by this test)
+//   noext      no extension row, the menu's commands answer 404/409 (macOS with --veyra-alloy-tabs: no extensions)
 //   intent     UI-023: Settings search "Best matches" (jump + flash, an action runs, Arabic) and the palette
 //   downloads  DL-008/DL-009: categories from signatures, chips with counts, Today section, search (English, Arabic,
 //              category words), group by site, keyboard

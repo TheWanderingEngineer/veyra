@@ -161,6 +161,12 @@ async function openTab(url) {
   return id;
 }
 const visibleTabWindows = (s) => (s?.tabWindows ?? []).filter((w) => w.visible && w.overArea);
+// Shown windows that are neither the browser window nor attached to it (none expected but bubbles of a tab window).
+const strays = (s) => (s?.others ?? []).filter((o) => o.parent !== 'tab-window');
+// Key and hover checks need Veyra to be the active app; macOS may refuse that while someone uses the Mac (then the
+// posted keys still reach the window, but no window is key): those checks are skipped as INFO.
+let appActive = false;
+const checkActive = (ok, what, detail = '') => (appActive ? check(ok, what, detail) : info(`skipped (Veyra not the active app): ${what} ${detail}`));
 
 // Memory: 10 tabs, then the RSS sum of Veyra's processes (the script passes the browser's pid tree through ps).
 if (mode === 'memory') {
@@ -189,7 +195,8 @@ check(s.activeOnTop === true, 'the active tab is on top');
 // 2. Input.
 const act = await sb.call('window.macInputTest', { activate: true });
 info(`activate ${JSON.stringify(act)}`);
-await until(async () => (await tw())?.appActive === true, 5000);
+appActive = await until(async () => (await tw())?.appActive === true, 5000);
+if (!appActive) info('macOS did not make Veyra the active app');
 const page = await connect(await pageTarget(pageUrl));
 await sb.call('window.macInputTest', { click: [240, 60], inPage: true });
 await until(() => page.js("document.activeElement?.id === 'q'"), 3000);
@@ -197,8 +204,8 @@ await sb.call('window.macInputTest', { keys: 'hello' });
 check(await until(async () => (await page.js("document.getElementById('q').value")) === 'hello', 4000), 'click and typing reach the page',
   await page.js("document.getElementById('q').value"));
 s = await tw();
-check(visibleTabWindows(s)[0]?.key === true, 'the tab window has the keys', JSON.stringify(visibleTabWindows(s)[0] ?? {}));
-check(s.windowActive === true && s.keyLook === true, 'the browser window keeps its active look', `active=${s.windowActive} keyLook=${s.keyLook}`);
+checkActive(visibleTabWindows(s)[0]?.key === true, 'the tab window has the keys', JSON.stringify(visibleTabWindows(s)[0] ?? {}));
+checkActive(s.windowActive === true && s.keyLook === true, 'the browser window keeps its active look', `active=${s.windowActive} keyLook=${s.keyLook}`);
 
 const address = await sb.js(`(() => { const e = document.querySelector('input[aria-label="Address and search bar"],input[placeholder="Search or enter address"]');
   if (!e) return null; const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
@@ -211,7 +218,7 @@ if (check(!!address, 'sidebar address field found')) {
   check(/abc/.test(addr), 'a click on the sidebar takes the keys', addr);
   check((await page.js("document.getElementById('q').value")) === 'hello', 'the page keeps its text', await page.js("document.getElementById('q').value"));
   s = await tw();
-  check(s.key === true && s.windowActive === true, 'the browser window is key again', `key=${s.key}`);
+  checkActive(s.key === true && s.windowActive === true, 'the browser window is key again', `key=${s.key}`);
   // Hover while the sidebar has the keys.
   const before = await page.js('window.moves');
   for (const [x, y] of [[300, 300], [320, 310], [340, 320]]) {
@@ -220,7 +227,7 @@ if (check(!!address, 'sidebar address field found')) {
   }
   await until(async () => (await page.js('window.moves')) > before, 2000);
   const moves = (await page.js('window.moves')) - before;
-  check(moves > 0, 'hover over the page while the sidebar has the keys', `${moves} moves`);
+  checkActive(moves > 0, 'hover over the page while the sidebar has the keys', `${moves} moves`);
   await sb.call('window.macInputTest', { keys: '\x1b' });
 }
 await sb.call('window.macInputTest', { click: [400, 60], inPage: true });
@@ -239,10 +246,16 @@ check(await until(async () => (await page.js("document.getElementById('q').value
   const bubbles = (visibleTabWindows(s)[0]?.children ?? []).filter((c) => c.visible);
   check(asked && bubbles.length === 0, "Veyra's policy answers first (DL-010 notice, no Chrome bubble)", `${n?.id} bubbles=${bubbles.length}`);
   if (asked) await sb.call('window.noticeTest', { click: 0 });
+  await sleep(500);
+  info(`after the notice: ${JSON.stringify(await tw()).slice(0, 1500)}`);
 }
 {
   await sb.call('tabs.activate', { id: pageId });
   await until(async () => (await tw())?.activeVisible === true, 4000);
+  await sleep(500);
+  s = await tw();
+  info(`back to the first tab: ${JSON.stringify(s).slice(0, 1500)}`);
+  check(strays(s).length === 0 && visibleTabWindows(s).length === 1, 'only the active tab window is shown', JSON.stringify(strays(s)));
   page.send('Runtime.evaluate', { expression: 'Notification.requestPermission()', userGesture: true }).catch(() => {});
   let kids = [];
   const shownBubble = await until(async () => {
@@ -313,7 +326,9 @@ check(await until(async () => (await page.js("document.getElementById('q').value
       detail = `tab ${id}: ${JSON.stringify(visibleTabWindows(s).length)} shown, active ${s.activeVisible}/${s.activeOnTop}`;
     }
   }
-  check(ok, 'switching tabs shows exactly the active tab window', detail);
+  s = await tw();
+  if (strays(s).length) detail += ` strays ${JSON.stringify(strays(s))}`;
+  check(ok && strays(s).length === 0, 'switching tabs shows exactly the active tab window', detail);
   const before = (await tw()).ownTabWindows;
   for (const id of ids) sb.call('tabs.close', { id }).catch(() => {});
   const gone = await until(async () => (await tw()).ownTabWindows <= before - ids.length, 8000);
