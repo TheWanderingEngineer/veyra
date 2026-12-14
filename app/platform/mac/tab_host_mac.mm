@@ -87,11 +87,37 @@ struct OwnTabWindow {
   NSView* __weak container = nil;  // Kept over this container.
   NSWindow* __weak window = nil;
   CefRefPtr<CefWindow> cef;
+  bool shown = false;  // What Veyra wants (SetTabWindowVisible).
+  id __strong observer = nil;  // NSWindowDidChangeOcclusionStateNotification.
 };
 
 std::vector<OwnTabWindow>& OwnWindows() {
   static std::vector<OwnTabWindow>* windows = new std::vector<OwnTabWindow>();
   return *windows;
+}
+
+void PlaceOwnWindow(const OwnTabWindow& o);
+
+// Keeps an own tab window as Veyra set it when something else orders it in or
+// out. Chromium shows a background tab's hidden window itself when that tab
+// asks for a permission (its bubble is a child of the tab window), and it
+// does so with AppKit calls that do not attach it to the browser window: the
+// page appeared over the active one, detached (did not follow the window).
+// A hidden tab's window is hidden again (its bubble waits, Views shows it
+// with the window when the tab is chosen); a shown one is attached again.
+void ReconcileOwnWindow(OwnTabWindow& o) {
+  NSWindow* w = o.window;
+  NSView* container = o.container;
+  NSWindow* parent = container.window;
+  if (!w || !parent || !o.cef || o.cef->IsClosed()) return;
+  if (!o.shown) {
+    if (w.visible) o.cef->Hide();
+    return;
+  }
+  if (w.visible && w.parentWindow != parent && parent.visible) {
+    [parent addChildWindow:w ordered:NSWindowAbove];
+    PlaceOwnWindow(o);
+  }
 }
 
 OwnTabWindow* OwnWindowOf(NSWindow* window) {
@@ -525,11 +551,27 @@ void AdoptTabWindow(CefWindowHandle container, CefRefPtr<CefWindow> tab_window) 
   NSWindow* w = ViewOf(tab_window->GetWindowHandle()).window;
   if (!w) return;
   auto& all = OwnWindows();
-  std::erase_if(all, [](const OwnTabWindow& o) { return o.window == nil; });
+  std::erase_if(all, [](const OwnTabWindow& o) {
+    if (o.window != nil) return false;
+    if (o.observer) [[NSNotificationCenter defaultCenter] removeObserver:o.observer];
+    return true;
+  });
   OwnTabWindow entry;
   entry.container = view;
   entry.window = w;
   entry.cef = tab_window;
+  // Posted: the change may come in the middle of AppKit's or Views' own
+  // ordering of the window.
+  NSWindow* __weak weak_window = w;
+  entry.observer = [[NSNotificationCenter defaultCenter]
+      addObserverForName:NSWindowDidChangeOcclusionStateNotification
+                  object:w
+                   queue:nil
+              usingBlock:^(NSNotification*) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                  if (OwnTabWindow* o = OwnWindowOf(weak_window)) ReconcileOwnWindow(*o);
+                });
+              }];
   all.push_back(std::move(entry));
   // The page area of the browser window, not a window of its own: no shadow
   // over the sidebar, not in the Window menu, rounded where it reaches the
@@ -546,7 +588,9 @@ void AdoptTabWindow(CefWindowHandle container, CefRefPtr<CefWindow> tab_window) 
 void ForgetTabWindow(CefRefPtr<CefWindow> tab_window) {
   if (!tab_window) return;
   std::erase_if(OwnWindows(), [&](const OwnTabWindow& o) {
-    return o.window == nil || (o.cef && o.cef->IsSame(tab_window));
+    if (o.window != nil && !(o.cef && o.cef->IsSame(tab_window))) return false;
+    if (o.observer) [[NSNotificationCenter defaultCenter] removeObserver:o.observer];
+    return true;
   });
 }
 
@@ -634,6 +678,7 @@ void SetTabWindowVisible(CefWindowHandle browser_window,
     // over by its parent, so where the panel covers part of the page
     // (|x_offset| < 0, VT-002/VT-006) the page makes room instead.
     NSWindow* w = o->window;
+    o->shown = visible;
     if (visible) {
       PlaceOwnWindow(*o);
       if (!w.visible) o->cef->Show();  // Views activates it: the caller sets the focus next.

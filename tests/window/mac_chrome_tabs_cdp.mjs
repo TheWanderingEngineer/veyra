@@ -154,10 +154,14 @@ await until(() => sb.js("typeof window.cefQuery === 'function' && document.query
 const tw = () => sb.call('window.macTabWindowsTest');
 const stateTabs = async () => (await sb.call('window.stateTest'))?.state?.tabs ?? [];
 const pageTarget = async (prefix) => (await targets()).find((x) => x.type === 'page' && x.url.startsWith(prefix));
+const activeId = async () => (await sb.call('window.stateTest'))?.state?.activeId;
 async function openTab(url) {
   await sb.call('tabs.new', { url });
   let id = null;
-  await until(async () => (id = (await stateTabs()).find((t) => t.url === url && t.active)?.id), 10000);
+  await until(async () => {
+    const a = await activeId();
+    return (await stateTabs()).some((t) => t.id === a && t.url === url) && (id = a);
+  }, 10000);
   return id;
 }
 const visibleTabWindows = (s) => (s?.tabWindows ?? []).filter((w) => w.visible && w.overArea);
@@ -184,7 +188,13 @@ if (mode === 'probe') {
   await sleep(1500);
   const pg = await connect(await pageTarget(u));
   const brief = (x) => JSON.stringify({ active: x.activeView, tw: (x.tabWindows ?? []).map((w) => [w.view, w.visible, w.children.length]), others: (x.others ?? []).map((o) => [o.cls, o.view, o.width, o.height, o.x, o.parent]), own: x.ownTabWindows });
-  const first = (await stateTabs()).find((t) => t.active)?.id;
+  const first = await activeId();
+  console.log('first', first, brief(await tw()));
+  const second = await openTab(`${origin}/t1`);
+  console.log('second', second, brief(await tw()));
+  await sb.call('tabs.activate', { id: first });
+  await sleep(800);
+  console.log('activated first', JSON.stringify((await stateTabs()).map((t) => [t.id, t.active])), brief(await tw()));
   await openTab(`${origin}/multi`);
   let n = null;
   await until(async () => (n = await sb.call('window.noticeTest'))?.id === 'downloads.multiple', 10000);
@@ -284,16 +294,18 @@ check(await until(async () => (await page.js("document.getElementById('q').value
   check(asked && bubbles.length === 0, "Veyra's policy answers first (DL-010 notice, no Chrome bubble)", `${n?.id} bubbles=${bubbles.length}`);
   if (asked) await sb.call('window.noticeTest', { click: 0 });
   await sleep(500);
-  info(`after the notice: ${JSON.stringify(await tw()).slice(0, 1500)}`);
 }
 {
-  await sb.call('tabs.activate', { id: pageId });
-  await until(async () => (await tw())?.activeVisible === true, 4000);
-  await sleep(500);
-  s = await tw();
-  info(`back to the first tab: ${JSON.stringify(s).slice(0, 1500)}`);
-  check(strays(s).length === 0 && visibleTabWindows(s).length === 1, 'only the active tab window is shown', JSON.stringify(strays(s)));
+  // A background tab asks (the first page, behind the download page): its window must stay hidden.
   page.send('Runtime.evaluate', { expression: 'Notification.requestPermission()', userGesture: true }).catch(() => {});
+  await sleep(2000);
+  s = await tw();
+  check(strays(s).length === 0 && visibleTabWindows(s).length === 1 && visibleTabWindows(s)[0].view === s.activeView &&
+    (await activeId()) !== pageId, 'a background tab asking for a permission stays hidden',
+    JSON.stringify({ strays: strays(s), shown: visibleTabWindows(s).map((w) => w.view), active: s.activeView }));
+  // Chosen, it shows with Chrome's bubble.
+  await sb.call('tabs.activate', { id: pageId });
+  await until(async () => (await activeId()) === pageId && (await tw())?.activeVisible === true, 4000);
   let kids = [];
   const shownBubble = await until(async () => {
     s = await tw();
@@ -301,6 +313,7 @@ check(await until(async () => (await page.js("document.getElementById('q').value
     return kids.length > 0;
   }, 8000);
   check(shownBubble, "Chrome's permission bubble shows over the page", JSON.stringify(kids));
+  check(strays(s).length === 0, 'the tab window stays attached to the browser window', JSON.stringify(strays(s)));
   if (!shownBubble) {
     info(`other windows ${JSON.stringify(s.others)}`);
     info(`permission ${await page.js('Notification.permission').catch((e) => String(e))}`);
@@ -356,7 +369,8 @@ check(await until(async () => (await page.js("document.getElementById('q').value
     await sb.call('tabs.activate', { id });
     const settled = await until(async () => {
       s = await tw();
-      return s.activeVisible && s.activeOnTop && visibleTabWindows(s).length === 1;
+      return (await activeId()) === id && s.activeVisible && s.activeOnTop && visibleTabWindows(s).length === 1 &&
+        visibleTabWindows(s)[0].view === s.activeView;
     }, 4000);
     if (!settled) {
       ok = false;
