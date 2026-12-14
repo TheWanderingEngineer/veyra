@@ -123,6 +123,10 @@ bool TabWindowHasKeys(CefWindowHandle window);
 // keys go to the key window only. No-op where tabs are not own windows.
 void FocusTabWindow(CefWindowHandle browser_window);
 
+// How many own tab windows the browser window |window| has (shown or not;
+// 0 where tabs are not own windows).
+int OwnTabWindowCount(CefWindowHandle window);
+
 // Prepares |info| for a tab browser inside |container|.
 void ConfigureTabWindow(CefWindowInfo& info,
                         const TabContainer& container,

@@ -251,6 +251,10 @@ check(await until(async () => (await page.js("document.getElementById('q').value
     return kids.length > 0;
   }, 8000);
   check(shownBubble, "Chrome's permission bubble shows over the page", JSON.stringify(kids));
+  if (!shownBubble) {
+    info(`other windows ${JSON.stringify(s.others)}`);
+    info(`permission ${await page.js('Notification.permission').catch((e) => String(e))}`);
+  }
   await page.send('Page.reload', {});
   await sleep(1500);
 }
@@ -310,11 +314,11 @@ check(await until(async () => (await page.js("document.getElementById('q').value
     }
   }
   check(ok, 'switching tabs shows exactly the active tab window', detail);
-  const before = (await tw()).tabWindows.length;
+  const before = (await tw()).ownTabWindows;
   for (const id of ids) sb.call('tabs.close', { id }).catch(() => {});
-  const gone = await until(async () => (await tw()).tabWindows.length <= before - ids.length, 8000);
+  const gone = await until(async () => (await tw()).ownTabWindows <= before - ids.length, 8000);
   s = await tw();
-  check(gone, "closed tabs' windows go", `${before} -> ${s.tabWindows.length}`);
+  check(gone, "closed tabs' windows go", `${before} -> ${s.ownTabWindows}`);
   check(visibleTabWindows(s).length === 1 && s.activeVisible, 'one tab window shown after closing', String(visibleTabWindows(s).length));
 }
 

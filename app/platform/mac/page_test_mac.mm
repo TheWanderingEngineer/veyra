@@ -10,6 +10,8 @@
 #import <Carbon/Carbon.h>  // kVK_* virtual key codes (constants only).
 #import <objc/message.h>
 
+#include "app/platform/tab_host.h"
+
 #include <cmath>
 #include <cstdio>
 
@@ -312,7 +314,22 @@ std::string DescribeTabWindowsForTest(CefWindowHandle window, CefWindowHandle co
   BOOL key_look = w.keyWindow;
   SEL sel = NSSelectorFromString(@"hasKeyAppearance");
   if ([w respondsToSelector:sel]) key_look = reinterpret_cast<BOOL (*)(id, SEL)>(objc_msgSend)(w, sel);
+  // Every other shown window of the app (bubbles, popups), for the log.
+  NSMutableArray* others = [NSMutableArray array];
+  for (NSWindow* o in NSApp.windows) {
+    if (!o.visible || o == w || o.parentWindow == w) continue;
+    NSString* parent = o.parentWindow ? NSStringFromClass([o.parentWindow class]) : @"";
+    if (o.parentWindow.parentWindow == w) parent = @"tab-window";
+    [others addObject:@{
+      @"cls" : NSStringFromClass([o class]),
+      @"width" : @(NSWidth(o.frame)),
+      @"height" : @(NSHeight(o.frame)),
+      @"parent" : parent
+    }];
+  }
   NSDictionary* out = @{
+    @"others" : others,
+    @"ownTabWindows" : @(OwnTabWindowCount(window)),
     @"appActive" : @(NSApp.active),
     @"key" : @(w.keyWindow),
     @"main" : @(w.mainWindow),

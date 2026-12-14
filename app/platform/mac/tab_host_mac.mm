@@ -566,6 +566,17 @@ bool TabWindowHasKeys(CefWindowHandle window) {
   return false;
 }
 
+int OwnTabWindowCount(CefWindowHandle window) {
+  NSWindow* parent = ViewOf(window).window;
+  int n = 0;
+  for (const OwnTabWindow& o : OwnWindows()) {
+    NSView* container = o.container;
+    NSWindow* w = o.window;
+    if (w && parent && container.window == parent) ++n;
+  }
+  return n;
+}
+
 void FocusTabWindow(CefWindowHandle browser_window) {
   OwnTabWindow* o = OwnWindowFor(browser_window);
   if (!o || !o->cef) return;
