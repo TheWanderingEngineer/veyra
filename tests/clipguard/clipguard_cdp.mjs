@@ -4,12 +4,13 @@
 //   node clipguard_cdp.mjs <cdpPort> <pagePort> <win|mac>
 // A loopback server on <pagePort> serves a fixture page at http://clip.localhost:<pagePort>/ (Chromium resolves
 // *.localhost to the loopback address) with buttons that copy a hidden command (navigator.clipboard.writeText and
-// document.execCommand('copy')), an install command, harmless text, and one that goes full screen first, like a
-// fake "verify you are human" page. Buttons are clicked with DevTools mouse input (trusted, with a user
-// activation; never OS input). The test changes the real system clipboard; every command in it points at
-// 127.0.0.1 (also written as the number 2130706433) or a reserved .example name, and nothing is ever run.
+// document.execCommand('copy')), an install command and harmless text, like a fake "verify you are human" page.
+// Buttons are clicked with DevTools mouse input (trusted, with a user activation; never OS input); full screen is
+// entered with Runtime.evaluate and a user gesture. The test changes the real system clipboard; every command in it
+// points at 127.0.0.1 (also written as the number 2130706433) or a reserved .example name, and nothing is ever run.
 // State is read through test-only bridge commands: window.noticeTest (the notice bar), window.stateTest (tabs,
-// page full screen), clipguard.testState (the guard's last decision and the clipboard's text).
+// page full screen), clipguard.testState (the guard's last decision and the clipboard's text); window.focusTest
+// replays CEF's focus event for the sidebar (a test window behind the owner's apps gets none).
 // Prints "PASS|FAIL <what>" and "INFO <what>" lines; exits 1 on any failure.
 import { createServer } from 'node:http';
 
@@ -44,8 +45,6 @@ const PAGE = `<!doctype html><meta charset="utf-8"><title>clipguard fixture</tit
 <button id="danger-exec">Verify (execCommand)</button>
 <button id="command">Copy install command</button>
 <button id="harmless">Copy text</button>
-<button id="fs-danger">Full screen, then verify</button>
-<button id="fs-only">Full screen</button>
 <textarea id="t" style="position:absolute;left:-9999px"></textarea>
 <script>
 const DANGER = ${JSON.stringify(DANGER)};
@@ -64,12 +63,6 @@ document.getElementById('danger-api').onclick = () => api(DANGER);
 document.getElementById('danger-exec').onclick = () => exec(DANGER2);
 document.getElementById('command').onclick = () => api(COMMAND);
 document.getElementById('harmless').onclick = () => api(HARMLESS);
-document.getElementById('fs-danger').onclick = async () => {
-  try { await document.documentElement.requestFullscreen(); } catch (e) { copied.push('fs-err:' + e); }
-  await api(DANGER);
-};
-document.getElementById('fs-only').onclick = () =>
-  document.documentElement.requestFullscreen().then(() => copied.push('fs-ok'), (e) => copied.push('fs-err:' + e));
 </script>`;
 
 const server = createServer((req, res) => {
@@ -294,14 +287,15 @@ async function main() {
   await clearClipboard();
 
   // ---- a copy in Veyra's own UI (the sidebar) never warns
-  const field = await ui.js(`(() => { const e = document.querySelector('input'); if (!e) return null;
-    const r = e.getBoundingClientRect(); return { x: r.left + Math.min(20, r.width / 2), y: r.top + r.height / 2 }; })()`);
-  if (check(!!field, 'ui: the sidebar has a text field to click')) {
-    const m = (type, extra = {}) => ui.send('Input.dispatchMouseEvent', { type, x: field.x, y: field.y, ...extra });
-    await m('mouseMoved');
-    await m('mousePressed', { button: 'left', buttons: 1, clickCount: 1 });
-    await m('mouseReleased', { button: 'left', buttons: 0, clickCount: 1 });
-    await sleep(300);
+  // DevTools input does not move the native focus, so the sidebar gets it the way Ctrl+L gives it (the command
+  // registry's location.focus: the address field, with the web page still the active tab).
+  const focused = await ui.call('commands.run', { id: 'location.focus' });
+  if (check(focused?.ran === true, 'ui: the address field took the focus (location.focus)', JSON.stringify(focused))) {
+    await sleep(500);
+    // A window behind the owner's apps gets no focus event for the sidebar: replay the one CEF sends when it is in
+    // front (window.focusTest, test builds), so the check below does not depend on which app is in front.
+    const f = await ui.call('window.focusTest', { target: 'ui' });
+    info(`ui: focus event replayed for browser ${f?.focused}`);
     const seen = (await state()).seen;
     const how = await ui.js(`(async () => {
       try { await navigator.clipboard.writeText(${JSON.stringify(DANGER)}); return 'api'; } catch (e) {}
@@ -315,7 +309,11 @@ async function main() {
     await sleep(500);
     check(!isGuardNotice(await notice()), 'ui: no notice for a copy in the sidebar');
     check((await state()).clipboard === DANGER, 'ui: the sidebar\'s copy stays on the clipboard');
-    await ui.js(`document.activeElement && document.activeElement.blur && document.activeElement.blur()`);
+    // The page gets the focus back the way a click on its tab gives it.
+    await ui.call('tabs.activate', { id: b.id });
+    await ui.call('tabs.activate', { id: a.id });
+    await ui.call('window.focusTest', { target: 'page' });
+    await sleep(500);
   }
   await clearClipboard();
 
@@ -334,19 +332,26 @@ async function main() {
   await clearClipboard();
 
   // ---- a page in full screen leaves it first, and may not go back over the notice
-  r = await copyIn(a.tab, 'fs-danger', 6000);
-  check(r.ok && r.s?.lastAction === 'clear_warn', 'fullscreen: the copy was removed', JSON.stringify(r.s));
-  n = await waitNotice(isGuardNotice);
-  check(isGuardNotice(n) && n.style === 'danger', 'fullscreen: the red notice is visible', JSON.stringify(n));
+  // Full screen through Runtime.evaluate with a user gesture (as tests/window/fullscreen_cdp.mjs does).
+  const goFullscreen = () =>
+    a.tab.js(`Promise.race([document.documentElement.requestFullscreen().then(() => 'ok', (e) => String(e)),
+      new Promise((r) => setTimeout(() => r('pending after 5 s'), 5000))])`, true);
+  let how = await goFullscreen();
   let ws = null;
-  await untilFn(async () => (ws = await winState()).pageFullscreen === false, 4000);
-  check(ws?.pageFullscreen === false, 'fullscreen: the page left full screen', JSON.stringify({ page: ws?.pageFullscreen }));
-  info(`page events: ${await a.tab.js('window.copied.join(",")')}`);
-  await clickIn(a.tab, 'fs-only');
-  await sleep(1500);
-  ws = await winState();
-  check(ws?.pageFullscreen === false && isGuardNotice(await notice()), 'fullscreen: the page cannot cover the notice again',
-    JSON.stringify({ page: ws?.pageFullscreen }));
+  await untilFn(async () => (ws = await winState()).pageFullscreen === true, 4000);
+  if (check(ws?.pageFullscreen === true, 'fullscreen: the page went full screen (setup)', `${how}; page=${ws?.pageFullscreen}`)) {
+    r = await copyIn(a.tab, 'danger-api');
+    check(r.ok && r.s?.lastAction === 'clear_warn', 'fullscreen: a copy in full screen is removed', JSON.stringify(r.s));
+    await untilFn(async () => (ws = await winState()).pageFullscreen === false, 4000);
+    check(ws?.pageFullscreen === false, 'fullscreen: the page left full screen', JSON.stringify({ page: ws?.pageFullscreen }));
+    n = await waitNotice(isGuardNotice);
+    check(isGuardNotice(n) && n.style === 'danger', 'fullscreen: the red notice is visible', JSON.stringify(n));
+    how = await goFullscreen();
+    await sleep(1500);
+    ws = await winState();
+    check(ws?.pageFullscreen === false && isGuardNotice(await notice()), 'fullscreen: the page cannot cover the notice again',
+      JSON.stringify({ request: how, page: ws?.pageFullscreen }));
+  }
 
   // ---- "Leave this site": a tab with nothing to go back to shows the new tab page
   await ui.call('window.noticeTest', { click: 0 });

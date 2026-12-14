@@ -832,6 +832,23 @@ bool VeyraWindow::HandleFrameCommand(const std::string& cmd,
     callback->Success(CefWriteJSON(v, JSON_WRITER_DEFAULT));
     return true;
 #endif
+  } else if (cmd == "window.focusTest") {
+    // Test builds (tests/clipguard): {target: "ui" | "page"} replays CEF's
+    // OnGotFocus for the sidebar or the active tab's page, as a click there
+    // would in an active window (a test window behind the owner's apps gets
+    // no focus events for the sidebar). Replies {focused: browser id}.
+    const std::string target = args->GetType("target") == VTYPE_STRING ? args->GetString("target").ToString() : "";
+    Tab* active = ActiveTab();
+    CefRefPtr<CefBrowser> b = target == "ui"                      ? ui_browser_
+                              : target == "page" && active != nullptr ? active->browser
+                                                                    : nullptr;
+    if (!b) {
+      callback->Failure(400, "target must be \"ui\" or \"page\" (with a live tab)");
+      return true;
+    }
+    OnGotFocus(b);
+    callback->Success("{\"focused\":" + std::to_string(b->GetIdentifier()) + "}");
+    return true;
   } else if (cmd == "window.noticeTest") {
     // Test builds: the notice bar's notice ({id, text, actions, style,
     // tabId}, id "" when none; style "calm" | "warning" | "danger"; tabId

@@ -46,4 +46,7 @@ Test builds (`VEYRA_TEST_HOOKS`, `tests/clipguard/`):
 | `clipguard.testState` | `{clear?: true}` (empties the system clipboard first, as a Veyra write) | `Status` + `{watching: boolean, seen: number (copies checked), lastLevel: "none"\|"command"\|"dangerous"\|"", lastAction: "none"\|"warn"\|"clear_warn"\|"", lastSkip: ""\|"not_page_focus"\|"not_web_page"\|"allowed_site", lastReasons: string (comma-separated codes), lastTabId: number, clipboard: string (the clipboard's text)}` | sidebar only |
 
 `window.noticeTest` also reports the notice's `style` (`"calm"`, `"warning"`, `"danger"`) and `tabId` (0 for
-window-wide notices).
+window-wide notices). `window.focusTest` `{target: "ui" | "page"}` → `{focused: browser id}` replays CEF's
+`OnGotFocus` for the sidebar or the active tab's page: a test window behind the owner's other apps gets no focus
+event for the sidebar (CEF sends it for Chrome-style tab browsers either way), so the e2e does not depend on which
+app is in front.

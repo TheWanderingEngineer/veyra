@@ -5,8 +5,8 @@
 .DESCRIPTION
   Starts veyra.exe on a fresh, isolated profile with the test-only CDP port and runs clipguard_cdp.mjs, which serves
   a fixture page from 127.0.0.1 (http://clip.localhost:<PagePort>/) whose buttons copy a hidden command (clipboard
-  API and execCommand), an install command, harmless text, and one that goes full screen first. Clicks are DevTools
-  mouse input into the page (trusted, never OS input). Checks: the right notice (red / amber) on the right tab, the
+  API and execCommand), an install command and harmless text. Clicks are DevTools mouse input into the page
+  (trusted, never OS input); the sidebar's focus event is replayed by a test hook (window.focusTest). Checks: the right notice (red / amber) on the right tab, the
   clipboard emptied for hidden commands, "Put it back", "Clear clipboard", "Don't warn on this site" (allowed sites
   skip install commands, never hidden ones), no notice for harmless text, for a copy in the sidebar or with the
   setting off, page full screen left first and refused while the notice shows, "Leave this site".

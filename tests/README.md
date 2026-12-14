@@ -524,9 +524,11 @@ The pure parts (routes, section registry, deep links, search) are unit tests: `u
 Clipboard command warning (ADR-0018), offline. A fresh profile with the test-only CDP port; `clipguard_cdp.mjs`
 serves a fixture page at `http://clip.localhost:<port>/` (loopback) whose buttons copy a hidden command (clipboard
 API and `execCommand('copy')`; the owner's ClickFix sample with its address written as 2130706433 = 127.0.0.1), an
-install command, harmless text, and one that goes full screen first. Buttons are clicked with DevTools
-`Input.dispatchMouseEvent` into the page (trusted, never OS input). Reads `window.noticeTest` (style, tab),
-`window.stateTest` and `clipguard.testState` (`VEYRA_TEST_HOOKS`: last decision, the clipboard's text). Checks: red
+install command and harmless text. Buttons are clicked with DevTools `Input.dispatchMouseEvent` into the page
+(trusted, never OS input); full screen is entered with `Runtime.evaluate` and a user gesture. Reads
+`window.noticeTest` (style, tab), `window.stateTest` and `clipguard.testState` (`VEYRA_TEST_HOOKS`: last decision, the
+clipboard's text); `window.focusTest` replays CEF's sidebar focus event after Ctrl+L (`location.focus`), which a test
+window behind the owner's apps does not get. Checks: red
 notice on the right tab and clipboard emptied for both hidden commands, the notice follows its tab, "Put it back"
 restores the exact text without a new check, the close button; harmless text: no notice; install command: amber
 notice, "Clear clipboard", "Don't warn on this site" (then skipped; hidden commands still removed),
