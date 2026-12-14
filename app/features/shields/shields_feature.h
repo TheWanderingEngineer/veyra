@@ -96,6 +96,9 @@ class ShieldsFeature : public Feature {
   bool OnFrameMessage(const TabInfo& info, CefRefPtr<CefFrame> frame,
                       CefRefPtr<CefProcessMessage> message) override;
   void AddTabExtraInfo(bool is_private, CefRefPtr<CefDictionaryValue> extra_info) override;
+  // Tabs wait for the standard engine (its scriptlet rules go into their
+  // extra_info; a fresh profile compiles it at its first start).
+  bool ReadyForTabCreation() const override;
   void PageContextItems(const TabInfo& tab, const std::string& link_url,
                         std::vector<PageMenuItem>* items) override;
 

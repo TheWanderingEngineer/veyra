@@ -464,6 +464,11 @@ void ShieldsFeature::AddTabExtraInfo(bool is_private, CefRefPtr<CefDictionaryVal
   }
 }
 
+bool ShieldsFeature::ReadyForTabCreation() const {
+  const ShieldsService& service = ShieldsService::Get();
+  return !service.initialized() || service.standard_ready();
+}
+
 void ShieldsFeature::PushPolicy() {
   if (!host_) return;
   for (auto it = browsers_.begin(); it != browsers_.end();) {
