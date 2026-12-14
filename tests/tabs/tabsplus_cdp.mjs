@@ -126,6 +126,9 @@ async function clickAt(x, y, modifiers = 0, button = 'left') {
 async function clickTab(id, modifiers = 0, button = 'left') {
   const r = await rectOf(`t${id}`);
   await clickAt(r.x, r.y, modifiers, button);
+  // A plain click activates the tab through the browser (tabs.activate, then a new snapshot). Wait for it: a
+  // Ctrl/Cmd-click sent before that snapshot arrives would pair the clicked tab with the previously active one.
+  if (!modifiers && button === 'left') await until(`document.querySelector('[data-key="t${id}"]')?.classList.contains('active')`, 3000);
   return r;
 }
 async function key(k, code, keyCode, modifiers = 0, on = send) {
@@ -349,6 +352,7 @@ await clickTab(opened.e);
 await clickTab(opened.a, MOD);
 const ra = await rectOf(`t${opened.a}`);
 const order0 = (await rows()).map((r) => r.id);
+info(`drag: selected ${(await rows()).filter((r) => r.selected).map((r) => r.id).join(',')}, A ${opened.a}, E ${opened.e}`);
 const topRow = await rectOf(`t${order0[0]}`);
 await mouse('mouseMoved', ra.x, ra.y);
 await mouse('mousePressed', ra.x, ra.y, { button: 'left', clickCount: 1, buttons: 1 });
@@ -385,7 +389,8 @@ n0 = await count();
 await clickTab(left[1], 0, 'right');
 await until(`[...document.querySelectorAll('[role="menuitem"]')].some((e) => e.textContent.includes('Close 2 tabs'))`, 3000);
 check(await clickItem('Close 2 tabs'), 'menu: "Close 2 tabs"');
-check(await until(`document.querySelectorAll('.tabs [data-key^="t"]').length === ${n0 - 2}`, 4000), 'bulk close: two tabs closed');
+check(await until(`document.querySelectorAll('.tabs [data-key^="t"]').length === ${n0 - 2}`, 4000), 'bulk close: two tabs closed',
+  JSON.stringify({ before: left, selected: (await rows()).filter((r) => r.selected).map((r) => r.id), now: (await rows()).map((r) => r.id) }));
 await shot('after-bulk');
 
 console.log(failed ? `FAIL  tabs pack (${failed} failed)` : 'PASS  tabs pack');
