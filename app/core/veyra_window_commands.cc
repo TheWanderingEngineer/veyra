@@ -611,8 +611,10 @@ void VeyraWindow::OnFullscreenModeChange(CefRefPtr<CefBrowser> browser, bool ful
             << (fullscreen ? "on" : "off");
   if (!fullscreen) {
     if (tab->id == page_fullscreen_tab_) RestoreFromPageFullscreen();
-  } else if (tab->id != active_tab_id_ || tab->closing || closing_) {
-    // Only the page the user sees may cover the screen.
+  } else if (tab->id != active_tab_id_ || tab->closing || closing_ || HasWarningNoticeFor(tab->id)) {
+    // Only the page the user sees may cover the screen, and not while a
+    // warning about it is shown (SAFE-004: a fake verification page going
+    // full screen again over the clipboard warning).
     browser->GetHost()->ExitFullscreen(/*will_cause_resize=*/true);
   } else {
     EnterPageFullscreen(tab->id);

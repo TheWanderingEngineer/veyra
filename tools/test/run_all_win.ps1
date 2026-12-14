@@ -58,6 +58,7 @@ $runs = @(
   @('privacy', "$repo\tests\privacy\privacy_e2e.ps1", @{ ExePath = $exe; WorkDir = 'E:\veyra_wt\tmp\priv37' }),
   @('https_only', "$repo\tests\security\https_only_e2e.ps1", @{ ExePath = $exe }),
   @('safebrowsing', "$repo\tests\safebrowsing\safebrowsing_e2e.ps1", @{ ExePath = $exe }),
+  @('clipguard', "$repo\tests\clipguard\clipguard_e2e.ps1", @{ ExePath = $exe }),
   @('certdata', "$repo\tests\update\certdata_e2e.ps1", @{ ExePath = $exe }),
   @('layouts', "$repo\tests\newtab\layouts_e2e.ps1", @{ ExePath = $exe; ShotsDir = "$out\layouts"; WorkDir = 'E:\veyra_wt\tmp\lay37' })
 )

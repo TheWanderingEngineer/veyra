@@ -233,10 +233,13 @@ struct NoticeAction {
   std::string label;
   std::function<void()> run;  // UI thread.
 };
+// How the bar looks (SAFE-004): calm (the window's own colors), a warning (amber) or a danger (red, white text).
+enum class NoticeStyle { kCalm, kWarning, kDanger };
 struct Notice {
   std::string id;
-  std::string text;
+  std::string text;  // One line, or two separated by '\n' (what happened, then what to do).
   std::vector<NoticeAction> actions;  // At most 2 are shown.
+  NoticeStyle style = NoticeStyle::kCalm;
 };
 
 // What the browser offers to features. Implemented by the window code; one
@@ -358,6 +361,17 @@ class FeatureHost {
   virtual bool ShowNotice(const Notice& notice) { return false; }
   // Removes the notice with |id| from every window of the profile.
   virtual void HideNotice(const std::string& id) {}
+  // SAFE-004: a notice about one tab of the profile (normal or private window), shown in its window's notice bar
+  // while that tab is active. The tab's page leaves full screen first (the bar is hidden in full screen). A notice
+  // with the same id replaces the shown one. False if the tab is unknown or closing.
+  virtual bool ShowTabNotice(int tab_id, const Notice& notice) { return false; }
+  // SAFE-004: the tab whose page has the keyboard focus in the most recently active Veyra window, if that window is
+  // one of this profile's (normal or private): the window's active tab, when the browser that last got the focus
+  // there (CefFocusHandler::OnGotFocus) is that tab's page and not the sidebar or another part of Veyra's own UI.
+  // False otherwise (no window, another profile's window, Veyra's UI focused, a sleeping tab).
+  virtual bool FocusedPageTab(TabInfo* out) const { return false; }
+  // SAFE-004 "Leave this site": the tab goes back if it can, else shows the new tab page (normal and private tabs).
+  virtual void LeavePage(int tab_id) {}
   // REL-011: a native Save dialog over window |window_id| (0 or unknown: the
   // profile's most recently active normal window). |default_path| is the
   // suggested file (UTF-8, full path); |accept| lists extensions (".zip").

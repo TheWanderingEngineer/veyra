@@ -350,6 +350,7 @@ ShareDecision DecideShare(const ShareInput& in) {
   if (in.excluded) return ShareDecision::kExcluded;
   if (in.source == Source::kOtherApp && !in.other_apps) return ShareDecision::kOtherApp;
   if (in.source == Source::kVeyra && in.private_window) return ShareDecision::kPrivate;
+  if (in.dangerous) return ShareDecision::kDangerous;
   if (!in.syncing) return ShareDecision::kNotSyncing;
   return ShareDecision::kShare;
 }
@@ -363,6 +364,7 @@ const char* ShareDecisionName(ShareDecision d) {
     case ShareDecision::kExcluded: return "excluded";
     case ShareDecision::kOtherApp: return "other_app";
     case ShareDecision::kSelf: return "self";
+    case ShareDecision::kDangerous: return "dangerous";
   }
   return "?";
 }

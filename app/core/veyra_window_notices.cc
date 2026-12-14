@@ -14,7 +14,13 @@
 // app/core/gpu_crashes.h) go to the most recently active window of any
 // profile.
 //
-// Covers: SES-005, SES-006, REL-004, REL-005, REL-009 (feature notices)
+// SAFE-004 (app/features/clipguard): the window remembers which of its
+// browsers last got the focus (OnGotFocus), so a copy made in Veyra can be
+// told apart: a tab's page or Veyra's own sidebar. Tab notices may be amber
+// or red (NoticeStyle); while one is shown its page may not go full screen
+// over it (veyra_window_commands.cc OnFullscreenModeChange).
+//
+// Covers: SES-005, SES-006, REL-004, REL-005, REL-009 (feature notices), SAFE-004
 
 #include <algorithm>
 
@@ -66,7 +72,7 @@ bool VeyraWindow::ShowAppNotice(const Notice& notice) {
   for (VeyraWindow* w : LiveWindows()) {
     if (w != best) w->HideNotice(notice.id);
   }
-  best->ShowNotice({notice.id, notice.text, notice.actions, 0});
+  best->ShowNotice({notice.id, notice.text, notice.actions, 0, notice.style});
   return true;
 }
 
@@ -102,10 +108,11 @@ void VeyraWindow::UpdateNoticeBar() {
     std::vector<std::string> labels;
     for (const NoticeAction& a : pick->actions) labels.push_back(a.label);
     if (notice_bar_->visible() && notice_bar_->id() == pick->id &&
-        notice_bar_->text() == pick->text && notice_bar_->actions() == labels) {
+        notice_bar_->text() == pick->text && notice_bar_->actions() == labels &&
+        notice_bar_->style() == pick->style) {
       return;
     }
-    notice_bar_->Show(pick->id, pick->text, labels);
+    notice_bar_->Show(pick->id, pick->text, labels, pick->style);
   }
   // The tab area grows or shrinks by the bar's height; the page follows.
   content_->Layout();
@@ -128,6 +135,18 @@ void VeyraWindow::OnNoticeClicked(const std::string& id, int action) {
       notice.actions[action].run) {
     notice.actions[action].run();
   }
+}
+
+bool VeyraWindow::HasWarningNoticeFor(int tab_id) const {
+  return tab_id && std::any_of(notices_.begin(), notices_.end(), [&](const WindowNotice& n) {
+           return n.tab_id == tab_id && n.style != NoticeStyle::kCalm;
+         });
+}
+
+void VeyraWindow::OnGotFocus(CefRefPtr<CefBrowser> browser) {
+  // A tab moved to another window (TAB-002): that window's focus.
+  if (VeyraWindow* owner = MovedTabOwner(browser)) return owner->OnGotFocus(browser);
+  last_focused_browser_id_ = browser ? browser->GetIdentifier() : 0;
 }
 
 void VeyraWindow::ResolveHungTab(int tab_id, bool close_page) {

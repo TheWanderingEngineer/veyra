@@ -445,3 +445,7 @@ The message router processes queries from one frame in order, so the subscriptio
 - Pinned tabs sync (SYNC-050): [`docs/bridge/pinnedtabs.md`](../docs/bridge/pinnedtabs.md). No UI of its own (pinned
   tabs from other devices arrive in the `tabs` state as ordinary pinned tabs); the Settings → Sync switch "Pinned
   tabs" (and "Ambient mixes", AMB-011) is a type in `pages/settings/syncApi.ts`.
+- Clipboard command warning (SAFE-004): [`docs/bridge/clipguard.md`](../docs/bridge/clipguard.md). No sidebar UI: the
+  warning is a native notice bar (red or amber, `NoticeStyle`); the Settings → Privacy and security row "Clipboard
+  commands" is `pages/settings/ClipGuardCard.svelte` + `clipguardApi.ts` (`clipguard.get` / `set` / `removeSite`,
+  kept current by `clipguard.changed`).

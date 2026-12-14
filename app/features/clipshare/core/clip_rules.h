@@ -11,7 +11,8 @@
 //    data has the head's size and SHA-256.
 //  - Whether a copy is shared (DecideShare) and whether a remote copy goes onto this device's clipboard
 //    (DecideApply): only the newest item matters; a newer local copy (in Veyra or any other app) wins; items older
-//    than kClipLifetimeMs, or written before this run started (minus kStartGraceMs), are not applied.
+//    than kClipLifetimeMs, or written before this run started (minus kStartGraceMs), are not applied. A hidden
+//    command of a fake "verify you are human" page (SAFE-004, app/features/clipguard) is never shared.
 //
 // Unit tested in tests/unit/clipshare_test.cc.
 
@@ -134,8 +135,11 @@ struct ShareInput {
   bool excluded = false;        // the copy came from Veyra's password manager (clipshare::ExcludeSequence)
   bool other_apps = false;      // the profile's "Also share copies from other apps" setting
   bool syncing = false;         // the profile's clipboard collection runs (signed in, type on)
+  // SAFE-004: the copied text is a hidden command of a fake "verify you are human" page (clipguard::Check rates it
+  // kDangerous): never sent to the other devices, whoever copied it.
+  bool dangerous = false;
 };
-enum class ShareDecision { kShare, kNotSyncing, kPrivate, kConcealed, kExcluded, kOtherApp, kSelf };
+enum class ShareDecision { kShare, kNotSyncing, kPrivate, kConcealed, kExcluded, kOtherApp, kSelf, kDangerous };
 ShareDecision DecideShare(const ShareInput& in);
 const char* ShareDecisionName(ShareDecision d);
 

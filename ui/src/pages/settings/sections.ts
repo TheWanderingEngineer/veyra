@@ -208,6 +208,7 @@ export const SECTIONS: SettingsSection[] = [
       { id: 'https-only', text: 'Always use secure connections HTTPS-Only https only mode http not secure warning' },
       { id: 'secure-dns', text: 'Secure DNS over HTTPS DoH Cloudflare Quad9 Mullvad NextDNS' },
       { id: 'safe-browsing', text: 'Dangerous sites warning phishing malware scam safe browsing lists update' },
+      { id: 'clipboard-commands', text: 'Clipboard commands copied command paste Run Win+R terminal PowerShell fake verify human captcha ClickFix allowed sites' },
     ],
   },
   {

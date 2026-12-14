@@ -22,6 +22,7 @@ Major technical decisions for Veyra are recorded here (requirements 0.6 rule 8).
 | [0015](0015-browser-vpn.md) | A VPN for Veyra only: WireGuard engine (veyra-vpn) + per-profile SOCKS5 proxy, kill switch, leak protection | Accepted (2026-12-12) | VPN round |
 | [0016](0016-local-safe-browsing-lists.md) | Dangerous-site warnings from local phishing / malware lists (no Google Safe Browsing) | Proposed (implemented 2026-12-13) | Owner review |
 | [0017](0017-certificate-data-via-own-feed.md) | Certificate safety data (CRLSet, CT log list) through Veyra's own feed; Chromium's component updater pointed at a refused loopback port | Proposed (implemented 2026-12-13, feed job not deployed) | PRIV-004 round |
+| [0018](0018-clipboard-command-warning.md) | Clipboard command warning (ClickFix): the OS clipboard watched from the browser process, a copy blamed on the focused page, a local classifier; hidden commands removed, install commands warned | Proposed (implemented 2026-12-14) | SAFE-004 |
 
 ADR numbers match the `ADR-NNN` IDs in requirements Section 30.1 (ADR-001 = `0001-…`).
 

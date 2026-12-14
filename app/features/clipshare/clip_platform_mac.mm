@@ -1,4 +1,4 @@
-// macOS system clipboard for the universal clipboard (clip_platform.h).
+// macOS system clipboard for the universal clipboard and the clipboard command warning (clip_platform.h).
 
 #include "app/features/clipshare/clip_platform.h"
 
@@ -7,6 +7,7 @@
 #include <deque>
 #include <utility>
 
+#include "app/features/clipshare/clip_watchers.h"
 #include "include/base/cef_callback.h"
 #include "include/cef_task.h"
 #include "include/wrapper/cef_closure_task.h"
@@ -16,11 +17,6 @@ namespace veyra::clipshare::platform {
 namespace {
 
 constexpr int64_t kPollMs = 500;
-
-std::function<void(const Change&)>& Callback() {
-  static std::function<void(const Change&)> cb;
-  return cb;
-}
 
 std::deque<uint64_t>& SelfSeqs() {
   static std::deque<uint64_t> seqs;
@@ -69,13 +65,13 @@ void Poll(int generation) {
         const bool chromium = [pb.types containsObject:@"org.chromium.source-url"];
         change.source = active && (g_was_active || chromium) ? Source::kVeyra : Source::kOtherApp;
       }
-      if (Callback()) {
-        auto cb = Callback();
-        cb(change);
-      }
+      g_was_active = active;
+      internal::Watchers().Notify(change);  // a watcher may stop the watch: checked below
+    } else {
+      g_was_active = active;
     }
-    g_was_active = active;
   }
+  if (!g_watching || generation != g_generation) return;
   Schedule(generation);
 }
 
@@ -85,22 +81,35 @@ void RememberSelf(uint64_t seq) {
   while (SelfSeqs().size() > 8) SelfSeqs().pop_front();
 }
 
-}  // namespace
-
-void StartWatching(std::function<void(const Change&)> on_change) {
-  Callback() = std::move(on_change);
+void StartOsWatch() {
   if (g_watching) return;
   g_watching = true;
-  g_last_seq = CurrentSeq();
+  @autoreleasepool {
+    g_last_seq = static_cast<uint64_t>([[NSPasteboard generalPasteboard] changeCount]);
+  }
   g_was_active = [NSApp isActive];
   Schedule(++g_generation);
 }
 
-void StopWatching() {
-  Callback() = nullptr;
+void StopOsWatch() {
   g_watching = false;
   ++g_generation;
 }
+
+}  // namespace
+
+int AddWatcher(Watcher on_change) {
+  const int id = internal::Watchers().Add(std::move(on_change));
+  StartOsWatch();
+  return id;
+}
+
+void RemoveWatcher(int id) {
+  internal::Watchers().Remove(id);
+  if (internal::Watchers().empty()) StopOsWatch();
+}
+
+bool Watching() { return g_watching; }
 
 uint64_t CurrentSeq() {
   @autoreleasepool {
@@ -133,6 +142,13 @@ Content Read() {
   return out;
 }
 
+std::string ReadText() {
+  @autoreleasepool {
+    NSString* text = [[NSPasteboard generalPasteboard] stringForType:NSPasteboardTypeString];
+    return text && text.UTF8String ? std::string(text.UTF8String) : std::string();
+  }
+}
+
 uint64_t WriteText(const std::string& utf8) {
   @autoreleasepool {
     NSPasteboard* pb = [NSPasteboard generalPasteboard];
@@ -157,6 +173,16 @@ uint64_t WriteImage(const std::vector<uint8_t>& png) {
     const bool ok = [pb setData:data forType:NSPasteboardTypePNG];
     if (tiff) [pb setData:tiff forType:NSPasteboardTypeTIFF];
     if (!ok) return 0;
+    const uint64_t seq = static_cast<uint64_t>([pb changeCount]);
+    RememberSelf(seq);
+    return seq;
+  }
+}
+
+uint64_t Clear() {
+  @autoreleasepool {
+    NSPasteboard* pb = [NSPasteboard generalPasteboard];
+    [pb clearContents];
     const uint64_t seq = static_cast<uint64_t>([pb changeCount]);
     RememberSelf(seq);
     return seq;

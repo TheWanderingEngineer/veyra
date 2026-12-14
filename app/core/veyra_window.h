@@ -55,6 +55,7 @@
 #include "include/cef_frame_handler.h"
 #include "include/cef_drag_handler.h"
 #include "include/cef_find_handler.h"
+#include "include/cef_focus_handler.h"
 #include "include/cef_jsdialog_handler.h"
 #include "include/views/cef_browser_view.h"
 #include "include/views/cef_label_button.h"
@@ -89,6 +90,7 @@ class VeyraWindow : public CefWindowDelegate,
                     public CefDialogHandler,
                     public CefFrameHandler,
                     public CefFindHandler,
+                    public CefFocusHandler,
                     public CefMessageRouterBrowserSide::Handler,
                     public platform::WindowFrameDelegate {
  public:
@@ -201,6 +203,9 @@ class VeyraWindow : public CefWindowDelegate,
   CefRefPtr<CefFrameHandler> GetFrameHandler() override { return this; }
   // Find in page on Alloy-style tabs (app/core/veyra_window_find.cc).
   CefRefPtr<CefFindHandler> GetFindHandler() override { return this; }
+  // SAFE-004: which browser of the window last got the focus (a tab's page or
+  // the sidebar), for the clipboard command warning (app/features/clipguard).
+  CefRefPtr<CefFocusHandler> GetFocusHandler() override { return this; }
   bool OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
                                 CefRefPtr<CefFrame> frame,
                                 CefProcessId source_process,
@@ -228,6 +233,12 @@ class VeyraWindow : public CefWindowDelegate,
   // bookmarks bar and notice bar hidden, the page filling it; leaving
   // restores what was there (app/core/veyra_window_commands.cc).
   void OnFullscreenModeChange(CefRefPtr<CefBrowser> browser, bool fullscreen) override;
+
+  // CefFocusHandler (app/core/veyra_window_notices.cc). Only OnGotFocus:
+  // OnSetFocus / OnTakeFocus keep CEF's default behaviour. Sent for Alloy-
+  // and Chrome-style browsers alike (CefBrowserContentsDelegate::
+  // OnWebContentsFocused): the page that was clicked or typed into last.
+  void OnGotFocus(CefRefPtr<CefBrowser> browser) override;
 
   // CefLifeSpanHandler
   bool OnBeforePopup(CefRefPtr<CefBrowser> browser,
@@ -1234,6 +1245,7 @@ class VeyraWindow : public CefWindowDelegate,
     std::string text;
     std::vector<NoticeAction> actions;
     int tab_id = 0;
+    NoticeStyle style = NoticeStyle::kCalm;
   };
   void ShowNotice(WindowNotice notice);
   void HideNotice(const std::string& id);
@@ -1324,6 +1336,12 @@ class VeyraWindow : public CefWindowDelegate,
   CefRefPtr<CefRequestContext> request_context_;
   // Activation order across windows (most recent = highest).
   int64_t last_active_seq_ = 0;
+  // SAFE-004: CefBrowser::GetIdentifier() of the browser that last got the
+  // focus in this window (OnGotFocus): a tab's page or the sidebar.
+  int last_focused_browser_id_ = 0;
+  // SAFE-004: a warning (non-calm) notice about |tab_id| is shown: its page
+  // may not cover it with full screen meanwhile.
+  bool HasWarningNoticeFor(int tab_id) const;
   // Download handler provided by a feature (null: this window's fallback).
   CefRefPtr<CefDownloadHandler> download_handler_;
   CefRefPtr<CefResourceRequestHandler> resource_request_handler_;

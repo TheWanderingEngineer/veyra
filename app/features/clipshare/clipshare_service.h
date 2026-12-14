@@ -2,7 +2,9 @@
 // clipboard while at least one profile's "clipboard_<sync id>" collection runs (clip_platform.h), hands copies made
 // in Veyra (and, with the profile's "Also share copies from other apps" on, copies from other apps) to that
 // profile's collection, and puts the newest item another device copied onto the system clipboard unless something
-// newer was copied here (clip_rules.h DecideShare / DecideApply).
+// newer was copied here (clip_rules.h DecideShare / DecideApply). A copy the clipboard command warning rates
+// dangerous (SAFE-004, app/features/clipguard/core/command_check.h) is never shared. The system clipboard watch is
+// shared with the clipboard command warning (clip_platform.h AddWatcher).
 //
 // Which profile: a copy goes to the collection of the profile whose window was active last (never from a private
 // window). Items arrive from every profile's collection; there is one system clipboard, so the newest wins.
@@ -108,6 +110,7 @@ class ClipShareService : public ClipSyncAccess {
 
   std::map<std::string, Profile> profiles_;  // by data dir
   bool watching_ = false;
+  int watcher_id_ = 0;  // platform::AddWatcher, while watching_ (not with the in-memory test clipboard)
   ApplyState apply_;
   std::string last_shared_text_;
   int64_t last_shared_text_ms_ = 0;

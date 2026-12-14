@@ -832,14 +832,42 @@ bool VeyraWindow::HandleFrameCommand(const std::string& cmd,
     callback->Success(CefWriteJSON(v, JSON_WRITER_DEFAULT));
     return true;
 #endif
+  } else if (cmd == "window.focusTest") {
+    // Test builds (tests/clipguard): {target: "ui" | "page"} replays CEF's
+    // OnGotFocus for the sidebar or the active tab's page, as a click there
+    // would in an active window (a test window behind the owner's apps gets
+    // no focus events for the sidebar). Replies {focused: browser id}.
+    const std::string target = args->GetType("target") == VTYPE_STRING ? args->GetString("target").ToString() : "";
+    Tab* active = ActiveTab();
+    CefRefPtr<CefBrowser> b = target == "ui"                      ? ui_browser_
+                              : target == "page" && active != nullptr ? active->browser
+                                                                    : nullptr;
+    if (!b) {
+      callback->Failure(400, "target must be \"ui\" or \"page\" (with a live tab)");
+      return true;
+    }
+    OnGotFocus(b);
+    callback->Success("{\"focused\":" + std::to_string(b->GetIdentifier()) + "}");
+    return true;
   } else if (cmd == "window.noticeTest") {
-    // Test builds: the notice bar's notice ({id, text, actions}, id "" when
-    // none) and, with {click: n}, runs action n as a click would.
+    // Test builds: the notice bar's notice ({id, text, actions, style,
+    // tabId}, id "" when none; style "calm" | "warning" | "danger"; tabId
+    // 0 for a window notice) and, with {click: n}, runs action n as a click
+    // would (-1: the close button).
     CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
     const bool shown = notice_bar_ && notice_bar_->visible();
     const std::string id = shown ? notice_bar_->id() : std::string();
     out->SetString("id", id);
     out->SetString("text", shown ? notice_bar_->text() : std::string());
+    const NoticeStyle style = shown ? notice_bar_->style() : NoticeStyle::kCalm;
+    out->SetString("style", style == NoticeStyle::kDanger    ? "danger"
+                            : style == NoticeStyle::kWarning ? "warning"
+                                                             : "calm");
+    int notice_tab = 0;
+    for (const WindowNotice& n : notices_) {
+      if (shown && n.id == id) notice_tab = n.tab_id;
+    }
+    out->SetInt("tabId", notice_tab);
     CefRefPtr<CefListValue> actions = CefListValue::Create();
     if (shown) {
       for (const std::string& a : notice_bar_->actions()) actions->SetString(actions->GetSize(), a);
