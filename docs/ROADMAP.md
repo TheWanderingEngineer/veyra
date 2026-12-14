@@ -11,13 +11,15 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
 2. **Stable Mac code signature**: self-signed release signing done 2026-11-29 (`tools/release/mac_sign.sh`, from
    0.2.4); notarization (Apple Developer account, $99/year) needed before giving the `.dmg` to friends
    without Gatekeeper warnings. Owner decision (cost).
-3. **Mac: Chrome-style tabs** (KNOWN_GAPS #14): built 2026-12-14 (ADR-0002 "macOS"): each tab is its own
-   frameless Chrome-style window over the tab area, so permission bubbles, print preview, the PDF viewer and
-   extensions work as on Windows; FedCM is on again for them (REL-012 stays blocked for Alloy tabs). **Open before
-   shipping it** (KNOWN_GAPS #14): a page's full screen in a normal window (fails), tabsplus's two-tab drag under
-   DevTools input, a lost first click right after activation (seen twice). Then the owner's hand checks (video full
-   screen, tab drag, trackpad, Mission Control/Spaces with two windows, a real camera prompt, a Web Store extension,
-   IME); the Alloy-only code (Veyra's find bar and page menus) now only serves --veyra-alloy-tabs.
+3. **Mac: Chrome-style tabs** (KNOWN_GAPS #14): built 2026-12-14 (ADR-0002 "macOS") as an **opt-in**: start Veyra
+   with `--veyra-chrome-tabs` (`open -a Veyra --args --veyra-chrome-tabs`, release builds too); without it Mac tabs
+   stay Alloy style as in 0.3.8. Each tab is then its own frameless Chrome-style window over the tab area, so
+   permission bubbles, print preview, the PDF viewer and extensions work as on Windows; FedCM is on for them (REL-012
+   stays blocked for Alloy tabs). **Before it becomes the default** (KNOWN_GAPS #14): a page's full screen in a normal
+   window (a fix is in, not yet seen working: the Mac screen was locked for every run), a lost first click right after
+   activation (seen twice, not reproduced since), then the owner's hand checks (video full screen and Esc, tab drag,
+   trackpad, Mission Control/Spaces with two windows, a real camera prompt, a Web Store extension, IME). To make it the
+   default: `ChromeTabsChosen()` in `app/platform/mac/tab_host_mac.mm`.
 4. **Hand checks the owner should do** (never seen by a person yet): Windows Hello / Windows password prompt before
    showing a saved password; Mac LocalAuthentication prompt; Mac Keychain behavior on the installed app; live
    Google/Microsoft/Apple/Amazon two-step sign-ins; drag-select, right-click menus and hover on the Mac.

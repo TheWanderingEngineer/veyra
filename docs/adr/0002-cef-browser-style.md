@@ -107,15 +107,16 @@ The native-child approach builds and browses on macOS (`app/platform/mac/tab_hos
 
 ## macOS: Chrome-style tabs in their own windows (2026-12-14, CEF 158.0.3 macosarm64, M2, macOS 26.5)
 
-**Decision: each macOS tab is its own frameless Chrome-style `CefWindow` holding one Chrome-style `BrowserView`, a
-Views child widget of the browser window** (`CefWindowDelegate::GetParentWindow`: an `NSWindow` child window, which
+**Decision: with `--veyra-chrome-tabs` (an opt-in, release builds too; Alloy stays the default until the open items
+below and the owner's hand checks are done), each macOS tab is its own frameless Chrome-style `CefWindow` holding one
+Chrome-style `BrowserView`, a Views child widget of the browser window** (`CefWindowDelegate::GetParentWindow`: an `NSWindow` child window, which
 AppKit moves with its parent and Views keeps above it). This is what CEF does itself for `SetAsChild` on Windows
 (`chrome_child_window.cc`: one Views widget per child browser, `params.parent_widget`), done by Veyra on macOS where
 CEF refuses it (`browser_host_create.cc` forces Alloy for a `parent_view`, issue #3294; `GetParentWidget` is null on
 Mac). Code: `app/core/tab_browser.{h,cc}` (creation), `app/platform/mac/tab_host_mac.mm` ("own tab windows": kept
 over the tab container, rounded corners, no shadow, not in the Window menu, hover, keys, re-hidden / re-attached
-when Chromium orders them itself), `platform::TabsAreOwnWindows()`. `--veyra-alloy-tabs` (test builds) keeps the old
-Alloy tabs in the container view.
+when Chromium orders them itself), `platform::TabsAreOwnWindows()` (`ChromeTabsChosen()`). Without the switch tabs are the Alloy tabs in the
+container view, as up to 0.3.8.
 
 Spike: `tools/spikes/mac_chrome_tabs/` (standalone cefsimple-based app, `setup.sh`, CDP driver `driver.mjs`; NSEvents
 posted to the app's own queue only). Screen unlocked during all runs.
