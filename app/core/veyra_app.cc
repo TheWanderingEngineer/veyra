@@ -327,6 +327,15 @@ void VeyraApp::OnBeforeCommandLineProcessing(
       // and choppy video. Checked 2026-11-29 on an M2.
       ",SkiaGraphite"
 #endif
+#if defined(OS_MAC) && VEYRA_TEST_HOOKS
+      // Test builds only (TST-003): at every start Chromium copies the app
+      // (~470 MB) to $TMPDIR/../X/<bundle id>.code_sign_clone so an update
+      // replacing the bundle cannot break the running browser; a normal quit
+      // removes it, but tests stop their Veyra hard (kill), so the copies piled
+      // up (94 copies, ~42 GB, found 2026-12-14). Test builds never update in
+      // place. Release builds (the owner's Veyra) keep Chromium's behaviour.
+      ",MacAppCodeSignClone"
+#endif
       );
 }
 
