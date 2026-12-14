@@ -93,6 +93,7 @@ struct OwnTabWindow {
   bool shown = false;  // What Veyra wants (SetTabWindowVisible).
   int page_offset = 0;  // DIP of the page hidden left of the window (under the panel).
   bool had_keys = false;  // The page had the keys when another window took them (WatchKeyWindows).
+  bool page_fullscreen = false;  // Chromium believes the window is in full screen (KeepTabWindowsOutOfFullScreen).
   id __strong observer = nil;  // NSWindowDidChangeOcclusionStateNotification.
 };
 
@@ -371,6 +372,83 @@ void KeepPageMouseEventsInTabs() {
       method_setImplementation(method, reinterpret_cast<IMP>(&TabAwareShouldIgnoreMouseEvent)));
 }
 
+
+// --- A page's full screen.
+//
+// With Chrome style Chromium makes the browser's own window full screen when
+// the page asks (cef_display_handler.h OnFullscreenModeChange): here the tab
+// window, a child window, which AppKit does not take to full screen. Chromium
+// then gave the page's full screen up at once. Veyra takes its browser window
+// to full screen itself (VeyraWindow::EnterPageFullscreen, as for Alloy tabs:
+// the panel hides, the tab area and its tab window cover the window), so a tab
+// window answers -toggleFullScreen: with AppKit's delegate calls and stays
+// where it is: Chromium sees the transition it asked for (its full screen
+// controller, components/remote_cocoa/app_shim/views_nswindow_delegate.mm) and
+// the page stays in full screen until it, Esc or Veyra ends it. Every other
+// window keeps AppKit's -toggleFullScreen:.
+using ToggleFullScreenImp = void (*)(id, SEL, id);
+std::vector<std::pair<Class, ToggleFullScreenImp>>& ToggleFullScreenOriginals() {
+  static auto* originals = new std::vector<std::pair<Class, ToggleFullScreenImp>>();
+  return *originals;
+}
+
+void FakeFullScreenTransition(NSWindow* window, bool enter) {
+  id<NSWindowDelegate> delegate = window.delegate;
+  NSNotification* will = [NSNotification
+      notificationWithName:enter ? NSWindowWillEnterFullScreenNotification : NSWindowWillExitFullScreenNotification
+                    object:window];
+  if (enter && [delegate respondsToSelector:@selector(windowWillEnterFullScreen:)]) {
+    [delegate windowWillEnterFullScreen:will];
+  } else if (!enter && [delegate respondsToSelector:@selector(windowWillExitFullScreen:)]) {
+    [delegate windowWillExitFullScreen:will];
+  }
+  // The end of the transition comes later, as from AppKit.
+  NSWindow* __weak weak = window;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    NSWindow* w = weak;
+    const OwnTabWindow* o = OwnWindowOf(w);
+    if (!o || o->page_fullscreen != enter) return;  // Turned around meanwhile.
+    id<NSWindowDelegate> d = w.delegate;
+    NSNotification* did = [NSNotification
+        notificationWithName:enter ? NSWindowDidEnterFullScreenNotification : NSWindowDidExitFullScreenNotification
+                      object:w];
+    if (enter && [d respondsToSelector:@selector(windowDidEnterFullScreen:)]) {
+      [d windowDidEnterFullScreen:did];
+    } else if (!enter && [d respondsToSelector:@selector(windowDidExitFullScreen:)]) {
+      [d windowDidExitFullScreen:did];
+    }
+  });
+}
+
+void TabAwareToggleFullScreen(id self, SEL cmd, id sender) {
+  if (OwnTabWindow* o = OwnWindowOf(self)) {
+    o->page_fullscreen = !o->page_fullscreen;
+    FakeFullScreenTransition(self, o->page_fullscreen);
+    return;
+  }
+  for (Class c = object_getClass(self); c; c = class_getSuperclass(c)) {
+    for (const auto& [cls, original] : ToggleFullScreenOriginals()) {
+      if (cls == c) return original(self, cmd, sender);
+    }
+  }
+}
+
+void KeepTabWindowsOutOfFullScreen(NSWindow* window) {
+  Class cls = object_getClass(window);
+  for (const auto& [installed, original] : ToggleFullScreenOriginals()) {
+    if (installed == cls) return;
+  }
+  const SEL sel = @selector(toggleFullScreen:);
+  Method method = class_getInstanceMethod(cls, sel);
+  if (!method) return;
+  // An override in this class only (the class may inherit NSWindow's).
+  ToggleFullScreenImp original = reinterpret_cast<ToggleFullScreenImp>(method_getImplementation(method));
+  if (!class_addMethod(cls, sel, reinterpret_cast<IMP>(&TabAwareToggleFullScreen), method_getTypeEncoding(method))) {
+    original = reinterpret_cast<ToggleFullScreenImp>(
+        method_setImplementation(method, reinterpret_cast<IMP>(&TabAwareToggleFullScreen)));
+  }
+  ToggleFullScreenOriginals().emplace_back(cls, original);
+}
 
 // True if |responder| is a view inside |content| (not |content| itself).
 bool IsViewInside(NSResponder* responder, NSView* content) {
@@ -655,6 +733,7 @@ void AdoptTabWindow(CefWindowHandle container, CefRefPtr<CefWindow> tab_window) 
   // uses for translucent windows: a fully clear one makes AppKit redraw the
   // window all the time) shows nothing in the rounded-off corners.
   WatchKeyWindows();
+  KeepTabWindowsOutOfFullScreen(w);
   w.hasShadow = NO;
   w.excludedFromWindowsMenu = YES;
   w.opaque = NO;
