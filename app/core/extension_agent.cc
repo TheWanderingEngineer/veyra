@@ -3,6 +3,7 @@
 #include <utility>
 
 #include "app/core/devtools_call.h"
+#include "app/core/tab_browser.h"
 #include "app/core/veyra_window.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
@@ -49,10 +50,18 @@ void ExtensionAgent::Evaluate(const std::string& expression, int64_t timeout_ms,
 
 void ExtensionAgent::CreateBrowser() {
   if (browser_ || creating_ || closing_ || !container_) return;
-  CefWindowInfo info;
-  platform::ConfigureTabWindow(info, *container_, /*visible=*/false);
-  info.runtime_style = CEF_RUNTIME_STYLE_CHROME;
-  creating_ = CefBrowserHost::CreateBrowser(info, this, kExtensionsUrl, CefBrowserSettings(), nullptr, context_);
+  // A hidden Chrome-style page in the tab container (macOS: in a hidden own
+  // window over it, tab_browser.h).
+  VeyraWindow* window = VeyraWindow::FromId(window_id_);
+  TabBrowserParams params;
+  params.window = window ? window->cef_window() : nullptr;
+  params.container = container_;
+  params.visible = false;
+  params.style = CEF_RUNTIME_STYLE_CHROME;
+  params.client = this;
+  params.url = kExtensionsUrl;
+  params.context = context_;
+  creating_ = CreateTabBrowser(std::move(params));
   if (!creating_) {
     LOG(ERROR) << "extensions: cannot create the management page";
     FailAll("extension management is not available");

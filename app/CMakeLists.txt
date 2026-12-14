@@ -53,6 +53,8 @@ set(VEYRA_CORE_SRCS
   core/profile_picker.h
   core/settings.cc
   core/settings.h
+  core/tab_browser.cc
+  core/tab_browser.h
   core/tabs/tab_strip_model.cc
   core/tabs/tab_strip_model.h
   core/tabs/tab_audio.cc

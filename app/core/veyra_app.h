@@ -13,6 +13,9 @@ namespace veyra {
 
 // extra_info key carrying the URL of the tab an extension popup was opened for.
 inline constexpr char kPopupForTabKey[] = "veyra_popup_for_tab";
+// extra_info key marking a Chrome-style tab (macOS: PRIV-023's guard is for
+// Alloy-style browsers only, media_devices_renderer.h).
+inline constexpr char kChromeTabKey[] = "veyra_chrome_tab";
 
 // Exit code the entry point returns after CefShutdown (0 by default). Test
 // switches such as --veyra-profile-test report a failure through it.

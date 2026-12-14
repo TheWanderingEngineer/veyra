@@ -5,10 +5,20 @@
 // CEF adds its own host view as a subview. Only the active tab's view is
 // shown.
 //
-// Differences from Windows (tab_host_win.cc):
-// - CEF creates Alloy-style browsers whenever a parent view is given
-//   (cef_types_mac.h, cef_window_info_t::runtime_style), so tabs are Alloy
-//   style here (TabWindowsCanBeChromeStyle()).
+// Chrome-style tabs (the default; ADR-0002 "macOS"): CEF creates Alloy-style
+// browsers whenever a parent view is given (cef_types_mac.h,
+// cef_window_info_t::runtime_style), so a Chrome-style tab is its own
+// frameless Chrome-style CefWindow (app/core/tab_browser.h), a Views child
+// widget of the browser window: an NSWindow child window, which AppKit moves
+// with its parent and Views keeps above it. This file registers those
+// windows with their container (AdoptTabWindow) and keeps the shown one
+// exactly over the container (PlaceOwnWindow): on SetTabWindowVisible, a
+// container move, and when the window comes back from the Dock or changes
+// full screen. Their handle (the browser's GetWindowHandle()) is the tab
+// window's content view. The container stays as the background of the tab
+// area. Alloy-style tabs (--veyra-alloy-tabs) are hosted as below.
+//
+// Differences from Windows (tab_host_win.cc), Alloy-style tabs:
 // - Geometry: the window code works in client-relative pixels (PLT-007);
 //   AppKit works in points, so values are divided by the window's backing
 //   scale factor, and y is flipped where a superview is not flipped.
@@ -31,9 +41,11 @@
 
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
+#import <objc/message.h>
 #import <objc/runtime.h>
 
 #include <cmath>
+#include <vector>
 
 #include "include/base/cef_logging.h"
 
@@ -69,6 +81,120 @@ bool InTabContainer(NSView* view) {
   return false;
 }
 
+// --- Own tab windows (Chrome-style tabs, see the top of this file).
+
+struct OwnTabWindow {
+  NSView* __weak container = nil;  // Kept over this container.
+  NSWindow* __weak window = nil;
+  CefRefPtr<CefWindow> cef;
+};
+
+std::vector<OwnTabWindow>& OwnWindows() {
+  static std::vector<OwnTabWindow>* windows = new std::vector<OwnTabWindow>();
+  return *windows;
+}
+
+OwnTabWindow* OwnWindowOf(NSWindow* window) {
+  if (!window) return nullptr;
+  for (OwnTabWindow& o : OwnWindows()) {
+    if (o.window == window) return &o;
+  }
+  return nullptr;
+}
+
+// The own tab window whose content view is |handle| (a browser's
+// GetWindowHandle()); compares pointers only, so a stale handle is safe.
+OwnTabWindow* OwnWindowFor(CefWindowHandle handle) {
+  if (!handle) return nullptr;
+  for (OwnTabWindow& o : OwnWindows()) {
+    NSWindow* w = o.window;
+    if (w && (__bridge void*)w.contentView == handle) return &o;
+  }
+  return nullptr;
+}
+
+bool IsOwnTabWindow(NSWindow* window) { return OwnWindowOf(window) != nullptr; }
+
+bool HasOwnTabWindows(NSWindow* parent) {
+  for (const OwnTabWindow& o : OwnWindows()) {
+    NSWindow* w = o.window;
+    if (w && w.parentWindow == parent) return true;
+  }
+  return false;
+}
+
+// The container's frame in Cocoa screen coordinates.
+NSRect ContainerScreenFrame(NSView* container) {
+  NSWindow* w = container.window;
+  if (!w) return NSZeroRect;
+  return [w convertRectToScreen:[container convertRect:container.bounds toView:nil]];
+}
+
+// Cocoa screen rect -> CEF screen DIP (top-left origin of the primary
+// display; app/platform/mac/popup_window_mac.mm).
+CefRect CefScreenRect(NSRect r) {
+  const CGFloat top = NSMaxY(NSScreen.screens.firstObject.frame);
+  return CefRect(static_cast<int>(std::lround(NSMinX(r))), static_cast<int>(std::lround(top - NSMaxY(r))),
+                 static_cast<int>(std::lround(NSWidth(r))), static_cast<int>(std::lround(NSHeight(r))));
+}
+
+// The corner radius AppKit gives |window| (16 pt for Veyra's window on
+// macOS 26; private, so read where it exists), 0 in full screen.
+CGFloat WindowCornerRadius(NSWindow* window) {
+  if (!window || (window.styleMask & NSWindowStyleMaskFullScreen)) return 0;
+  SEL sel = NSSelectorFromString(@"_cornerRadius");
+  if ([window respondsToSelector:sel]) {
+    const CGFloat r = reinterpret_cast<CGFloat (*)(id, SEL)>(objc_msgSend)(window, sel);
+    if (r >= 0 && r < 64) return r;
+  }
+  return 16;
+}
+
+// A tab window reaching a corner of its parent window gets that corner's
+// rounding (the parent's own page area was clipped by it; a child window is
+// not): the content view's layer is masked, the window is not opaque.
+void UpdateCorners(NSWindow* w) {
+  NSWindow* parent = w.parentWindow;
+  CALayer* layer = w.contentView.layer;
+  if (!parent || !layer) return;
+  const CGFloat radius = WindowCornerRadius(parent);
+  const NSRect f = w.frame;
+  const NSRect p = parent.frame;
+  const bool left = std::fabs(NSMinX(f) - NSMinX(p)) < 1;
+  const bool right = std::fabs(NSMaxX(f) - NSMaxX(p)) < 1;
+  const bool bottom = std::fabs(NSMinY(f) - NSMinY(p)) < 1;
+  const bool top = std::fabs(NSMaxY(f) - NSMaxY(p)) < 1;
+  CACornerMask mask = 0;  // The content view is not flipped: MinY is the bottom.
+  if (left && bottom) mask |= kCALayerMinXMinYCorner;
+  if (right && bottom) mask |= kCALayerMaxXMinYCorner;
+  if (left && top) mask |= kCALayerMinXMaxYCorner;
+  if (right && top) mask |= kCALayerMaxXMaxYCorner;
+  const CGFloat want = mask ? radius : 0;
+  if (layer.cornerRadius == want && layer.maskedCorners == mask) return;
+  layer.cornerRadius = want;
+  layer.cornerCurve = kCACornerCurveContinuous;
+  layer.maskedCorners = mask ? mask : (kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner);
+  layer.masksToBounds = want > 0;
+}
+
+// Moves the own tab window |o| exactly over its container.
+void PlaceOwnWindow(const OwnTabWindow& o) {
+  NSView* container = o.container;
+  NSWindow* w = o.window;
+  if (!container || !w || !container.window || !o.cef) return;
+  const NSRect target = ContainerScreenFrame(container);
+  if (NSIsEmptyRect(target)) return;
+  if (!NSEqualRects(w.frame, target)) o.cef->SetBounds(CefScreenRect(target));
+  UpdateCorners(w);
+}
+
+void PlaceShownOwnWindows(NSView* container) {
+  for (const OwnTabWindow& o : OwnWindows()) {
+    NSWindow* w = o.window;
+    if (o.container == container && w.visible) PlaceOwnWindow(o);
+  }
+}
+
 // --- Mouse events of the pages.
 //
 // The containers sit next to the window's content view (Chromium's
@@ -98,6 +224,21 @@ BOOL TabAwareShouldIgnoreMouseEvent(id self, SEL cmd, NSEvent* event) {
   if (!g_should_ignore_mouse_event(self, cmd, event)) return NO;
   NSView* view = self;
   NSWindow* w = view.window;
+  // A page in a tab's own window: Chromium drops mouse moves unless that
+  // window is key or main, and it is neither while the sidebar has the keys
+  // (a child window never becomes main), so hovering the page did nothing.
+  // The browser window being the active one is what counts.
+  if (w && event.type == NSEventTypeMouseMoved && IsOwnTabWindow(w)) {
+    NSWindow* parent = w.parentWindow;
+    if (!parent || !(parent.keyWindow || parent.mainWindow)) return YES;
+    // Chromium's other check, unchanged: the move is over this page view.
+    NSView* content = w.contentView;
+    NSView* hit = [content hitTest:[content.superview convertPoint:event.locationInWindow fromView:nil]];
+    for (NSView* v = hit; v; v = v.superview) {
+      if (v == view) return NO;
+    }
+    return YES;
+  }
   if (!w || !InTabContainer(view)) return YES;
   if (event.type == NSEventTypeMouseMoved && !w.keyWindow && !w.mainWindow) return YES;
   // -hitTest: takes the point in the receiver's superview's coordinates:
@@ -174,11 +315,10 @@ class TabContainerMac : public TabContainer {
   explicit TabContainerMac(VeyraTabContainerView* view) : view_(view) {
     [Containers() addObject:view_];
     WatchKeyStatus();
+    WatchWindowState();
   }
   ~TabContainerMac() override {
-    for (id observer : {resign_key_observer_, become_key_observer_}) {
-      if (observer) [[NSNotificationCenter defaultCenter] removeObserver:observer];
-    }
+    for (id observer in observers_) [[NSNotificationCenter defaultCenter] removeObserver:observer];
     [Containers() removeObject:view_];
     [view_ removeFromSuperview];
   }
@@ -189,6 +329,7 @@ class TabContainerMac : public TabContainer {
     NSView* parent = view_.superview;
     if (!parent) return;
     [view_ setFrame:FrameInParent(parent, client_px, ScaleOf(view_))];
+    PlaceShownOwnWindows(view_);
   }
 
   CefSize size() const override { return PixelSize(view_); }
@@ -200,10 +341,33 @@ class TabContainerMac : public TabContainer {
     for (NSView* child in view_.subviews) {
       if ((__bridge void*)child == browser_window) return true;
     }
-    return false;
+    const OwnTabWindow* own = OwnWindowFor(browser_window);
+    return own && own->container == view_;
   }
 
  private:
+  // The own tab windows follow the container where AppKit does not move them
+  // with the parent: back from the Dock (AppKit/Views put a child window at a
+  // place of its own then; spike), and into or out of full screen (no layout
+  // change may follow when the tab area keeps its size).
+  void WatchWindowState() {
+    NSWindow* window = view_.window;
+    if (!window) return;
+    NSNotificationCenter* center = [NSNotificationCenter defaultCenter];
+    VeyraTabContainerView* __weak weak = view_;
+    for (NSNotificationName name in @[
+           NSWindowDidDeminiaturizeNotification, NSWindowDidEnterFullScreenNotification,
+           NSWindowDidExitFullScreenNotification, NSWindowDidChangeScreenNotification
+         ]) {
+      [observers_ addObject:[center addObserverForName:name
+                                               object:window
+                                                queue:nil
+                                           usingBlock:^(NSNotification*) {
+                                             if (VeyraTabContainerView* c = weak) PlaceShownOwnWindows(c);
+                                           }]];
+    }
+  }
+
   // A page that had the keys keeps them across a change of key window (the
   // user went to another window or app and came back). When the window
   // becomes key again, Views restores the focus it stored, which is still
@@ -217,7 +381,7 @@ class TabContainerMac : public TabContainer {
     if (!window) return;
     NSNotificationCenter* center = [NSNotificationCenter defaultCenter];
     VeyraTabContainerView* __weak weak = view_;
-    resign_key_observer_ = [center addObserverForName:NSWindowDidResignKeyNotification
+    id resign_key_observer = [center addObserverForName:NSWindowDidResignKeyNotification
                                                object:window
                                                 queue:nil
                                            usingBlock:^(NSNotification*) {
@@ -227,7 +391,7 @@ class TabContainerMac : public TabContainer {
                                                                [(NSView*)r isDescendantOf:c];
                                              c.pageWithKeys = page ? (NSView*)r : nil;
                                            }];
-    become_key_observer_ = [center addObserverForName:NSWindowDidBecomeKeyNotification
+    id become_key_observer = [center addObserverForName:NSWindowDidBecomeKeyNotification
                                                object:window
                                                 queue:nil
                                            usingBlock:^(NSNotification*) {
@@ -241,11 +405,12 @@ class TabContainerMac : public TabContainer {
                                              }
                                              [w makeFirstResponder:page];
                                            }];
+    [observers_ addObject:resign_key_observer];
+    [observers_ addObject:become_key_observer];
   }
 
   VeyraTabContainerView* __strong view_;
-  id __strong resign_key_observer_ = nil;
-  id __strong become_key_observer_ = nil;
+  NSMutableArray* __strong observers_ = [NSMutableArray array];  // Block observers.
 };
 
 NSColor* ColorOf(uint32_t argb) {
@@ -350,7 +515,63 @@ std::unique_ptr<TabContainer> TabContainer::Create(CefWindowHandle top_level) {
   return std::make_unique<TabContainerMac>(view);
 }
 
-bool TabWindowsCanBeChromeStyle() { return false; }
+bool TabWindowsCanBeChromeStyle() { return true; }
+
+bool TabsAreOwnWindows() { return true; }
+
+void AdoptTabWindow(CefWindowHandle container, CefRefPtr<CefWindow> tab_window) {
+  NSView* view = ViewOf(container);
+  if (!view || ![Containers() containsObject:view] || !tab_window) return;
+  NSWindow* w = ViewOf(tab_window->GetWindowHandle()).window;
+  if (!w) return;
+  auto& all = OwnWindows();
+  std::erase_if(all, [](const OwnTabWindow& o) { return o.window == nil; });
+  OwnTabWindow entry;
+  entry.container = view;
+  entry.window = w;
+  entry.cef = tab_window;
+  all.push_back(std::move(entry));
+  // The page area of the browser window, not a window of its own: no shadow
+  // over the sidebar, not in the Window menu, rounded where it reaches the
+  // window's corners (UpdateCorners). An almost clear background (as Views
+  // uses for translucent windows: a fully clear one makes AppKit redraw the
+  // window all the time) shows nothing in the rounded-off corners.
+  w.hasShadow = NO;
+  w.excludedFromWindowsMenu = YES;
+  w.opaque = NO;
+  w.backgroundColor = [[NSColor windowBackgroundColor] colorWithAlphaComponent:0.001];
+  KeepPageMouseEventsInTabs();
+}
+
+void ForgetTabWindow(CefRefPtr<CefWindow> tab_window) {
+  if (!tab_window) return;
+  std::erase_if(OwnWindows(), [&](const OwnTabWindow& o) {
+    return o.window == nil || (o.cef && o.cef->IsSame(tab_window));
+  });
+}
+
+CefRect TabContainerScreenRect(CefWindowHandle container) {
+  NSView* view = ViewOf(container);
+  if (!view || ![Containers() containsObject:view]) return CefRect();
+  return CefScreenRect(ContainerScreenFrame(view));
+}
+
+bool TabWindowHasKeys(CefWindowHandle window) {
+  NSWindow* parent = ViewOf(window).window;
+  if (!parent) return false;
+  for (const OwnTabWindow& o : OwnWindows()) {
+    NSWindow* w = o.window;
+    if (w && w.parentWindow == parent && w.keyWindow) return true;
+  }
+  return false;
+}
+
+void FocusTabWindow(CefWindowHandle browser_window) {
+  OwnTabWindow* o = OwnWindowFor(browser_window);
+  if (!o || !o->cef) return;
+  NSWindow* w = o->window;
+  if (w.visible && !w.keyWindow) o->cef->Activate();
+}
 
 // static
 std::unique_ptr<PageOverlay> PageOverlay::Create(const TabContainer& tabs) {
@@ -397,6 +618,19 @@ void SetTabWindowVisible(CefWindowHandle browser_window,
                          bool visible,
                          const CefSize& size,
                          int x_offset) {
+  if (OwnTabWindow* o = OwnWindowFor(browser_window)) {
+    // The page keeps the container's size: a child window cannot be drawn
+    // over by its parent, so where the panel covers part of the page
+    // (|x_offset| < 0, VT-002/VT-006) the page makes room instead.
+    NSWindow* w = o->window;
+    if (visible) {
+      PlaceOwnWindow(*o);
+      if (!w.visible) o->cef->Show();  // Views activates it: the caller sets the focus next.
+    } else if (w.visible) {
+      o->cef->Hide();
+    }
+    return;
+  }
   NSView* view = FindTabView(browser_window);
   if (!view) return;
   if (visible) {
@@ -409,12 +643,27 @@ void SetTabWindowVisible(CefWindowHandle browser_window,
 }
 
 bool IsTabWindowVisible(CefWindowHandle browser_window) {
+  if (OwnTabWindow* o = OwnWindowFor(browser_window)) {
+    NSWindow* w = o->window;
+    return w.visible && !w.parentWindow.miniaturized;
+  }
   NSView* view = FindTabView(browser_window);
   return view && view.window && !view.hiddenOrHasHiddenAncestor;
 }
 
 bool IsTabWindowOnTop(CefWindowHandle browser_window) {
   if (!IsTabWindowVisible(browser_window)) return false;
+  if (OwnTabWindow* o = OwnWindowFor(browser_window)) {
+    // No other shown tab window of the same container in front of it.
+    NSWindow* w = o->window;
+    for (const OwnTabWindow& other : OwnWindows()) {
+      NSWindow* ow = other.window;
+      if (ow && ow != w && other.container == o->container && ow.visible && ow.orderedIndex < w.orderedIndex) {
+        return false;
+      }
+    }
+    return true;
+  }
   NSView* view = FindTabView(browser_window);
   NSArray<NSView*>* siblings = view.superview.subviews;
   const NSUInteger index = [siblings indexOfObjectIdenticalTo:view];
@@ -426,11 +675,19 @@ bool IsTabWindowOnTop(CefWindowHandle browser_window) {
 }
 
 CefSize TabWindowSize(CefWindowHandle browser_window) {
+  if (OwnTabWindow* o = OwnWindowFor(browser_window)) return PixelSize(o->window.contentView);
   NSView* view = FindTabView(browser_window);
   return view ? PixelSize(view) : CefSize();
 }
 
 int TabWindowX(CefWindowHandle browser_window) {
+  if (OwnTabWindow* o = OwnWindowFor(browser_window)) {
+    NSView* container = o->container;
+    NSWindow* w = o->window;
+    if (!container) return 0;
+    const CGFloat dx = NSMinX(w.frame) - NSMinX(ContainerScreenFrame(container));
+    return static_cast<int>(std::lround(dx * ScaleOf(container)));
+  }
   NSView* view = FindTabView(browser_window);
   return view ? static_cast<int>(std::lround(NSMinX(view.frame) * ScaleOf(view))) : 0;
 }
@@ -441,11 +698,19 @@ bool CanReparentTabWindows() { return false; }
 bool ReparentTabWindow(CefWindowHandle, const TabContainer&) { return false; }
 
 void DestroyTabWindow(CefWindowHandle browser_window) {
+  // An own tab window closes through Views; its browser view goes with it.
+  if (OwnTabWindow* o = OwnWindowFor(browser_window)) {
+    CefRefPtr<CefWindow> cef = o->cef;
+    if (cef && !cef->IsClosed()) cef->Close();
+    return;
+  }
   // CEF destroys the browser when its host view is released (OnBeforeClose).
   if (NSView* view = FindTabView(browser_window)) [view removeFromSuperview];
 }
 
-// Alloy-style tabs have no Chromium autofill popups (tab_host.h).
+// Chromium's dropdowns of a Chrome-style tab are child windows of the tab's
+// own window and close with it (no Windows-like owner outliving it), and
+// Alloy-style tabs have none (tab_host.h).
 bool PagePopupsOpen(CefWindowHandle) { return false; }
 
 void HideTabWindowForClose(CefWindowHandle) {}
@@ -455,6 +720,11 @@ void SetWindowAppUserModelId(CefWindowHandle, const std::string&) {}
 bool KeyboardFocusIsWithin(CefWindowHandle window) {
   NSView* view = ViewOf(window);
   if (!view || !view.window) return false;
+  // With own tab windows the first responders of the browser window and of
+  // each tab window stay put while another of them is key: only the key one
+  // has the keys.
+  NSWindow* w = view.window;
+  if ((IsOwnTabWindow(w) || HasOwnTabWindows(w)) && !w.keyWindow) return false;
   NSResponder* responder = view.window.firstResponder;
   return [responder isKindOfClass:[NSView class]] &&
          [(NSView*)responder isDescendantOf:view];
@@ -480,7 +750,10 @@ bool KeyboardFocusIsWithin(CefWindowHandle window) {
 void FocusNativeWindow(CefWindowHandle window) {
   NSView* content = ViewOf(window);
   NSWindow* w = content.window;
-  if (!content || !w || IsViewInside(w.firstResponder, content)) return;
+  if (!content || !w) return;
+  // A tab's own window has the keys: the browser window takes them back.
+  if (!w.keyWindow && TabWindowHasKeys(window)) [w makeKeyWindow];
+  if (IsViewInside(w.firstResponder, content)) return;
   [w makeFirstResponder:content];
   if (IsViewInside(w.firstResponder, content)) return;
   [w makeFirstResponder:nil];

@@ -22,6 +22,7 @@
 #include "app/core/private_browsing.h"
 #include "app/core/profile_hub.h"
 #include "app/core/profile_picker.h"
+#include "app/core/tab_browser.h"
 #include "app/core/tabs/tab_preview.h"
 #include "app/core/ui_scheme.h"
 #include "app/core/url_input.h"
@@ -437,6 +438,32 @@ void VeyraWindow::OpenExternalUrls(const std::vector<std::string>& urls,
 
 void VeyraWindow::OnWindowActivationChanged(CefRefPtr<CefWindow> window,
                                             bool active) {
+  if (platform::TabsAreOwnWindows()) {
+    // A click into the page makes the tab's own window key: this window
+    // resigns, yet the user did not leave it (macOS Chrome-style tabs).
+    CefPostTask(TID_UI, base::BindOnce(&VeyraWindow::OnFamilyActivationChanged, CefRefPtr<VeyraWindow>(this)));
+    return;
+  }
+  ApplyActivation(active);
+}
+
+bool VeyraWindow::WindowIsActive() const {
+  if (!window_) return false;
+  return window_->IsActive() || platform::TabWindowHasKeys(window_->GetWindowHandle());
+}
+
+void VeyraWindow::OnFamilyActivationChanged() {
+  if (!window_ || closing_) return;
+  const bool active = WindowIsActive();
+  if (active == family_active_) {
+    UpdateChromeColors();
+    return;
+  }
+  ApplyActivation(active);
+}
+
+void VeyraWindow::ApplyActivation(bool active) {
+  family_active_ = active;
   if (active) {
     g_active_window = this;
     last_active_seq_ = ++g_activation_seq;
@@ -476,11 +503,11 @@ VeyraWindow::VeyraWindow(std::vector<std::string> urls, int active_index,
   router_->AddHandler(this, /*first=*/true);
   LiveWindows().push_back(this);
 #if VEYRA_TEST_HOOKS
+  // Test builds: Alloy-style tabs (on macOS hosted in the container as before
+  // Chrome-style tabs got their own windows, ADR-0002 "macOS").
   alloy_tabs_ =
       CefCommandLine::GetGlobalCommandLine()->HasSwitch(kAlloyTabsSwitch);
 #endif
-  // macOS: tabs in a native parent view are always Alloy style (CEF), so the
-  // window treats them as such (permissions, find, print).
   if (!platform::TabWindowsCanBeChromeStyle()) alloy_tabs_ = true;
   // Every feature's request handler (Shields, privacy, ...) sees every tab
   // request, chained in feature-name order.
@@ -1495,10 +1522,6 @@ void VeyraWindow::StartNextTabCreation() {
     Tab* tab = FindTabById(id);
     if (!tab || tab->closing) continue;  // Closed before it was created.
 
-    CefWindowInfo info;
-    platform::ConfigureTabWindow(info, *tab_container_, id == active_tab_id_);
-    info.runtime_style =
-        alloy_tabs_ ? CEF_RUNTIME_STYLE_ALLOY : CEF_RUNTIME_STYLE_CHROME;
     tab->created_url = tab->url;
     creating_tab_id_ = id;
     VLOG(1) << "CreateBrowser tab " << id << " url=" << tab->url;
@@ -1509,9 +1532,21 @@ void VeyraWindow::StartNextTabCreation() {
     // e.g. Shields' scriptlet rules, SHLD-006).
     CefRefPtr<CefDictionaryValue> extra_info = CefDictionaryValue::Create();
     Features().ForEach([&](Feature& f) { f.AddTabExtraInfo(is_private_, extra_info); });
-    if (CefBrowserHost::CreateBrowser(info, this, tab->url, CefBrowserSettings(),
-                                      extra_info->GetSize() > 0 ? extra_info : nullptr,
-                                      request_context_)) {
+    if (!alloy_tabs_) extra_info->SetBool(kChromeTabKey, true);
+    TabBrowserParams params;
+    params.window = window_;
+    params.container = tab_container_.get();
+    params.visible = id == active_tab_id_;
+    params.style = alloy_tabs_ ? CEF_RUNTIME_STYLE_ALLOY : CEF_RUNTIME_STYLE_CHROME;
+    params.client = this;
+    params.url = tab->url;
+    params.extra_info = extra_info->GetSize() > 0 ? extra_info : nullptr;
+    params.context = request_context_;
+    // macOS: the tab's own window took or lost the keys (tab_browser.h).
+    params.on_activation = [self = CefRefPtr<VeyraWindow>(this)](bool) {
+      CefPostTask(TID_UI, base::BindOnce(&VeyraWindow::OnFamilyActivationChanged, self));
+    };
+    if (CreateTabBrowser(std::move(params))) {
       return;  // Continues in OnAfterCreated.
     }
     LOG(ERROR) << "CreateBrowser failed for tab " << id;
@@ -1630,9 +1665,10 @@ void VeyraWindow::FocusActiveTab() {
   }
   Tab* tab = ActiveTab();
   // AGT: a window opened for an agent behind the user's window: focusing its page would activate it.
-  if (in_background_ && window_ && !window_->IsActive()) return;
+  if (in_background_ && window_ && !WindowIsActive()) return;
   if (tab && tab->browser && window_ && window_->IsVisible()) {
     tab->browser->GetHost()->SetFocus(true);
+    platform::FocusTabWindow(tab->browser->GetHost()->GetWindowHandle());  // macOS own tab windows.
   }
 }
 
@@ -1712,7 +1748,7 @@ void VeyraWindow::FocusSidebar() {
   // so the window itself takes the OS focus first; then the sidebar view.
   refocus_page_tab_ = 0;  // Not back to a page that just left full screen.
   // AGT: a window opened for an agent behind the user's window: taking the focus would activate it.
-  if (in_background_ && window_ && !window_->IsActive()) return;
+  if (in_background_ && window_ && !WindowIsActive()) return;
   if (window_) platform::FocusNativeWindow(window_->GetWindowHandle());
   if (ui_view_) ui_view_->RequestFocus();
   if (ui_browser_) ui_browser_->GetHost()->SetFocus(true);

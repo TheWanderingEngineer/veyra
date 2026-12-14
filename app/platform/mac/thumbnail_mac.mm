@@ -99,8 +99,29 @@ void CaptureWindowRegionAsync(CefWindowHandle window, const CefRect& region_px, 
     NSView* content = w.contentView;
     const NSRect in_window = [content convertRect:content.bounds toView:nil];
     const CGFloat top = NSHeight(w.frame) - NSMaxY(in_window);
-    const CGRect source = CGRectMake(NSMinX(in_window) + region_px.x / s, top + region_px.y / s,
-                                     region_px.width / s, region_px.height / s);
+    CGRect source = CGRectMake(NSMinX(in_window) + region_px.x / s, top + region_px.y / s,
+                               region_px.width / s, region_px.height / s);
+    // Chrome-style tabs are child windows over the tab area (tab_host.h
+    // TabsAreOwnWindows): the page is in the largest shown child window under
+    // the region's center, not in this window's own pixels.
+    const NSRect region_in_window =
+        NSMakeRect(NSMinX(in_window) + region_px.x / s, NSMaxY(in_window) - (region_px.y + region_px.height) / s,
+                   region_px.width / s, region_px.height / s);
+    const NSRect region_on_screen = [w convertRectToScreen:region_in_window];
+    const NSPoint center = NSMakePoint(NSMidX(region_on_screen), NSMidY(region_on_screen));
+    NSWindow* page_window = nil;
+    for (NSWindow* child in w.childWindows) {
+      if (!child.visible || !NSPointInRect(center, child.frame)) continue;
+      if (!page_window || NSWidth(child.frame) * NSHeight(child.frame) >
+                              NSWidth(page_window.frame) * NSHeight(page_window.frame)) {
+        page_window = child;
+      }
+    }
+    if (page_window) {
+      w = page_window;
+      source = CGRectMake(NSMinX(region_on_screen) - NSMinX(w.frame), NSMaxY(w.frame) - NSMaxY(region_on_screen),
+                          NSWidth(region_on_screen), NSHeight(region_on_screen));
+    }
     // Never larger than the region's own pixels.
     const double scale = std::min({1.0, static_cast<double>(max_width) / region_px.width,
                                    static_cast<double>(max_height) / region_px.height});

@@ -655,6 +655,8 @@ class VeyraWindow : public CefWindowDelegate,
   // (app/core/palette_window.h, docs/bridge/palette.md).
   // The live window with this id (null if closed).
   static VeyraWindow* FromId(int window_id);
+  // The Views window (null before it exists and once it is gone).
+  CefRefPtr<CefWindow> cef_window() const { return window_; }
   static void HandlePaletteQuery(int window_id, const std::string& cmd,
                                  CefRefPtr<CefDictionaryValue> args,
                                  CefRefPtr<Callback> callback);
@@ -1324,8 +1326,16 @@ class VeyraWindow : public CefWindowDelegate,
   // load finished (Chromium can focus the page right after load end).
   void RefocusAddressLater(int tab_id);
   bool closing_ = false;
-  // --veyra-alloy-tabs: fallback to Alloy-style tab browsers.
+  // --veyra-alloy-tabs: fallback to Alloy-style tab browsers (test builds).
   bool alloy_tabs_ = false;
+  // macOS Chrome-style tabs are windows of their own (platform::
+  // TabsAreOwnWindows): the window counts as active while it or one of its
+  // tab windows has the keys. Activation changes of either are settled in a
+  // posted task (AppKit moves the keys from one to the other in two steps).
+  bool WindowIsActive() const;
+  void OnFamilyActivationChanged();
+  void ApplyActivation(bool active);
+  bool family_active_ = false;
   // Private window (INC-001): in-memory request context, nothing on disk.
   bool is_private_ = false;
   // The window's profile (never null; objects live until exit).

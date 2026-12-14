@@ -1,6 +1,7 @@
 #include "app/core/veyra_app.h"
 
 #include <filesystem>
+#include <set>
 #include <system_error>
 
 #include "app/features/certdata/core/certdata.h"
@@ -51,6 +52,16 @@ int BrowserExitCode() { return g_exit_code; }
 
 namespace {
 int g_background_browsers = 0;
+#if defined(OS_MAC)
+// Renderer side: Chrome-style tabs (kChromeTabKey), where Chromium itself
+// hides the device names from sites without camera/microphone permission,
+// and where a site the user allowed must see them (PRIV-023 is for
+// Alloy-style browsers, where CEF lets every site see them).
+std::set<int>& ChromeStyleTabs() {
+  static std::set<int> ids;
+  return ids;
+}
+#endif
 }  // namespace
 
 void BackgroundBrowserOpened() { ++g_background_browsers; }
@@ -491,7 +502,7 @@ CefRefPtr<CefLoadHandler> VeyraApp::GetLoadHandler() {
                      TransitionType transition_type) override {
       FingerprintOnLoadStart(browser, frame);
 #if defined(OS_MAC)
-      GuardMediaDevicesOnLoadStart(frame);
+      if (!ChromeStyleTabs().contains(browser->GetIdentifier())) GuardMediaDevicesOnLoadStart(frame);
 #endif
       tab_audio_->OnLoadStart(browser, frame, transition_type);
     }
@@ -510,11 +521,19 @@ void VeyraApp::OnBrowserCreated(CefRefPtr<CefBrowser> browser,
     popup_tabs_[browser->GetIdentifier()] =
         extra_info->GetString(kPopupForTabKey).ToString();
   }
+#if defined(OS_MAC)
+  if (extra_info && extra_info->GetType(kChromeTabKey) == VTYPE_BOOL && extra_info->GetBool(kChromeTabKey)) {
+    ChromeStyleTabs().insert(browser->GetIdentifier());
+  }
+#endif
   ShieldsBrowserCreated(browser, extra_info);  // SHLD-006 scriptlet rules + policy
 }
 
 void VeyraApp::OnBrowserDestroyed(CefRefPtr<CefBrowser> browser) {
   popup_tabs_.erase(browser->GetIdentifier());
+#if defined(OS_MAC)
+  ChromeStyleTabs().erase(browser->GetIdentifier());
+#endif
   edit_focus_.erase(browser->GetIdentifier());
   ShieldsBrowserDestroyed(browser);
 }

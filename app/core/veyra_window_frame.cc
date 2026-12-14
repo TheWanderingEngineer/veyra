@@ -405,7 +405,7 @@ void VeyraWindow::UpdateChromeColors() {
   if (bookmarks_bar_) bookmarks_bar_->SetColors(chrome_bg_, chrome_text_);
   if (notice_bar_) notice_bar_->SetColors(chrome_bg_, chrome_text_);
   // Inactive windows dim their caption like Windows does.
-  const bool active = !window_ || window_->IsActive();
+  const bool active = !window_ || WindowIsActive();
   const uint32_t glyph = active ? chrome_text_ : window::WithAlpha(chrome_text_, 0x73);
   strip_title_->SetTextColor(CEF_BUTTON_STATE_DISABLED,
                              window::WithAlpha(chrome_text_, active ? 0xB3 : 0x73));

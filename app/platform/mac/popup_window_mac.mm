@@ -12,6 +12,8 @@
 
 #include "app/platform/popup_window.h"
 
+#include "app/platform/tab_host.h"
+
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
 
@@ -95,7 +97,8 @@ void SetPreciseTimers(bool) {}  // macOS timers are precise already.
 
 bool IsActiveWindow(CefWindowHandle window) {
   NSView* view = (__bridge NSView*)window;
-  return view && view.window && view.window.isKeyWindow;
+  // A tab's own window being key counts for its browser window (tab_host.h).
+  return view && view.window && (view.window.isKeyWindow || TabWindowHasKeys(window));
 }
 
 bool CaptureScreenRectToBmp(const CefRect&, const std::string&) { return false; }
