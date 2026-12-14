@@ -1,6 +1,6 @@
 # Veyra roadmap
 
-What's next, in rough priority order, as of 2026-12-13 (version 0.3.6). The owner decides the order; this list
+What's next, in rough priority order, as of 2026-12-14 (version 0.3.7). The owner decides the order; this list
 is the starting point for a new chat. Requirement IDs refer to `requirements.md` / `docs/STATUS.md`. When an
 item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATUS/KNOWN_GAPS.
 
@@ -27,6 +27,29 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
    Picture in picture and Copy image added 2026-12-01); Mac 1080p is AV1 in software (YouTube's choice, as in Chrome). (Windows
    YouTube 1440p60/4K60 measured 2026-12-01: 3/1199 and 0/1200 dropped, like Chrome: PERF_REFERENCE.)
 
+## 0.3.7 follow-ups (shipped 2026-12-14: security round, new tab layouts/clocks/favorites, hover submenus)
+
+- **Hand checks** (never seen by a person): the new tab layouts and clock faces on the owner's screens (flip face with
+  seconds costs ~10% GPU on Windows: keep or simplify?); favorites syncing between two real devices; the dangerous-site
+  page on a real phishing link; HTTPS-Only on everyday sites; the Quick Wheel beam and hover submenus by hand on both
+  machines; secure DNS (Quad9) on the owner's networks (captive portals in hotels/cafes need "Secure DNS: off" briefly).
+- **Submenus beside the menu** (UI-052): at the normal 264 px sidebar width the list opens under its item, overlapping
+  the menu; a true side flyout needs a native overlay window (multi-day). Sidebar JS is at 95.99/96 KB: anything new
+  there must be a lazy chunk.
+- **YouTube live on the Mac** needs H.264/AAC: custom CEF build for macOS on a rented cloud Mac (owner: not now,
+  2026-12-14; see "Soon").
+- **Test debts** (pre-existing, not from 0.3.7): `tests/privacy/private_disk_diff` reports `Default/Veyra/newtab.db-wal
+  modified` after a private window (new tab code writes during private use? look); `selftest_offline` error-page and
+  palette checks fail on main; Mac shields_v2 first start fails ~17 checks (stale Shields data on a fresh profile);
+  Quick Wheel pomodoro check flaky under load; `SoundsPlayer.NoThreadUntilASoundAndTheStreamStopsAfterIt` flaky on a
+  busy PC; `sync_tabs_cdp.mjs` was updated for the submenus but not run; `agent_tools_srv` needs a throwaway sync
+  server on `:8791` (removed after 0.3.6). Mac full screen + wheel trackpad suites need the Mac unlocked.
+- **Small gaps**: Veyra's error pages don't pass their titles through `OnTitleChange`; certificate data is used from
+  the next start (no live reload); the certdata job's `--prodversion` (default 158.0.8127.18) must follow CEF upgrades
+  (`server/veyra-feed/docker-compose.yml`); HTTPS-First fallback when HTTPS-Only is off is not built (SEC-020).
+- **Still open from the 2026-12-12 audits**: client-hint brand; S9 manifest expiry; S11 workspace isolation; perf items
+  (delta updates, fewer locales, Mac framework size, Quick Wheel hidden browser, clipboard polling).
+
 ## 0.3.6 follow-ups (owner decisions of 2026-12-13: fingerprinting, deeper clear, Vault reads, risky downloads)
 
 - **Owner decided 2026-12-13**: fingerprint protection "do it" (PRIV-018, done: Standard by default); Clear browsing data
@@ -39,14 +62,11 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
   with real Claude.
 - **Gaps left**: fingerprinting does not cover fonts, workers / service workers / worklets, WebGPU, VideoFrame,
   captureStream (KNOWN_GAPS); a page error caught by the page still reaches `window.onerror` when it passes a replaced
-  function; "Cookies" in Clear data does not clear Local Storage / IndexedDB (tracking IDs can survive there) and
-  site/media engagement stays in `Preferences`; on the Mac a SIGTERM while a download is held leaves a hidden temp file;
+  function; ("Cookies" now clears site storage and engagement lists: done in 0.3.7); on the Mac a SIGTERM while a download is held leaves a hidden temp file;
   a Mac profile that once answered Chromium's multiple-downloads question keeps that BLOCK (Settings site exceptions).
 - **Owner questions**: wipe HTTP/3 hints and error-report lists at every start (slightly slower first loads) or only
   after a clear (current)? Fingerprint protection as one switch (current) or one switch per mitigation (PRIV-018 text)?
-- **Still open from the audits**: Secure DNS default; client-hint brand; S8 component updates; S9 manifest expiry;
-  S11 workspace isolation; perf items (delta updates, fewer locales, Mac framework size, Quick Wheel hidden browser,
-  clipboard polling).
+- **From the audits**: Secure DNS default and S8 component updates done in 0.3.7; the rest moved to the 0.3.7 list.
 
 ## 0.3.5 follow-ups (backgrounds library, VPN, hardening round)
 

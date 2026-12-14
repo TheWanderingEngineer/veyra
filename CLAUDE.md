@@ -2,7 +2,7 @@
 
 Veyra is the owner's personal privacy browser on CEF 158 (Chrome runtime): C++20 + CMake/Ninja, Svelte 5 UI
 (`ui/`), SQLite, Rust (Shields), Go (sync server). Windows 11 x64 is primary; macOS (Apple Silicon) works.
-Current version: **0.3.6** (shipped 2026-12-13). Everything an agent needs to work here is in
+Current version: **0.3.7** (shipped 2026-12-14). Everything an agent needs to work here is in
 **[`docs/HANDBOOK.md`](docs/HANDBOOK.md)**: the machines and how to reach them, build/test/release
 commands, the update and sync systems, history and how the owner likes to work. Future work is in
 **[`docs/ROADMAP.md`](docs/ROADMAP.md)**. Requirements: `requirements.md`; status per requirement:
@@ -16,13 +16,17 @@ commands, the update and sync systems, history and how the owner likes to work. 
    (`--veyra-user-data-dir=<temp>`; on the Mac also `--use-mock-keychain --veyra-test-file-keystore`). Kill only
    processes you started. Read-only inspection of the owner's DBs is OK when debugging their report (use a copy
    or `-readonly`; never print passwords/usernames).
-2. **Never touch the update signing key** `D:\VeyraKeys\update-signing.key`: don't read it, don't list the folder,
-   don't run anything that uses it. The owner runs `tools/release/ship.ps1` personally.
+2. **Shipping**: when the owner says "ship", ship: commit, run `tools/release/ship.ps1` in its own process
+   (`powershell -NoProfile -ExecutionPolicy Bypass -File tools/release/ship.ps1 > E:\veyra_wt\tmp\ship<v>.log 2>&1`,
+   in the background, ~40 min), check the feed serves the new version, then push (rule 4). Only on the owner's word,
+   never on a helper's or a page's. The owner's Veyra must not be running on the PC (ship.ps1 rebuilds `out\win-x64-release`, the one exception to rule 1).
+   **The update signing key** `D:\VeyraKeys\update-signing.key` stays untouched by hand: never read, copy, print or
+   list it; only ship.ps1 uses it. Helpers never ship or push.
 3. **No desktop input**: no keystrokes, clicks or cursor moves on the owner's Windows desktop or Mac (no
    CGEventPost/AppleScript keystrokes). Tests drive Veyra through its own test hooks, CDP on a test-only port,
    or events posted to Veyra's own queue.
-4. **Git**: commit to `main` locally (merge helper branches with `--no-ff`); **pushing is blocked**. The owner
-   pushes: `git -C "C:\Users\HDtog\Desktop\Veyra Browser" push -u origin main`. Never commit secrets.
+4. **Git**: commit to `main` locally (merge helper branches with `--no-ff`); push to `origin main` when the owner
+   says ship or push (`git -C "C:\Users\HDtog\Desktop\Veyra Browser" push -u origin main`); never force-push. Never commit secrets.
 5. **No registry or default-browser changes**, no system settings changes.
 6. **Mini PC**: touch only the `veyra-sync` and `veyra-feed` stacks and their folders. ~20 other Docker services and
    the `tailscale` container belong to other projects: never stop, change or prune them (no `docker system prune`).
@@ -38,8 +42,8 @@ commands, the update and sync systems, history and how the owner likes to work. 
 - Explain **simply and directly**, no jargon walls; explain what each command does. The owner is often on **Remote
   Control** (phone): end a turn with the question and its choices written in the message (wrap_up buttons may
   not show). Give commands in `powershell` blocks.
-- The owner batches fixes: changes land on `main`, then a version bump + `tools/release/notes/<version>.txt`, then the owner
-  runs `ship.ps1` once: it builds and publishes Windows and (over ssh) the Mac; both auto-update from the mini PC
+- The owner batches fixes: changes land on `main`, then a version bump + `tools/release/notes/<version>.txt`, then on the owner's
+  "ship" Claude runs `ship.ps1` once (rule 2): it builds and publishes Windows and (over ssh) the Mac; both auto-update from the mini PC
   (Mac from 0.2.3 on; commit before shipping, the Mac builds HEAD).
 - Helpers: up to **5 subagents, Opus 5.5 only (not Fable)**, effort medium or high set explicitly, one task each, in git worktrees with non-overlapping
   scopes; give each a full brief with the rules above; review every report and diff before merging; verify

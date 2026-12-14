@@ -11,7 +11,7 @@ Sparkle: see [macOS](#macos-updates-and-releases)). **Not done yet:** OS code si
 
 ## Overview
 
-**Owner, day to day:** `tools/release/ship.ps1` does all of the steps below in one command, for Windows and the Mac
+**Day to day (Claude runs it when the owner says "ship", CLAUDE.md rule 2):** `tools/release/ship.ps1` does all of the steps below in one command, for Windows and the Mac
 (build, checks, self-test, sign with the owner's key, publish to the mini PC, check that the feed serves it). Before
 each release: bump the version in `CMakeLists.txt`, write `tools/release/notes/<version>.txt` and commit (the Mac
 builds the committed sources). First release: 0.1.0, published to the mini PC on 2026-11-25.
