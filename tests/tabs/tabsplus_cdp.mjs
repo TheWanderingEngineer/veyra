@@ -328,9 +328,6 @@ check(sel.length === 3 && [opened.b, opened.c, opened.d].every((x) => sel.includ
 await shot('multiselect');
 await key('Escape', 'Escape', 27);
 check(await until(`!document.querySelector('.tabs .selected')`, 2000), 'Esc clears the selection');
-// What the list saw (pointer events), in the log when the drag fails.
-await js(`window.__pe = []; for (const t of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture', 'blur'])
-  (t === 'blur' ? window : document).addEventListener(t, (e) => window.__pe.length < 120 && window.__pe.push(t + (e.buttons !== undefined ? ':' + e.buttons : '')), true); 1`);
 // The menu of three tabs.
 await clickTab(opened.b, MOD);
 await clickTab(opened.d, SHIFT);
@@ -355,7 +352,6 @@ await clickTab(opened.e);
 // The list shows E active before the modifier click (which takes the active tab into the selection).
 await until(`!!document.querySelector('.tabs [data-key="t${opened.e}"].active')`, 3000);
 await clickTab(opened.a, MOD);
-const selBefore = (await rows()).filter((r) => r.selected || r.active).map((r) => `${r.id}${r.active ? '*' : ''}${r.selected ? 's' : ''}`);
 const ra = await rectOf(`t${opened.a}`);
 const order0 = (await rows()).map((r) => r.id);
 info(`drag: selected ${(await rows()).filter((r) => r.selected).map((r) => r.id).join(',')}, A ${opened.a}, E ${opened.e}`);
@@ -374,7 +370,6 @@ if (order0.join() === order1.join()) {
   await sleep(2000);
   const model = ((await call('window.stateTest'))?.state?.tabs ?? []).map((t) => t.id);
   info(`drag: 2 s later the list ${(await rows()).map((r) => r.id).join(',')}, the window's tabs ${model.join(',')}`);
-  info(`drag: the list saw ${await js("(window.__pe || []).join(' ')")}; selected before ${selBefore.join(',')}, A ${opened.a}, E ${opened.e}`);
 }
 check(order1.indexOf(opened.a) + 1 === order1.indexOf(opened.e) || order1.indexOf(opened.e) + 1 === order1.indexOf(opened.a), 'drag: the two selected tabs moved together (side by side)');
 // Move two tabs to a new window.
