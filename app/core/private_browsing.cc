@@ -61,10 +61,17 @@ DirSnapshot SnapshotDirectory(const std::filesystem::path& root,
     const std::u8string rel8 = it->path().lexically_relative(root).generic_u8string();
     const std::string rel(rel8.begin(), rel8.end());
     if (std::find(exclude.begin(), exclude.end(), rel) != exclude.end()) continue;
+    // Size and time from the file itself, not the directory entry: on Windows
+    // the entry is a copy in the folder's index (what FindNextFile returns)
+    // that NTFS may refresh late, when some handle to the file is closed.
+    // Seen 2026-12-14: newtab.db-wal, written at startup and kept open by its
+    // SQLite connection, looked "modified" during the private window test
+    // although its own write time never changed; the live background
+    // cleanup's read-only open/close 20 s after start refreshed the entry.
     FileStamp stamp;
-    stamp.size = it->file_size(fec);
+    stamp.size = fs::file_size(it->path(), fec);
     if (fec) continue;
-    const auto time = it->last_write_time(fec);
+    const auto time = fs::last_write_time(it->path(), fec);
     if (fec) continue;
     stamp.mtime = static_cast<int64_t>(time.time_since_epoch().count());
     out.emplace(rel, stamp);

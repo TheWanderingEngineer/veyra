@@ -538,6 +538,12 @@ class Feature {
   // keep it small. It is fixed at creation: later changes must reach running
   // renderers another way (process messages). Shields: SHLD-006.
   virtual void AddTabExtraInfo(bool is_private, CefRefPtr<CefDictionaryValue> extra_info) {}
+  // False while the data AddTabExtraInfo hands out is still loading: the
+  // window waits with creating tab browsers (VeyraWindow::
+  // StartNextTabCreation, at most 2 s per window), since a tab
+  // created now would miss it for its whole life. Shields: the standard
+  // engine (a fresh profile compiles it at its first start, ~0.3 s on an M2).
+  virtual bool ReadyForTabCreation() const { return true; }
   // The main frame of a tab finished loading a document (CefLoadHandler::
   // OnLoadEnd; not for Veyra's error pages). |frame| is that main frame,
   // e.g. for CefFrame::GetSource (the reading list's reader check, PG-006).

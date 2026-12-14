@@ -89,6 +89,25 @@ TEST(PrivateBrowsing, SnapshotAndDiff) {
   EXPECT_FALSE(diff.empty());
 }
 
+// A file written through a handle that stays open (like a SQLite -wal) is
+// seen as changed at once (the snapshot reads the file itself, not the
+// directory entry; the late-refresh case itself is covered by
+// tests/privacy/private_disk_diff.ps1).
+TEST(PrivateBrowsing, SnapshotSeesWriteThroughOpenHandle) {
+  TempDir dir;
+  std::ofstream open_file(dir.path() / "db-wal", std::ios::binary);
+  ASSERT_TRUE(open_file.is_open());
+  open_file << "header";
+  open_file.flush();
+  const DirSnapshot before = SnapshotDirectory(dir.path(), {});
+  ASSERT_EQ(before.size(), 1u);
+  EXPECT_EQ(before.at("db-wal").size, 6u);
+  open_file << " and a frame";
+  open_file.flush();  // Still open.
+  const SnapshotDiff diff = DiffSnapshots(before, SnapshotDirectory(dir.path(), {}));
+  EXPECT_EQ(diff.modified, std::vector<std::string>{"db-wal"});
+}
+
 TEST(PrivateBrowsing, DiffSeesSameSizeRewrite) {
   DirSnapshot a{{"f", FileStamp{3, 100}}};
   DirSnapshot b{{"f", FileStamp{3, 200}}};

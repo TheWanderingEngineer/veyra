@@ -288,8 +288,17 @@ if (fsRequest !== true && mac) {
 shot('layout-06-fullscreen');
 await page.js(`document.exitFullscreen().then(() => true, (e) => String(e))`, true);
 const back = await expectLayout('full screen left: the page is back next to the rail', { peek: false, collapsed: true });
-check(back.page[0] === railBefore.page[0] && back.page[2] === railBefore.page[2], 'full screen left: same place and size as before',
-  `${railBefore.page} -> ${back.page}`);
+// macOS leaves full screen with an animation of the whole window (~1 s): the layout above is already right while the
+// window is still screen-sized, so wait for the window's old size before comparing.
+let backAgain = back;
+const t0 = Date.now();
+const sameAsBefore = await until(async () => {
+  backAgain = await call('sidebar.layoutTest');
+  return backAgain.page[0] === railBefore.page[0] && backAgain.page[2] === railBefore.page[2];
+}, 5000);
+info(`full screen left: the window had its old size after ${Date.now() - t0} ms`);
+check(sameAsBefore, 'full screen left: same place and size as before', `${railBefore.page} -> ${backAgain.page}`);
+if (sameAsBefore) await expectLayout('full screen left: the page fits the window at its old size', { peek: false, collapsed: true });
 
 // ---------------------------------------------------------------- the page's own SPA navigation
 await page.js(`nav(3)`);
