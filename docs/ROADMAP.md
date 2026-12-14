@@ -49,7 +49,7 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
   2026-12-14; see "Soon").
 - **Test debts** (pre-existing, not from 0.3.7): `tests/privacy/private_disk_diff` reports `Default/Veyra/newtab.db-wal
   modified` after a private window (new tab code writes during private use? look); `selftest_offline` error-page and
-  palette checks fail on main; Mac shields_v2 first start fails ~17 checks (stale Shields data on a fresh profile);
+  palette checks fail on main; (Mac shields_v2 first start: fixed in 0.3.9, see the 0.3.5 follow-ups);
   Quick Wheel pomodoro check flaky under load; `SoundsPlayer.NoThreadUntilASoundAndTheStreamStopsAfterIt` flaky on a
   busy PC; `sync_tabs_cdp.mjs` was updated for the submenus but not run; `agent_tools_srv` needs a throwaway sync
   server on `:8791` (removed after 0.3.6). Mac full screen + wheel trackpad suites need the Mac unlocked.
@@ -83,7 +83,7 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
 - **Owner decisions (from the audits, `E:\veyra_wt\tmp\*_findings.md`, `docs/audits/2026-12-12-*.md`)**: fingerprint protection like Brave (canvas/WebGL/audio noise, 3–5 days); Secure DNS default; Clear browsing data also clears Chromium's visited-host lists; client-hint brand; Claude reading Vault/Stash text asks first (S6); dangerous file types saved without a prompt (S7); `--disable-component-update` stops CRLSet/CT updates (S8); update manifest expiry (S9); workspace kind isolation (S11); perf: delta updates, fewer locales, Mac framework size, Quick Wheel hidden browser, clipboard polling.
 - **Backgrounds questions**: borderline camera motion (Appa and the frog/starfield rejected; halo-angel and misty-moon-tree kept), franchise name guesses, the "2023 PIXEL JEFF" signature in pixel-game-room.
 - **VPN gaps**: no badge in rail mode; private windows follow the Default profile's VPN; idle silence and the 10 s dead-server timing checked against the local test peer only.
-- **Flaky Mac tests**: shields_v2 on a fresh profile's first start (the page gets the corrective "stale Shields data" reload while the test reads it) and the tabsplus multi-tab drag; both pass on some runs. Make the tests wait for the reload / retry the drag.
+- **Flaky Mac tests: fixed (0.3.9)**. shields_v2: a fresh profile compiles the Shields engine at its first start (~0.3 s); tabs created meanwhile (the test's page, and a user's first new tab) never got the scriptlet rules, so pages loaded unfiltered or once more ("stale Shields data"). New tabs now wait for the engine (at most 2 s, `Feature::ReadyForTabCreation`). tabsplus drag: a quick click's press could outlive its release (the drag code loads lazily) and take over the next drag; a new press now drops it (`ui/src/lib/tabDrag.ts`). layout "full screen left": the test now waits for macOS's exit-full-screen animation.
 
 ## 0.3.4 follow-ups (Agent Connector)
 
@@ -117,8 +117,8 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
   its tab awake while watching; restored tabs have no Back/Forward history (CEF, KNOWN_GAPS #24); Kanban drag at 300+
   cards is not 60 fps on Windows (one long frame at the drop); Canvas has no rotation; iCloud Keychain passkeys on the
   Mac need an Apple entitlement (phone/security key still work).
-- **Flaky tests seen in the 0.3.0 run** (passed on rerun): Win tabs_e2e (pin from the tab menu), Mac tabsplus (drag
-  of two selected tabs), Mac layout (full screen left), Mac shields_v2/$removeparam and shields_v3 (one run each).
+- **Flaky tests seen in the 0.3.0 run** (passed on rerun): Win tabs_e2e (pin from the tab menu), Mac shields_v3 (one
+  run each); Mac tabsplus drag, layout (full screen left) and shields_v2/$removeparam fixed in 0.3.9.
 
 ## 0.2.9 follow-ups (shipped 2026-12-08)
 

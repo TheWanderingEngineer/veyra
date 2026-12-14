@@ -46,8 +46,16 @@ const settling: Animation[] = [];
 let previewTimer = 0;
 /** One drag at a time (a second press while one runs is ignored). */
 let busy = false;
+/**
+ * Drops a press that has not moved yet. This module comes through a dynamic import after the pointerdown, so a quick
+ * click's pointerup can come before the listeners: that press would stay "busy" until the next pointermove without a
+ * button, and take over the next drag (with the wrong tab and no selection: the Mac's flaky two-tab drag).
+ */
+let dropPending: (() => void) | null = null;
 
 export function startDrag(host: DragHost, down: PointerEvent, kind: 'tab' | 'group', id: number): void {
+  // A new press means the last one was released, even if its pointerup came before this module.
+  if (busy && dropPending) dropPending();
   if (busy) return;
   busy = true;
   const { scroller } = host;
@@ -164,6 +172,7 @@ export function startDrag(host: DragHost, down: PointerEvent, kind: 'tab' | 'gro
       const el = scroller.querySelector<HTMLElement>(`[data-key="${key}"]`);
       if (!el) return end(e, true);
       started = true;
+      dropPending = null;
       // A settle of the last drop that is still running gives way.
       for (const a of settling.splice(0)) a.finish();
       // From the row's wrapper (a group's tab is an inset pill inside it).
@@ -193,6 +202,7 @@ export function startDrag(host: DragHost, down: PointerEvent, kind: 'tab' | 'gro
     scroller.removeEventListener('pointerup', up);
     scroller.removeEventListener('pointercancel', abort);
     busy = false;
+    dropPending = null;
     if (!started) return;
     started = false;
     for (const el of scroller.querySelectorAll('.drop')) el.classList.remove('drop');
@@ -235,4 +245,11 @@ export function startDrag(host: DragHost, down: PointerEvent, kind: 'tab' | 'gro
   scroller.addEventListener('pointermove', move);
   scroller.addEventListener('pointerup', up);
   scroller.addEventListener('pointercancel', abort);
+  dropPending = () => {
+    scroller.removeEventListener('pointermove', move);
+    scroller.removeEventListener('pointerup', up);
+    scroller.removeEventListener('pointercancel', abort);
+    busy = false;
+    dropPending = null;
+  };
 }
