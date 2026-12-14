@@ -11,9 +11,11 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
 2. **Stable Mac code signature**: self-signed release signing done 2026-11-29 (`tools/release/mac_sign.sh`, from
    0.2.4); notarization (Apple Developer account, $99/year) needed before giving the `.dmg` to friends
    without Gatekeeper warnings. Owner decision (cost).
-3. **Mac: Chrome-style tabs** (KNOWN_GAPS #14): permission prompts (camera/mic/location), print preview,
-   extensions in tabs. Likely a CefBrowserView per tab inside the Views window (ADR-0002 A1). Find in page
-   (Cmd+F) is done without it: Veyra's own find bar since 2026-12-01 (`app/core/find_bar.h`).
+3. **Mac: Chrome-style tabs** (KNOWN_GAPS #14): built 2026-12-14 (ADR-0002 "macOS"): each tab is its own
+   frameless Chrome-style window over the tab area, so permission bubbles, print preview, the PDF viewer and
+   extensions work as on Windows. Left: the owner's hand checks (trackpad, Mission Control/Spaces with two windows,
+   a real camera prompt, a Web Store extension, IME); FedCM sign-in could be turned back on for the Mac (REL-012,
+   needs its own check); the Alloy-only code (Veyra's find bar and page menus) now only serves --veyra-alloy-tabs.
 4. **Hand checks the owner should do** (never seen by a person yet): Windows Hello / Windows password prompt before
    showing a saved password; Mac LocalAuthentication prompt; Mac Keychain behavior on the installed app; live
    Google/Microsoft/Apple/Amazon two-step sign-ins; drag-select, right-click menus and hover on the Mac.

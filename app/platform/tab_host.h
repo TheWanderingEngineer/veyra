@@ -120,7 +120,9 @@ bool TabWindowHasKeys(CefWindowHandle window);
 
 // Gives the keys to the own window of the tab browser |browser_window| (a
 // shown one) after CefBrowserHost::SetFocus moved Views' focus into it: the
-// keys go to the key window only. No-op where tabs are not own windows.
+// keys go to the key window only. Only while its browser window (or one of
+// its tab windows) is key in the active app: never brings Veyra to the front.
+// No-op where tabs are not own windows.
 void FocusTabWindow(CefWindowHandle browser_window);
 
 // How many own tab windows the browser window |window| has (shown or not;

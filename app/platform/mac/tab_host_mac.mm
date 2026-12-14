@@ -625,6 +625,12 @@ void FocusTabWindow(CefWindowHandle browser_window) {
   OwnTabWindow* o = OwnWindowFor(browser_window);
   if (!o || !o->cef) return;
   NSWindow* w = o->window;
+  NSView* container = o->container;
+  NSWindow* parent = container.window;
+  // Only within the window that has the keys (it or one of its tab windows):
+  // Activate() would otherwise bring Veyra in front of the user's other app.
+  NSWindow* key = NSApp.keyWindow;
+  if (!NSApp.active || !parent || !(key == parent || key.parentWindow == parent)) return;
   if (w.visible && !w.keyWindow) o->cef->Activate();
 }
 

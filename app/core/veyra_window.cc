@@ -1532,7 +1532,9 @@ void VeyraWindow::StartNextTabCreation() {
     // e.g. Shields' scriptlet rules, SHLD-006).
     CefRefPtr<CefDictionaryValue> extra_info = CefDictionaryValue::Create();
     Features().ForEach([&](Feature& f) { f.AddTabExtraInfo(is_private_, extra_info); });
-    if (!alloy_tabs_) extra_info->SetBool(kChromeTabKey, true);
+#if defined(OS_MAC)
+    if (!alloy_tabs_) extra_info->SetBool(kChromeTabKey, true);  // PRIV-023 (media_devices_renderer.h).
+#endif
     TabBrowserParams params;
     params.window = window_;
     params.container = tab_container_.get();
