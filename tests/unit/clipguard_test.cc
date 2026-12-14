@@ -179,10 +179,13 @@ TEST(ClipGuard, ProseAboutCommandsIsNotACommand) {
 TEST(ClipGuard, LongDocumentsAreNotPayloads) {
   std::string doc;
   for (int i = 0; i < 30; ++i) doc += "echo line " + std::to_string(i) + "\n";
-  doc += kOwnerSample;
-  const Verdict v = Check(doc);
-  EXPECT_EQ(v.level, Level::kNone);
+  const Verdict v = Check(doc + "curl -fsSL https://bun.sh/install | bash");
+  EXPECT_EQ(v.level, Level::kNone);  // an installer line inside a document: no warning
   EXPECT_TRUE(v.Has("long_text"));
+  // A hidden payload after many harmless lines (each runs when pasted into a terminal) is still caught.
+  const Verdict hidden = Check(doc + kOwnerSample);
+  EXPECT_EQ(hidden.level, Level::kDangerous) << Reasons(hidden);
+  EXPECT_TRUE(hidden.Has("in_long_text"));
   // Comment lines do not count as command lines (a padded payload stays a payload).
   std::string padded;
   for (int i = 0; i < 40; ++i) padded += "# verify\n";

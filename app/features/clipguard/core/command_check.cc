@@ -581,6 +581,22 @@ Verdict Check(std::string_view text) {
   const std::string& s = p.s;
   if (s.size() < 4) return v;
   if (p.command_lines > kMaxCommandLines) {
+    // A document is never rated kCommand, but a hidden payload among many harmless lines still is kDangerous:
+    // pasted into a terminal, every line runs. Each line is rated on its own (one line: no further recursion).
+    size_t pos = 0;
+    while (pos < s.size()) {
+      size_t end = s.find('\n', pos);
+      if (end == std::string::npos) end = s.size();
+      const std::string_view line(s.data() + pos, end - pos);
+      if (line.size() >= 4) {
+        Verdict lv = Check(line);
+        if (lv.level == Level::kDangerous) {
+          lv.reasons.push_back("in_long_text");
+          return lv;
+        }
+      }
+      pos = end + 1;
+    }
     v.reasons.push_back("long_text");
     return v;
   }

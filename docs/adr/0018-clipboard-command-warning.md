@@ -55,7 +55,7 @@ tabs; and it must not change the clipboard behind the user's back except for cle
    - `command`: a plain install command: a download piped into a shell (`curl … | sh`, `irm … | iex`) or a
      PowerShell/shell `-c` with a download from a named https host.
    - nothing: everything else, including package-manager commands (`npm`, `pip`, `winget`, `brew install`, `git`,
-     `docker`), code, prose that mentions commands, and long documents (more than 20 command lines).
+     `docker`), code, prose that mentions commands, and long documents (more than 20 command lines; there only a line that is dangerous on its own still counts, since pasted into a terminal every line runs).
 4. **What happens** (`app/features/clipguard/clipguard_feature.cc`): `dangerous` empties the clipboard and shows a
    **red** notice (white text) on that tab: "Veyra removed a hidden command that <host> put on your clipboard. …
    never paste a command from a website into Win+R, Run, Terminal or PowerShell" (macOS: Terminal), with "Leave this

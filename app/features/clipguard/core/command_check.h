@@ -12,7 +12,8 @@
 //      kNone       everything else (prose, code, URLs, npm / pip / winget / brew / git / docker commands, ...).
 //    Only the first kScanBytes of the text (after runs of spaces are collapsed and invisible characters dropped,
 //    so padding cannot push a payload out of view) are looked at; text with more than kMaxCommandLines command
-//    lines is a document, not a paste-into-Run payload, and is never flagged. Reason codes are for tests and
+//    lines is a document, not a paste-into-Run payload: only a line that is kDangerous on its own flags it
+//    ("in_long_text"; pasted into a terminal every line runs). Reason codes are for tests and
 //    logs; the text itself is never logged.
 //  - What the guard does with a verdict (Decide) and what the notice says (NoticeText).
 //
