@@ -296,6 +296,7 @@ std::string DescribeTabWindowsForTest(CefWindowHandle window, CefWindowHandle co
     const bool over = std::fabs(NSMinX(f) - NSMinX(area)) < 1 && std::fabs(NSMinY(f) - NSMinY(area)) < 1 &&
                       std::fabs(NSWidth(f) - NSWidth(area)) < 1 && std::fabs(NSHeight(f) - NSHeight(area)) < 1;
     [tabs addObject:@{
+      @"title" : child.title ?: @"",
       @"visible" : @(child.visible),
       @"key" : @(child.keyWindow),
       @"main" : @(child.mainWindow),
@@ -322,6 +323,7 @@ std::string DescribeTabWindowsForTest(CefWindowHandle window, CefWindowHandle co
     if (o.parentWindow.parentWindow == w) parent = @"tab-window";
     [others addObject:@{
       @"cls" : NSStringFromClass([o class]),
+      @"title" : o.title ?: @"",
       @"x" : @(NSMinX(o.frame)),
       @"y" : @(NSMinY(o.frame)),
       @"level" : @(o.level),

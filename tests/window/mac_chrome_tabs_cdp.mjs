@@ -178,6 +178,43 @@ if (mode === 'memory') {
   process.exit(0);
 }
 
+if (mode === 'probe') {
+  const u = `${origin}/input`;
+  await openTab(u);
+  await sleep(1500);
+  const pg = await connect(await pageTarget(u));
+  const brief = (x) => JSON.stringify({ tw: (x.tabWindows ?? []).map((w) => [w.title, w.visible, w.children.length]), others: (x.others ?? []).map((o) => [o.cls, o.title, o.width, o.height, o.x, o.parent]), own: x.ownTabWindows });
+  const first = (await stateTabs()).find((t) => t.active)?.id;
+  await openTab(`${origin}/multi`);
+  let n = null;
+  await until(async () => (n = await sb.call('window.noticeTest'))?.id === 'downloads.multiple', 10000);
+  console.log('notice', n?.id, brief(await tw()));
+  await sb.call('window.noticeTest', { click: 0 });
+  let last0 = '';
+  for (let i = 0; i < 30; i++) {
+    const b = brief(await tw());
+    if (b !== last0) console.log('after block', i * 100, b);
+    last0 = b;
+    await sleep(100);
+  }
+  await sb.call('tabs.activate', { id: first });
+  for (let i = 0; i < 40; i++) {
+    const b = brief(await tw());
+    if (b !== last0) console.log('after switch', i * 100, b);
+    last0 = b;
+    await sleep(100);
+  }
+  console.log('before', brief(await tw()));
+  pg.send('Runtime.evaluate', { expression: 'Notification.requestPermission()', userGesture: true }).catch(() => {});
+  let last = '';
+  for (let i = 0; i < 40; i++) {
+    const b = brief(await tw());
+    if (b !== last) console.log(i * 100, b);
+    last = b;
+    await sleep(100);
+  }
+  process.exit(0);
+}
 // 1. Style and window.
 const pageUrl = `${origin}/input`;
 const pageId = await openTab(pageUrl);
