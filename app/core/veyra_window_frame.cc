@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 #include "app/core/bookmarks_bar_view.h"
 #include "app/core/profile_hub.h"
@@ -405,7 +406,7 @@ void VeyraWindow::UpdateChromeColors() {
   if (bookmarks_bar_) bookmarks_bar_->SetColors(chrome_bg_, chrome_text_);
   if (notice_bar_) notice_bar_->SetColors(chrome_bg_, chrome_text_);
   // Inactive windows dim their caption like Windows does.
-  const bool active = !window_ || window_->IsActive();
+  const bool active = !window_ || WindowIsActive();
   const uint32_t glyph = active ? chrome_text_ : window::WithAlpha(chrome_text_, 0x73);
   strip_title_->SetTextColor(CEF_BUTTON_STATE_DISABLED,
                              window::WithAlpha(chrome_text_, active ? 0xB3 : 0x73));
@@ -819,6 +820,7 @@ bool VeyraWindow::HandleFrameCommand(const std::string& cmd,
       key_window = platform::ActivateOwnWindowForTest(handle);
     }
     CefPoint p;
+    if (point("move", &p)) platform::PostMouseMoveToOwnWindow(handle, p);
     if (point("doubleClick", &p)) platform::PostDoubleClickToOwnWindow(handle, p);
     if (point("click", &p)) platform::PostClickToOwnWindow(handle, p);
     if (args->GetType("keys") == VTYPE_STRING) {
@@ -827,6 +829,32 @@ bool VeyraWindow::HandleFrameCommand(const std::string& cmd,
     CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
     out->SetBool("keyWindow", key_window);
     out->SetString("focus", platform::DescribeKeyFocusForTest(handle));
+    CefRefPtr<CefValue> v = CefValue::Create();
+    v->SetDictionary(out);
+    callback->Success(CefWriteJSON(v, JSON_WRITER_DEFAULT));
+    return true;
+  } else if (cmd == "window.macTabWindowsTest") {
+    // Test builds, macOS (tests/window/mac_chrome_tabs_e2e_mac.sh): the
+    // Chrome-style tabs' own windows (tab_host.h TabsAreOwnWindows) and the
+    // active tab's browser style.
+    const CefWindowHandle handle = window_ ? window_->GetWindowHandle() : CefWindowHandle();
+    CefRefPtr<CefValue> info = CefParseJSON(
+        platform::DescribeTabWindowsForTest(handle, tab_container_ ? tab_container_->handle() : CefWindowHandle()),
+        JSON_PARSER_RFC);
+    CefRefPtr<CefDictionaryValue> out =
+        info && info->GetType() == VTYPE_DICTIONARY ? info->GetDictionary() : CefDictionaryValue::Create();
+    Tab* tab = ActiveTab();
+    if (tab && tab->browser) {
+      const cef_runtime_style_t style = tab->browser->GetHost()->GetRuntimeStyle();
+      out->SetString("activeStyle", style == CEF_RUNTIME_STYLE_CHROME ? "chrome" : "alloy");
+      out->SetBool("activeVisible", platform::IsTabWindowVisible(tab->browser->GetHost()->GetWindowHandle()));
+      char view[32];
+      std::snprintf(view, sizeof(view), "%p", tab->browser->GetHost()->GetWindowHandle());
+      out->SetString("activeView", view);
+      out->SetBool("activeOnTop", platform::IsTabWindowOnTop(tab->browser->GetHost()->GetWindowHandle()));
+    }
+    out->SetBool("windowActive", WindowIsActive());
+    out->SetBool("ownWindows", platform::TabsAreOwnWindows() && !alloy_tabs_);
     CefRefPtr<CefValue> v = CefValue::Create();
     v->SetDictionary(out);
     callback->Success(CefWriteJSON(v, JSON_WRITER_DEFAULT));

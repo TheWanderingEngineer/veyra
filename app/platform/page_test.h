@@ -108,6 +108,14 @@ std::string DescribeKeyFocusForTest(CefWindowHandle window);
 // A right click (press and release, as a real mouse sends it) at
 // |client_px|; no activation, so the user's front app keeps the focus.
 void PostRightClickToOwnWindow(CefWindowHandle window, const CefPoint& client_px);
+// A mouse move (no button) to |client_px|, to the window under it (hover).
+void PostMouseMoveToOwnWindow(CefWindowHandle window, const CefPoint& client_px);
+// macOS Chrome-style tabs' own windows (tab_host.h TabsAreOwnWindows) of
+// |window|, as JSON: the browser window's key/main state and key look, and
+// per tab window whether it is shown, key, a child of |window|, exactly over
+// the tab container, its shadow, corner radius, its child windows (a
+// permission bubble) and whether it is in the Window menu.
+std::string DescribeTabWindowsForTest(CefWindowHandle window, CefWindowHandle container);
 // While on, every pop-up menu this application shows (NSMenu tracking: a
 // page's context menu) is recorded and closed again after |close_after_ms|.
 void WatchMenusForTest(bool on, int close_after_ms = 400);

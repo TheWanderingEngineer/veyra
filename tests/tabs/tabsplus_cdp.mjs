@@ -349,6 +349,8 @@ await sleep(300);
 await shot('bulk-group');
 // Drag two selected tabs together: E and A to the top.
 await clickTab(opened.e);
+// The list shows E active before the modifier click (which takes the active tab into the selection).
+await until(`!!document.querySelector('.tabs [data-key="t${opened.e}"].active')`, 3000);
 await clickTab(opened.a, MOD);
 const ra = await rectOf(`t${opened.a}`);
 const order0 = (await rows()).map((r) => r.id);
@@ -364,6 +366,11 @@ await mouse('mouseReleased', ra.x, topRow.top - 4, { button: 'left', clickCount:
 await sleep(800);
 const order1 = (await rows()).map((r) => r.id);
 info(`drag together: ${order0.join(',')} -> ${order1.join(',')}`);
+if (order0.join() === order1.join()) {
+  await sleep(2000);
+  const model = ((await call('window.stateTest'))?.state?.tabs ?? []).map((t) => t.id);
+  info(`drag: 2 s later the list ${(await rows()).map((r) => r.id).join(',')}, the window's tabs ${model.join(',')}`);
+}
 check(order1.indexOf(opened.a) + 1 === order1.indexOf(opened.e) || order1.indexOf(opened.e) + 1 === order1.indexOf(opened.a), 'drag: the two selected tabs moved together (side by side)');
 // Move two tabs to a new window.
 await key('Escape', 'Escape', 27);

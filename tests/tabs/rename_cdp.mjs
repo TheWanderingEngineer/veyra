@@ -148,7 +148,8 @@ async function type(text) {
 }
 /** macOS: where the keys go (the sidebar's view, not a tab's). */
 const nativeFocus = async () => (mac ? (await sb.call('window.macInputTest', {}))?.focus ?? '' : '');
-const keysInSidebar = (focus) => !mac || (!/VeyraTabContainerView/.test(focus) && /BridgedContentView/.test(focus));
+// A tab's page has them: inside the tab container (Alloy tabs) or a tab's own window (Chrome-style tabs, macOS).
+const keysInSidebar = (focus) => !mac || (!/VeyraTabContainerView|tab-window/.test(focus) && /BridgedContentView/.test(focus));
 
 /** The field opened for |id|, still has the keys 1.5 s later (when a page that took them would have), then |name|. */
 async function renameWith(label, id, name) {

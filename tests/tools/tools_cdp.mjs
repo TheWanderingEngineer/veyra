@@ -3,7 +3,8 @@
 //   ext        EXT-011: the extension button's menu with tests/fixtures/extensions/menu_options (header, Options,
 //              Manage extension, site access on www.example.com, keyboard, Remove: Cancel then Remove in Chromium's
 //              own dialog, answered by confirm_dialog.ps1 through the dialog's own message queue)
-//   noext      macOS: no extension row, the menu's commands answer 404/409 (KNOWN_GAPS #14)
+//              (macOS: Remove is not checked, Chromium's dialog there is not answered by this test)
+//   noext      no extension row, the menu's commands answer 404/409 (macOS with --veyra-alloy-tabs: no extensions)
 //   intent     UI-023: Settings search "Best matches" (jump + flash, an action runs, Arabic) and the palette
 //   downloads  DL-008/DL-009: categories from signatures, chips with counts, Today section, search (English, Arabic,
 //              category words), group by site, keyboard
@@ -166,13 +167,16 @@ async function extPhase() {
   await side.key('Escape', 'Escape', 27);
   check(await menuGone(), 'Esc closes the menu');
   check(await side.js(`document.activeElement?.matches(${JSON.stringify(EXT_BUTTON)})`), 'focus goes back to the extension button');
-  // The context menu key path: Shift+F10 on the focused button.
-  await side.key('F10', 'F10', 121, 8);
-  const byKey = await side.until(() => side.js(`!!document.querySelector('${MENU}')`), 4000);
-  check(byKey, 'Shift+F10 on the button opens the menu');
-  if (byKey) {
-    await side.key('Escape', 'Escape', 27);
-    await menuGone();
+  // The context menu key path: Shift+F10 on the focused button (Windows; Blink makes no contextmenu event of it
+  // on macOS, which has no such key).
+  if (os === 'win') {
+    await side.key('F10', 'F10', 121, 8);
+    const byKey = await side.until(() => side.js(`!!document.querySelector('${MENU}')`), 4000);
+    check(byKey, 'Shift+F10 on the button opens the menu');
+    if (byKey) {
+      await side.key('Escape', 'Escape', 27);
+      await menuGone();
+    }
   }
 
   // Options: the extension's options page in a new tab; its id from there.

@@ -105,6 +105,54 @@ Record per platform with the pinned CEF version.
 
 The native-child approach builds and browses on macOS (`app/platform/mac/tab_host_mac.mm`: a container `NSView` over the tab area, tabs created with `SetAsChild(container_view, rect)`), but CEF creates every browser with a `parent_view` as **Alloy** style (`include/internal/cef_types_mac.h`, `runtime_style`: "Alloy style will always be used if ... |parent_view| is provided"). macOS tabs are therefore Alloy tabs (`platform::TabWindowsCanBeChromeStyle()` is false; the window behaves as with `--veyra-alloy-tabs`). Chrome-style tabs on macOS need A1 (one Chrome-style BrowserView per window, active tab swapped in) or a CEF change; tracked in `docs/KNOWN_GAPS.md` #14 and `docs/MAC_BUILD.md`.
 
+## macOS: Chrome-style tabs in their own windows (2026-12-14, CEF 158.0.3 macosarm64, M2, macOS 26.5)
+
+**Decision: with `--veyra-chrome-tabs` (an opt-in, release builds too; Alloy stays the default until the open items
+below and the owner's hand checks are done), each macOS tab is its own frameless Chrome-style `CefWindow` holding one
+Chrome-style `BrowserView`, a Views child widget of the browser window** (`CefWindowDelegate::GetParentWindow`: an `NSWindow` child window, which
+AppKit moves with its parent and Views keeps above it). This is what CEF does itself for `SetAsChild` on Windows
+(`chrome_child_window.cc`: one Views widget per child browser, `params.parent_widget`), done by Veyra on macOS where
+CEF refuses it (`browser_host_create.cc` forces Alloy for a `parent_view`, issue #3294; `GetParentWidget` is null on
+Mac). Code: `app/core/tab_browser.{h,cc}` (creation), `app/platform/mac/tab_host_mac.mm` ("own tab windows": kept
+over the tab container, rounded corners, no shadow, not in the Window menu, hover, keys, re-hidden / re-attached
+when Chromium orders them itself), `platform::TabsAreOwnWindows()` (`ChromeTabsChosen()`). Without the switch tabs are the Alloy tabs in the
+container view, as up to 0.3.8.
+
+Spike: `tools/spikes/mac_chrome_tabs/` (standalone cefsimple-based app, `setup.sh`, CDP driver `driver.mjs`; NSEvents
+posted to the app's own queue only). Screen unlocked during all runs.
+
+| Candidate | Result | Details |
+|---|---|---|
+| (a) own frameless Chrome-style CefWindow per tab, child window of the browser window | **23/24 pass, chosen** | Chrome style; click + typing into the page; the main window keeps its key look while the tab window is key; sidebar takes and gives back the keys; follows move/resize/minimize/restore/full screen; Chrome permission bubble (a child window of the tab window), print preview (`chrome://print`), PDF viewer (`mhjfbmdgcfjbbpaeojofohoefgiehjai`), `chrome://extensions`, unpacked MV3 extension registered and running; quits cleanly. Fail: hover while the sidebar has the keys (Chromium ignores mouse moves unless its window is key or main) — fixed in Veyra by the existing `shouldIgnoreMouseEvent:` swizzle. The first click into the page was swallowed until `AcceptsFirstMouse` returned `STATE_ENABLED`; a child window misplaced after deminiaturize is moved back. |
+| (b) parentless Chrome-style browser, its NSView reparented into the container | rejected (12/18) | With the source window shown, clicks hit it; ordered out, the page reports `visibilityState` "hidden", input fails and its permission bubble is invisible (no parent). |
+| (c) other CEF 158 hostings | nothing new | Overlay views resolve to the host window's `CefWidget` (same one-Chrome-BrowserView-per-window limit, `browser_view_impl.cc` "Cannot add multiple Chrome style BrowserViews"); A1 (swap) was already rejected above. |
+| Alloy reference (spike) | 4/13 | Alloy style, PDF viewer only; no bubble, no print preview, no `chrome://extensions`, extension not registered. |
+
+Memory, 10 tabs (RSS of the process tree): spike 1943 MB own windows vs 1898 MB Alloy (+~4.5 MB per tab); Veyra
+(`tests/window/mac_chrome_tabs_e2e_mac.sh`, 10 tabs + the first, 18 processes each): 2211 vs 2149 MB, 2231 vs 2161 MB, 1912 vs 1936 MB, 2214 vs 2182 MB (Chrome style vs `--veyra-alloy-tabs`, four runs): the same within noise.
+
+Veyra results (`tests/window/mac_chrome_tabs_e2e_mac.sh`, Veyra's own test hooks, posted NSEvents, CDP on a test
+port): 26/26 in three runs on the final build with the app not in front (the key/hover checks then skip as INFO); with the app in front, run 1 passed every input check (typing, key look, hover, click back) and a later run lost the first click into the page (see KNOWN_GAPS #14). Full Mac suite (`tools/test/run_all_mac.sh`, screen locked at the start) against the same day's Alloy baseline: equal or better everywhere except page full screen in a normal window (fullscreen, layout, clipguard: open, KNOWN_GAPS #14) and tabsplus's two-tab drag; FedCM now works with Chrome-style tabs (`tests/stability/fedcm_e2e_mac.sh`: the request reaches the identity provider, no crash; still blocked for Alloy tabs).
+
+Follow-up (2026-12-14, evening; the Mac screen stayed locked throughout, so Veyra could never become the active app):
+page full screen in a normal window was the blocker. Chromium makes the browser's own window full screen for a page
+(`BrowserView::ProcessFullscreen` on the tab window's widget, then a posted `-toggleFullScreen:`), which AppKit refuses
+for a child window, and Chromium gave the page's full screen up. The tab windows now answer that toggle themselves
+(`KeepTabWindowsOutOfFullScreen`: AppKit's will/did delegate calls, the window stays where it is) while Veyra takes the
+browser window to full screen as for Alloy tabs; not seen working yet, since with the screen locked no window can
+enter full screen at all (`fullscreen_e2e_mac.sh`: even the system full screen case fails). So **Alloy stays the
+default and Chrome-style tabs are an opt-in, `--veyra-chrome-tabs`** (release builds too). With the opt-in:
+`mac_chrome_tabs_e2e_mac.sh` 26/26 (memory 2213 vs 2183 MB), `fedcm_e2e_mac.sh` 11/11, `tabsplus` 10/10 after main's
+`tabDrag.ts` lazy-module fix (the two-tab drag failure was that race). Default (Alloy) full Mac suite: 40 of 43 suites
+pass; clipguard and fullscreen need the app in front, wheel fails the same 2 trackpad checks as main.
+
+Learned on the way: Chromium shows a background tab's hidden window by itself when that tab asks for a permission,
+without attaching it to the parent (it appeared over the active page and did not follow the window); the platform now
+hides it again and re-attaches shown ones (`ReconcileOwnWindow`). Child windows lose their `parentWindow` while
+ordered out (Views re-attaches them on show). Not checked by a test (human checks): Mission Control / Spaces with
+several windows (child windows have the Transient collection behavior, hidden in Mission Control's window list),
+a real trackpad (scroll, pinch, swipe back), a real camera/microphone prompt, a Chrome Web Store install, IME.
+
 ## Consequences
 
 - Chrome style brings Chrome background services; each must be disabled or listed in `docs/NETWORK_ENDPOINTS.md` (PRIV-002/004).

@@ -8,6 +8,7 @@
 #include <string>
 
 #include "include/cef_browser.h"
+#include "include/views/cef_window.h"
 
 namespace veyra::platform {
 
@@ -82,9 +83,52 @@ class PageOverlay {
 };
 
 // Whether tab browsers inside the container can be Chrome style (ADR-0002).
-// Windows: yes. macOS: no, CEF always creates Alloy-style browsers for a
-// native parent view (cef_types_mac.h), so tabs are Alloy style there.
+// Windows: yes (native child windows). macOS: only as their own windows
+// (TabsAreOwnWindows, opt-in with --veyra-chrome-tabs), since CEF always
+// creates Alloy-style browsers for a native parent view (cef_types_mac.h).
 bool TabWindowsCanBeChromeStyle();
+
+// macOS (ADR-0002, "macOS" section): a Chrome-style tab browser cannot be a
+// child of an NSView, so it gets its own frameless Chrome-style CefWindow
+// holding one BrowserView (app/core/tab_browser.h), a Views child widget of
+// the browser window (an NSWindow child window) that the platform keeps
+// exactly over the container. This is what CEF itself does for SetAsChild on
+// Windows (one Views widget per child browser), done by Veyra on macOS.
+// macOS: true with --veyra-chrome-tabs (release builds too; without it tabs
+// stay Alloy style, as up to 0.3.8). Windows: false (CreateBrowser + ConfigureTabWindow).
+bool TabsAreOwnWindows();
+
+// Registers |tab_window| (made for one Chrome-style tab browser) with the live
+// container whose handle() is |container| before its BrowserView is added, so
+// Contains() and the functions below know the browser's window handle (the
+// tab window's content view), and gives it the look of the page area (no
+// shadow, the window's rounded corners where it reaches them, not in the
+// Window menu). macOS only; no-op elsewhere.
+void AdoptTabWindow(CefWindowHandle container, CefRefPtr<CefWindow> tab_window);
+// Forgets a tab window again (its OnWindowDestroyed). No-op elsewhere.
+void ForgetTabWindow(CefRefPtr<CefWindow> tab_window);
+
+// The container's bounds in CEF screen coordinates (DIP, top-left origin of
+// the primary display): the initial bounds of a tab's own window. Empty where
+// not needed (Windows) or when |container| is not live.
+CefRect TabContainerScreenRect(CefWindowHandle container);
+
+// True if one of the own tab windows of the browser window |window| (its
+// GetWindowHandle()) has the keys: the browser window counts as active then
+// (its look and its features), though AppKit made the tab window key.
+// False where tabs are not own windows.
+bool TabWindowHasKeys(CefWindowHandle window);
+
+// Gives the keys to the own window of the tab browser |browser_window| (a
+// shown one) after CefBrowserHost::SetFocus moved Views' focus into it: the
+// keys go to the key window only. Only while its browser window (or one of
+// its tab windows) is key in the active app: never brings Veyra to the front.
+// No-op where tabs are not own windows.
+void FocusTabWindow(CefWindowHandle browser_window);
+
+// How many own tab windows the browser window |window| has (shown or not;
+// 0 where tabs are not own windows).
+int OwnTabWindowCount(CefWindowHandle window);
 
 // Prepares |info| for a tab browser inside |container|.
 void ConfigureTabWindow(CefWindowInfo& info,

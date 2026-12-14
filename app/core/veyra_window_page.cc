@@ -218,17 +218,25 @@ void VeyraWindow::ApplyPageDefaults(CefRefPtr<CefRequestContext> context) {
   }
 #if defined(OS_MAC)
   // REL-012: the FedCM API (navigator.credentials.get({identity}), e.g.
-  // Google's one-tap "Sign in with Google" on reddit.com) is blocked on
-  // macOS. Tabs there are Alloy style, which have no FedCM account chooser:
-  // once the identity provider answered with accounts, Chromium dereferenced
-  // the missing chooser and the browser process crashed (0.3.1, EXC_BAD_ACCESS
-  // at 0x8 in a posted task). Blocked, the page gets a refusal before anything
-  // is fetched, and sites fall back to their normal sign-in page or popup.
-  // Checked by tests/stability/fedcm_cdp.mjs.
-  if (context->GetContentSetting("", "", CEF_CONTENT_SETTING_TYPE_FEDERATED_IDENTITY_API) !=
-      CEF_CONTENT_SETTING_VALUE_BLOCK) {
+  // Google's one-tap "Sign in with Google" on reddit.com) is blocked for
+  // Alloy-style tabs (the macOS default; Chrome-style ones with --veyra-chrome-tabs),
+  // which have no FedCM account chooser: once the identity provider answered
+  // with accounts, Chromium dereferenced the missing chooser and the browser
+  // process crashed (0.3.1, EXC_BAD_ACCESS at 0x8 in a posted task). Blocked,
+  // the page gets a refusal before anything is fetched, and sites fall back to
+  // their normal sign-in page or popup. Chrome-style tabs (ADR-0002 "macOS")
+  // have Chromium's chooser, as on Windows: the block stored in the profile
+  // by an Alloy-style run is lifted again.
+  // Checked by tests/stability/fedcm_cdp.mjs (fedcm_e2e_mac.sh, both styles).
+  const bool alloy_tabs = !platform::TabsAreOwnWindows();  // The same for every window (a switch).
+  const cef_content_setting_values_t fedcm = context->GetContentSetting(
+      "", "", CEF_CONTENT_SETTING_TYPE_FEDERATED_IDENTITY_API);
+  if (alloy_tabs && fedcm != CEF_CONTENT_SETTING_VALUE_BLOCK) {
     context->SetContentSetting("", "", CEF_CONTENT_SETTING_TYPE_FEDERATED_IDENTITY_API,
                                CEF_CONTENT_SETTING_VALUE_BLOCK);
+  } else if (!alloy_tabs && fedcm == CEF_CONTENT_SETTING_VALUE_BLOCK) {
+    context->SetContentSetting("", "", CEF_CONTENT_SETTING_TYPE_FEDERATED_IDENTITY_API,
+                               CEF_CONTENT_SETTING_VALUE_DEFAULT);
   }
 #endif
 }

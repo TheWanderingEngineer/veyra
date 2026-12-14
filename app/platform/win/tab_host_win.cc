@@ -83,6 +83,15 @@ std::unique_ptr<TabContainer> TabContainer::Create(CefWindowHandle top_level) {
 
 bool TabWindowsCanBeChromeStyle() { return true; }
 
+// CEF makes SetAsChild browsers Chrome style itself here (tab_host.h).
+bool TabsAreOwnWindows() { return false; }
+void AdoptTabWindow(CefWindowHandle, CefRefPtr<CefWindow>) {}
+void ForgetTabWindow(CefRefPtr<CefWindow>) {}
+CefRect TabContainerScreenRect(CefWindowHandle) { return CefRect(); }
+bool TabWindowHasKeys(CefWindowHandle) { return false; }
+void FocusTabWindow(CefWindowHandle) {}
+int OwnTabWindowCount(CefWindowHandle) { return 0; }
+
 // Chrome-style tabs have Chromium's own find bar; --veyra-alloy-tabs test
 // runs have none (VeyraWindow::FindInActiveTab returns false, as before).
 // static
