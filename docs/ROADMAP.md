@@ -48,11 +48,12 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
 - **YouTube live on the Mac** needs H.264/AAC: custom CEF build for macOS on a rented cloud Mac (owner: not now,
   2026-12-14; see "Soon").
 - **Test debts** (pre-existing, not from 0.3.7): `tests/privacy/private_disk_diff` reports `Default/Veyra/newtab.db-wal
-  modified` after a private window (new tab code writes during private use? look); `selftest_offline` error-page and
-  palette checks fail on main; Mac shields_v2 first start fails ~17 checks (stale Shields data on a fresh profile);
-  Quick Wheel pomodoro check flaky under load; `SoundsPlayer.NoThreadUntilASoundAndTheStreamStopsAfterIt` flaky on a
-  busy PC; `sync_tabs_cdp.mjs` was updated for the submenus but not run; `agent_tools_srv` needs a throwaway sync
-  server on `:8791` (removed after 0.3.6). Mac full screen + wheel trackpad suites need the Mac unlocked.
+  modified` after a private window (new tab code writes during private use? look); Mac shields_v2 first start fails
+  ~17 checks (stale Shields data on a fresh profile). Mac full screen + wheel trackpad suites need the Mac unlocked.
+  Done in 0.3.9 (testdebt): self-test error-page checks wait for their state (crashed page was slow under load);
+  palette check passes when no build runs (its hidden second-window tab stalls at 100 % CPU); Quick Wheel pomodoro
+  checks wait for the real state; `SoundsPlayer.*` without wall-clock limits; `sync_tabs` run live (61/0);
+  `run_all_win` reports `agent_tools_srv` SKIPPED without a server on `:8791`.
 - **Small gaps**: Veyra's error pages don't pass their titles through `OnTitleChange`; certificate data is used from
   the next start (no live reload); the certdata job's `--prodversion` (default 158.0.8127.18) must follow CEF upgrades
   (`server/veyra-feed/docker-compose.yml`); HTTPS-First fallback when HTTPS-Only is off is not built (SEC-020).
