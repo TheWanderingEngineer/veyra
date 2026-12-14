@@ -126,8 +126,8 @@ foreach ($r in $runs) {
   if ((Test-Path "$log.err") -and (Get-Item "$log.err").Length -gt 0) { Get-Content "$log.err" | Add-Content -Path $log }
   Remove-Item "$log.err" -ErrorAction SilentlyContinue
   if ($liveSync -contains $name) { $lastSyncEnd = Get-Date }
-  $pass = @(Select-String -Path $log -Pattern '^\s*\[?PASS|\bPASS\b' -ErrorAction SilentlyContinue).Count
-  $fail = @(Select-String -Path $log -Pattern '^\s*\[?FAIL|\bFAIL\b' -ErrorAction SilentlyContinue).Count
+  $pass = @(Select-String -Path $log -Pattern '^\s*\[?PASS|\bPASS\b' -CaseSensitive -ErrorAction SilentlyContinue).Count
+  $fail = @(Select-String -Path $log -Pattern '^\s*\[?FAIL|\bFAIL\b' -CaseSensitive -ErrorAction SilentlyContinue).Count
   Write-Result ("{0}: exit {1} pass-lines={2} fail-lines={3}" -f $name, $code, $pass, $fail)
 }
 if (-not $Only.Count -or $Only -contains 'check') {
