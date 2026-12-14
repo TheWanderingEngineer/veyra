@@ -19,6 +19,8 @@ param(
   [string] $TestServer = 'http://100.74.232.97:8791/'
 )
 $ErrorActionPreference = 'Continue'
+# With -File, '-Only a,b' arrives as one string 'a,b'.
+$Only = @($Only | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $exe = $ExePath
 $out = $LogDir
