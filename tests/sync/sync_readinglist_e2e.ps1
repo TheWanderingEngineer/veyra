@@ -22,7 +22,9 @@ param(
   [string] $ShotsDir = '',
   # Test-only CDP ports (0: any free port), e.g. when several test runs share the machine.
   [int] $PortA = 0,
-  [int] $PortB = 0
+  [int] $PortB = 0,
+  # The test account name (default veyratest-readlist-<random>).
+  [string] $User = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -35,7 +37,7 @@ function Get-FreePort {
 }
 $portA = if ($PortA) { $PortA } else { Get-FreePort }
 $portB = if ($PortB) { $PortB } else { Get-FreePort }
-$user = 'veyratest-readlist-' + -join ((1..6) | ForEach-Object { [char[]]'abcdefghijkmnpqrstuvwxyz23456789' | Get-Random })
+$user = if ($User) { $User } else { 'veyratest-readlist-' + -join ((1..6) | ForEach-Object { [char[]]'abcdefghijkmnpqrstuvwxyz23456789' | Get-Random }) }
 
 $rootA = New-VeyraTempDir -Prefix 'rlsyncA'
 $rootB = New-VeyraTempDir -Prefix 'rlsyncB'

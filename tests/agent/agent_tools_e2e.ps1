@@ -9,7 +9,8 @@
   sync, ambient sounds, the Quick Wheel, palette commands; approval cards are answered through agent.answer and
   their text is checked. Test pages come from a loopback server in the script (no internet).
   -Server: a THROWAWAY veyra-sync (never the live one) for the Vault / Stash / sync success paths; a veyratest-*
-  account is created and deleted. Without it, those tools must tell the user to sign in.
+  account is created and deleted (-User names it; default veyratest-<random>). Without it, those tools must tell the
+  user to sign in. A -Server that does not answer /healthz stops the run at once with a clear message (exit 2).
 
 .EXAMPLE
   ./tests/agent/agent_tools_e2e.ps1 -ExePath E:\veyra_wt\agenttools\app\Release\veyra.exe -WorkDir E:\veyra_wt\tmp
@@ -19,6 +20,7 @@ param(
   [string] $ExePath = '',
   [string] $WorkDir = '',
   [string] $Server = '',
+  [string] $User = '',
   [switch] $KeepProfile
 )
 
@@ -26,6 +28,15 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot '..\security\VeyraTestCommon.psm1') -Force
 
 $exe = Resolve-VeyraExe $ExePath
+if ($Server) {
+  $up = $false
+  try { $up = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 -Uri ($Server.TrimEnd('/') + '/healthz')).StatusCode -eq 200 } catch { }
+  if (-not $up) {
+    Write-Host "FAIL  no sync server answers at $Server (/healthz). This run needs a THROWAWAY veyra-sync there:"
+    Write-Host '      see docs/HANDBOOK.md section 4 "vault" (run_all_win.ps1 expects it on 100.74.232.97:8791).'
+    exit 2
+  }
+}
 function Get-FreePort {
   $l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
   $l.Start(); $p = $l.LocalEndpoint.Port; $l.Stop(); return $p
@@ -50,7 +61,7 @@ $code = 1
 try {
   Assert-VeyraProfileIsolated -Launch $launch -ProfileRoot $profileRoot
   $scriptArgs = @($port, 'win')
-  if ($Server) { $scriptArgs += $Server }
+  if ($Server) { $scriptArgs += $Server; if ($User) { $scriptArgs += $User } }
   & node @nodeArgs --no-warnings (Join-Path $PSScriptRoot 'agent_tools_cdp.mjs') @scriptArgs | ForEach-Object { Write-Host $_ }
   $code = $LASTEXITCODE
 } finally {

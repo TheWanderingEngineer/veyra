@@ -8,6 +8,9 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <memory>
+#include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -170,59 +173,159 @@ TEST(SoundsSynth, AnySampleRate) {
 }
 
 // ---------------------------------------------------------------- Player (null output, real threads)
+//
+// The player runs a real audio thread at real-time pace, so these tests never
+// compare wall-clock times with fixed limits (a busy machine can hold any
+// thread back for hundreds of ms): they wait for states with generous timeouts
+// (returning as soon as the state is reached) and check the order of the
+// output calls, which is the same however slow the machine is.
 
 template <typename Fn>
 bool WaitFor(Fn fn, int ms) {
-  for (int i = 0; i < ms / 5; ++i) {
+  const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+  while (std::chrono::steady_clock::now() < until) {
     if (fn()) return true;
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
   return fn();
 }
 
+// Generous: only reached when something is really wrong.
+constexpr int kWaitMs = 15000;
+
+// The null output, with every call the player makes recorded in order.
+struct CallLog {
+  std::mutex mutex;
+  std::vector<std::string> calls;
+  void Add(std::string c) {
+    std::lock_guard<std::mutex> lock(mutex);
+    calls.push_back(std::move(c));
+  }
+  std::vector<std::string> Get() {
+    std::lock_guard<std::mutex> lock(mutex);
+    return calls;
+  }
+};
+
+class RecordingOutput final : public Output {
+ public:
+  RecordingOutput(std::unique_ptr<Output> inner, std::shared_ptr<CallLog> log)
+      : inner_(std::move(inner)), log_(std::move(log)) {}
+  bool Open(std::string* error) override {
+    log_->Add("open");
+    return inner_->Open(error);
+  }
+  int sample_rate() const override { return inner_->sample_rate(); }
+  int period_frames() const override { return inner_->period_frames(); }
+  int Writable() override { return inner_->Writable(); }
+  int Queued() override { return inner_->Queued(); }
+  bool Write(const float* stereo, int frames) override {
+    bool audible = false;
+    for (int i = 0; i < 2 * frames && !audible; ++i) audible = std::fabs(stereo[i]) > 1e-4f;
+    // "write+": sound in it; "write0": silence. "@<n>": frames already queued ahead of it.
+    log_->Add(std::string(audible ? "write+" : "write0") + "@" + std::to_string(inner_->Queued()));
+    return inner_->Write(stereo, frames);
+  }
+  bool Start() override {
+    log_->Add("start");
+    return inner_->Start();
+  }
+  void Stop() override {
+    log_->Add("stop");
+    inner_->Stop();
+  }
+  void Wait(int timeout_ms) override {
+    log_->Add("wait");
+    inner_->Wait(timeout_ms);
+  }
+  void Wake() override { inner_->Wake(); }
+  void Close() override {
+    log_->Add("close");
+    inner_->Close();
+  }
+  bool is_device() const override { return false; }
+
+ private:
+  std::unique_ptr<Output> inner_;
+  std::shared_ptr<CallLog> log_;
+};
+
 TEST(SoundsPlayer, NoThreadUntilASoundAndTheStreamStopsAfterIt) {
-  Player player([] { return CreateNullOutput(48000); });
+  auto log = std::make_shared<CallLog>();
+  Player player([log] { return std::make_unique<RecordingOutput>(CreateNullOutput(48000), log); });
   EXPECT_FALSE(player.stats().thread_alive);
+  EXPECT_TRUE(log->Get().empty());  // No output before the first sound.
+  const auto t0 = std::chrono::steady_clock::now();
   EXPECT_TRUE(player.Play(Event::kTabOpen, Pack::kSoft, 0.5f));
-  ASSERT_TRUE(WaitFor([&] { return player.stats().triggers == 1 && player.stats().running; }, 1000));
+  // |starts|, not |running|: on a busy machine the short sound may be over before this thread looks.
+  ASSERT_TRUE(WaitFor([&] { return player.stats().triggers == 1 && player.stats().starts >= 1; }, kWaitMs));
+  const double elapsed_ms =
+      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
   Player::Stats s = player.stats();
   EXPECT_TRUE(s.thread_alive);
   EXPECT_TRUE(s.output_open);
   EXPECT_FALSE(s.device);
   EXPECT_EQ(s.sample_rate, 48000);
-  // Heard at once: queued in the first buffer (null output: 2 x 10 ms).
-  EXPECT_LT(s.last_latency_ms, 25.0);
+  // Heard at once: the sound goes into the very first buffer of the stopped stream (nothing queued ahead of
+  // it) and the stream starts right after, with no wait in between (the order of the calls, not a time).
+  {
+    const std::vector<std::string> calls = log->Get();
+    const auto start = std::find(calls.begin(), calls.end(), "start");
+    ASSERT_NE(start, calls.end());
+    ASSERT_NE(start, calls.begin());
+    EXPECT_EQ(calls.front(), "open");
+    EXPECT_EQ(std::find(calls.begin(), start, "wait"), start) << "the player waited before the first sound";
+    EXPECT_EQ(*(start - 1), "write+@0") << "the stream did not start with the sound in its first buffer";
+    EXPECT_EQ(std::count_if(calls.begin(), start, [](const std::string& c) { return c.rfind("write", 0) == 0; }), 1);
+  }
+  // The latency figure is measured from Play() to that write (here: no device buffer ahead), so it can never
+  // be more than the time this thread saw pass.
+  EXPECT_GE(s.last_latency_ms, 0.0);
+  EXPECT_LE(s.last_latency_ms, elapsed_ms + 1.0);
   // The sound ends, the stream stops (no wake-ups), the thread waits.
-  ASSERT_TRUE(WaitFor([&] { return !player.stats().running; }, 3000));
+  ASSERT_TRUE(WaitFor([&] { return !player.stats().running; }, kWaitMs));
   s = player.stats();
   EXPECT_GT(s.frames, 4000u);
   EXPECT_GT(s.peak, 0.01f);
   EXPECT_EQ(s.non_finite, 0u);
   EXPECT_EQ(s.starts, 1u);
   EXPECT_TRUE(s.thread_alive);
+  {
+    const std::vector<std::string> calls = log->Get();
+    EXPECT_EQ(std::count(calls.begin(), calls.end(), "stop"), 1);
+    EXPECT_EQ(std::count(calls.begin(), calls.end(), "close"), 0);
+  }
   // Another sound uses the same thread and output.
   EXPECT_TRUE(player.Play(Event::kTabClose, Pack::kSoft, 0.5f));
-  ASSERT_TRUE(WaitFor([&] { return player.stats().starts == 2; }, 1000));
+  ASSERT_TRUE(WaitFor([&] { return player.stats().starts == 2; }, kWaitMs));
   EXPECT_EQ(player.stats().opens, 1u);
+  {
+    // The second sound also starts a stopped stream with itself in the first buffer.
+    const std::vector<std::string> calls = log->Get();
+    const auto stop = std::find(calls.begin(), calls.end(), "stop");
+    const auto start2 = std::find(stop, calls.end(), "start");
+    ASSERT_NE(start2, calls.end());
+    EXPECT_EQ(*(start2 - 1), "write+@0");
+  }
 }
 
 TEST(SoundsPlayer, IdleReleasesTheOutputAndASoundOpensItAgain) {
   Player player([] { return CreateNullOutput(44100); });
   player.SetIdleCloseMs(150);
   ASSERT_TRUE(player.Play(Event::kClick, Pack::kWood, 0.5f));
-  ASSERT_TRUE(WaitFor([&] { return player.stats().triggers == 1; }, 1000));
+  ASSERT_TRUE(WaitFor([&] { return player.stats().triggers == 1; }, kWaitMs));
   // The thread marks itself ended (under the lock Play() checks) just before it closes the output, so wait
   // for both: a check between the two steps saw output_open still true under load.
-  ASSERT_TRUE(WaitFor([&] { return !player.stats().thread_alive && !player.stats().output_open; }, 3000));
+  ASSERT_TRUE(WaitFor([&] { return !player.stats().thread_alive && !player.stats().output_open; }, kWaitMs));
   ASSERT_TRUE(player.Play(Event::kClick, Pack::kWood, 0.5f));
-  ASSERT_TRUE(WaitFor([&] { return player.stats().triggers == 2; }, 1000));
+  ASSERT_TRUE(WaitFor([&] { return player.stats().triggers == 2; }, kWaitMs));
   EXPECT_EQ(player.stats().opens, 2u);
 }
 
 TEST(SoundsPlayer, WarmOpensWithoutSoundAndCloseReleases) {
   Player player([] { return CreateNullOutput(48000); });
   player.Warm();
-  ASSERT_TRUE(WaitFor([&] { return player.stats().output_open; }, 1000));
+  ASSERT_TRUE(WaitFor([&] { return player.stats().output_open; }, kWaitMs));
   EXPECT_EQ(player.stats().frames, 0u);
   EXPECT_FALSE(player.stats().running);
   player.Close();
@@ -235,8 +338,8 @@ TEST(SoundsPlayer, ManySoundsAtOnceStayBounded) {
   int accepted = 0;
   for (int i = 0; i < 40; ++i) accepted += player.Play(static_cast<Event>(i % kEventCount), Pack::kGlass, 1.0f) ? 1 : 0;
   EXPECT_GE(accepted, Player::kQueueSize);  // The thread may drain while we push.
-  ASSERT_TRUE(WaitFor([&] { return player.stats().triggers >= static_cast<uint64_t>(accepted); }, 2000));
-  ASSERT_TRUE(WaitFor([&] { return !player.stats().running; }, 4000));
+  ASSERT_TRUE(WaitFor([&] { return player.stats().triggers >= static_cast<uint64_t>(accepted); }, kWaitMs));
+  ASSERT_TRUE(WaitFor([&] { return player.stats().starts >= 1 && !player.stats().running; }, kWaitMs));
   const Player::Stats s = player.stats();
   EXPECT_LE(s.max_voices, Synth::kSlots);
   EXPECT_LE(s.peak, 1.0f);
@@ -265,7 +368,7 @@ class FailingOutput final : public Output {
 TEST(SoundsPlayer, AFailingOutputIsNotRetriedAtOnce) {
   Player player([] { return std::make_unique<FailingOutput>(); });
   EXPECT_TRUE(player.Play(Event::kError, Pack::kSoft, 0.5f));
-  ASSERT_TRUE(WaitFor([&] { return player.stats().open_failures == 1 && !player.stats().thread_alive; }, 1000));
+  ASSERT_TRUE(WaitFor([&] { return player.stats().open_failures == 1 && !player.stats().thread_alive; }, kWaitMs));
   EXPECT_EQ(player.error(), "no device");
   EXPECT_FALSE(player.Play(Event::kError, Pack::kSoft, 0.5f));  // Within 5 s.
   EXPECT_EQ(player.stats().open_failures, 1u);

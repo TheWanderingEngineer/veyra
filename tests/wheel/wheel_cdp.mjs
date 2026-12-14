@@ -750,8 +750,20 @@ if (settings) {
     await sleep(400);
   };
   // Holds at |p|, checks the Focus label and whether Skip can run, runs |id|; returns the state after.
+  // The browser reads the timer's state again after the page saved it (a database read, slower under load), and
+  // the wheel labels its slots from that copy when it opens: until it shows the expected state, the wheel is
+  // closed without running anything and opened again (up to 10 s), so the check waits for the real state instead
+  // of a fixed delay.
   const wheelPomo = async (p, what, id, label, skipOn) => {
-    const s = await hold(p);
+    let s = null;
+    const until10 = Date.now() + 10000;
+    for (;;) {
+      s = await hold(p);
+      if (!s) break;
+      if ((lbl(s) === label && !s.off.includes('pomodoroToggle') && s.off.includes('pomodoroSkip') === !skipOn) ||
+          Date.now() > until10) break;
+      await cancel(s);
+    }
     if (!check(!!s, `${what}: wheel opened`)) return null;
     check(lbl(s) === label && !s.off.includes('pomodoroToggle'), `${what}: Focus reads "${label}"`, `${lbl(s)} off ${s.off.join(',')}`);
     check(s.off.includes('pomodoroSkip') === !skipOn, `${what}: Skip ${skipOn ? 'can run' : 'is dimmed (idle timer)'}`, s.off.join(','));
@@ -761,17 +773,19 @@ if (settings) {
     return after;
   };
   const pomoOf = (pg) => pg.js(`({ state: document.documentElement.dataset.pomoState, phase: document.documentElement.dataset.pomoPhase, url: location.href })`);
+  // Generous waits for the real state (they return as soon as it is there): a timer page in a background tab
+  // has a hidden renderer at idle priority, which a busy machine can hold back for seconds.
   const pomoIs = async (pg, state, phase) =>
     until(async () => {
       const x = await pomoOf(pg);
       return x.state === state && (!phase || x.phase === phase) ? x : null;
-    }, 4000, 100);
-  // The browser reads the timer again after the page's save (~0.4 s): wait for it before the next hold.
+    }, 15000, 100);
+  // The page saved the timer (the browser then reads it again; wheelPomo waits for the wheel to show it).
   const docIs = async (docId, state, phase) =>
     until(async () => {
       const d = await call('workspace.get', { id: docId });
       return d?.data?.run?.state === state && (!phase || d.data.run.phase === phase) ? d : null;
-    }, 4000, 100).then(async (d) => (await sleep(500), d));
+    }, 15000, 100);
 
   // No Pomodoro yet: both dimmed, in their slots.
   {
@@ -826,9 +840,9 @@ if (settings) {
     await call('tabs.close', { id: pomoTab });
     await sleep(800);
     await wheelPomo(blank, 'pomodoro (no tab): start', 'pomodoroToggle', 'Start focus', false);
-    const reopened = await until(async () => (await state()).tabs.find((t) => t.url.startsWith(`veyra://pomodoro/?id=${docId}`)), 5000, 100);
+    const reopened = await until(async () => (await state()).tabs.find((t) => t.url.startsWith(`veyra://pomodoro/?id=${docId}`)), 15000, 100);
     check(!!reopened && !reopened.active && (await activeTab()).id === fixtureTab, 'pomodoro (no tab): the timer opens in a background tab', reopened && reopened.url);
-    const t2 = await until(async () => (await targets()).find((x) => x.type === 'page' && x.url.startsWith('veyra://pomodoro/')), 5000, 100);
+    const t2 = await until(async () => (await targets()).find((x) => x.type === 'page' && x.url.startsWith('veyra://pomodoro/')), 15000, 100);
     const pomo2 = t2 ? await connect(t2) : null;
     const run2 = pomo2 ? await pomoIs(pomo2, 'running', 'focus') : null;
     check(!!run2, 'pomodoro (no tab): the opened timer is running', pomo2 ? JSON.stringify(await pomoOf(pomo2)) : 'no page');
