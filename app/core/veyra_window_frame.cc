@@ -819,6 +819,7 @@ bool VeyraWindow::HandleFrameCommand(const std::string& cmd,
       key_window = platform::ActivateOwnWindowForTest(handle);
     }
     CefPoint p;
+    if (point("move", &p)) platform::PostMouseMoveToOwnWindow(handle, p);
     if (point("doubleClick", &p)) platform::PostDoubleClickToOwnWindow(handle, p);
     if (point("click", &p)) platform::PostClickToOwnWindow(handle, p);
     if (args->GetType("keys") == VTYPE_STRING) {
@@ -827,6 +828,29 @@ bool VeyraWindow::HandleFrameCommand(const std::string& cmd,
     CefRefPtr<CefDictionaryValue> out = CefDictionaryValue::Create();
     out->SetBool("keyWindow", key_window);
     out->SetString("focus", platform::DescribeKeyFocusForTest(handle));
+    CefRefPtr<CefValue> v = CefValue::Create();
+    v->SetDictionary(out);
+    callback->Success(CefWriteJSON(v, JSON_WRITER_DEFAULT));
+    return true;
+  } else if (cmd == "window.macTabWindowsTest") {
+    // Test builds, macOS (tests/window/mac_chrome_tabs_e2e_mac.sh): the
+    // Chrome-style tabs' own windows (tab_host.h TabsAreOwnWindows) and the
+    // active tab's browser style.
+    const CefWindowHandle handle = window_ ? window_->GetWindowHandle() : CefWindowHandle();
+    CefRefPtr<CefValue> info = CefParseJSON(
+        platform::DescribeTabWindowsForTest(handle, tab_container_ ? tab_container_->handle() : CefWindowHandle()),
+        JSON_PARSER_RFC);
+    CefRefPtr<CefDictionaryValue> out =
+        info && info->GetType() == VTYPE_DICTIONARY ? info->GetDictionary() : CefDictionaryValue::Create();
+    Tab* tab = ActiveTab();
+    if (tab && tab->browser) {
+      const cef_runtime_style_t style = tab->browser->GetHost()->GetRuntimeStyle();
+      out->SetString("activeStyle", style == CEF_RUNTIME_STYLE_CHROME ? "chrome" : "alloy");
+      out->SetBool("activeVisible", platform::IsTabWindowVisible(tab->browser->GetHost()->GetWindowHandle()));
+      out->SetBool("activeOnTop", platform::IsTabWindowOnTop(tab->browser->GetHost()->GetWindowHandle()));
+    }
+    out->SetBool("windowActive", WindowIsActive());
+    out->SetBool("ownWindows", platform::TabsAreOwnWindows() && !alloy_tabs_);
     CefRefPtr<CefValue> v = CefValue::Create();
     v->SetDictionary(out);
     callback->Success(CefWriteJSON(v, JSON_WRITER_DEFAULT));

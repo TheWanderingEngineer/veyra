@@ -8,6 +8,7 @@
 
 #import <AppKit/AppKit.h>
 #import <Carbon/Carbon.h>  // kVK_* virtual key codes (constants only).
+#import <objc/message.h>
 
 #include <cmath>
 #include <cstdio>
@@ -29,6 +30,29 @@ NSPoint WindowPoint(NSWindow* w, const CefPoint& client_px) {
   const CGFloat y = client_px.y / s;
   const NSPoint p = content.isFlipped ? NSMakePoint(x, y) : NSMakePoint(x, NSHeight(content.bounds) - y);
   return [content convertPoint:p toView:nil];
+}
+
+// Where a real click at |loc| (in |w|) would land: the frontmost shown
+// window of |w| and its child windows under that point (a Chrome-style tab
+// has its own child window over the tab area, tab_host.h
+// TabsAreOwnWindows), with |loc| moved into that window.
+NSWindow* HitWindow(NSWindow* w, NSPoint* loc) {
+  const NSPoint screen = [w convertPointToScreen:*loc];
+  NSWindow* best = nil;
+  for (NSWindow* child in w.childWindows) {
+    if (!child.visible || !NSPointInRect(screen, child.frame)) continue;
+    if (!best || child.orderedIndex < best.orderedIndex) best = child;
+  }
+  if (!best) return w;
+  *loc = [best convertPointFromScreen:screen];
+  return best;
+}
+
+// Where real key presses go: the key window if it is |w| or one of its
+// child windows (a tab's own window), else |w|.
+NSWindow* KeyTarget(NSWindow* w) {
+  NSWindow* key = NSApp.keyWindow;
+  return (key && (key == w || key.parentWindow == w)) ? key : w;
 }
 
 struct Key {
@@ -107,8 +131,9 @@ bool ActivateOwnWindowForTest(CefWindowHandle window) {
     [NSApp activateIgnoringOtherApps:YES];
 #pragma clang diagnostic pop
   }
-  if (!w.keyWindow) [w makeKeyAndOrderFront:nil];
-  return NSApp.active && w.keyWindow;
+  // A tab's own window being key is the window having the keys.
+  if (KeyTarget(w) == w && !w.keyWindow) [w makeKeyAndOrderFront:nil];
+  return NSApp.active && KeyTarget(w).keyWindow;
 }
 
 static NSWindow* __strong g_other_key_window = nil;
@@ -136,7 +161,8 @@ void EndOtherKeyWindowForTest(CefWindowHandle window) {
 void PostClickToOwnWindow(CefWindowHandle window, const CefPoint& client_px) {
   NSWindow* w = WindowOf(window);
   if (!w) return;
-  const NSPoint loc = WindowPoint(w, client_px);
+  NSPoint loc = WindowPoint(w, client_px);
+  w = HitWindow(w, &loc);
   const NSTimeInterval now = [NSProcessInfo processInfo].systemUptime;
   for (NSEventType type : {NSEventTypeLeftMouseDown, NSEventTypeLeftMouseUp}) {
     NSEvent* e = [NSEvent mouseEventWithType:type
@@ -155,7 +181,8 @@ void PostClickToOwnWindow(CefWindowHandle window, const CefPoint& client_px) {
 void PostDoubleClickToOwnWindow(CefWindowHandle window, const CefPoint& client_px) {
   NSWindow* w = WindowOf(window);
   if (!w) return;
-  const NSPoint loc = WindowPoint(w, client_px);
+  NSPoint loc = WindowPoint(w, client_px);
+  w = HitWindow(w, &loc);
   const NSTimeInterval now = [NSProcessInfo processInfo].systemUptime;
   for (int clicks : {1, 2}) {
     for (NSEventType type : {NSEventTypeLeftMouseDown, NSEventTypeLeftMouseUp}) {
@@ -176,6 +203,7 @@ void PostDoubleClickToOwnWindow(CefWindowHandle window, const CefPoint& client_p
 void PostKeysToOwnWindow(CefWindowHandle window, const std::string& text, uint32_t modifiers) {
   NSWindow* w = WindowOf(window);
   if (!w) return;
+  w = KeyTarget(w);
   const NSTimeInterval now = [NSProcessInfo processInfo].systemUptime;
   for (char c : text) {
     Key key;
@@ -210,7 +238,8 @@ void PostKeysToOwnWindow(CefWindowHandle window, const std::string& text, uint32
 void PostRightClickToOwnWindow(CefWindowHandle window, const CefPoint& client_px) {
   NSWindow* w = WindowOf(window);
   if (!w) return;
-  const NSPoint loc = WindowPoint(w, client_px);
+  NSPoint loc = WindowPoint(w, client_px);
+  w = HitWindow(w, &loc);
   const NSTimeInterval now = [NSProcessInfo processInfo].systemUptime;
   for (NSEventType type : {NSEventTypeRightMouseDown, NSEventTypeRightMouseUp}) {
     NSEvent* e = [NSEvent mouseEventWithType:type
@@ -224,6 +253,77 @@ void PostRightClickToOwnWindow(CefWindowHandle window, const CefPoint& client_px
                                     pressure:type == NSEventTypeRightMouseDown ? 1.0f : 0.0f];
     if (e) [NSApp postEvent:e atStart:NO];
   }
+}
+
+void PostMouseMoveToOwnWindow(CefWindowHandle window, const CefPoint& client_px) {
+  NSWindow* w = WindowOf(window);
+  if (!w) return;
+  NSPoint loc = WindowPoint(w, client_px);
+  w = HitWindow(w, &loc);
+  NSEvent* e = [NSEvent mouseEventWithType:NSEventTypeMouseMoved
+                                  location:loc
+                             modifierFlags:0
+                                 timestamp:[NSProcessInfo processInfo].systemUptime
+                              windowNumber:w.windowNumber
+                                   context:nil
+                               eventNumber:0
+                                clickCount:0
+                                  pressure:0];
+  if (e) [NSApp postEvent:e atStart:NO];
+}
+
+std::string DescribeTabWindowsForTest(CefWindowHandle window, CefWindowHandle container) {
+  NSWindow* w = WindowOf(window);
+  NSView* c = (__bridge NSView*)container;
+  if (!w) return "{}";
+  NSRect area = NSZeroRect;
+  if (c.window == w) area = [w convertRectToScreen:[c convertRect:c.bounds toView:nil]];
+  NSMutableArray* tabs = [NSMutableArray array];
+  for (NSWindow* child in w.childWindows) {
+    if (NSEqualRects(child.frame, NSZeroRect)) continue;
+    NSMutableArray* sub = [NSMutableArray array];
+    for (NSWindow* g in child.childWindows) {
+      [sub addObject:@{
+        @"visible" : @(g.visible),
+        @"width" : @(NSWidth(g.frame)),
+        @"height" : @(NSHeight(g.frame)),
+        @"cls" : NSStringFromClass([g class])
+      }];
+    }
+    const NSRect f = child.frame;
+    const bool over = std::fabs(NSMinX(f) - NSMinX(area)) < 1 && std::fabs(NSMinY(f) - NSMinY(area)) < 1 &&
+                      std::fabs(NSWidth(f) - NSWidth(area)) < 1 && std::fabs(NSHeight(f) - NSHeight(area)) < 1;
+    [tabs addObject:@{
+      @"visible" : @(child.visible),
+      @"key" : @(child.keyWindow),
+      @"main" : @(child.mainWindow),
+      @"overArea" : @(over),
+      @"shadow" : @(child.hasShadow),
+      @"inWindowMenu" : @(!child.excludedFromWindowsMenu),
+      @"cornerRadius" : @(child.contentView.layer.cornerRadius),
+      @"x" : @(NSMinX(f)),
+      @"y" : @(NSMinY(f)),
+      @"width" : @(NSWidth(f)),
+      @"height" : @(NSHeight(f)),
+      @"onActiveSpace" : @(child.onActiveSpace),
+      @"children" : sub
+    }];
+  }
+  BOOL key_look = w.keyWindow;
+  SEL sel = NSSelectorFromString(@"hasKeyAppearance");
+  if ([w respondsToSelector:sel]) key_look = reinterpret_cast<BOOL (*)(id, SEL)>(objc_msgSend)(w, sel);
+  NSDictionary* out = @{
+    @"appActive" : @(NSApp.active),
+    @"key" : @(w.keyWindow),
+    @"main" : @(w.mainWindow),
+    @"keyLook" : @(key_look),
+    @"miniaturized" : @(w.miniaturized),
+    @"fullscreen" : @((w.styleMask & NSWindowStyleMaskFullScreen) != 0),
+    @"area" : @[ @(NSMinX(area)), @(NSMinY(area)), @(NSWidth(area)), @(NSHeight(area)) ],
+    @"tabWindows" : tabs
+  };
+  NSData* json = [NSJSONSerialization dataWithJSONObject:out options:0 error:nil];
+  return json ? std::string(static_cast<const char*>(json.bytes), json.length) : "{}";
 }
 
 namespace {
@@ -304,8 +404,13 @@ std::string DescribePasteboardImageForTest() {
 std::string DescribeKeyFocusForTest(CefWindowHandle window) {
   NSWindow* w = WindowOf(window);
   if (!w) return "no-window";
-  std::string out = std::string("active=") + (NSApp.active ? "1" : "0") + " key=" + (w.keyWindow ? "1" : "0") +
-                    " responder=";
+  std::string tab_window;
+  if (NSWindow* key = KeyTarget(w); key != w) {
+    w = key;  // A tab's own window has the keys.
+    tab_window = "tab-window ";
+  }
+  std::string out = std::string("active=") + (NSApp.active ? "1" : "0") + " key=" + (w.keyWindow ? "1" : "0") + " " +
+                    tab_window + "responder=";
   NSResponder* r = w.firstResponder;
   if (r == w) return out + "window";
   if (!r) return out + "none";

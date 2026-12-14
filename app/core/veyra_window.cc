@@ -2696,7 +2696,8 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
   } else if (cmd == "commands.run" || cmd == "palette.open") {
     return HandleCommandBridge(cmd, args, callback);
   } else if (cmd.rfind("sidebar.", 0) == 0 || cmd == "frame.colors" || cmd == "window.stateTest" ||
-             cmd == "window.noticeTest" || cmd == "window.macInputTest" || cmd == "window.focusTest") {
+             cmd == "window.noticeTest" || cmd == "window.macInputTest" || cmd == "window.macTabWindowsTest" ||
+             cmd == "window.focusTest") {
     // Tab panel and title area (app/core/veyra_window_frame.cc); they reply.
     return HandleFrameCommand(cmd, args, callback);
   } else if (cmd.rfind("tabs.", 0) == 0 || cmd.rfind("groups.", 0) == 0) {
