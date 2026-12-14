@@ -14,8 +14,9 @@
 # the front app keeps the focus; each menu shows for 0.4 s and is closed by the test. A Picture in Picture window
 # shows for about 3 s, and Copy Image replaces the Mac's clipboard with a small test image.
 #
-# MODE=find: the find bar of Alloy tabs only (--veyra-mac-input-test=find, PG-002: Cmd+F, typing, Enter /
-# Shift+Enter / Cmd+G / Cmd+Shift+G, a click on the bar, Esc, tab switches, 0/0; about 30 s, Veyra in front).
+# MODE=find: the find bar of Alloy tabs only (--veyra-mac-input-test=find --veyra-alloy-tabs, PG-002: Cmd+F, typing,
+# Enter / Shift+Enter / Cmd+G / Cmd+Shift+G, a click on the bar, Esc, tab switches, 0/0; about 30 s, Veyra in front).
+# Chrome-style tabs (the default since 2026-12-14) use Chrome's own find bar.
 #
 #   [MODE=menu|find] tests/window/mac_input_e2e_mac.sh [path/to/Veyra.app] [--keep]
 set -u
@@ -32,15 +33,15 @@ mkdir -p "$profile"
 echo "Work folder: $run"
 
 if [ "$mode" = "find" ]; then
-  test_switch="--veyra-mac-input-test=find"; open_flags="-n"
+  test_switch="--veyra-mac-input-test=find --veyra-alloy-tabs"; open_flags="-n"
 elif [ "$mode" = "menu" ]; then
   test_switch="--veyra-mac-input-test=menu"; open_flags="-n -g"
 else
   test_switch="--veyra-mac-input-test"; open_flags="-n"
 fi
-# shellcheck disable=SC2086  # open_flags holds two flags.
+# shellcheck disable=SC2086  # open_flags and test_switch hold two flags.
 open $open_flags "$app" --args "--veyra-user-data-dir=$profile" --use-mock-keychain --veyra-test-file-keystore \
-  "$test_switch" --veyra-shields-no-update --disable-backgrounding-occluded-windows
+  $test_switch --veyra-shields-no-update --disable-backgrounding-occluded-windows
 # Wait for the browser (only the process with this run's profile) to quit by itself.
 pid=""
 i=0

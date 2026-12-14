@@ -198,7 +198,7 @@ if (mode === 'probe') {
   await openTab(`${origin}/multi`);
   let n = null;
   await until(async () => (n = await sb.call('window.noticeTest'))?.id === 'downloads.multiple', 10000);
-  console.log('notice', n?.id, brief(await tw()));
+  console.log('notice', n?.id, JSON.stringify((await tw()).tabWindows));
   await sb.call('window.noticeTest', { click: 0 });
   let last0 = '';
   for (let i = 0; i < 30; i++) {
@@ -290,8 +290,9 @@ check(await until(async () => (await page.js("document.getElementById('q').value
   let n = null;
   const asked = await until(async () => (n = await sb.call('window.noticeTest'))?.id === 'downloads.multiple', 10000);
   s = await tw();
-  const bubbles = (visibleTabWindows(s)[0]?.children ?? []).filter((c) => c.visible);
-  check(asked && bubbles.length === 0, "Veyra's policy answers first (DL-010 notice, no Chrome bubble)", `${n?.id} bubbles=${bubbles.length}`);
+  // A permission bubble is 320 x ~180; Chrome's 64 x 64 "download started" animation may show for a moment.
+  const bubbles = (visibleTabWindows(s)[0]?.children ?? []).filter((c) => c.visible && c.width >= 200);
+  check(asked && bubbles.length === 0, "Veyra's policy answers first (DL-010 notice, no Chrome bubble)", `${n?.id} bubbles=${JSON.stringify(bubbles)}`);
   if (asked) await sb.call('window.noticeTest', { click: 0 });
   await sleep(500);
 }
