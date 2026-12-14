@@ -1,10 +1,11 @@
 // Regression check for the 0.3.1 macOS browser crash on reddit.com (REL-012): a page asking for a FedCM sign-in
 // ("Sign in with Google" one-tap, navigator.credentials.get({identity})) crashed the browser process on macOS
 // (Alloy-style tabs have no FedCM account chooser; Chromium dereferenced the missing one). Veyra blocks the FedCM API
-// on macOS (every profile; the third-party sign-in prompt is off there): the request is refused, the browser lives.
-// On Windows (Chrome-style tabs with Chromium's own account chooser) FedCM stays on: only "the browser lives" is checked.
+// for Alloy-style tabs (macOS --veyra-alloy-tabs, mode "mac"): the request is refused, the browser lives. Chrome-style
+// tabs (Windows, mode "win"; macOS since 2026-12-14, mode "chrome") have Chromium's own account chooser and keep
+// FedCM on: the browser lives (and on the Mac, the request reached the identity provider's accounts).
 //
-//   node fedcm_cdp.mjs <cdpPort> <mac|win>
+//   node fedcm_cdp.mjs <cdpPort> <mac|chrome|win>
 // Serves a relying party (127.0.0.1) and an identity provider (localhost) on loopback ports (no network), opens the
 // relying party in a tab (bridge tabs.new), waits for the request to settle, and checks the browser process still
 // answers. Prints PASS/FAIL lines; exits 1 on any failure.
@@ -12,7 +13,8 @@ import { createServer } from 'node:http';
 import { alive, connect, reporter, sidebars, sleep, targets, untilFn } from './cdp_lib.mjs';
 
 const [port, platform = "mac"] = process.argv.slice(2);
-const mac = platform === "mac";
+const mac = platform === "mac";  // Alloy-style tabs on macOS: FedCM blocked.
+const macChrome = platform === "chrome";
 const r = reporter();
 
 let accountsFetched = 0;
@@ -91,6 +93,7 @@ r.info(`FedCM request: ${state || '(no answer)'}; accounts endpoint fetched ${ac
 r.check(await alive(port), 'the browser process is still running after the FedCM request');
 if (mac) r.check(accountsFetched === 0, 'the FedCM request never reached the identity provider (the API is blocked)', `${accountsFetched}`);
 if (mac) r.check(state === 'unsupported' || state.startsWith('rejected'), 'the page got a refusal, not a hang', state);
+if (macChrome) r.check(accountsFetched > 0, 'Chrome-style tabs: the request reached the identity provider (FedCM on)', `${accountsFetched}`);
 // The browser still works: a new tab opens and loads.
 if (await alive(port)) {
   await side.call('tabs.new', { url: `${rpUrl}?again` }).catch(() => {});

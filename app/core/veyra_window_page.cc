@@ -40,6 +40,7 @@
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_command_ids.h"
+#include "include/cef_command_line.h"
 #include "include/cef_request_context.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "include/wrapper/cef_helpers.h"
@@ -218,17 +219,28 @@ void VeyraWindow::ApplyPageDefaults(CefRefPtr<CefRequestContext> context) {
   }
 #if defined(OS_MAC)
   // REL-012: the FedCM API (navigator.credentials.get({identity}), e.g.
-  // Google's one-tap "Sign in with Google" on reddit.com) is blocked on
-  // macOS. Tabs there are Alloy style, which have no FedCM account chooser:
-  // once the identity provider answered with accounts, Chromium dereferenced
-  // the missing chooser and the browser process crashed (0.3.1, EXC_BAD_ACCESS
-  // at 0x8 in a posted task). Blocked, the page gets a refusal before anything
-  // is fetched, and sites fall back to their normal sign-in page or popup.
-  // Checked by tests/stability/fedcm_cdp.mjs.
-  if (context->GetContentSetting("", "", CEF_CONTENT_SETTING_TYPE_FEDERATED_IDENTITY_API) !=
-      CEF_CONTENT_SETTING_VALUE_BLOCK) {
+  // Google's one-tap "Sign in with Google" on reddit.com) is blocked for
+  // Alloy-style tabs (macOS --veyra-alloy-tabs; all macOS tabs up to 0.3.8),
+  // which have no FedCM account chooser: once the identity provider answered
+  // with accounts, Chromium dereferenced the missing chooser and the browser
+  // process crashed (0.3.1, EXC_BAD_ACCESS at 0x8 in a posted task). Blocked,
+  // the page gets a refusal before anything is fetched, and sites fall back to
+  // their normal sign-in page or popup. Chrome-style tabs (the default since
+  // 2026-12-14, ADR-0002 "macOS") have Chromium's chooser, as on Windows: the
+  // block older versions stored in the profile is lifted again.
+  // Checked by tests/stability/fedcm_cdp.mjs (fedcm_e2e_mac.sh, both styles).
+  bool alloy_tabs = false;  // Static: the same for every window (a test switch).
+#if VEYRA_TEST_HOOKS
+  alloy_tabs = CefCommandLine::GetGlobalCommandLine()->HasSwitch("veyra-alloy-tabs");
+#endif
+  const cef_content_setting_values_t fedcm = context->GetContentSetting(
+      "", "", CEF_CONTENT_SETTING_TYPE_FEDERATED_IDENTITY_API);
+  if (alloy_tabs && fedcm != CEF_CONTENT_SETTING_VALUE_BLOCK) {
     context->SetContentSetting("", "", CEF_CONTENT_SETTING_TYPE_FEDERATED_IDENTITY_API,
                                CEF_CONTENT_SETTING_VALUE_BLOCK);
+  } else if (!alloy_tabs && fedcm == CEF_CONTENT_SETTING_VALUE_BLOCK) {
+    context->SetContentSetting("", "", CEF_CONTENT_SETTING_TYPE_FEDERATED_IDENTITY_API,
+                               CEF_CONTENT_SETTING_VALUE_DEFAULT);
   }
 #endif
 }
