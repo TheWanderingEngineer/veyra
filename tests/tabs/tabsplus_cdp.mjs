@@ -347,6 +347,9 @@ await shot('bulk-group');
 // Drag two selected tabs together: E and A to the top.
 await clickTab(opened.e);
 await clickTab(opened.a, MOD);
+// What the list saw (pointer events), in the log when the drag fails.
+await js(`window.__pe = []; for (const t of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture', 'blur'])
+  (t === 'blur' ? window : document).addEventListener(t, (e) => window.__pe.length < 60 && window.__pe.push(t + (e.buttons !== undefined ? ':' + e.buttons : '')), true); 1`);
 const ra = await rectOf(`t${opened.a}`);
 const order0 = (await rows()).map((r) => r.id);
 const topRow = await rectOf(`t${order0[0]}`);
@@ -360,6 +363,7 @@ await mouse('mouseReleased', ra.x, topRow.top - 4, { button: 'left', clickCount:
 await sleep(800);
 const order1 = (await rows()).map((r) => r.id);
 info(`drag together: ${order0.join(',')} -> ${order1.join(',')}`);
+if (order0.join() === order1.join()) info(`drag: the list saw ${await js("(window.__pe || []).join(' ')")}`);
 check(order1.indexOf(opened.a) + 1 === order1.indexOf(opened.e) || order1.indexOf(opened.e) + 1 === order1.indexOf(opened.a), 'drag: the two selected tabs moved together (side by side)');
 // Move two tabs to a new window.
 await key('Escape', 'Escape', 27);
