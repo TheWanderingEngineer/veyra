@@ -309,6 +309,8 @@ std::string DescribeTabWindowsForTest(CefWindowHandle window, CefWindowHandle co
       @"width" : @(NSWidth(f)),
       @"height" : @(NSHeight(f)),
       @"onActiveSpace" : @(child.onActiveSpace),
+      @"alpha" : @(child.alphaValue),
+      @"ignoresMouse" : @(child.ignoresMouseEvents),
       @"children" : sub
     }];
   }

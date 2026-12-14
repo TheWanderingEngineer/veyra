@@ -209,7 +209,7 @@ await sb.call('window.macInputTest', { keys: 'hello' });
 if (!check(await until(async () => (await page.js("document.getElementById('q').value")) === 'hello', 4000), 'click and typing reach the page',
   await page.js("document.getElementById('q').value"))) {
   info(`page saw presses at ${await page.js("window.downs.join(' ') || 'none'")}, focus on ${await page.js('document.activeElement?.id || document.activeElement?.tagName')}, ` +
-    `keys at ${(await sb.call('window.macInputTest', {}))?.focus}`);
+    `keys at ${(await sb.call('window.macInputTest', {}))?.focus}; tab window ${JSON.stringify(visibleTabWindows(await tw())[0] ?? {})}`);
 }
 s = await tw();
 checkActive(visibleTabWindows(s)[0]?.key === true, 'the tab window has the keys', JSON.stringify(visibleTabWindows(s)[0] ?? {}));
