@@ -1,6 +1,6 @@
 # Veyra roadmap
 
-What's next, in rough priority order, as of 2026-12-14 (version 0.3.7). The owner decides the order; this list
+What's next, in rough priority order, as of 2026-12-14 (version 0.3.8). The owner decides the order; this list
 is the starting point for a new chat. Requirement IDs refer to `requirements.md` / `docs/STATUS.md`. When an
 item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATUS/KNOWN_GAPS.
 
@@ -26,6 +26,15 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
 7. **Small follow-ups from round 15** (2026-11-29): the Mac (Alloy) menu lacks copy video frame (Loop, Show controls,
    Picture in picture and Copy image added 2026-12-01); Mac 1080p is AV1 in software (YouTube's choice, as in Chrome). (Windows
    YouTube 1440p60/4K60 measured 2026-12-01: 3/1199 and 0/1200 dropped, like Chrome: PERF_REFERENCE.)
+
+## 0.3.8 follow-ups (shipped 2026-12-14: clipboard command warning, SAFE-004, ADR-0018)
+
+- **Why it exists**: the owner typed `neverssl.co` (not .com) and got a fake Cloudflare "verify you are human" page that
+  went full screen and put a hidden `curl` download-and-run command on the clipboard for Win+R. Nothing ran.
+- **Hand checks**: the red and amber notice bars in light and dark themes (fixed colours); a real fake-verification page.
+- **Gaps** (ADR-0018): copies from the find bar, the command palette window or an extension popup are blamed on the
+  last focused page; an extension writing to the clipboard in the background too; the classifier is rules: a new
+  trick needs a new rule (add the sample to `tests/unit/clipguard_test.cc` first).
 
 ## 0.3.7 follow-ups (shipped 2026-12-14: security round, new tab layouts/clocks/favorites, hover submenus)
 

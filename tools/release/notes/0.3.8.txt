@@ -1,0 +1,17 @@
+Changes
+- Clipboard command warning: fake "verify you are human" pages put a hidden command on your clipboard and ask you
+  to paste it into Win+R, Run, Terminal or PowerShell, which installs malware. Veyra now notices when the page you
+  are on copies a command:
+  - a clearly harmful one (hidden tricks, odd addresses, fake "I am not a robot" notes) is removed from the
+    clipboard at once, the page leaves full screen and a red bar explains it ("Leave this site", "Put it back");
+  - an ordinary install command (like curl ... | bash or irm ... | iex) stays, with an amber bar ("Clear
+    clipboard", "Don't warn on this site").
+  Copies you make in Veyra's own sidebar, address bar or Claude panel never warn, nothing is logged or sent, and
+  harmful commands are never shared to your other devices by the universal clipboard.
+  Settings → Privacy and security → Clipboard commands (on by default).
+
+Known gaps
+- New tricks may need new rules: the check looks for known patterns, so a never-seen trick can slip through.
+- Copies made in the find bar, the command palette or an extension popup are treated as the page's.
+- Not yet tried by hand: the red and amber bars in light and dark themes; a real fake-verification page.
+- YouTube live streams still don't play on the Mac (the Mac engine has no H.264 yet).
