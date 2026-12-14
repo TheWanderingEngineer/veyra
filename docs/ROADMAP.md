@@ -124,7 +124,8 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
   would need the owner's tailnet (restrict them with Tailscale ACLs).
 - **Off-disk backups** of the sync database (today: same disk on the mini PC, decision D6).
 - **Mac codecs** (H.264/AAC): custom CEF build for macOS needs more RAM/disk than the 8 GB Mac — a rented cloud
-  Mac for a day (ADR-0006). Owner decision.
+  Mac for a day (ADR-0006). Needed for YouTube live streams on the Mac ("Your browser can't play this video",
+  DEMUXER_ERROR_NO_SUPPORTED_STREAMS). Owner, 2026-12-14: not now.
 - **Mac default browser** (ONB-002/003, Launch Services).
 - **Web notifications with Veyra's identity on Windows** (KNOWN_GAPS #10): needs an engine rebuild (overnight).
 - **New tab page budget** is at 69.5/70 KB: a "Tabs from other devices" widget there needs a lazy chunk or a budget
