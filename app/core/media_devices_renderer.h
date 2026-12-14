@@ -1,6 +1,6 @@
 // Camera / microphone / speaker names, renderer side (PRIV-023; macOS Alloy tabs).
 //
-// macOS tabs were Alloy style until 2026-12-14 (docs/KNOWN_GAPS.md #14). CEF answers Chromium's
+// macOS tabs are Alloy style by default (docs/KNOWN_GAPS.md #14). CEF answers Chromium's
 // "may this page see the media devices?" check for Alloy-style browsers with
 // "yes" for every site (libcef media_access_query.cc CheckMediaAccessPermission:
 // "Always allowed here"), so navigator.mediaDevices.enumerateDevices() gave
@@ -19,8 +19,8 @@
 // `prototype` property, as every CEF-made function has) that calls the captured
 // original and filters its answer with a function the page cannot reach.
 // Installed only on macOS and only in Alloy-style browsers there
-// (--veyra-alloy-tabs, and any browser not marked kChromeTabKey): since
-// 2026-12-14 macOS tabs are Chrome style (ADR-0002 "macOS"), and Chrome-style
+// (the default, and any browser not marked kChromeTabKey): with
+// --veyra-chrome-tabs macOS tabs are Chrome style (ADR-0002 "macOS"), and Chrome-style
 // tabs (Windows too) get Chromium's own hiding, which also shows the names to
 // a site the user allowed to use the camera or microphone.
 // Checked by tests/privacy/fingerprint_e2e_mac.sh.
