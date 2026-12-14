@@ -337,6 +337,11 @@ if (typeof pic?.thumb === 'string') {
     res({ w: i.naturalWidth, h: i.naturalHeight, r: r / n, g: g / n, b: b / n }); }; i.onerror = () => res(null); i.src = ${JSON.stringify(pic.thumb)}; })`);
   check(!!px && px.w <= 400 && px.h <= 250 && px.w >= 100, 'picture at most 400 x 250', px && `${px.w}x${px.h}`);
   check(!!px && px.r > 140 && px.g < 100 && px.b < 100, 'the picture is the page (its red), not the sidebar or a blank', px && `rgb ${px.r.toFixed(0)},${px.g.toFixed(0)},${px.b.toFixed(0)}`);
+  if (process.env.VEYRA_SHOTS_DIR) {  // The picture itself, to look at.
+    const { mkdirSync, writeFileSync } = await import('node:fs');
+    mkdirSync(process.env.VEYRA_SHOTS_DIR, { recursive: true });
+    writeFileSync(`${process.env.VEYRA_SHOTS_DIR}/hovercard-picture-${mac ? 'mac' : 'win'}.jpg`, Buffer.from(pic.thumb.split(',')[1] ?? '', 'base64'));
+  }
   const s = pic.stats;
   if (s?.captures) info(`picture: ${s.captures} captures, last ${s.lastMs.toFixed(1)} ms (capture + encode), ${s.lastBytes} bytes, held ${s.heldBytes} bytes`);
   c = await hover(aId);

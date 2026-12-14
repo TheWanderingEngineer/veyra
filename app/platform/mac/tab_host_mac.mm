@@ -39,6 +39,8 @@
 
 #include "app/platform/tab_host.h"
 
+#include "include/views/cef_box_layout.h"
+
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
 #import <objc/message.h>
@@ -88,6 +90,7 @@ struct OwnTabWindow {
   NSWindow* __weak window = nil;
   CefRefPtr<CefWindow> cef;
   bool shown = false;  // What Veyra wants (SetTabWindowVisible).
+  int page_offset = 0;  // DIP of the page hidden left of the window (under the panel).
   id __strong observer = nil;  // NSWindowDidChangeOcclusionStateNotification.
 };
 
@@ -212,6 +215,25 @@ void PlaceOwnWindow(const OwnTabWindow& o) {
   if (NSIsEmptyRect(target)) return;
   if (!NSEqualRects(w.frame, target)) o.cef->SetBounds(CefScreenRect(target));
   UpdateCorners(w);
+}
+
+// Shows a hidden own tab window without making it key (CefWindow::Show()
+// activates: a tab chosen in the sidebar took the keys from the sidebar, e.g.
+// from the field of a tab being renamed). Ordered in as AppKit does for a
+// window made visible from outside Views, which Views follows
+// (NativeWidgetNSWindowBridge::OnVisibilityChanged); the caller gives the
+// page the keys when it should (VeyraWindow::FocusActiveTab, FocusTabWindow).
+void ShowOwnWindowInactive(const OwnTabWindow& o) {
+  NSView* container = o.container;
+  NSWindow* parent = container.window;
+  NSWindow* w = o.window;
+  if (!parent || !w) return;
+  if (!parent.visible || parent.miniaturized) {
+    o.cef->Show();  // Views attaches it when the parent shows again.
+    return;
+  }
+  [w orderWindow:NSWindowAbove relativeTo:parent.windowNumber];
+  if (w.parentWindow != parent) [parent addChildWindow:w ordered:NSWindowAbove];
 }
 
 void PlaceShownOwnWindows(NSView* container) {
@@ -680,17 +702,35 @@ void SetTabWindowVisible(CefWindowHandle browser_window,
                          const CefSize& size,
                          int x_offset) {
   if (OwnTabWindow* o = OwnWindowFor(browser_window)) {
-    // The page keeps the container's size: a child window cannot be drawn
-    // over by its parent, so where the panel covers part of the page
-    // (|x_offset| < 0, VT-002/VT-006) the page makes room instead.
     NSWindow* w = o->window;
     o->shown = visible;
-    if (visible) {
-      PlaceOwnWindow(*o);
-      if (!w.visible) o->cef->Show();  // Views activates it: the caller sets the focus next.
-    } else if (w.visible) {
-      o->cef->Hide();
+    if (!visible) {
+      if (w.visible) o->cef->Hide();
+      return;
     }
+    PlaceOwnWindow(*o);
+    // Where the panel covers the page's left part (|x_offset| < 0, VT-006
+    // auto-hide, a peek over the page), the page keeps its full size and
+    // place: the window starts right of the panel (a child window is always
+    // drawn over its parent, so it cannot lie under the panel) and the page
+    // view inside it starts |x_offset| further left, clipped by the window.
+    NSView* container = o->container;
+    const int offset = x_offset < 0 ? static_cast<int>(std::lround(-x_offset / ScaleOf(container))) : 0;
+    if (offset != o->page_offset) {
+      o->page_offset = offset;
+      if (offset == 0) {
+        o->cef->SetToFillLayout();
+      } else {
+        CefBoxLayoutSettings settings;
+        settings.horizontal = true;
+        settings.inside_border_insets.left = -offset;  // The page view starts at x = -offset.
+        settings.cross_axis_alignment = CEF_AXIS_ALIGNMENT_STRETCH;
+        settings.default_flex = 1;
+        o->cef->SetToBoxLayout(settings);
+      }
+      o->cef->Layout();
+    }
+    if (!w.visible) ShowOwnWindowInactive(*o);
     return;
   }
   NSView* view = FindTabView(browser_window);
@@ -737,7 +777,13 @@ bool IsTabWindowOnTop(CefWindowHandle browser_window) {
 }
 
 CefSize TabWindowSize(CefWindowHandle browser_window) {
-  if (OwnTabWindow* o = OwnWindowFor(browser_window)) return PixelSize(o->window.contentView);
+  if (OwnTabWindow* o = OwnWindowFor(browser_window)) {
+    // The page view: wider than the window by what lies under the panel.
+    const CefSize window_px = PixelSize(o->window.contentView);
+    NSView* container = o->container;
+    const int hidden_px = static_cast<int>(std::lround(o->page_offset * ScaleOf(container)));
+    return CefSize(window_px.width + hidden_px, window_px.height);
+  }
   NSView* view = FindTabView(browser_window);
   return view ? PixelSize(view) : CefSize();
 }
@@ -747,7 +793,7 @@ int TabWindowX(CefWindowHandle browser_window) {
     NSView* container = o->container;
     NSWindow* w = o->window;
     if (!container) return 0;
-    const CGFloat dx = NSMinX(w.frame) - NSMinX(ContainerScreenFrame(container));
+    const CGFloat dx = NSMinX(w.frame) - NSMinX(ContainerScreenFrame(container)) - o->page_offset;
     return static_cast<int>(std::lround(dx * ScaleOf(container)));
   }
   NSView* view = FindTabView(browser_window);

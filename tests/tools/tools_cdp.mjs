@@ -167,13 +167,16 @@ async function extPhase() {
   await side.key('Escape', 'Escape', 27);
   check(await menuGone(), 'Esc closes the menu');
   check(await side.js(`document.activeElement?.matches(${JSON.stringify(EXT_BUTTON)})`), 'focus goes back to the extension button');
-  // The context menu key path: Shift+F10 on the focused button.
-  await side.key('F10', 'F10', 121, 8);
-  const byKey = await side.until(() => side.js(`!!document.querySelector('${MENU}')`), 4000);
-  check(byKey, 'Shift+F10 on the button opens the menu');
-  if (byKey) {
-    await side.key('Escape', 'Escape', 27);
-    await menuGone();
+  // The context menu key path: Shift+F10 on the focused button (Windows; Blink makes no contextmenu event of it
+  // on macOS, which has no such key).
+  if (os === 'win') {
+    await side.key('F10', 'F10', 121, 8);
+    const byKey = await side.until(() => side.js(`!!document.querySelector('${MENU}')`), 4000);
+    check(byKey, 'Shift+F10 on the button opens the menu');
+    if (byKey) {
+      await side.key('Escape', 'Escape', 27);
+      await menuGone();
+    }
   }
 
   // Options: the extension's options page in a new tab; its id from there.
