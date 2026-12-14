@@ -3011,13 +3011,56 @@ class WindowFeatureHost : public FeatureHost {
     for (VeyraWindow* w : Windows()) {
       if (w != win) w->HideNotice(notice.id);
     }
-    win->ShowNotice({notice.id, notice.text, notice.actions, 0});
+    win->ShowNotice({notice.id, notice.text, notice.actions, 0, notice.style});
     return true;
   }
 
   void HideNotice(const std::string& id) override {
     CEF_REQUIRE_UI_THREAD();
     for (VeyraWindow* win : Windows()) win->HideNotice(id);
+  }
+
+  bool ShowTabNotice(int tab_id, const Notice& notice) override {
+    CEF_REQUIRE_UI_THREAD();
+    for (VeyraWindow* win : Windows()) {
+      VeyraWindow::Tab* tab = win->FindTabById(tab_id);
+      if (!tab) continue;
+      if (tab->closing || !win->window_ || win->closing_) return false;
+      // The bar is hidden while the page covers the screen: it leaves first.
+      if (win->page_fullscreen_tab_ == tab_id) win->ExitPageFullscreen();
+      win->ShowNotice({notice.id, notice.text, notice.actions, tab_id, notice.style});
+      return true;
+    }
+    return false;
+  }
+
+  bool FocusedPageTab(TabInfo* out) const override {
+    CEF_REQUIRE_UI_THREAD();
+    if (!VeyraWindow::HasActiveWindow()) return false;
+    VeyraWindow* win = g_active_window;
+    if (win->profile_ != profile_) return false;
+    VeyraWindow::Tab* tab = win->ActiveTab();
+    if (!tab || tab->closing || tab->lazy || !tab->browser) return false;
+    if (tab->browser->GetIdentifier() != win->last_focused_browser_id_) return false;
+    if (out) *out = win->MakeTabInfo(*tab);
+    return true;
+  }
+
+  void LeavePage(int tab_id) override {
+    CEF_REQUIRE_UI_THREAD();
+    for (VeyraWindow* win : Windows()) {
+      VeyraWindow::Tab* tab = win->FindTabById(tab_id);
+      if (!tab) continue;
+      if (tab->closing || !tab->browser) return;
+      if (tab->browser->CanGoBack()) {
+        tab->browser->GoBack();
+      } else {
+        tab->url = kNewTabPageUrl;
+        tab->browser->GetMainFrame()->LoadURL(kNewTabPageUrl);
+        win->PushState();
+      }
+      return;
+    }
   }
 
   void RunSaveDialog(int window_id, const std::string& title, const std::string& default_path,

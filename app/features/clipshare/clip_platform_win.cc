@@ -1,4 +1,4 @@
-// Windows system clipboard for the universal clipboard (clip_platform.h).
+// Windows system clipboard for the universal clipboard and the clipboard command warning (clip_platform.h).
 
 #if defined(_WIN32)
 
@@ -9,16 +9,12 @@
 #include <deque>
 #include <utility>
 
+#include "app/features/clipshare/clip_watchers.h"
 #include "app/features/vault/clipboard.h"
 
 namespace veyra::clipshare::platform {
 
 namespace {
-
-std::function<void(const Change&)>& Callback() {
-  static std::function<void(const Change&)> cb;
-  return cb;
-}
 
 std::deque<uint64_t>& SelfSeqs() {
   static std::deque<uint64_t> seqs;
@@ -52,10 +48,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     Change change;
     change.seq = GetClipboardSequenceNumber();
     change.source = SourceOf(change.seq);
-    if (Callback()) {
-      auto cb = Callback();  // the callback may stop watching
-      cb(change);
-    }
+    internal::Watchers().Notify(change);
     return 0;
   }
   return DefWindowProcW(hwnd, msg, wp, lp);
@@ -67,10 +60,7 @@ void RememberSelf(uint64_t seq) {
   while (SelfSeqs().size() > 8) SelfSeqs().pop_front();
 }
 
-}  // namespace
-
-void StartWatching(std::function<void(const Change&)> on_change) {
-  Callback() = std::move(on_change);
+void StartOsWatch() {
   if (g_window) return;
   WNDCLASSW wc = {};
   wc.lpfnWndProc = WndProc;
@@ -84,13 +74,37 @@ void StartWatching(std::function<void(const Change&)> on_change) {
   }
 }
 
-void StopWatching() {
-  Callback() = nullptr;
+void StopOsWatch() {
   if (!g_window) return;
   RemoveClipboardFormatListener(g_window);
   DestroyWindow(g_window);
   g_window = nullptr;
 }
+
+// Opens the clipboard for this module's own window (the watch window, or none), retrying briefly: another app may
+// hold it for a moment.
+bool OpenForUs() {
+  for (int i = 0; i < 10; ++i) {
+    if (OpenClipboard(g_window)) return true;
+    Sleep(10);
+  }
+  return false;
+}
+
+}  // namespace
+
+int AddWatcher(Watcher on_change) {
+  const int id = internal::Watchers().Add(std::move(on_change));
+  StartOsWatch();
+  return id;
+}
+
+void RemoveWatcher(int id) {
+  internal::Watchers().Remove(id);
+  if (internal::Watchers().empty()) StopOsWatch();
+}
+
+bool Watching() { return g_window != nullptr; }
 
 uint64_t CurrentSeq() { return GetClipboardSequenceNumber(); }
 
@@ -103,6 +117,27 @@ Content Read() {
   return out;
 }
 
+std::string ReadText() {
+  std::string out;
+  if (!IsClipboardFormatAvailable(CF_UNICODETEXT) || !OpenForUs()) return out;
+  if (HANDLE h = GetClipboardData(CF_UNICODETEXT)) {
+    const SIZE_T bytes = GlobalSize(h);
+    if (const auto* w = static_cast<const wchar_t*>(GlobalLock(h))) {
+      size_t n = 0;
+      const size_t max = bytes / sizeof(wchar_t);
+      while (n < max && w[n]) ++n;
+      if (n) {
+        const int len = WideCharToMultiByte(CP_UTF8, 0, w, static_cast<int>(n), nullptr, 0, nullptr, nullptr);
+        out.resize(static_cast<size_t>(len > 0 ? len : 0));
+        if (len > 0) WideCharToMultiByte(CP_UTF8, 0, w, static_cast<int>(n), out.data(), len, nullptr, nullptr);
+      }
+      GlobalUnlock(h);
+    }
+  }
+  CloseClipboard();
+  return out;
+}
+
 uint64_t WriteText(const std::string& utf8) {
   if (!vault::clipboard::WriteText(utf8)) return 0;
   const uint64_t seq = GetClipboardSequenceNumber();
@@ -112,6 +147,16 @@ uint64_t WriteText(const std::string& utf8) {
 
 uint64_t WriteImage(const std::vector<uint8_t>& png) {
   if (!vault::clipboard::WriteImage(png)) return 0;
+  const uint64_t seq = GetClipboardSequenceNumber();
+  RememberSelf(seq);
+  return seq;
+}
+
+uint64_t Clear() {
+  if (!OpenForUs()) return 0;
+  const bool ok = EmptyClipboard();
+  CloseClipboard();
+  if (!ok) return 0;
   const uint64_t seq = GetClipboardSequenceNumber();
   RememberSelf(seq);
   return seq;

@@ -519,6 +519,28 @@ The pure parts (routes, section registry, deep links, search) are unit tests: `u
 ./tests/settings/settings_e2e.ps1 -ExePath out\win-x64-dev\app\Release\veyra.exe [-ShotsDir D:\Temp\shots]
 ```
 
+### `clipguard/clipguard_e2e.ps1`, `clipguard_e2e_mac.sh` — `clipguard_cdp.mjs` (SAFE-004)
+
+Clipboard command warning (ADR-0018), offline. A fresh profile with the test-only CDP port; `clipguard_cdp.mjs`
+serves a fixture page at `http://clip.localhost:<port>/` (loopback) whose buttons copy a hidden command (clipboard
+API and `execCommand('copy')`; the owner's ClickFix sample with its address written as 2130706433 = 127.0.0.1), an
+install command, harmless text, and one that goes full screen first. Buttons are clicked with DevTools
+`Input.dispatchMouseEvent` into the page (trusted, never OS input). Reads `window.noticeTest` (style, tab),
+`window.stateTest` and `clipguard.testState` (`VEYRA_TEST_HOOKS`: last decision, the clipboard's text). Checks: red
+notice on the right tab and clipboard emptied for both hidden commands, the notice follows its tab, "Put it back"
+restores the exact text without a new check, the close button; harmless text: no notice; install command: amber
+notice, "Clear clipboard", "Don't warn on this site" (then skipped; hidden commands still removed),
+`clipguard.removeSite`; a copy in the sidebar: no notice; setting off: not watched, nothing happens; page full screen
+left first and refused while the notice shows; "Leave this site". **Uses the real system clipboard** (emptied at the
+end; nothing in it points anywhere but 127.0.0.1 or a reserved `.example` name, and nothing is run). Classifier
+vectors are unit tests (`tests/unit/clipguard_test.cc`), the settings row's parser `ui/tests/clipguard.test.mjs`.
+
+```powershell
+./tests/clipguard/clipguard_e2e.ps1 -ExePath E:\veyra_wt\<name>\app\Release\veyra.exe
+# macOS (Veyra must be the active app: the pasteboard watch only counts copies made while it is):
+#   sh tests/clipguard/clipguard_e2e_mac.sh [path/to/Veyra.app]
+```
+
 ## Performance (PERF-001..005, PERF-010..014; PERF-043)
 
 Results and methodology: `docs/PERF_REFERENCE.md`. Use a release build (`win-x64-release`) and a quiet machine for

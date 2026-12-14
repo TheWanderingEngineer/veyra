@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "app/core/veyra_window.h"
+#include "app/features/clipguard/core/command_check.h"
 #include "app/features/clipshare/clip_exclusions.h"
 #include "app/features/feature.h"
 #include "app/features/sync/sync_service.h"
@@ -245,10 +246,17 @@ void ClipShareService::OnChange(const platform::Change& change, bool force_priva
   in.excluded = excluded || IsClipboardSequenceExcluded(change.seq);
   in.other_apps = p && p->host && p->host->Prefs().GetBool(kOtherAppsPref);
   in.syncing = p && p->host && p->publish;
-  const ShareDecision d = DecideShare(in);
+  ShareDecision d = DecideShare(in);
+  platform::Content content;
+  if (d == ShareDecision::kShare) {
+    content = BackendRead();
+    // SAFE-004: a hidden command of a fake "verify you are human" page never goes to the other devices.
+    in.dangerous = !content.text.empty() && clipguard::Check(content.text).level == clipguard::Level::kDangerous;
+    d = DecideShare(in);
+  }
   status_.last_share = ShareDecisionName(d);
   if (d != ShareDecision::kShare) return;
-  Share(*p, BackendRead());
+  Share(*p, content);
 }
 
 void ClipShareService::Share(Profile& p, const platform::Content& content) {
@@ -370,8 +378,9 @@ void ClipShareService::BackendStart() {
 #if VEYRA_TEST_HOOKS
   if (fake_) return;
 #endif
+  if (watcher_id_) return;
   std::weak_ptr<bool> alive = alive_;
-  platform::StartWatching([this, alive](const platform::Change& change) {
+  watcher_id_ = platform::AddWatcher([this, alive](const platform::Change& change) {
     auto a = alive.lock();
     if (a && *a) OnChange(change);
   });
@@ -381,7 +390,8 @@ void ClipShareService::BackendStop() {
 #if VEYRA_TEST_HOOKS
   if (fake_) return;
 #endif
-  platform::StopWatching();
+  if (watcher_id_) platform::RemoveWatcher(watcher_id_);
+  watcher_id_ = 0;
 }
 
 platform::Content ClipShareService::BackendRead() {

@@ -5,7 +5,9 @@
 // "a database could not be opened", "the disk is full") and for a page that
 // stopped responding (SES-006: Wait / Close page, scoped to its tab), and for
 // the offer to turn hardware acceleration off after repeated GPU process
-// crashes (SES-005).
+// crashes (SES-005), and for a page that put a command on the clipboard
+// (SAFE-004, app/features/clipguard: amber for a command, red for a hidden
+// one; the text may take two lines).
 //
 // The bar sits between the title strip and the tab area of the window's
 // content panel and is hidden when empty; while shown the tab area (and the
@@ -14,7 +16,7 @@
 // UI thread only. The window decides which notice is shown (newest that
 // applies to the active tab); this class only renders one and reports
 // clicks.
-// Covers: SES-005, SES-006, REL-004, REL-005, REL-009
+// Covers: SES-005, SES-006, REL-004, REL-005, REL-009, SAFE-004
 
 #pragma once
 
@@ -22,6 +24,7 @@
 #include <string>
 #include <vector>
 
+#include "app/features/feature.h"  // NoticeStyle
 #include "include/views/cef_label_button.h"
 #include "include/views/cef_panel.h"
 
@@ -37,14 +40,17 @@ class NoticeBar : public CefButtonDelegate {
 
   CefRefPtr<CefPanel> panel() const { return panel_; }
 
-  // Shows |text| with buttons |actions| (at most 2 are used) for notice |id|.
+  // Shows |text| (one line, or two separated by '\n') with buttons
+  // |actions| (at most 2 are used) for notice |id|, in |style|.
   void Show(const std::string& id, const std::string& text,
-            const std::vector<std::string>& actions);
+            const std::vector<std::string>& actions,
+            NoticeStyle style = NoticeStyle::kCalm);
   void Hide();
   bool visible() const { return !id_.empty(); }
   const std::string& id() const { return id_; }
   const std::string& text() const { return text_; }
   const std::vector<std::string>& actions() const { return actions_; }
+  NoticeStyle style() const { return style_; }
 
   // Theme colors of the window chrome (ARGB).
   void SetColors(uint32_t background, uint32_t text);
@@ -57,12 +63,15 @@ class NoticeBar : public CefButtonDelegate {
 
   ClickHandler on_click_;
   CefRefPtr<CefPanel> panel_;
+  CefRefPtr<CefPanel> lines_;  // The text: one or two labels, stacked.
   CefRefPtr<CefLabelButton> label_;
+  CefRefPtr<CefLabelButton> label2_;
   CefRefPtr<CefLabelButton> buttons_[2];
   CefRefPtr<CefLabelButton> close_;
   std::string id_;
   std::string text_;
   std::vector<std::string> actions_;
+  NoticeStyle style_ = NoticeStyle::kCalm;
   uint32_t background_ = 0xFFF4F4F8;
   uint32_t text_color_ = 0xFF14131B;
 

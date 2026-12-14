@@ -3,7 +3,7 @@
   // draws the <section> and its heading): browsing history and data (HIS-*, HIS-003), third-party cookies
   // and their per-site exceptions (PRIV-010, PERM-006), the entry to site settings and site data (PERM-003,
   // PERM-007, veyra://settings/site/), referrer trimming (PRIV-014), WebRTC IP handling (PRIV-015) and secure DNS
-  // (SEC-022). Data layers: ./api.ts (history, clear data) and ./privacyApi.ts.
+  // (SEC-022), dangerous sites (SAFE-001) and clipboard commands (SAFE-004). Data layers: ./api.ts (history, clear data) and ./privacyApi.ts.
   import Select from '../../lib/controls/Select.svelte';
   import Switch from '../../lib/controls/Switch.svelte';
   import { onMount } from 'svelte';
@@ -13,6 +13,7 @@
   import StatePanel from '../../components/feedback/StatePanel.svelte';
   import { prefs } from './prefs.svelte';
   import SafeBrowsingCard from './SafeBrowsingCard.svelte';
+  import ClipGuardCard from './ClipGuardCard.svelte';
 
   let { say, show }: SectionProps = $props();
   // SEC-020: "Always use secure connections" (a profile pref of app/features/httpsonly).
@@ -394,6 +395,10 @@
 
 {#if show('safe-browsing')}
   <SafeBrowsingCard {say} />
+{/if}
+
+{#if show('clipboard-commands')}
+  <ClipGuardCard {say} />
 {/if}
 
 {#if ClearDialog && pending}
