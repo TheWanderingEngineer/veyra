@@ -8,8 +8,10 @@
 //       [--health-timeout=<s>] [-- <Veyra's arguments>]
 //
 //   1. waits until that Veyra exited and no process runs from the bundle any
-//      more (its helper processes); if one still runs after a minute (another
-//      Veyra of the same bundle), it leaves everything as it is;
+//      more (its helper processes; the connector's "--mcp-stdio" relays do not
+//      count); if one still runs after a minute (another Veyra of the same
+//      bundle), it leaves the update for later and, with --relaunch, opens
+//      Veyra again as it is;
 //   2. ApplyPending: swaps the staged bundle in, keeps the old one;
 //   3. re-registers the bundle with LaunchServices (only in /Applications or
 //      ~/Applications, so test copies never show up in Launchpad), then
@@ -28,6 +30,7 @@
 #include <spawn.h>
 #include <sys/file.h>
 #include <sys/stat.h>
+#include <sys/sysctl.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -36,6 +39,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <thread>
 #include <vector>
@@ -84,7 +88,38 @@ void Sleep(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms));
 
 bool ProcessAlive(pid_t pid) { return pid > 0 && (kill(pid, 0) == 0 || errno == EPERM); }
 
-// Processes whose executable is |path| (exact) or inside |prefix|/.
+// True for the MCP connector's stdio relay, "Veyra --mcp-stdio" (AGT-001,
+// app/features/agent/agent_stdio.cc). An MCP client such as the Claude app
+// starts it from the bundle and keeps it for as long as it runs, often days.
+// It loads nothing from the bundle after its start (no CEF, no window), so
+// the bundle may be swapped under it: it keeps its own copy and talks to
+// whichever Veyra runs. Seen 2026-12-15: two relays kept the owner's Mac on
+// 0.3.6 for two days, and every click on Veyra ended in "still runs".
+// False when the arguments cannot be read (then the process counts).
+bool IsStdioRelay(pid_t pid) {
+  int argmax = 0;
+  size_t size = sizeof(argmax);
+  int mib_max[2] = {CTL_KERN, KERN_ARGMAX};
+  if (sysctl(mib_max, 2, &argmax, &size, nullptr, 0) != 0 || argmax <= 0) return false;
+  std::vector<char> buf(static_cast<size_t>(argmax));
+  size = buf.size();
+  int mib[3] = {CTL_KERN, KERN_PROCARGS2, static_cast<int>(pid)};
+  if (sysctl(mib, 3, buf.data(), &size, nullptr, 0) != 0 || size < sizeof(int)) return false;
+  int argc = 0;
+  std::memcpy(&argc, buf.data(), sizeof(int));
+  size_t pos = sizeof(int);
+  while (pos < size && buf[pos] != '\0') ++pos;  // The executable path,
+  while (pos < size && buf[pos] == '\0') ++pos;  // and its padding.
+  for (int i = 0; i < argc && pos < size; ++i) {
+    const size_t len = strnlen(&buf[pos], size - pos);
+    if (std::string(&buf[pos], len) == "--mcp-stdio") return true;
+    pos += len + 1;
+  }
+  return false;
+}
+
+// Processes whose executable is |path| (exact) or inside |prefix|/, the
+// connector's stdio relays left out (IsStdioRelay).
 std::vector<pid_t> FindProcesses(const std::string& path, const std::string& prefix) {
   std::vector<pid_t> found;
   const int n = proc_listallpids(nullptr, 0);
@@ -97,7 +132,8 @@ std::vector<pid_t> FindProcesses(const std::string& path, const std::string& pre
     if (pids[i] <= 0 || pids[i] == getpid()) continue;
     if (proc_pidpath(pids[i], buf, sizeof(buf)) <= 0) continue;
     const std::string p(buf);
-    if ((!path.empty() && p == path) || (!prefix.empty() && p.rfind(prefix + "/", 0) == 0)) {
+    if (((!path.empty() && p == path) || (!prefix.empty() && p.rfind(prefix + "/", 0) == 0)) &&
+        !IsStdioRelay(pids[i])) {
       found.push_back(pids[i]);
     }
   }
@@ -253,6 +289,11 @@ int Main(const std::vector<std::string>& args) {
   }
   if (!idle) {
     Log("Veyra still runs from " + bundle + "; update left for its next start");
+    // A start of Veyra handed off to us and quit: open it again, unchanged,
+    // so the click that started it is not lost (it no longer hands off).
+    if (relaunch && !ProcessAlive(pid) && Launch(bundle, veyra_args) != 0) {
+      Log("opened Veyra again without the update");
+    }
     return 0;
   }
 

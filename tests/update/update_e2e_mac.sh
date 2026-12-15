@@ -10,6 +10,10 @@
 #      helper before CEF starts and comes back as 0.90.3.
 #   D. folder not writable: updates off (not-writable), no request to the feed.
 #   E. a tampered package is rejected (hash), nothing staged.
+#   F. the MCP connector's stdio relay ("Veyra --mcp-stdio", kept running by the Claude app) does not block an
+#      update: 0.90.5 installs while it runs, and it keeps running.
+#   G. another process still runs from the bundle: the update waits, and the helper opens Veyra again unchanged
+#      (a click on Veyra never ends in nothing).
 # Everything lives in ~/VeyraBuilds.noindex/update-e2e-<pid> (never /Applications, never the owner's profile):
 # test bundles are started with --veyra-user-data-dir=<work>/profile --use-mock-keychain
 # --veyra-test-file-keystore and --veyra-update-test-any-folder; the helper skips lsregister outside the
@@ -97,6 +101,12 @@ echo "Feed: http://127.0.0.1:$PORT/"
 ditto "$app" "$B"
 printf '0.90.0' > "$B/Contents/MacOS/veyra-version-override"
 
+busy() {  # Veyra or the updater of the test copy runs (case F's relay and case G's blocker left out)
+  ps -axo command= | grep -F -- "$W/install" | grep -vF -- "--mcp-stdio" | grep -vF veyra-test-blocker |
+    grep -vF grep | grep -q . && return 0
+  pgrep -f -- "--bundle=$B" >/dev/null
+}
+
 run() {  # run <exit after s> [extra switches...]: starts the installed copy and waits until nothing runs from $W
   local after=$1; shift
   open -n "$B" --args "--veyra-user-data-dir=$W/profile" --use-mock-keychain --veyra-test-file-keystore \
@@ -106,7 +116,7 @@ run() {  # run <exit after s> [extra switches...]: starts the installed copy and
     "--veyra-update-test-exit-after=$after" --veyra-shields-no-update "$@"
   sleep 3
   local i=0
-  while pgrep -f -- "$W/install" >/dev/null || pgrep -f -- "--bundle=$B" >/dev/null; do
+  while busy; do
     i=$((i + 1))
     if [ $i -gt 400 ]; then echo "TIMEOUT: still running"; pkill -f -- "$W/"; sleep 2; return 1; fi
     sleep 1
@@ -172,6 +182,45 @@ run 25
 check "E: tampered package rejected" has "$LOG" "update: package rejected"
 check "E: nothing staged" both absent "$U/pending" absent "$U/app/0.90.4"
 check "E: still 0.90.3" [ "$(version_of "$B")" = 0.90.3 ]
+
+# --- F. the connector's stdio relay keeps running ------------------------------------------
+# An MCP client (the Claude app) keeps "Veyra --mcp-stdio" running from the bundle for days; it must not block
+# updates (seen 2026-12-15: the owner's Mac stayed on 0.3.6 and every click on Veyra opened nothing).
+publish 0.90.5 || exit 1
+mkfifo "$W/relay.in"
+"$B/Contents/MacOS/Veyra" --mcp-stdio "--veyra-user-data-dir=$W/profile" < "$W/relay.in" > /dev/null 2>&1 &
+relay=$!
+exec 7> "$W/relay.in"  # Its stdin stays open (nothing written: it never contacts Veyra) until case F ends.
+sleep 1
+check "F: relay runs from the bundle" kill -0 "$relay"
+run 40
+check "F: 0.90.5 staged by a normal run" has "$LOG" "update: staged 0.90.5; applies on restart"
+run 30
+check "F: installed 0.90.5 while the relay runs" has "$U/updater.log" "installed 0.90.5 in place of 0.90.3"
+check "F: installed bundle is 0.90.5" [ "$(version_of "$B")" = 0.90.5 ]
+check "F: 0.90.5 reported healthy" has "$U/updater.log" "0.90.5 reported healthy"
+check "F: relay still runs" kill -0 "$relay"
+exec 7>&-  # End of input: the relay exits.
+gone() { local s; s=$(ps -o stat= -p "$1" 2>/dev/null); [ -z "$s" ] || [[ "$s" == Z* ]]; }  # Exited (a zombie counts).
+for i in $(seq 1 20); do gone "$relay" && break; sleep 0.25; done
+check "F: relay ended with its input" gone "$relay"
+wait "$relay" 2>/dev/null
+
+# --- G. something else still runs from the bundle: the update waits, Veyra opens again ----------------
+publish 0.90.6 || exit 1
+run 40
+check "G: 0.90.6 staged by a normal run" has "$LOG" "update: staged 0.90.6; applies on restart"
+cp /bin/sleep "$B/Contents/Resources/veyra-test-blocker"
+"$B/Contents/Resources/veyra-test-blocker" 50 &
+blocker=$!
+before=$(count "$LOG" "update: running 0.90.5")
+run 60
+check "G: update left for later" has "$U/updater.log" "Veyra still runs from $B; update left for its next start"
+check "G: Veyra opened again" has "$U/updater.log" "opened Veyra again without the update"
+check "G: the reopened copy ran 0.90.5" [ "$(count "$LOG" "update: running 0.90.5")" -gt "$before" ]
+check "G: still 0.90.5" [ "$(version_of "$B")" = 0.90.5 ]
+wait "$blocker" 2>/dev/null
+rm -f "$B/Contents/Resources/veyra-test-blocker"
 
 echo "--- updater.log"
 cat "$U/updater.log"
