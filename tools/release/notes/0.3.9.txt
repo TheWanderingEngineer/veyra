@@ -1,0 +1,18 @@
+Changes
+- First start of a new profile: the first pages no longer open without ad and tracker blocking, or reload once by
+  themselves. Tabs now wait a moment (at most 2 seconds, normally well under 1) until Shields is ready.
+- Tab dragging: after a quick click on a tab, the next drag no longer grabs the wrong tab.
+- Mac, try-out (off by default): Chrome-style tabs. Start Veyra with --veyra-chrome-tabs (in Terminal:
+  open -a Veyra --args --veyra-chrome-tabs) and each tab runs as a full Chrome tab. Then extensions, the camera,
+  microphone and location popups, print preview, the PDF viewer and "Sign in with Google" work in Mac tabs.
+  Without the switch the Mac keeps the tabs it has today.
+- Behind the scenes: many test fixes on Windows and Mac (error pages, sounds, Quick Wheel, HTTPS-Only, the private
+  window disk check), so real problems stand out from test noise.
+
+Known gaps
+- Mac Chrome-style tabs are not checked by hand yet: a video's full screen in a normal window has a fix that has
+  not been seen working, and the first click after switching back to Veyra may be lost (seen twice in tests).
+- Private windows: the new tab page still saves its settings, shortcuts and today's focus (your choice); wallpapers
+  and live backgrounds are not downloaded there.
+- The Quick Wheel can show the old Focus label for a moment after starting or stopping a Pomodoro.
+- YouTube live streams still don't play on the Mac (the Mac engine has no H.264 yet).

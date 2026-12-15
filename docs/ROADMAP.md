@@ -33,6 +33,14 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
    Picture in picture and Copy image added 2026-12-01); Mac 1080p is AV1 in software (YouTube's choice, as in Chrome). (Windows
    YouTube 1440p60/4K60 measured 2026-12-01: 3/1199 and 0/1200 dropped, like Chrome: PERF_REFERENCE.)
 
+## 0.3.9 (prepared 2026-12-15, not shipped yet: Shields first-start wait, tab drag race, Mac Chrome-style tabs opt-in, test debts)
+
+- Notes: `tools/release/notes/0.3.9.txt`. On ship, also update the version in `CLAUDE.md`, `docs/STATUS.md` and the
+  `docs/HANDBOOK.md` §5 history.
+- **Before Chrome-style tabs can be the Mac default** (ADR-0002): see page full screen in a normal window with
+  `--veyra-chrome-tabs` (fix written, not seen: the Mac was locked), run `mac_chrome_tabs_e2e_mac.sh` 10 times, check
+  the lost first click after activation, then the owner's hand checks.
+
 ## 0.3.8 follow-ups (shipped 2026-12-14: clipboard command warning, SAFE-004, ADR-0018)
 
 - **Why it exists**: the owner typed `neverssl.co` (not .com) and got a fake Cloudflare "verify you are human" page that
