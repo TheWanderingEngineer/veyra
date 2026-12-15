@@ -1,0 +1,11 @@
+Changes
+- Mac: Veyra opens again when you click it. If the Claude app uses Veyra (Settings → Claude & agents), it keeps a
+  small Veyra helper running. Veyra's updater mistook that helper for Veyra still being open, so it left the update
+  waiting and never opened Veyra: every click did nothing, and updates stopped arriving. Now updates install while
+  the Claude app runs, and if an update ever has to wait, Veyra opens anyway.
+
+Known gaps
+- Copies of Veyra before 0.3.10 still have the old updater: on a Mac where clicks do nothing, quit the Claude app
+  once (Cmd+Q), then open Veyra.
+- Mac Chrome-style tabs (--veyra-chrome-tabs) are still not checked by hand.
+- YouTube live streams still don't play on the Mac (the Mac engine has no H.264 yet).
