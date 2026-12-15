@@ -210,7 +210,9 @@ wait "$relay" 2>/dev/null
 publish 0.90.6 || exit 1
 run 40
 check "G: 0.90.6 staged by a normal run" has "$LOG" "update: staged 0.90.6; applies on restart"
-cp /bin/sleep "$B/Contents/Resources/veyra-test-blocker"
+# A program of our own (macOS kills a copy of /bin/sleep at once: Apple's binaries run only from their place).
+printf '#include <stdlib.h>\n#include <unistd.h>\nint main(int c, char** v) { sleep(c > 1 ? atoi(v[1]) : 50); return 0; }\n' |
+  cc -x c -o "$B/Contents/Resources/veyra-test-blocker" - || { echo "cc failed"; exit 1; }
 "$B/Contents/Resources/veyra-test-blocker" 50 &
 blocker=$!
 before=$(count "$LOG" "update: running 0.90.5")

@@ -36,6 +36,13 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
 ## 0.3.9 follow-ups (shipped 2026-12-15: Shields first-start wait, tab drag race, Mac Chrome-style tabs opt-in, test debts)
 
 - Notes: `tools/release/notes/0.3.9.txt`.
+- **Mac updates blocked by the Claude connector (fixed on main 2026-12-15, ships in the next version)**: the Claude app
+  keeps `Veyra --mcp-stdio` relays running from `/Applications/Veyra.app` for days; the Mac updater counted them as
+  "Veyra still runs", left the update and quit without reopening Veyra, so every click on Veyra opened nothing and
+  the owner's Mac stayed on 0.3.6 (updater.log 2026-12-15 20:22-20:40). Now the relays don't count and a hand-off
+  that cannot install opens Veyra again (`veyra_updater_mac.cc`, `update_e2e_mac.sh` F and G). Copies before the fix
+  still need the Claude app quit once to update. Windows is not blocked (versioned `app\<v>` folders; an old folder
+  in use by a relay is only removed at a later start).
 - **Before Chrome-style tabs can be the Mac default** (ADR-0002): see page full screen in a normal window with
   `--veyra-chrome-tabs` (fix written, not seen: the Mac was locked), run `mac_chrome_tabs_e2e_mac.sh` 10 times, check
   the lost first click after activation, then the owner's hand checks.
