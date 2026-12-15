@@ -1,6 +1,6 @@
 # Veyra roadmap
 
-What's next, in rough priority order, as of 2026-12-15 (version 0.3.9). The owner decides the order; this list
+What's next, in rough priority order, as of 2026-12-15 (version 0.3.10). The owner decides the order; this list
 is the starting point for a new chat. Requirement IDs refer to `requirements.md` / `docs/STATUS.md`. When an
 item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATUS/KNOWN_GAPS.
 
@@ -36,7 +36,7 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
 ## 0.3.9 follow-ups (shipped 2026-12-15: Shields first-start wait, tab drag race, Mac Chrome-style tabs opt-in, test debts)
 
 - Notes: `tools/release/notes/0.3.9.txt`.
-- **Mac updates blocked by the Claude connector (fixed on main 2026-12-15, ships in the next version)**: the Claude app
+- **Mac updates blocked by the Claude connector (fixed in 0.3.10, shipped 2026-12-15)**: the Claude app
   keeps `Veyra --mcp-stdio` relays running from `/Applications/Veyra.app` for days; the Mac updater counted them as
   "Veyra still runs", left the update and quit without reopening Veyra, so every click on Veyra opened nothing and
   the owner's Mac stayed on 0.3.6 (updater.log 2026-12-15 20:22-20:40). Now the relays don't count and a hand-off
