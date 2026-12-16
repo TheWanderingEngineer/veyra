@@ -297,12 +297,17 @@ if (!mac) {
   const tA = await pageTarget(url('a'));
   if (tA) {
     const pa = await connect(tA);
+    const hadKeys = await pa.js('document.hasFocus()');
     const r = await pa.js(`document.body.requestFullscreen().then(() => 'ok', (e) => String(e))`, true);
     check(r === 'ok', 'a pane\'s page asks for full screen');
     check(await until(async () => {
       const x = await st();
       return !x.shown && winOf(x, A)?.visible && !winOf(x, B2)?.visible;
     }, 5000), 'page full screen: that pane alone fills the window', brief(await st()));
+    // The pane's page keeps the keys in full screen (a video's Space / K / arrows), as in a window without a split.
+    // Only when it had them: a test window behind the owner's apps has no focus to give.
+    if (hadKeys) check(await until(() => pa.js('document.hasFocus()'), 3000), 'page full screen: the pane\'s page keeps the keys');
+    else info('page full screen: the page had no focus before (window not in front); focus not checked');
     await pa.js(`document.exitFullscreen().then(() => 'ok', (e) => String(e))`, true);
     check(await until(async () => {
       const x = await st();
