@@ -38,7 +38,7 @@ opens the editor: name, emoji, colour, move earlier / later, "Delete space…" a
 Home / End move between buttons, one tab stop; "+" adds a space), a faint tint of the shown space's colour rising from
 the bottom of the panel (THM-008, `--group-*` tokens), a two-finger sideways swipe over the panel (one step per
 gesture; the list follows the fingers and slides in from the new space's side; vertical scrolling never switches;
-right-to-left layouts swap the direction). The tab menu has "Move to space ▸" (the other spaces, "New space") for a
+right-to-left layouts swap the direction). With two spaces or more the tab menu has "Move to space ▸" (the other spaces, "New space") for a
 tab, a selection and a group; a tab or group dragged onto a space button moves there.
 
 ## Commands
