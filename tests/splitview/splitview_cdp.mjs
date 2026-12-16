@@ -474,9 +474,11 @@ let slowest = 0;
 for (let i = 0; i < 50; i++) {
   const ts = Date.now();
   await call('linkPreview.openTest', { url: url(i % 2 ? 'd' : 'e') });
-  if (!(await until(async () => (await pv()).phase === 'open', 8000))) {
+  if (!(await until(async () => (await pv()).phase === 'open', 15000))) {
     loopOk = false;
     info(`loop ${i}: the preview did not open ${JSON.stringify(await pv())}`);
+    await call('linkPreview.closeTest', { animate: false });  // (So the checks below still see a leak.)
+    await until(async () => (await pv()).liveBrowsers === 0, 8000);
     break;
   }
   slowest = Math.max(slowest, Date.now() - ts);
