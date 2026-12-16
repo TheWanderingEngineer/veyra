@@ -119,7 +119,7 @@ The collection adapters (`app/features/sync/collections`) run in the Windows syn
 |---|---|---|---|
 | Network down / up | Counted inside Veyra without permissions: completed requests of normal windows (response bytes as received, upload bodies) and download progress | WebSocket, WebRTC and long streams (until they complete), private windows, extensions' own requests, compression overhead and headers are not counted; the rate shows when a request completes, so a long download shows through its progress but a long streamed video in bursts | MEM-008 |
 | CPU and memory | Veyra's process and two generations of children (the Chromium helpers and what they start); Windows memory = private commit, Mac = phys footprint | Numbers differ a little from Task Manager / Activity Monitor (they use other memory measures); a process that ends between two samples is not counted for that second | MEM-008 |
-| Per-tab breakdown | Not shown (MEM-007, task manager, is planned) | Only Veyra as a whole | MEM-007 |
+| Per-tab breakdown | In the task manager (`veyra://task-manager`, MEM-007), not in the meters | The meters show Veyra as a whole | MEM-007 |
 
 ## Dashboard (WRK-005)
 
@@ -204,6 +204,20 @@ The collection adapters (`app/features/sync/collections`) run in the Windows syn
 | Both directions full at once | A smoltcp zero-window behaviour is worked around (src/zerowin.rs); recovery can still take a few seconds | Rare short stall on a connection that uploads and downloads at full speed at the same time | VPN |
 | Real WireGuard servers | Tested against the BoringTun-based test peer only (the same protocol code Cloudflare WARP uses), not yet against a commercial server or kernel WireGuard | First live test with a provider's .conf needs a human | VPN |
 | Network changes | The engine notices sleep/wake itself; a Wi-Fi/Ethernet switch while awake, or a server that went away, is noticed when requests get no answer (handshake after 5 s, `down` after ~10 s) unless the browser sends network_changed | Up to ~10 s of failing requests after a network switch if the browser does not tell the engine | VPN |
+
+## macOS menu bar, gestures, task manager, re-authentication (0.4.0)
+
+| Item | Status | Impact | Related IDs |
+|---|---|---|---|
+| Menu keys follow the defaults | Every menu item's key comes from one function that returns the commands registry's macOS defaults; user-changed shortcuts are not shown in the menu yet (the hook is there: `menubar::MenuShortcutFor` + `RefreshKeyEquivalents`) | A changed shortcut works, but the menu still shows the default key next to the item | UI-051, OSM-001 |
+| Services, Share, Speech | Wired to AppKit (Services menu, `NSSharingServicePicker.standardShareMenuItem` on macOS 13+, `startSpeaking:`); not tried by a person | A service that needs a selection in the page gets what Chromium hands to AppKit | OSM-001 |
+| Swipe between pages: real trackpad | Checked with scroll events made from CGEvents and posted to Veyra's own queue (phases, direction, a page that scrolls sideways, a wheel listener); not yet with fingers on a real trackpad; the arrow is a badge at the page's edge, not Safari's sliding page snapshot | The feel (threshold, speed) may need tuning | OSM-002 |
+| Swipe between pages on Windows | Not done: a precision touchpad's two-finger sideways movement reaches the page as a horizontal wheel | Use Alt+Left / Alt+Right or the mouse's side buttons | OSM-002 |
+| Pinch to zoom | Chromium's own handling of the trackpad's magnify events (page zoom); not checked by a test (magnify events cannot be posted with public API) | — | OSM-002 |
+| Re-authentication grace on Windows | The grace period (1 / 5 / 15 min) ends by time only: Windows does not tell Veyra about a screen lock (`ReauthLockEpoch` is 0), so a success before locking still counts after unlocking within the period | Within the chosen minutes, someone at the unlocked PC can show passwords without Windows Hello; choose 1 minute to keep it short | OSM-004, PWD-003 |
+| Touch ID / Windows Hello prompts | The prompts' code paths run only with a person: automated runs use a stand-in (`--veyra-reauth-test`) | The real prompt's look and its fallback to the account password need a person to try once per OS | OSM-004, PWD-003 |
+| Task manager numbers | Windows memory = private commit ("Commit size" in Task Manager; its default "Memory" column is the lower private working set); macOS = phys footprint (Activity Monitor's "Memory"). CPU: share of the machine (Windows) or of one core (macOS), over the last 2 s | Numbers differ from the OS tool's default column on Windows by design; a process seen for the first time shows no CPU for one refresh | MEM-007 |
+| Task manager: background tabs | Which renderer runs which tab comes from the renderers themselves; a background tab's renderer can take more than the wait to answer the first time | Its row can show "Spare renderer" for one refresh | MEM-007 |
 
 ## Maintenance
 
