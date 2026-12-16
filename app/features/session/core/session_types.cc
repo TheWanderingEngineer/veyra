@@ -5,6 +5,7 @@
 
 #include "app/core/internal_pages.h"
 #include "app/core/tabs/tab_strip_model.h"
+#include "app/features/spaces/core/space_list.h"
 
 namespace veyra::session {
 namespace {
@@ -125,6 +126,10 @@ bool IsSavableFavicon(std::string_view favicon) {
 
 bool IsKnownGroupColor(std::string_view color) {
   return tabs::IsValidGroupColor(color);
+}
+
+std::string SanitizeSpaceRef(std::string_view id) {
+  return spaces::IsValidSpaceId(id) ? std::string(id) : std::string();
 }
 
 void NormalizeGroups(SavedWindow& window) {

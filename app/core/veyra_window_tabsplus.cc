@@ -479,7 +479,7 @@ void VeyraWindow::CheckDuplicate(Tab* tab) {
   for (VeyraWindow* w : windows) {
     if (w->closing_ || !w->window_ || w->profile_ != profile_ || w->is_private_ != is_private_) continue;
     for (const auto& t : w->tabs_) {
-      if (t->id == tab->id || t->closing || !w->strip_.Contains(t->id)) continue;
+      if (t->id == tab->id || t->closing || !w->InAnyStrip(t->id)) continue;
       if (tabs::DuplicateKey(t->url) == key) {
         other_window = w;
         other = t.get();
@@ -532,7 +532,7 @@ void VeyraWindow::SwitchToDuplicate(int tab_id, int other_id) {
   VeyraWindow* owner = nullptr;
   for (VeyraWindow* w : LiveWindows()) {
     if (w->closing_ || w->profile_ != profile_ || w->is_private_ != is_private_) continue;
-    if (const Tab* t = w->FindTabById(other_id); t && !t->closing && w->strip_.Contains(other_id)) {
+    if (const Tab* t = w->FindTabById(other_id); t && !t->closing && w->InAnyStrip(other_id)) {
       owner = w;
       break;
     }

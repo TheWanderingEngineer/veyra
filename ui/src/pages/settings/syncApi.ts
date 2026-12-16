@@ -45,6 +45,7 @@ export const TYPES = [
   { id: 'clipboard', label: 'Universal clipboard' },
   { id: 'pinnedtabs', label: 'Pinned tabs' },
   { id: 'ambient', label: 'Ambient mixes' },
+  { id: 'spaces', label: 'Spaces' },
 ] as const;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);

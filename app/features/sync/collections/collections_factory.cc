@@ -26,6 +26,7 @@
 #include "app/features/session/core/session_sync_access.h"
 #include "app/features/sync/collection_adapter.h"
 #include "app/features/sync/collections/core/ambient_sync.h"
+#include "app/features/sync/collections/core/spaces_sync.h"
 #include "app/features/sync/collections/core/bookmarks_sync.h"
 #include "app/features/sync/collections/core/clipboard_sync.h"
 #include "app/features/sync/collections/core/history_sync.h"
@@ -153,6 +154,8 @@ std::vector<std::unique_ptr<CollectionAdapter>> CreateProfileAdapters(FeatureHos
   // Pinned tabs (SYNC-050): the model lives in app/features/pinsync (registered by data dir).
   out.push_back(CreatePinnedTabsAdapter([data_dir] { return FindPinnedTabsModel(data_dir); },
                                         [profile_dir] { return SyncIdForProfileDir(profile_dir); }));
+  // Spaces (WS-002): the list (pref spaces.list); which tab is in which space stays on the device.
+  out.push_back(CreateSpacesAdapter(&host.Prefs(), meta, env));
   return out;
 }
 
