@@ -278,13 +278,14 @@ void VeyraWindow::OpenInitialTabs() {
     options.ghost_minutes = t.ghost_minutes;
     options.ghost_idle_ms = t.ghost ? tabs::RestoredIdleMs(t.ghost_last_used_ms, GhostWallMs()) : 0;
     const bool internal = t.url.empty() || IsUiUrl(t.url);
-    InsertNewTab(internal ? std::string(kNewTabPageUrl) : t.url, options);
+    NoteRestoredSplit(InsertNewTab(internal ? std::string(kNewTabPageUrl) : t.url, options), t);  // WS-001.
   }
   initial_tabs_.clear();
   initial_groups_.clear();
   moved_from_window_ = 0;
   if (active_tab_id_ == 0 && !tabs_.empty()) active_tab_id_ = tabs_.front()->id;
   EnsureActiveTabVisible();
+  RestoreSplits();  // WS-001: split view pairs (NotifyStripChanged puts them together).
   NotifyStripChanged();
   StartNextTabCreation();
   ActivateTab(active_tab_id_);
@@ -316,6 +317,7 @@ void VeyraWindow::EnsureActiveTabVisible() {
 }
 
 void VeyraWindow::NotifyStripChanged() {
+  OnSplitStripChanged();  // WS-001: split view pairs back together (or ended).
   EnsureActiveTabVisible();
   SyncTabOrder();
   if (closing_) return;
@@ -443,11 +445,15 @@ void VeyraWindow::CloseTab(int id) {
     const TabInfo info = MakeTabInfo(*tab);
     NotifyFeatures([&](Feature& f) { f.OnTabClosing(info); });
   }
+  // WS-001: a closed pane ends its split view; the other pane stays, and shows next.
+  const int split_partner = EndSplitOf(id);
   if (id == active_tab_id_) {
     // A tab a link click opened goes back to its opener (TAB-015, unless the
     // user switched tabs since); else the tab used before it (TAB-019), else
     // the next visible tab, else the previous one (not closing).
-    if (const int opener_id = LinkCloseSuccessor(id)) {
+    if (split_partner) {
+      ActivateTab(split_partner);
+    } else if (const int opener_id = LinkCloseSuccessor(id)) {
       ActivateTab(opener_id);
     } else if (const int next_id = CloseSuccessor(id, {})) {
       ActivateTab(next_id);
@@ -879,6 +885,11 @@ bool VeyraWindow::MoveTabsToNewWindow(const std::vector<int>& ids) {
       t.ghost = tab->ghost;  // TAB-017: stays a ghost (idle time starts again).
       t.ghost_minutes = tab->ghost_minutes;
       t.keep_awake = tab->keep_awake;  // MEM-009.
+      if (const tabs::SplitPair* p = split_.Find(id)) {  // WS-001: a pair moved together stays one.
+        t.split = split_.SavedNumber(strip_, id);
+        t.split_ratio = p->ratio;
+        t.split_vertical = p->vertical;
+      }
       spec.tabs.push_back(std::move(t));
     }
     NoteUndoMove(CreateRestored(spec, is_private_, profile_->id(), window_id_), order);  // TAB-016.
@@ -919,6 +930,13 @@ bool VeyraWindow::MoveTabsToNewWindow(const std::vector<int>& ids) {
     target->strip_.Insert(id, -1, entry.pinned,
                           entry.group ? group_map[entry.group] : 0);
   }
+  // WS-001: a split view pair moved together stays one in the new window.
+  for (const tabs::SplitPair& p : split_.pairs()) {
+    if (std::count(order.begin(), order.end(), p.first) && std::count(order.begin(), order.end(), p.second)) {
+      target->split_.Add(p.first, p.second, p.ratio, p.vertical);
+    }
+  }
+  for (int id : order) EndSplitOf(id);
   target->SyncTabOrder();
   SyncTabOrder();
   // The new window adopts the tabs in OnWindowCreated (OpenInitialTabs) and
@@ -1054,6 +1072,7 @@ void VeyraWindow::FillTabState(CefRefPtr<CefDictionaryValue> out,
   // TAB-008: the hover card picture's number (0: none; tabs.preview).
   out->SetInt("thumb", tab.thumb.empty() ? 0 : tab.thumb_seq);
   FillTabsPlus2State(out, tab);  // TAB-017/018: ghost, shorter title.
+  FillSplitState(out, tab);  // WS-001: "split" (first / second pane).
 }
 
 CefRefPtr<CefListValue> VeyraWindow::GroupsState() const {

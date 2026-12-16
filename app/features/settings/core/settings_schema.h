@@ -48,6 +48,12 @@ inline constexpr char kStickyNewTabKey[] = "appearance.stickyNewTab";
 inline constexpr char kLinkClickKey[] = "tabs.linkClick";
 inline constexpr char kDefaultLinkClick[] = "new-tab";
 inline constexpr std::string_view kLinkClickModes[] = {"new-tab", "same-tab", "other-sites"};
+// WS-001: how a link opens in the link preview (app/core/link_preview.h):
+// Shift+click (default), Alt+click, a long press, or never (Shift+click then
+// opens a new window, as in Chrome).
+inline constexpr char kLinkPreviewKey[] = "tabs.linkPreview";
+inline constexpr char kDefaultLinkPreview[] = "shift";
+inline constexpr std::string_view kLinkPreviewModes[] = {"shift", "alt", "longpress", "off"};
 // Tabs pack (app/core/veyra_window_tabsplus.cc): hover cards over the tab
 // list (TAB-008), their page thumbnails, and the notice when a page opens
 // that is already open in another tab (TAB-012). All on by default.

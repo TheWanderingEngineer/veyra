@@ -27,6 +27,10 @@ set(VEYRA_CORE_SRCS
   core/internal_pages.h
   core/link_click_renderer.cc
   core/link_click_renderer.h
+  core/link_preview.cc
+  core/link_preview.h
+  core/link_preview_renderer.cc
+  core/link_preview_renderer.h
   core/link_open_rules.cc
   core/link_open_rules.h
   core/media_commands.cc
@@ -55,6 +59,8 @@ set(VEYRA_CORE_SRCS
   core/settings.h
   core/tab_browser.cc
   core/tab_browser.h
+  core/tabs/split_pairs.cc
+  core/tabs/split_pairs.h
   core/tabs/tab_strip_model.cc
   core/tabs/tab_strip_model.h
   core/tabs/tab_audio.cc
@@ -96,6 +102,8 @@ set(VEYRA_CORE_SRCS
   core/veyra_window_memory.cc
   core/veyra_window_mirror.cc
   core/veyra_window_page.cc
+  core/veyra_window_preview.cc
+  core/veyra_window_split.cc
   core/veyra_window_wheel.cc
   core/veyra_window_notices.cc
   core/veyra_window_tabs.cc
@@ -109,6 +117,7 @@ set(VEYRA_CORE_SRCS
   platform/popup_window.h
   platform/paths.h
   platform/shell_integration.h
+  platform/split_host.h
   platform/tab_host.h
   platform/thumbnail.h
   platform/update_platform.h
@@ -157,6 +166,7 @@ set(VEYRA_PLATFORM_SRCS_WINDOWS
   platform/win/shell_integration_win.cc
   platform/win/tab_close_guard_win.cc
   platform/win/tab_close_guard_win.h
+  platform/win/split_host_win.cc
   platform/win/tab_host_win.cc
   platform/win/thumbnail_win.cc
   platform/win/update_platform_win.cc
@@ -170,6 +180,7 @@ set(VEYRA_PLATFORM_SRCS_MAC
   platform/mac/popup_window_mac.mm
   platform/mac/paths_mac.mm
   platform/mac/shell_integration_mac.mm
+  platform/mac/split_host_mac.mm
   platform/mac/tab_host_mac.mm
   platform/mac/thumbnail_mac.mm
   platform/mac/update_platform_mac.mm

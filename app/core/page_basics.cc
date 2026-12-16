@@ -198,6 +198,13 @@ void AdjustContextMenu(MenuModel& model, const ContextMenuInput& input) {
     ReplaceAt(model, i, kCmdViewFrameSource, model.LabelAt(i));
   }
 
+  // WS-001: "Open link in split view" right after "Open link in new tab".
+  if (input.link_split && input.has_link && input.link_openable) {
+    if (size_t i = IndexOf(model, IDC_CONTENT_CONTEXT_OPENLINKNEWTAB); i != model.Count()) {
+      model.InsertItemAt(i + 1, kCmdOpenLinkInSplit, "Open link in &split view");
+    }
+  }
+
   // Links: Veyra's words, and the profile submenu.
   constexpr size_t kNone = static_cast<size_t>(-1);
   size_t after_links = kNone;  // Where the profile submenu goes.

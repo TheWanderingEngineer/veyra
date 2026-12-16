@@ -105,6 +105,7 @@ bool Build(const Input& in, std::vector<Item>* out) {
   const bool link_openable = link && page_basics::IsOpenableLinkUrl(in.link_url);
   if (link_openable) {
     m.push_back(Cmd(kOpenLinkInNewTab, "Open Link in New &Tab"));
+    if (in.link_split) m.push_back(Cmd(page_basics::kCmdOpenLinkInSplit, "Open Link in &Split View"));  // WS-001.
     m.push_back(Cmd(kOpenLinkInNewWindow, "Open Link in New &Window"));
     // A private window's links stay private anyway (INC-001).
     if (!in.is_private) m.push_back(Cmd(kOpenLinkInPrivateWindow, "Open Link in &Private Window"));
