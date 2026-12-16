@@ -149,9 +149,10 @@ transitions and Web Animations share the same physics.
   where they are, list moves are FLIP from the current visual place.
 - **Reduced motion** (OS setting, ANI-004): movement becomes a 110 ms fade or nothing; the new tab scenes hold a
   still frame.
-- **Submenus** (UI-052, 0.4.0): the open item stays lit in the accent with a 2 px accent edge toward its flyout;
-  the flyout grows out of that row (scale 96 % from the row's middle) and carries a matching accent pip on its
-  edge, so the two read as one bridge.
+- **Submenus** (UI-052, 0.4.0): the open item is selected (a 20 % accent tint, a 2 px accent bar on its start edge,
+  its chevron in the accent and turned toward the flyout); the flyout's edge takes the accent and a small caret on
+  it points at the item (beside the menu: level with the row; over it in a narrow sidebar: under the item's
+  chevron, the flyout as narrow as its list). The flyout grows out of the caret (scale 96 %, fade); the caret fades.
 - **Quick Wheel** (UI-060, 0.4.0): no beam or arrow. The selected wedge lit in the accent (brightening toward the
   ring's edge) and, in the gap between it and the hub, a slim arc of light with round caps over a soft glow from the
   hub's rim are one layer, turned to the new wedge by a compositor transform with `--ease-out` (170 ms), so the
