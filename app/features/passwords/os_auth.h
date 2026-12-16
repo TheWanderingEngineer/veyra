@@ -33,6 +33,11 @@ const char* ReauthPlatform();
 // The native window in front if it belongs to this process (the prompt's parent), or null.
 void* ForegroundWindowOfThisProcess();
 
+// Changes whenever the screen locked or the computer went to sleep since the process started (macOS: the
+// screensaver/lock and sleep notifications, watched from the first call on; Windows: always 0, see KNOWN_GAPS).
+// A re-authentication granted in another epoch no longer counts (core/reauth_policy.h GraceCovers). UI thread.
+uint64_t ReauthLockEpoch();
+
 // UI thread. Returns a token for ClearClipboardIfUnchanged, 0 on failure.
 uint64_t CopyToClipboard(const std::string& text_utf8, bool sensitive);
 // Clears the clipboard if nothing was copied since |token|.

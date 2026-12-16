@@ -219,6 +219,7 @@ export const SECTIONS: SettingsSection[] = [
     load: () => import('./PasswordsSection.svelte'),
     entries: [
       { id: 'passwords-offer', text: 'Offer to save passwords sign in login' },
+      { id: 'passwords-reauth', text: 'Ask again after Touch ID Windows Hello confirm minutes' },
       { id: 'passwords-generator', text: 'Generator strong password length symbols' },
       { id: 'passwords-health', text: 'Health weak reused' },
       { id: 'passwords-list', text: 'Saved logins accounts username add edit delete reveal copy' },

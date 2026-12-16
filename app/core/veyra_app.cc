@@ -11,6 +11,7 @@
 #include "app/features/privacy/secure_dns_startup.h"
 #include "app/features/shields/fingerprint_renderer.h"
 #include "app/features/shields/shields_renderer.h"
+#include "app/features/taskmanager/process_report.h"
 #include "app/features/translate/translate_renderer.h"
 #include "app/services/diagnostics/log_files.h"
 #include "app/services/util/utf8_path.h"
@@ -609,6 +610,8 @@ bool VeyraApp::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
                                         CefRefPtr<CefFrame> frame,
                                         CefProcessId source_process,
                                         CefRefPtr<CefProcessMessage> message) {
+  // MEM-007: the task manager asks which process runs this frame.
+  if (source_process == PID_BROWSER && process_report::HandleQuery(browser, frame, message)) return true;
   // PWD-002: a login the user picked in Veyra's UI, for this frame only.
   if (source_process == PID_BROWSER && HandlePasswordMessage(browser, frame, message)) return true;
   // TRN-004/006: the browser's answers for the page's translation script.
