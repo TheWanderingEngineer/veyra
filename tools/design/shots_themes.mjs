@@ -132,7 +132,28 @@ await sidebar.bridge('tabs.new', { url: 'veyra://newtab/' });
 await sidebar.bridge('tabs.new', { url: 'veyra://settings/#appearance' });
 const settings = await Page.open((t) => t.url.startsWith('veyra://settings'));
 await settings.until(`!!document.querySelector('input[name="color-theme"]')`, 15000);
-const newtab = await Page.open((t) => t.url.startsWith('veyra://newtab'));
+// The new tab page shown in the tab (there can be more than one veyra://newtab target, e.g. one kept ready in the
+// background that never draws): the one whose document is visible once its tab is active.
+const pages = new Map();
+// When none is visible (a window behind others reports hidden), the first that answers.
+async function shownPage(prefix) {
+  let alive = null;
+  for (let i = 0; i < 12; i++) {
+    for (const t of (await targets()).filter((x) => x.type === 'page' && x.url.startsWith(prefix))) {
+      try {
+        if (!pages.has(t.id)) pages.set(t.id, await new Page(t).connect());
+        const p = pages.get(t.id);
+        const v = await Promise.race([p.js('document.visibilityState'), sleep(1000).then(() => '')]);
+        if (v === 'visible') return p;
+        if (v && !alive) alive = p;
+      } catch {
+        /* Gone. */
+      }
+    }
+    await sleep(250);
+  }
+  return alive;
+}
 const setup = await sidebar.bridge('wheel.testSetup');
 const wheelOk = !!setup?.ok;
 if (!wheelOk) console.log('info  wheel test mode off: no wheel shots (start with --veyra-wheel-test)');
@@ -149,12 +170,13 @@ async function activate(prefix) {
 async function settled(page, mode) {
   let last = '';
   for (let i = 0; i < 30; i++) {
-    const now = await page.js(`(document.documentElement.dataset.theme || '') + '|' + getComputedStyle(document.documentElement).backgroundColor + getComputedStyle(document.body).backgroundColor`).catch(() => '');
+    const now = await Promise.race([sleep(1500).then(() => ''), page.js(`(document.documentElement.dataset.theme || '') + '|' + getComputedStyle(document.documentElement).backgroundColor + getComputedStyle(document.body).backgroundColor`).catch(() => '')]);
     if (now.startsWith(mode + '|') && now === last) break;
     last = now;
     await sleep(150);
   }
-  await page.js('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))').catch(() => 0);
+  // Two frames, or 600 ms when none come (a window behind others draws no frames; the screenshot forces one).
+  await page.js('new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(() => r(1))); setTimeout(() => r(0), 600); })').catch(() => 0);
   await sleep(400);
 }
 
@@ -235,8 +257,13 @@ for (const theme of themes) {
     await settled(settings, mode);
     await settings.shot(`${tag}-settings`);
     await activate('veyra://newtab');
-    await settled(newtab, mode);
-    await newtab.shot(`${tag}-newtab`);
+    const newtab = await shownPage('veyra://newtab');
+    if (!newtab) {
+      fail(`${tag}-newtab`, 'no visible new tab page');
+    } else {
+      await settled(newtab, mode);
+      await newtab.shot(`${tag}-newtab`);
+    }
     await menuShot(`${tag}-sidebar-menu`);
     if (wheelOk) await wheelShot(`${tag}-wheel`);
   }
