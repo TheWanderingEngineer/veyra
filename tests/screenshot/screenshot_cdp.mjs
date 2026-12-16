@@ -168,6 +168,19 @@ function jpegInfo(buf) {
   return null;
 }
 const near = (a, b, tol = 1) => Math.abs(a - b) <= tol;
+// A PNG with its own color profile (iCCP: macOS captures in the display's color space) stores other numbers for the
+// same color; viewers convert. The page's colors are then compared loosely.
+function hasIcc(buf) {
+  for (let o = 8; o + 8 <= buf.length; ) {
+    const len = buf.readUInt32BE(o);
+    const type = buf.toString('latin1', o + 4, o + 8);
+    if (type === 'iCCP') return true;
+    if (type === 'IDAT') return false;
+    o += 12 + len;
+  }
+  return false;
+}
+const tolFor = (buf) => (hasIcc(buf) ? 32 : 6);
 const close3 = (rgb, want, tol = 6) => !!rgb && rgb.every((v, i) => Math.abs(v - want[i]) <= tol);
 const files = () => new Set(readdirSync(downloadsDir));
 
@@ -289,7 +302,7 @@ if (o) {
   const r = await save(o);
   const p = r && pngInfo(r.data);
   check(!!p && near(p.width, view.w * dpr, 2) && near(p.height, view.h * dpr, 2), 'the visible area PNG has the viewport size', p && `${p.width}x${p.height}`);
-  if (p) check(close3(pngPixel(r.data, Math.round(100 * dpr), Math.round(200 * dpr)), [200, 40, 70]), 'the visible picture is the page');
+  if (p) check(close3(pngPixel(r.data, Math.round(100 * dpr), Math.round(200 * dpr)), [200, 40, 70], tolFor(r.data)), 'the visible picture is the page', JSON.stringify(pngPixel(r.data, Math.round(100 * dpr), Math.round(200 * dpr))) + (hasIcc(r.data) ? ' (color profile in the PNG)' : ''));
   await clickText(o, 'Done').catch(() => {});
   check(!!(await waitClosed()), 'Done closes the tool');
   o.close();
@@ -307,8 +320,8 @@ if (o) {
   check(!!p && near(p.height, 3000 * dpr, 2), 'the full page PNG is as tall as the page', p && `${p.width}x${p.height}`);
   check(!!p && p.width >= view.w * dpr * 0.9 && p.width <= view.w * dpr + 2, 'the full page PNG is as wide as the page', p && `${p.width}`);
   if (p) {
-    check(close3(pngPixel(r.data, Math.round(100 * dpr), Math.round(2650 * dpr)), [40, 90, 200]), 'the part below the fold is in the picture');
-    check(close3(pngPixel(r.data, Math.round(Math.min(view.w - 10, 700) * dpr), Math.round(40 * dpr)), [59, 58, 143]), 'the fixed header is at the top');
+    check(close3(pngPixel(r.data, Math.round(100 * dpr), Math.round(2650 * dpr)), [40, 90, 200], tolFor(r.data)), 'the part below the fold is in the picture', JSON.stringify(pngPixel(r.data, Math.round(100 * dpr), Math.round(2650 * dpr))) + (hasIcc(r.data) ? ' (color profile in the PNG)' : ''));
+    check(close3(pngPixel(r.data, Math.round(Math.min(view.w - 10, 700) * dpr), Math.round(40 * dpr)), [59, 58, 143], tolFor(r.data)), 'the fixed header is at the top');
     check(!close3(pngPixel(r.data, Math.round(100 * dpr), Math.round(1500 * dpr)), [59, 58, 143]), 'the fixed header is not repeated down the page');
   }
   const scroll = await tab.js('scrollY');
