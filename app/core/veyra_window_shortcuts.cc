@@ -28,6 +28,7 @@
 #include "app/core/veyra_window.h"
 #include "app/features/shields/core/tracking_params.h"
 #include "app/features/vault/clipboard.h"
+#include "app/platform/page_test.h"  // commands.testKey on macOS
 #include "app/services/commands/custom_shortcuts.h"
 #include "app/services/commands/recent_commands.h"
 #include "app/services/commands/shortcut_table.h"
@@ -136,34 +137,15 @@ bool CopyText(const std::string& text) {
 }
 
 #if VEYRA_TEST_HOOKS && defined(OS_MAC)
-// commands.testKey on macOS: the Mac virtual key code (Carbon kVK_*) and the
-// characters of a Windows key code; false for keys the test does not use.
-bool MacTestKey(int vk, bool shift, CefKeyEvent* e) {
-  static constexpr unsigned char kLetters[26] = {0x00, 0x0B, 0x08, 0x02, 0x0E, 0x03, 0x05, 0x04, 0x22,
-                                                 0x26, 0x28, 0x25, 0x2E, 0x2D, 0x1F, 0x23, 0x0C, 0x0F,
-                                                 0x01, 0x11, 0x20, 0x09, 0x0D, 0x07, 0x10, 0x06};
-  static constexpr unsigned char kDigits[10] = {0x1D, 0x12, 0x13, 0x14, 0x15, 0x17, 0x16, 0x1A, 0x1C, 0x19};
-  char16_t c = 0;
-  if (vk >= 'A' && vk <= 'Z') {
-    e->native_key_code = kLetters[vk - 'A'];
-    c = static_cast<char16_t>(shift ? vk : vk - 'A' + 'a');
-  } else if (vk >= '0' && vk <= '9') {
-    e->native_key_code = kDigits[vk - '0'];
-    c = static_cast<char16_t>(vk);
-  } else if (vk == commands::vk::kEscape) {
-    e->native_key_code = 0x35;
-    c = 0x1B;
-  } else if (vk == commands::vk::kTab) {
-    e->native_key_code = 0x30;
-    c = 0x09;
-  } else if (vk == commands::vk::kReturn) {
-    e->native_key_code = 0x24;
-    c = 0x0D;
-  } else {
-    return false;
-  }
-  e->character = e->unmodified_character = c;
-  return true;
+// commands.testKey on macOS: the character page_test_mac.mm posts for a
+// Windows key code (lower case; Shift comes with the modifiers), "" for keys
+// the test does not use.
+std::string MacTestKeyText(int vk) {
+  if (vk >= 'A' && vk <= 'Z') return std::string(1, static_cast<char>(vk - 'A' + 'a'));
+  if (vk >= '0' && vk <= '9') return std::string(1, static_cast<char>(vk));
+  if (vk == commands::vk::kEscape) return "\x1b";
+  if (vk == commands::vk::kReturn) return "\n";
+  return std::string();
 }
 #endif
 
@@ -328,7 +310,7 @@ bool VeyraWindow::HandleCommandListBridge(const std::string& cmd, CefRefPtr<CefD
   }
   if (CommandsTest().active && cmd == "commands.testKey") {
     // {key: "<key string>", target: "ui" | "tab"}: a key down and up sent to the sidebar's or the active tab's
-    // browser through CefBrowserHost::SendKeyEvent (OnPreKeyEvent, the page, OnKeyEvent: the real path).
+    // browser (OnPreKeyEvent, the page, OnKeyEvent: the real path).
     const std::string spec = StringArg(args, "key", 64);
     const std::optional<commands::Chord> chord = commands::ParseChord(spec, commands::CurrentPlatform());
     Tab* active = ActiveTab();
@@ -338,26 +320,34 @@ bool VeyraWindow::HandleCommandListBridge(const std::string& cmd, CefRefPtr<CefD
       callback->Failure(400, "expected {key: a key string, target?: ui|tab}");
       return true;
     }
-    CefKeyEvent e;
-    e.type = KEYEVENT_RAWKEYDOWN;
-    e.windows_key_code = chord->key;
-    e.native_key_code = 0;
-#if defined(OS_MAC)
-    // macOS builds the key event from the Mac key code and characters (CefBrowserHost::SendKeyEvent).
-    if (!MacTestKey(chord->key, (chord->mods & commands::kShift) != 0, &e)) {
-      callback->Failure(400, "no Mac key code for this key in the test hook");
-      return true;
-    }
-#endif
     uint32_t m = 0;
     if (chord->mods & commands::kCtrl) m |= EVENTFLAG_CONTROL_DOWN;
     if (chord->mods & commands::kShift) m |= EVENTFLAG_SHIFT_DOWN;
     if (chord->mods & commands::kAlt) m |= EVENTFLAG_ALT_DOWN;
     if (chord->mods & commands::kMeta) m |= EVENTFLAG_COMMAND_DOWN;
+#if defined(OS_MAC)
+    // macOS: CefBrowserHost::SendKeyEvent does not reach the key handlers of a windowed browser; the key goes to
+    // Veyra's own event queue instead (app/platform/page_test.h, never global input), to the focused browser.
+    const CefWindowHandle handle = window_ ? window_->GetWindowHandle() : CefWindowHandle();
+    const std::string text = MacTestKeyText(chord->key);
+    if (!handle || text.empty()) {
+      callback->Failure(400, "no Mac key for this key in the test hook");
+      return true;
+    }
+    platform::ActivateOwnWindowForTest(handle);
+    target->GetHost()->SetFocus(true);
+    platform::PostKeysToOwnWindow(handle, text, m);
+#else
+    // Windows: CefBrowserHost::SendKeyEvent.
+    CefKeyEvent e;
+    e.type = KEYEVENT_RAWKEYDOWN;
+    e.windows_key_code = chord->key;
+    e.native_key_code = 0;
     e.modifiers = m;
     target->GetHost()->SendKeyEvent(e);
     e.type = KEYEVENT_KEYUP;
     target->GetHost()->SendKeyEvent(e);
+#endif
     callback->Success("{\"ok\":true}");
     return true;
   }

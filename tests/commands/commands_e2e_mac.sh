@@ -7,7 +7,7 @@
 #
 # One fresh profile under /tmp (--use-mock-keychain --veyra-test-file-keystore: nothing touches the login keychain),
 # the test-only CDP port and --veyra-commands-test; typing goes in as DevTools Input events, shortcut keys are posted
-# to Veyra's own browsers (commands.testKey: CefBrowserHost::SendKeyEvent), never OS input. Prints PASS / FAIL /
+# to Veyra's own event queue (commands.testKey, app/platform/page_test.h), never OS input. Prints PASS / FAIL /
 # INFO lines; exit code 0 = pass.
 #
 #   tests/commands/commands_e2e_mac.sh [path/to/Veyra.app] [--keep]

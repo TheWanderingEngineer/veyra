@@ -179,7 +179,7 @@ The collection adapters (`app/features/sync/collections`) run in the Windows syn
 | Sync of custom keys | One synced pref per platform (`shortcuts.win`, `shortcuts.mac`): the whole list is last-writer-wins, so two devices changing different commands at the same time keep only the later list | Rare: a change on one device can be lost when another device changes its keys at the same moment | KEY-002, SYNC |
 | Address bar actions | Commands of the registry and Settings rows only: no extension actions, no bookmarks or history actions, no "Ask AI". Settings rows come from the search entries of the Settings sections (`sections.ts`) | — | OMN-011 |
 | Recording one key at a time | One recording per window; leaving the window, the page or 60 seconds end it | — | KEY-002 |
-| Human checks | The e2e tests drive everything through DevTools input and keys sent into Veyra's own browsers (`CefBrowserHost::SendKeyEvent`): real typing with an IME, a real keyboard on the Mac, VoiceOver / Narrator on the shortcut list and the Arabic layout of the section are not checked by a person yet | — | OMN-011, KEY-002, KEY-005 |
+| Human checks | The e2e tests drive everything through DevTools input and keys sent into Veyra's own browsers (`CefBrowserHost::SendKeyEvent` on Windows, key events posted to Veyra's own event queue on the Mac): real typing with an IME, a real keyboard on the Mac, VoiceOver / Narrator on the shortcut list and the Arabic layout of the section are not checked by a person yet | — | OMN-011, KEY-002, KEY-005 |
 
 ## Veyra Agent Connector (AGT-*)
 
