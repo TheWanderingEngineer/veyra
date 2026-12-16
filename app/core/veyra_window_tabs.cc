@@ -188,18 +188,34 @@ int VeyraWindow::InsertNewTab(const std::string& url,
   // (EnsureTabCreated), like a lazily restored tab: loading it hidden gains
   // nothing (it is local) and its hidden renderer runs at idle priority, so a
   // busy machine kept it "loading" for up to a minute (IsNewTabPageUrl).
-  const bool lazy = options.lazy || (!options.activate && !options.batch && IsNewTabPageUrl(url));
+  // WS-002: the space it opens in: a known group's, the one asked for, else the shown one. A tab of a space that
+  // is not shown waits as a placeholder (created when its space is shown and it is activated).
+  std::string space = options.space.empty() ? active_space_ : ResolveSpace(options.space);
+  if (options.group) {
+    if (const tabs::TabStripModel* in = StripOfGroup(options.group)) space = SpaceOfStrip(in);
+  }
+  const bool shown = space == active_space_;
+  tab->space = space;
+  tab->last_used_ms = options.last_used_ms > 0 ? options.last_used_ms : WallNowMs();  // TAB-013.
+  const bool lazy = options.lazy || !shown || (!options.activate && !options.batch && IsNewTabPageUrl(url));
   tab->lazy = lazy;
   tab->dup_check = tab->dup_fresh = options.check_duplicate;  // TAB-012.
   if (options.ghost) StartGhost(*tab, options.ghost_minutes, options.ghost_idle_ms);  // TAB-017.
   tab->moved_from_window = moved_from_window_;  // TAB-016 (a window opened for a move).
   const int id = tab->id;
   tabs_.push_back(std::move(tab));
-  strip_.Insert(id, options.index, options.pinned, options.group);
+  StripOfSpace(space).Insert(id, options.index, options.pinned, options.group);
   SyncTabOrder();
   if (!lazy) pending_tab_ids_.push_back(id);
-  if (options.activate || (!options.batch && active_tab_id_ == 0)) {
+  if (shown && (options.activate || (!options.batch && active_tab_id_ == 0))) {
     active_tab_id_ = id;
+  } else if (!shown && options.activate && !options.batch) {
+    if (const Tab* created = FindTabById(id)) {
+      const TabInfo info = MakeTabInfo(*created);
+      NotifyFeatures([&](Feature& f) { f.OnTabCreated(info); });
+    }
+    SwitchSpace(space, id);  // Opened to be shown: its space comes forward (a reopened closed tab).
+    return id;
   }
   if (const Tab* created = FindTabById(id)) {
     const TabInfo info = MakeTabInfo(*created);
@@ -214,6 +230,8 @@ int VeyraWindow::InsertNewTab(const std::string& url,
 }
 
 void VeyraWindow::OpenInitialTabs() {
+  LoadSpaceList();       // WS-002.
+  ScheduleAutoClose();   // TAB-013 (only when the setting is on).
   if (adopting_) {
     // Tabs moved from another window (MoveTabsToNewWindow): already in tabs_
     // and strip_; their native windows join this window's container now.
@@ -233,6 +251,7 @@ void VeyraWindow::OpenInitialTabs() {
     StartNextTabCreation();
     return;
   }
+  active_space_ = NewWindowSpace();  // WS-002 (a restored window: its active tab's, below).
   if (initial_tabs_.empty()) {
     for (const std::string& url : initial_urls_) {
       RestoredTab tab;
@@ -243,6 +262,17 @@ void VeyraWindow::OpenInitialTabs() {
   initial_urls_.clear();
   DropExpiredRestoredGhosts();  // TAB-017.
   if (initial_tabs_.empty()) return;
+  // WS-002: the space of the tab that was active (a new window: the space of the window used last). A group lives
+  // in the space of its first tab.
+  const size_t shown_index = static_cast<size_t>(
+      std::clamp(initial_active_index_, 0, static_cast<int>(initial_tabs_.size()) - 1));
+  if (!initial_tabs_[shown_index].space.empty()) active_space_ = ResolveSpace(initial_tabs_[shown_index].space);
+  auto space_of_group = [&](int group_id) {
+    for (const RestoredTab& t : initial_tabs_) {
+      if (t.group_id == group_id && !t.pinned) return t.space.empty() ? active_space_ : ResolveSpace(t.space);
+    }
+    return active_space_;
+  };
   // Window-local group ids of the session -> new process-wide ids.
   std::map<int, int> group_ids;
   for (const TabGroupInfo& g : initial_groups_) {
@@ -253,7 +283,7 @@ void VeyraWindow::OpenInitialTabs() {
                                                    : std::string(tabs::kDefaultGroupColor);
     group.collapsed = g.collapsed;
     group.mirror_id = is_private_ ? std::string() : g.mirror_id;
-    if (strip_.AddGroup(group)) group_ids[g.id] = group.id;
+    if (StripOfSpace(space_of_group(g.id)).AddGroup(group)) group_ids[g.id] = group.id;
   }
   const int active = std::clamp(initial_active_index_, 0,
                                 static_cast<int>(initial_tabs_.size()) - 1);
@@ -277,12 +307,15 @@ void VeyraWindow::OpenInitialTabs() {
     options.keep_awake = t.keep_awake;  // MEM-009.
     options.ghost_minutes = t.ghost_minutes;
     options.ghost_idle_ms = t.ghost ? tabs::RestoredIdleMs(t.ghost_last_used_ms, GhostWallMs()) : 0;
+    options.space = t.space;              // WS-002 ("": the shown space).
+    options.last_used_ms = t.last_used_ms;  // TAB-013.
     const bool internal = t.url.empty() || IsUiUrl(t.url);
     InsertNewTab(internal ? std::string(kNewTabPageUrl) : t.url, options);
   }
   initial_tabs_.clear();
   initial_groups_.clear();
   moved_from_window_ = 0;
+  if (active_tab_id_ == 0 && strip_.count() > 0) active_tab_id_ = strip_.tabs().front().id;
   if (active_tab_id_ == 0 && !tabs_.empty()) active_tab_id_ = tabs_.front()->id;
   EnsureActiveTabVisible();
   NotifyStripChanged();
@@ -293,13 +326,36 @@ void VeyraWindow::OpenInitialTabs() {
 void VeyraWindow::SyncTabOrder() {
   std::vector<std::unique_ptr<Tab>> ordered;
   ordered.reserve(tabs_.size());
-  for (const tabs::TabEntry& e : strip_.tabs()) {
-    auto it = std::find_if(tabs_.begin(), tabs_.end(),
-                           [&](const auto& t) { return t && t->id == e.id; });
-    if (it == tabs_.end()) continue;
-    (*it)->pinned = e.pinned;
-    (*it)->group = e.group;
-    ordered.push_back(std::move(*it));
+  std::map<int, size_t> at;
+  for (size_t i = 0; i < tabs_.size(); ++i) {
+    if (tabs_[i]) at[tabs_[i]->id] = i;
+  }
+  auto take = [&](const tabs::TabStripModel& strip, const std::string& space) {
+    for (const tabs::TabEntry& e : strip.tabs()) {
+      auto it = at.find(e.id);
+      if (it == at.end() || !tabs_[it->second]) continue;
+      std::unique_ptr<Tab>& t = tabs_[it->second];
+      t->pinned = e.pinned;
+      t->group = e.group;
+      t->space = space;
+      ordered.push_back(std::move(t));
+    }
+  };
+  // WS-002: every space's tabs, in the list's order (the shown space's are strip_).
+  if (parked_spaces_.empty()) {
+    take(strip_, active_space_);
+  } else {
+    for (const spaces::Space& s : space_list_) {
+      if (s.id == active_space_) {
+        take(strip_, s.id);
+      } else if (auto p = parked_spaces_.find(s.id); p != parked_spaces_.end()) {
+        take(p->second.strip, s.id);
+      }
+    }
+    if (!spaces::FindSpace(space_list_, active_space_)) take(strip_, active_space_);
+    for (const auto& [id, p] : parked_spaces_) {
+      if (!spaces::FindSpace(space_list_, id)) take(p.strip, id);
+    }
   }
   // Tabs that left the strip (closing) stay at the end until erased.
   for (auto& t : tabs_) {
@@ -325,12 +381,19 @@ void VeyraWindow::NotifyStripChanged() {
   }
   const std::vector<TabGroupInfo> groups = GroupInfos();
   NotifyFeatures([&](Feature& f) { f.OnTabStripChanged(window_id_, infos, groups); });
+  PushSpacesState();  // WS-002 (sent only when it changed).
   PushState();
 }
 
 std::vector<TabGroupInfo> VeyraWindow::GroupInfos() const {
   std::vector<TabGroupInfo> out;
-  for (const tabs::TabGroup& g : strip_.OrderedGroups()) {
+  // WS-002: the groups of every space (the session keeps them all; GroupsState has the shown space's only).
+  std::vector<tabs::TabGroup> all = strip_.OrderedGroups();
+  for (const auto& [space, parked] : parked_spaces_) {
+    const std::vector<tabs::TabGroup> more = parked.strip.OrderedGroups();
+    all.insert(all.end(), more.begin(), more.end());
+  }
+  for (const tabs::TabGroup& g : all) {
     TabGroupInfo info;
     info.id = g.id;
     info.title = g.title;
@@ -385,8 +448,11 @@ bool VeyraWindow::KeepWindowOpenFor(const std::vector<int>& closing_ids) {
   if (!window_ || closing_) return false;
   const std::set<int> leaving(closing_ids.begin(), closing_ids.end());
   for (const auto& t : tabs_) {
-    if (!t->closing && !leaving.count(t->id)) return false;  // Another tab stays (pinned ones too).
+    // Another tab of the shown space stays (pinned ones too). WS-002: other spaces' tabs do not count.
+    if (!t->closing && !leaving.count(t->id) && t->space == active_space_) return false;
   }
+  // WS-002: only tabs of other spaces go: the shown space keeps its tabs.
+  if (std::none_of(closing_ids.begin(), closing_ids.end(), [&](int id) { return strip_.Contains(id); })) return false;
   // TAB-001 (0.3.2, the owner: "closing all tabs does NOT close the
   // browser"): the last tab never takes the window with it, on every path
   // (Ctrl/Cmd+W, the row's X, middle click, the tab menu, "Close other
@@ -431,9 +497,9 @@ void VeyraWindow::NoteTabShown(int id) {
 void VeyraWindow::CloseTab(int id) {
   Tab* tab = FindTabById(id);
   if (!tab || tab->closing) return;
-  if (IsNewTabPageUrl(tab->url) && !tab->can_go_back && !tab->ghost && !tab->pinned &&
+  if (IsNewTabPageUrl(tab->url) && !tab->can_go_back && !tab->ghost && !tab->pinned && strip_.Contains(id) &&
       std::none_of(tabs_.begin(), tabs_.end(),
-                   [&](const auto& t) { return t->id != id && !t->closing; })) {
+                   [&](const auto& t) { return t->id != id && !t->closing && t->space == active_space_; })) {
     return;  // The only tab is a fresh new tab page: it would be replaced by one.
   }
   KeepWindowOpenFor({id});  // The last tab: a new tab page first (TAB-001).
@@ -457,7 +523,7 @@ void VeyraWindow::CloseTab(int id) {
   tab->closing = true;
   // Leaves the strip now (its group may go away); the features hear about
   // it in EraseTab (OnTabClosed), not as a strip change.
-  strip_.Remove(id);
+  if (tabs::TabStripModel* strip = StripOfTab(id)) strip->Remove(id);  // WS-002: maybe another space's.
   SyncTabOrder();
   if (tab->browser) {
     // Runs unload handlers; OnBeforeClose finishes the job. Waits for a
@@ -534,7 +600,8 @@ bool VeyraWindow::IsTabMuted(int id) const {
 }
 
 bool VeyraWindow::PinTab(int id, bool pinned) {
-  if (!strip_.SetPinned(id, pinned)) return false;
+  tabs::TabStripModel* strip = StripOfTab(id);  // WS-002: any space (pinned tabs in sync).
+  if (!strip || !strip->SetPinned(id, pinned)) return false;
   NotifyStripChanged();
   return true;
 }
@@ -796,6 +863,8 @@ void VeyraWindow::RestoreTabHere(const RestoredTab& restored,
   options.favicon = restored.favicon;
   options.muted = restored.muted;
   options.keep_awake = restored.keep_awake;  // MEM-009.
+  // WS-002: back in its space if it still exists (shown then); a group of the shown space is matched above.
+  if (!group_id && spaces::FindSpace(space_list_, restored.space)) options.space = restored.space;
   if (group_id) options.index = strip_.GroupRange(group_id)->second + 1;
   const int id = InsertNewTab(url, options);
   if (id && group && !restored.pinned && !group_id) {
@@ -879,6 +948,8 @@ bool VeyraWindow::MoveTabsToNewWindow(const std::vector<int>& ids) {
       t.ghost = tab->ghost;  // TAB-017: stays a ghost (idle time starts again).
       t.ghost_minutes = tab->ghost_minutes;
       t.keep_awake = tab->keep_awake;  // MEM-009.
+      t.space = tab->space;            // WS-002.
+      t.last_used_ms = tab->last_used_ms;
       spec.tabs.push_back(std::move(t));
     }
     NoteUndoMove(CreateRestored(spec, is_private_, profile_->id(), window_id_), order);  // TAB-016.
@@ -890,6 +961,7 @@ bool VeyraWindow::MoveTabsToNewWindow(const std::vector<int>& ids) {
       new VeyraWindow({}, 0, is_private_, profile_->id());
   target->adopting_ = true;
   target->adopted_active_id_ = moved_active;
+  target->active_space_ = active_space_;  // WS-002: the tabs keep their space.
   for (const tabs::TabGroup& g : groups) target->strip_.AddGroup(g);
   for (int id : order) {
     auto it = std::find_if(tabs_.begin(), tabs_.end(),

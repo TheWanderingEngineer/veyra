@@ -278,6 +278,18 @@ struct AmbientItem {
   bool operator==(const AmbientItem&) const = default;
 };
 
+// Spaces (PlainRecord.space = 22, client 0.4.0, collection "spaces_<sync id>"; WS-002): one space of the profile's
+// list. spaces_sync.h has the rules.
+struct SpaceItem {
+  std::string space_id;  // 1
+  std::string name;      // 2
+  std::string icon;      // 3
+  std::string color;     // 4
+  int64_t order = 0;     // 5
+  UnknownFields unknown;
+  bool operator==(const SpaceItem&) const = default;
+};
+
 struct PlainRecord {
   uint32_t schema = 0;    // 1
   bool deleted = false;   // 2
@@ -296,6 +308,7 @@ struct PlainRecord {
   std::optional<ReadingListItem> reading_list;      // 19
   std::optional<ClipboardItem> clipboard;           // 20
   std::optional<AmbientItem> ambient;               // 21
+  std::optional<SpaceItem> space;                   // 22
   UnknownFields unknown;
   bool operator==(const PlainRecord&) const = default;
 

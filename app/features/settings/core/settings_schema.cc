@@ -1,6 +1,7 @@
 #include "app/features/settings/core/settings_schema.h"
 
 #include "app/features/settings/core/palette_spec.h"
+#include "app/features/spaces/core/tab_tidy.h"
 
 #include <algorithm>
 #include <cctype>
@@ -181,6 +182,9 @@ const std::vector<KeySpec>& EditableKeys() {
     out.push_back({kDownloadsWarnRiskyKey, Kind::kBool});  // DL-010
     out.push_back({kBookmarksBarKey, Kind::kBool});
     out.push_back({kHttpsOnlyKey, Kind::kBool});  // SEC-020
+    // TAB-013: "Close tabs not used for X days" (app/features/spaces/core/tab_tidy.h).
+    out.push_back({spaces::kAutoClosePref, Kind::kEnum,
+                   {std::begin(spaces::kAutoCloseChoices), std::end(spaces::kAutoCloseChoices)}});
     std::sort(out.begin(), out.end(),
               [](const KeySpec& a, const KeySpec& b) { return a.key < b.key; });
     return out;

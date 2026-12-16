@@ -244,7 +244,7 @@ void VeyraWindow::SleepTab(int id, bool manual_single, SleepDone done) {
     if (done) done(outcome);
   };
   Tab* tab = FindTabById(id);
-  if (!tab || tab->closing || closing_ || !strip_.Contains(id)) {
+  if (!tab || tab->closing || closing_ || !InAnyStrip(id)) {  // WS-002: other spaces' tabs sleep too.
     return finish(tabs::SleepOutcome::kUnknownTab);
   }
   if (id == active_tab_id_) return finish(tabs::SleepOutcome::kActive);
@@ -299,7 +299,7 @@ void VeyraWindow::FinishSleep(int id, CefRefPtr<CefBrowser> browser, bool manual
       }
     }
   }
-  if (!tab || tab->closing || closing_ || !strip_.Contains(id) || !tab->browser ||
+  if (!tab || tab->closing || closing_ || !InAnyStrip(id) || !tab->browser ||
       !tab->browser->IsSame(browser)) {
     return finish(tabs::SleepOutcome::kNotLoaded);
   }

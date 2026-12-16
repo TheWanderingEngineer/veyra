@@ -114,6 +114,7 @@ VeyraWindow::UndoScope::UndoScope(VeyraWindow* w, std::optional<tabs::UndoKind> 
   rec.entry.kind = *kind;
   rec.entry.before = w->strip_;
   rec.entry.active_id = w->active_tab_id_;
+  rec.entry.space = w->active_space_;  // WS-002.
   rec.depth = 1;
   w->undo_rec_ = std::move(rec);
 }
@@ -176,6 +177,9 @@ void VeyraWindow::EndUndo() {
 int VeyraWindow::UndoGroupId(int old_id) const {
   for (const VeyraWindow* w : LiveWindows()) {
     if (w->strip_.FindGroup(old_id)) return AllocateGroupId();
+    for (const auto& [space, parked] : w->parked_spaces_) {  // WS-002.
+      if (parked.strip.FindGroup(old_id)) return AllocateGroupId();
+    }
   }
   return old_id > 0 ? old_id : AllocateGroupId();
 }
@@ -183,6 +187,11 @@ int VeyraWindow::UndoGroupId(int old_id) const {
 bool VeyraWindow::Undo() {
   if (closing_ || !window_) return false;
   while (std::optional<tabs::UndoEntry> entry = undo_.Pop()) {
+    // WS-002: an action in another space is undone there (shown first); one in a deleted space is skipped.
+    if (!entry->space.empty() && entry->space != active_space_) {
+      if (!spaces::FindSpace(space_list_, entry->space)) continue;
+      SwitchSpace(entry->space);
+    }
     std::vector<std::string> reopened_urls;
     bool reopened_active = false;
     if (entry->kind == tabs::UndoKind::kMoveToWindow) {

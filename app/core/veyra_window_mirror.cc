@@ -23,12 +23,19 @@ bool IsPngDataUrl(const std::string& s) {
   return s.rfind("data:image/png;base64,", 0) == 0 && s.size() <= 8 * 1024;
 }
 
+int PinnedCount(const tabs::TabStripModel& strip) {
+  int pinned = 0;
+  for (const tabs::TabEntry& e : strip.tabs()) pinned += e.pinned ? 1 : 0;
+  return pinned;
+}
+
 }  // namespace
 
 bool VeyraWindow::SetGroupMirrorId(int group_id, const std::string& mirror_id) {
-  if (is_private_ || !strip_.FindGroup(group_id)) return false;
-  if (strip_.FindGroup(group_id)->mirror_id == mirror_id) return true;
-  strip_.SetGroupMirrorId(group_id, mirror_id);
+  tabs::TabStripModel* strip = StripOfGroup(group_id);  // WS-002: the group may be in another space.
+  if (is_private_ || !strip) return false;
+  if (strip->FindGroup(group_id)->mirror_id == mirror_id) return true;
+  strip->SetGroupMirrorId(group_id, mirror_id);
   if (mirror_id.empty()) {
     for (auto& tab : tabs_) {
       if (tab->group == group_id) tab->mirror_id.clear();
@@ -70,7 +77,8 @@ int VeyraWindow::OpenMirrorGroup(const TabGroupInfo& group, const std::vector<Re
 
 int VeyraWindow::OpenMirrorTab(int group_id, int index, const RestoredTab& tab) {
   if (is_private_ || closing_) return 0;
-  const auto range = strip_.GroupRange(group_id);
+  const tabs::TabStripModel* strip = StripOfGroup(group_id);  // WS-002 (InsertNewTab follows the group).
+  const auto range = strip ? strip->GroupRange(group_id) : std::nullopt;
   if (!range) return 0;
   const int size = range->second - range->first + 1;
   NewTabOptions options;
@@ -89,26 +97,40 @@ int VeyraWindow::OpenMirrorTab(int group_id, int index, const RestoredTab& tab) 
 }
 
 bool VeyraWindow::MoveTabIntoGroup(int tab_id, int group_id, int index) {
-  if (!strip_.Contains(tab_id) || !strip_.FindGroup(group_id)) return false;
+  tabs::TabStripModel* group_strip = StripOfGroup(group_id);
+  if (!InAnyStrip(tab_id) || !group_strip) return false;
+  // WS-002: a tab in another space than the group goes to the group's space first.
+  if (StripOfTab(tab_id) != group_strip) {
+    MoveTabsToSpace({tab_id}, SpaceOfStrip(group_strip));
+    group_strip = StripOfGroup(group_id);
+    if (!group_strip || StripOfTab(tab_id) != group_strip) return false;
+  }
+  tabs::TabStripModel& strip = *group_strip;
   // The final strip position: before the group's |index|-th other tab, or after its last one.
   std::vector<int> order;
-  for (const tabs::TabEntry& e : strip_.tabs()) {
+  for (const tabs::TabEntry& e : strip.tabs()) {
     if (e.id != tab_id) order.push_back(e.id);
   }
   std::vector<int> members;
-  for (int id : strip_.GroupTabs(group_id)) {
+  for (int id : strip.GroupTabs(group_id)) {
     if (id != tab_id) members.push_back(id);
   }
-  int at = strip_.IndexOf(tab_id);
+  int at = strip.IndexOf(tab_id);
   if (!members.empty()) {
     const size_t k = static_cast<size_t>(std::clamp(index, 0, static_cast<int>(members.size())));
     const int anchor = k < members.size() ? members[k] : members.back();
     at = static_cast<int>(std::find(order.begin(), order.end(), anchor) - order.begin());
     if (k >= members.size()) ++at;
   }
-  const tabs::TabEntry* e = strip_.Find(tab_id);
-  if (e->group == group_id && strip_.IndexOf(tab_id) == at) return true;
-  MoveTab(tab_id, at, group_id, /*pinned=*/false);
+  const tabs::TabEntry* e = strip.Find(tab_id);
+  if (e->group == group_id && strip.IndexOf(tab_id) == at) return true;
+  if (&strip == &strip_) {
+    MoveTab(tab_id, at, group_id, /*pinned=*/false);
+  } else {
+    if (e->pinned) strip.SetPinned(tab_id, false);
+    strip.Move(tab_id, at, group_id);
+    NotifyStripChanged();
+  }
   return true;
 }
 
@@ -126,14 +148,18 @@ bool VeyraWindow::RetargetSleepingTab(int tab_id, const RestoredTab& tab) {
 
 int VeyraWindow::OpenPinnedMirrorTab(int index, const RestoredTab& tab) {
   if (is_private_ || closing_) return 0;
-  int pinned = 0;
-  for (const tabs::TabEntry& e : strip_.tabs()) pinned += e.pinned ? 1 : 0;
+  // |index| among the window's pinned tabs (every space, in order); the tab opens in the shown space (WS-002).
+  int before = 0;
+  for (const auto& t : tabs_) {
+    if (t->space == active_space_) break;
+    before += !t->closing && t->pinned ? 1 : 0;
+  }
   NewTabOptions options;
   options.activate = false;
   options.batch = true;
   options.lazy = true;
   options.pinned = true;
-  options.index = std::clamp(index, 0, pinned);  // pinned tabs come first in the strip
+  options.index = std::clamp(index - before, 0, PinnedCount(strip_));  // pinned tabs come first in the strip
   options.title = tab.title;
   options.custom_title = tab.custom_title;
   options.favicon = tab.favicon;
@@ -144,18 +170,29 @@ int VeyraWindow::OpenPinnedMirrorTab(int index, const RestoredTab& tab) {
 }
 
 bool VeyraWindow::MovePinnedMirrorTab(int tab_id, int index) {
-  const tabs::TabEntry* e = strip_.Find(tab_id);
+  tabs::TabStripModel* strip = StripOfTab(tab_id);
+  const tabs::TabEntry* e = strip ? strip->Find(tab_id) : nullptr;
   if (!e || !e->pinned) return false;
-  int pinned = 0;
-  for (const tabs::TabEntry& t : strip_.tabs()) pinned += t.pinned ? 1 : 0;
-  const int at = std::clamp(index, 0, pinned - 1);
-  if (strip_.IndexOf(tab_id) == at) return true;
-  MoveTab(tab_id, at, 0);
+  // |index| among the window's pinned tabs (every space, in order): it moves among its own space's (WS-002).
+  const std::string space = SpaceOfStrip(strip);
+  int before = 0;
+  for (const auto& t : tabs_) {
+    if (t->space == space) break;
+    before += !t->closing && t->pinned ? 1 : 0;
+  }
+  const int at = std::clamp(index - before, 0, PinnedCount(*strip) - 1);
+  if (strip->IndexOf(tab_id) == at) return true;
+  if (strip == &strip_) {
+    MoveTab(tab_id, at, 0);
+  } else {
+    strip->Move(tab_id, at, 0);
+    NotifyStripChanged();
+  }
   return true;
 }
 
 void VeyraWindow::CloseTabKeepWindow(int tab_id) {
-  if (!strip_.Contains(tab_id) || closing_) return;
+  if (!InAnyStrip(tab_id) || closing_) return;  // WS-002: any space.
   int open = 0;
   for (const auto& t : tabs_) open += t->closing ? 0 : 1;
   if (open <= 1 || strip_.ClosingClosesWindow({tab_id})) {

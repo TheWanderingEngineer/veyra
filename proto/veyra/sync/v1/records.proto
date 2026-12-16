@@ -25,6 +25,7 @@ message PlainRecord {
     ReadingListItem reading_list = 19;  // collection "readinglist_<sync id>" (client 0.2.8)
     ClipboardItem clipboard = 20;       // collection "clipboard_<sync id>" (client 0.2.9)
     AmbientItem ambient = 21;           // collection "ambient_<sync id>" (client 0.2.10)
+    SpaceItem space = 22;               // collection "spaces_<sync id>" (client 0.4.0)
   }
 }
 
@@ -284,4 +285,16 @@ message AmbientItem {
   string thumb = 9;        // source: "" or a small poster as a data:image/ URL (at most 48 KiB)
   int64 created_ms = 10;   // mix / source: when it was first saved (sources are listed oldest first)
   string value = 11;       // default mix: a preset id ("focus") or "mix:<mix item_id>"
+}
+
+// Spaces (WS-002, collection "spaces_<sync id>", client 0.4.0): one space of the profile's list (name, icon, color,
+// order). Which tab is in which space stays on each device. One last-writer-wins unit per space, ordered by
+// (PlainRecord.hlc, PlainRecord.device_id): an edit replaces the whole item, a delete is a tombstone (space_id only)
+// that wins over every older write. The list is sorted by (order, space_id).
+message SpaceItem {
+  string space_id = 1;  // "default" (the first space every profile has) or 32 lowercase hex
+  string name = 2;      // at most 40 code points, no control characters
+  string icon = 3;      // "" (first letter), one emoji or "i:<built-in icon>" (at most 32 bytes)
+  string color = 4;     // a tab group palette id ("blue", ...) or "#rrggbb"
+  int64 order = 5;      // position in the list (ties: by space_id)
 }

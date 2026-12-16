@@ -46,6 +46,8 @@
 #include "app/core/tabs/tab_undo.h"
 #include "app/core/window_layout.h"
 #include "app/features/feature.h"
+#include "app/features/spaces/core/space_list.h"
+#include "app/features/spaces/core/tab_tidy.h"
 #include "app/platform/tab_host.h"
 #include "app/platform/window_frame.h"
 #include "app/services/commands/command_registry.h"
@@ -937,6 +939,10 @@ class VeyraWindow : public CefWindowDelegate,
     int64_t ghost_idle_ms = 0;
     bool muted = false;  // TAB-005: muted from the start (session restore).
     bool keep_awake = false;  // MEM-009: never sleeps (session restore).
+    // WS-002: the space it opens in ("": the shown space; a known group decides) and TAB-013: when it was last
+    // used (restore; 0: now).
+    std::string space;
+    int64_t last_used_ms = 0;
   };
 
   struct Tab {
@@ -1036,6 +1042,9 @@ class VeyraWindow : public CefWindowDelegate,
     mutable tabs::SmartTitle short_title;
     // TAB-016: moved here from that window (TAB-002); an undo moves it back.
     int moved_from_window = 0;
+    // WS-002: the space it is in (the shown one: in strip_, else in parked_spaces_). TAB-013: last used (wall ms).
+    std::string space;
+    int64_t last_used_ms = 0;
 
     const std::string& display_title() const { return custom_title.empty() ? title : custom_title; }
   };
@@ -1610,6 +1619,45 @@ class VeyraWindow : public CefWindowDelegate,
   // TAB-018: the shorter title the sidebar shows (setting tabs.shortTitles).
   void FillTabsPlus2State(CefRefPtr<CefDictionaryValue> out, const Tab& tab) const;
   bool ShortTitlesEnabled() const;
+
+  // ---- WS-002 Spaces and TAB-013 tidy (app/core/veyra_window_spaces.cc, docs/bridge/spaces.md). strip_ holds
+  // the shown space's tabs; the other spaces' tabs wait in their own strips, hidden (lazy once they sleep). With
+  // one space nothing is parked and the window works as before.
+  struct ParkedSpace {
+    tabs::TabStripModel strip;
+    int active_id = 0;  // Shown again with the space.
+  };
+  std::map<std::string, ParkedSpace, std::less<>> parked_spaces_;
+  std::string active_space_ = spaces::kDefaultSpaceId;
+  std::vector<spaces::Space> space_list_ = spaces::DefaultSpaces();  // The profile's list (pref spaces.list).
+  std::string spaces_state_sent_;  // The last "spaces.state" (sent again only when it changes).
+  bool auto_close_timer_ = false;
+  int auto_closed_ = 0;  // Tests.
+  bool HandleSpacesCommand(const std::string& cmd, CefRefPtr<CefDictionaryValue> args,
+                           CefRefPtr<Callback> callback);
+  void LoadSpaceList();
+  void OnSpaceListChanged();  // The pref changed (here, in another window, or by sync).
+  void SaveSpaceList(const std::vector<spaces::Space>& list);
+  std::string ResolveSpace(std::string_view id) const;  // A listed space, else the first one.
+  std::string NewWindowSpace() const;                    // The space a new window shows.
+  bool SwitchSpace(const std::string& id, int activate_id = 0);
+  bool SwitchSpaceBy(int delta);
+  bool MoveTabsToSpace(const std::vector<int>& ids, const std::string& space);
+  bool DeleteSpace(const std::string& id, const std::string& move_to, bool close_tabs);
+  tabs::TabStripModel* StripOfTab(int id);
+  tabs::TabStripModel* StripOfGroup(int group_id);
+  tabs::TabStripModel& StripOfSpace(const std::string& space);  // Parks an empty one if needed.
+  std::string SpaceOfStrip(const tabs::TabStripModel* strip) const;
+  bool InAnyStrip(int id) const;
+  void PushSpacesState();
+  void NoteTabUsed(int id);
+  std::vector<spaces::TidyTab> TidyTabs(const tabs::TabStripModel& strip) const;  // Strip order.
+  bool SortTabs(spaces::SortMode mode);
+  CefRefPtr<CefDictionaryValue> CleanupData(int days) const;
+  int CloseTabsQuietly(const std::vector<int>& ids);
+  void ScheduleAutoClose();
+  void RunAutoClose();
+  static int64_t WallNowMs();
 
   IMPLEMENT_REFCOUNTING(VeyraWindow);
 };

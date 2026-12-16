@@ -118,6 +118,7 @@ export const SECTIONS: SettingsSection[] = [
       { id: 'hover-thumbnails', text: 'Hover preview page picture thumbnail screenshot image' },
       { id: 'duplicate-notice', text: 'Duplicate already open same page switch keep both notice' },
       { id: 'ghost-duration', text: 'Ghost tabs temporary close automatically after inactive unused expire duration' },
+      { id: 'auto-close', text: 'Close tabs not used for days automatically old unused stale cleanup tidy declutter' },
       { id: 'after-close', text: 'After closing a tab close go to last used recent previous next neighbour last tab window' },
       { id: 'link-click', text: 'Links click open in new tab same tab other sites' },
     ],

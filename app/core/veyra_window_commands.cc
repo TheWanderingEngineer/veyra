@@ -21,6 +21,7 @@
 #include "app/core/veyra_window.h"
 #include "app/features/settings/core/settings_schema.h"
 #include "app/services/commands/recent_commands.h"
+#include "app/services/crypto/crypto.h"
 #include "app/services/prefs/prefs.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
@@ -391,6 +392,49 @@ const std::vector<VeyraWindow::WindowCommand>& VeyraWindow::WindowCommands() {
          return true;
        }},
 
+      // WS-002 Spaces and TAB-013 tidying (app/core/veyra_window_spaces.cc, docs/bridge/spaces.md).
+      {{.id = "space.next", .title = "Next space", .category = "Spaces", .keywords = "workspace switch right",
+        .win_keys = {"Ctrl+Alt+Right"}, .mac_keys = {"Ctrl+Alt+Right"}},
+       [](W& w) { return w.SwitchSpaceBy(1); }},
+      {{.id = "space.previous", .title = "Previous space", .category = "Spaces", .keywords = "workspace switch left",
+        .win_keys = {"Ctrl+Alt+Left"}, .mac_keys = {"Ctrl+Alt+Left"}},
+       [](W& w) { return w.SwitchSpaceBy(-1); }},
+      {{.id = "space.new", .title = "New space", .category = "Spaces", .keywords = "workspace add create"},
+       [](W& w) {
+         if (w.is_private_ || w.space_list_.size() >= spaces::kMaxSpaces) return false;
+         std::vector<spaces::Space> list = w.space_list_;
+         std::string id;
+         const std::string name = "Space " + std::to_string(list.size() + 1);
+         static constexpr std::string_view kColors[] = {"green", "purple", "orange", "pink", "cyan", "red"};
+         if (!spaces::AddSpace(list, name, "", kColors[list.size() % std::size(kColors)],
+                               [](uint8_t* out, size_t n) {
+                                 const crypto::Bytes b = crypto::RandomBytes(n);
+                                 std::copy_n(b.begin(), std::min(n, b.size()), out);
+                               },
+                               &id)) {
+           return false;
+         }
+         w.SaveSpaceList(list);
+         w.LoadSpaceList();
+         return w.SwitchSpace(id);
+       }},
+      {{.id = "tab.sortBySite", .title = "Sort tabs by site", .category = "Tabs", .keywords = "order domain tidy"},
+       [](W& w) { w.SortTabs(spaces::SortMode::kSite); return true; }},
+      {{.id = "tab.sortByTitle", .title = "Sort tabs by title", .category = "Tabs", .keywords = "order name tidy"},
+       [](W& w) { w.SortTabs(spaces::SortMode::kTitle); return true; }},
+      {{.id = "tab.sortByLastUsed", .title = "Sort tabs by last used", .category = "Tabs",
+        .keywords = "order recent tidy"},
+       [](W& w) { w.SortTabs(spaces::SortMode::kLastUsed); return true; }},
+      {{.id = "tab.cleanUp", .title = "Clean up tabs", .category = "Tabs",
+        .keywords = "old unused stale duplicates close tidy declutter"},
+       [](W& w) {
+         // The sidebar opens the panel (components/spaces/CleanupPanel.svelte, lazy).
+         CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
+         d->SetBool("open", true);
+         w.PushEvent("spaces.cleanup", d);
+         return true;
+       }},
+
       // App.
       {{.id = "extensions.manage", .title = "Manage extensions", .category = "Tools",
         .keywords = "add-ons plugins chrome web store"},
@@ -532,7 +576,7 @@ bool VeyraWindow::OnKeyEvent(CefRefPtr<CefBrowser> browser, const CefKeyEvent& e
 bool VeyraWindow::SelectTab(int index) {
   std::vector<int> open;
   for (const auto& tab : tabs_) {
-    if (!tab->closing) open.push_back(tab->id);
+    if (!tab->closing && tab->space == active_space_) open.push_back(tab->id);  // WS-002: the shown space.
   }
   if (open.empty()) return false;
   if (index < 0) index = static_cast<int>(open.size()) - 1;
@@ -544,7 +588,7 @@ bool VeyraWindow::SelectTab(int index) {
 bool VeyraWindow::SelectAdjacentTab(int delta) {
   std::vector<int> open;
   for (const auto& tab : tabs_) {
-    if (!tab->closing) open.push_back(tab->id);
+    if (!tab->closing && tab->space == active_space_) open.push_back(tab->id);  // WS-002: the shown space.
   }
   if (open.size() < 2) return false;
   const auto it = std::find(open.begin(), open.end(), active_tab_id_);
