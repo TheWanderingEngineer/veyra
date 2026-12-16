@@ -629,12 +629,14 @@
     cursor: grabbing;
   }
   /* Recent / Recently deleted: their flyout (menu/Flyout.svelte) and the open item. */
-  [role='menuitem'][aria-expanded='true'],
-  [role='menuitem'][aria-expanded='true']:hover {
-    background: var(--accent-soft);
+  [role='menuitem'][aria-expanded='true'] {
+    background: var(--surface-hover);
   }
-  [role='menuitem'][aria-expanded='true'] :is(.glyph, .chev) {
+  [role='menuitem'][aria-expanded='true'] .glyph {
     color: var(--accent);
+  }
+  [role='menuitem'][aria-expanded='true'] .chev {
+    color: var(--text-secondary);
   }
   .sub-list {
     width: 216px;

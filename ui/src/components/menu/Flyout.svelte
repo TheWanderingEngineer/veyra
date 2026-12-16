@@ -4,9 +4,11 @@
   // the menu where the sidebar has no room; level with its item; scrolling when long) and handles the keys inside it:
   // Up / Down / Home / End move, Enter / Space activate (the items are the owner's buttons), Left / Esc close it back
   // to its item, Tab closes the whole menu. The owner renders the items (its own styles apply) as |children|.
-  // The link between the two: while the flyout is open its item stays lit in the accent (data-fly on the item, its
-  // side as value), with an accent edge facing the flyout, and the flyout grows out of that row (transform-origin on the
-  // row's middle) with a matching accent pip on its own edge: one bridge across the seam.
+  // The link between the two (owner's brief: a small, clean visual link): while the flyout is open its item is
+  // selected (data-fly on the item, its side as value): an accent tint and a 2 px accent bar on its start edge, its
+  // chevron in the accent (turned down when the flyout hangs under it). The flyout's edge takes the accent and a small
+  // caret on that edge points at the item (on the row, under its chevron when the flyout hangs below); the flyout
+  // grows out of the caret (transform-origin there). Transform and opacity only.
   import { onMount, tick, type Snippet } from 'svelte';
   import { placeFlyout, type Placement } from '../../lib/submenu';
 
@@ -45,6 +47,7 @@
   } = $props();
 
   let element: HTMLDivElement | undefined;
+  let caret: HTMLSpanElement | undefined;
   let side = $state<Placement['side']>('right');
   /** Placed: the entrance runs from its side (an animation started after placing, so it knows the side). */
   let shown = $state(false);
@@ -71,9 +74,24 @@
     }
     side = p.side;
     anchor.setAttribute('data-fly', p.side);
-    const o = { x: p.side === 'left' ? el.offsetWidth : 0, y: Math.round(Math.max(8, (item.top + item.bottom) / 2 - p.y)) };
-    el.style.setProperty('--fly-o', `${o.x}px ${o.y}px`);
-    el.style.setProperty('--fly-y', `${o.y}px`);
+    // The caret: on the edge facing the item, level with its row (beside the menu) or under its chevron (over it:
+    // below the item, or above it when there is no room below; none when it covers the item).
+    const w = el.offsetWidth;
+    const h = Math.min(el.scrollHeight + 2, p.maxHeight);
+    const clamp = (v: number, a: number, b: number) => Math.round(Math.max(a, Math.min(b, v)));
+    const dir =
+      p.side === 'right' ? 'left' : p.side === 'left' ? 'right' : p.y >= item.bottom - 4 ? 'up' : p.y + h <= item.top + 4 ? 'down' : '';
+    const across = dir === 'up' || dir === 'down';
+    const cx = across ? clamp(item.right - 22, p.x + 16, p.x + w - 16) : dir === 'right' ? p.x + w : p.x;
+    const cy = across ? (dir === 'up' ? p.y : p.y + h) : clamp((item.top + item.bottom) / 2, p.y + 14, p.y + h - 14);
+    if (caret) {
+      // A corner pointing up, left (at the menu on its left), right or down.
+      caret.hidden = !dir;
+      caret.style.setProperty('--caret-r', `${({ up: 45, left: -45, right: 135, down: 225 } as Record<string, number>)[dir] ?? 45}deg`);
+      caret.style.left = `${cx}px`;
+      caret.style.top = `${cy}px`;
+    }
+    el.style.setProperty('--fly-o', `${cx - p.x}px ${cy - p.y}px`);
     el.style.left = `${p.x}px`;
     el.style.top = `${p.y}px`;
     el.style.maxHeight = `${p.maxHeight}px`;
@@ -142,6 +160,7 @@
 
 <svelte:window onresize={place} />
 
+<span bind:this={caret} class="fly-caret" class:still class:shown aria-hidden="true"></span>
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
   bind:this={element}
@@ -195,36 +214,54 @@
       translate: var(--fly-from, -6px 0);
     }
   }
-  /* The pip on its edge, level with its item's row: the other half of the bridge (the row's accent edge). */
-  .flyout:is([data-side='right'], [data-side='left'])::before {
-    content: '';
-    position: absolute;
-    top: calc(var(--fly-y, 16px) - 7px);
+  /* The link (see the top): the flyout's edge and the caret take the accent, mixed into the hairline so a pale or ink
+     accent still reads (Onyx, Contrast). */
+  .flyout,
+  .fly-caret {
+    --fly-edge: color-mix(in oklab, var(--accent) 70%, var(--border-strong));
+  }
+  .flyout {
+    border-color: var(--fly-edge);
+  }
+  /* A square turned so one corner points at the item, only its outer half drawn (with the flyout's face, over the
+     flyout's edge): a caret that continues the edge. */
+  .fly-caret {
+    position: fixed;
     left: 0;
-    width: 2px;
+    top: 0;
+    z-index: 12;
+    width: 14px;
     height: 14px;
-    border-radius: 0 2px 2px 0;
-    background: var(--accent);
+    margin: -7px 0 0 -7px;
+    box-sizing: border-box;
+    border: 1.5px solid var(--fly-edge);
+    border-right: 0;
+    border-bottom: 0;
+    border-top-left-radius: 2px;
+    background: var(--surface-raised);
+    clip-path: polygon(0 0, 100% 0, 100% 3px, 3px 100%, 0 100%);
+    rotate: var(--caret-r, 45deg);
+    pointer-events: none;
+    opacity: 0;
   }
-  .flyout[data-side='left']::before {
-    left: auto;
-    right: 0;
-    border-radius: 2px 0 0 2px;
+  .fly-caret.shown {
+    opacity: 1;
+    animation: flyout-fade var(--motion-standard) var(--ease-out);
   }
-  /* Its item, while it is open: lit in the accent (over the menu's own hover and pressed faces), its icon and chevron
-     in the accent, an accent edge on the side of the flyout. */
-  :global([role^='menuitem'][data-fly][data-fly]) {
-    background: var(--accent-soft);
+  /* Its item, while it is open: selected (over the menu's own hover and expanded faces). */
+  :global([role^='menuitem'][data-fly][data-fly][aria-expanded]) {
+    background: color-mix(in oklab, var(--accent) 20%, transparent);
+    box-shadow: inset 2px 0 0 var(--accent);
     transition-duration: var(--motion-instant);
   }
-  :global([role^='menuitem'][data-fly='right'][data-fly]) {
-    box-shadow: inset -2px 0 0 var(--accent);
-  }
-  :global([role^='menuitem'][data-fly='left'][data-fly]) {
-    box-shadow: inset 2px 0 0 var(--accent);
-  }
-  :global([role^='menuitem'][data-fly] :is(.glyph, .chev)) {
+  :global([role^='menuitem'][data-fly][data-fly][aria-expanded] :is(.glyph, .chev)) {
     color: var(--accent);
+  }
+  :global([role^='menuitem'][aria-haspopup] .chev) {
+    transition: rotate var(--motion-micro) var(--ease-out);
+  }
+  :global([role^='menuitem'][data-fly='over'][data-fly][aria-expanded] .chev) {
+    rotate: 90deg;
   }
   .flyout[data-side='left'] {
     --fly-from: 6px 0;
@@ -232,6 +269,8 @@
   /* Over its menu (no room beside it): a deeper shadow keeps the two sheets apart; it drops in a little. */
   .flyout[data-side='over'] {
     --fly-from: 0 -4px;
+    /* As narrow as its list allows: it covers less of the menu. */
+    min-width: 132px;
     box-shadow:
       var(--rim),
       var(--shadow-popover),
@@ -253,7 +292,11 @@
     .flyout {
       border-color: CanvasText;
     }
-    :global([role^='menuitem'][data-fly][data-fly]) {
+    .fly-caret {
+      border-color: CanvasText;
+      background: Canvas;
+    }
+    :global([role^='menuitem'][data-fly][data-fly][aria-expanded]) {
       outline: 2px solid Highlight;
       outline-offset: -2px;
     }
