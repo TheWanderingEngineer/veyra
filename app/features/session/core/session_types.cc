@@ -5,6 +5,7 @@
 
 #include "app/core/internal_pages.h"
 #include "app/core/tabs/tab_strip_model.h"
+#include "app/features/spaces/core/space_list.h"
 
 namespace veyra::session {
 namespace {
@@ -66,7 +67,8 @@ bool IsNewTabPageUrl(std::string_view url) {
 
 bool IsRestorableUrl(std::string_view url) {
   if (url.empty() || url.size() > kMaxSavedUrlLength) return false;
-  if (IsVeyraUrl(url)) return !InternalPageHost(url).empty();
+  // The welcome tour (ONB-001) shows once: a saved session does not bring it back.
+  if (IsVeyraUrl(url)) return !InternalPageHost(url).empty() && InternalPageHost(url) != "welcome";
   if (StartsWithNoCase(url, "javascript:")) return false;
   return true;
 }
@@ -125,6 +127,10 @@ bool IsSavableFavicon(std::string_view favicon) {
 
 bool IsKnownGroupColor(std::string_view color) {
   return tabs::IsValidGroupColor(color);
+}
+
+std::string SanitizeSpaceRef(std::string_view id) {
+  return spaces::IsValidSpaceId(id) ? std::string(id) : std::string();
 }
 
 void NormalizeGroups(SavedWindow& window) {

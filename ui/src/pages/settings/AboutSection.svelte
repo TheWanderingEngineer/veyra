@@ -3,6 +3,7 @@
   // (sections.ts). Contract: docs/bridge/about.md.
   import { onMount } from 'svelte';
   import { api, type Version } from './api';
+  import { connectPage } from '../../lib/page-bridge';
   import StatePanel from '../../components/feedback/StatePanel.svelte';
 
   let version: Version | null = $state(null);
@@ -75,6 +76,13 @@
       <span class="hint">Check for a new version and choose the update channel.</span>
     </div>
     <a class="button" href="#updates">Open Updates</a>
+  </div>
+  <div class="row" id="welcome-tour">
+    <div class="text">
+      <span class="label">Welcome tour</span>
+      <span class="hint">The first-run steps again: import, theme, privacy at a glance and a few tips.</span>
+    </div>
+    <button type="button" class="button" onclick={() => void connectPage().call('welcome.open').catch(() => undefined)}>Show again</button>
   </div>
   <details class="row column credits" id="credits">
     <summary>

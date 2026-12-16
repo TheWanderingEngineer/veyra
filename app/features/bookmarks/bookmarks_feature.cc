@@ -214,6 +214,7 @@ class BookmarksFeature::SyncAccess : public bookmarks::BookmarkSyncAccess {
     });
   }
   void ChangedFromSync() override { feature_->RefreshAfterChange(); }
+  void ChangedLocally() override { feature_->NotifyChanged(); }
   void SetLocalChangeObserver(std::function<void()> observer) override {
     feature_->sync_observer_ = std::move(observer);
   }

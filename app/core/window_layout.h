@@ -124,9 +124,10 @@ int ClampSidebarWidth(int64_t width);
 
 // macOS: the frameless window's titlebar height (CefWindowDelegate::
 // GetTitlebarHeight), which puts the traffic lights' centers at half of it:
-// 22 DIP, the center of the sidebar's navigation row (4 DIP padding above a
-// 36 DIP row), so they line up with Back / Forward / Reload.
-inline constexpr int kMacTitlebarHeight = 44;
+// 21 DIP, the center of the sidebar's navigation row (4 DIP padding above a
+// 34 DIP row, ui/src/components/NavBar.svelte), so they line up with Back /
+// Forward / Reload.
+inline constexpr int kMacTitlebarHeight = 42;
 
 // What a double-click on a drag area does on macOS (System Settings >
 // Desktop & Dock > "Double-click a window's title bar to").

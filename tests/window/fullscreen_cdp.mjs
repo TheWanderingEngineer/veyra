@@ -114,10 +114,16 @@ const exitPage = () => pg.js(`document.fullscreenElement ? document.exitFullscre
 const settle = () => sleep(mac ? 1500 : 600);
 
 async function pageCycle(label, want) {
+  const hadKeys = await pg.js('document.hasFocus()');
   check((await enterPage()) === 'ok', `${label}: the page asks for full screen`);
   check(await until(async () => (await state()).pageFullscreen === true), `${label}: the page is in full screen`, brief(await state()));
   await settle();
   check((await state()).fullscreen === true, `${label}: the window is in full screen with it`, brief(await state()));
+  // The keys stay with the page in full screen (a video's Space / K / arrows; owner report before 0.4.0: the
+  // window's full screen left the focus on the frame). Only when the page had them: a test window behind the
+  // owner's apps has no focus to give.
+  if (hadKeys) check(await until(() => pg.js('document.hasFocus()'), 3000), `${label}: the page keeps the keys in full screen`);
+  else console.log(`INFO  ${label}: the page had no focus before (window not in front); focus not checked`);
   check((await exitPage()) === 'ok', `${label}: the page leaves full screen (as a video's exit button)`);
   check(await until(async () => (await state()).pageFullscreen === false), `${label}: the page is out of full screen`, brief(await state()));
   await settle();

@@ -28,6 +28,9 @@ class HistorySyncAccess {
   virtual void PostDb(std::function<void(db::Database*)> task) = 0;
   // Sync wrote history: tell the open pages (history.changed). Does not call the observer.
   virtual void ChangedFromSync() = 0;
+  // Something other than browsing or sync wrote history (import from another browser, IMP-001): refresh the pages
+  // and tell the local-change observer.
+  virtual void ChangedLocally() { ChangedFromSync(); }
   // |observer| runs (UI thread) after local history changes. nullptr stops.
   virtual void SetLocalChangeObserver(std::function<void()> observer) = 0;
 };

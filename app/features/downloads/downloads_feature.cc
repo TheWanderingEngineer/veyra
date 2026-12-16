@@ -620,6 +620,68 @@ void DownloadsFeature::ChooseTarget(int64_t id) {
   });
 }
 
+// ------------------------------------------------------------ PG-007 generated files
+
+void DownloadsFeature::SaveGeneratedFile(const std::string& name, const std::string& mime,
+                                         std::vector<uint8_t> bytes, bool is_private,
+                                         std::function<void(const std::string& path)> done) {
+  std::string dir = shared_->host ? shared_->host->Prefs().GetString(kDirectoryPref) : std::string();
+#if VEYRA_TEST_HOOKS
+  CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
+  if (cl->HasSwitch(kDownloadDirSwitch)) dir = cl->GetSwitchValue(kDownloadDirSwitch).ToString();
+#endif
+  const std::string clean = downloads::SanitizeFileName(name);
+  std::shared_ptr<Shared> shared = shared_;
+  auto data = std::make_shared<std::vector<uint8_t>>(std::move(bytes));
+  PostToFileThread([shared, dir, clean, mime, data, is_private, done] {
+    std::string path;
+    std::error_code ec;
+    for (const std::string& candidate : {dir, std::string()}) {
+      const std::string d = candidate.empty() ? platform::DefaultDownloadsDir() : candidate;
+      if (d.empty() || !ToPath(d).is_absolute()) continue;
+      std::filesystem::create_directories(ToPath(d), ec);
+      if (!std::filesystem::is_directory(ToPath(d), ec)) continue;
+      std::lock_guard<std::mutex> lock(shared->reserve_mutex);
+      path = downloads::UniquePath(d, clean, [&](const std::string& p) {
+        return shared->reserved.count(Fold(p)) > 0 || Exists(p);
+      });
+#if defined(_WIN32)
+      std::replace(path.begin(), path.end(), '/', '\\');
+#endif
+      break;
+    }
+    bool ok = false;
+    if (!path.empty()) {
+      std::ofstream out(ToPath(path), std::ios::binary | std::ios::trunc);
+      ok = out && out.write(reinterpret_cast<const char*>(data->data()), static_cast<std::streamsize>(data->size())) &&
+           (out.close(), !out.fail());
+      if (!ok) std::filesystem::remove(ToPath(path), ec);
+    }
+    const int64_t size = static_cast<int64_t>(data->size());
+    PostToUi([shared, path = ok ? path : std::string(), mime, size, is_private, done] {
+      if (!path.empty() && shared->alive && shared->feature) {
+        DownloadsFeature& self = *shared->feature;
+        Entry e;
+        e.rec.id = self.next_id_++;
+        e.rec.path = path;
+        e.rec.file_name = downloads::BaseName(path);
+        e.rec.mime = mime;
+        e.rec.total_bytes = size;
+        e.rec.received_bytes = size;
+        e.rec.state = State::kComplete;
+        e.rec.start_time = e.rec.end_time = NowMs();
+        e.rec.is_private = is_private;
+        const int64_t id = e.rec.id;
+        self.Persist(e.rec);
+        self.entries_.emplace(id, std::move(e));
+        self.BroadcastItems({id});
+        self.EnforceCap();
+      }
+      if (done) done(path);
+    });
+  });
+}
+
 // ------------------------------------------------------------ DL-010 risk
 
 bool DownloadsFeature::WarnRisky() const {

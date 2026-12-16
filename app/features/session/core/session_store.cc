@@ -179,6 +179,13 @@ const std::vector<db::Migration>& SessionStore::Migrations() {
       {10, "ALTER TABLE runs ADD COLUMN wrote INTEGER NOT NULL DEFAULT 1;"},
       // MEM-009 (0.3.2): "Never sleep this tab" (1). Snapshot only.
       {11, "ALTER TABLE snapshot_tabs ADD COLUMN keep_awake INTEGER NOT NULL DEFAULT 0;"},
+      // WS-002 Spaces (0.4.0): the space a tab is in ('' = the profile's first space: rows from before spaces) and
+      // when it was last used (wall ms, 0 = unknown: counts as used at restore; TAB-013 cleanup). Recently closed
+      // tabs keep their space (they reopen there).
+      {12,
+       "ALTER TABLE snapshot_tabs ADD COLUMN space_id TEXT NOT NULL DEFAULT '';"
+       "ALTER TABLE snapshot_tabs ADD COLUMN last_used INTEGER NOT NULL DEFAULT 0;"
+       "ALTER TABLE closed_tabs ADD COLUMN space_id TEXT NOT NULL DEFAULT '';"},
   };
   return kMigrations;
 }
@@ -239,8 +246,8 @@ bool SessionStore::InsertSnapshot(int64_t run_id, const SessionData& session,
   auto tab = db_.Prepare(
       "INSERT INTO snapshot_tabs(snapshot_id, window_position, position, url, "
       "title, pinned, group_id, favicon, custom_title, mirror_id, ghost, "
-      "ghost_minutes, ghost_last_used, muted, keep_awake) "
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);");
+      "ghost_minutes, ghost_last_used, muted, keep_awake, space_id, last_used) "
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);");
   auto group = db_.Prepare(
       "INSERT INTO snapshot_groups(snapshot_id, window_position, group_id, "
       "title, color, collapsed, mirror_id) VALUES (?, ?, ?, ?, ?, ?, ?);");
@@ -279,6 +286,8 @@ bool SessionStore::InsertSnapshot(int64_t run_id, const SessionData& session,
                .Bind(13, window.tabs[t].ghost_last_used_ms)
                .Bind(14, window.tabs[t].muted ? 1 : 0)
                .Bind(15, window.tabs[t].keep_awake ? 1 : 0)
+               .Bind(16, window.tabs[t].space)
+               .Bind(17, window.tabs[t].last_used_ms)
                .Run()) {
         return false;
       }
@@ -309,7 +318,7 @@ bool SessionStore::ReplaceClosed(const std::vector<ClosedItem>& closed) {
       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);");
   auto tab = db_.Prepare(
       "INSERT INTO closed_tabs(item_position, position, url, title, pinned, "
-      "group_id, custom_title, muted) VALUES (?, ?, ?, ?, ?, ?, ?, ?);");
+      "group_id, custom_title, muted, space_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);");
   auto group = db_.Prepare(
       "INSERT INTO closed_groups(item_position, group_id, title, color, "
       "collapsed) VALUES (?, ?, ?, ?, ?);");
@@ -345,6 +354,7 @@ bool SessionStore::ReplaceClosed(const std::vector<ClosedItem>& closed) {
                .Bind(6, c.window.tabs[t].group)
                .Bind(7, c.window.tabs[t].custom_title)
                .Bind(8, c.window.tabs[t].muted ? 1 : 0)
+               .Bind(9, c.window.tabs[t].space)
                .Run()) {
         return false;
       }
@@ -415,7 +425,8 @@ std::optional<StoredSession> SessionStore::LoadLatestSnapshot(
   }
   auto tabs = db_.Prepare(
       "SELECT window_position, url, title, pinned, group_id, custom_title, "
-      "favicon, mirror_id, ghost, ghost_minutes, ghost_last_used, muted, keep_awake FROM snapshot_tabs "
+      "favicon, mirror_id, ghost, ghost_minutes, ghost_last_used, muted, keep_awake, space_id, last_used "
+      "FROM snapshot_tabs "
       "WHERE snapshot_id = ? "
       "ORDER BY window_position, position;");
   if (!tabs) return std::nullopt;
@@ -430,6 +441,8 @@ std::optional<StoredSession> SessionStore::LoadLatestSnapshot(
     tab.ghost_last_used_ms = tab.ghost ? tabs->ColumnInt64(10) : 0;
     tab.muted = tabs->ColumnInt(11) != 0;
     tab.keep_awake = tabs->ColumnInt(12) != 0;  // MEM-009 (v11).
+    tab.space = SanitizeSpaceRef(tabs->ColumnText(13));  // WS-002 (v12).
+    tab.last_used_ms = std::max<int64_t>(0, tabs->ColumnInt64(14));
     out.data.windows[it->second].tabs.push_back(std::move(tab));
   }
   auto groups = db_.Prepare(
@@ -493,7 +506,7 @@ std::vector<ClosedItem> SessionStore::LoadClosed() {
     out.push_back(std::move(c));
   }
   auto tabs = db_.Prepare(
-      "SELECT item_position, url, title, pinned, group_id, custom_title, muted "
+      "SELECT item_position, url, title, pinned, group_id, custom_title, muted, space_id "
       "FROM closed_tabs ORDER BY item_position, position;");
   if (!tabs) return {};
   while (tabs->Step()) {
@@ -501,6 +514,7 @@ std::vector<ClosedItem> SessionStore::LoadClosed() {
     if (it == by_position.end()) continue;
     SavedTab tab = ReadTab(*tabs, 1, false);
     tab.muted = tabs->ColumnInt(6) != 0;
+    tab.space = SanitizeSpaceRef(tabs->ColumnText(7));  // WS-002 (v12).
     out[it->second].window.tabs.push_back(std::move(tab));
   }
   auto groups = db_.Prepare(

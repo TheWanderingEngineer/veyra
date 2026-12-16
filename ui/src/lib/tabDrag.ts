@@ -32,9 +32,10 @@ interface Target {
   pinned: boolean;
 }
 
-// Every list row and tile is --row-h (32 px) tall, with a 2 px gap between lines.
-const ROW = 32;
-const PITCH = 34;
+// Every list row and tile is --row-h tall (32 px compact, 36 comfortable: UI-008), with a 2 px gap between lines.
+// Read when a drag starts.
+let ROW = 32;
+let PITCH = 34;
 
 // --ease-spring (styles/tokens.css) for the Web Animations API, which takes no var().
 const SPRING =
@@ -58,6 +59,8 @@ export function startDrag(host: DragHost, down: PointerEvent, kind: 'tab' | 'gro
   if (busy && dropPending) dropPending();
   if (busy) return;
   busy = true;
+  ROW = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--row-h')) || 32;
+  PITCH = ROW + 2;
   const { scroller } = host;
   const key = `${kind[0]}${id}`;
   let started = false;
@@ -164,6 +167,18 @@ export function startDrag(host: DragHost, down: PointerEvent, kind: 'tab' | 'gro
     for (const el of scroller.querySelectorAll<HTMLElement>('.row[data-g]')) el.classList.toggle('drop', !!into && el.dataset.g === String(into));
   }
 
+  // WS-002: a space button of the switcher (components/spaces) under the pointer: the drop moves the tabs there.
+  let space: HTMLElement | null = null;
+  function overSpace(x: number, y: number): void {
+    // Every element under the pointer: the lifted row itself may be on top there.
+    const hit = kind === 'tab' || kind === 'group' ? document.elementsFromPoint(x, y).find((el) => el.closest('[data-space-id]')) : undefined;
+    const el = hit?.closest<HTMLElement>('[data-space-id]:not([aria-current])') ?? null;
+    if (el === space) return;
+    space?.classList.remove('drop');
+    space = el;
+    space?.classList.add('drop');
+  }
+
   function move(e: PointerEvent): void {
     if (e.pointerId !== down.pointerId) return;
     if (!(e.buttons & 1)) return end(e, true); // Released before this module loaded.
@@ -184,10 +199,11 @@ export function startDrag(host: DragHost, down: PointerEvent, kind: 'tab' | 'gro
       }
       clearTimeout(previewTimer);
     }
-    // Auto-scroll near the edges.
+    // Auto-scroll near the edges (not over a space button below the list).
+    overSpace(e.clientX, e.clientY);
     const r = scroller.getBoundingClientRect();
     if (e.clientY < r.top + 24) scroller.scrollTop -= 8;
-    else if (e.clientY > r.bottom - 24) scroller.scrollTop += 8;
+    else if (e.clientY > r.bottom - 24 && !space) scroller.scrollTop += 8;
     const t = compute(e.clientX, e.clientY);
     if (t && JSON.stringify(t) !== JSON.stringify(target)) {
       target = t;
@@ -206,6 +222,9 @@ export function startDrag(host: DragHost, down: PointerEvent, kind: 'tab' | 'gro
     if (!started) return;
     started = false;
     for (const el of scroller.querySelectorAll('.drop')) el.classList.remove('drop');
+    const toSpace = cancel ? undefined : space?.dataset.spaceId;
+    space?.classList.remove('drop');
+    space = null;
     // The drop settles: from where the pointer let go into the row's place in the list, on a spring, while the
     // lift (scale, shadow) eases away. The rows keep .dragging (tabFlip leaves them alone) until the list has its
     // final order; reduced motion: no travel.
@@ -225,8 +244,12 @@ export function startDrag(host: DragHost, down: PointerEvent, kind: 'tab' | 'gro
         move.onfinish = move.oncancel = () => Object.assign(el.style, { zIndex: '', transition: '' });
       });
     };
-    if (cancel || !target) {
+    if (cancel || !target || toSpace) {
       host.setPreview(null, false);
+      if (toSpace) {
+        const ids = ui.tabs.filter(moving).map((t) => t.id);
+        document.dispatchEvent(new CustomEvent('veyra:space-drop', { detail: kind === 'group' ? { space: toSpace, group: id } : { space: toSpace, ids } }));
+      }
       return void tick().then(settle);
     }
     host.setPreview(apply(target), false);

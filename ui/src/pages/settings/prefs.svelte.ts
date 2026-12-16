@@ -37,6 +37,8 @@ class Prefs {
     const f = this.all.get('appearance.finish')?.value;
     const pal = Object.fromEntries(`${this.all.get(PALETTE)?.value}`.split(';').map((e) => e.split('=')).filter((e) => e[0][0] == 'p').map(([k, v]) => [k, v[0] == '#' ? v : +v]));
     if (isFinishName(f)) applyFinish(f, { ...paramValues(this.all, f), ...pal });
+    // THM-004: the browser derives a system palette's accent from the OS accent: take its colors.
+    if (isFinishName(f) && pal.pal && `${this.all.get(PALETTE)?.value}`.startsWith('id=system;')) void api.look().then((r) => r?.params && applyFinish(f, r.params), () => {});
   }
 
   async load(): Promise<void> {

@@ -101,6 +101,10 @@ struct TabInfo {
   bool ghost = false;
   int ghost_minutes = 0;
   int64_t ghost_last_used_ms = 0;
+  // WS-002: the space the tab is in (app/features/spaces/core/space_list.h) and TAB-013: when it was last used
+  // (wall ms; the active tab: when it was shown).
+  std::string space;
+  int64_t last_used_ms = 0;
 
   const std::string& display_title() const { return custom_title.empty() ? title : custom_title; }
 };
@@ -135,6 +139,8 @@ struct RestoredTab {
   int64_t ghost_last_used_ms = 0;
   bool muted = false;  // TAB-005: restored muted.
   bool keep_awake = false;  // MEM-009: restored "Never sleep this tab".
+  std::string space;           // WS-002: TabInfo::space ("" = the window's first space).
+  int64_t last_used_ms = 0;    // TAB-013: TabInfo::last_used_ms (0 = unknown).
 };
 
 // Where a window is on screen (WIN-004): its normal (restored) bounds in

@@ -13,8 +13,13 @@
 // and as much chroma as the gamut allows are kept) and the result says so (`adjusted`). Neutral surfaces get at most
 // a breath of the accent's hue: the text colors of tokens.css stay AA on them (ui/tests/palette.test.mjs).
 //
+// Built-in themes (THM-007, lib/themes.ts) ride in the same pref: a theme owns the neutrals, the text colors and the
+// hairlines, and its own accent unless the user chose another one (a preset, a custom color, or the system's accent,
+// THM-004: id "system", which the browser re-derives from the OS accent, app/features/settings/core/accent_derive.h).
+//
 // Pure functions: imported by the settings page (PaletteControls.svelte, a lazy chunk), the sidebar's translation
 // card colors (lib/panel.ts reads the resolved tokens instead) and the tests.
+import { DEFAULT_THEME, themeById, type ThemeFace } from './themes';
 
 // ------------------------------------------------------------------------------------------------ color math
 
@@ -129,8 +134,10 @@ export function fitContrast(hex: string, against: readonly string[], dark: boole
 }
 
 export interface PaletteSource {
-  /** A preset id (PRESETS) or "custom". */
+  /** The accent: a preset id (PRESETS), "custom", "theme" (the theme's own) or "system" (the OS accent, THM-004). */
   id: string;
+  /** The built-in theme (lib/themes.ts); absent or "veyra": Veyra's own neutrals, tinted by |intensity|. */
+  theme?: string;
   /** The accent for the light theme and the dark theme (presets choose both; custom derives dark from light). */
   light: string;
   dark: string;
@@ -169,19 +176,34 @@ function neutrals(hue: number, amount: number, dark: boolean) {
     : { bg: t(0.966, 0.016), surface: t(0.998, 0.004), raised: t(0.998, 0.004), tab: t(0.998, 0.004) };
 }
 
+/** Veyra's danger / success / warning (tokens.css), moved in lightness until they read on a theme's surfaces. */
+export const STATUS = {
+  e: ['#c4281c', '#ff8f85'],
+  u: ['#18763a', '#81c995'],
+  v: ['#9a5b00', '#e8b45c'],
+} as const;
+
+/** The theme of |src| when it is not Veyra's own (which is tokens.css plus the tint). */
+export function sourceTheme(src: Pick<PaletteSource, 'theme'>) {
+  const t = themeById(src.theme);
+  return t && t.id !== DEFAULT_THEME ? t : undefined;
+}
+
 /** Every derived color of |src|. Pure; the same source always gives the same attributes. */
 export function derivePalette(src: PaletteSource): DerivedPalette {
   const attrs: PaletteAttrs = {};
   const amount = Math.min(100, Math.max(0, Math.round(src.intensity))) / 100;
   const adjusted = { light: false, dark: false };
+  const theme = sourceTheme(src);
   for (const dark of [false, true]) {
     const k = dark ? 'd' : 'l';
-    const seed = dark ? src.dark : src.light;
+    const face: ThemeFace | undefined = theme && (dark ? theme.dark : theme.light);
+    const seed = face && src.id === 'theme' ? face.accent : dark ? src.dark : src.light;
     const hue = hexToOklch(seed)?.h ?? 285;
-    const n = neutrals(hue, amount, dark);
-    const on = dark ? INK.onDark : INK.onLight;
-    // The accent carries text (on it) and is text (on the window and on sheets).
-    const accent = fitContrast(seed, [on, n.bg, n.surface], dark);
+    const n = face ? { bg: face.bg, surface: face.surface, raised: face.raised, tab: face.tab } : neutrals(hue, amount, dark);
+    const on = face ? face.on : dark ? INK.onDark : INK.onLight;
+    // The accent carries text (on it) and is text (on the window and on sheets; a theme's menus and tab too).
+    const accent = fitContrast(seed, face ? [on, n.bg, n.surface, n.raised, n.tab] : [on, n.bg, n.surface], dark);
     if (accent.adjusted) adjusted[dark ? 'dark' : 'light'] = true;
     attrs[`pa${k}`] = accent.hex;
     attrs[`po${k}`] = on;
@@ -189,10 +211,18 @@ export function derivePalette(src: PaletteSource): DerivedPalette {
     attrs[`ps${k}`] = n.surface;
     attrs[`pr${k}`] = n.raised;
     attrs[`pt${k}`] = n.tab;
-    // Focus ring: a lighter (light theme) or brighter (dark) step of the accent, 3:1 on the window.
+    if (face) {
+      // THM-007: the theme's ink (text roles, and through it the washes and hairlines) and Veyra's states fitted to it.
+      attrs[`px${k}`] = face.text;
+      attrs[`py${k}`] = face.text2;
+      attrs[`pz${k}`] = face.text3;
+      for (const [s, pair] of Object.entries(STATUS)) attrs[`p${s}${k}`] = fitContrast(pair[dark ? 1 : 0], [n.bg, n.surface, n.raised], dark).hex;
+    }
+    // Focus ring: a lighter (light theme) or brighter (dark) step of the accent, 3:1 on the window (a theme's sheets
+    // too). A grey accent (Onyx) keeps a grey ring.
     const a = hexToOklch(accent.hex)!;
-    const ring = oklchToHex({ ...a, l: dark ? Math.min(0.85, a.l + 0.03) : Math.min(0.62, a.l + 0.08), c: Math.max(a.c, 0.12) });
-    attrs[`pf${k}`] = fitContrast(ring, [n.bg], dark, 3).hex;
+    const ring = oklchToHex({ ...a, l: dark ? Math.min(0.85, a.l + 0.03) : Math.min(0.62, a.l + 0.08), c: a.c < 0.02 ? a.c : Math.max(a.c, 0.12) });
+    attrs[`pf${k}`] = fitContrast(ring, face ? [n.bg, n.surface, n.raised] : [n.bg], dark, 3).hex;
     // The gradient's stops as accent fills: each carries text too.
     if (src.stops.length >= 2) {
       src.stops.slice(0, 3).forEach((stop, i) => {
@@ -211,6 +241,7 @@ export function derivePalette(src: PaletteSource): DerivedPalette {
     attrs.pgs = src.surfaceGradient ? 1 : 0;
   }
   attrs.pint = Math.round(amount * 100);
+  if (theme) attrs.pbw = theme.borders;
   return { attrs, adjusted };
 }
 
@@ -258,6 +289,30 @@ export function presetSource(p: Preset): PaletteSource {
   };
 }
 
+/**
+ * THM-007: |src| with the theme |id|. The accent the user chose stays (a preset, custom, the system's); Veyra's default
+ * Indigo becomes the new theme's own accent ("theme"), and back.
+ */
+export function withTheme(src: PaletteSource, id: string): PaletteSource {
+  const t = themeById(id);
+  const theme = t && t.id !== DEFAULT_THEME ? t.id : undefined;
+  const own = src.id === DEFAULT_ID || src.id === 'theme';
+  if (!own) return { ...src, theme };
+  if (!theme) return { ...presetSource(PRESETS[0]!) };
+  return { ...src, id: 'theme', theme, light: t!.light.accent, dark: t!.dark.accent, stops: [], accentGradient: false, surfaceGradient: false };
+}
+
+/** The pref value that selects theme |id| with its own accent (the welcome screen's theme step). */
+export function themePref(id: string): string {
+  return encodePalette(withTheme(presetSource(PRESETS[0]!), id));
+}
+
+/** THM-004: follow the system's accent; |fallback| (the OS accent now, if known) until the browser derives it. */
+export function systemSource(src: PaletteSource, fallback?: string): PaletteSource {
+  const light = oklchToHex(hexToOklch(fallback ?? src.light) ?? { l: 0.5, c: 0.15, h: 280 });
+  return { ...src, id: 'system', light, dark: darkAccentFor(light), stops: [], accentGradient: false, surfaceGradient: false };
+}
+
 /** A custom palette from one accent color (the dark theme's accent follows it). */
 export function customSource(accent: string, opts: Partial<Omit<PaletteSource, 'id' | 'light' | 'dark'>> = {}): PaletteSource {
   const light = oklchToHex(hexToOklch(accent) ?? { l: 0.5, c: 0.15, h: 280 });
@@ -279,15 +334,17 @@ const HEX = /^#[0-9a-f]{6}$/;
 const KEY = /^[a-z]{1,8}$/;
 
 /**
- * The pref value: "k=v;k=v" (no spaces). Source keys: id, la (light accent), da (dark accent), ga gb gc (stops),
- * ang (0..360), gx gs (0/1), i (0..100); every derived attribute (keys starting with "p") follows. The default
- * palette is "" (no attributes at all).
+ * The pref value: "k=v;k=v" (no spaces). Source keys: id, th (theme, THM-007), la (light accent), da (dark accent),
+ * ga gb gc (stops), ang (0..360), gx gs (0/1), i (0..100); every derived attribute (keys starting with "p") follows.
+ * The default palette (Veyra's theme with Indigo) is "" (no attributes at all).
  */
 export function encodePalette(src: PaletteSource): string {
-  if (src.id === DEFAULT_ID) return '';
+  const theme = sourceTheme(src);
+  if (!theme && (src.id === DEFAULT_ID || src.id === 'theme')) return '';
   const { attrs } = derivePalette(src);
   const parts: [string, string | number][] = [
     ['id', src.id],
+    ...(theme ? [['th', theme.id] as [string, string]] : []),
     ['la', oklchToHex(hexToOklch(src.light)!)],
     ['da', oklchToHex(hexToOklch(src.dark)!)],
   ];
@@ -329,6 +386,7 @@ export function decodePalette(spec: unknown): PaletteSource | null {
   const stops = ['ga', 'gb', 'gc'].map(color).filter((s): s is string => !!s);
   return {
     id: m.get('id') ?? 'custom',
+    ...(sourceTheme({ theme: m.get('th') }) ? { theme: m.get('th') } : {}),
     light,
     dark,
     stops: stops.length >= 2 ? stops : [],

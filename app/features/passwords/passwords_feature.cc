@@ -42,7 +42,7 @@ constexpr char kChangedEvent[] = "passwords.changed";
 constexpr char kFieldEvent[] = "passwords.field";
 constexpr char kOfferNoticeId[] = "passwords.offer";
 
-constexpr int64_t kReauthGraceMs = 60 * 1000;
+constexpr char kReauthGracePref[] = "passwords.reauthGraceMinutes";  // 1, 5 or 15 (core/reauth_policy.h)
 constexpr int64_t kClipboardClearMs = 30 * 1000;
 constexpr int64_t kSubmitSettleMs = 1500;     // After submit / "gone", when no navigation followed.
 constexpr int64_t kNavigationWaitMs = 4000;   // After a navigation, without the new page's report.
@@ -270,6 +270,7 @@ void PasswordsFeature::Start(FeatureHost& host) {
   prefs.Register(kOfferToSavePref, true);
   prefs.Register(kGeneratorLengthPref, int64_t{passwords::kDefaultGeneratedLength});
   prefs.Register(kGeneratorSymbolsPref, true);
+  prefs.Register(kReauthGracePref, int64_t{passwords::kDefaultGraceMinutes});
 
   // DataDir = <root>/<profile dir>/Veyra.
   const std::string dir = host.DataDir();
@@ -316,6 +317,7 @@ void PasswordsFeature::Start(FeatureHost& host) {
   });
   if (!profile_dir_.empty()) passwords::RegisterPasswordSyncSource(profile_dir_, this);
 #if VEYRA_TEST_HOOKS  // passwords_selftest.cc: test builds only.
+  reauth_test_ = CefCommandLine::GetGlobalCommandLine()->HasSwitch("veyra-reauth-test");
   if (CefCommandLine::GetGlobalCommandLine()->HasSwitch("veyra-passwords-test")) {
     skip_reauth_ = true;  // Never the owner's real OS prompt in an automated run.
     TestStart();
@@ -937,18 +939,29 @@ void PasswordsFeature::SetLocalChangeObserver(std::function<void(const SyncedPas
 
 // ------------------------------------------------------------ re-auth, clipboard
 
-void PasswordsFeature::WithReauth(BridgeCallback callback, std::function<void()> then) {
+void PasswordsFeature::WithReauth(BridgeCallback callback, passwords::ReauthAction action,
+                                  std::function<void()> then) {
 #if VEYRA_TEST_HOOKS
-  if (skip_reauth_) {
+  if (skip_reauth_ && !reauth_test_) {
     then();
     return;
   }
+  const uint64_t epoch = reauth_test_ ? reauth_test_epoch_ : passwords::ReauthLockEpoch();
+#else
+  const uint64_t epoch = passwords::ReauthLockEpoch();
 #endif
-  if (NowMs() < reauth_until_ms_) {
+  if (passwords::GraceCovers(NowMs(), reauth_until_ms_, reauth_epoch_, epoch)) {
     then();
     return;
   }
-  if (std::string(passwords::ReauthPlatform()) == "none") {
+  reauth_until_ms_ = 0;  // Expired, or the screen was locked since: ask again.
+  const bool test_prompt =
+#if VEYRA_TEST_HOOKS
+      reauth_test_;
+#else
+      false;
+#endif
+  if (!test_prompt && std::string(passwords::ReauthPlatform()) == "none") {
     ReplyError(callback, 401, "re-authentication failed");
     return;
   }
@@ -957,25 +970,46 @@ void PasswordsFeature::WithReauth(BridgeCallback callback, std::function<void()>
     return;
   }
   reauth_running_ = true;
-  void* parent = passwords::ForegroundWindowOfThisProcess();
+  const std::string reason =
+      passwords::ReauthReason(action, std::string(passwords::ReauthPlatform()) == "mac");
   std::shared_ptr<Shared> shared = shared_;
+  auto finish = [shared, callback, then = std::move(then)](passwords::AuthResult r) mutable {
+    if (!shared->alive) {
+      ReplyError(callback, 503, "closed");
+      return;
+    }
+    PasswordsFeature* f = shared->feature;
+    f->reauth_running_ = false;
+    if (r != passwords::AuthResult::kOk) {
+      ReplyError(callback, 401, "re-authentication failed");
+      return;
+    }
+#if VEYRA_TEST_HOOKS
+    f->reauth_epoch_ = f->reauth_test_ ? f->reauth_test_epoch_ : passwords::ReauthLockEpoch();
+#else
+    f->reauth_epoch_ = passwords::ReauthLockEpoch();
+#endif
+    const int64_t minutes = f->host_ ? f->host_->Prefs().GetInt(kReauthGracePref) : passwords::kDefaultGraceMinutes;
+    f->reauth_until_ms_ = passwords::GraceEnds(NowMs(), passwords::NormalizeGraceMinutes(minutes));
+    then();
+  };
+#if VEYRA_TEST_HOOKS
+  if (reauth_test_) {
+    // The policy end to end, never the OS prompt: the answer passwords.testReauth set, a moment later.
+    ++reauth_test_prompts_;
+    reauth_test_last_reason_ = reason;
+    const passwords::AuthResult r = reauth_test_answer_ == "ok"       ? passwords::AuthResult::kOk
+                                    : reauth_test_answer_ == "cancel" ? passwords::AuthResult::kCancelled
+                                                                      : passwords::AuthResult::kFailed;
+    PostToUi([finish = std::move(finish), r]() mutable { finish(r); });
+    return;
+  }
+#endif
+  void* parent = passwords::ForegroundWindowOfThisProcess();
   // The prompt blocks until answered: its own thread, never the UI thread.
-  std::thread([shared, parent, callback, then = std::move(then)]() mutable {
-    const passwords::AuthResult r =
-        passwords::AuthenticateUser(parent, "Veyra needs to confirm it's you to show or change saved passwords.");
-    PostToUi([shared, r, callback, then = std::move(then)] {
-      if (!shared->alive) {
-        ReplyError(callback, 503, "closed");
-        return;
-      }
-      shared->feature->reauth_running_ = false;
-      if (r != passwords::AuthResult::kOk) {
-        ReplyError(callback, 401, "re-authentication failed");
-        return;
-      }
-      shared->feature->reauth_until_ms_ = NowMs() + kReauthGraceMs;
-      then();
-    });
+  std::thread([parent, reason, finish = std::move(finish)]() mutable {
+    const passwords::AuthResult r = passwords::AuthenticateUser(parent, reason);
+    PostToUi([finish = std::move(finish), r]() mutable { finish(r); });
   }).detach();
 }
 
@@ -1021,6 +1055,7 @@ CefRefPtr<CefDictionaryValue> PasswordsFeature::StatusValue() const {
     d->SetBool("offerToSave", host_->Prefs().GetBool(kOfferToSavePref));
     d->SetInt("generatorLength", static_cast<int>(host_->Prefs().GetInt(kGeneratorLengthPref)));
     d->SetBool("generatorSymbols", host_->Prefs().GetBool(kGeneratorSymbolsPref));
+    d->SetInt("reauthGraceMinutes", passwords::NormalizeGraceMinutes(host_->Prefs().GetInt(kReauthGracePref)));
   }
   d->SetString("reauth", passwords::ReauthPlatform());
   d->SetDouble("reauthUntilMs", static_cast<double>(reauth_until_ms_));
@@ -1041,6 +1076,23 @@ void PasswordsFeature::HandleCommand(const BridgeRequest& request, BridgeCallbac
     return;
   }
   if (cmd == "passwords.status") return CmdStatus(callback);
+#if VEYRA_TEST_HOOKS
+  // --veyra-reauth-test (OSM-004): set the stand-in prompt's answer, end the grace as a screen lock would, and read
+  // how often it was asked and with which text. {answer?: "ok" | "cancel" | "fail", lock?: true, expire?: true}.
+  if (cmd == "passwords.testReauth") {
+    if (!reauth_test_) return ReplyError(callback, 404, "unknown command");
+    if (args->GetType("answer") == VTYPE_STRING) reauth_test_answer_ = args->GetString("answer").ToString();
+    if (args->GetType("lock") == VTYPE_BOOL && args->GetBool("lock")) ++reauth_test_epoch_;
+    if (args->GetType("expire") == VTYPE_BOOL && args->GetBool("expire")) reauth_until_ms_ = std::min<int64_t>(reauth_until_ms_, NowMs());
+    CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
+    d->SetInt("prompts", reauth_test_prompts_);
+    d->SetString("lastReason", reauth_test_last_reason_);
+    d->SetString("answer", reauth_test_answer_);
+    d->SetDouble("untilMs", static_cast<double>(reauth_until_ms_));
+    d->SetDouble("nowMs", static_cast<double>(NowMs()));
+    return ReplyDictionary(callback, d);
+  }
+#endif
   if (cmd == "passwords.setSettings") {
     prefs::Prefs& prefs = host_->Prefs();
     bool any = false;
@@ -1062,6 +1114,14 @@ void PasswordsFeature::HandleCommand(const BridgeRequest& request, BridgeCallbac
         return ReplyError(callback, 400, "generatorSymbols must be a boolean");
       }
       prefs.Set(kGeneratorSymbolsPref, args->GetBool("generatorSymbols"));
+      any = true;
+    }
+    if (args->HasKey("reauthGraceMinutes")) {
+      const std::optional<int64_t> n = GetInt(args, "reauthGraceMinutes");
+      if (!n || !passwords::IsGraceChoice(*n)) return ReplyError(callback, 400, "reauthGraceMinutes must be 1, 5 or 15");
+      prefs.Set(kReauthGracePref, *n);
+      // A shorter time applies to the grace running now as well.
+      if (reauth_until_ms_ > 0) reauth_until_ms_ = std::min(reauth_until_ms_, passwords::GraceEnds(NowMs(), static_cast<int>(*n)));
       any = true;
     }
     if (!any) return ReplyError(callback, 400, "nothing to change");
@@ -1188,7 +1248,7 @@ void PasswordsFeature::CmdList(BridgeCallback callback) {
 
 void PasswordsFeature::CmdReveal(const std::string& id, BridgeCallback callback) {
   std::shared_ptr<Shared> shared = shared_;
-  WithReauth(callback, [shared, id, callback] {
+  WithReauth(callback, passwords::ReauthAction::kShow, [shared, id, callback] {
     if (!shared->alive) return ReplyError(callback, 503, "closed");
     shared->feature->Post([id, callback](VaultStore& store) {
       std::optional<VaultEntry> e = store.Get(id);
@@ -1238,7 +1298,7 @@ void PasswordsFeature::CmdCopy(const std::string& id, bool password, BridgeCallb
     });
   };
   if (password) {
-    WithReauth(callback, copy);
+    WithReauth(callback, passwords::ReauthAction::kCopy, copy);
   } else {
     copy();
   }
@@ -1355,7 +1415,7 @@ void PasswordsFeature::CmdUpdate(const BridgeRequest& request, BridgeCallback ca
   };
   // Changing the username only shows nothing secret; the password or the notes need the OS.
   if (has_password || has_notes) {
-    WithReauth(callback, std::move(run));
+    WithReauth(callback, passwords::ReauthAction::kEdit, std::move(run));
   } else {
     run();
   }
@@ -1533,7 +1593,7 @@ void PasswordsFeature::CmdExport(const BridgeRequest& request, BridgeCallback ca
   CefRefPtr<CefBrowser> browser = BrowserForRequest(request);
   if (!browser) return ReplyError(callback, 409, "no window for the file dialog");
   std::shared_ptr<Shared> shared = shared_;
-  WithReauth(callback, [shared, browser, callback] {
+  WithReauth(callback, passwords::ReauthAction::kExport, [shared, browser, callback] {
     if (!shared->alive) return ReplyError(callback, 503, "closed");
     std::function<void(std::string)> on_path =
         [shared, callback](std::string path) {

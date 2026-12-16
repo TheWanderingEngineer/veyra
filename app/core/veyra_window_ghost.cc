@@ -290,7 +290,8 @@ void VeyraWindow::CheckGhostTabs() {
     if (!tab || tab->closing) continue;
     int open = 0;
     for (const auto& t : tabs_) open += t->closing ? 0 : 1;
-    if (open <= 1 || strip_.ClosingClosesWindow({id})) {
+    // WS-002: a tab of a space not shown never takes the window along (only |open| counts for it).
+    if (open <= 1 || (strip_.Contains(id) && strip_.ClosingClosesWindow({id}))) {
       // The window stays: a new tab page takes the last place.
       NewTabOptions options;
       options.activate = id == active_tab_id_;

@@ -30,6 +30,32 @@
   --accent-image: none;
 }
 
+/* Built-in themes (THM-007, src/lib/themes.ts): a theme also brings its ink. Three text strengths, Veyra's states
+   fitted to its surfaces (pe = danger, pu = success, pv = warning), and the hover / press washes, hairlines, disabled
+   text and skeletons in its own ink (the primary text color at Veyra's strengths); pbw scales the hairlines (50 =
+   Veyra's, Contrast 220). ui/tests/themes.test.mjs checks every pair. */
+:root[data-fx-pal][data-fx-pxl] {
+  --ink-l: attr(data-fx-pxl type(<color>), #14131b);
+  --ink-d: attr(data-fx-pxd type(<color>), #f1f1f6);
+  --bw: calc(attr(data-fx-pbw type(<number>), 50) / 50);
+  --text-primary: light-dark(var(--ink-l), var(--ink-d));
+  --text-secondary: light-dark(attr(data-fx-pyl type(<color>), #5d5c6c), attr(data-fx-pyd type(<color>), #a3a2b3));
+  --text-tertiary: light-dark(attr(data-fx-pzl type(<color>), #6e6d7d), attr(data-fx-pzd type(<color>), #908fa0));
+  --text-disabled: light-dark(rgb(from var(--ink-l) r g b / 0.38), rgb(from var(--ink-d) r g b / 0.34));
+  --surface-hover: light-dark(rgb(from var(--ink-l) r g b / 0.05), rgb(from var(--ink-d) r g b / 0.06));
+  --surface-pressed: light-dark(rgb(from var(--ink-l) r g b / 0.085), rgb(from var(--ink-d) r g b / 0.1));
+  --border: light-dark(rgb(from var(--ink-l) r g b / calc(0.09 * var(--bw))), rgb(from var(--ink-d) r g b / calc(0.08 * var(--bw))));
+  --border-strong: light-dark(
+    rgb(from var(--ink-l) r g b / min(0.8, calc(0.15 * var(--bw)))),
+    rgb(from var(--ink-d) r g b / min(0.8, calc(0.14 * var(--bw))))
+  );
+  --skeleton: light-dark(rgb(from var(--ink-l) r g b / 0.06), rgb(from var(--ink-d) r g b / 0.06));
+  --danger: light-dark(attr(data-fx-pel type(<color>), #c4281c), attr(data-fx-ped type(<color>), #ff8f85));
+  --success: light-dark(attr(data-fx-pul type(<color>), #18763a), attr(data-fx-pud type(<color>), #81c995));
+  --warning: light-dark(attr(data-fx-pvl type(<color>), #9a5b00), attr(data-fx-pvd type(<color>), #e8b45c));
+  --wordmark: var(--text-primary);
+}
+
 /* A gradient: its stops as accent fills (each keeps AA with the text on it) and as a light wash. */
 :root[data-fx-pal][data-fx-pgla] {
   --pg-angle: calc(attr(data-fx-pang type(<number>), 37.5) * 3.6deg);
@@ -87,4 +113,19 @@
   :root[data-fx-pal] body {
     transition: background-color var(--motion-emphasis, 280ms) var(--ease-standard, ease);
   }
+}
+
+/* Density (UI-008, the pref appearance.density): Comfortable gives the sidebar, menus and Veyra's pages more air;
+   Compact (the default) is tokens.css as it is. The browser serves it with the look (data-fx-pdn="1"), so the first
+   frame has it. Only sizes change, never text sizes; lib/tabDrag.ts reads --row-h when a drag starts. The nav row keeps its height (the Mac's traffic lights are
+   centred on it: window_layout.h kMacTitlebarHeight). */
+:root[data-fx-pdn='1'] {
+  --row-h: 36px;
+  --control-h: 36px;
+  --icon-button: 30px;
+  --hit-min: 28px;
+}
+:root[data-fx-pdn='1'] :is(.menu, .flyout) [role^='menuitem'] {
+  height: auto;
+  min-height: 34px;
 }

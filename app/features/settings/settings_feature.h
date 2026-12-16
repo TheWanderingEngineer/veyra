@@ -64,9 +64,12 @@ class SettingsFeature : public Feature {
                         std::function<void()> done);
   // Prefs observer: applies the owned settings and broadcasts the change.
   void OnPrefChanged(const std::string& key);
+  // THM-004: starts the OS accent watch once the palette follows it; on a change, pages get the new colors.
+  void WatchSystemAccent();
 
   FeatureHost* host_ = nullptr;
   int observer_id_ = 0;
+  int accent_observer_id_ = 0;  // THM-004: the OS accent watch (system_accent.h).
 };
 
 }  // namespace veyra

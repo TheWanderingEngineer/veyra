@@ -27,6 +27,9 @@ class BookmarkSyncAccess {
   // Sync wrote bookmarks: refresh the bookmarks bar, keywords and open pages. Does not call the
   // local-change observer.
   virtual void ChangedFromSync() = 0;
+  // Something other than the user or sync wrote bookmarks (import from another browser, IMP-001): refresh like
+  // ChangedFromSync and tell the local-change observer, so sync uploads them.
+  virtual void ChangedLocally() { ChangedFromSync(); }
   // |observer| runs (UI thread) after every local bookmark change. nullptr stops.
   virtual void SetLocalChangeObserver(std::function<void()> observer) = 0;
 };

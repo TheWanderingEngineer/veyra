@@ -413,3 +413,28 @@ Favicons are kept per tab in memory (16 px, re-encoded, ≤ 5 KB PNG) and saved 
 by the open tabs times `kMaxSnapshots = 3`; there is no separate cache to grow (history, bookmarks and the new tab
 page store no favicons; there are no thumbnails). Open item: no deduplication across tabs/snapshots and no LRU;
 worst case about 8 KB × tabs × 3 rewritten at most every 5 s.
+
+## 9. UI frame times (PERF-006, 0.4.0 themes and motion)
+
+`tests/perf/frame_times.ps1` (Windows; `tools/design/shots_themes_mac.sh` with `SCRIPT=tests/perf/frame_times.mjs` on
+the Mac) opens a test build with a temp profile and records the sidebar's rAF intervals (ms) while it opens and
+closes the main menu, the tab menu with its "Add to group" submenu, opens and closes tabs and drags a tab; the Quick
+Wheel reports its own frames over five rounds (`wheel.testPerf`). After the scenarios it reads the sidebar's JS heap
+and DOM size after a forced GC (a leak check). "Before" = the 0.3.10 UI (commit 66b6586), "after" = the design branch
+(new themes, submenu link, Quick Wheel link, motion). Windows: the dev PC, 120 Hz display, other builds running;
+Mac: the M2, 60 Hz. Numbers: median / p95 / max, and frames over 16 ms (Windows) or 33 ms.
+
+| Scenario | Windows before | Windows after | Mac before | Mac after |
+|---|---|---|---|---|
+| Main menu | 8.3 / 8.4 / 33.3, 2 over 16 | 8.3 / 8.4 / 25.0, 2 over 16 | 16.7 / 17.5 / 18.6, 0 over 33 | 16.7 / 18.1 / 18.7, 0 over 33 |
+| Tab menu + submenu | 8.3 / 8.4 / 24.9, 1 | 8.3 / 8.4 / 17.5, 0 | 16.7 / 17.8 / 18.5, 0 | 16.7 / 18.2 / 18.7, 0 |
+| Tab open/close | 8.3 / 8.4 / 33.3, 2 | 8.3 / 8.4 / 33.3, 1 | 16.7 / 17.1 / 18.5, 0 | 16.7 / 17.5 / 18.6, 0 |
+| Tab drag | 8.3 / 8.4 / 41.6, 1 | 8.3 / 8.4 / 41.6, 2 | 16.7 / 17.5 / 18.6, 0 | 16.7 / 17.8 / 18.6, 0 |
+| Quick Wheel (5 rounds, avg / p95) | 16.7 / 16.8 (first round max 233) | 16.7 / 16.7 (first round max 83) | 16.7 / 16.7 | 16.7 / 16.7 |
+| Sidebar heap after GC, before → after the scenarios | | 1905 → 2618 KB, 207 → 231 nodes | 1937 → 2640 KB, 210 → 234 nodes | 1921 → 2639 KB, 210 → 234 nodes |
+
+No regression: every scenario stays on the display's frame rate, the rare long frames on Windows are the same in
+both builds (other processes were building), and the heap and DOM grow the same in both builds (the tabs the
+scenarios leave and the menus' first-use code; not a leak introduced here). Raw logs and JSON:
+`E:\veyra_wt\design_perf\` (win/mac, before/after). A first Mac "before" run had three long frames (max 133 ms) on
+the first open of a menu; the second run (in the table) had none.

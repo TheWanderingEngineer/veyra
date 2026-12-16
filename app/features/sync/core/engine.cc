@@ -943,7 +943,7 @@ void Engine::Pump() {
       // mixes (AMB-011) go before history or bookmarks that happen to be due at the same time.
       if (clip == dirty_.end()) {
         clip = std::find_if(dirty_.begin(), dirty_.end(), [](const std::string& w) {
-          return w.rfind("pinnedtabs_", 0) == 0 || w.rfind("ambient_", 0) == 0;
+          return w.rfind("pinnedtabs_", 0) == 0 || w.rfind("ambient_", 0) == 0 || w.rfind("spaces_", 0) == 0;
         });
       }
       if (clip != dirty_.end()) first = clip;

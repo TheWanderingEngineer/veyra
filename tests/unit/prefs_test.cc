@@ -110,6 +110,29 @@ TEST(PrefsTest, PersistsAcrossLoads) {
   RemoveDb(path);
 }
 
+// Covers: ONB-001 (a brand-new profile is told apart from one that existed before: the welcome page)
+TEST(PrefsTest, WasNewOnlyWhenTheDatabaseIsCreated) {
+  const auto path = TempDb();
+  {
+    Prefs prefs;
+    EXPECT_FALSE(prefs.WasNew());  // Before Load.
+    prefs.Load(path.string());
+    EXPECT_TRUE(prefs.WasNew());
+    prefs.Shutdown();
+  }
+  {
+    Prefs prefs;
+    prefs.Load(path.string());  // The file exists now, even with no rows.
+    EXPECT_FALSE(prefs.WasNew());
+    prefs.Shutdown();
+  }
+  Prefs memory;
+  memory.Load(":memory:");
+  EXPECT_TRUE(memory.WasNew());
+  memory.Shutdown();
+  RemoveDb(path);
+}
+
 TEST(PrefsTest, AllIsSorted) {
   Prefs prefs;
   prefs.Register("b", true);

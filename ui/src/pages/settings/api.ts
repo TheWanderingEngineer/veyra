@@ -163,6 +163,8 @@ export const api = {
   all: async () => parseAll(await bridge.call('settings.getAll')),
   set: async (key: string, value: PrefValue) => parseKeyValue(await bridge.call('settings.set', { key, value })),
   reset: async (key: string) => parseKeyValue(await bridge.call('settings.reset', { key })),
+  /** THM-004: the look as the browser serves it ({params, systemAccent}): a palette that follows the OS accent. */
+  look: () => bridge.call('settings.getTheme') as Promise<{ params?: Record<string, number | string>; systemAccent?: string } | null>,
   clearBrowsingData: (what: { cookies: boolean; cache: boolean }) => bridge.call('settings.clearBrowsingData', what),
   /** Every saved password becomes a tombstone (docs/bridge/passwords.md, HIS-003); `{deleted}`, validated by the
    *  caller (passwordsModel.ts parseCleared, kept out of the page's eager JS). */

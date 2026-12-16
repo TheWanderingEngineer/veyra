@@ -26,6 +26,12 @@ constexpr KeyRule kRules[] = {
     {"pgdb", Kind::kColor},     {"pgdc", Kind::kColor},     {"pwa", Kind::kColor},      {"pwb", Kind::kColor},
     {"pwc", Kind::kColor},      {"pang", Kind::kInt, 100},  {"pgx", Kind::kInt, 1},     {"pgs", Kind::kInt, 1},
     {"pint", Kind::kInt, 100},
+    // THM-007 built-in themes (ui/src/lib/themes.ts): the theme's id, its text colors (primary x, secondary y,
+    // tertiary z), Veyra's states fitted to it (danger e, success u, warning v) and its hairline strength.
+    {"th", Kind::kId},          {"pxl", Kind::kColor},      {"pxd", Kind::kColor},      {"pyl", Kind::kColor},
+    {"pyd", Kind::kColor},      {"pzl", Kind::kColor},      {"pzd", Kind::kColor},      {"pel", Kind::kColor},
+    {"ped", Kind::kColor},      {"pul", Kind::kColor},      {"pud", Kind::kColor},      {"pvl", Kind::kColor},
+    {"pvd", Kind::kColor},      {"pbw", Kind::kInt, 300},
 };
 // A palette without these is not one.
 constexpr std::string_view kRequired[] = {"la", "da", "pal", "pad"};

@@ -97,7 +97,9 @@
     display: flex;
     align-items: center;
     gap: var(--space-1);
-    height: 36px;
+    /* 34 px (UI-001: slimmer top chrome, 0.4.0; was 36): the Mac's traffic lights are centred on this row
+       (app/core/window_layout.h kMacTitlebarHeight = 4 + 34 + 4). */
+    height: 34px;
     padding: 0 var(--space-2);
     /* Near the minimum width (200 px) all eight buttons still fit: no gaps, narrower buttons. */
     @media (max-width: 255px) {

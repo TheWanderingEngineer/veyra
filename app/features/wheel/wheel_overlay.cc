@@ -6,6 +6,7 @@
 
 #include "app/core/internal_pages.h"
 #include "app/core/veyra_app.h"
+#include "app/features/taskmanager/process_report.h"
 #include "app/features/wheel/core/wheel_model.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
@@ -98,6 +99,7 @@ class Overlay::Page : public CefClient,
   }
   void OnAfterCreated(CefRefPtr<CefBrowser> browser) override {
     browser_ = browser;
+    process_report::RegisterUiBrowser(browser, "Quick Wheel");  // MEM-007
     BackgroundBrowserOpened();  // Quit waits for it (veyra_app.h).
     if (closing_) {
       browser->GetHost()->CloseBrowser(true);
@@ -106,8 +108,13 @@ class Overlay::Page : public CefClient,
     browser->GetHost()->WasHidden(true);
   }
   void OnBeforeClose(CefRefPtr<CefBrowser> browser) override {
+    process_report::UnregisterUiBrowser(browser);
     if (browser_ && browser_->IsSame(browser)) browser_ = nullptr;
     BackgroundBrowserClosed();
+  }
+  bool OnProcessMessageReceived(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefProcessId source_process,
+                                CefRefPtr<CefProcessMessage> message) override {
+    return source_process == PID_RENDERER && process_report::HandleReply(browser, frame, message);  // MEM-007
   }
 
   // CefDisplayHandler

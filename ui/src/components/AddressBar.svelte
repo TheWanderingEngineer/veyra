@@ -394,7 +394,8 @@
   .omnibox {
     position: relative;
     z-index: 5;
-    margin: 0 var(--space-2) var(--space-2);
+    /* 6 px under it (UI-001: slimmer top chrome; was 8). */
+    margin: 0 var(--space-2) 6px;
   }
   .field {
     display: flex;

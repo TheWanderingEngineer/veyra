@@ -679,7 +679,7 @@ All payloads are `PlainRecord` (`records.proto`) with `schema` (per-collection s
 
 Wire names (4): `profiles` and `send_tab` are account-wide; every other type below is per profile and is
 sent as `<type>_<sync id>` (`bookmarks_k7q29xmd`, `history_k7q29xmd`, `history_deletes_k7q29xmd`,
-`tabs_k7q29xmd`, `settings_k7q29xmd`, `passwords_k7q29xmd`, `sharedgroups_k7q29xmd`, `readinglist_k7q29xmd`, `clipboard_k7q29xmd`, `pinnedtabs_k7q29xmd`, `ambient_k7q29xmd`). Keys and record IDs are derived from the full
+`tabs_k7q29xmd`, `settings_k7q29xmd`, `passwords_k7q29xmd`, `sharedgroups_k7q29xmd`, `readinglist_k7q29xmd`, `clipboard_k7q29xmd`, `pinnedtabs_k7q29xmd`, `ambient_k7q29xmd`, `spaces_k7q29xmd`). Keys and record IDs are derived from the full
 wire name (3.1, 3.3); the passwords collections use the vault key.
 
 | Collection | Natural ID (input of 3.3) | Body | Merge rule |
@@ -697,6 +697,7 @@ wire name (3.1, 3.3); the passwords collections use the vault key.
 | `clipboard` (client 0.2.9, SYNC-019) | head: `clip:` + the writer's device ID; chunk n: `clip:<device id>:<n>` | `ClipboardItem` (`PlainRecord.clipboard = 20`): the head (`part` 0) carries `item_id` (random per copy), `kind` (1 text, 2 link, 3 image), `size`, `digest` (SHA-256), `created_ms`, `device_name`, `platform`, images `mime`/`width`/`height`, and either the data inline (`parts` 0) or the number of chunk records (`part` 1..n, 160 KiB each, same `item_id`) | one live item per device, overwritten by each copy; all records written with `ttl_seconds = 3600`; LWW by (HLC, device); receivers use only the newest item (13.1) |
 | `pinnedtabs` (client 0.2.10, SYNC-050) | as `sharedgroups`: `t` + tab ID; one group record `g` + `70696e6e656400000000000000000001` (fixed for every account) | `SharedGroupItem` (`PlainRecord.shared_group = 18`, the same body as `sharedgroups`): the fixed group and one tab record per synced pinned tab (`placement` = that group + position) | the `sharedgroups` merge; the pinned-tab rules of 13.1 "Pinned tabs" |
 | `ambient` (client 0.2.10, AMB-011) | `item_id` = 16 random bytes as 32 lowercase hex (mixes and YouTube sources); `default` for the default mix | `AmbientItem` (`PlainRecord.ambient = 21`): `kind` (1 saved mix, 2 YouTube source, 3 default mix), `name`, mix `spec` (YouTube layers named `yt:<source item_id>`), source `video_id`, `title`, `duration_ms`, `options`, `thumb`, `created_ms`; default `value` (a preset id or `mix:<item_id>`); tombstones keep `item_id` and `kind` | whole-item LWW by (HLC, device); a delete wins over older writes, a later write revives (13.1 "Ambient mixes") |
+| `spaces` (client 0.4.0, WS-002) | `item_id` = the space ID: `default` for the first space every profile has, else 16 random bytes as 32 lowercase hex | `SpaceItem` (`PlainRecord.space = 22`): `space_id`, `name` (clean UTF-8 ≤ 40 characters), `icon` (one emoji or letter, ≤ 32 bytes), `color` (a tab-group colour id or `#rrggbb`), `order`; tombstones keep `space_id` | whole-item LWW by (HLC, device); a delete wins over older writes (13.1 "Spaces") |
 
 P1 types (search engines, Shields exceptions, themes, tab groups) follow the
 same pattern (per-entry LWW records); they get their own collection names and body messages when built.
@@ -836,6 +837,15 @@ associative and idempotent, checked by `tests/unit/sync_plain_record_test.cc` an
   source it names is present; items beyond 50 mixes / 50 sources wait. The default mix is written only when a user
   picks one (a device still on the built-in default that never synced it does not overwrite the account's choice).
   Not synced: what is playing, the current unsaved mix and its volumes, the last mix, playback positions.
+- **Spaces** (`spaces`, WS-002, `app/features/sync/collections/core/spaces_sync.h`). The profile's list of spaces
+  (name, icon, colour, order); one LWW unit per space, ordered by (`hlc`, writer device ID), then by encoding: an
+  edit replaces the whole item, a tombstone wins over every older write. Validation (otherwise ignored): `space_id`
+  `default` or 32 lowercase hex; the fields are sanitized like a local edit (name trimmed and cut, an unknown colour
+  becomes `blue`). A profile that never added or edited a space (its list is the implicit single `default` space)
+  uploads nothing, so a new device never overwrites the account's names. A deleted space's tabs move to the first
+  space on each device. Not synced: which tab is in which space, the shown space, the tabs themselves (open tabs and
+  pinned tabs have their own types). The engine sends a dirty `spaces_*` collection right after `clipboard`, with
+  `pinnedtabs_*` and `ambient_*`.
 - **Send tab.** Only `http(s)` URLs up to 2048 bytes; titles cut to 256 bytes. Only the device named in
   `target_device_id` shows a message (the sender's own and other devices' messages are ignored). Opening or dismissing
   it writes a tombstone (`deleted`, `send_tab` with only `message_id`; no URL, title or devices) with `ttl_seconds` =

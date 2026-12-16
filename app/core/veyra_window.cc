@@ -28,6 +28,7 @@
 #include "app/core/url_input.h"
 #include "app/core/veyra_app.h"
 #include "app/features/settings/core/settings_schema.h"
+#include "app/features/taskmanager/process_report.h"
 #include "app/services/commands/custom_shortcuts.h"  // KEY-002
 #include "app/services/prefs/prefs.h"
 #include "app/services/util/utf8_path.h"
@@ -1594,6 +1595,11 @@ void VeyraWindow::StartNextTabCreation() {
 void VeyraWindow::ActivateTab(int id) {
   Tab* target = FindTabById(id);
   if (!target || target->closing) return;
+  // WS-002: a tab of another space shows with its space (palette tab search, undo, a reopened tab).
+  if (target->space != active_space_ && !strip_.Contains(id)) {
+    SwitchSpace(target->space, id);
+    return;
+  }
   // Another tab: the page in full screen leaves it first (WIN-005).
   if (page_fullscreen_tab_ && page_fullscreen_tab_ != id) ExitPageFullscreen();
   // TAB-008: the tab being left, still on screen, gets a picture for its
@@ -1605,6 +1611,8 @@ void VeyraWindow::ActivateTab(int id) {
   const bool changed = active_tab_id_ != id || !target->activated_once;
   target->activated_once = true;
   if (active_tab_id_ != id) TouchGhostTab(active_tab_id_);  // TAB-017: used until now.
+  if (active_tab_id_ != id) NoteTabUsed(active_tab_id_);     // TAB-013: so is the tab left.
+  NoteTabUsed(id);
   active_tab_id_ = id;
   NoteTabShown(id);  // TAB-019: the order a close goes back in.
   TouchGhostTab(id);
@@ -1724,7 +1732,7 @@ void VeyraWindow::EraseTab(int id) {
   dialog_guards_.erase(id);
   std::erase(recent_tabs_, id);  // TAB-019.
   find_.Erase(id);  // PG-002: the tab's find state goes with it.
-  strip_.Remove(id);
+  if (tabs::TabStripModel* strip = StripOfTab(id)) strip->Remove(id);  // WS-002: maybe another space's.
   tabs_.erase(std::remove_if(tabs_.begin(), tabs_.end(),
                              [id](const auto& t) { return t->id == id; }),
               tabs_.end());
@@ -1834,6 +1842,8 @@ bool VeyraWindow::OnProcessMessageReceived(
     CefRefPtr<CefFrame> frame,
     CefProcessId source_process,
     CefRefPtr<CefProcessMessage> message) {
+  // MEM-007: a renderer's process id for the task manager (tabs and sidebars).
+  if (source_process == PID_RENDERER && process_report::HandleReply(browser, frame, message)) return true;
   // TAB-005: a frame of a tab started or stopped playing audible media
   // (app/core/tab_audio_renderer.cc).
   if (message->GetName() == tabs::kAudioMessage) {
@@ -2067,7 +2077,8 @@ void VeyraWindow::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
     EraseTab(gone);
     PushState();
     if (!closing_ && window_ && strip_.empty() &&
-        std::none_of(tabs_.begin(), tabs_.end(), [](const auto& t) { return !t->closing; })) {
+        std::none_of(tabs_.begin(), tabs_.end(),
+                     [this](const auto& t) { return !t->closing && t->space == active_space_; })) {
       NewTab(kNewTabPageUrl, /*activate=*/true);
     }
   }
@@ -2617,6 +2628,7 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
   // TAB-016/017 (app/core/veyra_window_undo.cc, veyra_window_ghost.cc): their
   // own commands, and an undo record for the undoable commands below.
   if (HandleTabsPlus2Command(cmd, args, callback)) return true;
+  if (HandleSpacesCommand(cmd, args, callback)) return true;  // WS-002 / TAB-013 (veyra_window_spaces.cc).
   UndoScope undo_scope(this, UndoKindOf(cmd, args));
   Tab* active = ActiveTab();
   if (cmd == "ui.ready") {
@@ -2843,6 +2855,8 @@ TabInfo VeyraWindow::MakeTabInfo(const Tab& tab) const {
   info.muted = tab.muted;
   info.keep_awake = tab.keep_awake;  // MEM-009.
   info.mirror_id = tab.mirror_id;
+  info.space = tab.space;  // WS-002.
+  info.last_used_ms = tab.last_used_ms;  // TAB-013.
   info.ghost = tab.ghost;  // TAB-017.
   info.ghost_minutes = tab.ghost_minutes;
   if (tab.ghost) info.ghost_last_used_ms = tab.ghost_clock.LastUsedWallMs(GhostSteadyMs(), GhostWallMs());
@@ -2887,6 +2901,15 @@ class WindowFeatureHost : public FeatureHost {
       // TAB-017 / TAB-018: the tab list shows the new titles / closing times.
       if (key == settings::kShortTitlesKey || key == settings::kGhostDurationKey) {
         for (VeyraWindow* w : Windows()) w->PushState();
+        return;
+      }
+      // WS-002: the list of spaces changed (here, in another window, or by sync); TAB-013: the automatic cleanup.
+      if (key == spaces::kListPref) {
+        for (VeyraWindow* w : Windows()) w->OnSpaceListChanged();
+        return;
+      }
+      if (key == spaces::kAutoClosePref) {
+        for (VeyraWindow* w : Windows()) w->ScheduleAutoClose();
         return;
       }
       if (key != bookmarks_bar::kShowBarPref) return;
@@ -3429,7 +3452,7 @@ class WindowFeatureHost : public FeatureHost {
   }
   VeyraWindow* WindowOfGroup(int group_id) const {
     for (VeyraWindow* w : MirrorWindows()) {
-      if (w->strip_.FindGroup(group_id)) return w;
+      if (w->StripOfGroup(group_id)) return w;  // WS-002: in any of its spaces.
     }
     return nullptr;
   }
@@ -3472,7 +3495,7 @@ CefRefPtr<CefDictionaryValue> VeyraWindow::StateData() {
   CefRefPtr<CefListValue> list = CefListValue::Create();
   size_t i = 0;
   for (const auto& tab : tabs_) {
-    if (tab->closing) continue;
+    if (tab->closing || tab->space != active_space_) continue;  // WS-002: the shown space's tabs.
     CefRefPtr<CefDictionaryValue> t = CefDictionaryValue::Create();
     t->SetInt("id", tab->id);
     // TAB-014: |title| is what the sidebar shows (the tab's name if it has

@@ -89,6 +89,8 @@ struct UndoEntry {
   // kMoveToWindow: the window the tabs went to and their ids there.
   int moved_window_id = 0;
   std::vector<int> moved_ids;
+  // WS-002: the space whose tabs |before| holds (an undo shows that space first).
+  std::string space;
 };
 
 class UndoStack {

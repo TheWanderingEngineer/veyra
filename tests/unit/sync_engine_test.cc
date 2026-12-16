@@ -1063,8 +1063,8 @@ TEST(SyncEngine, ProfileSwitchesChooseCollections) {
   a.engine->SetProfileSync("Default", false, {"settings"});
   EXPECT_TRUE(a.engine->Status().collections.empty());
   // Defaults: on with every type (a profile syncs once it has a sync ID).
-  // ... sharedgroups, readinglist, clipboard, ambient, pinnedtabs
-  EXPECT_TRUE(a.engine->ProfileSettings("NeverSeen").types.size() == 10);
+  // ... sharedgroups, readinglist, clipboard, ambient, pinnedtabs, spaces
+  EXPECT_TRUE(a.engine->ProfileSettings("NeverSeen").types.size() == 11);
   EXPECT_TRUE(a.engine->ProfileSettings("NeverSeen").enabled);  // Syncs once linked (sync ID).
 }
 

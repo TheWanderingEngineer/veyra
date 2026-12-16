@@ -19,7 +19,10 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
    window (a fix is in, not yet seen working: the Mac screen was locked for every run), a lost first click right after
    activation (seen twice, not reproduced since), then the owner's hand checks (video full screen and Esc, tab drag,
    trackpad, Mission Control/Spaces with two windows, a real camera prompt, a Web Store extension, IME). To make it the
-   default: `ChromeTabsChosen()` in `app/platform/mac/tab_host_mac.mm`.
+   default: `ChromeTabsChosen()` in `app/platform/mac/tab_host_mac.mm`. **Owner, 2026-12-16: add a setting** (Settings,
+   Mac only, "Chrome-style tabs (try-out)", applies after a restart) so no Terminal switch is needed; not now, with a
+   later batch. The switch keeps working; the setting must be read before the first window (a pref or a marker file
+   in the user data root, like `clear-site-data.pending`).
 4. **Hand checks the owner should do** (never seen by a person yet): Windows Hello / Windows password prompt before
    showing a saved password; Mac LocalAuthentication prompt; Mac Keychain behavior on the installed app; live
    Google/Microsoft/Apple/Amazon two-step sign-ins; drag-select, right-click menus and hover on the Mac.

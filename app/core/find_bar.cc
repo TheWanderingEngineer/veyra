@@ -4,6 +4,7 @@
 
 #include "app/core/ui_scheme.h"
 #include "app/core/veyra_window.h"
+#include "app/features/taskmanager/process_report.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_parser.h"
@@ -179,12 +180,14 @@ bool FindBar::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
                                        CefRefPtr<CefFrame> frame,
                                        CefProcessId source_process,
                                        CefRefPtr<CefProcessMessage> message) {
+  if (source_process == PID_RENDERER && process_report::HandleReply(browser, frame, message)) return true;
   return router_->OnProcessMessageReceived(browser, frame, source_process, message);
 }
 
 void FindBar::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
   creating_ = false;
   browser_ = browser;
+  process_report::RegisterUiBrowser(browser, "Find bar");  // MEM-007
   if (closing_) browser->GetHost()->CloseBrowser(true);
 }
 
@@ -199,6 +202,7 @@ bool FindBar::DoClose(CefRefPtr<CefBrowser> browser) {
 }
 
 void FindBar::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
+  process_report::UnregisterUiBrowser(browser);
   router_->OnBeforeClose(browser);
   browser_ = nullptr;
   creating_ = false;
