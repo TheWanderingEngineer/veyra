@@ -34,7 +34,7 @@ $launch = Start-VeyraIsolated -ExePath $exe -ProfileRoot $root -ExtraArgs @(
   "--veyra-download-dir=$downloads")
 $code = 1
 try {
-  Assert-VeyraProfileIsolated -Launch $launch -ProfileRoot $root
+  Assert-VeyraProfileIsolated -Launch $launch -ProfileRoot $root -TimeoutSec 40
   if (-not (Wait-VeyraWindow -Launch $launch -TimeoutSec 60)) { throw 'no window' }
   $major = [int]((& node --version).TrimStart('v').Split('.')[0])
   $nodeArgs = @()

@@ -117,7 +117,7 @@ TEST(ImportApplyHistory, AddsOnceAndRespectsRules) {
   ASSERT_TRUE(db->Migrate(veyra::history::HistoryStore::Migrations(), &error)) << error;
   const int64_t now = 1765000000000;  // 2025-12
   {
-    veyra::history::HistoryStore store(*db, [now] { return now; });
+    veyra::history::HistoryStore store(*db, [&] { return now; });
     ASSERT_TRUE(store.AddExcludedHost("private.test"));
     ASSERT_EQ(store.RecordVisit("https://a.test/", veyra::history::Transition::kLink, now - 5000),
               veyra::history::HistoryStore::RecordResult::kRecorded);
@@ -140,11 +140,11 @@ TEST(ImportApplyHistory, AddsOnceAndRespectsRules) {
   HistoryImportResult again = ApplyHistory(*db, visits, now);
   EXPECT_EQ(again.added, 0);
   EXPECT_EQ(again.duplicates, 3);
-  veyra::history::HistoryStore store(*db, [now] { return now; });
+  veyra::history::HistoryStore store(*db, [&] { return now; });
   EXPECT_EQ(store.VisitCount(), 3);
   EXPECT_EQ(store.UrlCount(), 2);
   // The title came from the import (Veyra had none for a.test) and the page is found by search.
-  auto page = store.Search("title", 0, 0, 10);
+  auto page = store.Search("title", -1, 0, 10);  // -1: no paging cursor.
   ASSERT_FALSE(page.items.empty());
   EXPECT_EQ(page.items[0].title, "A title");
 }

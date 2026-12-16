@@ -138,7 +138,7 @@ if (phase === 'fresh') {
     const tips = await w.js("[...document.querySelectorAll('.tips dt')].map((d) => d.textContent)");
     check(tips.length === 5 && tips.includes('Quick Wheel') && tips.includes('Command palette'), 'the tips', tips.join(', '));
     await shot(w, 'tips');
-    await click('Start browsing');
+    await click('Start browsing').catch(() => {}); // The page navigates away.
     check(!!(await until(async () => (await targets()).some((x) => x.url.startsWith('veyra://newtab/')) && !(await targets()).some((x) => x.url.startsWith('veyra://welcome/')), 5000)), 'Start browsing shows the new tab page');
     w.close();
   }
@@ -151,7 +151,7 @@ if (phase === 'fresh') {
   if (t) {
     const w = await connect(t);
     await until(() => w.js("document.querySelector('h1')?.textContent === 'Welcome to Veyra'"), 8000);
-    await w.js("[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Skip all').click()");
+    await w.js("[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Skip all').click()").catch(() => {}); // The page navigates away: the reply may not come.
     check(!!(await until(async () => !(await targets()).some((x) => x.url.startsWith('veyra://welcome/')), 5000)), 'Skip all leaves it');
     w.close();
   }

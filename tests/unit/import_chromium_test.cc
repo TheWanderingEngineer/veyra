@@ -161,6 +161,22 @@ TEST(ImportChromium, DetectsFixtureProfiles) {
   fs::remove_all(base);
 }
 
+// Covers: IMP-001 (profiles listed in the browser's own order)
+TEST(ImportChromium, FollowsProfilesOrder) {
+  const fs::path base = NewDir("order");
+  const auto browsers = KnownBrowsers(veyra::PathToUtf8(base), false);
+  const fs::path edge = veyra::PathFromUtf8(browsers[1].user_data);
+  WriteFile(edge / "Local State",
+            R"({"profile":{"info_cache":{"Profile 3":{"name":"C"},"Profile 1":{"name":"B"},"Default":{"name":"A"}},)"
+            R"("profiles_order":["Default","Profile 1"]}})");
+  for (const char* dir : {"Default", "Profile 1", "Profile 3"}) WriteFile(edge / dir / "Bookmarks", kBookmarks);
+  const auto profiles = DetectProfiles(browsers);
+  ASSERT_EQ(profiles.size(), 3u);
+  EXPECT_EQ(profiles[0].name, "A");
+  EXPECT_EQ(profiles[1].name, "B");
+  EXPECT_EQ(profiles[2].name, "C");  // Not in profiles_order: after the ones that are.
+}
+
 TEST(ImportChromium, ParsesBookmarks) {
   ParsedBookmarks b = ParseChromiumBookmarks(kBookmarks);
   ASSERT_TRUE(b.ok) << b.error;

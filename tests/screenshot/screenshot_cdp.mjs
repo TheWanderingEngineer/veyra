@@ -82,6 +82,8 @@ async function connect(target) {
   };
   return { ws, send, js, close: () => ws.close() };
 }
+// Esc closes the overlay: its DevTools connection may close before the reply.
+const pressEsc = (c) => c.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', windowsVirtualKeyCode: 27, key: 'Escape', code: 'Escape' }).catch(() => {});
 const until = async (fn, ms = 8000, step = 50) => {
   for (let waited = 0; waited < ms; waited += step) {
     try {
@@ -114,7 +116,7 @@ const tab = await connect(tabTarget);
 await tab.send('Page.navigate', { url: fixture });
 check(!!(await until(async () => (await tab.js('document.readyState + location.href')) === `complete${fixture}`, 15000, 100)), 'fixture page loaded');
 const dpr = await tab.js('devicePixelRatio');
-const view = await tab.js('({w: innerWidth, h: innerHeight})');
+const view = await tab.js('({w: innerWidth, h: innerHeight, sx: screenX, sy: screenY, ow: outerWidth, oh: outerHeight})');
 info(`device pixel ratio ${dpr}, viewport ${view.w}x${view.h}`);
 
 // ---------------------------------------------------------------- images
@@ -216,8 +218,8 @@ const s0 = await st();
 let o = await open();
 check(!!o, 'the command opens the tool over the page');
 if (o) {
-  const v = await o.js('({w: innerWidth, h: innerHeight})');
-  check(near(v.w, view.w, 2) && near(v.h, view.h, 2), 'the overlay covers the page area', `${v.w}x${v.h} vs ${view.w}x${view.h}`);
+  const v = await o.js('({w: innerWidth, h: innerHeight, sx: screenX, sy: screenY, ow: outerWidth, oh: outerHeight})');
+  check(near(v.w, view.w, 2) && near(v.h, view.h, 2), 'the overlay covers the page area', `${v.w}x${v.h} vs ${view.w}x${view.h} (overlay ${JSON.stringify(v)}, page ${JSON.stringify(view)})`);
   if (shotsDir) writeFileSync(join(shotsDir, `pick_${platform}.png`), Buffer.from((await o.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
   await drag(o, 60, 140, 360, 300);
   check(!!(await editing(o)), 'a drag picks a region and opens the editor');
@@ -266,8 +268,7 @@ if (o) {
   if (shotsDir) writeFileSync(join(shotsDir, `annotated_${platform}.png`), Buffer.from((await o.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
 
   // Esc while editing closes it.
-  await o.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', windowsVirtualKeyCode: 27, key: 'Escape', code: 'Escape' });
-  await o.send('Input.dispatchKeyEvent', { type: 'keyUp', windowsVirtualKeyCode: 27, key: 'Escape', code: 'Escape' });
+  await pressEsc(o);
   check(!!(await waitClosed()), 'Esc closes the tool while editing');
   o.close();
 }
@@ -275,7 +276,7 @@ if (o) {
 // ---- Esc while picking.
 o = await open();
 if (o) {
-  await o.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', windowsVirtualKeyCode: 27, key: 'Escape', code: 'Escape' });
+  await pressEsc(o);
   check(!!(await waitClosed()), 'Esc closes the tool while picking');
   o.close();
 }
@@ -289,7 +290,7 @@ if (o) {
   const p = r && pngInfo(r.data);
   check(!!p && near(p.width, view.w * dpr, 2) && near(p.height, view.h * dpr, 2), 'the visible area PNG has the viewport size', p && `${p.width}x${p.height}`);
   if (p) check(close3(pngPixel(r.data, Math.round(100 * dpr), Math.round(200 * dpr)), [200, 40, 70]), 'the visible picture is the page');
-  await clickText(o, 'Done');
+  await clickText(o, 'Done').catch(() => {});
   check(!!(await waitClosed()), 'Done closes the tool');
   o.close();
 }
@@ -312,7 +313,7 @@ if (o) {
   }
   const scroll = await tab.js('scrollY');
   check(scroll === 0, 'the page did not move', String(scroll));
-  await clickText(o, 'Done');
+  await clickText(o, 'Done').catch(() => {});
   await waitClosed();
   o.close();
 }
@@ -334,7 +335,7 @@ if (o) {
   check(!!j && r.name.endsWith('.jpg'), 'JPEG format saves a .jpg', r?.name);
   check(!!j && near(j.width, 300 * dpr) && near(j.height, 160 * dpr), 'the element picture has its size', j && `${j.width}x${j.height}`);
   await o.js("(() => { const s = document.querySelector('select'); s.value = 'png'; s.dispatchEvent(new Event('change', { bubbles: true })); })()");
-  await clickText(o, 'Done');
+  await clickText(o, 'Done').catch(() => {});
   await waitClosed();
   o.close();
 }
@@ -387,7 +388,7 @@ for (let i = 0; i < 50; i++) {
     const t = (await targets()).find((x) => x.url.startsWith('veyra://screenshot/'));
     const c = t && (await connect(t));
     if (c) {
-      await c.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', windowsVirtualKeyCode: 27, key: 'Escape', code: 'Escape' });
+      await pressEsc(c);
       c.close();
     }
   }
@@ -407,7 +408,7 @@ if (m0 && m1) {
   check(m1.mb - m0.mb < 40, 'browser process memory flat over 50 opens', `${(m1.mb - m0.mb).toFixed(1)} MB`);
   check(m1.processes <= m0.processes + 1, 'no processes left behind', `${m0.processes} → ${m1.processes}`);
 }
-info(`totals: opened ${end.opened - s0.opened}, copies ${end.copies}`);
+info(`totals: opened ${end.opened - s0.opened}, copies ${end.copies}, window bounds corrected ${end.refitted ?? 0}`);
 
 let bytes = 0;
 for (const f of files()) bytes += statSync(join(downloadsDir, f)).size;

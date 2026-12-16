@@ -7,7 +7,7 @@
 //
 // Test builds, --veyra-screenshot-test: copies are recorded instead of touching the desktop's clipboard, the overlay
 // stays open when it loses activation (tests run in the background), and the sidebar may call
-//   screenshot.testState {} -> {open, ready, opened, closed, live, browsersCreated, browsersClosed, clipboard: {bytes,
+//   screenshot.testState {} -> {open, ready, opened, closed, live, browsersCreated, browsersClosed, refitted, clipboard: {bytes,
 //                               width, height}, copies, vaulted}
 //   screenshot.testClose {}
 // (tests/screenshot).
@@ -120,6 +120,7 @@ class ScreenshotFeature : public Feature {
         d->SetInt("live", c.live);
         d->SetInt("browsersCreated", c.browsers_created);
         d->SetInt("browsersClosed", c.browsers_closed);
+        d->SetInt("refitted", c.refitted);
         CefRefPtr<CefDictionaryValue> clip = CefDictionaryValue::Create();
         clip->SetInt("bytes", static_cast<int>(Recorded().clipboard_bytes));
         clip->SetInt("width", Recorded().clipboard_width);

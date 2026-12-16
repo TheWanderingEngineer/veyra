@@ -34,7 +34,7 @@ function Invoke-Phase([string] $Root, [string] $Phase, [bool] $Switch) {
   if ($Switch) { $extra += '--veyra-welcome-test' }
   $launch = Start-VeyraIsolated -ExePath $exe -ProfileRoot $Root -ExtraArgs $extra
   try {
-    $null = Assert-VeyraProfileIsolated -Launch $launch -ProfileRoot $Root
+    $null = Assert-VeyraProfileIsolated -Launch $launch -ProfileRoot $Root -TimeoutSec 40
     if (-not (Wait-VeyraWindow -Launch $launch -TimeoutSec 60)) { throw 'no window' }
     & node @nodeArgs --no-warnings (Join-Path $PSScriptRoot 'welcome_cdp.mjs') $port win $Phase $ShotsDir | Out-Host
     return $LASTEXITCODE

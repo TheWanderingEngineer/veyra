@@ -166,6 +166,18 @@ std::vector<SourceProfile> DetectProfiles(const std::vector<BrowserSpec>& browse
             if (name.empty() || name.size() > 200) name = dir_name;
             listed.emplace_back(dir_name, name);
           }
+          // The browser's own profile menu order, when Local State has one; the others keep info_cache's order.
+          const JsonValue* order = profile->Find("profiles_order");
+          if (order && order->is_array()) {
+            auto rank = [order](const std::string& dir_name) {
+              for (size_t i = 0; i < order->array.size(); ++i) {
+                if (order->array[i].is_string() && order->array[i].string == dir_name) return i;
+              }
+              return order->array.size();
+            };
+            std::stable_sort(listed.begin(), listed.end(),
+                             [&](const auto& a, const auto& b) { return rank(a.first) < rank(b.first); });
+          }
         }
       }
     }

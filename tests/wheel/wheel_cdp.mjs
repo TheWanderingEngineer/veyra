@@ -528,7 +528,7 @@ await ringRun(blank, 'screenshot', 'page: Screenshot', async () => {
   if (!t) return;
   const o = await connect(t);
   await until(() => o.js("document.documentElement.dataset.ready === '1'"), 4000);
-  await o.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', windowsVirtualKeyCode: 27, key: 'Escape', code: 'Escape' });
+  await o.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', windowsVirtualKeyCode: 27, key: 'Escape', code: 'Escape' }).catch(() => {});
   o.close();
   check(!!(await until(async () => !(await targets()).some((x) => x.url.startsWith('veyra://screenshot/')), 4000)), 'page: Esc closes the screenshot tool');
 });

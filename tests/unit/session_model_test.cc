@@ -374,6 +374,7 @@ TEST(SessionTypes, UrlRules) {
   EXPECT_TRUE(IsRestorableUrl("veyra://history/"));
   EXPECT_FALSE(IsRestorableUrl("veyra://ui/"));
   EXPECT_FALSE(IsRestorableUrl("veyra://unknown/"));
+  EXPECT_FALSE(IsRestorableUrl("veyra://welcome/"));  // ONB-001: shown once, never restored.
   EXPECT_FALSE(IsRestorableUrl("JavaScript:void(0)"));
   EXPECT_FALSE(IsRestorableUrl(""));
   EXPECT_FALSE(IsRestorableUrl("data:," + std::string(kMaxSavedUrlLength, 'a')));

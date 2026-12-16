@@ -36,7 +36,7 @@ $launch = Start-VeyraIsolated -ExePath $exe -ProfileRoot $root -ExtraArgs @(
   "--veyra-import-roots-test=$browsers", '--veyra-start-url=veyra://settings/#import')
 $code = 1
 try {
-  Assert-VeyraProfileIsolated -Launch $launch -ProfileRoot $root
+  Assert-VeyraProfileIsolated -Launch $launch -ProfileRoot $root -TimeoutSec 40
   if (-not (Wait-VeyraWindow -Launch $launch -TimeoutSec 60)) { throw 'no window' }
   $major = [int]((& node --version).TrimStart('v').Split('.')[0])
   $nodeArgs = @()

@@ -185,7 +185,26 @@ void Overlay::OnWindowCreated(CefRefPtr<CefWindow> window) {
   view_ = CefBrowserView::CreateBrowserView(this, PageUrl(), settings, nullptr, nullptr, this);
   window_->AddChildView(view_);
   window_->Show();
+  FitToArea();
   view_->RequestFocus();
+}
+
+void Overlay::FitToArea() {
+  // The overlay must cover exactly the page. macOS gives a frameless window more than asked (a title bar's room
+  // above the content: 32 DIP taller, as high): the difference is measured and taken off once.
+  const CefRect want = session_->area;
+  const CefRect got = window_->GetBounds();
+  if (got == want || got.IsEmpty()) return;
+  const CefRect ask(want.x - (got.x - want.x), want.y - (got.y - want.y), want.width - (got.width - want.width),
+                    want.height - (got.height - want.height));
+  if (ask.width < 40 || ask.height < 40) return;
+  window_->SetBounds(ask);
+  ++g_counts.refitted;
+  const CefRect now = window_->GetBounds();
+  if (now != want) {
+    LOG(WARNING) << "screenshot: overlay at " << now.x << "," << now.y << " " << now.width << "x" << now.height
+                 << ", the page at " << want.x << "," << want.y << " " << want.width << "x" << want.height;
+  }
 }
 
 void Overlay::OnWindowDestroyed(CefRefPtr<CefWindow> window) {

@@ -76,6 +76,7 @@ class Overlay : public CefWindowDelegate,
   // Tests: overlays opened / closed (window destroyed) / browsers created / closed since start; the page loaded.
   struct Counts {
     int opened = 0, closed = 0, browsers_created = 0, browsers_closed = 0, live = 0;
+    int refitted = 0;  // Windows whose bounds had to be corrected (FitToArea).
   };
   static Counts GetCounts();
   static bool PageReady();
@@ -141,6 +142,7 @@ class Overlay : public CefWindowDelegate,
  private:
   explicit Overlay(std::unique_ptr<Session> session);
   std::string PageUrl() const;
+  void FitToArea();  // The window exactly over the page (macOS adds a title bar's room).
   void Init(CefRefPtr<Callback> callback);
   void Hit(CefRefPtr<CefDictionaryValue> args, CefRefPtr<Callback> callback);
   void Capture(CefRefPtr<CefDictionaryValue> args, CefRefPtr<Callback> callback);

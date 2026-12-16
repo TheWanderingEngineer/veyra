@@ -156,6 +156,10 @@ const page = await connect(stT);
 const sbCall = (cmd, args = {}) => sb.js(queryJs(cmd, args));
 const call = (cmd, args = {}) => page.js(queryJs(cmd, args));
 await until(async () => typeof (await sbCall('settings.getTheme')) === 'object', 15000, 200);
+// The settings page opened before the fixtures were written: load it again so the panel sees them.
+await page.send('Page.reload', {});
+await sleep(500);
+await until(async () => typeof (await call('settings.getTheme')) === 'object', 15000, 200);
 
 // ---- Detection.
 const det = await call('import.detect');
