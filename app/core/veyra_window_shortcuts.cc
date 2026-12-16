@@ -135,22 +135,64 @@ bool CopyText(const std::string& text) {
   return vault::clipboard::WriteText(text);
 }
 
+#if VEYRA_TEST_HOOKS && defined(OS_MAC)
+// commands.testKey on macOS: the Mac virtual key code (Carbon kVK_*) and the
+// characters of a Windows key code; false for keys the test does not use.
+bool MacTestKey(int vk, bool shift, CefKeyEvent* e) {
+  static constexpr unsigned char kLetters[26] = {0x00, 0x0B, 0x08, 0x02, 0x0E, 0x03, 0x05, 0x04, 0x22,
+                                                 0x26, 0x28, 0x25, 0x2E, 0x2D, 0x1F, 0x23, 0x0C, 0x0F,
+                                                 0x01, 0x11, 0x20, 0x09, 0x0D, 0x07, 0x10, 0x06};
+  static constexpr unsigned char kDigits[10] = {0x1D, 0x12, 0x13, 0x14, 0x15, 0x17, 0x16, 0x1A, 0x1C, 0x19};
+  char16_t c = 0;
+  if (vk >= 'A' && vk <= 'Z') {
+    e->native_key_code = kLetters[vk - 'A'];
+    c = static_cast<char16_t>(shift ? vk : vk - 'A' + 'a');
+  } else if (vk >= '0' && vk <= '9') {
+    e->native_key_code = kDigits[vk - '0'];
+    c = static_cast<char16_t>(vk);
+  } else if (vk == commands::vk::kEscape) {
+    e->native_key_code = 0x35;
+    c = 0x1B;
+  } else if (vk == commands::vk::kTab) {
+    e->native_key_code = 0x30;
+    c = 0x09;
+  } else if (vk == commands::vk::kReturn) {
+    e->native_key_code = 0x24;
+    c = 0x0D;
+  } else {
+    return false;
+  }
+  e->character = e->unmodified_character = c;
+  return true;
+}
+#endif
+
 }  // namespace
 
 // ---------------------------------------------------------------------------
 // Registry life cycle
 
+// The window whose shortcuts the menu bar's table shows (compared, never
+// dereferenced: it may be closed by now).
+namespace {
+const VeyraWindow* g_shortcuts_window = nullptr;
+}  // namespace
+
 void VeyraWindow::OnShortcutsChanged() {
   // The registry is rebuilt at its next use (CommandRegistry), not now: the
   // change may come from code that still holds a pointer into it. The menu
-  // bar's table follows in a fresh task.
+  // bar's table follows in a fresh task: the focused window's, or the one
+  // shown so far, or the first window's (before any window had the focus).
   shortcuts_dirty_ = true;
-  if (!family_active_) return;
+  const auto shows = [](const VeyraWindow* w) {
+    return w->family_active_ || g_shortcuts_window == w || g_shortcuts_window == nullptr;
+  };
+  if (!shows(this)) return;
   CefPostTask(TID_UI, base::BindOnce(
-                          [](CefRefPtr<VeyraWindow> self) {
-                            if (!self->closing_ && self->family_active_) self->PublishShortcuts();
+                          [](CefRefPtr<VeyraWindow> self, bool (*shows)(const VeyraWindow*)) {
+                            if (!self->closing_ && shows(self.get())) self->PublishShortcuts();
                           },
-                          CefRefPtr<VeyraWindow>(this)));
+                          CefRefPtr<VeyraWindow>(this), +shows));
 }
 
 void VeyraWindow::OnShortcutsActivation(bool active) {
@@ -163,6 +205,7 @@ void VeyraWindow::OnShortcutsActivation(bool active) {
 
 void VeyraWindow::PublishShortcuts() {
   if (closing_ || !profile_) return;
+  g_shortcuts_window = this;
   commands::PublishShortcuts(CommandRegistry());
 }
 
@@ -299,6 +342,13 @@ bool VeyraWindow::HandleCommandListBridge(const std::string& cmd, CefRefPtr<CefD
     e.type = KEYEVENT_RAWKEYDOWN;
     e.windows_key_code = chord->key;
     e.native_key_code = 0;
+#if defined(OS_MAC)
+    // macOS builds the key event from the Mac key code and characters (CefBrowserHost::SendKeyEvent).
+    if (!MacTestKey(chord->key, (chord->mods & commands::kShift) != 0, &e)) {
+      callback->Failure(400, "no Mac key code for this key in the test hook");
+      return true;
+    }
+#endif
     uint32_t m = 0;
     if (chord->mods & commands::kCtrl) m |= EVENTFLAG_CONTROL_DOWN;
     if (chord->mods & commands::kShift) m |= EVENTFLAG_SHIFT_DOWN;

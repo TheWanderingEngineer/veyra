@@ -546,6 +546,7 @@ std::string VeyraWindow::Resolve(std::string_view text, bool force_search) const
 
 void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
   window_ = window;
+  OnShortcutsChanged();  // KEY-002: the menu bar's table, also before any window has the focus.
   // AGT: a window opened behind the user's window is not the one they use (until they activate it).
   if (!in_background_) {
     g_active_window = this;
