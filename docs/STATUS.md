@@ -252,7 +252,7 @@
 | PG-004 | P0 | Print preview and Save as PDF | In Progress | Win, Mac | manual | Win: main menu Print opens Chromium print preview in the Chrome-style tab. Mac: not compiled. Mac (2026-12-14, Chrome-style tabs with `--veyra-chrome-tabs`): window.print() opens Chrome's print preview (`tests/window/mac_chrome_tabs_e2e_mac.sh`) |
 | PG-005 | P0 | Save page, view source, DevTools | In Progress | Win, Mac | veyra --veyra-self-test | Win: DevTools opens for the active tab (F12 / Ctrl+Shift+I; self-test PASS). Save page / view source not built |
 | PG-006 | P1 | Reader mode | In Progress | Win, Mac | ui/tests/readinglist.test.mjs; tests/unit/readinglist_test.cc; tests/readinglist/readinglist_e2e.ps1; tests/readinglist/readinglist_e2e_mac.sh | Win+Mac: veyra://reader (Readability 0.6.0 on an inert copy, allowlist, strict CSP, no page scripts): chip in the address field, F9 / Cmd+Alt+R, page menu; Light/Sepia/Dark/System, serif/sans, size, width, spacing, alignment; Arabic RTL typography; progress + read state saved and synced; print CSS. Not checked by a person; live sites not tried |
-| PG-007 | P1 | Screenshot tool | Planned | Win, Mac | — |  |
+| PG-007 | P1 | Screenshot tool | In Progress | Win, Mac | tests/unit/screenshot_core_test.cc, internal_pages_test.cc; ui/tests/screenshot.test.mjs; tests/screenshot/screenshot_e2e.ps1, screenshot_e2e_mac.sh (both Mac tab styles); tests/wheel | 2026-12-17, docs/bridge/screenshot.md. "Take screenshot" (Ctrl/Cmd+Shift+X), the Quick Wheel item and the page menu open an overlay over the frozen page: region (size readout), visible, full page (captureBeyondViewport, 16384 px / 120 MP cap, fixed headers once), element; editor with crop, redact, highlight, arrow, undo; Copy (PNG), Save PNG/JPEG to Downloads (listed in Veyra's downloads), Save to Vault when signed in. Esc cancels everywhere; nothing kept between captures. e2e: pixels, HiDPI (Mac dpr 2), names, 50 open/cancel flat. Not yet human-checked: the real clipboard, Vault upload, Retina look. |
 | PG-008 | P1 | Picture-in-Picture button | Planned | Win, Mac | — |  |
 | PG-009 | P1 | Copy link to highlight / clean link | Planned | Win, Mac | — |  |
 | PG-010 | P1 | Page info / site panel | Planned | Win, Mac | — |  |
@@ -849,7 +849,7 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| ONB-001 | P1 | First-run onboarding flow | Planned | Win, Mac | — |  |
+| ONB-001 | P1 | First-run onboarding flow | In Progress | Win, Mac | tests/unit/prefs_test.cc (WasNew), session_model_test.cc; ui/tests/import.test.mjs; tests/welcome/welcome_e2e.ps1, welcome_e2e_mac.sh | 2026-12-17, docs/bridge/welcome.md. veyra://welcome/ in the first window of a brand-new profile only (never after an update, never restored by a session); six skippable steps: welcome, import, theme (from lib/palette presets), privacy at a glance (Shields level, secure DNS), sync, tips; Settings > About > Welcome tour reopens it. Own lazy page (import panel a lazy chunk). |
 | ONB-002 | P0 | Set as default browser flow | In Progress | Win, Mac | tests/unit/shell_registration_test.cc; tests/defaultbrowser/defaultbrowser_e2e.ps1 | Win: Settings → Default browser shows the state (UserChoice http/https) and "Make default" opens ms-settings:defaultapps?registeredAppUser=Veyra; build folders explain the installer is needed; no startup prompt (first-run step waits for ONB-001). Picking Veyra in Windows Settings verified by hand only. macOS not built |
 | ONB-003 | P0 | Register URL and file handlers | In Progress | Win, Mac | tests/unit/shell_registration_test.cc; tests/unit/defaultbrowser_launch_args_test.cc; tests/defaultbrowser/defaultbrowser_e2e.ps1 | Win: installer registers http/https + .htm/.html/.pdf/.shtml/.svg/.webp/.xht/.xhtml (VeyraHTML, "Open with"); links/files open as tabs, validated (no veyra://, javascript:, ...); single instance per user data. No mailto: (not wanted). macOS not built |
 
@@ -857,9 +857,9 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| IMP-001 | P1 | Import bookmarks and history | Planned | Win, Mac | — |  |
-| IMP-002 | P1 | Import engines, sessions, passwords | Planned | Win, Mac | — |  |
-| IMP-003 | P1 | Non-destructive import with report | Planned | Win, Mac | — |  |
+| IMP-001 | P1 | Import bookmarks and history | In Progress | Win, Mac | tests/unit/import_chromium_test.cc, import_apply_test.cc; ui/tests/import.test.mjs; tests/import/import_e2e.ps1, import_e2e_mac.sh (fixture profiles only) | 2026-12-17, docs/bridge/import.md. Chrome, Edge, Brave (all profiles, Local State order): bookmarks into "Imported from X" or merged (no duplicates), history from a copied DB (WAL included; retention and excluded sites respected). Settings > Import and the welcome page. Firefox / Safari not supported (KNOWN_GAPS). Not tried against real browser profiles. |
+| IMP-002 | P1 | Import engines, sessions, passwords | In Progress | Win, Mac | tests/unit/import_chromium_test.cc; tests/import | 2026-12-17. The user's own search engines (Web Data keywords) imported; passwords never read from another browser: the panel guides to the CSV export + Veyra's CSV import (PWD-005); open tabs / sessions not imported (KNOWN_GAPS). |
+| IMP-003 | P1 | Non-destructive import with report | In Progress | Win, Mac | tests/unit/import_apply_test.cc; tests/import | 2026-12-17. Nothing existing changes; duplicates and unsupported items counted and reported ("Imported 6 bookmarks, 3 history entries and 1 search engine."); Undo moves the imported bookmarks to Recently deleted (while Veyra runs). |
 
 ## 23.1 Windows 11
 

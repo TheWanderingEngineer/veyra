@@ -699,6 +699,10 @@ class VeyraWindow : public CefWindowDelegate,
   static VeyraWindow* FromId(int window_id);
   // The Views window (null before it exists and once it is gone).
   CefRefPtr<CefWindow> cef_window() const { return window_; }
+  // ---- Screenshot tool (PG-007, app/features/screenshot; body in app/core/veyra_window_screenshot.cc): the page of
+  // tab |tab_id| (0: the active tab) if it is shown: its browser, the page area in screen DIPs, and whether the
+  // window is private. False for a sleeping, hidden or unknown tab, or while the window closes.
+  bool ScreenshotTarget(int tab_id, CefRefPtr<CefBrowser>* browser, CefRect* area_screen, bool* is_private);
   static void HandlePaletteQuery(int window_id, const std::string& cmd,
                                  CefRefPtr<CefDictionaryValue> args,
                                  CefRefPtr<Callback> callback);

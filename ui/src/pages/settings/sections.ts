@@ -232,6 +232,14 @@ export const SECTIONS: SettingsSection[] = [
     ],
   },
   {
+    id: 'import',
+    title: 'Import',
+    description: 'Bookmarks, history and search engines from Chrome, Edge or Brave.',
+    icon: 'M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14',
+    load: () => import('./ImportSection.svelte'),
+    entries: [{ id: 'import-browsers', text: 'Chrome Edge Brave another browser bookmarks history search engines migrate' }],
+  },
+  {
     id: 'vpn',
     title: 'VPN',
     description: "Veyra's own WireGuard VPN, with your provider's or your own servers.",

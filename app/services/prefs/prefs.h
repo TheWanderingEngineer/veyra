@@ -41,6 +41,9 @@ class Prefs {
   // keeps the database open for writes. ":memory:" for tests. Values stored
   // for keys nobody registered are kept (a feature may register them later).
   void Load(const std::string& db_path);
+  // True if the last Load created the database (a brand-new profile: ONB-001 shows the welcome page only then;
+  // ":memory:" counts as new). False before Load.
+  bool WasNew() const { return was_new_; }
   // Finishes pending writes and closes the database. Idempotent.
   void Shutdown();
 
@@ -87,6 +90,7 @@ class Prefs {
   std::map<std::string, std::pair<int, std::string>, std::less<>> stored_;
   std::map<int, Observer> observers_;
   int next_observer_id_ = 1;
+  bool was_new_ = false;
   std::unique_ptr<db::DbWorker> worker_;
 };
 

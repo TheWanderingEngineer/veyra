@@ -43,7 +43,7 @@ inline constexpr std::string_view kInternalPageHosts[] = {
     "newtab", "history", "bookmarks", "settings", "downloads", "error", "profiles",
     "palette", "sync-internals", "vault", "findbar", "reader",
     "kanban", "canvas", "mindmap", "dashboard", "pomodoro", "wheel", "insecure-site", "dangerous",
-    "task-manager"};
+    "task-manager", "screenshot", "welcome"};  // MEM-007; PG-007 (overlay only), ONB-001 (first-run welcome tab).
 
 // Hosts of the workspace tab pages (WRK-001), a subset of kInternalPageHosts.
 // Their page may be missing from an older ui bundle: the host then serves the

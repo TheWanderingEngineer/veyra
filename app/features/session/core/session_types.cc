@@ -67,7 +67,8 @@ bool IsNewTabPageUrl(std::string_view url) {
 
 bool IsRestorableUrl(std::string_view url) {
   if (url.empty() || url.size() > kMaxSavedUrlLength) return false;
-  if (IsVeyraUrl(url)) return !InternalPageHost(url).empty();
+  // The welcome tour (ONB-001) shows once: a saved session does not bring it back.
+  if (IsVeyraUrl(url)) return !InternalPageHost(url).empty() && InternalPageHost(url) != "welcome";
   if (StartsWithNoCase(url, "javascript:")) return false;
   return true;
 }
