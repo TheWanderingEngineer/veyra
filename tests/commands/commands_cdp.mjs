@@ -111,6 +111,7 @@ const titles = () => js(`[...document.querySelectorAll('.tabs .tab[data-key^="t"
 const count = async (title) => (await titles()).filter((t) => t === title).length;
 const state = () => call('commands.testState');
 const testKey = (key, target = 'tab') => call('commands.testKey', { key, target });
+const recentFirst = async () => (await call('commands.list'))?.recent?.[0];
 async function openTab(path) {
   await call('tabs.new', { url: `${origin}/${path}` });
   return until(async () => (await titles()).includes(`CMD ${path.split('?')[0].toUpperCase()}`));
@@ -164,6 +165,10 @@ const newTab = listing.commands.find((c) => c.id === 'tab.new');
 check(newTab?.keys?.[0]?.spec === `${mod}+T` && newTab.keys[0].text === (mac ? '⌘T' : 'Ctrl+T'), 'commands.list: key strings and display', JSON.stringify(newTab?.keys));
 
 check(await openTab('page?utm_source=news&utm_medium=x&id=5'), 'a page with tracking parameters');
+// Shields may already have taken the tracking parameters off when the page loaded (SHD): "Copy page link" copies
+// the address as it is now.
+const pageUrl = (await findTarget(`${origin}/page`))?.url ?? '';
+info(`the page's address: ${pageUrl}`);
 await focusBar();
 
 // Normal typing is never hijacked.
@@ -182,6 +187,8 @@ check(await clickRow('Copy clean link'), 'click the row');
 check(await until(async () => (await state())?.clipboard === `${origin}/page?id=5`, 5000), 'Copy clean link: the URL without tracking parameters', (await state())?.clipboard);
 check(await until(() => js(`document.activeElement?.getAttribute('role') !== 'combobox'`), 3000), 'the address bar lets go after running a command');
 
+// The pointer away from the list (it would select the row under it, as a real one does).
+await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
 await focusBar();
 await type('copy link');
 rows = await actions();
@@ -190,8 +197,10 @@ check(rows.some((r) => r.title === 'Copy page link'), '"copy link" offers "Copy 
 const all = await dropdown();
 const at = all.findIndex((r) => r.title === 'Copy page link');
 for (let i = 0; i <= at; i++) await key('ArrowDown', 'ArrowDown', 40);
+const chosen = await js(`document.getElementById(document.querySelector('input[role="combobox"]').getAttribute('aria-activedescendant') ?? '')?.querySelector('.title')?.textContent.trim() ?? ''`);
+check(chosen === 'Copy page link', 'Down selects the row', `${chosen}; rows ${JSON.stringify(all.map((r) => r.title))}`);
 await key('Enter', 'Enter', 13);
-check(await until(async () => (await state())?.clipboard === `${origin}/page?utm_source=news&utm_medium=x&id=5`, 5000), 'Down + Enter runs the selected row (Copy page link)', (await state())?.clipboard);
+check(await until(async () => (await state())?.clipboard === pageUrl && (await recentFirst()) === 'page.copyLink', 5000), 'Down + Enter runs the selected row (Copy page link)', `${(await state())?.clipboard} ${await recentFirst()}`);
 
 // Duplicate tab, then ">" mode: close duplicates with Enter on the top row.
 await focusBar();

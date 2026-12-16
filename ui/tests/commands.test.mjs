@@ -215,11 +215,6 @@ test('under 16 ms per keystroke on a 200-command registry', () => {
 });
 
 test('keys: key strings and key events per platform', () => {
-  assert.equal(keys.normSpec('Ctrl+Shift+T'), 'ctrl+shift+t');
-  assert.equal(keys.normSpec('Shift+Cmd+P'), 'shift+cmd+p');
-  assert.equal(keys.normSpec('Shift+Alt+Ctrl+PageUp'), 'ctrl+alt+shift+pageup');
-  assert.equal(keys.normSpec('F6'), 'f6');
-  for (const bad of ['', 'Ctrl+', 'Foo+T', 'Ctrl+Ctrl+T', '+']) assert.equal(keys.normSpec(bad), '', bad);
   const ev = (keyCode, m = {}) => ({ keyCode, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...m });
   assert.equal(keys.eventSpec(ev(84, { ctrlKey: true, shiftKey: true })), 'ctrl+shift+t');
   assert.equal(keys.eventSpec(ev(117)), 'f6');
@@ -232,6 +227,8 @@ test('keys: key strings and key events per platform', () => {
   assert.ok(keys.matchesAny(ev(65, { metaKey: true, shiftKey: true }), ['Ctrl+Shift+A', 'Shift+Cmd+A']));
   assert.ok(keys.matchesAny(ev(33, { ctrlKey: true, altKey: true }), ['Ctrl+Alt+PageUp']));
   assert.ok(!keys.matchesAny(ev(65), []));
+  assert.ok(!keys.matchesAny(ev(16, { shiftKey: true }), ['Shift']));
+  assert.ok(keys.matchesAny(ev(117), ['F6']));
 });
 
 test('shortcuts settings: replies are validated', () => {

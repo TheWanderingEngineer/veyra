@@ -237,7 +237,9 @@ CefRefPtr<CefDictionaryValue> VeyraWindow::CommandListData() {
   CefRefPtr<CefListValue> recent = CefListValue::Create();
   prefs::Prefs& prefs = profile_->prefs();
   if (prefs.IsRegistered(commands::kRecentCommandsPref)) {
-    for (const std::string& id : commands::RecentCommands::Parse(prefs.GetString(commands::kRecentCommandsPref)).ids()) {
+    // A named object: a range-for over a temporary's ids() would read a destroyed vector (C++20).
+    const commands::RecentCommands recents = commands::RecentCommands::Parse(prefs.GetString(commands::kRecentCommandsPref));
+    for (const std::string& id : recents.ids()) {
       if (registry.Find(id)) recent->SetString(recent->GetSize(), id);
     }
   }

@@ -282,11 +282,8 @@ export function rankRows(rows: Row[], q: string, limit = 60): Row[] {
   return rank(rows, q, fields, (r) => r.boost).slice(0, limit);
 }
 
-/** The current keys of command |id| (KEY-002: the user may have changed them), else |fallback|. */
-export function specsOf(listing: Listing | null, id: string, fallback: string[]): string[] {
-  const c = listing?.commands.find((x) => x.id === id);
-  return c ? c.specs : fallback;
-}
+/** The current keys of command |id| as key strings (KEY-002: the user may have changed them). */
+export const specsOf = (listing: Listing, id: string): string[] => listing.commands.find((x) => x.id === id)?.specs ?? [];
 
 /** KEY-007: every command with a shortcut, grouped by category, filtered by |q|. */
 export function shortcutGroups(listing: Listing, q: string): { category: string; rows: Command[] }[] {

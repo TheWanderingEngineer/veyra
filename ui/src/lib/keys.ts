@@ -12,25 +12,17 @@ const NAMES: Record<number, string> = {
   37: 'left', 38: 'up', 39: 'right', 40: 'down', 46: 'delete', 96: 'numpad0', 107: 'numpadplus', 109: 'numpadminus',
   187: '=', 188: ',', 189: '-', 190: '.', 191: '/', 219: '[', 221: ']',
 };
-const MODS = ['ctrl', 'alt', 'shift', 'cmd'];
 
-/** The canonical lowercase form of a key string: modifiers in a fixed order, then the key ("" if invalid). */
-export function normSpec(spec: string): string {
-  const mods = spec.toLowerCase().split('+');
-  const key = mods.pop();
-  if (!key || mods.some((m) => !MODS.includes(m)) || new Set(mods).size < mods.length) return '';
-  return [...MODS.filter((m) => mods.includes(m)), key].join('+');
-}
-
-/** The key string of |e| in canonical form ("" for keys no shortcut uses). */
+/** The key string of |e| in ChordSpec's form, lowercase ("ctrl+shift+t"; "" for keys no shortcut uses). */
 export function eventSpec(e: KeyEventLike): string {
   const k = e.keyCode;
   const key = (k > 47 && k < 58) || (k > 64 && k < 91) ? String.fromCharCode(k).toLowerCase() : k > 111 && k < 136 ? `f${k - 111}` : NAMES[k];
   return key ? [e.ctrlKey && 'ctrl', e.altKey && 'alt', e.shiftKey && 'shift', e.metaKey && 'cmd', key].filter(Boolean).join('+') : '';
 }
 
-/** True if |e| is exactly one of |specs| (no extra modifiers). */
+/** True if |e| is exactly one of |specs| (key strings as the registry gives them: modifiers Ctrl, Alt, Shift, Cmd in
+ *  that order, then the key). No extra modifiers. */
 export function matchesAny(e: KeyEventLike, specs: readonly string[]): boolean {
   const s = eventSpec(e);
-  return !!s && specs.some((x) => normSpec(x) === s);
+  return !!s && specs.some((x) => x.toLowerCase() === s);
 }
