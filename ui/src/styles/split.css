@@ -1,0 +1,36 @@
+/* Split view (WS-001), lazy: lib/splitMarks.svelte.ts loads it with the window's first pair. The two rows of a pair
+   read as one item: a hairline frame around both (across the 2 px between them) and square inner corners; the
+   focused pane is the active row, as always. Forced colors: the frame takes the system text color. */
+.tabs .tab[data-split] {
+  isolation: isolate;
+}
+.tabs .tab[data-split]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: var(--border-w) solid var(--border-strong);
+  pointer-events: none;
+}
+.tabs .tab[data-split='first'] {
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+.tabs .tab[data-split='first']::after {
+  bottom: -1px;
+  border-bottom: 0;
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+}
+.tabs .tab[data-split='second'] {
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
+.tabs .tab[data-split='second']::after {
+  top: -1px;
+  border-top: var(--border-w) dashed var(--border);
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+}
+@media (forced-colors: active) {
+  .tabs .tab[data-split]::after {
+    border-color: CanvasText;
+  }
+}

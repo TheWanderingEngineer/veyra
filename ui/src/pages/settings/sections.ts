@@ -120,6 +120,7 @@ export const SECTIONS: SettingsSection[] = [
       { id: 'ghost-duration', text: 'Ghost tabs temporary close automatically after inactive unused expire duration' },
       { id: 'after-close', text: 'After closing a tab close go to last used recent previous next neighbour last tab window' },
       { id: 'link-click', text: 'Links click open in new tab same tab other sites' },
+      { id: 'link-preview', text: 'Link preview peek floating card shift alt option click press hold long press split view' },
     ],
   },
   {

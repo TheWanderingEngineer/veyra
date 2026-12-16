@@ -1,6 +1,6 @@
 <script lang="ts">
   // Tabs section of veyra://settings/#tabs: the tab list (VT-001 "New tab" in view, TAB-018 shorter titles), hover
-  // cards and their pictures (TAB-008), the "Already open" notice (TAB-012), ghost tabs (TAB-017) and what a link
+  // cards and their pictures (TAB-008), the "Already open" notice (TAB-012), ghost tabs (TAB-017), the link preview (WS-001) and what a link
   // click does (TAB-015). A lazy chunk (sections.ts); preferences through ./prefs.svelte.ts.
   import Radio from '../../lib/controls/Radio.svelte';
   import Select from '../../lib/controls/Select.svelte';
@@ -36,6 +36,15 @@
     ['new-tab', 'Open in a new tab', 'The page opens in a new tab next to this one, and Veyra switches to it.'],
     ['same-tab', 'Open in the same tab', 'The page replaces the one you are on, like most browsers do.'],
     ['other-sites', 'New tab only for other sites', 'Links within the same site stay in the tab; links to other sites open a new tab.'],
+  ];
+
+  // WS-001: how a link opens in the link preview (a floating card over the page).
+  const linkPreview = $derived(prefs.get('tabs.linkPreview'));
+  const PREVIEW_MODES = [
+    { value: 'shift', label: 'Shift+click' },
+    { value: 'alt', label: `${/mac/i.test(navigator.platform) ? 'Option' : 'Alt'}+click` },
+    { value: 'longpress', label: 'Press and hold' },
+    { value: 'off', label: 'Off' },
   ];
 </script>
 
@@ -183,6 +192,26 @@
         {/each}
       </fieldset>
       <p class="hint">Ctrl/Cmd+click, Shift+click and middle click keep their usual meaning. Private windows follow this setting too.</p>
+    </div>
+  </div>
+{/if}
+{#if linkPreview && show('link-preview')}
+  {@const lp = linkPreview}
+  {#if !(linkClick && show('link-click'))}<h3>Links</h3>{/if}
+  <div class="card">
+    <!-- WS-001: the card has "Open as tab" and "Open in split view"; Esc or a click outside closes it. -->
+    <div class="row" id="link-preview">
+      <div class="text">
+        <label class="label" for="link-preview-select">Link preview</label>
+        <span class="hint">Opens a link in a card over the page, to read it without leaving. Esc or a click outside closes it.{lp.value === 'off' ? ' Off: Shift+click opens a new window.' : ''}</span>
+      </div>
+      <Select
+        id="link-preview-select"
+        value={String(lp.value)}
+        options={PREVIEW_MODES}
+        disabled={!lp.editable}
+        onchange={(v) => prefs.set('tabs.linkPreview', v)}
+      />
     </div>
   </div>
 {/if}

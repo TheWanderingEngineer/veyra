@@ -7,7 +7,7 @@
 // last tab it stays in the group only if it was in it; a group never lands inside another group.
 import { tick } from 'svelte';
 import { MOTION } from './motion';
-import { send, ui } from './store.svelte';
+import { call, send, ui } from './store.svelte';
 import type { Tab, TabGroup } from './types';
 
 /** A list row: a tab (in a group: its position and the group size, for aria-posinset/setsize) or a group header. */
@@ -71,6 +71,32 @@ export function startDrag(host: DragHost, down: PointerEvent, kind: 'tab' | 'gro
       ? new Set(ui.tabs.filter((t) => host.selection!.includes(t.id) && t.pinned === pressed?.pinned).map((t) => t.id))
       : null;
   const moving = (t: Tab) => (kind === 'tab' ? (many ? many.has(t.id) : t.id === id) : t.group === id);
+
+  // WS-001: one unpinned tab dragged out of the sidebar over the page area: the browser shows where it would go in
+  // a split view (split.dragOver, as fast as it answers); dropped there, the two tabs open side by side
+  // (split.dragEnd) instead of moving. Back over the list (x -1) the drop zone goes.
+  const splitable = kind === 'tab' && !many && !pressed?.pinned;
+  let over = false;
+  let outside = false;
+  let asking = false;
+  let at = [0, 0];
+  const ask = (): void => {
+    const [x, y] = at as [number, number];
+    asking = true;
+    void call('split.dragOver', { id, x, y }).catch(() => {}).finally(() => {
+      asking = false;
+      if (at[0] !== x || at[1] !== y) ask();
+    });
+  };
+  function overPage(e: PointerEvent): boolean {
+    const out = splitable && e.clientX >= innerWidth;
+    if (!out && !over) return false;
+    // Back over the list: one last x -1 clears the drop zone.
+    over = outside = out;
+    at = [out ? Math.round(e.clientX) : -1, Math.round(e.clientY)];
+    if (!asking) ask();
+    return out;
+  }
 
   /** Rows without the dragged tab or group, each with the number of unpinned tabs (hidden ones too) before it. */
   function slots() {
@@ -188,6 +214,7 @@ export function startDrag(host: DragHost, down: PointerEvent, kind: 'tab' | 'gro
     const r = scroller.getBoundingClientRect();
     if (e.clientY < r.top + 24) scroller.scrollTop -= 8;
     else if (e.clientY > r.bottom - 24) scroller.scrollTop += 8;
+    if (overPage(e)) return;
     const t = compute(e.clientX, e.clientY);
     if (t && JSON.stringify(t) !== JSON.stringify(target)) {
       target = t;
@@ -205,6 +232,12 @@ export function startDrag(host: DragHost, down: PointerEvent, kind: 'tab' | 'gro
     dropPending = null;
     if (!started) return;
     started = false;
+    if (over) {
+      over = false;
+      at = [-1, 0]; // An answer still on its way asks nothing more after the drop.
+      void send('split.dragEnd', { id, drop: !cancel && outside });
+      if (outside) cancel = true; // Over the page: a split view or nothing, never a move.
+    }
     for (const el of scroller.querySelectorAll('.drop')) el.classList.remove('drop');
     // The drop settles: from where the pointer let go into the row's place in the list, on a spring, while the
     // lift (scale, shadow) eases away. The rows keep .dragging (tabFlip leaves them alone) until the list has its

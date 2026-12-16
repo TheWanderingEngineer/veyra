@@ -25,6 +25,7 @@
   import { GHOST_DURATIONS } from './ghostModel';
   import { SubmenuIntent, type OpenedBy } from '../lib/submenu';
   import Flyout from './menu/Flyout.svelte';
+  import { parsePairs, splitCandidates, splitMenu, type SplitAction, type SplitInfo } from '../lib/splitModel';
 
   let {
     kind,
@@ -251,9 +252,29 @@
             ...(e.action === 'newGroup' && mirrorOffer
               ? [{ label: 'Add to new mirrored group', run: () => addToNewGroup(true), keep: true }]
               : []),
+            // WS-001 split view: after "Move to new window".
+            ...(e.action === 'moveToNewWindow' ? splitEntries(t) : []),
           ]
         : [null],
     );
+  }
+
+  // WS-001 split view (lib/splitModel.ts, docs/bridge/splitview.md): the pairs come from split.state.
+  let pairs = $state.raw<Map<number, SplitInfo>>(new Map());
+  onMount(() => {
+    call('split.state').then((r) => (pairs = parsePairs(r)), () => {});
+  });
+  function splitEntries(t: Tab): Entry[] {
+    const pair = pairs.get(t.id);
+    const run: Record<SplitAction, () => unknown> = {
+      open: () => send('split.open', { id }),
+      with: () => {},
+      swap: () => send('split.swap', { id }),
+      orientation: () => send('split.orientation', { id, vertical: !pair?.vertical }),
+      separate: () => send('split.separate', { id }),
+    };
+    const others = () => splitCandidates(t, ui.tabs).map((x) => ({ label: label(x), run: () => send('split.open', { id, with: x.id }) }));
+    return splitMenu(t, ui.tabs, pairs).map((e) => ({ label: e.label, run: run[e.action], sub: e.action === 'with' ? others : undefined }));
   }
 
   // Mirrored tab groups: offered in normal windows while they sync and there is room for one more.
