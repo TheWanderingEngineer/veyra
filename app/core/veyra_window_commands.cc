@@ -591,6 +591,11 @@ void VeyraWindow::OnWindowFullscreenTransition(CefRefPtr<CefWindow> window,
   }
   // ...and the page leaves it too.
   if (page_fullscreen_tab_ && !window_->IsFullscreen()) ExitPageFullscreen();
+  // macOS animates into full screen for longer than the relayouts after
+  // EnterPageFullscreen wait, and hands the keys to the window at the end.
+  if (page_fullscreen_tab_ && page_fullscreen_tab_ == active_tab_id_ && window_->IsFullscreen()) {
+    FocusActiveTab();
+  }
   ApplyStripVisibility();
   OnTabAreaLayoutChanged();
   // macOS: the traffic lights hide in full screen; the sidebar's nav row
@@ -639,6 +644,13 @@ void VeyraWindow::EnterPageFullscreen(int tab_id) {
   UpdateNoticeBar();
   content_->Layout();
   OnTabAreaLayoutChanged();
+  // The keys stay with the page in full screen (Space / K, arrows, F, Esc in
+  // the player): the window going full screen hands the focus to the frame
+  // (Windows: its own HWND; macOS: the content view), so the page had none
+  // until a click. The relayouts after this (RelayoutTabWindowsSoon) repeat it
+  // while the window settles.
+  refocus_page_tab_ = tab_id;
+  FocusActiveTab();
 }
 
 void VeyraWindow::ExitPageFullscreen() {
@@ -683,7 +695,7 @@ void VeyraWindow::RelayoutTabWindowsSoon() {
     self->OnTabAreaLayoutChanged();
     self->ApplyTabVisibility();
     if (self->refocus_page_tab_ && self->refocus_page_tab_ == self->active_tab_id_ &&
-        !self->page_fullscreen_tab_) {
+        (!self->page_fullscreen_tab_ || self->page_fullscreen_tab_ == self->active_tab_id_)) {
       self->FocusActiveTab();
     }
     if (last) self->refocus_page_tab_ = 0;
