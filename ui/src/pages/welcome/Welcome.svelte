@@ -6,7 +6,6 @@
   import { onMount, tick } from 'svelte';
   import { connectPage } from '../../lib/page-bridge';
   import Segmented from '../../lib/controls/Segmented.svelte';
-  import ImportPanel from '../../components/import/ImportPanel.svelte';
   import { MODES, STEPS, STEP_TITLES, THEMES, dnsText, parseState, themeIdOf, tips, type StepId, type WelcomeState } from './steps';
 
   const bridge = connectPage();
@@ -20,6 +19,11 @@
   const step = $derived<StepId>(STEPS[index]);
   const themeId = $derived(themeIdOf(ws.palette));
   const tipList = $derived(tips(ws.mac));
+  // The import panel is a chunk of its own, loaded when its step is reached.
+  let ImportPanel = $state.raw<typeof import('../../components/import/ImportPanel.svelte').default | null>(null);
+  $effect(() => {
+    if (step === 'import' && !ImportPanel) void import('../../components/import/ImportPanel.svelte').then((m) => (ImportPanel = m.default));
+  });
 
   async function go(next: number): Promise<void> {
     index = Math.min(Math.max(next, 0), STEPS.length - 1);
@@ -78,7 +82,7 @@
     {:else if step === 'import'}
       <h1 id="welcome-title" tabindex="-1" bind:this={heading}>Bring your things over</h1>
       <p class="lead">Bookmarks, history and your own search engines from Chrome, Edge or Brave on this computer.</p>
-      <ImportPanel {call} compact onpasswords={() => openSettings('passwords')} />
+      {#if ImportPanel}<ImportPanel {call} compact onpasswords={() => openSettings('passwords')} />{/if}
     {:else if step === 'theme'}
       <h1 id="welcome-title" tabindex="-1" bind:this={heading}>Pick a look</h1>
       <p class="lead">Light, dark or following your system, and the colors you like.</p>

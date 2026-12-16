@@ -379,6 +379,8 @@
   }
 
   function onkeydown(e: KeyboardEvent): void {
+    // The browser closes the overlay on Esc before the page sees it; this is the fallback.
+    if (e.key === 'Escape') return close();
     const primary = mac ? e.metaKey : e.ctrlKey;
     if (stage === 'pick' && !primary && !e.altKey) {
       const m = MODES.find((x) => x.key === e.key.toUpperCase());
