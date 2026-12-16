@@ -152,9 +152,10 @@ transitions and Web Animations share the same physics.
 - **Submenus** (UI-052, 0.4.0): the open item stays lit in the accent with a 2 px accent edge toward its flyout;
   the flyout grows out of that row (scale 96 % from the row's middle) and carries a matching accent pip on its
   edge, so the two read as one bridge.
-- **Quick Wheel** (UI-060, 0.4.0): no beam or arrow. The selected wedge, a slim bridge with concave sides from the
-  hub's rim and a crisp lit arc of the rim are one layer in one radial light (no seams), turned to the new wedge
-  by a compositor transform with `--ease-out` (170 ms), so the ring is never repainted while the selection moves.
+- **Quick Wheel** (UI-060, 0.4.0): no beam or arrow. The selected wedge lit in the accent (brightening toward the
+  ring's edge) and, in the gap between it and the hub, a slim arc of light with round caps over a soft glow from the
+  hub's rim are one layer, turned to the new wedge by a compositor transform with `--ease-out` (170 ms), so the
+  ring is never repainted while the selection moves.
 - **Top chrome** (UI-001, 0.4.0): the navigation row is 34 px (was 36) and the address field sits 6 px above the
   tab list (was 8).
 

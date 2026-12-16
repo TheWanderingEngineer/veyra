@@ -143,6 +143,21 @@ async function activate(prefix) {
   await sleep(500);
 }
 
+// Waits until a page shows the mode and the theme's palette (a background tab repaints only once it is shown): its
+// <html data-theme> is the mode and its page background has stopped changing (a View Transition can still be fading).
+// Note: the background can be the same color before and after a switch; a few frames more then cover the repaint.
+async function settled(page, mode) {
+  let last = '';
+  for (let i = 0; i < 30; i++) {
+    const now = await page.js(`(document.documentElement.dataset.theme || '') + '|' + getComputedStyle(document.documentElement).backgroundColor + getComputedStyle(document.body).backgroundColor`).catch(() => '');
+    if (now.startsWith(mode + '|') && now === last) break;
+    last = now;
+    await sleep(150);
+  }
+  await page.js('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))').catch(() => 0);
+  await sleep(400);
+}
+
 async function wheelShot(name) {
   await activate(`${base}4`);
   const p = await sidebar.bridge('wheel.testTabPoint', { x: 640, y: 360 });
@@ -217,9 +232,10 @@ for (const theme of themes) {
     const tag = `${theme}-${mode}`;
     await activate('veyra://settings');
     await settings.js(`document.getElementById('color-theme')?.scrollIntoView({ block: 'start' }), 1`);
-    await sleep(300);
+    await settled(settings, mode);
     await settings.shot(`${tag}-settings`);
     await activate('veyra://newtab');
+    await settled(newtab, mode);
     await newtab.shot(`${tag}-newtab`);
     await menuShot(`${tag}-sidebar-menu`);
     if (wheelOk) await wheelShot(`${tag}-wheel`);
