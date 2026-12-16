@@ -206,6 +206,14 @@ bool VeyraWindow::LayoutSplitPanes() {
     callbacks.focus = [window_id](int pane) {
       if (VeyraWindow* w = FromId(window_id)) w->FocusSplitPane(pane);
     };
+    callbacks.pressed = [window_id](int pane) {
+      // Not while the link preview's card lies over the panes (the press is in the card).
+      VeyraWindow* w = FromId(window_id);
+      if (!w || w->closing_ || w->link_preview_) return;
+      const tabs::SplitPair* pair = w->ShownSplitPair();
+      const int id = !pair ? 0 : pane == 0 ? pair->first : pair->second;
+      if (id && id != w->active_tab_id_) w->ActivateTab(id);
+    };
     split_backdrop_ = platform::SplitBackdrop::Create(*tab_container_, std::move(callbacks));
   }
   if (split_backdrop_) {

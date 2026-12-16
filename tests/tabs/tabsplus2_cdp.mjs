@@ -393,8 +393,18 @@ check(gm.includes('Keep this tab') && gm.includes('Close after…'), 'ghost tab 
     writeFileSync(`${process.env.VEYRA_SHOTS_DIR}/submenu-tab-closeafter-${platform}.png`, Buffer.from(pic.data, 'base64'));
     info(`screenshot submenu-tab-closeafter-${platform}.png`);
   }
-  // Another item takes over (straight up, away from the flyout).
-  const keep = await at('Keep this tab');
+  // Another item takes over (straight up, away from the flyout): the nearest one above that the flyout does not
+  // cover (in a narrow sidebar it opens over the menu, moved up to fit).
+  const keep = await js(`(() => {
+    const f = document.querySelector('.tab-flyout')?.getBoundingClientRect();
+    const items = [...document.querySelectorAll('.menu [role="menuitem"]')].filter((e) => !e.closest('.tab-flyout'));
+    for (let k = items.findIndex((e) => e.textContent.trim() === 'Close after…') - 1; k >= 0; k--) {
+      const r = items[k].getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      if (!f || x < f.left || x > f.right || y < f.top || y > f.bottom) return { x, y };
+    }
+    return null;
+  })()`);
   await mouse('mouseMoved', keep.x, keep.y);
   check(await untilFn(async () => !(await flyout()), 1500), 'submenu: hovering another item closes it');
   // Keys: Right opens it with the focus inside; Esc closes only the flyout (the menu stays, the focus on its item).

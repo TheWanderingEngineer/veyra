@@ -63,6 +63,9 @@ class SplitBackdrop {
     std::function<void()> reset;
     // A click on a pane's ring (not on its page): that pane takes the focus.
     std::function<void(int pane)> focus;
+    // macOS: a mouse press on the page of the pane that is not focused (Alloy-style pages report no focus
+    // change for a click; Chrome-style ones are child windows). Windows: unused (the page's focus does it).
+    std::function<void(int pane)> pressed;
   };
 
   // Null where the container is not live.

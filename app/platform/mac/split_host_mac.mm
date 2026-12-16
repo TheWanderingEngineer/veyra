@@ -36,6 +36,7 @@ NSRect Points(const CefRect& px, CGFloat scale) {
 @property(nonatomic) CGFloat grabOffset;
 @property(nonatomic) int lastPos;
 @property(nonatomic, strong) NSTrackingArea* tracking;
+- (void)pressFrom:(NSEvent*)event;
 @end
 
 @implementation VeyraSplitBackdropView
@@ -122,6 +123,29 @@ NSRect Points(const CefRect& px, CGFloat scale) {
   }
 }
 
+// A mouse press anywhere in the window or its child windows (a Chrome-style
+// tab's own window), from the local event monitor: on the page of the pane
+// that is not focused, that pane takes the focus (after the press reached
+// the page). Alloy-style pages report no focus change for a click.
+- (void)pressFrom:(NSEvent*)event {
+  NSWindow* own = self.window;
+  NSWindow* w = event.window;
+  if (self.hidden || !own || !w || (w != own && w.parentWindow != own) || !self.callbacks.pressed) return;
+  const NSPoint screen = [w convertPointToScreen:event.locationInWindow];
+  const NSPoint p = [self convertPoint:[own convertPointFromScreen:screen] fromView:nil];
+  const auto& l = self.look;
+  const CGFloat s = [self scale];
+  int pane = -1;
+  if (!l.first.IsEmpty() && NSPointInRect(p, Points(l.first, s))) pane = 0;
+  else if (!l.second.IsEmpty() && NSPointInRect(p, Points(l.second, s))) pane = 1;
+  if (pane < 0 || pane == l.focused) return;
+  __weak VeyraSplitBackdropView* weak = self;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    VeyraSplitBackdropView* view = weak;
+    if (view && !view.hidden && view.callbacks.pressed) view.callbacks.pressed(pane);
+  });
+}
+
 - (void)mouseDragged:(NSEvent*)event {
   if (!self.dragging) return;
   const NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
@@ -182,7 +206,10 @@ namespace {
 class SplitBackdropMac : public SplitBackdrop {
  public:
   SplitBackdropMac(NSView* container, VeyraSplitBackdropView* view) : container_(container), view_(view) {}
-  ~SplitBackdropMac() override { [view_ removeFromSuperview]; }
+  ~SplitBackdropMac() override {
+    StopWatchingPresses();
+    [view_ removeFromSuperview];
+  }
 
   void Show(const Look& look) override {
     NSView* container = container_;
@@ -198,12 +225,14 @@ class SplitBackdropMac : public SplitBackdrop {
     }
     if (!NSEqualRects(view_.frame, container.bounds)) [view_ setFrame:container.bounds];
     if (view_.hidden) [view_ setHidden:NO];
+    WatchPresses();
     if (vertical_changed || old_divider != look.divider) [view_.window invalidateCursorRectsForView:view_];
     [view_ setNeedsDisplay:YES];
   }
 
   void Hide() override {
     view_.dragging = NO;
+    StopWatchingPresses();
     if (!view_.hidden) [view_ setHidden:YES];
   }
 
@@ -211,8 +240,27 @@ class SplitBackdropMac : public SplitBackdrop {
   bool IsDragging() const override { return view_.dragging; }
 
  private:
+  // While the split view shows: presses in the window (its pages included) go by the backdrop first. No
+  // monitor otherwise (nothing runs while no split view shows).
+  void WatchPresses() {
+    if (monitor_) return;
+    __weak VeyraSplitBackdropView* weak = view_;
+    monitor_ = [NSEvent
+        addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown
+                                     handler:^NSEvent*(NSEvent* event) {
+                                       [weak pressFrom:event];
+                                       return event;
+                                     }];
+  }
+  void StopWatchingPresses() {
+    if (!monitor_) return;
+    [NSEvent removeMonitor:monitor_];
+    monitor_ = nil;
+  }
+
   NSView* __weak container_;
   VeyraSplitBackdropView* __strong view_;
+  id __strong monitor_ = nil;
 };
 
 }  // namespace
