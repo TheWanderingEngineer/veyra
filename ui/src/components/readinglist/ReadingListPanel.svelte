@@ -11,6 +11,7 @@
   import { dismissible } from '../../lib/dismiss';
   import { call, onFeatureEvent, ui } from '../../lib/store.svelte';
   import { toast } from '../../lib/toast';
+  import { keysOf } from '../../lib/commandKeys.svelte';
   import { hueBucket } from '../../lib/url';
   import { ago, dispositionOf, hostOf, itemMetaParts, itemTitle, parseList, sections, type ReadingItem } from './model';
 
@@ -145,7 +146,8 @@
 
   const GLYPH = 'M7 4.5h10a1 1 0 0 1 1 1v14l-6-3.6-6 3.6v-14a1 1 0 0 1 1-1z';
   const mac = /mac/i.test(navigator.platform);
-  const saveKey = mac ? '⇧⌘D' : 'Ctrl+Shift+D';
+  // KEY-002: the user's own keys once known.
+  const saveKey = $derived(keysOf('readinglist.add', { text: mac ? '⇧⌘D' : 'Ctrl+Shift+D', aria: '' })?.text);
 </script>
 
 {#snippet row(i: ReadingItem)}
@@ -189,7 +191,7 @@
     <svg class="hglyph" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d={GLYPH} /></svg>
     <h2>Reading list</h2>
     {#if canAdd}
-      <button type="button" class="icon-btn" aria-label="Add this page" title="Add this page ({saveKey})" onclick={addActive}>
+      <button type="button" class="icon-btn" aria-label="Add this page" title={saveKey ? `Add this page (${saveKey})` : 'Add this page'} onclick={addActive}>
         <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12" /></svg>
       </button>
     {/if}
@@ -209,7 +211,7 @@
     {:else if !items}
       <StatePanel kind="loading" />
     {:else if !items.length}
-      <StatePanel glyph={GLYPH} title="Nothing saved yet" text="Save pages to read later with {saveKey} or the bookmark button in the address field. Each page is kept for reading offline too." />
+      <StatePanel glyph={GLYPH} title="Nothing saved yet" text="Save pages to read later with {saveKey ?? 'the reading list button'} or the bookmark button in the address field. Each page is kept for reading offline too." />
     {:else if searching && !view.unread.length && !view.read.length}
       <p class="none">Nothing matches “{query.trim()}”.</p>
     {:else}

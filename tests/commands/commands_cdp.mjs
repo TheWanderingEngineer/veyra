@@ -227,6 +227,18 @@ await clickRow('Keyboard shortcuts');
 const stTarget = await findTarget('veyra://settings/');
 check(!!stTarget && stTarget.url.endsWith('#shortcut-list'), 'the Settings row opens veyra://settings/#shortcut-list', stTarget?.url);
 
+// The main menu's hints: the defaults now (and its key cache starts: it must follow the changes below live).
+const menuKey = async (label) => {
+  await js(`document.querySelector('.main-menu .icon-button')?.click()`);
+  await until(() => js(`!!document.getElementById('main-menu')`), 3000);
+  await sleep(300);
+  const k = await js(`[...document.querySelectorAll('#main-menu [role="menuitem"]')].find((b) => b.textContent.startsWith(${JSON.stringify(label)}))?.querySelector('kbd')?.textContent ?? ''`);
+  await js(`document.querySelector('.main-menu .icon-button')?.click()`);
+  await until(() => js(`!document.getElementById('main-menu')`), 3000);
+  return k;
+};
+check((await menuKey('New tab')) === (mac ? '⌘T' : 'Ctrl+T'), 'the main menu shows New tab with its key');
+
 // ---------------------------------------------------------------- Settings > Keyboard shortcuts
 const st = await connect(stTarget);
 check(await until(() => st.js(`document.querySelectorAll('.row.shortcut').length > 50`), 15000), 'Settings > Keyboard shortcuts lists the commands');
@@ -309,11 +321,8 @@ await type('duplicate tab');
 check((await actions()).find((r) => r.title === 'Duplicate tab')?.key === (mac ? '⌘T' : 'Ctrl+T'), 'the address bar shows the new key');
 await escape();
 // The main menu's hints follow.
-await js(`document.querySelector('.main-menu .icon-button')?.click()`);
-await until(() => js(`!!document.getElementById('main-menu')`), 3000);
-const menuNewTab = await js(`[...document.querySelectorAll('#main-menu [role="menuitem"]')].find((b) => b.textContent.startsWith('New tab'))?.querySelector('kbd')?.textContent ?? ''`);
+const menuNewTab = await menuKey('New tab');
 check(menuNewTab === '', 'the main menu shows no key for New tab any more', menuNewTab);
-await key('Escape', 'Escape', 27);
 // The old key does something else now.
 await activate('CMD KEYS');
 const keysBefore = await count('CMD KEYS');

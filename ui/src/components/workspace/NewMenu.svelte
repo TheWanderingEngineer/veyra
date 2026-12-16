@@ -14,6 +14,7 @@
   import { flip } from 'svelte/animate';
   import { dismissible } from '../../lib/dismiss';
   import { call, send, ui } from '../../lib/store.svelte';
+  import { keysOf } from '../../lib/commandKeys.svelte';
   import { WS_ICONS, type WsIconName } from '../../lib/workspaceIcons';
   import { SubmenuIntent, type OpenedBy } from '../../lib/submenu';
   import Flyout from '../menu/Flyout.svelte';
@@ -51,7 +52,8 @@
   type Sub = keyof typeof SUB_LABEL;
   const CLOCK = ['M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z', 'M12 7.5V12l3 2'];
   const TRASH = ['M4.5 6.5h15', 'M9.5 6.5V4.5h5v2', 'M6.5 6.5l1 13h9l1-13', 'M10.5 10.5v5.5', 'M13.5 10.5v5.5'];
-  const keys = newTabKeys(mac);
+  // KEY-002: the user's own keys for "New tab" once known.
+  const keys = $derived(keysOf('tab.new', newTabKeys(mac)));
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // svelte-ignore state_referenced_locally
@@ -344,8 +346,8 @@
   onpointerleave={() => intent.leave()}
 >
   {#if view === 'menu'}
-    <button type="button" role="menuitem" tabindex="-1" data-run="tab" aria-keyshortcuts={keys.aria} onclick={() => run('tab')}>
-      {@render icon('newTab')}<span class="label">New browser tab</span><kbd aria-hidden="true">{keys.text}</kbd>
+    <button type="button" role="menuitem" tabindex="-1" data-run="tab" aria-keyshortcuts={keys?.aria || undefined} onclick={() => run('tab')}>
+      {@render icon('newTab')}<span class="label">New browser tab</span>{#if keys}<kbd aria-hidden="true">{keys.text}</kbd>{/if}
     </button>
     {#each sections as s (s)}
       {@const list = shownIn(s)}

@@ -16,13 +16,18 @@
   import { focusOut, grip, gripKey, hover, startFrameColors } from '../lib/panel';
   import { onFeatureEvent, send, ui } from '../lib/store.svelte';
   import { startSidebarBasics } from '../lib/sidebarBasics';
+  import { keysOf } from '../lib/commandKeys.svelte';
 
   let anchor: HTMLElement | undefined = $state();
 
-  // VT-002: the rail's expand button; its shortcut in the platform's style (as in the main menu).
-  const shortcut = /mac/i.test(navigator.platform)
-    ? { text: '⇧⌘,', aria: 'Meta+Shift+Comma' }
-    : { text: 'Ctrl+Shift+,', aria: 'Control+Shift+Comma' };
+  // VT-002: the rail's expand button; its shortcut in the platform's style (as in the main menu), the user's own
+  // once known (KEY-002).
+  const shortcut = $derived(
+    keysOf(
+      'tabPanel.toggle',
+      /mac/i.test(navigator.platform) ? { text: '⇧⌘,', aria: 'Meta+Shift+Comma' } : { text: 'Ctrl+Shift+,', aria: 'Control+Shift+Comma' },
+    ),
+  );
   const expand = () => send('sidebar.setCollapsed', { collapsed: false });
   // <html data-peek>: the collapsed panel is open over the page (styles/rail.css: menus opened from the rail).
   $effect(() => void document.documentElement.toggleAttribute('data-peek', ui.layout.collapsed && ui.layout.peek));
@@ -173,8 +178,8 @@
     class="icon-button rail-btn rail-expand"
     type="button"
     aria-label="Expand sidebar"
-    title="Expand sidebar ({shortcut.text})"
-    aria-keyshortcuts={shortcut.aria}
+    title={shortcut ? `Expand sidebar (${shortcut.text})` : 'Expand sidebar'}
+    aria-keyshortcuts={shortcut?.aria || undefined}
     onclick={expand}
   >
     <!-- A panel with a narrow left column and an arrow out of it. -->

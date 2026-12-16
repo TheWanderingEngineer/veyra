@@ -24,6 +24,7 @@
 #include <string>
 #include <vector>
 
+#include "app/core/profile_hub.h"
 #include "app/core/veyra_window.h"
 #include "app/features/shields/core/tracking_params.h"
 #include "app/features/vault/clipboard.h"
@@ -195,7 +196,7 @@ bool VeyraWindow::OpenPageInPrivateWindow() {
 
 bool VeyraWindow::ClearActiveSiteData() {
   const Tab* tab = ActiveTab();
-  if (!tab || is_private_ || tab->sleeping || !tab->browser) return false;
+  if (!tab || is_private_ || tab->lazy || !tab->browser) return false;
   if (tab->url.rfind("http://", 0) != 0 && tab->url.rfind("https://", 0) != 0) return false;
   // The privacy feature's own command (Settings > Sites "Delete data"), as this
   // window's sidebar, for the active tab (its browser clears the storage).

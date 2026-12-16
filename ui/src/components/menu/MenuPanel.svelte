@@ -8,6 +8,7 @@
   import { dismissible } from '../../lib/dismiss';
   import { call, send, ui } from '../../lib/store.svelte';
   import { update } from '../../lib/update.svelte';
+  import { keysOf } from '../../lib/commandKeys.svelte';
 
   let {
     button,
@@ -29,24 +30,9 @@
     aria: `${mac ? 'Meta' : 'Control'}+${shift ? 'Shift+' : ''}${alt ? 'Alt+' : ''}${key}`,
   });
 
-  // KEY-002: the hints follow the user's own shortcuts (commands.list, asked on every open; docs/bridge/commands.md).
-  let live = $state.raw<Map<string, Keys | null> | null>(null);
-  void call('commands.list')
-    .then((r) => {
-      const m = new Map<string, Keys | null>();
-      const list = (r as { commands?: unknown }).commands;
-      for (const c of Array.isArray(list) ? list.slice(0, 1000) : []) {
-        const k = (c as { keys?: unknown }).keys;
-        const first = (Array.isArray(k) ? k[0] : null) as { text?: unknown; aria?: unknown } | null;
-        const id = (c as { id?: unknown }).id;
-        if (typeof id !== 'string') continue;
-        m.set(id, first && typeof first.text === 'string' ? { text: first.text.slice(0, 40), aria: String(first.aria ?? '').slice(0, 60) } : null);
-      }
-      live = m;
-    })
-    .catch(() => {});
+  // KEY-002: the hints follow the user's own shortcuts (lib/commandKeys.svelte.ts).
   const hint = (entry: { cmd?: string; keys?: Keys }): Keys | undefined =>
-    entry.cmd && live?.has(entry.cmd) ? (live.get(entry.cmd) ?? undefined) : entry.keys;
+    (entry.cmd ? keysOf(entry.cmd, entry.keys ?? null) : entry.keys) ?? undefined;
 
   interface Entry {
     label: string;
