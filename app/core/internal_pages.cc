@@ -115,7 +115,9 @@ std::string MarkHtmlFinish(std::string html, const FinishMarkup& finish) {
   return html;
 }
 
-bool IsOverlayOnlyPage(std::string_view host) { return host == "palette" || host == "findbar" || host == "wheel" || host == "preview"; }
+bool IsOverlayOnlyPage(std::string_view host) {
+  return host == "palette" || host == "findbar" || host == "wheel" || host == "screenshot" || host == "preview";
+}
 
 bool IsWorkspaceHost(std::string_view host) {
   return std::find(std::begin(kWorkspaceHosts), std::end(kWorkspaceHosts), host) !=

@@ -38,6 +38,8 @@ struct TabState {
   int split = 0;
   int split_ratio = 500;
   bool split_vertical = false;
+  std::string space;          // WS-002 (veyra::TabInfo::space).
+  int64_t last_used_ms = 0;   // TAB-013 (veyra::TabInfo::last_used_ms).
 };
 
 // A tab group as the window code reports it (mirror of veyra::TabGroupInfo).
@@ -93,6 +95,10 @@ struct SavedTab {
   int split = 0;
   int split_ratio = 500;
   bool split_vertical = false;
+  // WS-002 (schema v12): the space the tab is in ("" = the profile's first space; rows from before spaces) and,
+  // snapshot only, when it was last used (wall ms, 0 = unknown; TAB-013).
+  std::string space;
+  int64_t last_used_ms = 0;
 
   // What lists show for the tab (recently closed): its name, else |title|.
   const std::string& display_title() const { return custom_title.empty() ? title : custom_title; }
@@ -206,6 +212,8 @@ bool IsSavableFavicon(std::string_view favicon);
 // "#rrggbb", veyra::tabs::IsValidGroupColor); others are
 // stored as given and replaced by the default when restored.
 bool IsKnownGroupColor(std::string_view color);
+// WS-002: a stored space id as read back ("default" or 32 lowercase hex; anything else: "").
+std::string SanitizeSpaceRef(std::string_view id);
 // Keeps only groups referenced by |window|'s tabs, renumbers them 1..n in
 // tab order and drops references to unknown groups. Pinned tabs never keep
 // a group.

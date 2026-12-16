@@ -106,6 +106,10 @@ struct TabInfo {
   int split = 0;
   int split_ratio = 500;
   bool split_vertical = false;
+  // WS-002: the space the tab is in (app/features/spaces/core/space_list.h) and TAB-013: when it was last used
+  // (wall ms; the active tab: when it was shown).
+  std::string space;
+  int64_t last_used_ms = 0;
 
   const std::string& display_title() const { return custom_title.empty() ? title : custom_title; }
 };
@@ -143,6 +147,8 @@ struct RestoredTab {
   int split = 0;  // WS-001: TabInfo::split* (tabs with the same number come back as a pair).
   int split_ratio = 500;
   bool split_vertical = false;
+  std::string space;           // WS-002: TabInfo::space ("" = the window's first space).
+  int64_t last_used_ms = 0;    // TAB-013: TabInfo::last_used_ms (0 = unknown).
 };
 
 // Where a window is on screen (WIN-004): its normal (restored) bounds in

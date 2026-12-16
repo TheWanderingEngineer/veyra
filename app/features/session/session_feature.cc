@@ -75,6 +75,8 @@ session::TabState ToState(const TabInfo& info) {
   s.split = info.split;  // WS-001: split view pair.
   s.split_ratio = info.split_ratio;
   s.split_vertical = info.split_vertical;
+  s.space = info.space;            // WS-002.
+  s.last_used_ms = info.last_used_ms;
   return s;
 }
 
@@ -127,6 +129,8 @@ RestoredTab ToRestoredTab(const session::SavedTab& t) {
   out.split = t.split;  // WS-001: split view pair.
   out.split_ratio = t.split_ratio;
   out.split_vertical = t.split_vertical;
+  out.space = t.space;            // WS-002.
+  out.last_used_ms = t.last_used_ms;
   return out;
 }
 

@@ -98,6 +98,19 @@ TEST(InternalPages, WheelIsAnOverlayOnlyPage) {
   EXPECT_TRUE(IsOverlayOnlyPage("wheel"));
 }
 
+// Covers: PG-007, SEC-006 (the screenshot tool exists only in its overlay); ONB-001 (the welcome page is a tab page)
+TEST(InternalPages, ScreenshotIsAnOverlayOnlyPageWelcomeIsATabPage) {
+  EXPECT_EQ(InternalPageHost("veyra://screenshot/#theme=dark"), "screenshot");
+  EXPECT_EQ(InternalPageFile("screenshot", ""), "screenshot.html");
+  EXPECT_EQ(InternalPageFile("screenshot", "/settings.html"), "");
+  EXPECT_TRUE(IsOverlayOnlyPage("screenshot"));
+  EXPECT_FALSE(IsTabPageOpenableUrl("veyra://screenshot/"));
+  EXPECT_EQ(InternalPageHost("veyra://welcome/"), "welcome");
+  EXPECT_EQ(InternalPageFile("welcome", ""), "welcome.html");
+  EXPECT_FALSE(IsOverlayOnlyPage("welcome"));
+  EXPECT_TRUE(IsTabPageOpenableUrl("veyra://welcome/"));
+}
+
 // Covers: SAFE-003 (the dangerous-site warning is a tab page; it listens to no events)
 TEST(InternalPages, DangerousSitePage) {
   EXPECT_EQ(InternalPageHost("veyra://dangerous/?url=https%3A%2F%2Fevil.example%2F&threat=phishing"), "dangerous");

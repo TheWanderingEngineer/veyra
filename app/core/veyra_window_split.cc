@@ -100,10 +100,16 @@ void VeyraWindow::FillSplitState(CefRefPtr<CefDictionaryValue> out, const Tab& t
   if (pair->vertical) out->SetBool("splitVertical", true);
 }
 
+std::vector<const tabs::TabStripModel*> VeyraWindow::SplitStrips() const {
+  std::vector<const tabs::TabStripModel*> out{&strip_};
+  for (const auto& [space, parked] : parked_spaces_) out.push_back(&parked.strip);
+  return out;
+}
+
 void VeyraWindow::FillSplitInfo(TabInfo& info) const {
   const tabs::SplitPair* pair = split_.Find(info.tab_id);
   if (!pair) return;
-  info.split = split_.SavedNumber(strip_, info.tab_id);
+  info.split = split_.SavedNumber(SplitStrips(), info.tab_id);
   info.split_ratio = pair->ratio;
   info.split_vertical = pair->vertical;
 }
@@ -323,7 +329,16 @@ void VeyraWindow::OnSplitStripChanged() {
   if (split_anchor_) anchor = split_anchor_;
   split_anchor_ = 0;
   std::vector<int> ended;
-  split_.Normalize(strip_, anchor, &ended);
+  // WS-002: pairs of another space (both tabs parked in its strip) wait for it; a pair split across spaces ends.
+  auto kept = [this](const tabs::SplitPair& p) {
+    for (const auto& [space, parked] : parked_spaces_) {
+      const tabs::TabEntry* a = parked.strip.Find(p.first);
+      const tabs::TabEntry* b = parked.strip.Find(p.second);
+      if (a || b) return a && b && !a->pinned && !b->pinned;
+    }
+    return false;
+  };
+  split_.Normalize(strip_, anchor, &ended, kept);
   split_last_index_.clear();
   for (const tabs::SplitPair& p : split_.pairs()) {
     split_last_index_[p.first] = strip_.IndexOf(p.first);

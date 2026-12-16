@@ -17,6 +17,16 @@
   const hoverThumbs = $derived(prefs.get('tabs.hoverThumbnails'));
   const dupNotice = $derived(prefs.get('tabs.duplicateNotice'));
   const ghost = $derived(prefs.get('tabs.ghostDuration'));
+  // TAB-013: "Close tabs not used for X days" (off by default; core: app/features/spaces/core/tab_tidy.h).
+  const autoClose = $derived(prefs.get('tabs.autoClose'));
+  const AUTO_CLOSE = [
+    { value: 'off', label: 'Never' },
+    { value: '1d', label: 'After 1 day' },
+    { value: '3d', label: 'After 3 days' },
+    { value: '7d', label: 'After 7 days' },
+    { value: '14d', label: 'After 14 days' },
+    { value: '30d', label: 'After 30 days' },
+  ];
   const ghostOptions = GHOST_DURATIONS.map((d) => ({ value: d.id, label: d.label }));
   const ghostKeys = /mac/i.test(navigator.platform) ? '⌥⌘N' : 'Ctrl+Alt+N';
 
@@ -148,6 +158,26 @@
         options={ghostOptions}
         disabled={!g.editable}
         onchange={(v) => prefs.set('tabs.ghostDuration', v)}
+      />
+    </div>
+  </div>
+{/if}
+
+{#if autoClose && show('auto-close')}
+  {@const a = autoClose}
+  <h3>Unused tabs</h3>
+  <div class="card">
+    <div class="row" id="auto-close">
+      <div class="text">
+        <label class="label" for="auto-close-select">Close tabs not used for</label>
+        <span class="hint">Checked once an hour. Pinned tabs, tabs playing sound and tabs that never sleep stay open; closed tabs wait in Recently closed. To choose by hand, use "Clean up tabs" in the command palette.</span>
+      </div>
+      <Select
+        id="auto-close-select"
+        value={String(a.value)}
+        options={AUTO_CLOSE}
+        disabled={!a.editable}
+        onchange={(v) => prefs.set('tabs.autoClose', v)}
       />
     </div>
   </div>

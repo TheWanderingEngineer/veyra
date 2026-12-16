@@ -9,6 +9,7 @@
 #include "app/core/veyra_app.h"
 #include "app/features/ambient/core/youtube_url.h"
 #include "app/features/ambient/youtube_host_window.h"
+#include "app/features/taskmanager/process_report.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_parser.h"
@@ -608,6 +609,7 @@ void YoutubeHost::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
   CEF_REQUIRE_UI_THREAD();
   browser_ = browser;
   creating_ = false;
+  process_report::RegisterUiBrowser(browser, "Ambient sound player");  // MEM-007
   browser->GetHost()->SetAudioMuted(muted_);
   if (verbose_) LOG(WARNING) << "AMBYT browser created";
   if (closing_) {
@@ -625,8 +627,14 @@ bool YoutubeHost::DoClose(CefRefPtr<CefBrowser> browser) {
   return true;
 }
 
+bool YoutubeHost::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
+                                           CefProcessId source_process, CefRefPtr<CefProcessMessage> message) {
+  return source_process == PID_RENDERER && process_report::HandleReply(browser, frame, message);
+}
+
 void YoutubeHost::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
   CEF_REQUIRE_UI_THREAD();
+  process_report::UnregisterUiBrowser(browser);
   if (verbose_) LOG(WARNING) << "AMBYT OnBeforeClose";
   const bool unexpected = !closing_;
   browser_ = nullptr;

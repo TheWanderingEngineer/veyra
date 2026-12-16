@@ -15,14 +15,22 @@ import {
   parseNever,
   parseRevealed,
   parseStatus,
+  type GraceMinutes,
   type Reauth,
 } from './passwordsModel';
 
 export * from './passwordsModel';
 
+export type SettingsPatch = {
+  offerToSave?: boolean;
+  generatorLength?: number;
+  generatorSymbols?: boolean;
+  reauthGraceMinutes?: GraceMinutes;
+};
+
 export const passwords = {
   status: async () => parseStatus(await api.call('passwords.status')),
-  setSettings: async (patch: { offerToSave?: boolean; generatorLength?: number; generatorSymbols?: boolean }) =>
+  setSettings: async (patch: SettingsPatch) =>
     parseStatus(await api.call('passwords.setSettings', patch)),
   list: async () => parseList(await api.call('passwords.list')),
   reveal: async (id: string) => parseRevealed(await api.call('passwords.reveal', { id }), id),

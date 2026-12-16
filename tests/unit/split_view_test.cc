@@ -292,6 +292,30 @@ TEST(SplitPairs, SessionRoundTrip) {
   EXPECT_EQ(restored.PartnerOf(102), 0);
 }
 
+// WS-002 spaces: a pair whose tabs both wait in another space's strip stays (the kept test), a pair split across
+// two spaces ends, and pair numbers count across every strip of the window (unique per window).
+TEST(SplitPairs, PairsInOtherSpacesWait) {
+  TabStripModel shown = Strip({1, 2, 3});
+  TabStripModel parked = Strip({10, 11, 12});
+  SplitPairs pairs;
+  pairs.Add(1, 2, 400);
+  pairs.Add(10, 11, 600);
+  pairs.Add(3, 12, 500);  // Split across the two spaces.
+  auto kept = [&](const SplitPair& p) { return parked.Find(p.first) && parked.Find(p.second); };
+  std::vector<int> ended;
+  pairs.Normalize(shown, 0, &ended, kept);
+  ASSERT_EQ(pairs.pairs().size(), 2u);
+  EXPECT_EQ(pairs.PartnerOf(10), 11);
+  EXPECT_EQ(pairs.PartnerOf(3), 0);
+  EXPECT_EQ(ended.size(), 2u);
+  const std::vector<const TabStripModel*> strips{&shown, &parked};
+  EXPECT_EQ(pairs.SavedNumber(strips, 1), 1);
+  EXPECT_EQ(pairs.SavedNumber(strips, 11), 2);
+  // Without the other strip the parked pair has no number; each strip alone would number both pairs 1.
+  EXPECT_EQ(pairs.SavedNumber(shown, 10), 0);
+  EXPECT_EQ(pairs.SavedNumber(parked, 10), 1);
+}
+
 TEST(SplitPairs, RestoreIgnoresBrokenNumbers) {
   SplitPairs pairs;
   pairs.Restore({{1, 1, 500, false}, {2, 2, 500, false}, {3, 2, 500, false}, {4, 2, 500, false},
@@ -396,30 +420,123 @@ TEST(SplitSession, ModelCarriesPairs) {
   EXPECT_EQ(paired, 2);
 }
 
-// A database written before v13 migrates without losing its tabs.
-TEST(SplitSession, MigratesOlderDatabases) {
+namespace {
+
+// Space ids (spaces::IsValidSpaceId: 32 lower-case hex digits).
+const std::string kWorkSpace = "0123456789abcdef0123456789abcdef";
+const std::string kHomeSpace = "fedcba9876543210fedcba9876543210";
+
+// A session with one window: |space| for every tab, tabs 1 and 2 a pair (ratio 380, top / bottom).
+veyra::session::SessionData PairedSession(const std::string& space) {
+  veyra::session::SessionData s;
+  veyra::session::SavedWindow win;
+  for (const char* u : {"https://a.test/", "https://b.test/", "https://c.test/"}) {
+    veyra::session::SavedTab t;
+    t.url = u;
+    t.title = u;
+    t.space = space;
+    t.last_used_ms = 1234;
+    win.tabs.push_back(t);
+  }
+  for (size_t i : {1u, 2u}) {
+    win.tabs[i].split = 1;
+    win.tabs[i].split_ratio = 380;
+    win.tabs[i].split_vertical = true;
+  }
+  s.windows.push_back(win);
+  return s;
+}
+
+void ExpectPaired(const veyra::session::StoredSession& loaded, const std::string& space) {
+  ASSERT_EQ(loaded.data.windows.size(), 1u);
+  const auto& tabs = loaded.data.windows[0].tabs;
+  ASSERT_EQ(tabs.size(), 3u);
+  for (const auto& t : tabs) {
+    EXPECT_EQ(t.space, space);  // Spaces (v12).
+    EXPECT_EQ(t.last_used_ms, 1234);
+  }
+  EXPECT_EQ(tabs[0].split, 0);  // Split view (v13).
+  EXPECT_EQ(tabs[1].split, 1);
+  EXPECT_EQ(tabs[2].split, 1);
+  EXPECT_EQ(tabs[2].split_ratio, 380);
+  EXPECT_TRUE(tabs[2].split_vertical);
+}
+
+}  // namespace
+
+// A v11 profile (0.3.x) goes through the Spaces step (v12) and then the split view step (v13): its old tabs come
+// back in the first space and in no pair, and a new save keeps both the spaces and the split data.
+TEST(SplitSession, MigratesV11ThroughSpacesThenSplit) {
   std::string error;
   auto db = veyra::db::Database::Open(":memory:", &error);
-  ASSERT_TRUE(db);
-  std::vector<veyra::db::Migration> before;
-  for (const auto& m : veyra::session::SessionStore::Migrations()) {
-    if (m.version < 13) before.push_back(m);
+  ASSERT_TRUE(db) << error;
+  const auto& all = veyra::session::SessionStore::Migrations();
+  std::vector<veyra::db::Migration> v11;
+  for (const auto& m : all) {
+    if (m.version <= 11) v11.push_back(m);
   }
-  ASSERT_TRUE(db->Migrate(before, &error)) << error;
-  {
-    veyra::session::SessionStore store(*db);
-    const int64_t run = store.BeginRun(1, nullptr);
-    veyra::session::SessionData s;
-    veyra::session::SavedWindow win;
-    win.tabs.push_back({"https://old.test/", "Old"});
-    s.windows.push_back(win);
-    ASSERT_TRUE(store.Save(run, s, {}, 10));
-  }
-  ASSERT_TRUE(db->Migrate(veyra::session::SessionStore::Migrations(), &error)) << error;
+  ASSERT_TRUE(db->Migrate(v11, &error)) << error;
+  ASSERT_EQ(db->SchemaVersion(), 11);
+  ASSERT_TRUE(db->Execute(
+      "INSERT INTO runs(id, started_at, clean_exit) VALUES (1, 100, 1);"
+      "INSERT INTO snapshots(id, run_id, saved_at) VALUES (1, 1, 150);"
+      "INSERT INTO snapshot_windows(snapshot_id, position, active_index) VALUES (1, 0, 0);"
+      "INSERT INTO snapshot_tabs(snapshot_id, window_position, position, url, title) "
+      "VALUES (1, 0, 0, 'https://old.test/', 'Old');",
+      &error))
+      << error;
+  ASSERT_TRUE(db->Migrate(all, &error)) << error;
+  EXPECT_EQ(db->SchemaVersion(), 13);
   veyra::session::SessionStore store(*db);
-  auto loaded = store.LoadLatestSnapshot(store.BeginRun(30, nullptr));
+  {
+    auto old = store.LoadLatestSnapshot(store.BeginRun(200, nullptr));
+    ASSERT_TRUE(old);
+    ASSERT_EQ(old->data.windows.at(0).tabs.size(), 1u);
+    EXPECT_EQ(old->data.windows[0].tabs[0].url, "https://old.test/");
+    EXPECT_EQ(old->data.windows[0].tabs[0].space, "");
+    EXPECT_EQ(old->data.windows[0].tabs[0].split, 0);
+    EXPECT_EQ(old->data.windows[0].tabs[0].split_ratio, 500);
+  }
+  ASSERT_TRUE(store.Save(store.BeginRun(300, nullptr), PairedSession(kWorkSpace), {}, 310));
+  auto loaded = store.LoadLatestSnapshot(store.BeginRun(400, nullptr));
   ASSERT_TRUE(loaded);
-  ASSERT_EQ(loaded->data.windows.at(0).tabs.size(), 1u);
-  EXPECT_EQ(loaded->data.windows[0].tabs[0].split, 0);
-  EXPECT_EQ(loaded->data.windows[0].tabs[0].split_ratio, 500);
+  ExpectPaired(*loaded, kWorkSpace);
+}
+
+// A v12 profile (a Spaces build without split view) gets the split view step; its spaces stay.
+TEST(SplitSession, MigratesV12ToV13) {
+  std::string error;
+  auto db = veyra::db::Database::Open(":memory:", &error);
+  ASSERT_TRUE(db) << error;
+  const auto& all = veyra::session::SessionStore::Migrations();
+  std::vector<veyra::db::Migration> v12;
+  for (const auto& m : all) {
+    if (m.version <= 12) v12.push_back(m);
+  }
+  ASSERT_TRUE(db->Migrate(v12, &error)) << error;
+  ASSERT_EQ(db->SchemaVersion(), 12);
+  {
+    // Saved by the v12 build: spaces, no pairs (its tabs have none).
+    veyra::session::SessionStore store(*db);
+    veyra::session::SessionData s = PairedSession(kHomeSpace);
+    for (auto& t : s.windows[0].tabs) t.split = 0;
+    ASSERT_TRUE(store.Save(store.BeginRun(100, nullptr), s, {}, 110));
+  }
+  ASSERT_TRUE(db->Migrate(all, &error)) << error;
+  EXPECT_EQ(db->SchemaVersion(), 13);
+  veyra::session::SessionStore store(*db);
+  {
+    auto old = store.LoadLatestSnapshot(store.BeginRun(200, nullptr));
+    ASSERT_TRUE(old);
+    ASSERT_EQ(old->data.windows.at(0).tabs.size(), 3u);
+    for (const auto& t : old->data.windows[0].tabs) {
+      EXPECT_EQ(t.space, kHomeSpace);
+      EXPECT_EQ(t.split, 0);
+      EXPECT_EQ(t.split_ratio, 500);
+    }
+  }
+  ASSERT_TRUE(store.Save(store.BeginRun(300, nullptr), PairedSession(kHomeSpace), {}, 310));
+  auto loaded = store.LoadLatestSnapshot(store.BeginRun(400, nullptr));
+  ASSERT_TRUE(loaded);
+  ExpectPaired(*loaded, kHomeSpace);
 }

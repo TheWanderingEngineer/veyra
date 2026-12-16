@@ -33,6 +33,7 @@ class SessionModel {
   // changed. Recently-closed changes are reported by closed_version().
   bool TabCreated(const TabState& tab);
   bool TabClosed(const TabState& tab, bool window_closing, int64_t now_ms);
+  // WS-002 / TAB-013: the tab and the one it replaces were used at |tab.last_used_ms| (when set).
   bool TabActivated(const TabState& tab);
   // URL, title or custom name changed.
   bool TabUpdated(const TabState& tab);
@@ -110,6 +111,8 @@ class SessionModel {
     int64_t ghost_last_used_ms = 0;
     bool muted = false;  // TAB-005.
     bool keep_awake = false;  // MEM-009.
+    std::string space;          // WS-002.
+    int64_t last_used_ms = 0;   // TAB-013.
     int split = 0;  // WS-001 (TabState::split*).
     int split_ratio = 500;
     bool split_vertical = false;

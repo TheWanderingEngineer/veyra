@@ -19,9 +19,11 @@
 #include "app/core/internal_pages.h"
 #include "app/core/profile_files.h"
 #include "app/core/ui_scheme.h"
+#include "app/features/settings/core/accent_derive.h"
 #include "app/features/settings/core/palette_spec.h"
 #include "app/features/settings/core/settings_schema.h"
 #include "app/features/settings/site_data_clear.h"
+#include "app/features/settings/system_accent.h"
 #include "app/services/prefs/prefs.h"
 #include "app/services/sitedata/site_storage.h"
 #include "app/services/util/utf8_path.h"
@@ -138,7 +140,16 @@ FinishMarkup CurrentFinish(Prefs& prefs) {
   }
   // THM-014: the palette's colors go with the finish (data-fx-p* on every page).
   if (prefs.IsRegistered(settings::kPaletteKey)) {
-    out.palette = settings::PaletteAttributes(prefs.GetString(settings::kPaletteKey));
+    const std::string spec = prefs.GetString(settings::kPaletteKey);
+    out.palette = settings::PaletteAttributes(spec);
+    // THM-004: a palette that follows the system takes this device's accent now (accent_derive.h).
+    if (settings::FollowsSystemAccent(spec)) {
+      if (auto rgb = settings::SystemAccentColor()) out.palette = settings::WithSystemAccent(spec, std::move(out.palette), *rgb);
+    }
+  }
+  // UI-008: Comfortable density rides with the look (public/palette.css).
+  if (prefs.IsRegistered(settings::kDensityKey) && prefs.GetString(settings::kDensityKey) == "comfortable") {
+    out.palette.emplace_back("pdn", "1");
   }
   return out;
 }
@@ -252,26 +263,43 @@ void SettingsFeature::Start(FeatureHost& host) {
   prefs.Register(settings::kAutoHideRevealKey, std::string(settings::kDefaultAutoHideReveal));
   prefs.Register(settings::kAutoHideEdgeKey, int64_t{settings::kDefaultAutoHideEdge});
   prefs.Register(settings::kAutoHideLingerKey, std::string(settings::kDefaultAutoHideLinger));
+  prefs.Register(settings::kDensityKey, std::string(settings::kDefaultDensity));  // UI-008
   // Applied before the first window opens: pages paint in the right theme.
   // (The search engine is the search feature's, app/features/search.)
   ApplyTheme(host.RequestContext(), prefs.GetString(settings::kThemeKey));
   ApplyFinish(host.RequestContext(), prefs);
   observer_id_ = prefs.AddObserver(
       [this](const std::string& key) { OnPrefChanged(key); });
+  // THM-004: watch the OS accent once a palette follows it (now, or after a change: OnPrefChanged).
+  WatchSystemAccent();
 }
 
 void SettingsFeature::Shutdown() {
   if (observer_id_ && host_) host_->Prefs().RemoveObserver(observer_id_);
   observer_id_ = 0;
+  if (accent_observer_id_) settings::RemoveSystemAccentObserver(accent_observer_id_);
+  accent_observer_id_ = 0;
   host_ = nullptr;
+}
+
+void SettingsFeature::WatchSystemAccent() {
+  if (accent_observer_id_ || !host_ || !settings::FollowsSystemAccent(host_->Prefs().GetString(settings::kPaletteKey))) return;
+  accent_observer_id_ = settings::AddSystemAccentObserver([this] {
+    if (!host_ || !settings::FollowsSystemAccent(host_->Prefs().GetString(settings::kPaletteKey))) return;
+    ApplyFinish(host_->RequestContext(), host_->Prefs());
+    // Pages and the sidebar ask for the look again (lib/theme.ts), as after a palette change.
+    host_->Broadcast("settings.changed", KeyValue(host_->Prefs(), settings::kPaletteKey));
+  });
 }
 
 void SettingsFeature::OnPrefChanged(const std::string& key) {
   if (!host_) return;
   if (key == settings::kThemeKey) {
     ApplyTheme(host_->RequestContext(), host_->Prefs().GetString(key));
-  } else if (key == settings::kFinishKey || settings::IsFinishParamKey(key) || key == settings::kPaletteKey) {
+  } else if (key == settings::kFinishKey || settings::IsFinishParamKey(key) || key == settings::kPaletteKey ||
+             key == settings::kDensityKey) {
     ApplyFinish(host_->RequestContext(), host_->Prefs());
+    if (key == settings::kPaletteKey) WatchSystemAccent();
   }
   host_->Broadcast("settings.changed", KeyValue(host_->Prefs(), key));
 }
@@ -399,6 +427,8 @@ void SettingsFeature::HandleCommand(const BridgeRequest& request,
     out->SetString("groupTitleSize", host_->Prefs().GetString(settings::kGroupTitleSizeKey));
     out->SetString("groupTitleWeight", host_->Prefs().GetString(settings::kGroupTitleWeightKey));
     out->SetBool("stickyNewTab", host_->Prefs().GetBool(settings::kStickyNewTabKey));
+    // THM-004: the OS accent, for the settings page's "System accent" swatch.
+    if (auto rgb = settings::SystemAccentColor()) out->SetString("systemAccent", settings::RgbHex(*rgb));
     ReplyDictionary(callback, out);
   } else if (cmd == "settings.clearBrowsingData") {
     ClearBrowsingData(request, callback);

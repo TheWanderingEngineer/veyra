@@ -96,6 +96,8 @@ export const SECTIONS: SettingsSection[] = [
       { id: 'theme', text: 'Theme light dark system mode color scheme' },
       { id: 'finish', text: 'Finish matte glossy frosted acrylic satin paper aurora glass sheen shine flat grain texture blur corners look' },
       { id: 'palette', text: 'Colors palette accent gradient tint' },
+      { id: 'color-theme', text: 'Theme themes porcelain fjord sandstone sage nightfall onyx contrast high contrast system accent' }, // THM-007
+      { id: 'density', text: 'Density compact comfortable spacing rows size' }, // UI-008
       { id: 'bookmarks-bar', text: 'Show bookmarks bar toolbar favorites Ctrl+Shift+B' },
       { id: 'auto-hide-sidebar', text: 'Hide sidebar automatically auto-hide autohide invisible overlay full width edge slide Ctrl+Shift+H' },
       { id: 'auto-hide-reveal', text: 'Sidebar show after delay sensitivity edge reveal instant quick normal relaxed' },
@@ -118,6 +120,7 @@ export const SECTIONS: SettingsSection[] = [
       { id: 'hover-thumbnails', text: 'Hover preview page picture thumbnail screenshot image' },
       { id: 'duplicate-notice', text: 'Duplicate already open same page switch keep both notice' },
       { id: 'ghost-duration', text: 'Ghost tabs temporary close automatically after inactive unused expire duration' },
+      { id: 'auto-close', text: 'Close tabs not used for days automatically old unused stale cleanup tidy declutter' },
       { id: 'after-close', text: 'After closing a tab close go to last used recent previous next neighbour last tab window' },
       { id: 'link-click', text: 'Links click open in new tab same tab other sites' },
       { id: 'link-preview', text: 'Link preview peek floating card shift alt option click press hold long press split view' },
@@ -220,6 +223,7 @@ export const SECTIONS: SettingsSection[] = [
     load: () => import('./PasswordsSection.svelte'),
     entries: [
       { id: 'passwords-offer', text: 'Offer to save passwords sign in login' },
+      { id: 'passwords-reauth', text: 'Ask again after Touch ID Windows Hello confirm minutes' },
       { id: 'passwords-generator', text: 'Generator strong password length symbols' },
       { id: 'passwords-health', text: 'Health weak reused' },
       { id: 'passwords-list', text: 'Saved logins accounts username add edit delete reveal copy' },
@@ -227,6 +231,14 @@ export const SECTIONS: SettingsSection[] = [
       { id: 'passwords-import', text: 'Import CSV another browser Chrome Edge Firefox Bitwarden 1Password Safari' },
       { id: 'passwords-export', text: 'Export CSV file backup' },
     ],
+  },
+  {
+    id: 'import',
+    title: 'Import',
+    description: 'Bookmarks, history and search engines from Chrome, Edge or Brave.',
+    icon: 'M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14',
+    load: () => import('./ImportSection.svelte'),
+    entries: [{ id: 'import-browsers', text: 'Chrome Edge Brave another browser bookmarks history search engines migrate' }],
   },
   {
     id: 'vpn',

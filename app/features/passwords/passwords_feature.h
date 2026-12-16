@@ -39,6 +39,7 @@
 #include <vector>
 
 #include "app/features/feature.h"
+#include "app/features/passwords/core/reauth_policy.h"
 #include "app/features/passwords/core/vault_store.h"
 #include "app/features/passwords/password_sync_source.h"
 #include "app/services/db/db_worker.h"
@@ -162,8 +163,9 @@ class PasswordsFeature : public Feature, public passwords::PasswordSyncSource {
   void SendLogin(int tab, const std::string& id, const std::string& origin,
                  std::function<void(int, bool)> done);
 
-  // Runs |then| after the OS confirmed the user (or within the grace period); replies 401/409.
-  void WithReauth(BridgeCallback callback, std::function<void()> then);
+  // Runs |then| after the OS confirmed the user (or within the grace period: Settings "Ask again after", ended by
+  // a screen lock or sleep); replies 401/409. |action| picks the prompt's text (core/reauth_policy.h).
+  void WithReauth(BridgeCallback callback, passwords::ReauthAction action, std::function<void()> then);
   void CopyText(const std::string& text, bool sensitive);
 
   // Commands.
@@ -195,6 +197,7 @@ class PasswordsFeature : public Feature, public passwords::PasswordSyncSource {
   int offer_seq_ = 0;
   int pending_seq_ = 0;
   int64_t reauth_until_ms_ = 0;
+  uint64_t reauth_epoch_ = 0;  // ReauthLockEpoch() when the grace began.
   bool reauth_running_ = false;
   std::function<void(const passwords::SyncedPassword&)> sync_observer_;
   // Database thread only.
@@ -207,6 +210,13 @@ class PasswordsFeature : public Feature, public passwords::PasswordSyncSource {
   struct Test;
   std::shared_ptr<Test> test_;
   bool skip_reauth_ = false;
+  // --veyra-reauth-test (OSM-004): the OS prompt is replaced by this answer ("ok", "cancel", "fail"; set with
+  // passwords.testReauth) and counted, so the grace policy is tested end to end without a real prompt.
+  bool reauth_test_ = false;
+  std::string reauth_test_answer_ = "ok";
+  int reauth_test_prompts_ = 0;
+  std::string reauth_test_last_reason_;
+  uint64_t reauth_test_epoch_ = 0;  // bumped by passwords.testReauth {lock: true}
   int test_refused_frame_messages_ = 0;  // From cross-site frames (OnFrameMessage).
   // Import / export use this file instead of the OS file dialog (set by the self-test).
   std::string test_dialog_path_;

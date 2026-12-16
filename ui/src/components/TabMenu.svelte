@@ -25,6 +25,7 @@
   import { GHOST_DURATIONS } from './ghostModel';
   import { SubmenuIntent, type OpenedBy } from '../lib/submenu';
   import Flyout from './menu/Flyout.svelte';
+  import { moveToSpace, newSpace, otherSpaces, spaces } from './spaces/state.svelte';
   import { parsePairs, splitCandidates, splitMenu, type SplitAction, type SplitInfo } from '../lib/splitModel';
 
   let {
@@ -204,6 +205,26 @@
     }
   }
 
+  // WS-002: "Move to space ▸" (the other spaces, then a new one); spaces/host.ts fills |spaces| (never in private
+  // windows). Only with two spaces or more: until the user adds one, the menu stays as it was.
+  function spaceEntry(target: { ids?: number[]; group?: number }): Entry[] {
+    if (ui.private || spaces.spaces.length < 2) return [];
+    return [
+      {
+        label: 'Move to space',
+        run: () => {},
+        sub: () => [
+          ...otherSpaces().map((s) => ({ label: s.icon ? `${s.icon}  ${s.name}` : s.name, run: () => moveToSpace(s.id, target) })),
+          ...(otherSpaces().length ? [null] : []),
+          {
+            label: 'New space',
+            run: () => newSpace({ ids: target.group ? ui.tabs.filter((x) => x.group === target.group).map((x) => x.id) : target.ids }),
+          },
+        ],
+      },
+    ];
+  }
+
   function tabEntries(t: Tab): (Entry | null)[] {
     const run: Record<TabAction, () => unknown> = {
       newBelow: () => send('tabs.newBelow', { id }),
@@ -252,6 +273,7 @@
             ...(e.action === 'newGroup' && mirrorOffer
               ? [{ label: 'Add to new mirrored group', run: () => addToNewGroup(true), keep: true }]
               : []),
+            ...(e.action === 'moveToNewWindow' ? spaceEntry({ ids: [id] }) : []),
             // WS-001 split view: after "Move to new window".
             ...(e.action === 'moveToNewWindow' ? splitEntries(t) : []),
           ]
@@ -317,15 +339,18 @@
       clearSelection: () => onClearSelection?.(),
       closeMany: () => send('tabs.closeMany', { ids: all }),
     };
-    return selectionMenu(list, ui.tabs, ui.groups.length, ui.activeId).map((e) =>
+    return selectionMenu(list, ui.tabs, ui.groups.length, ui.activeId).flatMap((e) =>
       e
-        ? {
-            ...e,
-            run: run[e.action],
-            keep: e.action === 'newGroupMany',
-            sub: e.action === 'addToGroupMany' ? () => groupList(list[0]!) : undefined,
-          }
-        : null,
+        ? [
+            {
+              ...e,
+              run: run[e.action],
+              keep: e.action === 'newGroupMany',
+              sub: e.action === 'addToGroupMany' ? () => groupList(list[0]!) : undefined,
+            },
+            ...(e.action === 'moveManyToNewWindow' ? spaceEntry({ ids: all }) : []),
+          ]
+        : [null],
     );
   }
 
@@ -346,6 +371,7 @@
       { label: g.collapsed ? 'Expand group' : 'Collapse group', run: () => send('groups.update', { id: g.id, collapsed: !g.collapsed }) },
       { label: 'Ungroup', run: ungroup },
       { label: 'Move group to new window', run: () => send('groups.moveToNewWindow', { id: g.id }), disabled: all },
+      ...spaceEntry({ group: g.id }),
       ...(g.mirrored
         ? [{ label: 'Stop mirroring…', run: () => (view = 'stopask'), keep: true }]
         : mirrorOffer

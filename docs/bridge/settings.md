@@ -32,7 +32,8 @@ Types:
 |---|---|---|---|---|
 | `appearance.finish` | string | `matte`, `glossy`, `frosted`, `satin`, `paper`, `aurora` | `matte` (THM-013) | settings |
 | `appearance.<finish>.<param>` | integer | 0..100 (else 400 `<key>: out of range`) | per parameter, below (THM-013) | settings |
-| `appearance.palette` | string | `""` (Veyra's Indigo) or `key=value;...` ≤ 1024 bytes written by the settings page (`ui/src/lib/palette.ts`): known keys only, each once, values `#rrggbb` / small integers / an id (else 400 `appearance.palette: not a valid palette`; `app/features/settings/core/palette_spec.h`). Its `p*` entries become `data-fx-p*` attributes of every veyra:// page (`public/palette.css`) and are part of `settings.getTheme`'s `params` | `""` (THM-014; syncs with the other appearance settings) | settings |
+| `appearance.palette` | string | `""` (Veyra's Indigo) or `key=value;...` ≤ 1536 bytes written by the settings page (`ui/src/lib/palette.ts`): known keys only, each once, values `#rrggbb` / small integers / an id (else 400 `appearance.palette: not a valid palette`; `app/features/settings/core/palette_spec.h`). Its `p*` entries become `data-fx-p*` attributes of every veyra:// page (`public/palette.css`) and are part of `settings.getTheme`'s `params` | `""` (THM-014; syncs with the other appearance settings; themes THM-007, system accent THM-004: docs/bridge/themes.md) | settings |
+| `appearance.density` | string | `compact`, `comfortable` | `compact` (UI-008: served as `data-fx-pdn=1` when comfortable; docs/bridge/themes.md) | settings |
 | `appearance.groupTitleSize` | string | `small` (12 px), `default` (13 px), `large` (14 px), `larger` (15 px) | `default` (GRP-001: tab group names in the sidebar) | settings |
 | `appearance.groupTitleWeight` | string | `regular`, `semibold`, `bold` | `semibold` (GRP-001) | settings |
 | `appearance.stickyNewTab` | boolean | | `true` (VT-001: the sidebar's "New tab" row stays at the top while the tab list scrolls) | settings |
@@ -44,6 +45,7 @@ Types:
 | `bookmarks.showBar` | boolean | | `false` (TB-004: the bookmarks bar above the page; also Ctrl/Cmd+Shift+B) | bookmarks |
 | `tabs.linkClick` | string | `new-tab`, `same-tab`, `other-sites` | `new-tab` (TAB-015: what a plain click on a link does, see Behavior) | settings |
 | `tabs.ghostDuration` | string | `30m`, `1h`, `6h`, `12h`, `1d`, `3d`, `1w`, `1mo` | `1d` (TAB-017: how long a ghost tab may stay unused before it closes; a tab's own choice, `tabs.setGhost {minutes}`, wins) | settings |
+| `tabs.autoClose` | string | `off`, `1d`, `3d`, `7d`, `14d`, `30d` | `off` (TAB-013: close tabs not used for that long, checked at most once an hour; never pinned, playing or never-sleep tabs; `docs/bridge/spaces.md`) | settings |
 | `tabs.shortTitles` | boolean | | `true` (TAB-018: shorter tab titles in the sidebar; the full one in the tooltip and hover card) | settings |
 | `tabs.afterClose` | string | `recent`, `next` | `recent` (TAB-019: closing the active tab shows the tab used before it, or the one next to it) | settings |
 | `downloads.directory` | string | `""` (OS default) or an absolute folder path ≤ 1024 bytes: `C:\…`, `\\server\share\…` or `/…`; no control characters, no `..` component; trailing separators removed | `""` | downloads |

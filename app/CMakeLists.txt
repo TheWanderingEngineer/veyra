@@ -104,12 +104,15 @@ set(VEYRA_CORE_SRCS
   core/veyra_window_page.cc
   core/veyra_window_preview.cc
   core/veyra_window_split.cc
+  core/veyra_window_screenshot.cc
   core/veyra_window_wheel.cc
   core/veyra_window_notices.cc
   core/veyra_window_tabs.cc
   core/veyra_window_tabsplus.cc
   core/veyra_window_undo.cc
   core/veyra_window_ghost.cc
+  core/veyra_window_macnative.cc
+  core/veyra_window_spaces.cc
   core/window_layout.cc
   core/window_layout.h
   platform/memory_pressure.h

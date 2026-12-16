@@ -25,14 +25,21 @@ user; otherwise, or when Hello cannot ask (device gone, busy, policy, an API err
 prompt for the signed-in user, verified with LogonUser, as Chromium does. Cancelling Hello or running out of Hello
 tries is the answer (no second prompt). The decision is `core/reauth_policy.h` (unit tested); neither prompt has been
 shown by an automated test (the test switch skips re-authentication). macOS: LocalAuthentication, Touch ID or the
-login password. A success is remembered for 60 s for the profile (`reauthUntilMs` in `Status`). A cancelled or
-failed prompt answers 401 `re-authentication failed`; one already showing answers 409 `re-authentication in
-progress`.
+login password (`LAPolicyDeviceOwnerAuthentication`; no Keychain item, so never a Keychain prompt). The prompt says
+what is asked for (`ReauthReason`: show / copy / edit / export a saved password; on the Mac it ends "Veyra is
+trying to …"). A success is remembered for the profile for the "Ask again after" choice, 1, 5 or 15 minutes
+(`reauthGraceMinutes`, default 5, pref `passwords.reauthGraceMinutes`; `reauthUntilMs` in `Status`), on the Mac
+only until the screen locks or the computer sleeps (`ReauthLockEpoch`; Windows does not watch the lock yet,
+KNOWN_GAPS). A cancelled or failed prompt answers 401 `re-authentication failed`; one already showing answers 409
+`re-authentication in progress`. Test builds with `--veyra-reauth-test` replace the OS prompt by a stand-in:
+`passwords.testReauth {answer?: 'ok' | 'cancel' | 'fail', lock?: true, expire?: true}` sets its answer, ends the grace
+as a screen lock would, and replies `{prompts, lastReason, answer, untilMs, nowMs}` (`tests/passwords/reauth_e2e.ps1`,
+`reauth_e2e_mac.sh`).
 
 | Command | Args | Reply |
 |---|---|---|
 | `passwords.status` | `{}` | `Status` |
-| `passwords.setSettings` | `{offerToSave?: boolean, generatorLength?: 8..64, generatorSymbols?: boolean}` (at least one) | `Status` |
+| `passwords.setSettings` | `{offerToSave?: boolean, generatorLength?: 8..64, generatorSymbols?: boolean, reauthGraceMinutes?: 1 \| 5 \| 15}` (at least one) | `Status` |
 | `passwords.list` | `{}` | `{entries: Entry[]}`, sorted by site then username |
 | `passwords.reveal` | `{id: EntryId}` | `{id, password: string, notes: string, history: {password: string, replacedMs: number}[]}` (re-auth) |
 | `passwords.copy` | `{id: EntryId, field: 'username' \| 'password'}` | `{ok: true, clearMs: 30000}`; the password needs re-auth. The browser writes the clipboard (excluded from Windows clipboard history and cloud clipboard) and clears it after 30 s if it still holds that text |
@@ -60,7 +67,8 @@ Types:
 
 - `EntryId`: 32 lowercase hex characters (the sync natural ID).
 - `Status = {state: 'ok' | 'locked' | 'keystore' | 'unavailable', count: number, neverCount: number, offerToSave: boolean,
-  generatorLength: number, generatorSymbols: boolean, reauth: 'windows' | 'mac' | 'none', reauthUntilMs: number}`.
+  generatorLength: number, generatorSymbols: boolean, reauth: 'windows' | 'mac' | 'none', reauthUntilMs: number,
+  reauthGraceMinutes: 1 | 5 | 15}`.
   `locked`: passwords.db holds entries but the vault key is missing from the OS keystore (profile copied to
   another computer or user); nothing can be read. `keystore`: the OS keystore refused to hand over the vault key
   (macOS Keychain after an update / Deny / locked; DPAPI failure): nothing is created or replaced, the next start tries

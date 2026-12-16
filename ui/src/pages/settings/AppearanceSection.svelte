@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Appearance section of veyra://settings/#appearance (THM-001, THM-013, TB-004, GRP-001, TAB-015): theme, finish, bookmarks
+  // Appearance section of veyra://settings/#appearance (THM-001, THM-013, TB-004, GRP-001, TAB-015, UI-008): mode, density, finish, theme and accent (THM-007), bookmarks
   // bar, the size and weight of tab group names and what a link click does. A lazy chunk
   // (sections.ts); preferences through ./prefs.svelte.ts. New appearance options are one more row in a card below
   // (and a search entry in sections.ts).
@@ -19,6 +19,9 @@
   const themePref = $derived(prefs.get('appearance.theme'));
   const theme = $derived((themePref?.value as ThemeName | undefined) ?? 'system');
   const bookmarksBar = $derived(prefs.get('bookmarks.showBar'));
+  // UI-008: Compact (default) or Comfortable rows, buttons and menus.
+  const density = $derived(prefs.get('appearance.density'));
+  const DENSITIES = [['compact', 'Compact'], ['comfortable', 'Comfortable']] as const;
 
   // GRP-001: tab group names in the sidebar.
   const SIZE_LABELS: Record<(typeof GROUP_TITLE_SIZES)[number], string> = { small: 'Small', default: 'Default', large: 'Large', larger: 'Larger' };
@@ -38,15 +41,16 @@
   const LINGER = [['150', 'Soon'], ['300', 'Short'], ['600', 'Medium'], ['1000', 'Long']] as const;
   const edgeName = 'left';
   const hideKeys = /mac/i.test(navigator.platform) ? '⌃⌘S' : 'Ctrl+Shift+H';
+  const osName = /mac/i.test(navigator.platform) ? 'Mac' : 'Windows setting';
 </script>
 
-{#if show('theme') || show('finish')}
+{#if show('theme') || show('finish') || show('density')}
   <div class="card">
     {#if show('theme')}
       <div class="row column" id="theme">
         <div class="text">
-          <span class="label" id="theme-label">Theme</span>
-          <span class="hint">System follows your Windows setting. Applies to Veyra, its pages and websites.</span>
+          <span class="label" id="theme-label">Mode</span>
+          <span class="hint">Light, dark, or as your {osName} is. Applies to Veyra, its pages and websites.</span>
         </div>
         {#if !themePref && prefs.settled}
           <StatePanel compact kind="error" title="The theme setting is not available." action={{ label: 'Try again', run: () => prefs.load() }} />
@@ -67,12 +71,21 @@
         {/if}
       </div>
     {/if}
+    {#if density && show('density')}
+      <div class="row" id="density">
+        <div class="text">
+          <span class="label" id="density-label">Density</span>
+          <span class="hint">Compact fits more tabs; Comfortable gives rows, buttons and menus more room.</span>
+        </div>
+        <Segmented name="density" options={DENSITIES} value={String(density.value)} disabled={!density.editable} labelledby="density-label" onchange={(v) => prefs.set('appearance.density', v)} />
+      </div>
+    {/if}
     {#if show('finish')}<FinishSetting />{/if}
   </div>
 {/if}
 
-<!-- THM-014: the color palette (with lib/palette.ts in this lazy chunk). -->
-{#if show('palette')}<PaletteControls />{/if}
+<!-- THM-007 / THM-014: the theme and the accent (with lib/palette.ts and lib/themes.ts in this lazy chunk). -->
+{#if show('palette') || show('color-theme')}<PaletteControls />{/if}
 
 {#if bookmarksBar && show('bookmarks-bar')}
   <h3>Toolbar</h3>

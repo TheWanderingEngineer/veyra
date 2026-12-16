@@ -172,6 +172,8 @@ void* ForegroundWindowOfThisProcess() {
   return pid == GetCurrentProcessId() ? hwnd : nullptr;
 }
 
+uint64_t ReauthLockEpoch() { return 0; }
+
 AuthResult AuthenticateUser(void* parent, const std::string& reason_utf8) {
   ReauthStep step;
   {

@@ -27,4 +27,42 @@ ReauthStep AfterHello(HelloResult result) {
   return ReauthStep::kFailed;
 }
 
+std::string ReauthReason(ReauthAction action, bool mac) {
+  if (mac) {
+    switch (action) {
+      case ReauthAction::kShow: return "show a saved password";
+      case ReauthAction::kCopy: return "copy a saved password";
+      case ReauthAction::kEdit: return "change a saved password";
+      case ReauthAction::kExport: return "export your saved passwords";
+    }
+    return "show a saved password";
+  }
+  switch (action) {
+    case ReauthAction::kShow: return "Veyra needs to confirm it's you to show a saved password.";
+    case ReauthAction::kCopy: return "Veyra needs to confirm it's you to copy a saved password.";
+    case ReauthAction::kEdit: return "Veyra needs to confirm it's you to change a saved password.";
+    case ReauthAction::kExport: return "Veyra needs to confirm it's you to export your saved passwords.";
+  }
+  return "Veyra needs to confirm it's you to show or change saved passwords.";
+}
+
+bool IsGraceChoice(int64_t minutes) {
+  for (int m : kGraceChoicesMinutes) {
+    if (m == minutes) return true;
+  }
+  return false;
+}
+
+int NormalizeGraceMinutes(int64_t minutes) {
+  return IsGraceChoice(minutes) ? static_cast<int>(minutes) : kDefaultGraceMinutes;
+}
+
+bool GraceCovers(int64_t now_ms, int64_t until_ms, uint64_t granted_epoch, uint64_t current_epoch) {
+  return until_ms > 0 && now_ms < until_ms && granted_epoch == current_epoch;
+}
+
+int64_t GraceEnds(int64_t now_ms, int grace_minutes) {
+  return now_ms + static_cast<int64_t>(NormalizeGraceMinutes(grace_minutes)) * 60 * 1000;
+}
+
 }  // namespace veyra::passwords

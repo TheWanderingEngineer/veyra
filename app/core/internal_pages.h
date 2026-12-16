@@ -38,11 +38,12 @@ inline constexpr char kNewTabPageUrl[] = "veyra://newtab/";
 // "insecure-site" is the warning page of "Always use secure connections" (SEC-020, app/features/httpsonly):
 // only Veyra itself loads it, in place of a plain http:// page whose https:// address did not answer.
 // "dangerous" is the dangerous-site warning (SAFE-003, app/features/safebrowsing/): Veyra opens it in place
-// of a site on a phishing / malware list.
+// of a site on a phishing / malware list. "task-manager" is the task manager (MEM-007, app/features/taskmanager).
 inline constexpr std::string_view kInternalPageHosts[] = {
     "newtab", "history", "bookmarks", "settings", "downloads", "error", "profiles",
     "palette", "sync-internals", "vault", "findbar", "reader",
     "kanban", "canvas", "mindmap", "dashboard", "pomodoro", "wheel", "insecure-site", "dangerous",
+    "task-manager", "screenshot", "welcome",  // MEM-007; PG-007 (overlay only), ONB-001 (first-run welcome tab).
     "preview"};  // WS-001: the link preview card (app/core/link_preview.h), overlay only.
 
 // Hosts of the workspace tab pages (WRK-001), a subset of kInternalPageHosts.

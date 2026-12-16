@@ -542,6 +542,7 @@ void VeyraWindow::RunWheelAction(const std::string& id, const WheelTarget& t) {
       {"bookmark", "bookmarks.add"},   {"readingList", "readinglist.add"},
       {"translatePage", "translate.page"}, {"find", "page.find"},
       {"translateText", "translate.selection"},
+      {"screenshot", "screenshot.open"},  // PG-007: the screenshot tool (app/features/screenshot).
   };
   for (const auto& [action, command] : kCommands) {
     if (id == action) {
@@ -592,22 +593,6 @@ void VeyraWindow::RunWheelAction(const std::string& id, const WheelTarget& t) {
   } else if (id == "searchText") {
     const std::string url = Resolve(t.selection, /*force_search=*/true);
     if (!url.empty()) NewTab(url, /*activate=*/true);
-  } else if (id == "screenshot") {
-    // The visible page as PNG on the clipboard.
-    CefRefPtr<CefDictionaryValue> p = CefDictionaryValue::Create();
-    p->SetString("format", "png");
-    devtools::Call(browser, "Page.captureScreenshot", p, [report](CefRefPtr<CefDictionaryValue> result) {
-      bool ok = false;
-      if (result && result->GetType("data") == VTYPE_STRING) {
-        CefRefPtr<CefBinaryValue> bin = CefBase64Decode(result->GetString("data"));
-        if (bin && bin->GetSize()) {
-          std::vector<uint8_t> png(bin->GetSize());
-          bin->GetData(png.data(), png.size(), 0);
-          ok = ClipImage(png);
-        }
-      }
-      report(ok ? "screenshot=ok" : "screenshot=failed");
-    });
   } else if (id == "vaultPage" || id == "vaultLink") {
     if (vault::VaultEngine* e = UsableVault()) {
       const bool page = id == "vaultPage";

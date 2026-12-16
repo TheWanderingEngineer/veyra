@@ -35,9 +35,10 @@ if (shotsDir) mkdirSync(shotsDir, { recursive: true });
 
 // ---------------------------------------------------------------- the settings page's palette code
 const ts = createRequire(join(root, 'ui', 'package.json'))('typescript');
-const js = ts.transpileModule(readFileSync(join(root, 'ui', 'src', 'lib', 'palette.ts'), 'utf8'), {
-  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-}).outputText;
+// It imports './themes' (THM-007): given as a data URL too (a data: URL module cannot resolve a path).
+const tsJs = (file) =>
+  ts.transpileModule(readFileSync(join(root, 'ui', 'src', 'lib', file), 'utf8'), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
+const js = tsJs('palette.ts').replace("from './themes';", () => `from 'data:text/javascript;base64,${Buffer.from(tsJs('themes.ts')).toString('base64')}';`);
 const P = await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
 
 // ---------------------------------------------------------------- CDP

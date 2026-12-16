@@ -726,6 +726,29 @@ bool Dec(std::string_view d, AmbientItem* m, int depth) {
   });
 }
 
+std::string Enc(const SpaceItem& m) {
+  Writer w;
+  w.Str(1, m.space_id);
+  w.Str(2, m.name);
+  w.Str(3, m.icon);
+  w.Str(4, m.color);
+  w.I64(5, m.order);
+  w.Raw(m.unknown);
+  return w.Take();
+}
+bool Dec(std::string_view d, SpaceItem* m, int depth) {
+  return ParseFields(d, depth, &m->unknown, [&](int f, int wt, const Value& v) {
+    switch (f) {
+      case 1: return SetStr(wt, v, &m->space_id);
+      case 2: return SetStr(wt, v, &m->name);
+      case 3: return SetStr(wt, v, &m->icon);
+      case 4: return SetStr(wt, v, &m->color);
+      case 5: return SetI64(wt, v, &m->order);
+      default: return Field::kUnknown;
+    }
+  });
+}
+
 // A oneof member: a different member set before is cleared first.
 template <typename T, typename DecodeFn>
 Field SetBody(PlainRecord* r, std::optional<T>* member, int wt, const Value& v, DecodeFn decode) {
@@ -752,6 +775,7 @@ void PlainRecord::ClearBody() {
   reading_list.reset();
   clipboard.reset();
   ambient.reset();
+  space.reset();
 }
 
 std::string EncodeToString(const PlainRecord& m) {
@@ -772,6 +796,7 @@ std::string EncodeToString(const PlainRecord& m) {
   if (m.reading_list) w.Bytes(19, Enc(*m.reading_list));
   if (m.clipboard) w.Bytes(20, Enc(*m.clipboard));
   if (m.ambient) w.Bytes(21, Enc(*m.ambient));
+  if (m.space) w.Bytes(22, Enc(*m.space));
   w.Raw(m.unknown);
   return w.Take();
 }
@@ -802,6 +827,7 @@ bool Decode(std::string_view data, PlainRecord* out) {
       case 19: return SetBody(r, &r->reading_list, wt, v, [](std::string_view b, ReadingListItem* o, int d) { return Dec(b, o, d); });
       case 20: return SetBody(r, &r->clipboard, wt, v, [](std::string_view b, ClipboardItem* o, int d) { return Dec(b, o, d); });
       case 21: return SetBody(r, &r->ambient, wt, v, [](std::string_view b, AmbientItem* o, int d) { return Dec(b, o, d); });
+      case 22: return SetBody(r, &r->space, wt, v, [](std::string_view b, SpaceItem* o, int d) { return Dec(b, o, d); });
       default: return Field::kUnknown;
     }
   });

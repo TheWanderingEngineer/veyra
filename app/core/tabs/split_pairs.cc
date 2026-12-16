@@ -61,7 +61,8 @@ bool SplitPairs::SetVertical(int tab, bool vertical) {
   return true;
 }
 
-bool SplitPairs::Normalize(TabStripModel& strip, int anchor, std::vector<int>* ended) {
+bool SplitPairs::Normalize(TabStripModel& strip, int anchor, std::vector<int>* ended,
+                           const std::function<bool(const SplitPair&)>& kept) {
   bool changed = false;
   auto end_pair = [&](size_t i) {
     if (ended) {
@@ -79,6 +80,10 @@ bool SplitPairs::Normalize(TabStripModel& strip, int anchor, std::vector<int>* e
       SplitPair& p = pairs_[i];
       const TabEntry* a = strip.Find(p.first);
       const TabEntry* b = strip.Find(p.second);
+      if (!a && !b && kept && kept(p)) {
+        ++i;
+        continue;
+      }
       if (!a || !b || a->pinned || b->pinned) {
         end_pair(i);
         continue;
@@ -120,13 +125,28 @@ bool SplitPairs::Normalize(TabStripModel& strip, int anchor, std::vector<int>* e
 }
 
 int SplitPairs::SavedNumber(const TabStripModel& strip, int tab) const {
+  return SavedNumber(std::vector<const TabStripModel*>{&strip}, tab);
+}
+
+int SplitPairs::SavedNumber(const std::vector<const TabStripModel*>& strips, int tab) const {
   const SplitPair* mine = Find(tab);
   if (!mine) return 0;
-  const int at = strip.IndexOf(mine->first);
+  // A tab's place in the strips one after the other (-1: in none).
+  auto position = [&](int id) {
+    int offset = 0;
+    for (const TabStripModel* s : strips) {
+      if (!s) continue;
+      const int i = s->IndexOf(id);
+      if (i >= 0) return offset + i;
+      offset += s->count();
+    }
+    return -1;
+  };
+  const int at = position(mine->first);
   if (at < 0) return 0;
   int number = 1;
   for (const SplitPair& p : pairs_) {
-    const int i = strip.IndexOf(p.first);
+    const int i = position(p.first);
     if (&p != mine && i >= 0 && i < at) ++number;
   }
   return number;

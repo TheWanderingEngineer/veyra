@@ -86,46 +86,27 @@ export function itemPosition(i: number, count: number, r0: number, r1: number, w
 }
 
 /**
- * The link from the hub to the selected wedge, drawn for the wedge pointing up (0 degrees; the page rotates it with
- * the highlight). |hub| is the hub's radius, |wedgeInner| the radius where the wedge's fill starts, |half| the
+ * The link between the hub and the selected wedge (UI-060), drawn for the wedge pointing up (0 degrees; the page
+ * rotates it with the selection). |hub| is the hub's radius, |r0| the radius where the wedge's fill starts, |half| the
  * wedge's half span (degrees, wedgeSpan's a1) and |corner| the fill's corner radius.
- *  - beam: a light that starts thin inside the hub (clear of the Fold mark), widens to the hub's rim and flares out
- *    across the gap into the wedge's whole inner edge (ending a little under the fill, so the join is seamless):
- *    hub and wedge read as one lit shape;
- *  - arc: the stretch of the hub's rim around the beam's root.
- * Wide wedges (few actions) keep a slender beam: its spread is capped. |tipAt| is where the beam starts, as a part
- * of the hub's radius (further out when the hub shows the wedge's label).
+ *  - arc: a slim arc of light in the middle of the gap between the hub and the wedge, as wide as the straight part of
+ *    the wedge's inner edge (capped on wide wedges), stroked with round caps: the hub's light pointing at the wedge.
+ *  - glow: the gap under that arc, softly lit (a radial fade from the hub), so arc, hub and wedge read together.
+ * No beam, no arrow: nothing points or narrows.
  */
-export function linkShape(hub: number, wedgeInner: number, half: number, corner: number, tipAt = 0.38): {
-  beam: string;
+export function linkShape(hub: number, r0: number, half: number, corner: number): {
   arc: string;
-  apex: number;
-  end: number;
-  spread: number;
-  root: number;
-  rim: number;
+  glow: string;
+  r: number;
+  arcHalf: number;
 } {
-  const end = wedgeInner + 2;
-  // The wedge's inner edge, reaching into its rounded corners (capped for wide wedges).
-  const spread = Math.max(4, Math.min(half - (corner / wedgeInner / RAD) * 0.35, 28));
-  // The beam's root on the hub's rim, and the lit arc around it.
-  const root = Math.min(spread * 0.6, 16);
-  const rim = Math.min(root * 1.3, spread);
-  const apex = hub * Math.max(0.2, Math.min(tipAt, 0.8));
-  const tip = Math.min(1.5 / apex / RAD, root / 3);
-  const gap = end - hub;
-  // One side of the beam, from the tip out (k = -1: left) or back in (the same curves reversed).
-  const out = (k: number) =>
-    `C${pt(polar(apex + (hub - apex) * 0.45, k * tip * 1.4))} ${pt(polar(hub - 5, k * root * 0.8))} ${pt(polar(hub, k * root))}` +
-    `C${pt(polar(hub + gap * 0.6, k * root * 1.02))} ${pt(polar(end - gap * 0.15, k * spread * 0.86))} ${pt(polar(end, k * spread))}`;
-  const back = (k: number) =>
-    `C${pt(polar(end - gap * 0.15, k * spread * 0.86))} ${pt(polar(hub + gap * 0.6, k * root * 1.02))} ${pt(polar(hub, k * root))}` +
-    `C${pt(polar(hub - 5, k * root * 0.8))} ${pt(polar(apex + (hub - apex) * 0.45, k * tip * 1.4))} ${pt(polar(apex, k * tip))}`;
-  const beam =
-    `M${pt(polar(apex, -tip))}${out(-1)}` +
-    `A${f(end)} ${f(end)} 0 0 1 ${pt(polar(end, spread))}${back(1)}` +
-    `A${f(apex)} ${f(apex)} 0 0 0 ${pt(polar(apex, -tip))}Z`;
-  const ra = hub - 0.75;
-  const arc = `M${pt(polar(ra, -rim))}A${f(ra)} ${f(ra)} 0 0 1 ${pt(polar(ra, rim))}`;
-  return { beam, arc, apex, end, spread, root, rim };
+  const r = (hub + r0) / 2;
+  // The straight part of the wedge's inner edge (its rounded corners left out), at most 22 degrees each side.
+  const arcHalf = Math.max(3, Math.min(half - (corner / r0 / RAD) - 1.5, 22));
+  const arc = `M${pt(polar(r, -arcHalf))}A${f(r)} ${f(r)} 0 0 1 ${pt(polar(r, arcHalf))}`;
+  const g = arcHalf + 2;
+  const glow =
+    `M${pt(polar(hub, -g))}A${f(hub)} ${f(hub)} 0 0 1 ${pt(polar(hub, g))}` +
+    `L${pt(polar(r0 + 1, g))}A${f(r0 + 1)} ${f(r0 + 1)} 0 0 0 ${pt(polar(r0 + 1, -g))}Z`;
+  return { arc, glow, r, arcHalf };
 }

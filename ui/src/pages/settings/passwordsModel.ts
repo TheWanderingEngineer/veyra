@@ -15,7 +15,13 @@ export interface Status {
   generatorSymbols: boolean;
   reauth: Reauth;
   reauthUntilMs: number;
+  /** Settings › Passwords › "Ask again after": how long one confirmation counts (OSM-004). */
+  reauthGraceMinutes: GraceMinutes;
 }
+
+export type GraceMinutes = 1 | 5 | 15;
+export const GRACE_CHOICES: readonly GraceMinutes[] = [1, 5, 15];
+export const GRACE_OPTIONS: readonly (readonly [GraceMinutes, string])[] = GRACE_CHOICES.map((m) => [m, `${m} min`] as const);
 
 export interface Entry {
   id: string;
@@ -84,6 +90,7 @@ export function parseStatus(v: unknown): Status {
     generatorSymbols: v.generatorSymbols !== false,
     reauth: v.reauth === 'windows' || v.reauth === 'mac' ? v.reauth : 'none',
     reauthUntilMs: time(v.reauthUntilMs),
+    reauthGraceMinutes: v.reauthGraceMinutes === 1 || v.reauthGraceMinutes === 15 ? v.reauthGraceMinutes : 5,
   };
 }
 

@@ -39,11 +39,11 @@ const entry = (o = {}) => ({
 test('status: valid reply, defaults and rejects', () => {
   const s = m.parseStatus({
     state: 'ok', count: 3, neverCount: 1, offerToSave: false, generatorLength: 24, generatorSymbols: false,
-    reauth: 'windows', reauthUntilMs: 5,
+    reauth: 'windows', reauthUntilMs: 5, reauthGraceMinutes: 15,
   });
   assert.deepEqual(s, {
     state: 'ok', count: 3, neverCount: 1, offerToSave: false, generatorLength: 24, generatorSymbols: false,
-    reauth: 'windows', reauthUntilMs: 5,
+    reauth: 'windows', reauthUntilMs: 5, reauthGraceMinutes: 15,
   });
   const d = m.parseStatus({ state: 'locked', count: -1, generatorLength: 200, reauth: 'linux' });
   assert.equal(d.state, 'locked');
@@ -52,6 +52,9 @@ test('status: valid reply, defaults and rejects', () => {
   assert.equal(d.offerToSave, true);
   assert.equal(d.generatorSymbols, true);
   assert.equal(d.reauth, 'none');
+  assert.equal(d.reauthGraceMinutes, 5, 'OSM-004: the default "Ask again after"');
+  for (const bad of [0, 2, 10, 60, '5', null]) assert.equal(m.parseStatus({ state: 'ok', reauthGraceMinutes: bad }).reauthGraceMinutes, 5);
+  assert.deepEqual(m.GRACE_OPTIONS.map(([v]) => v), [1, 5, 15]);
   for (const bad of [null, [], 'ok', {}, { state: 'open' }]) assert.throws(() => m.parseStatus(bad));
 });
 

@@ -21,6 +21,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <vector>
 
@@ -67,12 +68,17 @@ class SplitPairs {
   // was the left pane), otherwise the second tab goes back below the first.
   // Pairs with a tab that left the strip or got pinned end. Returns true if
   // the strip or the pairs changed. |ended| (may be null) gets the tabs whose
-  // pair ended.
-  bool Normalize(TabStripModel& strip, int anchor, std::vector<int>* ended = nullptr);
+  // pair ended. |kept| (WS-002 spaces): a pair with neither tab in |strip| for
+  // which it returns true stays as it is (both tabs wait in another space's
+  // strip; normalized when that space shows).
+  bool Normalize(TabStripModel& strip, int anchor, std::vector<int>* ended = nullptr,
+                 const std::function<bool(const SplitPair&)>& kept = {});
 
   // Session (schema v13): the window-local pair number (1..n in strip order)
-  // |tab| gets, or 0.
+  // |tab| gets, or 0. |strips|: every strip of the window (its spaces), in a
+  // fixed order, so numbers stay unique in the window.
   int SavedNumber(const TabStripModel& strip, int tab) const;
+  int SavedNumber(const std::vector<const TabStripModel*>& strips, int tab) const;
 
   // Restores pairs from per-tab session data: |tabs| in strip order, each
   // with its saved pair number (0: none), ratio and orientation. Tabs with
