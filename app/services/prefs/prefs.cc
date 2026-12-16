@@ -1,9 +1,11 @@
 #include "app/services/prefs/prefs.h"
 
 #include <charconv>
+#include <filesystem>
 #include <tuple>
 
 #include "app/services/db/db_worker.h"
+#include "app/services/util/utf8_path.h"
 
 namespace veyra::prefs {
 namespace {
@@ -67,6 +69,8 @@ Prefs::~Prefs() { Shutdown(); }
 
 void Prefs::Load(const std::string& db_path) {
   Shutdown();
+  std::error_code ec;
+  was_new_ = db_path == ":memory:" || !std::filesystem::exists(PathFromUtf8(db_path), ec);
   // No log callback (this service is CEF-free): open and write problems go
   // to db::HealthRegistry, which the reliability feature logs and shows
   // (REL-004).
