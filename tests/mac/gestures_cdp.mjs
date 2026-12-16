@@ -1,7 +1,8 @@
 // Two-finger swipe between pages (OSM-002) end to end, for tests/mac/gestures_e2e_mac.sh:
 //   node gestures_cdp.mjs <port>
 // Trackpad scroll events with phases are made from CGEvents and posted to Veyra's own event queue by gestures.test
-// (app/features/gestures/gestures_mac.mm; never to the system). Checks: fingers right go Back, left go Forward, the
+// (app/features/gestures/gestures_mac.mm; never to the system). Checks: content moving toward its left edge (fingers
+// right with natural scrolling) goes Back, the other way Forward, the
 // arrow shows only for a real swipe; a short slow swipe, a vertical scroll, a page that scrolls sideways itself and a
 // page with a wheel listener never navigate; the page under a horizontal scroller keeps its scrolling.
 // Prints "PASS|FAIL <what>" / "INFO" lines; exits 1 on any failure.
@@ -119,10 +120,10 @@ await call('window.macInputTest', { activate: true });
 await go('one');
 await go('two');
 let r = await swipe({ swipe: 320, steps: 16 });
-check(r.swiped === 1 && r.navigated === 1 && r.last === 'back', 'fingers right: Back', JSON.stringify(r));
+check(r.swiped === 1 && r.navigated === 1 && r.last === 'back', 'a swipe toward the left edge: Back', JSON.stringify(r));
 check(!!(await until(async () => (await activeTitle()) === 'GS one', 5000)), 'the tab went back', await activeTitle());
 r = await swipe({ swipe: -320, steps: 16 });
-check(r.navigated === 1 && r.last === 'forward', 'fingers left: Forward', JSON.stringify(r));
+check(r.navigated === 1 && r.last === 'forward', 'a swipe toward the right edge: Forward', JSON.stringify(r));
 check(!!(await until(async () => (await activeTitle()) === 'GS two', 5000)), 'the tab went forward', await activeTitle());
 
 r = await swipe({ swipe: 50, steps: 16, gapMs: 30 });
@@ -131,7 +132,7 @@ r = await swipe({ swipe: -320, steps: 16 });
 check(r.swiped === 0 && r.navigated === 0, 'no forward history: no arrow, nothing happens', JSON.stringify(r));
 
 await go('tall');
-r = await swipe({ swipe: 0, dy: 400, steps: 16 });
+r = await swipe({ swipe: 0, dy: -400, steps: 16 });
 const tall = await pageOf('tall');
 const scrolled = tall ? await tall.js('scrollY') : -1;
 check(r.swiped === 0 && r.navigated === 0, 'a vertical scroll never swipes', JSON.stringify(r));

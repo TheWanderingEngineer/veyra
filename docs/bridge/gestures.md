@@ -9,7 +9,8 @@ unit tested in `tests/unit/gestures_test.cc`): `app/features/gestures/core/swipe
   (Trackpad › More Gestures) is on: `NSEvent.isSwipeTrackingFromScrollEventsEnabled`.
 - **When it is a swipe.** A local event monitor follows each trackpad scroll gesture (phases may-begin … ended). The
   direction locks after 12 points of movement; it is a swipe only if clearly sideways (|dx| > 1.6 |dy|), there is
-  history that way (fingers right = Back, left = Forward) and the page cannot use the movement. Until then every
+  history that way (content moving toward its left edge = Back: fingers right with natural scrolling, left without,
+  as in Chrome and Safari; the other way Forward) and the page cannot use the movement. Until then every
   event goes to the page as usual.
 - **Asking the page.** Once per gesture, only after the direction locked sideways with history that way (a vertical
   scroll never asks): `Runtime.evaluate` through the in-process DevTools protocol (`devtools::Call`, a few ms) of a

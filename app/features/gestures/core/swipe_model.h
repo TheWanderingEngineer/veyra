@@ -6,7 +6,8 @@
 //
 // A gesture becomes a swipe only when:
 //  - the movement is clearly horizontal (locked after kLockDistance points: |dx| > kHorizontalRatio * |dy|);
-//  - there is history that way (Back for fingers moving right, Forward for fingers moving left);
+//  - there is history that way (Back when the content moves toward its left edge, i.e. fingers moving right with
+//    "natural scrolling", as in Safari and Chrome; Forward the other way);
 //  - the page said it cannot use the movement (nothing under the fingers scrolls that way, no wheel listener that
 //    could take it): until it has answered, events go to the page as usual and nothing is drawn.
 // The arrow follows the fingers; letting go past kCommitFraction of kFullDistance (or a fast flick past
@@ -22,8 +23,8 @@ enum class Phase { kMayBegin, kBegan, kChanged, kEnded, kCancelled };
 
 // What the page under the fingers can do with horizontal scrolling (the page probe's answer).
 struct PageAnswer {
-  bool can_scroll_left = false;   // content can move to show what is left (fingers moving right)
-  bool can_scroll_right = false;  // ... what is right (fingers moving left)
+  bool can_scroll_left = false;   // content can move to show what is left (the Back direction)
+  bool can_scroll_right = false;  // ... what is right (the Forward direction)
   bool takes_wheel = false;       // a non-passive wheel listener on the path: the page may use any movement
 };
 
@@ -48,8 +49,9 @@ class SwipeTracker {
   void Start(bool can_go_back, bool can_go_forward);
   // The page's answer (may come before or after the direction is known; only the first counts).
   void SetPageAnswer(const PageAnswer& answer);
-  // One event: |dx|, |dy| the fingers' movement in points (x right, y down), |now_ms| its time. Returns true if
-  // the event is the swipe's (swallow it), false to pass it to the page.
+  // One event: |dx|, |dy| the scroll in points as AppKit reports it (scrollingDeltaX > 0: the content moves toward
+  // its left edge, which is Back; with "natural scrolling" that is the fingers moving right), |now_ms| its time.
+  // Returns true if the event is the swipe's (swallow it), false to pass it to the page.
   bool Move(double dx, double dy, int64_t now_ms);
   // Fingers lifted (|cancelled|: the system cancelled the gesture). The navigation to run, if any.
   Result End(bool cancelled);

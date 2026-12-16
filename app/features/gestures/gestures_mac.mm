@@ -158,12 +158,13 @@ std::string ProbeScript(double x, double y, double view_width) {
          " const root = document.scrollingElement || document.documentElement;"
          " for (let e = document.elementFromPoint(x, y); e; e = e.parentElement) {"
          "   if (e.tagName === 'IFRAME' || e.tagName === 'EMBED' || e.tagName === 'OBJECT') wheel = true;"
+         "   if (takes(e)) wheel = true;"
          "   if (e === root || e === document.body) break;"
          "   const ox = getComputedStyle(e).overflowX;"
          "   if ((ox === 'auto' || ox === 'scroll') && e.scrollWidth > e.clientWidth + 1) {"
          "     if (e.scrollLeft > 0) left = true;"
-         "     if (e.scrollLeft + e.clientWidth < e.scrollWidth - 1) right = true; }"
-         "   if (takes(e)) wheel = true; }"
+         "     if (e.scrollLeft + e.clientWidth < e.scrollWidth - 1) right = true; } }"
+         " if (takes(document) || takes(window)) wheel = true;"
          " if (root && getComputedStyle(root).overflowX !== 'hidden') {"
          "   if (root.scrollLeft > 0) left = true;"
          "   if (root.scrollLeft + root.clientWidth < root.scrollWidth - 1) right = true; }"
@@ -311,9 +312,9 @@ NSEvent* OnScroll(NSEvent* e) {
     HideArrow(true);
     return swiping ? nil : e;
   }
-  // Fingers' movement in screen directions (x right), whatever "natural scrolling" says.
-  const double sign = e.isDirectionInvertedFromDevice ? 1.0 : -1.0;
-  const bool swallow = s.tracker.Move(e.scrollingDeltaX * sign, e.scrollingDeltaY * sign, NowMs());
+  // The direction the content would scroll (positive x: toward its left edge, which is Back), as Chromium's history
+  // swipe does: with "natural scrolling" that is the fingers' direction, without it the opposite.
+  const bool swallow = s.tracker.Move(e.scrollingDeltaX, e.scrollingDeltaY, NowMs());
   if (s.tracker.needs_answer()) AskPage(e);
   if (swallow) UpdateArrow();
   return swallow ? nil : e;
@@ -334,6 +335,7 @@ class GesturesFeature : public Feature {
 
 #if VEYRA_TEST_HOOKS
   // gestures.test (test builds; tests/mac/gestures_e2e_mac.sh): {swipe: dx, dy?, steps?, gapMs?, y?} posts a two-finger swipe
+  // that scrolls the content by dx, dy points (dx > 0: toward its left edge, Back)
   // over the active page of the caller's window (scroll events with phases, made from CGEvents and posted to
   // Veyra's own queue, never to the system) and replies at once; {force: true} swipes even with the system setting
   // off; {} reads the counters.
@@ -346,8 +348,8 @@ class GesturesFeature : public Feature {
       auto num = [&](const char* key) {
         return args->GetType(key) == VTYPE_INT ? args->GetInt(key) : args->GetType(key) == VTYPE_DOUBLE ? args->GetDouble(key) : 0.0;
       };
-      const double dx = num("swipe");
-      const double dy = num("dy");
+      double dx = num("swipe");
+      double dy = num("dy");
       const int steps = args->GetType("steps") == VTYPE_INT ? std::max(2, args->GetInt("steps")) : 12;
       const int gap = args->GetType("gapMs") == VTYPE_INT ? std::max(1, args->GetInt("gapMs")) : 16;
       CefRefPtr<CefBrowser> page;
@@ -361,6 +363,13 @@ class GesturesFeature : public Feature {
       const double x = NSMidX(screen);
       const double y = primary - (NSMaxY(screen) - (args->GetType("y") == VTYPE_INT ? args->GetInt("y") : 200));
       CefWindowHandle handle = page->GetHost()->GetWindowHandle();
+      // PostTestFingers takes the fingers' movement; made events say whether "natural scrolling" is on.
+      CGEventRef probe = CGEventCreateScrollWheelEvent2(nullptr, kCGScrollEventUnitPixel, 1, 0, 0, 0);
+      const bool natural = probe && [NSEvent eventWithCGEvent:probe].isDirectionInvertedFromDevice;
+      if (probe) CFRelease(probe);
+      const double fingers = natural ? 1.0 : -1.0;
+      dx *= fingers;
+      dy *= fingers;
       wheel::input::PostTestFingers(handle, "down", x, y, 0, 0);
       for (int i = 0; i < steps; ++i) {
         CefPostDelayedTask(TID_UI, base::BindOnce([](CefWindowHandle h, double px, double py, double mx, double my) {

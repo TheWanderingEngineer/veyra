@@ -21,7 +21,7 @@ void SwipeTracker::SetPageAnswer(const PageAnswer& answer) {
 
 void SwipeTracker::Decide() {
   if (!locked_ || !answered_ || state_ != State::kWaiting) return;
-  // Fingers moving right go Back (the page slides right, as in Safari); left go Forward.
+  // Content moving toward its left edge goes Back (the page slides right, as in Safari); the other way Forward.
   const bool page_uses = answer_.takes_wheel || (back_ ? answer_.can_scroll_left : answer_.can_scroll_right);
   const bool history = back_ ? can_back_ : can_forward_;
   if (page_uses || !history) {
