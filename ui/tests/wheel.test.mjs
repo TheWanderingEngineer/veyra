@@ -60,40 +60,50 @@ test('sector paths are closed and finite, with and without rounded corners; a fu
   assert.equal(donut.split('Z').length - 1, 2);
 });
 
-test('the link from the hub to the selected wedge: a slim bridge from the hub\'s rim into the wedge, a rim arc', () => {
-  // The comfortable ring: hub 47, wedges' fill from 54 (main.ts: inner + 4 + 3), 8 wedges.
+test('the selected wedge grown out of the hub: one closed shape from the hub\'s rim, a rim arc', () => {
+  // The comfortable ring: hub 47, wedges' fill from 54 to 142 (main.ts: inner + 4 + 3, outer - 4), 8 wedges.
   const [, half] = G.wedgeSpan(0, 8, 3, (51 + 146) / 2);
-  const l = G.linkShape(47, 54, half, 7);
-  assert.match(l.neck, /^M/);
-  assert.match(l.neck, /Z$/);
-  assert.doesNotMatch(l.neck + l.arc, /NaN|Infinity/);
-  assert.ok(l.start > 44 && l.start < 47, 'the bridge starts just under the hub\'s rim (clear of the Fold mark and a centred label)');
-  assert.ok(l.end > 54 && l.end < 60, 'it ends a little under the wedge fill (seamless join)');
-  assert.ok(l.spread < half && l.spread > half * 0.5, 'it lands on the straight part of the wedge\'s inner edge');
+  const l = G.linkShape(47, 54, 142, half, 7);
+  assert.match(l.lit, /^M/);
+  assert.match(l.lit, /Z$/);
+  assert.equal(l.lit.split('M').length - 1, 1, 'one shape');
+  assert.doesNotMatch(l.lit + l.arc, /NaN|Infinity/);
+  assert.ok(l.start > 44 && l.start < 47, 'the stem starts just under the hub\'s rim (clear of the Fold mark and a centred label)');
+  assert.ok(l.flare >= 54 && l.flare < 60, 'it flares into the wedge at its inner edge');
   const px = (r, deg) => r * deg * (Math.PI / 180);
-  assert.ok(px(l.start, l.root) < px(l.end, l.spread) * 0.7, 'slim at the hub, wider where it meets the wedge (no arrow)');
-  assert.ok(l.arcHalf > l.root, 'the lit arc of the rim reaches past the bridge\'s root');
-  // Drawn pointing up: every point of beam and arc lies above the centre, between the wedge's edges.
+  assert.ok(px(l.start, l.root) < px(l.flare, l.spread) * 0.5, 'slim at the hub, the wedge\'s width where it meets it (no arrow)');
+  assert.ok(l.arcHalf > l.root, 'the lit arc of the rim reaches past the stem\'s root');
+  // Drawn pointing up: every point lies above the centre, between the wedge's edges.
   // Points of a path: each command's coordinates (an arc's only its end point, after radii and flags).
   const points = (d) =>
-    [...d.matchAll(/([MCLA])([^MCLAZ]*)/g)].flatMap(([, cmd, args]) => {
+    [...d.matchAll(/([MCLAQ])([^MCLAQZ]*)/g)].flatMap(([, cmd, args]) => {
       const n = args.trim().split(/[\s,]+/).map(Number);
       const xy = cmd === 'A' ? n.slice(5) : n;
       const out = [];
       for (let i = 0; i + 1 < xy.length; i += 2) out.push([xy[i], xy[i + 1]]);
       return out;
     });
-  for (const d of [l.neck, l.arc]) {
-    for (const [x, y] of points(d)) {
-      assert.ok(y < 0, `point ${x},${y} lies above the centre`);
-      assert.ok(Math.abs(Math.atan2(x, -y)) * (180 / Math.PI) <= half, `point ${x},${y} within the wedge's span`);
+  const check = (shape, span) => {
+    for (const d of [shape.lit, shape.arc]) {
+      for (const [x, y] of points(d)) {
+        assert.ok(y < 0, `point ${x},${y} lies above the centre`);
+        assert.ok(Math.abs(Math.atan2(x, -y)) * (180 / Math.PI) <= span + 0.01, `point ${x},${y} within the wedge's span`);
+        assert.ok(Math.hypot(x, y) <= 142.01, `point ${x},${y} inside the ring`);
+      }
     }
+  };
+  check(l, half);
+  // Two to four wide wedges: the flare lands on the inner edge (capped), the shape stays closed and inside the wedge.
+  for (const n of [2, 3, 4]) {
+    const [, wide] = G.wedgeSpan(0, n, 3, 100);
+    const w = G.linkShape(47, 54, 142, wide, 7);
+    assert.ok(w.spread <= 24 && w.flare === 54, `${n} wedges: a fillet onto the inner edge`);
+    assert.doesNotMatch(w.lit, /NaN|Infinity/);
+    check(w, wide);
   }
-  // Two wide wedges keep a slender bridge; the compact ring (hub 38) gets one too.
-  const [, wide] = G.wedgeSpan(0, 2, 3, 100);
-  assert.ok(G.linkShape(47, 54, wide, 7).spread <= 24, 'capped spread');
-  const c = G.linkShape(38, 45, G.wedgeSpan(0, 8, 3, (42 + 116) / 2)[1], 7);
-  assert.doesNotMatch(c.neck, /NaN|Infinity/);
+  // The compact ring (hub 38).
+  const c = G.linkShape(38, 45, 112, G.wedgeSpan(0, 8, 3, (42 + 116) / 2)[1], 7);
+  assert.doesNotMatch(c.lit, /NaN|Infinity/);
   assert.ok(c.root < c.spread, 'compact: narrower at the hub');
 });
 

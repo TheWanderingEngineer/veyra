@@ -41,13 +41,21 @@
   const result = $derived(derivePalette(source));
   const adjusted = $derived(result.adjusted.light || result.adjusted.dark);
 
-  // The previews show the face the window shows now (light or dark), and follow a switch.
+  // The previews show the face the page shows now (light or dark), and follow a switch.
+  // An explicit Light or Dark (<html data-theme>) wins over the OS preference, as in styles/tokens.css.
+  const root = document.documentElement;
   const darkQuery = matchMedia('(prefers-color-scheme: dark)');
-  let dark = $state(darkQuery.matches);
+  const isDark = () => root.dataset.theme === 'dark' || (root.dataset.theme !== 'light' && darkQuery.matches);
+  let dark = $state(isDark());
   $effect(() => {
-    const on = () => (dark = darkQuery.matches);
+    const on = () => (dark = isDark());
+    const mo = new MutationObserver(on);
+    mo.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
     darkQuery.addEventListener('change', on);
-    return () => darkQuery.removeEventListener('change', on);
+    return () => {
+      mo.disconnect();
+      darkQuery.removeEventListener('change', on);
+    };
   });
 
   // THM-004: the OS accent, as the browser reads it (absent on systems without one).

@@ -146,18 +146,24 @@ async function activate(prefix) {
 async function wheelShot(name) {
   await activate(`${base}4`);
   const p = await sidebar.bridge('wheel.testTabPoint', { x: 640, y: 360 });
-  const before = (await state()).opens;
-  await sidebar.bridge('wheel.testMouse', { type: 'down', x: p.x, y: p.y });
+  // A press can get lost right after a tab switch (seen on the Mac, as in tests/wheel/wheel_cdp.mjs): released and tried
+  // again.
   let s = null;
-  for (let i = 0; i < 40 && !s; i++) {
-    const st = await state();
-    if (st.opens > before && st.open && st.visible) s = st;
-    else await sleep(75);
+  for (let attempt = 0; attempt < 4 && !s; attempt++) {
+    const before = (await state()).opens;
+    await sidebar.bridge('wheel.testMouse', { type: 'move', x: p.x, y: p.y });
+    await sidebar.bridge('wheel.testMouse', { type: 'down', x: p.x, y: p.y });
+    for (let i = 0; i < 25 && !s; i++) {
+      const st = await state();
+      if (st.opens > before && st.open && st.visible) s = st;
+      else await sleep(75);
+    }
+    if (!s) {
+      await sidebar.bridge('wheel.testMouse', { type: 'up', x: p.x, y: p.y });
+      await sleep(500);
+    }
   }
-  if (!s) {
-    await sidebar.bridge('wheel.testMouse', { type: 'up', x: p.x, y: p.y });
-    return fail(name, 'the wheel did not open');
-  }
+  if (!s) return fail(name, 'the wheel did not open');
   // Wedge 1 (up-right) selected; the selection glides there and settles.
   const a = ((1 * 360) / s.wedges.length) * (Math.PI / 180);
   await sidebar.bridge('wheel.testMouse', { type: 'move', x: s.cx + Math.sin(a) * s.radius * 0.6, y: s.cy - Math.cos(a) * s.radius * 0.6 });

@@ -154,9 +154,9 @@ body::after {
 
 /* ------------------------------------------------------------------ selection (hub, bridge, wedge)
    One layer of its own between the ring's glass and its icons, turned to the selected wedge: the wedge lit in the
-   accent, a slim bridge with concave sides from the hub's rim into the wedge's inner edge, and a crisp arc of the
-   hub's rim facing it. Wedge and bridge share one radial light (the accent, brightening toward the ring's edge), so
-   they join without a seam and read as one shape grown out of the hub. A <div> turned by a CSS transform: the
+   accent as one shape grown out of the hub (a slim stem from the hub's rim that flares into it, geometry.ts
+   linkShape) in one radial light (the accent, brightening toward the ring's edge), and a crisp arc of the hub's rim
+   around the stem's root. A <div> turned by a CSS transform: the
    compositor moves it, the ring is never repainted while it glides ("friction": it eases out and settles). */
 .ring > .link,
 .ring > .top {
@@ -191,7 +191,6 @@ body::after {
   stroke-width: 2;
   stroke-linecap: round;
 }
-.link.chosen .link-wedge,
 .link.chosen .link-beam {
   fill: var(--w-accent-top);
   transition: fill 60ms ease-out;
@@ -315,7 +314,6 @@ body::after {
     fill: Canvas;
     stroke: CanvasText;
   }
-  .link-wedge,
   .link-beam {
     fill: Highlight;
   }

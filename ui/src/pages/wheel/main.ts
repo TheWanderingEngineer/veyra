@@ -7,9 +7,9 @@
 //
 // The look: a glass ring (a translucent surface fill, a top sheen, a hairline rim) with a soft shadow under it, one
 // wedge per action with a heavier line icon and an optional label, the Fold mark glowing softly in the centre. The
-// selected wedge is quietly lit and linked to the hub: a crisp stretch of the hub's rim lights up facing it, and a slim
-// bridge with concave sides carries that light across the gap into the wedge, so hub, bridge and wedge read as one
-// shape (one radial light for all three: no seams). The lit wedge, bridge and rim arc are one layer of their own (a
+// selected wedge is lit and grown out of the hub: a slim stem leaves the hub's rim and flares into the wedge with
+// concave sides, so hub, stem and wedge read as one shape (one path, one radial light: no seams), and a crisp
+// stretch of the hub's rim lights up around the stem's root. The lit wedge, bridge and rim arc are one layer of their own (a
 // <div> with its own SVG between the ring and its icons) that glides to the new wedge by a rotation: a compositor
 // transform, no repaint of the ring while it moves. Opening expands with a slight overshoot (~150 ms), closing fades
 // (~120 ms); reduced motion keeps only short fades.
@@ -117,8 +117,8 @@ function build(s: WheelState): HTMLDivElement {
   // The selection's light: one radial gradient from the centre (so it does not care how the layer is turned), bright
   // at the hub's rim, soft where the wedge begins, faint at its outer edge. Opaque colors (the accent mixed into the
   // ring's own glass), so the bridge and the wedge overlap without a seam.
-  const [h0, h1] = wedgeSpan(0, count, 3, (r0 + r1) / 2);
-  const shape = linkShape(s.inner, r0 + 3, h1, 7);
+  const [, h1] = wedgeSpan(0, count, 3, (r0 + r1) / 2);
+  const shape = linkShape(s.inner, r0 + 3, r1 - 4, h1, 7);
   const lit = el('radialGradient', { id: 'lit', cx: 0, cy: 0, r: r1, gradientUnits: 'userSpaceOnUse' }, defs);
   el('stop', { offset: (shape.start / r1).toFixed(3), class: 'lit-0' }, lit);
   el('stop', { offset: ((r0 + 3) / r1).toFixed(3), class: 'lit-1' }, lit);
@@ -146,8 +146,7 @@ function build(s: WheelState): HTMLDivElement {
   link = document.createElement('div');
   link.className = 'link';
   const lsvg = el('svg', { width: size, height: size, viewBox: `${-size / 2} ${-size / 2} ${size} ${size}` }, link);
-  el('path', { class: 'link-wedge', d: sectorPath(r0 + 3, r1 - 4, h0, h1, 7), fill: 'url(#lit)' }, lsvg);
-  el('path', { class: 'link-beam', d: shape.neck, fill: 'url(#lit)' }, lsvg);
+  el('path', { class: 'link-beam', d: count > 1 ? shape.lit : sectorPath(r0 + 3, r1 - 4, 0, 360), fill: 'url(#lit)' }, lsvg);
   el('path', { class: 'link-arc', d: shape.arc }, lsvg);
   div.appendChild(link);
 
