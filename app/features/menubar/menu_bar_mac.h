@@ -25,4 +25,8 @@ std::optional<commands::Chord> MenuShortcutFor(std::string_view command_id);
 // Re-reads MenuShortcutFor for every command item (after the shortcut map changed).
 void RefreshKeyEquivalents();
 
+// Forgets the window state cached for the current event (validation reads it again). The menu itself needs no call:
+// each opening or key lookup is a new event. Tests that validate several times within one event use it.
+void ForgetState();
+
 }  // namespace veyra::menubar

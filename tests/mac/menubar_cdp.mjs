@@ -116,7 +116,10 @@ const edit = dump.menus.find((m) => m.title === 'Edit').items;
 for (const [t, sel] of [['Undo', 'undo:'], ['Redo', 'redo:'], ['Cut', 'cut:'], ['Copy', 'copy:'], ['Paste', 'paste:'], ['Paste and Match Style', 'pasteAndMatchStyle:'], ['Select All', 'selectAll:']]) {
   check(find(edit, t)?.selector === sel, `Edit › ${t} goes down the responder chain (${sel})`);
 }
-check(!edit.some((i) => /Start Dictation/.test(i.title || '')) && edit.filter((i) => /Emoji/.test(i.title || '')).length === 1, 'no AppKit-added Dictation item, one Emoji & Symbols item');
+const editTitles = edit.filter((i) => i.title && !i.alternate && !i.hidden).map((i) => i.title);
+info(`Edit: ${editTitles.join(' | ')}`);
+check(editTitles.length === new Set(editTitles).size, 'no item appears twice in Edit (AppKit adds AutoFill, Emoji & Symbols)', editTitles.join(', '));
+check(find(edit, 'Saved Passwords…')?.selector === 'openPasswords:' && editTitles.includes('Emoji & Symbols'), 'Edit has Saved Passwords… and Emoji & Symbols');
 
 // ---------------------------------------------------------------- keys against the registry
 const keys = await mb({ action: 'keys' });
@@ -134,7 +137,7 @@ const used = new Map();
 const walk = (list, path) => {
   for (const i of list) {
     if (i.items) walk(i.items, `${path} › ${i.title}`);
-    if (!i.keyEquivalent || i.dynamic) continue;
+    if (!i.keyEquivalent || i.dynamic || i.alternate) continue;
     const k = `${i.keyMask}:${i.keyEquivalent}`;
     used.set(k, [...(used.get(k) ?? []), `${path} › ${i.title}`]);
   }
@@ -144,7 +147,9 @@ const dupes = [...used.values()].filter((v) => v.length > 1);
 check(dupes.length === 0, 'no key equivalent is used twice', dupes.map((d) => d.join(' & ')).join('; '));
 
 // ---------------------------------------------------------------- validation from state
-await go('one');
+// A new tab opened on a page has no history (a page opened from the new tab page can go back to it).
+await call('tabs.new', { url: `${base}/one` });
+await until(async () => (await tabs()).some((t) => t.title === 'MB one'), 10000);
 let history = await items('History');
 check(find(history, 'Back')?.enabled === false && find(history, 'Forward')?.enabled === false, 'Back / Forward disabled without history');
 await go('two');
@@ -168,7 +173,7 @@ await go('three');
 await call('window.macInputTest', { activate: true });
 n0 = await tabCount();
 const k1 = await mb({ action: 'key', key: 't', mods: ['cmd'] });
-info(`Cmd+T posted to ${k1?.keyWindow}`);
+info(`Cmd+T: ${k1?.how} to ${k1?.keyWindow}`);
 await until(async () => (await tabCount()) > n0, 3000);
 await sleep(1000);
 check((await tabCount()) === n0 + 1, 'Cmd+T with the page in front opens exactly one tab', `${(await tabCount()) - n0}`);
@@ -191,7 +196,7 @@ await call('palette.open', {});
 await until(async () => (await targets()).find((x) => x.url.startsWith('veyra://palette')), 4000);
 n0 = await tabCount();
 const k2 = await mb({ action: 'key', key: 't', mods: ['cmd'] });
-info(`Cmd+T posted to ${k2?.keyWindow}`);
+info(`Cmd+T: ${k2?.how} to ${k2?.keyWindow}`);
 await until(async () => (await tabCount()) > n0, 3000);
 await sleep(1000);
 check((await tabCount()) === n0 + 1, 'Cmd+T with the palette in front opens exactly one tab', `${(await tabCount()) - n0}`);
@@ -221,8 +226,10 @@ if (closedItem) {
 
 // Bookmarks: the bookmarks bar's contents when the menu opens.
 await go('marked');
-await call('commands.run', { id: 'bookmarks.add' });
-await sleep(800);
+const roots = (await call('bookmarks.tree', { depth: 1 }))?.roots ?? [];
+const bar = roots.find((r) => r.root === 'bar');
+const added = await call('bookmarks.add', { parentId: bar?.id, title: 'MB marked', url: `${base}/marked` });
+check(!!added?.id, 'a bookmark was added to the bookmarks bar', JSON.stringify(added));
 await mb({ action: 'open', path: ['Bookmarks'] });
 const bm = await until(async () => find(await items('Bookmarks'), 'MB marked') ?? (await items('Bookmarks')).find((i) => i.items?.some?.((c) => c.title === 'MB marked')), 4000);
 check(!!bm, 'Bookmarks lists the new bookmark when it opens', bm?.title);
@@ -243,14 +250,15 @@ if (tabItems.length > 1) {
 check(!!find(win, 'Task Manager') && find(win, 'Minimize')?.selector === 'performMiniaturize:', 'Window has Minimize and Task Manager');
 
 // Share (macOS 13+): the standard share menu for the active web page.
+await go('share');
 await mb({ action: 'open', path: ['File'] });
 const file = await items('File');
-const share = find(file, 'Share');
-check(!!share, 'File has Share', share ? `enabled ${share.enabled}, submenu ${share.submenuTitle ?? '-'}` : '');
+const share = file.find((i) => /^Share/.test(i.title || ''));
+check(!!share && share.enabled, 'File has Share for the web page', share ? `${share.title}: enabled ${share.enabled}, submenu ${share.submenuTitle ?? '-'}` : file.map((i) => i.title).join(', '));
 
 // Edit › AutoFill › Passwords opens the password settings.
-await invoke('Edit', 'AutoFill', 'Passwords…');
-check(!!(await until(async () => (await tabs()).some((t) => (t.url || '').startsWith('veyra://settings')), 4000)), 'Edit › AutoFill › Passwords… opens the passwords settings');
+await invoke('Edit', 'Saved Passwords…');
+check(!!(await until(async () => (await tabs()).some((t) => (t.url || '').startsWith('veyra://settings')), 4000)), 'Edit › Saved Passwords… opens the passwords settings');
 
 // Window › Task Manager opens veyra://task-manager.
 await invoke('Window', 'Task Manager');

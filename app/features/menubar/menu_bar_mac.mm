@@ -1,6 +1,7 @@
 // The macOS menu bar (UI-051, OSM-001; docs/bridge/menubar.md). What it holds and its rules: core/menu_model.h.
 // Command items run in the most recently active Veyra window (VeyraWindow::RunCommandInActiveWindow), also when a
-// palette or another window of Veyra's has the keys; AppKit actions (Edit, Hide, Minimize, Speech, Emoji & Symbols)
+// palette or another window of Veyra's has the keys; AppKit actions (Edit, Hide, Minimize, Speech; AppKit's own AutoFill,
+// Writing Tools, Dictation and Emoji & Symbols items, which it adds to the Edit menu itself)
 // go down the responder chain. Items are validated from the key window's state (VeyraWindow::MenuBarState) each
 // time a menu opens or a key equivalent is looked up. The dynamic sections (recent pages, recently closed, bookmarks,
 // the window's tabs, Share, profiles) are filled when their menu opens, never in the background.
@@ -123,6 +124,7 @@ int64_t Num(CefRefPtr<CefDictionaryValue> d, const char* key) {
 - (void)openProfile:(id)sender;
 - (void)manageProfiles:(id)sender;
 - (NSMenuItem*)markerFor:(NSString*)section;
+- (void)forgetState;
 - (void)fillMenu:(NSMenu*)menu;
 - (const State&)state;
 @end
@@ -142,6 +144,11 @@ int64_t Num(CefRefPtr<CefDictionaryValue> d, const char* key) {
     generations_ = [NSMapTable weakToStrongObjectsMapTable];
   }
   return self;
+}
+
+- (void)forgetState {
+  stateEvent_ = nil;
+  stateAt_ = 0;
 }
 
 // The key window's state, read once per event (a menu validates all of its items in one go).
@@ -350,7 +357,7 @@ int64_t Num(CefRefPtr<CefDictionaryValue> d, const char* key) {
     }
     if (@available(macOS 13.0, *)) {
       NSURL* page = s.has_tab && s.web_page && !url.empty() ? [NSURL URLWithString:Ns(url)] : nil;
-      if (page) share = [NSMenuItem standardShareMenuItemForItems:@[ page ]];
+      if (page) share = [[NSSharingServicePicker alloc] initWithItems:@[ page ]].standardShareMenuItem;
     }
     if (!share) {
       share = [[NSMenuItem alloc] initWithTitle:@"Share" action:nil keyEquivalent:@""];
@@ -541,6 +548,8 @@ std::optional<commands::Chord> MenuShortcutFor(std::string_view command_id) {
   if (key.empty()) return std::nullopt;
   return commands::ParseChord(key, commands::Platform::kMac);
 }
+
+void ForgetState() { [g_controller forgetState]; }
 
 void RefreshKeyEquivalents() {
   for (NSMenuItem* item in g_controller.commandItems) {

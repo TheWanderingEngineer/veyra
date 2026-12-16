@@ -175,9 +175,6 @@ void ScheduleTestKeys(const std::string& list) {
     @"NSFullScreenMenuItemEverywhere" : @NO,
     @"ApplePersistenceIgnoreState" : @YES,
     @"NSQuitAlwaysKeepsWindows" : @NO,
-    // The Edit menu has its own Emoji & Symbols item (and no dictation item: AppKit would add both).
-    @"NSDisabledCharacterPaletteMenuItem" : @YES,
-    @"NSDisabledDictationMenuItem" : @YES,
   }];
   NSWindow.allowsAutomaticWindowTabbing = NO;
   veyra::menubar::InstallMainMenu();

@@ -13,7 +13,7 @@ its keys and its validation rules: `app/features/menubar/core/menu_model.{h,cc}`
 |---|---|
 | Veyra | About Veyra, Settings… ⌘,, Services, Hide Veyra ⌘H, Hide Others ⌥⌘H, Show All, Quit Veyra ⌘Q |
 | File | New Tab ⌘T, New Window ⌘N, New Private Window ⇧⌘N, New Ghost Tab ⌥⌘N, Open Location… ⌘L, Close Tab ⌘W, Close Window ⇧⌘W, Reopen Closed Tab ⇧⌘T, Save Page As… ⌘S, Share (macOS 13+: the system share menu for the page's address), Print… ⌘P |
-| Edit | Undo, Redo, Cut, Copy, Paste, Paste and Match Style ⌥⇧⌘V, Delete, Select All (responder chain), Find › Find… ⌘F / Find Next ⌘G / Find Previous ⇧⌘G, AutoFill › Passwords…, Speech › Start / Stop Speaking, Emoji & Symbols ⌃⌘Space |
+| Edit | Undo, Redo, Cut, Copy, Paste, Paste and Match Style ⌥⇧⌘V, Delete, Select All (responder chain), Find › Find… ⌘F / Find Next ⌘G / Find Previous ⇧⌘G, Saved Passwords… (Settings › Passwords), Speech › Start / Stop Speaking; then AppKit's own AutoFill, Writing Tools, Start Dictation and Emoji & Symbols, which macOS adds to every app's Edit menu |
 | View | Hide / Show Sidebar ⇧⌘E, Show / Hide Bookmarks Bar ⇧⌘B, Focus Mode ⇧⌘F, Reload Page ⌘R, Force Reload Page ⇧⌘R, Actual Size ⌘0, Zoom In ⌘=, Zoom Out ⌘-, Reader View ⌥⌘R, Translate Page ⇧⌘Y, Enter / Exit Full Screen ⌃⌘F, Developer Tools ⌥⌘I |
 | History | Back ⌘[, Forward ⌘], Home ⇧⌘H, Show All History ⌘Y, Recently Closed › (15 tabs and windows; picking one reopens it), the 15 most recent pages |
 | Bookmarks | Bookmark This Page… ⌘D, Show All Bookmarks ⌥⌘B, Add to Reading List ⇧⌘D, Show Reading List ⇧⌘L, the bookmarks bar's contents (folders as submenus, filled when they open), Other / Mobile bookmarks as submenus |
@@ -30,9 +30,9 @@ is empty and Reopen Closed Tab is disabled (the list holds normal windows' tabs 
 - **Where items act.** Command items run `VeyraWindow::RunCommandInActiveWindow(id)`: the most recently active Veyra
   window, also while the command palette, the find bar or another of Veyra's own windows has the keys, with either
   Mac tab style. With no window open, the items that open one (New Window, New Private Window, New Tab) open a window;
-  the rest are disabled. Edit, Hide, Minimize, Speech and Emoji & Symbols are AppKit actions down the responder chain
-  (so Copy / Paste work in text fields of every window). AppKit's own Dictation and Emoji items are turned off
-  (`NSDisabledDictationMenuItem`, `NSDisabledCharacterPaletteMenuItem`: registration defaults, in memory only).
+  the rest are disabled. Edit, Hide, Minimize and Speech are AppKit actions down the responder chain (so Copy /
+  Paste work in text fields of every window); macOS adds its own AutoFill, Writing Tools, Dictation and Emoji &
+  Symbols items to the Edit menu (Veyra keeps them: they are what every Mac app has).
 - **Validation from state.** `validateMenuItem:` reads the key window's state once per event (cached 0.25 s:
   a menu validates all of its items in one go) and asks `menubar::IsEnabled` / `TitleFor`: Back / Forward from the
   page's history, Zoom from `CanZoom`, page items only with a page, Save / Bookmark / Reader / Translate only on web

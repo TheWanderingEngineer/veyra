@@ -39,9 +39,9 @@ std::vector<Menu> Build() {
         Sel("Select All", "selectAll:", "Cmd+A"), Sep(),
         Sub("Find", {Cmd("Find…", "page.find", "Cmd+F"), Cmd("Find Next", "page.findNext", "Cmd+G"),
                      Cmd("Find Previous", "page.findPrevious", "Cmd+Shift+G")}),
-        Sub("AutoFill", {Sel("Passwords…", "openPasswords:")}), Sep(),
-        Sub("Speech", {Sel("Start Speaking", "startSpeaking:"), Sel("Stop Speaking", "stopSpeaking:")}),
-        Sel("Emoji & Symbols", "orderFrontCharacterPalette:", "Ctrl+Cmd+Space")}},
+        Sel("Saved Passwords…", "openPasswords:"), Sep(),
+        // AppKit adds its own AutoFill, Writing Tools, Start Dictation and Emoji & Symbols items after these.
+        Sub("Speech", {Sel("Start Speaking", "startSpeaking:"), Sel("Stop Speaking", "stopSpeaking:")})}},
       {"View",
        {Cmd("Hide Sidebar", "sidebar.toggle", "Cmd+Shift+E"),
         Cmd("Show Bookmarks Bar", "bookmarksBar.toggle", "Cmd+Shift+B"),

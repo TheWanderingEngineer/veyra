@@ -83,7 +83,7 @@ TEST(MenuBar, StandardActionsAndSections) {
   for (const Menu& m : MainMenu()) walk(m.items);
   for (const char* sel : {"undo:", "redo:", "cut:", "copy:", "paste:", "pasteAndMatchStyle:", "selectAll:",
                           "hide:", "hideOtherApplications:", "unhideAllApplications:", "terminate:",
-                          "performMiniaturize:", "performZoom:", "arrangeInFront:", "orderFrontCharacterPalette:",
+                          "performMiniaturize:", "performZoom:", "arrangeInFront:", "openPasswords:",
                           "startSpeaking:", "stopSpeaking:", "showAbout:"}) {
     EXPECT_TRUE(selectors.count(sel)) << sel;
   }

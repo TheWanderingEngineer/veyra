@@ -6,7 +6,10 @@
 //                                       (as the palette shows it), enabled after validation, state, submenu
 //   {action:"open", path:[...]}         the menu's menuWillOpen: (fills its dynamic sections; read them with dump)
 //   {action:"invoke", path:[..., title]} validates, then performActionForItemAtIndex: (as a click would)
-//   {action:"key", key:"t", mods:["cmd","shift"]}  posts a key down / up to Veyra's key window
+//   {action:"key", key:"t", mods:["cmd","shift"]}  a key press: posted to Veyra's own queue when Veyra is the active
+//                                       app with a key window; otherwise (a test Mac whose screen is asleep or
+//                                       locked cannot activate apps) handed to the front Veyra window as AppKit
+//                                       would: the window's performKeyEquivalent:, then the main menu's
 //   {action:"keys"}                     {menu: {id: "⌘T"}, registry: {id: ["⌘T", ...]}} for every command item
 //
 // Covers: UI-051, OSM-001
@@ -56,6 +59,7 @@ NSMenu* MenuAt(const std::vector<std::string>& path, size_t count) {
 std::string Selector(NSMenuItem* item) { return item.action ? Std(NSStringFromSelector(item.action)) : ""; }
 
 CefRefPtr<CefListValue> Dump(NSMenu* menu, int depth) {
+  ForgetState();  // a new look, as a new event would be
   [menu update];  // validation, as when the menu opens
   CefRefPtr<CefListValue> out = CefListValue::Create();
   for (NSMenuItem* item in menu.itemArray) {
@@ -72,6 +76,7 @@ CefRefPtr<CefListValue> Dump(NSMenu* menu, int depth) {
       }
       d->SetBool("enabled", item.enabled);
       d->SetBool("hidden", item.hidden);
+      d->SetBool("alternate", item.alternate);
       d->SetBool("checked", item.state == NSControlStateValueOn);
       d->SetBool("dynamic", item.tag == 0x5eed);
       d->SetString("keyEquivalent", Std(item.keyEquivalent));
@@ -118,13 +123,23 @@ constexpr KeyCode kKeys[] = {
     {"esc", 53, "\x1b"},
 };
 
-bool PostKey(const std::string& name, const std::vector<std::string>& mods) {
+// Returns "", or how the key went: "posted" (the real path) or "dispatched".
+std::string PostKey(const std::string& name, const std::vector<std::string>& mods) {
   const KeyCode* key = nullptr;
   for (const KeyCode& k : kKeys) {
     if (name == k.name) key = &k;
   }
-  NSWindow* w = NSApp.keyWindow ?: NSApp.mainWindow;
-  if (!key || !w) return false;
+  NSWindow* w = NSApp.keyWindow;
+  const bool real = NSApp.isActive && w;
+  if (!w) {
+    for (NSWindow* o in NSApp.orderedWindows) {  // front to back: the palette when it is open
+      if (o.visible && o.canBecomeKeyWindow) {
+        w = o;
+        break;
+      }
+    }
+  }
+  if (!key || !w) return "";
   NSEventModifierFlags flags = 0;
   for (const std::string& m : mods) {
     if (m == "cmd") flags |= NSEventModifierFlagCommand;
@@ -145,10 +160,18 @@ bool PostKey(const std::string& name, const std::vector<std::string>& mods) {
                charactersIgnoringModifiers:plain
                                  isARepeat:NO
                                    keyCode:key->code];
-    if (!e) return false;
-    [NSApp postEvent:e atStart:NO];
+    if (!e) return "";
+    if (real) {
+      [NSApp postEvent:e atStart:NO];
+    } else if (type == NSEventTypeKeyDown && (flags & NSEventModifierFlagCommand)) {
+      // NSApplication's order for a Command key: the key window (Chromium takes its own shortcuts there and hands the
+      // rest back to the main menu), then the main menu.
+      if (![w performKeyEquivalent:e]) [NSApp.mainMenu performKeyEquivalent:e];
+    } else {
+      [w sendEvent:e];
+    }
   }
-  return true;
+  return real ? "posted" : "dispatched";
 }
 
 // palette.list's reply, for the registry's keys.
@@ -229,8 +252,10 @@ class MenuBarTestFeature : public Feature {
     }
     if (action == "key") {
       const std::string key = args->GetType("key") == VTYPE_STRING ? args->GetString("key").ToString() : "";
-      if (!PostKey(key, Strings(args, "mods"))) return ReplyError(callback, 400, "unknown key or no key window");
-      out->SetString("keyWindow", Std(NSStringFromClass([NSApp.keyWindow class])));
+      const std::string how = PostKey(key, Strings(args, "mods"));
+      if (how.empty()) return ReplyError(callback, 400, "unknown key or no window");
+      out->SetString("how", how);
+      out->SetString("keyWindow", Std(NSStringFromClass([NSApp.keyWindow ?: NSApp.orderedWindows.firstObject class])));
       return ReplyDictionary(callback, out);
     }
     if (action == "keys") {
