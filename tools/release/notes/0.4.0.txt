@@ -1,0 +1,42 @@
+New
+- Split view: two tabs side by side (or one above the other) with a divider you can drag. Drag a tab onto the left
+  or right edge of the page, use the tab menu "Open in split view", or Ctrl+Shift+. (Cmd+Shift+. on the Mac). The
+  address bar, find and zoom act on the side you clicked last.
+- Link preview: Shift+click a link to look at it in a card without leaving the page; open it as a tab or in split
+  view from there. Settings → Tabs → Links: Shift, Alt, long press or off.
+- Spaces: separate sets of tabs (Work, Personal, ...), each with a name, emoji and color. Make one from the command
+  palette ("New space"); switch with the dots at the bottom of the sidebar, Ctrl+Alt+←/→ or a two-finger swipe over
+  the sidebar. The list of spaces syncs.
+- Tab cleanup: "Clean up tabs…" lists old and duplicate tabs to close (never pinned, playing or the open one), sort
+  tabs by site, title or last used, and an optional "close unused tabs after" (Settings → Tabs, off by default).
+- Commands from the address bar: type what you want to do ("close duplicates", "settings passwords", "copy clean
+  link") and pick it from Actions. Start with > to search commands only (never sent to the search engine).
+- Your own keyboard shortcuts: Settings → Keyboard shortcuts. Change, add or remove any key, with a warning when a
+  key is already taken. They sync.
+- Themes: seven new looks with a light and a dark face each (Porcelain, Fjord, Sandstone, Sage, Nightfall, Onyx,
+  Contrast), plus your system's accent color as an option. Settings → Appearance. Also Compact or Comfortable
+  spacing, smoother menus and a slimmer top bar.
+- Screenshot tool: Ctrl+Shift+X (Cmd+Shift+X), the Quick Wheel or the page menu. Pick a region, the visible part,
+  the whole page or one element; crop, hide, highlight or draw arrows; copy, save or keep in the Vault.
+- Import from Chrome, Edge and Brave: bookmarks, history and search engines (Settings → Import). Passwords are
+  never read from the other browser: export them there as a file and import that file.
+- Welcome screen for new profiles: import, theme, privacy, sync and a few tips (Settings → About → Show again).
+- Task manager: Shift+Esc (Mac: Window → Task Manager) shows the memory and CPU of every tab and part of Veyra;
+  end a tab that hangs.
+- Mac: a full menu bar (File, Edit, View, History, Bookmarks, Profiles, Tab, Window, Help), two-finger swipe for
+  back and forward, and Touch ID before a saved password is shown (asks again after 5 minutes; Settings →
+  Passwords).
+- Quick Wheel: a cleaner highlight for the chosen item. Menus: the row that opened a submenu stays lit and the
+  submenu points at it.
+
+Fixes
+- A video in full screen keeps the keyboard: Space, K and the arrow keys work right away.
+
+Known gaps
+- No person has tried these yet with a real mouse, keyboard or trackpad: everything above was checked by automated
+  tests on Windows and the Mac. Tell me what feels off.
+- The real Touch ID and Windows Hello prompts are not tested by a person yet.
+- Import was tested with test copies of Chrome profiles, not real ones.
+- Older Veyra versions on another device ignore a synced theme until they update.
+- Moving tabs between spaces cannot be undone yet.
+- YouTube live streams still don't play on the Mac (the Mac engine has no H.264 yet).

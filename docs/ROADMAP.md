@@ -36,6 +36,22 @@ item is done, move it to the history in `docs/HANDBOOK.md` §10 and update STATU
    Picture in picture and Copy image added 2026-12-01); Mac 1080p is AV1 in software (YouTube's choice, as in Chrome). (Windows
    YouTube 1440p60/4K60 measured 2026-12-01: 3/1199 and 0/1200 dropped, like Chrome: PERF_REFERENCE.)
 
+## 0.4.0 follow-ups (shipped 2026-12-17: split view, Spaces, commands, shortcuts, themes, screenshot, import, welcome, Mac menu/swipe/Touch ID, task manager)
+
+- **Owner decisions asked, defaults used until answered:** Touch ID grace 5 min (1/15?); swipe between pages Mac only
+  (Windows too?); first space only from the palette (sidebar "New space" button?); link preview on Shift+click; split
+  view Ctrl/Cmd+Shift+.; screenshot Ctrl/Cmd+Shift+X; Comfortable density keeps the 34 px nav row.
+- **YouTube first click** (owner report 2026-12-16): not reproduced with CDP, posted Win32 messages (the full
+  WM_SETCURSOR / WM_MOUSEACTIVATE / button sequence) or posted NSEvents, with the owner's settings copied into a test
+  profile. Fixed on the way: page full screen left the keys on the frame. Ask the owner for exact steps if it recurs.
+- **Hand checks** for everything in 0.4.0 (no person has used it yet): real mouse/trackpad for split view, Spaces swipe,
+  link preview long press; Touch ID / Windows Hello prompts; import from real Chrome/Edge/Brave profiles; themes in daily
+  use; Mac menu Services/Share.
+- Moving tabs between spaces is not undoable (KNOWN_GAPS #27); "Open as tab" from a preview reloads the page; Shift+click
+  on target=_blank links still opens a window; pinned tabs cannot be split.
+- spaces_e2e_mac.sh has no option for Chrome-style tabs (the helper ran it with a temporary copy).
+- Mac clipguard e2e fails while the test Mac is locked (also on a 0.3.9-era build): check once unlocked.
+
 ## 0.3.9 follow-ups (shipped 2026-12-15: Shields first-start wait, tab drag race, Mac Chrome-style tabs opt-in, test debts)
 
 - Notes: `tools/release/notes/0.3.9.txt`.
