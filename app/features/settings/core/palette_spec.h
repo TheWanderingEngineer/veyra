@@ -7,7 +7,7 @@
 // 1 KB at most. The derived entries (keys starting with "p") go onto <html> as data-fx-<key>="<value>" next to the
 // finish's parameters (MarkHtmlFinish, settings.getTheme), where ui/public/palette.css reads them.
 //
-// Covers: THM-014
+// Covers: THM-014, THM-007 (a built-in theme in the same string), THM-004 (id "system": the OS accent, accent_derive.h)
 
 #pragma once
 
@@ -21,7 +21,8 @@
 namespace veyra::settings {
 
 inline constexpr char kPaletteKey[] = "appearance.palette";
-inline constexpr size_t kPaletteMaxBytes = 1024;
+// 1.5 KB: a built-in theme (THM-007) with a three-stop custom gradient is about 600 bytes.
+inline constexpr size_t kPaletteMaxBytes = 1536;
 
 // The entries of a valid palette string, in order. nullopt if anything is off; an empty vector for "".
 std::optional<std::vector<std::pair<std::string, std::string>>> ParsePalette(std::string_view spec);

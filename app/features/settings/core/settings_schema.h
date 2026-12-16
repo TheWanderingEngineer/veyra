@@ -82,6 +82,11 @@ inline constexpr int kMaxAutoHideEdge = 16;
 inline constexpr char kAutoHideLingerKey[] = "appearance.autoHideLinger";
 inline constexpr char kDefaultAutoHideLinger[] = "300";
 inline constexpr std::string_view kAutoHideLingers[] = {"150", "300", "600", "1000"};
+// UI-008: density of the sidebar, menus and Veyra's pages. Compact (the default) or Comfortable (taller rows and
+// buttons). Served with the look as data-fx-pdn="1" (public/palette.css), so pages paint in it from the first frame.
+inline constexpr char kDensityKey[] = "appearance.density";
+inline constexpr char kDefaultDensity[] = "compact";
+inline constexpr std::string_view kDensities[] = {"compact", "comfortable"};
 // Registered by the downloads feature; editable here once it exists.
 inline constexpr char kDownloadsDirectoryKey[] = "downloads.directory";
 inline constexpr char kDownloadsAskWhereKey[] = "downloads.askWhere";

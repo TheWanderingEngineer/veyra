@@ -120,8 +120,9 @@
   /* Color roles: light-dark(light, dark). Neutrals are Ink and Paper with a breath of the brand's indigo; the
      window (--bg) is one step quieter than the sheets on it (--surface), raised sheets (menus, dialogs) one step
      lighter again in the dark theme. One accent (Indigo / Iris, THM-011) for the active marker, focus and primary
-     actions. Text pairs meet WCAG AA on --bg and --surface (primary 16:1, secondary 6:1); --text-tertiary (3.6:1)
-     is for decoration and hints that repeat information, never the only carrier of it. */
+     actions. Every text role meets WCAG AA (4.5:1) on the window, sheets, menus and the active tab (primary 16:1,
+     secondary 6:1, tertiary 4.5:1; ui/tests/themes.test.mjs). Built-in themes (THM-007) override these in
+     public/palette.css. */
   --bg: light-dark(#f4f4f8, #111016);
   --surface: light-dark(#ffffff, #1b1a24);
   --surface-raised: light-dark(#ffffff, #24232f);
@@ -131,7 +132,7 @@
   --border-strong: light-dark(rgb(19 18 26 / 0.15), rgb(247 247 250 / 0.14));
   --text-primary: light-dark(#14131b, #f1f1f6);
   --text-secondary: light-dark(#5d5c6c, #a3a2b3);
-  --text-tertiary: light-dark(#7f7e8e, #7d7c8c);
+  --text-tertiary: light-dark(#6f6e7e, #908fa0);
   --text-disabled: light-dark(rgb(19 18 26 / 0.34), rgb(247 247 250 / 0.3));
   --accent: light-dark(#4b3fd1, #a49bff); /* Indigo / Iris (THM-011) */
   --accent-text: light-dark(#ffffff, #13121a);
