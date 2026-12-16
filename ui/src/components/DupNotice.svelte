@@ -89,7 +89,7 @@
   .dup {
     position: fixed;
     inset-inline: var(--space-2);
-    bottom: 52px;
+    bottom: calc(52px + var(--spaces-h, 0px)); /* Above the spaces switcher (spaces/host.ts) too. */
     z-index: 999;
     display: grid;
     grid-template-columns: auto 1fr;

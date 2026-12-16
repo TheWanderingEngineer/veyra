@@ -19,8 +19,13 @@
 //  - phase "restart": the spaces, which tab is in which, the shown space and the last-used times come back.
 // Prints "PASS|FAIL <what>" and "INFO <what>" lines; exits 1 on any failure.
 import { createServer } from 'node:http';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const [port, platform, phase = 'main', pagesPort = '0'] = process.argv.slice(2);
+// When the main phase left tab h1 (its last-used time), for the restart phase (a separate process).
+const leftFile = join(tmpdir(), `veyra-spaces-e2e-${pagesPort}.json`);
 const mac = platform === 'mac';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failed = 0;
@@ -160,7 +165,15 @@ if (phase === 'restart') {
   check(await untilFn(async () => (await titles()).includes('SP W1') && !(await titles()).includes('SP H1'), 8000),
     'restart: the tab list shows only the shown space', (await titles()).join(', '));
   const t = (await st()).order.find((x) => x.url.endsWith('/h1'));
-  check(!!t && t.lastUsed > 0 && t.lastUsed < Date.now() - 4 * 86400000, 'restart: a tab\'s last-used time came back (aged 5 days)', JSON.stringify(t));
+  let left = 0;
+  try {
+    left = JSON.parse(readFileSync(leftFile, 'utf8')).left;
+    rmSync(leftFile);
+  } catch {
+    /* No main phase file. */
+  }
+  check(!!t && left > 0 && Math.abs(t.lastUsed - left) < 3000, 'restart: a tab\'s last-used time came back (when it was left, not the restart)',
+    `${JSON.stringify(t)} left at ${left}`);
   check(await untilFn(visibleOk, 5000), 'restart: only the shown space\'s active page is on screen', JSON.stringify(await st()));
   check((await switcherButtons()).length === 2, 'restart: the switcher shows both spaces');
   server.close();
@@ -275,7 +288,12 @@ await openTab('h4');
 const h4 = await idOfUrl('/h4');
 await clickSel(`[data-key="t${h4}"]`, 'right');
 check(await until(`[...document.querySelectorAll('.menu [role="menuitem"]')].some((e) => e.textContent.trim() === 'Move to space')`, 4000), 'tab menu: "Move to space"');
-await js(`[...document.querySelectorAll('.menu [role="menuitem"]')].find((e) => e.textContent.trim() === 'Move to space').click()`);
+// The pointer goes to the row and clicks it, as a person does (a pointer left over another row would let the hover
+// intent move on to that row's submenu).
+{
+  const r = await js(`(() => { const b = [...document.querySelectorAll('.menu [role="menuitem"]')].find((e) => e.textContent.trim() === 'Move to space').getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
+  await clickAt(r.x, r.y);
+}
 check(await until(`document.querySelectorAll('.tab-flyout [role="menuitem"]').length > 0`, 3000), '"Move to space" opens its list', await js(`document.querySelector('.tab-flyout')?.outerHTML ?? 'no flyout'`));
 const fly = await js(`[...document.querySelectorAll('.tab-flyout [role="menuitem"]')].map((e) => e.textContent.trim())`);
 check(fly.length >= 2 && fly.includes('New space'), 'the list: the other spaces and "New space"', fly.join(' / '));
@@ -298,6 +316,10 @@ const h5 = await idOfUrl('/h5');
   await mouse('mouseReleased', to.x, to.y, { button: 'left', clickCount: 1 });
   check(lit, 'dragging a tab over a space button lights it');
   check(await untilFn(async () => (await tabsIn(work)).includes(h5), 4000), 'dropping a tab on a space button moves it there', JSON.stringify(await st()).slice(0, 300));
+  // Its toast ("Moved the tab to …") stacks above the switcher: the space buttons stay clickable.
+  await until(`!!document.querySelector('.toast')`, 2000);
+  check(await js(`[...document.querySelectorAll('[data-space-id]')].every((b) => { const r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })`),
+    'a toast never covers the space buttons');
 }
 // A whole group, a pinned tab and a selection.
 await openTab('g1');
@@ -347,7 +369,8 @@ check(await untilFn(async () => (await spaceIds())[0] === work, 3000), 'reorder:
 await call('spaces.reorder', { id: work, index: 1 });
 // The editor opens on a right click (rename field, colours, delete).
 await clickSel(`[data-space-id="${work}"]`, 'right');
-check(await until(`!!document.querySelector('.pop[role="dialog"] input.name')`, 3000), 'a right click on a space button opens its editor');
+check(await until(`!!document.querySelector('.pop[role="dialog"] input.name')`, 3000), 'a right click on a space button opens its editor',
+  await js(`(() => { const b = document.querySelector('[data-space-id="${work}"]')?.getBoundingClientRect(); if (!b) return 'no button'; const e = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); return (e?.outerHTML ?? 'nothing').slice(0, 200) + ' @ ' + JSON.stringify(b); })()`));
 check(await js(`document.querySelectorAll('.pop .swatch').length`) >= 8, 'the editor offers the colours');
 await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
 await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
@@ -438,8 +461,8 @@ const after = await st();
 check(!after.order.some((t) => t.url.endsWith('/h2') || t.url.endsWith('/m1')), '…in the shown space and another one');
 check(after.order.some((t) => t.url.endsWith('/p1')) && after.order.some((t) => t.url.endsWith('/h4')), 'pinned and never-sleep tabs stay');
 check(/not used for 3 days/.test(after.notice ?? ''), 'a calm notice says so', after.notice);
-const rc = JSON.stringify((await call('session.recentlyClosed', { limit: 25 }))?.items ?? []);
-check(rc.includes('/h2') && rc.includes('/m1'), 'they wait in recently closed');
+const rcList = async () => JSON.stringify((await call('session.recentlyClosed', { limit: 25 }))?.items ?? []);
+check(await untilFn(async () => { const rc = await rcList(); return rc.includes('/h2') && rc.includes('/m1'); }, 6000), 'they wait in recently closed', await rcList());
 await call('settings.set', { key: 'tabs.autoClose', value: 'off' });
 
 // ---------------------------------------------------------------- private window
@@ -456,13 +479,15 @@ if (pt) {
 } else info(`no private window target (${JSON.stringify(priv)})`);
 
 // ---------------------------------------------------------------- restart prep
-// Leave: home has h1 (aged 5 days) and others, work (renamed) has w1, w2 and is shown.
+// Leave: home has h1 (left now; the restart must not make it "used") and others, work (renamed) has w1, w2 and is shown.
 await call('spaces.switch', { id: home });
 await untilFn(async () => (await state()).active === home, 3000);
 if (!(await st()).order.some((t) => t.url.endsWith('/h1'))) await openTab('h1');
+await sleep(1500);
+const leftAt = Date.now(); // Leaving h1 counts as use.
 await call('tabs.activate', { id: await idOfUrl('/w2') });
 await untilFn(async () => (await state()).active === work, 3000);
-await call('spaces.testAge', { id: await idOfUrl('/h1'), days: 5 }); // After leaving it (leaving counts as use).
+writeFileSync(leftFile, JSON.stringify({ left: leftAt }));
 check((await call('session.setStartup', { mode: 'restore' }))?.ok === true, 'startup: continue where you left off');
 await sleep(6000); // The session writes at most every 5 s.
 info('quitting for the restart phase');

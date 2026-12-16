@@ -19,6 +19,7 @@ let aside: HTMLElement | null = null;
 let slot: HTMLElement | null = null;
 let tint: HTMLElement | null = null;
 let switcher: Record<string, unknown> | null = null;
+let sized: ResizeObserver | null = null;
 let loading = false;
 let editor: Record<string, unknown> | null = null;
 let cleanup: Record<string, unknown> | null = null;
@@ -41,14 +42,7 @@ async function layout(): Promise<void> {
   const many = spaces.spaces.length > 1;
   const color = spaces.spaces.find((x) => x.id === spaces.active)?.color ?? '';
   if (tint) tint.style.setProperty('--tint', many ? colorCss(color) : 'transparent');
-  if (!many) {
-    if (switcher) void unmount(switcher);
-    switcher = null;
-    slot?.remove();
-    tint?.remove();
-    slot = tint = null;
-    return;
-  }
+  if (!many) return removeSwitcher();
   if (switcher || loading) return;
   loading = true;
   try {
@@ -65,9 +59,24 @@ async function layout(): Promise<void> {
     aside.prepend(tint);
     aside.style.isolation = 'isolate';
     switcher = mount(Switcher, { target: slot, props: { onedit: openEditor } });
+    // Toasts (feedback/Toaster.svelte) stay above the switcher, as above the footer.
+    const room = slot;
+    sized = new ResizeObserver(() => document.documentElement.style.setProperty('--spaces-h', `${room.offsetHeight}px`));
+    sized.observe(room);
   } finally {
     loading = false;
   }
+}
+
+function removeSwitcher(): void {
+  if (switcher) void unmount(switcher);
+  switcher = null;
+  sized?.disconnect();
+  sized = null;
+  document.documentElement.style.removeProperty('--spaces-h');
+  slot?.remove();
+  tint?.remove();
+  slot = tint = null;
 }
 
 // --- the slide -----------------------------------------------------------------------------------------------------
@@ -172,11 +181,7 @@ export function startSpaces(el: HTMLElement): () => void {
     clearTimeout(settle);
     closeEditor(false);
     closeCleanup(false);
-    if (switcher) void unmount(switcher);
-    switcher = null;
-    slot?.remove();
-    tint?.remove();
-    slot = tint = null;
+    removeSwitcher();
     el.style.isolation = '';
     aside = null;
   };
