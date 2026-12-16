@@ -22,23 +22,27 @@
   const offered = $derived(sections.flatMap((s) => s.tabs));
   const chosen = $derived(offered.filter((t) => !unticked.has(t.id)));
 
-  async function load(): Promise<void> {
+  // |fresh|: a new choice of days (every tab ticked again); otherwise the boxes the user unticked stay unticked.
+  async function load(fresh = false): Promise<void> {
     failed = false;
     try {
       const r = parseCleanup(await call('spaces.cleanupList', { days }));
       if (!r) throw new Error('bad reply');
       list = r;
-      unticked = new Set();
+      loaded = true;
+      if (fresh) unticked = new Set();
     } catch {
       failed = true;
     }
   }
 
-  // Again when the tab list changes under the sheet (a tab closed, the space switched), at most once a frame.
+  // Again when the tab list changes under the sheet (a tab closed, the space switched), at most once a frame. Only
+  // ui.tabs is tracked (|loaded| and |queued| are plain variables): a reload must not start the next one.
   let queued = false;
+  let loaded = false;
   $effect(() => {
     void ui.tabs;
-    if (queued || !list) return;
+    if (queued || !loaded) return;
     queued = true;
     requestAnimationFrame(() => {
       queued = false;
@@ -88,13 +92,13 @@
   <label class="days">
     Not used for
     <!-- (No value={…} on the select: its runtime helper would land in the sidebar's eager chunk.) -->
-    <select onchange={(e) => ((days = Number(e.currentTarget.value)), void load())}>
+    <select onchange={(e) => ((days = Number(e.currentTarget.value)), void load(true))}>
       {#each CLEANUP_DAYS as d (d)}<option value={String(d)} selected={d === days}>{d} {d === 1 ? 'day' : 'days'}</option>{/each}
     </select>
   </label>
   <div class="list">
     {#if failed}
-      <p class="none">Veyra could not list the tabs. <button type="button" class="link" onclick={load}>Try again</button></p>
+      <p class="none">Veyra could not list the tabs. <button type="button" class="link" onclick={() => load(true)}>Try again</button></p>
     {:else if !list}
       <p class="none" aria-live="polite">Looking at your tabs…</p>
     {:else if !offered.length}

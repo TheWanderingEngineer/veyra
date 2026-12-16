@@ -29,6 +29,7 @@
 #include "app/core/internal_pages.h"
 #include "app/core/profile_hub.h"
 #include "app/core/veyra_window.h"
+#include "app/features/wheel/wheel_platform.h"
 #include "app/services/crypto/crypto.h"
 #include "app/services/prefs/prefs.h"
 #include "include/base/cef_callback.h"
@@ -688,6 +689,19 @@ bool VeyraWindow::HandleSpacesCommand(const std::string& cmd, CefRefPtr<CefDicti
     tab->last_used_ms = WallNowMs() - static_cast<int64_t>(*days) * spaces::kDayMs;
     NotifyStripChanged();  // The session saves the new time.
     return ok();
+  }
+  if (cmd == "spaces.testFingers") {
+    // {type: "down" | "move" | "up", dx}: a two-finger trackpad swipe over the middle of the sidebar, as NSEvents
+    // posted to Veyra's own event queue (macOS; wheel_mac.mm PostTestFingers, never system input). {ok: false} on
+    // Windows (the e2e uses DevTools wheel events there).
+    if (!ui_view_ || !ui_browser_) return fail(409, "no sidebar");
+    const CefRect r = ui_view_->GetBoundsInScreen();
+    const double dx = args->GetType("dx") == VTYPE_DOUBLE ? args->GetDouble("dx") : IntArg(args, "dx").value_or(0);
+    const bool posted = wheel::input::PostTestFingers(ui_browser_->GetHost()->GetWindowHandle(),
+                                                      StrArg(args, "type").value_or("").c_str(), r.x + r.width / 2.0,
+                                                      r.y + r.height / 2.0, dx, 0);
+    callback->Success(std::string("{\"ok\":") + (posted ? "true" : "false") + "}");
+    return true;
   }
   if (cmd == "spaces.testAutoClose") {
     RunAutoClose();

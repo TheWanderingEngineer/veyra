@@ -219,7 +219,24 @@ if ((await state()).active === work) {
 } else info('Ctrl/Cmd+Alt+Right from a DevTools key event did not reach the shortcut handler (synthetic key)');
 
 // ---------------------------------------------------------------- swipe
+// macOS: trackpad events posted to Veyra's own queue (spaces.testFingers: fingers moving left = dx < 0 = the next
+// space); Windows: DevTools wheel events with deltaX (a precision touchpad's WM_MOUSEHWHEEL arrives the same way).
+let nativeSwipe = mac;
 async function swipe(dx) {
+  if (nativeSwipe) {
+    const down = await call('spaces.testFingers', { type: 'down', dx: 0 });
+    if (down?.ok === true) {
+      for (let i = 0; i < 14; i++) {
+        await call('spaces.testFingers', { type: 'move', dx: -dx });
+        await sleep(12);
+      }
+      await call('spaces.testFingers', { type: 'up', dx: 0 });
+      await sleep(400);
+      return;
+    }
+    info(`native trackpad events not available (${JSON.stringify(down)}): DevTools wheel events instead`);
+    nativeSwipe = false;
+  }
   const r = await rectOf('.scroller');
   for (let i = 0; i < 14; i++) {
     await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: r.x, y: r.y, deltaX: dx, deltaY: 0 });
@@ -228,7 +245,7 @@ async function swipe(dx) {
   await sleep(400);
 }
 await swipe(20);
-check(await untilFn(async () => (await state()).active === work, 4000), 'a two-finger swipe sideways over the sidebar goes to the next space');
+check(await untilFn(async () => (await state()).active === work, 4000), `a two-finger swipe sideways over the sidebar goes to the next space${nativeSwipe ? ' (posted trackpad events)' : ''}`);
 const afterOne = (await state()).active;
 await swipe(20);
 check((await state()).active !== afterOne || (await state()).spaces.length === 2, 'one gesture steps one space only');
@@ -259,7 +276,7 @@ const h4 = await idOfUrl('/h4');
 await clickSel(`[data-key="t${h4}"]`, 'right');
 check(await until(`[...document.querySelectorAll('.menu [role="menuitem"]')].some((e) => e.textContent.trim() === 'Move to space')`, 4000), 'tab menu: "Move to space"');
 await js(`[...document.querySelectorAll('.menu [role="menuitem"]')].find((e) => e.textContent.trim() === 'Move to space').click()`);
-check(await until(`!!document.querySelector('.tab-flyout')`, 3000), '"Move to space" opens its list');
+check(await until(`document.querySelectorAll('.tab-flyout [role="menuitem"]').length > 0`, 3000), '"Move to space" opens its list', await js(`document.querySelector('.tab-flyout')?.outerHTML ?? 'no flyout'`));
 const fly = await js(`[...document.querySelectorAll('.tab-flyout [role="menuitem"]')].map((e) => e.textContent.trim())`);
 check(fly.length >= 2 && fly.includes('New space'), 'the list: the other spaces and "New space"', fly.join(' / '));
 await js(`[...document.querySelectorAll('.tab-flyout [role="menuitem"]')][0].click()`);

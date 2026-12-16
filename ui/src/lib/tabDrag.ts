@@ -167,7 +167,9 @@ export function startDrag(host: DragHost, down: PointerEvent, kind: 'tab' | 'gro
   // WS-002: a space button of the switcher (components/spaces) under the pointer: the drop moves the tabs there.
   let space: HTMLElement | null = null;
   function overSpace(x: number, y: number): void {
-    const el = kind === 'tab' || kind === 'group' ? document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-space-id]:not([aria-current])') ?? null : null;
+    // Every element under the pointer: the lifted row itself may be on top there.
+    const hit = kind === 'tab' || kind === 'group' ? document.elementsFromPoint(x, y).find((el) => el.closest('[data-space-id]')) : undefined;
+    const el = hit?.closest<HTMLElement>('[data-space-id]:not([aria-current])') ?? null;
     if (el === space) return;
     space?.classList.remove('drop');
     space = el;
