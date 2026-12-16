@@ -33,6 +33,11 @@ struct TabState {
   int64_t ghost_last_used_ms = 0;
   bool muted = false;  // TAB-005 (veyra::TabInfo::muted).
   bool keep_awake = false;  // MEM-009 (veyra::TabInfo::keep_awake).
+  // WS-001 (veyra::TabInfo::split*): the tab's split view pair (window-local number, 0: none), the
+  // first pane's share in permille and top / bottom.
+  int split = 0;
+  int split_ratio = 500;
+  bool split_vertical = false;
 };
 
 // A tab group as the window code reports it (mirror of veyra::TabGroupInfo).
@@ -82,6 +87,12 @@ struct SavedTab {
   // MEM-009 (schema v11): "Never sleep this tab". Saved in the snapshot only
   // (recently closed tabs are stored without it).
   bool keep_awake = false;
+  // WS-001 (schema v13): the split view pair the tab is in: a number shared by the two tabs of the pair
+  // (1..n per window, 0: none), the first pane's share in permille and whether it is top / bottom.
+  // Snapshot only (a recently closed tab comes back as a normal tab).
+  int split = 0;
+  int split_ratio = 500;
+  bool split_vertical = false;
 
   // What lists show for the tab (recently closed): its name, else |title|.
   const std::string& display_title() const { return custom_title.empty() ? title : custom_title; }

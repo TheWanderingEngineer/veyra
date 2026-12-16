@@ -27,6 +27,7 @@ set(VEYRA_UNIT_TEST_SRCS
   ${CMAKE_SOURCE_DIR}/app/core/tabs/nav_history.cc
   ${CMAKE_SOURCE_DIR}/app/core/tabs/tab_sleep.cc
   ${CMAKE_SOURCE_DIR}/app/core/tabs/tab_preview.cc
+  ${CMAKE_SOURCE_DIR}/app/core/tabs/split_pairs.cc
   ${CMAKE_SOURCE_DIR}/app/core/tabs/tab_strip_model.cc
   ${CMAKE_SOURCE_DIR}/app/core/tabs/tab_undo.cc
   ${CMAKE_SOURCE_DIR}/app/core/tabs/ghost_tabs.cc

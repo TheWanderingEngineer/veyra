@@ -13,7 +13,8 @@
 // uses screen DIP for placement and hit testing, physical pixels for the top
 // resize band).
 //
-// Covers: WIN-002, WIN-003, WIN-004, VT-002, OSW-001, PLT-007
+//  - split view panes, their divider and the link preview card (WS-001).
+// Covers: WIN-002, WIN-003, WIN-004, VT-002, OSW-001, PLT-007, WS-001
 
 #pragma once
 
@@ -213,6 +214,62 @@ int CaptionGlyphStroke(float scale);
 // anti-aliased (4 x 4 samples) and tinted with |argb|.
 std::vector<uint32_t> DrawCaptionGlyph(CaptionGlyph glyph, int size, int stroke,
                                        uint32_t argb);
+
+// ------------------------------------------------------------- split view
+
+// WS-001 (app/core/veyra_window_split.cc): two tabs side by side (or one above
+// the other) in the page area. Each pane sits in a slot with a thin ring
+// around the page (the focused pane's ring is the accent color, the other's
+// the page area's background); between the two slots is the divider, the
+// gap the user drags. Sizes in DIP; the functions take pixels and the
+// window's device scale so the native windows line up exactly.
+inline constexpr int kSplitGapDip = 8;    // The divider (grab area) between the slots.
+inline constexpr int kSplitRingDip = 2;   // Around each pane's page.
+inline constexpr int kSplitMinPaneDip = 320;        // Narrowest pane (left / right).
+inline constexpr int kSplitMinPaneHeightDip = 200;  // Lowest pane (top / bottom).
+// The first (left / top) slot's share of the room, in permille.
+inline constexpr int kSplitRatioDefault = 500;
+inline constexpr int kSplitRatioMin = 100;
+inline constexpr int kSplitRatioMax = 900;
+
+struct SplitGeometry {
+  Rect first_slot;   // The first pane with its ring.
+  Rect second_slot;
+  Rect first;        // The first pane's page (the slot without its ring).
+  Rect second;
+  Rect divider;      // Between the slots, as tall (wide) as the area.
+};
+
+// |ratio| (permille) kept where both panes stay at least the minimum size in
+// an area |extent_px| wide (high, |vertical|), and within kSplitRatioMin..
+// kSplitRatioMax. An area too small for two minimum panes gets halves.
+int ClampSplitRatio(int ratio, int extent_px, bool vertical, float scale);
+// The panes of |area| (pixels) split at |ratio| (clamped as above).
+SplitGeometry LayoutSplit(const Rect& area, int ratio, bool vertical, float scale);
+// The ratio that puts the divider's middle at |pos_px| (x, or y when
+// |vertical|, relative to |area|'s origin), clamped.
+int SplitRatioAt(int pos_px, const Rect& area, bool vertical, float scale);
+
+// Dragging a tab from the tab list over the page area: the outer parts of the
+// area (kSplitDropEdgePermille of its width on each side) open the tab in a
+// split on that side; the middle does nothing.
+enum class SplitZone { kNone, kLeft, kRight };
+inline constexpr int kSplitDropEdgePermille = 350;
+SplitZone SplitDropZoneAt(int x, int y, const Rect& area);
+
+// Link preview card (WS-001's link preview, app/core/veyra_window_preview.cc):
+// about 75 % of the page area, centered, never closer than kPreviewMarginDip
+// to its edges; a header strip at its top holds the site, the title and the
+// buttons; the page fills the rest. Rects in DIP relative to the page area.
+inline constexpr int kPreviewMarginDip = 24;
+inline constexpr int kPreviewHeaderDip = 48;
+inline constexpr int kPreviewMinWidthDip = 360;
+inline constexpr int kPreviewMinHeightDip = 280;
+struct PreviewGeometry {
+  Rect card;  // The whole card (header and page).
+  Rect page;  // The page below the header.
+};
+PreviewGeometry LayoutPreview(int area_width_dip, int area_height_dip);
 
 // ------------------------------------------------------------------ theme
 

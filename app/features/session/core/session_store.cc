@@ -179,6 +179,12 @@ const std::vector<db::Migration>& SessionStore::Migrations() {
       {10, "ALTER TABLE runs ADD COLUMN wrote INTEGER NOT NULL DEFAULT 1;"},
       // MEM-009 (0.3.2): "Never sleep this tab" (1). Snapshot only.
       {11, "ALTER TABLE snapshot_tabs ADD COLUMN keep_awake INTEGER NOT NULL DEFAULT 0;"},
+      // WS-001 (0.4.0): split view pairs, per tab: the pair's window-local number (0: none), the first pane's
+      // share in permille, top / bottom (1). Snapshot only. Its own step (the Spaces step is v12).
+      {13,
+       "ALTER TABLE snapshot_tabs ADD COLUMN split INTEGER NOT NULL DEFAULT 0;"
+       "ALTER TABLE snapshot_tabs ADD COLUMN split_ratio INTEGER NOT NULL DEFAULT 500;"
+       "ALTER TABLE snapshot_tabs ADD COLUMN split_vertical INTEGER NOT NULL DEFAULT 0;"},
   };
   return kMigrations;
 }
@@ -292,6 +298,30 @@ bool SessionStore::InsertSnapshot(int64_t run_id, const SessionData& session,
                .Bind(5, g.color)
                .Bind(6, g.collapsed ? 1 : 0)
                .Bind(7, g.mirror_id)
+               .Run()) {
+        return false;
+      }
+    }
+  }
+  // WS-001 (schema v13): the tabs that are in a split view pair (few rows).
+  std::unique_ptr<db::Statement> split;
+  for (size_t w = 0; w < session.windows.size(); ++w) {
+    for (size_t t = 0; t < session.windows[w].tabs.size(); ++t) {
+      const SavedTab& st = session.windows[w].tabs[t];
+      if (st.split <= 0) continue;
+      if (!split) {
+        split = db_.Prepare(
+            "UPDATE snapshot_tabs SET split = ?, split_ratio = ?, split_vertical = ? "
+            "WHERE snapshot_id = ? AND window_position = ? AND position = ?;");
+        if (!split) return true;  // Pairs are extra: the tabs are saved either way.
+      }
+      split->Reset();
+      if (!split->Bind(1, st.split)
+               .Bind(2, std::clamp(st.split_ratio, 0, 1000))
+               .Bind(3, st.split_vertical ? 1 : 0)
+               .Bind(4, snapshot_id)
+               .Bind(5, static_cast<int>(w))
+               .Bind(6, static_cast<int>(t))
                .Run()) {
         return false;
       }
@@ -444,6 +474,22 @@ std::optional<StoredSession> SessionStore::LoadLatestSnapshot(
     SavedGroup group = ReadGroup(*groups, 1);
     group.mirror_id = groups->ColumnText(5);
     out.data.windows[it->second].groups.push_back(std::move(group));
+  }
+  // WS-001 (schema v13): split view pairs (tabs are stored at positions 0..n-1).
+  if (auto split = db_.Prepare(
+          "SELECT window_position, position, split, split_ratio, split_vertical FROM snapshot_tabs "
+          "WHERE snapshot_id = ? AND split > 0;")) {
+    split->Bind(1, snapshot_id);
+    while (split->Step()) {
+      auto it = by_position.find(split->ColumnInt(0));
+      if (it == by_position.end()) continue;
+      std::vector<SavedTab>& tabs_of = out.data.windows[it->second].tabs;
+      const int at = split->ColumnInt(1);
+      if (at < 0 || at >= static_cast<int>(tabs_of.size())) continue;
+      tabs_of[static_cast<size_t>(at)].split = split->ColumnInt(2);
+      tabs_of[static_cast<size_t>(at)].split_ratio = std::clamp(split->ColumnInt(3), 0, 1000);
+      tabs_of[static_cast<size_t>(at)].split_vertical = split->ColumnInt(4) != 0;
+    }
   }
   // Drop empty windows, clamp active indices and drop dangling group
   // references (defensive against edits).

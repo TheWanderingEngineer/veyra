@@ -72,6 +72,9 @@ session::TabState ToState(const TabInfo& info) {
   s.ghost_last_used_ms = info.ghost_last_used_ms;
   s.muted = info.muted;
   s.keep_awake = info.keep_awake;  // MEM-009.
+  s.split = info.split;  // WS-001: split view pair.
+  s.split_ratio = info.split_ratio;
+  s.split_vertical = info.split_vertical;
   return s;
 }
 
@@ -121,6 +124,9 @@ RestoredTab ToRestoredTab(const session::SavedTab& t) {
   out.ghost_last_used_ms = t.ghost_last_used_ms;
   out.muted = t.muted;
   out.keep_awake = t.keep_awake;  // MEM-009.
+  out.split = t.split;  // WS-001: split view pair.
+  out.split_ratio = t.split_ratio;
+  out.split_vertical = t.split_vertical;
   return out;
 }
 

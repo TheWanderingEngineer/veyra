@@ -163,6 +163,9 @@ bool SessionModel::StripChanged(int window_id, const std::vector<TabState>& tabs
     t.ghost_last_used_ms = s.ghost_last_used_ms;
     t.muted = s.muted;
     t.keep_awake = s.keep_awake;
+    t.split = s.split;  // WS-001.
+    t.split_ratio = s.split_ratio;
+    t.split_vertical = s.split_vertical;
     if (s.active) active = s.tab_id;
     next.push_back(std::move(t));
   }
@@ -267,6 +270,12 @@ SavedTab SessionModel::ToSavedTab(const Tab& t) {
   out.ghost_last_used_ms = t.ghost ? t.ghost_last_used_ms : 0;
   out.muted = t.muted;
   out.keep_awake = t.keep_awake;
+  // WS-001: pinned tabs are never in a split.
+  if (t.split > 0 && !t.pinned) {
+    out.split = t.split;
+    out.split_ratio = std::clamp(t.split_ratio, 0, 1000);
+    out.split_vertical = t.split_vertical;
+  }
   return out;
 }
 
