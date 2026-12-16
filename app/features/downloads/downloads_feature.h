@@ -75,6 +75,13 @@ class DownloadsFeature : public Feature {
   void DownloadUpdated(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDownloadItem> item,
                        CefRefPtr<CefDownloadItemCallback> callback);
 
+  // PG-007 (screenshot tool, app/features/screenshot): saves |bytes| as a new file |name| (made unique: "name (1).png")
+  // in the downloads folder (downloads.directory, else the OS Downloads folder; never asks) on the file thread and
+  // lists it as a finished download (private: memory only, INC-006). |done| (UI thread) gets the full path, "" if
+  // it could not be written.
+  void SaveGeneratedFile(const std::string& name, const std::string& mime, std::vector<uint8_t> bytes,
+                         bool is_private, std::function<void(const std::string& path)> done);
+
 #if VEYRA_TEST_HOOKS
   // Tests: every entry, listed or not (a cancelled save dialog leaves none).
   size_t EntryCountForTest() const { return entries_.size(); }
