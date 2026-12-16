@@ -398,6 +398,25 @@ const std::vector<VeyraWindow::WindowCommand>& VeyraWindow::WindowCommands() {
          w.SetFocusMode(!w.focus_mode_);
          return true;
        }},
+      // WS-001 split view (app/core/veyra_window_split.cc): two tabs side by side.
+      {{.id = "split.toggle", .title = "Split view", .category = "Tabs",
+        .keywords = "side by side two tabs pane compare open close separate", .keys = {"Mod+Shift+."}},
+       [](W& w) { return w.ToggleSplit(); }},
+      {{.id = "split.swap", .title = "Swap split view panes", .category = "Tabs", .keywords = "left right exchange"},
+       [](W& w) { return w.SwapSplit(w.active_tab_id_); }},
+      {{.id = "split.focusOther", .title = "Focus the other split view pane", .category = "Tabs",
+        .keywords = "switch pane side"},
+       [](W& w) {
+         const int other = w.SplitPartnerShown();
+         if (other) w.ActivateTab(other);
+         return other != 0;
+       }},
+      {{.id = "split.orientation", .title = "Split view: top and bottom or side by side", .category = "Tabs",
+        .keywords = "vertical horizontal rotate layout"},
+       [](W& w) {
+         const tabs::SplitPair* p = w.split_.Find(w.active_tab_id_);
+         return p && w.SetSplitVertical(w.active_tab_id_, !p->vertical);
+       }},
 
       // WS-002 Spaces and TAB-013 tidying (app/core/veyra_window_spaces.cc, docs/bridge/spaces.md).
       {{.id = "space.next", .title = "Next space", .category = "Spaces", .keywords = "workspace switch right",

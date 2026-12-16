@@ -39,6 +39,7 @@ enum Command : int {
   kCmdBlockDialogs = 26504,     // UI-032: "Block dialogs from this page".
   kCmdAllowDialogs = 26505,     // UI-032: undo it.
   kCmdFeatureMenu = 26506,      // A feature's submenu (FeatureHost PageMenu).
+  kCmdOpenLinkInSplit = 26507,  // WS-001: "Open link in split view" (ContextMenuInput::link_split).
   // One per profile of ContextMenuInput::profiles, in that order.
   kCmdOpenLinkInProfileFirst = 26510,
   kCmdOpenLinkInProfileLast = 26549,
@@ -112,6 +113,9 @@ struct ContextMenuInput {
   // after the selection's search item, and at the end of the page menu.
   std::vector<std::string> selection_items;
   std::vector<std::string> page_items;
+  // WS-001: "Open link in split view" after "Open link in new tab" (an
+  // openable link in a tab that can be split).
+  bool link_split = false;
 };
 
 // Chromium items removed from the menu: they reach Google (Lens, Google

@@ -106,6 +106,7 @@ struct Input {
   // Features' selection and page items (TRN-004/006), as page_basics::ContextMenuInput.
   std::vector<std::string> selection_items;
   std::vector<std::string> page_items;
+  bool link_split = false;  // WS-001: "Open Link in Split View" (page_basics::kCmdOpenLinkInSplit).
 };
 
 struct Item {

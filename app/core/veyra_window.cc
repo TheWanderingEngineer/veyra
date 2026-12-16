@@ -15,6 +15,8 @@
 #include "app/core/extension_agent.h"
 #include "app/core/extension_popup.h"
 #include "app/core/find_bar.h"
+#include "app/core/link_preview.h"
+#include "app/core/link_preview_renderer.h"
 #include "app/core/internal_pages.h"
 #include "app/core/palette_window.h"
 #include "app/features/wheel/wheel_overlay.h"
@@ -1352,6 +1354,8 @@ void VeyraWindow::OnWindowDestroyed(CefRefPtr<CefWindow> window) {
              open.end());
   events_callback_ = nullptr;
   find_bar_ = nullptr;  // Closed in CanClose (FindBar::TryClose).
+  link_preview_ = nullptr;  // WS-001: closed in CanClose (TryCloseLinkPreviews).
+  link_previews_closing_.clear();
   tab_container_.reset();
   frame_.reset();
   strip_title_ = strip_lead_ = minimize_button_ = maximize_button_ = close_button_ = nullptr;
@@ -1450,6 +1454,7 @@ bool VeyraWindow::CanClose(CefRefPtr<CefWindow> window) {
     all_closed = false;
   }
   if (find_bar_ && !find_bar_->TryClose()) all_closed = false;
+  if (!TryCloseLinkPreviews()) all_closed = false;  // WS-001
   if (extension_agent_ && !extension_agent_->TryClose()) all_closed = false;
   return all_closed;
 }
@@ -1482,15 +1487,27 @@ void VeyraWindow::OnTabAreaLayoutChanged() {
     return;
   }
   tab_container_->SetBounds(ClientRectPx(tab_area_));
+  if (LayoutSplitPanes()) {  // WS-001: the active tab's split view.
+    LayoutLinkPreview();
+    UpdateFindBar(/*focus=*/false);
+    return;
+  }
   if (Tab* active = ActiveTab(); active && active->browser && !active->closing) {
     platform::SetTabWindowVisible(active->browser->GetHost()->GetWindowHandle(),
                                   true, TabWindowSize(), -TabOverlayPx());
   }
+  LayoutLinkPreview();  // WS-001: the link preview card follows the page area.
   UpdateFindBar(/*focus=*/false);  // Its place follows the page area.
 }
 
 void VeyraWindow::ApplyTabVisibility() {
   if (!tab_container_) return;
+  if (LayoutSplitPanes()) {  // WS-001: the active tab's pair, the other tabs hidden.
+    UpdateNoticeBar();
+    UpdateFindBar(/*focus=*/false);
+    LayoutLinkPreview();
+    return;
+  }
   const CefSize size = TabWindowSize();
   const int offset = -TabOverlayPx();
   for (const auto& tab : tabs_) {
@@ -1500,6 +1517,7 @@ void VeyraWindow::ApplyTabVisibility() {
   }
   UpdateNoticeBar();  // A tab's own notice follows the active tab (SES-006).
   UpdateFindBar(/*focus=*/false);  // So does the find bar (PG-002, Alloy tabs).
+  LayoutLinkPreview();  // WS-001: the link preview (it closes when another tab shows).
 }
 
 // ---------------------------------------------------------------------------
@@ -1567,6 +1585,7 @@ void VeyraWindow::StartNextTabCreation() {
 #if defined(OS_MAC)
     if (!alloy_tabs_) extra_info->SetBool(kChromeTabKey, true);  // PRIV-023 (media_devices_renderer.h).
 #endif
+    extra_info->SetString(kLinkPreviewModeKey, LinkPreviewMode());  // WS-001 (link_preview_renderer.h)
     TabBrowserParams params;
     params.window = window_;
     params.container = tab_container_.get();
@@ -1728,6 +1747,7 @@ void VeyraWindow::EraseTab(int id) {
   dialog_guards_.erase(id);
   std::erase(recent_tabs_, id);  // TAB-019.
   find_.Erase(id);  // PG-002: the tab's find state goes with it.
+  EndSplitOf(id);  // WS-001: its split view ends.
   if (tabs::TabStripModel* strip = StripOfTab(id)) strip->Remove(id);  // WS-002: maybe another space's.
   tabs_.erase(std::remove_if(tabs_.begin(), tabs_.end(),
                              [id](const auto& t) { return t->id == id; }),
@@ -1867,6 +1887,14 @@ bool VeyraWindow::OnProcessMessageReceived(
       return owner->OnProcessMessageReceived(browser, frame, source_process, message);
     }
     if (source_process == PID_RENDERER) OnLinkClickReport(browser, frame, message);
+    return true;
+  }
+  // WS-001: an Alt+click / long press on a link (app/core/link_preview_renderer.cc).
+  if (message->GetName() == kLinkPreviewMessage) {
+    if (VeyraWindow* owner = MovedTabOwner(browser)) {
+      return owner->OnProcessMessageReceived(browser, frame, source_process, message);
+    }
+    if (source_process == PID_RENDERER && frame && frame->IsMain()) OnLinkPreviewReport(browser, message);
     return true;
   }
   // Renderer-side feature code (Feature::OnFrameMessage), tabs only.
@@ -2745,6 +2773,9 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
              cmd == "window.focusTest") {
     // Tab panel and title area (app/core/veyra_window_frame.cc); they reply.
     return HandleFrameCommand(cmd, args, callback);
+  } else if (cmd.rfind("split.", 0) == 0 || cmd.rfind("linkPreview.", 0) == 0) {
+    // WS-001 split view and link preview (app/core/veyra_window_split.cc, veyra_window_preview.cc).
+    return HandleSplitCommand(cmd, args, callback) || HandlePreviewCommand(cmd, args, callback);
   } else if (cmd.rfind("tabs.", 0) == 0 || cmd.rfind("groups.", 0) == 0) {
     // Tab strip commands (app/core/veyra_window_tabs.cc); they reply.
     if (HandleTabStripCommand(cmd, args, callback)) return true;
@@ -2844,6 +2875,7 @@ TabInfo VeyraWindow::MakeTabInfo(const Tab& tab) const {
   info.audible = tab.audible.shown();
   info.muted = tab.muted;
   info.keep_awake = tab.keep_awake;  // MEM-009.
+  FillSplitInfo(info);  // WS-001: its split view pair (session).
   info.mirror_id = tab.mirror_id;
   info.space = tab.space;  // WS-002.
   info.last_used_ms = tab.last_used_ms;  // TAB-013.
@@ -2883,6 +2915,11 @@ class WindowFeatureHost : public FeatureHost {
       // TAB-017 / TAB-018: the tab list shows the new titles / closing times.
       if (key == settings::kShortTitlesKey || key == settings::kGhostDurationKey) {
         for (VeyraWindow* w : Windows()) w->PushState();
+        return;
+      }
+      // WS-001: the pages learn how a link opens in the link preview.
+      if (key == settings::kLinkPreviewKey) {
+        for (VeyraWindow* w : Windows()) w->OnLinkPreviewPrefChanged();
         return;
       }
       // WS-002: the list of spaces changed (here, in another window, or by sync); TAB-013: the automatic cleanup.

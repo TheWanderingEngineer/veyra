@@ -268,6 +268,8 @@ void VeyraWindow::OnBeforeContextMenu(CefRefPtr<CefBrowser> browser,
                                           : profile_->search_template());
   input.in_frame = (flags & CM_TYPEFLAG_FRAME) != 0;
   input.is_private = is_private_;
+  // WS-001: "Open link in split view" (a tab that can be split: not pinned).
+  input.link_split = tab && !tab->pinned && !tab->closing;
   // PRF-005: the other profiles (every profile from a private window: its
   // links open in a normal window of that profile).
   menu_profiles_.clear();
@@ -371,6 +373,7 @@ void VeyraWindow::OnBeforeContextMenu(CefRefPtr<CefBrowser> browser,
     alloy.feature_items = input.feature_items;
     alloy.selection_items = input.selection_items;
     alloy.page_items = input.page_items;
+    alloy.link_split = input.link_split;  // WS-001.
     std::vector<alloy_menu::Item> items;
     if (alloy_menu::Build(alloy, &items)) {
       model->Clear();
@@ -449,6 +452,7 @@ bool VeyraWindow::OnContextMenuCommand(CefRefPtr<CefBrowser> browser,
   if (IsUiBrowser(browser)) return false;
   Tab* tab = FindTabByBrowser(browser);
   bool handled = true;
+  link_preview_menu_ms_ = NowMs();  // WS-001: a menu's "new window" is no Shift+click.
   const std::string link_url = params->GetLinkUrl().ToString();
   const std::string media_url = params->GetSourceUrl().ToString();
   auto note_save_as = [this, &browser](const std::string& url) {
@@ -470,6 +474,14 @@ bool VeyraWindow::OnContextMenuCommand(CefRefPtr<CefBrowser> browser,
       }
       break;
     }
+    case page_basics::kCmdOpenLinkInSplit:  // WS-001: the link next to this page.
+      if (tab && page_basics::IsOpenableLinkUrl(link_url)) {
+#if VEYRA_TEST_HOOKS
+        BasicsTest().routed.push_back("split-view|" + link_url);
+#endif
+        OpenLinkInSplit(tab->id, link_url);
+      }
+      break;
     case alloy_menu::kOpenLinkInNewWindow:
       if (page_basics::IsOpenableLinkUrl(link_url)) {
 #if VEYRA_TEST_HOOKS
@@ -680,6 +692,18 @@ bool VeyraWindow::OnOpenURLFromTab(CefRefPtr<CefBrowser> browser,
   BasicsTest().routed.push_back(std::string(TargetName(target)) + "|" + url);
 #endif
   using page_basics::LinkTarget;
+  // WS-001: Chromium's own "split view" disposition opens the link next to its page; Shift+click (a new
+  // window) opens the link preview while the setting says so (tabs.linkPreview, default "shift").
+  if (const Tab* from = FindTabByBrowser(browser); from && user_gesture) {
+    if (static_cast<page_basics::Disposition>(target_disposition) == page_basics::Disposition::kNewSplitView &&
+        OpenLinkInSplit(from->id, url)) {
+      return true;
+    }
+    if (target == LinkTarget::kNewWindow && LinkPreviewMode() == "shift" &&
+        NowMs() - link_preview_menu_ms_ > 1000 && OpenLinkPreview(from->id, url)) {
+      return true;
+    }
+  }
   // SEC-023: the Shields pop-up guard (a page script can ask for a new tab
   // this way too; real middle / modifier clicks on links pass).
   if (const Tab* opener = FindTabByBrowser(browser);

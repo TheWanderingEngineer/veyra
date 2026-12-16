@@ -40,6 +40,7 @@ bool IsSyncedSettingKey(std::string_view key) {
   if (wheel::IsSyncedWheelKey(key)) return true;  // UI-060 Quick Wheel (unless wheel.sync is off: the adapter)
   return key == "bookmarks.showBar" || key == "downloads.askWhere" || key == "window.sidebarExpandOnHover" ||
          key == "tabs.linkClick" ||  // TAB-015
+         key == "tabs.linkPreview" ||  // WS-001
          key == "newtab.background" ||   // NTP-003: the new tab background (newtab/core/background_sync.h)
          key == "newtab.liveFavorites";  // NTP-010: favorite live backgrounds (newtab/core/live_favorites.h)
 }

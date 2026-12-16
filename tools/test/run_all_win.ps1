@@ -32,6 +32,7 @@ $runs = @(
   @('tabsplus2', "$repo\tests\tabs\tabsplus2_e2e.ps1", @{ ExePath = $exe }),
   @('tabsplus', "$repo\tests\tabs\tabsplus_e2e.ps1", @{ ExePath = $exe; ShotsDir = "$out\tabsplus" }),
   @('tabs', "$repo\tests\tabs\tabs_e2e.ps1", @{ ExePath = $exe }),
+  @('splitview', "$repo\tests\splitview\splitview_e2e.ps1", @{ ExePath = $exe; WorkDir = "$tmp\sv40" }),
   @('shields_v3', "$repo\tests\shields\shields_v3_e2e.ps1", @{ ExePath = $exe; ShotsDir = "$out\shields3" }),
   @('shields_v2', "$repo\tests\shields\shields_v2_e2e.ps1", @{ ExePath = $exe; ShotsDir = "$out\shields" }),
   @('shields', "$repo\tests\shields\shields_e2e.ps1", @{ ExePath = $exe }),

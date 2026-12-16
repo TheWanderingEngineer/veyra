@@ -246,6 +246,8 @@ void SettingsFeature::Start(FeatureHost& host) {
   prefs.Register(settings::kStickyNewTabKey, true);
   // TAB-015: plain link clicks (read by VeyraWindow, app/core/veyra_window_links.cc).
   prefs.Register(settings::kLinkClickKey, std::string(settings::kDefaultLinkClick));
+  // WS-001: the link preview (read by VeyraWindow, app/core/veyra_window_preview.cc).
+  prefs.Register(settings::kLinkPreviewKey, std::string(settings::kDefaultLinkPreview));
   // TAB-008 / TAB-012: hover cards, their thumbnails, the duplicate tab notice
   // (read by VeyraWindow, app/core/veyra_window_tabsplus.cc, and the sidebar).
   prefs.Register(settings::kHoverCardsKey, true);

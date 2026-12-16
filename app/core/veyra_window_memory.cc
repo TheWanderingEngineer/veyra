@@ -247,7 +247,8 @@ void VeyraWindow::SleepTab(int id, bool manual_single, SleepDone done) {
   if (!tab || tab->closing || closing_ || !InAnyStrip(id)) {  // WS-002: other spaces' tabs sleep too.
     return finish(tabs::SleepOutcome::kUnknownTab);
   }
-  if (id == active_tab_id_) return finish(tabs::SleepOutcome::kActive);
+  // WS-001: the pane shown next to the active tab counts as the active tab.
+  if (id == active_tab_id_ || id == SplitPartnerShown()) return finish(tabs::SleepOutcome::kActive);
   if (!tab->browser || tab->lazy || tab->probing || id == creating_tab_id_) {
     return finish(tabs::SleepOutcome::kNotLoaded);
   }
@@ -304,7 +305,7 @@ void VeyraWindow::FinishSleep(int id, CefRefPtr<CefBrowser> browser, bool manual
     return finish(tabs::SleepOutcome::kNotLoaded);
   }
   // Things that may have changed during the check.
-  if (id == active_tab_id_) return finish(tabs::SleepOutcome::kActive);
+  if (id == active_tab_id_ || id == SplitPartnerShown()) return finish(tabs::SleepOutcome::kActive);  // WS-001.
   if (tab->capturing) return finish(tabs::SleepOutcome::kCapturing);
   tabs::PageProbe checked = probe;
   checked.typed = tab->typed;

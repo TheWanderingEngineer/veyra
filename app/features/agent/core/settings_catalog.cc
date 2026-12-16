@@ -201,6 +201,11 @@ std::vector<Def> Build() {
         "other-sites: same-site links stay in the tab, other sites open a new tab.")
           .Choice({"new-tab", "same-tab", "other-sites"})
           .SettingsSet());
+  ADD(B("tabs.linkPreview", "tabs", "Link preview",
+        "How a link opens in the floating preview over the page: shift (Shift+click, default), alt (Alt+click), "
+        "longpress (hold the mouse on the link), off (Shift+click opens a new window).")
+          .Choice({"shift", "alt", "longpress", "off"})
+          .SettingsSet());
   ADD(B("synctabs.sidebar", "tabs", "Tabs from other devices in the sidebar",
         "Shows the open tabs of the user's other synced devices as a section of the sidebar.")
           .Bool()

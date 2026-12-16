@@ -176,6 +176,14 @@ export interface CommandArgs {
   'tabs.newGhost': NoArgs;
   /** minutes: one of the ghost durations, or 0 / absent for the profile's setting. */
   'tabs.setGhost': { id: number; ghost: boolean; minutes?: number };
+  // WS-001 split view (docs/bridge/splitview.md; split.dragOver is a call()). Link preview: closes it.
+  'split.open': { id: number; with?: number };
+  'split.separate': { id: number };
+  'split.swap': { id: number };
+  'split.orientation': { id: number; vertical: boolean };
+  'split.dragEnd': { id: number; drop: boolean };
+  'split.colors': { accent: string };
+  'linkPreview.close': NoArgs;
   'groups.create': { ids: number[]; title?: string; color?: GroupColor };
   'groups.update': { id: number; title?: string; color?: GroupColor; collapsed?: boolean };
   'groups.addTabs': { id: number; ids: number[] };
