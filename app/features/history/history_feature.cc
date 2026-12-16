@@ -206,6 +206,7 @@ class HistoryFeature::SyncAccess : public history::HistorySyncAccess {
     worker->Post([worker, task = std::move(task)](db::Database& db) { task(worker->healthy() ? &db : nullptr); });
   }
   void ChangedFromSync() override { NotifyChanged(shared_, /*from_sync=*/true); }
+  void ChangedLocally() override { NotifyChanged(shared_, /*from_sync=*/false); }
   void SetLocalChangeObserver(std::function<void()> observer) override { shared_->sync_observer = std::move(observer); }
 
  private:
