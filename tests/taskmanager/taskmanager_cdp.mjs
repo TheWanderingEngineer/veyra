@@ -33,8 +33,8 @@ const page = (title, body = '') =>
 const server = createServer((req, res) => {
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
   if (req.url.startsWith('/busy')) {
-    // Keeps one core about half busy, for the CPU column: a worker (timers of a background tab are throttled).
-    const worker = 'const tick=()=>{const t=performance.now();while(performance.now()-t<50){}setTimeout(tick,50);};tick();';
+    // Keeps one core busy, for the CPU column: a worker with no timers (a background tab's timers are throttled).
+    const worker = 'let n = 0; for (;;) n++;';
     return res.end(page('TM busy', `<script>new Worker(URL.createObjectURL(new Blob([${JSON.stringify(worker)}],{type:'text/javascript'})))</script>`));
   }
   res.end(page('TM fixture'));
@@ -118,7 +118,9 @@ function osProcess(pid) {
       } catch {
         /* footprint not available */
       }
-      const ps = execFileSync('/bin/ps', ['-o', 'rss=,%cpu=', '-p', String(pid)], { encoding: 'utf8' }).trim().split(/\s+/);
+      const ps = execFileSync('/bin/ps', ['-o', 'rss=,%cpu=', '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+        .trim()
+        .split(/\s+/);
       out.rss = Number(ps[0]) * 1024;
       out.cpu = Number(ps[1]);
       return out;
@@ -126,9 +128,12 @@ function osProcess(pid) {
     const script =
       `$p = Get-Process -Id ${pid} -ErrorAction Stop; ` +
       `$c = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter "IDProcess=${pid}" -ErrorAction SilentlyContinue | Select-Object -First 1; ` +
-      `"$($p.PrivateMemorySize64) $($p.WorkingSet64) $(if ($c) { $c.WorkingSetPrivate } else { -1 }) $($p.TotalProcessorTime.TotalMilliseconds)"`;
-    const v = execFileSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8' }).trim().split(/\s+/).map(Number);
-    return { pid, commit: v[0], workingSet: v[1], privateWorkingSet: v[2], cpuMs: v[3] };
+      `"$($p.PrivateMemorySize64) $($p.WorkingSet64) $(if ($c) { $c.WorkingSetPrivate } else { -1 }) $($p.TotalProcessorTime.TotalMilliseconds) $([DateTime]::UtcNow.Ticks / 10000)"`;
+    const v = execFileSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+      .trim()
+      .split(/\s+/)
+      .map(Number);
+    return { pid, commit: v[0], workingSet: v[1], privateWorkingSet: v[2], cpuMs: v[3], atMs: v[4] };
   } catch {
     return null;
   }
@@ -201,17 +206,36 @@ for (const r of [browserRow, fixtureRow, busyRow].filter(Boolean)) {
     const a = os0.get(r.pid);
     if (a && os.cpuMs >= a.cpuMs) {
       const cores = snap.cores || 1;
-      // Get-Process's CPU time over the wait, as a share of the machine (Task Manager's CPU column).
-      const osPct = ((os.cpuMs - a.cpuMs) / (4500 * cores)) * 100;
-      info(`${r.kind} pid ${r.pid}: CPU Veyra ${snap3.rows.find((x) => x.pid === r.pid)?.cpu?.toFixed(2)}% vs OS ${osPct.toFixed(2)}% of ${cores} logical cores`);
+      // Get-Process's CPU time between its two reads, as a share of the machine (Task Manager's CPU column).
+      const osPct = ((os.cpuMs - a.cpuMs) / (Math.max(1, os.atMs - a.atMs) * cores)) * 100;
+      const ourPct = snap3.rows.find((x) => x.pid === r.pid)?.cpu ?? 0;
+      info(`${r.kind} pid ${r.pid}: CPU Veyra ${ourPct.toFixed(2)}% vs OS ${osPct.toFixed(2)}% of ${cores} logical cores`);
     }
   }
+}
+if (!mac && busyRow) {
+  // The busy tab's CPU against Get-Process's CPU time over about the same seconds (each snapshot's rate covers the
+  // time since the one before, by the test or the page's own refresh): six samples about 1 s apart, averaged (the
+  // worker's share moves with whatever else the machine runs).
+  let ours = 0;
+  let theirs = 0;
+  let prev = osProcess(busyRow.pid);
+  for (let k = 0; k < 6; k++) {
+    await sleep(1000);
+    const sn = await tmCall('taskmanager.snapshot');
+    const o = osProcess(busyRow.pid);
+    if (!o || !prev) break;
+    ours += sn.rows.find((x) => x.pid === busyRow.pid)?.cpu ?? 0;
+    theirs += ((o.cpuMs - prev.cpuMs) / (Math.max(1, o.atMs - prev.atMs) * (snap.cores || 1))) * 100;
+    prev = o;
+  }
+  ours /= 6;
+  theirs /= 6;
+  check(Math.abs(ours - theirs) <= Math.max(1, 0.3 * theirs), "the busy tab's CPU matches the OS's CPU time (average of 6, 30% / 1 point)", `${ours.toFixed(2)} vs ${theirs.toFixed(2)}`);
 }
 const busyCpu = snap3.rows.find((x) => x.pid === busyRow?.pid)?.cpu ?? 0;
 const quietCpu = snap3.rows.find((x) => x.pid === fixtureRow?.pid)?.cpu ?? 0;
 check(busyCpu > quietCpu, 'the busy tab shows more CPU than the quiet one', `${busyCpu.toFixed(2)} vs ${quietCpu.toFixed(2)}`);
-const busyWant = mac ? 50 : 50 / (snap.cores || 1);
-check(busyCpu > busyWant * 0.4 && busyCpu < busyWant * 1.8, `the busy tab's CPU is about ${busyWant.toFixed(1)}%`, busyCpu.toFixed(2));
 
 // ---------------------------------------------------------------- sorting and keyboard
 const order = () => tm.js('[...document.querySelectorAll("tbody tr")].map((r) => r.dataset.pid)');

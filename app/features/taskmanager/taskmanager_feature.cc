@@ -66,6 +66,7 @@ struct TmState {
   uint64_t replies_needed = 0;  // RepliesReceived() value that means every frame answered
   bool replies_done = false;
   bool sample_done = false;
+  int64_t sample_ms = 0;  // when the OS sample (CPU times) was taken: the CPU rate's clock
   int64_t started_ms = 0;
   std::vector<ProcInfo> procs;
   std::vector<VeyraWindow::PageBrowser> pages;
@@ -212,10 +213,11 @@ void MaybeFinish(bool timed_out) {
   process_report::SetReplyListener(nullptr);
   const int64_t now = MonoMs();
   std::map<int64_t, double> cpu;
+  // CPU time over the time between samples (not between replies, which wait for slow renderers).
   std::set<int64_t> pids;
   for (const ProcInfo& p : s.procs) {
     pids.insert(p.pid);
-    if (auto c = s.cpu.Update(p.pid, p.start_id, p.cpu_ns, now, meters::LogicalCores(), kCpuOfMachine)) {
+    if (auto c = s.cpu.Update(p.pid, p.start_id, p.cpu_ns, s.sample_ms, meters::LogicalCores(), kCpuOfMachine)) {
       cpu[p.pid] = *c;
     }
   }
@@ -267,10 +269,12 @@ void StartSnapshot(BridgeCallback callback) {
   CefPostTask(TID_FILE_USER_VISIBLE, base::BindOnce(
                                          [](uint64_t sq) {
                                            std::vector<ProcInfo> procs = ToProcInfo(meters::SampleProcessDetails());
-                                           PostToUi([sq, procs = std::move(procs)]() mutable {
+                                           const int64_t at = MonoMs();
+                                           PostToUi([sq, at, procs = std::move(procs)]() mutable {
                                              TmState& st = S();
                                              if (!st.busy || st.seq != sq) return;
                                              st.procs = std::move(procs);
+                                             st.sample_ms = at;
                                              st.sample_done = true;
                                              MaybeFinish(false);
                                            });
