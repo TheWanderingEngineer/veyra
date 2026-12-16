@@ -129,7 +129,7 @@ const ids = (await tabs()).filter((t) => t.url.startsWith(base)).map((t) => t.id
 await sidebar.bridge('tabs.pin', { id: ids[0], pinned: true });
 await sidebar.bridge('groups.create', { ids: [ids[2], ids[3]], title: 'Work', color: 'blue' });
 await sidebar.bridge('tabs.new', { url: 'veyra://newtab/' });
-await sidebar.bridge('tabs.new', { url: 'veyra://settings/appearance' });
+await sidebar.bridge('tabs.new', { url: 'veyra://settings/#appearance' });
 const settings = await Page.open((t) => t.url.startsWith('veyra://settings'));
 await settings.until(`!!document.querySelector('input[name="color-theme"]')`, 15000);
 const newtab = await Page.open((t) => t.url.startsWith('veyra://newtab'));
