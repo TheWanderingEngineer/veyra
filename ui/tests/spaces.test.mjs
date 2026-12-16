@@ -154,10 +154,10 @@ test('dropping tabs on a space button, and the tab menu entries', () => {
   assert.match(src('components/spaces/Switcher.svelte'), /data-space-id=\{s\.id\}/);
   const menu = src('components/TabMenu.svelte');
   assert.match(menu, /label: 'Move to space'/);
+  assert.match(menu, /spaces\.spaces\.length < 2\) return \[\]/); // One space: the menu stays as it was.
   assert.match(menu, /spaceEntry\(\{ ids: \[id\] \}\)/, 'one tab');
   assert.match(menu, /spaceEntry\(\{ ids: all \}\)/, 'the selection');
   assert.match(menu, /spaceEntry\(\{ group: g\.id \}\)/, 'a group');
-  assert.match(menu, /if \(ui\.private \|\| !spaces\.spaces\.length\) return \[\]/);
 });
 
 test('switcher: keyboard reachable, one tab stop, names readable, tint from tokens', () => {

@@ -205,9 +205,9 @@
   }
 
   // WS-002: "Move to space ▸" (the other spaces, then a new one); spaces/host.ts fills |spaces| (never in private
-  // windows).
+  // windows). Only with two spaces or more: until the user adds one, the menu stays as it was.
   function spaceEntry(target: { ids?: number[]; group?: number }): Entry[] {
-    if (ui.private || !spaces.spaces.length) return [];
+    if (ui.private || spaces.spaces.length < 2) return [];
     return [
       {
         label: 'Move to space',
