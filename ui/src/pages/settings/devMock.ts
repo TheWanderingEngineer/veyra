@@ -93,6 +93,7 @@ const prefs: Record<string, MockPref> = {
   'appearance.groupTitleWeight': { value: 'semibold', default: 'semibold', choices: ['regular', 'semibold', 'bold'], editable: true },
   'appearance.stickyNewTab': { value: true, default: true, editable: true },
   'tabs.linkClick': { value: 'new-tab', default: 'new-tab', choices: ['new-tab', 'same-tab', 'other-sites'], editable: true },
+  'tabs.linkPreview': { value: 'shift', default: 'shift', choices: ['shift', 'alt', 'longpress', 'off'], editable: true },
   'tabs.afterClose': { value: 'recent', default: 'recent', choices: ['recent', 'next'], editable: true },
   'appearance.autoHideSidebar': { value: false, default: false, editable: true },
   'appearance.autoHideReveal': { value: 'quick', default: 'quick', choices: ['instant', 'quick', 'normal', 'relaxed'], editable: true },

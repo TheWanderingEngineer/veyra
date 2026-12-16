@@ -166,6 +166,7 @@ const std::vector<KeySpec>& EditableKeys() {
                    {std::begin(kGroupTitleWeights), std::end(kGroupTitleWeights)}});
     out.push_back({kStickyNewTabKey, Kind::kBool});
     out.push_back({kLinkClickKey, Kind::kEnum, {std::begin(kLinkClickModes), std::end(kLinkClickModes)}});
+    out.push_back({kLinkPreviewKey, Kind::kEnum, {std::begin(kLinkPreviewModes), std::end(kLinkPreviewModes)}});  // WS-001
     out.push_back({kHoverCardsKey, Kind::kBool});
     out.push_back({kHoverThumbnailsKey, Kind::kBool});
     out.push_back({kDuplicateNoticeKey, Kind::kBool});

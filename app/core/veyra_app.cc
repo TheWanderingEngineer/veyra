@@ -22,6 +22,7 @@
 #include "app/core/perf_markers.h"
 #include "app/core/profile_picker.h"
 #include "app/core/link_click_renderer.h"
+#include "app/core/link_preview_renderer.h"
 #include "app/core/media_devices_renderer.h"
 #include "app/core/tab_audio_renderer.h"
 #include "app/core/test_hooks.h"
@@ -528,6 +529,7 @@ void VeyraApp::OnBrowserCreated(CefRefPtr<CefBrowser> browser,
   }
 #endif
   ShieldsBrowserCreated(browser, extra_info);  // SHLD-006 scriptlet rules + policy
+  LinkPreviewBrowserCreated(browser, extra_info);  // WS-001 link preview mode
 }
 
 void VeyraApp::OnBrowserDestroyed(CefRefPtr<CefBrowser> browser) {
@@ -537,6 +539,7 @@ void VeyraApp::OnBrowserDestroyed(CefRefPtr<CefBrowser> browser) {
 #endif
   edit_focus_.erase(browser->GetIdentifier());
   ShieldsBrowserDestroyed(browser);
+  LinkPreviewBrowserDestroyed(browser);  // WS-001
 }
 
 void VeyraApp::OnFocusedNodeChanged(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
@@ -580,6 +583,7 @@ void VeyraApp::OnContextCreated(CefRefPtr<CefBrowser> browser,
   InstallTabAudioWatch(frame, context);         // TAB-005, web frames only
   InstallPasswordWatch(frame, context);         // PWD-002, http(s) frames only
   InstallLinkClickWatch(frame, context);        // TAB-015, http(s) top frames only
+  InstallLinkPreviewWatch(browser, frame, context);  // WS-001, http(s) top frames of tabs only
   InstallTranslateWatch(frame, context);        // TRN-004/006, http(s) top frames only
   // Only the internal UI origin gets the bridge function. The browser process
   // re-checks the origin of every query (SEC-006, SEC-009).
@@ -595,6 +599,7 @@ void VeyraApp::OnContextReleased(CefRefPtr<CefBrowser> browser,
   ReleaseTabAudioWatch(frame, context);  // TAB-005
   ReleasePasswordWatch(frame, context);  // PWD-002
   ReleaseLinkClickWatch(frame, context);  // TAB-015
+  ReleaseLinkPreviewWatch(frame, context);  // WS-001
   ReleaseTranslateWatch(frame, context);  // TRN-004/006
   ReleaseFingerprintGuard(frame, context);  // PRIV-018
 #if defined(OS_MAC)
@@ -618,6 +623,8 @@ bool VeyraApp::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
   if (source_process == PID_BROWSER && HandleTranslateMessage(browser, frame, message)) return true;
   // SHLD-006/007: Shields policy, scriptlet rules, content agent, picker.
   if (source_process == PID_BROWSER && HandleShieldsRendererMessage(browser, frame, message)) return true;
+  // WS-001: the link preview setting changed.
+  if (source_process == PID_BROWSER && HandleLinkPreviewMessage(browser, message)) return true;
   return renderer_router_ && renderer_router_->OnProcessMessageReceived(
                                  browser, frame, source_process, message);
 }

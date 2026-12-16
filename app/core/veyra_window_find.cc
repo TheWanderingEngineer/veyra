@@ -139,13 +139,19 @@ void VeyraWindow::OnFindBarClosed() {
 
 CefRect VeyraWindow::FindBarBoundsPx(const find_in_page::TabFind& find) {
   if (!tab_area_) return CefRect();
-  const CefRect area = ClientRectPx(tab_area_);
+  CefRect area = ClientRectPx(tab_area_);
+  int page_x = area.x - TabOverlayPx();
+  // WS-001: in a split view, the bar of the focused pane.
+  if (const CefRect pane = SplitActivePaneClientPx(); !pane.IsEmpty()) {
+    area = pane;
+    page_x = pane.x;
+  }
   const float scale = DeviceScale();
   window::Rect match;
   if (!find.match.empty()) {
     // The active match comes in the page's DIP (view coordinates).
     auto px = [scale](int v) { return static_cast<int>(std::lround(v * scale)); };
-    match = {area.x - TabOverlayPx() + px(find.match.x), area.y + px(find.match.y), px(find.match.width),
+    match = {page_x + px(find.match.x), area.y + px(find.match.y), px(find.match.width),
              px(find.match.height)};
   }
   const window::Rect bar =

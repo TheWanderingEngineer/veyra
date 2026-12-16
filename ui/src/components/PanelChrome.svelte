@@ -136,6 +136,11 @@
     const stopReadingList = startReadingList(aside);
     // AGT-004/005: Claude's approval cards, the glow and pill with Stop (agent/host.svelte.ts, overlay lazy).
     const stopAgent = startAgent(aside);
+    // WS-001: the rows of a split view pair look joined (lib/splitMarks.ts, lazy).
+    let stopSplit: (() => void) | undefined;
+    void import('../lib/splitMarks').then((m) => {
+      if (!gone) stopSplit = m.startSplitMarks(aside);
+    });
     // TAB-017: rows the tab list creates later (a group expanded, a tab moved) get their ghost mark too.
     const rows = new MutationObserver(markGhosts);
     rows.observe(aside, { childList: true, subtree: true });
@@ -165,6 +170,7 @@
       stopExtensionMenu();
       gone = true;
       stopTranslate?.();
+      stopSplit?.();
       stopVpn?.();
       stopSpaces?.();
       aside.removeEventListener('pointerenter', enter);

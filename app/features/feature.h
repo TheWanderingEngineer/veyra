@@ -101,6 +101,11 @@ struct TabInfo {
   bool ghost = false;
   int ghost_minutes = 0;
   int64_t ghost_last_used_ms = 0;
+  // WS-001: the split view pair the tab is in: a window-local number shared by the two tabs (0: none), the first
+  // (left / top) pane's share in permille and whether the panes are one above the other (session, schema v13).
+  int split = 0;
+  int split_ratio = 500;
+  bool split_vertical = false;
   // WS-002: the space the tab is in (app/features/spaces/core/space_list.h) and TAB-013: when it was last used
   // (wall ms; the active tab: when it was shown).
   std::string space;
@@ -139,6 +144,9 @@ struct RestoredTab {
   int64_t ghost_last_used_ms = 0;
   bool muted = false;  // TAB-005: restored muted.
   bool keep_awake = false;  // MEM-009: restored "Never sleep this tab".
+  int split = 0;  // WS-001: TabInfo::split* (tabs with the same number come back as a pair).
+  int split_ratio = 500;
+  bool split_vertical = false;
   std::string space;           // WS-002: TabInfo::space ("" = the window's first space).
   int64_t last_used_ms = 0;    // TAB-013: TabInfo::last_used_ms (0 = unknown).
 };

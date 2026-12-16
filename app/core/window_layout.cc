@@ -272,6 +272,87 @@ std::vector<uint32_t> DrawCaptionGlyph(CaptionGlyph glyph, int size, int stroke,
   return out;
 }
 
+// ------------------------------------------------------------- split view
+
+namespace {
+
+int DipToPx(int dip, float scale) {
+  return std::max(0, static_cast<int>(std::lround(dip * (scale > 0 ? scale : 1.0f))));
+}
+
+Rect InsetRect(const Rect& r, int by) {
+  return Rect{r.x + by, r.y + by, std::max(0, r.width - 2 * by), std::max(0, r.height - 2 * by)};
+}
+
+}  // namespace
+
+int ClampSplitRatio(int ratio, int extent_px, bool vertical, float scale) {
+  ratio = std::clamp(ratio, kSplitRatioMin, kSplitRatioMax);
+  const int room = extent_px - DipToPx(kSplitGapDip, scale);
+  const int min_pane =
+      DipToPx((vertical ? kSplitMinPaneHeightDip : kSplitMinPaneDip) + 2 * kSplitRingDip, scale);
+  // No room for two minimum panes: halves (each gets what there is).
+  if (room <= 0 || room < 2 * min_pane) return kSplitRatioDefault;
+  const int lo = static_cast<int>((static_cast<int64_t>(min_pane) * 1000 + room - 1) / room);
+  return std::clamp(ratio, std::max(lo, kSplitRatioMin), std::min(1000 - lo, kSplitRatioMax));
+}
+
+SplitGeometry LayoutSplit(const Rect& area, int ratio, bool vertical, float scale) {
+  SplitGeometry g;
+  const int extent = std::max(0, vertical ? area.height : area.width);
+  const int gap = std::min(DipToPx(kSplitGapDip, scale), extent);
+  const int room = extent - gap;
+  const int r = ClampSplitRatio(ratio, extent, vertical, scale);
+  const int a = static_cast<int>((static_cast<int64_t>(room) * r + 500) / 1000);
+  const int b = room - a;
+  if (vertical) {
+    g.first_slot = Rect{area.x, area.y, area.width, a};
+    g.divider = Rect{area.x, area.y + a, area.width, gap};
+    g.second_slot = Rect{area.x, area.y + a + gap, area.width, b};
+  } else {
+    g.first_slot = Rect{area.x, area.y, a, area.height};
+    g.divider = Rect{area.x + a, area.y, gap, area.height};
+    g.second_slot = Rect{area.x + a + gap, area.y, b, area.height};
+  }
+  const int ring = DipToPx(kSplitRingDip, scale);
+  g.first = InsetRect(g.first_slot, ring);
+  g.second = InsetRect(g.second_slot, ring);
+  return g;
+}
+
+int SplitRatioAt(int pos_px, const Rect& area, bool vertical, float scale) {
+  const int extent = std::max(0, vertical ? area.height : area.width);
+  const int gap = std::min(DipToPx(kSplitGapDip, scale), extent);
+  const int room = extent - gap;
+  if (room <= 0) return kSplitRatioDefault;
+  const int64_t first = static_cast<int64_t>(pos_px) - gap / 2;
+  const int64_t ratio = (first * 1000 + room / 2) / room;
+  return ClampSplitRatio(static_cast<int>(std::clamp<int64_t>(ratio, 0, 1000)), extent, vertical, scale);
+}
+
+SplitZone SplitDropZoneAt(int x, int y, const Rect& area) {
+  if (area.empty() || !area.Contains(x, y)) return SplitZone::kNone;
+  const int edge = static_cast<int>(static_cast<int64_t>(area.width) * kSplitDropEdgePermille / 1000);
+  if (x < area.x + edge) return SplitZone::kLeft;
+  if (x >= area.right() - edge) return SplitZone::kRight;
+  return SplitZone::kNone;
+}
+
+PreviewGeometry LayoutPreview(int area_width_dip, int area_height_dip) {
+  PreviewGeometry g;
+  const int max_w = std::max(0, area_width_dip - 2 * kPreviewMarginDip);
+  const int max_h = std::max(0, area_height_dip - 2 * kPreviewMarginDip);
+  const int w = std::clamp(static_cast<int>(std::lround(area_width_dip * 0.75)),
+                           std::min(kPreviewMinWidthDip, max_w), max_w);
+  const int h = std::clamp(static_cast<int>(std::lround(area_height_dip * 0.86)),
+                           std::min(kPreviewMinHeightDip, max_h), max_h);
+  g.card = Rect{(area_width_dip - w) / 2, (area_height_dip - h) / 2, w, h};
+  // The card's 1 DIP border stays visible around the page.
+  g.page = Rect{g.card.x + 1, g.card.y + kPreviewHeaderDip, std::max(0, w - 2),
+                std::max(0, h - kPreviewHeaderDip - 1)};
+  return g;
+}
+
 std::optional<uint32_t> ParseHexColor(std::string_view text) {
   if (text.size() != 7 || text[0] != '#') return std::nullopt;
   uint32_t rgb = 0;

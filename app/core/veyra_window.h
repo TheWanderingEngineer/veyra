@@ -43,9 +43,11 @@
 #include "app/core/tabs/tab_strip_model.h"
 #include "app/core/tabs/ghost_tabs.h"
 #include "app/core/tabs/smart_title.h"
+#include "app/core/tabs/split_pairs.h"
 #include "app/core/tabs/tab_undo.h"
 #include "app/core/window_layout.h"
 #include "app/features/feature.h"
+#include "app/platform/split_host.h"
 #include "app/features/menubar/core/menu_model.h"
 #include "app/features/spaces/core/space_list.h"
 #include "app/features/spaces/core/tab_tidy.h"
@@ -73,6 +75,7 @@ class BookmarksBarView;
 class BrowserProfile;
 class ExtensionAgent;
 class FindBar;
+class LinkPreview;  // app/core/link_preview.h (WS-001)
 namespace platform {
 struct CapturedPixels;  // app/platform/thumbnail.h
 }
@@ -1695,6 +1698,98 @@ class VeyraWindow : public CefWindowDelegate,
   void FillTabsPlus2State(CefRefPtr<CefDictionaryValue> out, const Tab& tab) const;
   bool ShortTitlesEnabled() const;
 
+  // ---- Split view (WS-001, app/core/veyra_window_split.cc) and link preview
+  // (app/core/veyra_window_preview.cc). Bridge: docs/bridge/splitview.md.
+  // split.* commands (true if |cmd| is one; it replied).
+  bool HandleSplitCommand(const std::string& cmd, CefRefPtr<CefDictionaryValue> args,
+                          CefRefPtr<Callback> callback);
+  // ApplyTabVisibility / OnTabAreaLayoutChanged: shows the active tab's pair
+  // (or a drop preview) and returns true; false: no pair on screen (a partner
+  // shown until now is hidden), the caller shows the active tab as usual.
+  bool LayoutSplitPanes();
+  // The pair on screen (the active tab's; none in a page's full screen).
+  const tabs::SplitPair* ShownSplitPair() const;
+  // The tab shown next to the active tab (0: none).
+  int SplitPartnerShown() const;
+  // NotifyStripChanged, first: pairs back together, ended ones dropped.
+  void OnSplitStripChanged();
+  // |id| leaves the strip (closing, moving away): its pair ends; returns the
+  // partner (0: none).
+  int EndSplitOf(int id);
+  void FillSplitState(CefRefPtr<CefDictionaryValue> out, const Tab& tab) const;
+  void FillSplitInfo(TabInfo& info) const;
+  // The pairs for the sidebar ("split.state" event and call: {pairs: [{first, second, vertical}]}).
+  CefRefPtr<CefDictionaryValue> SplitStateData() const;
+  void PushSplitState();
+  uint32_t SplitAccent() const;
+  // The focused pane's page in client pixels while a split view shows (empty: none; the find bar).
+  CefRect SplitActivePaneClientPx() const;
+  void OnSplitDividerDrag(int pos_px, bool done);
+  bool SetSplitRatio(int tab_id, int ratio, bool save);
+  void FocusSplitPane(int pane);
+  // OnGotFocus: the other pane's page took the focus (a click): it becomes active.
+  void OnSplitPaneFocused(CefRefPtr<CefBrowser> browser);
+  // |first| (left / top) and |second| as a pair, |focus| active; |anchor|:
+  // the tab that keeps its place in the list (the other one joins it).
+  bool SplitTabs(int first, int second, int focus, int anchor);
+  bool SeparateSplit(int tab_id);
+  bool SwapSplit(int tab_id);
+  bool SetSplitVertical(int tab_id, bool vertical);
+  int SplitPartnerFor(int tab_id) const;
+  // WS-002: every strip of the window (the shown space first, then the parked ones), for pair numbers.
+  std::vector<const tabs::TabStripModel*> SplitStrips() const;
+  // "Open in split view" on |tab_id| (tab menu, split.toggle).
+  bool OpenSplitFor(int tab_id);
+  bool ToggleSplit();
+  // "Open link in split view": |url| in a new tab next to |opener_id|.
+  bool OpenLinkInSplit(int opener_id, const std::string& url);
+  // Session restore (OpenInitialTabs): pairs by their saved numbers.
+  void NoteRestoredSplit(int tab_id, const RestoredTab& restored);
+  void RestoreSplits();
+  // A tab dragged from the tab list over the page area (split.dragOver /
+  // split.dragEnd): -1 left, 1 right, 0 no drop zone.
+  int SplitDragOver(int tab_id, int x_dip, int y_dip);
+  bool SplitDragEnd(int tab_id, bool drop);
+  tabs::SplitPairs split_;
+  std::unique_ptr<platform::SplitBackdrop> split_backdrop_;
+  std::map<int, int> split_last_index_;  // Pair tabs' strip indices at the last normalize.
+  std::vector<tabs::SplitPairs::SavedTab> split_restored_;
+  int split_anchor_ = 0;
+  int split_drop_tab_ = 0;
+  int split_drop_zone_ = 0;
+  uint32_t split_accent_ = 0;  // 0: from the theme's darkness.
+  bool split_shown_ = false;
+  bool split_ratio_dirty_ = false;
+  int split_opened_ = 0;  // Tests.
+  std::string split_state_sent_;  // The last "split.state" event (JSON), sent again only when it changes.
+  // Link preview (Shift+click by default, setting tabs.linkPreview): a
+  // floating card over the page area with a real page (same profile, Shields)
+  // and its own small chrome page (veyra://preview/). Esc or a click outside
+  // closes it; "Open as tab" / "Open in split view" keep the page.
+  friend class LinkPreview;
+  bool HandlePreviewCommand(const std::string& cmd, CefRefPtr<CefDictionaryValue> args,
+                            CefRefPtr<Callback> callback);
+  // The setting: "shift" (default), "alt", "longpress", "off".
+  std::string LinkPreviewMode() const;
+  // Opens |url| from |opener_id|'s page in the preview; false if it cannot.
+  bool OpenLinkPreview(int opener_id, const std::string& url);
+  void CloseLinkPreview(bool animate);
+  // The preview's page as a tab (|split|: next to its opener, in a split view).
+  void OpenLinkPreviewAsTab(bool split);
+  void LayoutLinkPreview();
+  // The renderer's watch reported an Alt+click / long press on a link.
+  void OnLinkPreviewReport(CefRefPtr<CefBrowser> browser, CefRefPtr<CefProcessMessage> message);
+  // A link preview setting change reaches the pages' renderer watches.
+  void OnLinkPreviewPrefChanged();
+  // From LinkPreview: it finished (its browsers close) / its last browser closed.
+  void OnLinkPreviewFinished(LinkPreview* preview);
+  void OnLinkPreviewGone(LinkPreview* preview);
+  // CanClose: every preview closes at once; true when none is left.
+  bool TryCloseLinkPreviews();
+  CefRefPtr<LinkPreview> link_preview_;
+  std::vector<CefRefPtr<LinkPreview>> link_previews_closing_;  // Finished, browsers still closing.
+  int link_previews_opened_ = 0;  // Tests.
+  int64_t link_preview_menu_ms_ = 0;  // A context menu command ran (its "new window" is not a Shift+click).
   // ---- WS-002 Spaces and TAB-013 tidy (app/core/veyra_window_spaces.cc, docs/bridge/spaces.md). strip_ holds
   // the shown space's tabs; the other spaces' tabs wait in their own strips, hidden (lazy once they sleep). With
   // one space nothing is parked and the window works as before.

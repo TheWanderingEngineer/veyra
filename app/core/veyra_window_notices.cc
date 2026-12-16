@@ -147,6 +147,7 @@ void VeyraWindow::OnGotFocus(CefRefPtr<CefBrowser> browser) {
   // A tab moved to another window (TAB-002): that window's focus.
   if (VeyraWindow* owner = MovedTabOwner(browser)) return owner->OnGotFocus(browser);
   last_focused_browser_id_ = browser ? browser->GetIdentifier() : 0;
+  OnSplitPaneFocused(browser);  // WS-001: a click into the other pane focuses it.
 }
 
 void VeyraWindow::ResolveHungTab(int tab_id, bool close_page) {

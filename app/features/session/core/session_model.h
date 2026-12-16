@@ -113,6 +113,9 @@ class SessionModel {
     bool keep_awake = false;  // MEM-009.
     std::string space;          // WS-002.
     int64_t last_used_ms = 0;   // TAB-013.
+    int split = 0;  // WS-001 (TabState::split*).
+    int split_ratio = 500;
+    bool split_vertical = false;
 
     bool operator==(const Tab&) const = default;
   };

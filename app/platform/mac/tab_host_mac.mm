@@ -38,6 +38,7 @@
 //   window becomes key again (TabContainerMac::WatchKeyStatus).
 
 #include "app/platform/tab_host.h"
+#include "app/platform/split_host.h"
 
 #include "include/cef_command_line.h"
 #include "veyra_build_config.h"
@@ -96,6 +97,10 @@ struct OwnTabWindow {
   int page_offset = 0;  // DIP of the page hidden left of the window (under the panel).
   bool had_keys = false;  // The page had the keys when another window took them (WatchKeyWindows).
   bool page_fullscreen = false;  // Chromium believes the window is in full screen (KeepTabWindowsOutOfFullScreen).
+  // WS-001 split view (SetTabWindowRect): over this part of the container (pixels) instead of all of it.
+  bool in_pane = false;
+  CefRect pane_px;
+  int bottom_radius_px = 0;  // WS-001 link preview: its page's rounded bottom corners (SetTabWindowBottomRadius).
   id __strong observer = nil;  // NSWindowDidChangeOcclusionStateNotification.
 };
 
@@ -164,6 +169,17 @@ NSRect ContainerScreenFrame(NSView* container) {
   return [w convertRectToScreen:[container convertRect:container.bounds toView:nil]];
 }
 
+// WS-001: the part |px| (pixels, top-left origin, clipped to the container) of
+// the (flipped) container in Cocoa screen coordinates.
+NSRect ContainerPartScreenFrame(NSView* container, const CefRect& px) {
+  NSWindow* w = container.window;
+  if (!w) return NSZeroRect;
+  const CGFloat s = w.backingScaleFactor > 0 ? w.backingScaleFactor : 1;
+  const NSRect part = NSIntersectionRect(NSMakeRect(px.x / s, px.y / s, px.width / s, px.height / s), container.bounds);
+  if (NSIsEmptyRect(part)) return NSZeroRect;
+  return [w convertRectToScreen:[container convertRect:part toView:nil]];
+}
+
 // Cocoa screen rect -> CEF screen DIP (top-left origin of the primary
 // display; app/platform/mac/popup_window_mac.mm).
 CefRect CefScreenRect(NSRect r) {
@@ -211,15 +227,34 @@ void UpdateCorners(NSWindow* w) {
   layer.masksToBounds = want > 0;
 }
 
+// WS-001: rounds the bottom corners of |view|'s layer by |radius| points.
+void ApplyBottomRadius(NSView* view, CGFloat radius) {
+  if (!view) return;
+  view.wantsLayer = YES;
+  CALayer* layer = view.layer;
+  if (!layer) return;
+  const CACornerMask bottom = view.isFlipped ? (kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner)
+                                             : (kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner);
+  if (layer.cornerRadius == radius && layer.maskedCorners == bottom) return;
+  layer.cornerRadius = radius;
+  layer.cornerCurve = kCACornerCurveContinuous;
+  layer.maskedCorners = bottom;
+  layer.masksToBounds = radius > 0;
+}
+
 // Moves the own tab window |o| exactly over its container.
 void PlaceOwnWindow(const OwnTabWindow& o) {
   NSView* container = o.container;
   NSWindow* w = o.window;
   if (!container || !w || !container.window || !o.cef) return;
-  const NSRect target = ContainerScreenFrame(container);
+  const NSRect target = o.in_pane ? ContainerPartScreenFrame(container, o.pane_px) : ContainerScreenFrame(container);
   if (NSIsEmptyRect(target)) return;
   if (!NSEqualRects(w.frame, target)) o.cef->SetBounds(CefScreenRect(target));
   UpdateCorners(w);
+  if (o.bottom_radius_px > 0) {
+    const CGFloat s = container.window.backingScaleFactor > 0 ? container.window.backingScaleFactor : 1;
+    ApplyBottomRadius(w.contentView, o.bottom_radius_px / s);
+  }
 }
 
 // Shows a hidden own tab window without making it key (CefWindow::Show()
@@ -855,6 +890,7 @@ void SetTabWindowVisible(CefWindowHandle browser_window,
   if (OwnTabWindow* o = OwnWindowFor(browser_window)) {
     NSWindow* w = o->window;
     o->shown = visible;
+    if (visible) o->in_pane = false;  // WS-001: over the whole container again.
     if (!visible) {
       if (w.visible) o->cef->Hide();
       return;
@@ -1020,5 +1056,77 @@ void FocusNativeWindow(CefWindowHandle window) {
 }
 
 bool PostTestInputToTabWindow(CefWindowHandle) { return false; }
+
+// WS-001 split view (app/platform/split_host.h).
+void SetTabWindowRect(CefWindowHandle browser_window, const CefRect& rect_px) {
+  if (OwnTabWindow* o = OwnWindowFor(browser_window)) {
+    o->shown = true;
+    o->in_pane = true;
+    o->pane_px = rect_px;
+    PlaceOwnWindow(*o);
+    // A pane starting left of the container (the panel peeks over the page):
+    // the page keeps its size, its left part lies outside the window (as in
+    // SetTabWindowVisible).
+    NSView* container = o->container;
+    const int offset = rect_px.x < 0 ? static_cast<int>(std::lround(-rect_px.x / ScaleOf(container))) : 0;
+    if (offset != o->page_offset) {
+      o->page_offset = offset;
+      if (offset == 0) {
+        o->cef->SetToFillLayout();
+      } else {
+        CefBoxLayoutSettings settings;
+        settings.horizontal = true;
+        settings.inside_border_insets.left = -offset;
+        settings.cross_axis_alignment = CEF_AXIS_ALIGNMENT_STRETCH;
+        settings.default_flex = 1;
+        o->cef->SetToBoxLayout(settings);
+      }
+      o->cef->Layout();
+    }
+    NSWindow* w = o->window;
+    if (!w.visible) ShowOwnWindowInactive(*o);
+    return;
+  }
+  NSView* view = FindTabView(browser_window);
+  if (!view) return;
+  const NSRect frame = FrameInParent(view.superview, rect_px, ScaleOf(view));
+  if (!NSEqualRects(view.frame, frame)) [view setFrame:frame];
+  if (view.hidden) [view setHidden:NO];
+}
+
+void SetTabWindowBottomRadius(CefWindowHandle browser_window, int radius_px) {
+  if (OwnTabWindow* o = OwnWindowFor(browser_window)) {
+    o->bottom_radius_px = std::max(0, radius_px);
+    NSWindow* w = o->window;
+    NSView* container = o->container;
+    if (w && container) ApplyBottomRadius(w.contentView, o->bottom_radius_px / ScaleOf(container));
+    return;
+  }
+  NSView* view = FindTabView(browser_window);
+  if (view) ApplyBottomRadius(view, std::max(0, radius_px) / ScaleOf(view));
+}
+
+void RaiseTabWindow(CefWindowHandle browser_window) {
+  if (OwnWindowFor(browser_window)) return;
+  NSView* view = FindTabView(browser_window);
+  NSView* parent = view.superview;
+  if (!view || !parent || parent.subviews.lastObject == view) return;
+  [parent addSubview:view positioned:NSWindowAbove relativeTo:nil];
+}
+
+CefRect TabWindowRect(CefWindowHandle browser_window) {
+  const CefSize size = TabWindowSize(browser_window);
+  int y = 0;
+  if (OwnTabWindow* o = OwnWindowFor(browser_window)) {
+    NSView* container = o->container;
+    NSWindow* w = o->window;
+    if (container && w) {
+      y = static_cast<int>(std::lround((NSMaxY(ContainerScreenFrame(container)) - NSMaxY(w.frame)) * ScaleOf(container)));
+    }
+  } else if (NSView* view = FindTabView(browser_window)) {
+    y = static_cast<int>(std::lround(NSMinY(view.frame) * ScaleOf(view)));
+  }
+  return CefRect(TabWindowX(browser_window), y, size.width, size.height);
+}
 
 }  // namespace veyra::platform
