@@ -23,55 +23,77 @@
     text: string; // "Ctrl+Shift+N" / "⇧⌘N"
     aria: string; // "Control+Shift+N" / "Meta+Shift+N"
   }
-  /** A Ctrl/Cmd shortcut in the platform's style. */
+  /** A Ctrl/Cmd shortcut in the platform's style (the default, until the registry's answer is in). */
   const keys = (key: string, shift = false, alt = false): Keys => ({
-    text: mac ? `${alt ? '⌥' : ''}${shift ? '⇧' : ''}⌘${key}` : `Ctrl+${shift ? 'Shift+' : ''}${alt ? 'Alt+' : ''}${key}`,
+    text: mac ? `${alt ? '⌥' : ''}${shift ? '⇧' : ''}⌘${key}` : `Ctrl+${alt ? 'Alt+' : ''}${shift ? 'Shift+' : ''}${key}`,
     aria: `${mac ? 'Meta' : 'Control'}+${shift ? 'Shift+' : ''}${alt ? 'Alt+' : ''}${key}`,
   });
+
+  // KEY-002: the hints follow the user's own shortcuts (commands.list, asked on every open; docs/bridge/commands.md).
+  let live = $state.raw<Map<string, Keys | null> | null>(null);
+  void call('commands.list')
+    .then((r) => {
+      const m = new Map<string, Keys | null>();
+      const list = (r as { commands?: unknown }).commands;
+      for (const c of Array.isArray(list) ? list.slice(0, 1000) : []) {
+        const k = (c as { keys?: unknown }).keys;
+        const first = (Array.isArray(k) ? k[0] : null) as { text?: unknown; aria?: unknown } | null;
+        const id = (c as { id?: unknown }).id;
+        if (typeof id !== 'string') continue;
+        m.set(id, first && typeof first.text === 'string' ? { text: first.text.slice(0, 40), aria: String(first.aria ?? '').slice(0, 60) } : null);
+      }
+      live = m;
+    })
+    .catch(() => {});
+  const hint = (entry: { cmd?: string; keys?: Keys }): Keys | undefined =>
+    entry.cmd && live?.has(entry.cmd) ? (live.get(entry.cmd) ?? undefined) : entry.keys;
 
   interface Entry {
     label: string;
     keys?: Keys;
+    /** The registry command whose shortcut the hint shows. */
+    cmd?: string;
     run: () => unknown;
   }
   const page = (url: string) => () => send('tabs.new', { url });
 
   const windows: Entry[] = [
-    { label: 'New tab', keys: keys('T'), run: () => send('tabs.new', {}) },
+    { label: 'New tab', cmd: 'tab.new', keys: keys('T'), run: () => send('tabs.new', {}) },
     // TAB-017: a tab that closes by itself after a while unused.
-    { label: 'New ghost tab', keys: keys('N', false, true), run: () => send('tabs.newGhost', {}) },
-    { label: 'New window', keys: keys('N'), run: () => send('window.new', {}) },
-    { label: 'New private window', keys: keys('N', true), run: () => send('window.newPrivate', {}) },
+    { label: 'New ghost tab', cmd: 'tab.newGhost', keys: keys('N', false, true), run: () => send('tabs.newGhost', {}) },
+    { label: 'New window', cmd: 'window.new', keys: keys('N'), run: () => send('window.new', {}) },
+    { label: 'New private window', cmd: 'window.newPrivate', keys: keys('N', true), run: () => send('window.newPrivate', {}) },
   ];
   const pages: Entry[] = [
-    { label: 'History', keys: mac ? keys('Y') : keys('H'), run: page('veyra://history/') },
-    { label: 'Downloads', keys: keys('J', mac), run: page('veyra://downloads/') },
+    { label: 'History', cmd: 'history.open', keys: mac ? keys('Y') : keys('H'), run: page('veyra://history/') },
+    { label: 'Downloads', cmd: 'downloads.open', keys: keys('J', mac), run: page('veyra://downloads/') },
     // The favorites manager (veyra://bookmarks/; favorites are the bookmarks, BMK-003).
-    { label: 'Favorites', keys: mac ? keys('B', false, true) : keys('O', true), run: page('veyra://bookmarks/') },
+    { label: 'Favorites', cmd: 'bookmarks.manager', keys: mac ? keys('B', false, true) : keys('O', true), run: page('veyra://bookmarks/') },
     // EXT-003: the extensions page (the sidebar shows the extension row only while an extension is enabled;
     // docs/design/REDESIGN.md, "Placement"). Extensions are off in private windows (INC-004).
     ...(ui.private ? [] : [{ label: 'Extensions', run: () => send('extensions.manage', {}) }]),
     // SYNC-011: the sheet over the sidebar (components/synctabs/host.svelte.ts listens). Not in private windows.
     ...(ui.private ? [] : [{ label: 'Tabs from other devices', run: () => document.dispatchEvent(new Event('veyra:synced-tabs')) }]),
     // RL-001: the reading list sheet (components/readinglist/host.ts listens). Not in private windows.
-    ...(ui.private ? [] : [{ label: 'Reading list', keys: keys('L', true), run: () => document.dispatchEvent(new Event('veyra:reading-list')) }]),
+    ...(ui.private ? [] : [{ label: 'Reading list', cmd: 'readinglist.show', keys: keys('L', true), run: () => document.dispatchEvent(new Event('veyra:reading-list')) }]),
   ];
   const tools: Entry[] = [
-    { label: 'Command palette…', keys: keys('P', true), run: () => send('palette.open', {}) },
+    { label: 'Command palette…', cmd: 'palette.open', keys: keys('P', true), run: () => send('palette.open', {}) },
     // VT-002: the same command as the shortcut (and the rail's expand button).
     {
       label: ui.layout.collapsed ? 'Expand tab panel' : 'Collapse tab panel',
+      cmd: 'tabPanel.toggle',
       keys: keys(',', true),
       run: () => send('commands.run', { id: 'tabPanel.toggle' }),
     },
     // WIN-007: only the page; the panel opens from the window's left edge (Esc or the shortcut again leaves).
-    { label: ui.layout.zen ? 'Leave focus mode' : 'Focus mode', keys: keys('F', true), run: () => send('commands.run', { id: 'window.focusMode' }) },
-    { label: 'Print…', keys: keys('P'), run: () => send('tabs.print', {}) },
-    { label: 'Find…', keys: keys('F'), run: () => send('tabs.find', {}) },
+    { label: ui.layout.zen ? 'Leave focus mode' : 'Focus mode', cmd: 'window.focusMode', keys: keys('F', true), run: () => send('commands.run', { id: 'window.focusMode' }) },
+    { label: 'Print…', cmd: 'page.print', keys: keys('P'), run: () => send('tabs.print', {}) },
+    { label: 'Find…', cmd: 'page.find', keys: keys('F'), run: () => send('tabs.find', {}) },
   ];
   const app: Entry[] = [
     { label: 'Manage profiles', run: page('veyra://settings/#profiles') },
-    { label: 'Settings', keys: mac ? keys(',') : undefined, run: page('veyra://settings/') },
+    { label: 'Settings', cmd: 'settings.open', keys: mac ? keys(',') : undefined, run: page('veyra://settings/') },
     { label: 'About Veyra', run: page('veyra://settings/#about') },
     { label: mac ? 'Quit Veyra' : 'Exit', keys: mac ? keys('Q') : undefined, run: () => send('app.quit', {}) },
   ];
@@ -81,9 +103,9 @@
     run: () => call('update.restart').catch((e: unknown) => console.warn('[veyra]', e)),
   };
   const zoom = [
-    { label: 'Zoom out', text: '−', keys: keys('-'), args: { delta: -1 } as const },
-    { label: 'Reset zoom', text: 'Reset', keys: keys('0'), args: { reset: true } as const },
-    { label: 'Zoom in', text: '+', keys: keys('='), args: { delta: 1 } as const },
+    { label: 'Zoom out', text: '−', cmd: 'page.zoomOut', keys: keys('-'), args: { delta: -1 } as const },
+    { label: 'Reset zoom', text: 'Reset', cmd: 'page.zoomReset', keys: keys('0'), args: { reset: true } as const },
+    { label: 'Zoom in', text: '+', cmd: 'page.zoomIn', keys: keys('='), args: { delta: 1 } as const },
   ];
 
   const items = () => [...(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
@@ -142,9 +164,10 @@
 
 {#snippet group(entries: Entry[])}
   {#each entries as entry (entry.label)}
-    <button type="button" role="menuitem" tabindex="-1" aria-keyshortcuts={entry.keys?.aria} onclick={() => choose(entry)}>
+    {@const k = hint(entry)}
+    <button type="button" role="menuitem" tabindex="-1" aria-keyshortcuts={k?.aria || undefined} onclick={() => choose(entry)}>
       <span>{entry.label}</span>
-      {#if entry.keys}<kbd aria-hidden="true">{entry.keys.text}</kbd>{/if}
+      {#if k}<kbd aria-hidden="true">{k.text}</kbd>{/if}
     </button>
   {/each}
 {/snippet}
@@ -166,13 +189,14 @@
     <span aria-hidden="true">Zoom</span>
     <span class="seg">
       {#each zoom as z (z.label)}
+        {@const k = hint(z)}
         <button
           type="button"
           role="menuitem"
           tabindex="-1"
           aria-label={z.label}
-          aria-keyshortcuts={z.keys.aria}
-          title="{z.label} ({z.keys.text})"
+          aria-keyshortcuts={k?.aria || undefined}
+          title={k ? `${z.label} (${k.text})` : z.label}
           onclick={() => send('tabs.zoom', z.args)}>{z.text}</button
         >
       {/each}

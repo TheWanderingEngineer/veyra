@@ -3,6 +3,7 @@
   // Type to filter, Up/Down to choose, Enter runs (Shift+Enter opens a page in the current tab), Esc or a click
   // elsewhere closes (handled by the browser). Prefixes: > commands, @ tabs, * bookmarks, # history, / settings.
   import { onMount, tick, untrack } from 'svelte';
+  import { matchesAny } from '../../lib/keys';
   import {
     bookmarkRows,
     bridge,
@@ -16,6 +17,7 @@
     sendRows,
     rankRows,
     shortcutGroups,
+    specsOf,
     splitQuery,
     tabRows,
     type Kind,
@@ -151,13 +153,17 @@
     input?.focus();
   }
 
+  // KEY-002: the palette's own keys follow the user's shortcuts for "Command palette" and "Search tabs".
+  const mac = /mac/i.test(navigator.platform);
+  const paletteKeys = $derived(specsOf(listing, 'palette.open', [mac ? 'Shift+Cmd+P' : 'Ctrl+Shift+P']));
+  const tabSearchKeys = $derived(specsOf(listing, 'tab.search', [mac ? 'Shift+Cmd+A' : 'Ctrl+Shift+A']));
+
   function onKeydown(e: KeyboardEvent): void {
     const n = rows.length;
-    const mod = e.ctrlKey || e.metaKey;
-    if (mod && e.shiftKey && e.key.toLowerCase() === 'p') {
+    if (matchesAny(e, paletteKeys)) {
       e.preventDefault();
       void bridge.call('palette.close');
-    } else if (mod && e.shiftKey && e.key.toLowerCase() === 'a') {
+    } else if (matchesAny(e, tabSearchKeys)) {
       e.preventDefault();
       void setPrefix('@');
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'PageDown' || e.key === 'PageUp') {

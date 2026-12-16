@@ -10,8 +10,34 @@
 
   let keywords: Keyword[] = [];
 
+  // Commands from the address bar (OMN-011): ./actions.ts, its own lazy chunk (the registry, the Settings rows and the
+  // intent index), loaded with the first focus and refreshed on every focus.
+  let actionsModule: typeof import('./actions') | null = null;
+  async function loadActions(): Promise<void> {
+    actionsModule ??= await import('./actions');
+    await actionsModule.refresh();
+  }
+
+  /**
+   * The rows of |text| ahead of the history and tab rows |rows|: "Search YouTube" and a quick answer, then the Actions
+   * section below the top row, or first when the text clearly names a command; after ">" only commands.
+   */
+  export function compose(text: string, rows: Row[]): Row[] {
+    const m = actionsModule?.match(text) ?? { rows: [], top: false, forced: text[0] === '>' };
+    const actions = m.rows.map((target, i): Row => ({ kind: 'action', target, first: i === 0 }));
+    if (m.forced) return actions;
+    const out = [...localRows(text), ...rows].slice(0, 10 - actions.length);
+    out.splice(m.top ? 0 : Math.min(1, out.length), 0, ...actions);
+    return out;
+  }
+
+  export function runAction(row: Row): void {
+    if (row.kind === 'action' && actionsModule) void actionsModule.run(row.target);
+  }
+
   /** Reloads the keyword list (engines and bookmarks); called on every focus of the field. */
   export async function loadKeywords(): Promise<void> {
+    void loadActions();
     try {
       keywords = ui.mock
         ? [
@@ -59,6 +85,7 @@
    * is sent (settings, private windows, URL-like text) and debounces; an empty list is the normal "nothing" answer.
    */
   export async function fetchRemote(text: string, keyword?: string): Promise<string[]> {
+    if (text[0] === '>') return []; // Commands only (OMN-011): nothing typed after ">" leaves the browser.
     if (ui.mock) return text.length > 1 ? [`${text} news`, `${text} meaning`] : [];
     try {
       return parseRemote(await call('search.suggest', keyword ? { text, keyword } : { text }));
@@ -105,7 +132,22 @@
           ? `s${row.text}`
           : row.kind === 'keyword'
             ? `k${row.keyword}`
-            : 'a';
+            : row.kind === 'action'
+              ? row.target.key
+              : 'a';
+
+  // Glyphs on Veyra's 24 grid per command category (as the palette's), a gear for Settings rows.
+  const GLYPH: Record<string, string> = {
+    Tabs: 'M8 4h12v12M4 8h12v12H4z',
+    Window: 'M3 5h18v14H3zM3 9h18',
+    Navigation: 'M5 12h14M13 6l6 6-6 6',
+    Page: 'M6 3h8l4 4v14H6zM14 3v4h4',
+    Pages: 'M4 6h16M4 12h16M4 18h10',
+    Bookmarks: 'M7 4h10v16l-5-4-5 4z',
+    Appearance: 'M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18zM12 3v18',
+    Settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4',
+  };
+  const glyph = (category: string): string => GLYPH[category] ?? 'M9 6l6 6-6 6';
 </script>
 
 <ul class="list" {id} role="listbox" aria-label="Suggestions">
@@ -119,6 +161,7 @@
       role="option"
       aria-selected={i === selected}
       data-kind={row.kind}
+      data-first={row.kind === 'action' && row.first ? '' : undefined}
       onmousedown={(e) => e.preventDefault()}
       onclick={(e) => onpick(i, e.ctrlKey || e.metaKey || e.button === 1)}
       onmousemove={() => i !== selected && onhover(i)}
@@ -144,6 +187,17 @@
       {:else if row.kind === 'search'}
         <span class="glyph" aria-hidden="true"><Icon name="search" size={14} /></span>
         <span class="text"><span class="title">{row.text}</span></span>
+      {:else if row.kind === 'action'}
+        <!-- OMN-011: a command or a Settings row; the section label is part of the first row (one option each). -->
+        {#if row.first}<span class="section" aria-hidden="true">Actions</span>{/if}
+        <span class="glyph" aria-hidden="true">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d={glyph(row.target.category)} /></svg>
+        </span>
+        <span class="text">
+          <span class="title">{row.target.title}</span>
+          <span class="sub">{row.target.detail}</span>
+        </span>
+        {#if row.target.keys}<span class="key" aria-label="shortcut {row.target.aria || row.target.keys}">{row.target.keys}</span>{/if}
       {:else if row.kind === 'keyword'}
         <span class="glyph" aria-hidden="true"><Icon name="search" size={14} /></span>
         <span class="text"><span class="title">Search {row.name}</span></span>
@@ -178,6 +232,35 @@
   .row[data-kind='search'],
   .row[data-kind='keyword'] {
     min-height: 32px;
+  }
+  /* OMN-011: the "Actions" section: a quiet label above its first row, a hairline from the rows before it. */
+  .row[data-first] {
+    margin-top: 22px;
+  }
+  .row[data-first]:not(:first-child) {
+    margin-top: 27px;
+  }
+  .row[data-first]:not(:first-child)::after {
+    content: '';
+    position: absolute;
+    top: -27px;
+    inset-inline: var(--space-2);
+    height: var(--border-w);
+    background: var(--border);
+  }
+  .section {
+    position: absolute;
+    top: -19px;
+    inset-inline-start: 10px;
+    color: var(--text-tertiary);
+    font-size: var(--text-2xs);
+    font-weight: var(--weight-semibold);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    pointer-events: none;
+  }
+  .row[data-first]:not(:first-child) .section {
+    top: -20px;
   }
   .row.selected {
     background: var(--surface-hover);

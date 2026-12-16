@@ -74,8 +74,9 @@
 
   function onGlobalKeydown(e: KeyboardEvent): void {
     const key = e.key.toLowerCase();
-    // Ctrl/Cmd+L (and Alt+D on Windows). When a web page has focus, the native side sends focusAddress instead.
-    if ((key === 'l' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) || (key === 'd' && e.altKey && !e.ctrlKey && !e.metaKey)) {
+    // Ctrl/Cmd+L (and Alt+D on Windows) in `npm run dev` only: in Veyra the browser process runs the user's own
+    // "Focus address bar" keys (KEY-002), wherever the focus is, and sends focusAddress.
+    if (import.meta.env.DEV && ((key === 'l' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) || (key === 'd' && e.altKey && !e.ctrlKey && !e.metaKey))) {
       e.preventDefault();
       focus();
     }
@@ -135,8 +136,8 @@
         const top = merged.indexOf(history[0]);
         if (top > 0) merged.unshift(...merged.splice(top, 1));
       }
-      // "Search YouTube" (Tab) and a quick answer go first.
-      if (om) merged.unshift(...om.localRows(text));
+      // "Search YouTube" (Tab) and a quick answer go first; then commands (OMN-011; ">": only those).
+      if (om) merged = om.compose(text, merged);
     }
     rows = merged.slice(0, 10);
     selected = -1;
@@ -187,7 +188,8 @@
       typed = row.answer;
       return setField(row.answer);
     }
-    if (row.kind === 'tab') send('tabs.activate', { id: row.tab.id });
+    if (row.kind === 'action') om?.runAction(row);
+    else if (row.kind === 'tab') send('tabs.activate', { id: row.tab.id });
     else if (row.kind === 'history') go(row.url, newTab);
     // A search suggestion is always a search (with the engine it came from), even if it looks like an address.
     else if (om) {
@@ -281,6 +283,8 @@
       }
       const text = input.value;
       if (text.trim() === '') return;
+      // OMN-011: ">" runs the top command (plain text never runs one, only a selected row does).
+      if (text[0] === '>') return void (rows[0]?.kind === 'action' && pick(0));
       // With the inline completion shown, Enter opens the URL it stands for; otherwise the raw text goes to the
       // browser process, which decides between URL and search (OMN-001/OMN-015). In keyword mode the keyword goes
       // first: "yt cats" is a keyword search there too (OMN-006).

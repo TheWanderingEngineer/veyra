@@ -1,5 +1,5 @@
 // Stand-in for the browser during `npm run dev` (lazy chunk; never loaded inside CEF).
-const cmd = (id: string, title: string, category: string, keys: string[] = [], palette = true) => ({ id, title, category, keywords: '', keys, palette });
+const cmd = (id: string, title: string, category: string, keys: string[] = [], palette = true) => ({ id, title, category, keywords: '', keys, specs: keys, palette });
 
 export function devMock(name: string, args: Record<string, unknown>): unknown {
   switch (name) {

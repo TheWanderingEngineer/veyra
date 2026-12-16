@@ -35,7 +35,14 @@ export interface AnswerRow {
   answer: string;
 }
 
-export type Row = HistoryRow | TabRow | SearchRow | KeywordRow | AnswerRow;
+/** A command or a Settings row (OMN-011): picking it runs it. |first|: the first row of the "Actions" section. */
+export interface ActionRow {
+  kind: 'action';
+  target: import('./commandMatch').Target;
+  first: boolean;
+}
+
+export type Row = HistoryRow | TabRow | SearchRow | KeywordRow | AnswerRow | ActionRow;
 
 export interface Inline {
   /** Text appended to what was typed ("hub.com" for "git"). */
