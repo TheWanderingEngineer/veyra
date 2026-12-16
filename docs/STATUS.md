@@ -238,7 +238,7 @@
 
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
-| WS-001 | P2 | Split view | Planned | Win, Mac | — |  |
+| WS-001 | P2 | Split view | In Progress | Win, Mac | tests/unit/split_view_test.cc; ui/tests/splitview.test.mjs; ui/tests/preview.test.mjs; tests/splitview/splitview_e2e.ps1; tests/splitview/splitview_e2e_mac.sh | Win + Mac, both Mac tab styles (2026-12-17): two tabs of a window side by side (or top and bottom), a divider (min. 320 DIP per pane, double-click halves), the focused pane has a thin accent ring and gets the address bar, reload, back/forward, find, zoom, Shields and DevTools; in: drag a tab onto the page area's left or right edge, the tab menu ("Open in split view", "Split with…"), Ctrl/Cmd+Shift+. (`split.toggle`; also `split.swap`, `split.focusOther`, `split.orientation` in the palette), the link menu's "Open link in split view"; swap, top/bottom, Separate; closing a pane ends the pair; the pair is one joined item in the tab list; a page's full screen fills the window, Esc brings the split back; restored after a restart (session schema v13). **Link preview** (same requirement, no own ID): Shift+click (Settings > Tabs > Links: Shift+click, Alt+click, long press, off) opens the link in a card over the page (`veyra://preview/`, a real page of the same profile and Shields, ~75 % of the page area): Open as tab, Open in split view, Close, Esc or a click outside; pop-ups inside open as tabs; off: Shift+click opens a new window again. Bridge: `docs/bridge/splitview.md`; limits: KNOWN_GAPS "Split view and link preview" |
 | WS-002 | P2 | Workspaces (Spaces) | Planned | Win, Mac | — |  |
 | WS-003 | P3 | Web panels in sidebar | Planned | Win, Mac | — |  |
 
