@@ -164,7 +164,11 @@ for (const id of ['page.copyCleanLink', 'page.copyLink', 'page.openInPrivate', '
 // The other helpers' commands (0.4.0) with their default keys, and no default key claimed twice.
 const keyOf = (id) => listing.commands.find((c) => c.id === id)?.keys?.[0]?.spec ?? '';
 const expected = {
-  'screenshot.open': `${mod}+Shift+X`,
+  'screenshot.open': mac ? 'Shift+Cmd+X' : 'Ctrl+Shift+X',
+  'split.toggle': mac ? 'Shift+Cmd+.' : 'Ctrl+Shift+.',
+  'split.swap': '',
+  'split.focusOther': '',
+  'split.orientation': '',
   'space.next': 'Ctrl+Alt+Right',
   'space.previous': 'Ctrl+Alt+Left',
   'space.new': '',
@@ -243,6 +247,8 @@ for (const [q, title, hint] of [
   ['take screenshot', 'Take screenshot', textOf('screenshot.open')],
   ['>next space', 'Next space', textOf('space.next')],
   ['>task manager', 'Task manager', textOf('taskmanager.open')],
+  ['split view', 'Split view', textOf('split.toggle')],
+  ['>swap panes', 'Swap split view panes', ''],
 ]) {
   await focusBar();
   await type(q);
@@ -363,6 +369,7 @@ const menuNewTab = await menuKey('New tab');
 check(menuNewTab === '', 'the main menu shows no key for New tab any more', menuNewTab);
 // The old key does something else now.
 await activate('CMD KEYS');
+info(`active before ${mod}+T: ${await js("document.querySelector('.tabs .tab.active .title')?.textContent.trim()")}`);
 const keysBefore = await count('CMD KEYS');
 const allBefore = (await titles()).length;
 await testKey(`${mod}+T`);
