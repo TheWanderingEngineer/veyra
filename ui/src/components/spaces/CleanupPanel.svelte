@@ -87,8 +87,9 @@
   </header>
   <label class="days">
     Not used for
-    <select value={String(days)} onchange={(e) => ((days = Number(e.currentTarget.value)), void load())}>
-      {#each CLEANUP_DAYS as d (d)}<option value={String(d)}>{d} {d === 1 ? 'day' : 'days'}</option>{/each}
+    <!-- (No value={…} on the select: its runtime helper would land in the sidebar's eager chunk.) -->
+    <select onchange={(e) => ((days = Number(e.currentTarget.value)), void load())}>
+      {#each CLEANUP_DAYS as d (d)}<option value={String(d)} selected={d === days}>{d} {d === 1 ? 'day' : 'days'}</option>{/each}
     </select>
   </label>
   <div class="list">

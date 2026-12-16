@@ -44,6 +44,7 @@ Types:
 | `bookmarks.showBar` | boolean | | `false` (TB-004: the bookmarks bar above the page; also Ctrl/Cmd+Shift+B) | bookmarks |
 | `tabs.linkClick` | string | `new-tab`, `same-tab`, `other-sites` | `new-tab` (TAB-015: what a plain click on a link does, see Behavior) | settings |
 | `tabs.ghostDuration` | string | `30m`, `1h`, `6h`, `12h`, `1d`, `3d`, `1w`, `1mo` | `1d` (TAB-017: how long a ghost tab may stay unused before it closes; a tab's own choice, `tabs.setGhost {minutes}`, wins) | settings |
+| `tabs.autoClose` | string | `off`, `1d`, `3d`, `7d`, `14d`, `30d` | `off` (TAB-013: close tabs not used for that long, checked at most once an hour; never pinned, playing or never-sleep tabs; `docs/bridge/spaces.md`) | settings |
 | `tabs.shortTitles` | boolean | | `true` (TAB-018: shorter tab titles in the sidebar; the full one in the tooltip and hover card) | settings |
 | `tabs.afterClose` | string | `recent`, `next` | `recent` (TAB-019: closing the active tab shows the tab used before it, or the one next to it) | settings |
 | `downloads.directory` | string | `""` (OS default) or an absolute folder path ≤ 1024 bytes: `C:\…`, `\\server\share\…` or `/…`; no control characters, no `..` component; trailing separators removed | `""` | downloads |

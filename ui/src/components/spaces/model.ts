@@ -64,9 +64,10 @@ export function iconOf(text: string): string {
   return new TextEncoder().encode(first).length <= 32 ? first : '';
 }
 
-/** What the switcher shows for a space: its icon, else the first letter of its name (RTL names too). */
+/** What the switcher shows for a space: its emoji, else the first letter of its name (RTL names too). A named icon
+ *  ("i:<name>", reserved for a later icon set) shows the letter for now. */
 export function badgeOf(s: SpaceInfo): string {
-  return s.icon || iconOf(s.name).toLocaleUpperCase();
+  return s.icon && !s.icon.startsWith('i:') ? s.icon : iconOf(s.name).toLocaleUpperCase();
 }
 
 // --- Swipe (two fingers sideways over the sidebar) -----------------------------------------------------------------

@@ -144,8 +144,9 @@
           <label class="opt">
             <input type="radio" name="where" data-first checked={!closeTabs} onchange={() => (closeTabs = false)} />
             Move to
-            <select aria-label="Space to move the tabs to" value={moveTo} onchange={(e) => ((moveTo = e.currentTarget.value), (closeTabs = false))}>
-              {#each others as o (o.id)}<option value={o.id}>{o.name}</option>{/each}
+            <!-- (No value={…} on the select: its runtime helper would land in the sidebar's eager chunk.) -->
+            <select aria-label="Space to move the tabs to" onchange={(e) => ((moveTo = e.currentTarget.value), (closeTabs = false))}>
+              {#each others as o (o.id)}<option value={o.id} selected={o.id === moveTo}>{o.name}</option>{/each}
             </select>
           </label>
           <label class="opt">

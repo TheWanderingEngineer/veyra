@@ -139,6 +139,12 @@ test('the spaces UI stays out of the sidebar eager chunk', () => {
   assert.match(host, /'spaces\.state'/);
   assert.match(host, /'spaces\.cleanup'/);
   assert.match(host, /'veyra:space-drop'/);
+  // Runtime helpers a lazy component uses land in the eager chunk's shared Svelte runtime: no <select value={…}>
+  // (its helper is about 250 bytes; the sidebar had 10 left).
+  for (const f of ['Switcher.svelte', 'SpaceEditor.svelte', 'CleanupPanel.svelte']) {
+    assert.doesNotMatch(src(`components/spaces/${f}`), /<select[^>]*\svalue=\{/, f);
+    assert.doesNotMatch(src(`components/spaces/${f}`), /bind:value|bind:checked|use:/, f);
+  }
 });
 
 test('dropping tabs on a space button, and the tab menu entries', () => {
