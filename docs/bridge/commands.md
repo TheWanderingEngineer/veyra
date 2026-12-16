@@ -114,10 +114,10 @@ The table is the focused window's profile's: a window publishes its registry whe
 profile's shortcuts change (the first window publishes it at once, before any window has the focus); observers run only
 when the table really changed. UI thread only.
 
-The menu bar must do both: take its key equivalents from the table (a menu item that keeps a fixed ⌘T catches ⌘T
+The menu bar does both (app/features/menubar/menu_bar_mac.mm): take its key equivalents from the table (a menu item that keeps a fixed ⌘T catches ⌘T
 before the window, so a user who gave ⌘T to another command would still get a new tab), and let key equivalents pass
 while `ShortcutRecordingActive()` (else Settings > Keyboard shortcuts cannot record ⌘T, ⌘C and the other keys the menu
-holds). The macOS menu work's seam (`menubar::MenuShortcutFor`, `RefreshKeyEquivalents`) takes it in a few lines:
+holds), in a few lines:
 
 ```cpp
 std::optional<commands::Chord> MenuShortcutFor(std::string_view id) {
@@ -132,7 +132,7 @@ std::optional<commands::Chord> MenuShortcutFor(std::string_view id) {
 
 | Command | Args | Reply |
 |---|---|---|
-| `commands.testState` | `{}` | `{clipboard: string, recording: boolean, published: [{id, text}]}`: the last text the copy commands wrote (the real clipboard is left alone), whether a recording is pending, `ShortcutFor` of `tab.new`, `tab.duplicate`, `tab.close`, `page.find` |
+| `commands.testState` | `{}` | `{clipboard: string, recording: boolean, published: [{id, text}]}`: the last text the copy commands wrote (the real clipboard is left alone), whether a recording is pending, `ShortcutFor` of `tab.new`, `tab.duplicate`, `tab.close`, `page.find`; `clashes: string[]`: default keys two commands claim ("<key> <kept> <ignored>"; must be empty) |
 | `commands.testKey` | `{key: spec, target?: "ui" \| "tab"}` | `{ok: true}`: sends the key (down and up) to the sidebar or the active tab, so `OnPreKeyEvent` sees it like a real key press: Windows through `CefBrowserHost::SendKeyEvent`, macOS as key events posted to Veyra's own event queue (`app/platform/page_test.h`; the browser gets the focus first) |
 
 Tests: `tests/unit/commands_custom_test.cc`, `ui/tests/commands.test.mjs`, `tests/commands/commands_e2e.ps1`

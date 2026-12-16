@@ -271,6 +271,9 @@ TEST(CommandsTable, PublishesAndNotifiesOnChangeOnly) {
   EXPECT_EQ(ShortcutsFor("tab.new"), (std::vector<Chord>{C('T', kMeta)}));
   EXPECT_EQ(ShortcutFor("tab.sleep"), "");
   EXPECT_TRUE(ShortcutsFor("nope").empty());
+  EXPECT_TRUE(IsPublishedCommand("tab.new"));
+  EXPECT_TRUE(IsPublishedCommand("tab.sleep"));  // A command without keys (the menu shows none).
+  EXPECT_FALSE(IsPublishedCommand("nope"));      // No command (the menu keeps its own key).
   PublishShortcuts(r);  // The same table: no notification.
   EXPECT_EQ(calls, 1);
   Registry r2(kMac);
@@ -286,6 +289,7 @@ TEST(CommandsTable, PublishesAndNotifiesOnChangeOnly) {
   PublishShortcuts(r3);
   EXPECT_EQ(calls, 2);
   EXPECT_EQ(ShortcutFor("tab.new"), "");
+  EXPECT_FALSE(IsPublishedCommand("tab.new"));
   EXPECT_FALSE(ShortcutRecordingActive());
   SetShortcutRecordingActive(true);
   EXPECT_TRUE(ShortcutRecordingActive());

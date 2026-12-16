@@ -44,15 +44,18 @@ int AddShortcutsObserver(std::function<void()> observer) {
 
 void RemoveShortcutsObserver(int id) { TheTable().observers.erase(id); }
 
+bool IsPublishedCommand(std::string_view id) {
+  const Table& t = TheTable();
+  return t.keys.find(id) != t.keys.end();
+}
+
 bool ShortcutRecordingActive() { return TheTable().recording; }
 
 void SetShortcutRecordingActive(bool active) { TheTable().recording = active; }
 
 void PublishShortcuts(const Registry& registry) {
   std::map<std::string, std::vector<Chord>, std::less<>> keys;
-  for (const Command& c : registry.commands()) {
-    if (!c.chords.empty()) keys.emplace(c.spec.id, c.chords);
-  }
+  for (const Command& c : registry.commands()) keys.emplace(c.spec.id, c.chords);  // Also the ones without keys.
   Table& t = TheTable();
   if (keys == t.keys && registry.platform() == t.platform) return;
   t.keys = std::move(keys);

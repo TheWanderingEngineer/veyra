@@ -305,6 +305,14 @@ bool VeyraWindow::HandleCommandListBridge(const std::string& cmd, CefRefPtr<CefD
       table->SetDictionary(table->GetSize(), e);
     }
     out->SetList("published", table);
+    // Default keys two commands claim (the registry keeps the first): "<key> <kept id> <ignored id>".
+    CefRefPtr<CefListValue> clashes = CefListValue::Create();
+    const commands::Registry& registry = CommandRegistry();
+    for (const commands::Conflict& c : registry.conflicts()) {
+      clashes->SetString(clashes->GetSize(),
+                         commands::ChordSpec(c.chord, registry.platform()) + " " + c.first + " " + c.second);
+    }
+    out->SetList("clashes", clashes);
     callback->Success(ToJson(out));
     return true;
   }

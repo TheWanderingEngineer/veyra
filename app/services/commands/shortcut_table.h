@@ -42,6 +42,10 @@ class Registry;
 std::string ShortcutFor(std::string_view id);
 // Every shortcut of |id|, primary first.
 std::vector<Chord> ShortcutsFor(std::string_view id);
+// True when the published table has command |id| (with keys or with none: a
+// user may have removed them). False for ids that are no command and before
+// any window published (the menu bar keeps its own defaults then).
+bool IsPublishedCommand(std::string_view id);
 
 // Called after the table changed. Returns an id for RemoveShortcutsObserver.
 int AddShortcutsObserver(std::function<void()> observer);

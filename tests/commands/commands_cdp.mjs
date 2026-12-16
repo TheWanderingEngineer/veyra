@@ -161,6 +161,19 @@ const listing = await call('commands.list');
 check(Array.isArray(listing?.commands) && listing.commands.length > 50, 'commands.list: the registry', String(listing?.commands?.length));
 for (const id of ['page.copyCleanLink', 'page.copyLink', 'page.openInPrivate', 'site.clearData', 'tab.closeDuplicates'])
   check(listing.commands.some((c) => c.id === id), `commands.list has ${id}`);
+// The other helpers' commands (0.4.0) with their default keys, and no default key claimed twice.
+const keyOf = (id) => listing.commands.find((c) => c.id === id)?.keys?.[0]?.spec ?? '';
+const expected = {
+  'screenshot.open': `${mod}+Shift+X`,
+  'space.next': 'Ctrl+Alt+Right',
+  'space.previous': 'Ctrl+Alt+Left',
+  'space.new': '',
+  'taskmanager.open': mac ? '' : 'Shift+Esc',
+};
+for (const [id, k] of Object.entries(expected))
+  check(listing.commands.some((c) => c.id === id) && keyOf(id) === k, `commands.list has ${id}${k ? ` on ${k}` : ''}`, keyOf(id));
+const clashes = (await state())?.clashes;
+check(Array.isArray(clashes) && clashes.length === 0, 'no default key is claimed by two commands', JSON.stringify(clashes));
 const newTab = listing.commands.find((c) => c.id === 'tab.new');
 check(newTab?.keys?.[0]?.spec === `${mod}+T` && newTab.keys[0].text === (mac ? '⌘T' : 'Ctrl+T'), 'commands.list: key strings and display', JSON.stringify(newTab?.keys));
 
@@ -223,6 +236,22 @@ await type('>');
 rows = await actions();
 check(rows[0]?.title === 'Close duplicate tabs', '">" alone: recent commands first', rows.map((r) => r.title).join(', '));
 await escape();
+
+// The other helpers' commands are Actions too (their keys as hints).
+const textOf = (id) => listing.commands.find((c) => c.id === id)?.keys?.[0]?.text ?? '';
+for (const [q, title, hint] of [
+  ['take screenshot', 'Take screenshot', textOf('screenshot.open')],
+  ['>next space', 'Next space', textOf('space.next')],
+  ['>task manager', 'Task manager', textOf('taskmanager.open')],
+]) {
+  await focusBar();
+  await type(q);
+  const r = (await actions()).find((x) => x.title === title);
+  info(`"${q}": ${title} ${r?.key ?? '(none)'}`);
+  check(!!r, `"${q}" offers ${title}`, JSON.stringify(await actions()));
+  if (hint) check(r?.key === hint, `${title} shows its key ${hint}`, r?.key);
+  await escape();
+}
 
 // Hints and Settings rows.
 await focusBar();
