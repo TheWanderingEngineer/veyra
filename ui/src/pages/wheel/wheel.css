@@ -154,9 +154,8 @@ body::after {
 
 /* ------------------------------------------------------------------ selection (hub, bridge, wedge)
    One layer of its own between the ring's glass and its icons, turned to the selected wedge: the wedge lit in the
-   accent as one shape grown out of the hub (a slim stem from the hub's rim that flares into it, geometry.ts
-   linkShape) in one radial light (the accent, brightening toward the ring's edge), and a crisp arc of the hub's rim
-   around the stem's root. A <div> turned by a CSS transform: the
+   accent (brightening toward the ring's edge), and in the gap between it and the hub a slim arc of light with round
+   caps over a soft glow fading from the hub's rim (geometry.ts linkShape). A <div> turned by a CSS transform: the
    compositor moves it, the ring is never repainted while it glides ("friction": it eases out and settles). */
 .ring > .link,
 .ring > .top {
@@ -178,9 +177,14 @@ body::after {
 .link.on {
   opacity: 1;
 }
-.lit-0,
 .lit-1 {
   stop-color: var(--accent);
+}
+.spill-0 {
+  stop-color: color-mix(in oklab, var(--accent) 34%, transparent);
+}
+.spill-1 {
+  stop-color: color-mix(in oklab, var(--accent) 6%, transparent);
 }
 .lit-2 {
   stop-color: var(--w-accent-top);
@@ -188,10 +192,10 @@ body::after {
 .link-arc {
   fill: none;
   stroke: var(--accent);
-  stroke-width: 2;
+  stroke-width: 3;
   stroke-linecap: round;
 }
-.link.chosen .link-beam {
+.link.chosen .link-wedge {
   fill: var(--w-accent-top);
   transition: fill 60ms ease-out;
 }
@@ -314,8 +318,11 @@ body::after {
     fill: Canvas;
     stroke: CanvasText;
   }
-  .link-beam {
+  .link-wedge {
     fill: Highlight;
+  }
+  .link-beam {
+    display: none;
   }
   .link-arc {
     stroke: Highlight;

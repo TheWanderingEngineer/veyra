@@ -7,9 +7,9 @@
 //
 // The look: a glass ring (a translucent surface fill, a top sheen, a hairline rim) with a soft shadow under it, one
 // wedge per action with a heavier line icon and an optional label, the Fold mark glowing softly in the centre. The
-// selected wedge is lit and grown out of the hub: a slim stem leaves the hub's rim and flares into the wedge with
-// concave sides, so hub, stem and wedge read as one shape (one path, one radial light: no seams), and a crisp
-// stretch of the hub's rim lights up around the stem's root. The lit wedge, bridge and rim arc are one layer of their own (a
+// selected wedge is lit in the accent and linked to the hub by a slim arc of light in the gap between them (as wide as
+// the wedge's inner edge, round caps) over a soft glow that fades from the hub's rim: the hub's light pointing at the
+// wedge, nothing that narrows or points like an arrow. The lit wedge, bridge and rim arc are one layer of their own (a
 // <div> with its own SVG between the ring and its icons) that glides to the new wedge by a rotation: a compositor
 // transform, no repaint of the ring while it moves. Opening expands with a slight overshoot (~150 ms), closing fades
 // (~120 ms); reduced motion keeps only short fades.
@@ -114,15 +114,16 @@ function build(s: WheelState): HTMLDivElement {
   const glow = el('radialGradient', { id: 'glow' }, defs);
   el('stop', { offset: '0', class: 'glow-in' }, glow);
   el('stop', { offset: '1', class: 'glow-out' }, glow);
-  // The selection's light: one radial gradient from the centre (so it does not care how the layer is turned), bright
-  // at the hub's rim, soft where the wedge begins, faint at its outer edge. Opaque colors (the accent mixed into the
-  // ring's own glass), so the bridge and the wedge overlap without a seam.
-  const [, h1] = wedgeSpan(0, count, 3, (r0 + r1) / 2);
-  const shape = linkShape(s.inner, r0 + 3, r1 - 4, h1, 7);
+  // The selection's light, radial from the centre (so it does not care how the layer is turned): the wedge brightens
+  // toward the ring's edge; the gap under the link's arc fades from the hub's rim to the wedge.
+  const [h0, h1] = wedgeSpan(0, count, 3, (r0 + r1) / 2);
+  const shape = linkShape(s.inner, r0 + 3, h1, 7);
   const lit = el('radialGradient', { id: 'lit', cx: 0, cy: 0, r: r1, gradientUnits: 'userSpaceOnUse' }, defs);
-  el('stop', { offset: (shape.start / r1).toFixed(3), class: 'lit-0' }, lit);
   el('stop', { offset: ((r0 + 3) / r1).toFixed(3), class: 'lit-1' }, lit);
   el('stop', { offset: '1', class: 'lit-2' }, lit);
+  const spill = el('radialGradient', { id: 'spill', cx: 0, cy: 0, r: r0 + 4, gradientUnits: 'userSpaceOnUse' }, defs);
+  el('stop', { offset: (s.inner / (r0 + 4)).toFixed(3), class: 'spill-0' }, spill);
+  el('stop', { offset: '1', class: 'spill-1' }, spill);
 
   // The shadow under the ring (a soft gradient, cheaper than a filter at 60 fps), a little lower than the ring.
   el('ellipse', { class: 'shadow', cx: 0, cy: 10, rx: r1 + 30, ry: r1 + 26, fill: 'url(#shadow)' }, svg);
@@ -146,8 +147,9 @@ function build(s: WheelState): HTMLDivElement {
   link = document.createElement('div');
   link.className = 'link';
   const lsvg = el('svg', { width: size, height: size, viewBox: `${-size / 2} ${-size / 2} ${size} ${size}` }, link);
-  el('path', { class: 'link-beam', d: count > 1 ? shape.lit : sectorPath(r0 + 3, r1 - 4, 0, 360), fill: 'url(#lit)' }, lsvg);
-  el('path', { class: 'link-arc', d: shape.arc }, lsvg);
+  el('path', { class: 'link-wedge', d: sectorPath(r0 + 3, r1 - 4, h0, h1, 7), fill: 'url(#lit)' }, lsvg);
+  el('path', { class: 'link-beam', d: count > 1 ? shape.glow : '', fill: 'url(#spill)' }, lsvg);
+  if (count > 1) el('path', { class: 'link-arc', d: shape.arc }, lsvg);
   div.appendChild(link);
 
   // Over the selection: the outer rim, the icons and labels, the Fold mark.

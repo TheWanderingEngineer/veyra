@@ -86,55 +86,27 @@ export function itemPosition(i: number, count: number, r0: number, r1: number, w
 }
 
 /**
- * The selected wedge lit and linked to the hub (UI-060), drawn for the wedge pointing up (0 degrees; the page rotates
- * it with the selection). |hub| is the hub's radius, |r0| / |r1| the wedge fill's inner and outer radius, |half| the
+ * The link between the hub and the selected wedge (UI-060), drawn for the wedge pointing up (0 degrees; the page
+ * rotates it with the selection). |hub| is the hub's radius, |r0| the radius where the wedge's fill starts, |half| the
  * wedge's half span (degrees, wedgeSpan's a1) and |corner| the fill's corner radius.
- *  - lit: ONE shape, the wedge grown out of the hub. A stem leaves the hub's rim and flares out with concave sides that
- *    meet the wedge tangentially: on a narrow wedge (most rings) they run straight into its sides (the wedge's inner
- *    corners become the flare), on a wide one (two to four actions) they land on its inner edge like a fillet before
- *    its rounded corners. No arrow, no seam, no notch; the outer corners are the wedge's own.
- *  - arc: a short stretch of the hub's rim around the stem's root (stroked), where the light leaves the hub.
+ *  - arc: a slim arc of light in the middle of the gap between the hub and the wedge, as wide as the straight part of
+ *    the wedge's inner edge (capped on wide wedges), stroked with round caps: the hub's light pointing at the wedge.
+ *  - glow: the gap under that arc, softly lit (a radial fade from the hub), so arc, hub and wedge read together.
+ * No beam, no arrow: nothing points or narrows.
  */
-export function linkShape(hub: number, r0: number, r1: number, half: number, corner: number): {
-  lit: string;
+export function linkShape(hub: number, r0: number, half: number, corner: number): {
   arc: string;
-  start: number;
-  flare: number;
-  root: number;
-  spread: number;
+  glow: string;
+  r: number;
   arcHalf: number;
 } {
-  const start = hub - 1;
-  // The stem's root: about 14 px wide on the comfortable ring (a little less on narrow wedges).
-  const root = Math.min((7 / start / RAD) * Math.min(1, hub / 47), half * 0.45);
-  const c = Math.max(0, Math.min(corner, (r1 - r0) / 2));
-  const dOuter = c / r1 / RAD;
-  const dInner = c / r0 / RAD;
-  const wide = half > 24;
-  // Where the flare meets the wedge: its side just above the inner edge (narrow) or its inner edge (wide).
-  const flare = wide ? r0 : r0 + 2;
-  const spread = wide ? Math.min(24, half - dInner - 2) : half;
-  const g = flare - start;
-  const large = 2 * half > 180 ? 1 : 0;
-  // From the root at the hub out to the wedge (k = -1: the left side) or back (k = 1).
-  const out = (k: number) =>
-    wide
-      ? `C${pt(polar(start + g * 0.55, k * root))} ${pt(polar(flare, k * (root + (spread - root) * 0.45)))} ${pt(polar(flare, k * spread))}` +
-        `A${f(r0)} ${f(r0)} 0 0 ${k < 0 ? 0 : 1} ${pt(polar(r0, k * (half - dInner)))}Q${pt(polar(r0, k * half))} ${pt(polar(r0 + c, k * half))}`
-      : `C${pt(polar(start + g * 0.55, k * root))} ${pt(polar(flare - g * 0.4, k * half))} ${pt(polar(flare, k * half))}`;
-  const back = (k: number) =>
-    wide
-      ? `L${pt(polar(r0 + c, k * half))}Q${pt(polar(r0, k * half))} ${pt(polar(r0, k * (half - dInner)))}` +
-        `A${f(r0)} ${f(r0)} 0 0 ${k < 0 ? 1 : 0} ${pt(polar(flare, k * spread))}` +
-        `C${pt(polar(flare, k * (root + (spread - root) * 0.45)))} ${pt(polar(start + g * 0.55, k * root))} ${pt(polar(start, k * root))}`
-      : `L${pt(polar(flare, k * half))}C${pt(polar(flare - g * 0.4, k * half))} ${pt(polar(start + g * 0.55, k * root))} ${pt(polar(start, k * root))}`;
-  const lit =
-    `M${pt(polar(start, -root))}${out(-1)}` +
-    `L${pt(polar(r1 - c, -half))}Q${pt(polar(r1, -half))} ${pt(polar(r1, -half + dOuter))}` +
-    `A${f(r1)} ${f(r1)} 0 ${large} 1 ${pt(polar(r1, half - dOuter))}Q${pt(polar(r1, half))} ${pt(polar(r1 - c, half))}` +
-    `${back(1)}A${f(start)} ${f(start)} 0 0 0 ${pt(polar(start, -root))}Z`;
-  const arcHalf = Math.min(root + 6, half);
-  const ra = hub - 1;
-  const arc = `M${pt(polar(ra, -arcHalf))}A${f(ra)} ${f(ra)} 0 0 1 ${pt(polar(ra, arcHalf))}`;
-  return { lit, arc, start, flare, root, spread, arcHalf };
+  const r = (hub + r0) / 2;
+  // The straight part of the wedge's inner edge (its rounded corners left out), at most 22 degrees each side.
+  const arcHalf = Math.max(3, Math.min(half - (corner / r0 / RAD) - 1.5, 22));
+  const arc = `M${pt(polar(r, -arcHalf))}A${f(r)} ${f(r)} 0 0 1 ${pt(polar(r, arcHalf))}`;
+  const g = arcHalf + 2;
+  const glow =
+    `M${pt(polar(hub, -g))}A${f(hub)} ${f(hub)} 0 0 1 ${pt(polar(hub, g))}` +
+    `L${pt(polar(r0 + 1, g))}A${f(r0 + 1)} ${f(r0 + 1)} 0 0 0 ${pt(polar(r0 + 1, -g))}Z`;
+  return { arc, glow, r, arcHalf };
 }
