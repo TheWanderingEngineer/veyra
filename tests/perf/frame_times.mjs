@@ -3,7 +3,8 @@
 // scenario a few times, and prints n / median / p95 / max / frames over 16.7 and 33.4 ms per scenario. Scenarios:
 // the main menu opening and closing, the tab menu with its submenu, a tab opening and closing (rows growing in,
 // neighbours gliding), a tab dragged across the list (rows gliding), and the Quick Wheel's own frame timings while the
-// selection follows the pointer. Start the build with --veyra-wheel-test (its test state lists the tabs). No OS input: CDP input events to the sidebar page, bridge
+// selection follows the pointer; and the sidebar's JS heap and DOM size after a GC before and after the scenarios
+// (a leak check). Start the build with --veyra-wheel-test (its test state lists the tabs). No OS input: CDP input events to the sidebar page, bridge
 // commands, mouse events posted to Veyra's own window queue.
 //   node [--experimental-websocket] frame_times.mjs <cdpPort> [rounds=5] [json out file]
 import { writeFileSync } from 'node:fs';
@@ -73,6 +74,14 @@ function stats(d) {
 }
 
 const results = {};
+// Leak check: the sidebar's JS heap and DOM size after a full GC, before and after all the scenarios.
+async function heap() {
+  await sb.send('HeapProfiler.collectGarbage');
+  await sleep(300);
+  await sb.send('HeapProfiler.collectGarbage');
+  const h = await sb.send('Runtime.getHeapUsage');
+  return { usedKB: Math.round((h?.usedSize ?? 0) / 1024), nodes: await sb.js('document.getElementsByTagName("*").length') };
+}
 async function scenario(name, body) {
   const all = [];
   for (let i = 0; i < rounds; i++) {
@@ -93,6 +102,7 @@ async function scenario(name, body) {
 for (let i = 0; i < 8; i++) await call('tabs.new', { url: 'about:blank' });
 await sleep(1500);
 
+results.heapBefore = await heap();
 await scenario('main-menu', async () => {
   await click('.nav [aria-haspopup="menu"]:last-of-type');
   await sleep(400);
@@ -134,6 +144,9 @@ await scenario('tab-drag', async () => {
   await mouse('mouseReleased', b.x, b.y);
   await sleep(450);
 });
+
+results.heapAfter = await heap();
+console.log(`heap             before ${JSON.stringify(results.heapBefore)} after ${JSON.stringify(results.heapAfter)}`);
 
 // The Quick Wheel reports its own frame intervals (its page draws in its own overlay).
 const setup = await call('wheel.testSetup');
