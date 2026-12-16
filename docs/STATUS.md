@@ -290,7 +290,7 @@
 | OMN-008 | P0 | URL security display, IDN protection | In Progress | Win, Mac | — | Win: lock icon for https URLs, host emphasized when unfocused; lock is URL-based (also on the cert interstitial); IDN not checked |
 | OMN-009 | P0 | Delete history suggestions | In Progress | Win, Mac | tests/unit/history_store_test.cc; tests/omnibox/omnibox_e2e.ps1 | Win: Shift+Delete removes a history suggestion (end-to-end checked). Mac: not compiled |
 | OMN-010 | P1 | Local quick answers | In Progress | Win, Mac | ui/tests/omnibox.test.mjs | Win: calculator ("=2^10", "12*7") and unit conversions (length, mass, volume, temperature) as a dropdown row, computed in the sidebar; no timezones or currencies |
-| OMN-011 | P1 | Commands from the omnibox | Planned | Win, Mac | — |  |
+| OMN-011 | P1 | Commands from the omnibox | Done | Win, Mac | ui/tests/commands.test.mjs; tests/commands/commands_e2e.ps1, commands_e2e_mac.sh; --veyra-commands-test | Win + Mac: a quiet "Actions" section in the address bar dropdown: every command of the registry (page and tab actions, copy clean link, clear site data, open in private window...) and Settings sections ("settings passwords", "clear browsing data"), fuzzy with synonyms, recent commands first, after 2+ characters and below the top suggestion unless the text clearly names a command; ">" forces command mode. Local only. 0.4 ms median per keystroke on 300 targets. docs/bridge/commands.md |
 | OMN-012 | P1 | Explicit Ask AI entry | Planned | Win, Mac | — |  |
 | OMN-013 | P1 | Omnibox status chips | Planned | Win, Mac | — |  |
 | OMN-014 | P2 | Intranet/localhost typo correction | Planned | Win, Mac | — |  |
@@ -774,7 +774,7 @@
 | ID | Priority | Short title | Status | Platforms | Tests | Notes |
 |---|---|---|---|---|---|---|
 | KEY-001 | P0 | Chrome-compatible default shortcuts | In Progress | Win, Mac | tests/unit/commands_*_test.cc; --veyra-palette-test (occluded-window backgrounding off, so the zoom check is deterministic) | Win: the whole default table for built features (incl. Ctrl+1..9, Ctrl+Shift+T/A/P/E, F11, zoom, print); no Ctrl+Shift+B (no bookmarks bar), AI, translate, reader, task manager. Mac bindings defined, not compiled |
-| KEY-002 | P1 | Shortcut customization UI | Planned | Win, Mac | — |  |
+| KEY-002 | P1 | Shortcut customization UI | Done | Win, Mac | tests/unit/commands_custom_test.cc; ui/tests/commands.test.mjs; tests/commands/*; --veyra-commands-test | Settings > Keyboard shortcuts: search, click to record, conflicts with other commands (use it here / swap) and with reserved OS/browser keys, reset per command and all. Applies live to the window keys, the palette, the menu and hints; synced (shortcuts.win / shortcuts.mac). Mac menu bar reads commands::ShortcutFor (macOS menu work). Gaps: KNOWN_GAPS |
 | KEY-003 | P0 | Command palette | In Progress | Win, Mac | tests/unit/commands_*_test.cc; --veyra-palette-test | Win: veyra://palette overlay: commands with shortcut hints, tabs, recently closed, bookmarks, history, settings sections, themes, profiles; recents first. No extension actions / AI prompts. Mac: not compiled |
 | KEY-004 | P1 | Palette prefixes | In Progress | Win, Mac | tests/unit/commands_*_test.cc; --veyra-palette-test | Win: > @ * # / prefixes and chips; ? shows "not available yet" (no AI). Mac: not compiled |
 | KEY-005 | P1 | Full keyboard operability | Planned | Win, Mac | — |  |
