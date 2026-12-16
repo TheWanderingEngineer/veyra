@@ -111,14 +111,29 @@ if (commands::ShortcutRecordingActive()) { /* a key equivalent must not act: the
 ```
 
 The table is the focused window's profile's: a window publishes its registry when it becomes active and whenever its
-profile's shortcuts change; observers run only when the table really changed. UI thread only.
+profile's shortcuts change (the first window publishes it at once, before any window has the focus); observers run only
+when the table really changed. UI thread only.
+
+The menu bar must do both: take its key equivalents from the table (a menu item that keeps a fixed ⌘T catches ⌘T
+before the window, so a user who gave ⌘T to another command would still get a new tab), and let key equivalents pass
+while `ShortcutRecordingActive()` (else Settings > Keyboard shortcuts cannot record ⌘T, ⌘C and the other keys the menu
+holds). The macOS menu work's seam (`menubar::MenuShortcutFor`, `RefreshKeyEquivalents`) takes it in a few lines:
+
+```cpp
+std::optional<commands::Chord> MenuShortcutFor(std::string_view id) {
+  const std::vector<commands::Chord> keys = commands::ShortcutsFor(id);
+  return keys.empty() ? std::nullopt : std::optional<commands::Chord>(keys.front());
+}
+// Once, when the menu is built: commands::AddShortcutsObserver([] { RefreshKeyEquivalents(); });
+// In the menu's key-equivalent path: if (commands::ShortcutRecordingActive()) return NO;
+```
 
 ## Test hooks (`VEYRA_TEST_HOOKS` builds, `--veyra-commands-test`)
 
 | Command | Args | Reply |
 |---|---|---|
 | `commands.testState` | `{}` | `{clipboard: string, recording: boolean, published: [{id, text}]}`: the last text the copy commands wrote (the real clipboard is left alone), whether a recording is pending, `ShortcutFor` of `tab.new`, `tab.duplicate`, `tab.close`, `page.find` |
-| `commands.testKey` | `{key: spec, target?: "ui" \| "tab"}` | `{ok: true}`: sends the key (down and up) through CEF's own input path to the sidebar or the active tab, so `OnPreKeyEvent` sees it like a real key press |
+| `commands.testKey` | `{key: spec, target?: "ui" \| "tab"}` | `{ok: true}`: sends the key (down and up) to the sidebar or the active tab, so `OnPreKeyEvent` sees it like a real key press: Windows through `CefBrowserHost::SendKeyEvent`, macOS as key events posted to Veyra's own event queue (`app/platform/page_test.h`; the browser gets the focus first) |
 
 Tests: `tests/unit/commands_custom_test.cc`, `ui/tests/commands.test.mjs`, `tests/commands/commands_e2e.ps1`
 (Windows), `tests/commands/commands_e2e_mac.sh` (Mac).
