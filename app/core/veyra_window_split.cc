@@ -360,6 +360,7 @@ int VeyraWindow::EndSplitOf(int id) {
   // The pane left on screen fills the page area again (when the active tab
   // is the one leaving, the caller activates the partner, which does it).
   if (shown && id != active_tab_id_ && !closing_) ApplyTabVisibility();
+  PushSplitState();  // The tab list drops the joined look (a close does not always renotify the strip).
   return partner;
 }
 

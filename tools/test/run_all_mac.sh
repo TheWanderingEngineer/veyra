@@ -6,7 +6,7 @@ eval "$(/opt/homebrew/bin/brew shellenv)"
 cd ~/veyra || exit 1
 out=/tmp/e2e37; mkdir -p $out
 fix=$(dirname "$(find /tmp/newtab37-fixture -maxdepth 2 -name catalog.json | head -1)")
-suites="agent agent_tools palette dlrisk layouts livebg widgets passwords clear_data fingerprint privacy readinglist safebrowsing clipguard https_only keeptabs session shields_v2 shields_v3 fedcm sweep linkopen rename tabs3 tabsplus2 tabsplus tools translate certdata update vpn wheel fullscreen lasttab layout mac_input mac_chrome_tabs passkey canvas dashboard kanban mindmap workspace"
+suites="agent agent_tools palette dlrisk layouts livebg widgets passwords clear_data fingerprint privacy readinglist safebrowsing clipguard https_only keeptabs session shields_v2 shields_v3 fedcm sweep linkopen rename tabs3 tabsplus2 tabsplus tools translate certdata update vpn wheel fullscreen lasttab layout mac_input mac_chrome_tabs passkey canvas dashboard kanban mindmap workspace splitview"
 for s in $suites; do
   [ -n "$ONLY" ] && ! echo " $ONLY " | grep -q " $s " && continue
   f=$(ls tests/*/${s}_e2e_mac.sh 2>/dev/null | head -1)
