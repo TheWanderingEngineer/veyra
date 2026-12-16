@@ -190,15 +190,11 @@ void Overlay::OnWindowCreated(CefRefPtr<CefWindow> window) {
 }
 
 void Overlay::FitToArea() {
-  // The overlay must cover exactly the page. macOS gives a frameless window more than asked (a title bar's room
-  // above the content: 32 DIP taller, as high): the difference is measured and taken off once.
+  // The overlay must cover exactly the page. macOS creates a frameless window from GetInitialBounds with a title
+  // bar's room added (32 DIP higher and taller); SetBounds is exact there, so the bounds are set once more.
   const CefRect want = session_->area;
-  const CefRect got = window_->GetBounds();
-  if (got == want || got.IsEmpty()) return;
-  const CefRect ask(want.x - (got.x - want.x), want.y - (got.y - want.y), want.width - (got.width - want.width),
-                    want.height - (got.height - want.height));
-  if (ask.width < 40 || ask.height < 40) return;
-  window_->SetBounds(ask);
+  if (window_->GetBounds() == want) return;
+  window_->SetBounds(want);
   ++g_counts.refitted;
   const CefRect now = window_->GetBounds();
   if (now != want) {
