@@ -401,6 +401,12 @@ check(typeof lone === 'string' && lone.startsWith('404'), 'an unknown space is r
 // ---------------------------------------------------------------- TAB-013 sort
 await call('spaces.switch', { id: work });
 await untilFn(async () => (await state()).active === work, 3000);
+{
+  // The rows of the space left go at once (no row-by-row closing under the slide; also while animations are slow).
+  const shown = new Set(await tabsIn(work));
+  check(await untilFn(async () => (await rows()).every((r) => shown.has(r.id)), 1500), 'a switch swaps the list at once (no rows of the space left)',
+    JSON.stringify(await rows()).slice(0, 300));
+}
 await call('tabs.new', { url: urlAt('localhost', 'zeta') });
 await call('tabs.new', { url: urlAt('127.0.0.1', 'alpha') });
 await untilFn(async () => (await titles()).includes('SP ALPHA'), 5000);

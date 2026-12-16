@@ -32,7 +32,10 @@ function apply(d: unknown): void {
   const before = spaces.spaces.findIndex((x) => x.id === spaces.active);
   const changed = !!spaces.active && s.active !== spaces.active;
   setSpaces(s);
-  if (changed) slideIn(s.spaces.findIndex((x) => x.id === s.active) > before ? 1 : -1);
+  if (changed) {
+    quietRows();
+    slideIn(s.spaces.findIndex((x) => x.id === s.active) > before ? 1 : -1);
+  }
   void layout();
 }
 
@@ -77,6 +80,38 @@ function removeSwitcher(): void {
   slot?.remove();
   tint?.remove();
   slot = tint = null;
+}
+
+// The tab list's rows of the space left and of the space shown would close and open one by one (TabList.svelte
+// tabOut / tabIn / tabFlip) under the slide: the list that follows this state (the browser sends it right after) is
+// swapped at once instead. Only the rows' own animations end (never the slide or a loading spinner).
+let quiet: MutationObserver | null = null;
+let quietTimer = 0;
+function quietRows(): void {
+  const list = aside?.querySelector<HTMLElement>('.tabs');
+  if (!list) return;
+  const done = (): void => {
+    quiet?.disconnect();
+    quiet = null;
+    clearTimeout(quietTimer);
+  };
+  done();
+  quiet = new MutationObserver(() => {
+    done();
+    setTimeout(() => {
+      for (const a of list.getAnimations({ subtree: true })) {
+        const target = (a.effect as KeyframeEffect | null)?.target;
+        if (!target?.classList.contains('row')) continue;
+        try {
+          a.finish();
+        } catch {
+          // Not finite: not one of the rows' transitions.
+        }
+      }
+    });
+  });
+  quiet.observe(list, { childList: true });
+  quietTimer = window.setTimeout(done, 1000);
 }
 
 // --- the slide -----------------------------------------------------------------------------------------------------
@@ -181,6 +216,9 @@ export function startSpaces(el: HTMLElement): () => void {
     clearTimeout(settle);
     closeEditor(false);
     closeCleanup(false);
+    quiet?.disconnect();
+    quiet = null;
+    clearTimeout(quietTimer);
     removeSwitcher();
     el.style.isolation = '';
     aside = null;
