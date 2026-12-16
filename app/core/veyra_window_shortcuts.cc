@@ -28,7 +28,6 @@
 #include "app/core/veyra_window.h"
 #include "app/features/shields/core/tracking_params.h"
 #include "app/features/vault/clipboard.h"
-#include "app/platform/page_test.h"  // commands.testKey on macOS
 #include "app/services/commands/custom_shortcuts.h"
 #include "app/services/commands/recent_commands.h"
 #include "app/services/commands/shortcut_table.h"
@@ -39,6 +38,10 @@
 #include "include/cef_parser.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "include/wrapper/cef_helpers.h"
+
+#if VEYRA_TEST_HOOKS
+#include "app/platform/page_test.h"  // commands.testKey on macOS
+#endif
 
 namespace veyra {
 namespace {
